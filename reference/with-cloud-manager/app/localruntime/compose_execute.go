@@ -23,28 +23,36 @@ func composeSteps(action string) []string {
 	}
 }
 
-func composeOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (state string, dispatched bool) {
-	plan := op.Plan
+func findComposeProfile(config collectorConfig, plan OperationPlan) (ComposeProfile, bool) {
 	if config.Docker == nil || !hasName(config.Docker.Projects, plan.Target) {
-		return "", false
+		return ComposeProfile{}, false
 	}
 	var profile ComposeProfile
 	found := false
 	for _, file := range config.ComposeProfiles {
 		raw, err := privateFile(file, 4096)
 		if err != nil {
-			return "", false
+			return ComposeProfile{}, false
 		}
 		candidate, err := decodeComposeProfile(raw, plan.Target)
 		if err != nil || candidate.Version != plan.Version {
 			continue
 		}
 		if found {
-			return "", false
+			return ComposeProfile{}, false
 		}
 		profile, found = candidate, true
 	}
 	if !found || profile.Socket != config.Docker.Socket || profile.EngineID != config.Docker.EngineID {
+		return ComposeProfile{}, false
+	}
+	return profile, true
+}
+
+func composeOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (state string, dispatched bool) {
+	plan := op.Plan
+	profile, found := findComposeProfile(config, plan)
+	if !found {
 		return "", false
 	}
 	client, close, err := localDockerClient(profile.Socket)
@@ -53,8 +61,7 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 	}
 	defer close()
 	checkEngine := func(ctx context.Context) bool {
-		var engine struct{ ID string }
-		return dockerGet(ctx, client, "http://docker", "/info", "", &engine) == nil && engine.ID == profile.EngineID
+		return checkComposeEngine(ctx, client, profile.EngineID)
 	}
 	if !checkEngine(ctx) {
 		return "", false

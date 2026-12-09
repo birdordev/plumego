@@ -113,7 +113,7 @@ cloud-manager local-compose plan /absolute/private/compose-profile.json dev-serv
 
 使用有执行权限的项目身份运行 `local-connectors request-operation TENANT PROJECT CONNECTOR`，从标准输入接收请求体。独立的项目审批人运行 `local-connectors review-operation TENANT PROJECT CONNECTOR OPERATION`，输入 `{"action":"approve","sha256":"<plan_sha256>"}`。状态和回执可用 `get-operation` 查看。审批有效期 15 分钟。操作 ID 重试必须携带原始请求。
 
-操作绑定 Engine、项目、动作、版本和配置摘要。站点执行前重新校验摘要，在私有临时目录固化已解析的 Compose 配置。执行需要已在目标 Engine 中存在的摘要固定镜像，以及没有外部文件引用的 Compose 配置。每个服务使用一个副本。支持命名卷，禁止文件绑定挂载、构建、外部配置和外部秘密。原生命令输出及固化配置不会上传。启动等待健康检查。停止保留卷；重建和回滚也保留命名卷。回滚要提交独立预案并指向操作记录中已成功发布过的同一版本及摘要。 [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/) · [Compose stop](https://docs.docker.com/reference/cli/docker/compose/stop/)
+操作绑定 Engine、项目、动作、版本和配置摘要。站点执行前重新校验摘要，在私有临时目录固化已解析的 Compose 配置。执行需要已在目标 Engine 中存在的摘要固定镜像，以及没有外部文件引用的 Compose 配置。每个服务使用一个副本。支持命名卷，禁止文件绑定挂载、构建、外部配置和外部秘密。原生命令输出及固化配置不会上传。启动等待健康检查并保留已有容器。纳入已有且尚无管理版本标识的容器时，先审批该版本的重建操作。停止保留卷；重建和回滚也保留命名卷。回滚要提交独立预案并指向操作记录中已成功发布过的同一版本及摘要。 [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/) · [Compose stop](https://docs.docker.com/reference/cli/docker/compose/stop/)
 
 控制端先持久化领取记录，再返回执行授权。站点在本地磁盘记录操作 ID 和批准摘要，在实际写入前复核连接器、申请人、审批人、领取期限和恢复冻结。切换或恢复数据库后，冻结点之前的旧计划不再领取。站点对同一个操作 ID 只尝试一次原生写入，即使控制库重复提供该操作。不要在迁移连接器或恢复数据库时清除本地执行目录。回执丢失后等领取窗口结束，只观察 Docker 当前状态。重建和回滚必须看到对应操作写入的容器标签。无法确认结果时保留 `uncertain`，并暂停此连接器的新操作。运维人员在站点完成核查后，可由另一位项目管理员提交 `{"action":"abandon","sha256":"<plan_sha256>"}` 解除阻塞。原操作不会重新派发。每次申请、审批、领取、对账或放弃均写入项目审计。
 
@@ -148,3 +148,13 @@ cloud-manager local-kubernetes plan /absolute/private/connector.json example-app
 ```
 
 把输出对象作为通用操作申请的 `plan` 提交。该预案固定集群身份、Deployment 对象 UID、容器、镜像摘要、读取和写入身份，以及目标的当前镜像。审批人只能批准已经成功部署过的版本用于回滚。执行通过单次 JSON Patch 要求对象 UID、资源版本和原镜像一致。确认完成还要求当前 Pod 模板的操作标识、镜像与批准值一致，控制器已观察当前代次，所有副本可用且没有旧副本。回执丢失后只重读 Kubernetes 状态，不重新写入。回滚是另一笔需要审批的操作，原生控制器负责滚动替换。 [Deployment 进度和回滚](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
+
+## 单独审批 Compose 命名卷清理
+
+清理会删除卷数据，需要独立提交和批准。确认备份并解除所有容器引用后，在站点生成单卷计划。停止的容器如果仍挂载该卷，也会阻止清理。
+
+```sh
+cloud-manager local-compose plan-volume /absolute/private/compose-profile.json example-project state
+```
+
+用输出对象作为通用操作申请的 `plan`。连接器只清理由同一 Compose 项目创建、与批准版本对应的 Docker 本地命名卷。站点对比 Engine、项目标签、逻辑卷名、物理卷名、创建时间及原生属性，再复查无容器引用和当前审批。通过 Docker 非强制单卷 API 执行，回执通过同一 Engine 的卷不存在状态对账。排除匿名卷、外部卷、带自定义存储参数的本地卷和外接驱动卷。站点运维需协调其他原生卷修改。 [Docker Engine 删除卷](https://docs.docker.com/reference/api/engine/version/v1.57/operations/VolumeDelete/)

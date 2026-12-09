@@ -86,6 +86,8 @@ func (a agent) runOperation(ctx context.Context, token string) error {
 
 func runLocalOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool) {
 	switch op.Plan.Kind {
+	case composeVolumeKind:
+		return removeComposeVolumeOperation(ctx, config, op, execute, beforeWrite)
 	case "compose":
 		return composeOperation(ctx, config, op, execute, beforeWrite)
 	case "kubernetes-release":

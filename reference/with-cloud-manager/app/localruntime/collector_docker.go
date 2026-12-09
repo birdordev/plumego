@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -17,6 +18,8 @@ const (
 	volumeLabel  = "com.docker.compose.volume"
 	networkLabel = "com.docker.compose.network"
 )
+
+var errDockerAbsent = errors.New("requested Docker object is absent")
 
 type dockerContainer struct {
 	ID     string
@@ -116,6 +119,9 @@ func dockerGet(ctx context.Context, client *http.Client, base, path, query strin
 		return errObservation
 	}
 	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode == http.StatusNotFound {
+		return errDockerAbsent
+	}
 	if res.StatusCode != http.StatusOK {
 		return errObservation
 	}

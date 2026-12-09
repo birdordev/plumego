@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const ComposeUsage = "local-compose plan PROFILE PROJECT {start,stop,recreate,rollback}"
+const ComposeUsage = "local-compose plan PROFILE PROJECT {start,stop,recreate,rollback}|local-compose plan-volume PROFILE PROJECT VOLUME"
 
 var errComposePlan = errors.New("cannot verify the Compose deployment plan")
 
@@ -42,8 +42,17 @@ type ComposePlan struct {
 }
 
 func ValidComposeCommand(args []string) bool {
-	return len(args) == 4 && args[0] == "plan" && cleanAbsolute(args[1]) &&
-		validLabel.MatchString(args[2]) && len(composeSteps(args[3])) != 0
+	if len(args) != 4 || !cleanAbsolute(args[1]) || !validLabel.MatchString(args[2]) {
+		return false
+	}
+	switch args[0] {
+	case "plan":
+		return len(composeSteps(args[3])) != 0
+	case "plan-volume":
+		return validLabel.MatchString(args[3])
+	default:
+		return false
+	}
 }
 
 func RunCompose(ctx context.Context, args []string, output io.Writer) error {
@@ -65,6 +74,13 @@ func RunCompose(ctx context.Context, args []string, output io.Writer) error {
 		return err
 	}
 	defer close()
+	if args[0] == "plan-volume" {
+		plan, err := previewComposeVolume(ctx, client, profile, args[3])
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(output).Encode(plan)
+	}
 
 	plan, err := planCompose(ctx, profile, args[3], func(ctx context.Context) error {
 		var info struct{ ID string }

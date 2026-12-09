@@ -18,6 +18,7 @@ const (
 )
 
 type OperationPlan struct {
+	Resource       string `json:"resource,omitempty"`
 	BaselineSHA256 string `json:"baseline_sha256,omitempty"`
 	Kind           string `json:"kind"`
 	Target         string `json:"target"`
@@ -63,10 +64,14 @@ func (p OperationPlan) valid() bool {
 	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
 		return false
 	}
-	if p.Kind != "kubernetes-release" && p.BaselineSHA256 != "" {
+	if p.Kind != composeVolumeKind && p.Resource != "" ||
+		p.Kind != "kubernetes-release" && p.Kind != composeVolumeKind && p.BaselineSHA256 != "" {
 		return false
 	}
 	switch p.Kind {
+	case composeVolumeKind:
+		return p.Action == composeVolumeRemove && validLabel.MatchString(p.Resource) && validSHA(p.ArtifactSHA256) &&
+			validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
 	case "compose":
 		return validSHA(p.ArtifactSHA256) && validLabel.MatchString(p.Version) &&
 			(p.Action == "start" || p.Action == "stop" ||
@@ -90,6 +95,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Action == composeVolumeRemove {
+		return state == "absent"
+	}
 	if p.Action == "stop" {
 		return state == "stopped"
 	}

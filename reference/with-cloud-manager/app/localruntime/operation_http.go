@@ -120,7 +120,7 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 			}
 			if _, exists := properties["plan"]; exists {
 				properties["plan"] = openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
-					"kind": openapi.String, "target": openapi.String, "action": openapi.String,
+					"kind": openapi.String, "target": openapi.String, "resource": openapi.String, "action": openapi.String,
 					"sha256": openapi.String, "version": openapi.String, "artifact_sha256": openapi.String, "baseline_sha256": openapi.String,
 				}}
 			}

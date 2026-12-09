@@ -55,17 +55,37 @@ func TestLiveManagedCompose(t *testing.T) {
 	}}
 	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
-	for _, action := range []string{"start", "recreate", "rollback", "stop"} {
+	steps := []struct{ action, profile string }{{"start", path}, {"recreate", path}, {"rollback", path}, {"stop", path}}
+	if upgrade := os.Getenv("CMP_TEST_MANAGED_COMPOSE_UPGRADE"); upgrade != "" {
+		config.ComposeProfiles = append(config.ComposeProfiles, upgrade)
+		steps[1].profile = upgrade
+	}
+	var original, updated ComposePlan
+	for _, step := range steps {
+		action := step.action
 		var report strings.Builder
-		if err := RunCompose(ctx, []string{"plan", path, target, action}, &report); err != nil {
+		if err := RunCompose(ctx, []string{"plan", step.profile, target, action}, &report); err != nil {
 			t.Fatalf("plan %s: %v", action, err)
 		}
 		var preview ComposePlan
 		if err := json.Unmarshal([]byte(report.String()), &preview); err != nil {
 			t.Fatal(err)
 		}
+		switch action {
+		case "start":
+			original = preview
+		case "recreate":
+			updated = preview
+			if steps[1].profile != path && (updated.ConfigSHA256 == original.ConfigSHA256 || updated.Version == original.Version) {
+				t.Fatal("upgrade fixture did not select a new Compose version")
+			}
+		case "rollback":
+			if preview.ConfigSHA256 != original.ConfigSHA256 || preview.Version != original.Version {
+				t.Fatal("rollback did not restore the original Compose version")
+			}
+		}
 		op := Operation{OperationInput: OperationInput{ID: action, Plan: OperationPlan{
-			Kind: "compose", Target: target, Version: profile.Version, Action: action, SHA256: preview.PlanSHA256, ArtifactSHA256: preview.ConfigSHA256,
+			Kind: "compose", Target: target, Version: preview.Version, Action: action, SHA256: preview.PlanSHA256, ArtifactSHA256: preview.ConfigSHA256,
 		}}}
 		if action == "recreate" || action == "rollback" {
 			state, dispatched := composeOperation(ctx, config, op, false, nil)
