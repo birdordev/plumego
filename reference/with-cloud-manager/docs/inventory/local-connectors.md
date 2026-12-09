@@ -116,3 +116,16 @@ cloud-manager local-compose plan /absolute/private/compose-profile.json dev-serv
 操作绑定 Engine、项目、动作、版本和配置摘要。站点执行前重新校验摘要，在私有临时目录固化已解析的 Compose 配置。执行需要已在目标 Engine 中存在的摘要固定镜像，以及没有外部文件引用的 Compose 配置。每个服务使用一个副本。支持命名卷，禁止文件绑定挂载、构建、外部配置和外部秘密。原生命令输出及固化配置不会上传。启动等待健康检查。停止保留卷；重建和回滚也保留命名卷。回滚要提交独立预案并指向操作记录中已成功发布过的同一版本及摘要。 [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/) · [Compose stop](https://docs.docker.com/reference/cli/docker/compose/stop/)
 
 控制端先持久化领取记录，再返回执行授权。回执丢失后等领取窗口结束，只观察 Docker 当前状态。重建和回滚必须看到对应操作写入的容器标签。无法确认结果时保留 `uncertain`，并暂停此连接器的新操作。运维人员在站点完成核查后，可由另一位项目管理员提交 `{"action":"abandon","sha256":"<plan_sha256>"}` 解除阻塞。原操作不会重新派发。每次申请、审批、领取、对账或放弃均写入项目审计。
+
+## 审批并执行 Colima／Lima 实例启停
+
+在现有 `colima` 或 `lima` 读源上显式增加 `managed_home`。该路径对应目标用户的 `COLIMA_HOME` 或 `LIMA_HOME`。连接器只处理 `names` 中已存在的实例，且要求 `PROFILE/colima.yaml` 或 `INSTANCE/lima.yaml` 是归档在对应实例目录的私有文件，权限为 `0600` 或更严格。
+
+```sh
+cloud-manager local-vm plan /absolute/private/connector.json colima-profile dev start
+cloud-manager local-vm plan /absolute/private/connector.json lima-vm test stop
+```
+
+将预案中的 `kind`、`target`、`action`、`sha256` 和 `artifact_sha256` 放入通用操作申请的 `plan` 中。领取前仍需独立审批。站点检查本地实例、配置及摘要，执行固定的本地 CLI 命令。Colima 启动时避免激活 Docker 或 Kubernetes 上下文，Lima 禁用交互。回执以原生列表确认运行状态。配置文件变化、实例状态无法识别或实例缺失时拒绝执行。站点应由同一个实例管理者协调原生 CLI 操作和连接器操作。
+
+启停保留 VM 和磁盘。实例初始化、重设和删除需要通过站点原生运维流程执行。 [Colima 命令](https://colima.run/docs/commands/) · [Lima CLI](https://lima-vm.io/docs/reference/limactl/)

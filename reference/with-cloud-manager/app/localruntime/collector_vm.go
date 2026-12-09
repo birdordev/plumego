@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -28,12 +27,12 @@ func collectVMs(ctx context.Context, config vmSource, kind string) ([]Resource, 
 	if kind == "lima-vm" {
 		args = []string{"list", "--format", "json"}
 	}
-	home, err := os.UserHomeDir()
+	env, err := vmCommandEnv(config, kind)
 	if err != nil {
 		return nil, errObservation
 	}
 	cmd := exec.CommandContext(ctx, config.Binary, args...)
-	cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "LC_ALL=C"}
+	cmd.Env = env
 	cmd.WaitDelay = time.Second
 	output := limitedOutput{left: 512 << 10}
 	cmd.Stdout = &output

@@ -20,8 +20,9 @@ type collectorConfig struct {
 }
 
 type vmSource struct {
-	Binary string   `json:"binary"`
-	Names  []string `json:"names"`
+	Binary      string   `json:"binary"`
+	Names       []string `json:"names"`
+	ManagedHome string   `json:"managed_home,omitempty"`
 }
 
 type dockerSource struct {
@@ -54,7 +55,8 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		}
 	}
 	for _, vm := range []*vmSource{cfg.Colima, cfg.Lima} {
-		if vm != nil && (!cleanAbsolute(vm.Binary) || !validNames(vm.Names, 32)) {
+		if vm != nil && (!cleanAbsolute(vm.Binary) || !validNames(vm.Names, 32) ||
+			vm.ManagedHome != "" && !cleanAbsolute(vm.ManagedHome)) {
 			return collectorConfig{}, errConfig
 		}
 	}
@@ -119,4 +121,9 @@ func privateFile(path string, maxBytes int) ([]byte, error) {
 		return nil, errConfig
 	}
 	return data, nil
+}
+
+func (cfg collectorConfig) managedOperations() bool {
+	return len(cfg.ComposeProfiles) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
+		cfg.Lima != nil && cfg.Lima.ManagedHome != ""
 }

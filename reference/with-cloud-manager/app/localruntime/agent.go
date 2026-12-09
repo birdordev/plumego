@@ -94,7 +94,7 @@ func (a agent) runOnce(ctx context.Context, output io.Writer, operations bool) e
 	}
 	plan = projecthttp.Request{Target: a.target.JoinPath("observation"), Method: http.MethodPut, Status: http.StatusOK, Body: body}
 	err = projecthttp.Run(ctx, plan, token, nil, output, a.transport)
-	if err == nil && operations && len(a.config.ComposeProfiles) != 0 {
+	if err == nil && operations && a.config.managedOperations() {
 		err = a.runOperation(ctx, token)
 	}
 	return errors.Join(err, sampleErr)
