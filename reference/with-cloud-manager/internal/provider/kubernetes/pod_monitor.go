@@ -18,9 +18,10 @@ type podMonitorObject struct {
 	typeMeta
 	Metadata struct {
 		objectMeta
-		Created time.Time  `json:"creationTimestamp"`
-		Deleted *time.Time `json:"deletionTimestamp"`
-		Owners  []struct {
+		Annotations map[string]string
+		Created     time.Time  `json:"creationTimestamp"`
+		Deleted     *time.Time `json:"deletionTimestamp"`
+		Owners      []struct {
 			UID, Kind, Name string
 			Controller      *bool `json:"controller"`
 		} `json:"ownerReferences"`
@@ -64,6 +65,10 @@ func (obj podMonitorObject) project(namespace string) (provider.MonitoredPod, er
 	pod := provider.MonitoredPod{UID: meta.UID, Name: meta.Name, Node: obj.Spec.NodeName, CreatedAt: meta.Created,
 		Deleting: meta.Deleted != nil, Phase: obj.Status.Phase, Reason: obj.Status.Reason,
 		Containers: make([]provider.MonitoredContainer, 0, len(obj.Spec.Init)+len(obj.Spec.Containers))}
+	if operation := meta.Annotations[releaseOperationAnnotation]; provider.ValidWorkloadUID(operation) {
+		pod.ReleaseOperation = operation
+	}
+
 	if pod.Phase == "" {
 		pod.Phase = "Pending"
 	}

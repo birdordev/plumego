@@ -46,6 +46,13 @@ func Register(app *core.App, store Store) error {
 		app.Get(overviewRoute, wrap(http.StatusOK, store.overview)),
 		app.Get(seriesRoute, wrap(http.StatusOK, store.series)),
 		app.Put(usageRoute, wrap(http.StatusOK, store.putUsage)),
+		app.Get(eventsRoute, wrap(http.StatusOK, store.readEvents)),
+		app.Get(podEventsRoute, wrap(http.StatusOK, store.readEvents)),
+		app.Put(eventsRoute, wrap(http.StatusOK, store.publishEvents)),
+		app.Post(logRequestsRoute, wrap(http.StatusCreated, store.requestLog)),
+		app.Get(logRequestsRoute+"/:log", wrap(http.StatusOK, store.getLog)),
+		app.Post(logClaimRoute, wrap(http.StatusOK, store.claimLog)),
+		app.Put(logResultRoute, wrap(http.StatusOK, store.putLog)),
 		app.Post(reportsRoute, wrap(http.StatusOK, store.beginReport)),
 		app.Put(reportsRoute, wrap(http.StatusOK, store.putReport)),
 		app.Put(NamespaceRoute+"/delta", wrap(http.StatusOK, store.putDelta)),
@@ -205,6 +212,13 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 		{"POST", reportsRoute, "beginPodMonitorReport", "200", "Reserve a new namespace observation generation", true, nil},
 		{"GET", overviewRoute, "readPodMonitorOverview", "200", "Pod state and current measurement coverage", false, nil},
 		{"GET", seriesRoute, "readPodMonitorSeries", "200", "Bounded namespace CPU and memory history", false, []string{"window"}},
+		{"GET", eventsRoute, "readPodMonitorWarnings", "200", "Recent pod warnings in the namespace", false, nil},
+		{"GET", podEventsRoute, "readPodMonitorEvents", "200", "Recent events for a pod UID", false, nil},
+		{"PUT", eventsRoute, "publishPodMonitorEvents", "200", "Publish bounded normalized pod events", true, nil},
+		{"POST", logRequestsRoute, "requestPodMonitorLog", "201", "Request a short-lived projected diagnostic log", false, nil},
+		{"GET", logRequestsRoute + "/:log", "readPodMonitorLog", "200", "Read a short-lived diagnostic log result", false, nil},
+		{"POST", logClaimRoute, "claimPodMonitorLog", "200", "Claim a bounded native diagnostic read", true, nil},
+		{"PUT", logResultRoute, "recordPodMonitorLog", "200", "Deliver projected diagnostic log codes", true, nil},
 		{"PUT", usageRoute, "publishPodMonitorUsage", "200", "Write bounded pod container observations", true, nil},
 		{"PUT", NamespaceRoute + "/delta", "applyPodMonitorDelta", "200", "Apply changes against the published observation cursor", true, nil},
 		{"PUT", reportsRoute, "publishPodMonitorReport", "200", "Commit a sequential observation chunk", true, nil},
@@ -218,7 +232,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 		for _, name := range item.query {
 			op.Params = append(op.Params, openapi.Param{Name: name, In: "query", Schema: openapi.String})
 		}
-		if item.method != "GET" {
+		if item.method != "GET" && item.path != logClaimRoute {
 			op.Body = &openapi.RequestBody{Required: true, Content: map[string]openapi.MediaType{
 				"application/json": {Schema: openapi.Schema{Type: "object"}},
 			}}

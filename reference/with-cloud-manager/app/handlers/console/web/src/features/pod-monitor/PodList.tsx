@@ -8,11 +8,11 @@ import { amount, dateText, memory, milli, podReason, podState } from './labels'
 import { PodDetails } from './PodDetails'
 import { useMonitorRead } from './useMonitorRead'
 
-export function PodList({ path, filter }: { path: string; filter: string }) {
-  return <PodRows key={path + '?' + filter} path={path} filter={filter} />
+export function PodList({ path, filter, admin }: { path: string; filter: string; admin: boolean }) {
+  return <PodRows key={path + '?' + filter} path={path} filter={filter} admin={admin} />
 }
 
-function PodRows({ path, filter }: { path: string; filter: string }) {
+function PodRows({ path, filter, admin }: { path: string; filter: string; admin: boolean }) {
   const [after, setAfter] = useState('')
   const query = new URLSearchParams(filter)
   if (after) query.set('after', after)
@@ -26,7 +26,7 @@ function PodRows({ path, filter }: { path: string; filter: string }) {
       rows={read.data.items.map((pod) => ({
         key: pod.uid, cells: [
           <div><button type="button" className="pod-link" onClick={() => openDetail(pod.name, (_stamp, signal) =>
-            <PodDetails path={path + '/pods/' + encodeURIComponent(pod.uid)} signal={signal} />)}>{pod.name}</button>
+            <PodDetails path={path + '/pods/' + encodeURIComponent(pod.uid)} signal={signal} admin={admin} />)}>{pod.name}</button>
             {pod.owner ? <small className="minor">{pod.owner.name}</small> : null}</div>,
           <div><span className="pod-status" data-state={pod.state}>{podState[pod.state]}</span>
             {podReason(pod) ? <small className="minor">{podReason(pod)}</small> : null}</div>,

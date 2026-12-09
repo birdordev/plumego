@@ -1,21 +1,24 @@
 import { useState, type FormEvent } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
+import { openDetail } from '@/shared/detail/store'
+import { PodDetails } from './PodDetails'
 import { translate } from '@/shared/i18n/runtime'
 import { readOverview, readScopes, states } from './api'
 import { amount, podState } from './labels'
 import { OverviewCards } from './OverviewCards'
+import { PodEvents } from './PodEvents'
 import { PodList } from './PodList'
 import { TrendPanel, windows, type WindowChoice } from './TrendPanel'
 import { useMonitorRead } from './useMonitorRead'
 import './styles.css'
 
-type Props = { base: string; filters: string; commitFilters: (filters: string) => string }
+type Props = { base: string; admin: boolean; filters: string; commitFilters: (filters: string) => string }
 
 export default function PodMonitorPage(props: Props) {
   return <Monitor key={props.base} {...props} />
 }
 
-function Monitor({ base, filters, commitFilters }: Props) {
+function Monitor({ base, filters, commitFilters, admin }: Props) {
   const [page, setPage] = useState('')
   const root = base + '/pod-monitor'
   const scopes = useMonitorRead(root + '/scopes' + page, readScopes, 30_000)
@@ -77,6 +80,8 @@ function Monitor({ base, filters, commitFilters }: Props) {
             aria-pressed={query.get('state') === state} onClick={() => update({ state: query.get('state') === state ? '' : state })}>
             <span className="pod-status" data-state={state}>{podState[state]}</span><strong>{amount(overview.data?.[state] ?? 0)}</strong>
           </button>)}
+          <PodEvents path={path} onSelect={(uid, name) => openDetail(name, (_stamp, signal) =>
+            <PodDetails path={path + '/pods/' + encodeURIComponent(uid)} signal={signal} admin={admin} />)} />
         </section>
       </div>
       <form className="pod-toolbar" onSubmit={submit} key={path + '?' + podFilters.toString()}>
@@ -85,7 +90,7 @@ function Monitor({ base, filters, commitFilters }: Props) {
         <button type="submit">{translate('pod.apply')}</button>
         {podFilters.size ? <button type="button" onClick={() => update({ state: '', q: '', node: '' })}>{translate('pod.reset')}</button> : null}
       </form>
-      <PodList path={path} filter={podFilters.toString()} />
+      <PodList path={path} filter={podFilters.toString()} admin={admin} />
     </> : null}
   </div>
 }

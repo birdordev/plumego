@@ -10,16 +10,17 @@ const MaxMonitoredPods = 10000
 var podReason = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}$`)
 
 type MonitoredPod struct {
-	UID        string               `json:"uid"`
-	Name       string               `json:"name"`
-	Node       string               `json:"node,omitempty"`
-	Phase      string               `json:"phase"`
-	Reason     string               `json:"reason,omitempty"`
-	Ready      bool                 `json:"ready"`
-	Deleting   bool                 `json:"deleting"`
-	CreatedAt  time.Time            `json:"created_at"`
-	Owner      *PodOwner            `json:"owner,omitempty"`
-	Containers []MonitoredContainer `json:"containers"`
+	ReleaseOperation string               `json:"release_operation,omitempty"`
+	UID              string               `json:"uid"`
+	Name             string               `json:"name"`
+	Node             string               `json:"node,omitempty"`
+	Phase            string               `json:"phase"`
+	Reason           string               `json:"reason,omitempty"`
+	Ready            bool                 `json:"ready"`
+	Deleting         bool                 `json:"deleting"`
+	CreatedAt        time.Time            `json:"created_at"`
+	Owner            *PodOwner            `json:"owner,omitempty"`
+	Containers       []MonitoredContainer `json:"containers"`
 }
 
 type PodOwner struct {
@@ -70,7 +71,7 @@ func (p MonitoredPod) State() string {
 
 func (p MonitoredPod) Valid() bool {
 	if !ValidWorkloadUID(p.UID) || !ValidWorkloadName(p.Name) || p.Node != "" && !ValidWorkloadName(p.Node) ||
-		!validPodReason(p.Reason) || p.CreatedAt.IsZero() || len(p.Containers) == 0 || len(p.Containers) > 64 {
+		!validPodReason(p.Reason) || p.ReleaseOperation != "" && !ValidWorkloadUID(p.ReleaseOperation) || p.CreatedAt.IsZero() || len(p.Containers) == 0 || len(p.Containers) > 64 {
 		return false
 	}
 	if p.Owner != nil && (!ValidWorkloadUID(p.Owner.UID) || !ValidWorkloadName(p.Owner.Name) || !podReason.MatchString(p.Owner.Kind)) {

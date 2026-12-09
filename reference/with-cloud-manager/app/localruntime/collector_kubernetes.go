@@ -12,6 +12,8 @@ import (
 )
 
 type kubernetesSource struct {
+	PodEvents   bool   `json:"pod_events,omitempty"`
+	PodLogs     bool   `json:"pod_logs,omitempty"`
 	PodMetrics  bool   `json:"pod_metrics,omitempty"`
 	PodMonitor  bool   `json:"pod_monitor,omitempty"`
 	NodeMetrics bool   `json:"node_metrics,omitempty"`

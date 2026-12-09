@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/podmonitor"
+	"with-cloud-manager/internal/provider"
 )
 
 func assertPodMonitorScopes(t *testing.T, send func(string, string, string, string, int, any) string) {
@@ -67,6 +68,41 @@ func assertPodMonitorScopes(t *testing.T, send func(string, string, string, stri
 	send("GET", byNamespace+"/pods/old-uid", "viewer", "", 200, &measured)
 	if measured.Pod.Usage == nil || measured.Pod.Usage.CPU != 300 {
 		t.Fatal("pod details have no scoped sample")
+	}
+
+	event := podmonitor.EventPage{Items: []provider.PodEvent{{UID: "event-one", PodUID: "old-uid", PodName: "web",
+		Reason: "BackOff", Type: "Warning", Count: 2, At: at}}}
+	encoded, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send("PUT", byNamespace+"/events", "agent", string(encoded), 200, nil)
+	var timeline podmonitor.EventPage
+	send("GET", byNamespace+"/pods/old-uid/events", "viewer", "", 200, &timeline)
+	if len(timeline.Items) != 1 || timeline.Items[0].Reason != "BackOff" {
+		t.Fatalf("unexpected pod timeline: %+v", timeline)
+	}
+
+	logs := byNamespace + "/pods/old-uid/logs"
+	send("POST", byNamespace+"/logs/claim", "agent", "", 200, nil)
+	send("POST", logs, "viewer", `{"container":"web"}`, 403, nil)
+	var logRequest podmonitor.LogResult
+	send("POST", logs, "admin", `{"container":"web","previous":true}`, 201, &logRequest)
+	var queue podmonitor.LogQueue
+	send("POST", byNamespace+"/logs/claim", "agent", "", 200, &queue)
+	if queue.Work == nil || queue.Work.ID != logRequest.ID || !queue.Work.Previous {
+		t.Fatalf("wrong log scope: %+v", queue)
+	}
+	receipt, err := json.Marshal(podmonitor.LogReceipt{Status: "ready", Lines: []provider.PodLogLine{{Time: at, Level: "error", Code: "out_of_memory"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send("PUT", byNamespace+"/logs/results/"+logRequest.ID, "agent", string(receipt), 200, nil)
+	send("PUT", byNamespace+"/logs/results/"+logRequest.ID, "agent", string(receipt), 200, nil)
+	send("GET", logs+"/"+logRequest.ID, "viewer", "", 403, nil)
+	send("GET", logs+"/"+logRequest.ID, "admin", "", 200, &logRequest)
+	if len(logRequest.Result) != 1 || logRequest.Result[0].Code != "out_of_memory" {
+		t.Fatalf("wrong log projection: %+v", logRequest)
 	}
 
 	send("POST", byNamespace+"/reports", "agent", `{"id":"second"}`, 200, &generation)

@@ -3,13 +3,15 @@ import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { translate } from '@/shared/i18n/runtime'
 import { readPod } from './api'
+import { PodEvents } from './PodEvents'
+import { DiagnosticLog } from './DiagnosticLog'
 import { amount, containerState, dateText, memory, milli, podState } from './labels'
 
 function amountOrUnknown(value: number | undefined, format: (amount: number) => string) {
   return value === undefined ? translate('ui.unknown') : format(value)
 }
 
-export function PodDetails({ path, signal }: { path: string; signal: AbortSignal }) {
+export function PodDetails({ path, signal, admin }: { path: string; signal: AbortSignal; admin: boolean }) {
   const read = useResourceRead(path, readPod, signal)
   if (read.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (read.state === 'error') return <p role="alert">{requestErrorMessage(read.error)}</p>
@@ -22,6 +24,7 @@ export function PodDetails({ path, signal }: { path: string; signal: AbortSignal
       <div><dt>{translate('pod.node')}</dt><dd>{pod.node ?? translate('ui.unknown')}</dd></div>
       <div><dt>{translate('pod.owner')}</dt><dd>{pod.owner?.name ?? translate('ui.unknown')}</dd></div>
       <div><dt>{translate('pod.created')}</dt><dd>{dateText(pod.created_at)}</dd></div>
+      {pod.release_operation ? <div><dt>{translate('pod.release_operation')}</dt><dd>{pod.release_operation}</dd></div> : null}
       {pod.usage ? <div><dt>{translate('pod.metric_at')}</dt><dd>{dateText(pod.usage.sampled_at)}</dd></div> : null}
     </dl>
     <h3>{translate('pod.containers')}</h3>
@@ -37,5 +40,7 @@ export function PodDetails({ path, signal }: { path: string; signal: AbortSignal
           item.last_exit,
         ],
       }))} />
+    <PodEvents path={path} />
+    {admin && scope.log_available ? <DiagnosticLog path={path} signal={signal} containers={pod.containers} /> : null}
   </>
 }

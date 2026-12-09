@@ -58,7 +58,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 	health := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		status(w, r, "ok")
 	})
-	additionalVersions := append(kvm.RequiredMigrations(), localruntime.Migration, localruntime.OperationsMigration, podmonitor.Migration, podmonitor.DeltaMigration, podmonitor.MetricsMigration, controller.RedfishScheduleMigration, controller.ScheduleConfigMigration,
+	additionalVersions := append(kvm.RequiredMigrations(), localruntime.Migration, localruntime.OperationsMigration, podmonitor.Migration, podmonitor.DeltaMigration, podmonitor.MetricsMigration, podmonitor.DiagnosticsMigration, controller.RedfishScheduleMigration, controller.ScheduleConfigMigration,
 		controller.AccountDispatchMigration, controller.TenantDispatchMigration, controller.BucketSettingScheduleMigration, controller.DatabaseObservationScheduleMigration,
 		controller.WorkloadWatchDispatchMigration, controller.WorkloadWatchAccountDueMigration, controller.ScheduleFailureMigration,
 		controller.SiteNodesMigration, controller.SiteClaimsMigration, controller.SiteServicesMigration, controller.SiteIngressesMigration, controller.SiteNamespacePoliciesMigration, controller.SiteWorkloadPoliciesMigration, controller.SiteNetworkPoliciesMigration, controller.SiteStorageClassesMigration, controller.SiteVolumeSnapshotsMigration,

@@ -94,6 +94,13 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 		if feed.collectMetrics {
 			monitor("pod usage observation did not complete", 30*time.Second, false, func(ctx context.Context) error { return a.pollPodUsage(ctx, feed) })
 		}
+		if feed.collectEvents {
+			monitor("pod event observation did not complete", 45*time.Second, false, func(ctx context.Context) error { return a.pollPodEvents(ctx, feed) })
+		}
+		if feed.collectLogs {
+			monitor("pod log request did not complete", 4*time.Second, false, func(ctx context.Context) error { return a.pollPodLogs(ctx, feed) })
+		}
+
 	}
 	group.Wait()
 	return context.Cause(ctx)

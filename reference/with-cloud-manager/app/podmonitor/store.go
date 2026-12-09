@@ -24,7 +24,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, DeltaMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, MetricsMigration)
+	if err := dbschema.Apply(ctx, db, MetricsMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, DiagnosticsMigration)
 }
 
 const scopeKey = `(s.tenant_id,s.project_id,s.cluster_id,s.namespace)=($1,$2,$3,$4)`
@@ -32,12 +35,12 @@ const scopeColumns = `s.cluster_id,s.namespace,s.site,s.connector_id,s.observed_
 	CASE WHEN c.revoked_at IS NOT NULL THEN 'revoked'
 	     WHEN s.observed_at IS NULL THEN 'pending'
 	     WHEN s.observed_at < statement_timestamp()-interval '3 minutes' THEN 'stale'
-	     ELSE 'current' END`
+	     ELSE 'current' END, (c.revoked_at IS NULL AND COALESCE(s.logs_at>=statement_timestamp()-interval '1 minute',false))`
 const scopeJoin = ` FROM cmp_pod_monitor_scopes s JOIN cmp_local_connectors c USING(tenant_id,project_id,connector_id) `
 
 func scanScope(row interface{ Scan(...any) error }) (Scope, error) {
 	var result Scope
-	err := row.Scan(&result.Cluster, &result.Namespace, &result.Site, &result.Connector, &result.Observed, &result.Source)
+	err := row.Scan(&result.Cluster, &result.Namespace, &result.Site, &result.Connector, &result.Observed, &result.Source, &result.LogAvailable)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrMissing
 	}
@@ -70,7 +73,7 @@ func readScope(ctx context.Context, tx *sql.Tx, scope identity.Scope, key Key) (
 func (s Store) Bind(ctx context.Context, token string, scope identity.Scope, input Scope) (Scope, error) {
 	if !(Key{Cluster: input.Cluster, Namespace: input.Namespace}).Valid() ||
 		!provider.ValidWorkloadUID(input.Connector) || !provider.ValidWorkloadNamespace(input.Site) ||
-		input.Source != "" || input.Observed != nil {
+		input.Source != "" || input.Observed != nil || input.LogAvailable {
 		return Scope{}, ErrInvalid
 	}
 	var result Scope

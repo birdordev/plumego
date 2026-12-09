@@ -19,14 +19,15 @@ import (
 )
 
 type podFeed struct {
-	collectMetrics  bool
-	path, namespace string
-	endpoint        *url.URL
-	cluster         string
-	generation      int64
-	version         string
-	sourceBinding   [32]byte
-	lastHeartbeat   time.Time
+	collectEvents, collectLogs bool
+	collectMetrics             bool
+	path, namespace            string
+	endpoint                   *url.URL
+	cluster                    string
+	generation                 int64
+	version                    string
+	sourceBinding              [32]byte
+	lastHeartbeat              time.Time
 }
 
 func (a agent) podFeeds() ([]*podFeed, error) {
@@ -47,7 +48,7 @@ func (a agent) podFeeds() ([]*podFeed, error) {
 			}
 			seen[key] = true
 			base := a.target.JoinPath("..", "..", "pod-monitor", "clusters", source.IdentityUID, "namespaces", namespace)
-			feeds = append(feeds, &podFeed{path: path, namespace: namespace, cluster: source.IdentityUID, endpoint: base, collectMetrics: source.PodMetrics})
+			feeds = append(feeds, &podFeed{path: path, namespace: namespace, cluster: source.IdentityUID, endpoint: base, collectMetrics: source.PodMetrics, collectEvents: source.PodEvents, collectLogs: source.PodLogs})
 		}
 	}
 	return feeds, nil
