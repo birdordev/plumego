@@ -53,6 +53,7 @@ type Overview struct {
 }
 
 type Point struct {
+	Value    *float64  `json:"value,omitempty"`
 	At       time.Time `json:"at"`
 	CPU      int64     `json:"cpu_milli"`
 	Memory   int64     `json:"memory_bytes"`

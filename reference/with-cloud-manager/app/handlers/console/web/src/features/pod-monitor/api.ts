@@ -6,7 +6,7 @@ export const states = ['ready', 'unhealthy', 'pending', 'unknown', 'terminating'
 const count = z.number().int().nonnegative()
 const scope = z.object({
   cluster: z.string(), namespace: z.string(), site: z.string(), connector: z.string(),
-  observed_at: time.optional(), log_available: z.boolean(), source_status: z.enum(['pending', 'current', 'stale', 'revoked']),
+  observed_at: time.optional(), log_available: z.boolean(), history_available: z.boolean(), source_status: z.enum(['pending', 'current', 'stale', 'revoked']),
 })
 const usage = z.object({ sampled_at: time, cpu_milli: count, memory_bytes: count, containers: count })
 const container = z.object({
@@ -28,7 +28,7 @@ const overview = z.object({
 })
 const series = z.object({
   source: z.string(), step_seconds: count,
-  points: z.array(z.object({ at: time, cpu_milli: count, memory_bytes: count, measured: count })).max(241),
+  points: z.array(z.object({ at: time, cpu_milli: count, memory_bytes: count, measured: count, value: z.number().nonnegative().optional() })).max(241),
 })
 const scopePage = z.object({ items: z.array(scope).max(100), next_cluster: z.string().optional(), next_namespace: z.string().optional() })
 const podsPage = z.object({ scope, items: z.array(pod).max(100), next: z.string().optional() })

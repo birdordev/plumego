@@ -18,13 +18,14 @@ var (
 )
 
 type Scope struct {
-	LogAvailable bool       `json:"log_available"`
-	Cluster      string     `json:"cluster"`
-	Namespace    string     `json:"namespace"`
-	Site         string     `json:"site"`
-	Connector    string     `json:"connector"`
-	Observed     *time.Time `json:"observed_at,omitempty"`
-	Source       string     `json:"source_status"`
+	HistoryAvailable bool       `json:"history_available"`
+	LogAvailable     bool       `json:"log_available"`
+	Cluster          string     `json:"cluster"`
+	Namespace        string     `json:"namespace"`
+	Site             string     `json:"site"`
+	Connector        string     `json:"connector"`
+	Observed         *time.Time `json:"observed_at,omitempty"`
+	Source           string     `json:"source_status"`
 }
 
 type Key struct {

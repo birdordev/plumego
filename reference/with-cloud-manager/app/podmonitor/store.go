@@ -13,9 +13,13 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db      *sql.DB
+	history *History
+}
 
-func NewStore(db *sql.DB) Store { return Store{db: db} }
+func NewStore(db *sql.DB) Store                    { return Store{db: db} }
+func (s Store) WithHistory(history *History) Store { s.history = history; return s }
 
 func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, Migration); err != nil {
@@ -186,6 +190,7 @@ func (s Store) Pod(ctx context.Context, token string, scope identity.Scope, key 
 		if err != nil {
 			return err
 		}
+		result.Scope.HistoryAvailable = s.history.source(scope, key) != ""
 		result.Pod, err = scanPod(tx.QueryRowContext(ctx, `SELECT p.document,p.state`+podJoin+` AND p.uid=$5`,
 			scope.Tenant, scope.Project, key.Cluster, key.Namespace, uid))
 		if err != nil {

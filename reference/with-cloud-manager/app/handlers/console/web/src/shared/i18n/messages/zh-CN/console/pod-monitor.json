@@ -77,5 +77,12 @@
   "pod.recent_warnings": "最近异常事件",
   "pod.no_events": "暂无已保存的事件",
   "pod.event_at": "{{0}} · {{1}} 次",
-  "pod.release_operation": "发布操作"
+  "pod.release_operation": "发布操作",
+  "pod.receive": "网络接收",
+  "pod.transmit": "网络发送",
+  "pod.throttle": "CPU 限流周期",
+  "pod.mib_per_second": "{{0}} MiB/s",
+  "pod.kib_per_second": "{{0}} KiB/s",
+  "pod.percent": "{{0}}%",
+  "pod.chart_value_remote": "{{0}} · {{1}}"
 }

@@ -25,3 +25,29 @@
 站点可为同一监控范围配置 `"pod_events": true` 和 `"pod_logs": true`。事件读取需要在批准命名空间拥有 `events` 列表权限。事件按 Pod UID 归档七天，工作台显示规范化原因、发生时间、次数及已知的发布操作标识。
 
 日志读取额外需要目标命名空间的 `pods/log` 只读权限。只有项目管理员可发起诊断任务，并由发起者读取五分钟内的结果。连接器拉取的任务限定到指定 Pod UID、一个容器及当前或上一个实例。站点从最近日志提取时间、级别和有限的诊断代码，原始消息留在集群。申请和提交回执写入项目审计。
+
+## 接入 Prometheus 历史数据
+
+在 API 进程设置 `CLOUD_MANAGER_POD_HISTORY_PROFILE`，指向权限 `0600` 的 JSON。使用 HTTPS 和专用 CA。填写管理网 CIDR，绑定真实项目、集群锚点和命名空间。源集群标签与命名空间的组合只能归一个批准范围。私网站点可使用现有时序数据出口，将站点指标向批准的时序平台发送。
+
+```json
+{
+  "endpoint": "https://metrics.example.com",
+  "ca_pem": "<approved CA>",
+  "allowed_endpoint_cidrs": ["10.0.40.0/24"],
+  "bindings": [
+    {"tenant":"example","project":"platform","cluster":"<anchor uid>","namespace":"app","source_cluster":"dev-k3s"}
+  ]
+}
+```
+
+时序平台提供以下预聚合序列，标签包含 `cluster`、`namespace` 和 `pod_uid`。采集侧应先去除重复抓取目标并根据当前 Pod UID 关联标准指标。固定查询只访问批准范围并限额。图表缺测时断线。
+
+| 序列 | 单位与来源 |
+| --- | --- |
+| `cmp:pod_cpu_milli` | 均值毫核。容器 CPU 累积秒数先取速率再求和并乘 1000 |
+| `cmp:pod_memory_bytes` | 内存工作集字节。按 Pod 内有效容器合计 |
+| `cmp:pod_receive_bytes_per_second`、`cmp:pod_transmit_bytes_per_second` | Pod 网络实际接收和发送的字节速率。只上报能可靠归因的 Pod 接口，并标记 `network_scope="pod"` |
+| `cmp:pod_throttled_period_ratio` | CPU 限流周期比例，范围 0 至 1 |
+
+现有 Metrics API 周期汇总继续支持命名空间 CPU、内存趋势。连接 Prometheus 后，命名空间可查看网络和限流，Pod 详情可查看该 UID 的历史曲线。每次请求最多 241 个点，单次远程查询最多三秒，并分别限制单租户与总并发。 [Prometheus 区间查询](https://prometheus.io/docs/prometheus/latest/querying/api/#range-queries)

@@ -331,7 +331,12 @@ func Run(parent context.Context, args []string) (retErr error) {
 				}
 			}()
 		}
-		app, err := routers.NewAPIWithAdmissionStandby(db, addr, console, operations.NewAdmissionStandby(standby))
+		history, err := loadPodHistory(os.Getenv("CLOUD_MANAGER_POD_HISTORY_PROFILE"))
+		if err != nil {
+			return err
+		}
+		defer history.CloseIdleConnections()
+		app, err := routers.NewAPIWithPodHistory(db, addr, console, operations.NewAdmissionStandby(standby), history)
 		if err != nil {
 			return err
 		}

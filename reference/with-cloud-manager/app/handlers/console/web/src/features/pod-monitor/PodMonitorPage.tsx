@@ -73,7 +73,7 @@ function Monitor({ base, filters, commitFilters, admin }: Props) {
     {overview?.data ? <OverviewCards data={overview.data} showUnhealthy={() => update({ state: 'unhealthy' })} /> : null}
     {path ? <>
       <div className="pod-stage">
-        <TrendPanel key={path} path={path} range={window} onRange={(value) => update({ window: value })} />
+        <TrendPanel key={path} path={path} range={window} external={overview?.data?.scope.history_available} onRange={(value) => update({ window: value })} />
         <section className="pod-panel">
           <h2>{translate('pod.distribution')}</h2>
           {overview?.data && states.map((state) => <button type="button" key={state} className="pod-state-row"

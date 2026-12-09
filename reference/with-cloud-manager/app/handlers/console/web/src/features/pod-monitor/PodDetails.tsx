@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { TrendPanel, type WindowChoice } from './TrendPanel'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
@@ -12,6 +14,7 @@ function amountOrUnknown(value: number | undefined, format: (amount: number) => 
 }
 
 export function PodDetails({ path, signal, admin }: { path: string; signal: AbortSignal; admin: boolean }) {
+  const [range, setRange] = useState<WindowChoice>('15m')
   const read = useResourceRead(path, readPod, signal)
   if (read.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (read.state === 'error') return <p role="alert">{requestErrorMessage(read.error)}</p>
@@ -40,6 +43,7 @@ export function PodDetails({ path, signal, admin }: { path: string; signal: Abor
           item.last_exit,
         ],
       }))} />
+    {scope.history_available ? <TrendPanel path={path.slice(0, path.lastIndexOf('/pods/'))} range={range} onRange={setRange} external uid={pod.uid} /> : null}
     <PodEvents path={path} />
     {admin && scope.log_available ? <DiagnosticLog path={path} signal={signal} containers={pod.containers} /> : null}
   </>

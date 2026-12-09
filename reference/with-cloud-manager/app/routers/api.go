@@ -41,6 +41,10 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 }
 
 func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.ConsoleConfig, standby operations.AdmissionStandby) (*core.App, error) {
+	return NewAPIWithPodHistory(db, addr, console, standby, nil)
+}
+
+func NewAPIWithPodHistory(db *sql.DB, addr string, console *consolehttp.ConsoleConfig, standby operations.AdmissionStandby, history *podmonitor.History) (*core.App, error) {
 	cfg := core.DefaultConfig()
 	cfg.Addr = "127.0.0.1:8096"
 	if addr != "" {
@@ -399,7 +403,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 	if err := localruntime.Register(app, localruntime.NewStore(db)); err != nil {
 		return nil, err
 	}
-	if err := podmonitor.Register(app, podmonitor.NewStore(db)); err != nil {
+	if err := podmonitor.Register(app, podmonitor.NewStore(db).WithHistory(history)); err != nil {
 		return nil, err
 	}
 	if err := registerOpenAPI(app, console); err != nil {

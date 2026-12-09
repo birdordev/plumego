@@ -26,3 +26,8 @@ export const dateText = (value: string) => timestamp.format(new Date(value))
 export const dateTick = (value: number) => tick.format(new Date(value))
 export const podReason = (pod: Pod) => pod.containers.find((item) => !item.ready && (item.reason || item.last_exit))?.reason ||
   pod.containers.find((item) => !item.ready && item.last_exit)?.last_exit || pod.reason
+
+export function throughput(value: number) {
+  return value >= 1024 ** 2 ? translate('pod.mib_per_second', amount(value / (1024 ** 2))) : translate('pod.kib_per_second', amount(value / 1024))
+}
+export const ratio = (value: number) => translate('pod.percent', amount(value * 100))

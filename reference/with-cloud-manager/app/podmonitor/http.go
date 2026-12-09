@@ -89,6 +89,10 @@ func handler(logger plumelog.StructuredLogger, status int, action action) http.H
 
 func writeError(w http.ResponseWriter, r *http.Request, err error, logger plumelog.StructuredLogger) {
 	switch {
+	case errors.Is(err, ErrHistoryBusy):
+		err = contract.NewErrorBuilder().Type(contract.TypeRateLimited).Message(ErrHistoryBusy.Error()).Build()
+	case errors.Is(err, ErrHistoryUnavailable):
+		err = contract.NewErrorBuilder().Type(contract.TypeUnavailable).Message(ErrHistoryUnavailable.Error()).Build()
 	case errors.Is(err, ErrInvalid):
 		err = contract.NewErrorBuilder().Type(contract.TypeBadRequest).Message(ErrInvalid.Error()).Build()
 	case errors.Is(err, ErrMissing):
@@ -211,7 +215,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 		{"GET", podRoute, "getMonitoredPod", "200", "Pod by immutable UID in its namespace", false, nil},
 		{"POST", reportsRoute, "beginPodMonitorReport", "200", "Reserve a new namespace observation generation", true, nil},
 		{"GET", overviewRoute, "readPodMonitorOverview", "200", "Pod state and current measurement coverage", false, nil},
-		{"GET", seriesRoute, "readPodMonitorSeries", "200", "Bounded namespace CPU and memory history", false, []string{"window"}},
+		{"GET", seriesRoute, "readPodMonitorSeries", "200", "Bounded namespace CPU and memory history", false, []string{"window", "metric", "pod"}},
 		{"GET", eventsRoute, "readPodMonitorWarnings", "200", "Recent pod warnings in the namespace", false, nil},
 		{"GET", podEventsRoute, "readPodMonitorEvents", "200", "Recent events for a pod UID", false, nil},
 		{"PUT", eventsRoute, "publishPodMonitorEvents", "200", "Publish bounded normalized pod events", true, nil},

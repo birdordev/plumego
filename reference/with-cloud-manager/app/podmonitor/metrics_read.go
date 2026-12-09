@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/provider"
 )
 
 func (s Store) overview(ctx context.Context, r *http.Request, req request) (any, error) {
@@ -20,6 +21,7 @@ func (s Store) overview(ctx context.Context, r *http.Request, req request) (any,
 		if err != nil {
 			return err
 		}
+		result.Scope.HistoryAvailable = s.history.source(req.scope, req.key) != ""
 		values := scopeArgs(req)
 		err = tx.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE p.state='ready'),
 			count(*) FILTER (WHERE p.state='unhealthy'),count(*) FILTER (WHERE p.state='pending'),
@@ -86,7 +88,7 @@ func readUsage(ctx context.Context, tx *sql.Tx, scope identity.Scope, key Key, i
 }
 
 func (s Store) series(ctx context.Context, r *http.Request, req request) (any, error) {
-	values, err := filters(r, "window")
+	values, err := filters(r, "window", "metric", "pod")
 	if err != nil {
 		return nil, err
 	}
@@ -98,6 +100,17 @@ func (s Store) series(ctx context.Context, r *http.Request, req request) (any, e
 	if seconds == 0 {
 		return nil, ErrInvalid
 	}
+	metric, uid := values.Get("metric"), values.Get("pod")
+	if uid != "" && !provider.ValidWorkloadUID(uid) {
+		return nil, ErrInvalid
+	}
+	if metric != "" {
+		return s.prometheusSeries(ctx, req, uid, metric, seconds)
+	}
+	if uid != "" {
+		return nil, ErrInvalid
+	}
+
 	step := max(60, ((seconds+240*60-1)/(240*60))*60)
 	result := Series{Points: []Point{}, Step: step, Source: "kubernetes-metrics"}
 	err = s.read(ctx, req.token, req.scope, func(tx *sql.Tx, _ identity.Scope) (retErr error) {
@@ -124,4 +137,34 @@ func (s Store) series(ctx context.Context, r *http.Request, req request) (any, e
 		return rows.Err()
 	})
 	return result, err
+}
+
+func (s Store) prometheusSeries(ctx context.Context, req request, uid, metric string, seconds int) (Series, error) {
+	if historyMetrics[metric] == "" {
+		return Series{}, ErrInvalid
+	}
+	authorize := func() error {
+		return s.read(ctx, req.token, req.scope, func(tx *sql.Tx, _ identity.Scope) error {
+			if _, err := readScope(ctx, tx, req.scope, req.key); err != nil {
+				return err
+			}
+			if uid != "" {
+				_, err := scanPod(tx.QueryRowContext(ctx, `SELECT p.document,p.state`+podJoin+` AND p.uid=$5`, append(scopeArgs(req), uid)...))
+				return err
+			}
+			return nil
+		})
+	}
+	if err := authorize(); err != nil {
+		return Series{}, err
+	}
+	source := s.history.source(req.scope, req.key)
+	if source == "" {
+		return Series{}, ErrHistoryUnavailable
+	}
+	result, err := s.history.read(ctx, req.scope.Tenant, source, req.key.Namespace, uid, metric, seconds)
+	if err != nil {
+		return Series{}, err
+	}
+	return result, authorize()
 }

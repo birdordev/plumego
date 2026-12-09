@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import { readSeries, type Series } from './api'
-import { dateTick, memory, milli } from './labels'
+import { dateTick, memory, milli, ratio, throughput } from './labels'
 import { useMonitorRead } from './useMonitorRead'
 
 export const windows = {
@@ -12,17 +12,30 @@ export const windows = {
   '7d': { label: translate('pod.window_7d'), duration: 604800 },
 }
 export type WindowChoice = keyof typeof windows
-type Measure = 'cpu_milli' | 'memory_bytes'
-const metricNames = { cpu_milli: translate('pod.cpu'), memory_bytes: translate('pod.memory') }
+type Measure = 'cpu' | 'memory' | 'receive' | 'transmit' | 'throttle'
+const metricNames: Record<Measure, string> = {
+  cpu: translate('pod.cpu'), memory: translate('pod.memory'), receive: translate('pod.receive'),
+  transmit: translate('pod.transmit'), throttle: translate('pod.throttle'),
+}
 
-export function TrendPanel({ path, range, onRange }: { path: string; range: WindowChoice; onRange: (range: WindowChoice) => void }) {
-  const history = useMonitorRead(path + '/series?window=' + range, readSeries, 30_000)
-  const [measure, setMeasure] = useState<Measure>('cpu_milli')
+export function TrendPanel({ path, range, onRange, external, uid }: {
+  path: string; range: WindowChoice; onRange: (range: WindowChoice) => void; external?: boolean; uid?: string
+}) {
+  const [measure, setMeasure] = useState<Measure>('cpu')
+  const options: Measure[] = external ? ['cpu', 'memory', 'receive', 'transmit', 'throttle'] : ['cpu', 'memory']
+  const params = new URLSearchParams({ window: range })
+  const remote = Boolean(uid || (measure !== 'cpu' && measure !== 'memory'))
+  if (remote) params.set('metric', measure)
+  if (uid) params.set('pod', uid)
+  const history = useMonitorRead(path + '/series?' + params, readSeries, remote ? 60_000 : 30_000)
   return <section className="pod-panel pod-trend">
     <header className="pod-panel-heading">
       <h2>{translate('pod.trend')}</h2>
-      <label>{translate('pod.metric')}<select value={measure} onChange={(event) => setMeasure(event.target.value === 'cpu_milli' ? 'cpu_milli' : 'memory_bytes')}>
-        <option value="cpu_milli">{metricNames.cpu_milli}</option><option value="memory_bytes">{metricNames.memory_bytes}</option>
+      <label>{translate('pod.metric')}<select value={measure} onChange={(event) => {
+        const next = options.find((choice) => choice === event.target.value)
+        if (next) setMeasure(next)
+      }}>
+        {options.map((choice) => <option key={choice} value={choice}>{metricNames[choice]}</option>)}
       </select></label>
     </header>
     <div className="pod-periods" aria-label={translate('pod.time_window')}>
@@ -39,10 +52,11 @@ function Trend({ data, measure, range }: { data: Series; measure: Measure; range
   const canvas = useRef<HTMLCanvasElement>(null)
   const [selected, select] = useState<number>()
   const values = data.points
-  const maximum = Math.max(1, ...values.map((point) => point[measure]))
-  const end = Date.parse(values[values.length - 1].at)
+  const readValue = (point: Series['points'][number]) => point.value ?? (measure === 'cpu' ? point.cpu_milli : point.memory_bytes)
+  const maximum = Math.max(measure === 'throttle' ? 1 : .001, ...values.map(readValue))
+  const end = Math.floor(Date.now() / (data.step_seconds * 1000)) * data.step_seconds * 1000
   const start = end - windows[range].duration * 1000
-  const format = measure === 'cpu_milli' ? milli : memory
+  const format = { cpu: milli, memory, receive: throughput, transmit: throughput, throttle: ratio }[measure]
   useEffect(() => {
     const node = canvas.current
     if (!node) return
@@ -70,7 +84,7 @@ function Trend({ data, measure, range }: { data: Series; measure: Measure; range
       for (const value of values) {
         const at = Date.parse(value.at)
         const x = (at - start) / (end - start) * (width - 4) + 2
-        const y = height - 4 - (height - 8) * value[measure] / maximum
+        const y = height - 4 - (height - 8) * readValue(value) / maximum
         if (!previous || at - previous > data.step_seconds * 1500) ctx.moveTo(x, y)
         else ctx.lineTo(x, y)
         previous = at
@@ -78,7 +92,7 @@ function Trend({ data, measure, range }: { data: Series; measure: Measure; range
       ctx.stroke()
       for (const value of values) {
         const x = (Date.parse(value.at) - start) / (end - start) * (width - 4) + 2
-        const y = height - 4 - (height - 8) * value[measure] / maximum
+        const y = height - 4 - (height - 8) * readValue(value) / maximum
         ctx.fillRect(x - 1, y - 1, 2, 2)
       }
     }
@@ -99,8 +113,8 @@ function Trend({ data, measure, range }: { data: Series; measure: Measure; range
     {values.length > 1 ? <input className="pod-chart-slider" type="range" min={0} max={values.length - 1}
       value={Math.min(selected ?? values.length - 1, values.length - 1)}
       aria-label={translate('pod.chart_point')}
-      aria-valuetext={translate('pod.chart_value', dateTick(Date.parse(point.at)), format(point[measure]), point.measured)}
+      aria-valuetext={point.measured ? translate('pod.chart_value', dateTick(Date.parse(point.at)), format(readValue(point)), point.measured) : translate('pod.chart_value_remote', dateTick(Date.parse(point.at)), format(readValue(point)))}
       onChange={(event) => select(Number(event.target.value))} /> : null}
-    <output className="minor">{translate('pod.chart_value', dateTick(Date.parse(point.at)), format(point[measure]), point.measured)}</output>
+    <output className="minor">{point.measured ? translate('pod.chart_value', dateTick(Date.parse(point.at)), format(readValue(point)), point.measured) : translate('pod.chart_value_remote', dateTick(Date.parse(point.at)), format(readValue(point)))}</output>
   </>
 }
