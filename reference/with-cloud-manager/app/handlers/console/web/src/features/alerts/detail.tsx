@@ -6,7 +6,7 @@ import { openDetail } from '@/shared/detail/store'
 import { useDetailAction } from '@/shared/detail/useDetailAction'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
-import { alertRules, bucketAlertFindings, bucketDataProtectionFindings, databaseAlertFindings, alertResolutionLabel, kubernetesAlertSource, queueAlertSources } from './labels'
+import { alertRules, bucketAlertFindings, bucketDataProtectionFindings, databaseAlertFindings, isContainerAlertRule, alertResolutionLabel, kubernetesAlertSource, queueAlertSources } from './labels'
 import { bareMetalAlertLabels, bareMetalAlertSource } from './bare-metal-labels'
 import { kinds } from '@/features/assets/labels'
 import { statuses } from '@/shared/display/status-labels'
@@ -51,14 +51,14 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const isNodeAlert = alert.rule === 'kubernetes_node_not_ready' || alert.rule === 'kubernetes_node_condition'
   const isWorkloadAlert = alert.rule === 'kubernetes_deployment_rollout_deadline' || alert.rule === 'kubernetes_job_failed'
   const isPodAlert = alert.rule === 'kubernetes_pod_unhealthy'
-  const isDockerAlert = alert.rule === 'docker_container_unhealthy'
+  const isContainerAlert = isContainerAlertRule(alert.rule)
   const project = sessionSnapshot()?.project.id
   const [cluster, namespace, uid] = isPodAlert ? alert.subject_id.split('/') : []
   const affectedPod = project && cluster && namespace && uid
     ? workspaceHref(project, 'pod-monitor', new URLSearchParams({ cluster, namespace, uid }).toString())
     : undefined
-  const [connector, engine, containerID] = isDockerAlert ? alert.subject_id.split('/') : []
-  const affectedDocker = project && connector && engine && containerID
+  const [connector, engine, containerID] = isContainerAlert ? alert.subject_id.split('/') : []
+  const affectedContainer = project && connector && engine && containerID
     ? workspaceHref(project, 'container-monitor', new URLSearchParams({ connector, engine, uid: containerID }).toString())
     : undefined
   const bucketReport = finding && project
@@ -87,7 +87,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
     ? alertRules[alert.rule] : undefined
   const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
   const kubernetesSource = (isNodeAlert || isWorkloadAlert || isPodAlert) ? kubernetesAlertSource(alert.rule, alert.source_status) ?? alertRules[alert.rule] : undefined
-  const sourceStatus = queueSource ?? protectionSource ?? powerSource ?? kubernetesSource ?? (isDockerAlert ? alertRules[alert.rule] : undefined) ??
+  const sourceStatus = queueSource ?? protectionSource ?? powerSource ?? kubernetesSource ?? (isContainerAlert ? alertRules[alert.rule] : undefined) ??
     bareMetalAlertSource(alert.rule, alert.source_status) ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
   const scope = alert.budget_scope
@@ -97,7 +97,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   }).toString()) : undefined
   const fields: DetailField[] = [[translate('ui.rule'), alertRules[alert.rule] || alert.rule], [translate('ui.status'), <StateBadge status={alert.status} label={closeReason} />],
     [translate('ui.trigger_time'), timestamp(alert.opened_at)], [translate('ui.trigger_status'), sourceStatus],
-    isDockerAlert ? [translate('pod.connector'), connector] : isTagAlert ? [translate('ui.scope_of_inspection'), translate('ui.project_owned_assets')] : [translate('ui.cloud_account'), projectBudgetScope ? translate('ui.project_selected_account') : alert.account],
+    isContainerAlert ? [translate('pod.connector'), connector] : isTagAlert ? [translate('ui.scope_of_inspection'), translate('ui.project_owned_assets')] : [translate('ui.cloud_account'), projectBudgetScope ? translate('ui.project_selected_account') : alert.account],
     [translate('ui.region'), queueSource ? translate('ui.total_territory') : alert.region || translate('ui.global')], [translate('ui.resource_type'), queueSource ? translate('ui.operation_queue') : kinds[alert.resource_kind] || alert.resource_kind],
     finding ? [translate('ui.scope_of_inspection'), translate('ui.the_bin_belongs_to_this_project_under_the_cloud_account')] : isTagAlert ? [translate('ui.label_rule_version'), alert.subject_id.split('/')[0]]
       : queueSource ? [translate('ui.scope_of_inspection'), translate('ui.project_operations_under_the_cloud_account')]
@@ -110,7 +110,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   if (alert.node_uid) fields.push([translate('ui.kubernetes_alert_node_uid'), alert.node_uid])
   if (alert.workload_uid) fields.push([translate('ui.kubernetes_alert_workload_uid'), alert.workload_uid])
   if (alert.acknowledged_at) fields.push([translate('ui.confirmed_8a89ba32'), alert.acknowledged_by || '—'], [translate('ui.time_confirmed'), timestamp(alert.acknowledged_at)])
-  const hasCloseReason = isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert || isPodAlert || isDockerAlert || isCacheAlert ||
+  const hasCloseReason = isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert || isPodAlert || isContainerAlert || isCacheAlert ||
     finding === 'public_access_block_incomplete' || bucketDataProtectionFindings[alert.rule]
   if (alert.resolved_at) fields.push([hasCloseReason ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
 
@@ -133,7 +133,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
       {tagReport ? <a href={tagReport}>{translate('ui.view_current_label_compliance')}</a> : null}
       {affectedAsset ? <a href={affectedAsset}>{translate('ui.view_resource_list')}</a> : null}
       {affectedPod ? <a href={affectedPod}>{translate('pod.title')}</a> : null}
-      {affectedDocker ? <a href={affectedDocker}>{translate('docker_monitor.title')}</a> : null}
+      {affectedContainer ? <a href={affectedContainer}>{translate('container_monitor.title')}</a> : null}
       {alert.status === 'open' && admin ? <button type="button" disabled={busy} onClick={acknowledge}>{translate('ui.acknowledge_alert')}</button> : null}
     </div>
   </>

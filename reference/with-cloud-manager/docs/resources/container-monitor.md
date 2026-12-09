@@ -1,8 +1,8 @@
-# Docker 容器监控
+# 容器监控
 
-项目连接器可以同时采集多个 Docker 引擎。Compose 容器按批准的项目筛选，独立容器按完整名称筛选。运行 Docker 后端的 Colima profile 使用其专用 Docker Unix socket，容器仍按 Docker 的完整对象 ID 跟踪。
+项目连接器可以同时采集 Docker 引擎和 Colima containerd namespace。Compose 容器按批准的项目筛选，独立容器按完整名称筛选。运行 Docker 后端的 Colima profile 使用其专用 Docker Unix socket，容器仍按 Docker 的完整对象 ID 跟踪。
 
-在「资源 → Docker 容器监控」选择连接器和引擎。页面支持简体中文、繁体中文和英文，能与 Pod 监控互相切换。也可以从本地连接器或 Docker 异常告警打开对应监控范围。
+在「资源 → 容器监控」选择连接器和运行时来源。Colima containerd 来源同时显示 profile 和 namespace。页面支持简体中文、繁体中文和英文，能与 Pod 监控互相切换。也可以从本地连接器或容器异常告警打开对应监控范围。
 
 ## 配置采集
 

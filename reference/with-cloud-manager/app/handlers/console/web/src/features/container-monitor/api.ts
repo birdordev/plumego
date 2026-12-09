@@ -5,6 +5,7 @@ import { time } from '@/shared/api/fields'
 const count = z.number().int().nonnegative()
 export const sourceSchema = z.object({
   connector: z.string(), engine: z.string(), colima: z.string().optional(),
+  runtime: z.enum(['docker', 'containerd']).default('docker'), namespace: z.string().optional(),
   status: z.enum(['current', 'stale', 'unavailable', 'revoked']),
   observed_at: time.optional(), logs_available: z.boolean(),
 })
@@ -38,22 +39,22 @@ const diagnostics = z.object({
 })
 
 export type ContainerSource = z.infer<typeof sourceSchema>
-export type DockerContainer = z.infer<typeof container>
+export type RuntimeContainer = z.infer<typeof container>
 export type ContainerPage = z.infer<typeof list>
 export type ContainerSample = z.infer<typeof sample>
 export type ContainerEvent = z.infer<typeof event>
 export type ContainerDiagnostics = z.infer<typeof diagnostics>
 
-export function readDockerSources(path: string, signal: AbortSignal) { return request(path, { signal }, sourcePage) }
-export function readDockerContainers(path: string, signal: AbortSignal) { return request(path, { signal }, list) }
-export function readDockerContainer(path: string, signal: AbortSignal) { return request(path, { signal }, container) }
-export function readDockerHistory(path: string, signal: AbortSignal) { return request(path, { signal }, history) }
-export function readDockerEvents(path: string, signal: AbortSignal) { return request(path, { signal }, z.array(event).max(50)) }
-export function readDockerDiagnostics(path: string, signal: AbortSignal) { return request(path, { signal }, diagnostics) }
-export function requestDockerDiagnostics(path: string, signal: AbortSignal) {
+export function readContainerSources(path: string, signal: AbortSignal) { return request(path, { signal }, sourcePage) }
+export function readRuntimeContainers(path: string, signal: AbortSignal) { return request(path, { signal }, list) }
+export function readRuntimeContainer(path: string, signal: AbortSignal) { return request(path, { signal }, container) }
+export function readContainerHistory(path: string, signal: AbortSignal) { return request(path, { signal }, history) }
+export function readContainerEvents(path: string, signal: AbortSignal) { return request(path, { signal }, z.array(event).max(50)) }
+export function readContainerDiagnostics(path: string, signal: AbortSignal) { return request(path, { signal }, diagnostics) }
+export function requestContainerDiagnostics(path: string, signal: AbortSignal) {
   return request(path, { method: 'POST', body: '{}', signal }, diagnostics)
 }
 
-export function dockerSourceURL(base: string, connector: string, engine: string) {
+export function containerSourceURL(base: string, connector: string, engine: string) {
   return base + '/local-connectors/' + encodeURIComponent(connector) + '/container-monitor/' + encodeURIComponent(engine)
 }

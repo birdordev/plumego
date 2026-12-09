@@ -15,7 +15,7 @@ export const viewPresentation = {
   assets: { icon: 'assets', intro: translate('ui.finds_the_visible_cloud_resources_of_the_project_and_views_the_in') },
   'cloud-accounts': { icon: 'accounts', intro: translate('ui.manage_cloud_account_credential_references_project_sharing_and_in') },
   'pod-monitor': { icon: 'activity', intro: translate('pod.intro') },
-  'container-monitor': { icon: 'activity', intro: translate('docker_monitor.intro') },
+  'container-monitor': { icon: 'activity', intro: translate('container_monitor.intro') },
   'local-runtime': { icon: 'server', intro: translate('ui.local_connectors_intro') },
   kvm: { icon: 'server', intro: translate('ui.view_virtual_machines_host_houses_site_capacity_and_transport_ope') },
   'service-catalog': { icon: 'catalog', intro: translate('ui.request_resources_according_to_specifications_approved_by_the_pro') },

@@ -3,7 +3,7 @@ import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { useMonitorRead } from '@/shared/api/useMonitorRead'
 import { MonitoringLinks } from '@/shared/components/MonitoringLinks'
 import { translate } from '@/shared/i18n/runtime'
-import { dockerSourceURL, readDockerSources } from './api'
+import { containerSourceURL, readContainerSources } from './api'
 import { ContainerInventory } from './ContainerInventory'
 import { engineLabel } from './labels'
 import './styles.css'
@@ -25,12 +25,12 @@ function Workspace({ base, project, admin, filters, commitFilters }: Props) {
   const sourceQuery = new URLSearchParams()
   if (connectorFilter) sourceQuery.set('connector', connectorFilter)
   if (batch) sourceQuery.set('after', batch)
-  const sourceList = useMonitorRead(base + '/container-monitor/sources?' + sourceQuery, readDockerSources, 30_000)
+  const sourceList = useMonitorRead(base + '/container-monitor/sources?' + sourceQuery, readContainerSources, 30_000)
   const sources = sourceList?.data?.items ?? []
   const first = sources.at(0)
   const selected = connector && engine ? connector + '/' + engine : first ? first.connector + '/' + first.engine : ''
   const [activeConnector, activeEngine] = selected.split('/')
-  const path = activeConnector && activeEngine ? dockerSourceURL(base, activeConnector, activeEngine) : ''
+  const path = activeConnector && activeEngine ? containerSourceURL(base, activeConnector, activeEngine) : ''
   const next = sourceList?.data?.next
   const pathQuery = new URLSearchParams()
   for (const name of ['compose_project', 'q', 'state', 'uid']) {
@@ -45,14 +45,14 @@ function Workspace({ base, project, admin, filters, commitFilters }: Props) {
     }
     commitFilters(updated.toString())
   }
-  return <div className="docker-workspace">
+  return <div className="container-monitor-workspace">
     <MonitoringLinks project={project} current="container-monitor" />
-    <div className="docker-toolbar">
-      <label>{translate('docker_monitor.source')}<select value={selected} disabled={sources.length === 0} onChange={(event) => {
+    <div className="container-monitor-toolbar">
+      <label>{translate('container_monitor.source')}<select value={selected} disabled={sources.length === 0} onChange={(event) => {
         const [connector, engine] = event.target.value.split('/')
         update({ connector, engine, compose_project: '', q: '', state: '', uid: '' })
       }}>
-        {!selected ? <option value="">{translate('docker_monitor.no_source')}</option> : null}
+        {!selected ? <option value="">{translate('container_monitor.no_source')}</option> : null}
         {selected && !sources.some((source) => source.connector + '/' + source.engine === selected)
           ? <option value={selected}>{selected}</option> : null}
         {sources.map((source) => <option key={source.connector + '/' + source.engine} value={source.connector + '/' + source.engine}>
@@ -65,7 +65,7 @@ function Workspace({ base, project, admin, filters, commitFilters }: Props) {
     </div>
     {sourceList?.failed ? <p role="alert">{requestErrorMessage(sourceList.error)}</p> : null}
     {!sourceList ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
-    {sourceList?.data && !path ? <p className="docker-panel">{translate('docker_monitor.no_source')}</p> : null}
+    {sourceList?.data && !path ? <p className="container-monitor-panel">{translate('container_monitor.no_source')}</p> : null}
     {path && !(sourceList?.error instanceof ConsoleRequestError && [401, 403].includes(sourceList.error.status)) ?
       <ContainerInventory key={path + '?' + pathQuery} path={path} query={pathQuery.toString()} admin={admin}
         window={query.get('window') ?? ''} update={update} /> : null}

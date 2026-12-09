@@ -86,10 +86,10 @@ func containerLogHints(hints map[string]openapi.Op, operation func(string, strin
 		agent                                 bool
 		body                                  []string
 	}{
-		{"POST", containerLogsRoute, "requestContainerLog", "201", "Request normalized Docker diagnostics", false, nil},
-		{"GET", containerLogsRoute + "/:log", "getContainerLog", "200", "Read the requester's Docker diagnostics", false, nil},
-		{"POST", containerClaimRoute, "claimContainerLog", "200", "Claim one scoped Docker diagnostic request", true, nil},
-		{"PUT", containerReceiptRoute, "publishContainerLog", "200", "Publish normalized and lease-bound Docker diagnostics", true, []string{"lease", "status"}},
+		{"POST", containerLogsRoute, "requestContainerLog", "201", "Request normalized container diagnostics", false, nil},
+		{"GET", containerLogsRoute + "/:log", "getContainerLog", "200", "Read the requester's container diagnostics", false, nil},
+		{"POST", containerClaimRoute, "claimContainerLog", "200", "Claim one scoped container diagnostic request", true, nil},
+		{"PUT", containerReceiptRoute, "publishContainerLog", "200", "Publish normalized and lease-bound container diagnostics", true, []string{"lease", "status"}},
 	} {
 		op := operation(item.id, item.status, item.description, item.method != "GET")
 		if item.agent {

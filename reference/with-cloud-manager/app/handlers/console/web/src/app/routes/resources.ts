@@ -28,7 +28,7 @@ export const resourceRoutes = {
   'pod-monitor': projectPage(translate('pod.title'), () => import('@/features/pod-monitor/PodMonitorPage'),
     (context) => ({ ...projectProps(context), ...adminProps(context), project: context.session.project.id,
       filters: context.filters, commitFilters: context.commitFilters })),
-  'container-monitor': projectPage(translate('docker_monitor.title'), () => import('@/features/container-monitor/ContainerMonitorPage'),
+  'container-monitor': projectPage(translate('container_monitor.title'), () => import('@/features/container-monitor/ContainerMonitorPage'),
     (context) => ({ ...projectProps(context), ...adminProps(context), project: context.session.project.id,
       filters: context.filters, commitFilters: context.commitFilters })),
   kvm: projectPage(translate('ui.kvm_operations'), () => import('@/features/kvm/KVMPage'),

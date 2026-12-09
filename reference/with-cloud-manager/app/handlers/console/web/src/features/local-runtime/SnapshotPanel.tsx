@@ -60,7 +60,7 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
     <div className="row-actions">
       <h2>{translate('ui.local_snapshot_heading', id)}</h2>
       {monitor ? <a href={monitor}>{translate('pod.title')}</a> : null}
-      {docker ? <a href={docker}>{translate('docker_monitor.title')}</a> : null}
+      {docker ? <a href={docker}>{translate('container_monitor.title')}</a> : null}
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
     </div>
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>

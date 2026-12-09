@@ -11,8 +11,6 @@ import (
 	"github.com/birdordev/plumego/core"
 	"github.com/birdordev/plumego/router"
 	"github.com/birdordev/plumego/x/openapi"
-
-	"with-cloud-manager/app/handlers/transport"
 )
 
 const containerSourcesRoute = "/v1/tenants/:tenant/projects/:project/container-monitor/sources"
@@ -142,18 +140,25 @@ func containerMonitorHints(hints map[string]openapi.Op, operation func(string, s
 		method, path, id, description string
 		query                         []string
 	}{
-		{"GET", containerSourcesRoute, "listContainerSources", "Registered Docker monitoring sources", []string{"connector", "after"}},
-		{"GET", containerEngineRoute + "/containers", "listMonitoredContainers", "Scoped Docker containers and usage", []string{"compose_project", "state", "q", "after", "uid"}},
-		{"GET", containerItemRoute, "getMonitoredContainer", "Docker container by immutable ID", nil},
-		{"GET", containerItemRoute + "/events", "listContainerEvents", "Normalized Docker container transitions", nil},
-		{"GET", containerEngineRoute + "/series", "getContainerSeries", "Bounded Docker usage history", []string{"window", "uid", "compose_project"}},
-		{"PUT", containerEngineRoute + "/observation", "publishContainerObservation", "Report a scoped Docker engine observation", nil},
+		{"GET", containerSourcesRoute, "listContainerSources", "Registered container runtime monitoring sources", []string{"connector", "after"}},
+		{"GET", containerEngineRoute + "/containers", "listMonitoredContainers", "Scoped runtime containers and usage", []string{"compose_project", "state", "q", "after", "uid"}},
+		{"GET", containerItemRoute, "getMonitoredContainer", "Container by immutable ID", nil},
+		{"GET", containerItemRoute + "/events", "listContainerEvents", "Normalized container transitions", nil},
+		{"GET", containerEngineRoute + "/series", "getContainerSeries", "Bounded container usage history", []string{"window", "uid", "compose_project"}},
+		{"PUT", containerEngineRoute + "/observation", "publishContainerObservation", "Report a scoped container runtime observation", nil},
 	} {
 		write := item.method == "PUT"
 		op := operation(item.id, "200", item.description, write)
 		if write {
 			op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
-			op.Body = transport.ServiceCatalogBody([]string{"at", "identity"}, false)
+			op.Body = &openapi.RequestBody{Required: true,
+				Description: "Provide at and identity. A containerd source also provides runtime, colima and namespace. Omit containers on collection failure.",
+				Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+					"at": {Type: "string", Format: "date-time"}, "identity": openapi.String, "runtime": openapi.String,
+					"colima": openapi.String, "namespace": openapi.String, "logs": openapi.Boolean,
+					"containers": {Type: "array", Items: &openapi.Schema{Type: "object"}},
+				}}}},
+			}
 			op.Responses["409"] = openapi.Response{Description: "Report conflicts with the latest engine observation"}
 		}
 		op.Responses["400"] = openapi.Response{Description: "Invalid container monitor request"}

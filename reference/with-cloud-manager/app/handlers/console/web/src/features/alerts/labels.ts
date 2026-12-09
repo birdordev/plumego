@@ -32,7 +32,8 @@ const projectAlertRules = {
   kubernetes_deployment_rollout_deadline: translate('ui.kubernetes_deployment_rollout_deadline'),
   kubernetes_job_failed: translate('ui.kubernetes_job_failed'),
   kubernetes_pod_unhealthy: translate('pod.alert_unhealthy'),
-  docker_container_unhealthy: translate('docker_monitor.alert_unhealthy'),
+  docker_container_unhealthy: translate('container_monitor.alert_unhealthy'),
+  containerd_container_unhealthy: translate('container_monitor.alert_containerd_unhealthy'),
 }
 
 const billingAlertRules = {
@@ -67,9 +68,9 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
     if (reason === 'aligned') return translate('pod.alert_aligned')
     if (reason === 'monitoring_ended') return translate('pod.alert_monitoring_ended')
   }
-  if (rule === 'docker_container_unhealthy') {
-    if (reason === 'aligned') return translate('docker_monitor.alert_aligned')
-    if (reason === 'monitoring_ended') return translate('docker_monitor.alert_ended')
+  if (isContainerAlertRule(rule)) {
+    if (reason === 'aligned') return translate('container_monitor.alert_aligned')
+    if (reason === 'monitoring_ended') return translate('container_monitor.alert_ended')
   }
   const hardware = bareMetalAlertLabels(rule)
   if (hardware) {
@@ -88,6 +89,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
   const cache = rule === 'cache_backup_coverage'
   if (reason === 'aligned') return cache ? translate('ui.cache_protection_restored') : translate('ui.instance_power_aligned')
   if (reason === 'monitoring_ended') return cache ? translate('ui.cache_protection_monitoring_ended') : translate('ui.power_alert_monitoring_ended')
+}
+
+export function isContainerAlertRule(rule: string) {
+  return rule === 'docker_container_unhealthy' || rule === 'containerd_container_unhealthy'
 }
 
 export function alertTitle(rule: string, source: string | undefined) {
