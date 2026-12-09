@@ -77,7 +77,7 @@ type Detail struct {
 }
 
 func (b Batch) valid() bool {
-	if b.Generation < 1 || b.Part < 0 || b.Part > provider.MaxMonitoredPods || !provider.ValidWorkloadUID(b.Version) ||
+	if b.Generation < 1 || b.Part < 0 || b.Part > provider.MaxMonitoredPods || !validVersion(b.Version) ||
 		b.Pods == nil || len(b.Pods) > BatchSize || len(b.Pods) == 0 && !b.Complete {
 		return false
 	}
@@ -89,4 +89,8 @@ func (b Batch) valid() bool {
 		uids[pod.UID], names[pod.Name] = true, true
 	}
 	return true
+}
+
+func validVersion(value string) bool {
+	return value != "0" && value != "" && len(value) <= 256 && !containsControl(value)
 }

@@ -52,4 +52,11 @@ func assertPodMonitorScopes(t *testing.T, send func(string, string, string, stri
 	send("GET", byNamespace+"/pods/old-uid", "viewer", "", 404, nil)
 	send("GET", byNamespace+"/pods/new-uid", "viewer", "", 200, nil)
 	post(1, 0, "100", "old-uid", true, 409)
+	const delta = `{"generation":2,"previous":"101","resource_version":"103","pods":[],"removed":["new-uid"]}`
+	send("PUT", byNamespace+"/delta", "viewer", delta, 403, nil)
+	send("PUT", byNamespace+"/delta", "agent", delta, 200, nil)
+	send("PUT", byNamespace+"/delta", "agent", delta, 200, nil)
+	send("GET", byNamespace+"/pods/new-uid", "viewer", "", 404, nil)
+	send("PUT", byNamespace+"/delta", "agent", `{"generation":2,"previous":"101","resource_version":"104","pods":[],"removed":[]}`, 409, nil)
+
 }

@@ -12,6 +12,7 @@ import (
 )
 
 type kubernetesSource struct {
+	PodMonitor  bool   `json:"pod_monitor,omitempty"`
 	NodeMetrics bool   `json:"node_metrics,omitempty"`
 	Site        string `json:"site"`
 	kubernetes.Config

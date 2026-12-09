@@ -61,7 +61,7 @@ func (s Store) Begin(ctx context.Context, token string, scope identity.Scope, ke
 			return err
 		}
 		return tx.QueryRowContext(ctx, `UPDATE cmp_pod_monitor_scopes s SET generation=generation+1,
-			next_part=0, item_count=0, last_part=NULL, pending_version=NULL, report_id=$5 WHERE `+scopeKey+
+			next_part=0, item_count=0, last_part=NULL, last_delta=NULL, pending_version=NULL, report_id=$5 WHERE `+scopeKey+
 			` RETURNING generation,next_part`, scope.Tenant, scope.Project, key.Cluster, key.Namespace, report).
 			Scan(&cursor.Generation, &cursor.NextPart)
 	})
@@ -110,13 +110,7 @@ func (s Store) PutBatch(ctx context.Context, token string, scope identity.Scope,
 }
 
 func insertPods(ctx context.Context, tx *sql.Tx, scope identity.Scope, key Key, batch Batch) error {
-	rows := make([]struct {
-		State string                `json:"state"`
-		Pod   provider.MonitoredPod `json:"pod"`
-	}, len(batch.Pods))
-	for i, pod := range batch.Pods {
-		rows[i].State, rows[i].Pod = pod.State(), pod
-	}
+	rows := podRecords(batch.Pods)
 	raw, err := json.Marshal(rows)
 	if err != nil {
 		return err
@@ -134,4 +128,17 @@ func insertPods(ctx context.Context, tx *sql.Tx, scope identity.Scope, key Key, 
 		return ErrConflict
 	}
 	return err
+}
+
+type podRecord struct {
+	State string                `json:"state"`
+	Pod   provider.MonitoredPod `json:"pod"`
+}
+
+func podRecords(pods []provider.MonitoredPod) []podRecord {
+	records := make([]podRecord, len(pods))
+	for i, pod := range pods {
+		records[i] = podRecord{State: pod.State(), Pod: pod}
+	}
+	return records
 }

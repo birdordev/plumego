@@ -45,30 +45,43 @@ func runAgent(ctx context.Context, args []string, target *url.URL, output io.Wri
 		defer func() { _ = journal.root.Close() }()
 		agent.journal = journal
 	}
-	return agent.watch(ctx, output)
+	feeds, err := agent.podFeeds()
+	if err != nil {
+		return err
+	}
+	return agent.watch(ctx, output, feeds)
 }
 
-func (a agent) watch(ctx context.Context, output io.Writer) error {
+func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	var group sync.WaitGroup
 	var outputLock sync.Mutex
-	monitor := func(label string, work func(context.Context) error) {
+	monitor := func(label string, interval time.Duration, critical bool, work func(context.Context) error) {
 		group.Go(func() {
-			err := watchLocalWork(ctx, work, func() error {
+			err := watchLocalWork(ctx, work, interval, func() error {
 				outputLock.Lock()
 				defer outputLock.Unlock()
 				_, err := fmt.Fprintln(output, label)
 				return err
 			})
-			cancel(err)
+			if critical {
+				cancel(err)
+			} else if ctx.Err() == nil {
+				outputLock.Lock()
+				_, writeErr := fmt.Fprintln(output, label)
+				outputLock.Unlock()
+				if writeErr != nil {
+					cancel(writeErr)
+				}
+			}
 		})
 	}
-	monitor("local runtime observation did not complete", func(ctx context.Context) error {
+	monitor("local runtime observation did not complete", 20*time.Second, true, func(ctx context.Context) error {
 		return a.runOnce(ctx, io.Discard)
 	})
 	if a.journal != nil {
-		monitor("local runtime operation did not complete", func(ctx context.Context) error {
+		monitor("local runtime operation did not complete", 20*time.Second, true, func(ctx context.Context) error {
 			token, err := a.token()
 			if err != nil {
 				return err
@@ -76,11 +89,14 @@ func (a agent) watch(ctx context.Context, output io.Writer) error {
 			return a.runOperation(ctx, token)
 		})
 	}
+	for _, feed := range feeds {
+		monitor("pod monitoring observation did not complete", 3*time.Second, false, func(ctx context.Context) error { return a.pollPods(ctx, feed) })
+	}
 	group.Wait()
 	return context.Cause(ctx)
 }
 
-func watchLocalWork(ctx context.Context, run func(context.Context) error, notify func() error) error {
+func watchLocalWork(ctx context.Context, run func(context.Context) error, interval time.Duration, notify func() error) error {
 	for ctx.Err() == nil {
 		err := run(ctx)
 		if ctx.Err() != nil {
@@ -95,7 +111,7 @@ func watchLocalWork(ctx context.Context, run func(context.Context) error, notify
 				return err
 			}
 		}
-		timer := time.NewTimer(20 * time.Second)
+		timer := time.NewTimer(interval)
 		select {
 		case <-ctx.Done():
 			timer.Stop()

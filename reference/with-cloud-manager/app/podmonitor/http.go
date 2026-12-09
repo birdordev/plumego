@@ -45,6 +45,7 @@ func Register(app *core.App, store Store) error {
 		app.Get(podRoute, wrap(http.StatusOK, store.getPod)),
 		app.Post(reportsRoute, wrap(http.StatusOK, store.beginReport)),
 		app.Put(reportsRoute, wrap(http.StatusOK, store.putReport)),
+		app.Put(NamespaceRoute+"/delta", wrap(http.StatusOK, store.putDelta)),
 	)
 }
 
@@ -199,6 +200,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 		{"GET", PodsRoute, "listMonitoredPods", "200", "Page of pods in the latest complete namespace observation", false, []string{"after", "q", "state", "node", "limit"}},
 		{"GET", podRoute, "getMonitoredPod", "200", "Pod by immutable UID in its namespace", false, nil},
 		{"POST", reportsRoute, "beginPodMonitorReport", "200", "Reserve a new namespace observation generation", true, nil},
+		{"PUT", NamespaceRoute + "/delta", "applyPodMonitorDelta", "200", "Apply changes against the published observation cursor", true, nil},
 		{"PUT", reportsRoute, "publishPodMonitorReport", "200", "Commit a sequential observation chunk", true, nil},
 	} {
 		op := operation(item.id, item.status, item.description, item.method != "GET")

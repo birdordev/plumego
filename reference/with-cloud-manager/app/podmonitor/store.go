@@ -17,7 +17,12 @@ type Store struct{ db *sql.DB }
 
 func NewStore(db *sql.DB) Store { return Store{db: db} }
 
-func Migrate(ctx context.Context, db *sql.DB) error { return dbschema.Apply(ctx, db, Migration) }
+func Migrate(ctx context.Context, db *sql.DB) error {
+	if err := dbschema.Apply(ctx, db, Migration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, DeltaMigration)
+}
 
 const scopeKey = `(s.tenant_id,s.project_id,s.cluster_id,s.namespace)=($1,$2,$3,$4)`
 const scopeColumns = `s.cluster_id,s.namespace,s.site,s.connector_id,s.observed_at,
