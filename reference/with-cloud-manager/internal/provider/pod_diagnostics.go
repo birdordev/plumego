@@ -17,13 +17,13 @@ func (event PodEvent) Valid() bool {
 		podReason.MatchString(event.Reason) && (event.Type == "Normal" || event.Type == "Warning") && event.Count > 0 && !event.At.IsZero()
 }
 
-type PodLogLine struct {
+type DiagnosticLine struct {
 	Time  time.Time `json:"at"`
 	Level string    `json:"level"`
 	Code  string    `json:"code"`
 }
 
-func (line PodLogLine) Valid() bool {
+func (line DiagnosticLine) Valid() bool {
 	if line.Time.IsZero() {
 		return false
 	}

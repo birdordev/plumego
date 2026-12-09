@@ -778,6 +778,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := podmonitor.Migrate(ctx, db); err != nil {
 		return err
 	}
+	if err := localruntime.MigrateContainerAlerts(ctx, db); err != nil {
+		return err
+	}
 	if err := operations.MigrateLoadBalancerTLSPolicy(ctx, db); err != nil {
 		return errors.New("load balancer TLS policy migration failed")
 	}

@@ -33,6 +33,7 @@ func (a agent) pollDockerMonitor(ctx context.Context, feed *dockerMonitorFeed) e
 		items, sampleErr = feed.observe(sampling, client, "http://docker")
 		if sampleErr == nil {
 			report.Containers = &items
+			report.Logs = source.MonitorLogs
 		}
 	}
 	cancel()

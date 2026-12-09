@@ -31,16 +31,16 @@ type LogResult struct {
 	UID     string `json:"uid"`
 	PodName string `json:"pod_name"`
 	LogSelection
-	Status    string                `json:"status"`
-	ExpiresAt time.Time             `json:"expires_at"`
-	Result    []provider.PodLogLine `json:"result,omitempty"`
+	Status    string                    `json:"status"`
+	ExpiresAt time.Time                 `json:"expires_at"`
+	Result    []provider.DiagnosticLine `json:"result,omitempty"`
 }
 type LogQueue struct {
 	Work *LogResult `json:"work,omitempty"`
 }
 type LogReceipt struct {
-	Status string                `json:"status"`
-	Lines  []provider.PodLogLine `json:"lines,omitempty"`
+	Status string                    `json:"status"`
+	Lines  []provider.DiagnosticLine `json:"lines,omitempty"`
 }
 
 const logColumns = `id,pod_uid,pod_name,container,previous,lines,status,expires_at,result`

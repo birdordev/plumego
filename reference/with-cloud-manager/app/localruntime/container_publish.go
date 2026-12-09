@@ -83,10 +83,11 @@ func saveContainerReport(ctx context.Context, tx *sql.Tx, key containerScope, re
 	args := key.args()
 	var previousAt time.Time
 	var fingerprint, profile string
-	var previous, previousHash []byte
-	err := tx.QueryRowContext(ctx, `SELECT s.last_attempt,s.identity_digest,s.colima,s.report_digest,s.containers
+	var previous, previousHash, unhealthy []byte
+	var unavailable bool
+	err := tx.QueryRowContext(ctx, `SELECT s.last_attempt,s.identity_digest,s.colima,s.report_digest,s.containers,s.unhealthy_since,s.unavailable
 		FROM cmp_container_monitor_sources s WHERE `+containerKey, args...).
-		Scan(&previousAt, &fingerprint, &profile, &previousHash, &previous)
+		Scan(&previousAt, &fingerprint, &profile, &previousHash, &previous, &unhealthy, &unavailable)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		var count int
@@ -122,9 +123,16 @@ func saveContainerReport(ctx context.Context, tx *sql.Tx, key containerScope, re
 	if err != nil {
 		return err
 	}
+	if unavailable || report.At.Sub(previousAt) > 90*time.Second {
+		unhealthy = nil
+	}
+	since, err := containerUnhealthySince(unhealthy, *report.Containers, report.At)
+	if err != nil {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, `UPDATE cmp_container_monitor_sources s SET last_attempt=$5,report_digest=$6,
-		observed_at=$5,unavailable=false,log_available=$7,containers=$8 WHERE `+containerKey,
-		append(args, report.At, hash, report.Logs, string(raw))...)
+		observed_at=$5,unavailable=false,log_available=$7,containers=$8,unhealthy_since=$9 WHERE `+containerKey,
+		append(args, report.At, hash, report.Logs, string(raw), since)...)
 	if err != nil {
 		return err
 	}

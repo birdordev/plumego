@@ -1,10 +1,35 @@
 package localruntime
 
 import (
+	"encoding/binary"
+	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestDockerContainerDiagnosticProjection(t *testing.T) {
+	frame := func(stream byte, value string) []byte {
+		header := make([]byte, 8)
+		header[0] = stream
+		binary.BigEndian.PutUint32(header[4:], uint32(len(value)))
+		return append(header, value...)
+	}
+	raw := append(frame(2, "2026-01-01T00:00:02Z out of memory private-value\n"),
+		frame(1, "2026-01-01T00:00:01Z starting private-value\n")...)
+	lines, err := projectDockerLogs(raw, false, 100)
+	if err != nil || len(lines) != 2 || lines[0].Code != "startup" || lines[1].Code != "out_of_memory" {
+		t.Fatalf("incorrect multiplexed diagnostic lines: %+v %v", lines, err)
+	}
+	data, err := json.Marshal(lines)
+	if err != nil || strings.Contains(string(data), "private-value") {
+		t.Fatal("raw Docker log text was serialized")
+	}
+	if _, err := projectDockerLogs(raw[:len(raw)-1], false, 100); err == nil {
+		t.Fatal("accepted an incomplete Docker log frame")
+	}
+}
 
 func TestContainerMonitorScopeAndNetworkRates(t *testing.T) {
 	input := dockerSource{Projects: []string{"approved"}, Containers: []string{"debug"}}
@@ -61,6 +86,13 @@ func TestLiveDockerContainerMonitor(t *testing.T) {
 		}
 		compose = compose || item.Project != ""
 		standalone = standalone || item.Project == ""
+		if source.MonitorLogs {
+			work := ContainerLog{UID: item.ID, Started: item.Started.Truncate(time.Microsecond), Lines: 20}
+			lines, err := dockerDiagnosticLines(t.Context(), client, "http://docker", source, work)
+			if err != nil || len(lines) == 0 || lines[0].Code != "startup" {
+				t.Fatalf("Docker diagnostic projection for %s: %+v %v", item.Name, lines, err)
+			}
+		}
 	}
 	if !compose || !standalone {
 		t.Fatal("expected both Docker Compose and standalone Colima containers")

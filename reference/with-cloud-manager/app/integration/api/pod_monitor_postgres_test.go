@@ -127,7 +127,7 @@ func assertPodMonitorScopes(t *testing.T, db *sql.DB, send func(string, string, 
 	if queue.Work == nil || queue.Work.ID != logRequest.ID || !queue.Work.Previous {
 		t.Fatalf("wrong log scope: %+v", queue)
 	}
-	receipt, err := json.Marshal(podmonitor.LogReceipt{Status: "ready", Lines: []provider.PodLogLine{{Time: at, Level: "error", Code: "out_of_memory"}}})
+	receipt, err := json.Marshal(podmonitor.LogReceipt{Status: "ready", Lines: []provider.DiagnosticLine{{Time: at, Level: "error", Code: "out_of_memory"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
