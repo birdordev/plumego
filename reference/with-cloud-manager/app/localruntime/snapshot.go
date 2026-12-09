@@ -16,7 +16,7 @@ import (
 func (s Store) List(ctx context.Context, token string, scope identity.Scope, after string) (Page, error) {
 	const limit = 50
 	page := Page{Items: make([]Connector, 0, limit)}
-	err := s.read(ctx, token, scope, func(tx *sql.Tx) (retErr error) {
+	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (retErr error) {
 		rows, err := tx.QueryContext(ctx, `SELECT `+fields+` FROM cmp_local_connectors`+scopeCondition+
 			` AND connector_id COLLATE "C">$3 ORDER BY connector_id COLLATE "C" LIMIT $4`, scope.Tenant, scope.Project, after, limit+1)
 		if err != nil {
@@ -41,7 +41,7 @@ func (s Store) List(ctx context.Context, token string, scope identity.Scope, aft
 
 func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id string) (Snapshot, error) {
 	var result Snapshot
-	err := s.read(ctx, token, scope, func(tx *sql.Tx) error {
+	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) error {
 		var raw []byte
 		connector, err := scanConnector(tx.QueryRowContext(ctx, `SELECT `+fields+`,resources FROM cmp_local_connectors`+
 			scopeCondition+` AND connector_id=$3`, scope.Tenant, scope.Project, id), &raw)
@@ -53,6 +53,24 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 			return nil
 		}
 		return json.Unmarshal(raw, &result.Resources)
+	})
+	return result, err
+}
+
+func (s Store) Binding(ctx context.Context, token string, scope identity.Scope, id string) (Connector, error) {
+	if token == "" {
+		return Connector{}, identity.ErrUnauthenticated
+	}
+	var result Connector
+	err := s.read(ctx, token, scope, func(tx *sql.Tx, actor identity.Scope) error {
+		var err error
+		result, err = scanConnector(tx.QueryRowContext(ctx, `SELECT `+fields+` FROM cmp_local_connectors`+
+			scopeCondition+` AND connector_id=$3 AND agent_id=$4 AND revoked_at IS NULL`,
+			scope.Tenant, scope.Project, id, actor.Principal))
+		if errors.Is(err, ErrMissing) {
+			return identity.ErrForbidden
+		}
+		return err
 	})
 	return result, err
 }

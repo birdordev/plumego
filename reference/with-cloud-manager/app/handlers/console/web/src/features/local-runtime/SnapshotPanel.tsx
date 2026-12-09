@@ -1,0 +1,71 @@
+import { useState } from 'react'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { useResourceRead } from '@/shared/api/useResourceRead'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { consoleLocale, translate } from '@/shared/i18n/runtime'
+import { readSnapshot, type Connector, type LocalResource } from './api'
+
+export const connectorStates: Record<Connector['status'], string> = {
+  online: translate('ui.local_online'),
+  offline: translate('ui.local_offline'),
+  pending: translate('ui.local_pending'),
+  revoked: translate('ui.local_revoked'),
+}
+
+const kinds: Record<LocalResource['kind'], string> = {
+  'colima-profile': translate('ui.local_colima_profile'),
+  'lima-vm': translate('ui.local_lima_vm'),
+  'docker-engine': translate('ui.local_docker_engine'),
+  'compose-project': translate('ui.local_compose_project'),
+  'compose-service': translate('ui.local_compose_service'),
+  container: translate('ui.local_container'),
+  network: translate('ui.local_network'),
+  volume: translate('ui.local_volume'),
+}
+
+const states: Record<LocalResource['state'], string> = {
+  running: translate('ui.running'),
+  stopped: translate('ui.local_stopped'),
+  degraded: translate('ui.local_degraded'),
+  unknown: translate('ui.unknown'),
+}
+
+const dateFormat = new Intl.DateTimeFormat(consoleLocale, { dateStyle: 'medium', timeStyle: 'short' })
+const numberFormat = new Intl.NumberFormat(consoleLocale, { maximumFractionDigits: 1 })
+
+export function dateText(value?: string) {
+  return value ? dateFormat.format(new Date(value)) : translate('ui.unknown')
+}
+
+export function SnapshotPanel({ target, close }: { target: string; close: () => void }) {
+  const result = useResourceRead(target, readSnapshot)
+  const [page, setPage] = useState(0)
+  if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
+  if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
+  const { resources, observed_at, id } = result.data
+  const names = new Map(resources.map((item) => [item.id, item.name]))
+  const size = 50
+  return <section>
+    <div className="row-actions">
+      <h2>{translate('ui.local_snapshot_heading', id)}</h2>
+      <button type="button" onClick={close}>{translate('ui.close_details')}</button>
+    </div>
+    <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>
+    <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('ui.local_parent'), translate('ui.status'), translate('ui.local_configured_capacity')]}
+      rows={resources.slice(page * size, (page + 1) * size).map((item) => ({
+        key: item.id,
+        cells: [item.name, kinds[item.kind], item.parent && names.get(item.parent), states[item.state], capacity(item)],
+      }))} />
+    <div className="row-actions">
+      {page > 0 ? <button type="button" onClick={() => setPage((value) => value - 1)}>{translate('ui.local_previous_page')}</button> : null}
+      {(page + 1) * size < resources.length ? <button type="button" onClick={() => setPage((value) => value + 1)}>{translate('ui.next_page')}</button> : null}
+    </div>
+  </section>
+}
+
+function capacity(resource: LocalResource) {
+  if (!resource.cpu && !resource.memory_bytes && !resource.disk_bytes) return undefined
+  const amount = (value?: number) => value ? numberFormat.format(value / (1024 ** 3)) : translate('ui.unknown')
+  return translate('ui.local_capacity_values', resource.cpu ?? translate('ui.unknown'),
+    amount(resource.memory_bytes), amount(resource.disk_bytes))
+}

@@ -28,6 +28,7 @@ func Register(app *core.App, store Store) error {
 		app.Post(Route, handler(store, app.Logger(), http.StatusCreated, register)),
 		app.Get(connectorRoute, handler(store, app.Logger(), http.StatusOK, get)),
 		app.Delete(connectorRoute, handler(store, app.Logger(), http.StatusOK, revoke)),
+		app.Get(observationRoute, handler(store, app.Logger(), http.StatusOK, binding)),
 		app.Put(observationRoute, handler(store, app.Logger(), http.StatusOK, publish)),
 	)
 }
@@ -113,6 +114,13 @@ func revoke(ctx context.Context, store Store, r *http.Request, req request) (any
 	return store.Revoke(ctx, req.token, req.scope, req.id)
 }
 
+func binding(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	if r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	return store.Binding(ctx, req.token, req.scope, req.id)
+}
+
 func publish(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
 	if req.token == "" {
 		return nil, identity.ErrUnauthenticated
@@ -145,6 +153,9 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	hints["POST "+Route] = op
 	set("GET", connectorRoute, "getLocalConnector", "200", "Connector status and latest complete resource snapshot", false)
 	set("DELETE", connectorRoute, "revokeLocalConnector", "200", "Permanently revoke this connector binding", true)
+	op = set("GET", observationRoute, "getLocalConnectorBinding", "200", "Current sequence and status for the bound local agent", false)
+	op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
+	hints["GET "+observationRoute] = op
 	op = set("PUT", observationRoute, "publishLocalConnectorObservation", "200", "Commit a complete local snapshot or a heartbeat", true)
 	op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
 	op.Body = &openapi.RequestBody{Required: true, Content: map[string]openapi.MediaType{

@@ -31,3 +31,36 @@ cloud-manager local-connectors get TENANT PROJECT dev-mac
 发送回执丢失时，可重放最后一次相同序号和相同内容的报告。重放沿用原时间戳。跳号、旧序号或相同序号的不同内容返回冲突。上报失败后保留最后一次完整快照，心跳不会更新快照时间。管理员可执行 `local-connectors revoke TENANT PROJECT dev-mac`，撤销与项目审计在同一事务提交。
 
 API 位于 `/v1/tenants/{tenant}/projects/{project}/local-connectors`。通过 `GET` 查询集合和单条记录，`POST` 登记，`DELETE` 撤销，`PUT /{connector}/observation` 上报。API 对外只返回采集后的结构化资产，采集凭据和运行时连接配置放在站点。
+
+## 在本地持续采集
+
+在拥有本地站点权限的用户下运行 `collect` 做单次采集，或由该用户的服务管理器运行 `watch` 持续上报。采集进程只向中央云管发起 HTTPS 请求。绑定状态和序号单独查询，正常采集不下载上一份资源快照。
+
+将下例保存为仅文件所有者可读的 JSON 文件，例如权限 `0600`。令牌文件同样使用私有权限。每轮读取一次令牌文件，可用原子替换续签，采集配置改动后重启进程。安装在不同路径的 Colima 或 Lima 使用相应的绝对路径。
+
+```json
+{
+  "token_file": "/absolute/private/connector-token",
+  "colima": {
+    "binary": "/opt/homebrew/bin/colima",
+    "names": ["default"]
+  },
+  "docker": {
+    "socket": "/absolute/runtime/docker.sock",
+    "engine_id": "approved-engine-id",
+    "name": "dev-engine",
+    "projects": ["dev-services"],
+    "colima_profile": "default"
+  }
+}
+```
+
+```sh
+cloud-manager local-connectors collect TENANT PROJECT dev-mac /absolute/private/connector.json
+cloud-manager local-connectors watch TENANT PROJECT dev-mac /absolute/private/connector.json
+```
+
+- `docker` 可独立配置。使用受信任的本机操作查询目标 socket 及 Docker Engine ID，再录入配置。盘点只访问该 Unix socket，读取已批准 Compose 项目的容器、服务、网络和卷。项目及服务归集使用 Compose 标签。没有对应标签的外部卷和网络不进入项目快照。 [Docker Engine API](https://docs.docker.com/reference/api/engine/)
+- `colima` 和 `lima` 可分别配置或同时配置。Lima 使用相同的 `binary` 和 `names` 字段，执行 `limactl list --format json`。订阅范围由本机配置限定。配置 `colima_profile` 后，Docker Engine 归属该 Colima profile。 [Colima Profiles](https://colima.run/docs/profiles/) · [Lima CLI](https://lima-vm.io/docs/reference/limactl/)
+- 本机进程归集所有已配置来源，校验通过后一次提交完整快照。任一来源失联、Engine 身份不符或数据不完整时发送心跳，保留原快照及其时间。已知的离线虚拟机如需单独更新状态，可以将虚拟机和 Docker 配置分配给独立连接器。每轮结束后等待 20 秒。收到项目权限拒绝或连接器撤销时停止。
+- 控制台「资源 → 本地资源」显示最近心跳、最近盘点及父资源关系。虚拟机容量显示已配置 CPU、内存和磁盘，容量未知时保留未知状态。

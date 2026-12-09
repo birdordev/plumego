@@ -1,0 +1,36 @@
+import { z } from 'zod'
+import { time } from '@/shared/api/fields'
+import { request } from '@/features/session/client'
+
+const connector = z.object({
+  id: z.string(),
+  agent: z.string(),
+  status: z.enum(['pending', 'online', 'offline', 'revoked']),
+  sequence: z.number().int().nonnegative(),
+  last_seen_at: time.optional(),
+  observed_at: time.optional(),
+})
+const resource = z.object({
+  id: z.string(),
+  parent: z.string().optional(),
+  kind: z.enum(['colima-profile', 'lima-vm', 'docker-engine', 'compose-project', 'compose-service', 'container', 'network', 'volume']),
+  name: z.string(),
+  state: z.enum(['running', 'stopped', 'degraded', 'unknown']),
+  runtime: z.string().optional(),
+  cpu: z.number().int().nonnegative().optional(),
+  memory_bytes: z.number().int().nonnegative().optional(),
+  disk_bytes: z.number().int().nonnegative().optional(),
+})
+const page = z.object({ items: z.array(connector).max(50), next: z.string().optional() })
+const snapshot = connector.extend({ resources: z.array(resource).max(500) })
+
+export type Connector = z.infer<typeof connector>
+export type LocalResource = z.infer<typeof resource>
+
+export function readConnectors(target: string, signal: AbortSignal) {
+  return request(target, { signal }, page)
+}
+
+export function readSnapshot(target: string, signal: AbortSignal) {
+  return request(target, { signal }, snapshot)
+}

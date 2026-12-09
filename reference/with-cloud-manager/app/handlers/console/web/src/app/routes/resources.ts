@@ -24,6 +24,7 @@ export const resourceRoutes = {
     }), {
       loadCollection: () => import('@/features/assets/inventory/collection').then(({ assetsCollection }) => assetsCollection),
     }),
+  'local-runtime': projectPage(translate('ui.local_connectors'), () => import('@/features/local-runtime/LocalRuntimePage'), projectProps),
   kvm: projectPage(translate('ui.kvm_operations'), () => import('@/features/kvm/KVMPage'),
     ({ session }) => ({ role: session.project.role, principal: session.profile.principal }), {
       loadCollection: () => import('@/features/kvm/collection').then(({ kvmCollection }) => kvmCollection),

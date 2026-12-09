@@ -1,0 +1,104 @@
+package localruntime
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+)
+
+const (
+	projectLabel = "com.docker.compose.project"
+	serviceLabel = "com.docker.compose.service"
+	volumeLabel  = "com.docker.compose.volume"
+	networkLabel = "com.docker.compose.network"
+)
+
+type dockerContainer struct {
+	ID     string
+	State  string
+	Labels map[string]string
+}
+
+type dockerObject struct {
+	Name   string
+	Labels map[string]string
+}
+
+func collectDocker(ctx context.Context, config dockerSource) ([]Resource, error) {
+	info, err := os.Stat(config.Socket)
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		return nil, errObservation
+	}
+	transport := &http.Transport{MaxConnsPerHost: 1, DisableCompression: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", config.Socket)
+		}}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	return readDocker(ctx, client, "http://docker", config)
+}
+
+func readDocker(ctx context.Context, client *http.Client, base string, cfg dockerSource) ([]Resource, error) {
+	var info struct{ ID string }
+	if err := dockerGet(ctx, client, base, "/info", "", &info); err != nil || info.ID != cfg.EngineID {
+		return nil, errObservation
+	}
+
+	filters, err := json.Marshal(map[string][]string{"label": {projectLabel}})
+	if err != nil {
+		return nil, err
+	}
+	query := url.Values{"filters": {string(filters)}}.Encode()
+	var containers []dockerContainer
+	var networks []dockerObject
+	var volumes struct {
+		Volumes  []dockerObject
+		Warnings []string
+	}
+	if err := dockerGet(ctx, client, base, "/containers/json", query+"&all=1", &containers); err != nil {
+		return nil, err
+	}
+	if err := dockerGet(ctx, client, base, "/networks", query, &networks); err != nil {
+		return nil, err
+	}
+	if err := dockerGet(ctx, client, base, "/volumes", query, &volumes); err != nil || len(volumes.Warnings) != 0 {
+		return nil, errObservation
+	}
+	var after struct{ ID string }
+	if err := dockerGet(ctx, client, base, "/info", "", &after); err != nil || after.ID != info.ID {
+		return nil, errObservation
+	}
+	return projectDocker(cfg, containers, networks, volumes.Volumes)
+}
+
+func dockerGet(ctx context.Context, client *http.Client, base, path, query string, out any) error {
+	const maxBody = 2 << 20
+	target := base + path
+	if query != "" {
+		target += "?" + query
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return errObservation
+	}
+	req.Header.Set("Accept", "application/json")
+	res, err := client.Do(req)
+	if err != nil {
+		return errObservation
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return errObservation
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
+	if err != nil || len(data) > maxBody || json.Unmarshal(data, out) != nil {
+		return errObservation
+	}
+	return nil
+}

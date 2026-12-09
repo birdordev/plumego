@@ -9,6 +9,7 @@ export const routes = {
   assets: resourceRoutes.assets,
   'cloud-accounts': resourceRoutes['cloud-accounts'],
   kvm: resourceRoutes.kvm,
+  'local-runtime': resourceRoutes['local-runtime'],
   operations: operationRoutes.operations,
   'management-takeovers': operationRoutes['management-takeovers'],
   'management-takeover-history': operationRoutes['management-takeover-history'],

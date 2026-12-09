@@ -2,8 +2,11 @@ package apitest
 
 import (
 	"crypto/sha256"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -108,14 +111,51 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 	if online.Status != "online" || len(online.Resources) != 1 || !offline.ObservedAt.Equal(*online.ObservedAt) {
 		t.Fatalf("heartbeat changed snapshot: %+v", online)
 	}
+	send("GET", observation, "viewer", "", 403, nil)
+	send("GET", observation, "agent", "", 200, nil)
+	profilePath := localAgentFixture(t, tokens["agent"])
+	server := httptest.NewTLSServer(api)
+	defer server.Close()
+	collect := func() error {
+		return localruntime.Run(ctx, []string{"collect", "tenant", "project", "mac", profilePath},
+			server.URL, "", nil, io.Discard, server.Client().Transport)
+	}
+	if err := collect(); err != nil {
+		t.Fatal(err)
+	}
+	send("GET", target, "viewer", "", 200, &online)
+	if online.Sequence != 3 || len(online.Resources) != 1 || online.Resources[0].ID != "colima-profile:fixture" {
+		t.Fatalf("collector did not publish its profile: %+v", online)
+	}
 	send("DELETE", target, "viewer", "", 403, nil)
 	send("DELETE", target, "admin", "", 200, nil)
 	send("DELETE", target, "admin", "", 200, nil)
-	send("PUT", observation, "agent", `{"sequence":3,"resources":[]}`, 403, nil)
+	send("PUT", observation, "agent", `{"sequence":4,"resources":[]}`, 403, nil)
 
 	var events int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM cmp_project_audit
 		WHERE resource_kind='local_connector' AND subject_id='mac'`).Scan(&events); err != nil || events != 2 {
 		t.Fatalf("audit events = %d, err = %v", events, err)
 	}
+}
+
+func localAgentFixture(t *testing.T, token string) string {
+	t.Helper()
+	dir := t.TempDir()
+	tokenFile := filepath.Join(dir, "token")
+	binary := filepath.Join(dir, "collector")
+	profile := filepath.Join(dir, "profile.json")
+	if err := os.WriteFile(tokenFile, []byte(token), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binary, []byte(`#!/bin/sh
+printf '%s\n' '{"name":"fixture","status":"Running","cpus":2}'
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := `{"token_file":"` + tokenFile + `","colima":{"binary":"` + binary + `","names":["fixture"]}}`
+	if err := os.WriteFile(profile, []byte(cfg), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return profile
 }

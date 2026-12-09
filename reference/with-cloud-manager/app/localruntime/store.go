@@ -110,7 +110,7 @@ func readConnector(ctx context.Context, tx *sql.Tx, scope identity.Scope, id str
 		` AND connector_id=$3`, scope.Tenant, scope.Project, id))
 }
 
-func (s Store) read(ctx context.Context, token string, scope identity.Scope, run func(*sql.Tx) error) error {
+func (s Store) read(ctx context.Context, token string, scope identity.Scope, run func(*sql.Tx, identity.Scope) error) error {
 	return dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
 		auth := identity.NewStore(tx)
 		actor, err := auth.AuthenticateRequest(ctx, token)
@@ -124,6 +124,6 @@ func (s Store) read(ctx context.Context, token string, scope identity.Scope, run
 		if _, err := auth.AuthorizeProject(ctx, actor, identity.View); err != nil {
 			return err
 		}
-		return run(tx)
+		return run(tx, actor)
 	})
 }

@@ -10,19 +10,21 @@ import (
 	"with-cloud-manager/app/models"
 )
 
-const Usage = "local-connectors {list TENANT PROJECT [AFTER],register TENANT PROJECT,get|revoke|publish TENANT PROJECT CONNECTOR}"
+const Usage = "local-connectors {list TENANT PROJECT [AFTER],register TENANT PROJECT,get|revoke|publish TENANT PROJECT CONNECTOR,collect|watch TENANT PROJECT CONNECTOR PROFILE}"
 
 func ValidCommand(args []string) bool {
-	if len(args) < 3 || len(args) > 4 || !models.ValidRequestSegment(args[1]) || !models.ValidRequestSegment(args[2]) {
+	if len(args) < 3 || !models.ValidRequestSegment(args[1]) || !models.ValidRequestSegment(args[2]) {
 		return false
 	}
 	switch args[0] {
 	case "list":
-		return len(args) == 3 || validLabel.MatchString(args[3])
+		return len(args) == 3 || (len(args) == 4 && validLabel.MatchString(args[3]))
 	case "register":
 		return len(args) == 3
 	case "get", "revoke", "publish":
 		return len(args) == 4 && validLabel.MatchString(args[3])
+	case "collect", "watch":
+		return len(args) == 5 && validLabel.MatchString(args[3]) && cleanAbsolute(args[4])
 	default:
 		return false
 	}
@@ -37,6 +39,9 @@ func Run(ctx context.Context, args []string, address, token string, input io.Rea
 		return err
 	}
 	target := base.JoinPath("v1", "tenants", url.PathEscape(args[1]), "projects", url.PathEscape(args[2]), "local-connectors")
+	if args[0] == "collect" || args[0] == "watch" {
+		return runAgent(ctx, args, target, output, transport)
+	}
 	plan := projecthttp.Request{Target: target, Method: http.MethodGet, Status: http.StatusOK}
 	switch args[0] {
 	case "list":
