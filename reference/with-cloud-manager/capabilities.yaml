@@ -225,6 +225,7 @@ platform:
   hybrid-capacity-evidence: project-scoped-cloud-runtime-and-redfish-freshness-coverage-and-mixed-read-capacity
   local-runtime-discovery: scoped-unix-docker-compose-and-colima-lima-inventory-with-project-api-cli-and-console
   local-connector-observations: project-bound-viewer-identity-with-sequenced-snapshots-and-terminal-revocation
+  docker-container-monitoring: identity-pinned-unix-socket-observations-with-compose-and-standalone-allowlists-and-uid-scoped-history
   standalone-kubernetes-site-inventory: verified-unique-anchored-kubernetes-and-k3s-with-project-inventory-snapshots-and-durable-workload-watch
   standalone-kubernetes-site-preflight: project-bound-readonly-list-or-watch-with-fixed-version-and-signed-release-evidence
   standalone-kubernetes-site-snapshot-preflight: owner-bound-selectable-production-snapshot-readers-with-request-budget-and-signed-coverage

@@ -27,24 +27,47 @@ type dockerStats struct {
 		Usage *int64           `json:"usage"`
 		Stats map[string]int64 `json:"stats"`
 	} `json:"memory_stats"`
+	Networks map[string]dockerNetworkStats `json:"networks"`
 }
 
 func (stats dockerStats) utilization() *Utilization {
 	window := stats.Read.Sub(stats.PreRead)
-	if stats.PreRead.IsZero() || window < time.Millisecond || window > 5*time.Minute ||
-		stats.CPU.System <= stats.Previous.System || stats.CPU.CPUUsage.Total < stats.Previous.CPUUsage.Total || stats.Memory.Usage == nil {
+	cpu := stats.CPU.milli(stats.Previous, window)
+	memory := stats.workingSet()
+	if cpu == nil || memory == nil {
 		return nil
 	}
-	ncpu := stats.CPU.Online
+	u := &Utilization{Source: "docker-engine", MeasuredAt: stats.Read.UTC(), WindowMS: window.Milliseconds(),
+		CPUMilli: *cpu, MemoryBytes: *memory}
+	if !u.ValidFor("container") {
+		return nil
+	}
+	return u
+}
+
+func (current dockerCPUStats) milli(previous dockerCPUStats, window time.Duration) *int64 {
+	if window < time.Millisecond || window > 5*time.Minute || previous.System == 0 ||
+		current.System <= previous.System || current.CPUUsage.Total < previous.CPUUsage.Total {
+		return nil
+	}
+	ncpu := current.Online
 	if ncpu == 0 {
-		ncpu = uint64(len(stats.CPU.CPUUsage.PerCPU))
+		ncpu = uint64(len(current.CPUUsage.PerCPU))
 	}
 	if ncpu == 0 || ncpu > 100000 {
 		return nil
 	}
-	cpu := float64(stats.CPU.CPUUsage.Total-stats.Previous.CPUUsage.Total) /
-		float64(stats.CPU.System-stats.Previous.System) * float64(ncpu) * 1000
+	cpu := float64(current.CPUUsage.Total-previous.CPUUsage.Total) /
+		float64(current.System-previous.System) * float64(ncpu) * 1000
 	if cpu > float64(ncpu)*1000 {
+		return nil
+	}
+	value := int64(math.Round(cpu))
+	return &value
+}
+
+func (stats dockerStats) workingSet() *int64 {
+	if stats.Memory.Usage == nil {
 		return nil
 	}
 	inactive, ok := stats.Memory.Stats["total_inactive_file"]
@@ -54,12 +77,8 @@ func (stats dockerStats) utilization() *Utilization {
 	if inactive < 0 || inactive > *stats.Memory.Usage {
 		return nil
 	}
-	u := &Utilization{Source: "docker-engine", MeasuredAt: stats.Read.UTC(), WindowMS: window.Milliseconds(),
-		CPUMilli: int64(math.Round(cpu)), MemoryBytes: *stats.Memory.Usage - inactive}
-	if !u.ValidFor("container") {
-		return nil
-	}
-	return u
+	value := *stats.Memory.Usage - inactive
+	return &value
 }
 
 func addDockerStats(ctx context.Context, client *http.Client, base string, items []Resource) {
@@ -68,7 +87,7 @@ func addDockerStats(ctx context.Context, client *http.Client, base string, items
 	for index, item := range items {
 		if item.Kind == "container" && item.State == "running" {
 			if len(indices) == maxContainers {
-				return
+				break
 			}
 			indices = append(indices, index)
 		}

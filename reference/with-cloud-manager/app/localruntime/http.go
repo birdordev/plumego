@@ -31,6 +31,7 @@ func Register(app *core.App, store Store) error {
 		app.Get(observationRoute, handler(store, app.Logger(), http.StatusOK, binding)),
 		app.Put(observationRoute, handler(store, app.Logger(), http.StatusOK, publish)),
 		registerOperations(app, store),
+		registerContainerMonitoring(app, store),
 	)
 }
 
@@ -138,6 +139,7 @@ func publish(ctx context.Context, store Store, r *http.Request, req request) (an
 
 func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
 	operationHints(hints, operation)
+	containerMonitorHints(hints, operation)
 	set := func(method, route, id, status, description string, write bool) openapi.Op {
 		op := operation(id, status, description, write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid connector request"}

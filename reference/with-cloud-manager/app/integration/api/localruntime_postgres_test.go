@@ -129,6 +129,7 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 		t.Fatalf("collector did not publish its profile: %+v", online)
 	}
 	assertPodMonitorScopes(t, db, send)
+	assertContainerMonitor(t, send)
 
 	operations := target + "/operations"
 	claim := target + "/operation-claim"

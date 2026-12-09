@@ -24,6 +24,7 @@ var errDockerAbsent = errors.New("requested Docker object is absent")
 type dockerContainer struct {
 	ID     string
 	State  string
+	Names  []string
 	Labels map[string]string
 }
 
