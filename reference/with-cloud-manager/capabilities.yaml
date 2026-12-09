@@ -214,6 +214,7 @@ platform:
   redfish-event-subscription-management: site-CLI-with-durable-create-and-remove-fences-and-same-origin-reconciliation
   redfish-event-subscription-custody: recovery-isolated-dispatch-and-account-transfer-blocked-until-subscription-settlement
   redfish-event-subscription-recovery: rotated-site-credential-and-independent-evidence-review-with-readonly-rollback
+  local-connector-observations: project-bound-viewer-identity-with-sequenced-snapshots-and-terminal-revocation
   standalone-kubernetes-site-inventory: verified-unique-anchored-kubernetes-and-k3s-with-project-inventory-snapshots-and-durable-workload-watch
   standalone-kubernetes-site-preflight: project-bound-readonly-list-or-watch-with-fixed-version-and-signed-release-evidence
   standalone-kubernetes-site-snapshot-preflight: owner-bound-selectable-production-snapshot-readers-with-request-budget-and-signed-coverage

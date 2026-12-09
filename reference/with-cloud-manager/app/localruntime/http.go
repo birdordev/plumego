@@ -1,0 +1,157 @@
+package localruntime
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/birdordev/plumego/contract"
+	"github.com/birdordev/plumego/core"
+	plumelog "github.com/birdordev/plumego/log"
+	"github.com/birdordev/plumego/router"
+	"github.com/birdordev/plumego/x/openapi"
+
+	"with-cloud-manager/app/handlers/transport"
+	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/identity"
+)
+
+const Route = "/v1/tenants/:tenant/projects/:project/local-connectors"
+const connectorRoute = Route + "/:connector"
+const observationRoute = connectorRoute + "/observation"
+
+func Register(app *core.App, store Store) error {
+	return errors.Join(
+		app.Get(Route, handler(store, app.Logger(), http.StatusOK, list)),
+		app.Post(Route, handler(store, app.Logger(), http.StatusCreated, register)),
+		app.Get(connectorRoute, handler(store, app.Logger(), http.StatusOK, get)),
+		app.Delete(connectorRoute, handler(store, app.Logger(), http.StatusOK, revoke)),
+		app.Put(observationRoute, handler(store, app.Logger(), http.StatusOK, publish)),
+	)
+}
+
+type request struct {
+	token string
+	scope identity.Scope
+	id    string
+}
+
+type action func(context.Context, Store, *http.Request, request) (any, error)
+
+func handler(store Store, logger plumelog.StructuredLogger, status int, run action) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		token, ok := transport.RequestCredential(r)
+		if !ok {
+			writeError(w, r, identity.ErrUnauthenticated, logger)
+			return
+		}
+		req := request{token: token, scope: identity.Scope{Tenant: router.Param(r, "tenant"), Project: router.Param(r, "project")}, id: router.Param(r, "connector")}
+		if !models.ValidRequestSegment(req.scope.Tenant) || !models.ValidRequestSegment(req.scope.Project) ||
+			(req.id != "" && !validLabel.MatchString(req.id)) {
+			writeError(w, r, ErrInvalid, logger)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		value, err := run(ctx, store, r, req)
+		if err != nil {
+			writeError(w, r, err, logger)
+			return
+		}
+		if err := contract.WriteResponse(w, r, status, value, nil); err != nil {
+			logger.Warn("local connector response write failed", plumelog.Fields{})
+		}
+	}
+}
+
+func writeError(w http.ResponseWriter, r *http.Request, err error, logger plumelog.StructuredLogger) {
+	switch {
+	case errors.Is(err, ErrInvalid):
+		err = contract.NewErrorBuilder().Type(contract.TypeBadRequest).Message(ErrInvalid.Error()).Build()
+	case errors.Is(err, ErrConflict):
+		err = contract.NewErrorBuilder().Type(contract.TypeConflict).Message(ErrConflict.Error()).Build()
+	case errors.Is(err, ErrMissing):
+		err = contract.NewErrorBuilder().Type(contract.TypeNotFound).Message(ErrMissing.Error()).Build()
+	}
+	transport.WriteAccountError(w, r, err, logger)
+}
+
+func list(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	after := values.Get("after")
+	if err != nil || len(values) > 1 || (len(values) == 1 && (len(values["after"]) != 1 || !validLabel.MatchString(after))) {
+		return nil, ErrInvalid
+	}
+	return store.List(ctx, req.token, req.scope, after)
+}
+
+func get(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	if r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	return store.Get(ctx, req.token, req.scope, req.id)
+}
+
+func register(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	if r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	var input Registration
+	if err := contract.DecodeUniqueJSONRequest(r, &input, contract.JSONRequestOptions{MaxBytes: 2048}); err != nil {
+		return nil, err
+	}
+	return store.Register(ctx, req.token, req.scope, input)
+}
+
+func revoke(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	if r.URL.RawQuery != "" || r.ContentLength != 0 {
+		return nil, ErrInvalid
+	}
+	return store.Revoke(ctx, req.token, req.scope, req.id)
+}
+
+func publish(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	if req.token == "" {
+		return nil, identity.ErrUnauthenticated
+	}
+	if r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	var report Report
+	if err := contract.DecodeUniqueJSONRequest(r, &report, contract.JSONRequestOptions{MaxBytes: MaxReportBytes}); err != nil {
+		return nil, err
+	}
+	return store.Publish(ctx, req.token, req.scope, req.id, report)
+}
+
+func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
+	set := func(method, route, id, status, description string, write bool) openapi.Op {
+		op := operation(id, status, description, write)
+		op.Responses["400"] = openapi.Response{Description: "Invalid connector request"}
+		if route == connectorRoute {
+			op.Responses["404"] = openapi.Response{Description: "Connector does not exist in this project"}
+		}
+		hints[method+" "+route] = op
+		return op
+	}
+	op := set("GET", Route, "listLocalConnectors", "200", "Page of registered local connectors", false)
+	op.Params = []openapi.Param{{Name: "after", In: "query", Schema: openapi.String, Description: "The next connector ID from the previous page"}}
+	hints["GET "+Route] = op
+	op = set("POST", Route, "registerLocalConnector", "201", "Register a project viewer service account as a connector", true)
+	op.Body = transport.ServiceCatalogBody([]string{"id", "agent"}, false)
+	hints["POST "+Route] = op
+	set("GET", connectorRoute, "getLocalConnector", "200", "Connector status and latest complete resource snapshot", false)
+	set("DELETE", connectorRoute, "revokeLocalConnector", "200", "Permanently revoke this connector binding", true)
+	op = set("PUT", observationRoute, "publishLocalConnectorObservation", "200", "Commit a complete local snapshot or a heartbeat", true)
+	op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
+	op.Body = &openapi.RequestBody{Required: true, Content: map[string]openapi.MediaType{
+		"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+			"sequence":  openapi.Integer,
+			"resources": {Type: "array", Items: &openapi.Schema{Type: "object"}},
+		}}},
+	}}
+	hints["PUT "+observationRoute] = op
+}

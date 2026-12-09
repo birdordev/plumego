@@ -1,0 +1,121 @@
+package apitest
+
+import (
+	"crypto/sha256"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	cloudapp "with-cloud-manager/app"
+	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/localruntime"
+	"with-cloud-manager/app/routers"
+	"with-cloud-manager/internal/dbtest"
+)
+
+func TestAcceptanceLocalConnector(t *testing.T) {
+	t.Parallel()
+	db, ctx := dbtest.Open(t), t.Context()
+	if err := cloudapp.MigrateCloudManagerSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO cmp_tenants VALUES ('tenant'),('foreign');
+		INSERT INTO cmp_projects VALUES ('tenant','project'),('tenant','other'),('foreign','project');
+		INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject) VALUES
+		 ('tenant','admin','service','test','admin'),('tenant','agent','service','test','agent'),
+		 ('tenant','viewer','service','test','viewer'),('foreign','outsider','service','test','outsider');
+		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role) VALUES
+		 ('tenant','project','admin','admin'),('tenant','other','admin','admin'),
+		 ('tenant','project','agent','viewer'),('tenant','project','viewer','viewer'),
+		 ('foreign','project','outsider','admin');
+		INSERT INTO cmp_project_service_accounts (tenant_id,project_id,principal_id)
+		 VALUES ('tenant','project','agent')`)
+	tokens := map[string]string{}
+	for _, principal := range []string{"admin", "agent", "viewer", "outsider"} {
+		token := strings.Repeat("local-connector-test-", 2) + principal
+		tokens[principal] = token
+		hash := sha256.Sum256([]byte(token))
+		tenant := "tenant"
+		if principal == "outsider" {
+			tenant = "foreign"
+		}
+		exec(`INSERT INTO cmp_service_tokens(token_hash,tenant_id,principal_id,expires_at)
+			VALUES ($1,$2,$3,statement_timestamp()+interval '1 hour')`, hash[:], tenant, principal)
+	}
+	api, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	send := func(method, path, actor, data string, status int, out any) string {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(data))
+		if data != "" {
+			r.Header.Set("Content-Type", "application/json")
+		}
+		if actor != "" {
+			r.Header.Set("Authorization", "Bearer "+tokens[actor])
+		}
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s %s expected %d, got %d: %s", method, path, status, w.Code, w.Body.String())
+		}
+		if out != nil {
+			testsupport.DecodeProjectData(t, w, out)
+		}
+		return w.Body.String()
+	}
+	send(http.MethodGet, "/readyz", "", "", 200, nil)
+	const list = "/v1/tenants/tenant/projects/project/local-connectors"
+	const target = list + "/mac"
+	const observation = target + "/observation"
+	const registration = `{"id":"mac","agent":"agent"}`
+	send("POST", list, "viewer", registration, 403, nil)
+	send("POST", list, "admin", registration, 201, nil)
+	send("POST", list, "admin", `{"id":"malicious","agent":"agent"}`, 409, nil)
+	send("GET", target, "outsider", "", 403, nil)
+	send("GET", "/v1/tenants/tenant/projects/other/local-connectors/mac", "admin", "", 404, nil)
+	send("PUT", observation, "viewer", `{"sequence":1}`, 403, nil)
+	send("PUT", observation, "agent", `{"sequence":1,"sequence":2}`, 400, nil)
+	const report = `{"sequence":1,"resources":[{"id":"colima:dev","kind":"colima-profile","name":"dev","state":"running"}]}`
+	first := send("PUT", observation, "agent", report, 200, nil)
+	replay := send("PUT", observation, "agent", report, 200, nil)
+	if first != replay {
+		t.Fatalf("report replay changed receipt: %s != %s", first, replay)
+	}
+	send("PUT", observation, "agent", `{"sequence":1,"resources":[]}`, 409, nil)
+	send("PUT", observation, "agent", `{"sequence":3}`, 409, nil)
+	send("PUT", observation, "agent", `{"sequence":2,"resources":[{"id":"loop","parent":"loop","kind":"volume","name":"test","state":"unknown"}]}`, 400, nil)
+	exec(`UPDATE cmp_local_connectors SET last_seen_at=statement_timestamp()-interval '2 minutes'`)
+	var offline localruntime.Snapshot
+	send("GET", target, "viewer", "", 200, &offline)
+	if offline.Status != "offline" || len(offline.Resources) != 1 || offline.ObservedAt == nil {
+		t.Fatalf("offline snapshot: %+v", offline)
+	}
+	send("PUT", observation, "agent", `{"sequence":2}`, 200, nil)
+	var online localruntime.Snapshot
+	send("GET", target, "viewer", "", 200, &online)
+	if online.Status != "online" || len(online.Resources) != 1 || !offline.ObservedAt.Equal(*online.ObservedAt) {
+		t.Fatalf("heartbeat changed snapshot: %+v", online)
+	}
+	send("DELETE", target, "viewer", "", 403, nil)
+	send("DELETE", target, "admin", "", 200, nil)
+	send("DELETE", target, "admin", "", 200, nil)
+	send("PUT", observation, "agent", `{"sequence":3,"resources":[]}`, 403, nil)
+
+	var events int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM cmp_project_audit
+		WHERE resource_kind='local_connector' AND subject_id='mac'`).Scan(&events); err != nil || events != 2 {
+		t.Fatalf("audit events = %d, err = %v", events, err)
+	}
+}
