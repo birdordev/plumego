@@ -12,16 +12,17 @@ import (
 var errConfig = errors.New("invalid private local inventory configuration")
 
 type collectorConfig struct {
-	LinuxHost          *linuxHostSource `json:"linux_host,omitempty"`
-	OperationJournal   string           `json:"operation_journal,omitempty"`
-	KubernetesReleases []string         `json:"kubernetes_releases,omitempty"`
-	KubernetesProfiles []string         `json:"kubernetes_profiles,omitempty"`
-	ComposeProfiles    []string         `json:"compose_profiles,omitempty"`
-	ContainerSources   []dockerSource   `json:"container_sources,omitempty"`
-	TokenFile          string           `json:"token_file"`
-	Docker             *dockerSource    `json:"docker,omitempty"`
-	Colima             *vmSource        `json:"colima,omitempty"`
-	Lima               *vmSource        `json:"lima,omitempty"`
+	LinuxHost          *linuxHostSource   `json:"linux_host,omitempty"`
+	OperationJournal   string             `json:"operation_journal,omitempty"`
+	KubernetesReleases []string           `json:"kubernetes_releases,omitempty"`
+	KubernetesProfiles []string           `json:"kubernetes_profiles,omitempty"`
+	ComposeProfiles    []string           `json:"compose_profiles,omitempty"`
+	ContainerSources   []dockerSource     `json:"container_sources,omitempty"`
+	ContainerdSources  []containerdSource `json:"containerd_sources,omitempty"`
+	TokenFile          string             `json:"token_file"`
+	Docker             *dockerSource      `json:"docker,omitempty"`
+	Colima             *vmSource          `json:"colima,omitempty"`
+	Lima               *vmSource          `json:"lima,omitempty"`
 }
 
 type vmSource struct {
@@ -53,7 +54,8 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 	decoder.DisallowUnknownFields()
 	var extra json.RawMessage
 	if decoder.Decode(&cfg) != nil || decoder.Decode(&extra) != io.EOF || !cleanAbsolute(cfg.TokenFile) ||
-		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && cfg.LinuxHost == nil && len(cfg.KubernetesProfiles) == 0 && len(cfg.ContainerSources) == 0) ||
+		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && cfg.LinuxHost == nil && len(cfg.KubernetesProfiles) == 0 &&
+			len(cfg.ContainerSources) == 0 && len(cfg.ContainerdSources) == 0) ||
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() {
 		return collectorConfig{}, errConfig
 	}
@@ -94,10 +96,10 @@ func (cfg collectorConfig) validContainerSources() bool {
 	if cfg.Docker != nil {
 		backends = append(backends, *cfg.Docker)
 	}
-	if len(backends) > 8 {
+	names, engines, sockets := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	if len(backends)+len(cfg.ContainerdSources) > 8 {
 		return false
 	}
-	names, engines, sockets := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, source := range backends {
 		if !cleanAbsolute(source.Socket) || !validAssetID.MatchString(source.EngineID) ||
 			!validLabel.MatchString(source.Name) || names[source.Name] || engines[source.EngineID] || sockets[source.Socket] {
@@ -113,6 +115,14 @@ func (cfg collectorConfig) validContainerSources() bool {
 			return false
 		}
 		names[source.Name], engines[source.EngineID], sockets[source.Socket] = true, true, true
+	}
+	bindings := map[string]bool{}
+	for _, source := range cfg.ContainerdSources {
+		binding := source.identity()
+		if !source.valid() || names[source.Name] || bindings[binding] {
+			return false
+		}
+		names[source.Name], bindings[binding] = true, true
 	}
 	return true
 }

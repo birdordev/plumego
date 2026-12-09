@@ -29,6 +29,29 @@
 
 引擎绑定按项目、连接器、引擎别名和已核实身份区分。引擎重建导致 ID 改变时，使用新别名登记。Docker Engine socket 保持在运行连接器的主机。中央仅接收容器状态、必要标识和归一化指标。
 
+### Colima containerd
+
+在同一份连接器配置中增加 `containerd_sources`。每个条目绑定一个 Colima profile 和 containerd namespace。运行 `colima ssh --profile dev -- cat /etc/machine-id`，核对来宾身份后写入 `machine_id`。如果 Colima 使用自定义的 `COLIMA_HOME`，填写 `colima_home` 的绝对路径。
+
+```json
+{
+  "token_file": "/private/cloud-manager/agent-token",
+  "containerd_sources": [
+    {
+      "name": "dev-containerd",
+      "binary": "/opt/homebrew/bin/colima",
+      "colima_profile": "dev",
+      "machine_id": "<32 位小写十六进制的来宾 machine-id>",
+      "namespace": "default",
+      "projects": ["orders"],
+      "containers": ["dev-registry"]
+    }
+  ]
+}
+```
+
+连接器使用 Colima 的只读 nerdctl 查询，并在采集前后确认来宾身份。获准项目按 Compose 标签识别，独立容器按完整名称识别。来宾身份、namespace、原始容器 ID 和创建时间共同确定监控 ID。不同 runtime 的来源共用历史与查询接口，一个连接器最多登记 8 个来源。容器 CPU 与内存来自 nerdctl，网络速率使用 Linux 接口计数，且只统计可归属到容器的网络。 [Colima nerdctl 入口](https://github.com/abiosoft/colima/blob/main/skills/SKILL.md) · [nerdctl 查询](https://github.com/containerd/nerdctl/blob/main/docs/command-reference.md)
+
 ## 数据
 
 清单支持按 Compose 项目、独立容器、状态和名称筛选。详情包括生命周期状态、健康检查、重启、OOM、退出代码和镜像摘要。使用量包含 CPU 毫核、内存工作集和可归因的网络收发速率。计数器重置、容器重启和共享网络栈时，速率样本留空。事件时间线源自连续的有效容器快照，记录发现、移除、状态、健康、重启和 OOM 变化。分钟用量和事件可查询最近七天，活动源在上报时清理过期记录。

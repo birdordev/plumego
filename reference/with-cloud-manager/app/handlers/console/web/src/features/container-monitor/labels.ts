@@ -11,7 +11,7 @@ export const stateLabels: Record<DockerContainer['state'], string> = {
   created: translate('docker_monitor.state_created'), running: translate('ui.running'),
   paused: translate('docker_monitor.state_paused'), restarting: translate('docker_monitor.state_restarting'),
   removing: translate('docker_monitor.state_removing'), exited: translate('docker_monitor.state_exited'),
-  dead: translate('docker_monitor.state_dead'),
+  dead: translate('docker_monitor.state_dead'), unknown: translate('ui.unknown'),
 }
 
 export const healthLabels: Record<DockerContainer['health'], string> = {

@@ -16,7 +16,7 @@ import (
 
 const containerKey = `(s.tenant_id,s.project_id,s.connector_id,s.engine)=($1,$2,$3,$4)`
 const containerSourceJoin = ` FROM cmp_container_monitor_sources s JOIN cmp_local_connectors c USING(tenant_id,project_id,connector_id) `
-const containerSourceFields = `s.connector_id,s.engine,s.colima,s.observed_at,
+const containerSourceFields = `s.connector_id,s.engine,s.colima,s.runtime,s.runtime_namespace,s.observed_at,
 	CASE WHEN c.revoked_at IS NOT NULL THEN 'revoked'
 	     WHEN s.last_attempt<statement_timestamp()-interval '90 seconds' THEN 'stale'
 	     WHEN s.unavailable THEN 'unavailable' ELSE 'current' END,
@@ -83,11 +83,16 @@ func saveContainerReport(ctx context.Context, tx *sql.Tx, key containerScope, re
 	args := key.args()
 	var previousAt time.Time
 	var fingerprint, profile string
+	var runtime, namespace string
+	reportedRuntime := report.Runtime
+	if reportedRuntime == "" {
+		reportedRuntime = "docker"
+	}
 	var previous, previousHash, unhealthy []byte
 	var unavailable bool
-	err := tx.QueryRowContext(ctx, `SELECT s.last_attempt,s.identity_digest,s.colima,s.report_digest,s.containers,s.unhealthy_since,s.unavailable
+	err := tx.QueryRowContext(ctx, `SELECT s.last_attempt,s.identity_digest,s.colima,s.runtime,s.runtime_namespace,s.report_digest,s.containers,s.unhealthy_since,s.unavailable
 		FROM cmp_container_monitor_sources s WHERE `+containerKey, args...).
-		Scan(&previousAt, &fingerprint, &profile, &previousHash, &previous, &unhealthy, &unavailable)
+		Scan(&previousAt, &fingerprint, &profile, &runtime, &namespace, &previousHash, &previous, &unhealthy, &unavailable)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		var count int
@@ -99,14 +104,14 @@ func saveContainerReport(ctx context.Context, tx *sql.Tx, key containerScope, re
 			return ErrConflict
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO cmp_container_monitor_sources
-			(tenant_id,project_id,connector_id,engine,identity_digest,colima,last_attempt,unavailable,log_available,report_digest)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,true,false,$8)`, append(args, report.Identity, report.Colima, report.At, hash)...)
+			(tenant_id,project_id,connector_id,engine,identity_digest,colima,last_attempt,unavailable,log_available,report_digest,runtime,runtime_namespace)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,true,false,$8,$9,$10)`, append(args, report.Identity, report.Colima, report.At, hash, reportedRuntime, report.Namespace)...)
 		if err != nil {
 			return err
 		}
 	case err != nil:
 		return err
-	case fingerprint != report.Identity || profile != report.Colima || report.At.Before(previousAt):
+	case fingerprint != report.Identity || profile != report.Colima || runtime != reportedRuntime || namespace != report.Namespace || report.At.Before(previousAt):
 		return ErrConflict
 	case report.At.Equal(previousAt):
 		if slices.Equal(hash, previousHash) {

@@ -15,9 +15,8 @@ import (
 )
 
 func assertLiveContainerMonitor(t *testing.T, server *httptest.Server, token string,
-	send func(string, string, string, string, int, any) string) {
+	send func(string, string, string, string, int, any) string, fixture, section, runtime string, logs bool) {
 	t.Helper()
-	fixture := os.Getenv("CLOUD_MANAGER_LIVE_CONTAINER_PROFILE")
 	if fixture == "" {
 		return
 	}
@@ -27,13 +26,14 @@ func assertLiveContainerMonitor(t *testing.T, server *httptest.Server, token str
 	}
 	var config map[string]json.RawMessage
 	var configured []struct {
-		Name string `json:"name"`
+		Name      string `json:"name"`
+		Namespace string `json:"namespace"`
 	}
 	if err := json.Unmarshal(raw, &config); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(config["container_sources"], &configured); err != nil || len(configured) != 1 {
-		t.Fatal("live fixture needs one uniquely named Docker engine")
+	if err := json.Unmarshal(config[section], &configured); err != nil || len(configured) != 1 {
+		t.Fatal("live fixture needs one uniquely named container runtime")
 	}
 	dir := t.TempDir()
 	tokenFile := filepath.Join(dir, "token")
@@ -70,7 +70,7 @@ func assertLiveContainerMonitor(t *testing.T, server *httptest.Server, token str
 		for !check() {
 			select {
 			case <-ctx.Done():
-				t.Fatal("live Docker monitor did not complete")
+				t.Fatal("live container monitor did not complete")
 			case <-time.After(100 * time.Millisecond):
 			}
 		}
@@ -81,17 +81,27 @@ func assertLiveContainerMonitor(t *testing.T, server *httptest.Server, token str
 		var sources localruntime.ContainerSourcePage
 		send("GET", project+"/container-monitor/sources?connector=mac", "viewer", "", 200, &sources)
 		for _, source := range sources.Items {
-			if source.Engine == name && source.Status == "current" && source.Logs {
+			if source.Engine == name && source.Status == "current" && source.Runtime == runtime &&
+				source.Namespace == configured[0].Namespace && (!logs || source.Logs) {
 				return true
 			}
 		}
 		return false
 	})
-	path := project + "/local-connectors/mac/container-monitor/" + name + "/containers"
+	base := project + "/local-connectors/mac/container-monitor/" + name
+	path := base + "/containers"
 	var page localruntime.ContainerPage
 	send("GET", path, "viewer", "", 200, &page)
 	if page.Total != 2 || len(page.Items) != 2 || page.Measured != 2 {
 		t.Fatalf("live report did not expose both containers and their metrics: %+v", page)
+	}
+	var history localruntime.ContainerSeries
+	send("GET", base+"/series?uid="+page.Items[0].ID, "viewer", "", 200, &history)
+	if len(history.Points) == 0 || history.Points[0].CPU == nil || history.Points[0].Memory == nil {
+		t.Fatalf("real container history has no measured CPU or memory: %+v", history)
+	}
+	if !logs {
+		return
 	}
 	logPath := path + "/" + page.Items[0].ID + "/logs"
 	var record localruntime.ContainerLog

@@ -14,7 +14,7 @@ import (
 
 func scanContainerSource(row interface{ Scan(...any) error }, extra ...any) (ContainerSource, error) {
 	var value ContainerSource
-	dest := []any{&value.Connector, &value.Engine, &value.Colima, &value.Observed, &value.Status, &value.Logs}
+	dest := []any{&value.Connector, &value.Engine, &value.Colima, &value.Runtime, &value.Namespace, &value.Observed, &value.Status, &value.Logs}
 	err := row.Scan(append(dest, extra...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrMissing

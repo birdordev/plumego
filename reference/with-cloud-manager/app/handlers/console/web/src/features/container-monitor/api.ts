@@ -12,7 +12,7 @@ const sample = z.object({
   at: time, cpu_milli: count.optional(), memory_bytes: count.optional(),
   rx_bytes_per_second: count.optional(), tx_bytes_per_second: count.optional(),
 })
-const lifecycle = z.enum(['created', 'running', 'paused', 'restarting', 'removing', 'exited', 'dead'])
+const lifecycle = z.enum(['created', 'running', 'paused', 'restarting', 'removing', 'exited', 'dead', 'unknown'])
 const health = z.enum(['none', 'starting', 'healthy', 'unhealthy'])
 const container = z.object({
   id: z.string(), name: z.string(), state: lifecycle, health, created_at: time, started_at: time.optional(),

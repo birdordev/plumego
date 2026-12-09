@@ -6,6 +6,7 @@ import (
 )
 
 const ContainerMonitorMigration = "0384_container_monitor"
+const ContainerRuntimeMigration = "0387_container_runtime"
 const maxMonitoredContainers = 128
 const maxContainerReport = 256 << 10
 
@@ -13,6 +14,8 @@ type ContainerReport struct {
 	At         time.Time             `json:"at"`
 	Identity   string                `json:"identity"`
 	Colima     string                `json:"colima,omitempty"`
+	Runtime    string                `json:"runtime,omitempty"`
+	Namespace  string                `json:"namespace,omitempty"`
 	Containers *[]MonitoredContainer `json:"containers,omitempty"`
 	Logs       bool                  `json:"logs,omitempty"`
 }
@@ -45,6 +48,8 @@ type ContainerSource struct {
 	Connector string     `json:"connector"`
 	Engine    string     `json:"engine"`
 	Colima    string     `json:"colima,omitempty"`
+	Runtime   string     `json:"runtime"`
+	Namespace string     `json:"namespace,omitempty"`
 	Status    string     `json:"status"`
 	Observed  *time.Time `json:"observed_at,omitempty"`
 	Logs      bool       `json:"logs_available"`
@@ -83,6 +88,18 @@ func (r ContainerReport) valid(now time.Time) bool {
 		r.At.Before(now.Add(-2*time.Minute)) || r.At.After(now.Add(30*time.Second)) {
 		return false
 	}
+	switch r.Runtime {
+	case "", "docker":
+		if r.Namespace != "" {
+			return false
+		}
+	case "containerd":
+		if r.Colima == "" || !validLabel.MatchString(r.Namespace) {
+			return false
+		}
+	default:
+		return false
+	}
 	if r.Containers == nil {
 		return !r.Logs
 	}
@@ -109,7 +126,7 @@ func (c MonitoredContainer) valid(at time.Time) bool {
 	if c.ImageID != "" && !validSHA(c.ImageID) {
 		return false
 	}
-	if !slices.Contains([]string{"created", "running", "paused", "restarting", "removing", "exited", "dead"}, c.State) ||
+	if !slices.Contains([]string{"created", "running", "paused", "restarting", "removing", "exited", "dead", "unknown"}, c.State) ||
 		!slices.Contains([]string{"none", "starting", "healthy", "unhealthy"}, c.Health) {
 		return false
 	}

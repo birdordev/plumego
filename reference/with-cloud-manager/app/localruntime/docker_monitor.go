@@ -2,15 +2,11 @@ package localruntime
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
-
-	"with-cloud-manager/app/clients/projecthttp"
 )
 
 type dockerMonitorFeed struct {
@@ -19,33 +15,16 @@ type dockerMonitorFeed struct {
 }
 
 func (a agent) pollDockerMonitor(ctx context.Context, feed *dockerMonitorFeed) error {
-	token, err := a.token()
-	if err != nil {
-		return err
-	}
 	source := feed.source
 	report := ContainerReport{Identity: digest([]byte(source.EngineID)), Colima: source.ColimaProfile}
-	sampling, cancel := context.WithTimeout(ctx, 16*time.Second)
-	client, closeClient, sampleErr := localDockerClient(source.Socket)
-	if sampleErr == nil {
-		defer closeClient()
-		var items []MonitoredContainer
-		items, sampleErr = feed.observe(sampling, client, "http://docker")
-		if sampleErr == nil {
-			report.Containers = &items
-			report.Logs = source.MonitorLogs
+	return a.pollContainerReport(ctx, source.Name, report, source.MonitorLogs, func(ctx context.Context) ([]MonitoredContainer, error) {
+		client, closeClient, err := localDockerClient(source.Socket)
+		if err != nil {
+			return nil, err
 		}
-	}
-	cancel()
-	report.At = time.Now().UTC().Truncate(time.Microsecond)
-	raw, err := json.Marshal(report)
-	if err != nil {
-		return err
-	}
-	target := a.target.JoinPath("container-monitor", source.Name, "observation")
-	err = projecthttp.Run(ctx, projecthttp.Request{Target: target, Method: http.MethodPut, Status: http.StatusOK, Body: raw},
-		token, nil, io.Discard, a.transport)
-	return errors.Join(err, sampleErr)
+		defer closeClient()
+		return feed.observe(ctx, client, "http://docker")
+	})
 }
 
 func dockerEngineMatches(ctx context.Context, client *http.Client, base, expected string) bool {
