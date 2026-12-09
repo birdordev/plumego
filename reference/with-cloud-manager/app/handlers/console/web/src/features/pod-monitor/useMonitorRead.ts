@@ -1,0 +1,29 @@
+import { useEffect, useState } from 'react'
+
+export function useMonitorRead<T>(path: string, read: (path: string, signal: AbortSignal) => Promise<T>, period: number) {
+  const [snapshot, setSnapshot] = useState<{ path: string; data?: T; failed?: boolean; error?: unknown }>()
+  useEffect(() => {
+    if (!path) return
+    const stop = new AbortController()
+    let timer = 0
+    async function refresh(force: boolean) {
+      if (force || !document.hidden) {
+        try {
+          const data = await read(path, stop.signal)
+          if (!stop.signal.aborted) setSnapshot({ path, data })
+        } catch (error) {
+          if (!stop.signal.aborted) setSnapshot((previous) => ({
+            path, data: previous?.path === path ? previous.data : undefined, failed: true, error,
+          }))
+        }
+      }
+      if (!stop.signal.aborted) timer = window.setTimeout(() => { void refresh(false) }, period)
+    }
+    void refresh(true)
+    return () => {
+      stop.abort()
+      window.clearTimeout(timer)
+    }
+  }, [path, read, period])
+  return snapshot?.path === path ? snapshot : undefined
+}

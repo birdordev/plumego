@@ -21,7 +21,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, Migration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, DeltaMigration)
+	if err := dbschema.Apply(ctx, db, DeltaMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, MetricsMigration)
 }
 
 const scopeKey = `(s.tenant_id,s.project_id,s.cluster_id,s.namespace)=($1,$2,$3,$4)`
@@ -161,7 +164,13 @@ func (s Store) Pods(ctx context.Context, token string, scope identity.Scope, que
 			}
 			page.Items = append(page.Items, item)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		return readUsage(ctx, tx, scope, query.Key, page.Items, nil)
 	})
 	return page, err
 }
@@ -176,7 +185,10 @@ func (s Store) Pod(ctx context.Context, token string, scope identity.Scope, key 
 		}
 		result.Pod, err = scanPod(tx.QueryRowContext(ctx, `SELECT p.document,p.state`+podJoin+` AND p.uid=$5`,
 			scope.Tenant, scope.Project, key.Cluster, key.Namespace, uid))
-		return err
+		if err != nil {
+			return err
+		}
+		return readUsage(ctx, tx, scope, key, nil, &result)
 	})
 	return result, err
 }

@@ -55,6 +55,7 @@ type Query struct {
 }
 
 type Item struct {
+	Usage *Usage `json:"usage,omitempty"`
 	provider.MonitoredPod
 	State string `json:"state"`
 }

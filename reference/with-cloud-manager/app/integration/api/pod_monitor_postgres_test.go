@@ -3,6 +3,7 @@ package apitest
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"with-cloud-manager/app/podmonitor"
 )
@@ -22,10 +23,10 @@ func assertPodMonitorScopes(t *testing.T, send func(string, string, string, stri
 	}
 	post := func(generation, part int, version, uid string, complete bool, code int) {
 		t.Helper()
-		var pods []json.RawMessage = []json.RawMessage{}
+		pods := []json.RawMessage{}
 		if uid != "" {
 			pods = append(pods, json.RawMessage(`{"uid":"`+uid+`","name":"web","phase":"Running","ready":false,"deleting":false,
-				"created_at":"2026-12-09T06:00:00Z","containers":[{"name":"web","ready":false,"state":"waiting",
+				"created_at":"`+time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)+`","containers":[{"name":"web","ready":false,"state":"waiting",
 				"reason":"CrashLoopBackOff","restarts":3}]}`))
 		}
 		data, err := json.Marshal(map[string]any{"generation": generation, "part": part, "resource_version": version, "complete": complete, "pods": pods})
@@ -43,6 +44,31 @@ func assertPodMonitorScopes(t *testing.T, send func(string, string, string, stri
 	}
 	send("GET", byNamespace+"/pods/old-uid", "outsider", "", 403, nil)
 	send("GET", base+"/clusters/verified-cluster/namespaces/other/pods", "viewer", "", 404, nil)
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	metrics := podmonitor.MetricsReport{At: at, Complete: true, Samples: []podmonitor.Metric{
+		{Name: "web", Container: "web", Sampled: at.Add(-30 * time.Second), WindowMS: 10000, CPU: 300, Memory: 32 << 20},
+	}}
+	body, err := json.Marshal(metrics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send("PUT", byNamespace+"/usage", "agent", string(body), 200, nil)
+	var overview podmonitor.Overview
+	send("GET", byNamespace+"/overview", "viewer", "", 200, &overview)
+	if overview.Unhealthy != 1 || overview.Measured != 1 || overview.Usage == nil || overview.Usage.CPU != 300 {
+		t.Fatalf("incorrect usage or coverage: %+v", overview)
+	}
+	var series podmonitor.Series
+	send("GET", byNamespace+"/series?window=1h", "viewer", "", 200, &series)
+	if len(series.Points) != 1 || series.Points[0].Memory != 32<<20 {
+		t.Fatalf("missing usage trend: %+v", series)
+	}
+	var measured podmonitor.Detail
+	send("GET", byNamespace+"/pods/old-uid", "viewer", "", 200, &measured)
+	if measured.Pod.Usage == nil || measured.Pod.Usage.CPU != 300 {
+		t.Fatal("pod details have no scoped sample")
+	}
+
 	send("POST", byNamespace+"/reports", "agent", `{"id":"second"}`, 200, &generation)
 	post(2, 0, "101", "new-uid", false, 200)
 	post(2, 1, "102", "", true, 409)
