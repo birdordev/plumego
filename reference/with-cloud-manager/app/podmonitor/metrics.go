@@ -163,6 +163,9 @@ func completeUsage(ctx context.Context, tx *sql.Tx, scope identity.Scope, key Ke
 	if err != nil {
 		return err
 	}
+	if err := refreshUsageSummary(ctx, tx, scope, key); err != nil {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, `DELETE FROM cmp_pod_monitor_rollups WHERE
 		(tenant_id,project_id,cluster_id,namespace)=($1,$2,$3,$4) AND bucket<statement_timestamp()-interval '7 days'`,
 		scope.Tenant, scope.Project, key.Cluster, key.Namespace)

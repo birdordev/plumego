@@ -22,29 +22,7 @@ func (s Store) overview(ctx context.Context, r *http.Request, req request) (any,
 			return err
 		}
 		result.Scope.HistoryAvailable = s.history.source(req.scope, req.key) != ""
-		values := scopeArgs(req)
-		err = tx.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE p.state='ready'),
-			count(*) FILTER (WHERE p.state='unhealthy'),count(*) FILTER (WHERE p.state='pending'),
-			count(*) FILTER (WHERE p.state='unknown'),count(*) FILTER (WHERE p.state='terminating'),
-			count(*) FILTER (WHERE p.state='completed')`+podJoin, values...).
-			Scan(&result.Total, &result.Ready, &result.Unhealthy, &result.Pending, &result.Unknown, &result.Terminating, &result.Completed)
-		if err != nil {
-			return err
-		}
-		var usage Usage
-		var at sql.NullTime
-		var cpu, memory sql.NullInt64
-		err = tx.QueryRowContext(ctx, `SELECT max(m.sampled_at),sum(m.cpu_milli),sum(m.memory_bytes),count(*),count(DISTINCT m.pod_uid)
-			FROM cmp_pod_monitor_usage m JOIN cmp_pod_monitor_scopes s USING (tenant_id,project_id,cluster_id,namespace)
-			JOIN cmp_pod_monitor_pods p ON (p.tenant_id,p.project_id,p.cluster_id,p.namespace,p.generation,p.uid)=
-			(s.tenant_id,s.project_id,s.cluster_id,s.namespace,s.published,m.pod_uid)
-			WHERE `+scopeKey+` AND m.report_at=s.metrics_at AND m.sampled_at>=statement_timestamp()-interval '3 minutes'`, values...).
-			Scan(&at, &cpu, &memory, &usage.Containers, &result.Measured)
-		if err == nil && at.Valid && cpu.Valid && memory.Valid {
-			usage.At, usage.CPU, usage.Memory = at.Time, cpu.Int64, memory.Int64
-			result.Usage = &usage
-		}
-		return err
+		return readOverviewSummary(ctx, tx, req, &result)
 	})
 	return result, err
 }

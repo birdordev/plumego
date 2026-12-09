@@ -75,6 +75,14 @@ func (s Store) ApplyDelta(ctx context.Context, token string, scope identity.Scop
 			if err := mutatePods(ctx, tx, scope, key, delta); err != nil {
 				return err
 			}
+			if err := refreshStateSummary(ctx, tx, scope, key); err != nil {
+				return err
+			}
+			if len(delta.Removed) > 0 {
+				if err := refreshUsageSummary(ctx, tx, scope, key); err != nil {
+					return err
+				}
+			}
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE cmp_pod_monitor_scopes s SET resource_version=$5,
 			observed_at=statement_timestamp(),last_delta=$6 WHERE `+scopeKey,

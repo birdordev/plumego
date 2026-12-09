@@ -1,5 +1,7 @@
 import { translate } from '@/shared/i18n/runtime'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { workspaceHref } from '@/shared/navigation/workspace-link'
+import { sessionSnapshot } from '@/features/session/store'
 import { ClusterSnapshotPanel } from '../ClusterSnapshotPanel'
 import type { WorkloadCluster } from './view'
 import { showWorkloadScale } from './ScaleForm'
@@ -23,7 +25,7 @@ const jobLabels = {
   failed: translate('ui.kubernetes_job_failed'),
 }
 
-function workloadRow(item: Workload, action?: { enabled: boolean; scale: () => void; restart: () => void; suspend?: () => void }) {
+function workloadRow(item: Workload, monitor?: string, action?: { enabled: boolean; scale: () => void; restart: () => void; suspend?: () => void }) {
   const canScale = item.desired !== undefined && (item.kind === 'Deployment' || item.kind === 'StatefulSet')
   const canRestart = Boolean(item.generation && item.desired && item.desired <= 100)
   const cronRun = item.cron_job?.latest_run
@@ -32,7 +34,8 @@ function workloadRow(item: Workload, action?: { enabled: boolean; scale: () => v
     : item.rollout_state ? rolloutLabels[item.rollout_state] : '—'
   return {
     key: item.uid,
-    cells: [item.name, item.namespace, item.kind, item.desired, item.ready, item.active,
+    cells: [monitor ? <div>{item.name}<small className="minor"><a href={monitor}>{translate('pod.title')}</a></small></div> : item.name,
+      item.namespace, item.kind, item.desired, item.ready, item.active,
       item.succeeded, item.failed, item.suspended === undefined ? '—' : item.suspended ? translate('ui.yes_b5141d3d') : translate('ui.yes'),
       state, item.job?.cron_job?.name, item.cron_job ? <CronJobScheduleCell cron={item.cron_job} /> : '—',
       ...(action ? [canScale ? <div className="row-actions">
@@ -47,11 +50,18 @@ function workloadRow(item: Workload, action?: { enabled: boolean; scale: () => v
 
 export default function WorkloadsPanel({ base, cluster, signal, canExecute }: { base: string; signal: AbortSignal; cluster: WorkloadCluster; canExecute: boolean }) {
   const canMutate = canExecute && cluster.ownership_revision > 0
+  const project = sessionSnapshot()?.project.id
+  function monitor(item: Workload) {
+    if (!project || cluster.provider !== 'kubernetes-site') return undefined
+    const filters = new URLSearchParams({ cluster: cluster.id, namespace: item.namespace })
+    if (['DaemonSet', 'StatefulSet', 'Job'].includes(item.kind)) filters.set('owner', item.uid)
+    return workspaceHref(project, 'pod-monitor', filters.toString())
+  }
   return <>
     <WorkloadStatusPanel base={base} cluster={cluster} signal={signal} />
     <ClusterSnapshotPanel base={base} signal={signal} cluster={cluster} label={translate('ui.task_load')} read={readWorkloads}>
       {(items, snapshot, usable) => <ConsoleTable columns={canMutate ? [...columns, translate('ui.operation')] : columns}
-        rows={items.map((item) => workloadRow(item, canMutate
+        rows={items.map((item) => workloadRow(item, monitor(item), canMutate
           ? { enabled: usable, scale: () => showWorkloadScale(base, cluster, snapshot, item),
             restart: () => showWorkloadRestart(base, cluster, snapshot, item),
             suspend: cluster.provider === 'kubernetes-site' && item.kind === 'CronJob'

@@ -41,6 +41,9 @@ export type Series = z.infer<typeof series>
 export type Container = z.infer<typeof container>
 
 export function readScopes(path: string, signal: AbortSignal) { return request(path, { signal }, scopePage) }
+export function bindScope(path: string, binding: Pick<Scope, 'cluster' | 'namespace' | 'site' | 'connector'>, signal: AbortSignal) {
+  return request(path, { method: 'POST', body: JSON.stringify(binding), signal }, scope)
+}
 export function readOverview(path: string, signal: AbortSignal) { return request(path, { signal }, overview) }
 export function readPods(path: string, signal: AbortSignal) { return request(path, { signal }, podsPage) }
 export function readPod(path: string, signal: AbortSignal) { return request(path, { signal }, detail) }

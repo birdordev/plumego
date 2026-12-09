@@ -18,6 +18,7 @@ var (
 )
 
 type Scope struct {
+	published        int64
 	HistoryAvailable bool       `json:"history_available"`
 	LogAvailable     bool       `json:"log_available"`
 	Cluster          string     `json:"cluster"`
@@ -52,8 +53,8 @@ type Cursor struct {
 
 type Query struct {
 	Key
-	After, Search, State, Node, UID string
-	Limit                           int
+	After, Search, State, Node, UID, Owner, Sort string
+	Limit                                        int
 }
 
 type Item struct {

@@ -112,18 +112,20 @@ func (s Store) bindScope(ctx context.Context, r *http.Request, req request) (any
 }
 
 func (s Store) listScopes(ctx context.Context, r *http.Request, req request) (any, error) {
-	values, err := filters(r, "cluster", "namespace")
+	values, err := filters(r, "cluster", "namespace", "connector")
 	key := Key{Cluster: values.Get("cluster"), Namespace: values.Get("namespace")}
-	if err != nil || len(values) != 0 && !key.Valid() {
+	connector := values.Get("connector")
+	if err != nil || (key.Cluster != "" || key.Namespace != "") && !key.Valid() || connector != "" && !provider.ValidWorkloadUID(connector) {
 		return nil, ErrInvalid
 	}
-	return s.Scopes(ctx, req.token, req.scope, key.Cluster, key.Namespace)
+	return s.Scopes(ctx, req.token, req.scope, key.Cluster, key.Namespace, connector)
 }
 
 func (s Store) listPods(ctx context.Context, r *http.Request, req request) (any, error) {
-	values, err := filters(r, "after", "q", "state", "node", "uid", "limit")
-	q := Query{Key: req.key, After: values.Get("after"), Search: values.Get("q"), State: values.Get("state"), Node: values.Get("node"), UID: values.Get("uid"), Limit: 50}
-	if err != nil || q.After != "" && !provider.ValidWorkloadUID(q.After) || q.Node != "" && !provider.ValidWorkloadName(q.Node) ||
+	values, err := filters(r, "after", "q", "state", "node", "uid", "owner", "sort", "limit")
+	q := Query{Key: req.key, After: values.Get("after"), Search: values.Get("q"), State: values.Get("state"), Node: values.Get("node"),
+		UID: values.Get("uid"), Owner: values.Get("owner"), Sort: values.Get("sort"), Limit: 50}
+	if err != nil || q.Node != "" && !provider.ValidWorkloadName(q.Node) || q.Owner != "" && !provider.ValidWorkloadUID(q.Owner) ||
 		q.UID != "" && !provider.ValidWorkloadUID(q.UID) || len(q.Search) > 128 || containsControl(q.Search) {
 		return nil, ErrInvalid
 	}
@@ -209,9 +211,9 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 		agent                                 bool
 		query                                 []string
 	}{
-		{"GET", ScopeRoute, "listPodMonitorScopes", "200", "Authorized namespace monitoring scopes", false, []string{"cluster", "namespace"}},
+		{"GET", ScopeRoute, "listPodMonitorScopes", "200", "Authorized namespace monitoring scopes", false, []string{"cluster", "namespace", "connector"}},
 		{"POST", ScopeRoute, "bindPodMonitorScope", "201", "Bind a namespace to a dedicated connector", false, nil},
-		{"GET", PodsRoute, "listMonitoredPods", "200", "Page of pods in the latest complete namespace observation", false, []string{"after", "q", "state", "node", "uid", "limit"}},
+		{"GET", PodsRoute, "listMonitoredPods", "200", "Page of pods in the latest complete namespace observation", false, []string{"after", "q", "state", "node", "uid", "owner", "sort", "limit"}},
 		{"GET", podRoute, "getMonitoredPod", "200", "Pod by immutable UID in its namespace", false, nil},
 		{"POST", reportsRoute, "beginPodMonitorReport", "200", "Reserve a new namespace observation generation", true, nil},
 		{"GET", overviewRoute, "readPodMonitorOverview", "200", "Pod state and current measurement coverage", false, nil},

@@ -3,6 +3,8 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
+import { workspaceHref } from '@/shared/navigation/workspace-link'
+import { sessionSnapshot } from '@/features/session/store'
 import { readSnapshot, type Connector, type LocalResource } from './api'
 
 export const connectorStates: Record<Connector['status'], string> = {
@@ -48,11 +50,15 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { resources, observed_at, id } = result.data
+  const project = sessionSnapshot()?.project.id
+  const monitor = project && resources.some((resource) => resource.kind === 'kubernetes-cluster') ?
+    workspaceHref(project, 'pod-monitor', new URLSearchParams({ connector: id }).toString()) : undefined
   const names = new Map(resources.map((item) => [item.id, item.name]))
   const size = 50
   return <section>
     <div className="row-actions">
       <h2>{translate('ui.local_snapshot_heading', id)}</h2>
+      {monitor ? <a href={monitor}>{translate('pod.title')}</a> : null}
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
     </div>
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>

@@ -88,5 +88,17 @@
   "pod.alert_unhealthy": "Pod 持续异常",
   "pod.alert_aligned": "Pod 已恢复或移除",
   "pod.alert_monitoring_ended": "Pod 监控已结束",
-  "pod.filtered_uid": "Pod UID：{{0}}"
+  "pod.filtered_uid": "Pod UID：{{0}}",
+  "pod.bind_scope": "登记监控范围",
+  "pod.cluster_uid": "集群锚点 UID",
+  "pod.site": "站点",
+  "pod.connector": "连接器 ID",
+  "pod.all_connectors": "全部连接器",
+  "pod.sort": "排序方式",
+  "pod.filtered_owner": "归属对象 UID：{{0}}",
+  "pod.release_deploy": "发布",
+  "pod.release_rollback": "回滚",
+  "pod.release_target": "发布目标",
+  "pod.release_version": "发布版本",
+  "pod.release_receipt": "执行回执"
 }

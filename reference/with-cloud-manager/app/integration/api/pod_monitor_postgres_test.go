@@ -147,6 +147,11 @@ func assertPodMonitorScopes(t *testing.T, db *sql.DB, send func(string, string, 
 	post(2, 1, "101", "", true, 200)
 	send("GET", byNamespace+"/pods/old-uid", "viewer", "", 404, nil)
 	send("GET", byNamespace+"/pods/new-uid", "viewer", "", 200, nil)
+	overview = podmonitor.Overview{}
+	send("GET", byNamespace+"/overview", "viewer", "", 200, &overview)
+	if overview.Total != 1 || overview.Measured != 0 || overview.Usage != nil {
+		t.Fatalf("replacement retained cached metrics from a previous Pod UID: %+v", overview)
+	}
 	if aligned := evaluate(); len(aligned) != 1 || aligned[0].ID != opened[0].ID || aligned[0].ResolutionReason != "aligned" {
 		t.Fatalf("replacement did not close the old Pod alert: %+v", aligned)
 	}
@@ -160,6 +165,10 @@ func assertPodMonitorScopes(t *testing.T, db *sql.DB, send func(string, string, 
 	send("PUT", byNamespace+"/delta", "agent", delta, 200, nil)
 	send("PUT", byNamespace+"/delta", "agent", delta, 200, nil)
 	send("GET", byNamespace+"/pods/new-uid", "viewer", "", 404, nil)
+	send("GET", byNamespace+"/overview", "viewer", "", 200, &overview)
+	if overview.Total != 0 || overview.Unhealthy != 0 {
+		t.Fatalf("removed Pod remained in counts: %+v", overview)
+	}
 	send("PUT", byNamespace+"/delta", "agent", `{"generation":2,"previous":"101","resource_version":"104","pods":[],"removed":[]}`, 409, nil)
 
 }

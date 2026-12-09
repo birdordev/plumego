@@ -7,6 +7,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { readPod } from './api'
 import { PodEvents } from './PodEvents'
 import { DiagnosticLog } from './DiagnosticLog'
+import { showPodRelease } from './PodRelease'
 import { amount, containerState, dateText, memory, milli, podState } from './labels'
 
 function amountOrUnknown(value: number | undefined, format: (amount: number) => string) {
@@ -19,6 +20,7 @@ export function PodDetails({ path, signal, admin }: { path: string; signal: Abor
   if (read.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (read.state === 'error') return <p role="alert">{requestErrorMessage(read.error)}</p>
   const { pod, scope } = read.data
+  const release = pod.release_operation
   return <>
     <dl className="detail-list">
       <div><dt>{translate('pod.namespace')}</dt><dd>{scope.namespace}</dd></div>
@@ -27,7 +29,8 @@ export function PodDetails({ path, signal, admin }: { path: string; signal: Abor
       <div><dt>{translate('pod.node')}</dt><dd>{pod.node ?? translate('ui.unknown')}</dd></div>
       <div><dt>{translate('pod.owner')}</dt><dd>{pod.owner?.name ?? translate('ui.unknown')}</dd></div>
       <div><dt>{translate('pod.created')}</dt><dd>{dateText(pod.created_at)}</dd></div>
-      {pod.release_operation ? <div><dt>{translate('pod.release_operation')}</dt><dd>{pod.release_operation}</dd></div> : null}
+      {release ? <div><dt>{translate('pod.release_operation')}</dt><dd><button type="button" className="pod-link"
+        onClick={() => showPodRelease(scope.connector, release)}>{release}</button></dd></div> : null}
       {pod.usage ? <div><dt>{translate('pod.metric_at')}</dt><dd>{dateText(pod.usage.sampled_at)}</dd></div> : null}
     </dl>
     <h3>{translate('pod.containers')}</h3>

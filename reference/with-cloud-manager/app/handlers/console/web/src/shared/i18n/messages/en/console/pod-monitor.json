@@ -88,5 +88,17 @@
   "pod.alert_unhealthy": "Persistently unhealthy Pod",
   "pod.alert_aligned": "Pod recovered or was removed",
   "pod.alert_monitoring_ended": "Pod monitoring ended",
-  "pod.filtered_uid": "Pod UID: {{0}}"
+  "pod.filtered_uid": "Pod UID: {{0}}",
+  "pod.bind_scope": "Bind monitoring scope",
+  "pod.cluster_uid": "Cluster anchor UID",
+  "pod.site": "Site",
+  "pod.connector": "Connector ID",
+  "pod.all_connectors": "All connectors",
+  "pod.sort": "Sort by",
+  "pod.filtered_owner": "Owner UID: {{0}}",
+  "pod.release_deploy": "Deploy",
+  "pod.release_rollback": "Rollback",
+  "pod.release_target": "Release target",
+  "pod.release_version": "Release version",
+  "pod.release_receipt": "Execution receipt"
 }

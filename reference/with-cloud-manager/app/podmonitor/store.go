@@ -34,7 +34,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, DiagnosticsMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, AlertsMigration)
+	if err := dbschema.Apply(ctx, db, AlertsMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, OverviewMigration)
 }
 
 const scopeKey = `(s.tenant_id,s.project_id,s.cluster_id,s.namespace)=($1,$2,$3,$4)`
@@ -42,12 +45,13 @@ const scopeColumns = `s.cluster_id,s.namespace,s.site,s.connector_id,s.observed_
 	CASE WHEN c.revoked_at IS NOT NULL THEN 'revoked'
 	     WHEN s.observed_at IS NULL THEN 'pending'
 	     WHEN s.observed_at < statement_timestamp()-interval '3 minutes' THEN 'stale'
-	     ELSE 'current' END, (c.revoked_at IS NULL AND COALESCE(s.logs_at>=statement_timestamp()-interval '1 minute',false))`
+	     ELSE 'current' END, (c.revoked_at IS NULL AND COALESCE(s.logs_at>=statement_timestamp()-interval '1 minute',false)),
+	     COALESCE(s.published,0)`
 const scopeJoin = ` FROM cmp_pod_monitor_scopes s JOIN cmp_local_connectors c USING(tenant_id,project_id,connector_id) `
 
 func scanScope(row interface{ Scan(...any) error }) (Scope, error) {
 	var result Scope
-	err := row.Scan(&result.Cluster, &result.Namespace, &result.Site, &result.Connector, &result.Observed, &result.Source, &result.LogAvailable)
+	err := row.Scan(&result.Cluster, &result.Namespace, &result.Site, &result.Connector, &result.Observed, &result.Source, &result.LogAvailable, &result.published)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrMissing
 	}
@@ -117,12 +121,12 @@ func (s Store) Bind(ctx context.Context, token string, scope identity.Scope, inp
 	return result, err
 }
 
-func (s Store) Scopes(ctx context.Context, token string, scope identity.Scope, cluster, namespace string) (ScopePage, error) {
+func (s Store) Scopes(ctx context.Context, token string, scope identity.Scope, cluster, namespace, connector string) (ScopePage, error) {
 	page := ScopePage{Items: []Scope{}}
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (retErr error) {
 		rows, err := tx.QueryContext(ctx, `SELECT `+scopeColumns+scopeJoin+`
-			WHERE (s.tenant_id,s.project_id)=($1,$2) AND (s.cluster_id,s.namespace)>($3,$4)
-			ORDER BY s.cluster_id,s.namespace LIMIT 101`, scope.Tenant, scope.Project, cluster, namespace)
+			WHERE (s.tenant_id,s.project_id)=($1,$2) AND (s.cluster_id,s.namespace)>($3,$4) AND ($5='' OR s.connector_id=$5)
+			ORDER BY s.cluster_id,s.namespace LIMIT 101`, scope.Tenant, scope.Project, cluster, namespace, connector)
 		if err != nil {
 			return err
 		}
@@ -149,23 +153,38 @@ const podJoin = ` FROM cmp_pod_monitor_pods p JOIN cmp_pod_monitor_scopes s USIN
 
 func (s Store) Pods(ctx context.Context, token string, scope identity.Scope, query Query) (Page, error) {
 	page := Page{Items: []Item{}}
-	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (retErr error) {
+	order, err := podOrdering(query.Sort)
+	if err != nil {
+		return page, err
+	}
+	fingerprint := podPageFingerprint(scope, query)
+	cursor, err := readPodPageCursor(query.After, fingerprint)
+	if err != nil {
+		return page, err
+	}
+	err = s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (retErr error) {
 		var err error
 		page.Scope, err = readScope(ctx, tx, scope, query.Key)
 		if err != nil {
 			return err
 		}
+		if query.After != "" && cursor.generation != page.Scope.published {
+			return ErrConflict
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT p.document,p.state`+podJoin+`
-			AND p.uid>$5 AND ($6='' OR p.state=$6) AND ($7='' OR p.node=$7)
-			AND ($8='' OR strpos(p.name,lower($8))>0) AND ($9='' OR p.uid=$9) ORDER BY p.uid LIMIT $10`,
-			scope.Tenant, scope.Project, query.Cluster, query.Namespace, query.After, query.State, query.Node, query.Search, query.UID, query.Limit+1)
+			AND (`+order+`,p.uid)>($5,$6) AND ($7='' OR p.state=$7) AND ($8='' OR p.node=$8)
+			AND ($9='' OR strpos(p.name,lower($9))>0) AND ($10='' OR p.uid=$10)
+			AND ($11='' OR p.document#>>'{owner,uid}'=$11) ORDER BY `+order+`,p.uid LIMIT $12`,
+			scope.Tenant, scope.Project, query.Cluster, query.Namespace, cursor.value, cursor.uid,
+			query.State, query.Node, query.Search, query.UID, query.Owner, query.Limit+1)
 		if err != nil {
 			return err
 		}
 		defer func() { retErr = errors.Join(retErr, rows.Close()) }()
 		for rows.Next() {
 			if len(page.Items) == query.Limit {
-				page.Next = page.Items[query.Limit-1].UID
+				item := page.Items[query.Limit-1]
+				page.Next = writePodPageCursor(page.Scope.published, fingerprint, podSortValue(query.Sort, item), item.UID)
 				break
 			}
 			item, err := scanPod(rows)

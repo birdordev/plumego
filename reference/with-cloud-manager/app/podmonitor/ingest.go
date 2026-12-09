@@ -104,7 +104,10 @@ func (s Store) PutBatch(ctx context.Context, token string, scope identity.Scope,
 			observed_at=CASE WHEN $8 THEN statement_timestamp() ELSE observed_at END,
 			resource_version=CASE WHEN $8 THEN $7 ELSE resource_version END WHERE `+scopeKey+` RETURNING next_part`,
 			scope.Tenant, scope.Project, key.Cluster, key.Namespace, digest[:], len(batch.Pods), batch.Version, batch.Complete).Scan(&cursor.NextPart)
-		return err
+		if err != nil || !batch.Complete {
+			return err
+		}
+		return refreshInventorySummary(ctx, tx, scope, key)
 	})
 	return cursor, err
 }

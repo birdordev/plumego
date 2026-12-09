@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ConsoleRequestError } from '@/shared/api/requests'
 
-export function useMonitorRead<T>(path: string, read: (path: string, signal: AbortSignal) => Promise<T>, period: number) {
+export function useMonitorRead<T>(path: string, read: (path: string, signal: AbortSignal) => Promise<T>, period: number, revision = 0) {
   const [snapshot, setSnapshot] = useState<{ path: string; data?: T; failed?: boolean; error?: unknown }>()
   useEffect(() => {
     if (!path) return
@@ -19,13 +19,13 @@ export function useMonitorRead<T>(path: string, read: (path: string, signal: Abo
           }
         }
       }
-      if (!stop.signal.aborted) timer = window.setTimeout(() => { void refresh(false) }, period)
+      if (!stop.signal.aborted) timer = window.setTimeout(() => { void refresh(false) }, period * (0.9 + Math.random() * 0.2))
     }
     void refresh(true)
     return () => {
       stop.abort()
       window.clearTimeout(timer)
     }
-  }, [path, read, period])
+  }, [path, read, period, revision])
   return snapshot?.path === path ? snapshot : undefined
 }
