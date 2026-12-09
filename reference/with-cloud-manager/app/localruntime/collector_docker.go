@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"time"
 )
 
 const (
@@ -42,7 +43,7 @@ func localDockerClient(socket string) (*http.Client, func(), error) {
 	if err != nil || info.Mode()&os.ModeSocket == 0 {
 		return nil, nil, errObservation
 	}
-	transport := &http.Transport{MaxConnsPerHost: 1, DisableCompression: true,
+	transport := &http.Transport{MaxConnsPerHost: 4, DisableCompression: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		}}
@@ -53,7 +54,11 @@ func localDockerClient(socket string) (*http.Client, func(), error) {
 }
 
 func readDocker(ctx context.Context, client *http.Client, base string, cfg dockerSource) ([]Resource, error) {
-	var info struct{ ID string }
+	var info struct {
+		ID       string
+		NCPU     int64
+		MemTotal int64
+	}
 	if err := dockerGet(ctx, client, base, "/info", "", &info); err != nil || info.ID != cfg.EngineID {
 		return nil, errObservation
 	}
@@ -78,11 +83,21 @@ func readDocker(ctx context.Context, client *http.Client, base string, cfg docke
 	if err := dockerGet(ctx, client, base, "/volumes", query, &volumes); err != nil || len(volumes.Warnings) != 0 {
 		return nil, errObservation
 	}
+	items, err := projectDocker(cfg, containers, networks, volumes.Volumes)
+	if err != nil {
+		return nil, err
+	}
+	items[0].CPU, items[0].MemoryBytes = info.NCPU, info.MemTotal
+	if cfg.CollectStats {
+		sampling, cancel := context.WithTimeout(ctx, 7*time.Second)
+		addDockerStats(sampling, client, base, items)
+		cancel()
+	}
 	var after struct{ ID string }
 	if err := dockerGet(ctx, client, base, "/info", "", &after); err != nil || after.ID != info.ID {
 		return nil, errObservation
 	}
-	return projectDocker(cfg, containers, networks, volumes.Volumes)
+	return items, nil
 }
 
 func dockerGet(ctx context.Context, client *http.Client, base, path, query string, out any) error {

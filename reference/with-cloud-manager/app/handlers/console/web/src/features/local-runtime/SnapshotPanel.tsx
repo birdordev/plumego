@@ -55,10 +55,10 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
     </div>
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>
-    <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('ui.local_parent'), translate('ui.status'), translate('ui.local_configured_capacity')]}
+    <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('ui.local_parent'), translate('ui.status'), translate('ui.local_configured_capacity'), translate('ui.local_utilization')]}
       rows={resources.slice(page * size, (page + 1) * size).map((item) => ({
         key: item.id,
-        cells: [item.name, kinds[item.kind], item.parent && names.get(item.parent), states[item.state], capacity(item)],
+        cells: [item.name, kinds[item.kind], item.parent && names.get(item.parent), states[item.state], capacity(item), utilization(item)],
       }))} />
     <div className="row-actions">
       {page > 0 ? <button type="button" onClick={() => setPage((value) => value - 1)}>{translate('ui.local_previous_page')}</button> : null}
@@ -73,4 +73,12 @@ function capacity(resource: LocalResource) {
   const cores = resource.cpu_milli ? numberFormat.format(resource.cpu_milli / 1000) : resource.cpu
   return translate('ui.local_capacity_values', cores ?? translate('ui.unknown'),
     amount(resource.memory_bytes), amount(resource.disk_bytes))
+}
+
+
+function utilization(resource: LocalResource) {
+  if (!resource.utilization) return undefined
+  const { cpu_milli, memory_bytes, measured_at } = resource.utilization
+  return translate('ui.local_utilization_values', numberFormat.format(cpu_milli / 1000),
+    numberFormat.format(memory_bytes / (1024 ** 3)), dateText(measured_at))
 }

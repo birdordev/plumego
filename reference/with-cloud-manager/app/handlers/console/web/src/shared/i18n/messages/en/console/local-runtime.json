@@ -26,5 +26,7 @@
   "ui.local_kubernetes_cluster": "Kubernetes cluster",
   "ui.local_kubernetes_namespace": "Namespace",
   "ui.local_kubernetes_node": "Kubernetes node",
-  "ui.local_kubernetes_workload": "Workload"
+  "ui.local_kubernetes_workload": "Workload",
+  "ui.local_utilization": "Measured usage",
+  "ui.local_utilization_values": "{{0}} vCPU, {{1}} GiB working set · {{2}}"
 }

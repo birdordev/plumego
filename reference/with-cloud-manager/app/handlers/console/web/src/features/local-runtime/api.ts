@@ -17,6 +17,13 @@ const resource = z.object({
   name: z.string(),
   state: z.enum(['running', 'stopped', 'degraded', 'unknown']),
   runtime: z.string().optional(),
+  utilization: z.object({
+    source: z.enum(['docker-engine', 'kubernetes-metrics']),
+    measured_at: time,
+    window_ms: z.number().int().positive(),
+    cpu_milli: z.number().int().nonnegative(),
+    memory_bytes: z.number().int().nonnegative(),
+  }).optional(),
   cpu_milli: z.number().int().nonnegative().optional(),
   cpu: z.number().int().nonnegative().optional(),
   memory_bytes: z.number().int().nonnegative().optional(),

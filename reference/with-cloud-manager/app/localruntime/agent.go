@@ -81,7 +81,11 @@ func (a agent) runOnce(ctx context.Context, output io.Writer, operations bool) e
 		return &projecthttp.StatusError{Status: http.StatusForbidden}
 	}
 
-	sampling, cancel := context.WithTimeout(ctx, 12*time.Second)
+	sampleBudget := 12 * time.Second
+	if len(a.config.KubernetesProfiles) != 0 || a.config.Docker != nil && a.config.Docker.CollectStats {
+		sampleBudget = 25 * time.Second
+	}
+	sampling, cancel := context.WithTimeout(ctx, sampleBudget)
 	items, sampleErr := collectRuntime(sampling, a.config)
 	cancel()
 	report := Report{Sequence: binding.Sequence + 1}

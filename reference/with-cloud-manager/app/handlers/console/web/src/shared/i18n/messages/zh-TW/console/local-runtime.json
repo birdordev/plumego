@@ -26,5 +26,7 @@
   "ui.local_kubernetes_cluster": "Kubernetes 叢集",
   "ui.local_kubernetes_namespace": "命名空間",
   "ui.local_kubernetes_node": "Kubernetes 節點",
-  "ui.local_kubernetes_workload": "工作負載"
+  "ui.local_kubernetes_workload": "工作負載",
+  "ui.local_utilization": "實測用量",
+  "ui.local_utilization_values": "{{0}} vCPU，{{1}} GiB 記憶體工作集 · {{2}}"
 }

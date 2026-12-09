@@ -5,13 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"time"
 
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/kubernetes"
 )
 
 type kubernetesSource struct {
-	Site string `json:"site"`
+	NodeMetrics bool   `json:"node_metrics,omitempty"`
+	Site        string `json:"site"`
 	kubernetes.Config
 }
 
@@ -60,6 +62,21 @@ func collectKubernetes(ctx context.Context, source kubernetesSource) ([]Resource
 		namespaces[name] = id
 		items = append(items, Resource{ID: id, Parent: parent, Kind: "kubernetes-namespace", Name: name, State: "unknown"})
 	}
+	measurements := make(map[string]*Utilization)
+	if source.NodeMetrics {
+		sampling, cancel := context.WithTimeout(ctx, 3*time.Second)
+		samples, err := site.ReadNodeMetrics(sampling)
+		cancel()
+		if err == nil {
+			for _, sample := range samples {
+				u := &Utilization{Source: "kubernetes-metrics", MeasuredAt: sample.MeasuredAt, WindowMS: sample.Window.Milliseconds(),
+					CPUMilli: sample.CPUMilli, MemoryBytes: sample.MemoryBytes}
+				if u.ValidFor("kubernetes-node") {
+					measurements[sample.Name] = u
+				}
+			}
+		}
+	}
 	for _, node := range nodes {
 		state := "unknown"
 		switch node.Ready {
@@ -69,7 +86,7 @@ func collectKubernetes(ctx context.Context, source kubernetesSource) ([]Resource
 			state = "degraded"
 		}
 		items = append(items, Resource{ID: parent + ":node:" + digest([]byte(node.UID)), Parent: parent,
-			Kind: "kubernetes-node", Name: node.Name, State: state, Runtime: node.Kubelet,
+			Kind: "kubernetes-node", Name: node.Name, State: state, Runtime: node.Kubelet, Utilization: measurements[node.Name],
 			CPUMilli:    provider.KubernetesQuantityUnits(node.Allocatable.CPU, 1000),
 			MemoryBytes: provider.KubernetesQuantityUnits(node.Allocatable.Memory, 1),
 			DiskBytes:   provider.KubernetesQuantityUnits(node.Allocatable.Storage, 1)})

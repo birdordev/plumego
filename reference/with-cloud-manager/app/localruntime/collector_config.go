@@ -28,6 +28,7 @@ type vmSource struct {
 }
 
 type dockerSource struct {
+	CollectStats  bool     `json:"collect_stats,omitempty"`
 	Socket        string   `json:"socket"`
 	EngineID      string   `json:"engine_id"`
 	Name          string   `json:"name"`

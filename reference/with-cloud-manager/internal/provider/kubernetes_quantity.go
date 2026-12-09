@@ -55,15 +55,21 @@ func quantityDecimalPower(suffix string) (int, bool) {
 
 // KubernetesQuantityUnits 四舍五入到非负目标单位，无法转换时返回零。
 func KubernetesQuantityUnits(value string, scale int64) int64 {
+	units, _ := KubernetesQuantityInt(value, scale)
+	return units
+}
+
+// KubernetesQuantityInt 保留零值和无法解析之间的区别。
+func KubernetesQuantityInt(value string, scale int64) (int64, bool) {
 	quantity, ok := parseKubernetesQuantity(value)
 	if !ok || scale <= 0 {
-		return 0
+		return 0, false
 	}
 	quantity.Mul(quantity, big.NewRat(scale, 1))
 	quantity.Add(quantity, big.NewRat(1, 2))
 	units := new(big.Int).Quo(quantity.Num(), quantity.Denom())
 	if !units.IsInt64() {
-		return 0
+		return 0, false
 	}
-	return units.Int64()
+	return units.Int64(), true
 }

@@ -51,16 +51,17 @@ type Report struct {
 }
 
 type Resource struct {
-	ID          string `json:"id"`
-	Parent      string `json:"parent,omitempty"`
-	Kind        string `json:"kind"`
-	Name        string `json:"name"`
-	State       string `json:"state"`
-	Runtime     string `json:"runtime,omitempty"`
-	CPUMilli    int64  `json:"cpu_milli,omitempty"`
-	CPU         int64  `json:"cpu,omitempty"`
-	MemoryBytes int64  `json:"memory_bytes,omitempty"`
-	DiskBytes   int64  `json:"disk_bytes,omitempty"`
+	Utilization *Utilization `json:"utilization,omitempty"`
+	ID          string       `json:"id"`
+	Parent      string       `json:"parent,omitempty"`
+	Kind        string       `json:"kind"`
+	Name        string       `json:"name"`
+	State       string       `json:"state"`
+	Runtime     string       `json:"runtime,omitempty"`
+	CPUMilli    int64        `json:"cpu_milli,omitempty"`
+	CPU         int64        `json:"cpu,omitempty"`
+	MemoryBytes int64        `json:"memory_bytes,omitempty"`
+	DiskBytes   int64        `json:"disk_bytes,omitempty"`
 }
 
 func (report Report) valid() bool {
@@ -115,7 +116,7 @@ func (item Resource) valid() bool {
 	default:
 		return false
 	}
-	return validAssetID.MatchString(item.ID) && nameOK &&
+	return (item.Utilization == nil || item.Utilization.ValidFor(item.Kind)) && validAssetID.MatchString(item.ID) && nameOK &&
 		runtimeOK &&
 		item.CPU >= 0 && item.CPUMilli >= 0 && (item.CPU == 0 || item.CPUMilli == 0) && item.MemoryBytes >= 0 && item.DiskBytes >= 0
 }

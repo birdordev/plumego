@@ -91,7 +91,7 @@ func TestLiveLocalComposeInventory(t *testing.T) {
 		t.Skip("local Docker test socket is required")
 	}
 	config := dockerSource{Socket: socket, EngineID: os.Getenv("CLOUD_MANAGER_TEST_LOCAL_DOCKER_ENGINE"),
-		Name: "acceptance", Projects: []string{os.Getenv("CLOUD_MANAGER_TEST_LOCAL_COMPOSE_PROJECT")}}
+		CollectStats: os.Getenv("CLOUD_MANAGER_TEST_LOCAL_COMPOSE_METRICS") == "1", Name: "acceptance", Projects: []string{os.Getenv("CLOUD_MANAGER_TEST_LOCAL_COMPOSE_PROJECT")}}
 	expected := os.Getenv("CLOUD_MANAGER_TEST_LOCAL_COMPOSE_STATE")
 	if !cleanAbsolute(config.Socket) || !validAssetID.MatchString(config.EngineID) || !validNames(config.Projects, 1) ||
 		(expected != "running" && expected != "stopped") {
@@ -106,6 +106,10 @@ func TestLiveLocalComposeInventory(t *testing.T) {
 	kinds := map[string]string{}
 	for _, item := range items {
 		kinds[item.Kind] = item.State
+		if item.Kind == "container" && expected == "running" && config.CollectStats &&
+			(item.Utilization == nil || item.Utilization.MemoryBytes <= 0 || !item.Utilization.ValidFor(item.Kind)) {
+			t.Fatalf("missing live Docker utilization: %+v", item)
+		}
 	}
 	for _, kind := range []string{"docker-engine", "compose-project", "compose-service", "container", "volume", "network"} {
 		if kinds[kind] == "" {

@@ -396,4 +396,5 @@
 - [KVM 隔离、重新接入与迁移验收](docs/acceptance/virtualization.md)
 - [目标环境发布证据和操作时延](docs/acceptance/release.md)
 - [盘点、资产查询和操作受理容量验收](docs/acceptance/inventory-and-capacity.md)
+- [跨环境利用率与容量验收](docs/acceptance/hybrid-runtime.md)
 - [Kubernetes 订阅、节点池和工作负载验收](docs/acceptance/kubernetes.md)
