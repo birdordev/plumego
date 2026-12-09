@@ -39,7 +39,12 @@ func collectVMs(ctx context.Context, config vmSource, kind string) ([]Resource, 
 	if cmd.Run() != nil {
 		return nil, errObservation
 	}
-	return parseVMs(output.Bytes(), config, kind)
+	items, err := parseVMs(output.Bytes(), config, kind)
+	if err != nil {
+		return nil, err
+	}
+	vmGuestMetrics(ctx, config, kind, items)
+	return items, nil
 }
 
 type limitedOutput struct {

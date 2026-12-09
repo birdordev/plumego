@@ -7,7 +7,9 @@
 - 三云使用闲置分析已写入的真实指标序列。对接账号运行 `idle-controller` 并开启实例采集计划，验收要求最近的七天 CPU 采样窗完整。验收报告记录序列覆盖和 CPU 峰值。三云实例纳管/放量的签名流程继续使用原有发布门禁。
 - Docker 在连接器的 `docker` 配置中启用 `collect_stats`，仅采集批准 Compose 项目的运行中容器。每轮最多 32 个容器、4 个并发读取，超出或读失败时保留盘点，缺测容器没有利用率字段。CPU 换算为毫核，内存使用量扣除失活文件页。Docker Engine 可见的 CPU 和内存配置单独标在 Engine 节点上。 [Docker 容器指标](https://docs.docker.com/engine/containers/runmetrics/)
 - Kubernetes／k3s 的私有读取 profile 使用 `node_metrics: true`。命名空间权限保持不变，额外为采集身份授予 `metrics.k8s.io` 的 `nodes` 列表读取。需要 metrics-server 或兼容的 Metrics API。节点样本附带采样时间和窗口，节点容量使用 Kubernetes allocatable 数据。 [Kubernetes 指标管道](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/)
-- Colima／Lima 验收虚拟机配置容量。Redfish 验收近期完整盘点报告中的物理核心数、内存和原始磁盘容量。Redfish 主机和虚拟机本身的运行利用率需要额外的站点监控。在同一报告中各层容量按用例分别展示，避免把物理机、VM、容器和节点的重叠资源相加。控制台「本地资源」显示确实采到的容器或节点用量和采样时间。
+- Colima／Lima 在对应读源上增加 `collect_guest_stats: true`，对运行中的 Linux 来宾读两次内核计数，计算 CPU 忙时毫核和内存用量。每个来源最多采样四台运行实例。VM 停止或读失败时保留配置容量，利用率标记缺测。
+- Redfish 提供近期完整盘点的物理核心数、内存和原始磁盘容量。需要主机真实用量时，在裸金属 Linux OS 上安装独立连接器，将 `linux_host.name` 与 `linux_host.system_uuid` 写入配置。OS 读取身份必须能访问只读 DMI UUID 文件和 `/proc`。连接器验证 DMI UUID 后才上报主机级 CPU、内存和容量。验收清单的 Redfish 用例与 `resource_kind: "linux-host"` 的连接器用例可使用同一小写 `system_uuid` 核对同一台主机。 [Linux /proc](https://docs.kernel.org/filesystems/proc.html)
+- 同一报告中各层容量按用例分别展示，避免把物理机、VM、容器和节点的重叠资源相加。控制台「本地资源」显示采到的用量和采样时间。
 
 ## 项目验收
 

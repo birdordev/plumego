@@ -15,6 +15,7 @@ export const connectorStates: Record<Connector['status'], string> = {
 const kinds: Record<LocalResource['kind'], string> = {
   'colima-profile': translate('ui.local_colima_profile'),
   'lima-vm': translate('ui.local_lima_vm'),
+  'linux-host': translate('ui.local_linux_host'),
   'docker-engine': translate('ui.local_docker_engine'),
   'compose-project': translate('ui.local_compose_project'),
   'compose-service': translate('ui.local_compose_service'),

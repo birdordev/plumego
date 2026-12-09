@@ -158,3 +158,7 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 ```
 
 用输出对象作为通用操作申请的 `plan`。连接器只清理由同一 Compose 项目创建、与批准版本对应的 Docker 本地命名卷。站点对比 Engine、项目标签、逻辑卷名、物理卷名、创建时间及原生属性，再复查无容器引用和当前审批。通过 Docker 非强制单卷 API 执行，回执通过同一 Engine 的卷不存在状态对账。排除匿名卷、外部卷、带自定义存储参数的本地卷和外接驱动卷。站点运维需协调其他原生卷修改。 [Docker Engine 删除卷](https://docs.docker.com/reference/api/engine/version/v1.57/operations/VolumeDelete/)
+
+## 采集来宾和裸金属 Linux 用量
+
+给 `colima` 或 `lima` 读源增加 `collect_guest_stats: true` 后，连接器可以从被允许且运行中的来宾读取实际 CPU 与内存用量。采样使用固定的只读命令，Lima 采样不会启动虚拟机。Colima 仅在原生盘点确认实例运行时尝试读取。独立的 Linux 主机连接器可以配置 `"linux_host": {"name":"rack-a-server-01","system_uuid":"<Redfish ComputerSystem UUID>"}`，用小写 UUID 将操作系统计数与机房设备对应。启用方式、采样指标和验收门槛见[跨环境利用率与容量验收](../acceptance/hybrid-runtime.md)。

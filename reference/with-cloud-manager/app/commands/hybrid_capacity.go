@@ -10,11 +10,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/provider"
+	"with-cloud-manager/internal/provider/redfish"
 )
 
 const HybridCapacityUsage = "verify-hybrid-capacity TENANT PROJECT"
@@ -31,6 +33,7 @@ type hybridManifest struct {
 }
 
 type hybridCase struct {
+	SystemUUID      string `json:"system_uuid,omitempty"`
 	Name            string `json:"name"`
 	Source          string `json:"source"`
 	Account         string `json:"account,omitempty"`
@@ -117,14 +120,18 @@ func readHybridManifest(input io.Reader, tenant, project string) (hybridManifest
 func (c hybridCase) valid() bool {
 	if !models.ValidRequestSegment(c.Name) || c.MinItems < 1 || c.MinItems > 1000 ||
 		c.MinMeasured < 0 || c.MinMeasured > c.MinItems || c.MaxAgeSeconds < 1 || c.MaxAgeSeconds > 30*3600 ||
-		c.MinCPUMilli < 0 || c.MinMemoryBytes < 0 {
+		c.MinCPUMilli < 0 || c.MinMemoryBytes < 0 || c.SystemUUID != "" && (!redfish.ValidUUID(c.SystemUUID) || c.SystemUUID != strings.ToLower(c.SystemUUID)) {
 		return false
 	}
 	switch c.Source {
 	case "connector":
 		switch c.ResourceKind {
-		case "container", "kubernetes-node":
-		case "colima-profile", "lima-vm", "docker-engine":
+		case "linux-host":
+			if c.SystemUUID == "" {
+				return false
+			}
+		case "container", "kubernetes-node", "colima-profile", "lima-vm":
+		case "docker-engine":
 			if c.MinMeasured != 0 {
 				return false
 			}
@@ -132,9 +139,9 @@ func (c hybridCase) valid() bool {
 			return false
 		}
 		return models.ValidRequestSegment(c.Connector) && c.Account == "" && c.Region == "" && c.Provider == "" &&
-			c.MinItems <= 500 && c.MaxAgeSeconds <= 1800
+			c.MinItems <= 500 && c.MaxAgeSeconds <= 1800 && (c.ResourceKind == "linux-host" || c.SystemUUID == "")
 	case "public-cloud":
-		return (c.Provider == provider.TencentCVM || c.Provider == provider.AlibabaECS || c.Provider == provider.HuaweiECS) && c.validRemote() &&
+		return (c.Provider == provider.TencentCVM || c.Provider == provider.AlibabaECS || c.Provider == provider.HuaweiECS) && c.validRemote() && c.SystemUUID == "" &&
 			c.MinMeasured > 0 && c.MinCPUMilli == 0 && c.MinMemoryBytes == 0 && c.MinStorageBytes == 0
 	case "redfish":
 		return c.Provider == provider.Redfish && c.validRemote() && c.MinMeasured == 0

@@ -55,7 +55,7 @@ func (r hybridReader) connector(ctx context.Context, scenario hybridCase, now ti
 	result.OldestObservation = *snapshot.ObservedAt
 	seen := make(map[string]bool, len(snapshot.Resources))
 	for _, resource := range snapshot.Resources {
-		if resource.Kind != scenario.ResourceKind {
+		if resource.Kind != scenario.ResourceKind || scenario.SystemUUID != "" && resource.ID != "linux-host:"+scenario.SystemUUID {
 			continue
 		}
 		if resource.ID == "" || seen[resource.ID] || resource.CPU < 0 || resource.CPU > math.MaxInt64/1000 ||
@@ -135,6 +135,9 @@ func (r hybridReader) redfish(ctx context.Context, scenario hybridCase, now time
 				return "", errHybridEvidence
 			}
 			seen[item.ID] = true
+			if scenario.SystemUUID != "" && item.ID != scenario.SystemUUID {
+				continue
+			}
 			if item.State != "observed" || item.LastFullSync == nil ||
 				!scenario.fresh(now, item.ObservedAt) || !scenario.fresh(now, *item.LastFullSync) {
 				continue

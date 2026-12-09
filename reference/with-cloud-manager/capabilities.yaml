@@ -221,6 +221,7 @@ platform:
   private-kubernetes-application-release: digest-pinned-deployment-image-rollout-approved-version-rollback-and-status-reconciliation
   private-kubernetes-connector: outbound-scoped-workload-and-node-inventory-with-pinned-cluster-and-service-account
   local-operation-recovery-fence: durable-site-dispatch-record-and-prewrite-identity-approval-recovery-check
+  local-linux-utilization: live-cpu-and-memory-on-approved-vm-guests-and-dmi-bound-bare-metal-linux-hosts
   hybrid-capacity-evidence: project-scoped-cloud-runtime-and-redfish-freshness-coverage-and-mixed-read-capacity
   local-runtime-discovery: scoped-unix-docker-compose-and-colima-lima-inventory-with-project-api-cli-and-console
   local-connector-observations: project-bound-viewer-identity-with-sequenced-snapshots-and-terminal-revocation

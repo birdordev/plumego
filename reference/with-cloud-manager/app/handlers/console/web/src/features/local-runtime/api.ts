@@ -13,12 +13,12 @@ const connector = z.object({
 const resource = z.object({
   id: z.string(),
   parent: z.string().optional(),
-  kind: z.enum(['colima-profile', 'lima-vm', 'docker-engine', 'compose-project', 'compose-service', 'container', 'network', 'volume', 'kubernetes-cluster', 'kubernetes-namespace', 'kubernetes-node', 'kubernetes-workload']),
+  kind: z.enum(['colima-profile', 'lima-vm', 'linux-host', 'docker-engine', 'compose-project', 'compose-service', 'container', 'network', 'volume', 'kubernetes-cluster', 'kubernetes-namespace', 'kubernetes-node', 'kubernetes-workload']),
   name: z.string(),
   state: z.enum(['running', 'stopped', 'degraded', 'unknown']),
   runtime: z.string().optional(),
   utilization: z.object({
-    source: z.enum(['docker-engine', 'kubernetes-metrics']),
+    source: z.enum(['docker-engine', 'kubernetes-metrics', 'vm-guest', 'linux-proc']),
     measured_at: time,
     window_ms: z.number().int().positive(),
     cpu_milli: z.number().int().nonnegative(),

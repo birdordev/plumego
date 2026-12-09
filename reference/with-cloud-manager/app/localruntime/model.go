@@ -102,7 +102,7 @@ func (item Resource) valid() bool {
 	nameOK := validLabel.MatchString(item.Name)
 	runtimeOK := item.Runtime == "" || validLabel.MatchString(item.Runtime)
 	switch item.Kind {
-	case "colima-profile", "lima-vm", "docker-engine", "compose-project", "compose-service", "container", "network", "volume":
+	case "colima-profile", "lima-vm", "linux-host", "docker-engine", "compose-project", "compose-service", "container", "network", "volume":
 	case "kubernetes-cluster", "kubernetes-node":
 		nameOK = provider.ValidWorkloadName(item.Name)
 		runtimeOK = item.Runtime == "" || provider.ValidKubernetesGitVersion(item.Runtime)

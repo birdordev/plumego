@@ -28,5 +28,6 @@
   "ui.local_kubernetes_node": "Kubernetes 節點",
   "ui.local_kubernetes_workload": "工作負載",
   "ui.local_utilization": "實測用量",
-  "ui.local_utilization_values": "{{0}} vCPU，{{1}} GiB 記憶體工作集 · {{2}}"
+  "ui.local_utilization_values": "{{0}} vCPU，{{1}} GiB 記憶體 · {{2}}",
+  "ui.local_linux_host": "Linux 主機"
 }

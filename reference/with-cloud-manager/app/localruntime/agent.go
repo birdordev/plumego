@@ -133,7 +133,7 @@ func (a agent) runOnce(ctx context.Context, output io.Writer) error {
 	}
 
 	sampleBudget := 12 * time.Second
-	if len(a.config.KubernetesProfiles) != 0 || a.config.Docker != nil && a.config.Docker.CollectStats {
+	if a.config.expandedSampleBudget() {
 		sampleBudget = 25 * time.Second
 	}
 	sampling, cancel := context.WithTimeout(ctx, sampleBudget)
@@ -173,6 +173,13 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 			return nil, err
 		}
 		items = append(items, observed...)
+	}
+	if config.LinuxHost != nil {
+		item, err := readLinuxHost(ctx, *config.LinuxHost)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
 	}
 	for _, path := range config.KubernetesProfiles {
 		source, err := loadKubernetesSource(path)

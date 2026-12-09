@@ -12,20 +12,22 @@ import (
 var errConfig = errors.New("invalid private local inventory configuration")
 
 type collectorConfig struct {
-	OperationJournal   string        `json:"operation_journal,omitempty"`
-	KubernetesReleases []string      `json:"kubernetes_releases,omitempty"`
-	KubernetesProfiles []string      `json:"kubernetes_profiles,omitempty"`
-	ComposeProfiles    []string      `json:"compose_profiles,omitempty"`
-	TokenFile          string        `json:"token_file"`
-	Docker             *dockerSource `json:"docker,omitempty"`
-	Colima             *vmSource     `json:"colima,omitempty"`
-	Lima               *vmSource     `json:"lima,omitempty"`
+	LinuxHost          *linuxHostSource `json:"linux_host,omitempty"`
+	OperationJournal   string           `json:"operation_journal,omitempty"`
+	KubernetesReleases []string         `json:"kubernetes_releases,omitempty"`
+	KubernetesProfiles []string         `json:"kubernetes_profiles,omitempty"`
+	ComposeProfiles    []string         `json:"compose_profiles,omitempty"`
+	TokenFile          string           `json:"token_file"`
+	Docker             *dockerSource    `json:"docker,omitempty"`
+	Colima             *vmSource        `json:"colima,omitempty"`
+	Lima               *vmSource        `json:"lima,omitempty"`
 }
 
 type vmSource struct {
-	Binary      string   `json:"binary"`
-	Names       []string `json:"names"`
-	ManagedHome string   `json:"managed_home,omitempty"`
+	CollectGuestStats bool     `json:"collect_guest_stats,omitempty"`
+	Binary            string   `json:"binary"`
+	Names             []string `json:"names"`
+	ManagedHome       string   `json:"managed_home,omitempty"`
 }
 
 type dockerSource struct {
@@ -47,7 +49,8 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 	decoder.DisallowUnknownFields()
 	var extra json.RawMessage
 	if decoder.Decode(&cfg) != nil || decoder.Decode(&extra) != io.EOF || !cleanAbsolute(cfg.TokenFile) ||
-		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && len(cfg.KubernetesProfiles) == 0) {
+		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && cfg.LinuxHost == nil && len(cfg.KubernetesProfiles) == 0) ||
+		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() {
 		return collectorConfig{}, errConfig
 	}
 	if len(cfg.KubernetesProfiles) > 4 || len(cfg.KubernetesReleases) > 32 ||
@@ -139,4 +142,9 @@ func privateFile(path string, maxBytes int) ([]byte, error) {
 func (cfg collectorConfig) managedOperations() bool {
 	return len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
 		cfg.Lima != nil && cfg.Lima.ManagedHome != ""
+}
+
+func (cfg collectorConfig) expandedSampleBudget() bool {
+	return len(cfg.KubernetesProfiles) != 0 || cfg.Docker != nil && cfg.Docker.CollectStats ||
+		cfg.Colima != nil && cfg.Colima.CollectGuestStats || cfg.Lima != nil && cfg.Lima.CollectGuestStats
 }
