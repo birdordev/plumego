@@ -18,6 +18,7 @@ import (
 	kvmapp "with-cloud-manager/app/kvm"
 	"with-cloud-manager/app/localruntime"
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/app/podmonitor"
 	"with-cloud-manager/app/routers"
 	alertservice "with-cloud-manager/app/services/alerts"
 	billingservice "with-cloud-manager/app/services/billing"
@@ -768,6 +769,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	}
 	if err := localruntime.Migrate(ctx, db); err != nil {
 		return errors.New("local connector migration failed")
+	}
+	if err := podmonitor.Migrate(ctx, db); err != nil {
+		return err
 	}
 	if err := operations.MigrateLoadBalancerTLSPolicy(ctx, db); err != nil {
 		return errors.New("load balancer TLS policy migration failed")

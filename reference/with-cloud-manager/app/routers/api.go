@@ -22,6 +22,7 @@ import (
 	kvmapp "with-cloud-manager/app/kvm"
 	"with-cloud-manager/app/localruntime"
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/app/podmonitor"
 	billingservice "with-cloud-manager/app/services/billing"
 	"with-cloud-manager/internal/alerts"
 	"with-cloud-manager/internal/audit"
@@ -57,7 +58,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 	health := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		status(w, r, "ok")
 	})
-	additionalVersions := append(kvm.RequiredMigrations(), localruntime.Migration, localruntime.OperationsMigration, controller.RedfishScheduleMigration, controller.ScheduleConfigMigration,
+	additionalVersions := append(kvm.RequiredMigrations(), localruntime.Migration, localruntime.OperationsMigration, podmonitor.Migration, controller.RedfishScheduleMigration, controller.ScheduleConfigMigration,
 		controller.AccountDispatchMigration, controller.TenantDispatchMigration, controller.BucketSettingScheduleMigration, controller.DatabaseObservationScheduleMigration,
 		controller.WorkloadWatchDispatchMigration, controller.WorkloadWatchAccountDueMigration, controller.ScheduleFailureMigration,
 		controller.SiteNodesMigration, controller.SiteClaimsMigration, controller.SiteServicesMigration, controller.SiteIngressesMigration, controller.SiteNamespacePoliciesMigration, controller.SiteWorkloadPoliciesMigration, controller.SiteNetworkPoliciesMigration, controller.SiteStorageClassesMigration, controller.SiteVolumeSnapshotsMigration,
@@ -396,6 +397,9 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		return nil, err
 	}
 	if err := localruntime.Register(app, localruntime.NewStore(db)); err != nil {
+		return nil, err
+	}
+	if err := podmonitor.Register(app, podmonitor.NewStore(db)); err != nil {
 		return nil, err
 	}
 	if err := registerOpenAPI(app, console); err != nil {

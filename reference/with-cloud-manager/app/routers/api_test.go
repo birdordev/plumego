@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"with-cloud-manager/app/localruntime"
+	"with-cloud-manager/app/podmonitor"
 	alertservice "with-cloud-manager/app/services/alerts"
 	"with-cloud-manager/internal/alerts"
 	"with-cloud-manager/internal/audit"
@@ -524,6 +525,9 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	}
 	get("/readyz", http.StatusServiceUnavailable, "storage is unavailable")
 	if err := localruntime.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if err := podmonitor.Migrate(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	get("/readyz", http.StatusOK, `"ready"`)

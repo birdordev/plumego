@@ -16,7 +16,6 @@ import (
 	operationhttp "with-cloud-manager/app/handlers/operations"
 	"with-cloud-manager/app/handlers/transport"
 	kvmapp "with-cloud-manager/app/kvm"
-	"with-cloud-manager/app/localruntime"
 	"with-cloud-manager/app/models"
 )
 
@@ -854,7 +853,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	operationhttp.BareMetalDeploymentHints(hints, accountOp)
 	operationhttp.BareMetalReclaimHints(hints, accountOp)
 	kvmapp.OpenAPIHints(hints, accountOp)
-	localruntime.OpenAPIHints(hints, accountOp)
+	localObservationHints(hints, accountOp)
 	doc, err := generator.GenerateStrict(app.Routes(), hints)
 	if err != nil {
 		return err
