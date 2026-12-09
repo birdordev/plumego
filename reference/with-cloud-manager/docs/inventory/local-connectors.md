@@ -135,3 +135,16 @@ cloud-manager local-vm plan /absolute/private/connector.json lima-vm test stop
 在集群网络内运行连接器。在连接器配置中用 `kubernetes_profiles` 登记私有站点配置的绝对路径，每个连接器最多四份。每份站点配置指定 `site`、`endpoint`、`ca_pem`、非空的 `allowed_endpoint_cidrs`、`bearer_token_file`、`identity_namespace` 与其 UID `identity_uid`、可读的 `namespaces`，以及 `service_account` 的命名空间、名称和 UID。站点和令牌文件使用 `0600`，通过 Kubernetes TokenRequest 签发并轮换短期令牌。连接器验证服务端 TLS、网络范围、ServiceAccount 实际身份和集群身份命名空间。中央 API 只接收快照，站点也无需为中央服务开放 Kubernetes API 入站连接。
 
 读账号需要执行 SelfSubjectReview、读取身份命名空间、列出节点，并在批准的命名空间列出 Deployment、StatefulSet、DaemonSet、Job 和 CronJob。通过资源名和命名空间限定授权。快照显示集群、可读命名空间、节点及工作负载的关系。节点容量使用 Kubernetes 的可分配值。每个连接器快照最多 500 个对象，超限或任一来源失败时保留上一份完整快照。大型集群可按命名空间拆分连接器，并在汇总时使用集群和节点的稳定 ID 去重。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
+
+## 发布和回滚私网 Kubernetes 应用
+
+连接器的 `kubernetes_releases` 指向站点管理员登记的私有 JSON，每个版本一个文件。每份文件有 `target`、`version`、`site`、`writer_profile`、`namespace`、`deployment`、`container` 和 `image`。镜像必须通过 `@sha256:…` 固定。初次接入时，使用你现有的集群交付流程创建 Deployment，至少配置一个期望副本。连接器只变更指定 Deployment 中已存在的容器镜像和发布标识。
+
+发布读取者另需对目标 Deployment 的 `get` 权限。写 profile 使用独立 ServiceAccount，站点地址、CA 和身份命名空间必须与读取 profile 一致。写账号通过指定命名空间和资源名授予目标 Deployment 的 `get`、`patch`，另需读取身份命名空间和执行 SelfSubjectReview。不要向控制端上传私有 profile 或短期令牌。
+
+```sh
+cloud-manager local-kubernetes plan /absolute/private/connector.json example-app v2 deploy
+cloud-manager local-kubernetes plan /absolute/private/connector.json example-app v1 rollback
+```
+
+把输出对象作为通用操作申请的 `plan` 提交。该预案固定集群身份、Deployment 对象 UID、容器、镜像摘要、读取和写入身份，以及目标的当前镜像。审批人只能批准已经成功部署过的版本用于回滚。执行通过单次 JSON Patch 要求对象 UID、资源版本和原镜像一致。确认完成还要求当前 Pod 模板的操作标识、镜像与批准值一致，控制器已观察当前代次，所有副本可用且没有旧副本。回执丢失后只重读 Kubernetes 状态，不重新写入。回滚是另一笔需要审批的操作，原生控制器负责滚动替换。 [Deployment 进度和回滚](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)

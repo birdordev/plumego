@@ -18,6 +18,7 @@ const (
 )
 
 type OperationPlan struct {
+	BaselineSHA256 string `json:"baseline_sha256,omitempty"`
 	Kind           string `json:"kind"`
 	Target         string `json:"target"`
 	Action         string `json:"action"`
@@ -62,11 +63,17 @@ func (p OperationPlan) valid() bool {
 	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
 		return false
 	}
+	if p.Kind != "kubernetes-release" && p.BaselineSHA256 != "" {
+		return false
+	}
 	switch p.Kind {
 	case "compose":
 		return validSHA(p.ArtifactSHA256) && validLabel.MatchString(p.Version) &&
 			(p.Action == "start" || p.Action == "stop" ||
 				p.Action == "recreate" || p.Action == "rollback")
+	case "kubernetes-release":
+		return validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version) &&
+			(p.Action == "deploy" || p.Action == "rollback")
 	case "colima-profile", "lima-vm":
 		return validSHA(p.ArtifactSHA256) && p.Version == "" && (p.Action == "start" || p.Action == "stop")
 	default:

@@ -192,6 +192,38 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 	send("GET", key, "viewer", "", 200, nil)
 	send("GET", key, "outsider", "", 403, nil)
 
+	application := localruntime.OperationPlan{
+		Kind: "kubernetes-release", Target: "app", Version: "v1", Action: "rollback",
+		SHA256: strings.Repeat("b", 64), ArtifactSHA256: strings.Repeat("c", 64), BaselineSHA256: strings.Repeat("d", 64),
+	}
+	request := func(id string, plan localruntime.OperationPlan) string {
+		body, err := json.Marshal(localruntime.OperationInput{ID: id, Plan: plan})
+		if err != nil {
+			t.Fatal(err)
+		}
+		send("POST", operations, "admin", string(body), 201, nil)
+		return operations + "/" + id
+	}
+	appReview := func(path, sha string, status int) {
+		send("PUT", path+"/review", "reviewer", `{"action":"approve","sha256":"`+sha+`"}`, status, nil)
+	}
+	rollback := request("rollback-v1", application)
+	appReview(rollback, application.SHA256, 409)
+	deploy := application
+	deploy.Action, deploy.SHA256 = "deploy", strings.Repeat("e", 64)
+	deployPath := request("deploy-v1", deploy)
+	appReview(deployPath, deploy.SHA256, 200)
+	send("POST", claim, "agent", "", 200, &work)
+	if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != "deploy-v1" {
+		t.Fatalf("deployment was not dispatched: %+v", work)
+	}
+	send("PUT", deployPath+"/receipt", "agent", `{"sha256":"`+deploy.SHA256+`","status":"succeeded","state":"running"}`, 200, nil)
+	drift := application
+	drift.ArtifactSHA256 = strings.Repeat("f", 64)
+	driftPath := request("rollback-drift", drift)
+	appReview(driftPath, drift.SHA256, 409)
+	appReview(rollback, application.SHA256, 200)
+
 	send("DELETE", target, "viewer", "", 403, nil)
 	send("DELETE", target, "admin", "", 200, nil)
 	send("DELETE", target, "admin", "", 200, nil)

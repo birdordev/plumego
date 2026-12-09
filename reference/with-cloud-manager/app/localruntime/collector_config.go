@@ -12,6 +12,7 @@ import (
 var errConfig = errors.New("invalid private local inventory configuration")
 
 type collectorConfig struct {
+	KubernetesReleases []string      `json:"kubernetes_releases,omitempty"`
 	KubernetesProfiles []string      `json:"kubernetes_profiles,omitempty"`
 	ComposeProfiles    []string      `json:"compose_profiles,omitempty"`
 	TokenFile          string        `json:"token_file"`
@@ -47,10 +48,11 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && len(cfg.KubernetesProfiles) == 0) {
 		return collectorConfig{}, errConfig
 	}
-	if len(cfg.KubernetesProfiles) > 4 {
+	if len(cfg.KubernetesProfiles) > 4 || len(cfg.KubernetesReleases) > 32 ||
+		len(cfg.KubernetesReleases) != 0 && len(cfg.KubernetesProfiles) == 0 {
 		return collectorConfig{}, errConfig
 	}
-	for _, path := range cfg.KubernetesProfiles {
+	for _, path := range append(append([]string(nil), cfg.KubernetesProfiles...), cfg.KubernetesReleases...) {
 		if !cleanAbsolute(path) {
 			return collectorConfig{}, errConfig
 		}
@@ -133,6 +135,6 @@ func privateFile(path string, maxBytes int) ([]byte, error) {
 }
 
 func (cfg collectorConfig) managedOperations() bool {
-	return len(cfg.ComposeProfiles) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
+	return len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
 		cfg.Lima != nil && cfg.Lima.ManagedHome != ""
 }

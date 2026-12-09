@@ -127,8 +127,8 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		} else if current.Status != operationRequested && (status != operationCancelled || current.Status != operationApproved) {
 			return ErrConflict
 		}
-		if status == operationApproved && current.Plan.Kind == "compose" {
-			if err := checkComposeVersion(ctx, tx, scope, id, current.Plan); err != nil {
+		if status == operationApproved && current.Plan.Version != "" {
+			if err := checkOperationVersion(ctx, tx, scope, id, current.Plan); err != nil {
 				return err
 			}
 		}
@@ -167,7 +167,7 @@ func recordOperation(ctx context.Context, tx *sql.Tx, actor identity.Scope, id, 
 	return err
 }
 
-func checkComposeVersion(ctx context.Context, tx *sql.Tx, scope identity.Scope, id string, plan OperationPlan) error {
+func checkOperationVersion(ctx context.Context, tx *sql.Tx, scope identity.Scope, id string, plan OperationPlan) error {
 	var differs, previouslyDeployed bool
 	err := tx.QueryRowContext(ctx, `SELECT
 		COALESCE(bool_or(plan->>'artifact_sha256'<>$7),false),

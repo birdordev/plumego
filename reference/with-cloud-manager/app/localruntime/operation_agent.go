@@ -63,6 +63,8 @@ func runLocalOperation(ctx context.Context, config collectorConfig, op Operation
 	switch op.Plan.Kind {
 	case "compose":
 		return composeOperation(ctx, config, op, execute)
+	case "kubernetes-release":
+		return kubernetesReleaseOperation(ctx, config, op, execute)
 	case "colima-profile", "lima-vm":
 		return vmOperation(ctx, config, op, execute)
 	default:
