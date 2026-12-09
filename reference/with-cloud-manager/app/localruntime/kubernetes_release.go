@@ -155,7 +155,7 @@ func (env releaseEnvironment) plan(request OperationPlan, deploymentUID, baselin
 	return request, nil
 }
 
-func kubernetesReleaseOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool) (string, bool) {
+func kubernetesReleaseOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool) {
 	env, err := loadReleaseEnvironment(cfg, op.Plan)
 	if err != nil {
 		return "", false
@@ -190,6 +190,9 @@ func kubernetesReleaseOperation(ctx context.Context, cfg collectorConfig, op Ope
 	defer writer.CloseIdleConnections()
 	apply, err := writer.PrepareDeploymentRelease(ctx, target, current.UID, current.Image, env.release.Image, op.ID)
 	if err != nil {
+		return "", false
+	}
+	if !beforeWrite.allowed(ctx) {
 		return "", false
 	}
 	if err := apply(ctx); err != nil {

@@ -68,16 +68,16 @@ func TestLiveManagedCompose(t *testing.T) {
 			Kind: "compose", Target: target, Version: profile.Version, Action: action, SHA256: preview.PlanSHA256, ArtifactSHA256: preview.ConfigSHA256,
 		}}}
 		if action == "recreate" || action == "rollback" {
-			state, dispatched := composeOperation(ctx, config, op, false)
+			state, dispatched := composeOperation(ctx, config, op, false, nil)
 			if dispatched || op.Plan.matchesState(state) {
 				t.Fatalf("%s incorrectly reconciled using previous invocation", action)
 			}
 		}
-		state, dispatched := composeOperation(ctx, config, op, true)
+		state, dispatched := composeOperation(ctx, config, op, true, nil)
 		if !dispatched || !op.Plan.matchesState(state) {
 			t.Fatalf("%s returned dispatched=%t state=%s", action, dispatched, state)
 		}
-		state, dispatched = composeOperation(ctx, config, op, false)
+		state, dispatched = composeOperation(ctx, config, op, false, nil)
 		if dispatched || !op.Plan.matchesState(state) {
 			t.Fatalf("%s receipt did not reconcile through observation: %t %s", action, dispatched, state)
 		}

@@ -21,6 +21,7 @@ func registerOperations(app *core.App, store Store) error {
 		app.Get(operationItemRoute, handler(store, app.Logger(), http.StatusOK, getOperation)),
 		app.Put(operationItemRoute+"/review", handler(store, app.Logger(), http.StatusOK, reviewOperation)),
 		app.Post(operationClaimRoute, handler(store, app.Logger(), http.StatusOK, claimOperation)),
+		app.Post(operationItemRoute+"/authorize", handler(store, app.Logger(), http.StatusOK, authorizeOperation)),
 		app.Put(operationItemRoute+"/receipt", handler(store, app.Logger(), http.StatusOK, recordReceipt)),
 	)
 }
@@ -63,6 +64,20 @@ func claimOperation(ctx context.Context, store Store, r *http.Request, req reque
 	return store.ClaimOperation(ctx, req.token, req.scope, req.id)
 }
 
+func authorizeOperation(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	key := router.Param(r, "operation")
+	if !validLabel.MatchString(key) || r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	var input struct {
+		SHA256 string `json:"sha256"`
+	}
+	if err := decodeOperation(r, &input); err != nil {
+		return nil, err
+	}
+	return store.AuthorizeOperation(ctx, req.token, req.scope, req.id, key, input.SHA256)
+}
+
 func recordReceipt(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
 	key := router.Param(r, "operation")
 	if !validLabel.MatchString(key) || r.URL.RawQuery != "" {
@@ -89,6 +104,7 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 		{"GET " + operationItemRoute, "getLocalOperation", "200", "Read a local operation and its receipt", false, false, nil},
 		{"PUT " + operationItemRoute + "/review", "reviewLocalOperation", "200", "Approve or cancel a local execution plan", true, false, []string{"sha256", "action"}},
 		{"POST " + operationClaimRoute, "claimLocalOperation", "200", "Claim an approved operation once or recover it in observation mode", true, true, nil},
+		{"POST " + operationItemRoute + "/authorize", "authorizeLocalOperationWrite", "200", "Recheck operation ownership, approval and recovery fence before native dispatch", true, true, []string{"sha256"}},
 		{"PUT " + operationItemRoute + "/receipt", "recordLocalOperationReceipt", "200", "Record the observed outcome of a local operation", true, true, []string{"sha256", "status", "state"}},
 	} {
 		op := makeOp(route.id, route.status, route.description, route.write)

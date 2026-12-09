@@ -39,17 +39,17 @@ func TestLiveKubernetesReleaseAndRollback(t *testing.T) {
 		if step.action == "rollback" && plan.ArtifactSHA256 != initial.Plan.ArtifactSHA256 {
 			t.Fatal("rollback selected a different artifact from the approved v1")
 		}
-		if state, wrote := kubernetesReleaseOperation(ctx, cfg, op, false); state != "" || wrote {
+		if state, wrote := kubernetesReleaseOperation(ctx, cfg, op, false, nil); state != "" || wrote {
 			t.Fatalf("unissued operation unexpectedly reconciled: %q %t", state, wrote)
 		}
-		if state, wrote := kubernetesReleaseOperation(ctx, cfg, op, true); state != "running" || !wrote {
+		if state, wrote := kubernetesReleaseOperation(ctx, cfg, op, true, nil); state != "running" || !wrote {
 			t.Fatalf("rollout %s: %q, dispatch=%t", step.key, state, wrote)
 		}
-		if state, wrote := kubernetesReleaseOperation(ctx, cfg, op, false); state != "running" || wrote {
+		if state, wrote := kubernetesReleaseOperation(ctx, cfg, op, false, nil); state != "running" || wrote {
 			t.Fatalf("read-only reconciliation for %s: %q, dispatch=%t", step.key, state, wrote)
 		}
 		if step.key == "release-v2" {
-			if state, wrote := kubernetesReleaseOperation(ctx, cfg, initial, true); state != "" || wrote {
+			if state, wrote := kubernetesReleaseOperation(ctx, cfg, initial, true, nil); state != "" || wrote {
 				t.Fatal("an old plan could overwrite a newer deployment")
 			}
 		}

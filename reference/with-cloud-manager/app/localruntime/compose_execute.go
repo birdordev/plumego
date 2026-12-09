@@ -23,7 +23,7 @@ func composeSteps(action string) []string {
 	}
 }
 
-func composeOperation(ctx context.Context, config collectorConfig, op Operation, execute bool) (state string, dispatched bool) {
+func composeOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (state string, dispatched bool) {
 	plan := op.Plan
 	if config.Docker == nil || !hasName(config.Docker.Projects, plan.Target) {
 		return "", false
@@ -85,6 +85,9 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 	}
 
 	if execute {
+		if !beforeWrite.allowed(ctx) {
+			return "", false
+		}
 		// 进入原生操作后，进程退出和网络失败都只能通过观测确认结果。
 		dispatched = true
 		// 即使命令返回错误，目标也可能已收敛。

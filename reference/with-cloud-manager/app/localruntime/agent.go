@@ -12,16 +12,19 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"with-cloud-manager/app/clients/projecthttp"
 )
 
 type agent struct {
-	config    collectorConfig
-	id        string
-	target    *url.URL
-	transport http.RoundTripper
+	journalScope string
+	journal      *operationJournal
+	config       collectorConfig
+	id           string
+	target       *url.URL
+	transport    http.RoundTripper
 }
 
 func runAgent(ctx context.Context, args []string, target *url.URL, output io.Writer, transport http.RoundTripper) error {
@@ -29,16 +32,57 @@ func runAgent(ctx context.Context, args []string, target *url.URL, output io.Wri
 	if err != nil {
 		return err
 	}
-	agent := agent{config: cfg, id: args[3], target: target.JoinPath(args[3]), transport: transport}
+	agent := agent{config: cfg, id: args[3], target: target.JoinPath(args[3]), transport: transport,
+		journalScope: strings.Join(args[1:4], "\x00")}
 	if args[0] == "collect" {
-		return agent.runOnce(ctx, output, false)
+		return agent.runOnce(ctx, output)
+	}
+	if cfg.managedOperations() {
+		journal, err := openOperationJournal(cfg.OperationJournal)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = journal.root.Close() }()
+		agent.journal = journal
 	}
 	return agent.watch(ctx, output)
 }
 
 func (a agent) watch(ctx context.Context, output io.Writer) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var group sync.WaitGroup
+	var outputLock sync.Mutex
+	monitor := func(label string, work func(context.Context) error) {
+		group.Go(func() {
+			err := watchLocalWork(ctx, work, func() error {
+				outputLock.Lock()
+				defer outputLock.Unlock()
+				_, err := fmt.Fprintln(output, label)
+				return err
+			})
+			cancel(err)
+		})
+	}
+	monitor("local runtime observation did not complete", func(ctx context.Context) error {
+		return a.runOnce(ctx, io.Discard)
+	})
+	if a.journal != nil {
+		monitor("local runtime operation did not complete", func(ctx context.Context) error {
+			token, err := a.token()
+			if err != nil {
+				return err
+			}
+			return a.runOperation(ctx, token)
+		})
+	}
+	group.Wait()
+	return context.Cause(ctx)
+}
+
+func watchLocalWork(ctx context.Context, run func(context.Context) error, notify func() error) error {
 	for ctx.Err() == nil {
-		err := a.runOnce(ctx, io.Discard, true)
+		err := run(ctx)
 		if ctx.Err() != nil {
 			break
 		}
@@ -47,8 +91,8 @@ func (a agent) watch(ctx context.Context, output io.Writer) error {
 			if errors.As(err, &status) && (status.Status == http.StatusForbidden || status.Status == http.StatusNotFound) {
 				return err
 			}
-			if _, writeErr := fmt.Fprintln(output, "local runtime observation did not complete"); writeErr != nil {
-				return writeErr
+			if err := notify(); err != nil {
+				return err
 			}
 		}
 		timer := time.NewTimer(20 * time.Second)
@@ -61,12 +105,19 @@ func (a agent) watch(ctx context.Context, output io.Writer) error {
 	return ctx.Err()
 }
 
-func (a agent) runOnce(ctx context.Context, output io.Writer, operations bool) error {
+func (a agent) token() (string, error) {
 	data, err := privateFile(a.config.TokenFile, 4096)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(data)), nil
+}
+
+func (a agent) runOnce(ctx context.Context, output io.Writer) error {
+	token, err := a.token()
 	if err != nil {
 		return err
 	}
-	token := strings.TrimSpace(string(data))
 	plan := projecthttp.Request{Target: a.target.JoinPath("observation"), Method: http.MethodGet, Status: http.StatusOK}
 	var response bytes.Buffer
 	if err := projecthttp.Run(ctx, plan, token, nil, &response, a.transport); err != nil {
@@ -98,9 +149,6 @@ func (a agent) runOnce(ctx context.Context, output io.Writer, operations bool) e
 	}
 	plan = projecthttp.Request{Target: a.target.JoinPath("observation"), Method: http.MethodPut, Status: http.StatusOK, Body: body}
 	err = projecthttp.Run(ctx, plan, token, nil, output, a.transport)
-	if err == nil && operations && a.config.managedOperations() {
-		err = a.runOperation(ctx, token)
-	}
 	return errors.Join(err, sampleErr)
 }
 

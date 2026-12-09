@@ -222,7 +222,41 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 	drift.ArtifactSHA256 = strings.Repeat("f", 64)
 	driftPath := request("rollback-drift", drift)
 	appReview(driftPath, drift.SHA256, 409)
+	managedProfile, calls, managedPlan := managedLocalVMFixture(t, tokens["agent"])
+	managedOp := request("managed-fixture-start", managedPlan)
+	appReview(managedOp, managedPlan.SHA256, 200)
+	readManaged := func() localruntime.Operation {
+		var op localruntime.Operation
+		send("GET", managedOp, "viewer", "", 200, &op)
+		return op
+	}
+	runManagedLocalAgent(t, server, managedProfile, readManaged)
+	exec(`UPDATE cmp_local_operations SET status='approved',claim_until=NULL,receipt=NULL WHERE operation_id='managed-fixture-start'`)
+	runManagedLocalAgent(t, server, managedProfile, readManaged)
+	if data, err := os.ReadFile(calls); err != nil || string(data) != "start\n" {
+		t.Fatalf("restored operation replayed the native start: %q, %v", data, err)
+	}
+
 	appReview(rollback, application.SHA256, 200)
+
+	send("POST", claim, "agent", "", 200, &work)
+	if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != "rollback-v1" {
+		t.Fatalf("approved rollback was not claimable: %+v", work)
+	}
+	authorization := `{"sha256":"` + application.SHA256 + `"}`
+	send("POST", rollback+"/authorize", "viewer", authorization, 403, nil)
+	send("POST", rollback+"/authorize", "agent", authorization, 200, nil)
+	exec(`UPDATE cmp_memberships SET active=false WHERE principal_id='reviewer'`)
+	send("POST", rollback+"/authorize", "agent", authorization, 403, nil)
+	exec(`UPDATE cmp_memberships SET active=true WHERE principal_id='reviewer'`)
+	exec(`UPDATE cmp_operation_recovery_fence SET generation=1,frozen=true,cutoff_at=clock_timestamp() WHERE singleton`)
+	send("POST", rollback+"/authorize", "agent", authorization, 409, nil)
+	exec(`UPDATE cmp_operation_recovery_fence SET frozen=false WHERE singleton`)
+	exec(`UPDATE cmp_local_operations SET status='approved',claim_until=NULL WHERE operation_id='rollback-v1'`)
+	send("POST", claim, "agent", "", 200, &work)
+	if work.Mode != "idle" {
+		t.Fatalf("pre-fence operation received execution authorization after recovery: %+v", work)
+	}
 
 	send("DELETE", target, "viewer", "", 403, nil)
 	send("DELETE", target, "admin", "", 200, nil)

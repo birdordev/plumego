@@ -12,6 +12,7 @@ import (
 var errConfig = errors.New("invalid private local inventory configuration")
 
 type collectorConfig struct {
+	OperationJournal   string        `json:"operation_journal,omitempty"`
 	KubernetesReleases []string      `json:"kubernetes_releases,omitempty"`
 	KubernetesProfiles []string      `json:"kubernetes_profiles,omitempty"`
 	ComposeProfiles    []string      `json:"compose_profiles,omitempty"`

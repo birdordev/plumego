@@ -61,20 +61,20 @@ esac
 					t.Fatalf("invalid plan %+v: %v", plan, err)
 				}
 				op := Operation{OperationInput: OperationInput{ID: action, Plan: plan.OperationPlan}}
-				state, sent := vmOperation(t.Context(), cfg, op, false)
+				state, sent := vmOperation(t.Context(), cfg, op, false, nil)
 				if sent || plan.matchesState(state) {
 					t.Fatalf("incorrect receipt before executing: %s, %t", state, sent)
 				}
-				state, sent = vmOperation(t.Context(), cfg, op, true)
+				state, sent = vmOperation(t.Context(), cfg, op, true, nil)
 				if !sent || !plan.matchesState(state) {
 					t.Fatalf("operation did not reach the expected state: %s, %t", state, sent)
 				}
-				state, sent = vmOperation(t.Context(), cfg, op, false)
+				state, sent = vmOperation(t.Context(), cfg, op, false, nil)
 				if sent || !plan.matchesState(state) {
 					t.Fatalf("receipt reconciliation failed: %s, %t", state, sent)
 				}
 				writeVMFixture(t, path, "cpus: 4\n", 0600)
-				state, sent = vmOperation(t.Context(), cfg, op, true)
+				state, sent = vmOperation(t.Context(), cfg, op, true, nil)
 				if sent || state != "" {
 					t.Fatal("profile drift was not rejected")
 				}

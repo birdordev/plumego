@@ -99,7 +99,7 @@ func planVM(ctx context.Context, config collectorConfig, plan OperationPlan) (VM
 	return VMPlan{OperationPlan: plan, CurrentState: items[0].State}, nil
 }
 
-func vmOperation(ctx context.Context, config collectorConfig, op Operation, execute bool) (string, bool) {
+func vmOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool) {
 	plan, err := planVM(ctx, config, op.Plan)
 	if err != nil || plan.OperationPlan != op.Plan {
 		return "", false
@@ -124,6 +124,9 @@ func vmOperation(ctx context.Context, config collectorConfig, op Operation, exec
 	cmd := exec.CommandContext(ctx, source.Binary, args...)
 	cmd.Env = env
 	cmd.WaitDelay = time.Second
+	if !beforeWrite.allowed(ctx) {
+		return "", false
+	}
 	commandErr := cmd.Run()
 	final, err := planVM(ctx, config, op.Plan)
 	if err != nil || final.OperationPlan != op.Plan || commandErr != nil && !op.Plan.matchesState(final.CurrentState) {
