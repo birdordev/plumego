@@ -8,6 +8,7 @@ import (
 )
 
 const ContainerAlertsMigration = "0386_container_alerts"
+const ContainerdAlertsMigration = "0388_containerd_alerts"
 
 func containerUnhealthySince(previous []byte, items []MonitoredContainer, at time.Time) (string, error) {
 	known := map[string]time.Time{}
@@ -34,12 +35,13 @@ func EvaluateContainerAlerts(ctx context.Context, tx *sql.Tx, tenant, project st
 	_, err := tx.ExecContext(ctx, `
 		WITH sources AS MATERIALIZED (
 			SELECT s.connector_id,s.engine,s.unhealthy_since,c.revoked_at,
+				s.runtime||'_container_unhealthy' AS rule, s.runtime||'-container' AS resource_kind,
 				(NOT s.unavailable AND s.last_attempt>=statement_timestamp()-interval '90 seconds') AS fresh
 			`+containerSourceJoin+` WHERE (s.tenant_id,s.project_id)=($1,$2)
 		), opened AS (
 			INSERT INTO cmp_project_alerts (tenant_id,project_id,rule,subject_id,resource_kind,account_id,region,source_status)
-			SELECT $1,$2,'docker_container_unhealthy',src.connector_id||'/'||src.engine||'/'||failure.key,
-				'docker-container','',src.engine,'unhealthy'
+			SELECT $1,$2,src.rule,src.connector_id||'/'||src.engine||'/'||failure.key,
+				src.resource_kind,'',src.engine,'unhealthy'
 			FROM sources src CROSS JOIN LATERAL jsonb_each_text(src.unhealthy_since) failure
 			WHERE src.revoked_at IS NULL AND src.fresh AND failure.value::timestamptz<=statement_timestamp()-interval '2 minutes'
 			ON CONFLICT (tenant_id,project_id,rule,subject_id) WHERE resolved_at IS NULL DO NOTHING
@@ -48,7 +50,9 @@ func EvaluateContainerAlerts(ctx context.Context, tx *sql.Tx, tenant, project st
 				THEN 'monitoring_ended' ELSE 'aligned' END AS reason
 			FROM cmp_project_alerts a LEFT JOIN sources src ON
 				(src.connector_id,src.engine)=(split_part(a.subject_id,'/',1),split_part(a.subject_id,'/',2))
-			WHERE (a.tenant_id,a.project_id,a.rule)=($1,$2,'docker_container_unhealthy') AND a.resolved_at IS NULL
+				AND a.rule=src.rule
+			WHERE (a.tenant_id,a.project_id)=($1,$2) AND a.rule IN ('docker_container_unhealthy','containerd_container_unhealthy')
+				AND a.resolved_at IS NULL
 				AND (src.connector_id IS NULL OR src.revoked_at IS NOT NULL OR
 				(src.fresh AND NOT src.unhealthy_since ? split_part(a.subject_id,'/',3)))
 		)

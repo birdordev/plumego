@@ -58,7 +58,7 @@
 
 ## 诊断与告警
 
-在已启用监控的源中设置 `"monitor_logs": true`。只有项目管理员可以申请指定 Docker 容器当前实例的诊断，结果由申请者读取，五分钟后失效。连接器核验引擎、完整容器 ID、批准名单和实例启动时间，读取最多 100 行、64 KiB 的 stdout 和 stderr。平台仅保留时间、级别和固定诊断代码。申请、回执和失败均有项目审计记录。
+在已启用监控的源中设置 `"monitor_logs": true`。只有项目管理员可以申请指定容器当前实例的诊断，结果由申请者读取，五分钟后失效。连接器核验引擎、完整容器 ID、批准名单和实例启动时间，读取最多 100 行、64 KiB 的 stdout 和 stderr。containerd 源使用 nerdctl 可读的容器日志，例如以 `json-file` 驱动输出的独立容器与 Compose 服务。平台仅保留时间、级别和固定诊断代码。申请、回执和失败均有项目审计记录。
 
 持续异常两分钟的容器进入统一项目告警。告警按连接器、引擎和完整容器 ID 去重，沿用项目的确认及通知渠道。引擎不可用或采集过期时保持当前告警，收到完整新快照后按恢复或移除结案。
 
@@ -71,3 +71,5 @@ CLOUD_MANAGER_TEST_DATABASE_URL="$CONTAINER_TEST_DSN" \
   CLOUD_MANAGER_LIVE_CONTAINER_PROFILE="$CONTAINER_TEST_PROFILE" \
   go -C reference/with-cloud-manager test -v ./app/integration/api -run '^TestAcceptanceLocalConnector$'
 ```
+
+验证 Colima containerd 时，将配置路径设为 `CLOUD_MANAGER_LIVE_CONTAINERD_PROFILE`。启用 `CLOUD_MANAGER_LIVE_CONTAINERD_ALERT=1` 可在真实 Compose 健康检查失败持续两分钟后验证告警。等待测试打印容器告警打开，再让该隔离测试容器通过健康检查，测试将核对同一告警的恢复状态。

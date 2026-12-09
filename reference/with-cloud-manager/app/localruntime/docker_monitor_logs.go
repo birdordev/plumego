@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,52 +12,18 @@ import (
 	"strconv"
 	"time"
 
-	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/internal/provider"
 )
 
 func (a agent) pollDockerLogs(ctx context.Context, source dockerSource) error {
-	ctx, cancel := context.WithTimeout(ctx, 16*time.Second)
-	defer cancel()
-	token, err := a.token()
-	if err != nil {
-		return err
-	}
-	var reply bytes.Buffer
-	target := a.target.JoinPath("container-monitor", source.Name, "logs")
-	claim := projecthttp.Request{Target: target.JoinPath("claim"), Method: http.MethodPost, Status: http.StatusOK}
-	if err := projecthttp.Run(ctx, claim, token, nil, &reply, a.transport); err != nil {
-		return err
-	}
-	var job containerLogClaim
-	if err := json.Unmarshal(reply.Bytes(), &job); err != nil {
-		return errObservation
-	}
-	if job.Work == nil {
-		return nil
-	}
-	work := job.Work
-	if !validLabel.MatchString(job.Lease) || !validLabel.MatchString(work.ID) || !validSHA(work.UID) ||
-		work.Lines < 1 || work.Lines > 100 || work.Started.IsZero() || time.Now().After(work.ExpiresAt) {
-		return errObservation
-	}
-	receipt := ContainerLogReceipt{Lease: job.Lease, Status: "unavailable"}
-	client, closeClient, err := localDockerClient(source.Socket)
-	if err == nil {
-		defer closeClient()
-		readCtx, stop := context.WithTimeout(ctx, 8*time.Second)
-		records, err := dockerDiagnosticLines(readCtx, client, "http://docker", source, *work)
-		stop()
-		if err == nil {
-			receipt.Status, receipt.Lines = "ready", records
+	return a.pollContainerLogs(ctx, source.Name, func(ctx context.Context, work ContainerLog) ([]provider.DiagnosticLine, error) {
+		client, closeClient, err := localDockerClient(source.Socket)
+		if err != nil {
+			return nil, err
 		}
-	}
-	raw, err := json.Marshal(receipt)
-	if err != nil {
-		return err
-	}
-	return projecthttp.Run(ctx, projecthttp.Request{Target: target.JoinPath("results", work.ID), Method: http.MethodPut,
-		Status: http.StatusOK, Body: raw}, token, nil, io.Discard, a.transport)
+		defer closeClient()
+		return dockerDiagnosticLines(ctx, client, "http://docker", source, work)
+	})
 }
 
 func dockerDiagnosticLines(ctx context.Context, client *http.Client, base string, source dockerSource, work ContainerLog) ([]provider.DiagnosticLine, error) {

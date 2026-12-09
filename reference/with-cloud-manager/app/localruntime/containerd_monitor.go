@@ -13,7 +13,7 @@ type containerdMonitorFeed struct {
 func (a agent) pollContainerdMonitor(ctx context.Context, feed *containerdMonitorFeed) error {
 	source := feed.source
 	report := ContainerReport{Identity: source.identity(), Runtime: "containerd", Colima: source.Profile, Namespace: source.Namespace}
-	return a.pollContainerReport(ctx, source.Name, report, false, feed.observe)
+	return a.pollContainerReport(ctx, source.Name, report, source.MonitorLogs, feed.observe)
 }
 
 func (f *containerdMonitorFeed) observe(ctx context.Context) ([]MonitoredContainer, error) {

@@ -10,6 +10,10 @@ import (
 const containerdCommandBudget = 2 << 20
 
 func (c containerdSource) guestCommand(ctx context.Context, verb, stdin string, args ...string) ([]byte, error) {
+	return c.guestOutput(ctx, containerdCommandBudget, false, verb, stdin, args...)
+}
+
+func (c containerdSource) guestOutput(ctx context.Context, limit int, includeStderr bool, verb, stdin string, args ...string) ([]byte, error) {
 	if !c.valid() {
 		return nil, errConfig
 	}
@@ -27,8 +31,11 @@ func (c containerdSource) guestCommand(ctx context.Context, verb, stdin string, 
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
-	output := limitedOutput{left: containerdCommandBudget}
+	output := limitedOutput{left: limit}
 	cmd.Stdout = &output
+	if includeStderr {
+		cmd.Stderr = &output
+	}
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

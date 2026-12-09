@@ -30,7 +30,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 }
 
 func MigrateContainerAlerts(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, ContainerAlertsMigration)
+	if err := dbschema.Apply(ctx, db, ContainerAlertsMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, ContainerdAlertsMigration)
 }
 
 type Store struct{ db *sql.DB }

@@ -115,6 +115,10 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 		feed := &containerdMonitorFeed{source: source}
 		monitor("containerd monitoring observation did not complete", 20*time.Second, false,
 			func(ctx context.Context) error { return a.pollContainerdMonitor(ctx, feed) })
+		if source.MonitorLogs {
+			monitor("containerd diagnostic log request did not complete", 4*time.Second, false,
+				func(ctx context.Context) error { return a.pollContainerLogs(ctx, source.Name, source.diagnosticLines) })
+		}
 	}
 	group.Wait()
 	return context.Cause(ctx)

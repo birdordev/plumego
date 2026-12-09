@@ -54,8 +54,8 @@ func scanContainerLog(row interface{ Scan(...any) error }) (ContainerLog, error)
 func auditContainerLog(ctx context.Context, tx *sql.Tx, actor identity.Scope, key containerScope, uid, id, action string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO cmp_project_audit
 		(tenant_id,project_id,category,action,subject_id,resource_kind,account_id,actor_id,outcome,occurred_at)
-		VALUES ($1,$2,'project_access',$3,$4,'docker-container','',$5,'accepted',clock_timestamp())`,
-		key.Tenant, key.Project, action, key.connector+"/"+key.engine+"/"+uid+"/"+id, actor.Principal)
+		SELECT $1,$2,'project_access',$5,$6,s.runtime||'-container','',$7,'accepted',clock_timestamp()
+		FROM cmp_container_monitor_sources s WHERE `+containerKey, append(key.args(), action, key.connector+"/"+key.engine+"/"+uid+"/"+id, actor.Principal)...)
 	return err
 }
 

@@ -2,6 +2,7 @@ package apitest
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,7 +15,7 @@ import (
 	"with-cloud-manager/app/localruntime"
 )
 
-func assertLiveContainerMonitor(t *testing.T, server *httptest.Server, token string,
+func assertLiveContainerMonitor(t *testing.T, db *sql.DB, server *httptest.Server, token string,
 	send func(string, string, string, string, int, any) string, fixture, section, runtime string, logs bool) {
 	t.Helper()
 	if fixture == "" {
@@ -54,7 +55,12 @@ func assertLiveContainerMonitor(t *testing.T, server *httptest.Server, token str
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	alertCheck := runtime == "containerd" && os.Getenv("CLOUD_MANAGER_LIVE_CONTAINERD_ALERT") == "1"
+	timeout := 20 * time.Second
+	if alertCheck {
+		timeout = 190 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	agent := make(chan error, 1)
 	go func() {
 		agent <- localruntime.Run(ctx, []string{"watch", "tenant", "project", "mac", profile}, server.URL, "", nil, io.Discard, server.Client().Transport)
@@ -112,5 +118,8 @@ func assertLiveContainerMonitor(t *testing.T, server *httptest.Server, token str
 	})
 	if record.Status != "ready" || len(record.Result) == 0 || record.Result[0].Code != "startup" {
 		t.Fatalf("live receipt did not return safe Docker diagnostics: %+v", record)
+	}
+	if alertCheck {
+		assertLiveContainerdAlert(t, ctx, db, send, name, page)
 	}
 }

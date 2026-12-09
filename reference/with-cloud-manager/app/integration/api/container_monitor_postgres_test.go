@@ -89,6 +89,10 @@ func assertContainerMonitor(t *testing.T, db *sql.DB, send func(string, string, 
 	changed := report
 	changed.Identity = strings.Repeat("2", 64)
 	post(scope, "agent", changed, 409)
+	changed = report
+	changed.Runtime, changed.Namespace = "containerd", "default"
+	changed.At = report.At.Add(time.Second)
+	post(scope, "agent", changed, 409)
 	offline := report
 	offline.At = report.At.Add(time.Second)
 	offline.Containers = nil
