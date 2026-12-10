@@ -9,8 +9,9 @@ import (
 )
 
 var (
-	resourceQuantity = regexp.MustCompile(`^[1-9][0-9]{0,5}(Mi|Gi|Ti)$`)
-	containerMount   = regexp.MustCompile(`^/data(/[a-zA-Z0-9_-]+){0,5}$`)
+	resourceQuantity   = regexp.MustCompile(`^[1-9][0-9]{0,5}(Mi|Gi|Ti)$`)
+	containerMount     = regexp.MustCompile(`^/data(/[a-zA-Z0-9_-]+){0,5}$`)
+	snapshotUIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 )
 
 const installOwner = "cloud-manager.plumego.io/application-install"
@@ -27,9 +28,15 @@ type KubernetesInstall struct {
 }
 
 type KubernetesVolume struct {
-	StorageClass string `json:"storage_class"`
-	Size         string `json:"size"`
-	Mount        string `json:"mount"`
+	StorageClass string                    `json:"storage_class"`
+	Size         string                    `json:"size"`
+	Mount        string                    `json:"mount"`
+	Snapshot     *KubernetesVolumeSnapshot `json:"snapshot,omitempty"`
+}
+
+type KubernetesVolumeSnapshot struct {
+	Name string `json:"name"`
+	UID  string `json:"uid"`
 }
 
 type ApplicationIngress struct {
@@ -55,6 +62,10 @@ func (k KubernetesInstall) validate() error {
 	if k.Storage != nil && (k.Replicas != 1 || !namePattern.MatchString(k.Storage.StorageClass) ||
 		!resourceQuantity.MatchString(k.Storage.Size) || !containerMount.MatchString(k.Storage.Mount)) {
 		return errors.New("persistent applications require a single replica and a bounded PVC under /data")
+	}
+	if volume := k.Storage; volume != nil && volume.Snapshot != nil &&
+		(!namePattern.MatchString(volume.Snapshot.Name) || !snapshotUIDPattern.MatchString(volume.Snapshot.UID)) {
+		return errors.New("volume snapshot name and UID are required")
 	}
 	if k.Ingress != nil && (!namePattern.MatchString(k.Ingress.Class) || !validDomain(k.Ingress.Host) || !namePattern.MatchString(k.Ingress.Secret)) {
 		return errors.New("invalid application ingress")
@@ -119,8 +130,13 @@ func (k KubernetesInstall) Render(owner string) ([]InstallManifest, error) {
 			"items": []map[string]string{{"key": "password", "path": "password"}}}})
 	}
 	if k.Storage != nil {
-		if err := add("v1", "PersistentVolumeClaim", map[string]any{"accessModes": []string{"ReadWriteOnce"},
-			"storageClassName": k.Storage.StorageClass, "resources": map[string]any{"requests": map[string]string{"storage": k.Storage.Size}}}); err != nil {
+		spec := map[string]any{"accessModes": []string{"ReadWriteOnce"},
+			"storageClassName": k.Storage.StorageClass, "resources": map[string]any{"requests": map[string]string{"storage": k.Storage.Size}}}
+		if snapshot := k.Storage.Snapshot; snapshot != nil {
+			spec["dataSource"] = map[string]string{"apiGroup": "snapshot.storage.k8s.io", "kind": "VolumeSnapshot", "name": snapshot.Name}
+			spec["volumeMode"] = "Filesystem"
+		}
+		if err := add("v1", "PersistentVolumeClaim", spec); err != nil {
 			return nil, err
 		}
 		mounts = append(mounts, map[string]any{"name": "data", "mountPath": k.Storage.Mount})

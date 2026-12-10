@@ -23,6 +23,7 @@ type installSession struct {
 	plan    OperationPlan
 	nsUID   string
 	objects []kubernetes.ApplicationInstallObject
+	restore *kubernetes.ApplicationRestoreBinding
 }
 
 var errKubernetesInstall = errors.New("cannot verify the Kubernetes application installation")
@@ -97,10 +98,15 @@ func (s *installSession) bind(ctx context.Context, reader, writer kubernetesSour
 		return errKubernetesInstall
 	}
 	s.nsUID = nsUID
+	s.restore, err = s.readRestoreBinding(ctx)
+	if err != nil {
+		return errKubernetesInstall
+	}
 	content, err := json.Marshal(struct {
 		Install                                      delivery.KubernetesInstall
 		Site, Endpoint, CA, ClusterUID, NamespaceUID string
-	}{s.profile.Install, reader.Site, reader.Endpoint, digest([]byte(reader.CA)), reader.IdentityUID, nsUID})
+		Restore                                      *kubernetes.ApplicationRestoreBinding `json:",omitempty"`
+	}{s.profile.Install, reader.Site, reader.Endpoint, digest([]byte(reader.CA)), reader.IdentityUID, nsUID, s.restore})
 	if err != nil {
 		return errKubernetesInstall
 	}
@@ -125,6 +131,17 @@ func (s *installSession) bind(ctx context.Context, reader, writer kubernetesSour
 	}
 	s.plan.SHA256 = digest(bound)
 	return nil
+}
+
+func (s *installSession) readRestoreBinding(ctx context.Context) (*kubernetes.ApplicationRestoreBinding, error) {
+	storage := s.profile.Install.Storage
+	if storage == nil || storage.Snapshot == nil {
+		return nil, nil
+	}
+	binding, err := s.reader.ReadApplicationRestoreBinding(ctx, s.profile.Install.Namespace, kubernetes.ApplicationRestoreSource{
+		Name: storage.Snapshot.Name, UID: storage.Snapshot.UID, StorageClass: storage.StorageClass, Size: storage.Size,
+	})
+	return &binding, err
 }
 
 func (s *installSession) inspect(ctx context.Context) ([]kubernetes.ApplicationInstallObject, bool, error) {
@@ -177,6 +194,12 @@ func kubernetesInstallOperation(ctx context.Context, cfg collectorConfig, op Ope
 	}
 	dispatched := false
 	for _, object := range missing {
+		if s.restore != nil && object.Kind == "PersistentVolumeClaim" {
+			source, err := s.readRestoreBinding(ctx)
+			if err != nil || source == nil || *source != *s.restore {
+				return "", dispatched
+			}
+		}
 		if gate == nil || !gate.allowed(ctx) {
 			return "", dispatched
 		}

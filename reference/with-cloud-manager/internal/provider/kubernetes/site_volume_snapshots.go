@@ -64,9 +64,10 @@ type siteVolumeSnapshotContentDocument struct {
 			Name       string `json:"name"`
 			UID        string `json:"uid"`
 		} `json:"volumeSnapshotRef"`
-		DeletionPolicy string `json:"deletionPolicy"`
-		Driver         string `json:"driver"`
-		Source         struct {
+		DeletionPolicy   string  `json:"deletionPolicy"`
+		Driver           string  `json:"driver"`
+		SourceVolumeMode *string `json:"sourceVolumeMode"`
+		Source           struct {
 			SnapshotHandle *string `json:"snapshotHandle"`
 			VolumeHandle   *string `json:"volumeHandle"`
 		} `json:"source"`
@@ -151,19 +152,13 @@ func (s *Site) projectVolumeSnapshot(ctx context.Context, budget *observationBud
 		item.State = provider.VolumeSnapshotBindingUnverified
 		return item, nil
 	}
-	var content siteVolumeSnapshotContentDocument
-	err := s.get(ctx, "/apis/"+csiSnapshotVersion+"/volumesnapshotcontents/"+name, nil, maxPageBytes, budget, &content)
+	content, err := s.readVolumeSnapshotContent(ctx, name, budget)
 	if provider.IsFailure(err, provider.Absent) {
 		item.State = provider.VolumeSnapshotBindingUnverified
 		return item, nil
 	}
 	if err != nil {
 		return provider.ClusterVolumeSnapshot{}, err
-	}
-	if content.Version != csiSnapshotVersion || content.Kind != "VolumeSnapshotContent" ||
-		!validSiteCollectionObject(content.typeMeta, content.Metadata.objectMeta, "", csiSnapshotVersion, "VolumeSnapshotContent") ||
-		content.Metadata.Name != name {
-		return provider.ClusterVolumeSnapshot{}, invalid
 	}
 	if !content.boundTo(document) {
 		item.State = provider.VolumeSnapshotBindingUnverified
@@ -182,6 +177,19 @@ func (s *Site) projectVolumeSnapshot(ctx context.Context, budget *observationBud
 		item.State = provider.VolumeSnapshotReady
 	}
 	return item, nil
+}
+
+func (c *Client) readVolumeSnapshotContent(ctx context.Context, name string, budget *observationBudget) (siteVolumeSnapshotContentDocument, error) {
+	var content siteVolumeSnapshotContentDocument
+	if err := c.get(ctx, "/apis/"+csiSnapshotVersion+"/volumesnapshotcontents/"+name, nil, maxPageBytes, budget, &content); err != nil {
+		return siteVolumeSnapshotContentDocument{}, err
+	}
+	if content.Version != csiSnapshotVersion || content.Kind != "VolumeSnapshotContent" ||
+		!validSiteCollectionObject(content.typeMeta, content.Metadata.objectMeta, "", csiSnapshotVersion, "VolumeSnapshotContent") ||
+		content.Metadata.Name != name {
+		return siteVolumeSnapshotContentDocument{}, &provider.Failure{Kind: provider.InvalidResponse}
+	}
+	return content, nil
 }
 
 func (c siteVolumeSnapshotContentDocument) boundTo(snapshot siteVolumeSnapshotDocument) bool {

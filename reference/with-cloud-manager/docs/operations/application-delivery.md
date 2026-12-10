@@ -255,6 +255,14 @@ go run ./cmd/site-delivery kubernetes-install-plan -collector "$connector" -name
 
 提交操作并审批后，连接器使用 API dry-run 校验所有缺失资源，在每次创建前重新核对授权。完成回执要求应用 Deployment 就绪、PVC 已绑定且批准的对象已存在。Ingress 配置就绪后，还需从实际入口验证 DNS、证书和服务路径。
 
+### 从 CSI 快照恢复到新卷
+
+在新应用的 `storage` 下增加 `snapshot: {"name":"site-snapshot","uid":"<volume-snapshot-uid>"}`。快照与目标应用在同一命名空间。目标 `storage_class` 的 CSI 驱动须与快照内容一致，`size` 须至少达到快照的恢复容量。使用新的应用名以创建独立的 PVC 和 Deployment。已有同名资源按安装归属和配置检查，源 PVC 不参与写入。
+
+安装计划绑定快照 UID、快照内容 UID、存储类 UID、驱动和快照后端句柄的摘要。连接器核验快照与内容双向绑定且都为就绪，在创建目标 PVC 前重新核验。读取账号另需 `get` 目标命名空间的 `volumesnapshots` 和指定的集群级 `volumesnapshotcontents`、`storageclasses`。执行账号沿用安装的权限。需要支持快照恢复的 CSI 驱动、Snapshot CRD 及控制器，k3s 默认 local-path 存储不提供此能力。
+
+Kubernetes 的 PVC 数据源按快照名称引用。应限制快照删除和替换权限，并保留源快照至目标读取数据和对账完成。回执检查卷是否绑定和应用是否就绪。流量切换前核对应用实际数据，并记录恢复点及恢复耗时。
+
 执行中断后，连接器只读检查已落地的对象。若一部分资源尚未创建，待租约过期并核对现场后，由独立管理员结束旧的待对账操作，再提交同一配置的新操作 ID。新操作仅创建缺失项。任何同名对象缺少匹配的安装标识或配置已变化时都会阻止写入。
 
 初次安装完成后，以同一镜像执行一次[发布](../inventory/local-connectors.md#发布和回滚私网-kubernetes-应用)，把初始版本登记为可回滚版本。后续发布及回滚按镜像摘要执行，使用此模板的容器名 `web`。
