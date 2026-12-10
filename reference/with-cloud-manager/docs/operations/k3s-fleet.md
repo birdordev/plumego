@@ -19,3 +19,24 @@ k3s-fleet pxe -plan fleet.json -approve APPROVED_SHA256 -nodes server-01
 每批选 1–4 台。调用 `pxe` 后，使用另一个有审批权限的身份处理「一次性 PXE」操作。操作成功后重跑命令，平台在同一事务登记开机申请与安装部署。安装器拿到部署 ID 后，按[安装回执协议](../virtualization/bare-metal.md#裸金属部署与安装收据)提交 `installed` 或 `failed`。再次调用可读取安装进度；同一计划 ID、设备、资产归属版本和阶段只产生一个申请。失败／过期／待复核交由现场检查后再提交新的计划。避免并行扩大首批范围。
 
 通过 `CLOUD_MANAGER_API_URL`、`CLOUD_MANAGER_API_TOKEN` 配置独立的站点操作主体，申请者和审批者需要分离。完整盘点、只读验收、BMC 凭据配置见[裸金属管理](../virtualization/bare-metal.md)。
+
+## 引导集群与纳管
+
+准备统一、启动后可通过带指纹 SSH 访问的 Linux 镜像。自动配置使用 systemd、cgroups v2、正确的时间同步及关闭 swap。站点的 SSH 主体需要经审批获得无交互 sudo，仅从专用管理网访问。准备官方 k3s Linux 二进制，将 SHA-256 写入计划。离线站点须提前在节点准备配套镜像和私有仓库。固定 API 地址和负载均衡由站点侧配置。
+
+将两个不同的初始密码保存到独立、仅所有者可读的文件。首次引导使用 Server 密码，后续节点从已固定 SSH 身份的首台 Server 读取带当前 CA 指纹的对应令牌。凭据通过 SSH 标准输入写入文件。机器身份或配置漂移、已有非托管 k3s 安装、以及未知 SSH 主机密钥会阻塞写入。
+
+```sh
+k3s-fleet hosts -plan fleet.json -known-hosts /secure/known_hosts
+k3s-fleet join -plan fleet.json -approve APPROVED_SHA256 \
+  -known-hosts /secure/known_hosts -binary /approved/k3s \
+  -server-token /secure/server-password -agent-token /secure/agent-password \
+  -nodes server-01
+k3s-fleet verify -plan fleet.json -known-hosts /secure/known_hosts
+```
+
+依次加入其余两台 Server，再以每批最多四台的方式加入 Agent。空盘节点须已有对应安装成功回执。重复运行使用同一计划和制品。每批服务启动后允许 kubelet 注册，重新执行 `verify` 查看每台状态。交付门槛核对固定地址的 API 和 etcd 就绪、Server 和 Agent 角色、节点名、硬件 UUID、内网 IP、kubelet 版本及 Ready 状态。站点还需实测跨节点网络、DNS、入口、存储和业务读取。
+
+如需自动纳管，在计划添加 `enrollment`，填写独立的 `namespace`、`connector`、已登记为项目 viewer 的服务主体 `principal`、带摘要的官方云管镜像 `image`、已存在的 `workload_namespaces` 和可选 `logs`。执行 `k3s-fleet enroll -plan fleet.json -approve APPROVED_SHA256 -known-hosts /secure/known_hosts -connector-token /secure/connector-token`。管理员使用独立的 `CLOUD_MANAGER_API_TOKEN`，中央 API 必须支持站点可达的 HTTPS。重复运行会检查实际连接器和 Pod 监控绑定并等待首份完整快照。更换观察范围时先撤销旧连接器、删除原站点授权，再在新专用命名空间登记。
+
+连接器使用短期投射 ServiceAccount 令牌，中央 token 走专用 Secret，k3s 初始配置启用 Secrets Encryption。连接器运行使用 UID 0 读取 Kubernetes 投射的 `0400` 文件，明确禁用提权，丢弃 Linux capabilities，并启用只读根文件系统和 RuntimeDefault seccomp。专用命名空间需要允许此工作负载。Pod 详情、历史查询及告警入口沿用现有[监控工作台](../resources/pod-monitor.md)。

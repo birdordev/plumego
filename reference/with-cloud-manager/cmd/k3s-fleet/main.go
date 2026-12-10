@@ -26,12 +26,17 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: k3s-fleet plan|preflight|pxe -plan FILE")
+		return errors.New("usage: k3s-fleet plan|preflight|pxe|hosts|join|verify|enroll -plan FILE")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	manifest := flags.String("plan", "", "fleet plan JSON")
 	approval := flags.String("approve", "", "approved plan SHA-256")
 	selection := flags.String("nodes", "", "comma-separated approved node selection")
+	knownHosts := flags.String("known-hosts", "", "absolute SSH host key pins")
+	binary := flags.String("binary", "", "approved Linux k3s artifact")
+	serverToken := flags.String("server-token", "", "owner-only server token file")
+	agentToken := flags.String("agent-token", "", "owner-only agent token file")
+	connectorToken := flags.String("connector-token", "", "owner-only project connector token file")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -49,11 +54,61 @@ func run(ctx context.Context, args []string) error {
 			Digest string     `json:"sha256"`
 			Plan   fleet.Plan `json:"plan"`
 		}{hash, plan})
+	case "hosts", "verify", "join", "enroll":
+		ssh, err := fleet.NewSSH(plan.SSHUser, *knownHosts)
+		if err != nil {
+			return err
+		}
+		station := fleet.Station{Plan: plan, Remote: ssh}
+		switch args[0] {
+		case "hosts":
+			report, err := station.Hosts(ctx, plan.Nodes)
+			return errors.Join(out.Encode(report), err)
+		case "verify":
+			report, err := station.CheckDelivery(ctx)
+			return errors.Join(out.Encode(report), err)
+		}
+		if *approval != hash {
+			return errors.New("approved plan digest mismatch")
+		}
+		cloud, err := configuredCloud(plan)
+		if err != nil {
+			return err
+		}
+		if args[0] == "enroll" {
+			if plan.Enrollment == nil {
+				return errors.New("fleet plan does not specify enrollment")
+			}
+			report, err := station.Enroll(ctx, cloud, *plan.Enrollment, os.Getenv("CLOUD_MANAGER_API_URL"), *connectorToken)
+			return errors.Join(out.Encode(report), err)
+		}
+		nodes, err := plan.Select(strings.Split(*selection, ","), 4)
+		if err != nil {
+			return err
+		}
+		for _, node := range nodes {
+			if err := cloud.Installed(ctx, plan, node); err != nil {
+				return fmt.Errorf("%s: %w", node.Name, err)
+			}
+		}
+		for _, node := range nodes {
+			token := *serverToken
+			if node.Role == "agent" {
+				token = *agentToken
+			}
+			if err := station.Join(ctx, node, *binary, token, *agentToken); err != nil {
+				return fmt.Errorf("%s: %w", node.Name, err)
+			}
+			if err := out.Encode(map[string]string{"node": node.Name, "state": "service_started"}); err != nil {
+				return err
+			}
+		}
+		return nil
 	case "preflight", "pxe":
 	default:
 		return errors.New("unknown k3s-fleet command")
 	}
-	cloud, err := fleet.NewCloud(plan, os.Getenv("CLOUD_MANAGER_API_URL"), os.Getenv("CLOUD_MANAGER_API_TOKEN"), nil)
+	cloud, err := configuredCloud(plan)
 	if err != nil {
 		return err
 	}
@@ -70,4 +125,8 @@ func run(ctx context.Context, args []string) error {
 	}
 	progress, err := cloud.AdvanceBatch(ctx, plan, nodes)
 	return errors.Join(out.Encode(progress), err)
+}
+
+func configuredCloud(plan fleet.Plan) (fleet.Cloud, error) {
+	return fleet.NewCloud(plan, os.Getenv("CLOUD_MANAGER_API_URL"), os.Getenv("CLOUD_MANAGER_API_TOKEN"), nil)
 }
