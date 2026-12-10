@@ -191,7 +191,17 @@ site-delivery clickhouse-backup -clickhouse "$clickhouse_profile"
 site-delivery clickhouse-stage-restore -clickhouse "$clickhouse_profile" -destination "$new_clickhouse_directory"
 ```
 
-在独立目标上把校验后生成的 `backup.zip` 放入 ClickHouse 允许读取的备份目录，再执行对应的 `RESTORE DATABASE … AS …` 或 `RESTORE TABLE … AS …`。用业务查询核对记录、表结构与分区。当前命令生成全量制品并准备本地恢复，使用原生命令加载恢复数据。增量依赖和集群分片仍需独立流程。
+在独立目标上把校验后生成的 `backup.zip` 放入 ClickHouse 允许读取的备份目录，再执行对应的 `RESTORE DATABASE … AS …` 或 `RESTORE TABLE … AS …`。用业务查询核对记录、表结构与分区。
+
+### 同一恢复点的分片
+
+在业务暂停写入的窗口内为每个分片生成全量快照，分别记录实际分片编号和已校验的 `manifest.json` SHA-256。独立分片应使用不同的快照源名称。组恢复配置填写 `recovery_point`、共同的 `database`、可选的 `table`、固定镜像 `image`、RFC 3339 格式的 `window_start` 和 `window_end`、`shard_count` 和整个制品集的 `max_bytes`。从 1 起按序填写完整的 `shards`，每项包含 `number`、`source`、`repository`、`backup_id` 和 `manifest_sha256`。
+
+```sh
+site-delivery clickhouse-shards-stage-restore -clickhouse-shards "$shards_profile" -destination "$new_restore_directory"
+```
+
+命令核对全部清单、快照完成时间、表或库、镜像和制品哈希，任一分片失败时不会公开部分结果。成功后使用 `restore-receipt.json` 对照 `shard-NN/backup.zip` 逐分片加载到独立空目标，验证数据、分区及跨分片合计，再安排切流。窗口校验用于约束制品集合，跨分片业务一致性依赖备份期间的停写。该入口支持全量快照，增量链和 Keeper 拓扑另行恢复。
 
 ## 站外仓库和每日备份
 

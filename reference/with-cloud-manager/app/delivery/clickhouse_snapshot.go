@@ -30,13 +30,16 @@ func loadClickHouseSnapshot(path string) (ClickHouseSnapshotProfile, error) {
 	if err := DecodeFile(path, &p); err != nil {
 		return p, err
 	}
-	if !namePattern.MatchString(p.Name) || !sqlNamePattern.MatchString(p.Database) ||
-		p.Database == "system" || strings.EqualFold(p.Database, "information_schema") ||
-		(p.Table != "" && !sqlNamePattern.MatchString(p.Table)) || !imagePattern.MatchString(p.Image) ||
+	if !namePattern.MatchString(p.Name) || !p.validObject() || !imagePattern.MatchString(p.Image) ||
 		!namePattern.MatchString(p.BackupID) || privateDirectory(p.Repository) != nil {
 		return p, errClickHouseProfile
 	}
 	return p, nil
+}
+
+func (p ClickHouseSnapshotProfile) validObject() bool {
+	return sqlNamePattern.MatchString(p.Database) && p.Database != "system" && !strings.EqualFold(p.Database, "information_schema") &&
+		(p.Table == "" || sqlNamePattern.MatchString(p.Table))
 }
 
 func (p ClickHouseSnapshotProfile) validSource() bool {
