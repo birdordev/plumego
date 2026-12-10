@@ -1,0 +1,152 @@
+package delivery
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+const mysqlReceiptTable = "plumego_restore_receipt"
+const mysqlCredentials = `MYSQL_PWD="$(cat /run/site-credentials/password)" exec "$@"`
+
+func (db siteDatabase) mysqlCommand(ctx context.Context, id, binary string, args ...string) *exec.Cmd {
+	// 口令从容器内的私有卷传给固定客户端进程，Docker 参数不包含口令。
+	command := []string{"exec", "-i", id, "/bin/sh", "-ec", mysqlCredentials, "site-mysql", binary, "--no-defaults", "--protocol=socket", "--user", db.bundle.Application.Database.User}
+	return db.docker(ctx, append(command, args...)...)
+}
+
+func (db siteDatabase) mysqlQuery(ctx context.Context, id, query string) (string, error) {
+	result, err := db.mysqlCommand(ctx, id, "mysql", "--batch", "--skip-column-names", "--database", db.bundle.Application.Database.Name, "--execute", query).Output()
+	if err != nil || len(result) > 8192 {
+		return "", errors.New("cannot verify MySQL database")
+	}
+	return strings.TrimSpace(string(result)), nil
+}
+
+func BackupMySQL(ctx context.Context, profile string) (SnapshotManifest, error) {
+	db, err := loadDatabaseTemplate(profile, "lnmp")
+	if err != nil {
+		return SnapshotManifest{}, err
+	}
+	id, err := db.container(ctx)
+	if err != nil {
+		return SnapshotManifest{}, err
+	}
+	const unsupported = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE' AND engine<>'InnoDB'"
+	if seen, err := db.mysqlQuery(ctx, id, unsupported); err != nil || seen != "0" {
+		return SnapshotManifest{}, errors.New("mysqldump requires InnoDB tables")
+	}
+	app := db.bundle.Application
+	meta := SnapshotManifest{ID: db.profile.BackupID, Engine: "mysql", EngineID: db.bundle.Target.EngineID,
+		Source: app.Name, Image: app.Database.Image, Database: app.Database.Name}
+	return writeSnapshot(ctx, db.profile.BackupRoot, meta, func(out io.Writer) error {
+		cmd := db.mysqlCommand(ctx, id, "mysqldump", "--single-transaction", "--quick", "--no-tablespaces",
+			"--set-gtid-purged=OFF", "--skip-add-drop-table", "--ignore-table="+app.Database.Name+"."+mysqlReceiptTable, app.Database.Name)
+		cmd.Stdout = out
+		if err := cmd.Run(); err != nil {
+			return errors.New("MySQL logical backup failed")
+		}
+		current, err := db.container(ctx)
+		if err != nil || current != id {
+			return errors.New("MySQL container changed during backup")
+		}
+		return nil
+	})
+}
+
+func (db siteDatabase) mysqlRestoreEligible(ctx context.Context, id string) error {
+	running, err := db.docker(ctx, "ps", "--no-trunc", "--filter", "label=com.docker.compose.project="+db.profile.Name, "--format", "{{.ID}}").Output()
+	// 只有数据库容器可以运行，恢复时不允许站点应用接入。
+	if err != nil || strings.TrimSpace(string(running)) != id {
+		return errors.New("stop the recovery site's PHP and nginx services before restoring")
+	}
+	const objects = "SELECT (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE())+(SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE())+(SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA=DATABASE())"
+	if count, err := db.mysqlQuery(ctx, id, objects); err != nil || count != "0" {
+		return errors.New("MySQL restore requires an empty recovery database")
+	}
+	return nil
+}
+
+func (db siteDatabase) mysqlRestoreInput(ctx context.Context) (RestoreIntent, *os.File, string, error) {
+	meta, file, err := openSnapshot(db.profile.BackupRoot, db.profile.BackupID)
+	if err != nil {
+		return RestoreIntent{}, nil, "", err
+	}
+	app := db.bundle.Application
+	if meta.Engine != "mysql" || meta.Image != app.Database.Image || meta.Database != app.Database.Name ||
+		!namePattern.MatchString(meta.Source) || !identifier(meta.EngineID) ||
+		(meta.Source == app.Name && meta.EngineID == db.bundle.Target.EngineID) || verifySnapshot(ctx, file, meta) != nil {
+		_ = file.Close()
+		return RestoreIntent{}, nil, "", errors.New("MySQL restore requires an intact snapshot and a distinct compatible target")
+	}
+	id, err := db.container(ctx)
+	if err != nil {
+		_ = file.Close()
+		return RestoreIntent{}, nil, "", err
+	}
+	bound, err := json.Marshal(struct {
+		Profile  DatabaseProfile
+		Target   ComposeTarget
+		Digest   string
+		Snapshot SnapshotManifest
+	}{db.profile, db.bundle.Target, db.bundle.SHA256, meta})
+	if err != nil {
+		_ = file.Close()
+		return RestoreIntent{}, nil, "", err
+	}
+	artifact, baseline := sum(bound), sum([]byte(id))
+	return RestoreIntent{Name: app.Name, Version: db.profile.Version, ArtifactSHA256: artifact, BaselineSHA256: baseline,
+		SHA256: sum([]byte("site-mysql-restore\x00" + artifact + "\x00" + baseline))}, file, id, nil
+}
+
+func PlanMySQLRestore(ctx context.Context, profile string) (RestoreIntent, error) {
+	db, err := loadDatabaseTemplate(profile, "lnmp")
+	if err != nil {
+		return RestoreIntent{}, err
+	}
+	intent, file, id, err := db.mysqlRestoreInput(ctx)
+	if err != nil {
+		return RestoreIntent{}, err
+	}
+	defer func() { _ = file.Close() }()
+	if err := db.mysqlRestoreEligible(ctx, id); err != nil {
+		return RestoreIntent{}, err
+	}
+	return intent, nil
+}
+
+func RestoreMySQL(ctx context.Context, profile string, approved RestoreIntent, execute bool, authorize func(context.Context) error) (bool, bool) {
+	db, err := loadDatabaseTemplate(profile, "lnmp")
+	if err != nil {
+		return false, false
+	}
+	intent, file, id, err := db.mysqlRestoreInput(ctx)
+	if err != nil {
+		return false, false
+	}
+	defer func() { _ = file.Close() }()
+	if intent != approved {
+		return false, false
+	}
+	observe := func() bool {
+		value, err := db.mysqlQuery(ctx, id, "SELECT checksum FROM "+mysqlReceiptTable)
+		return err == nil && value == approved.SHA256
+	}
+	if observe() {
+		return true, false
+	}
+	if !execute || db.mysqlRestoreEligible(ctx, id) != nil || authorize == nil || authorize(ctx) != nil {
+		return false, false
+	}
+	cmd := db.mysqlCommand(ctx, id, "mysql", "--binary-mode", "--database", db.bundle.Application.Database.Name)
+	receipt := "\nCREATE TABLE " + mysqlReceiptTable + " (checksum CHAR(64) PRIMARY KEY);\nINSERT INTO " + mysqlReceiptTable + " VALUES ('" + approved.SHA256 + "');\n"
+	cmd.Stdin = io.MultiReader(file, strings.NewReader(receipt))
+	if err := cmd.Run(); err != nil && ctx.Err() != nil {
+		return false, true
+	}
+	return observe(), true
+}

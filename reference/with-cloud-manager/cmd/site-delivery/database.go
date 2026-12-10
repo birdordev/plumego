@@ -17,15 +17,26 @@ func databaseCommand(ctx context.Context, command, profile, id string, out *json
 		}
 		return out.Encode(snapshot)
 	}
+	if command == "mysql-backup" {
+		snapshot, err := delivery.BackupMySQL(ctx, profile)
+		if err != nil {
+			return err
+		}
+		return out.Encode(snapshot)
+	}
 	if id == "" {
 		return errors.New("operation ID required")
 	}
-	plan, err := delivery.PlanDatabaseRestore(ctx, profile)
+	prepare, kind := delivery.PlanDatabaseRestore, "site-postgres-restore"
+	if command == "mysql-restore-plan" {
+		prepare, kind = delivery.PlanMySQLRestore, "site-mysql-restore"
+	}
+	plan, err := prepare(ctx, profile)
 	if err != nil {
 		return err
 	}
 	return out.Encode(localruntime.OperationInput{ID: id, Plan: localruntime.OperationPlan{
-		Kind: "site-postgres-restore", Target: plan.Name, Action: "restore", Version: plan.Version, SHA256: plan.SHA256,
+		Kind: kind, Target: plan.Name, Action: "restore", Version: plan.Version, SHA256: plan.SHA256,
 		ArtifactSHA256: plan.ArtifactSHA256, BaselineSHA256: plan.BaselineSHA256,
 	}})
 }

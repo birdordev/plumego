@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|service-host-id|service-status|service-plan|files-list|files-publish-plan")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|service-host-id|service-status|service-plan|files-list|files-publish-plan|website-backup|website-restore")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -41,6 +41,8 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	root := options.String("root", "", "private versioned bundle directory")
 	bundlePath := options.String("bundle", "", "approved bundle.json")
 	action := options.String("action", "install", "install, start, stop, restart, recreate or rollback")
+	websiteBackup := options.String("website-backup-profile", "", "private website backup profile")
+	destination := options.String("destination", "", "new website restore directory")
 	files := options.String("files", "", "private site file publication profile")
 	service := options.String("service", "", "private systemd service profile")
 	schedule := options.String("schedule", "", "private site backup schedule")
@@ -60,6 +62,8 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	switch args[0] {
 	case "catalog":
 		return out.Encode(delivery.Catalog())
+	case "website-backup", "website-restore":
+		return websiteBackupCommand(ctx, args[0], *websiteBackup, *destination, out)
 	case "files-list", "files-publish-plan":
 		return fileCommand(ctx, args[0], *files, *id, out)
 	case "service-host-id", "service-status", "service-plan":
@@ -84,7 +88,7 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 			return err
 		}
 		return out.Encode(localruntime.OperationInput{ID: *id, Plan: plan})
-	case "database-backup", "database-restore-plan":
+	case "database-backup", "database-restore-plan", "mysql-backup", "mysql-restore-plan":
 		return databaseCommand(ctx, args[0], *database, *id, out)
 	case "gateway-check":
 		g, err := delivery.LoadGateway(*gateway)

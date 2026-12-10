@@ -13,7 +13,11 @@ func databaseOperation(ctx context.Context, cfg collectorConfig, op Operation, e
 	if profile == "" {
 		return "", false
 	}
-	restored, dispatched := delivery.RestoreDatabase(ctx, profile, delivery.RestoreIntent{
+	restore := delivery.RestoreDatabase
+	if op.Plan.Kind == "site-mysql-restore" {
+		restore = delivery.RestoreMySQL
+	}
+	restored, dispatched := restore(ctx, profile, delivery.RestoreIntent{
 		Name: op.Plan.Target, Version: op.Plan.Version, ArtifactSHA256: op.Plan.ArtifactSHA256,
 		BaselineSHA256: op.Plan.BaselineSHA256, SHA256: op.Plan.SHA256,
 	}, execute, gate)

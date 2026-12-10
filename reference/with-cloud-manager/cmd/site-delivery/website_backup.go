@@ -1,0 +1,22 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+
+	"with-cloud-manager/app/delivery"
+)
+
+func websiteBackupCommand(ctx context.Context, command, profile, destination string, output *json.Encoder) error {
+	if command == "website-backup" {
+		snapshot, err := delivery.BackupWebsiteFiles(ctx, profile)
+		if err != nil {
+			return err
+		}
+		return output.Encode(snapshot)
+	}
+	if err := delivery.RestoreWebsiteFiles(ctx, profile, destination); err != nil {
+		return err
+	}
+	return output.Encode(map[string]string{"state": "restored"})
+}

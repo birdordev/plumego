@@ -94,7 +94,7 @@ func runLocalOperation(ctx context.Context, config collectorConfig, op Operation
 		return siteFileOperation(ctx, config, op, execute, beforeWrite)
 	case "site-systemd":
 		return siteServiceOperation(ctx, config, op, execute, beforeWrite)
-	case "site-postgres-restore":
+	case "site-postgres-restore", "site-mysql-restore":
 		return databaseOperation(ctx, config, op, execute, beforeWrite)
 	case "site-gateway":
 		return gatewayOperation(ctx, config, op, execute, beforeWrite)

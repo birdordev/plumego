@@ -53,6 +53,24 @@ go run ./cmd/site-delivery database-restore-plan -database "$recovery_profile" -
 
 准备不同的恢复项目及独立数据卷，两端使用同一个 PostgreSQL 镜像摘要。仅把同一受信站点生成的备份交给恢复进程。恢复目标用同一备份 ID，其空数据库不得由 Web 应用提前初始化。把恢复配置加入连接器的 `database_profiles`，提交恢复计划审批。执行时核实容器身份、备份校验和及空库状态，在单事务内恢复数据和写入回执。读回时使用新库的数据库账户检查应用记录，再为站点切换后端。当前逻辑快照的 SQL 大小上限为 64 MiB，恢复受连接器执行租约约束。文件数据卷及跨 PostgreSQL 镜像版本恢复需使用各自的备份流程。
 
+## LNMP MySQL 与网站文件备份
+
+MySQL 使用与 PostgreSQL 相同的数据库 profile 字段，`bundle` 指向 LNMP 制品。备份以 InnoDB 为范围，通过容器内的专用数据库账户读取。执行期间应暂停网站的数据库结构变更。快照写入本机受保护仓库，每份制品包含流式生成的 SQL、源镜像摘要、大小和内容校验和。
+
+```sh
+site-delivery mysql-backup -database "$source_profile"
+site-delivery mysql-restore-plan -database "$recovery_profile" -id "$operation"
+```
+
+恢复使用不同站点的独立空库，两端固定相同 MySQL 摘要和数据库名。恢复期间目标 Compose 项目只运行数据库。将恢复配置加入连接器的 `database_profiles`，提交计划独立审批。恢复记录绑定已核验的容器身份及快照摘要。应用实际数据读回后再启动 Web 层。MySQL DDL 可能部分提交，失败后的非空目标须由操作员核验并新建独立恢复目标，连接器不会原地重放。
+
+对 Linux 主机上由站点拥有的目录，用 `website-backup` 生成并校验站点文件归档。私有 JSON 包含 `name`、`root`、`repository` 和 `backup_id`。备份窗口内暂停文件写入以取得同一恢复点。目录快照只接收可见的常规文件和目录。恢复可在源目录已不存在时进行，先写入隔离暂存目录，校验整个制品后原子发布。建议复核权限和实际页面后再启用新目录。
+
+```sh
+site-delivery website-backup -website-backup-profile "$files_profile"
+site-delivery website-restore -website-backup-profile "$files_profile" -destination "$new_site_root"
+```
+
 ## 私网 Kubernetes 和 k3s 首次安装
 
 在集群网络内部署现有的[私网站点连接器](../inventory/local-connectors.md#纳管私网-kubernetesk3s)。将应用安装配置文件加入连接器的 `kubernetes_installs`。配置包含 `site`、`writer_profile` 和 `install`。install 包含 `application`、`namespace` 和 `replicas`，可选择以下引用。
