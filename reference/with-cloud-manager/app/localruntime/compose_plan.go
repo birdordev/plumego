@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const ComposeUsage = "local-compose plan PROFILE PROJECT {start,stop,recreate,rollback}|local-compose plan-volume PROFILE PROJECT VOLUME"
+const ComposeUsage = "local-compose plan PROFILE PROJECT {install,start,stop,recreate,rollback}|local-compose plan-volume PROFILE PROJECT VOLUME"
 
 var errComposePlan = errors.New("cannot verify the Compose deployment plan")
 
@@ -82,6 +82,9 @@ func RunCompose(ctx context.Context, args []string, output io.Writer) error {
 		return json.NewEncoder(output).Encode(plan)
 	}
 
+	if args[3] == "install" && !composeAbsent(ctx, client, profile.Project) {
+		return errComposePlan
+	}
 	plan, err := planCompose(ctx, profile, args[3], func(ctx context.Context) error {
 		var info struct{ ID string }
 		if err := dockerGet(ctx, client, "http://docker", "/info", "", &info); err != nil || info.ID != profile.EngineID {

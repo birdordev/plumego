@@ -60,6 +60,9 @@ func TestLiveManagedCompose(t *testing.T) {
 		config.ComposeProfiles = append(config.ComposeProfiles, upgrade)
 		steps[1].profile = upgrade
 	}
+	if os.Getenv("CMP_TEST_MANAGED_COMPOSE_INSTALL") == "1" {
+		steps[0].action = "install"
+	}
 	var original, updated ComposePlan
 	for _, step := range steps {
 		action := step.action
@@ -72,7 +75,7 @@ func TestLiveManagedCompose(t *testing.T) {
 			t.Fatal(err)
 		}
 		switch action {
-		case "start":
+		case "start", "install":
 			original = preview
 		case "recreate":
 			updated = preview
@@ -93,9 +96,21 @@ func TestLiveManagedCompose(t *testing.T) {
 				t.Fatalf("%s incorrectly reconciled using previous invocation", action)
 			}
 		}
+		if action == "install" {
+			state, dispatched := composeOperation(ctx, config, op, false, nil)
+			if dispatched || op.Plan.matchesState(state) {
+				t.Fatal("empty runtime was reported as installed")
+			}
+		}
 		state, dispatched := composeOperation(ctx, config, op, true, nil)
 		if !dispatched || !op.Plan.matchesState(state) {
 			t.Fatalf("%s returned dispatched=%t state=%s", action, dispatched, state)
+		}
+		if action == "install" {
+			_, dispatched := composeOperation(ctx, config, op, true, nil)
+			if dispatched {
+				t.Fatal("second install ran on occupied project")
+			}
 		}
 		state, dispatched = composeOperation(ctx, config, op, false, nil)
 		if dispatched || !op.Plan.matchesState(state) {

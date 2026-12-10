@@ -12,7 +12,7 @@ import (
 
 func composeSteps(action string) []string {
 	switch action {
-	case "start":
+	case "start", "install":
 		return []string{"up", "--detach", "--no-build", "--pull", "never", "--no-recreate", "--wait", "--wait-timeout", "60"}
 	case "recreate", "rollback":
 		return []string{"up", "--detach", "--no-build", "--pull", "never", "--force-recreate", "--wait", "--wait-timeout", "60"}
@@ -84,7 +84,7 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 		return "", false
 	}
 	stamp := ""
-	if plan.Action == "recreate" || plan.Action == "rollback" {
+	if plan.Action == "install" || plan.Action == "recreate" || plan.Action == "rollback" {
 		stamp = op.ID
 	}
 	if err := labelCompose(frozen.File, described.ConfigSHA256, stamp); err != nil || !checkEngine(ctx) {
@@ -92,6 +92,9 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 	}
 
 	if execute {
+		if plan.Action == "install" && !composeAbsent(ctx, client, plan.Target) {
+			return "", false
+		}
 		if !beforeWrite.allowed(ctx) {
 			return "", false
 		}
@@ -254,18 +257,32 @@ func labelCompose(path, version, operation string) error {
 	return os.WriteFile(path, raw, 0600)
 }
 
-func observeCompose(ctx context.Context, client *http.Client, plan ComposePlan, stamp string) string {
-	project := plan.Project
+type composeContainer struct {
+	State  string
+	Status string
+	Labels map[string]string
+}
+
+func composeContainers(ctx context.Context, client *http.Client, project string) ([]composeContainer, error) {
 	filters, err := json.Marshal(map[string][]string{"label": {projectLabel + "=" + project}})
 	if err != nil {
-		return ""
+		return nil, err
 	}
-	var containers []struct {
-		State, Status string
-		Labels        map[string]string
-	}
+	var containers []composeContainer
 	query := url.Values{"filters": {string(filters)}, "all": {"1"}}.Encode()
-	if dockerGet(ctx, client, "http://docker", "/containers/json", query, &containers) != nil {
+	err = dockerGet(ctx, client, "http://docker", "/containers/json", query, &containers)
+	return containers, err
+}
+
+func composeAbsent(ctx context.Context, client *http.Client, project string) bool {
+	containers, err := composeContainers(ctx, client, project)
+	return err == nil && len(containers) == 0
+}
+
+func observeCompose(ctx context.Context, client *http.Client, plan ComposePlan, stamp string) string {
+	project := plan.Project
+	containers, err := composeContainers(ctx, client, project)
+	if err != nil {
 		return ""
 	}
 	allStopped, allRunning := true, true

@@ -74,7 +74,7 @@ func (p OperationPlan) valid() bool {
 			validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
 	case "compose":
 		return validSHA(p.ArtifactSHA256) && validLabel.MatchString(p.Version) &&
-			(p.Action == "start" || p.Action == "stop" ||
+			(p.Action == "install" || p.Action == "start" || p.Action == "stop" ||
 				p.Action == "recreate" || p.Action == "rollback")
 	case "kubernetes-release":
 		return validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version) &&

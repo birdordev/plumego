@@ -1,0 +1,93 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"with-cloud-manager/app/delivery"
+	"with-cloud-manager/app/localruntime"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string, dst io.Writer) error {
+	if len(args) == 0 {
+		return errors.New("usage: site-delivery catalog|compose-prepare|compose-plan|health")
+	}
+	out := json.NewEncoder(dst)
+	options := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	application := options.String("app", "", "approved application JSON")
+	target := options.String("target", "", "private runtime target JSON")
+	root := options.String("root", "", "private versioned bundle directory")
+	bundlePath := options.String("bundle", "", "approved bundle.json")
+	action := options.String("action", "install", "install, start, stop, recreate or rollback")
+	id := options.String("id", "", "local operation identifier")
+	if err := options.Parse(args[1:]); err != nil {
+		return err
+	}
+	if options.NArg() != 0 {
+		return errors.New("unexpected positional argument")
+	}
+	switch args[0] {
+	case "catalog":
+		return out.Encode(delivery.Catalog())
+	case "compose-prepare":
+		var app delivery.Application
+		var t delivery.ComposeTarget
+		if err := delivery.DecodeFile(*application, &app); err != nil {
+			return err
+		}
+		if err := delivery.DecodeFile(*target, &t); err != nil {
+			return err
+		}
+		b, err := delivery.PrepareCompose(app, t, *root)
+		if err != nil {
+			return err
+		}
+		return out.Encode(b)
+	case "compose-plan", "health":
+		b, err := delivery.ReadComposeBundle(*bundlePath)
+		if err != nil {
+			return err
+		}
+		if args[0] == "health" {
+			status, err := delivery.CheckHealth(ctx, b)
+			return errors.Join(out.Encode(status), err)
+		}
+		return composePlan(ctx, b, *action, *id, out)
+	default:
+		return errors.New("unknown site-delivery command")
+	}
+}
+
+func composePlan(ctx context.Context, b delivery.ComposeBundle, action, id string, out *json.Encoder) error {
+	if id == "" {
+		return errors.New("operation ID required")
+	}
+	var stdout bytes.Buffer
+	if err := localruntime.RunCompose(ctx, []string{"plan", b.Profile, b.Application.Name, action}, &stdout); err != nil {
+		return err
+	}
+	var plan localruntime.ComposePlan
+	if err := json.Unmarshal(stdout.Bytes(), &plan); err != nil {
+		return err
+	}
+	return out.Encode(localruntime.OperationInput{ID: id, Plan: localruntime.OperationPlan{
+		Kind: "compose", Target: plan.Project, Action: plan.Action, Version: plan.Version, SHA256: plan.PlanSHA256, ArtifactSHA256: plan.ConfigSHA256,
+	}})
+}
