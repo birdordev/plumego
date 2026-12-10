@@ -17,6 +17,7 @@ const operationClaimRoute = connectorRoute + "/operation-claim"
 
 func registerOperations(app *core.App, store Store) error {
 	return errors.Join(
+		app.Get(operationRoute, handler(store, app.Logger(), http.StatusOK, listOperations)),
 		app.Post(operationRoute, handler(store, app.Logger(), http.StatusCreated, submitOperation)),
 		app.Get(operationItemRoute, handler(store, app.Logger(), http.StatusOK, getOperation)),
 		app.Put(operationItemRoute+"/review", handler(store, app.Logger(), http.StatusOK, reviewOperation)),
@@ -100,6 +101,7 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 		write, agent                 bool
 		body                         []string
 	}{
+		{"GET " + operationRoute, "listLocalOperations", "200", "List local operation plans and receipts", false, false, nil},
 		{"POST " + operationRoute, "requestLocalOperation", "201", "Register an immutable local execution plan", true, false, []string{"id", "plan"}},
 		{"GET " + operationItemRoute, "getLocalOperation", "200", "Read a local operation and its receipt", false, false, nil},
 		{"PUT " + operationItemRoute + "/review", "reviewLocalOperation", "200", "Approve or cancel a local execution plan", true, false, []string{"sha256", "action"}},
@@ -110,6 +112,9 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 		op := makeOp(route.id, route.status, route.description, route.write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid local operation request"}
 		op.Responses["404"] = openapi.Response{Description: "Unknown operation or connector"}
+		if route.id == "listLocalOperations" {
+			op.Params = append(op.Params, openapi.Param{Name: "after", In: "query", Schema: openapi.String})
+		}
 		if route.agent {
 			op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
 		}

@@ -197,6 +197,19 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 	send("PUT", key+"/receipt", "agent", unverified, 409, nil)
 	send("GET", key, "viewer", "", 200, nil)
 	send("GET", key, "outsider", "", 403, nil)
+	var deliveryPage localruntime.OperationPage
+	send("GET", operations, "viewer", "", 200, &deliveryPage)
+	if len(deliveryPage.Items) != 1 || deliveryPage.Items[0].ID != "compose-start" ||
+		deliveryPage.Items[0].Receipt == nil || deliveryPage.Items[0].Receipt.State != "running" {
+		t.Fatalf("operation list does not show the persisted receipt: %+v", deliveryPage)
+	}
+	send("GET", operations+"?after=compose-start", "viewer", "", 200, &deliveryPage)
+	if len(deliveryPage.Items) != 0 {
+		t.Fatalf("operation cursor repeated an item: %+v", deliveryPage)
+	}
+	send("GET", operations+"?after=compose-start&after=again", "viewer", "", 400, nil)
+	send("GET", operations, "outsider", "", 403, nil)
+	send("GET", strings.Replace(operations, "/project/local-connectors/", "/other/local-connectors/", 1), "admin", "", 404, nil)
 
 	application := localruntime.OperationPlan{
 		Kind: "kubernetes-release", Target: "app", Version: "v1", Action: "rollback",

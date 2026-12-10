@@ -1,0 +1,48 @@
+import { useState } from 'react'
+import { canExecute } from '@/features/session/project'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { useResourceRead } from '@/shared/api/useResourceRead'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { translate } from '@/shared/i18n/runtime'
+import { readOperations, type LocalOperation } from './api'
+import { operationActions, operationStatuses } from './labels'
+import { OperationReview } from './OperationReview'
+import { SubmitPlan } from './SubmitPlan'
+
+export function DeliveryPanel({ connector }: { connector: string }) {
+  const target = connector + '/operations'
+  const [after, setAfter] = useState('')
+  const [revision, setRevision] = useState(0)
+  const [entry, select] = useState<LocalOperation>()
+  function saved(updated: LocalOperation) {
+    select(updated)
+    setRevision((value) => value + 1)
+  }
+
+  return <section>
+    <h2>{translate('delivery.title')}</h2>
+    {canExecute() ? <details><summary>{translate('delivery.submit')}</summary><SubmitPlan target={target} saved={saved} /></details> : null}
+    <div className="row-actions">
+      <button type="button" onClick={() => { select(undefined); setRevision((value) => value + 1) }}>{translate('ui.refresh_list')}</button>
+      {after && <button type="button" onClick={() => setAfter('')}>{translate('ui.back_to_first_page')}</button>}
+    </div>
+    <Operations key={after + ':' + revision} target={target + (after ? '?' + new URLSearchParams({ after }) : '')}
+      select={select} next={setAfter} />
+    {entry ? <OperationReview key={entry.id} target={target} entry={entry} saved={saved} /> : null}
+  </section>
+}
+
+function Operations({ target, select, next }: { target: string; select: (entry: LocalOperation) => void; next: (cursor: string) => void }) {
+  const result = useResourceRead(target, readOperations)
+  if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
+  if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
+  return <>
+    <ConsoleTable columns={[translate('ui.name'), translate('pod.release_target'), translate('ui.operation'), translate('ui.status')]}
+      rows={result.data.items.map((entry) => ({
+        key: entry.id,
+        cells: [<button type="button" onClick={() => select(entry)}>{entry.id}</button>, entry.plan.target,
+          operationActions[entry.plan.action] ?? entry.plan.action, operationStatuses[entry.status] ?? entry.status],
+      }))} />
+    {result.data.next ? <button type="button" onClick={() => next(result.data.next ?? '')}>{translate('ui.next_page')}</button> : null}
+  </>
+}

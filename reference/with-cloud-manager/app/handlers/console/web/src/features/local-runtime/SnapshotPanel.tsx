@@ -5,6 +5,7 @@ import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
 import { sessionSnapshot } from '@/features/session/store'
+import { DeliveryPanel } from './delivery/DeliveryPanel'
 import { FleetPanel } from './FleetPanel'
 import { dateText } from './format'
 import { readSnapshot, type Connector, type LocalResource } from './api'
@@ -46,6 +47,7 @@ const numberFormat = new Intl.NumberFormat(consoleLocale, { maximumFractionDigit
 export function SnapshotPanel({ target, close }: { target: string; close: () => void }) {
   const result = useResourceRead(target, readSnapshot)
   const [page, setPage] = useState(0)
+  const [deliveries, setDeliveries] = useState(false)
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { resources, observed_at, id } = result.data
@@ -67,8 +69,10 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
       <h2>{translate('ui.local_snapshot_heading', id)}</h2>
       {monitor ? <a href={monitor}>{translate('pod.title')}</a> : null}
       {docker ? <a href={docker}>{translate('container_monitor.title')}</a> : null}
+      <button type="button" aria-expanded={deliveries} onClick={() => setDeliveries((open) => !open)}>{translate('delivery.title')}</button>
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
     </div>
+    {deliveries ? <DeliveryPanel connector={target} /> : null}
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>
     <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('ui.local_parent'), translate('ui.status'), translate('ui.local_configured_capacity'), translate('ui.local_utilization')]}
       rows={resources.slice(page * size, (page + 1) * size).map((item) => ({
