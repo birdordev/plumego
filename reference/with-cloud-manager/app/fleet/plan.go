@@ -50,6 +50,7 @@ type Plan struct {
 }
 
 type Node struct {
+	Rack              string `json:"rack,omitempty"`
 	Name              string `json:"name"`
 	Role              string `json:"role"`
 	Address           string `json:"address"`
@@ -130,7 +131,7 @@ func (p Plan) Validate() error {
 			role = "server"
 		}
 		address, err := netip.ParseAddr(node.Address)
-		if !labelPattern.MatchString(node.Name) || node.Role != role || node.OwnershipRevision < 1 ||
+		if !labelPattern.MatchString(node.Name) || (node.Rack != "" && !labelPattern.MatchString(node.Rack)) || node.Role != role || node.OwnershipRevision < 1 ||
 			!models.ValidRequestSegment(node.Account) || !redfish.ValidUUID(node.SystemID) ||
 			node.SystemID != strings.ToLower(node.SystemID) || err != nil || !address.Is4() ||
 			!address.IsGlobalUnicast() || pods.Contains(address) || services.Contains(address) ||

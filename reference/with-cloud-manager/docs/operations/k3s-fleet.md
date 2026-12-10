@@ -117,3 +117,9 @@ k3s-fleet restore -plan fleet.json -backup-dir /protected/backups/site-20261210 
 退役检查其他节点与 etcd 就绪、原硬件确实关机、当前驱逐回执、对象 UID 及资源版本。Server 退役还要从幸存 Server 读取 etcd，确认两名投票成员的地址。幸存 Server 须安装 `/usr/local/bin/etcdctl`。当 etcd 成员尚未收敛时保留待复核结果，经只读重查确认后再接入替换机。恢复第三个 Server 时把任一健康的幸存 Server 放在更新计划的首位，以现有集群的 HTTPS 注册地址执行新节点 `join`。Agent 按新硬件 UUID 与资产归属更新计划后重新加入。扩容与替换结束后刷新台账和核对新的集群清单。
 
 计划带有工作负载验收配置时，滚动升级在写入前和节点恢复 Ready 后均核验 Service 和 Ingress 探针。探针 Client 必须运行在维护目标之外。业务探针失败会保留暂停调度状态。
+
+### 云管机房工作台
+
+按本地连接器登记流程创建一个专用于机房观测的 viewer 服务主体和连接器。它与集群内的 Pod 连接器分别上报，避免互相覆盖。计划中可为每台机器填写 `rack`。在站点执行器周期运行 `k3s-fleet publish -plan FILE -approve SHA256 -known-hosts FILE -fleet-connector ID -connector-token FILE`，由该项目的 Redfish 盘点和站点实测生成一份整批快照。
+
+打开「本地资源」并查看该连接器，按机架检查 BMC 电源、硬件健康、主机、k3s 服务、Kubernetes 节点与 etcd 状态，并查看最近八条状态变化。可从资产、Pod 监控、项目告警和操作记录继续排查。磁盘、网络和近期诊断计数显示在同一列表，完整时序仍由 Prometheus 保留。Redfish 数据过期或无权读取时，工作台标记为未知，并保留连接器自己的观测时间。

@@ -51,6 +51,7 @@ type Report struct {
 }
 
 type Resource struct {
+	Fleet       *FleetSample `json:"fleet,omitempty"`
 	Utilization *Utilization `json:"utilization,omitempty"`
 	ID          string       `json:"id"`
 	Parent      string       `json:"parent,omitempty"`
@@ -76,9 +77,13 @@ func (report Report) valid() bool {
 		return false
 	}
 	parents := make(map[string]string, len(resources))
+	fleets := make(map[string]struct{})
 	for _, item := range resources {
 		if !item.valid() {
 			return false
+		}
+		if item.Kind == FleetKind {
+			fleets[item.ID] = struct{}{}
 		}
 		if _, exists := parents[item.ID]; exists {
 			return false
@@ -86,6 +91,11 @@ func (report Report) valid() bool {
 		parents[item.ID] = item.Parent
 	}
 	for _, item := range resources {
+		if item.Kind == FleetNodeKind {
+			if _, ok := fleets[item.Parent]; !ok {
+				return false
+			}
+		}
 		id := item.Parent
 		for steps := 0; id != ""; steps++ {
 			parent, exists := parents[id]
@@ -102,6 +112,10 @@ func (item Resource) valid() bool {
 	nameOK := validLabel.MatchString(item.Name)
 	runtimeOK := item.Runtime == "" || validLabel.MatchString(item.Runtime)
 	switch item.Kind {
+	case FleetKind, FleetNodeKind:
+		if item.Fleet == nil || !item.Fleet.valid(item.Kind) || (item.Kind == FleetKind && item.Parent != "") {
+			return false
+		}
 	case "colima-profile", "lima-vm", "linux-host", "docker-engine", "compose-project", "compose-service", "container", "network", "volume":
 	case "kubernetes-cluster", "kubernetes-node":
 		nameOK = provider.ValidWorkloadName(item.Name)
@@ -109,6 +123,9 @@ func (item Resource) valid() bool {
 	case "kubernetes-namespace", "kubernetes-workload":
 		nameOK = provider.ValidWorkloadName(item.Name)
 	default:
+		return false
+	}
+	if item.Fleet != nil && item.Kind != FleetKind && item.Kind != FleetNodeKind {
 		return false
 	}
 	switch item.State {

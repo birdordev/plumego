@@ -4,7 +4,8 @@ import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { translate } from '@/shared/i18n/runtime'
 import { readConnectors } from './api'
-import { connectorStates, dateText, SnapshotPanel } from './SnapshotPanel'
+import { connectorStates, SnapshotPanel } from './SnapshotPanel'
+import { dateText } from './format'
 
 export default function LocalRuntimePage({ base }: { base: string }) {
   return <ConnectorWorkspace key={base} base={base + '/local-connectors'} />

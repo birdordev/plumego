@@ -26,7 +26,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: k3s-fleet plan|preflight|pxe|install-spec|install-confirm|hosts|join|verify|capacity|accept|enroll|observe|backup|upgrade-plan|upgrade|restore-plan|restore|retire-plan|retire -plan FILE")
+		return errors.New("usage: k3s-fleet plan|preflight|pxe|install-spec|install-confirm|hosts|join|verify|capacity|accept|enroll|observe|publish|backup|upgrade-plan|upgrade|restore-plan|restore|retire-plan|retire -plan FILE")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	manifest := flags.String("plan", "", "fleet plan JSON")
@@ -39,6 +39,7 @@ func run(ctx context.Context, args []string) error {
 	binary := flags.String("binary", "", "approved Linux k3s artifact")
 	serverToken := flags.String("server-token", "", "owner-only server token file")
 	agentToken := flags.String("agent-token", "", "owner-only agent token file")
+	connectorID := flags.String("fleet-connector", "", "dedicated fleet observation connector ID")
 	connectorToken := flags.String("connector-token", "", "owner-only project connector token file")
 	maintenance := maintenanceOptions(flags)
 	if err := flags.Parse(args[1:]); err != nil {
@@ -86,7 +87,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.Join(out.Encode(result), err)
 	case "upgrade-plan", "restore-plan", "retire-plan":
 		return maintenance.run(ctx, args[0], fleet.Station{Plan: plan}, out, hash, *approval, *selection, *binary, *serverToken)
-	case "hosts", "verify", "join", "enroll", "accept", "capacity", "observe", "backup", "upgrade", "restore", "retire":
+	case "hosts", "verify", "join", "enroll", "accept", "capacity", "observe", "publish", "backup", "upgrade", "restore", "retire":
 		ssh, err := fleet.NewSSH(plan.SSHUser, *knownHosts)
 		if err != nil {
 			return err
@@ -95,6 +96,12 @@ func run(ctx context.Context, args []string) error {
 		switch args[0] {
 		case "backup", "upgrade", "restore", "retire":
 			return maintenance.run(ctx, args[0], station, out, hash, *approval, *selection, *binary, *serverToken)
+		case "publish":
+			if *approval != hash {
+				return errors.New("approved plan digest mismatch")
+			}
+			saved, err := station.PublishObservation(ctx, os.Getenv("CLOUD_MANAGER_API_URL"), *connectorToken, *connectorID)
+			return errors.Join(out.Encode(saved), err)
 		case "observe":
 			if *format != "prometheus" && *format != "json" {
 				return errors.New("observation output must be json or prometheus")

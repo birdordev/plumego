@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -264,6 +265,28 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 	}
 
 	send("DELETE", target, "viewer", "", 403, nil)
+	const fleetTemplate = `{"sequence":4,"resources":[
+	{"id":"fleet:lab","kind":"k3s-fleet","name":"lab","state":"running","fleet":{"observed_at":"2026-01-01T00:00:00Z","api_ready":true}},
+	{"id":"fleet:lab:node-a","parent":"fleet:lab","kind":"k3s-fleet-node","name":"node-a","state":"running",
+	"fleet":{"observed_at":"2026-01-01T00:00:00Z","role":"agent","system_uuid":"abcd1234-ab01-412a-9f9f-000000000120",
+	"rack":"rack-1","power":"on","hardware":"ok","host":"reachable","node":"ready","service":"active",
+	"metrics":{"network_receive_drops_total":7},"timeline":[{"at":"2026-01-01T00:00:00Z","layer":"node","state":"ready"}]}}]}`
+	var beforeFleet localruntime.Connector
+	send("GET", observation, "agent", "", 200, &beforeFleet)
+	fleetSeq := beforeFleet.Sequence + 1
+	fleetReport := strings.Replace(fleetTemplate, `"sequence":4`, `"sequence":`+strconv.FormatInt(fleetSeq, 10), 1)
+	send("PUT", observation, "agent", strings.ReplaceAll(fleetReport, "network_receive_drops_total", "arbitrary"), 400, nil)
+	fleetReceipt := send("PUT", observation, "agent", fleetReport, 200, nil)
+	if replay := send("PUT", observation, "agent", fleetReport, 200, nil); replay != fleetReceipt {
+		t.Fatal("fleet observation retry changed the receipt")
+	}
+	var fleetSnapshot localruntime.Snapshot
+	send("GET", target, "viewer", "", 200, &fleetSnapshot)
+	if fleetSnapshot.Sequence != fleetSeq || len(fleetSnapshot.Resources) != 2 || fleetSnapshot.Resources[1].Fleet == nil ||
+		fleetSnapshot.Resources[1].Fleet.Rack != "rack-1" || len(fleetSnapshot.Resources[1].Fleet.Timeline) != 1 {
+		t.Fatalf("fleet observation was not recoverable: %+v", fleetSnapshot)
+	}
+	send("GET", "/v1/tenants/tenant/projects/other/local-connectors/mac", "admin", "", 404, nil)
 	send("DELETE", target, "admin", "", 200, nil)
 	send("DELETE", target, "admin", "", 200, nil)
 	send("PUT", observation, "agent", `{"sequence":4,"resources":[]}`, 403, nil)

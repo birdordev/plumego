@@ -26,13 +26,15 @@ type FleetObservation struct {
 }
 
 type NodeObservation struct {
-	Name      string            `json:"name"`
-	Role      string            `json:"role"`
-	Reachable bool              `json:"reachable"`
-	Condition string            `json:"condition"`
-	EtcdReady *bool             `json:"etcd_ready,omitempty"`
-	Service   string            `json:"service,omitempty"`
-	Metrics   map[string]uint64 `json:"metrics,omitempty"`
+	UID         string            `json:"uid,omitempty"`
+	Allocatable ResourceAmount    `json:"allocatable"`
+	Name        string            `json:"name"`
+	Role        string            `json:"role"`
+	Reachable   bool              `json:"reachable"`
+	Condition   string            `json:"condition"`
+	EtcdReady   *bool             `json:"etcd_ready,omitempty"`
+	Service     string            `json:"service,omitempty"`
+	Metrics     map[string]uint64 `json:"metrics,omitempty"`
 }
 
 var observationFields = map[string][]string{
@@ -45,6 +47,7 @@ var observationFields = map[string][]string{
 	"net":           {"network_receive_bytes_total", "network_transmit_bytes_total", "network_receive_drops_total", "network_transmit_drops_total"},
 	"diagnostic":    {"tls_warning_recent", "disk_warning_recent", "etcd_warning_recent", "timeout_warning_recent"},
 	"cert":          {"certificate_not_after_seconds"},
+	"etcd_fsync":    {"etcd_wal_fsync_average_microseconds"},
 }
 
 func (s Station) Observe(ctx context.Context) FleetObservation {
@@ -87,6 +90,8 @@ func (s Station) Observe(ctx context.Context) FleetObservation {
 func (s Station) observeNode(ctx context.Context, node Node, remoteNode ClusterNode) NodeObservation {
 	result := NodeObservation{Name: node.Name, Role: node.Role, Condition: "unknown"}
 	if remoteNode.matches(node) {
+		result.UID = remoteNode.Metadata.UID
+		result.Allocatable = amounts(remoteNode.Status.Allocatable)
 		result.Condition = "not_ready"
 		if remoteNode.Ready() {
 			result.Condition = "ready"

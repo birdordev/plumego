@@ -5,6 +5,8 @@ import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
 import { sessionSnapshot } from '@/features/session/store'
+import { FleetPanel } from './FleetPanel'
+import { dateText } from './format'
 import { readSnapshot, type Connector, type LocalResource } from './api'
 
 export const connectorStates: Record<Connector['status'], string> = {
@@ -17,6 +19,8 @@ export const connectorStates: Record<Connector['status'], string> = {
 const kinds: Record<LocalResource['kind'], string> = {
   'colima-profile': translate('ui.local_colima_profile'),
   'lima-vm': translate('ui.local_lima_vm'),
+  'k3s-fleet': translate('fleet.kind'),
+  'k3s-fleet-node': translate('fleet.node'),
   'linux-host': translate('ui.local_linux_host'),
   'docker-engine': translate('ui.local_docker_engine'),
   'compose-project': translate('ui.local_compose_project'),
@@ -37,12 +41,7 @@ const states: Record<LocalResource['state'], string> = {
   unknown: translate('ui.unknown'),
 }
 
-const dateFormat = new Intl.DateTimeFormat(consoleLocale, { dateStyle: 'medium', timeStyle: 'short' })
 const numberFormat = new Intl.NumberFormat(consoleLocale, { maximumFractionDigits: 1 })
-
-export function dateText(value?: string) {
-  return value ? dateFormat.format(new Date(value)) : translate('ui.unknown')
-}
 
 export function SnapshotPanel({ target, close }: { target: string; close: () => void }) {
   const result = useResourceRead(target, readSnapshot)
@@ -50,6 +49,13 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { resources, observed_at, id } = result.data
+  const fleet = resources.find((item) => item.kind === 'k3s-fleet')
+
+  if (fleet?.fleet) return <section>
+    <button type="button" onClick={close}>{translate('ui.close_details')}</button>
+    <FleetPanel fleet={{ ...fleet, fleet: fleet.fleet }} connected={result.data.status === 'online'}
+      members={resources.filter((item) => item.kind === 'k3s-fleet-node' && item.parent === fleet.id)} />
+  </section>
   const project = sessionSnapshot()?.project.id
   const monitor = project && resources.some((resource) => resource.kind === 'kubernetes-cluster') ?
     workspaceHref(project, 'pod-monitor', new URLSearchParams({ connector: id }).toString()) : undefined
