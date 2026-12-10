@@ -89,16 +89,27 @@ site-delivery cache-stage-restore -cache "$cache_profile" -destination "$new_cac
 
 恢复在独立目录校验制品并生成 `dump.rdb`，已有目录会被拒绝。将文件交给使用相同镜像摘要的独立实例，核对键数、类型、TTL 和业务键值，再由操作员切换客户端。实例启动时应只加载本次 RDB，目标数据目录须独立并且没有旧 AOF。当前命令准备恢复制品，启动及切流由站点执行。AOF 回放及集群分片备份另行处置。
 
+## ClickHouse 原生全量快照
+
+`clickhouse-backup` 对单台 ClickHouse 的业务数据库或指定表调用原生 `BACKUP`。私有 profile 包含 `name`、`database`、可选 `table`、`engine_id`、`engine_socket`、`docker_binary`、`container_id`、固定镜像 `image`、`backup_path`、`repository` 和 `backup_id`。`backup_path` 是容器内 ClickHouse 允许写入的专用备份目录，留足本地暂存空间。可选 `client_config` 指向容器中已挂载的私有客户端配置。多表业务应在备份窗口暂停跨表写入，以取得一致的应用恢复点。
+
+```sh
+site-delivery clickhouse-backup -clickhouse "$clickhouse_profile"
+site-delivery clickhouse-stage-restore -clickhouse "$clickhouse_profile" -destination "$new_clickhouse_directory"
+```
+
+在独立目标上把校验后生成的 `backup.zip` 放入 ClickHouse 允许读取的备份目录，再执行对应的 `RESTORE DATABASE … AS …` 或 `RESTORE TABLE … AS …`。用业务查询核对记录、表结构与分区。当前命令生成全量制品并准备本地恢复，使用原生命令加载恢复数据。增量依赖和集群分片仍需独立流程。
+
 ## 站外仓库和每日备份
 
-`snapshot-upload` 与 `snapshot-fetch` 处理流式网站、MySQL、PostgreSQL、Redis 和 Valkey 制品。准备仅执行账号可读的 rclone 配置，配置一个 `crypt` remote 及其对应的 S3、SFTP 或 WebDAV 后端。生产环境应校验 HTTPS 证书或固定 SFTP 主机公钥。传输 profile 填写 `repository`、`backup_id`、`rclone`、`config`、`remote`、`backend` 和项目独占的 `prefix`。上传先写加密载荷并回读核对，再发布清单。取回时指定成功回执中的 `manifest_sha256`，校验清单和载荷后再提交本地快照。
+`snapshot-upload` 与 `snapshot-fetch` 处理流式网站、MySQL、PostgreSQL、ClickHouse、Redis 和 Valkey 制品。准备仅执行账号可读的 rclone 配置，配置一个 `crypt` remote 及其对应的 S3、SFTP 或 WebDAV 后端。生产环境应校验 HTTPS 证书或固定 SFTP 主机公钥。传输 profile 填写 `repository`、`backup_id`、`rclone`、`config`、`remote`、`backend` 和项目独占的 `prefix`。上传先写加密载荷并回读核对，再发布清单。取回时指定成功回执中的 `manifest_sha256`，校验清单和载荷后再提交本地快照。
 
 ```sh
 site-delivery snapshot-upload -snapshot-transfer "$transfer"
 site-delivery snapshot-fetch -snapshot-transfer "$recovery_transfer" -manifest-sha256 "$digest"
 ```
 
-`protection-tick` 每日计划包含 `name`、IANA `timezone`、`at`（24 小时制 `HH:MM`）、`missed`（`latest` 或 `skip`）、`source`（`website-files`、`mysql`、`postgresql`、`redis` 或 `valkey`）和 `source_profile`。配置 `transfer_profile` 可在本地制品完成后加密上传。由站点定时器每五分钟串行触发，`skip` 只在计划时间后五分钟内运行，`latest` 可补最近一次计划。每天生成一个稳定的快照 ID，重复执行复用同日制品和已经确认的远端回执。
+`protection-tick` 每日计划包含 `name`、IANA `timezone`、`at`（24 小时制 `HH:MM`）、`missed`（`latest` 或 `skip`）、`source`（`website-files`、`mysql`、`postgresql`、`clickhouse`、`redis` 或 `valkey`）和 `source_profile`。配置 `transfer_profile` 可在本地制品完成后加密上传。由站点定时器每五分钟串行触发，`skip` 只在计划时间后五分钟内运行，`latest` 可补最近一次计划。每天生成一个稳定的快照 ID，重复执行复用同日制品和已经确认的远端回执。
 
 ```sh
 site-delivery protection-tick -schedule "$protection_schedule"

@@ -59,7 +59,7 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (Protect
 		return ProtectionTick{}, err
 	}
 	switch spec.Source {
-	case "website-files", "mysql", "postgresql", "redis", "valkey":
+	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse":
 	default:
 		return ProtectionTick{}, errors.New("unsupported scheduled backup source")
 	}
@@ -111,6 +111,14 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (Protect
 }
 
 func (s ProtectionSchedule) snapshotSource(id string) (func(context.Context) (SnapshotManifest, error), string, string, error) {
+	if s.Source == "clickhouse" {
+		profile, err := loadClickHouseSnapshot(s.SourceProfile)
+		if err != nil || !profile.validSource() {
+			return nil, "", "", errClickHouseProfile
+		}
+		profile.BackupID = id
+		return profile.backup, profile.Repository, profile.Name, nil
+	}
 	if s.Source == "redis" || s.Source == "valkey" {
 		profile, err := loadCacheSnapshot(s.SourceProfile)
 		if err != nil || profile.Engine != s.Source || !profile.validSource() {

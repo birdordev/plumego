@@ -2,29 +2,20 @@ package delivery
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 )
 
 type CacheSnapshotProfile struct {
-	Name         string `json:"name"`
-	Engine       string `json:"engine"`
-	EngineID     string `json:"engine_id"`
-	EngineSocket string `json:"engine_socket"`
-	DockerBinary string `json:"docker_binary"`
-	ContainerID  string `json:"container_id"`
-	Image        string `json:"image"`
-	Username     string `json:"username,omitempty"`
-	AuthFile     string `json:"auth_file,omitempty"`
-	Repository   string `json:"repository"`
-	BackupID     string `json:"backup_id"`
+	Name   string `json:"name"`
+	Engine string `json:"engine"`
+	snapshotContainer
+	Username   string `json:"username,omitempty"`
+	AuthFile   string `json:"auth_file,omitempty"`
+	Repository string `json:"repository"`
+	BackupID   string `json:"backup_id"`
 }
 
 var errCacheProfile = errors.New("invalid cache snapshot profile")
@@ -42,37 +33,9 @@ func loadCacheSnapshot(path string) (CacheSnapshotProfile, error) {
 }
 
 func (p CacheSnapshotProfile) validSource() bool {
-	return identifier(p.EngineID) && safeAbsolute(p.EngineSocket) && safeAbsolute(p.DockerBinary) &&
-		containerIDPattern.MatchString(p.ContainerID) &&
+	return p.snapshotContainer.valid() &&
 		(p.AuthFile == "" || safeAbsolute(p.AuthFile)) &&
 		(p.Username == "" || (identifier(p.Username) && p.AuthFile != ""))
-}
-
-func (p CacheSnapshotProfile) docker(ctx context.Context, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, p.DockerBinary, append([]string{"--host", "unix://" + p.EngineSocket}, args...)...)
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C"}
-	return cmd
-}
-
-func (p CacheSnapshotProfile) incarnation(ctx context.Context) (string, error) {
-	engine, err := p.docker(ctx, "info", "--format", "{{.ID}}").Output()
-	if err != nil || strings.TrimSpace(string(engine)) != p.EngineID {
-		return "", errors.New("cache snapshot engine identity does not match")
-	}
-	doc, err := p.docker(ctx, "inspect", "--type=container", p.ContainerID).Output()
-	var state []struct {
-		ID     string
-		Config struct{ Image string }
-		State  struct {
-			Running   bool
-			StartedAt string
-		}
-	}
-	if err != nil || len(doc) > 128<<10 || json.Unmarshal(doc, &state) != nil || len(state) != 1 ||
-		state[0].ID != p.ContainerID || !state[0].State.Running || state[0].Config.Image != p.Image || state[0].State.StartedAt == "" {
-		return "", errors.New("cache snapshot source container does not match")
-	}
-	return state[0].State.StartedAt, nil
 }
 
 func (p CacheSnapshotProfile) cli(ctx context.Context, args ...string) *exec.Cmd {
@@ -185,39 +148,7 @@ func StageCacheRestore(ctx context.Context, profile, destination string) (Snapsh
 	if err != nil {
 		return SnapshotManifest{}, err
 	}
-	parent := filepath.Dir(destination)
-	if !safeAbsolute(destination) || privateDirectory(parent) != nil ||
-		!namePattern.MatchString(filepath.Base(destination)) || !disjointSnapshotLocations(destination, p.Repository) {
-		return SnapshotManifest{}, errors.New("restore requires a new protected cache directory")
-	}
-	meta, src, err := openSnapshot(p.Repository, p.BackupID)
-	if err != nil {
-		return SnapshotManifest{}, err
-	}
-	defer func() { _ = src.Close() }()
-	if meta.Engine != p.Engine || meta.Source != p.Name || meta.Image != p.Image {
-		return SnapshotManifest{}, errors.New("cache snapshot does not match recovery profile")
-	}
-	stage, err := os.MkdirTemp(parent, ".cache-restore-")
-	if err != nil {
-		return SnapshotManifest{}, err
-	}
-	defer func() { _ = os.RemoveAll(stage) }()
-	file, err := os.OpenFile(filepath.Join(stage, "dump.rdb"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return SnapshotManifest{}, err
-	}
-	hash := sha256.New()
-	checked := &snapshotWriter{ctx: ctx, dst: io.MultiWriter(file, hash)}
-	n, err := copyCacheRDB(checked, io.LimitReader(src, meta.Bytes+1))
-	if closeErr := errors.Join(file.Sync(), file.Close()); closeErr != nil {
-		return SnapshotManifest{}, closeErr
-	}
-	if err != nil || n != meta.Bytes || hex.EncodeToString(hash.Sum(nil)) != meta.SHA256 {
-		return SnapshotManifest{}, errors.New("cache snapshot checksum mismatch")
-	}
-	if err := publishSnapshotDirectory(stage, destination); err != nil {
-		return SnapshotManifest{}, err
-	}
-	return meta, nil
+	return stageDatabaseArchive(ctx, p.Repository, p.BackupID, destination, "dump.rdb", func(meta SnapshotManifest) bool {
+		return meta.Engine == p.Engine && meta.Source == p.Name && meta.Image == p.Image
+	})
 }
