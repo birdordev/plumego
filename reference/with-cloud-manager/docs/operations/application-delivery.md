@@ -155,6 +155,18 @@ site-delivery files-publish-plan -files "$files_profile" -id "$operation"
 
 把文件配置加入连接器的 `file_profiles`。操作只提交绑定目标和内容摘要的计划，文件正文保留在站点。
 
+## 站点文件工作区命令
+
+将现有私有站点目录写入只含 `root` 的私有工作区配置。文件工作区在站点执行账号下运行，支持目录分页、建立子目录、UTF-8 文本读取、基于内容摘要的原子编辑、文件移入回收站和恢复到原位置。单次编辑最多 1 MiB，需先通过读取取得当前摘要。旧版本以私有文件保存在同一目录。回收恢复保留原始副本，目标已存在时拒绝覆盖。工作区与外部部署工具应串行写入同一站点目录。
+
+```sh
+site-delivery workspace-list -workspace "$workspace" -path .
+site-delivery workspace-read -workspace "$workspace" -path index.html
+site-delivery workspace-edit -workspace "$workspace" -path index.html -revision "$digest" -edit-source "$edited"
+site-delivery workspace-trash -workspace "$workspace" -path index.html
+site-delivery workspace-restore -workspace "$workspace" -path "$trash_id"
+```
+
 ## HTTPS 证书检查
 
 Caddy 管理签发及续期。在站点定期运行 `site-delivery gateway-check -gateway "$gateway" -minimum-cert-validity 168h`。检查按站点返回证书到期时间、TLS 和 HTTP 状态，证书临期、握手失败或站点探针失败导致非零退出。可将退出状态交给现有告警系统。私有 CA 与公网入口分别按部署环境配置验证链。

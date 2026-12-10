@@ -1,0 +1,144 @@
+package delivery
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+)
+
+const workspaceTrash = ".site-trash"
+const maxTrashFileBytes = 1 << 30
+
+type WorkspaceTrashReceipt struct {
+	ID    string `json:"id"`
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+}
+
+func TrashWorkspaceFile(profile, relative string) (WorkspaceTrashReceipt, error) {
+	if !workspacePath(relative) {
+		return WorkspaceTrashReceipt{}, errSiteFiles
+	}
+	root, err := openWorkspace(profile)
+	if err != nil {
+		return WorkspaceTrashReceipt{}, err
+	}
+	defer func() { _ = root.Close() }()
+	dir, err := openFileDestination(root, relative)
+	if err != nil {
+		return WorkspaceTrashReceipt{}, err
+	}
+	defer func() { _ = dir.Close() }()
+	name := filepath.Base(relative)
+	source, err := dir.Lstat(name)
+	if err != nil || !source.Mode().IsRegular() || source.Size() > maxTrashFileBytes {
+		return WorkspaceTrashReceipt{}, errSiteFiles
+	}
+	if err := root.Mkdir(workspaceTrash, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return WorkspaceTrashReceipt{}, err
+	}
+	trash, err := openFileDestination(root, workspaceTrash+"/entry")
+	if err != nil {
+		return WorkspaceTrashReceipt{}, err
+	}
+	defer func() { _ = trash.Close() }()
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return WorkspaceTrashReceipt{}, err
+	}
+	receipt := WorkspaceTrashReceipt{ID: hex.EncodeToString(nonce[:]), Path: relative, Bytes: source.Size()}
+	entry := filepath.Join(workspaceTrash, receipt.ID)
+	if err := trash.Mkdir(receipt.ID, 0700); err != nil {
+		return WorkspaceTrashReceipt{}, err
+	}
+	raw, err := json.Marshal(receipt)
+	if err != nil {
+		return WorkspaceTrashReceipt{}, err
+	}
+	if err := publishSiteContent(trash, filepath.Join(receipt.ID, "receipt.json"), raw); err != nil {
+		return WorkspaceTrashReceipt{}, err
+	}
+	check, err := dir.Lstat(name)
+	if err != nil || !os.SameFile(source, check) {
+		return WorkspaceTrashReceipt{}, errSiteFiles
+	}
+	if err := root.Rename(filepath.FromSlash(relative), filepath.Join(entry, "payload")); err != nil {
+		return WorkspaceTrashReceipt{}, err
+	}
+	return receipt, nil
+}
+
+func RestoreWorkspaceTrash(profile, id string) (WorkspaceTrashReceipt, error) {
+	idBytes, err := hex.DecodeString(id)
+	if err != nil || len(idBytes) != 16 || hex.EncodeToString(idBytes) != id {
+		return WorkspaceTrashReceipt{}, errSiteFiles
+	}
+	root, err := openWorkspace(profile)
+	if err != nil {
+		return WorkspaceTrashReceipt{}, err
+	}
+	defer func() { _ = root.Close() }()
+	entry := filepath.Join(workspaceTrash, id)
+	dir, err := openFileDestination(root, filepath.ToSlash(entry)+"/payload")
+	if err != nil {
+		return WorkspaceTrashReceipt{}, err
+	}
+	defer func() { _ = dir.Close() }()
+	raw, err := readSiteDestination(dir, "receipt.json")
+	var receipt WorkspaceTrashReceipt
+	if err != nil || json.Unmarshal(raw, &receipt) != nil || receipt.ID != id || !workspacePath(receipt.Path) {
+		return WorkspaceTrashReceipt{}, errSiteFiles
+	}
+	target, err := openFileDestination(root, receipt.Path)
+	if err != nil {
+		return WorkspaceTrashReceipt{}, err
+	}
+	defer func() { _ = target.Close() }()
+	payload, err := dir.Lstat("payload")
+	if err != nil || !payload.Mode().IsRegular() || payload.Size() != receipt.Bytes {
+		return WorkspaceTrashReceipt{}, errSiteFiles
+	}
+	if err := copyTrashPayload(dir, target, id, filepath.Base(receipt.Path), payload); err != nil {
+		return WorkspaceTrashReceipt{}, err
+	}
+	// Retain the trash copy until explicitly pruned; a lost response remains recoverable.
+	return receipt, nil
+}
+
+func copyTrashPayload(from, target *os.Root, id, name string, expected os.FileInfo) error {
+	source, err := from.Open("payload")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = source.Close() }()
+	actual, err := source.Stat()
+	if err != nil || !os.SameFile(expected, actual) {
+		return errSiteFiles
+	}
+	staged := ".restore-" + id
+	dst, err := target.OpenFile(staged, os.O_CREATE|os.O_EXCL|os.O_WRONLY, expected.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = target.Remove(staged) }()
+	_, copyErr := io.CopyN(dst, source, expected.Size())
+	if err := errors.Join(copyErr, dst.Sync(), dst.Close()); err != nil {
+		return err
+	}
+	check, err := source.Stat()
+	if err != nil || check.Size() != expected.Size() || !check.ModTime().Equal(expected.ModTime()) {
+		return errSiteFiles
+	}
+	if err := target.Link(staged, name); err != nil {
+		return err
+	}
+	directory, err := target.Open(".")
+	if err != nil {
+		return err
+	}
+	return errors.Join(directory.Sync(), directory.Close())
+}

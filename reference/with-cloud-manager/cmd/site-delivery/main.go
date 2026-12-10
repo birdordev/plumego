@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|service-host-id|service-status|service-plan|files-list|files-publish-plan|website-backup|website-restore|snapshot-upload|snapshot-fetch")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|website-backup|website-restore|snapshot-upload|snapshot-fetch")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -45,6 +45,11 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	manifestSHA := options.String("manifest-sha256", "", "verified remote manifest fingerprint")
 	websiteBackup := options.String("website-backup-profile", "", "private website backup profile")
 	destination := options.String("destination", "", "new website restore directory")
+	workspace := options.String("workspace", "", "private file workspace profile")
+	relative := options.String("path", ".", "relative workspace path")
+	after := options.String("after", "", "workspace directory cursor")
+	revision := options.String("revision", "", "expected workspace file digest")
+	editSource := options.String("edit-source", "", "prepared private UTF-8 file")
 	files := options.String("files", "", "private site file publication profile")
 	service := options.String("service", "", "private systemd service profile")
 	schedule := options.String("schedule", "", "private site backup schedule")
@@ -68,6 +73,8 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 		return snapshotTransferCommand(ctx, args[0], *snapshotTransfer, *manifestSHA, out)
 	case "website-backup", "website-restore":
 		return websiteBackupCommand(ctx, args[0], *websiteBackup, *destination, out)
+	case "workspace-list", "workspace-read", "workspace-edit", "workspace-mkdir", "workspace-trash", "workspace-restore":
+		return workspaceCommand(ctx, args[0], *workspace, *relative, *after, *revision, *editSource, out)
 	case "files-list", "files-publish-plan":
 		return fileCommand(ctx, args[0], *files, *id, out)
 	case "service-host-id", "service-status", "service-plan":
