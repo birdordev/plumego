@@ -252,15 +252,16 @@ func (s Station) checkPersistentMarker(ctx context.Context, server Node, client,
 	path := proofMount + "/accept-" + probe
 	_, writeErr := s.execProbe(ctx, server, a.Peer, "sh", "-c",
 		`umask 077; set -C; printf '%s' "$1" > "$2"`, "fleet-probe", probe, path)
-	if writeErr != nil {
-		return errors.New("dedicated claim is not writable")
+	var readback []byte
+	var readErr error
+	if writeErr == nil {
+		readback, readErr = s.execProbe(ctx, server, a.Client, "cat", path)
 	}
-	data, readErr := s.execProbe(ctx, server, a.Client, "cat", path)
-	_, cleanupErr := s.execProbe(context.WithoutCancel(ctx), server, a.Peer, "rm", "--", path)
-	if readErr != nil || string(data) != probe || cleanupErr != nil {
+	_, cleanupErr := s.execProbe(context.WithoutCancel(ctx), server, a.Peer, "sh", "-c",
+		`if [ -f "$2" ] && [ "$(cat "$2")" = "$1" ]; then rm -- "$2"; fi`, "fleet-probe", probe, path)
+	if writeErr != nil || readErr != nil || string(readback) != probe || cleanupErr != nil {
 		return errors.New("cross-node PVC write, read or cleanup failed")
 	}
-
 	return nil
 }
 

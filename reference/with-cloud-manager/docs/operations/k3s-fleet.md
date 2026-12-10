@@ -123,3 +123,42 @@ k3s-fleet restore -plan fleet.json -backup-dir /protected/backups/site-20261210 
 按本地连接器登记流程创建一个专用于机房观测的 viewer 服务主体和连接器。它与集群内的 Pod 连接器分别上报，避免互相覆盖。计划中可为每台机器填写 `rack`。在站点执行器周期运行 `k3s-fleet publish -plan FILE -approve SHA256 -known-hosts FILE -fleet-connector ID -connector-token FILE`，由该项目的 Redfish 盘点和站点实测生成一份整批快照。
 
 打开「本地资源」并查看该连接器，按机架检查 BMC 电源、硬件健康、主机、k3s 服务、Kubernetes 节点与 etcd 状态，并查看最近八条状态变化。可从资产、Pod 监控、项目告警和操作记录继续排查。磁盘、网络和近期诊断计数显示在同一列表，完整时序仍由 Prometheus 保留。Redfish 数据过期或无权读取时，工作台标记为未知，并保留连接器自己的观测时间。
+
+### 网络、交付进度和故障见证
+
+可在计划加入 `network`。填写 `management_cidr`、`bmc_cidr`、`pxe_cidr`、`registration_ipv4` 数组和已有路由 `existing_cidrs`。执行 `network-check -plan FILE` 核对网段互斥、各节点管理地址、注册 DNS 解析结果及已标注的控制面机架。配置后，`preflight` 和 `pxe` 同样核对该结果。网络定义仍需与实际交换机、DHCP 和 VIP 配置核对。
+
+`progress -plan FILE -known-hosts FILE` 只读聚合每台机器的 PXE 操作、开机、安装回执和入群状态。操作中心仍负责独立审批。重试时从已提交记录前进；更换目标后必须更新清单和审批摘要。
+
+现场分别在注入前、故障时及恢复后执行 `drill-capture -plan FILE -known-hosts FILE`，将三份输出保存到证据目录。连接器演练额外传 `-fleet-connector ID`。执行 `drill-check -plan FILE -scenario server-loss -nodes NODE -baseline BEFORE.json -failure DURING.json -recovered AFTER.json -max-recovery 5m -max-api-read-ms 3000 -require-20` 生成验收结论。还支持 `agent-loss` 和 `connector-loss`，后者无需传节点。工具检查同一集群、同一批准清单、节点 UID、其他节点健康、固定 API 可用及指定的故障和恢复。如果连接器失联，须确认上次快照保留，恢复后须收到更新的完整快照。报告里的耗时基于离散观测点。负载均衡后端切换、告警送达、控制台 P95、PDB 和 BMC 回执丢失分别归档原始验证材料。
+
+`restore-plan` 与 `restore` 可同时指定 `-probe-namespace`、`-probe-name`、`-probe-key`、`-probe-sha256`。恢复后只读指定 ConfigMap 文本值并核对摘要。结果返回校验状态，应用数据原文留在隔离恢复环境。这项检查与业务 PVC 和数据库的独立数据恢复相配合。
+
+### 滚动重启操作系统
+
+在指定节点完成独立审批和驱逐后，用 `boot-id -plan FILE -nodes NODE -known-hosts FILE` 读取当前启动代次。再运行 `reboot-plan -plan FILE -nodes NODE -node-uid UID -drain-operation ID -backup-dir DIR -boot-id ID`。执行 `reboot` 时提供同样的参数和 `-approve-change SHA256 -known-hosts FILE`。每个主机启动代次只登记一次重启。SSH 在重启期间断开后，按新启动代次、原 Node UID、集群和业务探针重新核验。通过后仍由独立审批恢复调度。
+
+### 定时备份与保留
+
+部署目录 `deploy/k3s-fleet/systemd` 包含每天运行一次的备份定时器、服务和包装脚本。将 CLI 安装为 `/usr/local/bin/k3s-fleet`，包装脚本安装为 `/usr/local/lib/cloud-manager-fleet/backup.sh`，以独立站点执行用户运行。通过 `/etc/cloud-manager/fleet-backup.env` 设置 `FLEET_PLAN`、`FLEET_APPROVED_SHA256`、`FLEET_KNOWN_HOSTS`、`FLEET_BACKUP_SERVER`、`FLEET_BACKUP_ROOT` 和 `FLEET_ESCROW_ROOT`。备份卷应位于集群之外，令牌托管目录应和快照目录隔离。站点按自己的保留和异地复制策略保存快照。验收应包含断连补跑和还原演练。
+
+## 交付与运维逐项复核
+
+| 批次 | 可执行检查 | 现场证据 |
+|---|---|---|
+| 1. 清单与预检 | `plan`、`preflight`、`network-check` | 核对管理网、BMC、PXE、机架和硬件清单与现场一致 |
+| 2. 两条装机入口 | `hosts`、`pxe`、`install-spec`、`install-confirm` | 已装 Linux 的基线和空盘实际安装都需验证 |
+| 3. 分批编排 | 限定批次，使用 `progress` 复核原操作及回执 | 重试同一单机，核对相关 BMC 派发记录 |
+| 4. k3s 引导 | `join`、`verify` | 核对 3 Server、17 Agent 和固定入口 |
+| 5. 纳管与身份 | `enroll`、`publish` | 比较 Redfish UUID、操作系统和 Kubernetes Node UID |
+| 6. 交付验收 | `accept` | 验证跨节点网络、入口、DNS、镜像及专用共享卷 |
+| 7. 机房工作台 | 本地资源中的机房连接器视图 | 核对机架、实体资产和 Pod 入口 |
+| 8. 监控 | `observe`、`publish`、Prometheus | 核对指标新鲜度和真实告警送达 |
+| 9. 跨层诊断 | 最近状态变化、诊断计数、活动告警与操作入口 | 在维护窗口演练告警静默和恢复通知 |
+| 10. 滚动维护 | `upgrade`、`reboot` 和独立恢复调度 | 验证实际跨版本升级及业务探针 |
+| 11. 单机替换、退役与扩容 | `retire`、更新计划后 `join` | 核对旧机隔离、PV 迁移及 etcd 成员收敛 |
+| 12. 容量余量 | `capacity`、`observe` | 让最大工作节点退出，验证业务重新调度 |
+| 13. 凭据执行 | 独立安装器、SSH 主体、镜像及节点运维身份 | 演练轮换、撤权、重启和发出请求后的只读对账 |
+| 14. 恢复 | 定时 `backup`、隔离 `restore` 和摘要读回 | 单独验证生产 PVC、数据库与业务 RPO／RTO |
+| 15. 实机分批验收 | 1 台、3 Server + 2 Agent、20 台分批运行 `progress` 和 `accept` | 记录每批实测时长、失败位置及回退结果 |
+| 16. 故障联验 | `drill-capture`、`drill-check -require-20` | 补齐负载均衡后端切换、BMC 回执丢失、PDB、告警送达及控制台 P95 的实际采样 |

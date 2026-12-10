@@ -1,0 +1,14 @@
+[Unit]
+Description=Export a Cloud Manager k3s fleet etcd snapshot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=cloud-manager-fleet
+UMask=0077
+EnvironmentFile=/etc/cloud-manager/fleet-backup.env
+ExecStart=/bin/sh /usr/local/lib/cloud-manager-fleet/backup.sh
+NoNewPrivileges=yes
+PrivateTmp=yes
+TimeoutStartSec=15min

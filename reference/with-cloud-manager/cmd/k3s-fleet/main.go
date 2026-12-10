@@ -26,7 +26,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: k3s-fleet plan|preflight|pxe|install-spec|install-confirm|hosts|join|verify|capacity|accept|enroll|observe|publish|backup|upgrade-plan|upgrade|restore-plan|restore|retire-plan|retire -plan FILE")
+		return errors.New("usage: k3s-fleet plan|preflight|network-check|pxe|install-spec|install-confirm|hosts|join|verify|capacity|accept|enroll|observe|publish|backup|upgrade-plan|upgrade|restore-plan|restore|retire-plan|retire|progress|drill-capture|drill-check|boot-id|reboot-plan|reboot -plan FILE")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	manifest := flags.String("plan", "", "fleet plan JSON")
@@ -42,6 +42,7 @@ func run(ctx context.Context, args []string) error {
 	connectorID := flags.String("fleet-connector", "", "dedicated fleet observation connector ID")
 	connectorToken := flags.String("connector-token", "", "owner-only project connector token file")
 	maintenance := maintenanceOptions(flags)
+	drills := addDrillFlags(flags)
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -59,6 +60,11 @@ func run(ctx context.Context, args []string) error {
 			Digest string     `json:"sha256"`
 			Plan   fleet.Plan `json:"plan"`
 		}{hash, plan})
+	case "network-check":
+		report, err := fleet.CheckNetwork(ctx, plan)
+		return errors.Join(out.Encode(report), err)
+	case "drill-check":
+		return drills.check(plan, *selection, out)
 	case "install-spec", "install-confirm":
 		if *approval != hash {
 			return errors.New("approved plan digest mismatch")
@@ -85,17 +91,44 @@ func run(ctx context.Context, args []string) error {
 		station := fleet.Station{Plan: plan, Remote: ssh}
 		result, err := station.ConfirmInstallation(ctx, cloud, nodes[0], *deployment, *media)
 		return errors.Join(out.Encode(result), err)
-	case "upgrade-plan", "restore-plan", "retire-plan":
+	case "upgrade-plan", "restore-plan", "retire-plan", "reboot-plan":
 		return maintenance.run(ctx, args[0], fleet.Station{Plan: plan}, out, hash, *approval, *selection, *binary, *serverToken)
-	case "hosts", "verify", "join", "enroll", "accept", "capacity", "observe", "publish", "backup", "upgrade", "restore", "retire":
+	case "hosts", "verify", "join", "enroll", "accept", "capacity", "observe", "publish", "progress", "drill-capture", "boot-id", "backup", "upgrade", "restore", "retire", "reboot":
 		ssh, err := fleet.NewSSH(plan.SSHUser, *knownHosts)
 		if err != nil {
 			return err
 		}
 		station := fleet.Station{Plan: plan, Remote: ssh}
 		switch args[0] {
-		case "backup", "upgrade", "restore", "retire":
+		case "backup", "upgrade", "restore", "retire", "reboot":
 			return maintenance.run(ctx, args[0], station, out, hash, *approval, *selection, *binary, *serverToken)
+		case "boot-id":
+			nodes, err := plan.Select([]string{*selection}, 1)
+			if err != nil {
+				return err
+			}
+			id, err := station.BootID(ctx, nodes[0])
+			if err != nil {
+				return err
+			}
+			return out.Encode(map[string]string{"node": *selection, "boot_id": id})
+		case "progress":
+			cloud, err := configuredCloud(plan)
+			if err != nil {
+				return err
+			}
+			report, err := station.Progress(ctx, cloud)
+			return errors.Join(out.Encode(report), err)
+		case "drill-capture":
+			var cloud fleet.Cloud
+			if *connectorID != "" {
+				cloud, err = configuredCloud(plan)
+				if err != nil {
+					return err
+				}
+			}
+			report, err := station.CaptureDrill(ctx, cloud, *connectorID)
+			return errors.Join(out.Encode(report), err)
 		case "publish":
 			if *approval != hash {
 				return errors.New("approved plan digest mismatch")
@@ -141,6 +174,11 @@ func run(ctx context.Context, args []string) error {
 			report, err := station.Enroll(ctx, cloud, *plan.Enrollment, os.Getenv("CLOUD_MANAGER_API_URL"), *connectorToken)
 			return errors.Join(out.Encode(report), err)
 		}
+		if plan.Network != nil {
+			if _, err := fleet.CheckNetwork(ctx, plan); err != nil {
+				return err
+			}
+		}
 		nodes, err := plan.Select(strings.Split(*selection, ","), 4)
 		if err != nil {
 			return err
@@ -166,6 +204,11 @@ func run(ctx context.Context, args []string) error {
 	case "preflight", "pxe":
 	default:
 		return errors.New("unknown k3s-fleet command")
+	}
+	if plan.Network != nil {
+		if _, err := fleet.CheckNetwork(ctx, plan); err != nil {
+			return err
+		}
 	}
 	cloud, err := configuredCloud(plan)
 	if err != nil {

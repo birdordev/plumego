@@ -108,6 +108,16 @@ etcd-s3: false
 	if uid != b.ClusterUID {
 		t.Fatal("restored namespace UID differs from backup")
 	}
+	recovered := Station{Remote: recoveryLab{isolated}}
+	probe := RecoveryProbe{Namespace: "default", Name: marker, Key: "proof", SHA256: digest([]byte("fleet-recovery-pass"))}
+	if err := recovered.checkRestoredMarker(t.Context(), Node{}, "fixture", probe); err != nil {
+		t.Fatal(err)
+	}
+	probe.SHA256 = digest([]byte("other"))
+	if err := recovered.checkRestoredMarker(t.Context(), Node{}, "fixture", probe); err == nil {
+		t.Fatal("recovery probe accepted an incorrect approved checksum")
+	}
+
 }
 
 func dockerField(t *testing.T, container, field string) string {
@@ -149,4 +159,14 @@ func TestFleetLivePendingPodBlocksMaintenance(t *testing.T) {
 	if err := s.drained(t.Context(), seed, target); err == nil || !strings.Contains(err.Error(), "still has") {
 		t.Fatalf("running or pending real Pod failed to block node maintenance: %v", err)
 	}
+}
+
+type recoveryLab struct{ container string }
+
+func (lab recoveryLab) Run(ctx context.Context, _ Node, script string, args []string, _ io.Reader) ([]byte, error) {
+	if script != recoveryConfigMap || len(args) != 4 {
+		return nil, os.ErrInvalid
+	}
+	return exec.CommandContext(ctx, "docker", "exec", lab.container, "kubectl", "--kubeconfig",
+		"/tmp/fleet-test.kubeconfig", "get", "-n", args[2], "configmap", args[3], "-o", "json").Output()
 }

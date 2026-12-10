@@ -11,8 +11,9 @@ import (
 )
 
 type proofRemote struct {
-	state     string
-	breakRead bool
+	state      string
+	breakRead  bool
+	breakWrite bool
 }
 
 func (r *proofRemote) Run(_ context.Context, _ Node, _ string, args []string, _ io.Reader) ([]byte, error) {
@@ -25,7 +26,14 @@ func (r *proofRemote) Run(_ context.Context, _ Node, _ string, args []string, _ 
 		case "sha256sum":
 			return []byte(digest([]byte("site-ready")) + "  /fleet-proof/ready\n"), nil
 		case "sh":
-			r.state = args[i+4]
+			if strings.Contains(args[i+2], "set -C") {
+				r.state = args[i+4]
+				if r.breakWrite {
+					return nil, errors.New("simulated lost response after write")
+				}
+			} else if r.cleanPath(args[i+5]) && args[i+4] == r.state {
+				r.state = ""
+			}
 			return nil, nil
 		case "cat":
 			if r.cleanPath(args[i+1]) && !r.breakRead {
@@ -57,8 +65,8 @@ func TestFleetAcceptancePersistentProbe(t *testing.T) {
 	if err := p.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	for _, shouldFail := range []bool{false, true} {
-		remote := &proofRemote{breakRead: shouldFail}
+	for _, remote := range []*proofRemote{{}, {breakRead: true}, {breakWrite: true}} {
+		shouldFail := remote.breakRead || remote.breakWrite
 		s := Station{Plan: p, Remote: remote}
 		pod := checkPod{}
 		const manifest = `{"spec":{"volumes":[{"name":"proof","persistentVolumeClaim":{"claimName":"proof-claim"}}],

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -28,15 +29,32 @@ test "$(cat /var/lib/cloud-manager-k3s-recovery/owner)" = "$2"
 exec /var/lib/cloud-manager-k3s-recovery/kubectl --kubeconfig /var/lib/cloud-manager-k3s-recovery/kubeconfig "--request-timeout=15s" get namespace kube-system -o jsonpath='{.metadata.uid}'
 `
 
+const recoveryConfigMap = `set -eu
+test "$(tr A-F a-f </sys/class/dmi/id/product_uuid)" = "$1"
+test "$(cat /var/lib/cloud-manager-k3s-recovery/owner)" = "$2"
+exec /var/lib/cloud-manager-k3s-recovery/kubectl --kubeconfig /var/lib/cloud-manager-k3s-recovery/kubeconfig "--request-timeout=15s" get -n "$3" configmap "$4" -o json
+`
+
+var configMapKey = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
+type RecoveryProbe struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Key       string `json:"key"`
+	SHA256    string `json:"sha256"`
+}
+
 type Recovery struct {
-	PlanSHA256     string  `json:"plan_sha256"`
-	SnapshotSHA256 string  `json:"snapshot_sha256"`
-	Address        string  `json:"address"`
-	SystemID       string  `json:"system_id"`
-	Binary         Release `json:"binary"`
+	Probe          *RecoveryProbe `json:"probe,omitempty"`
+	PlanSHA256     string         `json:"plan_sha256"`
+	SnapshotSHA256 string         `json:"snapshot_sha256"`
+	Address        string         `json:"address"`
+	SystemID       string         `json:"system_id"`
+	Binary         Release        `json:"binary"`
 }
 
 type Restoration struct {
+	ProbeVerified       bool       `json:"probe_verified"`
 	Target              string     `json:"target"`
 	SourceUID           string     `json:"source_uid"`
 	SnapshotSHA256      string     `json:"snapshot_sha256"`
@@ -52,6 +70,10 @@ func (r Recovery) Digest() string {
 }
 
 func (r Recovery) Validate(p Plan, b Backup) error {
+	if probe := r.Probe; probe != nil && (!labelPattern.MatchString(probe.Namespace) || !labelPattern.MatchString(probe.Name) ||
+		!configMapKey.MatchString(probe.Key) || !shaPattern.MatchString(probe.SHA256)) {
+		return errors.New("invalid recovery readback probe")
+	}
 	ip, err := netip.ParseAddr(r.Address)
 	pods, _ := netip.ParsePrefix(p.PodCIDR)
 	services, _ := netip.ParsePrefix(p.ServiceCIDR)
@@ -112,7 +134,36 @@ func (s Station) Recover(ctx context.Context, r Recovery, b Backup, snapshot io.
 	if err != nil || string(uid) != b.ClusterUID {
 		return result, errors.New("restored cluster UID does not match snapshot")
 	}
+	if r.Probe != nil {
+		if err := s.checkRestoredMarker(ctx, node, owner, *r.Probe); err != nil {
+			result.State = "restored_object_mismatch"
+			return result, err
+		}
+		result.ProbeVerified = true
+	}
 	now := time.Now().UTC()
 	result.RecoveredAt, result.RestoreMilliseconds, result.State = &now, now.Sub(start).Milliseconds(), "isolated_restore_verified"
 	return result, nil
+}
+
+func (s Station) checkRestoredMarker(ctx context.Context, node Node, owner string, probe RecoveryProbe) error {
+	raw, err := s.Remote.Run(ctx, node, recoveryConfigMap, []string{node.SystemID, owner, probe.Namespace, probe.Name}, nil)
+	if err != nil {
+		return err
+	}
+	var data struct {
+		Metadata struct {
+			Name      string
+			Namespace string
+		}
+		Data map[string]string
+	}
+	if json.Unmarshal(raw, &data) != nil || data.Metadata.Name != probe.Name || data.Metadata.Namespace != probe.Namespace {
+		return errors.New("restored object identity mismatch")
+	}
+	value, exists := data.Data[probe.Key]
+	if !exists || digest([]byte(value)) != probe.SHA256 {
+		return errors.New("restored object value does not match approved checksum")
+	}
+	return nil
 }

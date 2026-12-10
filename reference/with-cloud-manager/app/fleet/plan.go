@@ -32,21 +32,22 @@ var (
 )
 
 type Plan struct {
-	Acceptance   *Acceptance `json:"acceptance,omitempty"`
-	Enrollment   *Enrollment `json:"enrollment,omitempty"`
-	ID           string      `json:"id"`
-	Tenant       string      `json:"tenant"`
-	Project      string      `json:"project"`
-	Site         string      `json:"site"`
-	Endpoint     string      `json:"endpoint"`
-	PodCIDR      string      `json:"pod_cidr"`
-	ServiceCIDR  string      `json:"service_cidr"`
-	Version      string      `json:"version"`
-	BinarySHA256 string      `json:"binary_sha256"`
-	OSID         string      `json:"os_id"`
-	OSVersion    string      `json:"os_version"`
-	SSHUser      string      `json:"ssh_user"`
-	Nodes        []Node      `json:"nodes"`
+	Network      *NetworkPlan `json:"network,omitempty"`
+	Acceptance   *Acceptance  `json:"acceptance,omitempty"`
+	Enrollment   *Enrollment  `json:"enrollment,omitempty"`
+	ID           string       `json:"id"`
+	Tenant       string       `json:"tenant"`
+	Project      string       `json:"project"`
+	Site         string       `json:"site"`
+	Endpoint     string       `json:"endpoint"`
+	PodCIDR      string       `json:"pod_cidr"`
+	ServiceCIDR  string       `json:"service_cidr"`
+	Version      string       `json:"version"`
+	BinarySHA256 string       `json:"binary_sha256"`
+	OSID         string       `json:"os_id"`
+	OSVersion    string       `json:"os_version"`
+	SSHUser      string       `json:"ssh_user"`
+	Nodes        []Node       `json:"nodes"`
 }
 
 type Node struct {
@@ -94,6 +95,11 @@ func ReadPlan(path string) (Plan, string, error) {
 }
 
 func (p Plan) Validate() error {
+	if p.Network != nil {
+		if err := p.Network.validate(p); err != nil {
+			return err
+		}
+	}
 	if p.Acceptance != nil && !p.Acceptance.valid() {
 		return errors.New("invalid fleet acceptance settings")
 	}
