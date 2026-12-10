@@ -70,6 +70,9 @@ func composeSpec(app Application, target ComposeTarget) ([]byte, error) {
 	model := map[string]any{"name": app.Name}
 	services := map[string]any{"web": web}
 	model["services"] = services
+	if app.Template == "lnmp" {
+		return renderLNMP(app, model, services, web)
+	}
 	if db := app.Database; db != nil {
 		passwordPath := credentialsDirectory + "/password"
 		env["DB_HOST"], env["DB_PORT"], env["DB_NAME"], env["DB_USER"], env["DB_PASSWORD_FILE"] = "database", "5432", db.Name, db.User, passwordPath

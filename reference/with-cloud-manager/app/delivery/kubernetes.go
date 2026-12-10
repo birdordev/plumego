@@ -44,7 +44,7 @@ type InstallManifest struct {
 }
 
 func (k KubernetesInstall) validate() error {
-	if k.Application.Validate() != nil || k.Application.Port < 1024 || !namePattern.MatchString(k.Namespace) ||
+	if k.Application.Template == "lnmp" || k.Application.Validate() != nil || k.Application.Port < 1024 || !namePattern.MatchString(k.Namespace) ||
 		k.Replicas < 1 || k.Replicas > 10 || !optionalKubeName(k.ConfigMap) || !optionalKubeName(k.Secret) {
 		return errors.New("invalid Kubernetes application profile")
 	}

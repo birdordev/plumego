@@ -30,6 +30,7 @@ func Catalog() []Template {
 		{Name: "web", RequiresImage: true},
 		{Name: "static-site", RequiresImage: true},
 		{Name: "web-postgres", Database: true, RequiresImage: true},
+		{Name: "lnmp", Database: true, RequiresImage: true},
 	}
 }
 
@@ -42,6 +43,7 @@ type Application struct {
 	HealthPath string    `json:"health_path"`
 	Title      string    `json:"title,omitempty"`
 	Database   *Database `json:"database,omitempty"`
+	LNMP       *LNMP     `json:"lnmp,omitempty"`
 }
 
 type Database struct {
@@ -64,6 +66,9 @@ func (app Application) Validate() error {
 		strings.Contains(app.HealthPath, "//") || strings.Contains(app.HealthPath, "..") {
 		return errors.New("invalid application name, version, pinned image, port or health path")
 	}
+	if app.Template != "lnmp" && app.LNMP != nil {
+		return errors.New("lnmp settings require the lnmp template")
+	}
 	switch app.Template {
 	case "static-site":
 		if len(app.Title) < 1 || len(app.Title) > 120 || strings.ContainsAny(app.Title, "\r\n\x00$") || app.HealthPath != "/readyz" || app.Database != nil {
@@ -77,6 +82,8 @@ func (app Application) Validate() error {
 		if app.Title != "" || app.Database == nil || !app.Database.valid() || app.Database.Credentials == app.Name+"-database" {
 			return errors.New("invalid PostgreSQL template or site credential reference")
 		}
+	case "lnmp":
+		return validateLNMP(app)
 	default:
 		return errors.New("unknown delivery template")
 	}

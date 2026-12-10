@@ -21,6 +21,14 @@ go run ./cmd/site-delivery health -bundle "$bundle"
 
 预检输出 Docker Linux 引擎及架构、当前主机的制品目录可用空间和固定失败代码。默认要求制品目录至少有 256 MiB 可用空间，可通过 `-min-free-bytes` 配置。端口同时检查 Docker 已发布端口和本机回环绑定。预检结果只反映检查时的状态，审批执行仍核对实时引擎和项目状态。
 
+## Compose LNMP
+
+`lnmp` 使用固定摘要的非 root Nginx Alpine 镜像、PHP-FPM 镜像和与官方镜像接口兼容的 MySQL 镜像。应用的 `port` 为 8080，`health_path` 为 `/readyz`。在现有 `database` 字段之外填写 `lnmp.php_image`、`lnmp.content_volume` 和 `lnmp.root_credentials`。PHP 和 MySQL 版本由每个站点的镜像摘要决定。PHP 应用依赖的扩展由该站点的 PHP 镜像提供。
+
+提前创建站点内容卷、应用数据库凭据卷和 MySQL 管理员凭据卷。内容卷放入应用文件与 `readyz.php`。Nginx 将 `/readyz` 转发给该脚本。两个凭据卷各持有名为 `password` 的文件，仅 MySQL 挂载管理员凭据卷。站点内容以只读方式挂载到 Nginx 和 PHP。MySQL 有独立数据卷和内部网络，PHP 可以通过 `DB_HOST`、`DB_PORT`、`DB_USER`、`DB_NAME` 与 `DB_PASSWORD_FILE` 取得连接信息。
+
+沿用 Compose 预检、制品准备和审批步骤。只发布 Nginx 回环端口。Nginx 启动前验证生成的配置，容器完成条件包含实际 FastCGI 健康响应。升级 PHP 时选新应用版本并保留该站点的 MySQL 摘要。数据库大版本迁移使用独立验证和恢复流程。
+
 ## 域名与 HTTPS
 
 使用专门的 Caddy 实例或专用 HTTP server。站点配置包含 `name`、`version`、`admin_socket`、`tls_port`、可选的私有信任文件 `root_ca`，以及 `sites` 数组。每个站点以 `domain` 和对应的 `bundle` 指定唯一域名和 Compose 版本。管理员 socket 所在目录仅允许当前用户访问。Caddy 与站点连接器须在能共享该 socket 并访问应用回环端口的环境运行。

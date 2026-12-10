@@ -47,6 +47,10 @@ type siteDatabase struct {
 }
 
 func loadSiteDatabase(path string) (siteDatabase, error) {
+	return loadDatabaseTemplate(path, "web-postgres")
+}
+
+func loadDatabaseTemplate(path, template string) (siteDatabase, error) {
 	var p DatabaseProfile
 	if err := DecodeFile(path, &p); err != nil {
 		return siteDatabase{}, err
@@ -56,7 +60,7 @@ func loadSiteDatabase(path string) (siteDatabase, error) {
 		return siteDatabase{}, errDatabase
 	}
 	b, err := ReadComposeBundle(p.Bundle)
-	if err != nil || b.Application.Database == nil || p.Name != b.Application.Name {
+	if err != nil || b.Application.Template != template || b.Application.Database == nil || p.Name != b.Application.Name {
 		return siteDatabase{}, errDatabase
 	}
 	return siteDatabase{profile: p, bundle: b}, nil
@@ -69,6 +73,13 @@ func (db siteDatabase) docker(ctx context.Context, args ...string) *exec.Cmd {
 }
 
 func (db siteDatabase) container(ctx context.Context) (string, error) {
+	if db.bundle.Application.Template == "lnmp" {
+		return db.containerWithStore(ctx, "-mysql", "/var/lib/mysql")
+	}
+	return db.containerWithStore(ctx, "-database", "/var/lib/postgresql/data")
+}
+
+func (db siteDatabase) containerWithStore(ctx context.Context, suffix, destination string) (string, error) {
 	engine, err := db.docker(ctx, "info", "--format", "{{.ID}}").Output()
 	if err != nil || strings.TrimSpace(string(engine)) != db.bundle.Target.EngineID {
 		return "", errDatabase
@@ -98,7 +109,7 @@ func (db siteDatabase) container(ctx context.Context) (string, error) {
 		return "", errDatabase
 	}
 	for _, mount := range state[0].Mounts {
-		if mount.Name == app.Name+"-database" && mount.Destination == "/var/lib/postgresql/data" && mount.RW {
+		if mount.Name == app.Name+suffix && mount.Destination == destination && mount.RW {
 			return id, nil
 		}
 	}
