@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 
@@ -17,22 +18,33 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 		return result, ErrInvalid
 	}
 	config := make(map[string]string, len(sources.Items))
+	keys := make(map[string]string, len(sources.Items))
 	for _, source := range sources.Items {
 		if !validLabel.MatchString(source.Name) || !validSHA(source.Generation) || config[source.Name] != "" {
 			return result, ErrInvalid
 		}
 		config[source.Name] = source.Generation
+		if len(source.WritePublicKey) != 0 {
+			if !validWorkspaceKey(source.WritePublicKey) {
+				return result, ErrInvalid
+			}
+			keys[source.Name] = base64.StdEncoding.EncodeToString(source.WritePublicKey)
+		}
 	}
 	raw, err := json.Marshal(config)
+	if err != nil {
+		return result, err
+	}
+	keyBytes, err := json.Marshal(keys)
 	if err != nil {
 		return result, err
 	}
 	err = s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
 		args := []any{scope.Tenant, scope.Project, connector, raw}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO cmp_local_workspace_catalogs AS w
-			(tenant_id,project_id,connector_id,sources,observed_at) VALUES ($1,$2,$3,$4::jsonb,statement_timestamp())
-			ON CONFLICT (tenant_id,project_id,connector_id) DO UPDATE SET sources=EXCLUDED.sources,observed_at=EXCLUDED.observed_at
-			WHERE w.sources<>EXCLUDED.sources OR w.observed_at<statement_timestamp()-interval '30 seconds'`, args...); err != nil {
+			(tenant_id,project_id,connector_id,sources,write_keys,observed_at) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,statement_timestamp())
+			ON CONFLICT (tenant_id,project_id,connector_id) DO UPDATE SET sources=EXCLUDED.sources,write_keys=EXCLUDED.write_keys,observed_at=EXCLUDED.observed_at
+			WHERE w.sources<>EXCLUDED.sources OR w.write_keys<>EXCLUDED.write_keys OR w.observed_at<statement_timestamp()-interval '30 seconds'`, append(args, keyBytes)...); err != nil {
 			return err
 		}
 		lease := rand.Text()

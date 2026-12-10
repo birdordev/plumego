@@ -54,8 +54,9 @@ type WorkspaceReadReceipt struct {
 }
 
 type WorkspaceSource struct {
-	Name       string `json:"name"`
-	Generation string `json:"generation"`
+	WritePublicKey []byte `json:"write_public_key,omitempty"`
+	Name           string `json:"name"`
+	Generation     string `json:"generation"`
 }
 
 type workspaceSources struct {
@@ -63,8 +64,9 @@ type workspaceSources struct {
 }
 
 type workspaceMount struct {
-	Name    string `json:"name"`
-	Profile string `json:"profile"`
+	EditKeyFile string `json:"edit_key_file,omitempty"`
+	Name        string `json:"name"`
+	Profile     string `json:"profile"`
 }
 
 type workspaceReadResult struct {
@@ -107,6 +109,5 @@ func (receipt WorkspaceReadReceipt) valid() bool {
 		return receipt.Sealed == nil
 	}
 	value := receipt.Sealed
-	return receipt.Status == "ready" && value != nil && validWorkspaceKey(value.PublicKey) &&
-		len(value.Nonce) == 12 && len(value.Data) > 16 && len(value.Data) <= maxWorkspaceCiphertext
+	return receipt.Status == "ready" && value != nil && len(value.Data) > 16 && value.valid(maxWorkspaceCiphertext)
 }

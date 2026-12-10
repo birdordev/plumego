@@ -66,7 +66,13 @@ func (a agent) runOperation(ctx context.Context, token string) error {
 		}
 		return a.callOperationLease(call, token, *op, input, "authorize", io.Discard)
 	}
-	state, dispatched := runLocalOperation(workCtx, a.config, *op, execute, authorize)
+	var state string
+	var dispatched bool
+	if op.Plan.Kind == workspaceEditKind {
+		state, dispatched = a.applyWorkspaceEdit(workCtx, token, *op, execute, input, authorize)
+	} else {
+		state, dispatched = runLocalOperation(workCtx, a.config, *op, execute, authorize)
+	}
 	cancel()
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified"}
 	switch {

@@ -13,6 +13,7 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
   'compose': translate('delivery.compose'),
   'site-container': translate('delivery.container_action'),
   'site-content': translate('delivery.site_content'),
+  'workspace-text-edit': translate('workspace_files.title'),
   'site-systemd': translate('delivery.host_service'),
   'colima-profile': translate('ui.local_colima_profile'),
   'lima-vm': translate('ui.local_lima_vm'),
@@ -28,6 +29,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
   install: translate('delivery.install'),
   apply: translate('delivery.apply'),
   publish: translate('delivery.publish'),
+  edit: translate('workspace_files.edit'),
   pause: translate('delivery.pause_container'),
   resume: translate('delivery.resume_container'),
   restart: translate('delivery.restart'),
@@ -43,6 +45,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
 export const receiptStates: Readonly<Record<string, string | undefined>> = {
   paused: translate('delivery.container_paused'),
   published: translate('delivery.published'),
+  edited: translate('workspace_files.edited'),
   running: translate('ui.running'),
   restored: translate('ui.restored'),
   stopped: translate('ui.local_stopped'),

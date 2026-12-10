@@ -14,5 +14,17 @@
   "workspace_files.invalid_result": "无法验证文件响应。",
   "workspace_files.secure_required": "读取站点文件需要浏览器安全连接。",
   "workspace_files.unavailable": "站点无法读取该目录或 UTF-8 文件。",
-  "workspace_files.expired": "读取未在时限内完成，请重试。"
+  "workspace_files.expired": "读取未在时限内完成，请重试。",
+  "workspace_files.edit": "编辑文本",
+  "workspace_files.edit_label": "文件内容",
+  "workspace_files.edit_submit": "提交审批",
+  "workspace_files.edit_retry": "重试提交",
+  "workspace_files.edit_close": "关闭编辑器",
+  "workspace_files.edit_review": "此次编辑须由另一位审批人批准。站点替换文件前会私密保存原版本。",
+  "workspace_files.edit_submitted": "编辑申请 {{0}} 已提交，可在「应用交付」查看进度。",
+  "workspace_files.edit_unavailable": "当前浏览器无法编辑此工作区。",
+  "workspace_files.edit_invalid": "请输入不超过 128 KiB 且不包含空字符的 UTF-8 文本。",
+  "workspace_files.edit_unchanged": "文件内容没有变化。",
+  "workspace_files.edited": "文件版本已确认",
+  "workspace_files.generation": "工作区代次"
 }

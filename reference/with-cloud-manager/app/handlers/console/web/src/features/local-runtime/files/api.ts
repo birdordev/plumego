@@ -6,7 +6,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { createWorkspaceKey, decodeWorkspaceText, openWorkspaceResult, type WorkspaceReadIntent } from './workspace-crypto'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
-const source = z.object({ name: z.string().min(1).max(96), generation: digest })
+const source = z.object({ name: z.string().min(1).max(96), generation: digest, write_public_key: z.string().length(88).optional() })
 const sources = z.object({ items: z.array(source).max(16) })
 const safeName = z.string().min(1).max(128).refine((name) => !name.startsWith('.') && !/[/\\\r\n\u0000]/u.test(name))
 const page = z.object({

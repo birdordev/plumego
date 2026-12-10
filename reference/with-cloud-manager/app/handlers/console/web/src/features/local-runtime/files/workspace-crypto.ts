@@ -9,29 +9,47 @@ export type WorkspaceReadIntent = {
 
 export type WorkspaceEnvelope = { public_key: string; nonce: string; data: string }
 
+function encodeBase64(bytes: Uint8Array) {
+  let raw = ''
+  for (const byte of bytes) raw += String.fromCharCode(byte)
+  return btoa(raw)
+}
+
 export async function createWorkspaceKey() {
   const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'])
   const raw = await crypto.subtle.exportKey('raw', keys.publicKey)
-  return { publicKey: btoa(String.fromCharCode(...new Uint8Array(raw))), privateKey: keys.privateKey }
+  return { publicKey: encodeBase64(new Uint8Array(raw)), privateKey: keys.privateKey }
 }
 
-function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
+export function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(value), (part) => part.charCodeAt(0))
 }
 
-export async function openWorkspaceResult(privateKey: CryptoKey, intent: WorkspaceReadIntent, envelope: WorkspaceEnvelope) {
-  const peer = await crypto.subtle.importKey('raw', decodeBase64(envelope.public_key), { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+async function workspaceKey(privateKey: CryptoKey, publicKey: Uint8Array<ArrayBuffer>, info: Uint8Array<ArrayBuffer>, usage: 'encrypt' | 'decrypt') {
+  const peer = await crypto.subtle.importKey('raw', publicKey, { name: 'ECDH', namedCurve: 'P-256' }, false, [])
   const shared = await crypto.subtle.deriveBits({ name: 'ECDH', public: peer }, privateKey, 256)
   const secret = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey'])
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info }, secret,
+    { name: 'AES-GCM', length: 256 }, false, [usage])
+}
+
+export async function sealWorkspaceBody(recipient: Uint8Array<ArrayBuffer>, info: Uint8Array<ArrayBuffer>, body: Uint8Array<ArrayBuffer>): Promise<WorkspaceEnvelope> {
+  const sender = await createWorkspaceKey()
+  const key = await workspaceKey(sender.privateKey, recipient, info, 'encrypt')
+  const nonce = crypto.getRandomValues(new Uint8Array(12))
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: info }, key, body)
+  return { public_key: sender.publicKey, nonce: encodeBase64(nonce), data: encodeBase64(new Uint8Array(data)) }
+}
+
+export async function openWorkspaceResult(privateKey: CryptoKey, intent: WorkspaceReadIntent, envelope: WorkspaceEnvelope) {
   const info = new TextEncoder().encode(['plumego.workspace.read.v1', intent.id, intent.workspace, intent.generation,
     intent.action, intent.path, intent.after ?? ''].join('\x00'))
-  const key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info }, secret,
-    { name: 'AES-GCM', length: 256 }, false, ['decrypt'])
+  const key = await workspaceKey(privateKey, decodeBase64(envelope.public_key), info, 'decrypt')
   const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: decodeBase64(envelope.nonce), additionalData: info }, key,
     decodeBase64(envelope.data))
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown
 }
 
 export function decodeWorkspaceText(text: string) {
-  return new TextDecoder('utf-8', { fatal: true }).decode(decodeBase64(text))
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(decodeBase64(text))
 }

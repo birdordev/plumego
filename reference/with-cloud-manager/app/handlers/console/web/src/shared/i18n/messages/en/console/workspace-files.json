@@ -14,5 +14,17 @@
   "workspace_files.invalid_result": "The file response could not be verified.",
   "workspace_files.secure_required": "A secure browser connection is required to read site files.",
   "workspace_files.unavailable": "The site could not read this directory or UTF-8 file.",
-  "workspace_files.expired": "The read did not complete in time. Try again."
+  "workspace_files.expired": "The read did not complete in time. Try again.",
+  "workspace_files.edit": "Edit text",
+  "workspace_files.edit_label": "File content",
+  "workspace_files.edit_submit": "Submit for approval",
+  "workspace_files.edit_retry": "Retry submission",
+  "workspace_files.edit_close": "Close editor",
+  "workspace_files.edit_review": "A separate approver must approve this edit. The site will save a private copy of the previous version before replacing the file.",
+  "workspace_files.edit_submitted": "Edit request {{0}} submitted. Track it under Application delivery.",
+  "workspace_files.edit_unavailable": "This workspace cannot be edited in the current browser.",
+  "workspace_files.edit_invalid": "Enter UTF-8 text of up to 128 KiB without NUL characters.",
+  "workspace_files.edit_unchanged": "The file content is unchanged.",
+  "workspace_files.edited": "File revision confirmed",
+  "workspace_files.generation": "Workspace generation"
 }

@@ -37,7 +37,7 @@ func scanOperation(row interface{ Scan(...any) error }) (Operation, error) {
 }
 
 func (s Store) SubmitOperation(ctx context.Context, token string, scope identity.Scope, id string, input OperationInput) (Operation, error) {
-	if !validLabel.MatchString(input.ID) || !input.Plan.valid() {
+	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.Kind == workspaceEditKind {
 		return Operation{}, ErrInvalid
 	}
 	var result Operation
@@ -53,27 +53,32 @@ func (s Store) SubmitOperation(ctx context.Context, token string, scope identity
 		if connector.Status == "revoked" {
 			return ErrConflict
 		}
-		raw, err := json.Marshal(input.Plan)
-		if err != nil {
-			return err
-		}
-		result, err = scanOperation(tx.QueryRowContext(ctx, `INSERT INTO cmp_local_operations
-			(tenant_id,project_id,connector_id,operation_id,plan,requester,status)
-			VALUES ($1,$2,$3,$4,$5::jsonb,$6,'requested') ON CONFLICT DO NOTHING RETURNING `+operationFields,
-			scope.Tenant, scope.Project, id, input.ID, string(raw), actor.Principal))
-		if errors.Is(err, ErrMissing) {
-			result, err = readOperation(ctx, tx, scope, id, input.ID)
-			if err == nil && (result.Plan != input.Plan || result.Requester != actor.Principal) {
-				return ErrConflict
-			}
-			return err
-		}
-		if err != nil {
-			return err
-		}
-		return recordOperation(ctx, tx, actor, result.ID, "local_operation_requested")
+		result, _, err = insertLocalOperation(ctx, tx, actor, id, input)
+		return err
 	})
 	return result, err
+}
+
+func insertLocalOperation(ctx context.Context, tx *sql.Tx, actor identity.Scope, connector string, input OperationInput) (Operation, bool, error) {
+	raw, err := json.Marshal(input.Plan)
+	if err != nil {
+		return Operation{}, false, err
+	}
+	result, err := scanOperation(tx.QueryRowContext(ctx, `INSERT INTO cmp_local_operations
+		(tenant_id,project_id,connector_id,operation_id,plan,requester,status)
+		VALUES ($1,$2,$3,$4,$5::jsonb,$6,'requested') ON CONFLICT DO NOTHING RETURNING `+operationFields,
+		actor.Tenant, actor.Project, connector, input.ID, string(raw), actor.Principal))
+	if errors.Is(err, ErrMissing) {
+		result, err = readOperation(ctx, tx, actor, connector, input.ID)
+		if err == nil && (result.Plan != input.Plan || result.Requester != actor.Principal) {
+			return Operation{}, false, ErrConflict
+		}
+		return result, false, err
+	}
+	if err != nil {
+		return Operation{}, false, err
+	}
+	return result, true, recordOperation(ctx, tx, actor, result.ID, "local_operation_requested")
 }
 
 func (s Store) ReviewOperation(ctx context.Context, token string, scope identity.Scope, id, key string, review OperationReview) (Operation, error) {
@@ -126,6 +131,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 			event = "local_operation_abandoned"
 		} else if current.Status != operationRequested && (status != operationCancelled || current.Status != operationApproved) {
 			return ErrConflict
+		}
+		if status == operationApproved && current.Plan.Kind == workspaceEditKind {
+			if err := checkWorkspaceEditReady(ctx, tx, scope, id, current); err != nil {
+				return err
+			}
 		}
 		if status == operationApproved && current.Plan.Version != "" {
 			if err := checkOperationVersion(ctx, tx, scope, id, current.Plan); err != nil {

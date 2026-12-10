@@ -9,11 +9,14 @@ const plan = z.strictObject({
   target: label,
   action: label,
   sha256: hash,
-  resource: label.optional(),
+  resource: z.string().min(1).max(512).optional(),
+  generation: hash.optional(),
   version: label.optional(),
   artifact_sha256: hash,
   baseline_sha256: hash.optional(),
-})
+}).refine(({ kind, resource, generation, baseline_sha256 }) => kind === 'workspace-text-edit'
+  ? !!resource && !!generation && !!baseline_sha256
+  : generation === undefined && (resource === undefined || label.safeParse(resource).success))
 
 const input = z.strictObject({ id: label, plan })
 const operation = z.object({
@@ -30,7 +33,7 @@ export type LocalOperation = z.infer<typeof operation>
 export function parsePlan(raw: string): LocalPlan | undefined {
   try {
     const result = input.safeParse(JSON.parse(raw))
-    return result.success ? result.data : undefined
+    return result.success && result.data.plan.kind !== 'workspace-text-edit' ? result.data : undefined
   } catch {
     return undefined
   }

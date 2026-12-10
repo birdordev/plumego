@@ -3,6 +3,8 @@ package localruntime
 import (
 	"encoding/hex"
 	"time"
+
+	"with-cloud-manager/app/delivery"
 )
 
 const OperationsMigration = "0377_local_operations"
@@ -19,6 +21,7 @@ const (
 )
 
 type OperationPlan struct {
+	Generation     string `json:"generation,omitempty"`
 	Resource       string `json:"resource,omitempty"`
 	BaselineSHA256 string `json:"baseline_sha256,omitempty"`
 	Kind           string `json:"kind"`
@@ -77,7 +80,12 @@ func (p OperationPlan) valid() bool {
 	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
 		return false
 	}
-	if p.Kind != composeVolumeKind && p.Resource != "" ||
+	if p.Kind == workspaceEditKind {
+		return p.Action == "edit" && delivery.ValidWorkspacePath(p.Resource) && p.Resource != "." &&
+			validSHA(p.Generation) && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) &&
+			p.BaselineSHA256 != p.ArtifactSHA256 && p.Version == ""
+	}
+	if p.Generation != "" || p.Kind != composeVolumeKind && p.Resource != "" ||
 		p.Kind != "kubernetes-release" && p.Kind != composeVolumeKind && p.Kind != "site-gateway" && p.Kind != "site-postgres-restore" && p.Kind != "site-mysql-restore" && p.Kind != "site-postgres-stream-restore" && p.Kind != "kubernetes-install" && p.Kind != "site-systemd" && p.Kind != "site-container" && p.BaselineSHA256 != "" {
 		return false
 	}
@@ -123,6 +131,9 @@ func validSHA(value string) bool {
 func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == "site-container" && p.Action == "pause" {
 		return state == "paused"
+	}
+	if p.Kind == workspaceEditKind {
+		return state == "edited"
 	}
 	if p.Kind == "site-content" {
 		return state == "published"

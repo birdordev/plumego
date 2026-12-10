@@ -30,7 +30,7 @@ func validWorkspaceMounts(mounts []workspaceMount) bool {
 	}
 	seen := make(map[string]bool, len(mounts))
 	for _, mount := range mounts {
-		if !validLabel.MatchString(mount.Name) || !cleanAbsolute(mount.Profile) || seen[mount.Name] {
+		if !validLabel.MatchString(mount.Name) || !cleanAbsolute(mount.Profile) || seen[mount.Name] || mount.EditKeyFile != "" && !cleanAbsolute(mount.EditKeyFile) {
 			return false
 		}
 		seen[mount.Name] = true
@@ -101,6 +101,11 @@ func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, w
 			continue
 		}
 		source := WorkspaceSource{Name: item.Name, Generation: generation}
+		if item.EditKeyFile != "" {
+			if key, err := loadWorkspaceEditKey(item.EditKeyFile); err == nil {
+				source.WritePublicKey = key.PublicKey().Bytes()
+			}
+		}
 		mounts[item.Name] = openedWorkspace{source: source, reader: reader}
 		sources.Items = append(sources.Items, source)
 	}
@@ -152,28 +157,12 @@ func workspaceReadContext(input WorkspaceReadInput) string {
 }
 
 func sealWorkspaceRead(input WorkspaceReadInput, payload workspaceReadResult) (*WorkspaceEnvelope, error) {
-	peer, err := ecdh.P256().NewPublicKey(input.PublicKey)
-	if err != nil {
-		return nil, err
-	}
 	private, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err
 	}
-	shared, err := private.ECDH(peer)
-	if err != nil {
-		return nil, err
-	}
 	info := workspaceReadContext(input)
-	key, err := hkdf.Key(sha256.New, shared, nil, info, 32)
-	if err != nil {
-		return nil, err
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
+	gcm, err := workspaceCipher(private, input.PublicKey, info)
 	if err != nil {
 		return nil, err
 	}
@@ -187,4 +176,24 @@ func sealWorkspaceRead(input WorkspaceReadInput, payload workspaceReadResult) (*
 	}
 	return &WorkspaceEnvelope{PublicKey: private.PublicKey().Bytes(), Nonce: nonce,
 		Data: gcm.Seal(nil, nonce, clear, []byte(info))}, nil
+}
+
+func workspaceCipher(private *ecdh.PrivateKey, public []byte, info string) (cipher.AEAD, error) {
+	peer, err := ecdh.P256().NewPublicKey(public)
+	if err != nil {
+		return nil, err
+	}
+	shared, err := private.ECDH(peer)
+	if err != nil {
+		return nil, err
+	}
+	key, err := hkdf.Key(sha256.New, shared, nil, info, 32)
+	if err != nil {
+		return nil, err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
 }

@@ -4,6 +4,7 @@ import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import { listWorkspacePage, readWorkspaceText, type WorkspaceSource } from './api'
+import { WorkspaceTextEditor } from './WorkspaceTextEditor'
 import './workspace-files.css'
 
 const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
@@ -75,6 +76,8 @@ function WorkspacePreview({ target, site, path, close }: { target: string; site:
     {result.state === 'ready' ? <>
       <p className="workspace-file-digest">{translate('workspace_files.checksum', result.data.digest)}</p>
       <pre className="workspace-file-preview">{result.data.text}</pre>
+      {site.write_public_key ? <WorkspaceTextEditor key={site.write_public_key + ':' + result.data.digest}
+        target={target} site={site} path={path} original={result.data.text} digest={result.data.digest} /> : null}
     </> : null}
   </section>
 }

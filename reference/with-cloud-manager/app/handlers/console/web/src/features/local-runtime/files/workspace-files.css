@@ -10,3 +10,9 @@
   border-radius: 0.5rem;
   padding: 0.75rem;
 }
+.workspace-file-editor textarea {
+  box-sizing: border-box;
+  inline-size: 100%;
+  resize: vertical;
+  font-family: monospace;
+}

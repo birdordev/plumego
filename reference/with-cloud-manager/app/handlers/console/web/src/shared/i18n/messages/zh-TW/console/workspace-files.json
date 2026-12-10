@@ -14,5 +14,17 @@
   "workspace_files.invalid_result": "無法驗證檔案回應。",
   "workspace_files.secure_required": "讀取站台檔案需要瀏覽器安全連線。",
   "workspace_files.unavailable": "站台無法讀取該目錄或 UTF-8 檔案。",
-  "workspace_files.expired": "讀取未在時限內完成，請重試。"
+  "workspace_files.expired": "讀取未在時限內完成，請重試。",
+  "workspace_files.edit": "編輯文字",
+  "workspace_files.edit_label": "檔案內容",
+  "workspace_files.edit_submit": "送出審批",
+  "workspace_files.edit_retry": "重試送出",
+  "workspace_files.edit_close": "關閉編輯器",
+  "workspace_files.edit_review": "這項編輯須由另一位審批人核准。站點取代檔案前會私密保存原版本。",
+  "workspace_files.edit_submitted": "編輯申請 {{0}} 已送出，可在「應用交付」查看進度。",
+  "workspace_files.edit_unavailable": "目前的瀏覽器無法編輯此工作區。",
+  "workspace_files.edit_invalid": "請輸入不超過 128 KiB 且不含空字元的 UTF-8 文字。",
+  "workspace_files.edit_unchanged": "檔案內容沒有變更。",
+  "workspace_files.edited": "檔案版本已確認",
+  "workspace_files.generation": "工作區世代"
 }
