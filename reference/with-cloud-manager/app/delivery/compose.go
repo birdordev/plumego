@@ -139,9 +139,12 @@ func publishBundle(root, path string, files map[string][]byte) error {
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
 	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(stage, name), data, 0600); err != nil {
+		if err := writeBundleFile(filepath.Join(stage, name), data); err != nil {
 			return err
 		}
+	}
+	if err := syncDeliveryDirectory(stage); err != nil {
+		return err
 	}
 	// 硬链接保留提交记录，防止并行准备覆盖已批准目录。
 	lock := path + ".lock"
@@ -157,7 +160,29 @@ func publishBundle(root, path string, files map[string][]byte) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return os.Rename(stage, path)
+	if err := os.Rename(stage, path); err != nil {
+		return err
+	}
+	return syncDeliveryDirectory(root)
+}
+
+func writeBundleFile(path string, data []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		return errors.Join(err, file.Close())
+	}
+	return errors.Join(file.Sync(), file.Close())
+}
+
+func syncDeliveryDirectory(path string) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }
 
 func compareBundle(dir string, files map[string][]byte) error {
@@ -165,7 +190,7 @@ func compareBundle(dir string, files map[string][]byte) error {
 		return err
 	}
 	for file, expected := range files {
-		data, err := readPrivate(filepath.Join(dir, file), 512<<10)
+		data, err := readPrivate(filepath.Join(dir, file), int64(len(expected)))
 		if err != nil || !bytes.Equal(data, expected) {
 			return errors.New("version directory already exists with different contents")
 		}

@@ -27,7 +27,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan")
+		return errors.New("usage: site-delivery catalog|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|database-backup|database-restore-plan")
 	}
 	out := json.NewEncoder(dst)
 	options := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -36,6 +36,7 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	root := options.String("root", "", "private versioned bundle directory")
 	bundlePath := options.String("bundle", "", "approved bundle.json")
 	action := options.String("action", "install", "install, start, stop, recreate or rollback")
+	database := options.String("database", "", "private site database profile")
 	gateway := options.String("gateway", "", "private Caddy gateway profile")
 	id := options.String("id", "", "local operation identifier")
 	if err := options.Parse(args[1:]); err != nil {
@@ -47,6 +48,8 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	switch args[0] {
 	case "catalog":
 		return out.Encode(delivery.Catalog())
+	case "database-backup", "database-restore-plan":
+		return databaseCommand(ctx, args[0], *database, *id, out)
 	case "gateway-bootstrap", "gateway-plan":
 		return gatewayCommand(ctx, args[0], *gateway, *id, out)
 	case "compose-prepare":
