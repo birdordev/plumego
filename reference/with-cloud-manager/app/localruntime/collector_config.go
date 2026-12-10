@@ -23,6 +23,7 @@ type collectorConfig struct {
 	ManagedContainers  []string               `json:"managed_containers,omitempty"`
 	FileProfiles       []string               `json:"file_profiles,omitempty"`
 	ServiceProfiles    []string               `json:"service_profiles,omitempty"`
+	ProjectReleases    []string               `json:"project_release_profiles,omitempty"`
 	DatabaseProfiles   []string               `json:"database_profiles,omitempty"`
 	GatewayProfiles    []string               `json:"gateway_profiles,omitempty"`
 	ComposeProfiles    []string               `json:"compose_profiles,omitempty"`
@@ -80,10 +81,10 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 			}
 		}
 	}
-	if len(cfg.ManagedContainers) > 32 || len(cfg.FileProfiles) > 16 || len(cfg.ServiceProfiles) > 16 || len(cfg.DatabaseProfiles) > 16 || len(cfg.GatewayProfiles) > 16 || len(cfg.ComposeProfiles) > 32 || len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil {
+	if len(cfg.ManagedContainers) > 32 || len(cfg.FileProfiles) > 16 || len(cfg.ServiceProfiles) > 16 || len(cfg.ProjectReleases) > 32 || len(cfg.DatabaseProfiles) > 16 || len(cfg.GatewayProfiles) > 16 || len(cfg.ComposeProfiles) > 32 || len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil {
 		return collectorConfig{}, errConfig
 	}
-	for _, profiles := range [][]string{cfg.ComposeProfiles, cfg.GatewayProfiles, cfg.DatabaseProfiles, cfg.ServiceProfiles, cfg.FileProfiles, cfg.ManagedContainers} {
+	for _, profiles := range [][]string{cfg.ComposeProfiles, cfg.GatewayProfiles, cfg.DatabaseProfiles, cfg.ServiceProfiles, cfg.ProjectReleases, cfg.FileProfiles, cfg.ManagedContainers} {
 		for _, path := range profiles {
 			if !cleanAbsolute(path) {
 				return collectorConfig{}, errConfig
@@ -210,7 +211,7 @@ func (cfg collectorConfig) hasWorkspaceWrites() bool {
 }
 
 func (cfg collectorConfig) managedOperations() bool {
-	return cfg.hasWorkspaceWrites() || len(cfg.ManagedContainers) != 0 || len(cfg.FileProfiles) != 0 || len(cfg.ServiceProfiles) != 0 || len(cfg.DatabaseProfiles) != 0 || len(cfg.GatewayProfiles) != 0 || len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || len(cfg.KubernetesInstalls) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
+	return cfg.hasWorkspaceWrites() || len(cfg.ManagedContainers) != 0 || len(cfg.FileProfiles) != 0 || len(cfg.ServiceProfiles) != 0 || len(cfg.ProjectReleases) != 0 || len(cfg.DatabaseProfiles) != 0 || len(cfg.GatewayProfiles) != 0 || len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || len(cfg.KubernetesInstalls) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
 		cfg.Lima != nil && cfg.Lima.ManagedHome != ""
 }
 

@@ -9,6 +9,7 @@ import (
 
 const OperationsMigration = "0377_local_operations"
 const OperationLeasesMigration = "0391_local_operation_leases"
+const projectReleaseKind = "site-project-release"
 
 const (
 	operationRequested = "requested"
@@ -88,6 +89,10 @@ func (p OperationPlan) valid() bool {
 	}
 	if p.Origin != "" {
 		return false
+	}
+	if p.Kind == projectReleaseKind {
+		return p.Generation == "" && p.Resource == "" && (p.Action == "deploy" || p.Action == "rollback") &&
+			validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
 	}
 	if p.Kind == workspaceEditKind {
 		return p.Action == "edit" && delivery.ValidWorkspacePath(p.Resource) && p.Resource != "." &&
@@ -174,7 +179,7 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 	case operationSucceeded:
 		return p.matchesState(receipt.State)
 	case operationRejected:
-		return receipt.State == "precondition_failed"
+		return receipt.State == "precondition_failed" || p.Kind == projectReleaseKind && receipt.State == "rolled_back"
 	case operationUncertain:
 		return receipt.State == "unverified"
 	default:

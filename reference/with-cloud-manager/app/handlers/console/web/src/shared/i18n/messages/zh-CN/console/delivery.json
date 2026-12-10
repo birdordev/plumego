@@ -72,5 +72,7 @@
   "delivery.template_web": "Web 服务",
   "delivery.title": "应用交付",
   "delivery.upgrade": "升级",
-  "delivery.write_authorized_at": "写入获准时间"
+  "delivery.write_authorized_at": "写入获准时间",
+  "delivery.project_release": "项目发布",
+  "delivery.project_release_reverted": "发布失败，已恢复上一版本"
 }

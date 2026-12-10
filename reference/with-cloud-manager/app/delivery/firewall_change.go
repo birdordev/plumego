@@ -109,7 +109,7 @@ func (p FirewallProfile) applyFirewallChange(ctx context.Context, location, appr
 	}
 	ctx, cancel := context.WithTimeout(ctx, 26*time.Second)
 	defer cancel()
-	root, lock, err := lockFirewallState(ctx, location)
+	root, lock, err := lockDeliveryDirectory(ctx, location, errFirewallChange)
 	if err != nil {
 		return FirewallChange{}, err
 	}

@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+func lockDeliveryDirectory(ctx context.Context, location string, invalid error) (*os.Root, *os.File, error) {
+	if err := privateDirectory(location); err != nil {
+		return nil, nil, err
+	}
+	root, err := os.OpenRoot(location)
+	if err != nil {
+		return nil, nil, err
+	}
+	file, err := root.Open(".")
+	if err != nil {
+		return nil, nil, errors.Join(err, root.Close())
+	}
+	info, statErr := file.Stat()
+	current, pathErr := os.Lstat(location)
+	if statErr != nil || pathErr != nil || !os.SameFile(info, current) || current.Mode().Perm()&0077 != 0 {
+		return nil, nil, errors.Join(invalid, file.Close(), root.Close())
+	}
+	if err := waitForDeliveryLock(ctx, file); err != nil {
+		return nil, nil, errors.Join(err, file.Close(), root.Close())
+	}
+	return root, file, nil
+}
+
 func lockDeliveryFile(ctx context.Context, root *os.Root, name string, invalidLock error) (*os.File, error) {
 	previous, err := root.Lstat(name)
 	if err == nil && (!previous.Mode().IsRegular() || previous.Mode().Perm()&0077 != 0) {

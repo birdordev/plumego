@@ -99,6 +99,8 @@ func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 	switch {
 	case op.Plan.matchesState(state):
 		receipt.Status, receipt.State = operationSucceeded, state
+	case op.Plan.Kind == projectReleaseKind && state == "rolled_back":
+		receipt.Status, receipt.State = operationRejected, state
 	case execute && !dispatched:
 		receipt.Status, receipt.State = operationRejected, "precondition_failed"
 	}
@@ -133,6 +135,8 @@ func runLocalOperation(ctx context.Context, config collectorConfig, op Operation
 		return dispatchNativeContainer(ctx, config, op, execute, beforeWrite)
 	case "site-systemd":
 		return siteServiceOperation(ctx, config, op, execute, beforeWrite)
+	case projectReleaseKind:
+		return projectReleaseOperation(ctx, config, op, execute, beforeWrite)
 	case "site-postgres-restore", "site-mysql-restore", "site-postgres-stream-restore":
 		return databaseOperation(ctx, config, op, execute, beforeWrite)
 	case "site-gateway":

@@ -71,11 +71,13 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			result = current
 			return nil
 		}
+		observedRollback := current.Plan.Kind == projectReleaseKind && receipt.Status == operationRejected &&
+			receipt.State == "rolled_back" && current.Status == operationUncertain && lease != ""
 		if current.Status != operationClaimed &&
-			(current.Status != operationUncertain || receipt.Status != operationSucceeded) {
+			(current.Status != operationUncertain || receipt.Status != operationSucceeded && !observedRollback) {
 			return ErrConflict
 		}
-		if receipt.Status == operationRejected {
+		if receipt.Status == operationRejected && !observedRollback {
 			var active bool
 			if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()<$1`, current.ClaimUntil).Scan(&active); err != nil {
 				return err

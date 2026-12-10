@@ -56,6 +56,10 @@ func PrepareProjectUnit(ctx context.Context, profile string) (ProjectUnit, error
 	if err := DecodeFile(profile, &project); err != nil {
 		return ProjectUnit{}, err
 	}
+	return prepareProjectUnit(ctx, project)
+}
+
+func prepareProjectUnit(ctx context.Context, project NativeProject) (ProjectUnit, error) {
 	if !namePattern.MatchString(project.Name) || len(project.Name) > 52 || !versionPattern.MatchString(project.Version) ||
 		!sqlNamePattern.MatchString(project.User) || (project.User == "root" || project.User == "nobody") || !validUnitPath(project.Work) || !validUnitPath(project.Data) ||
 		!disjointSnapshotLocations(project.Work, project.Data) || project.MemoryMiB < 16 || project.MemoryMiB > 1048576 ||

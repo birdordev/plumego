@@ -233,6 +233,26 @@ site-delivery service-plan -service "$service_profile" -action restart -id "$ope
 
 把配置加入连接器的 `service_profiles` 后提交计划。站点服务以持续运行的进程为验收对象。外部管理员也应通过同一操作链变更单元，避免与已审批操作并发写入。
 
+### 原生项目发布与回滚
+
+每个可发布的版本保留独立的项目描述和制品。为该版本创建私有发布描述，各版本共用同一个权限为 0700 的 `journal` 目录。
+
+```json
+{
+  "name": "billing",
+  "version": "v2",
+  "host_sha256": "<service-host-id 输出的主机摘要>",
+  "project_profile": "/var/lib/plumego/billing/v2/project.json",
+  "systemctl": "/usr/bin/systemctl",
+  "systemd_analyze": "/usr/bin/systemd-analyze",
+  "journal": "/var/lib/plumego/billing/release-journal"
+}
+```
+
+将各版本的发布描述登记到站点连接器的 `project_release_profiles`，启用操作 worker。通过 `site-delivery project-release-plan -project-release "$profile" -action deploy -id "$operation"` 生成审批单，选用曾成功发布的版本并将动作设为 `rollback` 可发起回滚。
+
+站点验证制品摘要和候选单元，核对审批时的主机、单元和运行代次，先保存旧单元，再原子更新并重启指定服务。新的 systemd 调用必须连续保持运行才记为成功。无法启动时恢复旧单元和先前的运行状态。接管外部单元应先完成现场核验，发布入口只接收以该项目名生成的单元。
+
 限定目录的文件配置包含 `name`、`version`、`root`、`destination` 和 `source`。根路径及目标父目录须为用户私有目录，目标是相对路径，源文件为已有的私有常规文件。每次审批可原子发布一个不超过 4 MiB 的新文件。文件列表只输出相对路径及大小。发布使用操作专属工作区，不覆盖已有文件。站点更新时，把新版本文件用于静态构建流程。
 
 ```sh

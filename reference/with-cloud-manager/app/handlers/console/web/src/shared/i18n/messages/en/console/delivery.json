@@ -72,5 +72,7 @@
   "delivery.template_web": "Web service",
   "delivery.title": "Application delivery",
   "delivery.upgrade": "Upgrade",
-  "delivery.write_authorized_at": "Write authorized at"
+  "delivery.write_authorized_at": "Write authorized at",
+  "delivery.project_release": "Project release",
+  "delivery.project_release_reverted": "Release failed and the previous version was restored"
 }

@@ -72,5 +72,7 @@
   "delivery.template_web": "Web 服務",
   "delivery.title": "應用交付",
   "delivery.upgrade": "升級",
-  "delivery.write_authorized_at": "寫入獲准時間"
+  "delivery.write_authorized_at": "寫入獲准時間",
+  "delivery.project_release": "專案發佈",
+  "delivery.project_release_reverted": "發佈失敗，已還原上一版本"
 }

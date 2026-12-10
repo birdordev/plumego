@@ -12,29 +12,6 @@ import (
 
 const firewallJournalName = "firewall-change.json"
 
-func lockFirewallState(ctx context.Context, location string) (*os.Root, *os.File, error) {
-	if err := privateDirectory(location); err != nil {
-		return nil, nil, err
-	}
-	root, err := os.OpenRoot(location)
-	if err != nil {
-		return nil, nil, err
-	}
-	file, err := root.Open(".")
-	if err != nil {
-		return nil, nil, errors.Join(err, root.Close())
-	}
-	info, statErr := file.Stat()
-	current, pathErr := os.Lstat(location)
-	if statErr != nil || pathErr != nil || !os.SameFile(info, current) || current.Mode().Perm()&0077 != 0 {
-		return nil, nil, errors.Join(errFirewallChange, file.Close(), root.Close())
-	}
-	if err := waitForDeliveryLock(ctx, file); err != nil {
-		return nil, nil, errors.Join(err, file.Close(), root.Close())
-	}
-	return root, file, nil
-}
-
 func readFirewallJournal(root *os.Root) (firewallJournal, error) {
 	var journal firewallJournal
 	info, err := root.Lstat(firewallJournalName)
@@ -93,7 +70,7 @@ func writeFirewallJournal(root *os.Root, journal firewallJournal) error {
 func FirewallChangeStatus(ctx context.Context, location string) (FirewallChange, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	root, lock, err := lockFirewallState(ctx, location)
+	root, lock, err := lockDeliveryDirectory(ctx, location, errFirewallChange)
 	if err != nil {
 		return FirewallChange{}, err
 	}
@@ -119,7 +96,7 @@ func finishFirewallChange(ctx context.Context, location, attempt, applied string
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	root, lock, err := lockFirewallState(ctx, location)
+	root, lock, err := lockDeliveryDirectory(ctx, location, errFirewallChange)
 	if err != nil {
 		return FirewallChange{}, err
 	}
