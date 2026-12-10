@@ -85,6 +85,30 @@ site-delivery postgres-stream-backup -database "$source_profile"
 site-delivery postgres-stream-restore-plan -database "$recovery_profile" -id "$operation"
 ```
 
+### PostgreSQL 隔离时间点恢复
+
+使用同主版本的 `pg_basebackup` 生成 plain 格式物理备份，例如启用流式 WAL 和 SHA-256 清单。保留同一集群在备份结束后覆盖目标时刻的 WAL。将物理备份和归档置于独立私有目录，恢复完成前保持归档可读且内容固定。
+
+```json
+{
+  "base_backup": "/var/lib/plumego/backups/postgres-base",
+  "manifest_sha256": "<backup_manifest 文件的 SHA-256>",
+  "wal_archive": "/var/lib/plumego/backups/postgres-wal",
+  "destination": "/var/lib/plumego/recovery/site-db",
+  "pg_verifybackup": "/usr/bin/pg_verifybackup",
+  "recover_until": "2026-12-10T10:54:32Z",
+  "max_bytes": 1099511627776
+}
+```
+
+```sh
+site-delivery postgres-pitr-prepare -pitr-profile "$restore_profile"
+pg_ctl -D "$destination/data" -l "$destination/postgres.log" -w start
+psql -h "$destination/socket" -d postgres -c 'select pg_is_in_recovery(), pg_get_wal_replay_pause_state();'
+```
+
+准备命令复制并核验物理备份，写入恢复配置后发布新目录。目标禁用 TCP 监听、使用独立 Unix 套接字，并在到达指定时刻后暂停。通过 SQL 核验目标之前的数据仍在、目标之后的变更未回放，再决定是否提升和切换流量。此入口面向默认表空间和默认实例资源参数。使用额外表空间的备份应在独立运行手册中恢复。
+
 ## LNMP MySQL 与网站文件备份
 
 MySQL 使用与 PostgreSQL 相同的数据库 profile 字段，`bundle` 指向 LNMP 制品。备份以 InnoDB 为范围，通过容器内的专用数据库账户读取。执行期间应暂停网站的数据库结构变更。快照写入本机受保护仓库，每份制品包含流式生成的 SQL、源镜像摘要、大小和内容校验和。
