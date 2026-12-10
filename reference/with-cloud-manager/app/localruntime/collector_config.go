@@ -14,6 +14,7 @@ var errConfig = errors.New("invalid private local inventory configuration")
 type collectorConfig struct {
 	LinuxHost          *linuxHostSource   `json:"linux_host,omitempty"`
 	OperationJournal   string             `json:"operation_journal,omitempty"`
+	KubernetesInstalls []string           `json:"kubernetes_installs,omitempty"`
 	KubernetesReleases []string           `json:"kubernetes_releases,omitempty"`
 	KubernetesProfiles []string           `json:"kubernetes_profiles,omitempty"`
 	DatabaseProfiles   []string           `json:"database_profiles,omitempty"`
@@ -61,13 +62,15 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() {
 		return collectorConfig{}, errConfig
 	}
-	if len(cfg.KubernetesProfiles) > 4 || len(cfg.KubernetesReleases) > 32 ||
-		len(cfg.KubernetesReleases) != 0 && len(cfg.KubernetesProfiles) == 0 {
+	if len(cfg.KubernetesProfiles) > 4 || len(cfg.KubernetesReleases) > 32 || len(cfg.KubernetesInstalls) > 32 ||
+		(len(cfg.KubernetesReleases) != 0 || len(cfg.KubernetesInstalls) != 0) && len(cfg.KubernetesProfiles) == 0 {
 		return collectorConfig{}, errConfig
 	}
-	for _, path := range append(append([]string(nil), cfg.KubernetesProfiles...), cfg.KubernetesReleases...) {
-		if !cleanAbsolute(path) {
-			return collectorConfig{}, errConfig
+	for _, profiles := range [][]string{cfg.KubernetesProfiles, cfg.KubernetesReleases, cfg.KubernetesInstalls} {
+		for _, path := range profiles {
+			if !cleanAbsolute(path) {
+				return collectorConfig{}, errConfig
+			}
 		}
 	}
 	if len(cfg.DatabaseProfiles) > 16 || len(cfg.GatewayProfiles) > 16 || len(cfg.ComposeProfiles) > 32 || len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil {
@@ -191,7 +194,7 @@ func privateFile(path string, maxBytes int) ([]byte, error) {
 }
 
 func (cfg collectorConfig) managedOperations() bool {
-	return len(cfg.DatabaseProfiles) != 0 || len(cfg.GatewayProfiles) != 0 || len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
+	return len(cfg.DatabaseProfiles) != 0 || len(cfg.GatewayProfiles) != 0 || len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || len(cfg.KubernetesInstalls) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
 		cfg.Lima != nil && cfg.Lima.ManagedHome != ""
 }
 

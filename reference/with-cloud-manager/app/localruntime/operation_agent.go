@@ -94,6 +94,8 @@ func runLocalOperation(ctx context.Context, config collectorConfig, op Operation
 		return databaseOperation(ctx, config, op, execute, beforeWrite)
 	case "site-gateway":
 		return gatewayOperation(ctx, config, op, execute, beforeWrite)
+	case "kubernetes-install":
+		return kubernetesInstallOperation(ctx, config, op, execute, beforeWrite)
 	case "kubernetes-release":
 		return kubernetesReleaseOperation(ctx, config, op, execute, beforeWrite)
 	case "colima-profile", "lima-vm":

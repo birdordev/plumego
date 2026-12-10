@@ -41,3 +41,26 @@ go run ./cmd/site-delivery database-restore-plan -database "$recovery_profile" -
 ```
 
 准备不同的恢复项目及独立数据卷，两端使用同一个 PostgreSQL 镜像摘要。仅把同一受信站点生成的备份交给恢复进程。恢复目标用同一备份 ID，其空数据库不得由 Web 应用提前初始化。把恢复配置加入连接器的 `database_profiles`，提交恢复计划审批。执行时核实容器身份、备份校验和及空库状态，在单事务内恢复数据和写入回执。读回时使用新库的数据库账户检查应用记录，再为站点切换后端。当前逻辑快照的 SQL 大小上限为 64 MiB，恢复受连接器执行租约约束。文件数据卷及跨 PostgreSQL 镜像版本恢复需使用各自的备份流程。
+
+## 私网 Kubernetes 和 k3s 首次安装
+
+在集群网络内部署现有的[私网站点连接器](../inventory/local-connectors.md#纳管私网-kubernetesk3s)。将应用安装配置文件加入连接器的 `kubernetes_installs`。配置包含 `site`、`writer_profile` 和 `install`。install 包含 `application`、`namespace` 和 `replicas`，可选择以下引用。
+
+| 字段 | 目标 |
+| --- | --- |
+| `config_map` / `secret` | 同一命名空间内已有的 ConfigMap 或 Secret |
+| `storage` | `storage_class`、`size` 和 `mount`。创建 RWO PVC，持久应用使用单副本及 Recreate 策略，挂载路径在 `/data` 下 |
+| `ingress` | `class`、`host`、`tls_secret`，引用已有的 Ingress Controller 和 TLS Secret |
+| `database_host` | `web-postgres` 引用同命名空间已有的 PostgreSQL Service。密码来自 `application.database.credentials` 对应 Secret 的 `password` 键 |
+
+模板使用非 root UID 10001、禁止提升权限且不挂载 ServiceAccount 令牌。镜像应支持该 UID，并在 1024 及以上端口监听。计划绑定集群和工作负载命名空间的 UID、站点身份、读取及写入账号、镜像摘要、端口、存储和入口。读取账号须能读取两个身份命名空间及指定 Deployment、Service、PVC、Ingress。独立写入账号只在目标命名空间拥有对应资源的 `create`，另需读取两个命名空间及执行 SelfSubjectReview。若命名空间跨租户共享，使用独立命名空间限制该账号可创建资源的范围。
+
+```sh
+go run ./cmd/site-delivery kubernetes-install-plan -collector "$connector" -name "$app" -version "$version" -id "$operation"
+```
+
+提交操作并审批后，连接器使用 API dry-run 校验所有缺失资源，在每次创建前重新核对授权。完成回执要求应用 Deployment 就绪、PVC 已绑定且批准的对象已存在。Ingress 配置就绪后，还需从实际入口验证 DNS、证书和服务路径。
+
+执行中断后，连接器只读检查已落地的对象。若一部分资源尚未创建，待租约过期并核对现场后，由独立管理员结束旧的待对账操作，再提交同一配置的新操作 ID。新操作仅创建缺失项。任何同名对象缺少匹配的安装标识或配置已变化时都会阻止写入。
+
+初次安装完成后，以同一镜像执行一次[发布](../inventory/local-connectors.md#发布和回滚私网-kubernetes-应用)，把初始版本登记为可回滚版本。后续发布及回滚按镜像摘要执行，使用此模板的容器名 `web`。

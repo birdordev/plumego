@@ -100,35 +100,41 @@ func loadReleaseEnvironment(cfg collectorConfig, plan OperationPlan) (releaseEnv
 	if env.release.Target == "" {
 		return env, errRelease
 	}
+	var err error
+	env.reader, env.writer, err = loadKubernetesWriteScope(cfg, env.release.Site, env.release.Namespace, env.release.WriterProfile)
+	return env, err
+}
+
+func loadKubernetesWriteScope(cfg collectorConfig, site, namespace, writerProfile string) (kubernetesSource, kubernetesSource, error) {
+	var reader kubernetesSource
 	for _, path := range cfg.KubernetesProfiles {
 		source, err := loadKubernetesSource(path)
 		if err != nil {
-			return env, errRelease
+			return kubernetesSource{}, kubernetesSource{}, errRelease
 		}
-		if source.Site == env.release.Site && slices.Contains(source.Namespaces, env.release.Namespace) {
-			if env.reader.Site != "" {
-				return env, errRelease
+		if source.Site == site && slices.Contains(source.Namespaces, namespace) {
+			if reader.Site != "" {
+				return kubernetesSource{}, kubernetesSource{}, errRelease
 			}
-			env.reader = source
+			reader = source
 		}
 	}
-	writer, err := loadKubernetesSource(env.release.WriterProfile)
-	if err != nil || env.reader.Site == "" || writer.Site != env.reader.Site ||
-		writer.Endpoint != env.reader.Endpoint || writer.CA != env.reader.CA ||
-		writer.IdentityNamespace != env.reader.IdentityNamespace || writer.IdentityUID != env.reader.IdentityUID ||
-		len(writer.Namespaces) != 1 || writer.Namespaces[0] != env.release.Namespace {
-		return env, errRelease
+	writer, err := loadKubernetesSource(writerProfile)
+	if err != nil || reader.Site == "" || writer.Site != reader.Site ||
+		writer.Endpoint != reader.Endpoint || writer.CA != reader.CA ||
+		writer.IdentityNamespace != reader.IdentityNamespace || writer.IdentityUID != reader.IdentityUID ||
+		len(writer.Namespaces) != 1 || writer.Namespaces[0] != namespace {
+		return kubernetesSource{}, kubernetesSource{}, errRelease
 	}
-	readerCredential, err := env.reader.WithResolvedBearerToken()
+	readerCredential, err := reader.WithResolvedBearerToken()
 	if err != nil {
-		return env, errRelease
+		return kubernetesSource{}, kubernetesSource{}, errRelease
 	}
 	writerCredential, err := writer.WithResolvedBearerToken()
 	if err != nil || !readerCredential.IndependentBearerCredential(writerCredential) {
-		return env, errRelease
+		return kubernetesSource{}, kubernetesSource{}, errRelease
 	}
-	env.writer = writer
-	return env, nil
+	return reader, writer, nil
 }
 
 func (env releaseEnvironment) plan(request OperationPlan, deploymentUID, baseline string) (OperationPlan, error) {

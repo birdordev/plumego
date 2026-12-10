@@ -27,7 +27,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|database-backup|database-restore-plan")
+		return errors.New("usage: site-delivery catalog|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|database-backup|database-restore-plan|kubernetes-install-plan")
 	}
 	out := json.NewEncoder(dst)
 	options := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -36,6 +36,9 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	root := options.String("root", "", "private versioned bundle directory")
 	bundlePath := options.String("bundle", "", "approved bundle.json")
 	action := options.String("action", "install", "install, start, stop, recreate or rollback")
+	collector := options.String("collector", "", "private local collector configuration")
+	name := options.String("name", "", "catalog application name")
+	version := options.String("version", "", "catalog version")
 	database := options.String("database", "", "private site database profile")
 	gateway := options.String("gateway", "", "private Caddy gateway profile")
 	id := options.String("id", "", "local operation identifier")
@@ -48,6 +51,15 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	switch args[0] {
 	case "catalog":
 		return out.Encode(delivery.Catalog())
+	case "kubernetes-install-plan":
+		if *id == "" {
+			return errors.New("operation ID required")
+		}
+		plan, err := localruntime.PlanKubernetesInstall(ctx, *collector, *name, *version)
+		if err != nil {
+			return err
+		}
+		return out.Encode(localruntime.OperationInput{ID: *id, Plan: plan})
 	case "database-backup", "database-restore-plan":
 		return databaseCommand(ctx, args[0], *database, *id, out)
 	case "gateway-bootstrap", "gateway-plan":

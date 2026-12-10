@@ -138,7 +138,7 @@ cloud-manager local-vm plan /absolute/private/connector.json lima-vm test stop
 
 ## 发布和回滚私网 Kubernetes 应用
 
-连接器的 `kubernetes_releases` 指向站点管理员登记的私有 JSON，每个版本一个文件。每份文件有 `target`、`version`、`site`、`writer_profile`、`namespace`、`deployment`、`container` 和 `image`。镜像必须通过 `@sha256:…` 固定。初次接入时，使用你现有的集群交付流程创建 Deployment，至少配置一个期望副本。连接器只变更指定 Deployment 中已存在的容器镜像和发布标识。
+连接器的 `kubernetes_releases` 指向站点管理员登记的私有 JSON，每个版本一个文件。每份文件有 `target`、`version`、`site`、`writer_profile`、`namespace`、`deployment`、`container` 和 `image`。镜像必须通过 `@sha256:…` 固定。初次接入时，可使用[应用目录的首次安装](../operations/application-delivery.md#私网-kubernetes-和-k3s-首次安装)或现有集群交付流程创建 Deployment，至少配置一个期望副本。连接器只变更指定 Deployment 中已存在的容器镜像和发布标识。
 
 发布读取者另需对目标 Deployment 的 `get` 权限。写 profile 使用独立 ServiceAccount，站点地址、CA 和身份命名空间必须与读取 profile 一致。写账号通过指定命名空间和资源名授予目标 Deployment 的 `get`、`patch`，另需读取身份命名空间和执行 SelfSubjectReview。不要向控制端上传私有 profile 或短期令牌。
 
