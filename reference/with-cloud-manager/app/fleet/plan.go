@@ -32,6 +32,7 @@ var (
 )
 
 type Plan struct {
+	Acceptance   *Acceptance `json:"acceptance,omitempty"`
 	Enrollment   *Enrollment `json:"enrollment,omitempty"`
 	ID           string      `json:"id"`
 	Tenant       string      `json:"tenant"`
@@ -92,6 +93,9 @@ func ReadPlan(path string) (Plan, string, error) {
 }
 
 func (p Plan) Validate() error {
+	if p.Acceptance != nil && !p.Acceptance.valid() {
+		return errors.New("invalid fleet acceptance settings")
+	}
 	if p.Enrollment != nil {
 		if err := p.Enrollment.Validate(); err != nil {
 			return err

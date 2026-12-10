@@ -99,3 +99,13 @@ k3s-fleet restore -plan fleet.json -backup-dir /protected/backups/site-20261210 
 ## 现场验收
 
 先验 1 台真实 BMC 与空盘安装，再验 3 Server + 2 Agent，最后扩大到 20 台。保留全批预检、安装镜像与回执、20/20 Ready、跨节点网络／DNS／入口／存储、单 Server 故障、真实告警送达、滚动升级与隔离读回证据。仓库测试可使用 `CMP_FLEET_LAB` 和 `CMP_FLEET_RECOVERY_LAB` 指向隔离容器运行 `go test -v ./app/fleet`。三 Server 验证了 etcd Ready、真实 RBAC 与已有 Pod 阻止维护，另在无外部网络的 k3s 容器中完成真实 etcd 快照恢复、ConfigMap 和源集群 UID 读回。
+
+### 工作负载交付门槛
+
+为待验集群预先建立独立命名空间和两个标有 `cloud-manager.birdordev.com/fleet-proof=<计划 id>` 的专用 Pod，分别放到两台机器。两 Pod 都使用同一份带摘要的探针镜像，镜像提供 `nslookup`、`wget`、`sha256sum` 和常用 shell 工具。用固定内容准备 `/ready` HTTP 响应和独立 RWX 测试卷内的 `ready` 文件。将该卷挂在两个 Pod 的 `/fleet-proof`。配置可经 Ingress 控制器 Service 和指定 Host 到达的测试路由。
+
+在计划的 `acceptance` 填写 `namespace`、`client`、`peer`、`container`、`image`、`peer_port`、`service`、`service_port`、`ingress`、`ingress_service`、`ingress_host`、`ingress_port`、`claim` 和 `content_sha256`。更新审批摘要后执行 `k3s-fleet accept -plan fleet.json -approve SHA256 -known-hosts /secure/known_hosts`。它验证全部计划节点和 Kubernetes 对象身份，再检查镜像已运行、DNS、跨节点 Pod 网络、Service、带 Host 的 Ingress 路由，以及独立卷的跨节点写入和读回。卷探针只在专用卷创建独立随机文件，并在读回后清理。报告保存各项结果和集群 UID。外部用户经机房负载均衡和 TLS 到达应用的路径仍需从外部探针验收。
+
+### 容量与单节点维护余量
+
+`k3s-fleet capacity -plan fleet.json -known-hosts /secure/known_hosts` 输出物理主机可见容量、Kubernetes 可分配量、Pod requests 和声明的 limits。同步检查集群身份和 Pod 分页版本。对每个 Agent 计算下线后其他 Ready 且可调度 Agent 的剩余量，与迁移需求比较，并单列本地数据卷、PVC、亲和性和拓扑分布等放置约束。另显示尚未调度的 Pod 数量。该报告是总量检查，现场仍需通过驱逐预检与实际调度核验 PDB、污点、GPU 等资源及每个 Pod 的落点。实时主机使用量由 `observe` 展示，两个口径独立。

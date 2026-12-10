@@ -116,7 +116,9 @@ type ClusterNode struct {
 		Unschedulable bool `json:"unschedulable"`
 	} `json:"spec"`
 	Status struct {
-		NodeInfo struct {
+		Capacity    map[string]string `json:"capacity"`
+		Allocatable map[string]string `json:"allocatable"`
+		NodeInfo    struct {
 			SystemUUID     string `json:"systemUUID"`
 			KubeletVersion string `json:"kubeletVersion"`
 		} `json:"nodeInfo"`

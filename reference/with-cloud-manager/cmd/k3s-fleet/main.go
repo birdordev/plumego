@@ -26,7 +26,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: k3s-fleet plan|preflight|pxe|install-spec|install-confirm|hosts|join|verify|enroll|observe|backup|upgrade-plan|upgrade|restore-plan|restore -plan FILE")
+		return errors.New("usage: k3s-fleet plan|preflight|pxe|install-spec|install-confirm|hosts|join|verify|capacity|accept|enroll|observe|backup|upgrade-plan|upgrade|restore-plan|restore -plan FILE")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	manifest := flags.String("plan", "", "fleet plan JSON")
@@ -86,7 +86,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.Join(out.Encode(result), err)
 	case "upgrade-plan", "restore-plan":
 		return maintenance.run(ctx, args[0], fleet.Station{Plan: plan}, out, hash, *approval, *selection, *binary, *serverToken)
-	case "hosts", "verify", "join", "enroll", "observe", "backup", "upgrade", "restore":
+	case "hosts", "verify", "join", "enroll", "accept", "capacity", "observe", "backup", "upgrade", "restore":
 		ssh, err := fleet.NewSSH(plan.SSHUser, *knownHosts)
 		if err != nil {
 			return err
@@ -104,6 +104,15 @@ func run(ctx context.Context, args []string) error {
 				return report.Prometheus(os.Stdout)
 			}
 			return out.Encode(report)
+		case "accept":
+			if *approval != hash {
+				return errors.New("approved plan digest mismatch")
+			}
+			report, err := station.CheckAcceptance(ctx)
+			return errors.Join(out.Encode(report), err)
+		case "capacity":
+			report, err := station.Capacity(ctx)
+			return errors.Join(out.Encode(report), err)
 		case "hosts":
 			report, err := station.Hosts(ctx, plan.Nodes)
 			return errors.Join(out.Encode(report), err)
