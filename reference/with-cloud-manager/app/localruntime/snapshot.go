@@ -131,7 +131,13 @@ func (s Store) Publish(ctx context.Context, token string, scope identity.Scope, 
 			resources=COALESCE($6::jsonb,resources),
 			observed_at=CASE WHEN $6::jsonb IS NULL THEN observed_at ELSE statement_timestamp() END`+
 			scopeCondition+` AND connector_id=$3 RETURNING `+fields, scope.Tenant, scope.Project, id, report.Sequence, digest[:], resources))
-		return err
+		if err != nil || report.Resources == nil {
+			return err
+		}
+		if result.ObservedAt == nil {
+			return errObservation
+		}
+		return appendHostHistory(ctx, tx, scope, id, report, *result.ObservedAt)
 	})
 	return result, err
 }

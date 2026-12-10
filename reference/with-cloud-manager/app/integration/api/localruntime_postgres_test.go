@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	cloudapp "with-cloud-manager/app"
 	"with-cloud-manager/app/integration/testsupport"
@@ -317,6 +318,23 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 			t.Fatalf("invalid receipt for %s: %+v", pending.kind, completed.Receipt)
 		}
 	}
+
+	var previous localruntime.Connector
+	send("GET", observation, "agent", "", 200, &previous)
+	host := []localruntime.Resource{{ID: "linux-host:fixture", Kind: "linux-host", Name: "host-fixture", State: "running",
+		Utilization: &localruntime.Utilization{Source: "linux-proc", MeasuredAt: time.Now().UTC(), WindowMS: 1000, CPUMilli: 210, MemoryBytes: 4096}}}
+	hostReport, err := json.Marshal(localruntime.Report{Sequence: previous.Sequence + 1, Resources: &host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send("PUT", observation, "agent", string(hostReport), 200, nil)
+	send("PUT", observation, "agent", string(hostReport), 200, nil)
+	var series localruntime.HostHistory
+	send("GET", target+"/host-history?resource=linux-host%3Afixture&window=1h", "viewer", "", 200, &series)
+	if series.Step != 60 || len(series.Items) != 1 || series.Items[0].CPUMilli != 210 || series.Items[0].Samples != 1 {
+		t.Fatalf("unexpected Linux usage history: %+v", series)
+	}
+	send("GET", target+"/host-history?resource=linux-host%3Afixture&window=1h", "outsider", "", 403, nil)
 
 	send("DELETE", target, "viewer", "", 403, nil)
 	const fleetTemplate = `{"sequence":4,"resources":[

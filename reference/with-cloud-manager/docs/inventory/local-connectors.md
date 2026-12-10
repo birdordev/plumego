@@ -162,3 +162,5 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 ## 采集来宾和裸金属 Linux 用量
 
 给 `colima` 或 `lima` 读源增加 `collect_guest_stats: true` 后，连接器可以从被允许且运行中的来宾读取实际 CPU 与内存用量。采样使用固定的只读命令，Lima 采样不会启动虚拟机。Colima 仅在原生盘点确认实例运行时尝试读取。独立的 Linux 主机连接器可以配置 `"linux_host": {"name":"rack-a-server-01","system_uuid":"<Redfish ComputerSystem UUID>"}`，用小写 UUID 将操作系统计数与机房设备对应。启用方式、采样指标和验收门槛见[跨环境利用率与容量验收](../acceptance/hybrid-runtime.md)。
+
+启用 Linux 主机采集后，可在连接器快照打开「主机历史」。每个连接器在只包含一个带有效 Linux 用量样本的上报时，每分钟保留一个 CPU 与内存样本。采样过期或来源失联会留下缺测时间段。查询提供最近一小时、一天和七天的聚合视图，按主机 ID 区分设备。先执行 `migrate` 应用 `0389_local_host_history`，再升级所有 API 副本。
