@@ -349,4 +349,26 @@ site-delivery firewall-inventory -firewall "$firewall_profile"
 site-delivery firewall-preview -firewall "$firewall_profile"
 ```
 
+### 防火墙确认与定时回滚
+
+变更只替换 `inet plumego_panel` 管理表。预览拒绝占用同名的外部表，也拒绝阻断配置中声明的管理端口。站点先分配一个长期保存、权限为 0700 的状态目录，使用预览返回的 `plan_sha256` 执行。每台主机或命名网络命名空间只使用一个状态目录。
+
+```json
+{
+  "state_dir": "/var/lib/plumego/firewall",
+  "systemd_run": "/usr/bin/systemd-run",
+  "rollback_seconds": 90
+}
+```
+
+```sh
+site-delivery firewall-apply -firewall "$firewall_profile" -firewall-guard "$guard" -firewall-plan-sha256 "$preview_sha"
+site-delivery firewall-change-status -firewall-state "$state"
+site-delivery firewall-confirm -firewall-state "$state" -id "$attempt" -firewall-applied-sha256 "$applied_sha"
+```
+
+执行端持久化旧规则，并在应用前注册独立的 systemd 计时器。配置的确认窗口为 30 到 300 秒。请从独立管理通道核验连接后，以回执中的 `attempt` 和 `applied_sha256` 确认。计时器到期时恢复已保存的管理表，首次安装则移除候选表。外部表保持独立。若管理表被外部改写，回滚任务报告冲突并保留现场。确认和回滚需要在原网络命名空间执行。对于单独登记的命名空间，在防火墙保护配置中填写 `network_namespace`，值为 `/run/netns/<名称>`。
+
+此流程管理内核运行时规则。由系统启动时加载的持久化 nftables 配置应经站点自己的发布流程维护。
+
 盘点返回各表的家族、名称及链和规则数量。预检只为 `inet plumego_panel` 生成候选并由本机 `nft --check` 验证，输出当前状态和计划摘要。遇到同名外部表时拒绝预检。这两个命令均为只读，要求目标账号拥有查看 nftables 规则的权限。审批写入及管理通道回滚需独立接入。

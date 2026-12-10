@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/netip"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -54,6 +55,15 @@ type FirewallPreview struct {
 type firewallState struct {
 	tables   []FirewallTable
 	baseline []json.RawMessage
+	owner    string
+}
+
+var firewallAttemptPattern = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+var firewallNamespacePattern = regexp.MustCompile(`^net:\[[0-9]+\]$`)
+
+func isFirewallOwner(comment string) bool {
+	attempt, marked := strings.CutPrefix(comment, firewallOwner+":")
+	return comment == firewallOwner || (marked && firewallAttemptPattern.MatchString(attempt))
 }
 
 func loadFirewall(path string) (FirewallProfile, error) {
@@ -129,9 +139,13 @@ func parseFirewallState(raw []byte) (firewallState, error) {
 			}
 			key := tableKey{header.Family, name}
 			if kind == "table" {
+				managed := key.family == "inet" && key.name == firewallTable
 				positions[key] = len(state.tables)
 				state.tables = append(state.tables, FirewallTable{Family: key.family, Name: key.name,
-					Owned: key.family == "inet" && key.name == firewallTable && header.Comment == firewallOwner})
+					Owned: managed && isFirewallOwner(header.Comment)})
+				if managed {
+					state.owner = header.Comment
+				}
 			} else if position, ok := positions[key]; ok {
 				switch kind {
 				case "chain":
@@ -166,38 +180,61 @@ func PreviewFirewall(ctx context.Context, profilePath string) (FirewallPreview, 
 	if err != nil {
 		return FirewallPreview{}, err
 	}
+	preview, _, err := profile.previewFirewall(ctx)
+	return preview, err
+}
+
+func (profile FirewallProfile) previewFirewall(ctx context.Context) (FirewallPreview, string, error) {
 	candidate, err := profile.firewallCandidate()
 	if err != nil {
-		return FirewallPreview{}, err
+		return FirewallPreview{}, "", err
 	}
 	state, err := profile.readFirewall(ctx)
 	if err != nil {
-		return FirewallPreview{}, err
+		return FirewallPreview{}, "", err
 	}
 	currentRules := 0
 	for _, table := range state.tables {
 		if table.Family == "inet" && table.Name == firewallTable {
 			if !table.Owned {
-				return FirewallPreview{}, errors.New("managed firewall table name is already in use")
+				return FirewallPreview{}, "", errors.New("managed firewall table name is already in use")
 			}
 			currentRules = table.Rules
 		}
 	}
-	dryRun, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	cmd := profile.nft(dryRun, "--check", "--file", "-")
-	cmd.Stdin = bytes.NewBufferString(candidate)
-	if err := cmd.Run(); err != nil {
-		return FirewallPreview{}, errors.New("nftables rejected the candidate rules")
+	if err := profile.firewallTransaction(ctx, candidate, true); err != nil {
+		return FirewallPreview{}, "", err
 	}
-	baseline, err := json.Marshal(state.baseline)
+	baseline, err := state.fingerprint()
 	if err != nil {
-		return FirewallPreview{}, err
+		return FirewallPreview{}, "", err
 	}
-	digest := sum(baseline)
 	return FirewallPreview{HostID: profile.HostID, ManagedTable: firewallTable, CurrentRules: currentRules,
-		BaselineSHA256: digest, PlanSHA256: sum([]byte(profile.HostID + "\x00" + digest + "\x00" + candidate)),
-		Block: profile.Block}, nil
+		BaselineSHA256: baseline, PlanSHA256: sum([]byte(profile.HostID + "\x00" + baseline + "\x00" + candidate)),
+		Block: profile.Block}, candidate, nil
+}
+
+func (state firewallState) fingerprint() (string, error) {
+	raw, err := json.Marshal(state.baseline)
+	if err != nil {
+		return "", err
+	}
+	return sum(raw), nil
+}
+
+func (p FirewallProfile) firewallTransaction(ctx context.Context, batch string, dry bool) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	args := []string{"--file", "-"}
+	if dry {
+		args = append([]string{"--check"}, args...)
+	}
+	cmd := p.nft(ctx, args...)
+	cmd.Stdin = bytes.NewBufferString(batch)
+	if err := cmd.Run(); err != nil {
+		return errors.New("nftables rejected the managed rules transaction")
+	}
+	return nil
 }
 
 func (p FirewallProfile) firewallCandidate() (string, error) {
