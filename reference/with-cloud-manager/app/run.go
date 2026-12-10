@@ -457,6 +457,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := alerts.Migrate(ctx, db); err != nil {
 		return errors.New("project alert migration failed")
 	}
+	if err := delivery.MigrateSMTP(ctx, db); err != nil {
+		return errors.New("alert SMTP destination migration failed")
+	}
 	if err := nativeconsole.Migrate(ctx, db); err != nil {
 		return errors.New("native console migration failed")
 	}

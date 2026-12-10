@@ -118,6 +118,9 @@ func validReceiptLabel(value string) bool {
 
 // ReconcileTerminalReceipts reconciles receipts that were signature-verified and durably committed by the receiver, reading only one bound destination.
 func (s Store) ReconcileTerminalReceipts(ctx context.Context, dest Destination, manifest ReceiptManifest) (Reconciliation, error) {
+	if dest.mail != nil {
+		return Reconciliation{}, ErrBinding
+	}
 	if err := manifest.validate(dest); err != nil {
 		return Reconciliation{}, err
 	}

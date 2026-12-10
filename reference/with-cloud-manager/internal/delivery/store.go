@@ -28,15 +28,16 @@ var ErrBinding = errors.New("event destination binding is unavailable or does no
 var ErrNotFailed = errors.New("failed event is unavailable")
 
 type Config struct {
-	ID                     string `json:"id"`
-	Tenant                 string `json:"tenant"`
-	Project                string `json:"project"`
-	Endpoint               string `json:"endpoint"`
-	Secret                 string `json:"secret"`
-	IncludeAlerts          bool   `json:"include_alerts,omitempty"`
-	IncludeChangeTickets   bool   `json:"include_change_tickets,omitempty"`
-	IncludeAdmissions      bool   `json:"include_admissions,omitempty"`
-	AdmissionSchemaVersion int    `json:"admission_schema_version,omitempty"`
+	ID                     string      `json:"id"`
+	Tenant                 string      `json:"tenant"`
+	Project                string      `json:"project"`
+	Endpoint               string      `json:"endpoint"`
+	Secret                 string      `json:"secret"`
+	IncludeAlerts          bool        `json:"include_alerts,omitempty"`
+	IncludeChangeTickets   bool        `json:"include_change_tickets,omitempty"`
+	IncludeAdmissions      bool        `json:"include_admissions,omitempty"`
+	AdmissionSchemaVersion int         `json:"admission_schema_version,omitempty"`
+	SMTP                   *SMTPConfig `json:"smtp,omitempty"`
 }
 
 type Destination struct {
@@ -47,13 +48,19 @@ type Destination struct {
 	includeChangeTickets   bool
 	includeAdmissions      bool
 	admissionSchemaVersion int
+	mail                   *mailDestination
 }
 
 func NewDestination(cfg Config) (Destination, error) {
+	if !identifier.MatchString(cfg.ID) || !identifier.MatchString(cfg.Tenant) || !identifier.MatchString(cfg.Project) {
+		return Destination{}, ErrBinding
+	}
+	if cfg.SMTP != nil {
+		return newMailDestination(cfg)
+	}
 	u, err := url.Parse(cfg.Endpoint)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" || u.Fragment != "" ||
 		u.RawQuery != "" || u.ForceQuery || strings.Contains(cfg.Endpoint, "#") || len(cfg.Endpoint) > 2048 ||
-		!identifier.MatchString(cfg.ID) || !identifier.MatchString(cfg.Tenant) || !identifier.MatchString(cfg.Project) ||
 		len(cfg.Secret) < 32 || len(cfg.Secret) > 512 || strings.TrimSpace(cfg.Secret) != cfg.Secret ||
 		cfg.AdmissionSchemaVersion < 0 || cfg.AdmissionSchemaVersion > 2 {
 		return Destination{}, ErrBinding
@@ -70,6 +77,9 @@ type Store struct{ db *sql.DB }
 func NewStore(db *sql.DB) Store { return Store{db: db} }
 
 func (s Store) Register(ctx context.Context, dest Destination) error {
+	if dest.mail != nil {
+		return s.registerMail(ctx, dest)
+	}
 	args := []any{dest.id, dest.tenant, dest.project, dest.endpointHash[:], dest.includeAlerts,
 		dest.includeChangeTickets, dest.includeAdmissions, dbschema.OperationAdmissionArchiveMigration}
 	var column, value, assignment string

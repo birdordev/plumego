@@ -18,6 +18,9 @@ var ErrTerminalBackfillInput = errors.New("terminal backfill requires --from and
 
 // BackfillTerminalEvents 将窗口内本接收端缺少的终态补入发件箱。
 func (s Store) BackfillTerminalEvents(ctx context.Context, dest Destination, window ReceiptCoverage, limit int) (int64, error) {
+	if dest.mail != nil {
+		return 0, ErrBinding
+	}
 	if window.From.IsZero() || !window.From.Before(window.Until) || window.From.Nanosecond()%1000 != 0 ||
 		window.Until.Nanosecond()%1000 != 0 || limit < 1 || limit > MaxTerminalBackfillLimit {
 		return 0, ErrTerminalBackfillInput

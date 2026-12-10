@@ -355,6 +355,10 @@ go run ./cmd/cloud-manager alerts acknowledge tenant-id project-id ALERT_ID --if
 
 在项目 Webhook 配置中将 `include_alerts` 设为 `true` 后重新执行 `event-register`，即可接收后续的 `project.alert.opened` 和 `project.alert.resolved`。通知使用与操作事件相同的签名、退避、失败查询和人工重投机制。接收端用通知 `id` 去重，用 `alert_id` 和 `revision` 关联告警状态。投递重试期间恢复通知可能先到达，接收端应保留同一告警的最新修订号。确认事件记录在审计中。将 `include_alerts` 改回 `false` 并重新登记可停止新增告警投递，已入队的记录继续处理。
 
+项目可在同一个私有事件配置中登记独立 SMTP 接收端。先执行 `migrate` 应用 `0390_alert_smtp_destinations`，然后运行现有 `event-register` 和实时 `event-publisher`。SMTP 接收端设置 `include_alerts: true` 和 `smtp` 对象，其中 `address` 为 `主机:端口`，`tls_mode` 为 `starttls` 或 `implicit`，`from` 为发件地址，`to` 为最多十个收件地址。私有 CA 可填写 `ca_file`。需要认证时，在仅发布进程可读的配置中成对填写 `username` 和 `password`。SMTP 配置省略 Webhook 的 `endpoint` 和 `secret`。
+
+一个接收端的发件地址、收件地址和服务器地址参与项目绑定，变更时登记新的接收端 ID。SMTP 投递只订阅项目告警及恢复，正文包含项目、告警 ID、修订号和规则。`event-failures` 与 `event-retry` 适用于 SMTP。SMTP 服务接收邮件但确认丢失时可能重投，同一事件保持固定 `Message-ID`。
+
 部署时先执行 `0028_project_alerts`，再升级事件发布器。确认所有相关发布器已升级后启用告警订阅。回滚旧版本发布器前，先停用告警订阅并排空告警投递。升级前应按实际发件箱和操作表规模评估迁移锁窗口。
 
 启用队列告警前，先运行 `migrate` 应用 `0151_operation_queue_snapshot`、`0152_operation_queue_alerts` 和 `0153_operation_queue_findings`，再升级 API 与 `alert-controller`。数据库角色分离部署时，API 和告警控制器角色需具备 `cmp_operation_queue_snapshot` 的读取权限。
