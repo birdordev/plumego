@@ -228,6 +228,10 @@ site-delivery workspace-trash -workspace "$workspace" -path index.html
 site-delivery workspace-restore -workspace "$workspace" -path "$trash_id"
 ```
 
+在 Linux 和 macOS 上，可用 `workspace-batch -workspace "$workspace" -batch-plan "$plan"` 批量复制或恢复回收站文件。私有计划的 `action` 为 `copy` 或 `restore`，每批最多 50 项。每项指定 `target` 和预先取得的 `sha256`（64 位小写十六进制）。复制另外指定 `source`。恢复另外指定 `trash_id`，目标须与该回收收据的原路径一致。每项只接受不超过 1 GiB 的常规文件，父目录须已存在且受私有权限保护。
+
+每项先验证内容摘要，再原子发布。目标已存在且摘要相同时，重试返回 `already_present`。不同内容、符号链接或版本变化时返回 `conflict` 并保留现场数据。批内其他项目继续处理，输出按计划顺序记录结果。任何项目未完成时，命令仍输出 JSON 回执并以非零状态退出。批量恢复会保留回收站中的原始副本。
+
 ## Docker、Podman 和原生项目
 
 容器 profile 包含 `name`、`version`、`runtime`、`socket`、`engine_id`、完整容器 ID `container` 及不可变镜像 ID `image_id`。站点执行账号只接触登记的 Unix socket。先用 `container-engine-id` 得到该引擎的标识。Podman 标识绑定本机身份和存储根目录。将 profile 加入连接器的 `managed_containers` 后，可提交启停、重启、暂停和恢复运行计划。暂停需要容器具备实际 cgroup。执行核验容器、镜像、运行状态和批准的代次后才调用原生引擎。启停等操作目标是已经创建的容器。

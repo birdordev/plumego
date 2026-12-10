@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"with-cloud-manager/app/delivery"
 )
@@ -45,4 +46,18 @@ func workspaceCommand(ctx context.Context, command, profile, relative, after, re
 		}
 		return out.Encode(value)
 	}
+}
+
+func workspaceBatchCommand(ctx context.Context, profile, plan string, out *json.Encoder) error {
+	report, err := delivery.RunWorkspaceBatch(ctx, profile, plan)
+	if err != nil {
+		return err
+	}
+	if err := out.Encode(report); err != nil {
+		return err
+	}
+	if !report.Complete {
+		return errors.New("workspace batch has incomplete items")
+	}
+	return nil
 }

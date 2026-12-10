@@ -72,9 +72,31 @@ func TrashWorkspaceFile(profile, relative string) (WorkspaceTrashReceipt, error)
 	return receipt, nil
 }
 
-func RestoreWorkspaceTrash(profile, id string) (WorkspaceTrashReceipt, error) {
+func validTrashID(id string) bool {
 	idBytes, err := hex.DecodeString(id)
-	if err != nil || len(idBytes) != 16 || hex.EncodeToString(idBytes) != id {
+	return err == nil && len(idBytes) == 16 && hex.EncodeToString(idBytes) == id
+}
+
+func openWorkspaceTrash(root *os.Root, id string) (*os.Root, WorkspaceTrashReceipt, error) {
+	var receipt WorkspaceTrashReceipt
+	if !validTrashID(id) {
+		return nil, receipt, errSiteFiles
+	}
+	entry := filepath.Join(workspaceTrash, id)
+	dir, err := openFileDestination(root, filepath.ToSlash(entry)+"/payload")
+	if err != nil {
+		return nil, receipt, err
+	}
+	raw, err := readSiteDestination(dir, "receipt.json")
+	if err != nil || json.Unmarshal(raw, &receipt) != nil || receipt.ID != id || !workspacePath(receipt.Path) {
+		_ = dir.Close()
+		return nil, WorkspaceTrashReceipt{}, errSiteFiles
+	}
+	return dir, receipt, nil
+}
+
+func RestoreWorkspaceTrash(profile, id string) (WorkspaceTrashReceipt, error) {
+	if !validTrashID(id) {
 		return WorkspaceTrashReceipt{}, errSiteFiles
 	}
 	root, err := openWorkspace(profile)
@@ -82,17 +104,11 @@ func RestoreWorkspaceTrash(profile, id string) (WorkspaceTrashReceipt, error) {
 		return WorkspaceTrashReceipt{}, err
 	}
 	defer func() { _ = root.Close() }()
-	entry := filepath.Join(workspaceTrash, id)
-	dir, err := openFileDestination(root, filepath.ToSlash(entry)+"/payload")
+	dir, receipt, err := openWorkspaceTrash(root, id)
 	if err != nil {
 		return WorkspaceTrashReceipt{}, err
 	}
 	defer func() { _ = dir.Close() }()
-	raw, err := readSiteDestination(dir, "receipt.json")
-	var receipt WorkspaceTrashReceipt
-	if err != nil || json.Unmarshal(raw, &receipt) != nil || receipt.ID != id || !workspacePath(receipt.Path) {
-		return WorkspaceTrashReceipt{}, errSiteFiles
-	}
 	target, err := openFileDestination(root, receipt.Path)
 	if err != nil {
 		return WorkspaceTrashReceipt{}, err
