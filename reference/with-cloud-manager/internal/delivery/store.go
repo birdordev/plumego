@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
@@ -34,6 +35,7 @@ type Config struct {
 	Endpoint               string      `json:"endpoint"`
 	Secret                 string      `json:"secret"`
 	IncludeAlerts          bool        `json:"include_alerts,omitempty"`
+	AlertGroup             string      `json:"alert_group,omitempty"`
 	IncludeChangeTickets   bool        `json:"include_change_tickets,omitempty"`
 	IncludeAdmissions      bool        `json:"include_admissions,omitempty"`
 	AdmissionSchemaVersion int         `json:"admission_schema_version,omitempty"`
@@ -45,6 +47,7 @@ type Destination struct {
 	endpoint, secret       string
 	endpointHash           [32]byte
 	includeAlerts          bool
+	alertGroup             string
 	includeChangeTickets   bool
 	includeAdmissions      bool
 	admissionSchemaVersion int
@@ -56,7 +59,11 @@ func NewDestination(cfg Config) (Destination, error) {
 		return Destination{}, ErrBinding
 	}
 	if cfg.SMTP != nil {
-		return newMailDestination(cfg)
+		dest, err := newMailDestination(cfg)
+		if err != nil {
+			return Destination{}, err
+		}
+		return groupedDestination(dest, cfg)
 	}
 	u, err := url.Parse(cfg.Endpoint)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" || u.Fragment != "" ||
@@ -69,7 +76,7 @@ func NewDestination(cfg Config) (Destination, error) {
 		includeAlerts: cfg.IncludeAlerts, includeChangeTickets: cfg.IncludeChangeTickets, includeAdmissions: cfg.IncludeAdmissions,
 		admissionSchemaVersion: cfg.AdmissionSchemaVersion}
 	d.endpointHash = sha256.Sum256([]byte(d.endpoint))
-	return d, nil
+	return groupedDestination(d, cfg)
 }
 
 type Store struct{ db *sql.DB }
@@ -95,11 +102,19 @@ func (s Store) Register(ctx context.Context, dest Destination) error {
 		column, value, assignment = ",admission_schema_version", ",$9", ",admission_schema_version=EXCLUDED.admission_schema_version"
 		args = append(args, dest.admissionSchemaVersion)
 	}
+	groupCondition := ""
+	if dest.alertGroup != "" {
+		parameter := fmt.Sprintf("$%d", len(args)+1)
+		column += ",alert_group_id"
+		value += "," + parameter
+		groupCondition = " AND EXISTS (SELECT FROM cmp_project_alert_groups WHERE (tenant_id,project_id,group_id)=($2,$3," + parameter + "))"
+		args = append(args, dest.alertGroup)
+	}
 	var id string
 	err := s.db.QueryRowContext(ctx, `INSERT INTO cmp_operation_event_sinks AS existing
 		(sink_id,tenant_id,project_id,endpoint_hash,include_alerts,include_change_tickets,include_admissions`+column+`)
 		SELECT $1,tenant_id,project_id,$4,$5,$6,$7`+value+` FROM cmp_projects WHERE (tenant_id,project_id)=($2,$3)
-		  AND (NOT $7::boolean OR EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$8))
+		  AND (NOT $7::boolean OR EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$8))`+groupCondition+`
 		ON CONFLICT (sink_id) DO UPDATE SET enabled=true,include_alerts=EXCLUDED.include_alerts,
 		    include_change_tickets=EXCLUDED.include_change_tickets,include_admissions=EXCLUDED.include_admissions`+assignment+`
 		WHERE (existing.tenant_id,existing.project_id,existing.endpoint_hash)=(EXCLUDED.tenant_id,EXCLUDED.project_id,EXCLUDED.endpoint_hash)

@@ -99,7 +99,7 @@ func NewAPIWithPodHistory(db *sql.DB, addr string, console *consolehttp.ConsoleC
 		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration, inventory.BucketReplicationMigration, inventory.BucketLifecycleMigration, inventory.BucketRetentionMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
 		operations.CacheBackupCreationMigration, operations.TencentCacheBackupMigration, operations.AlibabaCacheBackupMigration,
 		operations.AlibabaCacheBackupCheckpointsMigration, operations.CacheRecoveryMigration, operations.AlibabaCacheRecoveryMigration, operations.HuaweiCacheRecoveryMigration, operations.AlibabaClassicCacheRecoveryMigration, operations.CacheRecoverySourcesMigration, operations.HuaweiClusterCacheRecoveryMigration, operations.BucketPublicAccessBlockEnableMigration, operations.DatabaseBackupCreationMigration, operations.AlibabaDatabaseBackupMigration, operations.TencentDatabaseBackupMigration, operations.RDSDatabaseBackupEnginesMigration, operations.DatabaseRecoveryBackupsMigration, operations.HuaweiDatabaseRecoveryEnginesMigration, operations.TencentPostgresRecoveryMigration, operations.AlibabaPostgresRecoveryMigration, operations.AlibabaSQLServerRecoveryMigration, operations.TencentSQLServerRecoveryMigration, operations.TencentSQLServerPointRecoveryMigration, operations.TencentSQLServerSelectedRecoveryMigration, operations.TencentSQLServerFileRecoveryMigration, operations.TencentSQLServerRegionalRecoveryMigration, operations.TencentSQLServerRegionalPointRecoveryMigration, operations.TencentSQLServerRegionalFileRecoveryMigration)
-	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, billing.CostCenterBudgetMigration, alerts.BucketProtectionMigration, alerts.BucketPublicAccessBlockAlertsMigration, alerts.InstancePowerDriftMigration, alerts.BareMetalHealthMigration, alerts.KubernetesNodeAlertsMigration, alerts.InventoryResolutionMigration, alerts.KubernetesNodeConditionsMigration, alerts.BareMetalStorageHealthMigration, alerts.BareMetalChassisHealthMigration, alerts.KubernetesRolloutAlertsMigration, alerts.KubernetesJobAlertsMigration, inventory.KubernetesJobFailureObservationsMigration, alerts.BareMetalTemperatureHealthMigration,
+	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, billing.CostCenterBudgetMigration, alerts.NotificationGroupsMigration, alerts.BucketProtectionMigration, alerts.BucketPublicAccessBlockAlertsMigration, alerts.InstancePowerDriftMigration, alerts.BareMetalHealthMigration, alerts.KubernetesNodeAlertsMigration, alerts.InventoryResolutionMigration, alerts.KubernetesNodeConditionsMigration, alerts.BareMetalStorageHealthMigration, alerts.BareMetalChassisHealthMigration, alerts.KubernetesRolloutAlertsMigration, alerts.KubernetesJobAlertsMigration, inventory.KubernetesJobFailureObservationsMigration, alerts.BareMetalTemperatureHealthMigration,
 		alerts.BucketDataProtectionAlertsMigration, alerts.BareMetalMemoryHealthMigration, alerts.BareMetalProcessorHealthMigration,
 		inventory.TagPolicyAlertsMigration, operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration,
 		operations.QueueFindingsMigration, operations.ObservationQueueRepairMigration, operations.PowerObservationMigration,
@@ -150,7 +150,8 @@ func NewAPIWithPodHistory(db *sql.DB, addr string, console *consolehttp.ConsoleC
 	approve := operationhttp.OperationDecisionHandler(operationStore.Approve, app.Logger())
 	resolve := operationhttp.OperationDecisionHandler(operationStore.Resolve, app.Logger())
 	retryObservation := operationhttp.OperationDecisionHandler(operationStore.RetryCreationObservation, app.Logger())
-	projectAlerts := governance.AlertHandler(alerts.NewStore(db), app.Logger())
+	projectAlertStore := alerts.NewStore(db)
+	projectAlerts := governance.AlertHandler(projectAlertStore, app.Logger())
 	billingStore := billing.NewStore(db)
 	budgets := billinghttp.BudgetHandler(billingStore, app.Logger())
 	projectBudgets := billinghttp.ProjectBudgetHandler(billingStore, app.Logger())
@@ -219,6 +220,7 @@ func NewAPIWithPodHistory(db *sql.DB, addr string, console *consolehttp.ConsoleC
 		app.Get(governance.AuditRoute+"/export", governance.ProjectAuditHandler(auditStore, app.Logger(), true)),
 		app.Get(governance.AlertsRoute, projectAlerts), app.Get(governance.AlertsRoute+"/:alert", projectAlerts),
 		app.Post(governance.AlertsRoute+"/:alert/acknowledgement", projectAlerts),
+		governance.RegisterAlertGroups(app, projectAlertStore),
 		app.Patch(assets.AssetsRoute+"/ownership", assets.OwnershipHandler(store, app.Logger())),
 		app.Get(assets.InstanceDesiredPowerRoute, assets.InstanceDesiredPowerHandler(store, app.Logger())),
 		app.Put(assets.InstanceDesiredPowerRoute, assets.InstanceDesiredPowerHandler(store, app.Logger())),

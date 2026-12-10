@@ -359,6 +359,14 @@ go run ./cmd/cloud-manager alerts acknowledge tenant-id project-id ALERT_ID --if
 
 一个接收端的发件地址、收件地址和服务器地址参与项目绑定，变更时登记新的接收端 ID。SMTP 投递只订阅项目告警及恢复，正文包含项目、告警 ID、修订号和规则。`event-failures` 与 `event-retry` 适用于 SMTP。SMTP 服务接收邮件但确认丢失时可能重投，同一事件保持固定 `Message-ID`。
 
+### 告警接收组
+
+先运行 `migrate` 应用 `0395_alert_notification_groups`，再升级 API 和事件发布器。项目管理员可在「项目告警 → 告警接收组」指定订阅规则、启用状态和组标识。控制台显示已启用的接收端数量。API 使用 `GET /v1/tenants/{tenant}/projects/{project}/alert-notification-groups` 列出组，使用 `PUT .../{group}` 保存 `after`、`enabled` 和 `rules`。`after: 0` 创建，更新时使用当前修订号。单个 `"*"` 表示订阅全部规则。
+
+在一个或多个私有 SMTP／Webhook 接收端配置中设置 `"include_alerts": true` 和 `"alert_group": "组标识"`，再通过 `event-register` 登记。组必须在目标项目中已存在。组归属属于接收端的绑定，迁移现有接收端时先为新配置登记新 ID，再用 `event-disable` 停用旧 ID。未选择接收组的接收端沿用项目级订阅。
+
+接收组按告警打开时的订阅规则生成通知。已为该接收端记录打开事件时，后续恢复仍会投递，即使接收组已停用或调整规则。停用接收组会停止新告警进入该组，已入队的事件继续由事件发布器处理。
+
 部署时先执行 `0028_project_alerts`，再升级事件发布器。确认所有相关发布器已升级后启用告警订阅。回滚旧版本发布器前，先停用告警订阅并排空告警投递。升级前应按实际发件箱和操作表规模评估迁移锁窗口。
 
 启用队列告警前，先运行 `migrate` 应用 `0151_operation_queue_snapshot`、`0152_operation_queue_alerts` 和 `0153_operation_queue_findings`，再升级 API 与 `alert-controller`。数据库角色分离部署时，API 和告警控制器角色需具备 `cmp_operation_queue_snapshot` 的读取权限。

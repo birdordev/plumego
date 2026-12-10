@@ -1,0 +1,17 @@
+{
+  "alert_groups.title": "告警接收群組",
+  "alert_groups.help": "在 SMTP 或 Webhook 接收端的私有設定中填入此群組識別碼，再註冊接收端。",
+  "alert_groups.reload": "重新載入接收群組",
+  "alert_groups.saved": "接收群組 {{0}} 已儲存。",
+  "alert_groups.name": "接收群組識別碼",
+  "alert_groups.rules": "訂閱規則",
+  "alert_groups.all_rules": "所有規則",
+  "alert_groups.enabled": "啟用",
+  "alert_groups.disabled": "停用",
+  "alert_groups.edit": "編輯接收群組",
+  "alert_groups.create": "新增接收群組",
+  "alert_groups.empty": "尚未建立告警接收群組。",
+  "alert_groups.save": "儲存接收群組",
+  "alert_groups.invalid": "請輸入有效的群組識別碼並選取至少一條規則。",
+  "alert_groups.receivers": "已啟用的接收端"
+}

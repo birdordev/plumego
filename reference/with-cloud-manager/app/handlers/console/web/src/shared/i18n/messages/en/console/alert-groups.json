@@ -1,0 +1,17 @@
+{
+  "alert_groups.title": "Alert notification groups",
+  "alert_groups.help": "Register approved SMTP or Webhook destinations with this group ID in their private configuration.",
+  "alert_groups.reload": "Reload groups",
+  "alert_groups.saved": "Saved group {{0}}.",
+  "alert_groups.name": "Group ID",
+  "alert_groups.rules": "Subscribed rules",
+  "alert_groups.all_rules": "All rules",
+  "alert_groups.enabled": "Enabled",
+  "alert_groups.disabled": "Disabled",
+  "alert_groups.edit": "Edit group",
+  "alert_groups.create": "Create group",
+  "alert_groups.empty": "No alert notification groups yet.",
+  "alert_groups.save": "Save group",
+  "alert_groups.invalid": "Enter a valid group ID and select at least one rule.",
+  "alert_groups.receivers": "Active destinations"
+}
