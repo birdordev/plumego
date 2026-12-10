@@ -52,6 +52,20 @@ Linux 连接器可以通过 Podman 的 Docker 兼容 Unix 套接字管理 Compos
 
 设置可选的 `lnmp.access_log_volume` 后，Nginx 会将结构化访问日志写入独立的外部卷 `/var/log/site-access/access.jsonl`。预先建立该卷，并将写权限授予 Nginx 容器运行用户，将只读权限授予同机连接器。通过连接器所在环境可见的路径登记 `nginx` 来源。若 Docker 引擎在虚拟机里，将日志卷以只读方式提供给虚拟机中的连接器。日志轮转由站点配置。 [网站访问统计接入](../inventory/local-connectors.md#网站访问统计)
 
+## 原生 LNMP 交付制品
+
+站点管理员先在 Linux 上安装 Nginx、PHP-FPM、PHP 的 MySQL 扩展和 MySQL Server。Ubuntu 24.04 可使用 `nginx`、`php8.3-fpm`、`php8.3-mysql`、`mysql-server-8.0`。使用专用站点 OS 账号运行 Nginx 和 PHP-FPM，为 MySQL 使用独立 OS 账号和数据目录。数据库业务账号只授予该站点需要的库权限。网站目录、配置目录、数据目录和只允许站点账号读取的密码文件分别管理。
+
+私有 JSON 包含 `name`、`version`、`site_user`、`mysql_service_user`、`config_directory`、`content_directory`、`mysql_data_directory`、`database_password_file`、`database`、`database_user`、`web_port`、`mysql_port`，以及三个二进制对象 `nginx`、`php_fpm`、`mysqld`。各二进制对象提供绝对 `path` 和预先核验的 `sha256`。同主机上的站点须分配不同的运行账号、两个端口和配置、内容、数据目录。
+
+```sh
+site-delivery native-lnmp-prepare -native-lnmp "$site_profile" -destination "$new_bundle"
+```
+
+制品含三份服务配置、三份 systemd 单元、各服务的二进制及配置摘要清单和 `receipt.json`。配置使用回环监听和站点独占的 PHP-FPM Unix socket。Nginx 从站点目录读取应用，`/readyz` 执行该目录中的 `readyz.php`。PHP 通过 `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER` 和 `DB_PASSWORD_FILE` 找到应用数据库，制品及回执只记录密码文件路径或文件摘要。
+
+审阅回执后，由站点管理员将配置和摘要清单部署至 profile 中的 `config_directory`，确保服务账号可读、普通用户不可写。初始化专用数据库目录并建立站点应用数据库后，将三个单元安装到 systemd，再从数据库到 PHP、Nginx 依次启动。单元启动前核对制品并检测配置语法。Nginx 访问日志和 PHP-FPM 错误日志位于各自的运行目录，生产环境需配置日志采集与轮转。开放反向代理前通过站点的就绪探针和业务读写验收。版本切换保留旧制品，数据库版本变更按数据库恢复流程单独验收。该命令的交付边界为可审阅制品，软件包安装、数据库初始化和单元启停由站点管理员执行。
+
 ## 域名与 HTTPS
 
 使用专门的 Caddy 实例或专用 HTTP server。站点配置包含 `name`、`version`、`admin_socket`、`tls_port`、可选的私有信任文件 `root_ca`，以及 `sites` 数组。每个站点以 `domain` 和对应的 `bundle` 指定唯一域名和 Compose 版本。管理员 socket 所在目录仅允许当前用户访问。Caddy 与站点连接器须在能共享该 socket 并访问应用回环端口的环境运行。

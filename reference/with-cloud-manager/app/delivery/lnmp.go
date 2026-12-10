@@ -36,40 +36,49 @@ func validateLNMP(app Application) error {
 	return nil
 }
 
-const lnmpNginx = `worker_processes 1;
-pid /tmp/nginx.pid;
-error_log /dev/stderr;
+const lnmpNginxTemplate = `worker_processes 1;
+pid {{runtime}}/nginx.pid;
+error_log {{error_log}};
 events { worker_connections 1024; }
 http {
   include /etc/nginx/mime.types;
   default_type application/octet-stream;
-  access_log /dev/stdout;
-  client_body_temp_path /tmp/client_body;
-  proxy_temp_path /tmp/proxy;
-  fastcgi_temp_path /tmp/fastcgi;
-  uwsgi_temp_path /tmp/uwsgi;
-  scgi_temp_path /tmp/scgi;
+{{access_log}}
+  client_body_temp_path {{runtime}}/client_body;
+  proxy_temp_path {{runtime}}/proxy;
+  fastcgi_temp_path {{runtime}}/fastcgi;
+  uwsgi_temp_path {{runtime}}/uwsgi;
+  scgi_temp_path {{runtime}}/scgi;
   server_tokens off;
   server {
-    listen 8080;
-    root /var/www/html;
+    listen {{listen}};
+    root {{root}};
     index index.php index.html;
     location / { try_files $uri $uri/ =404; }
     location ~ /\. { return 404; }
     location = /readyz {
       include /etc/nginx/fastcgi_params;
-      fastcgi_param SCRIPT_FILENAME /var/www/html/readyz.php;
-      fastcgi_pass php:9000;
+      fastcgi_param SCRIPT_FILENAME {{root}}/readyz.php;
+      fastcgi_pass {{php}};
     }
     location ~ \.php$ {
       try_files $uri =404;
       include /etc/nginx/fastcgi_params;
       fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-      fastcgi_pass php:9000;
+      fastcgi_pass {{php}};
     }
   }
 }
 `
+
+type lnmpNginxSettings struct {
+	listen, root, php, runtime, errorLog, accessLog string
+}
+
+func (s lnmpNginxSettings) render() string {
+	return strings.NewReplacer("{{listen}}", s.listen, "{{root}}", s.root, "{{php}}", s.php,
+		"{{runtime}}", s.runtime, "{{error_log}}", s.errorLog, "{{access_log}}", s.accessLog).Replace(lnmpNginxTemplate)
+}
 
 const lnmpNginxStart = `printf '%s' "$PLUMEGO_NGINX_CONFIG" > /tmp/site-nginx.conf
 nginx -t -c /tmp/site-nginx.conf
@@ -82,7 +91,9 @@ func renderLNMP(app Application, model map[string]any, services map[string]any, 
 	rootSecret := volumeMount{"volume", "root-credentials", lnmpRootSecrets, true}
 	password := credentialsDirectory + "/password"
 	labels := map[string]string{appLabel: app.Name, versionLabel: app.Version}
-	nginxConfig, nginxStart := lnmpNginx, lnmpNginxStart
+	nginx := lnmpNginxSettings{listen: "8080", root: lnmpRoot, php: "php:9000", runtime: "/tmp",
+		errorLog: "/dev/stderr", accessLog: "  access_log /dev/stdout;"}
+	nginxStart := lnmpNginxStart
 	webVolumes := []volumeMount{content}
 	web["read_only"], web["tmpfs"] = true, []string{"/tmp"}
 	web["networks"] = []string{"frontend"}
@@ -109,13 +120,13 @@ func renderLNMP(app Application, model map[string]any, services map[string]any, 
 		"credentials": externalVolume(db.Credentials), "root-credentials": externalVolume(lnmp.RootCredentials),
 	}
 	if lnmp.AccessLogVolume != "" {
-		nginxConfig = strings.Replace(nginxConfig, "  access_log /dev/stdout;", lnmpTrafficLog, 1)
+		nginx.accessLog = lnmpTrafficLog
 		nginxStart = "umask 027\n" + nginxStart
 		webVolumes = append(webVolumes, volumeMount{"volume", "website-traffic", lnmpTrafficDirectory, false})
 		volumes["website-traffic"] = externalVolume(lnmp.AccessLogVolume)
 	}
 	web["entrypoint"] = []string{"/bin/sh", "-ec", strings.ReplaceAll(nginxStart, "$", "$$")}
-	web["environment"] = map[string]string{"PLUMEGO_NGINX_CONFIG": strings.ReplaceAll(nginxConfig, "$", "$$")}
+	web["environment"] = map[string]string{"PLUMEGO_NGINX_CONFIG": strings.ReplaceAll(nginx.render(), "$", "$$")}
 	web["volumes"] = webVolumes
 	model["volumes"] = volumes
 	return json.MarshalIndent(model, "", "  ")
