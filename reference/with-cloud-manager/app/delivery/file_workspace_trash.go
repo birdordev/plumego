@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -14,9 +15,10 @@ const workspaceTrash = ".site-trash"
 const maxTrashFileBytes = 1 << 30
 
 type WorkspaceTrashReceipt struct {
-	ID    string `json:"id"`
-	Path  string `json:"path"`
-	Bytes int64  `json:"bytes"`
+	ID     string `json:"id"`
+	Path   string `json:"path"`
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 func TrashWorkspaceFile(profile, relative string) (WorkspaceTrashReceipt, error) {
@@ -88,7 +90,8 @@ func openWorkspaceTrash(root *os.Root, id string) (*os.Root, WorkspaceTrashRecei
 		return nil, receipt, err
 	}
 	raw, err := readSiteDestination(dir, "receipt.json")
-	if err != nil || json.Unmarshal(raw, &receipt) != nil || receipt.ID != id || !ValidWorkspacePath(receipt.Path) {
+	if err != nil || json.Unmarshal(raw, &receipt) != nil || receipt.ID != id || !ValidWorkspacePath(receipt.Path) ||
+		receipt.SHA256 != "" && !hexDigestPattern.MatchString(receipt.SHA256) {
 		_ = dir.Close()
 		return nil, WorkspaceTrashReceipt{}, errSiteFiles
 	}
@@ -117,6 +120,20 @@ func RestoreWorkspaceTrash(profile, id string) (WorkspaceTrashReceipt, error) {
 	payload, err := dir.Lstat("payload")
 	if err != nil || !payload.Mode().IsRegular() || payload.Size() != receipt.Bytes {
 		return WorkspaceTrashReceipt{}, errSiteFiles
+	}
+	if receipt.SHA256 != "" {
+		source, info, err := openWorkspaceRegularFile(dir, "payload")
+		if err != nil {
+			return WorkspaceTrashReceipt{}, err
+		}
+		defer func() { _ = source.Close() }()
+		if !os.SameFile(payload, info) || payload.Size() != info.Size() {
+			return WorkspaceTrashReceipt{}, errSiteFiles
+		}
+		if _, _, err := writeWorkspaceCopy(context.Background(), source, info, target, filepath.Base(receipt.Path), receipt.SHA256); err != nil {
+			return WorkspaceTrashReceipt{}, err
+		}
+		return receipt, nil
 	}
 	if err := copyTrashPayload(dir, target, id, filepath.Base(receipt.Path), payload); err != nil {
 		return WorkspaceTrashReceipt{}, err

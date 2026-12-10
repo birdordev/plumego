@@ -28,9 +28,10 @@ type WorkspaceBatchReceipt struct {
 }
 
 type WorkspaceBatchItemReceipt struct {
-	Target string `json:"target"`
-	State  string `json:"state"`
-	Bytes  int64  `json:"bytes,omitempty"`
+	Target  string `json:"target"`
+	State   string `json:"state"`
+	TrashID string `json:"trash_id,omitempty"`
+	Bytes   int64  `json:"bytes,omitempty"`
 }
 
 var errWorkspaceCopyConflict = errors.New("workspace source or destination does not match the requested revision")
@@ -48,17 +49,18 @@ func RunWorkspaceBatch(ctx context.Context, profile, planPath string) (Workspace
 	report := WorkspaceBatchReceipt{Action: plan.Action, Items: make([]WorkspaceBatchItemReceipt, 0, len(plan.Items)), Complete: true}
 	for _, item := range plan.Items {
 		result := runWorkspaceBatchItem(ctx, root, plan.Action, item)
-		report.Complete = report.Complete && (result.State == "published" || result.State == "already_present")
+		report.Complete = report.Complete && (result.State == "published" || result.State == "trashed" || result.State == "already_present")
 		report.Items = append(report.Items, result)
 	}
 	return report, nil
 }
 
 func (plan WorkspaceBatchPlan) valid() bool {
-	if (plan.Action != "copy" && plan.Action != "restore") || len(plan.Items) == 0 || len(plan.Items) > maxWorkspaceBatchItems {
+	if (plan.Action != "copy" && plan.Action != "restore" && plan.Action != "trash") || len(plan.Items) == 0 || len(plan.Items) > maxWorkspaceBatchItems {
 		return false
 	}
 	targets := make(map[string]bool, len(plan.Items))
+	trashIDs := make(map[string]bool)
 	for _, item := range plan.Items {
 		if !ValidWorkspacePath(item.Target) || !hexDigestPattern.MatchString(item.SHA256) || targets[item.Target] {
 			return false
@@ -69,8 +71,16 @@ func (plan WorkspaceBatchPlan) valid() bool {
 		if plan.Action == "copy" && (!ValidWorkspacePath(item.Source) || targets[item.Source] || item.TrashID != "") {
 			return false
 		}
-		if plan.Action == "restore" && (!validTrashID(item.TrashID) || item.Source != "") {
-			return false
+		if plan.Action != "copy" {
+			if !validTrashID(item.TrashID) || item.Source != "" {
+				return false
+			}
+			if plan.Action == "trash" {
+				if trashIDs[item.TrashID] {
+					return false
+				}
+				trashIDs[item.TrashID] = true
+			}
 		}
 	}
 	return true
@@ -82,12 +92,24 @@ func runWorkspaceBatchItem(ctx context.Context, root *os.Root, action string, it
 		result.State = "cancelled"
 		return result
 	}
-	size, replay, err := publishWorkspaceBatchItem(ctx, root, action, item)
+	var size int64
+	var replay bool
+	var err error
+	success := "published"
+	if action == "trash" {
+		size, replay, err = trashWorkspaceBatchItem(ctx, root, item)
+		success = "trashed"
+		if err == nil {
+			result.TrashID = item.TrashID
+		}
+	} else {
+		size, replay, err = publishWorkspaceBatchItem(ctx, root, action, item)
+	}
 	switch {
 	case err == nil && replay:
 		result.State, result.Bytes = "already_present", size
 	case err == nil:
-		result.State, result.Bytes = "published", size
+		result.State, result.Bytes = success, size
 	case ctx.Err() != nil:
 		result.State = "cancelled"
 	case errors.Is(err, errWorkspaceCopyConflict):
@@ -130,7 +152,7 @@ func openWorkspaceBatchSource(root *os.Root, action string, item WorkspaceBatchI
 			return nil, nil, err
 		}
 		defer func() { _ = trash.Close() }()
-		if receipt.Path != item.Target {
+		if receipt.Path != item.Target || receipt.SHA256 != "" && receipt.SHA256 != item.SHA256 {
 			return nil, nil, errWorkspaceCopyConflict
 		}
 		file, info, err := openWorkspaceRegularFile(trash, "payload")

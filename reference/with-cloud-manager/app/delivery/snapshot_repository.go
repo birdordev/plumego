@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 const snapshotPolicyFile = ".snapshot-policy.json"
@@ -85,43 +84,9 @@ func (r *snapshotRepository) prepare(ctx context.Context) error {
 }
 
 func (r *snapshotRepository) acquire(ctx context.Context) error {
-	const name = ".snapshot-repository.lock"
-	previous, err := r.root.Lstat(name)
-	if err == nil && (!previous.Mode().IsRegular() || previous.Mode().Perm()&0077 != 0) {
-		return errSnapshotRepositoryLock
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	lock, err := r.root.OpenFile(name, os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return err
-	}
+	lock, err := lockDeliveryFile(ctx, r.root, ".snapshot-repository.lock", errSnapshotRepositoryLock)
 	r.lock = lock
-	opened, err := lock.Stat()
-	if err != nil || !opened.Mode().IsRegular() || opened.Mode().Perm()&0077 != 0 {
-		return errSnapshotRepositoryLock
-	}
-	retry := time.NewTicker(50 * time.Millisecond)
-	defer retry.Stop()
-	for ctx.Err() == nil {
-		held, err := trySnapshotRepositoryLock(lock)
-		if err != nil {
-			return err
-		}
-		if held {
-			current, err := r.root.Lstat(name)
-			if err != nil || !os.SameFile(opened, current) {
-				return errSnapshotRepositoryLock
-			}
-			return nil
-		}
-		select {
-		case <-retry.C:
-		case <-ctx.Done():
-		}
-	}
-	return ctx.Err()
+	return err
 }
 
 func (r *snapshotRepository) close() {

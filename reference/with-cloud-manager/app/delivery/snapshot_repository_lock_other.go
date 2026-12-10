@@ -2,10 +2,13 @@
 
 package delivery
 
-import "os"
+import (
+	"errors"
+	"os"
+)
 
 const snapshotRepositoryLockSupported = false
 
-func trySnapshotRepositoryLock(*os.File) (bool, error) {
-	return false, errSnapshotRepositoryLock
+func tryDeliveryFileLock(*os.File) (bool, error) {
+	return false, errors.ErrUnsupported
 }

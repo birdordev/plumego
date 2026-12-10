@@ -274,9 +274,11 @@ site-delivery workspace-trash -workspace "$workspace" -path index.html
 site-delivery workspace-restore -workspace "$workspace" -path "$trash_id"
 ```
 
-在 Linux 和 macOS 上，可用 `workspace-batch -workspace "$workspace" -batch-plan "$plan"` 批量复制或恢复回收站文件。私有计划的 `action` 为 `copy` 或 `restore`，每批最多 50 项。每项指定 `target` 和预先取得的 `sha256`（64 位小写十六进制）。复制另外指定 `source`。恢复另外指定 `trash_id`，目标须与该回收收据的原路径一致。每项只接受不超过 1 GiB 的常规文件，父目录须已存在且受私有权限保护。
+在 Linux 和 macOS 上，可用 `workspace-batch -workspace "$workspace" -batch-plan "$plan"` 批量复制、移入回收站或恢复。私有计划的 `action` 为 `copy`、`trash` 或 `restore`，每批最多 50 项。每项指定 `target` 和预先取得的 `sha256`（64 位小写十六进制）。复制另外指定 `source`。回收使用 `target` 指向原文件，每项提供一个独立的 `trash_id`（随机生成的 32 个小写十六进制字符，例如 `openssl rand -hex 16`）。恢复时使用回收回执中的 `trash_id`，目标须与原路径一致。每项只接受不超过 1 GiB 的常规文件，父目录须已存在且受私有权限保护。
 
-每项先验证内容摘要，再原子发布。目标已存在且摘要相同时，重试返回 `already_present`。不同内容、符号链接或版本变化时返回 `conflict` 并保留现场数据。批内其他项目继续处理，输出按计划顺序记录结果。任何项目未完成时，命令仍输出 JSON 回执并以非零状态退出。批量恢复会保留回收站中的原始副本。
+每项先验证内容摘要，再改变文件状态。复制或恢复时，目标已存在且摘要相同则返回 `already_present`。不同内容、符号链接或版本变化时返回 `conflict` 并保留现场数据。批内其他项目继续处理，输出按计划顺序记录结果。任何项目未完成时，命令仍输出 JSON 回执并以非零状态退出。批量恢复会保留回收站中的原始副本。
+
+回收成功的项目返回 `trashed` 和 `trash_id`。使用同一计划重试时，站点核对回收副本的摘要，返回 `already_present` 并保留后来在原路径创建的文件。回收批次写入的 SHA-256 也用于单项恢复，能发现尺寸相同的内容变动。文件与回收目录需位于同一文件系统，以便通过原子重命名移动。
 
 ## Docker、Podman 和原生项目
 
