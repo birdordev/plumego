@@ -26,5 +26,13 @@
   "workspace_files.edit_invalid": "请输入不超过 128 KiB 且不包含空字符的 UTF-8 文本。",
   "workspace_files.edit_unchanged": "文件内容没有变化。",
   "workspace_files.edited": "文件版本已确认",
-  "workspace_files.generation": "工作区代次"
+  "workspace_files.generation": "工作区代次",
+  "workspace_files.diff_title": "预览差异",
+  "workspace_files.diff_large": "改动范围过大，无法逐行比较。可查看下方的完整版本。",
+  "workspace_files.diff_original": "当前文件",
+  "workspace_files.diff_draft": "拟提交文件",
+  "workspace_files.diff_page": "第 {{0}} 页，共 {{1}} 页",
+  "workspace_files.diff_added": "新增第 {{0}} 行",
+  "workspace_files.diff_removed": "删除原第 {{0}} 行",
+  "workspace_files.diff_without_newline": "无行尾换行"
 }

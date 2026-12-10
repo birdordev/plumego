@@ -6,6 +6,7 @@ import { decodeBase64, sealWorkspaceBody } from './workspace-crypto'
 
 const workspaceRoute = /^\/v1\/tenants\/([^/]+)\/projects\/([^/]+)\/local-connectors\/([^/]+)\/file-workspaces$/u
 const operation = z.object({ id: z.uuid() })
+export const workspaceEditMaxBytes = 128 * 1024
 
 async function sha256(bytes: Uint8Array<ArrayBuffer>) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
@@ -19,7 +20,7 @@ export async function prepareWorkspaceEdit(target: string, site: WorkspaceSource
   }
   const encoder = new TextEncoder()
   const body = encoder.encode(text)
-  if (body.byteLength > 128 * 1024 || text.includes('\x00')) throw new Error(translate('workspace_files.edit_invalid'))
+  if (body.byteLength > workspaceEditMaxBytes || text.includes('\x00')) throw new Error(translate('workspace_files.edit_invalid'))
   const replacement = await sha256(body)
   if (replacement === baseline) throw new Error(translate('workspace_files.edit_unchanged'))
 

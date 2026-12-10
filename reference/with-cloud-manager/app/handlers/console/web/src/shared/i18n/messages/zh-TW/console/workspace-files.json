@@ -26,5 +26,13 @@
   "workspace_files.edit_invalid": "請輸入不超過 128 KiB 且不含空字元的 UTF-8 文字。",
   "workspace_files.edit_unchanged": "檔案內容沒有變更。",
   "workspace_files.edited": "檔案版本已確認",
-  "workspace_files.generation": "工作區世代"
+  "workspace_files.generation": "工作區世代",
+  "workspace_files.diff_title": "預覽差異",
+  "workspace_files.diff_large": "變更範圍過大，無法逐行比較。可檢視下方的完整版本。",
+  "workspace_files.diff_original": "目前檔案",
+  "workspace_files.diff_draft": "擬送出檔案",
+  "workspace_files.diff_page": "第 {{0}} 頁，共 {{1}} 頁",
+  "workspace_files.diff_added": "新增第 {{0}} 行",
+  "workspace_files.diff_removed": "刪除原第 {{0}} 行",
+  "workspace_files.diff_without_newline": "無行尾換行"
 }

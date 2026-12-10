@@ -16,3 +16,27 @@
   resize: vertical;
   font-family: monospace;
 }
+.workspace-file-diff {
+  list-style: none;
+  max-block-size: 28rem;
+  overflow: auto;
+  padding-inline-start: 0;
+}
+.workspace-file-diff li {
+  display: grid;
+  grid-template-columns: minmax(3rem, auto) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.125rem 0.5rem;
+  background: color-mix(in srgb, var(--diff-accent) 14%, transparent);
+}
+.workspace-file-diff [data-kind="added"] {
+  --diff-accent: seagreen;
+}
+.workspace-file-diff [data-kind="removed"] {
+  --diff-accent: indianred;
+}
+.workspace-file-diff code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

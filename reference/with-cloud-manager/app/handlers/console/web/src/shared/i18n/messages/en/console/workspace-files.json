@@ -26,5 +26,13 @@
   "workspace_files.edit_invalid": "Enter UTF-8 text of up to 128 KiB without NUL characters.",
   "workspace_files.edit_unchanged": "The file content is unchanged.",
   "workspace_files.edited": "File revision confirmed",
-  "workspace_files.generation": "Workspace generation"
+  "workspace_files.generation": "Workspace generation",
+  "workspace_files.diff_title": "Preview changes",
+  "workspace_files.diff_large": "This change is too large for a line-by-line comparison. Review the full versions below.",
+  "workspace_files.diff_original": "Current file",
+  "workspace_files.diff_draft": "Proposed file",
+  "workspace_files.diff_page": "Page {{0}} of {{1}}",
+  "workspace_files.diff_added": "Added line {{0}}",
+  "workspace_files.diff_removed": "Removed line {{0}}",
+  "workspace_files.diff_without_newline": "No line ending"
 }
