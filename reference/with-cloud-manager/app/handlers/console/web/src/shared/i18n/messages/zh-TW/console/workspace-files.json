@@ -3,7 +3,6 @@
   "workspace_files.no_workspaces": "連接器尚未登記檔案工作區。",
   "workspace_files.workspace": "工作區",
   "workspace_files.path": "路徑 {{0}}",
-  "workspace_files.parent": "上層目錄",
   "workspace_files.reload": "重新載入目錄",
   "workspace_files.directory": "目錄",
   "workspace_files.file": "檔案",
@@ -34,5 +33,14 @@
   "workspace_files.diff_page": "第 {{0}} 頁，共 {{1}} 頁",
   "workspace_files.diff_added": "新增第 {{0}} 行",
   "workspace_files.diff_removed": "刪除原第 {{0}} 行",
-  "workspace_files.diff_without_newline": "無行尾換行"
+  "workspace_files.diff_without_newline": "無行尾換行",
+  "workspace_files.root": "工作區根目錄",
+  "workspace_files.breadcrumbs": "工作區路徑導覽",
+  "workspace_files.filter": "依名稱篩選",
+  "workspace_files.order": "名稱排序",
+  "workspace_files.ascending": "升冪",
+  "workspace_files.descending": "降冪",
+  "workspace_files.apply": "套用篩選",
+  "workspace_files.invalid_filter": "請使用不超過 128 位元組的名稱片段，且不含路徑分隔符號或換行。",
+  "workspace_files.no_matches": "沒有符合的檔案或目錄。"
 }

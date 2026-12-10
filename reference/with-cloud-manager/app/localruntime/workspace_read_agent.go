@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -119,7 +120,7 @@ func executeWorkspaceRead(ctx context.Context, mount openedWorkspace, work Works
 	}
 	var result workspaceReadResult
 	if work.Action == "list" {
-		page, err := mount.reader.List(ctx, work.Path, work.After)
+		page, err := mount.reader.ListWithOptions(ctx, work.Path, work.listOptions())
 		if err != nil {
 			return nil, err
 		}
@@ -152,8 +153,13 @@ func (a agent) publishWorkspaceRead(ctx context.Context, token, id string, recei
 }
 
 func workspaceReadContext(input WorkspaceReadInput) string {
-	return strings.Join([]string{"plumego.workspace.read.v1", input.ID, input.Workspace,
-		input.Generation, input.Action, input.Path, input.After}, "\x00")
+	fields := []string{"plumego.workspace.read.v1", input.ID, input.Workspace,
+		input.Generation, input.Action, input.Path, input.After}
+	if input.Filter != "" || input.Descending {
+		fields[0] = "plumego.workspace.read.v2"
+		fields = append(fields, input.Filter, strconv.FormatBool(input.Descending))
+	}
+	return strings.Join(fields, "\x00")
 }
 
 func sealWorkspaceRead(input WorkspaceReadInput, payload workspaceReadResult) (*WorkspaceEnvelope, error) {

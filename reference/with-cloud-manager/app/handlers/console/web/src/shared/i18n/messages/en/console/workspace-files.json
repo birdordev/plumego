@@ -3,7 +3,6 @@
   "workspace_files.no_workspaces": "No file workspaces were advertised.",
   "workspace_files.workspace": "Workspace",
   "workspace_files.path": "Path {{0}}",
-  "workspace_files.parent": "Parent directory",
   "workspace_files.reload": "Reload directory",
   "workspace_files.directory": "Directory",
   "workspace_files.file": "File",
@@ -34,5 +33,14 @@
   "workspace_files.diff_page": "Page {{0}} of {{1}}",
   "workspace_files.diff_added": "Added line {{0}}",
   "workspace_files.diff_removed": "Removed line {{0}}",
-  "workspace_files.diff_without_newline": "No line ending"
+  "workspace_files.diff_without_newline": "No line ending",
+  "workspace_files.root": "Workspace root",
+  "workspace_files.breadcrumbs": "Workspace location",
+  "workspace_files.filter": "Filter by filename",
+  "workspace_files.order": "Name order",
+  "workspace_files.ascending": "Ascending",
+  "workspace_files.descending": "Descending",
+  "workspace_files.apply": "Apply filters",
+  "workspace_files.invalid_filter": "Use up to 128 bytes and omit path separators and line breaks.",
+  "workspace_files.no_matches": "No files or folders match."
 }

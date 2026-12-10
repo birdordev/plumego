@@ -3,7 +3,6 @@ package localruntime
 import (
 	"crypto/ecdh"
 	"regexp"
-	"strings"
 	"time"
 
 	"with-cloud-manager/app/delivery"
@@ -20,12 +19,14 @@ const (
 var workspaceJobID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type WorkspaceReadInput struct {
+	Descending bool   `json:"descending,omitempty"`
 	ID         string `json:"id"`
 	Workspace  string `json:"workspace"`
 	Generation string `json:"generation"`
 	Action     string `json:"action"`
 	Path       string `json:"path"`
 	After      string `json:"after,omitempty"`
+	Filter     string `json:"filter,omitempty"`
 	PublicKey  []byte `json:"public_key"`
 }
 
@@ -92,13 +93,16 @@ func (input WorkspaceReadInput) valid() bool {
 	}
 	switch input.Action {
 	case "list":
-		return (input.Path == "." || delivery.ValidWorkspacePath(input.Path)) &&
-			(input.After == "" || delivery.ValidWorkspacePath(input.After) && !strings.Contains(input.After, "/"))
+		return (input.Path == "." || delivery.ValidWorkspacePath(input.Path)) && input.listOptions().Valid()
 	case "read":
-		return input.Path != "." && delivery.ValidWorkspacePath(input.Path) && input.After == ""
+		return input.Path != "." && delivery.ValidWorkspacePath(input.Path) && input.listOptions() == (delivery.WorkspaceListOptions{})
 	default:
 		return false
 	}
+}
+
+func (input WorkspaceReadInput) listOptions() delivery.WorkspaceListOptions {
+	return delivery.WorkspaceListOptions{After: input.After, Filter: input.Filter, Descending: input.Descending}
 }
 
 func (receipt WorkspaceReadReceipt) valid() bool {

@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -110,6 +111,7 @@ func assertWorkspaceReads(t *testing.T, db *sql.DB, server *httptest.Server, tok
 		t.Fatal("idempotent admission changed the original job")
 	}
 	workspaceBrowserFixture(t, key, workspace, result.Sealed)
+	assertWorkspaceDirectoryQuery(t, root, key, workspace, send)
 	workspace.Path = "linked.html"
 	send("POST", root+"/requests", "admin", workspaceJSON(t, workspace), 409, nil)
 	workspace.ID = "b354e3a3-6206-4ad2-bc84-28872c9c8adf"
@@ -120,6 +122,47 @@ func assertWorkspaceReads(t *testing.T, db *sql.DB, server *httptest.Server, tok
 	watch()
 	assertWorkspaceLeaseExpiry(t, db, root, catalog, workspace, send)
 	assertWorkspaceMembershipRevoked(t, db, root, send)
+}
+
+func assertWorkspaceDirectoryQuery(t *testing.T, endpoint string, key *ecdh.PrivateKey, input localruntime.WorkspaceReadInput,
+	send func(string, string, string, string, int, any) string,
+) {
+	t.Helper()
+	input.ID = "b354e3a3-6206-4ad2-bc84-28872c9c8ae1"
+	input.Filter = "INVENTORY"
+	send("POST", endpoint+"/requests", "admin", workspaceJSON(t, input), 400, nil)
+	input.Action, input.Path, input.Descending = "list", "static", true
+	invalid := input
+	invalid.Filter = "../invalid"
+	send("POST", endpoint+"/requests", "admin", workspaceJSON(t, invalid), 400, nil)
+	result := awaitWorkspaceRead(t, endpoint, input, send)
+	if result.Status != "ready" || result.Sealed == nil {
+		t.Fatalf("filtered directory read did not finish: %+v", result)
+	}
+	var first struct {
+		Page delivery.WorkspacePage
+	}
+	decryptWorkspaceRead(t, key, input, result.Sealed, &first)
+	if len(first.Page.Items) != 100 || first.Page.Items[0].Name != "inventory-103" || first.Page.Next != "inventory-004" {
+		t.Fatalf("unexpected first descending page: count=%d cursor=%q", len(first.Page.Items), first.Page.Next)
+	}
+	changed := input
+	changed.Descending = false
+	send("POST", endpoint+"/requests", "admin", workspaceJSON(t, changed), 409, nil)
+	input.ID = "b354e3a3-6206-4ad2-bc84-28872c9c8ae2"
+	input.After = first.Page.Next
+	result = awaitWorkspaceRead(t, endpoint, input, send)
+	if result.Status != "ready" || result.Sealed == nil {
+		t.Fatalf("filtered directory continuation did not finish: %+v", result)
+	}
+	var last struct {
+		Page delivery.WorkspacePage
+	}
+	decryptWorkspaceRead(t, key, input, result.Sealed, &last)
+	if len(last.Page.Items) != 4 || last.Page.Items[0].Name != "inventory-003" ||
+		last.Page.Items[3].Name != "inventory-000" || last.Page.Next != "" {
+		t.Fatalf("filtered page repeated or skipped results: %+v", last.Page)
+	}
 }
 
 func assertWorkspaceMembershipRevoked(t *testing.T, db *sql.DB, root string, send func(string, string, string, string, int, any) string) {
@@ -146,6 +189,15 @@ func prepareWorkspaceWatch(t *testing.T, server *httptest.Server, token string) 
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(filepath.Join(root, "static"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for index := range 104 {
+		path := filepath.Join(root, "static", fmt.Sprintf("inventory-%03d", index))
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "static", "unrelated"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{"index.html": privateSiteText, ".env": "not listed"} {
@@ -251,7 +303,12 @@ func decryptWorkspaceRead(t *testing.T, private *ecdh.PrivateKey, input localrun
 	if err != nil {
 		t.Fatal(err)
 	}
-	info := strings.Join([]string{"plumego.workspace.read.v1", input.ID, input.Workspace, input.Generation, input.Action, input.Path, input.After}, "\x00")
+	fields := []string{"plumego.workspace.read.v1", input.ID, input.Workspace, input.Generation, input.Action, input.Path, input.After}
+	if input.Filter != "" || input.Descending {
+		fields[0] = "plumego.workspace.read.v2"
+		fields = append(fields, input.Filter, fmt.Sprint(input.Descending))
+	}
+	info := strings.Join(fields, "\x00")
 	key, err := hkdf.Key(sha256.New, shared, nil, info, 32)
 	if err != nil {
 		t.Fatal(err)

@@ -5,6 +5,8 @@ export type WorkspaceReadIntent = {
   action: 'list' | 'read'
   path: string
   after?: string
+  filter?: string
+  descending?: boolean
 }
 
 export type WorkspaceEnvelope = { public_key: string; nonce: string; data: string }
@@ -42,8 +44,12 @@ export async function sealWorkspaceBody(recipient: Uint8Array<ArrayBuffer>, info
 }
 
 export async function openWorkspaceResult(privateKey: CryptoKey, intent: WorkspaceReadIntent, envelope: WorkspaceEnvelope) {
-  const info = new TextEncoder().encode(['plumego.workspace.read.v1', intent.id, intent.workspace, intent.generation,
-    intent.action, intent.path, intent.after ?? ''].join('\x00'))
+  const fields = ['plumego.workspace.read.v1', intent.id, intent.workspace, intent.generation, intent.action, intent.path, intent.after ?? '']
+  if (intent.filter || intent.descending) {
+    fields[0] = 'plumego.workspace.read.v2'
+    fields.push(intent.filter ?? '', String(intent.descending ?? false))
+  }
+  const info = new TextEncoder().encode(fields.join('\x00'))
   const key = await workspaceKey(privateKey, decodeBase64(envelope.public_key), info, 'decrypt')
   const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: decodeBase64(envelope.nonce), additionalData: info }, key,
     decodeBase64(envelope.data))

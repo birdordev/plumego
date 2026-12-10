@@ -30,6 +30,17 @@ type WorkspacePage struct {
 	Next  string           `json:"next,omitempty"`
 }
 
+type WorkspaceListOptions struct {
+	After      string
+	Filter     string
+	Descending bool
+}
+
+func (options WorkspaceListOptions) Valid() bool {
+	return (options.After == "" || ValidWorkspacePath(options.After) && !strings.Contains(options.After, "/")) &&
+		len(options.Filter) <= 128 && utf8.ValidString(options.Filter) && !strings.ContainsAny(options.Filter, "/\\\x00\r\n")
+}
+
 type WorkspaceText struct {
 	Path   string `json:"path"`
 	Text   string `json:"text"`
@@ -57,12 +68,12 @@ func ListWorkspace(ctx context.Context, profile, dir, after string) (WorkspacePa
 		return WorkspacePage{}, err
 	}
 	defer func() { _ = root.Close() }()
-	return listWorkspace(ctx, root, dir, after)
+	return listWorkspace(ctx, root, dir, WorkspaceListOptions{After: after})
 }
 
-func listWorkspace(ctx context.Context, root *os.Root, dir, after string) (WorkspacePage, error) {
+func listWorkspace(ctx context.Context, root *os.Root, dir string, options WorkspaceListOptions) (WorkspacePage, error) {
 	page := WorkspacePage{Items: []WorkspaceEntry{}}
-	if dir != "." && !ValidWorkspacePath(dir) || after != "" && (strings.Contains(after, "/") || !ValidWorkspacePath(after)) {
+	if dir != "." && !ValidWorkspacePath(dir) || !options.Valid() {
 		return page, errSiteFiles
 	}
 	dirRoot, err := openFileDestination(root, dir+"/entry")
@@ -84,12 +95,19 @@ func listWorkspace(ctx context.Context, root *os.Root, dir, after string) (Works
 	if len(entries) > maxEntries {
 		return page, errors.New("site directory exceeds the listing limit")
 	}
-	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	direction := 1
+	if options.Descending {
+		direction = -1
+	}
+	filter := strings.ToLower(options.Filter)
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return direction * strings.Compare(a.Name(), b.Name()) })
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return page, err
 		}
-		if entry.Name() <= after || !ValidWorkspacePath(entry.Name()) {
+		name := entry.Name()
+		if options.After != "" && direction*strings.Compare(name, options.After) <= 0 || !ValidWorkspacePath(name) ||
+			filter != "" && !strings.Contains(strings.ToLower(name), filter) {
 			continue
 		}
 		mode, err := entry.Info()
@@ -103,7 +121,7 @@ func listWorkspace(ctx context.Context, root *os.Root, dir, after string) (Works
 			page.Next = page.Items[len(page.Items)-1].Name
 			break
 		}
-		item := WorkspaceEntry{Name: entry.Name(), Directory: mode.IsDir()}
+		item := WorkspaceEntry{Name: name, Directory: mode.IsDir()}
 		if !item.Directory {
 			item.Bytes = mode.Size()
 		}

@@ -3,7 +3,6 @@
   "workspace_files.no_workspaces": "连接器尚未登记文件工作区。",
   "workspace_files.workspace": "工作区",
   "workspace_files.path": "路径 {{0}}",
-  "workspace_files.parent": "上级目录",
   "workspace_files.reload": "重新加载目录",
   "workspace_files.directory": "目录",
   "workspace_files.file": "文件",
@@ -34,5 +33,14 @@
   "workspace_files.diff_page": "第 {{0}} 页，共 {{1}} 页",
   "workspace_files.diff_added": "新增第 {{0}} 行",
   "workspace_files.diff_removed": "删除原第 {{0}} 行",
-  "workspace_files.diff_without_newline": "无行尾换行"
+  "workspace_files.diff_without_newline": "无行尾换行",
+  "workspace_files.root": "工作区根目录",
+  "workspace_files.breadcrumbs": "工作区路径导航",
+  "workspace_files.filter": "按名称筛选",
+  "workspace_files.order": "名称排序",
+  "workspace_files.ascending": "升序",
+  "workspace_files.descending": "降序",
+  "workspace_files.apply": "应用筛选",
+  "workspace_files.invalid_filter": "请使用不超过 128 字节的名称片段，且不包含路径分隔符或换行。",
+  "workspace_files.no_matches": "没有匹配的文件或目录。"
 }

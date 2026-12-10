@@ -90,6 +90,15 @@ func workspaceReadHints(hints map[string]openapi.Op, operation func(string, stri
 		if next.agent {
 			op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
 		}
+		if next.name == "requestLocalWorkspaceRead" {
+			op.Body = &openapi.RequestBody{Required: true, Content: map[string]openapi.MediaType{
+				"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+					"id": openapi.String, "workspace": openapi.String, "generation": openapi.String,
+					"action": openapi.String, "path": openapi.String, "after": openapi.String,
+					"filter": openapi.String, "descending": {Type: "boolean"}, "public_key": openapi.String,
+				}}},
+			}}
+		}
 		hints[next.method+" "+next.path] = op
 	}
 }

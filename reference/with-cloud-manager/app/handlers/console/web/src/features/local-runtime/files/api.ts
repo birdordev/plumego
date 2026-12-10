@@ -20,28 +20,32 @@ const message = z.object({
 })
 
 export type WorkspaceSource = z.infer<typeof source>
+export type WorkspaceListing = { filter: string; descending: boolean }
 
 export function listWorkspaces(target: string, signal: AbortSignal) {
   return request(target, { signal }, sources)
 }
 
-export async function listWorkspacePage(target: string, site: WorkspaceSource, path: string, after: string, signal: AbortSignal) {
-  const response = await readWorkspace(target, site, 'list', path, after, signal)
+export async function listWorkspacePage(target: string, site: WorkspaceSource, path: string, after: string,
+  listing: WorkspaceListing, signal: AbortSignal,
+) {
+  const { filter, descending } = listing
+  const response = await readWorkspace(target, site, { action: 'list', path, after, filter: filter || undefined, descending: descending || undefined }, signal)
   return z.object({ page }).parse(response).page
 }
 
 export async function readWorkspaceText(target: string, site: WorkspaceSource, path: string, signal: AbortSignal) {
-  const response = await readWorkspace(target, site, 'read', path, '', signal)
+  const response = await readWorkspace(target, site, { action: 'read', path }, signal)
   const file = z.object({ text }).parse(response).text
   if (file.path !== path) throw new Error(translate('workspace_files.invalid_result'))
   return { text: decodeWorkspaceText(file.body), digest: file.sha256 }
 }
 
-async function readWorkspace(target: string, site: WorkspaceSource, action: WorkspaceReadIntent['action'], path: string, after: string, signal: AbortSignal) {
+async function readWorkspace(target: string, site: WorkspaceSource, input: Omit<WorkspaceReadIntent, 'id' | 'workspace' | 'generation'>, signal: AbortSignal) {
   if (!globalThis.crypto?.subtle) throw new Error(translate('workspace_files.secure_required'))
   const keys = await createWorkspaceKey()
   signal.throwIfAborted()
-  const intent = { id: crypto.randomUUID(), workspace: site.name, generation: site.generation, action, path, after }
+  const intent = { id: crypto.randomUUID(), workspace: site.name, generation: site.generation, ...input }
   const requests = target + '/requests'
   const options = { method: 'POST', body: JSON.stringify({ ...intent, public_key: keys.publicKey }), signal }
   let result = await request(requests, options, message).catch((error: unknown) => {

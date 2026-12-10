@@ -34,7 +34,11 @@ func (reader *WorkspaceReader) Identity() (os.FileInfo, error) {
 }
 
 func (reader *WorkspaceReader) List(ctx context.Context, dir, after string) (WorkspacePage, error) {
-	return listWorkspace(ctx, reader.root, dir, after)
+	return reader.ListWithOptions(ctx, dir, WorkspaceListOptions{After: after})
+}
+
+func (reader *WorkspaceReader) ListWithOptions(ctx context.Context, dir string, options WorkspaceListOptions) (WorkspacePage, error) {
+	return listWorkspace(ctx, reader.root, dir, options)
 }
 
 func (reader *WorkspaceReader) ReadText(path string) (WorkspaceText, error) {

@@ -1,6 +1,18 @@
 .workspace-file-digest {
   overflow-wrap: anywhere;
 }
+.workspace-file-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  list-style: none;
+  padding-inline-start: 0;
+}
+.workspace-file-crumbs li + li::before {
+  content: '/';
+  margin-inline-end: 0.5rem;
+}
 .workspace-file-preview {
   max-block-size: 28rem;
   overflow: auto;
