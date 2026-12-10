@@ -8,6 +8,7 @@ import { WorkspaceBreadcrumbs, WorkspaceListingControls } from './WorkspaceDirec
 import { WorkspaceTextEditor } from './WorkspaceTextEditor'
 import { WorkspaceDownload } from './WorkspaceDownload'
 import { WorkspaceRecycle, workspaceRecycleLimit } from './WorkspaceRecycle'
+import { WorkspaceUpload } from './WorkspaceUpload'
 import './workspace-files.css'
 
 const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
@@ -18,6 +19,7 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
   const [cursors, page] = useState([''])
   const [file, setFile] = useState('')
   const [download, setDownload] = useState('')
+  const [uploadPath, setUploadPath] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [listing, setListing] = useState<WorkspaceListing>({ filter: '', descending: false })
   const after = cursors.at(-1) ?? ''
@@ -36,11 +38,13 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
     <WorkspaceListingControls key={path} value={listing} apply={apply} />
     <div className="row-actions">
       <button type="button" onClick={() => setRefresh((value) => value + 1)}>{translate('workspace_files.reload')}</button>
+      {site.upload && !uploadPath ? <button type="button" onClick={() => setUploadPath(path)}>{translate('workspace_files.upload_title')}</button> : null}
     </div>
     <DirectoryPage key={JSON.stringify([path, after, refresh, listing])} target={target} site={site} path={path} after={after} listing={listing}
       open={open} preview={setFile} download={download ? undefined : setDownload} next={(cursor) => page([...cursors, cursor])}
       previous={cursors.length > 1 ? () => page(cursors.slice(0, -1)) : undefined} />
     {download ? <WorkspaceDownload key={download} target={target} site={site} path={download} close={() => setDownload('')} /> : null}
+    {uploadPath && site.upload ? <WorkspaceUpload key={uploadPath} target={target} site={site} directory={uploadPath} close={() => setUploadPath('')} /> : null}
     {file ? <WorkspacePreview key={file} target={target} site={site} path={file} close={() => setFile('')} /> : null}
   </>
 }

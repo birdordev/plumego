@@ -24,7 +24,13 @@ import (
 func prepareWorkspaceRecycleFixture(t *testing.T, token string) workspaceEditFixture {
 	t.Helper()
 	fixture := prepareWorkspaceEditFixture(t, token)
-	raw, err := os.ReadFile(fixture.config)
+	enableWorkspaceFixture(t, fixture.config, "allow_recycle")
+	return fixture
+}
+
+func enableWorkspaceFixture(t *testing.T, configPath, feature string) {
+	t.Helper()
+	raw, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,12 +42,11 @@ func prepareWorkspaceRecycleFixture(t *testing.T, token string) workspaceEditFix
 	if err := json.Unmarshal(config["workspaces"], &mounts); err != nil {
 		t.Fatal(err)
 	}
-	mounts[0]["allow_recycle"] = true
+	mounts[0][feature] = true
 	config["workspaces"] = json.RawMessage(workspaceJSON(t, mounts))
-	if err := os.WriteFile(fixture.config, []byte(workspaceJSON(t, config)), 0600); err != nil {
+	if err := os.WriteFile(configPath, []byte(workspaceJSON(t, config)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	return fixture
 }
 
 func TestAcceptanceWorkspaceRecycle(t *testing.T) {

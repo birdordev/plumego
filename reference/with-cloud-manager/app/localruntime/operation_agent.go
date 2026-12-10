@@ -89,9 +89,12 @@ func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 	}
 	var state string
 	var dispatched bool
-	if op.Plan.Kind == workspaceEditKind {
+	switch op.Plan.Kind {
+	case workspaceEditKind:
 		state, dispatched = a.applyWorkspaceEdit(workCtx, token, *op, execute, input, authorize)
-	} else {
+	case workspaceUploadKind:
+		state, dispatched = a.applyWorkspaceUpload(workCtx, token, *op, execute, input, authorize)
+	default:
 		state, dispatched = runLocalOperation(workCtx, a.config, *op, execute, authorize)
 	}
 	cancel()

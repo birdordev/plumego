@@ -13,6 +13,17 @@ export type WorkspaceReadIntent = {
 
 export type WorkspaceEnvelope = { public_key: string; nonce: string; data: string }
 
+const workspaceRoute = /^\/v1\/tenants\/([^/]+)\/projects\/([^/]+)\/local-connectors\/([^/]+)\/file-workspaces$/u
+
+export function workspaceScope(target: string) {
+  return workspaceRoute.exec(target)?.slice(1).map(decodeURIComponent)
+}
+
+export async function workspaceSHA256(bytes: Uint8Array<ArrayBuffer>) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 function encodeBase64(bytes: Uint8Array) {
   let raw = ''
   for (const byte of bytes) raw += String.fromCharCode(byte)

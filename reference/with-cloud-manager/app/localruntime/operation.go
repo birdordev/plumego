@@ -22,6 +22,7 @@ const (
 )
 
 type OperationPlan struct {
+	Size           int64  `json:"size,omitempty"`
 	Generation     string `json:"generation,omitempty"`
 	Resource       string `json:"resource,omitempty"`
 	BaselineSHA256 string `json:"baseline_sha256,omitempty"`
@@ -82,6 +83,14 @@ func (p OperationPlan) valid() bool {
 	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
 		return false
 	}
+	if p.Kind == workspaceUploadKind {
+		return p.Action == "upload" && p.Size >= 0 && p.Size <= delivery.WorkspaceDownloadLimit &&
+			delivery.ValidWorkspacePath(p.Resource) && validSHA(p.Generation) && validSHA(p.ArtifactSHA256) &&
+			p.Version == "" && p.BaselineSHA256 == "" && p.Origin == ""
+	}
+	if p.Size != 0 {
+		return false
+	}
 	if p.Kind == workspaceRecycleKind {
 		return (p.Action == "trash" || p.Action == "restore") && delivery.ValidWorkspacePath(p.Resource) &&
 			validSHA(p.Generation) && validSHA(p.ArtifactSHA256) && workspaceJobID.MatchString(p.Origin) &&
@@ -136,7 +145,7 @@ func (p OperationPlan) valid() bool {
 }
 
 func (p OperationPlan) workspaceWrite() bool {
-	return p.Kind == workspaceEditKind || p.Kind == workspaceRecycleKind
+	return p.Kind == workspaceEditKind || p.Kind == workspaceRecycleKind || p.Kind == workspaceUploadKind
 }
 
 func validSHA(value string) bool {
@@ -148,6 +157,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == workspaceUploadKind {
+		return state == "uploaded"
+	}
 	if p.Kind == "site-container" && p.Action == "pause" {
 		return state == "paused"
 	}

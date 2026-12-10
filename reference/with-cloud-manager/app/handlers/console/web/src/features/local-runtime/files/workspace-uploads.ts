@@ -1,0 +1,71 @@
+import { z } from 'zod'
+import { request } from '@/features/session/client'
+import { time } from '@/shared/api/fields'
+import { translate } from '@/shared/i18n/runtime'
+import { workspaceDownloadLimit, workspaceRangeSize, type WorkspaceSource } from './api'
+import { decodeBase64, sealWorkspaceBody, workspaceScope, workspaceSHA256, type WorkspaceEnvelope } from './workspace-crypto'
+
+const stateSchema = z.object({
+  id: z.uuid(), next_offset: z.number().int().min(0).max(workspaceDownloadLimit), submitted: z.boolean(), expires_at: time,
+})
+const operation = z.object({ id: z.uuid() })
+const encode = (value: string) => new TextEncoder().encode(value)
+type Chunk = { offset: number; sealed: WorkspaceEnvelope }
+type UploadManifest = { id: string; workspace: string; generation: string; path: string; sha256: string; key_sha256: string; size: number }
+export type UploadDraft = { target: string; file: File; recipient: Uint8Array<ArrayBuffer>; scope: string[];
+  manifest: UploadManifest; part?: Chunk }
+
+export async function prepareWorkspaceUpload(target: string, site: WorkspaceSource, directory: string, file: File) {
+  const scope = workspaceScope(target)
+  if (!globalThis.crypto?.subtle || !scope || !site.upload || !site.write_public_key) throw new Error(translate('workspace_files.upload_unavailable'))
+  const path = directory === '.' ? file.name : directory + '/' + file.name
+  if (!file.name || file.name.startsWith('.') || /[/\\\r\n\u0000]/u.test(file.name) ||
+    encode(file.name).length > 128 || encode(path).length > 512 || file.size > workspaceDownloadLimit) {
+    throw new Error(translate('workspace_files.upload_invalid'))
+  }
+  const recipient = decodeBase64(site.write_public_key)
+  const [sha256, keyHash] = await Promise.all([
+    file.arrayBuffer().then((array) => workspaceSHA256(new Uint8Array(array))), workspaceSHA256(recipient),
+  ])
+  const manifest: UploadManifest = { id: crypto.randomUUID(), workspace: site.name, generation: site.generation, path,
+    sha256, key_sha256: keyHash, size: file.size }
+  return { target, file, recipient, scope, manifest } satisfies UploadDraft
+}
+
+export async function sendWorkspaceUpload(draft: UploadDraft, progress: (offset: number) => void, signal: AbortSignal) {
+  const { manifest, target } = draft
+  const route = target + '/uploads'
+  let checkpoint = await request(route, { method: 'POST', body: JSON.stringify(manifest), signal }, stateSchema)
+  if (checkpoint.id !== manifest.id || checkpoint.next_offset > manifest.size ||
+      (checkpoint.next_offset !== manifest.size && checkpoint.next_offset % workspaceRangeSize !== 0)) {
+    throw new Error(translate('workspace_files.invalid_result'))
+  }
+  progress(checkpoint.next_offset)
+  while (checkpoint.next_offset < manifest.size) {
+    const offset = checkpoint.next_offset
+    const end = Math.min(offset + workspaceRangeSize, manifest.size)
+    if (draft.part?.offset !== offset) {
+      const raw = new Uint8Array(await draft.file.slice(offset, end).arrayBuffer())
+      const info = encode(['plumego.workspace.upload.v1', ...draft.scope, manifest.id, manifest.workspace,
+        manifest.generation, manifest.path, manifest.sha256, manifest.key_sha256, String(manifest.size), String(offset)].join('\x00'))
+      draft.part = { offset, sealed: await sealWorkspaceBody(draft.recipient, info, raw) }
+    }
+    checkpoint = await request(route + '/' + manifest.id, { method: 'PUT', body: JSON.stringify(draft.part), signal }, stateSchema)
+    if (checkpoint.id !== manifest.id || checkpoint.next_offset !== end) throw new Error(translate('workspace_files.invalid_result'))
+    draft.part = undefined
+    progress(end)
+  }
+}
+
+export async function submitWorkspaceUpload(draft: UploadDraft) {
+  const id = draft.manifest.id
+  const result = await request(draft.target + '/uploads/' + id + '/submit', { method: 'POST' }, operation)
+  if (result.id !== id) throw new Error(translate('workspace_files.invalid_result'))
+  return id
+}
+
+export async function discardWorkspaceUpload(draft: UploadDraft) {
+  const id = draft.manifest.id
+  const result = await request(draft.target + '/uploads/' + id, { method: 'DELETE' }, operation)
+  if (result.id !== id) throw new Error(translate('workspace_files.invalid_result'))
+}

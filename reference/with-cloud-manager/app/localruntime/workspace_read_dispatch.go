@@ -20,6 +20,7 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 	config := make(map[string]string, len(sources.Items))
 	keys := make(map[string]string, len(sources.Items))
 	recycle := make(map[string]bool, len(sources.Items))
+	uploads := make(map[string]bool, len(sources.Items))
 	for _, source := range sources.Items {
 		if !validLabel.MatchString(source.Name) || !validSHA(source.Generation) || config[source.Name] != "" {
 			return result, ErrInvalid
@@ -27,6 +28,12 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 		config[source.Name] = source.Generation
 		if source.Recycle {
 			recycle[source.Name] = true
+		}
+		if source.Upload {
+			if len(source.WritePublicKey) == 0 {
+				return result, ErrInvalid
+			}
+			uploads[source.Name] = true
 		}
 		if len(source.WritePublicKey) != 0 {
 			if !validWorkspaceKey(source.WritePublicKey) {
@@ -47,15 +54,19 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 	if err != nil {
 		return result, err
 	}
+	uploadBytes, err := json.Marshal(uploads)
+	if err != nil {
+		return result, err
+	}
 	err = s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
 		args := []any{scope.Tenant, scope.Project, connector, raw}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO cmp_local_workspace_catalogs AS w
-			(tenant_id,project_id,connector_id,sources,write_keys,recycle_sources,observed_at)
-			VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,statement_timestamp())
+			(tenant_id,project_id,connector_id,sources,write_keys,recycle_sources,upload_sources,observed_at)
+			VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7::jsonb,statement_timestamp())
 			ON CONFLICT (tenant_id,project_id,connector_id) DO UPDATE SET sources=EXCLUDED.sources,write_keys=EXCLUDED.write_keys,
-			recycle_sources=EXCLUDED.recycle_sources,observed_at=EXCLUDED.observed_at
+			recycle_sources=EXCLUDED.recycle_sources,upload_sources=EXCLUDED.upload_sources,observed_at=EXCLUDED.observed_at
 			WHERE w.sources<>EXCLUDED.sources OR w.write_keys<>EXCLUDED.write_keys OR w.recycle_sources<>EXCLUDED.recycle_sources
-			OR w.observed_at<statement_timestamp()-interval '30 seconds'`, append(args, keyBytes, recycleBytes)...); err != nil {
+			OR w.upload_sources<>EXCLUDED.upload_sources OR w.observed_at<statement_timestamp()-interval '30 seconds'`, append(args, keyBytes, recycleBytes, uploadBytes)...); err != nil {
 			return err
 		}
 		lease := rand.Text()

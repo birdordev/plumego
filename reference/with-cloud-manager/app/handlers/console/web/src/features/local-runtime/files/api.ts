@@ -9,7 +9,8 @@ export const workspaceRangeSize = 128 * 1024
 export const workspaceDownloadLimit = 16 * 1024 * 1024
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
-const source = z.object({ name: z.string().min(1).max(96), generation: digest, write_public_key: z.string().length(88).optional(), recycle: z.boolean().optional() })
+const source = z.object({ name: z.string().min(1).max(96), generation: digest, write_public_key: z.string().length(88).optional(),
+  recycle: z.boolean().optional(), upload: z.boolean().optional() })
 const sources = z.object({ items: z.array(source).max(16) })
 const safeName = z.string().min(1).max(128).refine((name) => !name.startsWith('.') && !/[/\\\r\n\u0000]/u.test(name))
 const page = z.object({

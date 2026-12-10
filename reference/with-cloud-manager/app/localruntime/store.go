@@ -47,7 +47,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, WorkspaceEditsMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, WorkspaceRecycleMigration)
+	if err := dbschema.Apply(ctx, db, WorkspaceRecycleMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, WorkspaceUploadsMigration)
 }
 
 func MigrateContainerAlerts(ctx context.Context, db *sql.DB) error {

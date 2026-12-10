@@ -57,6 +57,7 @@ type WorkspaceReadReceipt struct {
 }
 
 type WorkspaceSource struct {
+	Upload         bool   `json:"upload,omitempty"`
 	Recycle        bool   `json:"recycle,omitempty"`
 	WritePublicKey []byte `json:"write_public_key,omitempty"`
 	Name           string `json:"name"`
@@ -68,6 +69,7 @@ type workspaceSources struct {
 }
 
 type workspaceMount struct {
+	AllowUpload  bool   `json:"allow_upload,omitempty"`
 	AllowRecycle bool   `json:"allow_recycle,omitempty"`
 	EditKeyFile  string `json:"edit_key_file,omitempty"`
 	Name         string `json:"name"`

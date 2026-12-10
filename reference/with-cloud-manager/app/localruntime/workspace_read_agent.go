@@ -31,7 +31,8 @@ func validWorkspaceMounts(mounts []workspaceMount) bool {
 	}
 	seen := make(map[string]bool, len(mounts))
 	for _, mount := range mounts {
-		if !validLabel.MatchString(mount.Name) || !cleanAbsolute(mount.Profile) || seen[mount.Name] || mount.EditKeyFile != "" && !cleanAbsolute(mount.EditKeyFile) {
+		if !validLabel.MatchString(mount.Name) || !cleanAbsolute(mount.Profile) || seen[mount.Name] ||
+			mount.EditKeyFile != "" && !cleanAbsolute(mount.EditKeyFile) || mount.AllowUpload && mount.EditKeyFile == "" {
 			return false
 		}
 		seen[mount.Name] = true
@@ -105,6 +106,7 @@ func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, w
 		if item.EditKeyFile != "" {
 			if key, err := loadWorkspaceEditKey(item.EditKeyFile); err == nil {
 				source.WritePublicKey = key.PublicKey().Bytes()
+				source.Upload = item.AllowUpload
 			}
 		}
 		mounts[item.Name] = openedWorkspace{source: source, reader: reader}

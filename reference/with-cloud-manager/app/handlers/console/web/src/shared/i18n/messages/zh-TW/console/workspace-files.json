@@ -64,5 +64,17 @@
   "workspace_files.recycle_origin": "原回收申請",
   "workspace_files.recycle_restore": "申請還原原路徑",
   "workspace_files.recycle_action": "移至資源回收筒",
-  "workspace_files.recycle_done": "已移至資源回收筒"
+  "workspace_files.recycle_done": "已移至資源回收筒",
+  "workspace_files.upload_title": "上傳新檔案",
+  "workspace_files.upload_note": "單一檔案上限為 16 MiB。保留此面板可繼續上傳。檔案須經獨立核准後才會發佈。",
+  "workspace_files.upload_choose": "選擇檔案",
+  "workspace_files.upload_progress": "加密上傳進度",
+  "workspace_files.upload_submitted": "上傳申請 {{0}} 已送出。可在「應用交付」追蹤。",
+  "workspace_files.upload_pause": "暫停上傳",
+  "workspace_files.upload_resume": "繼續上傳",
+  "workspace_files.upload_start": "開始加密上傳",
+  "workspace_files.upload_close": "關閉上傳",
+  "workspace_files.upload_done": "新檔案已發佈",
+  "workspace_files.upload_unavailable": "目前瀏覽器無法向此工作區上傳檔案。",
+  "workspace_files.upload_invalid": "請選擇檔名有效的可見檔案，大小不超過 16 MiB。"
 }

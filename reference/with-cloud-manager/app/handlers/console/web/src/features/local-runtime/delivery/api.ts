@@ -12,10 +12,13 @@ const plan = z.strictObject({
   resource: z.string().min(1).max(512).optional(),
   generation: hash.optional(),
   origin: z.uuid().optional(),
+  size: z.number().int().nonnegative().optional(),
   version: label.optional(),
   artifact_sha256: hash,
   baseline_sha256: hash.optional(),
-}).refine(({ kind, resource, generation, baseline_sha256, origin }) => {
+}).refine(({ kind, resource, generation, baseline_sha256, origin, size }) => {
+  if (kind === 'workspace-blob-upload') return !!resource && !!generation && !baseline_sha256 && !origin && (size ?? 0) <= 16 * 1024 * 1024
+  if (size !== undefined) return false
   if (kind === 'workspace-text-edit') return !!resource && !!generation && !!baseline_sha256 && !origin
   if (kind === 'workspace-recycle') return !!resource && !!generation && !!origin && !baseline_sha256
   return !origin && generation === undefined && (resource === undefined || label.safeParse(resource).success)
@@ -40,7 +43,7 @@ export type WorkspaceRecycleBatch = {
 export function parsePlan(raw: string): LocalPlan | undefined {
   try {
     const result = input.safeParse(JSON.parse(raw))
-    return result.success && !['workspace-text-edit', 'workspace-recycle'].includes(result.data.plan.kind) ? result.data : undefined
+    return result.success && !['workspace-text-edit', 'workspace-recycle', 'workspace-blob-upload'].includes(result.data.plan.kind) ? result.data : undefined
   } catch {
     return undefined
   }

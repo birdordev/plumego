@@ -64,5 +64,17 @@
   "workspace_files.recycle_origin": "Original recycle request",
   "workspace_files.recycle_restore": "Request restore to original path",
   "workspace_files.recycle_action": "Move to recycle bin",
-  "workspace_files.recycle_done": "Moved to recycle bin"
+  "workspace_files.recycle_done": "Moved to recycle bin",
+  "workspace_files.upload_title": "Upload new file",
+  "workspace_files.upload_note": "Upload files up to 16 MiB. You can resume while this panel remains open. A separate approval is required to publish the file.",
+  "workspace_files.upload_choose": "Choose file",
+  "workspace_files.upload_progress": "Encrypted upload progress",
+  "workspace_files.upload_submitted": "Upload request {{0}} submitted. Track it in Application delivery.",
+  "workspace_files.upload_pause": "Pause upload",
+  "workspace_files.upload_resume": "Resume upload",
+  "workspace_files.upload_start": "Start encrypted upload",
+  "workspace_files.upload_close": "Close upload",
+  "workspace_files.upload_done": "New file published",
+  "workspace_files.upload_unavailable": "This workspace cannot accept an upload in this browser.",
+  "workspace_files.upload_invalid": "Choose a file up to 16 MiB with a valid visible filename."
 }
