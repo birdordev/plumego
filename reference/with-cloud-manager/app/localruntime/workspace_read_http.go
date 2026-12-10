@@ -19,6 +19,7 @@ func registerWorkspaceReads(app *core.App, store Store) error {
 		app.Get(workspaceRoot, handler(store, app.Logger(), http.StatusOK, workspaceCatalog)),
 		app.Post(workspaceRequests, handler(store, app.Logger(), http.StatusCreated, requestWorkspaceRead)),
 		app.Get(workspaceRequests+"/:read", handler(store, app.Logger(), http.StatusOK, readWorkspaceState)),
+		app.Delete(workspaceRequests+"/:read", handler(store, app.Logger(), http.StatusOK, releaseWorkspaceRange)),
 		app.Post(workspaceRoot+"/claim", handler(store, app.Logger(), http.StatusOK, claimWorkspaceRead)),
 		app.Put(workspaceRoot+"/receipts/:read", handler(store, app.Logger(), http.StatusOK, settleWorkspaceRead)),
 	)
@@ -47,6 +48,17 @@ func readWorkspaceState(ctx context.Context, store Store, r *http.Request, req r
 		return nil, ErrInvalid
 	}
 	return store.WorkspaceRead(ctx, req.token, req.scope, req.id, router.Param(r, "read"))
+}
+
+func releaseWorkspaceRange(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	if r.URL.RawQuery != "" || r.ContentLength != 0 {
+		return nil, ErrInvalid
+	}
+	id := router.Param(r, "read")
+	if err := store.ReleaseWorkspaceRange(ctx, req.token, req.scope, req.id, id); err != nil {
+		return nil, err
+	}
+	return map[string]string{"id": id}, nil
 }
 
 func claimWorkspaceRead(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
@@ -83,6 +95,7 @@ func workspaceReadHints(hints map[string]openapi.Op, operation func(string, stri
 		{"GET", workspaceRoot, "listLocalWorkspaces", "200", "List recently advertised file workspaces for a project administrator", false},
 		{"POST", workspaceRequests, "requestLocalWorkspaceRead", "201", "Admit a bounded workspace read with an ephemeral P-256 public key", false},
 		{"GET", workspaceRequests + "/:read", "getLocalWorkspaceRead", "200", "Read the request owner's workspace task state and sealed result", false},
+		{"DELETE", workspaceRequests + "/:read", "releaseLocalWorkspaceRange", "200", "Release an owned file-range read and its temporary ciphertext", false},
 		{"POST", workspaceRoot + "/claim", "claimLocalWorkspaceRead", "200", "Refresh connector workspaces and lease one eligible read", true},
 		{"PUT", workspaceRoot + "/receipts/:read", "settleLocalWorkspaceRead", "200", "Apply a lease-bound encrypted read receipt", true},
 	} {
@@ -96,6 +109,7 @@ func workspaceReadHints(hints map[string]openapi.Op, operation func(string, stri
 					"id": openapi.String, "workspace": openapi.String, "generation": openapi.String,
 					"action": openapi.String, "path": openapi.String, "after": openapi.String,
 					"filter": openapi.String, "descending": {Type: "boolean"}, "public_key": openapi.String,
+					"offset": {Type: "integer"}, "revision": openapi.String,
 				}}},
 			}}
 		}

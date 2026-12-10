@@ -19,6 +19,8 @@ const (
 var workspaceJobID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type WorkspaceReadInput struct {
+	Offset     int64  `json:"offset,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 	Descending bool   `json:"descending,omitempty"`
 	ID         string `json:"id"`
 	Workspace  string `json:"workspace"`
@@ -71,8 +73,9 @@ type workspaceMount struct {
 }
 
 type workspaceReadResult struct {
-	Page *delivery.WorkspacePage `json:"page,omitempty"`
-	Text *workspaceReadText      `json:"text,omitempty"`
+	Page  *delivery.WorkspacePage  `json:"page,omitempty"`
+	Text  *workspaceReadText       `json:"text,omitempty"`
+	Range *delivery.WorkspaceRange `json:"range,omitempty"`
 }
 
 type workspaceReadText struct {
@@ -89,6 +92,14 @@ func validWorkspaceKey(key []byte) bool {
 func (input WorkspaceReadInput) valid() bool {
 	if !workspaceJobID.MatchString(input.ID) || !validLabel.MatchString(input.Workspace) ||
 		!validSHA(input.Generation) || !validWorkspaceKey(input.PublicKey) {
+		return false
+	}
+	if input.Action == "range" {
+		return delivery.ValidWorkspacePath(input.Path) && input.listOptions() == (delivery.WorkspaceListOptions{}) &&
+			input.Offset >= 0 && input.Offset < delivery.WorkspaceDownloadLimit && input.Offset%delivery.WorkspaceRangeBytes == 0 &&
+			((input.Offset == 0 && input.Revision == "") || validSHA(input.Revision))
+	}
+	if input.Offset != 0 || input.Revision != "" {
 		return false
 	}
 	switch input.Action {

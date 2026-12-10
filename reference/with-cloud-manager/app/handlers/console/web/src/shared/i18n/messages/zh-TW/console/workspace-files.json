@@ -42,5 +42,15 @@
   "workspace_files.descending": "降冪",
   "workspace_files.apply": "套用篩選",
   "workspace_files.invalid_filter": "請使用不超過 128 位元組的名稱片段，且不含路徑分隔符號或換行。",
-  "workspace_files.no_matches": "沒有符合的檔案或目錄。"
+  "workspace_files.no_matches": "沒有符合的檔案或目錄。",
+  "workspace_files.download": "下載",
+  "workspace_files.download_note": "單一檔案最多 16 MiB。保留此頁面可繼續下載。",
+  "workspace_files.download_progress": "已驗證的下載進度",
+  "workspace_files.download_pause": "暫停",
+  "workspace_files.download_resume": "繼續下載",
+  "workspace_files.download_start": "開始下載",
+  "workspace_files.download_restart": "從頭下載",
+  "workspace_files.download_save": "儲存檔案",
+  "workspace_files.download_close": "關閉下載",
+  "workspace_files.download_unavailable": "站點無法讀取此檔案版本。檔案變更時，請從頭下載。"
 }

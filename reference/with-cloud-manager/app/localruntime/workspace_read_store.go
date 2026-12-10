@@ -132,6 +132,26 @@ func (s Store) WorkspaceRead(ctx context.Context, token string, scope identity.S
 	return result, err
 }
 
+func (s Store) ReleaseWorkspaceRange(ctx context.Context, token string, scope identity.Scope, connector, id string) error {
+	if !workspaceJobID.MatchString(id) {
+		return ErrInvalid
+	}
+	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		actor, err := identity.LockProjectAdmin(ctx, tx, token, scope)
+		if err != nil {
+			return err
+		}
+		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Manage)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM cmp_local_workspace_reads r WHERE `+workspaceReadScope+`
+			AND (r.id,r.requester,r.requester_revision)=($4,$5,$6) AND r.input->>'action'='range'`,
+			scope.Tenant, scope.Project, connector, id, actor.Principal, member.Revision)
+		return err
+	})
+}
+
 func scanWorkspaceRead(row interface{ Scan(...any) error }, extra ...any) (WorkspaceReadState, error) {
 	var state WorkspaceReadState
 	var raw []byte

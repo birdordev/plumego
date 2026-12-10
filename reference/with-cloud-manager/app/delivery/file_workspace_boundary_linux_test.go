@@ -44,6 +44,9 @@ func TestWorkspaceReaderRejectsNestedMounts(t *testing.T) {
 		if _, err := reader.ReadText(path); !errors.Is(err, errWorkspaceMountBoundary) {
 			t.Fatalf("reading a mounted file returned %v", err)
 		}
+		if _, err := reader.ReadRange(t.Context(), path, 0, ""); !errors.Is(err, errWorkspaceMountBoundary) {
+			t.Fatalf("downloading a mounted file returned %v", err)
+		}
 		authorized := false
 		_, dispatched, err := reader.EditText(t.Context(), path, sum([]byte("outside")), []byte("changed"), func(context.Context) error {
 			authorized = true

@@ -22,7 +22,7 @@ export function WorkspaceFilesPanel({ connector }: { connector: string }) {
           {workspaces.map(({ name }) => <option key={name} value={name}>{name}</option>)}
         </select>
       </label>
-      <WorkspaceDirectory key={site.name + '/' + site.generation} target={target} site={site} />
+      <WorkspaceDirectory key={target + '/' + site.name + '/' + site.generation} target={target} site={site} />
     </> : null}
   </section>
 }

@@ -42,5 +42,15 @@
   "workspace_files.descending": "Descending",
   "workspace_files.apply": "Apply filters",
   "workspace_files.invalid_filter": "Use up to 128 bytes and omit path separators and line breaks.",
-  "workspace_files.no_matches": "No files or folders match."
+  "workspace_files.no_matches": "No files or folders match.",
+  "workspace_files.download": "Download",
+  "workspace_files.download_note": "Downloads support up to 16 MiB per file. Keep this page open to resume.",
+  "workspace_files.download_progress": "Verified download progress",
+  "workspace_files.download_pause": "Pause",
+  "workspace_files.download_resume": "Resume download",
+  "workspace_files.download_start": "Start download",
+  "workspace_files.download_restart": "Restart from beginning",
+  "workspace_files.download_save": "Save file",
+  "workspace_files.download_close": "Close download",
+  "workspace_files.download_unavailable": "The site could not read this file version. Restart if the file changed."
 }

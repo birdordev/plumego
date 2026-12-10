@@ -119,13 +119,20 @@ func executeWorkspaceRead(ctx context.Context, mount openedWorkspace, work Works
 		return nil, errObservation
 	}
 	var result workspaceReadResult
-	if work.Action == "list" {
+	switch work.Action {
+	case "list":
 		page, err := mount.reader.ListWithOptions(ctx, work.Path, work.listOptions())
 		if err != nil {
 			return nil, err
 		}
 		result.Page = &page
-	} else {
+	case "range":
+		part, err := mount.reader.ReadRange(ctx, work.Path, work.Offset, work.Revision)
+		if err != nil {
+			return nil, err
+		}
+		result.Range = &part
+	case "read":
 		file, err := mount.reader.ReadText(work.Path)
 		if err != nil {
 			return nil, err
@@ -155,6 +162,10 @@ func (a agent) publishWorkspaceRead(ctx context.Context, token, id string, recei
 func workspaceReadContext(input WorkspaceReadInput) string {
 	fields := []string{"plumego.workspace.read.v1", input.ID, input.Workspace,
 		input.Generation, input.Action, input.Path, input.After}
+	if input.Action == "range" {
+		fields[0] = "plumego.workspace.range.v1"
+		fields = append(fields, strconv.FormatInt(input.Offset, 10), input.Revision)
+	}
 	if input.Filter != "" || input.Descending {
 		fields[0] = "plumego.workspace.read.v2"
 		fields = append(fields, input.Filter, strconv.FormatBool(input.Descending))

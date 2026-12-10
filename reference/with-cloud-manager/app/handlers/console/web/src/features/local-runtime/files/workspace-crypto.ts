@@ -2,11 +2,13 @@ export type WorkspaceReadIntent = {
   id: string
   workspace: string
   generation: string
-  action: 'list' | 'read'
+  action: 'list' | 'read' | 'range'
   path: string
   after?: string
   filter?: string
   descending?: boolean
+  offset?: number
+  revision?: string
 }
 
 export type WorkspaceEnvelope = { public_key: string; nonce: string; data: string }
@@ -45,6 +47,10 @@ export async function sealWorkspaceBody(recipient: Uint8Array<ArrayBuffer>, info
 
 export async function openWorkspaceResult(privateKey: CryptoKey, intent: WorkspaceReadIntent, envelope: WorkspaceEnvelope) {
   const fields = ['plumego.workspace.read.v1', intent.id, intent.workspace, intent.generation, intent.action, intent.path, intent.after ?? '']
+  if (intent.action === 'range') {
+    fields[0] = 'plumego.workspace.range.v1'
+    fields.push(String(intent.offset ?? 0), intent.revision ?? '')
+  }
   if (intent.filter || intent.descending) {
     fields[0] = 'plumego.workspace.read.v2'
     fields.push(intent.filter ?? '', String(intent.descending ?? false))

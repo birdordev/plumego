@@ -3,9 +3,10 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
-import { listWorkspacePage, readWorkspaceText, type WorkspaceListing, type WorkspaceSource } from './api'
+import { listWorkspacePage, readWorkspaceText, workspaceDownloadLimit, type WorkspaceListing, type WorkspaceSource } from './api'
 import { WorkspaceBreadcrumbs, WorkspaceListingControls } from './WorkspaceDirectoryControls'
 import { WorkspaceTextEditor } from './WorkspaceTextEditor'
+import { WorkspaceDownload } from './WorkspaceDownload'
 import './workspace-files.css'
 
 const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
@@ -15,6 +16,7 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
   const [path, setPath] = useState('.')
   const [cursors, page] = useState([''])
   const [file, setFile] = useState('')
+  const [download, setDownload] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [listing, setListing] = useState<WorkspaceListing>({ filter: '', descending: false })
   const after = cursors.at(-1) ?? ''
@@ -35,15 +37,17 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
       <button type="button" onClick={() => setRefresh((value) => value + 1)}>{translate('workspace_files.reload')}</button>
     </div>
     <DirectoryPage key={JSON.stringify([path, after, refresh, listing])} target={target} site={site} path={path} after={after} listing={listing}
-      open={open} preview={setFile} next={(cursor) => page([...cursors, cursor])}
+      open={open} preview={setFile} download={download ? undefined : setDownload} next={(cursor) => page([...cursors, cursor])}
       previous={cursors.length > 1 ? () => page(cursors.slice(0, -1)) : undefined} />
+    {download ? <WorkspaceDownload key={download} target={target} site={site} path={download} close={() => setDownload('')} /> : null}
     {file ? <WorkspacePreview key={file} target={target} site={site} path={file} close={() => setFile('')} /> : null}
   </>
 }
 
-function DirectoryPage({ target, site, path, after, listing, open, preview, next, previous }: {
+function DirectoryPage({ target, site, path, after, listing, open, preview, download, next, previous }: {
   target: string; site: WorkspaceSource; path: string; after: string; listing: WorkspaceListing
   open: (path: string) => void; preview: (path: string) => void; next: (cursor: string) => void; previous?: () => void
+  download?: (path: string) => void
 }) {
   const load = useCallback((url: string, signal: AbortSignal) => listWorkspacePage(url, site, path, after, listing, signal),
     [site.name, site.generation, path, after, listing])
@@ -57,10 +61,15 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, next
       <button type="button" onClick={() => (item.directory ? open : preview)(fullPath(path, item.name))}>{item.name}</button>,
       item.directory ? translate('workspace_files.directory') : translate('workspace_files.file'),
       item.directory ? undefined : bytes.format(item.bytes ?? 0),
+      !item.directory && (item.bytes ?? 0) <= workspaceDownloadLimit ?
+        <button type="button" disabled={!download} onClick={() => download?.(fullPath(path, item.name))}>
+          {translate('workspace_files.download')}
+        </button> : undefined,
     ],
   }))
   return <>
-    {rows.length ? <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('workspace_files.size')]} rows={rows} /> :
+    {rows.length ? <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('workspace_files.size'),
+      translate('workspace_files.download')]} rows={rows} /> :
       <p>{listing.filter ? translate('workspace_files.no_matches') : translate('workspace_files.empty')}</p>}
     {cursor || previous ? <div className="row-actions">
       {previous ? <button type="button" onClick={previous}>{translate('ui.local_previous_page')}</button> : null}

@@ -112,6 +112,7 @@ func assertWorkspaceReads(t *testing.T, db *sql.DB, server *httptest.Server, tok
 	}
 	workspaceBrowserFixture(t, key, workspace, result.Sealed)
 	assertWorkspaceDirectoryQuery(t, root, key, workspace, send)
+	assertWorkspaceRanges(t, root, key, workspace, send)
 	workspace.Path = "linked.html"
 	send("POST", root+"/requests", "admin", workspaceJSON(t, workspace), 409, nil)
 	workspace.ID = "b354e3a3-6206-4ad2-bc84-28872c9c8adf"
@@ -198,6 +199,9 @@ func prepareWorkspaceWatch(t *testing.T, server *httptest.Server, token string) 
 		}
 	}
 	if err := os.WriteFile(filepath.Join(root, "static", "unrelated"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "static", "payload.bin"), workspaceRangeFixture(), 0600); err != nil {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{"index.html": privateSiteText, ".env": "not listed"} {
@@ -307,6 +311,10 @@ func decryptWorkspaceRead(t *testing.T, private *ecdh.PrivateKey, input localrun
 	if input.Filter != "" || input.Descending {
 		fields[0] = "plumego.workspace.read.v2"
 		fields = append(fields, input.Filter, fmt.Sprint(input.Descending))
+	}
+	if input.Action == "range" {
+		fields[0] = "plumego.workspace.range.v1"
+		fields = append(fields, fmt.Sprint(input.Offset), input.Revision)
 	}
 	info := strings.Join(fields, "\x00")
 	key, err := hkdf.Key(sha256.New, shared, nil, info, 32)

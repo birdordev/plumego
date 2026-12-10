@@ -3,7 +3,10 @@ import { request } from '@/features/session/client'
 import { time } from '@/shared/api/fields'
 import { ConsoleRequestError } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
-import { createWorkspaceKey, decodeWorkspaceText, openWorkspaceResult, type WorkspaceReadIntent } from './workspace-crypto'
+import { createWorkspaceKey, decodeBase64, decodeWorkspaceText, openWorkspaceResult, type WorkspaceReadIntent } from './workspace-crypto'
+
+export const workspaceRangeSize = 128 * 1024
+export const workspaceDownloadLimit = 16 * 1024 * 1024
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const source = z.object({ name: z.string().min(1).max(96), generation: digest, write_public_key: z.string().length(88).optional() })
@@ -14,6 +17,12 @@ const page = z.object({
   next: safeName.optional(),
 })
 const text = z.object({ path: z.string().max(512), body: z.string().max(175_000), sha256: digest })
+const range = z.object({
+  offset: z.number().int().nonnegative(),
+  size: z.number().int().min(0).max(workspaceDownloadLimit),
+  revision: digest,
+  body: z.string().max(4 * Math.ceil(workspaceRangeSize / 3)),
+})
 const message = z.object({
   id: z.uuid(), status: z.enum(['pending', 'claimed', 'ready', 'unavailable']), expires_at: time,
   sealed: z.object({ public_key: z.string().length(88), nonce: z.string().length(16), data: z.string().min(24).max(349_528) }).optional(),
@@ -41,11 +50,33 @@ export async function readWorkspaceText(target: string, site: WorkspaceSource, p
   return { text: decodeWorkspaceText(file.body), digest: file.sha256 }
 }
 
-async function readWorkspace(target: string, site: WorkspaceSource, input: Omit<WorkspaceReadIntent, 'id' | 'workspace' | 'generation'>, signal: AbortSignal) {
+export async function readWorkspaceRange(target: string, site: WorkspaceSource, path: string, offset: number,
+  revision: string | undefined, signal: AbortSignal,
+) {
+  if (!globalThis.crypto?.subtle) throw new Error(translate('workspace_files.secure_required'))
+  const id = crypto.randomUUID()
+  try {
+    const response = await readWorkspace(target, site, { action: 'range', path, offset, revision }, signal, id)
+    const part = z.object({ range }).parse(response).range
+    const body = decodeBase64(part.body)
+    if (part.offset !== offset || (revision && part.revision !== revision) ||
+      body.byteLength !== Math.min(workspaceRangeSize, part.size - offset)) {
+      throw new Error(translate('workspace_files.invalid_result'))
+    }
+    return { ...part, body }
+  } finally {
+    // Release cancelled or completed ranges, including a POST whose response was lost.
+    await request(target + '/requests/' + id, { method: 'DELETE', signal: AbortSignal.timeout(3_000) }).catch(() => undefined)
+  }
+}
+
+async function readWorkspace(target: string, site: WorkspaceSource, input: Omit<WorkspaceReadIntent, 'id' | 'workspace' | 'generation'>,
+  signal: AbortSignal, id?: string,
+) {
   if (!globalThis.crypto?.subtle) throw new Error(translate('workspace_files.secure_required'))
   const keys = await createWorkspaceKey()
   signal.throwIfAborted()
-  const intent = { id: crypto.randomUUID(), workspace: site.name, generation: site.generation, ...input }
+  const intent = { id: id ?? crypto.randomUUID(), workspace: site.name, generation: site.generation, ...input }
   const requests = target + '/requests'
   const options = { method: 'POST', body: JSON.stringify({ ...intent, public_key: keys.publicKey }), signal }
   let result = await request(requests, options, message).catch((error: unknown) => {
@@ -58,7 +89,8 @@ async function readWorkspace(target: string, site: WorkspaceSource, input: Omit<
     result = await request(requests + '/' + intent.id, { signal }, message)
   }
   if (result.id !== intent.id) throw new Error(translate('workspace_files.invalid_result'))
-  if (result.status === 'unavailable') throw new Error(translate('workspace_files.unavailable'))
+  if (result.status === 'unavailable') throw new Error(input.action === 'range'
+    ? translate('workspace_files.download_unavailable') : translate('workspace_files.unavailable'))
   if (result.status !== 'ready' || !result.sealed) throw new Error(translate('workspace_files.expired'))
   try {
     return await openWorkspaceResult(keys.privateKey, intent, result.sealed)
