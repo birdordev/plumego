@@ -20,7 +20,7 @@ func EditWorkspaceText(profile, path, expected, source string) (WorkspaceText, e
 		return WorkspaceText{}, err
 	}
 	defer func() { _ = root.Close() }()
-	result, _, err := editWorkspaceText(context.Background(), root, path, expected, body, nil)
+	result, _, err := editWorkspaceText(context.Background(), root, path, expected, body, "", nil)
 	return result, err
 }
 
@@ -28,10 +28,10 @@ func (reader *WorkspaceReader) EditText(ctx context.Context, path, expected stri
 	if authorize == nil || len(body) > remoteWorkspaceTextLimit {
 		return WorkspaceText{}, false, errSiteFiles
 	}
-	return editWorkspaceText(ctx, reader.root, path, expected, body, authorize)
+	return editWorkspaceText(ctx, reader.root, path, expected, body, reader.mount, authorize)
 }
 
-func editWorkspaceText(ctx context.Context, root *os.Root, path, expected string, body []byte, authorize func(context.Context) error) (WorkspaceText, bool, error) {
+func editWorkspaceText(ctx context.Context, root *os.Root, path, expected string, body []byte, mount workspaceBoundary, authorize func(context.Context) error) (WorkspaceText, bool, error) {
 	if !ValidWorkspacePath(path) || !hexDigestPattern.MatchString(expected) || !validWorkspaceText(body) {
 		return WorkspaceText{}, false, errSiteFiles
 	}
@@ -40,6 +40,9 @@ func editWorkspaceText(ctx context.Context, root *os.Root, path, expected string
 		return WorkspaceText{}, false, err
 	}
 	defer func() { _ = dir.Close() }()
+	if err := mount.checkDirectory(dir); err != nil {
+		return WorkspaceText{}, false, err
+	}
 	name := filepath.Base(path)
 	lock := ".edit-" + sum([]byte(name))
 	if err := dir.Mkdir(lock, 0700); err != nil {
@@ -50,7 +53,10 @@ func editWorkspaceText(ctx context.Context, root *os.Root, path, expected string
 	if err != nil || !original.Mode().IsRegular() {
 		return WorkspaceText{}, false, errSiteFiles
 	}
-	previous, err := readWorkspaceText(dir, name)
+	previous, err := readLimitedWorkspaceText(dir, name, maxWorkspaceText, mount)
+	if errors.Is(err, errWorkspaceMountBoundary) {
+		return WorkspaceText{}, false, err
+	}
 	if err != nil || sum(previous) != expected {
 		return WorkspaceText{}, false, errors.New("workspace file revision changed")
 	}
@@ -65,7 +71,7 @@ func editWorkspaceText(ctx context.Context, root *os.Root, path, expected string
 	if err := dir.Chmod(temp, original.Mode().Perm()); err != nil {
 		return WorkspaceText{}, false, err
 	}
-	if !workspaceTextMatches(dir, name, original, expected) {
+	if !workspaceTextMatches(dir, name, original, expected, mount) {
 		return WorkspaceText{}, false, errors.New("workspace file revision changed")
 	}
 	if err := ctx.Err(); err != nil {
@@ -78,12 +84,12 @@ func editWorkspaceText(ctx context.Context, root *os.Root, path, expected string
 	}
 	versionName := ".version-" + sum([]byte(name+"\x00"+expected))
 	if err := publishSiteContent(dir, versionName, previous); err != nil {
-		saved, readErr := readWorkspaceText(dir, versionName)
+		saved, readErr := readLimitedWorkspaceText(dir, versionName, maxWorkspaceText, mount)
 		if readErr != nil || sum(saved) != expected {
 			return WorkspaceText{}, false, err
 		}
 	}
-	if !workspaceTextMatches(dir, name, original, expected) {
+	if !workspaceTextMatches(dir, name, original, expected, mount) {
 		return WorkspaceText{}, false, errors.New("workspace file revision changed")
 	}
 	if err := ctx.Err(); err != nil {
@@ -102,12 +108,12 @@ func editWorkspaceText(ctx context.Context, root *os.Root, path, expected string
 	return WorkspaceText{Path: path, SHA256: sum(body)}, true, nil
 }
 
-func workspaceTextMatches(dir *os.Root, name string, original os.FileInfo, expected string) bool {
+func workspaceTextMatches(dir *os.Root, name string, original os.FileInfo, expected string, mount workspaceBoundary) bool {
 	current, err := dir.Lstat(name)
 	if err != nil || !os.SameFile(original, current) || current.Mode() != original.Mode() {
 		return false
 	}
-	latest, err := readWorkspaceText(dir, name)
+	latest, err := readLimitedWorkspaceText(dir, name, maxWorkspaceText, mount)
 	return err == nil && sum(latest) == expected
 }
 

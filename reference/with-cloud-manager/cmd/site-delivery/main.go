@@ -50,7 +50,7 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	cache := options.String("cache", "", "private Redis or Valkey backup profile")
 	clickhouse := options.String("clickhouse", "", "private ClickHouse backup profile")
 	workspace := options.String("workspace", "", "private file workspace profile")
-	batchPlan := options.String("batch-plan", "", "private workspace batch copy or restore plan")
+	batchPlan := options.String("batch-plan", "", "private workspace batch plan (copy, trash or restore)")
 	relative := options.String("path", ".", "relative workspace path")
 	after := options.String("after", "", "workspace directory cursor")
 	revision := options.String("revision", "", "expected workspace file digest")

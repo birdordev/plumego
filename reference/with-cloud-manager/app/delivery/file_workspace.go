@@ -68,10 +68,10 @@ func ListWorkspace(ctx context.Context, profile, dir, after string) (WorkspacePa
 		return WorkspacePage{}, err
 	}
 	defer func() { _ = root.Close() }()
-	return listWorkspace(ctx, root, dir, WorkspaceListOptions{After: after})
+	return listWorkspace(ctx, root, dir, WorkspaceListOptions{After: after}, "")
 }
 
-func listWorkspace(ctx context.Context, root *os.Root, dir string, options WorkspaceListOptions) (WorkspacePage, error) {
+func listWorkspace(ctx context.Context, root *os.Root, dir string, options WorkspaceListOptions, mount workspaceBoundary) (WorkspacePage, error) {
 	page := WorkspacePage{Items: []WorkspaceEntry{}}
 	if dir != "." && !ValidWorkspacePath(dir) || !options.Valid() {
 		return page, errSiteFiles
@@ -86,6 +86,9 @@ func listWorkspace(ctx context.Context, root *os.Root, dir string, options Works
 		return page, err
 	}
 	defer func() { _ = file.Close() }()
+	if err := mount.check(file); err != nil {
+		return page, err
+	}
 	// 避免把异常大的目录完整加载到面板进程。
 	const maxEntries = 10000
 	entries, err := file.ReadDir(maxEntries + 1)
@@ -117,6 +120,13 @@ func listWorkspace(ctx context.Context, root *os.Root, dir string, options Works
 		if !mode.IsDir() && !mode.Mode().IsRegular() {
 			continue
 		}
+		included, err := mount.includes(dirRoot, name, mode)
+		if err != nil {
+			return page, err
+		}
+		if !included {
+			continue
+		}
 		if len(page.Items) == 100 {
 			page.Next = page.Items[len(page.Items)-1].Name
 			break
@@ -136,10 +146,10 @@ func ReadWorkspaceText(profile, path string) (WorkspaceText, error) {
 		return WorkspaceText{}, err
 	}
 	defer func() { _ = root.Close() }()
-	return readWorkspace(root, path, maxWorkspaceText)
+	return readWorkspace(root, path, maxWorkspaceText, "")
 }
 
-func readWorkspace(root *os.Root, path string, limit int64) (WorkspaceText, error) {
+func readWorkspace(root *os.Root, path string, limit int64, mount workspaceBoundary) (WorkspaceText, error) {
 	if !ValidWorkspacePath(path) {
 		return WorkspaceText{}, errSiteFiles
 	}
@@ -148,18 +158,17 @@ func readWorkspace(root *os.Root, path string, limit int64) (WorkspaceText, erro
 		return WorkspaceText{}, err
 	}
 	defer func() { _ = dir.Close() }()
-	body, err := readLimitedWorkspaceText(dir, filepath.Base(path), limit)
+	if err := mount.checkDirectory(dir); err != nil {
+		return WorkspaceText{}, err
+	}
+	body, err := readLimitedWorkspaceText(dir, filepath.Base(path), limit, mount)
 	if err != nil {
 		return WorkspaceText{}, err
 	}
 	return WorkspaceText{Path: path, Text: string(body), SHA256: sum(body)}, nil
 }
 
-func readWorkspaceText(dir *os.Root, name string) ([]byte, error) {
-	return readLimitedWorkspaceText(dir, name, maxWorkspaceText)
-}
-
-func readLimitedWorkspaceText(dir *os.Root, name string, limit int64) ([]byte, error) {
+func readLimitedWorkspaceText(dir *os.Root, name string, limit int64, mount workspaceBoundary) ([]byte, error) {
 	info, err := dir.Lstat(name)
 	if err != nil || info.Size() > limit || !info.Mode().IsRegular() {
 		return nil, errors.New("workspace text must be an existing regular file within bounds")
@@ -174,6 +183,9 @@ func readLimitedWorkspaceText(dir *os.Root, name string, limit int64) ([]byte, e
 		return nil, err
 	}
 	defer func() { _ = file.Close() }()
+	if err := mount.check(file); err != nil {
+		return nil, err
+	}
 	actual, err := file.Stat()
 	if err != nil || !os.SameFile(info, actual) {
 		return nil, errSiteFiles
