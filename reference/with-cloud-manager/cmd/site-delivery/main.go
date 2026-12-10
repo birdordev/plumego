@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|cache-backup|cache-stage-restore|clickhouse-backup|clickhouse-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|project-prepare|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|site-recovery-point-record|site-recovery-point-verify|site-recovery-point-retire|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|cache-backup|cache-stage-restore|clickhouse-backup|clickhouse-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|project-prepare|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-scan|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|site-recovery-point-record|site-recovery-point-verify|site-recovery-point-retire|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -63,6 +63,7 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	project := options.String("project", "", "private native project profile")
 	integrity := options.String("integrity", "", "private site integrity profile")
 	firewall := options.String("firewall", "", "private local nftables profile")
+	firewallScan := options.String("firewall-scan-profile", "", "private firewall scan journal profile")
 	firewallGuard := options.String("firewall-guard", "", "private nftables rollback timer profile")
 	firewallState := options.String("firewall-state", "", "private managed firewall state directory")
 	firewallPlan := options.String("firewall-plan-sha256", "", "approved firewall preview fingerprint")
@@ -130,6 +131,12 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 		return errors.Join(out.Encode(report), err)
 	case "firewall-inventory", "firewall-preview":
 		return firewallCommand(ctx, args[0], *firewall, out)
+	case "firewall-scan":
+		report, err := delivery.ReadFirewallScan(ctx, *firewallScan)
+		if err != nil {
+			return err
+		}
+		return out.Encode(report)
 	case "firewall-apply", "firewall-change-status", "firewall-confirm", "firewall-rollback":
 		return firewallChangeCommand(ctx, args[0], *firewall, *firewallGuard, *firewallState, *id, *firewallPlan, *firewallApplied, out)
 	case "service-host-id", "service-status", "service-plan":

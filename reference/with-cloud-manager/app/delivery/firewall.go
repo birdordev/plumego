@@ -27,6 +27,8 @@ type FirewallProfile struct {
 	ProtectedTCP []uint16       `json:"protected_tcp"`
 	ProtectedUDP []uint16       `json:"protected_udp,omitempty"`
 	Block        []FirewallRule `json:"block,omitempty"`
+	ScanScope    string         `json:"scan_scope,omitempty"`
+	ScanPorts    []uint16       `json:"scan_ports,omitempty"`
 }
 
 type FirewallRule struct {
@@ -50,6 +52,8 @@ type FirewallPreview struct {
 	BaselineSHA256 string         `json:"baseline_sha256"`
 	PlanSHA256     string         `json:"plan_sha256"`
 	Block          []FirewallRule `json:"block"`
+	ScanScope      string         `json:"scan_scope,omitempty"`
+	ScanPorts      []uint16       `json:"scan_ports,omitempty"`
 }
 
 type firewallState struct {
@@ -211,7 +215,7 @@ func (profile FirewallProfile) previewFirewall(ctx context.Context) (FirewallPre
 	}
 	return FirewallPreview{HostID: profile.HostID, ManagedTable: firewallTable, CurrentRules: currentRules,
 		BaselineSHA256: baseline, PlanSHA256: sum([]byte(profile.HostID + "\x00" + baseline + "\x00" + candidate)),
-		Block: profile.Block}, candidate, nil
+		Block: profile.Block, ScanScope: profile.ScanScope, ScanPorts: profile.ScanPorts}, candidate, nil
 }
 
 func (state firewallState) fingerprint() (string, error) {
@@ -268,5 +272,9 @@ func (p FirewallProfile) firewallCandidate() (string, error) {
 	header := fmt.Sprintf("destroy table inet %[1]s\nadd table inet %[1]s { comment \"%[2]s\"; }\n"+
 		"add chain inet %[1]s inbound { type filter hook input priority 20; policy accept; }\n"+
 		"add rule inet %[1]s inbound iifname \"lo\" accept\n", firewallTable, firewallOwner)
-	return header + strings.Join(lines, ""), nil
+	observation, err := p.firewallScanRule()
+	if err != nil {
+		return "", err
+	}
+	return header + observation + strings.Join(lines, ""), nil
 }

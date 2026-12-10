@@ -371,4 +371,25 @@ site-delivery firewall-confirm -firewall-state "$state" -id "$attempt" -firewall
 
 此流程管理内核运行时规则。由系统启动时加载的持久化 nftables 配置应经站点自己的发布流程维护。
 
+### 站点扫描信号
+
+在防火墙配置中填写 `scan_scope` 和至少三个 `scan_ports`。站点规则对这些端口的新 TCP SYN 做限量审计，审计规则只写日志。站点若维护多套规则，为每套规则使用独立的作用域。按防火墙计划预览和应用后，使用私有配置读取该作用域的内核日志。
+
+```json
+{
+  "host_id": "<service-host-id 输出的主机摘要>",
+  "scope": "public-web",
+  "journalctl": "/usr/bin/journalctl",
+  "window_seconds": 120,
+  "min_targets": 5,
+  "ignore_sources": ["192.0.2.0/24"]
+}
+```
+
+```sh
+site-delivery firewall-scan -firewall-scan-profile "$scan_profile"
+```
+
+结果按来源地址合并窗口内的不同目标地址和端口，重复报文计入报文数。达到阈值时产生扫描信号，并标明样本数、无效记录数以及是否达到扫描窗口的读取上限。请把来源地址用于站点排查或下游告警，业务探针和已授权的审计来源可通过 `ignore_sources` 排除。
+
 盘点返回各表的家族、名称及链和规则数量。预检只为 `inet plumego_panel` 生成候选并由本机 `nft --check` 验证，输出当前状态和计划摘要。遇到同名外部表时拒绝预检。这两个命令均为只读，要求目标账号拥有查看 nftables 规则的权限。审批写入及管理通道回滚需独立接入。

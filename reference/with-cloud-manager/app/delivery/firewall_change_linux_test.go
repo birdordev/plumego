@@ -21,7 +21,7 @@ func TestLiveFirewallGuardInDisposableNetwork(t *testing.T) {
 	}
 	p := FirewallProfile{HostID: identity, NFT: "/usr/sbin/nft", ProtectedTCP: []uint16{22}, Block: []FirewallRule{
 		{Source: netip.MustParsePrefix("192.0.2.0/24"), Protocol: "tcp", Port: 8080},
-	}}
+	}, ScanScope: "isolated", ScanPorts: []uint16{22, 443, 8080}}
 	ctx := t.Context()
 	if err := p.firewallTransaction(ctx, "add table inet plumego_test_foreign\n", false); err != nil {
 		t.Fatal(err)
