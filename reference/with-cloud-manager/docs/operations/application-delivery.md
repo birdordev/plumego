@@ -117,6 +117,18 @@ psql -h "$destination/socket" -d postgres -c 'select pg_is_in_recovery(), pg_get
 
 ## LNMP MySQL 与网站文件备份
 
+### MySQL 按日志位置恢复
+
+对专用 MySQL 实例使用 `mysqldump --single-transaction --source-data=2` 取得带二进制日志起点的快照，在站点归档对应的连续日志。恢复终点使用业务核对过的事务边界位置。准备配置包含 `dump`、`dump_sha256`、`log_directory`、按顺序排列的 `logs`（每项含 `name` 和 `sha256`）、`stop_position`、`destination`、`mysqlbinlog` 和 `max_bytes`。转储、日志和目标父目录需保持私有权限。
+
+```sh
+site-delivery mysql-pitr-prepare -mysql-pitr-profile "$restore_profile"
+mysql -h "$isolated_host" -u "$recovery_user" < "$destination/restore.sql"
+```
+
+准备命令核对快照起点、日志顺序和 SHA-256，使用同版本的 `mysqlbinlog` 验证日志校验和，在新目录生成单连接可回放的 SQL。输入日志和输出 SQL 分别受大小上限约束。回放目标使用隔离的空实例，站点操作员核对数据后安排流量切换。
+
+
 MySQL 使用与 PostgreSQL 相同的数据库 profile 字段，`bundle` 指向 LNMP 制品。备份以 InnoDB 为范围，通过容器内的专用数据库账户读取。执行期间应暂停网站的数据库结构变更。快照写入本机受保护仓库，每份制品包含流式生成的 SQL、源镜像摘要、大小和内容校验和。
 
 ```sh
