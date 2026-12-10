@@ -31,6 +31,7 @@ func Register(app *core.App, store Store) error {
 		app.Get(observationRoute, handler(store, app.Logger(), http.StatusOK, binding)),
 		app.Put(observationRoute, handler(store, app.Logger(), http.StatusOK, publish)),
 		registerOperations(app, store),
+		app.Get(deliveryCatalogRoute, handler(store, app.Logger(), http.StatusOK, getDeliveryCatalog)),
 		registerContainerMonitoring(app, store),
 		registerContainerLogs(app, store),
 	)
@@ -145,7 +146,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	set := func(method, route, id, status, description string, write bool) openapi.Op {
 		op := operation(id, status, description, write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid connector request"}
-		if route == connectorRoute {
+		if route == connectorRoute || route == deliveryCatalogRoute {
 			op.Responses["404"] = openapi.Response{Description: "Connector does not exist in this project"}
 		}
 		hints[method+" "+route] = op
@@ -157,6 +158,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	op = set("POST", Route, "registerLocalConnector", "201", "Register a project viewer service account as a connector", true)
 	op.Body = transport.ServiceCatalogBody([]string{"id", "agent"}, false)
 	hints["POST "+Route] = op
+	set("GET", deliveryCatalogRoute, "readLocalDeliveryCatalog", "200", "Available site templates and last observed connector capabilities", false)
 	set("GET", connectorRoute, "getLocalConnector", "200", "Connector status and latest complete resource snapshot", false)
 	set("DELETE", connectorRoute, "revokeLocalConnector", "200", "Permanently revoke this connector binding", true)
 	op = set("GET", observationRoute, "getLocalConnectorBinding", "200", "Current sequence and status for the bound local agent", false)

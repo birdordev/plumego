@@ -72,7 +72,7 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
       <button type="button" aria-expanded={deliveries} onClick={() => setDeliveries((open) => !open)}>{translate('delivery.title')}</button>
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
     </div>
-    {deliveries ? <DeliveryPanel connector={target} /> : null}
+    {deliveries ? <DeliveryPanel connector={target} observedAt={observed_at} /> : null}
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>
     <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('ui.local_parent'), translate('ui.status'), translate('ui.local_configured_capacity'), translate('ui.local_utilization')]}
       rows={resources.slice(page * size, (page + 1) * size).map((item) => ({

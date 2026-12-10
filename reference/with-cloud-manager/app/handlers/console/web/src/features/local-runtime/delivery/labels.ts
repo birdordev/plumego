@@ -16,6 +16,7 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
   'colima-profile': translate('ui.local_colima_profile'),
   'lima-vm': translate('ui.local_lima_vm'),
   'site-gateway': translate('delivery.gateway'),
+  'site-mysql-restore': translate('delivery.mysql_restore'),
   'site-postgres-restore': translate('delivery.postgres'),
   'kubernetes-install': translate('delivery.kubernetes_install'),
   'kubernetes-release': translate('pod.release_operation'),

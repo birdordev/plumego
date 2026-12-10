@@ -89,6 +89,15 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 	send("POST", list, "admin", registration, 201, nil)
 	send("POST", list, "admin", `{"id":"malicious","agent":"agent"}`, 409, nil)
 	send("GET", target, "outsider", "", 403, nil)
+
+	var catalog localruntime.DeliveryCatalog
+	send("GET", target+"/delivery-catalog", "viewer", "", 200, &catalog)
+	if len(catalog.Templates) != 4 || catalog.Templates[3].Name != "lnmp" || catalog.Compose {
+		t.Fatalf("unexpected site delivery catalog: %+v", catalog)
+	}
+	send("GET", target+"/delivery-catalog", "outsider", "", 403, nil)
+	send("GET", "/v1/tenants/tenant/projects/other/local-connectors/mac/delivery-catalog", "admin", "", 404, nil)
+
 	send("GET", "/v1/tenants/tenant/projects/other/local-connectors/mac", "admin", "", 404, nil)
 	send("PUT", observation, "viewer", `{"sequence":1}`, 403, nil)
 	send("PUT", observation, "agent", `{"sequence":1,"sequence":2}`, 400, nil)

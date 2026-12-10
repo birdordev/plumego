@@ -8,8 +8,9 @@ import { readOperations, type LocalOperation } from './api'
 import { operationActions, operationStatuses } from './labels'
 import { OperationReview } from './OperationReview'
 import { SubmitPlan } from './SubmitPlan'
+import { SiteCatalog } from './SiteCatalog'
 
-export function DeliveryPanel({ connector }: { connector: string }) {
+export function DeliveryPanel({ connector, observedAt }: { connector: string; observedAt?: string }) {
   const target = connector + '/operations'
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
@@ -21,6 +22,7 @@ export function DeliveryPanel({ connector }: { connector: string }) {
 
   return <section>
     <h2>{translate('delivery.title')}</h2>
+    <details><summary>{translate('delivery.site_catalog')}</summary><SiteCatalog connector={connector} observedAt={observedAt} /></details>
     {canExecute() ? <details><summary>{translate('delivery.submit')}</summary><SubmitPlan target={target} saved={saved} /></details> : null}
     <div className="row-actions">
       <button type="button" onClick={() => { select(undefined); setRevision((value) => value + 1) }}>{translate('ui.refresh_list')}</button>
