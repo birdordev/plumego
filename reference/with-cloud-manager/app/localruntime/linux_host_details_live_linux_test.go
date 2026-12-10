@@ -1,0 +1,44 @@
+package localruntime
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+func TestLiveLinuxHostDetails(t *testing.T) {
+	output := os.Getenv("CMP_LIVE_HOST_DETAILS_OUTPUT")
+	disk := os.Getenv("CMP_LIVE_HOST_DETAILS_DISK")
+	if output == "" || disk == "" {
+		t.Skip("requires an isolated Linux host with the test systemd service")
+	}
+	card, err := linuxHardwareIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := linuxHostSource{Name: "linux-fixture", SystemUUID: card,
+		Disks: []string{disk}, Interfaces: []string{"eth0"}, Filesystems: []linuxMount{{Name: "root", Path: "/"}},
+		Services: []string{"host-telemetry-fixture.service", "nonexistent-host-fixture.service"}}
+	if !source.valid() {
+		t.Fatal("invalid native fixture configuration")
+	}
+	host, err := readLinuxHost(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !host.valid() || host.Host == nil || host.Host.Load == nil || host.Host.Swap == nil ||
+		host.Host.Disks[disk] == nil || host.Host.Interfaces["eth0"] == nil ||
+		host.Host.Filesystems["root"] == nil || host.Host.Filesystems["root"].TotalInodes == 0 {
+		t.Fatalf("native observations incomplete: %+v", host.Host)
+	}
+	if host.Host.Services["host-telemetry-fixture.service"] != "active" || host.Host.Services["nonexistent-host-fixture.service"] != "unavailable" {
+		t.Fatalf("unexpected native service status: %+v", host.Host.Services)
+	}
+	data, err := json.Marshal(host.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(output, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}

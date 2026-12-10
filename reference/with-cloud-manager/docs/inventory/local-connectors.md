@@ -171,4 +171,19 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 
 给 `colima` 或 `lima` 读源增加 `collect_guest_stats: true` 后，连接器可以从被允许且运行中的来宾读取实际 CPU 与内存用量。采样使用固定的只读命令，Lima 采样不会启动虚拟机。Colima 仅在原生盘点确认实例运行时尝试读取。独立的 Linux 主机连接器可以配置 `"linux_host": {"name":"rack-a-server-01","system_uuid":"<Redfish ComputerSystem UUID>"}`，用小写 UUID 将操作系统计数与机房设备对应。启用方式、采样指标和验收门槛见[跨环境利用率与容量验收](../acceptance/hybrid-runtime.md)。
 
-启用 Linux 主机采集后，可在连接器快照打开「主机历史」。每个连接器在只包含一个带有效 Linux 用量样本的上报时，每分钟保留一个 CPU 与内存样本。采样过期或来源失联会留下缺测时间段。查询提供最近一小时、一天和七天的聚合视图，按主机 ID 区分设备。先执行 `migrate` 应用 `0389_local_host_history`，再升级所有 API 副本。
+启用 Linux 主机采集后，可在连接器快照打开「主机历史」。当完整上报中只有一个带有效用量的 Linux 主机时，每分钟保留一份样本，最多保留七天。CPU 和内存旧接口继续可用。先执行 `migrate` 应用 `0389_local_host_history` 和 `0392_local_host_detail_history`，再升级 API 副本及站点连接器。
+
+连接器另外读取 Linux 负载和 Swap。可在 `linux_host` 中显式指定每类最多八个监控对象。挂载点路径仅保留在私有配置中，平台按配置的名称显示。
+
+```json
+{
+  "name": "rack-a-server-01",
+  "system_uuid": "abcd1234-ab01-412a-9f9f-000000000120",
+  "disks": ["nvme0n1"],
+  "interfaces": ["eth0"],
+  "filesystems": [{"name": "root", "path": "/"}, {"name": "data", "path": "/srv/data"}],
+  "services": ["k3s.service", "containerd.service"]
+}
+```
+
+磁盘显示读写速率，网卡显示收发及丢包速率。设备消失、标识改变或计数回退时保留缺测。文件系统显示空间、可用容量和 inode，路径须是当前实际挂载点。`systemctl` 默认取 `/usr/bin/systemctl`，也可配置为站点的绝对路径。服务探针只执行 `show`，将不存在的单元记为不可用，将无法判断的状态记为未知。查询支持最近一小时、一天和七天，数值取时间桶内的均值，服务显示桶内最后一次状态及失败观测数。采样过期和来源失联会留下时间缺口。 [Linux 磁盘计数](https://docs.kernel.org/admin-guide/iostats.html) · [systemctl 属性查询](https://freedesktop.org/software/systemd/man/latest/systemctl.html)

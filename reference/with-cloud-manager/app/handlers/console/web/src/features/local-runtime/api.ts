@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { time } from '@/shared/api/fields'
 import { request } from '@/features/session/client'
 import { fleetSample } from './fleet-schema'
+import { hostDetails } from './host/schema'
 
 const connector = z.object({
   id: z.string(),
@@ -15,6 +16,7 @@ const resource = z.object({
   id: z.string(),
   parent: z.string().optional(),
   fleet: fleetSample.optional(),
+  host: hostDetails.optional(),
   kind: z.enum(['k3s-fleet', 'k3s-fleet-node', 'colima-profile', 'lima-vm', 'linux-host', 'docker-engine', 'compose-project', 'compose-service', 'container', 'network', 'volume', 'kubernetes-cluster', 'kubernetes-namespace', 'kubernetes-node', 'kubernetes-workload']),
   name: z.string(),
   state: z.enum(['running', 'stopped', 'degraded', 'unknown']),

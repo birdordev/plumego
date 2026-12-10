@@ -7,19 +7,48 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"with-cloud-manager/internal/provider/redfish"
 )
 
+type linuxMount struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
 type linuxHostSource struct {
-	Name       string `json:"name"`
-	SystemUUID string `json:"system_uuid"`
+	Name        string       `json:"name"`
+	SystemUUID  string       `json:"system_uuid"`
+	Disks       []string     `json:"disks,omitempty"`
+	Interfaces  []string     `json:"interfaces,omitempty"`
+	Filesystems []linuxMount `json:"filesystems,omitempty"`
+	Services    []string     `json:"services,omitempty"`
+	Systemctl   string       `json:"systemctl,omitempty"`
 }
 
 func (s linuxHostSource) valid() bool {
-	return validLabel.MatchString(s.Name) &&
-		redfish.ValidUUID(s.SystemUUID) && s.SystemUUID == strings.ToLower(s.SystemUUID) &&
-		s.SystemUUID != "ffffffff-ffff-ffff-ffff-ffffffffffff"
+	if !validLabel.MatchString(s.Name) || !redfish.ValidUUID(s.SystemUUID) || s.SystemUUID != strings.ToLower(s.SystemUUID) ||
+		s.SystemUUID == "ffffffff-ffff-ffff-ffff-ffffffffffff" || (len(s.Disks) != 0 && !validNames(s.Disks, maxHostTargets)) ||
+		(len(s.Interfaces) != 0 && !validNames(s.Interfaces, maxHostTargets)) || len(s.Filesystems) > maxHostTargets || len(s.Services) > maxHostTargets ||
+		(s.Systemctl != "" && !cleanAbsolute(s.Systemctl)) {
+		return false
+	}
+	services := make(map[string]struct{}, len(s.Services))
+	for _, unit := range s.Services {
+		if _, seen := services[unit]; seen || !hostServiceName.MatchString(unit) {
+			return false
+		}
+		services[unit] = struct{}{}
+	}
+	mounts := make(map[string]struct{}, len(s.Filesystems))
+	for _, mount := range s.Filesystems {
+		if _, seen := mounts[mount.Name]; seen || !validLabel.MatchString(mount.Name) || len(mount.Path) > 1024 || (mount.Path != "/" && !cleanAbsolute(mount.Path)) {
+			return false
+		}
+		mounts[mount.Name] = struct{}{}
+	}
+	return true
 }
 
 func readLinuxHost(ctx context.Context, source linuxHostSource) (Resource, error) {
@@ -27,16 +56,28 @@ func readLinuxHost(ctx context.Context, source linuxHostSource) (Resource, error
 	if err != nil || card != source.SystemUUID {
 		return Resource{}, errObservation
 	}
-	sample, usage, err := sampleProcUsage(ctx, readLinuxProc, "linux-host", "linux-proc")
+	var before, after linuxHostCounters
+	sample, usage, err := sampleProcUsage(ctx, func(ctx context.Context) ([]byte, error) {
+		raw, err := readLinuxProc(ctx)
+		if err == nil {
+			before, after = after, readHostCounters(source)
+		}
+		return raw, err
+	}, "linux-host", "linux-proc")
 	if err != nil {
 		return Resource{}, err
+	}
+	details := &HostDetails{
+		Load: readHostLoad(readHostFile("/proc/loadavg", 256)), Swap: readHostSwap(readHostFile("/proc/meminfo", 128<<10)),
+		Disks: diskRates(source.Disks, before, after), Interfaces: interfaceRates(source.Interfaces, before, after),
+		Filesystems: readHostFilesystems(ctx, source.Filesystems), Services: readHostServices(ctx, source),
 	}
 	current, err := linuxHardwareIdentity()
 	if err != nil || current != card {
 		return Resource{}, errObservation
 	}
 	return Resource{Kind: "linux-host", ID: "linux-host:" + card, Name: source.Name, State: "running",
-		Runtime: "linux", CPU: sample.cores, MemoryBytes: sample.memTotal, Utilization: usage}, nil
+		Runtime: "linux", CPU: sample.cores, MemoryBytes: sample.memTotal, Utilization: usage, Host: details}, nil
 }
 
 func linuxHardwareIdentity() (string, error) {
@@ -67,4 +108,23 @@ func readLinuxProc(ctx context.Context) ([]byte, error) {
 		}
 	}
 	return out.Bytes(), nil
+}
+
+func readHostFile(path string, limit int64) []byte {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	body, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(body)) > limit {
+		return nil
+	}
+	return body
+}
+
+type linuxHostCounters struct {
+	at         time.Time
+	disks      map[string]diskCounters
+	interfaces map[string]interfaceCounters
 }

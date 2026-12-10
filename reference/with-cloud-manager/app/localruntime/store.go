@@ -32,7 +32,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, ContainerRuntimeMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, HostHistoryMigration)
+	if err := dbschema.Apply(ctx, db, HostHistoryMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, HostDetailHistoryMigration)
 }
 
 func MigrateContainerAlerts(ctx context.Context, db *sql.DB) error {

@@ -321,7 +321,8 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 
 	var previous localruntime.Connector
 	send("GET", observation, "agent", "", 200, &previous)
-	host := []localruntime.Resource{{ID: "linux-host:fixture", Kind: "linux-host", Name: "host-fixture", State: "running",
+	details := hostMetricFixture(t)
+	host := []localruntime.Resource{{ID: "linux-host:fixture", Kind: "linux-host", Name: "host-fixture", State: "running", Host: details,
 		Utilization: &localruntime.Utilization{Source: "linux-proc", MeasuredAt: time.Now().UTC(), WindowMS: 1000, CPUMilli: 210, MemoryBytes: 4096}}}
 	hostReport, err := json.Marshal(localruntime.Report{Sequence: previous.Sequence + 1, Resources: &host})
 	if err != nil {
@@ -335,6 +336,8 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 		t.Fatalf("unexpected Linux usage history: %+v", series)
 	}
 	send("GET", target+"/host-history?resource=linux-host%3Afixture&window=1h", "outsider", "", 403, nil)
+	assertHostMetricHistory(t, target, details, send)
+	assertHostServiceRollup(t, db, target, send)
 
 	send("DELETE", target, "viewer", "", 403, nil)
 	const fleetTemplate = `{"sequence":4,"resources":[

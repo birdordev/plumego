@@ -1,0 +1,103 @@
+package localruntime
+
+import "regexp"
+
+const maxHostTargets = 8
+const maxHostValue = 1<<53 - 1
+
+type HostDetails struct {
+	Load        *HostLoad                     `json:"load,omitempty"`
+	Swap        *HostSwap                     `json:"swap,omitempty"`
+	Disks       map[string]*HostDiskRate      `json:"disks,omitempty"`
+	Interfaces  map[string]*HostInterfaceRate `json:"interfaces,omitempty"`
+	Filesystems map[string]*HostFilesystem    `json:"filesystems,omitempty"`
+	Services    map[string]string             `json:"services,omitempty"`
+}
+
+type HostLoad struct {
+	OneMilli     int64 `json:"one_milli"`
+	FiveMilli    int64 `json:"five_milli"`
+	FifteenMilli int64 `json:"fifteen_milli"`
+}
+
+type HostSwap struct {
+	UsedBytes  int64 `json:"used_bytes"`
+	TotalBytes int64 `json:"total_bytes"`
+}
+
+type HostDiskRate struct {
+	ReadBytesPerSecond  int64 `json:"read_bytes_per_second"`
+	WriteBytesPerSecond int64 `json:"write_bytes_per_second"`
+}
+
+type HostInterfaceRate struct {
+	ReceiveBytesPerSecond  int64 `json:"receive_bytes_per_second"`
+	TransmitBytesPerSecond int64 `json:"transmit_bytes_per_second"`
+	ReceiveDropsPerSecond  int64 `json:"receive_drops_per_second"`
+	TransmitDropsPerSecond int64 `json:"transmit_drops_per_second"`
+}
+
+type HostFilesystem struct {
+	UsedBytes      int64 `json:"used_bytes"`
+	AvailableBytes int64 `json:"available_bytes"`
+	TotalBytes     int64 `json:"total_bytes"`
+	UsedInodes     int64 `json:"used_inodes"`
+	TotalInodes    int64 `json:"total_inodes"`
+}
+
+var hostServiceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.@-]{0,119}\.service$`)
+
+func validServiceState(state string) bool {
+	switch state {
+	case "active", "inactive", "failed", "activating", "deactivating", "reloading", "maintenance", "refreshing", "unavailable", "unknown":
+		return true
+	default:
+		return false
+	}
+}
+
+func hostValues(values ...int64) bool {
+	for _, value := range values {
+		if value < 0 || value > maxHostValue {
+			return false
+		}
+	}
+	return true
+}
+
+func validHostTargets[T any](values map[string]T, valid func(T) bool) bool {
+	if len(values) > maxHostTargets {
+		return false
+	}
+	for name, value := range values {
+		if !validLabel.MatchString(name) || !valid(value) {
+			return false
+		}
+	}
+	return true
+}
+
+func (h HostDetails) valid() bool {
+	if h.Load != nil && !hostValues(h.Load.OneMilli, h.Load.FiveMilli, h.Load.FifteenMilli) {
+		return false
+	}
+	if h.Swap != nil && (!hostValues(h.Swap.TotalBytes, h.Swap.UsedBytes) || h.Swap.UsedBytes > h.Swap.TotalBytes) {
+		return false
+	}
+	if len(h.Services) > maxHostTargets {
+		return false
+	}
+	for name, state := range h.Services {
+		if !hostServiceName.MatchString(name) || !validServiceState(state) {
+			return false
+		}
+	}
+	return validHostTargets(h.Disks, func(d *HostDiskRate) bool {
+		return d == nil || hostValues(d.ReadBytesPerSecond, d.WriteBytesPerSecond)
+	}) && validHostTargets(h.Interfaces, func(n *HostInterfaceRate) bool {
+		return n == nil || hostValues(n.ReceiveBytesPerSecond, n.TransmitBytesPerSecond, n.ReceiveDropsPerSecond, n.TransmitDropsPerSecond)
+	}) && validHostTargets(h.Filesystems, func(f *HostFilesystem) bool {
+		return f == nil || hostValues(f.TotalBytes, f.UsedBytes, f.AvailableBytes, f.TotalInodes, f.UsedInodes) &&
+			f.UsedBytes+f.AvailableBytes <= f.TotalBytes && f.UsedInodes <= f.TotalInodes
+	})
+}

@@ -76,7 +76,7 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
       {host ? <button type="button" aria-expanded={history} onClick={() => setHistory((open) => !open)}>{translate('delivery.host_history')}</button> : null}
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
     </div>
-    {history && host ? <HostHistoryPanel connector={target} resource={host.id} /> : null}
+    {history && host ? <HostHistoryPanel connector={target} resource={host} /> : null}
     {deliveries ? <DeliveryPanel connector={target} observedAt={observed_at} /> : null}
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>
     <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('ui.local_parent'), translate('ui.status'), translate('ui.local_configured_capacity'), translate('ui.local_utilization')]}

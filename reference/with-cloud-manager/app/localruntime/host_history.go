@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -50,10 +51,18 @@ func appendHostHistory(ctx context.Context, tx *sql.Tx, scope identity.Scope, id
 		return nil
 	}
 	minute := observed.UTC().Truncate(time.Minute)
+	var details []byte
+	if host.Host != nil {
+		var err error
+		details, err = json.Marshal(host.Host)
+		if err != nil {
+			return err
+		}
+	}
 	inserted, err := tx.ExecContext(ctx, `INSERT INTO cmp_local_host_samples
-		(tenant_id,project_id,connector_id,resource_id,minute,measured_at,cpu_milli,memory_bytes)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
-		scope.Tenant, scope.Project, id, host.ID, minute, usage.MeasuredAt, usage.CPUMilli, usage.MemoryBytes)
+		(tenant_id,project_id,connector_id,resource_id,minute,measured_at,cpu_milli,memory_bytes,details)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) ON CONFLICT DO NOTHING`,
+		scope.Tenant, scope.Project, id, host.ID, minute, usage.MeasuredAt, usage.CPUMilli, usage.MemoryBytes, details)
 	if err != nil {
 		return err
 	}
@@ -67,18 +76,9 @@ func appendHostHistory(ctx context.Context, tx *sql.Tx, scope identity.Scope, id
 
 func (s Store) HostHistory(ctx context.Context, token string, scope identity.Scope, id, resource, window string) (HostHistory, error) {
 	result := HostHistory{Resource: resource, Items: []HostSample{}}
-	var span time.Duration
-	switch window {
-	case "1h":
-		span, result.Step = time.Hour, 60
-	case "24h":
-		span, result.Step = 24*time.Hour, 300
-	case "7d":
-		span, result.Step = 7*24*time.Hour, 1800
-	default:
-		return result, ErrInvalid
-	}
-	if !validAssetID.MatchString(resource) {
+	span, step := hostHistoryWindow(window)
+	result.Step = step
+	if span == 0 || !validAssetID.MatchString(resource) {
 		return result, ErrInvalid
 	}
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (retErr error) {
@@ -112,4 +112,17 @@ func readHostHistory(ctx context.Context, store Store, r *http.Request, req requ
 		return nil, ErrInvalid
 	}
 	return store.HostHistory(ctx, req.token, req.scope, req.id, query.Get("resource"), query.Get("window"))
+}
+
+func hostHistoryWindow(window string) (time.Duration, int) {
+	switch window {
+	case "1h":
+		return time.Hour, 60
+	case "24h":
+		return 24 * time.Hour, 300
+	case "7d":
+		return 7 * 24 * time.Hour, 1800
+	default:
+		return 0, 0
+	}
 }

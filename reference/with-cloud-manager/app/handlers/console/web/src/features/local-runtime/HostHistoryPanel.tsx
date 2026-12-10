@@ -7,6 +7,8 @@ import { useMonitorRead } from '@/shared/api/useMonitorRead'
 import { TimeSeriesChart } from '@/shared/components/TimeSeriesChart'
 import { dateTick } from '@/shared/display/monitoring-values'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
+import type { LocalResource } from './api'
+import { HostMetricPanel } from './host/HostMetricPanel'
 
 const windows = {
   '1h': { seconds: 3600, label: translate('pod.window_1h') },
@@ -30,9 +32,9 @@ const numbers = new Intl.NumberFormat(consoleLocale, { maximumFractionDigits: 2 
 const cpuText = (value: number) => translate('delivery.host_cpu_unit', numbers.format(value / 1000))
 const memoryText = (value: number) => translate('delivery.host_memory_unit', numbers.format(value / (1024 ** 3)))
 
-export function HostHistoryPanel({ connector, resource }: { connector: string; resource: string }) {
+export function HostHistoryPanel({ connector, resource }: { connector: string; resource: LocalResource }) {
   const [range, setRange] = useState<keyof typeof windows>('1h')
-  const query = new URLSearchParams({ resource, window: range })
+  const query = new URLSearchParams({ resource: resource.id, window: range })
   const state = useMonitorRead(connector + '/host-history?' + query, readHistory, 60_000)
   const history = state?.data
   return <section>
@@ -53,5 +55,7 @@ export function HostHistoryPanel({ connector, resource }: { connector: string; r
         step={history.step_seconds} seconds={windows[range].seconds} measure="memory" format={memoryText} tick={dateTick}
         pointLabel={translate('pod.chart_point')} describe={(item) => translate('pod.chart_value_remote', dateTick(Date.parse(item.at)), memoryText(item.value))} />
     </> : null}
+    {resource.host && <HostMetricPanel connector={connector} resource={resource.id} details={resource.host}
+      measuredAt={resource.utilization?.measured_at} window={range} seconds={windows[range].seconds} />}
   </section>
 }

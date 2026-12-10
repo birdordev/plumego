@@ -32,6 +32,7 @@ func Register(app *core.App, store Store) error {
 		app.Put(observationRoute, handler(store, app.Logger(), http.StatusOK, publish)),
 		registerOperations(app, store),
 		app.Get(hostHistoryRoute, handler(store, app.Logger(), http.StatusOK, readHostHistory)),
+		app.Get(hostMetricHistoryRoute, handler(store, app.Logger(), http.StatusOK, readHostMetricHistory)),
 		app.Get(deliveryCatalogRoute, handler(store, app.Logger(), http.StatusOK, getDeliveryCatalog)),
 		registerContainerMonitoring(app, store),
 		registerContainerLogs(app, store),
@@ -147,7 +148,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	set := func(method, route, id, status, description string, write bool) openapi.Op {
 		op := operation(id, status, description, write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid connector request"}
-		if route == connectorRoute || route == deliveryCatalogRoute || route == hostHistoryRoute {
+		if route == connectorRoute || route == deliveryCatalogRoute || route == hostHistoryRoute || route == hostMetricHistoryRoute {
 			op.Responses["404"] = openapi.Response{Description: "Connector does not exist in this project"}
 		}
 		hints[method+" "+route] = op
@@ -163,6 +164,12 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	op.Params = []openapi.Param{{Name: "resource", In: "query", Required: true, Schema: openapi.String},
 		{Name: "window", In: "query", Required: true, Schema: openapi.String}}
 	hints["GET "+hostHistoryRoute] = op
+	op = set("GET", hostMetricHistoryRoute, "readLocalHostMetricHistory", "200", "Read historical Linux load, swap, disk, network, filesystem or service metrics", false)
+	op.Params = []openapi.Param{{Name: "resource", In: "query", Required: true, Schema: openapi.String},
+		{Name: "window", In: "query", Required: true, Schema: openapi.String},
+		{Name: "metric", In: "query", Required: true, Schema: openapi.String},
+		{Name: "entity", In: "query", Schema: openapi.String}}
+	hints["GET "+hostMetricHistoryRoute] = op
 	set("GET", deliveryCatalogRoute, "readLocalDeliveryCatalog", "200", "Available site templates and last observed connector capabilities", false)
 	set("GET", connectorRoute, "getLocalConnector", "200", "Connector status and latest complete resource snapshot", false)
 	set("DELETE", connectorRoute, "revokeLocalConnector", "200", "Permanently revoke this connector binding", true)

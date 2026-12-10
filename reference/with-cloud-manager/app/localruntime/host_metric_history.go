@@ -1,0 +1,126 @@
+package localruntime
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
+	"net/url"
+	"time"
+
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/migrations"
+)
+
+const HostDetailHistoryMigration = "0392_local_host_detail_history"
+const hostMetricHistoryRoute = connectorRoute + "/host-metric-history"
+
+type HostMetricHistoryQuery struct {
+	Resource string
+	Window   string
+	Metric   string
+	Entity   string
+}
+
+type HostMetricPoint struct {
+	At            time.Time `json:"at"`
+	Value         *int64    `json:"value,omitempty"`
+	State         *string   `json:"state,omitempty"`
+	Samples       int       `json:"samples"`
+	FailedSamples int       `json:"failed_samples,omitempty"`
+}
+
+type HostMetricHistory struct {
+	Metric string            `json:"metric"`
+	Entity string            `json:"entity,omitempty"`
+	Step   int               `json:"step_seconds"`
+	Items  []HostMetricPoint `json:"items"`
+}
+
+func hostMetricPath(metric, entity string) ([]string, bool) {
+	if metric == "service_state" {
+		return []string{"services", entity}, hostServiceName.MatchString(entity)
+	}
+	var collection, key string
+	switch metric {
+	case "load_1m":
+		collection, key = "load", "one_milli"
+	case "load_5m":
+		collection, key = "load", "five_milli"
+	case "load_15m":
+		collection, key = "load", "fifteen_milli"
+	case "swap_used":
+		collection, key = "swap", "used_bytes"
+	case "swap_total":
+		collection, key = "swap", "total_bytes"
+	case "disk_read":
+		collection, key = "disks", "read_bytes_per_second"
+	case "disk_write":
+		collection, key = "disks", "write_bytes_per_second"
+	case "network_receive":
+		collection, key = "interfaces", "receive_bytes_per_second"
+	case "network_transmit":
+		collection, key = "interfaces", "transmit_bytes_per_second"
+	case "network_receive_drops":
+		collection, key = "interfaces", "receive_drops_per_second"
+	case "network_transmit_drops":
+		collection, key = "interfaces", "transmit_drops_per_second"
+	case "filesystem_used":
+		collection, key = "filesystems", "used_bytes"
+	case "filesystem_available":
+		collection, key = "filesystems", "available_bytes"
+	case "filesystem_total":
+		collection, key = "filesystems", "total_bytes"
+	case "filesystem_used_inodes":
+		collection, key = "filesystems", "used_inodes"
+	case "filesystem_total_inodes":
+		collection, key = "filesystems", "total_inodes"
+	default:
+		return nil, false
+	}
+	if collection == "load" || collection == "swap" {
+		return []string{collection, key}, entity == ""
+	}
+	return []string{collection, entity, key}, validLabel.MatchString(entity)
+}
+
+func (s Store) HostMetricHistory(ctx context.Context, token string, scope identity.Scope, id string, query HostMetricHistoryQuery) (HostMetricHistory, error) {
+	span, step := hostHistoryWindow(query.Window)
+	result := HostMetricHistory{Metric: query.Metric, Entity: query.Entity, Step: step, Items: []HostMetricPoint{}}
+	path, ok := hostMetricPath(query.Metric, query.Entity)
+	if span == 0 || !ok || !validAssetID.MatchString(query.Resource) {
+		return result, ErrInvalid
+	}
+	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (retErr error) {
+		if _, err := readConnector(ctx, tx, scope, id); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, migrations.LocalHostMetricHistory(), scope.Tenant, scope.Project, id,
+			query.Resource, int(span.Seconds()), step, path, query.Metric == "service_state")
+		if err != nil {
+			return err
+		}
+		defer func() { retErr = errors.Join(retErr, rows.Close()) }()
+		for rows.Next() {
+			var point HostMetricPoint
+			if err := rows.Scan(&point.At, &point.Value, &point.State, &point.Samples, &point.FailedSamples); err != nil {
+				return err
+			}
+			result.Items = append(result.Items, point)
+		}
+		return rows.Err()
+	})
+	return result, err
+}
+
+func readHostMetricHistory(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || r.ContentLength != 0 || len(values) < 3 || len(values) > 4 ||
+		len(values["resource"]) != 1 || len(values["window"]) != 1 || len(values["metric"]) != 1 ||
+		(len(values) == 4 && (len(values["entity"]) != 1 || values.Get("entity") == "")) {
+		return nil, ErrInvalid
+	}
+	return store.HostMetricHistory(ctx, req.token, req.scope, req.id, HostMetricHistoryQuery{
+		Resource: values.Get("resource"), Window: values.Get("window"), Metric: values.Get("metric"), Entity: values.Get("entity"),
+	})
+}

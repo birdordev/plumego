@@ -51,6 +51,7 @@ type Report struct {
 }
 
 type Resource struct {
+	Host        *HostDetails `json:"host,omitempty"`
 	Fleet       *FleetSample `json:"fleet,omitempty"`
 	Utilization *Utilization `json:"utilization,omitempty"`
 	ID          string       `json:"id"`
@@ -123,6 +124,9 @@ func (item Resource) valid() bool {
 	case "kubernetes-namespace", "kubernetes-workload":
 		nameOK = provider.ValidWorkloadName(item.Name)
 	default:
+		return false
+	}
+	if item.Host != nil && (item.Kind != "linux-host" || item.Utilization == nil || !item.Host.valid()) {
 		return false
 	}
 	if item.Fleet != nil && item.Kind != FleetKind && item.Kind != FleetNodeKind {

@@ -1,0 +1,109 @@
+package apitest
+
+import (
+	"database/sql"
+	"encoding/json"
+	"net/url"
+	"os"
+	"testing"
+
+	"with-cloud-manager/app/localruntime"
+)
+
+func hostMetricFixture(t *testing.T) *localruntime.HostDetails {
+	t.Helper()
+	details := &localruntime.HostDetails{
+		Load:        &localruntime.HostLoad{OneMilli: 425, FiveMilli: 312, FifteenMilli: 280},
+		Swap:        &localruntime.HostSwap{TotalBytes: 8192},
+		Disks:       map[string]*localruntime.HostDiskRate{"vda": {ReadBytesPerSecond: 4096}, "missing": nil},
+		Filesystems: map[string]*localruntime.HostFilesystem{"root": {UsedBytes: 4096, TotalBytes: 8192, TotalInodes: 16, UsedInodes: 2}},
+	}
+	if path := os.Getenv("CMP_LIVE_HOST_DETAILS_INPUT"); path != "" {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(body, details); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if details.Services == nil {
+		details.Services = make(map[string]string)
+	}
+	details.Services["site-worker.service"] = "failed"
+	details.Disks["missing"] = nil
+	return details
+}
+
+func assertHostMetricHistory(t *testing.T, connector string, details *localruntime.HostDetails, send func(string, string, string, string, int, any) string) {
+	t.Helper()
+	path := connector + "/host-metric-history?"
+	fetch := func(metric, entity string) localruntime.HostMetricHistory {
+		t.Helper()
+		params := url.Values{"resource": {"linux-host:fixture"}, "window": {"1h"}, "metric": {metric}}
+		if entity != "" {
+			params.Set("entity", entity)
+		}
+		var history localruntime.HostMetricHistory
+		send("GET", path+params.Encode(), "viewer", "", 200, &history)
+		if history.Step != 60 || history.Metric != metric || history.Entity != entity {
+			t.Fatalf("host history did not match requested series: %+v", history)
+		}
+		return history
+	}
+	numeric := func(metric, entity string, expected int64) {
+		t.Helper()
+		history := fetch(metric, entity)
+		if len(history.Items) != 1 || history.Items[0].Value == nil || *history.Items[0].Value != expected ||
+			history.Items[0].State != nil || history.Items[0].Samples != 1 {
+			t.Fatalf("metric %s did not retain its recorded value: %+v", metric, history)
+		}
+	}
+	numeric("load_1m", "", details.Load.OneMilli)
+	numeric("swap_used", "", details.Swap.UsedBytes)
+	numeric("disk_read", "vda", details.Disks["vda"].ReadBytesPerSecond)
+	numeric("filesystem_used_inodes", "root", details.Filesystems["root"].UsedInodes)
+	if network := details.Interfaces["eth0"]; network != nil {
+		numeric("network_transmit", "eth0", network.TransmitBytesPerSecond)
+	}
+	if missing := fetch("disk_read", "missing"); len(missing.Items) != 0 {
+		t.Fatalf("absent disk was converted into a zero value: %+v", missing)
+	}
+	for service, expected := range details.Services {
+		status := fetch("service_state", service)
+		if len(status.Items) != 1 || status.Items[0].State == nil || *status.Items[0].State != expected ||
+			status.Items[0].Value != nil || status.Items[0].Samples != 1 {
+			t.Fatalf("unexpected service history: %+v", status)
+		}
+		if expected == "failed" && status.Items[0].FailedSamples != 1 {
+			t.Fatalf("failed service count missing: %+v", status.Items[0])
+		}
+	}
+	const query = "resource=linux-host%3Afixture&window=1h&metric=load_1m"
+	send("GET", path+query, "outsider", "", 403, nil)
+	send("GET", path+query+"&entity=vda", "viewer", "", 400, nil)
+	send("GET", path+query+"&extra=0", "viewer", "", 400, nil)
+}
+
+func assertHostServiceRollup(t *testing.T, db *sql.DB, connector string, send func(string, string, string, string, int, any) string) {
+	t.Helper()
+	_, err := db.ExecContext(t.Context(), `INSERT INTO cmp_local_host_samples
+		(tenant_id, project_id, connector_id, resource_id, minute, measured_at, cpu_milli, memory_bytes, details)
+		SELECT 'tenant','project','mac','linux-host:fixture', sample.at,sample.at,0,0,
+			jsonb_build_object('services', jsonb_build_object('site-worker.service', sample.state))
+		FROM (SELECT date_bin(INTERVAL '30 minutes',statement_timestamp(),TIMESTAMPTZ '2000-01-01T00:00:00Z')
+			- INTERVAL '2 hours' + n * INTERVAL '1 minute' AS at, state
+			FROM (VALUES (0,'failed'),(1,'active')) AS fixture(n,state)) AS sample`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for window, step := range map[string]int{"24h": 300, "7d": 1800} {
+		var series localruntime.HostMetricHistory
+		send("GET", connector+"/host-metric-history?resource=linux-host%3Afixture&metric=service_state&entity=site-worker.service&window="+window,
+			"viewer", "", 200, &series)
+		if series.Step != step || len(series.Items) != 2 || series.Items[0].Samples != 2 || series.Items[0].FailedSamples != 1 ||
+			series.Items[0].State == nil || *series.Items[0].State != "active" {
+			t.Fatalf("%s aggregation lost the recovered state or earlier failure: %+v", window, series)
+		}
+	}
+}
