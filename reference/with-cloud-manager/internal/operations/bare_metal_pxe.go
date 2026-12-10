@@ -23,7 +23,7 @@ func bareMetalPXEAction(action string) bool {
 }
 
 func (s Store) SubmitBareMetalPXE(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input BareMetalChangeInput) (Operation, error) {
-	if !bareMetalID.MatchString(input.AssetID) || !bareMetalPXEAction(input.Action) {
+	if input.Deployment != nil || !bareMetalID.MatchString(input.AssetID) || !bareMetalPXEAction(input.Action) {
 		return Operation{}, ErrInvalid
 	}
 	return s.submitBareMetalChange(ctx, token, scope, key, revision, input)

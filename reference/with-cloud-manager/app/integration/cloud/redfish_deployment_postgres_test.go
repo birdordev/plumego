@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -180,6 +181,36 @@ func checkBareMetalDeployment(t *testing.T, db *sql.DB, fixture *redfishPowerFix
 		t.Fatalf("installer revocation after dispatch record reached BMC: %+v, writes=%d", failed, fixture.writes.Load()-before)
 	}
 	cancelPXE := submit("/bare-metal/pxe", "cancel-after-installer-revocation", provider.CancelBareMetalPXE, 202)
+	approve(cancelPXE)
+	wait(cancelPXE, "succeeded")
+
+	stage = submit("/bare-metal/pxe", "atomic-install-pxe", provider.StageBareMetalPXE, 202)
+	approve(stage)
+	wait(stage, "succeeded")
+	var revision int64
+	if err := db.QueryRowContext(t.Context(), "SELECT ownership_revision FROM cmp_instance_operations WHERE operation_id=$1", stage.ID).Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"account":"bmc","region":"lab","asset_id":"` + powerSystem + `","action":"power-on-bare-metal","deployment":{"stage_operation":"` + stage.ID + `","installer_id":"installer","image_sha256":"` + image + `"}}`
+	args := []string{"bare-metal-power", "tenant", "project", "--idempotency-key", "atomic-install-boot", "--if-match", strconv.FormatInt(revision, 10)}
+	var atomicBoot operations.Operation
+	if err := dial(args, actor, strings.Replace(body, stage.ID, "missing-stage", 1), &atomicBoot); err == nil {
+		t.Fatal("boot with an invalid PXE stage was admitted")
+	}
+	if err := dial(args, actor, body, &atomicBoot); err != nil {
+		t.Fatal(err)
+	}
+	bootPath = "/operations/" + atomicBoot.ID
+	if view := readBoot(reviewer); view == nil || view.Deployment == nil || view.Deployment.StageOperation != stage.ID {
+		t.Fatalf("atomic boot was visible without its deployment: %+v", view)
+	}
+	call("project", bootPath+"/approval", reviewer, "POST", `{"decision":"approve"}`, 409)
+	var atomicReplay operations.Operation
+	if err := dial(args, actor, body, &atomicReplay); err != nil || atomicReplay.ID != atomicBoot.ID {
+		t.Fatalf("atomic admission replay mismatch: %+v %v", atomicReplay, err)
+	}
+	call("project", bootPath+"/approval", reviewer, "POST", `{"decision":"reject"}`, 200)
+	cancelPXE = submit("/bare-metal/pxe", "cancel-after-atomic-admission", provider.CancelBareMetalPXE, 202)
 	approve(cancelPXE)
 	wait(cancelPXE, "succeeded")
 	return published

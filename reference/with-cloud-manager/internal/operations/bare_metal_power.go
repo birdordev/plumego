@@ -30,15 +30,26 @@ func MigrateBareMetalPower(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, BareMetalPowerMigration)
 }
 
+type BareMetalBootDeployment struct {
+	StageOperation string `json:"stage_operation"`
+	ImageSHA256    string `json:"image_sha256"`
+	Installer      string `json:"installer_id"`
+}
+
 type BareMetalChangeInput struct {
-	Account string `json:"account"`
-	Site    string `json:"region"`
-	AssetID string `json:"asset_id"`
-	Action  string `json:"action"`
+	Deployment *BareMetalBootDeployment `json:"deployment,omitempty"`
+	Account    string                   `json:"account"`
+	Site       string                   `json:"region"`
+	AssetID    string                   `json:"asset_id"`
+	Action     string                   `json:"action"`
 }
 
 func (s Store) SubmitBareMetalPower(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input BareMetalChangeInput) (Operation, error) {
 	if !bareMetalID.MatchString(input.AssetID) || (input.Action != powerOnBareMetal && input.Action != shutdownBareMetal) {
+		return Operation{}, ErrInvalid
+	}
+	if d := input.Deployment; d != nil && (input.Action != powerOnBareMetal ||
+		!operationKey.MatchString(d.StageOperation) || !operationKey.MatchString(d.Installer) || !deploymentDigest.MatchString(d.ImageSHA256)) {
 		return Operation{}, ErrInvalid
 	}
 	return s.submitBareMetalChange(ctx, token, scope, key, revision, input)
@@ -54,7 +65,27 @@ func (s Store) submitBareMetalChange(ctx context.Context, token string, scope id
 	}
 	digest := sha256.Sum256(append([]byte("bare-metal-power\x00"), payload...))
 	return s.submitApprovedAssetChange(ctx, token, scope, key, revision, provider.BareMetal,
-		input.Account, input.Site, input.AssetID, input.Action, "", digest, nil)
+		input.Account, input.Site, input.AssetID, input.Action, "", digest, prepareBootDeployment(input.Deployment))
+}
+
+func prepareBootDeployment(spec *BareMetalBootDeployment) func(context.Context, *sql.Tx, identity.Scope, inventory.MutationTarget) (func(string) error, error) {
+	if spec == nil {
+		return nil
+	}
+	return func(ctx context.Context, tx *sql.Tx, actor identity.Scope, _ inventory.MutationTarget) (func(string) error, error) {
+		if _, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Manage); err != nil {
+			return nil, err
+		}
+		if actor.Principal == spec.Installer {
+			return nil, identity.ErrForbidden
+		}
+		return func(id string) error {
+			_, err := registerDeployment(ctx, tx, actor, BareMetalDeploymentInput{
+				StageOperation: spec.StageOperation, BootOperation: id, ImageSHA256: spec.ImageSHA256, Installer: spec.Installer,
+			})
+			return err
+		}, nil
+	}
 }
 
 func checkBareMetalPower(ctx context.Context, tx *sql.Tx, w *work) error {
