@@ -19,6 +19,7 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
   'site-gateway': translate('delivery.gateway'),
   'site-mysql-restore': translate('delivery.mysql_restore'),
   'site-postgres-restore': translate('delivery.postgres'),
+  'site-postgres-stream-restore': translate('delivery.postgres'),
   'kubernetes-install': translate('delivery.kubernetes_install'),
   'kubernetes-release': translate('pod.release_operation'),
 }

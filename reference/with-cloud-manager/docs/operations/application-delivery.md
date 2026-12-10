@@ -51,7 +51,14 @@ go run ./cmd/site-delivery database-backup -database "$source_profile"
 go run ./cmd/site-delivery database-restore-plan -database "$recovery_profile" -id "$operation"
 ```
 
-准备不同的恢复项目及独立数据卷，两端使用同一个 PostgreSQL 镜像摘要。仅把同一受信站点生成的备份交给恢复进程。恢复目标用同一备份 ID，其空数据库不得由 Web 应用提前初始化。把恢复配置加入连接器的 `database_profiles`，提交恢复计划审批。执行时核实容器身份、备份校验和及空库状态，在单事务内恢复数据和写入回执。读回时使用新库的数据库账户检查应用记录，再为站点切换后端。当前逻辑快照的 SQL 大小上限为 64 MiB，恢复受连接器执行租约约束。文件数据卷及跨 PostgreSQL 镜像版本恢复需使用各自的备份流程。
+准备不同的恢复项目及独立数据卷，两端使用同一个 PostgreSQL 镜像摘要。仅把同一受信站点生成的备份交给恢复进程。恢复目标用同一备份 ID，其空数据库不得由 Web 应用提前初始化。把恢复配置加入连接器的 `database_profiles`，提交恢复计划审批。执行时核实容器身份、备份校验和及空库状态，在单事务内恢复数据和写入回执。读回时使用新库的数据库账户检查应用记录，再为站点切换后端。恢复受连接器执行租约约束。文件数据卷、跨 PostgreSQL 镜像版本恢复和按时间点恢复需使用各自的备份流程。
+
+使用 `postgres-stream-backup` 生成上限 64 GiB 的流式快照，可用通用站外仓库传输，再使用匹配的 `postgres-stream-restore-plan` 生成审批计划。`database-backup` 生成上限 64 MiB 的旧格式制品，对应用 `database-restore-plan`。
+
+```sh
+site-delivery postgres-stream-backup -database "$source_profile"
+site-delivery postgres-stream-restore-plan -database "$recovery_profile" -id "$operation"
+```
 
 ## LNMP MySQL 与网站文件备份
 
@@ -73,14 +80,14 @@ site-delivery website-restore -website-backup-profile "$files_profile" -destinat
 
 ## 站外仓库和每日备份
 
-`snapshot-upload` 与 `snapshot-fetch` 处理流式网站和 MySQL 制品。准备仅执行账号可读的 rclone 配置，配置一个 `crypt` remote 及其对应的 S3、SFTP 或 WebDAV 后端。生产环境应校验 HTTPS 证书或固定 SFTP 主机公钥。传输 profile 填写 `repository`、`backup_id`、`rclone`、`config`、`remote`、`backend` 和项目独占的 `prefix`。上传先写加密载荷并回读核对，再发布清单。取回时指定成功回执中的 `manifest_sha256`，校验清单和载荷后再提交本地快照。
+`snapshot-upload` 与 `snapshot-fetch` 处理流式网站、MySQL 和 PostgreSQL 制品。准备仅执行账号可读的 rclone 配置，配置一个 `crypt` remote 及其对应的 S3、SFTP 或 WebDAV 后端。生产环境应校验 HTTPS 证书或固定 SFTP 主机公钥。传输 profile 填写 `repository`、`backup_id`、`rclone`、`config`、`remote`、`backend` 和项目独占的 `prefix`。上传先写加密载荷并回读核对，再发布清单。取回时指定成功回执中的 `manifest_sha256`，校验清单和载荷后再提交本地快照。
 
 ```sh
 site-delivery snapshot-upload -snapshot-transfer "$transfer"
 site-delivery snapshot-fetch -snapshot-transfer "$recovery_transfer" -manifest-sha256 "$digest"
 ```
 
-`protection-tick` 每日计划包含 `name`、IANA `timezone`、`at`（24 小时制 `HH:MM`）、`missed`（`latest` 或 `skip`）、`source`（`website-files` 或 `mysql`）和 `source_profile`。配置 `transfer_profile` 可在本地制品完成后加密上传。由站点定时器每五分钟串行触发，`skip` 只在计划时间后五分钟内运行，`latest` 可补最近一次计划。每天生成一个稳定的快照 ID，重复执行复用同日制品和已经确认的远端回执。
+`protection-tick` 每日计划包含 `name`、IANA `timezone`、`at`（24 小时制 `HH:MM`）、`missed`（`latest` 或 `skip`）、`source`（`website-files`、`mysql` 或 `postgresql`）和 `source_profile`。配置 `transfer_profile` 可在本地制品完成后加密上传。由站点定时器每五分钟串行触发，`skip` 只在计划时间后五分钟内运行，`latest` 可补最近一次计划。每天生成一个稳定的快照 ID，重复执行复用同日制品和已经确认的远端回执。
 
 ```sh
 site-delivery protection-tick -schedule "$protection_schedule"

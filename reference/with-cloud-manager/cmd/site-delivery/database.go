@@ -17,8 +17,12 @@ func databaseCommand(ctx context.Context, command, profile, id string, out *json
 		}
 		return out.Encode(snapshot)
 	}
-	if command == "mysql-backup" {
-		snapshot, err := delivery.BackupMySQL(ctx, profile)
+	if command == "mysql-backup" || command == "postgres-stream-backup" {
+		backup := delivery.BackupMySQL
+		if command == "postgres-stream-backup" {
+			backup = delivery.BackupPostgresStream
+		}
+		snapshot, err := backup(ctx, profile)
 		if err != nil {
 			return err
 		}
@@ -28,7 +32,10 @@ func databaseCommand(ctx context.Context, command, profile, id string, out *json
 		return errors.New("operation ID required")
 	}
 	prepare, kind := delivery.PlanDatabaseRestore, "site-postgres-restore"
-	if command == "mysql-restore-plan" {
+	switch command {
+	case "postgres-stream-restore-plan":
+		prepare, kind = delivery.PlanPostgresStreamRestore, "site-postgres-stream-restore"
+	case "mysql-restore-plan":
 		prepare, kind = delivery.PlanMySQLRestore, "site-mysql-restore"
 	}
 	plan, err := prepare(ctx, profile)

@@ -249,23 +249,5 @@ func RestoreDatabase(ctx context.Context, profile string, approved RestoreIntent
 	if err != nil || db.restoreIntent(snapshot, id) != approved {
 		return false, false
 	}
-	observe := func() bool {
-		result, err := db.psql(ctx, id, "--no-align", "--tuples-only", "--command", "SELECT approval_sha256 FROM cloud_manager_delivery.restore_receipt").Output()
-		return err == nil && strings.TrimSpace(string(result)) == approved.SHA256
-	}
-	if observe() {
-		return true, false
-	}
-	if !execute || db.psql(ctx, id, "--command", restoreCheck).Run() != nil || authorize == nil || authorize(ctx) != nil {
-		return false, false
-	}
-	cmd := db.psql(ctx, id, "--single-transaction", "--file", "-")
-	before := "SELECT pg_advisory_xact_lock(5270131624654381030);\n" + restoreCheck
-	after := "\nCREATE SCHEMA cloud_manager_delivery;\nCREATE TABLE cloud_manager_delivery.restore_receipt (approval_sha256 text PRIMARY KEY);\n" +
-		"INSERT INTO cloud_manager_delivery.restore_receipt VALUES ('" + approved.SHA256 + "');\n"
-	cmd.Stdin = io.MultiReader(strings.NewReader(before), bytes.NewReader(sql), strings.NewReader(after))
-	if err := cmd.Run(); err != nil && ctx.Err() != nil {
-		return false, true
-	}
-	return observe(), true
+	return db.applyPostgresRestore(ctx, id, bytes.NewReader(sql), approved, execute, authorize)
 }

@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|project-prepare|integrity-baseline|integrity-check|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|website-backup|website-restore|snapshot-upload|snapshot-fetch")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|project-prepare|integrity-baseline|integrity-check|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|website-backup|website-restore|snapshot-upload|snapshot-fetch")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -132,7 +132,7 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 			return err
 		}
 		return out.Encode(localruntime.OperationInput{ID: *id, Plan: plan})
-	case "database-backup", "database-restore-plan", "mysql-backup", "mysql-restore-plan":
+	case "database-backup", "database-restore-plan", "mysql-backup", "mysql-restore-plan", "postgres-stream-backup", "postgres-stream-restore-plan":
 		return databaseCommand(ctx, args[0], *database, *id, out)
 	case "gateway-check":
 		g, err := delivery.LoadGateway(*gateway)

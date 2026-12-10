@@ -14,7 +14,10 @@ func databaseOperation(ctx context.Context, cfg collectorConfig, op Operation, e
 		return "", false
 	}
 	restore := delivery.RestoreDatabase
-	if op.Plan.Kind == "site-mysql-restore" {
+	switch op.Plan.Kind {
+	case "site-postgres-stream-restore":
+		restore = delivery.RestorePostgresStream
+	case "site-mysql-restore":
 		restore = delivery.RestoreMySQL
 	}
 	restored, dispatched := restore(ctx, profile, delivery.RestoreIntent{

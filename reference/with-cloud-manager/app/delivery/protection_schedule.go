@@ -58,7 +58,7 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (Protect
 	if err := DecodeFile(path, &spec); err != nil {
 		return ProtectionTick{}, err
 	}
-	if spec.Source != "website-files" && spec.Source != "mysql" {
+	if spec.Source != "website-files" && spec.Source != "mysql" && spec.Source != "postgresql" {
 		return ProtectionTick{}, errors.New("unsupported scheduled backup source")
 	}
 	slot, err := spec.latestSlot(now)
@@ -116,12 +116,20 @@ func (s ProtectionSchedule) snapshotSource(id string) (func(context.Context) (Sn
 		files.BackupID = id
 		return files.backup, files.Repository, files.Name, nil
 	}
+	if s.Source == "postgresql" {
+		db, err := loadSiteDatabase(s.SourceProfile)
+		if err != nil {
+			return nil, "", "", err
+		}
+		db.profile.BackupID = id
+		return db.backupPostgresStream, db.profile.BackupRoot, db.bundle.Application.Name, nil
+	}
 	db, err := loadDatabaseTemplate(s.SourceProfile, "lnmp")
 	if err != nil {
 		return nil, "", "", err
 	}
 	db.profile.BackupID = id
-	return db.backupMySQL, db.profile.BackupRoot, db.profile.Name, nil
+	return db.backupMySQL, db.profile.BackupRoot, db.bundle.Application.Name, nil
 }
 
 func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer) (SnapshotTransferReceipt, error) {
