@@ -13,7 +13,7 @@ import (
 
 const WorkspaceRecycleMigration = "0398_local_workspace_recycle"
 const workspaceRecycleKind = "workspace-recycle"
-const workspaceRecycleLimit = 20
+const workspaceBatchLimit = 20
 
 type WorkspaceRecycleBatch struct {
 	Workspace  string                 `json:"workspace"`
@@ -30,7 +30,7 @@ type WorkspaceRecycleItem struct {
 }
 
 func (batch WorkspaceRecycleBatch) plans() ([]OperationInput, bool) {
-	if (batch.Action != "trash" && batch.Action != "restore") || len(batch.Items) == 0 || len(batch.Items) > workspaceRecycleLimit {
+	if (batch.Action != "trash" && batch.Action != "restore") || len(batch.Items) == 0 || len(batch.Items) > workspaceBatchLimit {
 		return nil, false
 	}
 	ids := make(map[string]bool, len(batch.Items))

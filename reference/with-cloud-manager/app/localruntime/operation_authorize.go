@@ -118,6 +118,11 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 			return Operation{}, err
 		}
 	}
+	if op.Plan.Kind == workspaceCopyKind {
+		if err := checkWorkspaceCopyReady(ctx, tx, scope, id, op.Plan); err != nil {
+			return Operation{}, err
+		}
+	}
 	if op.Plan.Kind == workspaceUploadKind {
 		if err := checkWorkspaceUploadReady(ctx, tx, scope, id, op); err != nil {
 			return Operation{}, err

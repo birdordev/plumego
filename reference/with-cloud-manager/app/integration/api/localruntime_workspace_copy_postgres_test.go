@@ -1,0 +1,139 @@
+//go:build linux || darwin
+
+package apitest
+
+import (
+	"crypto/ecdh"
+	"crypto/rand"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	cloudapp "with-cloud-manager/app"
+	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/localruntime"
+	"with-cloud-manager/app/routers"
+	"with-cloud-manager/internal/dbtest"
+)
+
+func TestAcceptanceWorkspaceCopy(t *testing.T) {
+	t.Parallel()
+	db := dbtest.Open(t)
+	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	tokens := seedWorkspaceEditActors(t, db)
+	app, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(app)
+	t.Cleanup(server.Close)
+	send := func(method, path, actor, body string, status int, out any) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+tokens[actor])
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, req)
+		if w.Code != status {
+			t.Fatalf("%s %s as %s: got %d want %d: %s", method, path, actor, w.Code, status, w.Body)
+		}
+		if out != nil {
+			testsupport.DecodeProjectData(t, w, out)
+		}
+		return w.Body.String()
+	}
+	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
+	fixture := prepareWorkspaceEditFixture(t, tokens["agent"])
+	enableWorkspaceFixture(t, fixture.config, "allow_copy")
+	dir := filepath.Dir(fixture.file)
+	conflict := filepath.Join(dir, "existing.html")
+	if err := os.WriteFile(conflict, []byte("original destination"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	watchWorkspaceEditFixture(t, server, fixture.config)
+	var catalog struct {
+		Items []localruntime.WorkspaceSource
+	}
+	for until := time.Now().Add(6 * time.Second); time.Now().Before(until); {
+		send("GET", editWorkspace, "admin", "", 200, &catalog)
+		if len(catalog.Items) == 1 && catalog.Items[0].Copy {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if len(catalog.Items) != 1 || !catalog.Items[0].Copy {
+		t.Fatal("copy capability unavailable")
+	}
+	site := catalog.Items[0]
+	firstID, conflictID := "93af282a-bfa4-4043-91ea-6844e876a6c0", "93af282a-bfa4-4043-91ea-6844e876a6c1"
+	content := fmt.Sprintf("%x", sha256.Sum256([]byte(editBefore)))
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := localruntime.WorkspaceReadInput{ID: "93af282a-bfa4-4043-91ea-6844e876a6c2", Workspace: site.Name,
+		Generation: site.Generation, Action: "digest", Path: "html/index.html", PublicKey: key.PublicKey().Bytes()}
+	digest := awaitWorkspaceRead(t, editWorkspace, read, send)
+	if digest.Status != "ready" || digest.Sealed == nil {
+		t.Fatal("copy-only workspace could not verify the source")
+	}
+	var payload struct {
+		SHA256 string `json:"sha256"`
+	}
+	decryptWorkspaceRead(t, key, read, digest.Sealed, &payload)
+	if payload.SHA256 != content {
+		t.Fatal("copy preflight returned an invalid source digest")
+	}
+	batch := localruntime.WorkspaceCopyBatch{Workspace: site.Name, Generation: site.Generation, Items: []localruntime.WorkspaceCopyItem{
+		{ID: firstID, Source: "html/index.html", Target: "html/copy.html", SHA256: content},
+		{ID: conflictID, Source: "html/index.html", Target: "html/existing.html", SHA256: content},
+	}}
+	post := editWorkspace + "/copy"
+	operationPath := editConnector + "/operations/"
+	var result localruntime.OperationPage
+	send("POST", post, "viewer", workspaceJSON(t, batch), 403, nil)
+	send("POST", post, "admin", workspaceJSON(t, batch), 201, &result)
+	if len(result.Items) != 2 || result.Items[0].Plan.Source != batch.Items[0].Source {
+		t.Fatal("copy batch did not bind the source and destination")
+	}
+	send("POST", post, "admin", workspaceJSON(t, batch), 201, nil)
+	destination := filepath.Join(dir, "copy.html")
+	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("copy appeared before approval: %v", err)
+	}
+	for _, op := range result.Items {
+		path := operationPath + op.ID + "/review"
+		body := workspaceJSON(t, localruntime.OperationReview{Action: "approve", SHA256: op.Plan.SHA256})
+		send("PUT", path, "admin", body, 403, nil)
+		send("PUT", path, "reviewer", body, 200, nil)
+	}
+	for i, want := range []string{"copied", "precondition_failed"} {
+		var read localruntime.Operation
+		for until := time.Now().Add(30 * time.Second); time.Now().Before(until); {
+			send("GET", operationPath+batch.Items[i].ID, "admin", "", 200, &read)
+			if read.Receipt != nil {
+				break
+			}
+			time.Sleep(80 * time.Millisecond)
+		}
+		if read.Receipt == nil || read.Receipt.State != want {
+			t.Fatalf("missing %s receipt: %+v", want, read)
+		}
+	}
+	for path, want := range map[string]string{fixture.file: editBefore, destination: editBefore, conflict: "original destination"} {
+		if raw, err := os.ReadFile(path); err != nil || string(raw) != want {
+			t.Fatalf("unexpected copy result at %s: %q %v", filepath.Base(path), raw, err)
+		}
+	}
+}

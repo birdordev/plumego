@@ -10,13 +10,17 @@ const plan = z.strictObject({
   action: label,
   sha256: hash,
   resource: z.string().min(1).max(512).optional(),
+  source: z.string().min(1).max(512).optional(),
   generation: hash.optional(),
   origin: z.uuid().optional(),
   size: z.number().int().nonnegative().optional(),
   version: label.optional(),
   artifact_sha256: hash,
   baseline_sha256: hash.optional(),
-}).refine(({ kind, resource, generation, baseline_sha256, origin, size }) => {
+}).refine(({ kind, resource, generation, baseline_sha256, origin, size, source }) => {
+  if (kind === 'workspace-copy') return !!resource && !!generation && !!source && source !== resource &&
+    !baseline_sha256 && !origin && size === undefined
+  if (source !== undefined) return false
   if (kind === 'workspace-blob-upload') return !!resource && !!generation && !baseline_sha256 && !origin && (size ?? 0) <= 16 * 1024 * 1024
   if (size !== undefined) return false
   if (kind === 'workspace-text-edit') return !!resource && !!generation && !!baseline_sha256 && !origin
@@ -40,10 +44,14 @@ export type WorkspaceRecycleBatch = {
   workspace: string; generation: string; action: 'trash' | 'restore'; items: WorkspaceRecycleItem[]
 }
 
+export type WorkspaceCopyBatch = {
+  workspace: string; generation: string; items: { id: string; source: string; target: string; sha256: string }[]
+}
+
 export function parsePlan(raw: string): LocalPlan | undefined {
   try {
     const result = input.safeParse(JSON.parse(raw))
-    return result.success && !['workspace-text-edit', 'workspace-recycle', 'workspace-blob-upload'].includes(result.data.plan.kind) ? result.data : undefined
+    return result.success && !['workspace-text-edit', 'workspace-recycle', 'workspace-blob-upload', 'workspace-copy'].includes(result.data.plan.kind) ? result.data : undefined
   } catch {
     return undefined
   }
@@ -55,6 +63,10 @@ export function readOperations(path: string, signal: AbortSignal) {
 
 export function submitWorkspaceRecycle(path: string, payload: WorkspaceRecycleBatch, signal?: AbortSignal) {
   return request(path + '/recycle', { method: 'POST', body: JSON.stringify(payload), signal }, page)
+}
+
+export function submitWorkspaceCopy(path: string, payload: WorkspaceCopyBatch, signal?: AbortSignal) {
+  return request(path + '/copy', { method: 'POST', body: JSON.stringify(payload), signal }, page)
 }
 
 export function submitPlan(path: string, payload: LocalPlan) {

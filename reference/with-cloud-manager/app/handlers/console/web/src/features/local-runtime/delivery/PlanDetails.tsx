@@ -23,7 +23,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('ui.operation'), operationActions[plan.action] ?? plan.action],
     [translate('pod.release_target'), plan.target],
   )
-  if (plan.resource) fields.push([translate('delivery.plan_resource'), plan.resource])
+  if (plan.source) fields.push([translate('workspace_files.copy_source'), plan.source])
+  if (plan.resource) fields.push([plan.source ? translate('workspace_files.copy_target') : translate('delivery.plan_resource'), plan.resource])
   if (plan.generation) fields.push([translate('workspace_files.generation'), <code>{plan.generation}</code>])
   if (plan.kind === 'workspace-blob-upload') fields.push([translate('workspace_files.size'), plan.size ?? 0])
   if (plan.origin && plan.action === 'restore') fields.push([translate('workspace_files.recycle_origin'), <code>{plan.origin}</code>])
