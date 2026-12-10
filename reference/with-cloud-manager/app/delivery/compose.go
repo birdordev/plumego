@@ -258,11 +258,11 @@ func ReadComposeBundle(path string) (ComposeBundle, error) {
 
 	raw, err := readPrivate(filepath.Join(dir, "compose.json"), 512<<10)
 	if err != nil || sum(raw) != b.SHA256 {
-		return b, errors.New("Compose bundle checksum mismatch")
+		return b, errors.New("compose bundle checksum mismatch")
 	}
 	expected, err := composeSpec(b.Application, b.Target)
 	if err != nil || strings.TrimSpace(string(expected)) != strings.TrimSpace(string(raw)) {
-		return b, errors.New("Compose bundle differs from its declared application and target")
+		return b, errors.New("compose bundle differs from its declared application and target")
 	}
 	return b, nil
 }

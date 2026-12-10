@@ -119,6 +119,10 @@ func BackupDatabase(ctx context.Context, profile string) (DatabaseSnapshot, erro
 	if err != nil {
 		return DatabaseSnapshot{}, err
 	}
+	return db.backup(ctx)
+}
+
+func (db siteDatabase) backup(ctx context.Context) (DatabaseSnapshot, error) {
 	base := filepath.Join(db.profile.BackupRoot, db.profile.BackupID)
 	if _, err := os.Lstat(base); !errors.Is(err, os.ErrNotExist) {
 		return DatabaseSnapshot{}, errors.New("snapshot ID is already in use")

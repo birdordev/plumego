@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +31,11 @@ func TestLiveSiteDatabase(t *testing.T) {
 	snap, err := BackupDatabase(ctx, source)
 	if err != nil || snap.Bytes == 0 {
 		t.Fatalf("backup failed: %v", err)
+	}
+	roundTripBackupSchedule(t, ctx, source)
+	report, err := DiagnoseSite(ctx, sourceDB.profile.Bundle, source)
+	if err == nil || report.Database != "ready" || report.Health.Healthy {
+		t.Fatal("read-only diagnostic did not distinguish the absent web service from the ready database")
 	}
 	if _, err := PlanDatabaseRestore(ctx, source); err == nil {
 		t.Fatal("in-place restore accepted")
@@ -69,5 +75,24 @@ func TestLiveSiteDatabase(t *testing.T) {
 	}
 	if ready, dispatched := RestoreDatabase(ctx, target, intent, true, authorize); ready || dispatched {
 		t.Fatal("corrupt snapshot accepted")
+	}
+}
+
+func roundTripBackupSchedule(t *testing.T, ctx context.Context, source string) {
+	t.Helper()
+	config, err := json.Marshal(BackupSchedule{Name: "periodic", DatabaseProfile: source, IntervalMinutes: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "schedule.json")
+	writeGatewayFile(t, path, config)
+	now := time.Now().Truncate(time.Hour)
+	first, err := RunBackupSchedule(ctx, path, now)
+	if err != nil || first.Reused || first.Snapshot.Bytes == 0 {
+		t.Fatalf("scheduled backup failed: %v", err)
+	}
+	second, err := RunBackupSchedule(ctx, path, now.Add(time.Minute))
+	if err != nil || !second.Reused || first.Snapshot != second.Snapshot {
+		t.Fatalf("repeated schedule tick did not reuse the committed backup: %v", err)
 	}
 }

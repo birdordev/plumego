@@ -68,3 +68,22 @@ go run ./cmd/site-delivery kubernetes-install-plan -collector "$connector" -name
 ## 控制台提交、审批和对账
 
 在「本地连接器」打开站点快照，再选择「应用交付」。操作员粘贴站点命令输出的操作请求 JSON，审批人检查目标、版本、操作和计划摘要后处理。管理员可取消未执行的操作，或在租约结束并核对现场后关闭待对账操作。交付页可以查看最新回执，并从同一站点快照进入容器／Pod 监控，查看实际工作负载、日志诊断与告警。
+
+## 静态文件、站点诊断和计划备份
+
+静态网站从专用文件目录生成可重复构建的 OCI 上下文。目录必须包含 `index.html`，最多 4096 个常规文件、总计 64 MiB。打包会拒绝隐藏项和符号链接，运行镜像内的服务以非 root 用户启动并关闭目录浏览。通过站点已有的容器镜像仓库发布并记录摘要，然后使用 `web` 模板、端口 `8080` 和就绪路径 `/readyz` 安装或升级。
+
+```sh
+umask 077
+site-delivery static-pack -source "$site_directory" -base-image "$pinned_python" > "$context_tar"
+docker build --network=none -t "$site_tag" - < "$context_tar"
+site-delivery diagnose -bundle "$bundle" -database "$database_profile"
+```
+
+诊断以只读方式检查回环 HTTP 和可选 PostgreSQL 连通性，分别报告 Web 与数据层结果。应用日志、历史用量与告警通过容器或 Pod 监控查看。站点文件的历史版本按 OCI 摘要回滚，PostgreSQL 数据用独立恢复操作保护。
+
+计划备份配置含 `name`、`database_profile` 和 `interval_minutes`。使用操作系统定时器定期运行 `site-delivery backup-schedule-tick -schedule "$schedule"`。有效间隔为 5 到 10080 分钟，按 UTC 固定间隔生成快照 ID，同一时段重复调用会复查已有快照。站点定时器应串行运行该命令。停机跨越多个时段时只补当前时段；由站点定时器记录退出状态，并在失败后重新运行。异地存储及保留策略仍由站点的备份存储负责。
+
+## 与站点运行环境联动
+
+运行在 Colima Docker 后端或 Lima 虚拟机内的 Compose 应用，使用对应引擎的 socket、引擎 ID 和站点连接器。连接器及 Caddy 应当从应用回环端口可达的同一侧运行。VM 启停沿用[本地连接器的独立审批](../inventory/local-connectors.md)，应用启停使用 Compose 的 `start`／`stop`。Colima 的 containerd 工作负载使用[容器监控](../resources/container-monitor.md)。对运行在 Colima Kubernetes 或其他可访问的私网测试集群中的应用，使用对应集群的 Kubernetes 安装配置。

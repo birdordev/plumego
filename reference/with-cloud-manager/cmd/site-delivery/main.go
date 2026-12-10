@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/app/localruntime"
@@ -27,15 +28,19 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|database-backup|database-restore-plan|kubernetes-install-plan")
+		return errors.New("usage: site-delivery catalog|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|database-backup|database-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick")
 	}
 	out := json.NewEncoder(dst)
+	if args[0] == "static-pack" {
+		return staticPackageCommand(args[1:], dst)
+	}
 	options := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	application := options.String("app", "", "approved application JSON")
 	target := options.String("target", "", "private runtime target JSON")
 	root := options.String("root", "", "private versioned bundle directory")
 	bundlePath := options.String("bundle", "", "approved bundle.json")
 	action := options.String("action", "install", "install, start, stop, recreate or rollback")
+	schedule := options.String("schedule", "", "private site backup schedule")
 	collector := options.String("collector", "", "private local collector configuration")
 	name := options.String("name", "", "catalog application name")
 	version := options.String("version", "", "catalog version")
@@ -51,6 +56,17 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	switch args[0] {
 	case "catalog":
 		return out.Encode(delivery.Catalog())
+	case "diagnose":
+		probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		report, err := delivery.DiagnoseSite(probeCtx, *bundlePath, *database)
+		return errors.Join(out.Encode(report), err)
+	case "backup-schedule-tick":
+		snapshot, err := delivery.RunBackupSchedule(ctx, *schedule, time.Now())
+		if err != nil {
+			return err
+		}
+		return out.Encode(snapshot)
 	case "kubernetes-install-plan":
 		if *id == "" {
 			return errors.New("operation ID required")
