@@ -30,6 +30,8 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
 export const operationActions: Readonly<Record<string, string | undefined>> = {
   install: translate('delivery.install'),
   apply: translate('delivery.apply'),
+  adopt: translate('delivery.gateway_adopt'),
+  retire: translate('delivery.gateway_retire'),
   publish: translate('delivery.publish'),
   edit: translate('workspace_files.edit'),
   trash: translate('workspace_files.recycle_action'),
@@ -53,6 +55,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   running: translate('ui.running'),
   restored: translate('ui.restored'),
   rolled_back: translate('delivery.project_release_reverted'),
+  retired: translate('delivery.gateway_retired'),
   stopped: translate('ui.local_stopped'),
   absent: translate('delivery.absent'),
   precondition_failed: translate('delivery.precondition_failed'),

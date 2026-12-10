@@ -19,12 +19,14 @@ import (
 )
 
 type GatewayProfile struct {
-	Name        string        `json:"name"`
-	Version     string        `json:"version"`
-	AdminSocket string        `json:"admin_socket"`
-	TLSPort     int           `json:"tls_port"`
-	RootCA      string        `json:"root_ca,omitempty"`
-	Sites       []SiteBinding `json:"sites"`
+	Name          string        `json:"name"`
+	Version       string        `json:"version"`
+	AdminSocket   string        `json:"admin_socket"`
+	TLSPort       int           `json:"tls_port"`
+	RootCA        string        `json:"root_ca,omitempty"`
+	Sites         []SiteBinding `json:"sites"`
+	Lifecycle     string        `json:"lifecycle,omitempty"`
+	RetireDomains []string      `json:"retire_domains,omitempty"`
 }
 
 type SiteBinding struct {
@@ -35,6 +37,7 @@ type SiteBinding struct {
 type GatewayIntent struct {
 	Name           string
 	Version        string
+	Lifecycle      string
 	ArtifactSHA256 string
 	BaselineSHA256 string
 	SHA256         string
@@ -65,7 +68,7 @@ type gatewayRoute struct {
 func (p GatewayProfile) validate() error {
 	if !namePattern.MatchString(p.Name) || !versionPattern.MatchString(p.Version) || !safeAbsolute(p.AdminSocket) ||
 		p.TLSPort < 1 || p.TLSPort > 65535 || p.Sites == nil || len(p.Sites) > 24 ||
-		(p.RootCA != "" && !safeAbsolute(p.RootCA)) {
+		(p.RootCA != "" && !safeAbsolute(p.RootCA)) || !p.validLifecycle() {
 		return errors.New("invalid gateway profile")
 	}
 	return nil
@@ -115,6 +118,7 @@ func LoadGateway(path string) (*Gateway, error) {
 		g.caHash = sum(pem)
 	}
 	sort.Slice(p.Sites, func(i, j int) bool { return p.Sites[i].Domain < p.Sites[j].Domain })
+	sort.Strings(p.RetireDomains)
 	routes := make([]gatewayRoute, 0, len(p.Sites))
 	seen := map[string]bool{}
 	for _, site := range p.Sites {
@@ -161,15 +165,21 @@ func (g *Gateway) fingerprint(baseline string) GatewayIntent {
 	for _, site := range g.sites {
 		values = append(values, site.domain, site.bundle.SHA256, site.bundle.Application.HealthPath)
 	}
+	if g.profile.Lifecycle != "" {
+		values = append(values, g.profile.Lifecycle, strings.Join(g.profile.RetireDomains, ","))
+	}
 	artifact := sum([]byte(strings.Join(values, "\x00")))
-	return GatewayIntent{Name: g.profile.Name, Version: g.profile.Version, ArtifactSHA256: artifact,
+	return GatewayIntent{Name: g.profile.Name, Version: g.profile.Version, Lifecycle: g.profile.Lifecycle, ArtifactSHA256: artifact,
 		BaselineSHA256: baseline, SHA256: sum([]byte("site-gateway\x00" + artifact + "\x00" + baseline))}
 }
 
 func (g *Gateway) Plan(ctx context.Context) (GatewayIntent, error) {
-	_, etag, err := g.current(ctx)
+	current, etag, err := g.current(ctx)
 	if err != nil {
 		return GatewayIntent{}, err
+	}
+	if !g.allowsLifecycle(current) {
+		return GatewayIntent{}, errors.New("gateway lifecycle request would change an unrelated route")
 	}
 	return g.fingerprint(sum([]byte(etag))), nil
 }
@@ -186,7 +196,7 @@ func (g *Gateway) Execute(ctx context.Context, approved GatewayIntent, execute b
 		ready := g.tlsReady(ctx)
 		return ready, execute && !ready
 	}
-	if !execute || sum([]byte(etag)) != approved.BaselineSHA256 {
+	if !execute || sum([]byte(etag)) != approved.BaselineSHA256 || !g.allowsLifecycle(current) {
 		return false, false
 	}
 	for _, site := range g.sites {
@@ -221,7 +231,7 @@ func (g *Gateway) current(ctx context.Context) ([]byte, string, error) {
 		return nil, "", errors.New("unexpected gateway route collection")
 	}
 	for _, route := range routes {
-		if !strings.HasPrefix(route.ID, g.routePrefix()) {
+		if !strings.HasPrefix(route.ID, g.routePrefix()) && g.profile.Lifecycle != "adopt" {
 			return nil, "", errors.New("gateway includes unmanaged routes")
 		}
 	}

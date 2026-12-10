@@ -111,6 +111,82 @@ func TestLiveCaddyGateway(t *testing.T) {
 	if ready, dispatched := gateway.Execute(ctx, plan, false, nil); !ready || dispatched {
 		t.Fatal("native read-only reconciliation failed")
 	}
+	assertLiveGatewayLifecycle(t, ctx, gateway, profilePath)
+}
+
+func assertLiveGatewayLifecycle(t *testing.T, ctx context.Context, gateway *Gateway, profilePath string) {
+	t.Helper()
+	current, tag, err := gateway.current(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var routes []gatewayRoute
+	if err := json.Unmarshal(current, &routes); err != nil || len(routes) != 1 {
+		t.Fatalf("cannot read prepared route: %v", err)
+	}
+	domain := routes[0].host()
+	routes[0].ID = "existing-manual-site"
+	unmanaged, err := json.Marshal(routes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := gateway.request(ctx, http.MethodPatch, tag, unmanaged); err != nil {
+		t.Fatal(err)
+	}
+	var p GatewayProfile
+	if err := DecodeFile(profilePath, &p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gateway.Plan(ctx); err == nil {
+		t.Fatal("regular plan accepted an unmanaged route")
+	}
+	p.Version, p.Lifecycle = "v2", "adopt"
+	fixtureJSON(t, profilePath, p)
+	adopt, err := LoadGateway(profilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := adopt.Plan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, dispatched := adopt.Execute(ctx, plan, true, nil); ok || dispatched {
+		t.Fatal("gateway adoption ignored authorization")
+	}
+	if ok, dispatched := adopt.Execute(ctx, plan, true, func(context.Context) error { return nil }); !ok || !dispatched {
+		t.Fatal("cannot adopt an unchanged native route")
+	}
+	p.Version, p.Lifecycle = "v3", "retire"
+	p.Sites = []SiteBinding{}
+	p.RetireDomains = []string{"other.example.test"}
+	fixtureJSON(t, profilePath, p)
+	invalid, err := LoadGateway(profilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := invalid.Plan(ctx); err == nil {
+		t.Fatal("retirement would have affected another site")
+	}
+	p.RetireDomains = []string{domain}
+	fixtureJSON(t, profilePath, p)
+	retire, err := LoadGateway(profilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err = retire.Plan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, dispatched := retire.Execute(ctx, plan, true, func(context.Context) error { return nil }); !ok || !dispatched {
+		t.Fatal("cannot retire the approved native route")
+	}
+	if ok, dispatched := retire.Execute(ctx, plan, false, nil); !ok || dispatched {
+		t.Fatal("cannot reconcile native retirement")
+	}
+	active, _, err := retire.current(ctx)
+	if err != nil || string(active) != "[]" {
+		t.Fatalf("site route was not removed: %s %v", active, err)
+	}
 }
 
 func encodeTestCert(server *httptest.Server) ([]byte, []byte, error) {

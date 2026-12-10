@@ -28,8 +28,12 @@ func gatewayCommand(ctx context.Context, command, profile, id string, out *json.
 	if err != nil {
 		return err
 	}
+	action := plan.Lifecycle
+	if action == "" {
+		action = "apply"
+	}
 	return out.Encode(localruntime.OperationInput{ID: id, Plan: localruntime.OperationPlan{
-		Kind: "site-gateway", Target: plan.Name, Action: "apply", Version: plan.Version, SHA256: plan.SHA256,
+		Kind: "site-gateway", Target: plan.Name, Action: action, Version: plan.Version, SHA256: plan.SHA256,
 		ArtifactSHA256: plan.ArtifactSHA256, BaselineSHA256: plan.BaselineSHA256,
 	}})
 }

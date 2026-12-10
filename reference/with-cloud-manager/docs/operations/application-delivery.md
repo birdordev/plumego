@@ -65,6 +65,12 @@ go run ./cmd/site-delivery gateway-plan -gateway "$gateway" -id "$operation"
 
 将站点配置加入连接器的 `gateway_profiles`，再提交 `gateway-plan` 输出的操作请求审批。连接器核对已批准的路由版本、应用探针和 Caddy 的条件更新标记。若其他人先更改了路由，需重新生成计划。TLS 尚未就绪或写入后的响应丢失时，通过只读对账检查实际路由和 HTTPS；对账不会再次写入。撤销单个站点时提交一个去掉对应域名的新版本，`sites: []` 会清空该专用 server 内由平台管理的路由。
 
+### 现有 Caddy 站点接管与路由退役
+
+接管时新建网关版本，设置 `"lifecycle": "adopt"`，在 `sites` 中绑定现有域名和对应发布制品。执行前核对域名匹配、代理配置和上游地址。路由与平台生成配置一致时，连接器只将原有路由标识换成平台管理标识，并读回 HTTPS 探针。
+
+退役时新建网关版本，设置 `"lifecycle": "retire"` 和 `retire_domains`，并在 `sites` 中列出继续服务的路由。计划检查退役域名确实存在，且其他路由配置逐条保持一致。两种操作均通过 `gateway-plan` 提交审批；退役回执记录域名入口撤销，应用数据和备份仍可用于恢复。
+
 ## PostgreSQL 应用备份和恢复
 
 `web-postgres` 可从指定 Docker 引擎及 Compose 项目备份逻辑数据。站点数据库配置包含 `name`、`version`、`bundle`、`docker_binary`、`backup_root` 和 `backup_id`。备份目录使用私有 POSIX 权限。每次备份使用新的 ID，SQL 文件独立于应用和数据库容器，元数据记录大小与 SHA-256。备份包含业务数据，站点负责复制到加密的站外存储、保留周期和恢复演练。

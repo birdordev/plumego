@@ -123,7 +123,8 @@ func (p OperationPlan) valid() bool {
 	case "site-postgres-restore", "site-mysql-restore", "site-postgres-stream-restore":
 		return p.Action == "restore" && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
 	case "site-gateway":
-		return p.Action == "apply" && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
+		return (p.Action == "apply" || p.Action == "adopt" || p.Action == "retire") &&
+			validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
 	case "kubernetes-release":
 		return validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version) &&
 			(p.Action == "deploy" || p.Action == "rollback")
@@ -158,6 +159,9 @@ func (p OperationPlan) matchesState(state string) bool {
 	}
 	if p.Kind == "site-content" {
 		return state == "published"
+	}
+	if p.Kind == "site-gateway" && p.Action == "retire" {
+		return state == "retired"
 	}
 	if p.Kind == "site-postgres-restore" || p.Kind == "site-mysql-restore" || p.Kind == "site-postgres-stream-restore" {
 		return state == "restored"

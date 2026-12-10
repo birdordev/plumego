@@ -74,5 +74,8 @@
   "delivery.upgrade": "升級",
   "delivery.write_authorized_at": "寫入獲准時間",
   "delivery.project_release": "專案發佈",
-  "delivery.project_release_reverted": "發佈失敗，已還原上一版本"
+  "delivery.project_release_reverted": "發佈失敗，已還原上一版本",
+  "delivery.gateway_adopt": "接管站點路由",
+  "delivery.gateway_retire": "退役站點路由",
+  "delivery.gateway_retired": "站點路由已退役"
 }
