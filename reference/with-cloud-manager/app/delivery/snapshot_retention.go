@@ -62,6 +62,10 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 	if err != nil {
 		return SnapshotRetentionPlan{}, err
 	}
+	recoveryArtifacts, err := r.protectedRecoveryArtifacts(ctx)
+	if err != nil {
+		return SnapshotRetentionPlan{}, err
+	}
 	plan := SnapshotRetentionPlan{Repository: r.path, Policy: *r.policy,
 		Cutoff: now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -r.policy.RetainDays),
 		Remove: []SnapshotRetentionEntry{}, Protected: []SnapshotRetentionEntry{},
@@ -95,7 +99,7 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 		}
 		m := item.manifest
 		scope := restorePointScope{m.Engine, m.EngineID, m.Source, m.Database, m.Image}
-		if !m.CreatedAt.Before(plan.Cutoff) || kept[scope] < r.policy.RetainLast {
+		if !m.CreatedAt.Before(plan.Cutoff) || kept[scope] < r.policy.RetainLast || recoveryArtifacts[m.ID] {
 			plan.Protected = append(plan.Protected, item.entry)
 			// 未来时间的制品继续保留，但不可取代已知的恢复点。
 			if !m.CreatedAt.After(now) {

@@ -1,0 +1,185 @@
+package delivery
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"strings"
+)
+
+const recoveryPointDirectory = ".site-recovery-points"
+const retiredRecoveryPointPrefix = ".retired-"
+
+func openRecoveryRepository(ctx context.Context, path string) (*snapshotRepository, error) {
+	if !snapshotRepositoryLockSupported {
+		return nil, errors.ErrUnsupported
+	}
+	return openSnapshotRepository(ctx, path)
+}
+
+func (r *snapshotRepository) verifiedRecoveryArtifact(ctx context.Context, id string) (RecoveryArtifact, error) {
+	entry, ok := r.retentionCandidate(id)
+	if !ok || entry.legacy || !r.verifyRetentionCandidate(ctx, entry) {
+		return RecoveryArtifact{}, errSiteRecoveryPoint
+	}
+	return RecoveryArtifact{Manifest: entry.manifest, ManifestSHA256: entry.entry.ManifestSHA256}, nil
+}
+
+func (r *snapshotRepository) recoveryPointRoot(create bool) (*os.Root, error) {
+	if create {
+		if err := r.root.Mkdir(recoveryPointDirectory, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+	}
+	if _, err := r.root.Lstat(recoveryPointDirectory); err != nil {
+		return nil, err
+	}
+	return openFileDestination(r.root, recoveryPointDirectory+"/point.json")
+}
+
+func (r *snapshotRepository) recordRecoveryPoint(ctx context.Context, point SiteRecoveryPoint) (SiteRecoveryReceipt, error) {
+	root, err := r.recoveryPointRoot(true)
+	if err != nil {
+		return SiteRecoveryReceipt{}, err
+	}
+	defer func() { _ = root.Close() }()
+	name := point.ID + ".json"
+	if _, err := root.Lstat(retiredRecoveryPointPrefix + name); !errors.Is(err, os.ErrNotExist) {
+		return SiteRecoveryReceipt{}, errSnapshotExists
+	}
+	body, err := json.Marshal(point)
+	if err != nil {
+		return SiteRecoveryReceipt{}, err
+	}
+	fingerprint := sum(body)
+	if err := ctx.Err(); err != nil {
+		return SiteRecoveryReceipt{}, err
+	}
+	if err := publishSiteContent(root, name, body); err != nil {
+		existing, readErr := readSiteDestination(root, name)
+		if readErr != nil || sum(existing) != fingerprint {
+			return SiteRecoveryReceipt{}, errors.Join(errSnapshotExists, err)
+		}
+	}
+	if err := errors.Join(syncWorkspaceFolder(root), syncWorkspaceFolder(r.root)); err != nil {
+		return SiteRecoveryReceipt{}, err
+	}
+	return SiteRecoveryReceipt{Point: point, SHA256: fingerprint}, nil
+}
+
+func readRecoveryPoint(root *os.Root, name, id string) (SiteRecoveryReceipt, error) {
+	body, err := readSiteDestination(root, name)
+	var point SiteRecoveryPoint
+	if err != nil || decodeSiteJSON(body, &point) != nil || point.ID != id || !point.valid() {
+		return SiteRecoveryReceipt{}, errSiteRecoveryPoint
+	}
+	return SiteRecoveryReceipt{Point: point, SHA256: sum(body)}, nil
+}
+
+func VerifySiteRecoveryPoint(ctx context.Context, repository, id, fingerprint string) (SiteRecoveryReceipt, error) {
+	if !namePattern.MatchString(id) || !hexDigestPattern.MatchString(fingerprint) {
+		return SiteRecoveryReceipt{}, errSiteRecoveryPoint
+	}
+	repo, err := openRecoveryRepository(ctx, repository)
+	if err != nil {
+		return SiteRecoveryReceipt{}, err
+	}
+	defer repo.close()
+	root, err := repo.recoveryPointRoot(false)
+	if err != nil {
+		return SiteRecoveryReceipt{}, err
+	}
+	defer func() { _ = root.Close() }()
+	receipt, err := readRecoveryPoint(root, id+".json", id)
+	if err != nil || receipt.SHA256 != fingerprint {
+		return SiteRecoveryReceipt{}, errSiteRecoveryPoint
+	}
+	for _, expected := range []RecoveryArtifact{receipt.Point.Files, receipt.Point.Database} {
+		current, err := repo.verifiedRecoveryArtifact(ctx, expected.Manifest.ID)
+		if err != nil || current.ManifestSHA256 != expected.ManifestSHA256 ||
+			current.Manifest.SHA256 != expected.Manifest.SHA256 {
+			return SiteRecoveryReceipt{}, errSiteRecoveryPoint
+		}
+	}
+	return receipt, nil
+}
+
+func RetireSiteRecoveryPoint(ctx context.Context, repository, id, fingerprint string) (SiteRecoveryReceipt, error) {
+	if !namePattern.MatchString(id) || !hexDigestPattern.MatchString(fingerprint) {
+		return SiteRecoveryReceipt{}, errSiteRecoveryPoint
+	}
+	repo, err := openRecoveryRepository(ctx, repository)
+	if err != nil {
+		return SiteRecoveryReceipt{}, err
+	}
+	defer repo.close()
+	root, err := repo.recoveryPointRoot(false)
+	if err != nil {
+		return SiteRecoveryReceipt{}, err
+	}
+	defer func() { _ = root.Close() }()
+	active := id + ".json"
+	retired := retiredRecoveryPointPrefix + active
+	if _, err := root.Lstat(retired); err == nil {
+		receipt, err := readRecoveryPoint(root, retired, id)
+		if err != nil || receipt.SHA256 != fingerprint {
+			return SiteRecoveryReceipt{}, errSiteRecoveryPoint
+		}
+		return receipt, syncWorkspaceFolder(root)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return SiteRecoveryReceipt{}, err
+	}
+	receipt, err := readRecoveryPoint(root, active, id)
+	if err != nil || receipt.SHA256 != fingerprint {
+		return SiteRecoveryReceipt{}, errSiteRecoveryPoint
+	}
+	if err := ctx.Err(); err != nil {
+		return SiteRecoveryReceipt{}, err
+	}
+	if err := root.Rename(active, retired); err != nil {
+		return SiteRecoveryReceipt{}, err
+	}
+	return receipt, syncWorkspaceFolder(root)
+}
+
+func (r *snapshotRepository) protectedRecoveryArtifacts(ctx context.Context) (map[string]bool, error) {
+	root, err := r.recoveryPointRoot(false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	file, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	entries, err := file.ReadDir(-1)
+	if err != nil {
+		return nil, err
+	}
+	pinned := make(map[string]bool)
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		id, suffix := strings.CutSuffix(name, ".json")
+		if !suffix || !namePattern.MatchString(id) {
+			return nil, errSiteRecoveryPoint
+		}
+		receipt, err := readRecoveryPoint(root, name, id)
+		if err != nil {
+			return nil, err
+		}
+		pinned[receipt.Point.Files.Manifest.ID] = true
+		pinned[receipt.Point.Database.Manifest.ID] = true
+	}
+	return pinned, nil
+}

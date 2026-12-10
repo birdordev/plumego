@@ -82,6 +82,32 @@ site-delivery website-backup -website-backup-profile "$files_profile"
 site-delivery website-restore -website-backup-profile "$files_profile" -destination "$new_site_root"
 ```
 
+### 站点联合恢复点
+
+在业务停写窗口内，把 `website-backup` 和 `mysql-backup` 或 `postgres-stream-backup` 的制品放到同一个私有仓库。站点文件备份配置的名称应与 Compose 应用名称一致。登记时校验两个制品的完整性、站点和数据库身份、窗口时间以及 Compose 版本。恢复点保留应用配置和凭据引用，凭据内容继续由站点单独管理。
+
+私有恢复点配置示例如下。
+
+```json
+{
+  "id": "before-release",
+  "repository": "/absolute/private/repository",
+  "bundle": "/absolute/private/bundles/website--v1/bundle.json",
+  "files_backup_id": "files-before-release",
+  "database_backup_id": "database-before-release",
+  "window_start": "2026-01-01T03:00:00Z",
+  "window_end": "2026-01-01T03:05:00Z"
+}
+```
+
+```sh
+site-delivery site-recovery-point-record -site-recovery-profile "$recovery_profile"
+site-delivery site-recovery-point-verify -repository "$repository" -id "$point" -manifest-sha256 "$digest"
+site-delivery site-recovery-point-retire -repository "$repository" -id "$point" -manifest-sha256 "$digest"
+```
+
+登记返回恢复点摘要。源配置目录迁走后，仍可用摘要复核两份制品并取回已登记的应用配置。使用 `website-restore` 恢复到新目录，并沿用对应的数据库审批恢复流程恢复到隔离空库。联合清单核对了制品属于声明的窗口，实际停写和业务读回由站点验收。活跃恢复点引用的制品受仓库保留策略保护。退役会归档清单并解除此保护，制品回收继续走原有的保留预览和执行流程。
+
 ## Redis 和 Valkey 的 RDB 快照
 
 `cache-backup` 对绑定到固定镜像摘要的 Docker 容器执行 RDB 全量快照。只读核对引擎 ID、容器 ID、进程启动时间、数据库类型和 standalone 主节点角色。私有 profile 包含 `name`、`engine`（`redis` 或 `valkey`）、`engine_id`、`engine_socket`、`docker_binary`、`container_id`、`image`、`repository` 和 `backup_id`。备份客户端连接容器回环端口 `6379`。认证可填写容器内预挂载的密码 `auth_file` 及可选 ACL `username`，该用户须有读取 `INFO` 和发起同步的权限。全量同步会增加源实例负载，应安排备份窗口。
