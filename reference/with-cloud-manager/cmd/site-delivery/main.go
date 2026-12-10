@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|cache-backup|cache-stage-restore|clickhouse-backup|clickhouse-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|project-prepare|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|website-backup|website-restore|snapshot-upload|snapshot-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|cache-backup|cache-stage-restore|clickhouse-backup|clickhouse-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|project-prepare|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|website-backup|website-restore|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -79,7 +79,7 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	switch args[0] {
 	case "catalog":
 		return out.Encode(delivery.Catalog())
-	case "snapshot-upload", "snapshot-fetch":
+	case "snapshot-upload", "snapshot-fetch", "snapshot-discard-fetch":
 		return snapshotTransferCommand(ctx, args[0], *snapshotTransfer, *manifestSHA, out)
 	case "snapshot-repository-status", "snapshot-retention-plan", "snapshot-retention-apply":
 		return snapshotRepositoryCommand(ctx, args[0], *repository, *retentionSHA, out)

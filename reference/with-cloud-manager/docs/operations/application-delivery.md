@@ -111,6 +111,10 @@ site-delivery snapshot-upload -snapshot-transfer "$transfer"
 site-delivery snapshot-fetch -snapshot-transfer "$recovery_transfer" -manifest-sha256 "$digest"
 ```
 
+Linux 和 macOS 使用仓库内的私有暂存目录保存已下载的字节。中断后用相同备份 ID 和 `manifest_sha256` 重新运行 `snapshot-fetch`，从现有位置继续读取。完整核对长度和 SHA-256 后才发布到恢复目录，回执的 `resumed_bytes` 记录复用的下载长度。若已发布同一份校验通过的制品，重复请求返回原有结果。要释放弃用的部分下载，可用 `snapshot-discard-fetch` 和同一份传输配置、清单摘要清理。已发布的快照不受影响。
+
+上传重试会核验并复用已写到远端的有效载荷，再发布清单。传输配置可设置 `bandwidth_bytes_per_second`，为 rclone 每次传输指定速率上限，省略或设为零使用默认速度。[rclone 速率单位](https://rclone.org/docs/#bwlimit-bwtimetable)
+
 `protection-tick` 每日计划包含 `name`、IANA `timezone`、`at`（24 小时制 `HH:MM`）、`missed`（`latest` 或 `skip`）、`source`（`website-files`、`mysql`、`postgresql`、`clickhouse`、`redis` 或 `valkey`）和 `source_profile`。配置 `transfer_profile` 可在本地制品完成后加密上传。由站点定时器每五分钟串行触发，`skip` 只在计划时间后五分钟内运行，`latest` 可补最近一次计划。每天生成一个稳定的快照 ID，重复执行复用同日制品和已经确认的远端回执。
 
 ```sh

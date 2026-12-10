@@ -22,6 +22,12 @@ func websiteBackupCommand(ctx context.Context, command, profile, destination str
 }
 
 func snapshotTransferCommand(ctx context.Context, command, profile, manifestSHA string, output *json.Encoder) error {
+	if command == "snapshot-discard-fetch" {
+		if err := delivery.DiscardSnapshotFetch(ctx, profile, manifestSHA); err != nil {
+			return err
+		}
+		return output.Encode(map[string]string{"state": "discarded"})
+	}
 	var receipt delivery.SnapshotTransferReceipt
 	var err error
 	if command == "snapshot-upload" {

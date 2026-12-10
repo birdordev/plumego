@@ -8,21 +8,22 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
 type SnapshotTransfer struct {
-	Repository string `json:"repository"`
-	BackupID   string `json:"backup_id"`
-	Rclone     string `json:"rclone"`
-	Config     string `json:"config"`
-	Remote     string `json:"remote"`
-	Backend    string `json:"backend"`
-	Prefix     string `json:"prefix"`
+	Repository              string `json:"repository"`
+	BackupID                string `json:"backup_id"`
+	Rclone                  string `json:"rclone"`
+	Config                  string `json:"config"`
+	Remote                  string `json:"remote"`
+	Backend                 string `json:"backend"`
+	Prefix                  string `json:"prefix"`
+	BandwidthBytesPerSecond int64  `json:"bandwidth_bytes_per_second,omitempty"`
 }
 
 type SnapshotTransferReceipt struct {
@@ -30,6 +31,7 @@ type SnapshotTransferReceipt struct {
 	ManifestSHA256 string `json:"manifest_sha256"`
 	Bytes          int64  `json:"bytes"`
 	Backend        string `json:"backend"`
+	ResumedBytes   int64  `json:"resumed_bytes,omitempty"`
 }
 
 var errSnapshotTransfer = errors.New("cannot verify the encrypted snapshot transfer")
@@ -40,7 +42,8 @@ func loadTransfer(ctx context.Context, file string) (SnapshotTransfer, error) {
 		return transfer, err
 	}
 	if privateDirectory(transfer.Repository) != nil || !namePattern.MatchString(transfer.BackupID) ||
-		!safeAbsolute(transfer.Rclone) || !namePattern.MatchString(transfer.Remote) || !transfer.validPrefix() {
+		!safeAbsolute(transfer.Rclone) || !namePattern.MatchString(transfer.Remote) || !transfer.validPrefix() ||
+		transfer.BandwidthBytesPerSecond < 0 || transfer.BandwidthBytesPerSecond > 1<<40 {
 		return SnapshotTransfer{}, errSnapshotTransfer
 	}
 	switch transfer.Backend {
@@ -77,7 +80,11 @@ func (t SnapshotTransfer) validPrefix() bool {
 }
 
 func (t SnapshotTransfer) run(ctx context.Context, args ...string) *exec.Cmd {
-	command := exec.CommandContext(ctx, t.Rclone, append([]string{"--config", t.Config, "--log-level", "ERROR", "--retries", "2"}, args...)...)
+	flags := []string{"--config", t.Config, "--log-level", "ERROR", "--retries", "2"}
+	if t.BandwidthBytesPerSecond != 0 {
+		flags = append(flags, "--bwlimit", strconv.FormatInt(t.BandwidthBytesPerSecond, 10)+"B")
+	}
+	command := exec.CommandContext(ctx, t.Rclone, append(flags, args...)...)
 	command.Env = []string{"LANG=C", "PATH=/usr/bin:/bin", "HOME=" + filepath.Dir(t.Config)}
 	return command
 }
@@ -135,14 +142,21 @@ func (t SnapshotTransfer) uploadLocked(ctx context.Context) (SnapshotTransferRec
 		return SnapshotTransferReceipt{}, errSnapshotTransfer
 	}
 	checksum := sum(manifest)
-	for _, filename := range []string{"payload", "manifest.json"} {
-		dst := t.remotePath(checksum, filename)
-		if err := t.run(ctx, "--immutable", "copyto", filepath.Join(local, filename), dst).Run(); err != nil {
+	remotePayload := t.remotePath(checksum, "payload")
+	// 已验证的远端载荷可直接复用，丢失清单发布响应不需要重复上传。
+	if err := t.verifyRemote(ctx, remotePayload, meta); err != nil {
+		if ctx.Err() != nil {
+			return SnapshotTransferReceipt{}, ctx.Err()
+		}
+		if err := t.run(ctx, "--immutable", "copyto", filepath.Join(local, "payload"), remotePayload).Run(); err != nil {
 			return SnapshotTransferReceipt{}, errSnapshotTransfer
 		}
-		if filename == "payload" && t.verifyRemote(ctx, dst, meta) != nil {
-			return SnapshotTransferReceipt{}, errSnapshotTransfer
+		if err := t.verifyRemote(ctx, remotePayload, meta); err != nil {
+			return SnapshotTransferReceipt{}, err
 		}
+	}
+	if err := t.run(ctx, "--immutable", "copyto", filepath.Join(local, "manifest.json"), t.remotePath(checksum, "manifest.json")).Run(); err != nil {
+		return SnapshotTransferReceipt{}, errSnapshotTransfer
 	}
 	remote, err := t.smallOutput(ctx, 64<<10, "cat", t.remotePath(checksum, "manifest.json"))
 	if err != nil || !bytes.Equal(remote, manifest) {
@@ -153,77 +167,46 @@ func (t SnapshotTransfer) uploadLocked(ctx context.Context) (SnapshotTransferRec
 
 func (t SnapshotTransfer) verifyRemote(ctx context.Context, remote string, meta SnapshotManifest) error {
 	hash := sha256.New()
-	bytesRead, err := t.streamSnapshot(ctx, remote, meta, hash)
+	bytesRead, err := t.streamSnapshot(ctx, remote, meta, 0, hash)
 	if err != nil || bytesRead != meta.Bytes || hex.EncodeToString(hash.Sum(nil)) != meta.SHA256 {
 		return errSnapshotTransfer
 	}
 	return nil
 }
 
-func (t SnapshotTransfer) streamSnapshot(ctx context.Context, remote string, meta SnapshotManifest, dst io.Writer) (int64, error) {
-	cmd := t.run(ctx, "cat", remote)
+var errSnapshotRange = errors.New("remote snapshot returned unexpected data outside the requested range")
+
+func (t SnapshotTransfer) streamSnapshot(ctx context.Context, remote string, meta SnapshotManifest, offset int64, dst io.Writer) (int64, error) {
+	remaining := meta.Bytes - offset
+	args := []string{"cat", remote}
+	if offset > 0 {
+		args = append(args, "--offset", strconv.FormatInt(offset, 10))
+	}
+	cmd := t.run(ctx, args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
 		return 0, errSnapshotTransfer
 	}
-	n, copyErr := io.Copy(dst, io.LimitReader(stdout, meta.Bytes+1))
-	if copyErr != nil || n != meta.Bytes {
+	n, copyErr := io.Copy(dst, io.LimitReader(stdout, remaining))
+	var rangeErr error
+	if copyErr == nil && n == remaining {
+		var extra [1]byte
+		if _, err := io.ReadFull(stdout, extra[:]); err != io.EOF {
+			rangeErr = errSnapshotRange
+		}
+	}
+	if copyErr != nil || n != remaining || rangeErr != nil {
 		_ = cmd.Process.Kill()
 	}
-	if cmd.Wait() != nil || copyErr != nil || n != meta.Bytes {
+	waitErr := cmd.Wait()
+	if ctx.Err() != nil {
+		return n, ctx.Err()
+	}
+	if rangeErr != nil {
+		return n, rangeErr
+	}
+	if waitErr != nil || copyErr != nil || n != remaining {
 		return n, errSnapshotTransfer
 	}
 	return n, nil
-}
-
-func FetchSnapshot(ctx context.Context, profile, checksum string) (SnapshotTransferReceipt, error) {
-	if !hexDigestPattern.MatchString(checksum) {
-		return SnapshotTransferReceipt{}, errSnapshotTransfer
-	}
-	t, err := loadTransfer(ctx, profile)
-	if err != nil {
-		return SnapshotTransferReceipt{}, err
-	}
-	manifest, err := t.smallOutput(ctx, 64<<10, "cat", t.remotePath(checksum, "manifest.json"))
-	var meta SnapshotManifest
-	if err != nil || sum(manifest) != checksum || json.Unmarshal(manifest, &meta) != nil || meta.ID != t.BackupID ||
-		meta.Version != 1 || meta.Bytes <= 0 || meta.Bytes > maxSnapshotBytes || !hexDigestPattern.MatchString(meta.SHA256) || meta.CreatedAt.IsZero() {
-		return SnapshotTransferReceipt{}, errSnapshotTransfer
-	}
-	repo, err := openSnapshotRepository(ctx, t.Repository)
-	if err != nil {
-		return SnapshotTransferReceipt{}, err
-	}
-	defer repo.close()
-	limit, err := repo.reserve(ctx, t.BackupID, "")
-	if err != nil {
-		return SnapshotTransferReceipt{}, err
-	}
-	if meta.Bytes > limit {
-		return SnapshotTransferReceipt{}, errSnapshotQuota
-	}
-	stage, err := os.MkdirTemp(t.Repository, ".snapshot-fetch-")
-	if err != nil {
-		return SnapshotTransferReceipt{}, err
-	}
-	defer func() { _ = os.RemoveAll(stage) }()
-	file, err := os.OpenFile(filepath.Join(stage, "payload"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return SnapshotTransferReceipt{}, err
-	}
-	hash := sha256.New()
-	_, fetchErr := t.streamSnapshot(ctx, t.remotePath(checksum, "payload"), meta, io.MultiWriter(file, hash))
-	if err := errors.Join(fetchErr, file.Sync(), file.Close()); err != nil {
-		return SnapshotTransferReceipt{}, err
-	}
-	if hex.EncodeToString(hash.Sum(nil)) != meta.SHA256 {
-		return SnapshotTransferReceipt{}, errSnapshotTransfer
-	}
-	if err := writeBundleFile(filepath.Join(stage, "manifest.json"), manifest); err != nil {
-		return SnapshotTransferReceipt{}, err
-	}
-	if err := repo.publish(ctx, filepath.Base(stage), t.BackupID); err != nil {
-		return SnapshotTransferReceipt{}, err
-	}
-	return SnapshotTransferReceipt{ID: meta.ID, ManifestSHA256: checksum, Bytes: meta.Bytes, Backend: t.Backend}, nil
 }
