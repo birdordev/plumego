@@ -339,6 +339,7 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 	assertHostMetricHistory(t, target, details, send)
 	assertHostServiceRollup(t, db, target, send)
 	assertWebsiteTraffic(t, target, send)
+	assertWebsiteTrafficRules(t, db, target, send)
 	assertWebsiteTrafficWatch(t, db, server, tokens["agent"], target, send)
 
 	send("DELETE", target, "viewer", "", 403, nil)

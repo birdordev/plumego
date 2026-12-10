@@ -7,6 +7,7 @@ import { dateTick } from '@/shared/display/monitoring-values'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import { dateText } from '../format'
 import { readTrafficHistory, readTrafficSites } from './api'
+import { WebsiteTrafficRules } from './WebsiteTrafficRules'
 import './traffic.css'
 
 const windows = [
@@ -47,6 +48,7 @@ export function WebsiteTrafficPanel({ connector }: { connector: string }) {
 
 function WebsiteTrafficHistory({ endpoint }: { endpoint: string }) {
   const [range, setRange] = useState(windows[0])
+  const [rules, setRules] = useState(false)
   const [measure, setMeasure] = useState<(typeof measures)[number]>(measures[0])
   const state = useMonitorRead(endpoint + '?' + new URLSearchParams({ window: range.id }), readTrafficHistory, 30_000)
   const history = state?.data
@@ -54,6 +56,8 @@ function WebsiteTrafficHistory({ endpoint }: { endpoint: string }) {
     <div className="row-actions" aria-label={translate('pod.time_window')}>
       {windows.map((item) => <button key={item.id} type="button" aria-pressed={item === range} onClick={() => setRange(item)}>{item.label}</button>)}
     </div>
+    <button type="button" aria-expanded={rules} onClick={() => setRules((visible) => !visible)}>{translate('traffic.rules')}</button>
+    {rules ? <WebsiteTrafficRules key={endpoint} endpoint={endpoint} /> : null}
     {!state ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
     {state?.failed ? <p role="alert">{requestErrorMessage(state.error)}</p> : null}
     {history ? <>

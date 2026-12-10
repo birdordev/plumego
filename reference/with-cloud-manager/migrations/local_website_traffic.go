@@ -11,3 +11,8 @@ var localWebsiteTrafficHistorySQL string
 func LocalWebsiteTrafficApply() string { return localWebsiteTrafficApplySQL }
 
 func LocalWebsiteTrafficHistory() string { return localWebsiteTrafficHistorySQL }
+
+//go:embed sql/local_website_traffic_alerts.sql
+var localWebsiteTrafficAlertsSQL string
+
+func LocalWebsiteTrafficAlerts() string { return localWebsiteTrafficAlertsSQL }

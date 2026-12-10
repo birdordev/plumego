@@ -7,7 +7,14 @@ export const bucketDataProtectionFindings: Readonly<Partial<Record<string, strin
   bucket_retention_incomplete: 'retention_incomplete',
 }
 
+const trafficAlertSources: Readonly<Partial<Record<string, string>>> = {
+  client_error_rate: translate('traffic.rule_client_error_rate'),
+  server_error_rate: translate('traffic.rule_server_error_rate'),
+  slow_request_rate: translate('traffic.rule_slow_request_rate'),
+}
+
 const projectAlertRules = {
+  website_traffic_threshold: translate('traffic.threshold_alert'),
   operation_review: translate('ui.operation_pending_review'),
   operation_delayed: translate('ui.operation_timed_out'),
   operation_queue_recovery: translate('ui.leases_to_take_over_backlog'),
@@ -68,6 +75,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
     if (reason === 'aligned') return translate('pod.alert_aligned')
     if (reason === 'monitoring_ended') return translate('pod.alert_monitoring_ended')
   }
+  if (rule === 'website_traffic_threshold') {
+    if (reason === 'aligned') return translate('traffic.rule_recovered')
+    if (reason === 'monitoring_ended') return translate('traffic.rule_ended')
+  }
   if (isContainerAlertRule(rule)) {
     if (reason === 'aligned') return translate('container_monitor.alert_aligned')
     if (reason === 'monitoring_ended') return translate('container_monitor.alert_ended')
@@ -96,6 +107,7 @@ export function isContainerAlertRule(rule: string) {
 }
 
 export function alertTitle(rule: string, source: string | undefined) {
+  if (rule === 'website_traffic_threshold' && source && trafficAlertSources[source]) return trafficAlertSources[source]
   return kubernetesAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
 }
 

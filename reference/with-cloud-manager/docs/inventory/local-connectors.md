@@ -98,6 +98,10 @@ access_log /absolute/private/access.jsonl plumego_traffic;
 
 连接器本地解析日志，中心只接收分组后的分钟数据与文件检查点。不会发送原始 URL、查询参数、IP 或请求头，也无法从该数据得出独立访客数。检查点和计数在同一个 PostgreSQL 事务内提交。响应丢失或连接器重启后从已提交的位置继续。被截断、替换或提前清理的日志可能造成数据缺口，控制台显示发现的缺口与跳过记录。最近上报时间代表已提交批次，在线状态以连接器心跳为准。
 
+应用迁移 `0394_local_website_traffic_alerts` 并重启 API 和告警控制器后，项目管理员可在站点的「流量告警规则」设置 4xx 错误率、5xx 错误率和慢请求比例。每个指标可单独启停，窗口为 5 至 60 分钟，可同时指定触发比例和最小请求数。API 在 `/{connector}/website-traffic/{site}/rules` 列出规则，通过 `PUT .../rules/{metric}` 保存全部设置。创建时传入 `after: 0`，更新时传入当前修订号。过期修订号返回 409。
+
+告警评估使用至少结束两分钟的时间桶，最近一条样本须位于评估窗口末尾三分钟内。达到最小请求数且比例大于等于阈值时打开告警。现有告警在观测不足时仍保持打开，样本充足且比例回落后自动恢复。规则停用、连接器撤销或来源移除会结束监控。打开、确认和恢复沿用项目告警和审计。配置了项目事件接收端时，打开和恢复事件按现有 SMTP 或 Webhook 设置投递。 [项目通知投递](../operations/project-operations.md)
+
 ## 生成 Compose 启停预案
 
 在目标机上使用本机管理员维护的私有配置调用 `local-compose plan`。该配置单独绑定目标 Unix socket、Engine ID、Compose 程序及项目目录内的 Compose 文件与环境文件。使用已安装的独立 Compose 可执行文件，例如 `/opt/homebrew/bin/docker-compose`。项目按以下配置显式指定。
