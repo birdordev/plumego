@@ -26,7 +26,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: k3s-fleet plan|preflight|pxe|hosts|join|verify|enroll|observe -plan FILE")
+		return errors.New("usage: k3s-fleet plan|preflight|pxe|hosts|join|verify|enroll|observe|backup|upgrade-plan|upgrade|restore-plan|restore -plan FILE")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	manifest := flags.String("plan", "", "fleet plan JSON")
@@ -38,6 +38,7 @@ func run(ctx context.Context, args []string) error {
 	serverToken := flags.String("server-token", "", "owner-only server token file")
 	agentToken := flags.String("agent-token", "", "owner-only agent token file")
 	connectorToken := flags.String("connector-token", "", "owner-only project connector token file")
+	maintenance := maintenanceOptions(flags)
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -55,13 +56,17 @@ func run(ctx context.Context, args []string) error {
 			Digest string     `json:"sha256"`
 			Plan   fleet.Plan `json:"plan"`
 		}{hash, plan})
-	case "hosts", "verify", "join", "enroll", "observe":
+	case "upgrade-plan", "restore-plan":
+		return maintenance.run(ctx, args[0], fleet.Station{Plan: plan}, out, hash, *approval, *selection, *binary, *serverToken)
+	case "hosts", "verify", "join", "enroll", "observe", "backup", "upgrade", "restore":
 		ssh, err := fleet.NewSSH(plan.SSHUser, *knownHosts)
 		if err != nil {
 			return err
 		}
 		station := fleet.Station{Plan: plan, Remote: ssh}
 		switch args[0] {
+		case "backup", "upgrade", "restore":
+			return maintenance.run(ctx, args[0], station, out, hash, *approval, *selection, *binary, *serverToken)
 		case "observe":
 			if *format != "prometheus" && *format != "json" {
 				return errors.New("observation output must be json or prometheus")

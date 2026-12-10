@@ -124,11 +124,15 @@ exec cat /var/lib/rancher/k3s/server/tls/server-ca.crt
 `
 
 func (s Station) kubeUID(ctx context.Context, kind, ns, name string) (string, error) {
+	return s.kubeUIDAt(ctx, s.Plan.Nodes[0], kind, ns, name)
+}
+
+func (s Station) kubeUIDAt(ctx context.Context, server Node, kind, ns, name string) (string, error) {
 	args := []string{"get", kind, name, "-o", "jsonpath={.metadata.uid}"}
 	if ns != "" {
 		args = append(args, "-n", ns)
 	}
-	uid, err := s.Kubernetes(ctx, s.Plan.Nodes[0], nil, args...)
+	uid, err := s.Kubernetes(ctx, server, nil, args...)
 	if err != nil || !labelPattern.Match(uid) {
 		return "", errors.New("cannot establish Kubernetes object identity")
 	}

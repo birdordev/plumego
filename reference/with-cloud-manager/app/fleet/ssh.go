@@ -35,9 +35,15 @@ func NewSSH(user, knownHosts string) (SSH, error) {
 }
 
 func (s SSH) Run(ctx context.Context, node Node, script string, arguments []string, input io.Reader) ([]byte, error) {
+	var output boundedOutput
+	err := s.Stream(ctx, node, script, arguments, input, &output)
+	return output.Bytes(), err
+}
+
+func (s SSH) Stream(ctx context.Context, node Node, script string, arguments []string, input io.Reader, output io.Writer) error {
 	address, err := netip.ParseAddr(node.Address)
 	if err != nil || !address.Is4() || !labelPattern.MatchString(node.Name) {
-		return nil, errors.New("invalid SSH target")
+		return errors.New("invalid SSH target")
 	}
 	command := "sudo -n /bin/sh -c " + shellQuote(script) + " k3s-fleet"
 	for _, arg := range arguments {
@@ -51,15 +57,14 @@ func (s SSH) Run(ctx context.Context, node Node, script string, arguments []stri
 		"-o", "PasswordAuthentication=no", "-o", "KbdInteractiveAuthentication=no", "-o", "ForwardAgent=no",
 		"-o", "ClearAllForwardings=yes", "-o", "UpdateHostKeys=no", "-T", s.user+"@"+node.Address, command)
 	cmd.Stdin = input
-	var stdout boundedOutput
-	cmd.Stdout = &stdout
+	cmd.Stdout = output
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return ctx.Err()
 		}
-		return nil, fmt.Errorf("remote check or action failed on %s", node.Name)
+		return fmt.Errorf("remote check or action failed on %s", node.Name)
 	}
-	return stdout.Bytes(), nil
+	return nil
 }
 
 func shellQuote(value string) string {

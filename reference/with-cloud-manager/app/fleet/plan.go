@@ -172,6 +172,12 @@ func (p Plan) digest() string {
 	return digest(data)
 }
 
+func (p Plan) nodeOwner(node Node) string {
+	parts := []string{p.ID, p.Tenant, p.Project, p.Site, p.Endpoint, p.PodCIDR, p.ServiceCIDR,
+		node.Name, node.Role, node.Address, node.SystemID}
+	return digest([]byte(strings.Join(parts, "\x00")))
+}
+
 func (p Plan) operationKey(node Node, action string) string {
 	return "fleet-" + digest([]byte(p.ID+"\x00"+p.Site+"\x00"+node.Account+"\x00"+
 		node.SystemID+"\x00"+strconv.FormatInt(node.OwnershipRevision, 10)+"\x00"+action))

@@ -46,3 +46,48 @@ k3s-fleet verify -plan fleet.json -known-hosts /secure/known_hosts
 `k3s-fleet observe -plan fleet.json -known-hosts /secure/known_hosts` 读取各层健康和少量有界主机指标。它查询固定地址的 API 就绪状态，并通过各 Server 的本地 API 判断 etcd 就绪。主机检查采集 k3s systemd 状态、数据盘空间和 inode、CPU／内存、磁盘 I/O、聚合网卡收发与丢包。日志诊断只显示最近五分钟的 TLS、磁盘、etcd、超时警告计数。证书监控追踪固定的 Server CA、管理员及 etcd 客户端证书。源不可用时报告未知或缺测。
 
 将 `-format prometheus` 输出定时原子写入站点的 Prometheus textfile collector，加载 `deploy/k3s-fleet/alerts.yml`，并用站点现有 Alertmanager 管理通知和计划维护静默。配置基于采集目标 `up` 的现有规则检测整个 textfile exporter 失联。历史保留和站点告警传递由 Prometheus 提供。Pod、节点现有项目告警及 Redfish 健康仍从云管控制台查看。
+
+## 快照、滚动升级与隔离恢复
+
+### 快照
+
+`backup` 从经过身份验证且 etcd 就绪的 Server 按需生成原生快照，经管理网 SSH 流式导出。目录必须位于预先保护的异机备份卷且尚不存在，父目录权限为 `0700`。产物包括 `snapshot` 与 `manifest.json`，文件权限为 `0600`。清单记录实际集群身份、k3s 版本、来源、采集时间、大小和 SHA-256。调度、加密备份卷及异地保留由站点负责。用 `-escrow-token-out` 可将恢复所需的 Server token 写入另一套 owner-only 托管目录，也可以由既有密钥管理流程单独托管。令牌从 SSH 文件上传下载，命令行和报告均不携带其值。
+
+```sh
+k3s-fleet backup -plan fleet.json -approve FLEET_SHA256 -known-hosts /secure/known_hosts \
+  -nodes server-02 -backup-dir /protected/backups/site-20261210 \
+  -escrow-token-out /separate/escrow/site-20261210.token
+```
+
+### 滚动升级
+
+升级前在云管启用并分别审批禁用调度和驱逐。站点 Worker 需要现有 `kubernetes-site` 账号及对应读写授权。完成驱逐后，用 `upgrade-plan` 生成待批准的变更摘要，绑定一个节点、驱逐回执、快照和新版本制品。仅支持向前升级到后续补丁、build 或下一次版本。先逐台升级 Server，再升级 Agent。本站应预先验收业务探针、停机窗口、发行说明和应用兼容性。
+
+```sh
+k3s-fleet upgrade-plan -plan fleet.json -nodes server-01 -drain-operation OPERATION_ID \
+  -backup-dir /protected/backups/site-20261210 -target-version TARGET_VERSION -binary-sha256 BINARY_SHA256
+k3s-fleet upgrade -plan fleet.json -nodes server-01 -drain-operation OPERATION_ID \
+  -backup-dir /protected/backups/site-20261210 -target-version TARGET_VERSION -binary-sha256 BINARY_SHA256 \
+  -binary /approved/k3s-next -known-hosts /secure/known_hosts -approve-change CHANGE_SHA256
+```
+
+发送前核对近 24 小时经过摘要校验的快照、集群锚点、节点 UID、成功驱逐收据、当前 Pod、其他节点的 Ready 和 etcd 状态。一次只容许一个节点禁用调度。流程核对远端二进制版本与摘要，用 systemd 切换制品并等同一节点报告目标版本。返回 `ready_for_scheduling_approval` 后，在云管刷新站点快照，单独批准恢复调度，并确认应用探针及副本正常后继续下一台。升级异常保留节点的禁用调度状态，检查现场日志并走批准的恢复流程。
+
+### 隔离恢复
+
+准备闲置同架构 Linux 节点及阻断到生产网的恢复网络。确保它有供 k3s 选址的路由，并预装 Netcat。恢复入口要求目标地址和 DMI UUID 都不属于源集群，远端执行前检查无法连接原 Server 和 API 地址。站点仍须核对网络隔离与源集群停止接收写入的策略。使用与原快照版本相同且经批准的 k3s 制品。
+
+```sh
+k3s-fleet restore-plan -plan fleet.json -backup-dir /protected/backups/site-20261210 \
+  -recovery-address RECOVERY_IPV4 -recovery-system-id RECOVERY_UUID -binary-sha256 BINARY_SHA256
+k3s-fleet restore -plan fleet.json -backup-dir /protected/backups/site-20261210 \
+  -recovery-address RECOVERY_IPV4 -recovery-system-id RECOVERY_UUID -binary-sha256 BINARY_SHA256 \
+  -binary /approved/k3s -server-token /separate/escrow/site-20261210.token \
+  -known-hosts /secure/known_hosts -approve-change CHANGE_SHA256
+```
+
+恢复在专用数据目录重建单成员 etcd，再启动只监听本机且禁用 Agent 与调度器的验证服务。核对还原后的 `kube-system` UID，记录采集与读回时间。隔离服务不接管生产流量。验收还需读回已批准的业务对象和数据，单独验证 PVC 及数据库备份，记录故障时刻和可接受的 RPO／RTO，再按现场恢复方案审批切换。
+
+## 现场验收
+
+先验 1 台真实 BMC 与空盘安装，再验 3 Server + 2 Agent，最后扩大到 20 台。保留全批预检、安装镜像与回执、20/20 Ready、跨节点网络／DNS／入口／存储、单 Server 故障、真实告警送达、滚动升级与隔离读回证据。仓库测试可使用 `CMP_FLEET_LAB` 和 `CMP_FLEET_RECOVERY_LAB` 指向隔离容器运行 `go test -v ./app/fleet`。三 Server 验证了 etcd Ready、真实 RBAC 与已有 Pod 阻止维护，另在无外部网络的 k3s 容器中完成真实 etcd 快照恢复、ConfigMap 和源集群 UID 读回。

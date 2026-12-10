@@ -13,8 +13,8 @@ else
     test ! -e /var/lib/rancher/k3s
     test ! -e /etc/systemd/system/k3s.service
     test ! -e /etc/systemd/system/k3s-agent.service
-    ! systemctl cat k3s.service >/dev/null 2>&1
-    ! systemctl cat k3s-agent.service >/dev/null 2>&1
+    if systemctl cat k3s.service >/dev/null 2>&1; then exit 1; fi
+    if systemctl cat k3s-agent.service >/dev/null 2>&1; then exit 1; fi
     printf '%s\n' "$3" >"$store/owner.tmp"
     mv -fT -- "$store/owner.tmp" "$store/owner"
 fi

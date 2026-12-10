@@ -234,7 +234,7 @@ func (s Station) Join(ctx context.Context, node Node, binary, tokenPath, agentTo
 		}
 	}
 	_, err = s.Remote.Run(ctx, node, joinScript, []string{
-		node.SystemID, s.Plan.BinarySHA256, s.Plan.digest(), s.joinConfig(node), node.Role,
+		node.SystemID, s.Plan.BinarySHA256, s.Plan.nodeOwner(node), s.joinConfig(node), node.Role,
 	}, bytes.NewReader(token))
 	return err
 }
