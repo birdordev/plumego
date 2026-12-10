@@ -71,7 +71,7 @@ func ReadPlan(path string) (Plan, string, error) {
 	if err != nil {
 		return plan, "", err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, 64<<10+1))
 	if err != nil || len(data) > 64<<10 {
 		return plan, "", errors.New("cannot read fleet plan")
@@ -200,7 +200,7 @@ func privateFile(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	opened, err := f.Stat()
 	if err != nil || !os.SameFile(info, opened) || opened.Size() > limit {
 		return nil, errors.New("private file identity or size mismatch")

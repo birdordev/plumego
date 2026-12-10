@@ -4,17 +4,22 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"io"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"with-cloud-manager/app/fleet"
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
 
-func checkBareMetalDeployment(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, reviewer string, dial func([]string, string, string, any) error,
+func checkBareMetalDeployment(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, reviewer, apiURL string, dial func([]string, string, string, any) error,
 	call func(string, string, string, string, string, int) *httptest.ResponseRecorder,
 	submit func(string, string, string, int) operations.Operation, approve func(operations.Operation),
 	wait func(operations.Operation, string) operations.Operation, assertDeferred func(operations.Operation)) operations.BareMetalDeployment {
@@ -46,7 +51,13 @@ func checkBareMetalDeployment(t *testing.T, db *sql.DB, fixture *redfishPowerFix
 		return stage, submit("/bare-metal/power", key+"-boot", "power-on-bare-metal", 202)
 	}
 	actor := vSphereFixtureBearer
-	image, evidence := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	media := []byte("approved Redfish installer integration fixture")
+	mediaSum := sha256.Sum256(media)
+	image, evidence := hex.EncodeToString(mediaSum[:]), strings.Repeat("b", 64)
+	mediaPath := filepath.Join(t.TempDir(), "media")
+	if err := os.WriteFile(mediaPath, media, 0600); err != nil {
+		t.Fatal(err)
+	}
 	const path = "/bare-metal/deployments"
 	register := func(stage, boot operations.Operation, code int) operations.BareMetalDeployment {
 		t.Helper()
@@ -127,6 +138,21 @@ func checkBareMetalDeployment(t *testing.T, db *sql.DB, fixture *redfishPowerFix
 	submit("/bare-metal/power", "deployment-lock", "shutdown-bare-metal", 409)
 	call("project", base+"/receipt", installer, "POST", strings.Replace(payload, powerSystem, powerBMC, 1), 409)
 	call("project", base+"/receipt", installer, "POST", strings.Replace(payload, image, evidence, 1), 409)
+	plan := fleet.Plan{ID: "fleet-fixture", Tenant: "tenant", Project: "project", Site: "lab", OSID: "ubuntu", OSVersion: "24.04"}
+	target := fleet.Node{Name: "server-01", SystemID: powerSystem, Account: "bmc", PXE: &fleet.PXE{
+		MAC: "02:00:00:00:00:01", Disk: "/dev/disk/by-id/test-drive", ImageSHA256: image, Installer: "installer",
+	}}
+	c, err := fleet.NewCloud(plan, apiURL, installer, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	station := fleet.Station{Plan: plan, Remote: installerHostFixture{}}
+	confirmed, err := station.ConfirmInstallation(t.Context(), c, target, d.ID, mediaPath)
+	if err != nil || confirmed.State != "installed" {
+		t.Fatalf("station installation confirmation did not reach the real project ledger: %+v %v", confirmed, err)
+	}
+	payload = strings.Replace(payload, evidence, confirmed.EvidenceSHA256, 1)
+	evidence = confirmed.EvidenceSHA256
 	for i := 0; i < 2; i++ {
 		var recorded operations.BareMetalDeployment
 		err := dial([]string{"report-deployment", "tenant", "project", d.ID}, installer, payload, &recorded)
@@ -214,4 +240,10 @@ func checkBareMetalDeployment(t *testing.T, db *sql.DB, fixture *redfishPowerFix
 	approve(cancelPXE)
 	wait(cancelPXE, "succeeded")
 	return published
+}
+
+type installerHostFixture struct{}
+
+func (installerHostFixture) Run(context.Context, fleet.Node, string, []string, io.Reader) ([]byte, error) {
+	return []byte("aarch64\n"), nil
 }

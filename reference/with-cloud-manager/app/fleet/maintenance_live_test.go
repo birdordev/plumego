@@ -66,7 +66,7 @@ func TestFleetLiveBackupAndIsolatedReadback(t *testing.T) {
 	}
 	defer snapshot.Close()
 	run(isolated, snapshot, "sh", "-c", "umask 077; cat > /tmp/fleet-test.snapshot")
-	// Give k3s a valid local default route in a network namespace with no external interface.
+	// 在没有外部网卡的网络命名空间中，为 k3s 配置本地默认路由。
 	run(isolated, nil, "sh", "-c",
 		"ip link add fleetrestore0 type veth peer name fleetpeer0 && ip addr add 192.0.2.10/24 dev fleetrestore0 && ip link set fleetrestore0 up && ip link set fleetpeer0 up && ip route add default via 192.0.2.254 dev fleetrestore0")
 	const recoveryConfig = `data-dir: /tmp/fleet-recovery-data

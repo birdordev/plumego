@@ -122,7 +122,7 @@ func (c Cloud) bareMetal(ctx context.Context, account, site string) (map[string]
 		}
 		query.Set("cursor", page.Next)
 	}
-	return nil, errors.New("Redfish inventory exceeds pagination bounds")
+	return nil, errors.New("bare-metal inventory exceeds pagination bounds")
 }
 
 type PXEProgress struct {

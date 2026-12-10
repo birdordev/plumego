@@ -87,7 +87,7 @@ func (s Station) Stage(ctx context.Context, node Node, release Release, file str
 	if err != nil {
 		return err
 	}
-	defer binary.Close()
+	defer func() { _ = binary.Close() }()
 	info, err := binary.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > 250<<20 {
 		return errors.New("invalid k3s binary size or type")

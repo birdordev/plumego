@@ -123,17 +123,17 @@ func ReadBackup(p Plan, dir string) (Backup, *os.File, error) {
 	}
 	current, err := body.Stat()
 	if err != nil || !os.SameFile(info, current) {
-		body.Close()
+		_ = body.Close()
 		return b, nil, errors.New("backup snapshot was replaced")
 	}
 	sum := sha256.New()
 	size, err := io.Copy(sum, io.LimitReader(body, b.Bytes+1))
 	if err != nil || size != b.Bytes || hex.EncodeToString(sum.Sum(nil)) != b.SHA256 {
-		body.Close()
+		_ = body.Close()
 		return b, nil, errors.New("backup checksum mismatch")
 	}
 	if _, err := body.Seek(0, io.SeekStart); err != nil {
-		body.Close()
+		_ = body.Close()
 		return b, nil, err
 	}
 	return b, body, nil

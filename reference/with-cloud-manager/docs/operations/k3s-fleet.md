@@ -18,6 +18,14 @@ k3s-fleet pxe -plan fleet.json -approve APPROVED_SHA256 -nodes server-01
 
 每批选 1–4 台。调用 `pxe` 后，使用另一个有审批权限的身份处理「一次性 PXE」操作。操作成功后重跑命令，平台在同一事务登记开机申请与安装部署。安装器拿到部署 ID 后，按[安装回执协议](../virtualization/bare-metal.md#裸金属部署与安装收据)提交 `installed` 或 `failed`。再次调用可读取安装进度；同一计划 ID、设备、资产归属版本和阶段只产生一个申请。失败／过期／待复核交由现场检查后再提交新的计划。避免并行扩大首批范围。
 
+站点安装器可以运行以下命令，读取部署绑定的 MAC、目标盘、镜像摘要与过期时间。只为待安装的部署生成 PXE 应答。安装并从目标盘重启后，以指定安装器主体调用 `install-confirm`。它实际对介质文件计算 SHA-256，并通过带指纹的 SSH 校验目标机的 DMI UUID、系统版本、网卡和根盘，再提交安装回执。保留所返回的 `evidence` 原件与摘要供现场审阅。启动脚本、网络和 OS 安装继续由站点的 PXE 服务执行。
+
+```sh
+k3s-fleet install-spec -plan fleet.json -approve APPROVED_SHA256 -nodes server-01 -deployment DEPLOYMENT_ID
+k3s-fleet install-confirm -plan fleet.json -approve APPROVED_SHA256 -nodes server-01 -deployment DEPLOYMENT_ID \
+  -media /approved/os-image.iso -known-hosts /secure/known_hosts
+```
+
 通过 `CLOUD_MANAGER_API_URL`、`CLOUD_MANAGER_API_TOKEN` 配置独立的站点操作主体，申请者和审批者需要分离。完整盘点、只读验收、BMC 凭据配置见[裸金属管理](../virtualization/bare-metal.md)。
 
 ## 引导集群与纳管

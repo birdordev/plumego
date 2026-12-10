@@ -389,7 +389,7 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 		}
 		return json.Unmarshal(output.Bytes(), result)
 	}
-	deployment := checkBareMetalDeployment(t, db, fixture, reviewer, dial, func(project, uri, token, verb, input string, status int) *httptest.ResponseRecorder {
+	deployment := checkBareMetalDeployment(t, db, fixture, reviewer, api.URL, dial, func(project, uri, token, verb, input string, status int) *httptest.ResponseRecorder {
 		return call(project, uri, token, verb, "", "", input, status)
 	}, submitAt, approve, wait, assertDeferred)
 	checkBareMetalReclaim(t, db, fixture, deployment, reviewer, revision, api.URL, dial, call, scan)

@@ -51,7 +51,7 @@ func (s Station) Observe(ctx context.Context) FleetObservation {
 	observation := FleetObservation{Site: s.Plan.Site, At: time.Now().UTC(), Nodes: make([]NodeObservation, len(s.Plan.Nodes))}
 	start := time.Now()
 	var cluster map[string]ClusterNode
-	// A single dead server must not hide the other nodes.
+	// 单台 Server 失联时，继续观测其余节点。
 	for _, server := range s.Plan.Nodes[:3] {
 		probe, cancel := context.WithTimeout(ctx, 10*time.Second)
 		err := s.readyAPI(probe, server)
@@ -65,7 +65,7 @@ func (s Station) Observe(ctx context.Context) FleetObservation {
 			break
 		}
 	}
-	// Limit concurrent reads and retain a report for every target, including unreachable nodes.
+	// 限制并发读取，每个目标都保留一条观测记录。
 	var group sync.WaitGroup
 	slots := make(chan struct{}, 4)
 	for i, node := range s.Plan.Nodes {
@@ -150,7 +150,7 @@ func (o FleetObservation) Prometheus(output io.Writer) error {
 	site := fmt.Sprintf("site=%q", o.Site)
 	var report strings.Builder
 	write := func(name, labels string, value any) {
-		fmt.Fprintf(&report, "cloud_manager_k3s_fleet_%s{%s} %v\n", name, labels, value)
+		_, _ = fmt.Fprintf(&report, "cloud_manager_k3s_fleet_%s{%s} %v\n", name, labels, value)
 	}
 	write("observed_unixtime_seconds", site, o.At.Unix())
 	write("api_ready", site, metricBool(o.APIReady))

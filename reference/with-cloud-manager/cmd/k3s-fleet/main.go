@@ -26,12 +26,14 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: k3s-fleet plan|preflight|pxe|hosts|join|verify|enroll|observe|backup|upgrade-plan|upgrade|restore-plan|restore -plan FILE")
+		return errors.New("usage: k3s-fleet plan|preflight|pxe|install-spec|install-confirm|hosts|join|verify|enroll|observe|backup|upgrade-plan|upgrade|restore-plan|restore -plan FILE")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	manifest := flags.String("plan", "", "fleet plan JSON")
 	approval := flags.String("approve", "", "approved plan SHA-256")
 	selection := flags.String("nodes", "", "comma-separated approved node selection")
+	deployment := flags.String("deployment", "", "assigned PXE deployment ID")
+	media := flags.String("media", "", "approved installer image file")
 	format := flags.String("format", "json", "observation format: json or prometheus")
 	knownHosts := flags.String("known-hosts", "", "absolute SSH host key pins")
 	binary := flags.String("binary", "", "approved Linux k3s artifact")
@@ -56,6 +58,32 @@ func run(ctx context.Context, args []string) error {
 			Digest string     `json:"sha256"`
 			Plan   fleet.Plan `json:"plan"`
 		}{hash, plan})
+	case "install-spec", "install-confirm":
+		if *approval != hash {
+			return errors.New("approved plan digest mismatch")
+		}
+		nodes, err := plan.Select([]string{*selection}, 1)
+		if err != nil {
+			return err
+		}
+		cloud, err := configuredCloud(plan)
+		if err != nil {
+			return err
+		}
+		if args[0] == "install-spec" {
+			spec, err := cloud.InstallSpec(ctx, plan, nodes[0], *deployment)
+			if err != nil {
+				return err
+			}
+			return out.Encode(spec)
+		}
+		ssh, err := fleet.NewSSH(plan.SSHUser, *knownHosts)
+		if err != nil {
+			return err
+		}
+		station := fleet.Station{Plan: plan, Remote: ssh}
+		result, err := station.ConfirmInstallation(ctx, cloud, nodes[0], *deployment, *media)
+		return errors.Join(out.Encode(result), err)
 	case "upgrade-plan", "restore-plan":
 		return maintenance.run(ctx, args[0], fleet.Station{Plan: plan}, out, hash, *approval, *selection, *binary, *serverToken)
 	case "hosts", "verify", "join", "enroll", "observe", "backup", "upgrade", "restore":

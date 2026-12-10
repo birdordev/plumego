@@ -20,7 +20,7 @@ func (lab k3sLabRemote) Run(ctx context.Context, _ Node, script string, args []s
 	}
 	kubeArgs := []string{"exec", "-i", lab.container, "kubectl"}
 	for _, arg := range args[1:] {
-		// The test uses the local API on a disposable server without a site VIP.
+		// 临时 Server 没有站点 VIP，测试读取本地 API。
 		if !strings.HasPrefix(arg, "--server=") {
 			kubeArgs = append(kubeArgs, arg)
 		}

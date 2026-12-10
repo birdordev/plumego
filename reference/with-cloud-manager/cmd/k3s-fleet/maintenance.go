@@ -65,7 +65,7 @@ func (f maintenanceFlags) run(ctx context.Context, command string, s fleet.Stati
 	if err != nil {
 		return err
 	}
-	defer snapshot.Close()
+	defer func() { _ = snapshot.Close() }()
 	target := fleet.Release{Version: *f.version, SHA256: *f.binarySHA}
 	switch command {
 	case "upgrade-plan", "upgrade":
