@@ -65,7 +65,7 @@ func (p OperationPlan) valid() bool {
 		return false
 	}
 	if p.Kind != composeVolumeKind && p.Resource != "" ||
-		p.Kind != "kubernetes-release" && p.Kind != composeVolumeKind && p.Kind != "site-gateway" && p.Kind != "site-postgres-restore" && p.Kind != "kubernetes-install" && p.BaselineSHA256 != "" {
+		p.Kind != "kubernetes-release" && p.Kind != composeVolumeKind && p.Kind != "site-gateway" && p.Kind != "site-postgres-restore" && p.Kind != "kubernetes-install" && p.Kind != "site-systemd" && p.BaselineSHA256 != "" {
 		return false
 	}
 	switch p.Kind {
@@ -78,6 +78,10 @@ func (p OperationPlan) valid() bool {
 				p.Action == "recreate" || p.Action == "rollback")
 	case "kubernetes-install":
 		return p.Action == "install" && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
+	case "site-content":
+		return p.Action == "publish" && validSHA(p.ArtifactSHA256) && validLabel.MatchString(p.Version)
+	case "site-systemd":
+		return (p.Action == "start" || p.Action == "stop" || p.Action == "restart") && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
 	case "site-postgres-restore":
 		return p.Action == "restore" && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
 	case "site-gateway":
@@ -101,6 +105,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == "site-content" {
+		return state == "published"
+	}
 	if p.Kind == "site-postgres-restore" {
 		return state == "restored"
 	}

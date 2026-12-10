@@ -1,0 +1,9 @@
+[Unit]
+Description=Run Plumego site PostgreSQL backup schedule %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/site-delivery backup-schedule-tick -schedule %h/.config/plumego-site/backup/%i.json
+TimeoutStartSec=10min
+NoNewPrivileges=yes
+UMask=0077

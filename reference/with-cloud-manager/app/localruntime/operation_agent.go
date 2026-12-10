@@ -90,6 +90,10 @@ func runLocalOperation(ctx context.Context, config collectorConfig, op Operation
 		return removeComposeVolumeOperation(ctx, config, op, execute, beforeWrite)
 	case "compose":
 		return composeOperation(ctx, config, op, execute, beforeWrite)
+	case "site-content":
+		return siteFileOperation(ctx, config, op, execute, beforeWrite)
+	case "site-systemd":
+		return siteServiceOperation(ctx, config, op, execute, beforeWrite)
 	case "site-postgres-restore":
 		return databaseOperation(ctx, config, op, execute, beforeWrite)
 	case "site-gateway":

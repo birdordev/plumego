@@ -7,20 +7,9 @@ import (
 )
 
 func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool) {
-	var profile string
-	for _, path := range cfg.GatewayProfiles {
-		var candidate delivery.GatewayProfile
-		if delivery.DecodeFile(path, &candidate) != nil {
-			return "", false
-		}
-		if candidate.Name != op.Plan.Target || candidate.Version != op.Plan.Version {
-			continue
-		}
-		if profile != "" {
-			return "", false
-		}
-		profile = path
-	}
+	profile := siteProfile(cfg.GatewayProfiles, op.Plan, func(p delivery.GatewayProfile) (string, string) {
+		return p.Name, p.Version
+	})
 	if profile == "" {
 		return "", false
 	}

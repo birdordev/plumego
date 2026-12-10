@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|database-backup|database-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick")
+		return errors.New("usage: site-delivery catalog|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|service-host-id|service-status|service-plan|files-list|files-publish-plan")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -39,12 +39,15 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	target := options.String("target", "", "private runtime target JSON")
 	root := options.String("root", "", "private versioned bundle directory")
 	bundlePath := options.String("bundle", "", "approved bundle.json")
-	action := options.String("action", "install", "install, start, stop, recreate or rollback")
+	action := options.String("action", "install", "install, start, stop, restart, recreate or rollback")
+	files := options.String("files", "", "private site file publication profile")
+	service := options.String("service", "", "private systemd service profile")
 	schedule := options.String("schedule", "", "private site backup schedule")
 	collector := options.String("collector", "", "private local collector configuration")
 	name := options.String("name", "", "catalog application name")
 	version := options.String("version", "", "catalog version")
 	database := options.String("database", "", "private site database profile")
+	certificateValidity := options.Duration("minimum-cert-validity", 7*24*time.Hour, "minimum remaining HTTPS leaf certificate lifetime")
 	gateway := options.String("gateway", "", "private Caddy gateway profile")
 	id := options.String("id", "", "local operation identifier")
 	if err := options.Parse(args[1:]); err != nil {
@@ -56,6 +59,10 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	switch args[0] {
 	case "catalog":
 		return out.Encode(delivery.Catalog())
+	case "files-list", "files-publish-plan":
+		return fileCommand(ctx, args[0], *files, *id, out)
+	case "service-host-id", "service-status", "service-plan":
+		return serviceCommand(ctx, args[0], *service, *action, *id, out)
 	case "diagnose":
 		probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
@@ -78,6 +85,15 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 		return out.Encode(localruntime.OperationInput{ID: *id, Plan: plan})
 	case "database-backup", "database-restore-plan":
 		return databaseCommand(ctx, args[0], *database, *id, out)
+	case "gateway-check":
+		g, err := delivery.LoadGateway(*gateway)
+		if err != nil {
+			return err
+		}
+		probeCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		status, err := g.CheckTLS(probeCtx, *certificateValidity)
+		return errors.Join(out.Encode(status), err)
 	case "gateway-bootstrap", "gateway-plan":
 		return gatewayCommand(ctx, args[0], *gateway, *id, out)
 	case "compose-prepare":

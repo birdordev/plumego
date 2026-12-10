@@ -87,3 +87,30 @@ site-delivery diagnose -bundle "$bundle" -database "$database_profile"
 ## 与站点运行环境联动
 
 运行在 Colima Docker 后端或 Lima 虚拟机内的 Compose 应用，使用对应引擎的 socket、引擎 ID 和站点连接器。连接器及 Caddy 应当从应用回环端口可达的同一侧运行。VM 启停沿用[本地连接器的独立审批](../inventory/local-connectors.md)，应用启停使用 Compose 的 `start`／`stop`。Colima 的 containerd 工作负载使用[容器监控](../resources/container-monitor.md)。对运行在 Colima Kubernetes 或其他可访问的私网测试集群中的应用，使用对应集群的 Kubernetes 安装配置。
+
+## Linux 主机服务与限定目录
+
+将命令安装到站点执行账号可访问的位置。对于计划备份，可把 [systemd 用户单元](../../deploy/site-delivery/systemd)安装到站点用户的 systemd 配置目录，将二进制安装到 `/usr/local/bin/site-delivery`。将私有计划保存为 `~/.config/plumego-site/backup/<名称>.json`，用 `systemctl --user enable --now plumego-site-backup@<名称>.timer` 启用。站点账号需要能访问对应 Docker 引擎和备份目录。
+
+主机服务配置包含 `name`、`version`、`unit`、`systemctl`、`host_sha256` 和 `fragment_sha256`。只接受放在 `/etc/systemd/system` 的站点专用 `plumego-site-*.service`，直接固定单元文件摘要，并拒绝额外 drop-in 及待 reload 的配置。站点管理员负责安装单元，并给连接器和其运行账号授予必要的单元权限。平台通过独立审批执行启停或重启。回执核对批准主机及该次开机上的服务状态。服务执行账号的权限不会凭操作获批而扩大。
+
+```sh
+site-delivery service-host-id
+site-delivery service-status -service "$service_profile"
+site-delivery service-plan -service "$service_profile" -action restart -id "$operation"
+```
+
+把配置加入连接器的 `service_profiles` 后提交计划。站点服务以持续运行的进程为验收对象。外部管理员也应通过同一操作链变更单元，避免与已审批操作并发写入。
+
+限定目录的文件配置包含 `name`、`version`、`root`、`destination` 和 `source`。根路径及目标父目录须为用户私有目录，目标是相对路径，源文件为已有的私有常规文件。每次审批可原子发布一个不超过 4 MiB 的新文件。文件列表只输出相对路径及大小。发布使用操作专属工作区，不覆盖已有文件。站点更新时，把新版本文件用于静态构建流程。
+
+```sh
+site-delivery files-list -files "$files_profile"
+site-delivery files-publish-plan -files "$files_profile" -id "$operation"
+```
+
+把文件配置加入连接器的 `file_profiles`。操作只提交绑定目标和内容摘要的计划，文件正文保留在站点。
+
+## HTTPS 证书检查
+
+Caddy 管理签发及续期。在站点定期运行 `site-delivery gateway-check -gateway "$gateway" -minimum-cert-validity 168h`。检查按站点返回证书到期时间、TLS 和 HTTP 状态，证书临期、握手失败或站点探针失败导致非零退出。可将退出状态交给现有告警系统。私有 CA 与公网入口分别按部署环境配置验证链。

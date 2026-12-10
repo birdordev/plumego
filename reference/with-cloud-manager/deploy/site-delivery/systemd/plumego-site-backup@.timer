@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Plumego site PostgreSQL backup schedule %i
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00 UTC
+Persistent=true
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

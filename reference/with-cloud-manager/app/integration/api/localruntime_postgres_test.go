@@ -277,6 +277,38 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 		t.Fatalf("pre-fence operation received execution authorization after recovery: %+v", work)
 	}
 
+	for _, pending := range []struct {
+		kind, action, state string
+		baseline            bool
+	}{
+		{"compose", "install", "running", false},
+		{"kubernetes-install", "install", "running", true},
+		{"site-gateway", "apply", "running", true},
+		{"site-postgres-restore", "restore", "restored", true},
+		{"site-content", "publish", "published", false},
+		{"site-systemd", "restart", "running", true},
+	} {
+		plan := localruntime.OperationPlan{Kind: pending.kind, Target: "delivery-fixture",
+			Action: pending.action, Version: "v1", SHA256: hash, ArtifactSHA256: strings.Repeat("a", 64)}
+		if pending.baseline {
+			plan.BaselineSHA256 = strings.Repeat("b", 64)
+		}
+		path := request(pending.kind+"-fixture", plan)
+		appReview(path, hash, 200)
+		work = localruntime.OperationWork{}
+		send("POST", claim, "agent", "", 200, &work)
+		if work.Mode != "execute" || work.Operation == nil || work.Operation.Plan != plan {
+			t.Fatalf("approved operation %s was not claimable: %+v", pending.kind, work)
+		}
+		send("POST", path+"/authorize", "agent", `{"sha256":"`+hash+`"}`, 200, nil)
+		receipt := `{"sha256":"` + hash + `","status":"succeeded","state":"` + pending.state + `"}`
+		var completed localruntime.Operation
+		send("PUT", path+"/receipt", "agent", receipt, 200, &completed)
+		if completed.Receipt == nil || completed.Receipt.State != pending.state {
+			t.Fatalf("invalid receipt for %s: %+v", pending.kind, completed.Receipt)
+		}
+	}
+
 	send("DELETE", target, "viewer", "", 403, nil)
 	const fleetTemplate = `{"sequence":4,"resources":[
 	{"id":"fleet:lab","kind":"k3s-fleet","name":"lab","state":"running","fleet":{"observed_at":"2026-01-01T00:00:00Z","api_ready":true}},

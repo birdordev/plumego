@@ -254,28 +254,65 @@ func (g *Gateway) request(ctx context.Context, method, tag string, data []byte) 
 	return out, res.Header.Get("Etag"), nil
 }
 
-func (g *Gateway) tlsReady(ctx context.Context) bool {
+type GatewaySiteStatus struct {
+	Domain     string     `json:"domain"`
+	TLS        string     `json:"tls"`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
+	HTTPStatus int        `json:"http_status,omitempty"`
+}
+
+func (g *Gateway) CheckTLS(ctx context.Context, minimum time.Duration) ([]GatewaySiteStatus, error) {
+	if minimum < 0 || minimum > 90*24*time.Hour {
+		return nil, errors.New("invalid certificate lifetime threshold")
+	}
+	result := make([]GatewaySiteStatus, 0, len(g.sites))
+	unhealthy := false
 	for _, site := range g.sites {
-		port := strconv.Itoa(g.profile.TLSPort)
-		transport := &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12, ServerName: site.domain, RootCAs: g.ca,
-		}, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "tcp", "127.0.0.1:"+port)
-		}}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+site.domain+":"+port+site.bundle.Application.HealthPath, nil)
-		if err != nil {
-			return false
+		if err := ctx.Err(); err != nil {
+			return result, err
 		}
-		res, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: noRedirect}).Do(req)
-		if err != nil {
-			return false
-		}
-		_ = res.Body.Close()
-		if res.StatusCode < 200 || res.StatusCode >= 300 {
-			return false
+		status := g.checkSite(ctx, site, minimum)
+		result = append(result, status)
+		unhealthy = unhealthy || status.TLS != "valid" || status.HTTPStatus < 200 || status.HTTPStatus >= 300
+	}
+	if unhealthy {
+		return result, errors.New("site certificate lifetime or HTTPS health check failed")
+	}
+	return result, nil
+}
+
+func (g *Gateway) tlsReady(ctx context.Context) bool {
+	_, err := g.CheckTLS(ctx, 0)
+	return err == nil
+}
+
+func (g *Gateway) checkSite(ctx context.Context, site gatewaySite, minimum time.Duration) GatewaySiteStatus {
+	status := GatewaySiteStatus{Domain: site.domain, TLS: "unavailable"}
+	port := strconv.Itoa(g.profile.TLSPort)
+	transport := &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{
+		MinVersion: tls.VersionTLS12, ServerName: site.domain, RootCAs: g.ca,
+	}, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "tcp", "127.0.0.1:"+port)
+	}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+site.domain+":"+port+site.bundle.Application.HealthPath, nil)
+	if err != nil {
+		return status
+	}
+	res, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: noRedirect}).Do(req)
+	if err != nil {
+		return status
+	}
+	_ = res.Body.Close()
+	status.HTTPStatus = res.StatusCode
+	if res.TLS != nil && len(res.TLS.PeerCertificates) != 0 {
+		expiration := res.TLS.PeerCertificates[0].NotAfter
+		status.ExpiresAt = &expiration
+		status.TLS = "valid"
+		if time.Until(expiration) <= minimum {
+			status.TLS = "expires_soon"
 		}
 	}
-	return true
+	return status
 }
 
 func validDomain(host string) bool {
