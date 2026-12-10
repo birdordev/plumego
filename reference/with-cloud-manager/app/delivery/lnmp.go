@@ -13,6 +13,7 @@ type LNMP struct {
 	PHPImage        string `json:"php_image"`
 	ContentVolume   string `json:"content_volume"`
 	RootCredentials string `json:"root_credentials"`
+	AccessLogVolume string `json:"access_log_volume,omitempty"`
 }
 
 func validateLNMP(app Application) error {
@@ -28,6 +29,9 @@ func validateLNMP(app Application) error {
 	volumes := map[string]bool{lnmp.ContentVolume: true, lnmp.RootCredentials: true, db.Credentials: true, app.Name + "-mysql": true}
 	if len(volumes) != 4 {
 		return errors.New("lnmp content, credentials and data require distinct volumes")
+	}
+	if lnmp.AccessLogVolume != "" && (volumes[lnmp.AccessLogVolume] || !namePattern.MatchString(lnmp.AccessLogVolume)) {
+		return errors.New("lnmp access logs require a distinct volume")
 	}
 	return nil
 }
@@ -78,9 +82,8 @@ func renderLNMP(app Application, model map[string]any, services map[string]any, 
 	rootSecret := volumeMount{"volume", "root-credentials", lnmpRootSecrets, true}
 	password := credentialsDirectory + "/password"
 	labels := map[string]string{appLabel: app.Name, versionLabel: app.Version}
-	web["entrypoint"] = []string{"/bin/sh", "-ec", strings.ReplaceAll(lnmpNginxStart, "$", "$$")}
-	web["environment"] = map[string]string{"PLUMEGO_NGINX_CONFIG": strings.ReplaceAll(lnmpNginx, "$", "$$")}
-	web["volumes"] = []volumeMount{content}
+	nginxConfig, nginxStart := lnmpNginx, lnmpNginxStart
+	webVolumes := []volumeMount{content}
 	web["read_only"], web["tmpfs"] = true, []string{"/tmp"}
 	web["networks"] = []string{"frontend"}
 	web["depends_on"] = map[string]any{"php": map[string]string{"condition": "service_healthy"}}
@@ -101,10 +104,20 @@ func renderLNMP(app Application, model map[string]any, services map[string]any, 
 		"healthcheck": lnmpHealth("mysqladmin", "ping", "-h", "127.0.0.1", "--silent"),
 	}
 	model["networks"] = map[string]any{"frontend": map[string]bool{}, "backend": map[string]bool{"internal": true}}
-	model["volumes"] = map[string]any{
+	volumes := map[string]any{
 		"database": map[string]string{"name": app.Name + "-mysql"}, "website": externalVolume(lnmp.ContentVolume),
 		"credentials": externalVolume(db.Credentials), "root-credentials": externalVolume(lnmp.RootCredentials),
 	}
+	if lnmp.AccessLogVolume != "" {
+		nginxConfig = strings.Replace(nginxConfig, "  access_log /dev/stdout;", lnmpTrafficLog, 1)
+		nginxStart = "umask 027\n" + nginxStart
+		webVolumes = append(webVolumes, volumeMount{"volume", "website-traffic", lnmpTrafficDirectory, false})
+		volumes["website-traffic"] = externalVolume(lnmp.AccessLogVolume)
+	}
+	web["entrypoint"] = []string{"/bin/sh", "-ec", strings.ReplaceAll(nginxStart, "$", "$$")}
+	web["environment"] = map[string]string{"PLUMEGO_NGINX_CONFIG": strings.ReplaceAll(nginxConfig, "$", "$$")}
+	web["volumes"] = webVolumes
+	model["volumes"] = volumes
 	return json.MarshalIndent(model, "", "  ")
 }
 

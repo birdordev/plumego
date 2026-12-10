@@ -1,0 +1,13 @@
+package migrations
+
+import _ "embed"
+
+//go:embed sql/local_website_traffic_apply.sql
+var localWebsiteTrafficApplySQL string
+
+//go:embed sql/local_website_traffic_history.sql
+var localWebsiteTrafficHistorySQL string
+
+func LocalWebsiteTrafficApply() string { return localWebsiteTrafficApplySQL }
+
+func LocalWebsiteTrafficHistory() string { return localWebsiteTrafficHistorySQL }

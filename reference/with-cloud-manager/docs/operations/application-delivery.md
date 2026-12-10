@@ -29,6 +29,8 @@ go run ./cmd/site-delivery health -bundle "$bundle"
 
 沿用 Compose 预检、制品准备和审批步骤。只发布 Nginx 回环端口。Nginx 启动前验证生成的配置，容器完成条件包含实际 FastCGI 健康响应。升级 PHP 时选新应用版本并保留该站点的 MySQL 摘要。数据库大版本迁移使用独立验证和恢复流程。
 
+设置可选的 `lnmp.access_log_volume` 后，Nginx 会将结构化访问日志写入独立的外部卷 `/var/log/site-access/access.jsonl`。预先建立该卷，并将写权限授予 Nginx 容器运行用户，将只读权限授予同机连接器。通过连接器所在环境可见的路径登记 `nginx` 来源。若 Docker 引擎在虚拟机里，将日志卷以只读方式提供给虚拟机中的连接器。日志轮转由站点配置。 [网站访问统计接入](../inventory/local-connectors.md#网站访问统计)
+
 ## 域名与 HTTPS
 
 使用专门的 Caddy 实例或专用 HTTP server。站点配置包含 `name`、`version`、`admin_socket`、`tls_port`、可选的私有信任文件 `root_ca`，以及 `sites` 数组。每个站点以 `domain` 和对应的 `bundle` 指定唯一域名和 Compose 版本。管理员 socket 所在目录仅允许当前用户访问。Caddy 与站点连接器须在能共享该 socket 并访问应用回环端口的环境运行。

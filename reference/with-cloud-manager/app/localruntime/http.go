@@ -36,6 +36,7 @@ func Register(app *core.App, store Store) error {
 		app.Get(deliveryCatalogRoute, handler(store, app.Logger(), http.StatusOK, getDeliveryCatalog)),
 		registerContainerMonitoring(app, store),
 		registerContainerLogs(app, store),
+		registerWebsiteTrafficRoutes(app, store),
 	)
 }
 
@@ -145,6 +146,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	operationHints(hints, operation)
 	containerMonitorHints(hints, operation)
 	containerLogHints(hints, operation)
+	websiteTrafficHints(hints, operation)
 	set := func(method, route, id, status, description string, write bool) openapi.Op {
 		op := operation(id, status, description, write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid connector request"}

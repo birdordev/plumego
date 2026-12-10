@@ -1,0 +1,156 @@
+package localruntime
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"time"
+)
+
+const maxTrafficScan = 128 << 10
+const maxTrafficLine = 8 << 10
+const trafficRotateGrace = 5 * time.Second
+
+func nextWebsiteTrafficBatch(source websiteTrafficSource, checkpoint WebsiteTrafficCheckpoint, now time.Time) (WebsiteTrafficBatch, bool, error) {
+	batch := WebsiteTrafficBatch{After: checkpoint.Revision, Format: source.Format, Buckets: []WebsiteTrafficBucket{}}
+	segments, err := trafficSegments(source)
+	if err != nil || len(segments) == 0 {
+		return batch, false, err
+	}
+	old := checkpoint.Cursor
+	index := slices.IndexFunc(segments, func(segment trafficSegment) bool { return segment.id == old.File })
+	if index == -1 {
+		batch.Gap = old.File != ""
+		index = 0
+	} else if index < len(segments)-1 && segments[index].info.Size() == old.Offset &&
+		now.Sub(segments[index].info.ModTime()) >= trafficRotateGrace {
+		// 确认旧文件没有尚未读取的载荷，再按轮转顺序切换。
+		file, err := openTrafficSegment(segments[index])
+		if err != nil {
+			return batch, false, err
+		}
+		anchor, err := trafficAnchor(file, old.Offset)
+		_ = file.Close()
+		if err != nil || anchor != old.Anchor {
+			batch.Gap = true
+		}
+		index++
+	}
+	segment := segments[index]
+	file, err := openTrafficSegment(segment)
+	if err != nil {
+		return batch, false, err
+	}
+	defer func() { _ = file.Close() }()
+
+	begin := WebsiteTrafficCursor{File: segment.id}
+	if segment.id == old.File {
+		anchor, anchorErr := trafficAnchor(file, old.Offset)
+		if anchorErr != nil || anchor != old.Anchor {
+			batch.Gap = true
+		} else {
+			begin = old
+		}
+	}
+	raw := make([]byte, maxTrafficScan)
+	n, err := file.ReadAt(raw, begin.Offset)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return batch, false, err
+	}
+	closed := index < len(segments)-1 && now.Sub(segment.info.ModTime()) >= trafficRotateGrace && errors.Is(err, io.EOF)
+	consumed, skip := aggregateTrafficLines(raw[:n], begin.Skip, closed, source, now, &batch)
+	batch.Cursor = WebsiteTrafficCursor{File: segment.id, Offset: begin.Offset + int64(consumed), Skip: skip}
+	batch.Cursor.Anchor, err = trafficAnchor(file, batch.Cursor.Offset)
+	if err != nil {
+		return batch, false, err
+	}
+	anchor, err := trafficAnchor(file, begin.Offset)
+	if err != nil || anchor != begin.Anchor {
+		return batch, false, errObservation
+	}
+	return batch, batch.Gap || batch.Cursor != old, nil
+}
+
+func openTrafficSegment(segment trafficSegment) (*os.File, error) {
+	file, err := openTrafficFile(segment.path)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || !os.SameFile(info, segment.info) || !privateTrafficLog(info) {
+		_ = file.Close()
+		return nil, errObservation
+	}
+	return file, nil
+}
+
+func trafficAnchor(file *os.File, offset int64) (string, error) {
+	if offset == 0 {
+		return "", nil
+	}
+	var data [64]byte
+	size := min(offset, int64(len(data)))
+	if _, err := file.ReadAt(data[:size], offset-size); err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(data[:size])
+	return hex.EncodeToString(digest[:]), nil
+}
+
+type trafficBucketKey struct {
+	At    time.Time
+	Route string
+}
+
+func aggregateTrafficLines(raw []byte, skip, closed bool, source websiteTrafficSource, now time.Time, batch *WebsiteTrafficBatch) (int, bool) {
+	buckets := make(map[trafficBucketKey]int)
+	consumed := 0
+	for i := 0; i < maxTrafficRecords && len(raw) > consumed; i++ {
+		remainder := raw[consumed:]
+		end := bytes.IndexByte(remainder, '\n')
+		if end < 0 {
+			if closed || len(remainder) >= maxTrafficLine {
+				if !skip {
+					batch.Dropped++
+				}
+				return len(raw), !closed
+			}
+			break
+		}
+		consumed += end + 1
+		if skip {
+			skip = false
+			continue
+		}
+		if end > maxTrafficLine {
+			batch.Dropped++
+			continue
+		}
+		record, valid := parseWebsiteTrafficLine(bytes.TrimSuffix(remainder[:end], []byte("\r")), source.Format)
+		if !valid || record.at.Before(now.Add(-trafficRetention)) || record.at.After(now.Add(2*time.Minute)) {
+			batch.Dropped++
+			continue
+		}
+		if ignoredTrafficPath(record.uri, source.IgnorePaths) {
+			continue
+		}
+		key := trafficBucketKey{At: record.at.Truncate(time.Minute), Route: trafficRoute(record.uri, source.Routes)}
+		index, ok := buckets[key]
+		if !ok {
+			index = len(batch.Buckets)
+			buckets[key] = index
+			batch.Buckets = append(batch.Buckets, WebsiteTrafficBucket{At: key.At, Route: key.Route})
+		}
+		batch.Buckets[index].appendRecord(record)
+	}
+	return consumed, skip
+}
+
+func ignoredTrafficPath(uri string, configured []string) bool {
+	return uri == "/readyz" || uri == "/healthz" || hasName(configured, strings.TrimSpace(uri))
+}

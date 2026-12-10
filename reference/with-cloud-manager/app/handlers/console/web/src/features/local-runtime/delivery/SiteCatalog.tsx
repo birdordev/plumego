@@ -62,6 +62,7 @@ function LNMPForm() {
   return <form onSubmit={prepare}>
     <p>{translate('delivery.prepare_lnmp_help')}</p>
     {fields.map(({ name, label }) => <label key={name}>{label}<input required name={name} maxLength={300} /></label>)}
+    <label>{translate('traffic.access_log_volume')}<input name="access_log_volume" maxLength={63} /></label>
     {invalid ? <p role="alert">{translate('delivery.invalid_lnmp')}</p> : null}
     <button type="submit">{translate('delivery.export_site_spec')}</button>
   </form>

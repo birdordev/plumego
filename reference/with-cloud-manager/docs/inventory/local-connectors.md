@@ -65,6 +65,39 @@ cloud-manager local-connectors watch TENANT PROJECT dev-mac /absolute/private/co
 - 本机进程归集所有已配置来源，校验通过后一次提交完整快照。任一来源失联、Engine 身份不符或数据不完整时发送心跳，保留原快照及其时间。已知的离线虚拟机如需单独更新状态，可以将虚拟机和 Docker 配置分配给独立连接器。每轮结束后等待 20 秒。收到项目权限拒绝或连接器撤销时停止。
 - 控制台「资源 → 本地资源」显示最近心跳、最近盘点及父资源关系。虚拟机容量显示已配置 CPU、内存和磁盘，容量未知时保留未知状态。
 
+## 网站访问统计
+
+应用迁移 `0393_local_website_traffic` 后，先更新 API，再更新连接器。Linux 和 macOS 的 `watch` 支持每个连接器最多 16 个网站来源。为每个站点指定一个独立的日志文件，配置示例如下。路由前缀按完整路径段匹配，最长前缀优先。每个来源可配置最多 12 个前缀，中心为每个来源最多记录 32 个不同标签。若标签用满，为新的统计维度使用新的来源名称。
+
+```json
+{
+  "token_file": "/absolute/private/connector-token",
+  "website_traffic": [
+    {
+      "name": "website",
+      "path": "/absolute/private/access.jsonl",
+      "format": "nginx",
+      "routes": {"/docs": "docs", "/api": "api"},
+      "ignore_paths": ["/metrics"]
+    }
+  ]
+}
+```
+
+日志须为私有目录下的常规文件。文件权限使用 `0600` 或 `0640`。Nginx 可由 [LNMP 模板](../operations/application-delivery.md#compose-lnmp) 输出，下列配置也可用于已有站点。重命名旧文件为 `.1` 后让 Nginx 重新打开日志，按数字保留最近的未压缩轮转文件，最多读取 8 份。Caddy 使用单站点文件、`format json` 和 `roll_uncompressed`。每种格式的来源使用独立文件。 [Nginx access_log](https://nginx.org/en/docs/http/ngx_http_log_module.html) · [Caddy log](https://caddyserver.com/docs/caddyfile/directives/log)
+
+```nginx
+log_format plumego_traffic escape=json
+  '{"at":"$msec","status":"$status","duration":"$request_time",'
+  '"in":"$request_length","out":"$bytes_sent","method":"$request_method",'
+  '"uri":"$uri","content_type":"$sent_http_content_type"}';
+access_log /absolute/private/access.jsonl plumego_traffic;
+```
+
+控制台在「资源 → 本地资源 → 连接器详情 → 网站访问统计」展示 1 小时、24 小时和 7 天的趋势与路由聚合。页面浏览量只计返回 HTML 的 2xx GET，默认排除 `/readyz`、`/healthz` 和显式配置的精确路径。P50、P95 展示直方图区间的上界，超过最后一个区间时显示大于 30 秒。慢请求阈值为 1 秒。Nginx 字节数含 HTTP 请求和响应头，Caddy 统计请求体和响应体。路由统计使用配置标签，未归类路径合并为「其他路由」。
+
+连接器本地解析日志，中心只接收分组后的分钟数据与文件检查点。不会发送原始 URL、查询参数、IP 或请求头，也无法从该数据得出独立访客数。检查点和计数在同一个 PostgreSQL 事务内提交。响应丢失或连接器重启后从已提交的位置继续。被截断、替换或提前清理的日志可能造成数据缺口，控制台显示发现的缺口与跳过记录。最近上报时间代表已提交批次，在线状态以连接器心跳为准。
+
 ## 生成 Compose 启停预案
 
 在目标机上使用本机管理员维护的私有配置调用 `local-compose plan`。该配置单独绑定目标 Unix socket、Engine ID、Compose 程序及项目目录内的 Compose 文件与环境文件。使用已安装的独立 Compose 可执行文件，例如 `/opt/homebrew/bin/docker-compose`。项目按以下配置显式指定。

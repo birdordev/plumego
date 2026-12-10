@@ -8,6 +8,7 @@ import { sessionSnapshot } from '@/features/session/store'
 import { DeliveryPanel } from './delivery/DeliveryPanel'
 import { FleetPanel } from './FleetPanel'
 import { HostHistoryPanel } from './HostHistoryPanel'
+import { WebsiteTrafficPanel } from './traffic/WebsiteTrafficPanel'
 import { dateText } from './format'
 import { readSnapshot, type Connector, type LocalResource } from './api'
 
@@ -50,6 +51,7 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
   const [page, setPage] = useState(0)
   const [deliveries, setDeliveries] = useState(false)
   const [history, setHistory] = useState(false)
+  const [traffic, setTraffic] = useState(false)
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { resources, observed_at, id } = result.data
@@ -74,9 +76,11 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
       {docker ? <a href={docker}>{translate('container_monitor.title')}</a> : null}
       <button type="button" aria-expanded={deliveries} onClick={() => setDeliveries((open) => !open)}>{translate('delivery.title')}</button>
       {host ? <button type="button" aria-expanded={history} onClick={() => setHistory((open) => !open)}>{translate('delivery.host_history')}</button> : null}
+      <button type="button" aria-expanded={traffic} onClick={() => setTraffic((open) => !open)}>{translate('traffic.title')}</button>
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
     </div>
     {history && host ? <HostHistoryPanel connector={target} resource={host} /> : null}
+    {traffic ? <WebsiteTrafficPanel connector={target} /> : null}
     {deliveries ? <DeliveryPanel connector={target} observedAt={observed_at} /> : null}
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>
     <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('ui.local_parent'), translate('ui.status'), translate('ui.local_configured_capacity'), translate('ui.local_utilization')]}

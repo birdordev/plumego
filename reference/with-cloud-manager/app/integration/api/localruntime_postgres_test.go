@@ -338,6 +338,8 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 	send("GET", target+"/host-history?resource=linux-host%3Afixture&window=1h", "outsider", "", 403, nil)
 	assertHostMetricHistory(t, target, details, send)
 	assertHostServiceRollup(t, db, target, send)
+	assertWebsiteTraffic(t, target, send)
+	assertWebsiteTrafficWatch(t, db, server, tokens["agent"], target, send)
 
 	send("DELETE", target, "viewer", "", 403, nil)
 	const fleetTemplate = `{"sequence":4,"resources":[

@@ -91,6 +91,10 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 			})
 		}
 	}
+	for _, source := range a.config.WebsiteTraffic {
+		monitor("website access statistics could not be collected", 2*time.Second, false,
+			func(ctx context.Context) error { return a.publishWebsiteTraffic(ctx, source) })
+	}
 	for _, feed := range feeds {
 		monitor("pod monitoring observation did not complete", 3*time.Second, false, func(ctx context.Context) error { return a.pollPods(ctx, feed) })
 		if feed.collectMetrics {

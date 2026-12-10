@@ -1,0 +1,108 @@
+import { useState } from 'react'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { useMonitorRead } from '@/shared/api/useMonitorRead'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { TimeSeriesChart } from '@/shared/components/TimeSeriesChart'
+import { dateTick } from '@/shared/display/monitoring-values'
+import { consoleLocale, translate } from '@/shared/i18n/runtime'
+import { dateText } from '../format'
+import { readTrafficHistory, readTrafficSites } from './api'
+import './traffic.css'
+
+const windows = [
+  { id: '1h', seconds: 3600, label: translate('pod.window_1h') },
+  { id: '24h', seconds: 86400, label: translate('pod.window_24h') },
+  { id: '7d', seconds: 604800, label: translate('pod.window_7d') },
+]
+
+const number = new Intl.NumberFormat(consoleLocale, { maximumFractionDigits: 1 })
+const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 2 })
+const trafficBytes = (value: number) => bytes.format(value / 1_000_000)
+const measures = [
+  { id: 'requests', label: translate('traffic.requests'), format: number.format },
+  { id: 'bytes_in', label: translate('traffic.received'), format: trafficBytes },
+  { id: 'bytes_out', label: translate('traffic.sent'), format: trafficBytes },
+  { id: 'server_errors', label: translate('traffic.server_errors'), format: number.format },
+] as const
+
+export function WebsiteTrafficPanel({ connector }: { connector: string }) {
+  const endpoint = connector + '/website-traffic'
+  const sites = useMonitorRead(endpoint, readTrafficSites, 30_000)
+  const [selected, setSelected] = useState('')
+  const items = sites?.data?.items ?? []
+  const site = items.find(({ id }) => id === selected) ?? items[0]
+  return <section>
+    <h3>{translate('traffic.title')}</h3>
+    {!sites ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
+    {sites?.failed ? <p role="alert">{requestErrorMessage(sites.error)}</p> : null}
+    {sites?.data && !site ? <p>{translate('traffic.empty_sites')}</p> : null}
+    {site ? <>
+      <label>{translate('traffic.site')}<select value={site.id} onChange={(event) => setSelected(event.target.value)}>
+        {items.map(({ id, format }) => <option key={id} value={id}>{id} ({format})</option>)}
+      </select></label>
+      <WebsiteTrafficHistory endpoint={endpoint + '/' + encodeURIComponent(site.id)} />
+    </> : null}
+  </section>
+}
+
+function WebsiteTrafficHistory({ endpoint }: { endpoint: string }) {
+  const [range, setRange] = useState(windows[0])
+  const [measure, setMeasure] = useState<(typeof measures)[number]>(measures[0])
+  const state = useMonitorRead(endpoint + '?' + new URLSearchParams({ window: range.id }), readTrafficHistory, 30_000)
+  const history = state?.data
+  return <>
+    <div className="row-actions" aria-label={translate('pod.time_window')}>
+      {windows.map((item) => <button key={item.id} type="button" aria-pressed={item === range} onClick={() => setRange(item)}>{item.label}</button>)}
+    </div>
+    {!state ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
+    {state?.failed ? <p role="alert">{requestErrorMessage(state.error)}</p> : null}
+    {history ? <>
+      <p>{translate('traffic.ingested_at', dateText(history.site.last_seen_at))}</p>
+      {history.site.gaps || history.site.dropped ? <p role="status">
+        {translate('traffic.coverage', number.format(history.site.gaps), number.format(history.site.dropped))}
+      </p> : null}
+      <TrafficSummary data={history} />
+      {history.items.length ? <>
+        <div className="row-actions" aria-label={translate('traffic.trend')}>
+          {measures.map((item) => <button key={item.id} type="button" aria-pressed={item === measure} onClick={() => setMeasure(item)}>{item.label}</button>)}
+        </div>
+        <TimeSeriesChart points={history.items.map((item) => ({ at: item.at, value: item[measure.id] }))}
+          step={history.step_seconds} seconds={range.seconds} measure={measure.id} floor={1} format={measure.format} tick={dateTick}
+          pointLabel={translate('pod.chart_point')} describe={(item) => translate('pod.chart_value_remote', dateTick(Date.parse(item.at)), measure.format(item.value))} />
+      </> : <p>{translate('pod.empty_trend')}</p>}
+      {history.routes.length ? <>
+        <h4>{translate('traffic.routes')}</h4>
+        <ConsoleTable columns={[translate('traffic.route'), translate('traffic.requests'), translate('traffic.client_errors'), translate('traffic.server_errors')]}
+          rows={history.routes.map((route) => ({
+            key: route.name, cells: [route.name === 'other' ? translate('traffic.other') : route.name, number.format(route.requests),
+              number.format(route.client_errors), number.format(route.server_errors)],
+          }))} />
+      </> : null}
+    </> : null}
+  </>
+}
+
+type History = Awaited<ReturnType<typeof readTrafficHistory>>
+
+function duration(value?: number, overflow?: boolean) {
+  if (value === undefined) return translate('ui.unknown')
+  return overflow ? translate('traffic.ms_over', number.format(value)) : translate('traffic.ms_upper', number.format(value))
+}
+
+function TrafficSummary({ data: { total, latency } }: { data: History }) {
+  const cards = [
+    [translate('traffic.requests'), number.format(total.requests)],
+    [translate('traffic.page_views'), number.format(total.page_views)],
+    [translate('traffic.received'), trafficBytes(total.bytes_in)],
+    [translate('traffic.sent'), trafficBytes(total.bytes_out)],
+    [translate('traffic.redirects'), number.format(total.redirects)],
+    [translate('traffic.client_errors'), number.format(total.client_errors)],
+    [translate('traffic.server_errors'), number.format(total.server_errors)],
+    [translate('traffic.slow'), number.format(total.slow_requests)],
+    [translate('traffic.p50'), duration(latency.p50_ms, latency.p50_overflow)],
+    [translate('traffic.p95'), duration(latency.p95_ms, latency.p95_overflow)],
+  ]
+  return <dl className="traffic-summary">
+    {cards.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+  </dl>
+}

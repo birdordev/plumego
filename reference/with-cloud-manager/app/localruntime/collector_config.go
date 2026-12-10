@@ -12,24 +12,25 @@ import (
 var errConfig = errors.New("invalid private local inventory configuration")
 
 type collectorConfig struct {
-	OperationWorkers   int                `json:"operation_workers,omitempty"`
-	LinuxHost          *linuxHostSource   `json:"linux_host,omitempty"`
-	OperationJournal   string             `json:"operation_journal,omitempty"`
-	KubernetesInstalls []string           `json:"kubernetes_installs,omitempty"`
-	KubernetesReleases []string           `json:"kubernetes_releases,omitempty"`
-	KubernetesProfiles []string           `json:"kubernetes_profiles,omitempty"`
-	ManagedContainers  []string           `json:"managed_containers,omitempty"`
-	FileProfiles       []string           `json:"file_profiles,omitempty"`
-	ServiceProfiles    []string           `json:"service_profiles,omitempty"`
-	DatabaseProfiles   []string           `json:"database_profiles,omitempty"`
-	GatewayProfiles    []string           `json:"gateway_profiles,omitempty"`
-	ComposeProfiles    []string           `json:"compose_profiles,omitempty"`
-	ContainerSources   []dockerSource     `json:"container_sources,omitempty"`
-	ContainerdSources  []containerdSource `json:"containerd_sources,omitempty"`
-	TokenFile          string             `json:"token_file"`
-	Docker             *dockerSource      `json:"docker,omitempty"`
-	Colima             *vmSource          `json:"colima,omitempty"`
-	Lima               *vmSource          `json:"lima,omitempty"`
+	WebsiteTraffic     []websiteTrafficSource `json:"website_traffic,omitempty"`
+	OperationWorkers   int                    `json:"operation_workers,omitempty"`
+	LinuxHost          *linuxHostSource       `json:"linux_host,omitempty"`
+	OperationJournal   string                 `json:"operation_journal,omitempty"`
+	KubernetesInstalls []string               `json:"kubernetes_installs,omitempty"`
+	KubernetesReleases []string               `json:"kubernetes_releases,omitempty"`
+	KubernetesProfiles []string               `json:"kubernetes_profiles,omitempty"`
+	ManagedContainers  []string               `json:"managed_containers,omitempty"`
+	FileProfiles       []string               `json:"file_profiles,omitempty"`
+	ServiceProfiles    []string               `json:"service_profiles,omitempty"`
+	DatabaseProfiles   []string               `json:"database_profiles,omitempty"`
+	GatewayProfiles    []string               `json:"gateway_profiles,omitempty"`
+	ComposeProfiles    []string               `json:"compose_profiles,omitempty"`
+	ContainerSources   []dockerSource         `json:"container_sources,omitempty"`
+	ContainerdSources  []containerdSource     `json:"containerd_sources,omitempty"`
+	TokenFile          string                 `json:"token_file"`
+	Docker             *dockerSource          `json:"docker,omitempty"`
+	Colima             *vmSource              `json:"colima,omitempty"`
+	Lima               *vmSource              `json:"lima,omitempty"`
 }
 
 type vmSource struct {
@@ -62,9 +63,9 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 	var extra json.RawMessage
 	if decoder.Decode(&cfg) != nil || decoder.Decode(&extra) != io.EOF || !cleanAbsolute(cfg.TokenFile) ||
 		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && cfg.LinuxHost == nil && len(cfg.KubernetesProfiles) == 0 &&
-			len(cfg.ContainerSources) == 0 && len(cfg.ContainerdSources) == 0) ||
+			len(cfg.ContainerSources) == 0 && len(cfg.ContainerdSources) == 0 && len(cfg.WebsiteTraffic) == 0) ||
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
-		cfg.OperationWorkers != 0 && !cfg.managedOperations() {
+		cfg.OperationWorkers != 0 && !cfg.managedOperations() || !validTrafficSources(cfg.WebsiteTraffic) {
 		return collectorConfig{}, errConfig
 	}
 	if len(cfg.KubernetesProfiles) > 4 || len(cfg.KubernetesReleases) > 32 || len(cfg.KubernetesInstalls) > 32 ||
