@@ -65,7 +65,7 @@ func (p OperationPlan) valid() bool {
 		return false
 	}
 	if p.Kind != composeVolumeKind && p.Resource != "" ||
-		p.Kind != "kubernetes-release" && p.Kind != composeVolumeKind && p.Kind != "site-gateway" && p.Kind != "site-postgres-restore" && p.Kind != "site-mysql-restore" && p.Kind != "kubernetes-install" && p.Kind != "site-systemd" && p.BaselineSHA256 != "" {
+		p.Kind != "kubernetes-release" && p.Kind != composeVolumeKind && p.Kind != "site-gateway" && p.Kind != "site-postgres-restore" && p.Kind != "site-mysql-restore" && p.Kind != "kubernetes-install" && p.Kind != "site-systemd" && p.Kind != "site-container" && p.BaselineSHA256 != "" {
 		return false
 	}
 	switch p.Kind {
@@ -80,6 +80,9 @@ func (p OperationPlan) valid() bool {
 		return p.Action == "install" && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
 	case "site-content":
 		return p.Action == "publish" && validSHA(p.ArtifactSHA256) && validLabel.MatchString(p.Version)
+	case "site-container":
+		_, supported := containerAction(p.Action)
+		return supported && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
 	case "site-systemd":
 		return (p.Action == "start" || p.Action == "stop" || p.Action == "restart") && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
 	case "site-postgres-restore", "site-mysql-restore":
@@ -105,6 +108,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == "site-container" && p.Action == "pause" {
+		return state == "paused"
+	}
 	if p.Kind == "site-content" {
 		return state == "published"
 	}

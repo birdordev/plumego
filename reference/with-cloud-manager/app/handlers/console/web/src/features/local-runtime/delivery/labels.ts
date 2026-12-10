@@ -11,6 +11,7 @@ export const operationStatuses: Readonly<Record<string, string | undefined>> = {
 
 export const operationKinds: Readonly<Record<string, string | undefined>> = {
   'compose': translate('delivery.compose'),
+  'site-container': translate('delivery.container_action'),
   'site-content': translate('delivery.site_content'),
   'site-systemd': translate('delivery.host_service'),
   'colima-profile': translate('ui.local_colima_profile'),
@@ -26,6 +27,8 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
   install: translate('delivery.install'),
   apply: translate('delivery.apply'),
   publish: translate('delivery.publish'),
+  pause: translate('delivery.pause_container'),
+  resume: translate('delivery.resume_container'),
   restart: translate('delivery.restart'),
   restore: translate('delivery.restore'),
   deploy: translate('pod.release_deploy'),
@@ -37,6 +40,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
 }
 
 export const receiptStates: Readonly<Record<string, string | undefined>> = {
+  paused: translate('delivery.container_paused'),
   published: translate('delivery.published'),
   running: translate('ui.running'),
   restored: translate('ui.restored'),

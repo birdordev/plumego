@@ -167,6 +167,22 @@ site-delivery workspace-trash -workspace "$workspace" -path index.html
 site-delivery workspace-restore -workspace "$workspace" -path "$trash_id"
 ```
 
+## Docker、Podman 和原生项目
+
+容器 profile 包含 `name`、`version`、`runtime`、`socket`、`engine_id`、完整容器 ID `container` 及不可变镜像 ID `image_id`。站点执行账号只接触登记的 Unix socket。先用 `container-engine-id` 得到该引擎的标识。Podman 标识绑定本机身份和存储根目录。将 profile 加入连接器的 `managed_containers` 后，可提交启停、重启、暂停和恢复运行计划。暂停需要容器具备实际 cgroup。执行核验容器、镜像、运行状态和批准的代次后才调用原生引擎。启停等操作目标是已经创建的容器。
+
+```sh
+site-delivery container-engine-id -engine-runtime podman -engine-socket "$socket"
+site-delivery container-status -container "$container_profile"
+site-delivery container-plan -container "$container_profile" -action restart -id "$operation"
+```
+
+`project-runtimes` 列出 Go、Java、Node.js、PHP、Python、.NET 和通用进程的原生启动模板。`project-prepare` 校验工作目录下制品及解释器的 SHA-256，输出 systemd 单元正文和文件摘要。站点须提前建好项目专属服务账号和状态目录。将候选单元交给 `systemd-analyze verify`，由站点管理员安装单元，再按现有主机服务流程提交启停审批。
+
+## 限定文件完整性检查
+
+`integrity-baseline` 使用私有 JSON 中的 `root`、`baseline` 和相对路径数组 `paths`。它在站点目录之外保存一次性的基线。用 `integrity-check` 定期只读对照内容、大小和权限，可区分修改、缺失及无法验证。目录之外及通过符号链接访问的目标会被拒绝。该检查以非零退出报告偏差，可交由站点通知系统消费。
+
 ## HTTPS 证书检查
 
 Caddy 管理签发及续期。在站点定期运行 `site-delivery gateway-check -gateway "$gateway" -minimum-cert-validity 168h`。检查按站点返回证书到期时间、TLS 和 HTTP 状态，证书临期、握手失败或站点探针失败导致非零退出。可将退出状态交给现有告警系统。私有 CA 与公网入口分别按部署环境配置验证链。
