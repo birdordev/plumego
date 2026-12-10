@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -134,10 +133,17 @@ func BackupDatabase(ctx context.Context, profile string) (DatabaseSnapshot, erro
 }
 
 func (db siteDatabase) backup(ctx context.Context) (DatabaseSnapshot, error) {
-	base := filepath.Join(db.profile.BackupRoot, db.profile.BackupID)
-	if _, err := os.Lstat(base); !errors.Is(err, os.ErrNotExist) {
-		return DatabaseSnapshot{}, errors.New("snapshot ID is already in use")
+	repo, err := openSnapshotRepository(ctx, db.profile.BackupRoot)
+	if err != nil {
+		return DatabaseSnapshot{}, err
 	}
+	defer repo.close()
+	limit, err := repo.reserve(ctx, db.profile.BackupID, "")
+	if err != nil {
+		return DatabaseSnapshot{}, err
+	}
+	limit = min(limit, maxDatabaseBackup)
+	base := filepath.Join(db.profile.BackupRoot, db.profile.BackupID)
 	id, err := db.container(ctx)
 	if err != nil {
 		return DatabaseSnapshot{}, err
@@ -147,11 +153,11 @@ func (db siteDatabase) backup(ctx context.Context) (DatabaseSnapshot, error) {
 	if err != nil || cmd.Start() != nil {
 		return DatabaseSnapshot{}, errDatabase
 	}
-	sql, readErr := io.ReadAll(io.LimitReader(pipe, maxDatabaseBackup+1))
-	if readErr != nil || len(sql) > maxDatabaseBackup {
+	sql, readErr := io.ReadAll(io.LimitReader(pipe, limit+1))
+	if readErr != nil || int64(len(sql)) > limit {
 		_ = cmd.Process.Kill()
 	}
-	if cmd.Wait() != nil || readErr != nil || len(sql) == 0 || len(sql) > maxDatabaseBackup {
+	if cmd.Wait() != nil || readErr != nil || len(sql) == 0 || int64(len(sql)) > limit {
 		return DatabaseSnapshot{}, errors.New("snapshot failed or exceeded the backup size limit")
 	}
 	current, err := db.container(ctx)
@@ -163,6 +169,9 @@ func (db siteDatabase) backup(ctx context.Context) (DatabaseSnapshot, error) {
 		SQLSHA256: sum(sql), Bytes: len(sql)}
 	manifest, err := json.Marshal(snapshot)
 	if err != nil {
+		return DatabaseSnapshot{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return DatabaseSnapshot{}, err
 	}
 	if err := publishBundle(db.profile.BackupRoot, base, map[string][]byte{"bundle.json": manifest, "database.sql": sql}); err != nil {

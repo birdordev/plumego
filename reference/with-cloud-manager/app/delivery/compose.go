@@ -230,6 +230,10 @@ func DecodeFile(path string, dst any) error {
 	if err != nil {
 		return err
 	}
+	return decodeSiteJSON(data, dst)
+}
+
+func decodeSiteJSON(data []byte, dst any) error {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF {

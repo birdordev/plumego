@@ -1,0 +1,137 @@
+//go:build linux || darwin
+
+package delivery
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func writeRepositoryFixtureJSON(t *testing.T, path string, value any) {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func privateRepositoryFixture(t *testing.T, policy SnapshotRepositoryPolicy) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeRepositoryFixtureJSON(t, filepath.Join(root, snapshotPolicyFile), policy)
+	return root
+}
+
+func createRepositoryFixture(ctx context.Context, root string, meta SnapshotManifest, payload string) (SnapshotManifest, error) {
+	return writeSnapshot(ctx, root, meta, func(w io.Writer) error {
+		_, err := io.WriteString(w, payload)
+		return err
+	})
+}
+
+func TestSnapshotRepositoryEnforcesPayloadQuotaAndWriterLock(t *testing.T) {
+	root := privateRepositoryFixture(t, SnapshotRepositoryPolicy{Version: 1, MaxBytes: 12, MaxSnapshots: 2})
+	create := func(ctx context.Context, id, data string) error {
+		_, err := createRepositoryFixture(ctx, root, SnapshotManifest{ID: id, Engine: "website-files", Source: "site"}, data)
+		return err
+	}
+	if err := create(t.Context(), "first", "12345678"); err != nil {
+		t.Fatal(err)
+	}
+	if err := create(t.Context(), "oversized", "12345"); !errors.Is(err, errSnapshotQuota) {
+		t.Fatalf("quota failed to reject the overrun: %v", err)
+	}
+	if err := create(t.Context(), "first", "same-id"); !errors.Is(err, errSnapshotExists) {
+		t.Fatalf("duplicate accepted: %v", err)
+	}
+	repo, err := openSnapshotRepository(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	waitErr := create(ctx, "waiting", "1234")
+	repo.close()
+	if !errors.Is(waitErr, context.DeadlineExceeded) {
+		t.Fatalf("concurrent writer did not wait for the repository lock: %v", waitErr)
+	}
+	if err := create(t.Context(), "fits", "1234"); err != nil {
+		t.Fatal(err)
+	}
+	if err := create(t.Context(), "extra", "1"); !errors.Is(err, errSnapshotQuota) {
+		t.Fatalf("full repository accepted an extra snapshot: %v", err)
+	}
+	usage, err := InspectSnapshotRepository(t.Context(), root)
+	if err != nil || usage.Snapshots != 2 || usage.Bytes != 12 || usage.StagedBytes != 0 {
+		t.Fatalf("incorrect usage after failed writes: %+v, %v", usage, err)
+	}
+}
+
+func TestSnapshotRetentionPreservesVerifiedPointsAndRecoversReclaim(t *testing.T) {
+	root := privateRepositoryFixture(t, SnapshotRepositoryPolicy{Version: 1, RetainDays: 2, RetainLast: 1})
+	now := time.Now().UTC()
+	create := func(id, source string, age int) SnapshotManifest {
+		t.Helper()
+		meta, err := createRepositoryFixture(t.Context(), root, SnapshotManifest{ID: id, Engine: "website-files", Source: source}, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta.CreatedAt = now.AddDate(0, 0, -age)
+		writeRepositoryFixtureJSON(t, filepath.Join(root, id, "manifest.json"), meta)
+		return meta
+	}
+	create("old", "alpha", 10)
+	create("fallback", "alpha", 6)
+	broken := create("broken", "alpha", 0)
+	if err := os.WriteFile(filepath.Join(root, broken.ID, "payload"), []byte(strings.Repeat("x", int(broken.Bytes))), 0600); err != nil {
+		t.Fatal(err)
+	}
+	create("independent", "beta", 7)
+	plan, err := PlanSnapshotRetention(t.Context(), root, now)
+	if err != nil || len(plan.Remove) != 1 || plan.Remove[0].ID != "old" || len(plan.Protected) != 2 ||
+		!slices.Contains(plan.Unverified, "broken") {
+		t.Fatalf("unexpected retention decision: %+v, %v", plan, err)
+	}
+	create("later", "gamma", 0)
+	if _, err := ApplySnapshotRetention(t.Context(), root, plan.SHA256, now); err == nil {
+		t.Fatal("apply accepted a stale plan")
+	}
+	if _, err := os.Lstat(filepath.Join(root, "old")); err != nil {
+		t.Fatal("stale plan affected published snapshot")
+	}
+	plan, err = PlanSnapshotRetention(t.Context(), root, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 模拟进程在获准制品已原子移出可恢复目录后中断。
+	tombstone := snapshotRetiredPrefix + plan.Remove[0].ManifestSHA256
+	if err := os.Rename(filepath.Join(root, "old"), filepath.Join(root, tombstone)); err != nil {
+		t.Fatal(err)
+	}
+	plan, err = PlanSnapshotRetention(t.Context(), root, now)
+	if err != nil || !slices.Contains(plan.Retired, tombstone) || len(plan.Remove) != 0 {
+		t.Fatalf("interrupted reclaim missing: %+v, %v", plan, err)
+	}
+	applied, err := ApplySnapshotRetention(t.Context(), root, plan.SHA256, now)
+	if err != nil || !slices.Contains(applied.Reclaimed, tombstone) {
+		t.Fatalf("reclaim did not finish: %+v, %v", applied, err)
+	}
+	usage, err := InspectSnapshotRepository(t.Context(), root)
+	if err != nil || usage.Snapshots != 4 || usage.RetiredBytes != 0 {
+		t.Fatalf("incorrect usage after reclaim: %+v, %v", usage, err)
+	}
+}

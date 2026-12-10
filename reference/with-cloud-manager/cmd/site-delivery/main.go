@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|cache-backup|cache-stage-restore|clickhouse-backup|clickhouse-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|project-prepare|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|website-backup|website-restore|snapshot-upload|snapshot-fetch")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|cache-backup|cache-stage-restore|clickhouse-backup|clickhouse-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|project-prepare|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|website-backup|website-restore|snapshot-upload|snapshot-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -42,6 +42,8 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	bundlePath := options.String("bundle", "", "approved bundle.json")
 	action := options.String("action", "install", "install, start, stop, restart, recreate or rollback")
 	snapshotTransfer := options.String("snapshot-transfer", "", "private encrypted repository transfer profile")
+	repository := options.String("repository", "", "private snapshot repository directory")
+	retentionSHA := options.String("retention-sha256", "", "approved local retention plan digest")
 	manifestSHA := options.String("manifest-sha256", "", "verified remote manifest fingerprint")
 	websiteBackup := options.String("website-backup-profile", "", "private website backup profile")
 	destination := options.String("destination", "", "new restore directory")
@@ -79,6 +81,8 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 		return out.Encode(delivery.Catalog())
 	case "snapshot-upload", "snapshot-fetch":
 		return snapshotTransferCommand(ctx, args[0], *snapshotTransfer, *manifestSHA, out)
+	case "snapshot-repository-status", "snapshot-retention-plan", "snapshot-retention-apply":
+		return snapshotRepositoryCommand(ctx, args[0], *repository, *retentionSHA, out)
 	case "website-backup", "website-restore":
 		return websiteBackupCommand(ctx, args[0], *websiteBackup, *destination, out)
 	case "cache-backup", "cache-stage-restore":

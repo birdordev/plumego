@@ -78,12 +78,15 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (Protect
 	tick := ProtectionTick{Slot: &slot}
 	if _, err := os.Lstat(filepath.Join(root, id)); errors.Is(err, os.ErrNotExist) {
 		snapshot, err := create(ctx)
-		if err != nil {
+		if err != nil && !errors.Is(err, errSnapshotExists) {
 			return tick, err
 		}
-		tick.Snapshot = &snapshot
-		tick.State = "created"
-	} else {
+		if err == nil {
+			tick.Snapshot = &snapshot
+			tick.State = "created"
+		}
+	}
+	if tick.Snapshot == nil {
 		meta, file, err := openSnapshot(root, id)
 		if err != nil {
 			return tick, err
@@ -152,6 +155,11 @@ func (s ProtectionSchedule) snapshotSource(id string) (func(context.Context) (Sn
 }
 
 func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer) (SnapshotTransferReceipt, error) {
+	repo, err := openSnapshotRepository(ctx, transfer.Repository)
+	if err != nil {
+		return SnapshotTransferReceipt{}, err
+	}
+	defer repo.close()
 	dir := filepath.Join(transfer.Repository, transfer.BackupID)
 	manifest, err := readPrivate(filepath.Join(dir, "manifest.json"), 64<<10)
 	if err != nil {
@@ -171,7 +179,7 @@ func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer) (Snapshot
 		receipt.ManifestSHA256 == sum(manifest) && receipt.Backend == transfer.Backend && receipt.Bytes > 0 {
 		return receipt, nil
 	}
-	receipt, err = transfer.upload(ctx)
+	receipt, err = transfer.uploadLocked(ctx)
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
 	}

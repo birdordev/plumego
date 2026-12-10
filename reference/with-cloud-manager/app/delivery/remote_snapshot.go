@@ -111,6 +111,15 @@ func TransferSnapshot(ctx context.Context, profile string) (SnapshotTransferRece
 }
 
 func (t SnapshotTransfer) upload(ctx context.Context) (SnapshotTransferReceipt, error) {
+	repo, err := openSnapshotRepository(ctx, t.Repository)
+	if err != nil {
+		return SnapshotTransferReceipt{}, err
+	}
+	defer repo.close()
+	return t.uploadLocked(ctx)
+}
+
+func (t SnapshotTransfer) uploadLocked(ctx context.Context) (SnapshotTransferReceipt, error) {
 	meta, data, err := openSnapshot(t.Repository, t.BackupID)
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
@@ -181,6 +190,18 @@ func FetchSnapshot(ctx context.Context, profile, checksum string) (SnapshotTrans
 		meta.Version != 1 || meta.Bytes <= 0 || meta.Bytes > maxSnapshotBytes || !hexDigestPattern.MatchString(meta.SHA256) || meta.CreatedAt.IsZero() {
 		return SnapshotTransferReceipt{}, errSnapshotTransfer
 	}
+	repo, err := openSnapshotRepository(ctx, t.Repository)
+	if err != nil {
+		return SnapshotTransferReceipt{}, err
+	}
+	defer repo.close()
+	limit, err := repo.reserve(ctx, t.BackupID, "")
+	if err != nil {
+		return SnapshotTransferReceipt{}, err
+	}
+	if meta.Bytes > limit {
+		return SnapshotTransferReceipt{}, errSnapshotQuota
+	}
 	stage, err := os.MkdirTemp(t.Repository, ".snapshot-fetch-")
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
@@ -201,7 +222,7 @@ func FetchSnapshot(ctx context.Context, profile, checksum string) (SnapshotTrans
 	if err := writeBundleFile(filepath.Join(stage, "manifest.json"), manifest); err != nil {
 		return SnapshotTransferReceipt{}, err
 	}
-	if err := publishSnapshotDirectory(stage, filepath.Join(t.Repository, t.BackupID)); err != nil {
+	if err := repo.publish(ctx, filepath.Base(stage), t.BackupID); err != nil {
 		return SnapshotTransferReceipt{}, err
 	}
 	return SnapshotTransferReceipt{ID: meta.ID, ManifestSHA256: checksum, Bytes: meta.Bytes, Backend: t.Backend}, nil

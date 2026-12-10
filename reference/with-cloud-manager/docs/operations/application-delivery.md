@@ -117,6 +117,30 @@ site-delivery snapshot-fetch -snapshot-transfer "$recovery_transfer" -manifest-s
 site-delivery protection-tick -schedule "$protection_schedule"
 ```
 
+### 本地仓库配额与保留
+
+Linux 和 macOS 站点可在已有私有仓库根目录放置仅所有者可读的 `.snapshot-policy.json`。启用前更新访问该仓库的所有 `site-delivery` 进程。仓库须位于支持文件锁和原子改名的文件系统上。
+
+```json
+{
+  "version": 1,
+  "max_bytes": 107374182400,
+  "max_snapshots": 40,
+  "retain_days": 14,
+  "retain_last": 2
+}
+```
+
+`max_bytes` 按仓库中制品载荷的逻辑字节数计量，包含中断后留存的暂存和待回收载荷。`max_snapshots` 限制已发布的制品数。两项为零时分别表示不限额。设有 `retain_days` 时，每组至少保留 `retain_last` 份通过校验的恢复点。分组按引擎、源实例、数据源、数据库和镜像确定。保留计划按 UTC 日期执行，保留窗口内的制品不受份数影响。损坏或不识别的制品保留供人工处理。
+
+```sh
+site-delivery snapshot-repository-status -repository "$repository"
+site-delivery snapshot-retention-plan -repository "$repository"
+site-delivery snapshot-retention-apply -repository "$repository" -retention-sha256 "$reviewed_plan_digest"
+```
+
+达到配额会拒绝新快照，定时备份不会自动删除数据。应用保留计划时会重新校验受保护的恢复点和候选，仓库制品、策略或日期变化时重新生成计划。文件先原子移出恢复目录，再回收空间。回收中断后，重新生成计划可继续处理待回收项。该策略适用于本地仓库，包括旧格式 PostgreSQL 制品。远端 S3、SFTP 和 WebDAV 的保留策略独立管理。
+
 ## 私网 Kubernetes 和 k3s 首次安装
 
 在集群网络内部署现有的[私网站点连接器](../inventory/local-connectors.md#纳管私网-kubernetesk3s)。将应用安装配置文件加入连接器的 `kubernetes_installs`。配置包含 `site`、`writer_profile` 和 `install`。install 包含 `application`、`namespace` 和 `replicas`，可选择以下引用。

@@ -31,14 +31,19 @@ type snapshotWriter struct {
 	ctx     context.Context
 	dst     io.Writer
 	written int64
+	limit   int64
 }
 
 func (w *snapshotWriter) Write(b []byte) (int, error) {
 	if err := w.ctx.Err(); err != nil {
 		return 0, err
 	}
-	if int64(len(b)) > maxSnapshotBytes-w.written {
-		return 0, errors.New("snapshot exceeds storage limit")
+	limit := w.limit
+	if limit == 0 {
+		limit = maxSnapshotBytes
+	}
+	if int64(len(b)) > limit-w.written {
+		return 0, errSnapshotQuota
 	}
 	size, err := w.dst.Write(b)
 	w.written += int64(size)
@@ -46,12 +51,17 @@ func (w *snapshotWriter) Write(b []byte) (int, error) {
 }
 
 func writeSnapshot(ctx context.Context, root string, meta SnapshotManifest, write func(io.Writer) error) (SnapshotManifest, error) {
-	if !namePattern.MatchString(meta.ID) || privateDirectory(root) != nil {
+	if !namePattern.MatchString(meta.ID) {
 		return SnapshotManifest{}, errors.New("invalid snapshot destination")
 	}
-	destination := filepath.Join(root, meta.ID)
-	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
-		return SnapshotManifest{}, errors.New("snapshot already exists")
+	repo, err := openSnapshotRepository(ctx, root)
+	if err != nil {
+		return SnapshotManifest{}, err
+	}
+	defer repo.close()
+	limit, err := repo.reserve(ctx, meta.ID, "")
+	if err != nil {
+		return SnapshotManifest{}, err
 	}
 	stage, err := os.MkdirTemp(root, ".snapshot-")
 	if err != nil {
@@ -63,7 +73,7 @@ func writeSnapshot(ctx context.Context, root string, meta SnapshotManifest, writ
 		return SnapshotManifest{}, err
 	}
 	hash := sha256.New()
-	stream := &snapshotWriter{ctx: ctx, dst: io.MultiWriter(file, hash)}
+	stream := &snapshotWriter{ctx: ctx, dst: io.MultiWriter(file, hash), limit: limit}
 	if err := write(stream); err != nil {
 		return SnapshotManifest{}, errors.Join(err, file.Close())
 	}
@@ -81,7 +91,7 @@ func writeSnapshot(ctx context.Context, root string, meta SnapshotManifest, writ
 	if err := writeBundleFile(filepath.Join(stage, "manifest.json"), doc); err != nil {
 		return SnapshotManifest{}, err
 	}
-	if err := publishSnapshotDirectory(stage, destination); err != nil {
+	if err := repo.publish(ctx, filepath.Base(stage), meta.ID); err != nil {
 		return SnapshotManifest{}, err
 	}
 	return meta, nil
