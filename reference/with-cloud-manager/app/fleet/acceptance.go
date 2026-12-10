@@ -290,3 +290,21 @@ func deliveryContains(report Delivery, name string) bool {
 func probeURL(host string, port int) string {
 	return "http://" + host + ":" + strconv.Itoa(port) + "/ready"
 }
+
+func (s Station) maintenanceWorkloads(ctx context.Context, server Node, target string) error {
+	a := s.Plan.Acceptance
+	if a == nil {
+		return nil
+	}
+	client, err := s.findProbe(ctx, server, a.Client)
+	if err != nil {
+		return err
+	}
+	if client.Spec.NodeName == target {
+		return errors.New("business probe must run outside the maintenance target")
+	}
+	if err := s.checkHTTPMarker(ctx, server, probeURL(a.Service+"."+a.Namespace+".svc", a.ServicePort)); err != nil {
+		return err
+	}
+	return s.checkIngress(ctx, server)
+}

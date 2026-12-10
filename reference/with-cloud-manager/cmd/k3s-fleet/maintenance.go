@@ -12,6 +12,8 @@ import (
 )
 
 type maintenanceFlags struct {
+	shutdown       *string
+	nodeUID        *string
 	backup         *string
 	escrow         *string
 	changeApproval *string
@@ -24,6 +26,8 @@ type maintenanceFlags struct {
 
 func maintenanceOptions(f *flag.FlagSet) maintenanceFlags {
 	return maintenanceFlags{
+		shutdown:       f.String("shutdown-operation", "", "successful approved hardware shutdown operation"),
+		nodeUID:        f.String("node-uid", "", "old kubernetes node UID"),
 		backup:         f.String("backup-dir", "", "absolute snapshot bundle directory"),
 		escrow:         f.String("escrow-token-out", "", "absolute token escrow path, separate from backup"),
 		changeApproval: f.String("approve-change", "", "approved upgrade or restore digest"),
@@ -68,6 +72,25 @@ func (f maintenanceFlags) run(ctx context.Context, command string, s fleet.Stati
 	defer func() { _ = snapshot.Close() }()
 	target := fleet.Release{Version: *f.version, SHA256: *f.binarySHA}
 	switch command {
+	case "retire-plan", "retire":
+		r := fleet.Retirement{PlanSHA: hash, Node: selection, NodeUID: *f.nodeUID, Drain: *f.drain,
+			Shutdown: *f.shutdown, SnapshotSHA: b.SHA256}
+		if err := r.Validate(s.Plan, b); err != nil {
+			return err
+		}
+		if command == "retire-plan" {
+			return encodeChange(out, r.Digest(), r)
+		}
+		if r.Digest() != *f.changeApproval {
+			return errors.New("approved node retirement digest mismatch")
+		}
+		cloud, err := configuredCloud(s.Plan)
+		if err != nil {
+			return err
+		}
+		result, err := s.Retire(ctx, cloud, r, b)
+		return errors.Join(out.Encode(result), err)
+
 	case "upgrade-plan", "upgrade":
 		u := fleet.Upgrade{PlanSHA256: hash, SnapshotSHA256: b.SHA256, Node: selection, Drain: *f.drain,
 			From: fleet.Release{Version: s.Plan.Version, SHA256: s.Plan.BinarySHA256}, Target: target}

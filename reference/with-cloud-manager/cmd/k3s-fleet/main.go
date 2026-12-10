@@ -26,7 +26,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: k3s-fleet plan|preflight|pxe|install-spec|install-confirm|hosts|join|verify|capacity|accept|enroll|observe|backup|upgrade-plan|upgrade|restore-plan|restore -plan FILE")
+		return errors.New("usage: k3s-fleet plan|preflight|pxe|install-spec|install-confirm|hosts|join|verify|capacity|accept|enroll|observe|backup|upgrade-plan|upgrade|restore-plan|restore|retire-plan|retire -plan FILE")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	manifest := flags.String("plan", "", "fleet plan JSON")
@@ -84,16 +84,16 @@ func run(ctx context.Context, args []string) error {
 		station := fleet.Station{Plan: plan, Remote: ssh}
 		result, err := station.ConfirmInstallation(ctx, cloud, nodes[0], *deployment, *media)
 		return errors.Join(out.Encode(result), err)
-	case "upgrade-plan", "restore-plan":
+	case "upgrade-plan", "restore-plan", "retire-plan":
 		return maintenance.run(ctx, args[0], fleet.Station{Plan: plan}, out, hash, *approval, *selection, *binary, *serverToken)
-	case "hosts", "verify", "join", "enroll", "accept", "capacity", "observe", "backup", "upgrade", "restore":
+	case "hosts", "verify", "join", "enroll", "accept", "capacity", "observe", "backup", "upgrade", "restore", "retire":
 		ssh, err := fleet.NewSSH(plan.SSHUser, *knownHosts)
 		if err != nil {
 			return err
 		}
 		station := fleet.Station{Plan: plan, Remote: ssh}
 		switch args[0] {
-		case "backup", "upgrade", "restore":
+		case "backup", "upgrade", "restore", "retire":
 			return maintenance.run(ctx, args[0], station, out, hash, *approval, *selection, *binary, *serverToken)
 		case "observe":
 			if *format != "prometheus" && *format != "json" {

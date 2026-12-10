@@ -109,3 +109,11 @@ k3s-fleet restore -plan fleet.json -backup-dir /protected/backups/site-20261210 
 ### 容量与单节点维护余量
 
 `k3s-fleet capacity -plan fleet.json -known-hosts /secure/known_hosts` 输出物理主机可见容量、Kubernetes 可分配量、Pod requests 和声明的 limits。同步检查集群身份和 Pod 分页版本。对每个 Agent 计算下线后其他 Ready 且可调度 Agent 的剩余量，与迁移需求比较，并单列本地数据卷、PVC、亲和性和拓扑分布等放置约束。另显示尚未调度的 Pod 数量。该报告是总量检查，现场仍需通过驱逐预检与实际调度核验 PDB、污点、GPU 等资源及每个 Pod 的落点。实时主机使用量由 `observe` 展示，两个口径独立。
+
+### 退役和替换
+
+先以独立审批完成节点禁用调度与驱逐，再对同一台裸机执行审批关机并刷新完整 Redfish 盘点。准备六项绑定输入：原计划、原节点名、原 Node UID、驱逐操作、关机操作和最近 24 小时内的当前版本快照。运行 `retire-plan -plan FILE -nodes NODE -node-uid UID -drain-operation ID -shutdown-operation ID -backup-dir DIR` 生成变更摘要。用同样的参数执行 `retire`，并提供 `-approve-change SHA256 -known-hosts FILE`。
+
+退役检查其他节点与 etcd 就绪、原硬件确实关机、当前驱逐回执、对象 UID 及资源版本。Server 退役还要从幸存 Server 读取 etcd，确认两名投票成员的地址。幸存 Server 须安装 `/usr/local/bin/etcdctl`。当 etcd 成员尚未收敛时保留待复核结果，经只读重查确认后再接入替换机。恢复第三个 Server 时把任一健康的幸存 Server 放在更新计划的首位，以现有集群的 HTTPS 注册地址执行新节点 `join`。Agent 按新硬件 UUID 与资产归属更新计划后重新加入。扩容与替换结束后刷新台账和核对新的集群清单。
+
+计划带有工作负载验收配置时，滚动升级在写入前和节点恢复 Ready 后均核验 Service 和 Ingress 探针。探针 Client 必须运行在维护目标之外。业务探针失败会保留暂停调度状态。

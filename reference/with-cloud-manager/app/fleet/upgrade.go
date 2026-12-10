@@ -123,6 +123,9 @@ func (s Station) Upgrade(ctx context.Context, cloud Cloud, u Upgrade, b Backup, 
 	if err := cloud.verifiedDrain(ctx, s.Plan, u, before, anchor); err != nil {
 		return result, err
 	}
+	if err := s.maintenanceWorkloads(ctx, server, target.Name); err != nil {
+		return result, err
+	}
 	if err := s.Stage(ctx, target, u.Target, binary); err != nil {
 		return result, err
 	}
@@ -153,6 +156,10 @@ func (s Station) Upgrade(ctx context.Context, cloud Cloud, u Upgrade, b Backup, 
 				}
 				if n.Ready() && n.Spec.Unschedulable && n.Status.NodeInfo.KubeletVersion == u.Target.Version &&
 					(target.Role != "server" || s.localEtcdReady(wait, target)) {
+					if err := s.maintenanceWorkloads(wait, server, target.Name); err != nil {
+						result.State = "business_probe_failed"
+						return result, err
+					}
 					result.State, result.Version = "ready_for_scheduling_approval", u.Target.Version
 					return result, nil
 				}
