@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|service-host-id|service-status|service-plan|files-list|files-publish-plan")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|service-host-id|service-status|service-plan|files-list|files-publish-plan")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -37,6 +37,7 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	options := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	application := options.String("app", "", "approved application JSON")
 	target := options.String("target", "", "private runtime target JSON")
+	minFree := options.Uint64("min-free-bytes", 256<<20, "minimum free capacity for the bundle directory")
 	root := options.String("root", "", "private versioned bundle directory")
 	bundlePath := options.String("bundle", "", "approved bundle.json")
 	action := options.String("action", "install", "install, start, stop, restart, recreate or rollback")
@@ -96,6 +97,13 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 		return errors.Join(out.Encode(status), err)
 	case "gateway-bootstrap", "gateway-plan":
 		return gatewayCommand(ctx, args[0], *gateway, *id, out)
+	case "compose-preflight":
+		var t delivery.ComposeTarget
+		if err := delivery.DecodeFile(*target, &t); err != nil {
+			return err
+		}
+		result, err := localruntime.CheckComposeTarget(ctx, t, *root, *minFree)
+		return errors.Join(out.Encode(result), err)
 	case "compose-prepare":
 		var app delivery.Application
 		var t delivery.ComposeTarget

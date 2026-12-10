@@ -11,12 +11,15 @@
 目标 JSON 包含 `binary`、`socket`、`engine_id` 和 `loopback_port`。制品目录及配置文件需采用当前用户可读的私有权限。站点准备步骤从云管模块目录执行。
 
 ```sh
+go run ./cmd/site-delivery compose-preflight -target "$target" -root "$versions"
 go run ./cmd/site-delivery compose-prepare -app "$app" -target "$target" -root "$versions"
 go run ./cmd/site-delivery compose-plan -bundle "$bundle" -action install -id "$operation"
 go run ./cmd/site-delivery health -bundle "$bundle"
 ```
 
-将每个要启用的版本的 `profile.json` 加入站点连接器的 `compose_profiles` 后重载连接器。向该连接器提交第二条命令输出的操作请求，由有权限的用户审批。首次安装会在已存在项目时拒绝，升级用新版本的 `recreate`，回滚用历史版本的 `rollback`。`health` 在站点回环地址探测应用。连接器操作回执和 HTTP 应用健康状态各有独立证据。
+将每个要启用的版本的 `profile.json` 加入站点连接器的 `compose_profiles` 后重载连接器。向该连接器提交 `compose-plan` 输出的操作请求，由有权限的用户审批。首次安装会在已存在项目时拒绝，升级用新版本的 `recreate`，回滚用历史版本的 `rollback`。`health` 在站点回环地址探测应用。连接器操作回执和 HTTP 应用健康状态各有独立证据。
+
+预检输出 Docker Linux 引擎及架构、当前主机的制品目录可用空间和固定失败代码。默认要求制品目录至少有 256 MiB 可用空间，可通过 `-min-free-bytes` 配置。端口同时检查 Docker 已发布端口和本机回环绑定。预检结果只反映检查时的状态，审批执行仍核对实时引擎和项目状态。
 
 ## 域名与 HTTPS
 
