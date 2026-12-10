@@ -58,7 +58,9 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (Protect
 	if err := DecodeFile(path, &spec); err != nil {
 		return ProtectionTick{}, err
 	}
-	if spec.Source != "website-files" && spec.Source != "mysql" && spec.Source != "postgresql" {
+	switch spec.Source {
+	case "website-files", "mysql", "postgresql", "redis", "valkey":
+	default:
 		return ProtectionTick{}, errors.New("unsupported scheduled backup source")
 	}
 	slot, err := spec.latestSlot(now)
@@ -73,7 +75,7 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (Protect
 	if err != nil {
 		return ProtectionTick{}, err
 	}
-	tick := ProtectionTick{State: "reused", Slot: &slot}
+	tick := ProtectionTick{Slot: &slot}
 	if _, err := os.Lstat(filepath.Join(root, id)); errors.Is(err, os.ErrNotExist) {
 		snapshot, err := create(ctx)
 		if err != nil {
@@ -87,10 +89,11 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (Protect
 			return tick, err
 		}
 		defer func() { _ = file.Close() }()
-		if meta.Engine != spec.Source || meta.Source != source {
+		if meta.Engine != spec.Source || meta.Source != source || verifySnapshot(ctx, file, meta) != nil {
 			return tick, errors.New("existing scheduled snapshot failed verification")
 		}
 		tick.Snapshot = &meta
+		tick.State = "reused"
 	}
 	if spec.TransferProfile != "" {
 		transfer, err := loadTransfer(ctx, spec.TransferProfile)
@@ -108,6 +111,14 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (Protect
 }
 
 func (s ProtectionSchedule) snapshotSource(id string) (func(context.Context) (SnapshotManifest, error), string, string, error) {
+	if s.Source == "redis" || s.Source == "valkey" {
+		profile, err := loadCacheSnapshot(s.SourceProfile)
+		if err != nil || profile.Engine != s.Source || !profile.validSource() {
+			return nil, "", "", errCacheProfile
+		}
+		profile.BackupID = id
+		return profile.backup, profile.Repository, profile.Name, nil
+	}
 	if s.Source == "website-files" {
 		files, err := loadFilesBackup(s.SourceProfile)
 		if err != nil {
