@@ -113,6 +113,8 @@ cloud-manager local-compose plan /absolute/private/compose-profile.json dev-serv
 
 使用有执行权限的项目身份运行 `local-connectors request-operation TENANT PROJECT CONNECTOR`，从标准输入接收请求体。独立的项目审批人运行 `local-connectors review-operation TENANT PROJECT CONNECTOR OPERATION`，输入 `{"action":"approve","sha256":"<plan_sha256>"}`。状态和回执可用 `get-operation` 查看。审批有效期 15 分钟。操作 ID 重试必须携带原始请求。
 
+也可在控制台连接器的「应用交付」中导入站点生成的 JSON 文件或粘贴内容。提交预览与审批详情使用相同字段，展示目标、操作、版本、相关资源、计划及制品摘要。有当前状态摘要时一并显示。可能中断服务、恢复数据或删除卷的操作会显示影响提示。
+
 操作绑定 Engine、项目、动作、版本和配置摘要。站点执行前重新校验摘要，在私有临时目录固化已解析的 Compose 配置。执行需要已在目标 Engine 中存在的摘要固定镜像，以及没有外部文件引用的 Compose 配置。每个服务使用一个副本。支持命名卷，禁止文件绑定挂载、构建、外部配置和外部秘密。原生命令输出及固化配置不会上传。启动等待健康检查并保留已有容器。纳入已有且尚无管理版本标识的容器时，先审批该版本的重建操作。停止保留卷；重建和回滚也保留命名卷。回滚要提交独立预案并指向操作记录中已成功发布过的同一版本及摘要。 [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/) · [Compose stop](https://docs.docker.com/reference/cli/docker/compose/stop/)
 
 控制端先持久化领取记录，再返回执行授权。站点在本地磁盘记录操作 ID 和批准摘要，在实际写入前复核连接器、申请人、审批人、领取期限和恢复冻结。切换或恢复数据库后，冻结点之前的旧计划不再领取。站点对同一个操作 ID 只尝试一次原生写入，即使控制库重复提供该操作。不要在迁移连接器或恢复数据库时清除本地执行目录。回执丢失后等领取窗口结束，只观察 Docker 当前状态。重建和回滚必须看到对应操作写入的容器标签。无法确认结果时保留 `uncertain`，并暂停此连接器的新操作。运维人员在站点完成核查后，可由另一位项目管理员提交 `{"action":"abandon","sha256":"<plan_sha256>"}` 解除阻塞。原操作不会重新派发。每次申请、审批、领取、对账或放弃均写入项目审计。

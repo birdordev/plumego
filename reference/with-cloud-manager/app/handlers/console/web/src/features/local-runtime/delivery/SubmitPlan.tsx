@@ -2,16 +2,38 @@ import { useState, type FormEvent } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import { parsePlan, submitPlan, type LocalOperation } from './api'
+import { PlanDetails } from './PlanDetails'
+
+const maxPlanBytes = 4096
 
 export function SubmitPlan({ target, saved }: { target: string; saved: (operation: LocalOperation) => void }) {
   const [value, setValue] = useState('')
+  const [reading, setReading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const plan = parsePlan(value)
+
+  async function loadFile(file: File) {
+    setValue('')
+    setError('')
+    setReading(true)
+    try {
+      const raw = file.size <= maxPlanBytes ? await file.text() : ''
+      if (!parsePlan(raw)) {
+        setError(translate('delivery.invalid_plan'))
+        return
+      }
+      setValue(raw)
+    } catch {
+      setError(translate('delivery.invalid_plan'))
+    } finally {
+      setReading(false)
+    }
+  }
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const plan = parsePlan(value)
-    if (!plan) {
+    if (!plan || reading || busy) {
       setError(translate('delivery.invalid_plan'))
       return
     }
@@ -28,11 +50,20 @@ export function SubmitPlan({ target, saved }: { target: string; saved: (operatio
   }
 
   return <form onSubmit={(event) => { void send(event) }}>
+    <label>{translate('delivery.import_plan')}
+      <input type="file" accept=".json,application/json" disabled={busy || reading} onChange={(event) => {
+        const file = event.currentTarget.files?.[0]
+        event.currentTarget.value = ''
+        if (file) void loadFile(file)
+      }} />
+    </label>
     <label>{translate('delivery.input_plan')}
-      <textarea value={value} onChange={(event) => setValue(event.target.value)} maxLength={4096} rows={5} required disabled={busy} />
+      <textarea value={value} onChange={(event) => { setValue(event.target.value); setError('') }} maxLength={maxPlanBytes} rows={5} disabled={busy || reading} />
     </label>
     <p>{translate('delivery.plan_help')}</p>
-    <button type="submit" disabled={busy}>{translate('delivery.submit')}</button>
+    {plan && <section aria-label={translate('delivery.plan_preview')}><PlanDetails id={plan.id} plan={plan.plan} /></section>}
+    {value && !plan && !error ? <p role="status">{translate('delivery.invalid_plan')}</p> : null}
+    <button type="submit" disabled={busy || reading || !plan}>{translate('delivery.submit')}</button>
     {error ? <p role="alert">{error}</p> : null}
   </form>
 }

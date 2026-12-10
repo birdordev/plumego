@@ -5,7 +5,8 @@ import { DetailFields } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
 import { dateText } from '../format'
 import { reviewPlan, type LocalOperation } from './api'
-import { operationActions, operationKinds, operationStatuses, receiptStates } from './labels'
+import { operationStatuses, receiptStates } from './labels'
+import { PlanDetails } from './PlanDetails'
 
 export function OperationReview({ target, entry, saved }: { target: string; entry: LocalOperation; saved: (entry: LocalOperation) => void }) {
   const [busy, setBusy] = useState(false)
@@ -31,16 +32,12 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
 
   return <section>
     <h3>{entry.id}</h3>
+    <PlanDetails plan={plan} />
     <DetailFields fields={[
-      [translate('ui.resource_type'), operationKinds[plan.kind] ?? plan.kind],
-      [translate('ui.operation'), operationActions[plan.action] ?? plan.action],
-      [translate('pod.release_target'), plan.target],
-      [translate('pod.release_version'), plan.version ?? '—'],
       [translate('ui.status'), operationStatuses[entry.status] ?? entry.status],
       [translate('delivery.requester'), entry.requester],
       [translate('ui.approver'), entry.approver ?? '—'],
       [translate('pod.created'), dateText(entry.created_at)],
-      [translate('delivery.fingerprint'), <code>{plan.sha256}</code>],
       [translate('pod.release_receipt'), receipt ? receiptStates[receipt.state] ?? receipt.state : '—'],
     ]} />
     <div className="row-actions">

@@ -1,0 +1,37 @@
+import { DetailFields, type DetailField } from '@/shared/components/DetailFields'
+import { translate } from '@/shared/i18n/runtime'
+import type { LocalPlan } from './api'
+import { operationActions, operationKinds } from './labels'
+
+const interruption = () => translate('delivery.impact_interrupt')
+const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
+  stop: interruption,
+  restart: interruption,
+  recreate: interruption,
+  rollback: interruption,
+  pause: interruption,
+  restore: () => translate('delivery.impact_restore'),
+  'remove-volume': () => translate('delivery.impact_volume'),
+}
+
+export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string }) {
+  const impact = Object.hasOwn(impactLabels, plan.action) ? impactLabels[plan.action]?.() : undefined
+  const fields: DetailField[] = []
+  if (id) fields.push([translate('delivery.operation_id'), id])
+  fields.push(
+    [translate('ui.resource_type'), operationKinds[plan.kind] ?? plan.kind],
+    [translate('ui.operation'), operationActions[plan.action] ?? plan.action],
+    [translate('pod.release_target'), plan.target],
+  )
+  if (plan.resource) fields.push([translate('delivery.plan_resource'), plan.resource])
+  fields.push(
+    [translate('pod.release_version'), plan.version ?? '—'],
+    [translate('delivery.fingerprint'), <code>{plan.sha256}</code>],
+    [translate('delivery.artifact_digest'), <code>{plan.artifact_sha256}</code>],
+    [translate('delivery.baseline_digest'), plan.baseline_sha256 ? <code>{plan.baseline_sha256}</code> : '—'],
+  )
+  return <>
+    <DetailFields fields={fields} />
+    {impact && <p>{impact}</p>}
+  </>
+}
