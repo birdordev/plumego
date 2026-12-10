@@ -30,7 +30,10 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
     </div>
     <Operations key={after + ':' + revision} target={target + (after ? '?' + new URLSearchParams({ after }) : '')}
       select={select} next={setAfter} />
-    {entry ? <OperationReview key={entry.id} target={target} entry={entry} saved={saved} /> : null}
+    {entry ? <OperationReview key={entry.id} target={target} entry={entry} saved={(updated) => {
+      select((current) => current?.id === entry.id ? updated : current)
+      setRevision((value) => value + 1)
+    }} /> : null}
   </section>
 }
 

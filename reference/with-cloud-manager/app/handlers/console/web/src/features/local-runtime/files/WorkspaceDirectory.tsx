@@ -7,6 +7,7 @@ import { listWorkspacePage, readWorkspaceText, workspaceDownloadLimit, type Work
 import { WorkspaceBreadcrumbs, WorkspaceListingControls } from './WorkspaceDirectoryControls'
 import { WorkspaceTextEditor } from './WorkspaceTextEditor'
 import { WorkspaceDownload } from './WorkspaceDownload'
+import { WorkspaceRecycle, workspaceRecycleLimit } from './WorkspaceRecycle'
 import './workspace-files.css'
 
 const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
@@ -52,12 +53,19 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
   const load = useCallback((url: string, signal: AbortSignal) => listWorkspacePage(url, site, path, after, listing, signal),
     [site.name, site.generation, path, after, listing])
   const result = useResourceRead(target, load)
+  const [selected, setSelected] = useState<string[]>([])
+  const [recycle, setRecycle] = useState(false)
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { items, next: cursor } = result.data
   const rows = items.map((item) => ({
     key: item.name,
     cells: [
+      ...(site.recycle ? [!item.directory && (item.bytes ?? 0) <= workspaceDownloadLimit ?
+        <input type="checkbox" aria-label={translate('workspace_files.recycle_select', item.name)}
+          checked={selected.includes(item.name)} disabled={recycle || (!selected.includes(item.name) && selected.length >= workspaceRecycleLimit)}
+          onChange={({ target: { checked } }) => setSelected((items) => checked ? [...items, item.name] : items.filter((name) => name !== item.name))} />
+        : undefined] : []),
       <button type="button" onClick={() => (item.directory ? open : preview)(fullPath(path, item.name))}>{item.name}</button>,
       item.directory ? translate('workspace_files.directory') : translate('workspace_files.file'),
       item.directory ? undefined : bytes.format(item.bytes ?? 0),
@@ -68,9 +76,15 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
     ],
   }))
   return <>
-    {rows.length ? <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('workspace_files.size'),
+    {site.recycle && !recycle && selected.length ? <button type="button" onClick={() => setRecycle(true)}>
+      {translate('workspace_files.recycle_selected', selected.length)}
+    </button> : null}
+    {rows.length ? <ConsoleTable columns={[...(site.recycle ? [translate('workspace_files.recycle_selection')] : []),
+      translate('ui.name'), translate('ui.resource_type'), translate('workspace_files.size'),
       translate('workspace_files.download')]} rows={rows} /> :
       <p>{listing.filter ? translate('workspace_files.no_matches') : translate('workspace_files.empty')}</p>}
+    {recycle ? <WorkspaceRecycle target={target} site={site} paths={selected.map((name) => fullPath(path, name))}
+      close={() => { setRecycle(false); setSelected([]) }} /> : null}
     {cursor || previous ? <div className="row-actions">
       {previous ? <button type="button" onClick={previous}>{translate('ui.local_previous_page')}</button> : null}
       {cursor ? <button type="button" onClick={() => next(cursor)}>{translate('ui.next_page')}</button> : null}

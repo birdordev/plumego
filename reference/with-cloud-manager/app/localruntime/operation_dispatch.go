@@ -35,7 +35,8 @@ func (s Store) ClaimOperation(ctx context.Context, token string, scope identity.
 		op, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET
 			status='claimed',claim_until=clock_timestamp()+interval '3 minutes'`+operationScope+` AND operation_id=(
 			SELECT operation_id FROM cmp_local_operations`+operationScope+` AND status='approved'
-			AND plan->>'kind'<>'workspace-text-edit' AND approved_until>clock_timestamp() AND cmp_operation_recovery_allows(created_at,true) ORDER BY created_at,operation_id LIMIT 1
+			AND plan->>'kind' NOT IN ('workspace-text-edit','workspace-recycle')
+			AND approved_until>clock_timestamp() AND cmp_operation_recovery_allows(created_at,true) ORDER BY created_at,operation_id LIMIT 1
 		) RETURNING `+operationFields, scope.Tenant, scope.Project, id))
 		if errors.Is(err, ErrMissing) {
 			return nil

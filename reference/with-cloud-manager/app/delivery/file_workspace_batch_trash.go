@@ -10,6 +10,12 @@ import (
 )
 
 func trashWorkspaceBatchItem(ctx context.Context, root *os.Root, item WorkspaceBatchItem) (int64, bool, error) {
+	return moveWorkspaceToTrash(ctx, root, item, "", maxTrashFileBytes, nil)
+}
+
+func moveWorkspaceToTrash(ctx context.Context, root *os.Root, item WorkspaceBatchItem, mount workspaceBoundary, limit int64,
+	authorize func(context.Context) error,
+) (int64, bool, error) {
 	lock, err := root.Open(".")
 	if err != nil {
 		return 0, false, err
@@ -17,6 +23,25 @@ func trashWorkspaceBatchItem(ctx context.Context, root *os.Root, item WorkspaceB
 	defer func() { _ = lock.Close() }()
 	if err := waitForDeliveryLock(ctx, lock); err != nil {
 		return 0, false, err
+	}
+	source, err := openFileDestination(root, item.Target)
+	if err != nil {
+		return 0, false, err
+	}
+	defer func() { _ = source.Close() }()
+	if err := mount.checkDirectory(source); err != nil {
+		return 0, false, err
+	}
+	if authorize != nil {
+		if err := verifyWorkspaceFile(ctx, source, filepath.Base(item.Target), item.SHA256, limit, mount); err != nil {
+			return 0, false, err
+		}
+		if err := checkRecycleDirectory(root, workspaceTrash, mount); err != nil {
+			return 0, false, err
+		}
+		if err := authorize(ctx); err != nil {
+			return 0, false, err
+		}
 	}
 	if err := root.Mkdir(workspaceTrash, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return 0, false, err
@@ -26,6 +51,9 @@ func trashWorkspaceBatchItem(ctx context.Context, root *os.Root, item WorkspaceB
 		return 0, false, err
 	}
 	defer func() { _ = trash.Close() }()
+	if err := mount.checkDirectory(trash); err != nil {
+		return 0, false, err
+	}
 	created := trash.Mkdir(item.TrashID, 0700)
 	if created != nil && !errors.Is(created, os.ErrExist) {
 		return 0, false, created
@@ -38,20 +66,25 @@ func trashWorkspaceBatchItem(ctx context.Context, root *os.Root, item WorkspaceB
 		return 0, false, err
 	}
 	defer func() { _ = entry.Close() }()
-	source, err := openFileDestination(root, item.Target)
-	if err != nil {
+	if err := mount.checkDirectory(entry); err != nil {
 		return 0, false, err
 	}
-	defer func() { _ = source.Close() }()
-	return moveWorkspaceBatchFile(ctx, root, trash, entry, source, item)
+	return moveWorkspaceBatchFile(ctx, root, trash, entry, source, item, mount, limit)
 }
 
-func moveWorkspaceBatchFile(ctx context.Context, root, trash, entry, source *os.Root, item WorkspaceBatchItem) (int64, bool, error) {
+func moveWorkspaceBatchFile(ctx context.Context, root, trash, entry, source *os.Root, item WorkspaceBatchItem,
+	mount workspaceBoundary, limit int64,
+) (int64, bool, error) {
 	previous, present, err := workspaceTrashBatchIntent(entry, item)
 	if err != nil {
 		return 0, false, err
 	}
 	if present {
+		if mount != "" {
+			if err := checkWorkspaceBatchPayload(entry, limit, mount); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return 0, false, err
+			}
+		}
 		replayed, size, err := matchWorkspaceFile(ctx, entry, "payload", item.SHA256)
 		if err != nil {
 			return 0, false, err
@@ -70,6 +103,12 @@ func moveWorkspaceBatchFile(ctx context.Context, root, trash, entry, source *os.
 		return 0, false, err
 	}
 	defer func() { _ = input.Close() }()
+	if info.Size() > limit {
+		return 0, false, errSiteFiles
+	}
+	if err := mount.check(input); err != nil {
+		return 0, false, err
+	}
 	if err := streamWorkspaceCopy(ctx, io.Discard, input, info, item.SHA256); err != nil {
 		return 0, false, err
 	}

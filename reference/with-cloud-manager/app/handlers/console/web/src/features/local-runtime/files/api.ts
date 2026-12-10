@@ -9,7 +9,7 @@ export const workspaceRangeSize = 128 * 1024
 export const workspaceDownloadLimit = 16 * 1024 * 1024
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
-const source = z.object({ name: z.string().min(1).max(96), generation: digest, write_public_key: z.string().length(88).optional() })
+const source = z.object({ name: z.string().min(1).max(96), generation: digest, write_public_key: z.string().length(88).optional(), recycle: z.boolean().optional() })
 const sources = z.object({ items: z.array(source).max(16) })
 const safeName = z.string().min(1).max(128).refine((name) => !name.startsWith('.') && !/[/\\\r\n\u0000]/u.test(name))
 const page = z.object({
@@ -50,27 +50,38 @@ export async function readWorkspaceText(target: string, site: WorkspaceSource, p
   return { text: decodeWorkspaceText(file.body), digest: file.sha256 }
 }
 
+export async function readWorkspaceDigest(target: string, site: WorkspaceSource, path: string, signal: AbortSignal) {
+  const response = await readTemporaryWorkspace(target, site, { action: 'digest', path }, signal)
+  return z.object({ sha256: digest }).parse(response).sha256
+}
+
 export async function readWorkspaceRange(target: string, site: WorkspaceSource, path: string, offset: number,
   revision: string | undefined, signal: AbortSignal,
 ) {
+  const response = await readTemporaryWorkspace(target, site, { action: 'range', path, offset, revision }, signal)
+  const part = z.object({ range }).parse(response).range
+  const body = decodeBase64(part.body)
+  if (part.offset !== offset || (revision && part.revision !== revision) ||
+    body.byteLength !== Math.min(workspaceRangeSize, part.size - offset)) {
+    throw new Error(translate('workspace_files.invalid_result'))
+  }
+  return { ...part, body }
+}
+
+type WorkspaceReadOptions = Omit<WorkspaceReadIntent, 'id' | 'workspace' | 'generation'>
+
+async function readTemporaryWorkspace(target: string, site: WorkspaceSource, input: WorkspaceReadOptions, signal: AbortSignal) {
   if (!globalThis.crypto?.subtle) throw new Error(translate('workspace_files.secure_required'))
   const id = crypto.randomUUID()
   try {
-    const response = await readWorkspace(target, site, { action: 'range', path, offset, revision }, signal, id)
-    const part = z.object({ range }).parse(response).range
-    const body = decodeBase64(part.body)
-    if (part.offset !== offset || (revision && part.revision !== revision) ||
-      body.byteLength !== Math.min(workspaceRangeSize, part.size - offset)) {
-      throw new Error(translate('workspace_files.invalid_result'))
-    }
-    return { ...part, body }
+    return await readWorkspace(target, site, input, signal, id)
   } finally {
     // Release cancelled or completed ranges, including a POST whose response was lost.
     await request(target + '/requests/' + id, { method: 'DELETE', signal: AbortSignal.timeout(3_000) }).catch(() => undefined)
   }
 }
 
-async function readWorkspace(target: string, site: WorkspaceSource, input: Omit<WorkspaceReadIntent, 'id' | 'workspace' | 'generation'>,
+async function readWorkspace(target: string, site: WorkspaceSource, input: WorkspaceReadOptions,
   signal: AbortSignal, id?: string,
 ) {
   if (!globalThis.crypto?.subtle) throw new Error(translate('workspace_files.secure_required'))

@@ -52,5 +52,17 @@
   "workspace_files.download_restart": "Restart from beginning",
   "workspace_files.download_save": "Save file",
   "workspace_files.download_close": "Close download",
-  "workspace_files.download_unavailable": "The site could not read this file version. Restart if the file changed."
+  "workspace_files.download_unavailable": "The site could not read this file version. Restart if the file changed.",
+  "workspace_files.recycle_title": "Recycle site files",
+  "workspace_files.recycle_note": "Verify the selected file versions. Each file needs approval from a separate reviewer and can be restored to its original path after recycling.",
+  "workspace_files.recycle_submitted": "Submitted {{0}} requests. Track approvals and receipts in Application delivery.",
+  "workspace_files.recycle_prepare": "Verify selected files",
+  "workspace_files.recycle_close": "Close recycle panel",
+  "workspace_files.recycle_select": "Select {{0}}",
+  "workspace_files.recycle_selected": "Request recycling for {{0}} files",
+  "workspace_files.recycle_selection": "Select files",
+  "workspace_files.recycle_origin": "Original recycle request",
+  "workspace_files.recycle_restore": "Request restore to original path",
+  "workspace_files.recycle_action": "Move to recycle bin",
+  "workspace_files.recycle_done": "Moved to recycle bin"
 }

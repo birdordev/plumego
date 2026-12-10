@@ -11,12 +11,15 @@ const plan = z.strictObject({
   sha256: hash,
   resource: z.string().min(1).max(512).optional(),
   generation: hash.optional(),
+  origin: z.uuid().optional(),
   version: label.optional(),
   artifact_sha256: hash,
   baseline_sha256: hash.optional(),
-}).refine(({ kind, resource, generation, baseline_sha256 }) => kind === 'workspace-text-edit'
-  ? !!resource && !!generation && !!baseline_sha256
-  : generation === undefined && (resource === undefined || label.safeParse(resource).success))
+}).refine(({ kind, resource, generation, baseline_sha256, origin }) => {
+  if (kind === 'workspace-text-edit') return !!resource && !!generation && !!baseline_sha256 && !origin
+  if (kind === 'workspace-recycle') return !!resource && !!generation && !!origin && !baseline_sha256
+  return !origin && generation === undefined && (resource === undefined || label.safeParse(resource).success)
+})
 
 const input = z.strictObject({ id: label, plan })
 const operation = z.object({
@@ -29,11 +32,15 @@ const page = z.object({ items: z.array(operation).max(50), next: label.optional(
 
 export type LocalPlan = z.infer<typeof input>
 export type LocalOperation = z.infer<typeof operation>
+export type WorkspaceRecycleItem = { id: string; path: string; sha256: string; origin?: string }
+export type WorkspaceRecycleBatch = {
+  workspace: string; generation: string; action: 'trash' | 'restore'; items: WorkspaceRecycleItem[]
+}
 
 export function parsePlan(raw: string): LocalPlan | undefined {
   try {
     const result = input.safeParse(JSON.parse(raw))
-    return result.success && result.data.plan.kind !== 'workspace-text-edit' ? result.data : undefined
+    return result.success && !['workspace-text-edit', 'workspace-recycle'].includes(result.data.plan.kind) ? result.data : undefined
   } catch {
     return undefined
   }
@@ -41,6 +48,10 @@ export function parsePlan(raw: string): LocalPlan | undefined {
 
 export function readOperations(path: string, signal: AbortSignal) {
   return request(path, { signal }, page)
+}
+
+export function submitWorkspaceRecycle(path: string, payload: WorkspaceRecycleBatch, signal?: AbortSignal) {
+  return request(path + '/recycle', { method: 'POST', body: JSON.stringify(payload), signal }, page)
 }
 
 export function submitPlan(path: string, payload: LocalPlan) {

@@ -82,13 +82,7 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 	})
 	if a.journal != nil {
 		for range max(1, a.config.OperationWorkers) {
-			monitor("local runtime operation did not complete", 20*time.Second, true, func(ctx context.Context) error {
-				token, err := a.token()
-				if err != nil {
-					return err
-				}
-				return a.runOperation(ctx, token)
-			})
+			monitor("local runtime operation did not complete", 20*time.Second, true, a.runOperationQueue)
 		}
 	}
 	if len(a.config.Workspaces) > 0 {

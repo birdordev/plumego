@@ -24,6 +24,7 @@ type OperationPlan struct {
 	Generation     string `json:"generation,omitempty"`
 	Resource       string `json:"resource,omitempty"`
 	BaselineSHA256 string `json:"baseline_sha256,omitempty"`
+	Origin         string `json:"origin,omitempty"`
 	Kind           string `json:"kind"`
 	Target         string `json:"target"`
 	Action         string `json:"action"`
@@ -80,6 +81,14 @@ func (p OperationPlan) valid() bool {
 	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
 		return false
 	}
+	if p.Kind == workspaceRecycleKind {
+		return (p.Action == "trash" || p.Action == "restore") && delivery.ValidWorkspacePath(p.Resource) &&
+			validSHA(p.Generation) && validSHA(p.ArtifactSHA256) && workspaceJobID.MatchString(p.Origin) &&
+			p.Version == "" && p.BaselineSHA256 == "" && p.SHA256 == p.recycleFingerprint()
+	}
+	if p.Origin != "" {
+		return false
+	}
 	if p.Kind == workspaceEditKind {
 		return p.Action == "edit" && delivery.ValidWorkspacePath(p.Resource) && p.Resource != "." &&
 			validSHA(p.Generation) && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) &&
@@ -120,6 +129,10 @@ func (p OperationPlan) valid() bool {
 	}
 }
 
+func (p OperationPlan) workspaceWrite() bool {
+	return p.Kind == workspaceEditKind || p.Kind == workspaceRecycleKind
+}
+
 func validSHA(value string) bool {
 	if len(value) != 64 {
 		return false
@@ -134,6 +147,9 @@ func (p OperationPlan) matchesState(state string) bool {
 	}
 	if p.Kind == workspaceEditKind {
 		return state == "edited"
+	}
+	if p.Kind == workspaceRecycleKind {
+		return p.Action == "trash" && state == "trashed" || p.Action == "restore" && state == "restored"
 	}
 	if p.Kind == "site-content" {
 		return state == "published"

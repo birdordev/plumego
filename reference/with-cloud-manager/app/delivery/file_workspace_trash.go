@@ -80,6 +80,10 @@ func validTrashID(id string) bool {
 }
 
 func openWorkspaceTrash(root *os.Root, id string) (*os.Root, WorkspaceTrashReceipt, error) {
+	return openWorkspaceTrashWithMount(root, id, "")
+}
+
+func openWorkspaceTrashWithMount(root *os.Root, id string, mount workspaceBoundary) (*os.Root, WorkspaceTrashReceipt, error) {
 	var receipt WorkspaceTrashReceipt
 	if !validTrashID(id) {
 		return nil, receipt, errSiteFiles
@@ -89,7 +93,15 @@ func openWorkspaceTrash(root *os.Root, id string) (*os.Root, WorkspaceTrashRecei
 	if err != nil {
 		return nil, receipt, err
 	}
-	raw, err := readSiteDestination(dir, "receipt.json")
+	if err := mount.checkDirectory(dir); err != nil {
+		return nil, receipt, errors.Join(err, dir.Close())
+	}
+	var raw []byte
+	if mount == "" {
+		raw, err = readSiteDestination(dir, "receipt.json")
+	} else {
+		raw, err = readLimitedWorkspaceText(dir, "receipt.json", remoteWorkspaceTextLimit, mount)
+	}
 	if err != nil || json.Unmarshal(raw, &receipt) != nil || receipt.ID != id || !ValidWorkspacePath(receipt.Path) ||
 		receipt.SHA256 != "" && !hexDigestPattern.MatchString(receipt.SHA256) {
 		_ = dir.Close()

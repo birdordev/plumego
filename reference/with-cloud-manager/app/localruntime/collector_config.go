@@ -66,7 +66,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && cfg.LinuxHost == nil && len(cfg.KubernetesProfiles) == 0 &&
 			len(cfg.ContainerSources) == 0 && len(cfg.ContainerdSources) == 0 && len(cfg.WebsiteTraffic) == 0 && len(cfg.Workspaces) == 0) ||
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
-		(cfg.OperationWorkers != 0 && !cfg.managedOperations()) || (cfg.hasWorkspaceEditor() && cfg.OperationWorkers == 0) || !validTrafficSources(cfg.WebsiteTraffic) || !validWorkspaceMounts(cfg.Workspaces) {
+		(cfg.OperationWorkers != 0 && !cfg.managedOperations()) || (cfg.hasWorkspaceWrites() && cfg.OperationWorkers == 0) || !validTrafficSources(cfg.WebsiteTraffic) || !validWorkspaceMounts(cfg.Workspaces) {
 		return collectorConfig{}, errConfig
 	}
 	if len(cfg.KubernetesProfiles) > 4 || len(cfg.KubernetesReleases) > 32 || len(cfg.KubernetesInstalls) > 32 ||
@@ -200,9 +200,9 @@ func privateFile(path string, maxBytes int) ([]byte, error) {
 	return data, nil
 }
 
-func (cfg collectorConfig) hasWorkspaceEditor() bool {
+func (cfg collectorConfig) hasWorkspaceWrites() bool {
 	for _, source := range cfg.Workspaces {
-		if source.EditKeyFile != "" {
+		if source.EditKeyFile != "" || source.AllowRecycle {
 			return true
 		}
 	}
@@ -210,7 +210,7 @@ func (cfg collectorConfig) hasWorkspaceEditor() bool {
 }
 
 func (cfg collectorConfig) managedOperations() bool {
-	return cfg.hasWorkspaceEditor() || len(cfg.ManagedContainers) != 0 || len(cfg.FileProfiles) != 0 || len(cfg.ServiceProfiles) != 0 || len(cfg.DatabaseProfiles) != 0 || len(cfg.GatewayProfiles) != 0 || len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || len(cfg.KubernetesInstalls) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
+	return cfg.hasWorkspaceWrites() || len(cfg.ManagedContainers) != 0 || len(cfg.FileProfiles) != 0 || len(cfg.ServiceProfiles) != 0 || len(cfg.DatabaseProfiles) != 0 || len(cfg.GatewayProfiles) != 0 || len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || len(cfg.KubernetesInstalls) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
 		cfg.Lima != nil && cfg.Lima.ManagedHome != ""
 }
 

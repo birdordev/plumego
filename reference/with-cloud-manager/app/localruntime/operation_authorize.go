@@ -77,7 +77,7 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 		op.ApprovedUntil == nil || op.Approver == "" || op.Requester == op.Approver {
 		return Operation{}, ErrConflict
 	}
-	if op.Plan.Kind == workspaceEditKind && input.Lease == "" {
+	if op.Plan.workspaceWrite() && input.Lease == "" {
 		return Operation{}, ErrConflict
 	}
 	if err := checkOperationLease(ctx, tx, scope, id, key, input.Lease); err != nil {
@@ -102,7 +102,7 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	requester := scope
 	requester.Principal = op.Requester
 	permission := identity.Execute
-	if op.Plan.Kind == workspaceEditKind {
+	if op.Plan.workspaceWrite() {
 		permission = identity.Manage
 	}
 	if _, err := identityStore.AuthorizeProject(ctx, requester, permission); err != nil {
@@ -110,6 +110,11 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	}
 	if op.Plan.Kind == workspaceEditKind {
 		if err := checkWorkspaceEditReady(ctx, tx, scope, id, op); err != nil {
+			return Operation{}, err
+		}
+	}
+	if op.Plan.Kind == workspaceRecycleKind {
+		if err := checkWorkspaceRecycleReady(ctx, tx, scope, id, op.Plan); err != nil {
 			return Operation{}, err
 		}
 	}

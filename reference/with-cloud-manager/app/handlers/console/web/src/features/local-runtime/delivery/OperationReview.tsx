@@ -4,25 +4,47 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { DetailFields } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
 import { dateText } from '../format'
-import { reviewPlan, type LocalOperation } from './api'
+import { reviewPlan, submitWorkspaceRecycle, type LocalOperation, type WorkspaceRecycleBatch } from './api'
 import { operationStatuses, receiptStates } from './labels'
 import { PlanDetails } from './PlanDetails'
 
 export function OperationReview({ target, entry, saved }: { target: string; entry: LocalOperation; saved: (entry: LocalOperation) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [restoreDraft, setRestoreDraft] = useState<WorkspaceRecycleBatch>()
   const session = sessionSnapshot()
   const anotherUser = session?.profile.principal !== entry.requester
   const admin = session?.project.role === 'admin'
   const approver = session?.project.role === 'approver'
   const claimExpired = entry.claim_until && new Date(entry.claim_until) <= new Date()
   const { plan, receipt } = entry
+  const restorable = admin && plan.kind === 'workspace-recycle' && plan.action === 'trash' && entry.status === 'succeeded' &&
+    receipt?.state === 'trashed'
 
   async function decide(action: 'approve' | 'cancel' | 'abandon') {
     setError('')
     setBusy(true)
     try {
       saved(await reviewPlan(target, entry, action))
+    } catch (reason) {
+      setError(requestErrorMessage(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function restore() {
+    if (!plan.resource || !plan.generation) return
+    const draft: WorkspaceRecycleBatch = restoreDraft ?? { workspace: plan.target, generation: plan.generation, action: 'restore',
+      items: [{ id: crypto.randomUUID(), path: plan.resource, sha256: plan.artifact_sha256, origin: entry.id }] }
+    setRestoreDraft(draft)
+    setError('')
+    setBusy(true)
+    try {
+      const submitted = await submitWorkspaceRecycle(target.replace(/\/operations$/u, '/file-workspaces'), draft)
+      const item = submitted.items[0]
+      if (submitted.items.length !== 1 || item.id !== draft.items[0].id) throw new Error(translate('workspace_files.invalid_result'))
+      saved(item)
     } catch (reason) {
       setError(requestErrorMessage(reason))
     } finally {
@@ -50,6 +72,9 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
         <button type="button" disabled={busy} onClick={() => { void decide('cancel') }}>{translate('delivery.cancel')}</button> : null}
       {entry.status === 'uncertain' && admin && anotherUser && claimExpired ?
         <button type="button" disabled={busy} onClick={() => { void decide('abandon') }}>{translate('delivery.abandon')}</button> : null}
+      {restorable ? <button type="button" disabled={busy} onClick={() => void restore()}>
+        {translate('workspace_files.recycle_restore')}
+      </button> : null}
     </div>
     {error ? <p role="alert">{error}</p> : null}
   </section>

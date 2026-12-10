@@ -57,6 +57,7 @@ type WorkspaceReadReceipt struct {
 }
 
 type WorkspaceSource struct {
+	Recycle        bool   `json:"recycle,omitempty"`
 	WritePublicKey []byte `json:"write_public_key,omitempty"`
 	Name           string `json:"name"`
 	Generation     string `json:"generation"`
@@ -67,15 +68,17 @@ type workspaceSources struct {
 }
 
 type workspaceMount struct {
-	EditKeyFile string `json:"edit_key_file,omitempty"`
-	Name        string `json:"name"`
-	Profile     string `json:"profile"`
+	AllowRecycle bool   `json:"allow_recycle,omitempty"`
+	EditKeyFile  string `json:"edit_key_file,omitempty"`
+	Name         string `json:"name"`
+	Profile      string `json:"profile"`
 }
 
 type workspaceReadResult struct {
-	Page  *delivery.WorkspacePage  `json:"page,omitempty"`
-	Text  *workspaceReadText       `json:"text,omitempty"`
-	Range *delivery.WorkspaceRange `json:"range,omitempty"`
+	Digest string                   `json:"sha256,omitempty"`
+	Page   *delivery.WorkspacePage  `json:"page,omitempty"`
+	Text   *workspaceReadText       `json:"text,omitempty"`
+	Range  *delivery.WorkspaceRange `json:"range,omitempty"`
 }
 
 type workspaceReadText struct {
@@ -105,7 +108,7 @@ func (input WorkspaceReadInput) valid() bool {
 	switch input.Action {
 	case "list":
 		return (input.Path == "." || delivery.ValidWorkspacePath(input.Path)) && input.listOptions().Valid()
-	case "read":
+	case "read", "digest":
 		return input.Path != "." && delivery.ValidWorkspacePath(input.Path) && input.listOptions() == (delivery.WorkspaceListOptions{})
 	default:
 		return false

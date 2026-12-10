@@ -40,6 +40,7 @@ func Register(app *core.App, store Store) error {
 		registerWebsiteTrafficRules(app, store),
 		registerWorkspaceReads(app, store),
 		registerWorkspaceEdits(app, store),
+		registerWorkspaceRecycle(app, store),
 	)
 }
 
@@ -153,6 +154,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	websiteTrafficRuleHints(hints, operation)
 	workspaceReadHints(hints, operation)
 	workspaceEditHints(hints, operation)
+	workspaceRecycleHints(hints, operation)
 	set := func(method, route, id, status, description string, write bool) openapi.Op {
 		op := operation(id, status, description, write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid connector request"}

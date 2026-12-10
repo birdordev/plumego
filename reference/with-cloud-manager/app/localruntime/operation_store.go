@@ -37,7 +37,7 @@ func scanOperation(row interface{ Scan(...any) error }) (Operation, error) {
 }
 
 func (s Store) SubmitOperation(ctx context.Context, token string, scope identity.Scope, id string, input OperationInput) (Operation, error) {
-	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.Kind == workspaceEditKind {
+	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.workspaceWrite() {
 		return Operation{}, ErrInvalid
 	}
 	var result Operation
@@ -134,6 +134,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		}
 		if status == operationApproved && current.Plan.Kind == workspaceEditKind {
 			if err := checkWorkspaceEditReady(ctx, tx, scope, id, current); err != nil {
+				return err
+			}
+		}
+		if status == operationApproved && current.Plan.Kind == workspaceRecycleKind {
+			if err := checkWorkspaceRecycleReady(ctx, tx, scope, id, current.Plan); err != nil {
 				return err
 			}
 		}

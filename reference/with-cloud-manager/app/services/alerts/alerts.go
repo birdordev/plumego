@@ -23,7 +23,7 @@ func RunController(ctx context.Context, db *sql.DB) error {
 		alerts.KubernetesRolloutAlertsMigration, alerts.KubernetesJobAlertsMigration, inventory.KubernetesJobFailureObservationsMigration,
 		alerts.BareMetalTemperatureHealthMigration, inventory.BucketReplicationMigration, inventory.BucketLifecycleMigration,
 		inventory.BucketRetentionMigration, alerts.BucketDataProtectionAlertsMigration, alerts.BareMetalMemoryHealthMigration, alerts.BareMetalProcessorHealthMigration,
-		podmonitor.AlertsMigration, localruntime.ContainerAlertsMigration, localruntime.ContainerdAlertsMigration, localruntime.WebsiteTrafficAlertsMigration, localruntime.WorkspacesMigration, localruntime.WorkspaceEditsMigration}
+		podmonitor.AlertsMigration, localruntime.ContainerAlertsMigration, localruntime.ContainerdAlertsMigration, localruntime.WebsiteTrafficAlertsMigration, localruntime.WorkspacesMigration, localruntime.WorkspaceEditsMigration, localruntime.WorkspaceRecycleMigration}
 	err := db.QueryRowContext(check, `SELECT count(*)=cardinality($1::text[]) FROM cmp_migrations WHERE version=ANY($1::text[])`, required).Scan(&ready)
 	if err != nil || !ready {
 		return errors.New("project alert storage migration required")

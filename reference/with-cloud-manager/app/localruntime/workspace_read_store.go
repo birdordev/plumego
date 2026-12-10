@@ -29,11 +29,11 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 		if _, err := readConnector(ctx, tx, scope, connector); err != nil {
 			return err
 		}
-		var raw, rawKeys []byte
-		err := tx.QueryRowContext(ctx, `SELECT w.sources,w.write_keys FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
+		var raw, rawKeys, rawRecycle []byte
+		err := tx.QueryRowContext(ctx, `SELECT w.sources,w.write_keys,w.recycle_sources FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
 			USING (tenant_id,project_id,connector_id) WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3)
 			AND w.observed_at>statement_timestamp()-interval '90 seconds' AND c.revoked_at IS NULL`,
-			scope.Tenant, scope.Project, connector).Scan(&raw, &rawKeys)
+			scope.Tenant, scope.Project, connector).Scan(&raw, &rawKeys, &rawRecycle)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -48,8 +48,12 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 		if err := json.Unmarshal(rawKeys, &keys); err != nil {
 			return err
 		}
+		var recycle map[string]bool
+		if err := json.Unmarshal(rawRecycle, &recycle); err != nil {
+			return err
+		}
 		for name, generation := range sources {
-			result.Items = append(result.Items, WorkspaceSource{Name: name, Generation: generation, WritePublicKey: keys[name]})
+			result.Items = append(result.Items, WorkspaceSource{Name: name, Generation: generation, WritePublicKey: keys[name], Recycle: recycle[name]})
 		}
 		slices.SortFunc(result.Items, func(a, b WorkspaceSource) int { return strings.Compare(a.Name, b.Name) })
 		return nil
@@ -132,7 +136,7 @@ func (s Store) WorkspaceRead(ctx context.Context, token string, scope identity.S
 	return result, err
 }
 
-func (s Store) ReleaseWorkspaceRange(ctx context.Context, token string, scope identity.Scope, connector, id string) error {
+func (s Store) releaseWorkspaceRead(ctx context.Context, token string, scope identity.Scope, connector, id string) error {
 	if !workspaceJobID.MatchString(id) {
 		return ErrInvalid
 	}
@@ -146,7 +150,7 @@ func (s Store) ReleaseWorkspaceRange(ctx context.Context, token string, scope id
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `DELETE FROM cmp_local_workspace_reads r WHERE `+workspaceReadScope+`
-			AND (r.id,r.requester,r.requester_revision)=($4,$5,$6) AND r.input->>'action'='range'`,
+			AND (r.id,r.requester,r.requester_revision)=($4,$5,$6) AND r.input->>'action' IN ('range','digest')`,
 			scope.Tenant, scope.Project, connector, id, actor.Principal, member.Revision)
 		return err
 	})

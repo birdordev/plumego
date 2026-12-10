@@ -2,7 +2,7 @@ export type WorkspaceReadIntent = {
   id: string
   workspace: string
   generation: string
-  action: 'list' | 'read' | 'range'
+  action: 'list' | 'read' | 'range' | 'digest'
   path: string
   after?: string
   filter?: string

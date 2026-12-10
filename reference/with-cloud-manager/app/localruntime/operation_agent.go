@@ -17,7 +17,28 @@ func (g operationGate) allowed(ctx context.Context) bool {
 	return g == nil || g(ctx) == nil
 }
 
-func (a agent) runOperation(ctx context.Context, token string) error {
+func (a agent) runOperationQueue(ctx context.Context) error {
+	limit := 1
+	if a.config.OperationWorkers != 0 {
+		limit = 20
+	}
+	for range limit {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		token, err := a.token()
+		if err != nil {
+			return err
+		}
+		completed, err := a.runOperation(ctx, token)
+		if err != nil || !completed {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 	var response bytes.Buffer
 	claim := a.target.JoinPath("operation-claim")
 	if a.config.OperationWorkers != 0 {
@@ -26,30 +47,30 @@ func (a agent) runOperation(ctx context.Context, token string) error {
 	if err := projecthttp.Run(ctx, projecthttp.Request{
 		Target: claim, Method: http.MethodPost, Status: http.StatusOK,
 	}, token, nil, &response, a.transport); err != nil {
-		return err
+		return false, err
 	}
 	var work OperationWork
 	if json.Unmarshal(response.Bytes(), &work) != nil {
-		return errObservation
+		return false, errObservation
 	}
 	if work.Mode == "idle" && work.Operation == nil {
-		return nil
+		return false, nil
 	}
 	op := work.Operation
 	if op == nil || !validLabel.MatchString(op.ID) || !op.Plan.valid() ||
 		(work.Mode != "execute" && work.Mode != "observe") ||
 		(a.config.OperationWorkers != 0 && len(work.Lease) != 26) {
-		return errObservation
+		return false, errObservation
 	}
 	execute := work.Mode == "execute"
 	deadline, valid := workDeadline(*op)
 	if execute && (!valid || !time.Now().Before(deadline) || op.Status != operationClaimed) {
-		return errObservation
+		return false, errObservation
 	}
 	if execute {
 		reserved, err := a.journal.reserve(a.journalScope, *op)
 		if err != nil {
-			return err
+			return false, err
 		}
 		execute = reserved
 	}
@@ -84,15 +105,15 @@ func (a agent) runOperation(ctx context.Context, token string) error {
 	if work.Lease != "" {
 		current, err := a.token()
 		if err != nil {
-			return err
+			return true, err
 		}
 		token = current
 	}
 	body, err := json.Marshal(operationReceiptInput{OperationReceipt: receipt, Lease: work.Lease})
 	if err != nil {
-		return err
+		return true, err
 	}
-	return projecthttp.Run(ctx, projecthttp.Request{
+	return true, projecthttp.Run(ctx, projecthttp.Request{
 		Target: a.target.JoinPath("operations", op.ID, "receipt"),
 		Method: http.MethodPut, Body: body, Status: http.StatusOK,
 	}, token, nil, io.Discard, a.transport)
@@ -100,6 +121,8 @@ func (a agent) runOperation(ctx context.Context, token string) error {
 
 func runLocalOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool) {
 	switch op.Plan.Kind {
+	case workspaceRecycleKind:
+		return workspaceRecycleOperation(ctx, config, op, execute, beforeWrite)
 	case composeVolumeKind:
 		return removeComposeVolumeOperation(ctx, config, op, execute, beforeWrite)
 	case "compose":

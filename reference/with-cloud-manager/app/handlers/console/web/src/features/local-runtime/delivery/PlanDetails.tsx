@@ -25,6 +25,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   )
   if (plan.resource) fields.push([translate('delivery.plan_resource'), plan.resource])
   if (plan.generation) fields.push([translate('workspace_files.generation'), <code>{plan.generation}</code>])
+  if (plan.origin && plan.action === 'restore') fields.push([translate('workspace_files.recycle_origin'), <code>{plan.origin}</code>])
   fields.push(
     [translate('pod.release_version'), plan.version ?? '—'],
     [translate('delivery.fingerprint'), <code>{plan.sha256}</code>],
