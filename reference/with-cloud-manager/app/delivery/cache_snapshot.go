@@ -33,7 +33,7 @@ func loadCacheSnapshot(path string) (CacheSnapshotProfile, error) {
 }
 
 func (p CacheSnapshotProfile) validSource() bool {
-	return p.snapshotContainer.valid() &&
+	return p.valid() &&
 		(p.AuthFile == "" || safeAbsolute(p.AuthFile)) &&
 		(p.Username == "" || (identifier(p.Username) && p.AuthFile != ""))
 }

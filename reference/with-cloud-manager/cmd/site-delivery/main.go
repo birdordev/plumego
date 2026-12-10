@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|cache-backup|cache-stage-restore|clickhouse-backup|clickhouse-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|project-prepare|integrity-baseline|integrity-check|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|website-backup|website-restore|snapshot-upload|snapshot-fetch")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|cache-backup|cache-stage-restore|clickhouse-backup|clickhouse-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|project-prepare|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|website-backup|website-restore|snapshot-upload|snapshot-fetch")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -58,6 +58,7 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	container := options.String("container", "", "private managed container profile")
 	project := options.String("project", "", "private native project profile")
 	integrity := options.String("integrity", "", "private site integrity profile")
+	firewall := options.String("firewall", "", "private local nftables profile")
 	service := options.String("service", "", "private systemd service profile")
 	schedule := options.String("schedule", "", "private site backup schedule")
 	collector := options.String("collector", "", "private local collector configuration")
@@ -113,6 +114,8 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	case "integrity-check":
 		report, err := delivery.CheckSiteIntegrity(ctx, *integrity)
 		return errors.Join(out.Encode(report), err)
+	case "firewall-inventory", "firewall-preview":
+		return firewallCommand(ctx, args[0], *firewall, out)
 	case "service-host-id", "service-status", "service-plan":
 		return serviceCommand(ctx, args[0], *service, *action, *id, out)
 	case "diagnose":

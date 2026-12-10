@@ -215,3 +215,14 @@ site-delivery container-plan -container "$container_profile" -action restart -id
 ## HTTPS 证书检查
 
 Caddy 管理签发及续期。在站点定期运行 `site-delivery gateway-check -gateway "$gateway" -minimum-cert-validity 168h`。检查按站点返回证书到期时间、TLS 和 HTTP 状态，证书临期、握手失败或站点探针失败导致非零退出。可将退出状态交给现有告警系统。私有 CA 与公网入口分别按部署环境配置验证链。
+
+## Linux 防火墙盘点与预检
+
+在 Linux 目标主机运行 `site-delivery service-host-id` 获取 `host_sha256`。将它填入私有防火墙配置的 `host_id`，同时填写 `nft` 的绝对路径、`protected_tcp` 和可选的 `protected_udp` 管理端口。`block` 中每条规则填写网络 CIDR `source`、`protocol`（`tcp` 或 `udp`）和目标 `port`。至少声明一个受保护 TCP 端口，保护范围内的拦截规则会被拒绝。
+
+```sh
+site-delivery firewall-inventory -firewall "$firewall_profile"
+site-delivery firewall-preview -firewall "$firewall_profile"
+```
+
+盘点返回各表的家族、名称及链和规则数量。预检只为 `inet plumego_panel` 生成候选并由本机 `nft --check` 验证，输出当前状态和计划摘要。遇到同名外部表时拒绝预检。这两个命令均为只读，要求目标账号拥有查看 nftables 规则的权限。审批写入及管理通道回滚需独立接入。

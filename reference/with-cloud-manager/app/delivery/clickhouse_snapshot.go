@@ -40,7 +40,7 @@ func loadClickHouseSnapshot(path string) (ClickHouseSnapshotProfile, error) {
 }
 
 func (p ClickHouseSnapshotProfile) validSource() bool {
-	return p.snapshotContainer.valid() && safeAbsolute(p.BackupPath) && p.BackupPath != "/" &&
+	return p.valid() && safeAbsolute(p.BackupPath) && p.BackupPath != "/" &&
 		!strings.ContainsAny(p.BackupPath, "'\\") &&
 		(p.ClientConfig == "" || safeAbsolute(p.ClientConfig))
 }
