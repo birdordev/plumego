@@ -1,0 +1,291 @@
+package delivery
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type GatewayProfile struct {
+	Name        string        `json:"name"`
+	Version     string        `json:"version"`
+	AdminSocket string        `json:"admin_socket"`
+	TLSPort     int           `json:"tls_port"`
+	RootCA      string        `json:"root_ca,omitempty"`
+	Sites       []SiteBinding `json:"sites"`
+}
+
+type SiteBinding struct {
+	Domain string `json:"domain"`
+	Bundle string `json:"bundle"`
+}
+
+type GatewayIntent struct {
+	Name           string
+	Version        string
+	ArtifactSHA256 string
+	BaselineSHA256 string
+	SHA256         string
+}
+
+type Gateway struct {
+	profile GatewayProfile
+	socket  os.FileInfo
+	routes  []byte
+	sites   []gatewaySite
+	client  *http.Client
+	ca      *x509.CertPool
+	caHash  string
+}
+
+type gatewaySite struct {
+	domain string
+	bundle ComposeBundle
+}
+
+type gatewayRoute struct {
+	ID       string                `json:"@id"`
+	Match    []map[string][]string `json:"match"`
+	Handle   []map[string]any      `json:"handle"`
+	Terminal bool                  `json:"terminal"`
+}
+
+func (p GatewayProfile) validate() error {
+	if !namePattern.MatchString(p.Name) || !versionPattern.MatchString(p.Version) || !safeAbsolute(p.AdminSocket) ||
+		p.TLSPort < 1 || p.TLSPort > 65535 || p.Sites == nil || len(p.Sites) > 24 ||
+		(p.RootCA != "" && !safeAbsolute(p.RootCA)) {
+		return errors.New("invalid gateway profile")
+	}
+	return nil
+}
+
+func GatewayBootstrap(path string) ([]byte, error) {
+	var p GatewayProfile
+	if err := DecodeFile(path, &p); err != nil {
+		return nil, err
+	}
+	if err := p.validate(); err != nil {
+		return nil, err
+	}
+	return json.MarshalIndent(map[string]any{
+		"admin": map[string]string{"listen": "unix/" + p.AdminSocket},
+		"apps": map[string]any{"http": map[string]any{"servers": map[string]any{
+			p.Name: map[string]any{"listen": []string{":" + strconv.Itoa(p.TLSPort)}, "routes": []gatewayRoute{}},
+		}}},
+	}, "", "  ")
+}
+
+func LoadGateway(path string) (*Gateway, error) {
+	var p GatewayProfile
+	if err := DecodeFile(path, &p); err != nil {
+		return nil, err
+	}
+	if err := p.validate(); err != nil {
+		return nil, err
+	}
+	if err := privateDirectory(filepath.Dir(p.AdminSocket)); err != nil {
+		return nil, err
+	}
+	socket, err := os.Lstat(p.AdminSocket)
+	if err != nil || socket.Mode()&os.ModeSocket == 0 || socket.Mode().Perm()&0007 != 0 {
+		return nil, errors.New("protected Caddy administration socket required")
+	}
+	g := &Gateway{profile: p, socket: socket}
+	if p.RootCA != "" {
+		pem, err := readPrivate(p.RootCA, 64<<10)
+		if err != nil {
+			return nil, err
+		}
+		g.ca = x509.NewCertPool()
+		if !g.ca.AppendCertsFromPEM(pem) {
+			return nil, errors.New("invalid site trust bundle")
+		}
+		g.caHash = sum(pem)
+	}
+	sort.Slice(p.Sites, func(i, j int) bool { return p.Sites[i].Domain < p.Sites[j].Domain })
+	routes := make([]gatewayRoute, 0, len(p.Sites))
+	seen := map[string]bool{}
+	for _, site := range p.Sites {
+		if !validDomain(site.Domain) || seen[site.Domain] {
+			return nil, errors.New("invalid or duplicate site domain")
+		}
+		seen[site.Domain] = true
+		bundle, err := ReadComposeBundle(site.Bundle)
+		if err != nil {
+			return nil, err
+		}
+		g.sites = append(g.sites, gatewaySite{domain: site.Domain, bundle: bundle})
+		routes = append(routes, gatewayRoute{ID: g.routePrefix() + site.Domain, Terminal: true,
+			Match:  []map[string][]string{{"host": {site.Domain}}},
+			Handle: []map[string]any{{"handler": "reverse_proxy", "upstreams": []map[string]string{{"dial": "127.0.0.1:" + strconv.Itoa(bundle.Target.Port)}}}},
+		})
+	}
+	data, err := json.Marshal(routes)
+	if err != nil {
+		return nil, err
+	}
+	g.routes = data
+	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		now, err := os.Lstat(p.AdminSocket)
+		if err != nil || !os.SameFile(socket, now) || now.Mode().Perm()&0007 != 0 {
+			return nil, errors.New("gateway socket identity changed")
+		}
+		return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", p.AdminSocket)
+	}}
+	g.client = &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: noRedirect}
+	return g, nil
+}
+
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+func (g *Gateway) routePrefix() string { return "plumego-site-" + g.profile.Name + "-" }
+
+func (g *Gateway) nativePath() string {
+	return "/config/apps/http/servers/" + g.profile.Name + "/routes"
+}
+
+func (g *Gateway) fingerprint(baseline string) GatewayIntent {
+	values := []string{g.profile.Name, g.profile.Version, g.profile.AdminSocket, strconv.Itoa(g.profile.TLSPort), g.caHash, sum(g.routes)}
+	for _, site := range g.sites {
+		values = append(values, site.domain, site.bundle.SHA256, site.bundle.Application.HealthPath)
+	}
+	artifact := sum([]byte(strings.Join(values, "\x00")))
+	return GatewayIntent{Name: g.profile.Name, Version: g.profile.Version, ArtifactSHA256: artifact,
+		BaselineSHA256: baseline, SHA256: sum([]byte("site-gateway\x00" + artifact + "\x00" + baseline))}
+}
+
+func (g *Gateway) Plan(ctx context.Context) (GatewayIntent, error) {
+	_, etag, err := g.current(ctx)
+	if err != nil {
+		return GatewayIntent{}, err
+	}
+	return g.fingerprint(sum([]byte(etag))), nil
+}
+
+func (g *Gateway) Execute(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error) (bool, bool) {
+	if g.fingerprint(approved.BaselineSHA256) != approved {
+		return false, false
+	}
+	current, etag, err := g.current(ctx)
+	if err != nil {
+		return false, false
+	}
+	if bytes.Equal(current, g.routes) {
+		ready := g.tlsReady(ctx)
+		return ready, execute && !ready
+	}
+	if !execute || sum([]byte(etag)) != approved.BaselineSHA256 {
+		return false, false
+	}
+	for _, site := range g.sites {
+		if _, err := CheckHealth(ctx, site.bundle); err != nil {
+			return false, false
+		}
+	}
+	if authorize == nil || authorize(ctx) != nil {
+		return false, false
+	}
+	_, _, err = g.request(ctx, http.MethodPatch, etag, g.routes)
+	// HTTP 响应丢失时，按路由和 HTTPS 状态只读确认。
+	active, _, observed := g.current(ctx)
+	if observed != nil || !bytes.Equal(active, g.routes) {
+		return false, true
+	}
+	if err != nil && ctx.Err() != nil {
+		return false, true
+	}
+	return g.tlsReady(ctx), true
+}
+
+func (g *Gateway) current(ctx context.Context) ([]byte, string, error) {
+	data, etag, err := g.request(ctx, http.MethodGet, "", nil)
+	if err != nil || len(etag) > 512 || !strings.HasPrefix(etag, `"`+g.nativePath()+" ") || !strings.HasSuffix(etag, `"`) {
+		return nil, "", errors.New("gateway did not supply a scoped route revision")
+	}
+	var routes []gatewayRoute
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if d.Decode(&routes) != nil || d.Decode(new(any)) != io.EOF || routes == nil {
+		return nil, "", errors.New("unexpected gateway route collection")
+	}
+	for _, route := range routes {
+		if !strings.HasPrefix(route.ID, g.routePrefix()) {
+			return nil, "", errors.New("gateway includes unmanaged routes")
+		}
+	}
+	canonical, err := json.Marshal(routes)
+	return canonical, etag, err
+}
+
+func (g *Gateway) request(ctx context.Context, method, tag string, data []byte) ([]byte, string, error) {
+	req, err := http.NewRequestWithContext(ctx, method, "http://localhost"+g.nativePath(), bytes.NewReader(data))
+	if err != nil {
+		return nil, "", err
+	}
+	if method == http.MethodPatch {
+		req.Header.Set("If-Match", tag)
+		req.Header.Set("Content-Type", "application/json")
+		req.GetBody = nil
+	}
+	res, err := g.client.Do(req)
+	if err != nil {
+		return nil, "", errors.New("cannot reach the protected gateway API")
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return nil, "", errors.New("gateway did not accept route operation")
+	}
+	out, err := io.ReadAll(io.LimitReader(res.Body, 128<<10+1))
+	if err != nil || len(out) > 128<<10 {
+		return nil, "", errors.New("gateway response exceeds bounds")
+	}
+	return out, res.Header.Get("Etag"), nil
+}
+
+func (g *Gateway) tlsReady(ctx context.Context) bool {
+	for _, site := range g.sites {
+		port := strconv.Itoa(g.profile.TLSPort)
+		transport := &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12, ServerName: site.domain, RootCAs: g.ca,
+		}, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "tcp", "127.0.0.1:"+port)
+		}}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+site.domain+":"+port+site.bundle.Application.HealthPath, nil)
+		if err != nil {
+			return false
+		}
+		res, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: noRedirect}).Do(req)
+		if err != nil {
+			return false
+		}
+		_ = res.Body.Close()
+		if res.StatusCode < 200 || res.StatusCode >= 300 {
+			return false
+		}
+	}
+	return true
+}
+
+func validDomain(host string) bool {
+	if len(host) > 253 || !strings.Contains(host, ".") || net.ParseIP(host) != nil {
+		return false
+	}
+	for _, part := range strings.Split(host, ".") {
+		if !namePattern.MatchString(part) {
+			return false
+		}
+	}
+	return true
+}

@@ -1,0 +1,119 @@
+package delivery
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestLiveCaddyGateway(t *testing.T) {
+	binary := os.Getenv("CMP_TEST_DELIVERY_CADDY")
+	if binary == "" {
+		t.Skip("CMP_TEST_DELIVERY_CADDY is unset")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	root, err := os.MkdirTemp("", "sitedel-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(root) }()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+	target := testTarget()
+	target.Port = upstream.Listener.Addr().(*net.TCPAddr).Port
+	bundle, err := PrepareCompose(testApp(), target, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := probe.Addr().(*net.TCPAddr).Port
+	_ = probe.Close()
+	tlsServer := httptest.NewTLSServer(http.NotFoundHandler())
+	cert, key, err := encodeTestCert(tlsServer)
+	tlsServer.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPath, keyPath := filepath.Join(root, "cert.pem"), filepath.Join(root, "key.pem")
+	writeGatewayFile(t, certPath, cert)
+	writeGatewayFile(t, keyPath, key)
+	socket := filepath.Join(root, "caddy.sock")
+	profilePath, configPath := filepath.Join(root, "profile.json"), filepath.Join(root, "caddy.json")
+	profile := fmt.Appendf(nil, `{"name":"sites","version":"v1","admin_socket":%q,"tls_port":%d,"root_ca":%q,"sites":[{"domain":%q,"bundle":%q}]}`,
+		socket, port, certPath, tlsServer.Certificate().DNSNames[0], filepath.Join(filepath.Dir(bundle.Profile), "bundle.json"))
+	writeGatewayFile(t, profilePath, profile)
+	data, err := GatewayBootstrap(profilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var native struct {
+		Admin json.RawMessage            `json:"admin"`
+		Apps  map[string]json.RawMessage `json:"apps"`
+	}
+	if err := json.Unmarshal(data, &native); err != nil {
+		t.Fatal(err)
+	}
+	native.Apps["http"] = fmt.Appendf(nil, `{"servers":{"sites":{"listen":[":%d"],"routes":[],"automatic_https":{"disable":true},"tls_connection_policies":[{}]}}}`, port)
+	native.Apps["tls"] = fmt.Appendf(nil, `{"certificates":{"load_files":[{"certificate":%q,"key":%q}]}}`, certPath, keyPath)
+	data, err = json.Marshal(native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeGatewayFile(t, configPath, data)
+	cmd := exec.CommandContext(ctx, binary, "run", "--config", configPath)
+	cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+root, "XDG_DATA_HOME="+root)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); _ = cmd.Wait() }()
+	for {
+		if _, err := os.Stat(socket); err == nil {
+			if err := os.Chmod(socket, 0600); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("Caddy did not start")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	gateway, err := LoadGateway(profilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := gateway.Plan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, dispatched := gateway.Execute(ctx, plan, true, func(context.Context) error { return nil })
+	if !ready || !dispatched {
+		t.Fatalf("native gateway did not serve the application: ready=%v dispatched=%v", ready, dispatched)
+	}
+	if ready, dispatched := gateway.Execute(ctx, plan, false, nil); !ready || dispatched {
+		t.Fatal("native read-only reconciliation failed")
+	}
+}
+
+func encodeTestCert(server *httptest.Server) ([]byte, []byte, error) {
+	key, err := x509.MarshalPKCS8PrivateKey(server.TLS.Certificates[0].PrivateKey)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), err
+}

@@ -16,6 +16,7 @@ type collectorConfig struct {
 	OperationJournal   string             `json:"operation_journal,omitempty"`
 	KubernetesReleases []string           `json:"kubernetes_releases,omitempty"`
 	KubernetesProfiles []string           `json:"kubernetes_profiles,omitempty"`
+	GatewayProfiles    []string           `json:"gateway_profiles,omitempty"`
 	ComposeProfiles    []string           `json:"compose_profiles,omitempty"`
 	ContainerSources   []dockerSource     `json:"container_sources,omitempty"`
 	ContainerdSources  []containerdSource `json:"containerd_sources,omitempty"`
@@ -68,10 +69,10 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 			return collectorConfig{}, errConfig
 		}
 	}
-	if len(cfg.ComposeProfiles) > 32 || len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil {
+	if len(cfg.GatewayProfiles) > 16 || len(cfg.ComposeProfiles) > 32 || len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil {
 		return collectorConfig{}, errConfig
 	}
-	for _, path := range cfg.ComposeProfiles {
+	for _, path := range append(append([]string(nil), cfg.ComposeProfiles...), cfg.GatewayProfiles...) {
 		if !cleanAbsolute(path) {
 			return collectorConfig{}, errConfig
 		}
@@ -187,7 +188,7 @@ func privateFile(path string, maxBytes int) ([]byte, error) {
 }
 
 func (cfg collectorConfig) managedOperations() bool {
-	return len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
+	return len(cfg.GatewayProfiles) != 0 || len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
 		cfg.Lima != nil && cfg.Lima.ManagedHome != ""
 }
 

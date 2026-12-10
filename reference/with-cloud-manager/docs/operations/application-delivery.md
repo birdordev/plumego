@@ -17,3 +17,16 @@ go run ./cmd/site-delivery health -bundle "$bundle"
 ```
 
 将每个要启用的版本的 `profile.json` 加入站点连接器的 `compose_profiles` 后重载连接器。向该连接器提交第二条命令输出的操作请求，由有权限的用户审批。首次安装会在已存在项目时拒绝，升级用新版本的 `recreate`，回滚用历史版本的 `rollback`。`health` 在站点回环地址探测应用。连接器操作回执和 HTTP 应用健康状态各有独立证据。
+
+## 域名与 HTTPS
+
+使用专门的 Caddy 实例或专用 HTTP server。站点配置包含 `name`、`version`、`admin_socket`、`tls_port`、可选的私有信任文件 `root_ca`，以及 `sites` 数组。每个站点以 `domain` 和对应的 `bundle` 指定唯一域名和 Compose 版本。管理员 socket 所在目录仅允许当前用户访问。Caddy 与站点连接器须在能共享该 socket 并访问应用回环端口的环境运行。
+
+```sh
+go run ./cmd/site-delivery gateway-bootstrap -gateway "$gateway" > "$caddy_config"
+go run ./cmd/site-delivery gateway-plan -gateway "$gateway" -id "$operation"
+```
+
+初次部署时由站点管理员启动配置生成的 Caddy。证书策略、DNS、公网验证入口和证书存储归站点管理员管理。私有证书使用站点信任文件进行握手校验。
+
+将站点配置加入连接器的 `gateway_profiles`，再提交 `gateway-plan` 输出的操作请求审批。连接器核对已批准的路由版本、应用探针和 Caddy 的条件更新标记。若其他人先更改了路由，需重新生成计划。TLS 尚未就绪或写入后的响应丢失时，通过只读对账检查实际路由和 HTTPS；对账不会再次写入。撤销单个站点时提交一个去掉对应域名的新版本，`sites: []` 会清空该专用 server 内由平台管理的路由。

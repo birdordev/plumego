@@ -65,7 +65,7 @@ func (p OperationPlan) valid() bool {
 		return false
 	}
 	if p.Kind != composeVolumeKind && p.Resource != "" ||
-		p.Kind != "kubernetes-release" && p.Kind != composeVolumeKind && p.BaselineSHA256 != "" {
+		p.Kind != "kubernetes-release" && p.Kind != composeVolumeKind && p.Kind != "site-gateway" && p.BaselineSHA256 != "" {
 		return false
 	}
 	switch p.Kind {
@@ -76,6 +76,8 @@ func (p OperationPlan) valid() bool {
 		return validSHA(p.ArtifactSHA256) && validLabel.MatchString(p.Version) &&
 			(p.Action == "install" || p.Action == "start" || p.Action == "stop" ||
 				p.Action == "recreate" || p.Action == "rollback")
+	case "site-gateway":
+		return p.Action == "apply" && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
 	case "kubernetes-release":
 		return validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version) &&
 			(p.Action == "deploy" || p.Action == "rollback")
