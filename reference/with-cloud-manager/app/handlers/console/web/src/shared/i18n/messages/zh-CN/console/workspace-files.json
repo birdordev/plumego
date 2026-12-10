@@ -1,0 +1,18 @@
+{
+  "workspace_files.title": "站点文件",
+  "workspace_files.no_workspaces": "连接器尚未登记文件工作区。",
+  "workspace_files.workspace": "工作区",
+  "workspace_files.path": "路径 {{0}}",
+  "workspace_files.parent": "上级目录",
+  "workspace_files.reload": "重新加载目录",
+  "workspace_files.directory": "目录",
+  "workspace_files.file": "文件",
+  "workspace_files.size": "大小",
+  "workspace_files.empty": "当前目录为空。",
+  "workspace_files.close_preview": "关闭预览",
+  "workspace_files.checksum": "SHA-256 {{0}}",
+  "workspace_files.invalid_result": "无法验证文件响应。",
+  "workspace_files.secure_required": "读取站点文件需要浏览器安全连接。",
+  "workspace_files.unavailable": "站点无法读取该目录或 UTF-8 文件。",
+  "workspace_files.expired": "读取未在时限内完成，请重试。"
+}

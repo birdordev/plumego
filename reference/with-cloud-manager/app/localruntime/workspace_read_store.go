@@ -1,0 +1,142 @@
+package localruntime
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+
+	dbutil "github.com/birdordev/plumego/store/db"
+
+	"with-cloud-manager/internal/identity"
+)
+
+const workspaceReadColumns = `r.id,r.status,r.expires_at,r.sealed`
+const workspaceReadScope = `(r.tenant_id,r.project_id,r.connector_id)=($1,$2,$3)`
+const workspaceRequesterActive = `EXISTS (
+	SELECT FROM cmp_memberships m JOIN cmp_principals p USING (tenant_id,principal_id)
+	WHERE (m.tenant_id,m.project_id,m.principal_id,m.revision)=(r.tenant_id,r.project_id,r.requester,r.requester_revision)
+	  AND m.active AND p.active AND m.role='admin')`
+
+func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identity.Scope, connector string) (workspaceSources, error) {
+	result := workspaceSources{Items: []WorkspaceSource{}}
+	err := s.read(ctx, token, scope, func(tx *sql.Tx, actor identity.Scope) error {
+		if _, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Manage); err != nil {
+			return err
+		}
+		if _, err := readConnector(ctx, tx, scope, connector); err != nil {
+			return err
+		}
+		var raw []byte
+		err := tx.QueryRowContext(ctx, `SELECT w.sources FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
+			USING (tenant_id,project_id,connector_id) WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3)
+			AND w.observed_at>statement_timestamp()-interval '90 seconds' AND c.revoked_at IS NULL`,
+			scope.Tenant, scope.Project, connector).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var sources map[string]string
+		if err := json.Unmarshal(raw, &sources); err != nil {
+			return err
+		}
+		for name, generation := range sources {
+			result.Items = append(result.Items, WorkspaceSource{Name: name, Generation: generation})
+		}
+		slices.SortFunc(result.Items, func(a, b WorkspaceSource) int { return strings.Compare(a.Name, b.Name) })
+		return nil
+	})
+	return result, err
+}
+
+func (s Store) RequestWorkspaceRead(ctx context.Context, token string, scope identity.Scope, connector string, input WorkspaceReadInput) (WorkspaceReadState, error) {
+	var result WorkspaceReadState
+	if !input.valid() {
+		return result, ErrInvalid
+	}
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return result, err
+	}
+	err = dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		actor, err := identity.LockProjectAdmin(ctx, tx, token, scope)
+		if err != nil {
+			return err
+		}
+		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Manage)
+		if err != nil {
+			return err
+		}
+		args := []any{scope.Tenant, scope.Project, connector, input.ID, actor.Principal, member.Revision, raw}
+		var same bool
+		row := tx.QueryRowContext(ctx, `SELECT `+workspaceReadColumns+`, (r.requester,r.requester_revision,r.input)=($5,$6,$7::jsonb)
+			FROM cmp_local_workspace_reads r JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
+			WHERE `+workspaceReadScope+` AND r.id=$4 AND r.expires_at>statement_timestamp() AND c.revoked_at IS NULL`, args...)
+		result, err = scanWorkspaceRead(row, &same)
+		if err == nil {
+			if !same {
+				return ErrConflict
+			}
+			return nil
+		}
+		if !errors.Is(err, ErrMissing) {
+			return err
+		}
+		row = tx.QueryRowContext(ctx, `INSERT INTO cmp_local_workspace_reads AS r
+			(tenant_id,project_id,connector_id,id,requester,requester_revision,input,status,expires_at)
+			SELECT $1,$2,$3,$4,$5,$6,$7::jsonb,'pending',statement_timestamp()+interval '3 minutes'
+			WHERE EXISTS (SELECT FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
+				USING (tenant_id,project_id,connector_id) WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3)
+				AND w.sources->>$8::text=$9 AND w.observed_at>statement_timestamp()-interval '90 seconds' AND c.revoked_at IS NULL)
+			AND (SELECT count(*) FROM cmp_local_workspace_reads WHERE (tenant_id,project_id)=($1,$2)
+				AND expires_at>statement_timestamp())<32
+			ON CONFLICT DO NOTHING RETURNING `+workspaceReadColumns, append(args, input.Workspace, input.Generation)...)
+		result, err = scanWorkspaceRead(row)
+		if errors.Is(err, ErrMissing) {
+			return ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		return recordChange(ctx, tx, actor, result.ID, "workspace_read_requested")
+	})
+	return result, err
+}
+
+func (s Store) WorkspaceRead(ctx context.Context, token string, scope identity.Scope, connector, id string) (WorkspaceReadState, error) {
+	var result WorkspaceReadState
+	if !workspaceJobID.MatchString(id) {
+		return result, ErrInvalid
+	}
+	err := s.read(ctx, token, scope, func(tx *sql.Tx, actor identity.Scope) error {
+		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Manage)
+		if err != nil {
+			return err
+		}
+		row := tx.QueryRowContext(ctx, `SELECT `+workspaceReadColumns+`
+			FROM cmp_local_workspace_reads r JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
+			WHERE `+workspaceReadScope+` AND (r.id,r.requester,r.requester_revision)=($4,$5,$6)
+			AND r.expires_at>statement_timestamp() AND c.revoked_at IS NULL`,
+			scope.Tenant, scope.Project, connector, id, actor.Principal, member.Revision)
+		result, err = scanWorkspaceRead(row)
+		return err
+	})
+	return result, err
+}
+
+func scanWorkspaceRead(row interface{ Scan(...any) error }, extra ...any) (WorkspaceReadState, error) {
+	var state WorkspaceReadState
+	var raw []byte
+	err := row.Scan(append([]any{&state.ID, &state.Status, &state.ExpiresAt, &raw}, extra...)...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return WorkspaceReadState{}, ErrMissing
+	}
+	if err == nil && len(raw) != 0 {
+		err = json.Unmarshal(raw, &state.Sealed)
+	}
+	return state, err
+}

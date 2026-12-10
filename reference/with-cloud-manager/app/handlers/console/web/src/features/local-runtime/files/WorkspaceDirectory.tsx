@@ -1,0 +1,80 @@
+import { useCallback, useState } from 'react'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { useResourceRead } from '@/shared/api/useResourceRead'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { consoleLocale, translate } from '@/shared/i18n/runtime'
+import { listWorkspacePage, readWorkspaceText, type WorkspaceSource } from './api'
+import './workspace-files.css'
+
+const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
+const fullPath = (directory: string, name: string) => directory === '.' ? name : directory + '/' + name
+
+export function WorkspaceDirectory({ target, site }: { target: string; site: WorkspaceSource }) {
+  const [path, setPath] = useState('.')
+  const [cursors, page] = useState([''])
+  const [file, setFile] = useState('')
+  const [refresh, setRefresh] = useState(0)
+  const after = cursors.at(-1) ?? ''
+  const parent = path.lastIndexOf('/')
+  function open(next: string) {
+    setPath(next)
+    page([''])
+    setFile('')
+  }
+  return <>
+    <div className="row-actions">
+      <span>{translate('workspace_files.path', path === '.' ? '/' : '/' + path)}</span>
+      {path !== '.' ? <button type="button" onClick={() => open(parent === -1 ? '.' : path.slice(0, parent))}>{translate('workspace_files.parent')}</button> : null}
+      <button type="button" onClick={() => setRefresh((value) => value + 1)}>{translate('workspace_files.reload')}</button>
+    </div>
+    <DirectoryPage key={JSON.stringify([path, after, refresh])} target={target} site={site} path={path} after={after}
+      open={open} preview={setFile} next={(cursor) => page([...cursors, cursor])}
+      previous={cursors.length > 1 ? () => page(cursors.slice(0, -1)) : undefined} />
+    {file ? <WorkspacePreview key={file} target={target} site={site} path={file} close={() => setFile('')} /> : null}
+  </>
+}
+
+function DirectoryPage({ target, site, path, after, open, preview, next, previous }: {
+  target: string; site: WorkspaceSource; path: string; after: string
+  open: (path: string) => void; preview: (path: string) => void; next: (cursor: string) => void; previous?: () => void
+}) {
+  const load = useCallback((url: string, signal: AbortSignal) => listWorkspacePage(url, site, path, after, signal),
+    [site.name, site.generation, path, after])
+  const result = useResourceRead(target, load)
+  if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
+  if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
+  const { items, next: cursor } = result.data
+  const rows = items.map((item) => ({
+    key: item.name,
+    cells: [
+      <button type="button" onClick={() => (item.directory ? open : preview)(fullPath(path, item.name))}>{item.name}</button>,
+      item.directory ? translate('workspace_files.directory') : translate('workspace_files.file'),
+      item.directory ? undefined : bytes.format(item.bytes ?? 0),
+    ],
+  }))
+  return <>
+    {rows.length ? <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('workspace_files.size')]} rows={rows} /> :
+      <p>{translate('workspace_files.empty')}</p>}
+    {cursor || previous ? <div className="row-actions">
+      {previous ? <button type="button" onClick={previous}>{translate('ui.local_previous_page')}</button> : null}
+      {cursor ? <button type="button" onClick={() => next(cursor)}>{translate('ui.next_page')}</button> : null}
+    </div> : null}
+  </>
+}
+
+function WorkspacePreview({ target, site, path, close }: { target: string; site: WorkspaceSource; path: string; close: () => void }) {
+  const load = useCallback((url: string, signal: AbortSignal) => readWorkspaceText(url, site, path, signal), [site.name, site.generation, path])
+  const result = useResourceRead(target, load)
+  return <section>
+    <div className="row-actions">
+      <h4>{translate('workspace_files.path', '/' + path)}</h4>
+      <button type="button" onClick={close}>{translate('workspace_files.close_preview')}</button>
+    </div>
+    {result.state === 'loading' ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
+    {result.state === 'error' ? <p role="alert">{requestErrorMessage(result.error)}</p> : null}
+    {result.state === 'ready' ? <>
+      <p className="workspace-file-digest">{translate('workspace_files.checksum', result.data.digest)}</p>
+      <pre className="workspace-file-preview">{result.data.text}</pre>
+    </> : null}
+  </section>
+}

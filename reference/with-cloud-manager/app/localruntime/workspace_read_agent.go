@@ -1,0 +1,190 @@
+package localruntime
+
+import (
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/ecdh"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/app/delivery"
+)
+
+type openedWorkspace struct {
+	source WorkspaceSource
+	reader *delivery.WorkspaceReader
+}
+
+func validWorkspaceMounts(mounts []workspaceMount) bool {
+	if len(mounts) > maxWorkspaceSources {
+		return false
+	}
+	seen := make(map[string]bool, len(mounts))
+	for _, mount := range mounts {
+		if !validLabel.MatchString(mount.Name) || !cleanAbsolute(mount.Profile) || seen[mount.Name] {
+			return false
+		}
+		seen[mount.Name] = true
+	}
+	return true
+}
+
+func (a agent) pollWorkspaceRead(ctx context.Context) error {
+	token, err := a.token()
+	if err != nil {
+		return err
+	}
+	mounts, sources := openWorkspaceMounts(a.config.Workspaces)
+	defer func() {
+		for _, mount := range mounts {
+			_ = mount.reader.Close()
+		}
+	}()
+	body, err := json.Marshal(sources)
+	if err != nil {
+		return err
+	}
+	target := a.target.JoinPath("file-workspaces")
+	var response bytes.Buffer
+	if err := projecthttp.Run(ctx, projecthttp.Request{Target: target.JoinPath("claim"), Method: http.MethodPost,
+		Status: http.StatusOK, Body: body}, token, nil, &response, a.transport); err != nil {
+		return err
+	}
+	var job workspaceClaim
+	if json.Unmarshal(response.Bytes(), &job) != nil {
+		return errObservation
+	}
+	if job.Work == nil {
+		return nil
+	}
+	work := *job.Work
+	if !work.valid() || !validLabel.MatchString(job.Lease) || len(job.Lease) < 24 {
+		return errObservation
+	}
+	receipt := WorkspaceReadReceipt{Lease: job.Lease, Status: "unavailable"}
+	if mount, ok := mounts[work.Workspace]; ok && mount.source.Generation == work.Generation {
+		readCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		sealed, err := executeWorkspaceRead(readCtx, mount, work)
+		cancel()
+		if err == nil {
+			receipt.Status, receipt.Sealed = "ready", sealed
+		}
+	}
+	return a.publishWorkspaceRead(ctx, token, work.ID, receipt)
+}
+
+func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, workspaceSources) {
+	mounts := make(map[string]openedWorkspace, len(config))
+	sources := workspaceSources{Items: make([]WorkspaceSource, 0, len(config))}
+	for _, item := range config {
+		reader, err := delivery.OpenWorkspaceReader(item.Profile)
+		if err != nil {
+			continue
+		}
+		info, err := reader.Identity()
+		if err != nil {
+			_ = reader.Close()
+			continue
+		}
+		generation := trafficFileID(info)
+		if generation == "" {
+			_ = reader.Close()
+			continue
+		}
+		source := WorkspaceSource{Name: item.Name, Generation: generation}
+		mounts[item.Name] = openedWorkspace{source: source, reader: reader}
+		sources.Items = append(sources.Items, source)
+	}
+	return mounts, sources
+}
+
+func executeWorkspaceRead(ctx context.Context, mount openedWorkspace, work WorkspaceReadInput) (*WorkspaceEnvelope, error) {
+	info, err := mount.reader.Identity()
+	if err != nil || trafficFileID(info) != work.Generation {
+		return nil, errObservation
+	}
+	var result workspaceReadResult
+	if work.Action == "list" {
+		page, err := mount.reader.List(ctx, work.Path, work.After)
+		if err != nil {
+			return nil, err
+		}
+		result.Page = &page
+	} else {
+		file, err := mount.reader.ReadText(work.Path)
+		if err != nil {
+			return nil, err
+		}
+		result.Text = &workspaceReadText{Path: file.Path, Body: []byte(file.Text), SHA256: file.SHA256}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	info, err = mount.reader.Identity()
+	if err != nil || trafficFileID(info) != work.Generation {
+		return nil, errObservation
+	}
+	return sealWorkspaceRead(work, result)
+}
+
+func (a agent) publishWorkspaceRead(ctx context.Context, token, id string, receipt WorkspaceReadReceipt) error {
+	body, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	target := a.target.JoinPath("file-workspaces", "receipts", id)
+	return projecthttp.Run(ctx, projecthttp.Request{Target: target, Method: http.MethodPut, Status: http.StatusOK,
+		Body: body}, token, nil, io.Discard, a.transport)
+}
+
+func workspaceReadContext(input WorkspaceReadInput) string {
+	return strings.Join([]string{"plumego.workspace.read.v1", input.ID, input.Workspace,
+		input.Generation, input.Action, input.Path, input.After}, "\x00")
+}
+
+func sealWorkspaceRead(input WorkspaceReadInput, payload workspaceReadResult) (*WorkspaceEnvelope, error) {
+	peer, err := ecdh.P256().NewPublicKey(input.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+	private, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	shared, err := private.ECDH(peer)
+	if err != nil {
+		return nil, err
+	}
+	info := workspaceReadContext(input)
+	key, err := hkdf.Key(sha256.New, shared, nil, info, 32)
+	if err != nil {
+		return nil, err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	clear, err := json.Marshal(payload)
+	if err != nil || len(clear)+gcm.Overhead() > maxWorkspaceCiphertext {
+		return nil, errObservation
+	}
+	return &WorkspaceEnvelope{PublicKey: private.PublicKey().Bytes(), Nonce: nonce,
+		Data: gcm.Seal(nil, nonce, clear, []byte(info))}, nil
+}

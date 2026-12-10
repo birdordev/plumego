@@ -1,0 +1,18 @@
+{
+  "workspace_files.title": "站台檔案",
+  "workspace_files.no_workspaces": "連接器尚未登記檔案工作區。",
+  "workspace_files.workspace": "工作區",
+  "workspace_files.path": "路徑 {{0}}",
+  "workspace_files.parent": "上層目錄",
+  "workspace_files.reload": "重新載入目錄",
+  "workspace_files.directory": "目錄",
+  "workspace_files.file": "檔案",
+  "workspace_files.size": "大小",
+  "workspace_files.empty": "目前目錄為空。",
+  "workspace_files.close_preview": "關閉預覽",
+  "workspace_files.checksum": "SHA-256 {{0}}",
+  "workspace_files.invalid_result": "無法驗證檔案回應。",
+  "workspace_files.secure_required": "讀取站台檔案需要瀏覽器安全連線。",
+  "workspace_files.unavailable": "站台無法讀取該目錄或 UTF-8 檔案。",
+  "workspace_files.expired": "讀取未在時限內完成，請重試。"
+}

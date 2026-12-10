@@ -1,0 +1,108 @@
+package localruntime
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+
+	"with-cloud-manager/internal/identity"
+)
+
+func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope identity.Scope, connector string, sources workspaceSources) (workspaceClaim, error) {
+	var result workspaceClaim
+	if sources.Items == nil || len(sources.Items) > maxWorkspaceSources {
+		return result, ErrInvalid
+	}
+	config := make(map[string]string, len(sources.Items))
+	for _, source := range sources.Items {
+		if !validLabel.MatchString(source.Name) || !validSHA(source.Generation) || config[source.Name] != "" {
+			return result, ErrInvalid
+		}
+		config[source.Name] = source.Generation
+	}
+	raw, err := json.Marshal(config)
+	if err != nil {
+		return result, err
+	}
+	err = s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
+		args := []any{scope.Tenant, scope.Project, connector, raw}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO cmp_local_workspace_catalogs AS w
+			(tenant_id,project_id,connector_id,sources,observed_at) VALUES ($1,$2,$3,$4::jsonb,statement_timestamp())
+			ON CONFLICT (tenant_id,project_id,connector_id) DO UPDATE SET sources=EXCLUDED.sources,observed_at=EXCLUDED.observed_at
+			WHERE w.sources<>EXCLUDED.sources OR w.observed_at<statement_timestamp()-interval '30 seconds'`, args...); err != nil {
+			return err
+		}
+		lease := rand.Text()
+		hash := sha256.Sum256([]byte(lease))
+		var job []byte
+		err := tx.QueryRowContext(ctx, `UPDATE cmp_local_workspace_reads r SET
+			status='claimed',lease_hash=$5,lease_until=statement_timestamp()+interval '20 seconds'
+			WHERE `+workspaceReadScope+` AND r.id=(
+				SELECT r.id FROM cmp_local_workspace_reads r WHERE `+workspaceReadScope+`
+				AND r.expires_at>statement_timestamp()+interval '15 seconds'
+				AND (r.status='pending' OR r.status='claimed' AND r.lease_until<=statement_timestamp())
+				AND $4::jsonb->>(r.input->>'workspace')=r.input->>'generation'
+				AND `+workspaceRequesterActive+` ORDER BY r.expires_at,r.id LIMIT 1)
+			RETURNING r.input`, append(args, hash[:])...).Scan(&job)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		result.Lease = lease
+		return json.Unmarshal(job, &result.Work)
+	})
+	return result, err
+}
+
+func (s Store) settleWorkspaceRead(ctx context.Context, token string, scope identity.Scope, connector, id string, receipt WorkspaceReadReceipt) error {
+	if !workspaceJobID.MatchString(id) || !receipt.valid() {
+		return ErrInvalid
+	}
+	var raw []byte
+	if receipt.Sealed != nil {
+		var err error
+		raw, err = json.Marshal(receipt.Sealed)
+		if err != nil {
+			return err
+		}
+	}
+	hash := sha256.Sum256([]byte(receipt.Lease))
+	return s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, actor identity.Scope) error {
+		args := []any{scope.Tenant, scope.Project, connector, id, hash[:], receipt.Status, raw}
+		var updated string
+		err := tx.QueryRowContext(ctx, `UPDATE cmp_local_workspace_reads r SET status=$6,sealed=$7::jsonb
+			WHERE `+workspaceReadScope+` AND r.id=$4 AND r.lease_hash=$5
+			AND r.status='claimed' AND r.lease_until>statement_timestamp() AND r.expires_at>statement_timestamp()
+			AND `+workspaceRequesterActive+`
+			AND EXISTS (SELECT FROM cmp_local_workspace_catalogs w
+				WHERE (w.tenant_id,w.project_id,w.connector_id)=(r.tenant_id,r.project_id,r.connector_id)
+				AND w.sources->>(r.input->>'workspace')=r.input->>'generation')
+			RETURNING r.id`, args...).Scan(&updated)
+		if errors.Is(err, sql.ErrNoRows) {
+			var same bool
+			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM cmp_local_workspace_reads r
+				WHERE `+workspaceReadScope+` AND r.id=$4 AND r.lease_hash=$5 AND r.status=$6
+				AND r.sealed IS NOT DISTINCT FROM $7::jsonb AND r.expires_at>statement_timestamp()
+				AND `+workspaceRequesterActive+`)`, args...).Scan(&same)
+			if err == nil && !same {
+				return ErrConflict
+			}
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		return recordChange(ctx, tx, actor, id, "workspace_read_"+receipt.Status)
+	})
+}
+
+func PruneWorkspaceReads(ctx context.Context, tx *sql.Tx, tenant, project string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM cmp_local_workspace_reads r
+		WHERE (r.tenant_id,r.project_id)=($1,$2) AND (r.expires_at<=statement_timestamp() OR NOT `+workspaceRequesterActive+`)`, tenant, project)
+	return err
+}

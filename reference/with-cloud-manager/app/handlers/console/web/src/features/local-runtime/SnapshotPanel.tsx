@@ -9,6 +9,7 @@ import { DeliveryPanel } from './delivery/DeliveryPanel'
 import { FleetPanel } from './FleetPanel'
 import { HostHistoryPanel } from './HostHistoryPanel'
 import { WebsiteTrafficPanel } from './traffic/WebsiteTrafficPanel'
+import { WorkspaceFilesPanel } from './files/WorkspaceFilesPanel'
 import { dateText } from './format'
 import { readSnapshot, type Connector, type LocalResource } from './api'
 
@@ -52,6 +53,7 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
   const [deliveries, setDeliveries] = useState(false)
   const [history, setHistory] = useState(false)
   const [traffic, setTraffic] = useState(false)
+  const [files, setFiles] = useState(false)
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { resources, observed_at, id } = result.data
@@ -63,7 +65,9 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
     <FleetPanel fleet={{ ...fleet, fleet: fleet.fleet }} connected={result.data.status === 'online'}
       members={resources.filter((item) => item.kind === 'k3s-fleet-node' && item.parent === fleet.id)} />
   </section>
-  const project = sessionSnapshot()?.project.id
+  const session = sessionSnapshot()
+  const project = session?.project.id
+  const canReadFiles = session?.project.role === 'admin'
   const monitor = project && resources.some((resource) => resource.kind === 'kubernetes-cluster') ?
     workspaceHref(project, 'pod-monitor', new URLSearchParams({ connector: id }).toString()) : undefined
   const docker = project ? workspaceHref(project, 'container-monitor', new URLSearchParams({ connector: id }).toString()) : undefined
@@ -77,10 +81,12 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
       <button type="button" aria-expanded={deliveries} onClick={() => setDeliveries((open) => !open)}>{translate('delivery.title')}</button>
       {host ? <button type="button" aria-expanded={history} onClick={() => setHistory((open) => !open)}>{translate('delivery.host_history')}</button> : null}
       <button type="button" aria-expanded={traffic} onClick={() => setTraffic((open) => !open)}>{translate('traffic.title')}</button>
+      {canReadFiles ? <button type="button" aria-expanded={files} onClick={() => setFiles((show) => !show)}>{translate('workspace_files.title')}</button> : null}
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
     </div>
     {history && host ? <HostHistoryPanel connector={target} resource={host} /> : null}
     {traffic ? <WebsiteTrafficPanel connector={target} /> : null}
+    {files && canReadFiles ? <WorkspaceFilesPanel connector={target} /> : null}
     {deliveries ? <DeliveryPanel connector={target} observedAt={observed_at} /> : null}
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>
     <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('ui.local_parent'), translate('ui.status'), translate('ui.local_configured_capacity'), translate('ui.local_utilization')]}

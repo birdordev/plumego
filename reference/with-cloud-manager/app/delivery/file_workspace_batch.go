@@ -60,13 +60,13 @@ func (plan WorkspaceBatchPlan) valid() bool {
 	}
 	targets := make(map[string]bool, len(plan.Items))
 	for _, item := range plan.Items {
-		if !workspacePath(item.Target) || !hexDigestPattern.MatchString(item.SHA256) || targets[item.Target] {
+		if !ValidWorkspacePath(item.Target) || !hexDigestPattern.MatchString(item.SHA256) || targets[item.Target] {
 			return false
 		}
 		targets[item.Target] = true
 	}
 	for _, item := range plan.Items {
-		if plan.Action == "copy" && (!workspacePath(item.Source) || targets[item.Source] || item.TrashID != "") {
+		if plan.Action == "copy" && (!ValidWorkspacePath(item.Source) || targets[item.Source] || item.TrashID != "") {
 			return false
 		}
 		if plan.Action == "restore" && (!validTrashID(item.TrashID) || item.Source != "") {

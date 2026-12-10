@@ -1,0 +1,112 @@
+package localruntime
+
+import (
+	"crypto/ecdh"
+	"regexp"
+	"strings"
+	"time"
+
+	"with-cloud-manager/app/delivery"
+)
+
+const WorkspacesMigration = "0396_local_workspace_reads"
+
+const (
+	maxWorkspaceSources    = 16
+	maxWorkspaceCiphertext = 256 << 10
+	workspaceReceiptLimit  = 384 << 10
+)
+
+var workspaceJobID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+type WorkspaceReadInput struct {
+	ID         string `json:"id"`
+	Workspace  string `json:"workspace"`
+	Generation string `json:"generation"`
+	Action     string `json:"action"`
+	Path       string `json:"path"`
+	After      string `json:"after,omitempty"`
+	PublicKey  []byte `json:"public_key"`
+}
+
+type WorkspaceEnvelope struct {
+	PublicKey []byte `json:"public_key"`
+	Nonce     []byte `json:"nonce"`
+	Data      []byte `json:"data"`
+}
+
+type WorkspaceReadState struct {
+	ID        string             `json:"id"`
+	Status    string             `json:"status"`
+	ExpiresAt time.Time          `json:"expires_at"`
+	Sealed    *WorkspaceEnvelope `json:"sealed,omitempty"`
+}
+
+type workspaceClaim struct {
+	Work  *WorkspaceReadInput `json:"work,omitempty"`
+	Lease string              `json:"lease,omitempty"`
+}
+
+type WorkspaceReadReceipt struct {
+	Lease  string             `json:"lease"`
+	Status string             `json:"status"`
+	Sealed *WorkspaceEnvelope `json:"sealed,omitempty"`
+}
+
+type WorkspaceSource struct {
+	Name       string `json:"name"`
+	Generation string `json:"generation"`
+}
+
+type workspaceSources struct {
+	Items []WorkspaceSource `json:"items"`
+}
+
+type workspaceMount struct {
+	Name    string `json:"name"`
+	Profile string `json:"profile"`
+}
+
+type workspaceReadResult struct {
+	Page *delivery.WorkspacePage `json:"page,omitempty"`
+	Text *workspaceReadText      `json:"text,omitempty"`
+}
+
+type workspaceReadText struct {
+	Path   string `json:"path"`
+	Body   []byte `json:"body"`
+	SHA256 string `json:"sha256"`
+}
+
+func validWorkspaceKey(key []byte) bool {
+	_, err := ecdh.P256().NewPublicKey(key)
+	return err == nil
+}
+
+func (input WorkspaceReadInput) valid() bool {
+	if !workspaceJobID.MatchString(input.ID) || !validLabel.MatchString(input.Workspace) ||
+		!validSHA(input.Generation) || !validWorkspaceKey(input.PublicKey) {
+		return false
+	}
+	switch input.Action {
+	case "list":
+		return (input.Path == "." || delivery.ValidWorkspacePath(input.Path)) &&
+			(input.After == "" || delivery.ValidWorkspacePath(input.After) && !strings.Contains(input.After, "/"))
+	case "read":
+		return input.Path != "." && delivery.ValidWorkspacePath(input.Path) && input.After == ""
+	default:
+		return false
+	}
+}
+
+func (receipt WorkspaceReadReceipt) valid() bool {
+	if !validLabel.MatchString(receipt.Lease) || len(receipt.Lease) < 24 {
+		return false
+	}
+	if receipt.Status == "unavailable" {
+		return receipt.Sealed == nil
+	}
+	value := receipt.Sealed
+	return receipt.Status == "ready" && value != nil && validWorkspaceKey(value.PublicKey) &&
+		len(value.Nonce) == 12 && len(value.Data) > 16 && len(value.Data) <= maxWorkspaceCiphertext
+}

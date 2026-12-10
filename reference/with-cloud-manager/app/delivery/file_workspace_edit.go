@@ -7,7 +7,7 @@ import (
 )
 
 func EditWorkspaceText(profile, path, expected, source string) (WorkspaceText, error) {
-	if !workspacePath(path) || !hexDigestPattern.MatchString(expected) {
+	if !ValidWorkspacePath(path) || !hexDigestPattern.MatchString(expected) {
 		return WorkspaceText{}, errSiteFiles
 	}
 	body, err := readPrivate(source, maxWorkspaceText)
@@ -78,7 +78,7 @@ func EditWorkspaceText(profile, path, expected, source string) (WorkspaceText, e
 }
 
 func WorkspaceMkdir(profile, path string) error {
-	if !workspacePath(path) {
+	if !ValidWorkspacePath(path) {
 		return errSiteFiles
 	}
 	root, err := openWorkspace(profile)

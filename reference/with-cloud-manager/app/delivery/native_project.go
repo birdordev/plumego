@@ -62,7 +62,7 @@ func PrepareProjectUnit(ctx context.Context, profile string) (ProjectUnit, error
 		project.CPUMilli < 100 || project.CPUMilli > 128000 || len(project.Arguments) > 32 {
 		return ProjectUnit{}, errors.New("invalid native project settings")
 	}
-	if relative, err := filepath.Rel(project.Work, project.Artifact); err != nil || !workspacePath(filepath.ToSlash(relative)) {
+	if relative, err := filepath.Rel(project.Work, project.Artifact); err != nil || !ValidWorkspacePath(filepath.ToSlash(relative)) {
 		return ProjectUnit{}, errors.New("project artifact must belong to the working directory")
 	}
 	if project.Environment != "" {

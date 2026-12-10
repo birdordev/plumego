@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -46,20 +47,24 @@ func openWorkspace(profile string) (*os.Root, error) {
 	return os.OpenRoot(workspace.Root)
 }
 
-func workspacePath(path string) bool {
+func ValidWorkspacePath(path string) bool {
 	return fs.ValidPath(path) && validSitePath(path)
 }
 
 func ListWorkspace(ctx context.Context, profile, dir, after string) (WorkspacePage, error) {
-	page := WorkspacePage{Items: []WorkspaceEntry{}}
-	if dir != "." && !workspacePath(dir) || after != "" && (strings.Contains(after, "/") || !workspacePath(after)) {
-		return page, errSiteFiles
-	}
 	root, err := openWorkspace(profile)
 	if err != nil {
-		return page, err
+		return WorkspacePage{}, err
 	}
 	defer func() { _ = root.Close() }()
+	return listWorkspace(ctx, root, dir, after)
+}
+
+func listWorkspace(ctx context.Context, root *os.Root, dir, after string) (WorkspacePage, error) {
+	page := WorkspacePage{Items: []WorkspaceEntry{}}
+	if dir != "." && !ValidWorkspacePath(dir) || after != "" && (strings.Contains(after, "/") || !ValidWorkspacePath(after)) {
+		return page, errSiteFiles
+	}
 	dirRoot, err := openFileDestination(root, dir+"/entry")
 	if err != nil {
 		return page, err
@@ -84,7 +89,7 @@ func ListWorkspace(ctx context.Context, profile, dir, after string) (WorkspacePa
 		if err := ctx.Err(); err != nil {
 			return page, err
 		}
-		if entry.Name() <= after || !workspacePath(entry.Name()) {
+		if entry.Name() <= after || !ValidWorkspacePath(entry.Name()) {
 			continue
 		}
 		mode, err := entry.Info()
@@ -108,20 +113,24 @@ func ListWorkspace(ctx context.Context, profile, dir, after string) (WorkspacePa
 }
 
 func ReadWorkspaceText(profile, path string) (WorkspaceText, error) {
-	if !workspacePath(path) {
-		return WorkspaceText{}, errSiteFiles
-	}
 	root, err := openWorkspace(profile)
 	if err != nil {
 		return WorkspaceText{}, err
 	}
 	defer func() { _ = root.Close() }()
+	return readWorkspace(root, path, maxWorkspaceText)
+}
+
+func readWorkspace(root *os.Root, path string, limit int64) (WorkspaceText, error) {
+	if !ValidWorkspacePath(path) {
+		return WorkspaceText{}, errSiteFiles
+	}
 	dir, err := openFileDestination(root, path)
 	if err != nil {
 		return WorkspaceText{}, err
 	}
 	defer func() { _ = dir.Close() }()
-	body, err := readWorkspaceText(dir, filepath.Base(path))
+	body, err := readLimitedWorkspaceText(dir, filepath.Base(path), limit)
 	if err != nil {
 		return WorkspaceText{}, err
 	}
@@ -129,11 +138,20 @@ func ReadWorkspaceText(profile, path string) (WorkspaceText, error) {
 }
 
 func readWorkspaceText(dir *os.Root, name string) ([]byte, error) {
+	return readLimitedWorkspaceText(dir, name, maxWorkspaceText)
+}
+
+func readLimitedWorkspaceText(dir *os.Root, name string, limit int64) ([]byte, error) {
 	info, err := dir.Lstat(name)
-	if err != nil || info.Size() > maxWorkspaceText || !info.Mode().IsRegular() {
+	if err != nil || info.Size() > limit || !info.Mode().IsRegular() {
 		return nil, errors.New("workspace text must be an existing regular file within bounds")
 	}
-	file, err := dir.Open(name)
+	var file *os.File
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		file, err = openWorkspaceReadOnly(dir, name)
+	} else {
+		file, err = dir.Open(name)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -142,9 +160,13 @@ func readWorkspaceText(dir *os.Root, name string) ([]byte, error) {
 	if err != nil || !os.SameFile(info, actual) {
 		return nil, errSiteFiles
 	}
-	body, err := io.ReadAll(io.LimitReader(file, maxWorkspaceText+1))
-	if err != nil || !validWorkspaceText(body) {
+	body, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil || int64(len(body)) > limit || !validWorkspaceText(body) {
 		return nil, errors.New("workspace editor accepts bounded UTF-8 text")
+	}
+	latest, err := file.Stat()
+	if err != nil || latest.Size() != int64(len(body)) || latest.Size() != actual.Size() || !latest.ModTime().Equal(actual.ModTime()) {
+		return nil, errSiteFiles
 	}
 	return body, nil
 }

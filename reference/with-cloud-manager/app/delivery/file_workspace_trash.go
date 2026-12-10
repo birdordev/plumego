@@ -20,7 +20,7 @@ type WorkspaceTrashReceipt struct {
 }
 
 func TrashWorkspaceFile(profile, relative string) (WorkspaceTrashReceipt, error) {
-	if !workspacePath(relative) {
+	if !ValidWorkspacePath(relative) {
 		return WorkspaceTrashReceipt{}, errSiteFiles
 	}
 	root, err := openWorkspace(profile)
@@ -88,7 +88,7 @@ func openWorkspaceTrash(root *os.Root, id string) (*os.Root, WorkspaceTrashRecei
 		return nil, receipt, err
 	}
 	raw, err := readSiteDestination(dir, "receipt.json")
-	if err != nil || json.Unmarshal(raw, &receipt) != nil || receipt.ID != id || !workspacePath(receipt.Path) {
+	if err != nil || json.Unmarshal(raw, &receipt) != nil || receipt.ID != id || !ValidWorkspacePath(receipt.Path) {
 		_ = dir.Close()
 		return nil, WorkspaceTrashReceipt{}, errSiteFiles
 	}

@@ -91,6 +91,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 			})
 		}
 	}
+	if len(a.config.Workspaces) > 0 {
+		monitor("file workspace observation did not complete", 2*time.Second, false, a.pollWorkspaceRead)
+	}
 	for _, source := range a.config.WebsiteTraffic {
 		monitor("website access statistics could not be collected", 2*time.Second, false,
 			func(ctx context.Context) error { return a.publishWebsiteTraffic(ctx, source) })

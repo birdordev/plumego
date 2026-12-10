@@ -58,7 +58,7 @@ func loadIntegrityProfile(path string) (IntegrityProfile, string, error) {
 	}
 	slices.Sort(profile.Paths)
 	for index, name := range profile.Paths {
-		if !workspacePath(name) || index > 0 && profile.Paths[index-1] == name {
+		if !ValidWorkspacePath(name) || index > 0 && profile.Paths[index-1] == name {
 			return profile, "", errSiteFiles
 		}
 	}

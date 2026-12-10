@@ -1,0 +1,18 @@
+{
+  "workspace_files.title": "Site files",
+  "workspace_files.no_workspaces": "No file workspaces were advertised.",
+  "workspace_files.workspace": "Workspace",
+  "workspace_files.path": "Path {{0}}",
+  "workspace_files.parent": "Parent directory",
+  "workspace_files.reload": "Reload directory",
+  "workspace_files.directory": "Directory",
+  "workspace_files.file": "File",
+  "workspace_files.size": "Size",
+  "workspace_files.empty": "This directory is empty.",
+  "workspace_files.close_preview": "Close preview",
+  "workspace_files.checksum": "SHA-256 {{0}}",
+  "workspace_files.invalid_result": "The file response could not be verified.",
+  "workspace_files.secure_required": "A secure browser connection is required to read site files.",
+  "workspace_files.unavailable": "The site could not read this directory or UTF-8 file.",
+  "workspace_files.expired": "The read did not complete in time. Try again."
+}

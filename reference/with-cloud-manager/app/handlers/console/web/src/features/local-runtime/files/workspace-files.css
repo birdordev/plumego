@@ -1,0 +1,12 @@
+.workspace-file-digest {
+  overflow-wrap: anywhere;
+}
+.workspace-file-preview {
+  max-block-size: 28rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+}
