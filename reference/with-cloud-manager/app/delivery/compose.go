@@ -275,8 +275,12 @@ func ReadComposeBundle(path string) (ComposeBundle, error) {
 }
 
 func composeProfile(app Application, target ComposeTarget, dir string) ([]byte, error) {
-	return json.Marshal(map[string]string{
+	fields := map[string]string{
 		"binary": target.Binary, "socket": target.Socket, "engine_id": target.EngineID, "directory": dir,
 		"project": app.Name, "version": app.Version, "file": filepath.Join(dir, "compose.json"), "environment": filepath.Join(dir, "empty.env"),
-	})
+	}
+	if target.Runtime == "podman" {
+		fields["runtime"] = target.Runtime
+	}
+	return json.Marshal(fields)
 }

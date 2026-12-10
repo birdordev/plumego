@@ -19,6 +19,27 @@ go run ./cmd/site-delivery health -bundle "$bundle"
 
 将每个要启用的版本的 `profile.json` 加入站点连接器的 `compose_profiles` 后重载连接器。向该连接器提交 `compose-plan` 输出的操作请求，由有权限的用户审批。首次安装会在已存在项目时拒绝，升级用新版本的 `recreate`，回滚用历史版本的 `rollback`。`health` 在站点回环地址探测应用。连接器操作回执和 HTTP 应用健康状态各有独立证据。
 
+### Podman Compose
+
+Linux 连接器可以通过 Podman 的 Docker 兼容 Unix 套接字管理 Compose。运行 `site-delivery container-engine-id -engine-runtime podman -engine-socket "$socket"` 记录站点、存储目录和引擎身份。目标配置填写 `"runtime": "podman"`，`binary` 指向支持 JSON 配置、预演和等待就绪的 Docker Compose 可执行文件。
+
+将相同的套接字、引擎身份以及允许部署的项目登记到连接器的 `podman_compose`，并在 `compose_profiles` 登记各版本私有配置。
+
+```json
+{
+  "podman_compose": [
+    {
+      "socket": "/run/user/1000/podman/podman.sock",
+      "engine_id": "<container-engine-id 输出的引擎摘要>",
+      "projects": ["billing"]
+    }
+  ],
+  "compose_profiles": ["/var/lib/plumego/billing/v1/profile.json"]
+}
+```
+
+计划绑定引擎和解析后的配置。安装、启动、停止、重建和版本回滚须经审批执行。站点根据 Compose 项目标签、容器状态和操作标记核对结果。预先将使用摘要固定的镜像放入目标 Podman 存储。连接器应由目标套接字所属的站点账号运行。
+
 预检输出 Docker Linux 引擎及架构、当前主机的制品目录可用空间和固定失败代码。默认要求制品目录至少有 256 MiB 可用空间，可通过 `-min-free-bytes` 配置。端口同时检查 Docker 已发布端口和本机回环绑定。预检结果只反映检查时的状态，审批执行仍核对实时引擎和项目状态。
 
 ## Compose LNMP

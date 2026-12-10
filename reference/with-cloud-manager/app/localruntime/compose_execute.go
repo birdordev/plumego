@@ -24,9 +24,6 @@ func composeSteps(action string) []string {
 }
 
 func findComposeProfile(config collectorConfig, plan OperationPlan) (ComposeProfile, bool) {
-	if config.Docker == nil || !hasName(config.Docker.Projects, plan.Target) {
-		return ComposeProfile{}, false
-	}
 	var profile ComposeProfile
 	found := false
 	for _, file := range config.ComposeProfiles {
@@ -43,7 +40,7 @@ func findComposeProfile(config collectorConfig, plan OperationPlan) (ComposeProf
 		}
 		profile, found = candidate, true
 	}
-	if !found || profile.Socket != config.Docker.Socket || profile.EngineID != config.Docker.EngineID {
+	if !found || !config.allowsCompose(profile, plan) {
 		return ComposeProfile{}, false
 	}
 	return profile, true
@@ -61,7 +58,7 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 	}
 	defer close()
 	checkEngine := func(ctx context.Context) bool {
-		return checkComposeEngine(ctx, client, profile.EngineID)
+		return profile.matchesEngine(ctx, client)
 	}
 	if !checkEngine(ctx) {
 		return "", false
@@ -71,7 +68,7 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 		return "", false
 	}
 	described, err := describeComposePlan(profile, plan.Action, raw)
-	if err != nil || described.PlanSHA256 != plan.SHA256 || described.ConfigSHA256 != plan.ArtifactSHA256 {
+	if err != nil || described.PlanSHA256 != plan.SHA256 || described.ArtifactDigest() != plan.ArtifactSHA256 {
 		return "", false
 	}
 	frozen, cleanup, err := freezeCompose(profile, raw)
@@ -95,7 +92,7 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 		if plan.Action == "install" && !composeAbsent(ctx, client, plan.Target) {
 			return "", false
 		}
-		if !beforeWrite.allowed(ctx) {
+		if profile.Runtime == "podman" && beforeWrite == nil || !beforeWrite.allowed(ctx) {
 			return "", false
 		}
 		// 进入原生操作后，进程退出和网络失败都只能通过观测确认结果。

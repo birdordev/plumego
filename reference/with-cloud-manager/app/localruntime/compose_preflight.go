@@ -70,7 +70,8 @@ func probeEngine(ctx context.Context, target delivery.ComposeTarget, result *Com
 		add("engine_unreachable")
 		return
 	}
-	if info.ID != target.EngineID {
+	engine := ComposeProfile{Runtime: target.Runtime, EngineID: target.EngineID}
+	if target.Runtime == "podman" && !engine.matchesEngine(ctx, client) || target.Runtime != "podman" && info.ID != target.EngineID {
 		add("engine_identity_changed")
 		return
 	}
@@ -96,8 +97,7 @@ func probeEngine(ctx context.Context, target delivery.ComposeTarget, result *Com
 			}
 		}
 	}
-	var after struct{ ID string }
-	if err := dockerGet(ctx, client, "http://docker", "/info", "", &after); err != nil || after.ID != info.ID {
+	if !engine.matchesEngine(ctx, client) {
 		add("engine_identity_changed")
 	}
 }

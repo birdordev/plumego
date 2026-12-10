@@ -54,6 +54,7 @@ type Database struct {
 }
 
 type ComposeTarget struct {
+	Runtime  string `json:"runtime,omitempty"`
 	Binary   string `json:"binary"`
 	Socket   string `json:"socket"`
 	EngineID string `json:"engine_id"`
@@ -96,10 +97,15 @@ func (db Database) valid() bool {
 }
 
 func (t ComposeTarget) Validate() error {
-	if !safeAbsolute(t.Binary) || !safeAbsolute(t.Socket) || !identifier(t.EngineID) || t.Port < 1024 || t.Port > 65535 {
+	if !ValidComposeRuntime(t.Runtime) || !safeAbsolute(t.Binary) || !safeAbsolute(t.Socket) ||
+		!identifier(t.EngineID) || t.Port < 1024 || t.Port > 65535 {
 		return errors.New("invalid Compose binary, engine socket, engine identity or loopback port")
 	}
 	return nil
+}
+
+func ValidComposeRuntime(runtime string) bool {
+	return runtime == "" || runtime == "docker" || runtime == "podman"
 }
 
 func safeAbsolute(path string) bool {

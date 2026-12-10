@@ -36,6 +36,33 @@ func TestFrozenComposeModel(t *testing.T) {
 	}
 }
 
+func TestPodmanComposeBindsExecutionAndVersionToEngine(t *testing.T) {
+	engine := strings.Repeat("f", 64)
+	source := podmanComposeSource{EngineID: engine, Socket: "/run/user/1000/podman/podman.sock", Projects: []string{"test"}}
+	cfg := collectorConfig{PodmanCompose: []podmanComposeSource{source}}
+	profile := ComposeProfile{Runtime: "podman", EngineID: source.EngineID, Socket: source.Socket}
+	want := OperationPlan{Kind: "compose", Target: "test"}
+	if !cfg.validPodmanCompose() || !cfg.allowsCompose(profile, want) {
+		t.Fatal("configured Podman engine and project were rejected")
+	}
+	if cfg.allowsCompose(profile, OperationPlan{Kind: composeVolumeKind, Target: "test"}) ||
+		cfg.allowsCompose(profile, OperationPlan{Kind: "compose", Target: "foreign"}) {
+		t.Fatal("Podman scope allowed another operation or project")
+	}
+	profile.EngineID = strings.Repeat("a", 64)
+	if cfg.allowsCompose(profile, want) {
+		t.Fatal("Podman scope accepted a different engine")
+	}
+	compiled := ComposePlan{EngineSHA256: digest([]byte(engine)), ConfigSHA256: strings.Repeat("b", 64)}
+	if compiled.ArtifactDigest() != compiled.ConfigSHA256 {
+		t.Fatal("Docker artifact identity changed")
+	}
+	compiled.Runtime = "podman"
+	if compiled.ArtifactDigest() == compiled.ConfigSHA256 {
+		t.Fatal("Podman and Docker approvals share a version fingerprint")
+	}
+}
+
 func TestLiveManagedCompose(t *testing.T) {
 	path := os.Getenv("CMP_TEST_MANAGED_COMPOSE_PROFILE")
 	target := os.Getenv("CMP_TEST_MANAGED_COMPOSE_PROJECT")
@@ -53,6 +80,11 @@ func TestLiveManagedCompose(t *testing.T) {
 	config := collectorConfig{ComposeProfiles: []string{path}, Docker: &dockerSource{
 		Socket: profile.Socket, EngineID: profile.EngineID, Projects: []string{target},
 	}}
+	if profile.Runtime == "podman" {
+		config.Docker = nil
+		config.PodmanCompose = []podmanComposeSource{{Socket: profile.Socket, EngineID: profile.EngineID, Projects: []string{target}}}
+	}
+	authorize := func(context.Context) error { return nil }
 	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
 	steps := []struct{ action, profile string }{{"start", path}, {"recreate", path}, {"rollback", path}, {"stop", path}}
@@ -88,7 +120,7 @@ func TestLiveManagedCompose(t *testing.T) {
 			}
 		}
 		op := Operation{OperationInput: OperationInput{ID: action, Plan: OperationPlan{
-			Kind: "compose", Target: target, Version: preview.Version, Action: action, SHA256: preview.PlanSHA256, ArtifactSHA256: preview.ConfigSHA256,
+			Kind: "compose", Target: target, Version: preview.Version, Action: action, SHA256: preview.PlanSHA256, ArtifactSHA256: preview.ArtifactDigest(),
 		}}}
 		if action == "recreate" || action == "rollback" {
 			state, dispatched := composeOperation(ctx, config, op, false, nil)
@@ -102,12 +134,17 @@ func TestLiveManagedCompose(t *testing.T) {
 				t.Fatal("empty runtime was reported as installed")
 			}
 		}
-		state, dispatched := composeOperation(ctx, config, op, true, nil)
+		if profile.Runtime == "podman" {
+			if state, dispatched := composeOperation(ctx, config, op, true, nil); dispatched || state != "" {
+				t.Fatal("Podman accepted execution without write authorization")
+			}
+		}
+		state, dispatched := composeOperation(ctx, config, op, true, authorize)
 		if !dispatched || !op.Plan.matchesState(state) {
 			t.Fatalf("%s returned dispatched=%t state=%s", action, dispatched, state)
 		}
 		if action == "install" {
-			_, dispatched := composeOperation(ctx, config, op, true, nil)
+			_, dispatched := composeOperation(ctx, config, op, true, authorize)
 			if dispatched {
 				t.Fatal("second install ran on occupied project")
 			}

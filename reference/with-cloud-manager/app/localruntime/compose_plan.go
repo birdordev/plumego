@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	"with-cloud-manager/app/delivery"
 )
 
 const ComposeUsage = "local-compose plan PROFILE PROJECT {install,start,stop,recreate,rollback}|local-compose plan-volume PROFILE PROJECT VOLUME"
@@ -21,6 +24,7 @@ const ComposeUsage = "local-compose plan PROFILE PROJECT {install,start,stop,rec
 var errComposePlan = errors.New("cannot verify the Compose deployment plan")
 
 type ComposeProfile struct {
+	Runtime     string `json:"runtime,omitempty"`
 	Binary      string `json:"binary"`
 	Socket      string `json:"socket"`
 	EngineID    string `json:"engine_id"`
@@ -32,6 +36,7 @@ type ComposeProfile struct {
 }
 
 type ComposePlan struct {
+	Runtime      string   `json:"runtime,omitempty"`
 	Project      string   `json:"project"`
 	Version      string   `json:"version,omitempty"`
 	Action       string   `json:"action"`
@@ -75,6 +80,9 @@ func RunCompose(ctx context.Context, args []string, output io.Writer) error {
 	}
 	defer close()
 	if args[0] == "plan-volume" {
+		if profile.Runtime == "podman" {
+			return ErrInvalid
+		}
 		plan, err := previewComposeVolume(ctx, client, profile, args[3])
 		if err != nil {
 			return err
@@ -86,8 +94,7 @@ func RunCompose(ctx context.Context, args []string, output io.Writer) error {
 		return errComposePlan
 	}
 	plan, err := planCompose(ctx, profile, args[3], func(ctx context.Context) error {
-		var info struct{ ID string }
-		if err := dockerGet(ctx, client, "http://docker", "/info", "", &info); err != nil || info.ID != profile.EngineID {
+		if !profile.matchesEngine(ctx, client) {
 			return errComposePlan
 		}
 		return nil
@@ -104,8 +111,12 @@ func decodeComposeProfile(data []byte, project string) (ComposeProfile, error) {
 	decoder.DisallowUnknownFields()
 	var extra json.RawMessage
 	if decoder.Decode(&profile) != nil || decoder.Decode(&extra) != io.EOF || profile.Project != project ||
-		!validAssetID.MatchString(profile.EngineID) || profile.Version != "" && !validLabel.MatchString(profile.Version) {
+		!delivery.ValidComposeRuntime(profile.Runtime) || !validAssetID.MatchString(profile.EngineID) ||
+		profile.Version != "" && !validLabel.MatchString(profile.Version) {
 		return ComposeProfile{}, errConfig
+	}
+	if profile.Runtime == "docker" {
+		profile.Runtime = ""
 	}
 	for _, path := range []string{profile.Binary, profile.Socket, profile.Directory, profile.File, profile.Environment} {
 		if !cleanAbsolute(path) {
@@ -173,13 +184,28 @@ func describeComposePlan(profile ComposeProfile, action string, config []byte) (
 	}
 	sort.Strings(services)
 	plan := ComposePlan{Project: resolved.Name, Version: profile.Version, Action: action, Services: services,
-		EngineSHA256: digest([]byte(profile.EngineID)), ConfigSHA256: digest(config)}
+		Runtime: profile.Runtime, EngineSHA256: digest([]byte(profile.EngineID)), ConfigSHA256: digest(config)}
 	data, err := json.Marshal(plan)
 	if err != nil {
 		return ComposePlan{}, err
 	}
 	plan.PlanSHA256 = digest(data)
 	return plan, nil
+}
+
+func (plan ComposePlan) ArtifactDigest() string {
+	if plan.Runtime == "podman" {
+		return digest([]byte(strings.Join([]string{"podman-compose", plan.EngineSHA256, plan.ConfigSHA256}, "\x00")))
+	}
+	return plan.ConfigSHA256
+}
+
+func (p ComposeProfile) matchesEngine(ctx context.Context, client *http.Client) bool {
+	if p.Runtime == "podman" {
+		observed, err := runtimeIdentity(ctx, client, p.Runtime)
+		return err == nil && observed == p.EngineID
+	}
+	return checkComposeEngine(ctx, client, p.EngineID)
 }
 
 func digest(data []byte) string {

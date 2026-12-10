@@ -236,6 +236,6 @@ func composePlan(ctx context.Context, b delivery.ComposeBundle, action, id strin
 		return err
 	}
 	return out.Encode(localruntime.OperationInput{ID: id, Plan: localruntime.OperationPlan{
-		Kind: "compose", Target: plan.Project, Action: plan.Action, Version: plan.Version, SHA256: plan.PlanSHA256, ArtifactSHA256: plan.ConfigSHA256,
+		Kind: "compose", Target: plan.Project, Action: plan.Action, Version: plan.Version, SHA256: plan.PlanSHA256, ArtifactSHA256: plan.ArtifactDigest(),
 	}})
 }
