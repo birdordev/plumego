@@ -1,0 +1,59 @@
+groups:
+  - name: cloud-manager-k3s-fleet
+    rules:
+      - alert: K3sFleetObservationStale
+        expr: time() - cloud_manager_k3s_fleet_observed_unixtime_seconds > 180
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "k3s fleet observations are stale"
+      - alert: K3sFleetAPIUnavailable
+        expr: cloud_manager_k3s_fleet_api_ready == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "k3s fixed API endpoint is unavailable"
+      - alert: K3sFleetControlPlaneDegraded
+        expr: sum by (site) (cloud_manager_k3s_fleet_etcd_ready or cloud_manager_k3s_fleet_etcd_observed * 0) < 3
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "At least one k3s etcd member is unready or unobserved"
+      - alert: K3sFleetHostUnreachable
+        expr: cloud_manager_k3s_fleet_host_reachable == 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Cannot verify the k3s host operating system"
+      - alert: K3sFleetNodeUnready
+        expr: cloud_manager_k3s_fleet_node_ready == 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A Kubernetes node is not Ready"
+      - alert: K3sFleetServiceInactive
+        expr: cloud_manager_k3s_fleet_service_active == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The managed k3s systemd unit is inactive"
+      - alert: K3sFleetDiskPressure
+        expr: cloud_manager_k3s_fleet_disk_available_kib / cloud_manager_k3s_fleet_disk_total_kib < 0.10 or cloud_manager_k3s_fleet_inodes_available / cloud_manager_k3s_fleet_inodes_total < 0.10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "k3s data filesystem is low on space or inodes"
+      - alert: K3sFleetCertificateExpiring
+        expr: cloud_manager_k3s_fleet_certificate_not_after_seconds - time() < 14 * 24 * 3600
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "A monitored k3s certificate expires in the next 14 days"

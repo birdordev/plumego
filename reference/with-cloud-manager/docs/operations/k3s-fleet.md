@@ -40,3 +40,9 @@ k3s-fleet verify -plan fleet.json -known-hosts /secure/known_hosts
 如需自动纳管，在计划添加 `enrollment`，填写独立的 `namespace`、`connector`、已登记为项目 viewer 的服务主体 `principal`、带摘要的官方云管镜像 `image`、已存在的 `workload_namespaces` 和可选 `logs`。执行 `k3s-fleet enroll -plan fleet.json -approve APPROVED_SHA256 -known-hosts /secure/known_hosts -connector-token /secure/connector-token`。管理员使用独立的 `CLOUD_MANAGER_API_TOKEN`，中央 API 必须支持站点可达的 HTTPS。重复运行会检查实际连接器和 Pod 监控绑定并等待首份完整快照。更换观察范围时先撤销旧连接器、删除原站点授权，再在新专用命名空间登记。
 
 连接器使用短期投射 ServiceAccount 令牌，中央 token 走专用 Secret，k3s 初始配置启用 Secrets Encryption。连接器运行使用 UID 0 读取 Kubernetes 投射的 `0400` 文件，明确禁用提权，丢弃 Linux capabilities，并启用只读根文件系统和 RuntimeDefault seccomp。专用命名空间需要允许此工作负载。Pod 详情、历史查询及告警入口沿用现有[监控工作台](../resources/pod-monitor.md)。
+
+## 机房运行观测
+
+`k3s-fleet observe -plan fleet.json -known-hosts /secure/known_hosts` 读取各层健康和少量有界主机指标。它查询固定地址的 API 就绪状态，并通过各 Server 的本地 API 判断 etcd 就绪。主机检查采集 k3s systemd 状态、数据盘空间和 inode、CPU／内存、磁盘 I/O、聚合网卡收发与丢包。日志诊断只显示最近五分钟的 TLS、磁盘、etcd、超时警告计数。证书监控追踪固定的 Server CA、管理员及 etcd 客户端证书。源不可用时报告未知或缺测。
+
+将 `-format prometheus` 输出定时原子写入站点的 Prometheus textfile collector，加载 `deploy/k3s-fleet/alerts.yml`，并用站点现有 Alertmanager 管理通知和计划维护静默。配置基于采集目标 `up` 的现有规则检测整个 textfile exporter 失联。历史保留和站点告警传递由 Prometheus 提供。Pod、节点现有项目告警及 Redfish 健康仍从云管控制台查看。

@@ -26,12 +26,13 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: k3s-fleet plan|preflight|pxe|hosts|join|verify|enroll -plan FILE")
+		return errors.New("usage: k3s-fleet plan|preflight|pxe|hosts|join|verify|enroll|observe -plan FILE")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	manifest := flags.String("plan", "", "fleet plan JSON")
 	approval := flags.String("approve", "", "approved plan SHA-256")
 	selection := flags.String("nodes", "", "comma-separated approved node selection")
+	format := flags.String("format", "json", "observation format: json or prometheus")
 	knownHosts := flags.String("known-hosts", "", "absolute SSH host key pins")
 	binary := flags.String("binary", "", "approved Linux k3s artifact")
 	serverToken := flags.String("server-token", "", "owner-only server token file")
@@ -54,13 +55,22 @@ func run(ctx context.Context, args []string) error {
 			Digest string     `json:"sha256"`
 			Plan   fleet.Plan `json:"plan"`
 		}{hash, plan})
-	case "hosts", "verify", "join", "enroll":
+	case "hosts", "verify", "join", "enroll", "observe":
 		ssh, err := fleet.NewSSH(plan.SSHUser, *knownHosts)
 		if err != nil {
 			return err
 		}
 		station := fleet.Station{Plan: plan, Remote: ssh}
 		switch args[0] {
+		case "observe":
+			if *format != "prometheus" && *format != "json" {
+				return errors.New("observation output must be json or prometheus")
+			}
+			report := station.Observe(ctx)
+			if *format == "prometheus" {
+				return report.Prometheus(os.Stdout)
+			}
+			return out.Encode(report)
 		case "hosts":
 			report, err := station.Hosts(ctx, plan.Nodes)
 			return errors.Join(out.Encode(report), err)
