@@ -1,0 +1,85 @@
+package localruntime
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"database/sql"
+	"errors"
+
+	"with-cloud-manager/internal/identity"
+)
+
+const restorableOperationKinds = "'site-postgres-restore','site-postgres-stream-restore','site-mysql-restore'"
+
+func (s Store) claimTargetOperation(ctx context.Context, token string, scope identity.Scope, id string) (OperationWork, error) {
+	work := OperationWork{Mode: "idle"}
+	err := s.withAgent(ctx, token, scope, id, func(tx *sql.Tx, actor identity.Scope) error {
+		lease := rand.Text()
+		digest := leaseFingerprint(lease)
+		// 项目权限事务串行化领取，发布、卷清理和数据库恢复共享项目互斥键。
+		op, err := scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET
+			status='uncertain',lease_hash=$4,observe_after=clock_timestamp()+interval '30 seconds'`+operationScope+` AND operation_id=(
+			SELECT operation_id FROM cmp_local_operations`+operationScope+` AND status IN ('claimed','uncertain')
+				AND claim_until<=clock_timestamp() AND COALESCE(observe_after,claim_until)<=clock_timestamp()
+				AND NOT EXISTS (SELECT 1 FROM cmp_local_operations AS checking
+					WHERE (checking.tenant_id,checking.project_id,checking.connector_id)=($1,$2,$3)
+						AND checking.status='uncertain' AND checking.observe_after>clock_timestamp())
+			ORDER BY COALESCE(observe_after,claim_until),operation_id LIMIT 1
+		) RETURNING `+operationFields, scope.Tenant, scope.Project, id, digest))
+		if err == nil {
+			work = OperationWork{Mode: "observe", Operation: &op, Lease: lease}
+			return nil
+		}
+		if !errors.Is(err, ErrMissing) {
+			return err
+		}
+		op, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations AS chosen SET
+			status='claimed',lease_hash=$4,claim_until=clock_timestamp()+interval '3 minutes',
+			run_until=clock_timestamp()+CASE WHEN chosen.plan->>'kind' IN (`+restorableOperationKinds+`)
+				THEN interval '2 hours' ELSE interval '3 minutes' END`+operationScope+` AND operation_id=(
+			SELECT candidate.operation_id FROM cmp_local_operations AS candidate
+			WHERE (candidate.tenant_id,candidate.project_id,candidate.connector_id)=($1,$2,$3)
+				AND candidate.status='approved' AND candidate.approved_until>clock_timestamp()
+				AND cmp_operation_recovery_allows(candidate.created_at,true)
+				AND 4 > (SELECT count(*) FROM cmp_local_operations AS running
+					WHERE (running.tenant_id,running.project_id,running.connector_id)=($1,$2,$3)
+					AND running.status='claimed' AND running.claim_until>clock_timestamp())
+				AND NOT EXISTS (
+					SELECT 1 FROM cmp_local_operations AS active
+					WHERE (active.tenant_id,active.project_id,active.connector_id)=($1,$2,$3)
+						AND active.status IN ('claimed','uncertain')
+						AND (active.lease_hash IS NULL OR cmp_local_operation_target(active.plan)='*'
+							OR cmp_local_operation_target(candidate.plan)='*' OR cmp_local_operation_target(active.plan)=cmp_local_operation_target(candidate.plan)))
+			ORDER BY candidate.created_at,candidate.operation_id LIMIT 1
+		) RETURNING `+operationFields, scope.Tenant, scope.Project, id, digest))
+		if err == nil {
+			work = OperationWork{Mode: "execute", Operation: &op, Lease: lease}
+			return recordOperation(ctx, tx, actor, op.ID, "local_operation_claimed")
+		}
+		if errors.Is(err, ErrMissing) {
+			return nil
+		}
+		return err
+	})
+	return work, err
+}
+
+func leaseFingerprint(lease string) string {
+	return digest([]byte(lease))
+}
+
+func checkOperationLease(ctx context.Context, tx *sql.Tx, scope identity.Scope, id, key, lease string) error {
+	var expected sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT lease_hash FROM cmp_local_operations`+operationKey,
+		scope.Tenant, scope.Project, id, key).Scan(&expected); err != nil {
+		return err
+	}
+	if !expected.Valid && lease == "" {
+		return nil
+	}
+	if !expected.Valid || len(lease) != 26 || subtle.ConstantTimeCompare([]byte(expected.String), []byte(leaseFingerprint(lease))) != 1 {
+		return ErrConflict
+	}
+	return nil
+}

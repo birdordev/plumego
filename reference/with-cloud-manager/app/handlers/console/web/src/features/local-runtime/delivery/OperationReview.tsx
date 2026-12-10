@@ -38,6 +38,9 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       [translate('delivery.requester'), entry.requester],
       [translate('ui.approver'), entry.approver ?? '—'],
       [translate('pod.created'), dateText(entry.created_at)],
+      [translate('delivery.write_authorized_at'), entry.write_authorized_at ? dateText(entry.write_authorized_at) : '—'],
+      [translate('delivery.claim_until'), entry.claim_until ? dateText(entry.claim_until) : '—'],
+      [translate('delivery.run_until'), entry.run_until ? dateText(entry.run_until) : '—'],
       [translate('pod.release_receipt'), receipt ? receiptStates[receipt.state] ?? receipt.state : '—'],
     ]} />
     <div className="row-actions">

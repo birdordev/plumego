@@ -8,6 +8,7 @@
   "delivery.cancel": "取消操作",
   "delivery.cancelled": "已取消",
   "delivery.catalog_observed": "连接器最近一次盘点于 {{0}}",
+  "delivery.claim_until": "当前租约截止",
   "delivery.compose": "Compose 应用",
   "delivery.container_action": "容器操作",
   "delivery.container_paused": "已暂停",
@@ -55,6 +56,7 @@
   "delivery.restart": "重启",
   "delivery.restore": "恢复数据",
   "delivery.resume_container": "恢复容器运行",
+  "delivery.run_until": "执行截止",
   "delivery.site_catalog": "站点应用目录",
   "delivery.site_content": "站点文件",
   "delivery.site_name": "站点名称",
@@ -69,5 +71,6 @@
   "delivery.template_static": "静态网站",
   "delivery.template_web": "Web 服务",
   "delivery.title": "应用交付",
-  "delivery.upgrade": "升级"
+  "delivery.upgrade": "升级",
+  "delivery.write_authorized_at": "写入获准时间"
 }

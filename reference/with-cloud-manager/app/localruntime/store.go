@@ -20,6 +20,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, OperationsMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, OperationLeasesMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, ContainerMonitorMigration); err != nil {
 		return err
 	}

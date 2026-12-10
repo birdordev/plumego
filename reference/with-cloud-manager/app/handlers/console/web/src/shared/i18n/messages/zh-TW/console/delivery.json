@@ -8,6 +8,7 @@
   "delivery.cancel": "取消操作",
   "delivery.cancelled": "已取消",
   "delivery.catalog_observed": "連接器最近一次盤點於 {{0}}",
+  "delivery.claim_until": "目前租約截止",
   "delivery.compose": "Compose 應用",
   "delivery.container_action": "容器操作",
   "delivery.container_paused": "已暫停",
@@ -55,6 +56,7 @@
   "delivery.restart": "重新啟動",
   "delivery.restore": "還原資料",
   "delivery.resume_container": "恢復容器運行",
+  "delivery.run_until": "執行截止",
   "delivery.site_catalog": "站點應用程式目錄",
   "delivery.site_content": "站點檔案",
   "delivery.site_name": "站點名稱",
@@ -69,5 +71,6 @@
   "delivery.template_static": "靜態網站",
   "delivery.template_web": "Web 服務",
   "delivery.title": "應用交付",
-  "delivery.upgrade": "升級"
+  "delivery.upgrade": "升級",
+  "delivery.write_authorized_at": "寫入獲准時間"
 }

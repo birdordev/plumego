@@ -23,6 +23,7 @@ func registerOperations(app *core.App, store Store) error {
 		app.Put(operationItemRoute+"/review", handler(store, app.Logger(), http.StatusOK, reviewOperation)),
 		app.Post(operationClaimRoute, handler(store, app.Logger(), http.StatusOK, claimOperation)),
 		app.Post(operationItemRoute+"/authorize", handler(store, app.Logger(), http.StatusOK, authorizeOperation)),
+		app.Post(operationItemRoute+"/renew", handler(store, app.Logger(), http.StatusOK, renewOperation)),
 		app.Put(operationItemRoute+"/receipt", handler(store, app.Logger(), http.StatusOK, recordReceipt)),
 	)
 }
@@ -59,10 +60,17 @@ func reviewOperation(ctx context.Context, store Store, r *http.Request, req requ
 }
 
 func claimOperation(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
-	if r.URL.RawQuery != "" || r.ContentLength != 0 {
+	if r.ContentLength != 0 {
 		return nil, ErrInvalid
 	}
-	return store.ClaimOperation(ctx, req.token, req.scope, req.id)
+	switch r.URL.RawQuery {
+	case "":
+		return store.ClaimOperation(ctx, req.token, req.scope, req.id)
+	case "mode=target":
+		return store.claimTargetOperation(ctx, req.token, req.scope, req.id)
+	default:
+		return nil, ErrInvalid
+	}
 }
 
 func authorizeOperation(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
@@ -70,13 +78,28 @@ func authorizeOperation(ctx context.Context, store Store, r *http.Request, req r
 	if !validLabel.MatchString(key) || r.URL.RawQuery != "" {
 		return nil, ErrInvalid
 	}
-	var input struct {
-		SHA256 string `json:"sha256"`
-	}
+	var input operationLeaseInput
 	if err := decodeOperation(r, &input); err != nil {
 		return nil, err
 	}
-	return store.AuthorizeOperation(ctx, req.token, req.scope, req.id, key, input.SHA256)
+	return store.authorizeOperationWrite(ctx, req.token, req.scope, req.id, key, input)
+}
+
+func renewOperation(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	key := router.Param(r, "operation")
+	if !validLabel.MatchString(key) || r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	var input operationLeaseInput
+	if err := decodeOperation(r, &input); err != nil {
+		return nil, err
+	}
+	return store.renewOperation(ctx, req.token, req.scope, req.id, key, input)
+}
+
+type operationReceiptInput struct {
+	OperationReceipt
+	Lease string `json:"lease,omitempty"`
 }
 
 func recordReceipt(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
@@ -84,11 +107,11 @@ func recordReceipt(ctx context.Context, store Store, r *http.Request, req reques
 	if !validLabel.MatchString(key) || r.URL.RawQuery != "" {
 		return nil, ErrInvalid
 	}
-	var receipt OperationReceipt
-	if err := decodeOperation(r, &receipt); err != nil {
+	var input operationReceiptInput
+	if err := decodeOperation(r, &input); err != nil {
 		return nil, err
 	}
-	return store.RecordOperation(ctx, req.token, req.scope, req.id, key, receipt)
+	return store.recordOperationReceipt(ctx, req.token, req.scope, req.id, key, input.Lease, input.OperationReceipt)
 }
 
 func decodeOperation(r *http.Request, dst any) error {
@@ -106,12 +129,16 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 		{"GET " + operationItemRoute, "getLocalOperation", "200", "Read a local operation and its receipt", false, false, nil},
 		{"PUT " + operationItemRoute + "/review", "reviewLocalOperation", "200", "Approve or cancel a local execution plan", true, false, []string{"sha256", "action"}},
 		{"POST " + operationClaimRoute, "claimLocalOperation", "200", "Claim an approved operation once or recover it in observation mode", true, true, nil},
-		{"POST " + operationItemRoute + "/authorize", "authorizeLocalOperationWrite", "200", "Recheck operation ownership, approval and recovery fence before native dispatch", true, true, []string{"sha256"}},
-		{"PUT " + operationItemRoute + "/receipt", "recordLocalOperationReceipt", "200", "Record the observed outcome of a local operation", true, true, []string{"sha256", "status", "state"}},
+		{"POST " + operationItemRoute + "/authorize", "authorizeLocalOperationWrite", "200", "Recheck operation ownership, approval and recovery fence before native dispatch", true, true, []string{"sha256", "lease"}},
+		{"POST " + operationItemRoute + "/renew", "renewLocalOperationLease", "200", "Renew an active database restore lease", true, true, []string{"sha256", "lease"}},
+		{"PUT " + operationItemRoute + "/receipt", "recordLocalOperationReceipt", "200", "Record the observed outcome of a local operation", true, true, []string{"sha256", "status", "state", "lease"}},
 	} {
 		op := makeOp(route.id, route.status, route.description, route.write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid local operation request"}
 		op.Responses["404"] = openapi.Response{Description: "Unknown operation or connector"}
+		if route.id == "claimLocalOperation" {
+			op.Params = append(op.Params, openapi.Param{Name: "mode", In: "query", Schema: openapi.String})
+		}
 		if route.id == "listLocalOperations" {
 			op.Params = append(op.Params, openapi.Param{Name: "after", In: "query", Schema: openapi.String})
 		}

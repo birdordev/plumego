@@ -19,6 +19,7 @@ const input = z.strictObject({ id: label, plan })
 const operation = z.object({
   id: label, plan, status: z.string(), requester: z.string(), approver: z.string().optional(), created_at: time,
   approved_until: time.optional(), claim_until: time.optional(),
+  write_authorized_at: time.optional(), run_until: time.optional(),
   receipt: z.object({ sha256: hash, status: z.string(), state: z.string() }).optional(),
 })
 const page = z.object({ items: z.array(operation).max(50), next: label.optional() })

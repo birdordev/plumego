@@ -8,6 +8,7 @@
   "delivery.cancel": "Cancel operation",
   "delivery.cancelled": "Cancelled",
   "delivery.catalog_observed": "Last connector inventory at {{0}}",
+  "delivery.claim_until": "Current lease expires",
   "delivery.compose": "Compose application",
   "delivery.container_action": "Container operation",
   "delivery.container_paused": "Paused",
@@ -55,6 +56,7 @@
   "delivery.restart": "Restart",
   "delivery.restore": "Restore data",
   "delivery.resume_container": "Resume container",
+  "delivery.run_until": "Execution deadline",
   "delivery.site_catalog": "Site application catalog",
   "delivery.site_content": "Site files",
   "delivery.site_name": "Site name",
@@ -69,5 +71,6 @@
   "delivery.template_static": "Static website",
   "delivery.template_web": "Web service",
   "delivery.title": "Application delivery",
-  "delivery.upgrade": "Upgrade"
+  "delivery.upgrade": "Upgrade",
+  "delivery.write_authorized_at": "Write authorized at"
 }

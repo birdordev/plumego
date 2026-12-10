@@ -81,13 +81,15 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 		return a.runOnce(ctx, io.Discard)
 	})
 	if a.journal != nil {
-		monitor("local runtime operation did not complete", 20*time.Second, true, func(ctx context.Context) error {
-			token, err := a.token()
-			if err != nil {
-				return err
-			}
-			return a.runOperation(ctx, token)
-		})
+		for range max(1, a.config.OperationWorkers) {
+			monitor("local runtime operation did not complete", 20*time.Second, true, func(ctx context.Context) error {
+				token, err := a.token()
+				if err != nil {
+					return err
+				}
+				return a.runOperation(ctx, token)
+			})
+		}
 	}
 	for _, feed := range feeds {
 		monitor("pod monitoring observation did not complete", 3*time.Second, false, func(ctx context.Context) error { return a.pollPods(ctx, feed) })

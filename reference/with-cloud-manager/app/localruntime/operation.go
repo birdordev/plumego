@@ -6,6 +6,7 @@ import (
 )
 
 const OperationsMigration = "0377_local_operations"
+const OperationLeasesMigration = "0391_local_operation_leases"
 
 const (
 	operationRequested = "requested"
@@ -35,16 +36,19 @@ type OperationInput struct {
 
 type Operation struct {
 	OperationInput
-	Status        string            `json:"status"`
-	Requester     string            `json:"requester"`
-	Approver      string            `json:"approver,omitempty"`
-	CreatedAt     time.Time         `json:"created_at"`
-	ApprovedUntil *time.Time        `json:"approved_until,omitempty"`
-	ClaimUntil    *time.Time        `json:"claim_until,omitempty"`
-	Receipt       *OperationReceipt `json:"receipt,omitempty"`
+	Status            string            `json:"status"`
+	Requester         string            `json:"requester"`
+	Approver          string            `json:"approver,omitempty"`
+	CreatedAt         time.Time         `json:"created_at"`
+	ApprovedUntil     *time.Time        `json:"approved_until,omitempty"`
+	ClaimUntil        *time.Time        `json:"claim_until,omitempty"`
+	WriteAuthorizedAt *time.Time        `json:"write_authorized_at,omitempty"`
+	RunUntil          *time.Time        `json:"run_until,omitempty"`
+	Receipt           *OperationReceipt `json:"receipt,omitempty"`
 }
 
 type OperationWork struct {
+	Lease     string     `json:"lease,omitempty"`
 	Mode      string     `json:"mode"`
 	Operation *Operation `json:"operation,omitempty"`
 }
@@ -58,6 +62,15 @@ type OperationReceipt struct {
 	SHA256 string `json:"sha256"`
 	Status string `json:"status"`
 	State  string `json:"state"`
+}
+
+func (p OperationPlan) renewable() bool {
+	switch p.Kind {
+	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore":
+		return true
+	default:
+		return false
+	}
 }
 
 func (p OperationPlan) valid() bool {

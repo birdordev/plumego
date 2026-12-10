@@ -35,16 +35,16 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 	exec(`INSERT INTO cmp_tenants VALUES ('tenant'),('foreign');
 		INSERT INTO cmp_projects VALUES ('tenant','project'),('tenant','other'),('foreign','project');
 		INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject) VALUES
-		 ('tenant','admin','service','test','admin'),('tenant','agent','service','test','agent'),
+		 ('tenant','admin','service','test','admin'),('tenant','agent','service','test','agent'),('tenant','lease-agent','service','test','lease-agent'),
 		 ('tenant','viewer','service','test','viewer'),('tenant','reviewer','service','test','reviewer'),('foreign','outsider','service','test','outsider');
 		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role) VALUES
 		 ('tenant','project','admin','admin'),('tenant','other','admin','admin'),
-		 ('tenant','project','agent','viewer'),('tenant','project','viewer','viewer'),('tenant','project','reviewer','approver'),
+		 ('tenant','project','agent','viewer'),('tenant','project','lease-agent','viewer'),('tenant','project','viewer','viewer'),('tenant','project','reviewer','approver'),
 		 ('foreign','project','outsider','admin');
 		INSERT INTO cmp_project_service_accounts (tenant_id,project_id,principal_id)
-		 VALUES ('tenant','project','agent')`)
+		 VALUES ('tenant','project','agent'),('tenant','project','lease-agent')`)
 	tokens := map[string]string{}
-	for _, principal := range []string{"admin", "agent", "viewer", "reviewer", "outsider"} {
+	for _, principal := range []string{"admin", "agent", "lease-agent", "viewer", "reviewer", "outsider"} {
 		token := strings.Repeat("local-connector-test-", 2) + principal
 		tokens[principal] = token
 		hash := sha256.Sum256([]byte(token))
@@ -368,6 +368,7 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 		WHERE resource_kind='local_connector' AND subject_id='mac'`).Scan(&events); err != nil || events != 2 {
 		t.Fatalf("audit events = %d, err = %v", events, err)
 	}
+	assertTargetOperationLeases(t, db, send)
 }
 
 func localAgentFixture(t *testing.T, token string) string {

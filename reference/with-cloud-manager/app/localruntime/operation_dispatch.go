@@ -16,10 +16,12 @@ func (s Store) ClaimOperation(ctx context.Context, token string, scope identity.
 	work := OperationWork{Mode: "idle"}
 	err := s.withAgent(ctx, token, scope, id, func(tx *sql.Tx, actor identity.Scope) error {
 		op, err := scanOperation(tx.QueryRowContext(ctx, `SELECT `+operationFields+` FROM cmp_local_operations`+
-			operationScope+` AND status IN ('claimed','uncertain')`, scope.Tenant, scope.Project, id))
+			operationScope+` AND status IN ('claimed','uncertain')
+			ORDER BY (lease_hash IS NOT NULL) DESC,created_at,operation_id LIMIT 1`, scope.Tenant, scope.Project, id))
 		if err == nil {
 			var elapsed bool
-			if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()>=$1`, op.ClaimUntil).Scan(&elapsed); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()>=claim_until AND lease_hash IS NULL FROM cmp_local_operations`+operationKey,
+				scope.Tenant, scope.Project, id, op.ID).Scan(&elapsed); err != nil {
 				return err
 			}
 			if elapsed {
@@ -48,10 +50,17 @@ func (s Store) ClaimOperation(ctx context.Context, token string, scope identity.
 }
 
 func (s Store) RecordOperation(ctx context.Context, token string, scope identity.Scope, id, key string, receipt OperationReceipt) (Operation, error) {
+	return s.recordOperationReceipt(ctx, token, scope, id, key, "", receipt)
+}
+
+func (s Store) recordOperationReceipt(ctx context.Context, token string, scope identity.Scope, id, key, lease string, receipt OperationReceipt) (Operation, error) {
 	var result Operation
 	err := s.withAgent(ctx, token, scope, id, func(tx *sql.Tx, actor identity.Scope) error {
 		current, err := readOperation(ctx, tx, scope, id, key)
 		if err != nil {
+			return err
+		}
+		if err := checkOperationLease(ctx, tx, scope, id, key, lease); err != nil {
 			return err
 		}
 		if !current.Plan.acceptsReceipt(receipt) {

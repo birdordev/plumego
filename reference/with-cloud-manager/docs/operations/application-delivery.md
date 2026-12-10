@@ -55,6 +55,8 @@ go run ./cmd/site-delivery database-restore-plan -database "$recovery_profile" -
 
 使用 `postgres-stream-backup` 生成上限 64 GiB 的流式快照，可用通用站外仓库传输，再使用匹配的 `postgres-stream-restore-plan` 生成审批计划。`database-backup` 生成上限 64 MiB 的旧格式制品，对应用 `database-restore-plan`。
 
+预计超过旧版执行窗口的 MySQL 或 PostgreSQL 恢复应启用[目标级领取和租约续期](../inventory/local-connectors.md#目标互斥与长时间数据库恢复)。交付详情显示写入获准时间、当前租约期限和总执行上限。恢复是否完成仍以回执和业务数据读回为准。
+
 ```sh
 site-delivery postgres-stream-backup -database "$source_profile"
 site-delivery postgres-stream-restore-plan -database "$recovery_profile" -id "$operation"

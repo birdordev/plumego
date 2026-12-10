@@ -11,7 +11,7 @@ import (
 	"with-cloud-manager/internal/identity"
 )
 
-const operationFields = `operation_id,plan,requester,COALESCE(approver,''),status,created_at,approved_until,claim_until,receipt`
+const operationFields = `operation_id,plan,requester,COALESCE(approver,''),status,created_at,approved_until,claim_until,dispatch_at,run_until,receipt`
 const operationScope = scopeCondition + ` AND connector_id=$3`
 const operationKey = operationScope + ` AND operation_id=$4`
 
@@ -19,7 +19,7 @@ func scanOperation(row interface{ Scan(...any) error }) (Operation, error) {
 	var op Operation
 	var plan, receipt []byte
 	if err := row.Scan(&op.ID, &plan, &op.Requester, &op.Approver, &op.Status, &op.CreatedAt,
-		&op.ApprovedUntil, &op.ClaimUntil, &receipt); err != nil {
+		&op.ApprovedUntil, &op.ClaimUntil, &op.WriteAuthorizedAt, &op.RunUntil, &receipt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Operation{}, ErrMissing
 		}

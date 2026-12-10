@@ -19,8 +19,12 @@ func (g operationGate) allowed(ctx context.Context) bool {
 
 func (a agent) runOperation(ctx context.Context, token string) error {
 	var response bytes.Buffer
+	claim := a.target.JoinPath("operation-claim")
+	if a.config.OperationWorkers != 0 {
+		claim.RawQuery = "mode=target"
+	}
 	if err := projecthttp.Run(ctx, projecthttp.Request{
-		Target: a.target.JoinPath("operation-claim"), Method: http.MethodPost, Status: http.StatusOK,
+		Target: claim, Method: http.MethodPost, Status: http.StatusOK,
 	}, token, nil, &response, a.transport); err != nil {
 		return err
 	}
@@ -33,7 +37,8 @@ func (a agent) runOperation(ctx context.Context, token string) error {
 	}
 	op := work.Operation
 	if op == nil || !validLabel.MatchString(op.ID) || !op.Plan.valid() ||
-		(work.Mode != "execute" && work.Mode != "observe") {
+		(work.Mode != "execute" && work.Mode != "observe") ||
+		(a.config.OperationWorkers != 0 && len(work.Lease) != 26) {
 		return errObservation
 	}
 	execute := work.Mode == "execute"
@@ -49,21 +54,17 @@ func (a agent) runOperation(ctx context.Context, token string) error {
 		execute = reserved
 	}
 
-	timeout := 20 * time.Second
-	if execute {
-		timeout = min(110*time.Second, time.Until(deadline))
-	}
-	workCtx, cancel := context.WithTimeout(ctx, timeout)
-	authorize := func(ctx context.Context) error {
-		body, err := json.Marshal(struct {
-			SHA256 string `json:"sha256"`
-		}{op.Plan.SHA256})
-		if err != nil {
-			return err
+	input := operationLeaseInput{SHA256: op.Plan.SHA256, Lease: work.Lease}
+	workCtx, cancel := a.operationContext(ctx, *op, execute, input)
+	authorize := func(call context.Context) error {
+		if work.Lease != "" {
+			current, err := a.token()
+			if err != nil {
+				return err
+			}
+			return a.callOperationLease(call, current, *op, input, "authorize", io.Discard)
 		}
-		return projecthttp.Run(ctx, projecthttp.Request{
-			Target: a.target.JoinPath("operations", op.ID, "authorize"), Method: http.MethodPost, Body: body, Status: http.StatusOK,
-		}, token, nil, io.Discard, a.transport)
+		return a.callOperationLease(call, token, *op, input, "authorize", io.Discard)
 	}
 	state, dispatched := runLocalOperation(workCtx, a.config, *op, execute, authorize)
 	cancel()
@@ -74,7 +75,14 @@ func (a agent) runOperation(ctx context.Context, token string) error {
 	case execute && !dispatched:
 		receipt.Status, receipt.State = operationRejected, "precondition_failed"
 	}
-	body, err := json.Marshal(receipt)
+	if work.Lease != "" {
+		current, err := a.token()
+		if err != nil {
+			return err
+		}
+		token = current
+	}
+	body, err := json.Marshal(operationReceiptInput{OperationReceipt: receipt, Lease: work.Lease})
 	if err != nil {
 		return err
 	}

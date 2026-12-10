@@ -3,46 +3,103 @@ package localruntime
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"with-cloud-manager/internal/identity"
 )
 
 func (s Store) AuthorizeOperation(ctx context.Context, token string, scope identity.Scope, id, key, fingerprint string) (Operation, error) {
-	if !validSHA(fingerprint) {
+	return s.authorizeOperationWrite(ctx, token, scope, id, key, operationLeaseInput{SHA256: fingerprint})
+}
+
+type operationLeaseInput struct {
+	SHA256 string `json:"sha256"`
+	Lease  string `json:"lease,omitempty"`
+}
+
+func (s Store) authorizeOperationWrite(ctx context.Context, token string, scope identity.Scope, id, key string, input operationLeaseInput) (Operation, error) {
+	if !validSHA(input.SHA256) {
 		return Operation{}, ErrInvalid
 	}
 	var result Operation
-	err := s.withAgent(ctx, token, scope, id, func(tx *sql.Tx, _ identity.Scope) error {
-		op, err := readOperation(ctx, tx, scope, id, key)
+	err := s.withAgent(ctx, token, scope, id, func(tx *sql.Tx, actor identity.Scope) error {
+		op, err := authorizeActiveOperation(ctx, tx, scope, id, key, input, false)
 		if err != nil {
 			return err
 		}
-		if op.Status != operationClaimed || op.Plan.SHA256 != fingerprint || op.ClaimUntil == nil ||
-			op.ApprovedUntil == nil || op.Approver == "" || op.Requester == op.Approver {
-			return ErrConflict
-		}
-		var authorized bool
-		err = tx.QueryRowContext(ctx, `SELECT cmp_operation_recovery_allows($1,true)
-			AND clock_timestamp() < $2 AND clock_timestamp() < $3`, op.CreatedAt, op.ClaimUntil, op.ApprovedUntil).Scan(&authorized)
-		if err != nil {
-			return err
-		}
-		if !authorized {
-			return ErrConflict
-		}
-		identityStore := identity.NewStore(tx)
-		approval := scope
-		approval.Principal = op.Approver
-		if _, err := identityStore.AuthorizeProject(ctx, approval, identity.Approve); err != nil {
-			return err
-		}
-		requester := scope
-		requester.Principal = op.Requester
-		if _, err := identityStore.AuthorizeProject(ctx, requester, identity.Execute); err != nil {
-			return err
+		if input.Lease != "" && op.WriteAuthorizedAt == nil {
+			op, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET dispatch_at=clock_timestamp()`+
+				operationKey+` RETURNING `+operationFields, scope.Tenant, scope.Project, id, key))
+			if err != nil {
+				return err
+			}
+			if err := recordOperation(ctx, tx, actor, op.ID, "local_operation_write_authorized"); err != nil {
+				return err
+			}
 		}
 		result = op
 		return nil
 	})
 	return result, err
+}
+
+func (s Store) renewOperation(ctx context.Context, token string, scope identity.Scope, id, key string, input operationLeaseInput) (Operation, error) {
+	if !validSHA(input.SHA256) || len(input.Lease) != 26 {
+		return Operation{}, ErrInvalid
+	}
+	var result Operation
+	err := s.withAgent(ctx, token, scope, id, func(tx *sql.Tx, _ identity.Scope) error {
+		op, err := authorizeActiveOperation(ctx, tx, scope, id, key, input, true)
+		if err != nil {
+			return err
+		}
+		if !op.Plan.renewable() {
+			return ErrConflict
+		}
+		result, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations
+			SET claim_until=LEAST(run_until,clock_timestamp()+interval '3 minutes')`+operationKey+
+			` AND clock_timestamp()<claim_until AND run_until IS NOT NULL RETURNING `+operationFields,
+			scope.Tenant, scope.Project, id, key))
+		if errors.Is(err, ErrMissing) {
+			return ErrConflict
+		}
+		return err
+	})
+	return result, err
+}
+
+func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Scope, id, key string, input operationLeaseInput, renewal bool) (Operation, error) {
+	op, err := readOperation(ctx, tx, scope, id, key)
+	if err != nil {
+		return Operation{}, err
+	}
+	if op.Status != operationClaimed || op.Plan.SHA256 != input.SHA256 || op.ClaimUntil == nil ||
+		op.ApprovedUntil == nil || op.Approver == "" || op.Requester == op.Approver {
+		return Operation{}, ErrConflict
+	}
+	if err := checkOperationLease(ctx, tx, scope, id, key, input.Lease); err != nil {
+		return Operation{}, err
+	}
+	var authorized bool
+	err = tx.QueryRowContext(ctx, `SELECT cmp_operation_recovery_allows(created_at,true)
+		AND clock_timestamp()<claim_until AND (clock_timestamp()<approved_until OR ($5 AND dispatch_at IS NOT NULL))
+		FROM cmp_local_operations`+operationKey, scope.Tenant, scope.Project, id, key, renewal).Scan(&authorized)
+	if err != nil {
+		return Operation{}, err
+	}
+	if !authorized {
+		return Operation{}, ErrConflict
+	}
+	identityStore := identity.NewStore(tx)
+	approval := scope
+	approval.Principal = op.Approver
+	if _, err := identityStore.AuthorizeProject(ctx, approval, identity.Approve); err != nil {
+		return Operation{}, err
+	}
+	requester := scope
+	requester.Principal = op.Requester
+	if _, err := identityStore.AuthorizeProject(ctx, requester, identity.Execute); err != nil {
+		return Operation{}, err
+	}
+	return op, nil
 }
