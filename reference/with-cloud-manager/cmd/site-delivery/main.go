@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|service-host-id|service-status|service-plan|files-list|files-publish-plan|website-backup|website-restore")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|service-host-id|service-status|service-plan|files-list|files-publish-plan|website-backup|website-restore|snapshot-upload|snapshot-fetch")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -41,6 +41,8 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	root := options.String("root", "", "private versioned bundle directory")
 	bundlePath := options.String("bundle", "", "approved bundle.json")
 	action := options.String("action", "install", "install, start, stop, restart, recreate or rollback")
+	snapshotTransfer := options.String("snapshot-transfer", "", "private encrypted repository transfer profile")
+	manifestSHA := options.String("manifest-sha256", "", "verified remote manifest fingerprint")
 	websiteBackup := options.String("website-backup-profile", "", "private website backup profile")
 	destination := options.String("destination", "", "new website restore directory")
 	files := options.String("files", "", "private site file publication profile")
@@ -62,6 +64,8 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	switch args[0] {
 	case "catalog":
 		return out.Encode(delivery.Catalog())
+	case "snapshot-upload", "snapshot-fetch":
+		return snapshotTransferCommand(ctx, args[0], *snapshotTransfer, *manifestSHA, out)
 	case "website-backup", "website-restore":
 		return websiteBackupCommand(ctx, args[0], *websiteBackup, *destination, out)
 	case "files-list", "files-publish-plan":
@@ -73,6 +77,9 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 		defer cancel()
 		report, err := delivery.DiagnoseSite(probeCtx, *bundlePath, *database)
 		return errors.Join(out.Encode(report), err)
+	case "protection-tick":
+		tick, err := delivery.RunProtectionTick(ctx, *schedule, time.Now())
+		return errors.Join(out.Encode(tick), err)
 	case "backup-schedule-tick":
 		snapshot, err := delivery.RunBackupSchedule(ctx, *schedule, time.Now())
 		if err != nil {

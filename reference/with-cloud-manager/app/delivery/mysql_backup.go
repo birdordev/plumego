@@ -32,6 +32,10 @@ func BackupMySQL(ctx context.Context, profile string) (SnapshotManifest, error) 
 	if err != nil {
 		return SnapshotManifest{}, err
 	}
+	return db.backupMySQL(ctx)
+}
+
+func (db siteDatabase) backupMySQL(ctx context.Context) (SnapshotManifest, error) {
 	id, err := db.container(ctx)
 	if err != nil {
 		return SnapshotManifest{}, err

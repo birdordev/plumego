@@ -53,6 +53,10 @@ func BackupWebsiteFiles(ctx context.Context, profile string) (SnapshotManifest, 
 	if err != nil {
 		return SnapshotManifest{}, err
 	}
+	return p.backup(ctx)
+}
+
+func (p FilesBackupProfile) backup(ctx context.Context) (SnapshotManifest, error) {
 	if err := privateDirectory(p.Root); err != nil {
 		return SnapshotManifest{}, err
 	}

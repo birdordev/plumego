@@ -71,6 +71,21 @@ site-delivery website-backup -website-backup-profile "$files_profile"
 site-delivery website-restore -website-backup-profile "$files_profile" -destination "$new_site_root"
 ```
 
+## 站外仓库和每日备份
+
+`snapshot-upload` 与 `snapshot-fetch` 处理流式网站和 MySQL 制品。准备仅执行账号可读的 rclone 配置，配置一个 `crypt` remote 及其对应的 S3、SFTP 或 WebDAV 后端。生产环境应校验 HTTPS 证书或固定 SFTP 主机公钥。传输 profile 填写 `repository`、`backup_id`、`rclone`、`config`、`remote`、`backend` 和项目独占的 `prefix`。上传先写加密载荷并回读核对，再发布清单。取回时指定成功回执中的 `manifest_sha256`，校验清单和载荷后再提交本地快照。
+
+```sh
+site-delivery snapshot-upload -snapshot-transfer "$transfer"
+site-delivery snapshot-fetch -snapshot-transfer "$recovery_transfer" -manifest-sha256 "$digest"
+```
+
+`protection-tick` 每日计划包含 `name`、IANA `timezone`、`at`（24 小时制 `HH:MM`）、`missed`（`latest` 或 `skip`）、`source`（`website-files` 或 `mysql`）和 `source_profile`。配置 `transfer_profile` 可在本地制品完成后加密上传。由站点定时器每五分钟串行触发，`skip` 只在计划时间后五分钟内运行，`latest` 可补最近一次计划。每天生成一个稳定的快照 ID，重复执行复用同日制品和已经确认的远端回执。
+
+```sh
+site-delivery protection-tick -schedule "$protection_schedule"
+```
+
 ## 私网 Kubernetes 和 k3s 首次安装
 
 在集群网络内部署现有的[私网站点连接器](../inventory/local-connectors.md#纳管私网-kubernetesk3s)。将应用安装配置文件加入连接器的 `kubernetes_installs`。配置包含 `site`、`writer_profile` 和 `install`。install 包含 `application`、`namespace` 和 `replicas`，可选择以下引用。

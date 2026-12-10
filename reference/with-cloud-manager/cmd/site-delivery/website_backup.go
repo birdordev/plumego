@@ -20,3 +20,17 @@ func websiteBackupCommand(ctx context.Context, command, profile, destination str
 	}
 	return output.Encode(map[string]string{"state": "restored"})
 }
+
+func snapshotTransferCommand(ctx context.Context, command, profile, manifestSHA string, output *json.Encoder) error {
+	var receipt delivery.SnapshotTransferReceipt
+	var err error
+	if command == "snapshot-upload" {
+		receipt, err = delivery.TransferSnapshot(ctx, profile)
+	} else {
+		receipt, err = delivery.FetchSnapshot(ctx, profile, manifestSHA)
+	}
+	if err != nil {
+		return err
+	}
+	return output.Encode(receipt)
+}
