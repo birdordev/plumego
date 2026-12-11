@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|postgres-pitr-prepare|postgres-wal-archive|mysql-pitr-prepare|mysql-binlog-archive|cache-backup|cache-stage-restore|cache-aof-stage-restore|clickhouse-backup|clickhouse-chain-backup|clickhouse-chain-stage-restore|clickhouse-keeper-plan|clickhouse-keeper-restore|clickhouse-stage-restore|clickhouse-shards-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|native-lnmp-prepare|project-prepare|project-release-plan|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-operation-plan|firewall-scan|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|site-recovery-point-record|site-recovery-point-verify|site-recovery-point-retire|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|postgres-pitr-prepare|postgres-wal-archive|mysql-pitr-prepare|mysql-binlog-archive|cache-backup|cache-stage-restore|cache-aof-stage-restore|clickhouse-backup|clickhouse-chain-backup|clickhouse-chain-stage-restore|clickhouse-keeper-plan|clickhouse-keeper-restore|clickhouse-stage-restore|clickhouse-shards-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|native-lnmp-prepare|project-prepare|project-release-plan|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-operation-plan|firewall-scan|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|pvc-files-backup|pvc-files-restore|site-recovery-point-record|site-recovery-point-verify|site-recovery-point-retire|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -45,6 +45,7 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	repository := options.String("repository", "", "private snapshot repository directory")
 	retentionSHA := options.String("retention-sha256", "", "approved local retention plan digest")
 	manifestSHA := options.String("manifest-sha256", "", "verified snapshot or recovery point fingerprint")
+	pvcFiles := options.String("pvc-files", "", "private Kubernetes PVC file transfer profile")
 	websiteBackup := options.String("website-backup-profile", "", "private website backup profile")
 	recoveryPoint := options.String("site-recovery-profile", "", "private site recovery point profile")
 	destination := options.String("destination", "", "new restore directory")
@@ -101,6 +102,12 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 		return snapshotTransferCommand(ctx, args[0], *snapshotTransfer, *manifestSHA, out)
 	case "snapshot-repository-status", "snapshot-retention-plan", "snapshot-retention-apply":
 		return snapshotRepositoryCommand(ctx, args[0], *repository, *retentionSHA, out)
+	case "pvc-files-backup", "pvc-files-restore":
+		receipt, err := delivery.RunPVCFileTransfer(ctx, *pvcFiles, args[0] == "pvc-files-restore")
+		if err != nil {
+			return err
+		}
+		return out.Encode(receipt)
 	case "website-backup", "website-restore":
 		return websiteBackupCommand(ctx, args[0], *websiteBackup, *destination, out)
 	case "site-recovery-point-record", "site-recovery-point-verify", "site-recovery-point-retire":

@@ -93,6 +93,21 @@ go run ./cmd/site-delivery gateway-plan -gateway "$gateway" -id "$operation"
 
 该操作保留数据库卷和受保护的联合恢复点。确认退役数据的保留期限和恢复验收后，单独审批 Compose 卷回收。解除联合恢复点保护也使用独立的仓库退役操作。
 
+## Kubernetes PVC 文件级备份与恢复
+
+Local PV、local-path、NFS 等提供 `Filesystem` 模式的 PVC 可通过独立传输 Pod 备份和恢复。备份前暂停应用写入，恢复选择不同 UID 的 PVC，在卷内创建新的目录。快照记录源集群身份、命名空间、PVC 名称和 UID；恢复前校验固定的清单摘要、归档内容和当前 Pod 的卷挂载。快照使用同一仓库的留存策略。源文件可包含隐藏文件。符号链接、设备文件、子挂载和其他非常规条目会导致备份失败。文件按传输容器的身份还原，应用切换前应核验卷的访问权限和应用数据。
+
+将 Linux 版 `site-delivery` 放进固定镜像摘要，在目标命名空间使用独立 Pod 或 Job。容器名为 `site-delivery`，用 Downward API 注入 `POD_NAME=metadata.name` 与 `POD_UID=metadata.uid`。备份作业只读挂载源 PVC，将备份仓库以独立的可写卷挂载。恢复作业挂载目标 PVC，备份仓库可保持只读。源或目标 PVC 需直接挂载在 profile 的 `mount`，挂载时省略 `subPath`。恢复卷根及仓库目录应事先创建为传输账号独占目录。
+
+私有 profile 填写 `name`、`kubernetes`、`source`、`mount`、`repository` 和 `backup_id`。源与目标结构均包含 `cluster_uid`、`namespace`、`claim`、`uid`。恢复补充 `target`、`manifest_sha256` 和 `new_directory`。`cluster_uid` 对应连接器 Kubernetes 配置的身份锚点 UID。profile 和 kube bearer 文件按 0400 挂载。Kubernetes 角色仅需读取指定的身份锚点命名空间、传输 Pod 以及当前操作的 PVC。容器无需创建 Kubernetes 资源的权限。
+
+```sh
+site-delivery pvc-files-backup -pvc-files /profile/profile.json
+site-delivery pvc-files-restore -pvc-files /profile/profile.json
+```
+
+恢复结束后，通过独立业务进程对新目录读回并验收，再把应用切换到该 PVC。已有目标目录会拒绝覆盖。原 PVC 和仓库中的快照可继续用于回退。
+
 ## PostgreSQL 应用备份和恢复
 
 `web-postgres` 可从指定 Docker 引擎及 Compose 项目备份逻辑数据。站点数据库配置包含 `name`、`version`、`bundle`、`docker_binary`、`backup_root` 和 `backup_id`。备份目录使用私有 POSIX 权限。每次备份使用新的 ID，SQL 文件独立于应用和数据库容器，元数据记录大小与 SHA-256。备份包含业务数据，站点负责复制到加密的站外存储、保留周期和恢复演练。

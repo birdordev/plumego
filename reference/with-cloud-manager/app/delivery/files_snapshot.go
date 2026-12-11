@@ -74,11 +74,11 @@ func (p FilesBackupProfile) backup(ctx context.Context) (SnapshotManifest, error
 	}
 	defer func() { _ = root.Close() }()
 	return writeSnapshot(ctx, p.Repository, SnapshotManifest{ID: p.BackupID, Engine: "website-files", Source: p.Name}, func(dst io.Writer) error {
-		return backupWebsiteTree(ctx, root, dst)
+		return backupSnapshotTree(ctx, root, dst, validSitePath, "")
 	})
 }
 
-func backupWebsiteTree(ctx context.Context, root *os.Root, dst io.Writer) error {
+func backupSnapshotTree(ctx context.Context, root *os.Root, dst io.Writer, validPath func(string) bool, mount workspaceBoundary) error {
 	archive := tar.NewWriter(dst)
 	count := 0
 	err := fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
@@ -89,7 +89,7 @@ func backupWebsiteTree(ctx context.Context, root *os.Root, dst io.Writer) error 
 			return err
 		}
 		count++
-		if count > maxSnapshotEntries || !validSitePath(name) {
+		if count > maxSnapshotEntries || !validPath(name) {
 			return errors.New("unsupported website backup entry")
 		}
 		info, err := root.Lstat(filepath.FromSlash(name))
@@ -98,6 +98,12 @@ func backupWebsiteTree(ctx context.Context, root *os.Root, dst io.Writer) error 
 		}
 		if !info.IsDir() && !info.Mode().IsRegular() {
 			return errors.New("website backup accepts directories and regular files")
+		}
+		if mount != "" && info.IsDir() {
+			included, err := mount.includes(root, filepath.FromSlash(name), info)
+			if err != nil || !included {
+				return errWorkspaceMountBoundary
+			}
 		}
 		header, err := tar.FileInfoHeader(info, "")
 		if err != nil {
@@ -109,13 +115,17 @@ func backupWebsiteTree(ctx context.Context, root *os.Root, dst io.Writer) error 
 		if err := archive.WriteHeader(header); err != nil || info.IsDir() {
 			return err
 		}
-		file, err := root.Open(filepath.FromSlash(name))
+		open := root.Open
+		if mount != "" {
+			open = func(path string) (*os.File, error) { return openWorkspaceReadOnly(root, path) }
+		}
+		file, err := open(filepath.FromSlash(name))
 		if err != nil {
 			return err
 		}
 		defer func() { _ = file.Close() }()
 		actual, err := file.Stat()
-		if err != nil || !os.SameFile(info, actual) || actual.Size() != info.Size() {
+		if err != nil || !os.SameFile(info, actual) || actual.Size() != info.Size() || mount.check(file) != nil {
 			return errors.New("site file changed during backup")
 		}
 		if _, err := io.CopyN(archive, file, info.Size()); err != nil {
@@ -144,15 +154,24 @@ func RestoreWebsiteFiles(ctx context.Context, profile, destination string) error
 		(p.Root != "" && !disjointSnapshotLocations(destination, p.Root)) || !disjointSnapshotLocations(destination, p.Repository) {
 		return errors.New("restore requires a new protected website directory")
 	}
+	return restoreFileSnapshot(ctx, p.Repository, p.BackupID, destination, validSitePath, func(meta SnapshotManifest) bool {
+		return meta.Engine == "website-files" && meta.Source == p.Name
+	}, nil)
+}
+
+func restoreFileSnapshot(ctx context.Context, repository, id, destination string, validPath func(string) bool,
+	matches func(SnapshotManifest) bool, beforePublish func() error,
+) error {
+	parent := filepath.Dir(destination)
 	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("restore destination already exists")
 	}
-	meta, src, err := openSnapshot(p.Repository, p.BackupID)
+	meta, src, err := openSnapshot(repository, id)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = src.Close() }()
-	if meta.Engine != "website-files" || meta.Source != p.Name {
+	if !matches(meta) {
 		return errors.New("snapshot does not match the website")
 	}
 	stage, err := os.MkdirTemp(parent, ".website-restore-")
@@ -167,7 +186,7 @@ func RestoreWebsiteFiles(ctx context.Context, profile, destination string) error
 	hash := sha256.New()
 	readback := &snapshotWriter{ctx: ctx, dst: hash}
 	stream := io.TeeReader(io.LimitReader(src, meta.Bytes+1), readback)
-	restoreErr := extractWebsiteTree(ctx, root, stream)
+	restoreErr := extractSnapshotTree(ctx, root, stream, validPath)
 	if err := errors.Join(restoreErr, root.Close()); err != nil {
 		return err
 	}
@@ -175,10 +194,15 @@ func RestoreWebsiteFiles(ctx context.Context, profile, destination string) error
 		hex.EncodeToString(hash.Sum(nil)) != meta.SHA256 {
 		return errors.New("website snapshot checksum mismatch")
 	}
+	if beforePublish != nil {
+		if err := beforePublish(); err != nil {
+			return err
+		}
+	}
 	return publishSnapshotDirectory(stage, destination)
 }
 
-func extractWebsiteTree(ctx context.Context, root *os.Root, src io.Reader) error {
+func extractSnapshotTree(ctx context.Context, root *os.Root, src io.Reader, validPath func(string) bool) error {
 	archive := tar.NewReader(src)
 	for count := 0; ; count++ {
 		if err := ctx.Err(); err != nil {
@@ -191,7 +215,7 @@ func extractWebsiteTree(ctx context.Context, root *os.Root, src io.Reader) error
 		if err != nil {
 			return err
 		}
-		if count >= maxSnapshotEntries || !fs.ValidPath(header.Name) || !validSitePath(header.Name) {
+		if count >= maxSnapshotEntries || !fs.ValidPath(header.Name) || !validPath(header.Name) {
 			return errors.New("invalid website archive path")
 		}
 		path := filepath.FromSlash(header.Name)
