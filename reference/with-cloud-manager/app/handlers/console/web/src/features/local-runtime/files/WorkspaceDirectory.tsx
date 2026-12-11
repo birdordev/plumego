@@ -35,7 +35,7 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
   }
   return <>
     <WorkspaceBreadcrumbs path={path} open={open} />
-    <WorkspaceListingControls key={path} value={listing} apply={apply} />
+    <WorkspaceListingControls key={'listing:' + path} value={listing} apply={apply} />
     <div className="row-actions">
       <button type="button" onClick={() => setRefresh((value) => value + 1)}>{translate('workspace_files.reload')}</button>
       {site.upload && !uploadPath ? <button type="button" onClick={() => setUploadPath(path)}>{translate('workspace_files.upload_title')}</button> : null}
@@ -43,9 +43,9 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
     <DirectoryPage key={JSON.stringify([path, after, refresh, listing])} target={target} site={site} path={path} after={after} listing={listing}
       open={open} preview={setFile} download={download ? undefined : setDownload} next={(cursor) => page([...cursors, cursor])}
       previous={cursors.length > 1 ? () => page(cursors.slice(0, -1)) : undefined} />
-    {download ? <WorkspaceDownload key={download} target={target} site={site} path={download} close={() => setDownload('')} /> : null}
-    {uploadPath && site.upload ? <WorkspaceUpload key={uploadPath} target={target} site={site} directory={uploadPath} close={() => setUploadPath('')} /> : null}
-    {file ? <WorkspacePreview key={file} target={target} site={site} path={file} close={() => setFile('')} /> : null}
+    {download ? <WorkspaceDownload key={'download:' + download} target={target} site={site} path={download} close={() => setDownload('')} /> : null}
+    {uploadPath && site.upload ? <WorkspaceUpload key={'upload:' + uploadPath} target={target} site={site} directory={uploadPath} close={() => setUploadPath('')} /> : null}
+    {file ? <WorkspacePreview key={'preview:' + file} target={target} site={site} path={file} close={() => setFile('')} /> : null}
   </>
 }
 

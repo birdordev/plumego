@@ -4,6 +4,7 @@ import { time } from '@/shared/api/fields'
 import { translate } from '@/shared/i18n/runtime'
 import { workspaceDownloadLimit, workspaceRangeSize, type WorkspaceSource } from './api'
 import { decodeBase64, sealWorkspaceBody, workspaceScope, workspaceSHA256, type WorkspaceEnvelope } from './workspace-crypto'
+import type { UploadCheckpoint } from './workspace-upload-checkpoint'
 
 const stateSchema = z.object({
   id: z.uuid(), next_offset: z.number().int().min(0).max(workspaceDownloadLimit), submitted: z.boolean(), expires_at: time,
@@ -11,11 +12,11 @@ const stateSchema = z.object({
 const operation = z.object({ id: z.uuid() })
 const encode = (value: string) => new TextEncoder().encode(value)
 type Chunk = { offset: number; sealed: WorkspaceEnvelope }
-type UploadManifest = { id: string; workspace: string; generation: string; path: string; sha256: string; key_sha256: string; size: number }
+type UploadManifest = UploadCheckpoint['manifest']
 export type UploadDraft = { target: string; file: File; recipient: Uint8Array<ArrayBuffer>; scope: string[];
   manifest: UploadManifest; part?: Chunk }
 
-export async function prepareWorkspaceUpload(target: string, site: WorkspaceSource, directory: string, file: File) {
+export async function prepareWorkspaceUpload(target: string, site: WorkspaceSource, directory: string, file: File, previous?: UploadManifest) {
   const scope = workspaceScope(target)
   if (!globalThis.crypto?.subtle || !scope || !site.upload || !site.write_public_key) throw new Error(translate('workspace_files.upload_unavailable'))
   const path = directory === '.' ? file.name : directory + '/' + file.name
@@ -27,20 +28,22 @@ export async function prepareWorkspaceUpload(target: string, site: WorkspaceSour
   const [sha256, keyHash] = await Promise.all([
     file.arrayBuffer().then((array) => workspaceSHA256(new Uint8Array(array))), workspaceSHA256(recipient),
   ])
-  const manifest: UploadManifest = { id: crypto.randomUUID(), workspace: site.name, generation: site.generation, path,
+  if (previous && (previous.workspace !== site.name || previous.generation !== site.generation ||
+    previous.path !== path || previous.sha256 !== sha256 || previous.key_sha256 !== keyHash || previous.size !== file.size)) {
+    throw new Error(translate('workspace_files.upload_resume_mismatch'))
+  }
+  const manifest: UploadManifest = { id: previous?.id ?? crypto.randomUUID(), workspace: site.name, generation: site.generation, path,
     sha256, key_sha256: keyHash, size: file.size }
   return { target, file, recipient, scope, manifest } satisfies UploadDraft
 }
 
-export async function sendWorkspaceUpload(draft: UploadDraft, progress: (offset: number) => void, signal: AbortSignal) {
+export async function sendWorkspaceUpload(draft: UploadDraft, progress: (offset: number, expiresAt: number) => void, signal: AbortSignal) {
   const { manifest, target } = draft
   const route = target + '/uploads'
-  let checkpoint = await request(route, { method: 'POST', body: JSON.stringify(manifest), signal }, stateSchema)
-  if (checkpoint.id !== manifest.id || checkpoint.next_offset > manifest.size ||
-      (checkpoint.next_offset !== manifest.size && checkpoint.next_offset % workspaceRangeSize !== 0)) {
-    throw new Error(translate('workspace_files.invalid_result'))
-  }
-  progress(checkpoint.next_offset)
+  let checkpoint = checkedState(manifest, await request(route, { method: 'POST', body: JSON.stringify(manifest), signal }, stateSchema))
+  signal.throwIfAborted()
+  const expiresAt = Date.parse(checkpoint.expires_at)
+  progress(checkpoint.next_offset, expiresAt)
   while (checkpoint.next_offset < manifest.size) {
     const offset = checkpoint.next_offset
     const end = Math.min(offset + workspaceRangeSize, manifest.size)
@@ -51,21 +54,32 @@ export async function sendWorkspaceUpload(draft: UploadDraft, progress: (offset:
       draft.part = { offset, sealed: await sealWorkspaceBody(draft.recipient, info, raw) }
     }
     checkpoint = await request(route + '/' + manifest.id, { method: 'PUT', body: JSON.stringify(draft.part), signal }, stateSchema)
+    signal.throwIfAborted()
     if (checkpoint.id !== manifest.id || checkpoint.next_offset !== end) throw new Error(translate('workspace_files.invalid_result'))
     draft.part = undefined
-    progress(end)
+    progress(end, expiresAt)
   }
 }
 
-export async function submitWorkspaceUpload(draft: UploadDraft) {
-  const id = draft.manifest.id
-  const result = await request(draft.target + '/uploads/' + id + '/submit', { method: 'POST' }, operation)
+function checkedState(manifest: UploadManifest, state: z.infer<typeof stateSchema>) {
+  if (state.id !== manifest.id || state.next_offset > manifest.size ||
+      (state.next_offset !== manifest.size && (state.submitted || state.next_offset % workspaceRangeSize !== 0))) {
+    throw new Error(translate('workspace_files.invalid_result'))
+  }
+  return state
+}
+
+export async function getWorkspaceUpload(target: string, manifest: UploadManifest, signal: AbortSignal) {
+  return checkedState(manifest, await request(target + '/uploads/' + manifest.id, { signal }, stateSchema))
+}
+
+export async function submitWorkspaceUpload(target: string, id: string) {
+  const result = await request(target + '/uploads/' + id + '/submit', { method: 'POST' }, operation)
   if (result.id !== id) throw new Error(translate('workspace_files.invalid_result'))
   return id
 }
 
-export async function discardWorkspaceUpload(draft: UploadDraft) {
-  const id = draft.manifest.id
-  const result = await request(draft.target + '/uploads/' + id, { method: 'DELETE' }, operation)
+export async function discardWorkspaceUpload(target: string, id: string) {
+  const result = await request(target + '/uploads/' + id, { method: 'DELETE' }, operation)
   if (result.id !== id) throw new Error(translate('workspace_files.invalid_result'))
 }
