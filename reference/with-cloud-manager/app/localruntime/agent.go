@@ -225,6 +225,13 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 		}
 		items = append(items, observed...)
 	}
+	for _, profile := range config.PodmanResources {
+		observed, err := InspectPodmanResources(ctx, profile)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, observed...)
+	}
 	if config.LinuxHost != nil {
 		item, err := readLinuxHost(ctx, *config.LinuxHost)
 		if err != nil {

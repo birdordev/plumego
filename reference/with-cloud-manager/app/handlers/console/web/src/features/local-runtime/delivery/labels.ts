@@ -11,6 +11,7 @@ export const operationStatuses: Readonly<Record<string, string | undefined>> = {
 
 export const operationKinds: Readonly<Record<string, string | undefined>> = {
   'compose': translate('delivery.compose'),
+  'site-podman-resource': translate('podman.operations'),
   'site-container': translate('delivery.container_action'),
   'site-content': translate('delivery.site_content'),
   'workspace-text-edit': translate('workspace_files.title'),
@@ -55,6 +56,11 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
   start: translate('delivery.start'),
   stop: translate('delivery.stop'),
   'remove-volume': translate('delivery.remove_volume'),
+  'pull-image': translate('podman.pull_image'),
+  'remove-image': translate('podman.remove_image'),
+  'create-network': translate('podman.create_network'),
+  'remove-network': translate('podman.remove_network'),
+  'create-volume': translate('podman.create_volume'),
 }
 
 export const receiptStates: Readonly<Record<string, string | undefined>> = {
@@ -74,6 +80,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   guarded: translate('firewall.change_guarded'),
   firewall_reverted: translate('firewall.change_reverted'),
   stopped: translate('ui.local_stopped'),
+  present: translate('podman.present'),
   absent: translate('delivery.absent'),
   precondition_failed: translate('delivery.precondition_failed'),
   unverified: translate('delivery.reconcile'),

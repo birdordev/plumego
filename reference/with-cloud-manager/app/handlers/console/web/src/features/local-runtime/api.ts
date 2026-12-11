@@ -17,7 +17,7 @@ const resource = z.object({
   parent: z.string().optional(),
   fleet: fleetSample.optional(),
   host: hostDetails.optional(),
-  kind: z.enum(['k3s-fleet', 'k3s-fleet-node', 'colima-profile', 'lima-vm', 'linux-host', 'docker-engine', 'compose-project', 'compose-service', 'container', 'network', 'volume', 'kubernetes-cluster', 'kubernetes-namespace', 'kubernetes-node', 'kubernetes-workload']),
+  kind: z.enum(['k3s-fleet', 'k3s-fleet-node', 'colima-profile', 'lima-vm', 'linux-host', 'docker-engine', 'compose-project', 'compose-service', 'container', 'network', 'volume', 'podman-engine', 'podman-image', 'podman-network', 'podman-volume', 'kubernetes-cluster', 'kubernetes-namespace', 'kubernetes-node', 'kubernetes-workload']),
   name: z.string(),
   state: z.enum(['running', 'stopped', 'degraded', 'unknown']),
   runtime: z.string().optional(),

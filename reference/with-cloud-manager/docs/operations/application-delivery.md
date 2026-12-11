@@ -540,6 +540,20 @@ site-delivery workspace-restore -workspace "$workspace" -path "$trash_id"
 
 ## Docker、Podman 和原生项目
 
+### Podman 镜像、网络和卷
+
+使用专用的 rootless Podman Unix socket，并用 `container-engine-id -engine-runtime podman -engine-socket "$socket"` 取得引擎标识。私有资源 profile 包含 `name`、`socket`、`engine_id`，以及按逻辑名登记的 `images`、`networks` 和 `volumes`。镜像填写完整仓库地址与 SHA-256 摘要，网络填写 `name` 和 `internal`，卷填写实际 Podman 卷名。每个 profile 最多登记 32 项。
+
+把 profile 加入连接器的 `podman_resource_profiles`。控制台的本地资源清单会显示登记且已存在的资源，连接器不上传目录路径、卷挂载点或仓库凭据。启用带租约的操作 worker 后，项目管理员可提交由以下命令生成的计划，交给独立审批人。
+
+```sh
+site-delivery podman-resources -podman-resources "$profile"
+site-delivery podman-resource-plan -podman-resources "$profile" -action create-network -resource "$logical_name" -id "$operation"
+```
+
+动作包括 `pull-image`、`remove-image`、`create-network`、`remove-network`、`create-volume` 和 `remove-volume`。执行器核对引擎和资源当前状态，按范围打标创建本地 bridge 网络和本地卷，并在写入后读回。移除禁止强制执行，有容器引用或外部标签的镜像以及未标记的网络和卷均会被拦截。镜像由目标 Podman 发起拉取，使用站点既有的仓库认证和证书。 [Podman 服务与套接字](https://docs.podman.io/en/stable/markdown/podman-system-service.1.html)
+
+
 容器 profile 包含 `name`、`version`、`runtime`、`socket`、`engine_id`、完整容器 ID `container` 及不可变镜像 ID `image_id`。站点执行账号只接触登记的 Unix socket。先用 `container-engine-id` 得到该引擎的标识。Podman 标识绑定本机身份和存储根目录。将 profile 加入连接器的 `managed_containers` 后，可提交启停、重启、暂停和恢复运行计划。暂停需要容器具备实际 cgroup。执行核验容器、镜像、运行状态和批准的代次后才调用原生引擎。启停等操作目标是已经创建的容器。
 
 ```sh

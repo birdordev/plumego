@@ -1,0 +1,13 @@
+{
+  "podman.engine": "Podman 引擎",
+  "podman.image": "Podman 镜像",
+  "podman.network": "Podman 网络",
+  "podman.volume": "Podman 卷",
+  "podman.operations": "Podman 资源",
+  "podman.pull_image": "拉取镜像",
+  "podman.remove_image": "移除镜像",
+  "podman.create_network": "创建网络",
+  "podman.remove_network": "移除网络",
+  "podman.create_volume": "创建卷",
+  "podman.present": "资源已就绪"
+}

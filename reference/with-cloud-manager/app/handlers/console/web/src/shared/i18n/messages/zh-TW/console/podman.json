@@ -1,0 +1,13 @@
+{
+  "podman.engine": "Podman 引擎",
+  "podman.image": "Podman 映像",
+  "podman.network": "Podman 網路",
+  "podman.volume": "Podman 磁碟區",
+  "podman.operations": "Podman 資源",
+  "podman.pull_image": "拉取映像",
+  "podman.remove_image": "移除映像",
+  "podman.create_network": "建立網路",
+  "podman.remove_network": "移除網路",
+  "podman.create_volume": "建立磁碟區",
+  "podman.present": "資源已就緒"
+}

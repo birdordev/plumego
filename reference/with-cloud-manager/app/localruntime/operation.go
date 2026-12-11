@@ -85,6 +85,12 @@ func (p OperationPlan) valid() bool {
 	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
 		return false
 	}
+	if p.Kind == podmanResourceKind {
+		kind, _ := podmanAction(p.Action)
+		return kind != "" && validLabel.MatchString(p.Resource) && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) &&
+			p.SHA256 == podmanResourceFingerprint(p.ArtifactSHA256, p.BaselineSHA256, p.Action, p.Resource) &&
+			p.Manifest == "" && p.Generation == "" && p.Size == 0 && p.Origin == "" && p.Source == "" && p.Version == ""
+	}
 	if p.Kind == workspaceArchiveKind {
 		return p.Size == 0 && p.Origin == "" && p.Version == "" && p.BaselineSHA256 == "" && p.Source == "" &&
 			validSHA(p.Generation) && p.archiveFiles() != nil && p.SHA256 == p.archiveFingerprint()
@@ -170,6 +176,10 @@ func (p OperationPlan) workspaceWrite() bool {
 	return p.Kind == workspaceEditKind || p.Kind == workspaceRecycleKind || p.Kind == workspaceUploadKind || p.Kind == workspaceCopyKind || p.Kind == workspaceMoveKind || p.Kind == workspaceArchiveKind
 }
 
+func (p OperationPlan) requiresOperationManager() bool {
+	return p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind
+}
+
 func validSHA(value string) bool {
 	if len(value) != 64 {
 		return false
@@ -179,6 +189,10 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == podmanResourceKind {
+		kind, creating := podmanAction(p.Action)
+		return kind != "" && (creating && state == "present" || !creating && state == "absent")
+	}
 	if p.Kind == firewallChangeKind {
 		return state == "guarded"
 	}

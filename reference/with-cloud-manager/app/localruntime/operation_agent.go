@@ -126,6 +126,8 @@ func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 
 func runLocalOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool) {
 	switch op.Plan.Kind {
+	case podmanResourceKind:
+		return runPodmanResourceOperation(ctx, config, op, execute, beforeWrite)
 	case workspaceArchiveKind:
 		return workspaceArchiveOperation(ctx, config, op, execute, beforeWrite)
 	case workspaceCopyKind, workspaceMoveKind:

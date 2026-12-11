@@ -1,0 +1,13 @@
+{
+  "podman.engine": "Podman engine",
+  "podman.image": "Podman image",
+  "podman.network": "Podman network",
+  "podman.volume": "Podman volume",
+  "podman.operations": "Podman resources",
+  "podman.pull_image": "Pull image",
+  "podman.remove_image": "Remove image",
+  "podman.create_network": "Create network",
+  "podman.remove_network": "Remove network",
+  "podman.create_volume": "Create volume",
+  "podman.present": "Available"
+}
