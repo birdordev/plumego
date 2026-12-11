@@ -94,5 +94,16 @@
   "workspace_files.upload_close": "Close upload",
   "workspace_files.upload_done": "New file published",
   "workspace_files.upload_unavailable": "This workspace cannot accept an upload in this browser.",
-  "workspace_files.upload_invalid": "Choose a file up to 16 MiB with a valid visible filename."
+  "workspace_files.upload_invalid": "Choose a file up to 16 MiB with a valid visible filename.",
+  "workspace_files.archive_kind": "ZIP archives",
+  "workspace_files.archive_title": "Create ZIP",
+  "workspace_files.extract_title": "Extract ZIP",
+  "workspace_files.archive_note": "Create a ZIP from the selected files after approval. Each source and the resulting ZIP must be at most 16 MiB.",
+  "workspace_files.extract_note": "Extract into a new directory after approval. The limit is 512 entries and 64 MiB expanded. Existing files are never overwritten.",
+  "workspace_files.archive_target": "New ZIP path",
+  "workspace_files.extract_target": "New directory path",
+  "workspace_files.archive_sources": "Archive source files",
+  "workspace_files.archive_submitted": "Sent for approval · {{0}}",
+  "workspace_files.archived": "ZIP created",
+  "workspace_files.extracted": "ZIP extracted"
 }

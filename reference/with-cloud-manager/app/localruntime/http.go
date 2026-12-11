@@ -43,6 +43,7 @@ func Register(app *core.App, store Store) error {
 		registerWorkspaceEdits(app, store),
 		registerWorkspaceRecycle(app, store),
 		registerWorkspaceCopy(app, store),
+		registerWorkspaceArchive(app, store),
 		registerWorkspaceUploads(app, store),
 	)
 }
@@ -160,6 +161,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	workspaceEditHints(hints, operation)
 	workspaceRecycleHints(hints, operation)
 	workspaceCopyHints(hints, operation)
+	workspaceArchiveHints(hints, operation)
 	workspaceUploadHints(hints, operation)
 	set := func(method, route, id, status, description string, write bool) openapi.Op {
 		op := operation(id, status, description, write)

@@ -151,6 +151,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 				return err
 			}
 		}
+		if status == operationApproved && current.Plan.Kind == workspaceArchiveKind {
+			if err := checkWorkspaceArchiveReady(ctx, tx, scope, id, current.Plan); err != nil {
+				return err
+			}
+		}
 		if status == operationApproved && current.Plan.Kind == workspaceUploadKind {
 			if err := checkWorkspaceUploadReady(ctx, tx, scope, id, current); err != nil {
 				return err

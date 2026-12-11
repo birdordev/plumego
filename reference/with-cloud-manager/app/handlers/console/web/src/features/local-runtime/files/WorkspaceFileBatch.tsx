@@ -2,18 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import { submitWorkspaceTransfer, submitWorkspaceRecycle, type LocalOperation, type WorkspaceCopyBatch, type WorkspaceRecycleBatch } from '../delivery/api'
+import { validWorkspaceTarget } from './workspace-path'
 import { readWorkspaceDigest, type WorkspaceSource } from './api'
 
 export const workspaceFileBatchLimit = 20
 export type WorkspaceFileBatchAction = 'copy' | 'trash' | 'move' | 'rename'
 type Draft = { action: 'copy' | 'move'; payload: WorkspaceCopyBatch } | { action: 'trash'; payload: WorkspaceRecycleBatch }
-
-const encoder = new TextEncoder()
-
-function validTarget(path: string) {
-  return encoder.encode(path).byteLength <= 512 && path.split('/').every((part) =>
-    part.length > 0 && !part.startsWith('.') && encoder.encode(part).byteLength <= 128 && !/[\\\r\n\u0000]/u.test(part))
-}
 
 function targetPath(directory: string, source: string) {
   const name = source.slice(source.lastIndexOf('/') + 1)
@@ -43,7 +37,7 @@ export function WorkspaceFileBatch({ action, target, site, paths, close }: {
     return name && !name.includes('/')
   }) : destination !== ''
   const valid = !transferring || (validNames && destinations.every((path, index) => !paths.includes(path) &&
-    validTarget(path) && destinations.indexOf(path) === index))
+    validWorkspaceTarget(path) && destinations.indexOf(path) === index))
 
   async function prepare(signal: AbortSignal) {
     const items = []

@@ -211,7 +211,7 @@ func privateFile(path string, maxBytes int) ([]byte, error) {
 
 func (cfg collectorConfig) hasWorkspaceWrites() bool {
 	for _, source := range cfg.Workspaces {
-		if source.EditKeyFile != "" || source.AllowRecycle || source.AllowCopy || source.AllowMove {
+		if source.EditKeyFile != "" || source.AllowRecycle || source.AllowCopy || source.AllowMove || source.AllowArchive {
 			return true
 		}
 	}

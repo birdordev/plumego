@@ -57,6 +57,7 @@ type WorkspaceReadReceipt struct {
 }
 
 type WorkspaceSource struct {
+	Archive        bool   `json:"archive,omitempty"`
 	Copy           bool   `json:"copy,omitempty"`
 	Move           bool   `json:"move,omitempty"`
 	Upload         bool   `json:"upload,omitempty"`
@@ -71,6 +72,7 @@ type workspaceSources struct {
 }
 
 type workspaceMount struct {
+	AllowArchive bool   `json:"allow_archive,omitempty"`
 	AllowCopy    bool   `json:"allow_copy,omitempty"`
 	AllowMove    bool   `json:"allow_move,omitempty"`
 	AllowUpload  bool   `json:"allow_upload,omitempty"`

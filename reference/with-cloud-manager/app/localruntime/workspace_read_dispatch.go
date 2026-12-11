@@ -23,6 +23,7 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 	uploads := make(map[string]bool, len(sources.Items))
 	copies := make(map[string]bool, len(sources.Items))
 	moves := make(map[string]bool, len(sources.Items))
+	archives := make(map[string]bool, len(sources.Items))
 	for _, source := range sources.Items {
 		if !validLabel.MatchString(source.Name) || !validSHA(source.Generation) || config[source.Name] != "" {
 			return result, ErrInvalid
@@ -36,6 +37,9 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 		}
 		if source.Move {
 			moves[source.Name] = true
+		}
+		if source.Archive {
+			archives[source.Name] = true
 		}
 		if source.Upload {
 			if len(source.WritePublicKey) == 0 {
@@ -74,17 +78,21 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 	if err != nil {
 		return result, err
 	}
+	archiveBytes, err := json.Marshal(archives)
+	if err != nil {
+		return result, err
+	}
 	err = s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
 		args := []any{scope.Tenant, scope.Project, connector, raw}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO cmp_local_workspace_catalogs AS w
-			(tenant_id,project_id,connector_id,sources,write_keys,recycle_sources,upload_sources,copy_sources,move_sources,observed_at)
-			VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb,statement_timestamp())
+			(tenant_id,project_id,connector_id,sources,write_keys,recycle_sources,upload_sources,copy_sources,move_sources,archive_sources,observed_at)
+			VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,statement_timestamp())
 			ON CONFLICT (tenant_id,project_id,connector_id) DO UPDATE SET sources=EXCLUDED.sources,write_keys=EXCLUDED.write_keys,
 			recycle_sources=EXCLUDED.recycle_sources,upload_sources=EXCLUDED.upload_sources,copy_sources=EXCLUDED.copy_sources,
-			move_sources=EXCLUDED.move_sources,observed_at=EXCLUDED.observed_at
+			move_sources=EXCLUDED.move_sources,archive_sources=EXCLUDED.archive_sources,observed_at=EXCLUDED.observed_at
 			WHERE w.sources<>EXCLUDED.sources OR w.write_keys<>EXCLUDED.write_keys OR w.recycle_sources<>EXCLUDED.recycle_sources
 			OR w.upload_sources<>EXCLUDED.upload_sources OR w.copy_sources<>EXCLUDED.copy_sources OR w.move_sources<>EXCLUDED.move_sources
-			OR w.observed_at<statement_timestamp()-interval '30 seconds'`, append(args, keyBytes, recycleBytes, uploadBytes, copyBytes, moveBytes)...); err != nil {
+			OR w.archive_sources<>EXCLUDED.archive_sources OR w.observed_at<statement_timestamp()-interval '30 seconds'`, append(args, keyBytes, recycleBytes, uploadBytes, copyBytes, moveBytes, archiveBytes)...); err != nil {
 			return err
 		}
 		lease := rand.Text()

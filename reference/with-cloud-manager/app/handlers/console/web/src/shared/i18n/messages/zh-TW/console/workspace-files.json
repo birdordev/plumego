@@ -94,5 +94,16 @@
   "workspace_files.upload_close": "關閉上傳",
   "workspace_files.upload_done": "新檔案已發佈",
   "workspace_files.upload_unavailable": "目前瀏覽器無法向此工作區上傳檔案。",
-  "workspace_files.upload_invalid": "請選擇檔名有效的可見檔案，大小不超過 16 MiB。"
+  "workspace_files.upload_invalid": "請選擇檔名有效的可見檔案，大小不超過 16 MiB。",
+  "workspace_files.archive_kind": "ZIP 封存",
+  "workspace_files.archive_title": "建立 ZIP",
+  "workspace_files.extract_title": "解壓縮 ZIP",
+  "workspace_files.archive_note": "核准後封存所選檔案。單一來源檔案及產生的 ZIP 均不得超過 16 MiB。",
+  "workspace_files.extract_note": "核准後解壓縮至新目錄。最多 512 個項目，解壓縮總量不得超過 64 MiB。現有檔案不會被覆寫。",
+  "workspace_files.archive_target": "新 ZIP 路徑",
+  "workspace_files.extract_target": "新目錄路徑",
+  "workspace_files.archive_sources": "封存來源檔案",
+  "workspace_files.archive_submitted": "已送交審核 · {{0}}",
+  "workspace_files.archived": "ZIP 已建立",
+  "workspace_files.extracted": "ZIP 已解壓縮"
 }

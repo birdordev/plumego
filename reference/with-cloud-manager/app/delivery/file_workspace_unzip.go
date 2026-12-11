@@ -1,0 +1,279 @@
+package delivery
+
+import (
+	"archive/zip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+func (r *WorkspaceReader) publishWorkspaceUnzip(ctx context.Context, plan WorkspaceArchive, stage, parent *os.Root,
+	name string, authorize func(context.Context) error,
+) (bool, error) {
+	const tree = "tree"
+	if err := stage.Mkdir(tree, 0700); err != nil {
+		return false, err
+	}
+	staged, err := stage.OpenRoot(tree)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = staged.Close() }()
+	if err := r.stageWorkspaceUnzip(ctx, stage, staged, plan.Files[0]); err != nil {
+		return false, err
+	}
+	digest, err := r.workspaceTreeDigest(ctx, staged)
+	if err != nil {
+		return false, err
+	}
+	if err := authorize(ctx); err != nil {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := parent.Mkdir(name, 0700); err != nil {
+		return false, err
+	}
+	dest, err := parent.OpenRoot(name)
+	if err != nil {
+		return true, err
+	}
+	defer func() { _ = dest.Close() }()
+	info, err := dest.Stat(".")
+	if err != nil || r.mount.checkDirectory(dest) != nil {
+		return true, errWorkspaceCopyConflict
+	}
+	if err := r.authorizeArchive(ctx, plan, digest, info, authorize); err != nil {
+		return true, err
+	}
+	if err := r.walkWorkspaceArchive(ctx, staged, ".", func(rel string, entry fs.DirEntry) error {
+		return r.publishWorkspaceArchiveEntry(ctx, staged, dest, rel, entry.IsDir())
+	}); err != nil {
+		return true, err
+	}
+	verified, err := r.workspaceTreeDigest(ctx, dest)
+	latest, currentErr := parent.Lstat(name)
+	if err != nil || verified != digest || currentErr != nil || !os.SameFile(info, latest) {
+		return true, errWorkspaceCopyConflict
+	}
+	return true, errors.Join(syncWorkspaceFolder(dest), syncWorkspaceFolder(parent))
+}
+
+func (r *WorkspaceReader) publishWorkspaceArchiveEntry(ctx context.Context, staged, dest *os.Root, rel string, directory bool) error {
+	parent, err := openFileDestination(dest, rel)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = parent.Close() }()
+	if err := r.mount.checkDirectory(parent); err != nil {
+		return err
+	}
+	name := path.Base(rel)
+	if directory {
+		if err := parent.Mkdir(name, 0700); err != nil {
+			return err
+		}
+	} else {
+		src, err := staged.Open(rel)
+		if err != nil {
+			return err
+		}
+		out, err := parent.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return errors.Join(err, src.Close())
+		}
+		size, copyErr := io.Copy(out, io.LimitReader(workspaceCopyReader{ctx: ctx, source: src}, WorkspaceDownloadLimit+1))
+		if size > WorkspaceDownloadLimit {
+			copyErr = errors.Join(copyErr, errSiteFiles)
+		}
+		if err := errors.Join(copyErr, out.Sync(), out.Close(), src.Close()); err != nil {
+			return err
+		}
+	}
+	return syncWorkspaceFolder(parent)
+}
+
+func (r *WorkspaceReader) stageWorkspaceUnzip(ctx context.Context, stage, staged *os.Root, item WorkspaceArchiveFile) error {
+	parent, err := r.openMoveParent(item.Path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = parent.Close() }()
+	src, info, err := openWorkspaceRegularFile(parent, path.Base(item.Path))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = src.Close() }()
+	if info.Size() > WorkspaceDownloadLimit || r.mount.check(src) != nil {
+		return errSiteFiles
+	}
+	payload, err := stage.OpenFile("input.zip", os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = payload.Close() }()
+	if err := streamWorkspaceCopy(ctx, payload, src, info, item.SHA256); err != nil {
+		return err
+	}
+	archive, err := zip.NewReader(payload, info.Size())
+	if err != nil || len(archive.File) == 0 || len(archive.File) > workspaceArchiveEntries {
+		return errSiteFiles
+	}
+	return extractWorkspaceZip(ctx, staged, archive)
+}
+
+func extractWorkspaceZip(ctx context.Context, root *os.Root, archive *zip.Reader) error {
+	seen := make(map[string]bool, len(archive.File))
+	remaining := uint64(workspaceArchiveExpanded)
+	for _, entry := range archive.File {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		dir := entry.Mode().IsDir()
+		name := entry.Name
+		if dir {
+			name = strings.TrimSuffix(name, "/")
+		}
+		if !ValidWorkspacePath(name) || name == "." || seen[name] ||
+			(!dir && !entry.Mode().IsRegular()) || entry.UncompressedSize64 > min(remaining, uint64(WorkspaceDownloadLimit)) {
+			return errSiteFiles
+		}
+		seen[name] = true
+		local := filepath.FromSlash(name)
+		if dir {
+			if entry.UncompressedSize64 != 0 {
+				return errSiteFiles
+			}
+			if err := root.MkdirAll(local, 0700); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := root.MkdirAll(filepath.Dir(local), 0700); err != nil {
+			return err
+		}
+		if err := copyWorkspaceZipEntry(ctx, root, entry, local); err != nil {
+			return err
+		}
+		remaining -= entry.UncompressedSize64
+	}
+	return nil
+}
+
+func copyWorkspaceZipEntry(ctx context.Context, root *os.Root, entry *zip.File, name string) error {
+	src, err := entry.Open()
+	if err != nil {
+		return err
+	}
+	out, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return errors.Join(err, src.Close())
+	}
+	n, err := io.Copy(out, io.LimitReader(workspaceCopyReader{ctx: ctx, source: src}, int64(entry.UncompressedSize64)+1))
+	if n != int64(entry.UncompressedSize64) {
+		err = errors.Join(err, errSiteFiles)
+	}
+	return errors.Join(err, src.Close(), out.Sync(), out.Close())
+}
+
+func (r *WorkspaceReader) workspaceTreeDigest(ctx context.Context, root *os.Root) (string, error) {
+	hash := sha256.New()
+	remaining := int64(workspaceArchiveExpanded)
+	err := r.walkWorkspaceArchive(ctx, root, ".", func(rel string, entry fs.DirEntry) error {
+		parent, err := openFileDestination(root, rel)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = parent.Close() }()
+		if r.mount.checkDirectory(parent) != nil {
+			return errSiteFiles
+		}
+		if entry.IsDir() {
+			_, _ = fmt.Fprintf(hash, "dir\x00%s\x00", rel)
+			return nil
+		}
+		file, info, err := openWorkspaceRegularFile(parent, path.Base(rel))
+		if err != nil {
+			return err
+		}
+		defer func() { _ = file.Close() }()
+		if info.Size() > min(WorkspaceDownloadLimit, remaining) || r.mount.check(file) != nil {
+			return errSiteFiles
+		}
+		_, _ = fmt.Fprintf(hash, "file\x00%s\x00%d\x00", rel, info.Size())
+		n, err := io.Copy(hash,
+			io.LimitReader(workspaceCopyReader{ctx: ctx, source: file}, info.Size()+1))
+		if err != nil || n != info.Size() {
+			return errWorkspaceCopyConflict
+		}
+		latest, err := parent.Lstat(path.Base(rel))
+		if err != nil || !os.SameFile(info, latest) || workspaceRangeRevision(info) != workspaceRangeRevision(latest) {
+			return errWorkspaceCopyConflict
+		}
+		remaining -= n
+		return nil
+	})
+	return hex.EncodeToString(hash.Sum(nil)), err
+}
+
+func (r *WorkspaceReader) walkWorkspaceArchive(ctx context.Context, root *os.Root, directory string, visit func(string, fs.DirEntry) error) error {
+	remaining := workspaceArchiveEntries
+	return r.walkWorkspaceArchiveLimit(ctx, root, directory, &remaining, visit)
+}
+
+func (r *WorkspaceReader) walkWorkspaceArchiveLimit(ctx context.Context, root *os.Root, directory string, remaining *int,
+	visit func(string, fs.DirEntry) error,
+) error {
+	target, err := openFileDestination(root, path.Join(directory, "entry"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = target.Close() }()
+	file, err := target.Open(".")
+	if err != nil {
+		return err
+	}
+	if err := r.mount.check(file); err != nil {
+		return errors.Join(err, file.Close())
+	}
+	entries, err := file.ReadDir(*remaining + 1)
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	if err := errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	if len(entries) > *remaining {
+		return errSiteFiles
+	}
+	*remaining -= len(entries)
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		rel := path.Join(directory, entry.Name())
+		if !ValidWorkspacePath(rel) {
+			return errSiteFiles
+		}
+		if err := visit(rel, entry); err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if err := r.walkWorkspaceArchiveLimit(ctx, root, rel, remaining, visit); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

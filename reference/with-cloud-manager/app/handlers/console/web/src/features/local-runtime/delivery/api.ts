@@ -4,6 +4,17 @@ import { request } from '@/features/session/client'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
+const archiveFiles = z.array(z.strictObject({ path: z.string().min(1).max(512), sha256: hash })).min(1).max(20)
+
+export function readArchiveManifest(raw: string) {
+  try {
+    const value = archiveFiles.safeParse(JSON.parse(raw))
+    return value.success ? value.data : undefined
+  } catch {
+    return undefined
+  }
+}
+
 const plan = z.strictObject({
   kind: label,
   target: label,
@@ -11,13 +22,20 @@ const plan = z.strictObject({
   sha256: hash,
   resource: z.string().min(1).max(512).optional(),
   source: z.string().min(1).max(512).optional(),
+  manifest: z.string().min(1).max(65536).optional(),
   generation: hash.optional(),
   origin: z.uuid().optional(),
   size: z.number().int().nonnegative().optional(),
   version: label.optional(),
   artifact_sha256: hash,
   baseline_sha256: hash.optional(),
-}).refine(({ kind, resource, generation, baseline_sha256, origin, size, source }) => {
+}).refine(({ kind, resource, generation, baseline_sha256, origin, size, source, action, manifest }) => {
+  if (kind === 'workspace-archive') {
+    const files = manifest && readArchiveManifest(manifest)
+    return !!resource && !!generation && !baseline_sha256 && !origin && size === undefined && !source &&
+      !!files && (action === 'archive' || action === 'extract' && files.length === 1)
+  }
+  if (manifest !== undefined) return false
   if (kind === 'workspace-copy' || kind === 'workspace-move') return !!resource && !!generation && !!source && source !== resource &&
     !baseline_sha256 && !origin && size === undefined
   if (source !== undefined) return false
@@ -51,7 +69,7 @@ export type WorkspaceCopyBatch = {
 export function parsePlan(raw: string): LocalPlan | undefined {
   try {
     const result = input.safeParse(JSON.parse(raw))
-    return result.success && !['workspace-text-edit', 'workspace-recycle', 'workspace-blob-upload', 'workspace-copy', 'workspace-move'].includes(result.data.plan.kind) ? result.data : undefined
+    return result.success && !['workspace-text-edit', 'workspace-recycle', 'workspace-blob-upload', 'workspace-copy', 'workspace-move', 'workspace-archive'].includes(result.data.plan.kind) ? result.data : undefined
   } catch {
     return undefined
   }
@@ -67,6 +85,14 @@ export function submitWorkspaceRecycle(path: string, payload: WorkspaceRecycleBa
 
 export function submitWorkspaceTransfer(path: string, action: 'copy' | 'move', payload: WorkspaceCopyBatch, signal?: AbortSignal) {
   return request(path + '/' + action, { method: 'POST', body: JSON.stringify(payload), signal }, page)
+}
+
+export type WorkspaceArchiveInput = {
+  id: string; workspace: string; generation: string; action: 'archive' | 'extract'; target: string; files: z.infer<typeof archiveFiles>
+}
+
+export function submitWorkspaceArchive(path: string, payload: WorkspaceArchiveInput, signal: AbortSignal) {
+  return request(path + '/archive', { method: 'POST', body: JSON.stringify(payload), signal }, operation)
 }
 
 export function submitPlan(path: string, payload: LocalPlan) {

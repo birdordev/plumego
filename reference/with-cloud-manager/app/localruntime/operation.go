@@ -22,6 +22,7 @@ const (
 )
 
 type OperationPlan struct {
+	Manifest       string `json:"manifest,omitempty"`
 	Size           int64  `json:"size,omitempty"`
 	Generation     string `json:"generation,omitempty"`
 	Resource       string `json:"resource,omitempty"`
@@ -82,6 +83,13 @@ func (p OperationPlan) renewable() bool {
 
 func (p OperationPlan) valid() bool {
 	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
+		return false
+	}
+	if p.Kind == workspaceArchiveKind {
+		return p.Size == 0 && p.Origin == "" && p.Version == "" && p.BaselineSHA256 == "" && p.Source == "" &&
+			validSHA(p.Generation) && p.archiveFiles() != nil && p.SHA256 == p.archiveFingerprint()
+	}
+	if p.Manifest != "" {
 		return false
 	}
 	if p.Kind == workspaceCopyKind || p.Kind == workspaceMoveKind {
@@ -159,7 +167,7 @@ func (p OperationPlan) valid() bool {
 }
 
 func (p OperationPlan) workspaceWrite() bool {
-	return p.Kind == workspaceEditKind || p.Kind == workspaceRecycleKind || p.Kind == workspaceUploadKind || p.Kind == workspaceCopyKind || p.Kind == workspaceMoveKind
+	return p.Kind == workspaceEditKind || p.Kind == workspaceRecycleKind || p.Kind == workspaceUploadKind || p.Kind == workspaceCopyKind || p.Kind == workspaceMoveKind || p.Kind == workspaceArchiveKind
 }
 
 func validSHA(value string) bool {
@@ -179,6 +187,9 @@ func (p OperationPlan) matchesState(state string) bool {
 	}
 	if p.Kind == workspaceMoveKind {
 		return state == "moved"
+	}
+	if p.Kind == workspaceArchiveKind {
+		return p.Action == "archive" && state == "archived" || p.Action == "extract" && state == "extracted"
 	}
 	if p.Kind == workspaceUploadKind {
 		return state == "uploaded"

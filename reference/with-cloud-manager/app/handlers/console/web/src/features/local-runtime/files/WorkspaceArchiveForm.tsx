@@ -1,0 +1,74 @@
+import { useEffect, useRef, useState } from 'react'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { translate } from '@/shared/i18n/runtime'
+import { submitWorkspaceArchive, type WorkspaceArchiveInput } from '../delivery/api'
+import { readWorkspaceDigest, type WorkspaceSource } from './api'
+import { validWorkspaceTarget } from './workspace-path'
+
+export type WorkspaceArchiveAction = 'archive' | 'extract'
+export const isWorkspaceZIP = (file: string) => file.toLowerCase().endsWith('.zip')
+
+export function WorkspaceArchiveForm({ action, target, site, paths, directory, close }: {
+  action: WorkspaceArchiveAction; target: string; site: WorkspaceSource; paths: string[]; directory: string; close: () => void
+}) {
+  const [destination, setDestination] = useState(directory === '.' ? '' : directory + '/')
+  const [draft, setDraft] = useState<WorkspaceArchiveInput>()
+  const [operationID, setOperationID] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const active = useRef<AbortController>(null)
+  useEffect(() => () => active.current?.abort(), [])
+  const creating = action === 'archive'
+  const valid = validWorkspaceTarget(destination) && !paths.includes(destination) &&
+    (creating ? isWorkspaceZIP(destination) : paths.length === 1 && isWorkspaceZIP(paths[0]))
+
+  async function run(task: (signal: AbortSignal) => Promise<void>) {
+    if (active.current) return
+    const job = new AbortController()
+    active.current = job
+    setBusy(true)
+    setError('')
+    try {
+      await task(job.signal)
+    } catch (reason) {
+      if (!job.signal.aborted) setError(requestErrorMessage(reason))
+    } finally {
+      active.current = null
+      if (!job.signal.aborted) setBusy(false)
+    }
+  }
+
+  async function prepare(signal: AbortSignal) {
+    const files = []
+    for (const path of paths) files.push({ path, sha256: await readWorkspaceDigest(target, site, path, signal) })
+    setDraft({ id: crypto.randomUUID(), workspace: site.name, generation: site.generation, action, target: destination, files })
+  }
+
+  async function submit(input: WorkspaceArchiveInput, signal: AbortSignal) {
+    const result = await submitWorkspaceArchive(target, input, signal)
+    if (result.id !== input.id || result.plan.target !== site.name || result.plan.generation !== site.generation ||
+      result.plan.resource !== destination || result.plan.action !== action) {
+      throw new Error(translate('workspace_files.invalid_result'))
+    }
+    setOperationID(result.id)
+  }
+
+  return <section>
+    <h4>{creating ? translate('workspace_files.archive_title') : translate('workspace_files.extract_title')}</h4>
+    <p>{creating ? translate('workspace_files.archive_note') : translate('workspace_files.extract_note')}</p>
+    <label>{creating ? translate('workspace_files.archive_target') : translate('workspace_files.extract_target')}
+      <input value={destination} onChange={({ target }) => setDestination(target.value)} maxLength={512} disabled={busy || !!draft} />
+    </label>
+    <ul>{paths.map((path, index) => <li key={path}><bdi>{path}</bdi> {draft ? <code>{draft.files[index].sha256}</code> : null}</li>)}</ul>
+    {error ? <p role="alert">{error}</p> : null}
+    {operationID ? <p role="status">{translate('workspace_files.archive_submitted', operationID)}</p> : null}
+    <div className="row-actions">
+      {draft ? !operationID && <button type="button" disabled={busy} onClick={() => void run((signal) => submit(draft, signal))}>
+        {translate('workspace_files.edit_submit')}
+      </button> : <button type="button" disabled={busy || !valid} onClick={() => void run(prepare)}>
+        {translate('workspace_files.recycle_prepare')}
+      </button>}
+      <button type="button" disabled={busy && !!draft} onClick={close}>{translate('workspace_files.batch_close')}</button>
+    </div>
+  </section>
+}

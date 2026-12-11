@@ -94,5 +94,16 @@
   "workspace_files.upload_close": "关闭上传",
   "workspace_files.upload_done": "新文件已发布",
   "workspace_files.upload_unavailable": "当前浏览器无法向此工作区上传文件。",
-  "workspace_files.upload_invalid": "请选择文件名有效的可见文件，大小不超过 16 MiB。"
+  "workspace_files.upload_invalid": "请选择文件名有效的可见文件，大小不超过 16 MiB。",
+  "workspace_files.archive_kind": "ZIP 归档",
+  "workspace_files.archive_title": "创建 ZIP",
+  "workspace_files.extract_title": "解压 ZIP",
+  "workspace_files.archive_note": "审批后归档所选文件。单个源文件和生成的 ZIP 均不得超过 16 MiB。",
+  "workspace_files.extract_note": "审批后解压到新目录。最多 512 个条目，解压总量不超过 64 MiB。已有文件不会被覆盖。",
+  "workspace_files.archive_target": "新 ZIP 路径",
+  "workspace_files.extract_target": "新目录路径",
+  "workspace_files.archive_sources": "归档源文件",
+  "workspace_files.archive_submitted": "已提交审批 · {{0}}",
+  "workspace_files.archived": "ZIP 已创建",
+  "workspace_files.extracted": "ZIP 已解压"
 }

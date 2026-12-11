@@ -8,6 +8,7 @@ import { WorkspaceBreadcrumbs, WorkspaceListingControls } from './WorkspaceDirec
 import { WorkspaceTextEditor } from './WorkspaceTextEditor'
 import { WorkspaceDownload } from './WorkspaceDownload'
 import { WorkspaceFileBatch, workspaceFileBatchLimit, type WorkspaceFileBatchAction } from './WorkspaceFileBatch'
+import { WorkspaceArchiveForm, isWorkspaceZIP, type WorkspaceArchiveAction } from './WorkspaceArchiveForm'
 import { WorkspaceUpload } from './WorkspaceUpload'
 import './workspace-files.css'
 
@@ -58,8 +59,8 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
     [site.name, site.generation, path, after, listing])
   const result = useResourceRead(target, load)
   const [selected, setSelected] = useState<string[]>([])
-  const [action, setAction] = useState<WorkspaceFileBatchAction>()
-  const selectable = site.recycle || site.copy || site.move
+  const [action, setAction] = useState<WorkspaceFileBatchAction | WorkspaceArchiveAction>()
+  const selectable = site.recycle || site.copy || site.move || site.archive
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { items, next: cursor } = result.data
@@ -80,7 +81,18 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
         </button> : undefined,
     ],
   }))
+  const selectedPaths = selected.map((name) => fullPath(path, name))
+  function closeBatch() {
+    setAction(undefined)
+    setSelected([])
+  }
   return <>
+    {site.archive && !action && selected.length > 0 ? <>
+      <button type="button" onClick={() => setAction('archive')}>{translate('workspace_files.archive_title')}</button>
+      {selected.length === 1 && isWorkspaceZIP(selected[0]) ? <button type="button" onClick={() => setAction('extract')}>
+        {translate('workspace_files.extract_title')}
+      </button> : null}
+    </> : null}
     {site.copy && !action && selected.length ? <button type="button" onClick={() => setAction('copy')}>
       {translate('workspace_files.copy_selected', selected.length)}
     </button> : null}
@@ -95,8 +107,9 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
       translate('ui.name'), translate('ui.resource_type'), translate('workspace_files.size'),
       translate('workspace_files.download')]} rows={rows} /> :
       <p>{listing.filter ? translate('workspace_files.no_matches') : translate('workspace_files.empty')}</p>}
-    {action ? <WorkspaceFileBatch action={action} target={target} site={site} paths={selected.map((name) => fullPath(path, name))}
-      close={() => { setAction(undefined); setSelected([]) }} /> : null}
+    {action === 'archive' || action === 'extract' ?
+      <WorkspaceArchiveForm action={action} target={target} site={site} paths={selectedPaths} directory={path} close={closeBatch} /> :
+      action ? <WorkspaceFileBatch action={action} target={target} site={site} paths={selectedPaths} close={closeBatch} /> : null}
     {cursor || previous ? <div className="row-actions">
       {previous ? <button type="button" onClick={previous}>{translate('ui.local_previous_page')}</button> : null}
       {cursor ? <button type="button" onClick={() => next(cursor)}>{translate('ui.next_page')}</button> : null}
