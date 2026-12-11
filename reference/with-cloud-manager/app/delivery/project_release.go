@@ -23,6 +23,7 @@ type ProjectReleaseProfile struct {
 	Systemctl      string `json:"systemctl"`
 	SystemdAnalyze string `json:"systemd_analyze"`
 	Journal        string `json:"journal"`
+	ReadinessURL   string `json:"readiness_url,omitempty"`
 }
 
 type ProjectReleaseIntent struct {
@@ -55,7 +56,8 @@ func loadProjectRelease(ctx context.Context, path string) (nativeRelease, error)
 	host, err := ServiceHostIdentity()
 	boot, bootErr := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil || bootErr != nil || host != profile.HostSHA256 || len(strings.TrimSpace(string(boot))) != 36 ||
-		!validUnitPath(profile.Systemctl) || !validUnitPath(profile.SystemdAnalyze) || privateDirectory(profile.Journal) != nil {
+		!validUnitPath(profile.Systemctl) || !validUnitPath(profile.SystemdAnalyze) || privateDirectory(profile.Journal) != nil ||
+		(profile.ReadinessURL != "" && !validProjectReadinessURL(profile.ReadinessURL)) {
 		return nativeRelease{}, errProjectRelease
 	}
 	var project NativeProject

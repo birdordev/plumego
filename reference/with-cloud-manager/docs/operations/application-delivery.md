@@ -340,13 +340,16 @@ site-delivery service-plan -service "$service_profile" -action restart -id "$ope
   "project_profile": "/var/lib/plumego/billing/v2/project.json",
   "systemctl": "/usr/bin/systemctl",
   "systemd_analyze": "/usr/bin/systemd-analyze",
-  "journal": "/var/lib/plumego/billing/release-journal"
+  "journal": "/var/lib/plumego/billing/release-journal",
+  "readiness_url": "http://127.0.0.1:8080/readyz"
 }
 ```
 
 将各版本的发布描述登记到站点连接器的 `project_release_profiles`，启用操作 worker。通过 `site-delivery project-release-plan -project-release "$profile" -action deploy -id "$operation"` 生成审批单，选用曾成功发布的版本并将动作设为 `rollback` 可发起回滚。
 
-站点验证制品摘要和候选单元，核对审批时的主机、单元和运行代次，先保存旧单元，再原子更新并重启指定服务。新的 systemd 调用必须连续保持运行才记为成功。无法启动时恢复旧单元和先前的运行状态。接管外部单元应先完成现场核验，发布入口只接收以该项目名生成的单元。
+站点验证制品摘要和候选单元，核对审批时的主机、单元和运行代次，先保存旧单元，再原子更新并重启指定服务。新的 systemd 调用必须连续保持运行才记为成功。接管外部单元应先完成现场核验，发布入口只接收以该项目名生成的单元。
+
+可选的 `readiness_url` 随制品绑定到审批摘要。使用项目独占的回环 HTTP 端口和无副作用的就绪路径，可以在就绪处理器检查数据库等业务依赖。只接受回环 IP 和显式端口，不使用代理、重定向或凭据。启动后最多等待 12 秒取得一次 2xx，并确认 systemd 运行代次未变，才记录就绪回执。无法启动、超时或探针失败时恢复旧单元和先前的运行状态。若进程中断且就绪回执未落盘，操作保持待对账，由管理员核对实际版本及服务状态。
 
 限定目录的文件配置包含 `name`、`version`、`root`、`destination` 和 `source`。根路径及目标父目录须为用户私有目录，目标是相对路径，源文件为已有的私有常规文件。每次审批可原子发布一个不超过 4 MiB 的新文件。文件列表只输出相对路径及大小。发布使用操作专属工作区，不覆盖已有文件。站点更新时，把新版本文件用于静态构建流程。
 

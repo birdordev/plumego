@@ -39,12 +39,21 @@ func ExecuteProjectRelease(ctx context.Context, profile, id string, approved Pro
 			n.intent(approved.Action, prior.Baseline) != approved {
 			return "", false
 		}
+		if marker, err := readSiteDestination(journal, recordFile+".rollback"); err == nil &&
+			string(marker) == approved.SHA256 {
+			if n.reverted(ctx, units, prior.Baseline) {
+				return "rolled_back", false
+			}
+			return "", false
+		}
+		if n.ReadinessURL != "" {
+			marker, err := readSiteDestination(journal, recordFile+".ready")
+			if err != nil || string(marker) != approved.SHA256 {
+				return "", false
+			}
+		}
 		if n.ready(ctx, n.unit.SHA256, prior.Baseline.Invocation) {
 			return "running", false
-		}
-		if marker, err := readSiteDestination(journal, recordFile+".rollback"); err == nil &&
-			string(marker) == approved.SHA256 && n.reverted(ctx, units, prior.Baseline) {
-			return "rolled_back", false
 		}
 		return "", false
 	}
@@ -64,7 +73,8 @@ func ExecuteProjectRelease(ctx context.Context, profile, id string, approved Pro
 		return "", false
 	}
 	if err := replaceProjectUnit(units, n.unit.Name, []byte(n.unit.Unit), before.Active == "absent"); err == nil &&
-		n.activate(ctx, n.unit.SHA256, "restart") && n.ready(ctx, n.unit.SHA256, before.Invocation) {
+		n.activate(ctx, n.unit.SHA256, "restart") && n.verifyReadiness(ctx, before.Invocation) &&
+		(n.ReadinessURL == "" || publishSiteContent(journal, recordFile+".ready", []byte(approved.SHA256)) == nil) {
 		return "running", true
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)

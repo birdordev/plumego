@@ -3,6 +3,9 @@ package delivery
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +13,33 @@ import (
 	"testing"
 	"time"
 )
+
+func TestProjectReleaseReadinessOnlyAllowsLoopbackWithoutRedirects(t *testing.T) {
+	for _, endpoint := range []string{"http://localhost:8090/readyz", "http://192.0.2.1:8090/readyz",
+		"http://127.0.0.1/readyz", "http://127.0.0.1:0/readyz", "https://127.0.0.1:8090/readyz",
+		"http://user@127.0.0.1:8090/readyz", "http://127.0.0.1:8090/readyz?secret=key", "http://127.0.0.1:8090/readyz#fragment"} {
+		if validProjectReadinessURL(endpoint) {
+			t.Errorf("unexpectedly valid endpoint %q", endpoint)
+		}
+	}
+	if !validProjectReadinessURL("http://[::1]:8090/readyz") || !validProjectReadinessURL("http://127.0.0.1:8090/readyz") {
+		t.Fatal("valid loopback endpoint rejected")
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, "/readyz", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	if awaitProjectReadiness(t.Context(), server.URL+"/redirect", 200*time.Millisecond) {
+		t.Fatal("redirect satisfied readiness")
+	}
+	if !awaitProjectReadiness(t.Context(), server.URL+"/readyz", time.Second) {
+		t.Fatal("healthy service failed readiness")
+	}
+}
 
 func TestLiveNativeProjectRelease(t *testing.T) {
 	if os.Getenv("CMP_TEST_DISPOSABLE_PROJECT_RELEASE") != "1" {
@@ -30,6 +60,16 @@ func TestLiveNativeProjectRelease(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := listener.Addr().String()
+	_, port, err := net.SplitHostPort(addr)
+	if closeErr := listener.Close(); err != nil || closeErr != nil {
+		t.Fatal(errors.Join(err, closeErr))
+	}
+	readinessPath := "/" + name
 	if err := os.Chmod(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -46,14 +86,20 @@ func TestLiveNativeProjectRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	profiles := map[string]string{}
-	for _, version := range []string{"v1", "v2", "unhealthy"} {
+	for _, version := range []string{"v1", "v2", "unhealthy", "broken"} {
 		folder := filepath.Join(dir, version)
 		if err := os.Mkdir(folder, 0755); err != nil {
 			t.Fatal(err)
 		}
 		path := filepath.Join(folder, "server")
-		body := []byte("#!/bin/sh\nexec /usr/bin/sleep 90\n")
+		status := "204"
 		if version == "unhealthy" {
+			status = "503"
+		}
+		body := []byte("#!/usr/bin/python3\nfrom http.server import BaseHTTPRequestHandler, HTTPServer\n" +
+			"class Handler(BaseHTTPRequestHandler):\n def do_GET(self):\n  self.send_response(" + status + " if self.path == '" + readinessPath + "' else 404)\n  self.end_headers()\n" +
+			"HTTPServer(('127.0.0.1', " + port + "), Handler).serve_forever()\n")
+		if version == "broken" {
 			body = []byte("#!/bin/sh\nexit 1\n")
 		}
 		if err := os.WriteFile(path, body, 0755); err != nil {
@@ -64,7 +110,8 @@ func TestLiveNativeProjectRelease(t *testing.T) {
 			Artifact: path, ArtifactSHA: sum(body), Work: folder, Data: data, MemoryMiB: 32, CPUMilli: 200})
 		profiles[version] = filepath.Join(dir, version+".json")
 		fixtureJSON(t, profiles[version], ProjectReleaseProfile{Name: name, Version: version, HostSHA256: host,
-			ProjectProfile: project, Systemctl: "/usr/bin/systemctl", SystemdAnalyze: "/usr/bin/systemd-analyze", Journal: journal})
+			ProjectProfile: project, Systemctl: "/usr/bin/systemctl", SystemdAnalyze: "/usr/bin/systemd-analyze", Journal: journal,
+			ReadinessURL: "http://" + addr + readinessPath})
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -72,6 +119,7 @@ func TestLiveNativeProjectRelease(t *testing.T) {
 		{"v1", "deploy", "running", "v1"},
 		{"v2", "deploy", "running", "v2"},
 		{"unhealthy", "deploy", "rolled_back", "v2"},
+		{"broken", "deploy", "rolled_back", "v2"},
 		{"v1", "rollback", "running", "v1"},
 	} {
 		intent, err := PlanProjectRelease(ctx, profiles[step.version], step.action)
@@ -91,6 +139,17 @@ func TestLiveNativeProjectRelease(t *testing.T) {
 		}
 		if raw, err := os.ReadFile(target); err != nil || !strings.Contains(string(raw), "("+step.current+")") {
 			t.Fatalf("wrong installed release after %s: %v", step.version, err)
+		}
+		if !awaitProjectReadiness(ctx, "http://"+addr+readinessPath, time.Second) {
+			t.Fatalf("active version no longer serves traffic after %s", step.version)
+		}
+		if step.version == "v2" {
+			if err := os.Remove(filepath.Join(journal, id+".json.ready")); err != nil {
+				t.Fatal(err)
+			}
+			if state, written := ExecuteProjectRelease(ctx, profiles[step.version], id, intent, false, nil); state != "" || written {
+				t.Fatalf("reconcile without a persisted readiness receipt: %q %t", state, written)
+			}
 		}
 	}
 }
