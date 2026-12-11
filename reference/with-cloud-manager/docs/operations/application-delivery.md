@@ -75,7 +75,18 @@ site-delivery native-lnmp-prepare -native-lnmp "$site_profile" -destination "$ne
 
 制品含三份服务配置、三份 systemd 单元、各服务的二进制及配置摘要清单和 `receipt.json`。配置使用回环监听和站点独占的 PHP-FPM Unix socket。Nginx 从站点目录读取应用，`/readyz` 执行该目录中的 `readyz.php`。PHP 通过 `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER` 和 `DB_PASSWORD_FILE` 找到应用数据库，制品及回执只记录密码文件路径或文件摘要。
 
-审阅回执后，将配置和摘要清单部署至 profile 中的 `config_directory`，确保服务账号可读、普通用户不可写。数据库初始化成功后，将三个单元安装到 systemd，从数据库到 PHP、Nginx 依次启动。单元启动前核对制品并检测配置语法。Nginx 访问日志和 PHP-FPM 错误日志位于各自的运行目录，生产环境需配置日志采集与轮转。开放反向代理前通过站点的就绪探针和业务读写验收。版本切换保留旧制品，数据库版本变更按数据库恢复流程单独验收。`native-lnmp-prepare` 生成可审阅制品。单元安装和启停由站点管理员执行。
+### 原生 LNMP 激活、并行运行与回退
+
+为每个版本准备独立的配置目录与网站目录。配置目录由 root 持有，服务账号可以读取。需要并行 PHP 版本时，每个 profile 固定自己的 PHP-FPM 二进制。可选 `php_ini` 包含绝对路径及 SHA-256。配置了专用 INI 时关闭系统默认 INI 扫描目录，由该 INI 加载与当前二进制匹配的扩展。不同站点使用独立的服务单元、运行账号、端口和数据目录。
+
+激活 profile 的 `candidate` 与可选 `current` 各填写 `site_profile`、`bundle`、`receipt_sha256`。首次启动省略 `current`。升级时先准备新版本的制品，在 `current` 记录当前版本。计划校验制品摘要和已安装的 systemd 单元。执行以独立审批的计划摘要为准。
+
+```sh
+site-delivery native-lnmp-release-plan -native-lnmp-release "$activation"
+site-delivery native-lnmp-release-apply -native-lnmp-release "$activation" -manifest-sha256 "$approved_release_sha"
+```
+
+激活依次启动 MySQL、PHP-FPM 与 Nginx，在同一次服务启动中验证业务 `/readyz`。新版本失败时，恢复旧单元并重新验证业务探针。显式回退时将旧版本填入 `candidate`，将当前运行版本填入 `current`。该流程需要短暂重启，保持 MySQL 二进制、数据目录、数据库账号和端口一致。MySQL 大版本变更按数据库备份恢复单独验收。Nginx 访问日志与 PHP-FPM 错误日志位于各自运行目录；在生产系统按站点配置日志采集与轮转。
 
 ## 域名与 HTTPS
 

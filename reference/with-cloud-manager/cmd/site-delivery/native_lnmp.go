@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"with-cloud-manager/app/delivery"
 )
@@ -28,4 +29,18 @@ func nativeLNMPInstallCommand(ctx context.Context, action, packages, bootstrap, 
 		}
 		return out.Encode(result)
 	}
+}
+
+func nativeLNMPReleaseCommand(ctx context.Context, action, profile, fingerprint string, out *json.Encoder) error {
+	var result delivery.NativeLNMPReleaseResult
+	var err error
+	if action == "native-lnmp-release-plan" {
+		result, err = delivery.PlanNativeLNMPRelease(ctx, profile)
+	} else {
+		result, err = delivery.ApplyNativeLNMPRelease(ctx, profile, fingerprint)
+	}
+	if result.Site != "" {
+		return errors.Join(err, out.Encode(result))
+	}
+	return err
 }

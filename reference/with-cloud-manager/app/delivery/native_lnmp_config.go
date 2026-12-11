@@ -47,6 +47,10 @@ pid-file = /run/%s/mysql.pid
 `, p.MySQLPort, p.MySQLData, mysqlRun, mysqlRun)
 	nginxStart := []string{p.Nginx.Path, "-c", config("nginx.conf")}
 	fpmStart := []string{p.PHP.Path, "-y", config("php-fpm.conf")}
+	if p.PHPINI != nil {
+		fpmStart = append([]string{"/usr/bin/env", "PHP_INI_SCAN_DIR=/dev/null"}, fpmStart...)
+		fpmStart = append(fpmStart, "-c", p.PHPINI.Path)
+	}
 	mysqlStart := []string{p.MySQL.Path, "--defaults-file=" + config("mysql.cnf")}
 	files := map[string]string{
 		"nginx.conf": nginxConfig, "php-fpm.conf": fpm, "mysql.cnf": mysql,
@@ -59,6 +63,9 @@ pid-file = /run/%s/mysql.pid
 	}
 	files[nginxRun+".sha256"] = nativeLNMPChecks(p.Nginx, config("nginx.conf"), nginxConfig)
 	files[phpRun+".sha256"] = nativeLNMPChecks(p.PHP, config("php-fpm.conf"), fpm)
+	if p.PHPINI != nil {
+		files[phpRun+".sha256"] += p.PHPINI.SHA256 + "  " + p.PHPINI.Path + "\n"
+	}
 	files[mysqlRun+".sha256"] = nativeLNMPChecks(p.MySQL, config("mysql.cnf"), mysql)
 	return files
 }

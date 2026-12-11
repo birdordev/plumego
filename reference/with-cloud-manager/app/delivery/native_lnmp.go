@@ -19,21 +19,22 @@ type NativeLNMPBinary struct {
 }
 
 type NativeLNMPProfile struct {
-	Name      string           `json:"name"`
-	Version   string           `json:"version"`
-	SiteUser  string           `json:"site_user"`
-	MySQLUser string           `json:"mysql_service_user"`
-	Config    string           `json:"config_directory"`
-	Content   string           `json:"content_directory"`
-	MySQLData string           `json:"mysql_data_directory"`
-	Password  string           `json:"database_password_file"`
-	Database  string           `json:"database"`
-	DBUser    string           `json:"database_user"`
-	WebPort   int              `json:"web_port"`
-	MySQLPort int              `json:"mysql_port"`
-	Nginx     NativeLNMPBinary `json:"nginx"`
-	PHP       NativeLNMPBinary `json:"php_fpm"`
-	MySQL     NativeLNMPBinary `json:"mysqld"`
+	Name      string            `json:"name"`
+	Version   string            `json:"version"`
+	SiteUser  string            `json:"site_user"`
+	MySQLUser string            `json:"mysql_service_user"`
+	Config    string            `json:"config_directory"`
+	Content   string            `json:"content_directory"`
+	MySQLData string            `json:"mysql_data_directory"`
+	Password  string            `json:"database_password_file"`
+	Database  string            `json:"database"`
+	DBUser    string            `json:"database_user"`
+	WebPort   int               `json:"web_port"`
+	MySQLPort int               `json:"mysql_port"`
+	Nginx     NativeLNMPBinary  `json:"nginx"`
+	PHP       NativeLNMPBinary  `json:"php_fpm"`
+	PHPINI    *NativeLNMPBinary `json:"php_ini,omitempty"`
+	MySQL     NativeLNMPBinary  `json:"mysqld"`
 }
 
 type NativeLNMPReceipt struct {
@@ -56,6 +57,9 @@ func PrepareNativeLNMP(ctx context.Context, profile, destination string) (Native
 		if !validUnitPath(bin.Path) || checkProjectArtifact(ctx, bin.Path, bin.SHA256, true) != nil {
 			return NativeLNMPReceipt{}, errors.New("native LNMP executable digest does not match")
 		}
+	}
+	if !p.verifyPHPINI(ctx) {
+		return NativeLNMPReceipt{}, errNativeLNMP
 	}
 	stage, err := os.MkdirTemp(filepath.Dir(destination), ".native-lnmp-")
 	if err != nil {
@@ -120,4 +124,9 @@ func (p NativeLNMPProfile) valid(destination string) bool {
 	info, statErr := os.Lstat(p.Password)
 	return validUnitPath(p.Password) && err == nil && resolved == p.Password && statErr == nil &&
 		info.Mode().IsRegular() && info.Mode().Perm()&0077 == 0 && disjointSnapshotLocations(destination, p.Password)
+}
+
+func (p NativeLNMPProfile) verifyPHPINI(ctx context.Context) bool {
+	return p.PHPINI == nil || validUnitPath(p.PHPINI.Path) && disjointSnapshotLocations(p.PHPINI.Path, p.MySQLData) &&
+		checkProjectArtifact(ctx, p.PHPINI.Path, p.PHPINI.SHA256, false) == nil
 }
