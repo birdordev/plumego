@@ -147,6 +147,18 @@ psql -h "$destination/socket" -d postgres -c 'select pg_is_in_recovery(), pg_get
 
 ## LNMP MySQL 与网站文件备份
 
+### MySQL 自动归档
+
+这是站点级定时归档。MySQL 使用专用数据目录和二进制日志目录，两者仅服务账号可访问。私有归档配置填写 `data_directory`、`log_directory`、`archive`、`server_uuid`、`first_log`、`mysqlbinlog` 和 `mysqlbinlog_sha256`。二进制日志索引使用默认的同名前缀，例如 `binlog.index`。为当前归档期指定已登记的第一份日志，归档目录初始为空，与 MySQL 源目录分开。
+
+```sh
+site-delivery mysql-binlog-archive -mysql-binlog-profile "$archive_profile"
+```
+
+部署 `deploy/site-delivery/systemd` 下的同名模板后，可启用 `plumego-mysql-binlog@站点.timer`。默认以 `mysql` 身份读取 `/etc/plumego/site-delivery/mysql-binlog/<站点>.json`，写入预建的私有目录 `/var/lib/plumego/mysql-binlog/<站点>`。每次最多归档 16 份已关闭日志，回执报告正在写入的日志、下一待归档位置和本次实际归档的摘要。归档校验工具使用 profile 固定的可执行文件。归档器发现连续性中断、来源变化或已有文件冲突会停止。运维侧监控服务失败与 `caught_up=false` 的持续时间。
+
+按 RPO 规划数据库日志轮转和源保留期。定时器归档由 MySQL 关闭的日志，低写入量时可由独立数据库管理员定时轮转。每个归档期最多 4,096 份日志，开始下一归档期前先验证新基线。使用自动归档目录恢复时，恢复配置也须填写对应的 `server_uuid`，并提供经验证的日志范围及摘要。 [MySQL 二进制日志文档](https://dev.mysql.com/doc/refman/8.4/en/binary-log.html)
+
 ### MySQL 按日志位置恢复
 
 对专用 MySQL 实例使用 `mysqldump --single-transaction --source-data=2` 取得带二进制日志起点的快照，在站点归档对应的连续日志。恢复终点使用业务核对过的事务边界位置。准备配置包含 `dump`、`dump_sha256`、`log_directory`、按顺序排列的 `logs`（每项含 `name` 和 `sha256`）、`stop_position`、`destination`、`mysqlbinlog` 和 `max_bytes`。转储、日志和目标父目录需保持私有权限。

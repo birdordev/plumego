@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for closed MySQL binary logs for %i
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

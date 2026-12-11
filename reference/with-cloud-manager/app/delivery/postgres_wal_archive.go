@@ -2,9 +2,6 @@ package delivery
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -32,12 +29,7 @@ type PostgresArchiveProfile struct {
 	SystemID      string `json:"system_identifier"`
 }
 
-type PostgresArchiveReceipt struct {
-	File    string `json:"file"`
-	Bytes   int64  `json:"bytes"`
-	SHA256  string `json:"sha256"`
-	Created bool   `json:"created"`
-}
+type PostgresArchiveReceipt DatabaseLogArchiveEntry
 
 type postgresArchiveIdentity struct {
 	SystemID     string `json:"system_identifier"`
@@ -85,7 +77,11 @@ func ArchivePostgresWAL(ctx context.Context, profile, name string) (PostgresArch
 	if err := bindPostgresArchive(archive, identity); err != nil {
 		return PostgresArchiveReceipt{}, err
 	}
-	return archiveWALFile(ctx, archive, name, file, info)
+	receipt, err := archiveDatabaseLogFile(ctx, archive, name, file, info, nil)
+	if errors.Is(err, errDatabaseLogArchive) {
+		return PostgresArchiveReceipt{}, errPostgresArchive
+	}
+	return PostgresArchiveReceipt(receipt), err
 }
 
 func postgresWALCompleted(source *os.Root, name string) bool {
@@ -148,41 +144,6 @@ func bindPostgresArchive(archive *os.Root, expected postgresArchiveIdentity) err
 		return errPostgresArchive
 	}
 	return nil
-}
-
-func archiveWALFile(ctx context.Context, dst *os.Root, name string, source *os.File, info os.FileInfo) (PostgresArchiveReceipt, error) {
-	temporary := ".wal-" + rand.Text()
-	file, err := dst.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return PostgresArchiveReceipt{}, err
-	}
-	defer func() { _ = dst.Remove(temporary) }()
-	hash := sha256.New()
-	read := workspaceCopyReader{ctx: ctx, source: source}
-	n, copyErr := io.Copy(io.MultiWriter(file, hash), io.LimitReader(read, info.Size()+1))
-	if err := errors.Join(copyErr, file.Sync(), file.Close()); err != nil {
-		return PostgresArchiveReceipt{}, err
-	}
-	latest, err := source.Stat()
-	if err != nil || n != info.Size() || latest.Size() != n || !latest.ModTime().Equal(info.ModTime()) || ctx.Err() != nil {
-		return PostgresArchiveReceipt{}, errPostgresArchive
-	}
-	receipt := PostgresArchiveReceipt{File: name, Bytes: n, SHA256: hex.EncodeToString(hash.Sum(nil))}
-	if err := dst.Link(temporary, name); err != nil {
-		if !errors.Is(err, os.ErrExist) {
-			return PostgresArchiveReceipt{}, err
-		}
-		existing, err := dst.Lstat(name)
-		if err != nil || !existing.Mode().IsRegular() || existing.Mode().Perm()&0077 != 0 || existing.Size() != n {
-			return PostgresArchiveReceipt{}, errPostgresArchive
-		}
-		if matches, _, err := matchWorkspaceFile(ctx, dst, name, receipt.SHA256); err != nil || !matches {
-			return PostgresArchiveReceipt{}, errPostgresArchive
-		}
-		return receipt, nil
-	}
-	receipt.Created = true
-	return receipt, syncWorkspaceFolder(dst)
 }
 
 func verifyPostgresArchiveIdentity(archive string, manifest []byte) error {

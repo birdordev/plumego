@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|postgres-pitr-prepare|postgres-wal-archive|mysql-pitr-prepare|cache-backup|cache-stage-restore|cache-aof-stage-restore|clickhouse-backup|clickhouse-stage-restore|clickhouse-shards-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|native-lnmp-prepare|project-prepare|project-release-plan|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-operation-plan|firewall-scan|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|site-recovery-point-record|site-recovery-point-verify|site-recovery-point-retire|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|postgres-pitr-prepare|postgres-wal-archive|mysql-pitr-prepare|mysql-binlog-archive|cache-backup|cache-stage-restore|cache-aof-stage-restore|clickhouse-backup|clickhouse-stage-restore|clickhouse-shards-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|native-lnmp-prepare|project-prepare|project-release-plan|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-operation-plan|firewall-scan|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|site-recovery-point-record|site-recovery-point-verify|site-recovery-point-retire|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -82,6 +82,7 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	pitr := options.String("pitr-profile", "", "private PostgreSQL point-in-time restore profile")
 	walArchive := options.String("postgres-wal-profile", "", "private PostgreSQL WAL archiving profile")
 	walFile := options.String("wal-file", "", "completed PostgreSQL WAL file name")
+	mysqlArchive := options.String("mysql-binlog-profile", "", "private MySQL binary log archiving profile")
 	mysqlPITR := options.String("mysql-pitr-profile", "", "private MySQL binary log recovery profile")
 	certificateValidity := options.Duration("minimum-cert-validity", 7*24*time.Hour, "minimum remaining HTTPS leaf certificate lifetime")
 	gateway := options.String("gateway", "", "private Caddy gateway profile")
@@ -105,6 +106,12 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 		return siteRecoveryPointCommand(ctx, args[0], *recoveryPoint, *repository, *id, *manifestSHA, out)
 	case "cache-backup", "cache-stage-restore":
 		return cacheBackupCommand(ctx, args[0], *cache, *destination, out)
+	case "mysql-binlog-archive":
+		receipt, err := delivery.ArchiveMySQLBinlogs(ctx, *mysqlArchive)
+		if err != nil {
+			return err
+		}
+		return out.Encode(receipt)
 	case "postgres-wal-archive":
 		receipt, err := delivery.ArchivePostgresWAL(ctx, *walArchive, *walFile)
 		if err != nil {

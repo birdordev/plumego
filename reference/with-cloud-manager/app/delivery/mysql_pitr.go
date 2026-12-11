@@ -17,6 +17,7 @@ import (
 
 var errMySQLPITR = errors.New("cannot prepare the MySQL binary log recovery range")
 var mysqlPITRLogName = regexp.MustCompile(`^([a-zA-Z0-9_-]{1,60})\.([0-9]{6})$`)
+var mysqlPITRLegacyAnchor = regexp.MustCompile(`^-- CHANGE MASTER TO MASTER_LOG_FILE='([^']+)', MASTER_LOG_POS=([0-9]+);$`)
 var mysqlPITRAnchor = regexp.MustCompile(`^-- CHANGE REPLICATION SOURCE TO SOURCE_LOG_FILE='([^']+)', SOURCE_LOG_POS=([0-9]+);$`)
 
 type MySQLPITRLog struct {
@@ -25,6 +26,7 @@ type MySQLPITRLog struct {
 }
 
 type MySQLPITRProfile struct {
+	ServerUUID   string         `json:"server_uuid,omitempty"`
 	Dump         string         `json:"dump"`
 	DumpSHA256   string         `json:"dump_sha256"`
 	LogDirectory string         `json:"log_directory"`
@@ -50,7 +52,7 @@ func PrepareMySQLPITR(ctx context.Context, profile string) (MySQLPITRReceipt, er
 	if err := DecodeFile(profile, &p); err != nil {
 		return MySQLPITRReceipt{}, err
 	}
-	if !p.valid() {
+	if !p.valid() || !p.validManagedArchive() {
 		return MySQLPITRReceipt{}, errMySQLPITR
 	}
 	root, lock, err := lockDeliveryDirectory(ctx, filepath.Dir(p.Destination), errMySQLPITR)
@@ -120,6 +122,20 @@ func (p MySQLPITRProfile) valid() bool {
 	return true
 }
 
+func (p MySQLPITRProfile) validManagedArchive() bool {
+	path := filepath.Join(p.LogDirectory, mysqlArchiveMarker)
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return p.ServerUUID == ""
+	}
+	var marker mysqlArchiveIdentity
+	if DecodeFile(path, &marker) != nil || !mysqlServerUUID.MatchString(p.ServerUUID) || marker.ServerUUID != p.ServerUUID {
+		return false
+	}
+	prefix, start := mysqlLogNumber(marker.FirstLog)
+	firstPrefix, first := mysqlLogNumber(p.Logs[0].Name)
+	return start > 0 && prefix == firstPrefix && first >= start
+}
+
 func (p MySQLPITRProfile) render(ctx context.Context, stage string) (receipt MySQLPITRReceipt, retErr error) {
 	work, err := os.OpenFile(filepath.Join(stage, "restore.sql"), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -156,7 +172,10 @@ func findMySQLPITRAnchor(source io.Reader) (string, int64, error) {
 	reader := bufio.NewScanner(io.LimitReader(source, 64<<10))
 	for reader.Scan() {
 		match := mysqlPITRAnchor.FindStringSubmatch(reader.Text())
-		if len(match) != 3 {
+		if match == nil {
+			match = mysqlPITRLegacyAnchor.FindStringSubmatch(reader.Text())
+		}
+		if match == nil {
 			continue
 		}
 		offset, err := strconv.ParseInt(match[2], 10, 64)

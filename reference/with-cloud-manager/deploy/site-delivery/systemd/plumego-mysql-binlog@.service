@@ -1,0 +1,16 @@
+[Unit]
+Description=Archive closed MySQL binary logs for %i
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=mysql
+UMask=0077
+ExecStart=/usr/local/bin/site-delivery mysql-binlog-archive -mysql-binlog-profile /etc/plumego/site-delivery/mysql-binlog/%i.json
+TimeoutStartSec=4min
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/plumego/mysql-binlog/%i
