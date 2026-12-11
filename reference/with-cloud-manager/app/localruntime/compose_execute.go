@@ -255,6 +255,7 @@ func labelCompose(path, version, operation string) error {
 }
 
 type composeContainer struct {
+	ID     string
 	State  string
 	Status string
 	Labels map[string]string

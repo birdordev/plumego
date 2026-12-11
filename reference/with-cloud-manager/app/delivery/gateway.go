@@ -179,6 +179,9 @@ func (g *Gateway) fingerprint(baseline string) GatewayIntent {
 	if r := g.profile.Retirement; r != nil {
 		values = append(values, "retirement-v1", r.Repository, r.RecoveryPoint, r.RecoverySHA256, r.Bundle,
 			g.retiring.SHA256, g.retiring.Target.EngineID, strconv.Itoa(g.retiring.Target.Port), r.StopSHA256, r.StopArtifactSHA256)
+		if r.ReclaimRuntime {
+			values = append(values, "reclaim-runtime")
+		}
 	}
 	artifact := sum([]byte(strings.Join(values, "\x00")))
 	return GatewayIntent{Name: g.profile.Name, Version: g.profile.Version, Lifecycle: g.profile.Lifecycle, ArtifactSHA256: artifact,

@@ -101,7 +101,7 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 	}
 	profiles.Lifecycle, profiles.Version = "retire", "v2"
 	profiles.RetireDomains, profiles.Sites = []string{domain}, []delivery.SiteBinding{}
-	profiles.Retirement = &delivery.GatewayRetirement{Bundle: bundlePath, Repository: filepath.Join(root, "snapshots"),
+	profiles.Retirement = &delivery.GatewayRetirement{ReclaimRuntime: os.Getenv("CMP_TEST_RETIRE_RECLAIM") == "1", Bundle: bundlePath, Repository: filepath.Join(root, "snapshots"),
 		RecoveryPoint: point.Point.ID, RecoverySHA256: point.SHA256, StopSHA256: planStop.Plan.SHA256, StopArtifactSHA256: planStop.Plan.ArtifactSHA256}
 	retirementFixtureJSON(t, gatewayPath, profiles)
 	retire := retirementGatewayPlan(t, ctx, gatewayPath)
@@ -141,6 +141,14 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 	}
 	if state, wrote := gatewayOperation(ctx, config, continuation, false, nil); state != "retired" || wrote {
 		t.Fatalf("retirement did not reconcile: %q %t", state, wrote)
+	}
+	if profiles.Retirement.ReclaimRuntime {
+		if containers := run("ps", "-aq", "--filter", "label="+projectLabel+"="+name); containers != "" {
+			t.Fatal("retired service containers still exist")
+		}
+		if networks := run("network", "ls", "-q", "--filter", "label="+projectLabel+"="+name); networks != "" {
+			t.Fatal("retired project network still exists")
+		}
 	}
 	run("volume", "inspect", name+"-database")
 	if _, err := delivery.VerifySiteRecoveryPoint(ctx, profiles.Retirement.Repository, point.Point.ID, point.SHA256); err != nil {

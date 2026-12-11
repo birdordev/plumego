@@ -11,6 +11,7 @@ import (
 var errGatewayRetirement = errors.New("cannot verify the site retirement or its protected recovery point")
 
 type GatewayRetirement struct {
+	ReclaimRuntime     bool   `json:"reclaim_runtime,omitempty"`
 	Bundle             string `json:"bundle"`
 	Repository         string `json:"repository"`
 	RecoveryPoint      string `json:"recovery_point"`
@@ -70,12 +71,13 @@ func (g *Gateway) lockRetirement(ctx context.Context) (*snapshotRepository, erro
 	return repo, nil
 }
 
+type gatewayRetirementStage func(context.Context, GatewayRetirementWorkload, bool, func(context.Context) error) (string, bool)
+
 func (g *Gateway) ExecuteRetirement(ctx context.Context, approved GatewayIntent, execute bool,
-	authorize func(context.Context) error,
-	observeOrStop func(context.Context, GatewayRetirementWorkload, bool, func(context.Context) error) (string, bool),
+	authorize func(context.Context) error, observeOrStop, reclaim gatewayRetirementStage,
 ) (bool, bool) {
 	r := g.profile.Retirement
-	if r == nil || observeOrStop == nil || g.fingerprint(approved.BaselineSHA256) != approved {
+	if r == nil || observeOrStop == nil || r.ReclaimRuntime && reclaim == nil || g.fingerprint(approved.BaselineSHA256) != approved {
 		return false, false
 	}
 	repo, err := g.lockRetirement(ctx)
@@ -85,24 +87,45 @@ func (g *Gateway) ExecuteRetirement(ctx context.Context, approved GatewayIntent,
 	defer repo.close()
 	workload := GatewayRetirementWorkload{Project: g.retiring.Application.Name, Version: g.retiring.Application.Version,
 		SHA256: r.StopSHA256, ArtifactSHA256: r.StopArtifactSHA256}
+	if r.ReclaimRuntime {
+		state, _ := reclaim(ctx, workload, false, nil)
+		if state != "pending" && state != "reclaimed" {
+			return false, false
+		}
+	}
 	before, _ := observeOrStop(ctx, workload, false, nil)
 	if before != "running" && before != "stopped" {
 		return false, false
 	}
-	ready, routed := g.applyRoutes(ctx, approved, execute, authorize)
-	if !ready || before == "stopped" || !execute {
-		return ready && before == "stopped", routed
+	ready, wrote := g.applyRoutes(ctx, approved, execute, authorize)
+	if !ready {
+		return false, wrote
 	}
-	gate := func(ctx context.Context) error {
-		current, _, err := g.current(ctx)
-		if err != nil || !bytes.Equal(current, g.routes) || authorize == nil {
-			return errGatewayRetirement
+	gate := func(require string) func(context.Context) error {
+		return func(ctx context.Context) error {
+			current, _, err := g.current(ctx)
+			if err != nil || !bytes.Equal(current, g.routes) || authorize == nil {
+				return errGatewayRetirement
+			}
+			if state, _ := observeOrStop(ctx, workload, false, nil); state != require {
+				return errGatewayRetirement
+			}
+			return authorize(ctx)
 		}
-		if state, _ := observeOrStop(ctx, workload, false, nil); state != "running" {
-			return errGatewayRetirement
-		}
-		return authorize(ctx)
 	}
-	state, stopped := observeOrStop(ctx, workload, true, gate)
-	return state == "stopped", routed || stopped
+	if before == "running" {
+		if !execute {
+			return false, wrote
+		}
+		state, stopped := observeOrStop(ctx, workload, true, gate("running"))
+		wrote = wrote || stopped
+		if state != "stopped" {
+			return false, wrote
+		}
+	}
+	if !r.ReclaimRuntime {
+		return true, wrote
+	}
+	state, reclaimed := reclaim(ctx, workload, execute, gate("stopped"))
+	return state == "reclaimed", wrote || reclaimed
 }

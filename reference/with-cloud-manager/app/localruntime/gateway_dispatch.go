@@ -30,9 +30,10 @@ func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, ex
 		ready, dispatched = gateway.ExecuteRetirement(ctx, approved, execute, gate,
 			func(ctx context.Context, workload delivery.GatewayRetirementWorkload, write bool, allow func(context.Context) error) (string, bool) {
 				sub := op
-				sub.Plan = OperationPlan{Kind: "compose", Target: workload.Project, Version: workload.Version, Action: "stop",
-					SHA256: workload.SHA256, ArtifactSHA256: workload.ArtifactSHA256}
+				sub.Plan = composeStopPlanForRetirement(workload)
 				return composeOperation(ctx, cfg, sub, write, allow)
+			}, func(ctx context.Context, workload delivery.GatewayRetirementWorkload, write bool, allow func(context.Context) error) (string, bool) {
+				return reclaimComposeRuntime(ctx, cfg, composeStopPlanForRetirement(workload), write, allow)
 			})
 	} else {
 		ready, dispatched = gateway.Execute(ctx, approved, execute, gate)
@@ -44,4 +45,9 @@ func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, ex
 		return "running", dispatched
 	}
 	return "", dispatched
+}
+
+func composeStopPlanForRetirement(workload delivery.GatewayRetirementWorkload) OperationPlan {
+	return OperationPlan{Kind: "compose", Action: "stop", Target: workload.Project, Version: workload.Version,
+		SHA256: workload.SHA256, ArtifactSHA256: workload.ArtifactSHA256}
 }
