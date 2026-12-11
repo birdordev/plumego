@@ -54,7 +54,18 @@ Linux 连接器可以通过 Podman 的 Docker 兼容 Unix 套接字管理 Compos
 
 ## 原生 LNMP 交付制品
 
-站点管理员先在 Linux 上安装 Nginx、PHP-FPM、PHP 的 MySQL 扩展和 MySQL Server。Ubuntu 24.04 可使用 `nginx`、`php8.3-fpm`、`php8.3-mysql`、`mysql-server-8.0`。使用专用站点 OS 账号运行 Nginx 和 PHP-FPM，为 MySQL 使用独立 OS 账号和数据目录。数据库业务账号只授予该站点需要的库权限。网站目录、配置目录、数据目录和只允许站点账号读取的密码文件分别管理。
+Ubuntu 24.04 站点可通过 `native-lnmp-package-plan` 和 `native-lnmp-package-apply` 安装固定版本。包配置的 `packages` 逐项固定 Nginx、PHP-FPM、同版本 PHP MySQL 扩展和 MySQL Server 的包版本。可同时声明不同版本的匹配 PHP 包。配置中的 `policy_rc_sha256` 固定由站点管理员预先部署的 `policy-rc.d`，该策略需要在装包期间拒绝相关系统服务自动启动或重启。计划显示 APT 实际准备执行的变更，包含包移除时拒绝执行。
+
+```sh
+site-delivery native-lnmp-package-plan -native-lnmp-packages "$packages"
+site-delivery native-lnmp-package-apply -native-lnmp-packages "$packages" -manifest-sha256 "$approved_package_plan_sha"
+```
+
+每站使用独立 OS 账号、端口、配置目录、内容目录和 MySQL 数据目录。为数据库预留尚不存在的目录，由 root 持有上级目录。把应用和管理员密码分别存入两个仅各自运行账号可读的文件。以站点管理员身份运行 `native-lnmp-db-init`，私有 bootstrap profile 包含 `site_profile`、固定 SHA-256 的 `mysql_client` 及 `admin_password_file`。初始化在不对外监听的 MySQL 上校验管理员与应用账户，在本地 Unix socket 验证通过后发布新数据库目录。应用账号的权限限定在该站点库，已有目标目录会拒绝初始化。
+
+```sh
+site-delivery native-lnmp-db-init -native-lnmp-bootstrap "$database_bootstrap"
+```
 
 私有 JSON 包含 `name`、`version`、`site_user`、`mysql_service_user`、`config_directory`、`content_directory`、`mysql_data_directory`、`database_password_file`、`database`、`database_user`、`web_port`、`mysql_port`，以及三个二进制对象 `nginx`、`php_fpm`、`mysqld`。各二进制对象提供绝对 `path` 和预先核验的 `sha256`。同主机上的站点须分配不同的运行账号、两个端口和配置、内容、数据目录。
 
@@ -64,7 +75,7 @@ site-delivery native-lnmp-prepare -native-lnmp "$site_profile" -destination "$ne
 
 制品含三份服务配置、三份 systemd 单元、各服务的二进制及配置摘要清单和 `receipt.json`。配置使用回环监听和站点独占的 PHP-FPM Unix socket。Nginx 从站点目录读取应用，`/readyz` 执行该目录中的 `readyz.php`。PHP 通过 `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER` 和 `DB_PASSWORD_FILE` 找到应用数据库，制品及回执只记录密码文件路径或文件摘要。
 
-审阅回执后，由站点管理员将配置和摘要清单部署至 profile 中的 `config_directory`，确保服务账号可读、普通用户不可写。初始化专用数据库目录并建立站点应用数据库后，将三个单元安装到 systemd，再从数据库到 PHP、Nginx 依次启动。单元启动前核对制品并检测配置语法。Nginx 访问日志和 PHP-FPM 错误日志位于各自的运行目录，生产环境需配置日志采集与轮转。开放反向代理前通过站点的就绪探针和业务读写验收。版本切换保留旧制品，数据库版本变更按数据库恢复流程单独验收。该命令的交付边界为可审阅制品，软件包安装、数据库初始化和单元启停由站点管理员执行。
+审阅回执后，将配置和摘要清单部署至 profile 中的 `config_directory`，确保服务账号可读、普通用户不可写。数据库初始化成功后，将三个单元安装到 systemd，从数据库到 PHP、Nginx 依次启动。单元启动前核对制品并检测配置语法。Nginx 访问日志和 PHP-FPM 错误日志位于各自的运行目录，生产环境需配置日志采集与轮转。开放反向代理前通过站点的就绪探针和业务读写验收。版本切换保留旧制品，数据库版本变更按数据库恢复流程单独验收。`native-lnmp-prepare` 生成可审阅制品。单元安装和启停由站点管理员执行。
 
 ## 域名与 HTTPS
 

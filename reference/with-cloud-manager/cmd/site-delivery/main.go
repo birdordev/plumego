@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|postgres-pitr-prepare|postgres-wal-archive|mysql-pitr-prepare|mysql-binlog-archive|cache-backup|cache-stage-restore|cache-aof-stage-restore|clickhouse-backup|clickhouse-chain-backup|clickhouse-chain-stage-restore|clickhouse-keeper-plan|clickhouse-keeper-restore|clickhouse-stage-restore|clickhouse-shards-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|podman-resources|podman-resource-plan|project-runtimes|native-lnmp-prepare|project-prepare|project-release-plan|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-operation-plan|firewall-scan|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|pvc-files-backup|pvc-files-restore|site-recovery-point-record|site-recovery-point-verify|site-recovery-point-retire|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|postgres-pitr-prepare|postgres-wal-archive|mysql-pitr-prepare|mysql-binlog-archive|cache-backup|cache-stage-restore|cache-aof-stage-restore|clickhouse-backup|clickhouse-chain-backup|clickhouse-chain-stage-restore|clickhouse-keeper-plan|clickhouse-keeper-restore|clickhouse-stage-restore|clickhouse-shards-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|podman-resources|podman-resource-plan|project-runtimes|native-lnmp-prepare|native-lnmp-package-plan|native-lnmp-package-apply|native-lnmp-db-init|project-prepare|project-release-plan|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-operation-plan|firewall-scan|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|pvc-files-backup|pvc-files-restore|site-recovery-point-record|site-recovery-point-verify|site-recovery-point-retire|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -66,6 +66,8 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	podmanResources := options.String("podman-resources", "", "private managed Podman resource profile")
 	resource := options.String("resource", "", "managed logical resource name")
 	container := options.String("container", "", "private managed container profile")
+	nativePackages := options.String("native-lnmp-packages", "", "private native LNMP package policy")
+	nativeDatabaseInit := options.String("native-lnmp-bootstrap", "", "private native LNMP database bootstrap profile")
 	nativeLNMP := options.String("native-lnmp", "", "private native LNMP site profile")
 	project := options.String("project", "", "private native project profile")
 	projectRelease := options.String("project-release", "", "private native project release profile")
@@ -162,6 +164,8 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 		return out.Encode(map[string]string{"engine_id": identity})
 	case "container-status", "container-plan":
 		return nativeContainerCommand(ctx, args[0], *container, *action, *id, out)
+	case "native-lnmp-package-plan", "native-lnmp-package-apply", "native-lnmp-db-init":
+		return nativeLNMPInstallCommand(ctx, args[0], *nativePackages, *nativeDatabaseInit, *manifestSHA, out)
 	case "native-lnmp-prepare":
 		receipt, err := delivery.PrepareNativeLNMP(ctx, *nativeLNMP, *destination)
 		if err != nil {

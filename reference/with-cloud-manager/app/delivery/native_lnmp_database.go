@@ -1,0 +1,237 @@
+package delivery
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/user"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+var errLNMPDatabase = errors.New("cannot initialize the new native LNMP database")
+
+type NativeLNMPDatabaseBootstrap struct {
+	Site          string           `json:"site_profile"`
+	Client        NativeLNMPBinary `json:"mysql_client"`
+	AdminPassword string           `json:"admin_password_file"`
+}
+
+type NativeLNMPDatabaseReceipt struct {
+	Site     string `json:"site"`
+	Database string `json:"database"`
+	User     string `json:"user"`
+	Data     string `json:"data_directory"`
+	MySQLSHA string `json:"mysql_sha256"`
+}
+
+func InitializeNativeLNMPDatabase(ctx context.Context, bootstrap string) (NativeLNMPDatabaseReceipt, error) {
+	var input NativeLNMPDatabaseBootstrap
+	var site NativeLNMPProfile
+	if err := DecodeFile(bootstrap, &input); err != nil {
+		return NativeLNMPDatabaseReceipt{}, err
+	}
+	if runtime.GOOS != "linux" || os.Geteuid() != 0 || DecodeFile(input.Site, &site) != nil ||
+		!validNativeLNMPDatabaseSite(site) || input.AdminPassword == site.Password ||
+		!validUnitPath(input.Client.Path) || !validUnitPath(input.AdminPassword) ||
+		!disjointSnapshotLocations(input.AdminPassword, site.MySQLData) {
+		return NativeLNMPDatabaseReceipt{}, errLNMPDatabase
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+	if checkProjectArtifact(ctx, site.MySQL.Path, site.MySQL.SHA256, true) != nil ||
+		checkProjectArtifact(ctx, input.Client.Path, input.Client.SHA256, true) != nil {
+		return NativeLNMPDatabaseReceipt{}, errLNMPDatabase
+	}
+	appPassword, err := readLNMPPassword(site.Password)
+	adminPassword, adminErr := readLNMPPassword(input.AdminPassword)
+	if err != nil || adminErr != nil || subtle.ConstantTimeCompare([]byte(appPassword), []byte(adminPassword)) == 1 {
+		return NativeLNMPDatabaseReceipt{}, errLNMPDatabase
+	}
+	account, err := user.Lookup(site.MySQLUser)
+	if err != nil {
+		return NativeLNMPDatabaseReceipt{}, errLNMPDatabase
+	}
+	uid, uidErr := strconv.Atoi(account.Uid)
+	gid, gidErr := strconv.Atoi(account.Gid)
+	if uidErr != nil || gidErr != nil || uid <= 0 || gid < 0 {
+		return NativeLNMPDatabaseReceipt{}, errLNMPDatabase
+	}
+	return site.initializeDatabase(ctx, input.Client.Path, uid, gid, appPassword, adminPassword)
+}
+
+func validNativeLNMPDatabaseSite(p NativeLNMPProfile) bool {
+	if !namePattern.MatchString(p.Name) || !nativeUser.MatchString(p.MySQLUser) || p.MySQLUser == "root" || p.MySQLUser == "nobody" ||
+		!sqlNamePattern.MatchString(p.DBUser) || p.DBUser == "root" || !sqlNamePattern.MatchString(p.Database) ||
+		!validUnitPath(p.MySQL.Path) || !validUnitPath(p.Password) || !validUnitPath(p.MySQLData) ||
+		!disjointSnapshotLocations(p.Password, p.MySQLData) {
+		return false
+	}
+	switch strings.ToLower(p.Database) {
+	case "mysql", "sys", "information_schema", "performance_schema":
+		return false
+	}
+	parent := filepath.Dir(p.MySQLData)
+	resolved, err := filepath.EvalSymlinks(parent)
+	return err == nil && resolved == parent && namePattern.MatchString(filepath.Base(p.MySQLData))
+}
+
+func readLNMPPassword(path string) (string, error) {
+	raw, err := readPrivate(path, 1024)
+	value := strings.TrimSuffix(string(raw), "\n")
+	if err != nil || len(value) < 16 || len(value) > 255 || !utf8.ValidString(value) ||
+		strings.IndexFunc(value, unicode.IsControl) != -1 {
+		return "", errLNMPDatabase
+	}
+	return value, nil
+}
+
+func (p NativeLNMPProfile) initializeDatabase(ctx context.Context, client string, uid, gid int, appPassword, adminPassword string) (NativeLNMPDatabaseReceipt, error) {
+	parentPath := filepath.Dir(p.MySQLData)
+	parent, err := os.Open(parentPath)
+	if err != nil {
+		return NativeLNMPDatabaseReceipt{}, err
+	}
+	defer func() { _ = parent.Close() }()
+	if err := waitForDeliveryLock(ctx, parent); err != nil {
+		return NativeLNMPDatabaseReceipt{}, err
+	}
+	if err := checkLNMPNewTarget(parent, p.MySQLData); err != nil {
+		return NativeLNMPDatabaseReceipt{}, err
+	}
+	stage, err := os.MkdirTemp(filepath.Dir(p.MySQLData), ".lnmp-")
+	if err != nil {
+		return NativeLNMPDatabaseReceipt{}, err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	data := filepath.Join(stage, "data")
+	if err := os.Mkdir(data, 0700); err != nil {
+		return NativeLNMPDatabaseReceipt{}, err
+	}
+	if err := errors.Join(os.Chown(stage, uid, gid), os.Chown(data, uid, gid)); err != nil {
+		return NativeLNMPDatabaseReceipt{}, err
+	}
+	server := []string{"--no-defaults", "--user=" + p.MySQLUser, "--datadir=" + data, "--mysqlx=OFF", "--skip-log-bin"}
+	init := lnmpCommand(ctx, p.MySQL.Path, append(server, "--initialize-insecure")...)
+	if err := init.Run(); err != nil {
+		return NativeLNMPDatabaseReceipt{}, errLNMPDatabase
+	}
+	if err := p.bootstrapDatabase(ctx, stage, client, server, uid, gid, appPassword, adminPassword); err != nil {
+		return NativeLNMPDatabaseReceipt{}, err
+	}
+	receipt := NativeLNMPDatabaseReceipt{Site: p.Name, Database: p.Database, User: p.DBUser, Data: p.MySQLData, MySQLSHA: p.MySQL.SHA256}
+	doc, err := json.Marshal(receipt)
+	if err != nil {
+		return receipt, err
+	}
+	if err := writeBundleFile(filepath.Join(data, ".plumego-native-lnmp.json"), doc); err != nil {
+		return receipt, err
+	}
+	if err := errors.Join(checkLNMPNewTarget(parent, p.MySQLData), ctx.Err(), syncDeliveryDirectory(data)); err != nil {
+		return receipt, err
+	}
+	if err := os.Rename(data, p.MySQLData); err != nil {
+		return receipt, err
+	}
+	return receipt, syncDeliveryDirectory(filepath.Dir(p.MySQLData))
+}
+
+func checkLNMPNewTarget(parent *os.File, path string) error {
+	before, err := parent.Stat()
+	current, currentErr := os.Lstat(parent.Name())
+	if err != nil || currentErr != nil || !current.IsDir() || current.Mode().Perm()&0022 != 0 ||
+		!os.SameFile(before, current) || !lnmpRootOwned(before) {
+		return errLNMPDatabase
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return errLNMPDatabase
+	}
+	return nil
+}
+
+func (p NativeLNMPProfile) bootstrapDatabase(ctx context.Context, stage, client string, server []string, uid, gid int,
+	appPassword, adminPassword string,
+) error {
+	socket := filepath.Join(stage, "mysql.sock")
+	if len(socket) > 100 {
+		return errLNMPDatabase
+	}
+	database := "`" + p.Database + "`"
+	app := "'" + p.DBUser + "'"
+	quote := func(secret string) string { return "'" + strings.ReplaceAll(secret, "'", "''") + "'" }
+	setup := fmt.Sprintf("SET SESSION sql_mode='NO_BACKSLASH_ESCAPES';\nCREATE DATABASE %s;\n"+
+		"ALTER USER 'root'@'localhost' IDENTIFIED BY %s;\n"+
+		"CREATE USER %s@'127.0.0.1' IDENTIFIED BY %s;\nGRANT ALL ON %s.* TO %s@'127.0.0.1';\n"+
+		"CREATE USER %s@'localhost' IDENTIFIED BY %s;\nGRANT ALL ON %s.* TO %s@'localhost';\n",
+		database, quote(adminPassword), app, quote(appPassword), database, app, app, quote(appPassword), database, app)
+	initFile := filepath.Join(stage, "setup.sql")
+	if err := os.WriteFile(initFile, []byte(setup), 0600); err != nil {
+		return err
+	}
+	if err := os.Chown(initFile, uid, gid); err != nil {
+		return err
+	}
+	appOptions, adminOptions := filepath.Join(stage, "probe-app.cnf"), filepath.Join(stage, "probe-admin.cnf")
+	if err := errors.Join(writeLNMPClientOptions(appOptions, p.DBUser, appPassword),
+		writeLNMPClientOptions(adminOptions, "root", adminPassword)); err != nil {
+		return err
+	}
+	cmd := lnmpCommand(ctx, p.MySQL.Path, append(server, "--skip-networking", "--socket="+socket,
+		"--pid-file="+filepath.Join(stage, "mysql.pid"), "--init-file="+initFile)...)
+	if err := cmd.Start(); err != nil {
+		return errLNMPDatabase
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	ticker := time.NewTicker(400 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			_ = cmd.Process.Kill()
+			<-done
+			return ctx.Err()
+		case <-done:
+			return errLNMPDatabase
+		case <-ticker.C:
+			if !p.probeDatabase(ctx, client, appOptions, socket, p.DBUser) ||
+				!p.probeDatabase(ctx, client, adminOptions, socket, "root") {
+				continue
+			}
+			if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+				_ = cmd.Process.Kill()
+			}
+			select {
+			case err := <-done:
+				return err
+			case <-ctx.Done():
+				_ = cmd.Process.Kill()
+				<-done
+				return ctx.Err()
+			}
+		}
+	}
+}
+
+func writeLNMPClientOptions(path, name, password string) error {
+	options := "[client]\nuser=" + name + "\npassword=" + strconv.Quote(password) + "\n"
+	return os.WriteFile(path, []byte(options), 0600)
+}
+
+func (p NativeLNMPProfile) probeDatabase(ctx context.Context, binary, optionFile, socket, expectedUser string) bool {
+	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	cmd := lnmpCommand(probe, binary, "--defaults-file="+optionFile, "--socket="+socket, "--protocol=SOCKET",
+		"--database="+p.Database, "--batch", "--skip-column-names", "--execute=SELECT DATABASE(), CURRENT_USER()")
+	raw, err := cmd.Output()
+	return err == nil && strings.TrimSpace(string(raw)) == p.Database+"\t"+expectedUser+"@localhost"
+}
