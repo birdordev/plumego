@@ -163,7 +163,7 @@ func selfContainedSnapshot(meta SnapshotManifest) bool {
 		return false
 	}
 	switch meta.Engine {
-	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse":
+	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse", clickHouseChainEngine:
 		return true
 	default:
 		return false

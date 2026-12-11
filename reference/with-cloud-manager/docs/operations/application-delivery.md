@@ -253,6 +253,29 @@ site-delivery clickhouse-shards-stage-restore -clickhouse-shards "$shards_profil
 
 命令核对全部清单、快照完成时间、表或库、镜像和制品哈希，任一分片失败时不会公开部分结果。成功后使用 `restore-receipt.json` 对照 `shard-NN/backup.zip` 逐分片加载到独立空目标，验证数据、分区及跨分片合计，再安排切流。窗口校验用于约束制品集合，跨分片业务一致性依赖备份期间的停写。该入口支持全量快照，增量链和 Keeper 拓扑另行恢复。
 
+### ClickHouse 增量链
+
+`clickhouse-chain-backup` 使用同一份 ClickHouse 源配置。第一次用新的 `backup_id` 建全量。随后指定新的 `backup_id`、上次链制品的 `base_id` 和 `base_manifest_sha256`。制品在备份前会核对上次链的全部片段，将所需基准备份临时放到 ClickHouse 容器内，再由 ClickHouse 执行带 `base_backup` 的原生备份。容器内的 `backup_path` 应已添加到允许目录并由 ClickHouse 运行账号写入。每条链最多 12 个片段，链制品自包含，保留末端制品即可独立暂存整条链。
+
+```sh
+site-delivery clickhouse-chain-backup -clickhouse "$source_profile"
+site-delivery clickhouse-chain-stage-restore -clickhouse "$restore_profile" -destination "$new_directory" -manifest-sha256 "$manifest_sha"
+```
+
+在隔离的同镜像实例中，按回执 `chain.native_root` 创建专用目录，将所有 ZIP 放入该目录并授予 ClickHouse 读取权限。依赖引用使用固定的容器内路径。对最后一个 ZIP 执行原生 `RESTORE`，随后核验分区、行数和业务查询。发布新链需要仓库同时容纳上一链和新制品。 [ClickHouse 原生备份语法](https://presentations.clickhouse.com/2022-meetup60/new_features/)
+
+### 从存活副本重建 Keeper 元数据
+
+在隔离环境启动新的 Keeper 集群，将保留本地数据的 ClickHouse 副本指向新集群，确认复制表进入只读。配置填写 `name`、`database`、`table`、`replicas`。每个副本提供容器和镜像身份、`keeper_path`、`keeper_name`、`replica`、`minimum_rows`，可选 `client_config`。分片由 Keeper 路径区分。停止业务写入后运行计划并核对回执。
+
+```sh
+site-delivery clickhouse-keeper-plan -clickhouse-keeper "$topology"
+site-delivery clickhouse-keeper-restore -clickhouse-keeper "$topology" -manifest-sha256 "$approved_plan_sha"
+```
+
+执行只对匹配基线的只读副本运行 `SYSTEM RESTORE REPLICA`。回执要求复制队列排空、副本成员与配置齐全、同分片副本的行数和校验一致。该流程从存活的复制表本地数据重建其 Keeper 元数据。Keeper 集群部署、ACL 和其他应用协调数据的恢复由站点另行完成。 [ClickHouse 复制表系统命令](https://clickhouse.com/docs/sql-reference/statements/system#restore-replica)
+
+
 ## 站外仓库和每日备份
 
 `snapshot-upload` 与 `snapshot-fetch` 处理流式网站、MySQL、PostgreSQL、ClickHouse、Redis 和 Valkey 制品。准备仅执行账号可读的 rclone 配置，配置一个 `crypt` remote 及其对应的 S3、SFTP 或 WebDAV 后端。生产环境应校验 HTTPS 证书或固定 SFTP 主机公钥。传输 profile 填写 `repository`、`backup_id`、`rclone`、`config`、`remote`、`backend` 和项目独占的 `prefix`。上传先写加密载荷并回读核对，再发布清单。取回时指定成功回执中的 `manifest_sha256`，校验清单和载荷后再提交本地快照。
