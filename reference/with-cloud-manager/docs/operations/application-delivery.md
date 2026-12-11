@@ -115,6 +115,14 @@ site-delivery postgres-stream-restore-plan -database "$recovery_profile" -id "$o
 
 ### PostgreSQL 隔离时间点恢复
 
+#### 持续归档 WAL
+
+用与服务同版本的 `pg_controldata` 取得数据库系统标识。为每个数据库集群准备全新的私有归档目录，写入私有 `archive.json`，字段为 `data_directory`、`archive`、`pg_controldata` 和字符串 `system_identifier`。由 PostgreSQL 运行账号执行归档命令。启用 `archive_mode`，将 `archive_command` 设置为 `/usr/local/bin/site-delivery postgres-wal-archive -postgres-wal-profile /var/lib/plumego/archive.json -wal-file %f`。
+
+命令读取 PostgreSQL 已标记完成的 WAL 文件，通过文件同步和原子发布写入归档。相同内容重试返回成功，同名不同内容会被拒绝。归档目录首次使用时绑定系统标识和 WAL 段大小。使用托管归档生成恢复目标时，PostgreSQL 17 及更新版本的备份清单须与归档属于同一系统。用 `pg_stat_archiver` 观察归档进度和失败，按业务 RPO 设置归档时限及异地复制。参见 [PostgreSQL 持续归档](https://www.postgresql.org/docs/17/continuous-archiving.html)。
+
+#### 准备隔离恢复目录
+
 使用同主版本的 `pg_basebackup` 生成 plain 格式物理备份，例如启用流式 WAL 和 SHA-256 清单。保留同一集群在备份结束后覆盖目标时刻的 WAL。将物理备份和归档置于独立私有目录，恢复完成前保持归档可读且内容固定。
 
 ```json

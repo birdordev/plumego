@@ -138,6 +138,9 @@ func (p PostgresPITRProfile) verify(ctx context.Context, data string) error {
 	if err != nil || sum(raw) != p.ManifestSHA {
 		return errPostgresPITR
 	}
+	if err := verifyPostgresArchiveIdentity(p.WALArchive, raw); err != nil {
+		return err
+	}
 	cmd := exec.CommandContext(ctx, p.VerifyBackup, "--exit-on-error", data)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C"}
 	if err := cmd.Run(); err != nil {
