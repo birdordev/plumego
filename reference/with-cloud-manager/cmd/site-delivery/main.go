@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|postgres-pitr-prepare|mysql-pitr-prepare|cache-backup|cache-stage-restore|clickhouse-backup|clickhouse-stage-restore|clickhouse-shards-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|native-lnmp-prepare|project-prepare|project-release-plan|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-scan|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|site-recovery-point-record|site-recovery-point-verify|site-recovery-point-retire|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|postgres-pitr-prepare|mysql-pitr-prepare|cache-backup|cache-stage-restore|cache-aof-stage-restore|clickhouse-backup|clickhouse-stage-restore|clickhouse-shards-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|project-runtimes|native-lnmp-prepare|project-prepare|project-release-plan|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-scan|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|site-recovery-point-record|site-recovery-point-verify|site-recovery-point-retire|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -49,6 +49,7 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	recoveryPoint := options.String("site-recovery-profile", "", "private site recovery point profile")
 	destination := options.String("destination", "", "new restore directory")
 	cache := options.String("cache", "", "private Redis or Valkey backup profile")
+	cacheAOF := options.String("cache-aof", "", "private Redis or Valkey AOF recovery profile")
 	clickhouse := options.String("clickhouse", "", "private ClickHouse backup profile")
 	clickhouseShards := options.String("clickhouse-shards", "", "private ClickHouse shard recovery profile")
 	workspace := options.String("workspace", "", "private file workspace profile")
@@ -101,6 +102,12 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 		return siteRecoveryPointCommand(ctx, args[0], *recoveryPoint, *repository, *id, *manifestSHA, out)
 	case "cache-backup", "cache-stage-restore":
 		return cacheBackupCommand(ctx, args[0], *cache, *destination, out)
+	case "cache-aof-stage-restore":
+		receipt, err := delivery.StageCacheAOFRestore(ctx, *cacheAOF, *destination)
+		if err != nil {
+			return err
+		}
+		return out.Encode(receipt)
 	case "clickhouse-backup", "clickhouse-stage-restore":
 		return clickHouseBackupCommand(ctx, args[0], *clickhouse, *destination, out)
 	case "clickhouse-shards-stage-restore":
