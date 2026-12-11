@@ -1,0 +1,4 @@
+{
+  "firewall.scan_detected": "Firewall scan detected",
+  "firewall.scan_cleared": "No scan detected in the latest complete window"
+}

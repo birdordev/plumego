@@ -15,6 +15,7 @@ const trafficAlertSources: Readonly<Partial<Record<string, string>>> = {
 
 const projectAlertRules = {
   website_traffic_threshold: translate('traffic.threshold_alert'),
+  firewall_scan_detected: translate('firewall.scan_detected'),
   operation_review: translate('ui.operation_pending_review'),
   operation_delayed: translate('ui.operation_timed_out'),
   operation_queue_recovery: translate('ui.leases_to_take_over_backlog'),
@@ -79,6 +80,7 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
     if (reason === 'aligned') return translate('traffic.rule_recovered')
     if (reason === 'monitoring_ended') return translate('traffic.rule_ended')
   }
+  if (rule === 'firewall_scan_detected' && reason === 'aligned') return translate('firewall.scan_cleared')
   if (isContainerAlertRule(rule)) {
     if (reason === 'aligned') return translate('container_monitor.alert_aligned')
     if (reason === 'monitoring_ended') return translate('container_monitor.alert_ended')

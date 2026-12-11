@@ -38,6 +38,7 @@ func Register(app *core.App, store Store) error {
 		registerContainerLogs(app, store),
 		registerWebsiteTrafficRoutes(app, store),
 		registerWebsiteTrafficRules(app, store),
+		app.Put(firewallScanRoute, handler(store, app.Logger(), http.StatusOK, publishFirewallScan)),
 		registerWorkspaceReads(app, store),
 		registerWorkspaceEdits(app, store),
 		registerWorkspaceRecycle(app, store),
@@ -154,6 +155,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	containerLogHints(hints, operation)
 	websiteTrafficHints(hints, operation)
 	websiteTrafficRuleHints(hints, operation)
+	firewallScanHints(hints, operation)
 	workspaceReadHints(hints, operation)
 	workspaceEditHints(hints, operation)
 	workspaceRecycleHints(hints, operation)

@@ -1,0 +1,4 @@
+{
+  "firewall.scan_detected": "防火墙发现扫描信号",
+  "firewall.scan_cleared": "最新完整窗口未发现扫描信号"
+}
