@@ -24,6 +24,17 @@ import (
 
 func TestAcceptanceWorkspaceCopy(t *testing.T) {
 	t.Parallel()
+	testAcceptanceWorkspaceTransfer(t, "copy")
+}
+
+func TestAcceptanceWorkspaceMove(t *testing.T) {
+	t.Parallel()
+	testAcceptanceWorkspaceTransfer(t, "move")
+}
+
+func testAcceptanceWorkspaceTransfer(t *testing.T, action string) {
+	t.Helper()
+	moving := action == "move"
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -55,11 +66,18 @@ func TestAcceptanceWorkspaceCopy(t *testing.T) {
 	}
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
 	fixture := prepareWorkspaceEditFixture(t, tokens["agent"])
-	enableWorkspaceFixture(t, fixture.config, "allow_copy")
+	enableWorkspaceFixture(t, fixture.config, "allow_"+action)
 	dir := filepath.Dir(fixture.file)
 	conflict := filepath.Join(dir, "existing.html")
 	if err := os.WriteFile(conflict, []byte("original destination"), 0600); err != nil {
 		t.Fatal(err)
+	}
+	conflictedSource := "html/index.html"
+	if moving {
+		conflictedSource = "html/conflicted.html"
+		if err := os.WriteFile(filepath.Join(dir, "conflicted.html"), []byte(editBefore), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	watchWorkspaceEditFixture(t, server, fixture.config)
 	var catalog struct {
@@ -67,13 +85,13 @@ func TestAcceptanceWorkspaceCopy(t *testing.T) {
 	}
 	for until := time.Now().Add(6 * time.Second); time.Now().Before(until); {
 		send("GET", editWorkspace, "admin", "", 200, &catalog)
-		if len(catalog.Items) == 1 && catalog.Items[0].Copy {
+		if len(catalog.Items) == 1 && (moving && catalog.Items[0].Move || !moving && catalog.Items[0].Copy) {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if len(catalog.Items) != 1 || !catalog.Items[0].Copy {
-		t.Fatal("copy capability unavailable")
+	if len(catalog.Items) != 1 || (moving && !catalog.Items[0].Move || !moving && !catalog.Items[0].Copy) {
+		t.Fatalf("%s capability unavailable", action)
 	}
 	site := catalog.Items[0]
 	firstID, conflictID := "93af282a-bfa4-4043-91ea-6844e876a6c0", "93af282a-bfa4-4043-91ea-6844e876a6c1"
@@ -97,9 +115,9 @@ func TestAcceptanceWorkspaceCopy(t *testing.T) {
 	}
 	batch := localruntime.WorkspaceCopyBatch{Workspace: site.Name, Generation: site.Generation, Items: []localruntime.WorkspaceCopyItem{
 		{ID: firstID, Source: "html/index.html", Target: "html/copy.html", SHA256: content},
-		{ID: conflictID, Source: "html/index.html", Target: "html/existing.html", SHA256: content},
+		{ID: conflictID, Source: conflictedSource, Target: "html/existing.html", SHA256: content},
 	}}
-	post := editWorkspace + "/copy"
+	post := editWorkspace + "/" + action
 	operationPath := editConnector + "/operations/"
 	var result localruntime.OperationPage
 	send("POST", post, "viewer", workspaceJSON(t, batch), 403, nil)
@@ -118,7 +136,11 @@ func TestAcceptanceWorkspaceCopy(t *testing.T) {
 		send("PUT", path, "admin", body, 403, nil)
 		send("PUT", path, "reviewer", body, 200, nil)
 	}
-	for i, want := range []string{"copied", "precondition_failed"} {
+	completed := "copied"
+	if moving {
+		completed = "moved"
+	}
+	for i, want := range []string{completed, "precondition_failed"} {
 		var read localruntime.Operation
 		for until := time.Now().Add(30 * time.Second); time.Now().Before(until); {
 			send("GET", operationPath+batch.Items[i].ID, "admin", "", 200, &read)
@@ -131,7 +153,12 @@ func TestAcceptanceWorkspaceCopy(t *testing.T) {
 			t.Fatalf("missing %s receipt: %+v", want, read)
 		}
 	}
-	for path, want := range map[string]string{fixture.file: editBefore, destination: editBefore, conflict: "original destination"} {
+	if moving {
+		if _, err := os.Lstat(fixture.file); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("moved source is still present: %v", err)
+		}
+	}
+	for path, want := range map[string]string{filepath.Join(dir, filepath.Base(conflictedSource)): editBefore, destination: editBefore, conflict: "original destination"} {
 		if raw, err := os.ReadFile(path); err != nil || string(raw) != want {
 			t.Fatalf("unexpected copy result at %s: %q %v", filepath.Base(path), raw, err)
 		}

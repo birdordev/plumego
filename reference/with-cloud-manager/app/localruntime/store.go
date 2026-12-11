@@ -53,7 +53,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, WorkspaceUploadsMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, WorkspaceCopyMigration)
+	if err := dbschema.Apply(ctx, db, WorkspaceCopyMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, WorkspaceMoveMigration)
 }
 
 func MigrateContainerAlerts(ctx context.Context, db *sql.DB) error {

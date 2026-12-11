@@ -102,7 +102,7 @@ func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, w
 			_ = reader.Close()
 			continue
 		}
-		source := WorkspaceSource{Name: item.Name, Generation: generation, Recycle: item.AllowRecycle, Copy: item.AllowCopy}
+		source := WorkspaceSource{Name: item.Name, Generation: generation, Recycle: item.AllowRecycle, Copy: item.AllowCopy, Move: item.AllowMove}
 		if item.EditKeyFile != "" {
 			if key, err := loadWorkspaceEditKey(item.EditKeyFile); err == nil {
 				source.WritePublicKey = key.PublicKey().Bytes()
@@ -135,7 +135,7 @@ func executeWorkspaceRead(ctx context.Context, mount openedWorkspace, work Works
 		}
 		result.Range = &part
 	case "digest":
-		if !mount.source.Recycle && !mount.source.Copy {
+		if !mount.source.Recycle && !mount.source.Copy && !mount.source.Move {
 			return nil, errObservation
 		}
 		digest, err := mount.reader.FileDigest(ctx, work.Path)

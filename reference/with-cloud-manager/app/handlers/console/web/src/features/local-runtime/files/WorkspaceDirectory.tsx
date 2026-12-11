@@ -59,7 +59,7 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
   const result = useResourceRead(target, load)
   const [selected, setSelected] = useState<string[]>([])
   const [action, setAction] = useState<WorkspaceFileBatchAction>()
-  const selectable = site.recycle || site.copy
+  const selectable = site.recycle || site.copy || site.move
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { items, next: cursor } = result.data
@@ -84,6 +84,10 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
     {site.copy && !action && selected.length ? <button type="button" onClick={() => setAction('copy')}>
       {translate('workspace_files.copy_selected', selected.length)}
     </button> : null}
+    {site.move && !action && selected.length ? <>
+      <button type="button" onClick={() => setAction('move')}>{translate('workspace_files.move_selected', selected.length)}</button>
+      <button type="button" onClick={() => setAction('rename')}>{translate('workspace_files.rename_selected', selected.length)}</button>
+    </> : null}
     {site.recycle && !action && selected.length ? <button type="button" onClick={() => setAction('trash')}>
       {translate('workspace_files.recycle_selected', selected.length)}
     </button> : null}

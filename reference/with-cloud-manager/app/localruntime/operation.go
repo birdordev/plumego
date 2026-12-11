@@ -84,8 +84,9 @@ func (p OperationPlan) valid() bool {
 	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
 		return false
 	}
-	if p.Kind == workspaceCopyKind {
-		return p.Action == "copy" && p.Source != p.Resource && delivery.ValidWorkspacePath(p.Source) &&
+	if p.Kind == workspaceCopyKind || p.Kind == workspaceMoveKind {
+		actionMatches := p.Kind == workspaceCopyKind && p.Action == "copy" || p.Kind == workspaceMoveKind && p.Action == "move"
+		return actionMatches && p.Source != p.Resource && delivery.ValidWorkspacePath(p.Source) &&
 			delivery.ValidWorkspacePath(p.Resource) && validSHA(p.Generation) && validSHA(p.ArtifactSHA256) &&
 			p.Size == 0 && p.Origin == "" && p.Version == "" && p.BaselineSHA256 == "" && p.SHA256 == p.copyFingerprint()
 	}
@@ -158,7 +159,7 @@ func (p OperationPlan) valid() bool {
 }
 
 func (p OperationPlan) workspaceWrite() bool {
-	return p.Kind == workspaceEditKind || p.Kind == workspaceRecycleKind || p.Kind == workspaceUploadKind || p.Kind == workspaceCopyKind
+	return p.Kind == workspaceEditKind || p.Kind == workspaceRecycleKind || p.Kind == workspaceUploadKind || p.Kind == workspaceCopyKind || p.Kind == workspaceMoveKind
 }
 
 func validSHA(value string) bool {
@@ -175,6 +176,9 @@ func (p OperationPlan) matchesState(state string) bool {
 	}
 	if p.Kind == workspaceCopyKind {
 		return state == "copied"
+	}
+	if p.Kind == workspaceMoveKind {
+		return state == "moved"
 	}
 	if p.Kind == workspaceUploadKind {
 		return state == "uploaded"

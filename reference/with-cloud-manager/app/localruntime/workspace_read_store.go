@@ -29,11 +29,11 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 		if _, err := readConnector(ctx, tx, scope, connector); err != nil {
 			return err
 		}
-		var raw, rawKeys, rawRecycle, rawUpload, rawCopy []byte
-		err := tx.QueryRowContext(ctx, `SELECT w.sources,w.write_keys,w.recycle_sources,w.upload_sources,w.copy_sources FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
+		var raw, rawKeys, rawRecycle, rawUpload, rawCopy, rawMove []byte
+		err := tx.QueryRowContext(ctx, `SELECT w.sources,w.write_keys,w.recycle_sources,w.upload_sources,w.copy_sources,w.move_sources FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
 			USING (tenant_id,project_id,connector_id) WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3)
 			AND w.observed_at>statement_timestamp()-interval '90 seconds' AND c.revoked_at IS NULL`,
-			scope.Tenant, scope.Project, connector).Scan(&raw, &rawKeys, &rawRecycle, &rawUpload, &rawCopy)
+			scope.Tenant, scope.Project, connector).Scan(&raw, &rawKeys, &rawRecycle, &rawUpload, &rawCopy, &rawMove)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -60,9 +60,13 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 		if err := json.Unmarshal(rawCopy, &copies); err != nil {
 			return err
 		}
+		var moves map[string]bool
+		if err := json.Unmarshal(rawMove, &moves); err != nil {
+			return err
+		}
 		for name, generation := range sources {
 			result.Items = append(result.Items, WorkspaceSource{Name: name, Generation: generation,
-				WritePublicKey: keys[name], Recycle: recycle[name], Upload: upload[name], Copy: copies[name]})
+				WritePublicKey: keys[name], Recycle: recycle[name], Upload: upload[name], Copy: copies[name], Move: moves[name]})
 		}
 		slices.SortFunc(result.Items, func(a, b WorkspaceSource) int { return strings.Compare(a.Name, b.Name) })
 		return nil

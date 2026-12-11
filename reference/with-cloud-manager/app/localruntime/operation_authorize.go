@@ -118,7 +118,7 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 			return Operation{}, err
 		}
 	}
-	if op.Plan.Kind == workspaceCopyKind {
+	if op.Plan.Kind == workspaceCopyKind || op.Plan.Kind == workspaceMoveKind {
 		if err := checkWorkspaceCopyReady(ctx, tx, scope, id, op.Plan); err != nil {
 			return Operation{}, err
 		}

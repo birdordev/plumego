@@ -146,7 +146,7 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 				return err
 			}
 		}
-		if status == operationApproved && current.Plan.Kind == workspaceCopyKind {
+		if status == operationApproved && (current.Plan.Kind == workspaceCopyKind || current.Plan.Kind == workspaceMoveKind) {
 			if err := checkWorkspaceCopyReady(ctx, tx, scope, id, current.Plan); err != nil {
 				return err
 			}
