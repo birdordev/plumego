@@ -19,14 +19,15 @@ import (
 )
 
 type GatewayProfile struct {
-	Name          string        `json:"name"`
-	Version       string        `json:"version"`
-	AdminSocket   string        `json:"admin_socket"`
-	TLSPort       int           `json:"tls_port"`
-	RootCA        string        `json:"root_ca,omitempty"`
-	Sites         []SiteBinding `json:"sites"`
-	Lifecycle     string        `json:"lifecycle,omitempty"`
-	RetireDomains []string      `json:"retire_domains,omitempty"`
+	Name          string             `json:"name"`
+	Version       string             `json:"version"`
+	AdminSocket   string             `json:"admin_socket"`
+	TLSPort       int                `json:"tls_port"`
+	RootCA        string             `json:"root_ca,omitempty"`
+	Sites         []SiteBinding      `json:"sites"`
+	Lifecycle     string             `json:"lifecycle,omitempty"`
+	RetireDomains []string           `json:"retire_domains,omitempty"`
+	Retirement    *GatewayRetirement `json:"retirement,omitempty"`
 }
 
 type SiteBinding struct {
@@ -44,13 +45,14 @@ type GatewayIntent struct {
 }
 
 type Gateway struct {
-	profile GatewayProfile
-	socket  os.FileInfo
-	routes  []byte
-	sites   []gatewaySite
-	client  *http.Client
-	ca      *x509.CertPool
-	caHash  string
+	profile  GatewayProfile
+	socket   os.FileInfo
+	routes   []byte
+	sites    []gatewaySite
+	client   *http.Client
+	ca       *x509.CertPool
+	caHash   string
+	retiring ComposeBundle
 }
 
 type gatewaySite struct {
@@ -136,6 +138,12 @@ func LoadGateway(path string) (*Gateway, error) {
 			Handle: []map[string]any{{"handler": "reverse_proxy", "upstreams": []map[string]string{{"dial": "127.0.0.1:" + strconv.Itoa(bundle.Target.Port)}}}},
 		})
 	}
+	if p.Retirement != nil {
+		g.retiring, err = g.loadRetirement()
+		if err != nil {
+			return nil, err
+		}
+	}
 	data, err := json.Marshal(routes)
 	if err != nil {
 		return nil, err
@@ -168,23 +176,41 @@ func (g *Gateway) fingerprint(baseline string) GatewayIntent {
 	if g.profile.Lifecycle != "" {
 		values = append(values, g.profile.Lifecycle, strings.Join(g.profile.RetireDomains, ","))
 	}
+	if r := g.profile.Retirement; r != nil {
+		values = append(values, "retirement-v1", r.Repository, r.RecoveryPoint, r.RecoverySHA256, r.Bundle,
+			g.retiring.SHA256, g.retiring.Target.EngineID, strconv.Itoa(g.retiring.Target.Port), r.StopSHA256, r.StopArtifactSHA256)
+	}
 	artifact := sum([]byte(strings.Join(values, "\x00")))
 	return GatewayIntent{Name: g.profile.Name, Version: g.profile.Version, Lifecycle: g.profile.Lifecycle, ArtifactSHA256: artifact,
 		BaselineSHA256: baseline, SHA256: sum([]byte("site-gateway\x00" + artifact + "\x00" + baseline))}
 }
 
 func (g *Gateway) Plan(ctx context.Context) (GatewayIntent, error) {
+	if g.profile.Retirement != nil {
+		repo, err := g.lockRetirement(ctx)
+		if err != nil {
+			return GatewayIntent{}, err
+		}
+		defer repo.close()
+	}
 	current, etag, err := g.current(ctx)
 	if err != nil {
 		return GatewayIntent{}, err
 	}
-	if !g.allowsLifecycle(current) {
+	if !g.allowsLifecycle(current) && (g.profile.Retirement == nil || !bytes.Equal(current, g.routes)) {
 		return GatewayIntent{}, errors.New("gateway lifecycle request would change an unrelated route")
 	}
 	return g.fingerprint(sum([]byte(etag))), nil
 }
 
 func (g *Gateway) Execute(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error) (bool, bool) {
+	if g.profile.Retirement != nil {
+		return false, false
+	}
+	return g.applyRoutes(ctx, approved, execute, authorize)
+}
+
+func (g *Gateway) applyRoutes(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error) (bool, bool) {
 	if g.fingerprint(approved.BaselineSHA256) != approved {
 		return false, false
 	}

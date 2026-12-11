@@ -7,6 +7,9 @@ import (
 )
 
 func (p GatewayProfile) validLifecycle() bool {
+	if p.Retirement != nil && (p.Lifecycle != "retire" || !p.Retirement.valid()) {
+		return false
+	}
 	switch p.Lifecycle {
 	case "", "adopt":
 		return len(p.RetireDomains) == 0 && (p.Lifecycle == "" || len(p.Sites) > 0)
@@ -55,6 +58,9 @@ func (g *Gateway) allowsLifecycle(current []byte) bool {
 		}
 		if retire[host] {
 			if _, kept := wanted[host]; kept {
+				return false
+			}
+			if g.profile.Retirement != nil && !g.retirementRouteMatches(route) {
 				return false
 			}
 			delete(retire, host)

@@ -78,15 +78,19 @@ func readRecoveryPoint(root *os.Root, name, id string) (SiteRecoveryReceipt, err
 }
 
 func VerifySiteRecoveryPoint(ctx context.Context, repository, id, fingerprint string) (SiteRecoveryReceipt, error) {
-	if !namePattern.MatchString(id) || !hexDigestPattern.MatchString(fingerprint) {
-		return SiteRecoveryReceipt{}, errSiteRecoveryPoint
-	}
 	repo, err := openRecoveryRepository(ctx, repository)
 	if err != nil {
 		return SiteRecoveryReceipt{}, err
 	}
 	defer repo.close()
-	root, err := repo.recoveryPointRoot(false)
+	return repo.verifyRecoveryPoint(ctx, id, fingerprint)
+}
+
+func (r *snapshotRepository) verifyRecoveryPoint(ctx context.Context, id, fingerprint string) (SiteRecoveryReceipt, error) {
+	if !namePattern.MatchString(id) || !hexDigestPattern.MatchString(fingerprint) {
+		return SiteRecoveryReceipt{}, errSiteRecoveryPoint
+	}
+	root, err := r.recoveryPointRoot(false)
 	if err != nil {
 		return SiteRecoveryReceipt{}, err
 	}
@@ -96,7 +100,7 @@ func VerifySiteRecoveryPoint(ctx context.Context, repository, id, fingerprint st
 		return SiteRecoveryReceipt{}, errSiteRecoveryPoint
 	}
 	for _, expected := range []RecoveryArtifact{receipt.Point.Files, receipt.Point.Database} {
-		current, err := repo.verifiedRecoveryArtifact(ctx, expected.Manifest.ID)
+		current, err := r.verifiedRecoveryArtifact(ctx, expected.Manifest.ID)
 		if err != nil || current.ManifestSHA256 != expected.ManifestSHA256 ||
 			current.Manifest.SHA256 != expected.Manifest.SHA256 {
 			return SiteRecoveryReceipt{}, errSiteRecoveryPoint

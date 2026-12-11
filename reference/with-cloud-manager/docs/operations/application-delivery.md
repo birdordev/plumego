@@ -85,6 +85,14 @@ go run ./cmd/site-delivery gateway-plan -gateway "$gateway" -id "$operation"
 
 退役时新建网关版本，设置 `"lifecycle": "retire"` 和 `retire_domains`，并在 `sites` 中列出继续服务的路由。计划检查退役域名确实存在，且其他路由配置逐条保持一致。两种操作均通过 `gateway-plan` 提交审批；退役回执记录域名入口撤销，应用数据和备份仍可用于恢复。
 
+### 按恢复点保护规则退役 Compose 站点
+
+先暂停业务写入并验证[联合恢复点](#站点联合恢复点)，再执行 `site-delivery compose-plan -bundle "$bundle" -action stop -id "$operation"`，保存计划的 `sha256` 和 `artifact_sha256`。为网关退役配置增加 `retirement`，填入 `bundle`、`repository`、`recovery_point`、`recovery_sha256`、`stop_sha256` 和 `stop_artifact_sha256`。`bundle` 指向该站点的组装制品，须与联合恢复点的应用版本、端口和引擎一致。把网关和 Compose profile 分别登记到连接器的 `gateway_profiles` 与 `compose_profiles`。
+
+通过 `gateway-plan` 提交统一审批。执行时，连接器核验恢复点和两份备份，持有备份仓库锁，按现有 Caddy 路由代次摘流量，再核对路由和有效租约，最后停止绑定的 Compose 项目。运行中的项目须匹配审批的完整配置。只有路由已摘除且项目已停止时才返回退役回执。已撤销入口但停应用前丢失租约时，先独立核对，再按当前网关基线生成新审批继续，原操作的只读对账不会调用停机。
+
+该操作保留数据库卷和受保护的联合恢复点。确认退役数据的保留期限和恢复验收后，单独审批 Compose 卷回收。解除联合恢复点保护也使用独立的仓库退役操作。
+
 ## PostgreSQL 应用备份和恢复
 
 `web-postgres` 可从指定 Docker 引擎及 Compose 项目备份逻辑数据。站点数据库配置包含 `name`、`version`、`bundle`、`docker_binary`、`backup_root` 和 `backup_id`。备份目录使用私有 POSIX 权限。每次备份使用新的 ID，SQL 文件独立于应用和数据库容器，元数据记录大小与 SHA-256。备份包含业务数据，站点负责复制到加密的站外存储、保留周期和恢复演练。

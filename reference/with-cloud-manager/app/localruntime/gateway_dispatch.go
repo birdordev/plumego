@@ -21,10 +21,22 @@ func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, ex
 	if lifecycle == "apply" {
 		lifecycle = ""
 	}
-	ready, dispatched := gateway.Execute(ctx, delivery.GatewayIntent{
+	approved := delivery.GatewayIntent{
 		Name: op.Plan.Target, Version: op.Plan.Version, Lifecycle: lifecycle, ArtifactSHA256: op.Plan.ArtifactSHA256,
 		BaselineSHA256: op.Plan.BaselineSHA256, SHA256: op.Plan.SHA256,
-	}, execute, gate)
+	}
+	var ready, dispatched bool
+	if gateway.HasManagedRetirement() {
+		ready, dispatched = gateway.ExecuteRetirement(ctx, approved, execute, gate,
+			func(ctx context.Context, workload delivery.GatewayRetirementWorkload, write bool, allow func(context.Context) error) (string, bool) {
+				sub := op
+				sub.Plan = OperationPlan{Kind: "compose", Target: workload.Project, Version: workload.Version, Action: "stop",
+					SHA256: workload.SHA256, ArtifactSHA256: workload.ArtifactSHA256}
+				return composeOperation(ctx, cfg, sub, write, allow)
+			})
+	} else {
+		ready, dispatched = gateway.Execute(ctx, approved, execute, gate)
+	}
 	if ready {
 		if lifecycle == "retire" {
 			return "retired", dispatched
