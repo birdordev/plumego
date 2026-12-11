@@ -1,4 +1,7 @@
 {
   "firewall.scan_detected": "Firewall scan detected",
-  "firewall.scan_cleared": "No scan detected in the latest complete window"
+  "firewall.scan_cleared": "No scan detected in the latest complete window",
+  "firewall.change_title": "Firewall change",
+  "firewall.change_guarded": "Applied with automatic rollback protection",
+  "firewall.change_reverted": "Firewall change rolled back"
 }

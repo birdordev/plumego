@@ -77,7 +77,7 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 		op.ApprovedUntil == nil || op.Approver == "" || op.Requester == op.Approver {
 		return Operation{}, ErrConflict
 	}
-	if op.Plan.workspaceWrite() && input.Lease == "" {
+	if (op.Plan.workspaceWrite() || op.Plan.Kind == firewallChangeKind) && input.Lease == "" {
 		return Operation{}, ErrConflict
 	}
 	if err := checkOperationLease(ctx, tx, scope, id, key, input.Lease); err != nil {
@@ -102,7 +102,7 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	requester := scope
 	requester.Principal = op.Requester
 	permission := identity.Execute
-	if op.Plan.workspaceWrite() {
+	if op.Plan.workspaceWrite() || op.Plan.Kind == firewallChangeKind {
 		permission = identity.Manage
 	}
 	if _, err := identityStore.AuthorizeProject(ctx, requester, permission); err != nil {

@@ -25,6 +25,7 @@ type FirewallGuard struct {
 
 type FirewallChange struct {
 	Attempt        string    `json:"attempt"`
+	OperationID    string    `json:"operation_id,omitempty"`
 	PlanSHA256     string    `json:"plan_sha256"`
 	BaselineSHA256 string    `json:"baseline_sha256"`
 	AppliedSHA256  string    `json:"applied_sha256,omitempty"`
@@ -43,11 +44,24 @@ type firewallJournal struct {
 
 type armFirewallRollback func(context.Context, string, string, time.Duration) error
 
+type firewallWriteApproval struct {
+	id        string
+	authorize func(context.Context) error
+}
+
 func ApplyFirewallChange(ctx context.Context, profilePath, guardPath, approved, executable string) (FirewallChange, error) {
 	var guard FirewallGuard
 	if err := DecodeFile(guardPath, &guard); err != nil {
 		return FirewallChange{}, err
 	}
+	p, err := loadFirewall(profilePath)
+	if err != nil {
+		return FirewallChange{}, err
+	}
+	return p.applyGuardedFirewall(ctx, guard, approved, executable, firewallWriteApproval{})
+}
+
+func (p FirewallProfile) applyGuardedFirewall(ctx context.Context, guard FirewallGuard, approved, executable string, permit firewallWriteApproval) (FirewallChange, error) {
 	if !validUnitPath(guard.SystemdRun) || !validUnitPath(guard.StateDir) || !validUnitPath(executable) ||
 		guard.RollbackSeconds < 30 || guard.RollbackSeconds > 300 {
 		return FirewallChange{}, errFirewallChange
@@ -59,10 +73,6 @@ func ApplyFirewallChange(ctx context.Context, profilePath, guardPath, approved, 
 		}
 	}
 	if err := checkFirewallNamespace(guard.Namespace); err != nil {
-		return FirewallChange{}, err
-	}
-	p, err := loadFirewall(profilePath)
-	if err != nil {
 		return FirewallChange{}, err
 	}
 	arm := func(ctx context.Context, dir, attempt string, delay time.Duration) error {
@@ -80,7 +90,7 @@ func ApplyFirewallChange(ctx context.Context, profilePath, guardPath, approved, 
 		}
 		return nil
 	}
-	return p.applyFirewallChange(ctx, guard.StateDir, approved, time.Duration(guard.RollbackSeconds)*time.Second, arm)
+	return p.applyFirewallChange(ctx, guard.StateDir, approved, time.Duration(guard.RollbackSeconds)*time.Second, arm, permit)
 }
 
 func checkFirewallNamespace(path string) error {
@@ -98,7 +108,7 @@ func checkFirewallNamespace(path string) error {
 }
 
 func (p FirewallProfile) applyFirewallChange(ctx context.Context, location, approved string, delay time.Duration,
-	arm armFirewallRollback,
+	arm armFirewallRollback, permit firewallWriteApproval,
 ) (FirewallChange, error) {
 	if !hexDigestPattern.MatchString(approved) || arm == nil || delay <= 0 {
 		return FirewallChange{}, errFirewallChange
@@ -118,6 +128,9 @@ func (p FirewallProfile) applyFirewallChange(ctx context.Context, location, appr
 	if err == nil && previous.State == "pending" {
 		return FirewallChange{}, errors.New("a managed firewall change is awaiting confirmation or rollback")
 	}
+	if err == nil && permit.id != "" && previous.OperationID == permit.id {
+		return FirewallChange{}, errFirewallChange
+	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return FirewallChange{}, err
 	}
@@ -129,7 +142,12 @@ func (p FirewallProfile) applyFirewallChange(ctx context.Context, location, appr
 	if err != nil {
 		return FirewallChange{}, err
 	}
-	ticket := firewallJournal{FirewallChange: FirewallChange{Attempt: rand.Text(), PlanSHA256: approved,
+	if permit.id != "" {
+		if !identifier(permit.id) || permit.authorize == nil || permit.authorize(ctx) != nil {
+			return FirewallChange{}, errFirewallChange
+		}
+	}
+	ticket := firewallJournal{FirewallChange: FirewallChange{Attempt: rand.Text(), OperationID: permit.id, PlanSHA256: approved,
 		BaselineSHA256: preview.BaselineSHA256, State: "pending", Deadline: time.Now().UTC().Add(delay)},
 		HostID: p.HostID, NFT: p.NFT, Namespace: namespace, UndoBatch: undo, UndoSHA256: sum([]byte(undo))}
 	if err := writeFirewallJournal(root, ticket); err != nil {
@@ -141,6 +159,9 @@ func (p FirewallProfile) applyFirewallChange(ctx context.Context, location, appr
 	}
 	if _, err := p.checkFirewallRevision(ctx, preview.BaselineSHA256); err != nil {
 		return ticket.FirewallChange, err
+	}
+	if permit.id != "" && permit.authorize(ctx) != nil {
+		return ticket.FirewallChange, errFirewallChange
 	}
 	marked := strings.Replace(candidate, fmt.Sprintf("%q", firewallOwner), fmt.Sprintf("%q", ticket.owner()), 1)
 	if err := p.firewallTransaction(ctx, marked, false); err != nil {

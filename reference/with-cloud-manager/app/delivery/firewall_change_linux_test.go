@@ -86,7 +86,7 @@ func applyFirewallFixture(t *testing.T, p FirewallProfile, dir string, armed *st
 			*armed = attempt
 			_, err := p.checkFirewallRevision(ctx, preview.BaselineSHA256)
 			return err
-		})
+		}, firewallWriteApproval{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestLiveFirewallRefusesWriteWithoutTimer(t *testing.T) {
 	}
 	broken := errors.New("timer is not running")
 	result, err := p.applyFirewallChange(t.Context(), dir, preview.PlanSHA256, time.Minute,
-		func(context.Context, string, string, time.Duration) error { return broken })
+		func(context.Context, string, string, time.Duration) error { return broken }, firewallWriteApproval{})
 	if !errors.Is(err, broken) || result.State != "aborted" {
 		t.Fatalf("timer failure was hidden: %+v %v", result, err)
 	}

@@ -1,0 +1,83 @@
+//go:build linux || darwin
+
+package apitest
+
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	cloudapp "with-cloud-manager/app"
+	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/localruntime"
+	"with-cloud-manager/app/routers"
+	"with-cloud-manager/internal/dbtest"
+)
+
+func TestAcceptanceFirewallApproval(t *testing.T) {
+	t.Parallel()
+	db := dbtest.Open(t)
+	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	tokens := seedWorkspaceEditActors(t, db)
+	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_memberships SET role='operator' WHERE principal_id='viewer'`); err != nil {
+		t.Fatal(err)
+	}
+	app, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	send := func(method, path, principal, body string, status int, out any) {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+tokens[principal])
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, req)
+		if w.Code != status {
+			t.Fatalf("%s %s as %s: got %d want %d: %s", method, path, principal, w.Code, status, w.Body)
+		}
+		if out != nil {
+			testsupport.DecodeProjectData(t, w, out)
+		}
+	}
+	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
+	plan := localruntime.OperationPlan{Kind: "site-firewall", Action: "apply", Target: "edge", Version: "v1",
+		SHA256: strings.Repeat("a", 64), ArtifactSHA256: strings.Repeat("b", 64), BaselineSHA256: strings.Repeat("c", 64)}
+	request := localruntime.OperationInput{ID: "guarded-site", Plan: plan}
+	root := editConnector + "/operations"
+	item := root + "/" + request.ID
+	claim := editConnector + "/operation-claim"
+	send("POST", root, "viewer", workspaceJSON(t, request), 403, nil)
+	send("POST", root, "admin", workspaceJSON(t, request), 201, nil)
+	review := workspaceJSON(t, localruntime.OperationReview{Action: "approve", SHA256: plan.SHA256})
+	send("PUT", item+"/review", "admin", review, 403, nil)
+	send("PUT", item+"/review", "reviewer", review, 200, nil)
+	var work localruntime.OperationWork
+	send("POST", claim, "agent", "", 200, &work)
+	if work.Mode != "idle" || work.Operation != nil {
+		t.Fatal("firewall operation was claimed without a target lease")
+	}
+	send("POST", claim+"?mode=target", "agent", "", 200, &work)
+	if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != request.ID || work.Lease == "" {
+		t.Fatal("approved firewall operation could not be leased")
+	}
+	lease := workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": work.Lease})
+	receipt := workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": work.Lease, "status": "succeeded", "state": "guarded"})
+	send("PUT", item+"/receipt", "agent", receipt, 409, nil)
+	send("POST", item+"/authorize", "agent", workspaceJSON(t, map[string]string{"sha256": plan.SHA256}), 409, nil)
+	var result localruntime.Operation
+	send("POST", item+"/authorize", "agent", lease, 200, &result)
+	if result.WriteAuthorizedAt == nil {
+		t.Fatal("no audited firewall write authorization was recorded")
+	}
+	send("POST", item+"/authorize", "agent", lease, 200, nil)
+	send("PUT", item+"/receipt", "agent", receipt, 200, &result)
+	if result.Receipt == nil || result.Receipt.State != "guarded" || result.Status != "succeeded" {
+		t.Fatalf("missing guarded application receipt: %+v", result)
+	}
+}

@@ -42,7 +42,11 @@ func (s Store) SubmitOperation(ctx context.Context, token string, scope identity
 	}
 	var result Operation
 	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		actor, err := identity.LockProjectPermission(ctx, tx, token, scope, identity.Execute)
+		permission := identity.Execute
+		if input.Plan.Kind == firewallChangeKind {
+			permission = identity.Manage
+		}
+		actor, err := identity.LockProjectPermission(ctx, tx, token, scope, permission)
 		if err != nil {
 			return err
 		}

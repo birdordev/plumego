@@ -527,6 +527,12 @@ site-delivery firewall-confirm -firewall-state "$state" -id "$attempt" -firewall
 
 此流程管理内核运行时规则。由系统启动时加载的持久化 nftables 配置应经站点自己的发布流程维护。
 
+#### 在控制台审批防火墙变更
+
+在站点准备私有审批配置，填写 `name`、`version`、`rules` 和 `guard`。`rules` 与 `guard` 分别指向规则和定时回滚配置。用 `rollback_executable` 和 `rollback_executable_sha256` 固定运行回滚命令的 `site-delivery` 二进制。将审批配置登记到连接器的 `firewall_change_profiles`，开启带租约的执行 worker。
+
+在目标网络命名空间运行 `site-delivery firewall-operation-plan -firewall-approval "$approval" -id "$operation"`。项目管理员将请求导入「应用交付」，另一位审批人核对当前规则与变更摘要后批准。连接器在启动回滚计时器前和应用候选规则前分别核验有效审批。回执记录规则已在自动回滚保护下应用。请继续通过独立管理通道核验，并在站点使用 `firewall-change-status` 与 `firewall-confirm` 确认。临时应用回执与永久确认分别记录。站点在执行回执丢失时按操作 ID 核对应用或回滚状态。
+
 ### 站点扫描信号
 
 在防火墙配置中填写 `scan_scope` 和至少三个 `scan_ports`。站点规则对这些端口的新 TCP SYN 做限量审计，审计规则只写日志。站点若维护多套规则，为每套规则使用独立的作用域。按防火墙计划预览和应用后，使用私有配置读取该作用域的内核日志。

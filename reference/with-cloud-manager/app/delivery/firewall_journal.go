@@ -45,6 +45,7 @@ func (j firewallJournal) valid() bool {
 		return false
 	}
 	return firewallAttemptPattern.MatchString(j.Attempt) && hexDigestPattern.MatchString(j.PlanSHA256) &&
+		(j.OperationID == "" || identifier(j.OperationID)) &&
 		hexDigestPattern.MatchString(j.HostID) && hexDigestPattern.MatchString(j.BaselineSHA256) &&
 		(j.AppliedSHA256 == "" || hexDigestPattern.MatchString(j.AppliedSHA256)) &&
 		!j.Deadline.IsZero() && safeAbsolute(j.NFT) && firewallNamespacePattern.MatchString(j.Namespace) &&

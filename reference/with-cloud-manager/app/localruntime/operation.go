@@ -112,6 +112,10 @@ func (p OperationPlan) valid() bool {
 		return p.Generation == "" && p.Resource == "" && (p.Action == "deploy" || p.Action == "rollback") &&
 			validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
 	}
+	if p.Kind == firewallChangeKind {
+		return p.Generation == "" && p.Resource == "" && p.Action == "apply" &&
+			validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && validLabel.MatchString(p.Version)
+	}
 	if p.Kind == workspaceEditKind {
 		return p.Action == "edit" && delivery.ValidWorkspacePath(p.Resource) && p.Resource != "." &&
 			validSHA(p.Generation) && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) &&
@@ -166,6 +170,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == firewallChangeKind {
+		return state == "guarded"
+	}
 	if p.Kind == workspaceCopyKind {
 		return state == "copied"
 	}
@@ -207,10 +214,14 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 	case operationSucceeded:
 		return p.matchesState(receipt.State)
 	case operationRejected:
-		return receipt.State == "precondition_failed" || p.Kind == projectReleaseKind && receipt.State == "rolled_back"
+		return receipt.State == "precondition_failed" || p.rollbackObserved(receipt.State)
 	case operationUncertain:
 		return receipt.State == "unverified"
 	default:
 		return false
 	}
+}
+
+func (p OperationPlan) rollbackObserved(state string) bool {
+	return p.Kind == projectReleaseKind && state == "rolled_back" || p.Kind == firewallChangeKind && state == "firewall_reverted"
 }

@@ -1,4 +1,7 @@
 {
   "firewall.scan_detected": "防火牆發現掃描訊號",
-  "firewall.scan_cleared": "最新完整視窗未發現掃描訊號"
+  "firewall.scan_cleared": "最新完整視窗未發現掃描訊號",
+  "firewall.change_title": "防火牆變更",
+  "firewall.change_guarded": "已在自動復原保護下套用",
+  "firewall.change_reverted": "防火牆變更已復原"
 }

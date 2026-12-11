@@ -1,4 +1,7 @@
 {
   "firewall.scan_detected": "防火墙发现扫描信号",
-  "firewall.scan_cleared": "最新完整窗口未发现扫描信号"
+  "firewall.scan_cleared": "最新完整窗口未发现扫描信号",
+  "firewall.change_title": "防火墙变更",
+  "firewall.change_guarded": "已在自动回滚保护下应用",
+  "firewall.change_reverted": "防火墙变更已回滚"
 }
