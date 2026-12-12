@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"with-cloud-manager/app/delivery"
@@ -16,6 +17,10 @@ func PlanPVCRecovery(ctx context.Context, profile string) (OperationPlan, error)
 	if err != nil {
 		return OperationPlan{}, err
 	}
+	return pvcRecoveryOperationPlan(plan)
+}
+
+func pvcRecoveryOperationPlan(plan delivery.PVCRecoveryPlan) (OperationPlan, error) {
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		return OperationPlan{}, err
@@ -50,25 +55,27 @@ func (op Operation) checkPVCRecoveryEvidence(r OperationReceipt, now time.Time) 
 	return &report, true
 }
 
-func pvcRecoveryOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool, *delivery.PVCRecoveryReport) {
+func pvcRecoveryOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool, *delivery.PVCRecoveryReport, error) {
 	plan, valid := op.Plan.pvcRecoveryPlan()
 	if !valid {
-		return "", false, nil
+		return "", false, nil, operationError("plan", ErrInvalid)
 	}
 	if !execute && op.WriteAuthorizedAt == nil {
-		return pvcRecoveryNotDispatched, false, nil
+		return pvcRecoveryNotDispatched, false, nil, nil
 	}
+	var failures error
 	for _, profile := range cfg.PVCRecoveries {
 		report, dispatched, err := delivery.ExecutePVCRecovery(ctx, profile, op.ID, op.Plan.SHA256, plan, execute, authorize)
 		if err == nil {
 			if report.ObjectivesMet {
-				return "restored", dispatched, &report
+				return "restored", dispatched, &report, nil
 			}
-			return recoveryObjectivesMissed, dispatched, &report
+			return recoveryObjectivesMissed, dispatched, &report, nil
 		}
 		if dispatched {
-			return "", true, nil
+			return "", true, nil, operationError("pvc_restore", err)
 		}
+		failures = errors.Join(failures, err)
 	}
-	return "", false, nil
+	return "", false, nil, operationError("pvc_precondition", errors.Join(ErrConflict, failures))
 }

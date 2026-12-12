@@ -3,12 +3,18 @@ import { time } from '@/shared/api/fields'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/u)
 const name = z.string().min(1).max(128)
-const claim = z.strictObject({ cluster_uid: name, namespace: name, claim: name, uid: name })
+const pvcRecoveryClaim = z.strictObject({
+  cluster_uid: name, namespace: z.string().min(1).max(63), claim: z.string().min(1).max(253), uid: name,
+})
+export const pvcRecoveryTargets = z.record(hash, z.strictObject({
+  target: pvcRecoveryClaim, name, backup_id: name, new_directory: name, generation: hash,
+})).refine((targets) => Object.keys(targets).length <= 8)
 const recoveryPlan = z.strictObject({
-  source: claim, target: claim, name, backup_id: name, new_directory: name,
+  source: pvcRecoveryClaim, target: pvcRecoveryClaim, name, backup_id: name, new_directory: name,
   manifest_sha256: hash, payload_sha256: hash, payload_bytes: z.number().int().positive(),
   sample: z.string().min(1).max(512), sample_sha256: hash, recovery_point_at: time, failure_at: time,
   max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(),
+  catalog_generation: hash.optional(),
 })
 
 export const pvcRecoveryEvidence = z.strictObject({

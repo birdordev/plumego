@@ -15,13 +15,14 @@ import { PodmanPanel } from './podman/PodmanPanel'
 import { RetirementPanel } from './retirement/RetirementPanel'
 import { NativeLNMPPanel } from './native-lnmp/NativeLNMPPanel'
 import { CertificatePanel } from './certificates/CertificatePanel'
+import { PVCRecoveryPanel } from './pvc-recovery/PVCRecoveryPanel'
 
 export function DeliveryPanel({ connector, observedAt }: { connector: string; observedAt?: string }) {
   const target = connector + '/operations'
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [preflight, showPreflight] = useState<'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme'>()
+  const [preflight, showPreflight] = useState<'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
   function saved(updated: LocalOperation) {
     showPreflight(undefined)
@@ -49,12 +50,15 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
         onClick={() => showPreflight((open) => open === 'certificate' ? undefined : 'certificate')}>{translate('certificates.binding')}</button>
       <button type="button" aria-expanded={preflight === 'certificate-acme'}
         onClick={() => showPreflight((open) => open === 'certificate-acme' ? undefined : 'certificate-acme')}>{translate('certificates.acme_enable')}</button>
+      <button type="button" aria-expanded={preflight === 'pvc-recovery'}
+        onClick={() => showPreflight((open) => open === 'pvc-recovery' ? undefined : 'pvc-recovery')}>{translate('delivery.pvc_recovery')}</button>
     </div> : null}
     {preflight === 'podman' ? <PodmanPanel connector={connector} saved={saved} /> : null}
     {preflight === 'native-lnmp' ? <NativeLNMPPanel connector={connector} saved={saved} /> : null}
     {preflight === 'certificate' || preflight === 'certificate-acme' ?
       <CertificatePanel connector={connector} mode={preflight === 'certificate-acme' ? 'automate' : 'bind'} saved={saved} /> : null}
     {preflight === 'retirement' ? <RetirementPanel connector={connector} saved={saved} /> : null}
+    {preflight === 'pvc-recovery' ? <PVCRecoveryPanel connector={connector} saved={saved} /> : null}
     {canExecute() ? <details><summary>{translate('delivery.submit')}</summary><SubmitPlan target={target} saved={saved} /></details> : null}
     <div className="row-actions">
       <button type="button" onClick={() => { select(undefined); setRevision((value) => value + 1) }}>{translate('ui.refresh_list')}</button>

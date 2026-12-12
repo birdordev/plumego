@@ -177,15 +177,25 @@ site-delivery pvc-files-restore -pvc-files /profile/profile.json
 
 恢复 profile 在原字段之外增加 `recovery`。填写 `recovery_point_at`（业务停写窗口起点）、`failure_at`（故障观测时点）、`max_rpo_ms`、`max_rto_ms`、`sample`（快照内业务样本的相对路径，最多 1 MiB）及 `sample_sha256`。停写起点须早于或等于快照完成时间，故障时间须晚于或等于快照完成时间。样本摘要应在恢复前独立留存。
 
+#### 从控制台发起
+
+应用迁移 `0412_local_pvc_recovery_preflights`，升级 API、站点连接器和控制台。将需要开放给控制台的恢复 profile 设置为 `"console_recovery": true`。项目管理员在「本地资源 → 应用交付 → PVC 文件级恢复」选择已登记的快照及目标目录，点击「检查恢复条件」。
+
+站点预检会核对目标集群、PVC UID、传输 Pod 的实际挂载、目标目录空位，以及快照清单和载荷文件大小。控制台显示源与目标身份、快照摘要、读回样本及恢复目标。提交后由另一位审批人核对。系统在提交、审批、续租和写入授权时核对目录中的计划版本。若计划、快照或目标变更，刷新后重新预检。实际恢复时校验完整载荷摘要。站点配置和 Kubernetes 凭据留在连接器。
+
+保留命令行导入入口，供由站点直接生成的恢复计划使用。
+
 ```sh
 site-delivery pvc-recovery-plan -pvc-files /profile/recovery.json -id restore-files > pvc-recovery-plan.json
 ```
 
-在「应用交付」导入计划，由另一位审批人核对源和目标 PVC 的集群身份、命名空间及 UID，以及快照、样本摘要和恢复目标。连接器在暂存前及发布前复核租约、审批和目标挂载。初次授权须在审批窗口内完成。已经授权的任务可在续租期间完成发布，发布时仍会复核项目权限。成功后，新目录中的 `data/` 保存恢复后的文件，`recovery-report.json` 保存与操作 ID 和计划摘要绑定的证据。目录及回执一次发布，已有目录保留原样。单次执行最多 45 分钟。
+连接器在暂存前及发布前复核租约、审批和目标挂载。初次授权须在审批窗口内完成。已经授权的任务可在续租期间完成发布，发布时仍会复核项目权限。成功后，新目录中的 `data/` 保存恢复后的文件，`recovery-report.json` 保存与操作 ID 和计划摘要绑定的证据。目录及回执一次发布，已有目录保留原样。单次执行最多 45 分钟。
 
 RPO 从业务停写算到故障，RTO 从故障算到目标卷上样本读回完成，两者均向上取整为毫秒。控制台显示实测值和超限项。超限时保留数据和回执供复核，恢复目标判定未通过。回执传输中断后，连接器通过同一 PVC 的挂载、已保存报告及样本读回进行只读对账。恢复和对账期间保持业务停写，待核对回执后再执行独立业务验收和切流。
 
 验收用例 `TestLivePVCRecovery` 在 Linux 传输 Pod 内运行。用 `PLUMEGO_PVC_RECOVERY_PROFILE` 与 `PLUMEGO_PVC_RECOVERY_MOUNT` 指向测试配置和可丢弃目标卷。用例验证授权撤销、读回、只读对账和禁止重复发布，最后会主动改写测试样本以验证漂移拦截。审批到期、续租、回执防篡改及超限结案由 `TestAcceptancePVCRecoveryApproval` 在独立 PostgreSQL 上验证。
+
+`TestLivePVCRecoveryConsoleWorkflow` 在挂载可丢弃目标卷的传输 Pod 中同时启动真实连接器和 API。使用 `PLUMEGO_PVC_CONSOLE_PROFILE` 指向已开放给控制台的恢复配置，并用 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向独立 PostgreSQL。测试执行目录发布、站点预检、独立审批及实际卷写入。首次回执被测试中继拒绝后，连接器重新取得只读任务并对账，测试独立读取目标卷样本确认最终结果。
 
 ## PostgreSQL 应用备份和恢复
 

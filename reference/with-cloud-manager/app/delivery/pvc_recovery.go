@@ -23,20 +23,21 @@ type PVCRecoveryPolicy struct {
 }
 
 type PVCRecoveryPlan struct {
-	Source          PVCFileClaim `json:"source"`
-	Target          PVCFileClaim `json:"target"`
-	Name            string       `json:"name"`
-	BackupID        string       `json:"backup_id"`
-	NewDirectory    string       `json:"new_directory"`
-	ManifestSHA256  string       `json:"manifest_sha256"`
-	PayloadSHA256   string       `json:"payload_sha256"`
-	PayloadBytes    int64        `json:"payload_bytes"`
-	Sample          string       `json:"sample"`
-	SampleSHA256    string       `json:"sample_sha256"`
-	RecoveryPointAt time.Time    `json:"recovery_point_at"`
-	FailureAt       time.Time    `json:"failure_at"`
-	MaxRPOMS        int64        `json:"max_rpo_ms"`
-	MaxRTOMS        int64        `json:"max_rto_ms"`
+	Source            PVCFileClaim `json:"source"`
+	Target            PVCFileClaim `json:"target"`
+	Name              string       `json:"name"`
+	BackupID          string       `json:"backup_id"`
+	NewDirectory      string       `json:"new_directory"`
+	ManifestSHA256    string       `json:"manifest_sha256"`
+	PayloadSHA256     string       `json:"payload_sha256"`
+	PayloadBytes      int64        `json:"payload_bytes"`
+	Sample            string       `json:"sample"`
+	SampleSHA256      string       `json:"sample_sha256"`
+	RecoveryPointAt   time.Time    `json:"recovery_point_at"`
+	FailureAt         time.Time    `json:"failure_at"`
+	MaxRPOMS          int64        `json:"max_rpo_ms"`
+	MaxRTOMS          int64        `json:"max_rto_ms"`
+	CatalogGeneration string       `json:"catalog_generation,omitempty"`
 }
 
 func (p PVCRecoveryPlan) Valid() bool {
@@ -46,7 +47,7 @@ func (p PVCRecoveryPlan) Valid() bool {
 		hexDigestPattern.MatchString(p.ManifestSHA256) && hexDigestPattern.MatchString(p.PayloadSHA256) &&
 		p.PayloadBytes > 0 && p.PayloadBytes <= maxSnapshotBytes && validPVCFilePath(p.Sample) && hexDigestPattern.MatchString(p.SampleSHA256) &&
 		!p.RecoveryPointAt.IsZero() && !p.FailureAt.Before(p.RecoveryPointAt) && p.MaxRPOMS >= 0 && p.MaxRTOMS > 0 &&
-		p.RecoveryPointAt.Location() == time.UTC && p.FailureAt.Location() == time.UTC
+		p.RecoveryPointAt.Location() == time.UTC && p.FailureAt.Location() == time.UTC && p.validCatalogGeneration()
 }
 
 type PVCRecoveryReport struct {
@@ -80,22 +81,34 @@ type pvcRecovery struct {
 	verify   func() error
 }
 
-func withPVCRecovery(ctx context.Context, profile string, fn func(pvcRecovery) error) error {
+func withPVCRecovery(ctx context.Context, profile string, console bool, fn func(pvcRecovery) error) error {
 	var p PVCFileProfile
 	if err := readPVCFileProfile(profile, &p); err != nil {
 		return err
 	}
-	if p.Recovery == nil || p.Recovery.MaxRPOMS == nil {
-		return errPVCFiles
+	plan, meta, err := p.recoveryPlan(console)
+	if err != nil {
+		return err
 	}
 	mount, verify, closeClient, err := p.openMount(ctx, true)
 	if err != nil {
 		return err
 	}
 	defer closeClient()
+	return fn(pvcRecovery{profile: p, plan: plan, snapshot: meta, mount: mount, verify: verify})
+}
+
+func (p PVCFileProfile) recoveryPlan(console bool) (PVCRecoveryPlan, SnapshotManifest, error) {
+	claim, ok := p.transferClaim(true)
+	if !ok || p.Recovery == nil || p.Recovery.MaxRPOMS == nil || console && !p.ConsoleRecovery ||
+		!namePattern.MatchString(p.Name) || !namePattern.MatchString(p.BackupID) ||
+		privateDirectory(p.Repository) != nil || !validUnitPath(p.Mount) || p.Mount == "/" ||
+		!disjointSnapshotLocations(p.Repository, p.Mount) || p.Kubernetes.IdentityUID != claim.ClusterUID {
+		return PVCRecoveryPlan{}, SnapshotManifest{}, errPVCFiles
+	}
 	meta, err := p.pinnedSnapshot()
 	if err != nil {
-		return err
+		return PVCRecoveryPlan{}, SnapshotManifest{}, err
 	}
 	policy := p.Recovery
 	plan := PVCRecoveryPlan{Source: p.Source, Target: *p.Target, Name: p.Name, BackupID: p.BackupID,
@@ -103,16 +116,30 @@ func withPVCRecovery(ctx context.Context, profile string, fn func(pvcRecovery) e
 		Sample: policy.Sample, SampleSHA256: policy.SampleSHA256, RecoveryPointAt: policy.RecoveryPointAt.UTC(),
 		FailureAt: policy.FailureAt.UTC(), MaxRPOMS: *policy.MaxRPOMS, MaxRTOMS: policy.MaxRTOMS}
 	if !plan.Valid() || plan.RecoveryPointAt.After(meta.CreatedAt) || meta.CreatedAt.After(plan.FailureAt) || plan.FailureAt.After(time.Now()) {
-		return errPVCFiles
+		return PVCRecoveryPlan{}, SnapshotManifest{}, errPVCFiles
 	}
-	return fn(pvcRecovery{profile: p, plan: plan, snapshot: meta, mount: mount, verify: verify})
+	if console {
+		plan.CatalogGeneration, err = plan.catalogGeneration()
+	}
+	return plan, meta, err
 }
 
 func PlanPVCRecovery(ctx context.Context, profile string) (PVCRecoveryPlan, error) {
+	return planPVCRecovery(ctx, profile, false)
+}
+
+func planPVCRecovery(ctx context.Context, profile string, console bool) (PVCRecoveryPlan, error) {
 	var plan PVCRecoveryPlan
-	err := withPVCRecovery(ctx, profile, func(d pvcRecovery) error {
+	err := withPVCRecovery(ctx, profile, console, func(d pvcRecovery) error {
 		if _, err := os.Lstat(d.destination()); !errors.Is(err, os.ErrNotExist) {
 			return errPVCFiles
+		}
+		meta, payload, err := openSnapshot(d.profile.Repository, d.plan.BackupID)
+		if err != nil {
+			return err
+		}
+		if closeErr := payload.Close(); meta != d.snapshot || closeErr != nil {
+			return errors.Join(errPVCFiles, closeErr)
 		}
 		plan = d.plan
 		return nil
@@ -126,7 +153,7 @@ func ExecutePVCRecovery(ctx context.Context, profile, operation, fingerprint str
 	var dispatched bool
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
 	defer cancel()
-	err := withPVCRecovery(ctx, profile, func(d pvcRecovery) error {
+	err := withPVCRecovery(ctx, profile, approved.CatalogGeneration != "", func(d pvcRecovery) error {
 		if d.plan != approved || !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) {
 			return errPVCFiles
 		}
@@ -138,18 +165,35 @@ func ExecutePVCRecovery(ctx context.Context, profile, operation, fingerprint str
 		if authorize == nil {
 			return errPVCFiles
 		}
+		gate := authorize
+		if approved.CatalogGeneration != "" {
+			gate = func(ctx context.Context) error {
+				if err := authorize(ctx); err != nil {
+					return err
+				}
+				var current PVCFileProfile
+				if err := readPVCFileProfile(profile, &current); err != nil {
+					return err
+				}
+				plan, _, err := current.recoveryPlan(true)
+				if err != nil || plan != approved {
+					return errors.Join(errPVCFiles, err)
+				}
+				return nil
+			}
+		}
 		if _, err := os.Lstat(d.destination()); !errors.Is(err, os.ErrNotExist) {
 			return errPVCFiles
 		}
 		if err := d.checkMount(); err != nil {
 			return err
 		}
-		if err := authorize(ctx); err != nil {
+		if err := gate(ctx); err != nil {
 			return err
 		}
 		dispatched = true
 		var err error
-		report, err = d.restore(ctx, operation, fingerprint, authorize)
+		report, err = d.restore(ctx, operation, fingerprint, gate)
 		return err
 	})
 	return report, dispatched, err
@@ -165,12 +209,12 @@ func (d pvcRecovery) checkMount() error {
 	return d.verify()
 }
 
-func (d pvcRecovery) restore(ctx context.Context, operation, fingerprint string, authorize func(context.Context) error) (PVCRecoveryReport, error) {
+func (d pvcRecovery) restore(ctx context.Context, operation, fingerprint string, authorize func(context.Context) error) (_ PVCRecoveryReport, retErr error) {
 	stage, err := os.MkdirTemp(d.profile.Mount, ".pvc-recovery-")
 	if err != nil {
 		return PVCRecoveryReport{}, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
 	if err := restoreFileSnapshot(ctx, d.profile.Repository, d.plan.BackupID, filepath.Join(stage, "data"), validPVCFilePath,
 		func(meta SnapshotManifest) bool { return meta == d.snapshot }, d.checkMount); err != nil {
 		return PVCRecoveryReport{}, err
@@ -221,7 +265,7 @@ func (d pvcRecovery) observe(ctx context.Context, operation, fingerprint string)
 	return report, d.checkMount()
 }
 
-func (d pvcRecovery) readSample(ctx context.Context, dir string) error {
+func (d pvcRecovery) readSample(ctx context.Context, dir string) (retErr error) {
 	if !canonicalPrivateRecoveryDir(dir) || !canonicalPrivateRecoveryDir(filepath.Join(dir, "data")) {
 		return errPVCFiles
 	}
@@ -229,7 +273,7 @@ func (d pvcRecovery) readSample(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	name := filepath.FromSlash(d.plan.Sample)
 	before, err := root.Lstat(name)
 	if err != nil || !before.Mode().IsRegular() || before.Size() > pvcRecoverySampleLimit {
@@ -239,7 +283,7 @@ func (d pvcRecovery) readSample(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	actual, err := file.Stat()
 	if err != nil || !os.SameFile(before, actual) || d.mount.check(file) != nil {
 		return errPVCFiles

@@ -28,16 +28,17 @@ type PVCFileClaim struct {
 }
 
 type PVCFileProfile struct {
-	Name         string             `json:"name"`
-	Kubernetes   kubernetes.Config  `json:"kubernetes"`
-	Source       PVCFileClaim       `json:"source"`
-	Target       *PVCFileClaim      `json:"target,omitempty"`
-	Mount        string             `json:"mount"`
-	Repository   string             `json:"repository"`
-	BackupID     string             `json:"backup_id"`
-	ManifestSHA  string             `json:"manifest_sha256,omitempty"`
-	NewDirectory string             `json:"new_directory,omitempty"`
-	Recovery     *PVCRecoveryPolicy `json:"recovery,omitempty"`
+	Name            string             `json:"name"`
+	Kubernetes      kubernetes.Config  `json:"kubernetes"`
+	Source          PVCFileClaim       `json:"source"`
+	Target          *PVCFileClaim      `json:"target,omitempty"`
+	Mount           string             `json:"mount"`
+	Repository      string             `json:"repository"`
+	BackupID        string             `json:"backup_id"`
+	ManifestSHA     string             `json:"manifest_sha256,omitempty"`
+	NewDirectory    string             `json:"new_directory,omitempty"`
+	Recovery        *PVCRecoveryPolicy `json:"recovery,omitempty"`
+	ConsoleRecovery bool               `json:"console_recovery,omitempty"`
 }
 
 type PVCFileReceipt struct {
@@ -123,7 +124,7 @@ func (p PVCFileProfile) openMount(ctx context.Context, restore bool) (workspaceB
 	return mount, verify, client.CloseIdleConnections, nil
 }
 
-func readPVCFileProfile(path string, p *PVCFileProfile) error {
+func readPVCFileProfile(path string, p *PVCFileProfile) (retErr error) {
 	if !safeAbsolute(path) {
 		return errPVCFiles
 	}
@@ -131,7 +132,7 @@ func readPVCFileProfile(path string, p *PVCFileProfile) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	name := filepath.Base(path)
 	before, err := root.Stat(name)
 	if err != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0077 != 0 || before.Size() > 64<<10 {
@@ -141,7 +142,7 @@ func readPVCFileProfile(path string, p *PVCFileProfile) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	after, err := file.Stat()
 	if err != nil || !os.SameFile(before, after) || after.Mode().Perm()&0077 != 0 {
 		return errPVCFiles
@@ -168,17 +169,17 @@ func (p PVCFileProfile) transferClaim(restore bool) (PVCFileClaim, bool) {
 	return *p.Target, true
 }
 
-func verifyPVCMount(path string) (workspaceBoundary, error) {
+func verifyPVCMount(path string) (_ workspaceBoundary, retErr error) {
 	dir, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = dir.Close() }()
+	defer func() { retErr = errors.Join(retErr, dir.Close()) }()
 	parent, err := os.Open(filepath.Dir(path))
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = parent.Close() }()
+	defer func() { retErr = errors.Join(retErr, parent.Close()) }()
 	mount, err := detectWorkspaceMount(dir)
 	inherited, parentErr := detectWorkspaceMount(parent)
 	if err != nil || parentErr != nil || mount == "" || inherited == mount {

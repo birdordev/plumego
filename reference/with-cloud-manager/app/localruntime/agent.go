@@ -109,6 +109,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 	if a.journal != nil && len(a.config.GatewayProfiles) > 0 {
 		monitor("site retirement preflight reported an error", 3*time.Second, false, a.pollRetirementPreflight)
 	}
+	if a.journal != nil && len(a.config.PVCRecoveries) > 0 {
+		monitor("PVC file recovery preflight reported an error", 3*time.Second, false, a.pollPVCRecoveryPreflight)
+	}
 	if len(a.config.PodmanResources) > 0 {
 		monitor("Podman resource preflight reported an error", 3*time.Second, false, a.pollPodmanPreflight)
 	}

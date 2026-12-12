@@ -134,7 +134,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case postgresPITRKind:
 		state, dispatched, postgresPITR = postgresPITROperation(workCtx, a.config, *op, execute, authorize)
 	case pvcRecoveryKind:
-		state, dispatched, pvcRecovery = pvcRecoveryOperation(workCtx, a.config, *op, execute, authorize)
+		state, dispatched, pvcRecovery, executionErr = pvcRecoveryOperation(workCtx, a.config, *op, execute, authorize)
 	case projectRuntimeInstallKind:
 		state, dispatched, runtimeEvidence = projectRuntimeInstallOperation(workCtx, a.config, *op, execute, authorize)
 	case containerLifecycleKind:

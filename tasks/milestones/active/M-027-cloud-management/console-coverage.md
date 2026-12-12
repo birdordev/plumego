@@ -32,7 +32,7 @@
 | P0 证书与域名 | 有云 DNS、证书监控、PEM 导入和网页绑定审批。内网站点支持自签版本。独立 TLS 入口支持热切换及审批后的 ACME 自动签发和续期 | 补齐网页发起自签生成和 ACME 账号轮换。在实际负载均衡器上验收既有站点首次迁入 TLS 入口，并使用实际 CA 和腾讯云、阿里云、华为云 DNS 完成现场验证 |
 | P0 文件工作台 | 已有浏览、在线编辑、批量操作、ZIP 和 64 MiB 分段传输。续传按浏览器登录会话隔离 | 加入大文件流式收发、配额、权限和操作级搜索，验证传输跨页面、并发标签、断联及回收。其他归档格式按能力回归 |
 | P0 本地数据库管理 | 有备份与恢复执行器及云数据库资产页面 | 按 MySQL 系、PostgreSQL、ClickHouse、Redis、Valkey、MongoDB 及需要纳管的其他引擎完成实例、用户及权限、配置与复制关系的网页操作 |
-| P0 恢复工作台 | 有站点联合恢复点、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复 | 网页生成恢复计划，联动保留、审批、隔离目标、逐分片或逐卷验证与读回。记录 RPO／RTO、缺档与不匹配证据 |
+| P0 恢复工作台 | 有站点联合恢复点、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复。PVC 文件级恢复支持从网页预检、审批和读回 | 扩大网页恢复计划覆盖范围，联动保留、审批、隔离目标、逐分片或逐卷验证与读回。记录 RPO／RTO、缺档与不匹配证据 |
 | P1 备份仓库和计划 | 有本地仓库、配额、保留与计划备份 | 逐后端验证本地、S3、SFTP 和 WebDAV 的配置、连通性、失败重试、保留、校验和恢复。增加面板自身的隔离恢复 |
 | P0 Docker／Podman 与 Colima | 有 Compose、容器监控，Podman 已登记镜像、网络和卷可在网页预检、审批、执行和查看回执 | 补充分引擎操作页、仓库设置、Compose 模板和容器生命周期表单。分别验收 rootless Podman Compose 与 Colima Docker/containerd |
 | P1 多语言运行时与项目 | 有运行时制品安装、systemd 项目发布回退与项目清单 | 完成 Go、Java、Node.js、PHP、Python、.NET 和通用项目的网页创建、配置、版本并行、服务启停和业务回滚 |
@@ -48,6 +48,12 @@
 现有实现入口见 [多云参考服务](../../../../reference/with-cloud-manager/README.md)、[应用交付](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md)、[机房运维](../../../../reference/with-cloud-manager/docs/operations/k3s-fleet.md)、[混合环境验收](../../../../reference/with-cloud-manager/docs/acceptance/hybrid-runtime.md) 和 [站点容器监控](../../../../reference/with-cloud-manager/docs/resources/container-monitor.md)。
 
 ## 近期任务卡
+
+### 已交付 · 控制台 PVC 文件级恢复
+
+- 项目管理员在应用交付选择站点已登记的快照和目标。连接器检查 PVC UID、Pod 挂载、目标空位以及快照清单和载荷大小。独立审批绑定快照、目标卷、目标目录、样本摘要和恢复目标。暂存和发布前都重新取得写入授权。
+- 隔离 k3s 使用两个真实 Local PV。源卷以只读方式备份，恢复 Pod 从只读快照仓库读取。真实 PostgreSQL、连接器和 HTTP API 完成预检、独立审批、恢复及回执丢失后的只读对账。目标样本由测试独立读取和校验。
+- Chrome 使用隔离 API 夹具验证简体中文、繁体中文和英文的 PVC 预检、预览及提交，同时回归 ACME 预检。验证参考质量规则的第 19、22、25–31、35、45–47、49–52 项。[操作说明](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md#pvc-文件级恢复审批与恢复目标)
 
 ### 已交付 · 独立 TLS 入口内的 ACME 签发和续期
 

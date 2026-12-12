@@ -46,6 +46,9 @@ func (s Store) SubmitOperation(ctx context.Context, token string, scope identity
 	if input.Plan.certificateCatalogBound() {
 		return Operation{}, ErrInvalid
 	}
+	if _, browserPlan := input.Plan.pvcRecoveryCatalogTarget(); browserPlan {
+		return Operation{}, ErrInvalid
+	}
 	var result Operation
 	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		permission := identity.Execute
@@ -185,6 +188,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		}
 		if status == operationApproved && current.Plan.Kind == siteCertificateBindingKind {
 			if err := checkCertificateOperationCatalog(ctx, tx, scope, id, current.Plan); err != nil {
+				return err
+			}
+		}
+		if target, bound := current.Plan.pvcRecoveryCatalogTarget(); status == operationApproved && bound {
+			if err := checkPVCRecoveryCatalog(ctx, tx, scope, id, target); err != nil {
 				return err
 			}
 		}
