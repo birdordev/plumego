@@ -76,6 +76,8 @@ func (p OperationPlan) renewable() bool {
 	switch p.Kind {
 	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore":
 		return true
+	case workspaceUploadKind:
+		return p.Size > delivery.WorkspaceDownloadLimit
 	default:
 		return false
 	}
@@ -108,7 +110,7 @@ func (p OperationPlan) valid() bool {
 		return false
 	}
 	if p.Kind == workspaceUploadKind {
-		return p.Action == "upload" && p.Size >= 0 && p.Size <= delivery.WorkspaceDownloadLimit &&
+		return p.Action == "upload" && p.Size >= 0 && p.Size <= delivery.WorkspaceTransferLimit &&
 			delivery.ValidWorkspacePath(p.Resource) && validSHA(p.Generation) && validSHA(p.ArtifactSHA256) &&
 			p.Version == "" && p.BaselineSHA256 == "" && p.Origin == ""
 	}

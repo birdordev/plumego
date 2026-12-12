@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/internal/identity"
 )
 
@@ -37,7 +38,8 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 		op, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations AS chosen SET
 			status='claimed',lease_hash=$4,claim_until=clock_timestamp()+interval '3 minutes',
 			run_until=clock_timestamp()+CASE WHEN chosen.plan->>'kind' IN (`+restorableOperationKinds+`)
-				THEN interval '2 hours' ELSE interval '3 minutes' END`+operationScope+` AND operation_id=(
+				THEN interval '2 hours' WHEN chosen.plan->>'kind'='`+workspaceUploadKind+`' AND chosen.plan->'size'>to_jsonb($5::bigint)
+				THEN interval '15 minutes' ELSE interval '3 minutes' END`+operationScope+` AND operation_id=(
 			SELECT candidate.operation_id FROM cmp_local_operations AS candidate
 			WHERE (candidate.tenant_id,candidate.project_id,candidate.connector_id)=($1,$2,$3)
 				AND candidate.status='approved' AND candidate.approved_until>clock_timestamp()
@@ -52,7 +54,7 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 						AND (active.lease_hash IS NULL OR cmp_local_operation_target(active.plan)='*'
 							OR cmp_local_operation_target(candidate.plan)='*' OR cmp_local_operation_target(active.plan)=cmp_local_operation_target(candidate.plan)))
 			ORDER BY candidate.created_at,candidate.operation_id LIMIT 1
-		) RETURNING `+operationFields, scope.Tenant, scope.Project, id, digest))
+		) RETURNING `+operationFields, scope.Tenant, scope.Project, id, digest, delivery.WorkspaceDownloadLimit))
 		if err == nil {
 			work = OperationWork{Mode: "execute", Operation: &op, Lease: lease}
 			return recordOperation(ctx, tx, actor, op.ID, "local_operation_claimed")

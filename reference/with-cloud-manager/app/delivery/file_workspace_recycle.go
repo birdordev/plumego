@@ -11,6 +11,10 @@ import (
 )
 
 func (reader *WorkspaceReader) FileDigest(ctx context.Context, path string) (string, error) {
+	return reader.fileDigest(ctx, path, WorkspaceDownloadLimit, -1)
+}
+
+func (reader *WorkspaceReader) fileDigest(ctx context.Context, path string, limit, size int64) (string, error) {
 	if !ValidWorkspacePath(path) {
 		return "", errSiteFiles
 	}
@@ -28,7 +32,7 @@ func (reader *WorkspaceReader) FileDigest(ctx context.Context, path string) (str
 		return "", err
 	}
 	defer func() { _ = file.Close() }()
-	if info.Size() > WorkspaceDownloadLimit {
+	if info.Size() > limit || size >= 0 && info.Size() != size {
 		return "", errSiteFiles
 	}
 	if err := reader.mount.check(file); err != nil {

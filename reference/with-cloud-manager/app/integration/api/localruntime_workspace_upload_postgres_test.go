@@ -29,6 +29,18 @@ import (
 
 func TestAcceptanceWorkspaceUpload(t *testing.T) {
 	t.Parallel()
+	assertWorkspaceUpload(t, workspaceRangeFixture)
+}
+
+func TestAcceptanceLargeWorkspaceUpload(t *testing.T) {
+	t.Parallel()
+	assertWorkspaceUpload(t, func() []byte {
+		return bytes.Repeat([]byte{0, 33, 127, 200}, delivery.WorkspaceTransferLimit/4)
+	})
+}
+
+func assertWorkspaceUpload(t *testing.T, payload func() []byte) {
+	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -75,7 +87,7 @@ func TestAcceptanceWorkspaceUpload(t *testing.T) {
 		t.Fatal("upload capability unavailable")
 	}
 	s := sources.Items[0]
-	body := workspaceRangeFixture()
+	body := payload()
 	m := localruntime.WorkspaceUploadManifest{ID: "93af282a-bfa4-4043-91ea-6844e876a6b2", Workspace: s.Name, Generation: s.Generation,
 		Path: "html/upload.bin", SHA256: fmt.Sprintf("%x", sha256.Sum256(body)),
 		KeySHA256: fmt.Sprintf("%x", sha256.Sum256(s.WritePublicKey)), Size: int64(len(body))}
@@ -83,11 +95,14 @@ func TestAcceptanceWorkspaceUpload(t *testing.T) {
 	target := root + "/" + m.ID
 	path := filepath.Join(filepath.Dir(fixture.file), "upload.bin")
 	send("POST", root, "viewer", workspaceJSON(t, m), 403, nil)
+	oversize := m
+	oversize.Size = delivery.WorkspaceTransferLimit + 1
+	send("POST", root, "admin", workspaceJSON(t, oversize), 400, nil)
 	var checkpoint localruntime.WorkspaceUploadState
 	send("POST", root, "admin", workspaceJSON(t, m), 201, &checkpoint)
 	send("POST", target+"/submit", "admin", "", 409, nil)
 	one := sealedWorkspaceUploadPart(t, s, m, 0, body[:delivery.WorkspaceRangeBytes])
-	two := sealedWorkspaceUploadPart(t, s, m, delivery.WorkspaceRangeBytes, body[delivery.WorkspaceRangeBytes:])
+	two := sealedWorkspaceUploadPart(t, s, m, delivery.WorkspaceRangeBytes, body[delivery.WorkspaceRangeBytes:min(len(body), 2*delivery.WorkspaceRangeBytes)])
 	send("PUT", target, "admin", workspaceJSON(t, two), 409, nil)
 	send("PUT", target, "admin", workspaceJSON(t, one), 200, &checkpoint)
 	send("PUT", target, "admin", workspaceJSON(t, one), 200, nil)
@@ -96,6 +111,10 @@ func TestAcceptanceWorkspaceUpload(t *testing.T) {
 		t.Fatalf("lost part response did not reconcile: %+v", checkpoint)
 	}
 	send("PUT", target, "admin", workspaceJSON(t, two), 200, &checkpoint)
+	for offset := 2 * delivery.WorkspaceRangeBytes; offset < len(body); offset += delivery.WorkspaceRangeBytes {
+		part := sealedWorkspaceUploadPart(t, s, m, int64(offset), body[offset:min(len(body), offset+delivery.WorkspaceRangeBytes)])
+		send("PUT", target, "admin", workspaceJSON(t, part), 200, &checkpoint)
+	}
 	if checkpoint.NextOffset != m.Size {
 		t.Fatal("upload checkpoint is incomplete")
 	}
@@ -109,7 +128,11 @@ func TestAcceptanceWorkspaceUpload(t *testing.T) {
 	review := workspaceJSON(t, localruntime.OperationReview{Action: "approve", SHA256: op.Plan.SHA256})
 	send("PUT", opPath+"/review", "admin", review, 403, nil)
 	send("PUT", opPath+"/review", "reviewer", review, 200, nil)
-	for until := time.Now().Add(30 * time.Second); time.Now().Before(until); {
+	receiptWait := 30 * time.Second
+	if len(body) > delivery.WorkspaceDownloadLimit {
+		receiptWait = 100 * time.Second
+	}
+	for until := time.Now().Add(receiptWait); time.Now().Before(until); {
 		send("GET", opPath, "admin", "", 200, &op)
 		if op.Receipt != nil {
 			break
@@ -118,6 +141,14 @@ func TestAcceptanceWorkspaceUpload(t *testing.T) {
 	}
 	if op.Receipt == nil || op.Receipt.State != "uploaded" || op.WriteAuthorizedAt == nil {
 		t.Fatalf("missing verified upload receipt: %+v", op)
+	}
+	if op.ClaimUntil == nil || op.RunUntil == nil {
+		t.Fatalf("missing upload lease bounds: %+v", op)
+	}
+	extra := op.RunUntil.Sub(*op.ClaimUntil)
+	if len(body) <= delivery.WorkspaceDownloadLimit && extra > time.Second ||
+		len(body) > delivery.WorkspaceDownloadLimit && (extra < 10*time.Minute || extra > 13*time.Minute) {
+		t.Fatalf("unexpected upload lease bounds for size %d: %s", len(body), extra)
 	}
 	if actual, err := os.ReadFile(path); err != nil || !bytes.Equal(actual, body) {
 		t.Fatalf("site content differs from approved binary input: %v", err)

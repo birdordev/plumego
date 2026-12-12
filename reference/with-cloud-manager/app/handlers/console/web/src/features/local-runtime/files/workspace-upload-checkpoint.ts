@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { sessionSnapshot } from '@/features/session/store'
-import { workspaceDownloadLimit, type WorkspaceSource } from './api'
+import { workspaceTransferLimit, type WorkspaceSource } from './api'
 import { workspaceSHA256 } from './workspace-crypto'
 import { encodeTransfer as encode, pruneTransferStorage, storageDone, storageResult, transferIdentity } from './workspace-transfer-storage'
 
@@ -10,7 +10,7 @@ const maxDrafts = 32
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
 const uploadManifest = z.object({ id: z.uuid(), workspace: z.string(), generation: digest,
   path: z.string().min(1).max(512), sha256: digest, key_sha256: digest,
-  size: z.number().int().min(0).max(workspaceDownloadLimit) })
+  size: z.number().int().min(0).max(workspaceTransferLimit) })
 const checkpoint = z.object({ manifest: uploadManifest, expiresAt: z.number().int().positive() })
 export type UploadCheckpoint = z.infer<typeof checkpoint>
 type SealedCheckpoint = { id: string; expiresAt: number; iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer }

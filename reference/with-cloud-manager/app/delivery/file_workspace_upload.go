@@ -14,7 +14,7 @@ import (
 func (reader *WorkspaceReader) PublishUpload(ctx context.Context, path, digest string, size int64,
 	fetch func(context.Context, int64) ([]byte, error), authorize func(context.Context) error,
 ) (bool, error) {
-	if !ValidWorkspacePath(path) || !hexDigestPattern.MatchString(digest) || size < 0 || size > WorkspaceDownloadLimit ||
+	if !ValidWorkspacePath(path) || !hexDigestPattern.MatchString(digest) || size < 0 || size > WorkspaceTransferLimit ||
 		fetch == nil || authorize == nil {
 		return false, errSiteFiles
 	}
@@ -49,6 +49,14 @@ func (reader *WorkspaceReader) PublishUpload(ctx context.Context, path, digest s
 		return false, err
 	}
 	return true, syncWorkspaceFolder(dir)
+}
+
+func (reader *WorkspaceReader) VerifyUpload(ctx context.Context, path, digest string, size int64) bool {
+	if size < 0 || size > WorkspaceTransferLimit || !hexDigestPattern.MatchString(digest) {
+		return false
+	}
+	actual, err := reader.fileDigest(ctx, path, WorkspaceTransferLimit, size)
+	return err == nil && actual == digest
 }
 
 func writeWorkspaceUpload(ctx context.Context, file *os.File, size int64, digest string,

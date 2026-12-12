@@ -32,8 +32,8 @@ func (a agent) applyWorkspaceUpload(ctx context.Context, token string, op Operat
 		return "", false
 	}
 	observe := func() bool {
-		hash, err := reader.FileDigest(ctx, op.Plan.Resource)
-		return err == nil && hash == op.Plan.ArtifactSHA256 && isWorkspaceGeneration(reader, op.Plan.Generation)
+		return reader.VerifyUpload(ctx, op.Plan.Resource, op.Plan.ArtifactSHA256, op.Plan.Size) &&
+			isWorkspaceGeneration(reader, op.Plan.Generation)
 	}
 	if op.WriteAuthorizedAt != nil && observe() {
 		return "uploaded", false

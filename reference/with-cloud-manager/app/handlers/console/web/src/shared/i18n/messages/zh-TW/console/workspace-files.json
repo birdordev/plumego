@@ -95,7 +95,7 @@
   "workspace_files.upload_close": "關閉上傳",
   "workspace_files.upload_done": "新檔案已發佈",
   "workspace_files.upload_unavailable": "目前瀏覽器無法向此工作區上傳檔案。",
-  "workspace_files.upload_invalid": "請選擇檔名有效的可見檔案，大小不超過 16 MiB。",
+  "workspace_files.upload_invalid": "請選擇檔名有效的可見檔案，大小不超過 {{0}} MiB。",
   "workspace_files.archive_kind": "ZIP 封存",
   "workspace_files.archive_title": "建立 ZIP",
   "workspace_files.extract_title": "解壓縮 ZIP",

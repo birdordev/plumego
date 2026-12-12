@@ -107,7 +107,7 @@ func (input WorkspaceReadInput) valid() bool {
 	}
 	if input.Action == "range" {
 		return delivery.ValidWorkspacePath(input.Path) && input.listOptions() == (delivery.WorkspaceListOptions{}) &&
-			input.Offset >= 0 && input.Offset < delivery.WorkspaceDownloadLimit && input.Offset%delivery.WorkspaceRangeBytes == 0 &&
+			input.Offset >= 0 && input.Offset < delivery.WorkspaceTransferLimit && input.Offset%delivery.WorkspaceRangeBytes == 0 &&
 			((input.Offset == 0 && input.Revision == "") || validSHA(input.Revision))
 	}
 	if input.Offset != 0 || input.Revision != "" {

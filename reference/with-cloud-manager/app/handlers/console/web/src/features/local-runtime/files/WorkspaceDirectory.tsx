@@ -3,7 +3,7 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
-import { listWorkspacePage, readWorkspaceText, workspaceDownloadLimit, type WorkspaceListing, type WorkspaceSource } from './api'
+import { listWorkspacePage, readWorkspaceText, workspaceTransferLimit, type WorkspaceListing, type WorkspaceSource } from './api'
 import { WorkspaceBreadcrumbs, WorkspaceListingControls } from './WorkspaceDirectoryControls'
 import { WorkspaceTextEditor } from './WorkspaceTextEditor'
 import { WorkspaceDownload } from './WorkspaceDownload'
@@ -14,6 +14,8 @@ import './workspace-files.css'
 
 const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
 const fullPath = (directory: string, name: string) => directory === '.' ? name : directory + '/' + name
+
+const workspaceFileMutationLimit = 16 * 1024 * 1024
 
 export function WorkspaceDirectory({ target, site }: { target: string; site: WorkspaceSource }) {
   const [path, setPath] = useState('.')
@@ -67,7 +69,7 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
   const rows = items.map((item) => ({
     key: item.name,
     cells: [
-      ...(selectable ? [!item.directory && (item.bytes ?? 0) <= workspaceDownloadLimit ?
+      ...(selectable ? [!item.directory && (item.bytes ?? 0) <= workspaceFileMutationLimit ?
         <input type="checkbox" aria-label={translate('workspace_files.recycle_select', item.name)}
           checked={selected.includes(item.name)} disabled={!!action || (!selected.includes(item.name) && selected.length >= workspaceFileBatchLimit)}
           onChange={({ target: { checked } }) => setSelected((items) => checked ? [...items, item.name] : items.filter((name) => name !== item.name))} />
@@ -75,7 +77,7 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
       <button type="button" onClick={() => (item.directory ? open : preview)(fullPath(path, item.name))}>{item.name}</button>,
       item.directory ? translate('workspace_files.directory') : translate('workspace_files.file'),
       item.directory ? undefined : bytes.format(item.bytes ?? 0),
-      !item.directory && (item.bytes ?? 0) <= workspaceDownloadLimit ?
+      !item.directory && (item.bytes ?? 0) <= workspaceTransferLimit ?
         <button type="button" disabled={!download} onClick={() => download?.(fullPath(path, item.name))}>
           {translate('workspace_files.download')}
         </button> : undefined,

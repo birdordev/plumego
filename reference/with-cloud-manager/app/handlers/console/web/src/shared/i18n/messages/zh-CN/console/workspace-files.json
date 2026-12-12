@@ -95,7 +95,7 @@
   "workspace_files.upload_close": "关闭上传",
   "workspace_files.upload_done": "新文件已发布",
   "workspace_files.upload_unavailable": "当前浏览器无法向此工作区上传文件。",
-  "workspace_files.upload_invalid": "请选择文件名有效的可见文件，大小不超过 16 MiB。",
+  "workspace_files.upload_invalid": "请选择文件名有效的可见文件，大小不超过 {{0}} MiB。",
   "workspace_files.archive_kind": "ZIP 归档",
   "workspace_files.archive_title": "创建 ZIP",
   "workspace_files.extract_title": "解压 ZIP",

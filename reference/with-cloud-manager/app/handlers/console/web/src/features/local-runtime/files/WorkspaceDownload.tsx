@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
-import { readWorkspaceRange, type WorkspaceSource } from './api'
+import { readWorkspaceRange, workspaceRangeSize, type WorkspaceSource } from './api'
 import { emptyDownloadCheckpoint, openDownloadCheckpoint, type DownloadCheckpointStore } from './workspace-download-checkpoint'
+
+const downloadWindow = 4
 
 export function WorkspaceDownload({ target, site, path, close }: {
   target: string; site: WorkspaceSource; path: string; close: () => void
@@ -80,21 +82,27 @@ export function WorkspaceDownload({ target, site, path, close }: {
       if (check.size !== state.size || check.revision !== state.revision) throw new Error(translate('workspace_files.invalid_result'))
     }
     while (state.size === undefined || state.offset < state.size) {
-      const part = await readWorkspaceRange(target, site, path, state.offset, state.revision, signal)
-      signal.throwIfAborted()
-      if (state.size !== undefined && (part.size !== state.size || part.revision !== state.revision)) {
-        throw new Error(translate('workspace_files.invalid_result'))
+      const { offset, size, revision } = state
+      const count = size === undefined ? 1 : Math.min(downloadWindow, Math.ceil((size - offset) / workspaceRangeSize))
+      const parts = await Promise.allSettled(Array.from({ length: count }, (_, i) =>
+        readWorkspaceRange(target, site, path, offset + i * workspaceRangeSize, revision, signal)))
+      for (const result of parts) {
+        signal.throwIfAborted()
+        if (result.status === 'rejected') throw result.reason
+        const part = result.value
+        if (part.offset !== state.offset || state.size !== undefined && (part.size !== state.size || part.revision !== state.revision)) {
+          throw new Error(translate('workspace_files.invalid_result'))
+        }
+        if (cache.current) {
+          const saved = await cache.current.append(part, part.body, state.expiresAt).catch(() => false)
+          if (!saved) stopCaching()
+        }
+        state.parts.push(part.body)
+        state.revision = part.revision
+        state.size = part.size
+        state.offset += part.body.byteLength
+        setProgress({ offset: state.offset, size: part.size })
       }
-      if (cache.current) {
-        const saved = await cache.current.append(part, part.body, state.expiresAt).catch(() => false)
-        if (!saved) stopCaching()
-      }
-      state.parts.push(part.body)
-      state.revision = part.revision
-      state.size = part.size
-      state.offset += part.body.byteLength
-      setProgress({ offset: state.offset, size: part.size })
-      signal.throwIfAborted()
     }
     signal.throwIfAborted()
     setBlob(new Blob(state.parts, { type: 'application/octet-stream' }))

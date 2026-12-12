@@ -10,6 +10,7 @@ import (
 const (
 	WorkspaceRangeBytes    = 128 << 10
 	WorkspaceDownloadLimit = 16 << 20
+	WorkspaceTransferLimit = 64 << 20
 )
 
 type WorkspaceRange struct {
@@ -20,7 +21,7 @@ type WorkspaceRange struct {
 }
 
 func (reader *WorkspaceReader) ReadRange(ctx context.Context, path string, offset int64, revision string) (WorkspaceRange, error) {
-	if !ValidWorkspacePath(path) || offset < 0 || offset >= WorkspaceDownloadLimit ||
+	if !ValidWorkspacePath(path) || offset < 0 || offset >= WorkspaceTransferLimit ||
 		offset%WorkspaceRangeBytes != 0 || (offset != 0 && revision == "") {
 		return WorkspaceRange{}, errSiteFiles
 	}
@@ -43,7 +44,7 @@ func (reader *WorkspaceReader) ReadRange(ctx context.Context, path string, offse
 	}
 	version := workspaceRangeRevision(info)
 	size := info.Size()
-	if version == "" || size > WorkspaceDownloadLimit || offset > size || (offset != 0 && offset == size) ||
+	if version == "" || size > WorkspaceTransferLimit || offset > size || (offset != 0 && offset == size) ||
 		(revision != "" && version != revision) {
 		return WorkspaceRange{}, errSiteFiles
 	}

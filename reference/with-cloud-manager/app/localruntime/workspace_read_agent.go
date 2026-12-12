@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -56,21 +57,32 @@ func (a agent) pollWorkspaceRead(ctx context.Context) error {
 		return err
 	}
 	target := a.target.JoinPath("file-workspaces")
+	started := time.Now()
+	for range 8 {
+		handled, err := a.readNextWorkspace(ctx, token, target, body, mounts)
+		if err != nil || !handled || time.Since(started) >= 4*time.Second {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a agent) readNextWorkspace(ctx context.Context, token string, target *url.URL, body []byte, mounts map[string]openedWorkspace) (bool, error) {
 	var response bytes.Buffer
 	if err := projecthttp.Run(ctx, projecthttp.Request{Target: target.JoinPath("claim"), Method: http.MethodPost,
 		Status: http.StatusOK, Body: body}, token, nil, &response, a.transport); err != nil {
-		return err
+		return false, err
 	}
 	var job workspaceClaim
 	if json.Unmarshal(response.Bytes(), &job) != nil {
-		return errObservation
+		return false, errObservation
 	}
 	if job.Work == nil {
-		return nil
+		return false, nil
 	}
 	work := *job.Work
 	if !work.valid() || !validLabel.MatchString(job.Lease) || len(job.Lease) < 24 {
-		return errObservation
+		return false, errObservation
 	}
 	receipt := WorkspaceReadReceipt{Lease: job.Lease, Status: "unavailable"}
 	if mount, ok := mounts[work.Workspace]; ok && mount.source.Generation == work.Generation {
@@ -81,7 +93,7 @@ func (a agent) pollWorkspaceRead(ctx context.Context) error {
 			receipt.Status, receipt.Sealed = "ready", sealed
 		}
 	}
-	return a.publishWorkspaceRead(ctx, token, work.ID, receipt)
+	return true, a.publishWorkspaceRead(ctx, token, work.ID, receipt)
 }
 
 func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, workspaceSources) {

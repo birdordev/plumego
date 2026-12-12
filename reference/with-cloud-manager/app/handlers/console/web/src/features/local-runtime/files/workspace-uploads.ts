@@ -2,12 +2,12 @@ import { z } from 'zod'
 import { request } from '@/features/session/client'
 import { time } from '@/shared/api/fields'
 import { translate } from '@/shared/i18n/runtime'
-import { workspaceDownloadLimit, workspaceRangeSize, type WorkspaceSource } from './api'
+import { workspaceTransferLimit, workspaceRangeSize, type WorkspaceSource } from './api'
 import { decodeBase64, sealWorkspaceBody, workspaceScope, workspaceSHA256, type WorkspaceEnvelope } from './workspace-crypto'
 import type { UploadCheckpoint } from './workspace-upload-checkpoint'
 
 const stateSchema = z.object({
-  id: z.uuid(), next_offset: z.number().int().min(0).max(workspaceDownloadLimit), submitted: z.boolean(), expires_at: time,
+  id: z.uuid(), next_offset: z.number().int().min(0).max(workspaceTransferLimit), submitted: z.boolean(), expires_at: time,
 })
 const operation = z.object({ id: z.uuid() })
 const encode = (value: string) => new TextEncoder().encode(value)
@@ -21,8 +21,8 @@ export async function prepareWorkspaceUpload(target: string, site: WorkspaceSour
   if (!globalThis.crypto?.subtle || !scope || !site.upload || !site.write_public_key) throw new Error(translate('workspace_files.upload_unavailable'))
   const path = directory === '.' ? file.name : directory + '/' + file.name
   if (!file.name || file.name.startsWith('.') || /[/\\\r\n\u0000]/u.test(file.name) ||
-    encode(file.name).length > 128 || encode(path).length > 512 || file.size > workspaceDownloadLimit) {
-    throw new Error(translate('workspace_files.upload_invalid'))
+    encode(file.name).length > 128 || encode(path).length > 512 || file.size > workspaceTransferLimit) {
+    throw new Error(translate('workspace_files.upload_invalid', workspaceTransferLimit / (1024 * 1024)))
   }
   const recipient = decodeBase64(site.write_public_key)
   const [sha256, keyHash] = await Promise.all([

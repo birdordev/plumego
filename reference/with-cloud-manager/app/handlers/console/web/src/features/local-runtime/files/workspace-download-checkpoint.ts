@@ -1,5 +1,5 @@
 import { sessionSnapshot } from '@/features/session/store'
-import { workspaceDownloadLimit, workspaceRangeSize, type WorkspaceSource } from './api'
+import { workspaceTransferLimit, workspaceRangeSize, type WorkspaceSource } from './api'
 import { decodeBase64, workspaceSHA256 } from './workspace-crypto'
 import { encodeTransfer as encode, pruneTransferStorage, storageDone, storageResult, transferIdentity } from './workspace-transfer-storage'
 
@@ -7,7 +7,8 @@ const databaseName = 'plumego-workspace-downloads'
 const storeName = 'parts'
 const tabSecretPrefix = 'plumego.workspace.downloads.v1:'
 const retention = 60 * 60 * 1000
-const maxParts = 4 * workspaceDownloadLimit / workspaceRangeSize
+const maxParts = 128 * 1024 * 1024 / workspaceRangeSize
+const checkpointReadBatch = 16
 
 export type DownloadCheckpoint = { offset: number; size?: number; revision?: string; expiresAt: number; parts: Uint8Array<ArrayBuffer>[] }
 type PartInfo = { offset: number; size: number; revision: string }
@@ -54,35 +55,39 @@ function partContext(part: Omit<SealedPart, 'ciphertext'>) {
 
 function consistentPart(row: SealedPart, state: DownloadCheckpoint, id: string) {
   return row.id === id && row.offset === state.offset && row.expiresAt > Date.now() &&
-    Number.isInteger(row.size) && row.size >= row.offset && row.size <= workspaceDownloadLimit &&
+    Number.isInteger(row.size) && row.size >= row.offset && row.size <= workspaceTransferLimit &&
     /^[a-f0-9]{64}$/u.test(row.revision) &&
     (state.size === undefined || (row.size === state.size && row.revision === state.revision && row.expiresAt === state.expiresAt))
 }
 
 function partsRange(id: string) {
-  return IDBKeyRange.bound([id, 0], [id, workspaceDownloadLimit])
+  return IDBKeyRange.bound([id, 0], [id, workspaceTransferLimit])
 }
 
 async function readParts(db: IDBDatabase, identity: Identity) {
-  const transaction = db.transaction(storeName, 'readwrite')
-  const store = transaction.objectStore(storeName)
-  pruneTransferStorage(store)
-  const [rows] = await Promise.all([
-    storageResult(store.getAll(partsRange(identity.id), 1 + workspaceDownloadLimit / workspaceRangeSize)) as Promise<SealedPart[]>,
-    storageDone(transaction),
-  ])
   const state = emptyDownloadCheckpoint()
-  for (const row of rows) {
-    if (!consistentPart(row, state, identity.id) || state.parts.length > 0 && state.offset === state.size) return
-    const bytes = await crypto.subtle.decrypt(partContext(row), identity.key, row.ciphertext).catch(() => undefined)
-    if (!bytes || bytes.byteLength !== Math.min(workspaceRangeSize, row.size - row.offset)) return
-    state.parts.push(new Uint8Array(bytes))
-    state.size = row.size
-    state.revision = row.revision
-    state.expiresAt = row.expiresAt
-    state.offset += bytes.byteLength
+  for (let lower = 0;;) {
+    const transaction = db.transaction(storeName, lower === 0 ? 'readwrite' : 'readonly')
+    const store = transaction.objectStore(storeName)
+    if (lower === 0) pruneTransferStorage(store)
+    const range = IDBKeyRange.bound([identity.id, lower], [identity.id, workspaceTransferLimit])
+    const [rows] = await Promise.all([
+      storageResult(store.getAll(range, checkpointReadBatch)) as Promise<SealedPart[]>,
+      storageDone(transaction),
+    ])
+    for (const row of rows) {
+      if (!consistentPart(row, state, identity.id) || state.parts.length > 0 && state.offset === state.size) return
+      const bytes = await crypto.subtle.decrypt(partContext(row), identity.key, row.ciphertext).catch(() => undefined)
+      if (!bytes || bytes.byteLength !== Math.min(workspaceRangeSize, row.size - row.offset)) return
+      state.parts.push(new Uint8Array(bytes))
+      state.size = row.size
+      state.revision = row.revision
+      state.expiresAt = row.expiresAt
+      state.offset += bytes.byteLength
+    }
+    if (rows.length < checkpointReadBatch) return state
+    lower = rows[rows.length - 1].offset + 1
   }
-  return state
 }
 
 async function sealPart({ id, key }: Identity, part: PartInfo, bytes: Uint8Array<ArrayBuffer>, expiresAt: number) {

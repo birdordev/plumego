@@ -10,6 +10,7 @@ import (
 )
 
 const WorkspaceUploadsMigration = "0399_local_workspace_uploads"
+const WorkspaceTransferLimitMigration = "0404_local_workspace_transfer_limit"
 const workspaceUploadKind = "workspace-blob-upload"
 const workspaceUploadQuota = 4
 
@@ -48,7 +49,7 @@ type workspaceUploadPayload struct {
 func (m WorkspaceUploadManifest) valid() bool {
 	return workspaceJobID.MatchString(m.ID) && validLabel.MatchString(m.Workspace) && validSHA(m.Generation) &&
 		delivery.ValidWorkspacePath(m.Path) && validSHA(m.SHA256) && validSHA(m.KeySHA256) &&
-		m.Size >= 0 && m.Size <= delivery.WorkspaceDownloadLimit
+		m.Size >= 0 && m.Size <= delivery.WorkspaceTransferLimit
 }
 
 func (m WorkspaceUploadManifest) operation() OperationInput {
