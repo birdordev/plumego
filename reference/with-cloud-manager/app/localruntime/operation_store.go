@@ -43,6 +43,9 @@ func (s Store) SubmitOperation(ctx context.Context, token string, scope identity
 	if _, browserPlan := input.Plan.nativeLNMPCatalogPlan(); browserPlan {
 		return Operation{}, ErrInvalid
 	}
+	if _, browserPlan := input.Plan.certificateCatalogPlan(); browserPlan {
+		return Operation{}, ErrInvalid
+	}
 	var result Operation
 	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		permission := identity.Execute
@@ -177,6 +180,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		}
 		if manifest, bound := current.Plan.nativeLNMPCatalogPlan(); status == operationApproved && bound {
 			if err := checkNativeLNMPCatalog(ctx, tx, scope, id, current.Plan, manifest); err != nil {
+				return err
+			}
+		}
+		if manifest, bound := current.Plan.certificateCatalogPlan(); status == operationApproved && bound {
+			if err := checkCertificateCatalog(ctx, tx, scope, id, current.Plan, manifest); err != nil {
 				return err
 			}
 		}

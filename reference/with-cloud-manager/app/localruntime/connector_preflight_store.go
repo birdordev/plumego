@@ -188,7 +188,7 @@ func (f connectorPreflights[C, I]) submit(ctx context.Context, s Store, token st
 				return err
 			}
 		}
-		if _, bound := state.Plan.nativeLNMPCatalogPlan(); bound {
+		if _, lnmp := state.Plan.nativeLNMPCatalogPlan(); lnmp || state.Plan.Kind == siteCertificateBindingKind {
 			if err := checkOperationVersion(ctx, tx, scope, connector, *state.Plan); err != nil {
 				return err
 			}

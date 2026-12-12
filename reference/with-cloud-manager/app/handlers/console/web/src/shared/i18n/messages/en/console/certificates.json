@@ -29,5 +29,14 @@
   "certificates.bound": "Certificate bound and HTTPS verified",
   "certificates.binding_restored": "Previous certificate configuration restored",
   "certificates.gateway_version_label": "Gateway configuration version",
-  "certificates.previous_fingerprint": "Previous certificate SHA-256"
+  "certificates.previous_fingerprint": "Previous certificate SHA-256",
+  "certificates.no_targets": "No certificate versions are registered on this connector.",
+  "certificates.select_target": "Certificate version",
+  "certificates.target_option": "{{0}} · {{1}} · {{2}}",
+  "certificates.preflight": "Check certificate binding",
+  "certificates.waiting": "Waiting for the site connector to verify the certificate and HTTPS configuration.",
+  "certificates.ineligible": "The selected certificate version changed. Refresh the list and run the check again.",
+  "certificates.preflight_unavailable": "The connector could not verify this binding. Check the site, certificate and gateway, then retry.",
+  "certificates.reset": "Reset preflight",
+  "certificates.preflight_expires": "Preflight expires at {{0}}"
 }

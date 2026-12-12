@@ -125,13 +125,33 @@ func TestLiveSiteCertificateBinding(t *testing.T) {
 	check(install, false, nil, "bound", false, false)
 	assertLeaves(first.LeafSHA)
 
-	bind := plan(nextProfile)
+	targets, paths, err := describeCertificateTargets(ctx, cfg.CertificateBindings)
+	if err != nil || len(targets) != 2 {
+		t.Fatalf("certificate catalog is incomplete: %d %v", len(targets), err)
+	}
+	consolePlan := func() Operation {
+		t.Helper()
+		for key, target := range targets {
+			if target.Version != next.Version {
+				continue
+			}
+			work := certificatePreflightInput{Profile: key, Generation: target.Generation}
+			planned, err := prepareCertificatePreflight(ctx, work, paths[key])
+			if err != nil || planned == nil || !work.matchesCatalogPlan(targets, *planned) {
+				t.Fatalf("preflight did not prepare the catalog certificate: %v", err)
+			}
+			return Operation{OperationInput: OperationInput{ID: "certificate-fixture", Plan: *planned}}
+		}
+		t.Fatal("next certificate was not published")
+		return Operation{}
+	}
+	bind := consolePlan()
 	check(bind, true, func(ctx context.Context) error {
 		setCaddyCertificateFixtureSetting(t, ctx, profile.AdminSocket, profile.Name)
 		return nil
 	}, "", true, true)
 	assertLeaves(first.LeafSHA)
-	bind = plan(nextProfile)
+	bind = consolePlan()
 	check(bind, true, func(context.Context) error {
 		upstreamStatus.Store(http.StatusBadGateway)
 		return nil
@@ -139,7 +159,7 @@ func TestLiveSiteCertificateBinding(t *testing.T) {
 	upstreamStatus.Store(http.StatusNoContent)
 	assertLeaves(first.LeafSHA)
 	check(bind, false, nil, "", false, true)
-	bind = plan(nextProfile)
+	bind = consolePlan()
 	check(bind, true, allow, "bound", true, false)
 	assertLeaves(next.LeafSHA)
 	check(bind, false, nil, "bound", false, false)

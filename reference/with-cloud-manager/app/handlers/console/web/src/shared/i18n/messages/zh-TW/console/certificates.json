@@ -29,5 +29,14 @@
   "certificates.bound": "憑證已繫結，HTTPS 驗證通過",
   "certificates.binding_restored": "已還原原憑證設定",
   "certificates.gateway_version_label": "閘道設定版本",
-  "certificates.previous_fingerprint": "原憑證 SHA-256"
+  "certificates.previous_fingerprint": "原憑證 SHA-256",
+  "certificates.no_targets": "此連接器目前沒有已登錄的憑證版本。",
+  "certificates.select_target": "憑證版本",
+  "certificates.target_option": "{{0}} · {{1}} · {{2}}",
+  "certificates.preflight": "檢查憑證繫結",
+  "certificates.waiting": "正在等候站點連接器驗證憑證與 HTTPS 設定。",
+  "certificates.ineligible": "選取的憑證版本已變更。請重新整理清單後再次檢查。",
+  "certificates.preflight_unavailable": "連接器無法確認繫結條件。請檢查站點、憑證與閘道後再試。",
+  "certificates.reset": "重設預檢",
+  "certificates.preflight_expires": "預檢於 {{0}} 到期"
 }

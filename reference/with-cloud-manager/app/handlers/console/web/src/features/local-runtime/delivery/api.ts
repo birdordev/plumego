@@ -191,7 +191,10 @@ export type WorkspaceCopyBatch = {
 export function parsePlan(raw: string): LocalPlan | undefined {
   try {
     const result = input.safeParse(JSON.parse(raw))
-    return result.success && !['workspace-text-edit', 'workspace-recycle', 'workspace-blob-upload', 'workspace-copy', 'workspace-move', 'workspace-archive'].includes(result.data.plan.kind) ? result.data : undefined
+    if (!result.success) return undefined
+    const plan = result.data.plan
+    if (plan.kind === 'site-certificate-bind' && readGatewayCertificateManifest(plan.manifest)?.catalog_generation) return undefined
+    return ['workspace-text-edit', 'workspace-recycle', 'workspace-blob-upload', 'workspace-copy', 'workspace-move', 'workspace-archive'].includes(plan.kind) ? undefined : result.data
   } catch {
     return undefined
   }

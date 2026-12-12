@@ -18,11 +18,12 @@ type GatewayCertificateBindingProfile struct {
 }
 
 type GatewayCertificateManifest struct {
-	ExpiresAt      time.Time `json:"expires_at"`
-	Domain         string    `json:"domain"`
-	GatewayVersion string    `json:"gateway_version"`
-	LeafSHA        string    `json:"leaf_sha256"`
-	PreviousSHA    string    `json:"previous_leaf_sha256,omitempty"`
+	ExpiresAt         time.Time `json:"expires_at"`
+	Domain            string    `json:"domain"`
+	GatewayVersion    string    `json:"gateway_version"`
+	LeafSHA           string    `json:"leaf_sha256"`
+	PreviousSHA       string    `json:"previous_leaf_sha256,omitempty"`
+	CatalogGeneration string    `json:"catalog_generation,omitempty"`
 }
 
 type GatewayCertificateIntent struct {
@@ -41,6 +42,7 @@ func ParseGatewayCertificateManifest(raw string) (GatewayCertificateManifest, er
 	if len(raw) > 2048 || decodeSiteJSON([]byte(raw), &m) != nil || !validDomain(m.Domain) ||
 		!versionPattern.MatchString(m.GatewayVersion) || !hexDigestPattern.MatchString(m.LeafSHA) ||
 		(m.PreviousSHA != "" && (!hexDigestPattern.MatchString(m.PreviousSHA) || m.PreviousSHA == m.LeafSHA)) ||
+		(m.CatalogGeneration != "" && !hexDigestPattern.MatchString(m.CatalogGeneration)) ||
 		!validRecoveryProtectionDeadline(m.ExpiresAt) {
 		return m, errGatewayCertificate
 	}
@@ -57,11 +59,15 @@ func GatewayCertificateFingerprint(gateway, version, artifact, baseline, manifes
 }
 
 func PlanGatewayCertificate(ctx context.Context, path string) (GatewayCertificateIntent, error) {
+	return planGatewayCertificate(ctx, path, "")
+}
+
+func planGatewayCertificate(ctx context.Context, path, generation string) (GatewayCertificateIntent, error) {
 	binding, err := loadGatewayCertificateBinding(path)
 	if err != nil {
 		return GatewayCertificateIntent{}, err
 	}
-	_, intent, err := binding.prepare(ctx)
+	_, intent, err := binding.prepare(ctx, generation)
 	return intent, err
 }
 
@@ -76,7 +82,7 @@ func ExecuteGatewayCertificate(ctx context.Context, path string, approved Gatewa
 	if err != nil {
 		return "", false, err
 	}
-	expected, err := b.intent(approved.BaselineSHA256, manifest.PreviousSHA)
+	expected, err := b.intent(approved.BaselineSHA256, manifest.PreviousSHA, manifest.CatalogGeneration)
 	if err != nil || approved != expected {
 		return "", false, errGatewayCertificate
 	}
@@ -87,7 +93,7 @@ func ExecuteGatewayCertificate(ctx context.Context, path string, approved Gatewa
 		}
 		return "bound", false, nil
 	}
-	cfg, current, err := b.prepare(ctx)
+	cfg, current, err := b.prepare(ctx, manifest.CatalogGeneration)
 	if err != nil || current != approved || authorize == nil {
 		return "", false, errors.Join(errGatewayCertificate, err)
 	}
@@ -142,7 +148,7 @@ func loadGatewayCertificateBinding(path string) (gatewayCertificateBinding, erro
 	return binding, errGatewayCertificate
 }
 
-func (b gatewayCertificateBinding) prepare(ctx context.Context) (gatewayCertificateConfig, GatewayCertificateIntent, error) {
+func (b gatewayCertificateBinding) prepare(ctx context.Context, generation string) (gatewayCertificateConfig, GatewayCertificateIntent, error) {
 	cfg, err := b.gateway.certificateConfig(ctx, b.site.domain)
 	if err != nil {
 		return cfg, GatewayCertificateIntent{}, err
@@ -160,7 +166,7 @@ func (b gatewayCertificateBinding) prepare(ctx context.Context) (gatewayCertific
 	}
 	cfg.previousChainSHA = previousFileSHA
 	baseline := sum([]byte(strings.Join([]string{cfg.etag, b.gateway.fingerprint("").ArtifactSHA256, b.dir, previousFileSHA}, "\x00")))
-	intent, err := b.intent(baseline, previous)
+	intent, err := b.intent(baseline, previous, generation)
 	return cfg, intent, err
 }
 
@@ -179,12 +185,13 @@ func (cfg gatewayCertificateConfig) previousCertificate(domain string) (string, 
 	return "", "", nil
 }
 
-func (b gatewayCertificateBinding) intent(baseline, previous string) (GatewayCertificateIntent, error) {
-	if !hexDigestPattern.MatchString(baseline) || previous == b.bundle.LeafSHA {
+func (b gatewayCertificateBinding) intent(baseline, previous, generation string) (GatewayCertificateIntent, error) {
+	if !hexDigestPattern.MatchString(baseline) || previous == b.bundle.LeafSHA ||
+		generation != "" && generation != b.consoleTarget().Generation {
 		return GatewayCertificateIntent{}, errGatewayCertificate
 	}
 	m := GatewayCertificateManifest{Domain: b.site.domain, GatewayVersion: b.gateway.profile.Version,
-		ExpiresAt: b.bundle.ExpiresAt, LeafSHA: b.bundle.LeafSHA, PreviousSHA: previous}
+		ExpiresAt: b.bundle.ExpiresAt, LeafSHA: b.bundle.LeafSHA, PreviousSHA: previous, CatalogGeneration: generation}
 	body, err := json.Marshal(m)
 	if err != nil {
 		return GatewayCertificateIntent{}, errGatewayCertificate

@@ -29,5 +29,14 @@
   "certificates.bound": "证书已绑定，HTTPS 验证通过",
   "certificates.binding_restored": "已恢复原证书配置",
   "certificates.gateway_version_label": "网关配置版本",
-  "certificates.previous_fingerprint": "原证书 SHA-256"
+  "certificates.previous_fingerprint": "原证书 SHA-256",
+  "certificates.no_targets": "此连接器暂无已登记的证书版本。",
+  "certificates.select_target": "证书版本",
+  "certificates.target_option": "{{0}} · {{1}} · {{2}}",
+  "certificates.preflight": "检查证书绑定",
+  "certificates.waiting": "等待站点连接器核验证书和 HTTPS 配置。",
+  "certificates.ineligible": "所选证书版本已变更。请刷新列表后重新检查。",
+  "certificates.preflight_unavailable": "连接器无法确认绑定条件。请检查站点、证书和网关后重试。",
+  "certificates.reset": "重置预检",
+  "certificates.preflight_expires": "预检于 {{0}} 到期"
 }

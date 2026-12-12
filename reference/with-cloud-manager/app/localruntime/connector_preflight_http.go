@@ -56,6 +56,13 @@ func nativeLNMPPreflightHTTP() connectorPreflightHTTP[NativeLNMPTargets, NativeL
 		requestFields: []string{"id", "profile", "generation", "action"}, catalogLimit: 48 << 10, receiptLimit: localOperationPlanLimit,
 	}
 }
+
+func certificatePreflightHTTP() connectorPreflightHTTP[certificateTargets, certificatePreflightInput] {
+	return connectorPreflightHTTP[certificateTargets, certificatePreflightInput]{
+		preflights: certificatePreflights(), segment: "certificate", operationName: "CertificateBinding", description: "site certificate binding",
+		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 32 << 10, receiptLimit: localOperationPlanLimit,
+	}
+}
 func (h connectorPreflightHTTP[C, I]) list(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
 	if r.URL.RawQuery != "" || r.ContentLength != 0 {
 		return nil, ErrInvalid

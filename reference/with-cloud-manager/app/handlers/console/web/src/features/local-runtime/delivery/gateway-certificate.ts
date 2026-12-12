@@ -8,6 +8,7 @@ const manifest = z.strictObject({
   gateway_version: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/u),
   leaf_sha256: digest,
   previous_leaf_sha256: digest.optional(),
+  catalog_generation: digest.optional(),
 }).refine(({ leaf_sha256, previous_leaf_sha256 }) => leaf_sha256 !== previous_leaf_sha256)
 
 export function readGatewayCertificateManifest(raw: string | undefined) {

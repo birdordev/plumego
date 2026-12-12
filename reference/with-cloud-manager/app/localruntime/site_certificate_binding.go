@@ -14,6 +14,10 @@ func PlanSiteCertificateBinding(ctx context.Context, profile string) (OperationP
 	if err != nil {
 		return OperationPlan{}, err
 	}
+	return siteCertificateBindingPlan(intent)
+}
+
+func siteCertificateBindingPlan(intent delivery.GatewayCertificateIntent) (OperationPlan, error) {
 	m, err := delivery.ParseGatewayCertificateManifest(intent.Manifest)
 	if err != nil {
 		return OperationPlan{}, err

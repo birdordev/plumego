@@ -107,7 +107,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 	}
 	if len(cfg.ManagedContainers) > 32 || len(cfg.ContainerLifecycles) > 32 || len(cfg.FileProfiles) > 16 || len(cfg.ServiceProfiles) > 16 ||
 		len(cfg.ProjectReleases) > delivery.MaxProjectReleaseProfiles || len(cfg.ProjectRuntimes) > 32 ||
-		len(cfg.DatabaseProfiles) > 16 || len(cfg.SiteRecoveryDrills) > 8 || len(cfg.PVCRecoveries) > 8 || len(cfg.PostgresPITR) > 8 || len(cfg.MySQLPITR) > 8 || len(cfg.KeeperApprovals) > 8 || len(cfg.ClickHouseRestores) > 8 || len(cfg.CacheAOFRestores) > 8 || len(cfg.NativeLNMPReleases) > maxNativeLNMPReleases || len(cfg.GatewayProfiles) > 16 || len(cfg.CertificateBindings) > 24 || len(cfg.ComposeProfiles) > 32 || len(cfg.FirewallScans) > 8 || len(cfg.FirewallChanges) > 8 ||
+		len(cfg.DatabaseProfiles) > 16 || len(cfg.SiteRecoveryDrills) > 8 || len(cfg.PVCRecoveries) > 8 || len(cfg.PostgresPITR) > 8 || len(cfg.MySQLPITR) > 8 || len(cfg.KeeperApprovals) > 8 || len(cfg.ClickHouseRestores) > 8 || len(cfg.CacheAOFRestores) > 8 || len(cfg.NativeLNMPReleases) > maxNativeLNMPReleases || len(cfg.GatewayProfiles) > 16 || len(cfg.CertificateBindings) > maxCertificateBindings || len(cfg.ComposeProfiles) > 32 || len(cfg.FirewallScans) > 8 || len(cfg.FirewallChanges) > 8 ||
 		len(cfg.PodmanResources) > 8 || len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil && len(cfg.PodmanCompose) == 0 || !cfg.validPodmanCompose() {
 		return collectorConfig{}, errConfig
 	}
