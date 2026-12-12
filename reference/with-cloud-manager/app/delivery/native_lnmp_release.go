@@ -18,9 +18,10 @@ import (
 var errLNMPRelease = errors.New("cannot verify or activate the native LNMP release")
 
 type NativeLNMPReleaseProfile struct {
-	Candidate   NativeLNMPReleaseBundle  `json:"candidate"`
-	Current     *NativeLNMPReleaseBundle `json:"current,omitempty"`
-	ReloadNginx bool                     `json:"reload_nginx,omitempty"`
+	Candidate      NativeLNMPReleaseBundle  `json:"candidate"`
+	Current        *NativeLNMPReleaseBundle `json:"current,omitempty"`
+	ReloadNginx    bool                     `json:"reload_nginx,omitempty"`
+	ConsoleActions []string                 `json:"console_actions,omitempty"`
 }
 
 type NativeLNMPReleaseBundle struct {
@@ -133,17 +134,11 @@ func (p NativeLNMPReleaseProfile) apply(ctx context.Context, units *os.Root, can
 
 func (b NativeLNMPReleaseBundle) load(ctx context.Context) (nativeLNMPRelease, error) {
 	var result nativeLNMPRelease
-	if DecodeFile(b.Profile, &result.site) != nil || !result.site.valid(b.Bundle) || privateDirectory(b.Bundle) != nil ||
-		!hexDigestPattern.MatchString(b.SHA256) {
-		return result, errLNMPRelease
+	site, receipt, err := b.inspect()
+	if err != nil {
+		return result, err
 	}
-	path := filepath.Join(b.Bundle, "receipt.json")
-	body, err := readPrivate(path, 64<<10)
-	var receipt NativeLNMPReceipt
-	if err != nil || sum(body) != b.SHA256 || decodeSiteJSON(body, &receipt) != nil || receipt.Name != result.site.Name ||
-		receipt.Version != result.site.Version || receipt.Destination != b.Bundle || receipt.HealthURL != nativeLNMPHealthURL(result.site.WebPort) {
-		return result, errLNMPRelease
-	}
+	result.site = site
 	for _, binary := range []NativeLNMPBinary{result.site.Nginx, result.site.PHP, result.site.MySQL} {
 		if checkProjectArtifact(ctx, binary.Path, binary.SHA256, true) != nil {
 			return result, errLNMPRelease
@@ -165,6 +160,22 @@ func (b NativeLNMPReleaseBundle) load(ctx context.Context) (nativeLNMPRelease, e
 	base := "plumego-lnmp-" + result.site.Name
 	result.units = []string{base + "-mysql.service", base + "-php.service", base + "-nginx.service"}
 	return result, nil
+}
+
+func (b NativeLNMPReleaseBundle) inspect() (NativeLNMPProfile, NativeLNMPReceipt, error) {
+	var site NativeLNMPProfile
+	if DecodeFile(b.Profile, &site) != nil || !site.valid(b.Bundle) || privateDirectory(b.Bundle) != nil ||
+		!hexDigestPattern.MatchString(b.SHA256) {
+		return NativeLNMPProfile{}, NativeLNMPReceipt{}, errLNMPRelease
+	}
+	path := filepath.Join(b.Bundle, "receipt.json")
+	body, err := readPrivate(path, 64<<10)
+	var receipt NativeLNMPReceipt
+	if err != nil || sum(body) != b.SHA256 || decodeSiteJSON(body, &receipt) != nil || receipt.Name != site.Name ||
+		receipt.Version != site.Version || receipt.Destination != b.Bundle || receipt.HealthURL != nativeLNMPHealthURL(site.WebPort) {
+		return NativeLNMPProfile{}, NativeLNMPReceipt{}, errLNMPRelease
+	}
+	return site, receipt, nil
 }
 
 func compatibleLNMPRelease(candidate, current NativeLNMPProfile) bool {

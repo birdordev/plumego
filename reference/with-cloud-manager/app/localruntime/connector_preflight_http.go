@@ -1,0 +1,153 @@
+package localruntime
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/birdordev/plumego/contract"
+	"github.com/birdordev/plumego/core"
+	"github.com/birdordev/plumego/router"
+	"github.com/birdordev/plumego/x/openapi"
+
+	"with-cloud-manager/app/handlers/transport"
+)
+
+type connectorPreflightHTTP[C preflightCatalog, I preflightInput[C]] struct {
+	preflights                          connectorPreflights[C, I]
+	segment, operationName, description string
+	requestFields                       []string
+	catalogLimit, receiptLimit          int64
+}
+
+func (h connectorPreflightHTTP[C, I]) route() string { return connectorRoute + "/" + h.segment }
+
+func (h connectorPreflightHTTP[C, I]) item() string { return h.route() + "-preflights/:preflight" }
+
+func (h connectorPreflightHTTP[C, I]) register(app *core.App, store Store) error {
+	return errors.Join(
+		app.Get(h.route()+"-targets", handler(store, app.Logger(), http.StatusOK, h.list)),
+		app.Post(h.route()+"-preflights", handler(store, app.Logger(), http.StatusCreated, h.request)),
+		app.Get(h.item(), handler(store, app.Logger(), http.StatusOK, h.get)),
+		app.Post(h.item()+"/submit", handler(store, app.Logger(), http.StatusCreated, h.submit)),
+		app.Post(h.route()+"-preflight-claim", handler(store, app.Logger(), http.StatusOK, h.claim)),
+		app.Put(h.item()+"/receipt", handler(store, app.Logger(), http.StatusOK, h.settle)),
+	)
+}
+
+func podmanPreflightHTTP() connectorPreflightHTTP[PodmanTargets, PodmanPreflightInput] {
+	return connectorPreflightHTTP[PodmanTargets, PodmanPreflightInput]{
+		preflights: podmanPreflights(), segment: "podman", operationName: "Podman", description: "Podman resource operations",
+		requestFields: []string{"id", "profile", "generation", "action", "resource"}, catalogLimit: 48 << 10, receiptLimit: localOperationBodyLimit,
+	}
+}
+
+func retirementPreflightHTTP() connectorPreflightHTTP[RetirementTargets, RetirementPreflightInput] {
+	return connectorPreflightHTTP[RetirementTargets, RetirementPreflightInput]{
+		preflights: retirementPreflights(), segment: "retirement", operationName: "Retirement", description: "site retirement",
+		requestFields: []string{"id", "profile", "generation", "recovery_point", "recovery_sha256", "protect_until"},
+		catalogLimit:  MaxReportBytes, receiptLimit: localOperationPlanLimit,
+	}
+}
+
+func nativeLNMPPreflightHTTP() connectorPreflightHTTP[NativeLNMPTargets, NativeLNMPPreflightInput] {
+	return connectorPreflightHTTP[NativeLNMPTargets, NativeLNMPPreflightInput]{
+		preflights: nativeLNMPPreflights(), segment: "native-lnmp", operationName: "NativeLNMP", description: "native LNMP releases",
+		requestFields: []string{"id", "profile", "generation", "action"}, catalogLimit: 48 << 10, receiptLimit: localOperationPlanLimit,
+	}
+}
+func (h connectorPreflightHTTP[C, I]) list(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	if r.URL.RawQuery != "" || r.ContentLength != 0 {
+		return nil, ErrInvalid
+	}
+	return h.preflights.catalogFor(ctx, store, req.token, req.scope, req.id)
+}
+
+func (h connectorPreflightHTTP[C, I]) request(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	if r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	var input I
+	if err := decodeOperation(r, &input); err != nil {
+		return nil, err
+	}
+	return h.preflights.request(ctx, store, req.token, req.scope, req.id, input)
+}
+
+func (h connectorPreflightHTTP[C, I]) get(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	id := router.Param(r, "preflight")
+	if !workspaceJobID.MatchString(id) || r.URL.RawQuery != "" || r.ContentLength != 0 {
+		return nil, ErrInvalid
+	}
+	return h.preflights.get(ctx, store, req.token, req.scope, req.id, id)
+}
+
+func (h connectorPreflightHTTP[C, I]) submit(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	id := router.Param(r, "preflight")
+	if !workspaceJobID.MatchString(id) || r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	var input struct {
+		SHA256 string `json:"sha256"`
+	}
+	if err := decodeOperation(r, &input); err != nil {
+		return nil, err
+	}
+	if !validSHA(input.SHA256) {
+		return nil, ErrInvalid
+	}
+	return h.preflights.submit(ctx, store, req.token, req.scope, req.id, id, input.SHA256)
+}
+
+func (h connectorPreflightHTTP[C, I]) claim(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	if r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	var input C
+	if err := contract.DecodeUniqueJSONRequest(r, &input, contract.JSONRequestOptions{MaxBytes: h.catalogLimit}); err != nil {
+		return nil, err
+	}
+	return h.preflights.claim(ctx, store, req.token, req.scope, req.id, input)
+}
+
+func (h connectorPreflightHTTP[C, I]) settle(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	id := router.Param(r, "preflight")
+	if !workspaceJobID.MatchString(id) || r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	var receipt connectorPreflightReceipt
+	if err := contract.DecodeUniqueJSONRequest(r, &receipt, contract.JSONRequestOptions{MaxBytes: h.receiptLimit}); err != nil {
+		return nil, err
+	}
+	if err := h.preflights.settle(ctx, store, req.token, req.scope, req.id, id, receipt); err != nil {
+		return nil, err
+	}
+	return struct{}{}, nil
+}
+
+func (h connectorPreflightHTTP[C, I]) hints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
+	for _, spec := range []struct {
+		method, route, id, status, description string
+		required                               []string
+		agent                                  bool
+	}{
+		{"GET", h.route() + "-targets", "list" + h.operationName + "PreflightTargets", "200", "List registered targets for " + h.description, nil, false},
+		{"POST", h.route() + "-preflights", "request" + h.operationName + "Preflight", "201", "Request a read-only check for " + h.description, h.requestFields, false},
+		{"GET", h.item(), "get" + h.operationName + "Preflight", "200", "Read the preflight of the current requester", nil, false},
+		{"POST", h.item() + "/submit", "submit" + h.operationName + "Preflight", "201", "Submit the exact preflight plan for independent approval", []string{"sha256"}, false},
+		{"POST", h.route() + "-preflight-claim", "claim" + h.operationName + "Preflight", "200", "Publish available targets and lease a read-only preflight", nil, true},
+		{"PUT", h.item() + "/receipt", "settle" + h.operationName + "Preflight", "200", "Settle a leased preflight for " + h.description, []string{"lease", "status"}, true},
+	} {
+		op := operation(spec.id, spec.status, spec.description, spec.method != "GET")
+		if spec.agent {
+			op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
+		}
+		if spec.method != "GET" {
+			op.Body = transport.ServiceCatalogBody(spec.required, true)
+		}
+		op.Responses["400"] = openapi.Response{Description: "Invalid target, plan or request"}
+		op.Responses["404"] = openapi.Response{Description: "Connector or active preflight unavailable to the requester"}
+		op.Responses["409"] = openapi.Response{Description: "Stale, changed or ineligible preflight"}
+		hints[spec.method+" "+spec.route] = op
+	}
+}

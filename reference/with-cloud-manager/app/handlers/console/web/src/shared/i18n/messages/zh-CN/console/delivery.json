@@ -204,5 +204,13 @@
   "delivery.lnmp_host": "目标主机摘要",
   "delivery.lnmp_previous": "切换前版本",
   "delivery.lnmp_previous_sha": "切换前制品摘要",
-  "delivery.lnmp_active": "站点已激活并通过业务探针"
+  "delivery.lnmp_active": "站点已激活并通过业务探针",
+  "delivery.lnmp_no_targets": "当前连接器没有发布可从网页发起的原生 LNMP 版本。",
+  "delivery.lnmp_select_release": "站点与版本",
+  "delivery.lnmp_target_option": "{{0}} · {{1}} → {{2}}（{{3}}）",
+  "delivery.lnmp_preflight": "运行发布预检",
+  "delivery.lnmp_waiting": "连接器正在核对站点制品、当前服务和业务探针。",
+  "delivery.lnmp_ineligible": "站点配置、版本或操作权限已变化，请刷新后重试。",
+  "delivery.lnmp_unavailable": "连接器无法验证制品或当前服务，请检查站点日志。",
+  "delivery.lnmp_reset": "丢弃本次预检"
 }

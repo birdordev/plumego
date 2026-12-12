@@ -98,7 +98,11 @@ site-delivery native-lnmp-release-apply -native-lnmp-release "$activation" -mani
 
 ### 从应用交付审批原生 LNMP 发布
 
-把站点私有激活配置的绝对路径登记在连接器的 `native_lnmp_releases`，配置 `operation_workers` 和 `operation_journal`，并在已准备的 Linux systemd 主机上以 root 运行连接器。操作计划支持首次激活、重启切换和 Nginx 平滑重载。站点侧生成计划后，项目管理员将其导入「应用交付」，由另一位审批人核对并批准。
+应用迁移 `0408_local_native_lnmp_preflights` 后升级 API、控制台、站点连接器和告警控制器。把站点私有激活配置的绝对路径登记在连接器的 `native_lnmp_releases`，配置 `operation_workers` 和 `operation_journal`，并在已准备的 Linux systemd 主机上以 root 运行连接器。
+
+在要开放给网页的激活配置中增加 `"console_actions": ["deploy"]`。需要开放具有旧版本制品的回滚方案时使用 `["deploy","rollback"]`，也可只登记 `["rollback"]`。首次激活只支持 `deploy`。项目管理员进入「本地资源 → 应用交付 → 原生 LNMP 发布」，选择站点版本和动作，运行预检并提交独立审批。连接器现场读取制品、systemd 单元与业务探针。网页只接收登记的版本标识、摘要和预检结果。连接器目录、操作配置或制品变化时，旧预检计划会在提交、审批或执行时被拒绝。回滚的目标版本需要有该站点成功交付的历史。
+
+在站点通过 CLI 生成的固定计划也可以导入「应用交付」。
 
 ```sh
 site-delivery native-lnmp-operation-plan -native-lnmp-release "$activation" -action deploy -id "$operation"

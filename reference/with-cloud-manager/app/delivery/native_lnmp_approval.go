@@ -12,11 +12,12 @@ import (
 )
 
 type NativeLNMPApprovalPlan struct {
-	HostSHA256     string `json:"host_sha256"`
-	CandidateSHA   string `json:"candidate_sha256"`
-	CurrentSHA     string `json:"current_sha256,omitempty"`
-	CurrentVersion string `json:"current_version,omitempty"`
-	Mode           string `json:"mode"`
+	HostSHA256        string `json:"host_sha256"`
+	CandidateSHA      string `json:"candidate_sha256"`
+	CurrentSHA        string `json:"current_sha256,omitempty"`
+	CurrentVersion    string `json:"current_version,omitempty"`
+	Mode              string `json:"mode"`
+	CatalogGeneration string `json:"catalog_generation,omitempty"`
 }
 
 type NativeLNMPApproval struct {
@@ -25,26 +26,13 @@ type NativeLNMPApproval struct {
 
 func ParseNativeLNMPApproval(raw string, version, action string) (NativeLNMPApprovalPlan, error) {
 	var plan NativeLNMPApprovalPlan
-	if len(raw) > 2048 || !versionPattern.MatchString(version) || action != "deploy" && action != "rollback" {
+	if len(raw) > 2048 {
 		return plan, errLNMPRelease
 	}
 	if err := decodeSiteJSON([]byte(raw), &plan); err != nil {
 		return plan, err
 	}
-	if !hexDigestPattern.MatchString(plan.HostSHA256) || !hexDigestPattern.MatchString(plan.CandidateSHA) ||
-		plan.CurrentVersion == version {
-		return plan, errLNMPRelease
-	}
-	switch plan.Mode {
-	case "install":
-		if plan.CurrentVersion != "" || plan.CurrentSHA != "" || action != "deploy" {
-			return plan, errLNMPRelease
-		}
-	case "restart", "reload":
-		if !versionPattern.MatchString(plan.CurrentVersion) || !hexDigestPattern.MatchString(plan.CurrentSHA) {
-			return plan, errLNMPRelease
-		}
-	default:
+	if !plan.valid(version, action) {
 		return plan, errLNMPRelease
 	}
 	body, err := json.Marshal(plan)
@@ -54,23 +42,49 @@ func ParseNativeLNMPApproval(raw string, version, action string) (NativeLNMPAppr
 	return plan, nil
 }
 
+func (plan NativeLNMPApprovalPlan) valid(version, action string) bool {
+	if !versionPattern.MatchString(version) || action != "deploy" && action != "rollback" ||
+		plan.CatalogGeneration != "" && !hexDigestPattern.MatchString(plan.CatalogGeneration) ||
+		!hexDigestPattern.MatchString(plan.HostSHA256) || !hexDigestPattern.MatchString(plan.CandidateSHA) ||
+		plan.CurrentVersion == version {
+		return false
+	}
+	switch plan.Mode {
+	case "install":
+		if plan.CurrentVersion != "" || plan.CurrentSHA != "" || action != "deploy" {
+			return false
+		}
+	case "restart", "reload":
+		if !versionPattern.MatchString(plan.CurrentVersion) || !hexDigestPattern.MatchString(plan.CurrentSHA) {
+			return false
+		}
+	default:
+		return false
+	}
+	return true
+}
+
 func NativeLNMPApprovalFingerprint(site, version, action, baseline, manifest string) string {
 	return sum([]byte(strings.Join([]string{"native-lnmp-approval-v1", site, version, action, baseline, manifest}, "\x00")))
 }
 
 func PlanNativeLNMPApproval(ctx context.Context, path, action string) (NativeLNMPApproval, error) {
-	approval, _, _, err := runNativeLNMPApproval(ctx, path, action, nil, false, nil)
+	approval, _, _, err := runNativeLNMPApproval(ctx, path, action, "", nil, false, nil)
 	return approval, err
 }
 
 func ExecuteNativeLNMPApproval(ctx context.Context, path string, approval NativeLNMPApproval, execute bool,
 	authorize func(context.Context) error,
 ) (string, bool, error) {
-	_, state, wrote, err := runNativeLNMPApproval(ctx, path, approval.Action, &approval, execute, authorize)
+	manifest, err := ParseNativeLNMPApproval(approval.Manifest, approval.Version, approval.Action)
+	if err != nil {
+		return "", false, err
+	}
+	_, state, wrote, err := runNativeLNMPApproval(ctx, path, approval.Action, manifest.CatalogGeneration, &approval, execute, authorize)
 	return state, wrote, err
 }
 
-func runNativeLNMPApproval(ctx context.Context, path, action string, approved *NativeLNMPApproval, execute bool,
+func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration string, approved *NativeLNMPApproval, execute bool,
 	authorize func(context.Context) error,
 ) (_ NativeLNMPApproval, _ string, _ bool, retErr error) {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
@@ -86,7 +100,7 @@ func runNativeLNMPApproval(ctx context.Context, path, action string, approved *N
 	if err != nil {
 		return NativeLNMPApproval{}, "", false, err
 	}
-	intent, err := profile.approval(candidate, previous, action)
+	intent, err := profile.approval(candidate, previous, action, catalogGeneration)
 	if err != nil {
 		return intent, "", false, err
 	}
@@ -136,28 +150,43 @@ func runNativeLNMPApproval(ctx context.Context, path, action string, approved *N
 	return intent, state, true, err
 }
 
-func (p NativeLNMPReleaseProfile) approval(candidate, previous nativeLNMPRelease, action string) (NativeLNMPApproval, error) {
+func (p NativeLNMPReleaseProfile) approval(candidate, previous nativeLNMPRelease, action, generation string) (NativeLNMPApproval, error) {
 	intent := NativeLNMPApproval{Site: candidate.site.Name, Version: candidate.site.Version, Action: action}
-	host, err := ServiceHostIdentity()
+	plan, err := p.describeApproval(previous.site.Version)
 	if err != nil {
 		return intent, err
 	}
-	plan := NativeLNMPApprovalPlan{HostSHA256: host, CandidateSHA: p.Candidate.SHA256, Mode: "install"}
-	if p.Current != nil {
-		plan.CurrentSHA, plan.CurrentVersion, plan.Mode = p.Current.SHA256, previous.site.Version, "restart"
-		if p.ReloadNginx {
-			plan.Mode = "reload"
+	if generation != "" {
+		current, err := p.consoleGeneration()
+		if err != nil || current != generation || !slices.Contains(p.ConsoleActions, action) {
+			return intent, errors.Join(errLNMPRelease, err)
 		}
+		plan.CatalogGeneration = generation
+	}
+	if !plan.valid(intent.Version, action) {
+		return intent, errLNMPRelease
 	}
 	body, err := json.Marshal(plan)
 	if err != nil {
 		return intent, err
 	}
-	if _, err := ParseNativeLNMPApproval(string(body), intent.Version, action); err != nil {
-		return intent, err
-	}
 	intent.Manifest = string(body)
 	return intent, nil
+}
+
+func (p NativeLNMPReleaseProfile) describeApproval(previousVersion string) (NativeLNMPApprovalPlan, error) {
+	host, err := ServiceHostIdentity()
+	if err != nil {
+		return NativeLNMPApprovalPlan{}, err
+	}
+	plan := NativeLNMPApprovalPlan{HostSHA256: host, CandidateSHA: p.Candidate.SHA256, Mode: "install"}
+	if p.Current != nil {
+		plan.CurrentSHA, plan.CurrentVersion, plan.Mode = p.Current.SHA256, previousVersion, "restart"
+		if p.ReloadNginx {
+			plan.Mode = "reload"
+		}
+	}
+	return plan, nil
 }
 
 func (a *NativeLNMPApproval) bind(baseline string) {

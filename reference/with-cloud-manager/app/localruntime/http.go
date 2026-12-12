@@ -41,8 +41,9 @@ func Register(app *core.App, store Store) error {
 		registerWebsiteTrafficRoutes(app, store),
 		registerWebsiteTrafficRules(app, store),
 		app.Put(firewallScanRoute, handler(store, app.Logger(), http.StatusOK, publishFirewallScan)),
-		registerPodmanPreflights(app, store),
-		registerRetirementPreflights(app, store),
+		podmanPreflightHTTP().register(app, store),
+		retirementPreflightHTTP().register(app, store),
+		nativeLNMPPreflightHTTP().register(app, store),
 		registerWorkspaceReads(app, store),
 		registerWorkspaceEdits(app, store),
 		registerWorkspaceRecycle(app, store),
@@ -162,8 +163,9 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	websiteTrafficHints(hints, operation)
 	websiteTrafficRuleHints(hints, operation)
 	firewallScanHints(hints, operation)
-	podmanPreflightHints(hints, operation)
-	retirementPreflightHints(hints, operation)
+	podmanPreflightHTTP().hints(hints, operation)
+	retirementPreflightHTTP().hints(hints, operation)
+	nativeLNMPPreflightHTTP().hints(hints, operation)
 	workspaceReadHints(hints, operation)
 	workspaceEditHints(hints, operation)
 	workspaceRecycleHints(hints, operation)

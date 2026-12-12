@@ -14,6 +14,10 @@ func PlanNativeLNMPRelease(ctx context.Context, path, action string) (OperationP
 	if err != nil {
 		return OperationPlan{}, err
 	}
+	return nativeLNMPPlan(intent)
+}
+
+func nativeLNMPPlan(intent delivery.NativeLNMPApproval) (OperationPlan, error) {
 	manifest, err := delivery.ParseNativeLNMPApproval(intent.Manifest, intent.Version, intent.Action)
 	if err != nil {
 		return OperationPlan{}, err

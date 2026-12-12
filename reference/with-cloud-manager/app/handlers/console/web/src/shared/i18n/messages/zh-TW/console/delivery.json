@@ -204,5 +204,13 @@
   "delivery.lnmp_host": "目標主機摘要",
   "delivery.lnmp_previous": "切換前版本",
   "delivery.lnmp_previous_sha": "切換前成品摘要",
-  "delivery.lnmp_active": "網站已啟用並通過服務探測"
+  "delivery.lnmp_active": "網站已啟用並通過服務探測",
+  "delivery.lnmp_no_targets": "目前的連接器沒有發布可從網頁操作的原生 LNMP 版本。",
+  "delivery.lnmp_select_release": "網站與版本",
+  "delivery.lnmp_target_option": "{{0}} · {{1}} → {{2}}（{{3}}）",
+  "delivery.lnmp_preflight": "執行發布預檢",
+  "delivery.lnmp_waiting": "連接器正在核對網站成品、目前的服務及服務探測。",
+  "delivery.lnmp_ineligible": "網站設定、版本或操作權限已變更，請重新整理後再試。",
+  "delivery.lnmp_unavailable": "連接器無法驗證成品或目前的服務，請檢查網站記錄。",
+  "delivery.lnmp_reset": "捨棄本次預檢"
 }

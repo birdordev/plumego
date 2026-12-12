@@ -204,5 +204,13 @@
   "delivery.lnmp_host": "Target host digest",
   "delivery.lnmp_previous": "Previous release",
   "delivery.lnmp_previous_sha": "Previous artifact digest",
-  "delivery.lnmp_active": "Site active and readiness verified"
+  "delivery.lnmp_active": "Site active and readiness verified",
+  "delivery.lnmp_no_targets": "This connector has not published any Native LNMP releases for the console.",
+  "delivery.lnmp_select_release": "Site and release",
+  "delivery.lnmp_target_option": "{{0}} · {{1}} → {{2}} ({{3}})",
+  "delivery.lnmp_preflight": "Run release preflight",
+  "delivery.lnmp_waiting": "The connector is checking release artifacts, existing services and readiness.",
+  "delivery.lnmp_ineligible": "The site configuration, release or allowed action changed. Refresh and try again.",
+  "delivery.lnmp_unavailable": "The connector could not verify the artifacts or existing services. Check the site logs.",
+  "delivery.lnmp_reset": "Discard this preflight"
 }

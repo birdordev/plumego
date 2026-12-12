@@ -130,12 +130,26 @@ echo "ready";
 	cfg := collectorConfig{NativeLNMPReleases: []string{path}}
 	plan := func(bundle, current *delivery.NativeLNMPReleaseBundle, action string, reload bool) Operation {
 		t.Helper()
-		retirementFixtureJSON(t, path, delivery.NativeLNMPReleaseProfile{Candidate: *bundle, Current: current, ReloadNginx: reload})
-		plan, err := PlanNativeLNMPRelease(ctx, path, action)
-		if err != nil {
-			t.Fatal(err)
+		actions := []string{"deploy"}
+		if current != nil {
+			actions = append(actions, "rollback")
 		}
-		return Operation{OperationInput: OperationInput{ID: "fixture", Plan: plan}}
+		retirementFixtureJSON(t, path, delivery.NativeLNMPReleaseProfile{
+			Candidate: *bundle, Current: current, ReloadNginx: reload, ConsoleActions: actions,
+		})
+		targets, paths, err := nativeLNMPTargets(ctx, cfg.NativeLNMPReleases)
+		if err != nil || len(targets) != 1 {
+			t.Fatalf("native LNMP target could not be published: %v", err)
+		}
+		var operation Operation
+		for key, target := range targets {
+			plan, err := prepareNativeLNMPPreflight(ctx, NativeLNMPPreflightInput{Profile: key, Generation: target.Generation, Action: action}, paths[key])
+			if err != nil {
+				t.Fatal(err)
+			}
+			operation.OperationInput = OperationInput{ID: "fixture", Plan: *plan}
+		}
+		return operation
 	}
 	allow := func(context.Context) error { return nil }
 	check := func(op Operation, execute bool, gate operationGate, want string, writes bool, failure bool) {
@@ -147,6 +161,12 @@ echo "ready";
 	}
 	v1, v2, bad := makeBundle("v1", config, true), makeBundle("v2", config, true), makeBundle("bad", config, false)
 	first := plan(&v1, nil, "deploy", false)
+	retirementFixtureJSON(t, path, delivery.NativeLNMPReleaseProfile{Candidate: v1})
+	if _, err := PlanNativeLNMPRelease(ctx, path, "deploy"); err != nil {
+		t.Fatalf("fixed CLI plan was rejected: %v", err)
+	}
+	check(first, true, allow, "", false, true)
+	retirementFixtureJSON(t, path, delivery.NativeLNMPReleaseProfile{Candidate: v1, ConsoleActions: []string{"deploy"}})
 	check(first, true, func(context.Context) error { return errors.New("no approval") }, "", false, true)
 	check(first, true, allow, "active", true, false)
 	check(first, false, nil, "active", false, false)
@@ -164,7 +184,7 @@ echo "ready";
 	broken := plan(&bad, &v1, "deploy", true)
 	check(broken, true, allow, "rolled_back", true, true)
 	check(broken, false, nil, "", false, true)
-	retirementFixtureJSON(t, path, delivery.NativeLNMPReleaseProfile{Candidate: v1, Current: &v2, ReloadNginx: true})
+	retirementFixtureJSON(t, path, delivery.NativeLNMPReleaseProfile{Candidate: v1, Current: &v2, ReloadNginx: true, ConsoleActions: []string{"deploy", "rollback"}})
 	check(rollback, false, nil, "active", false, false)
 	alternateConfig := filepath.Join(root, "config-v3")
 	if err := os.Mkdir(alternateConfig, 0755); err != nil {

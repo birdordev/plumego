@@ -188,6 +188,11 @@ func (f connectorPreflights[C, I]) submit(ctx context.Context, s Store, token st
 				return err
 			}
 		}
+		if _, bound := state.Plan.nativeLNMPCatalogPlan(); bound {
+			if err := checkOperationVersion(ctx, tx, scope, connector, *state.Plan); err != nil {
+				return err
+			}
+		}
 		result, _, err = insertLocalOperation(ctx, tx, actor, connector, OperationInput{ID: id, Plan: *state.Plan})
 		return err
 	})
