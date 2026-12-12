@@ -198,6 +198,14 @@ func (t keeperRecoveryTarget) tableReference() string {
 }
 
 func (t keeperRecoveryTarget) currentState(ctx context.Context) (ClickHouseKeeperState, error) {
+	state, err := t.currentMetadata(ctx)
+	if err != nil {
+		return state, err
+	}
+	return t.readKeeperData(ctx, state)
+}
+
+func (t keeperRecoveryTarget) currentMetadata(ctx context.Context) (ClickHouseKeeperState, error) {
 	var state ClickHouseKeeperState
 	started, err := t.client.incarnation(ctx)
 	if err != nil || started != t.started {
@@ -232,8 +240,11 @@ func (t keeperRecoveryTarget) currentState(ctx context.Context) (ClickHouseKeepe
 			return state, errClickHouseKeeper
 		}
 	}
+	return state, nil
+}
 
-	raw, err = t.query(ctx, "SELECT count(),toString(sum(cityHash64(tuple(*)))) FROM "+t.tableReference()+" SETTINGS max_threads=2")
+func (t keeperRecoveryTarget) readKeeperData(ctx context.Context, state ClickHouseKeeperState) (ClickHouseKeeperState, error) {
+	raw, err := t.query(ctx, "SELECT count(),toString(sum(cityHash64(tuple(*)))) FROM "+t.tableReference()+" SETTINGS max_threads=2")
 	values := strings.Split(raw, "\t")
 	if err != nil || len(values) != 2 {
 		return state, errClickHouseKeeper

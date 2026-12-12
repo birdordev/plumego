@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"with-cloud-manager/app/delivery"
+	"with-cloud-manager/app/localruntime"
 )
 
 func clickHouseBackupCommand(ctx context.Context, action, profile, destination string, out *json.Encoder) error {
@@ -47,4 +49,15 @@ func clickHouseKeeperCommand(ctx context.Context, action, profile, fingerprint s
 		return err
 	}
 	return out.Encode(result)
+}
+
+func clickHouseKeeperApprovalCommand(ctx context.Context, profile, id string, out *json.Encoder) error {
+	if id == "" {
+		return errors.New("operation ID required")
+	}
+	plan, err := localruntime.PlanClickHouseKeeper(ctx, profile)
+	if err != nil {
+		return err
+	}
+	return out.Encode(localruntime.OperationInput{ID: id, Plan: plan})
 }

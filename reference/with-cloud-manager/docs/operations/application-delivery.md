@@ -391,6 +391,20 @@ site-delivery clickhouse-keeper-restore -clickhouse-keeper "$topology" -manifest
 
 执行只对匹配基线的只读副本运行 `SYSTEM RESTORE REPLICA`。回执要求复制队列排空、副本成员与配置齐全、同分片副本的行数和校验一致。该流程从存活的复制表本地数据重建其 Keeper 元数据。Keeper 集群部署、ACL 和其他应用协调数据的恢复由站点另行完成。 [ClickHouse 复制表系统命令](https://clickhouse.com/docs/sql-reference/statements/system#restore-replica)
 
+#### 统一审批与分片验收
+
+连接器启用 `operation_workers` 和 `operation_journal`，在 `clickhouse_keeper_approvals` 登记私有审批配置文件。审批配置的 `topology` 使用上一节的副本清单。用 `keeper_endpoints` 为每个 Keeper 逻辑名称登记目标集群的 `host:port` 列表，并准备权限为 0700 的持久 `report_directory`。配置 `recovery_point_at`（最后一次已核验业务数据的时间）、`failure_at`、`max_rpo_ms` 和 `max_rto_ms`。所有副本须停止业务写入。ClickHouse 执行账号须能读取目标表、`system.replicas`、`system.zookeeper` 和 `system.zookeeper_connection`，以及对目标表执行 `SYSTEM RESTORE REPLICA`。
+
+```sh
+site-delivery clickhouse-keeper-approval-plan -clickhouse-keeper-approval "$approval_profile" -id restore-keeper > keeper-approval.json
+```
+
+在「应用交付」导入计划。独立审批人核对预览中的分片、路径、端点、副本容器以及行数和校验值。连接器在每次派发前核对当前 Keeper 端点、容器代次、数据基线和有效租约。已经恢复的副本可继续参与验证。收到不明确的执行结果时，先只读核对该副本是否已经恢复读写，凭准确状态继续检查或保留待对账状态。若部分副本恢复后租约结束，由独立管理员核对现场并关闭旧操作，再提交新计划审批，已恢复副本只参与核验。
+
+全部预期副本恢复读写、成员一致且队列排空后，再复查原行数和校验值。RPO 从最后一次已核验业务数据的时间算到故障，RTO 从故障算到此次读回完成。回执写入私有报告目录，返回传输丢失后可通过只读对账取回。恢复目标未达标时保留已恢复集群及报告，现场复核完成后再恢复业务写入。 [ClickHouse Keeper 会话表](https://clickhouse.com/docs/reference/system-tables/zookeeper_connection)
+
+`TestLiveKeeperApproval` 使用真实双副本及空 Keeper。设置 `PLUMEGO_KEEPER_APPROVAL` 指向可丢弃环境的审批配置，验收首个副本完成后撤权、仅观察部分恢复现场、重新审批剩余副本以及回执重读。API 用例 `TestAcceptanceKeeperApproval` 核对独立审批、租约和副本计数验证。
+
 
 ## 站外仓库和每日备份
 

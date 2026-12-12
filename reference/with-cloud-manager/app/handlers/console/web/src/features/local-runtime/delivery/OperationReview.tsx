@@ -10,6 +10,7 @@ import { PlanDetails } from './PlanDetails'
 import { RecoveryEvidence } from './RecoveryEvidence'
 import { readPVCRecoveryPlan } from './pvcRecovery'
 import { readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
+import { readKeeperPlan } from './keeper'
 
 export function OperationReview({ target, entry, saved }: { target: string; entry: LocalOperation; saved: (entry: LocalOperation) => void }) {
   const [busy, setBusy] = useState(false)
@@ -28,6 +29,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
   const pitr = plan.kind === 'site-mysql-pitr' ? readMySQLPITRPlan(plan.manifest) :
     plan.kind === 'site-postgres-pitr' ? readPostgresPITRPlan(plan.manifest) : undefined
   const pitrReceipt = plan.kind === 'site-mysql-pitr' ? receipt?.mysql_pitr : receipt?.postgres_pitr
+  const keeper = plan.kind === 'site-clickhouse-keeper' && readKeeperPlan(plan.manifest)
+  const keeperReceipt = keeper && receipt?.clickhouse_keeper
   const restorable = admin && plan.kind === 'workspace-recycle' && plan.action === 'trash' && entry.status === 'succeeded' &&
     receipt?.state === 'trashed'
 
@@ -80,6 +83,7 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
         [translate('delivery.runtime_tree_digest'), <code>{receipt.runtime.tree_sha256}</code>],
       ] as const : []),
       ...(pitrReceipt ? [[translate('delivery.pitr_seal'), <code>{pitrReceipt.seal_sha256}</code>]] as const : []),
+      ...(keeperReceipt ? [[translate('delivery.keeper_healthy_replicas'), keeperReceipt.healthy_replicas]] as const : []),
     ]} />
     {completedRecovery && (receipt?.recovery ? <RecoveryEvidence evidence={receipt.recovery} /> :
       <p>{translate('delivery.recovery_no_measurements')}</p>)}
@@ -87,6 +91,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       max_rto_ms: pvc.max_rto_ms, recovery_point_at: pvc.recovery_point_at, file_sample_sha256: pvcReceipt.sample_sha256 }} />}
     {pitr && pitrReceipt && <RecoveryEvidence evidence={{ ...pitrReceipt, max_rpo_ms: pitr.max_rpo_ms,
       max_rto_ms: pitr.max_rto_ms, recovery_point_at: pitrReceipt.last_commit_at, row_sample_sha256: pitrReceipt.sample_sha256 }} />}
+    {keeper && keeperReceipt && <RecoveryEvidence evidence={{ ...keeperReceipt, max_rpo_ms: keeper.max_rpo_ms,
+      max_rto_ms: keeper.max_rto_ms, recovery_point_at: keeper.recovery_point_at }} />}
     <div className="row-actions">
       {entry.status === 'requested' && approver && anotherUser ?
         <button type="button" disabled={busy} onClick={() => { void decide('approve') }}>{translate('ui.approve')}</button> : null}

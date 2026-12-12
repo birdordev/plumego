@@ -96,6 +96,7 @@ func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 	var pvcRecovery *delivery.PVCRecoveryReport
 	var postgresPITR *delivery.PITREvidence
 	var mysqlPITR *delivery.PITREvidence
+	var keeper *delivery.KeeperEvidence
 	switch op.Plan.Kind {
 	case workspaceEditKind:
 		state, dispatched = a.applyWorkspaceEdit(workCtx, token, *op, execute, input, authorize)
@@ -103,6 +104,8 @@ func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 		state, dispatched = a.applyWorkspaceUpload(workCtx, token, *op, execute, input, authorize)
 	case SiteRecoveryDrillKind:
 		state, dispatched, recovery = siteRecoveryDrillOperation(workCtx, a.config, *op, execute, authorize)
+	case keeperApprovalKind:
+		state, dispatched, keeper = keeperApprovalOperation(workCtx, a.config, *op, execute, authorize)
 	case mysqlPITRKind:
 		state, dispatched, mysqlPITR = mysqlPITROperation(workCtx, a.config, *op, execute, authorize)
 	case postgresPITRKind:
@@ -118,7 +121,7 @@ func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 	}
 	cancel()
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
-		Runtime: runtimeEvidence, Container: containerEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR}
+		Runtime: runtimeEvidence, Container: containerEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper}
 	switch {
 	case op.Plan.matchesState(state):
 		receipt.Status, receipt.State = operationSucceeded, state
