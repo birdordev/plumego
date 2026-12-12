@@ -73,3 +73,22 @@ CMP_TEST_DELIVERY_CADDY=/path/to/caddy \
 ```
 
 验收 DNS-01 时，使 Pebble 和 Caddy 均可查询隔离权威 DNS 的测试区域。使用带测试 DNS 插件的 Caddy，把 `CMP_TEST_ACME_DNS_PROVIDER_CONFIG` 指向其全局 DNS 插件 JSON 文件，并将 `CMP_TEST_ACME_DNS_RESOLVER` 设为隔离解析器的 IP 和端口，可省略 `CMP_TEST_ACME_HTTP_PORT`。测试检查签发、续期、失败回退和挑战 TXT 清理。测试账号应仅能更新测试域名。
+
+### 续期失败和告警恢复演练
+
+在隔离网络内让 Pebble 通过 HTTP-01 验证 `managed-acme.example.test`，并将默认签发有效期设为 3650 秒。把该域名解析到运行测试的主机，Pebble 须能访问测试指定的 HTTP 端口。测试通过隔离的 ACME 中继缩短续期等待，并在首次签发后拒绝续期订单。待连接器上报旧证书临期且 HTTPS 仍可用，确认项目告警已打开且通知已送达，再恢复签发。测试核对新证书指纹和到期时间、原告警结案及签名恢复通知。[Pebble 默认配置](https://github.com/letsencrypt/pebble/blob/main/test/config/pebble-config.json)
+
+```sh
+cd reference/with-cloud-manager
+CMP_TEST_ACME_RENEWAL_DRILL=1 \
+  CMP_TEST_DELIVERY_CADDY=/path/to/caddy \
+  CMP_TEST_ACME_DIRECTORY=https://pebble:14000/dir \
+  CMP_TEST_ACME_DRILL_ROOT_ENDPOINT=https://pebble:15000/roots/0 \
+  CMP_TEST_ACME_AUTHORITY_CA=/path/to/pebble-api-ca.pem \
+  CMP_TEST_ACME_AUTHORITY_NAME=localhost \
+  CMP_TEST_ACME_HTTP_PORT=5002 \
+  CLOUD_MANAGER_TEST_DATABASE_URL='host=drill-db user=cmp_stage dbname=cmp_stage sslmode=disable' \
+  go test ./app/integration/api -run '^TestAcceptanceACMERenewalFailureAndRecovery$' -timeout 5m -v
+```
+
+`CMP_TEST_ACME_AUTHORITY_NAME` 填写 Pebble HTTPS 证书中的校验名称。证书名称与连接地址相同时可以省略。示例数据库地址仅用于隔离容器网络，数据库需允许测试创建和清理独立 schema。
