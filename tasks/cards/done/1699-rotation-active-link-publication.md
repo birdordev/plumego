@@ -34,7 +34,7 @@ Files:
 
 检查号为 29,30,31,43，状态为源码确认。
 
-旧活动链接先移除，接着创建新链接。创建失败时文件 writer 已切换但链接失效；此处障碍限于内部文件后端。 [log/glog_rotation.go:150](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/log/glog_rotation.go#L150)
+旧活动链接先移除，接着创建新链接。创建失败时文件 writer 已切换但链接失效；此处障碍限于内部文件后端。 [log/glog_rotation.go:150](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/log/glog_rotation.go#L150)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

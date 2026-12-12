@@ -33,7 +33,7 @@ Files:
 
 检查号为 3,5,6,16，状态为补证。
 
-根门面构造使用空依赖，别名保留给显式 core 装配。当前示例首要展示最小服务。 [plumego.go:34](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/plumego.go#L34)
+根门面构造使用空依赖，别名保留给显式 core 装配。当前示例首要展示最小服务。 [plumego.go:34](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/plumego.go#L34)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

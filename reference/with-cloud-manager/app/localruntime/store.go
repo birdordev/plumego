@@ -77,7 +77,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, NativeLNMPPreflightMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, CertificatePreflightMigration)
+	if err := dbschema.Apply(ctx, db, CertificatePreflightMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, CertificateACMEPreflightMigration)
 }
 
 func MigrateContainerAlerts(ctx context.Context, db *sql.DB) error {

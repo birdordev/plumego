@@ -33,7 +33,7 @@ Files:
 
 检查号为 6,22,38，状态为补证。
 
-已有 typed nil 检查，值优先于指针且按深度优先遍历。共享分支和多实例候选需额外证据。 [contract/errors.go:398](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/contract/errors.go#L398)
+已有 typed nil 检查，值优先于指针且按深度优先遍历。共享分支和多实例候选需额外证据。 [contract/errors.go:398](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/contract/errors.go#L398)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

@@ -24,57 +24,57 @@
 ### P1
 
 - **1690 未知健康状态在摘要入口映射为成功**（已复现，§9 6,21,38,42）
-  - 公开 Manager 返回未知健康状态时，摘要输出 200，而同一模型经 readiness 返回 503。外部监控只消费摘要状态码时会得到成功信号。 [x/observability/ops/healthhttp/helpers.go:66](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/x/observability/ops/healthhttp/helpers.go#L66)
+  - 公开 Manager 返回未知健康状态时，摘要输出 200，而同一模型经 readiness 返回 503。外部监控只消费摘要状态码时会得到成功信号。 [x/observability/ops/healthhttp/helpers.go:66](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/x/observability/ops/healthhttp/helpers.go#L66)
   - 最小方案。让状态映射显式列出健康和降级，未知或空状态走 503。保留原健康模型和成功响应结构。
   - 回归验收。用同一 Manager 对照未知、空、健康、降级和失败状态，检查摘要和 readiness 的约定。 [任务卡](../../tasks/cards/done/1690-health-unknown-status.md)
 - **1691 全量组件端点在编码失败时返回空 200**（已复现，§9 21,22,23,38,42,46）
-  - 上一轮修过 writeHealthResponse 的提交前编码，本端点仍忽略 WriteResponse 的失败。包含一个不可编码的人工详情时录得 200、零正文，调用方无法区分有效探测。 [x/observability/ops/healthhttp/handlers.go:129](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/x/observability/ops/healthhttp/handlers.go#L129)
+  - 上一轮修过 writeHealthResponse 的提交前编码，本端点仍忽略 WriteResponse 的失败。包含一个不可编码的人工详情时录得 200、零正文，调用方无法区分有效探测。 [x/observability/ops/healthhttp/handlers.go:129](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/x/observability/ops/healthhttp/handlers.go#L129)
   - 最小方案。复用健康宿主已有的提交前编码与固定错误处理，并验证写失败之后不会尝试第二次提交。
   - 回归验收。通过 AllComponentsHealthHandler 传入正常详情及不可编码占位值，核对最终状态、结构、request_id 及提交次数。 [任务卡](../../tasks/cards/done/1691-components-encode-failure.md)
 - **1692 清理时钟回调重入 Stop 导致互等**（已复现，§9 28,29,33,40,47）
-  - 注入的 Config.Now 由清理协程调用。回调同步调用 Stop 后等待同一协程的退出信号，隔离测试定位到两者互等。 [security/abuse/limiter.go:462](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/security/abuse/limiter.go#L462)
+  - 注入的 Config.Now 由清理协程调用。回调同步调用 Stop 后等待同一协程的退出信号，隔离测试定位到两者互等。 [security/abuse/limiter.go:462](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/security/abuse/limiter.go#L462)
   - 最小方案。明确时钟回调必须可快速返回并与关停分离。若需要支持轻量可重入时钟，后台使用 ticker 时间，把可注入时钟的业务用途和兼容要求先写清楚。
   - 回归验收。用独立进程或合成时间验证最终清理和 Stop 的时钟约定，多调用者仍同步等待实际清理退出。 [任务卡](../../tasks/cards/done/1692-limiter-clock-stop-reentry.md)
 
 ### P2
 
 - **1693 正文超限后被舍弃的写入返回成功**（已复现，§9 6,20,22,23,39）
-  - 超限产生一次 413 且下游正文被舍弃；下游 Write 的返回却为完整字节数、nil 错误。业务可能误以为已发送，和同一包装的 FlushError 不一致。 [middleware/bodylimit/body_limit.go:107](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/bodylimit/body_limit.go#L107)
+  - 超限产生一次 413 且下游正文被舍弃；下游 Write 的返回却为完整字节数、nil 错误。业务可能误以为已发送，和同一包装的 FlushError 不一致。 [middleware/bodylimit/body_limit.go:107](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/bodylimit/body_limit.go#L107)
   - 最小方案。盘点对阻断结果的依赖，再统一 Write 和 FlushError 的拒绝信号；原请求出现的 413 或已提交终态仍只写一次。
   - 回归验收。同时验证提交前、提交后、空写入、写入数与错误分类。 [任务卡](../../tasks/cards/done/1693-bodylimit-write-result.md)
 - **1694 正文限制覆写传入请求的 Body**（源码确认，§9 6,18,26,29,34）
-  - 正文限制在进入下游前改变同一个 Request。外层保留原请求的适配器在返回后读到包装器；与 requestid 已确定的派生请求所有权不同。 [middleware/bodylimit/body_limit.go:62](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/bodylimit/body_limit.go#L62)
+  - 正文限制在进入下游前改变同一个 Request。外层保留原请求的适配器在返回后读到包装器；与 requestid 已确定的派生请求所有权不同。 [middleware/bodylimit/body_limit.go:62](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/bodylimit/body_limit.go#L62)
   - 最小方案。先核对 Close 及请求对象所有权，再通过浅复制请求把包装器传给下游，并检查外层超时取消。
   - 回归验收。原 Body 标识不变，下游读超限和 Close 正常；两种 timeout 顺序稳定。 [任务卡](../../tasks/cards/done/1694-body-replacement-request-ownership.md)
 - **1695 回放超限后缓冲容量仍被保留**（源码确认，§9 16,23,29,35,48）
-  - ClearBody 调用 bytes.Buffer.Reset，复用容量保留至 recorder 不可达。原注释说释放内存，迟到 worker 仍可持有对象。 [middleware/timeout/timeout.go:268](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/timeout/timeout.go#L268)
+  - ClearBody 调用 bytes.Buffer.Reset，复用容量保留至 recorder 不可达。原注释说释放内存，迟到 worker 仍可持有对象。 [middleware/timeout/timeout.go:268](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/timeout/timeout.go#L268)
   - 最小方案。在确认回放放弃后释放正文底层存储，同时保留已捕获的响应状态和退出路径；同步修正文档。
   - 回归验收。注入大而有界正文超限，检查保留容量、退出及单次错误提交，不观察不相关 GC 波动。 [任务卡](../../tasks/cards/done/1695-timeout-buffer-reset-retention.md)
 - **1696 关停诊断回调可覆盖 Shutdown 错误**（源码确认，§9 22,28,33,36）
-  - 网络关停返回错误时，先调用注入 logger 再包装错误。logger 抛 panic 会掩盖本应可分类的取消或期限错误。 [core/lifecycle.go:95](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/core/lifecycle.go#L95)
+  - 网络关停返回错误时，先调用注入 logger 再包装错误。logger 抛 panic 会掩盖本应可分类的取消或期限错误。 [core/lifecycle.go:95](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/core/lifecycle.go#L95)
   - 最小方案。将关停诊断改为局部 best-effort，保留 Shutdown 原 cause；复核是否采用相同的无路由诊断约定。
   - 回归验收。受控活动连接触发期限并配置人工失败的 logger，断言 errors.Is 和后续关停可用。 [任务卡](../../tasks/cards/done/1696-shutdown-diagnostic-panic.md)
 - **1697 KV 读取预算超出缺少机器可判结果**（源码确认，§9 14,22,29,41）
-  - 预读大小及读取后两条边界都返回仅含格式化文案的错误。调用方只能匹配字符串来区分可提高预算的快照和普通 I/O 错误。 [store/kv/persistence.go:73](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/kv/persistence.go#L73)
+  - 预读大小及读取后两条边界都返回仅含格式化文案的错误。调用方只能匹配字符串来区分可提高预算的快照和普通 I/O 错误。 [store/kv/persistence.go:73](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/kv/persistence.go#L73)
   - 最小方案。统一构造读取预算错误，先盘点已有 sentinel 及公开影响；需要新增公开分类时独立走 API 审核。
   - 回归验收。验证两个边界的分类、主 cause 和失败后的目录锁释放。 [任务卡](../../tasks/cards/done/1697-kv-limit-error-classification.md)
 - **1698 合并器成功回放未扣减等待者计数**（源码确认，§9 28,29,32,35）
-  - 等待者入队递增；取消、超时和失败分支部分递减，但成功回放路径结束后未扣减。当前公开 Stats 只返回活跃键，未发现外部统计错报。 [middleware/singleflight/singleflight.go:265](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/singleflight/singleflight.go#L265)
+  - 等待者入队递增；取消、超时和失败分支部分递减，但成功回放路径结束后未扣减。当前公开 Stats 只返回活跃键，未发现外部统计错报。 [middleware/singleflight/singleflight.go:265](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/singleflight/singleflight.go#L265)
   - 最小方案。删除无人消费的计数，或把等待者所有权统一收束在退出 defer，确保每次只更新一次。
   - 回归验收。覆盖成功、写失败、取消及超时，确认没有受影响的公开结果或钩子。 [任务卡](../../tasks/cards/done/1698-coalescer-waiter-lifetime-accounting.md)
 - **1699 内部日志轮换失败时可能丢失原活动链接**（源码确认，§9 29,30,31,43）
-  - 旧活动链接先移除，接着创建新链接。创建失败时文件 writer 已切换但链接失效；此处障碍限于内部文件后端。 [log/glog_rotation.go:150](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/log/glog_rotation.go#L150)
+  - 旧活动链接先移除，接着创建新链接。创建失败时文件 writer 已切换但链接失效；此处障碍限于内部文件后端。 [log/glog_rotation.go:150](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/log/glog_rotation.go#L150)
   - 最小方案。在同目录创建临时链接并在成功后替换，失败时保留旧的活动链接，明确 Windows 替换行为。
   - 回归验收。验证新文件继续写入、旧链接在注入失败时可读、没有遗留临时链接。 [任务卡](../../tasks/cards/done/1699-rotation-active-link-publication.md)
 
 ### P3
 
 - **1700 观测回调注释将路由覆盖写成整个下游请求**（源码确认，§9 16,27,34,39）
-  - 回调收到入站准备后的请求，加上 writer 发布的路由元数据；注释可能让调用者以为下游任意 WithContext 值都回传。 [middleware/internal/telemetry/helpers.go:189](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/internal/telemetry/helpers.go#L189)
+  - 回调收到入站准备后的请求，加上 writer 发布的路由元数据；注释可能让调用者以为下游任意 WithContext 值都回传。 [middleware/internal/telemetry/helpers.go:189](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/internal/telemetry/helpers.go#L189)
   - 最小方案。明确复制边界及 span 从响应头等约定来源取得。
   - 回归验收。核对旁路上下文不会传播，公开已知路由仍可读。 [任务卡](../../tasks/cards/done/1700-telemetry-observer-context-comment.md)
 - **1701 DB 打开文档缺少连接池延迟建连约定**（源码确认，§9 6,15,16,41）
-  - Open 默认调用 sql.Open 并配置 pool，GoDoc 却称打开数据库连接。调用者可能将构造成功作为网络可达判据。 [store/db/sql.go:144](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/db/sql.go#L144)
+  - Open 默认调用 sql.Open 并配置 pool，GoDoc 却称打开数据库连接。调用者可能将构造成功作为网络可达判据。 [store/db/sql.go:144](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/db/sql.go#L144)
   - 最小方案。明确返回池句柄，并引用现有 Ping 入口。
   - 回归验收。用桩驱动计数验证配置过程和显式 Ping 的不同阶段。 [任务卡](../../tasks/cards/done/1701-database-open-doc-laziness.md)
 

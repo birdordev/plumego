@@ -33,7 +33,7 @@ Files:
 
 检查号为 28,31,34,41，状态为补证。
 
-已有删除过期键与重开测试。Get 只增 miss 并保持快照，这与 Exists、Keys 的自动过滤不同。 [store/kv/kv.go:196](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/kv/kv.go#L196)
+已有删除过期键与重开测试。Get 只增 miss 并保持快照，这与 Exists、Keys 的自动过滤不同。 [store/kv/kv.go:196](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/kv/kv.go#L196)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

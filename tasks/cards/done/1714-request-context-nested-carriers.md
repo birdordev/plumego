@@ -33,7 +33,7 @@ Files:
 
 检查号为 27,34,38，状态为补证。
 
-多个载体用不同 context key，参数快照可能在层叠调用后读取。 [contract/context_core.go:114](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/contract/context_core.go#L114)
+多个载体用不同 context key，参数快照可能在层叠调用后读取。 [contract/context_core.go:114](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/contract/context_core.go#L114)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

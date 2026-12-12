@@ -63,6 +63,14 @@ func certificatePreflightHTTP() connectorPreflightHTTP[certificateTargets, certi
 		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 32 << 10, receiptLimit: localOperationPlanLimit,
 	}
 }
+
+func certificateACMEPreflightHTTP() connectorPreflightHTTP[acmeCertificateTargets, acmeCertificatePreflightInput] {
+	return connectorPreflightHTTP[acmeCertificateTargets, acmeCertificatePreflightInput]{
+		preflights: certificateACMEPreflights(), segment: certificateACMESegment, operationName: "CertificateACME", description: "site ACME issuance",
+		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 32 << 10, receiptLimit: localOperationPlanLimit,
+	}
+}
+
 func (h connectorPreflightHTTP[C, I]) list(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
 	if r.URL.RawQuery != "" || r.ContentLength != 0 {
 		return nil, ErrInvalid

@@ -33,7 +33,7 @@ Files:
 
 检查号为 5,14,15,36，状态为补证。
 
-构造对 nil 接口使用 discard，但 typed nil 指针保留。部分 logger 可能支持零值，不能仅凭接口形态推断。 [core/dependencies.go:14](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/core/dependencies.go#L14)
+构造对 nil 接口使用 discard，但 typed nil 指针保留。部分 logger 可能支持零值，不能仅凭接口形态推断。 [core/dependencies.go:14](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/core/dependencies.go#L14)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

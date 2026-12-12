@@ -36,3 +36,4 @@ website/.astro/
 
 .playwright-cli/
 .claude/
+.local/

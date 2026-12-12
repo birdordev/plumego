@@ -33,7 +33,7 @@ Files:
 
 检查号为 28,31,32,37，状态为补证。
 
-group 名下共享根状态，冻结的双向可见性可能影响已登记的 group 句柄。 [router/router.go:213](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/router/router.go#L213)
+group 名下共享根状态，冻结的双向可见性可能影响已登记的 group 句柄。 [router/router.go:213](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/router/router.go#L213)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

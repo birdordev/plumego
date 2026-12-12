@@ -3,6 +3,7 @@ package delivery
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -11,15 +12,22 @@ import (
 const gatewayACMEWait = 60 * time.Second
 
 func PlanGatewayACME(ctx context.Context, path string) (GatewayCertificateIntent, error) {
+	return planGatewayACME(ctx, path, "")
+}
+
+func planGatewayACME(ctx context.Context, path, generation string) (GatewayCertificateIntent, error) {
 	a, err := loadGatewayACME(path)
 	if err != nil {
 		return GatewayCertificateIntent{}, err
 	}
-	_, _, intent, err := a.prepare(ctx)
+	_, _, intent, err := a.prepare(ctx, generation)
 	return intent, err
 }
 
-func (a gatewayACME) prepare(ctx context.Context) (gatewayACMEConfig, []byte, GatewayCertificateIntent, error) {
+func (a gatewayACME) prepare(ctx context.Context, generation string) (gatewayACMEConfig, []byte, GatewayCertificateIntent, error) {
+	if generation != "" && generation != acmeCatalogGeneration(a.artifact) {
+		return gatewayACMEConfig{}, nil, GatewayCertificateIntent{}, errGatewayACME
+	}
 	cfg, err := a.readConfig(ctx)
 	if err != nil || cfg.installed {
 		return cfg, nil, GatewayCertificateIntent{}, errors.Join(errGatewayACME, err)
@@ -35,20 +43,40 @@ func (a gatewayACME) prepare(ctx context.Context) (gatewayACMEConfig, []byte, Ga
 		return cfg, nil, GatewayCertificateIntent{}, err
 	}
 	baseline := sum([]byte(cfg.etag))
-	return cfg, desired, a.intent(baseline), nil
+	intent, err := a.intent(baseline, generation)
+	return cfg, desired, intent, err
 }
 
-func (a gatewayACME) intent(baseline string) GatewayCertificateIntent {
+func (a gatewayACME) intent(baseline, generation string) (GatewayCertificateIntent, error) {
+	if generation != "" && generation != acmeCatalogGeneration(a.artifact) {
+		return GatewayCertificateIntent{}, errGatewayACME
+	}
+	m := a.manifest
+	m.CatalogGeneration = generation
+	body, err := json.Marshal(m)
+	if err != nil {
+		return GatewayCertificateIntent{}, errGatewayACME
+	}
+	manifest := string(body)
 	gateway, version := a.gateway.profile.Name, a.profile.Version
 	return GatewayCertificateIntent{Gateway: gateway, Version: version, ArtifactSHA256: a.artifact, BaselineSHA256: baseline,
-		Manifest: a.manifest, SHA256: GatewayACMEFingerprint(gateway, version, a.artifact, baseline, a.manifest)}
+		Manifest: manifest, SHA256: GatewayACMEFingerprint(gateway, version, a.artifact, baseline, manifest)}, nil
+}
+
+func (a gatewayACME) matches(approved GatewayCertificateIntent, generation string) bool {
+	current, err := a.intent(approved.BaselineSHA256, generation)
+	return err == nil && current == approved
 }
 
 func ExecuteGatewayACME(ctx context.Context, path string, approved GatewayCertificateIntent, execute bool,
 	authorize func(context.Context) error,
 ) (string, bool, *GatewayACMEEvidence, error) {
+	m, err := ParseGatewayACMEManifest(approved.Manifest)
+	if err != nil || !hexDigestPattern.MatchString(approved.BaselineSHA256) {
+		return "", false, nil, errGatewayACME
+	}
 	a, err := loadGatewayACME(path)
-	if err != nil || !hexDigestPattern.MatchString(approved.BaselineSHA256) || a.intent(approved.BaselineSHA256) != approved {
+	if err != nil || !a.matches(approved, m.CatalogGeneration) {
 		return "", false, nil, errors.Join(errGatewayACME, err)
 	}
 	if !execute {
@@ -61,14 +89,14 @@ func ExecuteGatewayACME(ctx context.Context, path string, approved GatewayCertif
 		}
 		return "", false, nil, errGatewayACME
 	}
-	cfg, desired, intent, err := a.prepare(ctx)
+	cfg, desired, intent, err := a.prepare(ctx, m.CatalogGeneration)
 	if err != nil || approved != intent || authorize == nil {
 		return "", false, nil, errors.Join(errGatewayACME, err)
 	}
 	if err := authorize(ctx); err != nil {
 		return "", false, nil, &OperationPhaseError{Phase: "authorization", Err: err}
 	}
-	if current, err := loadGatewayACME(path); err != nil || current.intent(approved.BaselineSHA256) != approved {
+	if current, err := loadGatewayACME(path); err != nil || !current.matches(approved, m.CatalogGeneration) {
 		return "", false, nil, errors.Join(errGatewayACME, err)
 	}
 	_, _, writeErr := a.gateway.certificateRequest(ctx, http.MethodPatch, cfg.etag, desired)

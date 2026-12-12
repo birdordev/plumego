@@ -33,7 +33,7 @@ Files:
 
 检查号为 29,34,35,48，状态为补证。
 
-池已有 64 段上限，出池路径和 backtracking 的切片尾部清理相互影响。 [router/pool.go:47](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/router/pool.go#L47)
+池已有 64 段上限，出池路径和 backtracking 的切片尾部清理相互影响。 [router/pool.go:47](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/router/pool.go#L47)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

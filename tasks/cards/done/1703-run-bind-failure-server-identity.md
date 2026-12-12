@@ -33,7 +33,7 @@ Files:
 
 检查号为 6,28,31,36，状态为补证。
 
-Run 在绑定之前已经发布 Server；绑定失败并不等于完成 Shutdown。 [core/lifecycle.go:34](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/core/lifecycle.go#L34)
+Run 在绑定之前已经发布 Server；绑定失败并不等于完成 Shutdown。 [core/lifecycle.go:34](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/core/lifecycle.go#L34)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

@@ -13,6 +13,11 @@ const maxCertificateBindings = 24
 
 type certificateTargets map[string]delivery.GatewayCertificateTarget
 
+type certificateCatalogTarget interface {
+	ConsoleKey() string
+	Valid() bool
+}
+
 type certificatePreflightInput struct {
 	ID         string `json:"id"`
 	Profile    string `json:"profile"`
@@ -28,6 +33,10 @@ func certificatePreflights() connectorPreflights[certificateTargets, certificate
 func (targets certificateTargets) empty() bool { return len(targets) == 0 }
 
 func (targets certificateTargets) valid() bool {
+	return validCertificateTargets(targets)
+}
+
+func validCertificateTargets[T certificateCatalogTarget](targets map[string]T) bool {
 	if targets == nil || len(targets) > maxCertificateBindings {
 		return false
 	}
@@ -60,7 +69,7 @@ func (i certificatePreflightInput) matchesCatalogPlan(targets certificateTargets
 }
 
 func (p OperationPlan) certificateCatalogPlan() (delivery.GatewayCertificateManifest, bool) {
-	if p.Kind != siteCertificateBindingKind {
+	if p.Kind != siteCertificateBindingKind || p.Action != "bind" {
 		return delivery.GatewayCertificateManifest{}, false
 	}
 	m, err := delivery.ParseGatewayCertificateManifest(p.Manifest)
@@ -87,4 +96,22 @@ func checkCertificateCatalog(ctx context.Context, tx *sql.Tx, scope identity.Sco
 
 func PruneCertificatePreflights(ctx context.Context, tx *sql.Tx, tenant, project string) error {
 	return certificatePreflights().prune(ctx, tx, tenant, project)
+}
+
+func (p OperationPlan) certificateCatalogBound() bool {
+	if _, bound := p.certificateCatalogPlan(); bound {
+		return true
+	}
+	_, bound := p.acmeCatalogPlan()
+	return bound
+}
+
+func checkCertificateOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
+	if manifest, bound := plan.certificateCatalogPlan(); bound {
+		return checkCertificateCatalog(ctx, tx, scope, connector, plan, manifest)
+	}
+	if manifest, bound := plan.acmeCatalogPlan(); bound {
+		return checkCertificateACMECatalog(ctx, tx, scope, connector, plan, manifest)
+	}
+	return nil
 }

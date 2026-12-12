@@ -23,26 +23,30 @@ func (a agent) pollCertificatePreflight(ctx context.Context) error {
 }
 
 func describeCertificateTargets(ctx context.Context, profiles []string) (certificateTargets, map[string]string, error) {
-	targets := make(certificateTargets)
+	return describeCertificateProfiles(ctx, profiles, delivery.DescribeGatewayCertificateTarget)
+}
+
+func describeCertificateProfiles[T certificateCatalogTarget](ctx context.Context, profiles []string, describe func(string) (T, error)) (map[string]T, map[string]string, error) {
+	targets := make(map[string]T)
 	paths := make(map[string]string)
 	var catalogErr error
 	for _, path := range profiles {
 		if err := ctx.Err(); err != nil {
-			return certificateTargets{}, nil, errors.Join(catalogErr, err)
+			return map[string]T{}, nil, errors.Join(catalogErr, err)
 		}
-		target, err := delivery.DescribeGatewayCertificateTarget(path)
+		target, err := describe(path)
 		if err != nil {
 			catalogErr = errors.Join(catalogErr, err)
 			continue
 		}
 		key := target.ConsoleKey()
 		if _, duplicate := paths[key]; duplicate {
-			return certificateTargets{}, nil, errors.Join(catalogErr, ErrConflict)
+			return map[string]T{}, nil, errors.Join(catalogErr, ErrConflict)
 		}
 		targets[key], paths[key] = target, path
 	}
-	if !targets.valid() {
-		return certificateTargets{}, nil, errors.Join(catalogErr, ErrInvalid)
+	if !validCertificateTargets(targets) {
+		return map[string]T{}, nil, errors.Join(catalogErr, ErrInvalid)
 	}
 	return targets, paths, catalogErr
 }

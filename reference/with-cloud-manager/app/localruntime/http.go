@@ -47,6 +47,7 @@ func Register(app *core.App, store Store) error {
 		retirementPreflightHTTP().register(app, store),
 		nativeLNMPPreflightHTTP().register(app, store),
 		certificatePreflightHTTP().register(app, store),
+		certificateACMEPreflightHTTP().register(app, store),
 		registerWorkspaceReads(app, store),
 		registerWorkspaceEdits(app, store),
 		registerWorkspaceRecycle(app, store),
@@ -171,6 +172,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	retirementPreflightHTTP().hints(hints, operation)
 	nativeLNMPPreflightHTTP().hints(hints, operation)
 	certificatePreflightHTTP().hints(hints, operation)
+	certificateACMEPreflightHTTP().hints(hints, operation)
 	workspaceReadHints(hints, operation)
 	workspaceEditHints(hints, operation)
 	workspaceRecycleHints(hints, operation)

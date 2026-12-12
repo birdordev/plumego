@@ -33,7 +33,7 @@ Files:
 
 检查号为 29,33,39,47，状态为补证。
 
-回调同步运行且 panic 已隔离，耗时直接影响 ServeHTTP 返回。 [middleware/internal/telemetry/helpers.go:197](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/internal/telemetry/helpers.go#L197)
+回调同步运行且 panic 已隔离，耗时直接影响 ServeHTTP 返回。 [middleware/internal/telemetry/helpers.go:197](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/internal/telemetry/helpers.go#L197)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

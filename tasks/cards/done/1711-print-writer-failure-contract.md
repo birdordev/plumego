@@ -33,7 +33,7 @@ Files:
 
 检查号为 16,22,29,37，状态为补证。
 
-入口只接受 io.Writer，API 无返回值。文档注明遇到首错误停止，需要确认中途失败的输出边界。 [router/metadata.go:203](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/router/metadata.go#L203)
+入口只接受 io.Writer，API 无返回值。文档注明遇到首错误停止，需要确认中途失败的输出边界。 [router/metadata.go:203](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/router/metadata.go#L203)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

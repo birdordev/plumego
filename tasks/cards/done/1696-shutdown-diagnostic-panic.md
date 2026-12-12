@@ -35,7 +35,7 @@ Files:
 
 检查号为 22,28,33,36，状态为源码确认。
 
-网络关停返回错误时，先调用注入 logger 再包装错误。logger 抛 panic 会掩盖本应可分类的取消或期限错误。 [core/lifecycle.go:95](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/core/lifecycle.go#L95)
+网络关停返回错误时，先调用注入 logger 再包装错误。logger 抛 panic 会掩盖本应可分类的取消或期限错误。 [core/lifecycle.go:95](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/core/lifecycle.go#L95)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

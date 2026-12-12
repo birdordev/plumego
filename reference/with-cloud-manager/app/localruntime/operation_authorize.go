@@ -134,8 +134,8 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 			return Operation{}, err
 		}
 	}
-	if manifest, bound := op.Plan.certificateCatalogPlan(); bound {
-		if err := checkCertificateCatalog(ctx, tx, scope, id, op.Plan, manifest); err != nil {
+	if op.Plan.Kind == siteCertificateBindingKind {
+		if err := checkCertificateOperationCatalog(ctx, tx, scope, id, op.Plan); err != nil {
 			return Operation{}, err
 		}
 	}

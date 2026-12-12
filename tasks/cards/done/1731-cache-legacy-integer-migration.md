@@ -33,7 +33,7 @@ Files:
 
 检查号为 6,22,31,41，状态为补证。
 
-兼容读取 gob，成功更新走普通字符串写入，错误保留原值。 [store/cache/memory.go:550](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/cache/memory.go#L550)
+兼容读取 gob，成功更新走普通字符串写入，错误保留原值。 [store/cache/memory.go:550](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/cache/memory.go#L550)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

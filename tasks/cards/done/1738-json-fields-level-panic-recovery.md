@@ -33,7 +33,7 @@ Files:
 
 检查号为 23,33,43,46，状态为补证。
 
-编码器 panic 恢复和短写降级分别有证据。需要确认坏单字段不会让仍有效的应用记录消失。 [log/json.go:282](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/log/json.go#L282)
+编码器 panic 恢复和短写降级分别有证据。需要确认坏单字段不会让仍有效的应用记录消失。 [log/json.go:282](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/log/json.go#L282)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

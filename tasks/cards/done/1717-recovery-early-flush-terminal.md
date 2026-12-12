@@ -33,7 +33,7 @@ Files:
 
 检查号为 23,24,39,46，状态为补证。
 
-目前按 wrapped writer 的 Written 决定是否生成错误；Flush 的普通 I/O 错误和不支持有不同语义。 [middleware/recovery/recover.go:69](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/recovery/recover.go#L69)
+目前按 wrapped writer 的 Written 决定是否生成错误；Flush 的普通 I/O 错误和不支持有不同语义。 [middleware/recovery/recover.go:69](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/recovery/recover.go#L69)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

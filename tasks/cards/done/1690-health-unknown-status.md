@@ -35,7 +35,7 @@ Files:
 
 检查号为 6,21,38,42，状态为已复现。
 
-公开 Manager 返回未知健康状态时，摘要输出 200，而同一模型经 readiness 返回 503。外部监控只消费摘要状态码时会得到成功信号。 [x/observability/ops/healthhttp/helpers.go:66](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/x/observability/ops/healthhttp/helpers.go#L66)
+公开 Manager 返回未知健康状态时，摘要输出 200，而同一模型经 readiness 返回 503。外部监控只消费摘要状态码时会得到成功信号。 [x/observability/ops/healthhttp/helpers.go:66](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/x/observability/ops/healthhttp/helpers.go#L66)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

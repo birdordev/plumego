@@ -12,6 +12,10 @@ func PlanSiteCertificateACME(ctx context.Context, profile string) (OperationPlan
 	if err != nil {
 		return OperationPlan{}, err
 	}
+	return siteCertificateACMEPlan(intent)
+}
+
+func siteCertificateACMEPlan(intent delivery.GatewayCertificateIntent) (OperationPlan, error) {
 	m, err := delivery.ParseGatewayACMEManifest(intent.Manifest)
 	if err != nil {
 		return OperationPlan{}, err
@@ -23,7 +27,9 @@ func PlanSiteCertificateACME(ctx context.Context, profile string) (OperationPlan
 
 func (p OperationPlan) validSiteCertificateACME() bool {
 	m, err := delivery.ParseGatewayACMEManifest(p.Manifest)
-	return err == nil && m.Domain == p.Resource && delivery.GatewayACMEFingerprint(p.Target, p.Version, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest) == p.SHA256
+	return err == nil && m.Domain == p.Resource &&
+		(m.CatalogGeneration == "" || acmePlanTarget(p, m).Valid()) &&
+		delivery.GatewayACMEFingerprint(p.Target, p.Version, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest) == p.SHA256
 }
 
 func siteCertificateACMEOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, *delivery.GatewayACMEEvidence, error) {

@@ -33,7 +33,7 @@ Files:
 
 检查号为 32,35,39,48，状态为补证。
 
-上轮测试验证时间回拨。随机池更新在单写锁内，多 goroutine 的分配和停止条件需独立测量。 [middleware/requestid/generator.go:142](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/requestid/generator.go#L142)
+上轮测试验证时间回拨。随机池更新在单写锁内，多 goroutine 的分配和停止条件需独立测量。 [middleware/requestid/generator.go:142](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/requestid/generator.go#L142)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

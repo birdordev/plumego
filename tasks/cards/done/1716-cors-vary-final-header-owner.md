@@ -33,7 +33,7 @@ Files:
 
 检查号为 20,23,24,39，状态为补证。
 
-应用可在允许请求进入下游后自行写 header。需要明确先置 CORS 策略和终态 Vary 组合。 [middleware/cors/cors.go:218](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/cors/cors.go#L218)
+应用可在允许请求进入下游后自行写 header。需要明确先置 CORS 策略和终态 Vary 组合。 [middleware/cors/cors.go:218](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/cors/cors.go#L218)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

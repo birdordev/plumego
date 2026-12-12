@@ -33,7 +33,7 @@ Files:
 
 检查号为 14,29,32,41，状态为补证。
 
-ApplyConfig 将 idle 限制约束在 open 以下并应用零值，数据库统计可见部分配置。 [store/db/sql.go:199](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/db/sql.go#L199)
+ApplyConfig 将 idle 限制约束在 open 以下并应用零值，数据库统计可见部分配置。 [store/db/sql.go:199](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/db/sql.go#L199)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

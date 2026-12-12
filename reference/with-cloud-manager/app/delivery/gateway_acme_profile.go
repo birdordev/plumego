@@ -25,10 +25,11 @@ type GatewayACMEProfile struct {
 }
 
 type GatewayACMEManifest struct {
-	Domain         string `json:"domain"`
-	GatewayVersion string `json:"gateway_version"`
-	IssuerOrigin   string `json:"issuer_origin"`
-	Challenge      string `json:"challenge"`
+	Domain            string `json:"domain"`
+	GatewayVersion    string `json:"gateway_version"`
+	IssuerOrigin      string `json:"issuer_origin"`
+	Challenge         string `json:"challenge"`
+	CatalogGeneration string `json:"catalog_generation,omitempty"`
 }
 
 type GatewayACMEEvidence struct {
@@ -44,7 +45,7 @@ type gatewayACME struct {
 	profile  GatewayACMEProfile
 	gateway  *Gateway
 	site     gatewaySite
-	manifest string
+	manifest GatewayACMEManifest
 	policy   []byte
 	artifact string
 }
@@ -67,12 +68,8 @@ type gatewayACMEChallenges struct {
 
 func ParseGatewayACMEManifest(raw string) (GatewayACMEManifest, error) {
 	var m GatewayACMEManifest
-	if len(raw) > 2048 || decodeSiteJSON([]byte(raw), &m) != nil || !validDomain(m.Domain) ||
-		!versionPattern.MatchString(m.GatewayVersion) || m.Challenge != "http-01" {
-		return m, errGatewayACME
-	}
-	origin, err := acmeDirectoryURL(m.IssuerOrigin)
-	if err != nil || m.IssuerOrigin != "https://"+origin.Host {
+	if len(raw) > 2048 || decodeSiteJSON([]byte(raw), &m) != nil || !m.valid() ||
+		m.CatalogGeneration != "" && !hexDigestPattern.MatchString(m.CatalogGeneration) {
 		return m, errGatewayACME
 	}
 	body, err := json.Marshal(m)
@@ -80,6 +77,12 @@ func ParseGatewayACMEManifest(raw string) (GatewayACMEManifest, error) {
 		return m, errGatewayACME
 	}
 	return m, nil
+}
+
+func (m GatewayACMEManifest) valid() bool {
+	origin, err := acmeDirectoryURL(m.IssuerOrigin)
+	return err == nil && m.IssuerOrigin == "https://"+origin.Host && validDomain(m.Domain) &&
+		versionPattern.MatchString(m.GatewayVersion) && m.Challenge == "http-01"
 }
 
 func GatewayACMEFingerprint(gateway, version, artifact, baseline, manifest string) string {
@@ -153,10 +156,7 @@ func newGatewayACME(p GatewayACMEProfile, g *Gateway, site gatewaySite, origin s
 	if err != nil {
 		return gatewayACME{}, err
 	}
-	manifest, err := json.Marshal(GatewayACMEManifest{Domain: p.Domain, GatewayVersion: g.profile.Version, IssuerOrigin: origin, Challenge: "http-01"})
-	if err != nil {
-		return gatewayACME{}, errGatewayACME
-	}
+	manifest := GatewayACMEManifest{Domain: p.Domain, GatewayVersion: g.profile.Version, IssuerOrigin: origin, Challenge: "http-01"}
 	artifact := sum([]byte(strings.Join([]string{g.fingerprint("").ArtifactSHA256, sum(policy), authorityHash}, "\x00")))
-	return gatewayACME{profile: p, gateway: g, site: site, manifest: string(manifest), policy: policy, artifact: artifact}, nil
+	return gatewayACME{profile: p, gateway: g, site: site, manifest: manifest, policy: policy, artifact: artifact}, nil
 }

@@ -33,7 +33,7 @@ Files:
 
 检查号为 19,22,36，状态为补证。
 
-App 状态拒绝有 core 操作标签，router 层结果直接返回。 [core/routing.go:31](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/core/routing.go#L31)
+App 状态拒绝有 core 操作标签，router 层结果直接返回。 [core/routing.go:31](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/core/routing.go#L31)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

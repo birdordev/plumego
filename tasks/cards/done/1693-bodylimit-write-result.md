@@ -35,7 +35,7 @@ Files:
 
 检查号为 6,20,22,23,39，状态为已复现。
 
-超限产生一次 413 且下游正文被舍弃；下游 Write 的返回却为完整字节数、nil 错误。业务可能误以为已发送，和同一包装的 FlushError 不一致。 [middleware/bodylimit/body_limit.go:107](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/bodylimit/body_limit.go#L107)
+超限产生一次 413 且下游正文被舍弃；下游 Write 的返回却为完整字节数、nil 错误。业务可能误以为已发送，和同一包装的 FlushError 不一致。 [middleware/bodylimit/body_limit.go:107](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/bodylimit/body_limit.go#L107)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

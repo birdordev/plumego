@@ -33,7 +33,7 @@ Files:
 
 检查号为 22,29,30,43，状态为补证。
 
-已提交新 writer 后忽略旧关闭错误，原退出路径可报告轮换失败但不能回滚已发布 writer。 [log/glog_rotation.go:142](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/log/glog_rotation.go#L142)
+已提交新 writer 后忽略旧关闭错误，原退出路径可报告轮换失败但不能回滚已发布 writer。 [log/glog_rotation.go:142](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/log/glog_rotation.go#L142)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

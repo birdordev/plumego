@@ -34,7 +34,7 @@ Files:
 
 检查号为 28,29,32,35，状态为源码确认。
 
-等待者入队递增；取消、超时和失败分支部分递减，但成功回放路径结束后未扣减。当前公开 Stats 只返回活跃键，未发现外部统计错报。 [middleware/singleflight/singleflight.go:265](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/singleflight/singleflight.go#L265)
+等待者入队递增；取消、超时和失败分支部分递减，但成功回放路径结束后未扣减。当前公开 Stats 只返回活跃键，未发现外部统计错报。 [middleware/singleflight/singleflight.go:265](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/singleflight/singleflight.go#L265)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

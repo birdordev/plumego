@@ -43,7 +43,7 @@ func (s Store) SubmitOperation(ctx context.Context, token string, scope identity
 	if _, browserPlan := input.Plan.nativeLNMPCatalogPlan(); browserPlan {
 		return Operation{}, ErrInvalid
 	}
-	if _, browserPlan := input.Plan.certificateCatalogPlan(); browserPlan {
+	if input.Plan.certificateCatalogBound() {
 		return Operation{}, ErrInvalid
 	}
 	var result Operation
@@ -183,8 +183,8 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 				return err
 			}
 		}
-		if manifest, bound := current.Plan.certificateCatalogPlan(); status == operationApproved && bound {
-			if err := checkCertificateCatalog(ctx, tx, scope, id, current.Plan, manifest); err != nil {
+		if status == operationApproved && current.Plan.Kind == siteCertificateBindingKind {
+			if err := checkCertificateOperationCatalog(ctx, tx, scope, id, current.Plan); err != nil {
 				return err
 			}
 		}

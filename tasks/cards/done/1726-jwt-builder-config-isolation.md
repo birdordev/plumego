@@ -33,7 +33,7 @@ Files:
 
 检查号为 5,14,34,40，状态为补证。
 
-JWT 配置由构造归一化，允许值和默认项影响签发与验证。 [security/jwt/config.go:159](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/security/jwt/config.go#L159)
+JWT 配置由构造归一化，允许值和默认项影响签发与验证。 [security/jwt/config.go:159](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/security/jwt/config.go#L159)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

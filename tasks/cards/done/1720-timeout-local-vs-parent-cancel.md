@@ -33,7 +33,7 @@ Files:
 
 检查号为 23,26,32,39,47，状态为补证。
 
-已有父期限、迟到 worker 和单项取消用例。组合两类事件时只用标准 context 判定，不宜凭调度顺序。 [middleware/timeout/timeout.go:147](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/timeout/timeout.go#L147)
+已有父期限、迟到 worker 和单项取消用例。组合两类事件时只用标准 context 判定，不宜凭调度顺序。 [middleware/timeout/timeout.go:147](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/timeout/timeout.go#L147)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

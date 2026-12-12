@@ -35,7 +35,7 @@ Files:
 
 检查号为 28,29,33,40,47，状态为已复现。
 
-注入的 Config.Now 由清理协程调用。回调同步调用 Stop 后等待同一协程的退出信号，隔离测试定位到两者互等。 [security/abuse/limiter.go:462](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/security/abuse/limiter.go#L462)
+注入的 Config.Now 由清理协程调用。回调同步调用 Stop 后等待同一协程的退出信号，隔离测试定位到两者互等。 [security/abuse/limiter.go:462](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/security/abuse/limiter.go#L462)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 

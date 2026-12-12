@@ -33,7 +33,7 @@ Files:
 
 检查号为 6,16,34,42，状态为补证。
 
-就绪快照由调用者写入时间，Clone 维护独立组件表及时间值。 [health/readiness.go:18](https://github.com/spcent/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/health/readiness.go#L18)
+就绪快照由调用者写入时间，Clone 维护独立组件表及时间值。 [health/readiness.go:18](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/health/readiness.go#L18)
 
 [复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
 
