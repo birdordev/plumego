@@ -16,7 +16,7 @@ import (
 	"unicode"
 )
 
-func Run(ctx context.Context, plan Request, token string, input io.Reader, output io.Writer, transport http.RoundTripper) error {
+func Run(ctx context.Context, plan Request, token string, input io.Reader, output io.Writer, transport http.RoundTripper) (retErr error) {
 	if !ValidToken(token) {
 		return errors.New("a valid CLOUD_MANAGER_API_TOKEN is required")
 	}
@@ -71,7 +71,11 @@ func Run(ctx context.Context, plan Request, token string, input io.Reader, outpu
 		}
 		return errors.New("operations API request failed")
 	}
-	defer func() { _ = response.Body.Close() }()
+	defer func() {
+		if err := response.Body.Close(); err != nil {
+			retErr = errors.Join(retErr, errors.New("cannot close operations API response"))
+		}
+	}()
 	if response.StatusCode != plan.Status {
 		return &StatusError{Status: response.StatusCode}
 	}

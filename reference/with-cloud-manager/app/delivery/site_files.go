@@ -174,28 +174,37 @@ func openFileDestination(root *os.Root, destination string) (*os.Root, error) {
 	return root.OpenRoot(target)
 }
 
-func readSiteDestination(root *os.Root, name string) ([]byte, error) {
+func readSiteDestination(root *os.Root, name string) (_ []byte, retErr error) {
 	info, err := root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > siteFileLimit {
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > siteFileLimit {
 		return nil, errSiteFiles
 	}
 	file, err := root.Open(name)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	current, err := file.Stat()
-	if err != nil || !os.SameFile(info, current) {
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(info, current) {
 		return nil, errSiteFiles
 	}
 	body, err := io.ReadAll(io.LimitReader(file, siteFileLimit+1))
-	if err != nil || len(body) > siteFileLimit {
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > siteFileLimit {
 		return nil, errSiteFiles
 	}
 	return body, nil
 }
 
-func publishSiteContent(root *os.Root, name string, data []byte) error {
+func publishSiteContent(root *os.Root, name string, data []byte) (retErr error) {
 	key := make([]byte, 16)
 	if _, err := rand.Read(key); err != nil {
 		return err
@@ -205,7 +214,11 @@ func publishSiteContent(root *os.Root, name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Remove(temp) }()
+	defer func() {
+		if err := root.Remove(temp); err != nil {
+			retErr = errors.Join(retErr, err)
+		}
+	}()
 	if _, err := file.Write(data); err != nil {
 		return errors.Join(err, file.Close())
 	}

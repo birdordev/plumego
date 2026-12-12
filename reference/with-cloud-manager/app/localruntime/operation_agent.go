@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -18,7 +19,7 @@ func (g operationGate) allowed(ctx context.Context) bool {
 	return g == nil || g(ctx) == nil
 }
 
-func (a agent) runOperationQueue(ctx context.Context) error {
+func (a agent) runOperationQueue(ctx context.Context, reportFailure func(string, string) error) error {
 	limit := 1
 	if a.config.OperationWorkers != 0 {
 		limit = 20
@@ -31,7 +32,7 @@ func (a agent) runOperationQueue(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		completed, err := a.runOperation(ctx, token)
+		completed, err := a.runOperation(ctx, token, reportFailure)
 		if err != nil || !completed {
 			return err
 		}
@@ -39,7 +40,7 @@ func (a agent) runOperationQueue(ctx context.Context) error {
 	return nil
 }
 
-func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
+func (a agent) runOperation(ctx context.Context, token string, reportFailure func(string, string) error) (bool, error) {
 	var response bytes.Buffer
 	claim := a.target.JoinPath("operation-claim")
 	if a.config.OperationWorkers != 0 {
@@ -97,6 +98,8 @@ func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 	var postgresPITR *delivery.PITREvidence
 	var mysqlPITR *delivery.PITREvidence
 	var keeper *delivery.KeeperEvidence
+	var clickHouseRestore *delivery.ClickHouseRestoreEvidence
+	var restoreErr error
 	switch op.Plan.Kind {
 	case workspaceEditKind:
 		state, dispatched = a.applyWorkspaceEdit(workCtx, token, *op, execute, input, authorize)
@@ -104,6 +107,8 @@ func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 		state, dispatched = a.applyWorkspaceUpload(workCtx, token, *op, execute, input, authorize)
 	case SiteRecoveryDrillKind:
 		state, dispatched, recovery = siteRecoveryDrillOperation(workCtx, a.config, *op, execute, authorize)
+	case chRestoreKind:
+		state, dispatched, clickHouseRestore, restoreErr = clickHouseRestoreOperation(workCtx, a.config, *op, execute, authorize)
 	case keeperApprovalKind:
 		state, dispatched, keeper = keeperApprovalOperation(workCtx, a.config, *op, execute, authorize)
 	case mysqlPITRKind:
@@ -120,8 +125,12 @@ func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 		state, dispatched = runLocalOperation(workCtx, a.config, *op, execute, authorize)
 	}
 	cancel()
+	var logErr error
+	if restoreErr != nil {
+		logErr = reportFailure(op.ID, clickHouseRestoreFailurePhases(restoreErr))
+	}
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
-		Runtime: runtimeEvidence, Container: containerEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper}
+		Runtime: runtimeEvidence, Container: containerEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper, ClickHouseRestore: clickHouseRestore}
 	switch {
 	case op.Plan.matchesState(state):
 		receipt.Status, receipt.State = operationSucceeded, state
@@ -133,18 +142,19 @@ func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 	if work.Lease != "" {
 		current, err := a.token()
 		if err != nil {
-			return true, err
+			return true, errors.Join(err, logErr)
 		}
 		token = current
 	}
 	body, err := json.Marshal(operationReceiptInput{OperationReceipt: receipt, Lease: work.Lease})
 	if err != nil {
-		return true, err
+		return true, errors.Join(err, logErr)
 	}
-	return true, projecthttp.Run(ctx, projecthttp.Request{
+	err = projecthttp.Run(ctx, projecthttp.Request{
 		Target: a.target.JoinPath("operations", op.ID, "receipt"),
 		Method: http.MethodPut, Body: body, Status: http.StatusOK,
 	}, token, nil, io.Discard, a.transport)
+	return true, errors.Join(err, logErr)
 }
 
 func runLocalOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool) {

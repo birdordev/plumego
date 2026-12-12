@@ -30,7 +30,7 @@ func (p snapshotContainer) docker(ctx context.Context, args ...string) *exec.Cmd
 func (p snapshotContainer) incarnation(ctx context.Context) (string, error) {
 	engine, err := p.docker(ctx, "info", "--format", "{{.ID}}").Output()
 	if err != nil || strings.TrimSpace(string(engine)) != p.EngineID {
-		return "", errors.New("snapshot engine identity does not match")
+		return "", errors.Join(errors.New("snapshot engine identity does not match"), err)
 	}
 	doc, err := p.docker(ctx, "inspect", "--type=container", p.ContainerID).Output()
 	var state []struct {
@@ -41,7 +41,13 @@ func (p snapshotContainer) incarnation(ctx context.Context) (string, error) {
 			StartedAt string
 		}
 	}
-	if err != nil || len(doc) > 128<<10 || json.Unmarshal(doc, &state) != nil || len(state) != 1 ||
+	if err != nil || len(doc) > 128<<10 {
+		return "", errors.Join(errors.New("snapshot source container inspection failed"), err)
+	}
+	if err := json.Unmarshal(doc, &state); err != nil {
+		return "", err
+	}
+	if len(state) != 1 ||
 		state[0].ID != p.ContainerID || !state[0].State.Running || state[0].Config.Image != p.Image || state[0].State.StartedAt == "" {
 		return "", errors.New("snapshot source container does not match")
 	}

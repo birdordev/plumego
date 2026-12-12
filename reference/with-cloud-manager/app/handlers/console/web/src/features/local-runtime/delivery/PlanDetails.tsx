@@ -6,6 +6,8 @@ import { readPVCRecoveryPlan } from './pvcRecovery'
 import { readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { readKeeperPlan } from './keeper'
 import { KeeperPlanDetails } from './KeeperPlanDetails'
+import { readClickHouseRestorePlan } from './clickHouseRestore'
+import { ClickHouseRestoreDetails } from './ClickHouseRestoreDetails'
 
 const interruption = () => translate('delivery.impact_interrupt')
 const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
@@ -96,9 +98,11 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('delivery.baseline_digest'), plan.baseline_sha256 ? <code>{plan.baseline_sha256}</code> : '—'],
   )
   const keeper = plan.kind === 'site-clickhouse-keeper' && readKeeperPlan(plan.manifest)
+  const chRestore = plan.kind === 'site-clickhouse-restore' && readClickHouseRestorePlan(plan.manifest)
   return <>
     <DetailFields fields={fields} />
     {keeper && <KeeperPlanDetails plan={keeper} />}
+    {chRestore && <ClickHouseRestoreDetails plan={chRestore} />}
     {container && plan.action === 'retire' ? <p>{translate('delivery.container_retire_preserves_volumes')}</p> : impact && <p>{impact}</p>}
   </>
 }

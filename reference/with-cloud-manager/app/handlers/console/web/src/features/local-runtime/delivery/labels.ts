@@ -36,6 +36,7 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
   'site-postgres-pitr': translate('delivery.postgres_pitr'),
   'site-mysql-pitr': translate('delivery.mysql_pitr'),
   'site-clickhouse-keeper': translate('delivery.clickhouse_keeper'),
+  'site-clickhouse-restore': translate('delivery.ch_restore'),
   'kubernetes-install': translate('delivery.kubernetes_install'),
   'kubernetes-release': translate('pod.release_operation'),
 }
@@ -88,6 +89,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   postgres_pitr_not_dispatched: translate('delivery.postgres_pitr_not_dispatched'),
   mysql_pitr_not_dispatched: translate('delivery.mysql_pitr_not_dispatched'),
   clickhouse_keeper_not_dispatched: translate('delivery.clickhouse_keeper_not_dispatched'),
+  clickhouse_restore_not_dispatched: translate('delivery.ch_restore_not_dispatched'),
   container_lifecycle_not_dispatched: translate('delivery.container_lifecycle_not_dispatched'),
   created: translate('delivery.container_created'),
   recovery_objectives_missed: translate('delivery.recovery_objectives_missed'),

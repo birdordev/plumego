@@ -5,6 +5,7 @@ import { workspaceTransferLimit } from '../files/api'
 import { pvcRecoveryEvidence, readPVCRecoveryPlan } from './pvcRecovery'
 import { pitrEvidence, readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { keeperEvidence, readKeeperPlan } from './keeper'
+import { clickHouseRestoreEvidence, readClickHouseRestorePlan } from './clickHouseRestore'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
@@ -111,6 +112,11 @@ const plan = z.strictObject({
     return !!keeper && action === 'restore' && keeper.name === target && keeper.table === resource &&
       keeper.topology_sha256 === artifact_sha256 && !version && !baseline_sha256 && !generation && !origin && size === undefined && !source
   }
+  if (kind === 'site-clickhouse-restore') {
+    const restore = readClickHouseRestorePlan(manifest)
+    return !!restore && action === 'restore' && restore.name === target && restore.destination === resource &&
+      restore.manifest_sha256 === artifact_sha256 && !version && !baseline_sha256 && !generation && !origin && size === undefined && !source
+  }
   if (kind === 'site-project-runtime-install') {
     const runtime = manifest && readRuntimeInstallPlan(manifest)
     return !!runtime && action === 'install' && runtime.kind === target && runtime.version === version &&
@@ -141,7 +147,7 @@ const operation = z.object({
   receipt: z.object({ sha256: hash, status: z.string(), state: z.string(), recovery: recoveryEvidence.optional(),
     runtime: runtimeEvidence.optional(), container: z.object({ container_id: hash }).optional(),
     pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: pitrEvidence.optional(), mysql_pitr: pitrEvidence.optional(),
-    clickhouse_keeper: keeperEvidence.optional() }).optional(),
+    clickhouse_keeper: keeperEvidence.optional(), clickhouse_restore: clickHouseRestoreEvidence.optional() }).optional(),
 })
 export const localOperationPage = z.object({ items: z.array(operation).max(50), next: label.optional() })
 

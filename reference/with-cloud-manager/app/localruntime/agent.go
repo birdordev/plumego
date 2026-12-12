@@ -27,7 +27,7 @@ type agent struct {
 	transport    http.RoundTripper
 }
 
-func runAgent(ctx context.Context, args []string, target *url.URL, output io.Writer, transport http.RoundTripper) error {
+func runAgent(ctx context.Context, args []string, target *url.URL, output io.Writer, transport http.RoundTripper) (retErr error) {
 	cfg, err := readCollectorConfig(args[4])
 	if err != nil {
 		return err
@@ -42,7 +42,7 @@ func runAgent(ctx context.Context, args []string, target *url.URL, output io.Wri
 		if err != nil {
 			return err
 		}
-		defer func() { _ = journal.root.Close() }()
+		defer func() { retErr = errors.Join(retErr, journal.root.Close()) }()
 		agent.journal = journal
 	}
 	feeds, err := agent.podFeeds()
@@ -81,8 +81,16 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 		return a.runOnce(ctx, io.Discard)
 	})
 	if a.journal != nil {
+		reportFailure := func(id, phase string) error {
+			outputLock.Lock()
+			defer outputLock.Unlock()
+			_, err := fmt.Fprintf(output, "ClickHouse restore operation %s failed at %s\n", id, phase)
+			return err
+		}
 		for range max(1, a.config.OperationWorkers) {
-			monitor("local runtime operation did not complete", 20*time.Second, true, a.runOperationQueue)
+			monitor("local runtime operation did not complete", 20*time.Second, true, func(ctx context.Context) error {
+				return a.runOperationQueue(ctx, reportFailure)
+			})
 		}
 	}
 	if len(a.config.Workspaces) > 0 {

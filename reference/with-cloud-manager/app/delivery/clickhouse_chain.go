@@ -64,7 +64,7 @@ func (p ClickHouseChainProfile) nativeRoot(first string) string {
 
 func clickHouseChainZIP(id string) string { return id + ".zip" }
 
-func BackupClickHouseChain(ctx context.Context, profile string) (ClickHouseChainReceipt, error) {
+func BackupClickHouseChain(ctx context.Context, profile string) (_ ClickHouseChainReceipt, retErr error) {
 	p, err := loadClickHouseChain(profile)
 	if err != nil {
 		return ClickHouseChainReceipt{}, err
@@ -77,7 +77,7 @@ func BackupClickHouseChain(ctx context.Context, profile string) (ClickHouseChain
 	if err != nil {
 		return ClickHouseChainReceipt{}, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
 	index := ClickHouseChainIndex{NativeRoot: p.nativeRoot(p.BackupID)}
 	if p.BaseID != "" {
 		_, index, err = p.unpackChain(ctx, p.BaseID, p.BaseSHA256, stage)
@@ -102,7 +102,7 @@ func BackupClickHouseChain(ctx context.Context, profile string) (ClickHouseChain
 	return ClickHouseChainReceipt{Manifest: meta, Chain: index}, err
 }
 
-func StageClickHouseChainRestore(ctx context.Context, profile, destination, manifestSHA string) (ClickHouseChainReceipt, error) {
+func StageClickHouseChainRestore(ctx context.Context, profile, destination, manifestSHA string) (_ ClickHouseChainReceipt, retErr error) {
 	p, err := loadClickHouseChain(profile)
 	if err != nil {
 		return ClickHouseChainReceipt{}, err
@@ -119,7 +119,7 @@ func StageClickHouseChainRestore(ctx context.Context, profile, destination, mani
 	if err != nil {
 		return ClickHouseChainReceipt{}, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
 	meta, index, err := p.unpackChain(ctx, p.BackupID, manifestSHA, stage)
 	if err != nil {
 		return ClickHouseChainReceipt{}, err
@@ -138,16 +138,22 @@ func StageClickHouseChainRestore(ctx context.Context, profile, destination, mani
 	return receipt, publishSnapshotDirectory(stage, destination)
 }
 
-func (p ClickHouseChainProfile) unpackChain(ctx context.Context, id, fingerprint, stage string) (SnapshotManifest, ClickHouseChainIndex, error) {
+func (p ClickHouseChainProfile) unpackChain(ctx context.Context, id, fingerprint, stage string) (_ SnapshotManifest, _ ClickHouseChainIndex, retErr error) {
 	var index ClickHouseChainIndex
 	meta, src, err := openSnapshot(p.Repository, id)
 	if err != nil {
 		return meta, index, err
 	}
-	defer func() { _ = src.Close() }()
+	defer func() { retErr = errors.Join(retErr, src.Close()) }()
 	raw, err := readPrivate(filepath.Join(p.Repository, id, "manifest.json"), 64<<10)
 	var pinned SnapshotManifest
-	if err != nil || sum(raw) != fingerprint || decodeSiteJSON(raw, &pinned) != nil || pinned != meta || !p.matches(meta) {
+	if err != nil {
+		return meta, index, err
+	}
+	if err := decodeSiteJSON(raw, &pinned); err != nil {
+		return meta, index, err
+	}
+	if sum(raw) != fingerprint || pinned != meta || !p.matches(meta) {
 		return meta, index, errClickHouseChain
 	}
 	hash := sha256.New()
@@ -161,7 +167,7 @@ func (p ClickHouseChainProfile) unpackChain(ctx context.Context, id, fingerprint
 	for _, part := range index.Parts {
 		h, err := archive.Next()
 		if err != nil || h.Typeflag != tar.TypeReg || h.Name != clickHouseChainZIP(part.ID) || h.Size != part.Bytes {
-			return meta, index, errClickHouseChain
+			return meta, index, errors.Join(errClickHouseChain, err)
 		}
 		file, err := os.OpenFile(filepath.Join(stage, h.Name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
@@ -177,11 +183,11 @@ func (p ClickHouseChainProfile) unpackChain(ctx context.Context, id, fingerprint
 		}
 	}
 	if _, err := archive.Next(); err != io.EOF {
-		return meta, index, errClickHouseChain
+		return meta, index, errors.Join(errClickHouseChain, err)
 	}
 	if trailing, err := io.Copy(io.Discard, reader); err != nil || trailing != 0 || stream.written != meta.Bytes ||
 		hex.EncodeToString(hash.Sum(nil)) != meta.SHA256 {
-		return meta, index, errClickHouseChain
+		return meta, index, errors.Join(errClickHouseChain, err)
 	}
 	return meta, index, nil
 }
@@ -190,10 +196,16 @@ func (p ClickHouseChainProfile) readChainIndex(archive *tar.Reader, id string) (
 	var index ClickHouseChainIndex
 	h, err := archive.Next()
 	if err != nil || h.Typeflag != tar.TypeReg || h.Name != "chain.json" || h.Size < 1 || h.Size > 16<<10 {
-		return index, errClickHouseChain
+		return index, errors.Join(errClickHouseChain, err)
 	}
 	raw, err := io.ReadAll(archive)
-	if err != nil || decodeSiteJSON(raw, &index) != nil || len(index.Parts) == 0 || len(index.Parts) > clickHouseChainLimit ||
+	if err != nil {
+		return index, err
+	}
+	if err := decodeSiteJSON(raw, &index); err != nil {
+		return index, err
+	}
+	if len(index.Parts) == 0 || len(index.Parts) > clickHouseChainLimit ||
 		index.NativeRoot != p.nativeRoot(index.Parts[0].ID) || index.Parts[len(index.Parts)-1].ID != id {
 		return index, errClickHouseChain
 	}
@@ -210,8 +222,9 @@ func (p ClickHouseChainProfile) readChainIndex(archive *tar.Reader, id string) (
 	return index, nil
 }
 
-func writeClickHouseChain(ctx context.Context, stage string, index ClickHouseChainIndex, dst io.Writer) error {
+func writeClickHouseChain(ctx context.Context, stage string, index ClickHouseChainIndex, dst io.Writer) (retErr error) {
 	archive := tar.NewWriter(dst)
+	defer func() { retErr = errors.Join(retErr, archive.Close()) }()
 	doc, err := json.Marshal(index)
 	if err != nil {
 		return err
@@ -227,22 +240,25 @@ func writeClickHouseChain(ctx context.Context, stage string, index ClickHouseCha
 			return err
 		}
 	}
-	return archive.Close()
+	return nil
 }
 
-func writeClickHouseChainPart(ctx context.Context, archive *tar.Writer, stage string, part ClickHouseChainPart) error {
+func writeClickHouseChainPart(ctx context.Context, archive *tar.Writer, stage string, part ClickHouseChainPart) (retErr error) {
 	name := clickHouseChainZIP(part.ID)
 	file, err := os.Open(filepath.Join(stage, name))
 	if err != nil {
 		return err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	if err := archive.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Size: part.Bytes, Mode: 0600}); err != nil {
 		return err
 	}
 	hash := sha256.New()
 	n, err := io.Copy(io.MultiWriter(archive, hash), io.LimitReader(workspaceCopyReader{ctx: ctx, source: file}, part.Bytes+1))
-	if err != nil || n != part.Bytes || hex.EncodeToString(hash.Sum(nil)) != part.SHA256 {
+	if err != nil {
+		return err
+	}
+	if n != part.Bytes || hex.EncodeToString(hash.Sum(nil)) != part.SHA256 {
 		return fmt.Errorf("%w: file %s differs from its manifest", errClickHouseChain, name)
 	}
 	return nil

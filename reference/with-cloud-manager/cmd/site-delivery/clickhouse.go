@@ -61,3 +61,14 @@ func clickHouseKeeperApprovalCommand(ctx context.Context, profile, id string, ou
 	}
 	return out.Encode(localruntime.OperationInput{ID: id, Plan: plan})
 }
+
+func clickHouseRestoreApprovalCommand(ctx context.Context, profile, id string, out *json.Encoder) error {
+	if id == "" {
+		return errors.New("operation ID required")
+	}
+	plan, err := localruntime.PlanClickHouseRestore(ctx, profile)
+	if err != nil {
+		return err
+	}
+	return out.Encode(localruntime.OperationInput{ID: id, Plan: plan})
+}

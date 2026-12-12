@@ -58,22 +58,22 @@ func (p ClickHouseChainProfile) nativeIncrement(ctx context.Context, started str
 	return result, nil
 }
 
-func (p ClickHouseChainProfile) copyNativeChainBase(ctx context.Context, source, destination, expected string) error {
+func (p ClickHouseChainProfile) copyNativeChainBase(ctx context.Context, source, destination, expected string) (retErr error) {
 	file, err := os.Open(source)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	write := p.docker(ctx, "exec", "-i", "--user", "clickhouse", p.ContainerID, "/bin/sh",
 		"-ec", `umask 077; set -C; cat > "$1"`, "plumego", destination)
 	write.Stdin = file
 	if err := write.Run(); err != nil {
-		return errClickHouseChain
+		return errors.Join(errClickHouseChain, err)
 	}
 	output, err := p.nativeFiles(ctx, "/usr/bin/sha256sum", "--", destination).Output()
 	fields := strings.Fields(string(output))
 	if err != nil || len(fields) != 2 || fields[0] != expected || fields[1] != destination {
-		return errClickHouseChain
+		return errors.Join(errClickHouseChain, err)
 	}
 	return nil
 }
@@ -102,17 +102,18 @@ func (p ClickHouseChainProfile) readNativeChainZIP(ctx context.Context, stage, n
 func (p ClickHouseChainProfile) cleanupNativeChain(ctx context.Context, started, folder string, files []string) error {
 	current, err := p.incarnation(ctx)
 	if err != nil || current != started {
-		return errors.New("ClickHouse chain staging directory requires site cleanup")
+		return errors.Join(errors.New("ClickHouse chain staging directory requires site cleanup"), err)
 	}
+	var removeErr error
 	if len(files) != 0 {
 		if err := p.nativeFiles(ctx, append([]string{"/bin/rm", "-f", "--"}, files...)...).Run(); err != nil {
-			return errors.New("ClickHouse temporary chain archives could not be removed")
+			removeErr = errors.Join(errors.New("ClickHouse temporary chain archives could not be removed"), err)
 		}
 	}
 	if err := p.nativeFiles(ctx, "/bin/rmdir", "--", folder).Run(); err != nil {
-		return errors.New("ClickHouse chain staging directory could not be removed")
+		return errors.Join(removeErr, errors.New("ClickHouse chain staging directory could not be removed"), err)
 	}
-	return nil
+	return removeErr
 }
 
 func (p ClickHouseChainProfile) nativeFiles(ctx context.Context, args ...string) *exec.Cmd {

@@ -50,7 +50,7 @@ func (w *snapshotWriter) Write(b []byte) (int, error) {
 	return size, err
 }
 
-func writeSnapshot(ctx context.Context, root string, meta SnapshotManifest, write func(io.Writer) error) (SnapshotManifest, error) {
+func writeSnapshot(ctx context.Context, root string, meta SnapshotManifest, write func(io.Writer) error) (_ SnapshotManifest, retErr error) {
 	if !namePattern.MatchString(meta.ID) {
 		return SnapshotManifest{}, errors.New("invalid snapshot destination")
 	}
@@ -67,7 +67,7 @@ func writeSnapshot(ctx context.Context, root string, meta SnapshotManifest, writ
 	if err != nil {
 		return SnapshotManifest{}, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
 	file, err := os.OpenFile(filepath.Join(stage, "payload"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return SnapshotManifest{}, err
@@ -97,7 +97,7 @@ func writeSnapshot(ctx context.Context, root string, meta SnapshotManifest, writ
 	return meta, nil
 }
 
-func publishSnapshotDirectory(stage, destination string) error {
+func publishSnapshotDirectory(stage, destination string) (retErr error) {
 	if err := syncDeliveryDirectory(stage); err != nil {
 		return err
 	}
@@ -105,7 +105,7 @@ func publishSnapshotDirectory(stage, destination string) error {
 	if err := os.Mkdir(lock, 0700); err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(lock) }()
+	defer func() { retErr = errors.Join(retErr, os.Remove(lock)) }()
 	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("snapshot destination is already in use")
 	}
@@ -137,8 +137,7 @@ func openSnapshot(root, id string) (SnapshotManifest, *os.File, error) {
 	}
 	after, err := file.Stat()
 	if err != nil || !os.SameFile(before, after) || after.Size() != meta.Bytes {
-		_ = file.Close()
-		return meta, nil, errors.New("snapshot payload changed")
+		return meta, nil, errors.Join(errors.New("snapshot payload changed"), err, file.Close())
 	}
 	return meta, file, nil
 }
@@ -147,7 +146,10 @@ func verifySnapshot(ctx context.Context, file *os.File, manifest SnapshotManifes
 	hash := sha256.New()
 	stream := &snapshotWriter{ctx: ctx, dst: hash}
 	n, err := io.Copy(stream, io.LimitReader(file, manifest.Bytes+1))
-	if err != nil || n != manifest.Bytes || hex.EncodeToString(hash.Sum(nil)) != manifest.SHA256 {
+	if err != nil {
+		return err
+	}
+	if n != manifest.Bytes || hex.EncodeToString(hash.Sum(nil)) != manifest.SHA256 {
 		return errors.New("snapshot checksum mismatch")
 	}
 	_, err = file.Seek(0, io.SeekStart)

@@ -380,6 +380,24 @@ site-delivery clickhouse-chain-stage-restore -clickhouse "$restore_profile" -des
 
 在隔离的同镜像实例中，按回执 `chain.native_root` 创建专用目录，将所有 ZIP 放入该目录并授予 ClickHouse 读取权限。依赖引用使用固定的容器内路径。对最后一个 ZIP 执行原生 `RESTORE`，随后核验分区、行数和业务查询。发布新链需要仓库同时容纳上一链和新制品。 [ClickHouse 原生备份语法](https://presentations.clickhouse.com/2022-meetup60/new_features/)
 
+### 全量与增量分片的统一审批恢复
+
+为每个分片准备同镜像摘要的独立 ClickHouse 目标容器，Docker 网络模式使用 `none`，由连接器通过容器内的本地客户端执行。恢复整库时目标库须尚未创建。恢复单表时先创建目标库，目标表须为空位。各目标允许 ClickHouse 读写对应的私有备份目录。增量分片的 `backup_path` 与生成增量链时一致，以便读取原生备份中引用的基线文件。
+
+在连接器上启用 `operation_workers` 和 `operation_journal`，将私有配置绝对路径加入 `clickhouse_restore_profiles`。配置填写 `name`、`recovery_point`、`database`、`target_database` 和受保护的持久 `report_directory`。单表恢复同时填写 `table` 与 `target_table`。用 `window_start`、`window_end` 约束本次停写备份窗口，填写故障时间 `failure_at`、`max_rpo_ms`、`max_rto_ms` 和制品总量上限 `max_bytes`。
+
+`shards` 从 1 顺序编号，每项提供 `number`、`source`、`repository`、`backup_id`、`manifest_sha256`、`backup_path` 和 `target`。目标填写引擎、套接字、Docker 二进制、容器 ID 及固定镜像。分片的 `mode` 可为 `full` 或 `incremental`，同一计划可混用。增量项使用链末端制品。可选 `client_config` 指向容器内私有 ClickHouse 客户端配置。用 `witnesses` 为每个业务验收表登记 `table`、`rows`、`checksum` 和 `partitions`。后三项为十进制字符串，在停写窗口内根据源表的行数、`sum(cityHash64(tuple(*)))` 和活跃分区去重计数记录。目标表改名时在样本中填写目标表名。
+
+```sh
+site-delivery clickhouse-restore-plan -clickhouse-restore "$approval_profile" -id restore-clickhouse > restore-clickhouse.json
+```
+
+在「应用交付」导入计划，由另一位审批人核对恢复点、目标和每个分片的制品。连接器在发送原生恢复前校验全部待恢复分片，逐分片核验授权和目标空位，并以固定原生任务 ID 读回 `system.backups`。分片完成后核对业务样本。部分恢复后，可在管理员核对旧操作并关闭后重新审批。新请求复用已有任务和完成证据，只继续尚未发送的分片。任务状态不明确时保留请求记录及暂存制品供对账。全组读回后发布统一回执，RPO 从停写窗口起点算到故障，RTO 从故障算到全组数据核验完成。回执复读沿用原测量时点。 [ClickHouse 备份和恢复](https://clickhouse.com/docs/operations/backup)
+
+连接器失败日志记录操作 ID 和失败阶段。文件关闭和清理失败会随主错误一并返回。若原生执行响应丢失，连接器在私有回执目录保留未确认记录，随后以原生任务状态和业务样本核验结果记录对账结果。
+
+在可丢弃环境用 `PLUMEGO_CLICKHOUSE_RESTORE` 指定全量和增量各一项的配置，运行 `TestLiveClickHouseRestore` 验收混合恢复、撤权后续作和制品损坏拦截。用例会短暂改写测试制品以验证错误路径。用 `PLUMEGO_CLICKHOUSE_RESTORE_DATABASE` 指定隔离目标的整库配置，运行 `TestLiveClickHouseDatabaseRestore` 验收整库恢复与只读对账。
+
 ### 从存活副本重建 Keeper 元数据
 
 在隔离环境启动新的 Keeper 集群，将保留本地数据的 ClickHouse 副本指向新集群，确认复制表进入只读。配置填写 `name`、`database`、`table`、`replicas`。每个副本提供容器和镜像身份、`keeper_path`、`keeper_name`、`replica`、`minimum_rows`，可选 `client_config`。分片由 Keeper 路径区分。停止业务写入后运行计划并核对回执。
@@ -403,7 +421,7 @@ site-delivery clickhouse-keeper-approval-plan -clickhouse-keeper-approval "$appr
 
 全部预期副本恢复读写、成员一致且队列排空后，再复查原行数和校验值。RPO 从最后一次已核验业务数据的时间算到故障，RTO 从故障算到此次读回完成。回执写入私有报告目录，返回传输丢失后可通过只读对账取回。恢复目标未达标时保留已恢复集群及报告，现场复核完成后再恢复业务写入。 [ClickHouse Keeper 会话表](https://clickhouse.com/docs/reference/system-tables/zookeeper_connection)
 
-`TestLiveKeeperApproval` 使用真实双副本及空 Keeper。设置 `PLUMEGO_KEEPER_APPROVAL` 指向可丢弃环境的审批配置，验收首个副本完成后撤权、仅观察部分恢复现场、重新审批剩余副本以及回执重读。API 用例 `TestAcceptanceKeeperApproval` 核对独立审批、租约和副本计数验证。
+`TestLiveKeeperApproval` 使用真实双副本及空 Keeper。设置 `PLUMEGO_KEEPER_APPROVAL` 指向可丢弃环境的审批配置，验收首个副本完成后撤权、仅观察部分恢复现场、重新审批剩余副本以及回执重读。API 用例 `TestAcceptanceClickHouseRecovery` 核对独立审批、租约和副本计数验证。
 
 
 ## 站外仓库和每日备份

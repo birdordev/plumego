@@ -12,7 +12,7 @@ import (
 )
 
 const longRunningOperationKinds = "'site-postgres-restore','site-postgres-stream-restore','site-mysql-restore','" +
-	SiteRecoveryDrillKind + "','" + projectRuntimeInstallKind + "','" + pvcRecoveryKind + "','" + postgresPITRKind + "','" + mysqlPITRKind + "','" + keeperApprovalKind + "'"
+	SiteRecoveryDrillKind + "','" + projectRuntimeInstallKind + "','" + pvcRecoveryKind + "','" + postgresPITRKind + "','" + mysqlPITRKind + "','" + keeperApprovalKind + "','" + chRestoreKind + "'"
 
 func (s Store) claimTargetOperation(ctx context.Context, token string, scope identity.Scope, id string) (OperationWork, error) {
 	work := OperationWork{Mode: "idle"}
@@ -21,7 +21,7 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 		digest := leaseFingerprint(lease)
 		// 项目权限事务串行化领取，发布、卷清理和数据库恢复共享项目互斥键。
 		op, err := scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET
-			status='uncertain',lease_hash=$4,observe_after=clock_timestamp()+CASE WHEN plan->>'kind' IN ('`+projectRuntimeInstallKind+`','`+keeperApprovalKind+`')
+			status='uncertain',lease_hash=$4,observe_after=clock_timestamp()+CASE WHEN plan->>'kind' IN ('`+projectRuntimeInstallKind+`','`+keeperApprovalKind+`','`+chRestoreKind+`')
 				THEN interval '3 minutes' ELSE interval '30 seconds' END`+operationScope+` AND operation_id=(
 			SELECT operation_id FROM cmp_local_operations`+operationScope+` AND status IN ('claimed','uncertain')
 				AND claim_until<=clock_timestamp() AND COALESCE(observe_after,claim_until)<=clock_timestamp()
