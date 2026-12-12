@@ -11,7 +11,7 @@ import (
 	"with-cloud-manager/internal/identity"
 )
 
-const restorableOperationKinds = "'site-postgres-restore','site-postgres-stream-restore','site-mysql-restore','" + SiteRecoveryDrillKind + "'"
+const longRunningOperationKinds = "'site-postgres-restore','site-postgres-stream-restore','site-mysql-restore','" + SiteRecoveryDrillKind + "','" + projectRuntimeInstallKind + "'"
 
 func (s Store) claimTargetOperation(ctx context.Context, token string, scope identity.Scope, id string) (OperationWork, error) {
 	work := OperationWork{Mode: "idle"}
@@ -20,7 +20,8 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 		digest := leaseFingerprint(lease)
 		// 项目权限事务串行化领取，发布、卷清理和数据库恢复共享项目互斥键。
 		op, err := scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET
-			status='uncertain',lease_hash=$4,observe_after=clock_timestamp()+interval '30 seconds'`+operationScope+` AND operation_id=(
+			status='uncertain',lease_hash=$4,observe_after=clock_timestamp()+CASE WHEN plan->>'kind'='`+projectRuntimeInstallKind+`'
+				THEN interval '3 minutes' ELSE interval '30 seconds' END`+operationScope+` AND operation_id=(
 			SELECT operation_id FROM cmp_local_operations`+operationScope+` AND status IN ('claimed','uncertain')
 				AND claim_until<=clock_timestamp() AND COALESCE(observe_after,claim_until)<=clock_timestamp()
 				AND NOT EXISTS (SELECT 1 FROM cmp_local_operations AS checking
@@ -37,7 +38,7 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 		}
 		op, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations AS chosen SET
 			status='claimed',lease_hash=$4,claim_until=clock_timestamp()+interval '3 minutes',
-			run_until=clock_timestamp()+CASE WHEN chosen.plan->>'kind' IN (`+restorableOperationKinds+`)
+			run_until=clock_timestamp()+CASE WHEN chosen.plan->>'kind' IN (`+longRunningOperationKinds+`)
 				THEN interval '2 hours' WHEN chosen.plan->>'kind'='`+workspaceUploadKind+`' AND chosen.plan->'size'>to_jsonb($5::bigint)
 				THEN interval '15 minutes' ELSE interval '3 minutes' END`+operationScope+` AND operation_id=(
 			SELECT candidate.operation_id FROM cmp_local_operations AS candidate

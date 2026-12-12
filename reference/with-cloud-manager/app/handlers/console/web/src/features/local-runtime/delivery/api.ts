@@ -17,6 +17,22 @@ const recoveryEvidence = z.object({
   observed_rpo_ms: z.number().int().nonnegative(), observed_rto_ms: z.number().int().positive(),
   max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(), objectives_met: z.boolean(),
 })
+const runtimeInstallPlan = z.strictObject({
+  kind: z.enum(['go', 'java', 'nodejs', 'php', 'python', 'dotnet']),
+  version: label, arch: z.enum(['amd64', 'arm64']), host_sha256: hash, archive_sha256: hash,
+  archive_prefix: z.string().min(1).max(255).optional(),
+  runtime_binary: z.string().regex(/^\/[a-zA-Z0-9._/-]+$/u).max(1024), plan_sha256: hash,
+})
+const runtimeEvidence = z.strictObject({ runtime_sha256: hash, tree_sha256: hash })
+
+export function readRuntimeInstallPlan(raw: string) {
+  try {
+    const result = runtimeInstallPlan.safeParse(JSON.parse(raw))
+    return result.success ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}
 
 export function readRecoverySummary(raw: string) {
   try {
@@ -50,7 +66,7 @@ const plan = z.strictObject({
   version: label.optional(),
   artifact_sha256: hash,
   baseline_sha256: hash.optional(),
-}).refine(({ kind, resource, generation, baseline_sha256, origin, size, source, action, manifest }) => {
+}).refine(({ kind, resource, generation, baseline_sha256, origin, size, source, action, manifest, target, version, sha256, artifact_sha256 }) => {
   if (kind === 'workspace-archive') {
     const files = manifest && readArchiveManifest(manifest)
     return !!resource && !!generation && !baseline_sha256 && !origin && size === undefined && !source &&
@@ -58,6 +74,12 @@ const plan = z.strictObject({
   }
   if (kind === 'site-recovery-drill') return action === 'restore' && !!manifest && !!readRecoverySummary(manifest) &&
     !!baseline_sha256 && !resource && !generation && !origin && size === undefined && !source
+  if (kind === 'site-project-runtime-install') {
+    const runtime = manifest && readRuntimeInstallPlan(manifest)
+    return !!runtime && action === 'install' && runtime.kind === target && runtime.version === version &&
+      runtime.plan_sha256 === sha256 && runtime.archive_sha256 === artifact_sha256 &&
+      !resource && !generation && !origin && !baseline_sha256 && size === undefined && !source
+  }
   if (manifest !== undefined) return false
   if (kind === 'workspace-copy' || kind === 'workspace-move') return !!resource && !!generation && !!source && source !== resource &&
     !baseline_sha256 && !origin && size === undefined
@@ -74,7 +96,8 @@ const operation = z.object({
   id: label, plan, status: z.string(), requester: z.string(), approver: z.string().optional(), created_at: time,
   approved_until: time.optional(), claim_until: time.optional(),
   write_authorized_at: time.optional(), run_until: time.optional(),
-  receipt: z.object({ sha256: hash, status: z.string(), state: z.string(), recovery: recoveryEvidence.optional() }).optional(),
+  receipt: z.object({ sha256: hash, status: z.string(), state: z.string(), recovery: recoveryEvidence.optional(),
+    runtime: runtimeEvidence.optional() }).optional(),
 })
 const page = z.object({ items: z.array(operation).max(50), next: label.optional() })
 

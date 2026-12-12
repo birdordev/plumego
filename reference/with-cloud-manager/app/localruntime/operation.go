@@ -71,10 +71,14 @@ type OperationReceipt struct {
 	Status   string                            `json:"status"`
 	State    string                            `json:"state"`
 	Recovery *delivery.SiteRecoveryDrillReport `json:"recovery,omitempty"`
+	Runtime  *ProjectRuntimeEvidence           `json:"runtime,omitempty"`
 }
 
 func (r OperationReceipt) same(other OperationReceipt) bool {
 	if r.SHA256 != other.SHA256 || r.Status != other.Status || r.State != other.State {
+		return false
+	}
+	if (r.Runtime == nil) != (other.Runtime == nil) || r.Runtime != nil && *r.Runtime != *other.Runtime {
 		return false
 	}
 	if r.Recovery == nil || other.Recovery == nil {
@@ -85,7 +89,7 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 
 func (p OperationPlan) renewable() bool {
 	switch p.Kind {
-	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind:
+	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind:
 		return true
 	case workspaceUploadKind:
 		return p.Size > delivery.WorkspaceDownloadLimit
@@ -112,6 +116,11 @@ func (p OperationPlan) valid() bool {
 		_, valid := p.recoveryDrillSummary()
 		return valid && p.Action == "restore" && validLabel.MatchString(p.Version) &&
 			validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && p.Size == 0 &&
+			p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Source == ""
+	}
+	if p.Kind == projectRuntimeInstallKind {
+		_, valid := p.runtimeInstallPlan()
+		return valid && p.Action == "install" && p.BaselineSHA256 == "" && p.Size == 0 &&
 			p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Source == ""
 	}
 	if p.Manifest != "" {
@@ -196,7 +205,7 @@ func (p OperationPlan) workspaceWrite() bool {
 }
 
 func (p OperationPlan) requiresOperationManager() bool {
-	return p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind
+	return p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind || p.Kind == projectRuntimeInstallKind
 }
 
 func validSHA(value string) bool {
@@ -208,6 +217,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == projectRuntimeInstallKind {
+		return state == "installed"
+	}
 	if p.Kind == SiteRecoveryDrillKind {
 		return state == "restored"
 	}
@@ -261,6 +273,10 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 	if receipt.SHA256 != p.SHA256 {
 		return false
 	}
+	if (receipt.Runtime != nil) != (p.Kind == projectRuntimeInstallKind && receipt.Status == operationSucceeded) ||
+		receipt.Runtime != nil && (!validSHA(receipt.Runtime.RuntimeSHA256) || !validSHA(receipt.Runtime.TreeSHA256)) {
+		return false
+	}
 	switch receipt.Status {
 	case operationSucceeded:
 		return p.matchesState(receipt.State)
@@ -278,5 +294,6 @@ func (p OperationPlan) rollbackObserved(state string) bool {
 }
 
 func (p OperationPlan) rejectionObserved(state string) bool {
-	return p.rollbackObserved(state) || p.Kind == SiteRecoveryDrillKind && state == recoveryObjectivesMissed
+	return p.rollbackObserved(state) || p.Kind == SiteRecoveryDrillKind && state == recoveryObjectivesMissed ||
+		p.Kind == projectRuntimeInstallKind && state == runtimeInstallNotDispatched
 }

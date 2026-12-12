@@ -639,9 +639,19 @@ site-delivery project-runtime-install -project-runtime "$profile" -runtime-plan-
 
 预检校验归档 SHA-256，计划绑定主机、版本、归档摘要和安装路径。安装只接受核准的计划摘要，并再次校验解包时读取的字节。每份归档上限 1 GiB、解压数据上限 2 GiB、文件树上限 100,000 项。接受普通文件、目录和最终指向同一版本树的相对符号链接。拒绝路径穿越、设备文件、硬链接和特权位。校验通过后一次性发布到 `<root>/<kind>/<version>/runtime`。版本目录的 `receipt.json` 保存计划摘要、入口程序摘要和文件树摘要。重复执行核对已安装内容，同版本出现差异时拒绝覆盖。
 
-把回执中的 `runtime_binary` 和 `runtime_sha256` 填进解释型项目的 profile，再走既有项目发布、业务探针和回滚流程。Go 项目用指定版本的工具链构建后，照常发布编译制品。保留仍被项目引用的旧版本，回滚项目时重新使用旧 profile。安装命令由站点管理员本地执行，审批复用项目发布的现有流程只涉及项目切换。 [Go 安装说明](https://go.dev/doc/install) · [Node.js 发布制品](https://nodejs.org/download/release/latest/)
+通过控制台审批安装时，先把 profile 的绝对路径加入目标 Linux 连接器的 `project_runtime_profiles`，开启 `operation_workers` 并配置私有 `operation_journal`。站点执行器须能以 root 身份操作预先准备的受保护目录。控制台只取得经过校验的计划、主机身份摘要、安装目标和制品摘要。制品及 profile 的来源路径留在站点。
+
+```sh
+site-delivery project-runtime-install-plan -project-runtime "$profile" -id "$operation" > runtime-plan.json
+```
+
+项目管理员在「应用交付」导入计划，由独立审批人核对目标主机、版本、架构、入口路径和制品摘要。连接器在私有目录完成解包，发布新版本前重新校验租约和权限。项目成员可在交付详情页查看已安装入口和文件树的摘要。执行回执丢失后，接管者只核对已发布版本；若账本确认发布从未获得授权，旧操作以未发布结束。该版本的下一次执行会在主机锁内清理中断留下的暂存目录。发布已获授权但目标无法核验时，由管理员处理待核对操作。单机也可使用上面的本地核准命令。
+
+把入口路径和入口程序摘要填进解释型项目的 `runtime_binary` 和 `runtime_sha256`，再走既有项目发布、业务探针和回滚流程。Go 项目用指定版本的工具链构建后，照常发布编译制品。保留仍被项目引用的旧版本，回滚项目时重新使用旧 profile。 [Go 安装说明](https://go.dev/doc/install) · [Node.js 发布制品](https://nodejs.org/download/release/latest/)
 
 在隔离的 Linux systemd 主机上，可通过 `CMP_TEST_PROJECT_RUNTIME_OLD` 和 `CMP_TEST_PROJECT_RUNTIME_NEW` 传入两版已安装的 Node.js 回执路径，再执行 `go test ./app/delivery -run '^TestLiveProjectReleaseWithInstalledRuntime$' -v`。测试会部署临时项目，通过真实 HTTP 响应核对旧版运行、升级和回滚。
+
+审批链路使用 `go test ./app/integration/api -run '^TestAcceptanceProjectRuntimeApprovalAndLostReceipt$' -v` 验收。准备独立 PostgreSQL 实例并设置 `CLOUD_MANAGER_TEST_DATABASE_URL`，在隔离 Linux 主机上设置 `CMP_TEST_RUNTIME_NODE_ARCHIVE`、`CMP_TEST_RUNTIME_NODE_VERSION` 和 `CMP_TEST_RUNTIME_NODE_SHA256`。测试启动真实站点连接器，覆盖回执丢失后的只读核验、发布前中断和未授权回执拒绝。
 
 ## 限定文件完整性检查
 

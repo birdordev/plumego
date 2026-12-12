@@ -30,7 +30,7 @@ func validProjectRuntimePath(name string) bool {
 	return true
 }
 
-func (p projectRuntimeProfile) extract(ctx context.Context, root *os.Root) error {
+func (p ProjectRuntimeInstallProfile) extract(ctx context.Context, root *os.Root) error {
 	file, size, err := p.openArchive()
 	if err != nil {
 		return err
@@ -58,7 +58,7 @@ func (p projectRuntimeProfile) extract(ctx context.Context, root *os.Root) error
 	return nil
 }
 
-func (p projectRuntimeProfile) extractTar(ctx context.Context, root *os.Root, archive *tar.Reader) error {
+func (p ProjectRuntimeInstallProfile) extractTar(ctx context.Context, root *os.Root, archive *tar.Reader) error {
 	seen := make(map[string]struct{})
 	var links []projectRuntimeLink
 	for {
@@ -112,7 +112,7 @@ func (p projectRuntimeProfile) extractTar(ctx context.Context, root *os.Root, ar
 	return nil
 }
 
-func (p projectRuntimeProfile) archiveName(entry *tar.Header) (string, error) {
+func (p ProjectRuntimeInstallProfile) archiveName(entry *tar.Header) (string, error) {
 	if entry.Size < 0 || entry.Size > projectRuntimeMaxTree || entry.Mode&07000 != 0 {
 		return "", errProjectRuntime
 	}

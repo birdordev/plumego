@@ -35,7 +35,7 @@ func (s Store) ClaimOperation(ctx context.Context, token string, scope identity.
 		op, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET
 			status='claimed',claim_until=clock_timestamp()+interval '3 minutes'`+operationScope+` AND operation_id=(
 			SELECT operation_id FROM cmp_local_operations`+operationScope+` AND status='approved'
-			AND plan->>'kind' NOT IN ('workspace-text-edit','workspace-recycle','workspace-blob-upload','site-firewall','workspace-move','workspace-archive','site-podman-resource','`+SiteRecoveryDrillKind+`')
+			AND plan->>'kind' NOT IN ('workspace-text-edit','workspace-recycle','workspace-blob-upload','site-firewall','workspace-move','workspace-archive','site-podman-resource','`+SiteRecoveryDrillKind+`','`+projectRuntimeInstallKind+`')
 			AND approved_until>clock_timestamp() AND cmp_operation_recovery_allows(created_at,true) ORDER BY created_at,operation_id LIMIT 1
 		) RETURNING `+operationFields, scope.Tenant, scope.Project, id))
 		if errors.Is(err, ErrMissing) {
@@ -78,7 +78,8 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			(lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}
-		if (current.Plan.Kind == workspaceMoveKind || current.Plan.Kind == workspaceArchiveKind || current.Plan.Kind == podmanResourceKind) && receipt.Status == operationSucceeded && (lease == "" || current.WriteAuthorizedAt == nil) {
+		if (current.Plan.Kind == workspaceMoveKind || current.Plan.Kind == workspaceArchiveKind || current.Plan.Kind == podmanResourceKind ||
+			current.Plan.Kind == projectRuntimeInstallKind) && receipt.Status == operationSucceeded && (lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}
 		if current.Plan.Kind == SiteRecoveryDrillKind && (receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed) &&
@@ -88,6 +89,9 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		if current.Receipt != nil && current.Receipt.same(receipt) {
 			result = current
 			return nil
+		}
+		if receipt.State == runtimeInstallNotDispatched && (current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt != nil) {
+			return ErrConflict
 		}
 		observedRejection := receipt.Status == operationRejected && current.Plan.rejectionObserved(receipt.State) &&
 			current.Status == operationUncertain && lease != ""

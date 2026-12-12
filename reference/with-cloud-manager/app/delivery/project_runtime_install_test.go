@@ -119,9 +119,49 @@ func TestProjectRuntimeInstallRejectsChangedArchiveAndUnsupportedEntries(t *test
 			}
 		})
 	}
-	nodes, err := os.ReadDir(filepath.Join(p.Root, p.Kind))
+	nodes, err := os.ReadDir(p.Root)
 	if err != nil || len(nodes) != 0 {
 		t.Fatalf("failed install left state behind: %v %v", nodes, err)
+	}
+}
+
+func TestProjectRuntimeAuthorizationAndReadback(t *testing.T) {
+	p, profile, files := runtimeInstallFixture(t)
+	plan := writeRuntimeProfile(t, p, profile, files)
+	denied := errors.New("approval revoked")
+	target := filepath.Join(p.Root, p.Kind, p.Version)
+	orphan := filepath.Join(p.Root, p.stageName())
+	if err := os.Mkdir(orphan, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(orphan, "unfinished"), []byte("partial archive"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, dispatched, err := ExecuteProjectRuntimeInstall(t.Context(), profile, plan.PlanSHA256, true, func(context.Context) error {
+		if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("version was visible before authorization: %v", err)
+		}
+		if _, err := os.Lstat(filepath.Join(orphan, "unfinished")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("previous staging data still exists: %v", err)
+		}
+		return denied
+	}); dispatched || !errors.Is(err, denied) {
+		t.Fatalf("denied install reported %t %v", dispatched, err)
+	}
+	if nodes, err := os.ReadDir(p.Root); err != nil || len(nodes) != 0 {
+		t.Fatalf("denied install left state behind: %v %v", nodes, err)
+	}
+	installed, err := InstallProjectRuntime(t.Context(), profile, plan.PlanSHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(p.Archive); err != nil {
+		t.Fatal(err)
+	}
+	observed, dispatched, err := ExecuteProjectRuntimeInstall(t.Context(), profile, plan.PlanSHA256, false,
+		func(context.Context) error { t.Error("readback tried to authorize publication"); return denied })
+	if err != nil || dispatched || observed != installed {
+		t.Fatalf("readback differs: %+v %t %v", observed, dispatched, err)
 	}
 }
 
@@ -228,7 +268,7 @@ func TestLiveProjectReleaseWithInstalledRuntime(t *testing.T) {
 	}
 }
 
-func runtimeInstallFixture(t *testing.T) (projectRuntimeProfile, string, []runtimeTarEntry) {
+func runtimeInstallFixture(t *testing.T) (ProjectRuntimeInstallProfile, string, []runtimeTarEntry) {
 	t.Helper()
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		t.Skip("requires disposable Linux root environment")
@@ -250,7 +290,7 @@ func runtimeInstallFixture(t *testing.T) (projectRuntimeProfile, string, []runti
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := projectRuntimeProfile{
+	p := ProjectRuntimeInstallProfile{
 		Root: store, Archive: filepath.Join(dir, "bundle.tar.gz"), Prefix: "distribution", Binary: "bin/node",
 		Kind: "nodejs", Version: "1.0.0", Arch: runtime.GOARCH, HostSHA256: host,
 	}
@@ -261,7 +301,7 @@ func runtimeInstallFixture(t *testing.T) (projectRuntimeProfile, string, []runti
 	}
 }
 
-func writeRuntimeProfile(t *testing.T, p projectRuntimeProfile, profile string, files []runtimeTarEntry) ProjectRuntimeInstallPlan {
+func writeRuntimeProfile(t *testing.T, p ProjectRuntimeInstallProfile, profile string, files []runtimeTarEntry) ProjectRuntimeInstallPlan {
 	t.Helper()
 	data := runtimeTestArchive(t, files)
 	if err := os.WriteFile(p.Archive, data, 0600); err != nil {

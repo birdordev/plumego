@@ -1,6 +1,6 @@
 import { DetailFields, type DetailField } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
-import { readArchiveManifest, readRecoverySummary, type LocalPlan } from './api'
+import { readArchiveManifest, readRecoverySummary, readRuntimeInstallPlan, type LocalPlan } from './api'
 import { operationActions, operationKinds } from './labels'
 
 const interruption = () => translate('delivery.impact_interrupt')
@@ -32,6 +32,13 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('delivery.recovery_point'), <><bdi>{recovery.point_id}</bdi> <code>{recovery.point_sha256}</code></>],
     [translate('delivery.recovery_failure_time'), <time dateTime={recovery.failure_at}>{recovery.failure_at}</time>],
     [translate('delivery.recovery_objectives'), translate('delivery.recovery_objective_values', recovery.max_rpo_ms, recovery.max_rto_ms)],
+  )
+  const runtime = plan.kind === 'site-project-runtime-install' && plan.manifest && readRuntimeInstallPlan(plan.manifest)
+  if (runtime) fields.push(
+    [translate('delivery.runtime_architecture'), runtime.arch],
+    [translate('delivery.runtime_host'), <code>{runtime.host_sha256}</code>],
+    [translate('delivery.runtime_binary'), <code>{runtime.runtime_binary}</code>],
+    [translate('delivery.runtime_archive_prefix'), runtime.archive_prefix ?? '—'],
   )
   if (plan.resource) fields.push([plan.source ? translate('workspace_files.copy_target') : translate('delivery.plan_resource'), plan.resource])
   if (plan.generation) fields.push([translate('workspace_files.generation'), <code>{plan.generation}</code>])

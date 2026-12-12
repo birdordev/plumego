@@ -182,6 +182,13 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	case "project-runtimes":
 		return out.Encode(delivery.ProjectRuntimes())
 	case "project-runtime-install-plan":
+		if *id != "" {
+			plan, err := localruntime.PlanNativeProjectRuntime(ctx, *projectRuntime)
+			if err != nil {
+				return err
+			}
+			return out.Encode(localruntime.OperationInput{ID: *id, Plan: plan})
+		}
 		plan, err := delivery.PlanProjectRuntimeInstall(ctx, *projectRuntime)
 		if err != nil {
 			return err

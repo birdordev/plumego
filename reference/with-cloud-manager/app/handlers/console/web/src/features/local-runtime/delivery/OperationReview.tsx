@@ -67,6 +67,10 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       [translate('delivery.claim_until'), entry.claim_until ? dateText(entry.claim_until) : '—'],
       [translate('delivery.run_until'), entry.run_until ? dateText(entry.run_until) : '—'],
       [translate('pod.release_receipt'), receipt ? receiptStates[receipt.state] ?? receipt.state : '—'],
+      ...(receipt?.runtime ? [
+        [translate('delivery.runtime_binary_digest'), <code>{receipt.runtime.runtime_sha256}</code>],
+        [translate('delivery.runtime_tree_digest'), <code>{receipt.runtime.tree_sha256}</code>],
+      ] as const : []),
     ]} />
     {completedRecovery && (receipt?.recovery ? <RecoveryEvidence evidence={receipt.recovery} /> :
       <p>{translate('delivery.recovery_no_measurements')}</p>)}
