@@ -344,6 +344,8 @@ cloud-manager operations report-deployment TENANT PROJECT DEPLOYMENT < receipt.j
 
 站点部署方负责 PXE 网络、镜像供给和安装器。安装收据记录由已绑定安装器提交的证据摘要，现场验收还需核对实际介质、网络隔离、系统启动和清理回收。
 
+站点安装器可用 `k3s-fleet install-confirm -record-attempt FILE` 在提交前保存证据。控制端已入账但响应丢失时，`install-reconcile` 可凭该证据只读确认原回执及入账时间。 [机房装机对账](../operations/k3s-fleet.md#计划与批量装机)
+
 [Redfish 裸金属部署验收](../acceptance/release.md#redfish-裸金属部署验收) 将安装证据原件与已批准的镜像、PXE 配置操作、实际部署开机及安装器回执绑定。
 
 设备完成清理并跨项目交接后，原项目持有同一有效账号代次的读权限时，可以通过 `get-deployment` 查阅回收申请前已记录的安装回执。成功的旧操作在 `bare_metal_power_admission` 或 `bare_metal_pxe_admission` 下提供 `handoff`，包含回收 ID、账号绑定的 Redfish 身份和回收申请时间。历史关联以 `0321_bare_metal_reclaim_transfer` 保存的归属事件为证，当前设备访问按当前归属授权。

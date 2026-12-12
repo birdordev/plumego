@@ -26,7 +26,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: k3s-fleet plan|preflight|network-check|pxe|install-spec|install-confirm|hosts|join|verify|capacity|accept|enroll|observe|publish|backup|upgrade-plan|upgrade|restore-plan|restore|retire-plan|retire|progress|drill-capture|drill-check|boot-id|reboot-plan|reboot -plan FILE")
+		return errors.New("usage: k3s-fleet plan|preflight|network-check|pxe|install-spec|install-confirm|install-reconcile|hosts|join|verify|capacity|accept|enroll|observe|publish|backup|upgrade-plan|upgrade|restore-plan|restore|retire-plan|retire|progress|drill-capture|drill-check|boot-id|reboot-plan|reboot -plan FILE")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	manifest := flags.String("plan", "", "fleet plan JSON")
@@ -34,6 +34,7 @@ func run(ctx context.Context, args []string) error {
 	selection := flags.String("nodes", "", "comma-separated approved node selection")
 	deployment := flags.String("deployment", "", "assigned PXE deployment ID")
 	media := flags.String("media", "", "approved installer image file")
+	attemptPath := flags.String("record-attempt", "", "new owner-only file to sync before submitting an installation receipt")
 	format := flags.String("format", "json", "observation format: json or prometheus")
 	knownHosts := flags.String("known-hosts", "", "absolute SSH host key pins")
 	binary := flags.String("binary", "", "approved Linux k3s artifact")
@@ -65,7 +66,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.Join(out.Encode(report), err)
 	case "drill-check":
 		return drills.check(plan, *selection, out)
-	case "install-spec", "install-confirm":
+	case "install-spec", "install-confirm", "install-reconcile":
 		if *approval != hash {
 			return errors.New("approved plan digest mismatch")
 		}
@@ -84,12 +85,21 @@ func run(ctx context.Context, args []string) error {
 			}
 			return out.Encode(spec)
 		}
+		if args[0] == "install-reconcile" {
+			report, err := cloud.ReconcileInstallation(ctx, plan, nodes[0], *deployment, os.Stdin)
+			return errors.Join(out.Encode(report), err)
+		}
 		ssh, err := fleet.NewSSH(plan.SSHUser, *knownHosts)
 		if err != nil {
 			return err
 		}
 		station := fleet.Station{Plan: plan, Remote: ssh}
-		result, err := station.ConfirmInstallation(ctx, cloud, nodes[0], *deployment, *media)
+		var result fleet.InstallConfirmation
+		if *attemptPath != "" {
+			result, err = station.ConfirmInstallationWithRecord(ctx, cloud, nodes[0], *deployment, *media, *attemptPath)
+		} else {
+			result, err = station.ConfirmInstallation(ctx, cloud, nodes[0], *deployment, *media)
+		}
 		return errors.Join(out.Encode(result), err)
 	case "upgrade-plan", "restore-plan", "retire-plan", "reboot-plan":
 		return maintenance.run(ctx, args[0], fleet.Station{Plan: plan}, out, hash, *approval, *selection, *binary, *serverToken)

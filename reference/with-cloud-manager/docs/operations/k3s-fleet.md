@@ -23,8 +23,22 @@ k3s-fleet pxe -plan fleet.json -approve APPROVED_SHA256 -nodes server-01
 ```sh
 k3s-fleet install-spec -plan fleet.json -approve APPROVED_SHA256 -nodes server-01 -deployment DEPLOYMENT_ID
 k3s-fleet install-confirm -plan fleet.json -approve APPROVED_SHA256 -nodes server-01 -deployment DEPLOYMENT_ID \
-  -media /approved/os-image.iso -known-hosts /secure/known_hosts
+  -media /approved/os-image.iso -known-hosts /secure/known_hosts \
+  -record-attempt /secure/install-attempt.json
 ```
+
+使用 `-record-attempt` 时，命令先以 0600 权限创建并同步本地证据，再向平台提交回执。每次尝试使用新的文件路径。若提交响应中断、超时或返回服务端错误，`install-confirm` 先只读核对平台记录。核对通过时输出 `receipt_source: "readback"`、原始 `recorded_at` 及关联的 PXE 和开机操作 ID。明确被拒绝的请求仍返回原错误。
+
+若无法立即读回或安装器进程中断，用已同步的尝试文件做只读对账。也可输入先前 `install-confirm` 输出中含有原始 `evidence` 和摘要的完整 JSON 对象。
+
+```sh
+k3s-fleet install-reconcile -plan fleet.json -approve APPROVED_SHA256 -nodes server-01 -deployment DEPLOYMENT_ID \
+  < /secure/install-attempt.json
+```
+
+对账使用有权读取部署记录的项目身份，仅发出读取部署记录的 GET 请求，核对原始计划、节点、镜像摘要、证据摘要、PXE 与开机操作以及回执入账窗口。回执待入账、读取失败或证据不一致时，命令返回失败。现场保留中断前的尝试文件、恢复报告和对应 BMC 操作记录。
+
+隔离回归使用真实 PostgreSQL 和 Redfish TLS 夹具。开机响应中断后，Worker 只读确认了开机结果。随后平台提交安装回执事务，测试断开返回安装器的 TLS 连接，并让首次读回失败。恢复时使用原尝试文件确认了同一回执、入账时间和证据摘要。PXE、开机与安装回执在测试中各写入一次。
 
 通过 `CLOUD_MANAGER_API_URL`、`CLOUD_MANAGER_API_TOKEN` 配置独立的站点操作主体，申请者和审批者需要分离。完整盘点、只读验收、BMC 凭据配置见[裸金属管理](../virtualization/bare-metal.md)。
 
@@ -194,7 +208,7 @@ k3s-fleet drill-check -plan fleet.json -scenario pdb-block -nodes NODE \
 | 批次 | 可执行检查 | 现场证据 |
 |---|---|---|
 | 1. 清单与预检 | `plan`、`preflight`、`network-check` | 核对管理网、BMC、PXE、机架和硬件清单与现场一致 |
-| 2. 两条装机入口 | `hosts`、`pxe`、`install-spec`、`install-confirm` | 已装 Linux 的基线和空盘实际安装都需验证 |
+| 2. 两条装机入口 | `hosts`、`pxe`、`install-spec`、`install-confirm`、`install-reconcile` | 验证 Linux 基线、空盘安装和装机回执中断后的原记录 |
 | 3. 分批编排 | 限定批次，使用 `progress` 复核原操作及回执 | 重试同一单机，核对相关 BMC 派发记录 |
 | 4. k3s 引导 | `join`、`verify` | 核对 3 Server、17 Agent 和固定入口 |
 | 5. 纳管与身份 | `enroll`、`publish` | 比较 Redfish UUID、操作系统和 Kubernetes Node UID |
