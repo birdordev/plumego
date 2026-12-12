@@ -49,6 +49,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
   apply: translate('delivery.apply'),
   adopt: translate('delivery.gateway_adopt'),
   bind: translate('certificates.bind'),
+  automate: translate('certificates.acme_enable'),
   retire: translate('delivery.gateway_retire'),
   publish: translate('delivery.publish'),
   archive: translate('workspace_files.archive_title'),
@@ -122,6 +123,7 @@ export function operationReceiptLabel(kind: string, state: string) {
   if (kind === 'site-container-lifecycle' && state === 'retired') return translate('delivery.container_retired')
   if (kind === 'site-certificate-bind') {
     if (state === 'bound') return translate('certificates.bound')
+    if (state === 'acme_managed') return translate('certificates.acme_managed')
     if (state === 'rolled_back') return translate('certificates.binding_restored')
   }
   return receiptStates[state] ?? state

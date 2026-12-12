@@ -28,15 +28,21 @@ func siteCertificateBindingPlan(intent delivery.GatewayCertificateIntent) (Opera
 }
 
 func (p OperationPlan) validSiteCertificateBinding() bool {
+	if !validLabel.MatchString(p.Version) || !validSHA(p.ArtifactSHA256) || !validSHA(p.BaselineSHA256) ||
+		p.Generation != "" || p.Source != "" || p.Origin != "" || p.Size != 0 {
+		return false
+	}
+	if p.Action == "automate" {
+		return p.validSiteCertificateACME()
+	}
 	m, err := delivery.ParseGatewayCertificateManifest(p.Manifest)
-	return err == nil && p.Action == "bind" && p.Resource == m.Domain && validLabel.MatchString(p.Version) &&
-		validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && p.Generation == "" && p.Source == "" && p.Origin == "" && p.Size == 0 &&
+	return err == nil && p.Action == "bind" && p.Resource == m.Domain &&
 		p.SHA256 == delivery.GatewayCertificateFingerprint(p.Target, p.Version, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest)
 }
 
 func siteCertificateBindingOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, error) {
 	p := op.Plan
-	if p.Kind != siteCertificateBindingKind || !p.valid() {
+	if p.Kind != siteCertificateBindingKind || p.Action != "bind" || !p.valid() {
 		return "", false, operationError("plan", ErrInvalid)
 	}
 	m, err := delivery.ParseGatewayCertificateManifest(p.Manifest)

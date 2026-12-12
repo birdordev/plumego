@@ -1,0 +1,162 @@
+package delivery
+
+import (
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/mail"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var errGatewayACME = errors.New("cannot verify the approved ACME configuration")
+
+type GatewayACMEProfile struct {
+	Gateway     string `json:"gateway_profile"`
+	Domain      string `json:"domain"`
+	Version     string `json:"version"`
+	Directory   string `json:"directory"`
+	Email       string `json:"email"`
+	AcceptTerms bool   `json:"accept_terms"`
+	AuthorityCA string `json:"authority_ca,omitempty"`
+}
+
+type GatewayACMEManifest struct {
+	Domain         string `json:"domain"`
+	GatewayVersion string `json:"gateway_version"`
+	IssuerOrigin   string `json:"issuer_origin"`
+	Challenge      string `json:"challenge"`
+}
+
+type GatewayACMEEvidence struct {
+	LeafSHA   string    `json:"leaf_sha256"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (e GatewayACMEEvidence) Valid() bool {
+	return hexDigestPattern.MatchString(e.LeafSHA) && validRecoveryProtectionDeadline(e.ExpiresAt)
+}
+
+type gatewayACME struct {
+	profile  GatewayACMEProfile
+	gateway  *Gateway
+	site     gatewaySite
+	manifest string
+	policy   []byte
+	artifact string
+}
+
+type gatewayACMEIssuer struct {
+	Module     string                `json:"module"`
+	Directory  string                `json:"ca"`
+	RetryCA    string                `json:"test_ca"`
+	Email      string                `json:"email"`
+	Timeout    time.Duration         `json:"acme_timeout"`
+	Roots      []string              `json:"trusted_roots_pem_files,omitempty"`
+	Challenges gatewayACMEChallenges `json:"challenges"`
+}
+
+type gatewayACMEChallenges struct {
+	TLSALPN struct {
+		Disabled bool `json:"disabled"`
+	} `json:"tls-alpn"`
+}
+
+func ParseGatewayACMEManifest(raw string) (GatewayACMEManifest, error) {
+	var m GatewayACMEManifest
+	if len(raw) > 2048 || decodeSiteJSON([]byte(raw), &m) != nil || !validDomain(m.Domain) ||
+		!versionPattern.MatchString(m.GatewayVersion) || m.Challenge != "http-01" {
+		return m, errGatewayACME
+	}
+	origin, err := acmeDirectoryURL(m.IssuerOrigin)
+	if err != nil || m.IssuerOrigin != "https://"+origin.Host {
+		return m, errGatewayACME
+	}
+	body, err := json.Marshal(m)
+	if err != nil || raw != string(body) {
+		return m, errGatewayACME
+	}
+	return m, nil
+}
+
+func GatewayACMEFingerprint(gateway, version, artifact, baseline, manifest string) string {
+	return sum([]byte(strings.Join([]string{"site-acme-http-01-v1", gateway, version, artifact, baseline, manifest}, "\x00")))
+}
+
+func acmeDirectoryURL(value string) (*url.URL, error) {
+	if len(value) > 1024 || strings.ContainsAny(value, "{}?#\r\n\t ") {
+		return nil, errGatewayACME
+	}
+	u, err := url.Parse(value)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errGatewayACME
+	}
+	host := u.Hostname()
+	if host != "localhost" && net.ParseIP(host) == nil && !validDomain(strings.ToLower(host)) {
+		return nil, errGatewayACME
+	}
+	if port := u.Port(); port != "" {
+		if number, err := strconv.Atoi(port); err != nil || number < 1 || number > 65535 {
+			return nil, errGatewayACME
+		}
+	}
+	return u, nil
+}
+
+func loadGatewayACME(path string) (gatewayACME, error) {
+	var acme gatewayACME
+	var p GatewayACMEProfile
+	if err := DecodeFile(path, &p); err != nil || !safeAbsolute(p.Gateway) || !validDomain(p.Domain) ||
+		!versionPattern.MatchString(p.Version) || !p.AcceptTerms {
+		return acme, errGatewayACME
+	}
+	u, err := acmeDirectoryURL(p.Directory)
+	address, emailErr := mail.ParseAddress(p.Email)
+	if err != nil || u.Path == "" || emailErr != nil || address.Address != p.Email || len(p.Email) > 254 || strings.ContainsAny(p.Email, "{}") {
+		return acme, errGatewayACME
+	}
+	g, err := LoadGateway(p.Gateway)
+	if err != nil || g.profile.Lifecycle != "" {
+		return acme, errGatewayACME
+	}
+	for _, site := range g.sites {
+		if site.domain == p.Domain {
+			return newGatewayACME(p, g, site, "https://"+u.Host)
+		}
+	}
+	return acme, errGatewayACME
+}
+
+func newGatewayACME(p GatewayACMEProfile, g *Gateway, site gatewaySite, origin string) (gatewayACME, error) {
+	issuer := gatewayACMEIssuer{Module: "acme", Directory: p.Directory, RetryCA: p.Directory, Email: p.Email, Timeout: 45 * time.Second}
+	issuer.Challenges.TLSALPN.Disabled = true
+	var authorityHash string
+	if p.AuthorityCA != "" {
+		pem, err := readPrivate(p.AuthorityCA, gatewayCertificateLimit)
+		if err != nil || !x509.NewCertPool().AppendCertsFromPEM(pem) {
+			return gatewayACME{}, errGatewayACME
+		}
+		issuer.Roots = []string{p.AuthorityCA}
+		authorityHash = sum(pem)
+	}
+	policy, err := json.Marshal(struct {
+		Subjects []string            `json:"subjects"`
+		Issuers  []gatewayACMEIssuer `json:"issuers"`
+	}{Subjects: []string{p.Domain}, Issuers: []gatewayACMEIssuer{issuer}})
+	if err != nil {
+		return gatewayACME{}, errGatewayACME
+	}
+	policy, err = canonicalCertificateConfig(policy)
+	if err != nil {
+		return gatewayACME{}, err
+	}
+	manifest, err := json.Marshal(GatewayACMEManifest{Domain: p.Domain, GatewayVersion: g.profile.Version, IssuerOrigin: origin, Challenge: "http-01"})
+	if err != nil {
+		return gatewayACME{}, errGatewayACME
+	}
+	artifact := sum([]byte(strings.Join([]string{g.fingerprint("").ArtifactSHA256, sum(policy), authorityHash}, "\x00")))
+	return gatewayACME{profile: p, gateway: g, site: site, manifest: string(manifest), policy: policy, artifact: artifact}, nil
+}

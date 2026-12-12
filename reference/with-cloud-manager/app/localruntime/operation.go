@@ -79,6 +79,7 @@ type OperationReceipt struct {
 	Keeper            *delivery.KeeperEvidence            `json:"clickhouse_keeper,omitempty"`
 	CacheAOFRestore   *delivery.CacheAOFRestoreEvidence   `json:"cache_aof_restore,omitempty"`
 	ClickHouseRestore *delivery.ClickHouseRestoreEvidence `json:"clickhouse_restore,omitempty"`
+	CertificateACME   *delivery.GatewayACMEEvidence       `json:"certificate_acme,omitempty"`
 }
 
 func (r OperationReceipt) same(other OperationReceipt) bool {
@@ -107,6 +108,9 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 		return false
 	}
 	if (r.CacheAOFRestore == nil) != (other.CacheAOFRestore == nil) || r.CacheAOFRestore != nil && *r.CacheAOFRestore != *other.CacheAOFRestore {
+		return false
+	}
+	if (r.CertificateACME == nil) != (other.CertificateACME == nil) || r.CertificateACME != nil && *r.CertificateACME != *other.CertificateACME {
 		return false
 	}
 	if r.Recovery == nil || other.Recovery == nil {
@@ -293,7 +297,7 @@ func validSHA(value string) bool {
 
 func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == siteCertificateBindingKind {
-		return state == "bound"
+		return p.Action == "bind" && state == "bound" || p.Action == "automate" && state == "acme_managed"
 	}
 	if p.Kind == nativeLNMPReleaseKind {
 		return state == "active"
@@ -355,6 +359,10 @@ func (p OperationPlan) matchesState(state string) bool {
 
 func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 	if receipt.SHA256 != p.SHA256 {
+		return false
+	}
+	if (receipt.CertificateACME != nil) != (p.Kind == siteCertificateBindingKind && p.Action == "automate" && receipt.Status == operationSucceeded) ||
+		receipt.CertificateACME != nil && !receipt.CertificateACME.Valid() {
 		return false
 	}
 	if (receipt.PVCRecovery != nil) != (p.Kind == pvcRecoveryKind &&

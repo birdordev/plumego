@@ -38,5 +38,9 @@
   "certificates.ineligible": "The selected certificate version changed. Refresh the list and run the check again.",
   "certificates.preflight_unavailable": "The connector could not verify this binding. Check the site, certificate and gateway, then retry.",
   "certificates.reset": "Reset preflight",
-  "certificates.preflight_expires": "Preflight expires at {{0}}"
+  "certificates.preflight_expires": "Preflight expires at {{0}}",
+  "certificates.acme_enable": "Enable ACME issuance",
+  "certificates.acme_managed": "ACME certificate verified and renewal enabled",
+  "certificates.acme_authority": "Certificate authority",
+  "certificates.acme_challenge": "Validation method"
 }

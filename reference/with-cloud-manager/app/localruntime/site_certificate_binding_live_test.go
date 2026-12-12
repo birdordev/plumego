@@ -262,6 +262,11 @@ func startCertificateBindingCaddy(t *testing.T, ctx context.Context, root, binar
 			}}}},
 		},
 	}
+	startCertificateFixtureCaddy(t, ctx, root, binary, p.AdminSocket, config)
+}
+
+func startCertificateFixtureCaddy(t *testing.T, ctx context.Context, root, binary, socket string, config map[string]any) {
+	t.Helper()
 	path := filepath.Join(root, "caddy.json")
 	retirementFixtureJSON(t, path, config)
 	cmd := exec.CommandContext(ctx, binary, "run", "--config", path)
@@ -281,7 +286,7 @@ func startCertificateBindingCaddy(t *testing.T, ctx context.Context, root, binar
 	})
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
-		if err := os.Chmod(p.AdminSocket, 0600); err == nil {
+		if err := os.Chmod(socket, 0600); err == nil {
 			return
 		}
 		time.Sleep(40 * time.Millisecond)

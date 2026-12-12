@@ -63,7 +63,7 @@ site-delivery certificate-binding-plan -certificate-profile /etc/plumego/tls/bin
 
 验证失败时，执行器核对当前配置仍是本次写入结果、回退证书文件仍匹配计划基线，再恢复原有配置。确认原有证书状态后，回执显示「已恢复原证书配置」。若期间发生外部配置变更或无法确认回退结果，平台显示待核对。处理前先核对 Caddy 实际配置与站点状态。执行端丢失成功回执时，可只读核验当前证书和 HTTPS。主动切回仍有效的旧版本时，使用旧制品重新生成计划并审批。
 
-站点证书监控继续检查运行时状态。通过公网 ACME 自动签发与续期的站点使用 [Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https) 配置。
+站点证书监控继续检查运行时状态。需要自动签发与续期的新站点可通过[站点 ACME 审批流程](site-certificate-acme.md)启用 HTTP-01。
 
 ```sh
 cd reference/with-cloud-manager

@@ -100,6 +100,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	var keeper *delivery.KeeperEvidence
 	var clickHouseRestore *delivery.ClickHouseRestoreEvidence
 	var cacheAOFRestore *delivery.CacheAOFRestoreEvidence
+	var certificateACME *delivery.GatewayACMEEvidence
 	var executionErr error
 	switch op.Plan.Kind {
 	case workspaceEditKind:
@@ -117,7 +118,11 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case "compose":
 		state, dispatched, executionErr = composeOperation(workCtx, a.config, *op, execute, authorize)
 	case siteCertificateBindingKind:
-		state, dispatched, executionErr = siteCertificateBindingOperation(workCtx, a.config, *op, execute, authorize)
+		if op.Plan.Action == "automate" {
+			state, dispatched, certificateACME, executionErr = siteCertificateACMEOperation(workCtx, a.config, *op, execute, authorize)
+		} else {
+			state, dispatched, executionErr = siteCertificateBindingOperation(workCtx, a.config, *op, execute, authorize)
+		}
 	case nativeLNMPReleaseKind:
 		state, dispatched, executionErr = nativeLNMPReleaseOperation(workCtx, a.config, *op, execute, authorize)
 	case "site-gateway":
@@ -145,7 +150,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		logErr = reportFailure(op.ID, op.Plan.Kind, operationFailurePhases(executionErr))
 	}
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
-		Runtime: runtimeEvidence, Container: containerEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper, ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore}
+		Runtime: runtimeEvidence, Container: containerEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper,
+		ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore, CertificateACME: certificateACME}
 	switch {
 	case op.Plan.matchesState(state):
 		receipt.Status, receipt.State = operationSucceeded, state

@@ -38,5 +38,9 @@
   "certificates.ineligible": "所选证书版本已变更。请刷新列表后重新检查。",
   "certificates.preflight_unavailable": "连接器无法确认绑定条件。请检查站点、证书和网关后重试。",
   "certificates.reset": "重置预检",
-  "certificates.preflight_expires": "预检于 {{0}} 到期"
+  "certificates.preflight_expires": "预检于 {{0}} 到期",
+  "certificates.acme_enable": "启用 ACME 签发",
+  "certificates.acme_managed": "ACME 证书已验证，续期已启用",
+  "certificates.acme_authority": "签发机构",
+  "certificates.acme_challenge": "验证方式"
 }

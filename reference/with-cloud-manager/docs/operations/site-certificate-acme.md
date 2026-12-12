@@ -1,0 +1,53 @@
+# Caddy 站点的 ACME 签发与续期
+
+站点可通过审批为一个已登记的域名启用 Caddy 原生 ACME 自动签发和续期。本流程使用 HTTP-01。Caddy 在站点侧创建或复用 ACME 账号，并以现有存储保存账号和证书私钥。[Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https) · [HTTP-01 验证](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
+
+## 准备站点
+
+将目标域名登记到站点网关 profile 并应用路由，确认应用健康检查通过。为域名配置 DNS，让 CA 从公网 80 端口访问该 Caddy 实例的 HTTP 监听器。站点内转发到其他端口时，在 Caddy 的 `apps.http.http_port` 声明实际监听端口。
+
+目标 HTTPS server 需要明确启用 TLS，并在其 `automatic_https` 下通过 `skip_certificates` 为该域名预留独立的签发策略。例如为 `site.example.net` 设置 `{"skip_certificates":["site.example.net"]}`，然后使用默认 TLS 证书选择或无证书标签限制的 SNI 策略。预检要求目标尚未启用其他签发策略，也没有可用的已绑定证书。切换现有 PEM 证书站点时先按站点变更窗口处理原有绑定。
+
+在连接器所在站点创建权限为 `0600` 的 profile。`directory` 使用站点管理员确认的 HTTPS 目录，`email` 用于 CA 账号。确认接受该 CA 的服务条款后设置 `accept_terms`。
+
+```json
+{
+  "gateway_profile": "/etc/plumego/sites/gateway.json",
+  "domain": "site.example.net",
+  "version": "acme-v1",
+  "directory": "https://acme-v02.api.letsencrypt.org/directory",
+  "email": "certificates@example.net",
+  "accept_terms": true
+}
+```
+
+私有 CA 可在签发 profile 的 `authority_ca` 填写 ACME HTTPS 服务的信任 CA 文件，网关 profile 的 `root_ca` 则用于验证最终签发的站点证书。两个文件留在站点，并使用 `0600` 权限。
+
+## 提交计划和查看证据
+
+将 profile 的绝对路径加入站点连接器的 `certificate_automation_profiles`，并启用 `operation_workers` 和持久化的 `operation_journal`。在站点生成计划。
+
+```sh
+site-delivery certificate-acme-plan -certificate-profile /etc/plumego/sites/acme.json \
+  -id site-acme-v1 > certificate-acme-plan.json
+```
+
+在「本地资源 → 应用交付 → 提交交付计划」导入计划，核对域名、网关版本、签发机构来源和 HTTP-01 验证方式。由另一位审批人员批准。执行端再次核对站点、CA 配置和 Caddy 配置版本，再取得写入授权。
+
+执行器只加入目标域名的签发政策和自动化域名登记。回执包含经过 HTTPS 验证的叶证书 SHA-256 和到期时间。首次验证在执行端有时间上限；如果签发或站点检查失败且 Caddy 配置仍与本次变更一致，则恢复原配置。配置并发变更时保留当前配置供对账。连接器重试时可以只读核对已经启用的策略和站点证书。[Caddy 配置并发控制](https://caddyserver.com/docs/api#concurrent-config-changes)
+
+后续续期由 Caddy 执行。通过「站点证书」监控源检查新证书、到期告警和恢复状态，确保站点 Caddy 账号的证书存储和 HTTP-01 入口持续可用。
+
+## 隔离验收
+
+测试使用真实 Caddy、Pebble HTTPS 目录和启用真实 HTTP-01 验证的 Pebble VA。把 `managed-acme.example.test` 指到测试机，配置 Pebble 的阻断域名 `blocked-domain.example`，由测试启动 Caddy HTTP 监听器。分别配置 Pebble 入口 CA 和签发根 CA 的 PEM 文件。可将 Pebble 的默认测试证书有效期设为 90 秒以验证实际续期。
+
+```sh
+cd reference/with-cloud-manager
+CMP_TEST_DELIVERY_CADDY=/path/to/caddy \
+  CMP_TEST_ACME_DIRECTORY=https://localhost:14000/dir \
+  CMP_TEST_ACME_AUTHORITY_CA=/path/to/pebble-api-ca.pem \
+  CMP_TEST_ACME_SITE_CA=/path/to/pebble-root-ca.pem \
+  CMP_TEST_ACME_HTTP_PORT=5002 CMP_TEST_ACME_EXPECT_RENEWAL=1 \
+  go test ./app/localruntime -run '^TestLiveSiteCertificateACME$' -timeout 4m -v
+```

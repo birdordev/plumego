@@ -37,15 +37,8 @@ func gatewayCertificateTag(domain string) string { return "plumego-cert-" + doma
 
 func (g *Gateway) certificateConfig(ctx context.Context, domain string) (gatewayCertificateConfig, error) {
 	var cfg gatewayCertificateConfig
-	body, etag, err := g.certificateRequest(ctx, http.MethodGet, "", nil)
-	if err != nil {
-		return cfg, err
-	}
-	if len(etag) > 512 || !strings.HasPrefix(etag, `"`+caddyAppsPath+" ") || !strings.HasSuffix(etag, `"`) {
-		return cfg, errGatewayCertificate
-	}
-	cfg.etag = etag
-	cfg.body, err = canonicalCertificateConfig(body)
+	var err error
+	cfg.body, cfg.etag, err = g.readCaddyApps(ctx)
 	if err != nil {
 		return cfg, err
 	}
@@ -79,6 +72,18 @@ func (g *Gateway) certificateConfig(ctx context.Context, domain string) (gateway
 		}
 	}
 	return cfg, nil
+}
+
+func (g *Gateway) readCaddyApps(ctx context.Context) ([]byte, string, error) {
+	body, etag, err := g.certificateRequest(ctx, http.MethodGet, "", nil)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(etag) > 512 || !strings.HasPrefix(etag, `"`+caddyAppsPath+" ") || !strings.HasSuffix(etag, `"`) {
+		return nil, "", errGatewayCertificate
+	}
+	body, err = canonicalCertificateConfig(body)
+	return body, etag, err
 }
 
 func hasCertificateSelector(policies []json.RawMessage, domain string) bool {

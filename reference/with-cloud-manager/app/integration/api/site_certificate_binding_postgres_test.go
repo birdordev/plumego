@@ -58,10 +58,18 @@ func TestSiteCertificateBindingApprovalAndReceipts(t *testing.T) {
 		return localruntime.OperationInput{ID: id, Plan: plan}
 	}
 	first := newPlan("certificate-first", "managed.example.test", "a")
+	automation := localruntime.OperationInput{ID: "certificate-acme", Plan: first.Plan}
+	automation.Plan.Action = "automate"
+	automation.Plan.ArtifactSHA256 = strings.Repeat("d", 64)
+	automation.Plan.Manifest = workspaceJSON(t, delivery.GatewayACMEManifest{Domain: first.Plan.Resource,
+		GatewayVersion: "config-a", IssuerOrigin: "https://authority.example.test", Challenge: "http-01"})
+	automation.Plan.SHA256 = delivery.GatewayACMEFingerprint(automation.Plan.Target, automation.Plan.Version,
+		automation.Plan.ArtifactSHA256, automation.Plan.BaselineSHA256, automation.Plan.Manifest)
 	tampered := first
 	tampered.Plan.Resource = "other.example.test"
 	send("POST", operations, "admin", workspaceJSON(t, tampered), 400, nil)
 	send("POST", operations, "viewer", workspaceJSON(t, first), 403, nil)
+	send("POST", operations, "viewer", workspaceJSON(t, automation), 403, nil)
 	for _, tc := range []struct {
 		request localruntime.OperationInput
 		status  string
@@ -69,6 +77,7 @@ func TestSiteCertificateBindingApprovalAndReceipts(t *testing.T) {
 	}{
 		{first, "succeeded", "bound"},
 		{newPlan("certificate-other", "other.example.test", "b"), "rejected", "rolled_back"},
+		{automation, "succeeded", "acme_managed"},
 	} {
 		item := operations + "/" + tc.request.ID
 		plan := tc.request.Plan
@@ -85,7 +94,13 @@ func TestSiteCertificateBindingApprovalAndReceipts(t *testing.T) {
 		if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != tc.request.ID || work.Lease == "" {
 			t.Fatal("certificate binding could not be leased")
 		}
-		receipt := workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": work.Lease, "status": tc.status, "state": tc.state})
+		plain := map[string]any{"sha256": plan.SHA256, "lease": work.Lease, "status": tc.status, "state": tc.state}
+		withoutEvidence := workspaceJSON(t, plain)
+		if plan.Action == "automate" {
+			plain["certificate_acme"] = delivery.GatewayACMEEvidence{LeafSHA: strings.Repeat("e", 64),
+				ExpiresAt: time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second)}
+		}
+		receipt := workspaceJSON(t, plain)
 		send("PUT", item+"/receipt", "agent", receipt, 409, nil)
 		send("POST", item+"/authorize", "agent", workspaceJSON(t, map[string]string{"sha256": plan.SHA256}), 409, nil)
 		lease := workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": work.Lease})
@@ -94,9 +109,18 @@ func TestSiteCertificateBindingApprovalAndReceipts(t *testing.T) {
 		if result.WriteAuthorizedAt == nil {
 			t.Fatal("certificate write authorization was not recorded")
 		}
+		if plan.Action == "automate" {
+			send("PUT", item+"/receipt", "agent", withoutEvidence, 409, nil)
+			plain["certificate_acme"] = delivery.GatewayACMEEvidence{LeafSHA: strings.Repeat("e", 64),
+				ExpiresAt: time.Now().UTC().Add(-time.Second).Truncate(time.Second)}
+			send("PUT", item+"/receipt", "agent", workspaceJSON(t, plain), 409, nil)
+		}
 		send("PUT", item+"/receipt", "agent", receipt, 200, &result)
 		if result.Receipt == nil || result.Receipt.State != tc.state || result.Status != tc.status {
 			t.Fatalf("unexpected certificate receipt: %+v", result)
+		}
+		if plan.Action == "automate" && (result.Receipt.CertificateACME == nil || !result.Receipt.CertificateACME.Valid()) {
+			t.Fatal("ACME certificate proof was lost in the receipt")
 		}
 	}
 }

@@ -38,5 +38,9 @@
   "certificates.ineligible": "選取的憑證版本已變更。請重新整理清單後再次檢查。",
   "certificates.preflight_unavailable": "連接器無法確認繫結條件。請檢查站點、憑證與閘道後再試。",
   "certificates.reset": "重設預檢",
-  "certificates.preflight_expires": "預檢於 {{0}} 到期"
+  "certificates.preflight_expires": "預檢於 {{0}} 到期",
+  "certificates.acme_enable": "啟用 ACME 簽發",
+  "certificates.acme_managed": "ACME 憑證已驗證，續期已啟用",
+  "certificates.acme_authority": "簽發機構",
+  "certificates.acme_challenge": "驗證方式"
 }

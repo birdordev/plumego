@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { time } from '@/shared/api/fields'
 import { request } from '@/features/session/client'
 import { readGatewayRetirement } from './gateway-retirement'
-import { readGatewayCertificateManifest } from './gateway-certificate'
+import { gatewayACMEEvidence, readGatewayACMEManifest, readGatewayCertificateManifest } from './gateway-certificate'
 import { readNativeLNMPApproval } from './native-lnmp'
 import { workspaceTransferLimit } from '../files/api'
 import { pvcRecoveryEvidence, readPVCRecoveryPlan } from './pvcRecovery'
@@ -148,8 +148,8 @@ export const localPlan = z.strictObject({
       !resource && !generation && !source && !origin && size === undefined
   }
   if (kind === 'site-certificate-bind') {
-    const certificate = readGatewayCertificateManifest(manifest)
-    return !!certificate && action === 'bind' && certificate.domain === resource && !!version && !!baseline_sha256 &&
+    const certificate = action === 'automate' ? readGatewayACMEManifest(manifest) : action === 'bind' ? readGatewayCertificateManifest(manifest) : undefined
+    return !!certificate && certificate.domain === resource && !!version && !!baseline_sha256 &&
       !generation && !source && !origin && size === undefined
   }
   if (manifest !== undefined) return false
@@ -169,6 +169,7 @@ export const localOperation = z.object({
   approved_until: time.optional(), claim_until: time.optional(),
   write_authorized_at: time.optional(), run_until: time.optional(),
   receipt: z.object({ sha256: hash, status: z.string(), state: z.string(), recovery: recoveryEvidence.optional(),
+    certificate_acme: gatewayACMEEvidence.optional(),
     runtime: runtimeEvidence.optional(), container: z.object({ container_id: hash }).optional(),
     pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: pitrEvidence.optional(), mysql_pitr: pitrEvidence.optional(),
     clickhouse_keeper: keeperEvidence.optional(), clickhouse_restore: clickHouseRestoreEvidence.optional(),

@@ -2,7 +2,7 @@ import { DetailFields, type DetailField } from '@/shared/components/DetailFields
 import { translate } from '@/shared/i18n/runtime'
 import { readArchiveManifest, readContainerLifecycle, readRecoverySummary, readRuntimeInstallPlan, type LocalPlan } from './api'
 import { readGatewayRetirement } from './gateway-retirement'
-import { readGatewayCertificateManifest } from './gateway-certificate'
+import { readGatewayACMEManifest, readGatewayCertificateManifest } from './gateway-certificate'
 import { nativeLNMPModeLabel, readNativeLNMPApproval } from './native-lnmp'
 import { dateText } from '../format'
 import { operationActionLabel, operationKinds } from './labels'
@@ -60,6 +60,12 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     )
     if (certificate.previous_leaf_sha256) fields.push([translate('certificates.previous_fingerprint'), <code>{certificate.previous_leaf_sha256}</code>])
   }
+  const acme = plan.kind === 'site-certificate-bind' && plan.action === 'automate' && readGatewayACMEManifest(plan.manifest)
+  if (acme) fields.push(
+    [translate('certificates.gateway_version_label'), acme.gateway_version],
+    [translate('certificates.acme_authority'), <bdi>{acme.issuer_origin}</bdi>],
+    [translate('certificates.acme_challenge'), acme.challenge.toUpperCase()],
+  )
   if (plan.source) fields.push([translate('workspace_files.copy_source'), plan.source])
   const files = plan.manifest && readArchiveManifest(plan.manifest)
   if (files) fields.push([translate('workspace_files.archive_sources'), <ul>{files.map((file) =>

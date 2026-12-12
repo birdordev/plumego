@@ -349,6 +349,11 @@ func (g *Gateway) tlsReady(ctx context.Context) bool {
 }
 
 func (g *Gateway) checkSite(ctx context.Context, site gatewaySite, minimum time.Duration) GatewaySiteStatus {
+	status, _ := g.probeSite(ctx, site, minimum)
+	return status
+}
+
+func (g *Gateway) probeSite(ctx context.Context, site gatewaySite, minimum time.Duration) (GatewaySiteStatus, *x509.Certificate) {
 	status := GatewaySiteStatus{Domain: site.domain, TLS: "unavailable"}
 	port := strconv.Itoa(g.profile.TLSPort)
 	transport := &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{
@@ -358,14 +363,14 @@ func (g *Gateway) checkSite(ctx context.Context, site gatewaySite, minimum time.
 	}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+site.domain+":"+port+site.bundle.Application.HealthPath, nil)
 	if err != nil {
-		return status
+		return status, nil
 	}
 	res, err := (&http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: noRedirect}).Do(req)
 	if err != nil {
-		return status
+		return status, nil
 	}
 	if err := res.Body.Close(); err != nil {
-		return status
+		return status, nil
 	}
 	status.HTTPStatus = res.StatusCode
 	if res.TLS != nil && len(res.TLS.PeerCertificates) != 0 {
@@ -377,8 +382,9 @@ func (g *Gateway) checkSite(ctx context.Context, site gatewaySite, minimum time.
 		if time.Until(expiration) <= minimum {
 			status.TLS = "expires_soon"
 		}
+		return status, leaf
 	}
-	return status
+	return status, nil
 }
 
 func validDomain(host string) bool {

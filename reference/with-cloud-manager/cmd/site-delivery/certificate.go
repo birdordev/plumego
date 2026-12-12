@@ -26,6 +26,15 @@ func certificateCommand(ctx context.Context, action, profile, destination, id st
 			return err
 		}
 		return out.Encode(localruntime.OperationInput{ID: id, Plan: plan})
+	case "certificate-acme-plan":
+		if id == "" {
+			return errors.New("certificate automation operation ID is required")
+		}
+		plan, err := localruntime.PlanSiteCertificateACME(ctx, profile)
+		if err != nil {
+			return err
+		}
+		return out.Encode(localruntime.OperationInput{ID: id, Plan: plan})
 	default:
 		return errors.New("unsupported gateway certificate operation")
 	}

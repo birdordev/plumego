@@ -87,6 +87,10 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       [translate('delivery.claim_until'), entry.claim_until ? dateText(entry.claim_until) : '—'],
       [translate('delivery.run_until'), entry.run_until ? dateText(entry.run_until) : '—'],
       [translate('pod.release_receipt'), receipt ? operationReceiptLabel(plan.kind, receipt.state) : '—'],
+      ...(receipt?.certificate_acme ? [
+        [translate('certificates.fingerprint'), <code>{receipt.certificate_acme.leaf_sha256}</code>],
+        [translate('certificates.expires_at'), dateText(receipt.certificate_acme.expires_at)],
+      ] as const : []),
       ...(receipt?.container ? [[translate('container_monitor.container_id'), <code>{receipt.container.container_id}</code>]] as const : []),
       ...(receipt?.runtime ? [
         [translate('delivery.runtime_binary_digest'), <code>{receipt.runtime.runtime_sha256}</code>],

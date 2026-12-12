@@ -67,6 +67,10 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		if !current.Plan.acceptsReceipt(receipt) {
 			return ErrConflict
 		}
+		if receipt.CertificateACME != nil && !receipt.CertificateACME.ExpiresAt.After(time.Now()) &&
+			(current.Receipt == nil || !current.Receipt.same(receipt)) {
+			return ErrConflict
+		}
 		if receipt.Recovery != nil {
 			report, valid := current.checkRecoveryEvidence(receipt, time.Now())
 			if !valid {
