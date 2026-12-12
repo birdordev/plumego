@@ -42,5 +42,10 @@
   "certificates.acme_enable": "Enable ACME issuance",
   "certificates.acme_managed": "ACME certificate verified and renewal enabled",
   "certificates.acme_authority": "Certificate authority",
-  "certificates.acme_challenge": "Validation method"
+  "certificates.acme_challenge": "Validation method",
+  "certificates.acme_no_targets": "No site ACME profiles are registered on this connector.",
+  "certificates.acme_select_target": "ACME site and version",
+  "certificates.acme_preflight": "Check site for issuance",
+  "certificates.acme_waiting": "Waiting for the site connector to check the gateway and application health.",
+  "certificates.acme_preflight_unavailable": "The connector could not verify readiness for issuance. Check the gateway and application, then retry."
 }

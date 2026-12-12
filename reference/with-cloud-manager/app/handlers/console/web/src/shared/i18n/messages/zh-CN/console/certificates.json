@@ -42,5 +42,10 @@
   "certificates.acme_enable": "启用 ACME 签发",
   "certificates.acme_managed": "ACME 证书已验证，续期已启用",
   "certificates.acme_authority": "签发机构",
-  "certificates.acme_challenge": "验证方式"
+  "certificates.acme_challenge": "验证方式",
+  "certificates.acme_no_targets": "此连接器暂无已登记的站点 ACME 配置。",
+  "certificates.acme_select_target": "ACME 站点与版本",
+  "certificates.acme_preflight": "检查签发条件",
+  "certificates.acme_waiting": "等待站点连接器核对网关配置和应用健康状态。",
+  "certificates.acme_preflight_unavailable": "连接器无法确认签发条件。请检查网关和应用后重试。"
 }

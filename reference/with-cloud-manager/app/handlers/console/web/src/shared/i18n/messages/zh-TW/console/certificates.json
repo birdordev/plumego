@@ -42,5 +42,10 @@
   "certificates.acme_enable": "啟用 ACME 簽發",
   "certificates.acme_managed": "ACME 憑證已驗證，續期已啟用",
   "certificates.acme_authority": "簽發機構",
-  "certificates.acme_challenge": "驗證方式"
+  "certificates.acme_challenge": "驗證方式",
+  "certificates.acme_no_targets": "此連接器目前沒有已登錄的站點 ACME 設定。",
+  "certificates.acme_select_target": "ACME 站點與版本",
+  "certificates.acme_preflight": "檢查簽發條件",
+  "certificates.acme_waiting": "正在等候站點連接器核對閘道設定和應用程式健康狀態。",
+  "certificates.acme_preflight_unavailable": "連接器無法確認簽發條件。請檢查閘道和應用程式後重試。"
 }

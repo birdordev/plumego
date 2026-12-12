@@ -25,14 +25,18 @@
 
 ## 提交计划和查看证据
 
-将 profile 的绝对路径加入站点连接器的 `certificate_automation_profiles`，并启用 `operation_workers` 和持久化的 `operation_journal`。在站点生成计划。
+将 profile 的绝对路径加入站点连接器的 `certificate_automation_profiles`，启用 `operation_workers` 和持久化的 `operation_journal`。应用数据库迁移 `0411_local_certificate_acme_preflights`，再升级 API、控制台、站点连接器和告警控制器。
+
+项目管理员在「本地资源 → 应用交付 → 启用 ACME 签发」选择已登记站点和版本，点击「检查签发条件」。连接器只读核对网关和应用状态。预检通过后可查看域名、网关版本、签发机构来源及验证方式，再提交独立审批。配置或登记代次变化后，系统会要求重新预检。签发账号邮箱、完整 CA 目录和站点文件路径留在连接器。
+
+需要从站点发起时，也可生成计划文件并在「提交交付计划」导入。
 
 ```sh
 site-delivery certificate-acme-plan -certificate-profile /etc/plumego/sites/acme.json \
   -id site-acme-v1 > certificate-acme-plan.json
 ```
 
-在「本地资源 → 应用交付 → 提交交付计划」导入计划，核对域名、网关版本、签发机构来源和 HTTP-01 验证方式。由另一位审批人员批准。执行端再次核对站点、CA 配置和 Caddy 配置版本，再取得写入授权。
+由另一位审批人员批准。执行端再次核对站点、CA 配置和 Caddy 配置版本，再取得写入授权。
 
 执行器只加入目标域名的签发政策和自动化域名登记。回执包含经过 HTTPS 验证的叶证书 SHA-256 和到期时间。首次验证在执行端有时间上限；如果签发或站点检查失败且 Caddy 配置仍与本次变更一致，则恢复原配置。配置并发变更时保留当前配置供对账。连接器重试时可以只读核对已经启用的策略和站点证书。[Caddy 配置并发控制](https://caddyserver.com/docs/api#concurrent-config-changes)
 

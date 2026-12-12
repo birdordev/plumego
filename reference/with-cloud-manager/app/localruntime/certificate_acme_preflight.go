@@ -26,7 +26,7 @@ func (targets acmeCertificateTargets) empty() bool { return len(targets) == 0 }
 func (targets acmeCertificateTargets) valid() bool { return validCertificateTargets(targets) }
 
 func (i acmeCertificatePreflightInput) preflightID() string { return i.ID }
-func (i acmeCertificatePreflightInput) valid() bool        { return certificatePreflightInput(i).valid() }
+func (i acmeCertificatePreflightInput) valid() bool         { return certificatePreflightInput(i).valid() }
 
 func (i acmeCertificatePreflightInput) matches(targets acmeCertificateTargets) bool {
 	return targets[i.Profile].Generation == i.Generation

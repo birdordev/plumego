@@ -86,14 +86,19 @@ func TestLiveSiteCertificateACME(t *testing.T) {
 	cfg := collectorConfig{CertificateAutomation: []string{good, bad}}
 	plan := func(path string) Operation {
 		t.Helper()
-		p, err := PlanSiteCertificateACME(ctx, path)
+		target, err := delivery.DescribeGatewayACMETarget(path)
+		if err != nil || !target.Valid() {
+			t.Fatalf("invalid ACME preflight target: %v", err)
+		}
+		work := acmeCertificatePreflightInput{ID: "00000000-0000-4000-8000-000000000047", Profile: target.ConsoleKey(), Generation: target.Generation}
+		p, err := prepareCertificateACMEPreflight(ctx, work, path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(p.Manifest, "fixture@example.test") || strings.Contains(p.Manifest, authority) {
+		if !work.matchesCatalogPlan(acmeCertificateTargets{work.Profile: target}, *p) || strings.Contains(p.Manifest, "fixture@example.test") || strings.Contains(p.Manifest, authority) {
 			t.Fatal("site ACME plan disclosed protected profile fields")
 		}
-		return Operation{OperationInput: OperationInput{ID: "acme-fixture", Plan: p}}
+		return Operation{OperationInput: OperationInput{ID: "acme-fixture", Plan: *p}}
 	}
 	check := func(op Operation, execute bool, gate operationGate, state string, wrote, failed bool) *delivery.GatewayACMEEvidence {
 		t.Helper()

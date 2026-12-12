@@ -18,6 +18,7 @@ const acmeManifest = z.strictObject({
   gateway_version: gatewayVersion,
   issuer_origin: z.string().max(1024).regex(/^https:\/\/[a-zA-Z0-9.:[\]-]+$/u),
   challenge: z.literal('http-01'),
+  catalog_generation: digest.optional(),
 })
 
 export const gatewayACMEEvidence = z.strictObject({ expires_at: time, leaf_sha256: digest })

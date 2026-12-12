@@ -21,7 +21,7 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [preflight, showPreflight] = useState<'podman' | 'retirement' | 'native-lnmp' | 'certificate'>()
+  const [preflight, showPreflight] = useState<'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
   function saved(updated: LocalOperation) {
     showPreflight(undefined)
@@ -47,10 +47,13 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
         onClick={() => showPreflight((open) => open === 'native-lnmp' ? undefined : 'native-lnmp')}>{translate('delivery.lnmp_release')}</button>
       <button type="button" aria-expanded={preflight === 'certificate'}
         onClick={() => showPreflight((open) => open === 'certificate' ? undefined : 'certificate')}>{translate('certificates.binding')}</button>
+      <button type="button" aria-expanded={preflight === 'certificate-acme'}
+        onClick={() => showPreflight((open) => open === 'certificate-acme' ? undefined : 'certificate-acme')}>{translate('certificates.acme_enable')}</button>
     </div> : null}
     {preflight === 'podman' ? <PodmanPanel connector={connector} saved={saved} /> : null}
     {preflight === 'native-lnmp' ? <NativeLNMPPanel connector={connector} saved={saved} /> : null}
-    {preflight === 'certificate' ? <CertificatePanel connector={connector} saved={saved} /> : null}
+    {preflight === 'certificate' || preflight === 'certificate-acme' ?
+      <CertificatePanel connector={connector} mode={preflight === 'certificate-acme' ? 'automate' : 'bind'} saved={saved} /> : null}
     {preflight === 'retirement' ? <RetirementPanel connector={connector} saved={saved} /> : null}
     {canExecute() ? <details><summary>{translate('delivery.submit')}</summary><SubmitPlan target={target} saved={saved} /></details> : null}
     <div className="row-actions">

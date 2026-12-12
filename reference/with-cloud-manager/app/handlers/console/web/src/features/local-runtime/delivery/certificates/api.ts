@@ -2,39 +2,47 @@ import { z } from 'zod'
 import { request } from '@/features/session/client'
 import { time } from '@/shared/api/fields'
 import { localOperation, localPlan } from '../api'
-import { readGatewayCertificateManifest } from '../gateway-certificate'
+import { readGatewayACMEManifest, readGatewayCertificateManifest } from '../gateway-certificate'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
 const version = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/u)
 const target = z.strictObject({
   gateway: z.string().min(1).max(63), gateway_version: version, version, generation: digest,
-  domain: z.string().regex(/^[a-z0-9.-]+$/u).max(253), expires_at: time, leaf_sha256: digest, chain_sha256: digest,
+  domain: z.string().regex(/^[a-z0-9.-]+$/u).max(253),
 })
-const catalog = z.record(digest, target).refine((targets) => Object.keys(targets).length <= 24)
+const bindingCatalog = z.record(digest, target.extend({ expires_at: time, leaf_sha256: digest, chain_sha256: digest }))
+const acmeCatalog = z.record(digest, target.extend({ issuer_origin: z.string().max(1024).regex(/^https:\/\/[a-zA-Z0-9.:[\]-]+$/u),
+  challenge: z.literal('http-01'), artifact_sha256: digest }))
 const preflight = z.strictObject({
   id: z.uuid(), status: z.enum(['pending', 'claimed', 'ready', 'ineligible', 'unavailable']),
   expires_at: time, plan: localPlan.optional(),
-}).refine(({ status, plan }) => (status === 'ready') === Boolean(plan) &&
-  (!plan || plan.kind === 'site-certificate-bind' && Boolean(readGatewayCertificateManifest(plan.manifest)?.catalog_generation)))
+}).refine(({ status, plan }) => (status === 'ready') === Boolean(plan))
 
-export type CertificateCatalog = z.infer<typeof catalog>
+export type CertificateCatalog = Record<string, z.infer<typeof target>>
 export type CertificatePreflight = z.infer<typeof preflight>
 export type CertificateRequest = { id: string; profile: string; generation: string }
+export type CertificateMode = 'bind' | 'automate'
 
-export function readCertificateTargets(connector: string, signal: AbortSignal) {
-  return request(connector + '/certificate-targets', { signal }, catalog)
+function certificateAPI(mode: CertificateMode, segment: string, targets: z.ZodType<CertificateCatalog>) {
+  const catalog = targets.refine((entries) => Object.keys(entries).length <= 24)
+  const manifest = mode === 'automate' ? readGatewayACMEManifest : readGatewayCertificateManifest
+  const response = preflight.refine(({ plan }) => !plan ||
+    plan.kind === 'site-certificate-bind' && plan.action === mode && Boolean(manifest(plan.manifest)?.catalog_generation))
+  const path = (connector: string) => connector + '/' + segment + '-preflights'
+  return {
+    targets: (connector: string, signal: AbortSignal) => request(connector + '/' + segment + '-targets', { signal }, catalog),
+    preflight: (connector: string, input: CertificateRequest, signal: AbortSignal) =>
+      request(path(connector), { method: 'POST', body: JSON.stringify(input), signal }, response),
+    status: (connector: string, id: string, signal: AbortSignal) =>
+      request(path(connector) + '/' + encodeURIComponent(id), { signal }, response),
+    submit: (connector: string, id: string, sha256: string, signal: AbortSignal) =>
+      request(path(connector) + '/' + encodeURIComponent(id) + '/submit', {
+        method: 'POST', body: JSON.stringify({ sha256 }), signal,
+      }, localOperation),
+  }
 }
 
-export function requestCertificatePreflight(connector: string, input: CertificateRequest, signal: AbortSignal) {
-  return request(connector + '/certificate-preflights', { method: 'POST', body: JSON.stringify(input), signal }, preflight)
-}
-
-export function readCertificatePreflight(connector: string, id: string, signal: AbortSignal) {
-  return request(connector + '/certificate-preflights/' + encodeURIComponent(id), { signal }, preflight)
-}
-
-export function submitCertificatePreflight(connector: string, id: string, sha256: string, signal: AbortSignal) {
-  return request(connector + '/certificate-preflights/' + encodeURIComponent(id) + '/submit', {
-    method: 'POST', body: JSON.stringify({ sha256 }), signal,
-  }, localOperation)
+export const certificatePreflightAPI = {
+  bind: certificateAPI('bind', 'certificate', bindingCatalog),
+  automate: certificateAPI('automate', 'certificate-acme', acmeCatalog),
 }
