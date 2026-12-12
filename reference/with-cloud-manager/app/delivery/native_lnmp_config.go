@@ -16,6 +16,11 @@ func (p NativeLNMPProfile) render() map[string]string {
 	nginx := lnmpNginxSettings{listen: fmt.Sprintf("127.0.0.1:%d", p.WebPort), root: p.Content, php: "unix:/run/" + phpRun + "/php.sock",
 		runtime: "/run/" + nginxRun, errorLog: "stderr", accessLog: "  access_log /run/" + nginxRun + "/access.log;"}
 	nginxConfig := nginx.render()
+	if p.NginxReload {
+		nginxConfig = strings.Replace(nginxConfig, "location = /readyz {", "location = /readyz {\n"+
+			"      fastcgi_hide_header "+lnmpNginxRevisionHeader+";\n"+
+			"      add_header "+lnmpNginxRevisionHeader+" "+p.nginxRevision()+" always;", 1)
+	}
 	fpm := fmt.Sprintf(`[global]
 pid = /run/%s/php.pid
 error_log = /run/%s/error.log
@@ -68,6 +73,12 @@ pid-file = /run/%s/mysql.pid
 	}
 	files[mysqlRun+".sha256"] = nativeLNMPChecks(p.MySQL, config("mysql.cnf"), mysql)
 	return files
+}
+
+const lnmpNginxRevisionHeader = "X-Plumego-Nginx-Revision"
+
+func (p NativeLNMPProfile) nginxRevision() string {
+	return sum([]byte(p.Name + "\x00" + p.Version + "\x00" + p.Content))
 }
 
 func nativeLNMPChecks(binary NativeLNMPBinary, config, content string) string {

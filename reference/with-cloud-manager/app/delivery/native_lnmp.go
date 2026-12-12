@@ -19,22 +19,23 @@ type NativeLNMPBinary struct {
 }
 
 type NativeLNMPProfile struct {
-	Name      string            `json:"name"`
-	Version   string            `json:"version"`
-	SiteUser  string            `json:"site_user"`
-	MySQLUser string            `json:"mysql_service_user"`
-	Config    string            `json:"config_directory"`
-	Content   string            `json:"content_directory"`
-	MySQLData string            `json:"mysql_data_directory"`
-	Password  string            `json:"database_password_file"`
-	Database  string            `json:"database"`
-	DBUser    string            `json:"database_user"`
-	WebPort   int               `json:"web_port"`
-	MySQLPort int               `json:"mysql_port"`
-	Nginx     NativeLNMPBinary  `json:"nginx"`
-	PHP       NativeLNMPBinary  `json:"php_fpm"`
-	PHPINI    *NativeLNMPBinary `json:"php_ini,omitempty"`
-	MySQL     NativeLNMPBinary  `json:"mysqld"`
+	Name        string            `json:"name"`
+	Version     string            `json:"version"`
+	SiteUser    string            `json:"site_user"`
+	MySQLUser   string            `json:"mysql_service_user"`
+	Config      string            `json:"config_directory"`
+	Content     string            `json:"content_directory"`
+	MySQLData   string            `json:"mysql_data_directory"`
+	Password    string            `json:"database_password_file"`
+	Database    string            `json:"database"`
+	DBUser      string            `json:"database_user"`
+	WebPort     int               `json:"web_port"`
+	MySQLPort   int               `json:"mysql_port"`
+	Nginx       NativeLNMPBinary  `json:"nginx"`
+	NginxReload bool              `json:"nginx_reload,omitempty"`
+	PHP         NativeLNMPBinary  `json:"php_fpm"`
+	PHPINI      *NativeLNMPBinary `json:"php_ini,omitempty"`
+	MySQL       NativeLNMPBinary  `json:"mysqld"`
 }
 
 type NativeLNMPReceipt struct {

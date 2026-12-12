@@ -2,11 +2,15 @@ package delivery
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -14,8 +18,9 @@ import (
 var errLNMPRelease = errors.New("cannot verify or activate the native LNMP release")
 
 type NativeLNMPReleaseProfile struct {
-	Candidate NativeLNMPReleaseBundle  `json:"candidate"`
-	Current   *NativeLNMPReleaseBundle `json:"current,omitempty"`
+	Candidate   NativeLNMPReleaseBundle  `json:"candidate"`
+	Current     *NativeLNMPReleaseBundle `json:"current,omitempty"`
+	ReloadNginx bool                     `json:"reload_nginx,omitempty"`
 }
 
 type NativeLNMPReleaseBundle struct {
@@ -66,9 +71,16 @@ func activateNativeLNMP(ctx context.Context, path, fingerprint string, execute b
 	var previous nativeLNMPRelease
 	if p.Current != nil {
 		previous, err = p.Current.load(ctx)
-		if err != nil || !compatibleLNMPRelease(candidate.site, previous.site) {
+		if err != nil {
 			return NativeLNMPReleaseResult{}, errLNMPRelease
 		}
+	}
+	if p.ReloadNginx {
+		if !compatibleLNMPNginxReload(candidate, previous) {
+			return NativeLNMPReleaseResult{}, errLNMPRelease
+		}
+	} else if p.Current != nil && !compatibleLNMPRelease(candidate.site, previous.site) {
+		return NativeLNMPReleaseResult{}, errLNMPRelease
 	}
 	binding, err := json.Marshal(p)
 	if err != nil {
@@ -83,6 +95,10 @@ func activateNativeLNMP(ctx context.Context, path, fingerprint string, execute b
 	defer func() { _ = errors.Join(lock.Close(), units.Close()) }()
 	if err := verifyLNMPUnitBaseline(units, candidate.units, previous.files); err != nil || execute && result.SHA256 != fingerprint {
 		return result, errLNMPRelease
+	}
+	if p.ReloadNginx {
+		result.State, err = reloadLNMPNginx(ctx, candidate, previous, execute)
+		return result, err
 	}
 	if !execute {
 		return result, nil
@@ -150,6 +166,126 @@ func compatibleLNMPRelease(candidate, current NativeLNMPProfile) bool {
 	candidate.Config, candidate.Version, candidate.Content, candidate.Nginx, candidate.PHP, candidate.PHPINI =
 		current.Config, current.Version, current.Content, current.Nginx, current.PHP, current.PHPINI
 	return candidate == current
+}
+
+func compatibleLNMPNginxReload(candidate, previous nativeLNMPRelease) bool {
+	c, p := candidate.site, previous.site
+	if !c.NginxReload || !p.NginxReload || c.Version == p.Version || c.Content == p.Content || len(candidate.units) != 3 {
+		return false
+	}
+	files := candidate.nginxConfigFiles()
+	for name, body := range candidate.files {
+		if !slices.Contains(files, name) && previous.files[name] != body {
+			return false
+		}
+	}
+	// The PHP manifest already bound php.ini by value.
+	c.Version, c.Content, c.PHPINI = p.Version, p.Content, p.PHPINI
+	return c == p
+}
+
+func (r nativeLNMPRelease) nginxConfigFiles() []string {
+	return []string{"nginx.conf", strings.TrimSuffix(r.units[2], ".service") + ".sha256"}
+}
+
+func reloadLNMPNginx(ctx context.Context, candidate, previous nativeLNMPRelease, execute bool) (string, error) {
+	root, err := openLNMPConfigRoot(candidate.site.Config)
+	if err != nil {
+		return "planned", err
+	}
+	defer func() { _ = root.Close() }()
+	files := candidate.nginxConfigFiles()
+	for name, expected := range previous.files {
+		if slices.Contains(previous.units, name) {
+			continue
+		}
+		body, exists, err := readLNMPInstalledFile(root, name)
+		if err != nil || !exists || body != expected && (!slices.Contains(files, name) || body != candidate.files[name]) {
+			return "planned", errLNMPRelease
+		}
+	}
+	initial, err := lnmpInvocations(ctx, candidate.units)
+	if err != nil {
+		return "planned", err
+	}
+	if err := candidate.testNginxConfig(ctx, root); err != nil || !execute {
+		return "planned", err
+	}
+	err = candidate.applyNginxConfig(ctx, root, previous, initial)
+	if err == nil {
+		return "active", nil
+	}
+	restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+	defer cancel()
+	if rollbackErr := previous.applyNginxConfig(restore, root, candidate, initial); rollbackErr != nil {
+		return "rollback_failed", errors.Join(err, rollbackErr)
+	}
+	return "rolled_back", err
+}
+
+func (r nativeLNMPRelease) testNginxConfig(ctx context.Context, root *os.Root) error {
+	temp := ".plumego-nginx-test-" + rand.Text()
+	if err := writeLNMPInstalledFile(root, temp, r.files["nginx.conf"], false); err != nil {
+		return err
+	}
+	cmd := lnmpCommand(ctx, "/usr/sbin/runuser", "-u", r.site.SiteUser, "--", r.site.Nginx.Path,
+		"-c", filepath.Join(r.site.Config, temp), "-t")
+	if cmd.Run() != nil {
+		return errors.Join(errors.New("native LNMP Nginx configuration test failed"), root.Remove(temp))
+	}
+	return root.Remove(temp)
+}
+
+func (r nativeLNMPRelease) applyNginxConfig(ctx context.Context, root *os.Root, old nativeLNMPRelease, initial string) error {
+	// Accept each file only if it matches one of the two approved releases,
+	// including after an interrupted write of the config and checksum pair.
+	current, err := lnmpInvocations(ctx, r.units)
+	if err != nil || current != initial {
+		return errLNMPRelease
+	}
+	if err := replaceLNMPUnits(root, r.nginxConfigFiles(), r.files, old.files); err != nil {
+		return err
+	}
+	if err := runLNMPSystemctl(ctx, "kill", "--kill-whom=main", "--signal=HUP", r.units[2]); err != nil {
+		return err
+	}
+	if !r.awaitNginxRevision(ctx) {
+		return errors.New("native LNMP Nginx revision did not pass readiness")
+	}
+	current, err = lnmpInvocations(ctx, r.units)
+	if err != nil || current != initial {
+		return errLNMPRelease
+	}
+	return nil
+}
+
+func (r nativeLNMPRelease) awaitNginxRevision(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	dialer := net.Dialer{Timeout: time.Second}
+	client := http.Client{Transport: &http.Transport{DialContext: dialer.DialContext, DisableKeepAlives: true}, Timeout: 2 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	ticker := time.NewTicker(350 * time.Millisecond)
+	defer ticker.Stop()
+	endpoint, want := nativeLNMPHealthURL(r.site.WebPort), r.site.nginxRevision()
+	for ctx.Err() == nil {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if err != nil {
+			return false
+		}
+		res, err := client.Do(req)
+		if err == nil {
+			_ = res.Body.Close()
+			if res.StatusCode >= 200 && res.StatusCode < 300 && slices.Equal(res.Header.Values(lnmpNginxRevisionHeader), []string{want}) {
+				return ctx.Err() == nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
+	return false
 }
 
 func switchLNMPRelease(ctx context.Context, units *os.Root, candidate, previous nativeLNMPRelease) (string, error) {

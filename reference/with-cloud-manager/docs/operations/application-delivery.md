@@ -88,6 +88,12 @@ site-delivery native-lnmp-release-apply -native-lnmp-release "$activation" -mani
 
 激活依次启动 MySQL、PHP-FPM 与 Nginx，在同一次服务启动中验证业务 `/readyz`。新版本失败时，恢复旧单元并重新验证业务探针。显式回退时将旧版本填入 `candidate`，将当前运行版本填入 `current`。该流程需要短暂重启，保持 MySQL 二进制、数据目录、数据库账号和端口一致。MySQL 大版本变更按数据库备份恢复单独验收。Nginx 访问日志与 PHP-FPM 错误日志位于各自运行目录；在生产系统按站点配置日志采集与轮转。
 
+### 原生 Nginx 平滑切换
+
+为站点制品开启 `nginx_reload: true`，先按上述流程激活基线。准备新制品时保持 `config_directory`、运行账号、端口、运行时和数据库配置一致，更新 `version` 与 `content_directory`。两个站点配置都须开启该选项。调用原有的计划与执行命令，在激活 JSON 中绑定两份制品并设置 `reload_nginx: true`。将计划返回的摘要作为执行参数。
+
+站点先以运行账号执行 `nginx -t`，然后更新已核验的 Nginx 配置和校验清单，向当前 systemd 单元的主进程发送 HUP。通过新连接访问 `/readyz`，必须同时读到当前配置版本与业务成功响应。切换前后核对 Nginx、PHP-FPM 和 MySQL 的启动代次。探针失败时恢复原配置并重新验证，结果明确区分回退成功和回退失败。中断后，三项服务仍在运行且已安装文件仍匹配计划中的任一版本时，可用同一计划重试。若主机重启导致启动校验失败，先按批准制品恢复匹配的配置和校验清单，再验证业务。 [Nginx 平滑重载行为](https://nginx.org/en/docs/control.html)
+
 ## 域名与 HTTPS
 
 使用专门的 Caddy 实例或专用 HTTP server。站点配置包含 `name`、`version`、`admin_socket`、`tls_port`、可选的私有信任文件 `root_ca`，以及 `sites` 数组。每个站点以 `domain` 和对应的 `bundle` 指定唯一域名和 Compose 版本。管理员 socket 所在目录仅允许当前用户访问。Caddy 与站点连接器须在能共享该 socket 并访问应用回环端口的环境运行。

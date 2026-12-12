@@ -1,6 +1,9 @@
 package delivery
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestNativeLNMPReleaseGuardsDatabaseAndServiceIdentity(t *testing.T) {
 	current := NativeLNMPProfile{Name: "fixture", Version: "v1", Config: "/srv/site/v1", Content: "/srv/site/current", MySQLData: "/srv/mysql",
@@ -22,5 +25,46 @@ func TestNativeLNMPReleaseGuardsDatabaseAndServiceIdentity(t *testing.T) {
 		if compatibleLNMPRelease(invalid, current) {
 			t.Fatal("unrelated DB, endpoint or overlapping config was admitted")
 		}
+	}
+}
+
+func TestNativeLNMPNginxReloadGuardsInstalledUnitContract(t *testing.T) {
+	current := NativeLNMPProfile{Name: "fixture", Version: "v1", Config: "/srv/config", Content: "/srv/content/v1",
+		SiteUser: "www-data", MySQLUser: "mysql", WebPort: 8080, MySQLPort: 3308, NginxReload: true,
+		Nginx: NativeLNMPBinary{Path: "/usr/sbin/nginx"}, PHPINI: &NativeLNMPBinary{Path: "/etc/php/8.4/fpm/php.ini"}}
+	candidate := current
+	candidate.Version, candidate.Content = "v2", "/srv/content/v2"
+	ini := *current.PHPINI
+	candidate.PHPINI = &ini
+	release := func(p NativeLNMPProfile) nativeLNMPRelease {
+		return nativeLNMPRelease{site: p, files: p.render(),
+			units: []string{"plumego-lnmp-fixture-mysql.service", "plumego-lnmp-fixture-php.service", "plumego-lnmp-fixture-nginx.service"}}
+	}
+	previous := release(current)
+	if !compatibleLNMPNginxReload(release(candidate), previous) {
+		t.Fatal("content-only configuration change was rejected")
+	}
+	conf := release(candidate).files["nginx.conf"]
+	if !strings.Contains(conf, "fastcgi_hide_header "+lnmpNginxRevisionHeader+";") ||
+		!strings.Contains(conf, "add_header "+lnmpNginxRevisionHeader+" "+candidate.nginxRevision()+" always;") ||
+		candidate.nginxRevision() == current.nginxRevision() {
+		t.Fatal("candidate readiness does not bind the new configuration")
+	}
+	for name, change := range map[string]func(*NativeLNMPProfile){
+		"no-reload-marker": func(p *NativeLNMPProfile) { p.NginxReload = false },
+		"config-location":  func(p *NativeLNMPProfile) { p.Config += "/other" },
+		"php-configuration": func(p *NativeLNMPProfile) {
+			p.PHPINI = &NativeLNMPBinary{Path: "/etc/other/php.ini"}
+		},
+		"nginx-binary": func(p *NativeLNMPProfile) { p.Nginx.Path += "-new" },
+		"database":     func(p *NativeLNMPProfile) { p.MySQLPort++ },
+	} {
+		t.Run(name, func(t *testing.T) {
+			invalid := candidate
+			change(&invalid)
+			if compatibleLNMPNginxReload(release(invalid), previous) {
+				t.Fatal("changed service identity or unmanaged configuration was admitted")
+			}
+		})
 	}
 }
