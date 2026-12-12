@@ -29,7 +29,7 @@
 | P1 费用、工单和开放接口 | 已有多云账单、分摊、预算、合规、CMDB 与工单 | 核对真实账单、预算通知、跨云利用率、容量、采购优化和历史追溯。提供一致的 API、CLI 和客户接入测试 |
 | P0 应用模板和商店 | 有小型站点目录与应用规范导出 | 建立版本化模板目录、离线导入、镜像校验、依赖解析、安装、配置变更、升级与卸载。逐模板验收 |
 | P0 站点与原生 LNMP | 有 Compose 交付、Caddy 站点接管、Compose 站点网页退役、LNMP 制品及站点侧激活 | 网页完成反代、PHP、静态、站点组、多版本并行、Nginx 平滑切换，以及更多站点类型的退役和保留期后的回收 |
-| P0 证书与域名 | 有云 DNS 操作、站点证书监控与过期告警、PEM 导入和网页绑定审批。Caddy HTTP-01 和 DNS-01 可从网页选择已登记站点、预检、提交独立审批并查看回执。隔离环境验证了签发、续期、失败回退、DNS 挑战记录清理，以及 HTTP-01 续期订单失败时的临期告警和恢复通知 | 补齐 ACME 账号轮换、自签及已绑定站点的无中断切换。使用实际 CA 和腾讯云、阿里云、华为云 DNS 完成现场验证 |
+| P0 证书与域名 | 有云 DNS、证书监控、PEM 导入和网页绑定审批。内网站点可在站点生成自签版本，网页显示自签标记和客户端信任提示。Caddy HTTP-01 和 DNS-01 签发、续期、失败回退及告警已通过隔离环境验证 | 补齐网页发起自签生成、ACME 账号轮换及已绑定站点的无中断切换。使用实际 CA 和腾讯云、阿里云、华为云 DNS 完成现场验证 |
 | P0 文件工作台 | 已有浏览、在线编辑、批量操作、ZIP 和 64 MiB 分段传输。续传按浏览器登录会话隔离 | 加入大文件流式收发、配额、权限和操作级搜索，验证传输跨页面、并发标签、断联及回收。其他归档格式按能力回归 |
 | P0 本地数据库管理 | 有备份与恢复执行器及云数据库资产页面 | 按 MySQL 系、PostgreSQL、ClickHouse、Redis、Valkey、MongoDB 及需要纳管的其他引擎完成实例、用户及权限、配置与复制关系的网页操作 |
 | P0 恢复工作台 | 有站点联合恢复点、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复 | 网页生成恢复计划，联动保留、审批、隔离目标、逐分片或逐卷验证与读回。记录 RPO／RTO、缺档与不匹配证据 |
@@ -48,6 +48,12 @@
 现有实现入口见 [多云参考服务](../../../../reference/with-cloud-manager/README.md)、[应用交付](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md)、[机房运维](../../../../reference/with-cloud-manager/docs/operations/k3s-fleet.md)、[混合环境验收](../../../../reference/with-cloud-manager/docs/acceptance/hybrid-runtime.md) 和 [站点容器监控](../../../../reference/with-cloud-manager/docs/resources/container-monitor.md)。
 
 ## 近期任务卡
+
+### 已交付 · 内网站点自签证书和网页绑定
+
+- 站点 CLI 生成精确 DNS 名称的自签叶证书，将私钥和公开证书原子发布到私有版本目录。控制台可选中已显式信任的自签版本，预览类型、指纹、到期时间和信任要求，再提交独立审批。
+- 隔离 Caddy 验证了未受信版本无法进入目录、授权期间撤下信任会拒绝写入、绑定失败回退和新证书读回。真实 PostgreSQL 验证自签标记在目录与审批计划中一致。Chrome 通过三语目录、预检与提交验收。
+- 单实例 Caddy v2.11.9 的严格探针执行 8 次切换，有 4 次记录到目标域名或相邻域名的新 HTTPS 请求失败。已保留严格探针供入口切换继续验收。[证书绑定操作说明](../../../../reference/with-cloud-manager/docs/operations/site-certificate-binding.md)
 
 ### 已交付 · ACME 续期失败和告警恢复演练
 
