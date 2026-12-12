@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"with-cloud-manager/app/delivery"
 )
 
 var errConfig = errors.New("invalid private local inventory configuration")
@@ -72,7 +74,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 	if decoder.Decode(&cfg) != nil || decoder.Decode(&extra) != io.EOF || !cleanAbsolute(cfg.TokenFile) ||
 		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && cfg.LinuxHost == nil && len(cfg.KubernetesProfiles) == 0 &&
 			len(cfg.ContainerSources) == 0 && len(cfg.ContainerdSources) == 0 && len(cfg.WebsiteTraffic) == 0 && len(cfg.Workspaces) == 0 &&
-			len(cfg.FirewallScans) == 0 && len(cfg.FirewallChanges) == 0 && len(cfg.PodmanResources) == 0 && len(cfg.SiteRecoveryDrills) == 0 && len(cfg.ProjectRuntimes) == 0 &&
+			len(cfg.FirewallScans) == 0 && len(cfg.FirewallChanges) == 0 && len(cfg.PodmanResources) == 0 && len(cfg.SiteRecoveryDrills) == 0 && len(cfg.ProjectRuntimes) == 0 && len(cfg.ProjectReleases) == 0 &&
 			(len(cfg.PodmanCompose) == 0 || len(cfg.ComposeProfiles) == 0)) ||
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
 		(cfg.OperationWorkers != 0 && !cfg.managedOperations()) ||
@@ -91,7 +93,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 			}
 		}
 	}
-	if len(cfg.ManagedContainers) > 32 || len(cfg.FileProfiles) > 16 || len(cfg.ServiceProfiles) > 16 || len(cfg.ProjectReleases) > 32 || len(cfg.ProjectRuntimes) > 32 ||
+	if len(cfg.ManagedContainers) > 32 || len(cfg.FileProfiles) > 16 || len(cfg.ServiceProfiles) > 16 || len(cfg.ProjectReleases) > delivery.MaxProjectReleaseProfiles || len(cfg.ProjectRuntimes) > 32 ||
 		len(cfg.DatabaseProfiles) > 16 || len(cfg.SiteRecoveryDrills) > 8 || len(cfg.GatewayProfiles) > 16 || len(cfg.ComposeProfiles) > 32 || len(cfg.FirewallScans) > 8 || len(cfg.FirewallChanges) > 8 ||
 		len(cfg.PodmanResources) > 8 || len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil && len(cfg.PodmanCompose) == 0 || !cfg.validPodmanCompose() {
 		return collectorConfig{}, errConfig

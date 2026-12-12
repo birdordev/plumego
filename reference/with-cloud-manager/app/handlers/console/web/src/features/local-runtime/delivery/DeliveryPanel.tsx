@@ -4,6 +4,7 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { translate } from '@/shared/i18n/runtime'
+import { ProjectInventory } from '../projects/ProjectInventory'
 import { readOperations, type LocalOperation } from './api'
 import { operationActions, operationStatuses } from './labels'
 import { OperationReview } from './OperationReview'
@@ -15,13 +16,20 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
+  const [projectView, showProjects] = useState<{ name?: string }>()
   function saved(updated: LocalOperation) {
     select(updated)
     setRevision((value) => value + 1)
   }
 
+  if (projectView) return <section>
+    <h2>{translate('delivery.title')}</h2>
+    <button type="button" onClick={() => showProjects(undefined)}>{translate('delivery.project_back_to_operations')}</button>
+    <ProjectInventory connector={connector} initialProject={projectView.name} />
+  </section>
   return <section>
     <h2>{translate('delivery.title')}</h2>
+    <button type="button" onClick={() => showProjects({})}>{translate('delivery.native_projects')}</button>
     <details><summary>{translate('delivery.site_catalog')}</summary><SiteCatalog connector={connector} observedAt={observedAt} /></details>
     {canExecute() ? <details><summary>{translate('delivery.submit')}</summary><SubmitPlan target={target} saved={saved} /></details> : null}
     <div className="row-actions">
@@ -30,6 +38,8 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
     </div>
     <Operations key={after + ':' + revision} target={target + (after ? '?' + new URLSearchParams({ after }) : '')}
       select={select} next={setAfter} />
+    {entry?.plan.kind === 'site-project-release' &&
+      <button type="button" onClick={() => showProjects({ name: entry.plan.target })}>{translate('delivery.project_open')}</button>}
     {entry ? <OperationReview key={entry.id} target={target} entry={entry} saved={(updated) => {
       select((current) => current?.id === entry.id ? updated : current)
       setRevision((value) => value + 1)

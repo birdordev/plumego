@@ -250,6 +250,11 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 		}
 		items = append(items, observed...)
 	}
+	projects, err := collectNativeProjects(ctx, config.ProjectReleases)
+	if err != nil {
+		return nil, err
+	}
+	items = append(items, projects...)
 	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
 	if !(Report{Sequence: 1, Resources: &items}).valid() {
 		return nil, errObservation

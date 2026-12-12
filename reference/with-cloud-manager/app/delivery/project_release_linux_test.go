@@ -115,6 +115,24 @@ func TestLiveNativeProjectRelease(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
+	paths := []string{profiles["v2"], profiles["v1"], profiles["unhealthy"], profiles["broken"]}
+	checkObservation := func(state, version string) {
+		t.Helper()
+		items, err := InspectProjectDeployments(ctx, paths)
+		if err != nil || len(items) != 1 {
+			t.Fatalf("inspect project: %+v %v", items, err)
+		}
+		item := items[0]
+		if !item.Valid() || item.Name != name || item.State != state || item.CurrentVersion != version ||
+			len(item.Versions) != len(paths) || item.Versions[0].Version != "broken" || item.Versions[1].Version != "unhealthy" {
+			t.Fatalf("wrong project observation, expected %s %s, got %+v", state, version, item)
+		}
+		t.Logf("observed %s %s", state, version)
+	}
+	checkObservation("undeployed", "")
+	if _, err := InspectProjectDeployments(ctx, []string{profiles["v1"], profiles["v1"]}); err == nil {
+		t.Fatal("ambiguous project versions were accepted")
+	}
 	for _, step := range []struct{ version, action, state, current string }{
 		{"v1", "deploy", "running", "v1"},
 		{"v2", "deploy", "running", "v2"},
@@ -143,6 +161,7 @@ func TestLiveNativeProjectRelease(t *testing.T) {
 		if !awaitProjectReadiness(ctx, "http://"+addr+readinessPath, time.Second) {
 			t.Fatalf("active version no longer serves traffic after %s", step.version)
 		}
+		checkObservation("running", step.current)
 		if step.version == "v2" {
 			if err := os.Remove(filepath.Join(journal, id+".json.ready")); err != nil {
 				t.Fatal(err)
@@ -152,4 +171,16 @@ func TestLiveNativeProjectRelease(t *testing.T) {
 			}
 		}
 	}
+	if err := exec.CommandContext(ctx, "/usr/bin/systemctl", "stop", "--", unit).Run(); err != nil {
+		t.Fatal(err)
+	}
+	checkObservation("stopped", "v1")
+	raw, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte(strings.Replace(string(raw), "RestartSec=2s", "RestartSec=3s", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	checkObservation("unknown", "")
 }

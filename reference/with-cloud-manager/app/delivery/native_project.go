@@ -60,6 +60,12 @@ func PrepareProjectUnit(ctx context.Context, profile string) (ProjectUnit, error
 }
 
 func prepareProjectUnit(ctx context.Context, project NativeProject) (ProjectUnit, error) {
+	return composeProjectUnit(project, func(path, digest string, executable bool) error {
+		return checkProjectArtifact(ctx, path, digest, executable)
+	})
+}
+
+func composeProjectUnit(project NativeProject, checkArtifact func(string, string, bool) error) (ProjectUnit, error) {
 	if !namePattern.MatchString(project.Name) || len(project.Name) > 52 || !versionPattern.MatchString(project.Version) ||
 		!sqlNamePattern.MatchString(project.User) || (project.User == "root" || project.User == "nobody") || !validUnitPath(project.Work) || !validUnitPath(project.Data) ||
 		!disjointSnapshotLocations(project.Work, project.Data) || project.MemoryMiB < 16 || project.MemoryMiB > 1048576 ||
@@ -75,7 +81,7 @@ func prepareProjectUnit(ctx context.Context, project NativeProject) (ProjectUnit
 			return ProjectUnit{}, errors.New("project environment reference must be a protected regular file")
 		}
 	}
-	command, err := project.arguments(ctx)
+	command, err := project.arguments(checkArtifact)
 	if err != nil {
 		return ProjectUnit{}, err
 	}
@@ -83,7 +89,7 @@ func prepareProjectUnit(ctx context.Context, project NativeProject) (ProjectUnit
 	return ProjectUnit{Name: "plumego-site-" + project.Name + ".service", SHA256: sum([]byte(unit)), Unit: unit}, nil
 }
 
-func (p NativeProject) arguments(ctx context.Context) ([]string, error) {
+func (p NativeProject) arguments(checkArtifact func(string, string, bool) error) ([]string, error) {
 	start := []string{}
 	suffix := ""
 	switch p.Kind {
@@ -107,14 +113,14 @@ func (p NativeProject) arguments(ctx context.Context) ([]string, error) {
 	default:
 		return nil, errors.New("unsupported native project runtime")
 	}
-	if err := checkProjectArtifact(ctx, p.Artifact, p.ArtifactSHA, len(start) == 0); err != nil {
+	if err := checkArtifact(p.Artifact, p.ArtifactSHA, len(start) == 0); err != nil {
 		return nil, err
 	}
 	if len(start) > 0 {
 		if filepath.Ext(p.Artifact) != suffix {
 			return nil, errors.New("project artifact type does not match runtime")
 		}
-		if err := checkProjectArtifact(ctx, p.Runtime, p.RuntimeSHA, true); err != nil {
+		if err := checkArtifact(p.Runtime, p.RuntimeSHA, true); err != nil {
 			return nil, err
 		}
 	}

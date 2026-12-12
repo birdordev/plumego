@@ -6,12 +6,18 @@ import { PlanDetails } from './PlanDetails'
 
 const maxPlanBytes = 4096
 
-export function SubmitPlan({ target, saved }: { target: string; saved: (operation: LocalOperation) => void }) {
+export function SubmitPlan({ target, saved, project }: { target: string; saved: (operation: LocalOperation) => void; project?: string }) {
   const [value, setValue] = useState('')
   const [reading, setReading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const plan = parsePlan(value)
+  function parseTargetPlan(raw: string) {
+    const input = parsePlan(raw)
+    if (project && (input?.plan.kind !== 'site-project-release' || input.plan.target !== project)) return undefined
+    return input
+  }
+
+  const plan = parseTargetPlan(value)
 
   async function loadFile(file: File) {
     setValue('')
@@ -19,7 +25,7 @@ export function SubmitPlan({ target, saved }: { target: string; saved: (operatio
     setReading(true)
     try {
       const raw = file.size <= maxPlanBytes ? await file.text() : ''
-      if (!parsePlan(raw)) {
+      if (!parseTargetPlan(raw)) {
         setError(translate('delivery.invalid_plan'))
         return
       }

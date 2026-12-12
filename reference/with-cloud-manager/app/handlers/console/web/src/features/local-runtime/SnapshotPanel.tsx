@@ -30,6 +30,7 @@ const kinds: Record<LocalResource['kind'], string> = {
   'podman-image': translate('podman.image'),
   'podman-network': translate('podman.network'),
   'podman-volume': translate('podman.volume'),
+  'native-project': translate('delivery.native_project'),
   'docker-engine': translate('ui.local_docker_engine'),
   'compose-project': translate('ui.local_compose_project'),
   'compose-service': translate('ui.local_compose_service'),

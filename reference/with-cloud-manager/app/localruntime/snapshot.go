@@ -42,18 +42,24 @@ func (s Store) List(ctx context.Context, token string, scope identity.Scope, aft
 func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id string) (Snapshot, error) {
 	var result Snapshot
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) error {
-		var raw []byte
-		connector, err := scanConnector(tx.QueryRowContext(ctx, `SELECT `+fields+`,resources FROM cmp_local_connectors`+
-			scopeCondition+` AND connector_id=$3`, scope.Tenant, scope.Project, id), &raw)
-		if err != nil {
-			return err
-		}
-		result = Snapshot{Connector: connector, Resources: []Resource{}}
-		if raw == nil {
-			return nil
-		}
-		return json.Unmarshal(raw, &result.Resources)
+		var err error
+		result, err = readSnapshot(ctx, tx, scope, id)
+		return err
 	})
+	return result, err
+}
+
+func readSnapshot(ctx context.Context, tx *sql.Tx, scope identity.Scope, id string) (Snapshot, error) {
+	var raw []byte
+	connector, err := scanConnector(tx.QueryRowContext(ctx, `SELECT `+fields+`,resources FROM cmp_local_connectors`+
+		scopeCondition+` AND connector_id=$3`, scope.Tenant, scope.Project, id), &raw)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	result := Snapshot{Connector: connector, Resources: []Resource{}}
+	if raw != nil {
+		err = json.Unmarshal(raw, &result.Resources)
+	}
 	return result, err
 }
 

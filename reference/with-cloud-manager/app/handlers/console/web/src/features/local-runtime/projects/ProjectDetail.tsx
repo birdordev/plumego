@@ -1,0 +1,92 @@
+import { useState } from 'react'
+import { canExecute } from '@/features/session/project'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { useResourceRead } from '@/shared/api/useResourceRead'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { translate } from '@/shared/i18n/runtime'
+import { OperationReview } from '../delivery/OperationReview'
+import { SubmitPlan } from '../delivery/SubmitPlan'
+import type { LocalOperation } from '../delivery/api'
+import { operationActions, operationStatuses, receiptStates } from '../delivery/labels'
+import { dateText } from '../format'
+import { readNativeProject } from './api'
+import { ObservationAge, observedProjectState } from './observation'
+import type { ProjectObservation } from './schema'
+
+export function ProjectDetail({ connector, project, close }: { connector: string; project: string; close: () => void }) {
+  const target = connector + '/native-projects/' + encodeURIComponent(project)
+  const operations = connector + '/operations'
+  const [before, setBefore] = useState('')
+  const [revision, refresh] = useState(0)
+  const [entry, select] = useState<LocalOperation>()
+
+  function changePage(cursor: string) {
+    select(undefined)
+    setBefore(cursor)
+  }
+
+  return <section>
+    <h3>{project}</h3>
+    <div className="row-actions">
+      <button type="button" onClick={close}>{translate('delivery.project_back')}</button>
+      <button type="button" onClick={() => { select(undefined); refresh((value) => value + 1) }}>{translate('ui.refresh_list')}</button>
+      {before && <button type="button" onClick={() => changePage('')}>{translate('ui.back_to_first_page')}</button>}
+    </div>
+    {canExecute() && <details>
+      <summary>{translate('delivery.submit')}</summary>
+      <SubmitPlan target={operations} project={project} saved={(submitted) => {
+        setBefore('')
+        select(submitted)
+        refresh((value) => value + 1)
+      }} />
+    </details>}
+    <ProjectReleasePage key={revision + ':' + before}
+      target={target + (before ? '?' + new URLSearchParams({ before }) : '')}
+      select={select} next={changePage} />
+    {entry && <OperationReview key={entry.id} target={operations} entry={entry} saved={(updated) => {
+      select(updated)
+      refresh((value) => value + 1)
+    }} />}
+  </section>
+}
+
+function ProjectReleasePage({ target, select, next }: {
+  target: string; select: (operation: LocalOperation) => void; next: (cursor: string) => void;
+}) {
+  const result = useResourceRead(target, readNativeProject)
+  if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
+  if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
+  const { observation, connector_status, observed_at, releases } = result.data
+  return <>
+    {observation && <ObservationAge status={connector_status} observedAt={observed_at} />}
+    <DetailFields fields={[
+      [translate('ui.status'), observedProjectState(observation)],
+      [translate('delivery.project_current_version'), observation?.current_version ?? '—'],
+    ]} />
+    {observation && <ProjectVersions observation={observation} />}
+    <h4>{translate('delivery.project_release_history')}</h4>
+    {releases.items.length ? <ConsoleTable columns={[
+      translate('delivery.operation_id'), translate('pod.release_version'), translate('ui.operation'),
+      translate('ui.status'), translate('pod.release_receipt'), translate('pod.created'),
+    ]}
+      rows={releases.items.map((entry) => ({
+        key: entry.id,
+        cells: [<button type="button" onClick={() => select(entry)}>{entry.id}</button>, entry.plan.version ?? '—',
+          operationActions[entry.plan.action] ?? entry.plan.action, operationStatuses[entry.status] ?? entry.status,
+          entry.receipt ? receiptStates[entry.receipt.state] ?? entry.receipt.state : '—', dateText(entry.created_at)],
+      }))} /> : <p>{translate('delivery.project_no_releases')}</p>}
+    {releases.next && <button type="button" onClick={() => next(releases.next ?? '')}>{translate('ui.next_page')}</button>}
+  </>
+}
+
+function ProjectVersions({ observation }: { observation: ProjectObservation }) {
+  return <>
+    <h4>{translate('delivery.project_registered_versions')}</h4>
+    <ConsoleTable columns={[translate('pod.release_version'), translate('delivery.project_runtime'), translate('delivery.project_unit_digest')]}
+      rows={observation.versions.map(({ version, runtime, fragment_sha256 }) => ({
+        key: version,
+        cells: [version, runtime, <code>{fragment_sha256}</code>],
+      }))} />
+  </>
+}

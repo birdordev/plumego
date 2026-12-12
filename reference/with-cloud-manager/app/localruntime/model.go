@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"time"
 
+	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -51,19 +52,20 @@ type Report struct {
 }
 
 type Resource struct {
-	Host        *HostDetails `json:"host,omitempty"`
-	Fleet       *FleetSample `json:"fleet,omitempty"`
-	Utilization *Utilization `json:"utilization,omitempty"`
-	ID          string       `json:"id"`
-	Parent      string       `json:"parent,omitempty"`
-	Kind        string       `json:"kind"`
-	Name        string       `json:"name"`
-	State       string       `json:"state"`
-	Runtime     string       `json:"runtime,omitempty"`
-	CPUMilli    int64        `json:"cpu_milli,omitempty"`
-	CPU         int64        `json:"cpu,omitempty"`
-	MemoryBytes int64        `json:"memory_bytes,omitempty"`
-	DiskBytes   int64        `json:"disk_bytes,omitempty"`
+	Host        *HostDetails                 `json:"host,omitempty"`
+	Fleet       *FleetSample                 `json:"fleet,omitempty"`
+	Utilization *Utilization                 `json:"utilization,omitempty"`
+	Project     *delivery.ProjectObservation `json:"project,omitempty"`
+	ID          string                       `json:"id"`
+	Parent      string                       `json:"parent,omitempty"`
+	Kind        string                       `json:"kind"`
+	Name        string                       `json:"name"`
+	State       string                       `json:"state"`
+	Runtime     string                       `json:"runtime,omitempty"`
+	CPUMilli    int64                        `json:"cpu_milli,omitempty"`
+	CPU         int64                        `json:"cpu,omitempty"`
+	MemoryBytes int64                        `json:"memory_bytes,omitempty"`
+	DiskBytes   int64                        `json:"disk_bytes,omitempty"`
 }
 
 func (report Report) valid() bool {
@@ -113,6 +115,10 @@ func (item Resource) valid() bool {
 	nameOK := validLabel.MatchString(item.Name)
 	runtimeOK := item.Runtime == "" || validLabel.MatchString(item.Runtime)
 	switch item.Kind {
+	case nativeProjectKind:
+		if !validProjectResource(item) {
+			return false
+		}
 	case FleetKind, FleetNodeKind:
 		if item.Fleet == nil || !item.Fleet.valid(item.Kind) || (item.Kind == FleetKind && item.Parent != "") {
 			return false
@@ -130,6 +136,9 @@ func (item Resource) valid() bool {
 		return false
 	}
 	if item.Fleet != nil && item.Kind != FleetKind && item.Kind != FleetNodeKind {
+		return false
+	}
+	if item.Project != nil && item.Kind != nativeProjectKind {
 		return false
 	}
 	switch item.State {

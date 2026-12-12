@@ -35,6 +35,7 @@ type nativeRelease struct {
 	unit     ProjectUnit
 	boot     string
 	artifact string
+	language string
 }
 
 type nativeReleaseBaseline struct {
@@ -49,6 +50,12 @@ type nativeReleaseRecord struct {
 }
 
 func loadProjectRelease(ctx context.Context, path string) (nativeRelease, error) {
+	return loadProjectReleaseCandidate(path, func(project NativeProject) (ProjectUnit, error) {
+		return prepareProjectUnit(ctx, project)
+	})
+}
+
+func loadProjectReleaseCandidate(path string, render func(NativeProject) (ProjectUnit, error)) (nativeRelease, error) {
 	var profile ProjectReleaseProfile
 	if err := DecodeFile(path, &profile); err != nil {
 		return nativeRelease{}, err
@@ -67,7 +74,7 @@ func loadProjectRelease(ctx context.Context, path string) (nativeRelease, error)
 	if project.Name != profile.Name || project.Version != profile.Version {
 		return nativeRelease{}, errProjectRelease
 	}
-	unit, err := prepareProjectUnit(ctx, project)
+	unit, err := render(project)
 	if err != nil {
 		return nativeRelease{}, err
 	}
@@ -79,7 +86,7 @@ func loadProjectRelease(ctx context.Context, path string) (nativeRelease, error)
 	if err != nil {
 		return nativeRelease{}, err
 	}
-	return nativeRelease{ProjectReleaseProfile: profile, unit: unit, boot: strings.TrimSpace(string(boot)), artifact: sum(data)}, nil
+	return nativeRelease{ProjectReleaseProfile: profile, unit: unit, boot: strings.TrimSpace(string(boot)), artifact: sum(data), language: project.Kind}, nil
 }
 
 func (n nativeRelease) service(digest string) siteService {

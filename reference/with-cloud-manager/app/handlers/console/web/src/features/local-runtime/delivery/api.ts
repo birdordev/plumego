@@ -99,7 +99,7 @@ const operation = z.object({
   receipt: z.object({ sha256: hash, status: z.string(), state: z.string(), recovery: recoveryEvidence.optional(),
     runtime: runtimeEvidence.optional() }).optional(),
 })
-const page = z.object({ items: z.array(operation).max(50), next: label.optional() })
+export const localOperationPage = z.object({ items: z.array(operation).max(50), next: label.optional() })
 
 export type LocalPlan = z.infer<typeof input>
 export type LocalOperation = z.infer<typeof operation>
@@ -123,15 +123,15 @@ export function parsePlan(raw: string): LocalPlan | undefined {
 }
 
 export function readOperations(path: string, signal: AbortSignal) {
-  return request(path, { signal }, page)
+  return request(path, { signal }, localOperationPage)
 }
 
 export function submitWorkspaceRecycle(path: string, payload: WorkspaceRecycleBatch, signal?: AbortSignal) {
-  return request(path + '/recycle', { method: 'POST', body: JSON.stringify(payload), signal }, page)
+  return request(path + '/recycle', { method: 'POST', body: JSON.stringify(payload), signal }, localOperationPage)
 }
 
 export function submitWorkspaceTransfer(path: string, action: 'copy' | 'move', payload: WorkspaceCopyBatch, signal?: AbortSignal) {
-  return request(path + '/' + action, { method: 'POST', body: JSON.stringify(payload), signal }, page)
+  return request(path + '/' + action, { method: 'POST', body: JSON.stringify(payload), signal }, localOperationPage)
 }
 
 export type WorkspaceArchiveInput = {
