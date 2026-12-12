@@ -19,17 +19,18 @@ import (
 
 type liveNodeAlertDelivery struct {
 	ID, Type, Rule, Tenant, Project, Account, Region string
-	AlertID                                          string   `json:"alert_id"`
-	SubjectID                                        string   `json:"subject_id"`
-	AssetID                                          string   `json:"asset_id"`
-	SourceStatus                                     string   `json:"source_status"`
-	ResolutionReason                                 string   `json:"resolution_reason"`
-	SchemaVersion                                    int      `json:"schema_version"`
-	Revision                                         int64    `json:"revision"`
-	PayloadSHA256                                    [32]byte `json:"-"`
+	AlertID                                          string    `json:"alert_id"`
+	SubjectID                                        string    `json:"subject_id"`
+	AssetID                                          string    `json:"asset_id"`
+	SourceStatus                                     string    `json:"source_status"`
+	ResolutionReason                                 string    `json:"resolution_reason"`
+	SchemaVersion                                    int       `json:"schema_version"`
+	Revision                                         int64     `json:"revision"`
+	PayloadSHA256                                    [32]byte  `json:"-"`
+	ReceivedAt                                       time.Time `json:"-"`
 }
 
-func startLiveNodeAlertReceiver(t *testing.T, db *sql.DB) <-chan liveNodeAlertDelivery {
+func startLiveNodeAlertReceiver(t *testing.T, db *sql.DB) (delivery.Config, <-chan liveNodeAlertDelivery) {
 	t.Helper()
 	const key = "isolated-live-node-alert-receiver-fixture"
 	const destination = "live-site-alerts"
@@ -53,6 +54,7 @@ func startLiveNodeAlertReceiver(t *testing.T, db *sql.DB) <-chan liveNodeAlertDe
 			return
 		}
 		event.PayloadSHA256 = sha256.Sum256(signed.Body)
+		event.ReceivedAt = time.Now().UTC()
 		select {
 		case received <- event:
 		default:
@@ -66,8 +68,9 @@ func startLiveNodeAlertReceiver(t *testing.T, db *sql.DB) <-chan liveNodeAlertDe
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(server.Close)
-	dest, err := delivery.NewDestination(delivery.Config{ID: destination, Tenant: "tenant", Project: "finance",
-		Endpoint: server.URL + "/events", Secret: key, IncludeAlerts: true})
+	config := delivery.Config{ID: destination, Tenant: "tenant", Project: "finance",
+		Endpoint: server.URL + "/events", Secret: key, IncludeAlerts: true}
+	dest, err := delivery.NewDestination(config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +96,7 @@ func startLiveNodeAlertReceiver(t *testing.T, db *sql.DB) <-chan liveNodeAlertDe
 			t.Error("live alert publisher did not stop")
 		}
 	})
-	return received
+	return config, received
 }
 
 func waitLiveNodeAlertDelivery(t *testing.T, received <-chan liveNodeAlertDelivery, alert alerts.Alert, eventType, reason string) liveNodeAlertDelivery {

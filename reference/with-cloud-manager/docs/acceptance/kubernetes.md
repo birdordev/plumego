@@ -150,7 +150,7 @@ sh app/integration/cloud/testdata/kubernetes-site-node-alert-supervisor.sh \
   colima TEST_LABEL /path/to/private-run/fault
 ```
 
-测试比较当前快照与批准的 API Server 版本，并验证同一 Agent UID 的 Ready 从 True 变为 Unknown，再恢复为 True，期间控制平面保持 Ready。项目告警只为 Agent 打开一次，共享项目没有对应告警。TLS 接收器验签后对首次打开通知返回 503，重试须沿用原投递 ID 和正文。恢复会结案同一告警，发出独立的恢复通知。测试还核对发件箱的两条成功投递及各自尝试次数。
+测试比较当前快照与批准的 API Server 版本，并验证同一 Agent UID 的 Ready 从 True 变为 Unknown，再恢复为 True，期间控制平面保持 Ready。项目告警只为 Agent 打开一次，共享项目没有对应告警。TLS 接收器验签后对首次打开通知返回 503，重试须沿用原投递 ID 和正文。恢复会结案同一告警，发出独立的恢复通知。测试还核对发件箱的两条成功投递及各自尝试次数。在同一主库对账中核验实际节点 UID、两条接收摘要、告警修订与投递时间。生产的三阶段采证和回执清单见[节点告警回执对账](../operations/k3s-fleet.md#节点失联与恢复通知回执)。
 
 其他专用集群可直接运行 `TestAcceptanceLiveKubernetesSiteNodeAlerts`，将 `CLOUD_MANAGER_TEST_KUBERNETES_NODE_FAULT_DIRECTORY` 指向权限为 `0700` 的空目录。故障管理进程监听 `interrupt-agent` 和 `restore-agent` 文件，在对应时刻中断及恢复测试 Agent 的心跳，并在退出时恢复节点。测试通过目标站点的新快照确认结果。验收结束后销毁临时集群及私有令牌配置。
 

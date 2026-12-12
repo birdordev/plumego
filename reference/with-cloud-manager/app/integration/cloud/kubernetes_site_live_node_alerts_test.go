@@ -17,6 +17,7 @@ import (
 	alertservice "with-cloud-manager/app/services/alerts"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/alerts"
+	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 )
@@ -33,7 +34,7 @@ func TestAcceptanceLiveKubernetesSiteNodeAlerts(t *testing.T) {
 		t.Fatal("node alert acceptance requires a distinct node reader")
 	}
 	db, api, refresh := prepareLiveNodeAlertTest(t, fixture)
-	received := startLiveNodeAlertReceiver(t, db)
+	config, received := startLiveNodeAlertReceiver(t, db)
 	evaluator := alerts.NewStore(db).WithProjectEvaluation(alertservice.EvaluateProjectAlerts)
 	evaluate := func(project string) {
 		t.Helper()
@@ -51,8 +52,10 @@ func TestAcceptanceLiveKubernetesSiteNodeAlerts(t *testing.T) {
 	if len(listLiveNodeAlerts(t, api, "finance", "all")) != 0 {
 		t.Fatal("healthy nodes opened an alert")
 	}
+	baseline := time.Now().UTC()
 	resume := requestLiveNodeInterruption(t, faultPath)
 	waitLiveNodeReadyCondition(t, refresh, first.UID, "Unknown")
+	fault := time.Now().UTC()
 	evaluate("finance")
 	opened := listLiveNodeAlerts(t, api, "finance", "open")
 	if len(opened) != 1 || opened[0].NodeUID != first.UID || opened[0].AssetID != fixture.Reader.IdentityUID {
@@ -72,6 +75,7 @@ func TestAcceptanceLiveKubernetesSiteNodeAlerts(t *testing.T) {
 
 	resume()
 	waitLiveNodeReadyCondition(t, refresh, first.UID, "True")
+	recovery := time.Now().UTC()
 	evaluate("finance")
 	resolved := listLiveNodeAlerts(t, api, "finance", "resolved")
 	if len(resolved) != 1 || resolved[0].ID != alert.ID || resolved[0].NodeUID != first.UID ||
@@ -83,6 +87,22 @@ func TestAcceptanceLiveKubernetesSiteNodeAlerts(t *testing.T) {
 		t.Fatal("node alert recovery did not publish a new delivery and revision")
 	}
 	verifyLiveNodeAlertSettled(t, db, alert.ID)
+	var deadline time.Time
+	if err := db.QueryRowContext(t.Context(), "SELECT clock_timestamp()").Scan(&deadline); err != nil {
+		t.Fatal(err)
+	}
+	dest, err := delivery.NewDestination(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := delivery.NewStore(db).VerifyNodeAlertDelivery(t.Context(), dest, delivery.NodeAlertManifest{
+		Sink: config.ID, Tenant: config.Tenant, Project: config.Project, Account: localKubeAccount,
+		Site: localKubeSite, ClusterID: fixture.Reader.IdentityUID, AlertID: alert.ID,
+		Deadline: deadline, MaximumDelayMS: 30000, Opened: nodeAlertReceipt(retry), Resolved: nodeAlertReceipt(final),
+	}, delivery.NodeAlertWindow{NodeUID: first.UID, BaselineAt: baseline, FailureAt: fault, RecoveredAt: recovery})
+	if err != nil || !report.Passed {
+		t.Fatalf("live node alert receipts did not reconcile: issue=%s, error=%v", report.Issue, err)
+	}
 	t.Logf("verified live node Ready transition and signed delivery on %s", fixture.GitVersion)
 }
 

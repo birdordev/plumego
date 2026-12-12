@@ -146,11 +146,30 @@ k3s-fleet restore -plan fleet.json -backup-dir /protected/backups/site-20261210 
 
 `progress -plan FILE -known-hosts FILE` 只读聚合每台机器的 PXE 操作、开机、安装回执和入群状态。操作中心仍负责独立审批。重试时从已提交记录前进；更换目标后必须更新清单和审批摘要。
 
-现场分别在注入前、故障时及恢复后执行 `drill-capture -plan FILE -known-hosts FILE`，将三份输出保存到证据目录。执行 `drill-check -plan FILE -scenario server-loss -nodes NODE -baseline BEFORE.json -failure DURING.json -recovered AFTER.json -max-recovery 5m -max-api-read-ms 3000 -require-20` 生成验收结论。还支持 `agent-loss`、`api-failover`、`pdb-block` 和 `connector-loss`，连接器演练省略 `-nodes`。工具检查同一集群、同一批准清单、节点 UID、其他节点健康、固定 API 可用及指定的故障和恢复。报告里的耗时基于离散观测点。告警送达、控制台 P95 和 BMC 回执丢失分别归档原始验证材料。
+现场分别在注入前、故障时及恢复后执行 `drill-capture -plan FILE -known-hosts FILE`，将三份输出保存到证据目录。执行 `drill-check -plan FILE -scenario server-loss -nodes NODE -baseline BEFORE.json -failure DURING.json -recovered AFTER.json -max-recovery 5m -max-api-read-ms 3000 -require-20` 生成验收结论。还支持 `agent-loss`、`api-failover`、`pdb-block` 和 `connector-loss`，连接器演练省略 `-nodes`。工具检查同一集群、同一批准清单、节点 UID、其他节点健康、固定 API 可用及指定的故障和恢复。报告里的耗时基于离散观测点。告警送达、控制台 P95 和 BMC 回执丢失分别保留原始验证材料。
 
 连接器断联演练的三次采证均指定同一个 `-fleet-connector ID`，在发布快照的同一站点执行器采证，使用具有项目只读权限的中央 API 身份。站点与中央数据库的时间校验允许最多 30 秒时钟偏差。先发布绑定当前计划摘要的机房快照并采集在线基线，再暂停机房连接器上报。等待中央 API 将其标为离线，采证结束后再恢复上报，最后采集重连结果。断联期间保持站点执行器到 k3s 与中央 API 的读取路径可用。
 
 校验会核对原快照在离线时的入库时间和完整内容摘要，以及重连后快照的计划与 20 台机器身份。恢复快照必须在离线采证结束后重新采集并入库。仅恢复心跳或重放旧采样都会失败。报告保存离线保留和恢复快照的摘要，恢复耗时从离线采证开始计到恢复采证读取完成。旧版只含连接器状态的证据需重新采集。
+
+#### 节点失联与恢复通知回执
+
+在机房所属项目启用 Kubernetes 节点盘点和该项目的 Webhook 告警订阅。同步站点、中央数据库和接收端时钟。接收端先验签，按 `X-Webhook-Delivery` 持久化签名绑定的原始正文 SHA-256 和入库时间，再返回 2xx。开启与恢复必须来自同一个告警 ID。试点可选 3 Server + 2 Agent，20 节点交付验收须设置 `require_20: true`。
+
+为 `cloud-manager event-verify-node-alert SINK < manifest.json` 准备以下字段。使用 `CLOUD_MANAGER_EVENT_PROFILES` 中已登记的同一条 Webhook 配置，从 PostgreSQL 主库执行只读核对。
+
+| 字段 | 取值 |
+|---|---|
+| `plan`、`plan_sha256` | 已批准清单和 `k3s-fleet plan` 输出的 SHA-256 |
+| `scenario`、`node` | `server-loss`、`agent-loss` 或 `api-failover`，以及目标节点名 |
+| `require_20`、`maximum_recovery_ms`、`maximum_api_read_ms` | 节点规模要求、恢复预算和固定 API 读取延迟预算 |
+| `baseline`、`failure`、`recovered` | 故障前、故障中和恢复后的三份 `drill-capture` JSON |
+| `delivery.sink`、`delivery.tenant`、`delivery.project` | 告警投递目标和项目 |
+| `delivery.account`、`delivery.site`、`delivery.cluster_id` | Kubernetes 盘点账号、站点和盘点对象 ID。盘点使用的命名空间锚点 UID 可能与 `kube-system` UID 不同 |
+| `delivery.alert_id`、`delivery.deadline`、`delivery.maximum_delay_ms` | 告警 ID、证据截止时间和告警生成至投递结算的最长耗时 |
+| `delivery.opened`、`delivery.resolved` | 两条独立接收记录。每条含 `delivery_id`、小写十六进制 `body_sha256` 和 `received_at` |
+
+在截止时间之后运行。报告核对同一 Node UID、告警版本顺序、开启与恢复事件的原始正文摘要、2xx 结算和耗时，差异以非零退出码和 `delivery.issue` 标识。恢复原因为 `monitoring_ended` 的记录无法通过。将报告与接收端导出分别保存。Prometheus 与 SMTP 的送达需要各自留存证据。
 
 #### 固定 API 入口切换
 

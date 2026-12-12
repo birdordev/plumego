@@ -68,6 +68,8 @@ func manageEventSink(ctx context.Context, store delivery.Store, dest delivery.De
 			return err
 		}
 		return json.NewEncoder(out).Encode(events)
+	case "event-verify-node-alert":
+		return verifyNodeAlertReceipts(ctx, store, dest, in, out)
 	case "event-reconcile":
 		return reconcileEventReceipts(ctx, store, dest, in, out)
 	case "event-backfill-terminal":
@@ -125,6 +127,7 @@ func safeDeliveryError(err error) error {
 	}
 	if err == nil || errors.Is(err, delivery.ErrBinding) || errors.Is(err, delivery.ErrNotFailed) ||
 		errors.Is(err, delivery.ErrReceiptManifest) || errors.Is(err, delivery.ErrReconcileWindowTooLarge) ||
+		errors.Is(err, delivery.ErrNodeAlertManifest) || errors.Is(err, errNodeAlertDeliveryUnverified) ||
 		errors.Is(err, delivery.ErrTicketBackfillLimit) || errors.Is(err, delivery.ErrTerminalBackfillInput) || errors.Is(err, ErrEventReconciliationIncomplete) {
 		return err
 	}
