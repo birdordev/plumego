@@ -167,11 +167,7 @@ func loadGatewayCertificateMaterial(dir, domain string, roots *x509.CertPool, se
 	if canonical != bundle {
 		return GatewayCertificateBundle{}, nil, errGatewayCertificate
 	}
-	intermediates := x509.NewCertPool()
-	for _, certificate := range certificates[1:] {
-		intermediates.AddCert(certificate)
-	}
-	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: domain, Roots: roots, Intermediates: intermediates}); err != nil {
+	if err := verifyGatewayCertificate(certificates, domain, roots); err != nil {
 		return GatewayCertificateBundle{}, nil, errGatewayCertificate
 	}
 	if !serve {
@@ -182,4 +178,13 @@ func loadGatewayCertificateMaterial(dir, domain string, roots *x509.CertPool, se
 		return GatewayCertificateBundle{}, nil, errGatewayCertificate
 	}
 	return bundle, &pair, nil
+}
+
+func verifyGatewayCertificate(certificates []*x509.Certificate, domain string, roots *x509.CertPool) error {
+	intermediates := x509.NewCertPool()
+	for _, certificate := range certificates[1:] {
+		intermediates.AddCert(certificate)
+	}
+	_, err := certificates[0].Verify(x509.VerifyOptions{DNSName: domain, Roots: roots, Intermediates: intermediates})
+	return err
 }

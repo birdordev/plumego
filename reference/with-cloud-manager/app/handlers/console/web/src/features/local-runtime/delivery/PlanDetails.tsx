@@ -69,6 +69,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('certificates.acme_challenge'), acme.challenge.toUpperCase()],
   )
   if (acme && acme.dns_provider) fields.push([translate('certificates.acme_dns_provider'), <bdi>{acme.dns_provider}</bdi>])
+  if (acme && acme.tls_ingress) fields.push([translate('certificates.activation_label'), translate('certificates.acme_ingress_activation')])
   if (plan.source) fields.push([translate('workspace_files.copy_source'), plan.source])
   const files = plan.manifest && readArchiveManifest(plan.manifest)
   if (files) fields.push([translate('workspace_files.archive_sources'), <ul>{files.map((file) =>

@@ -20,17 +20,23 @@ const (
 )
 
 type GatewayACMEProfile struct {
-	Gateway               string   `json:"gateway_profile"`
-	Domain                string   `json:"domain"`
-	Version               string   `json:"version"`
-	Directory             string   `json:"directory"`
-	Email                 string   `json:"email"`
-	AcceptTerms           bool     `json:"accept_terms"`
-	AuthorityCA           string   `json:"authority_ca,omitempty"`
-	Challenge             string   `json:"challenge,omitempty"`
-	DNSProvider           string   `json:"dns_provider,omitempty"`
-	DNSResolvers          []string `json:"dns_resolvers,omitempty"`
-	DNSPropagationSeconds int      `json:"dns_propagation_seconds,omitempty"`
+	Gateway               string              `json:"gateway_profile"`
+	Domain                string              `json:"domain"`
+	Version               string              `json:"version"`
+	Directory             string              `json:"directory"`
+	Email                 string              `json:"email"`
+	AcceptTerms           bool                `json:"accept_terms"`
+	AuthorityCA           string              `json:"authority_ca,omitempty"`
+	Challenge             string              `json:"challenge,omitempty"`
+	DNSProvider           string              `json:"dns_provider,omitempty"`
+	DNSResolvers          []string            `json:"dns_resolvers,omitempty"`
+	DNSPropagationSeconds int                 `json:"dns_propagation_seconds,omitempty"`
+	Ingress               *GatewayACMEIngress `json:"tls_ingress,omitempty"`
+}
+
+type GatewayACMEIngress struct {
+	IssuerSocket string `json:"issuer_socket"`
+	StateDir     string `json:"state_directory"`
 }
 
 type GatewayACMEManifest struct {
@@ -40,6 +46,7 @@ type GatewayACMEManifest struct {
 	Challenge         string `json:"challenge"`
 	DNSProvider       string `json:"dns_provider,omitempty"`
 	CatalogGeneration string `json:"catalog_generation,omitempty"`
+	TLSIngress        bool   `json:"tls_ingress,omitempty"`
 }
 
 type GatewayACMEEvidence struct {
@@ -58,6 +65,7 @@ type gatewayACME struct {
 	manifest GatewayACMEManifest
 	policy   []byte
 	artifact string
+	ingress  *gatewayACMEIngress
 }
 
 type gatewayACMEIssuer struct {
@@ -131,9 +139,16 @@ func acmeDirectoryURL(value string) (*url.URL, error) {
 }
 
 func loadGatewayACME(path string) (gatewayACME, error) {
-	var acme gatewayACME
 	var p GatewayACMEProfile
-	if err := DecodeFile(path, &p); err != nil || !safeAbsolute(p.Gateway) || !validDomain(p.Domain) ||
+	if err := DecodeFile(path, &p); err != nil {
+		return gatewayACME{}, errGatewayACME
+	}
+	return loadGatewayACMEProfile(p)
+}
+
+func loadGatewayACMEProfile(p GatewayACMEProfile) (gatewayACME, error) {
+	var acme gatewayACME
+	if !safeAbsolute(p.Gateway) || !validDomain(p.Domain) ||
 		!versionPattern.MatchString(p.Version) || !p.AcceptTerms {
 		return acme, errGatewayACME
 	}
@@ -149,7 +164,7 @@ func loadGatewayACME(path string) (gatewayACME, error) {
 		return acme, errGatewayACME
 	}
 	g, err := LoadGateway(p.Gateway)
-	if err != nil || g.profile.Lifecycle != "" || g.profile.TLSIngress != nil {
+	if err != nil || g.profile.Lifecycle != "" || (g.profile.TLSIngress != nil) != (p.Ingress != nil) {
 		return acme, errGatewayACME
 	}
 	for _, site := range g.sites {
@@ -177,10 +192,24 @@ func newGatewayACME(p GatewayACMEProfile, g *Gateway, site gatewaySite, origin s
 		issuer.Roots = []string{p.AuthorityCA}
 		authorityHash = sum(pem)
 	}
-	policy, err := json.Marshal(struct {
+	source := struct {
 		Subjects []string            `json:"subjects"`
 		Issuers  []gatewayACMEIssuer `json:"issuers"`
-	}{Subjects: []string{p.Domain}, Issuers: []gatewayACMEIssuer{issuer}})
+		Storage  map[string]string   `json:"storage,omitempty"`
+	}{Subjects: []string{p.Domain}, Issuers: []gatewayACMEIssuer{issuer}}
+	var ingress *gatewayACMEIngress
+	if p.Ingress != nil {
+		base, err := json.Marshal(source)
+		if err != nil {
+			return gatewayACME{}, err
+		}
+		ingress, err = newGatewayACMEIngress(p, g, sum(base), authorityHash)
+		if err != nil {
+			return gatewayACME{}, err
+		}
+		source.Storage = map[string]string{"module": "file_system", "root": ingress.cache}
+	}
+	policy, err := json.Marshal(source)
 	if err != nil {
 		return gatewayACME{}, errGatewayACME
 	}
@@ -189,11 +218,11 @@ func newGatewayACME(p GatewayACMEProfile, g *Gateway, site gatewaySite, origin s
 		return gatewayACME{}, err
 	}
 	manifest := GatewayACMEManifest{Domain: p.Domain, GatewayVersion: g.profile.Version, IssuerOrigin: origin,
-		Challenge: p.Challenge, DNSProvider: p.DNSProvider}
+		Challenge: p.Challenge, DNSProvider: p.DNSProvider, TLSIngress: ingress != nil}
 	parts := []string{g.fingerprint("").ArtifactSHA256, sum(policy), authorityHash}
 	if p.Challenge == acmeDNS01 {
 		parts = append(parts, p.DNSProvider)
 	}
 	artifact := sum([]byte(strings.Join(parts, "\x00")))
-	return gatewayACME{profile: p, gateway: g, site: site, manifest: manifest, policy: policy, artifact: artifact}, nil
+	return gatewayACME{profile: p, gateway: g, site: site, manifest: manifest, policy: policy, artifact: artifact, ingress: ingress}, nil
 }

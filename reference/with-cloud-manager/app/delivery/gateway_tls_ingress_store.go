@@ -67,6 +67,7 @@ func (i GatewayTLSIngress) openStateDirectory() (*os.Root, error) {
 type ingressCertificate struct {
 	Directory string                   `json:"directory"`
 	Bundle    GatewayCertificateBundle `json:"bundle"`
+	ACME      string                   `json:"acme_enrollment,omitempty"`
 }
 
 type tlsIngressState struct {
@@ -93,7 +94,8 @@ func readTLSIngressState(root *os.Root, scope string) (tlsIngressState, error) {
 		b := record.Bundle
 		if !validDomain(domain) || b.Domain != domain || !safeAbsolute(record.Directory) ||
 			!versionPattern.MatchString(b.Version) || !hexDigestPattern.MatchString(b.LeafSHA) ||
-			!hexDigestPattern.MatchString(b.ChainSHA) || !validRecoveryProtectionDeadline(b.ExpiresAt) {
+			!hexDigestPattern.MatchString(b.ChainSHA) || !validRecoveryProtectionDeadline(b.ExpiresAt) ||
+			(record.ACME != "" && (!hexDigestPattern.MatchString(record.ACME) || b.SelfSigned)) {
 			return state, errTLSIngress
 		}
 	}

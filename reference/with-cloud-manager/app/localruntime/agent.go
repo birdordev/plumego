@@ -101,6 +101,10 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 	}
 	if a.journal != nil && len(a.config.CertificateAutomation) > 0 {
 		monitor("site ACME preflight reported an error", 3*time.Second, false, a.pollCertificateACMEPreflight)
+		for _, path := range a.config.CertificateAutomation {
+			monitor("site ACME ingress renewal reported an error", 10*time.Second, false,
+				func(ctx context.Context) error { return reconcileSiteACMEIngress(ctx, path) })
+		}
 	}
 	if a.journal != nil && len(a.config.GatewayProfiles) > 0 {
 		monitor("site retirement preflight reported an error", 3*time.Second, false, a.pollRetirementPreflight)

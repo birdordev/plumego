@@ -44,12 +44,13 @@ type gatewayACMEConfig struct {
 func (a gatewayACME) readConfig(ctx context.Context) (gatewayACMEConfig, error) {
 	var cfg gatewayACMEConfig
 	var err error
-	cfg.body, cfg.etag, err = a.gateway.readCaddyApps(ctx)
+	cfg.body, cfg.etag, err = a.issuerGateway().readCaddyApps(ctx)
 	if err != nil {
 		return cfg, err
 	}
 	var app caddyGatewayHTTP
-	if json.Unmarshal(cfg.body, &cfg.apps) != nil || json.Unmarshal(cfg.apps["http"], &app) != nil || !a.validHTTP(app) ||
+	if json.Unmarshal(cfg.body, &cfg.apps) != nil || cfg.apps == nil ||
+		(cfg.apps["http"] != nil && json.Unmarshal(cfg.apps["http"], &app) != nil) || !a.validHTTP(app) ||
 		decodeACMEObject(cfg.apps["tls"], &cfg.tls) != nil || decodeACMEObject(cfg.tls["automation"], &cfg.automate) != nil ||
 		decodeACMEObject(cfg.tls["certificates"], &cfg.loaders) != nil {
 		return cfg, errGatewayACME
@@ -93,6 +94,9 @@ func decodeACMEObject(raw json.RawMessage, target *map[string]json.RawMessage) e
 }
 
 func (a gatewayACME) validHTTP(app caddyGatewayHTTP) bool {
+	if a.ingress != nil {
+		return a.validIngressIssuerHTTP(app)
+	}
 	srv, ok := app.Servers[a.gateway.profile.Name]
 	if !ok || !listensOnPort(srv.Listen, a.gateway.profile.TLSPort) || !acmeTLSSelection(srv.Policies, a.site.domain) {
 		return false

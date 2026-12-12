@@ -15,6 +15,7 @@ type GatewayACMETarget struct {
 	DNSProvider    string `json:"dns_provider,omitempty"`
 	ArtifactSHA256 string `json:"artifact_sha256"`
 	Generation     string `json:"generation"`
+	TLSIngress     bool   `json:"tls_ingress,omitempty"`
 }
 
 func (t GatewayACMETarget) ConsoleKey() string {
@@ -38,7 +39,7 @@ func DescribeGatewayACMETarget(path string) (GatewayACMETarget, error) {
 	}
 	return GatewayACMETarget{Domain: a.manifest.Domain, Gateway: a.gateway.profile.Name, GatewayVersion: a.manifest.GatewayVersion,
 		Version: a.profile.Version, IssuerOrigin: a.manifest.IssuerOrigin, Challenge: a.manifest.Challenge,
-		DNSProvider:    a.manifest.DNSProvider,
+		DNSProvider: a.manifest.DNSProvider, TLSIngress: a.manifest.TLSIngress,
 		ArtifactSHA256: a.artifact, Generation: acmeCatalogGeneration(a.artifact)}, nil
 }
 

@@ -157,15 +157,19 @@ func LoadGateway(path string) (*Gateway, error) {
 		return nil, err
 	}
 	g.routes = data
+	g.client = protectedCaddyClient(p.AdminSocket, socket)
+	return g, nil
+}
+
+func protectedCaddyClient(path string, socket os.FileInfo) *http.Client {
 	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		now, err := os.Lstat(p.AdminSocket)
+		now, err := os.Lstat(path)
 		if err != nil || !os.SameFile(socket, now) || now.Mode().Perm()&0007 != 0 {
 			return nil, errors.New("gateway socket identity changed")
 		}
-		return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", p.AdminSocket)
+		return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", path)
 	}}
-	g.client = &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: noRedirect}
-	return g, nil
+	return &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: noRedirect}
 }
 
 func loadGatewayTrust(path string) (*x509.CertPool, string, error) {

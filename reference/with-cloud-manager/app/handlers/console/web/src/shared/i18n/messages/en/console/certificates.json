@@ -37,6 +37,7 @@
   "certificates.issuer_label": "Certificate issuance",
   "certificates.activation_label": "Activation",
   "certificates.ingress_activation": "The TLS ingress switches certificates while Caddy keeps serving routes.",
+  "certificates.acme_ingress_activation": "The TLS ingress activates issued and renewed certificates without reloading site routes.",
   "certificates.self_signed_trust": "Self-signed. Clients must explicitly trust this certificate.",
   "certificates.preflight": "Check certificate binding",
   "certificates.waiting": "Waiting for the site connector to verify the certificate and HTTPS configuration.",

@@ -164,7 +164,14 @@ func acmeFixtureConfig(t *testing.T, profile delivery.GatewayProfile, issuer *de
 			t.Fatal("isolated HTTP validation listener is required")
 		}
 		httpApp["http_port"] = port
-		servers["challenge"] = map[string]any{"listen": []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(port))},
+		listenIP := os.Getenv("CMP_TEST_ACME_HTTP_LISTEN_IP")
+		if listenIP == "" {
+			listenIP = "127.0.0.1"
+		}
+		if net.ParseIP(listenIP) == nil {
+			t.Fatal("the isolated HTTP validation listener requires an IP address")
+		}
+		servers["challenge"] = map[string]any{"listen": []string{net.JoinHostPort(listenIP, strconv.Itoa(port))},
 			"routes": []any{}, "automatic_https": map[string]bool{"disable": true}}
 	}
 	return map[string]any{"admin": map[string]string{"listen": "unix/" + profile.AdminSocket}, "apps": map[string]any{"http": httpApp, "tls": tlsApp}}

@@ -37,6 +37,7 @@
   "certificates.issuer_label": "憑證簽發方式",
   "certificates.activation_label": "生效方式",
   "certificates.ingress_activation": "TLS 入口即時替換憑證，Caddy 路由持續運作。",
+  "certificates.acme_ingress_activation": "TLS 入口自動啟用簽發及續期的憑證，網站路由持續運作。",
   "certificates.self_signed_trust": "自簽憑證。用戶端需要明確信任此憑證。",
   "certificates.preflight": "檢查憑證繫結",
   "certificates.waiting": "正在等候站點連接器驗證憑證與 HTTPS 設定。",

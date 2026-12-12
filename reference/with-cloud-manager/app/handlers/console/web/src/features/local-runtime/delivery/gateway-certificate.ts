@@ -10,6 +10,7 @@ export const gatewayACMEVerification = {
   issuer_origin: z.string().max(1024).regex(/^https:\/\/[a-zA-Z0-9.:[\]-]+$/u),
   challenge: z.enum(['http-01', 'dns-01']),
   dns_provider: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u).optional(),
+  tls_ingress: managedTLSIngress,
 }
 
 export function validGatewayACMEVerification({ challenge, dns_provider }: { challenge: string; dns_provider?: string }) {

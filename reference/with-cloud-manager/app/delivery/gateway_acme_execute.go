@@ -20,6 +20,10 @@ func planGatewayACME(ctx context.Context, path, generation string) (GatewayCerti
 	if err != nil {
 		return GatewayCertificateIntent{}, err
 	}
+	if a.ingress != nil {
+		preflight, err := a.prepareIngress(ctx, generation)
+		return preflight.intent, err
+	}
 	_, _, intent, err := a.prepare(ctx, generation)
 	return intent, err
 }
@@ -79,6 +83,9 @@ func ExecuteGatewayACME(ctx context.Context, path string, approved GatewayCertif
 	if err != nil || !a.matches(approved, m.CatalogGeneration) {
 		return "", false, nil, errors.Join(errGatewayACME, err)
 	}
+	if a.ingress != nil {
+		return a.executeIngress(ctx, path, approved, m.CatalogGeneration, execute, authorize)
+	}
 	if !execute {
 		cfg, err := a.readConfig(ctx)
 		if err != nil || !cfg.installed {
@@ -126,11 +133,7 @@ func (a gatewayACME) verify(ctx context.Context, before gatewayACMEConfig, desir
 	if !current.installed || !bytes.Equal(current.body, desired) {
 		return "", true, nil, errors.Join(errGatewayACME, writeErr)
 	}
-	wait := gatewayACMEWait
-	if a.profile.Challenge == acmeDNS01 {
-		wait = a.profile.dnsPropagation() + 90*time.Second
-	}
-	waitCtx, stopWaiting := context.WithTimeout(ctx, wait)
+	waitCtx, stopWaiting := context.WithTimeout(ctx, a.certificateWait())
 	evidence := a.waitForCertificate(waitCtx)
 	stopWaiting()
 	settleCtx, stopSettling := context.WithTimeout(context.WithoutCancel(ctx), 24*time.Second)
@@ -143,6 +146,13 @@ func (a gatewayACME) verify(ctx context.Context, before gatewayACMEConfig, desir
 		return "acme_managed", true, evidence, writeErr
 	}
 	return a.restore(settleCtx, before.body, current.etag, writeErr)
+}
+
+func (a gatewayACME) certificateWait() time.Duration {
+	if a.profile.Challenge == acmeDNS01 {
+		return a.profile.dnsPropagation() + 90*time.Second
+	}
+	return gatewayACMEWait
 }
 
 func (a gatewayACME) waitForCertificate(ctx context.Context) *GatewayACMEEvidence {

@@ -6,7 +6,7 @@
 
 将目标域名登记到站点网关 profile 并应用路由，确认应用健康检查通过。使用 HTTP-01 时，为域名配置 DNS，让公共 CA 从公网 80 端口访问该 Caddy 实例的 HTTP 监听器。站点内转发到其他端口时，在 Caddy 的 `apps.http.http_port` 声明实际监听端口。[HTTP-01 验证](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
 
-目标 HTTPS server 需要明确启用 TLS，并在其 `automatic_https` 下通过 `skip_certificates` 为该域名预留独立的签发策略。例如为 `site.example.net` 设置 `{"skip_certificates":["site.example.net"]}`，然后使用默认 TLS 证书选择或无证书标签限制的 SNI 策略。预检要求目标尚未启用其他签发策略，也没有可用的已绑定证书。切换现有 PEM 证书站点时先按站点变更窗口处理原有绑定。
+由 Caddy 直接终止 TLS 时，目标 HTTPS server 需要明确启用 TLS，并在其 `automatic_https` 下通过 `skip_certificates` 为该域名预留独立的签发策略。例如为 `site.example.net` 设置 `{"skip_certificates":["site.example.net"]}`，然后使用默认 TLS 证书选择或无证书标签限制的 SNI 策略。直连模式的预检要求目标尚未启用其他签发策略，且没有可用的已绑定证书。保留既有 PEM 证书和流量期间启用 ACME，可选用下述独立 TLS 入口。
 
 在连接器所在站点创建权限为 `0600` 的 profile。`directory` 使用站点管理员确认的 HTTPS 目录，`email` 用于 CA 账号。确认接受该 CA 的服务条款后设置 `accept_terms`。
 
@@ -39,11 +39,49 @@
 
 `dns_propagation_seconds` 的默认值为 120 秒，可设为 10 至 300 秒。可选的 `dns_resolvers` 最多包含 4 个 IP 地址或带端口的 IP 地址。连接器核对签发 profile 与活动 Caddy 配置的插件名，并将插件名写入审批计划。此模式直接通过 DNS 验证，无需专用 HTTP 监听器。每张计划对应一个已登记的确切站点域名。
 
+### 使用独立 TLS 入口
+
+先按[独立 TLS 入口部署说明](site-certificate-binding.md#使用独立-tls-入口切换证书)运行流量 Caddy 和 `site-delivery gateway-serve-tls`。在同一站点启动专用签发 Caddy，使用独立的配置及数据目录。为连接器及签发进程准备权限为 `0700` 的专用存储根目录。签发进程的管理套接字放在单独的 `0700` 目录，由原站点连接器访问。
+
+以下为 HTTP-01 专用实例的初始配置。公网的 80 端口应能到达此实例的验证监听器。
+
+```json
+{
+  "admin": {"listen": "unix//run/plumego-acme/admin.sock"},
+  "apps": {
+    "http": {
+      "http_port": 80,
+      "servers": {
+        "challenge": {"listen": [":80"], "automatic_https": {"disable": true}, "routes": []}
+      }
+    },
+    "tls": {}
+  }
+}
+```
+
+使用 DNS-01 时可省略 `http` 应用，把 DNS 插件配置放在专用实例的 `apps.tls.dns`。生产进程重启时应从 Caddy 持久化的已审批配置恢复。保持签发存储、ACME 账号和挑战入口可用。
+
+在该域名的签发 profile 增加以下字段。
+
+```json
+{
+  "tls_ingress": {
+    "issuer_socket": "/run/plumego-acme/admin.sock",
+    "state_directory": "/var/lib/plumego-acme"
+  }
+}
+```
+
+签发进程只处理 ACME 验证和续期。连接器从每项审批独立的 Caddy 存储读取证书，在站点验证私钥匹配、确切域名和信任链，再把新版本原子交付给 TLS 入口。等待首次签发期间，入口继续提供原证书。后续证书到期时间晚于当前版本时，连接器在确认已批准签发策略和健康探针后自动切换。切换失败会尝试恢复上一版本。流量 Caddy 在整个过程中继续使用既有路由。[Caddy 文件存储配置](https://caddyserver.com/docs/json/apps/tls/automation/policies/storage/file_system/)
+
+手工绑定其他证书后，连接器停止为该域名自动切换。签发实例可能继续续期，站点管理员可单独停用原签发策略。证书版本和私钥保留在站点保护目录中，禁止删除当前入口引用的版本。
+
 ## 提交计划和查看证据
 
 将 profile 的绝对路径加入站点连接器的 `certificate_automation_profiles`，启用 `operation_workers` 和持久化的 `operation_journal`。应用数据库迁移 `0411_local_certificate_acme_preflights`，再升级 API、控制台、站点连接器和告警控制器。
 
-项目管理员在「本地资源 → 应用交付 → 启用 ACME 签发」选择已登记站点和版本，点击「检查签发条件」。连接器只读核对网关和应用状态。预检通过后可查看域名、网关版本、签发机构来源、验证方式和 DNS 插件（如适用），再提交独立审批。配置或登记代次变化后，系统会要求重新预检。签发账号邮箱、完整 CA 目录、DNS 凭据和站点文件路径留在站点。
+项目管理员在「本地资源 → 应用交付 → 启用 ACME 签发」选择已登记站点和版本，点击「检查签发条件」。连接器只读核对网关和应用状态。预检通过后可查看域名、网关版本、签发机构来源、验证方式、适用的 DNS 插件和独立 TLS 入口启用状态，再提交独立审批。配置或登记代次变化后，系统会要求重新预检。签发账号邮箱、完整 CA 目录、DNS 凭据和站点文件路径留在站点。
 
 需要从站点发起时，也可生成计划文件并在「提交交付计划」导入。
 
@@ -72,7 +110,11 @@ CMP_TEST_DELIVERY_CADDY=/path/to/caddy \
   go test ./app/localruntime -run '^TestLiveSiteCertificateACME$' -timeout 4m -v
 ```
 
+Pebble 在另一个隔离容器中运行时，可用 `CMP_TEST_ACME_HTTP_LISTEN_IP` 指定同一测试网络上可达的监听地址。
+
 验收 DNS-01 时，使 Pebble 和 Caddy 均可查询隔离权威 DNS 的测试区域。使用带测试 DNS 插件的 Caddy，把 `CMP_TEST_ACME_DNS_PROVIDER_CONFIG` 指向其全局 DNS 插件 JSON 文件，并将 `CMP_TEST_ACME_DNS_RESOLVER` 设为隔离解析器的 IP 和端口，可省略 `CMP_TEST_ACME_HTTP_PORT`。测试检查签发、续期、失败回退和挑战 TXT 清理。测试账号应仅能更新测试域名。
+
+独立 TLS 入口验收使用相同环境变量，将测试名换为 `TestLiveTLSIngressACMEIssuanceAndRenewal`。该用例会等待实际续期，核对新旧证书、同入口的另一个站点、流量和签发 Caddy 配置、拒绝签发后的配置回滚，以及手工绑定后的自动切换状态。
 
 ### 续期失败和告警恢复演练
 
