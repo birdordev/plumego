@@ -15,6 +15,7 @@ import (
 type drillFlags struct {
 	apiProbeCA    *string
 	apiProbeToken *string
+	pdbProbeToken *string
 	scenario      *string
 	baseline      *string
 	failure       *string
@@ -28,7 +29,8 @@ func addDrillFlags(flags *flag.FlagSet) drillFlags {
 	return drillFlags{
 		apiProbeCA:    flags.String("api-probe-ca", "", "owner-only cluster CA file for a fixed API probe"),
 		apiProbeToken: flags.String("api-probe-token", "", "owner-only read-only Kubernetes token file for a fixed API probe"),
-		scenario:      flags.String("scenario", "", "server-loss, agent-loss, connector-loss or api-failover"),
+		pdbProbeToken: flags.String("pdb-probe-token", "", "owner-only Kubernetes token for an approved PDB dry-run probe"),
+		scenario:      flags.String("scenario", "", "server-loss, agent-loss, connector-loss, api-failover or pdb-block"),
 		baseline:      flags.String("baseline", "", "drill baseline capture"),
 		failure:       flags.String("failure", "", "capture during the failure"),
 		recovered:     flags.String("recovered", "", "capture after recovery"),
@@ -39,9 +41,12 @@ func addDrillFlags(flags *flag.FlagSet) drillFlags {
 }
 
 func (opts drillFlags) capture(ctx context.Context, station fleet.Station, connectorID string, out *json.Encoder) error {
-	probeRequested := *opts.apiProbeCA != "" || *opts.apiProbeToken != ""
-	if probeRequested && (*opts.apiProbeCA == "" || *opts.apiProbeToken == "") {
-		return errors.New("API probe requires both -api-probe-ca and -api-probe-token")
+	apiRequested, pdbRequested := *opts.apiProbeToken != "", *opts.pdbProbeToken != ""
+	if (*opts.apiProbeCA != "") != (apiRequested || pdbRequested) {
+		return errors.New("drill probe requires -api-probe-ca and a corresponding API or PDB probe token")
+	}
+	if pdbRequested && station.Plan.PDBDrill == nil {
+		return errors.New("PDB probe requires a pdb_drill target in the approved plan")
 	}
 	var cloud fleet.Cloud
 	if connectorID != "" {
@@ -52,11 +57,18 @@ func (opts drillFlags) capture(ctx context.Context, station fleet.Station, conne
 		}
 	}
 	sample, err := station.CaptureDrill(ctx, cloud, connectorID)
-	if err == nil && probeRequested {
+	if err == nil && apiRequested {
 		var probe fleet.DrillAPIProbe
 		probe, err = station.CaptureAPIProbe(ctx, sample, *opts.apiProbeCA, *opts.apiProbeToken)
 		if err == nil {
 			sample.APIProbe = &probe
+		}
+	}
+	if err == nil && pdbRequested {
+		var probe fleet.DrillPDBProbe
+		probe, err = station.CapturePDBProbe(ctx, sample, *opts.apiProbeCA, *opts.pdbProbeToken)
+		if err == nil {
+			sample.PDBProbe = &probe
 		}
 	}
 	return errors.Join(out.Encode(sample), err)

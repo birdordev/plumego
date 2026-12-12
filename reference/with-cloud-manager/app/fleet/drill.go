@@ -16,21 +16,23 @@ type DrillSample struct {
 	Connector   *localruntime.Connector `json:"connector,omitempty"`
 	Snapshot    *DrillConnectorSnapshot `json:"connector_snapshot,omitempty"`
 	APIProbe    *DrillAPIProbe          `json:"api_probe,omitempty"`
+	PDBProbe    *DrillPDBProbe          `json:"pdb_probe,omitempty"`
 }
 
 type DrillReport struct {
-	Scenario             string `json:"scenario"`
-	Target               string `json:"target,omitempty"`
-	Nodes                int    `json:"nodes"`
-	ClusterUID           string `json:"cluster_uid"`
-	RetainedSHA          string `json:"retained_snapshot_sha256,omitempty"`
-	RecoveredSHA         string `json:"recovered_snapshot_sha256,omitempty"`
-	BaselineBackend      string `json:"baseline_backend,omitempty"`
-	FailureBackend       string `json:"failure_backend,omitempty"`
-	RecoveredBackend     string `json:"recovered_backend,omitempty"`
-	ObservedRecoveryMS   int64  `json:"observed_recovery_ms"`
-	MaxObservedAPIReadMS int64  `json:"max_observed_api_read_ms"`
-	Passed               bool   `json:"passed"`
+	Scenario             string          `json:"scenario"`
+	Target               string          `json:"target,omitempty"`
+	Nodes                int             `json:"nodes"`
+	ClusterUID           string          `json:"cluster_uid"`
+	RetainedSHA          string          `json:"retained_snapshot_sha256,omitempty"`
+	RecoveredSHA         string          `json:"recovered_snapshot_sha256,omitempty"`
+	BaselineBackend      string          `json:"baseline_backend,omitempty"`
+	FailureBackend       string          `json:"failure_backend,omitempty"`
+	RecoveredBackend     string          `json:"recovered_backend,omitempty"`
+	PDB                  *PDBDrillResult `json:"pdb,omitempty"`
+	ObservedRecoveryMS   int64           `json:"observed_recovery_ms"`
+	MaxObservedAPIReadMS int64           `json:"max_observed_api_read_ms"`
+	Passed               bool            `json:"passed"`
 }
 
 func (s Station) CaptureDrill(ctx context.Context, c Cloud, connector string) (DrillSample, error) {
@@ -115,6 +117,10 @@ func CheckDrill(p Plan, scenario, target string, maxRecovery time.Duration, maxA
 			return out, errors.New("connector loss does not accept a node target")
 		}
 		if err := out.checkConnectorLoss(p, baseline, during, after); err != nil {
+			return out, err
+		}
+	case "pdb-block":
+		if err := out.checkPDBBlock(p, target, baseline, during, after); err != nil {
 			return out, err
 		}
 	default:

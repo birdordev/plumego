@@ -120,6 +120,9 @@ func run(ctx context.Context, args []string) error {
 			report, err := station.Progress(ctx, cloud)
 			return errors.Join(out.Encode(report), err)
 		case "drill-capture":
+			if *drills.pdbProbeToken != "" && *approval != hash {
+				return errors.New("PDB probe requires the approved plan digest")
+			}
 			return drills.capture(ctx, station, *connectorID, out)
 		case "publish":
 			if *approval != hash {

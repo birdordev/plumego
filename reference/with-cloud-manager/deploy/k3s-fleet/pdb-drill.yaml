@@ -1,0 +1,101 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fleet-pdb-drill
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pdb-probe
+  namespace: fleet-pdb-drill
+  labels:
+    cloud-manager.birdordev.com/fleet-proof: lab
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: proof
+      image: rancher/mirrored-library-busybox:1.37.0
+      command: ["sleep", "3600"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsUser: 65534
+        runAsNonRoot: true
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault
+        readOnlyRootFilesystem: true
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: pdb-probe
+  namespace: fleet-pdb-drill
+spec:
+  minAvailable: 0
+  selector:
+    matchLabels:
+      cloud-manager.birdordev.com/fleet-proof: lab
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pdb-probe
+  namespace: fleet-pdb-drill
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pdb-probe
+  namespace: fleet-pdb-drill
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    resourceNames: ["pdb-probe"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/eviction"]
+    resourceNames: ["pdb-probe"]
+    verbs: ["create"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    resourceNames: ["pdb-probe"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pdb-probe
+  namespace: fleet-pdb-drill
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pdb-probe
+subjects:
+  - kind: ServiceAccount
+    name: pdb-probe
+    namespace: fleet-pdb-drill
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cloud-manager-pdb-drill-identity
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: ["kube-system"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cloud-manager-pdb-drill-identity
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cloud-manager-pdb-drill-identity
+subjects:
+  - kind: ServiceAccount
+    name: pdb-probe
+    namespace: fleet-pdb-drill

@@ -33,31 +33,47 @@ func (s Station) CaptureAPIProbe(ctx context.Context, sample DrillSample, caFile
 		!labelPattern.MatchString(sample.ClusterUID) || len(s.Plan.Nodes) < 3 || len(sample.Observation.Nodes) != len(s.Plan.Nodes) {
 		return DrillAPIProbe{}, errors.New("fleet observation must establish cluster identity before API probe")
 	}
-	ca, err := privateFile(caFile, 64<<10)
+	client, token, err := loadDrillProbeClient(caFile, tokenFile)
 	if err != nil {
-		return DrillAPIProbe{}, fmt.Errorf("read API probe CA: %w", err)
+		return DrillAPIProbe{}, err
 	}
-	credential, err := privateFile(tokenFile, 4096)
-	if err != nil {
-		return DrillAPIProbe{}, fmt.Errorf("read API probe token: %w", err)
-	}
-	token := strings.TrimSpace(string(credential))
-	roots := x509.NewCertPool()
-	if !roots.AppendCertsFromPEM(ca) || !projecthttp.ValidToken(token) {
-		return DrillAPIProbe{}, errors.New("API probe requires a valid CA and bearer token")
-	}
-	transport := &http.Transport{
-		TLSClientConfig:   &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
-		DisableKeepAlives: true,
-	}
-	defer transport.CloseIdleConnections()
-	client := projecthttp.NewClient(transport)
-	client.Timeout = 10 * time.Second
+	defer client.CloseIdleConnections()
 	probe, err := readAPIProbe(ctx, client, s.Plan.Endpoint, sample.ClusterUID, token)
 	if err != nil {
 		return probe, err
 	}
 	return s.bindProbeBackend(ctx, sample, probe)
+}
+
+func loadDrillProbeClient(caFile, tokenFile string) (*http.Client, string, error) {
+	ca, err := privateFile(caFile, 64<<10)
+	if err != nil {
+		return nil, "", fmt.Errorf("read probe CA: %w", err)
+	}
+	credential, err := privateFile(tokenFile, 4096)
+	if err != nil {
+		return nil, "", fmt.Errorf("read probe token: %w", err)
+	}
+	token := strings.TrimSpace(string(credential))
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(ca) || !projecthttp.ValidToken(token) {
+		return nil, "", errors.New("probe requires a valid CA and bearer token")
+	}
+	transport := &http.Transport{
+		TLSClientConfig:   &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
+		DisableKeepAlives: true,
+	}
+	client := projecthttp.NewClient(transport)
+	client.Timeout = 10 * time.Second
+	return client, token, nil
+}
+
+type drillNamespace struct {
+	Kind     string `json:"kind"`
+	Metadata struct {
+		Name string `json:"name"`
+		UID  string `json:"uid"`
+	} `json:"metadata"`
 }
 
 func readAPIProbe(ctx context.Context, client *http.Client, endpoint, clusterUID, token string) (probe DrillAPIProbe, retErr error) {
@@ -93,13 +109,7 @@ func readAPIProbe(ctx context.Context, client *http.Client, endpoint, clusterUID
 	if len(ids) != 1 || !redfish.ValidUUID(ids[0]) {
 		return probe, errors.New("fixed API probe did not return a unique audit ID")
 	}
-	var document struct {
-		Kind     string `json:"kind"`
-		Metadata struct {
-			Name string `json:"name"`
-			UID  string `json:"uid"`
-		} `json:"metadata"`
-	}
+	var document drillNamespace
 	const maxNamespace = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxNamespace+1))
 	if err != nil || len(data) > maxNamespace {

@@ -35,6 +35,7 @@ type Plan struct {
 	Network      *NetworkPlan `json:"network,omitempty"`
 	Acceptance   *Acceptance  `json:"acceptance,omitempty"`
 	Enrollment   *Enrollment  `json:"enrollment,omitempty"`
+	PDBDrill     *PDBDrill    `json:"pdb_drill,omitempty"`
 	ID           string       `json:"id"`
 	Tenant       string       `json:"tenant"`
 	Project      string       `json:"project"`
@@ -102,6 +103,9 @@ func (p Plan) Validate() error {
 	}
 	if p.Acceptance != nil && !p.Acceptance.valid() {
 		return errors.New("invalid fleet acceptance settings")
+	}
+	if p.PDBDrill != nil && !p.PDBDrill.valid() {
+		return errors.New("invalid fleet PDB drill settings")
 	}
 	if p.Enrollment != nil {
 		if err := p.Enrollment.Validate(); err != nil {

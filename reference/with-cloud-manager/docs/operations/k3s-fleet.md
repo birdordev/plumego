@@ -132,7 +132,7 @@ k3s-fleet restore -plan fleet.json -backup-dir /protected/backups/site-20261210 
 
 `progress -plan FILE -known-hosts FILE` 只读聚合每台机器的 PXE 操作、开机、安装回执和入群状态。操作中心仍负责独立审批。重试时从已提交记录前进；更换目标后必须更新清单和审批摘要。
 
-现场分别在注入前、故障时及恢复后执行 `drill-capture -plan FILE -known-hosts FILE`，将三份输出保存到证据目录。执行 `drill-check -plan FILE -scenario server-loss -nodes NODE -baseline BEFORE.json -failure DURING.json -recovered AFTER.json -max-recovery 5m -max-api-read-ms 3000 -require-20` 生成验收结论。还支持 `agent-loss`、`api-failover` 和 `connector-loss`，连接器演练省略 `-nodes`。工具检查同一集群、同一批准清单、节点 UID、其他节点健康、固定 API 可用及指定的故障和恢复。报告里的耗时基于离散观测点。告警送达、控制台 P95、PDB 和 BMC 回执丢失分别归档原始验证材料。
+现场分别在注入前、故障时及恢复后执行 `drill-capture -plan FILE -known-hosts FILE`，将三份输出保存到证据目录。执行 `drill-check -plan FILE -scenario server-loss -nodes NODE -baseline BEFORE.json -failure DURING.json -recovered AFTER.json -max-recovery 5m -max-api-read-ms 3000 -require-20` 生成验收结论。还支持 `agent-loss`、`api-failover`、`pdb-block` 和 `connector-loss`，连接器演练省略 `-nodes`。工具检查同一集群、同一批准清单、节点 UID、其他节点健康、固定 API 可用及指定的故障和恢复。报告里的耗时基于离散观测点。告警送达、控制台 P95 和 BMC 回执丢失分别归档原始验证材料。
 
 连接器断联演练的三次采证均指定同一个 `-fleet-connector ID`，在发布快照的同一站点执行器采证，使用具有项目只读权限的中央 API 身份。站点与中央数据库的时间校验允许最多 30 秒时钟偏差。先发布绑定当前计划摘要的机房快照并采集在线基线，再暂停机房连接器上报。等待中央 API 将其标为离线，采证结束后再恢复上报，最后采集重连结果。断联期间保持站点执行器到 k3s 与中央 API 的读取路径可用。
 
@@ -163,6 +163,22 @@ k3s-fleet drill-check -plan fleet.json -scenario api-failover -nodes SERVER \
 
 隔离环境使用三台 K3s v1.34.11 Server 和一个 TCP 转发入口实测。首台 Server 停用后，另一台接管探针请求。重启原 Server 并确认原 Node UID 后完成恢复采样，验收通过。三次直接读取的最大延迟为 8 毫秒，故障采证开始至恢复请求完成为 9.329 秒。机房入口的时延与可用性以现场记录为准。
 
+#### PDB 阻塞演练
+
+将[专用演练清单](../../deploy/k3s-fleet/pdb-drill.yaml)部署到演练命名空间。将 Pod 标签和 PDB 选择器中的 `lab` 同步改为机房计划的 `id`，并将测试 Pod 放到计划中的待验 Node。用该清单的示例名称时，在计划填写 `"pdb_drill":{"namespace":"fleet-pdb-drill","pod":"pdb-probe","budget":"pdb-probe"}`，重新审批计划摘要。探针身份读取 `kube-system`、指定 Pod 和指定 PDB，并有权限请求该 Pod 的 Eviction 子资源。Kubernetes 对干运行和实际请求使用相同的授权检查，短期令牌只分配给本次演练。 [Kubernetes 服务端干运行授权](https://kubernetes.io/docs/reference/using-api/api-concepts/#dry-run-authorization)
+
+每次运行 `drill-capture` 时都传 `-approve SHA256 -api-probe-ca /secure/server-ca.crt -pdb-probe-token /secure/pdb-probe-token`。探针在 URL 和删除选项中都指定 `dryRun=All`，携带 Pod UID 和资源版本，并在请求后重读 Pod 及 PDB 确认本次采样期间未变更。基线使用 `minAvailable: 0`，将预算收紧为 `1` 后采集阻塞证据，再改回 `0` 并采集恢复。每次采集前等待 PDB 控制器报告当前代次，且测试 Pod 保持 Ready。HTTP 429 只有带有 `DisruptionBudget` 原因时才算预算拒绝。 [Kubernetes Eviction 响应语义](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/)
+
+```sh
+k3s-fleet drill-check -plan fleet.json -scenario pdb-block -nodes NODE \
+  -baseline before.json -failure during.json -recovered after.json \
+  -max-recovery 5m -max-api-read-ms 3000 -require-20
+```
+
+结果记录三次预算代次以及同一 Pod 和 PDB 的 UID。故障阶段外，干运行都应通过。实际生产驱逐仍通过云管的审批和执行流程。
+
+在隔离 K3s v1.34.11 环境中，测试 Pod 保持 Ready。预算代次 1、2、3 分别返回 HTTP 201、带有 `DisruptionBudget` 原因的 429、以及 201。三次探针均核对了 Pod 与 PDB 的前后资源版本。
+
 `restore-plan` 与 `restore` 可同时指定 `-probe-namespace`、`-probe-name`、`-probe-key`、`-probe-sha256`。恢复后只读指定 ConfigMap 文本值并核对摘要。结果返回校验状态，应用数据原文留在隔离恢复环境。这项检查与业务 PVC 和数据库的独立数据恢复相配合。
 
 ### 滚动重启操作系统
@@ -192,4 +208,4 @@ k3s-fleet drill-check -plan fleet.json -scenario api-failover -nodes SERVER \
 | 13. 凭据执行 | 独立安装器、SSH 主体、镜像及节点运维身份 | 演练轮换、撤权、重启和发出请求后的只读对账 |
 | 14. 恢复 | 定时 `backup`、隔离 `restore` 和摘要读回 | 单独验证生产 PVC、数据库与业务 RPO／RTO |
 | 15. 实机分批验收 | 1 台、3 Server + 2 Agent、20 台分批运行 `progress` 和 `accept` | 记录每批实测时长、失败位置及回退结果 |
-| 16. 故障联验 | `drill-capture`、`drill-check -require-20` | 保存固定入口切换的审计采样及 BMC 回执丢失、PDB、告警送达、控制台 P95 的现场证据 |
+| 16. 故障联验 | `drill-capture`、`drill-check -require-20` | 保存固定入口切换和 PDB 拒绝恢复报告，以及 BMC 回执丢失、告警送达、控制台 P95 的现场证据 |
