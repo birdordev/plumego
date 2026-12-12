@@ -602,6 +602,13 @@ site-delivery container-plan -container "$container_profile" -action restart -id
 
 Caddy 管理签发及续期。在站点定期运行 `site-delivery gateway-check -gateway "$gateway" -minimum-cert-validity 168h`。检查按站点返回证书到期时间、TLS 和 HTTP 状态，证书临期、握手失败或站点探针失败导致非零退出。可将退出状态交给现有告警系统。私有 CA 与公网入口分别按部署环境配置验证链。
 
+使用普通账号运行续期故障演练。测试使用回环监听、独立 Caddy 存储和有效期三分钟的内部 CA 叶证书。测试将该域的证书存储设为只读，等 Caddy 报告续期写入失败，核对旧证书仍受信且站点成功响应，同时临期检查失败。恢复写入后，核对自动重试换发了新的证书、站点持续可用且临期检查通过。现场使用实际 CA 时，还须验证站点自己的 DNS 或 HTTP 挑战、CA 连接与证书存储权限。 [Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https)
+
+```sh
+cd reference/with-cloud-manager
+CMP_TEST_DELIVERY_CADDY=/path/to/caddy go test ./app/delivery -run '^TestLiveCaddyCertificateRenewalFailure$' -timeout 145s -v
+```
+
 ## Linux 防火墙盘点与预检
 
 在 Linux 目标主机运行 `site-delivery service-host-id` 获取 `host_sha256`。将它填入私有防火墙配置的 `host_id`，同时填写 `nft` 的绝对路径、`protected_tcp` 和可选的 `protected_udp` 管理端口。`block` 中每条规则填写网络 CIDR `source`、`protocol`（`tcp` 或 `udp`）和目标 `port`。至少声明一个受保护 TCP 端口，保护范围内的拦截规则会被拒绝。
