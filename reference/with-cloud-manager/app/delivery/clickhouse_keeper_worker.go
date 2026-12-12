@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"time"
 )
@@ -35,7 +36,7 @@ func (p KeeperApproval) Evidence(operation, fingerprint string, readBack time.Ti
 		ObjectivesMet: rpo <= p.MaxRPOMS && rto <= p.MaxRTOMS}, true
 }
 
-var ErrKeeperApprovalProfileMismatch = errors.New("Keeper recovery profile does not match approval")
+var ErrKeeperApprovalProfileMismatch = errors.New("recovery profile does not match Keeper approval")
 
 func ExecuteKeeperApproval(ctx context.Context, file, operation, fingerprint string, approved KeeperApproval,
 	execute bool, authorize func(context.Context) error) (_ KeeperEvidence, _ bool, retErr error) {
@@ -96,7 +97,7 @@ func ExecuteKeeperApproval(ctx context.Context, file, operation, fingerprint str
 		return KeeperEvidence{}, dispatched, err
 	}
 	if err := p.waitKeeperReady(ctx, targets); err != nil {
-		return KeeperEvidence{}, dispatched, err
+		return KeeperEvidence{}, dispatched, restorePhase("readback", err)
 	}
 	finalTargets, finalStates, ready, err := p.observeKeeperTopology(ctx)
 	if err != nil || !ready {
@@ -163,24 +164,72 @@ func (p KeeperApprovalProfile) restoreKeeperReplicas(ctx context.Context, target
 		if !latest.ReadOnly {
 			continue
 		}
+		if p.RestartReadOnlyReplicas {
+			sent, err := p.restartKeeperReplica(ctx, target, current, authorize)
+			dispatched.sent = dispatched.sent || sent
+			if err != nil {
+				return dispatched, err
+			}
+		}
 		if err := authorize(ctx); err != nil {
-			return dispatched, err
+			return dispatched, restorePhase("authorization", err)
 		}
 		dispatched.sent = true
 		if err := target.client.client(ctx, "SYSTEM RESTORE REPLICA "+target.tableReference()).Run(); err != nil {
 			// 响应丢失时只通过 Keeper 和 ClickHouse 的当前状态判断，避免重复发送。
 			confirmed, observeErr := target.currentMetadata(ctx)
 			if observeErr != nil || confirmed.ReadOnly {
-				return dispatched, errors.Join(errClickHouseKeeper, err, observeErr)
+				return dispatched, restorePhase("native_restore", errors.Join(errClickHouseKeeper, err, observeErr))
 			}
 			if endpointErr := p.verifyKeeperEndpoint(ctx, target); endpointErr != nil {
-				return dispatched, errors.Join(err, endpointErr)
+				return dispatched, restorePhase("native_restore", errors.Join(err, endpointErr))
 			}
 			dispatched.recovered = errors.Join(dispatched.recovered, restorePhase("native_dispatch_reconciled", err))
-
 		}
 	}
 	return dispatched, nil
+}
+
+func (p KeeperApprovalProfile) restartKeeperReplica(ctx context.Context, target keeperRecoveryTarget,
+	baseline ClickHouseKeeperState, authorize func(context.Context) error) (bool, error) {
+	if err := authorize(ctx); err != nil {
+		return false, restorePhase("authorization", err)
+	}
+	if err := p.verifyKeeperEndpoint(ctx, target); err != nil {
+		return false, restorePhase("replica_restart", err)
+	}
+	if err := target.requireMissingReplicaNode(ctx); err != nil {
+		return false, restorePhase("replica_restart", err)
+	}
+	if err := target.client.client(ctx, "SYSTEM RESTART REPLICA "+target.tableReference()).Run(); err != nil {
+		return true, restorePhase("replica_restart", err)
+	}
+	current, err := target.currentState(ctx)
+	if err != nil || !current.ReadOnly || current.Rows != baseline.Rows || current.Checksum != baseline.Checksum {
+		return true, restorePhase("replica_restart_readback", errors.Join(errClickHouseKeeper, err))
+	}
+	if err := p.verifyKeeperEndpoint(ctx, target); err != nil {
+		return true, restorePhase("replica_restart_readback", err)
+	}
+	if err := target.requireMissingReplicaNode(ctx); err != nil {
+		return true, restorePhase("replica_restart_readback", err)
+	}
+	return true, nil
+}
+
+func (t keeperRecoveryTarget) requireMissingReplicaNode(ctx context.Context) error {
+	query := fmt.Sprintf("SELECT count() FROM system.zookeeper WHERE path='%s/replicas' AND name='%s'", t.Path, t.Replica)
+	if t.Keeper != "default" {
+		query += fmt.Sprintf(" AND zookeeperName='%s'", t.Keeper)
+	}
+	count, err := t.query(ctx, query)
+	if err != nil {
+		return err
+	}
+	if count != "0" {
+		return errors.New("replica metadata is present in Keeper")
+	}
+	return nil
 }
 
 func (p KeeperApprovalProfile) waitKeeperReady(ctx context.Context, targets []keeperRecoveryTarget) error {

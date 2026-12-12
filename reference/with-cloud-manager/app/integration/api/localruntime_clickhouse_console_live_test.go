@@ -45,20 +45,20 @@ func TestLiveClickHouseConsoleWorkflow(t *testing.T) {
 			if err != nil || target == nil {
 				t.Fatalf("enrolled profile: %v", err)
 			}
-			reportDir, payload := liveClickHouseConsolePaths(t, target.Mode, tc.profile)
-			verifyLiveClickHouseConsole(t, *target, tc.profile, tc.configField, tc.kind, reportDir, payload)
+			reportDir, payload, restart := liveClickHouseConsolePaths(t, target.Mode, tc.profile)
+			verifyLiveClickHouseConsole(t, *target, tc.profile, tc.configField, tc.kind, reportDir, payload, restart)
 		})
 	}
 }
 
-func liveClickHouseConsolePaths(t *testing.T, mode, profile string) (directory, payload string) {
+func liveClickHouseConsolePaths(t *testing.T, mode, profile string) (directory, payload string, restart bool) {
 	t.Helper()
 	if mode == delivery.ClickHouseKeeperRecovery {
 		var p delivery.KeeperApprovalProfile
 		if err := delivery.DecodeFile(profile, &p); err != nil {
 			t.Fatal(err)
 		}
-		return p.ReportDirectory, ""
+		return p.ReportDirectory, "", p.RestartReadOnlyReplicas
 	}
 	var p delivery.ClickHouseRestoreProfile
 	if err := delivery.DecodeFile(profile, &p); err != nil {
@@ -68,10 +68,10 @@ func liveClickHouseConsolePaths(t *testing.T, mode, profile string) (directory, 
 		t.Fatal("the live test requires a full shard and an incremental shard")
 	}
 	shard := p.Shards[1]
-	return p.ReportDirectory, filepath.Join(shard.Repository, shard.BackupID, "payload")
+	return p.ReportDirectory, filepath.Join(shard.Repository, shard.BackupID, "payload"), false
 }
 
-func verifyLiveClickHouseConsole(t *testing.T, target delivery.ClickHouseRecoveryTarget, profile, configField, kind, reportDir, payload string) {
+func verifyLiveClickHouseConsole(t *testing.T, target delivery.ClickHouseRecoveryTarget, profile, configField, kind, reportDir, payload string, restart bool) {
 	t.Helper()
 	const (
 		id        = "00000000-0000-4000-8000-000000000094"
@@ -105,6 +105,15 @@ func verifyLiveClickHouseConsole(t *testing.T, target delivery.ClickHouseRecover
 	})
 	if preview.Plan.Kind != kind || !strings.Contains(preview.Plan.Manifest, target.Generation) {
 		t.Fatalf("preview is not bound to the enrolled %s target", kind)
+	}
+	if target.Mode == delivery.ClickHouseKeeperRecovery {
+		var keeper delivery.KeeperApproval
+		if err := json.Unmarshal([]byte(preview.Plan.Manifest), &keeper); err != nil {
+			t.Fatal(err)
+		}
+		if keeper.RestartReadOnlyReplicas != restart {
+			t.Fatal("Keeper preview changed the approved replica restart mode")
+		}
 	}
 	send.call(http.MethodPost, editConnector+"/operations", "admin", localruntime.OperationInput{ID: id, Plan: *preview.Plan}, 400, nil)
 	send.call(http.MethodPost, item+"/submit", "admin", map[string]string{"sha256": strings.Repeat("f", 64)}, 409, nil)

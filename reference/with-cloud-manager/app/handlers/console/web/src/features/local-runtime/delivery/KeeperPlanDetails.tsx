@@ -4,6 +4,7 @@ import type { readKeeperPlan } from './keeper'
 
 export function KeeperPlanDetails({ plan }: { plan: NonNullable<ReturnType<typeof readKeeperPlan>> }) {
   return <section>
+    {plan.restart_read_only_replicas && <p>{translate('delivery.keeper_restart_read_only_replicas')}</p>}
     <DetailFields fields={[
       [translate('delivery.pitr_database'), plan.database],
       [translate('delivery.keeper_table'), plan.table],

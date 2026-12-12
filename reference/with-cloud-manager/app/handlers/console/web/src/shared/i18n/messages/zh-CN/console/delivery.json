@@ -144,6 +144,7 @@
   "delivery.ch_verified_shards": "已核验的分片",
   "delivery.clickhouse_keeper": "ClickHouse Keeper 重建",
   "delivery.clickhouse_keeper_not_dispatched": "ClickHouse Keeper 重建未获写入授权",
+  "delivery.keeper_restart_read_only_replicas": "如只读副本在 Keeper 中已无登记，先重新初始化该副本的会话，再恢复复制元数据。",
   "delivery.keeper_table": "ClickHouse 表",
   "delivery.keeper_endpoints": "批准的 Keeper 端点",
   "delivery.keeper_row_count": "每个副本的数据行数",

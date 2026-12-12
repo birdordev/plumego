@@ -17,14 +17,15 @@ import (
 const keeperApprovalMaxBytes = 3200
 
 type KeeperApprovalProfile struct {
-	Topology        ClickHouseKeeperProfile `json:"topology"`
-	Endpoints       map[string][]string     `json:"keeper_endpoints"`
-	ReportDirectory string                  `json:"report_directory"`
-	RecoveryPointAt time.Time               `json:"recovery_point_at"`
-	FailureAt       time.Time               `json:"failure_at"`
-	MaxRPOMS        *int64                  `json:"max_rpo_ms"`
-	ConsoleRecovery bool                    `json:"console_recovery,omitempty"`
-	MaxRTOMS        int64                   `json:"max_rto_ms"`
+	Topology                ClickHouseKeeperProfile `json:"topology"`
+	Endpoints               map[string][]string     `json:"keeper_endpoints"`
+	ReportDirectory         string                  `json:"report_directory"`
+	RecoveryPointAt         time.Time               `json:"recovery_point_at"`
+	FailureAt               time.Time               `json:"failure_at"`
+	MaxRPOMS                *int64                  `json:"max_rpo_ms"`
+	ConsoleRecovery         bool                    `json:"console_recovery,omitempty"`
+	MaxRTOMS                int64                   `json:"max_rto_ms"`
+	RestartReadOnlyReplicas bool                    `json:"restart_read_only_replicas,omitempty"`
 }
 
 type KeeperReplicaBinding struct {
@@ -42,16 +43,17 @@ type KeeperShardBinding struct {
 }
 
 type KeeperApproval struct {
-	Name              string               `json:"name"`
-	Database          string               `json:"database"`
-	Table             string               `json:"table"`
-	TopologySHA256    string               `json:"topology_sha256"`
-	Shards            []KeeperShardBinding `json:"shards"`
-	CatalogGeneration string               `json:"catalog_generation,omitempty"`
-	RecoveryPointAt   time.Time            `json:"recovery_point_at"`
-	FailureAt         time.Time            `json:"failure_at"`
-	MaxRPOMS          int64                `json:"max_rpo_ms"`
-	MaxRTOMS          int64                `json:"max_rto_ms"`
+	Name                    string               `json:"name"`
+	Database                string               `json:"database"`
+	Table                   string               `json:"table"`
+	TopologySHA256          string               `json:"topology_sha256"`
+	Shards                  []KeeperShardBinding `json:"shards"`
+	CatalogGeneration       string               `json:"catalog_generation,omitempty"`
+	RecoveryPointAt         time.Time            `json:"recovery_point_at"`
+	FailureAt               time.Time            `json:"failure_at"`
+	MaxRPOMS                int64                `json:"max_rpo_ms"`
+	MaxRTOMS                int64                `json:"max_rto_ms"`
+	RestartReadOnlyReplicas bool                 `json:"restart_read_only_replicas,omitempty"`
 }
 
 func (p KeeperApproval) Valid() bool {
@@ -140,6 +142,15 @@ func (p KeeperApprovalProfile) prepare(ctx context.Context) (KeeperApproval, err
 	if err != nil || ready {
 		return KeeperApproval{}, errors.Join(errClickHouseKeeper, err)
 	}
+	if p.RestartReadOnlyReplicas {
+		for i, target := range targets {
+			if states[i].ReadOnly {
+				if err := target.requireMissingReplicaNode(ctx); err != nil {
+					return KeeperApproval{}, err
+				}
+			}
+		}
+	}
 	return p.bindKeeperTopology(targets, states)
 }
 
@@ -178,7 +189,8 @@ func (p KeeperApprovalProfile) bindKeeperTopology(targets []keeperRecoveryTarget
 	}
 	started := []string{string(raw)}
 	plan := KeeperApproval{Name: p.Topology.Name, Database: p.Topology.Database, Table: p.Topology.Table,
-		RecoveryPointAt: p.RecoveryPointAt, FailureAt: p.FailureAt, MaxRPOMS: *p.MaxRPOMS, MaxRTOMS: p.MaxRTOMS}
+		RecoveryPointAt: p.RecoveryPointAt, FailureAt: p.FailureAt, MaxRPOMS: *p.MaxRPOMS, MaxRTOMS: p.MaxRTOMS,
+		RestartReadOnlyReplicas: p.RestartReadOnlyReplicas}
 	groups := map[string]int{}
 	for i, t := range targets {
 		state := states[i]

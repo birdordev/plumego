@@ -490,6 +490,8 @@ site-delivery clickhouse-keeper-approval-plan -clickhouse-keeper-approval "$appr
 
 CLI 生成的计划也可在「应用交付」导入。独立审批人核对预览中的分片、路径、端点、副本容器以及行数和校验值。连接器在每次派发前核对当前 Keeper 端点、容器代次、数据基线和有效租约。已经恢复的副本可继续参与验证。收到不明确的执行结果时，先只读核对该副本是否已经恢复读写，凭准确状态继续检查或保留待对账状态。若部分副本恢复后租约结束，由独立管理员核对现场并关闭旧操作，再提交新计划审批，已恢复副本只参与核验。
 
+如果替换 Keeper 时 ClickHouse 副本仍在运行，可在私有审批配置中设置 `"restart_read_only_replicas": true`，将原生 `SYSTEM RESTART REPLICA` 纳入审批。执行账号需要相应权限。连接器只为确认已丢失 Keeper 节点登记的只读副本重建会话。恢复前重新检查端点、只读状态、数据行数和校验值，再次确认恢复命令的写入授权。审批预览会标明这一步。 [ClickHouse 副本恢复命令](https://clickhouse.com/docs/reference/statements/system#system-restore-replica)
+
 全部预期副本恢复读写、成员一致且队列排空后，再复查原行数和校验值。RPO 从最后一次已核验业务数据的时间算到故障，RTO 从故障算到此次读回完成。回执写入私有报告目录，返回传输丢失后可通过只读对账取回。恢复目标未达标时保留已恢复集群及报告，现场复核完成后再恢复业务写入。 [ClickHouse Keeper 会话表](https://clickhouse.com/docs/reference/system-tables/zookeeper_connection)
 
 `TestLiveKeeperApproval` 使用真实双副本及空 Keeper。设置 `PLUMEGO_KEEPER_APPROVAL` 指向可丢弃环境的审批配置，验收首个副本完成后撤权、仅观察部分恢复现场、重新审批剩余副本以及回执重读。API 用例 `TestAcceptanceClickHouseRecovery` 核对独立审批、租约和副本计数验证。

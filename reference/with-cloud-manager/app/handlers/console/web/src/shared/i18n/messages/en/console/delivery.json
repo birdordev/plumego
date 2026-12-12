@@ -144,6 +144,7 @@
   "delivery.ch_verified_shards": "Verified shards",
   "delivery.clickhouse_keeper": "ClickHouse Keeper recovery",
   "delivery.clickhouse_keeper_not_dispatched": "ClickHouse Keeper recovery was never authorized",
+  "delivery.keeper_restart_read_only_replicas": "Reinitialize each read-only replica session before restoring its replication metadata if the replica is absent from Keeper.",
   "delivery.keeper_table": "ClickHouse table",
   "delivery.keeper_endpoints": "Approved Keeper endpoints",
   "delivery.keeper_row_count": "Rows in each replica",

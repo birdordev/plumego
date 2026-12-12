@@ -14,6 +14,7 @@ const plan = z.strictObject({
   name: label, database: label, table: label, topology_sha256: digest, shards: z.array(shard).min(1).max(16),
   recovery_point_at: time, failure_at: time, max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(),
   catalog_generation: digest.optional(),
+  restart_read_only_replicas: z.literal(true).optional(),
 }).refine(({ shards }) => {
   const ids = shards.flatMap(({ replicas }) => replicas.map(({ container_id }) => container_id))
   return ids.length >= 2 && ids.length <= 16 && new Set(ids).size === ids.length
