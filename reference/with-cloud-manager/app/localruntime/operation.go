@@ -74,7 +74,7 @@ type OperationReceipt struct {
 
 func (p OperationPlan) renewable() bool {
 	switch p.Kind {
-	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore":
+	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind:
 		return true
 	case workspaceUploadKind:
 		return p.Size > delivery.WorkspaceDownloadLimit
@@ -96,6 +96,12 @@ func (p OperationPlan) valid() bool {
 	if p.Kind == workspaceArchiveKind {
 		return p.Size == 0 && p.Origin == "" && p.Version == "" && p.BaselineSHA256 == "" && p.Source == "" &&
 			validSHA(p.Generation) && p.archiveFiles() != nil && p.SHA256 == p.archiveFingerprint()
+	}
+	if p.Kind == SiteRecoveryDrillKind {
+		_, valid := p.recoveryDrillSummary()
+		return valid && p.Action == "restore" && validLabel.MatchString(p.Version) &&
+			validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && p.Size == 0 &&
+			p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Source == ""
 	}
 	if p.Manifest != "" {
 		return false
@@ -179,7 +185,7 @@ func (p OperationPlan) workspaceWrite() bool {
 }
 
 func (p OperationPlan) requiresOperationManager() bool {
-	return p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind
+	return p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind
 }
 
 func validSHA(value string) bool {
@@ -191,6 +197,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == SiteRecoveryDrillKind {
+		return state == "restored"
+	}
 	if p.Kind == podmanResourceKind {
 		kind, creating := podmanAction(p.Action)
 		return kind != "" && (creating && state == "present" || !creating && state == "absent")
@@ -245,7 +254,7 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 	case operationSucceeded:
 		return p.matchesState(receipt.State)
 	case operationRejected:
-		return receipt.State == "precondition_failed" || p.rollbackObserved(receipt.State)
+		return receipt.State == "precondition_failed" || p.rejectionObserved(receipt.State)
 	case operationUncertain:
 		return receipt.State == "unverified"
 	default:
@@ -255,4 +264,8 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 
 func (p OperationPlan) rollbackObserved(state string) bool {
 	return p.Kind == projectReleaseKind && state == "rolled_back" || p.Kind == firewallChangeKind && state == "firewall_reverted"
+}
+
+func (p OperationPlan) rejectionObserved(state string) bool {
+	return p.rollbackObserved(state) || p.Kind == SiteRecoveryDrillKind && state == recoveryObjectivesMissed
 }

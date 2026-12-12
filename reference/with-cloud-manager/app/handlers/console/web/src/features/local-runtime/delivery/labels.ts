@@ -29,6 +29,7 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
   'site-mysql-restore': translate('delivery.mysql_restore'),
   'site-postgres-restore': translate('delivery.postgres'),
   'site-postgres-stream-restore': translate('delivery.postgres'),
+  'site-recovery-drill': translate('delivery.site_recovery_drill'),
   'kubernetes-install': translate('delivery.kubernetes_install'),
   'kubernetes-release': translate('pod.release_operation'),
 }
@@ -75,6 +76,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   trashed: translate('workspace_files.recycle_done'),
   running: translate('ui.running'),
   restored: translate('ui.restored'),
+  recovery_objectives_missed: translate('delivery.recovery_objectives_missed'),
   rolled_back: translate('delivery.project_release_reverted'),
   retired: translate('delivery.gateway_retired'),
   guarded: translate('firewall.change_guarded'),

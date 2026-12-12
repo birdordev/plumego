@@ -56,6 +56,15 @@ func (db siteDatabase) postgresStreamInput(ctx context.Context) (RestoreIntent, 
 		_ = file.Close()
 		return RestoreIntent{}, nil, "", err
 	}
+	intent, err := db.postgresStreamIntent(meta, id)
+	if err != nil {
+		_ = file.Close()
+		return RestoreIntent{}, nil, "", err
+	}
+	return intent, file, id, nil
+}
+
+func (db siteDatabase) postgresStreamIntent(meta SnapshotManifest, id string) (RestoreIntent, error) {
 	doc, err := json.Marshal(struct {
 		Profile  DatabaseProfile
 		Target   ComposeTarget
@@ -63,12 +72,11 @@ func (db siteDatabase) postgresStreamInput(ctx context.Context) (RestoreIntent, 
 		Manifest SnapshotManifest
 	}{db.profile, db.bundle.Target, db.bundle.SHA256, meta})
 	if err != nil {
-		_ = file.Close()
-		return RestoreIntent{}, nil, "", err
+		return RestoreIntent{}, err
 	}
 	artifact, baseline := sum(doc), sum([]byte(id))
-	return RestoreIntent{Name: app.Name, Version: db.profile.Version, ArtifactSHA256: artifact, BaselineSHA256: baseline,
-		SHA256: sum([]byte("site-postgres-stream-restore\x00" + artifact + "\x00" + baseline))}, file, id, nil
+	return RestoreIntent{Name: db.profile.Name, Version: db.profile.Version, ArtifactSHA256: artifact, BaselineSHA256: baseline,
+		SHA256: sum([]byte("site-postgres-stream-restore\x00" + artifact + "\x00" + baseline))}, nil
 }
 
 func PlanPostgresStreamRestore(ctx context.Context, profile string) (RestoreIntent, error) {

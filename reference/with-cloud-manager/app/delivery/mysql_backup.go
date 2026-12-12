@@ -63,9 +63,8 @@ func (db siteDatabase) backupMySQL(ctx context.Context) (SnapshotManifest, error
 }
 
 func (db siteDatabase) mysqlRestoreEligible(ctx context.Context, id string) error {
-	running, err := db.docker(ctx, "ps", "--no-trunc", "--filter", "label=com.docker.compose.project="+db.profile.Name, "--format", "{{.ID}}").Output()
 	// 只有数据库容器可以运行，恢复时不允许站点应用接入。
-	if err != nil || strings.TrimSpace(string(running)) != id {
+	if !db.recoveryDatabaseOnly(ctx, id) {
 		return errors.New("stop the recovery site's PHP and nginx services before restoring")
 	}
 	const objects = "SELECT (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE())+(SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE())+(SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA=DATABASE())"
@@ -92,6 +91,15 @@ func (db siteDatabase) mysqlRestoreInput(ctx context.Context) (RestoreIntent, *o
 		_ = file.Close()
 		return RestoreIntent{}, nil, "", err
 	}
+	intent, err := db.mysqlRestoreIntent(meta, id)
+	if err != nil {
+		_ = file.Close()
+		return RestoreIntent{}, nil, "", err
+	}
+	return intent, file, id, nil
+}
+
+func (db siteDatabase) mysqlRestoreIntent(meta SnapshotManifest, id string) (RestoreIntent, error) {
 	bound, err := json.Marshal(struct {
 		Profile  DatabaseProfile
 		Target   ComposeTarget
@@ -99,12 +107,11 @@ func (db siteDatabase) mysqlRestoreInput(ctx context.Context) (RestoreIntent, *o
 		Snapshot SnapshotManifest
 	}{db.profile, db.bundle.Target, db.bundle.SHA256, meta})
 	if err != nil {
-		_ = file.Close()
-		return RestoreIntent{}, nil, "", err
+		return RestoreIntent{}, err
 	}
 	artifact, baseline := sum(bound), sum([]byte(id))
-	return RestoreIntent{Name: app.Name, Version: db.profile.Version, ArtifactSHA256: artifact, BaselineSHA256: baseline,
-		SHA256: sum([]byte("site-mysql-restore\x00" + artifact + "\x00" + baseline))}, file, id, nil
+	return RestoreIntent{Name: db.profile.Name, Version: db.profile.Version, ArtifactSHA256: artifact, BaselineSHA256: baseline,
+		SHA256: sum([]byte("site-mysql-restore\x00" + artifact + "\x00" + baseline))}, nil
 }
 
 func PlanMySQLRestore(ctx context.Context, profile string) (RestoreIntent, error) {

@@ -77,5 +77,11 @@
   "delivery.project_release_reverted": "發佈失敗，已還原上一版本",
   "delivery.gateway_adopt": "接管站點路由",
   "delivery.gateway_retire": "退役站點路由",
-  "delivery.gateway_retired": "站點路由已退役"
+  "delivery.gateway_retired": "站點路由已退役",
+  "delivery.site_recovery_drill": "站點聯合還原",
+  "delivery.recovery_point": "還原點",
+  "delivery.recovery_failure_time": "故障觀測時間",
+  "delivery.recovery_objectives": "復原目標",
+  "delivery.recovery_objective_values": "RPO ≤ {{0}} 毫秒，RTO ≤ {{1}} 毫秒",
+  "delivery.recovery_objectives_missed": "已還原，未達復原目標"
 }

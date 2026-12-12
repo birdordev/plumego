@@ -1,10 +1,24 @@
 import { z } from 'zod'
 import { time } from '@/shared/api/fields'
 import { request } from '@/features/session/client'
+import { workspaceTransferLimit } from '../files/api'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
 const archiveFiles = z.array(z.strictObject({ path: z.string().min(1).max(512), sha256: hash })).min(1).max(20)
+const recoverySummary = z.strictObject({
+  point_id: label, point_sha256: hash, failure_at: time,
+  max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(),
+})
+
+export function readRecoverySummary(raw: string) {
+  try {
+    const result = recoverySummary.safeParse(JSON.parse(raw))
+    return result.success ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}
 
 export function readArchiveManifest(raw: string) {
   try {
@@ -35,11 +49,13 @@ const plan = z.strictObject({
     return !!resource && !!generation && !baseline_sha256 && !origin && size === undefined && !source &&
       !!files && (action === 'archive' || action === 'extract' && files.length === 1)
   }
+  if (kind === 'site-recovery-drill') return action === 'restore' && !!manifest && !!readRecoverySummary(manifest) &&
+    !!baseline_sha256 && !resource && !generation && !origin && size === undefined && !source
   if (manifest !== undefined) return false
   if (kind === 'workspace-copy' || kind === 'workspace-move') return !!resource && !!generation && !!source && source !== resource &&
     !baseline_sha256 && !origin && size === undefined
   if (source !== undefined) return false
-  if (kind === 'workspace-blob-upload') return !!resource && !!generation && !baseline_sha256 && !origin && (size ?? 0) <= 16 * 1024 * 1024
+  if (kind === 'workspace-blob-upload') return !!resource && !!generation && !baseline_sha256 && !origin && (size ?? 0) <= workspaceTransferLimit
   if (size !== undefined) return false
   if (kind === 'workspace-text-edit') return !!resource && !!generation && !!baseline_sha256 && !origin
   if (kind === 'workspace-recycle') return !!resource && !!generation && !!origin && !baseline_sha256

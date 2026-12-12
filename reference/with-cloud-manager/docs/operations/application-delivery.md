@@ -256,6 +256,24 @@ site-delivery site-recovery-point-verify -repository "$repository" -id "$point" 
 site-delivery site-recovery-point-retire -repository "$repository" -id "$point" -manifest-sha256 "$digest"
 ```
 
+#### 联合恢复审批与 RPO／RTO 证据
+
+准备一套隔离的 PostgreSQL 或 LNMP／MySQL 目标。只启动目标数据库容器，数据库须为空且未发布宿主机端口。断开数据库容器的网络，或使用只连接该容器的内部 bridge 网络。目标使用同名数据库和同一镜像摘要，恢复配置引用已登记联合恢复点中的数据库快照。为恢复目录准备一个仅站点账号可访问的父目录，目录本身由连接器创建。将联合恢复配置加入站点连接器的 `site_recovery_drills`，并启用 `operation_workers`。联合恢复独占该连接器的操作执行槽，防止并发的部署或数据库写入操作。
+
+在私有配置中填写目标 `name`、`version`、`repository`、`point_id`、`point_sha256`、`database_profile` 与新 `destination`。以现场探针记录的故障时间填写 `failure_at`，使用 UTC 时间。填写 `max_rpo_ms`、`max_rto_ms`，以及准备好的两份业务样本。
+
+- `file_sample` 是快照内的可见文件相对路径，限 1 MiB。`file_sha256` 是恢复前留存的样本摘要。
+- `database_sample` 包含 `table`、`key_column`、整数 `key`、文本 `column` 和 `sha256`。连接器从恢复后的数据库中按键读取一条业务记录，按 UTF-8 文本核对摘要。PostgreSQL 读取 `public` 中的表。回执只记录摘要。
+
+```sh
+site-delivery site-recovery-drill-plan -site-recovery-profile "$drill" -id "$operation" > restore-plan.json
+site-delivery site-recovery-drill-report -site-recovery-profile "$drill" -id "$operation" -manifest-sha256 "$approved_plan_sha"
+```
+
+先在控制台「应用交付」导入 `restore-plan.json`。独立审批人在同一张恢复单上核对恢复点摘要、故障时间、目标和两项阈值。连接器先从快照恢复并校验暂存的站点文件，在有效租约和审批下恢复数据库，再核对业务记录。文件目录和 `recovery-report.json` 同时发布到批准的目标路径。第二条命令复查当前样本和数据库恢复回执，并返回同一证据。
+
+RPO 从联合停写窗口起点算到故障观测时间，RTO 从故障观测时间算到两份业务样本读回完成，均向上取整为毫秒。回执记录实测值与阈值。任一指标超限时验收判定未通过，控制台显示「已恢复，未达到恢复目标」，已恢复的数据和报告可继续核对。此处测量止于隔离目标的数据读回。生产流量切换与外部业务探针有各自的现场验收。若数据库已恢复但文件目录未发布，操作会保留待核对状态，接管者仅做只读核验。
+
 登记返回恢复点摘要。源配置目录迁走后，仍可用摘要复核两份制品并取回已登记的应用配置。使用 `website-restore` 恢复到新目录，并沿用对应的数据库审批恢复流程恢复到隔离空库。联合清单核对了制品属于声明的窗口，实际停写和业务读回由站点验收。活跃恢复点引用的制品受仓库保留策略保护。退役会归档清单并解除此保护，制品回收继续走原有的保留预览和执行流程。
 
 ## Redis 和 Valkey 的 RDB 快照

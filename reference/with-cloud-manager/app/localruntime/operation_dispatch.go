@@ -74,17 +74,21 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		if (current.Plan.Kind == workspaceMoveKind || current.Plan.Kind == workspaceArchiveKind || current.Plan.Kind == podmanResourceKind) && receipt.Status == operationSucceeded && (lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}
+		if current.Plan.Kind == SiteRecoveryDrillKind && (receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed) &&
+			(lease == "" || current.WriteAuthorizedAt == nil) {
+			return ErrConflict
+		}
 		if current.Receipt != nil && *current.Receipt == receipt {
 			result = current
 			return nil
 		}
-		observedRollback := receipt.Status == operationRejected && current.Plan.rollbackObserved(receipt.State) &&
+		observedRejection := receipt.Status == operationRejected && current.Plan.rejectionObserved(receipt.State) &&
 			current.Status == operationUncertain && lease != ""
 		if current.Status != operationClaimed &&
-			(current.Status != operationUncertain || receipt.Status != operationSucceeded && !observedRollback) {
+			(current.Status != operationUncertain || receipt.Status != operationSucceeded && !observedRejection) {
 			return ErrConflict
 		}
-		if receipt.Status == operationRejected && !observedRollback {
+		if receipt.Status == operationRejected && !observedRejection {
 			var active bool
 			if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()<$1`, current.ClaimUntil).Scan(&active); err != nil {
 				return err

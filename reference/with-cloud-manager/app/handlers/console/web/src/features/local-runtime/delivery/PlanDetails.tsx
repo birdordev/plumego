@@ -1,6 +1,6 @@
 import { DetailFields, type DetailField } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
-import { readArchiveManifest, type LocalPlan } from './api'
+import { readArchiveManifest, readRecoverySummary, type LocalPlan } from './api'
 import { operationActions, operationKinds } from './labels'
 
 const interruption = () => translate('delivery.impact_interrupt')
@@ -27,6 +27,12 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   const files = plan.manifest && readArchiveManifest(plan.manifest)
   if (files) fields.push([translate('workspace_files.archive_sources'), <ul>{files.map((file) =>
     <li key={file.path}><bdi>{file.path}</bdi> <code>{file.sha256}</code></li>)}</ul>])
+  const recovery = plan.kind === 'site-recovery-drill' && plan.manifest && readRecoverySummary(plan.manifest)
+  if (recovery) fields.push(
+    [translate('delivery.recovery_point'), <><bdi>{recovery.point_id}</bdi> <code>{recovery.point_sha256}</code></>],
+    [translate('delivery.recovery_failure_time'), <time dateTime={recovery.failure_at}>{recovery.failure_at}</time>],
+    [translate('delivery.recovery_objectives'), translate('delivery.recovery_objective_values', recovery.max_rpo_ms, recovery.max_rto_ms)],
+  )
   if (plan.resource) fields.push([plan.source ? translate('workspace_files.copy_target') : translate('delivery.plan_resource'), plan.resource])
   if (plan.generation) fields.push([translate('workspace_files.generation'), <code>{plan.generation}</code>])
   if (plan.kind === 'workspace-blob-upload') fields.push([translate('workspace_files.size'), plan.size ?? 0])

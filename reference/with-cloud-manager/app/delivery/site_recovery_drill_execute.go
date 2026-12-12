@@ -1,0 +1,164 @@
+package delivery
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+const recoveryDrillReportFile = "recovery-report.json"
+
+type SiteRecoveryDrillReport struct {
+	Format           int       `json:"format_version"`
+	OperationID      string    `json:"operation_id"`
+	PlanSHA256       string    `json:"plan_sha256"`
+	PointID          string    `json:"point_id"`
+	PointSHA256      string    `json:"point_sha256"`
+	Target           string    `json:"target"`
+	TargetVersion    string    `json:"target_version"`
+	DatabaseSHA256   string    `json:"database_restore_sha256"`
+	FileSampleSHA256 string    `json:"file_sample_sha256"`
+	RowSampleSHA256  string    `json:"row_sample_sha256"`
+	RecoveryPointAt  time.Time `json:"recovery_point_at"`
+	FailureAt        time.Time `json:"failure_at"`
+	ReadBackAt       time.Time `json:"read_back_at"`
+	ObservedRPOMS    int64     `json:"observed_rpo_ms"`
+	ObservedRTOMS    int64     `json:"observed_rto_ms"`
+	MaxRPOMS         int64     `json:"max_rpo_ms"`
+	MaxRTOMS         int64     `json:"max_rto_ms"`
+	ObjectivesMet    bool      `json:"objectives_met"`
+}
+
+func ExecuteSiteRecoveryDrill(ctx context.Context, profile, operation string, approved SiteRecoveryDrillPlan, execute bool,
+	authorize func(context.Context) error) (SiteRecoveryDrillReport, bool, error) {
+	if !identifier(operation) {
+		return SiteRecoveryDrillReport{}, false, errRecoveryDrill
+	}
+	drill, err := loadSiteRecoveryDrill(ctx, profile, false)
+	if err != nil || drill.plan() != approved {
+		return SiteRecoveryDrillReport{}, false, errRecoveryDrill
+	}
+	if _, err := os.Lstat(drill.profile.Destination); !errors.Is(err, os.ErrNotExist) {
+		report, err := drill.review(ctx, operation)
+		return report, false, err
+	}
+	if !execute || authorize == nil {
+		return SiteRecoveryDrillReport{}, false, errRecoveryDrill
+	}
+	return drill.restore(ctx, operation, authorize)
+}
+
+func VerifySiteRecoveryDrill(ctx context.Context, profile, operation, fingerprint string) (SiteRecoveryDrillReport, error) {
+	if !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) {
+		return SiteRecoveryDrillReport{}, errRecoveryDrill
+	}
+	drill, err := loadSiteRecoveryDrill(ctx, profile, false)
+	if err != nil || drill.approval.SHA256 != fingerprint {
+		return SiteRecoveryDrillReport{}, errRecoveryDrill
+	}
+	return drill.review(ctx, operation)
+}
+
+func (d siteRecoveryDrill) restore(ctx context.Context, operation string, authorize func(context.Context) error) (SiteRecoveryDrillReport, bool, error) {
+	p := d.profile
+	stage, err := os.MkdirTemp(filepath.Dir(p.Destination), ".site-recovery-")
+	if err != nil {
+		return SiteRecoveryDrillReport{}, false, err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	website := filepath.Join(stage, "website")
+	if err := restoreFileSnapshot(ctx, p.Repository, d.point.Files.Manifest.ID, website, validSitePath,
+		func(meta SnapshotManifest) bool { return meta == d.point.Files.Manifest }, nil); err != nil {
+		return SiteRecoveryDrillReport{}, false, err
+	}
+	if d.fileReadback(ctx, website) == "" {
+		return SiteRecoveryDrillReport{}, false, errRecoveryDrill
+	}
+	guard := func(call context.Context) error {
+		if !d.targetCurrent(call) {
+			return errRecoveryDrill
+		}
+		if _, err := loadDrillRecoveryPoint(call, p, false); err != nil {
+			return err
+		}
+		return authorize(call)
+	}
+	restore := RestorePostgresStream
+	if d.point.Database.Manifest.Engine == "mysql" {
+		restore = RestoreMySQL
+	}
+	ready, dispatched := restore(ctx, p.DatabaseProfile, d.database, true, guard)
+	if !ready || d.databaseReadback(ctx) == "" || !d.targetCurrent(ctx) {
+		return SiteRecoveryDrillReport{}, dispatched, errRecoveryDrill
+	}
+	report, err := d.report(operation, time.Now().UTC())
+	if err != nil {
+		return SiteRecoveryDrillReport{}, dispatched, err
+	}
+	data, err := json.Marshal(report)
+	if err != nil {
+		return SiteRecoveryDrillReport{}, dispatched, err
+	}
+	root, err := os.OpenRoot(stage)
+	if err != nil {
+		return SiteRecoveryDrillReport{}, dispatched, err
+	}
+	if err := errors.Join(publishSiteContent(root, recoveryDrillReportFile, data), root.Close()); err != nil {
+		return SiteRecoveryDrillReport{}, dispatched, err
+	}
+	if err := guard(ctx); err != nil {
+		return SiteRecoveryDrillReport{}, dispatched, err
+	}
+	if err := publishSnapshotDirectory(stage, p.Destination); err != nil {
+		return SiteRecoveryDrillReport{}, true, err
+	}
+	return report, true, nil
+}
+
+func (d siteRecoveryDrill) targetCurrent(ctx context.Context) bool {
+	id, err := d.db.container(ctx)
+	return err == nil && id == d.id && d.db.recoveryDatabaseOnly(ctx, id) &&
+		d.db.isolatedRecoveryNetwork(ctx, id) && ctx.Err() == nil
+}
+
+func (d siteRecoveryDrill) review(ctx context.Context, operation string) (SiteRecoveryDrillReport, error) {
+	p := d.profile
+	var receipt SiteRecoveryDrillReport
+	if !canonicalPrivateRecoveryDir(p.Destination) ||
+		DecodeFile(filepath.Join(p.Destination, recoveryDrillReportFile), &receipt) != nil {
+		return receipt, errRecoveryDrill
+	}
+	confirmed, err := d.report(operation, receipt.ReadBackAt.UTC())
+	if err != nil || confirmed != receipt ||
+		!canonicalPrivateRecoveryDir(filepath.Join(p.Destination, "website")) ||
+		d.fileReadback(ctx, filepath.Join(p.Destination, "website")) == "" ||
+		!d.databaseRestored(ctx) || d.databaseReadback(ctx) == "" || !d.targetCurrent(ctx) {
+		return SiteRecoveryDrillReport{}, errRecoveryDrill
+	}
+	return receipt, nil
+}
+
+func (d siteRecoveryDrill) report(operation string, readBack time.Time) (SiteRecoveryDrillReport, error) {
+	p := d.profile
+	if !readBack.After(p.FailureAt) || readBack.After(time.Now()) {
+		return SiteRecoveryDrillReport{}, errRecoveryDrill
+	}
+	rpo := recoveryMillis(p.FailureAt.Sub(d.point.WindowStart))
+	rto := recoveryMillis(readBack.Sub(p.FailureAt))
+	return SiteRecoveryDrillReport{Format: 1, OperationID: operation, PlanSHA256: d.approval.SHA256, PointID: p.PointID, PointSHA256: p.PointSHA256,
+		Target: p.Name, TargetVersion: p.Version, DatabaseSHA256: d.database.SHA256, FileSampleSHA256: p.FileSHA256, RowSampleSHA256: p.DatabaseSample.SHA256,
+		RecoveryPointAt: d.point.WindowStart.UTC(), FailureAt: p.FailureAt, ReadBackAt: readBack,
+		ObservedRPOMS: rpo, ObservedRTOMS: rto, MaxRPOMS: *p.MaxRPOMillis, MaxRTOMS: p.MaxRTOMillis,
+		ObjectivesMet: rpo <= *p.MaxRPOMillis && rto <= p.MaxRTOMillis}, nil
+}
+
+func recoveryMillis(value time.Duration) int64 {
+	millis := value.Milliseconds()
+	if value%time.Millisecond != 0 {
+		millis++
+	}
+	return millis
+}

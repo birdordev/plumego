@@ -78,6 +78,11 @@ func (db siteDatabase) container(ctx context.Context) (string, error) {
 	return db.containerWithStore(ctx, "-database", "/var/lib/postgresql/data")
 }
 
+func (db siteDatabase) recoveryDatabaseOnly(ctx context.Context, id string) bool {
+	running, err := db.docker(ctx, "ps", "--no-trunc", "--filter", "label=com.docker.compose.project="+db.profile.Name, "--format", "{{.ID}}").Output()
+	return err == nil && strings.TrimSpace(string(running)) == id
+}
+
 func (db siteDatabase) containerWithStore(ctx context.Context, suffix, destination string) (string, error) {
 	engine, err := db.docker(ctx, "info", "--format", "{{.ID}}").Output()
 	if err != nil || strings.TrimSpace(string(engine)) != db.bundle.Target.EngineID {

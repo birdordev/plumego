@@ -77,5 +77,11 @@
   "delivery.project_release_reverted": "Release failed and the previous version was restored",
   "delivery.gateway_adopt": "Adopt site routes",
   "delivery.gateway_retire": "Retire site routes",
-  "delivery.gateway_retired": "Site routes retired"
+  "delivery.gateway_retired": "Site routes retired",
+  "delivery.site_recovery_drill": "Joint site recovery",
+  "delivery.recovery_point": "Recovery point",
+  "delivery.recovery_failure_time": "Observed failure time",
+  "delivery.recovery_objectives": "Recovery objectives",
+  "delivery.recovery_objective_values": "RPO ≤ {{0}} ms, RTO ≤ {{1}} ms",
+  "delivery.recovery_objectives_missed": "Restored, recovery objectives missed"
 }
