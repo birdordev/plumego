@@ -120,15 +120,7 @@ func run(ctx context.Context, args []string) error {
 			report, err := station.Progress(ctx, cloud)
 			return errors.Join(out.Encode(report), err)
 		case "drill-capture":
-			var cloud fleet.Cloud
-			if *connectorID != "" {
-				cloud, err = configuredCloud(plan)
-				if err != nil {
-					return err
-				}
-			}
-			report, err := station.CaptureDrill(ctx, cloud, *connectorID)
-			return errors.Join(out.Encode(report), err)
+			return drills.capture(ctx, station, *connectorID, out)
 		case "publish":
 			if *approval != hash {
 				return errors.New("approved plan digest mismatch")

@@ -132,11 +132,36 @@ k3s-fleet restore -plan fleet.json -backup-dir /protected/backups/site-20261210 
 
 `progress -plan FILE -known-hosts FILE` 只读聚合每台机器的 PXE 操作、开机、安装回执和入群状态。操作中心仍负责独立审批。重试时从已提交记录前进；更换目标后必须更新清单和审批摘要。
 
-现场分别在注入前、故障时及恢复后执行 `drill-capture -plan FILE -known-hosts FILE`，将三份输出保存到证据目录。执行 `drill-check -plan FILE -scenario server-loss -nodes NODE -baseline BEFORE.json -failure DURING.json -recovered AFTER.json -max-recovery 5m -max-api-read-ms 3000 -require-20` 生成验收结论。还支持 `agent-loss` 和 `connector-loss`，后者省略 `-nodes`。工具检查同一集群、同一批准清单、节点 UID、其他节点健康、固定 API 可用及指定的故障和恢复。报告里的耗时基于离散观测点。负载均衡后端切换、告警送达、控制台 P95、PDB 和 BMC 回执丢失分别归档原始验证材料。
+现场分别在注入前、故障时及恢复后执行 `drill-capture -plan FILE -known-hosts FILE`，将三份输出保存到证据目录。执行 `drill-check -plan FILE -scenario server-loss -nodes NODE -baseline BEFORE.json -failure DURING.json -recovered AFTER.json -max-recovery 5m -max-api-read-ms 3000 -require-20` 生成验收结论。还支持 `agent-loss`、`api-failover` 和 `connector-loss`，连接器演练省略 `-nodes`。工具检查同一集群、同一批准清单、节点 UID、其他节点健康、固定 API 可用及指定的故障和恢复。报告里的耗时基于离散观测点。告警送达、控制台 P95、PDB 和 BMC 回执丢失分别归档原始验证材料。
 
 连接器断联演练的三次采证均指定同一个 `-fleet-connector ID`，在发布快照的同一站点执行器采证，使用具有项目只读权限的中央 API 身份。站点与中央数据库的时间校验允许最多 30 秒时钟偏差。先发布绑定当前计划摘要的机房快照并采集在线基线，再暂停机房连接器上报。等待中央 API 将其标为离线，采证结束后再恢复上报，最后采集重连结果。断联期间保持站点执行器到 k3s 与中央 API 的读取路径可用。
 
 校验会核对原快照在离线时的入库时间和完整内容摘要，以及重连后快照的计划与 20 台机器身份。恢复快照必须在离线采证结束后重新采集并入库。仅恢复心跳或重放旧采样都会失败。报告保存离线保留和恢复快照的摘要，恢复耗时从离线采证开始计到恢复采证读取完成。旧版只含连接器状态的证据需重新采集。
+
+#### 固定 API 入口切换
+
+使用 [专用探针 RBAC](../../deploy/k3s-fleet/api-probe-rbac.yaml)，为短期服务账户令牌授权读取 `kube-system`。在各 Server 的现有审计策略前部添加以下规则，保留 `ResponseComplete` 阶段。三台 Server 应采用相同审计策略、时钟同步和阻塞式 JSON 审计日志，日志路径为 `/var/lib/rancher/k3s/server/logs/audit.log`。采证通过现有主机指纹固定的 SSH 通道读取每台健康 Server 最近 1 MiB 的日志，只提取匹配请求的记录。 [K3s 审计配置](https://docs.k3s.io/security/hardening-guide) · [Kubernetes 审计策略](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/)
+
+```yaml
+- level: Metadata
+  users: ["system:serviceaccount:kube-system:cloud-manager-api-probe"]
+  verbs: ["get"]
+  resources:
+    - group: ""
+      resources: ["namespaces"]
+```
+
+三次 `drill-capture` 都传 `-api-probe-ca /secure/server-ca.crt -api-probe-token /secure/api-probe-token`。把集群 CA 和短期令牌分别保存在仅文件所有者可访问的普通文件中。探针通过计划中的固定 HTTPS 入口读取命名空间 UID，从响应取得审计 ID，并在健康 Server 的本地日志核对成功事件。先采基线，确认 `api_probe.backend` 是拟停用的 Server，再按现场演练流程停用该 Server、采集故障时证据，最后恢复并采集第三份证据。
+
+```sh
+k3s-fleet drill-check -plan fleet.json -scenario api-failover -nodes SERVER \
+  -baseline before.json -failure during.json -recovered after.json \
+  -max-recovery 5m -max-api-read-ms 3000 -require-20
+```
+
+报告列出三个阶段实际处理请求的 Server，以及通过固定入口直接读取的最大延迟。故障阶段必须观察到原 Server 失去就绪状态，且审计记录显示由其他健康 Server 响应。第三次请求可由任一已批准且健康的 Server 处理。三次请求各用不同审计 ID，恢复耗时从故障采证开始计到恢复请求完成。该结果证明采样时固定入口切换成功。持续可用性与业务请求的中断时长另由现场连续探针记录。
+
+隔离环境使用三台 K3s v1.34.11 Server 和一个 TCP 转发入口实测。首台 Server 停用后，另一台接管探针请求。重启原 Server 并确认原 Node UID 后完成恢复采样，验收通过。三次直接读取的最大延迟为 8 毫秒，故障采证开始至恢复请求完成为 9.329 秒。机房入口的时延与可用性以现场记录为准。
 
 `restore-plan` 与 `restore` 可同时指定 `-probe-namespace`、`-probe-name`、`-probe-key`、`-probe-sha256`。恢复后只读指定 ConfigMap 文本值并核对摘要。结果返回校验状态，应用数据原文留在隔离恢复环境。这项检查与业务 PVC 和数据库的独立数据恢复相配合。
 
@@ -167,4 +192,4 @@ k3s-fleet restore -plan fleet.json -backup-dir /protected/backups/site-20261210 
 | 13. 凭据执行 | 独立安装器、SSH 主体、镜像及节点运维身份 | 演练轮换、撤权、重启和发出请求后的只读对账 |
 | 14. 恢复 | 定时 `backup`、隔离 `restore` 和摘要读回 | 单独验证生产 PVC、数据库与业务 RPO／RTO |
 | 15. 实机分批验收 | 1 台、3 Server + 2 Agent、20 台分批运行 `progress` 和 `accept` | 记录每批实测时长、失败位置及回退结果 |
-| 16. 故障联验 | `drill-capture`、`drill-check -require-20` | 补齐负载均衡后端切换、BMC 回执丢失、PDB、告警送达及控制台 P95 的实际采样 |
+| 16. 故障联验 | `drill-capture`、`drill-check -require-20` | 保存固定入口切换的审计采样及 BMC 回执丢失、PDB、告警送达、控制台 P95 的现场证据 |

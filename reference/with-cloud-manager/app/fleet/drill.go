@@ -15,6 +15,7 @@ type DrillSample struct {
 	Observation FleetObservation        `json:"observation"`
 	Connector   *localruntime.Connector `json:"connector,omitempty"`
 	Snapshot    *DrillConnectorSnapshot `json:"connector_snapshot,omitempty"`
+	APIProbe    *DrillAPIProbe          `json:"api_probe,omitempty"`
 }
 
 type DrillReport struct {
@@ -24,6 +25,9 @@ type DrillReport struct {
 	ClusterUID           string `json:"cluster_uid"`
 	RetainedSHA          string `json:"retained_snapshot_sha256,omitempty"`
 	RecoveredSHA         string `json:"recovered_snapshot_sha256,omitempty"`
+	BaselineBackend      string `json:"baseline_backend,omitempty"`
+	FailureBackend       string `json:"failure_backend,omitempty"`
+	RecoveredBackend     string `json:"recovered_backend,omitempty"`
 	ObservedRecoveryMS   int64  `json:"observed_recovery_ms"`
 	MaxObservedAPIReadMS int64  `json:"max_observed_api_read_ms"`
 	Passed               bool   `json:"passed"`
@@ -90,7 +94,7 @@ func CheckDrill(p Plan, scenario, target string, maxRecovery time.Duration, maxA
 		}
 	}
 	switch scenario {
-	case "server-loss", "agent-loss":
+	case "server-loss", "agent-loss", "api-failover":
 		current, exists := issueState[target]
 		want := "server"
 		if scenario == "agent-loss" {
@@ -100,6 +104,11 @@ func CheckDrill(p Plan, scenario, target string, maxRecovery time.Duration, maxA
 			(current.UID != "" && current.UID != beforeState[target].UID) ||
 			(want == "server" && current.EtcdReady != nil && *current.EtcdReady) {
 			return out, errors.New("requested node loss was not witnessed")
+		}
+		if scenario == "api-failover" {
+			if err := out.checkAPIBackends(p, target, baseline, during, after); err != nil {
+				return out, err
+			}
 		}
 	case "connector-loss":
 		if target != "" {

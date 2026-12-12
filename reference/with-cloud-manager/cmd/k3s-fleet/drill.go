@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -12,25 +13,53 @@ import (
 )
 
 type drillFlags struct {
-	scenario  *string
-	baseline  *string
-	failure   *string
-	recovered *string
-	recovery  *time.Duration
-	apiReadMS *int64
-	require20 *bool
+	apiProbeCA    *string
+	apiProbeToken *string
+	scenario      *string
+	baseline      *string
+	failure       *string
+	recovered     *string
+	recovery      *time.Duration
+	apiReadMS     *int64
+	require20     *bool
 }
 
 func addDrillFlags(flags *flag.FlagSet) drillFlags {
 	return drillFlags{
-		scenario:  flags.String("scenario", "", "server-loss, agent-loss or connector-loss"),
-		baseline:  flags.String("baseline", "", "drill baseline capture"),
-		failure:   flags.String("failure", "", "capture during the failure"),
-		recovered: flags.String("recovered", "", "capture after recovery"),
-		recovery:  flags.Duration("max-recovery", 0, "approved maximum observed recovery duration"),
-		apiReadMS: flags.Int64("max-api-read-ms", 0, "approved maximum sampled API read latency"),
-		require20: flags.Bool("require-20", false, "require a 20-node production fleet"),
+		apiProbeCA:    flags.String("api-probe-ca", "", "owner-only cluster CA file for a fixed API probe"),
+		apiProbeToken: flags.String("api-probe-token", "", "owner-only read-only Kubernetes token file for a fixed API probe"),
+		scenario:      flags.String("scenario", "", "server-loss, agent-loss, connector-loss or api-failover"),
+		baseline:      flags.String("baseline", "", "drill baseline capture"),
+		failure:       flags.String("failure", "", "capture during the failure"),
+		recovered:     flags.String("recovered", "", "capture after recovery"),
+		recovery:      flags.Duration("max-recovery", 0, "approved maximum observed recovery duration"),
+		apiReadMS:     flags.Int64("max-api-read-ms", 0, "approved maximum sampled API read latency"),
+		require20:     flags.Bool("require-20", false, "require a 20-node production fleet"),
 	}
+}
+
+func (opts drillFlags) capture(ctx context.Context, station fleet.Station, connectorID string, out *json.Encoder) error {
+	probeRequested := *opts.apiProbeCA != "" || *opts.apiProbeToken != ""
+	if probeRequested && (*opts.apiProbeCA == "" || *opts.apiProbeToken == "") {
+		return errors.New("API probe requires both -api-probe-ca and -api-probe-token")
+	}
+	var cloud fleet.Cloud
+	if connectorID != "" {
+		var err error
+		cloud, err = configuredCloud(station.Plan)
+		if err != nil {
+			return err
+		}
+	}
+	sample, err := station.CaptureDrill(ctx, cloud, connectorID)
+	if err == nil && probeRequested {
+		var probe fleet.DrillAPIProbe
+		probe, err = station.CaptureAPIProbe(ctx, sample, *opts.apiProbeCA, *opts.apiProbeToken)
+		if err == nil {
+			sample.APIProbe = &probe
+		}
+	}
+	return errors.Join(out.Encode(sample), err)
 }
 
 func (opts drillFlags) check(plan fleet.Plan, target string, out *json.Encoder) error {
