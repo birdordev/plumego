@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import type { WorkspaceSource } from './api'
-import { readUploadCheckpoint, workspaceUploadStorageKey, writeUploadCheckpoint, type UploadCheckpoint } from './workspace-upload-checkpoint'
+import { openUploadCheckpoint, type UploadCheckpoint, type UploadCheckpointStore } from './workspace-upload-checkpoint'
 import { discardWorkspaceUpload, getWorkspaceUpload, prepareWorkspaceUpload, sendWorkspaceUpload,
   submitWorkspaceUpload, type UploadDraft } from './workspace-uploads'
 
@@ -19,14 +19,18 @@ export function WorkspaceUpload({ target, site, directory, close }: {
   const [receipt, setReceipt] = useState('')
   const draft = useRef<UploadDraft>(null)
   const active = useRef<AbortController>(null)
-  const storage = useRef<string>(undefined)
+  const cache = useRef<UploadCheckpointStore>(undefined)
   useEffect(() => {
     const job = new AbortController()
     async function restore() {
-      const key = await workspaceUploadStorageKey(target, site)
+      const store = await openUploadCheckpoint(target, site, job.signal).catch(() => undefined)
+      if (job.signal.aborted) {
+        store?.close()
+        return
+      }
+      cache.current = store
+      const saved = await store?.load().catch(() => { stopCaching(); return undefined })
       job.signal.throwIfAborted()
-      storage.current = key
-      const saved = readUploadCheckpoint(key)
       if (!saved) return
       setCheckpoint(saved)
       try {
@@ -37,7 +41,9 @@ export function WorkspaceUpload({ target, site, directory, close }: {
         if (state.submitted) {
           setReceipt(state.id)
           setCheckpoint(undefined)
-          writeUploadCheckpoint(key)
+          await store?.exclusive(job.signal, async () => {
+            if ((await store.load())?.manifest.id === saved.manifest.id) await persist()
+          })
         }
       } catch (error) {
         if (!(error instanceof ConsoleRequestError && error.status === 404)) throw error
@@ -48,17 +54,45 @@ export function WorkspaceUpload({ target, site, directory, close }: {
     }).finally(() => {
       if (!job.signal.aborted) setLoading(false)
     })
-    return () => { job.abort(); active.current?.abort() }
+    return () => { job.abort(); active.current?.abort(); stopCaching() }
   }, [target, site])
 
-  async function run(action: NonNullable<typeof pending>, task: (signal: AbortSignal) => Promise<void>) {
+  function stopCaching() {
+    cache.current?.close()
+    cache.current = undefined
+  }
+
+  async function persist(value?: UploadCheckpoint) {
+    if (cache.current && !await cache.current.write(value).catch(() => false)) stopCaching()
+  }
+
+  async function run(action: NonNullable<typeof pending>, task: (current: UploadCheckpoint | undefined, signal: AbortSignal) => Promise<void>) {
     if (active.current) return
     const job = new AbortController()
     active.current = job
     setPending(action)
     setProblem('')
     try {
-      await task(job.signal)
+      const store = cache.current
+      const execute = async () => {
+        let current = checkpoint
+        if (store) {
+          try { current = await store.load() } catch { stopCaching() }
+          job.signal.throwIfAborted()
+          if (checkpoint?.manifest.id !== current?.manifest.id) {
+            draft.current = null
+            setCheckpoint(current)
+            setTransferred(false)
+            setOffset(0)
+            if (action !== 'transfer' || checkpoint && !current) {
+              throw new Error(translate('workspace_files.upload_draft_changed'))
+            }
+          }
+        }
+        await task(current, job.signal)
+      }
+      if (store) await store.exclusive(job.signal, execute)
+      else await execute()
     } catch (reason) {
       if (!job.signal.aborted) setProblem(requestErrorMessage(reason))
     } finally {
@@ -67,36 +101,36 @@ export function WorkspaceUpload({ target, site, directory, close }: {
     }
   }
 
-  async function transfer(signal: AbortSignal) {
+  async function transfer(current: UploadCheckpoint | undefined, signal: AbortSignal) {
     if (!file) return
-    const previous = checkpoint?.manifest
+    const previous = current?.manifest
     const folder = previous ? previous.path.split('/').slice(0, -1).join('/') || '.' : directory
     const upload = draft.current ?? await prepareWorkspaceUpload(target, site, folder, file, previous)
     signal.throwIfAborted()
     draft.current = upload
-    const next = checkpoint ?? { manifest: upload.manifest, expiresAt: Date.now() + 60 * 60 * 1000 }
+    const next = current ?? { manifest: upload.manifest, expiresAt: Date.now() + 60 * 60 * 1000 }
     setCheckpoint(next)
-    writeUploadCheckpoint(storage.current, next)
-    await sendWorkspaceUpload(upload, (offset, expiresAt) => {
+    await persist(next)
+    await sendWorkspaceUpload(upload, async (offset, expiresAt) => {
       setOffset(offset)
-      writeUploadCheckpoint(storage.current, { manifest: upload.manifest, expiresAt })
+      await persist({ manifest: upload.manifest, expiresAt })
     }, signal)
     setTransferred(true)
   }
 
-  async function submit() {
-    if (!checkpoint) return
-    setReceipt(await submitWorkspaceUpload(target, checkpoint.manifest.id))
-    writeUploadCheckpoint(storage.current)
+  async function submit(current: UploadCheckpoint | undefined, signal: AbortSignal) {
+    if (!current) return
+    setReceipt(await submitWorkspaceUpload(target, current.manifest.id, signal))
+    await persist()
     setCheckpoint(undefined)
     draft.current = null
     selectFile(undefined)
   }
 
-  async function discard() {
-    if (!checkpoint) return
-    await discardWorkspaceUpload(target, checkpoint.manifest.id)
-    writeUploadCheckpoint(storage.current)
+  async function discard(current: UploadCheckpoint | undefined, signal: AbortSignal) {
+    if (!current) return
+    await discardWorkspaceUpload(target, current.manifest.id, signal)
+    await persist()
     draft.current = null
     setCheckpoint(undefined)
     selectFile(undefined)

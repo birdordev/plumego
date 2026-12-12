@@ -85,6 +85,7 @@
   "workspace_files.upload_choose": "選擇檔案",
   "workspace_files.upload_choose_resume": "重新選擇原始檔案",
   "workspace_files.upload_resume_mismatch": "請選擇名稱與內容皆相同的原始檔案。",
+  "workspace_files.upload_draft_changed": "上傳草稿已變更或過期。請確認目前的草稿後繼續。",
   "workspace_files.upload_discard": "撤銷上傳草稿",
   "workspace_files.upload_progress": "加密上傳進度",
   "workspace_files.upload_submitted": "上傳申請 {{0}} 已送出。可在「應用交付」追蹤。",

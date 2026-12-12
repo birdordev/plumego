@@ -85,6 +85,7 @@
   "workspace_files.upload_choose": "Choose file",
   "workspace_files.upload_choose_resume": "Choose the original file again",
   "workspace_files.upload_resume_mismatch": "Select the original file with the same name and contents.",
+  "workspace_files.upload_draft_changed": "This upload draft has changed or expired. Review the current draft before continuing.",
   "workspace_files.upload_discard": "Discard upload draft",
   "workspace_files.upload_progress": "Encrypted upload progress",
   "workspace_files.upload_submitted": "Upload request {{0}} submitted. Track it in Application delivery.",

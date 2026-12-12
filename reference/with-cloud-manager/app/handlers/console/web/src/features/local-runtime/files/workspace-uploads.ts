@@ -37,14 +37,15 @@ export async function prepareWorkspaceUpload(target: string, site: WorkspaceSour
   return { target, file, recipient, scope, manifest } satisfies UploadDraft
 }
 
-export async function sendWorkspaceUpload(draft: UploadDraft, progress: (offset: number, expiresAt: number) => void, signal: AbortSignal) {
+export async function sendWorkspaceUpload(draft: UploadDraft, progress: (offset: number, expiresAt: number) => Promise<void>, signal: AbortSignal) {
   const { manifest, target } = draft
   const route = target + '/uploads'
   let checkpoint = checkedState(manifest, await request(route, { method: 'POST', body: JSON.stringify(manifest), signal }, stateSchema))
   signal.throwIfAborted()
   const expiresAt = Date.parse(checkpoint.expires_at)
-  progress(checkpoint.next_offset, expiresAt)
+  await progress(checkpoint.next_offset, expiresAt)
   while (checkpoint.next_offset < manifest.size) {
+    signal.throwIfAborted()
     const offset = checkpoint.next_offset
     const end = Math.min(offset + workspaceRangeSize, manifest.size)
     if (draft.part?.offset !== offset) {
@@ -57,7 +58,7 @@ export async function sendWorkspaceUpload(draft: UploadDraft, progress: (offset:
     signal.throwIfAborted()
     if (checkpoint.id !== manifest.id || checkpoint.next_offset !== end) throw new Error(translate('workspace_files.invalid_result'))
     draft.part = undefined
-    progress(end, expiresAt)
+    await progress(end, expiresAt)
   }
 }
 
@@ -73,13 +74,13 @@ export async function getWorkspaceUpload(target: string, manifest: UploadManifes
   return checkedState(manifest, await request(target + '/uploads/' + manifest.id, { signal }, stateSchema))
 }
 
-export async function submitWorkspaceUpload(target: string, id: string) {
-  const result = await request(target + '/uploads/' + id + '/submit', { method: 'POST' }, operation)
+export async function submitWorkspaceUpload(target: string, id: string, signal: AbortSignal) {
+  const result = await request(target + '/uploads/' + id + '/submit', { method: 'POST', signal }, operation)
   if (result.id !== id) throw new Error(translate('workspace_files.invalid_result'))
   return id
 }
 
-export async function discardWorkspaceUpload(target: string, id: string) {
-  const result = await request(target + '/uploads/' + id, { method: 'DELETE' }, operation)
+export async function discardWorkspaceUpload(target: string, id: string, signal: AbortSignal) {
+  const result = await request(target + '/uploads/' + id, { method: 'DELETE', signal }, operation)
   if (result.id !== id) throw new Error(translate('workspace_files.invalid_result'))
 }
