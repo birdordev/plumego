@@ -655,6 +655,28 @@ site-delivery project-runtime-install-plan -project-runtime "$profile" -id "$ope
 
 在隔离的 Linux systemd 主机上，可通过 `CMP_TEST_PROJECT_RUNTIME_OLD` 和 `CMP_TEST_PROJECT_RUNTIME_NEW` 传入两版已安装的 Node.js 回执路径，再执行 `go test ./app/delivery -run '^TestLiveProjectReleaseWithInstalledRuntime$' -v`。测试会部署临时项目，通过真实 HTTP 响应核对旧版运行、升级和回滚。
 
+#### Java、PHP、Python 和 .NET 实机验收
+
+在隔离的 Linux systemd 主机准备四份通过发布来源校验的归档，使用仅 root 可读的 JSON 数组登记。每项填 `kind`、`version`、归档绝对路径 `archive`、`archive_sha256`、`binary`，有包装目录时填 `archive_prefix`。测试依据实际主机补全架构、主机身份和临时安装根目录。可用下表的 Linux arm64 制品复现。
+
+| 类型 | 已验收制品 | `binary` | `archive_prefix` |
+| --- | --- | --- | --- |
+| `java` | Microsoft OpenJDK 21.0.13.1-1，使用发布页的 SHA-256 | `bin/java` | `jdk-21.0.13.1+2` |
+| `php` | Ubuntu 24.04 的 `php8.3-cli` 8.3.6-0ubuntu0.24.04.14，经签名软件源安装后将 `/usr/bin/php8.3` 打包，目标机从同一软件源准备 PHP 配置和动态库 | `bin/php` | 省略 |
+| `python` | Astral CPython 3.13.18 的 `install_only_stripped` 归档，核对发布资产摘要 | `bin/python3.13` | `python` |
+| `dotnet` | Microsoft .NET SDK 10.0.405，核对发布元数据的 SHA-512 后计算安装计划使用的 SHA-256 | `dotnet` | 省略 |
+
+制品校验依据见 [Microsoft OpenJDK 发布页](https://learn.microsoft.com/en-us/java/openjdk/download)、[Ubuntu PHP 软件包](https://packages.ubuntu.com/noble/php8.3-cli)、[Astral Python 发布制品](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211) 和 [.NET 归档安装与校验](https://learn.microsoft.com/en-us/dotnet/core/install/linux-scripted-manual)。
+
+构建使用非特权账号和可写的独立工作目录，避免将 SDK 生成的状态写入已验收的运行时树。对 .NET 构建进程设置该账号独占的 `DOTNET_CLI_HOME`、`XDG_DATA_HOME` 和 `XDG_RUNTIME_DIR`。使用命名互斥锁的 .NET 服务可通过私有项目 `environment_file` 将 `XDG_RUNTIME_DIR` 指向服务账号拥有的 0700 状态目录，该目录应位于 `data_dir` 内或直接使用 `data_dir`。 [.NET Linux 命名互斥锁说明](https://github.com/dotnet/runtime/issues/135726)
+
+```sh
+CMP_TEST_PROJECT_RUNTIME_MATRIX=/absolute/private/runtime-matrix.json \
+  go test ./app/delivery -run '^TestLiveProjectRuntimeMatrix$' -timeout 3m -v
+```
+
+验收执行安装、重复执行回执核对、两个应用版本的发布和回滚。每次切换验证 HTTP 业务响应和 systemd 观测，最后复核安装树摘要。
+
 审批链路使用 `go test ./app/integration/api -run '^TestAcceptanceProjectRuntimeApprovalAndLostReceipt$' -v` 验收。准备独立 PostgreSQL 实例并设置 `CLOUD_MANAGER_TEST_DATABASE_URL`，在隔离 Linux 主机上设置 `CMP_TEST_RUNTIME_NODE_ARCHIVE`、`CMP_TEST_RUNTIME_NODE_VERSION` 和 `CMP_TEST_RUNTIME_NODE_SHA256`。测试启动真实站点连接器，覆盖回执丢失后的只读核验、发布前中断和未授权回执拒绝。
 
 ## 限定文件完整性检查

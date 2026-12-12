@@ -7,17 +7,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"net"
-	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 )
 
 type runtimeTarEntry struct {
@@ -162,109 +156,6 @@ func TestProjectRuntimeAuthorizationAndReadback(t *testing.T) {
 		func(context.Context) error { t.Error("readback tried to authorize publication"); return denied })
 	if err != nil || dispatched || observed != installed {
 		t.Fatalf("readback differs: %+v %t %v", observed, dispatched, err)
-	}
-}
-
-func TestLiveProjectReleaseWithInstalledRuntime(t *testing.T) {
-	old, newer := os.Getenv("CMP_TEST_PROJECT_RUNTIME_OLD"), os.Getenv("CMP_TEST_PROJECT_RUNTIME_NEW")
-	if old == "" || newer == "" {
-		t.Skip("requires two installed Node.js receipts and a disposable systemd host")
-	}
-	dir, err := os.MkdirTemp("/opt", "runtime-release-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := filepath.Base(dir)
-	unit := "plumego-site-" + name + ".service"
-	unitPath := filepath.Join(systemUnitDirectory, unit)
-	t.Cleanup(func() {
-		if _, err := os.Stat(unitPath); err == nil {
-			if err := exec.Command("/usr/bin/systemctl", "stop", "--", unit).Run(); err != nil {
-				t.Error(err)
-			}
-			if err := os.Remove(unitPath); err != nil {
-				t.Error(err)
-			}
-			if err := exec.Command("/usr/bin/systemctl", "daemon-reload").Run(); err != nil {
-				t.Error(err)
-			}
-		} else if !os.IsNotExist(err) {
-			t.Error(err)
-		}
-		if err := os.RemoveAll(dir); err != nil {
-			t.Error(err)
-		}
-	})
-	if err := os.Chmod(dir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	journal, data, work := filepath.Join(dir, "journal"), filepath.Join(dir, "data"), filepath.Join(dir, "work")
-	for _, location := range []string{journal, data} {
-		if err := os.Mkdir(location, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Mkdir(work, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(work, 0755); err != nil {
-		t.Fatal(err)
-	}
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	url := fmt.Sprintf("http://127.0.0.1:%d/readyz", port)
-	app := filepath.Join(work, "server.js")
-	body := []byte(fmt.Sprintf("require('node:http').createServer((_, res) => res.end(process.version)).listen(%d, '127.0.0.1')\n", port))
-	if err := os.WriteFile(app, body, 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(app, 0644); err != nil {
-		t.Fatal(err)
-	}
-	profiles := make(map[string]string, 2)
-	for _, receiptPath := range []string{old, newer} {
-		var receipt ProjectRuntimeInstallReceipt
-		if err := DecodeFile(receiptPath, &receipt); err != nil || receipt.Kind != "nodejs" || !versionPattern.MatchString(receipt.Version) {
-			t.Fatalf("invalid installed runtime receipt: %v", err)
-		}
-		projectPath := filepath.Join(dir, receipt.Version+"-project.json")
-		fixtureJSON(t, projectPath, NativeProject{Name: name, Version: receipt.Version, Kind: "nodejs", User: "daemon",
-			Artifact: app, ArtifactSHA: sum(body), Runtime: receipt.Binary, RuntimeSHA: receipt.RuntimeSHA256,
-			Work: work, Data: data, MemoryMiB: 128, CPUMilli: 250})
-		profile := filepath.Join(dir, receipt.Version+"-release.json")
-		fixtureJSON(t, profile, ProjectReleaseProfile{Name: name, Version: receipt.Version, HostSHA256: receipt.HostSHA256,
-			ProjectProfile: projectPath, Systemctl: "/usr/bin/systemctl", SystemdAnalyze: "/usr/bin/systemd-analyze", Journal: journal,
-			ReadinessURL: url})
-		profiles[receiptPath] = profile
-	}
-	client := &http.Client{Timeout: time.Second}
-	defer client.CloseIdleConnections()
-	for _, step := range []struct{ receipt, action string }{{old, "deploy"}, {newer, "deploy"}, {old, "rollback"}} {
-		profile := profiles[step.receipt]
-		plan, err := PlanProjectRelease(t.Context(), profile, step.action)
-		if err != nil {
-			t.Fatal(err)
-		}
-		state, written := ExecuteProjectRelease(t.Context(), profile, plan.Version+"-"+step.action, plan, true,
-			func(context.Context) error { return nil })
-		if !written || state != "running" {
-			t.Fatalf("%s %s: state=%q dispatched=%t", step.action, plan.Version, state, written)
-		}
-		response, err := client.Get(url)
-		if err != nil {
-			t.Fatal(err)
-		}
-		version, err := io.ReadAll(io.LimitReader(response.Body, 64))
-		if err := errors.Join(err, response.Body.Close()); err != nil || string(version) != "v"+plan.Version {
-			t.Fatalf("wrong runtime after %s: %q %v", step.action, version, err)
-		}
-		t.Logf("%s %s returned %s at the readiness endpoint", step.action, plan.Version, version)
 	}
 }
 
