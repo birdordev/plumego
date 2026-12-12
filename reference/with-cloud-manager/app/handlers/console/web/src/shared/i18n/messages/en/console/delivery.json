@@ -195,5 +195,14 @@
   "delivery.retirement_ineligible": "The site, recovery point or protection deadline changed. Refresh and try again.",
   "delivery.retirement_unavailable": "The connector could not verify the site or backups. Check its logs.",
   "delivery.retirement_expires": "This plan expires at {{0}}. Another authorized person must approve it.",
-  "delivery.retirement_reset": "Discard this preflight"
+  "delivery.retirement_reset": "Discard this preflight",
+  "delivery.lnmp_release": "Native LNMP release",
+  "delivery.lnmp_mode": "Activation mode",
+  "delivery.lnmp_install": "First activation",
+  "delivery.lnmp_restart": "Restart and switch",
+  "delivery.lnmp_reload": "Graceful Nginx reload",
+  "delivery.lnmp_host": "Target host digest",
+  "delivery.lnmp_previous": "Previous release",
+  "delivery.lnmp_previous_sha": "Previous artifact digest",
+  "delivery.lnmp_active": "Site active and readiness verified"
 }

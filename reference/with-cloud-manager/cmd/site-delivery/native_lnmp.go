@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"with-cloud-manager/app/delivery"
+	"with-cloud-manager/app/localruntime"
 )
 
 func nativeLNMPInstallCommand(ctx context.Context, action, packages, bootstrap, fingerprint string, out *json.Encoder) error {
@@ -43,4 +44,15 @@ func nativeLNMPReleaseCommand(ctx context.Context, action, profile, fingerprint 
 		return errors.Join(err, out.Encode(result))
 	}
 	return err
+}
+
+func nativeLNMPOperationPlan(ctx context.Context, profile, action, id string, out *json.Encoder) error {
+	if id == "" {
+		return errors.New("native LNMP operation ID is required")
+	}
+	plan, err := localruntime.PlanNativeLNMPRelease(ctx, profile, action)
+	if err != nil {
+		return err
+	}
+	return out.Encode(localruntime.OperationInput{ID: id, Plan: plan})
 }

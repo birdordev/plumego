@@ -1,0 +1,202 @@
+package localruntime
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"with-cloud-manager/app/delivery"
+)
+
+func TestLiveNativeLNMPReleaseApproval(t *testing.T) {
+	if os.Getenv("CMP_TEST_NATIVE_LNMP_APPROVAL") != "1" {
+		t.Skip("CMP_TEST_NATIVE_LNMP_APPROVAL requires a disposable root Linux systemd environment")
+	}
+	ctx := t.Context()
+	site := "approval-fixture"
+	root, err := os.MkdirTemp("", "lnmp-fixture-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(root); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := os.Chmod(root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	private := filepath.Join(root, "profiles")
+	config := filepath.Join(root, "config")
+	for _, dir := range []string{private, config} {
+		if err := os.Mkdir(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(private, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		units := []string{"plumego-lnmp-" + site + "-nginx.service", "plumego-lnmp-" + site + "-php.service", "plumego-lnmp-" + site + "-mysql.service"}
+		for _, unit := range units {
+			path := filepath.Join("/etc/systemd/system", unit)
+			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+				continue
+			} else if err != nil {
+				t.Error(err)
+				continue
+			}
+			if body, err := exec.Command("/usr/bin/systemctl", "stop", unit).CombinedOutput(); err != nil {
+				t.Errorf("fixture unit cleanup: %v %s", err, body)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Error(err)
+			}
+		}
+		if err := exec.Command("/usr/bin/systemctl", "daemon-reload").Run(); err != nil {
+			t.Error(err)
+		}
+	})
+	binary := func(path string) delivery.NativeLNMPBinary {
+		t.Helper()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash := sha256.Sum256(raw)
+		return delivery.NativeLNMPBinary{Path: path, SHA256: hex.EncodeToString(hash[:])}
+	}
+	appPassword, adminPassword := filepath.Join(root, "app-secret"), filepath.Join(private, "admin-secret")
+	if err := os.WriteFile(appPassword, []byte(rand.Text()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(adminPassword, []byte(rand.Text()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := exec.Command("/usr/bin/chown", "www-data:www-data", appPassword).CombinedOutput(); err != nil {
+		t.Fatalf("set fixture password owner: %v %s", err, body)
+	}
+	base := delivery.NativeLNMPProfile{
+		Name: site, SiteUser: "www-data", MySQLUser: "mysql", Config: config, MySQLData: filepath.Join(root, "database"),
+		Password: appPassword, Database: "fixture", DBUser: "fixture", WebPort: 18181, MySQLPort: 13316,
+		Nginx: binary("/usr/sbin/nginx"), PHP: binary("/usr/sbin/php-fpm8.3"), MySQL: binary("/usr/sbin/mysqld"), NginxReload: true,
+	}
+	bootstrapSite, bootstrap := filepath.Join(private, "bootstrap-site.json"), filepath.Join(private, "bootstrap.json")
+	retirementFixtureJSON(t, bootstrapSite, base)
+	retirementFixtureJSON(t, bootstrap, delivery.NativeLNMPDatabaseBootstrap{Site: bootstrapSite, Client: binary("/usr/bin/mysql"), AdminPassword: adminPassword})
+	if _, err := delivery.InitializeNativeLNMPDatabase(ctx, bootstrap); err != nil {
+		t.Fatal(err)
+	}
+	makeBundle := func(version, configDir string, healthy bool) delivery.NativeLNMPReleaseBundle {
+		t.Helper()
+		site := base
+		site.Version, site.Config = version, configDir
+		site.Content = filepath.Join(root, "public-"+version)
+		if err := os.Mkdir(site.Content, 0755); err != nil {
+			t.Fatal(err)
+		}
+		ready := "<?php http_response_code(503);"
+		if healthy {
+			ready = `<?php
+$db = new mysqli(getenv("DB_HOST"), getenv("DB_USER"), file_get_contents(getenv("DB_PASSWORD_FILE")), getenv("DB_NAME"), (int)getenv("DB_PORT"));
+$result = $db->query("SELECT 7 AS number");
+if ((int)$result->fetch_assoc()["number"] !== 7) { http_response_code(503); exit; }
+echo "ready";
+`
+		}
+		if err := os.WriteFile(filepath.Join(site.Content, "readyz.php"), []byte(ready), 0644); err != nil {
+			t.Fatal(err)
+		}
+		profile, bundle := filepath.Join(private, version+".json"), filepath.Join(private, "bundle-"+version)
+		retirementFixtureJSON(t, profile, site)
+		if _, err := delivery.PrepareNativeLNMP(ctx, profile, bundle); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(filepath.Join(bundle, "receipt.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest := sha256.Sum256(raw)
+		return delivery.NativeLNMPReleaseBundle{Profile: profile, Bundle: bundle, SHA256: hex.EncodeToString(digest[:])}
+	}
+
+	path := filepath.Join(private, "release.json")
+	cfg := collectorConfig{NativeLNMPReleases: []string{path}}
+	plan := func(bundle, current *delivery.NativeLNMPReleaseBundle, action string, reload bool) Operation {
+		t.Helper()
+		retirementFixtureJSON(t, path, delivery.NativeLNMPReleaseProfile{Candidate: *bundle, Current: current, ReloadNginx: reload})
+		plan, err := PlanNativeLNMPRelease(ctx, path, action)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Operation{OperationInput: OperationInput{ID: "fixture", Plan: plan}}
+	}
+	allow := func(context.Context) error { return nil }
+	check := func(op Operation, execute bool, gate operationGate, want string, writes bool, failure bool) {
+		t.Helper()
+		got, wrote, err := nativeLNMPReleaseOperation(ctx, cfg, op, execute, gate)
+		if got != want || wrote != writes || (err != nil) != failure {
+			t.Fatalf("native release %s execute=%t got (%q,%t,%v), want (%q,%t,error=%t)", op.Plan.Version, execute, got, wrote, err, want, writes, failure)
+		}
+	}
+	v1, v2, bad := makeBundle("v1", config, true), makeBundle("v2", config, true), makeBundle("bad", config, false)
+	first := plan(&v1, nil, "deploy", false)
+	check(first, true, func(context.Context) error { return errors.New("no approval") }, "", false, true)
+	check(first, true, allow, "active", true, false)
+	check(first, false, nil, "active", false, false)
+	stale := plan(&v2, &v1, "deploy", true)
+	if body, err := exec.Command("/usr/bin/systemctl", "restart", "plumego-lnmp-"+site+"-mysql.service").CombinedOutput(); err != nil {
+		t.Fatalf("restart test database: %v %s", err, body)
+	}
+	check(stale, true, allow, "", false, true)
+	upgrade := plan(&v2, &v1, "deploy", true)
+	check(upgrade, true, allow, "active", true, false)
+	check(upgrade, false, nil, "active", false, false)
+	rollback := plan(&v1, &v2, "rollback", true)
+	check(rollback, true, allow, "active", true, false)
+	check(rollback, false, nil, "active", false, false)
+	broken := plan(&bad, &v1, "deploy", true)
+	check(broken, true, allow, "rolled_back", true, true)
+	check(broken, false, nil, "", false, true)
+	retirementFixtureJSON(t, path, delivery.NativeLNMPReleaseProfile{Candidate: v1, Current: &v2, ReloadNginx: true})
+	check(rollback, false, nil, "active", false, false)
+	alternateConfig := filepath.Join(root, "config-v3")
+	if err := os.Mkdir(alternateConfig, 0755); err != nil {
+		t.Fatal(err)
+	}
+	v3 := makeBundle("v3", alternateConfig, true)
+	restart := plan(&v3, &v1, "deploy", false)
+	check(restart, true, allow, "active", true, false)
+	check(restart, false, nil, "active", false, false)
+
+}
+
+func TestNativeLNMPCollectorRequiresWorkersAndJournal(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "collector.json")
+	cfg := collectorConfig{
+		TokenFile: filepath.Join(dir, "token"), OperationJournal: filepath.Join(dir, "journal"),
+		NativeLNMPReleases: []string{filepath.Join(dir, "release.json")},
+	}
+	retirementFixtureJSON(t, path, cfg)
+	if _, err := readCollectorConfig(path); err == nil {
+		t.Fatal("native LNMP accepted with no target workers")
+	}
+	cfg.OperationWorkers = 1
+	retirementFixtureJSON(t, path, cfg)
+	got, err := readCollectorConfig(path)
+	if err != nil || !got.managedOperations() {
+		t.Fatalf("standalone native LNMP connector could not be configured: %v", err)
+	}
+	cfg.OperationJournal = ""
+	retirementFixtureJSON(t, path, cfg)
+	if _, err := readCollectorConfig(path); err == nil {
+		t.Fatal("native LNMP accepted with no operation journal")
+	}
+}

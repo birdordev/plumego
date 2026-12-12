@@ -2,6 +2,7 @@ import { DetailFields, type DetailField } from '@/shared/components/DetailFields
 import { translate } from '@/shared/i18n/runtime'
 import { readArchiveManifest, readContainerLifecycle, readRecoverySummary, readRuntimeInstallPlan, type LocalPlan } from './api'
 import { readGatewayRetirement } from './gateway-retirement'
+import { readNativeLNMPApproval } from './native-lnmp'
 import { dateText } from '../format'
 import { operationActionLabel, operationKinds } from './labels'
 import { readPVCRecoveryPlan } from './pvcRecovery'
@@ -33,6 +34,18 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('ui.operation'), operationActionLabel(plan.kind, plan.action)],
     [translate('pod.release_target'), plan.target],
   )
+  const nativeLNMP = plan.kind === 'site-native-lnmp-release' && readNativeLNMPApproval(plan.manifest)
+  if (nativeLNMP) {
+    const mode = {
+      install: translate('delivery.lnmp_install'),
+      restart: translate('delivery.lnmp_restart'),
+      reload: translate('delivery.lnmp_reload'),
+    }
+    fields.push([translate('delivery.lnmp_mode'), mode[nativeLNMP.mode]])
+    fields.push([translate('delivery.lnmp_host'), <code>{nativeLNMP.host_sha256}</code>])
+    if (nativeLNMP.current_version) fields.push([translate('delivery.lnmp_previous'), nativeLNMP.current_version])
+    if (nativeLNMP.current_sha256) fields.push([translate('delivery.lnmp_previous_sha'), <code>{nativeLNMP.current_sha256}</code>])
+  }
   const retirement = plan.kind === 'site-gateway' && plan.action === 'retire' && readGatewayRetirement(plan.manifest)
   if (retirement) fields.push(
     [translate('delivery.retirement_application'), <><bdi>{retirement.application}</bdi> <code>{retirement.release}</code></>],

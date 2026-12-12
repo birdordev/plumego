@@ -195,5 +195,14 @@
   "delivery.retirement_ineligible": "站点、恢复点或保护期限已变化，请刷新后重试。",
   "delivery.retirement_unavailable": "暂时无法验证站点或备份，请查看站点连接器日志。",
   "delivery.retirement_expires": "计划在 {{0}} 到期。提交后须由其他有权人员审批。",
-  "delivery.retirement_reset": "丢弃本次预检"
+  "delivery.retirement_reset": "丢弃本次预检",
+  "delivery.lnmp_release": "原生 LNMP 发布",
+  "delivery.lnmp_mode": "切换方式",
+  "delivery.lnmp_install": "首次激活",
+  "delivery.lnmp_restart": "重启切换",
+  "delivery.lnmp_reload": "Nginx 平滑重载",
+  "delivery.lnmp_host": "目标主机摘要",
+  "delivery.lnmp_previous": "切换前版本",
+  "delivery.lnmp_previous_sha": "切换前制品摘要",
+  "delivery.lnmp_active": "站点已激活并通过业务探针"
 }

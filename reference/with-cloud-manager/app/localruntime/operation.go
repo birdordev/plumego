@@ -117,7 +117,7 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 
 func (p OperationPlan) renewable() bool {
 	switch p.Kind {
-	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind, mysqlPITRKind, keeperApprovalKind, chRestoreKind, cacheAOFRestoreKind:
+	case nativeLNMPReleaseKind, "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind, mysqlPITRKind, keeperApprovalKind, chRestoreKind, cacheAOFRestoreKind:
 		return true
 	case workspaceUploadKind:
 		return p.Size > delivery.WorkspaceDownloadLimit
@@ -129,6 +129,9 @@ func (p OperationPlan) renewable() bool {
 func (p OperationPlan) valid() bool {
 	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
 		return false
+	}
+	if p.Kind == nativeLNMPReleaseKind {
+		return p.validNativeLNMPRelease()
 	}
 	if p.Kind == podmanResourceKind {
 		kind, _ := podmanAction(p.Action)
@@ -272,7 +275,7 @@ func (p OperationPlan) workspaceWrite() bool {
 }
 
 func (p OperationPlan) requiresOperationManager() bool {
-	return p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
+	return p.Kind == nativeLNMPReleaseKind || p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
 		p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind ||
 		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind
 }
@@ -286,6 +289,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == nativeLNMPReleaseKind {
+		return state == "active"
+	}
 	if p.Kind == containerLifecycleKind {
 		return p.Action == "create" && state == "created" || p.Action == "retire" && state == "retired"
 	}
@@ -395,7 +401,7 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 }
 
 func (p OperationPlan) rollbackObserved(state string) bool {
-	return p.Kind == projectReleaseKind && state == "rolled_back" || p.Kind == firewallChangeKind && state == "firewall_reverted"
+	return (p.Kind == projectReleaseKind || p.Kind == nativeLNMPReleaseKind) && state == "rolled_back" || p.Kind == firewallChangeKind && state == "firewall_reverted"
 }
 
 func (p OperationPlan) rejectionObserved(state string) bool {

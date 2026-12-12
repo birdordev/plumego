@@ -1,0 +1,74 @@
+package localruntime
+
+import (
+	"context"
+	"errors"
+
+	"with-cloud-manager/app/delivery"
+)
+
+const nativeLNMPReleaseKind = "site-native-lnmp-release"
+
+func PlanNativeLNMPRelease(ctx context.Context, path, action string) (OperationPlan, error) {
+	intent, err := delivery.PlanNativeLNMPApproval(ctx, path, action)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	manifest, err := delivery.ParseNativeLNMPApproval(intent.Manifest, intent.Version, intent.Action)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	return OperationPlan{Kind: nativeLNMPReleaseKind, Target: intent.Site, Version: intent.Version, Action: intent.Action,
+		SHA256: intent.SHA256, BaselineSHA256: intent.BaselineSHA256, ArtifactSHA256: manifest.CandidateSHA,
+		Manifest: intent.Manifest}, nil
+}
+
+func (p OperationPlan) validNativeLNMPRelease() bool {
+	manifest, err := delivery.ParseNativeLNMPApproval(p.Manifest, p.Version, p.Action)
+	return err == nil && validSHA(p.BaselineSHA256) && p.ArtifactSHA256 == manifest.CandidateSHA &&
+		p.Resource == "" && p.Generation == "" && p.Source == "" && p.Origin == "" && p.Size == 0 &&
+		p.SHA256 == delivery.NativeLNMPApprovalFingerprint(p.Target, p.Version, p.Action, p.BaselineSHA256, p.Manifest)
+}
+
+func nativeLNMPReleaseOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, error) {
+	plan := op.Plan
+	if !plan.validNativeLNMPRelease() {
+		return "", false, operationError("plan", ErrInvalid)
+	}
+	manifest, err := delivery.ParseNativeLNMPApproval(plan.Manifest, plan.Version, plan.Action)
+	if err != nil {
+		return "", false, operationError("plan", err)
+	}
+	var match string
+	for _, path := range cfg.NativeLNMPReleases {
+		var profile delivery.NativeLNMPReleaseProfile
+		if err := delivery.DecodeFile(path, &profile); err != nil {
+			return "", false, operationError("profile", err)
+		}
+		if profile.Candidate.SHA256 != manifest.CandidateSHA || (profile.Current == nil) != (manifest.CurrentSHA == "") ||
+			profile.Current != nil && profile.Current.SHA256 != manifest.CurrentSHA ||
+			profile.ReloadNginx != (manifest.Mode == "reload") {
+			continue
+		}
+		if match != "" {
+			return "", false, operationError("profile", ErrConflict)
+		}
+		match = path
+	}
+	if match == "" {
+		return "", false, operationError("profile", ErrMissing)
+	}
+	state, wrote, err := delivery.ExecuteNativeLNMPApproval(ctx, match, delivery.NativeLNMPApproval{
+		Site: plan.Target, Version: plan.Version, Action: plan.Action, SHA256: plan.SHA256, BaselineSHA256: plan.BaselineSHA256,
+		Manifest: plan.Manifest,
+	}, execute, gate)
+	var phase *delivery.OperationPhaseError
+	if err != nil && !errors.As(err, &phase) {
+		name := "release"
+		if state == "rollback_failed" {
+			name = "rollback"
+		}
+		err = operationError(name, err)
+	}
+	return state, wrote, err
+}

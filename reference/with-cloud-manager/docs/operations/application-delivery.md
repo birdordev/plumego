@@ -96,6 +96,21 @@ site-delivery native-lnmp-release-apply -native-lnmp-release "$activation" -mani
 
 站点先以运行账号执行 `nginx -t`，然后更新已核验的 Nginx 配置和校验清单，向当前 systemd 单元的主进程发送 HUP。通过新连接访问 `/readyz`，必须同时读到当前配置版本与业务成功响应。切换前后核对 Nginx、PHP-FPM 和 MySQL 的启动代次。探针失败时恢复原配置并重新验证，结果明确区分回退成功和回退失败。中断后，三项服务仍在运行且已安装文件仍匹配计划中的任一版本时，可用同一计划重试。若主机重启导致启动校验失败，先按批准制品恢复匹配的配置和校验清单，再验证业务。 [Nginx 平滑重载行为](https://nginx.org/en/docs/control.html)
 
+### 从应用交付审批原生 LNMP 发布
+
+把站点私有激活配置的绝对路径登记在连接器的 `native_lnmp_releases`，配置 `operation_workers` 和 `operation_journal`，并在已准备的 Linux systemd 主机上以 root 运行连接器。操作计划支持首次激活、重启切换和 Nginx 平滑重载。站点侧生成计划后，项目管理员将其导入「应用交付」，由另一位审批人核对并批准。
+
+```sh
+site-delivery native-lnmp-operation-plan -native-lnmp-release "$activation" -action deploy -id "$operation"
+```
+
+网页显示目标主机摘要、当前版本和目标版本及两份制品摘要。首次激活与发布使用 `-action deploy`。回退使用 `-action rollback`，将已经成功交付的旧版本填入 `candidate`，当前版本填入 `current`。审批绑定主机、站点、切换方式和已安装基线。服务在审批后更换启动代次、运行单元被改写或存在额外覆盖配置都会拒绝写入。
+
+连接器获得操作租约和写入授权后执行，切换后读回 systemd 状态和业务健康检查。平滑重载还检查新 Nginx 版本标记及三项服务启动代次。探针失败并恢复了旧版本时，回执显示已回退。执行进程退出或回执丢失时，接管者只读核验是否已激活目标版本。无法证明目标状态时保留待对账，现场核对后再以当前状态生成新计划。
+
+在专用 Linux 测试容器中安装 systemd、Nginx、PHP 8.3 FPM 与 MySQL 客户端和服务端后，可使用 `CMP_TEST_NATIVE_LNMP_APPROVAL=1 go test ./app/localruntime -run '^TestLiveNativeLNMPReleaseApproval$' -v` 复跑。让 `TMPDIR` 指向测试容器内供测试服务访问的目录，例如 `/var/lib/lnmpfixture`。若仅安装 MySQL 核心软件包，先建立由 MySQL 服务账号持有的发行版默认目录 `/var/lib/mysql-files`。
+
+
 ## 域名与 HTTPS
 
 使用专门的 Caddy 实例或专用 HTTP server。站点配置包含 `name`、`version`、`admin_socket`、`tls_port`、可选的私有信任文件 `root_ca`，以及 `sites` 数组。每个站点以 `domain` 和对应的 `bundle` 指定唯一域名和 Compose 版本。管理员 socket 所在目录仅允许当前用户访问。Caddy 与站点连接器须在能共享该 socket 并访问应用回环端口的环境运行。

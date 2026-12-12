@@ -12,7 +12,7 @@ import (
 )
 
 const longRunningOperationKinds = "'site-postgres-restore','site-postgres-stream-restore','site-mysql-restore','" +
-	SiteRecoveryDrillKind + "','" + projectRuntimeInstallKind + "','" + pvcRecoveryKind + "','" + postgresPITRKind + "','" + mysqlPITRKind + "','" + keeperApprovalKind + "','" + chRestoreKind + "','" + cacheAOFRestoreKind + "'"
+	nativeLNMPReleaseKind + "','" + SiteRecoveryDrillKind + "','" + projectRuntimeInstallKind + "','" + pvcRecoveryKind + "','" + postgresPITRKind + "','" + mysqlPITRKind + "','" + keeperApprovalKind + "','" + chRestoreKind + "','" + cacheAOFRestoreKind + "'"
 
 func (s Store) claimTargetOperation(ctx context.Context, token string, scope identity.Scope, id string) (OperationWork, error) {
 	work := OperationWork{Mode: "idle"}

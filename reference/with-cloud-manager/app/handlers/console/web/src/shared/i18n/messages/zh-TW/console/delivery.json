@@ -195,5 +195,14 @@
   "delivery.retirement_ineligible": "網站、還原點或保護期限已變更，請重新整理後再試。",
   "delivery.retirement_unavailable": "暫時無法驗證網站或備份，請查看站點連接器記錄。",
   "delivery.retirement_expires": "計畫將於 {{0}} 到期。提交後須由其他具權限的人員核准。",
-  "delivery.retirement_reset": "捨棄這次預檢"
+  "delivery.retirement_reset": "捨棄這次預檢",
+  "delivery.lnmp_release": "原生 LNMP 發布",
+  "delivery.lnmp_mode": "切換方式",
+  "delivery.lnmp_install": "首次啟用",
+  "delivery.lnmp_restart": "重啟切換",
+  "delivery.lnmp_reload": "Nginx 平滑重新載入",
+  "delivery.lnmp_host": "目標主機摘要",
+  "delivery.lnmp_previous": "切換前版本",
+  "delivery.lnmp_previous_sha": "切換前成品摘要",
+  "delivery.lnmp_active": "網站已啟用並通過服務探測"
 }
