@@ -10,12 +10,12 @@ import (
 	"os"
 )
 
-func (p PostgresPITRApprovalProfile) freezeWAL(ctx context.Context, destination string) (string, error) {
+func (p PostgresPITRApprovalProfile) freezeWAL(ctx context.Context, destination string) (_ string, retErr error) {
 	source, err := os.OpenRoot(p.Restore.WALArchive)
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = source.Close() }()
+	defer func() { retErr = errors.Join(retErr, source.Close()) }()
 	entries, err := os.ReadDir(source.Name())
 	if err != nil || len(entries) == 0 || len(entries) > 4096 {
 		return "", errPostgresPITR
@@ -29,7 +29,7 @@ func (p PostgresPITRApprovalProfile) freezeWAL(ctx context.Context, destination 
 		if err != nil {
 			return "", err
 		}
-		defer func() { _ = target.Close() }()
+		defer func() { retErr = errors.Join(retErr, target.Close()) }()
 	}
 	digest := sha256.New()
 	remaining, segments := p.Restore.MaxBytes, 0
@@ -57,7 +57,7 @@ func (p PostgresPITRApprovalProfile) freezeWAL(ctx context.Context, destination 
 	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
-func freezePostgresWALFile(ctx context.Context, source, target *os.Root, name string, limit int64) (string, int64, error) {
+func freezePostgresWALFile(ctx context.Context, source, target *os.Root, name string, limit int64) (_ string, _ int64, retErr error) {
 	before, err := source.Lstat(name)
 	if err != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0077 != 0 || before.Size() <= 0 || before.Size() > limit {
 		return "", 0, errPostgresPITR
@@ -66,7 +66,7 @@ func freezePostgresWALFile(ctx context.Context, source, target *os.Root, name st
 	if err != nil {
 		return "", 0, err
 	}
-	defer func() { _ = input.Close() }()
+	defer func() { retErr = errors.Join(retErr, input.Close()) }()
 	actual, err := input.Stat()
 	if err != nil || !os.SameFile(before, actual) || actual.Size() != before.Size() {
 		return "", 0, errPostgresPITR

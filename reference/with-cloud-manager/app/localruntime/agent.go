@@ -112,6 +112,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 	if a.journal != nil && len(a.config.PVCRecoveries) > 0 {
 		monitor("PVC file recovery preflight reported an error", 3*time.Second, false, a.pollPVCRecoveryPreflight)
 	}
+	if a.journal != nil && len(a.config.PostgresPITR)+len(a.config.MySQLPITR) > 0 {
+		monitor("database point-in-time recovery preflight reported an error", 3*time.Second, false, a.pollPITRPreflight)
+	}
 	if len(a.config.PodmanResources) > 0 {
 		monitor("Podman resource preflight reported an error", 3*time.Second, false, a.pollPodmanPreflight)
 	}

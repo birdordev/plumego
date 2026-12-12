@@ -35,6 +35,14 @@ type preflightInput[C preflightCatalog] interface {
 
 type connectorPreflights[C preflightCatalog, I preflightInput[C]] struct {
 	table, catalog, events string
+	renewable              bool
+}
+
+func (f connectorPreflights[C, I]) lifetimeSeconds() int {
+	if f.renewable {
+		return 2 * 60 * 60
+	}
+	return 3 * 60
 }
 
 func (r connectorPreflightReceipt) valid() bool {

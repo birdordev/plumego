@@ -25,7 +25,12 @@ func (h connectorPreflightHTTP[C, I]) route() string { return connectorRoute + "
 func (h connectorPreflightHTTP[C, I]) item() string { return h.route() + "-preflights/:preflight" }
 
 func (h connectorPreflightHTTP[C, I]) register(app *core.App, store Store) error {
+	var renewErr error
+	if h.preflights.renewable {
+		renewErr = app.Post(h.item()+"/renew", handler(store, app.Logger(), http.StatusOK, h.renew))
+	}
 	return errors.Join(
+		renewErr,
 		app.Get(h.route()+"-targets", handler(store, app.Logger(), http.StatusOK, h.list)),
 		app.Post(h.route()+"-preflights", handler(store, app.Logger(), http.StatusCreated, h.request)),
 		app.Get(h.item(), handler(store, app.Logger(), http.StatusOK, h.get)),
@@ -74,6 +79,13 @@ func certificateACMEPreflightHTTP() connectorPreflightHTTP[acmeCertificateTarget
 func pvcRecoveryPreflightHTTP() connectorPreflightHTTP[pvcRecoveryTargets, pvcRecoveryPreflightInput] {
 	return connectorPreflightHTTP[pvcRecoveryTargets, pvcRecoveryPreflightInput]{
 		preflights: pvcRecoveryPreflights(), segment: pvcRecoverySegment, operationName: "PVCRecovery", description: "PVC file recovery",
+		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 32 << 10, receiptLimit: localOperationPlanLimit,
+	}
+}
+
+func pitrPreflightHTTP() connectorPreflightHTTP[pitrTargets, pitrPreflightInput] {
+	return connectorPreflightHTTP[pitrTargets, pitrPreflightInput]{
+		preflights: pitrPreflights(), segment: pitrSegment, operationName: "DatabasePITR", description: "database point-in-time recovery",
 		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 32 << 10, receiptLimit: localOperationPlanLimit,
 	}
 }
@@ -147,7 +159,35 @@ func (h connectorPreflightHTTP[C, I]) settle(ctx context.Context, store Store, r
 	return struct{}{}, nil
 }
 
+type preflightRenewal[C any] struct {
+	Targets C      `json:"targets"`
+	Lease   string `json:"lease"`
+}
+
+func (h connectorPreflightHTTP[C, I]) renew(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	id := router.Param(r, "preflight")
+	if !workspaceJobID.MatchString(id) || r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	var input preflightRenewal[C]
+	if err := contract.DecodeUniqueJSONRequest(r, &input, contract.JSONRequestOptions{MaxBytes: h.catalogLimit}); err != nil {
+		return nil, err
+	}
+	if err := h.preflights.renew(ctx, store, req.token, req.scope, req.id, id, input.Lease, input.Targets); err != nil {
+		return nil, err
+	}
+	return struct{}{}, nil
+}
+
 func (h connectorPreflightHTTP[C, I]) hints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
+	if h.preflights.renewable {
+		op := operation("renew"+h.operationName+"Preflight", "200", "Renew a leased read-only preflight and refresh its target catalog", true)
+		op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
+		op.Body = transport.ServiceCatalogBody([]string{"lease", "targets"}, true)
+		op.Responses["400"] = openapi.Response{Description: "Invalid lease or catalog"}
+		op.Responses["409"] = openapi.Response{Description: "Expired lease or changed target"}
+		hints["POST "+h.item()+"/renew"] = op
+	}
 	for _, spec := range []struct {
 		method, route, id, status, description string
 		required                               []string

@@ -15,12 +15,16 @@ import (
 const postgresPITRApprovalReceipt = "recovery-report.json"
 
 func ExecutePostgresPITR(ctx context.Context, path, operation, fingerprint string, approved PostgresPITRApproval,
-	execute bool, authorize func(context.Context) error) (PITREvidence, bool, error) {
+	execute bool, authorize func(context.Context) error) (_ PITREvidence, _ bool, retErr error) {
 	p, err := readPostgresPITRApproval(path)
 	if err != nil || !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) {
 		return PITREvidence{}, false, errPostgresPITR
 	}
 	bound, err := p.plan(approved.WALSHA256)
+	console := approved.CatalogGeneration != ""
+	if console {
+		bound.CatalogGeneration = pitrCatalogGeneration(bound.BindingSHA256)
+	}
 	if err != nil || bound != approved {
 		return PITREvidence{}, false, errPostgresPITR
 	}
@@ -28,8 +32,11 @@ func ExecutePostgresPITR(ctx context.Context, path, operation, fingerprint strin
 		report, err := p.observe(ctx, operation, fingerprint, approved)
 		return report, false, err
 	}
-	if authorize == nil {
+	if authorize == nil || console && !p.ConsoleRecovery {
 		return PITREvidence{}, false, errPostgresPITR
+	}
+	if console {
+		authorize = guardPITRConsoleWrite(authorize, path, approved.ConsoleTarget(), DescribePostgresPITRTarget)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Minute)
 	defer cancel()
@@ -41,7 +48,7 @@ func ExecutePostgresPITR(ctx context.Context, path, operation, fingerprint strin
 	if err != nil {
 		return PITREvidence{}, false, err
 	}
-	defer func() { _ = errors.Join(lock.Close(), root.Close()) }()
+	defer func() { retErr = errors.Join(retErr, lock.Close(), root.Close()) }()
 	if _, err := root.Lstat(approved.Target); !errors.Is(err, os.ErrNotExist) {
 		return PITREvidence{}, false, errPostgresPITR
 	}
@@ -53,12 +60,12 @@ func ExecutePostgresPITR(ctx context.Context, path, operation, fingerprint strin
 }
 
 func (p PostgresPITRApprovalProfile) recover(ctx context.Context, root *os.Root, operation, fingerprint string,
-	approved PostgresPITRApproval, authorize func(context.Context) error) (PITREvidence, error) {
+	approved PostgresPITRApproval, authorize func(context.Context) error) (_ PITREvidence, retErr error) {
 	stage, err := os.MkdirTemp(root.Name(), ".pitr-")
 	if err != nil {
 		return PITREvidence{}, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
 	trial := p.Restore
 	trial.Destination, trial.WALArchive = stage, filepath.Join(stage, "wal")
 	walDigest, err := p.freezeWAL(ctx, trial.WALArchive)
@@ -165,9 +172,9 @@ func (p PostgresPITRApprovalProfile) verifiedReplay(ctx context.Context, data, s
 				retErr = errors.Join(retErr, errPostgresPITR)
 			}
 		case <-wait.C:
-			_ = server.Process.Kill()
-			<-exited
-			retErr = errors.Join(retErr, errPostgresPITR)
+			killErr := server.Process.Kill()
+			exitErr := <-exited
+			retErr = errors.Join(retErr, errPostgresPITR, killErr, exitErr)
 		}
 	}()
 	tick := time.NewTicker(250 * time.Millisecond)

@@ -11,6 +11,14 @@ import (
 	"with-cloud-manager/internal/identity"
 )
 
+func (f connectorPreflights[C, I]) publishCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, raw []byte) error {
+	_, err := tx.ExecContext(ctx, `UPDATE cmp_local_connectors SET `+f.catalog+`=$4::jsonb,`+f.catalog+`_at=statement_timestamp()
+		WHERE (tenant_id,project_id,connector_id)=($1,$2,$3)
+		AND (`+f.catalog+`_at IS NULL OR `+f.catalog+`_at<statement_timestamp()-interval '15 seconds' OR `+f.catalog+`<>$4::jsonb)`,
+		scope.Tenant, scope.Project, connector, raw)
+	return err
+}
+
 func (f connectorPreflights[C, I]) claim(ctx context.Context, s Store, token string, scope identity.Scope, connector string, targets C) (connectorPreflightClaim[I], error) {
 	var result connectorPreflightClaim[I]
 	if !targets.valid() {
@@ -22,16 +30,14 @@ func (f connectorPreflights[C, I]) claim(ctx context.Context, s Store, token str
 	}
 	err = s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
 		args := []any{scope.Tenant, scope.Project, connector, raw}
-		if _, err := tx.ExecContext(ctx, `UPDATE cmp_local_connectors SET `+f.catalog+`=$4::jsonb,`+f.catalog+`_at=statement_timestamp()
-			WHERE (tenant_id,project_id,connector_id)=($1,$2,$3)
-			AND (`+f.catalog+`_at IS NULL OR `+f.catalog+`_at<statement_timestamp()-interval '15 seconds' OR `+f.catalog+`<>$4::jsonb)`, args...); err != nil {
+		if err := f.publishCatalog(ctx, tx, scope, connector, raw); err != nil {
 			return err
 		}
 		lease := rand.Text()
 		hash := sha256.Sum256([]byte(lease))
 		var input []byte
 		err := tx.QueryRowContext(ctx, `UPDATE `+f.table+` p
-			SET state='claimed',lease_hash=$5,lease_until=statement_timestamp()+interval '25 seconds'
+			SET state='claimed',lease_hash=$5,lease_until=LEAST(p.expires_at,statement_timestamp()+interval '25 seconds')
 			WHERE `+preflightScope+` AND p.id=(
 				SELECT p.id FROM `+f.table+` p WHERE `+preflightScope+`
 				AND p.expires_at>statement_timestamp()+interval '20 seconds'
@@ -90,9 +96,10 @@ func (f connectorPreflights[C, I]) settle(ctx context.Context, s Store, token st
 			}
 		}
 		var applied string
-		err = tx.QueryRowContext(ctx, `UPDATE `+f.table+` p SET state=$6,plan=$7::jsonb
+		err = tx.QueryRowContext(ctx, `UPDATE `+f.table+` p SET state=$6,plan=$7::jsonb,
+			expires_at=CASE WHEN $8 AND $6='ready' THEN statement_timestamp()+interval '3 minutes' ELSE p.expires_at END
 			WHERE `+preflightScope+` AND p.id=$4 AND p.state='claimed' AND p.lease_hash=$5 AND p.lease_until>statement_timestamp()
-			RETURNING id`, append(args, receipt.Status, plan)...).Scan(&applied)
+			RETURNING id`, append(args, receipt.Status, plan, f.renewable)...).Scan(&applied)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrConflict
 		}
@@ -100,6 +107,40 @@ func (f connectorPreflights[C, I]) settle(ctx context.Context, s Store, token st
 			return err
 		}
 		return recordOperation(ctx, tx, actor, id, f.events+receipt.Status)
+	})
+}
+
+func (f connectorPreflights[C, I]) renew(ctx context.Context, s Store, token string, scope identity.Scope, connector, id, lease string, targets C) error {
+	if !f.renewable || !validConnectorPreflightLease(lease) || !targets.valid() {
+		return ErrInvalid
+	}
+	raw, err := json.Marshal(targets)
+	if err != nil {
+		return err
+	}
+	hash := sha256.Sum256([]byte(lease))
+	return s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
+		args := []any{scope.Tenant, scope.Project, connector, id, hash[:]}
+		state, input, err := f.readClaimed(ctx, tx, args)
+		if err != nil {
+			return err
+		}
+		if state.Status != "claimed" || !input.matches(targets) {
+			return ErrConflict
+		}
+		if err := f.publishCatalog(ctx, tx, scope, connector, raw); err != nil {
+			return err
+		}
+		var applied string
+		err = tx.QueryRowContext(ctx, `UPDATE `+f.table+` p
+			SET lease_until=LEAST(p.expires_at,statement_timestamp()+interval '25 seconds')
+			WHERE `+preflightScope+` AND p.id=$4 AND p.state='claimed' AND p.lease_hash=$5
+			AND p.lease_until>statement_timestamp() AND p.expires_at>statement_timestamp() AND `+preflightRequesterActive+`
+			RETURNING id`, args...).Scan(&applied)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrConflict
+		}
+		return err
 	})
 }
 

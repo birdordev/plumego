@@ -92,10 +92,10 @@ func (f connectorPreflights[C, I]) request(ctx context.Context, s Store, token s
 		}
 		result, err = scanConnectorPreflight(tx.QueryRowContext(ctx, `INSERT INTO `+f.table+` AS p
 			(tenant_id,project_id,connector_id,id,requester,requester_revision,input,state,expires_at)
-			SELECT $1,$2,$3,$4,$5,$6,$7::jsonb,'pending',statement_timestamp()+interval '3 minutes'
+			SELECT $1,$2,$3,$4,$5,$6,$7::jsonb,'pending',statement_timestamp()+make_interval(secs=>$8::int)
 			WHERE (SELECT count(*) FROM `+f.table+` WHERE (tenant_id,project_id)=($1,$2)
 				AND expires_at>statement_timestamp())<32
-			ON CONFLICT DO NOTHING RETURNING `+preflightColumns, args...))
+			ON CONFLICT DO NOTHING RETURNING `+preflightColumns, append(args, f.lifetimeSeconds())...))
 		if errors.Is(err, ErrMissing) {
 			return ErrConflict
 		}

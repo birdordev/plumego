@@ -16,12 +16,16 @@ import (
 const mysqlPITRReport = "recovery-report.json"
 
 func ExecuteMySQLPITR(ctx context.Context, path, operation, fingerprint string, approved MySQLPITRApproval,
-	execute bool, authorize func(context.Context) error) (PITREvidence, bool, error) {
+	execute bool, authorize func(context.Context) error) (_ PITREvidence, _ bool, retErr error) {
 	p, err := readMySQLPITRApproval(path)
 	if err != nil || !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) {
 		return PITREvidence{}, false, errMySQLPITR
 	}
 	bound, err := p.plan(approved.LastCommitAt)
+	console := approved.CatalogGeneration != ""
+	if console {
+		bound.CatalogGeneration = pitrCatalogGeneration(bound.BindingSHA256)
+	}
 	if err != nil || bound != approved {
 		return PITREvidence{}, false, errMySQLPITR
 	}
@@ -29,8 +33,11 @@ func ExecuteMySQLPITR(ctx context.Context, path, operation, fingerprint string, 
 		report, err := p.observeMySQLPITR(ctx, operation, fingerprint, approved)
 		return report, false, err
 	}
-	if authorize == nil {
+	if authorize == nil || console && !p.ConsoleRecovery {
 		return PITREvidence{}, false, errMySQLPITR
+	}
+	if console {
+		authorize = guardPITRConsoleWrite(authorize, path, approved.ConsoleTarget(), DescribeMySQLPITRTarget)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Minute)
 	defer cancel()
@@ -41,7 +48,7 @@ func ExecuteMySQLPITR(ctx context.Context, path, operation, fingerprint string, 
 	if err != nil {
 		return PITREvidence{}, false, err
 	}
-	defer func() { _ = errors.Join(lock.Close(), root.Close()) }()
+	defer func() { retErr = errors.Join(retErr, lock.Close(), root.Close()) }()
 	if _, err := root.Lstat(approved.Target); !errors.Is(err, os.ErrNotExist) {
 		return PITREvidence{}, false, errMySQLPITR
 	}
@@ -53,12 +60,12 @@ func ExecuteMySQLPITR(ctx context.Context, path, operation, fingerprint string, 
 }
 
 func (p MySQLPITRApprovalProfile) restoreMySQLPITR(ctx context.Context, parent *os.Root, operation, fingerprint string,
-	approved MySQLPITRApproval, authorize func(context.Context) error) (PITREvidence, error) {
+	approved MySQLPITRApproval, authorize func(context.Context) error) (_ PITREvidence, retErr error) {
 	stage, err := os.MkdirTemp(parent.Name(), ".mysql-pitr-")
 	if err != nil {
 		return PITREvidence{}, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
 	receipt, err := p.Restore.render(ctx, stage, &approved.LastCommitAt)
 	if err != nil {
 		return PITREvidence{}, err
@@ -70,7 +77,7 @@ func (p MySQLPITRApprovalProfile) restoreMySQLPITR(ctx context.Context, parent *
 	if err != nil {
 		return PITREvidence{}, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	sql, err := openWorkspaceReadOnly(root, "restore.sql")
 	if err != nil {
 		return PITREvidence{}, err
@@ -128,7 +135,7 @@ func (p MySQLPITRApprovalProfile) restoreMySQLPITR(ctx context.Context, parent *
 	return report, syncWorkspaceFolder(parent)
 }
 
-func (p MySQLPITRApprovalProfile) observeMySQLPITR(ctx context.Context, operation, fingerprint string, approved MySQLPITRApproval) (PITREvidence, error) {
+func (p MySQLPITRApprovalProfile) observeMySQLPITR(ctx context.Context, operation, fingerprint string, approved MySQLPITRApproval) (_ PITREvidence, retErr error) {
 	var report PITREvidence
 	dir := p.Restore.Destination
 	if !canonicalPrivateRecoveryDir(dir) || !canonicalPrivateRecoveryDir(filepath.Join(dir, "data")) ||
@@ -139,7 +146,7 @@ func (p MySQLPITRApprovalProfile) observeMySQLPITR(ctx context.Context, operatio
 	if err != nil {
 		return report, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	seal, err := mysqlPITRSeal(ctx, root)
 	expected, ok := approved.Evidence(operation, fingerprint, seal, report.ReadBackAt)
 	if err != nil || !ok || report != expected || report.ReadBackAt.After(time.Now()) {

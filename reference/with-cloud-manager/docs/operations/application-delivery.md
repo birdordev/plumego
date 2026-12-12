@@ -219,6 +219,14 @@ site-delivery postgres-stream-restore-plan -database "$recovery_profile" -id "$o
 
 ### PostgreSQL 隔离时间点恢复
 
+#### 从控制台发起 PostgreSQL 或 MySQL 恢复
+
+应用迁移 `0413_local_pitr_preflights` 并升级 API、控制台和站点连接器。在下文对应引擎的私有审批配置中设置 `"console_recovery": true`。将配置加入连接器的 `postgres_pitr_profiles` 或 `mysql_pitr_profiles`，并启用操作 worker 和持久化操作日志。
+
+项目管理员在「本地资源 → 应用交付 → 数据库时间点恢复」选择已登记的方案并发起预检。站点检查隔离目标、执行工具和恢复日志，计划显示数据库、目标目录标识、备份及日志摘要、恢复截止点、业务样本摘要和恢复目标。独立审批通过后，站点执行相应引擎的隔离恢复。控制台继续显示实测 RPO／RTO、回执和终态。
+
+预检请求最长保留两小时，单次站点验证最多 90 分钟，期间凭租约刷新目录。预检就绪后可在三分钟内提交审批。登记变更或撤权时，旧预检和写入授权会被拒绝。发布前再次核对私有配置中的网页授权。已发布的报告仍可凭原计划只读对账。两种引擎均保留站点 CLI 计划导入入口。
+
 #### 持续归档 WAL
 
 用与服务同版本的 `pg_controldata` 取得数据库系统标识。为每个数据库集群准备全新的私有归档目录，写入私有 `archive.json`，字段为 `data_directory`、`archive`、`pg_controldata` 和字符串 `system_identifier`。由 PostgreSQL 运行账号执行归档命令。启用 `archive_mode`，将 `archive_command` 设置为 `/usr/local/bin/site-delivery postgres-wal-archive -postgres-wal-profile /var/lib/plumego/archive.json -wal-file %f`。

@@ -32,7 +32,7 @@
 | P0 证书与域名 | 有云 DNS、证书监控、PEM 导入和网页绑定审批。内网站点支持自签版本。独立 TLS 入口支持热切换及审批后的 ACME 自动签发和续期 | 补齐网页发起自签生成和 ACME 账号轮换。在实际负载均衡器上验收既有站点首次迁入 TLS 入口，并使用实际 CA 和腾讯云、阿里云、华为云 DNS 完成现场验证 |
 | P0 文件工作台 | 已有浏览、在线编辑、批量操作、ZIP 和 64 MiB 分段传输。续传按浏览器登录会话隔离 | 加入大文件流式收发、配额、权限和操作级搜索，验证传输跨页面、并发标签、断联及回收。其他归档格式按能力回归 |
 | P0 本地数据库管理 | 有备份与恢复执行器及云数据库资产页面 | 按 MySQL 系、PostgreSQL、ClickHouse、Redis、Valkey、MongoDB 及需要纳管的其他引擎完成实例、用户及权限、配置与复制关系的网页操作 |
-| P0 恢复工作台 | 有站点联合恢复点、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复。PVC 文件级恢复支持从网页预检、审批和读回 | 扩大网页恢复计划覆盖范围，联动保留、审批、隔离目标、逐分片或逐卷验证与读回。记录 RPO／RTO、缺档与不匹配证据 |
+| P0 恢复工作台 | 有站点联合恢复点、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复。PVC 文件级恢复和两种数据库的时间点恢复支持网页预检、审批和读回 | 扩大网页恢复计划覆盖范围，联动保留、审批、隔离目标、逐分片或逐卷验证与读回。记录 RPO／RTO、缺档与不匹配证据 |
 | P1 备份仓库和计划 | 有本地仓库、配额、保留与计划备份 | 逐后端验证本地、S3、SFTP 和 WebDAV 的配置、连通性、失败重试、保留、校验和恢复。增加面板自身的隔离恢复 |
 | P0 Docker／Podman 与 Colima | 有 Compose、容器监控，Podman 已登记镜像、网络和卷可在网页预检、审批、执行和查看回执 | 补充分引擎操作页、仓库设置、Compose 模板和容器生命周期表单。分别验收 rootless Podman Compose 与 Colima Docker/containerd |
 | P1 多语言运行时与项目 | 有运行时制品安装、systemd 项目发布回退与项目清单 | 完成 Go、Java、Node.js、PHP、Python、.NET 和通用项目的网页创建、配置、版本并行、服务启停和业务回滚 |
@@ -48,6 +48,12 @@
 现有实现入口见 [多云参考服务](../../../../reference/with-cloud-manager/README.md)、[应用交付](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md)、[机房运维](../../../../reference/with-cloud-manager/docs/operations/k3s-fleet.md)、[混合环境验收](../../../../reference/with-cloud-manager/docs/acceptance/hybrid-runtime.md) 和 [站点容器监控](../../../../reference/with-cloud-manager/docs/resources/container-monitor.md)。
 
 ## 近期任务卡
+
+### 已交付 · 控制台数据库时间点恢复
+
+- 项目管理员在一个入口选择 PostgreSQL 或 MySQL 的站点恢复配置。站点预检检查隔离目录、执行工具、备份和日志摘要，长预检在有效租约内刷新目录。计划经独立审批，执行及发布前再次确认授权。
+- 隔离环境使用真实 PostgreSQL 17 物理备份和 WAL，以及 MySQL 8.4 转储和连续 binlog。两种恢复均核对截止前样本和截止后排除样本。首次回执被测试拒绝后，连接器通过只读对账补回原始 RPO／RTO 回执。
+- 真实 PostgreSQL 验证了续租、过期租约隔离、目录变化及提前写入拦截。Chrome 用隔离 API 夹具验证两种引擎的三语预检、轮询、预览和提交。验证参考质量规则第 19、22、25–31、35、45–47、49–52 项。[操作说明](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md#从控制台发起-postgresql-或-mysql-恢复)
 
 ### 已交付 · 控制台 PVC 文件级恢复
 

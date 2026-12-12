@@ -130,9 +130,9 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case keeperApprovalKind:
 		state, dispatched, keeper = keeperApprovalOperation(workCtx, a.config, *op, execute, authorize)
 	case mysqlPITRKind:
-		state, dispatched, mysqlPITR = mysqlPITROperation(workCtx, a.config, *op, execute, authorize)
+		state, dispatched, mysqlPITR, executionErr = mysqlPITROperation(workCtx, a.config, *op, execute, authorize)
 	case postgresPITRKind:
-		state, dispatched, postgresPITR = postgresPITROperation(workCtx, a.config, *op, execute, authorize)
+		state, dispatched, postgresPITR, executionErr = postgresPITROperation(workCtx, a.config, *op, execute, authorize)
 	case pvcRecoveryKind:
 		state, dispatched, pvcRecovery, executionErr = pvcRecoveryOperation(workCtx, a.config, *op, execute, authorize)
 	case projectRuntimeInstallKind:

@@ -100,7 +100,7 @@ func TestLivePVCRecoveryConsoleWorkflow(t *testing.T) {
 	watchWorkspaceEditFixture(t, server, config)
 
 	key := target.ConsoleKey()
-	awaitLivePVCConsole(t, "connector catalog", func() bool {
+	awaitLiveConnectorWorkflow(t, "connector catalog", func() bool {
 		var catalog map[string]delivery.PVCRecoveryTarget
 		send(http.MethodGet, route+"-targets", "admin", nil, 200, &catalog)
 		return catalog[key] == *target
@@ -108,7 +108,7 @@ func TestLivePVCRecoveryConsoleWorkflow(t *testing.T) {
 	request := map[string]string{"id": id, "profile": key, "generation": target.Generation}
 	send(http.MethodPost, route+"-preflights", "admin", request, 201, nil)
 	var preview localruntime.ConnectorPreflightState
-	awaitLivePVCConsole(t, "mount and snapshot preflight", func() bool {
+	awaitLiveConnectorWorkflow(t, "mount and snapshot preflight", func() bool {
 		send(http.MethodGet, item, "admin", nil, 200, &preview)
 		if preview.Status == "unavailable" || preview.Status == "ineligible" {
 			t.Fatalf("site refused recovery preflight: %s", preview.Status)
@@ -122,7 +122,7 @@ func TestLivePVCRecoveryConsoleWorkflow(t *testing.T) {
 	review := localruntime.OperationReview{SHA256: preview.Plan.SHA256, Action: "approve"}
 	send(http.MethodPut, operation+"/review", "admin", review, 403, nil)
 	send(http.MethodPut, operation+"/review", "reviewer", review, 200, nil)
-	awaitLivePVCConsole(t, "lost write receipt", lostReceipt.Load)
+	awaitLiveConnectorWorkflow(t, "lost write receipt", lostReceipt.Load)
 	var onVolume delivery.PVCRecoveryReport
 	if err := delivery.DecodeFile(filepath.Join(destination, "recovery-report.json"), &onVolume); err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestLivePVCRecoveryConsoleWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	var restored localruntime.Operation
-	awaitLivePVCConsole(t, "read-only receipt reconciliation", func() bool {
+	awaitLiveConnectorWorkflow(t, "read-only receipt reconciliation", func() bool {
 		send(http.MethodGet, operation, "admin", nil, 200, &restored)
 		return restored.Status == "succeeded"
 	})
@@ -147,7 +147,7 @@ func TestLivePVCRecoveryConsoleWorkflow(t *testing.T) {
 	}
 }
 
-func awaitLivePVCConsole(t *testing.T, phase string, ready func() bool) {
+func awaitLiveConnectorWorkflow(t *testing.T, phase string, ready func() bool) {
 	t.Helper()
 	deadline := time.NewTimer(50 * time.Second)
 	defer deadline.Stop()

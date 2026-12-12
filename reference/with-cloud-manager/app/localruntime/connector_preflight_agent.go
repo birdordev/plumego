@@ -14,6 +14,13 @@ import (
 func pollConnectorPreflight[C preflightCatalog, I preflightInput[C]](a agent, ctx context.Context, token, kind string, targets C,
 	catalogErr error, prepare func(context.Context, I) (*OperationPlan, error),
 ) error {
+	return pollLeasedConnectorPreflight(a, ctx, token, kind, targets, catalogErr,
+		func(ctx context.Context, input I, _ string) (*OperationPlan, error) { return prepare(ctx, input) })
+}
+
+func pollLeasedConnectorPreflight[C preflightCatalog, I preflightInput[C]](a agent, ctx context.Context, token, kind string, targets C,
+	catalogErr error, prepare func(context.Context, I, string) (*OperationPlan, error),
+) error {
 	body, err := json.Marshal(targets)
 	if err != nil {
 		return errors.Join(catalogErr, err)
@@ -41,7 +48,7 @@ func pollConnectorPreflight[C preflightCatalog, I preflightInput[C]](a agent, ct
 	if !work.matches(targets) {
 		err = ErrConflict
 	} else {
-		receipt.Plan, err = prepare(ctx, work)
+		receipt.Plan, err = prepare(ctx, work, claim.Lease)
 		switch {
 		case err == nil:
 			receipt.Status = "ready"
@@ -52,6 +59,10 @@ func pollConnectorPreflight[C preflightCatalog, I preflightInput[C]](a agent, ct
 	body, encodeErr := json.Marshal(receipt)
 	if encodeErr != nil {
 		return errors.Join(catalogErr, err, encodeErr)
+	}
+	token, tokenErr := a.token()
+	if tokenErr != nil {
+		return errors.Join(catalogErr, err, tokenErr)
 	}
 	req = projecthttp.Request{Target: a.target.JoinPath(kind+"-preflights", work.preflightID(), "receipt"),
 		Method: http.MethodPut, Status: http.StatusOK, Body: body}

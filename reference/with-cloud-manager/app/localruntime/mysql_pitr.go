@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"with-cloud-manager/app/delivery"
@@ -16,6 +17,10 @@ func PlanMySQLPITR(ctx context.Context, profile string) (OperationPlan, error) {
 	if err != nil {
 		return OperationPlan{}, err
 	}
+	return mysqlPITROperationPlan(plan)
+}
+
+func mysqlPITROperationPlan(plan delivery.MySQLPITRApproval) (OperationPlan, error) {
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		return OperationPlan{}, err
@@ -50,25 +55,27 @@ func (op Operation) checkMySQLPITREvidence(receipt OperationReceipt, now time.Ti
 	return &report, true
 }
 
-func mysqlPITROperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool, *delivery.PITREvidence) {
+func mysqlPITROperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool, *delivery.PITREvidence, error) {
 	plan, valid := op.Plan.mysqlPITRPlan()
 	if !valid {
-		return "", false, nil
+		return "", false, nil, operationError("plan", ErrInvalid)
 	}
 	if !execute && op.WriteAuthorizedAt == nil {
-		return mysqlPITRNotDispatched, false, nil
+		return mysqlPITRNotDispatched, false, nil, nil
 	}
+	var failures error
 	for _, profile := range cfg.MySQLPITR {
 		report, dispatched, err := delivery.ExecuteMySQLPITR(ctx, profile, op.ID, op.Plan.SHA256, plan, execute, authorize)
 		if err == nil {
 			if report.ObjectivesMet {
-				return "restored", dispatched, &report
+				return "restored", dispatched, &report, nil
 			}
-			return recoveryObjectivesMissed, dispatched, &report
+			return recoveryObjectivesMissed, dispatched, &report, nil
 		}
 		if dispatched {
-			return "", true, nil
+			return "", true, nil, operationError("pitr_restore", err)
 		}
+		failures = errors.Join(failures, err)
 	}
-	return "", false, nil
+	return "", false, nil, operationError("pitr_precondition", errors.Join(ErrConflict, failures))
 }

@@ -27,7 +27,7 @@ func TestLivePostgresPITRApproval(t *testing.T) {
 	target := filepath.Join(parent, plan.Resource)
 	deny := func(context.Context) error { return errors.New("approval revoked") }
 	allow := func(context.Context) error { return nil }
-	if state, dispatched, report := postgresPITROperation(ctx, cfg, op, true, deny); state != "" || dispatched || report != nil {
+	if state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, true, deny); state != "" || dispatched || report != nil || err == nil {
 		t.Fatal("unapproved recovery was dispatched")
 	}
 	file, err := os.OpenFile(drift, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
@@ -38,7 +38,7 @@ func TestLivePostgresPITRApproval(t *testing.T) {
 	if err := errors.Join(writeErr, file.Close()); err != nil {
 		t.Fatal(err)
 	}
-	if state, dispatched, report := postgresPITROperation(ctx, cfg, op, true, allow); state != "" || !dispatched || report != nil {
+	if state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, true, allow); state != "" || !dispatched || report != nil || err == nil {
 		t.Fatal("changed WAL was accepted")
 	}
 	if err := os.Remove(drift); err != nil {
@@ -52,31 +52,31 @@ func TestLivePostgresPITRApproval(t *testing.T) {
 		}
 		return deny(call)
 	}
-	if state, dispatched, report := postgresPITROperation(ctx, cfg, op, true, revoke); state != "" || !dispatched || report != nil || calls != 3 {
+	if state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, true, revoke); state != "" || !dispatched || report != nil || calls != 3 || err == nil {
 		t.Fatalf("revoked publication: %q %v %d", state, dispatched, calls)
 	}
 	if _, err := os.Lstat(target); !os.IsNotExist(err) {
 		t.Fatal("unauthorized recovery target was published")
 	}
-	state, dispatched, report := postgresPITROperation(ctx, cfg, op, true, allow)
-	if state != "restored" || !dispatched || report == nil || !report.ObjectivesMet {
-		t.Fatalf("approved recovery: %q %v %+v", state, dispatched, report)
+	state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, true, allow)
+	if state != "restored" || !dispatched || report == nil || !report.ObjectivesMet || err != nil {
+		t.Fatalf("approved recovery: %q %v %+v %v", state, dispatched, report, err)
 	}
 	if _, err := os.Lstat(filepath.Join(target, "data", "postmaster.pid")); !os.IsNotExist(err) {
 		t.Fatal("recovered instance is still running")
 	}
-	state, dispatched, observed := postgresPITROperation(ctx, cfg, op, false, deny)
-	if state != "restored" || dispatched || observed == nil || *observed != *report {
+	state, dispatched, observed, err := postgresPITROperation(ctx, cfg, op, false, deny)
+	if state != "restored" || dispatched || observed == nil || *observed != *report || err != nil {
 		t.Fatalf("read-only reconciliation: %q %v %+v", state, dispatched, observed)
 	}
-	if state, dispatched, report := postgresPITROperation(ctx, cfg, op, true, allow); state != "" || dispatched || report != nil {
+	if state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, true, allow); state != "" || dispatched || report != nil || err == nil {
 		t.Fatal("repeated request overwrote or started the target")
 	}
 	config := filepath.Join(target, "data", "postgresql.auto.conf")
 	if err := os.WriteFile(config, []byte("# drift"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if state, dispatched, report := postgresPITROperation(ctx, cfg, op, false, deny); state != "" || dispatched || report != nil {
+	if state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, false, deny); state != "" || dispatched || report != nil || err == nil {
 		t.Fatal("modified target passed offline reconciliation")
 	}
 }
