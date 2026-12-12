@@ -19,7 +19,7 @@ export function WorkspaceDownload({ target, site, path, close }: {
   useEffect(() => {
     const job = new AbortController()
     async function restore() {
-      const store = await openDownloadCheckpoint(target, site, path)
+      const store = await openDownloadCheckpoint(target, site, path, job.signal)
       if (job.signal.aborted) {
         store?.close()
         return
@@ -52,40 +52,53 @@ export function WorkspaceDownload({ target, site, path, close }: {
     setBusy(true)
     setError('')
     try {
-      if (restart) {
-        await cache.current?.clear().catch(stopCaching)
-        checkpoint.current = emptyDownloadCheckpoint()
-        setProgress({ offset: 0, size: 0 })
-      }
-      const state = checkpoint.current
-      if (state.offset === state.size) {
-        const check = await readWorkspaceRange(target, site, path, 0, state.revision, job.signal)
-        if (check.size !== state.size) throw new Error(translate('workspace_files.invalid_result'))
-      }
-      while (state.size === undefined || state.offset < state.size) {
-        const part = await readWorkspaceRange(target, site, path, state.offset, state.revision, job.signal)
-        job.signal.throwIfAborted()
-        if (state.size !== undefined && part.size !== state.size) throw new Error(translate('workspace_files.invalid_result'))
-        if (cache.current) {
-          const saved = await cache.current.append(part, part.body, state.expiresAt).catch(() => false)
-          if (!saved) stopCaching()
-        }
-        state.parts.push(part.body)
-        state.revision = part.revision
-        state.size = part.size
-        state.offset += part.body.byteLength
-        setProgress({ offset: state.offset, size: part.size })
-        job.signal.throwIfAborted()
-      }
-      job.signal.throwIfAborted()
-      setBlob(new Blob(state.parts, { type: 'application/octet-stream' }))
-      state.parts = []
+      const store = cache.current
+      const transfer = () => receive(job.signal, restart)
+      if (store) await store.exclusive(job.signal, transfer)
+      else await transfer()
     } catch (failure) {
       if (!job.signal.aborted) setError(requestErrorMessage(failure))
     } finally {
       active.current = null
       setBusy(false)
     }
+  }
+
+  async function receive(signal: AbortSignal, restart: boolean) {
+    if (restart) {
+      await cache.current?.clear().catch(stopCaching)
+      checkpoint.current = emptyDownloadCheckpoint()
+    } else if (cache.current) {
+      const latest = await cache.current.load(true).catch(() => { stopCaching(); return undefined })
+      if (latest) checkpoint.current = latest
+    }
+    signal.throwIfAborted()
+    const state = checkpoint.current
+    setProgress({ offset: state.offset, size: state.size ?? 0 })
+    if (state.offset === state.size) {
+      const check = await readWorkspaceRange(target, site, path, 0, state.revision, signal)
+      if (check.size !== state.size || check.revision !== state.revision) throw new Error(translate('workspace_files.invalid_result'))
+    }
+    while (state.size === undefined || state.offset < state.size) {
+      const part = await readWorkspaceRange(target, site, path, state.offset, state.revision, signal)
+      signal.throwIfAborted()
+      if (state.size !== undefined && (part.size !== state.size || part.revision !== state.revision)) {
+        throw new Error(translate('workspace_files.invalid_result'))
+      }
+      if (cache.current) {
+        const saved = await cache.current.append(part, part.body, state.expiresAt).catch(() => false)
+        if (!saved) stopCaching()
+      }
+      state.parts.push(part.body)
+      state.revision = part.revision
+      state.size = part.size
+      state.offset += part.body.byteLength
+      setProgress({ offset: state.offset, size: part.size })
+      signal.throwIfAborted()
+    }
+    signal.throwIfAborted()
+    setBlob(new Blob(state.parts, { type: 'application/octet-stream' }))
+    state.parts = []
   }
 
   function stopCaching() {
