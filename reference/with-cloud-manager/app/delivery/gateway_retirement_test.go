@@ -96,14 +96,14 @@ func TestGatewayReclaimsOnlyAfterProtectedStop(t *testing.T) {
 		}
 		return nil
 	}
-	if ready, changed := g.ExecuteRetirement(t.Context(), approved, true, denyCleanup, stop, reclaim); ready || !changed || !stopped || cleaned {
+	if ready, changed, err := g.ExecuteRetirement(t.Context(), approved, true, denyCleanup, stop, reclaim); ready || !changed || !stopped || cleaned || err != nil {
 		t.Fatal("partial retirement did not hold resource reclamation")
 	}
-	if ready, changed := g.ExecuteRetirement(t.Context(), approved, false, nil, stop, reclaim); ready || changed {
+	if ready, changed, err := g.ExecuteRetirement(t.Context(), approved, false, nil, stop, reclaim); ready || changed || err != nil {
 		t.Fatal("read-only reconciliation applied cleanup or marked it complete")
 	}
 	authorized := func(context.Context) error { return nil }
-	if ready, changed := g.ExecuteRetirement(t.Context(), approved, true, authorized, stop, reclaim); !ready || !changed || !cleaned {
+	if ready, changed, err := g.ExecuteRetirement(t.Context(), approved, true, authorized, stop, reclaim); !ready || !changed || !cleaned || err != nil {
 		t.Fatal("authorized retirement did not finish cleanup")
 	}
 	if _, err := VerifySiteRecoveryPoint(t.Context(), fixture.profile.Repository, point.Point.ID, point.SHA256); err != nil {

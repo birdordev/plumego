@@ -15,6 +15,7 @@ const operationRoute = connectorRoute + "/operations"
 const operationItemRoute = operationRoute + "/:operation"
 const operationClaimRoute = connectorRoute + "/operation-claim"
 const localOperationBodyLimit = 4096
+const localOperationPlanLimit = 16 << 10
 
 func registerOperations(app *core.App, store Store) error {
 	return errors.Join(
@@ -34,7 +35,7 @@ func submitOperation(ctx context.Context, store Store, r *http.Request, req requ
 		return nil, ErrInvalid
 	}
 	var input OperationInput
-	if err := decodeOperation(r, &input); err != nil {
+	if err := contract.DecodeUniqueJSONRequest(r, &input, contract.JSONRequestOptions{MaxBytes: localOperationPlanLimit}); err != nil {
 		return nil, err
 	}
 	return store.SubmitOperation(ctx, req.token, req.scope, req.id, input)

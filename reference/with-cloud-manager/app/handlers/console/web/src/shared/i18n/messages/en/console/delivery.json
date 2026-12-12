@@ -176,5 +176,13 @@
   "delivery.recovery_row_digest": "Database row digest",
   "delivery.recovery_within_objective": "{{0}} ms of {{1}} ms, within objective",
   "delivery.recovery_exceeds_objective": "{{0}} ms of {{1}} ms, exceeds objective",
-  "delivery.recovery_no_measurements": "This receipt has no recorded recovery measurements."
+  "delivery.recovery_no_measurements": "This receipt has no recorded recovery measurements.",
+  "delivery.retirement_application": "Site application and release",
+  "delivery.retirement_domains": "Domains to remove",
+  "delivery.retirement_protect_until": "Keep recovery point at least until",
+  "delivery.retirement_runtime": "Runtime resources",
+  "delivery.retirement_reclaim_runtime": "Reclaim site containers and dedicated networks. Keep data volumes and external networks.",
+  "delivery.retirement_keep_runtime": "Keep stopped containers, networks and data volumes.",
+  "delivery.retirement_verified_reclaimed": "The connector verified that traffic was removed, the application stopped, runtime resources were reclaimed, and the recovery point is protected.",
+  "delivery.retirement_verified_stopped": "The connector verified that traffic was removed, the application stopped, and the recovery point is protected."
 }

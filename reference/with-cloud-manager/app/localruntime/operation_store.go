@@ -161,6 +161,12 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 				return err
 			}
 		}
+		if status == operationApproved && current.Plan.Kind == "site-gateway" &&
+			current.Plan.Action == "retire" && current.Plan.Manifest != "" {
+			if err := checkGatewayProtectionDeadline(ctx, tx, current.Plan); err != nil {
+				return err
+			}
+		}
 		if status == operationApproved && current.Plan.Version != "" {
 			if err := checkOperationVersion(ctx, tx, scope, id, current.Plan); err != nil {
 				return err

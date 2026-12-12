@@ -34,6 +34,6 @@ func gatewayCommand(ctx context.Context, command, profile, id string, out *json.
 	}
 	return out.Encode(localruntime.OperationInput{ID: id, Plan: localruntime.OperationPlan{
 		Kind: "site-gateway", Target: plan.Name, Action: action, Version: plan.Version, SHA256: plan.SHA256,
-		ArtifactSHA256: plan.ArtifactSHA256, BaselineSHA256: plan.BaselineSHA256,
+		ArtifactSHA256: plan.ArtifactSHA256, BaselineSHA256: plan.BaselineSHA256, Manifest: plan.Manifest,
 	}})
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"time"
 )
 
 const recoveryPointDirectory = ".site-recovery-points"
@@ -109,7 +110,7 @@ func (r *snapshotRepository) verifyRecoveryPoint(ctx context.Context, id, finger
 	return receipt, nil
 }
 
-func RetireSiteRecoveryPoint(ctx context.Context, repository, id, fingerprint string) (SiteRecoveryReceipt, error) {
+func RetireSiteRecoveryPoint(ctx context.Context, repository, id, fingerprint string) (_ SiteRecoveryReceipt, retErr error) {
 	if !namePattern.MatchString(id) || !hexDigestPattern.MatchString(fingerprint) {
 		return SiteRecoveryReceipt{}, errSiteRecoveryPoint
 	}
@@ -122,7 +123,14 @@ func RetireSiteRecoveryPoint(ctx context.Context, repository, id, fingerprint st
 	if err != nil {
 		return SiteRecoveryReceipt{}, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
+	until, err := readRecoveryPointHold(root, id, fingerprint)
+	if err != nil {
+		return SiteRecoveryReceipt{}, err
+	}
+	if until.After(time.Now()) {
+		return SiteRecoveryReceipt{}, ErrRecoveryPointHeld
+	}
 	active := id + ".json"
 	retired := retiredRecoveryPointPrefix + active
 	if _, err := root.Lstat(retired); err == nil {

@@ -6,18 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"time"
 )
 
 var errGatewayRetirement = errors.New("cannot verify the site retirement or its protected recovery point")
 
 type GatewayRetirement struct {
-	ReclaimRuntime     bool   `json:"reclaim_runtime,omitempty"`
-	Bundle             string `json:"bundle"`
-	Repository         string `json:"repository"`
-	RecoveryPoint      string `json:"recovery_point"`
-	RecoverySHA256     string `json:"recovery_sha256"`
-	StopSHA256         string `json:"stop_sha256"`
-	StopArtifactSHA256 string `json:"stop_artifact_sha256"`
+	ProtectUntil       *time.Time `json:"protect_until,omitempty"`
+	ReclaimRuntime     bool       `json:"reclaim_runtime,omitempty"`
+	Bundle             string     `json:"bundle"`
+	Repository         string     `json:"repository"`
+	RecoveryPoint      string     `json:"recovery_point"`
+	RecoverySHA256     string     `json:"recovery_sha256"`
+	StopSHA256         string     `json:"stop_sha256"`
+	StopArtifactSHA256 string     `json:"stop_artifact_sha256"`
 }
 
 type GatewayRetirementWorkload struct {
@@ -29,7 +31,8 @@ func (g *Gateway) HasManagedRetirement() bool { return g.profile.Retirement != n
 func (r GatewayRetirement) valid() bool {
 	return safeAbsolute(r.Bundle) && safeAbsolute(r.Repository) && namePattern.MatchString(r.RecoveryPoint) &&
 		hexDigestPattern.MatchString(r.RecoverySHA256) && hexDigestPattern.MatchString(r.StopSHA256) &&
-		hexDigestPattern.MatchString(r.StopArtifactSHA256)
+		hexDigestPattern.MatchString(r.StopArtifactSHA256) &&
+		(r.ProtectUntil == nil || validRecoveryProtectionDeadline(*r.ProtectUntil))
 }
 
 func (g *Gateway) loadRetirement() (ComposeBundle, error) {
@@ -75,14 +78,14 @@ type gatewayRetirementStage func(context.Context, GatewayRetirementWorkload, boo
 
 func (g *Gateway) ExecuteRetirement(ctx context.Context, approved GatewayIntent, execute bool,
 	authorize func(context.Context) error, observeOrStop, reclaim gatewayRetirementStage,
-) (bool, bool) {
+) (bool, bool, error) {
 	r := g.profile.Retirement
 	if r == nil || observeOrStop == nil || r.ReclaimRuntime && reclaim == nil || g.fingerprint(approved.BaselineSHA256) != approved {
-		return false, false
+		return false, false, errGatewayRetirement
 	}
 	repo, err := g.lockRetirement(ctx)
 	if err != nil {
-		return false, false
+		return false, false, err
 	}
 	defer repo.close()
 	workload := GatewayRetirementWorkload{Project: g.retiring.Application.Name, Version: g.retiring.Application.Version,
@@ -90,16 +93,31 @@ func (g *Gateway) ExecuteRetirement(ctx context.Context, approved GatewayIntent,
 	if r.ReclaimRuntime {
 		state, _ := reclaim(ctx, workload, false, nil)
 		if state != "pending" && state != "reclaimed" {
-			return false, false
+			return false, false, errGatewayRetirement
 		}
 	}
 	before, _ := observeOrStop(ctx, workload, false, nil)
 	if before != "running" && before != "stopped" {
-		return false, false
+		return false, false, errGatewayRetirement
 	}
-	ready, wrote := g.applyRoutes(ctx, approved, execute, authorize)
+	var holdErr error
+	writeGate := authorize
+	if r.ProtectUntil != nil && authorize != nil {
+		writeGate = func(ctx context.Context) error {
+			if !r.ProtectUntil.After(time.Now()) {
+				holdErr = errGatewayRetirement
+				return holdErr
+			}
+			if err := authorize(ctx); err != nil {
+				return err
+			}
+			holdErr = repo.holdRecoveryPoint(ctx, r.RecoveryPoint, r.RecoverySHA256, *r.ProtectUntil)
+			return holdErr
+		}
+	}
+	ready, wrote := g.applyRoutes(ctx, approved, execute, writeGate)
 	if !ready {
-		return false, wrote
+		return false, wrote, holdErr
 	}
 	gate := func(require string) func(context.Context) error {
 		return func(ctx context.Context) error {
@@ -110,22 +128,41 @@ func (g *Gateway) ExecuteRetirement(ctx context.Context, approved GatewayIntent,
 			if state, _ := observeOrStop(ctx, workload, false, nil); state != require {
 				return errGatewayRetirement
 			}
-			return authorize(ctx)
+			return writeGate(ctx)
 		}
 	}
 	if before == "running" {
 		if !execute {
-			return false, wrote
+			return false, wrote, holdErr
 		}
 		state, stopped := observeOrStop(ctx, workload, true, gate("running"))
 		wrote = wrote || stopped
 		if state != "stopped" {
-			return false, wrote
+			return false, wrote, holdErr
 		}
 	}
-	if !r.ReclaimRuntime {
-		return true, wrote
+	if r.ReclaimRuntime {
+		state, reclaimed := reclaim(ctx, workload, execute, gate("stopped"))
+		wrote = wrote || reclaimed
+		if state != "reclaimed" {
+			return false, wrote, holdErr
+		}
 	}
-	state, reclaimed := reclaim(ctx, workload, execute, gate("stopped"))
-	return state == "reclaimed", wrote || reclaimed
+	if r.ProtectUntil == nil {
+		return true, wrote, nil
+	}
+	protected, err := repo.recoveryProtection(r.RecoveryPoint, r.RecoverySHA256)
+	if err != nil {
+		return false, wrote, err
+	}
+	if protected.Before(*r.ProtectUntil) {
+		if !execute {
+			return false, wrote, nil
+		}
+		if err := gate("stopped")(ctx); err != nil {
+			return false, wrote, err
+		}
+		return true, true, nil
+	}
+	return true, wrote, nil
 }

@@ -4,7 +4,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { parsePlan, submitPlan, type LocalOperation } from './api'
 import { PlanDetails } from './PlanDetails'
 
-const maxPlanBytes = 4096
+const maxPlanBytes = 16 * 1024
 
 export function SubmitPlan({ target, saved, project }: { target: string; saved: (operation: LocalOperation) => void; project?: string }) {
   const [value, setValue] = useState('')
@@ -12,6 +12,7 @@ export function SubmitPlan({ target, saved, project }: { target: string; saved: 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   function parseTargetPlan(raw: string) {
+    if (new TextEncoder().encode(raw).byteLength > maxPlanBytes) return undefined
     const input = parsePlan(raw)
     if (project && (input?.plan.kind !== 'site-project-release' || input.plan.target !== project)) return undefined
     return input

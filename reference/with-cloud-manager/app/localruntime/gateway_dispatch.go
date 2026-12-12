@@ -24,12 +24,12 @@ func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, ex
 	}
 	approved := delivery.GatewayIntent{
 		Name: op.Plan.Target, Version: op.Plan.Version, Lifecycle: lifecycle, ArtifactSHA256: op.Plan.ArtifactSHA256,
-		BaselineSHA256: op.Plan.BaselineSHA256, SHA256: op.Plan.SHA256,
+		BaselineSHA256: op.Plan.BaselineSHA256, SHA256: op.Plan.SHA256, Manifest: op.Plan.Manifest,
 	}
 	var ready, dispatched bool
-	var composeErr error
+	var composeErr, retirementErr error
 	if gateway.HasManagedRetirement() {
-		ready, dispatched = gateway.ExecuteRetirement(ctx, approved, execute, gate,
+		ready, dispatched, retirementErr = gateway.ExecuteRetirement(ctx, approved, execute, gate,
 			func(ctx context.Context, workload delivery.GatewayRetirementWorkload, write bool, allow func(context.Context) error) (string, bool) {
 				sub := op
 				sub.Plan = composeStopPlanForRetirement(workload)
@@ -42,13 +42,14 @@ func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, ex
 	} else {
 		ready, dispatched = gateway.Execute(ctx, approved, execute, gate)
 	}
+	retirementErr = errors.Join(composeErr, operationError("retirement", retirementErr))
 	if ready {
 		if lifecycle == "retire" {
-			return "retired", dispatched, composeErr
+			return "retired", dispatched, retirementErr
 		}
-		return "running", dispatched, composeErr
+		return "running", dispatched, retirementErr
 	}
-	return "", dispatched, composeErr
+	return "", dispatched, retirementErr
 }
 
 func composeStopPlanForRetirement(workload delivery.GatewayRetirementWorkload) OperationPlan {

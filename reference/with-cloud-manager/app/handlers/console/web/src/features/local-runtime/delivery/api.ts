@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { time } from '@/shared/api/fields'
 import { request } from '@/features/session/client'
+import { readGatewayRetirement } from './gateway-retirement'
 import { workspaceTransferLimit } from '../files/api'
 import { pvcRecoveryEvidence, readPVCRecoveryPlan } from './pvcRecovery'
 import { pitrEvidence, readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
@@ -133,6 +134,10 @@ export const localPlan = z.strictObject({
     const container = manifest && readContainerLifecycle(manifest)
     return !!container && (action === 'create' && !container.container_id || action === 'retire' && !!container.container_id) &&
       label.safeParse(resource).success && !!version && !!baseline_sha256 && !generation && !origin && size === undefined && !source
+  }
+  if (kind === 'site-gateway' && action === 'retire' && manifest) {
+    return !!readGatewayRetirement(manifest) && !!version && !!baseline_sha256 &&
+      !resource && !generation && !source && !origin && size === undefined
   }
   if (manifest !== undefined) return false
   if (kind === 'workspace-copy' || kind === 'workspace-move') return !!resource && !!generation && !!source && source !== resource &&

@@ -176,5 +176,13 @@
   "delivery.recovery_row_digest": "数据库行样本摘要",
   "delivery.recovery_within_objective": "实测 {{0}} 毫秒，目标 {{1}} 毫秒，达标",
   "delivery.recovery_exceeds_objective": "实测 {{0}} 毫秒，目标 {{1}} 毫秒，超出目标",
-  "delivery.recovery_no_measurements": "这条回执未记录恢复实测值。"
+  "delivery.recovery_no_measurements": "这条回执未记录恢复实测值。",
+  "delivery.retirement_application": "站点应用及版本",
+  "delivery.retirement_domains": "摘除的域名",
+  "delivery.retirement_protect_until": "恢复点至少保留至",
+  "delivery.retirement_runtime": "运行资源",
+  "delivery.retirement_reclaim_runtime": "回收站点容器和专用网络，保留数据卷及外部网络。",
+  "delivery.retirement_keep_runtime": "保留已停止的容器、网络和数据卷。",
+  "delivery.retirement_verified_reclaimed": "连接器已核验摘流量、停止应用和运行资源回收，恢复点已加保护。",
+  "delivery.retirement_verified_stopped": "连接器已核验摘流量和停止应用，恢复点已加保护。"
 }

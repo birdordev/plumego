@@ -53,6 +53,15 @@ func reclaimComposeRuntime(ctx context.Context, cfg collectorConfig, plan Operat
 	if len(current.containers)+len(current.networks) == 0 {
 		return "reclaimed", false
 	}
+	owned := make(map[string]bool, len(current.containers))
+	for _, container := range current.containers {
+		owned[container.ID] = true
+	}
+	for _, network := range current.networks {
+		if !verifyComposeReclaimNetwork(ctx, client, network, owned) {
+			return "", false
+		}
+	}
 	if !execute {
 		return "pending", false
 	}
@@ -74,7 +83,7 @@ func reclaimComposeRuntime(ctx context.Context, cfg collectorConfig, plan Operat
 		return "", wrote
 	}
 	for _, network := range remaining.networks {
-		if !profile.matchesEngine(ctx, client) || authorize(ctx) != nil || !verifyComposeReclaimNetwork(ctx, client, network) {
+		if !profile.matchesEngine(ctx, client) || authorize(ctx) != nil || !verifyComposeReclaimNetwork(ctx, client, network, nil) {
 			return "", wrote
 		}
 		wrote = true
@@ -159,15 +168,24 @@ func (s composeReclaimSnapshot) stopped() bool {
 	return true
 }
 
-func verifyComposeReclaimNetwork(ctx context.Context, client *http.Client, expected composeReclaimResource) bool {
+func verifyComposeReclaimNetwork(ctx context.Context, client *http.Client, expected composeReclaimResource, owned map[string]bool) bool {
 	var result struct {
 		composeReclaimResource
 		Containers map[string]json.RawMessage
 	}
-	return dockerGet(ctx, client, "http://docker", "/networks/"+expected.ID, "", &result) == nil &&
-		result.ID == expected.ID && result.Name == expected.Name && result.Driver == expected.Driver && result.Scope == expected.Scope &&
-		result.Labels[projectLabel] == expected.Labels[projectLabel] && result.Labels[networkLabel] == expected.Labels[networkLabel] &&
-		len(result.Containers) == 0
+	if err := dockerGet(ctx, client, "http://docker", "/networks/"+expected.ID, "", &result); err != nil {
+		return false
+	}
+	if result.ID != expected.ID || result.Name != expected.Name || result.Driver != expected.Driver || result.Scope != expected.Scope ||
+		result.Labels[projectLabel] != expected.Labels[projectLabel] || result.Labels[networkLabel] != expected.Labels[networkLabel] {
+		return false
+	}
+	for id := range result.Containers {
+		if !owned[id] {
+			return false
+		}
+	}
+	return true
 }
 
 func deleteComposeRuntimeObject(ctx context.Context, client *http.Client, path string) bool {

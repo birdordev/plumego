@@ -187,6 +187,9 @@ func (p OperationPlan) valid() bool {
 			validLabel.MatchString(p.Version) && validSHA(p.BaselineSHA256) && validSHA(p.ArtifactSHA256) &&
 			p.SHA256 == p.containerLifecycleFingerprint() && p.Size == 0 && p.Source == "" && p.Generation == "" && p.Origin == ""
 	}
+	if p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" {
+		return p.validProtectedGatewayRetirement()
+	}
 	if p.Manifest != "" {
 		return false
 	}
@@ -269,7 +272,8 @@ func (p OperationPlan) workspaceWrite() bool {
 }
 
 func (p OperationPlan) requiresOperationManager() bool {
-	return p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind ||
+	return p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
+		p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind ||
 		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind
 }
 

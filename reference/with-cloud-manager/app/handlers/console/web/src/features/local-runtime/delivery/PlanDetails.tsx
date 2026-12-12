@@ -1,6 +1,8 @@
 import { DetailFields, type DetailField } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
 import { readArchiveManifest, readContainerLifecycle, readRecoverySummary, readRuntimeInstallPlan, type LocalPlan } from './api'
+import { readGatewayRetirement } from './gateway-retirement'
+import { dateText } from '../format'
 import { operationActionLabel, operationKinds } from './labels'
 import { readPVCRecoveryPlan } from './pvcRecovery'
 import { readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
@@ -30,6 +32,15 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('ui.resource_type'), operationKinds[plan.kind] ?? plan.kind],
     [translate('ui.operation'), operationActionLabel(plan.kind, plan.action)],
     [translate('pod.release_target'), plan.target],
+  )
+  const retirement = plan.kind === 'site-gateway' && plan.action === 'retire' && readGatewayRetirement(plan.manifest)
+  if (retirement) fields.push(
+    [translate('delivery.retirement_application'), <><bdi>{retirement.application}</bdi> <code>{retirement.release}</code></>],
+    [translate('delivery.retirement_domains'), <ul>{retirement.domains.map((domain) => <li key={domain}><bdi>{domain}</bdi></li>)}</ul>],
+    [translate('delivery.recovery_point'), <><bdi>{retirement.recovery_point}</bdi> <code>{retirement.recovery_sha256}</code></>],
+    [translate('delivery.retirement_protect_until'), <time dateTime={retirement.protect_until}>{dateText(retirement.protect_until)}</time>],
+    [translate('delivery.retirement_runtime'), retirement.reclaim_runtime ?
+      translate('delivery.retirement_reclaim_runtime') : translate('delivery.retirement_keep_runtime')],
   )
   if (plan.source) fields.push([translate('workspace_files.copy_source'), plan.source])
   const files = plan.manifest && readArchiveManifest(plan.manifest)

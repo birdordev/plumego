@@ -8,6 +8,7 @@ import { reviewPlan, submitWorkspaceRecycle, type LocalOperation, type Workspace
 import { operationReceiptLabel, operationStatuses } from './labels'
 import { PlanDetails } from './PlanDetails'
 import { RecoveryEvidence } from './RecoveryEvidence'
+import { readGatewayRetirement } from './gateway-retirement'
 import { readPVCRecoveryPlan } from './pvcRecovery'
 import { readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { readKeeperPlan } from './keeper'
@@ -24,6 +25,9 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
   const approver = session?.project.role === 'approver'
   const claimExpired = entry.claim_until && new Date(entry.claim_until) <= new Date()
   const { plan, receipt } = entry
+  const completedRetirement = entry.status === 'succeeded' && receipt?.status === 'succeeded' &&
+    receipt.state === 'retired' && receipt.sha256 === plan.sha256 && plan.kind === 'site-gateway' &&
+    plan.action === 'retire' && readGatewayRetirement(plan.manifest)
   const completedRecovery = plan.kind === 'site-recovery-drill' &&
     (receipt?.state === 'restored' || receipt?.state === 'recovery_objectives_missed')
   const pvc = plan.kind === 'site-pvc-recovery' && readPVCRecoveryPlan(plan.manifest)
@@ -97,6 +101,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       ] as const : []),
       ...(chReceipt ? [[translate('delivery.ch_verified_shards'), chReceipt.verified_shards]] as const : []),
     ]} />
+    {completedRetirement && <p role="status">{completedRetirement.reclaim_runtime ?
+      translate('delivery.retirement_verified_reclaimed') : translate('delivery.retirement_verified_stopped')}</p>}
     {completedRecovery && (receipt?.recovery ? <RecoveryEvidence evidence={receipt.recovery} /> :
       <p>{translate('delivery.recovery_no_measurements')}</p>)}
     {pvc && pvcReceipt && <RecoveryEvidence evidence={{ ...pvcReceipt, max_rpo_ms: pvc.max_rpo_ms,

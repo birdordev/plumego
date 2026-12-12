@@ -1,0 +1,21 @@
+import { z } from 'zod'
+import { time } from '@/shared/api/fields'
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/u)
+const name = z.string().min(1).max(128)
+const domain = z.string().regex(/^[a-z0-9.-]+$/u).max(253)
+
+const retirement = z.strictObject({
+  application: name, release: name, domains: z.array(domain).min(1).max(24),
+  recovery_point: name, recovery_sha256: digest, protect_until: time, reclaim_runtime: z.boolean(),
+}).refine(({ domains }) => new Set(domains).size === domains.length)
+
+export function readGatewayRetirement(raw: string | undefined) {
+  if (!raw || raw.length > 8192) return undefined
+  try {
+    const result = retirement.safeParse(JSON.parse(raw))
+    return result.success ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}

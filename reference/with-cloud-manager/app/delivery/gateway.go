@@ -36,6 +36,7 @@ type SiteBinding struct {
 }
 
 type GatewayIntent struct {
+	Manifest       string
 	Name           string
 	Version        string
 	Lifecycle      string
@@ -45,14 +46,15 @@ type GatewayIntent struct {
 }
 
 type Gateway struct {
-	profile  GatewayProfile
-	socket   os.FileInfo
-	routes   []byte
-	sites    []gatewaySite
-	client   *http.Client
-	ca       *x509.CertPool
-	caHash   string
-	retiring ComposeBundle
+	retirementManifest string
+	profile            GatewayProfile
+	socket             os.FileInfo
+	routes             []byte
+	sites              []gatewaySite
+	client             *http.Client
+	ca                 *x509.CertPool
+	caHash             string
+	retiring           ComposeBundle
 }
 
 type gatewaySite struct {
@@ -143,6 +145,10 @@ func LoadGateway(path string) (*Gateway, error) {
 		if err != nil {
 			return nil, err
 		}
+		g.retirementManifest, err = g.describeRetirement()
+		if err != nil {
+			return nil, err
+		}
 	}
 	data, err := json.Marshal(routes)
 	if err != nil {
@@ -183,13 +189,24 @@ func (g *Gateway) fingerprint(baseline string) GatewayIntent {
 			values = append(values, "reclaim-runtime")
 		}
 	}
+	manifest := g.retirementManifest
+	if manifest != "" {
+		values = append(values, "retirement-protection", manifest)
+	}
 	artifact := sum([]byte(strings.Join(values, "\x00")))
+	fingerprint := sum([]byte("site-gateway\x00" + artifact + "\x00" + baseline))
+	if manifest != "" {
+		fingerprint = GatewayRetirementFingerprint(g.profile.Name, g.profile.Version, artifact, baseline, manifest)
+	}
 	return GatewayIntent{Name: g.profile.Name, Version: g.profile.Version, Lifecycle: g.profile.Lifecycle, ArtifactSHA256: artifact,
-		BaselineSHA256: baseline, SHA256: sum([]byte("site-gateway\x00" + artifact + "\x00" + baseline))}
+		BaselineSHA256: baseline, SHA256: fingerprint, Manifest: manifest}
 }
 
 func (g *Gateway) Plan(ctx context.Context) (GatewayIntent, error) {
-	if g.profile.Retirement != nil {
+	if r := g.profile.Retirement; r != nil {
+		if r.ProtectUntil != nil && !r.ProtectUntil.After(time.Now()) {
+			return GatewayIntent{}, errGatewayRetirement
+		}
 		repo, err := g.lockRetirement(ctx)
 		if err != nil {
 			return GatewayIntent{}, err

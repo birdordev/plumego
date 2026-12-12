@@ -101,10 +101,34 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 	}
 	profiles.Lifecycle, profiles.Version = "retire", "v2"
 	profiles.RetireDomains, profiles.Sites = []string{domain}, []delivery.SiteBinding{}
-	profiles.Retirement = &delivery.GatewayRetirement{ReclaimRuntime: os.Getenv("CMP_TEST_RETIRE_RECLAIM") == "1", Bundle: bundlePath, Repository: filepath.Join(root, "snapshots"),
+	protectUntil := time.Now().UTC().Truncate(time.Second).Add(48 * time.Hour)
+	profiles.Retirement = &delivery.GatewayRetirement{ProtectUntil: &protectUntil, ReclaimRuntime: os.Getenv("CMP_TEST_RETIRE_RECLAIM") == "1", Bundle: bundlePath, Repository: filepath.Join(root, "snapshots"),
 		RecoveryPoint: point.Point.ID, RecoverySHA256: point.SHA256, StopSHA256: planStop.Plan.SHA256, StopArtifactSHA256: planStop.Plan.ArtifactSHA256}
 	retirementFixtureJSON(t, gatewayPath, profiles)
 	retire := retirementGatewayPlan(t, ctx, gatewayPath)
+	if profiles.Retirement.ReclaimRuntime {
+		foreign := name + "-foreign"
+		run("run", "-d", "--name", foreign, "--network", name+"_default", "--entrypoint", "sleep", pgImage, "120")
+		removed := false
+		t.Cleanup(func() {
+			if removed {
+				return
+			}
+			cleanup, stop := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+			defer stop()
+			if err := native(cleanup, "rm", "-f", foreign).Run(); err != nil {
+				t.Error(err)
+			}
+		})
+		if state, sent, err := gatewayOperation(ctx, config, retire, true, allow); state != "" || sent || err == nil {
+			t.Fatalf("external network attachment did not block retirement: %q %t %v", state, sent, err)
+		}
+		if body := retirementGatewayBody(t, ctx, profiles, domain); !strings.Contains(body, "Welcome to nginx") {
+			t.Fatal("retirement withdrew traffic while a foreign container depended on the network")
+		}
+		run("rm", "-f", foreign)
+		removed = true
+	}
 	deny := func(context.Context) error { return errors.New("approval absent") }
 	if state, dispatched, err := gatewayOperation(ctx, config, retire, true, deny); state != "" || dispatched || err != nil {
 		t.Fatalf("unapproved retirement dispatched: %q %t", state, dispatched)
@@ -122,6 +146,9 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 	}
 	if state, dispatched, err := gatewayOperation(ctx, config, retire, true, cutOnly); state != "" || !dispatched || authorizations != 2 || err == nil || operationFailurePhases(err) != "authorization" {
 		t.Fatalf("partial retirement did not record the route write: %q %t %d", state, dispatched, authorizations)
+	}
+	if _, err := delivery.RetireSiteRecoveryPoint(ctx, profiles.Retirement.Repository, point.Point.ID, point.SHA256); !errors.Is(err, delivery.ErrRecoveryPointHeld) {
+		t.Fatalf("partial retirement did not persist recovery protection: %v", err)
 	}
 	if body := retirementGatewayBody(t, ctx, profiles, domain); strings.Contains(body, "Welcome to nginx") {
 		t.Fatal("retired domain still proxies to the site")
@@ -153,6 +180,75 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 	run("volume", "inspect", name+"-database")
 	if _, err := delivery.VerifySiteRecoveryPoint(ctx, profiles.Retirement.Repository, point.Point.ID, point.SHA256); err != nil {
 		t.Fatalf("retirement released the protected recovery point: %v", err)
+	}
+	verifyRetiredSiteRecovery(t, ctx, bundle, point, root, docker, run, native)
+}
+
+func verifyRetiredSiteRecovery(t *testing.T, ctx context.Context, source delivery.ComposeBundle, point delivery.SiteRecoveryReceipt,
+	root, docker string, run func(...string) string, native func(context.Context, ...string) *exec.Cmd,
+) {
+	t.Helper()
+	targetApp := source.Application
+	targetApp.Name += "-restore"
+	target := source.Target
+	target.Port = retirementFixturePort(t)
+	bundle, err := delivery.PrepareCompose(targetApp, target, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	container, data := targetApp.Name+"-isolated", targetApp.Name+"-database"
+	run("volume", "create", data)
+	var launched bool
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 10*time.Second)
+		defer cancel()
+		if launched {
+			if err := native(cleanup, "rm", "-fv", container).Run(); err != nil {
+				t.Error(err)
+			}
+		}
+		if err := native(cleanup, "volume", "rm", data).Run(); err != nil {
+			t.Error(err)
+		}
+	})
+	db := targetApp.Database
+	run("run", "-d", "--name", container, "--network", "none",
+		"--label", projectLabel+"="+targetApp.Name, "--label", serviceLabel+"=database",
+		"--label", "dev.plumego.cloud-manager.application="+targetApp.Name,
+		"--label", "dev.plumego.cloud-manager.application-version="+targetApp.Version,
+		"-e", "POSTGRES_DB="+db.Name, "-e", "POSTGRES_USER="+db.User, "-e", "POSTGRES_PASSWORD_FILE=/credentials/password",
+		"-v", data+":/var/lib/postgresql/data", "-v", db.Credentials+":/credentials:ro", db.Image)
+	launched = true
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		err := native(ctx, "exec", container, "pg_isready", "-h", "127.0.0.1", "-U", db.User, "-d", db.Name).Run()
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			t.Fatalf("isolated recovery database did not start: %v", err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	repository := filepath.Join(root, "snapshots")
+	dbProfile := filepath.Join(root, "restore-database.json")
+	retirementFixtureJSON(t, dbProfile, delivery.DatabaseProfile{Name: targetApp.Name, Version: targetApp.Version,
+		Bundle: filepath.Join(filepath.Dir(bundle.Profile), "bundle.json"), DockerBinary: docker, BackupRoot: repository, BackupID: point.Point.Database.Manifest.ID})
+	profile := filepath.Join(root, "restore-point.json")
+	key, rpo := int64(7), int64(60000)
+	retirementFixtureJSON(t, profile, delivery.SiteRecoveryDrillProfile{Name: targetApp.Name, Version: targetApp.Version,
+		Repository: repository, PointID: point.Point.ID, PointSHA256: point.SHA256, DatabaseProfile: dbProfile,
+		Destination: filepath.Join(root, "readback"), FailureAt: time.Now().UTC(), MaxRPOMillis: &rpo, MaxRTOMillis: 60000,
+		FileSample: "index.html", FileSHA256: digest([]byte("test retirement")),
+		DatabaseSample: delivery.SiteRowProbe{Table: "recovery_check", KeyColumn: "id", Column: "id", Key: &key, SHA256: digest([]byte("7"))},
+	})
+	approved, err := delivery.PlanSiteRecoveryDrill(ctx, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, wrote, err := delivery.ExecuteSiteRecoveryDrill(ctx, profile, "after-retirement", approved, true, func(context.Context) error { return nil })
+	if err != nil || !wrote || !report.ObjectivesMet || report.PointSHA256 != point.SHA256 {
+		t.Fatalf("protected files and database did not recover after retirement: %+v %t %v", report, wrote, err)
 	}
 }
 
@@ -244,7 +340,7 @@ func retirementGatewayPlan(t *testing.T, ctx context.Context, path string) Opera
 		t.Fatal(err)
 	}
 	return Operation{OperationInput: OperationInput{ID: "retire", Plan: OperationPlan{Kind: "site-gateway", Action: "retire",
-		Target: preview.Name, Version: preview.Version, SHA256: preview.SHA256, BaselineSHA256: preview.BaselineSHA256, ArtifactSHA256: preview.ArtifactSHA256}}}
+		Target: preview.Name, Version: preview.Version, SHA256: preview.SHA256, BaselineSHA256: preview.BaselineSHA256, ArtifactSHA256: preview.ArtifactSHA256, Manifest: preview.Manifest}}}
 }
 
 func retirementCaddy(t *testing.T, ctx context.Context, root, binary, bundlePath string) (string, delivery.GatewayProfile) {

@@ -176,5 +176,13 @@
   "delivery.recovery_row_digest": "資料庫資料列樣本摘要",
   "delivery.recovery_within_objective": "實測 {{0}} 毫秒，目標 {{1}} 毫秒，達標",
   "delivery.recovery_exceeds_objective": "實測 {{0}} 毫秒，目標 {{1}} 毫秒，超出目標",
-  "delivery.recovery_no_measurements": "這筆回執未記錄復原實測值。"
+  "delivery.recovery_no_measurements": "這筆回執未記錄復原實測值。",
+  "delivery.retirement_application": "站點應用程式及版本",
+  "delivery.retirement_domains": "移除的網域",
+  "delivery.retirement_protect_until": "還原點至少保留至",
+  "delivery.retirement_runtime": "執行資源",
+  "delivery.retirement_reclaim_runtime": "回收站點容器和專用網路，保留資料卷及外部網路。",
+  "delivery.retirement_keep_runtime": "保留已停止的容器、網路和資料卷。",
+  "delivery.retirement_verified_reclaimed": "連接器已核對摘除流量、停止應用程式及回收執行資源，還原點已加上保護。",
+  "delivery.retirement_verified_stopped": "連接器已核對摘除流量和停止應用程式，還原點已加上保護。"
 }
