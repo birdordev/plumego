@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|postgres-pitr-prepare|postgres-wal-archive|mysql-pitr-prepare|mysql-binlog-archive|cache-backup|cache-stage-restore|cache-aof-stage-restore|clickhouse-backup|clickhouse-chain-backup|clickhouse-chain-stage-restore|clickhouse-keeper-plan|clickhouse-keeper-restore|clickhouse-stage-restore|clickhouse-shards-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|podman-resources|podman-resource-plan|project-runtimes|native-lnmp-prepare|native-lnmp-package-plan|native-lnmp-package-apply|native-lnmp-db-init|native-lnmp-release-plan|native-lnmp-release-apply|project-prepare|project-release-plan|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-operation-plan|firewall-scan|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|pvc-files-backup|pvc-files-restore|site-recovery-point-record|site-recovery-point-verify|site-recovery-point-retire|site-recovery-drill-plan|site-recovery-drill-report|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|postgres-pitr-prepare|postgres-wal-archive|mysql-pitr-prepare|mysql-binlog-archive|cache-backup|cache-stage-restore|cache-aof-stage-restore|clickhouse-backup|clickhouse-chain-backup|clickhouse-chain-stage-restore|clickhouse-keeper-plan|clickhouse-keeper-restore|clickhouse-stage-restore|clickhouse-shards-stage-restore|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|podman-resources|podman-resource-plan|project-runtimes|project-runtime-install-plan|project-runtime-install|native-lnmp-prepare|native-lnmp-package-plan|native-lnmp-package-apply|native-lnmp-db-init|native-lnmp-release-plan|native-lnmp-release-apply|project-prepare|project-release-plan|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-operation-plan|firewall-scan|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|pvc-files-backup|pvc-files-restore|site-recovery-point-record|site-recovery-point-verify|site-recovery-point-retire|site-recovery-drill-plan|site-recovery-drill-report|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -70,6 +70,8 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	nativeRelease := options.String("native-lnmp-release", "", "private native LNMP activation profile")
 	nativeDatabaseInit := options.String("native-lnmp-bootstrap", "", "private native LNMP database bootstrap profile")
 	nativeLNMP := options.String("native-lnmp", "", "private native LNMP site profile")
+	projectRuntime := options.String("project-runtime", "", "private native project runtime profile")
+	runtimePlanSHA := options.String("runtime-plan-sha256", "", "approved runtime installation plan digest")
 	project := options.String("project", "", "private native project profile")
 	projectRelease := options.String("project-release", "", "private native project release profile")
 	integrity := options.String("integrity", "", "private site integrity profile")
@@ -179,6 +181,18 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 		return out.Encode(receipt)
 	case "project-runtimes":
 		return out.Encode(delivery.ProjectRuntimes())
+	case "project-runtime-install-plan":
+		plan, err := delivery.PlanProjectRuntimeInstall(ctx, *projectRuntime)
+		if err != nil {
+			return err
+		}
+		return out.Encode(plan)
+	case "project-runtime-install":
+		receipt, err := delivery.InstallProjectRuntime(ctx, *projectRuntime, *runtimePlanSHA)
+		if err != nil {
+			return err
+		}
+		return out.Encode(receipt)
 	case "project-prepare":
 		unit, err := delivery.PrepareProjectUnit(ctx, *project)
 		if err != nil {

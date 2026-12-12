@@ -612,6 +612,37 @@ site-delivery container-plan -container "$container_profile" -action restart -id
 
 `project-runtimes` 列出 Go、Java、Node.js、PHP、Python、.NET 和通用进程的原生启动模板。`project-prepare` 校验工作目录下制品及解释器的 SHA-256，输出 systemd 单元正文和文件摘要。站点须提前建好项目专属服务账号和状态目录。将候选单元交给 `systemd-analyze verify`，由站点管理员安装单元，再按现有主机服务流程提交启停审批。
 
+### 安装独立版本的语言运行时
+
+在 Linux amd64 或 arm64 主机上，站点管理员按供应商发布记录核验可信的可迁移 `.tar.gz` 制品。Go、Java、Node.js、PHP、Python 和 .NET 可使用同一安装流程。制品须包含目标架构的 ELF 启动程序。依赖系统库或发行版软件包的运行时应由站点先准备相应依赖。安装不会执行归档中的脚本、修改系统 PATH 或重启现有进程。
+
+先创建 root 所有、允许项目账号遍历的运行时根目录，例如 `/opt/plumego/runtimes`，并准备单独的受保护制品目录。用 `site-delivery service-host-id` 取得目标主机摘要。以下 profile 按 0600 权限保存，其中 `archive_prefix` 是要剥离的归档顶层目录，直接包含 `bin/` 等条目的归档可以省略该字段。
+
+```json
+{
+  "kind": "nodejs",
+  "version": "24.24.0",
+  "arch": "arm64",
+  "host_sha256": "<target-host-sha256>",
+  "root": "/opt/plumego/runtimes",
+  "archive": "/srv/plumego/artifacts/node-v24.24.0-linux-arm64.tar.gz",
+  "archive_sha256": "<verified-archive-sha256>",
+  "archive_prefix": "node-v24.24.0-linux-arm64",
+  "binary": "bin/node"
+}
+```
+
+```sh
+site-delivery project-runtime-install-plan -project-runtime "$profile"
+site-delivery project-runtime-install -project-runtime "$profile" -runtime-plan-sha256 "$approved_plan_sha"
+```
+
+预检校验归档 SHA-256，计划绑定主机、版本、归档摘要和安装路径。安装只接受核准的计划摘要，并再次校验解包时读取的字节。每份归档上限 1 GiB、解压数据上限 2 GiB、文件树上限 100,000 项。接受普通文件、目录和最终指向同一版本树的相对符号链接。拒绝路径穿越、设备文件、硬链接和特权位。校验通过后一次性发布到 `<root>/<kind>/<version>/runtime`。版本目录的 `receipt.json` 保存计划摘要、入口程序摘要和文件树摘要。重复执行核对已安装内容，同版本出现差异时拒绝覆盖。
+
+把回执中的 `runtime_binary` 和 `runtime_sha256` 填进解释型项目的 profile，再走既有项目发布、业务探针和回滚流程。Go 项目用指定版本的工具链构建后，照常发布编译制品。保留仍被项目引用的旧版本，回滚项目时重新使用旧 profile。安装命令由站点管理员本地执行，审批复用项目发布的现有流程只涉及项目切换。 [Go 安装说明](https://go.dev/doc/install) · [Node.js 发布制品](https://nodejs.org/download/release/latest/)
+
+在隔离的 Linux systemd 主机上，可通过 `CMP_TEST_PROJECT_RUNTIME_OLD` 和 `CMP_TEST_PROJECT_RUNTIME_NEW` 传入两版已安装的 Node.js 回执路径，再执行 `go test ./app/delivery -run '^TestLiveProjectReleaseWithInstalledRuntime$' -v`。测试会部署临时项目，通过真实 HTTP 响应核对旧版运行、升级和回滚。
+
 ## 限定文件完整性检查
 
 `integrity-baseline` 使用私有 JSON 中的 `root`、`baseline` 和相对路径数组 `paths`。它在站点目录之外保存一次性的基线。用 `integrity-check` 定期只读对照内容、大小和权限，可区分修改、缺失及无法验证。目录之外及通过符号链接访问的目标会被拒绝。该检查以非零退出报告偏差，可交由站点通知系统消费。
