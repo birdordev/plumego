@@ -2,13 +2,11 @@ package fleet
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"net/http"
 	"time"
 
-	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/localruntime"
+	"with-cloud-manager/app/models"
 )
 
 type DrillSample struct {
@@ -16,6 +14,7 @@ type DrillSample struct {
 	ClusterUID  string                  `json:"cluster_uid"`
 	Observation FleetObservation        `json:"observation"`
 	Connector   *localruntime.Connector `json:"connector,omitempty"`
+	Snapshot    *DrillConnectorSnapshot `json:"connector_snapshot,omitempty"`
 }
 
 type DrillReport struct {
@@ -23,6 +22,8 @@ type DrillReport struct {
 	Target               string `json:"target,omitempty"`
 	Nodes                int    `json:"nodes"`
 	ClusterUID           string `json:"cluster_uid"`
+	RetainedSHA          string `json:"retained_snapshot_sha256,omitempty"`
+	RecoveredSHA         string `json:"recovered_snapshot_sha256,omitempty"`
 	ObservedRecoveryMS   int64  `json:"observed_recovery_ms"`
 	MaxObservedAPIReadMS int64  `json:"max_observed_api_read_ms"`
 	Passed               bool   `json:"passed"`
@@ -44,17 +45,11 @@ func (s Station) CaptureDrill(ctx context.Context, c Cloud, connector string) (D
 		return sample, errors.New("cannot verify cluster identity during drill")
 	}
 	if connector != "" {
-		if !labelPattern.MatchString(connector) {
-			return sample, errors.New("invalid drill connector name")
-		}
-		var status localruntime.Connector
-		if err := c.request(ctx, projecthttp.Request{Target: c.project.JoinPath("local-connectors", connector), Method: http.MethodGet, Status: http.StatusOK}, nil, &status); err != nil {
+		binding, snapshot, err := s.captureDrillConnector(ctx, c, connector, o.Nodes)
+		if err != nil {
 			return sample, err
 		}
-		if status.ID != connector {
-			return sample, errors.New("unexpected connector identity")
-		}
-		sample.Connector = &status
+		sample.Connector, sample.Snapshot = &binding, &snapshot
 	}
 	return sample, ctx.Err()
 }
@@ -85,9 +80,6 @@ func CheckDrill(p Plan, scenario, target string, maxRecovery time.Duration, maxA
 		}
 	}
 	out.ObservedRecoveryMS = after.Observation.At.Sub(during.Observation.At).Milliseconds()
-	if out.ObservedRecoveryMS > maxRecovery.Milliseconds() || out.MaxObservedAPIReadMS > maxAPIReadMS {
-		return out, errors.New("drill exceeded the approved latency or recovery limit")
-	}
 	for _, n := range p.Nodes {
 		before, observed, recovered := beforeState[n.Name], issueState[n.Name], afterState[n.Name]
 		if !drillReady(before) || !drillReady(recovered) || before.UID != recovered.UID {
@@ -110,15 +102,17 @@ func CheckDrill(p Plan, scenario, target string, maxRecovery time.Duration, maxA
 			return out, errors.New("requested node loss was not witnessed")
 		}
 	case "connector-loss":
-		base, down, up := baseline.Connector, during.Connector, after.Connector
-		if target != "" || base == nil || down == nil || up == nil || base.ID == "" || base.ID != down.ID || base.ID != up.ID ||
-			base.Agent != down.Agent || base.Agent != up.Agent || base.Status != "online" || down.Status != "offline" || up.Status != "online" ||
-			base.ObservedAt == nil || down.ObservedAt == nil || up.ObservedAt == nil || !base.ObservedAt.Equal(*down.ObservedAt) ||
-			!up.ObservedAt.After(*down.ObservedAt) || up.Sequence <= down.Sequence {
-			return out, errors.New("connector outage, retained snapshot and recovery were not all witnessed")
+		if target != "" {
+			return out, errors.New("connector loss does not accept a node target")
+		}
+		if err := out.checkConnectorLoss(p, baseline, during, after); err != nil {
+			return out, err
 		}
 	default:
 		return out, errors.New("unsupported drill scenario")
+	}
+	if out.ObservedRecoveryMS > maxRecovery.Milliseconds() || out.MaxObservedAPIReadMS > maxAPIReadMS {
+		return out, errors.New("drill exceeded the approved latency or recovery limit")
 	}
 	out.Passed = true
 	return out, nil
@@ -130,6 +124,8 @@ func drillReady(n NodeObservation) bool {
 
 func ReadDrillSample(data []byte) (DrillSample, error) {
 	var sample DrillSample
-	err := json.Unmarshal(data, &sample)
-	return sample, err
+	if !models.DecodeUniqueJSONObject(data, &sample, true) {
+		return DrillSample{}, errors.New("invalid drill capture JSON")
+	}
+	return sample, nil
 }

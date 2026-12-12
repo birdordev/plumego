@@ -47,18 +47,24 @@ func (opts drillFlags) check(plan fleet.Plan, target string, out *json.Encoder) 
 	return errors.Join(out.Encode(report), err)
 }
 
-func loadDrillCapture(path string) (fleet.DrillSample, error) {
+func loadDrillCapture(path string) (_ fleet.DrillSample, retErr error) {
 	meta, err := os.Stat(path)
-	if err != nil || !meta.Mode().IsRegular() || meta.Size() > 256<<10 {
+	if err != nil {
+		return fleet.DrillSample{}, err
+	}
+	if !meta.Mode().IsRegular() || meta.Size() > 256<<10 {
 		return fleet.DrillSample{}, errors.New("regular drill capture up to 256 KiB required")
 	}
 	file, err := os.Open(path)
 	if err != nil {
 		return fleet.DrillSample{}, err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	data, err := io.ReadAll(io.LimitReader(file, 256<<10+1))
-	if err != nil || len(data) > 256<<10 {
+	if err != nil {
+		return fleet.DrillSample{}, err
+	}
+	if len(data) > 256<<10 {
 		return fleet.DrillSample{}, errors.New("cannot read drill capture")
 	}
 	return fleet.ReadDrillSample(data)

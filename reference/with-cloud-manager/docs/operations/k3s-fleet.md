@@ -132,7 +132,11 @@ k3s-fleet restore -plan fleet.json -backup-dir /protected/backups/site-20261210 
 
 `progress -plan FILE -known-hosts FILE` 只读聚合每台机器的 PXE 操作、开机、安装回执和入群状态。操作中心仍负责独立审批。重试时从已提交记录前进；更换目标后必须更新清单和审批摘要。
 
-现场分别在注入前、故障时及恢复后执行 `drill-capture -plan FILE -known-hosts FILE`，将三份输出保存到证据目录。连接器演练额外传 `-fleet-connector ID`。执行 `drill-check -plan FILE -scenario server-loss -nodes NODE -baseline BEFORE.json -failure DURING.json -recovered AFTER.json -max-recovery 5m -max-api-read-ms 3000 -require-20` 生成验收结论。还支持 `agent-loss` 和 `connector-loss`，后者无需传节点。工具检查同一集群、同一批准清单、节点 UID、其他节点健康、固定 API 可用及指定的故障和恢复。如果连接器失联，须确认上次快照保留，恢复后须收到更新的完整快照。报告里的耗时基于离散观测点。负载均衡后端切换、告警送达、控制台 P95、PDB 和 BMC 回执丢失分别归档原始验证材料。
+现场分别在注入前、故障时及恢复后执行 `drill-capture -plan FILE -known-hosts FILE`，将三份输出保存到证据目录。执行 `drill-check -plan FILE -scenario server-loss -nodes NODE -baseline BEFORE.json -failure DURING.json -recovered AFTER.json -max-recovery 5m -max-api-read-ms 3000 -require-20` 生成验收结论。还支持 `agent-loss` 和 `connector-loss`，后者省略 `-nodes`。工具检查同一集群、同一批准清单、节点 UID、其他节点健康、固定 API 可用及指定的故障和恢复。报告里的耗时基于离散观测点。负载均衡后端切换、告警送达、控制台 P95、PDB 和 BMC 回执丢失分别归档原始验证材料。
+
+连接器断联演练的三次采证均指定同一个 `-fleet-connector ID`，在发布快照的同一站点执行器采证，使用具有项目只读权限的中央 API 身份。站点与中央数据库的时间校验允许最多 30 秒时钟偏差。先发布绑定当前计划摘要的机房快照并采集在线基线，再暂停机房连接器上报。等待中央 API 将其标为离线，采证结束后再恢复上报，最后采集重连结果。断联期间保持站点执行器到 k3s 与中央 API 的读取路径可用。
+
+校验会核对原快照在离线时的入库时间和完整内容摘要，以及重连后快照的计划与 20 台机器身份。恢复快照必须在离线采证结束后重新采集并入库。仅恢复心跳或重放旧采样都会失败。报告保存离线保留和恢复快照的摘要，恢复耗时从离线采证开始计到恢复采证读取完成。旧版只含连接器状态的证据需重新采集。
 
 `restore-plan` 与 `restore` 可同时指定 `-probe-namespace`、`-probe-name`、`-probe-key`、`-probe-sha256`。恢复后只读指定 ConfigMap 文本值并核对摘要。结果返回校验状态，应用数据原文留在隔离恢复环境。这项检查与业务 PVC 和数据库的独立数据恢复相配合。
 

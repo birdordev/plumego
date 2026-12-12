@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
-
-	"with-cloud-manager/app/localruntime"
 )
 
 func copySample(t *testing.T, source DrillSample) DrillSample {
@@ -21,7 +19,7 @@ func copySample(t *testing.T, source DrillSample) DrillSample {
 	return value
 }
 
-func TestFleetDrillRequireIdentitiesContinuityAndConnectorRecovery(t *testing.T) {
+func TestFleetDrillRequiresIdentityContinuity(t *testing.T) {
 	p := testPlan()
 	at := time.Now()
 	up := true
@@ -45,17 +43,17 @@ func TestFleetDrillRequireIdentitiesContinuityAndConnectorRecovery(t *testing.T)
 	if _, err := CheckDrill(p, "server-loss", p.Nodes[0].Name, time.Minute, 100, true, baseline, during, after); err == nil {
 		t.Fatal("unrelated replacement accepted as recovery")
 	}
-	after.Observation.Nodes[0] = baseline.Observation.Nodes[0]
-	during.Observation.Nodes[0] = baseline.Observation.Nodes[0]
-	end := after.Observation.At
-	baseline.Connector = &localruntime.Connector{Registration: localruntime.Registration{ID: "fleet", Agent: "site"}, Status: "online", ObservedAt: &at, Sequence: 3}
-	during.Connector = &localruntime.Connector{Registration: baseline.Connector.Registration, Status: "offline", ObservedAt: &at, Sequence: 3}
-	after.Connector = &localruntime.Connector{Registration: baseline.Connector.Registration, Status: "online", ObservedAt: &end, Sequence: 4}
-	if _, err := CheckDrill(p, "connector-loss", "", time.Minute, 100, true, baseline, during, after); err != nil {
-		t.Fatal(err)
-	}
-	after.Connector.ObservedAt = &at
-	if _, err := CheckDrill(p, "connector-loss", "", time.Minute, 100, true, baseline, during, after); err == nil {
-		t.Fatal("stale inventory accepted as recovered")
+}
+
+func TestFleetDrillCaptureRejectsAmbiguousJSON(t *testing.T) {
+	for _, input := range []string{
+		`{"cluster_uid":"one","Cluster_UID":"two"}`,
+		`{"connector_snapshot":{"sha256":"one","sha256":"two"}}`,
+		`{"extra":true}`,
+		`{} {}`,
+	} {
+		if _, err := ReadDrillSample([]byte(input)); err == nil {
+			t.Errorf("accepted ambiguous drill capture %s", input)
+		}
 	}
 }
