@@ -614,6 +614,42 @@ site-delivery container-status -container "$container_profile"
 site-delivery container-plan -container "$container_profile" -action restart -id "$operation"
 ```
 
+### 单容器创建与退役
+
+独立的 Docker 或 Podman 容器可以通过应用交付审批创建和退役。站点管理员准备 0600 的 JSON profile。配置示例使用已存在的本地 bridge 网络与命名卷。
+
+```json
+{
+  "name": "billing",
+  "version": "v1",
+  "runtime": "podman",
+  "socket": "/run/user/1000/podman/podman.sock",
+  "engine_id": "<engine-id>",
+  "container_name": "billing-service",
+  "image_id": "sha256:<local-image-id>",
+  "network_id": "<full-network-id>",
+  "volumes": [
+    { "name": "billing-data", "destination": "/data", "read_only": false }
+  ]
+}
+```
+
+省略 `network_id` 时使用无网络模式。镜像须预先存在于所选引擎，安装计划使用本地镜像 ID。可选 `command` 数组覆盖镜像默认命令。命名卷须预先创建，镜像声明的卷路径都要显式绑定。此入口支持命名卷，不开放宿主机路径绑定、端口发布或特权设置。需要组合网络、端口和多个服务时可使用 Compose。 [Docker Engine 容器创建](https://docs.docker.com/reference/api/engine/version/v1.57/operations/ContainerCreate/) · [Podman API 服务](https://docs.podman.io/en/latest/markdown/podman-system-service.1.html)
+
+将 profile 加入站点连接器的 `container_lifecycle_profiles`，启用 `operation_workers` 和持久化 `operation_journal`。管理员在「应用交付」导入计划，独立审批人核对目标名、镜像、网络、卷及依赖摘要。连接器在实际写入前重新核对引擎身份、容器状态和依赖。
+
+```sh
+site-delivery container-lifecycle-plan -container "$profile" -action create -id "$operation"
+site-delivery container-lifecycle-status -container "$profile"
+site-delivery container-lifecycle-plan -container "$profile" -action retire -id "$retire_operation"
+```
+
+创建回执包含完整容器 ID，容器保持未启动。`container-lifecycle-status` 输出的 `managed_container` 可保存为私有 JSON 并登记到 `managed_containers`，继续使用原有启停审批。退役前先停机，使用创建时的同一容器配置生成退役计划。退役按批准的完整 ID 删除，保留所有卷和网络。容器可写层随容器删除，持久数据应放在挂载卷。回执丢失后接管者只核实引擎；若名称已被替换、依赖有变化或无法确认原 ID 消失，操作保持待对账。
+
+在隔离 Docker 或 Podman 引擎上使用一次性 profile，可通过 `CMP_TEST_CONTAINER_LIFECYCLE_PROFILE="$profile" go test ./app/localruntime -run '^TestLiveContainerLifecycle$' -v` 复跑创建、启停、退役和同名替换验收。测试需要可持续运行的镜像默认进程或 `command`。
+
+### 准备原生项目
+
 `project-runtimes` 列出 Go、Java、Node.js、PHP、Python、.NET 和通用进程的原生启动模板。`project-prepare` 校验工作目录下制品及解释器的 SHA-256，输出 systemd 单元正文和文件摘要。站点须提前建好项目专属服务账号和状态目录。将候选单元交给 `systemd-analyze verify`，由站点管理员安装单元，再按现有主机服务流程提交启停审批。
 
 ### 安装独立版本的语言运行时

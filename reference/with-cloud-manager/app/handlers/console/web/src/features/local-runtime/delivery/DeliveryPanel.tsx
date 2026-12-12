@@ -6,7 +6,7 @@ import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { translate } from '@/shared/i18n/runtime'
 import { ProjectInventory } from '../projects/ProjectInventory'
 import { readOperations, type LocalOperation } from './api'
-import { operationActions, operationStatuses } from './labels'
+import { operationActionLabel, operationStatuses } from './labels'
 import { OperationReview } from './OperationReview'
 import { SubmitPlan } from './SubmitPlan'
 import { SiteCatalog } from './SiteCatalog'
@@ -56,7 +56,7 @@ function Operations({ target, select, next }: { target: string; select: (entry: 
       rows={result.data.items.map((entry) => ({
         key: entry.id,
         cells: [<button type="button" onClick={() => select(entry)}>{entry.id}</button>, entry.plan.target,
-          operationActions[entry.plan.action] ?? entry.plan.action, operationStatuses[entry.status] ?? entry.status],
+          operationActionLabel(entry.plan.kind, entry.plan.action), operationStatuses[entry.status] ?? entry.status],
       }))} />
     {result.data.next ? <button type="button" onClick={() => next(result.data.next ?? '')}>{translate('ui.next_page')}</button> : null}
   </>

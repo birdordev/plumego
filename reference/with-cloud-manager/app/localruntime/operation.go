@@ -67,11 +67,12 @@ type OperationReview struct {
 }
 
 type OperationReceipt struct {
-	SHA256   string                            `json:"sha256"`
-	Status   string                            `json:"status"`
-	State    string                            `json:"state"`
-	Recovery *delivery.SiteRecoveryDrillReport `json:"recovery,omitempty"`
-	Runtime  *ProjectRuntimeEvidence           `json:"runtime,omitempty"`
+	SHA256    string                            `json:"sha256"`
+	Status    string                            `json:"status"`
+	State     string                            `json:"state"`
+	Recovery  *delivery.SiteRecoveryDrillReport `json:"recovery,omitempty"`
+	Runtime   *ProjectRuntimeEvidence           `json:"runtime,omitempty"`
+	Container *ContainerLifecycleEvidence       `json:"container,omitempty"`
 }
 
 func (r OperationReceipt) same(other OperationReceipt) bool {
@@ -79,6 +80,9 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 		return false
 	}
 	if (r.Runtime == nil) != (other.Runtime == nil) || r.Runtime != nil && *r.Runtime != *other.Runtime {
+		return false
+	}
+	if (r.Container == nil) != (other.Container == nil) || r.Container != nil && *r.Container != *other.Container {
 		return false
 	}
 	if r.Recovery == nil || other.Recovery == nil {
@@ -122,6 +126,12 @@ func (p OperationPlan) valid() bool {
 		_, valid := p.runtimeInstallPlan()
 		return valid && p.Action == "install" && p.BaselineSHA256 == "" && p.Size == 0 &&
 			p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Source == ""
+	}
+	if p.Kind == containerLifecycleKind {
+		_, valid := p.containerLifecycleSummary()
+		return valid && (p.Action == "create" || p.Action == "retire") && validLabel.MatchString(p.Resource) &&
+			validLabel.MatchString(p.Version) && validSHA(p.BaselineSHA256) && validSHA(p.ArtifactSHA256) &&
+			p.SHA256 == p.containerLifecycleFingerprint() && p.Size == 0 && p.Source == "" && p.Generation == "" && p.Origin == ""
 	}
 	if p.Manifest != "" {
 		return false
@@ -205,7 +215,8 @@ func (p OperationPlan) workspaceWrite() bool {
 }
 
 func (p OperationPlan) requiresOperationManager() bool {
-	return p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind || p.Kind == projectRuntimeInstallKind
+	return p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind ||
+		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind
 }
 
 func validSHA(value string) bool {
@@ -217,6 +228,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == containerLifecycleKind {
+		return p.Action == "create" && state == "created" || p.Action == "retire" && state == "retired"
+	}
 	if p.Kind == projectRuntimeInstallKind {
 		return state == "installed"
 	}
@@ -277,6 +291,15 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 		receipt.Runtime != nil && (!validSHA(receipt.Runtime.RuntimeSHA256) || !validSHA(receipt.Runtime.TreeSHA256)) {
 		return false
 	}
+	if (receipt.Container != nil) != (p.Kind == containerLifecycleKind && receipt.Status == operationSucceeded) {
+		return false
+	}
+	if receipt.Container != nil {
+		summary, valid := p.containerLifecycleSummary()
+		if !valid || !validSHA(receipt.Container.ContainerID) || p.Action == "retire" && summary.ContainerID != receipt.Container.ContainerID {
+			return false
+		}
+	}
 	switch receipt.Status {
 	case operationSucceeded:
 		return p.matchesState(receipt.State)
@@ -295,5 +318,6 @@ func (p OperationPlan) rollbackObserved(state string) bool {
 
 func (p OperationPlan) rejectionObserved(state string) bool {
 	return p.rollbackObserved(state) || p.Kind == SiteRecoveryDrillKind && state == recoveryObjectivesMissed ||
-		p.Kind == projectRuntimeInstallKind && state == runtimeInstallNotDispatched
+		p.Kind == projectRuntimeInstallKind && state == runtimeInstallNotDispatched ||
+		p.Kind == containerLifecycleKind && state == containerLifecycleNotDispatched
 }

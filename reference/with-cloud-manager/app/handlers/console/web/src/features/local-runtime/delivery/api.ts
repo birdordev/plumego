@@ -24,6 +24,20 @@ const runtimeInstallPlan = z.strictObject({
   runtime_binary: z.string().regex(/^\/[a-zA-Z0-9._/-]+$/u).max(1024), plan_sha256: hash,
 })
 const runtimeEvidence = z.strictObject({ runtime_sha256: hash, tree_sha256: hash })
+const containerLifecycle = z.strictObject({
+  runtime: z.enum(['docker', 'podman']), image_id: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
+  network_id: hash.optional(), dependencies_sha256: hash, container_id: hash.optional(),
+  volumes: z.array(z.strictObject({ name: label, destination: z.string().startsWith('/').max(150), read_only: z.boolean() })).max(8).optional(),
+})
+
+export function readContainerLifecycle(raw: string) {
+  try {
+    const result = containerLifecycle.safeParse(JSON.parse(raw))
+    return result.success ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}
 
 export function readRuntimeInstallPlan(raw: string) {
   try {
@@ -80,6 +94,11 @@ const plan = z.strictObject({
       runtime.plan_sha256 === sha256 && runtime.archive_sha256 === artifact_sha256 &&
       !resource && !generation && !origin && !baseline_sha256 && size === undefined && !source
   }
+  if (kind === 'site-container-lifecycle') {
+    const container = manifest && readContainerLifecycle(manifest)
+    return !!container && (action === 'create' && !container.container_id || action === 'retire' && !!container.container_id) &&
+      label.safeParse(resource).success && !!version && !!baseline_sha256 && !generation && !origin && size === undefined && !source
+  }
   if (manifest !== undefined) return false
   if (kind === 'workspace-copy' || kind === 'workspace-move') return !!resource && !!generation && !!source && source !== resource &&
     !baseline_sha256 && !origin && size === undefined
@@ -97,7 +116,7 @@ const operation = z.object({
   approved_until: time.optional(), claim_until: time.optional(),
   write_authorized_at: time.optional(), run_until: time.optional(),
   receipt: z.object({ sha256: hash, status: z.string(), state: z.string(), recovery: recoveryEvidence.optional(),
-    runtime: runtimeEvidence.optional() }).optional(),
+    runtime: runtimeEvidence.optional(), container: z.object({ container_id: hash }).optional() }).optional(),
 })
 export const localOperationPage = z.object({ items: z.array(operation).max(50), next: label.optional() })
 

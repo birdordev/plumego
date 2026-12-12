@@ -1,7 +1,7 @@
 import { DetailFields, type DetailField } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
-import { readArchiveManifest, readRecoverySummary, readRuntimeInstallPlan, type LocalPlan } from './api'
-import { operationActions, operationKinds } from './labels'
+import { readArchiveManifest, readContainerLifecycle, readRecoverySummary, readRuntimeInstallPlan, type LocalPlan } from './api'
+import { operationActionLabel, operationKinds } from './labels'
 
 const interruption = () => translate('delivery.impact_interrupt')
 const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
@@ -20,7 +20,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (id) fields.push([translate('delivery.operation_id'), id])
   fields.push(
     [translate('ui.resource_type'), operationKinds[plan.kind] ?? plan.kind],
-    [translate('ui.operation'), operationActions[plan.action] ?? plan.action],
+    [translate('ui.operation'), operationActionLabel(plan.kind, plan.action)],
     [translate('pod.release_target'), plan.target],
   )
   if (plan.source) fields.push([translate('workspace_files.copy_source'), plan.source])
@@ -40,6 +40,18 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('delivery.runtime_binary'), <code>{runtime.runtime_binary}</code>],
     [translate('delivery.runtime_archive_prefix'), runtime.archive_prefix ?? '—'],
   )
+  const container = plan.kind === 'site-container-lifecycle' && plan.manifest && readContainerLifecycle(plan.manifest)
+  if (container) {
+    fields.push(
+      [translate('delivery.container_runtime'), container.runtime],
+      [translate('delivery.container_image_id'), <code>{container.image_id}</code>],
+      [translate('delivery.container_network'), container.network_id ? <code>{container.network_id}</code> : translate('delivery.container_network_none')],
+      [translate('delivery.container_dependencies'), <code>{container.dependencies_sha256}</code>],
+    )
+    if (container.container_id) fields.push([translate('container_monitor.container_id'), <code>{container.container_id}</code>])
+    if (container.volumes?.length) fields.push([translate('delivery.container_mounts'), <ul>{container.volumes.map((volume) =>
+      <li key={volume.destination}><bdi>{volume.name} → {volume.destination}</bdi>{volume.read_only && <> <small>{translate('ui.read_only')}</small></>}</li>)}</ul>])
+  }
   if (plan.resource) fields.push([plan.source ? translate('workspace_files.copy_target') : translate('delivery.plan_resource'), plan.resource])
   if (plan.generation) fields.push([translate('workspace_files.generation'), <code>{plan.generation}</code>])
   if (plan.kind === 'workspace-blob-upload') fields.push([translate('workspace_files.size'), plan.size ?? 0])
@@ -52,6 +64,6 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   )
   return <>
     <DetailFields fields={fields} />
-    {impact && <p>{impact}</p>}
+    {container && plan.action === 'retire' ? <p>{translate('delivery.container_retire_preserves_volumes')}</p> : impact && <p>{impact}</p>}
   </>
 }

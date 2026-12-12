@@ -1,0 +1,195 @@
+package localruntime
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"path"
+	"strings"
+	"time"
+
+	"with-cloud-manager/app/delivery"
+)
+
+const containerLifecycleKind = "site-container-lifecycle"
+const lifecycleOwnerLabel = "io.plumego.container.owner"
+const lifecycleSpecLabel = "io.plumego.container.spec"
+const lifecycleOperationLabel = "io.plumego.container.operation"
+
+type ContainerLifecycleProfile struct {
+	Name      string                 `json:"name"`
+	Version   string                 `json:"version"`
+	Runtime   string                 `json:"runtime"`
+	Socket    string                 `json:"socket"`
+	EngineID  string                 `json:"engine_id"`
+	Container string                 `json:"container_name"`
+	ImageID   string                 `json:"image_id"`
+	NetworkID string                 `json:"network_id,omitempty"`
+	Command   []string               `json:"command,omitempty"`
+	Volumes   []ContainerVolumeMount `json:"volumes,omitempty"`
+}
+
+type ContainerVolumeMount struct {
+	Name        string `json:"name"`
+	Destination string `json:"destination"`
+	ReadOnly    bool   `json:"read_only"`
+}
+
+type containerLifecycleSummary struct {
+	Runtime      string                 `json:"runtime"`
+	ImageID      string                 `json:"image_id"`
+	NetworkID    string                 `json:"network_id,omitempty"`
+	Volumes      []ContainerVolumeMount `json:"volumes,omitempty"`
+	Dependencies string                 `json:"dependencies_sha256"`
+	ContainerID  string                 `json:"container_id,omitempty"`
+}
+
+type ContainerLifecycleEvidence struct {
+	ContainerID string `json:"container_id"`
+}
+
+type ContainerLifecycleStatus struct {
+	State            string                  `json:"state"`
+	ManagedContainer *NativeContainerProfile `json:"managed_container,omitempty"`
+}
+
+type containerLifecycle struct {
+	ContainerLifecycleProfile
+	client   *http.Client
+	close    func()
+	artifact string
+}
+
+func openContainerLifecycle(profile string) (containerLifecycle, error) {
+	var p ContainerLifecycleProfile
+	if delivery.DecodeFile(profile, &p) != nil || !validLabel.MatchString(p.Name) ||
+		!validLabel.MatchString(p.Version) || !validLabel.MatchString(p.Container) || !cleanAbsolute(p.Socket) ||
+		!validAssetID.MatchString(p.EngineID) || !validLifecycleResources(p.Runtime, p.ImageID, p.NetworkID, p.Volumes) ||
+		len(p.Command) > 32 {
+		return containerLifecycle{}, ErrInvalid
+	}
+	for _, arg := range p.Command {
+		if len(arg) > 512 || strings.ContainsAny(arg, "\x00\r\n") {
+			return containerLifecycle{}, ErrInvalid
+		}
+	}
+	// 容器归属绑定引擎身份，套接字路径可随执行器配置迁移。
+	bound := p
+	bound.Socket = ""
+	raw, err := json.Marshal(bound)
+	if err != nil {
+		return containerLifecycle{}, err
+	}
+	client, closeClient, err := localDockerClient(p.Socket)
+	if err != nil {
+		return containerLifecycle{}, err
+	}
+	return containerLifecycle{p, client, closeClient, digest(raw)}, nil
+}
+
+func validLifecycleResources(runtime, image, network string, volumes []ContainerVolumeMount) bool {
+	if (runtime != "docker" && runtime != "podman") || !strings.HasPrefix(image, "sha256:") ||
+		!validSHA(strings.TrimPrefix(image, "sha256:")) || network != "" && !validSHA(network) || len(volumes) > 8 {
+		return false
+	}
+	destinations := make(map[string]bool, len(volumes))
+	for _, volume := range volumes {
+		dest := volume.Destination
+		if !validLabel.MatchString(volume.Name) || !path.IsAbs(dest) || dest == "/" ||
+			path.Clean(dest) != dest || len(dest) > 150 || strings.ContainsAny(dest, "\x00\r\n") || destinations[dest] {
+			return false
+		}
+		for prev := range destinations {
+			if strings.HasPrefix(dest, prev+"/") || strings.HasPrefix(prev, dest+"/") {
+				return false
+			}
+		}
+		destinations[dest] = true
+	}
+	return true
+}
+
+func (p containerLifecycle) checkEngine(ctx context.Context) bool {
+	engine, err := runtimeIdentity(ctx, p.client, p.Runtime)
+	return err == nil && engine == p.EngineID
+}
+
+func (p containerLifecycle) plan(action, dependencies string, state lifecycleContainerState) (OperationPlan, error) {
+	summary := containerLifecycleSummary{p.Runtime, p.ImageID, p.NetworkID, p.Volumes, dependencies, state.ID}
+	raw, err := json.Marshal(summary)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	baseline := digest([]byte(strings.Join([]string{dependencies, state.ID, state.Status, state.StartedAt, state.FinishedAt}, "\x00")))
+	plan := OperationPlan{Kind: containerLifecycleKind, Target: p.Name, Version: p.Version, Action: action, Resource: p.Container,
+		BaselineSHA256: baseline, ArtifactSHA256: p.artifact, Manifest: string(raw)}
+	plan.SHA256 = plan.containerLifecycleFingerprint()
+	envelope, err := json.Marshal(OperationInput{ID: strings.Repeat("a", 128), Plan: plan})
+	if err != nil || len(envelope) > localOperationBodyLimit {
+		return OperationPlan{}, ErrInvalid
+	}
+	return plan, nil
+}
+
+func (p OperationPlan) containerLifecycleFingerprint() string {
+	return digest([]byte(strings.Join([]string{containerLifecycleKind, p.Target, p.Version, p.Action, p.Resource,
+		p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00")))
+}
+
+func (p OperationPlan) containerLifecycleSummary() (containerLifecycleSummary, bool) {
+	var summary containerLifecycleSummary
+	if len(p.Manifest) > 3300 || json.Unmarshal([]byte(p.Manifest), &summary) != nil ||
+		!validLifecycleResources(summary.Runtime, summary.ImageID, summary.NetworkID, summary.Volumes) ||
+		!validSHA(summary.Dependencies) || (p.Action == "create" && summary.ContainerID != "") ||
+		(p.Action == "retire" && !validSHA(summary.ContainerID)) {
+		return summary, false
+	}
+	raw, err := json.Marshal(summary)
+	return summary, err == nil && string(raw) == p.Manifest
+}
+
+func PlanContainerLifecycle(ctx context.Context, profile, action string) (OperationPlan, error) {
+	if action != "create" && action != "retire" {
+		return OperationPlan{}, ErrInvalid
+	}
+	p, err := openContainerLifecycle(profile)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	defer p.close()
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	dependencies, state, err := p.preflight(ctx, action)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	return p.plan(action, dependencies.fingerprint(), state)
+}
+
+func InspectContainerLifecycle(ctx context.Context, profile string) (ContainerLifecycleStatus, error) {
+	p, err := openContainerLifecycle(profile)
+	if err != nil {
+		return ContainerLifecycleStatus{}, err
+	}
+	defer p.close()
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if !p.checkEngine(ctx) {
+		return ContainerLifecycleStatus{}, errObservation
+	}
+	dependencies, err := p.dependencies(ctx)
+	if err != nil {
+		return ContainerLifecycleStatus{}, err
+	}
+	state, err := p.inspect(ctx, p.Container, dependencies.NetworkName)
+	if err != nil {
+		return ContainerLifecycleStatus{}, err
+	}
+	if state.ID == "" {
+		return ContainerLifecycleStatus{State: "absent"}, nil
+	}
+	return ContainerLifecycleStatus{State: state.Status, ManagedContainer: &NativeContainerProfile{
+		Name: p.Name, Version: p.Version, Runtime: p.Runtime, Socket: p.Socket, EngineID: p.EngineID,
+		Container: state.ID, ImageID: p.ImageID,
+	}}, nil
+}

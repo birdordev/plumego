@@ -5,7 +5,7 @@ import { DetailFields } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
 import { dateText } from '../format'
 import { reviewPlan, submitWorkspaceRecycle, type LocalOperation, type WorkspaceRecycleBatch } from './api'
-import { operationStatuses, receiptStates } from './labels'
+import { operationReceiptLabel, operationStatuses } from './labels'
 import { PlanDetails } from './PlanDetails'
 import { RecoveryEvidence } from './RecoveryEvidence'
 
@@ -66,7 +66,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       [translate('delivery.write_authorized_at'), entry.write_authorized_at ? dateText(entry.write_authorized_at) : '—'],
       [translate('delivery.claim_until'), entry.claim_until ? dateText(entry.claim_until) : '—'],
       [translate('delivery.run_until'), entry.run_until ? dateText(entry.run_until) : '—'],
-      [translate('pod.release_receipt'), receipt ? receiptStates[receipt.state] ?? receipt.state : '—'],
+      [translate('pod.release_receipt'), receipt ? operationReceiptLabel(plan.kind, receipt.state) : '—'],
+      ...(receipt?.container ? [[translate('container_monitor.container_id'), <code>{receipt.container.container_id}</code>]] as const : []),
       ...(receipt?.runtime ? [
         [translate('delivery.runtime_binary_digest'), <code>{receipt.runtime.runtime_sha256}</code>],
         [translate('delivery.runtime_tree_digest'), <code>{receipt.runtime.tree_sha256}</code>],

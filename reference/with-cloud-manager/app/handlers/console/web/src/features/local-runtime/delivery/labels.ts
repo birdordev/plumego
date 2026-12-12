@@ -13,6 +13,7 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
   'compose': translate('delivery.compose'),
   'site-podman-resource': translate('podman.operations'),
   'site-container': translate('delivery.container_action'),
+  'site-container-lifecycle': translate('delivery.container_lifecycle'),
   'site-content': translate('delivery.site_content'),
   'workspace-text-edit': translate('workspace_files.title'),
   'workspace-copy': translate('workspace_files.copy_title'),
@@ -79,6 +80,8 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   restored: translate('ui.restored'),
   installed: translate('delivery.runtime_installed'),
   runtime_install_not_dispatched: translate('delivery.runtime_not_dispatched'),
+  container_lifecycle_not_dispatched: translate('delivery.container_lifecycle_not_dispatched'),
+  created: translate('delivery.container_created'),
   recovery_objectives_missed: translate('delivery.recovery_objectives_missed'),
   rolled_back: translate('delivery.project_release_reverted'),
   retired: translate('delivery.gateway_retired'),
@@ -89,4 +92,17 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   absent: translate('delivery.absent'),
   precondition_failed: translate('delivery.precondition_failed'),
   unverified: translate('delivery.reconcile'),
+}
+
+export function operationActionLabel(kind: string, action: string) {
+  if (kind === 'site-container-lifecycle') {
+    if (action === 'create') return translate('delivery.container_create')
+    if (action === 'retire') return translate('delivery.container_retire')
+  }
+  return operationActions[action] ?? action
+}
+
+export function operationReceiptLabel(kind: string, state: string) {
+  if (kind === 'site-container-lifecycle' && state === 'retired') return translate('delivery.container_retired')
+  return receiptStates[state] ?? state
 }

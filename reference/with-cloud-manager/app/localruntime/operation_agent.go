@@ -92,6 +92,7 @@ func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 	var dispatched bool
 	var recovery *delivery.SiteRecoveryDrillReport
 	var runtimeEvidence *ProjectRuntimeEvidence
+	var containerEvidence *ContainerLifecycleEvidence
 	switch op.Plan.Kind {
 	case workspaceEditKind:
 		state, dispatched = a.applyWorkspaceEdit(workCtx, token, *op, execute, input, authorize)
@@ -101,11 +102,14 @@ func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 		state, dispatched, recovery = siteRecoveryDrillOperation(workCtx, a.config, *op, execute, authorize)
 	case projectRuntimeInstallKind:
 		state, dispatched, runtimeEvidence = projectRuntimeInstallOperation(workCtx, a.config, *op, execute, authorize)
+	case containerLifecycleKind:
+		state, dispatched, containerEvidence = containerLifecycleOperation(workCtx, a.config, *op, execute, authorize)
 	default:
 		state, dispatched = runLocalOperation(workCtx, a.config, *op, execute, authorize)
 	}
 	cancel()
-	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery, Runtime: runtimeEvidence}
+	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
+		Runtime: runtimeEvidence, Container: containerEvidence}
 	switch {
 	case op.Plan.matchesState(state):
 		receipt.Status, receipt.State = operationSucceeded, state

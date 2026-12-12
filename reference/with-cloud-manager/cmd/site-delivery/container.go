@@ -25,3 +25,21 @@ func nativeContainerCommand(ctx context.Context, command, profile, action, id st
 	}
 	return out.Encode(localruntime.OperationInput{ID: id, Plan: plan})
 }
+
+func containerLifecycleCommand(ctx context.Context, command, profile, action, id string, out *json.Encoder) error {
+	if command == "container-lifecycle-status" {
+		state, err := localruntime.InspectContainerLifecycle(ctx, profile)
+		if err != nil {
+			return err
+		}
+		return out.Encode(state)
+	}
+	if id == "" {
+		return errors.New("operation ID required")
+	}
+	plan, err := localruntime.PlanContainerLifecycle(ctx, profile, action)
+	if err != nil {
+		return err
+	}
+	return out.Encode(localruntime.OperationInput{ID: id, Plan: plan})
+}
