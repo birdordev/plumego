@@ -22,6 +22,25 @@ site-delivery certificate-import -certificate-profile /etc/plumego/tls/import.js
 
 每版使用新目录。命令校验证书和密钥后原子写入，并输出版本、到期时间、叶证书和证书链的 SHA-256。保留当前版本和仍需恢复的旧版本。
 
+### 为内网站点生成自签证书
+
+在站点执行端创建权限为 `0600` 的自签配置。域名须与绑定目标一致，有效期可设为 1 至 90 天，省略时使用 30 天。每个版本生成一把独立的 ECDSA P-256 私钥及一个只适用于该 DNS 名称的 TLS 服务端叶证书。
+
+```json
+{
+  "domain": "internal.example.test",
+  "version": "local-v1",
+  "valid_days": 30
+}
+```
+
+```sh
+site-delivery certificate-self-sign -certificate-profile /etc/plumego/tls/self-sign.json \
+  -destination /etc/plumego/tls/bundles/local-v1
+```
+
+命令将生成的证书、私钥和摘要写入新版本目录。登记绑定配置前，将该版本的 `certificate.pem` 加入站点网关 profile 所用的私有信任文件 `root_ca`，并通过受控渠道给需要访问该站点的客户端配置信任。核对叶证书指纹，只分发公开的证书 PEM。已有站点做替换时，先同时信任旧证书与新证书，保留旧信任和版本目录供回退。可以使用 `curl --cacert /path/to/certificate.pem https://internal.example.test` 做单次显式信任验证。[curl 证书验证](https://curl.se/docs/sslcerts.html)
+
 ## 配置 Caddy 站点并登记版本
 
 先在网关 profile 登记域名和业务探针，并将站点路由装入指定 Caddy server。在该 server 的 `tls_connection_policies` 中加入精确域名选择策略，确保它先于兜底或通配策略。每个纳管域名使用独占标签 `plumego-cert-<domain>`。在 `apps.tls.certificates` 下建立 `load_files` 数组，首次绑定时可为空。接管已装的 PEM 文件时，为对应条目保留同一个独占标签。 [Caddy TLS 连接策略](https://caddyserver.com/docs/json/apps/http/servers/tls_connection_policies/) · [Caddy 文件证书加载](https://caddyserver.com/docs/json/apps/tls/certificates/load_files)
@@ -48,7 +67,7 @@ site-delivery certificate-import -certificate-profile /etc/plumego/tls/import.js
 
 ## 浏览器预检与审批
 
-应用迁移 `0410_local_certificate_preflights`，更新 API、控制台、站点连接器和告警控制器。在「本地资源 → 应用交付 → 站点证书绑定」选择域名和证书版本，再点「检查证书绑定」。目录由连接器上报，项目管理员可以查看。连接器只读核对 Caddy 配置、当前证书和后端探针。管理员可以预览域名、网关版本、新旧叶证书指纹和到期时间，再提交给另一位具备项目审批权限的用户。提交、审批和写入授权均核对目录代次。目录、代次或制品不一致时需要重新检查。上游地址、私钥和站点文件路径均留在连接器。
+应用迁移 `0410_local_certificate_preflights`，更新 API、控制台、站点连接器和告警控制器。在「本地资源 → 应用交付 → 站点证书绑定」选择域名和证书版本，再点「检查证书绑定」。目录由连接器上报，项目管理员可以查看。连接器只读核对 Caddy 配置、当前证书和后端探针。管理员可以预览域名、网关版本、新旧叶证书指纹和到期时间，再提交给另一位具备项目审批权限的用户。新增的自签版本在目录和计划中展示自签标记，计划同时提示客户端信任要求。提交、审批和写入授权均核对目录代次。目录、代次或制品不一致时需要重新检查。上游地址、私钥和站点文件路径均留在连接器。
 
 也可在站点生成计划并通过「提交交付计划」导入 JSON。
 
@@ -59,7 +78,7 @@ site-delivery certificate-binding-plan -certificate-profile /etc/plumego/tls/bin
 
 ## 执行验证与恢复
 
-执行器取得租约和写入授权后，使用 Caddy 的 `ETag` 和 `If-Match` 替换指定的证书条目。随后核对读回配置、证书链、域名和站点 HTTPS 健康状态。 [Caddy 配置并发控制](https://caddyserver.com/docs/api#concurrent-config-changes)
+执行器取得租约和写入授权后，重新读取站点信任配置和制品，然后使用 Caddy 的 `ETag` 和 `If-Match` 替换指定的证书条目。授权期间撤下自签证书的信任时，执行器拒绝写入。写入后核对读回配置、证书链、域名和站点 HTTPS 健康状态。[Caddy 配置并发控制](https://caddyserver.com/docs/api#concurrent-config-changes)
 
 验证失败时，执行器核对当前配置仍是本次写入结果、回退证书文件仍匹配计划基线，再恢复原有配置。确认原有证书状态后，回执显示「已恢复原证书配置」。若期间发生外部配置变更或无法确认回退结果，平台显示待核对。处理前先核对 Caddy 实际配置与站点状态。执行端丢失成功回执时，可只读核验当前证书和 HTTPS。主动切回仍有效的旧版本时，使用旧制品重新生成计划并审批。
 
@@ -67,7 +86,9 @@ site-delivery certificate-binding-plan -certificate-profile /etc/plumego/tls/bin
 
 ```sh
 cd reference/with-cloud-manager
-CMP_TEST_DELIVERY_CADDY=/path/to/caddy go test ./app/localruntime -run '^TestLiveSiteCertificateBinding$' -v
+CMP_TEST_DELIVERY_CADDY=/path/to/caddy go test ./app/localruntime -run '^TestLive(Site|SelfSigned)CertificateBinding$' -v
 CLOUD_MANAGER_TEST_DATABASE_URL="$test_dsn" go test ./app/integration/api -run '^TestSiteCertificateBindingApprovalAndReceipts$' -v
 CLOUD_MANAGER_TEST_DATABASE_URL="$test_dsn" go test ./app/integration/api -run '^TestCertificateCatalogPreflightRequiresCurrentTarget$' -v
 ```
+
+实时测试并发记录重载期间目标域名和相邻域名的新 HTTPS 请求失败数。设置 `CMP_TEST_CERTIFICATE_CUTOVER_STRICT=1` 时，有失败的采样会使测试失败。隔离测试中，单实例 Caddy 在配置重载期间曾出现相邻站点新连接失败，要求全程可用的站点仍需验证入口流量切换。 [Caddy 新连接送达问题](https://github.com/caddyserver/caddy/issues/8233)

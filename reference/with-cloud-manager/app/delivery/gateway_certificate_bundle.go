@@ -24,11 +24,12 @@ type GatewayCertificateImport struct {
 }
 
 type GatewayCertificateBundle struct {
-	ExpiresAt time.Time `json:"expires_at"`
-	Domain    string    `json:"domain"`
-	Version   string    `json:"version"`
-	LeafSHA   string    `json:"leaf_sha256"`
-	ChainSHA  string    `json:"chain_sha256"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	Domain     string    `json:"domain"`
+	Version    string    `json:"version"`
+	LeafSHA    string    `json:"leaf_sha256"`
+	ChainSHA   string    `json:"chain_sha256"`
+	SelfSigned bool      `json:"self_signed,omitempty"`
 }
 
 const (
@@ -37,14 +38,13 @@ const (
 	gatewayCertificateMeta = "certificate.json"
 )
 
-func ImportGatewayCertificate(profilePath, destination string) (_ GatewayCertificateBundle, retErr error) {
+func ImportGatewayCertificate(profilePath, destination string) (GatewayCertificateBundle, error) {
 	var profile GatewayCertificateImport
 	if err := DecodeFile(profilePath, &profile); err != nil {
 		return GatewayCertificateBundle{}, errGatewayCertificate
 	}
 	if !validDomain(profile.Domain) || !versionPattern.MatchString(profile.Version) ||
-		!safeAbsolute(destination) || !namePattern.MatchString(filepath.Base(destination)) ||
-		privateDirectory(filepath.Dir(destination)) != nil ||
+		!validGatewayCertificateDestination(destination) ||
 		!safeAbsolute(profile.Certificate) || !safeAbsolute(profile.PrivateKey) || profile.Certificate == profile.PrivateKey {
 		return GatewayCertificateBundle{}, errGatewayCertificate
 	}
@@ -54,6 +54,15 @@ func ImportGatewayCertificate(profilePath, destination string) (_ GatewayCertifi
 		return GatewayCertificateBundle{}, errGatewayCertificate
 	}
 	bundle := describeGatewayCertificate(profile.Domain, profile.Version, chain, certificates[0])
+	return publishGatewayCertificate(destination, bundle, chain, key)
+}
+
+func validGatewayCertificateDestination(destination string) bool {
+	return safeAbsolute(destination) && namePattern.MatchString(filepath.Base(destination)) &&
+		privateDirectory(filepath.Dir(destination)) == nil
+}
+
+func publishGatewayCertificate(destination string, bundle GatewayCertificateBundle, chain, key []byte) (_ GatewayCertificateBundle, retErr error) {
 	stage, err := os.MkdirTemp(filepath.Dir(destination), ".site-certificate-")
 	if err != nil {
 		return GatewayCertificateBundle{}, errGatewayCertificate
@@ -130,7 +139,9 @@ func readGatewayCertificatePair(certPath, keyPath, domain string) ([]byte, []byt
 
 func describeGatewayCertificate(domain, version string, chain []byte, leaf *x509.Certificate) GatewayCertificateBundle {
 	return GatewayCertificateBundle{Domain: domain, Version: version, LeafSHA: sum(leaf.Raw),
-		ChainSHA: sum(chain), ExpiresAt: leaf.NotAfter.UTC().Truncate(time.Second)}
+		ChainSHA: sum(chain), ExpiresAt: leaf.NotAfter.UTC().Truncate(time.Second),
+		SelfSigned: bytes.Equal(leaf.RawIssuer, leaf.RawSubject) &&
+			leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature) == nil}
 }
 
 func loadGatewayCertificate(dir, domain string, roots *x509.CertPool) (GatewayCertificateBundle, error) {
@@ -145,7 +156,10 @@ func loadGatewayCertificate(dir, domain string, roots *x509.CertPool) (GatewayCe
 		return GatewayCertificateBundle{}, err
 	}
 	leaf := certificates[0]
-	if canonical := describeGatewayCertificate(domain, bundle.Version, chain, leaf); canonical != bundle {
+	canonical := describeGatewayCertificate(domain, bundle.Version, chain, leaf)
+	// 保留旧版本的目录代次和已签名计划。已声明的自签标记须与证书相符。
+	canonical.SelfSigned = canonical.SelfSigned && bundle.SelfSigned
+	if canonical != bundle {
 		return GatewayCertificateBundle{}, errGatewayCertificate
 	}
 	intermediates := x509.NewCertPool()

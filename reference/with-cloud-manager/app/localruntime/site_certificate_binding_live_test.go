@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"net"
 	"net/http"
@@ -26,6 +27,15 @@ import (
 )
 
 func TestLiveSiteCertificateBinding(t *testing.T) {
+	testLiveCertificateBinding(t, false)
+}
+
+func TestLiveSelfSignedCertificateBinding(t *testing.T) {
+	testLiveCertificateBinding(t, true)
+}
+
+func testLiveCertificateBinding(t *testing.T, selfSigned bool) {
+	t.Helper()
 	caddy := os.Getenv("CMP_TEST_DELIVERY_CADDY")
 	if caddy == "" {
 		t.Skip("CMP_TEST_DELIVERY_CADDY is unset")
@@ -39,7 +49,20 @@ func TestLiveSiteCertificateBinding(t *testing.T) {
 	caPath, issue := certificateBindingFixtureCA(t, root)
 	const domain, sibling = "managed.example.test", "sibling.example.test"
 	first, firstPath := issue(domain, "v1", 2)
-	next, nextPath := issue(domain, "v2", 3)
+	var next delivery.GatewayCertificateBundle
+	var nextPath string
+	if selfSigned {
+		selfSignProfile := filepath.Join(root, "self-sign.json")
+		retirementFixtureJSON(t, selfSignProfile, delivery.GatewaySelfSignedCertificateProfile{Domain: domain, Version: "v2", ValidDays: 2})
+		nextPath = filepath.Join(root, "self-signed-v2")
+		var err error
+		next, err = delivery.GenerateGatewaySelfSignedCertificate(selfSignProfile, nextPath)
+		if err != nil || !next.SelfSigned {
+			t.Fatalf("self-signed certificate generation failed: %v", err)
+		}
+	} else {
+		next, nextPath = issue(domain, "v2", 3)
+	}
 	siblingCert, siblingPath := issue(sibling, "v1-other", 4)
 	invalidImport := filepath.Join(root, "mismatched-import.json")
 	retirementFixtureJSON(t, invalidImport, delivery.GatewayCertificateImport{Domain: domain, Version: "mismatched",
@@ -124,6 +147,28 @@ func TestLiveSiteCertificateBinding(t *testing.T) {
 	check(install, true, allow, "bound", true, false)
 	check(install, false, nil, "bound", false, false)
 	assertLeaves(first.LeafSHA)
+	var priorTrust, combinedTrust []byte
+	if selfSigned {
+		if _, err := delivery.DescribeGatewayCertificateTarget(nextProfile); err == nil {
+			t.Fatal("an untrusted self-signed version entered the site catalog")
+		}
+		priorTrust, err = os.ReadFile(caPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leaf, err := os.ReadFile(filepath.Join(nextPath, "certificate.pem"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		combinedTrust = append(append([]byte(nil), priorTrust...), leaf...)
+		if err := os.WriteFile(caPath, combinedTrust, 0600); err != nil {
+			t.Fatal(err)
+		}
+		gateway, err = delivery.LoadGateway(gatewayPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	targets, paths, err := describeCertificateTargets(ctx, cfg.CertificateBindings)
 	if err != nil || len(targets) != 2 {
@@ -140,12 +185,25 @@ func TestLiveSiteCertificateBinding(t *testing.T) {
 			if err != nil || planned == nil || !work.matchesCatalogPlan(targets, *planned) {
 				t.Fatalf("preflight did not prepare the catalog certificate: %v", err)
 			}
+			manifest, err := delivery.ParseGatewayCertificateManifest(planned.Manifest)
+			if err != nil || manifest.SelfSigned != selfSigned || target.SelfSigned != selfSigned {
+				t.Fatalf("catalog or plan lost the self-signed certificate status: %v", err)
+			}
 			return Operation{OperationInput: OperationInput{ID: "certificate-fixture", Plan: *planned}}
 		}
 		t.Fatal("next certificate was not published")
 		return Operation{}
 	}
 	bind := consolePlan()
+	if selfSigned {
+		check(bind, true, func(context.Context) error {
+			return os.WriteFile(caPath, priorTrust, 0600)
+		}, "", false, true)
+		assertLeaves(first.LeafSHA)
+		if err := os.WriteFile(caPath, combinedTrust, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	check(bind, true, func(ctx context.Context) error {
 		setCaddyCertificateFixtureSetting(t, ctx, profile.AdminSocket, profile.Name)
 		return nil
@@ -160,9 +218,82 @@ func TestLiveSiteCertificateBinding(t *testing.T) {
 	assertLeaves(first.LeafSHA)
 	check(bind, false, nil, "", false, true)
 	bind = consolePlan()
+	verifyCutover := watchCertificateBindingCutover(t, gateway, first.LeafSHA, next.LeafSHA, siblingCert.LeafSHA)
 	check(bind, true, allow, "bound", true, false)
+	verifyCutover()
 	assertLeaves(next.LeafSHA)
 	check(bind, false, nil, "bound", false, false)
+}
+
+func watchCertificateBindingCutover(t *testing.T, gateway *delivery.Gateway, previous, next, sibling string) func() {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	type observation struct {
+		gaps [2]int
+		err  error
+	}
+	ready, result := make(chan struct{}), make(chan observation, 1)
+	go func() {
+		tick := time.NewTicker(5 * time.Millisecond)
+		defer tick.Stop()
+		started := false
+		var checked observation
+		for {
+			sites, err := gateway.CheckTLS(ctx, 0)
+			if len(sites) != 2 {
+				checked.err = fmt.Errorf("incomplete HTTPS cutover check: %+v: %v", sites, err)
+				result <- checked
+				return
+			}
+			for i, site := range sites {
+				if started && site.TLS == "unavailable" {
+					checked.gaps[i]++
+					continue
+				}
+				match := i == 0 && (site.CertificateSHA256 == previous || started && site.CertificateSHA256 == next) ||
+					i == 1 && site.CertificateSHA256 == sibling
+				if !match || site.TLS != "valid" || site.HTTPStatus != http.StatusNoContent {
+					checked.err = fmt.Errorf("unexpected HTTPS result during certificate cutover: %+v: %v", site, err)
+					result <- checked
+					return
+				}
+			}
+			if !started {
+				started = true
+				close(ready)
+			}
+			if sites[0].CertificateSHA256 == next && sites[1].CertificateSHA256 == sibling {
+				result <- checked
+				return
+			}
+			select {
+			case <-ctx.Done():
+				checked.err = ctx.Err()
+				result <- checked
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+	select {
+	case <-ready:
+	case checked := <-result:
+		cancel()
+		t.Fatalf("could not verify the old leaf before certificate cutover: %v", checked.err)
+	}
+	return func() {
+		t.Helper()
+		defer cancel()
+		checked := <-result
+		if checked.err != nil {
+			t.Fatal(checked.err)
+		}
+		t.Logf("fresh HTTPS checks unavailable during cutover: target=%d sibling=%d", checked.gaps[0], checked.gaps[1])
+		if os.Getenv("CMP_TEST_CERTIFICATE_CUTOVER_STRICT") == "1" && checked.gaps != [2]int{} {
+			t.Fatal("certificate cutover did not preserve uninterrupted HTTPS")
+		}
+	}
 }
 
 func setCaddyCertificateFixtureSetting(t *testing.T, ctx context.Context, socket, server string) {

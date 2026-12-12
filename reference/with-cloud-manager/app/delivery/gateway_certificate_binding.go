@@ -24,6 +24,7 @@ type GatewayCertificateManifest struct {
 	LeafSHA           string    `json:"leaf_sha256"`
 	PreviousSHA       string    `json:"previous_leaf_sha256,omitempty"`
 	CatalogGeneration string    `json:"catalog_generation,omitempty"`
+	SelfSigned        bool      `json:"self_signed,omitempty"`
 }
 
 type GatewayCertificateIntent struct {
@@ -104,8 +105,10 @@ func ExecuteGatewayCertificate(ctx context.Context, path string, approved Gatewa
 	if err := authorize(ctx); err != nil {
 		return "", false, &OperationPhaseError{Phase: "authorization", Err: err}
 	}
-	if bundle, err := loadGatewayCertificate(b.dir, b.site.domain, b.gateway.ca); err != nil || bundle != b.bundle {
-		return "", false, errGatewayCertificate
+	rechecked, err := loadGatewayCertificateBinding(path)
+	if err != nil || rechecked.dir != b.dir || rechecked.bundle != b.bundle ||
+		rechecked.gateway.fingerprint("").ArtifactSHA256 != b.gateway.fingerprint("").ArtifactSHA256 {
+		return "", false, &OperationPhaseError{Phase: "certificate_precondition", Err: errors.Join(errGatewayCertificate, err)}
 	}
 	_, _, writeErr := b.gateway.certificateRequest(ctx, "PATCH", cfg.etag, desired)
 	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
@@ -191,7 +194,8 @@ func (b gatewayCertificateBinding) intent(baseline, previous, generation string)
 		return GatewayCertificateIntent{}, errGatewayCertificate
 	}
 	m := GatewayCertificateManifest{Domain: b.site.domain, GatewayVersion: b.gateway.profile.Version,
-		ExpiresAt: b.bundle.ExpiresAt, LeafSHA: b.bundle.LeafSHA, PreviousSHA: previous, CatalogGeneration: generation}
+		ExpiresAt: b.bundle.ExpiresAt, LeafSHA: b.bundle.LeafSHA, PreviousSHA: previous, CatalogGeneration: generation,
+		SelfSigned: b.bundle.SelfSigned}
 	body, err := json.Marshal(m)
 	if err != nil {
 		return GatewayCertificateIntent{}, errGatewayCertificate

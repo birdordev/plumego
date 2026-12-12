@@ -4,6 +4,7 @@ import { time } from '@/shared/api/fields'
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
 const domain = z.string().regex(/^[a-z0-9.-]+$/u).max(253)
 const gatewayVersion = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/u)
+export const selfSignedCertificate = z.literal(true).optional()
 export const gatewayACMEVerification = {
   issuer_origin: z.string().max(1024).regex(/^https:\/\/[a-zA-Z0-9.:[\]-]+$/u),
   challenge: z.enum(['http-01', 'dns-01']),
@@ -20,6 +21,7 @@ const manifest = z.strictObject({
   leaf_sha256: digest,
   previous_leaf_sha256: digest.optional(),
   catalog_generation: digest.optional(),
+  self_signed: selfSignedCertificate,
 }).refine(({ leaf_sha256, previous_leaf_sha256 }) => leaf_sha256 !== previous_leaf_sha256)
 
 const acmeManifest = z.strictObject({

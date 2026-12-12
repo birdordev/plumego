@@ -79,7 +79,7 @@ func (p OperationPlan) certificateCatalogPlan() (delivery.GatewayCertificateMani
 func certificatePlanTarget(p OperationPlan, m delivery.GatewayCertificateManifest) delivery.GatewayCertificateTarget {
 	return delivery.GatewayCertificateTarget{Gateway: p.Target, GatewayVersion: m.GatewayVersion, Generation: m.CatalogGeneration,
 		GatewayCertificateBundle: delivery.GatewayCertificateBundle{Domain: m.Domain, Version: p.Version, ExpiresAt: m.ExpiresAt,
-			LeafSHA: m.LeafSHA, ChainSHA: p.ArtifactSHA256}}
+			LeafSHA: m.LeafSHA, ChainSHA: p.ArtifactSHA256, SelfSigned: m.SelfSigned}}
 }
 
 func checkCertificateCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, p OperationPlan, m delivery.GatewayCertificateManifest) error {

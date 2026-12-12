@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { request } from '@/features/session/client'
 import { time } from '@/shared/api/fields'
 import { localOperation, localPlan } from '../api'
-import { gatewayACMEVerification, readGatewayACMEManifest, readGatewayCertificateManifest, validGatewayACMEVerification } from '../gateway-certificate'
+import { gatewayACMEVerification, readGatewayACMEManifest, readGatewayCertificateManifest, selfSignedCertificate, validGatewayACMEVerification } from '../gateway-certificate'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
 const version = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/u)
@@ -10,14 +10,15 @@ const target = z.strictObject({
   gateway: z.string().min(1).max(63), gateway_version: version, version, generation: digest,
   domain: z.string().regex(/^[a-z0-9.-]+$/u).max(253),
 })
-const bindingCatalog = z.record(digest, target.extend({ expires_at: time, leaf_sha256: digest, chain_sha256: digest }))
+const bindingTarget = target.extend({ expires_at: time, leaf_sha256: digest, chain_sha256: digest, self_signed: selfSignedCertificate })
+const bindingCatalog = z.record(digest, bindingTarget)
 const acmeCatalog = z.record(digest, target.extend({ ...gatewayACMEVerification, artifact_sha256: digest }).refine(validGatewayACMEVerification))
 const preflight = z.strictObject({
   id: z.uuid(), status: z.enum(['pending', 'claimed', 'ready', 'ineligible', 'unavailable']),
   expires_at: time, plan: localPlan.optional(),
 }).refine(({ status, plan }) => (status === 'ready') === Boolean(plan))
 
-export type CertificateCatalog = Record<string, z.infer<typeof target>>
+export type CertificateCatalog = Record<string, z.infer<typeof target> & Pick<z.infer<typeof bindingTarget>, 'self_signed'>>
 export type CertificatePreflight = z.infer<typeof preflight>
 export type CertificateRequest = { id: string; profile: string; generation: string }
 export type CertificateMode = 'bind' | 'automate'

@@ -23,8 +23,12 @@ func (t GatewayCertificateTarget) Valid() bool {
 }
 
 func (b gatewayCertificateBinding) consoleTarget() GatewayCertificateTarget {
-	gen := sum([]byte(strings.Join([]string{"site-certificate-catalog-v1", b.gateway.fingerprint("").ArtifactSHA256,
-		b.site.domain, b.bundle.Version, b.bundle.ChainSHA, b.dir}, "\x00")))
+	pieces := []string{"site-certificate-catalog-v1", b.gateway.fingerprint("").ArtifactSHA256,
+		b.site.domain, b.bundle.Version, b.bundle.ChainSHA, b.dir}
+	if b.bundle.SelfSigned {
+		pieces = append(pieces, "self-signed")
+	}
+	gen := sum([]byte(strings.Join(pieces, "\x00")))
 	return GatewayCertificateTarget{GatewayCertificateBundle: b.bundle,
 		Gateway: b.gateway.profile.Name, GatewayVersion: b.gateway.profile.Version, Generation: gen}
 }

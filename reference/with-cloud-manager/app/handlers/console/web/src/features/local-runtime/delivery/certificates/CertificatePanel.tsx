@@ -111,7 +111,9 @@ function CertificateForm({ connector, mode, saved, catalog }: Props & { catalog:
           <option value="">{translate('ui.please_select_an_item_first')}</option>
           {Object.entries(catalog).sort(([, left], [, right]) => left.domain.localeCompare(right.domain) ||
             left.gateway.localeCompare(right.gateway) || left.version.localeCompare(right.version)).map(([key, item]) =>
-            <option key={key} value={key}>{translate('certificates.target_option', item.domain, item.version, item.gateway)}</option>)}
+            <option key={key} value={key}>{item.self_signed ?
+              translate('certificates.self_signed_target', item.domain, item.version, item.gateway) :
+              translate('certificates.target_option', item.domain, item.version, item.gateway)}</option>)}
         </select>
       </label>
       <button type="submit" disabled={!target || running || waiting && !error}>{

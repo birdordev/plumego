@@ -11,6 +11,12 @@ import (
 
 func certificateCommand(ctx context.Context, action, profile, destination, id string, out *json.Encoder) error {
 	switch action {
+	case "certificate-self-sign":
+		receipt, err := delivery.GenerateGatewaySelfSignedCertificate(profile, destination)
+		if err != nil {
+			return err
+		}
+		return out.Encode(receipt)
 	case "certificate-import":
 		receipt, err := delivery.ImportGatewayCertificate(profile, destination)
 		if err != nil {
