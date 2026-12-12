@@ -9,6 +9,17 @@ import (
 	"with-cloud-manager/app/localruntime"
 )
 
+func postgresPITRPlanCommand(ctx context.Context, profile, id string, out *json.Encoder) error {
+	if id == "" {
+		return errors.New("operation ID required")
+	}
+	plan, err := localruntime.PlanPostgresPITR(ctx, profile)
+	if err != nil {
+		return err
+	}
+	return out.Encode(localruntime.OperationInput{ID: id, Plan: plan})
+}
+
 func pvcRecoveryCommand(ctx context.Context, profile, id string, out *json.Encoder) error {
 	if id == "" {
 		return errors.New("operation ID required")

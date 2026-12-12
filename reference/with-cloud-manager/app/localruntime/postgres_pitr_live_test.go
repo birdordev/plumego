@@ -1,0 +1,82 @@
+package localruntime
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestLivePostgresPITRApproval(t *testing.T) {
+	profile := os.Getenv("PLUMEGO_POSTGRES_PITR_PROFILE")
+	parent := os.Getenv("PLUMEGO_POSTGRES_PITR_TARGETS")
+	drift := os.Getenv("PLUMEGO_POSTGRES_PITR_WAL_DRIFT_FILE")
+	if profile == "" || parent == "" || drift == "" {
+		t.Skip("set the PostgreSQL PITR fixture profile, target parent and disposable WAL drift file")
+	}
+	ctx := t.Context()
+	plan, err := PlanPostgresPITR(ctx, profile)
+	if err != nil || !plan.valid() || !plan.renewable() {
+		t.Fatalf("plan: %+v %v", plan, err)
+	}
+	cfg := collectorConfig{PostgresPITR: []string{profile}}
+	now := time.Now().UTC()
+	op := Operation{OperationInput: OperationInput{ID: "postgres-drill", Plan: plan}, WriteAuthorizedAt: &now}
+	target := filepath.Join(parent, plan.Resource)
+	deny := func(context.Context) error { return errors.New("approval revoked") }
+	allow := func(context.Context) error { return nil }
+	if state, dispatched, report := postgresPITROperation(ctx, cfg, op, true, deny); state != "" || dispatched || report != nil {
+		t.Fatal("unapproved recovery was dispatched")
+	}
+	file, err := os.OpenFile(drift, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := file.WriteString("WAL drift")
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if state, dispatched, report := postgresPITROperation(ctx, cfg, op, true, allow); state != "" || !dispatched || report != nil {
+		t.Fatal("changed WAL was accepted")
+	}
+	if err := os.Remove(drift); err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	revoke := func(call context.Context) error {
+		calls++
+		if calls < 3 {
+			return nil
+		}
+		return deny(call)
+	}
+	if state, dispatched, report := postgresPITROperation(ctx, cfg, op, true, revoke); state != "" || !dispatched || report != nil || calls != 3 {
+		t.Fatalf("revoked publication: %q %v %d", state, dispatched, calls)
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Fatal("unauthorized recovery target was published")
+	}
+	state, dispatched, report := postgresPITROperation(ctx, cfg, op, true, allow)
+	if state != "restored" || !dispatched || report == nil || !report.ObjectivesMet {
+		t.Fatalf("approved recovery: %q %v %+v", state, dispatched, report)
+	}
+	if _, err := os.Lstat(filepath.Join(target, "data", "postmaster.pid")); !os.IsNotExist(err) {
+		t.Fatal("recovered instance is still running")
+	}
+	state, dispatched, observed := postgresPITROperation(ctx, cfg, op, false, deny)
+	if state != "restored" || dispatched || observed == nil || *observed != *report {
+		t.Fatalf("read-only reconciliation: %q %v %+v", state, dispatched, observed)
+	}
+	if state, dispatched, report := postgresPITROperation(ctx, cfg, op, true, allow); state != "" || dispatched || report != nil {
+		t.Fatal("repeated request overwrote or started the target")
+	}
+	config := filepath.Join(target, "data", "postgresql.auto.conf")
+	if err := os.WriteFile(config, []byte("# drift"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if state, dispatched, report := postgresPITROperation(ctx, cfg, op, false, deny); state != "" || dispatched || report != nil {
+		t.Fatal("modified target passed offline reconciliation")
+	}
+}

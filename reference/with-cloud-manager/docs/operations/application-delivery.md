@@ -206,6 +206,27 @@ psql -h "$destination/socket" -d postgres -c 'select pg_is_in_recovery(), pg_get
 
 准备命令复制并核验物理备份，写入恢复配置后发布新目录。目标禁用 TCP 监听、使用独立 Unix 套接字，并在到达指定时刻后暂停。通过 SQL 核验目标之前的数据仍在、目标之后的变更未回放，再决定是否提升和切换流量。此入口面向默认表空间和默认实例资源参数。使用额外表空间的备份应在独立运行手册中恢复。
 
+#### 独立审批和实测回执
+
+把物理备份与本次所需 WAL 冻结到独立的私有目录。WAL 目录最多包含 4,096 份归档文件，`max_bytes` 分别限制物理备份和 WAL 副本的大小。使用同主版本的 PostgreSQL 工具。连接器以可通过本机 peer 认证的数据库 OS 用户运行，例如 `postgres`。在连接器配置中设置 `operation_workers`、`operation_journal` 和 `postgres_pitr_profiles`，后者列出私有审批配置文件的绝对路径。
+
+审批配置的 `restore` 字段使用上一节的准备参数，`destination` 指向尚不存在的目录。另填写以下字段。
+
+- `name`、`database`、`role` 指定计划名称、业务库和 peer 认证角色。
+- `postgres`、`psql` 填可执行文件的真实路径。用 `postgres_sha256`、`psql_sha256` 和 `pg_verifybackup_sha256` 固定执行工具。
+- `witness` 填写 `table`、`key_column`、`before_key`、`after_key`、`column` 和 `sha256`。在 `public` 下选择以整数键标识的两笔业务交易。记录截止时刻之前已提交的第一笔样本，对其文本列的 UTF-8 内容计算摘要，并选取截止时刻之后才提交的第二笔作为排除样本。
+- `failure_at` 是现场观测到的故障时刻，须晚于或等于恢复截止时刻。另填写 `max_rpo_ms` 和 `max_rto_ms`。
+
+```sh
+site-delivery postgres-pitr-plan -pitr-profile "$approval_profile" -id restore-database > postgres-recovery-plan.json
+```
+
+在「应用交付」导入计划，由独立审批人核对目标、基线备份摘要、WAL 集合摘要、截止时刻和恢复指标。连接器复制并复查冻结的 WAL 和物理备份，在私有 Unix 套接字上启动恢复实例，仅在 PostgreSQL 已暂停回放后执行样本查询。样本符合预期且恢复实例已停机后，再凭有效租约和审批权限发布新目录。目标留有独立 WAL 副本，可按站点流程复验。一次操作最长 90 分钟。
+
+RPO 从数据库最后一次成功回放的事务时刻算到故障，RTO 从故障算到读回完成。回执在同一目录的 `recovery-report.json` 留存，控制台显示实测值。超出阈值时保留恢复目标与回执，验收判定为未达标。回执丢失时，连接器只读核对已发布的报告、控制文件、清单和隔离配置。启动已恢复实例前先完成对账。恢复暂停与提升仍需由站点在独立变更中处理。 [PostgreSQL 恢复目标设置](https://www.postgresql.org/docs/17/runtime-config-wal.html#RUNTIME-CONFIG-WAL-RECOVERY-TARGET)
+
+`TestLivePostgresPITRApproval` 使用实际物理备份、WAL 和截止前后两笔业务交易。在独立 PostgreSQL 测试环境配置 `PLUMEGO_POSTGRES_PITR_PROFILE`、`PLUMEGO_POSTGRES_PITR_TARGETS` 和 `PLUMEGO_POSTGRES_PITR_WAL_DRIFT_FILE`。第三个变量应指向冻结仓库内尚不存在的测试归档文件。用例会在演练中创建、删除该文件，并故意改写已恢复的测试配置以验证漂移拦截。API 验收 `TestAcceptancePostgresPITR` 单独验证审批、续租、发布前撤权和回执。
+
 ## LNMP MySQL 与网站文件备份
 
 ### MySQL 自动归档

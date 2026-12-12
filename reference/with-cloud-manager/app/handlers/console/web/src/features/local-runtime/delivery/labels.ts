@@ -33,6 +33,7 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
   'site-postgres-stream-restore': translate('delivery.postgres'),
   'site-recovery-drill': translate('delivery.site_recovery_drill'),
   'site-pvc-recovery': translate('delivery.pvc_recovery'),
+  'site-postgres-pitr': translate('delivery.postgres_pitr'),
   'kubernetes-install': translate('delivery.kubernetes_install'),
   'kubernetes-release': translate('pod.release_operation'),
 }
@@ -82,6 +83,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   installed: translate('delivery.runtime_installed'),
   runtime_install_not_dispatched: translate('delivery.runtime_not_dispatched'),
   pvc_recovery_not_dispatched: translate('delivery.pvc_recovery_not_dispatched'),
+  postgres_pitr_not_dispatched: translate('delivery.postgres_pitr_not_dispatched'),
   container_lifecycle_not_dispatched: translate('delivery.container_lifecycle_not_dispatched'),
   created: translate('delivery.container_created'),
   recovery_objectives_missed: translate('delivery.recovery_objectives_missed'),

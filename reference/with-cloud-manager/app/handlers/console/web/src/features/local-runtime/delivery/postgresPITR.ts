@@ -1,0 +1,25 @@
+import { z } from 'zod'
+import { time } from '@/shared/api/fields'
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/u)
+const name = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/u)
+const plan = z.strictObject({
+  name, database: name, target: name, binding_sha256: digest, manifest_sha256: digest, wal_sha256: digest, sample_sha256: digest,
+  recover_until: time, failure_at: time, max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(),
+})
+
+export const postgresPITREvidence = z.strictObject({
+  format_version: z.literal(1), operation_id: name, plan_sha256: digest, sample_sha256: digest, seal_sha256: digest,
+  last_commit_at: time, read_back_at: time, observed_rpo_ms: z.number().int().nonnegative(),
+  observed_rto_ms: z.number().int().positive(), objectives_met: z.boolean(),
+})
+
+export function readPostgresPITRPlan(raw: string | undefined) {
+  if (!raw) return undefined
+  try {
+    const result = plan.safeParse(JSON.parse(raw))
+    return result.success ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}

@@ -67,13 +67,14 @@ type OperationReview struct {
 }
 
 type OperationReceipt struct {
-	SHA256      string                            `json:"sha256"`
-	Status      string                            `json:"status"`
-	State       string                            `json:"state"`
-	Recovery    *delivery.SiteRecoveryDrillReport `json:"recovery,omitempty"`
-	Runtime     *ProjectRuntimeEvidence           `json:"runtime,omitempty"`
-	Container   *ContainerLifecycleEvidence       `json:"container,omitempty"`
-	PVCRecovery *delivery.PVCRecoveryReport       `json:"pvc_recovery,omitempty"`
+	SHA256       string                            `json:"sha256"`
+	Status       string                            `json:"status"`
+	State        string                            `json:"state"`
+	Recovery     *delivery.SiteRecoveryDrillReport `json:"recovery,omitempty"`
+	Runtime      *ProjectRuntimeEvidence           `json:"runtime,omitempty"`
+	Container    *ContainerLifecycleEvidence       `json:"container,omitempty"`
+	PVCRecovery  *delivery.PVCRecoveryReport       `json:"pvc_recovery,omitempty"`
+	PostgresPITR *delivery.PostgresPITREvidence    `json:"postgres_pitr,omitempty"`
 }
 
 func (r OperationReceipt) same(other OperationReceipt) bool {
@@ -89,6 +90,9 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 	if (r.PVCRecovery == nil) != (other.PVCRecovery == nil) || r.PVCRecovery != nil && *r.PVCRecovery != *other.PVCRecovery {
 		return false
 	}
+	if (r.PostgresPITR == nil) != (other.PostgresPITR == nil) || r.PostgresPITR != nil && *r.PostgresPITR != *other.PostgresPITR {
+		return false
+	}
 	if r.Recovery == nil || other.Recovery == nil {
 		return r.Recovery == other.Recovery
 	}
@@ -97,7 +101,7 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 
 func (p OperationPlan) renewable() bool {
 	switch p.Kind {
-	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind, pvcRecoveryKind:
+	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind:
 		return true
 	case workspaceUploadKind:
 		return p.Size > delivery.WorkspaceDownloadLimit
@@ -128,6 +132,11 @@ func (p OperationPlan) valid() bool {
 	}
 	if p.Kind == pvcRecoveryKind {
 		_, valid := p.pvcRecoveryPlan()
+		return valid && p.Action == "restore" && p.Version == "" && p.BaselineSHA256 == "" &&
+			p.Size == 0 && p.Generation == "" && p.Origin == "" && p.Source == ""
+	}
+	if p.Kind == postgresPITRKind {
+		_, valid := p.postgresPITRPlan()
 		return valid && p.Action == "restore" && p.Version == "" && p.BaselineSHA256 == "" &&
 			p.Size == 0 && p.Generation == "" && p.Origin == "" && p.Source == ""
 	}
@@ -225,7 +234,7 @@ func (p OperationPlan) workspaceWrite() bool {
 
 func (p OperationPlan) requiresOperationManager() bool {
 	return p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind ||
-		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind
+		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind
 }
 
 func validSHA(value string) bool {
@@ -243,7 +252,7 @@ func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == projectRuntimeInstallKind {
 		return state == "installed"
 	}
-	if p.Kind == SiteRecoveryDrillKind || p.Kind == pvcRecoveryKind {
+	if p.Kind == SiteRecoveryDrillKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind {
 		return state == "restored"
 	}
 	if p.Kind == podmanResourceKind {
@@ -300,6 +309,10 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 		(receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed)) {
 		return false
 	}
+	if (receipt.PostgresPITR != nil) != (p.Kind == postgresPITRKind &&
+		(receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed)) {
+		return false
+	}
 	if (receipt.Runtime != nil) != (p.Kind == projectRuntimeInstallKind && receipt.Status == operationSucceeded) ||
 		receipt.Runtime != nil && (!validSHA(receipt.Runtime.RuntimeSHA256) || !validSHA(receipt.Runtime.TreeSHA256)) {
 		return false
@@ -333,5 +346,6 @@ func (p OperationPlan) rejectionObserved(state string) bool {
 	return p.rollbackObserved(state) || p.Kind == SiteRecoveryDrillKind && state == recoveryObjectivesMissed ||
 		p.Kind == projectRuntimeInstallKind && state == runtimeInstallNotDispatched ||
 		p.Kind == containerLifecycleKind && state == containerLifecycleNotDispatched ||
-		p.Kind == pvcRecoveryKind && (state == pvcRecoveryNotDispatched || state == recoveryObjectivesMissed)
+		p.Kind == pvcRecoveryKind && (state == pvcRecoveryNotDispatched || state == recoveryObjectivesMissed) ||
+		p.Kind == postgresPITRKind && (state == postgresPITRNotDispatched || state == recoveryObjectivesMissed)
 }
