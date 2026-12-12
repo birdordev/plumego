@@ -10,6 +10,7 @@ type GatewayCertificateTarget struct {
 	Gateway        string `json:"gateway"`
 	GatewayVersion string `json:"gateway_version"`
 	Generation     string `json:"generation"`
+	TLSIngress     bool   `json:"tls_ingress,omitempty"`
 }
 
 func (t GatewayCertificateTarget) ConsoleKey() string {
@@ -30,7 +31,7 @@ func (b gatewayCertificateBinding) consoleTarget() GatewayCertificateTarget {
 	}
 	gen := sum([]byte(strings.Join(pieces, "\x00")))
 	return GatewayCertificateTarget{GatewayCertificateBundle: b.bundle,
-		Gateway: b.gateway.profile.Name, GatewayVersion: b.gateway.profile.Version, Generation: gen}
+		Gateway: b.gateway.profile.Name, GatewayVersion: b.gateway.profile.Version, Generation: gen, TLSIngress: b.gateway.profile.TLSIngress != nil}
 }
 
 func DescribeGatewayCertificateTarget(path string) (GatewayCertificateTarget, error) {

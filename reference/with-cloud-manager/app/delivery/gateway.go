@@ -24,6 +24,7 @@ type GatewayProfile struct {
 	AdminSocket   string             `json:"admin_socket"`
 	TLSPort       int                `json:"tls_port"`
 	RootCA        string             `json:"root_ca,omitempty"`
+	TLSIngress    *GatewayTLSIngress `json:"tls_ingress,omitempty"`
 	Sites         []SiteBinding      `json:"sites"`
 	Lifecycle     string             `json:"lifecycle,omitempty"`
 	RetireDomains []string           `json:"retire_domains,omitempty"`
@@ -73,7 +74,8 @@ type gatewayRoute struct {
 func (p GatewayProfile) validate() error {
 	if !namePattern.MatchString(p.Name) || !versionPattern.MatchString(p.Version) || !safeAbsolute(p.AdminSocket) ||
 		p.TLSPort < 1 || p.TLSPort > 65535 || p.Sites == nil || len(p.Sites) > 24 ||
-		(p.RootCA != "" && !safeAbsolute(p.RootCA)) || !p.validLifecycle() {
+		(p.RootCA != "" && !safeAbsolute(p.RootCA)) || !p.validLifecycle() ||
+		(p.TLSIngress != nil && (!p.TLSIngress.valid() || p.TLSIngress.BackendSocket == p.AdminSocket)) {
 		return errors.New("invalid gateway profile")
 	}
 	return nil
@@ -87,10 +89,16 @@ func GatewayBootstrap(path string) ([]byte, error) {
 	if err := p.validate(); err != nil {
 		return nil, err
 	}
+	server := map[string]any{"listen": []string{":" + strconv.Itoa(p.TLSPort)}, "routes": []gatewayRoute{}}
+	if p.TLSIngress != nil {
+		server["listen"] = []string{p.TLSIngress.listenBackend()}
+		server["automatic_https"] = map[string]bool{"disable": true}
+		server["trusted_proxies_unix"] = true
+	}
 	return json.MarshalIndent(map[string]any{
 		"admin": map[string]string{"listen": "unix/" + p.AdminSocket},
 		"apps": map[string]any{"http": map[string]any{"servers": map[string]any{
-			p.Name: map[string]any{"listen": []string{":" + strconv.Itoa(p.TLSPort)}, "routes": []gatewayRoute{}},
+			p.Name: server,
 		}}},
 	}, "", "  ")
 }
@@ -110,18 +118,11 @@ func LoadGateway(path string) (*Gateway, error) {
 	if err != nil || socket.Mode()&os.ModeSocket == 0 || socket.Mode().Perm()&0007 != 0 {
 		return nil, errors.New("protected Caddy administration socket required")
 	}
-	g := &Gateway{profile: p, socket: socket}
-	if p.RootCA != "" {
-		pem, err := readPrivate(p.RootCA, 64<<10)
-		if err != nil {
-			return nil, err
-		}
-		g.ca = x509.NewCertPool()
-		if !g.ca.AppendCertsFromPEM(pem) {
-			return nil, errors.New("invalid site trust bundle")
-		}
-		g.caHash = sum(pem)
+	ca, caHash, err := loadGatewayTrust(p.RootCA)
+	if err != nil {
+		return nil, err
 	}
+	g := &Gateway{profile: p, socket: socket, ca: ca, caHash: caHash}
 	sort.Slice(p.Sites, func(i, j int) bool { return p.Sites[i].Domain < p.Sites[j].Domain })
 	sort.Strings(p.RetireDomains)
 	routes := make([]gatewayRoute, 0, len(p.Sites))
@@ -167,6 +168,21 @@ func LoadGateway(path string) (*Gateway, error) {
 	return g, nil
 }
 
+func loadGatewayTrust(path string) (*x509.CertPool, string, error) {
+	if path == "" {
+		return nil, "", nil
+	}
+	pem, err := readPrivate(path, 64<<10)
+	if err != nil {
+		return nil, "", err
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, "", errors.New("invalid site trust bundle")
+	}
+	return pool, sum(pem), nil
+}
+
 func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func (g *Gateway) Identity() (name, version string) {
@@ -181,6 +197,9 @@ func (g *Gateway) nativePath() string {
 
 func (g *Gateway) fingerprint(baseline string) GatewayIntent {
 	values := []string{g.profile.Name, g.profile.Version, g.profile.AdminSocket, strconv.Itoa(g.profile.TLSPort), g.caHash, sum(g.routes)}
+	if g.profile.TLSIngress != nil {
+		values = append(values, g.profile.tlsIngressScope())
+	}
 	for _, site := range g.sites {
 		values = append(values, site.domain, site.bundle.SHA256, site.bundle.Application.HealthPath)
 	}

@@ -145,29 +145,41 @@ func describeGatewayCertificate(domain, version string, chain []byte, leaf *x509
 }
 
 func loadGatewayCertificate(dir, domain string, roots *x509.CertPool) (GatewayCertificateBundle, error) {
+	bundle, _, err := loadGatewayCertificateMaterial(dir, domain, roots, false)
+	return bundle, err
+}
+
+func loadGatewayCertificateMaterial(dir, domain string, roots *x509.CertPool, serve bool) (GatewayCertificateBundle, *tls.Certificate, error) {
 	var bundle GatewayCertificateBundle
 	if !safeAbsolute(dir) || privateDirectory(dir) != nil ||
 		DecodeFile(filepath.Join(dir, gatewayCertificateMeta), &bundle) != nil ||
 		bundle.Domain != domain || !versionPattern.MatchString(bundle.Version) {
-		return GatewayCertificateBundle{}, errGatewayCertificate
+		return GatewayCertificateBundle{}, nil, errGatewayCertificate
 	}
-	chain, _, certificates, err := readGatewayCertificatePair(filepath.Join(dir, gatewayCertificateFile), filepath.Join(dir, gatewayPrivateKeyFile), domain)
+	chain, key, certificates, err := readGatewayCertificatePair(filepath.Join(dir, gatewayCertificateFile), filepath.Join(dir, gatewayPrivateKeyFile), domain)
 	if err != nil {
-		return GatewayCertificateBundle{}, err
+		return GatewayCertificateBundle{}, nil, err
 	}
 	leaf := certificates[0]
 	canonical := describeGatewayCertificate(domain, bundle.Version, chain, leaf)
 	// 保留旧版本的目录代次和已签名计划。已声明的自签标记须与证书相符。
 	canonical.SelfSigned = canonical.SelfSigned && bundle.SelfSigned
 	if canonical != bundle {
-		return GatewayCertificateBundle{}, errGatewayCertificate
+		return GatewayCertificateBundle{}, nil, errGatewayCertificate
 	}
 	intermediates := x509.NewCertPool()
 	for _, certificate := range certificates[1:] {
 		intermediates.AddCert(certificate)
 	}
 	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: domain, Roots: roots, Intermediates: intermediates}); err != nil {
-		return GatewayCertificateBundle{}, errGatewayCertificate
+		return GatewayCertificateBundle{}, nil, errGatewayCertificate
 	}
-	return bundle, nil
+	if !serve {
+		return bundle, nil, nil
+	}
+	pair, err := tls.X509KeyPair(chain, key)
+	if err != nil {
+		return GatewayCertificateBundle{}, nil, errGatewayCertificate
+	}
+	return bundle, &pair, nil
 }

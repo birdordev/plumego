@@ -149,7 +149,7 @@ func loadGatewayACME(path string) (gatewayACME, error) {
 		return acme, errGatewayACME
 	}
 	g, err := LoadGateway(p.Gateway)
-	if err != nil || g.profile.Lifecycle != "" {
+	if err != nil || g.profile.Lifecycle != "" || g.profile.TLSIngress != nil {
 		return acme, errGatewayACME
 	}
 	for _, site := range g.sites {

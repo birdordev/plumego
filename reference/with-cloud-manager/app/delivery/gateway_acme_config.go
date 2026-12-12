@@ -10,16 +10,18 @@ import (
 	"strings"
 )
 
-type caddyACMEHTTP struct {
-	HTTPPort int                        `json:"http_port"`
-	Servers  map[string]caddyACMEServer `json:"servers"`
+type caddyGatewayHTTP struct {
+	HTTPPort int                           `json:"http_port"`
+	Servers  map[string]caddyGatewayServer `json:"servers"`
 }
 
-type caddyACMEServer struct {
-	Listen    []string          `json:"listen"`
-	Routes    []gatewayRoute    `json:"routes"`
-	Policies  []json.RawMessage `json:"tls_connection_policies"`
-	AutoHTTPS struct {
+type caddyGatewayServer struct {
+	TrustedUnix bool              `json:"trusted_proxies_unix"`
+	ClientIP    []string          `json:"client_ip_headers"`
+	Listen      []string          `json:"listen"`
+	Routes      []gatewayRoute    `json:"routes"`
+	Policies    []json.RawMessage `json:"tls_connection_policies"`
+	AutoHTTPS   struct {
 		Disabled             bool     `json:"disable"`
 		CertificatesDisabled bool     `json:"disable_certificates"`
 		Skip                 []string `json:"skip"`
@@ -46,7 +48,7 @@ func (a gatewayACME) readConfig(ctx context.Context) (gatewayACMEConfig, error) 
 	if err != nil {
 		return cfg, err
 	}
-	var app caddyACMEHTTP
+	var app caddyGatewayHTTP
 	if json.Unmarshal(cfg.body, &cfg.apps) != nil || json.Unmarshal(cfg.apps["http"], &app) != nil || !a.validHTTP(app) ||
 		decodeACMEObject(cfg.apps["tls"], &cfg.tls) != nil || decodeACMEObject(cfg.tls["automation"], &cfg.automate) != nil ||
 		decodeACMEObject(cfg.tls["certificates"], &cfg.loaders) != nil {
@@ -90,7 +92,7 @@ func decodeACMEObject(raw json.RawMessage, target *map[string]json.RawMessage) e
 	return nil
 }
 
-func (a gatewayACME) validHTTP(app caddyACMEHTTP) bool {
+func (a gatewayACME) validHTTP(app caddyGatewayHTTP) bool {
 	srv, ok := app.Servers[a.gateway.profile.Name]
 	if !ok || !listensOnPort(srv.Listen, a.gateway.profile.TLSPort) || !acmeTLSSelection(srv.Policies, a.site.domain) {
 		return false

@@ -17,11 +17,12 @@ import (
 )
 
 func TestCertificateCatalogPreflightRequiresCurrentTarget(t *testing.T) {
-	t.Run("legacy", func(t *testing.T) { checkCertificateCatalogPreflight(t, false) })
-	t.Run("self-signed", func(t *testing.T) { checkCertificateCatalogPreflight(t, true) })
+	t.Run("legacy", func(t *testing.T) { checkCertificateCatalogPreflight(t, false, false) })
+	t.Run("self-signed", func(t *testing.T) { checkCertificateCatalogPreflight(t, true, false) })
+	t.Run("tls-ingress", func(t *testing.T) { checkCertificateCatalogPreflight(t, true, true) })
 }
 
-func checkCertificateCatalogPreflight(t *testing.T, selfSigned bool) {
+func checkCertificateCatalogPreflight(t *testing.T, selfSigned, tlsIngress bool) {
 	t.Parallel()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
@@ -59,7 +60,7 @@ func checkCertificateCatalogPreflight(t *testing.T, selfSigned bool) {
 	const preflights = editConnector + "/certificate-preflights"
 	const operations = editConnector + "/operations"
 	target := delivery.GatewayCertificateTarget{
-		Gateway: "sites", GatewayVersion: "config-a", Generation: strings.Repeat("1", 64),
+		Gateway: "sites", GatewayVersion: "config-a", Generation: strings.Repeat("1", 64), TLSIngress: tlsIngress,
 		GatewayCertificateBundle: delivery.GatewayCertificateBundle{Domain: "managed.example.test", Version: "v2",
 			LeafSHA: strings.Repeat("a", 64), ChainSHA: strings.Repeat("b", 64), ExpiresAt: time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second),
 			SelfSigned: selfSigned},
@@ -89,19 +90,20 @@ func checkCertificateCatalogPreflight(t *testing.T, selfSigned bool) {
 	if claim.Lease == "" || claim.Work["id"] != id || claim.Work["profile"] != key || claim.Work["generation"] != target.Generation {
 		t.Fatal("site did not receive the exact certificate preflight lease")
 	}
-	planFor := func(leaf string, selfSigned bool) localruntime.OperationPlan {
+	planFor := func(leaf string, selfSigned, tlsIngress bool) localruntime.OperationPlan {
 		manifest := workspaceJSON(t, delivery.GatewayCertificateManifest{Domain: target.Domain, GatewayVersion: target.GatewayVersion,
 			ExpiresAt: target.ExpiresAt, LeafSHA: leaf, PreviousSHA: strings.Repeat("c", 64), CatalogGeneration: target.Generation,
-			SelfSigned: selfSigned})
+			SelfSigned: selfSigned, TLSIngress: tlsIngress})
 		p := localruntime.OperationPlan{Kind: "site-certificate-bind", Action: "bind", Target: target.Gateway,
 			Resource: target.Domain, Version: target.Version, ArtifactSHA256: target.ChainSHA, BaselineSHA256: strings.Repeat("e", 64), Manifest: manifest}
 		p.SHA256 = delivery.GatewayCertificateFingerprint(p.Target, p.Version, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest)
 		return p
 	}
-	plan := planFor(target.LeafSHA, selfSigned)
+	plan := planFor(target.LeafSHA, selfSigned, tlsIngress)
 	receiptURL := preflights + "/" + id + "/receipt"
-	send("PUT", receiptURL, "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": planFor(strings.Repeat("f", 64), selfSigned)}, 409, nil)
-	send("PUT", receiptURL, "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": planFor(target.LeafSHA, !selfSigned)}, 409, nil)
+	send("PUT", receiptURL, "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": planFor(strings.Repeat("f", 64), selfSigned, tlsIngress)}, 409, nil)
+	send("PUT", receiptURL, "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": planFor(target.LeafSHA, !selfSigned, tlsIngress)}, 409, nil)
+	send("PUT", receiptURL, "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": planFor(target.LeafSHA, selfSigned, !tlsIngress)}, 409, nil)
 	send("PUT", receiptURL, "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": plan}, 200, nil)
 	var state localruntime.ConnectorPreflightState
 	send("GET", preflights+"/"+id, "admin", nil, 200, &state)

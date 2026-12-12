@@ -35,6 +35,8 @@
   "certificates.target_option": "{{0}} · {{1}} · {{2}}",
   "certificates.self_signed_target": "{{0}} · {{1}} · {{2}} · 自签",
   "certificates.issuer_label": "证书签发方式",
+  "certificates.activation_label": "生效方式",
+  "certificates.ingress_activation": "TLS 入口热替换证书，Caddy 路由继续运行。",
   "certificates.self_signed_trust": "自签证书。客户端需要显式信任此证书。",
   "certificates.preflight": "检查证书绑定",
   "certificates.waiting": "等待站点连接器核验证书和 HTTPS 配置。",

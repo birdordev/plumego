@@ -92,3 +92,35 @@ CLOUD_MANAGER_TEST_DATABASE_URL="$test_dsn" go test ./app/integration/api -run '
 ```
 
 实时测试并发记录重载期间目标域名和相邻域名的新 HTTPS 请求失败数。设置 `CMP_TEST_CERTIFICATE_CUTOVER_STRICT=1` 时，有失败的采样会使测试失败。隔离测试中，单实例 Caddy 在配置重载期间曾出现相邻站点新连接失败，要求全程可用的站点仍需验证入口流量切换。 [Caddy 新连接送达问题](https://github.com/caddyserver/caddy/issues/8233)
+
+## 使用独立 TLS 入口切换证书
+
+需要在后续证书更新期间保留在途请求时，可以在站点网关 profile 中启用 TLS 入口。它使用独立的 HTTPS 监听，Caddy 通过仅站点执行账号可访问的 Unix socket 处理 HTTP 路由。网关初始化会生成此 Caddy 监听及 Unix 可信代理配置。两个进程使用同一站点账号，状态目录与 Unix socket 的父目录设为 `0700`。 [Caddy Unix 可信代理](https://caddyserver.com/docs/caddyfile/options#trusted_proxies_unix)
+
+```json
+{
+  "tls_port": 8443,
+  "tls_ingress": {
+    "listen_ip": "127.0.0.1",
+    "backend_socket": "/run/plumego/sites/backend.sock",
+    "state_directory": "/var/lib/plumego/sites/tls-state"
+  }
+}
+```
+
+```sh
+site-delivery gateway-bootstrap -gateway /etc/plumego/sites/ingress.json
+site-delivery gateway-serve-tls -gateway /etc/plumego/sites/ingress.json
+```
+
+先用生成的配置启动 Caddy 并按网关审批流程应用路由。将入口作为独立服务运行，再用上文的证书绑定审批激活各域名的初始版本。入口最多登记 24 个证书。生产接入使用显式的 `127.0.0.1` 或 `0.0.0.0` 监听和站点允许的端口。入口校验 HTTP Host 与 TLS SNI 一致，并重新生成转发身份头。
+
+后续按相同的浏览器预检和独立审批替换 PEM 或自签证书。入口采用持久化的生效版本，正常每 250 毫秒检查一次。证书校验后以原子方式切换给新握手使用，已建立的 TLS 连接继续处理请求。执行器核对健康路径、证书指纹和 Caddy 路由配置。失败时恢复前一个证书版本并读回，进程重启时读取上次持久化结果。上报目录和审批计划标注 TLS 入口生效方式。
+
+已有站点首次迁入时，先在另一监听地址或端口预装旧证书和全部站点路由，逐域名验证后再由现有负载均衡入口转入流量并排空旧连接。首次流量切换需要按实际入口单独验收。此模式覆盖版本化 PEM 和自签绑定，TLS 入口内的 ACME 自动签发仍待接入。
+
+```sh
+cd reference/with-cloud-manager
+CMP_TEST_DELIVERY_CADDY=/path/to/caddy \
+  go test ./app/localruntime -run '^TestLiveTLSIngressCertificateCutover$' -v
+```

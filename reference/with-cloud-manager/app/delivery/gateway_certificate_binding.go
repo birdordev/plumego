@@ -25,6 +25,7 @@ type GatewayCertificateManifest struct {
 	PreviousSHA       string    `json:"previous_leaf_sha256,omitempty"`
 	CatalogGeneration string    `json:"catalog_generation,omitempty"`
 	SelfSigned        bool      `json:"self_signed,omitempty"`
+	TLSIngress        bool      `json:"tls_ingress,omitempty"`
 }
 
 type GatewayCertificateIntent struct {
@@ -68,6 +69,9 @@ func planGatewayCertificate(ctx context.Context, path, generation string) (Gatew
 	if err != nil {
 		return GatewayCertificateIntent{}, err
 	}
+	if binding.gateway.profile.TLSIngress != nil {
+		return binding.planTLSIngress(ctx, generation)
+	}
 	_, intent, err := binding.prepare(ctx, generation)
 	return intent, err
 }
@@ -86,6 +90,9 @@ func ExecuteGatewayCertificate(ctx context.Context, path string, approved Gatewa
 	expected, err := b.intent(approved.BaselineSHA256, manifest.PreviousSHA, manifest.CatalogGeneration)
 	if err != nil || approved != expected {
 		return "", false, errGatewayCertificate
+	}
+	if b.gateway.profile.TLSIngress != nil {
+		return b.bindTLSIngress(ctx, path, approved, manifest, execute, authorize)
 	}
 	if !execute {
 		cfg, err := b.gateway.certificateConfig(ctx, b.site.domain)
@@ -195,7 +202,7 @@ func (b gatewayCertificateBinding) intent(baseline, previous, generation string)
 	}
 	m := GatewayCertificateManifest{Domain: b.site.domain, GatewayVersion: b.gateway.profile.Version,
 		ExpiresAt: b.bundle.ExpiresAt, LeafSHA: b.bundle.LeafSHA, PreviousSHA: previous, CatalogGeneration: generation,
-		SelfSigned: b.bundle.SelfSigned}
+		SelfSigned: b.bundle.SelfSigned, TLSIngress: b.gateway.profile.TLSIngress != nil}
 	body, err := json.Marshal(m)
 	if err != nil {
 		return GatewayCertificateIntent{}, errGatewayCertificate

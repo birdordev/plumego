@@ -35,6 +35,8 @@
   "certificates.target_option": "{{0}} · {{1}} · {{2}}",
   "certificates.self_signed_target": "{{0}} · {{1}} · {{2}} · Self-signed",
   "certificates.issuer_label": "Certificate issuance",
+  "certificates.activation_label": "Activation",
+  "certificates.ingress_activation": "The TLS ingress switches certificates while Caddy keeps serving routes.",
   "certificates.self_signed_trust": "Self-signed. Clients must explicitly trust this certificate.",
   "certificates.preflight": "Check certificate binding",
   "certificates.waiting": "Waiting for the site connector to verify the certificate and HTTPS configuration.",

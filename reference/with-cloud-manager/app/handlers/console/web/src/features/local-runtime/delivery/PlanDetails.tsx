@@ -59,6 +59,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
       [translate('certificates.expires_at'), <time dateTime={certificate.expires_at}>{dateText(certificate.expires_at)}</time>],
     )
     if (certificate.self_signed) fields.push([translate('certificates.issuer_label'), translate('certificates.self_signed_trust')])
+    if (certificate.tls_ingress) fields.push([translate('certificates.activation_label'), translate('certificates.ingress_activation')])
     if (certificate.previous_leaf_sha256) fields.push([translate('certificates.previous_fingerprint'), <code>{certificate.previous_leaf_sha256}</code>])
   }
   const acme = plan.kind === 'site-certificate-bind' && plan.action === 'automate' && readGatewayACMEManifest(plan.manifest)
