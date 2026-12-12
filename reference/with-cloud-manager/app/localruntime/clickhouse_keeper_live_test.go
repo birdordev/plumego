@@ -25,11 +25,12 @@ func TestLiveKeeperApproval(t *testing.T) {
 	cfg := collectorConfig{KeeperApprovals: []string{profile}}
 	now := time.Now().UTC()
 	op := Operation{OperationInput: OperationInput{ID: "keeper-first", Plan: plan}}
-	deny := func(context.Context) error { return errors.New("approval revoked") }
-	if state, sent, report := keeperApprovalOperation(ctx, cfg, op, true, deny); state != "" || sent || report != nil {
+	revoked := errors.New("approval revoked")
+	deny := func(context.Context) error { return revoked }
+	if state, sent, report, err := keeperApprovalOperation(ctx, cfg, op, true, deny); state != "" || sent || report != nil || err == nil {
 		t.Fatal("unapproved recovery sent a command")
 	}
-	if state, sent, report := keeperApprovalOperation(ctx, cfg, op, false, deny); state != keeperNotDispatched || sent || report != nil {
+	if state, sent, report, err := keeperApprovalOperation(ctx, cfg, op, false, deny); state != keeperNotDispatched || sent || report != nil || err != nil {
 		t.Fatal("unapproved recovery was not closed with a precise result")
 	}
 	op.WriteAuthorizedAt = &now
@@ -41,10 +42,10 @@ func TestLiveKeeperApproval(t *testing.T) {
 		}
 		return deny(call)
 	}
-	if state, sent, report := keeperApprovalOperation(ctx, cfg, op, true, stopAfterFirst); state != "" || !sent || report != nil || calls != 2 {
+	if state, sent, report, err := keeperApprovalOperation(ctx, cfg, op, true, stopAfterFirst); state != "" || !sent || report != nil || calls != 2 || !errors.Is(err, revoked) {
 		t.Fatalf("partial recovery: %q %v %d", state, sent, calls)
 	}
-	if state, sent, report := keeperApprovalOperation(ctx, cfg, op, false, deny); state != "" || sent || report != nil {
+	if state, sent, report, err := keeperApprovalOperation(ctx, cfg, op, false, deny); state != "" || sent || report != nil || err == nil {
 		t.Fatal("observation closed or modified a partial recovery")
 	}
 	reissue, err := PlanClickHouseKeeper(ctx, profile)
@@ -54,15 +55,15 @@ func TestLiveKeeperApproval(t *testing.T) {
 	now = time.Now().UTC()
 	second := Operation{OperationInput: OperationInput{ID: "keeper-second", Plan: reissue}, WriteAuthorizedAt: &now}
 	calls = 0
-	state, sent, report := keeperApprovalOperation(ctx, cfg, second, true, stopAfterFirst)
-	if state != "restored" || !sent || report == nil || !report.ObjectivesMet || report.Healthy != 2 || calls != 1 {
+	state, sent, report, err := keeperApprovalOperation(ctx, cfg, second, true, stopAfterFirst)
+	if err != nil || state != "restored" || !sent || report == nil || !report.ObjectivesMet || report.Healthy != 2 || calls != 1 {
 		t.Fatalf("approved remainder: %q %v %d %+v", state, sent, calls, report)
 	}
-	state, sent, observed := keeperApprovalOperation(ctx, cfg, second, false, deny)
-	if state != "restored" || sent || observed == nil || *observed != *report {
+	state, sent, observed, err := keeperApprovalOperation(ctx, cfg, second, false, deny)
+	if err != nil || state != "restored" || sent || observed == nil || *observed != *report {
 		t.Fatalf("receipt readback: %q %v %+v", state, sent, observed)
 	}
-	if state, sent, report := keeperApprovalOperation(ctx, cfg, second, true, deny); state != "" || sent || report != nil {
+	if state, sent, report, err := keeperApprovalOperation(ctx, cfg, second, true, deny); state != "" || sent || report != nil || err == nil {
 		t.Fatal("a healthy replica was sent a recovery command again")
 	}
 }

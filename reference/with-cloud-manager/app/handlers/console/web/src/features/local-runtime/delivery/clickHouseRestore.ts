@@ -10,6 +10,7 @@ const approval = z.strictObject({
   name: label, recovery_point: label, source: object, destination: object, binding_sha256: digest, manifest_sha256: digest,
   window_start: time, window_end: time, failure_at: time, max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(),
   shards: z.array(shard).min(1).max(32),
+  catalog_generation: digest.optional(),
 })
 
 export const clickHouseRestoreEvidence = z.strictObject({

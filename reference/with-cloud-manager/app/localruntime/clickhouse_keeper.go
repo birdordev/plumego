@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"with-cloud-manager/app/delivery"
@@ -16,6 +17,10 @@ func PlanClickHouseKeeper(ctx context.Context, profile string) (OperationPlan, e
 	if err != nil {
 		return OperationPlan{}, err
 	}
+	return keeperOperationPlan(plan)
+}
+
+func keeperOperationPlan(plan delivery.KeeperApproval) (OperationPlan, error) {
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		return OperationPlan{}, err
@@ -50,25 +55,33 @@ func (op Operation) checkKeeperEvidence(receipt OperationReceipt, now time.Time)
 	return &report, true
 }
 
-func keeperApprovalOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool, *delivery.KeeperEvidence) {
+func keeperApprovalOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool, *delivery.KeeperEvidence, error) {
 	plan, valid := op.Plan.keeperPlan()
 	if !valid {
-		return "", false, nil
+		return "", false, nil, errObservation
 	}
 	if !execute && op.WriteAuthorizedAt == nil {
-		return keeperNotDispatched, false, nil
+		return keeperNotDispatched, false, nil, nil
 	}
+	var failures error
 	for _, profile := range cfg.KeeperApprovals {
 		report, dispatched, err := delivery.ExecuteKeeperApproval(ctx, profile, op.ID, op.Plan.SHA256, plan, execute, authorize)
-		if err == nil {
+		if report.Format != 0 {
+			failures = errors.Join(failures, err)
 			if report.ObjectivesMet {
-				return "restored", dispatched, &report
+				return "restored", dispatched, &report, failures
 			}
-			return recoveryObjectivesMissed, dispatched, &report
+			return recoveryObjectivesMissed, dispatched, &report, failures
+		}
+		if !errors.Is(err, delivery.ErrKeeperApprovalProfileMismatch) {
+			failures = errors.Join(failures, err)
 		}
 		if dispatched {
-			return "", true, nil
+			return "", true, nil, failures
 		}
 	}
-	return "", false, nil
+	if failures == nil {
+		failures = delivery.ErrKeeperApprovalProfileMismatch
+	}
+	return "", false, nil, failures
 }

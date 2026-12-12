@@ -449,6 +449,10 @@ site-delivery clickhouse-chain-stage-restore -clickhouse "$restore_profile" -des
 
 ### 全量与增量分片的统一审批恢复
 
+项目管理员可在「本地资源 → 应用交付 → ClickHouse 恢复」选择分片备份或 Keeper 方案。应用迁移 `0414_local_clickhouse_preflights` 并升级 API、控制台和站点连接器。将现有私有审批配置登记到对应的连接器配置项，并设置 `"console_recovery": true`。选中方案发起预检后，站点读取固定的恢复点与目标。备份预检核验待恢复分片的全量载荷、增量链索引和逐段校验和。Keeper 预检验证实际连接端点、预期副本和数据基线。通过后须在三分钟内提交，由另一位审批人批准。控制台显示每个分片或副本的恢复范围及最终 RPO／RTO。
+
+长预检续租并检查登记代次。撤销网页登记或变更配置会阻止旧方案取得新的写入授权。已有执行结果仍可只读对账。控制台目录只显示方案名称和数据库对象，连接器私有配置路径以及数据制品保留在站点。审批计划继续显示供审批人核对的 Keeper 路径、端点和副本。
+
 为每个分片准备同镜像摘要的独立 ClickHouse 目标容器，Docker 网络模式使用 `none`，由连接器通过容器内的本地客户端执行。恢复整库时目标库须尚未创建。恢复单表时先创建目标库，目标表须为空位。各目标允许 ClickHouse 读写对应的私有备份目录。增量分片的 `backup_path` 与生成增量链时一致，以便读取原生备份中引用的基线文件。
 
 在连接器上启用 `operation_workers` 和 `operation_journal`，将私有配置绝对路径加入 `clickhouse_restore_profiles`。配置填写 `name`、`recovery_point`、`database`、`target_database` 和受保护的持久 `report_directory`。单表恢复同时填写 `table` 与 `target_table`。用 `window_start`、`window_end` 约束本次停写备份窗口，填写故障时间 `failure_at`、`max_rpo_ms`、`max_rto_ms` 和制品总量上限 `max_bytes`。
@@ -459,7 +463,7 @@ site-delivery clickhouse-chain-stage-restore -clickhouse "$restore_profile" -des
 site-delivery clickhouse-restore-plan -clickhouse-restore "$approval_profile" -id restore-clickhouse > restore-clickhouse.json
 ```
 
-在「应用交付」导入计划，由另一位审批人核对恢复点、目标和每个分片的制品。连接器在发送原生恢复前校验全部待恢复分片，逐分片核验授权和目标空位，并以固定原生任务 ID 读回 `system.backups`。分片完成后核对业务样本。部分恢复后，可在管理员核对旧操作并关闭后重新审批。新请求复用已有任务和完成证据，只继续尚未发送的分片。任务状态不明确时保留请求记录及暂存制品供对账。全组读回后发布统一回执，RPO 从停写窗口起点算到故障，RTO 从故障算到全组数据核验完成。回执复读沿用原测量时点。 [ClickHouse 备份和恢复](https://clickhouse.com/docs/operations/backup)
+CLI 生成的计划也可在「应用交付」导入。由另一位审批人核对恢复点、目标和每个分片的制品。连接器在发送原生恢复前校验全部待恢复分片，逐分片核验授权和目标空位，并以固定原生任务 ID 读回 `system.backups`。分片完成后核对业务样本。部分恢复后，可在管理员核对旧操作并关闭后重新审批。新请求复用已有任务和完成证据，只继续尚未发送的分片。任务状态不明确时保留请求记录及暂存制品供对账。全组读回后发布统一回执，RPO 从停写窗口起点算到故障，RTO 从故障算到全组数据核验完成。回执复读沿用原测量时点。 [ClickHouse 备份和恢复](https://clickhouse.com/docs/operations/backup)
 
 连接器失败日志记录操作 ID 和失败阶段。文件关闭和清理失败会随主错误一并返回。若原生执行响应丢失，连接器在私有回执目录保留未确认记录，随后以原生任务状态和业务样本核验结果记录对账结果。
 
@@ -484,7 +488,7 @@ site-delivery clickhouse-keeper-restore -clickhouse-keeper "$topology" -manifest
 site-delivery clickhouse-keeper-approval-plan -clickhouse-keeper-approval "$approval_profile" -id restore-keeper > keeper-approval.json
 ```
 
-在「应用交付」导入计划。独立审批人核对预览中的分片、路径、端点、副本容器以及行数和校验值。连接器在每次派发前核对当前 Keeper 端点、容器代次、数据基线和有效租约。已经恢复的副本可继续参与验证。收到不明确的执行结果时，先只读核对该副本是否已经恢复读写，凭准确状态继续检查或保留待对账状态。若部分副本恢复后租约结束，由独立管理员核对现场并关闭旧操作，再提交新计划审批，已恢复副本只参与核验。
+CLI 生成的计划也可在「应用交付」导入。独立审批人核对预览中的分片、路径、端点、副本容器以及行数和校验值。连接器在每次派发前核对当前 Keeper 端点、容器代次、数据基线和有效租约。已经恢复的副本可继续参与验证。收到不明确的执行结果时，先只读核对该副本是否已经恢复读写，凭准确状态继续检查或保留待对账状态。若部分副本恢复后租约结束，由独立管理员核对现场并关闭旧操作，再提交新计划审批，已恢复副本只参与核验。
 
 全部预期副本恢复读写、成员一致且队列排空后，再复查原行数和校验值。RPO 从最后一次已核验业务数据的时间算到故障，RTO 从故障算到此次读回完成。回执写入私有报告目录，返回传输丢失后可通过只读对账取回。恢复目标未达标时保留已恢复集群及报告，现场复核完成后再恢复业务写入。 [ClickHouse Keeper 会话表](https://clickhouse.com/docs/reference/system-tables/zookeeper_connection)
 

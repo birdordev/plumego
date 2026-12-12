@@ -17,13 +17,14 @@ import { NativeLNMPPanel } from './native-lnmp/NativeLNMPPanel'
 import { CertificatePanel } from './certificates/CertificatePanel'
 import { PVCRecoveryPanel } from './pvc-recovery/PVCRecoveryPanel'
 import { PITRPanel } from './pitr/PITRPanel'
+import { ClickHouseRecoveryPanel } from './clickhouse-recovery/ClickHouseRecoveryPanel'
 
 export function DeliveryPanel({ connector, observedAt }: { connector: string; observedAt?: string }) {
   const target = connector + '/operations'
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [preflight, showPreflight] = useState<'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery' | 'pitr'>()
+  const [preflight, showPreflight] = useState<'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery' | 'pitr' | 'clickhouse'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
   function saved(updated: LocalOperation) {
     showPreflight(undefined)
@@ -55,6 +56,8 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
         onClick={() => showPreflight((open) => open === 'pvc-recovery' ? undefined : 'pvc-recovery')}>{translate('delivery.pvc_recovery')}</button>
       <button type="button" aria-expanded={preflight === 'pitr'}
         onClick={() => showPreflight((open) => open === 'pitr' ? undefined : 'pitr')}>{translate('delivery.pitr_console')}</button>
+      <button type="button" aria-expanded={preflight === 'clickhouse'}
+        onClick={() => showPreflight((open) => open === 'clickhouse' ? undefined : 'clickhouse')}>{translate('delivery.clickhouse_console')}</button>
     </div> : null}
     {preflight === 'podman' ? <PodmanPanel connector={connector} saved={saved} /> : null}
     {preflight === 'native-lnmp' ? <NativeLNMPPanel connector={connector} saved={saved} /> : null}
@@ -63,6 +66,7 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
     {preflight === 'retirement' ? <RetirementPanel connector={connector} saved={saved} /> : null}
     {preflight === 'pvc-recovery' ? <PVCRecoveryPanel connector={connector} saved={saved} /> : null}
     {preflight === 'pitr' ? <PITRPanel connector={connector} saved={saved} /> : null}
+    {preflight === 'clickhouse' ? <ClickHouseRecoveryPanel connector={connector} saved={saved} /> : null}
     {canExecute() ? <details><summary>{translate('delivery.submit')}</summary><SubmitPlan target={target} saved={saved} /></details> : null}
     <div className="row-actions">
       <button type="button" onClick={() => { select(undefined); setRevision((value) => value + 1) }}>{translate('ui.refresh_list')}</button>

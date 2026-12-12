@@ -123,7 +123,12 @@ func checkPITRConsolePreflight(t *testing.T, engine string) {
 	send(http.MethodPut, item+"/receipt", "agent", map[string]any{"lease": next.Lease, "status": "ready", "plan": input.Plan}, 200, nil)
 	var ready localruntime.ConnectorPreflightState
 	send(http.MethodGet, item, "admin", nil, 200, &ready)
-	if ready.Status != "ready" || ready.Plan == nil || *ready.Plan != input.Plan || time.Until(ready.ExpiresAt) > 3*time.Minute {
+	var validSubmissionWindow bool
+	if err := db.QueryRowContext(t.Context(), `SELECT $1::timestamptz BETWEEN statement_timestamp()
+		AND statement_timestamp()+interval '3 minutes'`, ready.ExpiresAt).Scan(&validSubmissionWindow); err != nil {
+		t.Fatal(err)
+	}
+	if ready.Status != "ready" || ready.Plan == nil || *ready.Plan != input.Plan || !validSubmissionWindow {
 		t.Fatal("ready plan or submission window differs from the checked result")
 	}
 	send(http.MethodPost, item+"/renew", "agent", renewal(next.Lease, targets), 409, nil)

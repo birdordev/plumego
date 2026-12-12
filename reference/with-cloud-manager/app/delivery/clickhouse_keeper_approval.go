@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -22,6 +23,7 @@ type KeeperApprovalProfile struct {
 	RecoveryPointAt time.Time               `json:"recovery_point_at"`
 	FailureAt       time.Time               `json:"failure_at"`
 	MaxRPOMS        *int64                  `json:"max_rpo_ms"`
+	ConsoleRecovery bool                    `json:"console_recovery,omitempty"`
 	MaxRTOMS        int64                   `json:"max_rto_ms"`
 }
 
@@ -40,22 +42,24 @@ type KeeperShardBinding struct {
 }
 
 type KeeperApproval struct {
-	Name            string               `json:"name"`
-	Database        string               `json:"database"`
-	Table           string               `json:"table"`
-	TopologySHA256  string               `json:"topology_sha256"`
-	Shards          []KeeperShardBinding `json:"shards"`
-	RecoveryPointAt time.Time            `json:"recovery_point_at"`
-	FailureAt       time.Time            `json:"failure_at"`
-	MaxRPOMS        int64                `json:"max_rpo_ms"`
-	MaxRTOMS        int64                `json:"max_rto_ms"`
+	Name              string               `json:"name"`
+	Database          string               `json:"database"`
+	Table             string               `json:"table"`
+	TopologySHA256    string               `json:"topology_sha256"`
+	Shards            []KeeperShardBinding `json:"shards"`
+	CatalogGeneration string               `json:"catalog_generation,omitempty"`
+	RecoveryPointAt   time.Time            `json:"recovery_point_at"`
+	FailureAt         time.Time            `json:"failure_at"`
+	MaxRPOMS          int64                `json:"max_rpo_ms"`
+	MaxRTOMS          int64                `json:"max_rto_ms"`
 }
 
 func (p KeeperApproval) Valid() bool {
 	if !namePattern.MatchString(p.Name) || !sqlNamePattern.MatchString(p.Database) || p.Database == "system" ||
 		p.Database == "information_schema" || !sqlNamePattern.MatchString(p.Table) || !hexDigestPattern.MatchString(p.TopologySHA256) ||
 		len(p.Shards) == 0 || len(p.Shards) > 16 || p.RecoveryPointAt.IsZero() || p.FailureAt.Before(p.RecoveryPointAt) ||
-		p.RecoveryPointAt.Location() != time.UTC || p.FailureAt.Location() != time.UTC || p.MaxRPOMS < 0 || p.MaxRTOMS <= 0 {
+		p.RecoveryPointAt.Location() != time.UTC || p.FailureAt.Location() != time.UTC || p.MaxRPOMS < 0 || p.MaxRTOMS <= 0 ||
+		p.CatalogGeneration != "" && !hexDigestPattern.MatchString(p.CatalogGeneration) {
 		return false
 	}
 	containers, groups := map[string]bool{}, map[string]bool{}
@@ -128,9 +132,13 @@ func PrepareKeeperApproval(ctx context.Context, file string) (KeeperApproval, er
 	if err != nil {
 		return KeeperApproval{}, err
 	}
+	return p.prepare(ctx)
+}
+
+func (p KeeperApprovalProfile) prepare(ctx context.Context) (KeeperApproval, error) {
 	targets, states, ready, err := p.observeKeeperTopology(ctx)
 	if err != nil || ready {
-		return KeeperApproval{}, errClickHouseKeeper
+		return KeeperApproval{}, errors.Join(errClickHouseKeeper, err)
 	}
 	return p.bindKeeperTopology(targets, states)
 }
@@ -154,7 +162,7 @@ func (p KeeperApprovalProfile) verifyKeeperEndpoint(ctx context.Context, t keepe
 	value, err := t.query(ctx, query)
 	parts := strings.Split(value, "\t")
 	if err != nil || len(parts) != 3 || parts[2] != "0" || !slices.Contains(p.Endpoints[t.Keeper], net.JoinHostPort(parts[0], parts[1])) {
-		return errClickHouseKeeper
+		return errors.Join(errClickHouseKeeper, err)
 	}
 	return nil
 }
@@ -163,6 +171,7 @@ func (p KeeperApprovalProfile) bindKeeperTopology(targets []keeperRecoveryTarget
 	if len(targets) == 0 || len(targets) != len(states) || !keeperShardDataConsistent(targets, states) {
 		return KeeperApproval{}, errClickHouseKeeper
 	}
+	p.ConsoleRecovery = false
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return KeeperApproval{}, err
@@ -188,7 +197,7 @@ func (p KeeperApprovalProfile) bindKeeperTopology(targets []keeperRecoveryTarget
 	plan.TopologySHA256 = sum([]byte(strings.Join(started, "\x00")))
 	raw, err = json.Marshal(plan)
 	if err != nil || !plan.Valid() || len(raw) > keeperApprovalMaxBytes {
-		return KeeperApproval{}, errClickHouseKeeper
+		return KeeperApproval{}, errors.Join(errClickHouseKeeper, err)
 	}
 	return plan, nil
 }

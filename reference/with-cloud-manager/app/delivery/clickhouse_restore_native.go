@@ -149,6 +149,13 @@ type clickHouseRestoreStage struct {
 	parts []ClickHouseChainPart
 }
 
+func (p ClickHouseRestoreProfile) shardChain(t clickHouseRestoreTarget) ClickHouseChainProfile {
+	s := t.shard
+	source := ClickHouseChainProfile{ClickHouseSnapshotProfile: p.sourceObject()}
+	source.Name, source.Image, source.Repository, source.BackupPath = s.Source, t.meta.Image, s.Repository, s.BackupPath
+	return source
+}
+
 func (p ClickHouseRestoreProfile) stageShard(ctx context.Context, t clickHouseRestoreTarget, stage, id string) (clickHouseRestoreStage, error) {
 	result := clickHouseRestoreStage{local: stage}
 	s := t.shard
@@ -156,8 +163,7 @@ func (p ClickHouseRestoreProfile) stageShard(ctx context.Context, t clickHouseRe
 		if err := os.Mkdir(stage, 0700); err != nil {
 			return result, err
 		}
-		source := ClickHouseChainProfile{ClickHouseSnapshotProfile: p.sourceObject()}
-		source.Name, source.Image, source.Repository, source.BackupPath = s.Source, t.meta.Image, s.Repository, s.BackupPath
+		source := p.shardChain(t)
 		_, index, err := source.unpackChain(ctx, s.BackupID, s.ManifestSHA256, stage)
 		if err != nil {
 			return result, err

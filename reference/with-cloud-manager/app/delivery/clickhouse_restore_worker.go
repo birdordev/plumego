@@ -40,6 +40,10 @@ func PrepareClickHouseRestore(ctx context.Context, file string) (_ ClickHouseRes
 	if err != nil {
 		return ClickHouseRestoreApproval{}, err
 	}
+	return p.prepare(ctx, false)
+}
+
+func (p ClickHouseRestoreProfile) prepare(ctx context.Context, verifyArtifacts bool) (_ ClickHouseRestoreApproval, retErr error) {
 	plan, targets, err := p.resolve(ctx)
 	if err != nil {
 		return plan, err
@@ -76,6 +80,11 @@ func PrepareClickHouseRestore(ctx context.Context, file string) (_ ClickHouseRes
 			if err := clickHouseRestoreUnclaimed(ctx, root, t, id); err != nil {
 				return plan, err
 			}
+			if verifyArtifacts {
+				if err := p.verifyShardArtifact(ctx, t); err != nil {
+					return plan, fmt.Errorf("shard %d artifact: %w", t.shard.Number, err)
+				}
+			}
 			remaining = true
 		default:
 			return plan, errClickHouseRestore
@@ -99,6 +108,15 @@ func ExecuteClickHouseRestore(ctx context.Context, file, operation, fingerprint 
 	if !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) || !approved.Valid() || execute && authorize == nil {
 		return ClickHouseRestoreEvidence{}, false, restorePhase("plan", errClickHouseRestore)
 	}
+	if approved.CatalogGeneration != "" {
+		target, err := p.consoleTarget()
+		if err != nil || target != approved.ConsoleTarget() || execute && !p.ConsoleRecovery {
+			return ClickHouseRestoreEvidence{}, false, restorePhase("profile", errors.Join(errClickHouseConsole, err))
+		}
+		if execute {
+			authorize = guardClickHouseConsoleWrite(authorize, file, target, DescribeClickHouseRestore)
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Minute)
 	defer cancel()
 	var root *os.Root
@@ -119,6 +137,7 @@ func ExecuteClickHouseRestore(ctx context.Context, file, operation, fingerprint 
 	if err != nil {
 		return ClickHouseRestoreEvidence{}, false, restorePhase("preflight", err)
 	}
+	actual.CatalogGeneration = approved.CatalogGeneration
 	if !sameClickHouseRestorePlan(actual, approved) {
 		return ClickHouseRestoreEvidence{}, false, restorePhase("plan", errClickHouseRestore)
 	}

@@ -17,6 +17,10 @@ func PlanClickHouseRestore(ctx context.Context, profile string) (OperationPlan, 
 	if err != nil {
 		return OperationPlan{}, err
 	}
+	return clickHouseRestoreOperationPlan(plan)
+}
+
+func clickHouseRestoreOperationPlan(plan delivery.ClickHouseRestoreApproval) (OperationPlan, error) {
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		return OperationPlan{}, err
@@ -62,7 +66,8 @@ func clickHouseRestoreOperation(ctx context.Context, cfg collectorConfig, op Ope
 	var failures error
 	for _, profile := range cfg.ClickHouseRestores {
 		report, dispatched, err := delivery.ExecuteClickHouseRestore(ctx, profile, op.ID, op.Plan.SHA256, plan, execute, authorize)
-		if err == nil {
+		if report.Format != 0 {
+			failures = errors.Join(failures, err)
 			if report.ObjectivesMet {
 				return "restored", dispatched, &report, failures
 			}

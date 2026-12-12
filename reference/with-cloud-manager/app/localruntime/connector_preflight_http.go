@@ -90,6 +90,13 @@ func pitrPreflightHTTP() connectorPreflightHTTP[pitrTargets, pitrPreflightInput]
 	}
 }
 
+func clickHousePreflightHTTP() connectorPreflightHTTP[clickHouseTargets, clickHousePreflightInput] {
+	return connectorPreflightHTTP[clickHouseTargets, clickHousePreflightInput]{
+		preflights: clickHousePreflights(), segment: clickHouseSegment, operationName: "ClickHouseRecovery", description: "ClickHouse recovery",
+		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 32 << 10, receiptLimit: localOperationPlanLimit,
+	}
+}
+
 func (h connectorPreflightHTTP[C, I]) list(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
 	if r.URL.RawQuery != "" || r.ContentLength != 0 {
 		return nil, ErrInvalid

@@ -35,39 +35,60 @@ func (p KeeperApproval) Evidence(operation, fingerprint string, readBack time.Ti
 		ObjectivesMet: rpo <= p.MaxRPOMS && rto <= p.MaxRTOMS}, true
 }
 
+var ErrKeeperApprovalProfileMismatch = errors.New("Keeper recovery profile does not match approval")
+
 func ExecuteKeeperApproval(ctx context.Context, file, operation, fingerprint string, approved KeeperApproval,
-	execute bool, authorize func(context.Context) error) (KeeperEvidence, bool, error) {
+	execute bool, authorize func(context.Context) error) (_ KeeperEvidence, _ bool, retErr error) {
 	p, err := loadKeeperApproval(file)
-	if err != nil || !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) || !approved.Valid() {
-		return KeeperEvidence{}, false, errClickHouseKeeper
+	if err != nil {
+		return KeeperEvidence{}, false, restorePhase("profile", err)
+	}
+	if p.Topology.Name != approved.Name || p.Topology.Database != approved.Database || p.Topology.Table != approved.Table {
+		return KeeperEvidence{}, false, ErrKeeperApprovalProfileMismatch
+	}
+	if !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) || !approved.Valid() || execute && authorize == nil {
+		return KeeperEvidence{}, false, restorePhase("plan", errClickHouseKeeper)
+	}
+	if approved.CatalogGeneration != "" {
+		target, err := p.consoleTarget()
+		if err != nil || target != approved.ConsoleTarget() || execute && !p.ConsoleRecovery {
+			return KeeperEvidence{}, false, restorePhase("profile", errors.Join(errClickHouseConsole, err))
+		}
+		if execute {
+			authorize = guardClickHouseConsoleWrite(authorize, file, target, DescribeClickHouseKeeper)
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 	if execute {
-		if authorize == nil {
-			return KeeperEvidence{}, false, errClickHouseKeeper
-		}
 		root, lock, err := lockDeliveryDirectory(ctx, p.ReportDirectory, errClickHouseKeeper)
 		if err != nil {
-			return KeeperEvidence{}, false, err
+			return KeeperEvidence{}, false, restorePhase("journal_open", err)
 		}
-		defer func() { _ = errors.Join(lock.Close(), root.Close()) }()
+		defer func() {
+			retErr = errors.Join(retErr, restorePhase("journal_close", errors.Join(lock.Close(), root.Close())))
+		}()
 	}
 	targets, states, ready, err := p.observeKeeperTopology(ctx)
-	if err != nil || !p.matchesKeeperApproval(targets, states, approved) {
-		return KeeperEvidence{}, false, errClickHouseKeeper
+	if err != nil {
+		return KeeperEvidence{}, false, restorePhase("preflight", err)
+	}
+	if err := p.checkKeeperApproval(targets, states, approved); err != nil {
+		return KeeperEvidence{}, false, restorePhase("plan", err)
 	}
 	if !execute {
 		if !ready {
-			return KeeperEvidence{}, false, errClickHouseKeeper
+			return KeeperEvidence{}, false, restorePhase("readback", errClickHouseKeeper)
 		}
 		report, err := p.recordKeeperEvidence(operation, fingerprint, approved)
-		return report, false, err
+		return report, false, restorePhase("receipt", err)
 	}
 	if ready {
 		return KeeperEvidence{}, false, errClickHouseKeeper
 	}
-	dispatched, err := p.restoreKeeperReplicas(ctx, targets, states, authorize)
+	dispatch, err := p.restoreKeeperReplicas(ctx, targets, states, authorize)
+	dispatched := dispatch.sent
+	defer func() { retErr = errors.Join(retErr, dispatch.recovered) }()
 	if err != nil || !dispatched {
 		if err == nil {
 			err = errClickHouseKeeper
@@ -78,43 +99,66 @@ func ExecuteKeeperApproval(ctx context.Context, file, operation, fingerprint str
 		return KeeperEvidence{}, dispatched, err
 	}
 	finalTargets, finalStates, ready, err := p.observeKeeperTopology(ctx)
-	if err != nil || !ready || !p.matchesKeeperApproval(finalTargets, finalStates, approved) {
-		return KeeperEvidence{}, dispatched, errClickHouseKeeper
+	if err != nil || !ready {
+		return KeeperEvidence{}, dispatched, restorePhase("readback", errors.Join(errClickHouseKeeper, err))
+	}
+	if err := p.checkKeeperApproval(finalTargets, finalStates, approved); err != nil {
+		return KeeperEvidence{}, dispatched, restorePhase("readback", err)
+	}
+	if approved.CatalogGeneration != "" {
+		if err := authorize(ctx); err != nil {
+			return KeeperEvidence{}, dispatched, restorePhase("authorization", err)
+		}
 	}
 	report, err := p.recordKeeperEvidence(operation, fingerprint, approved)
-	return report, dispatched, err
+	return report, dispatched, restorePhase("receipt", err)
 }
 
-func (p KeeperApprovalProfile) matchesKeeperApproval(targets []keeperRecoveryTarget, states []ClickHouseKeeperState, expected KeeperApproval) bool {
+func (p KeeperApprovalProfile) checkKeeperApproval(targets []keeperRecoveryTarget, states []ClickHouseKeeperState, expected KeeperApproval) error {
 	actual, err := p.bindKeeperTopology(targets, states)
 	if err != nil {
-		return false
+		return err
 	}
+	actual.CatalogGeneration = expected.CatalogGeneration
 	left, err := json.Marshal(actual)
 	if err != nil {
-		return false
+		return err
 	}
 	right, err := json.Marshal(expected)
-	return err == nil && bytes.Equal(left, right)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(left, right) {
+		return errClickHouseKeeper
+	}
+	return nil
+}
+
+type keeperDispatch struct {
+	sent      bool
+	recovered error
 }
 
 func (p KeeperApprovalProfile) restoreKeeperReplicas(ctx context.Context, targets []keeperRecoveryTarget, states []ClickHouseKeeperState,
-	authorize func(context.Context) error) (bool, error) {
-	dispatched := false
+	authorize func(context.Context) error) (keeperDispatch, error) {
+	var dispatched keeperDispatch
 	for i, target := range targets {
 		if err := p.verifyKeeperEndpoint(ctx, target); err != nil {
 			return dispatched, err
 		}
 		current, err := target.currentState(ctx)
 		if err != nil || current.Rows != states[i].Rows || current.Checksum != states[i].Checksum || ctx.Err() != nil {
-			return dispatched, errClickHouseKeeper
+			return dispatched, errors.Join(errClickHouseKeeper, err, ctx.Err())
 		}
 		if !current.ReadOnly {
 			continue
 		}
 		latest, err := target.currentMetadata(ctx)
-		if err != nil || p.verifyKeeperEndpoint(ctx, target) != nil {
-			return dispatched, errClickHouseKeeper
+		if err != nil {
+			return dispatched, err
+		}
+		if err := p.verifyKeeperEndpoint(ctx, target); err != nil {
+			return dispatched, err
 		}
 		if !latest.ReadOnly {
 			continue
@@ -122,13 +166,18 @@ func (p KeeperApprovalProfile) restoreKeeperReplicas(ctx context.Context, target
 		if err := authorize(ctx); err != nil {
 			return dispatched, err
 		}
-		dispatched = true
+		dispatched.sent = true
 		if err := target.client.client(ctx, "SYSTEM RESTORE REPLICA "+target.tableReference()).Run(); err != nil {
 			// 响应丢失时只通过 Keeper 和 ClickHouse 的当前状态判断，避免重复发送。
 			confirmed, observeErr := target.currentMetadata(ctx)
-			if observeErr != nil || confirmed.ReadOnly || p.verifyKeeperEndpoint(ctx, target) != nil {
-				return dispatched, errClickHouseKeeper
+			if observeErr != nil || confirmed.ReadOnly {
+				return dispatched, errors.Join(errClickHouseKeeper, err, observeErr)
 			}
+			if endpointErr := p.verifyKeeperEndpoint(ctx, target); endpointErr != nil {
+				return dispatched, errors.Join(err, endpointErr)
+			}
+			dispatched.recovered = errors.Join(dispatched.recovered, restorePhase("native_dispatch_reconciled", err))
+
 		}
 	}
 	return dispatched, nil
@@ -160,12 +209,12 @@ func (p KeeperApprovalProfile) waitKeeperReady(ctx context.Context, targets []ke
 	}
 }
 
-func (p KeeperApprovalProfile) recordKeeperEvidence(operation, fingerprint string, approved KeeperApproval) (KeeperEvidence, error) {
+func (p KeeperApprovalProfile) recordKeeperEvidence(operation, fingerprint string, approved KeeperApproval) (_ KeeperEvidence, retErr error) {
 	root, err := os.OpenRoot(p.ReportDirectory)
 	if err != nil {
 		return KeeperEvidence{}, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	name := operation + "-" + fingerprint[:12] + ".json"
 	report, ok := approved.Evidence(operation, fingerprint, time.Now().UTC())
 	if !ok {
@@ -181,8 +230,11 @@ func (p KeeperApprovalProfile) recordKeeperEvidence(operation, fingerprint strin
 		return KeeperEvidence{}, err
 	}
 	body, err := readSiteDestination(root, name)
-	if err != nil || len(body) > 4096 || decodeSiteJSON(body, &report) != nil {
-		return KeeperEvidence{}, errClickHouseKeeper
+	if err != nil || len(body) > 4096 {
+		return KeeperEvidence{}, errors.Join(errClickHouseKeeper, err)
+	}
+	if err := decodeSiteJSON(body, &report); err != nil {
+		return KeeperEvidence{}, errors.Join(errClickHouseKeeper, err)
 	}
 	expected, valid := approved.Evidence(operation, fingerprint, report.ReadBackAt)
 	if !valid || report != expected || report.ReadBackAt.After(time.Now()) {

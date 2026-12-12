@@ -29,6 +29,7 @@ type ClickHouseRestoreProfile struct {
 	MaxRTOMS        int64                    `json:"max_rto_ms"`
 	MaxBytes        int64                    `json:"max_bytes"`
 	Shards          []ClickHouseRestoreShard `json:"shards"`
+	ConsoleRecovery bool                     `json:"console_recovery,omitempty"`
 }
 
 type ClickHouseRestoreShard struct {
@@ -54,18 +55,19 @@ type ClickHouseRestoreSummary struct {
 }
 
 type ClickHouseRestoreApproval struct {
-	Name           string                     `json:"name"`
-	RecoveryPoint  string                     `json:"recovery_point"`
-	Source         string                     `json:"source"`
-	Destination    string                     `json:"destination"`
-	BindingSHA256  string                     `json:"binding_sha256"`
-	ManifestSHA256 string                     `json:"manifest_sha256"`
-	WindowStart    time.Time                  `json:"window_start"`
-	WindowEnd      time.Time                  `json:"window_end"`
-	FailureAt      time.Time                  `json:"failure_at"`
-	MaxRPOMS       int64                      `json:"max_rpo_ms"`
-	MaxRTOMS       int64                      `json:"max_rto_ms"`
-	Shards         []ClickHouseRestoreSummary `json:"shards"`
+	Name              string                     `json:"name"`
+	RecoveryPoint     string                     `json:"recovery_point"`
+	Source            string                     `json:"source"`
+	Destination       string                     `json:"destination"`
+	BindingSHA256     string                     `json:"binding_sha256"`
+	ManifestSHA256    string                     `json:"manifest_sha256"`
+	WindowStart       time.Time                  `json:"window_start"`
+	WindowEnd         time.Time                  `json:"window_end"`
+	FailureAt         time.Time                  `json:"failure_at"`
+	MaxRPOMS          int64                      `json:"max_rpo_ms"`
+	MaxRTOMS          int64                      `json:"max_rto_ms"`
+	Shards            []ClickHouseRestoreSummary `json:"shards"`
+	CatalogGeneration string                     `json:"catalog_generation,omitempty"`
 }
 
 func (p ClickHouseRestoreApproval) Valid() bool {
@@ -74,7 +76,8 @@ func (p ClickHouseRestoreApproval) Valid() bool {
 		!hexDigestPattern.MatchString(p.BindingSHA256) || !hexDigestPattern.MatchString(p.ManifestSHA256) ||
 		p.WindowStart.IsZero() || !p.WindowEnd.After(p.WindowStart) || p.FailureAt.Before(p.WindowEnd) ||
 		p.WindowStart.Location() != time.UTC || p.WindowEnd.Location() != time.UTC || p.FailureAt.Location() != time.UTC ||
-		p.MaxRPOMS < 0 || p.MaxRTOMS <= 0 || len(p.Shards) == 0 || len(p.Shards) > 32 {
+		p.MaxRPOMS < 0 || p.MaxRTOMS <= 0 || len(p.Shards) == 0 || len(p.Shards) > 32 ||
+		p.CatalogGeneration != "" && !hexDigestPattern.MatchString(p.CatalogGeneration) {
 		return false
 	}
 	for _, shard := range p.Shards {
@@ -159,6 +162,7 @@ type clickHouseRestoreTarget struct {
 }
 
 func (p ClickHouseRestoreProfile) resolve(ctx context.Context) (ClickHouseRestoreApproval, []clickHouseRestoreTarget, error) {
+	p.ConsoleRecovery = false
 	binding, err := json.Marshal(p)
 	if err != nil {
 		return ClickHouseRestoreApproval{}, nil, err

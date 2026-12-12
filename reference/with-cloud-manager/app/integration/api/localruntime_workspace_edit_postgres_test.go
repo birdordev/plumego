@@ -237,20 +237,25 @@ func prepareWorkspaceEditFixture(t *testing.T, token string) workspaceEditFixtur
 
 func watchWorkspaceEditFixture(t *testing.T, server *httptest.Server, config string) func() {
 	t.Helper()
+	return watchLocalRuntimeFixture(t, server, config, io.Discard)
+}
+
+func watchLocalRuntimeFixture(t *testing.T, server *httptest.Server, config string, output io.Writer) func() {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- localruntime.Run(ctx, []string{"watch", "tenant", "project", "site", config}, server.URL, "", nil, io.Discard, server.Client().Transport)
+		done <- localruntime.Run(ctx, []string{"watch", "tenant", "project", "site", config}, server.URL, "", nil, output, server.Client().Transport)
 	}()
 	stop := sync.OnceFunc(func() {
 		cancel()
 		select {
 		case err := <-done:
 			if err != nil && !errors.Is(err, context.Canceled) {
-				t.Errorf("edit agent exited: %v", err)
+				t.Errorf("local runtime agent exited: %v", err)
 			}
 		case <-time.After(5 * time.Second):
-			t.Error("edit agent did not stop")
+			t.Error("local runtime agent did not stop")
 		}
 	})
 	t.Cleanup(stop)

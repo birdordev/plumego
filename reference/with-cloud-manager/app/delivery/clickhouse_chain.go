@@ -169,17 +169,8 @@ func (p ClickHouseChainProfile) unpackChain(ctx context.Context, id, fingerprint
 		if err != nil || h.Typeflag != tar.TypeReg || h.Name != clickHouseChainZIP(part.ID) || h.Size != part.Bytes {
 			return meta, index, errors.Join(errClickHouseChain, err)
 		}
-		file, err := os.OpenFile(filepath.Join(stage, h.Name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err != nil {
+		if err := verifyClickHouseChainPart(archive, stage, h.Name, part); err != nil {
 			return meta, index, err
-		}
-		partHash := sha256.New()
-		n, err := io.Copy(io.MultiWriter(file, partHash), archive)
-		if err := errors.Join(err, file.Sync(), file.Close()); err != nil {
-			return meta, index, err
-		}
-		if n != part.Bytes || hex.EncodeToString(partHash.Sum(nil)) != part.SHA256 {
-			return meta, index, errClickHouseChain
 		}
 	}
 	if _, err := archive.Next(); err != io.EOF {
@@ -190,6 +181,27 @@ func (p ClickHouseChainProfile) unpackChain(ctx context.Context, id, fingerprint
 		return meta, index, errors.Join(errClickHouseChain, err)
 	}
 	return meta, index, nil
+}
+
+func verifyClickHouseChainPart(r io.Reader, stage, name string, part ClickHouseChainPart) (retErr error) {
+	hash := sha256.New()
+	var dst io.Writer = hash
+	if stage != "" {
+		file, err := os.OpenFile(filepath.Join(stage, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		defer func() { retErr = errors.Join(retErr, file.Sync(), file.Close()) }()
+		dst = io.MultiWriter(file, hash)
+	}
+	n, err := io.Copy(dst, r)
+	if err != nil {
+		return err
+	}
+	if n != part.Bytes || hex.EncodeToString(hash.Sum(nil)) != part.SHA256 {
+		return errClickHouseChain
+	}
+	return nil
 }
 
 func (p ClickHouseChainProfile) readChainIndex(archive *tar.Reader, id string) (ClickHouseChainIndex, error) {

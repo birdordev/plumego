@@ -128,7 +128,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case "site-gateway":
 		state, dispatched, executionErr = gatewayOperation(workCtx, a.config, *op, execute, authorize)
 	case keeperApprovalKind:
-		state, dispatched, keeper = keeperApprovalOperation(workCtx, a.config, *op, execute, authorize)
+		state, dispatched, keeper, executionErr = keeperApprovalOperation(workCtx, a.config, *op, execute, authorize)
 	case mysqlPITRKind:
 		state, dispatched, mysqlPITR, executionErr = mysqlPITROperation(workCtx, a.config, *op, execute, authorize)
 	case postgresPITRKind:

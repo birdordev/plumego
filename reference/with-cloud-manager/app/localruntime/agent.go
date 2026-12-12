@@ -112,6 +112,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 	if a.journal != nil && len(a.config.PVCRecoveries) > 0 {
 		monitor("PVC file recovery preflight reported an error", 3*time.Second, false, a.pollPVCRecoveryPreflight)
 	}
+	if a.journal != nil && len(a.config.ClickHouseRestores)+len(a.config.KeeperApprovals) > 0 {
+		monitor("ClickHouse recovery preflight reported an error", 3*time.Second, false, a.pollClickHousePreflight)
+	}
 	if a.journal != nil && len(a.config.PostgresPITR)+len(a.config.MySQLPITR) > 0 {
 		monitor("database point-in-time recovery preflight reported an error", 3*time.Second, false, a.pollPITRPreflight)
 	}

@@ -86,7 +86,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, PVCRecoveryPreflightMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, PITRPreflightMigration)
+	if err := dbschema.Apply(ctx, db, PITRPreflightMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, ClickHousePreflightMigration)
 }
 
 func MigrateContainerAlerts(ctx context.Context, db *sql.DB) error {

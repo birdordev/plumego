@@ -69,7 +69,9 @@ func TestPITRPreflightHeartbeatStopsOnLeaseLoss(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	result := connector.renewPITRPreflight(ctx, work, lease, ticks)
+	result := renewPreflightUntilDone(ctx, ticks, func(ctx context.Context) (error, error) {
+		return connector.refreshPITRPreflight(ctx, work, lease)
+	})
 	var status *projecthttp.StatusError
 	if !errors.As(result.leaseErr, &status) || status.Status != http.StatusConflict || calls != 2 || result.catalogErr == nil {
 		t.Fatalf("heartbeat handling of catalog and lease failures: calls=%d, result=%+v", calls, result)

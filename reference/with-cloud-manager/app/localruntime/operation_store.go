@@ -49,6 +49,9 @@ func (s Store) SubmitOperation(ctx context.Context, token string, scope identity
 	if _, browserPlan := input.Plan.pvcRecoveryCatalogTarget(); browserPlan {
 		return Operation{}, ErrInvalid
 	}
+	if _, browserPlan := input.Plan.clickHouseCatalogTarget(); browserPlan {
+		return Operation{}, ErrInvalid
+	}
 	if _, browserPlan := input.Plan.pitrCatalogTarget(); browserPlan {
 		return Operation{}, ErrInvalid
 	}
@@ -196,6 +199,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		}
 		if target, bound := current.Plan.pvcRecoveryCatalogTarget(); status == operationApproved && bound {
 			if err := checkPVCRecoveryCatalog(ctx, tx, scope, id, target); err != nil {
+				return err
+			}
+		}
+		if target, bound := current.Plan.clickHouseCatalogTarget(); status == operationApproved && bound {
+			if err := checkClickHouseCatalog(ctx, tx, scope, id, target); err != nil {
 				return err
 			}
 		}
