@@ -7,6 +7,7 @@ import { dateText } from '../format'
 import { reviewPlan, submitWorkspaceRecycle, type LocalOperation, type WorkspaceRecycleBatch } from './api'
 import { operationStatuses, receiptStates } from './labels'
 import { PlanDetails } from './PlanDetails'
+import { RecoveryEvidence } from './RecoveryEvidence'
 
 export function OperationReview({ target, entry, saved }: { target: string; entry: LocalOperation; saved: (entry: LocalOperation) => void }) {
   const [busy, setBusy] = useState(false)
@@ -18,6 +19,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
   const approver = session?.project.role === 'approver'
   const claimExpired = entry.claim_until && new Date(entry.claim_until) <= new Date()
   const { plan, receipt } = entry
+  const completedRecovery = plan.kind === 'site-recovery-drill' &&
+    (receipt?.state === 'restored' || receipt?.state === 'recovery_objectives_missed')
   const restorable = admin && plan.kind === 'workspace-recycle' && plan.action === 'trash' && entry.status === 'succeeded' &&
     receipt?.state === 'trashed'
 
@@ -65,6 +68,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       [translate('delivery.run_until'), entry.run_until ? dateText(entry.run_until) : '—'],
       [translate('pod.release_receipt'), receipt ? receiptStates[receipt.state] ?? receipt.state : '—'],
     ]} />
+    {completedRecovery && (receipt?.recovery ? <RecoveryEvidence evidence={receipt.recovery} /> :
+      <p>{translate('delivery.recovery_no_measurements')}</p>)}
     <div className="row-actions">
       {entry.status === 'requested' && approver && anotherUser ?
         <button type="button" disabled={busy} onClick={() => { void decide('approve') }}>{translate('ui.approve')}</button> : null}

@@ -67,9 +67,20 @@ type OperationReview struct {
 }
 
 type OperationReceipt struct {
-	SHA256 string `json:"sha256"`
-	Status string `json:"status"`
-	State  string `json:"state"`
+	SHA256   string                            `json:"sha256"`
+	Status   string                            `json:"status"`
+	State    string                            `json:"state"`
+	Recovery *delivery.SiteRecoveryDrillReport `json:"recovery,omitempty"`
+}
+
+func (r OperationReceipt) same(other OperationReceipt) bool {
+	if r.SHA256 != other.SHA256 || r.Status != other.Status || r.State != other.State {
+		return false
+	}
+	if r.Recovery == nil || other.Recovery == nil {
+		return r.Recovery == other.Recovery
+	}
+	return *r.Recovery == *other.Recovery
 }
 
 func (p OperationPlan) renewable() bool {

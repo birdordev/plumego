@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/app/delivery"
 )
 
 type operationGate func(context.Context) error
@@ -89,16 +90,19 @@ func (a agent) runOperation(ctx context.Context, token string) (bool, error) {
 	}
 	var state string
 	var dispatched bool
+	var recovery *delivery.SiteRecoveryDrillReport
 	switch op.Plan.Kind {
 	case workspaceEditKind:
 		state, dispatched = a.applyWorkspaceEdit(workCtx, token, *op, execute, input, authorize)
 	case workspaceUploadKind:
 		state, dispatched = a.applyWorkspaceUpload(workCtx, token, *op, execute, input, authorize)
+	case SiteRecoveryDrillKind:
+		state, dispatched, recovery = siteRecoveryDrillOperation(workCtx, a.config, *op, execute, authorize)
 	default:
 		state, dispatched = runLocalOperation(workCtx, a.config, *op, execute, authorize)
 	}
 	cancel()
-	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified"}
+	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery}
 	switch {
 	case op.Plan.matchesState(state):
 		receipt.Status, receipt.State = operationSucceeded, state
@@ -150,8 +154,6 @@ func runLocalOperation(ctx context.Context, config collectorConfig, op Operation
 		return managedFirewallOperation(ctx, config, op, execute, beforeWrite)
 	case "site-postgres-restore", "site-mysql-restore", "site-postgres-stream-restore":
 		return databaseOperation(ctx, config, op, execute, beforeWrite)
-	case SiteRecoveryDrillKind:
-		return siteRecoveryDrillOperation(ctx, config, op, execute, beforeWrite)
 	case "site-gateway":
 		return gatewayOperation(ctx, config, op, execute, beforeWrite)
 	case "kubernetes-install":

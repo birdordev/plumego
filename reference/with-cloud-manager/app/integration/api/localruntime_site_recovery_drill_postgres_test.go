@@ -136,6 +136,11 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 		report.RowSampleSHA256 != profile.DatabaseSample.SHA256 || report.FileSampleSHA256 != profile.FileSHA256 {
 		t.Fatalf("invalid joint recovery readback: %+v %v", report, err)
 	}
+	var saved localruntime.Operation
+	send("GET", opPath, "viewer", "", 200, &saved)
+	if saved.Receipt == nil || saved.Receipt.Recovery == nil || *saved.Receipt.Recovery != report {
+		t.Fatalf("API recovery evidence differs from the verified site report: %+v", saved.Receipt)
+	}
 	if _, err := delivery.VerifySiteRecoveryDrill(ctx, fixture.Profile, input.ID+"-wrong", input.Plan.SHA256); err == nil {
 		t.Fatal("evidence from another recovery operation was accepted")
 	}

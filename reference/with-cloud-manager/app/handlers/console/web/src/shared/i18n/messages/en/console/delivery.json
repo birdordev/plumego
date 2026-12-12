@@ -83,5 +83,15 @@
   "delivery.recovery_failure_time": "Observed failure time",
   "delivery.recovery_objectives": "Recovery objectives",
   "delivery.recovery_objective_values": "RPO ≤ {{0}} ms, RTO ≤ {{1}} ms",
-  "delivery.recovery_objectives_missed": "Restored, recovery objectives missed"
+  "delivery.recovery_objectives_missed": "Restored, recovery objectives missed",
+  "delivery.recovery_evidence": "Verified recovery measurements",
+  "delivery.recovery_observed_rpo": "Observed RPO",
+  "delivery.recovery_observed_rto": "Observed RTO",
+  "delivery.recovery_data_time": "Recovery data time",
+  "delivery.recovery_readback_time": "Data readback time",
+  "delivery.recovery_file_digest": "Website sample digest",
+  "delivery.recovery_row_digest": "Database row digest",
+  "delivery.recovery_within_objective": "{{0}} ms of {{1}} ms, within objective",
+  "delivery.recovery_exceeds_objective": "{{0}} ms of {{1}} ms, exceeds objective",
+  "delivery.recovery_no_measurements": "This receipt has no recorded recovery measurements."
 }

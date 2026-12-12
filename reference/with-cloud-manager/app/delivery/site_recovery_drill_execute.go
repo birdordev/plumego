@@ -32,6 +32,17 @@ type SiteRecoveryDrillReport struct {
 	ObjectivesMet    bool      `json:"objectives_met"`
 }
 
+func (r SiteRecoveryDrillReport) ValidMeasurements() bool {
+	if r.Format != 1 || r.RecoveryPointAt.IsZero() || r.FailureAt.Before(r.RecoveryPointAt) ||
+		!r.ReadBackAt.After(r.FailureAt) || r.MaxRPOMS < 0 || r.MaxRTOMS <= 0 {
+		return false
+	}
+	rpo := recoveryMillis(r.FailureAt.Sub(r.RecoveryPointAt))
+	rto := recoveryMillis(r.ReadBackAt.Sub(r.FailureAt))
+	return r.ObservedRPOMS == rpo && r.ObservedRTOMS == rto &&
+		r.ObjectivesMet == (rpo <= r.MaxRPOMS && rto <= r.MaxRTOMS)
+}
+
 func ExecuteSiteRecoveryDrill(ctx context.Context, profile, operation string, approved SiteRecoveryDrillPlan, execute bool,
 	authorize func(context.Context) error) (SiteRecoveryDrillReport, bool, error) {
 	if !identifier(operation) {

@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"with-cloud-manager/app/delivery"
 )
@@ -21,27 +22,49 @@ func (p OperationPlan) recoveryDrillSummary() (delivery.SiteRecoveryDrillSummary
 	return summary, err == nil && string(raw) == p.Manifest
 }
 
-func siteRecoveryDrillOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool) {
+func (op Operation) checkRecoveryEvidence(receipt OperationReceipt, now time.Time) (*delivery.SiteRecoveryDrillReport, bool) {
+	if op.Plan.Kind != SiteRecoveryDrillKind || receipt.Recovery == nil || op.WriteAuthorizedAt == nil ||
+		(receipt.State != "restored" && receipt.State != recoveryObjectivesMissed) {
+		return nil, false
+	}
+	report := *receipt.Recovery
+	summary, ok := op.Plan.recoveryDrillSummary()
+	const skew = 30 * time.Second
+	if !ok || report.OperationID != op.ID || report.PlanSHA256 != op.Plan.SHA256 ||
+		report.Target != op.Plan.Target || report.TargetVersion != op.Plan.Version ||
+		report.PointID != summary.PointID || report.PointSHA256 != summary.PointSHA256 ||
+		!report.FailureAt.Equal(summary.FailureAt) || report.MaxRPOMS != summary.MaxRPOMS || report.MaxRTOMS != summary.MaxRTOMS ||
+		report.ObjectivesMet != (receipt.State == "restored") ||
+		!validSHA(report.DatabaseSHA256) || !validSHA(report.FileSampleSHA256) || !validSHA(report.RowSampleSHA256) ||
+		report.ReadBackAt.Before(op.WriteAuthorizedAt.Add(-skew)) || report.ReadBackAt.After(now.Add(skew)) ||
+		!report.ValidMeasurements() {
+		return nil, false
+	}
+	report.RecoveryPointAt, report.FailureAt, report.ReadBackAt = report.RecoveryPointAt.UTC(), report.FailureAt.UTC(), report.ReadBackAt.UTC()
+	return &report, true
+}
+
+func siteRecoveryDrillOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, *delivery.SiteRecoveryDrillReport) {
 	p := op.Plan
 	summary, ok := p.recoveryDrillSummary()
 	if !ok {
-		return "", false
+		return "", false, nil
 	}
 	profile := siteProfile(cfg.SiteRecoveryDrills, p, func(p delivery.SiteRecoveryDrillProfile) (string, string) {
 		return p.Name, p.Version
 	})
 	if profile == "" {
-		return "", false
+		return "", false, nil
 	}
 	report, dispatched, err := delivery.ExecuteSiteRecoveryDrill(ctx, profile, op.ID,
 		delivery.SiteRecoveryDrillPlan{RestoreIntent: delivery.RestoreIntent{Name: p.Target, Version: p.Version,
 			ArtifactSHA256: p.ArtifactSHA256, BaselineSHA256: p.BaselineSHA256, SHA256: p.SHA256}, Summary: summary},
 		execute, gate)
 	if err != nil {
-		return "", dispatched
+		return "", dispatched, nil
 	}
 	if !report.ObjectivesMet {
-		return recoveryObjectivesMissed, dispatched
+		return recoveryObjectivesMissed, dispatched, &report
 	}
-	return "restored", dispatched
+	return "restored", dispatched, &report
 }

@@ -83,5 +83,15 @@
   "delivery.recovery_failure_time": "故障观测时间",
   "delivery.recovery_objectives": "恢复目标",
   "delivery.recovery_objective_values": "RPO ≤ {{0}} 毫秒，RTO ≤ {{1}} 毫秒",
-  "delivery.recovery_objectives_missed": "已恢复，未达到恢复目标"
+  "delivery.recovery_objectives_missed": "已恢复，未达到恢复目标",
+  "delivery.recovery_evidence": "已核验的恢复实测",
+  "delivery.recovery_observed_rpo": "实测 RPO",
+  "delivery.recovery_observed_rto": "实测 RTO",
+  "delivery.recovery_data_time": "恢复数据时间",
+  "delivery.recovery_readback_time": "数据读回时间",
+  "delivery.recovery_file_digest": "站点文件样本摘要",
+  "delivery.recovery_row_digest": "数据库行样本摘要",
+  "delivery.recovery_within_objective": "实测 {{0}} 毫秒，目标 {{1}} 毫秒，达标",
+  "delivery.recovery_exceeds_objective": "实测 {{0}} 毫秒，目标 {{1}} 毫秒，超出目标",
+  "delivery.recovery_no_measurements": "这条回执未记录恢复实测值。"
 }

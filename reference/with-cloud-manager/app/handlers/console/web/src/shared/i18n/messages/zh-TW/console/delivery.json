@@ -83,5 +83,15 @@
   "delivery.recovery_failure_time": "故障觀測時間",
   "delivery.recovery_objectives": "復原目標",
   "delivery.recovery_objective_values": "RPO ≤ {{0}} 毫秒，RTO ≤ {{1}} 毫秒",
-  "delivery.recovery_objectives_missed": "已還原，未達復原目標"
+  "delivery.recovery_objectives_missed": "已還原，未達復原目標",
+  "delivery.recovery_evidence": "已核驗的復原實測",
+  "delivery.recovery_observed_rpo": "實測 RPO",
+  "delivery.recovery_observed_rto": "實測 RTO",
+  "delivery.recovery_data_time": "復原資料時間",
+  "delivery.recovery_readback_time": "資料讀回時間",
+  "delivery.recovery_file_digest": "站點檔案樣本摘要",
+  "delivery.recovery_row_digest": "資料庫資料列樣本摘要",
+  "delivery.recovery_within_objective": "實測 {{0}} 毫秒，目標 {{1}} 毫秒，達標",
+  "delivery.recovery_exceeds_objective": "實測 {{0}} 毫秒，目標 {{1}} 毫秒，超出目標",
+  "delivery.recovery_no_measurements": "這筆回執未記錄復原實測值。"
 }

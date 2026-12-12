@@ -131,7 +131,7 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 		{"POST " + operationClaimRoute, "claimLocalOperation", "200", "Claim an approved operation once or recover it in observation mode", true, true, nil},
 		{"POST " + operationItemRoute + "/authorize", "authorizeLocalOperationWrite", "200", "Recheck operation ownership, approval and recovery fence before native dispatch", true, true, []string{"sha256", "lease"}},
 		{"POST " + operationItemRoute + "/renew", "renewLocalOperationLease", "200", "Renew an active database restore lease", true, true, []string{"sha256", "lease"}},
-		{"PUT " + operationItemRoute + "/receipt", "recordLocalOperationReceipt", "200", "Record the observed outcome of a local operation", true, true, []string{"sha256", "status", "state", "lease"}},
+		{"PUT " + operationItemRoute + "/receipt", "recordLocalOperationReceipt", "200", "Record the observed outcome of a local operation, including verified recovery measurements", true, true, []string{"sha256", "status", "state", "lease", "recovery"}},
 	} {
 		op := makeOp(route.id, route.status, route.description, route.write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid local operation request"}
@@ -150,6 +150,9 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 			for _, name := range route.body {
 				properties[name] = openapi.String
 			}
+			if _, exists := properties["recovery"]; exists {
+				properties["recovery"] = recoveryEvidenceSchema()
+			}
 			if _, exists := properties["plan"]; exists {
 				properties["plan"] = openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 					"kind": openapi.String, "target": openapi.String, "resource": openapi.String, "action": openapi.String,
@@ -162,4 +165,19 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 		}
 		hints[route.key] = op
 	}
+}
+
+func recoveryEvidenceSchema() openapi.Schema {
+	properties := map[string]openapi.Schema{"objectives_met": {Type: "boolean"}}
+	for _, name := range []string{"format_version", "observed_rpo_ms", "observed_rto_ms", "max_rpo_ms", "max_rto_ms"} {
+		properties[name] = openapi.Schema{Type: "integer"}
+	}
+	for _, name := range []string{"recovery_point_at", "failure_at", "read_back_at"} {
+		properties[name] = openapi.Schema{Type: "string", Format: "date-time"}
+	}
+	for _, name := range []string{"operation_id", "plan_sha256", "point_id", "point_sha256", "target", "target_version",
+		"database_restore_sha256", "file_sample_sha256", "row_sample_sha256"} {
+		properties[name] = openapi.String
+	}
+	return openapi.Schema{Type: "object", Properties: properties}
 }

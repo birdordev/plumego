@@ -10,6 +10,13 @@ const recoverySummary = z.strictObject({
   point_id: label, point_sha256: hash, failure_at: time,
   max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(),
 })
+const recoveryEvidence = z.object({
+  format_version: z.literal(1), operation_id: label, plan_sha256: hash, point_id: label, point_sha256: hash,
+  target: label, target_version: label, database_restore_sha256: hash, file_sample_sha256: hash, row_sample_sha256: hash,
+  recovery_point_at: time, failure_at: time, read_back_at: time,
+  observed_rpo_ms: z.number().int().nonnegative(), observed_rto_ms: z.number().int().positive(),
+  max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(), objectives_met: z.boolean(),
+})
 
 export function readRecoverySummary(raw: string) {
   try {
@@ -67,12 +74,13 @@ const operation = z.object({
   id: label, plan, status: z.string(), requester: z.string(), approver: z.string().optional(), created_at: time,
   approved_until: time.optional(), claim_until: time.optional(),
   write_authorized_at: time.optional(), run_until: time.optional(),
-  receipt: z.object({ sha256: hash, status: z.string(), state: z.string() }).optional(),
+  receipt: z.object({ sha256: hash, status: z.string(), state: z.string(), recovery: recoveryEvidence.optional() }).optional(),
 })
 const page = z.object({ items: z.array(operation).max(50), next: label.optional() })
 
 export type LocalPlan = z.infer<typeof input>
 export type LocalOperation = z.infer<typeof operation>
+export type SiteRecoveryEvidence = z.infer<typeof recoveryEvidence>
 export type WorkspaceRecycleItem = { id: string; path: string; sha256: string; origin?: string }
 export type WorkspaceRecycleBatch = {
   workspace: string; generation: string; action: 'trash' | 'restore'; items: WorkspaceRecycleItem[]
