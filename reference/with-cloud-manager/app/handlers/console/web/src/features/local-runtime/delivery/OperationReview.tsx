@@ -9,7 +9,7 @@ import { operationReceiptLabel, operationStatuses } from './labels'
 import { PlanDetails } from './PlanDetails'
 import { RecoveryEvidence } from './RecoveryEvidence'
 import { readPVCRecoveryPlan } from './pvcRecovery'
-import { readPostgresPITRPlan } from './postgresPITR'
+import { readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 
 export function OperationReview({ target, entry, saved }: { target: string; entry: LocalOperation; saved: (entry: LocalOperation) => void }) {
   const [busy, setBusy] = useState(false)
@@ -25,8 +25,9 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
     (receipt?.state === 'restored' || receipt?.state === 'recovery_objectives_missed')
   const pvc = plan.kind === 'site-pvc-recovery' && readPVCRecoveryPlan(plan.manifest)
   const pvcReceipt = pvc && receipt?.pvc_recovery
-  const pitr = plan.kind === 'site-postgres-pitr' && readPostgresPITRPlan(plan.manifest)
-  const pitrReceipt = pitr && receipt?.postgres_pitr
+  const pitr = plan.kind === 'site-mysql-pitr' ? readMySQLPITRPlan(plan.manifest) :
+    plan.kind === 'site-postgres-pitr' ? readPostgresPITRPlan(plan.manifest) : undefined
+  const pitrReceipt = plan.kind === 'site-mysql-pitr' ? receipt?.mysql_pitr : receipt?.postgres_pitr
   const restorable = admin && plan.kind === 'workspace-recycle' && plan.action === 'trash' && entry.status === 'succeeded' &&
     receipt?.state === 'trashed'
 
@@ -78,7 +79,7 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
         [translate('delivery.runtime_binary_digest'), <code>{receipt.runtime.runtime_sha256}</code>],
         [translate('delivery.runtime_tree_digest'), <code>{receipt.runtime.tree_sha256}</code>],
       ] as const : []),
-      ...(pitrReceipt ? [[translate('delivery.postgres_pitr_seal'), <code>{pitrReceipt.seal_sha256}</code>]] as const : []),
+      ...(pitrReceipt ? [[translate('delivery.pitr_seal'), <code>{pitrReceipt.seal_sha256}</code>]] as const : []),
     ]} />
     {completedRecovery && (receipt?.recovery ? <RecoveryEvidence evidence={receipt.recovery} /> :
       <p>{translate('delivery.recovery_no_measurements')}</p>)}

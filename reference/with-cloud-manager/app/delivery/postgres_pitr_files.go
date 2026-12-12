@@ -8,30 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 )
-
-func postgresPITRExecutable(ctx context.Context, path string) (string, error) {
-	if !validUnitPath(path) {
-		return "", errPostgresPITR
-	}
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil || real != path {
-		return "", errPostgresPITR
-	}
-	root, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = root.Close() }()
-	name := filepath.Base(path)
-	info, err := root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 || info.Mode().Perm()&0100 == 0 ||
-		info.Size() == 0 || info.Size() > 128<<20 {
-		return "", errPostgresPITR
-	}
-	return hashProjectRuntimeFile(ctx, root, name, info.Size())
-}
 
 func (p PostgresPITRApprovalProfile) freezeWAL(ctx context.Context, destination string) (string, error) {
 	source, err := os.OpenRoot(p.Restore.WALArchive)

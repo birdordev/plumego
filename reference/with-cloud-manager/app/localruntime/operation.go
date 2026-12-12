@@ -74,7 +74,8 @@ type OperationReceipt struct {
 	Runtime      *ProjectRuntimeEvidence           `json:"runtime,omitempty"`
 	Container    *ContainerLifecycleEvidence       `json:"container,omitempty"`
 	PVCRecovery  *delivery.PVCRecoveryReport       `json:"pvc_recovery,omitempty"`
-	PostgresPITR *delivery.PostgresPITREvidence    `json:"postgres_pitr,omitempty"`
+	PostgresPITR *delivery.PITREvidence            `json:"postgres_pitr,omitempty"`
+	MySQLPITR    *delivery.PITREvidence            `json:"mysql_pitr,omitempty"`
 }
 
 func (r OperationReceipt) same(other OperationReceipt) bool {
@@ -93,6 +94,9 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 	if (r.PostgresPITR == nil) != (other.PostgresPITR == nil) || r.PostgresPITR != nil && *r.PostgresPITR != *other.PostgresPITR {
 		return false
 	}
+	if (r.MySQLPITR == nil) != (other.MySQLPITR == nil) || r.MySQLPITR != nil && *r.MySQLPITR != *other.MySQLPITR {
+		return false
+	}
 	if r.Recovery == nil || other.Recovery == nil {
 		return r.Recovery == other.Recovery
 	}
@@ -101,7 +105,7 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 
 func (p OperationPlan) renewable() bool {
 	switch p.Kind {
-	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind:
+	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind, mysqlPITRKind:
 		return true
 	case workspaceUploadKind:
 		return p.Size > delivery.WorkspaceDownloadLimit
@@ -137,6 +141,11 @@ func (p OperationPlan) valid() bool {
 	}
 	if p.Kind == postgresPITRKind {
 		_, valid := p.postgresPITRPlan()
+		return valid && p.Action == "restore" && p.Version == "" && p.BaselineSHA256 == "" &&
+			p.Size == 0 && p.Generation == "" && p.Origin == "" && p.Source == ""
+	}
+	if p.Kind == mysqlPITRKind {
+		_, valid := p.mysqlPITRPlan()
 		return valid && p.Action == "restore" && p.Version == "" && p.BaselineSHA256 == "" &&
 			p.Size == 0 && p.Generation == "" && p.Origin == "" && p.Source == ""
 	}
@@ -234,7 +243,7 @@ func (p OperationPlan) workspaceWrite() bool {
 
 func (p OperationPlan) requiresOperationManager() bool {
 	return p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind ||
-		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind
+		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind
 }
 
 func validSHA(value string) bool {
@@ -252,7 +261,7 @@ func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == projectRuntimeInstallKind {
 		return state == "installed"
 	}
-	if p.Kind == SiteRecoveryDrillKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind {
+	if p.Kind == SiteRecoveryDrillKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind {
 		return state == "restored"
 	}
 	if p.Kind == podmanResourceKind {
@@ -313,6 +322,10 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 		(receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed)) {
 		return false
 	}
+	if (receipt.MySQLPITR != nil) != (p.Kind == mysqlPITRKind &&
+		(receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed)) {
+		return false
+	}
 	if (receipt.Runtime != nil) != (p.Kind == projectRuntimeInstallKind && receipt.Status == operationSucceeded) ||
 		receipt.Runtime != nil && (!validSHA(receipt.Runtime.RuntimeSHA256) || !validSHA(receipt.Runtime.TreeSHA256)) {
 		return false
@@ -347,5 +360,6 @@ func (p OperationPlan) rejectionObserved(state string) bool {
 		p.Kind == projectRuntimeInstallKind && state == runtimeInstallNotDispatched ||
 		p.Kind == containerLifecycleKind && state == containerLifecycleNotDispatched ||
 		p.Kind == pvcRecoveryKind && (state == pvcRecoveryNotDispatched || state == recoveryObjectivesMissed) ||
-		p.Kind == postgresPITRKind && (state == postgresPITRNotDispatched || state == recoveryObjectivesMissed)
+		p.Kind == postgresPITRKind && (state == postgresPITRNotDispatched || state == recoveryObjectivesMissed) ||
+		p.Kind == mysqlPITRKind && (state == mysqlPITRNotDispatched || state == recoveryObjectivesMissed)
 }

@@ -3,7 +3,7 @@ import { time } from '@/shared/api/fields'
 import { request } from '@/features/session/client'
 import { workspaceTransferLimit } from '../files/api'
 import { pvcRecoveryEvidence, readPVCRecoveryPlan } from './pvcRecovery'
-import { postgresPITREvidence, readPostgresPITRPlan } from './postgresPITR'
+import { pitrEvidence, readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
@@ -100,6 +100,11 @@ const plan = z.strictObject({
     return !!pitr && action === 'restore' && pitr.name === target && pitr.target === resource &&
       pitr.manifest_sha256 === artifact_sha256 && !version && !baseline_sha256 && !generation && !origin && size === undefined && !source
   }
+  if (kind === 'site-mysql-pitr') {
+    const pitr = readMySQLPITRPlan(manifest)
+    return !!pitr && action === 'restore' && pitr.name === target && pitr.target === resource &&
+      pitr.dump_sha256 === artifact_sha256 && !version && !baseline_sha256 && !generation && !origin && size === undefined && !source
+  }
   if (kind === 'site-project-runtime-install') {
     const runtime = manifest && readRuntimeInstallPlan(manifest)
     return !!runtime && action === 'install' && runtime.kind === target && runtime.version === version &&
@@ -129,7 +134,7 @@ const operation = z.object({
   write_authorized_at: time.optional(), run_until: time.optional(),
   receipt: z.object({ sha256: hash, status: z.string(), state: z.string(), recovery: recoveryEvidence.optional(),
     runtime: runtimeEvidence.optional(), container: z.object({ container_id: hash }).optional(),
-    pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: postgresPITREvidence.optional() }).optional(),
+    pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: pitrEvidence.optional(), mysql_pitr: pitrEvidence.optional() }).optional(),
 })
 export const localOperationPage = z.object({ items: z.array(operation).max(50), next: label.optional() })
 

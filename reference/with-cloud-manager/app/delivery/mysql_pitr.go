@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"time"
 )
 
 var errMySQLPITR = errors.New("cannot prepare the MySQL binary log recovery range")
@@ -69,7 +70,7 @@ func PrepareMySQLPITR(ctx context.Context, profile string) (MySQLPITRReceipt, er
 		return MySQLPITRReceipt{}, err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
-	receipt, err := p.render(ctx, stage)
+	receipt, err := p.render(ctx, stage, nil)
 	if err != nil {
 		return MySQLPITRReceipt{}, err
 	}
@@ -136,7 +137,7 @@ func (p MySQLPITRProfile) validManagedArchive() bool {
 	return start > 0 && prefix == firstPrefix && first >= start
 }
 
-func (p MySQLPITRProfile) render(ctx context.Context, stage string) (receipt MySQLPITRReceipt, retErr error) {
+func (p MySQLPITRProfile) render(ctx context.Context, stage string, cutoff *time.Time) (receipt MySQLPITRReceipt, retErr error) {
 	work, err := os.OpenFile(filepath.Join(stage, "restore.sql"), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return receipt, err
@@ -157,7 +158,7 @@ func (p MySQLPITRProfile) render(ctx context.Context, stage string) (receipt MyS
 	if _, err := work.Seek(0, io.SeekEnd); err != nil {
 		return receipt, err
 	}
-	stop, err := p.decodeLogs(ctx, p.Logs, position, stage, output)
+	stop, err := p.decodeLogs(ctx, p.Logs, position, stage, output, cutoff)
 	if err != nil {
 		return receipt, err
 	}
@@ -210,7 +211,7 @@ func copyVerifiedMySQLInput(ctx context.Context, path, expected string, output i
 	return size, nil
 }
 
-func (p MySQLPITRProfile) decodeLogs(ctx context.Context, logs []MySQLPITRLog, start int64, stage string, output *snapshotWriter) (string, error) {
+func (p MySQLPITRProfile) decodeLogs(ctx context.Context, logs []MySQLPITRLog, start int64, stage string, output *snapshotWriter, cutoff *time.Time) (string, error) {
 	archive, err := os.MkdirTemp(stage, ".logs-")
 	if err != nil {
 		return "", err
@@ -237,6 +238,11 @@ func (p MySQLPITRProfile) decodeLogs(ctx context.Context, logs []MySQLPITRLog, s
 			return "", errMySQLPITR
 		}
 		paths = append(paths, path)
+	}
+	if cutoff != nil {
+		if err := p.verifyCutoff(ctx, archive, *cutoff); err != nil {
+			return "", err
+		}
 	}
 	if _, err := output.Write([]byte("\n")); err != nil {
 		return "", err

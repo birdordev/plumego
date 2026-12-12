@@ -34,7 +34,7 @@ func (p OperationPlan) postgresPITRPlan() (delivery.PostgresPITRApproval, bool) 
 	return plan, err == nil && string(raw) == p.Manifest && digest(raw) == p.SHA256
 }
 
-func (op Operation) checkPostgresPITREvidence(receipt OperationReceipt, now time.Time) (*delivery.PostgresPITREvidence, bool) {
+func (op Operation) checkPostgresPITREvidence(receipt OperationReceipt, now time.Time) (*delivery.PITREvidence, bool) {
 	if op.Plan.Kind != postgresPITRKind || op.WriteAuthorizedAt == nil || receipt.PostgresPITR == nil {
 		return nil, false
 	}
@@ -50,7 +50,7 @@ func (op Operation) checkPostgresPITREvidence(receipt OperationReceipt, now time
 	return &report, true
 }
 
-func postgresPITROperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool, *delivery.PostgresPITREvidence) {
+func postgresPITROperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool, *delivery.PITREvidence) {
 	plan, valid := op.Plan.postgresPITRPlan()
 	if !valid {
 		return "", false, nil

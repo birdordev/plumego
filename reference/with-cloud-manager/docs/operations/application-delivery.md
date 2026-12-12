@@ -225,7 +225,7 @@ site-delivery postgres-pitr-plan -pitr-profile "$approval_profile" -id restore-d
 
 RPO 从数据库最后一次成功回放的事务时刻算到故障，RTO 从故障算到读回完成。回执在同一目录的 `recovery-report.json` 留存，控制台显示实测值。超出阈值时保留恢复目标与回执，验收判定为未达标。回执丢失时，连接器只读核对已发布的报告、控制文件、清单和隔离配置。启动已恢复实例前先完成对账。恢复暂停与提升仍需由站点在独立变更中处理。 [PostgreSQL 恢复目标设置](https://www.postgresql.org/docs/17/runtime-config-wal.html#RUNTIME-CONFIG-WAL-RECOVERY-TARGET)
 
-`TestLivePostgresPITRApproval` 使用实际物理备份、WAL 和截止前后两笔业务交易。在独立 PostgreSQL 测试环境配置 `PLUMEGO_POSTGRES_PITR_PROFILE`、`PLUMEGO_POSTGRES_PITR_TARGETS` 和 `PLUMEGO_POSTGRES_PITR_WAL_DRIFT_FILE`。第三个变量应指向冻结仓库内尚不存在的测试归档文件。用例会在演练中创建、删除该文件，并故意改写已恢复的测试配置以验证漂移拦截。API 验收 `TestAcceptancePostgresPITR` 单独验证审批、续租、发布前撤权和回执。
+`TestLivePostgresPITRApproval` 使用实际物理备份、WAL 和截止前后两笔业务交易。在独立 PostgreSQL 测试环境配置 `PLUMEGO_POSTGRES_PITR_PROFILE`、`PLUMEGO_POSTGRES_PITR_TARGETS` 和 `PLUMEGO_POSTGRES_PITR_WAL_DRIFT_FILE`。第三个变量应指向冻结仓库内尚不存在的测试归档文件。用例会在演练中创建、删除该文件，并故意改写已恢复的测试配置以验证漂移拦截。API 验收 `TestAcceptanceDatabasePITR` 单独验证审批、续租、发布前撤权和回执。
 
 ## LNMP MySQL 与网站文件备份
 
@@ -251,6 +251,22 @@ mysql -h "$isolated_host" -u "$recovery_user" < "$destination/restore.sql"
 ```
 
 准备命令核对快照起点、日志顺序和 SHA-256，使用同版本的 `mysqlbinlog` 验证日志校验和，在新目录生成单连接可回放的 SQL。输入日志和输出 SQL 分别受大小上限约束。回放目标使用隔离的空实例，站点操作员核对数据后安排流量切换。
+
+#### 独立审批、回放和实测回执
+
+为 Linux 连接器准备与源库同主版本的 `mysqld`、`mysql` 和 `mysqlbinlog`。连接器使用普通 OS 账号，目标父目录权限为 0700。设置 `operation_workers`、`operation_journal` 和 `mysql_pitr_profiles`，后者列出私有审批配置的绝对路径。
+
+审批配置的 `restore` 字段使用上一节的准备参数。转储使用受信的单库 InnoDB 快照，指定 `--single-transaction --source-data=2 --no-tablespaces --set-gtid-purged=OFF`。提交连续的行格式日志。截止位置须等于未压缩 XID 提交事件的末尾字节位置，即下一事件起点。工具从该事件读取秒级 UTC 时间，计算恢复目标时保留这一精度。
+
+另填写 `name`、`database`、`mysqld`、`mysql`、`mysqld_sha256`、`mysql_sha256` 和 `mysqlbinlog_sha256`。使用 `witness.table`、`key_column`、`before_key`、`after_key`、`column` 和 `sha256` 固定一笔截止前已提交的样本及一笔截止后才提交的排除样本。键须为整数，摘要使用前一笔样本文本列的 UTF-8 内容。填写故障观测时刻 `failure_at` 与阈值 `max_rpo_ms`、`max_rto_ms`。
+
+```sh
+site-delivery mysql-pitr-plan -mysql-pitr-profile "$approval_profile" -id restore-mysql > mysql-recovery-plan.json
+```
+
+在「应用交付」导入计划。独立审批人核对源转储摘要、日志集合摘要、截止位置和恢复目标。连接器验证批准的字节和日志校验和，在只有私有套接字的临时数据库中，用受限账号和同一连接回放转储与日志。两笔样本核对通过后删除回放账号，停机并凭有效租约发布数据与回执。发布目录包括 `data/`、只启用本地套接字的 `my.cnf`、`replay-receipt.json` 和 `recovery-report.json`。启动已发布的隔离实例复验前，先完成只读对账。生产启用前另行配置账号和接入策略。 [MySQL 日志位置恢复](https://dev.mysql.com/doc/refman/8.4/en/point-in-time-recovery-positions.html)
+
+RPO 从已回放的截止事务时刻算到故障，RTO 从故障算到样本读回完成。控制台显示实测值及超限项。超限时保留恢复目录和回执，验收判定未达标。用 `PLUMEGO_MYSQL_PITR_PROFILE` 指向可丢弃环境的审批配置可运行 `TestLiveMySQLPITRApproval`，核对跨日志回放、拒绝事务中截断、撤权和对账。
 
 
 MySQL 使用与 PostgreSQL 相同的数据库 profile 字段，`bundle` 指向 LNMP 制品。备份以 InnoDB 为范围，通过容器内的专用数据库账户读取。执行期间应暂停网站的数据库结构变更。快照写入本机受保护仓库，每份制品包含流式生成的 SQL、源镜像摘要、大小和内容校验和。

@@ -15,121 +15,121 @@ import (
 const postgresPITRApprovalReceipt = "recovery-report.json"
 
 func ExecutePostgresPITR(ctx context.Context, path, operation, fingerprint string, approved PostgresPITRApproval,
-	execute bool, authorize func(context.Context) error) (PostgresPITREvidence, bool, error) {
+	execute bool, authorize func(context.Context) error) (PITREvidence, bool, error) {
 	p, err := readPostgresPITRApproval(path)
 	if err != nil || !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) {
-		return PostgresPITREvidence{}, false, errPostgresPITR
+		return PITREvidence{}, false, errPostgresPITR
 	}
 	bound, err := p.plan(approved.WALSHA256)
 	if err != nil || bound != approved {
-		return PostgresPITREvidence{}, false, errPostgresPITR
+		return PITREvidence{}, false, errPostgresPITR
 	}
 	if !execute {
 		report, err := p.observe(ctx, operation, fingerprint, approved)
 		return report, false, err
 	}
 	if authorize == nil {
-		return PostgresPITREvidence{}, false, errPostgresPITR
+		return PITREvidence{}, false, errPostgresPITR
 	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Minute)
 	defer cancel()
 	if err := p.preflight(ctx); err != nil {
-		return PostgresPITREvidence{}, false, err
+		return PITREvidence{}, false, err
 	}
 	parent := filepath.Dir(p.Restore.Destination)
 	root, lock, err := lockDeliveryDirectory(ctx, parent, errPostgresPITR)
 	if err != nil {
-		return PostgresPITREvidence{}, false, err
+		return PITREvidence{}, false, err
 	}
 	defer func() { _ = errors.Join(lock.Close(), root.Close()) }()
 	if _, err := root.Lstat(approved.Target); !errors.Is(err, os.ErrNotExist) {
-		return PostgresPITREvidence{}, false, errPostgresPITR
+		return PITREvidence{}, false, errPostgresPITR
 	}
 	if err := authorize(ctx); err != nil {
-		return PostgresPITREvidence{}, false, err
+		return PITREvidence{}, false, err
 	}
 	report, err := p.recover(ctx, root, operation, fingerprint, approved, authorize)
 	return report, true, err
 }
 
 func (p PostgresPITRApprovalProfile) recover(ctx context.Context, root *os.Root, operation, fingerprint string,
-	approved PostgresPITRApproval, authorize func(context.Context) error) (PostgresPITREvidence, error) {
+	approved PostgresPITRApproval, authorize func(context.Context) error) (PITREvidence, error) {
 	stage, err := os.MkdirTemp(root.Name(), ".pitr-")
 	if err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
 	trial := p.Restore
 	trial.Destination, trial.WALArchive = stage, filepath.Join(stage, "wal")
 	walDigest, err := p.freezeWAL(ctx, trial.WALArchive)
 	if err != nil || walDigest != approved.WALSHA256 {
-		return PostgresPITREvidence{}, errPostgresPITR
+		return PITREvidence{}, errPostgresPITR
 	}
 	data, socket := filepath.Join(stage, "data"), filepath.Join(stage, "socket")
 	for _, dir := range [...]string{data, socket} {
 		if err := os.Mkdir(dir, 0700); err != nil {
-			return PostgresPITREvidence{}, err
+			return PITREvidence{}, err
 		}
 	}
 	if _, err := copyPostgresBase(ctx, p.Restore.BaseBackup, data, trial.MaxBytes); err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 	if err := trial.verify(ctx, data); err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 	if err := trial.isolate(data); err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 	if err := authorize(ctx); err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 	lastCommit, readBack, err := p.verifiedReplay(ctx, data, socket)
 	if err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 
 	final := p.Restore
 	final.WALArchive = filepath.Join(final.Destination, "wal")
 	if err := final.isolate(data); err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 	seal, err := postgresPITRSeal(ctx, stage)
 	if err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 	report, valid := approved.Evidence(operation, fingerprint, seal, lastCommit, readBack)
 	if !valid {
-		return PostgresPITREvidence{}, errPostgresPITR
+		return PITREvidence{}, errPostgresPITR
 	}
 	raw, err := json.Marshal(report)
 	if err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 	stageRoot, err := os.OpenRoot(stage)
 	if err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 	if err := errors.Join(publishSiteContent(stageRoot, postgresPITRApprovalReceipt, raw), stageRoot.Close()); err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 	if err := syncPostgresStage(ctx, stage); err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 	if err := authorize(ctx); err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 	if _, err := root.Lstat(approved.Target); !errors.Is(err, os.ErrNotExist) {
-		return PostgresPITREvidence{}, errPostgresPITR
+		return PITREvidence{}, errPostgresPITR
 	}
 	if err := root.Rename(filepath.Base(stage), approved.Target); err != nil {
-		return PostgresPITREvidence{}, err
+		return PITREvidence{}, err
 	}
 	return report, syncWorkspaceFolder(root)
 }
 
-func (p PostgresPITRApprovalProfile) observe(ctx context.Context, operation, fingerprint string, approved PostgresPITRApproval) (PostgresPITREvidence, error) {
+func (p PostgresPITRApprovalProfile) observe(ctx context.Context, operation, fingerprint string, approved PostgresPITRApproval) (PITREvidence, error) {
 	dir := p.Restore.Destination
-	var report PostgresPITREvidence
+	var report PITREvidence
 	if !canonicalPrivateRecoveryDir(dir) || !canonicalPrivateRecoveryDir(filepath.Join(dir, "data")) ||
 		DecodeFile(filepath.Join(dir, postgresPITRApprovalReceipt), &report) != nil {
 		return report, errPostgresPITR
@@ -137,7 +137,7 @@ func (p PostgresPITRApprovalProfile) observe(ctx context.Context, operation, fin
 	seal, err := postgresPITRSeal(ctx, dir)
 	expected, valid := approved.Evidence(operation, fingerprint, seal, report.LastCommitAt, report.ReadBackAt)
 	if err != nil || !valid || report != expected || report.ReadBackAt.After(time.Now()) {
-		return PostgresPITREvidence{}, errPostgresPITR
+		return PITREvidence{}, errPostgresPITR
 	}
 	return report, nil
 }

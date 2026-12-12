@@ -1,0 +1,170 @@
+package delivery
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+const mysqlPITRReport = "recovery-report.json"
+
+func ExecuteMySQLPITR(ctx context.Context, path, operation, fingerprint string, approved MySQLPITRApproval,
+	execute bool, authorize func(context.Context) error) (PITREvidence, bool, error) {
+	p, err := readMySQLPITRApproval(path)
+	if err != nil || !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) {
+		return PITREvidence{}, false, errMySQLPITR
+	}
+	bound, err := p.plan(approved.LastCommitAt)
+	if err != nil || bound != approved {
+		return PITREvidence{}, false, errMySQLPITR
+	}
+	if !execute {
+		report, err := p.observeMySQLPITR(ctx, operation, fingerprint, approved)
+		return report, false, err
+	}
+	if authorize == nil {
+		return PITREvidence{}, false, errMySQLPITR
+	}
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Minute)
+	defer cancel()
+	if err := p.preflight(ctx); err != nil {
+		return PITREvidence{}, false, err
+	}
+	root, lock, err := lockDeliveryDirectory(ctx, filepath.Dir(p.Restore.Destination), errMySQLPITR)
+	if err != nil {
+		return PITREvidence{}, false, err
+	}
+	defer func() { _ = errors.Join(lock.Close(), root.Close()) }()
+	if _, err := root.Lstat(approved.Target); !errors.Is(err, os.ErrNotExist) {
+		return PITREvidence{}, false, errMySQLPITR
+	}
+	if err := authorize(ctx); err != nil {
+		return PITREvidence{}, false, err
+	}
+	report, err := p.restoreMySQLPITR(ctx, root, operation, fingerprint, approved, authorize)
+	return report, true, err
+}
+
+func (p MySQLPITRApprovalProfile) restoreMySQLPITR(ctx context.Context, parent *os.Root, operation, fingerprint string,
+	approved MySQLPITRApproval, authorize func(context.Context) error) (PITREvidence, error) {
+	stage, err := os.MkdirTemp(parent.Name(), ".mysql-pitr-")
+	if err != nil {
+		return PITREvidence{}, err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	receipt, err := p.Restore.render(ctx, stage, &approved.LastCommitAt)
+	if err != nil {
+		return PITREvidence{}, err
+	}
+	if err := authorize(ctx); err != nil {
+		return PITREvidence{}, err
+	}
+	root, err := os.OpenRoot(stage)
+	if err != nil {
+		return PITREvidence{}, err
+	}
+	defer func() { _ = root.Close() }()
+	sql, err := openWorkspaceReadOnly(root, "restore.sql")
+	if err != nil {
+		return PITREvidence{}, err
+	}
+	hash := sha256.New()
+	check := &snapshotWriter{ctx: ctx, dst: hash, limit: p.Restore.MaxBytes}
+	readBack, replayErr := p.replayMySQL(ctx, stage, io.TeeReader(io.LimitReader(sql, receipt.Bytes+1), check))
+	if err := errors.Join(replayErr, sql.Close()); err != nil {
+		return PITREvidence{}, err
+	}
+	if check.written != receipt.Bytes || hex.EncodeToString(hash.Sum(nil)) != receipt.SHA256 {
+		return PITREvidence{}, errMySQLPITR
+	}
+	if err := root.Remove("restore.sql"); err != nil {
+		return PITREvidence{}, err
+	}
+	config := filepath.Join(stage, "my.cnf")
+	if err := mysqlPITRConfig(config, p.Restore.Destination); err != nil {
+		return PITREvidence{}, err
+	}
+	if err := syncDeliveryDirectory(config); err != nil {
+		return PITREvidence{}, err
+	}
+	replay, err := json.Marshal(receipt)
+	if err != nil {
+		return PITREvidence{}, err
+	}
+	if err := publishSiteContent(root, "replay-receipt.json", replay); err != nil {
+		return PITREvidence{}, err
+	}
+	seal, err := mysqlPITRSeal(ctx, root)
+	if err != nil {
+		return PITREvidence{}, err
+	}
+	report, valid := approved.Evidence(operation, fingerprint, seal, readBack)
+	if !valid {
+		return PITREvidence{}, errMySQLPITR
+	}
+	raw, err := json.Marshal(report)
+	if err != nil {
+		return PITREvidence{}, err
+	}
+	if err := publishSiteContent(root, mysqlPITRReport, raw); err != nil {
+		return PITREvidence{}, err
+	}
+	if err := authorize(ctx); err != nil {
+		return PITREvidence{}, err
+	}
+	if _, err := parent.Lstat(approved.Target); !errors.Is(err, os.ErrNotExist) {
+		return PITREvidence{}, errMySQLPITR
+	}
+	if err := parent.Rename(filepath.Base(stage), approved.Target); err != nil {
+		return PITREvidence{}, err
+	}
+	return report, syncWorkspaceFolder(parent)
+}
+
+func (p MySQLPITRApprovalProfile) observeMySQLPITR(ctx context.Context, operation, fingerprint string, approved MySQLPITRApproval) (PITREvidence, error) {
+	var report PITREvidence
+	dir := p.Restore.Destination
+	if !canonicalPrivateRecoveryDir(dir) || !canonicalPrivateRecoveryDir(filepath.Join(dir, "data")) ||
+		DecodeFile(filepath.Join(dir, mysqlPITRReport), &report) != nil {
+		return report, errMySQLPITR
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return report, err
+	}
+	defer func() { _ = root.Close() }()
+	seal, err := mysqlPITRSeal(ctx, root)
+	expected, ok := approved.Evidence(operation, fingerprint, seal, report.ReadBackAt)
+	if err != nil || !ok || report != expected || report.ReadBackAt.After(time.Now()) {
+		return PITREvidence{}, errMySQLPITR
+	}
+	return report, nil
+}
+
+func mysqlPITRSeal(ctx context.Context, root *os.Root) (string, error) {
+	if _, err := root.Lstat("socket/mysql.pid"); !errors.Is(err, os.ErrNotExist) {
+		return "", errMySQLPITR
+	}
+	hash := sha256.New()
+	for _, name := range [...]string{"my.cnf", "replay-receipt.json", "data/auto.cnf", "data/mysql.ibd"} {
+		info, err := root.Lstat(name)
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 128<<20 {
+			return "", errMySQLPITR
+		}
+		digest, err := hashProjectRuntimeFile(ctx, root, name, info.Size())
+		if err != nil {
+			return "", err
+		}
+		if _, err := fmt.Fprintf(hash, "%s\x00%s\n", name, digest); err != nil {
+			return "", err
+		}
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}

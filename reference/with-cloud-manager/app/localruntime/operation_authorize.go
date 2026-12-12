@@ -83,7 +83,7 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	if err := checkOperationLease(ctx, tx, scope, id, key, input.Lease); err != nil {
 		return Operation{}, err
 	}
-	allowStarted := renewal || op.Plan.Kind == pvcRecoveryKind || op.Plan.Kind == postgresPITRKind
+	allowStarted := renewal || op.Plan.Kind == pvcRecoveryKind || op.Plan.Kind == postgresPITRKind || op.Plan.Kind == mysqlPITRKind
 	var authorized bool
 	err = tx.QueryRowContext(ctx, `SELECT cmp_operation_recovery_allows(created_at,true)
 		AND clock_timestamp()<claim_until AND (clock_timestamp()<approved_until OR ($5 AND dispatch_at IS NOT NULL))

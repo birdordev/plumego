@@ -3,7 +3,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { readArchiveManifest, readContainerLifecycle, readRecoverySummary, readRuntimeInstallPlan, type LocalPlan } from './api'
 import { operationActionLabel, operationKinds } from './labels'
 import { readPVCRecoveryPlan } from './pvcRecovery'
-import { readPostgresPITRPlan } from './postgresPITR'
+import { readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 
 const interruption = () => translate('delivery.impact_interrupt')
 const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
@@ -47,12 +47,22 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   )
   const pitr = plan.kind === 'site-postgres-pitr' && readPostgresPITRPlan(plan.manifest)
   if (pitr) fields.push(
-    [translate('delivery.postgres_pitr_database'), pitr.database],
+    [translate('delivery.pitr_database'), pitr.database],
     [translate('delivery.postgres_pitr_cutoff'), <time dateTime={pitr.recover_until}>{pitr.recover_until}</time>],
     [translate('delivery.recovery_failure_time'), <time dateTime={pitr.failure_at}>{pitr.failure_at}</time>],
     [translate('delivery.postgres_pitr_wal'), <code>{pitr.wal_sha256}</code>],
     [translate('delivery.recovery_row_digest'), <code>{pitr.sample_sha256}</code>],
     [translate('delivery.recovery_objectives'), translate('delivery.recovery_objective_values', pitr.max_rpo_ms, pitr.max_rto_ms)],
+  )
+  const mysql = plan.kind === 'site-mysql-pitr' && readMySQLPITRPlan(plan.manifest)
+  if (mysql) fields.push(
+    [translate('delivery.pitr_database'), mysql.database],
+    [translate('delivery.mysql_pitr_stop'), <><bdi>{mysql.stop_log}</bdi> <code>{mysql.stop_position}</code></>],
+    [translate('delivery.recovery_data_time'), <time dateTime={mysql.last_commit_at}>{mysql.last_commit_at}</time>],
+    [translate('delivery.recovery_failure_time'), <time dateTime={mysql.failure_at}>{mysql.failure_at}</time>],
+    [translate('delivery.mysql_pitr_logs'), <code>{mysql.logs_sha256}</code>],
+    [translate('delivery.recovery_row_digest'), <code>{mysql.sample_sha256}</code>],
+    [translate('delivery.recovery_objectives'), translate('delivery.recovery_objective_values', mysql.max_rpo_ms, mysql.max_rto_ms)],
   )
   const runtime = plan.kind === 'site-project-runtime-install' && plan.manifest && readRuntimeInstallPlan(plan.manifest)
   if (runtime) fields.push(
