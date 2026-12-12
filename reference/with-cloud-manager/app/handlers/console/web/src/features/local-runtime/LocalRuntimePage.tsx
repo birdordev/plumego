@@ -7,13 +7,18 @@ import { readConnectors } from './api'
 import { connectorStates, SnapshotPanel } from './SnapshotPanel'
 import { dateText } from './format'
 
-export default function LocalRuntimePage({ base }: { base: string }) {
-  return <ConnectorWorkspace key={base} base={base + '/local-connectors'} />
+export default function LocalRuntimePage({ base, filters }: { base: string; filters?: string }) {
+  const query = new URLSearchParams(filters)
+  const initialConnector = query.get('connector') ?? ''
+  const certificateSource = query.get('certificate_source') ?? undefined
+  return <ConnectorWorkspace key={base + ':' + initialConnector + ':' + (certificateSource ?? '')}
+    base={base + '/local-connectors'} initialConnector={initialConnector} certificateSource={certificateSource} />
 }
 
-function ConnectorWorkspace({ base }: { base: string }) {
+function ConnectorWorkspace({ base, initialConnector, certificateSource }:
+  { base: string; initialConnector: string; certificateSource?: string }) {
   const [after, setAfter] = useState('')
-  const [selection, setSelection] = useState('')
+  const [selection, setSelection] = useState(initialConnector)
   const [revision, refresh] = useState(0)
   return <>
     <div className="row-actions">
@@ -24,7 +29,8 @@ function ConnectorWorkspace({ base }: { base: string }) {
       target={base + (after ? '?' + new URLSearchParams({ after }) : '')}
       show={setSelection} next={setAfter} />
     {selection ? <SnapshotPanel key={selection + ':' + revision}
-      target={base + '/' + encodeURIComponent(selection)} close={() => setSelection('')} /> : null}
+      target={base + '/' + encodeURIComponent(selection)} certificateSource={selection === initialConnector ? certificateSource : undefined}
+      close={() => setSelection('')} /> : null}
   </>
 }
 

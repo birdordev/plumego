@@ -23,7 +23,7 @@ func RunController(ctx context.Context, db *sql.DB) error {
 		alerts.KubernetesRolloutAlertsMigration, alerts.KubernetesJobAlertsMigration, inventory.KubernetesJobFailureObservationsMigration,
 		alerts.BareMetalTemperatureHealthMigration, inventory.BucketReplicationMigration, inventory.BucketLifecycleMigration,
 		inventory.BucketRetentionMigration, alerts.BucketDataProtectionAlertsMigration, alerts.BareMetalMemoryHealthMigration, alerts.BareMetalProcessorHealthMigration,
-		podmonitor.AlertsMigration, localruntime.ContainerAlertsMigration, localruntime.ContainerdAlertsMigration, localruntime.WebsiteTrafficAlertsMigration, localruntime.WorkspacesMigration, localruntime.WorkspaceEditsMigration, localruntime.WorkspaceRecycleMigration, localruntime.WorkspaceUploadsMigration, localruntime.WorkspaceCopyMigration, localruntime.WorkspaceMoveMigration, localruntime.WorkspaceArchiveMigration, localruntime.PodmanPreflightMigration, localruntime.RetirementPreflightMigration, localruntime.NativeLNMPPreflightMigration, localruntime.FirewallScanAlertsMigration}
+		podmonitor.AlertsMigration, localruntime.ContainerAlertsMigration, localruntime.ContainerdAlertsMigration, localruntime.WebsiteTrafficAlertsMigration, localruntime.WorkspacesMigration, localruntime.WorkspaceEditsMigration, localruntime.WorkspaceRecycleMigration, localruntime.WorkspaceUploadsMigration, localruntime.WorkspaceCopyMigration, localruntime.WorkspaceMoveMigration, localruntime.WorkspaceArchiveMigration, localruntime.PodmanPreflightMigration, localruntime.RetirementPreflightMigration, localruntime.NativeLNMPPreflightMigration, localruntime.FirewallScanAlertsMigration, localruntime.WebsiteCertificatesMigration}
 	err := db.QueryRowContext(check, `SELECT count(*)=cardinality($1::text[]) FROM cmp_migrations WHERE version=ANY($1::text[])`, required).Scan(&ready)
 	if err != nil || !ready {
 		return errors.New("project alert storage migration required")
@@ -69,6 +69,9 @@ func EvaluateProjectAlerts(ctx context.Context, tx *sql.Tx, tenant, project stri
 		return err
 	}
 	if err := localruntime.EvaluateWebsiteTrafficAlerts(ctx, tx, tenant, project); err != nil {
+		return err
+	}
+	if err := localruntime.EvaluateWebsiteCertificateAlerts(ctx, tx, tenant, project); err != nil {
 		return err
 	}
 	if err := localruntime.EvaluateFirewallScanAlerts(ctx, tx, tenant, project); err != nil {

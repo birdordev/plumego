@@ -13,7 +13,19 @@ const trafficAlertSources: Readonly<Partial<Record<string, string>>> = {
   slow_request_rate: translate('traffic.rule_slow_request_rate'),
 }
 
+export function websiteTLSAlertSource(rule: string, source: string | undefined) {
+  if (rule !== 'website_tls_health' || !source) return undefined
+  const reasons: Readonly<Partial<Record<string, string>>> = {
+    expires_soon: translate('certificates.expires_soon'),
+    tls_unavailable: translate('certificates.tls_unavailable'),
+    https_unhealthy: translate('certificates.https_unhealthy'),
+    monitor_unavailable: translate('certificates.monitor_unavailable'),
+  }
+  return reasons[source]
+}
+
 const projectAlertRules = {
+  website_tls_health: translate('certificates.alert_rule'),
   website_traffic_threshold: translate('traffic.threshold_alert'),
   firewall_scan_detected: translate('firewall.scan_detected'),
   operation_review: translate('ui.operation_pending_review'),
@@ -80,6 +92,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
     if (reason === 'aligned') return translate('traffic.rule_recovered')
     if (reason === 'monitoring_ended') return translate('traffic.rule_ended')
   }
+  if (rule === 'website_tls_health') {
+    if (reason === 'aligned') return translate('certificates.recovered')
+    if (reason === 'monitoring_ended') return translate('certificates.ended')
+  }
   if (rule === 'firewall_scan_detected' && reason === 'aligned') return translate('firewall.scan_cleared')
   if (isContainerAlertRule(rule)) {
     if (reason === 'aligned') return translate('container_monitor.alert_aligned')
@@ -110,7 +126,7 @@ export function isContainerAlertRule(rule: string) {
 
 export function alertTitle(rule: string, source: string | undefined) {
   if (rule === 'website_traffic_threshold' && source && trafficAlertSources[source]) return trafficAlertSources[source]
-  return kubernetesAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
+  return websiteTLSAlertSource(rule, source) ?? kubernetesAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
 }
 
 const conditionSources: Readonly<Partial<Record<string, string>>> = {

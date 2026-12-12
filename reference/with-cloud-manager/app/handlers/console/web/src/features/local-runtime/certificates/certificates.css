@@ -1,0 +1,8 @@
+.website-certificates td {
+  overflow-wrap: anywhere;
+}
+
+.website-certificates code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -863,7 +863,20 @@ CMP_TEST_PROJECT_RUNTIME_MATRIX=/absolute/private/runtime-matrix.json \
 
 ## HTTPS 证书检查
 
-Caddy 管理签发及续期。在站点定期运行 `site-delivery gateway-check -gateway "$gateway" -minimum-cert-validity 168h`。检查按站点返回证书到期时间、TLS 和 HTTP 状态，证书临期、握手失败或站点探针失败导致非零退出。可将退出状态交给现有告警系统。私有 CA 与公网入口分别按部署环境配置验证链。
+Caddy 管理签发及续期。应用迁移 `0409_local_website_certificates` 后升级 API、控制台、告警控制器和站点连接器。在连接器 JSON 中登记 `website_certificates`，每项指定独立的来源名、站点私有网关配置的绝对路径和可选的临期阈值。
+
+```json
+{
+  "website_certificates": [
+    {"name": "front-door", "profile": "/etc/plumego/sites/gateway.json", "minimum_hours": 168}
+  ]
+}
+```
+
+一个连接器最多登记八个来源，每个网关最多检查 24 个已配置域名。阈值可以设为 1 到 2160 小时，默认 168 小时。执行器在一次检查结束后间隔一分钟再检查，通过 Caddy 的本地 HTTPS 监听器验证站点域名和健康路径，私有 CA 使用站点配置信任文件。可以在「本地资源 → 站点证书」查看最近尝试、最近完整检查、TLS 状态、HTTP 状态、证书到期时间和叶证书 SHA-256。也可在站点运行 `site-delivery gateway-check -gateway "$gateway" -minimum-cert-validity 168h` 做即时检查。
+
+项目告警规则为 `website_tls_health`，可加入通知组。告警详情可直接打开对应连接器的证书监控源。告警分别标识临期、TLS 握手失败、HTTPS 探针失败和监控源不可用。连接器心跳超过 90 秒、来源采样超过四分钟或来源配置无法读取时，旧站点结果和站点告警会保留。新检查确认恢复后会自动关闭对应告警。从已成功读取的网关配置撤下域名、撤销连接器或监控源七天没有任何上报时，会以停止监控结案。
+
 
 使用普通账号运行续期故障演练。测试使用回环监听、独立 Caddy 存储和有效期三分钟的内部 CA 叶证书。测试将该域的证书存储设为只读，等 Caddy 报告续期写入失败，核对旧证书仍受信且站点成功响应，同时临期检查失败。恢复写入后，核对自动重试换发了新的证书、站点持续可用且临期检查通过。现场使用实际 CA 时，还须验证站点自己的 DNS 或 HTTP 挑战、CA 连接与证书存储权限。 [Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https)
 

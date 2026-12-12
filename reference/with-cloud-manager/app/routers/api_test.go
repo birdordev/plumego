@@ -543,6 +543,10 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	if err := localruntime.MigrateFirewallScanAlerts(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	get("/readyz", http.StatusServiceUnavailable, "storage is unavailable")
+	if err := localruntime.MigrateWebsiteCertificates(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	get("/readyz", http.StatusOK, `"ready"`)
 	for _, version := range []string{kvm.HostFenceMigration, kvm.FencedVMRecoveryMigration, kvm.ColdMigrationVersion,
 		alerts.BucketDataProtectionAlertsMigration, alerts.BareMetalMemoryHealthMigration, alerts.BareMetalProcessorHealthMigration,

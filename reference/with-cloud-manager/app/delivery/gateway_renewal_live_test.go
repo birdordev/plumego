@@ -70,6 +70,7 @@ func TestLiveCaddyCertificateRenewalFailure(t *testing.T) {
 	ca := filepath.Join(root, "caddy", "pki", "authorities", "local", "root.crt")
 	certDir := filepath.Join(root, "caddy", "certificates", "local", domain)
 	var original time.Time
+	var originalSHA string
 	waitForRenewalDrill(t, ctx, "initial trusted certificate", 15*time.Second, func() bool {
 		pem, err := os.ReadFile(ca)
 		if err != nil {
@@ -84,6 +85,10 @@ func TestLiveCaddyCertificateRenewalFailure(t *testing.T) {
 			return false
 		}
 		original = *rows[0].ExpiresAt
+		originalSHA = rows[0].CertificateSHA256
+		if !hexDigestPattern.MatchString(originalSHA) {
+			t.Fatal("trusted certificate fingerprint missing")
+		}
 		return true
 	})
 	restoreStorage := makeRenewalStorageReadOnly(t, certDir)
@@ -93,7 +98,7 @@ func TestLiveCaddyCertificateRenewalFailure(t *testing.T) {
 	const threshold = 166 * time.Second
 	rows, err := gateway.CheckTLS(ctx, threshold)
 	if err == nil || len(rows) != 1 || rows[0].TLS != "expires_soon" || rows[0].HTTPStatus != http.StatusNoContent ||
-		rows[0].ExpiresAt == nil || !rows[0].ExpiresAt.Equal(original) {
+		rows[0].ExpiresAt == nil || !rows[0].ExpiresAt.Equal(original) || rows[0].CertificateSHA256 != originalSHA {
 		t.Fatalf("the old certificate did not remain usable with a renewal warning: %+v %v", rows, err)
 	}
 	if err := restoreStorage(); err != nil {
@@ -108,7 +113,8 @@ func TestLiveCaddyCertificateRenewalFailure(t *testing.T) {
 			return false
 		}
 		rows, err = gateway.CheckTLS(ctx, threshold)
-		return err == nil && len(rows) == 1 && rows[0].TLS == "valid" && rows[0].ExpiresAt != nil && rows[0].ExpiresAt.After(original)
+		return err == nil && len(rows) == 1 && rows[0].TLS == "valid" && rows[0].ExpiresAt != nil && rows[0].ExpiresAt.After(original) && hexDigestPattern.MatchString(rows[0].CertificateSHA256) &&
+			rows[0].CertificateSHA256 != originalSHA
 	})
 }
 

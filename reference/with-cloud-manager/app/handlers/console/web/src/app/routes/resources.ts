@@ -24,7 +24,8 @@ export const resourceRoutes = {
     }), {
       loadCollection: () => import('@/features/assets/inventory/collection').then(({ assetsCollection }) => assetsCollection),
     }),
-  'local-runtime': projectPage(translate('ui.local_connectors'), () => import('@/features/local-runtime/LocalRuntimePage'), projectProps),
+  'local-runtime': projectPage(translate('ui.local_connectors'), () => import('@/features/local-runtime/LocalRuntimePage'),
+    (context) => ({ ...projectProps(context), filters: context.filters })),
   'pod-monitor': projectPage(translate('pod.title'), () => import('@/features/pod-monitor/PodMonitorPage'),
     (context) => ({ ...projectProps(context), ...adminProps(context), project: context.session.project.id,
       filters: context.filters, commitFilters: context.commitFilters })),

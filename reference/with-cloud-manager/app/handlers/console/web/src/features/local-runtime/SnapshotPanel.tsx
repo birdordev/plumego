@@ -8,6 +8,7 @@ import { DeliveryPanel } from './delivery/DeliveryPanel'
 import { FleetPanel } from './FleetPanel'
 import { HostHistoryPanel } from './HostHistoryPanel'
 import { WebsiteTrafficPanel } from './traffic/WebsiteTrafficPanel'
+import { WebsiteCertificatesPanel } from './certificates/WebsiteCertificatesPanel'
 import { WorkspaceFilesPanel } from './files/WorkspaceFilesPanel'
 import { dateText } from './format'
 import { readSnapshot, type Connector } from './api'
@@ -20,20 +21,26 @@ export const connectorStates: Record<Connector['status'], string> = {
   revoked: translate('ui.local_revoked'),
 }
 
-export function SnapshotPanel({ target, close }: { target: string; close: () => void }) {
+export function SnapshotPanel({ target, close, certificateSource }: { target: string; close: () => void; certificateSource?: string }) {
   const result = useResourceRead(target, readSnapshot)
   const [deliveries, setDeliveries] = useState(false)
   const [history, setHistory] = useState(false)
   const [traffic, setTraffic] = useState(false)
   const [files, setFiles] = useState(false)
+  const [certificates, showCertificates] = useState(Boolean(certificateSource))
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { resources, observed_at, id } = result.data
   const host = resources.find((item) => item.kind === 'linux-host')
   const fleet = resources.find((item) => item.kind === 'k3s-fleet')
 
+  const certificateToggle = <button type="button" aria-expanded={certificates}
+    onClick={() => showCertificates((open) => !open)}>{translate('certificates.title')}</button>
+  const certificatePanel = certificates ? <WebsiteCertificatesPanel connector={target} initialSource={certificateSource} /> : null
   if (fleet?.fleet) return <section>
     <button type="button" onClick={close}>{translate('ui.close_details')}</button>
+    {certificateToggle}
+    {certificatePanel}
     <FleetPanel fleet={{ ...fleet, fleet: fleet.fleet }} connected={result.data.status === 'online'}
       members={resources.filter((item) => item.kind === 'k3s-fleet-node' && item.parent === fleet.id)} />
   </section>
@@ -51,10 +58,12 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
       <button type="button" aria-expanded={deliveries} onClick={() => setDeliveries((open) => !open)}>{translate('delivery.title')}</button>
       {host ? <button type="button" aria-expanded={history} onClick={() => setHistory((open) => !open)}>{translate('delivery.host_history')}</button> : null}
       <button type="button" aria-expanded={traffic} onClick={() => setTraffic((open) => !open)}>{translate('traffic.title')}</button>
+      {certificateToggle}
       {canReadFiles ? <button type="button" aria-expanded={files} onClick={() => setFiles((show) => !show)}>{translate('workspace_files.title')}</button> : null}
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
     </div>
     {history && host ? <HostHistoryPanel connector={target} resource={host} /> : null}
+    {certificatePanel}
     {traffic ? <WebsiteTrafficPanel connector={target} /> : null}
     {files && canReadFiles ? <WorkspaceFilesPanel connector={target} /> : null}
     {deliveries ? <DeliveryPanel connector={target} observedAt={observed_at} /> : null}

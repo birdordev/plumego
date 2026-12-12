@@ -169,6 +169,10 @@ func LoadGateway(path string) (*Gateway, error) {
 
 func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
+func (g *Gateway) Identity() (name, version string) {
+	return g.profile.Name, g.profile.Version
+}
+
 func (g *Gateway) routePrefix() string { return "plumego-site-" + g.profile.Name + "-" }
 
 func (g *Gateway) nativePath() string {
@@ -312,10 +316,11 @@ func (g *Gateway) request(ctx context.Context, method, tag string, data []byte) 
 }
 
 type GatewaySiteStatus struct {
-	Domain     string     `json:"domain"`
-	TLS        string     `json:"tls"`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
-	HTTPStatus int        `json:"http_status,omitempty"`
+	Domain            string     `json:"domain"`
+	TLS               string     `json:"tls"`
+	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
+	HTTPStatus        int        `json:"http_status,omitempty"`
+	CertificateSHA256 string     `json:"certificate_sha256,omitempty"`
 }
 
 func (g *Gateway) CheckTLS(ctx context.Context, minimum time.Duration) ([]GatewaySiteStatus, error) {
@@ -359,11 +364,15 @@ func (g *Gateway) checkSite(ctx context.Context, site gatewaySite, minimum time.
 	if err != nil {
 		return status
 	}
-	_ = res.Body.Close()
+	if err := res.Body.Close(); err != nil {
+		return status
+	}
 	status.HTTPStatus = res.StatusCode
 	if res.TLS != nil && len(res.TLS.PeerCertificates) != 0 {
-		expiration := res.TLS.PeerCertificates[0].NotAfter
+		leaf := res.TLS.PeerCertificates[0]
+		expiration := leaf.NotAfter.UTC().Truncate(time.Second)
 		status.ExpiresAt = &expiration
+		status.CertificateSHA256 = sum(leaf.Raw)
 		status.TLS = "valid"
 		if time.Until(expiration) <= minimum {
 			status.TLS = "expires_soon"

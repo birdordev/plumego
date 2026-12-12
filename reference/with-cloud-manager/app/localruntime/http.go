@@ -38,6 +38,8 @@ func Register(app *core.App, store Store) error {
 		app.Get(deliveryCatalogRoute, handler(store, app.Logger(), http.StatusOK, getDeliveryCatalog)),
 		registerContainerMonitoring(app, store),
 		registerContainerLogs(app, store),
+		app.Get(websiteCertificatesRoute, handler(store, app.Logger(), http.StatusOK, listWebsiteCertificates)),
+		app.Put(websiteCertificatesRoute, handler(store, app.Logger(), http.StatusOK, publishWebsiteCertificates)),
 		registerWebsiteTrafficRoutes(app, store),
 		registerWebsiteTrafficRules(app, store),
 		app.Put(firewallScanRoute, handler(store, app.Logger(), http.StatusOK, publishFirewallScan)),
@@ -160,6 +162,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	nativeProjectHints(hints, operation)
 	containerMonitorHints(hints, operation)
 	containerLogHints(hints, operation)
+	websiteCertificatesHints(hints, operation)
 	websiteTrafficHints(hints, operation)
 	websiteTrafficRuleHints(hints, operation)
 	firewallScanHints(hints, operation)

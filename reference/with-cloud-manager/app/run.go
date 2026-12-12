@@ -793,6 +793,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := localruntime.MigrateFirewallScanAlerts(ctx, db); err != nil {
 		return errors.New("firewall scan alert migration failed")
 	}
+	if err := localruntime.MigrateWebsiteCertificates(ctx, db); err != nil {
+		return fmt.Errorf("website certificate migration: %w", err)
+	}
 	if err := operations.MigrateLoadBalancerTLSPolicy(ctx, db); err != nil {
 		return errors.New("load balancer TLS policy migration failed")
 	}
