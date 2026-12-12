@@ -12,6 +12,7 @@ import { readPVCRecoveryPlan } from './pvcRecovery'
 import { readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { readKeeperPlan } from './keeper'
 import { readClickHouseRestorePlan } from './clickHouseRestore'
+import { readCacheAOFRestorePlan } from './cacheAOFRestore'
 
 export function OperationReview({ target, entry, saved }: { target: string; entry: LocalOperation; saved: (entry: LocalOperation) => void }) {
   const [busy, setBusy] = useState(false)
@@ -34,6 +35,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
   const keeperReceipt = keeper && receipt?.clickhouse_keeper
   const chRestore = plan.kind === 'site-clickhouse-restore' && readClickHouseRestorePlan(plan.manifest)
   const chReceipt = chRestore && receipt?.clickhouse_restore
+  const cacheRecovery = plan.kind === 'site-cache-aof-restore' && readCacheAOFRestorePlan(plan.manifest)
+  const cacheReceipt = cacheRecovery && receipt?.cache_aof_restore
   const restorable = admin && plan.kind === 'workspace-recycle' && plan.action === 'trash' && entry.status === 'succeeded' &&
     receipt?.state === 'trashed'
 
@@ -87,6 +90,11 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       ] as const : []),
       ...(pitrReceipt ? [[translate('delivery.pitr_seal'), <code>{pitrReceipt.seal_sha256}</code>]] as const : []),
       ...(keeperReceipt ? [[translate('delivery.keeper_healthy_replicas'), keeperReceipt.healthy_replicas]] as const : []),
+      ...(cacheReceipt ? [
+        [translate('delivery.cache_verified_shards'), cacheReceipt.verified_shards],
+        ...(cacheReceipt.verified_slots > 0 ? [[translate('delivery.cache_verified_slots'), cacheReceipt.verified_slots]] as const : []),
+        [translate('delivery.cache_observation'), <code>{cacheReceipt.observation_sha256}</code>],
+      ] as const : []),
       ...(chReceipt ? [[translate('delivery.ch_verified_shards'), chReceipt.verified_shards]] as const : []),
     ]} />
     {completedRecovery && (receipt?.recovery ? <RecoveryEvidence evidence={receipt.recovery} /> :
@@ -97,6 +105,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       max_rto_ms: pitr.max_rto_ms, recovery_point_at: pitrReceipt.last_commit_at, row_sample_sha256: pitrReceipt.sample_sha256 }} />}
     {keeper && keeperReceipt && <RecoveryEvidence evidence={{ ...keeperReceipt, max_rpo_ms: keeper.max_rpo_ms,
       max_rto_ms: keeper.max_rto_ms, recovery_point_at: keeper.recovery_point_at }} />}
+    {cacheRecovery && cacheReceipt && <RecoveryEvidence evidence={{ ...cacheReceipt, max_rpo_ms: cacheRecovery.max_rpo_ms,
+      max_rto_ms: cacheRecovery.max_rto_ms, recovery_point_at: cacheRecovery.window_start }} />}
     {chRestore && chReceipt && <RecoveryEvidence evidence={{ ...chReceipt, max_rpo_ms: chRestore.max_rpo_ms,
       max_rto_ms: chRestore.max_rto_ms, recovery_point_at: chRestore.window_start }} />}
     <div className="row-actions">

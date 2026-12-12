@@ -13,7 +13,7 @@ import (
 
 func (a agent) operationContext(ctx context.Context, op Operation, execute bool, input operationLeaseInput) (context.Context, context.CancelFunc) {
 	if !execute {
-		if op.Plan.Kind == projectRuntimeInstallKind || op.Plan.Kind == keeperApprovalKind || op.Plan.Kind == chRestoreKind {
+		if op.Plan.Kind == projectRuntimeInstallKind || op.Plan.Kind == keeperApprovalKind || op.Plan.Kind == chRestoreKind || op.Plan.Kind == cacheAOFRestoreKind {
 			return context.WithTimeout(ctx, 2*time.Minute+30*time.Second)
 		}
 		return context.WithTimeout(ctx, 20*time.Second)

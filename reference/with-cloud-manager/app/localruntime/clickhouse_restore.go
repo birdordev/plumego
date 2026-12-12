@@ -84,7 +84,7 @@ func clickHouseRestoreOperation(ctx context.Context, cfg collectorConfig, op Ope
 	return "", false, nil, failures
 }
 
-func clickHouseRestoreFailurePhases(err error) string {
+func restoreFailurePhases(err error) string {
 	var phases []string
 	stack := []error{err}
 	for len(stack) > 0 {
@@ -95,7 +95,7 @@ func clickHouseRestoreFailurePhases(err error) string {
 			continue
 		}
 		name := "preflight"
-		var failure *delivery.ClickHouseRestoreFailure
+		var failure *delivery.RestorePhaseError
 		if errors.As(current, &failure) {
 			name = failure.Phase
 		}

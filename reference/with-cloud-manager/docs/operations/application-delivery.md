@@ -348,6 +348,22 @@ Standalone 使用一个分片且省略 `slots`。集群为每个分片提供 `sl
 
 用同一镜像摘要在隔离环境启动新实例，开启 `appendonly` 并关闭 `aof-load-truncated`，按回执检验各分片的键、类型和 TTL。集群恢复须另行建立新拓扑、分配批准的槽位并验证路由。恢复制品不包含旧集群的 `nodes.conf`，命令不自动采集 AOF 或切换客户端。
 
+#### 审批执行与原生槽位恢复
+
+使用 `cache-aof-restore-plan` 将同一恢复点的全部分片作为一个操作提交。它沿用上述私有 AOF 制品配置，并增加恢复目标 `name`、`engine_id`、`engine_socket`、`docker_binary` 和私有持久 `report_directory`。镜像须已按摘要安装在指定 Docker 引擎。配置 `window_start`、`window_end`、`failure_at`、`max_rpo_ms`、`max_rto_ms`，记录停写窗口、故障时间和恢复目标。
+
+单节点恢复使用 Docker `none` 网络。集群恢复至少包含三个主分片，`slots` 必须无重叠地覆盖 0–16383。预先在现场建立仅供本次恢复使用的 IPv4 内部桥接网络 `--internal --opt com.docker.network.bridge.gateway_mode_ipv4=isolated`，加上 `dev.plumego.cache-aof.destination=<name>` 标签，并把完整网络 ID 填入 `network_id`。每个恢复容器使用全新的 Docker 数据卷。集群仅在这个桥接网内互通，容器没有公开端口。 [Redis Cluster 拓扑与槽位](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/) · [Docker 内部网络](https://docs.docker.com/reference/cli/docker/network/create/)
+
+在私有配置的 `checks` 中按分片名指定 DB 0 的 `keys` 计数，以及最多 16 个 `witnesses`。样本包括 `key`、`type`、`dump_sha1` 和 `expiry_ms`，分别对应键、键类型、在同版本服务器上计算的 `redis.sha1hex(DUMP)`、以及 `PEXPIRETIME` 的绝对毫秒时间。永久键填写 `-1`。选择在恢复窗口内仍有效、原生序列化稳定的样本。连接器在上传前校验全组制品及各文件 SHA-256，关闭截断 AOF 容错，再核验所有槽位所有权、分片键数、样本与跨节点路由。审批预览和回执只显示摘要与计数，样本键及绝对路径仅保存在连接器配置中。
+
+```sh
+site-delivery cache-aof-restore-plan -cache-aof "$approval_profile" -id restore-cache > restore-cache.json
+```
+
+将私有配置路径加入连接器 `cache_aof_restore_profiles`，启用 `operation_workers` 与 `operation_journal`。在「应用交付」导入计划，由另一位审批人核对恢复点和摘要。连接器在创建容器、暂存制品、启动和调整槽位前复核授权。撤权或命令失败后，管理员核对旧操作再重新审批。新审批复用绑定一致的容器，继续尚未完成的加载或槽位重建。已退出的容器需要现场对账。完成后回执记录 RPO／RTO 及正在运行的目标身份摘要。交接时再按业务审批配置副本、接入客户端和切换流量。
+
+本地验收可分别用 `PLUMEGO_REDIS_AOF_RESTORE`、`PLUMEGO_VALKEY_AOF_RESTORE` 和 `PLUMEGO_STANDALONE_AOF_RESTORE` 运行 `TestLiveCacheAOFRestore`。这些用例仅面向可丢弃的测试环境，测试会短暂改写一个后置分片的 AOF。`TestAcceptanceLocalCacheAOFRecovery` 配合 `CLOUD_MANAGER_TEST_DATABASE_URL`、`PLUMEGO_API_AOF_RESTORE` 可运行从审批 API 到真实连接器的集群验收。
+
 ## ClickHouse 原生全量快照
 
 `clickhouse-backup` 对单台 ClickHouse 的业务数据库或指定表调用原生 `BACKUP`。私有 profile 包含 `name`、`database`、可选 `table`、`engine_id`、`engine_socket`、`docker_binary`、`container_id`、固定镜像 `image`、`backup_path`、`repository` 和 `backup_id`。`backup_path` 是容器内 ClickHouse 允许写入的专用备份目录，留足本地暂存空间。可选 `client_config` 指向容器中已挂载的私有客户端配置。多表业务应在备份窗口暂停跨表写入，以取得一致的应用恢复点。

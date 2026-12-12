@@ -23,22 +23,7 @@ type ClickHouseRestoreEvidence struct {
 	ObjectivesMet  bool      `json:"objectives_met"`
 }
 
-type ClickHouseRestoreFailure struct {
-	Phase string
-	Err   error
-}
-
 var ErrClickHouseRestoreProfileMismatch = errors.New("ClickHouse restore profile does not match approval")
-
-func (e *ClickHouseRestoreFailure) Error() string { return e.Phase + ": " + e.Err.Error() }
-func (e *ClickHouseRestoreFailure) Unwrap() error { return e.Err }
-
-func clickHouseRestoreFailure(phase string, err error) error {
-	if err == nil {
-		return nil
-	}
-	return &ClickHouseRestoreFailure{Phase: phase, Err: err}
-}
 
 func (p ClickHouseRestoreApproval) Evidence(operation, fingerprint string, readBack time.Time) (ClickHouseRestoreEvidence, bool) {
 	if !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) || !readBack.After(p.FailureAt) {
@@ -106,13 +91,13 @@ func ExecuteClickHouseRestore(ctx context.Context, file, operation, fingerprint 
 	execute bool, authorize func(context.Context) error) (_ ClickHouseRestoreEvidence, _ bool, retErr error) {
 	p, err := loadClickHouseRestore(file)
 	if err != nil {
-		return ClickHouseRestoreEvidence{}, false, clickHouseRestoreFailure("profile", err)
+		return ClickHouseRestoreEvidence{}, false, restorePhase("profile", err)
 	}
 	if p.Name != approved.Name || p.destinationObject().object() != approved.Destination {
 		return ClickHouseRestoreEvidence{}, false, ErrClickHouseRestoreProfileMismatch
 	}
 	if !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) || !approved.Valid() || execute && authorize == nil {
-		return ClickHouseRestoreEvidence{}, false, clickHouseRestoreFailure("plan", errClickHouseRestore)
+		return ClickHouseRestoreEvidence{}, false, restorePhase("plan", errClickHouseRestore)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Minute)
 	defer cancel()
@@ -121,21 +106,21 @@ func ExecuteClickHouseRestore(ctx context.Context, file, operation, fingerprint 
 		var lock *os.File
 		root, lock, err = lockDeliveryDirectory(ctx, p.ReportDirectory, errClickHouseRestore)
 		if err == nil {
-			defer func() { retErr = errors.Join(retErr, clickHouseRestoreFailure("journal_close", lock.Close())) }()
+			defer func() { retErr = errors.Join(retErr, restorePhase("journal_close", lock.Close())) }()
 		}
 	} else {
 		root, err = os.OpenRoot(p.ReportDirectory)
 	}
 	if err != nil {
-		return ClickHouseRestoreEvidence{}, false, clickHouseRestoreFailure("journal_open", err)
+		return ClickHouseRestoreEvidence{}, false, restorePhase("journal_open", err)
 	}
-	defer func() { retErr = errors.Join(retErr, clickHouseRestoreFailure("journal_close", root.Close())) }()
+	defer func() { retErr = errors.Join(retErr, restorePhase("journal_close", root.Close())) }()
 	actual, targets, err := p.resolve(ctx)
 	if err != nil {
-		return ClickHouseRestoreEvidence{}, false, clickHouseRestoreFailure("preflight", err)
+		return ClickHouseRestoreEvidence{}, false, restorePhase("preflight", err)
 	}
 	if !sameClickHouseRestorePlan(actual, approved) {
-		return ClickHouseRestoreEvidence{}, false, clickHouseRestoreFailure("plan", errClickHouseRestore)
+		return ClickHouseRestoreEvidence{}, false, restorePhase("plan", errClickHouseRestore)
 	}
 	var dispatched bool
 	if execute {
@@ -148,25 +133,25 @@ func ExecuteClickHouseRestore(ctx context.Context, file, operation, fingerprint 
 		id := clickHouseRestoreID(approved.BindingSHA256, t.shard.Number)
 		status, err := t.status(ctx, id)
 		if err != nil {
-			return ClickHouseRestoreEvidence{}, dispatched, clickHouseRestoreFailure("readback", err)
+			return ClickHouseRestoreEvidence{}, dispatched, restorePhase("readback", err)
 		}
 		if status != "RESTORED" {
-			return ClickHouseRestoreEvidence{}, dispatched, clickHouseRestoreFailure("readback", errClickHouseRestore)
+			return ClickHouseRestoreEvidence{}, dispatched, restorePhase("readback", errClickHouseRestore)
 		}
 		if err := clickHouseRestoreIntent(root, id, approved.BindingSHA256); err != nil {
-			return ClickHouseRestoreEvidence{}, dispatched, clickHouseRestoreFailure("native_intent", err)
+			return ClickHouseRestoreEvidence{}, dispatched, restorePhase("native_intent", err)
 		}
 		if err := t.verifyWitnesses(ctx); err != nil {
-			return ClickHouseRestoreEvidence{}, dispatched, clickHouseRestoreFailure("readback", err)
+			return ClickHouseRestoreEvidence{}, dispatched, restorePhase("readback", err)
 		}
 	}
 	if execute {
 		if err := authorize(ctx); err != nil {
-			return ClickHouseRestoreEvidence{}, dispatched, clickHouseRestoreFailure("authorization", err)
+			return ClickHouseRestoreEvidence{}, dispatched, restorePhase("authorization", err)
 		}
 	}
 	report, err := recordClickHouseRestore(root, operation, fingerprint, approved)
-	return report, dispatched, clickHouseRestoreFailure("receipt", err)
+	return report, dispatched, restorePhase("receipt", err)
 }
 
 func sameClickHouseRestorePlan(left, right ClickHouseRestoreApproval) bool {
@@ -201,36 +186,36 @@ func (p ClickHouseRestoreProfile) runClickHouseRestore(ctx context.Context, root
 	plan ClickHouseRestoreApproval, authorize func(context.Context) error) (_ bool, retErr error) {
 	local, err := os.MkdirTemp(root.Name(), ".ch-restore-")
 	if err != nil {
-		return false, clickHouseRestoreFailure("staging", err)
+		return false, restorePhase("staging", err)
 	}
-	defer func() { retErr = errors.Join(retErr, clickHouseRestoreFailure("staging_cleanup", os.RemoveAll(local))) }()
+	defer func() { retErr = errors.Join(retErr, restorePhase("staging_cleanup", os.RemoveAll(local))) }()
 	pending := make([]clickHouseRestoreStage, len(targets))
 	inFlight := false
 	for i, t := range targets {
 		id := clickHouseRestoreID(plan.BindingSHA256, t.shard.Number)
 		status, err := t.status(ctx, id)
 		if err != nil {
-			return inFlight, clickHouseRestoreFailure("native_status", err)
+			return inFlight, restorePhase("native_status", err)
 		}
 		switch status {
 		case "RESTORED", "RESTORING":
 			if err := clickHouseRestoreIntent(root, id, plan.BindingSHA256); err != nil {
-				return inFlight, clickHouseRestoreFailure("native_intent", err)
+				return inFlight, restorePhase("native_intent", err)
 			}
 			if err := t.awaitRestore(ctx, id); err != nil {
-				return true, clickHouseRestoreFailure("native_status", err)
+				return true, restorePhase("native_status", err)
 			}
 			inFlight = true
 		case "":
 			if err := clickHouseRestoreUnclaimed(ctx, root, t, id); err != nil {
-				return inFlight, clickHouseRestoreFailure("destination", err)
+				return inFlight, restorePhase("destination", err)
 			}
 			pending[i], err = p.stageShard(ctx, t, filepath.Join(local, fmt.Sprintf("shard-%02d", t.shard.Number)), id)
 			if err != nil {
-				return inFlight, clickHouseRestoreFailure("artifact", err)
+				return inFlight, restorePhase("artifact", err)
 			}
 		default:
-			return inFlight, clickHouseRestoreFailure("native_status", errClickHouseRestore)
+			return inFlight, restorePhase("native_status", errClickHouseRestore)
 		}
 	}
 	dispatched := inFlight
@@ -252,13 +237,13 @@ func (p ClickHouseRestoreProfile) runClickHouseRestore(ctx context.Context, root
 func (p ClickHouseRestoreProfile) dispatchClickHouseRestore(ctx context.Context, root *os.Root, t clickHouseRestoreTarget,
 	staged clickHouseRestoreStage, id, binding string, authorize func(context.Context) error) (sent bool, retErr error) {
 	if err := t.current(ctx); err != nil {
-		return false, clickHouseRestoreFailure("destination", err)
+		return false, restorePhase("destination", err)
 	}
 	if err := clickHouseRestoreUnclaimed(ctx, root, t, id); err != nil {
-		return false, clickHouseRestoreFailure("destination", err)
+		return false, restorePhase("destination", err)
 	}
 	if err := authorize(ctx); err != nil {
-		return false, clickHouseRestoreFailure("authorization", err)
+		return false, restorePhase("authorization", err)
 	}
 	files, err := staged.upload(ctx, t)
 	clean := files != nil
@@ -267,23 +252,23 @@ func (p ClickHouseRestoreProfile) dispatchClickHouseRestore(ctx context.Context,
 			call, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
 			client := ClickHouseChainProfile{ClickHouseSnapshotProfile: t.client}
-			retErr = errors.Join(retErr, clickHouseRestoreFailure("native_cleanup", client.cleanupNativeChain(call, t.started, staged.root, files)))
+			retErr = errors.Join(retErr, restorePhase("native_cleanup", client.cleanupNativeChain(call, t.started, staged.root, files)))
 		}
 	}()
 	if err != nil {
-		return false, clickHouseRestoreFailure("upload", err)
+		return false, restorePhase("upload", err)
 	}
 	if err := t.current(ctx); err != nil {
-		return false, clickHouseRestoreFailure("destination", err)
+		return false, restorePhase("destination", err)
 	}
 	if err := clickHouseRestoreUnclaimed(ctx, root, t, id); err != nil {
-		return false, clickHouseRestoreFailure("destination", err)
+		return false, restorePhase("destination", err)
 	}
 	if err := authorize(ctx); err != nil {
-		return false, clickHouseRestoreFailure("authorization", err)
+		return false, restorePhase("authorization", err)
 	}
 	if err := publishSiteContent(root, "restore-"+id+".intent", []byte(binding)); err != nil {
-		return false, clickHouseRestoreFailure("native_intent", err)
+		return false, restorePhase("native_intent", err)
 	}
 	clean = false
 	archive := filepath.Join(staged.root, clickHouseChainZIP(staged.parts[len(staged.parts)-1].ID))
@@ -294,16 +279,16 @@ func (p ClickHouseRestoreProfile) dispatchClickHouseRestore(ctx context.Context,
 	if requestErr != nil {
 		// 即使验证稍后失败，也要记录原生请求没有收到确认。
 		if err := publishSiteContent(root, "restore-"+id+".unacknowledged", []byte("native response unavailable")); err != nil {
-			return true, clickHouseRestoreFailure("native_reconciliation", errors.Join(requestErr, err))
+			return true, restorePhase("native_reconciliation", errors.Join(requestErr, err))
 		}
 	}
 	if err := t.awaitRestore(ctx, id); err != nil {
-		return true, clickHouseRestoreFailure("native_restore", errors.Join(requestErr, err))
+		return true, restorePhase("native_restore", errors.Join(requestErr, err))
 	}
 	clean = true
 	if requestErr != nil {
 		if err := publishSiteContent(root, "restore-"+id+".reconciled", []byte("native restore task confirmed complete")); err != nil {
-			return true, clickHouseRestoreFailure("native_reconciliation", errors.Join(requestErr, err))
+			return true, restorePhase("native_reconciliation", errors.Join(requestErr, err))
 		}
 	}
 	return true, nil

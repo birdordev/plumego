@@ -14,11 +14,11 @@ import (
 	"with-cloud-manager/app/delivery"
 )
 
-func TestClickHouseRestoreFailurePhasesHideInternalErrors(t *testing.T) {
+func TestRestorePhaseErrorPhasesHideInternalErrors(t *testing.T) {
 	internal := errors.New("private path and command output")
-	failed := &delivery.ClickHouseRestoreFailure{Phase: "upload", Err: internal}
-	cleanup := &delivery.ClickHouseRestoreFailure{Phase: "native_cleanup", Err: internal}
-	if got := clickHouseRestoreFailurePhases(errors.Join(failed, errors.Join(failed, cleanup))); got != "native_cleanup,upload" {
+	failed := &delivery.RestorePhaseError{Phase: "upload", Err: internal}
+	cleanup := &delivery.RestorePhaseError{Phase: "native_cleanup", Err: internal}
+	if got := restoreFailurePhases(errors.Join(failed, errors.Join(failed, cleanup))); got != "native_cleanup,upload" {
 		t.Fatalf("unexpected phases: %q", got)
 	}
 }
@@ -70,8 +70,8 @@ func TestClickHouseRestoreReportsFailureBeforeSubmittingReceipt(t *testing.T) {
 		}
 	})}
 	logError := errors.New("cannot write log")
-	done, err := a.runOperation(t.Context(), "agent", func(id, phase string) error {
-		logged = id == "restore" && phase == "preflight"
+	done, err := a.runOperation(t.Context(), "agent", func(id, kind, phase string) error {
+		logged = id == "restore" && kind == chRestoreKind && phase == "preflight"
 		return logError
 	})
 	var responseError *projecthttp.StatusError

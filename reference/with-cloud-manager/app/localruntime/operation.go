@@ -77,6 +77,7 @@ type OperationReceipt struct {
 	PostgresPITR      *delivery.PITREvidence              `json:"postgres_pitr,omitempty"`
 	MySQLPITR         *delivery.PITREvidence              `json:"mysql_pitr,omitempty"`
 	Keeper            *delivery.KeeperEvidence            `json:"clickhouse_keeper,omitempty"`
+	CacheAOFRestore   *delivery.CacheAOFRestoreEvidence   `json:"cache_aof_restore,omitempty"`
 	ClickHouseRestore *delivery.ClickHouseRestoreEvidence `json:"clickhouse_restore,omitempty"`
 }
 
@@ -105,6 +106,9 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 	if (r.ClickHouseRestore == nil) != (other.ClickHouseRestore == nil) || r.ClickHouseRestore != nil && *r.ClickHouseRestore != *other.ClickHouseRestore {
 		return false
 	}
+	if (r.CacheAOFRestore == nil) != (other.CacheAOFRestore == nil) || r.CacheAOFRestore != nil && *r.CacheAOFRestore != *other.CacheAOFRestore {
+		return false
+	}
 	if r.Recovery == nil || other.Recovery == nil {
 		return r.Recovery == other.Recovery
 	}
@@ -113,7 +117,7 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 
 func (p OperationPlan) renewable() bool {
 	switch p.Kind {
-	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind, mysqlPITRKind, keeperApprovalKind, chRestoreKind:
+	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind, mysqlPITRKind, keeperApprovalKind, chRestoreKind, cacheAOFRestoreKind:
 		return true
 	case workspaceUploadKind:
 		return p.Size > delivery.WorkspaceDownloadLimit
@@ -164,6 +168,11 @@ func (p OperationPlan) valid() bool {
 	}
 	if p.Kind == chRestoreKind {
 		_, valid := p.chRestorePlan()
+		return valid && p.Action == "restore" && p.Version == "" && p.BaselineSHA256 == "" &&
+			p.Size == 0 && p.Generation == "" && p.Origin == "" && p.Source == ""
+	}
+	if p.Kind == cacheAOFRestoreKind {
+		_, valid := p.cacheAOFPlan()
 		return valid && p.Action == "restore" && p.Version == "" && p.BaselineSHA256 == "" &&
 			p.Size == 0 && p.Generation == "" && p.Origin == "" && p.Source == ""
 	}
@@ -261,7 +270,7 @@ func (p OperationPlan) workspaceWrite() bool {
 
 func (p OperationPlan) requiresOperationManager() bool {
 	return p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind ||
-		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind
+		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind
 }
 
 func validSHA(value string) bool {
@@ -279,7 +288,7 @@ func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == projectRuntimeInstallKind {
 		return state == "installed"
 	}
-	if p.Kind == SiteRecoveryDrillKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind {
+	if p.Kind == SiteRecoveryDrillKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind {
 		return state == "restored"
 	}
 	if p.Kind == podmanResourceKind {
@@ -352,6 +361,10 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 		(receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed)) {
 		return false
 	}
+	if (receipt.CacheAOFRestore != nil) != (p.Kind == cacheAOFRestoreKind &&
+		(receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed)) {
+		return false
+	}
 	if (receipt.Runtime != nil) != (p.Kind == projectRuntimeInstallKind && receipt.Status == operationSucceeded) ||
 		receipt.Runtime != nil && (!validSHA(receipt.Runtime.RuntimeSHA256) || !validSHA(receipt.Runtime.TreeSHA256)) {
 		return false
@@ -389,5 +402,6 @@ func (p OperationPlan) rejectionObserved(state string) bool {
 		p.Kind == postgresPITRKind && (state == postgresPITRNotDispatched || state == recoveryObjectivesMissed) ||
 		p.Kind == mysqlPITRKind && (state == mysqlPITRNotDispatched || state == recoveryObjectivesMissed) ||
 		p.Kind == keeperApprovalKind && (state == keeperNotDispatched || state == recoveryObjectivesMissed) ||
-		p.Kind == chRestoreKind && (state == chRestoreNotDispatched || state == recoveryObjectivesMissed)
+		p.Kind == chRestoreKind && (state == chRestoreNotDispatched || state == recoveryObjectivesMissed) ||
+		p.Kind == cacheAOFRestoreKind && (state == cacheAOFNotDispatched || state == recoveryObjectivesMissed)
 }

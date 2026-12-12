@@ -1,0 +1,127 @@
+package localruntime
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"with-cloud-manager/app/delivery"
+)
+
+func TestLiveCacheAOFRestore(t *testing.T) {
+	for _, fixture := range []struct{ name, env string }{
+		{"redis-cluster", "PLUMEGO_REDIS_AOF_RESTORE"},
+		{"valkey-cluster", "PLUMEGO_VALKEY_AOF_RESTORE"},
+		{"standalone", "PLUMEGO_STANDALONE_AOF_RESTORE"},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			profile := os.Getenv(fixture.env)
+			if profile == "" {
+				t.Skip("set a profile for disposable cache restore targets")
+			}
+			testLiveCacheAOFRestore(t, profile)
+		})
+	}
+}
+
+func testLiveCacheAOFRestore(t *testing.T, profile string) {
+	ctx := t.Context()
+	plan, err := PlanCacheAOFRestore(ctx, profile)
+	if err != nil || !plan.valid() || !plan.renewable() {
+		t.Fatalf("restore plan: %+v %v", plan, err)
+	}
+	cfg := collectorConfig{CacheAOFRestores: []string{profile}}
+	now := time.Now().UTC()
+	first := Operation{OperationInput: OperationInput{ID: "cache-restore-first", Plan: plan}, WriteAuthorizedAt: &now}
+	denied := errors.New("site approval revoked")
+	if state, sent, receipt, err := cacheAOFOperation(ctx, cfg, first, true, func(context.Context) error { return denied }); state != "" || sent || receipt != nil || !errors.Is(err, denied) {
+		t.Fatalf("revoked initial approval: %q %t %+v %v", state, sent, receipt, err)
+	}
+	var private delivery.CacheAOFApprovalProfile
+	if err := delivery.DecodeFile(profile, &private); err != nil {
+		t.Fatal(err)
+	}
+	if len(private.Shards) > 1 {
+		shard := private.Shards[len(private.Shards)-1]
+		corruptCacheFixture(t, shard, func() {
+			state, sent, receipt, err := cacheAOFOperation(ctx, cfg, first, true, func(context.Context) error {
+				t.Error("corrupt later shard reached the authorization before a write")
+				return nil
+			})
+			if state != "" || sent || receipt != nil || err == nil || restoreFailurePhases(err) != "artifact" {
+				t.Fatalf("corrupt later shard: %q %t %+v %v", state, sent, receipt, err)
+			}
+		})
+	}
+	calls := 0
+	state, sent, receipt, err := cacheAOFOperation(ctx, cfg, first, true, func(context.Context) error {
+		calls++
+		if calls > 2 {
+			return denied
+		}
+		return nil
+	})
+	if state != "" || !sent || receipt != nil || !errors.Is(err, denied) || calls != 3 {
+		t.Fatalf("partial restore: %q %t %+v %v calls=%d", state, sent, receipt, err, calls)
+	}
+	if state, sent, receipt, err := cacheAOFOperation(ctx, cfg, first, false, nil); state != "" || sent || receipt != nil || err == nil {
+		t.Fatalf("incomplete readback: %q %t %+v %v", state, sent, receipt, err)
+	}
+	renewed, err := PlanCacheAOFRestore(ctx, profile)
+	if err != nil || plan != renewed {
+		t.Fatalf("reapproval changed the operation fingerprint: %+v %v", renewed, err)
+	}
+	now = time.Now().UTC()
+	second := Operation{OperationInput: OperationInput{ID: "cache-restore-second", Plan: renewed}, WriteAuthorizedAt: &now}
+	state, sent, receipt, err = cacheAOFOperation(ctx, cfg, second, true, func(context.Context) error { return nil })
+	if err != nil || state != "restored" || !sent || receipt == nil || receipt.VerifiedShards != len(private.Shards) || !receipt.ObjectivesMet {
+		t.Fatalf("resumed restore: %q %t %+v %v", state, sent, receipt, err)
+	}
+	if private.NetworkID != "" && receipt.VerifiedSlots != 16384 {
+		t.Fatalf("unverified cluster slots: %+v", receipt)
+	}
+	if _, ok := second.checkCacheAOFEvidence(OperationReceipt{SHA256: plan.SHA256, State: state, CacheAOFRestore: receipt}, time.Now()); !ok {
+		t.Fatal("control plane did not accept genuine cache restore evidence")
+	}
+	state, sent, observed, err := cacheAOFOperation(ctx, cfg, second, false, func(context.Context) error {
+		t.Error("read-only reconciliation requested write authorization")
+		return denied
+	})
+	if err != nil || state != "restored" || sent || observed == nil || *observed != *receipt {
+		t.Fatalf("immutable readback: %q %t %+v %v", state, sent, observed, err)
+	}
+}
+
+func corruptCacheFixture(t *testing.T, shard delivery.CacheAOFShard, verify func()) {
+	t.Helper()
+	for file := range shard.Files {
+		if !strings.HasSuffix(file, ".incr.aof") {
+			continue
+		}
+		path := filepath.Join(shard.Directory, file)
+		original, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(original) == 0 {
+			continue
+		}
+		broken := append([]byte(nil), original...)
+		broken[0] ^= 0xff
+		if err := os.WriteFile(path, broken, 0600); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := os.WriteFile(path, original, 0600); err != nil {
+				t.Error(err)
+			}
+		}()
+		verify()
+		return
+	}
+	t.Fatal("fixture does not contain a nonempty incremental AOF")
+}

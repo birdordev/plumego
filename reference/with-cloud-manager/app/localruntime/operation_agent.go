@@ -19,7 +19,7 @@ func (g operationGate) allowed(ctx context.Context) bool {
 	return g == nil || g(ctx) == nil
 }
 
-func (a agent) runOperationQueue(ctx context.Context, reportFailure func(string, string) error) error {
+func (a agent) runOperationQueue(ctx context.Context, reportFailure func(string, string, string) error) error {
 	limit := 1
 	if a.config.OperationWorkers != 0 {
 		limit = 20
@@ -40,7 +40,7 @@ func (a agent) runOperationQueue(ctx context.Context, reportFailure func(string,
 	return nil
 }
 
-func (a agent) runOperation(ctx context.Context, token string, reportFailure func(string, string) error) (bool, error) {
+func (a agent) runOperation(ctx context.Context, token string, reportFailure func(string, string, string) error) (bool, error) {
 	var response bytes.Buffer
 	claim := a.target.JoinPath("operation-claim")
 	if a.config.OperationWorkers != 0 {
@@ -99,6 +99,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	var mysqlPITR *delivery.PITREvidence
 	var keeper *delivery.KeeperEvidence
 	var clickHouseRestore *delivery.ClickHouseRestoreEvidence
+	var cacheAOFRestore *delivery.CacheAOFRestoreEvidence
 	var restoreErr error
 	switch op.Plan.Kind {
 	case workspaceEditKind:
@@ -107,6 +108,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched = a.applyWorkspaceUpload(workCtx, token, *op, execute, input, authorize)
 	case SiteRecoveryDrillKind:
 		state, dispatched, recovery = siteRecoveryDrillOperation(workCtx, a.config, *op, execute, authorize)
+	case cacheAOFRestoreKind:
+		state, dispatched, cacheAOFRestore, restoreErr = cacheAOFOperation(workCtx, a.config, *op, execute, authorize)
 	case chRestoreKind:
 		state, dispatched, clickHouseRestore, restoreErr = clickHouseRestoreOperation(workCtx, a.config, *op, execute, authorize)
 	case keeperApprovalKind:
@@ -127,10 +130,10 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	cancel()
 	var logErr error
 	if restoreErr != nil {
-		logErr = reportFailure(op.ID, clickHouseRestoreFailurePhases(restoreErr))
+		logErr = reportFailure(op.ID, op.Plan.Kind, restoreFailurePhases(restoreErr))
 	}
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
-		Runtime: runtimeEvidence, Container: containerEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper, ClickHouseRestore: clickHouseRestore}
+		Runtime: runtimeEvidence, Container: containerEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper, ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore}
 	switch {
 	case op.Plan.matchesState(state):
 		receipt.Status, receipt.State = operationSucceeded, state

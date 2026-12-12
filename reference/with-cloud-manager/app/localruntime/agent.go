@@ -81,10 +81,10 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 		return a.runOnce(ctx, io.Discard)
 	})
 	if a.journal != nil {
-		reportFailure := func(id, phase string) error {
+		reportFailure := func(id, kind, phase string) error {
 			outputLock.Lock()
 			defer outputLock.Unlock()
-			_, err := fmt.Fprintf(output, "ClickHouse restore operation %s failed at %s\n", id, phase)
+			_, err := fmt.Fprintf(output, "Restore operation %s (%s) failed at %s\n", id, kind, phase)
 			return err
 		}
 		for range max(1, a.config.OperationWorkers) {
