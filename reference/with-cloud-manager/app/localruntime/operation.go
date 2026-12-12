@@ -67,12 +67,13 @@ type OperationReview struct {
 }
 
 type OperationReceipt struct {
-	SHA256    string                            `json:"sha256"`
-	Status    string                            `json:"status"`
-	State     string                            `json:"state"`
-	Recovery  *delivery.SiteRecoveryDrillReport `json:"recovery,omitempty"`
-	Runtime   *ProjectRuntimeEvidence           `json:"runtime,omitempty"`
-	Container *ContainerLifecycleEvidence       `json:"container,omitempty"`
+	SHA256      string                            `json:"sha256"`
+	Status      string                            `json:"status"`
+	State       string                            `json:"state"`
+	Recovery    *delivery.SiteRecoveryDrillReport `json:"recovery,omitempty"`
+	Runtime     *ProjectRuntimeEvidence           `json:"runtime,omitempty"`
+	Container   *ContainerLifecycleEvidence       `json:"container,omitempty"`
+	PVCRecovery *delivery.PVCRecoveryReport       `json:"pvc_recovery,omitempty"`
 }
 
 func (r OperationReceipt) same(other OperationReceipt) bool {
@@ -85,6 +86,9 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 	if (r.Container == nil) != (other.Container == nil) || r.Container != nil && *r.Container != *other.Container {
 		return false
 	}
+	if (r.PVCRecovery == nil) != (other.PVCRecovery == nil) || r.PVCRecovery != nil && *r.PVCRecovery != *other.PVCRecovery {
+		return false
+	}
 	if r.Recovery == nil || other.Recovery == nil {
 		return r.Recovery == other.Recovery
 	}
@@ -93,7 +97,7 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 
 func (p OperationPlan) renewable() bool {
 	switch p.Kind {
-	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind:
+	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind, pvcRecoveryKind:
 		return true
 	case workspaceUploadKind:
 		return p.Size > delivery.WorkspaceDownloadLimit
@@ -121,6 +125,11 @@ func (p OperationPlan) valid() bool {
 		return valid && p.Action == "restore" && validLabel.MatchString(p.Version) &&
 			validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) && p.Size == 0 &&
 			p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Source == ""
+	}
+	if p.Kind == pvcRecoveryKind {
+		_, valid := p.pvcRecoveryPlan()
+		return valid && p.Action == "restore" && p.Version == "" && p.BaselineSHA256 == "" &&
+			p.Size == 0 && p.Generation == "" && p.Origin == "" && p.Source == ""
 	}
 	if p.Kind == projectRuntimeInstallKind {
 		_, valid := p.runtimeInstallPlan()
@@ -216,7 +225,7 @@ func (p OperationPlan) workspaceWrite() bool {
 
 func (p OperationPlan) requiresOperationManager() bool {
 	return p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind ||
-		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind
+		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind
 }
 
 func validSHA(value string) bool {
@@ -234,7 +243,7 @@ func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == projectRuntimeInstallKind {
 		return state == "installed"
 	}
-	if p.Kind == SiteRecoveryDrillKind {
+	if p.Kind == SiteRecoveryDrillKind || p.Kind == pvcRecoveryKind {
 		return state == "restored"
 	}
 	if p.Kind == podmanResourceKind {
@@ -287,6 +296,10 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 	if receipt.SHA256 != p.SHA256 {
 		return false
 	}
+	if (receipt.PVCRecovery != nil) != (p.Kind == pvcRecoveryKind &&
+		(receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed)) {
+		return false
+	}
 	if (receipt.Runtime != nil) != (p.Kind == projectRuntimeInstallKind && receipt.Status == operationSucceeded) ||
 		receipt.Runtime != nil && (!validSHA(receipt.Runtime.RuntimeSHA256) || !validSHA(receipt.Runtime.TreeSHA256)) {
 		return false
@@ -319,5 +332,6 @@ func (p OperationPlan) rollbackObserved(state string) bool {
 func (p OperationPlan) rejectionObserved(state string) bool {
 	return p.rollbackObserved(state) || p.Kind == SiteRecoveryDrillKind && state == recoveryObjectivesMissed ||
 		p.Kind == projectRuntimeInstallKind && state == runtimeInstallNotDispatched ||
-		p.Kind == containerLifecycleKind && state == containerLifecycleNotDispatched
+		p.Kind == containerLifecycleKind && state == containerLifecycleNotDispatched ||
+		p.Kind == pvcRecoveryKind && (state == pvcRecoveryNotDispatched || state == recoveryObjectivesMissed)
 }

@@ -8,6 +8,7 @@ import { reviewPlan, submitWorkspaceRecycle, type LocalOperation, type Workspace
 import { operationReceiptLabel, operationStatuses } from './labels'
 import { PlanDetails } from './PlanDetails'
 import { RecoveryEvidence } from './RecoveryEvidence'
+import { readPVCRecoveryPlan } from './pvcRecovery'
 
 export function OperationReview({ target, entry, saved }: { target: string; entry: LocalOperation; saved: (entry: LocalOperation) => void }) {
   const [busy, setBusy] = useState(false)
@@ -21,6 +22,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
   const { plan, receipt } = entry
   const completedRecovery = plan.kind === 'site-recovery-drill' &&
     (receipt?.state === 'restored' || receipt?.state === 'recovery_objectives_missed')
+  const pvc = plan.kind === 'site-pvc-recovery' && readPVCRecoveryPlan(plan.manifest)
+  const pvcReceipt = pvc && receipt?.pvc_recovery
   const restorable = admin && plan.kind === 'workspace-recycle' && plan.action === 'trash' && entry.status === 'succeeded' &&
     receipt?.state === 'trashed'
 
@@ -75,6 +78,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
     ]} />
     {completedRecovery && (receipt?.recovery ? <RecoveryEvidence evidence={receipt.recovery} /> :
       <p>{translate('delivery.recovery_no_measurements')}</p>)}
+    {pvc && pvcReceipt && <RecoveryEvidence evidence={{ ...pvcReceipt, max_rpo_ms: pvc.max_rpo_ms,
+      max_rto_ms: pvc.max_rto_ms, recovery_point_at: pvc.recovery_point_at, file_sample_sha256: pvcReceipt.sample_sha256 }} />}
     <div className="row-actions">
       {entry.status === 'requested' && approver && anotherUser ?
         <button type="button" disabled={busy} onClick={() => { void decide('approve') }}>{translate('ui.approve')}</button> : null}

@@ -2,6 +2,7 @@ import { DetailFields, type DetailField } from '@/shared/components/DetailFields
 import { translate } from '@/shared/i18n/runtime'
 import { readArchiveManifest, readContainerLifecycle, readRecoverySummary, readRuntimeInstallPlan, type LocalPlan } from './api'
 import { operationActionLabel, operationKinds } from './labels'
+import { readPVCRecoveryPlan } from './pvcRecovery'
 
 const interruption = () => translate('delivery.impact_interrupt')
 const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
@@ -32,6 +33,16 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('delivery.recovery_point'), <><bdi>{recovery.point_id}</bdi> <code>{recovery.point_sha256}</code></>],
     [translate('delivery.recovery_failure_time'), <time dateTime={recovery.failure_at}>{recovery.failure_at}</time>],
     [translate('delivery.recovery_objectives'), translate('delivery.recovery_objective_values', recovery.max_rpo_ms, recovery.max_rto_ms)],
+  )
+  const pvc = plan.kind === 'site-pvc-recovery' && readPVCRecoveryPlan(plan.manifest)
+  if (pvc) fields.push(
+    [translate('delivery.pvc_recovery_source'), <><bdi>{pvc.source.namespace}/{pvc.source.claim}</bdi> <code>{pvc.source.uid}</code> <code>{pvc.source.cluster_uid}</code></>],
+    [translate('delivery.pvc_recovery_target'), <><bdi>{pvc.target.namespace}/{pvc.target.claim}</bdi> <code>{pvc.target.uid}</code> <code>{pvc.target.cluster_uid}</code></>],
+    [translate('delivery.recovery_point'), <><bdi>{pvc.backup_id}</bdi> <code>{pvc.payload_sha256}</code></>],
+    [translate('delivery.recovery_data_time'), <time dateTime={pvc.recovery_point_at}>{pvc.recovery_point_at}</time>],
+    [translate('delivery.recovery_failure_time'), <time dateTime={pvc.failure_at}>{pvc.failure_at}</time>],
+    [translate('delivery.pvc_recovery_sample'), <><bdi>{pvc.sample}</bdi> <code>{pvc.sample_sha256}</code></>],
+    [translate('delivery.recovery_objectives'), translate('delivery.recovery_objective_values', pvc.max_rpo_ms, pvc.max_rto_ms)],
   )
   const runtime = plan.kind === 'site-project-runtime-install' && plan.manifest && readRuntimeInstallPlan(plan.manifest)
   if (runtime) fields.push(

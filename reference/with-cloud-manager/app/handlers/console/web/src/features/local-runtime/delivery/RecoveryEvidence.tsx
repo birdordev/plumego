@@ -2,7 +2,6 @@ import { DetailFields } from '@/shared/components/DetailFields'
 import { formatNumber } from '@/shared/display/number'
 import { translate } from '@/shared/i18n/runtime'
 import { dateText } from '../format'
-import type { SiteRecoveryEvidence } from './api'
 
 function measurement(observed: number, maximum: number) {
   const actual = formatNumber(observed)
@@ -12,7 +11,18 @@ function measurement(observed: number, maximum: number) {
     : translate('delivery.recovery_exceeds_objective', actual, target)
 }
 
-export function RecoveryEvidence({ evidence }: { evidence: SiteRecoveryEvidence }) {
+type Evidence = {
+  observed_rpo_ms: number
+  observed_rto_ms: number
+  max_rpo_ms: number
+  max_rto_ms: number
+  recovery_point_at: string
+  read_back_at: string
+  file_sample_sha256: string
+  row_sample_sha256?: string
+}
+
+export function RecoveryEvidence({ evidence }: { evidence: Evidence }) {
   return <section>
     <h4>{translate('delivery.recovery_evidence')}</h4>
     <DetailFields fields={[
@@ -21,7 +31,7 @@ export function RecoveryEvidence({ evidence }: { evidence: SiteRecoveryEvidence 
       [translate('delivery.recovery_data_time'), <time dateTime={evidence.recovery_point_at} title={evidence.recovery_point_at}>{dateText(evidence.recovery_point_at)}</time>],
       [translate('delivery.recovery_readback_time'), <time dateTime={evidence.read_back_at} title={evidence.read_back_at}>{dateText(evidence.read_back_at)}</time>],
       [translate('delivery.recovery_file_digest'), <code>{evidence.file_sample_sha256}</code>],
-      [translate('delivery.recovery_row_digest'), <code>{evidence.row_sample_sha256}</code>],
+      ...(evidence.row_sample_sha256 ? [[translate('delivery.recovery_row_digest'), <code>{evidence.row_sample_sha256}</code>]] as const : []),
     ]} />
   </section>
 }

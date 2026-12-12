@@ -127,7 +127,7 @@ go run ./cmd/site-delivery gateway-plan -gateway "$gateway" -id "$operation"
 
 Local PV、local-path、NFS 等提供 `Filesystem` 模式的 PVC 可通过独立传输 Pod 备份和恢复。备份前暂停应用写入，恢复选择不同 UID 的 PVC，在卷内创建新的目录。快照记录源集群身份、命名空间、PVC 名称和 UID；恢复前校验固定的清单摘要、归档内容和当前 Pod 的卷挂载。快照使用同一仓库的留存策略。源文件可包含隐藏文件。符号链接、设备文件、子挂载和其他非常规条目会导致备份失败。文件按传输容器的身份还原，应用切换前应核验卷的访问权限和应用数据。
 
-将 Linux 版 `site-delivery` 放进固定镜像摘要，在目标命名空间使用独立 Pod 或 Job。容器名为 `site-delivery`，用 Downward API 注入 `POD_NAME=metadata.name` 与 `POD_UID=metadata.uid`。备份作业只读挂载源 PVC，将备份仓库以独立的可写卷挂载。恢复作业挂载目标 PVC，备份仓库可保持只读。源或目标 PVC 需直接挂载在 profile 的 `mount`，挂载时省略 `subPath`。恢复卷根及仓库目录应事先创建为传输账号独占目录。
+将 Linux 版 `site-delivery` 放进固定镜像摘要，在目标命名空间使用独立 Pod 或 Job。容器名为 `site-delivery`，用 Downward API 注入 `POD_NAME=metadata.name` 与 `POD_UID=metadata.uid`。备份作业只读挂载源 PVC，将备份仓库以独立的可写卷挂载。恢复作业挂载目标 PVC，备份仓库可保持只读。源或目标 PVC 需直接挂载在 profile 的 `mount`，挂载时省略 `subPath`。恢复卷根及仓库目录应事先创建为传输账号独占目录。 [Kubernetes Downward API](https://kubernetes.io/docs/concepts/workloads/pods/downward-api/)
 
 私有 profile 填写 `name`、`kubernetes`、`source`、`mount`、`repository` 和 `backup_id`。源与目标结构均包含 `cluster_uid`、`namespace`、`claim`、`uid`。恢复补充 `target`、`manifest_sha256` 和 `new_directory`。`cluster_uid` 对应连接器 Kubernetes 配置的身份锚点 UID。profile 和 kube bearer 文件按 0400 挂载。Kubernetes 角色仅需读取指定的身份锚点命名空间、传输 Pod 以及当前操作的 PVC。容器无需创建 Kubernetes 资源的权限。
 
@@ -137,6 +137,22 @@ site-delivery pvc-files-restore -pvc-files /profile/profile.json
 ```
 
 恢复结束后，通过独立业务进程对新目录读回并验收，再把应用切换到该 PVC。已有目标目录会拒绝覆盖。原 PVC 和仓库中的快照可继续用于回退。
+
+### PVC 文件级恢复审批与恢复目标
+
+在挂载目标 PVC 的专用传输 Pod 内运行站点连接器。为该连接器登记项目内的独立身份，将私有恢复配置加入 `pvc_recovery_profiles`，并设置 `operation_workers: 1` 及持久化的 `operation_journal`。Pod 仍只需要读取身份锚点、自己的 Pod 和目标 PVC，备份仓库使用只读挂载。配置中的目标目录须尚未创建。
+
+恢复 profile 在原字段之外增加 `recovery`。填写 `recovery_point_at`（业务停写窗口起点）、`failure_at`（故障观测时点）、`max_rpo_ms`、`max_rto_ms`、`sample`（快照内业务样本的相对路径，最多 1 MiB）及 `sample_sha256`。停写起点须早于或等于快照完成时间，故障时间须晚于或等于快照完成时间。样本摘要应在恢复前独立留存。
+
+```sh
+site-delivery pvc-recovery-plan -pvc-files /profile/recovery.json -id restore-files > pvc-recovery-plan.json
+```
+
+在「应用交付」导入计划，由另一位审批人核对源和目标 PVC 的集群身份、命名空间及 UID，以及快照、样本摘要和恢复目标。连接器在暂存前及发布前复核租约、审批和目标挂载。初次授权须在审批窗口内完成。已经授权的任务可在续租期间完成发布，发布时仍会复核项目权限。成功后，新目录中的 `data/` 保存恢复后的文件，`recovery-report.json` 保存与操作 ID 和计划摘要绑定的证据。目录及回执一次发布，已有目录保留原样。单次执行最多 45 分钟。
+
+RPO 从业务停写算到故障，RTO 从故障算到目标卷上样本读回完成，两者均向上取整为毫秒。控制台显示实测值和超限项。超限时保留数据和回执供复核，恢复目标判定未通过。回执传输中断后，连接器通过同一 PVC 的挂载、已保存报告及样本读回进行只读对账。恢复和对账期间保持业务停写，待核对回执后再执行独立业务验收和切流。
+
+验收用例 `TestLivePVCRecovery` 在 Linux 传输 Pod 内运行。用 `PLUMEGO_PVC_RECOVERY_PROFILE` 与 `PLUMEGO_PVC_RECOVERY_MOUNT` 指向测试配置和可丢弃目标卷。用例验证授权撤销、读回、只读对账和禁止重复发布，最后会主动改写测试样本以验证漂移拦截。审批到期、续租、回执防篡改及超限结案由 `TestAcceptancePVCRecoveryApproval` 在独立 PostgreSQL 上验证。
 
 ## PostgreSQL 应用备份和恢复
 

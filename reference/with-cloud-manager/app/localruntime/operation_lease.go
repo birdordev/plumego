@@ -11,7 +11,8 @@ import (
 	"with-cloud-manager/internal/identity"
 )
 
-const longRunningOperationKinds = "'site-postgres-restore','site-postgres-stream-restore','site-mysql-restore','" + SiteRecoveryDrillKind + "','" + projectRuntimeInstallKind + "'"
+const longRunningOperationKinds = "'site-postgres-restore','site-postgres-stream-restore','site-mysql-restore','" +
+	SiteRecoveryDrillKind + "','" + projectRuntimeInstallKind + "','" + pvcRecoveryKind + "'"
 
 func (s Store) claimTargetOperation(ctx context.Context, token string, scope identity.Scope, id string) (OperationWork, error) {
 	work := OperationWork{Mode: "idle"}

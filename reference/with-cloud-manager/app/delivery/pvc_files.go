@@ -28,15 +28,16 @@ type PVCFileClaim struct {
 }
 
 type PVCFileProfile struct {
-	Name         string            `json:"name"`
-	Kubernetes   kubernetes.Config `json:"kubernetes"`
-	Source       PVCFileClaim      `json:"source"`
-	Target       *PVCFileClaim     `json:"target,omitempty"`
-	Mount        string            `json:"mount"`
-	Repository   string            `json:"repository"`
-	BackupID     string            `json:"backup_id"`
-	ManifestSHA  string            `json:"manifest_sha256,omitempty"`
-	NewDirectory string            `json:"new_directory,omitempty"`
+	Name         string             `json:"name"`
+	Kubernetes   kubernetes.Config  `json:"kubernetes"`
+	Source       PVCFileClaim       `json:"source"`
+	Target       *PVCFileClaim      `json:"target,omitempty"`
+	Mount        string             `json:"mount"`
+	Repository   string             `json:"repository"`
+	BackupID     string             `json:"backup_id"`
+	ManifestSHA  string             `json:"manifest_sha256,omitempty"`
+	NewDirectory string             `json:"new_directory,omitempty"`
+	Recovery     *PVCRecoveryPolicy `json:"recovery,omitempty"`
 }
 
 type PVCFileReceipt struct {
@@ -70,35 +71,16 @@ func RunPVCFileTransfer(ctx context.Context, profile string, restore bool) (PVCF
 	if err := readPVCFileProfile(profile, &p); err != nil {
 		return PVCFileReceipt{}, err
 	}
-	claim, ok := p.transferClaim(restore)
-	if !ok || runtime.GOOS != "linux" || !namePattern.MatchString(p.Name) || !namePattern.MatchString(p.BackupID) ||
-		privateDirectory(p.Repository) != nil || !validUnitPath(p.Mount) || p.Mount == "/" ||
-		!disjointSnapshotLocations(p.Repository, p.Mount) || p.Kubernetes.IdentityUID != claim.ClusterUID {
+	if p.Recovery != nil {
 		return PVCFileReceipt{}, errPVCFiles
-	}
-	for _, location := range []string{p.Mount, p.Repository} {
-		if name, err := filepath.EvalSymlinks(location); err != nil || name != location {
-			return PVCFileReceipt{}, errPVCFiles
-		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
 	defer cancel()
-	client, err := kubernetes.NewClient(p.Kubernetes)
+	mount, verify, closeClient, err := p.openMount(ctx, restore)
 	if err != nil {
 		return PVCFileReceipt{}, err
 	}
-	defer client.CloseIdleConnections()
-	binding := kubernetes.FilesystemClaimMount{Namespace: claim.Namespace, Claim: claim.Claim, ClaimUID: claim.UID,
-		Pod: os.Getenv("POD_NAME"), PodUID: os.Getenv("POD_UID"), Container: pvcTransferContainer, Path: p.Mount,
-		ReadOnly: !restore}
-	verify := func() error { return client.VerifyFilesystemClaimMount(ctx, binding) }
-	if err := verify(); err != nil {
-		return PVCFileReceipt{}, err
-	}
-	mount, err := verifyPVCMount(p.Mount)
-	if err != nil {
-		return PVCFileReceipt{}, err
-	}
+	defer closeClient()
 	receipt := PVCFileReceipt{Source: p.Source}
 	if restore {
 		receipt.Target, receipt.NewDirectory = p.Target, p.NewDirectory
@@ -107,6 +89,38 @@ func RunPVCFileTransfer(ctx context.Context, profile string, restore bool) (PVCF
 		receipt.Manifest, err = p.backup(ctx, mount, verify)
 	}
 	return receipt, err
+}
+
+func (p PVCFileProfile) openMount(ctx context.Context, restore bool) (workspaceBoundary, func() error, func(), error) {
+	claim, ok := p.transferClaim(restore)
+	if !ok || runtime.GOOS != "linux" || !namePattern.MatchString(p.Name) || !namePattern.MatchString(p.BackupID) ||
+		privateDirectory(p.Repository) != nil || !validUnitPath(p.Mount) || p.Mount == "/" ||
+		!disjointSnapshotLocations(p.Repository, p.Mount) || p.Kubernetes.IdentityUID != claim.ClusterUID {
+		return "", nil, nil, errPVCFiles
+	}
+	for _, location := range []string{p.Mount, p.Repository} {
+		if name, err := filepath.EvalSymlinks(location); err != nil || name != location {
+			return "", nil, nil, errPVCFiles
+		}
+	}
+	client, err := kubernetes.NewClient(p.Kubernetes)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	binding := kubernetes.FilesystemClaimMount{Namespace: claim.Namespace, Claim: claim.Claim, ClaimUID: claim.UID,
+		Pod: os.Getenv("POD_NAME"), PodUID: os.Getenv("POD_UID"), Container: pvcTransferContainer, Path: p.Mount,
+		ReadOnly: !restore}
+	verify := func() error { return client.VerifyFilesystemClaimMount(ctx, binding) }
+	if err := verify(); err != nil {
+		client.CloseIdleConnections()
+		return "", nil, nil, err
+	}
+	mount, err := verifyPVCMount(p.Mount)
+	if err != nil {
+		client.CloseIdleConnections()
+		return "", nil, nil, err
+	}
+	return mount, verify, client.CloseIdleConnections, nil
 }
 
 func readPVCFileProfile(path string, p *PVCFileProfile) error {
@@ -192,13 +206,22 @@ func (p PVCFileProfile) backup(ctx context.Context, mount workspaceBoundary, ver
 	})
 }
 
-func (p PVCFileProfile) restore(ctx context.Context, mount workspaceBoundary, verify func() error) (SnapshotManifest, error) {
+func (p PVCFileProfile) pinnedSnapshot() (SnapshotManifest, error) {
 	var pinned SnapshotManifest
 	raw, err := readPrivate(filepath.Join(p.Repository, p.BackupID, "manifest.json"), 64<<10)
 	if err != nil || sum(raw) != p.ManifestSHA || decodeSiteJSON(raw, &pinned) != nil || pinned.Engine != pvcFilesEngine ||
 		pinned.Source != p.Name || pinned.EngineID != p.Source.ClusterUID || pinned.Database != p.Source.binding() ||
-		privateDirectory(p.Mount) != nil {
+		pinned.ID != p.BackupID || pinned.Version != 1 || !hexDigestPattern.MatchString(pinned.SHA256) ||
+		pinned.Bytes <= 0 || pinned.Bytes > maxSnapshotBytes || pinned.CreatedAt.IsZero() || privateDirectory(p.Mount) != nil {
 		return pinned, errPVCFiles
+	}
+	return pinned, nil
+}
+
+func (p PVCFileProfile) restore(ctx context.Context, mount workspaceBoundary, verify func() error) (SnapshotManifest, error) {
+	pinned, err := p.pinnedSnapshot()
+	if err != nil {
+		return pinned, err
 	}
 	gate := func() error {
 		current, err := verifyPVCMount(p.Mount)
