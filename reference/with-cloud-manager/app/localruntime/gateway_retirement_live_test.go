@@ -74,8 +74,8 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 	config := collectorConfig{ComposeProfiles: []string{bundle.Profile}, Docker: &dockerSource{Socket: socket, EngineID: engine, Projects: []string{name}}}
 	install := retirementComposePlan(t, ctx, bundle.Profile, name, "install")
 	allow := func(context.Context) error { return nil }
-	if state, dispatched := composeOperation(ctx, config, install, true, allow); state != "running" || !dispatched {
-		t.Fatalf("fixture did not install: %q %t", state, dispatched)
+	if state, dispatched, err := composeOperation(ctx, config, install, true, allow); state != "running" || !dispatched || err != nil {
+		t.Fatalf("fixture did not install: %q %t %v", state, dispatched, err)
 	}
 	run("exec", name+"-database-1", "psql", "-U", "fixture", "-d", "fixture", "-v", "ON_ERROR_STOP=1", "-c",
 		"CREATE TABLE recovery_check (id int primary key); INSERT INTO recovery_check VALUES (7)")
@@ -106,7 +106,7 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 	retirementFixtureJSON(t, gatewayPath, profiles)
 	retire := retirementGatewayPlan(t, ctx, gatewayPath)
 	deny := func(context.Context) error { return errors.New("approval absent") }
-	if state, dispatched := gatewayOperation(ctx, config, retire, true, deny); state != "" || dispatched {
+	if state, dispatched, err := gatewayOperation(ctx, config, retire, true, deny); state != "" || dispatched || err != nil {
 		t.Fatalf("unapproved retirement dispatched: %q %t", state, dispatched)
 	}
 	if _, err := gateway.CheckTLS(ctx, 0); err != nil {
@@ -120,27 +120,27 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 		}
 		return nil
 	}
-	if state, dispatched := gatewayOperation(ctx, config, retire, true, cutOnly); state != "" || !dispatched || authorizations != 2 {
+	if state, dispatched, err := gatewayOperation(ctx, config, retire, true, cutOnly); state != "" || !dispatched || authorizations != 2 || err == nil || operationFailurePhases(err) != "authorization" {
 		t.Fatalf("partial retirement did not record the route write: %q %t %d", state, dispatched, authorizations)
 	}
 	if body := retirementGatewayBody(t, ctx, profiles, domain); strings.Contains(body, "Welcome to nginx") {
 		t.Fatal("retired domain still proxies to the site")
 	}
-	if state, wrote := composeOperation(ctx, config, planStop, false, nil); state != "running" || wrote {
+	if state, wrote, err := composeOperation(ctx, config, planStop, false, nil); state != "running" || wrote || err != nil {
 		t.Fatal("Compose changed despite the lost lease")
 	}
-	if state, wrote := gatewayOperation(ctx, config, retire, false, nil); state != "" || wrote {
+	if state, wrote, err := gatewayOperation(ctx, config, retire, false, nil); state != "" || wrote || err != nil {
 		t.Fatal("read-only reconciliation stopped the site")
 	}
 	continuation := retirementGatewayPlan(t, ctx, gatewayPath)
 	if continuation.Plan.SHA256 == retire.Plan.SHA256 {
 		t.Fatal("continuation did not bind the new gateway baseline")
 	}
-	if state, wrote := gatewayOperation(ctx, config, continuation, true, allow); state != "retired" || !wrote {
-		t.Fatalf("continuation did not stop the site: %q %t", state, wrote)
+	if state, wrote, err := gatewayOperation(ctx, config, continuation, true, allow); state != "retired" || !wrote || err != nil {
+		t.Fatalf("continuation did not stop the site: %q %t %v", state, wrote, err)
 	}
-	if state, wrote := gatewayOperation(ctx, config, continuation, false, nil); state != "retired" || wrote {
-		t.Fatalf("retirement did not reconcile: %q %t", state, wrote)
+	if state, wrote, err := gatewayOperation(ctx, config, continuation, false, nil); state != "retired" || wrote || err != nil {
+		t.Fatalf("retirement did not reconcile: %q %t %v", state, wrote, err)
 	}
 	if profiles.Retirement.ReclaimRuntime {
 		if containers := run("ps", "-aq", "--filter", "label="+projectLabel+"="+name); containers != "" {

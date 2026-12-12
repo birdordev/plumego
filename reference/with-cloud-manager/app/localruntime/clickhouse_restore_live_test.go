@@ -30,7 +30,7 @@ func TestLiveClickHouseRestore(t *testing.T) {
 	op := Operation{OperationInput: OperationInput{ID: "restore-first", Plan: plan}, WriteAuthorizedAt: &now}
 	revoked := errors.New("approval revoked")
 	deny := func(context.Context) error { return revoked }
-	if state, sent, report, err := clickHouseRestoreOperation(ctx, cfg, op, true, deny); state != "" || sent || report != nil || !errors.Is(err, revoked) || restoreFailurePhases(err) != "authorization" {
+	if state, sent, report, err := clickHouseRestoreOperation(ctx, cfg, op, true, deny); state != "" || sent || report != nil || !errors.Is(err, revoked) || operationFailurePhases(err) != "authorization" {
 		t.Fatalf("unapproved restore: %q %v %+v %v", state, sent, report, err)
 	}
 	var private delivery.ClickHouseRestoreProfile
@@ -63,7 +63,7 @@ func TestLiveClickHouseRestore(t *testing.T) {
 		if state, sent, report, err := clickHouseRestoreOperation(ctx, cfg, op, true, func(context.Context) error {
 			t.Fatal("a corrupt later shard was not detected before the first dispatch")
 			return nil
-		}); state != "" || sent || report != nil || err == nil || restoreFailurePhases(err) != "artifact" {
+		}); state != "" || sent || report != nil || err == nil || operationFailurePhases(err) != "artifact" {
 			t.Fatalf("corrupt shard: %q %v %+v %v", state, sent, report, err)
 		}
 	}()

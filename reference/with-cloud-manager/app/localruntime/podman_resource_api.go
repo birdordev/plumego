@@ -14,6 +14,15 @@ import (
 )
 
 func (p podmanResources) observe(ctx context.Context, target podmanResourceTarget) (podmanResourceState, error) {
+	state, err := p.readResource(ctx, target)
+	if err != nil || state.identity == "" || state.attached {
+		return state, err
+	}
+	state.attached, err = p.resourceAttached(ctx, target, state.identity)
+	return state, err
+}
+
+func (p podmanResources) readResource(ctx context.Context, target podmanResourceTarget) (podmanResourceState, error) {
 	var state podmanResourceState
 	switch target.kind {
 	case "image":
@@ -32,8 +41,7 @@ func (p podmanResources) observe(ctx context.Context, target podmanResourceTarge
 		if !validSHA(sum) || response.Size < 0 || (!slices.Contains(response.RepoDigests, target.name) && response.Digest != pinned) {
 			return state, ErrConflict
 		}
-		attached, err := p.resourceAttached(ctx, "ancestor", response.ID)
-		return podmanResourceState{identity: sum, size: response.Size, attached: attached || len(response.RepoTags) != 0}, err
+		return podmanResourceState{identity: sum, size: response.Size, attached: len(response.RepoTags) != 0}, nil
 	case "network":
 		var response struct {
 			ID         string `json:"Id"`
@@ -52,9 +60,8 @@ func (p podmanResources) observe(ctx context.Context, target podmanResourceTarge
 			!validLabel.MatchString(response.Labels[podmanOperationLabel]) {
 			return state, ErrConflict
 		}
-		attached, err := p.resourceAttached(ctx, "network", response.ID)
 		return podmanResourceState{identity: response.ID, operation: response.Labels[podmanOperationLabel],
-			attached: attached || len(response.Containers) != 0}, err
+			attached: len(response.Containers) != 0}, nil
 	case "volume":
 		var response volumeObservation
 		if err := p.getResource(ctx, target, &response); err != nil {
@@ -66,16 +73,15 @@ func (p podmanResources) observe(ctx context.Context, target podmanResourceTarge
 			!validLabel.MatchString(op) {
 			return state, ErrConflict
 		}
-		attached, err := p.resourceAttached(ctx, "volume", target.name)
 		identity := digest([]byte(response.CreatedAt.UTC().Format(time.RFC3339Nano) + "\x00" + op))
-		return podmanResourceState{identity: identity, operation: op, attached: attached}, err
+		return podmanResourceState{identity: identity, operation: op}, nil
 	default:
 		return state, ErrInvalid
 	}
 }
 
 func podmanResourceMissing(err error) error {
-	if errors.Is(err, errDockerAbsent) {
+	if err == errDockerAbsent {
 		return nil
 	}
 	return err
@@ -96,29 +102,64 @@ func (t podmanResourceTarget) inspectPath() string {
 	}
 }
 
-func (p podmanResources) resourceAttached(ctx context.Context, filter, value string) (bool, error) {
-	raw, err := json.Marshal(map[string][]string{filter: {value}})
-	if err != nil {
-		return false, err
+type podmanContainerReferences struct {
+	ImageID         string
+	Mounts          []struct{ Type, Name string }
+	NetworkSettings struct {
+		Networks map[string]struct{ NetworkID string }
 	}
-	query := url.Values{"all": {"1"}, "filters": {string(raw)}}.Encode()
-	var containers []json.RawMessage
-	if err := dockerGet(ctx, p.client, "http://docker", "/containers/json", query, &containers); err != nil || containers == nil {
-		return false, errObservation
-	}
-	return len(containers) > 0, nil
 }
 
-func (p podmanResources) mutate(ctx context.Context, target podmanResourceTarget, operation string, creating bool) {
+func (p podmanResources) resourceAttached(ctx context.Context, target podmanResourceTarget, identity string) (bool, error) {
+	// Podman 的兼容过滤器可能漏掉尚未启动的容器。使用包含已停止容器的清单并按实际引用核对。
+	var containers []podmanContainerReferences
+	if err := dockerGet(ctx, p.client, "http://docker", "/containers/json", "all=1", &containers); err != nil {
+		return false, err
+	}
+	if containers == nil {
+		return false, errObservation
+	}
+	for _, container := range containers {
+		switch target.kind {
+		case "image":
+			imageID := strings.TrimPrefix(container.ImageID, "sha256:")
+			if !validSHA(imageID) {
+				return false, errObservation
+			}
+			if imageID == identity {
+				return true, nil
+			}
+		case "network":
+			for name, endpoint := range container.NetworkSettings.Networks {
+				if name == target.name || endpoint.NetworkID == identity {
+					return true, nil
+				}
+			}
+		case "volume":
+			for _, mount := range container.Mounts {
+				if mount.Type == "volume" && mount.Name == target.name {
+					return true, nil
+				}
+			}
+		default:
+			return false, ErrInvalid
+		}
+	}
+	return false, nil
+}
+
+func (p podmanResources) mutate(ctx context.Context, target podmanResourceTarget, current podmanResourceState, operation string, creating bool) error {
 	if !creating {
 		path := target.inspectPath()
 		values := url.Values{"force": {"false"}}
-		if target.kind == "image" {
+		switch target.kind {
+		case "image":
 			path = strings.TrimSuffix(path, "/json")
 			values.Set("noprune", "true")
+		case "network":
+			path = "/networks/" + url.PathEscape(current.identity)
 		}
-		p.sendResource(ctx, http.MethodDelete, path+"?"+values.Encode(), nil)
-		return
+		return p.sendResource(ctx, http.MethodDelete, path+"?"+values.Encode(), nil, false)
 	}
 	labels := map[string]string{podmanOwnerLabel: p.Name, podmanOperationLabel: operation}
 	var path string
@@ -140,29 +181,47 @@ func (p podmanResources) mutate(ctx context.Context, target podmanResourceTarget
 			Name, Driver string
 			Labels       map[string]string
 		}{target.name, "local", labels}
+	default:
+		return ErrInvalid
 	}
-	p.sendResource(ctx, http.MethodPost, path, input)
+	return p.sendResource(ctx, http.MethodPost, path, input, target.kind == "image")
 }
 
-func (p podmanResources) sendResource(ctx context.Context, method, path string, input any) {
+func (p podmanResources) sendResource(ctx context.Context, method, path string, input any, pull bool) error {
 	var body io.Reader
 	if input != nil {
 		raw, err := json.Marshal(input)
 		if err != nil {
-			return
+			return err
 		}
 		body = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, "http://docker"+path, body)
 	if err != nil {
-		return
+		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	response, err := p.client.Do(req)
-	if err != nil {
-		return
+	if pull {
+		return executeEngineWrite(p.client, req, 4<<20, readPodmanPullStatus)
 	}
-	// Observation resolves the result even when the engine accepted the write before a response failure.
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4<<20))
-	_ = response.Body.Close()
+	return executeEngineWrite(p.client, req, 4<<20, nil)
+}
+
+func readPodmanPullStatus(body io.Reader) error {
+	decoder := json.NewDecoder(body)
+	for {
+		var message struct {
+			Error       string
+			ErrorDetail *struct{ Message string }
+		}
+		if err := decoder.Decode(&message); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		if message.Error != "" || message.ErrorDetail != nil && message.ErrorDetail.Message != "" {
+			return errors.New("image pull failure reported by Podman")
+		}
+	}
 }

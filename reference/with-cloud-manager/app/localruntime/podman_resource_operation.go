@@ -1,12 +1,17 @@
 package localruntime
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
-func runPodmanResourceOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool) {
+func runPodmanResourceOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool, error) {
 	kind, creating := podmanAction(op.Plan.Action)
+	var profileErr error
 	for _, file := range config.PodmanResources {
 		p, err := openPodmanResources(file)
 		if err != nil {
+			profileErr = errors.Join(profileErr, operationError("profile", err))
 			continue
 		}
 		if p.Name != op.Plan.Target {
@@ -15,46 +20,70 @@ func runPodmanResourceOperation(ctx context.Context, config collectorConfig, op 
 		}
 		defer p.close()
 		target := p.target(kind, op.Plan.Resource)
-		if target.name == "" || !p.checkEngine(ctx) {
-			return "", false
+		if target.name == "" {
+			return "", false, errors.Join(profileErr, operationError("plan", ErrConflict))
 		}
-		return p.executeResource(ctx, target, op, creating, execute, authorize)
+		if err := p.verifyEngine(ctx); err != nil {
+			return "", false, errors.Join(profileErr, operationError("engine", err))
+		}
+		state, sent, err := p.executeResource(ctx, target, op, creating, execute, authorize)
+		return state, sent, errors.Join(profileErr, err)
 	}
-	return "", false
+	return "", false, errors.Join(profileErr, operationError("profile", ErrMissing))
 }
 
 func (p podmanResources) executeResource(ctx context.Context, target podmanResourceTarget, op Operation,
 	creating, execute bool, authorize operationGate,
-) (string, bool) {
+) (string, bool, error) {
 	state, err := p.observe(ctx, target)
 	if err != nil {
-		return "", false
+		return "", false, operationError("readback", err)
 	}
 	plan := op.Plan
 	if !execute {
 		bound, err := p.plan(plan.Action, target, "")
 		if err != nil || bound.ArtifactSHA256 != plan.ArtifactSHA256 ||
-			bound.SHA256 != podmanResourceFingerprint(plan.ArtifactSHA256, plan.BaselineSHA256, plan.Action, target.logical) ||
-			op.WriteAuthorizedAt == nil || !p.checkEngine(ctx) {
-			return "", false
+			bound.SHA256 != podmanResourceFingerprint(plan.ArtifactSHA256, plan.BaselineSHA256, plan.Action, target.logical) {
+			return "", false, operationError("plan", errors.Join(ErrConflict, err))
 		}
-		return target.completion(state, op.ID, creating), false
+		if op.WriteAuthorizedAt == nil {
+			return "", false, nil
+		}
+		if err := p.verifyEngine(ctx); err != nil {
+			return "", false, operationError("engine", err)
+		}
+		return target.completion(state, op.ID, creating), false, nil
 	}
 	bound, err := p.plan(plan.Action, target, state.identity)
-	if err != nil || bound != plan || creating == (state.identity != "") || state.attached ||
-		authorize == nil || authorize(ctx) != nil || !p.checkEngine(ctx) {
-		return "", false
+	if err != nil || bound != plan || creating == (state.identity != "") || state.attached {
+		return "", false, operationError("plan", errors.Join(ErrConflict, err))
+	}
+	if authorize == nil {
+		return "", false, operationError("authorization", ErrConflict)
+	}
+	if err := authorize(ctx); err != nil {
+		return "", false, operationError("authorization", err)
+	}
+	if err := p.verifyEngine(ctx); err != nil {
+		return "", false, operationError("engine", err)
 	}
 	current, err := p.observe(ctx, target)
 	if err != nil || current != state || current.attached {
-		return "", false
+		return "", false, operationError("readback", errors.Join(ErrConflict, err))
 	}
-	p.mutate(ctx, target, op.ID, creating)
+	writeErr := operationError("engine_write", p.mutate(ctx, target, state, op.ID, creating))
 	current, err = p.observe(ctx, target)
-	if err != nil || !p.checkEngine(ctx) {
-		return "", true
+	if err != nil {
+		return "", true, errors.Join(writeErr, operationError("readback", err))
 	}
-	return target.completion(current, op.ID, creating), true
+	if err := p.verifyEngine(ctx); err != nil {
+		return "", true, errors.Join(writeErr, operationError("engine", err))
+	}
+	complete := target.completion(current, op.ID, creating)
+	if complete == "" {
+		return "", true, errors.Join(writeErr, operationError("readback", ErrConflict))
+	}
+	return complete, true, writeErr
 }
 
 func (t podmanResourceTarget) completion(current podmanResourceState, operation string, creating bool) string {

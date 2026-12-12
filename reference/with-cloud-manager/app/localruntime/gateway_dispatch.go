@@ -2,20 +2,21 @@ package localruntime
 
 import (
 	"context"
+	"errors"
 
 	"with-cloud-manager/app/delivery"
 )
 
-func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool) {
+func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, error) {
 	profile := siteProfile(cfg.GatewayProfiles, op.Plan, func(p delivery.GatewayProfile) (string, string) {
 		return p.Name, p.Version
 	})
 	if profile == "" {
-		return "", false
+		return "", false, operationError("profile", ErrMissing)
 	}
 	gateway, err := delivery.LoadGateway(profile)
 	if err != nil {
-		return "", false
+		return "", false, operationError("profile", err)
 	}
 	lifecycle := op.Plan.Action
 	if lifecycle == "apply" {
@@ -26,12 +27,15 @@ func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, ex
 		BaselineSHA256: op.Plan.BaselineSHA256, SHA256: op.Plan.SHA256,
 	}
 	var ready, dispatched bool
+	var composeErr error
 	if gateway.HasManagedRetirement() {
 		ready, dispatched = gateway.ExecuteRetirement(ctx, approved, execute, gate,
 			func(ctx context.Context, workload delivery.GatewayRetirementWorkload, write bool, allow func(context.Context) error) (string, bool) {
 				sub := op
 				sub.Plan = composeStopPlanForRetirement(workload)
-				return composeOperation(ctx, cfg, sub, write, allow)
+				state, sent, err := composeOperation(ctx, cfg, sub, write, allow)
+				composeErr = errors.Join(composeErr, err)
+				return state, sent
 			}, func(ctx context.Context, workload delivery.GatewayRetirementWorkload, write bool, allow func(context.Context) error) (string, bool) {
 				return reclaimComposeRuntime(ctx, cfg, composeStopPlanForRetirement(workload), write, allow)
 			})
@@ -40,11 +44,11 @@ func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, ex
 	}
 	if ready {
 		if lifecycle == "retire" {
-			return "retired", dispatched
+			return "retired", dispatched, composeErr
 		}
-		return "running", dispatched
+		return "running", dispatched, composeErr
 	}
-	return "", dispatched
+	return "", dispatched, composeErr
 }
 
 func composeStopPlanForRetirement(workload delivery.GatewayRetirementWorkload) OperationPlan {

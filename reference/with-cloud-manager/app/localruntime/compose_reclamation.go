@@ -22,8 +22,8 @@ type composeReclaimSnapshot struct {
 }
 
 func reclaimComposeRuntime(ctx context.Context, cfg collectorConfig, plan OperationPlan, execute bool, authorize operationGate) (string, bool) {
-	profile, ok := findComposeProfile(cfg, plan)
-	if !ok {
+	profile, err := findComposeProfile(cfg, plan)
+	if err != nil {
 		return "", false
 	}
 	client, close, err := localDockerClient(profile.Socket)

@@ -110,8 +110,18 @@ func validLifecycleResources(runtime, image, network string, volumes []Container
 }
 
 func (p containerLifecycle) checkEngine(ctx context.Context) bool {
+	return p.verifyEngine(ctx) == nil
+}
+
+func (p containerLifecycle) verifyEngine(ctx context.Context) error {
 	engine, err := runtimeIdentity(ctx, p.client, p.Runtime)
-	return err == nil && engine == p.EngineID
+	if err != nil {
+		return err
+	}
+	if engine != p.EngineID {
+		return ErrConflict
+	}
+	return nil
 }
 
 func (p containerLifecycle) plan(action, dependencies string, state lifecycleContainerState) (OperationPlan, error) {

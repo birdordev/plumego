@@ -13,7 +13,7 @@ func TestComposePlanBindsResolvedConfig(t *testing.T) {
 	t.Parallel()
 	const configuration = `{"name":"test","services":{"web":{"environment":{"VALUE":"fixture-secret"}},"db":{}}}`
 	profile := ComposeProfile{Project: "test", EngineID: "engine-a"}
-	for _, action := range []string{"start", "stop"} {
+	for _, action := range []string{"start", "stop", "rollback"} {
 		t.Run(action, func(t *testing.T) {
 			var calls []string
 			check := func(context.Context) error {
@@ -30,8 +30,11 @@ func TestComposePlanBindsResolvedConfig(t *testing.T) {
 				t.Fatalf("invalid plan: %+v, %v", plan, err)
 			}
 			dryRun := "--dry-run stop --timeout 25"
-			if action == "start" {
-				dryRun = "--dry-run up --detach --no-build --pull never --no-recreate --wait --wait-timeout 60"
+			switch action {
+			case "start":
+				dryRun = "--dry-run up --detach --no-build --pull never --no-recreate"
+			case "rollback":
+				dryRun = "--dry-run up --detach --no-build --pull never --force-recreate"
 			}
 			if !slices.Equal(calls, []string{"engine", "config --format json", dryRun, "engine", "config --format json"}) {
 				t.Fatalf("unexpected commands: %v", calls)

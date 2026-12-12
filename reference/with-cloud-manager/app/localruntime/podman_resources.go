@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -49,7 +50,10 @@ type podmanResourceState struct {
 
 func openPodmanResources(path string) (podmanResources, error) {
 	var p PodmanResourceProfile
-	if delivery.DecodeFile(path, &p) != nil || !p.valid() {
+	if err := delivery.DecodeFile(path, &p); err != nil {
+		return podmanResources{}, errors.Join(ErrInvalid, err)
+	}
+	if !p.valid() {
 		return podmanResources{}, ErrInvalid
 	}
 	client, close, err := localDockerClient(p.Socket)
@@ -126,9 +130,15 @@ func (p podmanResources) target(kind, resource string) podmanResourceTarget {
 	return t
 }
 
-func (p podmanResources) checkEngine(ctx context.Context) bool {
+func (p podmanResources) verifyEngine(ctx context.Context) error {
 	identity, err := runtimeIdentity(ctx, p.client, "podman")
-	return err == nil && identity == p.EngineID
+	if err != nil {
+		return err
+	}
+	if identity != p.EngineID {
+		return ErrConflict
+	}
+	return nil
 }
 
 func (p podmanResources) plan(action string, target podmanResourceTarget, identity string) (OperationPlan, error) {
@@ -157,12 +167,21 @@ func PlanPodmanResource(ctx context.Context, profile, action, resource string) (
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	target := p.target(kind, resource)
-	if target.name == "" || !p.checkEngine(ctx) {
+	if target.name == "" {
 		return OperationPlan{}, ErrConflict
 	}
+	if err := p.verifyEngine(ctx); err != nil {
+		return OperationPlan{}, errors.Join(ErrConflict, err)
+	}
 	state, err := p.observe(ctx, target)
-	if err != nil || creating == (state.identity != "") || state.attached || !p.checkEngine(ctx) {
+	if err != nil {
+		return OperationPlan{}, errors.Join(ErrConflict, err)
+	}
+	if creating == (state.identity != "") || state.attached {
 		return OperationPlan{}, ErrConflict
+	}
+	if err := p.verifyEngine(ctx); err != nil {
+		return OperationPlan{}, errors.Join(ErrConflict, err)
 	}
 	return p.plan(action, target, state.identity)
 }
@@ -177,7 +196,7 @@ func InspectPodmanResources(ctx context.Context, profile string) ([]Resource, er
 	defer cancel()
 	engine := Resource{ID: "podman-engine:" + p.Name, Kind: "podman-engine", Name: p.Name, State: "running", Runtime: "podman"}
 	items := []Resource{engine}
-	if !p.checkEngine(ctx) {
+	if err := p.verifyEngine(ctx); err != nil {
 		items[0].State = "degraded"
 		return items, nil
 	}
@@ -192,7 +211,7 @@ func InspectPodmanResources(ctx context.Context, profile string) ([]Resource, er
 		targets = append(targets, p.target("volume", logical))
 	}
 	for _, target := range targets {
-		state, err := p.observe(ctx, target)
+		state, err := p.readResource(ctx, target)
 		kind := "podman-" + target.kind
 		if err == nil && state.identity != "" {
 			items = append(items, Resource{ID: kind + ":" + p.Name + ":" + target.logical, Parent: engine.ID,
@@ -201,7 +220,7 @@ func InspectPodmanResources(ctx context.Context, profile string) ([]Resource, er
 			items[0].State = "degraded"
 		}
 	}
-	if !p.checkEngine(ctx) {
+	if err := p.verifyEngine(ctx); err != nil {
 		items[0].State = "degraded"
 		return items[:1], nil
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -44,7 +45,10 @@ func collectDocker(ctx context.Context, config dockerSource) ([]Resource, error)
 
 func localDockerClient(socket string) (*http.Client, func(), error) {
 	info, err := os.Stat(socket)
-	if err != nil || info.Mode()&os.ModeSocket == 0 {
+	if err != nil {
+		return nil, nil, errors.Join(errObservation, err)
+	}
+	if info.Mode()&os.ModeSocket == 0 {
 		return nil, nil, errObservation
 	}
 	transport := &http.Transport{MaxConnsPerHost: 4, DisableCompression: true,
@@ -104,7 +108,7 @@ func readDocker(ctx context.Context, client *http.Client, base string, cfg docke
 	return items, nil
 }
 
-func dockerGet(ctx context.Context, client *http.Client, base, path, query string, out any) error {
+func dockerGet(ctx context.Context, client *http.Client, base, path, query string, out any) (retErr error) {
 	const maxBody = 2 << 20
 	target := base + path
 	if query != "" {
@@ -112,23 +116,33 @@ func dockerGet(ctx context.Context, client *http.Client, base, path, query strin
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return errObservation
+		return errors.Join(errObservation, err)
 	}
 	req.Header.Set("Accept", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
-		return errObservation
+		return errors.Join(errObservation, err)
 	}
-	defer func() { _ = res.Body.Close() }()
+	defer func() {
+		if err := res.Body.Close(); err != nil {
+			retErr = errors.Join(retErr, errObservation, err)
+		}
+	}()
 	if res.StatusCode == http.StatusNotFound {
 		return errDockerAbsent
 	}
 	if res.StatusCode != http.StatusOK {
-		return errObservation
+		return fmt.Errorf("%w: engine returned HTTP %d", errObservation, res.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
-	if err != nil || len(data) > maxBody || json.Unmarshal(data, out) != nil {
+	if err != nil {
+		return errors.Join(errObservation, err)
+	}
+	if len(data) > maxBody {
 		return errObservation
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return errors.Join(errObservation, err)
 	}
 	return nil
 }

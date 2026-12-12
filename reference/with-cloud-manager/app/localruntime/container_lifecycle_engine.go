@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -216,11 +215,4 @@ func (p containerLifecycle) createRequest(ctx context.Context, operation, networ
 		req.Header.Set("Content-Type", "application/json")
 	}
 	return req, err
-}
-
-func dispatchContainerLifecycleRequest(client *http.Client, req *http.Request) {
-	if response, err := client.Do(req); err == nil {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
-		_ = response.Body.Close()
-	}
 }

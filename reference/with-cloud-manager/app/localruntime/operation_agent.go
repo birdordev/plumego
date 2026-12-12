@@ -100,7 +100,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	var keeper *delivery.KeeperEvidence
 	var clickHouseRestore *delivery.ClickHouseRestoreEvidence
 	var cacheAOFRestore *delivery.CacheAOFRestoreEvidence
-	var restoreErr error
+	var executionErr error
 	switch op.Plan.Kind {
 	case workspaceEditKind:
 		state, dispatched = a.applyWorkspaceEdit(workCtx, token, *op, execute, input, authorize)
@@ -109,9 +109,15 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case SiteRecoveryDrillKind:
 		state, dispatched, recovery = siteRecoveryDrillOperation(workCtx, a.config, *op, execute, authorize)
 	case cacheAOFRestoreKind:
-		state, dispatched, cacheAOFRestore, restoreErr = cacheAOFOperation(workCtx, a.config, *op, execute, authorize)
+		state, dispatched, cacheAOFRestore, executionErr = cacheAOFOperation(workCtx, a.config, *op, execute, authorize)
 	case chRestoreKind:
-		state, dispatched, clickHouseRestore, restoreErr = clickHouseRestoreOperation(workCtx, a.config, *op, execute, authorize)
+		state, dispatched, clickHouseRestore, executionErr = clickHouseRestoreOperation(workCtx, a.config, *op, execute, authorize)
+	case podmanResourceKind:
+		state, dispatched, executionErr = runPodmanResourceOperation(workCtx, a.config, *op, execute, authorize)
+	case "compose":
+		state, dispatched, executionErr = composeOperation(workCtx, a.config, *op, execute, authorize)
+	case "site-gateway":
+		state, dispatched, executionErr = gatewayOperation(workCtx, a.config, *op, execute, authorize)
 	case keeperApprovalKind:
 		state, dispatched, keeper = keeperApprovalOperation(workCtx, a.config, *op, execute, authorize)
 	case mysqlPITRKind:
@@ -123,14 +129,16 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case projectRuntimeInstallKind:
 		state, dispatched, runtimeEvidence = projectRuntimeInstallOperation(workCtx, a.config, *op, execute, authorize)
 	case containerLifecycleKind:
-		state, dispatched, containerEvidence = containerLifecycleOperation(workCtx, a.config, *op, execute, authorize)
+		state, dispatched, containerEvidence, executionErr = containerLifecycleOperation(workCtx, a.config, *op, execute, authorize)
+	case "site-container":
+		state, dispatched, executionErr = dispatchNativeContainer(workCtx, a.config, *op, execute, authorize)
 	default:
 		state, dispatched = runLocalOperation(workCtx, a.config, *op, execute, authorize)
 	}
 	cancel()
 	var logErr error
-	if restoreErr != nil {
-		logErr = reportFailure(op.ID, op.Plan.Kind, restoreFailurePhases(restoreErr))
+	if executionErr != nil {
+		logErr = reportFailure(op.ID, op.Plan.Kind, operationFailurePhases(executionErr))
 	}
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
 		Runtime: runtimeEvidence, Container: containerEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper, ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore}
@@ -162,8 +170,6 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 
 func runLocalOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool) {
 	switch op.Plan.Kind {
-	case podmanResourceKind:
-		return runPodmanResourceOperation(ctx, config, op, execute, beforeWrite)
 	case workspaceArchiveKind:
 		return workspaceArchiveOperation(ctx, config, op, execute, beforeWrite)
 	case workspaceCopyKind, workspaceMoveKind:
@@ -172,12 +178,8 @@ func runLocalOperation(ctx context.Context, config collectorConfig, op Operation
 		return workspaceRecycleOperation(ctx, config, op, execute, beforeWrite)
 	case composeVolumeKind:
 		return removeComposeVolumeOperation(ctx, config, op, execute, beforeWrite)
-	case "compose":
-		return composeOperation(ctx, config, op, execute, beforeWrite)
 	case "site-content":
 		return siteFileOperation(ctx, config, op, execute, beforeWrite)
-	case "site-container":
-		return dispatchNativeContainer(ctx, config, op, execute, beforeWrite)
 	case "site-systemd":
 		return siteServiceOperation(ctx, config, op, execute, beforeWrite)
 	case projectReleaseKind:
@@ -186,8 +188,6 @@ func runLocalOperation(ctx context.Context, config collectorConfig, op Operation
 		return managedFirewallOperation(ctx, config, op, execute, beforeWrite)
 	case "site-postgres-restore", "site-mysql-restore", "site-postgres-stream-restore":
 		return databaseOperation(ctx, config, op, execute, beforeWrite)
-	case "site-gateway":
-		return gatewayOperation(ctx, config, op, execute, beforeWrite)
 	case "kubernetes-install":
 		return kubernetesInstallOperation(ctx, config, op, execute, beforeWrite)
 	case "kubernetes-release":

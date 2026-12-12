@@ -3,6 +3,8 @@ package localruntime
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -23,7 +25,11 @@ func TestFrozenComposeModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cleanup()
+	defer func() {
+		if err := cleanup(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if err := labelCompose(profile.File, "release", "op"); err != nil {
 		t.Fatal(err)
 	}
@@ -31,8 +37,69 @@ func TestFrozenComposeModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), `"DOLLAR":"$$VALUE"`) || !strings.Contains(string(raw), composeOperationLabel) {
+	if !strings.Contains(string(raw), `"DOLLAR":"$VALUE"`) || !strings.Contains(string(raw), composeOperationLabel) {
 		t.Fatalf("staged model lost an escaped value or operation identity: %s", raw)
+	}
+}
+
+func TestFrozenComposeRequiresMatchingRoundTrip(t *testing.T) {
+	config := []byte(`{"services":{"web":{"image":"example/web@sha256:` + strings.Repeat("a", 64) +
+		`","environment":{"DOLLAR":"$VALUE"}}}}`)
+	frozen, cleanup, err := freezeCompose(ComposeProfile{}, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := cleanup(); err != nil {
+			t.Error(err)
+		}
+	}()
+	var runs int
+	if err := verifyFrozenCompose(t.Context(), frozen.File, config, digest(config), func(_ context.Context, _ ...string) ([]byte, error) {
+		runs++
+		reloaded, err := os.ReadFile(frozen.File)
+		if err != nil {
+			return nil, err
+		}
+		if strings.Contains(string(reloaded), `"DOLLAR":"$$VALUE"`) {
+			return config, nil
+		}
+		return []byte(`{"interpolated":true}`), nil
+	}); err != nil || runs != 2 {
+		t.Fatalf("older Compose interpolation was not reconciled: runs=%d err=%v", runs, err)
+	}
+}
+
+func TestComposeReadbackUsesStructuredHealth(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	const labels = `{"com.docker.compose.project":"site","com.docker.compose.service":"web",` +
+		`"dev.plumego.cloud-manager.compose-version":"pinned","dev.plumego.cloud-manager.compose-operation":"release"}`
+	for _, health := range []string{"unhealthy", "starting", "healthy"} {
+		t.Run(health, func(t *testing.T) {
+			client := &http.Client{Transport: leaseTestTransport(func(req *http.Request) (*http.Response, error) {
+				var body string
+				switch req.URL.Path {
+				case "/containers/json":
+					filter := req.URL.Query().Get("filters")
+					if !strings.Contains(filter, "com.docker.compose.project=site") {
+						t.Errorf("incorrect project filter: %q", filter)
+					}
+					body = `[{"Id":"` + id + `","State":"running","Status":"Up 2 minutes","Labels":` + labels + `}]`
+				case "/containers/" + id + "/json":
+					body = `{"Id":"` + id + `","State":{"Running":true,"Health":{"Status":"` + health +
+						`"}},"Config":{"Labels":` + labels + `,"Healthcheck":{"Test":["CMD","true"]}}}`
+				default:
+					t.Errorf("unexpected engine request: %s", req.URL.Path)
+					return nil, errObservation
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			plan := ComposePlan{Project: "site", ConfigSHA256: "pinned", Services: []string{"web"}}
+			state, err := observeCompose(t.Context(), client, plan, "release")
+			if err != nil || (state == "running") != (health == "healthy") {
+				t.Fatalf("health=%s state=%q err=%v", health, state, err)
+			}
+		})
 	}
 }
 
@@ -87,7 +154,11 @@ func TestLiveManagedCompose(t *testing.T) {
 	authorize := func(context.Context) error { return nil }
 	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
-	steps := []struct{ action, profile string }{{"start", path}, {"recreate", path}, {"rollback", path}, {"stop", path}}
+	type step struct {
+		action, profile string
+		unhealthy       bool
+	}
+	steps := []step{{action: "start", profile: path}, {action: "recreate", profile: path}}
 	if upgrade := os.Getenv("CMP_TEST_MANAGED_COMPOSE_UPGRADE"); upgrade != "" {
 		config.ComposeProfiles = append(config.ComposeProfiles, upgrade)
 		steps[1].profile = upgrade
@@ -95,6 +166,12 @@ func TestLiveManagedCompose(t *testing.T) {
 	if os.Getenv("CMP_TEST_MANAGED_COMPOSE_INSTALL") == "1" {
 		steps[0].action = "install"
 	}
+	if unhealthy := os.Getenv("CMP_TEST_MANAGED_COMPOSE_BAD_UPGRADE"); unhealthy != "" {
+		config.ComposeProfiles = append(config.ComposeProfiles, unhealthy)
+		steps = append(steps, step{action: "recreate", profile: unhealthy, unhealthy: true})
+	}
+	steps = append(steps, step{action: "rollback", profile: path}, step{action: "stop", profile: path})
+	endpoint := os.Getenv("CMP_TEST_MANAGED_COMPOSE_URL")
 	var original, updated ComposePlan
 	for _, step := range steps {
 		action := step.action
@@ -119,39 +196,73 @@ func TestLiveManagedCompose(t *testing.T) {
 				t.Fatal("rollback did not restore the original Compose version")
 			}
 		}
-		op := Operation{OperationInput: OperationInput{ID: action, Plan: OperationPlan{
+		id := action
+		if step.unhealthy {
+			id += "-unhealthy"
+		}
+		op := Operation{OperationInput: OperationInput{ID: id, Plan: OperationPlan{
 			Kind: "compose", Target: target, Version: preview.Version, Action: action, SHA256: preview.PlanSHA256, ArtifactSHA256: preview.ArtifactDigest(),
 		}}}
 		if action == "recreate" || action == "rollback" {
-			state, dispatched := composeOperation(ctx, config, op, false, nil)
-			if dispatched || op.Plan.matchesState(state) {
-				t.Fatalf("%s incorrectly reconciled using previous invocation", action)
+			state, dispatched, err := composeOperation(ctx, config, op, false, nil)
+			if err != nil || dispatched || op.Plan.matchesState(state) {
+				t.Fatalf("%s incorrectly reconciled using previous invocation: %q %t %v", action, state, dispatched, err)
 			}
 		}
 		if action == "install" {
-			state, dispatched := composeOperation(ctx, config, op, false, nil)
-			if dispatched || op.Plan.matchesState(state) {
-				t.Fatal("empty runtime was reported as installed")
+			state, dispatched, err := composeOperation(ctx, config, op, false, nil)
+			if err != nil || dispatched || op.Plan.matchesState(state) {
+				t.Fatalf("empty runtime observation: %q %t %v", state, dispatched, err)
 			}
 		}
 		if profile.Runtime == "podman" {
-			if state, dispatched := composeOperation(ctx, config, op, true, nil); dispatched || state != "" {
-				t.Fatal("Podman accepted execution without write authorization")
+			if state, dispatched, err := composeOperation(ctx, config, op, true, nil); dispatched || state != "" || err == nil || operationFailurePhases(err) != "authorization" {
+				t.Fatalf("Podman operation without write authorization: %q %t %v", state, dispatched, err)
 			}
 		}
-		state, dispatched := composeOperation(ctx, config, op, true, authorize)
-		if !dispatched || !op.Plan.matchesState(state) {
-			t.Fatalf("%s returned dispatched=%t state=%s", action, dispatched, state)
+		state, dispatched, err := composeOperation(ctx, config, op, true, authorize)
+		if step.unhealthy {
+			if !dispatched || op.Plan.matchesState(state) || err == nil || !strings.Contains(operationFailurePhases(err), "engine_write") {
+				t.Fatalf("unhealthy release: state=%q dispatched=%t error=%v", state, dispatched, err)
+			}
+			continue
+		}
+		if err != nil || !dispatched || !op.Plan.matchesState(state) {
+			t.Fatalf("%s returned dispatched=%t state=%s err=%v", action, dispatched, state, err)
 		}
 		if action == "install" {
-			_, dispatched := composeOperation(ctx, config, op, true, authorize)
-			if dispatched {
+			_, dispatched, err := composeOperation(ctx, config, op, true, authorize)
+			if dispatched || err == nil {
 				t.Fatal("second install ran on occupied project")
 			}
 		}
-		state, dispatched = composeOperation(ctx, config, op, false, nil)
-		if dispatched || !op.Plan.matchesState(state) {
-			t.Fatalf("%s receipt did not reconcile through observation: %t %s", action, dispatched, state)
+		state, dispatched, err = composeOperation(ctx, config, op, false, nil)
+		if err != nil || dispatched || !op.Plan.matchesState(state) {
+			t.Fatalf("%s receipt did not reconcile through observation: %t %s %v", action, dispatched, state, err)
 		}
+		if endpoint != "" && action != "stop" {
+			checkLiveComposeVersion(t, ctx, endpoint, preview.Version)
+		}
+	}
+}
+
+func checkLiveComposeVersion(t *testing.T, ctx context.Context, endpoint, expected string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := response.Body.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	body, err := io.ReadAll(io.LimitReader(response.Body, 4096))
+	if err != nil || response.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != expected {
+		t.Fatalf("Compose health response for %s: %d %q %v", expected, response.StatusCode, body, err)
 	}
 }

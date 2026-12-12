@@ -52,7 +52,7 @@ func testLiveCacheAOFRestore(t *testing.T, profile string) {
 				t.Error("corrupt later shard reached the authorization before a write")
 				return nil
 			})
-			if state != "" || sent || receipt != nil || err == nil || restoreFailurePhases(err) != "artifact" {
+			if state != "" || sent || receipt != nil || err == nil || operationFailurePhases(err) != "artifact" {
 				t.Fatalf("corrupt later shard: %q %t %+v %v", state, sent, receipt, err)
 			}
 		})

@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
-	"strings"
 	"time"
 
 	"with-cloud-manager/app/delivery"
@@ -82,27 +80,4 @@ func clickHouseRestoreOperation(ctx context.Context, cfg collectorConfig, op Ope
 		failures = delivery.ErrClickHouseRestoreProfileMismatch
 	}
 	return "", false, nil, failures
-}
-
-func restoreFailurePhases(err error) string {
-	var phases []string
-	stack := []error{err}
-	for len(stack) > 0 {
-		current := stack[0]
-		stack = stack[1:]
-		if joined, ok := current.(interface{ Unwrap() []error }); ok {
-			stack = append(stack, joined.Unwrap()...)
-			continue
-		}
-		name := "preflight"
-		var failure *delivery.RestorePhaseError
-		if errors.As(current, &failure) {
-			name = failure.Phase
-		}
-		if !slices.Contains(phases, name) {
-			phases = append(phases, name)
-		}
-	}
-	slices.Sort(phases)
-	return strings.Join(phases, ",")
 }

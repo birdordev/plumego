@@ -3,8 +3,10 @@
 package apitest
 
 import (
+	"errors"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -114,11 +116,42 @@ func TestAcceptancePodmanResources(t *testing.T) {
 			if err != nil || len(items) != 4 || items[0].State != "running" {
 				t.Fatalf("managed image, network and volume were not visible together: %+v %v", items, err)
 			}
+			if binary := os.Getenv("CLOUD_MANAGER_TEST_PODMAN_BINARY"); binary != "" {
+				checkPodmanResourceReferences(t, binary, profile, p)
+			}
 		}
 
 	}
 	items, err := localruntime.InspectPodmanResources(t.Context(), profile)
 	if err != nil || len(items) != 1 || items[0].State != "running" {
 		t.Fatalf("completed retirements still appear in Podman inventory: %+v %v", items, err)
+	}
+}
+
+func checkPodmanResourceReferences(t *testing.T, binary, profile string, p localruntime.PodmanResourceProfile) {
+	t.Helper()
+	args := []string{"--remote", "--url", "unix://" + p.Socket}
+	name := p.Volumes["data"]
+	create := []string{"container", "create", "--name", name, "--network", p.Networks["private"].Name,
+		"--volume", name + ":/site-data", "--pull=never", p.Images["hello"], "true"}
+	output, err := exec.CommandContext(t.Context(), binary, append(args, create...)...).Output()
+	if err != nil {
+		t.Fatalf("create container referencing managed resources: %v", err)
+	}
+	id := strings.TrimSpace(string(output))
+	if len(id) != 64 {
+		t.Fatal("Podman did not return the created container ID")
+	}
+	defer func() {
+		if err := exec.CommandContext(t.Context(), binary, append(args, "container", "rm", id)...).Run(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for _, resource := range []struct{ action, name string }{
+		{"remove-image", "hello"}, {"remove-network", "private"}, {"remove-volume", "data"},
+	} {
+		if _, err := localruntime.PlanPodmanResource(t.Context(), profile, resource.action, resource.name); !errors.Is(err, localruntime.ErrConflict) {
+			t.Fatalf("%s accepted an attached resource: %v", resource.action, err)
+		}
 	}
 }

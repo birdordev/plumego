@@ -26,14 +26,14 @@ func TestLiveContainerLifecycle(t *testing.T) {
 		t.Fatalf("create plan: %v", err)
 	}
 	op := Operation{OperationInput: OperationInput{ID: "create-first", Plan: plan}, WriteAuthorizedAt: &now}
-	if state, wrote, evidence := containerLifecycleOperation(ctx, cfg, op, true, deny); wrote || state != "" || evidence != nil {
+	if state, wrote, evidence, err := containerLifecycleOperation(ctx, cfg, op, true, deny); wrote || state != "" || evidence != nil || err == nil || operationFailurePhases(err) != "authorization" {
 		t.Fatal("a denied create wrote to the engine")
 	}
-	state, wrote, evidence := containerLifecycleOperation(ctx, cfg, op, true, gate)
-	if !wrote || state != "created" || evidence == nil || !validSHA(evidence.ContainerID) {
-		t.Fatalf("create got state %q, write=%t, evidence=%+v", state, wrote, evidence)
+	state, wrote, evidence, err := containerLifecycleOperation(ctx, cfg, op, true, gate)
+	if !wrote || state != "created" || evidence == nil || !validSHA(evidence.ContainerID) || err != nil {
+		t.Fatalf("create got state %q, write=%t, evidence=%+v, err=%v", state, wrote, evidence, err)
 	}
-	if state, wrote, got := containerLifecycleOperation(ctx, cfg, op, false, nil); wrote || state != "created" || got == nil || *got != *evidence {
+	if state, wrote, got, err := containerLifecycleOperation(ctx, cfg, op, false, nil); wrote || state != "created" || got == nil || *got != *evidence || err != nil {
 		t.Fatal("readback could not attribute a created container to the original operation")
 	}
 	info, err := InspectContainerLifecycle(ctx, profile)
@@ -58,24 +58,24 @@ func TestLiveContainerLifecycle(t *testing.T) {
 		t.Fatalf("retire plan: %v", err)
 	}
 	retirement := Operation{OperationInput: OperationInput{ID: "retire-first", Plan: retire}, WriteAuthorizedAt: &now}
-	if state, wrote, evidence := containerLifecycleOperation(ctx, cfg, retirement, true, deny); wrote || state != "" || evidence != nil {
+	if state, wrote, evidence, err := containerLifecycleOperation(ctx, cfg, retirement, true, deny); wrote || state != "" || evidence != nil || err == nil || operationFailurePhases(err) != "authorization" {
 		t.Fatal("a denied retirement wrote to the engine")
 	}
-	if state, wrote, got := containerLifecycleOperation(ctx, cfg, retirement, true, gate); !wrote || state != "retired" || got == nil || *got != *evidence {
+	if state, wrote, got, err := containerLifecycleOperation(ctx, cfg, retirement, true, gate); !wrote || state != "retired" || got == nil || *got != *evidence || err != nil {
 		t.Fatalf("retirement got %q, write=%t, evidence=%+v", state, wrote, got)
 	}
-	if state, wrote, got := containerLifecycleOperation(ctx, cfg, retirement, false, nil); wrote || state != "retired" || got == nil || *got != *evidence {
+	if state, wrote, got, err := containerLifecycleOperation(ctx, cfg, retirement, false, nil); wrote || state != "retired" || got == nil || *got != *evidence || err != nil {
 		t.Fatal("retirement could not be reconciled by exact ID")
 	}
 
 	replacement := Operation{OperationInput: OperationInput{ID: "create-replacement", Plan: plan}, WriteAuthorizedAt: &now}
-	if state, wrote, got := containerLifecycleOperation(ctx, cfg, replacement, true, gate); !wrote || state != "created" || got == nil || *got == *evidence {
+	if state, wrote, got, err := containerLifecycleOperation(ctx, cfg, replacement, true, gate); !wrote || state != "created" || got == nil || *got == *evidence || err != nil {
 		t.Fatalf("replacement got %q, write=%t, evidence=%+v", state, wrote, got)
 	}
-	if state, wrote, _ := containerLifecycleOperation(ctx, cfg, retirement, false, nil); wrote || state != "" {
+	if state, wrote, evidence, err := containerLifecycleOperation(ctx, cfg, retirement, false, nil); wrote || state != "" || evidence != nil || err != nil {
 		t.Fatal("same-name replacement was mistaken for an empty slot")
 	}
-	if state, wrote, _ := containerLifecycleOperation(ctx, cfg, retirement, true, gate); wrote || state != "" {
+	if state, wrote, evidence, err := containerLifecycleOperation(ctx, cfg, retirement, true, gate); wrote || state != "" || evidence != nil || err == nil {
 		t.Fatal("old retirement could delete a replacement")
 	}
 	latest, err := PlanContainerLifecycle(ctx, profile, "retire")
@@ -83,7 +83,7 @@ func TestLiveContainerLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	replacementRetire := Operation{OperationInput: OperationInput{ID: "retire-replacement", Plan: latest}, WriteAuthorizedAt: &now}
-	if state, wrote, _ := containerLifecycleOperation(ctx, cfg, replacementRetire, true, gate); !wrote || state != "retired" {
+	if state, wrote, evidence, err := containerLifecycleOperation(ctx, cfg, replacementRetire, true, gate); !wrote || state != "retired" || evidence == nil || err != nil {
 		t.Fatalf("replacement retirement got %q, write=%t", state, wrote)
 	}
 	if info, err := InspectContainerLifecycle(ctx, profile); err != nil || info.State != "absent" {
@@ -97,8 +97,8 @@ func liveLifecycleControl(t *testing.T, ctx context.Context, profile, action, wa
 	if err != nil {
 		t.Fatalf("plan %s: %v", action, err)
 	}
-	state, wrote := nativeContainerOperation(ctx, profile, plan, true, func(context.Context) error { return nil })
-	if !wrote || state != want {
-		t.Fatalf("control %s got %q, write=%t", action, state, wrote)
+	state, wrote, err := nativeContainerOperation(ctx, profile, plan, true, func(context.Context) error { return nil })
+	if !wrote || state != want || err != nil {
+		t.Fatalf("control %s got %q, write=%t, err=%v", action, state, wrote, err)
 	}
 }

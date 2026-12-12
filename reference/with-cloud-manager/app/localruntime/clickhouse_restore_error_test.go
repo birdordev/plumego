@@ -14,11 +14,11 @@ import (
 	"with-cloud-manager/app/delivery"
 )
 
-func TestRestorePhaseErrorPhasesHideInternalErrors(t *testing.T) {
+func TestOperationPhaseErrorPhasesHideInternalErrors(t *testing.T) {
 	internal := errors.New("private path and command output")
-	failed := &delivery.RestorePhaseError{Phase: "upload", Err: internal}
-	cleanup := &delivery.RestorePhaseError{Phase: "native_cleanup", Err: internal}
-	if got := restoreFailurePhases(errors.Join(failed, errors.Join(failed, cleanup))); got != "native_cleanup,upload" {
+	failed := &delivery.OperationPhaseError{Phase: "upload", Err: internal}
+	cleanup := &delivery.OperationPhaseError{Phase: "native_cleanup", Err: internal}
+	if got := operationFailurePhases(errors.Join(failed, errors.Join(failed, cleanup))); got != "native_cleanup,upload" {
 		t.Fatalf("unexpected phases: %q", got)
 	}
 }

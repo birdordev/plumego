@@ -38,7 +38,9 @@ Linux 连接器可以通过 Podman 的 Docker 兼容 Unix 套接字管理 Compos
 }
 ```
 
-计划绑定引擎和解析后的配置。安装、启动、停止、重建和版本回滚须经审批执行。站点根据 Compose 项目标签、容器状态和操作标记核对结果。预先将使用摘要固定的镜像放入目标 Podman 存储。连接器应由目标套接字所属的站点账号运行。
+计划绑定引擎和解析后的配置。安装、启动、停止、重建和版本回滚须经审批执行。站点冻结配置后重新解析并比对批准的摘要，保留容器命令中的字面美元符。预演只检查拟执行的变更，因此当前版本不健康时也可以生成回滚计划。执行后根据 Compose 项目标签、操作标记和容器详情中的结构化健康状态核对结果。已声明健康检查的容器须通过检查。预先将使用摘要固定的镜像放入目标 Podman 存储。连接器应由目标套接字所属的站点账号运行。
+
+在独立 Linux 验收环境，先用 `id -u`、`podman info --format '{{.Host.Security.Rootless}}'` 和 `systemctl --user is-active podman.socket` 核对连接器账号和引擎权限。`TestLiveManagedCompose` 可使用 `CMP_TEST_MANAGED_COMPOSE_PROFILE`、`CMP_TEST_MANAGED_COMPOSE_PROJECT`、`CMP_TEST_MANAGED_COMPOSE_UPGRADE` 和 `CMP_TEST_MANAGED_COMPOSE_INSTALL=1` 验证安装、升级与回滚。设置 `CMP_TEST_MANAGED_COMPOSE_BAD_UPGRADE` 可注入健康检查失败版本，`CMP_TEST_MANAGED_COMPOSE_URL` 指定返回当前版本号的回环健康端点。执行阶段的错误和暂存清理错误会同时返回，连接器在提交回执前记录操作 ID、类型和失败阶段。 [Lima 的 Podman 环境](https://lima-vm.io/docs/examples/containers/podman/) · [Docker Compose 独立二进制](https://docs.docker.com/compose/install/standalone/)
 
 预检输出 Docker Linux 引擎及架构、当前主机的制品目录可用空间和固定失败代码。默认要求制品目录至少有 256 MiB 可用空间，可通过 `-min-free-bytes` 配置。端口同时检查 Docker 已发布端口和本机回环绑定。预检结果只反映检查时的状态，审批执行仍核对实时引擎和项目状态。
 
@@ -705,6 +707,8 @@ site-delivery podman-resource-plan -podman-resources "$profile" -action create-n
 ```
 
 动作包括 `pull-image`、`remove-image`、`create-network`、`remove-network`、`create-volume` 和 `remove-volume`。执行器核对引擎和资源当前状态，按范围打标创建本地 bridge 网络和本地卷，并在写入后读回。移除禁止强制执行，有容器引用或外部标签的镜像以及未标记的网络和卷均会被拦截。镜像由目标 Podman 发起拉取，使用站点既有的仓库认证和证书。 [Podman 服务与套接字](https://docs.podman.io/en/stable/markdown/podman-system-service.1.html)
+
+Podman HTTP 错误、拉取流错误和回包读取错误都有执行阶段记录。若回包失败但读回证实变更已完成，操作仍能提交成功回执。连接器日志省略仓库诊断原文。移除前读取包括尚未启动和已停止容器在内的引用。Linux 下可用专用套接字、可拉取的摘要镜像和测试数据库运行 `TestAcceptancePodmanResources`。同时设置 `CLOUD_MANAGER_TEST_PODMAN_BINARY` 时，用例还会核验容器引用镜像、网络或卷期间移除请求会被拦截。
 
 
 容器 profile 包含 `name`、`version`、`runtime`、`socket`、`engine_id`、完整容器 ID `container` 及不可变镜像 ID `image_id`。站点执行账号只接触登记的 Unix socket。先用 `container-engine-id` 得到该引擎的标识。Podman 标识绑定本机身份和存储根目录。将 profile 加入连接器的 `managed_containers` 后，可提交启停、重启、暂停和恢复运行计划。暂停需要容器具备实际 cgroup。执行核验容器、镜像、运行状态和批准的代次后才调用原生引擎。启停等操作目标是已经创建的容器。

@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -91,9 +92,11 @@ func NativeEngineIdentity(ctx context.Context, runtime, socket string) (string, 
 func runtimeIdentity(ctx context.Context, client *http.Client, runtime string) (string, error) {
 	var info struct{ ID, DockerRootDir, Name string }
 	var engine struct{ Components []struct{ Name string } }
-	if dockerGet(ctx, client, "http://docker", "/info", "", &info) != nil ||
-		dockerGet(ctx, client, "http://docker", "/version", "", &engine) != nil {
-		return "", errObservation
+	if err := dockerGet(ctx, client, "http://docker", "/info", "", &info); err != nil {
+		return "", err
+	}
+	if err := dockerGet(ctx, client, "http://docker", "/version", "", &engine); err != nil {
+		return "", err
 	}
 	isPodman := false
 	for _, part := range engine.Components {
@@ -107,7 +110,10 @@ func runtimeIdentity(ctx context.Context, client *http.Client, runtime string) (
 	if isPodman {
 		// Podman compatibility responses do not expose a stable Docker engine ID.
 		host, err := delivery.ServiceHostIdentity()
-		if err != nil || !cleanAbsolute(info.DockerRootDir) || !validLabel.MatchString(info.Name) {
+		if err != nil {
+			return "", errors.Join(errObservation, err)
+		}
+		if !cleanAbsolute(info.DockerRootDir) || !validLabel.MatchString(info.Name) {
 			return "", errObservation
 		}
 		return digest([]byte(strings.Join([]string{"podman", host, info.DockerRootDir, info.Name}, "\x00"))), nil
@@ -187,23 +193,23 @@ func PlanNativeContainer(ctx context.Context, path, action string) (OperationPla
 	return c.plan(action, nativeContainerRevision(state))
 }
 
-func nativeContainerOperation(ctx context.Context, path string, expected OperationPlan, execute bool, authorize func(context.Context) error) (string, bool) {
+func nativeContainerOperation(ctx context.Context, path string, expected OperationPlan, execute bool, authorize func(context.Context) error) (string, bool, error) {
 	action, ok := containerAction(expected.Action)
 	if !ok {
-		return "", false
+		return "", false, operationError("plan", ErrInvalid)
 	}
 	c, err := openNativeContainer(path)
 	if err != nil {
-		return "", false
+		return "", false, operationError("profile", err)
 	}
 	defer c.close()
 	bound, err := c.plan(expected.Action, expected.BaselineSHA256)
 	if err != nil || bound != expected {
-		return "", false
+		return "", false, operationError("plan", errors.Join(ErrConflict, err))
 	}
 	current, err := c.state(ctx)
 	if err != nil {
-		return "", false
+		return "", false, operationError("readback", err)
 	}
 	receipt := func(actual NativeContainerState) string {
 		if actual.Status != action.to || nativeContainerRevision(actual) == expected.BaselineSHA256 {
@@ -219,25 +225,33 @@ func nativeContainerOperation(ctx context.Context, path string, expected Operati
 		}
 	}
 	if !execute {
-		return receipt(current), false
+		return receipt(current), false, nil
 	}
-	if !action.canStartFrom(current.Status) || nativeContainerRevision(current) != expected.BaselineSHA256 || authorize == nil || authorize(ctx) != nil {
-		return "", false
+	if !action.canStartFrom(current.Status) || nativeContainerRevision(current) != expected.BaselineSHA256 {
+		return "", false, operationError("plan", ErrConflict)
+	}
+	if authorize == nil {
+		return "", false, operationError("authorization", ErrConflict)
+	}
+	if err := authorize(ctx); err != nil {
+		return "", false, operationError("authorization", err)
 	}
 	again, err := c.state(ctx)
 	if err != nil || current != again {
-		return "", false
+		return "", false, operationError("readback", errors.Join(ErrConflict, err))
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://docker/containers/"+c.Container+"/"+action.endpoint, nil)
 	if err != nil {
-		return "", false
+		return "", false, operationError("request", err)
 	}
-	if response, err := c.client.Do(request); err == nil {
-		_ = response.Body.Close()
-	}
+	writeErr := operationError("engine_write", executeEngineWrite(c.client, request, 4096, nil))
 	actual, err := c.state(ctx)
 	if err != nil {
-		return "", true
+		return "", true, errors.Join(writeErr, operationError("readback", err))
 	}
-	return receipt(actual), true
+	result := receipt(actual)
+	if result == "" {
+		return "", true, errors.Join(writeErr, operationError("readback", ErrConflict))
+	}
+	return result, true, writeErr
 }

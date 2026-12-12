@@ -1,8 +1,10 @@
 package localruntime
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -13,9 +15,9 @@ import (
 func composeSteps(action string) []string {
 	switch action {
 	case "start", "install":
-		return []string{"up", "--detach", "--no-build", "--pull", "never", "--no-recreate", "--wait", "--wait-timeout", "60"}
+		return []string{"up", "--detach", "--no-build", "--pull", "never", "--no-recreate"}
 	case "recreate", "rollback":
-		return []string{"up", "--detach", "--no-build", "--pull", "never", "--force-recreate", "--wait", "--wait-timeout", "60"}
+		return []string{"up", "--detach", "--no-build", "--pull", "never", "--force-recreate"}
 	case "stop":
 		return []string{"stop", "--timeout", "25"}
 	default:
@@ -23,123 +25,175 @@ func composeSteps(action string) []string {
 	}
 }
 
-func findComposeProfile(config collectorConfig, plan OperationPlan) (ComposeProfile, bool) {
+func findComposeProfile(config collectorConfig, plan OperationPlan) (ComposeProfile, error) {
 	var profile ComposeProfile
+	var loadErr error
 	found := false
 	for _, file := range config.ComposeProfiles {
 		raw, err := privateFile(file, 4096)
 		if err != nil {
-			return ComposeProfile{}, false
+			return ComposeProfile{}, err
 		}
 		candidate, err := decodeComposeProfile(raw, plan.Target)
-		if err != nil || candidate.Version != plan.Version {
+		if err != nil {
+			loadErr = errors.Join(loadErr, err)
+			continue
+		}
+		if candidate.Version != plan.Version {
 			continue
 		}
 		if found {
-			return ComposeProfile{}, false
+			return ComposeProfile{}, ErrConflict
 		}
 		profile, found = candidate, true
 	}
-	if !found || !config.allowsCompose(profile, plan) {
-		return ComposeProfile{}, false
+	if !found {
+		return ComposeProfile{}, errors.Join(ErrMissing, loadErr)
 	}
-	return profile, true
+	if !config.allowsCompose(profile, plan) {
+		return ComposeProfile{}, ErrConflict
+	}
+	return profile, nil
 }
 
-func composeOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (state string, dispatched bool) {
+func composeOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (_ string, _ bool, retErr error) {
 	plan := op.Plan
-	profile, found := findComposeProfile(config, plan)
-	if !found {
-		return "", false
+	profile, err := findComposeProfile(config, plan)
+	if err != nil {
+		return "", false, operationError("profile", err)
 	}
 	client, close, err := localDockerClient(profile.Socket)
 	if err != nil {
-		return "", false
+		return "", false, operationError("engine", err)
 	}
 	defer close()
-	checkEngine := func(ctx context.Context) bool {
-		return profile.matchesEngine(ctx, client)
-	}
-	if !checkEngine(ctx) {
-		return "", false
+	if err := profile.verifyEngine(ctx, client); err != nil {
+		return "", false, operationError("engine", err)
 	}
 	raw, err := profile.run(ctx, "config", "--format", "json")
 	if err != nil {
-		return "", false
+		return "", false, operationError("configuration", err)
 	}
 	described, err := describeComposePlan(profile, plan.Action, raw)
 	if err != nil || described.PlanSHA256 != plan.SHA256 || described.ArtifactDigest() != plan.ArtifactSHA256 {
-		return "", false
+		return "", false, operationError("plan", errors.Join(errComposePlan, err))
 	}
 	frozen, cleanup, err := freezeCompose(profile, raw)
 	if err != nil {
-		return "", false
+		return "", false, operationError("staging", err)
 	}
-	defer cleanup()
-	canonical, err := frozen.run(ctx, "config", "--format", "json")
-	if err != nil || digest(canonical) != described.ConfigSHA256 {
-		return "", false
+	defer func() { retErr = errors.Join(retErr, operationError("staging_cleanup", cleanup())) }()
+	if err := verifyFrozenCompose(ctx, frozen.File, raw, described.ConfigSHA256, frozen.run); err != nil {
+		return "", false, operationError("staging", err)
 	}
 	stamp := ""
 	if plan.Action == "install" || plan.Action == "recreate" || plan.Action == "rollback" {
 		stamp = op.ID
 	}
-	if err := labelCompose(frozen.File, described.ConfigSHA256, stamp); err != nil || !checkEngine(ctx) {
-		return "", false
+	if err := labelCompose(frozen.File, described.ConfigSHA256, stamp); err != nil {
+		return "", false, operationError("staging", err)
 	}
-
+	if err := profile.verifyEngine(ctx, client); err != nil {
+		return "", false, operationError("engine", err)
+	}
+	var writeErr error
 	if execute {
-		if plan.Action == "install" && !composeAbsent(ctx, client, plan.Target) {
-			return "", false
+		if plan.Action == "install" {
+			if err := verifyComposeProjectEmpty(ctx, client, plan.Target); err != nil {
+				return "", false, operationError("plan", err)
+			}
 		}
-		if profile.Runtime == "podman" && beforeWrite == nil || !beforeWrite.allowed(ctx) {
-			return "", false
+		if beforeWrite == nil && profile.Runtime == "podman" {
+			return "", false, operationError("authorization", ErrConflict)
 		}
-		// 进入原生操作后，进程退出和网络失败都只能通过观测确认结果。
-		dispatched = true
-		// 即使命令返回错误，目标也可能已收敛。
-		commandErr := runComposeAction(ctx, frozen, plan.Action)
-		state = observeCompose(ctx, client, described, stamp)
-		if commandErr != nil && !plan.matchesState(state) {
-			return "", true
+		if beforeWrite != nil {
+			if err := beforeWrite(ctx); err != nil {
+				return "", false, operationError("authorization", err)
+			}
 		}
-	} else {
-		state = observeCompose(ctx, client, described, stamp)
+		writeErr = operationError("engine_write", runComposeAction(ctx, frozen, plan.Action))
 	}
-	if !checkEngine(ctx) {
-		return "", dispatched
+	state, err := observeCompose(ctx, client, described, stamp)
+	if err != nil {
+		return "", execute, errors.Join(writeErr, operationError("readback", err))
 	}
-	return state, dispatched
+	if err := profile.verifyEngine(ctx, client); err != nil {
+		return "", execute, errors.Join(writeErr, operationError("engine", err))
+	}
+	if execute && !plan.matchesState(state) {
+		return "", true, errors.Join(writeErr, operationError("readback", ErrConflict))
+	}
+	return state, execute, writeErr
 }
 
 func runComposeAction(ctx context.Context, profile ComposeProfile, action string) error {
-	if _, err := profile.run(ctx, composeSteps(action)...); err != nil {
+	steps := composeSteps(action)
+	if len(steps) == 0 {
+		return errComposePlan
+	}
+	// 健康等待作用于实际启动的容器。预演中的容器尚未替换，也可能因旧实例不健康而阻止回滚。
+	if steps[0] == "up" {
+		steps = append(steps, "--wait", "--wait-timeout", "60")
+	}
+	if _, err := profile.run(ctx, steps...); err != nil {
 		return err
 	}
 	return nil
 }
 
-func freezeCompose(profile ComposeProfile, config []byte) (ComposeProfile, func(), error) {
+func freezeCompose(profile ComposeProfile, config []byte) (ComposeProfile, func() error, error) {
 	var model map[string]any
-	if json.Unmarshal(config, &model) != nil || !portableComposeModel(model) {
+	if err := json.Unmarshal(config, &model); err != nil {
+		return ComposeProfile{}, nil, errors.Join(errComposePlan, err)
+	}
+	if !portableComposeModel(model) {
 		return ComposeProfile{}, nil, errComposePlan
 	}
-	raw, err := json.Marshal(escapeCompose(model))
+	raw, err := json.Marshal(model)
 	if err != nil {
 		return ComposeProfile{}, nil, err
 	}
 	dir, err := os.MkdirTemp("", "cmp-compose-execution-")
 	if err != nil {
-		return ComposeProfile{}, nil, errComposePlan
+		return ComposeProfile{}, nil, err
 	}
-	cleanup := func() { _ = os.RemoveAll(dir) }
+	cleanup := func() error { return os.RemoveAll(dir) }
 	profile.File = filepath.Join(dir, "compose.json")
 	profile.Environment = filepath.Join(dir, "empty.env")
-	if os.WriteFile(profile.File, raw, 0600) != nil || os.WriteFile(profile.Environment, nil, 0600) != nil {
-		cleanup()
-		return ComposeProfile{}, nil, errComposePlan
+	if err := os.WriteFile(profile.File, raw, 0600); err != nil {
+		return ComposeProfile{}, nil, errors.Join(err, cleanup())
+	}
+	if err := os.WriteFile(profile.Environment, nil, 0600); err != nil {
+		return ComposeProfile{}, nil, errors.Join(err, cleanup())
 	}
 	return profile, cleanup, nil
+}
+
+func verifyFrozenCompose(ctx context.Context, path string, config []byte, fingerprint string, run composeRunner) error {
+	canonical, directErr := run(ctx, "config", "--format", "json")
+	if directErr == nil && digest(canonical) == fingerprint {
+		return nil
+	}
+	// 部分 Compose 版本输出的字面美元符已经转义。只在直接重载校验失败时试用旧版本转义方式。
+	if !bytes.Contains(config, []byte("$")) {
+		return errors.Join(errComposePlan, directErr)
+	}
+	var model map[string]any
+	if err := json.Unmarshal(config, &model); err != nil {
+		return errors.Join(errComposePlan, directErr, err)
+	}
+	encoded, err := json.Marshal(escapeCompose(model))
+	if err != nil {
+		return errors.Join(errComposePlan, directErr, err)
+	}
+	if err := os.WriteFile(path, encoded, 0600); err != nil {
+		return errors.Join(errComposePlan, directErr, err)
+	}
+	canonical, err = run(ctx, "config", "--format", "json")
+	if err != nil || digest(canonical) != fingerprint {
+		return errors.Join(errComposePlan, directErr, err)
+	}
+	return nil
 }
 
 func escapeCompose(value any) any {
@@ -257,7 +311,6 @@ func labelCompose(path, version, operation string) error {
 type composeContainer struct {
 	ID     string
 	State  string
-	Status string
 	Labels map[string]string
 }
 
@@ -272,38 +325,87 @@ func composeContainers(ctx context.Context, client *http.Client, project string)
 	return containers, err
 }
 
-func composeAbsent(ctx context.Context, client *http.Client, project string) bool {
+func verifyComposeProjectEmpty(ctx context.Context, client *http.Client, project string) error {
 	containers, err := composeContainers(ctx, client, project)
-	return err == nil && len(containers) == 0
+	if err != nil {
+		return err
+	}
+	if len(containers) != 0 {
+		return errComposePlan
+	}
+	return nil
 }
 
-func observeCompose(ctx context.Context, client *http.Client, plan ComposePlan, stamp string) string {
+func observeCompose(ctx context.Context, client *http.Client, plan ComposePlan, stamp string) (string, error) {
 	project := plan.Project
 	containers, err := composeContainers(ctx, client, project)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	allStopped, allRunning := true, true
 	seen := make(map[string]int, len(plan.Services))
+	workloads := make([]composeContainer, 0, len(plan.Services))
 	for _, container := range containers {
 		if strings.EqualFold(container.Labels["com.docker.compose.oneoff"], "true") {
 			continue
 		}
 		service := container.Labels[serviceLabel]
 		if container.Labels[projectLabel] != project || !hasName(plan.Services, service) {
-			return ""
+			return "", ErrConflict
 		}
 		seen[service]++
+		workloads = append(workloads, container)
 		allStopped = allStopped && (container.State == "exited" || container.State == "created")
 		allRunning = allRunning && seen[service] == 1 && container.State == "running" && container.Labels[composeVersionLabel] == plan.ConfigSHA256 &&
-			(stamp == "" || container.Labels[composeOperationLabel] == stamp) &&
-			!strings.Contains(container.Status, "(unhealthy)") && !strings.Contains(container.Status, "(health: starting)")
+			(stamp == "" || container.Labels[composeOperationLabel] == stamp)
 	}
 	if allStopped {
-		return "stopped"
+		return "stopped", nil
 	}
 	if allRunning && len(seen) == len(plan.Services) {
-		return "running"
+		for _, container := range workloads {
+			ready, err := inspectComposeReadiness(ctx, client, container)
+			if err != nil || !ready {
+				return "", err
+			}
+		}
+		return "running", nil
 	}
-	return ""
+	return "", nil
+}
+
+func inspectComposeReadiness(ctx context.Context, client *http.Client, container composeContainer) (bool, error) {
+	if !validSHA(container.ID) {
+		return false, ErrConflict
+	}
+	var observed struct {
+		ID    string `json:"Id"`
+		State struct {
+			Running bool
+			Health  *struct{ Status string }
+		}
+		Config struct {
+			Labels      map[string]string
+			Healthcheck *struct{ Test []string }
+		}
+	}
+	if err := dockerGet(ctx, client, "http://docker", "/containers/"+container.ID+"/json", "", &observed); err != nil {
+		return false, err
+	}
+	if observed.ID != container.ID {
+		return false, ErrConflict
+	}
+	for _, label := range []string{projectLabel, serviceLabel, composeVersionLabel, composeOperationLabel} {
+		if observed.Config.Labels[label] != container.Labels[label] {
+			return false, ErrConflict
+		}
+	}
+	if !observed.State.Running {
+		return false, nil
+	}
+	configured := observed.Config.Healthcheck != nil && len(observed.Config.Healthcheck.Test) > 0 && observed.Config.Healthcheck.Test[0] != "NONE"
+	if health := observed.State.Health; health != nil && health.Status != "" && health.Status != "none" {
+		return health.Status == "healthy", nil
+	}
+	return !configured, nil
 }

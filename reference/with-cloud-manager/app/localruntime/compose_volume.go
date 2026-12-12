@@ -98,8 +98,7 @@ func volumeHasNoReferences(ctx context.Context, client *http.Client, name string
 }
 
 func checkComposeEngine(ctx context.Context, client *http.Client, engineID string) bool {
-	var engine struct{ ID string }
-	return dockerGet(ctx, client, "http://docker", "/info", "", &engine) == nil && engine.ID == engineID
+	return (ComposeProfile{EngineID: engineID}).matchesEngine(ctx, client)
 }
 
 func previewComposeVolume(ctx context.Context, client *http.Client, profile ComposeProfile, logical string) (OperationPlan, error) {
@@ -117,8 +116,8 @@ func previewComposeVolume(ctx context.Context, client *http.Client, profile Comp
 
 func removeComposeVolumeOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool) {
 	plan := op.Plan
-	profile, ok := findComposeProfile(cfg, plan)
-	if !ok {
+	profile, err := findComposeProfile(cfg, plan)
+	if err != nil {
 		return "", false
 	}
 	client, close, err := localDockerClient(profile.Socket)

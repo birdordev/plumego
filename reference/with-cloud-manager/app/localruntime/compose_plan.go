@@ -90,14 +90,13 @@ func RunCompose(ctx context.Context, args []string, output io.Writer) error {
 		return json.NewEncoder(output).Encode(plan)
 	}
 
-	if args[3] == "install" && !composeAbsent(ctx, client, profile.Project) {
-		return errComposePlan
+	if args[3] == "install" {
+		if err := verifyComposeProjectEmpty(ctx, client, profile.Project); err != nil {
+			return err
+		}
 	}
 	plan, err := planCompose(ctx, profile, args[3], func(ctx context.Context) error {
-		if !profile.matchesEngine(ctx, client) {
-			return errComposePlan
-		}
-		return nil
+		return profile.verifyEngine(ctx, client)
 	}, profile.run)
 	if err != nil {
 		return err
@@ -161,7 +160,10 @@ func planCompose(ctx context.Context, profile ComposeProfile, action string, che
 		return ComposePlan{}, err
 	}
 	finalConfig, err := run(ctx, "config", "--format", "json")
-	if err != nil || digest(finalConfig) != plan.ConfigSHA256 {
+	if err != nil {
+		return ComposePlan{}, err
+	}
+	if digest(finalConfig) != plan.ConfigSHA256 {
 		return ComposePlan{}, errComposePlan
 	}
 	return plan, nil
@@ -201,11 +203,28 @@ func (plan ComposePlan) ArtifactDigest() string {
 }
 
 func (p ComposeProfile) matchesEngine(ctx context.Context, client *http.Client) bool {
+	return p.verifyEngine(ctx, client) == nil
+}
+
+func (p ComposeProfile) verifyEngine(ctx context.Context, client *http.Client) error {
 	if p.Runtime == "podman" {
 		observed, err := runtimeIdentity(ctx, client, p.Runtime)
-		return err == nil && observed == p.EngineID
+		if err != nil {
+			return err
+		}
+		if observed != p.EngineID {
+			return errComposePlan
+		}
+		return nil
 	}
-	return checkComposeEngine(ctx, client, p.EngineID)
+	var engine struct{ ID string }
+	if err := dockerGet(ctx, client, "http://docker", "/info", "", &engine); err != nil {
+		return err
+	}
+	if engine.ID != p.EngineID {
+		return errComposePlan
+	}
+	return nil
 }
 
 func digest(data []byte) string {
@@ -216,7 +235,7 @@ func digest(data []byte) string {
 func (profile ComposeProfile) run(ctx context.Context, command ...string) ([]byte, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil, errComposePlan
+		return nil, errors.Join(errComposePlan, err)
 	}
 	args := []string{"--project-directory", profile.Directory, "--project-name", profile.Project, "--file", profile.File,
 		"--env-file", profile.Environment, "--ansi", "never"}
@@ -227,7 +246,15 @@ func (profile ComposeProfile) run(ctx context.Context, command ...string) ([]byt
 	stdout := limitedOutput{left: 512 << 10}
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
-		return nil, errComposePlan
+		// 命令对象可能包含部署路径。保留退出状态并省略命令与进程输出。
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return nil, errors.Join(errComposePlan, &exec.ExitError{ProcessState: exit.ProcessState})
+		}
+		if ctx.Err() != nil {
+			return nil, errors.Join(errComposePlan, ctx.Err())
+		}
+		return nil, errors.Join(errComposePlan, errors.New("could not run Compose or capture bounded output"))
 	}
 	return stdout.Bytes(), nil
 }
