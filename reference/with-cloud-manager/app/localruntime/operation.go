@@ -121,6 +121,8 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 
 func (p OperationPlan) renewable() bool {
 	switch p.Kind {
+	case siteCertificateBindingKind:
+		return p.Action == "automate"
 	case nativeLNMPReleaseKind, "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind, mysqlPITRKind, keeperApprovalKind, chRestoreKind, cacheAOFRestoreKind:
 		return true
 	case workspaceUploadKind:

@@ -52,6 +52,9 @@ func (a gatewayACME) readConfig(ctx context.Context) (gatewayACMEConfig, error) 
 		decodeACMEObject(cfg.tls["certificates"], &cfg.loaders) != nil {
 		return cfg, errGatewayACME
 	}
+	if a.profile.Challenge == acmeDNS01 && !a.checkDNSProvider(cfg.tls["dns"]) {
+		return cfg, &OperationPhaseError{Phase: "acme_dns_provider", Err: errGatewayACME}
+	}
 	if raw := cfg.automate["policies"]; raw != nil && json.Unmarshal(raw, &cfg.policies) != nil {
 		return cfg, errGatewayACME
 	}
@@ -99,6 +102,9 @@ func (a gatewayACME) validHTTP(app caddyACMEHTTP) bool {
 	auto := srv.AutoHTTPS
 	if !auto.Disabled && !auto.CertificatesDisabled && !slices.Contains(auto.Skip, a.site.domain) && !slices.Contains(auto.SkipCertificates, a.site.domain) {
 		return false
+	}
+	if a.profile.Challenge == acmeDNS01 {
+		return true
 	}
 	port := app.HTTPPort
 	if port == 0 {

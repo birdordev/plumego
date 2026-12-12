@@ -40,7 +40,8 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 		op, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations AS chosen SET
 			status='claimed',lease_hash=$4,claim_until=clock_timestamp()+interval '3 minutes',
 			run_until=clock_timestamp()+CASE WHEN chosen.plan->>'kind' IN (`+longRunningOperationKinds+`)
-				THEN interval '2 hours' WHEN chosen.plan->>'kind'='`+workspaceUploadKind+`' AND chosen.plan->'size'>to_jsonb($5::bigint)
+				THEN interval '2 hours' WHEN chosen.plan->>'kind'='`+siteCertificateBindingKind+`' AND chosen.plan->>'action'='automate'
+				THEN interval '10 minutes' WHEN chosen.plan->>'kind'='`+workspaceUploadKind+`' AND chosen.plan->'size'>to_jsonb($5::bigint)
 				THEN interval '15 minutes' ELSE interval '3 minutes' END`+operationScope+` AND operation_id=(
 			SELECT candidate.operation_id FROM cmp_local_operations AS candidate
 			WHERE (candidate.tenant_id,candidate.project_id,candidate.connector_id)=($1,$2,$3)

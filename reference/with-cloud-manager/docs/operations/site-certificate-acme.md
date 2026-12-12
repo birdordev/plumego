@@ -1,10 +1,10 @@
 # Caddy 站点的 ACME 签发与续期
 
-站点可通过审批为一个已登记的域名启用 Caddy 原生 ACME 自动签发和续期。本流程使用 HTTP-01。Caddy 在站点侧创建或复用 ACME 账号，并以现有存储保存账号和证书私钥。[Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https) · [HTTP-01 验证](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
+站点可通过审批为一个已登记的域名启用 Caddy 原生 ACME 自动签发和续期。默认使用 HTTP-01，也可为站点配置 DNS-01。Caddy 在站点侧创建或复用 ACME 账号，并以现有存储保存账号和证书私钥。[Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https)
 
 ## 准备站点
 
-将目标域名登记到站点网关 profile 并应用路由，确认应用健康检查通过。为域名配置 DNS，让 CA 从公网 80 端口访问该 Caddy 实例的 HTTP 监听器。站点内转发到其他端口时，在 Caddy 的 `apps.http.http_port` 声明实际监听端口。
+将目标域名登记到站点网关 profile 并应用路由，确认应用健康检查通过。使用 HTTP-01 时，为域名配置 DNS，让公共 CA 从公网 80 端口访问该 Caddy 实例的 HTTP 监听器。站点内转发到其他端口时，在 Caddy 的 `apps.http.http_port` 声明实际监听端口。[HTTP-01 验证](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
 
 目标 HTTPS server 需要明确启用 TLS，并在其 `automatic_https` 下通过 `skip_certificates` 为该域名预留独立的签发策略。例如为 `site.example.net` 设置 `{"skip_certificates":["site.example.net"]}`，然后使用默认 TLS 证书选择或无证书标签限制的 SNI 策略。预检要求目标尚未启用其他签发策略，也没有可用的已绑定证书。切换现有 PEM 证书站点时先按站点变更窗口处理原有绑定。
 
@@ -23,11 +23,27 @@
 
 私有 CA 可在签发 profile 的 `authority_ca` 填写 ACME HTTPS 服务的信任 CA 文件，网关 profile 的 `root_ca` 则用于验证最终签发的站点证书。两个文件留在站点，并使用 `0600` 权限。
 
+### 使用 DNS-01
+
+在支持全局 DNS 提供商的 Caddy 2.10 或更高版本中安装站点实际使用的 DNS 插件，并配置 `apps.tls.dns`。插件凭据由 Caddy 的站点配置或环境变量提供，授权范围应覆盖目标域名挑战 TXT 的写入和删除。使用公共 CA 时，确保 CA 能从公开 DNS 查询挑战记录。[Caddy 全局 DNS 提供商](https://caddyserver.com/docs/caddyfile/options#dns) · [DNS-01 验证](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge)
+
+在上述签发 profile 增加以下字段。将插件名替换成站点实际配置的模块名。
+
+```json
+{
+  "challenge": "dns-01",
+  "dns_provider": "alidns",
+  "dns_propagation_seconds": 120
+}
+```
+
+`dns_propagation_seconds` 的默认值为 120 秒，可设为 10 至 300 秒。可选的 `dns_resolvers` 最多包含 4 个 IP 地址或带端口的 IP 地址。连接器核对签发 profile 与活动 Caddy 配置的插件名，并将插件名写入审批计划。此模式直接通过 DNS 验证，无需专用 HTTP 监听器。每张计划对应一个已登记的确切站点域名。
+
 ## 提交计划和查看证据
 
 将 profile 的绝对路径加入站点连接器的 `certificate_automation_profiles`，启用 `operation_workers` 和持久化的 `operation_journal`。应用数据库迁移 `0411_local_certificate_acme_preflights`，再升级 API、控制台、站点连接器和告警控制器。
 
-项目管理员在「本地资源 → 应用交付 → 启用 ACME 签发」选择已登记站点和版本，点击「检查签发条件」。连接器只读核对网关和应用状态。预检通过后可查看域名、网关版本、签发机构来源及验证方式，再提交独立审批。配置或登记代次变化后，系统会要求重新预检。签发账号邮箱、完整 CA 目录和站点文件路径留在连接器。
+项目管理员在「本地资源 → 应用交付 → 启用 ACME 签发」选择已登记站点和版本，点击「检查签发条件」。连接器只读核对网关和应用状态。预检通过后可查看域名、网关版本、签发机构来源、验证方式和 DNS 插件（如适用），再提交独立审批。配置或登记代次变化后，系统会要求重新预检。签发账号邮箱、完整 CA 目录、DNS 凭据和站点文件路径留在站点。
 
 需要从站点发起时，也可生成计划文件并在「提交交付计划」导入。
 
@@ -40,7 +56,7 @@ site-delivery certificate-acme-plan -certificate-profile /etc/plumego/sites/acme
 
 执行器只加入目标域名的签发政策和自动化域名登记。回执包含经过 HTTPS 验证的叶证书 SHA-256 和到期时间。首次验证在执行端有时间上限；如果签发或站点检查失败且 Caddy 配置仍与本次变更一致，则恢复原配置。配置并发变更时保留当前配置供对账。连接器重试时可以只读核对已经启用的策略和站点证书。[Caddy 配置并发控制](https://caddyserver.com/docs/api#concurrent-config-changes)
 
-后续续期由 Caddy 执行。通过「站点证书」监控源检查新证书、到期告警和恢复状态，确保站点 Caddy 账号的证书存储和 HTTP-01 入口持续可用。
+签发任务支持续租，领取后总执行窗口为 10 分钟。后续续期由 Caddy 执行。通过「站点证书」监控源检查新证书、到期告警和恢复状态，确保 Caddy 账号的证书存储、所选验证入口及相关凭据持续可用。
 
 ## 隔离验收
 
@@ -55,3 +71,5 @@ CMP_TEST_DELIVERY_CADDY=/path/to/caddy \
   CMP_TEST_ACME_HTTP_PORT=5002 CMP_TEST_ACME_EXPECT_RENEWAL=1 \
   go test ./app/localruntime -run '^TestLiveSiteCertificateACME$' -timeout 4m -v
 ```
+
+验收 DNS-01 时，使 Pebble 和 Caddy 均可查询隔离权威 DNS 的测试区域。使用带测试 DNS 插件的 Caddy，把 `CMP_TEST_ACME_DNS_PROVIDER_CONFIG` 指向其全局 DNS 插件 JSON 文件，并将 `CMP_TEST_ACME_DNS_RESOLVER` 设为隔离解析器的 IP 和端口，可省略 `CMP_TEST_ACME_HTTP_PORT`。测试检查签发、续期、失败回退和挑战 TXT 清理。测试账号应仅能更新测试域名。

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -22,54 +23,58 @@ func (a agent) operationContext(ctx context.Context, op Operation, execute bool,
 	if input.Lease == "" || !op.Plan.renewable() {
 		return context.WithTimeout(ctx, min(110*time.Second, time.Until(deadline)))
 	}
-	work, stop := context.WithCancel(ctx)
+	work, stop := context.WithCancelCause(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		defer stop()
-		a.maintainOperationLease(work, op, input, deadline)
+		stop(operationError("lease_renewal", a.maintainOperationLease(work, op, input, deadline)))
 	}()
 	return work, func() {
-		stop()
+		stop(nil)
 		<-done
 	}
 }
 
-func (a agent) maintainOperationLease(ctx context.Context, op Operation, input operationLeaseInput, deadline time.Time) {
+func (a agent) maintainOperationLease(ctx context.Context, op Operation, input operationLeaseInput, deadline time.Time) error {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	<-timer.C
 	for {
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return
+			return context.DeadlineExceeded
 		}
 		interval := min(45*time.Second, remaining)
 		timer.Reset(interval)
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case <-timer.C:
 		}
 		if time.Until(deadline) < 10*time.Second {
-			return
+			return context.DeadlineExceeded
 		}
 		current, err := a.token()
 		if err != nil {
-			return
+			return err
 		}
 		call, cancel := context.WithTimeout(ctx, 8*time.Second)
 		var result bytes.Buffer
 		err = a.callOperationLease(call, current, op, input, "renew", &result)
 		cancel()
+		if err != nil {
+			return err
+		}
 		var renewed Operation
-		if err != nil || json.Unmarshal(result.Bytes(), &renewed) != nil ||
-			renewed.ID != op.ID || renewed.Status != operationClaimed || renewed.Plan != op.Plan {
-			return
+		if err := json.Unmarshal(result.Bytes(), &renewed); err != nil {
+			return err
+		}
+		if renewed.ID != op.ID || renewed.Status != operationClaimed || renewed.Plan != op.Plan {
+			return errors.New("mismatched operation lease renewal")
 		}
 		next, ok := workDeadline(renewed)
 		if !ok || next.Before(deadline) {
-			return
+			return errors.New("invalid operation lease deadline")
 		}
 		deadline = next
 	}

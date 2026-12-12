@@ -52,7 +52,8 @@ func (p OperationPlan) acmeCatalogPlan() (delivery.GatewayACMEManifest, bool) {
 
 func acmePlanTarget(p OperationPlan, m delivery.GatewayACMEManifest) delivery.GatewayACMETarget {
 	return delivery.GatewayACMETarget{Domain: m.Domain, Gateway: p.Target, GatewayVersion: m.GatewayVersion, Version: p.Version,
-		IssuerOrigin: m.IssuerOrigin, Challenge: m.Challenge, ArtifactSHA256: p.ArtifactSHA256, Generation: m.CatalogGeneration}
+		IssuerOrigin: m.IssuerOrigin, Challenge: m.Challenge, DNSProvider: m.DNSProvider,
+		ArtifactSHA256: p.ArtifactSHA256, Generation: m.CatalogGeneration}
 }
 
 func checkCertificateACMECatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, p OperationPlan, m delivery.GatewayACMEManifest) error {

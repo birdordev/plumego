@@ -1,6 +1,7 @@
 package localruntime
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -70,6 +71,9 @@ func TestAgentRestoreLeaseSurvivesInitialWindowAndStopsOnDenial(t *testing.T) {
 		synctest.Wait()
 		if work.Err() == nil || calls.Load() != 5 {
 			t.Fatalf("renewal denial did not cancel the native operation: calls=%d err=%v", calls.Load(), work.Err())
+		}
+		if phase := operationFailurePhases(context.Cause(work)); phase != "lease_renewal" {
+			t.Fatalf("renewal denial did not retain the failure phase: %q", phase)
 		}
 	})
 }

@@ -2,6 +2,7 @@ package localruntime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -22,9 +23,8 @@ func TestLiveSiteCertificateACME(t *testing.T) {
 		t.Skip("isolated Caddy and ACME directory are required")
 	}
 	authority, trust := os.Getenv("CMP_TEST_ACME_AUTHORITY_CA"), os.Getenv("CMP_TEST_ACME_SITE_CA")
-	port, err := strconv.Atoi(os.Getenv("CMP_TEST_ACME_HTTP_PORT"))
-	if err != nil || port < 1 || authority == "" || trust == "" {
-		t.Fatal("isolated ACME trust and HTTP validation listener are required")
+	if authority == "" || trust == "" {
+		t.Fatal("isolated ACME trust files are required")
 	}
 	ctx := t.Context()
 	root := t.TempDir()
@@ -51,18 +51,9 @@ func TestLiveSiteCertificateACME(t *testing.T) {
 			{Domain: domain, Bundle: bundlePath}, {Domain: blocked, Bundle: bundlePath},
 		}}
 	retirementFixtureJSON(t, gatewayPath, profile)
-	startCertificateFixtureCaddy(t, ctx, root, caddy, profile.AdminSocket, map[string]any{
-		"admin": map[string]string{"listen": "unix/" + profile.AdminSocket},
-		"apps": map[string]any{
-			"http": map[string]any{"http_port": port, "servers": map[string]any{
-				"sites": map[string]any{"listen": []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(profile.TLSPort))}, "routes": []any{},
-					"automatic_https": map[string]bool{"disable": true}, "tls_connection_policies": []any{map[string]any{}}},
-				"challenge": map[string]any{"listen": []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}, "routes": []any{},
-					"automatic_https": map[string]bool{"disable": true}},
-			}},
-			"tls": map[string]any{"automation": map[string]string{"renew_interval": "2s"}},
-		},
-	})
+	issuer := delivery.GatewayACMEProfile{Gateway: gatewayPath, Version: "v1", Directory: directory,
+		AuthorityCA: authority, Email: "fixture@example.test", AcceptTerms: true}
+	startCertificateFixtureCaddy(t, ctx, root, caddy, profile.AdminSocket, acmeFixtureConfig(t, profile, &issuer))
 	g, err := delivery.LoadGateway(gatewayPath)
 	if err != nil {
 		t.Fatal(err)
@@ -78,16 +69,26 @@ func TestLiveSiteCertificateACME(t *testing.T) {
 	profileFor := func(domain string) string {
 		t.Helper()
 		path := filepath.Join(root, domain+".json")
-		retirementFixtureJSON(t, path, delivery.GatewayACMEProfile{Gateway: gatewayPath, Domain: domain, Version: "v1",
-			Directory: directory, AuthorityCA: authority, Email: "fixture@example.test", AcceptTerms: true})
+		candidate := issuer
+		candidate.Domain = domain
+		retirementFixtureJSON(t, path, candidate)
 		return path
 	}
 	good, bad := profileFor(domain), profileFor(blocked)
+	if issuer.Challenge == "dns-01" {
+		wrong := issuer
+		wrong.Domain, wrong.DNSProvider = domain, "mismatched-provider"
+		path := filepath.Join(root, "wrong-dns.json")
+		retirementFixtureJSON(t, path, wrong)
+		if _, err := PlanSiteCertificateACME(ctx, path); err == nil {
+			t.Fatal("a mismatched DNS module was accepted for preflight")
+		}
+	}
 	cfg := collectorConfig{CertificateAutomation: []string{good, bad}}
 	plan := func(path string) Operation {
 		t.Helper()
 		target, err := delivery.DescribeGatewayACMETarget(path)
-		if err != nil || !target.Valid() {
+		if err != nil || !target.Valid() || target.DNSProvider != issuer.DNSProvider {
 			t.Fatalf("invalid ACME preflight target: %v", err)
 		}
 		work := acmeCertificatePreflightInput{ID: "00000000-0000-4000-8000-000000000047", Profile: target.ConsoleKey(), Generation: target.Generation}
@@ -129,6 +130,57 @@ func TestLiveSiteCertificateACME(t *testing.T) {
 	check(first, false, nil, "acme_managed", false, false)
 	if os.Getenv("CMP_TEST_ACME_EXPECT_RENEWAL") == "1" {
 		assertACMEFixtureRenewal(t, cfg, first, issued.LeafSHA)
+	}
+	if issuer.Challenge == "dns-01" {
+		assertACMEFixtureDNSCleanup(t, issuer.DNSResolvers[0], domain)
+	}
+}
+
+func acmeFixtureConfig(t *testing.T, profile delivery.GatewayProfile, issuer *delivery.GatewayACMEProfile) map[string]any {
+	t.Helper()
+	servers := map[string]any{"sites": map[string]any{"listen": []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(profile.TLSPort))},
+		"routes": []any{}, "automatic_https": map[string]bool{"disable": true}, "tls_connection_policies": []any{map[string]any{}}}}
+	httpApp := map[string]any{"servers": servers}
+	tlsApp := map[string]any{"automation": map[string]string{"renew_interval": "2s"}}
+	if file := os.Getenv("CMP_TEST_ACME_DNS_PROVIDER_CONFIG"); file != "" {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var provider struct {
+			Name string `json:"name"`
+		}
+		resolver := os.Getenv("CMP_TEST_ACME_DNS_RESOLVER")
+		if json.Unmarshal(raw, &provider) != nil || provider.Name == "" || resolver == "" {
+			t.Fatal("DNS validation requires an isolated provider and resolver")
+		}
+		tlsApp["dns"] = json.RawMessage(raw)
+		issuer.Challenge, issuer.DNSProvider = "dns-01", provider.Name
+		issuer.DNSResolvers = []string{resolver}
+		issuer.DNSPropagationSeconds = 10
+	} else {
+		port, err := strconv.Atoi(os.Getenv("CMP_TEST_ACME_HTTP_PORT"))
+		if err != nil || port < 1 || port > 65535 {
+			t.Fatal("isolated HTTP validation listener is required")
+		}
+		httpApp["http_port"] = port
+		servers["challenge"] = map[string]any{"listen": []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(port))},
+			"routes": []any{}, "automatic_https": map[string]bool{"disable": true}}
+	}
+	return map[string]any{"admin": map[string]string{"listen": "unix/" + profile.AdminSocket}, "apps": map[string]any{"http": httpApp, "tls": tlsApp}}
+}
+
+func assertACMEFixtureDNSCleanup(t *testing.T, address, domain string) {
+	t.Helper()
+	r := net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, address)
+	}}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	records, err := r.LookupTXT(ctx, "_acme-challenge."+domain+".")
+	var dnsErr *net.DNSError
+	if len(records) != 0 || (err != nil && (!errors.As(err, &dnsErr) || !dnsErr.IsNotFound)) {
+		t.Fatalf("unexpected DNS challenge cleanup result: %d records, %v", len(records), err)
 	}
 }
 

@@ -47,5 +47,6 @@
   "certificates.acme_select_target": "ACME site and version",
   "certificates.acme_preflight": "Check site for issuance",
   "certificates.acme_waiting": "Waiting for the site connector to check the gateway and application health.",
-  "certificates.acme_preflight_unavailable": "The connector could not verify readiness for issuance. Check the gateway and application, then retry."
+  "certificates.acme_preflight_unavailable": "The connector could not verify readiness for issuance. Check the gateway and application, then retry.",
+  "certificates.acme_dns_provider": "DNS provider module"
 }

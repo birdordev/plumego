@@ -19,6 +19,14 @@ import (
 )
 
 func TestCertificateACMEPreflightRequiresCurrentTarget(t *testing.T) {
+	for _, method := range []string{"http-01", "dns-01"} {
+		t.Run(method, func(t *testing.T) {
+			checkCertificateACMEPreflight(t, method)
+		})
+	}
+}
+
+func checkCertificateACMEPreflight(t *testing.T, method string) {
 	t.Parallel()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
@@ -55,7 +63,7 @@ func TestCertificateACMEPreflightRequiresCurrentTarget(t *testing.T) {
 	const claimURL = editConnector + "/certificate-acme-preflight-claim"
 	const preflights = editConnector + "/certificate-acme-preflights"
 	const operation = editConnector + "/operations/" + id
-	target := acmeWebFixtureTarget("a")
+	target := acmeWebFixtureTarget("a", method)
 	key := target.ConsoleKey()
 	targets := map[string]delivery.GatewayACMETarget{key: target}
 	input := map[string]string{"id": id, "profile": key, "generation": target.Generation}
@@ -83,7 +91,7 @@ func TestCertificateACMEPreflightRequiresCurrentTarget(t *testing.T) {
 	}
 	planFor := func(origin string) localruntime.OperationPlan {
 		manifest := workspaceJSON(t, delivery.GatewayACMEManifest{Domain: target.Domain, GatewayVersion: target.GatewayVersion,
-			IssuerOrigin: origin, Challenge: target.Challenge, CatalogGeneration: target.Generation})
+			IssuerOrigin: origin, Challenge: target.Challenge, DNSProvider: target.DNSProvider, CatalogGeneration: target.Generation})
 		p := localruntime.OperationPlan{Kind: "site-certificate-bind", Action: "automate", Target: target.Gateway,
 			Resource: target.Domain, Version: target.Version, ArtifactSHA256: target.ArtifactSHA256, BaselineSHA256: strings.Repeat("e", 64), Manifest: manifest}
 		p.SHA256 = delivery.GatewayACMEFingerprint(p.Target, p.Version, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest)
@@ -105,7 +113,7 @@ func TestCertificateACMEPreflightRequiresCurrentTarget(t *testing.T) {
 		t.Helper()
 		send("POST", claimURL, "agent", map[string]delivery.GatewayACMETarget{key: tgt}, 200, nil)
 	}
-	changed := acmeWebFixtureTarget("b")
+	changed := acmeWebFixtureTarget("b", method)
 	publish(changed)
 	send("POST", submitURL, "admin", submit, 409, nil)
 	publish(target)
@@ -131,6 +139,15 @@ func TestCertificateACMEPreflightRequiresCurrentTarget(t *testing.T) {
 	if authorized.WriteAuthorizedAt == nil {
 		t.Fatal("matching ACME catalog did not record the write authorization")
 	}
+	if authorized.RunUntil == nil || authorized.RunUntil.Before(time.Now().Add(9*time.Minute)) {
+		t.Fatal("ACME execution did not receive its bounded run window")
+	}
+	var renewed localruntime.Operation
+	send("POST", operation+"/renew", "agent", lease, 200, &renewed)
+	if renewed.RunUntil == nil || !renewed.RunUntil.Equal(*authorized.RunUntil) ||
+		renewed.ClaimUntil == nil || renewed.ClaimUntil.Before(time.Now().Add(2*time.Minute)) {
+		t.Fatal("ACME renewal did not extend the claim within the original run window")
+	}
 	evidence := delivery.GatewayACMEEvidence{LeafSHA: strings.Repeat("f", 64), ExpiresAt: time.Now().UTC().Add(time.Hour).Truncate(time.Second)}
 	send("PUT", operation+"/receipt", "agent", map[string]any{"sha256": plan.SHA256, "lease": work.Lease,
 		"status": "succeeded", "state": "acme_managed", "certificate_acme": evidence}, 200, &authorized)
@@ -139,9 +156,13 @@ func TestCertificateACMEPreflightRequiresCurrentTarget(t *testing.T) {
 	}
 }
 
-func acmeWebFixtureTarget(artifact string) delivery.GatewayACMETarget {
+func acmeWebFixtureTarget(artifact, method string) delivery.GatewayACMETarget {
 	artifact = strings.Repeat(artifact, 64)
 	generation := sha256.Sum256([]byte("site-acme-catalog-v1\x00" + artifact))
-	return delivery.GatewayACMETarget{Domain: "managed.example.test", Gateway: "sites", GatewayVersion: "config-a", Version: "v1",
-		IssuerOrigin: "https://authority.example.test", Challenge: "http-01", ArtifactSHA256: artifact, Generation: hex.EncodeToString(generation[:])}
+	target := delivery.GatewayACMETarget{Domain: "managed.example.test", Gateway: "sites", GatewayVersion: "config-a", Version: "v1",
+		IssuerOrigin: "https://authority.example.test", Challenge: method, ArtifactSHA256: artifact, Generation: hex.EncodeToString(generation[:])}
+	if method == "dns-01" {
+		target.DNSProvider = "rfc2136"
+	}
+	return target
 }

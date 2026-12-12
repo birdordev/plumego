@@ -4,6 +4,15 @@ import { time } from '@/shared/api/fields'
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
 const domain = z.string().regex(/^[a-z0-9.-]+$/u).max(253)
 const gatewayVersion = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/u)
+export const gatewayACMEVerification = {
+  issuer_origin: z.string().max(1024).regex(/^https:\/\/[a-zA-Z0-9.:[\]-]+$/u),
+  challenge: z.enum(['http-01', 'dns-01']),
+  dns_provider: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u).optional(),
+}
+
+export function validGatewayACMEVerification({ challenge, dns_provider }: { challenge: string; dns_provider?: string }) {
+  return (challenge === 'dns-01') === Boolean(dns_provider)
+}
 const manifest = z.strictObject({
   expires_at: time,
   domain,
@@ -16,10 +25,9 @@ const manifest = z.strictObject({
 const acmeManifest = z.strictObject({
   domain,
   gateway_version: gatewayVersion,
-  issuer_origin: z.string().max(1024).regex(/^https:\/\/[a-zA-Z0-9.:[\]-]+$/u),
-  challenge: z.literal('http-01'),
+  ...gatewayACMEVerification,
   catalog_generation: digest.optional(),
-})
+}).refine(validGatewayACMEVerification)
 
 export const gatewayACMEEvidence = z.strictObject({ expires_at: time, leaf_sha256: digest })
 

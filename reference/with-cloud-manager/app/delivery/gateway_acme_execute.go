@@ -126,7 +126,11 @@ func (a gatewayACME) verify(ctx context.Context, before gatewayACMEConfig, desir
 	if !current.installed || !bytes.Equal(current.body, desired) {
 		return "", true, nil, errors.Join(errGatewayACME, writeErr)
 	}
-	waitCtx, stopWaiting := context.WithTimeout(ctx, gatewayACMEWait)
+	wait := gatewayACMEWait
+	if a.profile.Challenge == acmeDNS01 {
+		wait = a.profile.dnsPropagation() + 90*time.Second
+	}
+	waitCtx, stopWaiting := context.WithTimeout(ctx, wait)
 	evidence := a.waitForCertificate(waitCtx)
 	stopWaiting()
 	settleCtx, stopSettling := context.WithTimeout(context.WithoutCancel(ctx), 24*time.Second)

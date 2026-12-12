@@ -145,6 +145,10 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched = runLocalOperation(workCtx, a.config, *op, execute, authorize)
 	}
 	cancel()
+	var leaseFailure *delivery.OperationPhaseError
+	if errors.As(context.Cause(workCtx), &leaseFailure) && leaseFailure.Phase == "lease_renewal" {
+		executionErr = errors.Join(executionErr, leaseFailure)
+	}
 	var logErr error
 	if executionErr != nil {
 		logErr = reportFailure(op.ID, op.Plan.Kind, operationFailurePhases(executionErr))

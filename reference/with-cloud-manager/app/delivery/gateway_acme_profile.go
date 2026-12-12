@@ -14,14 +14,23 @@ import (
 
 var errGatewayACME = errors.New("cannot verify the approved ACME configuration")
 
+const (
+	acmeHTTP01 = "http-01"
+	acmeDNS01  = "dns-01"
+)
+
 type GatewayACMEProfile struct {
-	Gateway     string `json:"gateway_profile"`
-	Domain      string `json:"domain"`
-	Version     string `json:"version"`
-	Directory   string `json:"directory"`
-	Email       string `json:"email"`
-	AcceptTerms bool   `json:"accept_terms"`
-	AuthorityCA string `json:"authority_ca,omitempty"`
+	Gateway               string   `json:"gateway_profile"`
+	Domain                string   `json:"domain"`
+	Version               string   `json:"version"`
+	Directory             string   `json:"directory"`
+	Email                 string   `json:"email"`
+	AcceptTerms           bool     `json:"accept_terms"`
+	AuthorityCA           string   `json:"authority_ca,omitempty"`
+	Challenge             string   `json:"challenge,omitempty"`
+	DNSProvider           string   `json:"dns_provider,omitempty"`
+	DNSResolvers          []string `json:"dns_resolvers,omitempty"`
+	DNSPropagationSeconds int      `json:"dns_propagation_seconds,omitempty"`
 }
 
 type GatewayACMEManifest struct {
@@ -29,6 +38,7 @@ type GatewayACMEManifest struct {
 	GatewayVersion    string `json:"gateway_version"`
 	IssuerOrigin      string `json:"issuer_origin"`
 	Challenge         string `json:"challenge"`
+	DNSProvider       string `json:"dns_provider,omitempty"`
 	CatalogGeneration string `json:"catalog_generation,omitempty"`
 }
 
@@ -64,6 +74,12 @@ type gatewayACMEChallenges struct {
 	TLSALPN struct {
 		Disabled bool `json:"disabled"`
 	} `json:"tls-alpn"`
+	HTTP *disabledACMEChallenge `json:"http,omitempty"`
+	DNS  *gatewayACMEDNS        `json:"dns,omitempty"`
+}
+
+type disabledACMEChallenge struct {
+	Disabled bool `json:"disabled"`
 }
 
 func ParseGatewayACMEManifest(raw string) (GatewayACMEManifest, error) {
@@ -82,10 +98,15 @@ func ParseGatewayACMEManifest(raw string) (GatewayACMEManifest, error) {
 func (m GatewayACMEManifest) valid() bool {
 	origin, err := acmeDirectoryURL(m.IssuerOrigin)
 	return err == nil && m.IssuerOrigin == "https://"+origin.Host && validDomain(m.Domain) &&
-		versionPattern.MatchString(m.GatewayVersion) && m.Challenge == "http-01"
+		versionPattern.MatchString(m.GatewayVersion) && validACMEChallenge(m.Challenge, m.DNSProvider)
+}
+
+func validACMEChallenge(challenge, provider string) bool {
+	return challenge == acmeHTTP01 && provider == "" || challenge == acmeDNS01 && namePattern.MatchString(provider)
 }
 
 func GatewayACMEFingerprint(gateway, version, artifact, baseline, manifest string) string {
+	// 保留既有签名域。清单中的验证方式和 DNS 模块名也参与签名。
 	return sum([]byte(strings.Join([]string{"site-acme-http-01-v1", gateway, version, artifact, baseline, manifest}, "\x00")))
 }
 
@@ -116,6 +137,12 @@ func loadGatewayACME(path string) (gatewayACME, error) {
 		!versionPattern.MatchString(p.Version) || !p.AcceptTerms {
 		return acme, errGatewayACME
 	}
+	if p.Challenge == "" {
+		p.Challenge = acmeHTTP01
+	}
+	if !validACMEChallenge(p.Challenge, p.DNSProvider) || !p.validDNSSettings() {
+		return acme, errGatewayACME
+	}
 	u, err := acmeDirectoryURL(p.Directory)
 	address, emailErr := mail.ParseAddress(p.Email)
 	if err != nil || u.Path == "" || emailErr != nil || address.Address != p.Email || len(p.Email) > 254 || strings.ContainsAny(p.Email, "{}") {
@@ -136,6 +163,11 @@ func loadGatewayACME(path string) (gatewayACME, error) {
 func newGatewayACME(p GatewayACMEProfile, g *Gateway, site gatewaySite, origin string) (gatewayACME, error) {
 	issuer := gatewayACMEIssuer{Module: "acme", Directory: p.Directory, RetryCA: p.Directory, Email: p.Email, Timeout: 45 * time.Second}
 	issuer.Challenges.TLSALPN.Disabled = true
+	if p.Challenge == acmeDNS01 {
+		issuer.Challenges.HTTP = &disabledACMEChallenge{Disabled: true}
+		issuer.Challenges.DNS = &gatewayACMEDNS{PropagationTimeout: p.dnsPropagation(), Resolvers: p.DNSResolvers}
+		issuer.Timeout = p.dnsPropagation() + time.Minute
+	}
 	var authorityHash string
 	if p.AuthorityCA != "" {
 		pem, err := readPrivate(p.AuthorityCA, gatewayCertificateLimit)
@@ -156,7 +188,12 @@ func newGatewayACME(p GatewayACMEProfile, g *Gateway, site gatewaySite, origin s
 	if err != nil {
 		return gatewayACME{}, err
 	}
-	manifest := GatewayACMEManifest{Domain: p.Domain, GatewayVersion: g.profile.Version, IssuerOrigin: origin, Challenge: "http-01"}
-	artifact := sum([]byte(strings.Join([]string{g.fingerprint("").ArtifactSHA256, sum(policy), authorityHash}, "\x00")))
+	manifest := GatewayACMEManifest{Domain: p.Domain, GatewayVersion: g.profile.Version, IssuerOrigin: origin,
+		Challenge: p.Challenge, DNSProvider: p.DNSProvider}
+	parts := []string{g.fingerprint("").ArtifactSHA256, sum(policy), authorityHash}
+	if p.Challenge == acmeDNS01 {
+		parts = append(parts, p.DNSProvider)
+	}
+	artifact := sum([]byte(strings.Join(parts, "\x00")))
 	return gatewayACME{profile: p, gateway: g, site: site, manifest: manifest, policy: policy, artifact: artifact}, nil
 }

@@ -12,6 +12,7 @@ type GatewayACMETarget struct {
 	Version        string `json:"version"`
 	IssuerOrigin   string `json:"issuer_origin"`
 	Challenge      string `json:"challenge"`
+	DNSProvider    string `json:"dns_provider,omitempty"`
 	ArtifactSHA256 string `json:"artifact_sha256"`
 	Generation     string `json:"generation"`
 }
@@ -21,7 +22,7 @@ func (t GatewayACMETarget) ConsoleKey() string {
 }
 
 func (t GatewayACMETarget) Valid() bool {
-	m := GatewayACMEManifest{Domain: t.Domain, GatewayVersion: t.GatewayVersion, IssuerOrigin: t.IssuerOrigin, Challenge: t.Challenge}
+	m := GatewayACMEManifest{Domain: t.Domain, GatewayVersion: t.GatewayVersion, IssuerOrigin: t.IssuerOrigin, Challenge: t.Challenge, DNSProvider: t.DNSProvider}
 	return m.valid() && namePattern.MatchString(t.Gateway) && versionPattern.MatchString(t.Version) &&
 		hexDigestPattern.MatchString(t.ArtifactSHA256) && t.Generation == acmeCatalogGeneration(t.ArtifactSHA256)
 }
@@ -37,6 +38,7 @@ func DescribeGatewayACMETarget(path string) (GatewayACMETarget, error) {
 	}
 	return GatewayACMETarget{Domain: a.manifest.Domain, Gateway: a.gateway.profile.Name, GatewayVersion: a.manifest.GatewayVersion,
 		Version: a.profile.Version, IssuerOrigin: a.manifest.IssuerOrigin, Challenge: a.manifest.Challenge,
+		DNSProvider:    a.manifest.DNSProvider,
 		ArtifactSHA256: a.artifact, Generation: acmeCatalogGeneration(a.artifact)}, nil
 }
 

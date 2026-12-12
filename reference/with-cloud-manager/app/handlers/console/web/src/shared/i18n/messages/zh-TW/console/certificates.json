@@ -47,5 +47,6 @@
   "certificates.acme_select_target": "ACME 站點與版本",
   "certificates.acme_preflight": "檢查簽發條件",
   "certificates.acme_waiting": "正在等候站點連接器核對閘道設定和應用程式健康狀態。",
-  "certificates.acme_preflight_unavailable": "連接器無法確認簽發條件。請檢查閘道和應用程式後重試。"
+  "certificates.acme_preflight_unavailable": "連接器無法確認簽發條件。請檢查閘道和應用程式後重試。",
+  "certificates.acme_dns_provider": "DNS 供應商外掛"
 }

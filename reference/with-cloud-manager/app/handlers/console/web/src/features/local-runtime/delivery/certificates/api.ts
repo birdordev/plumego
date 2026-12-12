@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { request } from '@/features/session/client'
 import { time } from '@/shared/api/fields'
 import { localOperation, localPlan } from '../api'
-import { readGatewayACMEManifest, readGatewayCertificateManifest } from '../gateway-certificate'
+import { gatewayACMEVerification, readGatewayACMEManifest, readGatewayCertificateManifest, validGatewayACMEVerification } from '../gateway-certificate'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
 const version = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/u)
@@ -11,8 +11,7 @@ const target = z.strictObject({
   domain: z.string().regex(/^[a-z0-9.-]+$/u).max(253),
 })
 const bindingCatalog = z.record(digest, target.extend({ expires_at: time, leaf_sha256: digest, chain_sha256: digest }))
-const acmeCatalog = z.record(digest, target.extend({ issuer_origin: z.string().max(1024).regex(/^https:\/\/[a-zA-Z0-9.:[\]-]+$/u),
-  challenge: z.literal('http-01'), artifact_sha256: digest }))
+const acmeCatalog = z.record(digest, target.extend({ ...gatewayACMEVerification, artifact_sha256: digest }).refine(validGatewayACMEVerification))
 const preflight = z.strictObject({
   id: z.uuid(), status: z.enum(['pending', 'claimed', 'ready', 'ineligible', 'unavailable']),
   expires_at: time, plan: localPlan.optional(),
