@@ -39,3 +39,35 @@ cloud-manager verify-hybrid-capacity example platform < approved-hybrid-capacity
 使用项目只读身份。命令先检查每个作用域，再以固定到达速率混合请求，并在结束后逐项复核。跨源 P95 按用例计算，任一用例丢请求、请求失败、超过延迟门槛、证据过期、权限/身份不符或容量不足均以非零状态退出。远端清点限制为每个作用域 8 页、每页 125 条，超出时应缩小批准作用域。可设置 `api_revision` 校验每个响应与指定构建一致。保留批准清单和报告，报告记录清单摘要、测量窗口、覆盖率、各来源各单位的用量、检查前后容量、P95 和失败计数。禁止把七天 CPU 峰值百分比与容器或节点的短窗口毫核读数直接相加。
 
 混合读取报表与现有 [资产与操作写入验收](inventory-and-capacity.md) 配套。目标环境同时运行写入、导出或故障演练时，使用批准的真实账号和资源下限，并记录各命令的重叠运行窗口。控制面节点隔离、备用库提升及旧实例拒绝写入沿用 [本地恢复验收](local-recovery.md)。对本地连接器另外保持站点执行目录，验证中央控制库恢复到旧队列状态、冻结期间拒绝写入、以及重启站点后只读对账。只有目标环境采集和故障演练报告都通过后，才可确认目标环境的容量及高可用指标。
+
+## 20 节点机房与三云联合验收
+
+在同一租户和项目下配置三家云账号、机房观测连接器和私网 k3s 连接器。按[机房交付流程](../operations/k3s-fleet.md)完成 3 台 Server 和 17 台 Agent 的纳管。保留已审批的机房计划、`k3s-fleet plan -plan fleet.json` 输出，以及同一计划登记私网 k3s 时 `k3s-fleet enroll` 返回的 `anchor`。填写 `maximum_site_api_ms` 时使用站点内实际 API 就绪探针的延迟门槛。
+
+在混合验收清单中填写 `api_revision`，并配置以下用例。
+
+| 用例 | 清单要求 |
+| --- | --- |
+| 机房观测 | 一个独立的 `connector` 用例，`resource_kind` 为 `k3s-fleet`，`minimum_items` 为 20。 |
+| 私网 k3s | 一个 `connector` 用例，连接器 ID 与机房计划的 `enrollment.connector` 一致，`resource_kind` 为 `kubernetes-node`，`minimum_items` 和 `minimum_measured` 均为 20。 |
+| Redfish | 机房计划中的每个 BMC 账号配置一个 `redfish` 用例。`region` 与计划的 `site` 一致，`minimum_items` 等于该账号在计划中的机器数。 |
+| 三云采集 | 同时覆盖 `tencent-cvm`、`alibaba-ecs` 和 `huawei-ecs`。每个作用域的 `minimum_items` 与 `minimum_measured` 相等，返回的每台实例都必须具备完整且新鲜的七天 CPU 证据。 |
+
+用已批准计划和登记结果生成联合验收清单。示例中的站点 API 门槛为 200 毫秒，按现场批准值设置。
+
+```sh
+jq --slurpfile planned approved-fleet-output.json --slurpfile enrolled enrollment-output.json \
+  --argjson maximum_site_api_ms 200 \
+  '.joint_site = {
+    fleet_plan: $planned[0].plan,
+    fleet_plan_sha256: $planned[0].sha256,
+    kubernetes_anchor: $enrolled[0].anchor,
+    maximum_site_api_ms: $maximum_site_api_ms
+  }' hybrid-capacity.json > approved-hybrid-capacity.json
+
+cloud-manager verify-hybrid-capacity example platform < approved-hybrid-capacity.json > hybrid-capacity-evidence.json
+```
+
+工具校验机房快照的计划摘要、Redfish 资产归属代次、BMC 和主机健康、k3s 服务及 Server 的 etcd 状态，再比较机房快照与集群连接器的节点名称和 Node UID 集合。`kubernetes_anchor` 使用登记结果中的连接器专用命名空间 UID。负载开始前固定节点集合，轮询和负载后复核继续使用同一集合。同名节点更换、API 或节点版本偏离计划、数据过期及采集不完整均会使验收失败。报告的 `joint_site` 部分记录计划摘要、节点集合摘要和计划节点数。
+
+将报告与现场故障演练及资产写入验收的证据一起归档。现场演练覆盖实际 API 入口切换、单 Server 故障、站点连接器重连、PDB 阻塞、BMC 装机回执丢失和业务探针恢复。联合读取通过后，可据报告确认已配置范围的采集覆盖、容量与读取延迟。

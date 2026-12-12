@@ -3,10 +3,9 @@ package commands
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/app/localruntime"
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/redfish"
@@ -30,6 +30,7 @@ type hybridManifest struct {
 	Workers  int          `json:"workers"`
 	P95MS    int          `json:"maximum_p95_ms"`
 	Cases    []hybridCase `json:"cases"`
+	Joint    *hybridJoint `json:"joint_site,omitempty"`
 }
 
 type hybridCase struct {
@@ -50,6 +51,7 @@ type hybridCase struct {
 }
 
 type hybridReading struct {
+	RosterSHA256      string    `json:"node_roster_sha256,omitempty"`
 	Items             int       `json:"items"`
 	Measured          int       `json:"measured"`
 	CPUMilli          int64     `json:"cpu_milli,omitempty"`
@@ -78,6 +80,7 @@ type hybridEvidence struct {
 	Load         []assetCapacityOutcome         `json:"load"`
 	Revision     *assetCapacityRevisionEvidence `json:"api_revision,omitempty"`
 	ThresholdMet bool                           `json:"threshold_met"`
+	Joint        *hybridJointEvidence           `json:"joint_site,omitempty"`
 }
 
 var errHybridManifest = errors.New("invalid hybrid capacity manifest")
@@ -113,8 +116,7 @@ func readHybridManifest(input io.Reader, tenant, project string) (hybridManifest
 	if !local || !remote {
 		return manifest, "", errHybridManifest
 	}
-	sum := sha256.Sum256(raw)
-	return manifest, hex.EncodeToString(sum[:]), nil
+	return manifest, hybridSHA(raw), nil
 }
 
 func (c hybridCase) valid() bool {
@@ -131,7 +133,7 @@ func (c hybridCase) valid() bool {
 				return false
 			}
 		case "container", "kubernetes-node", "colima-profile", "lima-vm":
-		case "docker-engine":
+		case "docker-engine", localruntime.FleetKind:
 			if c.MinMeasured != 0 {
 				return false
 			}
@@ -172,6 +174,10 @@ func RunHybridCapacity(ctx context.Context, args []string, address, token string
 	if err != nil {
 		return err
 	}
+	roster, err := prepareHybridRoster(&manifest)
+	if err != nil {
+		return err
+	}
 	projectURL := api.JoinPath("v1", "tenants", url.PathEscape(args[0]), "projects", url.PathEscape(args[1]))
 	if transport == nil {
 		pool := http.DefaultTransport
@@ -189,9 +195,12 @@ func RunHybridCapacity(ctx context.Context, args []string, address, token string
 		revision = &releaseRevisionTransport{next: transport, expected: manifest.Revision}
 		transport = revision
 	}
-	client := hybridReader{project: projectURL, projectID: args[1], token: token, transport: transport}
+	client := hybridReader{project: projectURL, projectID: args[1], token: token, transport: transport, roster: roster}
 	report := hybridEvidence{Tenant: args[0], Project: args[1], ManifestSHA: sha, Rate: manifest.Rate, Seconds: manifest.Seconds, Workers: manifest.Workers, P95MS: manifest.P95MS, Started: time.Now().UTC(),
 		Before: make(map[string]hybridReading), After: make(map[string]hybridReading), Load: make([]assetCapacityOutcome, len(manifest.Cases))}
+	if roster != nil {
+		report.Joint = &hybridJointEvidence{PlanSHA256: roster.planSHA, Nodes: len(roster.nodes)}
+	}
 	before := true
 	for index, scenario := range manifest.Cases {
 		report.Load[index].Name = scenario.Name
@@ -202,6 +211,17 @@ func RunHybridCapacity(ctx context.Context, args []string, address, token string
 			before = false
 		}
 	}
+	if roster != nil && before {
+		fleetSHA := report.Before[roster.caseFleet].RosterSHA256
+		if fleetSHA == "" || fleetSHA != report.Before[roster.caseNodes].RosterSHA256 {
+			report.Joint.Issue = "node_roster_mismatch"
+			before = false
+		} else {
+			report.Joint.RosterSHA256 = fleetSHA
+			client.approvedRoster = fleetSHA
+		}
+	}
+	var loadErr error
 	if before {
 		limit := time.Duration(manifest.P95MS) * time.Millisecond
 		plan := AssetArrivalPlan(manifest.Seconds, manifest.Rate, manifest.Workers, limit)
@@ -211,7 +231,13 @@ func RunHybridCapacity(ctx context.Context, args []string, address, token string
 			_, err := client.check(ctx, manifest.Cases[i%len(manifest.Cases)])
 			return err
 		})
+		if err != nil {
+			loadErr = fmt.Errorf("hybrid load interrupted: %w", err)
+		}
 		met := summarizeAssetCapacity(results, report.Load, limit) && err == nil
+		if err != nil && report.Joint != nil {
+			report.Joint.Issue = "load_interrupted"
+		}
 		for _, scenario := range manifest.Cases {
 			reading, err := client.check(ctx, scenario)
 			report.After[scenario.Name] = reading
@@ -232,27 +258,32 @@ func RunHybridCapacity(ctx context.Context, args []string, address, token string
 	}
 	report.Finished = time.Now().UTC()
 	if err := json.NewEncoder(output).Encode(report); err != nil {
-		return err
+		return errors.Join(err, loadErr)
 	}
 	if !report.ThresholdMet {
-		return errHybridThreshold
+		return errors.Join(errHybridThreshold, loadErr)
 	}
 	return nil
 }
 
 type hybridReader struct {
-	project   *url.URL
-	projectID string
-	token     string
-	transport http.RoundTripper
+	project        *url.URL
+	projectID      string
+	token          string
+	transport      http.RoundTripper
+	roster         *hybridRoster
+	approvedRoster string
 }
 
 func (r hybridReader) get(ctx context.Context, target *url.URL, output any) error {
 	var raw bytes.Buffer
 	err := projecthttp.Run(ctx, projecthttp.Request{Target: target, Method: http.MethodGet, Status: http.StatusOK,
 		ResponseLimit: 4 << 20}, r.token, nil, &raw, r.transport)
-	if err != nil || json.Unmarshal(raw.Bytes(), output) != nil {
-		return errors.New("hybrid evidence request failed")
+	if err != nil {
+		return fmt.Errorf("hybrid evidence request: %w", err)
+	}
+	if err := json.Unmarshal(raw.Bytes(), output); err != nil {
+		return errors.New("invalid hybrid evidence response")
 	}
 	return nil
 }

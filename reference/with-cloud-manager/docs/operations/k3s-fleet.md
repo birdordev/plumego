@@ -124,6 +124,8 @@ k3s-fleet restore -plan fleet.json -backup-dir /protected/backups/site-20261210 
 
 打开「本地资源」并查看该连接器，按机架检查 BMC 电源、硬件健康、主机、k3s 服务、Kubernetes 节点与 etcd 状态，并查看最近八条状态变化。可从资产、Pod 监控、项目告警和操作记录继续排查。磁盘、网络和近期诊断计数显示在同一列表，完整时序仍由 Prometheus 保留。Redfish 数据过期或无权读取时，工作台标记为未知，并保留连接器自己的观测时间。
 
+机房快照的集群记录携带已审批计划的 `plan_sha256`。Redfish 读取出错时，发布命令仍尝试上报带未知硬件状态的快照，并返回失败供站点定时任务记录。完成 20 台物理机交付后，用该快照和私网 k3s 快照运行[机房与三云联合验收](../acceptance/hybrid-runtime.md#20-节点机房与三云联合验收)。
+
 ### 网络、交付进度和故障见证
 
 可在计划加入 `network`。填写 `management_cidr`、`bmc_cidr`、`pxe_cidr`、`registration_ipv4` 数组和已有路由 `existing_cidrs`。执行 `network-check -plan FILE` 核对网段互斥、各节点管理地址、注册 DNS 解析结果及已标注的控制面机架。配置后，`preflight` 和 `pxe` 同样核对该结果。网络定义仍需与实际交换机、DHCP 和 VIP 配置核对。

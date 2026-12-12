@@ -123,6 +123,7 @@ func (item Resource) valid() bool {
 		if item.Fleet == nil || !item.Fleet.valid(item.Kind) || (item.Kind == FleetKind && item.Parent != "") {
 			return false
 		}
+		runtimeOK = runtimeOK || item.Kind == FleetKind && provider.ValidKubernetesGitVersion(item.Runtime)
 	case "colima-profile", "lima-vm", "linux-host", "docker-engine", "compose-project", "compose-service", "container", "network", "volume", "podman-engine", "podman-image", "podman-network", "podman-volume":
 	case "kubernetes-cluster", "kubernetes-node":
 		nameOK = provider.ValidWorkloadName(item.Name)

@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"with-cloud-manager/app/localruntime"
@@ -33,6 +34,12 @@ func (r hybridReader) check(ctx context.Context, scenario hybridCase) (hybridRea
 	if err == nil && !result.meets(scenario) {
 		err = errHybridEvidence
 	}
+	if err == nil && r.roster != nil && scenario.Source == "public-cloud" && result.Measured != result.Items {
+		err = errHybridEvidence
+	}
+	if err == nil && r.approvedRoster != "" && (scenario.Name == r.roster.caseFleet || scenario.Name == r.roster.caseNodes) && result.RosterSHA256 != r.approvedRoster {
+		err = errors.New("joint site node roster changed")
+	}
 	return result, err
 }
 
@@ -52,9 +59,27 @@ func (r hybridReader) connector(ctx context.Context, scenario hybridCase, now ti
 		!scenario.fresh(now, *snapshot.ObservedAt) || now.Sub(*snapshot.LastSeenAt) > 90*time.Second || snapshot.LastSeenAt.After(now.Add(30*time.Second)) {
 		return result, errHybridEvidence
 	}
+	if scenario.ResourceKind == localruntime.FleetKind {
+		if r.roster == nil {
+			return result, errHybridManifest
+		}
+		return r.roster.fleetRoster(scenario, snapshot.Resources, now, *snapshot.ObservedAt)
+	}
+	var identities map[string]string
+	var cluster bool
+	if r.roster != nil && scenario.Name == r.roster.caseNodes {
+		identities = make(map[string]string, len(r.roster.nodes))
+	}
 	result.OldestObservation = *snapshot.ObservedAt
 	seen := make(map[string]bool, len(snapshot.Resources))
 	for _, resource := range snapshot.Resources {
+		if identities != nil && resource.Kind == "kubernetes-cluster" {
+			if cluster || resource.ID != r.roster.kubeID || resource.Parent != "" ||
+				resource.State != "running" || resource.Runtime != r.roster.version {
+				return result, errHybridEvidence
+			}
+			cluster = true
+		}
 		if resource.Kind != scenario.ResourceKind || scenario.SystemUUID != "" && resource.ID != "linux-host:"+scenario.SystemUUID {
 			continue
 		}
@@ -63,6 +88,17 @@ func (r hybridReader) connector(ctx context.Context, scenario hybridCase, now ti
 			return result, errHybridEvidence
 		}
 		seen[resource.ID] = true
+		if identities != nil {
+			if _, ok := r.roster.nodes[resource.Name]; !ok || identities[resource.Name] != "" || resource.Parent != r.roster.kubeID ||
+				resource.State != "running" || resource.Runtime != r.roster.version {
+				return result, errHybridEvidence
+			}
+			id, ok := strings.CutPrefix(resource.ID, r.roster.kubeID+":node:")
+			if _, err := hex.DecodeString(id); !ok || len(id) != 64 || err != nil {
+				return result, errHybridEvidence
+			}
+			identities[resource.Name] = id
+		}
 		result.Items++
 		if !result.addCapacity(max(resource.CPUMilli, resource.CPU*1000), resource.MemoryBytes, uint64(resource.DiskBytes)) {
 			return result, errHybridEvidence
@@ -74,6 +110,12 @@ func (r hybridReader) connector(ctx context.Context, scenario hybridCase, now ti
 			result.OldestMeasurement = oldest(result.OldestMeasurement, u.MeasuredAt)
 			updatePeak(&result.MaxSampleCPUMilli, u.CPUMilli)
 			updatePeak(&result.MaxSampleMemory, u.MemoryBytes)
+		}
+	}
+	if identities != nil {
+		result.RosterSHA256 = r.roster.rosterDigest(identities)
+		if !cluster || result.RosterSHA256 == "" {
+			return result, errHybridEvidence
 		}
 	}
 	return result, nil
@@ -137,6 +179,16 @@ func (r hybridReader) redfish(ctx context.Context, scenario hybridCase, now time
 			seen[item.ID] = true
 			if scenario.SystemUUID != "" && item.ID != scenario.SystemUUID {
 				continue
+			}
+			if r.roster != nil {
+				node, ok := r.roster.bareMetal[item.ID]
+				if !ok {
+					continue
+				}
+				if node.Account != scenario.Account || item.OwnershipRevision != node.OwnershipRevision ||
+					item.Status != "on" || item.BareMetal == nil || item.BareMetal.Health != "ok" {
+					return "", errHybridEvidence
+				}
 			}
 			if item.State != "observed" || item.LastFullSync == nil ||
 				!scenario.fresh(now, item.ObservedAt) || !scenario.fresh(now, *item.LastFullSync) {

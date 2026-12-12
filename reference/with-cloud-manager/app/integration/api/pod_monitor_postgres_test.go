@@ -25,12 +25,13 @@ func assertPodMonitorScopes(t *testing.T, db *sql.DB, send func(string, string, 
 	if generation.Generation != 1 || generation.NextPart != 0 {
 		t.Fatalf("invalid first generation: %+v", generation)
 	}
+	createdAt := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
 	post := func(generation, part int, version, uid string, complete bool, code int) {
 		t.Helper()
 		pods := []json.RawMessage{}
 		if uid != "" {
 			pods = append(pods, json.RawMessage(`{"uid":"`+uid+`","name":"web","phase":"Running","ready":false,"deleting":false,
-				"created_at":"`+time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)+`","containers":[{"name":"web","ready":false,"state":"waiting",
+				"created_at":"`+createdAt+`","containers":[{"name":"web","ready":false,"state":"waiting",
 				"reason":"CrashLoopBackOff","restarts":3}]}`))
 		}
 		data, err := json.Marshal(map[string]any{"generation": generation, "part": part, "resource_version": version, "complete": complete, "pods": pods})

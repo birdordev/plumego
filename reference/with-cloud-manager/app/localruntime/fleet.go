@@ -18,6 +18,7 @@ const (
 
 type FleetSample struct {
 	ObservedAt   time.Time         `json:"observed_at"`
+	PlanSHA256   string            `json:"plan_sha256,omitempty"`
 	APIReady     *bool             `json:"api_ready,omitempty"`
 	APILatencyMS int64             `json:"api_latency_ms,omitempty"`
 	PodConnector string            `json:"pod_connector,omitempty"`
@@ -78,11 +79,12 @@ func (f FleetSample) valid(kind string) bool {
 	}
 	if kind == FleetKind {
 		if f.APIReady == nil || (f.PodConnector != "" && !validLabel.MatchString(f.PodConnector)) ||
+			(f.PlanSHA256 != "" && !validSHA(f.PlanSHA256)) ||
 			f.Role != "" || f.SystemUUID != "" || f.NodeUID != "" || f.Host != "" || f.Node != "" ||
 			f.Service != "" || f.Power != "" || f.Hardware != "" || f.Etcd != nil || f.Rack != "" || len(f.Metrics) != 0 {
 			return false
 		}
-	} else if f.APIReady != nil || f.APILatencyMS != 0 || f.PodConnector != "" ||
+	} else if f.APIReady != nil || f.PlanSHA256 != "" || f.APILatencyMS != 0 || f.PodConnector != "" ||
 		(f.Role != "server" && f.Role != "agent") || (f.Role == "agent" && f.Etcd != nil) ||
 		!redfish.ValidUUID(f.SystemUUID) || f.SystemUUID != strings.ToLower(f.SystemUUID) ||
 		(f.Rack != "" && !validLabel.MatchString(f.Rack)) || (f.NodeUID != "" && !provider.ValidWorkloadUID(f.NodeUID)) ||

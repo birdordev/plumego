@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -53,6 +54,7 @@ func (s Station) PublishObservation(ctx context.Context, address, tokenPath, id 
 	}
 	hardware := map[string]inventory.Asset{}
 	accounts := map[string]bool{}
+	var hardwareErr error
 	for _, node := range s.Plan.Nodes {
 		if accounts[node.Account] {
 			continue
@@ -60,6 +62,7 @@ func (s Station) PublishObservation(ctx context.Context, address, tokenPath, id 
 		accounts[node.Account] = true
 		assets, err := cloud.bareMetal(ctx, node.Account, s.Plan.Site)
 		if err != nil {
+			hardwareErr = errors.Join(hardwareErr, fmt.Errorf("read fleet hardware account %s: %w", node.Account, err))
 			continue
 		}
 		for _, planned := range s.Plan.Nodes {
@@ -74,16 +77,16 @@ func (s Station) PublishObservation(ctx context.Context, address, tokenPath, id 
 	if err == nil && (saved.ID != id || saved.Sequence != report.Sequence) {
 		err = errors.New("fleet observation acknowledgment mismatch")
 	}
-	return saved, err
+	return saved, errors.Join(err, hardwareErr)
 }
 
-func (s Station) fleetResourceID() string {
-	return "fleet:" + digest([]byte(s.Plan.ID+"\x00"+s.Plan.Site+"\x00"+s.Plan.Tenant+"\x00"+s.Plan.Project))
+func (p Plan) ObservationResourceID() string {
+	return "fleet:" + digest([]byte(p.ID+"\x00"+p.Site+"\x00"+p.Tenant+"\x00"+p.Project))
 }
 
 func (s Station) fleetPrevious(snapshot localruntime.Snapshot) (map[string]localruntime.FleetSample, error) {
 	result := map[string]localruntime.FleetSample{}
-	fleetID := s.fleetResourceID()
+	fleetID := s.Plan.ObservationResourceID()
 	for _, r := range snapshot.Resources {
 		if r.Fleet == nil || (r.Kind != localruntime.FleetKind && r.Kind != localruntime.FleetNodeKind) ||
 			(r.Kind == localruntime.FleetKind && r.ID != fleetID) || (r.Kind == localruntime.FleetNodeKind && r.Parent != fleetID) {
@@ -95,8 +98,8 @@ func (s Station) fleetPrevious(snapshot localruntime.Snapshot) (map[string]local
 }
 
 func (s Station) observationResources(current FleetObservation, prior map[string]localruntime.FleetSample, assets map[string]inventory.Asset) []localruntime.Resource {
-	id := s.fleetResourceID()
-	root := localruntime.FleetSample{ObservedAt: current.At, APIReady: &current.APIReady, APILatencyMS: current.APILatencyMS}
+	id := s.Plan.ObservationResourceID()
+	root := localruntime.FleetSample{PlanSHA256: s.Plan.digest(), ObservedAt: current.At, APIReady: &current.APIReady, APILatencyMS: current.APILatencyMS}
 	if s.Plan.Enrollment != nil {
 		root.PodConnector = s.Plan.Enrollment.Connector
 	}
