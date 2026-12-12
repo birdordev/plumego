@@ -699,7 +699,7 @@ site-delivery workspace-restore -workspace "$workspace" -path "$trash_id"
 
 使用专用的 rootless Podman Unix socket，并用 `container-engine-id -engine-runtime podman -engine-socket "$socket"` 取得引擎标识。私有资源 profile 包含 `name`、`socket`、`engine_id`，以及按逻辑名登记的 `images`、`networks` 和 `volumes`。镜像填写完整仓库地址与 SHA-256 摘要，网络填写 `name` 和 `internal`，卷填写实际 Podman 卷名。每个 profile 最多登记 32 项。
 
-把 profile 加入连接器的 `podman_resource_profiles`。控制台的本地资源清单会显示登记且已存在的资源，连接器不上传目录路径、卷挂载点或仓库凭据。启用带租约的操作 worker 后，项目管理员可提交由以下命令生成的计划，交给独立审批人。
+把 profile 加入连接器的 `podman_resource_profiles`。控制台的本地资源清单会显示登记且已存在的资源，连接器不上传目录路径、卷挂载点或仓库凭据。打开连接器快照可按镜像、网络、卷等资源类型和状态筛选，也可按名称、ID 或所属引擎及其他上级资源搜索。筛选覆盖整份快照，切换条件时返回第一页。启用带租约的操作 worker 后，项目管理员可提交由以下命令生成的计划，交给独立审批人。
 
 ```sh
 site-delivery podman-resources -podman-resources "$profile"

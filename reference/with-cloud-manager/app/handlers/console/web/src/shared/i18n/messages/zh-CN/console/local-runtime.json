@@ -9,6 +9,7 @@
   "ui.local_container": "容器",
   "ui.local_degraded": "部分异常",
   "ui.local_docker_engine": "Docker 引擎",
+  "ui.local_find_resource": "资源名称、ID 或父资源",
   "ui.local_last_seen": "最近心跳",
   "ui.local_last_snapshot": "最近盘点",
   "ui.local_lima_vm": "Lima 虚拟机",

@@ -9,6 +9,7 @@
   "ui.local_container": "Container",
   "ui.local_degraded": "Degraded",
   "ui.local_docker_engine": "Docker Engine",
+  "ui.local_find_resource": "Resource name, ID or parent",
   "ui.local_last_seen": "Last heartbeat",
   "ui.local_last_snapshot": "Last inventory",
   "ui.local_lima_vm": "Lima VM",
