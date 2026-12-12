@@ -9,5 +9,12 @@
   "podman.create_network": "建立網路",
   "podman.remove_network": "移除網路",
   "podman.create_volume": "建立磁碟區",
-  "podman.present": "資源已就緒"
+  "podman.present": "資源已就緒",
+  "podman.catalog_unavailable": "線上連接器尚未回報 Podman 資源。",
+  "podman.run_preflight": "執行預檢",
+  "podman.preflight_waiting": "正在等待連接器核對資源。",
+  "podman.preflight_ineligible": "資源正在使用、狀態已變更或不符合此操作的前置條件。",
+  "podman.preflight_unavailable": "連接器未能檢查資源。請核對引擎連線後重試。",
+  "podman.preflight_expires": "預檢有效期限至 {{0}}。",
+  "podman.discard_preflight": "重新發起預檢"
 }

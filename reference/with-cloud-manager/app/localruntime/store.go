@@ -65,7 +65,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, WorkspaceTransferLimitMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, NativeProjectHistoryMigration)
+	if err := dbschema.Apply(ctx, db, NativeProjectHistoryMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, PodmanPreflightMigration)
 }
 
 func MigrateContainerAlerts(ctx context.Context, db *sql.DB) error {

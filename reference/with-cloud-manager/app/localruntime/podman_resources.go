@@ -48,14 +48,26 @@ type podmanResourceState struct {
 	attached  bool
 }
 
-func openPodmanResources(path string) (podmanResources, error) {
+func readPodmanProfile(path string) (PodmanResourceProfile, error) {
 	var p PodmanResourceProfile
 	if err := delivery.DecodeFile(path, &p); err != nil {
-		return podmanResources{}, errors.Join(ErrInvalid, err)
+		return PodmanResourceProfile{}, errors.Join(ErrInvalid, err)
 	}
 	if !p.valid() {
-		return podmanResources{}, ErrInvalid
+		return PodmanResourceProfile{}, ErrInvalid
 	}
+	return p, nil
+}
+
+func openPodmanResources(path string) (podmanResources, error) {
+	p, err := readPodmanProfile(path)
+	if err != nil {
+		return podmanResources{}, err
+	}
+	return p.connect()
+}
+
+func (p PodmanResourceProfile) connect() (podmanResources, error) {
 	client, close, err := localDockerClient(p.Socket)
 	if err != nil {
 		return podmanResources{}, err
@@ -65,7 +77,7 @@ func openPodmanResources(path string) (podmanResources, error) {
 
 func (p PodmanResourceProfile) valid() bool {
 	total := len(p.Images) + len(p.Networks) + len(p.Volumes)
-	if !validLabel.MatchString(p.Name) || len(p.Name) > 64 || !validSHA(p.EngineID) ||
+	if !validPodmanProfileName(p.Name) || !validSHA(p.EngineID) ||
 		!cleanAbsolute(p.Socket) || total < 1 || total > 32 {
 		return false
 	}
@@ -141,12 +153,19 @@ func (p podmanResources) verifyEngine(ctx context.Context) error {
 	return nil
 }
 
+func (p PodmanResourceProfile) generation() (string, error) {
+	binding, err := json.Marshal(p)
+	if err != nil {
+		return "", err
+	}
+	return digest(binding), nil
+}
+
 func (p podmanResources) plan(action string, target podmanResourceTarget, identity string) (OperationPlan, error) {
-	binding, err := json.Marshal(p.PodmanResourceProfile)
+	artifact, err := p.generation()
 	if err != nil {
 		return OperationPlan{}, err
 	}
-	artifact := digest(binding)
 	baseline := digest([]byte("plumego.podman.resource.state.v1\x00" + identity))
 	return OperationPlan{Kind: podmanResourceKind, Target: p.Name, Action: action, Resource: target.logical,
 		ArtifactSHA256: artifact, BaselineSHA256: baseline,
@@ -158,30 +177,38 @@ func podmanResourceFingerprint(artifact, baseline, action, resource string) stri
 }
 
 func PlanPodmanResource(ctx context.Context, profile, action, resource string) (OperationPlan, error) {
-	kind, creating := podmanAction(action)
 	p, err := openPodmanResources(profile)
 	if err != nil {
 		return OperationPlan{}, err
 	}
 	defer p.close()
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	plan, err := p.preflight(ctx, action, resource)
+	if err != nil {
+		return OperationPlan{}, errors.Join(ErrConflict, err)
+	}
+	return plan, nil
+}
+
+func (p podmanResources) preflight(ctx context.Context, action, resource string) (OperationPlan, error) {
+	kind, creating := podmanAction(action)
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	target := p.target(kind, resource)
 	if target.name == "" {
 		return OperationPlan{}, ErrConflict
 	}
 	if err := p.verifyEngine(ctx); err != nil {
-		return OperationPlan{}, errors.Join(ErrConflict, err)
+		return OperationPlan{}, err
 	}
 	state, err := p.observe(ctx, target)
 	if err != nil {
-		return OperationPlan{}, errors.Join(ErrConflict, err)
+		return OperationPlan{}, err
 	}
 	if creating == (state.identity != "") || state.attached {
 		return OperationPlan{}, ErrConflict
 	}
 	if err := p.verifyEngine(ctx); err != nil {
-		return OperationPlan{}, errors.Join(ErrConflict, err)
+		return OperationPlan{}, err
 	}
 	return p.plan(action, target, state.identity)
 }

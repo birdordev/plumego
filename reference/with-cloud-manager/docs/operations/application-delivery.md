@@ -699,7 +699,13 @@ site-delivery workspace-restore -workspace "$workspace" -path "$trash_id"
 
 使用专用的 rootless Podman Unix socket，并用 `container-engine-id -engine-runtime podman -engine-socket "$socket"` 取得引擎标识。私有资源 profile 包含 `name`、`socket`、`engine_id`，以及按逻辑名登记的 `images`、`networks` 和 `volumes`。镜像填写完整仓库地址与 SHA-256 摘要，网络填写 `name` 和 `internal`，卷填写实际 Podman 卷名。每个 profile 最多登记 32 项。
 
-把 profile 加入连接器的 `podman_resource_profiles`。控制台的本地资源清单会显示登记且已存在的资源，连接器不上传目录路径、卷挂载点或仓库凭据。打开连接器快照可按镜像、网络、卷等资源类型和状态筛选，也可按名称、ID 或所属引擎及其他上级资源搜索。筛选覆盖整份快照，切换条件时返回第一页。启用带租约的操作 worker 后，项目管理员可提交由以下命令生成的计划，交给独立审批人。
+把 profile 加入连接器的 `podman_resource_profiles`。控制台的本地资源清单会显示登记且已存在的资源，连接器不上传目录路径、卷挂载点或仓库凭据。打开连接器快照可按镜像、网络、卷等资源类型和状态筛选，也可按名称、ID 或所属引擎及其他上级资源搜索。筛选覆盖整份快照，切换条件时返回第一页。
+
+应用迁移 `0406_local_podman_preflights` 后升级 API、控制台、告警控制器和站点连接器。项目管理员进入「本地资源 → 连接器详情 → 应用交付 → Podman 资源」，可选择当前连接器登记的引擎、动作和资源名，包括尚未创建的资源。连接器读取当前引擎身份、对象状态、归属和容器引用，再返回绑定 profile 摘要及资源基线的计划。预检只读，每个项目最多保留 32 个有效请求，每个请求有效期三分钟。
+
+在预检结果中核对资源和摘要后提交。使用另一位审批人的账号在同一连接器的「应用交付」批准。执行器写入前重验资源和配置，完成后读回并登记回执。配置或归属变化、资源正在使用、连接器离线及过期请求会显示失败状态。使用同一预检重复提交会复用原操作。过期后可从「应用交付」查看已登记的操作。
+
+也可按以下命令生成站点计划，在浏览器导入后提交独立审批。
 
 ```sh
 site-delivery podman-resources -podman-resources "$profile"

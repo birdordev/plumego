@@ -9,5 +9,12 @@
   "podman.create_network": "Create network",
   "podman.remove_network": "Remove network",
   "podman.create_volume": "Create volume",
-  "podman.present": "Available"
+  "podman.present": "Available",
+  "podman.catalog_unavailable": "No Podman targets were reported by an online connector.",
+  "podman.run_preflight": "Run preflight",
+  "podman.preflight_waiting": "Waiting for the connector to check the resource.",
+  "podman.preflight_ineligible": "The resource is in use, has changed, or does not meet the requirements for this action.",
+  "podman.preflight_unavailable": "The connector could not check the resource. Verify the engine connection and try again.",
+  "podman.preflight_expires": "Preflight expires at {{0}}.",
+  "podman.discard_preflight": "Start a new preflight"
 }

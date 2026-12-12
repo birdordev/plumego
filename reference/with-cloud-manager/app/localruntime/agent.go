@@ -93,6 +93,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 			})
 		}
 	}
+	if len(a.config.PodmanResources) > 0 {
+		monitor("Podman resource preflight reported an error", 3*time.Second, false, a.pollPodmanPreflight)
+	}
 	if len(a.config.Workspaces) > 0 {
 		monitor("file workspace observation did not complete", 2*time.Second, false, a.pollWorkspaceRead)
 	}

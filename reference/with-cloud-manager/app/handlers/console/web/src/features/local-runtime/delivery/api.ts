@@ -71,7 +71,7 @@ export function readArchiveManifest(raw: string) {
   }
 }
 
-const plan = z.strictObject({
+export const localPlan = z.strictObject({
   kind: label,
   target: label,
   action: label,
@@ -145,9 +145,9 @@ const plan = z.strictObject({
   return !origin && generation === undefined && (resource === undefined || label.safeParse(resource).success)
 })
 
-const input = z.strictObject({ id: label, plan })
-const operation = z.object({
-  id: label, plan, status: z.string(), requester: z.string(), approver: z.string().optional(), created_at: time,
+const input = z.strictObject({ id: label, plan: localPlan })
+export const localOperation = z.object({
+  id: label, plan: localPlan, status: z.string(), requester: z.string(), approver: z.string().optional(), created_at: time,
   approved_until: time.optional(), claim_until: time.optional(),
   write_authorized_at: time.optional(), run_until: time.optional(),
   receipt: z.object({ sha256: hash, status: z.string(), state: z.string(), recovery: recoveryEvidence.optional(),
@@ -156,10 +156,10 @@ const operation = z.object({
     clickhouse_keeper: keeperEvidence.optional(), clickhouse_restore: clickHouseRestoreEvidence.optional(),
     cache_aof_restore: cacheAOFRestoreEvidence.optional() }).optional(),
 })
-export const localOperationPage = z.object({ items: z.array(operation).max(50), next: label.optional() })
+export const localOperationPage = z.object({ items: z.array(localOperation).max(50), next: label.optional() })
 
 export type LocalPlan = z.infer<typeof input>
-export type LocalOperation = z.infer<typeof operation>
+export type LocalOperation = z.infer<typeof localOperation>
 export type SiteRecoveryEvidence = z.infer<typeof recoveryEvidence>
 export type WorkspaceRecycleItem = { id: string; path: string; sha256: string; origin?: string }
 export type WorkspaceRecycleBatch = {
@@ -196,15 +196,15 @@ export type WorkspaceArchiveInput = {
 }
 
 export function submitWorkspaceArchive(path: string, payload: WorkspaceArchiveInput, signal: AbortSignal) {
-  return request(path + '/archive', { method: 'POST', body: JSON.stringify(payload), signal }, operation)
+  return request(path + '/archive', { method: 'POST', body: JSON.stringify(payload), signal }, localOperation)
 }
 
 export function submitPlan(path: string, payload: LocalPlan) {
-  return request(path, { method: 'POST', body: JSON.stringify(payload) }, operation)
+  return request(path, { method: 'POST', body: JSON.stringify(payload) }, localOperation)
 }
 
 export function reviewPlan(path: string, entry: LocalOperation, decision: 'approve' | 'cancel' | 'abandon') {
   return request(path + '/' + encodeURIComponent(entry.id) + '/review', {
     method: 'PUT', body: JSON.stringify({ sha256: entry.plan.sha256, action: decision }),
-  }, operation)
+  }, localOperation)
 }

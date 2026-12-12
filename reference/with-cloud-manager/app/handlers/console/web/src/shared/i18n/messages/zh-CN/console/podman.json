@@ -9,5 +9,12 @@
   "podman.create_network": "创建网络",
   "podman.remove_network": "移除网络",
   "podman.create_volume": "创建卷",
-  "podman.present": "资源已就绪"
+  "podman.present": "资源已就绪",
+  "podman.catalog_unavailable": "在线连接器尚未上报 Podman 资源。",
+  "podman.run_preflight": "运行预检",
+  "podman.preflight_waiting": "正在等待连接器核对资源。",
+  "podman.preflight_ineligible": "资源正在使用、状态已变化或不满足此操作的前置条件。",
+  "podman.preflight_unavailable": "连接器未能检查资源。请核对引擎连接后重试。",
+  "podman.preflight_expires": "预检有效期至 {{0}}。",
+  "podman.discard_preflight": "重新发起预检"
 }
