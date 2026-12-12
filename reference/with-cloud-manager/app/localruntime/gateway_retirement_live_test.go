@@ -104,8 +104,38 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 	protectUntil := time.Now().UTC().Truncate(time.Second).Add(48 * time.Hour)
 	profiles.Retirement = &delivery.GatewayRetirement{ProtectUntil: &protectUntil, ReclaimRuntime: os.Getenv("CMP_TEST_RETIRE_RECLAIM") == "1", Bundle: bundlePath, Repository: filepath.Join(root, "snapshots"),
 		RecoveryPoint: point.Point.ID, RecoverySHA256: point.SHA256, StopSHA256: planStop.Plan.SHA256, StopArtifactSHA256: planStop.Plan.ArtifactSHA256}
+	profiles.Retirement.ConsoleRecoveryPoints = []string{point.Point.ID, "missing-point"}
 	retirementFixtureJSON(t, gatewayPath, profiles)
-	retire := retirementGatewayPlan(t, ctx, gatewayPath)
+	targets, _, catalogErr := retirementTargets(ctx, config.GatewayProfiles)
+	catalog := targets[profiles.Name+"/"+profiles.Version]
+	if catalogErr == nil || len(catalog.RecoveryPoints) != 1 || catalog.RecoveryPoints[0].ID != point.Point.ID {
+		t.Fatalf("catalog did not exclude missing recovery point: %#v %v", catalog, catalogErr)
+	}
+	selected := RetirementPreflightInput{Profile: catalog.Key(), GatewayRetirementSelection: delivery.GatewayRetirementSelection{
+		Generation: catalog.Generation, RecoveryPoint: point.Point.ID, RecoverySHA: point.SHA256, ProtectUntil: protectUntil.Add(24 * time.Hour),
+	}}
+	prepare := func() (Operation, error) {
+		current, err := delivery.LoadGateway(gatewayPath)
+		if err != nil {
+			return Operation{}, err
+		}
+		plan, err := prepareRetirementPreflight(ctx, config, selected, current)
+		if err != nil {
+			return Operation{}, err
+		}
+		return Operation{OperationInput: OperationInput{ID: "retire", Plan: *plan}}, nil
+	}
+	retire, err := prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles.Retirement.ConsoleRecoveryPoints = []string{"missing-point"}
+	retirementFixtureJSON(t, gatewayPath, profiles)
+	if state, sent, err := gatewayOperation(ctx, config, retire, true, allow); state != "" || sent || err == nil {
+		t.Fatalf("changed station policy did not block retirement: %q %t %v", state, sent, err)
+	}
+	profiles.Retirement.ConsoleRecoveryPoints = []string{"missing-point", point.Point.ID}
+	retirementFixtureJSON(t, gatewayPath, profiles)
 	if profiles.Retirement.ReclaimRuntime {
 		foreign := name + "-foreign"
 		run("run", "-d", "--name", foreign, "--network", name+"_default", "--entrypoint", "sleep", pgImage, "120")
@@ -120,6 +150,9 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 				t.Error(err)
 			}
 		})
+		if _, err := prepare(); err == nil {
+			t.Fatal("preflight accepted a foreign network attachment")
+		}
 		if state, sent, err := gatewayOperation(ctx, config, retire, true, allow); state != "" || sent || err == nil {
 			t.Fatalf("external network attachment did not block retirement: %q %t %v", state, sent, err)
 		}
@@ -159,7 +192,10 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 	if state, wrote, err := gatewayOperation(ctx, config, retire, false, nil); state != "" || wrote || err != nil {
 		t.Fatal("read-only reconciliation stopped the site")
 	}
-	continuation := retirementGatewayPlan(t, ctx, gatewayPath)
+	continuation, err := prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if continuation.Plan.SHA256 == retire.Plan.SHA256 {
 		t.Fatal("continuation did not bind the new gateway baseline")
 	}
@@ -327,20 +363,6 @@ func retirementRecoveryPoint(t *testing.T, ctx context.Context, root, docker str
 		t.Fatal(err)
 	}
 	return point
-}
-
-func retirementGatewayPlan(t *testing.T, ctx context.Context, path string) Operation {
-	t.Helper()
-	gateway, err := delivery.LoadGateway(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	preview, err := gateway.Plan(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return Operation{OperationInput: OperationInput{ID: "retire", Plan: OperationPlan{Kind: "site-gateway", Action: "retire",
-		Target: preview.Name, Version: preview.Version, SHA256: preview.SHA256, BaselineSHA256: preview.BaselineSHA256, ArtifactSHA256: preview.ArtifactSHA256, Manifest: preview.Manifest}}}
 }
 
 func retirementCaddy(t *testing.T, ctx context.Context, root, binary, bundlePath string) (string, delivery.GatewayProfile) {

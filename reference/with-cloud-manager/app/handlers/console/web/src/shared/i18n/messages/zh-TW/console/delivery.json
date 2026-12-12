@@ -184,5 +184,16 @@
   "delivery.retirement_reclaim_runtime": "回收站點容器和專用網路，保留資料卷及外部網路。",
   "delivery.retirement_keep_runtime": "保留已停止的容器、網路和資料卷。",
   "delivery.retirement_verified_reclaimed": "連接器已核對摘除流量、停止應用程式及回收執行資源，還原點已加上保護。",
-  "delivery.retirement_verified_stopped": "連接器已核對摘除流量和停止應用程式，還原點已加上保護。"
+  "delivery.retirement_verified_stopped": "連接器已核對摘除流量和停止應用程式，還原點已加上保護。",
+  "delivery.retirement_workbench": "網站退役",
+  "delivery.retirement_no_targets": "目前的連接器未發布可選網站與還原點。",
+  "delivery.retirement_site": "網站與版本",
+  "delivery.retirement_point": "還原點",
+  "delivery.retirement_deadline": "保護至所選日期結束（UTC）",
+  "delivery.retirement_preflight": "執行退役預檢",
+  "delivery.retirement_waiting": "連接器正在核對流量入口、應用程式狀態與備份。",
+  "delivery.retirement_ineligible": "網站、還原點或保護期限已變更，請重新整理後再試。",
+  "delivery.retirement_unavailable": "暫時無法驗證網站或備份，請查看站點連接器記錄。",
+  "delivery.retirement_expires": "計畫將於 {{0}} 到期。提交後須由其他具權限的人員核准。",
+  "delivery.retirement_reset": "捨棄這次預檢"
 }

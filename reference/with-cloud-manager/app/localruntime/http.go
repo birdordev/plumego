@@ -42,6 +42,7 @@ func Register(app *core.App, store Store) error {
 		registerWebsiteTrafficRules(app, store),
 		app.Put(firewallScanRoute, handler(store, app.Logger(), http.StatusOK, publishFirewallScan)),
 		registerPodmanPreflights(app, store),
+		registerRetirementPreflights(app, store),
 		registerWorkspaceReads(app, store),
 		registerWorkspaceEdits(app, store),
 		registerWorkspaceRecycle(app, store),
@@ -80,7 +81,7 @@ func handler(store Store, logger plumelog.StructuredLogger, status int, run acti
 			writeError(w, r, err, logger)
 			return
 		}
-		if err := contract.WriteResponse(w, r, status, value, nil); err != nil {
+		if err := transport.WriteProjectData(w, r, status, value); err != nil {
 			logger.Warn("local connector response write failed", plumelog.Fields{})
 		}
 	}
@@ -162,6 +163,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	websiteTrafficRuleHints(hints, operation)
 	firewallScanHints(hints, operation)
 	podmanPreflightHints(hints, operation)
+	retirementPreflightHints(hints, operation)
 	workspaceReadHints(hints, operation)
 	workspaceEditHints(hints, operation)
 	workspaceRecycleHints(hints, operation)

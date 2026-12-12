@@ -12,16 +12,17 @@ import { OperationReview } from './OperationReview'
 import { SubmitPlan } from './SubmitPlan'
 import { SiteCatalog } from './SiteCatalog'
 import { PodmanPanel } from './podman/PodmanPanel'
+import { RetirementPanel } from './retirement/RetirementPanel'
 
 export function DeliveryPanel({ connector, observedAt }: { connector: string; observedAt?: string }) {
   const target = connector + '/operations'
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [podman, showPodman] = useState(false)
+  const [preflight, showPreflight] = useState<'podman' | 'retirement'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
   function saved(updated: LocalOperation) {
-    showPodman(false)
+    showPreflight(undefined)
     select(updated)
     setRevision((value) => value + 1)
   }
@@ -35,9 +36,14 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
     <h2>{translate('delivery.title')}</h2>
     <button type="button" onClick={() => showProjects({})}>{translate('delivery.native_projects')}</button>
     <details><summary>{translate('delivery.site_catalog')}</summary><SiteCatalog connector={connector} observedAt={observedAt} /></details>
-    {sessionSnapshot()?.project.role === 'admin' ? <button type="button" aria-expanded={podman}
-      onClick={() => showPodman((open) => !open)}>{translate('podman.operations')}</button> : null}
-    {podman ? <PodmanPanel connector={connector} saved={saved} /> : null}
+    {sessionSnapshot()?.project.role === 'admin' ? <div className="row-actions">
+      <button type="button" aria-expanded={preflight === 'podman'}
+        onClick={() => showPreflight((open) => open === 'podman' ? undefined : 'podman')}>{translate('podman.operations')}</button>
+      <button type="button" aria-expanded={preflight === 'retirement'}
+        onClick={() => showPreflight((open) => open === 'retirement' ? undefined : 'retirement')}>{translate('delivery.retirement_workbench')}</button>
+    </div> : null}
+    {preflight === 'podman' ? <PodmanPanel connector={connector} saved={saved} /> : null}
+    {preflight === 'retirement' ? <RetirementPanel connector={connector} saved={saved} /> : null}
     {canExecute() ? <details><summary>{translate('delivery.submit')}</summary><SubmitPlan target={target} saved={saved} /></details> : null}
     <div className="row-actions">
       <button type="button" onClick={() => { select(undefined); setRevision((value) => value + 1) }}>{translate('ui.refresh_list')}</button>

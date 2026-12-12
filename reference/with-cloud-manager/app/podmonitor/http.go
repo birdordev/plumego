@@ -81,7 +81,7 @@ func handler(logger plumelog.StructuredLogger, status int, action action) http.H
 			writeError(w, r, err, logger)
 			return
 		}
-		if err := contract.WriteResponse(w, r, status, result, nil); err != nil {
+		if err := transport.WriteProjectData(w, r, status, result); err != nil {
 			logger.Warn("pod monitoring response write failed", plumelog.Fields{})
 		}
 	}

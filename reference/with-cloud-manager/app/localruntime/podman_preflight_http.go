@@ -33,7 +33,7 @@ func listPodmanTargets(ctx context.Context, store Store, r *http.Request, req re
 	if r.URL.RawQuery != "" || r.ContentLength != 0 {
 		return nil, ErrInvalid
 	}
-	return store.podmanTargets(ctx, req.token, req.scope, req.id)
+	return podmanPreflights().catalogFor(ctx, store, req.token, req.scope, req.id)
 }
 
 func requestPodmanPreflight(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
@@ -44,7 +44,7 @@ func requestPodmanPreflight(ctx context.Context, store Store, r *http.Request, r
 	if err := decodeOperation(r, &input); err != nil {
 		return nil, err
 	}
-	return store.requestPodmanPreflight(ctx, req.token, req.scope, req.id, input)
+	return podmanPreflights().request(ctx, store, req.token, req.scope, req.id, input)
 }
 
 func getPodmanPreflight(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
@@ -52,7 +52,7 @@ func getPodmanPreflight(ctx context.Context, store Store, r *http.Request, req r
 	if !workspaceJobID.MatchString(id) || r.URL.RawQuery != "" || r.ContentLength != 0 {
 		return nil, ErrInvalid
 	}
-	return store.getPodmanPreflight(ctx, req.token, req.scope, req.id, id)
+	return podmanPreflights().get(ctx, store, req.token, req.scope, req.id, id)
 }
 
 func submitPodmanPreflight(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
@@ -69,7 +69,7 @@ func submitPodmanPreflight(ctx context.Context, store Store, r *http.Request, re
 	if !validSHA(input.SHA256) {
 		return nil, ErrInvalid
 	}
-	return store.submitPodmanPreflight(ctx, req.token, req.scope, req.id, id, input.SHA256)
+	return podmanPreflights().submit(ctx, store, req.token, req.scope, req.id, id, input.SHA256)
 }
 
 func claimPodmanPreflight(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
@@ -80,7 +80,7 @@ func claimPodmanPreflight(ctx context.Context, store Store, r *http.Request, req
 	if err := contract.DecodeUniqueJSONRequest(r, &input, contract.JSONRequestOptions{MaxBytes: 48 << 10}); err != nil {
 		return nil, err
 	}
-	return store.claimPodmanPreflight(ctx, req.token, req.scope, req.id, input)
+	return podmanPreflights().claim(ctx, store, req.token, req.scope, req.id, input)
 }
 
 func settlePodmanPreflight(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
@@ -88,11 +88,11 @@ func settlePodmanPreflight(ctx context.Context, store Store, r *http.Request, re
 	if !workspaceJobID.MatchString(id) || r.URL.RawQuery != "" {
 		return nil, ErrInvalid
 	}
-	var receipt podmanPreflightReceipt
+	var receipt connectorPreflightReceipt
 	if err := decodeOperation(r, &receipt); err != nil {
 		return nil, err
 	}
-	if err := store.settlePodmanPreflight(ctx, req.token, req.scope, req.id, id, receipt); err != nil {
+	if err := podmanPreflights().settle(ctx, store, req.token, req.scope, req.id, id, receipt); err != nil {
 		return nil, err
 	}
 	return struct{}{}, nil

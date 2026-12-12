@@ -46,15 +46,16 @@ type GatewayIntent struct {
 }
 
 type Gateway struct {
-	retirementManifest string
-	profile            GatewayProfile
-	socket             os.FileInfo
-	routes             []byte
-	sites              []gatewaySite
-	client             *http.Client
-	ca                 *x509.CertPool
-	caHash             string
-	retiring           ComposeBundle
+	retirementManifest          string
+	retirementCatalogGeneration string
+	profile                     GatewayProfile
+	socket                      os.FileInfo
+	routes                      []byte
+	sites                       []gatewaySite
+	client                      *http.Client
+	ca                          *x509.CertPool
+	caHash                      string
+	retiring                    ComposeBundle
 }
 
 type gatewaySite struct {

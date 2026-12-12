@@ -26,6 +26,18 @@ func MinimumAccountRevision(r *http.Request, minimum int64) (int64, bool) {
 	return revision, err == nil && revision >= minimum && strconv.Quote(strconv.FormatInt(revision, 10)) == values[0]
 }
 
+func WriteProjectData(w http.ResponseWriter, r *http.Request, status int, value any) error {
+	switch status {
+	case http.StatusOK:
+		return contract.WriteResponse(w, r, http.StatusOK, value, nil)
+	case http.StatusCreated:
+		return contract.WriteResponse(w, r, http.StatusCreated, value, nil)
+	default:
+		apiErr := contract.NewErrorBuilder().Type(contract.TypeInternal).Message("unsupported project response status").Build()
+		return errors.Join(apiErr, contract.WriteError(w, r, apiErr))
+	}
+}
+
 func WriteAccountError(w http.ResponseWriter, r *http.Request, err error, logger plumelog.StructuredLogger) {
 	if apiErr, ok := contract.AsAPIError(err); ok {
 		if err := contract.WriteError(w, r, apiErr); err != nil {

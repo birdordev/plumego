@@ -11,8 +11,8 @@ import (
 	"with-cloud-manager/internal/identity"
 )
 
-func (s Store) claimPodmanPreflight(ctx context.Context, token string, scope identity.Scope, connector string, targets PodmanTargets) (podmanPreflightClaim, error) {
-	var result podmanPreflightClaim
+func (f connectorPreflights[C, I]) claim(ctx context.Context, s Store, token string, scope identity.Scope, connector string, targets C) (connectorPreflightClaim[I], error) {
+	var result connectorPreflightClaim[I]
 	if !targets.valid() {
 		return result, ErrInvalid
 	}
@@ -22,22 +22,22 @@ func (s Store) claimPodmanPreflight(ctx context.Context, token string, scope ide
 	}
 	err = s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
 		args := []any{scope.Tenant, scope.Project, connector, raw}
-		if _, err := tx.ExecContext(ctx, `UPDATE cmp_local_connectors SET podman_targets=$4::jsonb,podman_targets_at=statement_timestamp()
+		if _, err := tx.ExecContext(ctx, `UPDATE cmp_local_connectors SET `+f.catalog+`=$4::jsonb,`+f.catalog+`_at=statement_timestamp()
 			WHERE (tenant_id,project_id,connector_id)=($1,$2,$3)
-			AND (podman_targets_at IS NULL OR podman_targets_at<statement_timestamp()-interval '15 seconds' OR podman_targets<>$4::jsonb)`, args...); err != nil {
+			AND (`+f.catalog+`_at IS NULL OR `+f.catalog+`_at<statement_timestamp()-interval '15 seconds' OR `+f.catalog+`<>$4::jsonb)`, args...); err != nil {
 			return err
 		}
 		lease := rand.Text()
 		hash := sha256.Sum256([]byte(lease))
 		var input []byte
-		err := tx.QueryRowContext(ctx, `UPDATE cmp_local_podman_preflights p
+		err := tx.QueryRowContext(ctx, `UPDATE `+f.table+` p
 			SET state='claimed',lease_hash=$5,lease_until=statement_timestamp()+interval '25 seconds'
-			WHERE `+podmanPreflightScope+` AND p.id=(
-				SELECT p.id FROM cmp_local_podman_preflights p WHERE `+podmanPreflightScope+`
+			WHERE `+preflightScope+` AND p.id=(
+				SELECT p.id FROM `+f.table+` p WHERE `+preflightScope+`
 				AND p.expires_at>statement_timestamp()+interval '20 seconds'
 				AND (p.state='pending' OR p.state='claimed' AND p.lease_until<=statement_timestamp())
 				AND jsonb_extract_path_text($4::jsonb,p.input->>'profile','generation')=p.input->>'generation'
-				AND `+podmanRequesterActive+` ORDER BY p.expires_at,p.id LIMIT 1)
+				AND `+preflightRequesterActive+` ORDER BY p.expires_at,p.id LIMIT 1 FOR UPDATE SKIP LOCKED)
 			RETURNING p.input`, append(args, hash[:])...).Scan(&input)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -51,7 +51,7 @@ func (s Store) claimPodmanPreflight(ctx context.Context, token string, scope ide
 	return result, err
 }
 
-func (s Store) settlePodmanPreflight(ctx context.Context, token string, scope identity.Scope, connector, id string, receipt podmanPreflightReceipt) error {
+func (f connectorPreflights[C, I]) settle(ctx context.Context, s Store, token string, scope identity.Scope, connector, id string, receipt connectorPreflightReceipt) error {
 	if !receipt.valid() {
 		return ErrInvalid
 	}
@@ -66,7 +66,7 @@ func (s Store) settlePodmanPreflight(ctx context.Context, token string, scope id
 	}
 	return s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, actor identity.Scope) error {
 		args := []any{scope.Tenant, scope.Project, connector, id, hash[:]}
-		state, raw, err := readClaimedPodmanPreflight(ctx, tx, args)
+		state, raw, err := f.readClaimed(ctx, tx, args)
 		if err != nil {
 			return err
 		}
@@ -81,20 +81,17 @@ func (s Store) settlePodmanPreflight(ctx context.Context, token string, scope id
 			return ErrConflict
 		}
 		if receipt.Plan != nil {
-			var current bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM cmp_local_connectors
-				WHERE (tenant_id,project_id,connector_id)=($1,$2,$3)
-				AND jsonb_extract_path_text(podman_targets,$4::text,'generation')=$5)`,
-				scope.Tenant, scope.Project, connector, raw.Profile, raw.Generation).Scan(&current); err != nil {
+			targets, err := f.readCatalog(ctx, tx, scope, connector)
+			if err != nil {
 				return err
 			}
-			if !current {
+			if !raw.matchesCatalogPlan(targets, *receipt.Plan) {
 				return ErrConflict
 			}
 		}
 		var applied string
-		err = tx.QueryRowContext(ctx, `UPDATE cmp_local_podman_preflights p SET state=$6,plan=$7::jsonb
-			WHERE `+podmanPreflightScope+` AND p.id=$4 AND p.lease_hash=$5 AND p.lease_until>statement_timestamp()
+		err = tx.QueryRowContext(ctx, `UPDATE `+f.table+` p SET state=$6,plan=$7::jsonb
+			WHERE `+preflightScope+` AND p.id=$4 AND p.state='claimed' AND p.lease_hash=$5 AND p.lease_until>statement_timestamp()
 			RETURNING id`, append(args, receipt.Status, plan)...).Scan(&applied)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrConflict
@@ -102,19 +99,20 @@ func (s Store) settlePodmanPreflight(ctx context.Context, token string, scope id
 		if err != nil {
 			return err
 		}
-		return recordOperation(ctx, tx, actor, id, "local_podman_preflight_"+receipt.Status)
+		return recordOperation(ctx, tx, actor, id, f.events+receipt.Status)
 	})
 }
 
-func readClaimedPodmanPreflight(ctx context.Context, tx *sql.Tx, args []any) (PodmanPreflightState, PodmanPreflightInput, error) {
+func (f connectorPreflights[C, I]) readClaimed(ctx context.Context, tx *sql.Tx, args []any) (ConnectorPreflightState, I, error) {
 	var raw []byte
-	state, err := scanPodmanPreflight(tx.QueryRowContext(ctx, `SELECT `+podmanPreflightColumns+`,p.input
-		FROM cmp_local_podman_preflights p WHERE `+podmanPreflightScope+` AND p.id=$4 AND p.lease_hash=$5
-		AND p.expires_at>statement_timestamp() AND `+podmanRequesterActive, args...), &raw)
+	state, err := scanConnectorPreflight(tx.QueryRowContext(ctx, `SELECT `+preflightColumns+`,p.input
+		FROM `+f.table+` p WHERE `+preflightScope+` AND p.id=$4 AND p.lease_hash=$5
+		AND p.expires_at>statement_timestamp() AND `+preflightRequesterActive, args...), &raw)
 	if errors.Is(err, ErrMissing) {
-		return PodmanPreflightState{}, PodmanPreflightInput{}, ErrConflict
+		var empty I
+		return ConnectorPreflightState{}, empty, ErrConflict
 	}
-	var input PodmanPreflightInput
+	var input I
 	if err == nil {
 		err = json.Unmarshal(raw, &input)
 	}

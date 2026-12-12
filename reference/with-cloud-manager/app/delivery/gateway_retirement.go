@@ -12,14 +12,15 @@ import (
 var errGatewayRetirement = errors.New("cannot verify the site retirement or its protected recovery point")
 
 type GatewayRetirement struct {
-	ProtectUntil       *time.Time `json:"protect_until,omitempty"`
-	ReclaimRuntime     bool       `json:"reclaim_runtime,omitempty"`
-	Bundle             string     `json:"bundle"`
-	Repository         string     `json:"repository"`
-	RecoveryPoint      string     `json:"recovery_point"`
-	RecoverySHA256     string     `json:"recovery_sha256"`
-	StopSHA256         string     `json:"stop_sha256"`
-	StopArtifactSHA256 string     `json:"stop_artifact_sha256"`
+	ConsoleRecoveryPoints []string   `json:"console_recovery_points,omitempty"`
+	ProtectUntil          *time.Time `json:"protect_until,omitempty"`
+	ReclaimRuntime        bool       `json:"reclaim_runtime,omitempty"`
+	Bundle                string     `json:"bundle"`
+	Repository            string     `json:"repository"`
+	RecoveryPoint         string     `json:"recovery_point"`
+	RecoverySHA256        string     `json:"recovery_sha256"`
+	StopSHA256            string     `json:"stop_sha256"`
+	StopArtifactSHA256    string     `json:"stop_artifact_sha256"`
 }
 
 type GatewayRetirementWorkload struct {
@@ -31,7 +32,7 @@ func (g *Gateway) HasManagedRetirement() bool { return g.profile.Retirement != n
 func (r GatewayRetirement) valid() bool {
 	return safeAbsolute(r.Bundle) && safeAbsolute(r.Repository) && namePattern.MatchString(r.RecoveryPoint) &&
 		hexDigestPattern.MatchString(r.RecoverySHA256) && hexDigestPattern.MatchString(r.StopSHA256) &&
-		hexDigestPattern.MatchString(r.StopArtifactSHA256) &&
+		hexDigestPattern.MatchString(r.StopArtifactSHA256) && validConsoleRecoveryPoints(r.ConsoleRecoveryPoints) &&
 		(r.ProtectUntil == nil || validRecoveryProtectionDeadline(*r.ProtectUntil))
 }
 
@@ -65,9 +66,7 @@ func (g *Gateway) lockRetirement(ctx context.Context) (*snapshotRepository, erro
 		return nil, errGatewayRetirement
 	}
 	receipt, err := repo.verifyRecoveryPoint(ctx, r.RecoveryPoint, r.RecoverySHA256)
-	point, bundle := receipt.Point, g.retiring
-	if err != nil || point.ComposeSHA256 != bundle.SHA256 || point.SourcePort != bundle.Target.Port ||
-		point.Database.Manifest.EngineID != bundle.Target.EngineID || point.Application.HealthPath != bundle.Application.HealthPath {
+	if err != nil || !g.matchesRetirementPoint(receipt.Point) {
 		repo.close()
 		return nil, errGatewayRetirement
 	}
@@ -88,8 +87,7 @@ func (g *Gateway) ExecuteRetirement(ctx context.Context, approved GatewayIntent,
 		return false, false, err
 	}
 	defer repo.close()
-	workload := GatewayRetirementWorkload{Project: g.retiring.Application.Name, Version: g.retiring.Application.Version,
-		SHA256: r.StopSHA256, ArtifactSHA256: r.StopArtifactSHA256}
+	workload := g.retirementWorkload()
 	if r.ReclaimRuntime {
 		state, _ := reclaim(ctx, workload, false, nil)
 		if state != "pending" && state != "reclaimed" {

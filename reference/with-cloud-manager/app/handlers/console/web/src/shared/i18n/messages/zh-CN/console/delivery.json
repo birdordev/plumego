@@ -184,5 +184,16 @@
   "delivery.retirement_reclaim_runtime": "回收站点容器和专用网络，保留数据卷及外部网络。",
   "delivery.retirement_keep_runtime": "保留已停止的容器、网络和数据卷。",
   "delivery.retirement_verified_reclaimed": "连接器已核验摘流量、停止应用和运行资源回收，恢复点已加保护。",
-  "delivery.retirement_verified_stopped": "连接器已核验摘流量和停止应用，恢复点已加保护。"
+  "delivery.retirement_verified_stopped": "连接器已核验摘流量和停止应用，恢复点已加保护。",
+  "delivery.retirement_workbench": "站点退役",
+  "delivery.retirement_no_targets": "当前连接器未发布可选站点和恢复点。",
+  "delivery.retirement_site": "站点与版本",
+  "delivery.retirement_point": "恢复点",
+  "delivery.retirement_deadline": "保护至所选日期结束（UTC）",
+  "delivery.retirement_preflight": "运行退役预检",
+  "delivery.retirement_waiting": "连接器正在核对流量入口、应用运行状态和备份。",
+  "delivery.retirement_ineligible": "站点、恢复点或保护期限已变化，请刷新后重试。",
+  "delivery.retirement_unavailable": "暂时无法验证站点或备份，请查看站点连接器日志。",
+  "delivery.retirement_expires": "计划在 {{0}} 到期。提交后须由其他有权人员审批。",
+  "delivery.retirement_reset": "丢弃本次预检"
 }

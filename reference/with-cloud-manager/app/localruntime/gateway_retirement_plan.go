@@ -3,8 +3,10 @@ package localruntime
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"with-cloud-manager/app/delivery"
+	"with-cloud-manager/internal/identity"
 )
 
 func (p OperationPlan) validProtectedGatewayRetirement() bool {
@@ -28,6 +30,54 @@ func checkGatewayProtectionDeadline(ctx context.Context, tx *sql.Tx, p Operation
 		return err
 	}
 	if !pending {
+		return ErrConflict
+	}
+	return nil
+}
+
+func (p OperationPlan) retirementCatalogBound() bool {
+	return p.retirementCatalogGeneration() != ""
+}
+
+func (p OperationPlan) retirementCatalogGeneration() string {
+	if p.Kind != "site-gateway" || p.Action != "retire" || p.Manifest == "" {
+		return ""
+	}
+	manifest, err := delivery.ParseGatewayRetirementManifest(p.Manifest)
+	if err != nil {
+		return ""
+	}
+	return manifest.CatalogGeneration
+}
+
+func checkRetirementCatalogRows(rows *sql.Rows, generation string) (retErr error) {
+	defer func() { retErr = errors.Join(retErr, rows.Close()) }()
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		manifest, err := delivery.ParseGatewayRetirementManifest(raw)
+		if err != nil {
+			return err
+		}
+		if manifest.CatalogGeneration != "" && manifest.CatalogGeneration != generation {
+			return ErrConflict
+		}
+	}
+	return rows.Err()
+}
+
+func checkRetirementCatalogCurrent(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, p OperationPlan) error {
+	manifest, err := delivery.ParseGatewayRetirementManifest(p.Manifest)
+	if err != nil {
+		return ErrInvalid
+	}
+	targets, err := retirementPreflights().readCatalog(ctx, tx, scope, connector)
+	if err != nil {
+		return err
+	}
+	if !matchesRetirementTarget(targets[p.Target+"/"+p.Version], manifest) {
 		return ErrConflict
 	}
 	return nil

@@ -3,7 +3,6 @@ package localruntime
 import (
 	"maps"
 	"slices"
-	"time"
 )
 
 const PodmanPreflightMigration = "0406_local_podman_preflights"
@@ -25,23 +24,16 @@ type PodmanPreflightInput struct {
 	Resource   string `json:"resource"`
 }
 
-type PodmanPreflightState struct {
-	ID        string         `json:"id"`
-	Status    string         `json:"status"`
-	ExpiresAt time.Time      `json:"expires_at"`
-	Plan      *OperationPlan `json:"plan,omitempty"`
+type PodmanPreflightState ConnectorPreflightState
+
+func podmanPreflights() connectorPreflights[PodmanTargets, PodmanPreflightInput] {
+	return connectorPreflights[PodmanTargets, PodmanPreflightInput]{
+		table: "cmp_local_podman_preflights", catalog: "podman_targets", events: "local_podman_preflight_",
+	}
 }
 
-type podmanPreflightClaim struct {
-	Work  *PodmanPreflightInput `json:"work,omitempty"`
-	Lease string                `json:"lease,omitempty"`
-}
-
-type podmanPreflightReceipt struct {
-	Plan   *OperationPlan `json:"plan,omitempty"`
-	Lease  string         `json:"lease"`
-	Status string         `json:"status"`
-}
+func (i PodmanPreflightInput) preflightID() string { return i.ID }
+func (targets PodmanTargets) empty() bool          { return len(targets) == 0 }
 
 func (p PodmanResourceProfile) preflightTargets() (PodmanTargetProfile, error) {
 	generation, err := p.generation()
@@ -105,20 +97,6 @@ func (i PodmanPreflightInput) matchesPlan(p OperationPlan) bool {
 		p.Action == i.Action && p.Resource == i.Resource && p.valid()
 }
 
-func (r podmanPreflightReceipt) valid() bool {
-	if !validPodmanPreflightLease(r.Lease) {
-		return false
-	}
-	switch r.Status {
-	case "ready":
-		return r.Plan != nil && r.Plan.Kind == podmanResourceKind && r.Plan.valid()
-	case "ineligible", "unavailable":
-		return r.Plan == nil
-	default:
-		return false
-	}
-}
-
-func validPodmanPreflightLease(lease string) bool {
-	return len(lease) >= 24 && validLabel.MatchString(lease)
+func (i PodmanPreflightInput) matchesCatalogPlan(targets PodmanTargets, _ OperationPlan) bool {
+	return i.matches(targets)
 }

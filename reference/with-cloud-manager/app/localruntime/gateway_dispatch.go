@@ -18,6 +18,19 @@ func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, ex
 	if err != nil {
 		return "", false, operationError("profile", err)
 	}
+	if op.Plan.retirementCatalogBound() {
+		manifest, err := delivery.ParseGatewayRetirementManifest(op.Plan.Manifest)
+		if err != nil {
+			return "", false, operationError("profile", err)
+		}
+		gateway, _, _, err = gateway.SelectConsoleRetirement(delivery.GatewayRetirementSelection{
+			Generation: manifest.CatalogGeneration, RecoveryPoint: manifest.RecoveryPoint,
+			RecoverySHA: manifest.RecoverySHA, ProtectUntil: manifest.ProtectUntil,
+		})
+		if err != nil {
+			return "", false, operationError("profile", err)
+		}
+	}
 	lifecycle := op.Plan.Action
 	if lifecycle == "apply" {
 		lifecycle = ""

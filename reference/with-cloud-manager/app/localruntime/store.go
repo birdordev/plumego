@@ -68,7 +68,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, NativeProjectHistoryMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, PodmanPreflightMigration)
+	if err := dbschema.Apply(ctx, db, PodmanPreflightMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, RetirementPreflightMigration)
 }
 
 func MigrateContainerAlerts(ctx context.Context, db *sql.DB) error {

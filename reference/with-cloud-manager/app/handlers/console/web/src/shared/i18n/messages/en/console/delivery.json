@@ -184,5 +184,16 @@
   "delivery.retirement_reclaim_runtime": "Reclaim site containers and dedicated networks. Keep data volumes and external networks.",
   "delivery.retirement_keep_runtime": "Keep stopped containers, networks and data volumes.",
   "delivery.retirement_verified_reclaimed": "The connector verified that traffic was removed, the application stopped, runtime resources were reclaimed, and the recovery point is protected.",
-  "delivery.retirement_verified_stopped": "The connector verified that traffic was removed, the application stopped, and the recovery point is protected."
+  "delivery.retirement_verified_stopped": "The connector verified that traffic was removed, the application stopped, and the recovery point is protected.",
+  "delivery.retirement_workbench": "Retire site",
+  "delivery.retirement_no_targets": "This connector has not published eligible sites and recovery points.",
+  "delivery.retirement_site": "Site and release",
+  "delivery.retirement_point": "Recovery point",
+  "delivery.retirement_deadline": "Protect through the selected day (UTC)",
+  "delivery.retirement_preflight": "Run retirement preflight",
+  "delivery.retirement_waiting": "The connector is checking ingress, application state and backups.",
+  "delivery.retirement_ineligible": "The site, recovery point or protection deadline changed. Refresh and try again.",
+  "delivery.retirement_unavailable": "The connector could not verify the site or backups. Check its logs.",
+  "delivery.retirement_expires": "This plan expires at {{0}}. Another authorized person must approve it.",
+  "delivery.retirement_reset": "Discard this preflight"
 }

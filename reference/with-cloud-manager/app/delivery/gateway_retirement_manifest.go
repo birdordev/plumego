@@ -8,13 +8,14 @@ import (
 )
 
 type GatewayRetirementManifest struct {
-	Application   string    `json:"application"`
-	Release       string    `json:"release"`
-	Domains       []string  `json:"domains"`
-	RecoveryPoint string    `json:"recovery_point"`
-	RecoverySHA   string    `json:"recovery_sha256"`
-	ProtectUntil  time.Time `json:"protect_until"`
-	Reclaim       bool      `json:"reclaim_runtime"`
+	Application       string    `json:"application"`
+	Release           string    `json:"release"`
+	Domains           []string  `json:"domains"`
+	RecoveryPoint     string    `json:"recovery_point"`
+	RecoverySHA       string    `json:"recovery_sha256"`
+	ProtectUntil      time.Time `json:"protect_until"`
+	Reclaim           bool      `json:"reclaim_runtime"`
+	CatalogGeneration string    `json:"catalog_generation,omitempty"`
 }
 
 func (g *Gateway) describeRetirement() (string, error) {
@@ -25,7 +26,7 @@ func (g *Gateway) describeRetirement() (string, error) {
 	body, err := json.Marshal(GatewayRetirementManifest{
 		Application: g.retiring.Application.Name, Release: g.retiring.Application.Version,
 		Domains: g.profile.RetireDomains, RecoveryPoint: r.RecoveryPoint, RecoverySHA: r.RecoverySHA256,
-		ProtectUntil: r.ProtectUntil.UTC(), Reclaim: r.ReclaimRuntime,
+		ProtectUntil: r.ProtectUntil.UTC(), Reclaim: r.ReclaimRuntime, CatalogGeneration: g.retirementCatalogGeneration,
 	})
 	if err != nil {
 		return "", err
@@ -43,13 +44,9 @@ func ParseGatewayRetirementManifest(raw string) (GatewayRetirementManifest, erro
 	}
 	if !namePattern.MatchString(m.Application) || !versionPattern.MatchString(m.Release) ||
 		!namePattern.MatchString(m.RecoveryPoint) || !hexDigestPattern.MatchString(m.RecoverySHA) ||
-		!validRecoveryProtectionDeadline(m.ProtectUntil) || len(m.Domains) == 0 || len(m.Domains) > 24 || !slices.IsSorted(m.Domains) {
+		!validRecoveryProtectionDeadline(m.ProtectUntil) ||
+		m.CatalogGeneration != "" && !hexDigestPattern.MatchString(m.CatalogGeneration) || !validRetirementDomains(m.Domains) {
 		return m, errGatewayRetirement
-	}
-	for i, domain := range m.Domains {
-		if !validDomain(domain) || i > 0 && m.Domains[i-1] == domain {
-			return m, errGatewayRetirement
-		}
 	}
 	m.ProtectUntil = m.ProtectUntil.UTC()
 	body, err := json.Marshal(m)
@@ -64,4 +61,16 @@ func ParseGatewayRetirementManifest(raw string) (GatewayRetirementManifest, erro
 
 func GatewayRetirementFingerprint(gateway, version, artifact, baseline, manifest string) string {
 	return sum([]byte(strings.Join([]string{"site-gateway-retirement-v1", gateway, version, artifact, baseline, manifest}, "\x00")))
+}
+
+func validRetirementDomains(domains []string) bool {
+	if len(domains) == 0 || len(domains) > 24 || !slices.IsSorted(domains) {
+		return false
+	}
+	for i, domain := range domains {
+		if !validDomain(domain) || i > 0 && domains[i-1] == domain {
+			return false
+		}
+	}
+	return true
 }

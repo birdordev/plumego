@@ -37,7 +37,7 @@ func scanOperation(row interface{ Scan(...any) error }) (Operation, error) {
 }
 
 func (s Store) SubmitOperation(ctx context.Context, token string, scope identity.Scope, id string, input OperationInput) (Operation, error) {
-	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.workspaceWrite() {
+	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.workspaceWrite() || input.Plan.retirementCatalogBound() {
 		return Operation{}, ErrInvalid
 	}
 	var result Operation
@@ -167,6 +167,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 				return err
 			}
 		}
+		if status == operationApproved && current.Plan.retirementCatalogBound() {
+			if err := checkRetirementCatalogCurrent(ctx, tx, scope, id, current.Plan); err != nil {
+				return err
+			}
+		}
 		if status == operationApproved && current.Plan.Version != "" {
 			if err := checkOperationVersion(ctx, tx, scope, id, current.Plan); err != nil {
 				return err
@@ -208,6 +213,15 @@ func recordOperation(ctx context.Context, tx *sql.Tx, actor identity.Scope, id, 
 }
 
 func checkOperationVersion(ctx context.Context, tx *sql.Tx, scope identity.Scope, id string, plan OperationPlan) error {
+	if generation := plan.retirementCatalogGeneration(); generation != "" {
+		rows, err := tx.QueryContext(ctx, `SELECT plan->>'manifest' FROM cmp_local_operations`+operationScope+`
+			AND plan->>'kind'=$4 AND plan->>'target'=$5 AND plan->>'version'=$6 AND plan->>'action'='retire'
+			AND plan->>'manifest' IS NOT NULL AND approver IS NOT NULL`, scope.Tenant, scope.Project, id, plan.Kind, plan.Target, plan.Version)
+		if err != nil {
+			return err
+		}
+		return checkRetirementCatalogRows(rows, generation)
+	}
 	var differs, previouslyDeployed bool
 	err := tx.QueryRowContext(ctx, `SELECT
 		COALESCE(bool_or(plan->>'artifact_sha256'<>$7),false),
