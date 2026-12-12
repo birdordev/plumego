@@ -23,5 +23,11 @@
   "certificates.fingerprint": "Certificate SHA-256",
   "certificates.show_fingerprint": "Show fingerprint",
   "certificates.empty_sites": "This gateway release has no configured sites.",
-  "certificates.no_checks": "The monitoring source has no completed checks yet."
+  "certificates.no_checks": "The monitoring source has no completed checks yet.",
+  "certificates.binding": "Site certificate binding",
+  "certificates.bind": "Bind certificate",
+  "certificates.bound": "Certificate bound and HTTPS verified",
+  "certificates.binding_restored": "Previous certificate configuration restored",
+  "certificates.gateway_version_label": "Gateway configuration version",
+  "certificates.previous_fingerprint": "Previous certificate SHA-256"
 }

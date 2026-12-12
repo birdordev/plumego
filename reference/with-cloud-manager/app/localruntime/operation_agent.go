@@ -116,6 +116,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, executionErr = runPodmanResourceOperation(workCtx, a.config, *op, execute, authorize)
 	case "compose":
 		state, dispatched, executionErr = composeOperation(workCtx, a.config, *op, execute, authorize)
+	case siteCertificateBindingKind:
+		state, dispatched, executionErr = siteCertificateBindingOperation(workCtx, a.config, *op, execute, authorize)
 	case nativeLNMPReleaseKind:
 		state, dispatched, executionErr = nativeLNMPReleaseOperation(workCtx, a.config, *op, execute, authorize)
 	case "site-gateway":

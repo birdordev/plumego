@@ -201,7 +201,7 @@ func compareBundle(dir string, files map[string][]byte) error {
 	return nil
 }
 
-func readPrivate(path string, limit int64) ([]byte, error) {
+func readPrivate(path string, limit int64) (_ []byte, retErr error) {
 	if !safeAbsolute(path) {
 		return nil, errors.New("absolute protected file path required")
 	}
@@ -213,7 +213,11 @@ func readPrivate(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = f.Close() }()
+	defer func() {
+		if err := f.Close(); err != nil {
+			retErr = errors.Join(retErr, errors.New("cannot close protected file"))
+		}
+	}()
 	current, err := f.Stat()
 	if err != nil || !os.SameFile(meta, current) {
 		return nil, errors.New("file identity changed")

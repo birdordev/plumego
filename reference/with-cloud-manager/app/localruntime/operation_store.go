@@ -235,7 +235,8 @@ func checkOperationVersion(ctx context.Context, tx *sql.Tx, scope identity.Scope
 		COALESCE(bool_or(plan->>'artifact_sha256'<>$7),false),
 		COALESCE(bool_or(status='succeeded' AND plan->>'action'<>'stop'),false)
 		FROM cmp_local_operations`+operationScope+` AND plan->>'kind'=$4 AND plan->>'target'=$5 AND plan->>'version'=$6
-		AND approver IS NOT NULL`, scope.Tenant, scope.Project, id, plan.Kind, plan.Target, plan.Version, plan.ArtifactSHA256).
+		AND approver IS NOT NULL AND ($4<>'`+siteCertificateBindingKind+`' OR plan->>'resource'=$8)`,
+		scope.Tenant, scope.Project, id, plan.Kind, plan.Target, plan.Version, plan.ArtifactSHA256, plan.Resource).
 		Scan(&differs, &previouslyDeployed)
 	if err != nil {
 		return err

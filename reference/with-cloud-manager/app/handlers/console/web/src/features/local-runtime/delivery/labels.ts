@@ -28,6 +28,7 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
   'colima-profile': translate('ui.local_colima_profile'),
   'lima-vm': translate('ui.local_lima_vm'),
   'site-gateway': translate('delivery.gateway'),
+  'site-certificate-bind': translate('certificates.binding'),
   'site-firewall': translate('firewall.change_title'),
   'site-mysql-restore': translate('delivery.mysql_restore'),
   'site-postgres-restore': translate('delivery.postgres'),
@@ -47,6 +48,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
   install: translate('delivery.install'),
   apply: translate('delivery.apply'),
   adopt: translate('delivery.gateway_adopt'),
+  bind: translate('certificates.bind'),
   retire: translate('delivery.gateway_retire'),
   publish: translate('delivery.publish'),
   archive: translate('workspace_files.archive_title'),
@@ -118,5 +120,9 @@ export function operationActionLabel(kind: string, action: string) {
 
 export function operationReceiptLabel(kind: string, state: string) {
   if (kind === 'site-container-lifecycle' && state === 'retired') return translate('delivery.container_retired')
+  if (kind === 'site-certificate-bind') {
+    if (state === 'bound') return translate('certificates.bound')
+    if (state === 'rolled_back') return translate('certificates.binding_restored')
+  }
   return receiptStates[state] ?? state
 }

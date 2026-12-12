@@ -863,7 +863,7 @@ CMP_TEST_PROJECT_RUNTIME_MATRIX=/absolute/private/runtime-matrix.json \
 
 ## HTTPS 证书检查
 
-Caddy 管理签发及续期。应用迁移 `0409_local_website_certificates` 后升级 API、控制台、告警控制器和站点连接器。在连接器 JSON 中登记 `website_certificates`，每项指定独立的来源名、站点私有网关配置的绝对路径和可选的临期阈值。
+Caddy 管理自动 HTTPS 站点的签发及续期。已有 PEM 证书的站点可走[证书导入与审批绑定](site-certificate-binding.md)。应用迁移 `0409_local_website_certificates` 后升级 API、控制台、告警控制器和站点连接器。在连接器 JSON 中登记 `website_certificates`，每项指定独立的来源名、站点私有网关配置的绝对路径和可选的临期阈值。
 
 ```json
 {

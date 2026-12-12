@@ -41,6 +41,7 @@ type collectorConfig struct {
 	ClickHouseRestores  []string                   `json:"clickhouse_restore_profiles,omitempty"`
 	DatabaseProfiles    []string                   `json:"database_profiles,omitempty"`
 	NativeLNMPReleases  []string                   `json:"native_lnmp_releases,omitempty"`
+	CertificateBindings []string                   `json:"certificate_binding_profiles,omitempty"`
 	GatewayProfiles     []string                   `json:"gateway_profiles,omitempty"`
 	ComposeProfiles     []string                   `json:"compose_profiles,omitempty"`
 	PodmanCompose       []podmanComposeSource      `json:"podman_compose,omitempty"`
@@ -84,12 +85,12 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && cfg.LinuxHost == nil && len(cfg.KubernetesProfiles) == 0 &&
 			len(cfg.ContainerSources) == 0 && len(cfg.ContainerdSources) == 0 && len(cfg.WebsiteTraffic) == 0 && len(cfg.WebsiteCertificates) == 0 && len(cfg.Workspaces) == 0 &&
 			len(cfg.FirewallScans) == 0 && len(cfg.FirewallChanges) == 0 && len(cfg.PodmanResources) == 0 && len(cfg.SiteRecoveryDrills) == 0 && len(cfg.ProjectRuntimes) == 0 && len(cfg.ProjectReleases) == 0 &&
-			len(cfg.ContainerLifecycles) == 0 && len(cfg.NativeLNMPReleases) == 0 && len(cfg.PVCRecoveries) == 0 && len(cfg.PostgresPITR) == 0 && len(cfg.MySQLPITR) == 0 && len(cfg.KeeperApprovals) == 0 && len(cfg.ClickHouseRestores) == 0 && len(cfg.CacheAOFRestores) == 0 && (len(cfg.PodmanCompose) == 0 || len(cfg.ComposeProfiles) == 0)) ||
+			len(cfg.ContainerLifecycles) == 0 && len(cfg.NativeLNMPReleases) == 0 && len(cfg.CertificateBindings) == 0 && len(cfg.PVCRecoveries) == 0 && len(cfg.PostgresPITR) == 0 && len(cfg.MySQLPITR) == 0 && len(cfg.KeeperApprovals) == 0 && len(cfg.ClickHouseRestores) == 0 && len(cfg.CacheAOFRestores) == 0 && (len(cfg.PodmanCompose) == 0 || len(cfg.ComposeProfiles) == 0)) ||
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
 		(cfg.OperationWorkers != 0 && !cfg.managedOperations()) ||
-		len(cfg.NativeLNMPReleases) != 0 && !cleanAbsolute(cfg.OperationJournal) ||
+		(len(cfg.NativeLNMPReleases) != 0 || len(cfg.CertificateBindings) != 0) && !cleanAbsolute(cfg.OperationJournal) ||
 		((cfg.hasWorkspaceWrites() || len(cfg.FirewallChanges) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.ProjectRuntimes) != 0 ||
-			len(cfg.ContainerLifecycles) != 0 || len(cfg.NativeLNMPReleases) != 0 || len(cfg.PVCRecoveries) != 0 || len(cfg.PostgresPITR) != 0 || len(cfg.MySQLPITR) != 0 || len(cfg.KeeperApprovals) != 0 || (len(cfg.ClickHouseRestores) != 0 || len(cfg.CacheAOFRestores) != 0)) && cfg.OperationWorkers == 0) ||
+			len(cfg.ContainerLifecycles) != 0 || len(cfg.NativeLNMPReleases) != 0 || len(cfg.CertificateBindings) != 0 || len(cfg.PVCRecoveries) != 0 || len(cfg.PostgresPITR) != 0 || len(cfg.MySQLPITR) != 0 || len(cfg.KeeperApprovals) != 0 || (len(cfg.ClickHouseRestores) != 0 || len(cfg.CacheAOFRestores) != 0)) && cfg.OperationWorkers == 0) ||
 		!validTrafficSources(cfg.WebsiteTraffic) || !validWebsiteCertificateSources(cfg.WebsiteCertificates) || !validWorkspaceMounts(cfg.Workspaces) {
 		return collectorConfig{}, errConfig
 	}
@@ -106,11 +107,11 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 	}
 	if len(cfg.ManagedContainers) > 32 || len(cfg.ContainerLifecycles) > 32 || len(cfg.FileProfiles) > 16 || len(cfg.ServiceProfiles) > 16 ||
 		len(cfg.ProjectReleases) > delivery.MaxProjectReleaseProfiles || len(cfg.ProjectRuntimes) > 32 ||
-		len(cfg.DatabaseProfiles) > 16 || len(cfg.SiteRecoveryDrills) > 8 || len(cfg.PVCRecoveries) > 8 || len(cfg.PostgresPITR) > 8 || len(cfg.MySQLPITR) > 8 || len(cfg.KeeperApprovals) > 8 || len(cfg.ClickHouseRestores) > 8 || len(cfg.CacheAOFRestores) > 8 || len(cfg.NativeLNMPReleases) > maxNativeLNMPReleases || len(cfg.GatewayProfiles) > 16 || len(cfg.ComposeProfiles) > 32 || len(cfg.FirewallScans) > 8 || len(cfg.FirewallChanges) > 8 ||
+		len(cfg.DatabaseProfiles) > 16 || len(cfg.SiteRecoveryDrills) > 8 || len(cfg.PVCRecoveries) > 8 || len(cfg.PostgresPITR) > 8 || len(cfg.MySQLPITR) > 8 || len(cfg.KeeperApprovals) > 8 || len(cfg.ClickHouseRestores) > 8 || len(cfg.CacheAOFRestores) > 8 || len(cfg.NativeLNMPReleases) > maxNativeLNMPReleases || len(cfg.GatewayProfiles) > 16 || len(cfg.CertificateBindings) > 24 || len(cfg.ComposeProfiles) > 32 || len(cfg.FirewallScans) > 8 || len(cfg.FirewallChanges) > 8 ||
 		len(cfg.PodmanResources) > 8 || len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil && len(cfg.PodmanCompose) == 0 || !cfg.validPodmanCompose() {
 		return collectorConfig{}, errConfig
 	}
-	for _, profiles := range [][]string{cfg.ComposeProfiles, cfg.GatewayProfiles, cfg.NativeLNMPReleases, cfg.DatabaseProfiles, cfg.SiteRecoveryDrills, cfg.PVCRecoveries, cfg.PostgresPITR, cfg.MySQLPITR, cfg.KeeperApprovals, cfg.ClickHouseRestores, cfg.CacheAOFRestores, cfg.ServiceProfiles, cfg.ProjectReleases,
+	for _, profiles := range [][]string{cfg.ComposeProfiles, cfg.GatewayProfiles, cfg.CertificateBindings, cfg.NativeLNMPReleases, cfg.DatabaseProfiles, cfg.SiteRecoveryDrills, cfg.PVCRecoveries, cfg.PostgresPITR, cfg.MySQLPITR, cfg.KeeperApprovals, cfg.ClickHouseRestores, cfg.CacheAOFRestores, cfg.ServiceProfiles, cfg.ProjectReleases,
 		cfg.ProjectRuntimes, cfg.FileProfiles, cfg.ManagedContainers, cfg.ContainerLifecycles, cfg.FirewallScans, cfg.FirewallChanges, cfg.PodmanResources} {
 		for _, path := range profiles {
 			if !cleanAbsolute(path) {
@@ -240,7 +241,7 @@ func (cfg collectorConfig) hasWorkspaceWrites() bool {
 func (cfg collectorConfig) managedOperations() bool {
 	return cfg.hasWorkspaceWrites() || len(cfg.PodmanResources) != 0 || len(cfg.FirewallChanges) != 0 ||
 		len(cfg.ManagedContainers) != 0 || len(cfg.ContainerLifecycles) != 0 ||
-		len(cfg.FileProfiles) != 0 || len(cfg.ServiceProfiles) != 0 || len(cfg.ProjectReleases) != 0 || len(cfg.ProjectRuntimes) != 0 || len(cfg.DatabaseProfiles) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.PVCRecoveries) != 0 || len(cfg.PostgresPITR) != 0 || len(cfg.MySQLPITR) != 0 || len(cfg.KeeperApprovals) != 0 || (len(cfg.ClickHouseRestores) != 0 || len(cfg.CacheAOFRestores) != 0) || len(cfg.NativeLNMPReleases) != 0 || len(cfg.GatewayProfiles) != 0 || len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || len(cfg.KubernetesInstalls) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
+		len(cfg.FileProfiles) != 0 || len(cfg.ServiceProfiles) != 0 || len(cfg.ProjectReleases) != 0 || len(cfg.ProjectRuntimes) != 0 || len(cfg.DatabaseProfiles) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.PVCRecoveries) != 0 || len(cfg.PostgresPITR) != 0 || len(cfg.MySQLPITR) != 0 || len(cfg.KeeperApprovals) != 0 || (len(cfg.ClickHouseRestores) != 0 || len(cfg.CacheAOFRestores) != 0) || len(cfg.NativeLNMPReleases) != 0 || len(cfg.CertificateBindings) != 0 || len(cfg.GatewayProfiles) != 0 || len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || len(cfg.KubernetesInstalls) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
 		cfg.Lima != nil && cfg.Lima.ManagedHome != ""
 }
 

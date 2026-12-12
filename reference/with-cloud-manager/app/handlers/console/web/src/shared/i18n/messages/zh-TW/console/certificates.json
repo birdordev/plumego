@@ -23,5 +23,11 @@
   "certificates.fingerprint": "憑證 SHA-256",
   "certificates.show_fingerprint": "查看指紋",
   "certificates.empty_sites": "目前的閘道版本未設定網站。",
-  "certificates.no_checks": "目前的監控來源尚無完整檢查結果。"
+  "certificates.no_checks": "目前的監控來源尚無完整檢查結果。",
+  "certificates.binding": "站點憑證繫結",
+  "certificates.bind": "繫結憑證",
+  "certificates.bound": "憑證已繫結，HTTPS 驗證通過",
+  "certificates.binding_restored": "已還原原憑證設定",
+  "certificates.gateway_version_label": "閘道設定版本",
+  "certificates.previous_fingerprint": "原憑證 SHA-256"
 }

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { time } from '@/shared/api/fields'
 import { request } from '@/features/session/client'
 import { readGatewayRetirement } from './gateway-retirement'
+import { readGatewayCertificateManifest } from './gateway-certificate'
 import { readNativeLNMPApproval } from './native-lnmp'
 import { workspaceTransferLimit } from '../files/api'
 import { pvcRecoveryEvidence, readPVCRecoveryPlan } from './pvcRecovery'
@@ -145,6 +146,11 @@ export const localPlan = z.strictObject({
   if (kind === 'site-gateway' && action === 'retire' && manifest) {
     return !!readGatewayRetirement(manifest) && !!version && !!baseline_sha256 &&
       !resource && !generation && !source && !origin && size === undefined
+  }
+  if (kind === 'site-certificate-bind') {
+    const certificate = readGatewayCertificateManifest(manifest)
+    return !!certificate && action === 'bind' && certificate.domain === resource && !!version && !!baseline_sha256 &&
+      !generation && !source && !origin && size === undefined
   }
   if (manifest !== undefined) return false
   if (kind === 'workspace-copy' || kind === 'workspace-move') return !!resource && !!generation && !!source && source !== resource &&

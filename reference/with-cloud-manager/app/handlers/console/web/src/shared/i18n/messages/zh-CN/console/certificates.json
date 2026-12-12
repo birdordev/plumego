@@ -23,5 +23,11 @@
   "certificates.fingerprint": "证书 SHA-256",
   "certificates.show_fingerprint": "查看指纹",
   "certificates.empty_sites": "当前网关版本未配置站点。",
-  "certificates.no_checks": "当前监控源尚无完整检查结果。"
+  "certificates.no_checks": "当前监控源尚无完整检查结果。",
+  "certificates.binding": "站点证书绑定",
+  "certificates.bind": "绑定证书",
+  "certificates.bound": "证书已绑定，HTTPS 验证通过",
+  "certificates.binding_restored": "已恢复原证书配置",
+  "certificates.gateway_version_label": "网关配置版本",
+  "certificates.previous_fingerprint": "原证书 SHA-256"
 }
