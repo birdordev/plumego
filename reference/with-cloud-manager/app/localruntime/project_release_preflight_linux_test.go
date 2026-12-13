@@ -24,7 +24,7 @@ func TestLiveNativeProjectWebRelease(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
 	targets, paths, err := describeProjectReleaseCatalog(ctx, cfg)
-	if err != nil || len(targets) != 6 {
+	if err != nil || len(targets) != 15 {
 		t.Fatalf("catalog: %d targets, error=%v", len(targets), err)
 	}
 	prepare := func(version, action string) OperationPlan {

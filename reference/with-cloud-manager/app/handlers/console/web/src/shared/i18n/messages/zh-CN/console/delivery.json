@@ -100,7 +100,7 @@
   "delivery.project_current_version": "观测版本",
   "delivery.project_empty": "暂无原生项目",
   "delivery.project_registered_versions": "已登记版本",
-  "delivery.project_release_history": "发布与回滚记录",
+  "delivery.project_release_history": "发布与服务操作历史",
   "delivery.project_no_releases": "暂无发布或回滚记录",
   "delivery.project_runtime": "项目运行时",
   "delivery.project_unit_digest": "systemd 单元摘要",

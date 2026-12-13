@@ -100,7 +100,7 @@
   "delivery.project_current_version": "觀測版本",
   "delivery.project_empty": "暫無原生專案",
   "delivery.project_registered_versions": "已登錄版本",
-  "delivery.project_release_history": "發佈與回復記錄",
+  "delivery.project_release_history": "發佈與服務操作記錄",
   "delivery.project_no_releases": "暫無發佈或回復記錄",
   "delivery.project_runtime": "專案執行環境",
   "delivery.project_unit_digest": "systemd 單元摘要",

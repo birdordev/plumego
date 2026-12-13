@@ -100,7 +100,7 @@
   "delivery.project_current_version": "Observed version",
   "delivery.project_empty": "No native projects",
   "delivery.project_registered_versions": "Registered versions",
-  "delivery.project_release_history": "Release and rollback history",
+  "delivery.project_release_history": "Release and service history",
   "delivery.project_no_releases": "No releases or rollbacks",
   "delivery.project_runtime": "Project runtime",
   "delivery.project_unit_digest": "systemd unit digest",

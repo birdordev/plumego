@@ -35,7 +35,7 @@
 | P0 恢复工作台 | 有站点联合恢复点、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复。PVC 文件级恢复、两种数据库的时间点恢复、ClickHouse 分片、Keeper 元数据及 Redis/Valkey 多段 AOF 恢复支持网页预检、审批和读回 | 扩大网页恢复计划覆盖范围，联动保留、审批、隔离目标、逐分片或逐卷验证与读回。记录 RPO／RTO、缺档与不匹配证据 |
 | P1 备份仓库和计划 | 有本地仓库、配额、保留与计划备份 | 逐后端验证本地、S3、SFTP 和 WebDAV 的配置、连通性、失败重试、保留、校验和恢复。增加面板自身的隔离恢复 |
 | P0 Docker／Podman 与 Colima | 有 Compose、容器监控，Podman 已登记镜像、网络和卷可在网页预检、审批、执行和查看回执 | 补充分引擎操作页、仓库设置、Compose 模板和容器生命周期表单。分别验收 rootless Podman Compose 与 Colima Docker/containerd |
-| P1 多语言运行时与项目 | 有运行时制品安装、项目详情及已登记版本的网页发布和回滚审批，支持实际就绪读回 | 补齐 Go、Java、Node.js、PHP、Python、.NET 和通用项目的网页创建、配置、版本并行与服务启停，逐运行时验收网页流程 |
+| P1 多语言运行时与项目 | 有运行时制品安装、项目详情及已登记版本的网页发布、回滚和服务启停审批，支持实际就绪读回 | 补齐 Go、Java、Node.js、PHP、Python、.NET 和通用项目的网页创建、配置与版本并行，逐运行时验收网页流程 |
 | P1 主机监控、日志和站点统计 | 有机房快照、Pod／容器监控、主机历史、站点统计和项目告警 | 完成 CPU、内存、磁盘、网络、服务、访问和运行时的保留与聚合，统一诊断时间线，覆盖各采集源掉线与恢复 |
 | P0 告警与通知 | 有项目告警、接收组、Webhook、SMTP | 网页管理自定义规则、维护窗口、静默、恢复和投递失败。验收 SMTP、签名事件及企业微信、钉钉、飞书等接收通道 |
 | P0 主机防火墙与网站安全 | 有浏览器防火墙规则预检、审批、确认与自动回滚读回，以及扫描信号和限定目录完整性校验 | 补齐 WAF 观测与规则管理、封禁记录、防篡改基线、跨站点扫描去重及恶意文件隔离。用受控服务和目标机房验证恢复 |
@@ -48,6 +48,11 @@
 现有实现入口见 [多云参考服务](../../../../reference/with-cloud-manager/README.md)、[应用交付](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md)、[机房运维](../../../../reference/with-cloud-manager/docs/operations/k3s-fleet.md)、[混合环境验收](../../../../reference/with-cloud-manager/docs/acceptance/hybrid-runtime.md) 和 [站点容器监控](../../../../reference/with-cloud-manager/docs/resources/container-monitor.md)。
 
 ## 近期任务卡
+
+### 已交付 · 原生项目服务启停
+
+- 项目详情可以对现场已安装版本发起启动、停止和重启的预检及独立审批。执行绑定单元和 systemd 状态代次。结果证据先在站点持久化，再由连接器核对并提交。启停结果与发布历史合并显示，启停成功独立于回滚版本的发布资格。质量检查对应第 19、22、25–31、35、45–47、49–52 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/project-release-console.md#启动停止和重启)
+- 隔离 Linux 验证了实际启停、HTTP 就绪和停机后的端口拒绝，并验证了重复执行、过期基线和回执丢失。PostgreSQL 使用现场预检计划验证独立审批、租约和回滚版本资格。三语浏览器验证了预检、提交和历史回查，包含 390 px 窄屏。
 
 ### 已交付 · 原生项目详情发起发布与回滚
 

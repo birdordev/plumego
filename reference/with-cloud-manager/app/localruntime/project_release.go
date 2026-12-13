@@ -47,7 +47,14 @@ func projectReleaseOperation(ctx context.Context, cfg collectorConfig, op Operat
 			}
 		}
 	}
-	return delivery.ExecuteProjectRelease(ctx, profile, op.ID, delivery.ProjectReleaseIntent{
+	run := delivery.ExecuteProjectRelease
+	if delivery.ProjectServiceAction(plan.Action) {
+		if !plan.projectReleaseBound() {
+			return "", false, operationError("plan", ErrInvalid)
+		}
+		run = delivery.ExecuteProjectControl
+	}
+	return run(ctx, profile, op.ID, delivery.ProjectReleaseIntent{
 		Name: plan.Target, Version: plan.Version, Action: plan.Action, SHA256: intentSHA,
 		ArtifactSHA256: plan.ArtifactSHA256, BaselineSHA256: plan.BaselineSHA256,
 	}, execute, gate)

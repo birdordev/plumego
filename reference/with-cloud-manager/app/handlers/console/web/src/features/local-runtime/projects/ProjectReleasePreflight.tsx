@@ -4,29 +4,35 @@ import type { LocalOperation } from '../delivery/api'
 import { ConnectorPreflightPanel } from '../delivery/ConnectorPreflightPanel'
 import { defineConnectorPreflight } from '../delivery/connector-preflight-api'
 import { operationActionLabel } from '../delivery/labels'
-import { projectReleaseTargets } from './release-schema'
+import { projectReleaseTargets, projectServiceAction } from './release-schema'
 
-function projectPreflight(name: string) {
+export type ProjectPreflightMode = 'release' | 'service'
+
+function projectPreflight(name: string, mode: ProjectPreflightMode) {
+  const matches = (action: string) => projectServiceAction(action) === (mode === 'service')
   const api = defineConnectorPreflight('project-release', projectReleaseTargets,
-    (plan) => plan.kind === 'site-project-release' && plan.target === name && Boolean(plan.manifest))
+    (plan) => plan.kind === 'site-project-release' && plan.target === name && matches(plan.action) && Boolean(plan.manifest))
   return {
     ...api,
     async targets(connector: string, signal: AbortSignal) {
       const entries = await api.targets(connector, signal)
-      return Object.fromEntries(Object.entries(entries).filter(([, target]) => target.name === name))
+      return Object.fromEntries(Object.entries(entries).filter(([, target]) => target.name === name && matches(target.action)))
     },
   }
 }
 
-export function ProjectReleasePreflight({ connector, project, saved }: { connector: string; project: string; saved: (operation: LocalOperation) => void }) {
-  const api = useMemo(() => projectPreflight(project), [project])
+export function ProjectReleasePreflight({ connector, project, mode, saved }: {
+  connector: string; project: string; mode: ProjectPreflightMode; saved: (operation: LocalOperation) => void;
+}) {
+  const api = useMemo(() => projectPreflight(project, mode), [project, mode])
+  const service = mode === 'service'
   return <ConnectorPreflightPanel connector={connector} saved={saved} api={api} labels={{
-    title: translate('delivery.project_release_workbench'),
-    empty: translate('delivery.project_release_no_targets'),
+    title: service ? translate('delivery.project_service_workbench') : translate('delivery.project_release_workbench'),
+    empty: service ? translate('delivery.project_service_no_targets') : translate('delivery.project_release_no_targets'),
     target: translate('delivery.project_release_target'),
-    prepare: translate('delivery.project_release_preflight'),
-    waiting: translate('delivery.project_release_waiting'),
-    ineligible: translate('delivery.project_release_ineligible'),
-    unavailable: translate('delivery.project_release_unavailable'),
+    prepare: service ? translate('delivery.project_service_preflight') : translate('delivery.project_release_preflight'),
+    waiting: service ? translate('delivery.project_service_waiting') : translate('delivery.project_release_waiting'),
+    ineligible: service ? translate('delivery.project_service_ineligible') : translate('delivery.project_release_ineligible'),
+    unavailable: service ? translate('delivery.project_service_unavailable') : translate('delivery.project_release_unavailable'),
   }} option={(target) => target.version + ' · ' + operationActionLabel('site-project-release', target.action)} />
 }

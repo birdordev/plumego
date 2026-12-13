@@ -15,8 +15,8 @@ const systemUnitDirectory = "/etc/systemd/system"
 
 var errProjectRelease = errors.New("cannot verify native project release")
 
-// ErrProjectReleaseIneligible 表示候选版本已经部署，或回滚目标缺少现场基线。
-var ErrProjectReleaseIneligible = errors.New("project release does not change the current service or has no rollback baseline")
+// ErrProjectReleaseIneligible 表示现场状态不符合原生项目操作条件。
+var ErrProjectReleaseIneligible = errors.New("native project state does not meet the conditions for this operation")
 
 type ProjectReleaseProfile struct {
 	Name           string `json:"name"`

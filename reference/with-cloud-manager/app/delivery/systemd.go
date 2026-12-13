@@ -45,6 +45,7 @@ type siteService struct {
 type unitRuntime struct {
 	ServiceState
 	Invocation string
+	Transition string
 }
 
 func ServiceHostIdentity() (string, error) {
@@ -79,7 +80,7 @@ func (s siteService) command(ctx context.Context, args ...string) *exec.Cmd {
 }
 
 func (s siteService) state(ctx context.Context) (unitRuntime, error) {
-	out, err := s.command(ctx, "--all", "--property=Id,LoadState,ActiveState,SubState,InvocationID,FragmentPath,DropInPaths,NeedDaemonReload", "show", "--", s.Unit).Output()
+	out, err := s.command(ctx, "--all", "--property=Id,LoadState,ActiveState,SubState,InvocationID,StateChangeTimestampMonotonic,FragmentPath,DropInPaths,NeedDaemonReload", "show", "--", s.Unit).Output()
 	if err != nil || len(out) > 16<<10 {
 		return unitRuntime{}, errSiteService
 	}
@@ -107,7 +108,8 @@ func (s siteService) state(ctx context.Context) (unitRuntime, error) {
 	if !identifier(active) || !identifier(detail) || invocation != "" && !machineIDPattern.MatchString(invocation) {
 		return unitRuntime{}, errSiteService
 	}
-	return unitRuntime{ServiceState: ServiceState{Name: s.Name, Unit: s.Unit, Active: active, Detail: detail}, Invocation: invocation}, nil
+	return unitRuntime{ServiceState: ServiceState{Name: s.Name, Unit: s.Unit, Active: active, Detail: detail},
+		Invocation: invocation, Transition: values["StateChangeTimestampMonotonic"]}, nil
 }
 
 func InspectService(ctx context.Context, profile string) (ServiceState, error) {

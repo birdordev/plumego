@@ -3,6 +3,8 @@ package localruntime
 import (
 	"encoding/json"
 	"strings"
+
+	"with-cloud-manager/app/delivery"
 )
 
 type projectReleaseManifest struct {
@@ -24,20 +26,25 @@ func (p OperationPlan) projectReleaseManifest() (projectReleaseManifest, bool) {
 		p.SHA256 != p.projectReleaseFingerprint() {
 		return m, false
 	}
-	switch m.PreviousState {
-	case "absent":
-		if m.PreviousFragment != "" || p.Action == "rollback" {
-			return m, false
-		}
-	case "active", "inactive", "failed":
-		if !validSHA(m.PreviousFragment) || m.PreviousFragment == m.Target.FragmentSHA256 {
-			return m, false
-		}
-	default:
+	if !validProjectReleaseBaseline(m) {
 		return m, false
 	}
 	canonical, err := json.Marshal(m)
 	return m, err == nil && string(canonical) == p.Manifest
+}
+
+func validProjectReleaseBaseline(m projectReleaseManifest) bool {
+	if delivery.ProjectServiceAction(m.Target.Action) {
+		return m.PreviousFragment == m.Target.FragmentSHA256 && delivery.ProjectServiceEligible(m.Target.Action, m.PreviousState)
+	}
+	switch m.PreviousState {
+	case "absent":
+		return m.PreviousFragment == "" && m.Target.Action == "deploy"
+	case "active", "inactive", "failed":
+		return validSHA(m.PreviousFragment) && m.PreviousFragment != m.Target.FragmentSHA256
+	default:
+		return false
+	}
 }
 
 func (p OperationPlan) projectReleaseFingerprint() string {

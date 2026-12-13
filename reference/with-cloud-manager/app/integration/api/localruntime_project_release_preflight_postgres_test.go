@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	cloudapp "with-cloud-manager/app"
+	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/localruntime"
 	"with-cloud-manager/app/routers"
@@ -53,6 +54,9 @@ func TestNativeProjectWebReleaseApproval(t *testing.T) {
 	send("PUT", editConnector+"/observation", "agent", localruntime.Report{Sequence: 1}, 200, nil)
 	send("GET", editConnector+"/project-release-targets", "viewer", nil, 403, nil)
 	for _, tc := range []struct{ id, action, preview string }{
+		{"00000000-0000-4000-8000-000000000058", "start", "ready"},
+		{"00000000-0000-4000-8000-000000000059", "stop", "ready"},
+		{"00000000-0000-4000-8000-000000000060", "restart", "ready"},
 		{"00000000-0000-4000-8000-000000000061", "rollback", "ineligible"},
 		{"00000000-0000-4000-8000-000000000062", "deploy", "ready"},
 		{"00000000-0000-4000-8000-000000000063", "rollback", "ready"},
@@ -109,15 +113,23 @@ func TestNativeProjectWebReleaseApproval(t *testing.T) {
 			t.Fatal("missing release operation lease")
 		}
 		lease := map[string]string{"lease": work.Lease, "sha256": plan.SHA256}
-		receipt := map[string]string{"lease": work.Lease, "sha256": plan.SHA256, "status": "succeeded", "state": "running"}
+		result := "running"
+		if tc.action == "stop" {
+			result = "stopped"
+		}
+		receipt := map[string]string{"lease": work.Lease, "sha256": plan.SHA256, "status": "succeeded", "state": result}
 		send("PUT", op+"/receipt", "agent", receipt, 409, nil)
 		send("POST", claimURL, "agent", empty, 200, nil)
 		send("POST", op+"/authorize", "agent", lease, 409, nil)
 		send("POST", claimURL, "agent", targets, 200, nil)
 		send("POST", op+"/authorize", "agent", lease, 200, nil)
+		if delivery.ProjectServiceAction(tc.action) {
+			send("PUT", op+"/receipt", "agent", map[string]string{"lease": work.Lease, "sha256": plan.SHA256,
+				"status": "rejected", "state": "rolled_back"}, 409, nil)
+		}
 		var finished localruntime.Operation
 		send("PUT", op+"/receipt", "agent", receipt, 200, &finished)
-		if finished.Status != "succeeded" || finished.Plan != plan || finished.Receipt == nil || finished.Receipt.State != "running" {
+		if finished.Status != "succeeded" || finished.Plan != plan || finished.Receipt == nil || finished.Receipt.State != result {
 			t.Fatalf("unexpected terminal receipt: %+v", finished)
 		}
 	}
@@ -135,25 +147,32 @@ func nativeProjectWebFixtures(t *testing.T) map[string]localruntime.OperationPla
 			t.Fatal(err)
 		}
 	} else {
-		for _, action := range []string{"deploy", "rollback"} {
+		for _, action := range []string{"deploy", "rollback", "start", "stop", "restart"} {
 			artifact := strings.Repeat("a", 64)
 			plan := localruntime.OperationPlan{Kind: "site-project-release", Target: "billing", Version: "v1", Action: action,
 				ArtifactSHA256: artifact, BaselineSHA256: strings.Repeat("b", 64)}
 			plan.Manifest = `{"target":{"name":"billing","version":"v1","generation":"` + strings.Repeat("c", 64) + `","runtime":"go","host_sha256":"` +
 				strings.Repeat("d", 64) + `","artifact_sha256":"` + artifact + `","fragment_sha256":"` + strings.Repeat("e", 64) +
 				`","memory_mib":64,"cpu_milli":300,"readiness_probe":true,"action":"` + action + `"},"intent_sha256":"` + strings.Repeat("f", 64) + `"`
-			if action == "deploy" {
+			switch action {
+			case "deploy":
 				plan.Manifest += `,"previous_state":"absent"}`
-			} else {
+			case "rollback":
 				plan.Manifest += `,"previous_state":"active","previous_fragment_sha256":"` + strings.Repeat("9", 64) + `"}`
+			case "start":
+				plan.Manifest += `,"previous_state":"inactive","previous_fragment_sha256":"` + strings.Repeat("e", 64) + `"}`
+			default:
+				plan.Manifest += `,"previous_state":"active","previous_fragment_sha256":"` + strings.Repeat("e", 64) + `"}`
 			}
 			plan.SHA256 = composeFixtureDigest(strings.Join([]string{"native-project-console-v1", plan.Target, plan.Version,
 				plan.Action, plan.ArtifactSHA256, plan.BaselineSHA256, plan.Manifest}, "\x00"))
 			plans[action] = plan
 		}
 	}
-	if plans["deploy"].Target == "" || plans["rollback"].Target != plans["deploy"].Target {
-		t.Fatal("missing project plans")
+	for _, action := range []string{"deploy", "rollback", "start", "stop", "restart"} {
+		if plan := plans[action]; plan.Target == "" || plan.Target != plans["deploy"].Target || plan.Action != action {
+			t.Fatalf("missing project %s plan", action)
+		}
 	}
 	return plans
 }

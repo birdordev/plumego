@@ -24,7 +24,11 @@ func (t projectReleaseTarget) key() string {
 }
 
 func (t projectReleaseTarget) valid() bool {
-	return t.Valid() && (t.Action == "deploy" || t.Action == "rollback")
+	return t.Valid() && (t.Action == "deploy" || t.Action == "rollback" || delivery.ProjectServiceAction(t.Action))
+}
+
+func projectReleaseActions() []string {
+	return []string{"deploy", "rollback", "start", "stop", "restart"}
 }
 
 type projectReleaseTargets map[string]projectReleaseTarget
@@ -32,7 +36,8 @@ type projectReleaseTargets map[string]projectReleaseTarget
 func (t projectReleaseTargets) empty() bool { return len(t) == 0 }
 
 func (t projectReleaseTargets) valid() bool {
-	if t == nil || len(t) > delivery.MaxProjectReleaseProfiles*2 {
+	actions := projectReleaseActions()
+	if t == nil || len(t) > delivery.MaxProjectReleaseProfiles*len(actions) {
 		return false
 	}
 	for key, item := range t {
@@ -119,8 +124,9 @@ func (a agent) pollProjectReleasePreflights(ctx context.Context) error {
 }
 
 func describeProjectReleaseCatalog(ctx context.Context, cfg collectorConfig) (projectReleaseTargets, map[string]string, error) {
-	targets := make(projectReleaseTargets, len(cfg.ProjectReleases)*2)
-	paths := make(map[string]string, len(cfg.ProjectReleases)*2)
+	actions := projectReleaseActions()
+	targets := make(projectReleaseTargets, len(cfg.ProjectReleases)*len(actions))
+	paths := make(map[string]string, len(cfg.ProjectReleases)*len(actions))
 	if !cfg.ProjectReleaseConsole {
 		return targets, paths, nil
 	}
@@ -134,7 +140,7 @@ func describeProjectReleaseCatalog(ctx context.Context, cfg collectorConfig) (pr
 			catalogErr = errors.Join(catalogErr, err)
 			continue
 		}
-		for _, action := range []string{"deploy", "rollback"} {
+		for _, action := range actions {
 			target := projectReleaseTarget{ProjectReleaseDescriptor: descriptor, Action: action}
 			key := target.key()
 			if _, duplicate := targets[key]; duplicate || !target.valid() {
@@ -150,7 +156,11 @@ func prepareProjectReleasePreflight(ctx context.Context, path string, target pro
 	if path == "" || !target.valid() {
 		return nil, ErrConflict
 	}
-	preview, err := delivery.PreviewProjectRelease(ctx, path, target.Action)
+	prepare := delivery.PreviewProjectRelease
+	if delivery.ProjectServiceAction(target.Action) {
+		prepare = delivery.PreviewProjectControl
+	}
+	preview, err := prepare(ctx, path, target.Action)
 	if err != nil {
 		if errors.Is(err, delivery.ErrProjectReleaseIneligible) {
 			return nil, errors.Join(ErrConflict, err)

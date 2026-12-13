@@ -14,7 +14,7 @@ import { dateText } from '../format'
 import { readNativeProject } from './api'
 import { ObservationAge, observedProjectState } from './observation'
 import type { ProjectObservation } from './schema'
-import { ProjectReleasePreflight } from './ProjectReleasePreflight'
+import { ProjectReleasePreflight, type ProjectPreflightMode } from './ProjectReleasePreflight'
 
 export function ProjectDetail({ connector, project, close }: { connector: string; project: string; close: () => void }) {
   const target = connector + '/native-projects/' + encodeURIComponent(project)
@@ -22,10 +22,10 @@ export function ProjectDetail({ connector, project, close }: { connector: string
   const [before, setBefore] = useState('')
   const [revision, refresh] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [preflight, showPreflight] = useState(false)
+  const [preflight, showPreflight] = useState<ProjectPreflightMode>()
 
   function saved(submitted: LocalOperation) {
-    showPreflight(false)
+    showPreflight(undefined)
     setBefore('')
     select(submitted)
     refresh((value) => value + 1)
@@ -41,11 +41,15 @@ export function ProjectDetail({ connector, project, close }: { connector: string
     <div className="row-actions">
       <button type="button" onClick={close}>{translate('delivery.project_back')}</button>
       <button type="button" onClick={() => { select(undefined); refresh((value) => value + 1) }}>{translate('ui.refresh_list')}</button>
-      {sessionSnapshot()?.project.role === 'admin' && <button type="button" aria-expanded={preflight}
-        onClick={() => showPreflight(!preflight)}>{translate('delivery.project_release_workbench')}</button>}
+      {sessionSnapshot()?.project.role === 'admin' && <>
+        <button type="button" aria-expanded={preflight === 'release'}
+          onClick={() => showPreflight(preflight === 'release' ? undefined : 'release')}>{translate('delivery.project_release_workbench')}</button>
+        <button type="button" aria-expanded={preflight === 'service'}
+          onClick={() => showPreflight(preflight === 'service' ? undefined : 'service')}>{translate('delivery.project_service_workbench')}</button>
+      </>}
       {before && <button type="button" onClick={() => changePage('')}>{translate('ui.back_to_first_page')}</button>}
     </div>
-    {preflight && <ProjectReleasePreflight key={project} connector={connector} project={project} saved={saved} />}
+    {preflight && <ProjectReleasePreflight key={project + preflight} connector={connector} project={project} mode={preflight} saved={saved} />}
     {canExecute() && <details>
       <summary>{translate('delivery.submit')}</summary>
       <SubmitPlan target={operations} project={project} saved={saved} />

@@ -78,8 +78,8 @@ func firewallPreflightHTTP() connectorPreflightHTTP[firewallTargets, firewallPre
 
 func projectReleasePreflightHTTP() connectorPreflightHTTP[projectReleaseTargets, projectReleasePreflightInput] {
 	return connectorPreflightHTTP[projectReleaseTargets, projectReleasePreflightInput]{
-		preflights: projectReleasePreflights(), segment: projectReleaseSegment, operationName: "ProjectRelease", description: "native project releases and rollbacks",
-		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 64 << 10, receiptLimit: localOperationPlanLimit,
+		preflights: projectReleasePreflights(), segment: projectReleaseSegment, operationName: "ProjectRelease", description: "native project releases and service actions",
+		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 128 << 10, receiptLimit: localOperationPlanLimit,
 	}
 }
 

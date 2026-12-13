@@ -1,6 +1,6 @@
 import type { DetailField } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
-import type { ProjectReleaseManifest } from './release-schema'
+import { projectServiceAction, type ProjectReleaseManifest } from './release-schema'
 
 const previousLabels = {
   absent: () => translate('delivery.project_release_absent'),
@@ -10,14 +10,21 @@ const previousLabels = {
 }
 
 export function projectReleaseFields({ target, previous_state, previous_fragment_sha256 }: ProjectReleaseManifest): DetailField[] {
-  return [
+  const fields: DetailField[] = [
     [translate('pod.release_version'), target.version],
     [translate('delivery.project_runtime'), target.runtime],
     [translate('delivery.project_release_previous_state'), previousLabels[previous_state]()],
     [translate('delivery.project_release_previous_unit'), previous_fragment_sha256 ? <code>{previous_fragment_sha256}</code> : '—'],
-    [translate('delivery.project_release_candidate_unit'), <code>{target.fragment_sha256}</code>],
-    [translate('delivery.project_release_limits'), translate('delivery.project_release_limits_value', target.cpu_milli, target.memory_mib)],
-    [translate('delivery.project_release_readiness'), target.readiness_probe
-      ? translate('delivery.project_release_http_readiness') : translate('delivery.project_release_process_readiness')],
   ]
+  if (!projectServiceAction(target.action)) {
+    fields.push(
+      [translate('delivery.project_release_candidate_unit'), <code>{target.fragment_sha256}</code>],
+      [translate('delivery.project_release_limits'), translate('delivery.project_release_limits_value', target.cpu_milli, target.memory_mib)],
+    )
+  }
+  if (target.action !== 'stop') {
+    fields.push([translate('delivery.project_release_readiness'), target.readiness_probe
+      ? translate('delivery.project_release_http_readiness') : translate('delivery.project_release_process_readiness')])
+  }
+  return fields
 }

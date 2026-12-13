@@ -1,0 +1,8 @@
+{
+  "delivery.project_service_workbench": "服务启停",
+  "delivery.project_service_no_targets": "本项目暂无已登记的服务控制版本。",
+  "delivery.project_service_preflight": "生成服务预检",
+  "delivery.project_service_waiting": "正在核验已安装单元和进程状态。",
+  "delivery.project_service_ineligible": "请选择当前已安装的版本，以及当前状态允许的操作。",
+  "delivery.project_service_unavailable": "连接器未能核验已安装的服务。"
+}
