@@ -19,7 +19,7 @@ func RunController(ctx context.Context, db *sql.DB) error {
 	defer cancel()
 	var ready bool
 	required := []string{alerts.KubernetesNodeAlertsMigration, alerts.InventoryResolutionMigration,
-		alerts.KubernetesNodeConditionsMigration, alerts.BareMetalStorageHealthMigration, alerts.BareMetalChassisHealthMigration,
+		alerts.KubernetesNodeConditionsMigration, alerts.BareMetalStorageHealthMigration, alerts.BareMetalChassisHealthMigration, alerts.MaintenanceMigration,
 		alerts.KubernetesRolloutAlertsMigration, alerts.KubernetesJobAlertsMigration, inventory.KubernetesJobFailureObservationsMigration,
 		alerts.BareMetalTemperatureHealthMigration, inventory.BucketReplicationMigration, inventory.BucketLifecycleMigration,
 		inventory.BucketRetentionMigration, alerts.BucketDataProtectionAlertsMigration, alerts.BareMetalMemoryHealthMigration, alerts.BareMetalProcessorHealthMigration,
@@ -122,5 +122,8 @@ func EvaluateProjectAlerts(ctx context.Context, tx *sql.Tx, tenant, project stri
 	if err := localruntime.PruneWorkspaceUploads(ctx, tx, tenant, project); err != nil {
 		return err
 	}
-	return alerts.EvaluateOperationQueueAlerts(ctx, tx, tenant, project)
+	if err := alerts.EvaluateOperationQueueAlerts(ctx, tx, tenant, project); err != nil {
+		return err
+	}
+	return alerts.ReleaseDeferred(ctx, tx, tenant, project)
 }

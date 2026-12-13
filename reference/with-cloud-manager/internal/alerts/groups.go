@@ -19,7 +19,7 @@ import (
 const NotificationGroupsMigration = "0395_alert_notification_groups"
 const maxNotificationGroups = 64
 
-var alertGroupID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+var alertPolicyID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 var ErrGroupConflict = errors.New("alert notification group revision or quota conflict")
 
 type NotificationGroup struct {
@@ -47,18 +47,22 @@ type NotificationGroupSummary struct {
 
 const alertGroupFields = `group_id,enabled,to_json(rules),revision,updated_at`
 
-func ValidGroupID(id string) bool { return alertGroupID.MatchString(id) }
+func ValidGroupID(id string) bool { return alertPolicyID.MatchString(id) }
 
 func (change NotificationGroupChange) valid() bool {
-	if change.After == nil || *change.After < 0 || *change.After == math.MaxInt64 || change.Enabled == nil ||
-		len(change.Rules) == 0 || len(change.Rules) > 48 {
+	return change.After != nil && *change.After >= 0 && *change.After < math.MaxInt64 && change.Enabled != nil &&
+		validNotificationRules(change.Rules)
+}
+
+func validNotificationRules(rules []string) bool {
+	if len(rules) == 0 || len(rules) > 48 {
 		return false
 	}
-	if len(change.Rules) == 1 && change.Rules[0] == "*" {
+	if len(rules) == 1 && rules[0] == "*" {
 		return true
 	}
-	seen := make(map[string]bool, len(change.Rules))
-	for _, rule := range change.Rules {
+	seen := make(map[string]bool, len(rules))
+	for _, rule := range rules {
 		if rule == "" || !validAlertRule(rule) || seen[rule] {
 			return false
 		}

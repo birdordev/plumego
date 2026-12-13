@@ -105,6 +105,8 @@ func writeAlertError(w http.ResponseWriter, r *http.Request, err error, logger p
 		err = contract.NewErrorBuilder().Type(contract.TypeBadRequest).Message("invalid alert query or parameters").Build()
 	case errors.Is(err, alerts.ErrGroupConflict):
 		err = contract.NewErrorBuilder().Type(contract.TypeConflict).Message(alerts.ErrGroupConflict.Error()).Build()
+	case errors.Is(err, alerts.ErrWindowConflict):
+		err = contract.NewErrorBuilder().Type(contract.TypeConflict).Message(alerts.ErrWindowConflict.Error()).Build()
 	case errors.Is(err, alerts.ErrStale):
 		err = contract.NewErrorBuilder().Type(contract.TypePreconditionFailed).Message("current open alert ETag required").Build()
 	}

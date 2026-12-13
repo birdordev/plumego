@@ -60,6 +60,8 @@ export const auditActions: Readonly<Partial<Record<string, string>>> = {
   opened: translate('ui.alert_triggered'),
   acknowledged: translate('ui.acknowledge_alert'),
   resolved: translate('ui.alert_resolved'),
+  maintenance_scheduled: translate('alert_maintenance.audit_scheduled'),
+  maintenance_cancelled: translate('alert_maintenance.audit_cancelled'),
   created: translate('ui.create'),
   updated: translate('ui.update'),
   publish_policy: translate('ui.release_worksheet_policy'),

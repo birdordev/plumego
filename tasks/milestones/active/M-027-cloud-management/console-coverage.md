@@ -37,7 +37,7 @@
 | P0 Docker／Podman 与 Colima | 有 Compose、容器监控，Podman 已登记镜像、网络和卷可在网页预检、审批、执行和查看回执 | 补充分引擎操作页、仓库设置、Compose 模板和容器生命周期表单。分别验收 rootless Podman Compose 与 Colima Docker/containerd |
 | P1 多语言运行时与项目 | 有运行时制品安装、项目详情及已登记版本的网页发布、回滚和服务启停审批，支持实际就绪读回 | 补齐 Go、Java、Node.js、PHP、Python、.NET 和通用项目的网页创建、配置与版本并行，逐运行时验收网页流程 |
 | P1 主机监控、日志和站点统计 | 有机房快照、Pod／容器监控、主机历史、站点统计和项目告警 | 完成 CPU、内存、磁盘、网络、服务、访问和运行时的保留与聚合，统一诊断时间线，覆盖各采集源掉线与恢复 |
-| P0 告警与通知 | 有项目告警、接收组、Webhook、SMTP | 网页管理自定义规则、维护窗口、静默、恢复和投递失败。验收 SMTP、签名事件及企业微信、钉钉、飞书等接收通道 |
+| P0 告警与通知 | 有项目告警、接收组、Webhook、SMTP 和按项目规则预约的维护窗口 | 扩展统一规则编辑、单条告警静默和失败投递回查。验收 SMTP、签名事件及企业微信、钉钉、飞书等接收通道 |
 | P0 主机防火墙与网站安全 | 有浏览器防火墙规则预检、审批、确认与自动回滚读回，以及扫描信号和限定目录完整性校验 | 补齐 WAF 观测与规则管理、封禁记录、防篡改基线、跨站点扫描去重及恶意文件隔离。用受控服务和目标机房验证恢复 |
 | P1 终端、系统进程与磁盘 | 已有部分云厂商原生控制台和限定站点诊断 | 增加审计终端、SSH 服务与授权、进程、磁盘管理和计划任务页，支持权限分离、过期、断连和故障回执 |
 | P2 日常工具和面板设置 | 已有项目审计及站点交付配置 | 完成任务日志、面板更新、设置与品牌外观、短时 FTP、FRP、Rsync、Fail2ban、Supervisor、缓存及日志清理的逐项操作 |
@@ -48,6 +48,11 @@
 现有实现入口见 [多云参考服务](../../../../reference/with-cloud-manager/README.md)、[应用交付](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md)、[机房运维](../../../../reference/with-cloud-manager/docs/operations/k3s-fleet.md)、[混合环境验收](../../../../reference/with-cloud-manager/docs/acceptance/hybrid-runtime.md) 和 [站点容器监控](../../../../reference/with-cloud-manager/docs/resources/container-monitor.md)。
 
 ## 近期任务卡
+
+### 已交付 · 项目告警维护窗口
+
+- 项目管理员可按规则预约或提前结束窗口。告警状态和审计持续更新。覆盖窗口结束后，控制器按接收组补发持续异常，维护期间自行恢复的告警抑制整个通知对。质量检查对应第 17–25、26–31、35–40、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/alert-maintenance.md)
+- PostgreSQL 与真实 TLS Webhook 验证了重叠窗口、跨项目隔离、恢复通知和事务失败重试。Chrome 连接真实应用 API，在三语界面完成预约、提前结束与状态读回，并覆盖只读角色及 390 px 窄屏。
 
 ### 已交付 · 原生项目服务启停
 

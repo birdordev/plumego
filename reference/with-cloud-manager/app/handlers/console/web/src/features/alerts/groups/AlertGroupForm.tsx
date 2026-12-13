@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import { billingAlertOptions, projectAlertOptions } from '../labels'
-import { groupID, saveGroup, type NotificationGroup } from './api'
+import { alertPolicyID } from '../schema'
+import { saveGroup, type NotificationGroup } from './api'
 
 const rules = [...projectAlertOptions, ...billingAlertOptions]
 
@@ -19,7 +20,7 @@ export function AlertGroupForm({ target, existing, onSaved }: {
     if (pending) return
     setError('')
     const form = new FormData(event.currentTarget)
-    const id = groupID.safeParse(existing?.id ?? form.get('group'))
+    const id = alertPolicyID.safeParse(existing?.id ?? form.get('group'))
     const selection = all ? ['*'] : form.getAll('rules').map(String)
     if (!id.success || !selection.length) {
       setError(translate('alert_groups.invalid'))

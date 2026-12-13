@@ -21,7 +21,7 @@ function AuditSubject({ event, nativeEnabled }: { event: AuditEvent; nativeEnabl
   let open: (() => void) | undefined
   if (['operation', 'approval', 'resolution', 'observation'].includes(category)) open = () => showOperation(subject_id)
   else if (category === 'change_ticket' && action === 'record_receipt') open = () => showOperation(subject_id)
-  else if (category === 'alert') open = () => showAlert(subject_id)
+  else if (category === 'alert' && ['opened', 'acknowledged', 'resolved'].includes(action)) open = () => showAlert(subject_id)
   else if (category === 'console_access' && nativeEnabled) open = () => showNativeGrant(subject_id)
   return <div>
     {open ? <RowAction onClick={open}>{subject_id}</RowAction> : subject_id}

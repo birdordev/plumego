@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { revision, time } from '@/shared/api/fields'
 import { pageSchema } from '@/shared/api/page'
 
+export const alertPolicyID = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/)
+
 export const alertSchema = z.object({
   id: z.string(),
   opened_at: time,

@@ -6,18 +6,26 @@ import { AlertsTable } from './AlertsTable'
 import { CollectionFilters } from '@/shared/collection/CollectionFilters'
 import { AlertFilters } from './filters'
 import { AlertGroupsPanel } from './groups/AlertGroupsPanel'
+import { MaintenancePanel } from './maintenance/MaintenancePanel'
 import { translate } from '@/shared/i18n/runtime'
 
 export default function AlertsPage({ admin }: { admin: boolean }) {
   const page = useCollection(alertsCollection)
-  const [groups, setGroups] = useState(false)
+  const [panel, setPanel] = useState<'groups' | 'maintenance'>()
   if (!page) return null
   const filters = <CollectionFilters values={page.filters} onApply={alertsCollection.applyFilters}>
     {(values) => <AlertFilters values={values} admin={admin} />}
   </CollectionFilters>
-  return <CollectionPage {...page} onLoadNext={alertsCollection.loadNext} filters={filters} tools={admin ? <button type="button" aria-expanded={groups}
-    onClick={() => setGroups((open) => !open)}>{translate('alert_groups.title')}</button> : undefined}>
-    {admin && groups ? <AlertGroupsPanel /> : null}
+  return <CollectionPage {...page} onLoadNext={alertsCollection.loadNext} filters={filters} tools={admin ? <>
+    <button type="button" aria-expanded={panel === 'groups'} onClick={() => setPanel(panel === 'groups' ? undefined : 'groups')}>
+      {translate('alert_groups.title')}
+    </button>
+    <button type="button" aria-expanded={panel === 'maintenance'} onClick={() => setPanel(panel === 'maintenance' ? undefined : 'maintenance')}>
+      {translate('alert_maintenance.title')}
+    </button>
+  </> : undefined}>
+    {admin && panel === 'groups' ? <AlertGroupsPanel /> : null}
+    {admin && panel === 'maintenance' ? <MaintenancePanel /> : null}
     <AlertsTable items={page.items} />
   </CollectionPage>
 }
