@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -96,13 +97,34 @@ func TestLiveNativeProjectRelease(t *testing.T) {
 		if version == "unhealthy" {
 			status = "503"
 		}
-		body := []byte("#!/usr/bin/python3\nfrom http.server import BaseHTTPRequestHandler, HTTPServer\n" +
-			"class Handler(BaseHTTPRequestHandler):\n def do_GET(self):\n  self.send_response(" + status + " if self.path == '" + readinessPath + "' else 404)\n  self.end_headers()\n" +
-			"HTTPServer(('127.0.0.1', " + port + "), Handler).serve_forever()\n")
 		if version == "broken" {
-			body = []byte("#!/bin/sh\nexit 1\n")
+			if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 1\n"), 0755); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			source := filepath.Join(t.TempDir(), "main.go")
+			code := fmt.Sprintf(`package main
+import "net/http"
+func main() {
+	err := http.ListenAndServe(%q, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != %q {
+			w.WriteHeader(http.StatusNotFound)
+			return
 		}
-		if err := os.WriteFile(path, body, 0755); err != nil {
+		w.WriteHeader(%s)
+	}))
+	panic(err)
+}
+`, "127.0.0.1:"+port, readinessPath, status)
+			if err := os.WriteFile(source, []byte(code), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", path, source).CombinedOutput(); err != nil {
+				t.Fatalf("build service fixture: %v\n%s", err, out)
+			}
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
 			t.Fatal(err)
 		}
 		project := filepath.Join(dir, version+"-project.json")

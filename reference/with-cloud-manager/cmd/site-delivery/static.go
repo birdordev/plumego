@@ -11,7 +11,7 @@ import (
 func staticPackageCommand(args []string, dst io.Writer) error {
 	options := flag.NewFlagSet("static-pack", flag.ContinueOnError)
 	source := options.String("source", "", "dedicated directory with static site files")
-	image := options.String("base-image", "", "trusted Python base image pinned by SHA-256")
+	image := options.String("base-image", "", "trusted Node.js base image pinned by SHA-256")
 	if err := options.Parse(args); err != nil {
 		return err
 	}

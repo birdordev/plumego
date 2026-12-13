@@ -23,7 +23,7 @@ kubectl_live -n cmp-k3s-acceptance rollout status deployment/acceptance-inventor
 kubectl_live -n cmp-k3s-acceptance wait --for='jsonpath={.status.phase}=Bound' pvc/acceptance-claim --timeout=60s
 kubectl_live -n cmp-k3s-acceptance wait --for='jsonpath={.status.currentHealthy}=1' pdb/acceptance-pdb --timeout=60s
 kubectl_live -n cmp-k3s-acceptance wait --for='jsonpath={.status.used.pods}=1' resourcequota/acceptance-quota --timeout=60s
-fixture=$(python3 app/integration/cloud/testdata/kubernetes-site-inventory-fixture.py \
+fixture=$(node app/integration/cloud/testdata/kubernetes-site-inventory-fixture.mjs \
   "$KUBERNETES_TEST_KUBECONFIG" "$fixture_dir/credentials")
 CLOUD_MANAGER_TEST_KUBERNETES_SITE_INVENTORY_FIXTURE="$fixture" \
   go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteInventory$' -v
@@ -68,7 +68,7 @@ for snapshot in cmp-seeded-snapshot cmp-unverified-snapshot; do
 done
 kubectl_live -n "$namespace" patch --subresource=status volumesnapshot cmp-seeded-snapshot --type=merge \
   -p '{"status":{"restoreSize":4294967296}}'
-fixture=$(python3 app/integration/cloud/testdata/kubernetes-site-inventory-fixture.py \
+fixture=$(node app/integration/cloud/testdata/kubernetes-site-inventory-fixture.mjs \
   "$KUBERNETES_TEST_KUBECONFIG" "$fixture_dir/credentials" --only-volume-snapshots)
 CLOUD_MANAGER_TEST_KUBERNETES_SITE_VOLUME_SNAPSHOTS_FIXTURE="$fixture" \
   go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteVolumeSnapshots$' -v
@@ -84,7 +84,7 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_VOLUME_SNAPSHOTS_FIXTURE="$fixture" \
 fixture_dir=$(mktemp -d)
 kubectl --kubeconfig "$KUBERNETES_TEST_KUBECONFIG" --cache-dir "$fixture_dir/cache" \
   apply -f app/integration/cloud/testdata/kubernetes-site-storage-classes.yaml
-fixture=$(python3 app/integration/cloud/testdata/kubernetes-site-inventory-fixture.py \
+fixture=$(node app/integration/cloud/testdata/kubernetes-site-inventory-fixture.mjs \
   "$KUBERNETES_TEST_KUBECONFIG" "$fixture_dir/credentials" --only-storage-classes)
 CLOUD_MANAGER_TEST_KUBERNETES_SITE_STORAGE_CLASSES_FIXTURE="$fixture" \
   go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteStorageClasses$' -v

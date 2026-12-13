@@ -12,17 +12,18 @@ both humans and AI coding agents working in this repository.
 ## Prerequisites
 
 - **Go 1.26+** (the version declared in `go.mod`).
-- **Node.js 24 + pnpm** — only if you are touching the documentation website
-  under `website/`.
-- No other tooling is required: all checks are plain `go run` invocations
-  driven by the `Makefile`.
+- **Make and Node.js 24** for `make check` and `make gates`. The tooling
+  tests use Node.js built-ins.
+- **npm** for `make gates`. The reference checks install the cloud manager
+  console's locked dependencies and build the embedded assets.
+- **pnpm** for `make website-gates`. **golangci-lint v2** for `make lint`.
 
 ## Repository Layout
 
 | Path | What lives here | Dependency rule |
 | --- | --- | --- |
 | `core`, `router`, `contract`, `middleware`, `security`, `store`, `health`, `log`, `metrics` | Stable roots (GA) | **stdlib only**, never import `x/*` |
-| `x/*` | Extensions (beta / experimental) | May use external deps, declared in each `module.yaml` |
+| `x/*` | Extensions (beta / experimental) | Part of the root module and subject to its stdlib-only rule |
 | `reference/*` | Reference applications | Separate modules with their own `go.mod` and a `replace` directive |
 | `cmd/plumego` | CLI and scaffolding | Separate module |
 | `internal/checks` | Boundary/quality checkers | Repo-internal |
@@ -56,13 +57,33 @@ make lint            # golangci-lint, zero-finding gate (needs golangci-lint v2 
 # Preferred for a focused diff: selects the minimal gate profile
 make validate-diff
 
-# Full gate suite (mirrors CI): boundary checks, vet, race tests,
-# reference-module tests, coverage >= 90% on stable roots
 make gates
 
 # Only when you touched website/ or sources that feed website/src/generated/
 make website-gates
 ```
+
+`make gates` runs `make go-gates` before `make cli-check`. The first target
+runs source checks, root and reference vet, root race tests, reference tests,
+and the 90% stable-module coverage gate. The second runs CLI vet and race
+tests. Run `make cli-check` on its own to reproduce a CLI-only failure.
+
+### Cache permissions in a sandbox
+
+If the sandbox denies writes under the default Go or npm cache paths, rerun
+with temporary writable locations. CLI tests generate temporary Go modules,
+so their checksum database state under `GOPATH` also needs a writable path.
+
+```sh
+gate_cache="$(mktemp -d "${TMPDIR:-/tmp}/plumego-gates.XXXXXX")"
+GOPATH="$gate_cache/gopath" \
+GOCACHE="$gate_cache/build" \
+GOMODCACHE="$gate_cache/modules" \
+npm_config_cache="$gate_cache/npm" \
+make gates
+```
+
+### Boundary checks
 
 The boundary checks that `make gates` runs are also runnable individually:
 

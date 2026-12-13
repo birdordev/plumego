@@ -32,8 +32,17 @@ func TestStaticPackageIsReproducibleAndBounded(t *testing.T) {
 			t.Fatal(err)
 		}
 		names = append(names, header.Name)
+		if header.Name == "Dockerfile" {
+			dockerfile, err := io.ReadAll(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(dockerfile, []byte(`ENTRYPOINT ["node","/opt/site/serve.cjs"]`)) {
+				t.Fatal("static site must start the packaged Node.js service")
+			}
+		}
 	}
-	if !slices.Equal(names, []string{"Dockerfile", "serve.py", "www/index.html", "www/style.css"}) {
+	if !slices.Equal(names, []string{"Dockerfile", "serve.cjs", "www/index.html", "www/style.css"}) {
 		t.Fatalf("unexpected artifacts: %v", names)
 	}
 	if err := os.Symlink(filepath.Join(root, "index.html"), filepath.Join(root, "alias.html")); err != nil {

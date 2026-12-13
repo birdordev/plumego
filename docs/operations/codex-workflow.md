@@ -53,7 +53,7 @@ Follow the read path in `AGENTS.md §1`, then:
 Run `make help` for commands grouped by development, quality gates, website,
 task artifacts, and local setup. The root Makefile handles orchestration;
 `internal/tools/task-workflow` shares milestone resolution and template editing
-for the task commands. Run `python3 internal/tools/task-workflow-test.py` after
+for the task commands. Run `make tooling-test` after
 changing those command paths; it uses temporary artifacts and stubbed tools.
 
 Use three composition entry points:

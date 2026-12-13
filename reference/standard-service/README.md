@@ -265,10 +265,11 @@ curl -X POST http://localhost:8080/api/v1/items \
      -d '{"name":"widget","desc":"a widget"}'
 # {"error":{"code":"item.create.unknown_field","details":{"field":"desc"},...},...}
 
-# Oversized body (default 1 MiB limit)
-curl -X POST http://localhost:8080/api/v1/items \
-     -H "Content-Type: application/json" \
-     -d "$(python3 -c "print('{\"name\":\"' + 'x'*2000000 + '\"}')")"
+# Oversized body (default 1 MiB limit, payload generated with Node.js)
+node -e 'process.stdout.write(JSON.stringify({name: "x".repeat(2000000)}))' |
+  curl -X POST http://localhost:8080/api/v1/items \
+       -H "Content-Type: application/json" \
+       --data-binary @-
 # 413 Request Entity Too Large
 ```
 

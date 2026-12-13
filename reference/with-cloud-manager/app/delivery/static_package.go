@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"archive/tar"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -17,31 +18,13 @@ const packageMaxFile = 16 << 20
 const packageMaxBytes = 64 << 20
 const packageMaxFiles = 4096
 
-const packagedSiteServer = `import os
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-
-class Site(SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory="/opt/site/www", **kwargs)
-
-    def list_directory(self, path):
-        self.send_error(404)
-        return None
-
-    def send_head(self):
-        if self.path == "/readyz":
-            self.send_response(204)
-            self.end_headers()
-            return None
-        return super().send_head()
-
-ThreadingHTTPServer(("0.0.0.0", 8080), Site).serve_forever()
-`
+//go:embed static-site/serve.cjs
+var packagedSiteServer string
 
 // PackStaticSite exports a reproducible container build context from a dedicated site directory.
 func PackStaticSite(root, image string, dst io.Writer) error {
 	if !safeAbsolute(root) || !imagePattern.MatchString(image) {
-		return errors.New("static site requires an absolute source directory and a pinned Python image")
+		return errors.New("static site requires an absolute source directory and a pinned Node.js image")
 	}
 	info, err := os.Lstat(root)
 	if err != nil || !info.IsDir() {
@@ -104,8 +87,8 @@ func writeStaticTar(root, image string, names []string, dst io.Writer) error {
 	}
 	defer func() { _ = dir.Close() }()
 	tw := tar.NewWriter(dst)
-	build := fmt.Sprintf("FROM %s\nWORKDIR /opt/site\nCOPY www ./www\nCOPY serve.py .\nUSER 10001:10001\nEXPOSE 8080\nENTRYPOINT [\"python\",\"-u\",\"/opt/site/serve.py\"]\n", image)
-	for _, entry := range []struct{ name, data string }{{"Dockerfile", build}, {"serve.py", packagedSiteServer}} {
+	build := fmt.Sprintf("FROM %s\nWORKDIR /opt/site\nCOPY www ./www\nCOPY serve.cjs .\nUSER 10001:10001\nEXPOSE 8080\nENTRYPOINT [\"node\",\"/opt/site/serve.cjs\"]\n", image)
+	for _, entry := range []struct{ name, data string }{{"Dockerfile", build}, {"serve.cjs", packagedSiteServer}} {
 		if err := siteTarHeader(tw, entry.name, int64(len(entry.data))); err != nil {
 			return err
 		}

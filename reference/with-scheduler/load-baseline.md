@@ -2,12 +2,12 @@
 
 ## 混合负载认证
 
-`certify_capacity.py` 复用可自动清理的 PostgreSQL 夹具，提供低流量租户对照、持续混跑、短峰、长稳骨架和少一个短任务 Worker 的降级测试。混跑同时涵盖热点与低流量短任务、CPU、I/O、定时物化和首次失败后的重试。默认本机档用于验证测量与门槛，时长和阈值属于夹具参数。
+`certify-capacity.mjs` 复用可自动清理的 PostgreSQL 夹具，提供低流量租户对照、持续混跑、短峰、长稳骨架和少一个短任务 Worker 的降级测试。混跑同时涵盖热点与低流量短任务、CPU、I/O、定时物化和首次失败后的重试。默认本机档用于验证测量与门槛，时长和阈值属于夹具参数。
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 GOMAXPROCS=4 \
-  python3 reference/with-scheduler/certify_capacity.py --local > local-capacity.json
-python3 reference/with-scheduler/certify_capacity.py --template > staging-capacity.json
+GOMAXPROCS=4 \
+  node reference/with-scheduler/certify-capacity.mjs --local > local-capacity.json
+node reference/with-scheduler/certify-capacity.mjs --template > staging-capacity.json
 ```
 
 在独立预发部署中，为热点和低流量租户分别配置 `SCHEDULER_CERT_HOT_{URL,TOKEN,TENANT}` 和 `SCHEDULER_CERT_COLD_{URL,TOKEN,TENANT}`，设置 `SCHEDULER_CERT_READ_DSN` 为指向当前写主库的只读观测账号。该账号需要读取任务、计划、尝试视图和归档计数，以及检查 WAL、复制和等待事件所需的权限。连接使用只读事务默认值和 SQL 时限。测试调用生产同款 API，设置测试计划后会暂停该批计划，因此应只使用隔离的数据库和压测租户。
@@ -15,7 +15,7 @@ python3 reference/with-scheduler/certify_capacity.py --template > staging-capaci
 对模板的每个阶段填写目标拓扑、各流量组的速率、持续时间、同刻计划数和各自门槛。记录历史数据规模、下游配额、部署版本和各角色最大副本数。先跑 `control`、`sustained`、`burst`、`soak`，再用低一档副本数和已接管的数据库拓扑分别运行 `degraded`。长稳档使用 `min_archived_rows` 核对维护期间实际迁出的队列行数，本机档在负载开始时启动归档角色并验证迁出 512 行。目标模式逐阶段启动，拓扑变更和故障注入由部署侧完成。重试组的幂等键形如 `cert-<cohort>-retry-<index>`，预发夹具可以用和本机相同的事务提交前故障注入，报告会验证每个已受理的重试任务确实重试。
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 python3 reference/with-scheduler/certify_capacity.py \
+node reference/with-scheduler/certify-capacity.mjs \
   --profile staging-capacity.json --phase sustained > staging-sustained.json
 ```
 
@@ -29,11 +29,11 @@ PYTHONDONTWRITEBYTECODE=1 python3 reference/with-scheduler/certify_capacity.py \
 
 ## 单场景基线
 
-使用同一个本地夹具运行工作负载和同步备库切换。需要可用的 Go、Python 3.8+、PostgreSQL Server 与客户端工具，以及 POSIX 的 `ps`。脚本在临时目录启动数据库、只监听回环地址，测试完清理进程和数据。
+使用同一个本地夹具运行工作负载和同步备库切换。需要可用的 Go、Node.js 24、PostgreSQL Server 与客户端工具，以及 POSIX 的 `ps`。脚本在临时目录启动数据库、只监听回环地址，测试完清理进程和数据。
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 GOMAXPROCS=4 \
-  python3 reference/with-scheduler/load_baseline.py > baseline.json
+GOMAXPROCS=4 \
+  node reference/with-scheduler/load-baseline.mjs > baseline.json
 ```
 
 默认配置为两个调度进程、两个 API、两个短任务 Worker 共八槽、两个 I/O Worker 共四槽及独立终态核对进程。短任务按每秒 240 条提交约 5 秒。长任务为 64 条 250 毫秒 I/O；定时场景将 128 条计划对齐至同一时刻；热点租户一次提交 320 条，另一租户以 40 条／秒提交 32 条；重试场景对 128 条任务各注入一次真实事务失败。切换场景独立运行同步主备，旧主停止时保有 64 条已确认的积压。

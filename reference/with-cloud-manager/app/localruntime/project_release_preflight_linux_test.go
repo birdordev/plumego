@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -147,11 +148,32 @@ func makeProjectWebFixture(t *testing.T) (collectorConfig, string, string) {
 			status = "503"
 		}
 		artifact := filepath.Join(folder, "server")
-		body := []byte("#!/usr/bin/python3\nfrom http.server import BaseHTTPRequestHandler, HTTPServer\n" +
-			"class Handler(BaseHTTPRequestHandler):\n def do_GET(self):\n  self.send_response(" + status + " if self.path == '/" + name +
-			"' else 404)\n  self.end_headers()\n  self.wfile.write(b'" + version + "')\n" +
-			"HTTPServer(('127.0.0.1', " + port + "), Handler).serve_forever()\n")
-		if err := os.WriteFile(artifact, body, 0755); err != nil {
+		source := filepath.Join(t.TempDir(), "main.go")
+		code := fmt.Sprintf(`package main
+import (
+	"io"
+	"net/http"
+)
+func main() {
+	err := http.ListenAndServe(%q, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != %q {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(%s)
+		_, _ = io.WriteString(w, %q)
+	}))
+	panic(err)
+}
+`, "127.0.0.1:"+port, "/"+name, status, version)
+		if err := os.WriteFile(source, []byte(code), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", artifact, source).CombinedOutput(); err != nil {
+			t.Fatalf("build service fixture: %v\n%s", err, out)
+		}
+		body, err := os.ReadFile(artifact)
+		if err != nil {
 			t.Fatal(err)
 		}
 		project := filepath.Join(dir, version+"-project.json")

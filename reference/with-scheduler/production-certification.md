@@ -52,7 +52,7 @@ VALUES ('tenant', 'hot', 8, 0), ('retry', 'demo.record', 1, 25);
 入口规则以 PostgreSQL 时间按秒计账，已受理键重放不扣新额度。预算中的紧急额度只供配置的认证部署 actor。总配额仍适用于各优先级。若共享队列在限额下仍使低流量租户超标，可用 `SCHEDULER_WORKER_PROTECTED_TENANTS` 在短任务池配置逗号分隔的受保护租户，最多 32 个。每个 Worker 在受保护租户与共享队列之间轮转。一个保护轮次最多领取该租户一个任务，缺少候选时共享队列使用空出的容量。每个轮次保留现有优先级、老化、暂停、租约和执行重叠规则。用同一物理 Topic 的混合负载验证保护配置。
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 python3 reference/with-scheduler/certify_capacity.py --hotspot
+node reference/with-scheduler/certify-capacity.mjs --hotspot
 ```
 
 对允许误差的计划使用稳定错峰，并为严格定点任务独立记录物化 SLO。重试与初次执行分开统计并使用独立额度。下游恢复时限制重投速率，关注待确认 Outbox、最老可运行年龄、DLQ 增速和执行预算饱和。
@@ -67,7 +67,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 reference/with-scheduler/certify_capacity.py -
 4. 将基准备份及归档 WAL 恢复到隔离端点，保持恢复侧 Outbox 停止。核对迁移版本、游标、在途租约、结果和 Outbox，独立接收库找出恢复点后的业务效果。重建受理记录或人工批准补发时沿用稳定业务键，再启动恢复侧投递。
 5. 多地域演练另查实际网络分区、旧分片代次拒写、跨地域接收方全局去重和回切。目标包含执行驻留时，核对 Worker 领取范围、专用凭据和下游位置。
 
-本机两次切换与备份恢复命令见 [参考应用说明](README.md#postgresql-failover-drill)。预发运行实际隔离和提升流程，保存原始报告并核对业务账。对于已确认任务丢失、重复业务变更及旧代次写入成功，放行阈值均为零。
+本机两次切换与备份恢复命令见 [参考应用说明](workflow-and-recovery.md#postgresql-failover-drill)。预发运行实际隔离和提升流程，保存原始报告并核对业务账。对于已确认任务丢失、重复业务变更及旧代次写入成功，放行阈值均为零。
 
 本机切换演练在替代 Worker 的新租约生效后，用旧租约调用同一结果事务，必须返回租约失效。时间点恢复演练先暂停发送，通过对账定位恢复点后已生效的库存操作，再以原请求幂等键和业务操作键重建运行。恢复侧重新发送后，独立接收库新增投递回执，库存只保留一笔该操作的实际变更。最终两库对账差异必须归零。
 
@@ -82,7 +82,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 reference/with-scheduler/certify_capacity.py -
 准备已批准的容量档案、发布策略和证据索引。在放行试点前核对 `preflight`，试点完成有代表性的观察和对账周期后核对 `promote`。判定器读取文件，输出 JSON，门槛失败时返回非零。
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 python3 reference/with-scheduler/release_gate.py \
+node reference/with-scheduler/release-gate.mjs \
   --policy release-policy.json --capacity-profile staging-capacity.json \
   --evidence release-evidence.json --stage preflight
 ```
@@ -100,7 +100,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 reference/with-scheduler/release_gate.py \
 
 字段契约由 [判定器](release_gate.py) 和 [结构验证示例](test_release_gate.py) 定义。发布作业应从可信环境收集并保存原始证据和审计记录。部署标识与版本标签用于交叉核对，现场故障隔离、业务账本和观察窗口由对应作业证明。
 
-用一次性 PostgreSQL 数据库运行 `smoke.py --json` 可生成本机回退 JSON。演练校验同一幂等键在回退前后返回相同运行 ID，改用其他任务版本返回 409，最终由兼容 Worker 排空。
+用一次性 PostgreSQL 数据库运行 `node reference/with-scheduler/smoke.mjs --json` 可生成本机回退 JSON。演练校验同一幂等键在回退前后返回相同运行 ID，改用其他任务版本返回 409，最终由兼容 Worker 排空。
 
 未来选择开放的能力单独留证：
 

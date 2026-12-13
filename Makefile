@@ -57,7 +57,12 @@ pre-push-check: ## Run the same quick checks for every branch
 	$(MAKE) -j1 fmt-check vet doc-check test
 
 tooling-test: ## Test repository command orchestration in isolation
-	python3 internal/tools/task-workflow-test.py
+	node --test internal/tools/task-workflow-test.mjs \
+		$(CLOUD_MANAGER)/scripts/check-postgres-test-report.test.mjs \
+		$(CLOUD_MANAGER)/app/integration/cloud/testdata/kubernetes-site-inventory-fixture.test.mjs \
+		$(CLOUD_MANAGER)/deploy/inventory-event-function/inventory_event.test.js \
+		$(CLOUD_MANAGER)/app/delivery/static-site/serve.test.cjs \
+		reference/with-scheduler/release-gate.test.mjs reference/with-scheduler/certify-capacity.test.mjs
 
 boundary-check: ## Validate repository boundaries and manifests
 	@set -e; for check in $(BOUNDARY_CHECKS); do go run ./internal/checks/$$check; done
@@ -88,7 +93,7 @@ cloud-manager-console: ## Build the console assets embedded in cloud-manager
 cloud-manager-postgres-check: ## Run the cloud manager race suite with mandatory PostgreSQL evidence
 	@test -n "$$CLOUD_MANAGER_TEST_DATABASE_URL" || { printf '%s\n' 'CLOUD_MANAGER_TEST_DATABASE_URL is required'; exit 1; }
 	$(MAKE) -j1 cloud-manager-console
-	@bash -o pipefail -c 'go -C "$(CLOUD_MANAGER)" test -json -race -count=1 -p 4 -parallel 3 -timeout 65m ./... | tee -- "$${CLOUD_MANAGER_POSTGRES_TEST_REPORT:-/dev/null}" | python3 "$(CLOUD_MANAGER)/scripts/check-postgres-test-report.py"'
+	@bash -o pipefail -c 'go -C "$(CLOUD_MANAGER)" test -json -race -count=1 -p 4 -parallel 3 -timeout 65m ./... | tee -- "$${CLOUD_MANAGER_POSTGRES_TEST_REPORT:-/dev/null}" | node "$(CLOUD_MANAGER)/scripts/check-postgres-test-report.mjs"'
 
 stable-coverage: ## Require 90% stable coverage; optionally save COVERAGE_FILE=<path>
 	@set -e; tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/plumego-coverage.XXXXXX"); \

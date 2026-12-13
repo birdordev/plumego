@@ -598,11 +598,11 @@ Kubernetes 的 PVC 数据源按快照名称引用。应限制快照删除和替�
 
 ## 静态文件、站点诊断和计划备份
 
-静态网站从专用文件目录生成可重复构建的 OCI 上下文。目录必须包含 `index.html`，最多 4096 个常规文件、总计 64 MiB。打包会拒绝隐藏项和符号链接，运行镜像内的服务以非 root 用户启动并关闭目录浏览。通过站点已有的容器镜像仓库发布并记录摘要，然后使用 `web` 模板、端口 `8080` 和就绪路径 `/readyz` 安装或升级。
+静态网站从专用文件目录生成可重复构建的 OCI 上下文。目录必须包含 `index.html`，最多 4096 个常规文件、总计 64 MiB。打包会拒绝隐藏项和符号链接，运行镜像内的服务以非 root 用户启动并关闭目录浏览。构建新镜像时，使用按 SHA-256 摘要固定且自带 `node` 的 Node.js 24 基础镜像。通过站点已有的容器镜像仓库发布并记录摘要，然后使用 `web` 模板、端口 `8080` 和就绪路径 `/readyz` 安装或升级。
 
 ```sh
 umask 077
-site-delivery static-pack -source "$site_directory" -base-image "$pinned_python" > "$context_tar"
+site-delivery static-pack -source "$site_directory" -base-image "$pinned_node" > "$context_tar"
 docker build --network=none -t "$site_tag" - < "$context_tar"
 site-delivery diagnose -bundle "$bundle" -database "$database_profile"
 ```
