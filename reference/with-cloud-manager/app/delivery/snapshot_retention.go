@@ -163,7 +163,8 @@ func selfContainedSnapshot(meta SnapshotManifest) bool {
 		return false
 	}
 	switch meta.Engine {
-	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse", clickHouseChainEngine, pvcFilesEngine:
+	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse", clickHouseChainEngine, pvcFilesEngine,
+		nativeLNMPConfigEngine, nativeLNMPMySQLEngine:
 		return true
 	default:
 		return false

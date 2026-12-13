@@ -197,6 +197,9 @@ echo "ready";
 	restart := plan(&v3, &v1, "deploy", false)
 	check(restart, true, allow, "active", true, false)
 	check(restart, false, nil, "active", false, false)
+	if os.Getenv("CMP_TEST_NATIVE_LNMP_RECOVERY") == "1" {
+		verifyNativeLNMPRecovery(t, root, private, adminPassword, base, v3, v1, binary)
+	}
 	if caddy := os.Getenv("CMP_TEST_DELIVERY_CADDY"); caddy != "" {
 		verifyNativeLNMPGateway(t, private, caddy, base.WebPort, v3, v1, func() delivery.NativeLNMPReleaseBundle {
 			t.Helper()

@@ -85,3 +85,20 @@ func siteRecoveryDrillCommand(ctx context.Context, command, profile, id, fingerp
 		ArtifactSHA256: plan.ArtifactSHA256, BaselineSHA256: plan.BaselineSHA256, Manifest: string(summary),
 	}})
 }
+
+func nativeLNMPRecoveryCommand(ctx context.Context, command, profile, repository, id, fingerprint, destination string, out *json.Encoder) error {
+	var receipt delivery.SiteRecoveryReceipt
+	var err error
+	switch command {
+	case "native-lnmp-recovery-record":
+		receipt, err = delivery.RecordNativeLNMPRecoveryPoint(ctx, profile)
+	case "native-lnmp-recovery-stage":
+		receipt, err = delivery.StageNativeLNMPRecoveryPoint(ctx, repository, id, fingerprint, destination)
+	default:
+		return errors.New("unknown native LNMP recovery command")
+	}
+	if err != nil {
+		return err
+	}
+	return out.Encode(receipt)
+}

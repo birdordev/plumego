@@ -88,6 +88,21 @@ func VerifySiteRecoveryPoint(ctx context.Context, repository, id, fingerprint st
 }
 
 func (r *snapshotRepository) verifyRecoveryPoint(ctx context.Context, id, fingerprint string) (SiteRecoveryReceipt, error) {
+	receipt, err := r.lookupRecoveryPoint(id, fingerprint)
+	if err != nil {
+		return SiteRecoveryReceipt{}, err
+	}
+	for _, expected := range receipt.Point.artifacts() {
+		current, err := r.verifiedRecoveryArtifact(ctx, expected.Manifest.ID)
+		if err != nil || current.ManifestSHA256 != expected.ManifestSHA256 ||
+			current.Manifest.SHA256 != expected.Manifest.SHA256 {
+			return SiteRecoveryReceipt{}, errSiteRecoveryPoint
+		}
+	}
+	return receipt, nil
+}
+
+func (r *snapshotRepository) lookupRecoveryPoint(id, fingerprint string) (_ SiteRecoveryReceipt, retErr error) {
 	if !namePattern.MatchString(id) || !hexDigestPattern.MatchString(fingerprint) {
 		return SiteRecoveryReceipt{}, errSiteRecoveryPoint
 	}
@@ -95,17 +110,10 @@ func (r *snapshotRepository) verifyRecoveryPoint(ctx context.Context, id, finger
 	if err != nil {
 		return SiteRecoveryReceipt{}, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	receipt, err := readRecoveryPoint(root, id+".json", id)
 	if err != nil || receipt.SHA256 != fingerprint {
-		return SiteRecoveryReceipt{}, errSiteRecoveryPoint
-	}
-	for _, expected := range []RecoveryArtifact{receipt.Point.Files, receipt.Point.Database} {
-		current, err := r.verifiedRecoveryArtifact(ctx, expected.Manifest.ID)
-		if err != nil || current.ManifestSHA256 != expected.ManifestSHA256 ||
-			current.Manifest.SHA256 != expected.Manifest.SHA256 {
-			return SiteRecoveryReceipt{}, errSiteRecoveryPoint
-		}
+		return SiteRecoveryReceipt{}, errors.Join(errSiteRecoveryPoint, err)
 	}
 	return receipt, nil
 }
@@ -190,8 +198,9 @@ func (r *snapshotRepository) protectedRecoveryArtifacts(ctx context.Context) (ma
 		if err != nil {
 			return nil, err
 		}
-		pinned[receipt.Point.Files.Manifest.ID] = true
-		pinned[receipt.Point.Database.Manifest.ID] = true
+		for _, artifact := range receipt.Point.artifacts() {
+			pinned[artifact.Manifest.ID] = true
+		}
 	}
 	return pinned, nil
 }

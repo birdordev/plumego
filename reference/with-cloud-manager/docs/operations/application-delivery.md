@@ -56,6 +56,8 @@ Linux 连接器可以通过 Podman 的 Docker 兼容 Unix 套接字管理 Compos
 
 ## 原生 LNMP 交付制品
 
+已激活站点可将发布配置、网站文件和 MySQL 数据登记为受保留策略保护的联合恢复点。 [原生 LNMP 恢复说明](native-lnmp-recovery.md)
+
 Ubuntu 24.04 站点可通过 `native-lnmp-package-plan` 和 `native-lnmp-package-apply` 安装固定版本。包配置的 `packages` 逐项固定 Nginx、PHP-FPM、同版本 PHP MySQL 扩展和 MySQL Server 的包版本。可同时声明不同版本的匹配 PHP 包。配置中的 `policy_rc_sha256` 固定由站点管理员预先部署的 `policy-rc.d`，该策略需要在装包期间拒绝相关系统服务自动启动或重启。计划显示 APT 实际准备执行的变更，包含包移除时拒绝执行。
 
 ```sh

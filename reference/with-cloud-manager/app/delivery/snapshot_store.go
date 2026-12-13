@@ -50,7 +50,7 @@ func (w *snapshotWriter) Write(b []byte) (int, error) {
 	return size, err
 }
 
-func writeSnapshot(ctx context.Context, root string, meta SnapshotManifest, write func(io.Writer) error) (_ SnapshotManifest, retErr error) {
+func writeSnapshot(ctx context.Context, root string, meta SnapshotManifest, write func(io.Writer) error) (SnapshotManifest, error) {
 	if !namePattern.MatchString(meta.ID) {
 		return SnapshotManifest{}, errors.New("invalid snapshot destination")
 	}
@@ -59,11 +59,18 @@ func writeSnapshot(ctx context.Context, root string, meta SnapshotManifest, writ
 		return SnapshotManifest{}, err
 	}
 	defer repo.close()
+	return repo.writeSnapshot(ctx, meta, write)
+}
+
+func (repo *snapshotRepository) writeSnapshot(ctx context.Context, meta SnapshotManifest, write func(io.Writer) error) (_ SnapshotManifest, retErr error) {
+	if !namePattern.MatchString(meta.ID) {
+		return SnapshotManifest{}, errors.New("invalid snapshot destination")
+	}
 	limit, err := repo.reserve(ctx, meta.ID, "")
 	if err != nil {
 		return SnapshotManifest{}, err
 	}
-	stage, err := os.MkdirTemp(root, ".snapshot-")
+	stage, err := os.MkdirTemp(repo.path, ".snapshot-")
 	if err != nil {
 		return SnapshotManifest{}, err
 	}
