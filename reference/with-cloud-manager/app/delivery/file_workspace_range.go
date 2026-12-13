@@ -2,15 +2,17 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 )
 
 const (
-	WorkspaceRangeBytes    = 128 << 10
-	WorkspaceDownloadLimit = 16 << 20
-	WorkspaceTransferLimit = 64 << 20
+	WorkspaceRangeBytes          = 128 << 10
+	WorkspaceDownloadLimit       = 16 << 20
+	WorkspaceTransferLimit       = 64 << 20
+	WorkspaceStreamDownloadLimit = 256 << 20
 )
 
 type WorkspaceRange struct {
@@ -20,8 +22,8 @@ type WorkspaceRange struct {
 	Offset   int64  `json:"offset"`
 }
 
-func (reader *WorkspaceReader) ReadRange(ctx context.Context, path string, offset int64, revision string) (WorkspaceRange, error) {
-	if !ValidWorkspacePath(path) || offset < 0 || offset >= WorkspaceTransferLimit ||
+func (reader *WorkspaceReader) ReadRange(ctx context.Context, path string, offset int64, revision string) (_ WorkspaceRange, resultErr error) {
+	if !ValidWorkspacePath(path) || offset < 0 || offset >= WorkspaceStreamDownloadLimit ||
 		offset%WorkspaceRangeBytes != 0 || (offset != 0 && revision == "") {
 		return WorkspaceRange{}, errSiteFiles
 	}
@@ -29,7 +31,7 @@ func (reader *WorkspaceReader) ReadRange(ctx context.Context, path string, offse
 	if err != nil {
 		return WorkspaceRange{}, err
 	}
-	defer func() { _ = dir.Close() }()
+	defer func() { resultErr = errors.Join(resultErr, dir.Close()) }()
 	if err := reader.mount.checkDirectory(dir); err != nil {
 		return WorkspaceRange{}, err
 	}
@@ -38,13 +40,13 @@ func (reader *WorkspaceReader) ReadRange(ctx context.Context, path string, offse
 	if err != nil {
 		return WorkspaceRange{}, err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { resultErr = errors.Join(resultErr, file.Close()) }()
 	if err := reader.mount.check(file); err != nil {
 		return WorkspaceRange{}, err
 	}
 	version := workspaceRangeRevision(info)
 	size := info.Size()
-	if version == "" || size > WorkspaceTransferLimit || offset > size || (offset != 0 && offset == size) ||
+	if version == "" || size > WorkspaceStreamDownloadLimit || offset > size || (offset != 0 && offset == size) ||
 		(revision != "" && version != revision) {
 		return WorkspaceRange{}, errSiteFiles
 	}

@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
-import { readWorkspaceRange, workspaceRangeSize, type WorkspaceSource } from './api'
+import { readWorkspaceRange, workspaceTransferLimit, type WorkspaceSource } from './api'
 import { emptyDownloadCheckpoint, openDownloadCheckpoint, type DownloadCheckpointStore } from './workspace-download-checkpoint'
-
-const downloadWindow = 4
+import { transferWorkspaceDownload } from './workspace-download-transfer'
 
 export function WorkspaceDownload({ target, site, path, close }: {
   target: string; site: WorkspaceSource; path: string; close: () => void
@@ -18,10 +17,11 @@ export function WorkspaceDownload({ target, site, path, close }: {
   const [error, setError] = useState('')
   const [blob, setBlob] = useState<Blob>()
   const [url, setURL] = useState('')
+  const { name, generation } = site
   useEffect(() => {
     const job = new AbortController()
     async function restore() {
-      const store = await openDownloadCheckpoint(target, site, path, job.signal)
+      const store = await openDownloadCheckpoint(target, { name, generation }, path, job.signal)
       if (job.signal.aborted) {
         store?.close()
         return
@@ -39,7 +39,7 @@ export function WorkspaceDownload({ target, site, path, close }: {
       if (!job.signal.aborted) setRestoring(false)
     })
     return () => { job.abort(); active.current?.abort(); stopCaching() }
-  }, [target, site, path])
+  }, [target, name, generation, path])
   useEffect(() => {
     if (!blob) return
     const download = URL.createObjectURL(blob)
@@ -77,34 +77,15 @@ export function WorkspaceDownload({ target, site, path, close }: {
     signal.throwIfAborted()
     const state = checkpoint.current
     setProgress({ offset: state.offset, size: state.size ?? 0 })
-    if (state.offset === state.size) {
-      const check = await readWorkspaceRange(target, site, path, 0, state.revision, signal)
-      if (check.size !== state.size || check.revision !== state.revision) throw new Error(translate('workspace_files.invalid_result'))
-    }
-    while (state.size === undefined || state.offset < state.size) {
-      const { offset, size, revision } = state
-      const count = size === undefined ? 1 : Math.min(downloadWindow, Math.ceil((size - offset) / workspaceRangeSize))
-      const parts = await Promise.allSettled(Array.from({ length: count }, (_, i) =>
-        readWorkspaceRange(target, site, path, offset + i * workspaceRangeSize, revision, signal)))
-      for (const result of parts) {
-        signal.throwIfAborted()
-        if (result.status === 'rejected') throw result.reason
-        const part = result.value
-        if (part.offset !== state.offset || state.size !== undefined && (part.size !== state.size || part.revision !== state.revision)) {
-          throw new Error(translate('workspace_files.invalid_result'))
-        }
+    await transferWorkspaceDownload(state, workspaceTransferLimit,
+      (offset, revision, signal) => readWorkspaceRange(target, site, path, offset, revision, signal), async (part) => {
         if (cache.current) {
           const saved = await cache.current.append(part, part.body, state.expiresAt).catch(() => false)
           if (!saved) stopCaching()
         }
         state.parts.push(part.body)
-        state.revision = part.revision
-        state.size = part.size
-        state.offset += part.body.byteLength
-        setProgress({ offset: state.offset, size: part.size })
-      }
-    }
-    signal.throwIfAborted()
+        setProgress({ offset: part.offset + part.body.byteLength, size: part.size })
+      }, signal)
     setBlob(new Blob(state.parts, { type: 'application/octet-stream' }))
     state.parts = []
   }

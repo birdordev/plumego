@@ -3,10 +3,11 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
-import { listWorkspacePage, readWorkspaceText, workspaceTransferLimit, type WorkspaceListing, type WorkspaceSource } from './api'
+import { listWorkspacePage, readWorkspaceText, workspaceStreamDownloadLimit, workspaceTransferLimit, type WorkspaceListing, type WorkspaceSource } from './api'
 import { WorkspaceBreadcrumbs, WorkspaceListingControls } from './WorkspaceDirectoryControls'
 import { WorkspaceTextEditor } from './WorkspaceTextEditor'
 import { WorkspaceDownload } from './WorkspaceDownload'
+import { WorkspaceStreamDownload } from './WorkspaceStreamDownload'
 import { WorkspaceFileBatch, workspaceFileBatchLimit, type WorkspaceFileBatchAction } from './WorkspaceFileBatch'
 import { WorkspaceArchiveForm, isWorkspaceZIP, type WorkspaceArchiveAction } from './WorkspaceArchiveForm'
 import { WorkspaceUpload } from './WorkspaceUpload'
@@ -16,12 +17,13 @@ const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte'
 const fullPath = (directory: string, name: string) => directory === '.' ? name : directory + '/' + name
 
 const workspaceFileMutationLimit = 16 * 1024 * 1024
+type DownloadTarget = { path: string; size: number }
 
 export function WorkspaceDirectory({ target, site }: { target: string; site: WorkspaceSource }) {
   const [path, setPath] = useState('.')
   const [cursors, page] = useState([''])
   const [file, setFile] = useState('')
-  const [download, setDownload] = useState('')
+  const [download, setDownload] = useState<DownloadTarget>()
   const [uploadPath, setUploadPath] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [listing, setListing] = useState<WorkspaceListing>({ filter: '', descending: false })
@@ -46,7 +48,11 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
     <DirectoryPage key={JSON.stringify([path, after, refresh, listing])} target={target} site={site} path={path} after={after} listing={listing}
       open={open} preview={setFile} download={download ? undefined : setDownload} next={(cursor) => page([...cursors, cursor])}
       previous={cursors.length > 1 ? () => page(cursors.slice(0, -1)) : undefined} />
-    {download ? <WorkspaceDownload key={'download:' + download} target={target} site={site} path={download} close={() => setDownload('')} /> : null}
+    {download && (download.size > workspaceTransferLimit ?
+      <WorkspaceStreamDownload key={'stream:' + download.path} target={target} site={site}
+        path={download.path} size={download.size} close={() => setDownload(undefined)} /> :
+      <WorkspaceDownload key={'download:' + download.path} target={target} site={site}
+        path={download.path} close={() => setDownload(undefined)} />)}
     {uploadPath && site.upload ? <WorkspaceUpload key={'upload:' + uploadPath} target={target} site={site} directory={uploadPath} close={() => setUploadPath('')} /> : null}
     {file ? <WorkspacePreview key={'preview:' + file} target={target} site={site} path={file} close={() => setFile('')} /> : null}
   </>
@@ -55,7 +61,7 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
 function DirectoryPage({ target, site, path, after, listing, open, preview, download, next, previous }: {
   target: string; site: WorkspaceSource; path: string; after: string; listing: WorkspaceListing
   open: (path: string) => void; preview: (path: string) => void; next: (cursor: string) => void; previous?: () => void
-  download?: (path: string) => void
+  download?: (target: DownloadTarget) => void
 }) {
   const load = useCallback((url: string, signal: AbortSignal) => listWorkspacePage(url, site, path, after, listing, signal),
     [site.name, site.generation, path, after, listing])
@@ -77,8 +83,8 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
       <button type="button" onClick={() => (item.directory ? open : preview)(fullPath(path, item.name))}>{item.name}</button>,
       item.directory ? translate('workspace_files.directory') : translate('workspace_files.file'),
       item.directory ? undefined : bytes.format(item.bytes ?? 0),
-      !item.directory && (item.bytes ?? 0) <= workspaceTransferLimit ?
-        <button type="button" disabled={!download} onClick={() => download?.(fullPath(path, item.name))}>
+      !item.directory && (item.bytes ?? 0) <= workspaceStreamDownloadLimit ?
+        <button type="button" disabled={!download} onClick={() => download?.({ path: fullPath(path, item.name), size: item.bytes ?? 0 })}>
           {translate('workspace_files.download')}
         </button> : undefined,
     ],

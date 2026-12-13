@@ -30,7 +30,7 @@
 | P0 应用模板和商店 | 有站点规范导出和已登记 Compose 版本的网页预检、审批、安装、启停、升级与回滚 | 补齐离线导入、配置变更和卸载，并逐模板完成现场验收 |
 | P0 站点与原生 LNMP | 有 Compose 交付、Caddy 站点接管、Compose 和原生 LNMP 的网页审批退役。原生站点支持激活、发布审批、Caddy 域名、HTTPS、证书、联合恢复点和专属目录到期回收 | 网页完成反代、PHP、静态、站点组和多版本并行。用目标机房验证到期回收和恢复 |
 | P0 证书与域名 | 有云 DNS、证书监控、PEM 导入和网页绑定审批。内网站点支持自签版本。独立 TLS 入口支持热切换及审批后的 ACME 自动签发和续期 | 补齐网页发起自签生成和 ACME 账号轮换。在实际负载均衡器上验收既有站点首次迁入 TLS 入口，并使用实际 CA 和腾讯云、阿里云、华为云 DNS 完成现场验证 |
-| P0 文件工作台 | 已有浏览、在线编辑、批量操作、ZIP 和 64 MiB 分段传输。续传按浏览器登录会话隔离 | 加入大文件流式收发、配额、权限和操作级搜索，验证传输跨页面、并发标签、断联及回收。其他归档格式按能力回归 |
+| P0 文件工作台 | 已有浏览、在线编辑、批量操作、ZIP、64 MiB 分段上传和 256 MiB 流式下载。续传按浏览器登录会话隔离 | 补齐大文件流式上传、传输配额、权限和操作级搜索。其他归档格式按能力回归 |
 | P0 本地数据库管理 | 有备份与恢复执行器及云数据库资产页面 | 按 MySQL 系、PostgreSQL、ClickHouse、Redis、Valkey、MongoDB 及需要纳管的其他引擎完成实例、用户及权限、配置与复制关系的网页操作 |
 | P0 恢复工作台 | 有站点联合恢复点、原生 LNMP 隔离恢复、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复。原生 LNMP 支持导入计划、审批、离线恢复和实测回执，其余已接入的恢复支持网页预检 | 扩大网页恢复计划覆盖范围，联动保留、审批、隔离目标、逐分片或逐卷验证与读回。记录 RPO／RTO、缺档与不匹配证据 |
 | P1 备份仓库和计划 | 有本地仓库、配额、保留与计划备份 | 逐后端验证本地、S3、SFTP 和 WebDAV 的配置、连通性、失败重试、保留、校验和恢复。增加面板自身的隔离恢复 |
@@ -48,6 +48,11 @@
 现有实现入口见 [多云参考服务](../../../../reference/with-cloud-manager/README.md)、[应用交付](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md)、[机房运维](../../../../reference/with-cloud-manager/docs/operations/k3s-fleet.md)、[混合环境验收](../../../../reference/with-cloud-manager/docs/acceptance/hybrid-runtime.md) 和 [站点容器监控](../../../../reference/with-cloud-manager/docs/resources/container-monitor.md)。
 
 ## 近期任务卡
+
+### 已交付 · 站点文件流式下载
+
+- 单文件最大 256 MiB。支持直接保存文件的浏览器按顺序写入已核验分段，完成后保存目标文件。可在同一登录会话跨标签页续传。质量检查对应第 17–25、26–31、35–40、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md#控制台文件下载)
+- Linux 文件系统验证了 256 MiB 边界和旧代次拦截。隔离 PostgreSQL、实际站点连接器和三语 Chrome 验证了 67,239,939 字节文件的跨标签页续传、暂停时保留原目标、最终 SHA-256 和断点清除，包含繁体中文 390 px 窄屏。
 
 ### 已交付 · 原生项目运行时安装审批
 

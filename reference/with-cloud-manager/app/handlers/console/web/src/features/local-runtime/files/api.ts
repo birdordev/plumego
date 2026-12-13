@@ -7,6 +7,7 @@ import { createWorkspaceKey, decodeBase64, decodeWorkspaceText, openWorkspaceRes
 
 export const workspaceRangeSize = 128 * 1024
 export const workspaceTransferLimit = 64 * 1024 * 1024
+export const workspaceStreamDownloadLimit = 256 * 1024 * 1024
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const source = z.object({ name: z.string().min(1).max(96), generation: digest, write_public_key: z.string().length(88).optional(),
@@ -20,7 +21,7 @@ const page = z.object({
 const text = z.object({ path: z.string().max(512), body: z.string().max(175_000), sha256: digest })
 const range = z.object({
   offset: z.number().int().nonnegative(),
-  size: z.number().int().min(0).max(workspaceTransferLimit),
+  size: z.number().int().min(0).max(workspaceStreamDownloadLimit),
   revision: digest,
   body: z.string().max(4 * Math.ceil(workspaceRangeSize / 3)),
 })
@@ -78,7 +79,9 @@ async function readTemporaryWorkspace(target: string, site: WorkspaceSource, inp
     return await readWorkspace(target, site, input, signal, id)
   } finally {
     // Release cancelled or completed ranges, including a POST whose response was lost.
-    await request(target + '/requests/' + id, { method: 'DELETE', signal: AbortSignal.timeout(3_000) }).catch(() => undefined)
+    await request(target + '/requests/' + id, { method: 'DELETE', signal: AbortSignal.timeout(3_000) }).catch((error: unknown) => {
+      console.warn('Workspace read release failed', error instanceof ConsoleRequestError ? error.status : undefined)
+    })
   }
 }
 

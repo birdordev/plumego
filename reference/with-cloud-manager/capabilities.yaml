@@ -227,6 +227,7 @@ platform:
   local-linux-utilization: live-cpu-and-memory-on-approved-vm-guests-and-dmi-bound-bare-metal-linux-hosts
   hybrid-capacity-evidence: project-scoped-cloud-runtime-and-redfish-freshness-coverage-and-mixed-read-capacity
   local-runtime-discovery: scoped-unix-docker-compose-and-colima-lima-inventory-with-project-api-cli-and-console
+  local-workspace-stream-download: revision-fenced-256mib-encrypted-range-download-with-session-scoped-browser-checkpoints
   local-project-runtime-console: site-registered-native-runtime-preflight-independent-approval-and-digest-receipt-reconciliation
   local-connector-observations: project-bound-viewer-identity-with-sequenced-snapshots-and-terminal-revocation
   docker-container-monitoring: identity-pinned-unix-socket-observations-with-compose-and-standalone-allowlists-and-uid-scoped-history

@@ -204,6 +204,9 @@ func prepareWorkspaceWatch(t *testing.T, server *httptest.Server, token string) 
 	if err := os.WriteFile(filepath.Join(root, "static", "payload.bin"), workspaceRangeFixture(), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := writeLargeWorkspaceRangeFixture(filepath.Join(root, "static", "stream.bin")); err != nil {
+		t.Fatal(err)
+	}
 	for name, body := range map[string]string{"index.html": privateSiteText, ".env": "not listed"} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
 			t.Fatal(err)

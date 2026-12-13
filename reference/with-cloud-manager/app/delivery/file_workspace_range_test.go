@@ -44,7 +44,7 @@ func TestWorkspaceLargeRangeKeepsMutationBounds(t *testing.T) {
 	fixture := newBatchWorkspaceFixture(t)
 	fixture.put(t, "large.bin", "")
 	path := filepath.Join(fixture.root, "large.bin")
-	if err := os.Truncate(path, WorkspaceTransferLimit); err != nil {
+	if err := os.Truncate(path, WorkspaceStreamDownloadLimit); err != nil {
 		t.Fatal(err)
 	}
 	reader, err := OpenWorkspaceReader(fixture.profile)
@@ -53,10 +53,10 @@ func TestWorkspaceLargeRangeKeepsMutationBounds(t *testing.T) {
 	}
 	defer func() { _ = reader.Close() }()
 	first, err := reader.ReadRange(t.Context(), "large.bin", 0, "")
-	if err != nil || first.Size != WorkspaceTransferLimit || len(first.Body) != WorkspaceRangeBytes {
+	if err != nil || first.Size != WorkspaceStreamDownloadLimit || len(first.Body) != WorkspaceRangeBytes {
 		t.Fatalf("large initial range: size=%d bytes=%d err=%v", first.Size, len(first.Body), err)
 	}
-	end := int64(WorkspaceTransferLimit - WorkspaceRangeBytes)
+	end := int64(WorkspaceStreamDownloadLimit - WorkspaceRangeBytes)
 	last, err := reader.ReadRange(t.Context(), "large.bin", end, first.Revision)
 	if err != nil || last.Offset != end || last.Revision != first.Revision || len(last.Body) != WorkspaceRangeBytes {
 		t.Fatalf("large final range: offset=%d bytes=%d err=%v", last.Offset, len(last.Body), err)
@@ -64,7 +64,7 @@ func TestWorkspaceLargeRangeKeepsMutationBounds(t *testing.T) {
 	if _, err := reader.FileDigest(t.Context(), "large.bin"); err == nil {
 		t.Fatal("large transfer broadened the mutation digest limit")
 	}
-	if err := os.Truncate(path, WorkspaceTransferLimit+1); err != nil {
+	if err := os.Truncate(path, WorkspaceStreamDownloadLimit+1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := reader.ReadRange(t.Context(), "large.bin", 0, ""); err == nil {

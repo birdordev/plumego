@@ -1,5 +1,5 @@
 import { sessionSnapshot } from '@/features/session/store'
-import { workspaceTransferLimit, workspaceRangeSize, type WorkspaceSource } from './api'
+import { workspaceTransferLimit, workspaceStreamDownloadLimit, workspaceRangeSize, type WorkspaceSource } from './api'
 import { decodeBase64, workspaceSHA256 } from './workspace-crypto'
 import { encodeTransfer as encode, pruneTransferStorage, storageDone, storageResult, transferIdentity } from './workspace-transfer-storage'
 
@@ -7,15 +7,17 @@ const databaseName = 'plumego-workspace-downloads'
 const storeName = 'parts'
 const tabSecretPrefix = 'plumego.workspace.downloads.v1:'
 const retention = 60 * 60 * 1000
-const maxParts = 128 * 1024 * 1024 / workspaceRangeSize
+const maxParts = 2 * workspaceStreamDownloadLimit / workspaceRangeSize
 const checkpointReadBatch = 16
 
-export type DownloadCheckpoint = { offset: number; size?: number; revision?: string; expiresAt: number; parts: Uint8Array<ArrayBuffer>[] }
+export type DownloadCursor = { offset: number; size?: number; revision?: string; expiresAt: number }
+export type DownloadCheckpoint = DownloadCursor & { parts: Uint8Array<ArrayBuffer>[] }
 type PartInfo = { offset: number; size: number; revision: string }
 type SealedPart = PartInfo & { id: string; expiresAt: number; iv: Uint8Array<ArrayBuffer>; ciphertext: ArrayBuffer }
 type Identity = { id: string; key: CryptoKey }
 
-export const emptyDownloadCheckpoint = (): DownloadCheckpoint => ({ offset: 0, expiresAt: Date.now() + retention, parts: [] })
+export const emptyDownloadCursor = (): DownloadCursor => ({ offset: 0, expiresAt: Date.now() + retention })
+export const emptyDownloadCheckpoint = (): DownloadCheckpoint => ({ ...emptyDownloadCursor(), parts: [] })
 
 async function openDatabase() {
   const request = indexedDB.open(databaseName, 1)
@@ -53,33 +55,38 @@ function partContext(part: Omit<SealedPart, 'ciphertext'>) {
     additionalData: encode(JSON.stringify([part.id, part.offset, part.size, part.revision, part.expiresAt])) }
 }
 
-function consistentPart(row: SealedPart, state: DownloadCheckpoint, id: string) {
+function consistentPart(row: SealedPart, state: DownloadCursor, id: string, limit: number) {
   return row.id === id && row.offset === state.offset && row.expiresAt > Date.now() &&
-    Number.isInteger(row.size) && row.size >= row.offset && row.size <= workspaceTransferLimit &&
+    Number.isInteger(row.size) && row.size >= row.offset && row.size <= limit &&
     /^[a-f0-9]{64}$/u.test(row.revision) &&
     (state.size === undefined || (row.size === state.size && row.revision === state.revision && row.expiresAt === state.expiresAt))
 }
 
 function partsRange(id: string) {
-  return IDBKeyRange.bound([id, 0], [id, workspaceTransferLimit])
+  return IDBKeyRange.bound([id, 0], [id, workspaceStreamDownloadLimit])
 }
 
-async function readParts(db: IDBDatabase, identity: Identity) {
-  const state = emptyDownloadCheckpoint()
+async function readParts(db: IDBDatabase, identity: Identity, limit: number,
+  signal?: AbortSignal, consume?: (bytes: Uint8Array<ArrayBuffer>) => void | Promise<void>,
+) {
+  const state = emptyDownloadCursor()
   for (let lower = 0;;) {
+    signal?.throwIfAborted()
     const transaction = db.transaction(storeName, lower === 0 ? 'readwrite' : 'readonly')
     const store = transaction.objectStore(storeName)
     if (lower === 0) pruneTransferStorage(store)
-    const range = IDBKeyRange.bound([identity.id, lower], [identity.id, workspaceTransferLimit])
+    const range = IDBKeyRange.bound([identity.id, lower], [identity.id, workspaceStreamDownloadLimit])
     const [rows] = await Promise.all([
       storageResult(store.getAll(range, checkpointReadBatch)) as Promise<SealedPart[]>,
       storageDone(transaction),
     ])
     for (const row of rows) {
-      if (!consistentPart(row, state, identity.id) || state.parts.length > 0 && state.offset === state.size) return
+      signal?.throwIfAborted()
+      if (!consistentPart(row, state, identity.id, limit) || state.offset === state.size) return
       const bytes = await crypto.subtle.decrypt(partContext(row), identity.key, row.ciphertext).catch(() => undefined)
       if (!bytes || bytes.byteLength !== Math.min(workspaceRangeSize, row.size - row.offset)) return
-      state.parts.push(new Uint8Array(bytes))
+      signal?.throwIfAborted()
+      await consume?.(new Uint8Array(bytes))
       state.size = row.size
       state.revision = row.revision
       state.expiresAt = row.expiresAt
@@ -96,12 +103,14 @@ async function sealPart({ id, key }: Identity, part: PartInfo, bytes: Uint8Array
   return { ...meta, ciphertext } satisfies SealedPart
 }
 
-async function migrateLegacy(db: IDBDatabase, identity: Identity, legacy: Identity) {
-  if ((await readParts(db, identity))?.size !== undefined) return
-  const state = await readParts(db, legacy)
+async function migrateLegacy(db: IDBDatabase, identity: Identity, legacy: Identity, signal: AbortSignal) {
+  const existing = await storageResult(db.transaction(storeName).objectStore(storeName).getKey(partsRange(identity.id)))
+  if (existing) return
+  const parts: Uint8Array<ArrayBuffer>[] = []
+  const state = await readParts(db, legacy, workspaceTransferLimit, signal, (bytes) => { parts.push(bytes) })
   if (!state || state.size === undefined || state.revision === undefined) return
   const { size, revision, expiresAt } = state
-  const rows = await Promise.all(state.parts.map((bytes, index) =>
+  const rows = await Promise.all(parts.map((bytes, index) =>
     sealPart(identity, { offset: index * workspaceRangeSize, size, revision }, bytes, expiresAt)))
   const transaction = db.transaction(storeName, 'readwrite')
   const done = storageDone(transaction)
@@ -112,7 +121,9 @@ async function migrateLegacy(db: IDBDatabase, identity: Identity, legacy: Identi
   await done
 }
 
-export async function openDownloadCheckpoint(target: string, site: WorkspaceSource, path: string, signal: AbortSignal) {
+export async function openDownloadCheckpoint(target: string, site: Pick<WorkspaceSource, 'name' | 'generation'>,
+  path: string, signal: AbortSignal,
+) {
   const scope = [target, site.name, site.generation, path]
   const transfer = await transferIdentity('download', scope)
   if (!transfer) return
@@ -121,7 +132,7 @@ export async function openDownloadCheckpoint(target: string, site: WorkspaceSour
   const range = partsRange(identity.id)
   try {
     const legacy = await legacyIdentity(JSON.stringify(scope))
-    if (legacy) await identity.exclusive(signal, () => migrateLegacy(db, identity, legacy))
+    if (legacy) await identity.exclusive(signal, () => migrateLegacy(db, identity, legacy, signal))
   } catch (error) {
     db.close()
     throw error
@@ -135,10 +146,15 @@ export async function openDownloadCheckpoint(target: string, site: WorkspaceSour
   }
 
   async function load(repair = false) {
-    const state = await readParts(db, identity)
-    if (state) return state
+    const parts: Uint8Array<ArrayBuffer>[] = []
+    const state = await readParts(db, identity, workspaceTransferLimit, undefined, (bytes) => { parts.push(bytes) })
+    if (state) return { ...state, parts }
     if (repair) await clear()
     return emptyDownloadCheckpoint()
+  }
+
+  function scan(signal: AbortSignal, consume?: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>) {
+    return readParts(db, identity, workspaceStreamDownloadLimit, signal, consume)
   }
 
   async function append(part: PartInfo, bytes: Uint8Array<ArrayBuffer>, expiresAt: number) {
@@ -158,7 +174,7 @@ export async function openDownloadCheckpoint(target: string, site: WorkspaceSour
     return written
   }
 
-  return { load, append, clear, exclusive: identity.exclusive, close: () => db.close() }
+  return { load, scan, append, clear, exclusive: identity.exclusive, close: () => db.close() }
 }
 
 export type DownloadCheckpointStore = NonNullable<Awaited<ReturnType<typeof openDownloadCheckpoint>>>

@@ -5,6 +5,8 @@ package apitest
 import (
 	"bytes"
 	"crypto/ecdh"
+	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -14,6 +16,17 @@ import (
 
 func workspaceRangeFixture() []byte {
 	return append(bytes.Repeat([]byte{0, 33, 127, 200}, delivery.WorkspaceRangeBytes/4), 7, 255, 13)
+}
+
+const workspaceStreamFixtureSize = delivery.WorkspaceTransferLimit + delivery.WorkspaceRangeBytes + 3
+
+func writeLargeWorkspaceRangeFixture(destination string) error {
+	file, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = file.WriteAt([]byte{7, 255, 13}, workspaceStreamFixtureSize-3)
+	return errors.Join(err, file.Close())
 }
 
 func assertWorkspaceRanges(t *testing.T, root string, key *ecdh.PrivateKey, input localruntime.WorkspaceReadInput,
@@ -61,4 +74,35 @@ func assertWorkspaceRanges(t *testing.T, root string, key *ecdh.PrivateKey, inpu
 	if bad := awaitWorkspaceRead(t, root, input, send); bad.Status != "unavailable" || bad.Sealed != nil {
 		t.Fatal("stale revision could resume")
 	}
+	assertLargeWorkspaceRanges(t, root, key, input, send)
+}
+
+func assertLargeWorkspaceRanges(t *testing.T, root string, key *ecdh.PrivateKey, input localruntime.WorkspaceReadInput,
+	send func(string, string, string, string, int, any) string,
+) {
+	t.Helper()
+	input.ID, input.Path, input.Offset, input.Revision = "b354e3a3-6206-4ad2-bc84-28872c9c8ae6", "static/stream.bin", 0, ""
+	var first struct{ Range delivery.WorkspaceRange }
+	result := awaitWorkspaceRead(t, root, input, send)
+	if result.Sealed == nil {
+		t.Fatal("large file did not return an encrypted range")
+	}
+	decryptWorkspaceRead(t, key, input, result.Sealed, &first)
+	if first.Range.Size != workspaceStreamFixtureSize || first.Range.Offset != 0 ||
+		len(first.Range.Body) != delivery.WorkspaceRangeBytes || first.Range.Revision == "" {
+		t.Fatalf("invalid first range of large file: size=%d offset=%d", first.Range.Size, first.Range.Offset)
+	}
+	send("DELETE", root+"/requests/"+input.ID, "admin", "", 200, nil)
+	input.ID, input.Offset, input.Revision = "b354e3a3-6206-4ad2-bc84-28872c9c8ae7", workspaceStreamFixtureSize-3, first.Range.Revision
+	result = awaitWorkspaceRead(t, root, input, send)
+	if result.Sealed == nil {
+		t.Fatal("large file did not return an encrypted range beyond 64 MiB")
+	}
+	var last struct{ Range delivery.WorkspaceRange }
+	decryptWorkspaceRead(t, key, input, result.Sealed, &last)
+	if last.Range.Size != first.Range.Size || last.Range.Revision != first.Range.Revision ||
+		last.Range.Offset != input.Offset || !bytes.Equal(last.Range.Body, []byte{7, 255, 13}) {
+		t.Fatalf("invalid final range of large file: size=%d offset=%d", last.Range.Size, last.Range.Offset)
+	}
+	send("DELETE", root+"/requests/"+input.ID, "admin", "", 200, nil)
 }
