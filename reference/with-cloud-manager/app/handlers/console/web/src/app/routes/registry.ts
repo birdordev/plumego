@@ -13,6 +13,7 @@ export const routes = {
   'container-monitor': resourceRoutes['container-monitor'],
   'local-runtime': resourceRoutes['local-runtime'],
   operations: operationRoutes.operations,
+  'recovery-ledger': operationRoutes['recovery-ledger'],
   'management-takeovers': operationRoutes['management-takeovers'],
   'management-takeover-history': operationRoutes['management-takeover-history'],
   'service-catalog': resourceRoutes['service-catalog'],

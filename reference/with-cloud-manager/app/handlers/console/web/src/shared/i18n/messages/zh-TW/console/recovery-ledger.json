@@ -1,0 +1,19 @@
+{
+  "recovery_ledger.title": "站點復原台帳",
+  "recovery_ledger.intro": "查詢各站點連接器的復原審批、實測資料遺失時間與復原耗時。",
+  "recovery_ledger.operation": "復原操作",
+  "recovery_ledger.connector": "連接器",
+  "recovery_ledger.kind": "復原類型",
+  "recovery_ledger.postgres_stream": "PostgreSQL 串流封存復原",
+  "recovery_ledger.rpo": "RPO",
+  "recovery_ledger.rto": "RTO",
+  "recovery_ledger.result": "讀回結果",
+  "recovery_ledger.apply": "套用篩選",
+  "recovery_ledger.invalid_connector": "請輸入有效的連接器 ID。",
+  "recovery_ledger.open_site": "開啟站點交付",
+  "recovery_ledger.unmeasured": "未量測",
+  "recovery_ledger.target_only": "未量測／目標 ≤ {{0}}",
+  "recovery_ledger.measured_value": "{{0}}／目標 ≤ {{1}}",
+  "recovery_ledger.objectives_met": "已達成復原目標",
+  "recovery_ledger.approval_until": "審批有效至 {{0}}"
+}

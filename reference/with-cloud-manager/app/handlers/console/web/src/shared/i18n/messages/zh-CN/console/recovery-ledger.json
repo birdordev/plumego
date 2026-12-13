@@ -1,0 +1,19 @@
+{
+  "recovery_ledger.title": "站点恢复台账",
+  "recovery_ledger.intro": "查询各站点连接器的恢复审批、实测数据丢失时间与恢复耗时。",
+  "recovery_ledger.operation": "恢复操作",
+  "recovery_ledger.connector": "连接器",
+  "recovery_ledger.kind": "恢复类型",
+  "recovery_ledger.postgres_stream": "PostgreSQL 流式归档恢复",
+  "recovery_ledger.rpo": "RPO",
+  "recovery_ledger.rto": "RTO",
+  "recovery_ledger.result": "回读结果",
+  "recovery_ledger.apply": "应用筛选",
+  "recovery_ledger.invalid_connector": "请输入有效的连接器 ID。",
+  "recovery_ledger.open_site": "打开站点交付",
+  "recovery_ledger.unmeasured": "未测量",
+  "recovery_ledger.target_only": "未测量／目标 ≤ {{0}}",
+  "recovery_ledger.measured_value": "{{0}}／目标 ≤ {{1}}",
+  "recovery_ledger.objectives_met": "恢复目标已达成",
+  "recovery_ledger.approval_until": "审批有效至 {{0}}"
+}

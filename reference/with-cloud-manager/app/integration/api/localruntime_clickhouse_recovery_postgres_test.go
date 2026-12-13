@@ -143,6 +143,16 @@ func TestAcceptanceClickHouseRecovery(t *testing.T) {
 			if kind == "restore" && (saved.Receipt.ClickHouseRestore == nil || *saved.Receipt.ClickHouseRestore != restoreReport) {
 				t.Fatalf("ClickHouse restore evidence not persisted: %+v", saved.Receipt)
 			}
+			read := func(path string, out any) {
+				send(http.MethodGet, path, "viewer", nil, 200, out)
+			}
+			if kind == "keeper" {
+				assertRecoveryLedgerMeasurement(t, read, saved.Plan.Kind, saved.ID, saved.Status,
+					keeperReport.ObservedRPOMS, keeperReport.ObservedRTOMS, keeperReport.ReadBackAt, keeperReport.ObjectivesMet)
+			} else {
+				assertRecoveryLedgerMeasurement(t, read, saved.Plan.Kind, saved.ID, saved.Status,
+					restoreReport.ObservedRPOMS, restoreReport.ObservedRTOMS, restoreReport.ReadBackAt, restoreReport.ObjectivesMet)
+			}
 			send(http.MethodPut, item+"/receipt", "agent", receipt, 200, nil)
 		})
 	}

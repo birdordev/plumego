@@ -12,12 +12,14 @@ export default function LocalRuntimePage({ base, filters }: { base: string; filt
   const initialConnector = query.get('connector') ?? ''
   const certificateSource = query.get('certificate_source') ?? undefined
   const operation = query.get('operation') ?? undefined
-  return <ConnectorWorkspace key={JSON.stringify([base, initialConnector, certificateSource, operation])}
-    base={base + '/local-connectors'} initialConnector={initialConnector} certificateSource={certificateSource} operation={operation} />
+  const openDelivery = query.get('delivery') === '1'
+  return <ConnectorWorkspace key={JSON.stringify([base, initialConnector, certificateSource, operation, openDelivery])}
+    base={base + '/local-connectors'} initialConnector={initialConnector} certificateSource={certificateSource}
+    operation={operation} openDelivery={openDelivery} />
 }
 
-function ConnectorWorkspace({ base, initialConnector, certificateSource, operation }:
-  { base: string; initialConnector: string; certificateSource?: string; operation?: string }) {
+function ConnectorWorkspace({ base, initialConnector, certificateSource, operation, openDelivery }:
+  { base: string; initialConnector: string; certificateSource?: string; operation?: string; openDelivery: boolean }) {
   const [after, setAfter] = useState('')
   const [selection, setSelection] = useState(initialConnector)
   const [revision, refresh] = useState(0)
@@ -32,6 +34,7 @@ function ConnectorWorkspace({ base, initialConnector, certificateSource, operati
     {selection ? <SnapshotPanel key={selection + ':' + revision}
       target={base + '/' + encodeURIComponent(selection)} certificateSource={selection === initialConnector ? certificateSource : undefined}
       operation={selection === initialConnector ? operation : undefined}
+      openDelivery={openDelivery && (!initialConnector || selection === initialConnector)}
       close={() => setSelection('')} /> : null}
   </>
 }

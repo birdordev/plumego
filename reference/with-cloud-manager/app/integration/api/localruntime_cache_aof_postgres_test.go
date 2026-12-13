@@ -121,6 +121,9 @@ func TestAcceptanceLocalCacheAOFRecovery(t *testing.T) {
 				evidence.ManifestSHA256 != plan.ArtifactSHA256 || evidence.VerifiedShards != 3 || evidence.VerifiedSlots != 16384 || !evidence.ObjectivesMet {
 				t.Fatalf("unexpected persisted evidence: %+v", op)
 			}
+			assertRecoveryLedgerMeasurement(t, func(path string, out any) {
+				send(http.MethodGet, path, "viewer", nil, 200, out)
+			}, op.Plan.Kind, op.ID, op.Status, evidence.ObservedRPOMS, evidence.ObservedRTOMS, evidence.ReadBackAt, evidence.ObjectivesMet)
 			return
 		}
 		if op.Status != "approved" && op.Status != "claimed" {

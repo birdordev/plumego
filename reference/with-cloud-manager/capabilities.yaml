@@ -233,6 +233,7 @@ platform:
   local-container-lifecycle-console: site-registered-docker-and-podman-create-and-retire-with-generation-bound-preflight-approval-and-container-id-readback
   local-connector-observations: project-bound-viewer-identity-with-sequenced-snapshots-and-terminal-revocation
   local-connector-diagnostic-timeline: project-and-connector-scoped-heartbeats-host-services-fleet-containers-pods-approved-operations-and-alerts
+  local-recovery-ledger: project-scoped-site-restore-approvals-and-verified-rpo-rto-readback-with-cross-connector-pagination
   docker-container-monitoring: identity-pinned-unix-socket-observations-with-compose-and-standalone-allowlists-and-uid-scoped-history
   colima-containerd-monitoring: guest-and-namespace-bound-read-only-observations-with-compose-and-standalone-allowlists-and-uid-scoped-history
   standalone-kubernetes-site-inventory: verified-unique-anchored-kubernetes-and-k3s-with-project-inventory-snapshots-and-durable-workload-watch

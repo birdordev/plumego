@@ -1,5 +1,5 @@
 import { translate } from '@/shared/i18n/runtime'
-import { consoleFlags, isAdmin } from './project-context'
+import { adminProps, consoleFlags, isAdmin, projectProps } from './project-context'
 import { projectPage } from './project-page'
 
 export const operationRoutes = {
@@ -7,6 +7,10 @@ export const operationRoutes = {
     ({ session }) => ({ canReview: session.project.role === 'approver' }), {
       loadCollection: () => import('@/features/operations/history/collection').then(({ operationsCollection }) => operationsCollection),
     }),
+  'recovery-ledger': projectPage(translate('recovery_ledger.title'),
+    () => import('@/features/local-runtime/recovery-ledger/RecoveryLedgerPage'),
+    (context) => ({ ...projectProps(context), ...adminProps(context), project: context.session.project.id,
+      filters: context.filters, commitFilters: context.commitFilters })),
   batch: { title: translate('ui.batch_operations') },
   'management-takeovers': projectPage(translate('ui.management_takeover_inbox'),
     () => import('@/features/assets/management/inbox/TakeoverInboxPage'),

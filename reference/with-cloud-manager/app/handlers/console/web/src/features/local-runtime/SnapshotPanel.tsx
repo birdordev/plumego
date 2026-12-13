@@ -22,11 +22,11 @@ export const connectorStates: Record<Connector['status'], string> = {
   revoked: translate('ui.local_revoked'),
 }
 
-export function SnapshotPanel({ target, close, certificateSource, operation }: {
-  target: string; close: () => void; certificateSource?: string; operation?: string
+export function SnapshotPanel({ target, close, certificateSource, operation, openDelivery }: {
+  target: string; close: () => void; certificateSource?: string; operation?: string; openDelivery: boolean
 }) {
   const result = useResourceRead(target, readSnapshot)
-  const [deliveries, setDeliveries] = useState(Boolean(operation))
+  const [deliveries, setDeliveries] = useState(openDelivery || Boolean(operation))
   const [diagnostics, setDiagnostics] = useState(false)
   const [history, setHistory] = useState(false)
   const [traffic, setTraffic] = useState(false)

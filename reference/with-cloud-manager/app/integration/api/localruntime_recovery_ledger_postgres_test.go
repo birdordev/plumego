@@ -1,0 +1,238 @@
+package apitest
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"math"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	cloudapp "with-cloud-manager/app"
+	"with-cloud-manager/app/delivery"
+	"with-cloud-manager/app/localruntime"
+	"with-cloud-manager/app/routers"
+	"with-cloud-manager/internal/dbtest"
+)
+
+const recoveryLedgerPath = "/v1/tenants/tenant/projects/project/recovery-operations"
+
+type recoveryLedgerTestPage struct {
+	Items []recoveryLedgerTestEntry `json:"items"`
+	Next  string                    `json:"next"`
+}
+
+type recoveryLedgerTestEntry struct {
+	ID        string `json:"id"`
+	Connector string `json:"connector"`
+	Kind      string `json:"kind"`
+	Status    string `json:"status"`
+	Budget    *struct {
+		MaxRPOMS int64 `json:"max_rpo_ms,string"`
+		MaxRTOMS int64 `json:"max_rto_ms,string"`
+	} `json:"budget"`
+	Measurement *struct {
+		RPOMS      int64     `json:"observed_rpo_ms,string"`
+		RTOMS      int64     `json:"observed_rto_ms,string"`
+		ReadBack   time.Time `json:"read_back_at"`
+		Objectives bool      `json:"objectives_met"`
+	} `json:"measurement"`
+}
+
+func TestAcceptanceRecoveryLedger(t *testing.T) {
+	t.Parallel()
+	db := dbtest.Open(t)
+	actors := seedRecoveryLedgerActors(t, db)
+	api, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	send := diagnosticSender(t, api, actors)
+	send("GET", "/readyz", "", "", 200, nil)
+	seedRecoveryLedgerOperations(t, db, send)
+
+	rpoMet := settleLedgerPITR(t, send, "postgres", "pg-met", true)
+	rpoMissed := settleLedgerPITR(t, send, "mysql", "mysql-missed", false)
+	for _, check := range []struct {
+		id, kind, status string
+		proof            delivery.PITREvidence
+	}{
+		{"pg-met", "site-postgres-pitr", "succeeded", rpoMet},
+		{"mysql-missed", "site-mysql-pitr", "rejected", rpoMissed},
+	} {
+		assertRecoveryLedgerMeasurement(t, func(path string, out any) {
+			send("GET", path, "viewer", "", 200, out)
+		}, check.kind, check.id, check.status,
+			check.proof.ObservedRPOMS, check.proof.ObservedRTOMS, check.proof.ReadBackAt, check.proof.ObjectivesMet)
+	}
+
+	var first, next recoveryLedgerTestPage
+	raw := send("GET", recoveryLedgerPath, "viewer", "", 200, &first)
+	if strings.Contains(raw, "fixture-private-data") || strings.Contains(raw, `"plan_sha256"`) ||
+		strings.Contains(raw, `"sample_sha256"`) || strings.Contains(raw, `"manifest"`) {
+		t.Fatal("recovery ledger exposed plan or private proof fields")
+	}
+	if len(first.Items) != 50 || first.Next == "" {
+		t.Fatalf("unexpected first page: %d entries, cursor present=%t", len(first.Items), first.Next != "")
+	}
+	send("GET", recoveryLedgerPath+"?after="+url.QueryEscape(first.Next), "viewer", "", 200, &next)
+	if len(next.Items) != 8 || next.Next != "" {
+		t.Fatalf("unexpected next page: %d entries, cursor present=%t", len(next.Items), next.Next != "")
+	}
+	seen := map[[2]string]bool{}
+	for _, row := range append(first.Items, next.Items...) {
+		key := [2]string{row.Connector, row.ID}
+		if seen[key] || row.ID == "non-recovery" || row.ID == "out-of-project" {
+			t.Fatalf("duplicate or out-of-scope row: %v", key)
+		}
+		seen[key] = true
+	}
+	if !seen[[2]string{"site", "history-1"}] || !seen[[2]string{"second", "history-1"}] {
+		t.Fatal("connector identity was lost when operation IDs collided")
+	}
+	var legacy recoveryLedgerTestPage
+	send("GET", recoveryLedgerPath+"?connector=second&kind=site-postgres-stream-restore&status=succeeded", "viewer", "", 200, &legacy)
+	if len(legacy.Items) != 1 || legacy.Items[0].ID != "legacy" || legacy.Items[0].Measurement != nil || legacy.Items[0].Budget != nil {
+		t.Fatalf("legacy outcome was not preserved without invented metrics: %+v", legacy)
+	}
+	send("GET", recoveryLedgerPath, "", "", 401, nil)
+	send("GET", strings.Replace(recoveryLedgerPath, "/projects/project/", "/projects/restricted/", 1), "viewer", "", 403, nil)
+	send("GET", recoveryLedgerPath+"?connector=site&after="+url.QueryEscape(first.Next), "viewer", "", 400, nil)
+	for _, query := range []string{"kind=compose", "status=pending", "after=invalid", "connector=invalid%2Fsite", "connector=site&connector=second", "limit=1"} {
+		send("GET", recoveryLedgerPath+"?"+query, "viewer", "", 400, nil)
+	}
+	assertRecoveryLedgerCache(t, send)
+}
+
+func seedRecoveryLedgerActors(t *testing.T, db *sql.DB) map[string]string {
+	t.Helper()
+	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	actors := seedWorkspaceEditActors(t, db)
+	diagnosticExec(t, db, `INSERT INTO cmp_projects VALUES ('tenant','restricted');
+		INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject) VALUES
+			('tenant','agent-other','service','test','agent-other'),('tenant','agent-private','service','test','agent-private');
+		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role) VALUES
+			('tenant','project','agent-other','viewer'),('tenant','restricted','agent-private','viewer');
+		INSERT INTO cmp_project_service_accounts (tenant_id,project_id,principal_id) VALUES
+			('tenant','project','agent-other'),('tenant','restricted','agent-private');
+		INSERT INTO cmp_local_connectors (tenant_id,project_id,connector_id,agent_id) VALUES
+			('tenant','project','second','agent-other'),('tenant','restricted','site','agent-private')`)
+	return actors
+}
+
+func seedRecoveryLedgerOperations(t *testing.T, db *sql.DB, send diagnosticSend) {
+	t.Helper()
+	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
+	hash := strings.Repeat("a", 64)
+	plan := localruntime.OperationPlan{Kind: "site-postgres-restore", Target: "billing", Action: "restore", Version: "v1",
+		SHA256: hash, ArtifactSHA256: hash, BaselineSHA256: hash}
+	send("POST", editConnector+"/operations", "admin", workspaceJSON(t, localruntime.OperationInput{ID: "awaiting-review", Plan: plan}), 201, nil)
+	diagnosticExec(t, db, `INSERT INTO cmp_local_operations (tenant_id,project_id,connector_id,operation_id,plan,requester,status,created_at)
+		SELECT 'tenant','project',connector,'history-'||i,
+			jsonb_build_object('kind','site-mysql-restore','target','history','sha256',repeat('1',64)),
+			'admin','cancelled',statement_timestamp()-interval '1 day'
+		FROM (VALUES ('site'),('second')) AS connectors(connector) CROSS JOIN generate_series(1,27) AS fixtures(i);
+		INSERT INTO cmp_local_operations (tenant_id,project_id,connector_id,operation_id,plan,requester,status,receipt) VALUES
+		('tenant','project','second','legacy',
+		 '{"kind":"site-postgres-stream-restore","target":"archive","sha256":"legacy","manifest":"fixture-private-data"}',
+		 'admin','succeeded','{"state":"restored","detail":"fixture-private-data"}'),
+		('tenant','project','site','non-recovery','{"kind":"compose","target":"dev"}','admin','requested',NULL),
+		('tenant','restricted','site','out-of-project','{"kind":"site-postgres-restore","target":"elsewhere"}','admin','requested',NULL)`)
+}
+
+func settleLedgerPITR(t *testing.T, send diagnosticSend, engine, id string, met bool) delivery.PITREvidence {
+	t.Helper()
+	plan, report := pitrFixture(t, engine, id, strings.Repeat("a", 64), time.Now().UTC().Add(-time.Minute), met)
+	receipt := localruntime.OperationReceipt{SHA256: plan.SHA256, Status: "succeeded", State: "restored"}
+	if engine == "postgres" {
+		receipt.PostgresPITR = &report
+	} else {
+		receipt.MySQLPITR = &report
+	}
+	if !met {
+		receipt.Status, receipt.State = "rejected", "recovery_objectives_missed"
+	}
+	settleLedgerRestore(t, send, plan, id, receipt)
+	return report
+}
+
+func assertRecoveryLedgerCache(t *testing.T, send diagnosticSend) {
+	t.Helper()
+	hash := strings.Repeat("a", 64)
+	failure := time.Now().UTC().Add(-time.Minute)
+	approval := delivery.CacheAOFApproval{Name: "cache-ledger", RecoveryPoint: "aof-point", Engine: "valkey",
+		BindingSHA256: hash, ManifestSHA256: hash, WindowStart: failure.Add(-time.Second),
+		WindowEnd: failure, FailureAt: failure, MaxRPOMS: math.MaxInt64, MaxRTOMS: 180000,
+		Shards: []delivery.CacheAOFShardSummary{{Name: "primary", Artifact: hash[:12]}}}
+	body, err := json.Marshal(approval)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fingerprint := sha256.Sum256(body)
+	plan := localruntime.OperationPlan{Kind: "site-cache-aof-restore", Target: approval.Name, Action: "restore",
+		SHA256: hex.EncodeToString(fingerprint[:]), Manifest: string(body), ArtifactSHA256: hash}
+	const id = "cache-measured"
+	proof, ok := approval.Evidence(id, plan.SHA256, hash, time.Now().UTC())
+	if !approval.Valid() || !ok || !proof.ObjectivesMet {
+		t.Fatal("expected a valid cache AOF proof")
+	}
+	settleLedgerRestore(t, send, plan, id, localruntime.OperationReceipt{
+		SHA256: plan.SHA256, Status: "succeeded", State: "restored", CacheAOFRestore: &proof,
+	})
+	assertRecoveryLedgerMeasurement(t, func(path string, out any) {
+		send("GET", path, "viewer", "", 200, out)
+	}, plan.Kind, id, "succeeded", proof.ObservedRPOMS, proof.ObservedRTOMS, proof.ReadBackAt, proof.ObjectivesMet)
+	var read recoveryLedgerTestPage
+	raw := send("GET", recoveryLedgerPath+"?kind="+plan.Kind, "viewer", "", 200, &read)
+	if len(read.Items) != 1 || read.Items[0].Budget == nil || read.Items[0].Budget.MaxRPOMS != math.MaxInt64 ||
+		!strings.Contains(raw, `"max_rpo_ms":"9223372036854775807"`) {
+		t.Fatal("recovery budget lost integer precision")
+	}
+}
+
+func settleLedgerRestore(t *testing.T, send diagnosticSend, plan localruntime.OperationPlan, id string, receipt localruntime.OperationReceipt) {
+	t.Helper()
+	operations := editConnector + "/operations"
+	send("POST", operations, "admin", workspaceJSON(t, localruntime.OperationInput{ID: id, Plan: plan}), 201, nil)
+	path := operations + "/" + id
+	send("PUT", path+"/review", "reviewer", workspaceJSON(t, localruntime.OperationReview{SHA256: plan.SHA256, Action: "approve"}), 200, nil)
+	var work localruntime.OperationWork
+	send("POST", editConnector+"/operation-claim?mode=target", "agent", "", 200, &work)
+	if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != id || work.Lease == "" {
+		t.Fatalf("recovery %s was not claimed", id)
+	}
+	send("POST", path+"/authorize", "agent", workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": work.Lease}), 200, nil)
+	body := struct {
+		localruntime.OperationReceipt
+		Lease string `json:"lease"`
+	}{OperationReceipt: receipt, Lease: work.Lease}
+	send("PUT", path+"/receipt", "agent", workspaceJSON(t, body), 200, nil)
+}
+
+func assertRecoveryLedgerMeasurement(t *testing.T, get func(string, any), kind, id, status string,
+	rpo, rto int64, readBack time.Time, met bool,
+) {
+	t.Helper()
+	var page recoveryLedgerTestPage
+	get(recoveryLedgerPath+"?"+url.Values{"kind": {kind}, "status": {status}}.Encode(), &page)
+	for _, entry := range page.Items {
+		if entry.ID != id {
+			continue
+		}
+		if entry.Connector != "site" || entry.Kind != kind || entry.Status != status || entry.Budget == nil ||
+			entry.Measurement == nil || entry.Measurement.RPOMS != rpo || entry.Measurement.RTOMS != rto ||
+			!entry.Measurement.ReadBack.Equal(readBack) || entry.Measurement.Objectives != met {
+			t.Fatalf("unexpected recovery ledger entry for %s (want RPO %d, RTO %d): %+v", id, rpo, rto, entry)
+		}
+		return
+	}
+	t.Fatalf("recovery ledger is missing %s", id)
+}

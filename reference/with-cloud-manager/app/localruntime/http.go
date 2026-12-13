@@ -31,6 +31,7 @@ func Register(app *core.App, store Store) error {
 		app.Get(observationRoute, handler(store, app.Logger(), http.StatusOK, binding)),
 		app.Put(observationRoute, handler(store, app.Logger(), http.StatusOK, publish)),
 		registerOperations(app, store),
+		app.Get(recoveryLedgerRoute, handler(store, app.Logger(), http.StatusOK, readRecoveryLedger)),
 		app.Get(nativeProjectsRoute, handler(store, app.Logger(), http.StatusOK, listNativeProjects)),
 		app.Get(nativeProjectRoute, handler(store, app.Logger(), http.StatusOK, getNativeProject)),
 		app.Get(hostHistoryRoute, handler(store, app.Logger(), http.StatusOK, readHostHistory)),
@@ -171,6 +172,7 @@ func publish(ctx context.Context, store Store, r *http.Request, req request) (an
 
 func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
 	operationHints(hints, operation)
+	recoveryLedgerHints(hints, operation)
 	nativeProjectHints(hints, operation)
 	containerMonitorHints(hints, operation)
 	containerLogHints(hints, operation)

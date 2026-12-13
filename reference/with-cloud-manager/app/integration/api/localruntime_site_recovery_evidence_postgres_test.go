@@ -147,6 +147,9 @@ func runSiteRecoveryEvidenceProtocol(t *testing.T, source *delivery.SiteRecovery
 	if saved.Receipt == nil || saved.Receipt.Recovery == nil || *saved.Receipt.Recovery != report {
 		t.Fatalf("stored recovery evidence differs: %+v", saved.Receipt)
 	}
+	assertRecoveryLedgerMeasurement(t, func(path string, out any) {
+		send("GET", path, "viewer", "", 200, out)
+	}, plan.Kind, saved.ID, saved.Status, report.ObservedRPOMS, report.ObservedRTOMS, report.ReadBackAt, report.ObjectivesMet)
 	retry := report
 	local := time.FixedZone("UTC+01", 3600)
 	retry.ReadBackAt = retry.ReadBackAt.In(local)

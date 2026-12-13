@@ -1,0 +1,19 @@
+{
+  "recovery_ledger.title": "Site recovery ledger",
+  "recovery_ledger.intro": "Find recovery approvals across site connectors and review measured data loss and recovery time.",
+  "recovery_ledger.operation": "Recovery operation",
+  "recovery_ledger.connector": "Connector",
+  "recovery_ledger.kind": "Recovery type",
+  "recovery_ledger.postgres_stream": "PostgreSQL archive restore",
+  "recovery_ledger.rpo": "RPO",
+  "recovery_ledger.rto": "RTO",
+  "recovery_ledger.result": "Read-back result",
+  "recovery_ledger.apply": "Apply filters",
+  "recovery_ledger.invalid_connector": "Enter a valid connector ID.",
+  "recovery_ledger.open_site": "Open site delivery",
+  "recovery_ledger.unmeasured": "Unmeasured",
+  "recovery_ledger.target_only": "Unmeasured / target ≤ {{0}}",
+  "recovery_ledger.measured_value": "{{0}} / target ≤ {{1}}",
+  "recovery_ledger.objectives_met": "Recovery objectives met",
+  "recovery_ledger.approval_until": "Approval valid through {{0}}"
+}

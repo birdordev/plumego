@@ -1,0 +1,33 @@
+import { z } from 'zod'
+import { request } from '@/features/session/client'
+import { time } from '@/shared/api/fields'
+
+export const recoveryKind = z.enum([
+  'site-recovery-drill', 'site-pvc-recovery', 'site-postgres-pitr', 'site-mysql-pitr',
+  'site-clickhouse-keeper', 'site-clickhouse-restore', 'site-cache-aof-restore',
+  'site-postgres-restore', 'site-postgres-stream-restore', 'site-mysql-restore',
+])
+export const recoveryStatus = z.enum(['requested', 'approved', 'claimed', 'uncertain', 'succeeded', 'rejected', 'cancelled'])
+export const recoveryConnector = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u)
+const duration = z.string().regex(/^(0|[1-9][0-9]{0,18})$/u)
+const entry = z.strictObject({
+  connector: recoveryConnector,
+  id: recoveryConnector,
+  kind: recoveryKind,
+  target: recoveryConnector,
+  status: recoveryStatus,
+  created_at: time,
+  approved_until: time.optional(),
+  receipt_state: z.string().min(1).max(128).optional(),
+  budget: z.strictObject({ max_rpo_ms: duration, max_rto_ms: duration }).optional(),
+  measurement: z.strictObject({
+    observed_rpo_ms: duration, observed_rto_ms: duration, read_back_at: time, objectives_met: z.boolean(),
+  }).optional(),
+}).refine((record) => !record.measurement || record.budget !== undefined)
+const page = z.strictObject({ items: z.array(entry).max(50), next: z.string().min(1).max(1024).optional() })
+
+export type RecoveryEntry = z.infer<typeof entry>
+
+export function readRecoveryOperations(target: string, signal: AbortSignal) {
+  return request(target, { signal }, page)
+}

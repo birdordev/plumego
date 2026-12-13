@@ -1,0 +1,83 @@
+package localruntime
+
+import (
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+type recoveryLedgerBudget struct {
+	MaxRPOMS int64 `json:"max_rpo_ms,string"`
+	MaxRTOMS int64 `json:"max_rto_ms,string"`
+}
+
+type recoveryMeasurement struct {
+	ObservedRPOMS int64     `json:"observed_rpo_ms,string"`
+	ObservedRTOMS int64     `json:"observed_rto_ms,string"`
+	ReadBackAt    time.Time `json:"read_back_at"`
+	ObjectivesMet bool      `json:"objectives_met"`
+}
+
+var errRecoveryLedgerEvidence = errors.New("invalid recovery evidence in project ledger")
+
+func usesRecoveryBudget(kind string) bool {
+	switch kind {
+	case SiteRecoveryDrillKind, pvcRecoveryKind, postgresPITRKind, mysqlPITRKind, keeperApprovalKind, chRestoreKind, cacheAOFRestoreKind:
+		return true
+	default:
+		return false
+	}
+}
+
+func validRecoveryLedgerKind(kind string) bool {
+	switch kind {
+	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore":
+		return true
+	default:
+		return usesRecoveryBudget(kind)
+	}
+}
+
+func (e *recoveryLedgerEntry) setMeasurements(manifest, fingerprint string, evidence []byte) error {
+	if !usesRecoveryBudget(e.Kind) {
+		return nil
+	}
+	var budget struct {
+		RPO *int64 `json:"max_rpo_ms"`
+		RTO *int64 `json:"max_rto_ms"`
+	}
+	if err := json.Unmarshal([]byte(manifest), &budget); err != nil {
+		return errors.Join(errRecoveryLedgerEvidence, err)
+	}
+	if budget.RPO == nil || budget.RTO == nil || *budget.RPO < 0 || *budget.RTO <= 0 {
+		return errRecoveryLedgerEvidence
+	}
+	e.Budget = &recoveryLedgerBudget{MaxRPOMS: *budget.RPO, MaxRTOMS: *budget.RTO}
+	if len(evidence) == 0 {
+		return nil
+	}
+	var proof struct {
+		OperationID string    `json:"operation_id"`
+		Fingerprint string    `json:"plan_sha256"`
+		RPO         *int64    `json:"observed_rpo_ms"`
+		RTO         *int64    `json:"observed_rto_ms"`
+		ReadBack    time.Time `json:"read_back_at"`
+		Objectives  *bool     `json:"objectives_met"`
+	}
+	if err := json.Unmarshal(evidence, &proof); err != nil {
+		return errors.Join(errRecoveryLedgerEvidence, err)
+	}
+	if proof.OperationID != e.ID || proof.Fingerprint != fingerprint || proof.ReadBack.IsZero() ||
+		proof.RPO == nil || proof.RTO == nil || *proof.RPO < 0 || *proof.RTO <= 0 || proof.Objectives == nil {
+		return errRecoveryLedgerEvidence
+	}
+	met := *proof.RPO <= e.Budget.MaxRPOMS && *proof.RTO <= e.Budget.MaxRTOMS
+	if *proof.Objectives != met ||
+		met && (e.Status != operationSucceeded || e.ReceiptState != "restored") ||
+		!met && (e.Status != operationRejected || e.ReceiptState != recoveryObjectivesMissed) {
+		return errRecoveryLedgerEvidence
+	}
+	e.Measurement = &recoveryMeasurement{ObservedRPOMS: *proof.RPO, ObservedRTOMS: *proof.RTO,
+		ReadBackAt: proof.ReadBack.UTC(), ObjectivesMet: met}
+	return nil
+}

@@ -182,6 +182,9 @@ func TestAcceptancePVCRecoveryApproval(t *testing.T) {
 				*saved.Receipt.PVCRecovery != report || saved.WriteAuthorizedAt == nil {
 				t.Fatalf("PVC recovery evidence not persisted: %+v", saved.Receipt)
 			}
+			assertRecoveryLedgerMeasurement(t, func(path string, out any) {
+				send(http.MethodGet, path, "viewer", nil, 200, out)
+			}, saved.Plan.Kind, saved.ID, saved.Status, report.ObservedRPOMS, report.ObservedRTOMS, report.ReadBackAt, report.ObjectivesMet)
 			send(http.MethodPut, operation+"/receipt", "agent", receipt, 200, nil)
 		})
 	}
