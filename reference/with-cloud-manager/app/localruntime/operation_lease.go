@@ -66,7 +66,7 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 		) RETURNING `+operationFields, scope.Tenant, scope.Project, id, digest, delivery.WorkspaceDownloadLimit))
 		if err == nil {
 			work = OperationWork{Mode: "execute", Operation: &op, Lease: lease}
-			return recordOperation(ctx, tx, actor, op.ID, "local_operation_claimed")
+			return recordOperation(ctx, tx, actor, id, op.ID, "local_operation_claimed")
 		}
 		if errors.Is(err, ErrMissing) {
 			return nil

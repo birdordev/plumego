@@ -215,6 +215,10 @@ export function readOperations(path: string, signal: AbortSignal) {
   return request(path, { signal }, localOperationPage)
 }
 
+export function readOperation(path: string, signal: AbortSignal) {
+  return request(path, { signal }, localOperation)
+}
+
 export function submitWorkspaceRecycle(path: string, payload: WorkspaceRecycleBatch, signal?: AbortSignal) {
   return request(path + '/recycle', { method: 'POST', body: JSON.stringify(payload), signal }, localOperationPage)
 }

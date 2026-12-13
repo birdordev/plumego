@@ -156,6 +156,7 @@ API 容器使用镜像里的 `cloud-manager probe ready` 检查 `/readyz`，`up 
 - **容器监控** [Docker Compose、独立容器及 Colima 的 Docker／containerd 接入](docs/resources/container-monitor.md)
 - **操作与恢复** [项目操作、审计、服务目录和告警](docs/operations/project-operations.md)、[浏览器和云厂商控制台](docs/operations/console.md)、[操作执行、故障恢复和事件投递](docs/operations/recovery-and-events.md)
 - **应用交付** [版本化应用、Compose 与 k3s 安装、域名 HTTPS 和数据恢复](docs/operations/application-delivery.md)、[原生项目运行时安装](docs/operations/project-runtime-console.md)
+- **站点诊断** [连接器、主机服务、机房节点、容器、Pod、操作和告警的诊断时间线](docs/operations/diagnostic-timeline.md)
 - **本地连接器** [登记、盘点、审批执行和应用交付](docs/inventory/local-connectors.md)
 - **混合资源容量** [利用率采样与容量验收](docs/acceptance/hybrid-runtime.md)
 - **私有云与裸金属** [Redfish 裸金属管理](docs/virtualization/bare-metal.md)、[自有 KVM 站点和虚拟机管理](docs/virtualization/kvm.md)、[20 台裸机 k3s 交付与运维](docs/operations/k3s-fleet.md)

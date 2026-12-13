@@ -116,9 +116,11 @@ func (s Store) Publish(ctx context.Context, token string, scope identity.Scope, 
 			return identity.ErrForbidden
 		}
 		var same bool
-		current, err := scanConnector(tx.QueryRowContext(ctx, `SELECT `+fields+`,COALESCE(report_digest=$5,false)
+		var previous []byte
+		current, err := scanConnector(tx.QueryRowContext(ctx, `SELECT `+fields+`,COALESCE(report_digest=$5,false),
+			CASE WHEN $6::boolean THEN resources END
 			FROM cmp_local_connectors`+scopeCondition+` AND connector_id=$3 AND agent_id=$4 FOR UPDATE`,
-			scope.Tenant, scope.Project, id, actor.Principal, digest[:]), &same)
+			scope.Tenant, scope.Project, id, actor.Principal, digest[:], report.Resources != nil), &same, &previous)
 		if errors.Is(err, ErrMissing) || current.Status == "revoked" {
 			return identity.ErrForbidden
 		}
@@ -137,13 +139,29 @@ func (s Store) Publish(ctx context.Context, token string, scope identity.Scope, 
 			resources=COALESCE($6::jsonb,resources),
 			observed_at=CASE WHEN $6::jsonb IS NULL THEN observed_at ELSE statement_timestamp() END`+
 			scopeCondition+` AND connector_id=$3 RETURNING `+fields, scope.Tenant, scope.Project, id, report.Sequence, digest[:], resources))
-		if err != nil || report.Resources == nil {
+		if err != nil {
 			return err
 		}
-		if result.ObservedAt == nil {
+		if result.LastSeenAt == nil {
 			return errObservation
 		}
-		return appendHostHistory(ctx, tx, scope, id, report, *result.ObservedAt)
+		events := heartbeatDiagnostics(id, current.LastSeenAt, *result.LastSeenAt)
+		if report.Resources != nil {
+			var prior []Resource
+			if previous != nil {
+				if err := json.Unmarshal(previous, &prior); err != nil {
+					return err
+				}
+			}
+			if result.ObservedAt == nil {
+				return errObservation
+			}
+			events = append(events, resourceDiagnostics(prior, *report.Resources, *result.ObservedAt)...)
+			if err := appendHostHistory(ctx, tx, scope, id, report, *result.ObservedAt); err != nil {
+				return err
+			}
+		}
+		return appendDiagnosticObservations(ctx, tx, scope, id, events)
 	})
 	return result, err
 }

@@ -102,7 +102,7 @@ func (f connectorPreflights[C, I]) request(ctx context.Context, s Store, token s
 		if err != nil {
 			return err
 		}
-		return recordOperation(ctx, tx, actor, input.preflightID(), f.events+"requested")
+		return recordOperation(ctx, tx, actor, connector, input.preflightID(), f.events+"requested")
 	})
 	return result, err
 }

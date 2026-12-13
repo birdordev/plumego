@@ -6,7 +6,7 @@ import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { translate } from '@/shared/i18n/runtime'
 import { ProjectInventory } from '../projects/ProjectInventory'
-import { readOperations, type LocalOperation } from './api'
+import { readOperation, readOperations, type LocalOperation } from './api'
 import { operationActionLabel, operationStatuses } from './labels'
 import { OperationReview } from './OperationReview'
 import { SubmitPlan } from './SubmitPlan'
@@ -23,7 +23,9 @@ import { ComposeCatalogPanel } from './compose/ComposeCatalogPanel'
 import { FirewallPanel } from './firewall/FirewallPanel'
 import { RuntimeInstallPanel } from './project-runtime/RuntimeInstallPanel'
 
-export function DeliveryPanel({ connector, observedAt }: { connector: string; observedAt?: string }) {
+export function DeliveryPanel({ connector, observedAt, initialOperation }: {
+  connector: string; observedAt?: string; initialOperation?: string
+}) {
   const target = connector + '/operations'
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
@@ -95,8 +97,15 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
     {entry ? <OperationReview key={entry.id} target={target} entry={entry} saved={(updated) => {
       select((current) => current?.id === entry.id ? updated : current)
       setRevision((value) => value + 1)
-    }} /> : null}
+    }} /> : initialOperation ? <InitialOperation key={revision} target={target} id={initialOperation} saved={saved} /> : null}
   </section>
+}
+
+function InitialOperation({ target, id, saved }: { target: string; id: string; saved: (entry: LocalOperation) => void }) {
+  const result = useResourceRead(target + '/' + encodeURIComponent(id), readOperation)
+  if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
+  if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
+  return <OperationReview target={target} entry={result.data} saved={saved} />
 }
 
 function Operations({ target, select, next }: { target: string; select: (entry: LocalOperation) => void; next: (cursor: string) => void }) {

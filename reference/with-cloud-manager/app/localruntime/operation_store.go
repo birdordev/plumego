@@ -100,7 +100,7 @@ func insertLocalOperation(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	if err != nil {
 		return Operation{}, false, err
 	}
-	return result, true, recordOperation(ctx, tx, actor, result.ID, "local_operation_requested")
+	return result, true, recordOperation(ctx, tx, actor, connector, result.ID, "local_operation_requested")
 }
 
 func (s Store) ReviewOperation(ctx context.Context, token string, scope identity.Scope, id, key string, review OperationReview) (Operation, error) {
@@ -256,7 +256,7 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		if err != nil {
 			return err
 		}
-		return recordOperation(ctx, tx, actor, result.ID, event)
+		return recordOperation(ctx, tx, actor, id, result.ID, event)
 	})
 	return result, err
 }
@@ -276,11 +276,11 @@ func readOperation(ctx context.Context, tx *sql.Tx, scope identity.Scope, id, ke
 		operationKey, scope.Tenant, scope.Project, id, key))
 }
 
-func recordOperation(ctx context.Context, tx *sql.Tx, actor identity.Scope, id, action string) error {
+func recordOperation(ctx context.Context, tx *sql.Tx, actor identity.Scope, connector, id, action string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO cmp_project_audit
-		(tenant_id,project_id,category,action,subject_id,resource_kind,account_id,actor_id,outcome,occurred_at)
-		VALUES ($1,$2,'project_access',$3,$4,'local_operation','',$5,'accepted',clock_timestamp())`,
-		actor.Tenant, actor.Project, action, id, actor.Principal)
+		(tenant_id,project_id,category,action,subject_id,resource_kind,account_id,actor_id,outcome,occurred_at,local_connector_id)
+		VALUES ($1,$2,'project_access',$3,$4,'local_operation','',$5,'accepted',clock_timestamp(),$6)`,
+		actor.Tenant, actor.Project, action, id, actor.Principal, connector)
 	return err
 }
 

@@ -372,6 +372,19 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 		fleetSnapshot.Resources[1].Fleet.Rack != "rack-1" || len(fleetSnapshot.Resources[1].Fleet.Timeline) != 1 {
 		t.Fatalf("fleet observation was not recoverable: %+v", fleetSnapshot)
 	}
+	fleetChanged := strings.Replace(fleetTemplate, `"sequence":4`, `"sequence":`+strconv.FormatInt(fleetSeq+1, 10), 1)
+	fleetChanged = strings.Replace(fleetChanged, `"api_ready":true`, `"api_ready":false`, 1)
+	fleetChanged = strings.Replace(fleetChanged, `"node":"ready"`, `"node":"not_ready"`, 1)
+	send("PUT", observation, "agent", fleetChanged, 200, nil)
+	replaced := strings.Replace(fleetChanged, `"sequence":`+strconv.FormatInt(fleetSeq+1, 10), `"sequence":`+strconv.FormatInt(fleetSeq+2, 10), 1)
+	replaced = strings.Replace(replaced, "abcd1234-ab01-412a-9f9f-000000000120", "abcd1234-ab01-412a-9f9f-000000000121", 1)
+	send("PUT", observation, "agent", replaced, 200, nil)
+	var timeline localruntime.DiagnosticTimelinePage
+	send("GET", target+"/diagnostics?source=fleet", "viewer", "", 200, &timeline)
+	if !diagnosticContains(timeline, "fleet", "fleet_state_changed", "not_ready") ||
+		!diagnosticContains(timeline, "fleet", "fleet_identity_changed", "") {
+		t.Fatalf("fleet diagnostics lost a health or identity transition: %+v", timeline)
+	}
 	send("GET", "/v1/tenants/tenant/projects/other/local-connectors/mac", "admin", "", 404, nil)
 	send("DELETE", target, "admin", "", 200, nil)
 	send("DELETE", target, "admin", "", 200, nil)

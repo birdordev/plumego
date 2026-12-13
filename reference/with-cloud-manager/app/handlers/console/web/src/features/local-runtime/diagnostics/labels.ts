@@ -1,0 +1,83 @@
+import { translate } from '@/shared/i18n/runtime'
+import { fleetLayers, fleetStates } from '../FleetTimeline'
+import { operationKinds, operationStatuses } from '../delivery/labels'
+import type { DiagnosticEvent, DiagnosticSource } from './api'
+
+export const diagnosticSources: Record<DiagnosticSource, string> = {
+  connector: translate('diagnostics.connector'),
+  host: translate('diagnostics.host'),
+  fleet: translate('diagnostics.fleet'),
+  container: translate('diagnostics.container'),
+  pod: translate('diagnostics.pod'),
+  operation: translate('ui.operation'),
+  alert: translate('diagnostics.alert'),
+}
+
+export const connectionStatuses = {
+  online: translate('ui.local_online'),
+  offline: translate('ui.local_offline'),
+  pending: translate('ui.local_pending'),
+  revoked: translate('ui.local_revoked'),
+}
+
+const codes: Record<string, string> = {
+  registered: translate('diagnostics.registered'),
+  revoked: translate('ui.local_revoked'),
+  connected: translate('diagnostics.connected'),
+  offline: translate('ui.local_offline'),
+  recovered: translate('diagnostics.recovered'),
+  service_observed: translate('diagnostics.service_observed'),
+  service_state_changed: translate('diagnostics.service_changed'),
+  service_unobserved: translate('diagnostics.service_unobserved'),
+  fleet_state_changed: translate('diagnostics.fleet_changed'),
+  fleet_identity_changed: translate('diagnostics.fleet_replaced'),
+  discovered: translate('container_monitor.event_discovered'),
+  removed: translate('container_monitor.event_removed'),
+  state_changed: translate('container_monitor.event_state'),
+  health_changed: translate('container_monitor.event_health'),
+  restarted: translate('container_monitor.event_restart'),
+  oom_killed: translate('container_monitor.event_oom'),
+  opened: translate('diagnostics.alert_opened'),
+  acknowledged: translate('diagnostics.alert_acknowledged'),
+  resolved: translate('diagnostics.alert_resolved'),
+  write_authorized: translate('diagnostics.operation_authorized'),
+  abandoned: translate('diagnostics.operation_abandoned'),
+}
+
+const alertRules: Record<string, string> = {
+  docker_container_unhealthy: translate('diagnostics.container_unhealthy'),
+  containerd_container_unhealthy: translate('diagnostics.container_unhealthy'),
+  kubernetes_pod_unhealthy: translate('diagnostics.pod_unhealthy'),
+  firewall_scan_detected: translate('diagnostics.firewall_scan'),
+  website_traffic_threshold: translate('diagnostics.traffic_threshold'),
+  website_tls_health: translate('diagnostics.tls_health'),
+}
+
+function label(labels: Readonly<Record<string, string | undefined>>, key: string) {
+  return Object.hasOwn(labels, key) ? labels[key] ?? key : key
+}
+
+export function diagnosticCode(event: DiagnosticEvent) {
+  if (event.source === 'pod') return event.code
+  if (event.source === 'operation' && Object.hasOwn(operationStatuses, event.code)) return label(operationStatuses, event.code)
+  return label(codes, event.code)
+}
+
+export function diagnosticContext(event: DiagnosticEvent) {
+  switch (event.source) {
+    case 'operation': return label(operationKinds, event.context)
+    case 'alert': return label(alertRules, event.context)
+    case 'fleet': return label(fleetLayers, event.context)
+    default: return event.context
+  }
+}
+
+export function diagnosticState(event: DiagnosticEvent) {
+  if (event.source === 'connector') return label(connectionStatuses, event.state)
+  if (event.source === 'fleet' || event.source === 'host') return label(fleetStates, event.state)
+  if (event.state === 'Warning') return translate('diagnostics.warning')
+  if (event.state === 'Normal') return translate('diagnostics.normal')
+  if (event.state === 'monitoring_ended') return translate('diagnostics.monitoring_ended')
+  if (event.state === 'aligned') return translate('diagnostics.aligned')
+  return event.state
+}

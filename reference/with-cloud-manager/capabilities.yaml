@@ -231,6 +231,7 @@ platform:
   local-workspace-stream-upload: bounded-sha256-256mib-encrypted-upload-with-project-reservations-and-approved-site-publication
   local-project-runtime-console: site-registered-native-runtime-preflight-independent-approval-and-digest-receipt-reconciliation
   local-connector-observations: project-bound-viewer-identity-with-sequenced-snapshots-and-terminal-revocation
+  local-connector-diagnostic-timeline: project-and-connector-scoped-heartbeats-host-services-fleet-containers-pods-approved-operations-and-alerts
   docker-container-monitoring: identity-pinned-unix-socket-observations-with-compose-and-standalone-allowlists-and-uid-scoped-history
   colima-containerd-monitoring: guest-and-namespace-bound-read-only-observations-with-compose-and-standalone-allowlists-and-uid-scoped-history
   standalone-kubernetes-site-inventory: verified-unique-anchored-kubernetes-and-k3s-with-project-inventory-snapshots-and-durable-workload-watch

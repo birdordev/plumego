@@ -11,12 +11,13 @@ export default function LocalRuntimePage({ base, filters }: { base: string; filt
   const query = new URLSearchParams(filters)
   const initialConnector = query.get('connector') ?? ''
   const certificateSource = query.get('certificate_source') ?? undefined
-  return <ConnectorWorkspace key={base + ':' + initialConnector + ':' + (certificateSource ?? '')}
-    base={base + '/local-connectors'} initialConnector={initialConnector} certificateSource={certificateSource} />
+  const operation = query.get('operation') ?? undefined
+  return <ConnectorWorkspace key={JSON.stringify([base, initialConnector, certificateSource, operation])}
+    base={base + '/local-connectors'} initialConnector={initialConnector} certificateSource={certificateSource} operation={operation} />
 }
 
-function ConnectorWorkspace({ base, initialConnector, certificateSource }:
-  { base: string; initialConnector: string; certificateSource?: string }) {
+function ConnectorWorkspace({ base, initialConnector, certificateSource, operation }:
+  { base: string; initialConnector: string; certificateSource?: string; operation?: string }) {
   const [after, setAfter] = useState('')
   const [selection, setSelection] = useState(initialConnector)
   const [revision, refresh] = useState(0)
@@ -30,6 +31,7 @@ function ConnectorWorkspace({ base, initialConnector, certificateSource }:
       show={setSelection} next={setAfter} />
     {selection ? <SnapshotPanel key={selection + ':' + revision}
       target={base + '/' + encodeURIComponent(selection)} certificateSource={selection === initialConnector ? certificateSource : undefined}
+      operation={selection === initialConnector ? operation : undefined}
       close={() => setSelection('')} /> : null}
   </>
 }

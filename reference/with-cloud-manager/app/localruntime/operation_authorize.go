@@ -33,7 +33,7 @@ func (s Store) authorizeOperationWrite(ctx context.Context, token string, scope 
 			if err != nil {
 				return err
 			}
-			if err := recordOperation(ctx, tx, actor, op.ID, "local_operation_write_authorized"); err != nil {
+			if err := recordOperation(ctx, tx, actor, id, op.ID, "local_operation_write_authorized"); err != nil {
 				return err
 			}
 		}

@@ -48,7 +48,7 @@ func (s Store) ClaimOperation(ctx context.Context, token string, scope identity.
 			return err
 		}
 		work = OperationWork{Mode: "execute", Operation: &op}
-		return recordOperation(ctx, tx, actor, op.ID, "local_operation_claimed")
+		return recordOperation(ctx, tx, actor, id, op.ID, "local_operation_claimed")
 	})
 	return work, err
 }
@@ -171,7 +171,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		if err != nil {
 			return err
 		}
-		return recordOperation(ctx, tx, actor, result.ID, "local_operation_"+receipt.Status)
+		return recordOperation(ctx, tx, actor, id, result.ID, "local_operation_"+receipt.Status)
 	})
 	return result, err
 }

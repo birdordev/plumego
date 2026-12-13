@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
 
@@ -107,7 +108,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, ProjectReleasePreflightMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, ProjectRuntimePreflightMigration)
+	if err := dbschema.Apply(ctx, db, ProjectRuntimePreflightMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, DiagnosticTimelineMigration)
 }
 
 func MigrateContainerAlerts(ctx context.Context, db *sql.DB) error {
@@ -183,14 +187,20 @@ func (s Store) Revoke(ctx context.Context, token string, scope identity.Scope, i
 		if err != nil {
 			return err
 		}
+		var revokedAt time.Time
 		result, err = scanConnector(tx.QueryRowContext(ctx, `UPDATE cmp_local_connectors SET revoked_at=clock_timestamp()`+
-			scopeCondition+` AND connector_id=$3 AND revoked_at IS NULL RETURNING `+fields, scope.Tenant, scope.Project, id))
+			scopeCondition+` AND connector_id=$3 AND revoked_at IS NULL RETURNING `+fields+`,revoked_at`, scope.Tenant, scope.Project, id), &revokedAt)
 		if errors.Is(err, ErrMissing) {
 			result, err = readConnector(ctx, tx, scope, id)
 			return err
 		}
 		if err != nil {
 			return err
+		}
+		if offline, ok := connectorOfflineDiagnostic(id, result.LastSeenAt, revokedAt); ok {
+			if err := appendDiagnosticObservations(ctx, tx, scope, id, []observedDiagnostic{offline}); err != nil {
+				return err
+			}
 		}
 		return recordChange(ctx, tx, actor, id, "local_connector_revoked")
 	})

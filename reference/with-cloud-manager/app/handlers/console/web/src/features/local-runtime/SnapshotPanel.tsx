@@ -5,6 +5,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
 import { sessionSnapshot } from '@/features/session/store'
 import { DeliveryPanel } from './delivery/DeliveryPanel'
+import { DiagnosticTimeline } from './diagnostics/DiagnosticTimeline'
 import { FleetPanel } from './FleetPanel'
 import { HostHistoryPanel } from './HostHistoryPanel'
 import { WebsiteTrafficPanel } from './traffic/WebsiteTrafficPanel'
@@ -21,9 +22,12 @@ export const connectorStates: Record<Connector['status'], string> = {
   revoked: translate('ui.local_revoked'),
 }
 
-export function SnapshotPanel({ target, close, certificateSource }: { target: string; close: () => void; certificateSource?: string }) {
+export function SnapshotPanel({ target, close, certificateSource, operation }: {
+  target: string; close: () => void; certificateSource?: string; operation?: string
+}) {
   const result = useResourceRead(target, readSnapshot)
-  const [deliveries, setDeliveries] = useState(false)
+  const [deliveries, setDeliveries] = useState(Boolean(operation))
+  const [diagnostics, setDiagnostics] = useState(false)
   const [history, setHistory] = useState(false)
   const [traffic, setTraffic] = useState(false)
   const [files, setFiles] = useState(false)
@@ -33,19 +37,33 @@ export function SnapshotPanel({ target, close, certificateSource }: { target: st
   const { resources, observed_at, id } = result.data
   const host = resources.find((item) => item.kind === 'linux-host')
   const fleet = resources.find((item) => item.kind === 'k3s-fleet')
+  const session = sessionSnapshot()
+  const project = session?.project.id
 
   const certificateToggle = <button type="button" aria-expanded={certificates}
     onClick={() => showCertificates((open) => !open)}>{translate('certificates.title')}</button>
   const certificatePanel = certificates ? <WebsiteCertificatesPanel connector={target} initialSource={certificateSource} /> : null
+  const diagnosticsToggle = project ? <button type="button" aria-expanded={diagnostics} onClick={() => setDiagnostics((open) => !open)}>
+    {translate('diagnostics.title')}
+  </button> : null
+  const diagnosticsPanel = diagnostics && project ?
+    <DiagnosticTimeline target={target} project={project} connector={id} /> : null
+  const deliveryToggle = <button type="button" aria-expanded={deliveries}
+    onClick={() => setDeliveries((open) => !open)}>{translate('delivery.title')}</button>
+  const deliveryPanel = deliveries ? <DeliveryPanel connector={target} observedAt={observed_at} initialOperation={operation} /> : null
   if (fleet?.fleet) return <section>
-    <button type="button" onClick={close}>{translate('ui.close_details')}</button>
-    {certificateToggle}
+    <div className="row-actions">
+      <button type="button" onClick={close}>{translate('ui.close_details')}</button>
+      {certificateToggle}
+      {diagnosticsToggle}
+      {deliveryToggle}
+    </div>
     {certificatePanel}
+    {diagnosticsPanel}
+    {deliveryPanel}
     <FleetPanel fleet={{ ...fleet, fleet: fleet.fleet }} connected={result.data.status === 'online'}
       members={resources.filter((item) => item.kind === 'k3s-fleet-node' && item.parent === fleet.id)} />
   </section>
-  const session = sessionSnapshot()
-  const project = session?.project.id
   const canReadFiles = session?.project.role === 'admin'
   const monitor = project && resources.some((resource) => resource.kind === 'kubernetes-cluster') ?
     workspaceHref(project, 'pod-monitor', new URLSearchParams({ connector: id }).toString()) : undefined
@@ -55,7 +73,8 @@ export function SnapshotPanel({ target, close, certificateSource }: { target: st
       <h2>{translate('ui.local_snapshot_heading', id)}</h2>
       {monitor ? <a href={monitor}>{translate('pod.title')}</a> : null}
       {docker ? <a href={docker}>{translate('container_monitor.title')}</a> : null}
-      <button type="button" aria-expanded={deliveries} onClick={() => setDeliveries((open) => !open)}>{translate('delivery.title')}</button>
+      {deliveryToggle}
+      {diagnosticsToggle}
       {host ? <button type="button" aria-expanded={history} onClick={() => setHistory((open) => !open)}>{translate('delivery.host_history')}</button> : null}
       <button type="button" aria-expanded={traffic} onClick={() => setTraffic((open) => !open)}>{translate('traffic.title')}</button>
       {certificateToggle}
@@ -66,7 +85,8 @@ export function SnapshotPanel({ target, close, certificateSource }: { target: st
     {certificatePanel}
     {traffic ? <WebsiteTrafficPanel connector={target} /> : null}
     {files && canReadFiles ? <WorkspaceFilesPanel connector={target} /> : null}
-    {deliveries ? <DeliveryPanel connector={target} observedAt={observed_at} /> : null}
+    {diagnosticsPanel}
+    {deliveryPanel}
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>
     <SnapshotResources resources={resources} />
   </section>

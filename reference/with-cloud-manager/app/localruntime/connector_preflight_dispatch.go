@@ -106,7 +106,7 @@ func (f connectorPreflights[C, I]) settle(ctx context.Context, s Store, token st
 		if err != nil {
 			return err
 		}
-		return recordOperation(ctx, tx, actor, id, f.events+receipt.Status)
+		return recordOperation(ctx, tx, actor, connector, id, f.events+receipt.Status)
 	})
 }
 

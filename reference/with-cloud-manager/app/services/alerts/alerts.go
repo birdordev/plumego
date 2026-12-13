@@ -23,7 +23,7 @@ func RunController(ctx context.Context, db *sql.DB) error {
 		alerts.KubernetesRolloutAlertsMigration, alerts.KubernetesJobAlertsMigration, inventory.KubernetesJobFailureObservationsMigration,
 		alerts.BareMetalTemperatureHealthMigration, inventory.BucketReplicationMigration, inventory.BucketLifecycleMigration,
 		inventory.BucketRetentionMigration, alerts.BucketDataProtectionAlertsMigration, alerts.BareMetalMemoryHealthMigration, alerts.BareMetalProcessorHealthMigration,
-		podmonitor.AlertsMigration, localruntime.ContainerAlertsMigration, localruntime.ContainerdAlertsMigration, localruntime.WebsiteTrafficAlertsMigration, localruntime.WorkspacesMigration, localruntime.WorkspaceEditsMigration, localruntime.WorkspaceRecycleMigration, localruntime.WorkspaceUploadsMigration, localruntime.WorkspaceStreamUploadMigration, localruntime.WorkspaceCopyMigration, localruntime.WorkspaceMoveMigration, localruntime.WorkspaceArchiveMigration, localruntime.PodmanPreflightMigration, localruntime.RetirementPreflightMigration, localruntime.NativeLNMPPreflightMigration, localruntime.ComposeCatalogMigration, localruntime.FirewallPreflightMigration, localruntime.ProjectReleasePreflightMigration, localruntime.ProjectRuntimePreflightMigration, localruntime.CertificatePreflightMigration, localruntime.CertificateACMEPreflightMigration, localruntime.PVCRecoveryPreflightMigration, localruntime.PITRPreflightMigration, localruntime.ClickHousePreflightMigration, localruntime.CacheAOFPreflightMigration, localruntime.FirewallScanAlertsMigration, localruntime.WebsiteCertificatesMigration}
+		podmonitor.AlertsMigration, localruntime.ContainerAlertsMigration, localruntime.ContainerdAlertsMigration, localruntime.WebsiteTrafficAlertsMigration, localruntime.WorkspacesMigration, localruntime.WorkspaceEditsMigration, localruntime.WorkspaceRecycleMigration, localruntime.WorkspaceUploadsMigration, localruntime.WorkspaceStreamUploadMigration, localruntime.WorkspaceCopyMigration, localruntime.WorkspaceMoveMigration, localruntime.WorkspaceArchiveMigration, localruntime.PodmanPreflightMigration, localruntime.RetirementPreflightMigration, localruntime.NativeLNMPPreflightMigration, localruntime.ComposeCatalogMigration, localruntime.FirewallPreflightMigration, localruntime.ProjectReleasePreflightMigration, localruntime.ProjectRuntimePreflightMigration, localruntime.CertificatePreflightMigration, localruntime.CertificateACMEPreflightMigration, localruntime.PVCRecoveryPreflightMigration, localruntime.PITRPreflightMigration, localruntime.ClickHousePreflightMigration, localruntime.CacheAOFPreflightMigration, localruntime.FirewallScanAlertsMigration, localruntime.DiagnosticTimelineMigration, localruntime.WebsiteCertificatesMigration}
 	err := db.QueryRowContext(check, `SELECT count(*)=cardinality($1::text[]) FROM cmp_migrations WHERE version=ANY($1::text[])`, required).Scan(&ready)
 	if err != nil || !ready {
 		return errors.New("project alert storage migration required")
@@ -114,6 +114,9 @@ func EvaluateProjectAlerts(ctx context.Context, tx *sql.Tx, tenant, project stri
 		return err
 	}
 	if err := localruntime.PrunePodmanPreflights(ctx, tx, tenant, project); err != nil {
+		return err
+	}
+	if err := localruntime.PruneDiagnosticObservations(ctx, tx, tenant, project); err != nil {
 		return err
 	}
 	if err := localruntime.PruneWorkspaceReads(ctx, tx, tenant, project); err != nil {

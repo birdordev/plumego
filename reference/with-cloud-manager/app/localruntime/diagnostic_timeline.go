@@ -1,0 +1,155 @@
+package localruntime
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"time"
+
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/migrations"
+)
+
+const diagnosticTimelineRoute = connectorRoute + "/diagnostics"
+const diagnosticTimelineLimit = 50
+const diagnosticTimelineRetention = 7 * 24 * time.Hour
+
+type DiagnosticTimelineEvent struct {
+	At      time.Time `json:"at"`
+	Source  string    `json:"source"`
+	ID      string    `json:"id"`
+	Subject string    `json:"subject"`
+	Context string    `json:"context"`
+	Code    string    `json:"code"`
+	State   string    `json:"state"`
+}
+
+type DiagnosticTimelinePage struct {
+	AsOf   time.Time                 `json:"as_of"`
+	Status string                    `json:"connector_status"`
+	Items  []DiagnosticTimelineEvent `json:"items"`
+	Next   string                    `json:"next,omitempty"`
+}
+
+type diagnosticCursor struct {
+	AsOf        time.Time `json:"as_of"`
+	At          time.Time `json:"at"`
+	Source      string    `json:"source"`
+	ID          string    `json:"id"`
+	Fingerprint string    `json:"fingerprint"`
+}
+
+func validDiagnosticSource(source string) bool {
+	switch source {
+	case "connector", "host", "fleet", "container", "pod", "operation", "alert":
+		return true
+	default:
+		return false
+	}
+}
+
+func diagnosticWindow(window string) time.Duration {
+	switch window {
+	case "1h":
+		return time.Hour
+	case "24h":
+		return 24 * time.Hour
+	case "7d":
+		return diagnosticTimelineRetention
+	default:
+		return 0
+	}
+}
+
+func decodeDiagnosticCursor(raw, fingerprint string, window time.Duration, now time.Time) (diagnosticCursor, error) {
+	if raw == "" {
+		return diagnosticCursor{AsOf: now, Fingerprint: fingerprint}, nil
+	}
+	var cursor diagnosticCursor
+	if len(raw) > 2048 {
+		return cursor, ErrInvalid
+	}
+	data, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil || json.Unmarshal(data, &cursor) != nil || cursor.Fingerprint != fingerprint ||
+		cursor.ID == "" || !validDiagnosticSource(cursor.Source) || cursor.AsOf.After(now) ||
+		cursor.AsOf.Before(now.Add(-diagnosticTimelineRetention)) ||
+		cursor.At.Before(cursor.AsOf.Add(-window)) || cursor.At.After(cursor.AsOf) {
+		return diagnosticCursor{}, ErrInvalid
+	}
+	return cursor, nil
+}
+
+func (s Store) diagnostics(ctx context.Context, token string, scope identity.Scope, id, window, source, after string) (DiagnosticTimelinePage, error) {
+	result := DiagnosticTimelinePage{Items: make([]DiagnosticTimelineEvent, 0, diagnosticTimelineLimit)}
+	span := diagnosticWindow(window)
+	if span == 0 || source != "" && !validDiagnosticSource(source) {
+		return result, ErrInvalid
+	}
+	fingerprint := digest([]byte(scope.Tenant + "\x00" + scope.Project + "\x00" + id + "\x00" + window + "\x00" + source))
+	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (resultErr error) {
+		connector, err := readConnector(ctx, tx, scope, id)
+		if err != nil {
+			return err
+		}
+		var now time.Time
+		if err := tx.QueryRowContext(ctx, `SELECT transaction_timestamp()`).Scan(&now); err != nil {
+			return err
+		}
+		cursor, err := decodeDiagnosticCursor(after, fingerprint, span, now.UTC())
+		if err != nil {
+			return err
+		}
+		result.AsOf, result.Status = cursor.AsOf, connector.Status
+		var afterAt *time.Time
+		if !cursor.At.IsZero() {
+			afterAt = &cursor.At
+		}
+		rows, err := tx.QueryContext(ctx, migrations.LocalDiagnosticTimeline(), scope.Tenant, scope.Project, id,
+			cursor.AsOf.Add(-span), cursor.AsOf, afterAt, cursor.Source, cursor.ID, source)
+		if err != nil {
+			return err
+		}
+		defer func() { resultErr = errors.Join(resultErr, rows.Close()) }()
+		for rows.Next() {
+			if len(result.Items) == diagnosticTimelineLimit {
+				last := result.Items[len(result.Items)-1]
+				cursor.At, cursor.Source, cursor.ID = last.At, last.Source, last.ID
+				raw, err := json.Marshal(cursor)
+				if err != nil {
+					return err
+				}
+				result.Next = base64.RawURLEncoding.EncodeToString(raw)
+				break
+			}
+			var event DiagnosticTimelineEvent
+			if err := rows.Scan(&event.At, &event.Source, &event.ID, &event.Subject, &event.Context, &event.Code, &event.State); err != nil {
+				return err
+			}
+			event.At = event.At.UTC()
+			result.Items = append(result.Items, event)
+		}
+		return rows.Err()
+	})
+	return result, err
+}
+
+func readDiagnostics(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	if r.ContentLength != 0 || err != nil {
+		return nil, ErrInvalid
+	}
+	for name, items := range values {
+		if (name != "window" && name != "source" && name != "after") || len(items) != 1 || items[0] == "" {
+			return nil, ErrInvalid
+		}
+	}
+	window := values.Get("window")
+	if window == "" {
+		window = "24h"
+	}
+	return store.diagnostics(ctx, req.token, req.scope, req.id, window, values.Get("source"), values.Get("after"))
+}

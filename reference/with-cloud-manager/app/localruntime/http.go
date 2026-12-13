@@ -34,6 +34,7 @@ func Register(app *core.App, store Store) error {
 		app.Get(nativeProjectsRoute, handler(store, app.Logger(), http.StatusOK, listNativeProjects)),
 		app.Get(nativeProjectRoute, handler(store, app.Logger(), http.StatusOK, getNativeProject)),
 		app.Get(hostHistoryRoute, handler(store, app.Logger(), http.StatusOK, readHostHistory)),
+		app.Get(diagnosticTimelineRoute, handler(store, app.Logger(), http.StatusOK, readDiagnostics)),
 		app.Get(hostMetricHistoryRoute, handler(store, app.Logger(), http.StatusOK, readHostMetricHistory)),
 		app.Get(deliveryCatalogRoute, handler(store, app.Logger(), http.StatusOK, getDeliveryCatalog)),
 		registerContainerMonitoring(app, store),
@@ -198,7 +199,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	set := func(method, route, id, status, description string, write bool) openapi.Op {
 		op := operation(id, status, description, write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid connector request"}
-		if route == connectorRoute || route == deliveryCatalogRoute || route == hostHistoryRoute || route == hostMetricHistoryRoute {
+		if route == connectorRoute || route == deliveryCatalogRoute || route == hostHistoryRoute || route == hostMetricHistoryRoute || route == diagnosticTimelineRoute {
 			op.Responses["404"] = openapi.Response{Description: "Connector does not exist in this project"}
 		}
 		hints[method+" "+route] = op
@@ -214,6 +215,13 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	op.Params = []openapi.Param{{Name: "resource", In: "query", Required: true, Schema: openapi.String},
 		{Name: "window", In: "query", Required: true, Schema: openapi.String}}
 	hints["GET "+hostHistoryRoute] = op
+	op = set("GET", diagnosticTimelineRoute, "readLocalDiagnosticTimeline", "200", "Read connector-scoped diagnostic events, newest first", false)
+	op.Params = []openapi.Param{
+		{Name: "window", In: "query", Schema: openapi.String, Description: "1h, 24h (default), or 7d"},
+		{Name: "source", In: "query", Schema: openapi.String, Description: "Filter to a diagnostic source"},
+		{Name: "after", In: "query", Schema: openapi.String, Description: "Opaque continuation from the previous page"},
+	}
+	hints["GET "+diagnosticTimelineRoute] = op
 	op = set("GET", hostMetricHistoryRoute, "readLocalHostMetricHistory", "200", "Read historical Linux load, swap, disk, network, filesystem or service metrics", false)
 	op.Params = []openapi.Param{{Name: "resource", In: "query", Required: true, Schema: openapi.String},
 		{Name: "window", In: "query", Required: true, Schema: openapi.String},
