@@ -65,9 +65,16 @@ func verifyNativeLNMPRetirement(t *testing.T, private, caddy string, site delive
 	profile.Version, profile.Lifecycle, profile.RetireDomains = "retire", "retire", []string{retiring}
 	profile.Sites = profile.Sites[1:]
 	hold := time.Now().UTC().Truncate(time.Second).Add(2 * time.Hour)
+	reclaim := os.Getenv("CMP_TEST_NATIVE_LNMP_RECLAIM") == "1"
+	if reclaim {
+		hold = time.Now().UTC().Truncate(time.Second).Add(12 * time.Second)
+	}
 	profile.Retirement = &delivery.GatewayRetirement{
 		NativeLNMP: &release, Repository: repository, RecoveryPoint: point.Point.ID, RecoverySHA256: point.SHA256,
 		ProtectUntil: &hold, ConsoleRecoveryPoints: []string{point.Point.ID},
+	}
+	if reclaim {
+		profile.Retirement.ReclaimDirectory = filepath.Dir(site.MySQLData)
 	}
 	cfg := collectorConfig{GatewayProfiles: []string{path}}
 	alias := profile
@@ -165,7 +172,11 @@ func verifyNativeLNMPRetirement(t *testing.T, private, caddy string, site delive
 	if state, sent, err := gatewayOperation(ctx, cfg, op, false, nil); state != "" || sent || err != nil {
 		t.Fatalf("read-only recovery completed a partial stop: %q %t %v", state, sent, err)
 	}
-	hold = hold.Add(time.Hour)
+	if reclaim {
+		hold = hold.Add(2 * time.Second)
+	} else {
+		hold = hold.Add(time.Hour)
+	}
 	resume, err := prepare()
 	if err != nil || resume.Plan.SHA256 == op.Plan.SHA256 {
 		t.Fatalf("partial retirement could not create a new approval plan: %v", err)
@@ -191,6 +202,20 @@ func verifyNativeLNMPRetirement(t *testing.T, private, caddy string, site delive
 	for _, path := range []string{deployed.MySQLData, filepath.Join(deployed.Content, "index.html"), release.Bundle} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("retirement lost retained resource: %v", err)
+		}
+	}
+	if reclaim {
+		reclaimed := verifyNativeReclaim(t, deployed, point, repository, resume, &hold, prepare, func(op Operation) {
+			t.Helper()
+			if state, sent, err := gatewayOperation(ctx, cfg, op, true, allow); state != "retired" || !sent || err != nil {
+				t.Fatalf("approve new reclamation: %q %t %v", state, sent, err)
+			}
+		})
+		if state, sent, err := gatewayOperation(ctx, cfg, reclaimed, false, nil); state != "retired" || sent || err != nil {
+			t.Fatalf("reclaimed operation could not be observed without the source: %q %t %v", state, sent, err)
+		}
+		if got := retirementGatewayBody(t, ctx, profile, kept); got != "neighbor" {
+			t.Fatalf("neighbor after reclamation = %q", got)
 		}
 	}
 }

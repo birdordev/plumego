@@ -15,6 +15,7 @@ type GatewayRetirement struct {
 	ConsoleRecoveryPoints []string                 `json:"console_recovery_points,omitempty"`
 	ProtectUntil          *time.Time               `json:"protect_until,omitempty"`
 	ReclaimRuntime        bool                     `json:"reclaim_runtime,omitempty"`
+	ReclaimDirectory      string                   `json:"native_reclaim_directory,omitempty"`
 	Bundle                string                   `json:"bundle,omitempty"`
 	NativeLNMP            *NativeLNMPReleaseBundle `json:"native_lnmp,omitempty"`
 	Repository            string                   `json:"repository"`
@@ -39,9 +40,10 @@ func (r GatewayRetirement) valid() bool {
 	}
 	if native := r.NativeLNMP; native != nil {
 		return r.Bundle == "" && r.StopSHA256 == "" && r.StopArtifactSHA256 == "" && !r.ReclaimRuntime &&
+			(r.ReclaimDirectory == "" || validUnitPath(r.ReclaimDirectory)) &&
 			r.ProtectUntil != nil && safeAbsolute(native.Profile) && safeAbsolute(native.Bundle) && hexDigestPattern.MatchString(native.SHA256)
 	}
-	return safeAbsolute(r.Bundle) && hexDigestPattern.MatchString(r.StopSHA256) && hexDigestPattern.MatchString(r.StopArtifactSHA256)
+	return r.ReclaimDirectory == "" && safeAbsolute(r.Bundle) && hexDigestPattern.MatchString(r.StopSHA256) && hexDigestPattern.MatchString(r.StopArtifactSHA256)
 }
 
 func (g *Gateway) loadRetirement() error {

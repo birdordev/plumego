@@ -208,6 +208,7 @@
   "delivery.retirement_reclaim_runtime": "回收站点容器和专用网络，保留数据卷及外部网络。",
   "delivery.retirement_keep_runtime": "保留已停止的容器、网络和数据卷。",
   "delivery.retirement_keep_native": "停止 Nginx、PHP-FPM 和 MySQL，保留网站文件、配置和数据库。",
+  "delivery.retirement_reclaim_native": "保护期届满后回收本站专属的文件、配置、数据库目录和 systemd 单元。",
   "delivery.retirement_verified_reclaimed": "连接器已核验摘流量、停止应用和运行资源回收，恢复点已加保护。",
   "delivery.retirement_verified_stopped": "连接器已核验摘流量和停止应用，恢复点已加保护。",
   "delivery.retirement_workbench": "站点退役",

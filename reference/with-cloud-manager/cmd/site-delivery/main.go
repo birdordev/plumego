@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string, dst io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|gateway-serve-tls|certificate-import|certificate-self-sign|certificate-binding-plan|certificate-acme-plan|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|postgres-pitr-prepare|postgres-pitr-plan|postgres-wal-archive|mysql-pitr-prepare|mysql-pitr-plan|mysql-binlog-archive|cache-backup|cache-stage-restore|cache-aof-stage-restore|cache-aof-restore-plan|clickhouse-backup|clickhouse-chain-backup|clickhouse-chain-stage-restore|clickhouse-keeper-plan|clickhouse-keeper-approval-plan|clickhouse-keeper-restore|clickhouse-stage-restore|clickhouse-shards-stage-restore|clickhouse-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|container-engine-id|container-status|container-plan|container-lifecycle-status|container-lifecycle-plan|podman-resources|podman-resource-plan|project-runtimes|project-runtime-install-plan|project-runtime-install|native-lnmp-prepare|native-lnmp-package-plan|native-lnmp-package-apply|native-lnmp-db-init|native-lnmp-release-plan|native-lnmp-release-apply|native-lnmp-operation-plan|project-prepare|project-release-plan|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-operation-plan|firewall-scan|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|pvc-files-backup|pvc-files-restore|pvc-recovery-plan|site-recovery-point-record|native-lnmp-recovery-record|native-lnmp-recovery-stage|site-recovery-point-verify|site-recovery-point-retire|site-recovery-drill-plan|site-recovery-drill-report|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
+		return errors.New("usage: site-delivery catalog|compose-preflight|compose-prepare|compose-plan|health|gateway-bootstrap|gateway-plan|gateway-check|gateway-serve-tls|certificate-import|certificate-self-sign|certificate-binding-plan|certificate-acme-plan|database-backup|database-restore-plan|mysql-backup|mysql-restore-plan|postgres-stream-backup|postgres-stream-restore-plan|postgres-pitr-prepare|postgres-pitr-plan|postgres-wal-archive|mysql-pitr-prepare|mysql-pitr-plan|mysql-binlog-archive|cache-backup|cache-stage-restore|cache-aof-stage-restore|cache-aof-restore-plan|clickhouse-backup|clickhouse-chain-backup|clickhouse-chain-stage-restore|clickhouse-keeper-plan|clickhouse-keeper-approval-plan|clickhouse-keeper-restore|clickhouse-stage-restore|clickhouse-shards-stage-restore|clickhouse-restore-plan|kubernetes-install-plan|static-pack|diagnose|backup-schedule-tick|protection-tick|native-lnmp-reclaim-tick|native-lnmp-reclaim-cancel|container-engine-id|container-status|container-plan|container-lifecycle-status|container-lifecycle-plan|podman-resources|podman-resource-plan|project-runtimes|project-runtime-install-plan|project-runtime-install|native-lnmp-prepare|native-lnmp-package-plan|native-lnmp-package-apply|native-lnmp-db-init|native-lnmp-release-plan|native-lnmp-release-apply|native-lnmp-operation-plan|project-prepare|project-release-plan|integrity-baseline|integrity-check|firewall-inventory|firewall-preview|firewall-operation-plan|firewall-scan|firewall-apply|firewall-change-status|firewall-confirm|firewall-rollback|service-host-id|service-status|service-plan|files-list|files-publish-plan|workspace-list|workspace-read|workspace-edit|workspace-mkdir|workspace-trash|workspace-restore|workspace-batch|website-backup|website-restore|pvc-files-backup|pvc-files-restore|pvc-recovery-plan|site-recovery-point-record|native-lnmp-recovery-record|native-lnmp-recovery-stage|site-recovery-point-verify|site-recovery-point-retire|site-recovery-drill-plan|site-recovery-drill-report|snapshot-upload|snapshot-fetch|snapshot-discard-fetch|snapshot-repository-status|snapshot-retention-plan|snapshot-retention-apply")
 	}
 	out := json.NewEncoder(dst)
 	if args[0] == "static-pack" {
@@ -43,6 +43,7 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	action := options.String("action", "install", "install, start, stop, restart, recreate or rollback")
 	snapshotTransfer := options.String("snapshot-transfer", "", "private encrypted repository transfer profile")
 	repository := options.String("repository", "", "private snapshot repository directory")
+	retirementSHA := options.String("retirement-sha256", "", "approved native site retirement digest")
 	retentionSHA := options.String("retention-sha256", "", "approved local retention plan digest")
 	manifestSHA := options.String("manifest-sha256", "", "verified snapshot or recovery point fingerprint")
 	pvcFiles := options.String("pvc-files", "", "private Kubernetes PVC file transfer profile")
@@ -272,6 +273,15 @@ func run(ctx context.Context, args []string, dst io.Writer) error {
 	case "protection-tick":
 		tick, err := delivery.RunProtectionTick(ctx, *schedule, time.Now())
 		return errors.Join(out.Encode(tick), err)
+	case "native-lnmp-reclaim-tick":
+		tick, err := delivery.RunNativeLNMPReclaimTick(ctx, *repository)
+		return errors.Join(out.Encode(tick), err)
+	case "native-lnmp-reclaim-cancel":
+		receipt, err := delivery.CancelNativeLNMPReclaim(ctx, *repository, *id, *retirementSHA)
+		if err != nil {
+			return err
+		}
+		return out.Encode(receipt)
 	case "backup-schedule-tick":
 		snapshot, err := delivery.RunBackupSchedule(ctx, *schedule, time.Now())
 		if err != nil {

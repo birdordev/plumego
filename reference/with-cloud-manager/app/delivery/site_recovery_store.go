@@ -139,6 +139,13 @@ func RetireSiteRecoveryPoint(ctx context.Context, repository, id, fingerprint st
 	if until.After(time.Now()) {
 		return SiteRecoveryReceipt{}, ErrRecoveryPointHeld
 	}
+	job, err := readNativeReclaimJob(root, id)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return SiteRecoveryReceipt{}, err
+	}
+	if err == nil && (job.State == nativeReclaimScheduled || job.State == nativeReclaimPurging) {
+		return SiteRecoveryReceipt{}, ErrRecoveryPointHeld
+	}
 	active := id + ".json"
 	retired := retiredRecoveryPointPrefix + active
 	if _, err := root.Lstat(retired); err == nil {

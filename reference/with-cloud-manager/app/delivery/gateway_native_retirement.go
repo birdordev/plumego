@@ -81,8 +81,21 @@ func (g *Gateway) planNativeRetirement(ctx context.Context) (_ GatewayIntent, re
 	if _, err := g.verifyNativeOrigins(ctx, units); err != nil {
 		return GatewayIntent{}, err
 	}
+	treeSHA, err := g.nativeReclaimTreeSHA(release.site)
+	if err != nil {
+		return GatewayIntent{}, err
+	}
+	if treeSHA != "" {
+		root, err := repo.openNativeReclaims()
+		if err != nil {
+			return GatewayIntent{}, err
+		}
+		if err := root.Close(); err != nil {
+			return GatewayIntent{}, err
+		}
+	}
 	bound := *g
-	bound.retirementManifest, err = g.retirementWithInvocations(invocations)
+	bound.retirementManifest, err = g.describeRetirement(invocations, treeSHA)
 	if err != nil {
 		return GatewayIntent{}, err
 	}
@@ -97,7 +110,7 @@ func (g *Gateway) executeNativeRetirement(ctx context.Context, approved GatewayI
 		return false, false, errors.Join(errGatewayRetirement, err)
 	}
 	bound := *g
-	bound.retirementManifest, err = g.retirementWithInvocations(manifest.NativeInvocations)
+	bound.retirementManifest, err = g.describeRetirement(manifest.NativeInvocations, manifest.ReclaimTreeSHA)
 	if err != nil || bound.fingerprint(approved.BaselineSHA256) != approved {
 		return false, false, errors.Join(errGatewayRetirement, err)
 	}
@@ -114,6 +127,10 @@ func (g *Gateway) executeNativeRetirement(ctx context.Context, approved GatewayI
 	release, err := g.retiringNative.bundle.load(ctx)
 	if err != nil {
 		return false, false, err
+	}
+	treeSHA, err := g.nativeReclaimTreeSHA(release.site)
+	if err != nil || treeSHA != manifest.ReclaimTreeSHA {
+		return false, false, errors.Join(errNativeReclaim, err)
 	}
 	return bound.stopNativeRetirement(ctx, repo, units, release, point.Database.Manifest.EngineID, approved, manifest, execute, authorize)
 }
@@ -175,7 +192,24 @@ func (g *Gateway) stopNativeRetirement(ctx context.Context, repo *snapshotReposi
 		if err := allow(ctx); err != nil {
 			return false, wrote, errors.Join(routeErr, err)
 		}
-		return true, true, routeErr
+		wrote = true
+	}
+	if manifest.ReclaimTreeSHA != "" {
+		ready, changed, err := g.approvedNativeReclaim(ctx, repo, units, release, approved, manifest, execute, func(ctx context.Context) error {
+			if err := allow(ctx); err != nil {
+				return err
+			}
+			n, err := checkState(ctx)
+			if err != nil || n != 0 {
+				return errors.Join(errNativeReclaim, err)
+			}
+			routes, _, err := g.current(ctx)
+			if err != nil || !bytes.Equal(routes, g.routes) {
+				return errors.Join(errNativeReclaim, err)
+			}
+			return nil
+		})
+		return ready, wrote || changed, errors.Join(routeErr, err)
 	}
 	return true, wrote, routeErr
 }

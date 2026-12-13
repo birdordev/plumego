@@ -147,7 +147,7 @@ func (g *Gateway) SelectConsoleRetirement(s GatewayRetirementSelection) (*Gatewa
 	copy.profile.Retirement = &selected
 	copy.retirementCatalogGeneration = s.Generation
 	var err error
-	copy.retirementManifest, err = copy.describeRetirement()
+	copy.retirementManifest, err = copy.describeRetirement(nil, "")
 	if err != nil {
 		return nil, GatewayRetirementWorkload{}, false, err
 	}

@@ -147,7 +147,7 @@ func verifyNativeLNMPRecovery(t *testing.T, root, private, passwordPath string, 
 	if err != nil || len(retention.Remove) != 3 || len(retention.Protected) != 3 {
 		t.Fatalf("retiring one native point must release only its three artifacts: %+v %v", retention, err)
 	}
-	if os.Getenv("CMP_TEST_NATIVE_LNMP_RETIREMENT") == "1" {
+	if os.Getenv("CMP_TEST_NATIVE_LNMP_RETIREMENT") == "1" || os.Getenv("CMP_TEST_NATIVE_LNMP_RECLAIM") == "1" {
 		caddy := os.Getenv("CMP_TEST_DELIVERY_CADDY")
 		if caddy == "" {
 			t.Fatal("CMP_TEST_NATIVE_LNMP_RETIREMENT requires CMP_TEST_DELIVERY_CADDY")

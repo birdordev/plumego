@@ -160,7 +160,7 @@ func LoadGateway(path string) (*Gateway, error) {
 		if err := g.loadRetirement(); err != nil {
 			return nil, err
 		}
-		g.retirementManifest, err = g.describeRetirement()
+		g.retirementManifest, err = g.describeRetirement(nil, "")
 		if err != nil {
 			return nil, err
 		}
@@ -228,6 +228,9 @@ func (g *Gateway) fingerprint(baseline string) GatewayIntent {
 			release := g.retiringNative.bundle
 			values = append(values, "retirement-native-lnmp-v1", r.Repository, r.RecoveryPoint, r.RecoverySHA256,
 				release.Profile, release.Bundle, release.SHA256, g.retiringHost)
+			if r.ReclaimDirectory != "" {
+				values = append(values, "native-reclaim", r.ReclaimDirectory)
+			}
 		} else {
 			values = append(values, "retirement-v1", r.Repository, r.RecoveryPoint, r.RecoverySHA256, r.Bundle,
 				g.retiring.SHA256, g.retiring.Target.EngineID, strconv.Itoa(g.retiring.Target.Port), r.StopSHA256, r.StopArtifactSHA256)

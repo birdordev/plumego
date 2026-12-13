@@ -14,8 +14,23 @@ func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, ex
 	if profile == "" {
 		return "", false, operationError("profile", ErrMissing)
 	}
+	lifecycle := op.Plan.Action
+	if lifecycle == "apply" {
+		lifecycle = ""
+	}
+	approved := delivery.GatewayIntent{
+		Name: op.Plan.Target, Version: op.Plan.Version, Lifecycle: lifecycle, ArtifactSHA256: op.Plan.ArtifactSHA256,
+		BaselineSHA256: op.Plan.BaselineSHA256, SHA256: op.Plan.SHA256, Manifest: op.Plan.Manifest,
+	}
 	gateway, err := delivery.LoadGateway(profile)
 	if err != nil {
+		if !execute && lifecycle == "retire" && approved.Manifest != "" {
+			ready, verifyErr := delivery.VerifyNativeLNMPReclamation(ctx, profile, approved)
+			if ready && verifyErr == nil {
+				return "retired", false, nil
+			}
+			err = errors.Join(err, verifyErr)
+		}
 		return "", false, operationError("profile", err)
 	}
 	if op.Plan.retirementCatalogBound() {
@@ -30,14 +45,6 @@ func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, ex
 		if err != nil {
 			return "", false, operationError("profile", err)
 		}
-	}
-	lifecycle := op.Plan.Action
-	if lifecycle == "apply" {
-		lifecycle = ""
-	}
-	approved := delivery.GatewayIntent{
-		Name: op.Plan.Target, Version: op.Plan.Version, Lifecycle: lifecycle, ArtifactSHA256: op.Plan.ArtifactSHA256,
-		BaselineSHA256: op.Plan.BaselineSHA256, SHA256: op.Plan.SHA256, Manifest: op.Plan.Manifest,
 	}
 	var ready, dispatched bool
 	var composeErr, executionErr error

@@ -48,7 +48,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('delivery.retirement_domains'), <ul>{retirement.domains.map((domain) => <li key={domain}><bdi>{domain}</bdi></li>)}</ul>],
     [translate('delivery.recovery_point'), <><bdi>{retirement.recovery_point}</bdi> <code>{retirement.recovery_sha256}</code></>],
     [translate('delivery.retirement_protect_until'), <time dateTime={retirement.protect_until}>{dateText(retirement.protect_until)}</time>],
-    [translate('delivery.retirement_runtime'), retirement.native_invocation_sha256 ?
+    [translate('delivery.retirement_runtime'), retirement.native_reclaim_tree_sha256 ?
+      translate('delivery.retirement_reclaim_native') : retirement.native_invocation_sha256 ?
       translate('delivery.retirement_keep_native') : retirement.reclaim_runtime ?
       translate('delivery.retirement_reclaim_runtime') : translate('delivery.retirement_keep_runtime')],
   )

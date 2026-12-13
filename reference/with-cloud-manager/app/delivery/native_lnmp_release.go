@@ -390,8 +390,20 @@ func lnmpInvocations(ctx context.Context, units []string) (string, error) {
 }
 
 func readLNMPUnitRuntime(ctx context.Context, unit string) (map[string]string, error) {
+	fields, err := lnmpUnitRuntimeFields(ctx, unit)
+	if err != nil {
+		return nil, err
+	}
+	if fields["FragmentPath"] != filepath.Join(lnmpSystemUnitDirectory, unit) ||
+		fields["DropInPaths"] != "" || fields["NeedDaemonReload"] != "no" {
+		return nil, errLNMPRelease
+	}
+	return fields, nil
+}
+
+func lnmpUnitRuntimeFields(ctx context.Context, unit string) (map[string]string, error) {
 	cmd := lnmpCommand(ctx, "/usr/bin/systemctl", "show",
-		"--property=FragmentPath,DropInPaths,NeedDaemonReload,InvocationID,ActiveState,SubState,UnitFileState", unit)
+		"--property=FragmentPath,DropInPaths,NeedDaemonReload,InvocationID,ActiveState,SubState,UnitFileState,LoadState", unit)
 	body, err := cmd.Output()
 	if err != nil || len(body) > 4096 {
 		return nil, errors.Join(errLNMPRelease, err)
@@ -402,10 +414,6 @@ func readLNMPUnitRuntime(ctx context.Context, unit string) (map[string]string, e
 		if ok {
 			fields[key] = value
 		}
-	}
-	if fields["FragmentPath"] != filepath.Join(lnmpSystemUnitDirectory, unit) ||
-		fields["DropInPaths"] != "" || fields["NeedDaemonReload"] != "no" {
-		return nil, errLNMPRelease
 	}
 	return fields, nil
 }

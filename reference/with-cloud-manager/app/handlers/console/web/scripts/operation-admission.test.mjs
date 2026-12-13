@@ -44,10 +44,13 @@ test('reads the native site approval with three instance digests and keeps Compo
     recovery_point: 'before-retirement', recovery_sha256: 'a'.repeat(64), protect_until: '2027-01-12T08:00:00Z',
     reclaim_runtime: false }
   const native = { ...base, native_invocation_sha256: ['a', 'b', 'c'].map((char) => char.repeat(64)) }
+  const scheduled = { ...native, native_reclaim_tree_sha256: 'd'.repeat(64) }
   const parse = (plan) => readGatewayRetirement(JSON.stringify(plan))
 
   assert.deepEqual(parse({ ...base, reclaim_runtime: true }), { ...base, reclaim_runtime: true })
   assert.deepEqual(parse(native), native)
+  assert.deepEqual(parse(scheduled), scheduled)
+  assert.equal(parse({ ...base, native_reclaim_tree_sha256: scheduled.native_reclaim_tree_sha256 }), undefined)
   assert.equal(parse({ ...native, reclaim_runtime: true }), undefined)
   assert.equal(parse({ ...native, native_invocation_sha256: native.native_invocation_sha256.slice(1) }), undefined)
 })

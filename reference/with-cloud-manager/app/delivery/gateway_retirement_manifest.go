@@ -17,13 +17,10 @@ type GatewayRetirementManifest struct {
 	Reclaim           bool      `json:"reclaim_runtime"`
 	CatalogGeneration string    `json:"catalog_generation,omitempty"`
 	NativeInvocations []string  `json:"native_invocation_sha256,omitempty"`
+	ReclaimTreeSHA    string    `json:"native_reclaim_tree_sha256,omitempty"`
 }
 
-func (g *Gateway) describeRetirement() (string, error) {
-	return g.retirementWithInvocations(nil)
-}
-
-func (g *Gateway) retirementWithInvocations(invocations []string) (string, error) {
+func (g *Gateway) describeRetirement(invocations []string, reclaimTree string) (string, error) {
 	r := g.profile.Retirement
 	if r == nil || r.ProtectUntil == nil {
 		return "", nil
@@ -33,7 +30,7 @@ func (g *Gateway) retirementWithInvocations(invocations []string) (string, error
 		Application: workload.Project, Release: workload.Version,
 		Domains: g.profile.RetireDomains, RecoveryPoint: r.RecoveryPoint, RecoverySHA: r.RecoverySHA256,
 		ProtectUntil: r.ProtectUntil.UTC(), Reclaim: r.ReclaimRuntime, CatalogGeneration: g.retirementCatalogGeneration,
-		NativeInvocations: invocations,
+		NativeInvocations: invocations, ReclaimTreeSHA: reclaimTree,
 	})
 	if err != nil {
 		return "", err
@@ -57,6 +54,9 @@ func ParseGatewayRetirementManifest(raw string) (GatewayRetirementManifest, erro
 	}
 	if m.NativeInvocations != nil && (m.Reclaim || len(m.NativeInvocations) != 3 ||
 		slices.ContainsFunc(m.NativeInvocations, func(s string) bool { return !hexDigestPattern.MatchString(s) })) {
+		return m, errGatewayRetirement
+	}
+	if m.ReclaimTreeSHA != "" && (m.NativeInvocations == nil || !hexDigestPattern.MatchString(m.ReclaimTreeSHA)) {
 		return m, errGatewayRetirement
 	}
 	m.ProtectUntil = m.ProtectUntil.UTC()

@@ -28,7 +28,7 @@
 | P1 统一登录及交付入口 | 已有项目角色、服务主体、资源操作审批及部分原生控制台 | 补齐企业身份源、MFA、云账号联合登录、会话撤销及凭据轮换。原生控制台按目标和权限签发短时授权 |
 | P1 费用、工单和开放接口 | 已有多云账单、分摊、预算、合规、CMDB 与工单 | 核对真实账单、预算通知、跨云利用率、容量、采购优化和历史追溯。提供一致的 API、CLI 和客户接入测试 |
 | P0 应用模板和商店 | 有小型站点目录与应用规范导出 | 建立版本化模板目录、离线导入、镜像校验、依赖解析、安装、配置变更、升级与卸载。逐模板验收 |
-| P0 站点与原生 LNMP | 有 Compose 交付、Caddy 站点接管、Compose 和原生 LNMP 的网页审批退役。原生站点支持激活、发布审批、Caddy 域名、HTTPS、证书和联合恢复点 | 网页完成反代、PHP、静态、站点组和多版本并行。接入原生站点退役后到期的自动资源回收 |
+| P0 站点与原生 LNMP | 有 Compose 交付、Caddy 站点接管、Compose 和原生 LNMP 的网页审批退役。原生站点支持激活、发布审批、Caddy 域名、HTTPS、证书、联合恢复点和专属目录到期回收 | 网页完成反代、PHP、静态、站点组和多版本并行。用目标机房验证到期回收和恢复 |
 | P0 证书与域名 | 有云 DNS、证书监控、PEM 导入和网页绑定审批。内网站点支持自签版本。独立 TLS 入口支持热切换及审批后的 ACME 自动签发和续期 | 补齐网页发起自签生成和 ACME 账号轮换。在实际负载均衡器上验收既有站点首次迁入 TLS 入口，并使用实际 CA 和腾讯云、阿里云、华为云 DNS 完成现场验证 |
 | P0 文件工作台 | 已有浏览、在线编辑、批量操作、ZIP 和 64 MiB 分段传输。续传按浏览器登录会话隔离 | 加入大文件流式收发、配额、权限和操作级搜索，验证传输跨页面、并发标签、断联及回收。其他归档格式按能力回归 |
 | P0 本地数据库管理 | 有备份与恢复执行器及云数据库资产页面 | 按 MySQL 系、PostgreSQL、ClickHouse、Redis、Valkey、MongoDB 及需要纳管的其他引擎完成实例、用户及权限、配置与复制关系的网页操作 |
@@ -48,6 +48,11 @@
 现有实现入口见 [多云参考服务](../../../../reference/with-cloud-manager/README.md)、[应用交付](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md)、[机房运维](../../../../reference/with-cloud-manager/docs/operations/k3s-fleet.md)、[混合环境验收](../../../../reference/with-cloud-manager/docs/acceptance/hybrid-runtime.md) 和 [站点容器监控](../../../../reference/with-cloud-manager/docs/resources/container-monitor.md)。
 
 ## 近期任务卡
+
+### 已交付 · 原生 LNMP 到期回收
+
+- 退役审批可以同时批准专属目录和已登记的 systemd 单元在保护期后回收。站点定时任务重新验证恢复点、Caddy 路由、停机状态和目录身份。审批后文件变化或在目录内加入挂载会阻止回收，取消后可重新预检及审批。
+- 隔离 Linux systemd、Caddy 和真实 MySQL 8.0 验证了保护期、文件变化和损坏备份拦截、额外挂载保护、原子移动后的续做、重复检查和相邻站点持续可用。回收后可从保留的恢复点暂存网站文件，并按原审批摘要只读对账。PostgreSQL 验证了审批字段和租约。质量检查对应第 19、22、25–31、35、45–47、49–52 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/native-lnmp-retirement.md#保护期后的自动回收)
 
 ### 已交付 · 原生 LNMP 的审批摘流与停机
 

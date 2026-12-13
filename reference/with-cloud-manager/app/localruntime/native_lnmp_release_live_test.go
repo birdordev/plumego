@@ -87,6 +87,14 @@ func TestLiveNativeLNMPReleaseApproval(t *testing.T) {
 		Password: appPassword, Database: "fixture", DBUser: "fixture", WebPort: 18181, MySQLPort: 13316,
 		Nginx: binary("/usr/sbin/nginx"), PHP: binary("/usr/sbin/php-fpm8.3"), MySQL: binary("/usr/sbin/mysqld"), NginxReload: true,
 	}
+	var reclaimDirectory string
+	if os.Getenv("CMP_TEST_NATIVE_LNMP_RECLAIM") == "1" {
+		reclaimDirectory = filepath.Join(root, "active-site")
+		if err := os.Mkdir(reclaimDirectory, 0755); err != nil {
+			t.Fatal(err)
+		}
+		base.MySQLData = filepath.Join(reclaimDirectory, "database")
+	}
 	bootstrapSite, bootstrap := filepath.Join(private, "bootstrap-site.json"), filepath.Join(private, "bootstrap.json")
 	retirementFixtureJSON(t, bootstrapSite, base)
 	retirementFixtureJSON(t, bootstrap, delivery.NativeLNMPDatabaseBootstrap{Site: bootstrapSite, Client: binary("/usr/bin/mysql"), AdminPassword: adminPassword})
@@ -98,6 +106,9 @@ func TestLiveNativeLNMPReleaseApproval(t *testing.T) {
 		site := base
 		site.Version, site.Config = version, configDir
 		site.Content = filepath.Join(root, "public-"+version)
+		if reclaimDirectory != "" && version == "v3" {
+			site.Content = filepath.Join(reclaimDirectory, "public-v3")
+		}
 		if err := os.Mkdir(site.Content, 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -190,6 +201,9 @@ echo "ready";
 	retirementFixtureJSON(t, path, delivery.NativeLNMPReleaseProfile{Candidate: v1, Current: &v2, ReloadNginx: true, ConsoleActions: []string{"deploy", "rollback"}})
 	check(rollback, false, nil, "active", false, false)
 	alternateConfig := filepath.Join(root, "config-v3")
+	if reclaimDirectory != "" {
+		alternateConfig = filepath.Join(reclaimDirectory, "config-v3")
+	}
 	if err := os.Mkdir(alternateConfig, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +211,7 @@ echo "ready";
 	restart := plan(&v3, &v1, "deploy", false)
 	check(restart, true, allow, "active", true, false)
 	check(restart, false, nil, "active", false, false)
-	retirement := os.Getenv("CMP_TEST_NATIVE_LNMP_RETIREMENT") == "1"
+	retirement := reclaimDirectory != "" || os.Getenv("CMP_TEST_NATIVE_LNMP_RETIREMENT") == "1"
 	if retirement || os.Getenv("CMP_TEST_NATIVE_LNMP_RECOVERY") == "1" {
 		verifyNativeLNMPRecovery(t, root, private, adminPassword, base, v3, v1, binary)
 	}

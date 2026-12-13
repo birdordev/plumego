@@ -67,6 +67,7 @@ func TestProtectedGatewayRetirementApproval(t *testing.T) {
 	}
 	native.Reclaim = false
 	native.NativeInvocations = []string{strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)}
+	native.ReclaimTreeSHA = strings.Repeat("4", 64)
 	body, err := json.Marshal(native)
 	if err != nil {
 		t.Fatal(err)
