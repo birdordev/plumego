@@ -49,8 +49,8 @@ func (a gatewayACME) prepareIngress(ctx context.Context, generation string) (res
 	if exists && !b.validTLSIngressPrevious(previous) || !b.oldCertificateVisible(ctx, b.previousTLSIngressLeaf(previous)) {
 		return result, errGatewayACME
 	}
-	if _, err := CheckHealth(ctx, a.site.bundle); err != nil {
-		return result, &OperationPhaseError{Phase: "site_health", Err: errGatewayACME}
+	if err := a.site.checkOrigin(ctx); err != nil {
+		return result, &OperationPhaseError{Phase: "site_health", Err: errors.Join(errGatewayACME, err)}
 	}
 	desired := cfg.body
 	if !cfg.installed {

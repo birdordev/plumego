@@ -32,8 +32,9 @@ type GatewayProfile struct {
 }
 
 type SiteBinding struct {
-	Domain string `json:"domain"`
-	Bundle string `json:"bundle"`
+	Domain     string                   `json:"domain"`
+	Bundle     string                   `json:"bundle,omitempty"`
+	NativeLNMP *NativeLNMPReleaseBundle `json:"native_lnmp,omitempty"`
 }
 
 type GatewayIntent struct {
@@ -62,6 +63,7 @@ type Gateway struct {
 type gatewaySite struct {
 	domain string
 	bundle ComposeBundle
+	native *gatewayNativeLNMP
 }
 
 type gatewayRoute struct {
@@ -77,6 +79,11 @@ func (p GatewayProfile) validate() error {
 		(p.RootCA != "" && !safeAbsolute(p.RootCA)) || !p.validLifecycle() ||
 		(p.TLSIngress != nil && (!p.TLSIngress.valid() || p.TLSIngress.BackendSocket == p.AdminSocket)) {
 		return errors.New("invalid gateway profile")
+	}
+	for _, site := range p.Sites {
+		if (site.Bundle == "") == (site.NativeLNMP == nil) {
+			return errors.New("site domain requires one gateway origin")
+		}
 	}
 	return nil
 }
@@ -132,14 +139,19 @@ func LoadGateway(path string) (*Gateway, error) {
 			return nil, errors.New("invalid or duplicate site domain")
 		}
 		seen[site.Domain] = true
-		bundle, err := ReadComposeBundle(site.Bundle)
+		origin, err := loadGatewaySite(site)
 		if err != nil {
 			return nil, err
 		}
-		g.sites = append(g.sites, gatewaySite{domain: site.Domain, bundle: bundle})
+		for _, existing := range g.sites {
+			if origin.conflicts(existing) {
+				return nil, errors.New("native LNMP origin conflicts with another gateway site")
+			}
+		}
+		g.sites = append(g.sites, origin)
 		routes = append(routes, gatewayRoute{ID: g.routePrefix() + site.Domain, Terminal: true,
 			Match:  []map[string][]string{{"host": {site.Domain}}},
-			Handle: []map[string]any{{"handler": "reverse_proxy", "upstreams": []map[string]string{{"dial": "127.0.0.1:" + strconv.Itoa(bundle.Target.Port)}}}},
+			Handle: []map[string]any{{"handler": "reverse_proxy", "upstreams": []map[string]string{{"dial": "127.0.0.1:" + strconv.Itoa(origin.port())}}}},
 		})
 	}
 	if p.Retirement != nil {
@@ -205,7 +217,7 @@ func (g *Gateway) fingerprint(baseline string) GatewayIntent {
 		values = append(values, g.profile.tlsIngressScope())
 	}
 	for _, site := range g.sites {
-		values = append(values, site.domain, site.bundle.SHA256, site.bundle.Application.HealthPath)
+		values = site.appendFingerprint(values)
 	}
 	if g.profile.Lifecycle != "" {
 		values = append(values, g.profile.Lifecycle, strings.Join(g.profile.RetireDomains, ","))
@@ -230,7 +242,7 @@ func (g *Gateway) fingerprint(baseline string) GatewayIntent {
 		BaselineSHA256: baseline, SHA256: fingerprint, Manifest: manifest}
 }
 
-func (g *Gateway) Plan(ctx context.Context) (GatewayIntent, error) {
+func (g *Gateway) Plan(ctx context.Context) (_ GatewayIntent, retErr error) {
 	if r := g.profile.Retirement; r != nil {
 		if r.ProtectUntil != nil && !r.ProtectUntil.After(time.Now()) {
 			return GatewayIntent{}, errGatewayRetirement
@@ -248,49 +260,62 @@ func (g *Gateway) Plan(ctx context.Context) (GatewayIntent, error) {
 	if !g.allowsLifecycle(current) && (g.profile.Retirement == nil || !bytes.Equal(current, g.routes)) {
 		return GatewayIntent{}, errors.New("gateway lifecycle request would change an unrelated route")
 	}
+	guard, err := g.verifyNativeOrigins(ctx)
+	if err != nil {
+		return GatewayIntent{}, err
+	}
+	defer func() { retErr = errors.Join(retErr, guard.close()) }()
 	return g.fingerprint(sum([]byte(etag))), nil
 }
 
-func (g *Gateway) Execute(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error) (bool, bool) {
+func (g *Gateway) Execute(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error) (bool, bool, error) {
 	if g.profile.Retirement != nil {
-		return false, false
+		return false, false, errGatewayRetirement
 	}
 	return g.applyRoutes(ctx, approved, execute, authorize)
 }
 
-func (g *Gateway) applyRoutes(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error) (bool, bool) {
+func (g *Gateway) applyRoutes(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error) (_ bool, _ bool, retErr error) {
 	if g.fingerprint(approved.BaselineSHA256) != approved {
-		return false, false
+		return false, false, errors.New("gateway plan differs from approval")
 	}
 	current, etag, err := g.current(ctx)
 	if err != nil {
-		return false, false
+		return false, false, err
 	}
+	guard, err := g.verifyNativeOrigins(ctx)
+	if err != nil {
+		return false, false, err
+	}
+	defer func() { retErr = errors.Join(retErr, guard.close()) }()
 	if bytes.Equal(current, g.routes) {
-		ready := g.tlsReady(ctx)
-		return ready, execute && !ready
+		_, err := g.CheckTLS(ctx, 0)
+		return err == nil, execute && err != nil, err
 	}
 	if !execute || sum([]byte(etag)) != approved.BaselineSHA256 || !g.allowsLifecycle(current) {
-		return false, false
+		return false, false, errors.New("gateway route revision differs from approval")
 	}
 	for _, site := range g.sites {
-		if _, err := CheckHealth(ctx, site.bundle); err != nil {
-			return false, false
+		if site.native == nil {
+			if err := site.checkOrigin(ctx); err != nil {
+				return false, false, err
+			}
 		}
 	}
-	if authorize == nil || authorize(ctx) != nil {
-		return false, false
+	if authorize == nil {
+		return false, false, errors.New("gateway write authorization is required")
+	}
+	if err := authorize(ctx); err != nil {
+		return false, false, &OperationPhaseError{Phase: "authorization", Err: err}
 	}
 	_, _, err = g.request(ctx, http.MethodPatch, etag, g.routes)
 	// HTTP 响应丢失时，按路由和 HTTPS 状态只读确认。
 	active, _, observed := g.current(ctx)
 	if observed != nil || !bytes.Equal(active, g.routes) {
-		return false, true
+		return false, true, errors.Join(errors.New("gateway routes could not be confirmed"), err, observed)
 	}
-	if err != nil && ctx.Err() != nil {
-		return false, true
-	}
-	return g.tlsReady(ctx), true
+	_, healthErr := g.CheckTLS(ctx, 0)
+	return healthErr == nil, true, errors.Join(err, healthErr)
 }
 
 func (g *Gateway) current(ctx context.Context) ([]byte, string, error) {
@@ -313,7 +338,7 @@ func (g *Gateway) current(ctx context.Context) ([]byte, string, error) {
 	return canonical, etag, err
 }
 
-func (g *Gateway) request(ctx context.Context, method, tag string, data []byte) ([]byte, string, error) {
+func (g *Gateway) request(ctx context.Context, method, tag string, data []byte) (_ []byte, _ string, retErr error) {
 	req, err := http.NewRequestWithContext(ctx, method, "http://localhost"+g.nativePath(), bytes.NewReader(data))
 	if err != nil {
 		return nil, "", err
@@ -327,7 +352,7 @@ func (g *Gateway) request(ctx context.Context, method, tag string, data []byte) 
 	if err != nil {
 		return nil, "", errors.New("cannot reach the protected gateway API")
 	}
-	defer func() { _ = res.Body.Close() }()
+	defer func() { retErr = errors.Join(retErr, res.Body.Close()) }()
 	if res.StatusCode != http.StatusOK {
 		return nil, "", errors.New("gateway did not accept route operation")
 	}
@@ -339,11 +364,12 @@ func (g *Gateway) request(ctx context.Context, method, tag string, data []byte) 
 }
 
 type GatewaySiteStatus struct {
-	Domain            string     `json:"domain"`
-	TLS               string     `json:"tls"`
-	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
-	HTTPStatus        int        `json:"http_status,omitempty"`
-	CertificateSHA256 string     `json:"certificate_sha256,omitempty"`
+	Domain                 string     `json:"domain"`
+	TLS                    string     `json:"tls"`
+	ExpiresAt              *time.Time `json:"expires_at,omitempty"`
+	HTTPStatus             int        `json:"http_status,omitempty"`
+	CertificateSHA256      string     `json:"certificate_sha256,omitempty"`
+	originRevisionMismatch bool
 }
 
 func (g *Gateway) CheckTLS(ctx context.Context, minimum time.Duration) ([]GatewaySiteStatus, error) {
@@ -358,7 +384,7 @@ func (g *Gateway) CheckTLS(ctx context.Context, minimum time.Duration) ([]Gatewa
 		}
 		status := g.checkSite(ctx, site, minimum)
 		result = append(result, status)
-		unhealthy = unhealthy || status.TLS != "valid" || status.HTTPStatus < 200 || status.HTTPStatus >= 300
+		unhealthy = unhealthy || !status.ready()
 	}
 	if unhealthy {
 		return result, errors.New("site certificate lifetime or HTTPS health check failed")
@@ -366,9 +392,8 @@ func (g *Gateway) CheckTLS(ctx context.Context, minimum time.Duration) ([]Gatewa
 	return result, nil
 }
 
-func (g *Gateway) tlsReady(ctx context.Context) bool {
-	_, err := g.CheckTLS(ctx, 0)
-	return err == nil
+func (s GatewaySiteStatus) ready() bool {
+	return s.TLS == "valid" && s.HTTPStatus >= 200 && s.HTTPStatus < 300 && !s.originRevisionMismatch
 }
 
 func (g *Gateway) checkSite(ctx context.Context, site gatewaySite, minimum time.Duration) GatewaySiteStatus {
@@ -384,7 +409,7 @@ func (g *Gateway) probeSite(ctx context.Context, site gatewaySite, minimum time.
 	}, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "tcp", "127.0.0.1:"+port)
 	}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+site.domain+":"+port+site.bundle.Application.HealthPath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+site.domain+":"+port+site.healthPath(), nil)
 	if err != nil {
 		return status, nil
 	}
@@ -396,6 +421,7 @@ func (g *Gateway) probeSite(ctx context.Context, site gatewaySite, minimum time.
 		return status, nil
 	}
 	status.HTTPStatus = res.StatusCode
+	status.originRevisionMismatch = !site.matchesOriginRevision(res.Header)
 	if res.TLS != nil && len(res.TLS.PeerCertificates) != 0 {
 		leaf := res.TLS.PeerCertificates[0]
 		expiration := leaf.NotAfter.UTC().Truncate(time.Second)

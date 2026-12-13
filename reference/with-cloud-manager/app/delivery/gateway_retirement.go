@@ -42,7 +42,8 @@ func (g *Gateway) loadRetirement() (ComposeBundle, error) {
 		return ComposeBundle{}, errGatewayRetirement
 	}
 	for _, kept := range g.sites {
-		if kept.bundle.Target.Port == bundle.Target.Port || kept.bundle.Application.Name == bundle.Application.Name {
+		if kept.port() == bundle.Target.Port || kept.name() == bundle.Application.Name ||
+			kept.native != nil && kept.native.site.MySQLPort == bundle.Target.Port {
 			return ComposeBundle{}, errGatewayRetirement
 		}
 	}
@@ -98,69 +99,78 @@ func (g *Gateway) ExecuteRetirement(ctx context.Context, approved GatewayIntent,
 	if before != "running" && before != "stopped" {
 		return false, false, errGatewayRetirement
 	}
-	var holdErr error
 	writeGate := authorize
 	if r.ProtectUntil != nil && authorize != nil {
 		writeGate = func(ctx context.Context) error {
 			if !r.ProtectUntil.After(time.Now()) {
-				holdErr = errGatewayRetirement
-				return holdErr
+				return errGatewayRetirement
 			}
 			if err := authorize(ctx); err != nil {
 				return err
 			}
-			holdErr = repo.holdRecoveryPoint(ctx, r.RecoveryPoint, r.RecoverySHA256, *r.ProtectUntil)
-			return holdErr
+			return repo.holdRecoveryPoint(ctx, r.RecoveryPoint, r.RecoverySHA256, *r.ProtectUntil)
 		}
 	}
-	ready, wrote := g.applyRoutes(ctx, approved, execute, writeGate)
+	ready, wrote, routeErr := g.applyRoutes(ctx, approved, execute, writeGate)
 	if !ready {
-		return false, wrote, holdErr
+		return false, wrote, routeErr
 	}
+	var gateErr error
 	gate := func(require string) func(context.Context) error {
-		return func(ctx context.Context) error {
+		return func(ctx context.Context) (retErr error) {
+			defer func() {
+				if retErr != nil {
+					gateErr = errors.Join(gateErr, retErr)
+				}
+			}()
 			current, _, err := g.current(ctx)
 			if err != nil || !bytes.Equal(current, g.routes) || authorize == nil {
-				return errGatewayRetirement
+				return errors.Join(errGatewayRetirement, err)
 			}
 			if state, _ := observeOrStop(ctx, workload, false, nil); state != require {
 				return errGatewayRetirement
 			}
-			return writeGate(ctx)
+			if err := writeGate(ctx); err != nil {
+				return &OperationPhaseError{Phase: "authorization", Err: err}
+			}
+			return nil
 		}
 	}
 	if before == "running" {
 		if !execute {
-			return false, wrote, holdErr
+			return false, wrote, routeErr
 		}
 		state, stopped := observeOrStop(ctx, workload, true, gate("running"))
 		wrote = wrote || stopped
 		if state != "stopped" {
-			return false, wrote, holdErr
+			return false, wrote, errors.Join(routeErr, gateErr)
 		}
 	}
 	if r.ReclaimRuntime {
 		state, reclaimed := reclaim(ctx, workload, execute, gate("stopped"))
 		wrote = wrote || reclaimed
 		if state != "reclaimed" {
-			return false, wrote, holdErr
+			if execute && gateErr == nil {
+				gateErr = errGatewayRetirement
+			}
+			return false, wrote, errors.Join(routeErr, gateErr)
 		}
 	}
 	if r.ProtectUntil == nil {
-		return true, wrote, nil
+		return true, wrote, routeErr
 	}
 	protected, err := repo.recoveryProtection(r.RecoveryPoint, r.RecoverySHA256)
 	if err != nil {
-		return false, wrote, err
+		return false, wrote, errors.Join(routeErr, err)
 	}
 	if protected.Before(*r.ProtectUntil) {
 		if !execute {
-			return false, wrote, nil
+			return false, wrote, routeErr
 		}
 		if err := gate("stopped")(ctx); err != nil {
-			return false, wrote, err
+			return false, wrote, errors.Join(routeErr, err)
 		}
-		return true, true, nil
+		return true, true, routeErr
 	}
-	return true, wrote, nil
+	return true, wrote, routeErr
 }

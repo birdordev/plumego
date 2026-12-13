@@ -143,7 +143,7 @@ func issueACMEDrillCertificate(t *testing.T, root, binary string, httpPort int, 
 		t.Fatal(err)
 	}
 	allow := func(context.Context) error { return nil }
-	if ready, wrote := gateway.Execute(t.Context(), route, true, allow); ready || !wrote {
+	if ready, wrote, err := gateway.Execute(t.Context(), route, true, allow); ready || !wrote || err == nil {
 		t.Fatal("Caddy did not apply the routes with certificates pending")
 	}
 	issuerPath := filepath.Join(root, "acme.json")

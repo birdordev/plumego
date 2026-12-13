@@ -163,8 +163,8 @@ func (b gatewayCertificateBinding) prepare(ctx context.Context, generation strin
 	if err != nil {
 		return cfg, GatewayCertificateIntent{}, err
 	}
-	if _, err := CheckHealth(ctx, b.site.bundle); err != nil {
-		return cfg, GatewayCertificateIntent{}, errGatewayCertificate
+	if err := b.site.checkOrigin(ctx); err != nil {
+		return cfg, GatewayCertificateIntent{}, &OperationPhaseError{Phase: "site_health", Err: errors.Join(errGatewayCertificate, err)}
 	}
 	previous := b.gateway.checkSite(ctx, b.site, 0).CertificateSHA256
 	if previous == b.bundle.LeafSHA {
@@ -224,7 +224,7 @@ func (b gatewayCertificateBinding) selected(cfg gatewayCertificateConfig) bool {
 
 func (b gatewayCertificateBinding) active(ctx context.Context) bool {
 	status := b.gateway.checkSite(ctx, b.site, 0)
-	return status.CertificateSHA256 == b.bundle.LeafSHA && status.TLS == "valid" && status.HTTPStatus >= 200 && status.HTTPStatus < 300
+	return status.CertificateSHA256 == b.bundle.LeafSHA && status.ready()
 }
 
 func (b gatewayCertificateBinding) oldCertificateVisible(ctx context.Context, expected string) bool {

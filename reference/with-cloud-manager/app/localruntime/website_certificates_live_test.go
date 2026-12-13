@@ -52,7 +52,7 @@ func TestLiveWebsiteCertificateCollector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ready, wrote := gateway.Execute(ctx, intent, true, func(context.Context) error { return nil }); !ready || !wrote {
+	if ready, wrote, err := gateway.Execute(ctx, intent, true, func(context.Context) error { return nil }); !ready || !wrote || err != nil {
 		t.Fatal("Caddy did not load the fixture website")
 	}
 	tokenFile := filepath.Join(root, "token")

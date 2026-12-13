@@ -104,20 +104,20 @@ func TestGatewayRevisionAuthorizationAndTLS(t *testing.T) {
 	generation++
 	mu.Unlock()
 	authorize := func(context.Context) error { return nil }
-	if ready, dispatched := g.Execute(ctx, old, true, authorize); ready || dispatched {
+	if ready, dispatched, err := g.Execute(ctx, old, true, authorize); ready || dispatched || err == nil {
 		t.Fatal("stale revision allowed")
 	}
 	op, err := g.Plan(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ready, dispatched := g.Execute(ctx, op, true, nil); ready || dispatched {
+	if ready, dispatched, err := g.Execute(ctx, op, true, nil); ready || dispatched || err == nil {
 		t.Fatal("missing authorization allowed")
 	}
-	if ready, dispatched := g.Execute(ctx, op, true, authorize); !ready || !dispatched {
+	if ready, dispatched, err := g.Execute(ctx, op, true, authorize); !ready || !dispatched || err == nil {
 		t.Fatal("lost acknowledgement was not reconciled through TLS")
 	}
-	if ready, dispatched := g.Execute(ctx, op, false, nil); !ready || dispatched {
+	if ready, dispatched, err := g.Execute(ctx, op, false, nil); !ready || dispatched || err != nil {
 		t.Fatal("read-only reconciliation did not recover")
 	}
 	mu.Lock()

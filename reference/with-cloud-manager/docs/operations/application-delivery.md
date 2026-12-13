@@ -117,6 +117,8 @@ site-delivery native-lnmp-operation-plan -native-lnmp-release "$activation" -act
 
 ## 域名与 HTTPS
 
+原生 LNMP 可使用已激活的发布制品登记 Caddy 域名、接管现有路由和管理证书。 [原生 LNMP 网关操作说明](native-lnmp-gateway.md)
+
 使用专门的 Caddy 实例或专用 HTTP server。站点配置包含 `name`、`version`、`admin_socket`、`tls_port`、可选的私有信任文件 `root_ca`，以及 `sites` 数组。每个站点以 `domain` 和对应的 `bundle` 指定唯一域名和 Compose 版本。管理员 socket 所在目录仅允许当前用户访问。Caddy 与站点连接器须在能共享该 socket 并访问应用回环端口的环境运行。
 
 ```sh

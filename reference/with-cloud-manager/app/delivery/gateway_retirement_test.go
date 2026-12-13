@@ -89,15 +89,16 @@ func TestGatewayReclaimsOnlyAfterProtectedStop(t *testing.T) {
 		return "pending", false
 	}
 	calls := 0
+	denied := errors.New("reclamation authorization revoked")
 	denyCleanup := func(context.Context) error {
 		calls++
 		if calls == 3 {
-			return errors.New("reclamation authorization revoked")
+			return denied
 		}
 		return nil
 	}
-	if ready, changed, err := g.ExecuteRetirement(t.Context(), approved, true, denyCleanup, stop, reclaim); ready || !changed || !stopped || cleaned || err != nil {
-		t.Fatal("partial retirement did not hold resource reclamation")
+	if ready, changed, err := g.ExecuteRetirement(t.Context(), approved, true, denyCleanup, stop, reclaim); ready || !changed || !stopped || cleaned || !errors.Is(err, denied) {
+		t.Fatalf("partial retirement did not hold resource reclamation or report revoked authorization: %v", err)
 	}
 	if ready, changed, err := g.ExecuteRetirement(t.Context(), approved, false, nil, stop, reclaim); ready || changed || err != nil {
 		t.Fatal("read-only reconciliation applied cleanup or marked it complete")

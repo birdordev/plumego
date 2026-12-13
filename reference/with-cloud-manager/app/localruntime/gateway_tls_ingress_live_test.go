@@ -117,7 +117,7 @@ func TestLiveTLSIngressCertificateCutover(t *testing.T) {
 		t.Fatal(err)
 	}
 	allow := func(context.Context) error { return nil }
-	if ready, wrote := gateway.Execute(ctx, routes, true, allow); ready || !wrote {
+	if ready, wrote, err := gateway.Execute(ctx, routes, true, allow); ready || !wrote || err == nil {
 		t.Fatal("fixture did not install Caddy routes with the ingress TLS slots empty")
 	}
 	bindProfile := func(domain, version, dir string) string {

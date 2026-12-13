@@ -88,7 +88,7 @@ func TestLiveTLSIngressACMEIssuanceAndRenewal(t *testing.T) {
 		t.Fatal(err)
 	}
 	allow := func(context.Context) error { return nil }
-	if ready, wrote := g.Execute(ctx, routePlan, true, allow); ready || !wrote {
+	if ready, wrote, err := g.Execute(ctx, routePlan, true, allow); ready || !wrote || err == nil {
 		t.Fatal("fixture did not install routes with empty ingress slots")
 	}
 	bind := func(cert delivery.GatewayCertificateBundle, dir string) {

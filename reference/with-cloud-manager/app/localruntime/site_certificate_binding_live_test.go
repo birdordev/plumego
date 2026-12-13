@@ -105,7 +105,7 @@ func testLiveCertificateBinding(t *testing.T, selfSigned bool) {
 		t.Fatal(err)
 	}
 	allow := func(context.Context) error { return nil }
-	if ready, wrote := gateway.Execute(ctx, routePlan, true, allow); ready || !wrote {
+	if ready, wrote, err := gateway.Execute(ctx, routePlan, true, allow); ready || !wrote || err == nil {
 		t.Fatal("fixture did not install routes with the first certificate slot empty")
 	}
 

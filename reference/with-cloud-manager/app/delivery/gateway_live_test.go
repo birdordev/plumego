@@ -104,11 +104,11 @@ func TestLiveCaddyGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ready, dispatched := gateway.Execute(ctx, plan, true, func(context.Context) error { return nil })
-	if !ready || !dispatched {
-		t.Fatalf("native gateway did not serve the application: ready=%v dispatched=%v", ready, dispatched)
+	ready, dispatched, err := gateway.Execute(ctx, plan, true, func(context.Context) error { return nil })
+	if !ready || !dispatched || err != nil {
+		t.Fatalf("native gateway did not serve the application: ready=%v dispatched=%v err=%v", ready, dispatched, err)
 	}
-	if ready, dispatched := gateway.Execute(ctx, plan, false, nil); !ready || dispatched {
+	if ready, dispatched, err := gateway.Execute(ctx, plan, false, nil); !ready || dispatched || err != nil {
 		t.Fatal("native read-only reconciliation failed")
 	}
 	assertLiveGatewayLifecycle(t, ctx, gateway, profilePath)
@@ -150,10 +150,10 @@ func assertLiveGatewayLifecycle(t *testing.T, ctx context.Context, gateway *Gate
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, dispatched := adopt.Execute(ctx, plan, true, nil); ok || dispatched {
+	if ok, dispatched, err := adopt.Execute(ctx, plan, true, nil); ok || dispatched || err == nil {
 		t.Fatal("gateway adoption ignored authorization")
 	}
-	if ok, dispatched := adopt.Execute(ctx, plan, true, func(context.Context) error { return nil }); !ok || !dispatched {
+	if ok, dispatched, err := adopt.Execute(ctx, plan, true, func(context.Context) error { return nil }); !ok || !dispatched || err != nil {
 		t.Fatal("cannot adopt an unchanged native route")
 	}
 	p.Version, p.Lifecycle = "v3", "retire"
@@ -177,10 +177,10 @@ func assertLiveGatewayLifecycle(t *testing.T, ctx context.Context, gateway *Gate
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, dispatched := retire.Execute(ctx, plan, true, func(context.Context) error { return nil }); !ok || !dispatched {
+	if ok, dispatched, err := retire.Execute(ctx, plan, true, func(context.Context) error { return nil }); !ok || !dispatched || err != nil {
 		t.Fatal("cannot retire the approved native route")
 	}
-	if ok, dispatched := retire.Execute(ctx, plan, false, nil); !ok || dispatched {
+	if ok, dispatched, err := retire.Execute(ctx, plan, false, nil); !ok || dispatched || err != nil {
 		t.Fatal("cannot reconcile native retirement")
 	}
 	active, _, err := retire.current(ctx)

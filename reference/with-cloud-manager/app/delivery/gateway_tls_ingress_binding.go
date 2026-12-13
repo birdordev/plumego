@@ -61,8 +61,8 @@ func (b gatewayCertificateBinding) prepareTLSIngress(ctx context.Context, root *
 	if err != nil {
 		return state, "", GatewayCertificateIntent{}, err
 	}
-	if _, err := CheckHealth(ctx, b.site.bundle); err != nil {
-		return state, "", GatewayCertificateIntent{}, &OperationPhaseError{Phase: "site_health", Err: errTLSIngress}
+	if err := b.site.checkOrigin(ctx); err != nil {
+		return state, "", GatewayCertificateIntent{}, &OperationPhaseError{Phase: "site_health", Err: errors.Join(errTLSIngress, err)}
 	}
 	previous, exists := state.Sites[b.site.domain]
 	visible := g.checkSite(ctx, b.site, 0).CertificateSHA256

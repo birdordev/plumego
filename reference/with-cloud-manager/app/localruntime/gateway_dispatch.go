@@ -40,9 +40,9 @@ func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, ex
 		BaselineSHA256: op.Plan.BaselineSHA256, SHA256: op.Plan.SHA256, Manifest: op.Plan.Manifest,
 	}
 	var ready, dispatched bool
-	var composeErr, retirementErr error
+	var composeErr, executionErr error
 	if gateway.HasManagedRetirement() {
-		ready, dispatched, retirementErr = gateway.ExecuteRetirement(ctx, approved, execute, gate,
+		ready, dispatched, executionErr = gateway.ExecuteRetirement(ctx, approved, execute, gate,
 			func(ctx context.Context, workload delivery.GatewayRetirementWorkload, write bool, allow func(context.Context) error) (string, bool) {
 				sub := op
 				sub.Plan = composeStopPlanForRetirement(workload)
@@ -52,17 +52,17 @@ func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, ex
 			}, func(ctx context.Context, workload delivery.GatewayRetirementWorkload, write bool, allow func(context.Context) error) (string, bool) {
 				return reclaimComposeRuntime(ctx, cfg, composeStopPlanForRetirement(workload), write, allow)
 			})
+		executionErr = errors.Join(composeErr, executionErr)
 	} else {
-		ready, dispatched = gateway.Execute(ctx, approved, execute, gate)
+		ready, dispatched, executionErr = gateway.Execute(ctx, approved, execute, gate)
 	}
-	retirementErr = errors.Join(composeErr, operationError("retirement", retirementErr))
 	if ready {
 		if lifecycle == "retire" {
-			return "retired", dispatched, retirementErr
+			return "retired", dispatched, executionErr
 		}
-		return "running", dispatched, retirementErr
+		return "running", dispatched, executionErr
 	}
-	return "", dispatched, retirementErr
+	return "", dispatched, executionErr
 }
 
 func composeStopPlanForRetirement(workload delivery.GatewayRetirementWorkload) OperationPlan {

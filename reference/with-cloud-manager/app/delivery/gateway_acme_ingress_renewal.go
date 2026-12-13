@@ -37,8 +37,8 @@ func ReconcileGatewayACMEIngress(ctx context.Context, path string) (bool, error)
 	if err != nil || !cfg.installed {
 		return false, errors.Join(errGatewayACME, err)
 	}
-	if _, err := CheckHealth(ctx, a.site.bundle); err != nil {
-		return false, &OperationPhaseError{Phase: "site_health", Err: errGatewayACME}
+	if err := a.site.checkOrigin(ctx); err != nil {
+		return false, &OperationPhaseError{Phase: "site_health", Err: errors.Join(errGatewayACME, err)}
 	}
 	backend, err := a.gateway.checkTLSIngressBackend(ctx)
 	if err != nil {

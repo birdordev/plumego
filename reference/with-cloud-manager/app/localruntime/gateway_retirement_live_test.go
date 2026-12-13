@@ -92,7 +92,7 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if route, written := gateway.Execute(ctx, initial, true, allow); !route || !written {
+	if route, written, err := gateway.Execute(ctx, initial, true, allow); !route || !written || err != nil {
 		t.Fatal("fixture Caddy route was not installed")
 	}
 	domain := profiles.Sites[0].Domain
@@ -162,9 +162,10 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 		run("rm", "-f", foreign)
 		removed = true
 	}
-	deny := func(context.Context) error { return errors.New("approval absent") }
-	if state, dispatched, err := gatewayOperation(ctx, config, retire, true, deny); state != "" || dispatched || err != nil {
-		t.Fatalf("unapproved retirement dispatched: %q %t", state, dispatched)
+	missingApproval := errors.New("approval absent")
+	deny := func(context.Context) error { return missingApproval }
+	if state, dispatched, err := gatewayOperation(ctx, config, retire, true, deny); state != "" || dispatched || !errors.Is(err, missingApproval) {
+		t.Fatalf("unapproved retirement: %q %t %v", state, dispatched, err)
 	}
 	if _, err := gateway.CheckTLS(ctx, 0); err != nil {
 		t.Fatalf("unapproved operation changed the gateway: %v", err)

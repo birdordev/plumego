@@ -36,8 +36,8 @@ func (a gatewayACME) prepare(ctx context.Context, generation string) (gatewayACM
 	if err != nil || cfg.installed {
 		return cfg, nil, GatewayCertificateIntent{}, errors.Join(errGatewayACME, err)
 	}
-	if _, err := CheckHealth(ctx, a.site.bundle); err != nil {
-		return cfg, nil, GatewayCertificateIntent{}, &OperationPhaseError{Phase: "site_health", Err: errGatewayACME}
+	if err := a.site.checkOrigin(ctx); err != nil {
+		return cfg, nil, GatewayCertificateIntent{}, &OperationPhaseError{Phase: "site_health", Err: errors.Join(errGatewayACME, err)}
 	}
 	if status := a.gateway.checkSite(ctx, a.site, 0); status.CertificateSHA256 != "" || ctx.Err() != nil {
 		return cfg, nil, GatewayCertificateIntent{}, errGatewayACME
@@ -112,7 +112,7 @@ func ExecuteGatewayACME(ctx context.Context, path string, approved GatewayCertif
 
 func (a gatewayACME) observe(ctx context.Context) *GatewayACMEEvidence {
 	status, leaf := a.gateway.probeSite(ctx, a.site, 0)
-	if status.TLS != "valid" || status.ExpiresAt == nil || status.HTTPStatus < 200 || status.HTTPStatus >= 300 ||
+	if !status.ready() || status.ExpiresAt == nil ||
 		leaf == nil || len(leaf.DNSNames) != 1 || leaf.DNSNames[0] != a.site.domain ||
 		len(leaf.IPAddresses)+len(leaf.EmailAddresses)+len(leaf.URIs) != 0 || leaf.IsCA {
 		return nil

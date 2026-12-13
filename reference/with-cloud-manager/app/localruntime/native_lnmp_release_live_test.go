@@ -113,6 +113,9 @@ echo "ready";
 		if err := os.WriteFile(filepath.Join(site.Content, "readyz.php"), []byte(ready), 0644); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(filepath.Join(site.Content, "index.html"), []byte(version), 0644); err != nil {
+			t.Fatal(err)
+		}
 		profile, bundle := filepath.Join(private, version+".json"), filepath.Join(private, "bundle-"+version)
 		retirementFixtureJSON(t, profile, site)
 		if _, err := delivery.PrepareNativeLNMP(ctx, profile, bundle); err != nil {
@@ -194,7 +197,15 @@ echo "ready";
 	restart := plan(&v3, &v1, "deploy", false)
 	check(restart, true, allow, "active", true, false)
 	check(restart, false, nil, "active", false, false)
-
+	if caddy := os.Getenv("CMP_TEST_DELIVERY_CADDY"); caddy != "" {
+		verifyNativeLNMPGateway(t, private, caddy, base.WebPort, v3, v1, func() delivery.NativeLNMPReleaseBundle {
+			t.Helper()
+			v4 := makeBundle("v4", alternateConfig, true)
+			cutover := plan(&v4, &v3, "deploy", true)
+			check(cutover, true, allow, "active", true, false)
+			return v4
+		})
+	}
 }
 
 func TestNativeLNMPCollectorRequiresWorkersAndJournal(t *testing.T) {
