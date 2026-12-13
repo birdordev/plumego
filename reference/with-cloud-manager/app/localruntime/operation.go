@@ -201,7 +201,8 @@ func (p OperationPlan) valid() bool {
 		_, valid := p.containerLifecycleSummary()
 		return valid && (p.Action == "create" || p.Action == "retire") && validLabel.MatchString(p.Resource) &&
 			validLabel.MatchString(p.Version) && validSHA(p.BaselineSHA256) && validSHA(p.ArtifactSHA256) &&
-			p.SHA256 == p.containerLifecycleFingerprint() && p.Size == 0 && p.Source == "" && p.Generation == "" && p.Origin == ""
+			p.SHA256 == p.containerLifecycleFingerprint() && p.Size == 0 && p.Source == "" &&
+			(p.Generation == "" || p.Generation == p.ArtifactSHA256) && p.Origin == ""
 	}
 	if p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" {
 		return p.validProtectedGatewayRetirement()

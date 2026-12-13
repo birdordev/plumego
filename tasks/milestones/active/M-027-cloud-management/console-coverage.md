@@ -34,7 +34,7 @@
 | P0 本地数据库管理 | 有备份与恢复执行器及云数据库资产页面 | 按 MySQL 系、PostgreSQL、ClickHouse、Redis、Valkey、MongoDB 及需要纳管的其他引擎完成实例、用户及权限、配置与复制关系的网页操作 |
 | P0 恢复工作台 | 有站点联合恢复点、原生 LNMP 隔离恢复、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复。原生 LNMP 支持导入计划、审批、离线恢复和实测回执，其余已接入的恢复支持网页预检 | 扩大网页恢复计划覆盖范围，联动保留、审批、隔离目标、逐分片或逐卷验证与读回。记录 RPO／RTO、缺档与不匹配证据 |
 | P1 备份仓库和计划 | 有本地仓库、配额、保留与计划备份 | 逐后端验证本地、S3、SFTP 和 WebDAV 的配置、连通性、失败重试、保留、校验和恢复。增加面板自身的隔离恢复 |
-| P0 Docker／Podman 与 Colima | 有 Compose、容器监控，Podman 已登记镜像、网络和卷可在网页预检、审批、执行和查看回执 | 补充分引擎操作页、仓库设置、Compose 模板和容器生命周期表单。分别验收 rootless Podman Compose 与 Colima Docker/containerd |
+| P0 Docker／Podman 与 Colima | 有 Compose、容器监控和 Podman 镜像、网络、卷的网页操作。Docker 与 Podman 已登记的独立容器可在网页预检创建或退役，经独立审批后查看实际容器 ID | 补充分引擎操作页、仓库设置、Compose 模板和后续启停操作页。分别验收 rootless Podman Compose 与 Colima Docker/containerd |
 | P1 多语言运行时与项目 | 项目管理员可在网页选择站点已登记的 Go、Java、Node.js、PHP、Python 和 .NET 版本，发起预检、安装审批与回执读回。已有项目详情、发布、回滚和服务启停审批 | 补齐网页创建与修改项目配置，并逐运行时验收网页发布与版本切换 |
 | P1 主机监控、日志和站点统计 | 有机房快照、Pod／容器监控、主机历史、站点统计和项目告警。站点诊断时间线已关联心跳、主机服务、机房节点、容器、Pod、操作阶段和来源匹配的告警 | 补齐各独立采集源的失联和恢复、全量站点历史的保留与聚合，并在目标机房验证跨层关联 |
 | P0 告警与通知 | 有项目告警、接收组、Webhook、SMTP、按项目规则预约的维护窗口，以及网页失败查询、重投和历史 | 扩展统一规则编辑与单条告警静默，验收企业微信、钉钉、飞书等接收通道 |
@@ -48,6 +48,11 @@
 现有实现入口见 [多云参考服务](../../../../reference/with-cloud-manager/README.md)、[应用交付](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md)、[机房运维](../../../../reference/with-cloud-manager/docs/operations/k3s-fleet.md)、[混合环境验收](../../../../reference/with-cloud-manager/docs/acceptance/hybrid-runtime.md) 和 [站点容器监控](../../../../reference/with-cloud-manager/docs/resources/container-monitor.md)。
 
 ## 近期任务卡
+
+### 已交付 · 独立容器的浏览器创建与退役
+
+- 项目管理员可以从站点登记的 Docker 或 Podman 容器配置发起只读预检，经独立审批后执行创建或退役。执行绑定配置代次、依赖摘要和容器身份，回执记录完整容器 ID。质量检查对应第 17–25、26–31、35–40、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/container-lifecycle-console.md)
+- 隔离 PostgreSQL 验证越权、篡改、预检重放、配置代次变化和旧命令行计划。Chrome 连接实际 Docker 和 PostgreSQL，完成三语页面、390 px 窄屏、创建与退役、独立审批和引擎读回。隔离 rootful Podman 验证创建、启停、同名替换拦截、退役和保留命名卷。
 
 ### 已交付 · 站点跨层诊断时间线
 

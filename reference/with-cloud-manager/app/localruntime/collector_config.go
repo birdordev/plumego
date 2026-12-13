@@ -14,48 +14,49 @@ import (
 var errConfig = errors.New("invalid private local inventory configuration")
 
 type collectorConfig struct {
-	PodmanResources       []string                   `json:"podman_resource_profiles,omitempty"`
-	Workspaces            []workspaceMount           `json:"workspaces,omitempty"`
-	WebsiteCertificates   []websiteCertificateSource `json:"website_certificates,omitempty"`
-	WebsiteTraffic        []websiteTrafficSource     `json:"website_traffic,omitempty"`
-	FirewallScans         []string                   `json:"firewall_scan_profiles,omitempty"`
-	FirewallChanges       []string                   `json:"firewall_change_profiles,omitempty"`
-	FirewallConsole       bool                       `json:"firewall_console,omitempty"`
-	OperationWorkers      int                        `json:"operation_workers,omitempty"`
-	LinuxHost             *linuxHostSource           `json:"linux_host,omitempty"`
-	OperationJournal      string                     `json:"operation_journal,omitempty"`
-	KubernetesInstalls    []string                   `json:"kubernetes_installs,omitempty"`
-	KubernetesReleases    []string                   `json:"kubernetes_releases,omitempty"`
-	KubernetesProfiles    []string                   `json:"kubernetes_profiles,omitempty"`
-	ManagedContainers     []string                   `json:"managed_containers,omitempty"`
-	ContainerLifecycles   []string                   `json:"container_lifecycle_profiles,omitempty"`
-	FileProfiles          []string                   `json:"file_profiles,omitempty"`
-	ServiceProfiles       []string                   `json:"service_profiles,omitempty"`
-	ProjectReleases       []string                   `json:"project_release_profiles,omitempty"`
-	ProjectRuntimeConsole bool                       `json:"project_runtime_console,omitempty"`
-	ProjectReleaseConsole bool                       `json:"project_release_console,omitempty"`
-	ProjectRuntimes       []string                   `json:"project_runtime_profiles,omitempty"`
-	SiteRecoveryDrills    []string                   `json:"site_recovery_drills,omitempty"`
-	PVCRecoveries         []string                   `json:"pvc_recovery_profiles,omitempty"`
-	PostgresPITR          []string                   `json:"postgres_pitr_profiles,omitempty"`
-	MySQLPITR             []string                   `json:"mysql_pitr_profiles,omitempty"`
-	KeeperApprovals       []string                   `json:"clickhouse_keeper_approvals,omitempty"`
-	CacheAOFRestores      []string                   `json:"cache_aof_restore_profiles,omitempty"`
-	ClickHouseRestores    []string                   `json:"clickhouse_restore_profiles,omitempty"`
-	DatabaseProfiles      []string                   `json:"database_profiles,omitempty"`
-	NativeLNMPReleases    []string                   `json:"native_lnmp_releases,omitempty"`
-	CertificateAutomation []string                   `json:"certificate_automation_profiles,omitempty"`
-	CertificateBindings   []string                   `json:"certificate_binding_profiles,omitempty"`
-	GatewayProfiles       []string                   `json:"gateway_profiles,omitempty"`
-	ComposeProfiles       []string                   `json:"compose_profiles,omitempty"`
-	ComposeCatalog        []composeCatalogEntry      `json:"compose_catalog,omitempty"`
-	PodmanCompose         []podmanComposeSource      `json:"podman_compose,omitempty"`
-	ContainerSources      []dockerSource             `json:"container_sources,omitempty"`
-	ContainerdSources     []containerdSource         `json:"containerd_sources,omitempty"`
-	TokenFile             string                     `json:"token_file"`
-	Docker                *dockerSource              `json:"docker,omitempty"`
-	Colima                *vmSource                  `json:"colima,omitempty"`
-	Lima                  *vmSource                  `json:"lima,omitempty"`
+	PodmanResources           []string                   `json:"podman_resource_profiles,omitempty"`
+	Workspaces                []workspaceMount           `json:"workspaces,omitempty"`
+	WebsiteCertificates       []websiteCertificateSource `json:"website_certificates,omitempty"`
+	WebsiteTraffic            []websiteTrafficSource     `json:"website_traffic,omitempty"`
+	FirewallScans             []string                   `json:"firewall_scan_profiles,omitempty"`
+	FirewallChanges           []string                   `json:"firewall_change_profiles,omitempty"`
+	FirewallConsole           bool                       `json:"firewall_console,omitempty"`
+	OperationWorkers          int                        `json:"operation_workers,omitempty"`
+	LinuxHost                 *linuxHostSource           `json:"linux_host,omitempty"`
+	OperationJournal          string                     `json:"operation_journal,omitempty"`
+	KubernetesInstalls        []string                   `json:"kubernetes_installs,omitempty"`
+	KubernetesReleases        []string                   `json:"kubernetes_releases,omitempty"`
+	KubernetesProfiles        []string                   `json:"kubernetes_profiles,omitempty"`
+	ManagedContainers         []string                   `json:"managed_containers,omitempty"`
+	ContainerLifecycles       []string                   `json:"container_lifecycle_profiles,omitempty"`
+	FileProfiles              []string                   `json:"file_profiles,omitempty"`
+	ServiceProfiles           []string                   `json:"service_profiles,omitempty"`
+	ProjectReleases           []string                   `json:"project_release_profiles,omitempty"`
+	ProjectRuntimeConsole     bool                       `json:"project_runtime_console,omitempty"`
+	ContainerLifecycleConsole bool                       `json:"container_lifecycle_console,omitempty"`
+	ProjectReleaseConsole     bool                       `json:"project_release_console,omitempty"`
+	ProjectRuntimes           []string                   `json:"project_runtime_profiles,omitempty"`
+	SiteRecoveryDrills        []string                   `json:"site_recovery_drills,omitempty"`
+	PVCRecoveries             []string                   `json:"pvc_recovery_profiles,omitempty"`
+	PostgresPITR              []string                   `json:"postgres_pitr_profiles,omitempty"`
+	MySQLPITR                 []string                   `json:"mysql_pitr_profiles,omitempty"`
+	KeeperApprovals           []string                   `json:"clickhouse_keeper_approvals,omitempty"`
+	CacheAOFRestores          []string                   `json:"cache_aof_restore_profiles,omitempty"`
+	ClickHouseRestores        []string                   `json:"clickhouse_restore_profiles,omitempty"`
+	DatabaseProfiles          []string                   `json:"database_profiles,omitempty"`
+	NativeLNMPReleases        []string                   `json:"native_lnmp_releases,omitempty"`
+	CertificateAutomation     []string                   `json:"certificate_automation_profiles,omitempty"`
+	CertificateBindings       []string                   `json:"certificate_binding_profiles,omitempty"`
+	GatewayProfiles           []string                   `json:"gateway_profiles,omitempty"`
+	ComposeProfiles           []string                   `json:"compose_profiles,omitempty"`
+	ComposeCatalog            []composeCatalogEntry      `json:"compose_catalog,omitempty"`
+	PodmanCompose             []podmanComposeSource      `json:"podman_compose,omitempty"`
+	ContainerSources          []dockerSource             `json:"container_sources,omitempty"`
+	ContainerdSources         []containerdSource         `json:"containerd_sources,omitempty"`
+	TokenFile                 string                     `json:"token_file"`
+	Docker                    *dockerSource              `json:"docker,omitempty"`
+	Colima                    *vmSource                  `json:"colima,omitempty"`
+	Lima                      *vmSource                  `json:"lima,omitempty"`
 }
 
 type vmSource struct {
@@ -94,6 +95,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
 		cfg.FirewallConsole && (len(cfg.FirewallChanges) == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ProjectRuntimeConsole && (len(cfg.ProjectRuntimes) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
+		cfg.ContainerLifecycleConsole && (len(cfg.ContainerLifecycles) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ProjectReleaseConsole && (len(cfg.ProjectReleases) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		(cfg.OperationWorkers != 0 && !cfg.managedOperations()) ||
 		(len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations()) && !cleanAbsolute(cfg.OperationJournal) ||
@@ -113,7 +115,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 			}
 		}
 	}
-	if len(cfg.ManagedContainers) > 32 || len(cfg.ContainerLifecycles) > 32 || len(cfg.FileProfiles) > 16 || len(cfg.ServiceProfiles) > 16 ||
+	if len(cfg.ManagedContainers) > 32 || len(cfg.ContainerLifecycles) > maxContainerLifecycleProfiles || len(cfg.FileProfiles) > 16 || len(cfg.ServiceProfiles) > 16 ||
 		len(cfg.ProjectReleases) > delivery.MaxProjectReleaseProfiles || len(cfg.ProjectRuntimes) > maxProjectRuntimeProfiles ||
 		len(cfg.DatabaseProfiles) > 16 || len(cfg.SiteRecoveryDrills) > 8 || len(cfg.PVCRecoveries) > maxPVCRecoveryProfiles || len(cfg.PostgresPITR) > maxPITRProfilesPerEngine || len(cfg.MySQLPITR) > maxPITRProfilesPerEngine || len(cfg.KeeperApprovals) > maxClickHouseRecoveryProfiles || len(cfg.ClickHouseRestores) > maxClickHouseRecoveryProfiles || len(cfg.CacheAOFRestores) > maxCacheAOFRecoveryProfiles || len(cfg.NativeLNMPReleases) > maxNativeLNMPReleases || len(cfg.GatewayProfiles) > 16 || (len(cfg.CertificateBindings) > maxCertificateBindings || len(cfg.CertificateAutomation) > maxCertificateBindings) || len(cfg.ComposeProfiles) > 32 || len(cfg.FirewallScans) > 8 || len(cfg.FirewallChanges) > 8 ||
 		len(cfg.PodmanResources) > 8 || len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil && len(cfg.PodmanCompose) == 0 || !cfg.validPodmanCompose() {

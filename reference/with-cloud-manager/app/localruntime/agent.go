@@ -108,6 +108,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 	if a.journal != nil && len(a.config.ProjectRuntimes) > 0 {
 		monitor("project runtime preflight reported an error", 3*time.Second, false, a.pollProjectRuntimePreflights)
 	}
+	if a.journal != nil && len(a.config.ContainerLifecycles) > 0 {
+		monitor("container lifecycle preflight reported an error", 3*time.Second, false, a.pollContainerLifecyclePreflights)
+	}
 	if a.journal != nil && len(a.config.CertificateBindings) > 0 {
 		monitor("site certificate preflight reported an error", 3*time.Second, false, a.pollCertificatePreflight)
 	}

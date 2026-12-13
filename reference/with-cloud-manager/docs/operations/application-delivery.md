@@ -825,7 +825,7 @@ site-delivery container-plan -container "$container_profile" -action restart -id
 
 省略 `network_id` 时使用无网络模式。镜像须预先存在于所选引擎，安装计划使用本地镜像 ID。可选 `command` 数组覆盖镜像默认命令。命名卷须预先创建，镜像声明的卷路径都要显式绑定。此入口支持命名卷，不开放宿主机路径绑定、端口发布或特权设置。需要组合网络、端口和多个服务时可使用 Compose。 [Docker Engine 容器创建](https://docs.docker.com/reference/api/engine/version/v1.57/operations/ContainerCreate/) · [Podman API 服务](https://docs.podman.io/en/latest/markdown/podman-system-service.1.html)
 
-将 profile 加入站点连接器的 `container_lifecycle_profiles`，启用 `operation_workers` 和持久化 `operation_journal`。管理员在「应用交付」导入计划，独立审批人核对目标名、镜像、网络、卷及依赖摘要。连接器在实际写入前重新核对引擎身份、容器状态和依赖。
+将 profile 加入站点连接器的 `container_lifecycle_profiles`，启用 `operation_workers` 和持久化 `operation_journal`。管理员可[在浏览器预检并提交](container-lifecycle-console.md)，也可在「应用交付」导入命令行计划。独立审批人核对目标名、镜像、网络、卷及依赖摘要。连接器在实际写入前重新核对引擎身份、容器状态和依赖。
 
 ```sh
 site-delivery container-lifecycle-plan -container "$profile" -action create -id "$operation"

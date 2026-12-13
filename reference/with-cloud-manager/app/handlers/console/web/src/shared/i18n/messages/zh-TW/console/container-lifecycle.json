@@ -1,0 +1,9 @@
+{
+  "container_lifecycle.operation": "容器動作",
+  "container_lifecycle.empty": "此連接器目前沒有可用的獨立容器設定。",
+  "container_lifecycle.profile": "已登記容器設定",
+  "container_lifecycle.prepare": "預檢容器與相依資源",
+  "container_lifecycle.waiting": "等待連接器核對容器、映像、網路和磁碟區。",
+  "container_lifecycle.ineligible": "容器狀態、歸屬、相依資源或設定已變更。請重新整理清單並再次預檢。",
+  "container_lifecycle.unavailable": "連接器無法完成驗證。請檢查引擎連線後重試。"
+}

@@ -124,7 +124,8 @@ export const localPlan = z.strictObject({
   if (kind === 'site-container-lifecycle') {
     const container = manifest && readContainerLifecycle(manifest)
     return !!container && (action === 'create' && !container.container_id || action === 'retire' && !!container.container_id) &&
-      label.safeParse(resource).success && !!version && !!baseline_sha256 && !generation && !origin && size === undefined && !source
+      label.safeParse(resource).success && !!version && !!baseline_sha256 && (!generation || generation === artifact_sha256) &&
+      !origin && size === undefined && !source
   }
   if (kind === 'site-native-lnmp-release') {
     const native = readNativeLNMPApproval(manifest)
@@ -199,7 +200,7 @@ export function parsePlan(raw: string): LocalPlan | undefined {
     const result = input.safeParse(JSON.parse(raw))
     if (!result.success) return undefined
     const plan = result.data.plan
-    if (plan.kind === 'site-project-runtime-install' && plan.generation) return undefined
+    if ((plan.kind === 'site-project-runtime-install' || plan.kind === 'site-container-lifecycle') && plan.generation) return undefined
     if (plan.kind === 'site-certificate-bind') {
       const certificate = plan.action === 'automate' ? readGatewayACMEManifest(plan.manifest) : readGatewayCertificateManifest(plan.manifest)
       if (certificate?.catalog_generation) return undefined

@@ -111,7 +111,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, ProjectRuntimePreflightMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, DiagnosticTimelineMigration)
+	if err := dbschema.Apply(ctx, db, DiagnosticTimelineMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, ContainerLifecyclePreflightMigration)
 }
 
 func MigrateContainerAlerts(ctx context.Context, db *sql.DB) error {

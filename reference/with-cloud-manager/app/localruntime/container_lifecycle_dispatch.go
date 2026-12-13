@@ -17,6 +17,9 @@ func containerLifecycleOperation(ctx context.Context, cfg collectorConfig, op Op
 	if !execute && op.WriteAuthorizedAt == nil {
 		return containerLifecycleNotDispatched, false, nil, nil
 	}
+	if execute && op.Plan.containerLifecycleCatalogBound() && !cfg.ContainerLifecycleConsole {
+		return "", false, nil, operationError("authorization", ErrConflict)
+	}
 	profile := siteProfile(cfg.ContainerLifecycles, op.Plan, func(p ContainerLifecycleProfile) (string, string) {
 		return p.Name, p.Version
 	})
@@ -28,7 +31,7 @@ func containerLifecycleOperation(ctx context.Context, cfg collectorConfig, op Op
 		return "", false, nil, operationError("profile", err)
 	}
 	defer p.close()
-	bound, err := p.plan(op.Plan.Action, summary.Dependencies, lifecycleContainerState{ID: summary.ContainerID})
+	bound, err := p.plan(op.Plan.Action, summary.Dependencies, lifecycleContainerState{ID: summary.ContainerID}, op.Plan.Generation)
 	if err != nil || bound.Manifest != op.Plan.Manifest || bound.ArtifactSHA256 != op.Plan.ArtifactSHA256 ||
 		bound.Resource != op.Plan.Resource {
 		return "", false, nil, operationError("plan", errors.Join(ErrConflict, err))
@@ -46,8 +49,11 @@ func (p containerLifecycle) executeLifecycle(ctx context.Context, op Operation, 
 	if err != nil {
 		return "", false, nil, operationError("preflight", err)
 	}
-	fingerprint := deps.fingerprint()
-	plan, err := p.plan(action, fingerprint, current)
+	fingerprint, err := deps.fingerprint()
+	if err != nil {
+		return "", false, nil, operationError("plan", err)
+	}
+	plan, err := p.plan(action, fingerprint, current, op.Plan.Generation)
 	if err != nil || plan != op.Plan {
 		return "", false, nil, operationError("plan", errors.Join(ErrConflict, err))
 	}
@@ -58,7 +64,11 @@ func (p containerLifecycle) executeLifecycle(ctx context.Context, op Operation, 
 		return "", false, nil, operationError("authorization", err)
 	}
 	againDeps, again, err := p.preflight(ctx, action)
-	if err != nil || current != again || fingerprint != againDeps.fingerprint() {
+	if err != nil || current != again {
+		return "", false, nil, operationError("preflight", errors.Join(ErrConflict, err))
+	}
+	againFingerprint, err := againDeps.fingerprint()
+	if err != nil || fingerprint != againFingerprint {
 		return "", false, nil, operationError("preflight", errors.Join(ErrConflict, err))
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
@@ -87,7 +97,11 @@ func (p containerLifecycle) completion(ctx context.Context, op Operation, summar
 		return "", nil, err
 	}
 	deps, err := p.dependencies(ctx)
-	if err != nil || deps.fingerprint() != summary.Dependencies {
+	if err != nil {
+		return "", nil, err
+	}
+	fingerprint, err := deps.fingerprint()
+	if err != nil || fingerprint != summary.Dependencies {
 		return "", nil, errors.Join(ErrConflict, err)
 	}
 	state, err := p.inspect(ctx, p.Container, deps.NetworkName)

@@ -12,6 +12,7 @@ import { OperationReview } from './OperationReview'
 import { SubmitPlan } from './SubmitPlan'
 import { SiteCatalog } from './SiteCatalog'
 import { PodmanPanel } from './podman/PodmanPanel'
+import { ContainerLifecyclePanel } from './container-lifecycle/ContainerLifecyclePanel'
 import { RetirementPanel } from './retirement/RetirementPanel'
 import { NativeLNMPPanel } from './native-lnmp/NativeLNMPPanel'
 import { CertificatePanel } from './certificates/CertificatePanel'
@@ -30,7 +31,7 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof' | 'project-runtime'>()
+  const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'podman' | 'container-lifecycle' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof' | 'project-runtime'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
   function saved(updated: LocalOperation) {
     showPreflight(undefined)
@@ -56,6 +57,8 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
         onClick={() => showPreflight((open) => open === 'firewall' ? undefined : 'firewall')}>{translate('firewall.workbench')}</button>
       <button type="button" aria-expanded={preflight === 'podman'}
         onClick={() => showPreflight((open) => open === 'podman' ? undefined : 'podman')}>{translate('podman.operations')}</button>
+      <button type="button" aria-expanded={preflight === 'container-lifecycle'}
+        onClick={() => showPreflight((open) => open === 'container-lifecycle' ? undefined : 'container-lifecycle')}>{translate('delivery.container_lifecycle')}</button>
       <button type="button" aria-expanded={preflight === 'retirement'}
         onClick={() => showPreflight((open) => open === 'retirement' ? undefined : 'retirement')}>{translate('delivery.retirement_workbench')}</button>
       <button type="button" aria-expanded={preflight === 'native-lnmp'}
@@ -77,6 +80,7 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
     {preflight === 'compose' ? <ComposeCatalogPanel connector={connector} saved={saved} /> : null}
     {preflight === 'firewall' ? <FirewallPanel connector={connector} saved={saved} /> : null}
     {preflight === 'podman' ? <PodmanPanel connector={connector} saved={saved} /> : null}
+    {preflight === 'container-lifecycle' ? <ContainerLifecyclePanel connector={connector} saved={saved} /> : null}
     {preflight === 'native-lnmp' ? <NativeLNMPPanel connector={connector} saved={saved} /> : null}
     {preflight === 'certificate' || preflight === 'certificate-acme' ?
       <CertificatePanel connector={connector} mode={preflight === 'certificate-acme' ? 'automate' : 'bind'} saved={saved} /> : null}

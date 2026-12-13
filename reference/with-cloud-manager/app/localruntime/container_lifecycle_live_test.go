@@ -17,15 +17,31 @@ func TestLiveContainerLifecycle(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 75*time.Second)
 	defer cancel()
-	cfg := collectorConfig{ContainerLifecycles: []string{profile}}
+	cfg := collectorConfig{ContainerLifecycles: []string{profile}, ContainerLifecycleConsole: true}
+	targets, paths, err := containerLifecycleCatalog(cfg)
+	if err != nil || len(targets) != 1 || !targets.valid() {
+		t.Fatalf("container catalog: %v", err)
+	}
+	var target containerLifecycleTarget
+	for key, entry := range targets {
+		target = entry
+		if paths[key] != profile {
+			t.Fatal("catalog did not retain the private profile binding")
+		}
+	}
 	now := time.Now()
 	gate := func(context.Context) error { return nil }
 	deny := func(context.Context) error { return errors.New("approval denied") }
-	plan, err := PlanContainerLifecycle(ctx, profile, "create")
+	plan, err := planContainerLifecycle(ctx, profile, "create", target.Generation)
 	if err != nil || !plan.valid() {
 		t.Fatalf("create plan: %v", err)
 	}
 	op := Operation{OperationInput: OperationInput{ID: "create-first", Plan: plan}, WriteAuthorizedAt: &now}
+	disabled := cfg
+	disabled.ContainerLifecycleConsole = false
+	if state, wrote, evidence, err := containerLifecycleOperation(ctx, disabled, op, true, gate); wrote || state != "" || evidence != nil || !errors.Is(err, ErrConflict) {
+		t.Fatal("disabling the console did not prevent dispatch of a catalog-bound plan")
+	}
 	if state, wrote, evidence, err := containerLifecycleOperation(ctx, cfg, op, true, deny); wrote || state != "" || evidence != nil || err == nil || operationFailurePhases(err) != "authorization" {
 		t.Fatal("a denied create wrote to the engine")
 	}
@@ -53,7 +69,7 @@ func TestLiveContainerLifecycle(t *testing.T) {
 		t.Fatalf("running container admitted to retirement: %v", err)
 	}
 	liveLifecycleControl(t, ctx, managed, "stop", "stopped")
-	retire, err := PlanContainerLifecycle(ctx, profile, "retire")
+	retire, err := planContainerLifecycle(ctx, profile, "retire", target.Generation)
 	if err != nil || !retire.valid() {
 		t.Fatalf("retire plan: %v", err)
 	}

@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path"
 	"strings"
@@ -61,22 +62,7 @@ type containerLifecycle struct {
 }
 
 func openContainerLifecycle(profile string) (containerLifecycle, error) {
-	var p ContainerLifecycleProfile
-	if delivery.DecodeFile(profile, &p) != nil || !validLabel.MatchString(p.Name) ||
-		!validLabel.MatchString(p.Version) || !validLabel.MatchString(p.Container) || !cleanAbsolute(p.Socket) ||
-		!validAssetID.MatchString(p.EngineID) || !validLifecycleResources(p.Runtime, p.ImageID, p.NetworkID, p.Volumes) ||
-		len(p.Command) > 32 {
-		return containerLifecycle{}, ErrInvalid
-	}
-	for _, arg := range p.Command {
-		if len(arg) > 512 || strings.ContainsAny(arg, "\x00\r\n") {
-			return containerLifecycle{}, ErrInvalid
-		}
-	}
-	// 容器归属绑定引擎身份，套接字路径可随执行器配置迁移。
-	bound := p
-	bound.Socket = ""
-	raw, err := json.Marshal(bound)
+	p, artifact, err := readContainerLifecycleProfile(profile)
 	if err != nil {
 		return containerLifecycle{}, err
 	}
@@ -84,7 +70,33 @@ func openContainerLifecycle(profile string) (containerLifecycle, error) {
 	if err != nil {
 		return containerLifecycle{}, err
 	}
-	return containerLifecycle{p, client, closeClient, digest(raw)}, nil
+	return containerLifecycle{p, client, closeClient, artifact}, nil
+}
+
+func readContainerLifecycleProfile(profile string) (ContainerLifecycleProfile, string, error) {
+	var p ContainerLifecycleProfile
+	if err := delivery.DecodeFile(profile, &p); err != nil {
+		return ContainerLifecycleProfile{}, "", errors.Join(ErrInvalid, err)
+	}
+	if !validLabel.MatchString(p.Name) ||
+		!validLabel.MatchString(p.Version) || !validLabel.MatchString(p.Container) || !cleanAbsolute(p.Socket) ||
+		!validAssetID.MatchString(p.EngineID) || !validLifecycleResources(p.Runtime, p.ImageID, p.NetworkID, p.Volumes) ||
+		len(p.Command) > 32 {
+		return ContainerLifecycleProfile{}, "", ErrInvalid
+	}
+	for _, arg := range p.Command {
+		if len(arg) > 512 || strings.ContainsAny(arg, "\x00\r\n") {
+			return ContainerLifecycleProfile{}, "", ErrInvalid
+		}
+	}
+	// 容器归属绑定引擎身份，套接字路径可随执行器配置迁移。
+	bound := p
+	bound.Socket = ""
+	raw, err := json.Marshal(bound)
+	if err != nil {
+		return ContainerLifecycleProfile{}, "", err
+	}
+	return p, digest(raw), nil
 }
 
 func validLifecycleResources(runtime, image, network string, volumes []ContainerVolumeMount) bool {
@@ -124,7 +136,7 @@ func (p containerLifecycle) verifyEngine(ctx context.Context) error {
 	return nil
 }
 
-func (p containerLifecycle) plan(action, dependencies string, state lifecycleContainerState) (OperationPlan, error) {
+func (p containerLifecycle) plan(action, dependencies string, state lifecycleContainerState, generation string) (OperationPlan, error) {
 	summary := containerLifecycleSummary{p.Runtime, p.ImageID, p.NetworkID, p.Volumes, dependencies, state.ID}
 	raw, err := json.Marshal(summary)
 	if err != nil {
@@ -132,7 +144,7 @@ func (p containerLifecycle) plan(action, dependencies string, state lifecycleCon
 	}
 	baseline := digest([]byte(strings.Join([]string{dependencies, state.ID, state.Status, state.StartedAt, state.FinishedAt}, "\x00")))
 	plan := OperationPlan{Kind: containerLifecycleKind, Target: p.Name, Version: p.Version, Action: action, Resource: p.Container,
-		BaselineSHA256: baseline, ArtifactSHA256: p.artifact, Manifest: string(raw)}
+		BaselineSHA256: baseline, ArtifactSHA256: p.artifact, Manifest: string(raw), Generation: generation}
 	plan.SHA256 = plan.containerLifecycleFingerprint()
 	envelope, err := json.Marshal(OperationInput{ID: strings.Repeat("a", 128), Plan: plan})
 	if err != nil || len(envelope) > localOperationBodyLimit {
@@ -142,8 +154,11 @@ func (p containerLifecycle) plan(action, dependencies string, state lifecycleCon
 }
 
 func (p OperationPlan) containerLifecycleFingerprint() string {
-	return digest([]byte(strings.Join([]string{containerLifecycleKind, p.Target, p.Version, p.Action, p.Resource,
-		p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00")))
+	fields := []string{containerLifecycleKind, p.Target, p.Version, p.Action, p.Resource, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}
+	if p.Generation != "" {
+		fields = append(fields, p.Generation)
+	}
+	return digest([]byte(strings.Join(fields, "\x00")))
 }
 
 func (p OperationPlan) containerLifecycleSummary() (containerLifecycleSummary, bool) {
@@ -159,6 +174,10 @@ func (p OperationPlan) containerLifecycleSummary() (containerLifecycleSummary, b
 }
 
 func PlanContainerLifecycle(ctx context.Context, profile, action string) (OperationPlan, error) {
+	return planContainerLifecycle(ctx, profile, action, "")
+}
+
+func planContainerLifecycle(ctx context.Context, profile, action, generation string) (OperationPlan, error) {
 	if action != "create" && action != "retire" {
 		return OperationPlan{}, ErrInvalid
 	}
@@ -167,13 +186,20 @@ func PlanContainerLifecycle(ctx context.Context, profile, action string) (Operat
 		return OperationPlan{}, err
 	}
 	defer p.close()
+	if generation != "" && p.artifact != generation {
+		return OperationPlan{}, ErrConflict
+	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	dependencies, state, err := p.preflight(ctx, action)
 	if err != nil {
 		return OperationPlan{}, err
 	}
-	return p.plan(action, dependencies.fingerprint(), state)
+	fingerprint, err := dependencies.fingerprint()
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	return p.plan(action, fingerprint, state, generation)
 }
 
 func InspectContainerLifecycle(ctx context.Context, profile string) (ContainerLifecycleStatus, error) {

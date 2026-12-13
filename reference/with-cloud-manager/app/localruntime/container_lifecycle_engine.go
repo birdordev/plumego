@@ -24,9 +24,12 @@ type lifecycleVolume struct {
 	CreatedAt time.Time
 }
 
-func (d lifecycleDependencies) fingerprint() string {
-	raw, _ := json.Marshal(d)
-	return digest(raw)
+func (d lifecycleDependencies) fingerprint() (string, error) {
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return "", err
+	}
+	return digest(raw), nil
 }
 
 type lifecycleContainerState struct {

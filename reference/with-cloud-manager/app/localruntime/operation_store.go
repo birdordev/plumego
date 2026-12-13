@@ -46,6 +46,9 @@ func (s Store) SubmitOperation(ctx context.Context, token string, scope identity
 	if input.Plan.certificateCatalogBound() {
 		return Operation{}, ErrInvalid
 	}
+	if input.Plan.containerLifecycleCatalogBound() {
+		return Operation{}, ErrInvalid
+	}
 	if _, browserPlan := input.Plan.pvcRecoveryCatalogTarget(); browserPlan {
 		return Operation{}, ErrInvalid
 	}
@@ -206,6 +209,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		}
 		if status == operationApproved && current.Plan.runtimeInstallBound() {
 			if err := checkProjectRuntimeCatalog(ctx, tx, scope, id, current.Plan); err != nil {
+				return err
+			}
+		}
+		if status == operationApproved && current.Plan.containerLifecycleCatalogBound() {
+			if err := checkContainerLifecycleCatalog(ctx, tx, scope, id, current.Plan); err != nil {
 				return err
 			}
 		}
