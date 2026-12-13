@@ -13,6 +13,7 @@ import { clickHouseRestoreEvidence, readClickHouseRestorePlan } from './clickHou
 import { readComposeCatalogManifest } from './compose-catalog'
 import { readFirewallPlan } from './firewall/schema'
 import { readProjectReleaseManifest } from '../projects/release-schema'
+import { readRuntimeInstallPlan, runtimeEvidence } from './project-runtime/schema'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
@@ -29,13 +30,6 @@ const recoveryEvidence = z.object({
   observed_rpo_ms: z.number().int().nonnegative(), observed_rto_ms: z.number().int().positive(),
   max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(), objectives_met: z.boolean(),
 })
-const runtimeInstallPlan = z.strictObject({
-  kind: z.enum(['go', 'java', 'nodejs', 'php', 'python', 'dotnet']),
-  version: label, arch: z.enum(['amd64', 'arm64']), host_sha256: hash, archive_sha256: hash,
-  archive_prefix: z.string().min(1).max(255).optional(),
-  runtime_binary: z.string().regex(/^\/[a-zA-Z0-9._/-]+$/u).max(1024), plan_sha256: hash,
-})
-const runtimeEvidence = z.strictObject({ runtime_sha256: hash, tree_sha256: hash })
 const containerLifecycle = z.strictObject({
   runtime: z.enum(['docker', 'podman']), image_id: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
   network_id: hash.optional(), dependencies_sha256: hash, container_id: hash.optional(),
@@ -45,15 +39,6 @@ const containerLifecycle = z.strictObject({
 export function readContainerLifecycle(raw: string) {
   try {
     const result = containerLifecycle.safeParse(JSON.parse(raw))
-    return result.success ? result.data : undefined
-  } catch {
-    return undefined
-  }
-}
-
-export function readRuntimeInstallPlan(raw: string) {
-  try {
-    const result = runtimeInstallPlan.safeParse(JSON.parse(raw))
     return result.success ? result.data : undefined
   } catch {
     return undefined
@@ -131,10 +116,10 @@ export const localPlan = z.strictObject({
       restore.manifest_sha256 === artifact_sha256 && !version && !baseline_sha256 && !generation && !origin && size === undefined && !source
   }
   if (kind === 'site-project-runtime-install') {
-    const runtime = manifest && readRuntimeInstallPlan(manifest)
+    const runtime = readRuntimeInstallPlan(manifest, generation)?.intent
     return !!runtime && action === 'install' && runtime.kind === target && runtime.version === version &&
-      runtime.plan_sha256 === sha256 && runtime.archive_sha256 === artifact_sha256 &&
-      !resource && !generation && !origin && !baseline_sha256 && size === undefined && !source
+      (Boolean(generation) || runtime.plan_sha256 === sha256) && runtime.archive_sha256 === artifact_sha256 &&
+      !resource && !origin && !baseline_sha256 && size === undefined && !source
   }
   if (kind === 'site-container-lifecycle') {
     const container = manifest && readContainerLifecycle(manifest)
@@ -214,6 +199,7 @@ export function parsePlan(raw: string): LocalPlan | undefined {
     const result = input.safeParse(JSON.parse(raw))
     if (!result.success) return undefined
     const plan = result.data.plan
+    if (plan.kind === 'site-project-runtime-install' && plan.generation) return undefined
     if (plan.kind === 'site-certificate-bind') {
       const certificate = plan.action === 'automate' ? readGatewayACMEManifest(plan.manifest) : readGatewayCertificateManifest(plan.manifest)
       if (certificate?.catalog_generation) return undefined

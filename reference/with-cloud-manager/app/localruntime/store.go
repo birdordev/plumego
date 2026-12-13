@@ -101,7 +101,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, FirewallPreflightMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, ProjectReleasePreflightMigration)
+	if err := dbschema.Apply(ctx, db, ProjectReleasePreflightMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, ProjectRuntimePreflightMigration)
 }
 
 func MigrateContainerAlerts(ctx context.Context, db *sql.DB) error {

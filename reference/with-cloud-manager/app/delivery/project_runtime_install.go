@@ -56,14 +56,18 @@ func PlanProjectRuntimeInstall(ctx context.Context, profile string) (ProjectRunt
 	if err != nil {
 		return ProjectRuntimeInstallPlan{}, err
 	}
-	archive, size, err := p.openArchive()
-	if err != nil {
-		return ProjectRuntimeInstallPlan{}, err
-	}
-	if err := errors.Join(verifySnapshot(ctx, archive, SnapshotManifest{Bytes: size, SHA256: p.ArchiveSHA}), archive.Close()); err != nil {
+	if err := p.verifyArchive(ctx); err != nil {
 		return ProjectRuntimeInstallPlan{}, err
 	}
 	return plan, nil
+}
+
+func (p ProjectRuntimeInstallProfile) verifyArchive(ctx context.Context) error {
+	archive, size, err := p.openArchive()
+	if err != nil {
+		return err
+	}
+	return errors.Join(verifySnapshot(ctx, archive, SnapshotManifest{Bytes: size, SHA256: p.ArchiveSHA}), archive.Close())
 }
 
 func InstallProjectRuntime(ctx context.Context, profile, approvedSHA string) (ProjectRuntimeInstallReceipt, error) {
@@ -74,8 +78,15 @@ func InstallProjectRuntime(ctx context.Context, profile, approvedSHA string) (Pr
 // ExecuteProjectRuntimeInstall 在发布前调用授权函数，观察模式只核验已发布内容。
 // 布尔返回值表示发布已获准，随后发生的故障需要通过观察确认实际结果。
 func ExecuteProjectRuntimeInstall(ctx context.Context, profile, approvedSHA string, execute bool, authorize func(context.Context) error) (ProjectRuntimeInstallReceipt, bool, error) {
+	return executeProjectRuntimeInstall(ctx, profile, approvedSHA, execute, false, authorize)
+}
+
+func executeProjectRuntimeInstall(ctx context.Context, profile, approvedSHA string, execute, requireExisting bool, authorize func(context.Context) error) (_ ProjectRuntimeInstallReceipt, _ bool, resultErr error) {
 	p, plan, err := loadProjectRuntimePlan(profile)
-	if err != nil || plan.PlanSHA256 != approvedSHA {
+	if err != nil {
+		return ProjectRuntimeInstallReceipt{}, false, err
+	}
+	if plan.PlanSHA256 != approvedSHA {
 		return ProjectRuntimeInstallReceipt{}, false, errProjectRuntime
 	}
 	target := filepath.Join(p.Kind, p.Version)
@@ -90,16 +101,16 @@ func ExecuteProjectRuntimeInstall(ctx context.Context, profile, approvedSHA stri
 	if err != nil {
 		return ProjectRuntimeInstallReceipt{}, false, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { resultErr = errors.Join(resultErr, root.Close()) }()
 	lock, err := root.Open(".")
 	if err != nil {
 		return ProjectRuntimeInstallReceipt{}, false, err
 	}
-	defer func() { _ = lock.Close() }()
+	defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
 	if err := waitForDeliveryLock(ctx, lock); err != nil {
 		return ProjectRuntimeInstallReceipt{}, false, err
 	}
-	return p.install(ctx, root, target, plan, authorize)
+	return p.install(ctx, root, target, plan, requireExisting, authorize)
 }
 
 func loadProjectRuntimePlan(profile string) (ProjectRuntimeInstallProfile, ProjectRuntimeInstallPlan, error) {
@@ -200,7 +211,7 @@ func (p ProjectRuntimeInstallProfile) openArchive() (*os.File, int64, error) {
 	return file, info.Size(), nil
 }
 
-func (p ProjectRuntimeInstallProfile) install(ctx context.Context, root *os.Root, target string, plan ProjectRuntimeInstallPlan, authorize func(context.Context) error) (_ ProjectRuntimeInstallReceipt, dispatched bool, resultErr error) {
+func (p ProjectRuntimeInstallProfile) install(ctx context.Context, root *os.Root, target string, plan ProjectRuntimeInstallPlan, requireExisting bool, authorize func(context.Context) error) (_ ProjectRuntimeInstallReceipt, dispatched bool, resultErr error) {
 	staged := p.stageName()
 	if err := clearProjectRuntimeStage(root, staged); err != nil {
 		return ProjectRuntimeInstallReceipt{}, false, err
@@ -222,6 +233,9 @@ func (p ProjectRuntimeInstallProfile) install(ctx context.Context, root *os.Root
 		return receipt, true, errors.Join(syncDeliveryDirectory(dir), syncDeliveryDirectory(filepath.Dir(dir)))
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return ProjectRuntimeInstallReceipt{}, false, err
+	}
+	if requireExisting {
+		return ProjectRuntimeInstallReceipt{}, false, ErrProjectRuntimeIneligible
 	}
 	if err := root.Mkdir(staged, 0700); err != nil {
 		return ProjectRuntimeInstallReceipt{}, false, err
@@ -307,23 +321,29 @@ func (p ProjectRuntimeInstallProfile) stage(ctx context.Context, dir string, pla
 	return receipt, syncDeliveryDirectory(dir)
 }
 
-func (p ProjectRuntimeInstallProfile) installed(ctx context.Context, target string, plan ProjectRuntimeInstallPlan) (ProjectRuntimeInstallReceipt, error) {
+func (p ProjectRuntimeInstallProfile) installed(ctx context.Context, target string, plan ProjectRuntimeInstallPlan) (_ ProjectRuntimeInstallReceipt, resultErr error) {
 	dir := filepath.Join(p.Root, target)
 	tree := filepath.Join(dir, "runtime")
-	if checkRuntimePathOwnership(tree, true) != nil {
-		return ProjectRuntimeInstallReceipt{}, errProjectRuntime
+	if err := checkRuntimePathOwnership(tree, true); err != nil {
+		return ProjectRuntimeInstallReceipt{}, errors.Join(errProjectRuntime, err)
 	}
 	var expected ProjectRuntimeInstallReceipt
-	if DecodeFile(filepath.Join(dir, projectRuntimeReceipt), &expected) != nil || expected.ProjectRuntimeInstallPlan != plan {
+	if err := DecodeFile(filepath.Join(dir, projectRuntimeReceipt), &expected); err != nil {
+		return ProjectRuntimeInstallReceipt{}, errors.Join(errProjectRuntime, err)
+	}
+	if expected.ProjectRuntimeInstallPlan != plan {
 		return ProjectRuntimeInstallReceipt{}, errProjectRuntime
 	}
 	root, err := os.OpenRoot(tree)
 	if err != nil {
 		return ProjectRuntimeInstallReceipt{}, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { resultErr = errors.Join(resultErr, root.Close()) }()
 	actual, err := p.measure(ctx, root, plan, false)
-	if err != nil || expected != actual {
+	if err != nil {
+		return ProjectRuntimeInstallReceipt{}, errors.Join(errProjectRuntime, err)
+	}
+	if expected != actual {
 		return ProjectRuntimeInstallReceipt{}, errProjectRuntime
 	}
 	return actual, nil

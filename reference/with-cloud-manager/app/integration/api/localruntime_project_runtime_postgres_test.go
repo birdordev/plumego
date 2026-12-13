@@ -2,6 +2,7 @@ package apitest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -30,6 +31,12 @@ func TestAcceptanceProjectRuntimeApprovalAndLostReceipt(t *testing.T) {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 || archive == "" || version == "" || archiveSHA == "" {
 		t.Skip("requires a disposable Linux host and a verified Node.js archive")
 	}
+	t.Run("import", func(t *testing.T) { testProjectRuntimeApprovalAndLostReceipt(t, archive, version, archiveSHA, false) })
+	t.Run("console", func(t *testing.T) { testProjectRuntimeApprovalAndLostReceipt(t, archive, version, archiveSHA, true) })
+}
+
+func testProjectRuntimeApprovalAndLostReceipt(t *testing.T, archive, version, archiveSHA string, web bool) {
+	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -43,8 +50,12 @@ func TestAcceptanceProjectRuntimeApprovalAndLostReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	operations := editConnector + "/operations"
-	op := operations + "/runtime"
-	interrupted := operations + "/interrupted"
+	firstID, secondID := "runtime", "interrupted"
+	if web {
+		firstID, secondID = "00000000-0000-4000-8000-000000000071", "00000000-0000-4000-8000-000000000072"
+	}
+	op := operations + "/" + firstID
+	interrupted := operations + "/" + secondID
 	claims := editConnector + "/operation-claim"
 	dropped := make(chan struct{})
 	recorded := make(chan struct{}, 1)
@@ -96,7 +107,7 @@ func TestAcceptanceProjectRuntimeApprovalAndLostReceipt(t *testing.T) {
 		}
 	}
 	send(http.MethodPost, strings.TrimSuffix(editConnector, "/site"), "admin", map[string]string{"id": "site", "agent": "agent"}, 201, nil)
-	profile, config, artifact := projectRuntimeLiveFixture(t, tokens["agent"], archive, version, archiveSHA)
+	profile, config, artifact := projectRuntimeLiveFixture(t, tokens["agent"], archive, version, archiveSHA, web)
 	plan, err := localruntime.PlanNativeProjectRuntime(t.Context(), profile)
 	if err != nil {
 		t.Fatal(err)
@@ -105,13 +116,29 @@ func TestAcceptanceProjectRuntimeApprovalAndLostReceipt(t *testing.T) {
 	altered.Manifest = strings.Replace(altered.Manifest, "/bin/node", "/bin/other", 1)
 	send(http.MethodPost, operations, "admin", localruntime.OperationInput{ID: "modified", Plan: altered}, 400, nil)
 	send(http.MethodPost, operations, "viewer", localruntime.OperationInput{ID: "viewer", Plan: plan}, 403, nil)
-	send(http.MethodPost, operations, "admin", localruntime.OperationInput{ID: "runtime", Plan: plan}, 201, nil)
+	submit := func(id, baseline string) localruntime.OperationPlan {
+		t.Helper()
+		if web {
+			stop := watchWorkspaceEditFixture(t, server, config)
+			defer stop()
+			return submitRuntimePreflight(t, send, id, baseline)
+		}
+		send(http.MethodPost, operations, "admin", localruntime.OperationInput{ID: id, Plan: plan}, 201, nil)
+		return plan
+	}
+	first := submit(firstID, "absent")
 	var pending localruntime.OperationWork
 	send(http.MethodPost, claims+"?mode=target", "agent", nil, 200, &pending)
 	if pending.Mode != "idle" {
 		t.Fatalf("worker claimed an unapproved plan: %s", pending.Mode)
 	}
-	review := localruntime.OperationReview{SHA256: plan.SHA256, Action: "approve"}
+	review := localruntime.OperationReview{SHA256: first.SHA256, Action: "approve"}
+	send(http.MethodPut, op+"/review", "admin", review, 403, nil)
+	if web {
+		send(http.MethodPost, editConnector+"/project-runtime-preflight-claim", "agent", map[string]any{}, 200, nil)
+		send(http.MethodPut, op+"/review", "reviewer", review, 409, nil)
+		send(http.MethodPost, editConnector+"/project-runtime-preflight-claim", "agent", runtimeTargetsForPlan(t, first), 200, nil)
+	}
 	send(http.MethodPut, op+"/review", "reviewer", review, 200, nil)
 	var legacy localruntime.OperationWork
 	send(http.MethodPost, claims, "agent", nil, 200, &legacy)
@@ -139,7 +166,7 @@ func TestAcceptanceProjectRuntimeApprovalAndLostReceipt(t *testing.T) {
 	if err := os.Remove(artifact); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), "UPDATE cmp_local_operations SET claim_until=clock_timestamp()-interval '1 second' WHERE operation_id='runtime'"); err != nil {
+	if _, err := db.ExecContext(t.Context(), "UPDATE cmp_local_operations SET claim_until=clock_timestamp()-interval '1 second' WHERE operation_id=$1", firstID); err != nil {
 		t.Fatal(err)
 	}
 	stopObserver := watchWorkspaceEditFixture(t, server, config)
@@ -160,17 +187,24 @@ func TestAcceptanceProjectRuntimeApprovalAndLostReceipt(t *testing.T) {
 		t.Fatalf("readback changed the site receipt: %v", err)
 	}
 
-	send(http.MethodPost, operations, "admin", localruntime.OperationInput{ID: "interrupted", Plan: plan}, 201, nil)
+	second := submit(secondID, "installed")
+	review.SHA256 = second.SHA256
 	send(http.MethodPut, interrupted+"/review", "reviewer", review, 200, nil)
 	var claim localruntime.OperationWork
 	send(http.MethodPost, claims+"?mode=target", "agent", nil, 200, &claim)
-	if claim.Mode != "execute" || claim.Operation == nil || claim.Operation.ID != "interrupted" || claim.Lease == "" {
+	if claim.Mode != "execute" || claim.Operation == nil || claim.Operation.ID != secondID || claim.Lease == "" {
 		t.Fatalf("did not claim interrupted attempt: %s", claim.Mode)
 	}
+	if web {
+		send(http.MethodPost, editConnector+"/project-runtime-preflight-claim", "agent", map[string]any{}, 200, nil)
+		send(http.MethodPost, interrupted+"/authorize", "agent", map[string]string{
+			"sha256": second.SHA256, "lease": claim.Lease,
+		}, 409, nil)
+	}
 	send(http.MethodPut, interrupted+"/receipt", "agent", map[string]any{
-		"sha256": plan.SHA256, "status": "succeeded", "state": "installed", "lease": claim.Lease, "runtime": evidence,
+		"sha256": second.SHA256, "status": "succeeded", "state": "installed", "lease": claim.Lease, "runtime": evidence,
 	}, 409, nil)
-	if _, err := db.ExecContext(t.Context(), "UPDATE cmp_local_operations SET claim_until=clock_timestamp()-interval '1 second' WHERE operation_id='interrupted'"); err != nil {
+	if _, err := db.ExecContext(t.Context(), "UPDATE cmp_local_operations SET claim_until=clock_timestamp()-interval '1 second' WHERE operation_id=$1", secondID); err != nil {
 		t.Fatal(err)
 	}
 	stopUnsent := watchWorkspaceEditFixture(t, server, config)
@@ -184,7 +218,73 @@ func TestAcceptanceProjectRuntimeApprovalAndLostReceipt(t *testing.T) {
 	}
 }
 
-func projectRuntimeLiveFixture(t *testing.T, token, archive, version, checksum string) (string, string, string) {
+func runtimeTargetsForPlan(t *testing.T, plan localruntime.OperationPlan) map[string]any {
+	t.Helper()
+	var preview delivery.ProjectRuntimeInstallPreview
+	if err := json.Unmarshal([]byte(plan.Manifest), &preview); err != nil {
+		t.Fatal(err)
+	}
+	key := composeFixtureDigest("native-project-runtime\x00" + plan.Target + "\x00" + plan.Version)
+	return map[string]any{key: struct {
+		delivery.ProjectRuntimeInstallPlan
+		Generation string `json:"generation"`
+	}{preview.Intent, plan.Generation}}
+}
+
+func submitRuntimePreflight(t *testing.T, send func(string, string, string, any, int, any), id, baseline string) localruntime.OperationPlan {
+	t.Helper()
+	const catalog = editConnector + "/project-runtime-targets"
+	const preflights = editConnector + "/project-runtime-preflights"
+	type runtimeTarget struct {
+		Generation string `json:"generation"`
+	}
+	send(http.MethodGet, catalog, "viewer", nil, 403, nil)
+	var targets map[string]runtimeTarget
+	var state localruntime.ConnectorPreflightState
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	wait := func() {
+		t.Helper()
+		select {
+		case <-ctx.Done():
+			t.Fatal("runtime catalog or preflight did not become ready")
+		case <-ticker.C:
+		}
+	}
+	for len(targets) == 0 {
+		send(http.MethodGet, catalog, "admin", nil, 200, &targets)
+		if len(targets) == 0 {
+			wait()
+		}
+	}
+	if len(targets) != 1 {
+		t.Fatalf("unexpected project runtime targets: %v", targets)
+	}
+	for key, target := range targets {
+		send(http.MethodPost, preflights, "admin", map[string]string{
+			"id": id, "profile": key, "generation": target.Generation,
+		}, 201, &state)
+	}
+	item := preflights + "/" + id
+	for state.Status == "pending" || state.Status == "claimed" {
+		wait()
+		send(http.MethodGet, item, "admin", nil, 200, &state)
+	}
+	if state.Plan == nil || state.Status != "ready" {
+		t.Fatalf("runtime preflight did not produce a plan: %s", state.Status)
+	}
+	var preview delivery.ProjectRuntimeInstallPreview
+	if err := json.Unmarshal([]byte(state.Plan.Manifest), &preview); err != nil || preview.PreviousState != baseline {
+		t.Fatalf("incorrect site baseline: %s %v", preview.PreviousState, err)
+	}
+	send(http.MethodPost, editConnector+"/operations", "admin", localruntime.OperationInput{ID: id, Plan: *state.Plan}, 400, nil)
+	send(http.MethodPost, item+"/submit", "admin", map[string]string{"sha256": state.Plan.SHA256}, 201, nil)
+	return *state.Plan
+}
+
+func projectRuntimeLiveFixture(t *testing.T, token, archive, version, checksum string, web bool) (string, string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	root, journal := filepath.Join(dir, "runtimes"), filepath.Join(dir, "journal")
@@ -216,7 +316,7 @@ func projectRuntimeLiveFixture(t *testing.T, token, archive, version, checksum s
 		profile: workspaceJSON(t, delivery.ProjectRuntimeInstallProfile{Kind: "nodejs", Version: version, Arch: runtime.GOARCH,
 			HostSHA256: host, Root: root, Archive: artifact, ArchiveSHA: checksum, Prefix: strings.TrimSuffix(filepath.Base(archive), ".tar.gz"), Binary: "bin/node"}),
 		config: workspaceJSON(t, map[string]any{"token_file": tokenFile, "operation_workers": 1,
-			"operation_journal": journal, "project_runtime_profiles": []string{profile}}),
+			"operation_journal": journal, "project_runtime_profiles": []string{profile}, "project_runtime_console": web}),
 	}
 	for path, body := range files {
 		if err := os.WriteFile(path, []byte(body), 0600); err != nil {

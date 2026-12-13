@@ -140,7 +140,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case pvcRecoveryKind:
 		state, dispatched, pvcRecovery, executionErr = pvcRecoveryOperation(workCtx, a.config, *op, execute, authorize)
 	case projectRuntimeInstallKind:
-		state, dispatched, runtimeEvidence = projectRuntimeInstallOperation(workCtx, a.config, *op, execute, authorize)
+		state, dispatched, runtimeEvidence, executionErr = projectRuntimeInstallOperation(workCtx, a.config, *op, execute, authorize)
 	case containerLifecycleKind:
 		state, dispatched, containerEvidence, executionErr = containerLifecycleOperation(workCtx, a.config, *op, execute, authorize)
 	case "site-container":

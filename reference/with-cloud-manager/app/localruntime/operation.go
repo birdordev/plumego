@@ -195,7 +195,7 @@ func (p OperationPlan) valid() bool {
 	if p.Kind == projectRuntimeInstallKind {
 		_, valid := p.runtimeInstallPlan()
 		return valid && p.Action == "install" && p.BaselineSHA256 == "" && p.Size == 0 &&
-			p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Source == ""
+			p.Resource == "" && p.Origin == "" && p.Source == ""
 	}
 	if p.Kind == containerLifecycleKind {
 		_, valid := p.containerLifecycleSummary()

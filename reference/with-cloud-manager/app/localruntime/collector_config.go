@@ -32,6 +32,7 @@ type collectorConfig struct {
 	FileProfiles          []string                   `json:"file_profiles,omitempty"`
 	ServiceProfiles       []string                   `json:"service_profiles,omitempty"`
 	ProjectReleases       []string                   `json:"project_release_profiles,omitempty"`
+	ProjectRuntimeConsole bool                       `json:"project_runtime_console,omitempty"`
 	ProjectReleaseConsole bool                       `json:"project_release_console,omitempty"`
 	ProjectRuntimes       []string                   `json:"project_runtime_profiles,omitempty"`
 	SiteRecoveryDrills    []string                   `json:"site_recovery_drills,omitempty"`
@@ -92,6 +93,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 			len(cfg.ContainerLifecycles) == 0 && len(cfg.NativeLNMPReleases) == 0 && !cfg.hasCertificateOperations() && len(cfg.PVCRecoveries) == 0 && len(cfg.PostgresPITR) == 0 && len(cfg.MySQLPITR) == 0 && len(cfg.KeeperApprovals) == 0 && len(cfg.ClickHouseRestores) == 0 && len(cfg.CacheAOFRestores) == 0 && (len(cfg.PodmanCompose) == 0 || len(cfg.ComposeProfiles) == 0)) ||
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
 		cfg.FirewallConsole && (len(cfg.FirewallChanges) == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
+		cfg.ProjectRuntimeConsole && (len(cfg.ProjectRuntimes) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ProjectReleaseConsole && (len(cfg.ProjectReleases) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		(cfg.OperationWorkers != 0 && !cfg.managedOperations()) ||
 		(len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations()) && !cleanAbsolute(cfg.OperationJournal) ||
@@ -112,7 +114,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		}
 	}
 	if len(cfg.ManagedContainers) > 32 || len(cfg.ContainerLifecycles) > 32 || len(cfg.FileProfiles) > 16 || len(cfg.ServiceProfiles) > 16 ||
-		len(cfg.ProjectReleases) > delivery.MaxProjectReleaseProfiles || len(cfg.ProjectRuntimes) > 32 ||
+		len(cfg.ProjectReleases) > delivery.MaxProjectReleaseProfiles || len(cfg.ProjectRuntimes) > maxProjectRuntimeProfiles ||
 		len(cfg.DatabaseProfiles) > 16 || len(cfg.SiteRecoveryDrills) > 8 || len(cfg.PVCRecoveries) > maxPVCRecoveryProfiles || len(cfg.PostgresPITR) > maxPITRProfilesPerEngine || len(cfg.MySQLPITR) > maxPITRProfilesPerEngine || len(cfg.KeeperApprovals) > maxClickHouseRecoveryProfiles || len(cfg.ClickHouseRestores) > maxClickHouseRecoveryProfiles || len(cfg.CacheAOFRestores) > maxCacheAOFRecoveryProfiles || len(cfg.NativeLNMPReleases) > maxNativeLNMPReleases || len(cfg.GatewayProfiles) > 16 || (len(cfg.CertificateBindings) > maxCertificateBindings || len(cfg.CertificateAutomation) > maxCertificateBindings) || len(cfg.ComposeProfiles) > 32 || len(cfg.FirewallScans) > 8 || len(cfg.FirewallChanges) > 8 ||
 		len(cfg.PodmanResources) > 8 || len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil && len(cfg.PodmanCompose) == 0 || !cfg.validPodmanCompose() {
 		return collectorConfig{}, errConfig

@@ -21,13 +21,14 @@ import { ClickHouseRecoveryPanel } from './clickhouse-recovery/ClickHouseRecover
 import { CacheAOFRecoveryPanel } from './cache-aof-recovery/CacheAOFRecoveryPanel'
 import { ComposeCatalogPanel } from './compose/ComposeCatalogPanel'
 import { FirewallPanel } from './firewall/FirewallPanel'
+import { RuntimeInstallPanel } from './project-runtime/RuntimeInstallPanel'
 
 export function DeliveryPanel({ connector, observedAt }: { connector: string; observedAt?: string }) {
   const target = connector + '/operations'
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof'>()
+  const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof' | 'project-runtime'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
   function saved(updated: LocalOperation) {
     showPreflight(undefined)
@@ -45,6 +46,8 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
     <button type="button" onClick={() => showProjects({})}>{translate('delivery.native_projects')}</button>
     <details><summary>{translate('delivery.site_catalog')}</summary><SiteCatalog connector={connector} observedAt={observedAt} /></details>
     {sessionSnapshot()?.project.role === 'admin' ? <div className="row-actions">
+      <button type="button" aria-expanded={preflight === 'project-runtime'}
+        onClick={() => showPreflight((open) => open === 'project-runtime' ? undefined : 'project-runtime')}>{translate('delivery.project_runtime_install')}</button>
       <button type="button" aria-expanded={preflight === 'compose'}
         onClick={() => showPreflight((open) => open === 'compose' ? undefined : 'compose')}>{translate('delivery.compose_catalog')}</button>
       <button type="button" aria-expanded={preflight === 'firewall'}
@@ -68,6 +71,7 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
       <button type="button" aria-expanded={preflight === 'cache-aof'}
         onClick={() => showPreflight((open) => open === 'cache-aof' ? undefined : 'cache-aof')}>{translate('delivery.cache_aof_restore')}</button>
     </div> : null}
+    {preflight === 'project-runtime' ? <RuntimeInstallPanel connector={connector} saved={saved} /> : null}
     {preflight === 'compose' ? <ComposeCatalogPanel connector={connector} saved={saved} /> : null}
     {preflight === 'firewall' ? <FirewallPanel connector={connector} saved={saved} /> : null}
     {preflight === 'podman' ? <PodmanPanel connector={connector} saved={saved} /> : null}

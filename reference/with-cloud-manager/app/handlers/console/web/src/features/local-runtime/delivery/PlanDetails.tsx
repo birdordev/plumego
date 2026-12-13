@@ -1,6 +1,6 @@
 import { DetailFields, type DetailField } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
-import { readArchiveManifest, readContainerLifecycle, readRecoverySummary, readRuntimeInstallPlan, type LocalPlan } from './api'
+import { readArchiveManifest, readContainerLifecycle, readRecoverySummary, type LocalPlan } from './api'
 import { readGatewayRetirement } from './gateway-retirement'
 import { readGatewayACMEManifest, readGatewayCertificateManifest } from './gateway-certificate'
 import { nativeLNMPModeLabel, readNativeLNMPApproval } from './native-lnmp'
@@ -20,6 +20,7 @@ import { firewallPlanFields } from './firewall/FirewallPlanDetails'
 import { readFirewallPlan } from './firewall/schema'
 import { readProjectReleaseManifest } from '../projects/release-schema'
 import { projectReleaseFields } from '../projects/ProjectReleaseFields'
+import { readRuntimeInstallPlan } from './project-runtime/schema'
 
 const interruption = () => translate('delivery.impact_interrupt')
 const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
@@ -138,7 +139,10 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('delivery.recovery_row_digest'), <code>{mysql.sample_sha256}</code>],
     [translate('delivery.recovery_objectives'), translate('delivery.recovery_objective_values', mysql.max_rpo_ms, mysql.max_rto_ms)],
   )
-  const runtime = plan.kind === 'site-project-runtime-install' && plan.manifest && readRuntimeInstallPlan(plan.manifest)
+  const runtimePreview = plan.kind === 'site-project-runtime-install' ? readRuntimeInstallPlan(plan.manifest, plan.generation) : undefined
+  const runtime = runtimePreview?.intent
+  if (runtimePreview?.previous_state) fields.push([translate('delivery.runtime_previous_state'),
+    runtimePreview.previous_state === 'installed' ? translate('delivery.runtime_previously_installed') : translate('delivery.runtime_previously_absent')])
   if (runtime) fields.push(
     [translate('delivery.runtime_architecture'), runtime.arch],
     [translate('delivery.runtime_host'), <code>{runtime.host_sha256}</code>],
