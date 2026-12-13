@@ -95,21 +95,22 @@ func (g gatewayNativeGuard) close() error {
 	return errors.Join(g.lock.Close(), g.units.Close())
 }
 
-func (g *Gateway) verifyNativeOrigins(ctx context.Context) (gatewayNativeGuard, error) {
+func (g *Gateway) verifyNativeOrigins(ctx context.Context, units *os.Root) (gatewayNativeGuard, error) {
 	var guard gatewayNativeGuard
 	var verified []NativeLNMPReleaseBundle
 	for _, site := range g.sites {
 		if site.native == nil || slices.Contains(verified, site.native.bundle) {
 			continue
 		}
-		if guard.units == nil {
-			units, lock, err := openLNMPSystemUnits(ctx)
+		if units == nil {
+			root, lock, err := openLNMPSystemUnits(ctx)
 			if err != nil {
 				return gatewayNativeGuard{}, err
 			}
-			guard = gatewayNativeGuard{units: units, lock: lock}
+			guard = gatewayNativeGuard{units: root, lock: lock}
+			units = root
 		}
-		if err := site.native.verify(ctx, guard.units); err != nil {
+		if err := site.native.verify(ctx, units); err != nil {
 			return gatewayNativeGuard{}, errors.Join(err, guard.close())
 		}
 		verified = append(verified, site.native.bundle)

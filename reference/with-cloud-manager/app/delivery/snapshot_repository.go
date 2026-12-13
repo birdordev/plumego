@@ -90,10 +90,15 @@ func (r *snapshotRepository) acquire(ctx context.Context) error {
 }
 
 func (r *snapshotRepository) close() {
+	_ = r.closeChecked()
+}
+
+func (r *snapshotRepository) closeChecked() error {
+	var err error
 	if r.lock != nil {
-		_ = r.lock.Close()
+		err = r.lock.Close()
 	}
-	_ = r.root.Close()
+	return errors.Join(err, r.root.Close())
 }
 
 type snapshotInventory struct {

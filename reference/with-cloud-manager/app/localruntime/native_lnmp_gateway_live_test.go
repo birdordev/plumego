@@ -31,7 +31,7 @@ func verifyNativeLNMPGateway(t *testing.T, private, caddy string, originPort int
 		RootCA: ca, TLSPort: retirementFixturePort(t), Lifecycle: "adopt",
 		Sites: []delivery.SiteBinding{{Domain: domain, NativeLNMP: &active}, {Domain: sibling, NativeLNMP: &active}},
 	}
-	startNativeGatewayFixture(t, gatewayDir, caddy, profile, originPort, initialDir, siblingDir)
+	startNativeGatewayFixture(t, gatewayDir, caddy, profile, []int{originPort, originPort}, initialDir, siblingDir)
 	load := func(p delivery.GatewayProfile) *delivery.Gateway {
 		t.Helper()
 		retirementFixtureJSON(t, path, p)
@@ -119,7 +119,7 @@ func verifyNativeLNMPGateway(t *testing.T, private, caddy string, originPort int
 	}
 }
 
-func startNativeGatewayFixture(t *testing.T, root, caddy string, profile delivery.GatewayProfile, port int, bundleDirs ...string) {
+func startNativeGatewayFixture(t *testing.T, root, caddy string, profile delivery.GatewayProfile, ports []int, bundleDirs ...string) {
 	t.Helper()
 	var routes, policies, certificates []map[string]any
 	for i, site := range profile.Sites {
@@ -130,7 +130,7 @@ func startNativeGatewayFixture(t *testing.T, root, caddy string, profile deliver
 		}
 		routes = append(routes, map[string]any{"@id": id, "terminal": true,
 			"match":  []map[string][]string{{"host": {site.Domain}}},
-			"handle": []map[string]any{{"handler": "reverse_proxy", "upstreams": []map[string]string{{"dial": fmt.Sprintf("127.0.0.1:%d", port)}}}},
+			"handle": []map[string]any{{"handler": "reverse_proxy", "upstreams": []map[string]string{{"dial": fmt.Sprintf("127.0.0.1:%d", ports[i])}}}},
 		})
 		policies = append(policies, map[string]any{"match": map[string][]string{"sni": {site.Domain}},
 			"certificate_selection": map[string][]string{"any_tag": {tag}}})

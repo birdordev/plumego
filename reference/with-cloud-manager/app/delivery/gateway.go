@@ -58,6 +58,8 @@ type Gateway struct {
 	ca                          *x509.CertPool
 	caHash                      string
 	retiring                    ComposeBundle
+	retiringNative              *gatewayNativeLNMP
+	retiringHost                string
 }
 
 type gatewaySite struct {
@@ -155,8 +157,7 @@ func LoadGateway(path string) (*Gateway, error) {
 		})
 	}
 	if p.Retirement != nil {
-		g.retiring, err = g.loadRetirement()
-		if err != nil {
+		if err := g.loadRetirement(); err != nil {
 			return nil, err
 		}
 		g.retirementManifest, err = g.describeRetirement()
@@ -223,8 +224,14 @@ func (g *Gateway) fingerprint(baseline string) GatewayIntent {
 		values = append(values, g.profile.Lifecycle, strings.Join(g.profile.RetireDomains, ","))
 	}
 	if r := g.profile.Retirement; r != nil {
-		values = append(values, "retirement-v1", r.Repository, r.RecoveryPoint, r.RecoverySHA256, r.Bundle,
-			g.retiring.SHA256, g.retiring.Target.EngineID, strconv.Itoa(g.retiring.Target.Port), r.StopSHA256, r.StopArtifactSHA256)
+		if g.retiringNative != nil {
+			release := g.retiringNative.bundle
+			values = append(values, "retirement-native-lnmp-v1", r.Repository, r.RecoveryPoint, r.RecoverySHA256,
+				release.Profile, release.Bundle, release.SHA256, g.retiringHost)
+		} else {
+			values = append(values, "retirement-v1", r.Repository, r.RecoveryPoint, r.RecoverySHA256, r.Bundle,
+				g.retiring.SHA256, g.retiring.Target.EngineID, strconv.Itoa(g.retiring.Target.Port), r.StopSHA256, r.StopArtifactSHA256)
+		}
 		if r.ReclaimRuntime {
 			values = append(values, "reclaim-runtime")
 		}
@@ -243,15 +250,18 @@ func (g *Gateway) fingerprint(baseline string) GatewayIntent {
 }
 
 func (g *Gateway) Plan(ctx context.Context) (_ GatewayIntent, retErr error) {
+	if g.retiringNative != nil {
+		return g.planNativeRetirement(ctx)
+	}
 	if r := g.profile.Retirement; r != nil {
 		if r.ProtectUntil != nil && !r.ProtectUntil.After(time.Now()) {
 			return GatewayIntent{}, errGatewayRetirement
 		}
-		repo, err := g.lockRetirement(ctx)
+		repo, _, err := g.lockRetirement(ctx)
 		if err != nil {
 			return GatewayIntent{}, err
 		}
-		defer repo.close()
+		defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	}
 	current, etag, err := g.current(ctx)
 	if err != nil {
@@ -260,7 +270,7 @@ func (g *Gateway) Plan(ctx context.Context) (_ GatewayIntent, retErr error) {
 	if !g.allowsLifecycle(current) && (g.profile.Retirement == nil || !bytes.Equal(current, g.routes)) {
 		return GatewayIntent{}, errors.New("gateway lifecycle request would change an unrelated route")
 	}
-	guard, err := g.verifyNativeOrigins(ctx)
+	guard, err := g.verifyNativeOrigins(ctx, nil)
 	if err != nil {
 		return GatewayIntent{}, err
 	}
@@ -275,7 +285,11 @@ func (g *Gateway) Execute(ctx context.Context, approved GatewayIntent, execute b
 	return g.applyRoutes(ctx, approved, execute, authorize)
 }
 
-func (g *Gateway) applyRoutes(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error) (_ bool, _ bool, retErr error) {
+func (g *Gateway) applyRoutes(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error) (bool, bool, error) {
+	return g.applyRoutesWithUnits(ctx, approved, execute, authorize, nil)
+}
+
+func (g *Gateway) applyRoutesWithUnits(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error, units *os.Root) (_ bool, _ bool, retErr error) {
 	if g.fingerprint(approved.BaselineSHA256) != approved {
 		return false, false, errors.New("gateway plan differs from approval")
 	}
@@ -283,7 +297,7 @@ func (g *Gateway) applyRoutes(ctx context.Context, approved GatewayIntent, execu
 	if err != nil {
 		return false, false, err
 	}
-	guard, err := g.verifyNativeOrigins(ctx)
+	guard, err := g.verifyNativeOrigins(ctx, units)
 	if err != nil {
 		return false, false, err
 	}

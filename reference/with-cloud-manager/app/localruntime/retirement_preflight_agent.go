@@ -71,18 +71,20 @@ func prepareRetirementPreflight(ctx context.Context, cfg collectorConfig, work R
 	if err != nil {
 		return nil, errors.Join(ErrConflict, err)
 	}
-	stop := composeStopPlanForRetirement(workload)
-	state, _, err := composeOperation(ctx, cfg, Operation{OperationInput: OperationInput{Plan: stop}}, false, nil)
-	if err != nil {
-		return nil, err
-	}
-	if state != "running" && state != "stopped" {
-		return nil, ErrConflict
-	}
-	if reclaim {
-		state, _ := reclaimComposeRuntime(ctx, cfg, stop, false, nil)
-		if state != "pending" && state != "reclaimed" {
+	if !workload.NativeLNMP {
+		stop := composeStopPlanForRetirement(workload)
+		state, _, err := composeOperation(ctx, cfg, Operation{OperationInput: OperationInput{Plan: stop}}, false, nil)
+		if err != nil {
+			return nil, err
+		}
+		if state != "running" && state != "stopped" {
 			return nil, ErrConflict
+		}
+		if reclaim {
+			state, _ := reclaimComposeRuntime(ctx, cfg, stop, false, nil)
+			if state != "pending" && state != "reclaimed" {
+				return nil, ErrConflict
+			}
 		}
 	}
 	intent, err := gateway.Plan(ctx)

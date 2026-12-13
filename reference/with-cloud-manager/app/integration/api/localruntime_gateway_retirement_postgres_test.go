@@ -10,6 +10,7 @@ import (
 
 	cloudapp "with-cloud-manager/app"
 	"with-cloud-manager/app/delivery"
+	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/localruntime"
 	"with-cloud-manager/app/routers"
 	"with-cloud-manager/internal/dbtest"
@@ -28,9 +29,12 @@ func TestProtectedGatewayRetirementApproval(t *testing.T) {
 	if err := app.Prepare(); err != nil {
 		t.Fatal(err)
 	}
-	send := func(method, uri, actor string, input any, status int) {
+	send := func(method, uri, actor string, input any, status int) *httptest.ResponseRecorder {
 		t.Helper()
-		req := httptest.NewRequest(method, uri, strings.NewReader(workspaceJSON(t, input)))
+		req := httptest.NewRequest(method, uri, nil)
+		if input != nil {
+			req = httptest.NewRequest(method, uri, strings.NewReader(workspaceJSON(t, input)))
+		}
 		req.Header.Set("Authorization", "Bearer "+tokens[actor])
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -38,6 +42,7 @@ func TestProtectedGatewayRetirementApproval(t *testing.T) {
 		if w.Code != status {
 			t.Fatalf("%s %s as %s: status=%d want=%d body=%s", method, uri, actor, w.Code, status, w.Body)
 		}
+		return w
 	}
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", localruntime.Registration{ID: "site", Agent: "agent"}, 201)
 	now := time.Now().UTC().Truncate(time.Second)
@@ -56,6 +61,19 @@ func TestProtectedGatewayRetirementApproval(t *testing.T) {
 	}
 	const path = editConnector + "/operations"
 	current := operation("current", now.Add(24*time.Hour), []string{"site.example.test"})
+	native, err := delivery.ParseGatewayRetirementManifest(current.Plan.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	native.Reclaim = false
+	native.NativeInvocations = []string{strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)}
+	body, err := json.Marshal(native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.Plan.Manifest = string(body)
+	current.Plan.SHA256 = delivery.GatewayRetirementFingerprint(current.Plan.Target, current.Plan.Version,
+		current.Plan.ArtifactSHA256, current.Plan.BaselineSHA256, current.Plan.Manifest)
 	tampered := current
 	tampered.Plan.Manifest = strings.ReplaceAll(tampered.Plan.Manifest, "site.example.test", "other.example.test")
 	send("POST", path, "admin", tampered, 400)
@@ -71,6 +89,23 @@ func TestProtectedGatewayRetirementApproval(t *testing.T) {
 	review := localruntime.OperationReview{Action: "approve", SHA256: current.Plan.SHA256}
 	send("PUT", path+"/"+current.ID+"/review", "admin", review, 403)
 	send("PUT", path+"/"+current.ID+"/review", "reviewer", review, 200)
+	const queue = editConnector + "/operation-claim"
+	var idle, work localruntime.OperationWork
+	testsupport.DecodeProjectData(t, send("POST", queue, "agent", nil, 200), &idle)
+	if idle.Mode != "idle" || idle.Operation != nil {
+		t.Fatalf("protected retirement reached a worker without a lease: %+v", idle)
+	}
+	testsupport.DecodeProjectData(t, send("POST", queue+"?mode=target", "agent", nil, 200), &work)
+	if work.Mode != "execute" || work.Operation == nil || work.Operation.Plan != current.Plan || len(work.Lease) != 26 {
+		t.Fatal("target worker did not claim the exact native plan")
+	}
+	lease := map[string]string{"sha256": current.Plan.SHA256, "lease": work.Lease}
+	send("POST", path+"/"+current.ID+"/authorize", "agent", lease, 200)
+	send("POST", path+"/"+current.ID+"/renew", "agent", lease, 200)
+	var extended bool
+	if err := db.QueryRowContext(t.Context(), `SELECT run_until > claim_until FROM cmp_local_operations WHERE operation_id=$1`, current.ID).Scan(&extended); err != nil || !extended {
+		t.Fatalf("protected scope did not get a renewable execution window: %v", err)
+	}
 	expired := operation("expired", now.Add(-24*time.Hour), []string{"site.example.test"})
 	send("POST", path, "admin", expired, 201)
 	review.SHA256 = expired.Plan.SHA256

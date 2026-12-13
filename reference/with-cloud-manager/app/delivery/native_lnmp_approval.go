@@ -216,7 +216,7 @@ func nativeLNMPBaseline(ctx context.Context, units *os.Root, candidate, previous
 	return sum([]byte(strings.Join(values, "\x00"))), nil
 }
 
-func (r nativeLNMPRelease) verifyActive(ctx context.Context, units *os.Root) (retErr error) {
+func (r nativeLNMPRelease) verifyInstalled(units *os.Root) (retErr error) {
 	if err := verifyLNMPUnitBaseline(units, r.units, r.files); err != nil {
 		return err
 	}
@@ -233,6 +233,13 @@ func (r nativeLNMPRelease) verifyActive(ctx context.Context, units *os.Root) (re
 		if err != nil || !exists || body != expected {
 			return errors.Join(errLNMPRelease, err)
 		}
+	}
+	return nil
+}
+
+func (r nativeLNMPRelease) verifyActive(ctx context.Context, units *os.Root) error {
+	if err := r.verifyInstalled(units); err != nil {
+		return err
 	}
 	before, err := lnmpInvocations(ctx, r.units)
 	if err != nil {

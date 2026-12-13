@@ -49,7 +49,12 @@ func verifyNativeLNMPRecovery(t *testing.T, root, private, passwordPath string, 
 		t.Fatal("native recovery accepted a writable MySQL instance")
 	}
 	mysqlFixtureQuery(t, ctx, options, source, site.Database, "SET GLOBAL super_read_only=ON")
-	defer mysqlFixtureQuery(t, ctx, options, source, site.Database, "SET GLOBAL super_read_only=OFF")
+	restoreWrites := true
+	defer func() {
+		if restoreWrites {
+			mysqlFixtureQuery(t, ctx, options, source, site.Database, "SET GLOBAL super_read_only=OFF")
+		}
+	}()
 	wrong := input
 	wrong.Release = stale
 	retirementFixtureJSON(t, profile, wrong)
@@ -82,7 +87,8 @@ func verifyNativeLNMPRecovery(t *testing.T, root, private, passwordPath string, 
 	other := input
 	other.ID = "site-later"
 	retirementFixtureJSON(t, profile, other)
-	if _, err := delivery.RecordNativeLNMPRecoveryPoint(ctx, profile); err != nil {
+	remainingPoint, err := delivery.RecordNativeLNMPRecoveryPoint(ctx, profile)
+	if err != nil {
 		t.Fatal(err)
 	}
 	cutoff := time.Now().Add(7 * 24 * time.Hour)
@@ -140,6 +146,14 @@ func verifyNativeLNMPRecovery(t *testing.T, root, private, passwordPath string, 
 	retention, err = delivery.PlanSnapshotRetention(ctx, repository, cutoff)
 	if err != nil || len(retention.Remove) != 3 || len(retention.Protected) != 3 {
 		t.Fatalf("retiring one native point must release only its three artifacts: %+v %v", retention, err)
+	}
+	if os.Getenv("CMP_TEST_NATIVE_LNMP_RETIREMENT") == "1" {
+		caddy := os.Getenv("CMP_TEST_DELIVERY_CADDY")
+		if caddy == "" {
+			t.Fatal("CMP_TEST_NATIVE_LNMP_RETIREMENT requires CMP_TEST_DELIVERY_CADDY")
+		}
+		restoreWrites = false
+		verifyNativeLNMPRetirement(t, private, caddy, site, active, stale, repository, remainingPoint)
 	}
 }
 

@@ -110,9 +110,10 @@ func (g *Gateway) ConsoleRetirementTarget(ctx context.Context) (_ GatewayRetirem
 		return target, err
 	}
 	defer func() { retErr = errors.Join(retErr, points.Close()) }()
+	workload := g.retirementWorkload()
 	target = GatewayRetirementTarget{
 		Name: g.profile.Name, Version: g.profile.Version, Generation: g.consoleRetirementGeneration(),
-		Application: g.retiring.Application.Name, Release: g.retiring.Application.Version, Domains: slices.Clone(g.profile.RetireDomains),
+		Application: workload.Project, Release: workload.Version, Domains: slices.Clone(g.profile.RetireDomains),
 		MinProtectUntil: r.ProtectUntil, ReclaimRuntime: r.ReclaimRuntime,
 	}
 	ids := slices.Clone(r.ConsoleRecoveryPoints)
@@ -154,6 +155,13 @@ func (g *Gateway) SelectConsoleRetirement(s GatewayRetirementSelection) (*Gatewa
 }
 
 func (g *Gateway) matchesRetirementPoint(point SiteRecoveryPoint) bool {
+	if n := g.retiringNative; n != nil {
+		source := point.NativeLNMP
+		return source != nil && source.Name == n.site.Name && source.Version == n.site.Version &&
+			source.ReleaseSHA256 == n.bundle.SHA256 && source.HostSHA256 == g.retiringHost &&
+			source.MySQLSHA256 == n.site.MySQL.SHA256 && point.SourcePort == n.site.WebPort &&
+			point.Database.Manifest.Database == n.site.Database
+	}
 	bundle := g.retiring
 	return point.ComposeSHA256 == bundle.SHA256 && point.SourcePort == bundle.Target.Port &&
 		point.Database.Manifest.EngineID == bundle.Target.EngineID && point.Application.HealthPath == bundle.Application.HealthPath
@@ -161,6 +169,9 @@ func (g *Gateway) matchesRetirementPoint(point SiteRecoveryPoint) bool {
 
 func (g *Gateway) retirementWorkload() GatewayRetirementWorkload {
 	r := g.profile.Retirement
+	if n := g.retiringNative; n != nil {
+		return GatewayRetirementWorkload{Project: n.site.Name, Version: n.site.Version, NativeLNMP: true}
+	}
 	return GatewayRetirementWorkload{Project: g.retiring.Application.Name, Version: g.retiring.Application.Version,
 		SHA256: r.StopSHA256, ArtifactSHA256: r.StopArtifactSHA256}
 }

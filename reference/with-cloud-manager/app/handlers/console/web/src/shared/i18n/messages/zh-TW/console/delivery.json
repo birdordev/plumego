@@ -207,6 +207,7 @@
   "delivery.retirement_runtime": "執行資源",
   "delivery.retirement_reclaim_runtime": "回收站點容器和專用網路，保留資料卷及外部網路。",
   "delivery.retirement_keep_runtime": "保留已停止的容器、網路和資料卷。",
+  "delivery.retirement_keep_native": "停止 Nginx、PHP-FPM 和 MySQL，保留網站檔案、設定及資料庫。",
   "delivery.retirement_verified_reclaimed": "連接器已核對摘除流量、停止應用程式及回收執行資源，還原點已加上保護。",
   "delivery.retirement_verified_stopped": "連接器已核對摘除流量和停止應用程式，還原點已加上保護。",
   "delivery.retirement_workbench": "網站退役",

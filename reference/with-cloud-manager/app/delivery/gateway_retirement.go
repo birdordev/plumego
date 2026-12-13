@@ -12,42 +12,55 @@ import (
 var errGatewayRetirement = errors.New("cannot verify the site retirement or its protected recovery point")
 
 type GatewayRetirement struct {
-	ConsoleRecoveryPoints []string   `json:"console_recovery_points,omitempty"`
-	ProtectUntil          *time.Time `json:"protect_until,omitempty"`
-	ReclaimRuntime        bool       `json:"reclaim_runtime,omitempty"`
-	Bundle                string     `json:"bundle"`
-	Repository            string     `json:"repository"`
-	RecoveryPoint         string     `json:"recovery_point"`
-	RecoverySHA256        string     `json:"recovery_sha256"`
-	StopSHA256            string     `json:"stop_sha256"`
-	StopArtifactSHA256    string     `json:"stop_artifact_sha256"`
+	ConsoleRecoveryPoints []string                 `json:"console_recovery_points,omitempty"`
+	ProtectUntil          *time.Time               `json:"protect_until,omitempty"`
+	ReclaimRuntime        bool                     `json:"reclaim_runtime,omitempty"`
+	Bundle                string                   `json:"bundle,omitempty"`
+	NativeLNMP            *NativeLNMPReleaseBundle `json:"native_lnmp,omitempty"`
+	Repository            string                   `json:"repository"`
+	RecoveryPoint         string                   `json:"recovery_point"`
+	RecoverySHA256        string                   `json:"recovery_sha256"`
+	StopSHA256            string                   `json:"stop_sha256,omitempty"`
+	StopArtifactSHA256    string                   `json:"stop_artifact_sha256,omitempty"`
 }
 
 type GatewayRetirementWorkload struct {
 	Project, Version, SHA256, ArtifactSHA256 string
+	NativeLNMP                               bool
 }
 
 func (g *Gateway) HasManagedRetirement() bool { return g.profile.Retirement != nil }
 
 func (r GatewayRetirement) valid() bool {
-	return safeAbsolute(r.Bundle) && safeAbsolute(r.Repository) && namePattern.MatchString(r.RecoveryPoint) &&
-		hexDigestPattern.MatchString(r.RecoverySHA256) && hexDigestPattern.MatchString(r.StopSHA256) &&
-		hexDigestPattern.MatchString(r.StopArtifactSHA256) && validConsoleRecoveryPoints(r.ConsoleRecoveryPoints) &&
-		(r.ProtectUntil == nil || validRecoveryProtectionDeadline(*r.ProtectUntil))
+	if !safeAbsolute(r.Repository) || !namePattern.MatchString(r.RecoveryPoint) ||
+		!hexDigestPattern.MatchString(r.RecoverySHA256) || !validConsoleRecoveryPoints(r.ConsoleRecoveryPoints) ||
+		r.ProtectUntil != nil && !validRecoveryProtectionDeadline(*r.ProtectUntil) {
+		return false
+	}
+	if native := r.NativeLNMP; native != nil {
+		return r.Bundle == "" && r.StopSHA256 == "" && r.StopArtifactSHA256 == "" && !r.ReclaimRuntime &&
+			r.ProtectUntil != nil && safeAbsolute(native.Profile) && safeAbsolute(native.Bundle) && hexDigestPattern.MatchString(native.SHA256)
+	}
+	return safeAbsolute(r.Bundle) && hexDigestPattern.MatchString(r.StopSHA256) && hexDigestPattern.MatchString(r.StopArtifactSHA256)
 }
 
-func (g *Gateway) loadRetirement() (ComposeBundle, error) {
-	bundle, err := ReadComposeBundle(g.profile.Retirement.Bundle)
+func (g *Gateway) loadRetirement() error {
+	r := g.profile.Retirement
+	if r.NativeLNMP != nil {
+		return g.loadNativeRetirement(r.NativeLNMP)
+	}
+	bundle, err := ReadComposeBundle(r.Bundle)
 	if err != nil || recoveryDatabaseEngine(bundle.Application.Template) == "" {
-		return ComposeBundle{}, errGatewayRetirement
+		return errors.Join(errGatewayRetirement, err)
 	}
 	for _, kept := range g.sites {
 		if kept.port() == bundle.Target.Port || kept.name() == bundle.Application.Name ||
 			kept.native != nil && kept.native.site.MySQLPort == bundle.Target.Port {
-			return ComposeBundle{}, errGatewayRetirement
+			return errGatewayRetirement
 		}
 	}
-	return bundle, nil
+	g.retiring = bundle
+	return nil
 }
 
 func (g *Gateway) retirementRouteMatches(route gatewayRoute) bool {
@@ -55,39 +68,44 @@ func (g *Gateway) retirementRouteMatches(route gatewayRoute) bool {
 		return false
 	}
 	canonical, err := json.Marshal(route.Handle)
-	expected, _ := json.Marshal([]map[string]any{{"handler": "reverse_proxy",
-		"upstreams": []map[string]string{{"dial": "127.0.0.1:" + strconv.Itoa(g.retiring.Target.Port)}}}})
-	return err == nil && bytes.Equal(canonical, expected)
+	port := g.retiring.Target.Port
+	if g.retiringNative != nil {
+		port = g.retiringNative.site.WebPort
+	}
+	expected := `[{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:` + strconv.Itoa(port) + `"}]}]`
+	return err == nil && string(canonical) == expected
 }
 
-func (g *Gateway) lockRetirement(ctx context.Context) (*snapshotRepository, error) {
+func (g *Gateway) lockRetirement(ctx context.Context) (*snapshotRepository, SiteRecoveryPoint, error) {
 	r := g.profile.Retirement
 	repo, err := openRecoveryRepository(ctx, r.Repository)
 	if err != nil {
-		return nil, errGatewayRetirement
+		return nil, SiteRecoveryPoint{}, errors.Join(errGatewayRetirement, err)
 	}
 	receipt, err := repo.verifyRecoveryPoint(ctx, r.RecoveryPoint, r.RecoverySHA256)
 	if err != nil || !g.matchesRetirementPoint(receipt.Point) {
-		repo.close()
-		return nil, errGatewayRetirement
+		return nil, SiteRecoveryPoint{}, errors.Join(errGatewayRetirement, err, repo.closeChecked())
 	}
-	return repo, nil
+	return repo, receipt.Point, nil
 }
 
 type gatewayRetirementStage func(context.Context, GatewayRetirementWorkload, bool, func(context.Context) error) (string, bool)
 
 func (g *Gateway) ExecuteRetirement(ctx context.Context, approved GatewayIntent, execute bool,
 	authorize func(context.Context) error, observeOrStop, reclaim gatewayRetirementStage,
-) (bool, bool, error) {
+) (_ bool, _ bool, retErr error) {
+	if g.retiringNative != nil {
+		return g.executeNativeRetirement(ctx, approved, execute, authorize)
+	}
 	r := g.profile.Retirement
 	if r == nil || observeOrStop == nil || r.ReclaimRuntime && reclaim == nil || g.fingerprint(approved.BaselineSHA256) != approved {
 		return false, false, errGatewayRetirement
 	}
-	repo, err := g.lockRetirement(ctx)
+	repo, _, err := g.lockRetirement(ctx)
 	if err != nil {
 		return false, false, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	workload := g.retirementWorkload()
 	if r.ReclaimRuntime {
 		state, _ := reclaim(ctx, workload, false, nil)

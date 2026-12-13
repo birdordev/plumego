@@ -17,7 +17,8 @@ try {
     server: { middlewareMode: true, ws: false, watch: null } })
   try {
     for (const path of ['session/store.ts', 'operations/forms/submission.ts', 'operations/forms/attempts.ts',
-      'catalog/launch/attempts.ts', 'catalog/launch/submit.ts', 'batches/receipt/api.ts', 'assets/clusters/nodes/drain-report.ts']) {
+      'catalog/launch/attempts.ts', 'catalog/launch/submit.ts', 'batches/receipt/api.ts', 'assets/clusters/nodes/drain-report.ts',
+      'local-runtime/delivery/gateway-retirement.ts']) {
       Object.assign(modules, await server.ssrLoadModule('/src/features/' + path))
     }
   } finally {
@@ -27,7 +28,7 @@ try {
   await rm(cache, { recursive: true, force: true })
 }
 const { setSession, requestVersionedOperation, clearOperationAttempts, catalogAttempt, pendingCatalogLaunch,
-  clearCatalogAttempts, sendCatalogLaunch, submitBatch, lookupBatchByKey, parseDrainReport } = modules
+  clearCatalogAttempts, sendCatalogLaunch, submitBatch, lookupBatchByKey, parseDrainReport, readGatewayRetirement } = modules
 
 const project = '/v1/tenants/lab/projects/compute'
 const target = project + '/instance-operations'
@@ -37,6 +38,19 @@ const receipt = { id: 'original-operation', status: 'queued', created_at: '2026-
 const response = (status, data) => data === undefined ? new Response(null, { status }) : Response.json({ data }, { status })
 const lostResponse = () => { throw new TypeError('Failed to fetch') }
 const session = { project: { id: 'compute', role: 'operator' }, profile: { principal: 'operator', tenant: 'lab', csrf: 'fixture-csrf' } }
+
+test('reads the native site approval with three instance digests and keeps Compose plans compatible', () => {
+  const base = { application: 'shop', release: 'v1', domains: ['shop.example.test'],
+    recovery_point: 'before-retirement', recovery_sha256: 'a'.repeat(64), protect_until: '2027-01-12T08:00:00Z',
+    reclaim_runtime: false }
+  const native = { ...base, native_invocation_sha256: ['a', 'b', 'c'].map((char) => char.repeat(64)) }
+  const parse = (plan) => readGatewayRetirement(JSON.stringify(plan))
+
+  assert.deepEqual(parse({ ...base, reclaim_runtime: true }), { ...base, reclaim_runtime: true })
+  assert.deepEqual(parse(native), native)
+  assert.equal(parse({ ...native, reclaim_runtime: true }), undefined)
+  assert.equal(parse({ ...native, native_invocation_sha256: native.native_invocation_sha256.slice(1) }), undefined)
+})
 
 beforeEach(() => {
   setSession(session)

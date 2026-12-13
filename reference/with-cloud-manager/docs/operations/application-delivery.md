@@ -160,6 +160,10 @@ go run ./cmd/site-delivery gateway-plan -gateway "$gateway" -id "$operation"
 
 数据库卷、外部网络和受保护的联合恢复点继续保留。`site-delivery site-recovery-point-retire` 在保护期内拒绝解除保护，保留期届满后由管理员确认业务恢复结果，再按原流程解除保护并执行仓库保留策略。Compose 卷回收使用独立审批。可用 `TestLiveManagedSiteRetirement` 与 `CMP_TEST_RETIRE_RECLAIM=1` 在隔离的 Caddy 和 Docker Compose 环境复跑占用拦截、租约中断、回收和联合恢复读回。
 
+### 原生 LNMP 站点退役
+
+原生站点可从同一退役工作台选择已验证的联合恢复点。连接器先保护三份备份并摘除流量，再分步停止 Nginx、PHP-FPM 和 MySQL。参见[原生 LNMP 站点退役](native-lnmp-retirement.md)。
+
 ## Kubernetes PVC 文件级备份与恢复
 
 Local PV、local-path、NFS 等提供 `Filesystem` 模式的 PVC 可通过独立传输 Pod 备份和恢复。备份前暂停应用写入，恢复选择不同 UID 的 PVC，在卷内创建新的目录。快照记录源集群身份、命名空间、PVC 名称和 UID；恢复前校验固定的清单摘要、归档内容和当前 Pod 的卷挂载。快照使用同一仓库的留存策略。源文件可包含隐藏文件。符号链接、设备文件、子挂载和其他非常规条目会导致备份失败。文件按传输容器的身份还原，应用切换前应核验卷的访问权限和应用数据。

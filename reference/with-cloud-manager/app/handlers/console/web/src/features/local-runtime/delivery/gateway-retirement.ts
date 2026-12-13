@@ -8,7 +8,9 @@ const domain = z.string().regex(/^[a-z0-9.-]+$/u).max(253)
 const retirement = z.strictObject({
   application: name, release: name, domains: z.array(domain).min(1).max(24),
   recovery_point: name, recovery_sha256: digest, protect_until: time, reclaim_runtime: z.boolean(), catalog_generation: digest.optional(),
-}).refine(({ domains }) => new Set(domains).size === domains.length)
+  native_invocation_sha256: z.tuple([digest, digest, digest]).optional(),
+}).refine(({ domains, native_invocation_sha256, reclaim_runtime }) =>
+  new Set(domains).size === domains.length && !(native_invocation_sha256 && reclaim_runtime))
 
 export function readGatewayRetirement(raw: string | undefined) {
   if (!raw || raw.length > 8192) return undefined
