@@ -5,6 +5,7 @@
 自有 KVM 的宿主机登记、容量上报与预留见[站点与宿主机放置](docs/virtualization/kvm.md#自有-kvm-站点与宿主机放置)。
 
 项目管理员可在控制台预约或提前结束[告警维护窗口](docs/operations/alert-maintenance.md)，按规则暂缓新通知并继续查看告警记录。
+同一页面支持[回查告警投递失败与重投历史](docs/operations/alert-delivery.md)。
 
 ## 工程结构
 

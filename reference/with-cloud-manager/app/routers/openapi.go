@@ -945,6 +945,7 @@ func alertOpenAPI(hints map[string]openapi.Op, operation func(string, string, st
 	hints["POST "+governance.AlertsRoute+"/:alert/acknowledgement"] = ack
 	governance.AlertGroupHints(hints, operation)
 	governance.AlertMaintenanceHints(hints, operation)
+	governance.AlertDeliveryHints(hints, operation)
 }
 
 func catalogOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {

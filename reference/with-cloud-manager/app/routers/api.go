@@ -113,7 +113,7 @@ func NewAPIWithPodHistory(db *sql.DB, addr string, console *consolehttp.ConsoleC
 		operations.ReadBudgetMigration, billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
 		billing.PullCompletionMigration, billing.PullArchiveProfileMigration, nativeconsole.PriorityVNCGrantMigration, identity.ProjectMemberAdminMigration, identity.ProjectServiceAccountsMigration,
 		identity.IdentityInstallMigration, identity.HumanIdentityStateMigration, identity.TenantProjectAdministrationMigration, identity.TenantOrganizationsMigration)
-	additionalVersions = append(additionalVersions, alerts.MaintenanceMigration)
+	additionalVersions = append(additionalVersions, alerts.MaintenanceMigration, alerts.DeliveryRetriesMigration)
 	additionalVersionList := strings.Join(additionalVersions, ",")
 	ready := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
@@ -223,6 +223,7 @@ func NewAPIWithPodHistory(db *sql.DB, addr string, console *consolehttp.ConsoleC
 		app.Post(governance.AlertsRoute+"/:alert/acknowledgement", projectAlerts),
 		governance.RegisterAlertGroups(app, projectAlertStore),
 		governance.RegisterAlertMaintenance(app, projectAlertStore),
+		governance.RegisterAlertDelivery(app, projectAlertStore),
 		app.Patch(assets.AssetsRoute+"/ownership", assets.OwnershipHandler(store, app.Logger())),
 		app.Get(assets.InstanceDesiredPowerRoute, assets.InstanceDesiredPowerHandler(store, app.Logger())),
 		app.Put(assets.InstanceDesiredPowerRoute, assets.InstanceDesiredPowerHandler(store, app.Logger())),

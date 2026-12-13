@@ -790,6 +790,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := alerts.MigrateMaintenance(ctx, db); err != nil {
 		return fmt.Errorf("alert maintenance migration: %w", err)
 	}
+	if err := alerts.MigrateDeliveryRetries(ctx, db); err != nil {
+		return fmt.Errorf("alert delivery retries migration: %w", err)
+	}
 	if err := localruntime.MigrateWebsiteTrafficAlerts(ctx, db); err != nil {
 		return errors.New("website traffic alert migration failed")
 	}
