@@ -106,7 +106,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case workspaceEditKind:
 		state, dispatched = a.applyWorkspaceEdit(workCtx, token, *op, execute, input, authorize)
 	case workspaceUploadKind:
-		state, dispatched = a.applyWorkspaceUpload(workCtx, token, *op, execute, input, authorize)
+		state, dispatched, executionErr = a.applyWorkspaceUpload(workCtx, token, *op, execute, input, authorize)
 	case SiteRecoveryDrillKind:
 		state, dispatched, recovery, executionErr = siteRecoveryDrillOperation(workCtx, a.config, *op, execute, authorize)
 	case cacheAOFRestoreKind:

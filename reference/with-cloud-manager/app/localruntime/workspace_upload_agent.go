@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"with-cloud-manager/app/clients/projecthttp"
@@ -12,7 +13,7 @@ import (
 
 func (a agent) applyWorkspaceUpload(ctx context.Context, token string, op Operation, execute bool,
 	lease operationLeaseInput, authorize operationGate,
-) (string, bool) {
+) (_ string, _ bool, resultErr error) {
 	var selected workspaceMount
 	for _, mount := range a.config.Workspaces {
 		if mount.Name == op.Plan.Target && mount.AllowUpload {
@@ -21,34 +22,51 @@ func (a agent) applyWorkspaceUpload(ctx context.Context, token string, op Operat
 		}
 	}
 	if selected.EditKeyFile == "" {
-		return "", false
+		return "", false, operationError("workspace_upload_profile", ErrMissing)
 	}
 	reader, err := delivery.OpenWorkspaceReader(selected.Profile)
 	if err != nil {
-		return "", false
+		return "", false, operationError("workspace_upload_profile", err)
 	}
-	defer func() { _ = reader.Close() }()
+	defer func() {
+		resultErr = errors.Join(resultErr, operationError("workspace_upload_cleanup", reader.Close()))
+	}()
 	if !isWorkspaceGeneration(reader, op.Plan.Generation) {
-		return "", false
+		return "", false, operationError("workspace_upload_generation", ErrConflict)
 	}
-	observe := func() bool {
-		return reader.VerifyUpload(ctx, op.Plan.Resource, op.Plan.ArtifactSHA256, op.Plan.Size) &&
-			isWorkspaceGeneration(reader, op.Plan.Generation)
+	observe := func() error {
+		if err := reader.VerifyUpload(ctx, op.Plan.Resource, op.Plan.ArtifactSHA256, op.Plan.Size); err != nil {
+			return err
+		}
+		if !isWorkspaceGeneration(reader, op.Plan.Generation) {
+			return ErrConflict
+		}
+		return nil
 	}
-	if op.WriteAuthorizedAt != nil && observe() {
-		return "uploaded", false
+	if op.WriteAuthorizedAt != nil {
+		if err := observe(); err != nil {
+			return "", false, operationError("workspace_upload_readback", err)
+		}
+		return "uploaded", false, nil
 	}
 	if !execute || len(lease.Lease) != 26 || authorize == nil {
-		return "", false
+		return "", false, nil
 	}
 	key, err := loadWorkspaceEditKey(selected.EditKeyFile)
 	if err != nil {
-		return "", false
+		return "", false, operationError("workspace_upload_key", err)
 	}
 	initial, err := a.fetchWorkspaceUploadPart(ctx, token, op.ID, lease, -1)
+	if err != nil {
+		return "", false, operationError("workspace_upload_manifest", err)
+	}
 	m := initial.Manifest
-	if err != nil || m.operation() != op.OperationInput || m.KeySHA256 != digest(key.PublicKey().Bytes()) {
-		return "", false
+	expected, err := m.operation()
+	if err != nil {
+		return "", false, operationError("workspace_upload_manifest", err)
+	}
+	if expected != op.OperationInput || m.KeySHA256 != digest(key.PublicKey().Bytes()) {
+		return "", false, operationError("workspace_upload_manifest", ErrConflict)
 	}
 	fetch := func(call context.Context, offset int64) ([]byte, error) {
 		current, err := a.token()
@@ -56,7 +74,10 @@ func (a agent) applyWorkspaceUpload(ctx context.Context, token string, op Operat
 			return nil, err
 		}
 		payload, err := a.fetchWorkspaceUploadPart(call, current, op.ID, lease, offset)
-		if err != nil || payload.Manifest != m || payload.Part == nil || payload.Part.Offset != offset {
+		if err != nil {
+			return nil, err
+		}
+		if payload.Manifest != m || payload.Part == nil || payload.Part.Offset != offset {
 			return nil, errObservation
 		}
 		part := payload.Part.Sealed
@@ -72,15 +93,21 @@ func (a agent) applyWorkspaceUpload(ctx context.Context, token string, op Operat
 			return errObservation
 		}
 		current, err := loadWorkspaceEditKey(selected.EditKeyFile)
-		if err != nil || digest(current.PublicKey().Bytes()) != m.KeySHA256 {
+		if err != nil {
+			return err
+		}
+		if digest(current.PublicKey().Bytes()) != m.KeySHA256 {
 			return errObservation
 		}
 		return authorize(call)
 	})
-	if err != nil || !observe() {
-		return "", dispatched
+	if err != nil {
+		return "", dispatched, operationError("workspace_upload_publish", err)
 	}
-	return "uploaded", dispatched
+	if err := observe(); err != nil {
+		return "", dispatched, operationError("workspace_upload_readback", err)
+	}
+	return "uploaded", dispatched, nil
 }
 
 func (a agent) fetchWorkspaceUploadPart(ctx context.Context, token, id string, lease operationLeaseInput, offset int64) (workspaceUploadPayload, error) {

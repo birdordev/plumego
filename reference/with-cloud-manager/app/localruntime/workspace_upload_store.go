@@ -91,15 +91,27 @@ func (s Store) StartWorkspaceUpload(ctx context.Context, token string, scope ide
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, `INSERT INTO cmp_local_workspace_uploads
+		err = tx.QueryRowContext(ctx, `WITH existing AS (
+			SELECT (u.manifest->>'size')::bigint AS size,
+				u.expires_at>statement_timestamp() AND NOT EXISTS (
+					SELECT FROM cmp_local_operations o
+					WHERE (o.tenant_id,o.project_id,o.connector_id,o.operation_id)=(u.tenant_id,u.project_id,u.connector_id,u.upload_id)
+					AND o.status IN ('succeeded','rejected','uncertain','cancelled')
+				) AS active,
+				EXISTS (
+					SELECT FROM cmp_local_workspace_upload_parts p
+					WHERE (p.tenant_id,p.project_id,p.connector_id,p.upload_id)=(u.tenant_id,u.project_id,u.connector_id,u.upload_id)
+				) AS has_parts
+			FROM cmp_local_workspace_uploads u WHERE (u.tenant_id,u.project_id)=($1,$2)
+		)
+		INSERT INTO cmp_local_workspace_uploads
 			(tenant_id,project_id,connector_id,upload_id,requester,requester_revision,manifest,site_key,expires_at)
 			SELECT $1,$2,$3,$4,$5,$6,$7::jsonb,$8,statement_timestamp()+interval '1 hour'
-			WHERE (SELECT count(*) FROM cmp_local_workspace_uploads u WHERE (u.tenant_id,u.project_id)=($1,$2)
-			       AND u.expires_at>statement_timestamp() AND NOT EXISTS (SELECT FROM cmp_local_operations o
-			       WHERE (o.tenant_id,o.project_id,o.connector_id,o.operation_id)=(u.tenant_id,u.project_id,u.connector_id,u.upload_id)
-			       AND o.status IN ('succeeded','rejected','uncertain','cancelled'))) < $9
+			WHERE (SELECT count(*) FILTER (WHERE active) < $9 AND
+				COALESCE(sum(size) FILTER (WHERE active OR has_parts),0) + $10::bigint <= $11::bigint FROM existing)
 			ON CONFLICT DO NOTHING RETURNING upload_id,next_offset,expires_at,submitted`,
-			scope.Tenant, scope.Project, connector, m.ID, actor.Principal, revision, raw, key, workspaceUploadQuota).
+			scope.Tenant, scope.Project, connector, m.ID, actor.Principal, revision, raw, key,
+			workspaceUploadQuota, m.Size, workspaceUploadByteQuota).
 			Scan(&result.ID, &result.NextOffset, &result.ExpiresAt, &result.Submitted)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrConflict

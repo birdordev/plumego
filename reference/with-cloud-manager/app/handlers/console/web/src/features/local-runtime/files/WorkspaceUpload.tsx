@@ -11,25 +11,42 @@ export function WorkspaceUpload({ target, site, directory, close }: {
 }) {
   const [file, selectFile] = useState<File>()
   const [offset, setOffset] = useState(0)
+  const [hashOffset, setHashOffset] = useState<number>()
   const [transferred, setTransferred] = useState(false)
   const [loading, setLoading] = useState(true)
   const [checkpoint, setCheckpoint] = useState<UploadCheckpoint>()
   const [pending, setPending] = useState<'transfer' | 'submit' | 'discard'>()
   const [problem, setProblem] = useState('')
   const [receipt, setReceipt] = useState('')
+  const [cacheWarning, setCacheWarning] = useState(false)
   const draft = useRef<UploadDraft>(null)
   const active = useRef<AbortController>(null)
   const cache = useRef<UploadCheckpointStore>(undefined)
+  const { name, generation, write_public_key } = site
   useEffect(() => {
     const job = new AbortController()
+    draft.current = null
+    setCheckpoint(undefined)
+    setOffset(0)
+    setTransferred(false)
+    setReceipt('')
+    setLoading(true)
+    setCacheWarning(false)
     async function restore() {
-      const store = await openUploadCheckpoint(target, site, job.signal).catch(() => undefined)
+      const store = await openUploadCheckpoint(target, { name, generation, write_public_key }, job.signal).catch(() => undefined)
       if (job.signal.aborted) {
         store?.close()
         return
       }
+      if (!store) {
+        setCacheWarning(true)
+        return
+      }
       cache.current = store
-      const saved = await store?.load().catch(() => { stopCaching(); return undefined })
+      const saved = await store.load().catch(() => {
+        if (!job.signal.aborted) disableCaching()
+        return undefined
+      })
       job.signal.throwIfAborted()
       if (!saved) return
       setCheckpoint(saved)
@@ -41,7 +58,7 @@ export function WorkspaceUpload({ target, site, directory, close }: {
         if (state.submitted) {
           setReceipt(state.id)
           setCheckpoint(undefined)
-          await store?.exclusive(job.signal, async () => {
+          await store.exclusive(job.signal, async () => {
             if ((await store.load())?.manifest.id === saved.manifest.id) await persist()
           })
         }
@@ -55,15 +72,20 @@ export function WorkspaceUpload({ target, site, directory, close }: {
       if (!job.signal.aborted) setLoading(false)
     })
     return () => { job.abort(); active.current?.abort(); stopCaching() }
-  }, [target, site])
+  }, [target, name, generation, write_public_key])
 
   function stopCaching() {
     cache.current?.close()
     cache.current = undefined
   }
 
+  function disableCaching() {
+    stopCaching()
+    setCacheWarning(true)
+  }
+
   async function persist(value?: UploadCheckpoint) {
-    if (cache.current && !await cache.current.write(value).catch(() => false)) stopCaching()
+    if (cache.current && !await cache.current.write(value).catch(() => false)) disableCaching()
   }
 
   async function run(action: NonNullable<typeof pending>, task: (current: UploadCheckpoint | undefined, signal: AbortSignal) => Promise<void>) {
@@ -77,7 +99,7 @@ export function WorkspaceUpload({ target, site, directory, close }: {
       const execute = async () => {
         let current = checkpoint
         if (store) {
-          try { current = await store.load() } catch { stopCaching() }
+          try { current = await store.load() } catch { disableCaching() }
           job.signal.throwIfAborted()
           if (checkpoint?.manifest.id !== current?.manifest.id) {
             draft.current = null
@@ -96,6 +118,7 @@ export function WorkspaceUpload({ target, site, directory, close }: {
     } catch (reason) {
       if (!job.signal.aborted) setProblem(requestErrorMessage(reason))
     } finally {
+      setHashOffset(undefined)
       active.current = null
       setPending(undefined)
     }
@@ -105,15 +128,21 @@ export function WorkspaceUpload({ target, site, directory, close }: {
     if (!file) return
     const previous = current?.manifest
     const folder = previous ? previous.path.split('/').slice(0, -1).join('/') || '.' : directory
-    const upload = draft.current ?? await prepareWorkspaceUpload(target, site, folder, file, previous)
+    if (!draft.current) setHashOffset(0)
+    const upload = draft.current ?? await prepareWorkspaceUpload(target, site, folder, file, signal, previous, setHashOffset)
     signal.throwIfAborted()
+    setHashOffset(undefined)
     draft.current = upload
-    const next = current ?? { manifest: upload.manifest, expiresAt: Date.now() + 60 * 60 * 1000 }
+    let next = current ?? { manifest: upload.manifest, expiresAt: Date.now() + 60 * 60 * 1000 }
     setCheckpoint(next)
-    await persist(next)
+    if (!current) await persist(next)
     await sendWorkspaceUpload(upload, async (offset, expiresAt) => {
       setOffset(offset)
-      await persist({ manifest: upload.manifest, expiresAt })
+      if (next.expiresAt !== expiresAt) {
+        next = { manifest: upload.manifest, expiresAt }
+        setCheckpoint(next)
+        await persist(next)
+      }
     }, signal)
     setTransferred(true)
   }
@@ -148,7 +177,9 @@ export function WorkspaceUpload({ target, site, directory, close }: {
     </label> : null}
     {checkpoint || file ? <p><bdi>{checkpoint?.manifest.path ?? file?.name}</bdi></p> : null}
     {(checkpoint?.manifest.size ?? file?.size ?? 0) > 0 ? <progress max={checkpoint?.manifest.size ?? file?.size}
-      value={offset} aria-label={translate('workspace_files.upload_progress')} /> : null}
+      value={hashOffset ?? offset} aria-label={hashOffset === undefined ? translate('workspace_files.upload_progress') :
+        translate('workspace_files.upload_hash_progress')} /> : null}
+    {cacheWarning ? <p role="status">{translate('workspace_files.upload_checkpoint_warning')}</p> : null}
     {problem ? <p role="alert">{problem}</p> : null}
     {receipt ? <p role="status">{translate('workspace_files.upload_submitted', receipt)}</p> : null}
     <div className="row-actions">

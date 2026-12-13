@@ -28,7 +28,10 @@ func (s Store) SubmitWorkspaceUpload(ctx context.Context, token string, scope id
 		if !record.owned(actor, revision) {
 			return ErrMissing
 		}
-		operation := record.manifest.operation()
+		operation, err := record.manifest.operation()
+		if err != nil {
+			return err
+		}
 		if record.Submitted {
 			result, err = readOperation(ctx, tx, scope, connector, id)
 			if err == nil && (result.Plan != operation.Plan || result.Requester != actor.Principal) {
@@ -92,7 +95,11 @@ func checkWorkspaceUploadReady(ctx context.Context, tx *sql.Tx, scope identity.S
 	if err != nil {
 		return err
 	}
-	if !record.Submitted || record.NextOffset != record.manifest.Size || record.manifest.operation() != op.OperationInput ||
+	expected, err := record.manifest.operation()
+	if err != nil {
+		return err
+	}
+	if !record.Submitted || record.NextOffset != record.manifest.Size || expected != op.OperationInput ||
 		key != record.siteKey || !record.owned(requester, member.Revision) {
 		return ErrConflict
 	}

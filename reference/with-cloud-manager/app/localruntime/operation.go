@@ -231,7 +231,7 @@ func (p OperationPlan) valid() bool {
 		return false
 	}
 	if p.Kind == workspaceUploadKind {
-		return p.Action == "upload" && p.Size >= 0 && p.Size <= delivery.WorkspaceTransferLimit &&
+		return p.Action == "upload" && p.Size >= 0 && p.Size <= delivery.WorkspaceUploadLimit &&
 			delivery.ValidWorkspacePath(p.Resource) && validSHA(p.Generation) && validSHA(p.ArtifactSHA256) &&
 			p.Version == "" && p.BaselineSHA256 == "" && p.Origin == ""
 	}

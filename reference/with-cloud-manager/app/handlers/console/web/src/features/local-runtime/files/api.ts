@@ -6,7 +6,8 @@ import { translate } from '@/shared/i18n/runtime'
 import { createWorkspaceKey, decodeBase64, decodeWorkspaceText, openWorkspaceResult, type WorkspaceReadIntent } from './workspace-crypto'
 
 export const workspaceRangeSize = 128 * 1024
-export const workspaceTransferLimit = 64 * 1024 * 1024
+export const workspaceBufferedDownloadLimit = 64 * 1024 * 1024
+export const workspaceUploadLimit = 256 * 1024 * 1024
 export const workspaceStreamDownloadLimit = 256 * 1024 * 1024
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)

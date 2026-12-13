@@ -11,7 +11,7 @@ import (
 const (
 	WorkspaceRangeBytes          = 128 << 10
 	WorkspaceDownloadLimit       = 16 << 20
-	WorkspaceTransferLimit       = 64 << 20
+	WorkspaceUploadLimit         = 256 << 20
 	WorkspaceStreamDownloadLimit = 256 << 20
 )
 

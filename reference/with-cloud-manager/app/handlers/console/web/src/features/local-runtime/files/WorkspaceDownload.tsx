@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
-import { readWorkspaceRange, workspaceTransferLimit, type WorkspaceSource } from './api'
+import { readWorkspaceRange, workspaceBufferedDownloadLimit, type WorkspaceSource } from './api'
 import { emptyDownloadCheckpoint, openDownloadCheckpoint, type DownloadCheckpointStore } from './workspace-download-checkpoint'
 import { transferWorkspaceDownload } from './workspace-download-transfer'
 
@@ -77,7 +77,7 @@ export function WorkspaceDownload({ target, site, path, close }: {
     signal.throwIfAborted()
     const state = checkpoint.current
     setProgress({ offset: state.offset, size: state.size ?? 0 })
-    await transferWorkspaceDownload(state, workspaceTransferLimit,
+    await transferWorkspaceDownload(state, workspaceBufferedDownloadLimit,
       (offset, revision, signal) => readWorkspaceRange(target, site, path, offset, revision, signal), async (part) => {
         if (cache.current) {
           const saved = await cache.current.append(part, part.body, state.expiresAt).catch(() => false)

@@ -10,14 +10,19 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	dbutil "github.com/birdordev/plumego/store/db"
 
 	cloudapp "with-cloud-manager/app"
 	"with-cloud-manager/app/delivery"
@@ -29,17 +34,28 @@ import (
 
 func TestAcceptanceWorkspaceUpload(t *testing.T) {
 	t.Parallel()
-	assertWorkspaceUpload(t, workspaceRangeFixture)
+	body := workspaceRangeFixture()
+	assertWorkspaceUpload(t, bytes.NewReader(body), int64(len(body)))
 }
 
 func TestAcceptanceLargeWorkspaceUpload(t *testing.T) {
 	t.Parallel()
-	assertWorkspaceUpload(t, func() []byte {
-		return bytes.Repeat([]byte{0, 33, 127, 200}, delivery.WorkspaceTransferLimit/4)
+	source, err := os.OpenFile(filepath.Join(t.TempDir(), "source.bin"), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := source.Close(); err != nil {
+			t.Error(err)
+		}
 	})
+	if _, err := source.WriteAt([]byte{7, 255, 13}, delivery.WorkspaceUploadLimit-3); err != nil {
+		t.Fatal(err)
+	}
+	assertWorkspaceUpload(t, source, delivery.WorkspaceUploadLimit)
 }
 
-func assertWorkspaceUpload(t *testing.T, payload func() []byte) {
+func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64) {
 	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
@@ -87,22 +103,36 @@ func assertWorkspaceUpload(t *testing.T, payload func() []byte) {
 		t.Fatal("upload capability unavailable")
 	}
 	s := sources.Items[0]
-	body := payload()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, io.NewSectionReader(source, 0, size)); err != nil {
+		t.Fatal(err)
+	}
 	m := localruntime.WorkspaceUploadManifest{ID: "93af282a-bfa4-4043-91ea-6844e876a6b2", Workspace: s.Name, Generation: s.Generation,
-		Path: "html/upload.bin", SHA256: fmt.Sprintf("%x", sha256.Sum256(body)),
-		KeySHA256: fmt.Sprintf("%x", sha256.Sum256(s.WritePublicKey)), Size: int64(len(body))}
+		Path: "html/upload.bin", SHA256: fmt.Sprintf("%x", sum.Sum(nil)),
+		KeySHA256: fmt.Sprintf("%x", sha256.Sum256(s.WritePublicKey)), Size: size}
+	partAt := func(offset int64) localruntime.WorkspaceUploadPart {
+		t.Helper()
+		data := make([]byte, min(delivery.WorkspaceRangeBytes, size-offset))
+		if _, err := source.ReadAt(data, offset); err != nil {
+			t.Fatal(err)
+		}
+		return sealedWorkspaceUploadPart(t, s, m, offset, data)
+	}
 	root := editWorkspace + "/uploads"
 	target := root + "/" + m.ID
 	path := filepath.Join(filepath.Dir(fixture.file), "upload.bin")
 	send("POST", root, "viewer", workspaceJSON(t, m), 403, nil)
 	oversize := m
-	oversize.Size = delivery.WorkspaceTransferLimit + 1
+	oversize.Size = delivery.WorkspaceUploadLimit + 1
 	send("POST", root, "admin", workspaceJSON(t, oversize), 400, nil)
+	if size == delivery.WorkspaceUploadLimit {
+		assertWorkspaceUploadReservation(t, db, app, tokens["admin"], s, m, send)
+	}
 	var checkpoint localruntime.WorkspaceUploadState
 	send("POST", root, "admin", workspaceJSON(t, m), 201, &checkpoint)
 	send("POST", target+"/submit", "admin", "", 409, nil)
-	one := sealedWorkspaceUploadPart(t, s, m, 0, body[:delivery.WorkspaceRangeBytes])
-	two := sealedWorkspaceUploadPart(t, s, m, delivery.WorkspaceRangeBytes, body[delivery.WorkspaceRangeBytes:min(len(body), 2*delivery.WorkspaceRangeBytes)])
+	one := partAt(0)
+	two := partAt(delivery.WorkspaceRangeBytes)
 	send("PUT", target, "admin", workspaceJSON(t, two), 409, nil)
 	send("PUT", target, "admin", workspaceJSON(t, one), 200, &checkpoint)
 	send("PUT", target, "admin", workspaceJSON(t, one), 200, nil)
@@ -111,9 +141,8 @@ func assertWorkspaceUpload(t *testing.T, payload func() []byte) {
 		t.Fatalf("lost part response did not reconcile: %+v", checkpoint)
 	}
 	send("PUT", target, "admin", workspaceJSON(t, two), 200, &checkpoint)
-	for offset := 2 * delivery.WorkspaceRangeBytes; offset < len(body); offset += delivery.WorkspaceRangeBytes {
-		part := sealedWorkspaceUploadPart(t, s, m, int64(offset), body[offset:min(len(body), offset+delivery.WorkspaceRangeBytes)])
-		send("PUT", target, "admin", workspaceJSON(t, part), 200, &checkpoint)
+	for offset := int64(2 * delivery.WorkspaceRangeBytes); offset < size; offset += delivery.WorkspaceRangeBytes {
+		send("PUT", target, "admin", workspaceJSON(t, partAt(offset)), 200, &checkpoint)
 	}
 	if checkpoint.NextOffset != m.Size {
 		t.Fatal("upload checkpoint is incomplete")
@@ -129,8 +158,8 @@ func assertWorkspaceUpload(t *testing.T, payload func() []byte) {
 	send("PUT", opPath+"/review", "admin", review, 403, nil)
 	send("PUT", opPath+"/review", "reviewer", review, 200, nil)
 	receiptWait := 30 * time.Second
-	if len(body) > delivery.WorkspaceDownloadLimit {
-		receiptWait = 100 * time.Second
+	if size > delivery.WorkspaceDownloadLimit {
+		receiptWait = 4 * time.Minute
 	}
 	for until := time.Now().Add(receiptWait); time.Now().Before(until); {
 		send("GET", opPath, "admin", "", 200, &op)
@@ -146,12 +175,85 @@ func assertWorkspaceUpload(t *testing.T, payload func() []byte) {
 		t.Fatalf("missing upload lease bounds: %+v", op)
 	}
 	extra := op.RunUntil.Sub(*op.ClaimUntil)
-	if len(body) <= delivery.WorkspaceDownloadLimit && extra > time.Second ||
-		len(body) > delivery.WorkspaceDownloadLimit && (extra < 10*time.Minute || extra > 13*time.Minute) {
-		t.Fatalf("unexpected upload lease bounds for size %d: %s", len(body), extra)
+	if size <= delivery.WorkspaceDownloadLimit && extra > time.Second ||
+		size > delivery.WorkspaceDownloadLimit && (extra < 10*time.Minute || extra > 13*time.Minute) {
+		t.Fatalf("unexpected upload lease bounds for size %d: %s", size, extra)
 	}
-	if actual, err := os.ReadFile(path); err != nil || !bytes.Equal(actual, body) {
-		t.Fatalf("site content differs from approved binary input: %v", err)
+	actual, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum.Reset()
+	written, copyErr := io.Copy(sum, actual)
+	if err := errors.Join(copyErr, actual.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if written != size || fmt.Sprintf("%x", sum.Sum(nil)) != m.SHA256 {
+		t.Fatal("site content differs from approved binary input")
+	}
+}
+
+func assertWorkspaceUploadReservation(t *testing.T, db *sql.DB, app http.Handler, token string,
+	s localruntime.WorkspaceSource, base localruntime.WorkspaceUploadManifest,
+	send func(string, string, string, string, int, any),
+) {
+	t.Helper()
+	root := editWorkspace + "/uploads"
+	requests := []localruntime.WorkspaceUploadManifest{base, base}
+	requests[0].ID = "93af282a-bfa4-4043-91ea-6844e876a6b3"
+	requests[1].ID = "93af282a-bfa4-4043-91ea-6844e876a6b4"
+	type result struct {
+		manifest localruntime.WorkspaceUploadManifest
+		status   int
+	}
+	start := make(chan struct{})
+	results := make(chan result, len(requests))
+	for _, manifest := range requests {
+		req := httptest.NewRequest(http.MethodPost, root, strings.NewReader(workspaceJSON(t, manifest)))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		go func() {
+			<-start
+			res := httptest.NewRecorder()
+			app.ServeHTTP(res, req)
+			results <- result{manifest, res.Code}
+		}()
+	}
+	close(start)
+	var admitted localruntime.WorkspaceUploadManifest
+	var rejected int
+	for range requests {
+		switch result := <-results; result.status {
+		case http.StatusCreated:
+			admitted = result.manifest
+		case http.StatusConflict:
+			rejected++
+		default:
+			t.Fatalf("quota admission returned %d", result.status)
+		}
+	}
+	if admitted.ID == "" || rejected != 1 {
+		t.Fatal("concurrent reservations exceeded the project byte quota")
+	}
+	part := sealedWorkspaceUploadPart(t, s, admitted, 0, make([]byte, delivery.WorkspaceRangeBytes))
+	send("PUT", root+"/"+admitted.ID, "admin", workspaceJSON(t, part), 200, nil)
+	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_local_workspace_uploads SET expires_at=statement_timestamp()-interval '1 second'
+		WHERE (tenant_id,project_id,connector_id,upload_id)=('tenant','project','site',$1)`, admitted.ID); err != nil {
+		t.Fatal(err)
+	}
+	send("POST", root, "admin", workspaceJSON(t, base), 409, nil)
+	if err := dbutil.WithTransaction(t.Context(), db, nil, func(tx *sql.Tx) error {
+		return localruntime.PruneWorkspaceUploads(t.Context(), tx, "tenant", "project")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var retained bool
+	if err := db.QueryRowContext(t.Context(), `SELECT EXISTS(SELECT FROM cmp_local_workspace_upload_parts WHERE upload_id=$1)`, admitted.ID).
+		Scan(&retained); err != nil {
+		t.Fatal(err)
+	}
+	if retained {
+		t.Fatal("expired upload ciphertext remained after pruning")
 	}
 }
 

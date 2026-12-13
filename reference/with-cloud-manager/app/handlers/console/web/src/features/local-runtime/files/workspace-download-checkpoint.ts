@@ -1,5 +1,5 @@
 import { sessionSnapshot } from '@/features/session/store'
-import { workspaceTransferLimit, workspaceStreamDownloadLimit, workspaceRangeSize, type WorkspaceSource } from './api'
+import { workspaceBufferedDownloadLimit, workspaceStreamDownloadLimit, workspaceRangeSize, type WorkspaceSource } from './api'
 import { decodeBase64, workspaceSHA256 } from './workspace-crypto'
 import { encodeTransfer as encode, pruneTransferStorage, storageDone, storageResult, transferIdentity } from './workspace-transfer-storage'
 
@@ -107,7 +107,7 @@ async function migrateLegacy(db: IDBDatabase, identity: Identity, legacy: Identi
   const existing = await storageResult(db.transaction(storeName).objectStore(storeName).getKey(partsRange(identity.id)))
   if (existing) return
   const parts: Uint8Array<ArrayBuffer>[] = []
-  const state = await readParts(db, legacy, workspaceTransferLimit, signal, (bytes) => { parts.push(bytes) })
+  const state = await readParts(db, legacy, workspaceBufferedDownloadLimit, signal, (bytes) => { parts.push(bytes) })
   if (!state || state.size === undefined || state.revision === undefined) return
   const { size, revision, expiresAt } = state
   const rows = await Promise.all(parts.map((bytes, index) =>
@@ -147,7 +147,7 @@ export async function openDownloadCheckpoint(target: string, site: Pick<Workspac
 
   async function load(repair = false) {
     const parts: Uint8Array<ArrayBuffer>[] = []
-    const state = await readParts(db, identity, workspaceTransferLimit, undefined, (bytes) => { parts.push(bytes) })
+    const state = await readParts(db, identity, workspaceBufferedDownloadLimit, undefined, (bytes) => { parts.push(bytes) })
     if (state) return { ...state, parts }
     if (repair) await clear()
     return emptyDownloadCheckpoint()

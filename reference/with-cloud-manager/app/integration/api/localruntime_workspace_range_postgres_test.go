@@ -18,7 +18,7 @@ func workspaceRangeFixture() []byte {
 	return append(bytes.Repeat([]byte{0, 33, 127, 200}, delivery.WorkspaceRangeBytes/4), 7, 255, 13)
 }
 
-const workspaceStreamFixtureSize = delivery.WorkspaceTransferLimit + delivery.WorkspaceRangeBytes + 3
+const workspaceStreamFixtureSize = 64<<20 + delivery.WorkspaceRangeBytes + 3
 
 func writeLargeWorkspaceRangeFixture(destination string) error {
 	file, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)

@@ -3,7 +3,7 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
-import { listWorkspacePage, readWorkspaceText, workspaceStreamDownloadLimit, workspaceTransferLimit, type WorkspaceListing, type WorkspaceSource } from './api'
+import { listWorkspacePage, readWorkspaceText, workspaceStreamDownloadLimit, workspaceBufferedDownloadLimit, type WorkspaceListing, type WorkspaceSource } from './api'
 import { WorkspaceBreadcrumbs, WorkspaceListingControls } from './WorkspaceDirectoryControls'
 import { WorkspaceTextEditor } from './WorkspaceTextEditor'
 import { WorkspaceDownload } from './WorkspaceDownload'
@@ -48,7 +48,7 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
     <DirectoryPage key={JSON.stringify([path, after, refresh, listing])} target={target} site={site} path={path} after={after} listing={listing}
       open={open} preview={setFile} download={download ? undefined : setDownload} next={(cursor) => page([...cursors, cursor])}
       previous={cursors.length > 1 ? () => page(cursors.slice(0, -1)) : undefined} />
-    {download && (download.size > workspaceTransferLimit ?
+    {download && (download.size > workspaceBufferedDownloadLimit ?
       <WorkspaceStreamDownload key={'stream:' + download.path} target={target} site={site}
         path={download.path} size={download.size} close={() => setDownload(undefined)} /> :
       <WorkspaceDownload key={'download:' + download.path} target={target} site={site}

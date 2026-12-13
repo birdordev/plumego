@@ -4,7 +4,7 @@ import { request } from '@/features/session/client'
 import { readGatewayRetirement } from './gateway-retirement'
 import { gatewayACMEEvidence, readGatewayACMEManifest, readGatewayCertificateManifest } from './gateway-certificate'
 import { readNativeLNMPApproval } from './native-lnmp'
-import { workspaceTransferLimit } from '../files/api'
+import { workspaceUploadLimit } from '../files/api'
 import { pvcRecoveryEvidence, readPVCRecoveryPlan } from './pvcRecovery'
 import { pitrEvidence, readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { keeperEvidence, readKeeperPlan } from './keeper'
@@ -161,7 +161,7 @@ export const localPlan = z.strictObject({
   if (kind === 'workspace-copy' || kind === 'workspace-move') return !!resource && !!generation && !!source && source !== resource &&
     !baseline_sha256 && !origin && size === undefined
   if (source !== undefined) return false
-  if (kind === 'workspace-blob-upload') return !!resource && !!generation && !baseline_sha256 && !origin && (size ?? 0) <= workspaceTransferLimit
+  if (kind === 'workspace-blob-upload') return !!resource && !!generation && !baseline_sha256 && !origin && (size ?? 0) <= workspaceUploadLimit
   if (size !== undefined) return false
   if (kind === 'workspace-text-edit') return !!resource && !!generation && !!baseline_sha256 && !origin
   if (kind === 'workspace-recycle') return !!resource && !!generation && !!origin && !baseline_sha256
