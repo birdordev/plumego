@@ -18,13 +18,14 @@ import { CertificatePanel } from './certificates/CertificatePanel'
 import { PVCRecoveryPanel } from './pvc-recovery/PVCRecoveryPanel'
 import { PITRPanel } from './pitr/PITRPanel'
 import { ClickHouseRecoveryPanel } from './clickhouse-recovery/ClickHouseRecoveryPanel'
+import { CacheAOFRecoveryPanel } from './cache-aof-recovery/CacheAOFRecoveryPanel'
 
 export function DeliveryPanel({ connector, observedAt }: { connector: string; observedAt?: string }) {
   const target = connector + '/operations'
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [preflight, showPreflight] = useState<'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery' | 'pitr' | 'clickhouse'>()
+  const [preflight, showPreflight] = useState<'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
   function saved(updated: LocalOperation) {
     showPreflight(undefined)
@@ -58,6 +59,8 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
         onClick={() => showPreflight((open) => open === 'pitr' ? undefined : 'pitr')}>{translate('delivery.pitr_console')}</button>
       <button type="button" aria-expanded={preflight === 'clickhouse'}
         onClick={() => showPreflight((open) => open === 'clickhouse' ? undefined : 'clickhouse')}>{translate('delivery.clickhouse_console')}</button>
+      <button type="button" aria-expanded={preflight === 'cache-aof'}
+        onClick={() => showPreflight((open) => open === 'cache-aof' ? undefined : 'cache-aof')}>{translate('delivery.cache_aof_restore')}</button>
     </div> : null}
     {preflight === 'podman' ? <PodmanPanel connector={connector} saved={saved} /> : null}
     {preflight === 'native-lnmp' ? <NativeLNMPPanel connector={connector} saved={saved} /> : null}
@@ -67,6 +70,7 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
     {preflight === 'pvc-recovery' ? <PVCRecoveryPanel connector={connector} saved={saved} /> : null}
     {preflight === 'pitr' ? <PITRPanel connector={connector} saved={saved} /> : null}
     {preflight === 'clickhouse' ? <ClickHouseRecoveryPanel connector={connector} saved={saved} /> : null}
+    {preflight === 'cache-aof' ? <CacheAOFRecoveryPanel connector={connector} saved={saved} /> : null}
     {canExecute() ? <details><summary>{translate('delivery.submit')}</summary><SubmitPlan target={target} saved={saved} /></details> : null}
     <div className="row-actions">
       <button type="button" onClick={() => { select(undefined); setRevision((value) => value + 1) }}>{translate('ui.refresh_list')}</button>

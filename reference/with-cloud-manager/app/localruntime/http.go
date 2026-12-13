@@ -51,6 +51,7 @@ func Register(app *core.App, store Store) error {
 		pvcRecoveryPreflightHTTP().register(app, store),
 		pitrPreflightHTTP().register(app, store),
 		clickHousePreflightHTTP().register(app, store),
+		cacheAOFPreflightHTTP().register(app, store),
 		registerWorkspaceReads(app, store),
 		registerWorkspaceEdits(app, store),
 		registerWorkspaceRecycle(app, store),
@@ -179,6 +180,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	pvcRecoveryPreflightHTTP().hints(hints, operation)
 	pitrPreflightHTTP().hints(hints, operation)
 	clickHousePreflightHTTP().hints(hints, operation)
+	cacheAOFPreflightHTTP().hints(hints, operation)
 	workspaceReadHints(hints, operation)
 	workspaceEditHints(hints, operation)
 	workspaceRecycleHints(hints, operation)

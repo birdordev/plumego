@@ -30,6 +30,7 @@ type CacheAOFApprovalProfile struct {
 	MaxRPOMS        *int64                      `json:"max_rpo_ms"`
 	MaxRTOMS        int64                       `json:"max_rto_ms"`
 	Checks          map[string]CacheAOFReadBack `json:"checks"`
+	ConsoleRecovery bool                        `json:"console_recovery,omitempty"`
 }
 
 type CacheAOFReadBack struct {
@@ -51,18 +52,19 @@ type CacheAOFShardSummary struct {
 }
 
 type CacheAOFApproval struct {
-	Name           string                 `json:"name"`
-	RecoveryPoint  string                 `json:"recovery_point"`
-	Engine         string                 `json:"engine"`
-	Network        string                 `json:"network,omitempty"`
-	BindingSHA256  string                 `json:"binding_sha256"`
-	ManifestSHA256 string                 `json:"manifest_sha256"`
-	WindowStart    time.Time              `json:"window_start"`
-	WindowEnd      time.Time              `json:"window_end"`
-	FailureAt      time.Time              `json:"failure_at"`
-	MaxRPOMS       int64                  `json:"max_rpo_ms"`
-	MaxRTOMS       int64                  `json:"max_rto_ms"`
-	Shards         []CacheAOFShardSummary `json:"shards"`
+	Name              string                 `json:"name"`
+	RecoveryPoint     string                 `json:"recovery_point"`
+	Engine            string                 `json:"engine"`
+	Network           string                 `json:"network,omitempty"`
+	BindingSHA256     string                 `json:"binding_sha256"`
+	ManifestSHA256    string                 `json:"manifest_sha256"`
+	WindowStart       time.Time              `json:"window_start"`
+	WindowEnd         time.Time              `json:"window_end"`
+	FailureAt         time.Time              `json:"failure_at"`
+	MaxRPOMS          int64                  `json:"max_rpo_ms"`
+	MaxRTOMS          int64                  `json:"max_rto_ms"`
+	Shards            []CacheAOFShardSummary `json:"shards"`
+	CatalogGeneration string                 `json:"catalog_generation,omitempty"`
 }
 
 func (p CacheAOFApproval) Valid() bool {
@@ -70,7 +72,8 @@ func (p CacheAOFApproval) Valid() bool {
 		(p.Engine != "redis" && p.Engine != "valkey") || !hexDigestPattern.MatchString(p.BindingSHA256) ||
 		!hexDigestPattern.MatchString(p.ManifestSHA256) || p.WindowStart.IsZero() || !p.WindowEnd.After(p.WindowStart) ||
 		p.WindowEnd.Sub(p.WindowStart) > 24*time.Hour || p.FailureAt.Before(p.WindowEnd) || p.MaxRPOMS < 0 || p.MaxRTOMS <= 0 ||
-		len(p.Shards) == 0 || len(p.Shards) > 32 || p.Network != "" && !shortDigest(p.Network) {
+		len(p.Shards) == 0 || len(p.Shards) > 32 || p.Network != "" && !shortDigest(p.Network) ||
+		p.CatalogGeneration != "" && p.CatalogGeneration != cacheAOFGeneration(p.BindingSHA256) {
 		return false
 	}
 	if p.Network == "" {
@@ -165,12 +168,17 @@ func cacheKeySlot(key string) int {
 }
 
 func (p CacheAOFApprovalProfile) approval() (CacheAOFApproval, error) {
+	enrolled := p.ConsoleRecovery
+	p.ConsoleRecovery = false
 	private, err := json.Marshal(p)
 	if err != nil {
 		return CacheAOFApproval{}, err
 	}
 	plan := CacheAOFApproval{Name: p.Name, RecoveryPoint: p.RecoveryPoint, Engine: p.Engine, BindingSHA256: sum(private),
 		WindowStart: p.WindowStart, WindowEnd: p.WindowEnd, FailureAt: p.FailureAt, MaxRPOMS: *p.MaxRPOMS, MaxRTOMS: p.MaxRTOMS}
+	if enrolled {
+		plan.CatalogGeneration = cacheAOFGeneration(plan.BindingSHA256)
+	}
 	if p.NetworkID != "" {
 		plan.Network = p.NetworkID[:12]
 	}

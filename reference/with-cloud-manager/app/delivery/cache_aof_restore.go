@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -69,15 +70,9 @@ func (p CacheAOFRestoreProfile) stage(ctx context.Context, destination string) (
 		return CacheAOFReceipt{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
-	receipt := CacheAOFReceipt{RecoveryPoint: p.RecoveryPoint, Engine: p.Engine, Image: p.Image}
-	for _, shard := range p.Shards {
-		bytes, err := shard.stage(ctx, stage, p.MaxBytes-receipt.Bytes)
-		if err != nil {
-			return CacheAOFReceipt{}, fmt.Errorf("cache AOF shard %s: %w", shard.Name, errors.Join(errCacheAOFRestore, err))
-		}
-		receipt.Shards = append(receipt.Shards, cacheAOFShardResult{Name: shard.Name, ManifestSHA256: shard.ManifestSHA256,
-			Files: shard.Files, Slots: shard.Slots, Bytes: bytes})
-		receipt.Bytes += bytes
+	receipt, err := p.readArtifacts(ctx, stage)
+	if err != nil {
+		return CacheAOFReceipt{}, err
 	}
 	body, err := json.Marshal(receipt)
 	if err != nil {
@@ -93,6 +88,23 @@ func (p CacheAOFRestoreProfile) stage(ctx context.Context, destination string) (
 		return CacheAOFReceipt{}, err
 	}
 	return receipt, nil
+}
+
+func (p CacheAOFRestoreProfile) readArtifacts(ctx context.Context, stage string) (CacheAOFReceipt, error) {
+	receipt := CacheAOFReceipt{RecoveryPoint: p.RecoveryPoint, Engine: p.Engine, Image: p.Image}
+	for _, shard := range p.Shards {
+		if err := ctx.Err(); err != nil {
+			return CacheAOFReceipt{}, err
+		}
+		size, err := shard.readArtifacts(ctx, stage, p.MaxBytes-receipt.Bytes)
+		if err != nil {
+			return CacheAOFReceipt{}, fmt.Errorf("cache AOF shard %s: %w", shard.Name, errors.Join(errCacheAOFRestore, err))
+		}
+		receipt.Shards = append(receipt.Shards, cacheAOFShardResult{Name: shard.Name, ManifestSHA256: shard.ManifestSHA256,
+			Files: shard.Files, Slots: shard.Slots, Bytes: size})
+		receipt.Bytes += size
+	}
+	return receipt, ctx.Err()
 }
 
 func (p CacheAOFRestoreProfile) valid(destination string) bool {
@@ -139,7 +151,7 @@ func cacheAOFCoversSlots(shards []CacheAOFShard) bool {
 	return left == 0
 }
 
-func (shard CacheAOFShard) stage(ctx context.Context, stage string, budget int64) (_ int64, retErr error) {
+func (shard CacheAOFShard) readArtifacts(ctx context.Context, stage string, budget int64) (_ int64, retErr error) {
 	source, err := os.OpenRoot(shard.Directory)
 	if err != nil {
 		return 0, err
@@ -156,23 +168,28 @@ func (shard CacheAOFShard) stage(ctx context.Context, stage string, budget int64
 	if err != nil {
 		return 0, err
 	}
-	root := filepath.Join(stage, shard.Name)
-	target := filepath.Join(root, "appendonlydir")
-	if err := os.MkdirAll(target, 0700); err != nil {
-		return 0, err
+	var target string
+	if stage != "" {
+		target = filepath.Join(stage, shard.Name, "appendonlydir")
+		if err := os.MkdirAll(target, 0700); err != nil {
+			return 0, err
+		}
 	}
 	total := int64(len(manifest))
 	for _, name := range files {
-		size, err := stageCacheAOFPart(ctx, source, target, name, shard.Files[name], budget-total)
+		size, err := readCacheAOFPart(ctx, source, target, name, shard.Files[name], budget-total)
 		if err != nil {
 			return 0, err
 		}
 		total += size
 	}
+	if target == "" {
+		return total, nil
+	}
 	if err := writeBundleFile(filepath.Join(target, cacheAOFManifest), manifest); err != nil {
 		return 0, err
 	}
-	return total, errors.Join(syncDeliveryDirectory(target), syncDeliveryDirectory(root))
+	return total, errors.Join(syncDeliveryDirectory(target), syncDeliveryDirectory(filepath.Dir(target)))
 }
 
 func cacheAOFChain(raw []byte, pins map[string]string) ([]string, error) {
@@ -215,7 +232,7 @@ func cacheAOFChain(raw []byte, pins map[string]string) ([]string, error) {
 	return files, nil
 }
 
-func stageCacheAOFPart(ctx context.Context, source *os.Root, target, name, digest string, budget int64) (_ int64, retErr error) {
+func readCacheAOFPart(ctx context.Context, source *os.Root, target, name, digest string, budget int64) (_ int64, retErr error) {
 	info, err := source.Lstat(name)
 	if err != nil {
 		return 0, err
@@ -234,6 +251,9 @@ func stageCacheAOFPart(ctx context.Context, source *os.Root, target, name, diges
 	}
 	if !os.SameFile(info, actual) || actual.Size() != info.Size() {
 		return 0, errCacheAOFRestore
+	}
+	if target == "" {
+		return info.Size(), streamWorkspaceCopy(ctx, io.Discard, in, info, digest)
 	}
 	out, err := os.OpenFile(filepath.Join(target, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {

@@ -69,12 +69,25 @@ func ExecuteCacheAOFRestore(ctx context.Context, file, operation, fingerprint st
 	if err != nil {
 		return empty, false, restorePhase("plan", err)
 	}
+	if !execute {
+		// Enrollment gates writes. Reconciliation still checks the full approved profile and target.
+		actual.CatalogGeneration = approved.CatalogGeneration
+	}
 	raw, err := json.Marshal(actual)
 	if err != nil {
 		return empty, false, restorePhase("plan", err)
 	}
 	if sum(raw) != fingerprint || actual.BindingSHA256 != approved.BindingSHA256 || !slices.Equal(actual.Shards, approved.Shards) {
 		return empty, false, restorePhase("plan", errCacheAOFRestore)
+	}
+	if execute && actual.CatalogGeneration != "" {
+		gate := authorize
+		authorize = func(ctx context.Context) error {
+			if err := gate(ctx); err != nil {
+				return err
+			}
+			return checkCacheAOFEnrollment(file, actual.ConsoleTarget())
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Hour)
 	defer cancel()

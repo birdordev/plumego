@@ -149,6 +149,11 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 			return Operation{}, err
 		}
 	}
+	if target, bound := op.Plan.cacheAOFCatalogTarget(); bound {
+		if err := checkCacheAOFCatalog(ctx, tx, scope, id, target); err != nil {
+			return Operation{}, err
+		}
+	}
 	if target, bound := op.Plan.pitrCatalogTarget(); bound {
 		if err := checkPITRCatalog(ctx, tx, scope, id, target); err != nil {
 			return Operation{}, err

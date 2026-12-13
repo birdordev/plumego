@@ -415,6 +415,17 @@ site-delivery cache-aof-restore-plan -cache-aof "$approval_profile" -id restore-
 
 本地验收可分别用 `PLUMEGO_REDIS_AOF_RESTORE`、`PLUMEGO_VALKEY_AOF_RESTORE` 和 `PLUMEGO_STANDALONE_AOF_RESTORE` 运行 `TestLiveCacheAOFRestore`。这些用例仅面向可丢弃的测试环境，测试会短暂改写一个后置分片的 AOF。`TestAcceptanceLocalCacheAOFRecovery` 配合 `CLOUD_MANAGER_TEST_DATABASE_URL`、`PLUMEGO_API_AOF_RESTORE` 可运行从审批 API 到真实连接器的集群验收。
 
+#### 从控制台发起 Redis 或 Valkey AOF 恢复
+
+在连接器已登记的审批 profile 中加入 `"console_recovery": true`。同一连接器中，登记给浏览器的恢复目标名称须唯一。升级中心服务并应用迁移后，运行启用了操作 Worker 和持久日志的连接器。
+
+1. 项目管理员打开「应用交付」中的 Redis／Valkey AOF 恢复，选择引擎、恢复点和目标。目录展示分片数，制品路径、套接字和业务样本保存在站点配置中。
+2. 连接器验证 Docker 引擎、镜像摘要、目标隔离，以及所有分片的清单、活动基础文件和增量文件。长预检会续租，按 profile 的 `max_bytes` 流式计算摘要。制品、目标或登记条件不满足时，可在修正后重新预检。
+3. 使用预检结果提交，另一位项目管理员核对恢复点、制品摘要、分片和目标后审批。登记代次随计划固定，停用登记或修改配置会使已有计划失效。登记到网页的计划须从预检结果提交。
+4. 连接器恢复到隔离实例，读回样本和槽位后记录实测 RPO／RTO。若中心未收到回执，连接器可只读核对已启动的实例并补回原回执。停用网页登记后，已执行的恢复仍可对账，连接器须保留审批所绑定的恢复配置。客户端切换由单独的业务审批控制。
+
+实际验收可对可丢弃的目标手工准备独立 profile，将 `PLUMEGO_REDIS_AOF_CONSOLE`、`PLUMEGO_VALKEY_AOF_CONSOLE` 或 `PLUMEGO_STANDALONE_AOF_CONSOLE` 指向对应配置，配合 `CLOUD_MANAGER_TEST_DATABASE_URL` 运行 `TestLiveCacheAOFConsoleWorkflow`。测试会短暂修改最后一个分片的增量制品，检查损坏拦截、独立审批、槽位和数据读回，以及丢失回执后的对账。
+
 ## ClickHouse 原生全量快照
 
 `clickhouse-backup` 对单台 ClickHouse 的业务数据库或指定表调用原生 `BACKUP`。私有 profile 包含 `name`、`database`、可选 `table`、`engine_id`、`engine_socket`、`docker_binary`、`container_id`、固定镜像 `image`、`backup_path`、`repository` 和 `backup_id`。`backup_path` 是容器内 ClickHouse 允许写入的专用备份目录，留足本地暂存空间。可选 `client_config` 指向容器中已挂载的私有客户端配置。多表业务应在备份窗口暂停跨表写入，以取得一致的应用恢复点。

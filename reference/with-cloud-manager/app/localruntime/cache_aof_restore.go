@@ -17,6 +17,10 @@ func PlanCacheAOFRestore(ctx context.Context, profile string) (OperationPlan, er
 	if err != nil {
 		return OperationPlan{}, err
 	}
+	return cacheAOFOperationPlan(plan)
+}
+
+func cacheAOFOperationPlan(plan delivery.CacheAOFApproval) (OperationPlan, error) {
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		return OperationPlan{}, err

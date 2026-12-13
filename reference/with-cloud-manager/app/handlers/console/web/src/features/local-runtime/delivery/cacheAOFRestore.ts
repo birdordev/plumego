@@ -11,6 +11,7 @@ const approval = z.strictObject({
   name: label.max(32), recovery_point: label, engine: z.enum(['redis', 'valkey']), network: prefix.optional(),
   binding_sha256: digest, manifest_sha256: digest, window_start: time, window_end: time, failure_at: time,
   max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(), shards: z.array(shard).min(1).max(32),
+  catalog_generation: digest.optional(),
 }).refine(({ network, shards }) => network ? shards.length >= 3 && shards.every((item) => item.slots > 0) &&
   new Set(shards.map((item) => item.name)).size === shards.length && shards.reduce((total, item) => total + item.slots, 0) === 16384 :
   shards.length === 1 && shards[0]?.slots === 0)

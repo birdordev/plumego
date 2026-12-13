@@ -115,6 +115,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 	if a.journal != nil && len(a.config.ClickHouseRestores)+len(a.config.KeeperApprovals) > 0 {
 		monitor("ClickHouse recovery preflight reported an error", 3*time.Second, false, a.pollClickHousePreflight)
 	}
+	if a.journal != nil && len(a.config.CacheAOFRestores) > 0 {
+		monitor("cache AOF recovery preflight reported an error", 3*time.Second, false, a.pollCacheAOFPreflight)
+	}
 	if a.journal != nil && len(a.config.PostgresPITR)+len(a.config.MySQLPITR) > 0 {
 		monitor("database point-in-time recovery preflight reported an error", 3*time.Second, false, a.pollPITRPreflight)
 	}

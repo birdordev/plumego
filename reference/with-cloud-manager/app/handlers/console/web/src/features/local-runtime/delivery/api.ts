@@ -198,6 +198,7 @@ export function parsePlan(raw: string): LocalPlan | undefined {
       const certificate = plan.action === 'automate' ? readGatewayACMEManifest(plan.manifest) : readGatewayCertificateManifest(plan.manifest)
       if (certificate?.catalog_generation) return undefined
     }
+    if (plan.kind === 'site-cache-aof-restore' && readCacheAOFRestorePlan(plan.manifest)?.catalog_generation) return undefined
     return ['workspace-text-edit', 'workspace-recycle', 'workspace-blob-upload', 'workspace-copy', 'workspace-move', 'workspace-archive'].includes(plan.kind) ? undefined : result.data
   } catch {
     return undefined

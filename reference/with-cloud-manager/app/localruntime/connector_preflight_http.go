@@ -97,6 +97,13 @@ func clickHousePreflightHTTP() connectorPreflightHTTP[clickHouseTargets, clickHo
 	}
 }
 
+func cacheAOFPreflightHTTP() connectorPreflightHTTP[cacheAOFTargets, cacheAOFPreflightInput] {
+	return connectorPreflightHTTP[cacheAOFTargets, cacheAOFPreflightInput]{
+		preflights: cacheAOFPreflights(), segment: cacheAOFSegment, operationName: "CacheAOFRecovery", description: "cache AOF recovery",
+		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 32 << 10, receiptLimit: localOperationPlanLimit,
+	}
+}
+
 func (h connectorPreflightHTTP[C, I]) list(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
 	if r.URL.RawQuery != "" || r.ContentLength != 0 {
 		return nil, ErrInvalid
