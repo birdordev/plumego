@@ -50,7 +50,10 @@ func ExecuteSiteRecoveryDrill(ctx context.Context, profile, operation string, ap
 	}
 	drill, err := loadSiteRecoveryDrill(ctx, profile, false)
 	if err != nil || drill.plan() != approved {
-		return SiteRecoveryDrillReport{}, false, errRecoveryDrill
+		return SiteRecoveryDrillReport{}, false, restorePhase("plan", errors.Join(errRecoveryDrill, err))
+	}
+	if drill.profile.NativeMySQL != nil {
+		return drill.runNative(ctx, operation, execute, authorize)
 	}
 	if _, err := os.Lstat(drill.profile.Destination); !errors.Is(err, os.ErrNotExist) {
 		report, err := drill.review(ctx, operation)
@@ -68,25 +71,28 @@ func VerifySiteRecoveryDrill(ctx context.Context, profile, operation, fingerprin
 	}
 	drill, err := loadSiteRecoveryDrill(ctx, profile, false)
 	if err != nil || drill.approval.SHA256 != fingerprint {
-		return SiteRecoveryDrillReport{}, errRecoveryDrill
+		return SiteRecoveryDrillReport{}, errors.Join(errRecoveryDrill, err)
+	}
+	if drill.profile.NativeMySQL != nil {
+		return drill.reviewNative(ctx, operation)
 	}
 	return drill.review(ctx, operation)
 }
 
-func (d siteRecoveryDrill) restore(ctx context.Context, operation string, authorize func(context.Context) error) (SiteRecoveryDrillReport, bool, error) {
+func (d siteRecoveryDrill) restore(ctx context.Context, operation string, authorize func(context.Context) error) (_ SiteRecoveryDrillReport, _ bool, retErr error) {
 	p := d.profile
 	stage, err := os.MkdirTemp(filepath.Dir(p.Destination), ".site-recovery-")
 	if err != nil {
 		return SiteRecoveryDrillReport{}, false, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
 	website := filepath.Join(stage, "website")
 	if err := restoreFileSnapshot(ctx, p.Repository, d.point.Files.Manifest.ID, website, validSitePath,
 		func(meta SnapshotManifest) bool { return meta == d.point.Files.Manifest }, nil); err != nil {
 		return SiteRecoveryDrillReport{}, false, err
 	}
-	if d.fileReadback(ctx, website) == "" {
-		return SiteRecoveryDrillReport{}, false, errRecoveryDrill
+	if _, err := d.fileReadback(ctx, website); err != nil {
+		return SiteRecoveryDrillReport{}, false, err
 	}
 	guard := func(call context.Context) error {
 		if !d.targetCurrent(call) {
@@ -143,11 +149,13 @@ func (d siteRecoveryDrill) review(ctx context.Context, operation string) (SiteRe
 		return receipt, errRecoveryDrill
 	}
 	confirmed, err := d.report(operation, receipt.ReadBackAt.UTC())
-	if err != nil || confirmed != receipt ||
-		!canonicalPrivateRecoveryDir(filepath.Join(p.Destination, "website")) ||
-		d.fileReadback(ctx, filepath.Join(p.Destination, "website")) == "" ||
+	website := filepath.Join(p.Destination, "website")
+	if err != nil || confirmed != receipt || !canonicalPrivateRecoveryDir(website) ||
 		!d.databaseRestored(ctx) || d.databaseReadback(ctx) == "" || !d.targetCurrent(ctx) {
 		return SiteRecoveryDrillReport{}, errRecoveryDrill
+	}
+	if _, err := d.fileReadback(ctx, website); err != nil {
+		return SiteRecoveryDrillReport{}, err
 	}
 	return receipt, nil
 }

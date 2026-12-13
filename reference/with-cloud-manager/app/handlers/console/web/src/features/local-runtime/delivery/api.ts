@@ -20,6 +20,7 @@ const archiveFiles = z.array(z.strictObject({ path: z.string().min(1).max(512), 
 const recoverySummary = z.strictObject({
   point_id: label, point_sha256: hash, failure_at: time,
   max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(),
+  mode: z.literal('native-lnmp').optional(),
 })
 const recoveryEvidence = z.object({
   format_version: z.literal(1), operation_id: label, plan_sha256: hash, point_id: label, point_sha256: hash,

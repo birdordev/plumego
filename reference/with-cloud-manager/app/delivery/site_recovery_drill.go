@@ -11,19 +11,27 @@ import (
 )
 
 type SiteRecoveryDrillProfile struct {
-	Name            string       `json:"name"`
-	Version         string       `json:"version"`
-	Repository      string       `json:"repository"`
-	PointID         string       `json:"point_id"`
-	PointSHA256     string       `json:"point_sha256"`
-	DatabaseProfile string       `json:"database_profile"`
-	Destination     string       `json:"destination"`
-	FailureAt       time.Time    `json:"failure_at"`
-	MaxRPOMillis    *int64       `json:"max_rpo_ms"`
-	MaxRTOMillis    int64        `json:"max_rto_ms"`
-	FileSample      string       `json:"file_sample"`
-	FileSHA256      string       `json:"file_sha256"`
-	DatabaseSample  SiteRowProbe `json:"database_sample"`
+	Name            string               `json:"name"`
+	Version         string               `json:"version"`
+	Repository      string               `json:"repository"`
+	PointID         string               `json:"point_id"`
+	PointSHA256     string               `json:"point_sha256"`
+	DatabaseProfile string               `json:"database_profile"`
+	Destination     string               `json:"destination"`
+	FailureAt       time.Time            `json:"failure_at"`
+	MaxRPOMillis    *int64               `json:"max_rpo_ms"`
+	MaxRTOMillis    int64                `json:"max_rto_ms"`
+	FileSample      string               `json:"file_sample"`
+	FileSHA256      string               `json:"file_sha256"`
+	DatabaseSample  SiteRowProbe         `json:"database_sample"`
+	NativeMySQL     *NativeRecoveryMySQL `json:"native_mysql,omitempty"`
+}
+
+const NativeRecoveryDrillMode = "native-lnmp"
+
+type NativeRecoveryMySQL struct {
+	Server NativeLNMPBinary `json:"mysqld"`
+	Client NativeLNMPBinary `json:"mysql"`
 }
 
 type SiteRowProbe struct {
@@ -40,6 +48,7 @@ type SiteRecoveryDrillSummary struct {
 	FailureAt   time.Time `json:"failure_at"`
 	MaxRPOMS    int64     `json:"max_rpo_ms"`
 	MaxRTOMS    int64     `json:"max_rto_ms"`
+	Mode        string    `json:"mode,omitempty"`
 }
 
 type SiteRecoveryDrillPlan struct {
@@ -60,9 +69,11 @@ var errRecoveryDrill = errors.New("cannot verify approved site recovery and read
 
 func (p SiteRecoveryDrillProfile) valid(now time.Time) bool {
 	sample := p.DatabaseSample
+	databaseTarget := p.NativeMySQL == nil && safeAbsolute(p.DatabaseProfile) ||
+		p.NativeMySQL != nil && p.DatabaseProfile == "" && validUnitPath(p.Destination)
 	return namePattern.MatchString(p.Name) && versionPattern.MatchString(p.Version) &&
 		namePattern.MatchString(p.PointID) && hexDigestPattern.MatchString(p.PointSHA256) &&
-		safeAbsolute(p.DatabaseProfile) && canonicalPrivateRecoveryDir(p.Repository) &&
+		databaseTarget && canonicalPrivateRecoveryDir(p.Repository) &&
 		safeAbsolute(p.Destination) && namePattern.MatchString(filepath.Base(p.Destination)) &&
 		canonicalPrivateRecoveryDir(filepath.Dir(p.Destination)) &&
 		disjointSnapshotLocations(p.Destination, p.Repository) &&
@@ -88,13 +99,19 @@ func loadSiteRecoveryDrill(ctx context.Context, path string, preflight bool) (si
 	p := &drill.profile
 	p.FailureAt = p.FailureAt.UTC()
 	if !p.valid(time.Now()) {
-		return drill, errRecoveryDrill
+		return drill, restorePhase("profile", errRecoveryDrill)
 	}
 	receipt, err := loadDrillRecoveryPoint(ctx, *p, preflight)
 	if err != nil || p.FailureAt.Before(receipt.Point.WindowEnd) {
-		return drill, errRecoveryDrill
+		return drill, restorePhase("recovery_point", errors.Join(errRecoveryDrill, err))
 	}
 	drill.point = receipt.Point
+	if p.NativeMySQL != nil || drill.point.NativeLNMP != nil {
+		if err := drill.bindNative(ctx, preflight); err != nil {
+			return drill, err
+		}
+		return drill, nil
+	}
 	drill.db, err = loadDatabaseTemplate(p.DatabaseProfile, drill.point.Application.Template)
 	if err != nil {
 		return drill, err
@@ -134,31 +151,26 @@ func loadSiteRecoveryDrill(ctx context.Context, path string, preflight bool) (si
 	return drill, nil
 }
 
-func loadDrillRecoveryPoint(ctx context.Context, p SiteRecoveryDrillProfile, preflight bool) (SiteRecoveryReceipt, error) {
+func loadDrillRecoveryPoint(ctx context.Context, p SiteRecoveryDrillProfile, preflight bool) (_ SiteRecoveryReceipt, retErr error) {
 	repo, err := openRecoveryRepository(ctx, p.Repository)
 	if err != nil {
 		return SiteRecoveryReceipt{}, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	if preflight {
 		return repo.verifyRecoveryPoint(ctx, p.PointID, p.PointSHA256)
 	}
-	root, err := repo.recoveryPointRoot(false)
-	if err != nil {
-		return SiteRecoveryReceipt{}, err
-	}
-	defer func() { _ = root.Close() }()
-	receipt, err := readRecoveryPoint(root, p.PointID+".json", p.PointID)
-	if err != nil || receipt.SHA256 != p.PointSHA256 {
-		return SiteRecoveryReceipt{}, errRecoveryDrill
-	}
-	return receipt, nil
+	return repo.lookupRecoveryPoint(p.PointID, p.PointSHA256)
 }
 
 func (d siteRecoveryDrill) plan() SiteRecoveryDrillPlan {
 	p := d.profile
+	var mode string
+	if p.NativeMySQL != nil {
+		mode = NativeRecoveryDrillMode
+	}
 	return SiteRecoveryDrillPlan{RestoreIntent: d.approval, Summary: SiteRecoveryDrillSummary{
-		PointID: p.PointID, PointSHA256: p.PointSHA256, FailureAt: p.FailureAt, MaxRPOMS: *p.MaxRPOMillis, MaxRTOMS: p.MaxRTOMillis,
+		PointID: p.PointID, PointSHA256: p.PointSHA256, FailureAt: p.FailureAt, MaxRPOMS: *p.MaxRPOMillis, MaxRTOMS: p.MaxRTOMillis, Mode: mode,
 	}}
 }
 
@@ -174,6 +186,9 @@ func PlanSiteRecoveryDrill(ctx context.Context, profile string) (SiteRecoveryDri
 }
 
 func (d siteRecoveryDrill) databaseEmpty(ctx context.Context) bool {
+	if d.profile.NativeMySQL != nil {
+		return true // 原生恢复仅在新暂存目录中初始化实例。
+	}
 	if d.point.Database.Manifest.Engine == "mysql" {
 		return d.db.mysqlRestoreEligible(ctx, d.id) == nil
 	}

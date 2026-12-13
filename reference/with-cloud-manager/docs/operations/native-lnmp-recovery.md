@@ -17,3 +17,20 @@ site-delivery native-lnmp-recovery-stage -repository "$repo" -id "$point" -manif
 暂存结果包括 `configuration.json`、`website/`、`database.sql` 和 `recovery-receipt.json`。暂存会核对原发布回执、配置文件和各制品的摘要，校验成功后一次性发布到新目录。迁移到其他主机时，需要依照配置重新准备二进制、专用 PHP INI、运行账号、凭据和目标路径。在单独的 MySQL 实例导入转储并验证业务数据。SQL 转储采用 InnoDB 事务快照，包含表、视图、存储程序和事件。启用业务事件和恢复流量由现场控制。 [mysqldump 选项](https://dev.mysql.com/doc/refman/8.0/en/mysqldump.html)
 
 在专用 Linux systemd 测试环境中，将 `CMP_TEST_NATIVE_LNMP_APPROVAL=1`、`CMP_TEST_NATIVE_LNMP_RECOVERY=1` 传给 `go test ./app/localruntime -run '^TestLiveNativeLNMPReleaseApproval$' -v`。可用 `CMP_TEST_NATIVE_LNMP_RECOVERY_CLI` 指定构建后的 `site-delivery`，运行真实 CLI 的记录和暂存路径。
+
+## 审批式隔离恢复
+
+在 Linux 上为恢复连接器配置专用非特权账号，并向该账号交付经校验的私有快照仓库或仓库副本。使用独立的 `site_recovery_drills` 配置和目标级 `operation_workers`。原生恢复从以 root 采集的联合恢复点读取制品，恢复进程以专用账号启动 MySQL。恢复点配置中的源主机、服务和凭据路径按原样归档。
+
+演练配置沿用站点联合恢复的 `name`、`version`、`repository`、`point_id`、`point_sha256`、`destination`、`failure_at`、`max_rpo_ms`、`max_rto_ms`、`file_sample`、`file_sha256` 和 `database_sample`。原生模式填写 `native_mysql.mysqld` 与 `native_mysql.mysql`，分别指定绝对 `path` 和 `sha256`，省略 Compose 专用的 `database_profile`。恢复服务器的二进制摘要须与原生恢复点一致。MySQL 样本通过预先指定的表、整数键和列读取，SHA-256 以列的 MySQL 二进制表示计算。目标目录需由恢复账号新建，目标和暂存路径需适合 Unix socket 的路径长度限制。
+
+```sh
+site-delivery site-recovery-drill-plan -site-recovery-profile "$drill_profile" -id "$operation" > restore-plan.json
+site-delivery site-recovery-drill-report -site-recovery-profile "$drill_profile" -id "$operation" -manifest-sha256 "$approved_plan_sha"
+```
+
+在同一连接器的「应用交付」导入计划。预览显示「原生 LNMP · 隔离 MySQL」。具备权限的另一位项目成员批准后，执行器校验恢复点和三份制品，在私有目录启动仅监听 Unix socket 的 MySQL，关闭数据库事件调度和本地文件加载，导入转储并核验网站样本和数据库样本。 [MySQL 客户端选项](https://dev.mysql.com/doc/refman/8.4/en/mysql-command-options.html)
+
+数据库正常退出后，执行器核验并同步恢复目录，将离线数据、归档配置、启动配置和回执一并发布。回执记录从恢复点采集窗口开始到故障时间的 RPO，以及从故障时间到完整性校验完成的 RTO。原生恢复必须提交实测回执才能结案。超出目标的实测结果仍会保留，控制台标明未达目标。补发回执只读核对恢复目录的完整摘要。用于接管业务时，先将恢复产物复制到另一个目录，再配置正式凭据、部署 Nginx／PHP 并恢复流量。演练用 MySQL 在私有 socket 内使用临时实例的管理员身份保留转储中的对象定义。
+
+`CMP_TEST_NATIVE_RECOVERY_DRILL=1 go test ./app/delivery -run '^TestLiveNativeLNMPRecoveryDrill$' -v` 在具备固定 MySQL 8 二进制的隔离 Linux 非特权环境中演练。可将 `CMP_TEST_NATIVE_RECOVERY_DRILL_PROOF` 指向临时证据文件，再以该文件运行 `TestAcceptanceNativeLNMPRecoveryEvidence`，验证真实计划、独立审批和现场回执的数据库接入。

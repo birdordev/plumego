@@ -15,6 +15,11 @@ import (
 
 const mysqlReplayUser = "plumego_replay"
 
+type isolatedMySQL struct {
+	server string
+	client string
+}
+
 func mysqlPITRConfig(path, location string) error {
 	settings := fmt.Sprintf(`[mysqld]
 datadir=%s/data
@@ -30,24 +35,30 @@ event-scheduler=OFF
 	return os.WriteFile(path, []byte(settings), 0600)
 }
 
-func (p MySQLPITRApprovalProfile) mysqlClient(ctx context.Context, dir, user string, args ...string) *exec.Cmd {
+func (m isolatedMySQL) command(ctx context.Context, dir, user string, args ...string) *exec.Cmd {
 	flags := []string{"--no-defaults", "--protocol=SOCKET", "--socket=" + filepath.Join(dir, "socket", "mysql.sock"),
 		"--connect-timeout=3", "--user=" + user, "--skip-password", "--binary-mode", "--local-infile=OFF"}
-	cmd := exec.CommandContext(ctx, p.MySQL, append(flags, args...)...)
-	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "TZ=UTC"}
+	cmd := exec.CommandContext(ctx, m.client, append(flags, args...)...)
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "TZ=UTC",
+		"MYSQL_TEST_LOGIN_FILE=" + filepath.Join(dir, "unused.mylogin.cnf")}
 	return cmd
 }
 
-func (p MySQLPITRApprovalProfile) mysqlAdmin(ctx context.Context, dir, query string) (string, error) {
-	cmd := p.mysqlClient(ctx, dir, "root", "--batch", "--skip-column-names", "--execute", query)
+func (m isolatedMySQL) admin(ctx context.Context, dir, query string) (string, error) {
+	cmd := m.command(ctx, dir, "root", "--batch", "--skip-column-names", "--execute", query)
 	output, err := cmd.Output()
 	if err != nil || len(output) > 1024 {
-		return "", errMySQLPITR
+		return "", errors.Join(errMySQLPITR, err)
 	}
 	return strings.TrimSpace(string(output)), nil
 }
 
-func (p MySQLPITRApprovalProfile) replayMySQL(ctx context.Context, dir string, sql io.Reader) (readBack time.Time, retErr error) {
+func (p MySQLPITRApprovalProfile) replayMySQL(ctx context.Context, dir string, sql io.Reader) (time.Time, error) {
+	instance := isolatedMySQL{server: p.MySQLD, client: p.MySQL}
+	return instance.run(ctx, dir, func() (time.Time, error) { return p.restoreMySQLRows(ctx, instance, dir, sql) })
+}
+
+func (m isolatedMySQL) run(ctx context.Context, dir string, restore func() (time.Time, error)) (readBack time.Time, retErr error) {
 	config := filepath.Join(dir, "my.cnf")
 	if len(filepath.Join(dir, "socket", "mysql.sock")) > 103 {
 		return readBack, errMySQLPITR
@@ -60,17 +71,18 @@ func (p MySQLPITRApprovalProfile) replayMySQL(ctx context.Context, dir string, s
 	if err := mysqlPITRConfig(config, dir); err != nil {
 		return readBack, err
 	}
-	init := exec.CommandContext(ctx, p.MySQLD, "--defaults-file="+config, "--initialize-insecure")
-	init.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "TZ=UTC", "UMASK=0600", "UMASK_DIR=0700"}
+	init := exec.CommandContext(ctx, m.server, "--defaults-file="+config, "--initialize-insecure")
+	init.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "TZ=UTC", "UMASK=0600", "UMASK_DIR=0700",
+		"HOME=" + dir, "TMPDIR=" + dir}
 	if err := init.Run(); err != nil {
-		return readBack, errMySQLPITR
+		return readBack, errors.Join(errMySQLPITR, err)
 	}
-	server := exec.CommandContext(ctx, p.MySQLD, "--defaults-file="+config)
+	server := exec.CommandContext(ctx, m.server, "--defaults-file="+config)
 	server.Env = init.Env
 	server.Cancel = func() error { return server.Process.Signal(syscall.SIGTERM) }
 	server.WaitDelay = 15 * time.Second
 	if err := server.Start(); err != nil {
-		return readBack, errMySQLPITR
+		return readBack, errors.Join(errMySQLPITR, err)
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- server.Wait() }()
@@ -84,27 +96,33 @@ func (p MySQLPITRApprovalProfile) replayMySQL(ctx context.Context, dir string, s
 				retErr = errors.Join(retErr, errMySQLPITR)
 			}
 		case <-wait.C:
-			_ = server.Process.Kill()
-			<-exited
-			retErr = errors.Join(retErr, errMySQLPITR)
+			killErr := server.Process.Kill()
+			if errors.Is(killErr, os.ErrProcessDone) {
+				killErr = nil
+			}
+			retErr = errors.Join(retErr, errMySQLPITR, killErr, <-exited)
 		}
 	}()
-	if err := p.waitMySQL(ctx, dir, exited); err != nil {
+	if err := m.wait(ctx, dir, exited); err != nil {
 		return readBack, err
 	}
-	return p.restoreMySQLRows(ctx, dir, sql)
+	return restore()
 }
 
-func (p MySQLPITRApprovalProfile) waitMySQL(ctx context.Context, dir string, exited chan error) error {
+func (m isolatedMySQL) isolation(ctx context.Context, dir string) (string, error) {
+	return m.admin(ctx, dir, `SELECT @@global.skip_networking AND NOT @@global.log_bin AND NOT @@global.local_infile
+		AND UPPER(COALESCE(@@global.secure_file_priv, 'NULL'))='NULL' AND @@global.event_scheduler='OFF'
+		AND NOT EXISTS(SELECT 1 FROM information_schema.plugins WHERE plugin_name='mysqlx' AND plugin_status='ACTIVE');`)
+}
+
+func (m isolatedMySQL) wait(ctx context.Context, dir string, exited chan error) error {
 	ready, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		call, stop := context.WithTimeout(ready, 4*time.Second)
-		state, err := p.mysqlAdmin(call, dir, `SELECT @@global.skip_networking AND NOT @@global.log_bin AND NOT @@global.local_infile
-			AND UPPER(COALESCE(@@global.secure_file_priv, 'NULL'))='NULL' AND @@global.event_scheduler='OFF'
-			AND NOT EXISTS(SELECT 1 FROM information_schema.plugins WHERE plugin_name='mysqlx' AND plugin_status='ACTIVE');`)
+		state, err := m.isolation(call, dir)
 		stop()
 		if err == nil {
 			if state != "1" {
@@ -123,15 +141,15 @@ func (p MySQLPITRApprovalProfile) waitMySQL(ctx context.Context, dir string, exi
 	}
 }
 
-func (p MySQLPITRApprovalProfile) restoreMySQLRows(ctx context.Context, dir string, sql io.Reader) (time.Time, error) {
+func (p MySQLPITRApprovalProfile) restoreMySQLRows(ctx context.Context, instance isolatedMySQL, dir string, sql io.Reader) (time.Time, error) {
 	setup := fmt.Sprintf("CREATE DATABASE `%s`; CREATE USER '%s'@'localhost'; "+
 		"GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'localhost'; "+
 		"GRANT BINLOG_ADMIN, SESSION_VARIABLES_ADMIN ON *.* TO '%s'@'localhost';",
 		p.Database, mysqlReplayUser, p.Database, mysqlReplayUser, mysqlReplayUser)
-	if _, err := p.mysqlAdmin(ctx, dir, setup); err != nil {
+	if _, err := instance.admin(ctx, dir, setup); err != nil {
 		return time.Time{}, err
 	}
-	cmd := p.mysqlClient(ctx, dir, mysqlReplayUser, "--database="+p.Database)
+	cmd := instance.command(ctx, dir, mysqlReplayUser, "--database="+p.Database)
 	cmd.Stdin = sql
 	if err := cmd.Run(); err != nil {
 		return time.Time{}, errMySQLPITR
@@ -141,12 +159,12 @@ func (p MySQLPITRApprovalProfile) restoreMySQLRows(ctx context.Context, dir stri
 		"AND NOT EXISTS(SELECT 1 FROM `%[1]s`.`%[2]s` WHERE `%[3]s`=%[5]d) "+
 		"AND (SELECT SHA2(CONVERT(`%[6]s` USING utf8mb4),256) FROM `%[1]s`.`%[2]s` WHERE `%[3]s`=%[4]d LIMIT 1)='%[7]s'; COMMIT;",
 		p.Database, w.Table, w.KeyColumn, *w.BeforeKey, *w.AfterKey, w.Column, w.SHA256)
-	value, err := p.mysqlAdmin(ctx, dir, query)
+	value, err := instance.admin(ctx, dir, query)
 	if err != nil || value != "1" {
 		return time.Time{}, errMySQLPITR
 	}
 	readBack := time.Now().UTC()
-	if _, err := p.mysqlAdmin(ctx, dir, "DROP USER '"+mysqlReplayUser+"'@'localhost';"); err != nil {
+	if _, err := instance.admin(ctx, dir, "DROP USER '"+mysqlReplayUser+"'@'localhost';"); err != nil {
 		return time.Time{}, err
 	}
 	return readBack, nil

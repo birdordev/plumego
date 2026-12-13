@@ -186,6 +186,8 @@
   "delivery.pvc_recovery_sample": "讀回樣本路徑與摘要",
   "delivery.pvc_recovery_not_dispatched": "PVC 復原未取得寫入授權",
   "delivery.site_recovery_drill": "站點聯合還原",
+  "delivery.recovery_mode": "還原方式",
+  "delivery.native_recovery_mode": "原生 LNMP · 隔離 MySQL",
   "delivery.recovery_point": "還原點",
   "delivery.recovery_failure_time": "故障觀測時間",
   "delivery.recovery_objectives": "復原目標",

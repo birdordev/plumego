@@ -186,6 +186,8 @@
   "delivery.pvc_recovery_sample": "Sample path and digest",
   "delivery.pvc_recovery_not_dispatched": "PVC recovery was never authorized",
   "delivery.site_recovery_drill": "Joint site recovery",
+  "delivery.recovery_mode": "Recovery mode",
+  "delivery.native_recovery_mode": "Native LNMP · isolated MySQL",
   "delivery.recovery_point": "Recovery point",
   "delivery.recovery_failure_time": "Observed failure time",
   "delivery.recovery_objectives": "Recovery objectives",

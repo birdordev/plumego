@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -100,26 +101,26 @@ func (d siteRecoveryDrill) databaseRestored(ctx context.Context) bool {
 	return d.query(ctx, query) == d.database.SHA256
 }
 
-func (d siteRecoveryDrill) fileReadback(ctx context.Context, path string) string {
+func (d siteRecoveryDrill) fileReadback(ctx context.Context, path string) (_ string, retErr error) {
 	root, err := os.OpenRoot(path)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	sample := d.profile.FileSample
 	parent, err := openFileDestination(root, sample)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	defer func() { _ = parent.Close() }()
+	defer func() { retErr = errors.Join(retErr, parent.Close()) }()
 	name := filepath.Base(sample)
 	file, before, err := openWorkspaceRegularFile(parent, name)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	if before.Size() > recoverySampleLimit {
-		return ""
+		return "", errRecoveryDrill
 	}
 	hash := sha256.New()
 	written, err := io.Copy(hash, io.LimitReader(workspaceCopyReader{ctx: ctx, source: file}, before.Size()+1))
@@ -127,11 +128,11 @@ func (d siteRecoveryDrill) fileReadback(ctx context.Context, path string) string
 	revision := workspaceRangeRevision(before)
 	if err != nil || ctx.Err() != nil || statErr != nil || !after.Mode().IsRegular() ||
 		!os.SameFile(before, after) || written != before.Size() || revision == "" || revision != workspaceRangeRevision(after) {
-		return ""
+		return "", errors.Join(errRecoveryDrill, err, ctx.Err(), statErr)
 	}
 	actual := hex.EncodeToString(hash.Sum(nil))
 	if actual == d.profile.FileSHA256 {
-		return actual
+		return actual, nil
 	}
-	return ""
+	return "", errRecoveryDrill
 }

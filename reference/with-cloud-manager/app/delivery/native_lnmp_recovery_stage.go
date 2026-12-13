@@ -31,7 +31,7 @@ func StageNativeLNMPRecoveryPoint(ctx context.Context, repository, id, fingerpri
 	if err != nil {
 		return SiteRecoveryReceipt{}, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	receipt, err := repo.lookupRecoveryPoint(id, fingerprint)
 	if err != nil || receipt.Point.NativeLNMP == nil {
 		return SiteRecoveryReceipt{}, errors.Join(errNativeLNMPRecovery, err)

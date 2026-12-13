@@ -379,6 +379,13 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 	if receipt.SHA256 != p.SHA256 {
 		return false
 	}
+	if p.Kind == SiteRecoveryDrillKind && receipt.Recovery == nil &&
+		(receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed) {
+		summary, valid := p.recoveryDrillSummary()
+		if !valid || summary.Mode == delivery.NativeRecoveryDrillMode {
+			return false
+		}
+	}
 	if (receipt.CertificateACME != nil) != (p.Kind == siteCertificateBindingKind && p.Action == "automate" && receipt.Status == operationSucceeded) ||
 		receipt.CertificateACME != nil && !receipt.CertificateACME.Valid() {
 		return false

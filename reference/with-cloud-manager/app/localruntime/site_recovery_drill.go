@@ -15,7 +15,8 @@ func (p OperationPlan) recoveryDrillSummary() (delivery.SiteRecoveryDrillSummary
 	var summary delivery.SiteRecoveryDrillSummary
 	if len(p.Manifest) > 1024 || json.Unmarshal([]byte(p.Manifest), &summary) != nil ||
 		!validLabel.MatchString(summary.PointID) || !validSHA(summary.PointSHA256) ||
-		summary.FailureAt.IsZero() || summary.MaxRPOMS < 0 || summary.MaxRTOMS <= 0 {
+		summary.FailureAt.IsZero() || summary.MaxRPOMS < 0 || summary.MaxRTOMS <= 0 ||
+		(summary.Mode != "" && summary.Mode != delivery.NativeRecoveryDrillMode) {
 		return summary, false
 	}
 	raw, err := json.Marshal(summary)
@@ -44,27 +45,27 @@ func (op Operation) checkRecoveryEvidence(receipt OperationReceipt, now time.Tim
 	return &report, true
 }
 
-func siteRecoveryDrillOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, *delivery.SiteRecoveryDrillReport) {
+func siteRecoveryDrillOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, *delivery.SiteRecoveryDrillReport, error) {
 	p := op.Plan
 	summary, ok := p.recoveryDrillSummary()
 	if !ok {
-		return "", false, nil
+		return "", false, nil, operationError("plan", ErrInvalid)
 	}
 	profile := siteProfile(cfg.SiteRecoveryDrills, p, func(p delivery.SiteRecoveryDrillProfile) (string, string) {
 		return p.Name, p.Version
 	})
 	if profile == "" {
-		return "", false, nil
+		return "", false, nil, operationError("profile", ErrInvalid)
 	}
 	report, dispatched, err := delivery.ExecuteSiteRecoveryDrill(ctx, profile, op.ID,
 		delivery.SiteRecoveryDrillPlan{RestoreIntent: delivery.RestoreIntent{Name: p.Target, Version: p.Version,
 			ArtifactSHA256: p.ArtifactSHA256, BaselineSHA256: p.BaselineSHA256, SHA256: p.SHA256}, Summary: summary},
 		execute, gate)
 	if err != nil {
-		return "", dispatched, nil
+		return "", dispatched, nil, err
 	}
 	if !report.ObjectivesMet {
-		return recoveryObjectivesMissed, dispatched, &report
+		return recoveryObjectivesMissed, dispatched, &report, nil
 	}
-	return "restored", dispatched, &report
+	return "restored", dispatched, &report, nil
 }
