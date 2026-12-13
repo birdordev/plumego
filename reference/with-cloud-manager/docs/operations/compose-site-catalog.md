@@ -1,0 +1,32 @@
+# Compose 站点目录
+
+站点管理员可将准备好的 Compose 版本开放给项目控制台。目录接受 `web`、`static-site`、`web-postgres` 和 `lnmp` 的版本制品。使用 [应用交付](application-delivery.md) 中的 `compose-prepare` 生成制品，并将固定摘要的镜像提前放入对应引擎。模板引用的外部卷也须提前创建。
+
+在连接器现有配置中保留引擎、项目授权、执行进程数和操作日志，追加版本及允许的操作。配置中的 `profile.json` 和 `bundle.json` 须来自同一次制品准备。一个连接器最多登记 16 个版本制品。
+
+```json
+{
+  "compose_profiles": [
+    "/var/lib/plumego/portal/v1/profile.json",
+    "/var/lib/plumego/portal/v2/profile.json"
+  ],
+  "compose_catalog": [
+    {
+      "bundle": "/var/lib/plumego/portal/v1/bundle.json",
+      "actions": ["install", "start", "stop", "rollback"]
+    },
+    {
+      "bundle": "/var/lib/plumego/portal/v2/bundle.json",
+      "actions": ["start", "stop", "recreate", "rollback"]
+    }
+  ]
+}
+```
+
+配置须启用 `operation_workers`，并通过 `operation_journal` 指定私有操作日志路径。重载连接器后，在控制台选择项目、连接器和“应用交付 → Compose 站点交付”，再选已登记的版本和操作。
+
+预检使用站点引擎执行 Compose 预演，检查当前容器实例与状态、回环端口、固定镜像和外部数据卷。首次安装要求项目尚无容器，也会检查受管数据卷是否已存在。计划显示模板、版本、服务、镜像、外部卷和当前部署配置摘要。提交后由具备权限的其他操作者审批，执行器取得目标租约后再次核对目录和部署基线。目录撤回、容器状态变化或依赖变化会阻止写入。控制台仅展示最近 45 秒仍在上报的目录。预检须重新生成并审批才能执行新基线。 [Docker Compose 预演](https://docs.docker.com/reference/cli/docker/compose/)
+
+升级选择目标版本的 `recreate`。回滚选择曾成功部署的版本，并确认该版本仍在目录中。启停检查当前版本和容器身份。执行回执记录现场核验结果。业务可用性可通过站点的 `site-delivery health -bundle "$bundle"` 独立检查。 [Docker Compose 更新与重建](https://docs.docker.com/reference/cli/docker/compose/up/)
+
+既有站点 CLI 可继续提交独立的 `compose-plan`，历史已授权操作仍可只读对账。Podman 站点通过[连接器的 Podman Compose 配置](application-delivery.md#podman-compose)登记引擎和项目。

@@ -1,0 +1,13 @@
+{
+  "delivery.compose_catalog": "Compose site delivery",
+  "delivery.compose_catalog_empty": "No Compose site versions are registered with this connector.",
+  "delivery.compose_catalog_waiting": "Checking the Compose project, images, and dependencies.",
+  "delivery.compose_catalog_ineligible": "The current deployment or its dependencies failed the operation checks.",
+  "delivery.compose_catalog_unavailable": "The connector could not finish the Compose preflight.",
+  "delivery.compose_catalog_current": "Current configuration digest",
+  "delivery.compose_catalog_uninstalled": "Not installed",
+  "delivery.compose_catalog_images": "Services and pinned images",
+  "delivery.compose_catalog_volumes": "External volumes",
+  "delivery.compose_catalog_loopback": "Loopback listener",
+  "delivery.compose_catalog_prepare": "Check deployment"
+}

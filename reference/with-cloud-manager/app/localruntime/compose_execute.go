@@ -75,7 +75,15 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 		return "", false, operationError("configuration", err)
 	}
 	described, err := describeComposePlan(profile, plan.Action, raw)
-	if err != nil || described.PlanSHA256 != plan.SHA256 || described.ArtifactDigest() != plan.ArtifactSHA256 {
+	expected := plan.SHA256
+	catalog, catalogBound := plan.composeCatalogManifest()
+	if plan.composeCatalogBound() && !catalogBound {
+		return "", false, operationError("plan", ErrInvalid)
+	}
+	if catalogBound {
+		expected = catalog.Resolved.PlanSHA256
+	}
+	if err != nil || described.PlanSHA256 != expected || described.ArtifactDigest() != plan.ArtifactSHA256 {
 		return "", false, operationError("plan", errors.Join(errComposePlan, err))
 	}
 	frozen, cleanup, err := freezeCompose(profile, raw)
@@ -103,12 +111,26 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 				return "", false, operationError("plan", err)
 			}
 		}
-		if beforeWrite == nil && profile.Runtime == "podman" {
+		if beforeWrite == nil && (profile.Runtime == "podman" || catalogBound) {
 			return "", false, operationError("authorization", ErrConflict)
+		}
+		if catalogBound {
+			if err := verifyComposeCatalogExecution(ctx, config, client, plan, catalog, raw); err != nil {
+				return "", false, operationError("plan", err)
+			}
 		}
 		if beforeWrite != nil {
 			if err := beforeWrite(ctx); err != nil {
 				return "", false, operationError("authorization", err)
+			}
+		}
+		if catalogBound {
+			if err := profile.verifyEngine(ctx, client); err != nil {
+				return "", false, operationError("engine", err)
+			}
+			observed, err := readComposeCatalogState(ctx, client, described, catalog.Target.LoopbackPort)
+			if err != nil || observed.baseline != plan.BaselineSHA256 {
+				return "", false, operationError("plan", errors.Join(ErrConflict, err))
 			}
 		}
 		writeErr = operationError("engine_write", runComposeAction(ctx, frozen, plan.Action))
@@ -116,6 +138,12 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 	state, err := observeCompose(ctx, client, described, stamp)
 	if err != nil {
 		return "", execute, errors.Join(writeErr, operationError("readback", err))
+	}
+	if catalogBound && (plan.Action == "start" || plan.Action == "stop") {
+		current, err := readComposeCatalogState(ctx, client, described, catalog.Target.LoopbackPort)
+		if err != nil || current.instances != catalog.InstancesSHA {
+			return "", execute, errors.Join(writeErr, operationError("readback", errors.Join(ErrConflict, err)))
+		}
 	}
 	if err := profile.verifyEngine(ctx, client); err != nil {
 		return "", execute, errors.Join(writeErr, operationError("engine", err))

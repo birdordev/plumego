@@ -1,0 +1,13 @@
+{
+  "delivery.compose_catalog": "Compose 網站交付",
+  "delivery.compose_catalog_empty": "連接器目前沒有已登記的 Compose 網站版本。",
+  "delivery.compose_catalog_waiting": "正在核對 Compose 專案、映像檔及相依項目。",
+  "delivery.compose_catalog_ineligible": "目前的部署或相依項目不符合此操作的預檢條件。",
+  "delivery.compose_catalog_unavailable": "連接器未能完成 Compose 預檢。",
+  "delivery.compose_catalog_current": "目前設定摘要",
+  "delivery.compose_catalog_uninstalled": "尚未安裝",
+  "delivery.compose_catalog_images": "服務和固定映像檔",
+  "delivery.compose_catalog_volumes": "外部磁碟區",
+  "delivery.compose_catalog_loopback": "迴路監聽位址",
+  "delivery.compose_catalog_prepare": "產生部署預檢"
+}

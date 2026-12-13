@@ -1,0 +1,131 @@
+package localruntime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+
+	"with-cloud-manager/app/delivery"
+)
+
+const maxComposeCatalogBundles = 16
+
+type composeCatalogEntry struct {
+	Bundle  string   `json:"bundle"`
+	Actions []string `json:"actions"`
+}
+
+type composeCatalogTarget struct {
+	Project      string `json:"project"`
+	Version      string `json:"version"`
+	Template     string `json:"template"`
+	Runtime      string `json:"runtime"`
+	LoopbackPort int    `json:"loopback_port"`
+	Action       string `json:"action"`
+	BundleSHA    string `json:"bundle_sha256"`
+	Generation   string `json:"generation"`
+}
+
+func validComposeCatalogTemplate(name string) bool {
+	return slices.ContainsFunc(delivery.Catalog(), func(t delivery.Template) bool { return t.Name == name })
+}
+
+func composeCatalogKey(project, version, action string) string {
+	return digest([]byte("compose-catalog-v1\x00" + project + "\x00" + version + "\x00" + action))
+}
+
+func (t composeCatalogTarget) key() string { return composeCatalogKey(t.Project, t.Version, t.Action) }
+
+func (t composeCatalogTarget) valid() bool {
+	return validLabel.MatchString(t.Project) && validLabel.MatchString(t.Version) && validComposeCatalogTemplate(t.Template) &&
+		(t.Runtime == "docker" || t.Runtime == "podman") && len(composeSteps(t.Action)) > 0 &&
+		t.LoopbackPort >= 1024 && t.LoopbackPort <= 65535 && validSHA(t.BundleSHA) && validSHA(t.Generation)
+}
+
+func (cfg collectorConfig) validComposeCatalog() bool {
+	if len(cfg.ComposeCatalog) > maxComposeCatalogBundles ||
+		len(cfg.ComposeCatalog) != 0 && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal) || len(cfg.ComposeProfiles) == 0) {
+		return false
+	}
+	seen := make(map[string]bool, len(cfg.ComposeCatalog))
+	for _, entry := range cfg.ComposeCatalog {
+		if !cleanAbsolute(entry.Bundle) || len(entry.Actions) == 0 || len(entry.Actions) > 5 || seen[entry.Bundle] {
+			return false
+		}
+		seen[entry.Bundle] = true
+		actions := make(map[string]bool, len(entry.Actions))
+		for _, action := range entry.Actions {
+			if len(composeSteps(action)) == 0 || actions[action] {
+				return false
+			}
+			actions[action] = true
+		}
+	}
+	return true
+}
+
+func describeComposeCatalogBundle(cfg collectorConfig, path string) (delivery.ComposeBundle, ComposeProfile, error) {
+	bundle, err := delivery.ReadComposeBundle(path)
+	if err != nil {
+		return bundle, ComposeProfile{}, err
+	}
+	if !slices.Contains(cfg.ComposeProfiles, bundle.Profile) {
+		return bundle, ComposeProfile{}, ErrConflict
+	}
+	input := OperationPlan{Kind: "compose", Target: bundle.Application.Name, Version: bundle.Application.Version}
+	profile, err := findComposeProfile(cfg, input)
+	if err != nil {
+		return bundle, profile, err
+	}
+	raw, err := privateFile(bundle.Profile, 4096)
+	if err != nil {
+		return bundle, profile, err
+	}
+	expected, err := decodeComposeProfile(raw, input.Target)
+	if err != nil || expected != profile {
+		return bundle, profile, errors.Join(ErrConflict, err)
+	}
+	return bundle, profile, nil
+}
+
+func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCatalogTargets, map[string]string, error) {
+	targets := make(composeCatalogTargets)
+	paths := make(map[string]string)
+	var catalogErr error
+	for _, entry := range cfg.ComposeCatalog {
+		if err := ctx.Err(); err != nil {
+			return targets, paths, errors.Join(catalogErr, err)
+		}
+		bundle, profile, err := describeComposeCatalogBundle(cfg, entry.Bundle)
+		if err != nil {
+			catalogErr = errors.Join(catalogErr, err)
+			continue
+		}
+		runtime := profile.Runtime
+		if runtime == "" {
+			runtime = "docker"
+		}
+		for _, action := range entry.Actions {
+			t := composeCatalogTarget{Project: bundle.Application.Name, Version: bundle.Application.Version,
+				Template: bundle.Application.Template, Runtime: runtime, LoopbackPort: bundle.Target.Port, Action: action, BundleSHA: bundle.SHA256}
+			key := t.key()
+			if _, exists := targets[key]; exists {
+				return make(composeCatalogTargets), nil, errors.Join(catalogErr, ErrConflict)
+			}
+			raw, err := json.Marshal(struct {
+				Target  composeCatalogTarget
+				Profile ComposeProfile
+			}{t, profile})
+			if err != nil {
+				return make(composeCatalogTargets), nil, errors.Join(catalogErr, err)
+			}
+			t.Generation = digest(raw)
+			targets[key], paths[key] = t, entry.Bundle
+		}
+	}
+	if !targets.valid() {
+		return make(composeCatalogTargets), nil, errors.Join(catalogErr, ErrInvalid)
+	}
+	return targets, paths, catalogErr
+}

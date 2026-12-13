@@ -62,6 +62,13 @@ func nativeLNMPPreflightHTTP() connectorPreflightHTTP[NativeLNMPTargets, NativeL
 	}
 }
 
+func composeCatalogHTTP() connectorPreflightHTTP[composeCatalogTargets, composeCatalogInput] {
+	return connectorPreflightHTTP[composeCatalogTargets, composeCatalogInput]{
+		preflights: composeCatalogPreflights(), segment: "compose", operationName: "ComposeSite", description: "versioned Compose site deployments",
+		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 48 << 10, receiptLimit: localOperationPlanLimit,
+	}
+}
+
 func certificatePreflightHTTP() connectorPreflightHTTP[certificateTargets, certificatePreflightInput] {
 	return connectorPreflightHTTP[certificateTargets, certificatePreflightInput]{
 		preflights: certificatePreflights(), segment: "certificate", operationName: "CertificateBinding", description: "site certificate binding",

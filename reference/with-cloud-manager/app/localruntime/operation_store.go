@@ -37,7 +37,7 @@ func scanOperation(row interface{ Scan(...any) error }) (Operation, error) {
 }
 
 func (s Store) SubmitOperation(ctx context.Context, token string, scope identity.Scope, id string, input OperationInput) (Operation, error) {
-	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.workspaceWrite() || input.Plan.retirementCatalogBound() {
+	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.workspaceWrite() || input.Plan.retirementCatalogBound() || input.Plan.composeCatalogBound() {
 		return Operation{}, ErrInvalid
 	}
 	if _, browserPlan := input.Plan.nativeLNMPCatalogPlan(); browserPlan {
@@ -187,6 +187,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		}
 		if status == operationApproved && current.Plan.retirementCatalogBound() {
 			if err := checkRetirementCatalogCurrent(ctx, tx, scope, id, current.Plan); err != nil {
+				return err
+			}
+		}
+		if status == operationApproved && current.Plan.composeCatalogBound() {
+			if err := checkComposeCatalog(ctx, tx, scope, id, current.Plan); err != nil {
 				return err
 			}
 		}

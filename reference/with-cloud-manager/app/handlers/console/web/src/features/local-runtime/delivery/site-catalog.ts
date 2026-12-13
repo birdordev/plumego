@@ -1,5 +1,17 @@
 import { z } from 'zod'
 import { request } from '@/features/session/client'
+import { translate } from '@/shared/i18n/runtime'
+
+const titles: Readonly<Partial<Record<string, () => string>>> = {
+  web: () => translate('delivery.template_web'),
+  'static-site': () => translate('delivery.template_static'),
+  'web-postgres': () => translate('delivery.template_postgres'),
+  lnmp: () => translate('delivery.template_lnmp'),
+}
+
+export function siteTemplateLabel(name: string) {
+  return Object.hasOwn(titles, name) ? titles[name]?.() ?? name : name
+}
 
 const catalog = z.object({
   templates: z.array(z.object({ name: z.string(), database: z.boolean(), requires_image: z.boolean() })),

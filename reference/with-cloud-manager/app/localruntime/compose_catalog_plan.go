@@ -1,0 +1,98 @@
+package localruntime
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+
+	"with-cloud-manager/app/delivery"
+)
+
+type composeCatalogImage struct {
+	Service   string `json:"service"`
+	Reference string `json:"reference"`
+}
+
+type composeCatalogManifest struct {
+	Target           composeCatalogTarget  `json:"target"`
+	Resolved         ComposePlan           `json:"resolved"`
+	InstancesSHA     string                `json:"instances_sha256"`
+	CurrentConfigSHA string                `json:"current_config_sha256,omitempty"`
+	DependenciesSHA  string                `json:"dependencies_sha256"`
+	Images           []composeCatalogImage `json:"images"`
+	ExternalVolumes  []string              `json:"external_volumes,omitempty"`
+}
+
+func (p OperationPlan) composeCatalogBound() bool { return p.Kind == "compose" && p.Manifest != "" }
+
+func (p OperationPlan) composeCatalogManifest() (composeCatalogManifest, bool) {
+	var m composeCatalogManifest
+	if !p.composeCatalogBound() || len(p.Manifest) > 8<<10 || json.Unmarshal([]byte(p.Manifest), &m) != nil ||
+		!m.Target.valid() || m.Target.Project != p.Target || m.Target.Version != p.Version || m.Target.Action != p.Action ||
+		m.Resolved.Project != p.Target || m.Resolved.Version != p.Version || m.Resolved.Action != p.Action ||
+		normalizedComposeRuntime(m.Resolved.Runtime) != m.Target.Runtime || !validSHA(m.Resolved.EngineSHA256) ||
+		!validSHA(m.Resolved.ConfigSHA256) || !validSHA(m.InstancesSHA) || !validSHA(m.DependenciesSHA) ||
+		!validSHA(p.BaselineSHA256) || m.Resolved.ArtifactDigest() != p.ArtifactSHA256 ||
+		!validComposeCatalogState(p.Action, m.Resolved.ConfigSHA256, m.CurrentConfigSHA) ||
+		!validComposeCatalogResources(m) {
+		return m, false
+	}
+	resolved := m.Resolved
+	resolved.PlanSHA256 = ""
+	raw, err := json.Marshal(resolved)
+	if err != nil || digest(raw) != m.Resolved.PlanSHA256 {
+		return m, false
+	}
+	canonical, err := json.Marshal(m)
+	return m, err == nil && string(canonical) == p.Manifest && p.SHA256 == p.composeCatalogFingerprint()
+}
+
+func (p OperationPlan) composeCatalogFingerprint() string {
+	return digest([]byte(strings.Join([]string{"site-compose-catalog-v1", p.Target, p.Version, p.Action,
+		p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00")))
+}
+
+func validComposeCatalogState(action, candidate, current string) bool {
+	if action == "install" {
+		return current == ""
+	}
+	if !validSHA(current) {
+		return false
+	}
+	switch action {
+	case "start", "stop":
+		return candidate == current
+	case "rollback":
+		return candidate != current
+	default:
+		return action == "recreate"
+	}
+}
+
+func validComposeCatalogResources(m composeCatalogManifest) bool {
+	services := m.Resolved.Services
+	if len(services) == 0 || len(services) > 3 || len(m.Images) != len(services) ||
+		len(m.ExternalVolumes) > 4 || !slices.IsSorted(services) || !slices.IsSorted(m.ExternalVolumes) {
+		return false
+	}
+	for i, name := range services {
+		img := m.Images[i]
+		if !validLabel.MatchString(name) || i > 0 && name == services[i-1] ||
+			img.Service != name || !delivery.ValidPinnedImage(img.Reference) {
+			return false
+		}
+	}
+	for i, volume := range m.ExternalVolumes {
+		if !validAssetID.MatchString(volume) || i > 0 && volume == m.ExternalVolumes[i-1] {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizedComposeRuntime(runtime string) string {
+	if runtime == "" {
+		return "docker"
+	}
+	return runtime
+}

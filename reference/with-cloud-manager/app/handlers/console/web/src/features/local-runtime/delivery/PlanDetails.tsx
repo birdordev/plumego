@@ -14,6 +14,8 @@ import { readClickHouseRestorePlan } from './clickHouseRestore'
 import { ClickHouseRestoreDetails } from './ClickHouseRestoreDetails'
 import { readCacheAOFRestorePlan } from './cacheAOFRestore'
 import { CacheAOFRestoreDetails } from './CacheAOFRestoreDetails'
+import { readComposeCatalogManifest } from './compose-catalog'
+import { siteTemplateLabel } from './site-catalog'
 
 const interruption = () => translate('delivery.impact_interrupt')
 const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
@@ -35,6 +37,20 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('ui.operation'), operationActionLabel(plan.kind, plan.action)],
     [translate('pod.release_target'), plan.target],
   )
+  const compose = plan.kind === 'compose' && readComposeCatalogManifest(plan.manifest)
+  if (compose) {
+    fields.push(
+      [translate('delivery.site_target'), siteTemplateLabel(compose.target.template) + ' · ' + (compose.target.runtime === 'docker' ? 'Docker' : 'Podman')],
+      [translate('pod.release_version'), compose.target.version],
+      [translate('delivery.compose_catalog_loopback'), <code>127.0.0.1:{compose.target.loopback_port}</code>],
+      [translate('delivery.compose_catalog_current'), compose.current_config_sha256 ?
+        <code>{compose.current_config_sha256}</code> : translate('delivery.compose_catalog_uninstalled')],
+      [translate('delivery.compose_catalog_images'), <ul>{compose.images.map(({ service, reference }) =>
+        <li key={service}><bdi>{service}</bdi> <code>{reference}</code></li>)}</ul>],
+    )
+    if (compose.external_volumes?.length) fields.push([translate('delivery.compose_catalog_volumes'),
+      <ul>{compose.external_volumes.map((name) => <li key={name}><bdi>{name}</bdi></li>)}</ul>])
+  }
   const nativeLNMP = plan.kind === 'site-native-lnmp-release' && readNativeLNMPApproval(plan.manifest)
   if (nativeLNMP) {
     fields.push([translate('delivery.lnmp_mode'), nativeLNMPModeLabel(nativeLNMP.mode)])

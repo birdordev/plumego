@@ -45,6 +45,7 @@ type collectorConfig struct {
 	CertificateBindings   []string                   `json:"certificate_binding_profiles,omitempty"`
 	GatewayProfiles       []string                   `json:"gateway_profiles,omitempty"`
 	ComposeProfiles       []string                   `json:"compose_profiles,omitempty"`
+	ComposeCatalog        []composeCatalogEntry      `json:"compose_catalog,omitempty"`
 	PodmanCompose         []podmanComposeSource      `json:"podman_compose,omitempty"`
 	ContainerSources      []dockerSource             `json:"container_sources,omitempty"`
 	ContainerdSources     []containerdSource         `json:"containerd_sources,omitempty"`
@@ -126,7 +127,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 			return collectorConfig{}, errConfig
 		}
 	}
-	if !cfg.validContainerSources() {
+	if !cfg.validContainerSources() || !cfg.validComposeCatalog() {
 		return collectorConfig{}, errConfig
 	}
 	return cfg, nil

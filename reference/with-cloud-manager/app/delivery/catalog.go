@@ -34,6 +34,8 @@ func Catalog() []Template {
 	}
 }
 
+func ValidPinnedImage(image string) bool { return imagePattern.MatchString(image) }
+
 type Application struct {
 	Name       string    `json:"name"`
 	Version    string    `json:"version"`

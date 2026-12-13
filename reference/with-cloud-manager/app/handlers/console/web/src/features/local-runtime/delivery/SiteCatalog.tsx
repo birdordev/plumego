@@ -6,14 +6,7 @@ import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { translate } from '@/shared/i18n/runtime'
 import { dateText } from '../format'
-import { makeLNMPSpec, readSiteCatalog } from './site-catalog'
-
-const titles: Readonly<Partial<Record<string, string>>> = {
-  'web': translate('delivery.template_web'),
-  'static-site': translate('delivery.template_static'),
-  'web-postgres': translate('delivery.template_postgres'),
-  'lnmp': translate('delivery.template_lnmp'),
-}
+import { makeLNMPSpec, readSiteCatalog, siteTemplateLabel } from './site-catalog'
 
 export function SiteCatalog({ connector, observedAt }: { connector: string; observedAt?: string }) {
   const target = useResourceRead(connector + '/delivery-catalog', readSiteCatalog)
@@ -28,7 +21,7 @@ export function SiteCatalog({ connector, observedAt }: { connector: string; obse
       const available = online && (compose || (kubernetes && name !== 'lnmp'))
       return {
         key: name,
-        cells: [titles[name] ?? name, available ? translate('delivery.target_observed') : translate('delivery.target_unverified')],
+        cells: [siteTemplateLabel(name), available ? translate('delivery.target_observed') : translate('delivery.target_unverified')],
       }
     })} />
     {online && compose && canExecute() ? <details>

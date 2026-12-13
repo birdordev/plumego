@@ -10,6 +10,7 @@ import { pitrEvidence, readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { keeperEvidence, readKeeperPlan } from './keeper'
 import { cacheAOFRestoreEvidence, readCacheAOFRestorePlan } from './cacheAOFRestore'
 import { clickHouseRestoreEvidence, readClickHouseRestorePlan } from './clickHouseRestore'
+import { readComposeCatalogManifest } from './compose-catalog'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
@@ -151,6 +152,12 @@ export const localPlan = z.strictObject({
     const certificate = action === 'automate' ? readGatewayACMEManifest(manifest) : action === 'bind' ? readGatewayCertificateManifest(manifest) : undefined
     return !!certificate && certificate.domain === resource && !!version && !!baseline_sha256 &&
       !generation && !source && !origin && size === undefined
+  }
+  if (kind === 'compose' && manifest) {
+    const site = readComposeCatalogManifest(manifest)
+    return !!site && site.target.project === target && site.target.version === version && site.target.action === action &&
+      !!baseline_sha256 && (site.target.runtime === 'podman' || site.resolved.config_sha256 === artifact_sha256) &&
+      !resource && !generation && !origin && size === undefined && !source
   }
   if (manifest !== undefined) return false
   if (kind === 'workspace-copy' || kind === 'workspace-move') return !!resource && !!generation && !!source && source !== resource &&

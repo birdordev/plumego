@@ -19,13 +19,14 @@ import { PVCRecoveryPanel } from './pvc-recovery/PVCRecoveryPanel'
 import { PITRPanel } from './pitr/PITRPanel'
 import { ClickHouseRecoveryPanel } from './clickhouse-recovery/ClickHouseRecoveryPanel'
 import { CacheAOFRecoveryPanel } from './cache-aof-recovery/CacheAOFRecoveryPanel'
+import { ComposeCatalogPanel } from './compose/ComposeCatalogPanel'
 
 export function DeliveryPanel({ connector, observedAt }: { connector: string; observedAt?: string }) {
   const target = connector + '/operations'
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [preflight, showPreflight] = useState<'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof'>()
+  const [preflight, showPreflight] = useState<'compose' | 'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
   function saved(updated: LocalOperation) {
     showPreflight(undefined)
@@ -43,6 +44,8 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
     <button type="button" onClick={() => showProjects({})}>{translate('delivery.native_projects')}</button>
     <details><summary>{translate('delivery.site_catalog')}</summary><SiteCatalog connector={connector} observedAt={observedAt} /></details>
     {sessionSnapshot()?.project.role === 'admin' ? <div className="row-actions">
+      <button type="button" aria-expanded={preflight === 'compose'}
+        onClick={() => showPreflight((open) => open === 'compose' ? undefined : 'compose')}>{translate('delivery.compose_catalog')}</button>
       <button type="button" aria-expanded={preflight === 'podman'}
         onClick={() => showPreflight((open) => open === 'podman' ? undefined : 'podman')}>{translate('podman.operations')}</button>
       <button type="button" aria-expanded={preflight === 'retirement'}
@@ -62,6 +65,7 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
       <button type="button" aria-expanded={preflight === 'cache-aof'}
         onClick={() => showPreflight((open) => open === 'cache-aof' ? undefined : 'cache-aof')}>{translate('delivery.cache_aof_restore')}</button>
     </div> : null}
+    {preflight === 'compose' ? <ComposeCatalogPanel connector={connector} saved={saved} /> : null}
     {preflight === 'podman' ? <PodmanPanel connector={connector} saved={saved} /> : null}
     {preflight === 'native-lnmp' ? <NativeLNMPPanel connector={connector} saved={saved} /> : null}
     {preflight === 'certificate' || preflight === 'certificate-acme' ?

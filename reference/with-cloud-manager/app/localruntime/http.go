@@ -46,6 +46,7 @@ func Register(app *core.App, store Store) error {
 		podmanPreflightHTTP().register(app, store),
 		retirementPreflightHTTP().register(app, store),
 		nativeLNMPPreflightHTTP().register(app, store),
+		composeCatalogHTTP().register(app, store),
 		certificatePreflightHTTP().register(app, store),
 		certificateACMEPreflightHTTP().register(app, store),
 		pvcRecoveryPreflightHTTP().register(app, store),
@@ -175,6 +176,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	podmanPreflightHTTP().hints(hints, operation)
 	retirementPreflightHTTP().hints(hints, operation)
 	nativeLNMPPreflightHTTP().hints(hints, operation)
+	composeCatalogHTTP().hints(hints, operation)
 	certificatePreflightHTTP().hints(hints, operation)
 	certificateACMEPreflightHTTP().hints(hints, operation)
 	pvcRecoveryPreflightHTTP().hints(hints, operation)
