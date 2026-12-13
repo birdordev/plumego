@@ -1,0 +1,175 @@
+package localruntime
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+
+	"with-cloud-manager/app/delivery"
+	"with-cloud-manager/internal/identity"
+)
+
+const ProjectReleasePreflightMigration = "0418_local_project_release_preflight"
+
+const projectReleaseSegment = "project-release"
+
+type projectReleaseTarget struct {
+	delivery.ProjectReleaseDescriptor
+	Action string `json:"action"`
+}
+
+func (t projectReleaseTarget) key() string {
+	return digest([]byte("native-project\x00" + t.Name + "\x00" + t.Version + "\x00" + t.Action))
+}
+
+func (t projectReleaseTarget) valid() bool {
+	return t.Valid() && (t.Action == "deploy" || t.Action == "rollback")
+}
+
+type projectReleaseTargets map[string]projectReleaseTarget
+
+func (t projectReleaseTargets) empty() bool { return len(t) == 0 }
+
+func (t projectReleaseTargets) valid() bool {
+	if t == nil || len(t) > delivery.MaxProjectReleaseProfiles*2 {
+		return false
+	}
+	for key, item := range t {
+		if !item.valid() || item.key() != key {
+			return false
+		}
+	}
+	return true
+}
+
+type projectReleasePreflightInput struct {
+	ID         string `json:"id"`
+	Profile    string `json:"profile"`
+	Generation string `json:"generation"`
+}
+
+func (i projectReleasePreflightInput) preflightID() string { return i.ID }
+
+func (i projectReleasePreflightInput) valid() bool {
+	return workspaceJobID.MatchString(i.ID) && validSHA(i.Profile) && validSHA(i.Generation)
+}
+
+func (i projectReleasePreflightInput) matches(targets projectReleaseTargets) bool {
+	target, ok := targets[i.Profile]
+	return ok && target.Generation == i.Generation
+}
+
+func (i projectReleasePreflightInput) matchesPlan(plan OperationPlan) bool {
+	m, ok := plan.projectReleaseManifest()
+	return ok && plan.valid() && m.Target.key() == i.Profile && m.Target.Generation == i.Generation
+}
+
+func (i projectReleasePreflightInput) matchesCatalogPlan(targets projectReleaseTargets, plan OperationPlan) bool {
+	m, ok := plan.projectReleaseManifest()
+	return ok && m.Target.key() == i.Profile && m.Target.Generation == i.Generation && targets[i.Profile] == m.Target
+}
+
+func projectReleasePreflights() connectorPreflights[projectReleaseTargets, projectReleasePreflightInput] {
+	return connectorPreflights[projectReleaseTargets, projectReleasePreflightInput]{
+		table: "cmp_local_project_release_preflights", catalog: "project_release_targets", events: "local_project_release_preflight_", renewable: true,
+	}
+}
+
+func checkProjectReleaseCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
+	m, ok := plan.projectReleaseManifest()
+	if !ok {
+		return ErrConflict
+	}
+	targets, err := projectReleasePreflights().readCatalog(ctx, tx, scope, connector)
+	if err != nil {
+		return err
+	}
+	if targets[m.Target.key()] != m.Target {
+		return ErrConflict
+	}
+	return nil
+}
+
+func PruneProjectReleasePreflights(ctx context.Context, tx *sql.Tx, tenant, project string) error {
+	return projectReleasePreflights().prune(ctx, tx, tenant, project)
+}
+
+func (a agent) pollProjectReleasePreflights(ctx context.Context) error {
+	token, err := a.token()
+	if err != nil {
+		return err
+	}
+	targets, paths, catalogErr := describeProjectReleaseCatalog(ctx, a.config)
+	var refreshErr error
+	err = pollLeasedConnectorPreflight(a, ctx, token, projectReleaseSegment, targets, catalogErr,
+		func(ctx context.Context, work projectReleasePreflightInput, lease string) (*OperationPlan, error) {
+			plan, catalogErr, err := runPreflightWithHeartbeat(ctx,
+				func(ctx context.Context) (*OperationPlan, error) {
+					return prepareProjectReleasePreflight(ctx, paths[work.Profile], targets[work.Profile])
+				},
+				func(ctx context.Context) (error, error) {
+					return refreshConnectorPreflight(a, ctx, projectReleaseSegment, work, lease, describeProjectReleaseCatalog)
+				},
+			)
+			refreshErr = catalogErr
+			return plan, err
+		})
+	return errors.Join(err, refreshErr)
+}
+
+func describeProjectReleaseCatalog(ctx context.Context, cfg collectorConfig) (projectReleaseTargets, map[string]string, error) {
+	targets := make(projectReleaseTargets, len(cfg.ProjectReleases)*2)
+	paths := make(map[string]string, len(cfg.ProjectReleases)*2)
+	if !cfg.ProjectReleaseConsole {
+		return targets, paths, nil
+	}
+	var catalogErr error
+	for _, path := range cfg.ProjectReleases {
+		if err := ctx.Err(); err != nil {
+			return make(projectReleaseTargets), nil, errors.Join(catalogErr, err)
+		}
+		descriptor, err := delivery.DescribeProjectRelease(path)
+		if err != nil {
+			catalogErr = errors.Join(catalogErr, err)
+			continue
+		}
+		for _, action := range []string{"deploy", "rollback"} {
+			target := projectReleaseTarget{ProjectReleaseDescriptor: descriptor, Action: action}
+			key := target.key()
+			if _, duplicate := targets[key]; duplicate || !target.valid() {
+				return make(projectReleaseTargets), nil, errors.Join(catalogErr, ErrConflict)
+			}
+			targets[key], paths[key] = target, path
+		}
+	}
+	return targets, paths, catalogErr
+}
+
+func prepareProjectReleasePreflight(ctx context.Context, path string, target projectReleaseTarget) (*OperationPlan, error) {
+	if path == "" || !target.valid() {
+		return nil, ErrConflict
+	}
+	preview, err := delivery.PreviewProjectRelease(ctx, path, target.Action)
+	if err != nil {
+		if errors.Is(err, delivery.ErrProjectReleaseIneligible) {
+			return nil, errors.Join(ErrConflict, err)
+		}
+		return nil, err
+	}
+	if preview.Candidate != target.ProjectReleaseDescriptor {
+		return nil, ErrConflict
+	}
+	manifest, err := json.Marshal(projectReleaseManifest{Target: target, IntentSHA: preview.Intent.SHA256,
+		PreviousState: preview.PreviousState, PreviousFragment: preview.PreviousFragment})
+	if err != nil {
+		return nil, err
+	}
+	plan := projectReleasePlan(preview.Intent)
+	plan.Manifest = string(manifest)
+	plan.SHA256 = plan.projectReleaseFingerprint()
+	if !plan.valid() {
+		return nil, ErrConflict
+	}
+	return &plan, nil
+}

@@ -15,6 +15,9 @@ const systemUnitDirectory = "/etc/systemd/system"
 
 var errProjectRelease = errors.New("cannot verify native project release")
 
+// ErrProjectReleaseIneligible 表示候选版本已经部署，或回滚目标缺少现场基线。
+var ErrProjectReleaseIneligible = errors.New("project release does not change the current service or has no rollback baseline")
+
 type ProjectReleaseProfile struct {
 	Name           string `json:"name"`
 	Version        string `json:"version"`
@@ -36,6 +39,8 @@ type nativeRelease struct {
 	boot     string
 	artifact string
 	language string
+	memory   int
+	cpu      int
 }
 
 type nativeReleaseBaseline struct {
@@ -47,6 +52,7 @@ type nativeReleaseBaseline struct {
 type nativeReleaseRecord struct {
 	Fingerprint string                `json:"fingerprint"`
 	Baseline    nativeReleaseBaseline `json:"baseline"`
+	Witness     bool                  `json:"witness,omitempty"`
 }
 
 func loadProjectRelease(ctx context.Context, path string) (nativeRelease, error) {
@@ -86,7 +92,8 @@ func loadProjectReleaseCandidate(path string, render func(NativeProject) (Projec
 	if err != nil {
 		return nativeRelease{}, err
 	}
-	return nativeRelease{ProjectReleaseProfile: profile, unit: unit, boot: strings.TrimSpace(string(boot)), artifact: sum(data), language: project.Kind}, nil
+	return nativeRelease{ProjectReleaseProfile: profile, unit: unit, boot: strings.TrimSpace(string(boot)), artifact: sum(data),
+		language: project.Kind, memory: project.MemoryMiB, cpu: project.CPUMilli}, nil
 }
 
 func (n nativeRelease) service(digest string) siteService {
@@ -122,36 +129,48 @@ func (n nativeRelease) intent(action string, previous nativeReleaseBaseline) Pro
 }
 
 func PlanProjectRelease(ctx context.Context, profile, action string) (ProjectReleaseIntent, error) {
+	preview, err := PreviewProjectRelease(ctx, profile, action)
+	return preview.Intent, err
+}
+
+func PreviewProjectRelease(ctx context.Context, profile, action string) (_ ProjectReleasePreview, retErr error) {
 	if action != "deploy" && action != "rollback" {
-		return ProjectReleaseIntent{}, errProjectRelease
+		return ProjectReleasePreview{}, errProjectRelease
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	n, err := loadProjectRelease(ctx, profile)
 	if err != nil {
-		return ProjectReleaseIntent{}, err
+		return ProjectReleasePreview{}, err
 	}
 	units, err := os.OpenRoot(systemUnitDirectory)
 	if err != nil {
-		return ProjectReleaseIntent{}, err
+		return ProjectReleasePreview{}, err
 	}
-	defer func() { _ = units.Close() }()
+	defer func() { retErr = errors.Join(retErr, units.Close()) }()
 	before, err := n.baseline(ctx, units)
-	if err != nil || (before.Active == "absent" && action == "rollback") || before.Unit == n.unit.Unit {
-		return ProjectReleaseIntent{}, errProjectRelease
+	if err != nil {
+		return ProjectReleasePreview{}, errors.Join(errProjectRelease, err)
+	}
+	if before.Active == "absent" && action == "rollback" || before.Unit == n.unit.Unit {
+		return ProjectReleasePreview{}, ErrProjectReleaseIneligible
 	}
 	if err := n.verify(ctx); err != nil {
-		return ProjectReleaseIntent{}, err
+		return ProjectReleasePreview{}, err
 	}
-	return n.intent(action, before), nil
+	result := ProjectReleasePreview{Intent: n.intent(action, before), Candidate: n.descriptor(), PreviousState: before.Active}
+	if before.Unit != "" {
+		result.PreviousFragment = sum([]byte(before.Unit))
+	}
+	return result, nil
 }
 
-func (n nativeRelease) verify(ctx context.Context) error {
+func (n nativeRelease) verify(ctx context.Context) (retErr error) {
 	dir, err := os.MkdirTemp("", "plumego-project-unit-")
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() { retErr = errors.Join(retErr, os.RemoveAll(dir)) }()
 	unit := filepath.Join(dir, n.unit.Name)
 	if err := os.WriteFile(unit, []byte(n.unit.Unit), 0600); err != nil {
 		return err
@@ -159,7 +178,7 @@ func (n nativeRelease) verify(ctx context.Context) error {
 	cmd := exec.CommandContext(ctx, n.SystemdAnalyze, "verify", unit)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C"}
 	if err := cmd.Run(); err != nil {
-		return errProjectRelease
+		return errors.Join(errProjectRelease, err)
 	}
 	return nil
 }

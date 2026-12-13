@@ -18,6 +18,8 @@ import { readComposeCatalogManifest } from './compose-catalog'
 import { siteTemplateLabel } from './site-catalog'
 import { firewallPlanFields } from './firewall/FirewallPlanDetails'
 import { readFirewallPlan } from './firewall/schema'
+import { readProjectReleaseManifest } from '../projects/release-schema'
+import { projectReleaseFields } from '../projects/ProjectReleaseFields'
 
 const interruption = () => translate('delivery.impact_interrupt')
 const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
@@ -41,6 +43,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   )
   const firewall = plan.kind === 'site-firewall' && readFirewallPlan(plan.manifest)
   if (firewall) fields.push(...firewallPlanFields(firewall))
+  const projectRelease = plan.kind === 'site-project-release' && readProjectReleaseManifest(plan.manifest)
+  if (projectRelease) fields.push(...projectReleaseFields(projectRelease))
   const compose = plan.kind === 'compose' && readComposeCatalogManifest(plan.manifest)
   if (compose) {
     fields.push(

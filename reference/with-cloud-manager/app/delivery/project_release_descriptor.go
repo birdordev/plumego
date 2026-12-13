@@ -1,0 +1,57 @@
+package delivery
+
+import "strings"
+
+type ProjectReleaseDescriptor struct {
+	Name           string `json:"name"`
+	Version        string `json:"version"`
+	Generation     string `json:"generation"`
+	Runtime        string `json:"runtime"`
+	HostSHA256     string `json:"host_sha256"`
+	ArtifactSHA256 string `json:"artifact_sha256"`
+	FragmentSHA256 string `json:"fragment_sha256"`
+	MemoryMiB      int    `json:"memory_mib"`
+	CPUMilli       int    `json:"cpu_milli"`
+	ReadinessProbe bool   `json:"readiness_probe"`
+}
+
+type ProjectReleasePreview struct {
+	Intent           ProjectReleaseIntent
+	Candidate        ProjectReleaseDescriptor
+	PreviousState    string
+	PreviousFragment string
+}
+
+func (d ProjectReleaseDescriptor) Valid() bool {
+	return ValidNativeProjectName(d.Name) && versionPattern.MatchString(d.Version) &&
+		hexDigestPattern.MatchString(d.Generation) && hexDigestPattern.MatchString(d.HostSHA256) &&
+		hexDigestPattern.MatchString(d.ArtifactSHA256) && hexDigestPattern.MatchString(d.FragmentSHA256) &&
+		(d.Runtime == "generic" || managedProjectRuntimeKind(d.Runtime)) && d.MemoryMiB >= 16 && d.MemoryMiB <= 1048576 &&
+		d.CPUMilli >= 100 && d.CPUMilli <= 128000
+}
+
+func DescribeProjectRelease(path string) (ProjectReleaseDescriptor, error) {
+	n, err := inspectProjectCandidate(path)
+	if err != nil {
+		return ProjectReleaseDescriptor{}, err
+	}
+	return n.descriptor(), nil
+}
+
+func inspectProjectCandidate(path string) (nativeRelease, error) {
+	return loadProjectReleaseCandidate(path, func(project NativeProject) (ProjectUnit, error) {
+		return composeProjectUnit(project, func(path, digest string, _ bool) error {
+			if !safeAbsolute(path) || !hexDigestPattern.MatchString(digest) {
+				return errProjectRelease
+			}
+			return nil
+		})
+	})
+}
+
+func (n nativeRelease) descriptor() ProjectReleaseDescriptor {
+	return ProjectReleaseDescriptor{Name: n.Name, Version: n.Version, Runtime: n.language, HostSHA256: n.HostSHA256,
+		Generation:     sum([]byte(strings.Join([]string{"project-release-console", n.boot, n.artifact}, "\x00"))),
+		ArtifactSHA256: n.artifact, FragmentSHA256: n.unit.SHA256, MemoryMiB: n.memory, CPUMilli: n.cpu,
+		ReadinessProbe: n.ReadinessURL != ""}
+}

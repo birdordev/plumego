@@ -1,0 +1,21 @@
+{
+  "delivery.project_release_workbench": "Release or roll back",
+  "delivery.project_release_no_targets": "No versions of this project are registered for release.",
+  "delivery.project_release_target": "Version and action",
+  "delivery.project_release_preflight": "Check release",
+  "delivery.project_release_waiting": "Checking the candidate and the current systemd unit.",
+  "delivery.project_release_ineligible": "This version cannot be used for the selected action. Rollback requires a previously successful release.",
+  "delivery.project_release_unavailable": "The connector could not verify the release.",
+  "delivery.project_release_absent": "Undeployed",
+  "delivery.project_release_active": "Active",
+  "delivery.project_release_inactive": "Stopped",
+  "delivery.project_release_failed": "Failed",
+  "delivery.project_release_previous_state": "Current service state",
+  "delivery.project_release_previous_unit": "Current unit digest",
+  "delivery.project_release_candidate_unit": "Candidate unit digest",
+  "delivery.project_release_limits": "Candidate resource limits",
+  "delivery.project_release_limits_value": "CPU {{0}} mCPU, memory {{1}} MiB",
+  "delivery.project_release_readiness": "Readiness check",
+  "delivery.project_release_http_readiness": "Stable process and HTTP probe",
+  "delivery.project_release_process_readiness": "Stable process"
+}

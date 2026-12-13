@@ -1,0 +1,21 @@
+{
+  "delivery.project_release_workbench": "发布或回滚",
+  "delivery.project_release_no_targets": "本项目暂无可发布的登记版本。",
+  "delivery.project_release_target": "版本和操作",
+  "delivery.project_release_preflight": "生成发布预检",
+  "delivery.project_release_waiting": "正在核验候选制品和当前 systemd 单元。",
+  "delivery.project_release_ineligible": "该版本不符合所选操作条件。回滚需要选择曾成功发布的版本。",
+  "delivery.project_release_unavailable": "连接器未能完成发布预检。",
+  "delivery.project_release_absent": "未部署",
+  "delivery.project_release_active": "运行中",
+  "delivery.project_release_inactive": "已停止",
+  "delivery.project_release_failed": "失败",
+  "delivery.project_release_previous_state": "当前服务状态",
+  "delivery.project_release_previous_unit": "当前单元摘要",
+  "delivery.project_release_candidate_unit": "候选单元摘要",
+  "delivery.project_release_limits": "候选资源限制",
+  "delivery.project_release_limits_value": "CPU {{0}} mCPU，内存 {{1}} MiB",
+  "delivery.project_release_readiness": "就绪检查",
+  "delivery.project_release_http_readiness": "进程稳定并通过 HTTP 探针",
+  "delivery.project_release_process_readiness": "进程稳定"
+}

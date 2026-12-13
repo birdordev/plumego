@@ -1,0 +1,21 @@
+{
+  "delivery.project_release_workbench": "發佈或復原",
+  "delivery.project_release_no_targets": "本專案目前沒有可發佈的登記版本。",
+  "delivery.project_release_target": "版本和操作",
+  "delivery.project_release_preflight": "產生發佈預檢",
+  "delivery.project_release_waiting": "正在核對候選製品和目前 systemd 單元。",
+  "delivery.project_release_ineligible": "該版本不符合所選操作條件。復原需要選擇曾成功發佈的版本。",
+  "delivery.project_release_unavailable": "連接器未能完成發佈預檢。",
+  "delivery.project_release_absent": "未部署",
+  "delivery.project_release_active": "執行中",
+  "delivery.project_release_inactive": "已停止",
+  "delivery.project_release_failed": "失敗",
+  "delivery.project_release_previous_state": "目前服務狀態",
+  "delivery.project_release_previous_unit": "目前單元摘要",
+  "delivery.project_release_candidate_unit": "候選單元摘要",
+  "delivery.project_release_limits": "候選資源限制",
+  "delivery.project_release_limits_value": "CPU {{0}} mCPU，記憶體 {{1}} MiB",
+  "delivery.project_release_readiness": "就緒檢查",
+  "delivery.project_release_http_readiness": "程序穩定並通過 HTTP 探查",
+  "delivery.project_release_process_readiness": "程序穩定"
+}

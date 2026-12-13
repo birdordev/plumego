@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/netip"
@@ -21,23 +22,19 @@ func validProjectReadinessURL(raw string) bool {
 	return err == nil && addr.IsLoopback() && addr.Zone() == "" && portErr == nil && port > 0
 }
 
-func (n nativeRelease) verifyReadiness(ctx context.Context, previous string) bool {
-	if !n.ready(ctx, n.unit.SHA256, previous) {
-		return false
-	}
-	if n.ReadinessURL == "" {
-		return true
-	}
-	service := n.service(n.unit.SHA256)
-	initial, err := service.state(ctx)
-	if err != nil || initial.Active != "active" || initial.Detail != "running" || initial.Invocation == "" || initial.Invocation == previous {
-		return false
+func (n nativeRelease) verifyReadiness(ctx context.Context, previous string) (string, error) {
+	invocation, err := n.readyInvocation(ctx, n.unit.SHA256, previous)
+	if err != nil || n.ReadinessURL == "" {
+		return invocation, err
 	}
 	if !awaitProjectReadiness(ctx, n.ReadinessURL, 12*time.Second) {
-		return false
+		return "", errProjectRelease
 	}
-	current, err := service.state(ctx)
-	return err == nil && current == initial
+	current, err := n.service(n.unit.SHA256).state(ctx)
+	if err != nil || current.Active != "active" || current.Detail != "running" || current.Invocation != invocation {
+		return "", errors.Join(errProjectRelease, err)
+	}
+	return invocation, nil
 }
 
 func awaitProjectReadiness(ctx context.Context, endpoint string, timeout time.Duration) bool {
@@ -59,8 +56,7 @@ func awaitProjectReadiness(ctx context.Context, endpoint string, timeout time.Du
 		}
 		res, err := client.Do(req)
 		if err == nil {
-			_ = res.Body.Close()
-			if res.StatusCode >= 200 && res.StatusCode < 300 {
+			if err := res.Body.Close(); err == nil && res.StatusCode >= 200 && res.StatusCode < 300 {
 				return ctx.Err() == nil
 			}
 		}

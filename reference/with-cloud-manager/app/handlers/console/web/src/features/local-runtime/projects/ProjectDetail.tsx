@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { canExecute } from '@/features/session/project'
+import { sessionSnapshot } from '@/features/session/store'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
@@ -13,6 +14,7 @@ import { dateText } from '../format'
 import { readNativeProject } from './api'
 import { ObservationAge, observedProjectState } from './observation'
 import type { ProjectObservation } from './schema'
+import { ProjectReleasePreflight } from './ProjectReleasePreflight'
 
 export function ProjectDetail({ connector, project, close }: { connector: string; project: string; close: () => void }) {
   const target = connector + '/native-projects/' + encodeURIComponent(project)
@@ -20,6 +22,14 @@ export function ProjectDetail({ connector, project, close }: { connector: string
   const [before, setBefore] = useState('')
   const [revision, refresh] = useState(0)
   const [entry, select] = useState<LocalOperation>()
+  const [preflight, showPreflight] = useState(false)
+
+  function saved(submitted: LocalOperation) {
+    showPreflight(false)
+    setBefore('')
+    select(submitted)
+    refresh((value) => value + 1)
+  }
 
   function changePage(cursor: string) {
     select(undefined)
@@ -31,15 +41,14 @@ export function ProjectDetail({ connector, project, close }: { connector: string
     <div className="row-actions">
       <button type="button" onClick={close}>{translate('delivery.project_back')}</button>
       <button type="button" onClick={() => { select(undefined); refresh((value) => value + 1) }}>{translate('ui.refresh_list')}</button>
+      {sessionSnapshot()?.project.role === 'admin' && <button type="button" aria-expanded={preflight}
+        onClick={() => showPreflight(!preflight)}>{translate('delivery.project_release_workbench')}</button>}
       {before && <button type="button" onClick={() => changePage('')}>{translate('ui.back_to_first_page')}</button>}
     </div>
+    {preflight && <ProjectReleasePreflight key={project} connector={connector} project={project} saved={saved} />}
     {canExecute() && <details>
       <summary>{translate('delivery.submit')}</summary>
-      <SubmitPlan target={operations} project={project} saved={(submitted) => {
-        setBefore('')
-        select(submitted)
-        refresh((value) => value + 1)
-      }} />
+      <SubmitPlan target={operations} project={project} saved={saved} />
     </details>}
     <ProjectReleasePage key={revision + ':' + before}
       target={target + (before ? '?' + new URLSearchParams({ before }) : '')}

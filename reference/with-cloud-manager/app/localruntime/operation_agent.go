@@ -119,6 +119,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, executionErr = composeOperation(workCtx, a.config, *op, execute, authorize)
 	case firewallChangeKind:
 		state, dispatched, executionErr = managedFirewallOperation(workCtx, a.config, *op, execute, authorize)
+	case projectReleaseKind:
+		state, dispatched, executionErr = projectReleaseOperation(workCtx, a.config, *op, execute, authorize)
 	case siteCertificateBindingKind:
 		if op.Plan.Action == "automate" {
 			state, dispatched, certificateACME, executionErr = siteCertificateACMEOperation(workCtx, a.config, *op, execute, authorize)
@@ -203,8 +205,6 @@ func runLocalOperation(ctx context.Context, config collectorConfig, op Operation
 		return siteFileOperation(ctx, config, op, execute, beforeWrite)
 	case "site-systemd":
 		return siteServiceOperation(ctx, config, op, execute, beforeWrite)
-	case projectReleaseKind:
-		return projectReleaseOperation(ctx, config, op, execute, beforeWrite)
 	case "site-postgres-restore", "site-mysql-restore", "site-postgres-stream-restore":
 		return databaseOperation(ctx, config, op, execute, beforeWrite)
 	case "kubernetes-install":

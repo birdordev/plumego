@@ -214,6 +214,10 @@ func (p OperationPlan) valid() bool {
 		_, valid := p.firewallManifest()
 		return valid && p.Source == "" && p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Size == 0
 	}
+	if p.projectReleaseBound() {
+		_, valid := p.projectReleaseManifest()
+		return valid && p.Source == "" && p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Size == 0
+	}
 	if p.Manifest != "" {
 		return false
 	}
@@ -296,7 +300,7 @@ func (p OperationPlan) workspaceWrite() bool {
 }
 
 func (p OperationPlan) requiresOperationManager() bool {
-	return p.composeCatalogBound() || p.Kind == siteCertificateBindingKind || p.Kind == nativeLNMPReleaseKind || p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
+	return p.composeCatalogBound() || p.projectReleaseBound() || p.Kind == siteCertificateBindingKind || p.Kind == nativeLNMPReleaseKind || p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
 		p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind ||
 		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind
 }

@@ -76,6 +76,13 @@ func firewallPreflightHTTP() connectorPreflightHTTP[firewallTargets, firewallPre
 	}
 }
 
+func projectReleasePreflightHTTP() connectorPreflightHTTP[projectReleaseTargets, projectReleasePreflightInput] {
+	return connectorPreflightHTTP[projectReleaseTargets, projectReleasePreflightInput]{
+		preflights: projectReleasePreflights(), segment: projectReleaseSegment, operationName: "ProjectRelease", description: "native project releases and rollbacks",
+		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 64 << 10, receiptLimit: localOperationPlanLimit,
+	}
+}
+
 func certificatePreflightHTTP() connectorPreflightHTTP[certificateTargets, certificatePreflightInput] {
 	return connectorPreflightHTTP[certificateTargets, certificatePreflightInput]{
 		preflights: certificatePreflights(), segment: "certificate", operationName: "CertificateBinding", description: "site certificate binding",

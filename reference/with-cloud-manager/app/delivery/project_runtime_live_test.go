@@ -188,10 +188,10 @@ func (site runtimeReleaseSite) verifyUpgradeAndRollback(t *testing.T, old, newer
 		if err != nil {
 			t.Fatal(err)
 		}
-		state, written := ExecuteProjectRelease(t.Context(), step.release.profile, plan.Version+"-"+step.action, plan, true,
+		state, written, err := ExecuteProjectRelease(t.Context(), step.release.profile, plan.Version+"-"+step.action, plan, true,
 			func(context.Context) error { return nil })
-		if !written || state != "running" {
-			t.Fatalf("%s %s: state=%q dispatched=%t", step.action, plan.Version, state, written)
+		if !written || state != "running" || err != nil {
+			t.Fatalf("%s %s: state=%q dispatched=%t error=%v", step.action, plan.Version, state, written, err)
 		}
 		response, err := client.Get(site.url)
 		if err != nil {

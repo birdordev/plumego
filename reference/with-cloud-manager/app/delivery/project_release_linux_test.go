@@ -146,14 +146,14 @@ func TestLiveNativeProjectRelease(t *testing.T) {
 		}
 		id := step.version + "-" + step.action
 		deny := func(context.Context) error { return errors.New("approval missing") }
-		if state, written := ExecuteProjectRelease(ctx, profiles[step.version], id, intent, true, deny); state != "" || written {
-			t.Fatalf("denied release dispatched: %q %t", state, written)
+		if state, written, err := ExecuteProjectRelease(ctx, profiles[step.version], id, intent, true, deny); state != "" || written || err == nil {
+			t.Fatalf("denied release: %q %t %v", state, written, err)
 		}
-		if state, written := ExecuteProjectRelease(ctx, profiles[step.version], id, intent, true, func(context.Context) error { return nil }); state != step.state || !written {
-			t.Fatalf("%s %s got state=%q dispatch=%t", step.action, step.version, state, written)
+		if state, written, err := ExecuteProjectRelease(ctx, profiles[step.version], id, intent, true, func(context.Context) error { return nil }); state != step.state || !written || (err != nil) != (step.state == "rolled_back") {
+			t.Fatalf("%s %s got state=%q dispatch=%t error=%v", step.action, step.version, state, written, err)
 		}
-		if state, written := ExecuteProjectRelease(ctx, profiles[step.version], id, intent, false, nil); state != step.state || written {
-			t.Fatalf("reconcile %s got state=%q dispatch=%t", step.version, state, written)
+		if state, written, err := ExecuteProjectRelease(ctx, profiles[step.version], id, intent, false, nil); state != step.state || written || err != nil {
+			t.Fatalf("reconcile %s got state=%q dispatch=%t error=%v", step.version, state, written, err)
 		}
 		if raw, err := os.ReadFile(target); err != nil || !strings.Contains(string(raw), "("+step.current+")") {
 			t.Fatalf("wrong installed release after %s: %v", step.version, err)
@@ -166,8 +166,8 @@ func TestLiveNativeProjectRelease(t *testing.T) {
 			if err := os.Remove(filepath.Join(journal, id+".json.ready")); err != nil {
 				t.Fatal(err)
 			}
-			if state, written := ExecuteProjectRelease(ctx, profiles[step.version], id, intent, false, nil); state != "" || written {
-				t.Fatalf("reconcile without a persisted readiness receipt: %q %t", state, written)
+			if state, written, err := ExecuteProjectRelease(ctx, profiles[step.version], id, intent, false, nil); state != "" || written || !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("reconcile without a persisted readiness receipt: %q %t %v", state, written, err)
 			}
 		}
 	}

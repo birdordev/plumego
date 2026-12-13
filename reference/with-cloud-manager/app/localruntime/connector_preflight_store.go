@@ -127,6 +127,15 @@ func (f connectorPreflights[C, I]) get(ctx context.Context, s Store, token strin
 			if targets.empty() {
 				result.Status = "unavailable"
 			}
+			return nil
+		}
+		if state.Plan != nil && state.Plan.projectReleaseBound() {
+			if err := checkOperationVersion(ctx, tx, scope, connector, *state.Plan); err != nil {
+				if !errors.Is(err, ErrConflict) {
+					return err
+				}
+				result.Status, result.Plan = "ineligible", nil
+			}
 		}
 		return nil
 	})
@@ -188,7 +197,7 @@ func (f connectorPreflights[C, I]) submit(ctx context.Context, s Store, token st
 				return err
 			}
 		}
-		if _, lnmp := state.Plan.nativeLNMPCatalogPlan(); lnmp || state.Plan.composeCatalogBound() || state.Plan.Kind == siteCertificateBindingKind {
+		if _, lnmp := state.Plan.nativeLNMPCatalogPlan(); lnmp || state.Plan.composeCatalogBound() || state.Plan.projectReleaseBound() || state.Plan.Kind == siteCertificateBindingKind {
 			if err := checkOperationVersion(ctx, tx, scope, connector, *state.Plan); err != nil {
 				return err
 			}

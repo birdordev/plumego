@@ -32,6 +32,7 @@ type collectorConfig struct {
 	FileProfiles          []string                   `json:"file_profiles,omitempty"`
 	ServiceProfiles       []string                   `json:"service_profiles,omitempty"`
 	ProjectReleases       []string                   `json:"project_release_profiles,omitempty"`
+	ProjectReleaseConsole bool                       `json:"project_release_console,omitempty"`
 	ProjectRuntimes       []string                   `json:"project_runtime_profiles,omitempty"`
 	SiteRecoveryDrills    []string                   `json:"site_recovery_drills,omitempty"`
 	PVCRecoveries         []string                   `json:"pvc_recovery_profiles,omitempty"`
@@ -91,6 +92,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 			len(cfg.ContainerLifecycles) == 0 && len(cfg.NativeLNMPReleases) == 0 && !cfg.hasCertificateOperations() && len(cfg.PVCRecoveries) == 0 && len(cfg.PostgresPITR) == 0 && len(cfg.MySQLPITR) == 0 && len(cfg.KeeperApprovals) == 0 && len(cfg.ClickHouseRestores) == 0 && len(cfg.CacheAOFRestores) == 0 && (len(cfg.PodmanCompose) == 0 || len(cfg.ComposeProfiles) == 0)) ||
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
 		cfg.FirewallConsole && (len(cfg.FirewallChanges) == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
+		cfg.ProjectReleaseConsole && (len(cfg.ProjectReleases) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		(cfg.OperationWorkers != 0 && !cfg.managedOperations()) ||
 		(len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations()) && !cleanAbsolute(cfg.OperationJournal) ||
 		((cfg.hasWorkspaceWrites() || len(cfg.FirewallChanges) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.ProjectRuntimes) != 0 ||

@@ -1,0 +1,159 @@
+package apitest
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	cloudapp "with-cloud-manager/app"
+	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/localruntime"
+	"with-cloud-manager/app/routers"
+	"with-cloud-manager/internal/dbtest"
+)
+
+func TestNativeProjectWebReleaseApproval(t *testing.T) {
+	db := dbtest.Open(t)
+	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	tokens := seedWorkspaceEditActors(t, db)
+	app, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	send := func(method, path, actor string, body any, want int, out any) {
+		t.Helper()
+		req := httptest.NewRequest(method, path, nil)
+		if body != nil {
+			req = httptest.NewRequest(method, path, strings.NewReader(workspaceJSON(t, body)))
+		}
+		req.Header.Set("Authorization", "Bearer "+tokens[actor])
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s as %s returned %d, want %d: %s", method, path, actor, rec.Code, want, rec.Body)
+		}
+		if out != nil {
+			testsupport.DecodeProjectData(t, rec, out)
+		}
+	}
+	plans := nativeProjectWebFixtures(t)
+	const preflight = editConnector + "/project-release-preflights"
+	const claimURL = editConnector + "/project-release-preflight-claim"
+	const operations = editConnector + "/operations"
+	const claimOperation = editConnector + "/operation-claim"
+	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", localruntime.Registration{ID: "site", Agent: "agent"}, 201, nil)
+	send("PUT", editConnector+"/observation", "agent", localruntime.Report{Sequence: 1}, 200, nil)
+	send("GET", editConnector+"/project-release-targets", "viewer", nil, 403, nil)
+	for _, tc := range []struct{ id, action, preview string }{
+		{"00000000-0000-4000-8000-000000000061", "rollback", "ineligible"},
+		{"00000000-0000-4000-8000-000000000062", "deploy", "ready"},
+		{"00000000-0000-4000-8000-000000000063", "rollback", "ready"},
+	} {
+		plan := plans[tc.action]
+		key := composeFixtureDigest(strings.Join([]string{"native-project", plan.Target, plan.Version, plan.Action}, "\x00"))
+		var manifest struct{ Target json.RawMessage }
+		if err := json.Unmarshal([]byte(plan.Manifest), &manifest); err != nil {
+			t.Fatal(err)
+		}
+		var target struct{ Generation string }
+		if err := json.Unmarshal(manifest.Target, &target); err != nil {
+			t.Fatal(err)
+		}
+		targets := map[string]json.RawMessage{key: manifest.Target}
+		empty := map[string]string{}
+		item := preflight + "/" + tc.id
+		op := operations + "/" + tc.id
+		send("POST", claimURL, "agent", targets, 200, nil)
+		input := map[string]string{"id": tc.id, "profile": key, "generation": target.Generation}
+		send("POST", preflight, "admin", input, 201, nil)
+		var claim struct{ Lease string }
+		send("POST", claimURL, "agent", targets, 200, &claim)
+		if claim.Lease == "" {
+			t.Fatal("missing preflight lease")
+		}
+		send("POST", item+"/renew", "agent", map[string]any{"lease": claim.Lease, "targets": targets}, 200, nil)
+		send("PUT", item+"/receipt", "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": plan}, 200, nil)
+		var displayed localruntime.ConnectorPreflightState
+		send("GET", item, "admin", nil, 200, &displayed)
+		if displayed.Status != tc.preview || (displayed.Plan != nil) != (tc.preview == "ready") {
+			t.Fatalf("unexpected preview: %+v", displayed)
+		}
+		fingerprint := map[string]string{"sha256": plan.SHA256}
+		if tc.preview != "ready" {
+			send("POST", item+"/submit", "admin", fingerprint, 409, nil)
+			continue
+		}
+		send("POST", operations, "admin", localruntime.OperationInput{ID: tc.id, Plan: plan}, 400, nil)
+		send("POST", item+"/submit", "admin", fingerprint, 201, nil)
+		review := localruntime.OperationReview{Action: "approve", SHA256: plan.SHA256}
+		send("PUT", op+"/review", "admin", review, 403, nil)
+		send("POST", claimURL, "agent", empty, 200, nil)
+		send("PUT", op+"/review", "reviewer", review, 409, nil)
+		send("POST", claimURL, "agent", targets, 200, nil)
+		send("PUT", op+"/review", "reviewer", review, 200, nil)
+		var unleased, work localruntime.OperationWork
+		send("POST", claimOperation, "agent", nil, 200, &unleased)
+		if unleased.Mode != "idle" {
+			t.Fatal("browser plan was dispatched by the unleased operation queue")
+		}
+		send("POST", claimOperation+"?mode=target", "agent", nil, 200, &work)
+		if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != tc.id || work.Lease == "" {
+			t.Fatal("missing release operation lease")
+		}
+		lease := map[string]string{"lease": work.Lease, "sha256": plan.SHA256}
+		receipt := map[string]string{"lease": work.Lease, "sha256": plan.SHA256, "status": "succeeded", "state": "running"}
+		send("PUT", op+"/receipt", "agent", receipt, 409, nil)
+		send("POST", claimURL, "agent", empty, 200, nil)
+		send("POST", op+"/authorize", "agent", lease, 409, nil)
+		send("POST", claimURL, "agent", targets, 200, nil)
+		send("POST", op+"/authorize", "agent", lease, 200, nil)
+		var finished localruntime.Operation
+		send("PUT", op+"/receipt", "agent", receipt, 200, &finished)
+		if finished.Status != "succeeded" || finished.Plan != plan || finished.Receipt == nil || finished.Receipt.State != "running" {
+			t.Fatalf("unexpected terminal receipt: %+v", finished)
+		}
+	}
+}
+
+func nativeProjectWebFixtures(t *testing.T) map[string]localruntime.OperationPlan {
+	t.Helper()
+	plans := make(map[string]localruntime.OperationPlan)
+	if path := os.Getenv("CMP_TEST_PROJECT_WEB_PLANS"); path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &plans); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		for _, action := range []string{"deploy", "rollback"} {
+			artifact := strings.Repeat("a", 64)
+			plan := localruntime.OperationPlan{Kind: "site-project-release", Target: "billing", Version: "v1", Action: action,
+				ArtifactSHA256: artifact, BaselineSHA256: strings.Repeat("b", 64)}
+			plan.Manifest = `{"target":{"name":"billing","version":"v1","generation":"` + strings.Repeat("c", 64) + `","runtime":"go","host_sha256":"` +
+				strings.Repeat("d", 64) + `","artifact_sha256":"` + artifact + `","fragment_sha256":"` + strings.Repeat("e", 64) +
+				`","memory_mib":64,"cpu_milli":300,"readiness_probe":true,"action":"` + action + `"},"intent_sha256":"` + strings.Repeat("f", 64) + `"`
+			if action == "deploy" {
+				plan.Manifest += `,"previous_state":"absent"}`
+			} else {
+				plan.Manifest += `,"previous_state":"active","previous_fragment_sha256":"` + strings.Repeat("9", 64) + `"}`
+			}
+			plan.SHA256 = composeFixtureDigest(strings.Join([]string{"native-project-console-v1", plan.Target, plan.Version,
+				plan.Action, plan.ArtifactSHA256, plan.BaselineSHA256, plan.Manifest}, "\x00"))
+			plans[action] = plan
+		}
+	}
+	if plans["deploy"].Target == "" || plans["rollback"].Target != plans["deploy"].Target {
+		t.Fatal("missing project plans")
+	}
+	return plans
+}

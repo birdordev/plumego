@@ -33,14 +33,7 @@ func InspectProjectDeployments(ctx context.Context, profiles []string) ([]Projec
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		candidate, err := loadProjectReleaseCandidate(path, func(project NativeProject) (ProjectUnit, error) {
-			return composeProjectUnit(project, func(path, digest string, _ bool) error {
-				if !safeAbsolute(path) || !hexDigestPattern.MatchString(digest) {
-					return errProjectRelease
-				}
-				return nil
-			})
-		})
+		candidate, err := inspectProjectCandidate(path)
 		if err != nil {
 			return nil, errProjectRelease
 		}

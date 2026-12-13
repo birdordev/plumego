@@ -631,6 +631,8 @@ site-delivery service-plan -service "$service_profile" -action restart -id "$ope
 
 ### 原生项目发布与回滚
 
+连接器可开启[原生项目网页发布](project-release-console.md)，直接在项目详情发起预检、发布和回滚审批。
+
 每个可发布的版本保留独立的项目描述和制品。为该版本创建私有发布描述，各版本共用同一个权限为 0700 的 `journal` 目录。
 
 ```json
