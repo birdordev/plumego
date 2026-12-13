@@ -20,13 +20,14 @@ import { PITRPanel } from './pitr/PITRPanel'
 import { ClickHouseRecoveryPanel } from './clickhouse-recovery/ClickHouseRecoveryPanel'
 import { CacheAOFRecoveryPanel } from './cache-aof-recovery/CacheAOFRecoveryPanel'
 import { ComposeCatalogPanel } from './compose/ComposeCatalogPanel'
+import { FirewallPanel } from './firewall/FirewallPanel'
 
 export function DeliveryPanel({ connector, observedAt }: { connector: string; observedAt?: string }) {
   const target = connector + '/operations'
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [preflight, showPreflight] = useState<'compose' | 'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof'>()
+  const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'podman' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
   function saved(updated: LocalOperation) {
     showPreflight(undefined)
@@ -46,6 +47,8 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
     {sessionSnapshot()?.project.role === 'admin' ? <div className="row-actions">
       <button type="button" aria-expanded={preflight === 'compose'}
         onClick={() => showPreflight((open) => open === 'compose' ? undefined : 'compose')}>{translate('delivery.compose_catalog')}</button>
+      <button type="button" aria-expanded={preflight === 'firewall'}
+        onClick={() => showPreflight((open) => open === 'firewall' ? undefined : 'firewall')}>{translate('firewall.workbench')}</button>
       <button type="button" aria-expanded={preflight === 'podman'}
         onClick={() => showPreflight((open) => open === 'podman' ? undefined : 'podman')}>{translate('podman.operations')}</button>
       <button type="button" aria-expanded={preflight === 'retirement'}
@@ -66,6 +69,7 @@ export function DeliveryPanel({ connector, observedAt }: { connector: string; ob
         onClick={() => showPreflight((open) => open === 'cache-aof' ? undefined : 'cache-aof')}>{translate('delivery.cache_aof_restore')}</button>
     </div> : null}
     {preflight === 'compose' ? <ComposeCatalogPanel connector={connector} saved={saved} /> : null}
+    {preflight === 'firewall' ? <FirewallPanel connector={connector} saved={saved} /> : null}
     {preflight === 'podman' ? <PodmanPanel connector={connector} saved={saved} /> : null}
     {preflight === 'native-lnmp' ? <NativeLNMPPanel connector={connector} saved={saved} /> : null}
     {preflight === 'certificate' || preflight === 'certificate-acme' ?

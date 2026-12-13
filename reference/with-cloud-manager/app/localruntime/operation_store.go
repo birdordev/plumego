@@ -37,7 +37,7 @@ func scanOperation(row interface{ Scan(...any) error }) (Operation, error) {
 }
 
 func (s Store) SubmitOperation(ctx context.Context, token string, scope identity.Scope, id string, input OperationInput) (Operation, error) {
-	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.workspaceWrite() || input.Plan.retirementCatalogBound() || input.Plan.composeCatalogBound() {
+	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.workspaceWrite() || input.Plan.retirementCatalogBound() || input.Plan.composeCatalogBound() || input.Plan.firewallBound() {
 		return Operation{}, ErrInvalid
 	}
 	if _, browserPlan := input.Plan.nativeLNMPCatalogPlan(); browserPlan {
@@ -144,7 +144,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		}
 		if review.Action == "abandon" {
 			var expired bool
-			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(clock_timestamp()>=$1,false)`, current.ClaimUntil).Scan(&expired); err != nil {
+			deadline := current.ClaimUntil
+			if current.Plan.firewallBound() && current.WriteAuthorizedAt != nil {
+				deadline = current.RunUntil
+			}
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(clock_timestamp()>=$1,false)`, deadline).Scan(&expired); err != nil {
 				return err
 			}
 			if !expired || current.Status != operationUncertain || current.Requester == actor.Principal {
@@ -192,6 +196,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		}
 		if status == operationApproved && current.Plan.composeCatalogBound() {
 			if err := checkComposeCatalog(ctx, tx, scope, id, current.Plan); err != nil {
+				return err
+			}
+		}
+		if status == operationApproved && current.Plan.firewallBound() {
+			if err := checkFirewallCatalog(ctx, tx, scope, id, current.Plan); err != nil {
 				return err
 			}
 		}

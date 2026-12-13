@@ -32,16 +32,16 @@ func TestLiveManagedFirewallApproval(t *testing.T) {
 	config := collectorConfig{FirewallChanges: []string{path}, OperationWorkers: 1}
 	op := Operation{OperationInput: OperationInput{ID: "firewall-approved-fixture", Plan: plan}}
 	deny := func(context.Context) error { return errors.New("operation is not authorized") }
-	if state, dispatched := runLocalOperation(ctx, config, op, true, deny); state != "" || dispatched {
-		t.Fatalf("unauthorized firewall operation dispatched: %q %t", state, dispatched)
+	if state, dispatched, err := managedFirewallOperation(ctx, config, op, true, deny); state != "" || dispatched || err == nil {
+		t.Fatalf("unauthorized firewall operation: %q %t %v", state, dispatched, err)
 	}
 	if _, err := delivery.FirewallChangeStatus(ctx, guard.StateDir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unauthorized operation created a rollback ticket: %v", err)
 	}
 	gates := 0
 	allow := func(context.Context) error { gates++; return nil }
-	if state, dispatched := runLocalOperation(ctx, config, op, true, allow); state != "guarded" || !dispatched || gates != 2 {
-		t.Fatalf("approved firewall operation got state=%q dispatched=%t gates=%d", state, dispatched, gates)
+	if state, dispatched, err := managedFirewallOperation(ctx, config, op, true, allow); err != nil || state != "guarded" || !dispatched || gates != 2 {
+		t.Fatalf("approved firewall operation got state=%q dispatched=%t gates=%d err=%v", state, dispatched, gates, err)
 	}
 	ticket, err := delivery.FirewallChangeStatus(ctx, guard.StateDir)
 	if err != nil || ticket.OperationID != op.ID || ticket.State != "pending" || ticket.AppliedSHA256 == "" {
@@ -49,16 +49,19 @@ func TestLiveManagedFirewallApproval(t *testing.T) {
 	}
 	wrong := op
 	wrong.ID = "another-firewall-operation"
-	if state, dispatched := runLocalOperation(ctx, config, wrong, false, nil); state != "" || dispatched {
+	if state, dispatched, err := managedFirewallOperation(ctx, config, wrong, false, nil); err != nil || state != "" || dispatched {
 		t.Fatal("read-only reconciliation accepted a different approval ID")
 	}
-	if state, dispatched := runLocalOperation(ctx, config, op, false, nil); state != "guarded" || dispatched {
-		t.Fatalf("guarded application did not reconcile: %q %t", state, dispatched)
+	if state, dispatched, err := managedFirewallOperation(ctx, config, op, false, nil); err != nil || state != "guarded" || dispatched {
+		t.Fatalf("guarded application did not reconcile: %q %t %v", state, dispatched, err)
 	}
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		state, dispatched := runLocalOperation(ctx, config, op, false, nil)
+		state, dispatched, err := managedFirewallOperation(ctx, config, op, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if dispatched {
 			t.Fatal("reconciliation dispatched a second firewall write")
 		}

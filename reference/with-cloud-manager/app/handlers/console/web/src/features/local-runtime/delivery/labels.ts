@@ -103,6 +103,8 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   rolled_back: translate('delivery.project_release_reverted'),
   retired: translate('delivery.gateway_retired'),
   guarded: translate('firewall.change_guarded'),
+  firewall_confirmed: translate('firewall.change_confirmed'),
+  firewall_not_dispatched: translate('firewall.change_not_dispatched'),
   firewall_reverted: translate('firewall.change_reverted'),
   stopped: translate('ui.local_stopped'),
   present: translate('podman.present'),

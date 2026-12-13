@@ -24,7 +24,9 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 			status='uncertain',lease_hash=$4,observe_after=clock_timestamp()+CASE WHEN plan->>'kind' IN ('`+projectRuntimeInstallKind+`','`+keeperApprovalKind+`','`+chRestoreKind+`','`+cacheAOFRestoreKind+`')
 				THEN interval '3 minutes' ELSE interval '30 seconds' END`+operationScope+` AND operation_id=(
 			SELECT operation_id FROM cmp_local_operations`+operationScope+` AND status IN ('claimed','uncertain')
-				AND claim_until<=clock_timestamp() AND COALESCE(observe_after,claim_until)<=clock_timestamp()
+				AND (claim_until<=clock_timestamp() OR (status='uncertain' AND plan->>'kind'='site-firewall'
+					AND COALESCE(plan->>'manifest','')<>'' AND receipt->>'state'='guarded'))
+				AND COALESCE(observe_after,claim_until)<=clock_timestamp()
 				AND NOT EXISTS (SELECT 1 FROM cmp_local_operations AS checking
 					WHERE (checking.tenant_id,checking.project_id,checking.connector_id)=($1,$2,$3)
 						AND checking.status='uncertain' AND checking.observe_after>clock_timestamp())
@@ -44,7 +46,8 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 				THEN interval '10 minutes' WHEN chosen.plan->>'kind'='site-gateway' AND chosen.plan->>'action'='retire'
 					AND COALESCE(chosen.plan->>'manifest','')<>''
 				THEN interval '15 minutes' WHEN chosen.plan->>'kind'='compose' AND COALESCE(chosen.plan->>'manifest','')<>''
-				THEN interval '15 minutes' WHEN chosen.plan->>'kind'='`+workspaceUploadKind+`' AND chosen.plan->'size'>to_jsonb($5::bigint)
+				THEN interval '15 minutes' WHEN chosen.plan->>'kind'='site-firewall' AND COALESCE(chosen.plan->>'manifest','')<>''
+				THEN interval '9 minutes' WHEN chosen.plan->>'kind'='`+workspaceUploadKind+`' AND chosen.plan->'size'>to_jsonb($5::bigint)
 				THEN interval '15 minutes' ELSE interval '3 minutes' END`+operationScope+` AND operation_id=(
 			SELECT candidate.operation_id FROM cmp_local_operations AS candidate
 			WHERE (candidate.tenant_id,candidate.project_id,candidate.connector_id)=($1,$2,$3)

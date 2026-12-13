@@ -963,6 +963,8 @@ site-delivery firewall-confirm -firewall-state "$state" -id "$attempt" -firewall
 
 #### 在控制台审批防火墙变更
 
+项目管理员可以从[防火墙规则工作台](firewall-console.md)对已登记的站点规则发起预检并跟踪确认或回滚。
+
 在站点准备私有审批配置，填写 `name`、`version`、`rules` 和 `guard`。`rules` 与 `guard` 分别指向规则和定时回滚配置。用 `rollback_executable` 和 `rollback_executable_sha256` 固定运行回滚命令的 `site-delivery` 二进制。将审批配置登记到连接器的 `firewall_change_profiles`，开启带租约的执行 worker。
 
 在目标网络命名空间运行 `site-delivery firewall-operation-plan -firewall-approval "$approval" -id "$operation"`。项目管理员将请求导入「应用交付」，另一位审批人核对当前规则与变更摘要后批准。连接器在启动回滚计时器前和应用候选规则前分别核验有效审批。回执记录规则已在自动回滚保护下应用。请继续通过独立管理通道核验，并在站点使用 `firewall-change-status` 与 `firewall-confirm` 确认。临时应用回执与永久确认分别记录。站点在执行回执丢失时按操作 ID 核对应用或回滚状态。

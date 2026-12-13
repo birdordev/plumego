@@ -16,6 +16,8 @@ import { readCacheAOFRestorePlan } from './cacheAOFRestore'
 import { CacheAOFRestoreDetails } from './CacheAOFRestoreDetails'
 import { readComposeCatalogManifest } from './compose-catalog'
 import { siteTemplateLabel } from './site-catalog'
+import { firewallPlanFields } from './firewall/FirewallPlanDetails'
+import { readFirewallPlan } from './firewall/schema'
 
 const interruption = () => translate('delivery.impact_interrupt')
 const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
@@ -37,6 +39,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('ui.operation'), operationActionLabel(plan.kind, plan.action)],
     [translate('pod.release_target'), plan.target],
   )
+  const firewall = plan.kind === 'site-firewall' && readFirewallPlan(plan.manifest)
+  if (firewall) fields.push(...firewallPlanFields(firewall))
   const compose = plan.kind === 'compose' && readComposeCatalogManifest(plan.manifest)
   if (compose) {
     fields.push(

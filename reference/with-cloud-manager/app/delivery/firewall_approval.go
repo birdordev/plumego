@@ -21,6 +21,17 @@ type FirewallOperationIntent struct {
 	Name, Version, SHA256, RulesSHA256, BaselineSHA256 string
 }
 
+type FirewallApprovalSummary struct {
+	HostID          string         `json:"host_sha256"`
+	CurrentRules    int            `json:"current_rules"`
+	ProtectedTCP    []uint16       `json:"protected_tcp"`
+	ProtectedUDP    []uint16       `json:"protected_udp,omitempty"`
+	Block           []FirewallRule `json:"block,omitempty"`
+	ScanScope       string         `json:"scan_scope,omitempty"`
+	ScanPorts       []uint16       `json:"scan_ports,omitempty"`
+	RollbackSeconds int            `json:"rollback_seconds"`
+}
+
 type firewallApproval struct {
 	profile     FirewallApprovalProfile
 	rules       FirewallProfile
@@ -28,14 +39,14 @@ type firewallApproval struct {
 	fingerprint string
 }
 
-func loadFirewallApproval(ctx context.Context, path string) (firewallApproval, error) {
+func loadFirewallApproval(path string) (firewallApproval, error) {
 	var item firewallApproval
 	if err := DecodeFile(path, &item.profile); err != nil {
 		return item, err
 	}
 	p := item.profile
 	if !namePattern.MatchString(p.Name) || !versionPattern.MatchString(p.Version) || !validUnitPath(p.Executable) ||
-		!hexDigestPattern.MatchString(p.ExecutableSHA) || checkProjectArtifact(ctx, p.Executable, p.ExecutableSHA, true) != nil {
+		!hexDigestPattern.MatchString(p.ExecutableSHA) {
 		return item, errFirewallChange
 	}
 	if err := DecodeFile(p.Guard, &item.guard); err != nil {
@@ -69,58 +80,110 @@ func (p firewallApproval) intent(plan, baseline string) FirewallOperationIntent 
 }
 
 func PlanFirewallOperation(ctx context.Context, path string) (FirewallOperationIntent, error) {
-	p, err := loadFirewallApproval(ctx, path)
+	intent, _, _, err := PreviewFirewallApproval(ctx, path)
+	return intent, err
+}
+
+func FirewallApprovalGeneration(path string) (FirewallApprovalProfile, string, error) {
+	p, err := loadFirewallApproval(path)
 	if err != nil {
-		return FirewallOperationIntent{}, err
+		return p.profile, "", err
+	}
+	generation, err := p.catalogGeneration()
+	return p.profile, generation, err
+}
+
+func PreviewFirewallApproval(ctx context.Context, path string) (FirewallOperationIntent, string, FirewallApprovalSummary, error) {
+	p, err := loadFirewallApproval(path)
+	if err != nil {
+		return FirewallOperationIntent{}, "", FirewallApprovalSummary{}, err
+	}
+	if err := checkProjectArtifact(ctx, p.profile.Executable, p.profile.ExecutableSHA, true); err != nil {
+		return FirewallOperationIntent{}, "", FirewallApprovalSummary{}, err
 	}
 	preview, _, err := p.rules.previewFirewall(ctx)
 	if err != nil {
-		return FirewallOperationIntent{}, err
+		return FirewallOperationIntent{}, "", FirewallApprovalSummary{}, err
 	}
-	return p.intent(preview.PlanSHA256, preview.BaselineSHA256), nil
+	generation, err := p.catalogGeneration()
+	if err != nil {
+		return FirewallOperationIntent{}, "", FirewallApprovalSummary{}, err
+	}
+	summary := FirewallApprovalSummary{HostID: preview.HostID, CurrentRules: preview.CurrentRules,
+		ProtectedTCP: p.rules.ProtectedTCP, ProtectedUDP: p.rules.ProtectedUDP, Block: preview.Block,
+		ScanScope: preview.ScanScope, ScanPorts: preview.ScanPorts, RollbackSeconds: p.guard.RollbackSeconds}
+	return p.intent(preview.PlanSHA256, preview.BaselineSHA256), generation, summary, nil
+}
+
+func (p firewallApproval) catalogGeneration() (string, error) {
+	namespace, err := os.Readlink("/proc/self/ns/net")
+	if err != nil || !firewallNamespacePattern.MatchString(namespace) {
+		return "", errors.Join(errFirewallChange, err)
+	}
+	return sum([]byte(p.fingerprint + "\x00" + namespace)), nil
 }
 
 func ExecuteFirewallOperation(ctx context.Context, path, id string, intent FirewallOperationIntent, execute bool,
 	authorize func(context.Context) error,
-) (string, bool) {
-	p, err := loadFirewallApproval(ctx, path)
+) (string, bool, error) {
+	p, err := loadFirewallApproval(path)
 	if err != nil || !identifier(id) || p.intent(intent.RulesSHA256, intent.BaselineSHA256) != intent {
-		return "", false
+		return "", false, errors.Join(errFirewallChange, err)
 	}
-	if state := p.observe(ctx, id, intent); state != "" || !execute || authorize == nil {
-		return state, false
+	state, err := p.observe(ctx, id, intent)
+	if err != nil || state != "" || !execute {
+		return state, false, err
+	}
+	if authorize == nil {
+		return "", false, errFirewallChange
+	}
+	if err := checkProjectArtifact(ctx, p.profile.Executable, p.profile.ExecutableSHA, true); err != nil {
+		return "", false, err
 	}
 	change, err := p.rules.applyGuardedFirewall(ctx, p.guard, intent.RulesSHA256, p.profile.Executable, firewallWriteApproval{id: id, authorize: authorize})
 	if err != nil {
-		return "", change.Attempt != ""
+		return "", change.Attempt != "", err
 	}
-	return "guarded", true
+	return "guarded", true, nil
 }
 
-func (p firewallApproval) observe(ctx context.Context, id string, intent FirewallOperationIntent) string {
+func (p firewallApproval) observe(ctx context.Context, id string, intent FirewallOperationIntent) (_ string, retErr error) {
 	root, lock, err := lockDeliveryDirectory(ctx, p.guard.StateDir, errFirewallChange)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	defer func() { _ = errors.Join(lock.Close(), root.Close()) }()
+	defer func() { retErr = errors.Join(retErr, lock.Close(), root.Close()) }()
 	record, err := readFirewallJournal(root)
+	if errors.Is(err, os.ErrNotExist) || err == nil && record.OperationID != id {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
 	namespace, nsErr := os.Readlink("/proc/self/ns/net")
-	if err != nil || nsErr != nil || record.Namespace != namespace || record.HostID != p.rules.HostID ||
-		record.OperationID != id || record.PlanSHA256 != intent.RulesSHA256 || record.BaselineSHA256 != intent.BaselineSHA256 {
-		return ""
+	if nsErr != nil || record.Namespace != namespace || record.HostID != p.rules.HostID ||
+		record.PlanSHA256 != intent.RulesSHA256 || record.BaselineSHA256 != intent.BaselineSHA256 {
+		return "", errors.Join(errFirewallChange, nsErr)
 	}
 	switch record.State {
 	case "confirmed", "pending":
 		if record.AppliedSHA256 == "" || record.State == "pending" && !time.Now().Before(record.Deadline) {
-			return ""
+			return "", nil
 		}
-		if current, err := p.rules.checkFirewallRevision(ctx, record.AppliedSHA256); err == nil && current.owner == record.owner() {
-			return "guarded"
+		current, err := p.rules.checkFirewallRevision(ctx, record.AppliedSHA256)
+		if err != nil || current.owner != record.owner() {
+			return "", errors.Join(errFirewallChange, err)
 		}
+		if record.State == "confirmed" {
+			return "firewall_confirmed", nil
+		}
+		return "guarded", nil
 	case "rolled_back":
-		if _, err := p.rules.checkFirewallRevision(ctx, record.BaselineSHA256); err == nil {
-			return "firewall_reverted"
+		_, err := p.rules.checkFirewallRevision(ctx, record.BaselineSHA256)
+		if err != nil {
+			return "", err
 		}
+		return "firewall_reverted", nil
 	}
-	return ""
+	return "", nil
 }

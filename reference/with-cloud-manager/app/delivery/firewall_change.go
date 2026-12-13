@@ -143,8 +143,11 @@ func (p FirewallProfile) applyFirewallChange(ctx context.Context, location, appr
 		return FirewallChange{}, err
 	}
 	if permit.id != "" {
-		if !identifier(permit.id) || permit.authorize == nil || permit.authorize(ctx) != nil {
+		if !identifier(permit.id) || permit.authorize == nil {
 			return FirewallChange{}, errFirewallChange
+		}
+		if err := permit.authorize(ctx); err != nil {
+			return FirewallChange{}, errors.Join(errFirewallChange, err)
 		}
 	}
 	ticket := firewallJournal{FirewallChange: FirewallChange{Attempt: rand.Text(), OperationID: permit.id, PlanSHA256: approved,
@@ -160,8 +163,10 @@ func (p FirewallProfile) applyFirewallChange(ctx context.Context, location, appr
 	if _, err := p.checkFirewallRevision(ctx, preview.BaselineSHA256); err != nil {
 		return ticket.FirewallChange, err
 	}
-	if permit.id != "" && permit.authorize(ctx) != nil {
-		return ticket.FirewallChange, errFirewallChange
+	if permit.id != "" {
+		if err := permit.authorize(ctx); err != nil {
+			return ticket.FirewallChange, errors.Join(errFirewallChange, err)
+		}
 	}
 	marked := strings.Replace(candidate, fmt.Sprintf("%q", firewallOwner), fmt.Sprintf("%q", ticket.owner()), 1)
 	if err := p.firewallTransaction(ctx, marked, false); err != nil {

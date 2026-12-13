@@ -11,6 +11,7 @@ import { keeperEvidence, readKeeperPlan } from './keeper'
 import { cacheAOFRestoreEvidence, readCacheAOFRestorePlan } from './cacheAOFRestore'
 import { clickHouseRestoreEvidence, readClickHouseRestorePlan } from './clickHouseRestore'
 import { readComposeCatalogManifest } from './compose-catalog'
+import { readFirewallPlan } from './firewall/schema'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
@@ -158,6 +159,11 @@ export const localPlan = z.strictObject({
     return !!site && site.target.project === target && site.target.version === version && site.target.action === action &&
       !!baseline_sha256 && (site.target.runtime === 'podman' || site.resolved.config_sha256 === artifact_sha256) &&
       !resource && !generation && !origin && size === undefined && !source
+  }
+  if (kind === 'site-firewall' && manifest) {
+    const firewall = readFirewallPlan(manifest)
+    return !!firewall && firewall.target.name === target && firewall.target.version === version && action === 'apply' &&
+      !!baseline_sha256 && !resource && !generation && !origin && size === undefined && !source
   }
   if (manifest !== undefined) return false
   if (kind === 'workspace-copy' || kind === 'workspace-move') return !!resource && !!generation && !!source && source !== resource &&

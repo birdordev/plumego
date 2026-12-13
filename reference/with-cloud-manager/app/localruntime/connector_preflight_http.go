@@ -69,6 +69,13 @@ func composeCatalogHTTP() connectorPreflightHTTP[composeCatalogTargets, composeC
 	}
 }
 
+func firewallPreflightHTTP() connectorPreflightHTTP[firewallTargets, firewallPreflightInput] {
+	return connectorPreflightHTTP[firewallTargets, firewallPreflightInput]{
+		preflights: firewallPreflights(), segment: "firewall", operationName: "Firewall", description: "guarded firewall changes",
+		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 16 << 10, receiptLimit: localOperationPlanLimit,
+	}
+}
+
 func certificatePreflightHTTP() connectorPreflightHTTP[certificateTargets, certificatePreflightInput] {
 	return connectorPreflightHTTP[certificateTargets, certificatePreflightInput]{
 		preflights: certificatePreflights(), segment: "certificate", operationName: "CertificateBinding", description: "site certificate binding",

@@ -210,6 +210,10 @@ func (p OperationPlan) valid() bool {
 		_, valid := p.composeCatalogManifest()
 		return valid && p.Source == "" && p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Size == 0
 	}
+	if p.firewallBound() {
+		_, valid := p.firewallManifest()
+		return valid && p.Source == "" && p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Size == 0
+	}
 	if p.Manifest != "" {
 		return false
 	}
@@ -326,7 +330,7 @@ func (p OperationPlan) matchesState(state string) bool {
 		return kind != "" && (creating && state == "present" || !creating && state == "absent")
 	}
 	if p.Kind == firewallChangeKind {
-		return state == "guarded"
+		return p.firewallBound() && state == firewallConfirmed || !p.firewallBound() && state == firewallGuarded
 	}
 	if p.Kind == workspaceCopyKind {
 		return state == "copied"
@@ -418,7 +422,7 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 	case operationRejected:
 		return receipt.State == "precondition_failed" || p.rejectionObserved(receipt.State)
 	case operationUncertain:
-		return receipt.State == "unverified"
+		return receipt.State == "unverified" || p.firewallBound() && receipt.State == firewallGuarded
 	default:
 		return false
 	}
@@ -429,7 +433,7 @@ func (p OperationPlan) rollbackObserved(state string) bool {
 }
 
 func (p OperationPlan) rejectionObserved(state string) bool {
-	return p.rollbackObserved(state) || p.Kind == SiteRecoveryDrillKind && state == recoveryObjectivesMissed ||
+	return p.rollbackObserved(state) || p.firewallBound() && state == firewallNotDispatched || p.Kind == SiteRecoveryDrillKind && state == recoveryObjectivesMissed ||
 		p.Kind == projectRuntimeInstallKind && state == runtimeInstallNotDispatched ||
 		p.Kind == containerLifecycleKind && state == containerLifecycleNotDispatched ||
 		p.Kind == pvcRecoveryKind && (state == pvcRecoveryNotDispatched || state == recoveryObjectivesMissed) ||

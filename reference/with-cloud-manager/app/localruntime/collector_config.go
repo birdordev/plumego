@@ -20,6 +20,7 @@ type collectorConfig struct {
 	WebsiteTraffic        []websiteTrafficSource     `json:"website_traffic,omitempty"`
 	FirewallScans         []string                   `json:"firewall_scan_profiles,omitempty"`
 	FirewallChanges       []string                   `json:"firewall_change_profiles,omitempty"`
+	FirewallConsole       bool                       `json:"firewall_console,omitempty"`
 	OperationWorkers      int                        `json:"operation_workers,omitempty"`
 	LinuxHost             *linuxHostSource           `json:"linux_host,omitempty"`
 	OperationJournal      string                     `json:"operation_journal,omitempty"`
@@ -89,6 +90,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 			len(cfg.FirewallScans) == 0 && len(cfg.FirewallChanges) == 0 && len(cfg.PodmanResources) == 0 && len(cfg.SiteRecoveryDrills) == 0 && len(cfg.ProjectRuntimes) == 0 && len(cfg.ProjectReleases) == 0 &&
 			len(cfg.ContainerLifecycles) == 0 && len(cfg.NativeLNMPReleases) == 0 && !cfg.hasCertificateOperations() && len(cfg.PVCRecoveries) == 0 && len(cfg.PostgresPITR) == 0 && len(cfg.MySQLPITR) == 0 && len(cfg.KeeperApprovals) == 0 && len(cfg.ClickHouseRestores) == 0 && len(cfg.CacheAOFRestores) == 0 && (len(cfg.PodmanCompose) == 0 || len(cfg.ComposeProfiles) == 0)) ||
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
+		cfg.FirewallConsole && (len(cfg.FirewallChanges) == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		(cfg.OperationWorkers != 0 && !cfg.managedOperations()) ||
 		(len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations()) && !cleanAbsolute(cfg.OperationJournal) ||
 		((cfg.hasWorkspaceWrites() || len(cfg.FirewallChanges) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.ProjectRuntimes) != 0 ||

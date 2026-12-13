@@ -23,8 +23,9 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
   const anotherUser = session?.profile.principal !== entry.requester
   const admin = session?.project.role === 'admin'
   const approver = session?.project.role === 'approver'
-  const claimExpired = entry.claim_until && new Date(entry.claim_until) <= new Date()
   const { plan, receipt } = entry
+  const abandonAfter = plan.kind === 'site-firewall' && plan.manifest && entry.write_authorized_at ? entry.run_until : entry.claim_until
+  const claimExpired = abandonAfter && new Date(abandonAfter) <= new Date()
   const completedRetirement = entry.status === 'succeeded' && receipt?.status === 'succeeded' &&
     receipt.state === 'retired' && receipt.sha256 === plan.sha256 && plan.kind === 'site-gateway' &&
     plan.action === 'retire' && readGatewayRetirement(plan.manifest)

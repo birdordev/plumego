@@ -99,6 +99,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 	if a.journal != nil && len(a.config.ComposeCatalog) > 0 {
 		monitor("Compose site preflight reported an error", 3*time.Second, false, a.pollComposeCatalog)
 	}
+	if a.journal != nil && a.config.FirewallConsole {
+		monitor("firewall preflight reported an error", 3*time.Second, false, a.pollFirewallPreflights)
+	}
 	if a.journal != nil && len(a.config.CertificateBindings) > 0 {
 		monitor("site certificate preflight reported an error", 3*time.Second, false, a.pollCertificatePreflight)
 	}

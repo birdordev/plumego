@@ -117,6 +117,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, executionErr = runPodmanResourceOperation(workCtx, a.config, *op, execute, authorize)
 	case "compose":
 		state, dispatched, executionErr = composeOperation(workCtx, a.config, *op, execute, authorize)
+	case firewallChangeKind:
+		state, dispatched, executionErr = managedFirewallOperation(workCtx, a.config, *op, execute, authorize)
 	case siteCertificateBindingKind:
 		if op.Plan.Action == "automate" {
 			state, dispatched, certificateACME, executionErr = siteCertificateACMEOperation(workCtx, a.config, *op, execute, authorize)
@@ -161,8 +163,13 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		receipt.Status, receipt.State = operationSucceeded, state
 	case op.Plan.rejectionObserved(state):
 		receipt.Status, receipt.State = operationRejected, state
+	case op.Plan.firewallBound() && state == firewallGuarded:
+		receipt.State = firewallGuarded
 	case execute && !dispatched:
 		receipt.Status, receipt.State = operationRejected, "precondition_failed"
+	}
+	if !execute && op.Plan.firewallBound() && receipt.State == "unverified" {
+		return false, logErr
 	}
 	if work.Lease != "" {
 		current, err := a.token()
@@ -198,8 +205,6 @@ func runLocalOperation(ctx context.Context, config collectorConfig, op Operation
 		return siteServiceOperation(ctx, config, op, execute, beforeWrite)
 	case projectReleaseKind:
 		return projectReleaseOperation(ctx, config, op, execute, beforeWrite)
-	case firewallChangeKind:
-		return managedFirewallOperation(ctx, config, op, execute, beforeWrite)
 	case "site-postgres-restore", "site-mysql-restore", "site-postgres-stream-restore":
 		return databaseOperation(ctx, config, op, execute, beforeWrite)
 	case "kubernetes-install":

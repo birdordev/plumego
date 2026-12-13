@@ -122,7 +122,8 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			}
 			receipt.PVCRecovery = report
 		}
-		if (current.Plan.Kind == firewallChangeKind || current.Plan.Kind == nativeLNMPReleaseKind || current.Plan.Kind == siteCertificateBindingKind) && (receipt.Status == operationSucceeded || current.Plan.rollbackObserved(receipt.State)) &&
+		guarded := current.Plan.firewallBound() && receipt.Status == operationUncertain && receipt.State == firewallGuarded
+		if (current.Plan.Kind == firewallChangeKind || current.Plan.Kind == nativeLNMPReleaseKind || current.Plan.Kind == siteCertificateBindingKind) && (receipt.Status == operationSucceeded || current.Plan.rollbackObserved(receipt.State) || guarded) &&
 			(lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}
@@ -140,14 +141,14 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			return nil
 		}
 		if (receipt.State == runtimeInstallNotDispatched || receipt.State == containerLifecycleNotDispatched ||
-			receipt.State == pvcRecoveryNotDispatched || receipt.State == postgresPITRNotDispatched || receipt.State == mysqlPITRNotDispatched || receipt.State == keeperNotDispatched || receipt.State == chRestoreNotDispatched) &&
+			receipt.State == pvcRecoveryNotDispatched || receipt.State == postgresPITRNotDispatched || receipt.State == mysqlPITRNotDispatched || receipt.State == keeperNotDispatched || receipt.State == chRestoreNotDispatched || receipt.State == firewallNotDispatched) &&
 			(current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt != nil) {
 			return ErrConflict
 		}
 		observedRejection := receipt.Status == operationRejected && current.Plan.rejectionObserved(receipt.State) &&
 			current.Status == operationUncertain && lease != ""
 		if current.Status != operationClaimed &&
-			(current.Status != operationUncertain || receipt.Status != operationSucceeded && !observedRejection) {
+			(current.Status != operationUncertain || receipt.Status != operationSucceeded && !observedRejection && !guarded) {
 			return ErrConflict
 		}
 		if receipt.Status == operationRejected && !observedRejection {
@@ -163,8 +164,9 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		if err != nil {
 			return err
 		}
-		result, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET status=$5,receipt=$6::jsonb`+
-			operationKey+` RETURNING `+operationFields, scope.Tenant, scope.Project, id, key, receipt.Status, string(raw)))
+		result, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET status=$5,receipt=$6::jsonb,
+			observe_after=CASE WHEN $7 THEN clock_timestamp()+interval '15 seconds' ELSE observe_after END`+
+			operationKey+` RETURNING `+operationFields, scope.Tenant, scope.Project, id, key, receipt.Status, string(raw), guarded))
 		if err != nil {
 			return err
 		}
