@@ -9,5 +9,6 @@
   "delivery.compose_catalog_images": "Services and pinned images",
   "delivery.compose_catalog_volumes": "External volumes",
   "delivery.compose_catalog_loopback": "Loopback listener",
-  "delivery.compose_catalog_prepare": "Check deployment"
+  "delivery.compose_catalog_prepare": "Check deployment",
+  "delivery.compose_deployment_failed": "Deployment failed"
 }

@@ -34,7 +34,7 @@
 | P0 本地数据库管理 | 有备份与恢复执行器及云数据库资产页面 | 按 MySQL 系、PostgreSQL、ClickHouse、Redis、Valkey、MongoDB 及需要纳管的其他引擎完成实例、用户及权限、配置与复制关系的网页操作 |
 | P0 恢复工作台 | 有站点联合恢复点、原生 LNMP 隔离恢复、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复。项目级台账可按连接器筛选审批进度及经校验的 RPO／RTO，并直达原操作单 | 扩大网页恢复计划覆盖范围，联动备份保留、隔离目标、逐分片或逐卷验证与读回。纳入云端恢复和现场缺档、不匹配证据 |
 | P1 备份仓库和计划 | 有本地仓库、配额、保留与计划备份 | 逐后端验证本地、S3、SFTP 和 WebDAV 的配置、连通性、失败重试、保留、校验和恢复。增加面板自身的隔离恢复 |
-| P0 Docker／Podman 与 Colima | 有 Compose、容器监控和 Podman 镜像、网络、卷的网页操作。Docker 与 Podman 已登记的独立容器支持创建、启动、停止、重启、暂停、恢复和退役。rootless Podman Compose 已在独立 Linux 虚拟机验收安装、升级、故障回滚和回执对账 | 补充分引擎操作页、仓库设置及 Compose 模板。用实际站点连接器完成 rootless Podman Compose 的三语浏览器验收，并验证 Colima Docker/containerd |
+| P0 Docker／Podman 与 Colima | 有 Compose、容器监控和 Podman 镜像、网络、卷的网页操作。Docker 与 Podman 已登记的独立容器支持创建、启动、停止、重启、暂停、恢复和退役。rootless Podman Compose 在独立 Linux 虚拟机通过三语网页独立审批、安装、升级、失败回滚及回执对账 | 补充分引擎操作页、仓库设置及 Compose 模板。在目标机房验证连接器和业务服务，并验收 Colima Docker/containerd |
 | P1 多语言运行时与项目 | 项目管理员可在网页选择站点已登记的 Go、Java、Node.js、PHP、Python 和 .NET 版本，发起预检、安装审批与回执读回。已有项目详情、发布、回滚和服务启停审批 | 补齐网页创建与修改项目配置，并逐运行时验收网页发布与版本切换 |
 | P1 主机监控、日志和站点统计 | 有机房快照、Pod／容器监控、主机历史、站点统计和项目告警。站点诊断时间线已关联心跳、主机服务、机房节点、容器、Pod、操作阶段和来源匹配的告警 | 补齐各独立采集源的失联和恢复、全量站点历史的保留与聚合，并在目标机房验证跨层关联 |
 | P0 告警与通知 | 有项目告警、接收组、Webhook、SMTP、按项目规则预约的维护窗口，以及网页失败查询、重投和历史 | 扩展统一规则编辑与单条告警静默，验收企业微信、钉钉、飞书等接收通道 |
@@ -48,6 +48,11 @@
 现有实现入口见 [多云参考服务](../../../../reference/with-cloud-manager/README.md)、[应用交付](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md)、[机房运维](../../../../reference/with-cloud-manager/docs/operations/k3s-fleet.md)、[混合环境验收](../../../../reference/with-cloud-manager/docs/acceptance/hybrid-runtime.md) 和 [站点容器监控](../../../../reference/with-cloud-manager/docs/resources/container-monitor.md)。
 
 ## 近期任务卡
+
+### 已交付 · 非特权 Podman Compose 网页故障回滚
+
+- Compose 部署命令失败后，连接器只有在读回同一配置、同一操作标记和完整服务集合，并确认至少一个实例未启动或不健康时，才写入「部署失败」回执。服务端要求已有写入授权才接受该回执。无法确认的执行结果继续保持待核验。质量检查对应第 17–25、26–31、35–40、42、45–47 项。 [Compose 操作说明](../../../../reference/with-cloud-manager/docs/operations/compose-site-catalog.md)
+- Chrome 在 Fedora 虚拟机中连接实际 API、PostgreSQL、站点连接器及 rootless Podman 5.8.11。按简体中文、繁体中文和英文分别执行首次安装、启停、旧计划拒绝、升级、故障结算和独立审批回滚，并在 390 px 窄屏复查。业务 HTTP 探针核对了升级和回滚后的版本。只读成员无法读取部署目录。隔离 PostgreSQL 测试拒收缺少授权的失败回执，并验证相同回执可以重发。
 
 ### 已验收 · 非特权 Podman Compose 发布与回滚
 

@@ -17,6 +17,16 @@ import (
 )
 
 func TestComposeCatalogPreflightApproval(t *testing.T) {
+	t.Run("successful deployment", func(t *testing.T) {
+		checkComposeCatalogPreflightApproval(t, "succeeded", "running")
+	})
+	t.Run("confirmed deployment failure", func(t *testing.T) {
+		checkComposeCatalogPreflightApproval(t, "rejected", "compose_deployment_failed")
+	})
+}
+
+func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string) {
+	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -102,13 +112,18 @@ func TestComposeCatalogPreflightApproval(t *testing.T) {
 		t.Fatal("target worker did not receive the approved Compose plan")
 	}
 	lease := map[string]string{"lease": work.Lease, "sha256": plan.SHA256}
-	result := map[string]string{"lease": work.Lease, "sha256": plan.SHA256, "status": "succeeded", "state": "running"}
+	result := map[string]string{"lease": work.Lease, "sha256": plan.SHA256, "status": terminal, "state": state}
 	send("PUT", operations+"/"+id+"/receipt", "agent", result, 409, nil)
 	send("POST", claimURL, "agent", map[string]json.RawMessage{}, 200, nil)
 	send("POST", operations+"/"+id+"/authorize", "agent", lease, 409, nil)
 	send("POST", claimURL, "agent", targets, 200, nil)
 	send("POST", operations+"/"+id+"/authorize", "agent", lease, 200, nil)
 	send("POST", operations+"/"+id+"/renew", "agent", lease, 200, nil)
+	var completed localruntime.Operation
+	send("PUT", operations+"/"+id+"/receipt", "agent", result, 200, &completed)
+	if completed.Status != terminal || completed.WriteAuthorizedAt == nil || completed.Receipt == nil || completed.Receipt.State != state {
+		t.Fatalf("approved deployment did not settle: %+v", completed)
+	}
 	send("PUT", operations+"/"+id+"/receipt", "agent", result, 200, nil)
 }
 

@@ -141,6 +141,9 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			result = current
 			return nil
 		}
+		if receipt.State == composeDeploymentFailed && (current.Status != operationClaimed || lease == "" || current.WriteAuthorizedAt == nil) {
+			return ErrConflict
+		}
 		if (receipt.State == runtimeInstallNotDispatched || receipt.State == containerLifecycleNotDispatched ||
 			receipt.State == pvcRecoveryNotDispatched || receipt.State == postgresPITRNotDispatched || receipt.State == mysqlPITRNotDispatched || receipt.State == keeperNotDispatched || receipt.State == chRestoreNotDispatched || receipt.State == firewallNotDispatched) &&
 			(current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt != nil) {

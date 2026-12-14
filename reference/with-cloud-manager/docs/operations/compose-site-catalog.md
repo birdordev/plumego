@@ -29,4 +29,8 @@
 
 升级选择目标版本的 `recreate`。回滚选择曾成功部署的版本，并确认该版本仍在目录中。启停检查当前版本和容器身份。执行回执记录现场核验结果。业务可用性可通过站点的 `site-delivery health -bundle "$bundle"` 独立检查。 [Docker Compose 更新与重建](https://docs.docker.com/reference/cli/docker/compose/up/)
 
+部署命令以非零状态退出且连接器读回本次版本的全部受管实例时，按实例启动状态或健康检查结算为「部署失败」。已有可回滚版本的站点可重新预检并独立审批回滚。执行上下文超时、无法读回引擎状态或实例无法绑定到本次操作时，仍显示待核验，目标继续受租约保护。
+
+已有部署先更新 API 和控制台，再更新站点连接器，使服务端能够接收新的部署失败回执。
+
 既有站点 CLI 可继续提交独立的 `compose-plan`，历史已授权操作仍可只读对账。Podman 站点通过[连接器的 Podman Compose 配置](application-delivery.md#podman-compose)登记引擎和项目。

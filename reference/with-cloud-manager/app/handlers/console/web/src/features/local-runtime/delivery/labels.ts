@@ -77,6 +77,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
 }
 
 export const receiptStates: Readonly<Record<string, string | undefined>> = {
+  compose_deployment_failed: translate('delivery.compose_deployment_failed'),
   paused: translate('delivery.container_paused'),
   published: translate('delivery.published'),
   edited: translate('workspace_files.edited'),

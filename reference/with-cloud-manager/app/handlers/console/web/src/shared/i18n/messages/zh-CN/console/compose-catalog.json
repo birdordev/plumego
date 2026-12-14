@@ -9,5 +9,6 @@
   "delivery.compose_catalog_images": "服务和固定镜像",
   "delivery.compose_catalog_volumes": "外部卷",
   "delivery.compose_catalog_loopback": "回环监听地址",
-  "delivery.compose_catalog_prepare": "生成部署预检"
+  "delivery.compose_catalog_prepare": "生成部署预检",
+  "delivery.compose_deployment_failed": "部署失败"
 }

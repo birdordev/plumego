@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -149,6 +150,19 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 		return "", execute, errors.Join(writeErr, operationError("engine", err))
 	}
 	if execute && !plan.matchesState(state) {
+		var exit *exec.ExitError
+		if catalogBound && stamp != "" && ctx.Err() == nil && errors.As(writeErr, &exit) && exit.ExitCode() > 0 {
+			failed, err := observeFailedComposeDeployment(ctx, client, described, stamp)
+			if err != nil {
+				return "", true, errors.Join(writeErr, operationError("readback", err))
+			}
+			if failed {
+				if err := profile.verifyEngine(ctx, client); err != nil {
+					return "", true, errors.Join(writeErr, operationError("engine", err))
+				}
+				return composeDeploymentFailed, true, writeErr
+			}
+		}
 		return "", true, errors.Join(writeErr, operationError("readback", ErrConflict))
 	}
 	return state, execute, writeErr
@@ -392,48 +406,12 @@ func observeCompose(ctx context.Context, client *http.Client, plan ComposePlan, 
 	}
 	if allRunning && len(seen) == len(plan.Services) {
 		for _, container := range workloads {
-			ready, err := inspectComposeReadiness(ctx, client, container)
-			if err != nil || !ready {
+			observed, err := inspectComposeContainer(ctx, client, container)
+			if err != nil || !observed.ready() {
 				return "", err
 			}
 		}
 		return "running", nil
 	}
 	return "", nil
-}
-
-func inspectComposeReadiness(ctx context.Context, client *http.Client, container composeContainer) (bool, error) {
-	if !validSHA(container.ID) {
-		return false, ErrConflict
-	}
-	var observed struct {
-		ID    string `json:"Id"`
-		State struct {
-			Running bool
-			Health  *struct{ Status string }
-		}
-		Config struct {
-			Labels      map[string]string
-			Healthcheck *struct{ Test []string }
-		}
-	}
-	if err := dockerGet(ctx, client, "http://docker", "/containers/"+container.ID+"/json", "", &observed); err != nil {
-		return false, err
-	}
-	if observed.ID != container.ID {
-		return false, ErrConflict
-	}
-	for _, label := range []string{projectLabel, serviceLabel, composeVersionLabel, composeOperationLabel} {
-		if observed.Config.Labels[label] != container.Labels[label] {
-			return false, ErrConflict
-		}
-	}
-	if !observed.State.Running {
-		return false, nil
-	}
-	configured := observed.Config.Healthcheck != nil && len(observed.Config.Healthcheck.Test) > 0 && observed.Config.Healthcheck.Test[0] != "NONE"
-	if health := observed.State.Health; health != nil && health.Status != "" && health.Status != "none" {
-		return health.Status == "healthy", nil
-	}
-	return !configured, nil
 }
