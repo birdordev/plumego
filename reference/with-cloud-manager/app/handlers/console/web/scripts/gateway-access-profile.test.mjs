@@ -80,3 +80,16 @@ test('rejects lifecycle operations, duplicate site scopes and incompatible polic
     { ...original, oversized: 'x'.repeat(64 * 1024) },
   ]) assert.equal(readGatewayProfile(JSON.stringify(profile)), undefined)
 })
+
+test('round-trips a literal request body and requires explicit write methods', () => {
+  const profile = fixture()
+  const draft = scopeDraft(profile, '')
+  const rule = { id: 'forms', path: '/forms', methods: 'POST PATCH', headers: '', query: '', body: 'revision={preview}*' }
+  const changes = new Map([['', { ...draft, rules: [rule] }]])
+  const candidate = gatewayCandidate(profile, 'v2', changes)
+  const reloaded = readGatewayProfile(candidate.raw)
+  assert.deepEqual(scopeDraft(reloaded, '').rules, [rule])
+  for (const invalid of [{ methods: '' }, { methods: 'GET POST' }, { body: 'x'.repeat(129) }, { body: ' revision' }]) {
+    assert.equal(compilePolicy({ ...draft, rules: [{ ...rule, ...invalid }] }, false), undefined)
+  }
+})

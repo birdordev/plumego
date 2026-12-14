@@ -28,6 +28,8 @@ import (
 	"with-cloud-manager/internal/dbtest"
 )
 
+const gatewayReleaseFixtureBody = "release_mode=preview"
+
 func TestLiveGatewayReleasePreflight(t *testing.T) {
 	binary := os.Getenv("CMP_TEST_DELIVERY_CADDY")
 	if binary == "" {
@@ -119,7 +121,7 @@ func TestLiveGatewayReleasePreflight(t *testing.T) {
 		}
 		if err := json.Unmarshal([]byte(preview.Plan.Manifest), &manifest); err != nil ||
 			len(manifest.Changes) != 1 || manifest.Changes[0] != (delivery.GatewayReleaseChange{Domain: domain, Action: action}) ||
-			strings.Contains(preview.Plan.Manifest, siteRoot) {
+			strings.Contains(preview.Plan.Manifest, siteRoot) || strings.Contains(preview.Plan.Manifest, gatewayReleaseFixtureBody) {
 			t.Fatalf("public Caddy plan evidence is invalid: %s, %v", preview.Plan.Manifest, err)
 		}
 		send("POST", operations, "admin", localruntime.OperationInput{ID: id, Plan: *preview.Plan}, 400, nil)
@@ -244,6 +246,9 @@ func startGatewayReleaseFixture(t *testing.T, binary, token string) (string, str
 	domain := cert.DNSNames[0]
 	profile := delivery.GatewayProfile{Name: "sites", Version: "v1", AdminSocket: socket, TLSPort: port,
 		RootCA: certFile, Sites: []delivery.SiteBinding{{Domain: domain, Bundle: filepath.Join(filepath.Dir(bundle.Profile), "bundle.json")}}}
+	profile.Sites[0].AccessPolicy = &delivery.GatewayAccessPolicy{DenyRequests: []delivery.GatewayRequestRule{
+		{ID: "forms", PathPrefix: "/forms", Methods: []string{"POST"}, BodyContains: gatewayReleaseFixtureBody},
+	}}
 	first := write("gateway-one.json", []byte(workspaceJSON(t, profile)))
 	profile.Version, profile.AccessPolicy = "v2", &delivery.GatewayAccessPolicy{DenyPathPrefixes: []string{"/private"}}
 	second := write("gateway-two.json", []byte(workspaceJSON(t, profile)))

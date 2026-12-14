@@ -55,6 +55,11 @@ export function PolicyFields({ draft, splitTLS, update }: Props) {
         <textarea rows={2} value={rule.query} maxLength={712}
           onChange={(event) => updateRule(index, { ...rule, query: event.target.value })} />
       </label>
+      <label>{translate('gateway_access.rule_body')}
+        <input type="text" autoComplete="off" value={rule.body} maxLength={128}
+          onChange={(event) => updateRule(index, { ...rule, body: event.target.value })} />
+        <small>{translate('gateway_access.rule_body_help')}</small>
+      </label>
       <div className="row-actions">
         <button type="button" disabled={index === 0} onClick={() => moveRule(index, -1)}>{translate('gateway_access.move_up')}</button>
         <button type="button" disabled={index + 1 === draft.rules.length} onClick={() => moveRule(index, 1)}>{translate('gateway_access.move_down')}</button>
@@ -64,7 +69,7 @@ export function PolicyFields({ draft, splitTLS, update }: Props) {
       </div>
     </fieldset>)}
     <button type="button" disabled={draft.rules.length >= ruleLimit} onClick={() => update({
-      ...draft, rules: [...draft.rules, { id: '', path: '', methods: '', headers: '', query: '' }],
+      ...draft, rules: [...draft.rules, { id: '', path: '', methods: '', headers: '', query: '', body: '' }],
     })}>{translate('gateway_access.add_rule')}</button>
   </fieldset>
 }

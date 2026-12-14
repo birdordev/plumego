@@ -20,6 +20,8 @@
   "gateway_access.rule_methods": "Matching HTTP methods",
   "gateway_access.rule_headers": "Matching request headers",
   "gateway_access.rule_query": "Matching query parameters",
+  "gateway_access.rule_body": "Request body contains (optional)",
+  "gateway_access.rule_body_help": "Matches literal bytes on POST, PUT, PATCH or DELETE. Inspected paths accept unencoded bodies up to 16 KiB. Use public markers only.",
   "gateway_access.move_up": "Move up",
   "gateway_access.move_down": "Move down",
   "gateway_access.remove_rule": "Remove rule",

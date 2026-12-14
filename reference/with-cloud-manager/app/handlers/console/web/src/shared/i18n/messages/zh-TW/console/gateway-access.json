@@ -20,6 +20,8 @@
   "gateway_access.rule_methods": "比對 HTTP 方法",
   "gateway_access.rule_headers": "比對請求標頭",
   "gateway_access.rule_query": "比對查詢參數",
+  "gateway_access.rule_body": "請求本文包含（選填）",
+  "gateway_access.rule_body_help": "按原文字節比對 POST、PUT、PATCH 或 DELETE。檢查範圍內只接受最多 16 KiB 的未編碼本文。請僅填寫公開標記。",
   "gateway_access.move_up": "上移",
   "gateway_access.move_down": "下移",
   "gateway_access.remove_rule": "刪除此規則",

@@ -12,11 +12,12 @@ const maxGatewayRequestRules = 8
 const GatewayBlockRuleField = "plumego_access_rule"
 
 type GatewayRequestRule struct {
-	ID         string            `json:"id"`
-	PathPrefix string            `json:"path_prefix"`
-	Methods    []string          `json:"methods,omitempty"`
-	Headers    map[string]string `json:"headers,omitempty"`
-	Query      map[string]string `json:"query,omitempty"`
+	ID           string            `json:"id"`
+	PathPrefix   string            `json:"path_prefix"`
+	Methods      []string          `json:"methods,omitempty"`
+	Headers      map[string]string `json:"headers,omitempty"`
+	Query        map[string]string `json:"query,omitempty"`
+	BodyContains string            `json:"body_contains,omitempty"`
 }
 
 var gatewayHTTPMethod = regexp.MustCompile(`^[A-Z][A-Z0-9-]{0,15}$`)
@@ -57,6 +58,9 @@ func validateGatewayRequestRules(rules []GatewayRequestRule) error {
 func (r GatewayRequestRule) valid() bool {
 	if !namePattern.MatchString(r.ID) || !validGatewayPolicyPath(r.PathPrefix) ||
 		len(r.Methods) > 8 || len(r.Headers) > 4 || len(r.Query) > 4 {
+		return false
+	}
+	if r.BodyContains != "" && (!validGatewayBodyLiteral(r.BodyContains) || !gatewayBodyMethods(r.Methods)) {
 		return false
 	}
 	for _, method := range r.Methods {
@@ -128,11 +132,15 @@ func (r GatewayRequestRule) blockRoute(scope string, logBlocks bool) map[string]
 		}
 		match["query"] = query
 	}
-	body := gatewayBlockedResponse
+	response := gatewayBlockedResponse
 	if logBlocks {
-		body = namedGatewayBlockedResponse(scope + "/" + r.ID)
+		response = namedGatewayBlockedResponse(scope + "/" + r.ID)
 	}
-	return map[string]any{"match": []map[string]any{match}, "handle": json.RawMessage(body)}
+	route := map[string]any{"match": []map[string]any{match}, "handle": json.RawMessage(response)}
+	if r.BodyContains != "" {
+		route["handle"] = gatewayBodyHandlers(regexp.QuoteMeta(r.BodyContains), json.RawMessage(response))
+	}
+	return route
 }
 
 func namedGatewayBlockedResponse(rule string) string {

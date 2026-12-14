@@ -46,7 +46,7 @@ func TestGatewayRetirementAcceptsOnlyOriginFreeAccessGuard(t *testing.T) {
 	gateway := Gateway{profile: GatewayProfile{Name: "sites"}, retiring: site.bundle}
 	handlers, err := gatewaySiteHandlers(site, nil, &GatewayAccessPolicy{
 		DenyPathPrefixes: []string{"/admin"}, AllowCIDRs: []string{"127.0.0.1/32"}, LogBlocks: true,
-		DenyRequests: []GatewayRequestRule{{ID: "forms", PathPrefix: "/forms", Methods: []string{"POST"}}},
+		DenyRequests: []GatewayRequestRule{{ID: "forms", PathPrefix: "/forms", Methods: []string{"POST"}, BodyContains: "marker={preview}*"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +62,12 @@ func TestGatewayRetirementAcceptsOnlyOriginFreeAccessGuard(t *testing.T) {
 	}
 	if !gateway.retirementRouteMatches(route) {
 		t.Fatal("access policy prevents retirement of the approved origin")
+	}
+	routes := route.Handle[0]["routes"].([]any)
+	bodyRoutes := routes[len(routes)-1].(map[string]any)["handle"].([]any)[0].(map[string]any)["routes"].([]any)
+	bodyRoutes[1].(map[string]any)["handle"] = []map[string]any{gatewayProxyHandler(18081)}
+	if gateway.retirementRouteMatches(route) {
+		t.Fatal("retirement accepted an alternate upstream inside the body guard")
 	}
 	route.Handle[0]["routes"] = []map[string]any{{"match": []map[string]any{{"path": []string{"/admin"}}},
 		"handle": []map[string]any{gatewayProxyHandler(18081)}}}
@@ -87,8 +93,11 @@ func assertLiveGatewayAccessPolicy(t *testing.T, ctx context.Context, original *
 		DenyRequests: []GatewayRequestRule{{ID: "disable-method", PathPrefix: "/legacy", Methods: []string{"DELETE"}}}}
 	profile.Sites[0].AccessPolicy = &GatewayAccessPolicy{AllowCIDRs: []string{"127.0.0.1/32"},
 		DenyPathPrefixes: []string{"/private"}, LogBlocks: true,
-		DenyRequests: []GatewayRequestRule{{ID: "close-preview", PathPrefix: "/forms", Methods: []string{"POST"},
-			Headers: map[string]string{"x-release-mode": "preview"}, Query: map[string]string{"channel": "beta"}}}}
+		DenyRequests: []GatewayRequestRule{
+			{ID: "close-preview", PathPrefix: "/forms", Methods: []string{"POST"},
+				Headers: map[string]string{"x-release-mode": "preview"}, Query: map[string]string{"channel": "beta"}},
+			{ID: "body-marker", PathPrefix: "/body-check", Methods: []string{"POST"}, BodyContains: liveGatewayBodyMarker},
+		}}
 
 	apply := func(p GatewayProfile) {
 		t.Helper()
@@ -155,6 +164,7 @@ func assertLiveGatewayAccessPolicy(t *testing.T, ctx context.Context, original *
 	status(sibling.Domain, "127.0.0.1", "/maintenance", 403)
 	status(domain, "::1", "/public", 403)
 	status(sibling.Domain, "::1", "/public", 204)
+	assertLiveGatewayBodyPolicy(t, ctx, original, domain, sibling.Domain, logFile)
 	profile.Version = "access-v3"
 	profile.Sites[0].AccessPolicy.AllowCIDRs = nil
 	profile.Sites[0].AccessPolicy.DenyCIDRs = []string{"::1/128"}
@@ -165,6 +175,7 @@ func assertLiveGatewayAccessPolicy(t *testing.T, ctx context.Context, original *
 	apply(originalProfile)
 	status(domain, "127.0.0.1", "/private", 204)
 	requestStatus(domain, "127.0.0.1", http.MethodPost, "/forms/submit?channel=beta", "preview", 204)
+	assertLiveGatewayBodyRequest(t, ctx, original, domain, http.MethodPost, "/body-check", liveGatewayBodyMarker, "", false, 204)
 	status(domain, "::1", "/public", 204)
 }
 

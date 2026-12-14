@@ -149,10 +149,17 @@ func gatewayGuardHasNoOrigin(handle map[string]any) bool {
 		return false
 	}
 	for _, route := range routes {
-		if len(route.Match) != 1 || !gatewayGuardRespondsOnly(route.Handle) {
+		if len(route.Match) != 1 {
 			return false
 		}
 		match := route.Match[0]
+		if !gatewayGuardRespondsOnly(route.Handle) {
+			var methods []string
+			if match["path"] == nil || json.Unmarshal(match["method"], &methods) != nil ||
+				!gatewayBodyMethods(methods) || !gatewayBodyGuardRespondsOnly(route.Handle) {
+				return false
+			}
+		}
 		if match["path"] != nil {
 			delete(match, "path")
 			delete(match, "method")

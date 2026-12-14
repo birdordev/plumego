@@ -8,6 +8,8 @@ const pathPrefix = /^(\/[a-zA-Z0-9_.~-]+)+$/
 const policyPath = z.string().max(128).regex(pathPrefix)
   .refine((path) => path.split('/').every((part) => part !== '.' && part !== '..'))
 const literal = z.string().regex(/^[ -~]{1,128}$/).refine((value) => value.trim() === value && !/[*{}]/.test(value))
+const bodyLiteral = z.string().regex(/^[ -~]{1,128}$/).refine((value) => value.trim() === value)
+const bodyMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const privateHeaders = new Set([
   'authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'host', 'forwarded',
   'x-real-ip', 'x-api-key', 'x-auth-token', 'x-access-token', 'x-csrf-token',
@@ -23,13 +25,15 @@ const ruleSchema = z.strictObject({
   methods: z.array(z.string().regex(/^[A-Z][A-Z0-9-]{0,15}$/)).max(8).optional(),
   headers: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,47}$/), literal).optional(),
   query: z.record(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._~-]{0,47}$/), literal).optional(),
+  body_contains: bodyLiteral.optional(),
 }).refine(({ headers, query }) => {
   const names = Object.keys(headers ?? {}).map((name) => name.toLowerCase())
   const params = Object.keys(query ?? {})
   return names.length <= 4 && new Set(names).size === names.length &&
     names.every((name) => !privateHeaders.has(name) && !name.startsWith('x-forwarded-')) &&
     params.length <= 4 && params.every((name) => !privateQuery.has(name.toLowerCase().replace(/[-_.~]/g, '')))
-})
+}).refine(({ body_contains, methods = [] }) =>
+  !body_contains || (methods.length > 0 && methods.every((method) => bodyMethods.has(method))))
 
 const cidrs = z.array(z.string().max(64).refine((value) =>
   z.cidrv4().safeParse(value).success || z.cidrv6().safeParse(value).success)).max(16).optional()
@@ -61,7 +65,7 @@ const profileSchema = z.looseObject({
 
 type GatewayProfile = z.infer<typeof profileSchema>
 type Policy = z.infer<typeof policySchema>
-export type RuleDraft = { id: string; path: string; methods: string; headers: string; query: string }
+export type RuleDraft = { id: string; path: string; methods: string; headers: string; query: string; body: string }
 export type PolicyDraft = { allow: string; deny: string; paths: string; log: boolean; rules: RuleDraft[] }
 
 export function readGatewayProfile(raw: string): GatewayProfile | undefined {
@@ -90,7 +94,7 @@ export function scopeDraft(profile: GatewayProfile, scope: string): PolicyDraft 
     log: policy?.log_blocks ?? false,
     rules: (policy?.deny_requests ?? []).map((rule) => ({
       id: rule.id, path: rule.path_prefix, methods: (rule.methods ?? []).join(' '),
-      headers: format(rule.headers), query: format(rule.query),
+      headers: format(rule.headers), query: format(rule.query), body: rule.body_contains ?? '',
     })),
   }
 }
@@ -129,6 +133,7 @@ export function compilePolicy(draft: PolicyDraft, splitTLS: boolean): Policy | n
       id: rule.id, path_prefix: rule.path, methods: methods.length ? methods : undefined,
       headers: Object.keys(headers).length ? headers : undefined,
       query: Object.keys(query).length ? query : undefined,
+      body_contains: rule.body || undefined,
     })
   }
   if (!allow.length && !deny.length && !paths.length && !rules.length && !draft.log) return null

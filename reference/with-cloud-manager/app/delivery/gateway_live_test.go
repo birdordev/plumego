@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -32,6 +33,14 @@ func TestLiveCaddyGateway(t *testing.T) {
 		if r.URL.Path == "/origin-denied" {
 			w.WriteHeader(http.StatusForbidden)
 			return
+		}
+		if r.URL.Path == "/body-check" || r.URL.Path == "/body-check-other" {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("X-Body-Checksum", sum(body))
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))

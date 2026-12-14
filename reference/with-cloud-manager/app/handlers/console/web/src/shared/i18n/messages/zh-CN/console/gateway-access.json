@@ -20,6 +20,8 @@
   "gateway_access.rule_methods": "匹配 HTTP 方法",
   "gateway_access.rule_headers": "匹配请求头",
   "gateway_access.rule_query": "匹配查询参数",
+  "gateway_access.rule_body": "请求体包含（可选）",
+  "gateway_access.rule_body_help": "按原文字节匹配 POST、PUT、PATCH 或 DELETE。检查范围内只接收最多 16 KiB 的未编码正文。请仅填写公开标记。",
   "gateway_access.move_up": "上移",
   "gateway_access.move_down": "下移",
   "gateway_access.remove_rule": "删除此规则",
