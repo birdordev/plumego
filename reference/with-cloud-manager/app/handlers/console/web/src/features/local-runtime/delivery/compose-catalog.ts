@@ -4,6 +4,7 @@ const hash = z.string().regex(/^[a-f0-9]{64}$/u)
 const label = z.string().min(1).max(128)
 const version = label.max(64)
 const runtime = z.enum(['docker', 'podman'])
+export type ManagedContainerRuntime = z.infer<typeof runtime>
 const action = z.enum(['install', 'start', 'stop', 'recreate', 'rollback'])
 const template = z.enum(['web', 'static-site', 'web-postgres', 'lnmp'])
 const image = z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,220}@sha256:[a-f0-9]{64}$/u)

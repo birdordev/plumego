@@ -5,6 +5,7 @@ const fields: Partial<Record<View, readonly string[]>> = {
   'local-runtime': ['connector', 'certificate_source', 'operation', 'delivery'],
   'pod-monitor': ['cluster', 'namespace', 'connector', 'state', 'q', 'node', 'window', 'uid', 'owner', 'sort'],
   'container-monitor': ['connector', 'engine', 'compose_project', 'state', 'q', 'window', 'uid'],
+  'container-operations': ['connector', 'runtime'],
   kvm: ['kind', 'site'],
   operations: ['account', 'region', 'status', 'queue_issue', 'review'],
   'recovery-ledger': ['connector', 'kind', 'status'],

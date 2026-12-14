@@ -3,6 +3,7 @@ import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { useMonitorRead } from '@/shared/api/useMonitorRead'
 import { MonitoringLinks } from '@/shared/components/MonitoringLinks'
 import { translate } from '@/shared/i18n/runtime'
+import { workspaceHref } from '@/shared/navigation/workspace-link'
 import { containerSourceURL, readContainerSources } from './api'
 import { ContainerInventory } from './ContainerInventory'
 import { engineLabel } from './labels'
@@ -31,6 +32,10 @@ function Workspace({ base, project, admin, filters, commitFilters }: Props) {
   const selected = connector && engine ? connector + '/' + engine : first ? first.connector + '/' + first.engine : ''
   const [activeConnector, activeEngine] = selected.split('/')
   const path = activeConnector && activeEngine ? containerSourceURL(base, activeConnector, activeEngine) : ''
+  const operationQuery = new URLSearchParams()
+  if (activeConnector || connector) operationQuery.set('connector', activeConnector || connector)
+  const activeSource = sources.find((source) => source.connector === activeConnector && source.engine === activeEngine)
+  if (activeSource) operationQuery.set('runtime', activeSource.runtime)
   const next = sourceList?.data?.next
   const pathQuery = new URLSearchParams()
   for (const name of ['compose_project', 'q', 'state', 'uid']) {
@@ -62,6 +67,7 @@ function Workspace({ base, project, admin, filters, commitFilters }: Props) {
       {next ? <button type="button" onClick={() => setAnchor({ connector: connectorFilter, after: next })}>{translate('ui.next_page')}</button> : null}
       {batch ? <button type="button" onClick={() => setAnchor({ connector: connectorFilter, after: '' })}>{translate('ui.back_to_first_page')}</button> : null}
       {connectorFilter ? <button type="button" onClick={() => update({ connector: '', engine: '', uid: '' })}>{translate('pod.all_connectors')}</button> : null}
+      <a href={workspaceHref(project, 'container-operations', operationQuery.toString())}>{translate('container_operations.title')}</a>
     </div>
     {sourceList?.failed ? <p role="alert">{requestErrorMessage(sourceList.error)}</p> : null}
     {!sourceList ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}

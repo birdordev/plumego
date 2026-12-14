@@ -1,0 +1,13 @@
+{
+  "container_operations.title": "容器运维",
+  "container_operations.intro": "按运行时查看容器资产，为已登记的应用和容器发起操作。",
+  "container_operations.connector": "站点连接器",
+  "container_operations.runtime": "容器运行时",
+  "container_operations.workflow": "运行时工作区",
+  "container_operations.inventory_engine": "盘点引擎",
+  "container_operations.all_engines": "所有引擎",
+  "container_operations.no_engine_inventory": "此连接器暂无所选运行时的盘点数据。",
+  "container_operations.containerd_scope": "选择 Colima 命名空间查看状态、用量历史和诊断日志。",
+  "container_operations.history": "连接器操作历史",
+  "container_operations.open_operation": "查看操作 {{0}}"
+}

@@ -39,6 +39,8 @@ export function SnapshotPanel({ target, close, certificateSource, operation, ope
   const fleet = resources.find((item) => item.kind === 'k3s-fleet')
   const session = sessionSnapshot()
   const project = session?.project.id
+  const containerOperations = project ?
+    workspaceHref(project, 'container-operations', new URLSearchParams({ connector: id }).toString()) : undefined
 
   const certificateToggle = <button type="button" aria-expanded={certificates}
     onClick={() => showCertificates((open) => !open)}>{translate('certificates.title')}</button>
@@ -57,6 +59,7 @@ export function SnapshotPanel({ target, close, certificateSource, operation, ope
       {certificateToggle}
       {diagnosticsToggle}
       {deliveryToggle}
+      {containerOperations ? <a href={containerOperations}>{translate('container_operations.title')}</a> : null}
     </div>
     {certificatePanel}
     {diagnosticsPanel}
@@ -73,6 +76,7 @@ export function SnapshotPanel({ target, close, certificateSource, operation, ope
       <h2>{translate('ui.local_snapshot_heading', id)}</h2>
       {monitor ? <a href={monitor}>{translate('pod.title')}</a> : null}
       {docker ? <a href={docker}>{translate('container_monitor.title')}</a> : null}
+      {containerOperations ? <a href={containerOperations}>{translate('container_operations.title')}</a> : null}
       {deliveryToggle}
       {diagnosticsToggle}
       {host ? <button type="button" aria-expanded={history} onClick={() => setHistory((open) => !open)}>{translate('delivery.host_history')}</button> : null}

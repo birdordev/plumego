@@ -34,7 +34,7 @@
 | P0 本地数据库管理 | 有备份与恢复执行器及云数据库资产页面 | 按 MySQL 系、PostgreSQL、ClickHouse、Redis、Valkey、MongoDB 及需要纳管的其他引擎完成实例、用户及权限、配置与复制关系的网页操作 |
 | P0 恢复工作台 | 有站点联合恢复点、原生 LNMP 隔离恢复、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复。项目级台账可按连接器筛选审批进度及经校验的 RPO／RTO，并直达原操作单 | 扩大网页恢复计划覆盖范围，联动备份保留、隔离目标、逐分片或逐卷验证与读回。纳入云端恢复和现场缺档、不匹配证据 |
 | P1 备份仓库和计划 | 有本地仓库、配额、保留与计划备份 | 逐后端验证本地、S3、SFTP 和 WebDAV 的配置、连通性、失败重试、保留、校验和恢复。增加面板自身的隔离恢复 |
-| P0 Docker／Podman 与 Colima | 有 Compose、容器监控和 Podman 镜像、网络、卷的网页操作。Docker 与 Podman 已登记的独立容器支持创建、启动、停止、重启、暂停、恢复和退役。rootless Podman Compose 通过真实故障回滚。Colima 的 Docker 和 containerd 已在同一连接器的三语页面验证状态、用量、历史和日志诊断，并在 containerd 复现告警与恢复 | 补充分引擎操作页、仓库设置及 Compose 模板。在目标机房验证连接器、通知投递和业务服务 |
+| P0 Docker／Podman 与 Colima | 容器运维工作台按运行时和引擎查看盘点，并按运行时发起已登记 Compose 与独立容器操作。Podman 提供镜像、网络、卷操作。rootless Podman Compose 通过真实故障回滚。Colima 的 Docker 和 containerd 已在同一连接器的三语页面验证状态、用量、历史和日志诊断，并在 containerd 复现告警与恢复 | 补齐 Docker 镜像、网络和卷的管理审批、镜像仓库设置及 Compose 模板。在目标机房验证连接器、通知投递和业务服务 |
 | P1 多语言运行时与项目 | 项目管理员可在网页选择站点已登记的 Go、Java、Node.js、PHP、Python 和 .NET 版本，发起预检、安装审批与回执读回。已有项目详情、发布、回滚和服务启停审批 | 补齐网页创建与修改项目配置，并逐运行时验收网页发布与版本切换 |
 | P1 主机监控、日志和站点统计 | 有机房快照、Pod／容器监控、主机历史、站点统计和项目告警。站点诊断时间线已关联心跳、主机服务、机房节点、容器、Pod、操作阶段和来源匹配的告警 | 补齐各独立采集源的失联和恢复、全量站点历史的保留与聚合，并在目标机房验证跨层关联 |
 | P0 告警与通知 | 有项目告警、接收组、Webhook、SMTP、按项目规则预约的维护窗口，以及网页失败查询、重投和历史 | 扩展统一规则编辑与单条告警静默，验收企业微信、钉钉、飞书等接收通道 |
@@ -48,6 +48,11 @@
 现有实现入口见 [多云参考服务](../../../../reference/with-cloud-manager/README.md)、[应用交付](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md)、[机房运维](../../../../reference/with-cloud-manager/docs/operations/k3s-fleet.md)、[混合环境验收](../../../../reference/with-cloud-manager/docs/acceptance/hybrid-runtime.md) 和 [站点容器监控](../../../../reference/with-cloud-manager/docs/resources/container-monitor.md)。
 
 ## 近期任务卡
+
+### 已交付 · 容器运维工作台
+
+- 按连接器和运行时集中显示资产和操作。Docker 和 Podman 盘点可选实际引擎，Compose 与独立容器预检按运行时过滤并核对计划来源。Colima containerd 可直接打开已登记命名空间的监控。写入沿用站点配置、独立审批和连接器回执。质量检查对应第 17–25、26–31、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/resources/container-operations.md)
+- Chrome 和真实 PostgreSQL 验证三语、390 px、盘点的引擎隔离和运行时目录隔离。真实 Docker 通过英文页面提交、繁体中文页面独立审批，创建容器并回传完整 ID。本阶段使用站点协议夹具验证 Podman 资源目录、Compose 目标隔离和 containerd 命名空间跳转。
 
 ### 已验收 · Colima 双运行时容器监控
 

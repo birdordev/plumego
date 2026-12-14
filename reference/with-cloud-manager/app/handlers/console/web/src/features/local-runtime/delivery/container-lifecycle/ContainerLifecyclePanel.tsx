@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react'
 import { z } from 'zod'
 import { translate } from '@/shared/i18n/runtime'
 import type { LocalOperation } from '../api'
+import type { ManagedContainerRuntime } from '../compose-catalog'
 import { ConnectorPreflightPanel } from '../ConnectorPreflightPanel'
 import { defineConnectorPreflight, type PreflightRequest } from '../connector-preflight-api'
 import { operationActionLabel } from '../labels'
-import { containerLifecycleAction, type ContainerLifecycleAction } from './schema'
+import { containerLifecycleAction, readContainerLifecycle, type ContainerLifecycleAction } from './schema'
 
 const kind = 'site-container-lifecycle'
 
@@ -19,9 +20,10 @@ const catalog = z.record(hash, z.strictObject({
   generation: hash,
 })).refine((targets) => Object.keys(targets).length <= 32)
 
-function lifecycleAPI(action: ContainerLifecycleAction) {
+function lifecycleAPI(action: ContainerLifecycleAction, runtime?: ManagedContainerRuntime) {
   const api = defineConnectorPreflight('container-lifecycle', catalog,
-    (plan) => plan.kind === kind && plan.action === action && Boolean(plan.generation))
+    (plan) => plan.kind === kind && plan.action === action && Boolean(plan.generation) &&
+      (!runtime || readContainerLifecycle(plan.manifest ?? '')?.runtime === runtime))
   return {
     ...api,
     preflight: (connector: string, input: PreflightRequest, signal: AbortSignal) => {
@@ -31,12 +33,13 @@ function lifecycleAPI(action: ContainerLifecycleAction) {
   }
 }
 
-export function ContainerLifecyclePanel({ connector, saved }: {
+export function ContainerLifecyclePanel({ connector, saved, runtime }: {
   connector: string
   saved: (operation: LocalOperation) => void
+  runtime?: ManagedContainerRuntime
 }) {
   const [action, setAction] = useState<ContainerLifecycleAction>('create')
-  const api = useMemo(() => lifecycleAPI(action), [action])
+  const api = useMemo(() => lifecycleAPI(action, runtime), [action, runtime])
   return <>
     <div className="filters">
       <label>{translate('container_lifecycle.operation')}
@@ -48,7 +51,8 @@ export function ContainerLifecyclePanel({ connector, saved }: {
         </select>
       </label>
     </div>
-    <ConnectorPreflightPanel key={action} connector={connector} saved={saved} api={api} labels={{
+    <ConnectorPreflightPanel key={action + ':' + runtime} connector={connector} saved={saved} api={api}
+      include={runtime ? (target) => target.runtime === runtime : undefined} labels={{
       title: translate('delivery.container_lifecycle'),
       empty: translate('container_lifecycle.empty'),
       target: translate('container_lifecycle.profile'),

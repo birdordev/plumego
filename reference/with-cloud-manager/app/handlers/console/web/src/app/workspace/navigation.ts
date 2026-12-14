@@ -4,7 +4,7 @@ import type { View } from '../routes/registry'
 
 export const navigationGroups = [
   { views: ['overview'] },
-  { label: translate('ui.resources'), views: ['assets', 'cloud-accounts', 'kvm', 'local-runtime', 'pod-monitor', 'container-monitor', 'service-catalog', 'console-grants'] },
+  { label: translate('ui.resources'), views: ['assets', 'cloud-accounts', 'kvm', 'local-runtime', 'container-operations', 'pod-monitor', 'container-monitor', 'service-catalog', 'console-grants'] },
   { label: translate('ui.operations'), views: ['operations', 'recovery-ledger', 'management-takeovers', 'management-takeover-history', 'batch', 'alerts', 'inventory-freshness', 'idle-instances'] },
   { label: translate('ui.governance'), views: ['power-drift', 'bucket-protection', 'database-protection', 'cache-protection', 'tag-compliance', 'ticket-policy', 'project-members', 'service-accounts', 'audit'] },
   { label: translate('ui.costs'), views: ['billing-summary', 'project-allocation', 'billing', 'billing-close', 'project-budget', 'billing-budget', 'billing-allocation', 'idle-resources'] },
@@ -16,6 +16,7 @@ export const viewPresentation = {
   'cloud-accounts': { icon: 'accounts', intro: translate('ui.manage_cloud_account_credential_references_project_sharing_and_in') },
   'pod-monitor': { icon: 'activity', intro: translate('pod.intro') },
   'container-monitor': { icon: 'activity', intro: translate('container_monitor.intro') },
+  'container-operations': { icon: 'server', intro: translate('container_operations.intro') },
   'local-runtime': { icon: 'server', intro: translate('ui.local_connectors_intro') },
   kvm: { icon: 'server', intro: translate('ui.view_virtual_machines_host_houses_site_capacity_and_transport_ope') },
   'service-catalog': { icon: 'catalog', intro: translate('ui.request_resources_according_to_specifications_approved_by_the_pro') },

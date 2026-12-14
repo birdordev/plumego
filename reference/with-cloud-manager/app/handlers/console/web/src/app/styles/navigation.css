@@ -11,6 +11,8 @@
   background: var(--sidebar);
 }
 .rail-header { display: flex; align-items: center; gap: .5rem; }
+.rail-header .brand { min-inline-size: 0; }
+.rail :is(.brand-wordmark, .rail-link-label) { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 .rail-toggle, .mobile-toggle {
   display: grid;
   place-items: center;

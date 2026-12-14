@@ -11,6 +11,7 @@ export const routes = {
   kvm: resourceRoutes.kvm,
   'pod-monitor': resourceRoutes['pod-monitor'],
   'container-monitor': resourceRoutes['container-monitor'],
+  'container-operations': resourceRoutes['container-operations'],
   'local-runtime': resourceRoutes['local-runtime'],
   operations: operationRoutes.operations,
   'recovery-ledger': operationRoutes['recovery-ledger'],

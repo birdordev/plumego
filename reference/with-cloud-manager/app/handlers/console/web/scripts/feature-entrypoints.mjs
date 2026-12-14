@@ -5,6 +5,7 @@ export const featureEntrypoints = new Set([
   'assets/dns/schema.ts',
   'assets/instances/selection-store.ts',
   'assets/labels.ts',
+  'container-monitor/ContainerSourceLinks.tsx',
   'governance/freshness/api.ts',
   'governance/freshness/labels.ts',
   'native-console/request/open.tsx',

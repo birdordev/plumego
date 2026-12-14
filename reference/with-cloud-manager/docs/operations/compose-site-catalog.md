@@ -23,7 +23,7 @@
 }
 ```
 
-配置须启用 `operation_workers`，并通过 `operation_journal` 指定私有操作日志路径。重载连接器后，在控制台选择项目、连接器和“应用交付 → Compose 站点交付”，再选已登记的版本和操作。
+配置须启用 `operation_workers`，并通过 `operation_journal` 指定私有操作日志路径。重载连接器后，在[容器运维工作台](../resources/container-operations.md)选择连接器、Docker 或 Podman，再打开「Compose 站点交付」。连接器的「应用交付」也可打开目录。选择已登记的版本和操作。
 
 预检使用站点引擎执行 Compose 预演，检查当前容器实例与状态、回环端口、固定镜像和外部数据卷。首次安装要求项目尚无容器，也会检查受管数据卷是否已存在。计划显示模板、版本、服务、镜像、外部卷和当前部署配置摘要。提交后由具备权限的其他操作者审批，执行器取得目标租约后再次核对目录和部署基线。目录撤回、容器状态变化或依赖变化会阻止写入。控制台仅展示最近 45 秒仍在上报的目录。预检须重新生成并审批才能执行新基线。 [Docker Compose 预演](https://docs.docker.com/reference/cli/docker/compose/)
 

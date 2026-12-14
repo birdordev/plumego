@@ -32,6 +32,10 @@ export const resourceRoutes = {
   'container-monitor': projectPage(translate('container_monitor.title'), () => import('@/features/container-monitor/ContainerMonitorPage'),
     (context) => ({ ...projectProps(context), ...adminProps(context), project: context.session.project.id,
       filters: context.filters, commitFilters: context.commitFilters })),
+  'container-operations': projectPage(translate('container_operations.title'),
+    () => import('@/features/local-runtime/container-operations/ContainerOperationsPage'),
+    (context) => ({ ...projectProps(context), ...adminProps(context), project: context.session.project.id,
+      filters: context.filters, commitFilters: context.commitFilters })),
   kvm: projectPage(translate('ui.kvm_operations'), () => import('@/features/kvm/KVMPage'),
     ({ session }) => ({ role: session.project.role, principal: session.profile.principal }), {
       loadCollection: () => import('@/features/kvm/collection').then(({ kvmCollection }) => kvmCollection),

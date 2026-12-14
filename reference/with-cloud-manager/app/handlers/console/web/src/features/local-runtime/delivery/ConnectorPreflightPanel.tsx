@@ -24,6 +24,7 @@ type Props<T extends Target> = {
   labels: Labels
   option: (target: T) => string
   compare?: (left: T, right: T) => number
+  include?: (target: T) => boolean
 }
 
 export function ConnectorPreflightPanel<T extends Target>(props: Props<T>) {
@@ -36,11 +37,13 @@ export function ConnectorPreflightPanel<T extends Target>(props: Props<T>) {
 }
 
 function ConnectorPreflightCatalog<T extends Target>(props: Props<T>) {
+  const { include } = props
   const result = useResourceRead(props.connector, props.api.targets)
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
-  if (!Object.keys(result.data).length) return <p role="status">{props.labels.empty}</p>
-  return <ConnectorPreflightForm {...props} catalog={result.data} />
+  const catalog = include ? Object.fromEntries(Object.entries(result.data).filter(([, target]) => include(target))) : result.data
+  if (!Object.keys(catalog).length) return <p role="status">{props.labels.empty}</p>
+  return <ConnectorPreflightForm {...props} catalog={catalog} />
 }
 
 function ConnectorPreflightForm<T extends Target>({ connector, api, saved, labels, option, compare, catalog }: Props<T> & { catalog: Record<string, T> }) {
