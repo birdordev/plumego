@@ -1,0 +1,6 @@
+{
+  "host_service.title": "Linux 服务操作",
+  "host_service.unit": "systemd 单元",
+  "host_service.outdated": "服务状态已变化或快照已过期，请重新选择当前可用操作。",
+  "host_service.not_dispatched": "服务命令未下发"
+}

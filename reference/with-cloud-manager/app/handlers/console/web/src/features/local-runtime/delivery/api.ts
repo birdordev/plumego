@@ -162,6 +162,11 @@ export const localPlan = z.strictObject({
     return !!release && release.target.name === target && release.target.version === version && release.target.action === action &&
       release.target.artifact_sha256 === artifact_sha256 && !!baseline_sha256 && !resource && !generation && !origin && size === undefined && !source
   }
+  if (kind === 'site-systemd' && resource) {
+    return /^linux-host:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(resource) &&
+      !!source && /^plumego-site-[a-z0-9][a-z0-9-]{0,60}\.service$/u.test(source) && !!version && !!baseline_sha256 &&
+      ['start', 'stop', 'restart'].includes(action) && !manifest && !generation && !origin && size === undefined
+  }
   if (manifest !== undefined) return false
   if (kind === 'compose' && action === 'uninstall') return false
   if (kind === 'workspace-copy' || kind === 'workspace-move') return !!resource && !!generation && !!source && source !== resource &&

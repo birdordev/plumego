@@ -31,15 +31,17 @@ type ServiceIntent struct {
 }
 
 type ServiceState struct {
-	Name   string `json:"name"`
-	Unit   string `json:"unit"`
-	Active string `json:"active"`
-	Detail string `json:"detail"`
+	Name    string `json:"name"`
+	Unit    string `json:"unit"`
+	Version string `json:"version,omitempty"`
+	Active  string `json:"active"`
+	Detail  string `json:"detail"`
 }
 
 type siteService struct {
 	ServiceProfile
-	boot string
+	boot     string
+	artifact string
 }
 
 type unitRuntime struct {
@@ -70,7 +72,11 @@ func loadService(path string) (siteService, error) {
 		host != profile.HostSHA256 || !hexDigestPattern.MatchString(profile.FragmentSHA256) {
 		return siteService{}, errSiteService
 	}
-	return siteService{ServiceProfile: profile, boot: strings.TrimSpace(string(boot))}, nil
+	data, err := json.Marshal(profile)
+	if err != nil {
+		return siteService{}, err
+	}
+	return siteService{ServiceProfile: profile, boot: strings.TrimSpace(string(boot)), artifact: sum(data)}, nil
 }
 
 func (s siteService) command(ctx context.Context, args ...string) *exec.Cmd {
@@ -108,7 +114,7 @@ func (s siteService) state(ctx context.Context) (unitRuntime, error) {
 	if !identifier(active) || !identifier(detail) || invocation != "" && !machineIDPattern.MatchString(invocation) {
 		return unitRuntime{}, errSiteService
 	}
-	return unitRuntime{ServiceState: ServiceState{Name: s.Name, Unit: s.Unit, Active: active, Detail: detail},
+	return unitRuntime{ServiceState: ServiceState{Name: s.Name, Unit: s.Unit, Version: s.Version, Active: active, Detail: detail},
 		Invocation: invocation, Transition: values["StateChangeTimestampMonotonic"]}, nil
 }
 
@@ -126,10 +132,39 @@ func (s siteService) revision(current unitRuntime) string {
 }
 
 func (s siteService) intent(action, baseline string) ServiceIntent {
-	data, _ := json.Marshal(s.ServiceProfile)
-	artifact := sum(data)
+	artifact := s.artifact
 	return ServiceIntent{Name: s.Name, Version: s.Version, Action: action, ArtifactSHA256: artifact, BaselineSHA256: baseline,
 		SHA256: sum([]byte("site-systemd\x00" + artifact + "\x00" + s.boot + "\x00" + action + "\x00" + baseline))}
+}
+
+func serviceActionAllowed(action, active string) bool {
+	return (action == "restart" || action == "stop") && active == "active" ||
+		action == "start" && (active == "inactive" || active == "failed")
+}
+
+func (s siteService) consoleIntent(action, baseline string) ServiceIntent {
+	intent := s.intent(action, baseline)
+	intent.SHA256 = sum([]byte("site-systemd-console\x00" + intent.SHA256))
+	return intent
+}
+
+// PreviewService 在一次只读 systemd 观测中生成当前状态允许的操作。
+func PreviewService(ctx context.Context, profile string) (ServiceState, []ServiceIntent, error) {
+	s, err := loadService(profile)
+	if err != nil {
+		return ServiceState{}, nil, err
+	}
+	state, err := s.state(ctx)
+	if err != nil {
+		return ServiceState{}, nil, err
+	}
+	intents := make([]ServiceIntent, 0, 2)
+	for _, action := range []string{"start", "stop", "restart"} {
+		if serviceActionAllowed(action, state.Active) && (action != "restart" || state.Detail == "running") {
+			intents = append(intents, s.consoleIntent(action, s.revision(state)))
+		}
+	}
+	return state.ServiceState, intents, nil
 }
 
 func PlanService(ctx context.Context, profile, action string) (ServiceIntent, error) {
@@ -141,18 +176,23 @@ func PlanService(ctx context.Context, profile, action string) (ServiceIntent, er
 		return ServiceIntent{}, err
 	}
 	state, err := s.state(ctx)
-	if err != nil || (action == "restart" || action == "stop") && state.Active != "active" ||
-		action == "start" && state.Active != "inactive" && state.Active != "failed" {
+	if err != nil || !serviceActionAllowed(action, state.Active) {
 		return ServiceIntent{}, errSiteService
 	}
 	return s.intent(action, s.revision(state)), nil
 }
 
-func ExecuteService(ctx context.Context, profile string, approved ServiceIntent, execute bool, authorize func(context.Context) error) (string, bool) {
+func ExecuteService(ctx context.Context, profile string, approved ServiceIntent, console, execute bool, authorize func(context.Context) error) (string, bool, error) {
 	s, err := loadService(profile)
-	if err != nil || approved.Action != "start" && approved.Action != "stop" && approved.Action != "restart" ||
-		s.intent(approved.Action, approved.BaselineSHA256) != approved {
-		return "", false
+	if err != nil || approved.Action != "start" && approved.Action != "stop" && approved.Action != "restart" {
+		return "", false, errors.Join(errSiteService, err)
+	}
+	intent := s.intent(approved.Action, approved.BaselineSHA256)
+	if console {
+		intent = s.consoleIntent(approved.Action, approved.BaselineSHA256)
+	}
+	if intent != approved {
+		return "", false, errSiteService
 	}
 	matches := func(state unitRuntime) string {
 		if s.revision(state) == approved.BaselineSHA256 {
@@ -168,25 +208,32 @@ func ExecuteService(ctx context.Context, profile string, approved ServiceIntent,
 	}
 	prior, err := s.state(ctx)
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
 	if !execute {
-		return matches(prior), false
+		return matches(prior), false, nil
 	}
-	if s.revision(prior) != approved.BaselineSHA256 || authorize == nil || authorize(ctx) != nil {
-		return "", false
+	if s.revision(prior) != approved.BaselineSHA256 || authorize == nil {
+		return "", false, errSiteService
+	}
+	if err := authorize(ctx); err != nil {
+		return "", false, err
 	}
 	confirmed, err := s.state(ctx)
 	if err != nil || s.revision(confirmed) != approved.BaselineSHA256 {
-		return "", false
+		return "", false, errors.Join(errSiteService, err)
 	}
 	command := s.command(ctx, "--job-mode=fail", approved.Action, "--", s.Unit)
-	if err := command.Run(); err != nil && ctx.Err() != nil {
-		return "", true
+	runErr := command.Run()
+	if runErr != nil && ctx.Err() != nil {
+		return "", true, errors.Join(errSiteService, ctx.Err())
 	}
 	actual, err := s.state(ctx)
 	if err != nil {
-		return "", true
+		return "", true, err
 	}
-	return matches(actual), true
+	if runErr != nil {
+		return "", true, errSiteService
+	}
+	return matches(actual), true, nil
 }

@@ -84,6 +84,22 @@ func (s Store) SubmitOperation(ctx context.Context, token string, scope identity
 		if connector.Status == "revoked" {
 			return ErrConflict
 		}
+		if input.Plan.hostServiceBound() {
+			existing, err := readOperation(ctx, tx, scope, id, input.ID)
+			switch {
+			case err == nil:
+				if existing.Plan != input.Plan || existing.Requester != actor.Principal {
+					return ErrConflict
+				}
+				result = existing
+				return nil
+			case !errors.Is(err, ErrMissing):
+				return err
+			}
+			if err := checkHostServiceCatalog(ctx, tx, scope, id, input.Plan); err != nil {
+				return err
+			}
+		}
 		result, _, err = insertLocalOperation(ctx, tx, actor, id, input)
 		return err
 	})
@@ -179,6 +195,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		}
 		if status == operationApproved && current.Plan.Kind == workspaceEditKind {
 			if err := checkWorkspaceEditReady(ctx, tx, scope, id, current); err != nil {
+				return err
+			}
+		}
+		if status == operationApproved && current.Plan.hostServiceBound() {
+			if err := checkHostServiceCatalog(ctx, tx, scope, id, current.Plan); err != nil {
 				return err
 			}
 		}

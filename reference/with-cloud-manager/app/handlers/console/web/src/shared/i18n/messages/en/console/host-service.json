@@ -1,0 +1,6 @@
+{
+  "host_service.title": "Linux service operations",
+  "host_service.unit": "systemd unit",
+  "host_service.outdated": "The observed service changed or the snapshot expired. Select a current action.",
+  "host_service.not_dispatched": "Service command was not dispatched"
+}

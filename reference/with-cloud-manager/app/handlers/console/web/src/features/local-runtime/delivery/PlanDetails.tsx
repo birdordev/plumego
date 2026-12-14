@@ -134,7 +134,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   )
   if (acme && acme.dns_provider) fields.push([translate('certificates.acme_dns_provider'), <bdi>{acme.dns_provider}</bdi>])
   if (acme && acme.tls_ingress) fields.push([translate('certificates.activation_label'), translate('certificates.acme_ingress_activation')])
-  if (plan.source) fields.push([translate('workspace_files.copy_source'), plan.source])
+  if (plan.source) fields.push([plan.kind === 'site-systemd' ? translate('host_service.unit') : translate('workspace_files.copy_source'),
+    <bdi>{plan.source}</bdi>])
   const files = plan.manifest && readArchiveManifest(plan.manifest)
   if (files) fields.push([translate('workspace_files.archive_sources'), <ul>{files.map((file) =>
     <li key={file.path}><bdi>{file.path}</bdi> <code>{file.sha256}</code></li>)}</ul>])
@@ -200,7 +201,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     if (container.volumes?.length) fields.push([translate('delivery.container_mounts'), <ul>{container.volumes.map((volume) =>
       <li key={volume.destination}><bdi>{volume.name} → {volume.destination}</bdi>{volume.read_only && <> <small>{translate('ui.read_only')}</small></>}</li>)}</ul>])
   }
-  if (plan.resource) fields.push([plan.source ? translate('workspace_files.copy_target') : translate('delivery.plan_resource'), plan.resource])
+  if (plan.resource) fields.push([plan.kind === 'site-systemd' ? translate('host_threshold.host')
+    : plan.source ? translate('workspace_files.copy_target') : translate('delivery.plan_resource'), plan.resource])
   if (plan.generation) fields.push([translate('workspace_files.generation'), <code>{plan.generation}</code>])
   if (plan.kind === 'workspace-blob-upload') fields.push([translate('workspace_files.size'), plan.size ?? 0])
   if (plan.origin && plan.action === 'restore') fields.push([translate('workspace_files.recycle_origin'), <code>{plan.origin}</code>])

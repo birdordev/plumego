@@ -39,6 +39,7 @@ func (s Store) ClaimOperation(ctx context.Context, token string, scope identity.
 			AND NOT (plan->>'kind'='site-gateway' AND plan->>'action' IN ('apply','retire') AND COALESCE(plan->>'manifest','')<>'')
 			AND NOT (plan->>'kind'='compose' AND COALESCE(plan->>'manifest','')<>'')
 			AND NOT (plan->>'kind'='site-project-release' AND COALESCE(plan->>'manifest','')<>'')
+			AND NOT (plan->>'kind'='site-systemd' AND COALESCE(plan->>'resource','')<>'')
 			AND approved_until>clock_timestamp() AND cmp_operation_recovery_allows(created_at,true) ORDER BY created_at,operation_id LIMIT 1
 		) RETURNING `+operationFields, scope.Tenant, scope.Project, id))
 		if errors.Is(err, ErrMissing) {
@@ -137,7 +138,8 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			receipt.Status == operationSucceeded && (lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}
-		if current.Plan.Kind == SiteRecoveryDrillKind && (receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed) &&
+		if (current.Plan.Kind == SiteRecoveryDrillKind && (receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed) ||
+			current.Plan.hostServiceBound() && receipt.Status == operationSucceeded) &&
 			(lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}
@@ -149,7 +151,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			(current.Status != operationClaimed || lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}
-		if (receipt.State == runtimeInstallNotDispatched || receipt.State == containerLifecycleNotDispatched ||
+		if (receipt.State == serviceNotDispatched || receipt.State == runtimeInstallNotDispatched || receipt.State == containerLifecycleNotDispatched ||
 			receipt.State == pvcRecoveryNotDispatched || receipt.State == postgresPITRNotDispatched || receipt.State == mysqlPITRNotDispatched || receipt.State == keeperNotDispatched || receipt.State == chRestoreNotDispatched || receipt.State == firewallNotDispatched || receipt.State == quarantineNotDispatched || receipt.State == gatewayReleaseNotDispatched) &&
 			(current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt != nil) {
 			return ErrConflict

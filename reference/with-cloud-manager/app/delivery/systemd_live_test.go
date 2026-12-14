@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,9 +24,9 @@ func TestLiveManagedSiteService(t *testing.T) {
 	}
 	task := func(args ...string) error { return exec.Command(systemctl, args...).Run() }
 	t.Cleanup(func() {
-		_ = task("stop", unit)
-		_ = os.Remove(fragment)
-		_ = task("daemon-reload")
+		if err := errors.Join(task("stop", unit), os.Remove(fragment), task("daemon-reload")); err != nil {
+			t.Error(err)
+		}
 	})
 	content := []byte("[Unit]\nDescription=Disposable application delivery fixture\n[Service]\nType=simple\nExecStart=/usr/bin/sleep infinity\n")
 	if _, err := file.Write(content); err != nil {
@@ -56,16 +57,32 @@ func TestLiveManagedSiteService(t *testing.T) {
 		if err != nil {
 			t.Fatalf("plan %s: %v", step.action, err)
 		}
-		if state, written := ExecuteService(ctx, profile, plan, true, nil); state != "" || written {
+		state, actions, err := PreviewService(ctx, profile)
+		if err != nil || state.Unit != unit || state.Version != "v1" {
+			t.Fatalf("preview %s: %+v %v", step.action, state, err)
+		}
+		var consolePlan ServiceIntent
+		for _, intent := range actions {
+			if intent.Action == step.action {
+				consolePlan = intent
+			}
+		}
+		if consolePlan.SHA256 == "" || consolePlan.SHA256 == plan.SHA256 || consolePlan.BaselineSHA256 != plan.BaselineSHA256 {
+			t.Fatalf("preview lost valid %s plan: %+v", step.action, actions)
+		}
+		if state, written, err := ExecuteService(ctx, profile, consolePlan, false, true, authorize); state != "" || written || err == nil {
+			t.Fatalf("console plan accepted through CLI path: %s", step.action)
+		}
+		if state, written, err := ExecuteService(ctx, profile, consolePlan, true, true, nil); state != "" || written || err == nil {
 			t.Fatalf("unauthorized action %s", step.action)
 		}
-		if state, written := ExecuteService(ctx, profile, plan, true, authorize); state != step.state || !written {
-			t.Fatalf("execute %s: state=%q dispatched=%t", step.action, state, written)
+		if state, written, err := ExecuteService(ctx, profile, consolePlan, true, true, authorize); state != step.state || !written || err != nil {
+			t.Fatalf("execute %s: state=%q dispatched=%t err=%v", step.action, state, written, err)
 		}
-		if state, written := ExecuteService(ctx, profile, plan, false, nil); state != step.state || written {
-			t.Fatalf("reconcile %s: state=%q dispatched=%t", step.action, state, written)
+		if state, written, err := ExecuteService(ctx, profile, consolePlan, true, false, nil); state != step.state || written || err != nil {
+			t.Fatalf("reconcile %s: state=%q dispatched=%t err=%v", step.action, state, written, err)
 		}
-		if state, written := ExecuteService(ctx, profile, plan, true, authorize); state != "" || written {
+		if state, written, err := ExecuteService(ctx, profile, consolePlan, true, true, authorize); state != "" || written || err == nil {
 			t.Fatalf("approved state was replayed: %s", step.action)
 		}
 	}

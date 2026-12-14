@@ -127,6 +127,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, executionErr = managedFirewallOperation(workCtx, a.config, *op, execute, authorize)
 	case projectReleaseKind:
 		state, dispatched, executionErr = projectReleaseOperation(workCtx, a.config, *op, execute, authorize)
+	case siteServiceKind:
+		state, dispatched, executionErr = siteServiceOperation(workCtx, a.config, *op, execute, authorize)
 	case siteCertificateBindingKind:
 		switch op.Plan.Action {
 		case "automate":
@@ -179,7 +181,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case execute && !dispatched:
 		receipt.Status, receipt.State = operationRejected, "precondition_failed"
 	}
-	if !execute && (op.Plan.firewallBound() || op.Plan.gatewayReleaseBound() || op.Plan.Kind == siteQuarantineKind) && receipt.State == "unverified" {
+	if !execute && (op.Plan.firewallBound() || op.Plan.gatewayReleaseBound() || op.Plan.Kind == siteQuarantineKind ||
+		op.Plan.hostServiceBound()) && receipt.State == "unverified" {
 		return false, logErr
 	}
 	if work.Lease != "" {
@@ -212,8 +215,6 @@ func runLocalOperation(ctx context.Context, config collectorConfig, op Operation
 		return removeComposeVolumeOperation(ctx, config, op, execute, beforeWrite)
 	case "site-content":
 		return siteFileOperation(ctx, config, op, execute, beforeWrite)
-	case "site-systemd":
-		return siteServiceOperation(ctx, config, op, execute, beforeWrite)
 	case "site-postgres-restore", "site-mysql-restore", "site-postgres-stream-restore":
 		return databaseOperation(ctx, config, op, execute, beforeWrite)
 	case "kubernetes-install":

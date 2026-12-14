@@ -11,6 +11,7 @@ import { FleetPanel } from './FleetPanel'
 import { HostHistoryPanel } from './HostHistoryPanel'
 import { HostProcessPanel } from './host/HostProcessPanel'
 import { HostStoragePanel } from './host/HostStoragePanel'
+import { HostServicePanel } from './host/HostServicePanel'
 import { WebsiteTrafficPanel } from './traffic/WebsiteTrafficPanel'
 import { WebsiteCertificatesPanel } from './certificates/WebsiteCertificatesPanel'
 import { WorkspaceFilesPanel } from './files/WorkspaceFilesPanel'
@@ -35,6 +36,8 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
   const [history, setHistory] = useState(false)
   const [processes, showProcesses] = useState(false)
   const [storage, showStorage] = useState(false)
+  const [services, showServices] = useState(false)
+  const [serviceOperation, openServiceOperation] = useState<string>()
   const [traffic, setTraffic] = useState(Boolean(trafficSite))
   const [files, setFiles] = useState(false)
   const [certificates, showCertificates] = useState(Boolean(certificateSource))
@@ -61,7 +64,8 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     <DiagnosticTimeline target={target} project={project} connector={id} /> : null
   const deliveryToggle = <button type="button" aria-expanded={deliveries}
     onClick={() => setDeliveries((open) => !open)}>{translate('delivery.title')}</button>
-  const deliveryPanel = deliveries ? <DeliveryPanel connector={target} observedAt={observed_at} initialOperation={operation} /> : null
+  const deliveryPanel = deliveries ? <DeliveryPanel key={serviceOperation} connector={target}
+    observedAt={observed_at} initialOperation={serviceOperation ?? operation} /> : null
   const trafficToggle = <button type="button" aria-expanded={traffic} onClick={() => setTraffic((open) => !open)}>{translate('traffic.title')}</button>
   const trafficPanel = traffic ? <WebsiteTrafficPanel connector={target} initialSite={trafficSite} /> : null
   if (fleet?.fleet) return <section>
@@ -99,6 +103,8 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
         onClick={() => showProcesses((open) => !open)}>{translate('host_process.title')}</button>}
       {host?.host?.storage && <button type="button" aria-expanded={storage}
         onClick={() => showStorage((open) => !open)}>{translate('host_storage.title')}</button>}
+      {host?.host?.service_controls?.length ? <button type="button" aria-expanded={services}
+        onClick={() => showServices((open) => !open)}>{translate('host_service.title')}</button> : null}
       {trafficToggle}
       {malwareToggle}
       {certificateToggle}
@@ -108,6 +114,8 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     {history && host ? <HostHistoryPanel connector={target} resource={host} /> : null}
     {processes && host?.host?.processes && <HostProcessPanel key={host.id} target={target} resource={host.id} />}
     {storage && host?.host?.storage && <HostStoragePanel key={host.id} target={target} resource={host.id} />}
+    {services && host && <HostServicePanel key={host.id} target={target} resource={host.id}
+      canManage={session?.project.role === 'admin'} saved={(entry) => { openServiceOperation(entry.id); setDeliveries(true) }} />}
     {certificatePanel}
     {trafficPanel}
     {malwarePanel}

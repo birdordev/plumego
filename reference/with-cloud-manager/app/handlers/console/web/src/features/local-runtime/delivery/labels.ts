@@ -100,6 +100,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   restored: translate('ui.restored'),
   installed: translate('delivery.runtime_installed'),
   runtime_install_not_dispatched: translate('delivery.runtime_not_dispatched'),
+  service_not_dispatched: translate('host_service.not_dispatched'),
   pvc_recovery_not_dispatched: translate('delivery.pvc_recovery_not_dispatched'),
   postgres_pitr_not_dispatched: translate('delivery.postgres_pitr_not_dispatched'),
   mysql_pitr_not_dispatched: translate('delivery.mysql_pitr_not_dispatched'),

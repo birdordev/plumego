@@ -145,7 +145,8 @@ func (item Resource) valid() bool {
 	default:
 		return false
 	}
-	if item.Host != nil && (item.Kind != "linux-host" || item.Utilization == nil || !item.Host.valid()) {
+	if item.Host != nil && (item.Kind != "linux-host" || item.Utilization == nil || !item.Host.valid() ||
+		!validHostServiceControls(item.Host.ServiceControls, item.ID)) {
 		return false
 	}
 	if item.Fleet != nil && item.Kind != FleetKind && item.Kind != FleetNodeKind {

@@ -38,6 +38,7 @@ type collectorConfig struct {
 	ContainerLifecycles       []string                   `json:"container_lifecycle_profiles,omitempty"`
 	FileProfiles              []string                   `json:"file_profiles,omitempty"`
 	ServiceProfiles           []string                   `json:"service_profiles,omitempty"`
+	ServiceConsole            bool                       `json:"service_console,omitempty"`
 	ProjectReleases           []string                   `json:"project_release_profiles,omitempty"`
 	ProjectRuntimeConsole     bool                       `json:"project_runtime_console,omitempty"`
 	ContainerLifecycleConsole bool                       `json:"container_lifecycle_console,omitempty"`
@@ -104,6 +105,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		cfg.FirewallScanKeyFile != "" && (!cleanAbsolute(cfg.FirewallScanKeyFile) || len(cfg.FirewallScans) == 0) ||
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
 		cfg.FirewallConsole && (len(cfg.FirewallChanges) == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
+		cfg.ServiceConsole && (cfg.LinuxHost == nil || len(cfg.ServiceProfiles) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		(len(cfg.QuarantineApprovals) != 0 || len(cfg.GatewayReleaseProfiles) != 0) && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ProjectRuntimeConsole && (len(cfg.ProjectRuntimes) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ContainerLifecycleConsole && (len(cfg.ContainerLifecycles) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||

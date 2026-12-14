@@ -6,16 +6,17 @@ const maxHostTargets = 8
 const maxHostValue = 1<<53 - 1
 
 type HostDetails struct {
-	Load        *HostLoad                     `json:"load,omitempty"`
-	Tasks       *HostTasks                    `json:"tasks,omitempty"`
-	Pressure    map[string]HostPressure       `json:"pressure,omitempty"`
-	Processes   *HostProcessSnapshot          `json:"processes,omitempty"`
-	Storage     *HostStorage                  `json:"storage,omitempty"`
-	Swap        *HostSwap                     `json:"swap,omitempty"`
-	Disks       map[string]*HostDiskRate      `json:"disks,omitempty"`
-	Interfaces  map[string]*HostInterfaceRate `json:"interfaces,omitempty"`
-	Filesystems map[string]*HostFilesystem    `json:"filesystems,omitempty"`
-	Services    map[string]string             `json:"services,omitempty"`
+	Load            *HostLoad                     `json:"load,omitempty"`
+	Tasks           *HostTasks                    `json:"tasks,omitempty"`
+	Pressure        map[string]HostPressure       `json:"pressure,omitempty"`
+	Processes       *HostProcessSnapshot          `json:"processes,omitempty"`
+	Storage         *HostStorage                  `json:"storage,omitempty"`
+	Swap            *HostSwap                     `json:"swap,omitempty"`
+	Disks           map[string]*HostDiskRate      `json:"disks,omitempty"`
+	Interfaces      map[string]*HostInterfaceRate `json:"interfaces,omitempty"`
+	Filesystems     map[string]*HostFilesystem    `json:"filesystems,omitempty"`
+	Services        map[string]string             `json:"services,omitempty"`
+	ServiceControls []HostServiceControl          `json:"service_controls,omitempty"`
 }
 
 type HostLoad struct {

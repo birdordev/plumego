@@ -1,0 +1,125 @@
+package localruntime
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"sort"
+	"strings"
+	"time"
+
+	"with-cloud-manager/app/delivery"
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/provider/redfish"
+)
+
+const siteServiceKind = "site-systemd"
+const serviceNotDispatched = "service_not_dispatched"
+
+type HostServiceControl struct {
+	delivery.ServiceState
+	Plans []OperationPlan `json:"plans"`
+}
+
+func (p OperationPlan) hostServiceBound() bool {
+	return p.Kind == siteServiceKind && p.Resource != ""
+}
+
+func (p OperationPlan) validHostService() bool {
+	uuid, found := strings.CutPrefix(p.Resource, "linux-host:")
+	return found && redfish.ValidUUID(uuid) && uuid == strings.ToLower(uuid) && hostServiceName.MatchString(p.Source) &&
+		strings.HasPrefix(p.Source, "plumego-site-") && validLabel.MatchString(p.Version) &&
+		validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) &&
+		(p.Action == "start" || p.Action == "stop" || p.Action == "restart") && p.Manifest == "" && p.Size == 0 &&
+		p.Generation == "" && p.Origin == ""
+}
+
+func validHostServiceControls(items []HostServiceControl, resource string) bool {
+	if len(items) > 16 {
+		return false
+	}
+	units := make(map[string]struct{}, len(items))
+	names := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		_, duplicateUnit := units[item.Unit]
+		_, duplicateName := names[item.Name+"/"+item.Version]
+		if duplicateUnit || duplicateName || !validLabel.MatchString(item.Name) || !validLabel.MatchString(item.Version) ||
+			!hostServiceName.MatchString(item.Unit) || !strings.HasPrefix(item.Unit, "plumego-site-") ||
+			!validServiceState(item.Active) || !validLabel.MatchString(item.Detail) || item.Plans == nil || len(item.Plans) > 2 {
+			return false
+		}
+		units[item.Unit] = struct{}{}
+		names[item.Name+"/"+item.Version] = struct{}{}
+		actions := make(map[string]struct{}, len(item.Plans))
+		for _, p := range item.Plans {
+			_, duplicateAction := actions[p.Action]
+			if duplicateAction || !p.hostServiceBound() || !p.valid() || p.Resource != resource ||
+				p.Target != item.Name || p.Source != item.Unit || p.Version != item.Version ||
+				p.Action == "start" && item.Active != "inactive" && item.Active != "failed" ||
+				p.Action != "start" && item.Active != "active" || p.Action == "restart" && item.Detail != "running" {
+				return false
+			}
+			actions[p.Action] = struct{}{}
+		}
+	}
+	return true
+}
+
+func collectHostServiceControls(ctx context.Context, profiles []string, resource string) ([]HostServiceControl, error) {
+	controls := make([]HostServiceControl, 0, len(profiles))
+	var failures error
+	budget, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	for _, path := range profiles {
+		call, cancel := context.WithTimeout(budget, time.Second)
+		state, intents, err := delivery.PreviewService(call, path)
+		cancel()
+		if err != nil {
+			failures = errors.Join(failures, err)
+			continue
+		}
+		item := HostServiceControl{ServiceState: state, Plans: make([]OperationPlan, 0, len(intents))}
+		for _, intent := range intents {
+			item.Plans = append(item.Plans, OperationPlan{Kind: siteServiceKind, Target: intent.Name, Version: intent.Version,
+				Action: intent.Action, SHA256: intent.SHA256, ArtifactSHA256: intent.ArtifactSHA256,
+				BaselineSHA256: intent.BaselineSHA256, Resource: resource, Source: state.Unit})
+		}
+		controls = append(controls, item)
+	}
+	if !validHostServiceControls(controls, resource) {
+		return []HostServiceControl{}, errors.Join(ErrConflict, failures)
+	}
+	sort.Slice(controls, func(i, j int) bool { return controls[i].Unit < controls[j].Unit })
+	return controls, failures
+}
+
+func checkHostServiceCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
+	var resources []byte
+	err := tx.QueryRowContext(ctx, `SELECT resources FROM cmp_local_connectors`+operationScope+
+		` AND revoked_at IS NULL AND last_seen_at>statement_timestamp()-interval '90 seconds'
+		AND observed_at>statement_timestamp()-interval '90 seconds' FOR UPDATE`, scope.Tenant, scope.Project, connector).Scan(&resources)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	var items []Resource
+	if err := json.Unmarshal(resources, &items); err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.Kind != "linux-host" || item.ID != plan.Resource || item.Host == nil {
+			continue
+		}
+		for _, service := range item.Host.ServiceControls {
+			for _, candidate := range service.Plans {
+				if candidate == plan {
+					return nil
+				}
+			}
+		}
+	}
+	return ErrConflict
+}

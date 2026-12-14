@@ -312,10 +312,14 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 		return nil, errors.Join(ctx.Err(), registryErr)
 	}
 	items = append(items, registries...)
+	var serviceErr error
 	if config.LinuxHost != nil {
 		item, err := readLinuxHost(ctx, *config.LinuxHost)
 		if err != nil {
 			return nil, err
+		}
+		if config.ServiceConsole {
+			item.Host.ServiceControls, serviceErr = collectHostServiceControls(ctx, config.ServiceProfiles, item.ID)
 		}
 		items = append(items, item)
 	}
@@ -339,5 +343,5 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 	if !(Report{Sequence: 1, Resources: &items}).valid() {
 		return nil, errObservation
 	}
-	return items, registryErr
+	return items, errors.Join(registryErr, serviceErr)
 }

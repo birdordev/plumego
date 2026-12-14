@@ -619,7 +619,7 @@ site-delivery diagnose -bundle "$bundle" -database "$database_profile"
 
 将命令安装到站点执行账号可访问的位置。对于计划备份，可把 [systemd 用户单元](../../deploy/site-delivery/systemd)安装到站点用户的 systemd 配置目录，将二进制安装到 `/usr/local/bin/site-delivery`。将私有计划保存为 `~/.config/plumego-site/backup/<名称>.json`，用 `systemctl --user enable --now plumego-site-backup@<名称>.timer` 启用。站点账号需要能访问对应 Docker 引擎和备份目录。
 
-主机服务配置包含 `name`、`version`、`unit`、`systemctl`、`host_sha256` 和 `fragment_sha256`。只接受放在 `/etc/systemd/system` 的站点专用 `plumego-site-*.service`，直接固定单元文件摘要，并拒绝额外 drop-in 及待 reload 的配置。站点管理员负责安装单元，并给连接器和其运行账号授予必要的单元权限。平台通过独立审批执行启停或重启。回执核对批准主机及该次开机上的服务状态。服务执行账号的权限不会凭操作获批而扩大。
+主机服务配置包含 `name`、`version`、`unit`、`systemctl`、`host_sha256` 和 `fragment_sha256`。只接受放在 `/etc/systemd/system` 的站点专用 `plumego-site-*.service`，直接固定单元文件摘要，并拒绝额外 drop-in 及待 reload 的配置。站点管理员负责安装单元，并给连接器和其运行账号授予必要的单元权限。平台通过独立审批执行启停或重启。回执核对批准主机及该次开机上的服务状态。服务执行账号的权限不会凭操作获批而扩大。 [网页审批与对账](host-service-control.md)
 
 ```sh
 site-delivery service-host-id

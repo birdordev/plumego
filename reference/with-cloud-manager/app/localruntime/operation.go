@@ -166,6 +166,9 @@ func (p OperationPlan) valid() bool {
 	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
 		return false
 	}
+	if p.hostServiceBound() {
+		return p.validHostService()
+	}
 	if p.Kind == siteQuarantineKind {
 		_, valid := p.siteQuarantineIntent()
 		return valid
@@ -339,6 +342,9 @@ func (p OperationPlan) workspaceWrite() bool {
 }
 
 func (p OperationPlan) requiresOperationManager() bool {
+	if p.hostServiceBound() {
+		return true
+	}
 	return p.gatewayReleaseBound() || p.composeCatalogBound() || p.projectReleaseBound() || p.Kind == siteCertificateBindingKind || p.Kind == nativeLNMPReleaseKind || p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
 		p.workspaceWrite() || p.Kind == siteQuarantineKind || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == dockerResourceKind || p.Kind == SiteRecoveryDrillKind ||
 		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind
@@ -499,6 +505,9 @@ func (p OperationPlan) rollbackObserved(state string) bool {
 }
 
 func (p OperationPlan) rejectionObserved(state string) bool {
+	if p.hostServiceBound() && state == serviceNotDispatched {
+		return true
+	}
 	if state == composeImagePreparationFailed {
 		manifest, ok := p.composeCatalogManifest()
 		return ok && len(manifest.PullImages) != 0

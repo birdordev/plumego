@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { time } from '@/shared/api/fields'
 import { hostProcesses } from './process-schema'
 import { hostStorage } from './storage-schema'
+import { hostServiceControls } from './service-schema'
 
 const gauge = z.number().int().nonnegative()
 const ratio = gauge.max(10_000)
@@ -34,6 +35,7 @@ export const hostDetails = z.object({
     used_bytes: gauge, available_bytes: gauge, total_bytes: gauge, used_inodes: gauge, total_inodes: gauge,
   }).nullable()).optional(),
   services: z.record(z.string(), hostServiceState).optional(),
+  service_controls: hostServiceControls.optional(),
 })
 export type HostDetails = z.infer<typeof hostDetails>
 
