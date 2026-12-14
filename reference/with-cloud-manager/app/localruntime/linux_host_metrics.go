@@ -24,6 +24,7 @@ type linuxHostSource struct {
 	Interfaces  []string     `json:"interfaces,omitempty"`
 	Filesystems []linuxMount `json:"filesystems,omitempty"`
 	Services    []string     `json:"services,omitempty"`
+	Processes   []string     `json:"processes,omitempty"`
 	Systemctl   string       `json:"systemctl,omitempty"`
 }
 
@@ -31,7 +32,7 @@ func (s linuxHostSource) valid() bool {
 	if !validLabel.MatchString(s.Name) || !redfish.ValidUUID(s.SystemUUID) || s.SystemUUID != strings.ToLower(s.SystemUUID) ||
 		s.SystemUUID == "ffffffff-ffff-ffff-ffff-ffffffffffff" || (len(s.Disks) != 0 && !validNames(s.Disks, maxHostTargets)) ||
 		(len(s.Interfaces) != 0 && !validNames(s.Interfaces, maxHostTargets)) || len(s.Filesystems) > maxHostTargets || len(s.Services) > maxHostTargets ||
-		(s.Systemctl != "" && !cleanAbsolute(s.Systemctl)) {
+		(s.Systemctl != "" && !cleanAbsolute(s.Systemctl)) || !validHostProcessNames(s.Processes) {
 		return false
 	}
 	services := make(map[string]struct{}, len(s.Services))
@@ -57,10 +58,22 @@ func readLinuxHost(ctx context.Context, source linuxHostSource) (Resource, error
 		return Resource{}, errObservation
 	}
 	var before, after linuxHostCounters
+	var previousProcesses, currentProcesses processCounters
+	processes := make(map[string]struct{}, len(source.Processes))
+	for _, name := range source.Processes {
+		processes[name] = struct{}{}
+	}
+	var frequency uint64
+	if len(processes) != 0 {
+		frequency = processClockTicks(readHostFile("/proc/self/auxv", 4096))
+	}
 	sample, usage, err := sampleProcUsage(ctx, func(ctx context.Context) ([]byte, error) {
 		raw, err := readLinuxProc(ctx)
 		if err == nil {
 			before, after = after, readHostCounters(source)
+			if len(processes) != 0 {
+				previousProcesses, currentProcesses = currentProcesses, scanLinuxProcesses(ctx, processes)
+			}
 		}
 		return raw, err
 	}, "linux-host", "linux-proc")
@@ -73,6 +86,9 @@ func readLinuxHost(ctx context.Context, source linuxHostSource) (Resource, error
 		Swap:  readHostSwap(readHostFile("/proc/meminfo", 128<<10)),
 		Disks: diskRates(source.Disks, before, after), Interfaces: interfaceRates(source.Interfaces, before, after),
 		Filesystems: readHostFilesystems(ctx, source.Filesystems), Services: readHostServices(ctx, source),
+	}
+	if len(processes) != 0 {
+		details.Processes = summarizeProcesses(previousProcesses, currentProcesses, frequency)
 	}
 	current, err := linuxHardwareIdentity()
 	if err != nil || current != card {

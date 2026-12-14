@@ -9,6 +9,7 @@ type HostDetails struct {
 	Load        *HostLoad                     `json:"load,omitempty"`
 	Tasks       *HostTasks                    `json:"tasks,omitempty"`
 	Pressure    map[string]HostPressure       `json:"pressure,omitempty"`
+	Processes   *HostProcessSnapshot          `json:"processes,omitempty"`
 	Swap        *HostSwap                     `json:"swap,omitempty"`
 	Disks       map[string]*HostDiskRate      `json:"disks,omitempty"`
 	Interfaces  map[string]*HostInterfaceRate `json:"interfaces,omitempty"`
@@ -103,6 +104,9 @@ func (h HostDetails) valid() bool {
 		return false
 	}
 	if h.Tasks != nil && !h.Tasks.valid() || !validHostPressure(h.Pressure) {
+		return false
+	}
+	if h.Processes != nil && !h.Processes.valid() {
 		return false
 	}
 	if len(h.Services) > maxHostTargets {

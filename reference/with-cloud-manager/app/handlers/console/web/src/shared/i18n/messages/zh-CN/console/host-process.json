@@ -1,0 +1,20 @@
+{
+  "host_process.cpu": "CPU 用量",
+  "host_process.filter": "按名称或 PID 筛选",
+  "host_process.idle": "空闲",
+  "host_process.memory": "常驻内存",
+  "host_process.name": "进程名称",
+  "host_process.offline": "连接器离线，当前显示最后一次快照。",
+  "host_process.partial": "本次进程扫描不完整。",
+  "host_process.running": "运行或可运行",
+  "host_process.sleeping": "休眠",
+  "host_process.sort": "排序依据",
+  "host_process.stopped": "已停止",
+  "host_process.threads": "线程数",
+  "host_process.title": "Linux 进程",
+  "host_process.tracing": "跟踪暂停",
+  "host_process.truncated": "按 CPU 或常驻内存保留最多 32 个进程。",
+  "host_process.unavailable": "当前无法获取进程采样。",
+  "host_process.waiting": "不可中断等待",
+  "host_process.zombie": "僵尸进程"
+}

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { time } from '@/shared/api/fields'
+import { hostProcesses } from './process-schema'
 
 const gauge = z.number().int().nonnegative()
 const ratio = gauge.max(10_000)
@@ -16,6 +17,7 @@ export type HostServiceState = z.infer<typeof hostServiceState>
 export const hostDetails = z.object({
   load: z.object({ one_milli: gauge, five_milli: gauge, fifteen_milli: gauge }).optional(),
   tasks: z.object({ runnable: gauge, total: gauge.positive() }).optional(),
+  processes: hostProcesses.optional(),
   pressure: z.object({
     cpu: pressure.pick({ some: true }).extend({ full: z.never().optional() }).optional(),
     memory: pressure.optional(), io: pressure.optional(),

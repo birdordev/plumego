@@ -53,8 +53,10 @@ func appendHostHistory(ctx context.Context, tx *sql.Tx, scope identity.Scope, id
 	minute := observed.UTC().Truncate(time.Minute)
 	var details []byte
 	if host.Host != nil {
+		history := *host.Host
+		history.Processes = nil
 		var err error
-		details, err = json.Marshal(host.Host)
+		details, err = json.Marshal(history)
 		if err != nil {
 			return err
 		}

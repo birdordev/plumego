@@ -1,0 +1,20 @@
+{
+  "host_process.cpu": "CPU 用量",
+  "host_process.filter": "依名稱或 PID 篩選",
+  "host_process.idle": "閒置",
+  "host_process.memory": "常駐記憶體",
+  "host_process.name": "處理程序名稱",
+  "host_process.offline": "連線器離線，目前顯示最後一次快照。",
+  "host_process.partial": "本次處理程序掃描不完整。",
+  "host_process.running": "執行或可執行",
+  "host_process.sleeping": "休眠",
+  "host_process.sort": "排序依據",
+  "host_process.stopped": "已停止",
+  "host_process.threads": "執行緒數",
+  "host_process.title": "Linux 處理程序",
+  "host_process.tracing": "追蹤暫停",
+  "host_process.truncated": "依 CPU 或常駐記憶體保留最多 32 個處理程序。",
+  "host_process.unavailable": "目前無法取得處理程序樣本。",
+  "host_process.waiting": "不可中斷等待",
+  "host_process.zombie": "殭屍處理程序"
+}

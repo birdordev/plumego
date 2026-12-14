@@ -70,3 +70,35 @@ func TestLiveLinuxHostPressure(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLiveLinuxHostProcesses(t *testing.T) {
+	output := os.Getenv("CMP_LIVE_HOST_PROCESSES_OUTPUT")
+	if output == "" {
+		t.Skip("requires a Linux host with readable DMI UUID")
+	}
+	card, err := linuxHardwareIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	process := "plm-proc-check"
+	host, err := readLinuxHost(t.Context(), linuxHostSource{Name: "linux-fixture", SystemUUID: card, Processes: []string{process, "systemd"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !host.valid() || host.Host == nil || host.Host.Processes == nil || host.Host.Processes.State == "unavailable" {
+		t.Fatalf("invalid native process snapshot: %+v", host.Host)
+	}
+	for _, item := range host.Host.Processes.Items {
+		if item.PID == int64(os.Getpid()) && item.Name == process && item.Threads > 0 && item.CPUMilli != nil {
+			data, err := json.Marshal(host.Host.Processes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(output, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatalf("missing actual test process in snapshot: %+v", host.Host.Processes.Items)
+}

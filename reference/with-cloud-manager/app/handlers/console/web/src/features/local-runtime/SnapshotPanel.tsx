@@ -9,6 +9,7 @@ import { WebsiteMalwarePanel } from './malware/WebsiteMalwarePanel'
 import { DiagnosticTimeline } from './diagnostics/DiagnosticTimeline'
 import { FleetPanel } from './FleetPanel'
 import { HostHistoryPanel } from './HostHistoryPanel'
+import { HostProcessPanel } from './host/HostProcessPanel'
 import { WebsiteTrafficPanel } from './traffic/WebsiteTrafficPanel'
 import { WebsiteCertificatesPanel } from './certificates/WebsiteCertificatesPanel'
 import { WorkspaceFilesPanel } from './files/WorkspaceFilesPanel'
@@ -31,6 +32,7 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
   const [malware, showMalware] = useState(openMalware)
   const [diagnostics, setDiagnostics] = useState(false)
   const [history, setHistory] = useState(false)
+  const [processes, showProcesses] = useState(false)
   const [traffic, setTraffic] = useState(Boolean(trafficSite))
   const [files, setFiles] = useState(false)
   const [certificates, showCertificates] = useState(Boolean(certificateSource))
@@ -91,6 +93,8 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
       {deliveryToggle}
       {diagnosticsToggle}
       {host ? <button type="button" aria-expanded={history} onClick={() => setHistory((open) => !open)}>{translate('delivery.host_history')}</button> : null}
+      {host?.host?.processes && <button type="button" aria-expanded={processes}
+        onClick={() => showProcesses((open) => !open)}>{translate('host_process.title')}</button>}
       {trafficToggle}
       {malwareToggle}
       {certificateToggle}
@@ -98,6 +102,7 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
     </div>
     {history && host ? <HostHistoryPanel connector={target} resource={host} /> : null}
+    {processes && host?.host?.processes && <HostProcessPanel key={host.id} target={target} resource={host.id} />}
     {certificatePanel}
     {trafficPanel}
     {malwarePanel}

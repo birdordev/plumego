@@ -228,3 +228,11 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 磁盘显示读写速率，网卡显示收发及丢包速率。设备消失、标识改变或计数回退时保留缺测。文件系统显示空间、可用容量和 inode，路径须是当前实际挂载点。`systemctl` 默认取 `/usr/bin/systemctl`，也可配置为站点的绝对路径。服务探针只执行 `show`，将不存在的单元记为不可用，将无法判断的状态记为未知。查询支持最近一小时、一天和七天，数值取时间桶内的均值，服务显示桶内最后一次状态及失败观测数。采样过期和来源失联会留下时间缺口。 [Linux 磁盘计数](https://docs.kernel.org/admin-guide/iostats.html) · [systemctl 属性查询](https://freedesktop.org/software/systemd/man/latest/systemctl.html)
 
 `host-metric-history` 支持 `tasks_runnable`、`tasks_total`，以及 `pressure_some_10s`、`pressure_some_60s` 和 `pressure_some_300s`。压力查询使用 `entity=cpu|memory|io`。内存和 I/O 也支持将对应指标名中的 `some` 改为 `full`。接口用整数基点返回占比，例如 `1234` 对应 `12.34%`。升级采集端、API 和控制台后，新读数沿用现有主机历史存储。
+
+### 查看 Linux 进程
+
+在站点私有配置的 `linux_host` 中添加 `"processes": ["k3s", "containerd"]`，重启连接器并等待下一次完整上报。在连接器快照打开「Linux 进程」，可按 PID 或进程名筛选，按 CPU、常驻内存或 PID 排序。配置最多包含八个不同名称，按 Linux 内核进程名精确匹配，名称最长 15 个 ASCII 字符。删除该配置后，下一次完整上报会清除进程面板的数据。
+
+采集器在两次采样间根据 PID 和进程启动时钟计数核对连续性，再计算进程 CPU 毫核数，1000 毫核等于单个 CPU 核。新启动、PID 已重用或计数不可用的进程显示 CPU 缺测。RSS 是 Linux 提供的常驻内存估计。采集器只发送订阅名称、PID、启动标识、状态、线程数、CPU 和 RSS。命令行、环境变量、文件路径和用户身份不会进入快照。[Linux 进程采样字段](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html)
+
+每次采样最多扫描 4096 个 `/proc` 条目，超出读取预算时标记为部分采样。超过 32 个匹配进程时，优先保留最多 16 个 CPU 用量最高的进程，其余名额按 RSS 填充。项目成员通过现有快照读取权限查看当前数据。进程明细仅存在于最新快照，主机历史继续保留原有聚合指标。
