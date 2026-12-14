@@ -63,7 +63,15 @@ func validateIntegrityScopes(paths, directories []string) error {
 	return nil
 }
 
-func readIntegrityTree(ctx context.Context, root *os.Root, name string, budget *integrityTreeBudget) (_ integrityTree, retErr error) {
+type integrityTreeFileReader func(context.Context, string, *os.File, os.FileInfo) (int64, string, error)
+
+func readIntegrityTree(ctx context.Context, root *os.Root, name string, budget *integrityTreeBudget) (integrityTree, error) {
+	return readIntegrityTreeWith(ctx, root, name, budget, hashIntegrityTreeFile)
+}
+
+func readIntegrityTreeWith(ctx context.Context, root *os.Root, name string, budget *integrityTreeBudget,
+	read integrityTreeFileReader,
+) (_ integrityTree, retErr error) {
 	tree := integrityTree{Path: name}
 	before, err := root.Lstat(filepath.FromSlash(name))
 	if errors.Is(err, os.ErrNotExist) {
@@ -88,7 +96,7 @@ func readIntegrityTree(ctx context.Context, root *os.Root, name string, budget *
 	if !before.IsDir() || before.Mode().Perm()&0022 != 0 {
 		return tree, errIntegrityTree
 	}
-	if err := tree.inspect(ctx, parent, filepath.Base(name), name, before, mount, budget); err != nil {
+	if err := tree.inspect(ctx, parent, filepath.Base(name), name, before, mount, budget, read); err != nil {
 		return tree, err
 	}
 	after, err := root.Lstat(filepath.FromSlash(name))
@@ -100,7 +108,7 @@ func readIntegrityTree(ctx context.Context, root *os.Root, name string, budget *
 }
 
 func (tree *integrityTree) inspect(ctx context.Context, root *os.Root, name, display string, before os.FileInfo,
-	mount workspaceBoundary, budget *integrityTreeBudget) (retErr error) {
+	mount workspaceBoundary, budget *integrityTreeBudget, read integrityTreeFileReader) (retErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -126,7 +134,7 @@ func (tree *integrityTree) inspect(ctx context.Context, root *os.Root, name, dis
 		if before.Mode().Perm()&0022 != 0 {
 			return errIntegrityTree
 		}
-		if err := tree.inspectChildren(ctx, root, file, name, display, mount, budget); err != nil {
+		if err := tree.inspectChildren(ctx, root, file, name, display, mount, budget, read); err != nil {
 			return err
 		}
 	} else {
@@ -134,13 +142,11 @@ func (tree *integrityTree) inspect(ctx context.Context, root *os.Root, name, dis
 			return errIntegrityTree
 		}
 		budget.bytes -= before.Size()
-		hash := sha256.New()
-		stream := &snapshotWriter{ctx: ctx, dst: hash}
-		num, err := io.Copy(stream, io.LimitReader(file, before.Size()+1))
-		if err != nil || num != before.Size() {
-			return errors.Join(errIntegrityTree, err)
+		num, digest, err := read(ctx, display, file, before)
+		if err != nil {
+			return err
 		}
-		entry.Bytes, entry.SHA256 = num, hex.EncodeToString(hash.Sum(nil))
+		entry.Bytes, entry.SHA256 = num, digest
 	}
 	after, err := root.Lstat(name)
 	if err != nil || !sameIntegrityNode(before, after) {
@@ -151,7 +157,7 @@ func (tree *integrityTree) inspect(ctx context.Context, root *os.Root, name, dis
 }
 
 func (tree *integrityTree) inspectChildren(ctx context.Context, root *os.Root, file *os.File, name, display string,
-	mount workspaceBoundary, budget *integrityTreeBudget) error {
+	mount workspaceBoundary, budget *integrityTreeBudget, read integrityTreeFileReader) error {
 	for {
 		children, err := file.ReadDir(32)
 		if err != nil {
@@ -166,11 +172,21 @@ func (tree *integrityTree) inspectChildren(ctx context.Context, root *os.Root, f
 			if err != nil {
 				return err
 			}
-			if err := tree.inspect(ctx, root, path, display+"/"+child.Name(), info, mount, budget); err != nil {
+			if err := tree.inspect(ctx, root, path, display+"/"+child.Name(), info, mount, budget, read); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+func hashIntegrityTreeFile(ctx context.Context, _ string, file *os.File, before os.FileInfo) (int64, string, error) {
+	hash := sha256.New()
+	stream := &snapshotWriter{ctx: ctx, dst: hash}
+	num, err := io.Copy(stream, io.LimitReader(file, before.Size()+1))
+	if err != nil || num != before.Size() {
+		return 0, "", errors.Join(errIntegrityTree, err)
+	}
+	return num, hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 func sameIntegrityNode(before, after os.FileInfo) bool {
