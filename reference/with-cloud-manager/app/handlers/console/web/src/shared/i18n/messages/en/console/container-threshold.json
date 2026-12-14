@@ -1,0 +1,17 @@
+{
+  "container_threshold.title": "Container group thresholds",
+  "container_threshold.source": "Container engine",
+  "container_threshold.choose": "Choose an engine",
+  "container_threshold.empty": "No container engine has reported data.",
+  "container_threshold.group": "Monitoring scope",
+  "container_threshold.all": "Entire engine",
+  "container_threshold.standalone": "Standalone containers",
+  "container_threshold.project": "Compose project name",
+  "container_threshold.select_project": "Select project",
+  "container_threshold.minimum": "Minimum unhealthy containers",
+  "container_threshold.remove": "Delete rule",
+  "container_threshold.confirm": "Delete the rule for {{0}}? Its open alert will close.",
+  "container_threshold.removed": "Rule deleted.",
+  "container_threshold.aligned": "Unhealthy container count returned below the threshold",
+  "container_threshold.evidence": "Each counted container must stay unhealthy for the entire duration. Missing reports keep the current alert open."
+}

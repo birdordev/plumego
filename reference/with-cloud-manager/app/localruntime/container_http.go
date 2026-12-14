@@ -26,6 +26,9 @@ func registerContainerMonitoring(app *core.App, store Store) error {
 		app.Get(containerItemRoute+"/events", wrap(readContainerEvents)),
 		app.Get(containerEngineRoute+"/series", wrap(readContainerSeries)),
 		app.Put(containerEngineRoute+"/observation", wrap(publishContainerObservation)),
+		app.Get(containerThresholdRoute, wrap(listContainerThresholds)),
+		app.Put(containerThresholdGroupRoute, wrap(putContainerThreshold)),
+		app.Delete(containerThresholdGroupRoute, wrap(deleteContainerThreshold)),
 	)
 }
 
@@ -136,6 +139,7 @@ func readContainerSeries(ctx context.Context, store Store, r *http.Request, req 
 }
 
 func containerMonitorHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
+	containerThresholdHints(hints, operation)
 	for _, item := range []struct {
 		method, path, id, description string
 		query                         []string

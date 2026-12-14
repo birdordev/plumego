@@ -2,6 +2,7 @@ import { workloadSourceRule, workloadSourceRules } from './workload-source'
 import { translate } from '@/shared/i18n/runtime'
 import { hostThresholdMetrics, isHostThresholdAlert } from './rules/host/labels'
 import { podNamespaceThresholdRule, podThresholdLabel } from './rules/pod/labels'
+import { containerThresholdAlertRule } from './rules/container/labels'
 import { bareMetalAlertLabels, bareMetalAlertSource, bareMetalAlertTitles } from './bare-metal-labels'
 
 export const bucketDataProtectionFindings: Readonly<Partial<Record<string, string>>> = {
@@ -75,6 +76,7 @@ const projectAlertRules = {
   kubernetes_job_failed: translate('ui.kubernetes_job_failed'),
   kubernetes_pod_unhealthy: translate('pod.alert_unhealthy'),
   [podNamespaceThresholdRule]: translate('pod_threshold.title'),
+  [containerThresholdAlertRule]: translate('container_threshold.title'),
   docker_container_unhealthy: translate('container_monitor.alert_unhealthy'),
   containerd_container_unhealthy: translate('container_monitor.alert_containerd_unhealthy'),
 }
@@ -138,6 +140,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
   if (rule === podNamespaceThresholdRule) {
     if (reason === 'aligned') return translate('pod_threshold.aligned')
     if (reason === 'monitoring_ended') return translate('pod.alert_monitoring_ended')
+  }
+  if (rule === containerThresholdAlertRule) {
+    if (reason === 'aligned') return translate('container_threshold.aligned')
+    if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
   }
   if (rule === 'website_traffic_source_unhealthy') {
     if (reason === 'aligned') return translate('website_health.recovered')

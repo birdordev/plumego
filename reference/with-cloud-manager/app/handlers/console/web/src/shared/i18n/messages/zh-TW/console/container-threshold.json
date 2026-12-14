@@ -1,0 +1,17 @@
+{
+  "container_threshold.title": "容器分組閾值",
+  "container_threshold.source": "容器引擎",
+  "container_threshold.choose": "選擇引擎",
+  "container_threshold.empty": "尚無容器引擎回報。",
+  "container_threshold.group": "監控範圍",
+  "container_threshold.all": "整台引擎",
+  "container_threshold.standalone": "獨立容器",
+  "container_threshold.project": "Compose 專案名稱",
+  "container_threshold.select_project": "選擇專案",
+  "container_threshold.minimum": "最少異常容器數",
+  "container_threshold.remove": "刪除規則",
+  "container_threshold.confirm": "刪除「{{0}}」的規則並關閉未結束的告警？",
+  "container_threshold.removed": "規則已刪除。",
+  "container_threshold.aligned": "異常容器數已恢復到閾值以下",
+  "container_threshold.evidence": "每個計入的容器須持續異常達到設定時間。採集失聯時保留已開啟的告警。"
+}

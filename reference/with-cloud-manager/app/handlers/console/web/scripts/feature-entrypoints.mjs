@@ -6,6 +6,7 @@ export const featureEntrypoints = new Set([
   'assets/instances/selection-store.ts',
   'assets/labels.ts',
   'container-monitor/ContainerSourceLinks.tsx',
+  'container-monitor/api.ts',
   'governance/freshness/api.ts',
   'governance/freshness/labels.ts',
   'local-runtime/traffic/WebsiteTrafficRules.tsx',

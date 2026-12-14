@@ -55,6 +55,14 @@
 
 使用 `GET /v1/tenants/:tenant/projects/:project/pod-monitor/clusters/:cluster/namespaces/:namespace/threshold-rules` 读取规则。向同一路径追加 `/unhealthy` 或 `/pending` 发起 PUT，正文提供 `after`、`enabled`、`minimum_pods` 和 `duration_minutes`。创建时版本为 0，版本冲突时重新读取。通知接收组可筛选 `kubernetes_pod_namespace_threshold`。告警详情可打开对应命名空间和状态筛选，连接器诊断时间线保留告警开闭。
 
+### 容器引擎和 Compose 项目阈值
+
+应用迁移 `0454_container_group_threshold_alerts`，升级 API、告警控制器和控制台。在「运维 → 告警 → 告警规则 → 容器分组阈值」选择已登记的 Docker 兼容引擎或 Colima/containerd 命名空间，再选择整台引擎、独立容器或一个精确的 Compose 项目名。管理员可以保存、停用或删除规则。每个引擎可保存最多 130 个范围，数量阈值为 1–128，持续时间为 1–60 分钟。Podman 通过 Docker 兼容采集入口使用同一规则。
+
+计数使用最后一次成功采集。容器须持续异常至该次观测时刻才计入触发条件。失联或引擎不可用时保留已有告警，重新采集后从新的异常起始时间累计。最新快照的异常容器及状态未知容器总数低于阈值时恢复。一个范围同一时间最多有一条打开的告警。停用、删除规则或撤销连接器会以监控结束关闭。
+
+使用 `GET /v1/tenants/:tenant/projects/:project/local-connectors/:connector/container-monitor/:engine/threshold-rules` 读取规则和已观察到的 Compose 项目。追加 `/:group` 后可 PUT 或 DELETE。整台引擎使用 `_all`，独立容器使用 `_standalone`，Compose 使用原项目名。PUT 正文包含 `enabled`、`minimum_containers`、`duration_minutes`。创建须提供 `If-Match: "0"`，更新和删除须提供查询返回的带引号版本。删除后重建会获得新版本。通知接收组可筛选 `container_group_threshold`，告警详情会定位到相应监控范围。
+
 ## 站点访问日志采集源告警
 
 运行 `migrate` 应用 `0436_website_traffic_source_health`。启用现有 Nginx 或 Caddy 日志采集配置后，新版连接器会每 30 秒上报读取状态，状态变化也会及时上报。日志没有新增访问时仍可显示采集正常。流量统计与采集健康分别显示各自的时间。

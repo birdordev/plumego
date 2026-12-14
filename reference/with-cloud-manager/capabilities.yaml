@@ -246,6 +246,7 @@ platform:
   local-recovery-ledger: project-scoped-site-restore-approvals-and-verified-rpo-rto-readback-with-cross-connector-pagination
   docker-container-monitoring: identity-pinned-unix-socket-observations-with-compose-and-standalone-allowlists-and-uid-scoped-history
   colima-containerd-monitoring: guest-and-namespace-bound-read-only-observations-with-compose-and-standalone-allowlists-and-uid-scoped-history
+  local-container-group-thresholds: revisioned-engine-standalone-and-compose-group-count-duration-rules-with-fresh-observations-and-deduplicated-notifications
   standalone-kubernetes-site-inventory: verified-unique-anchored-kubernetes-and-k3s-with-project-inventory-snapshots-and-durable-workload-watch
   standalone-kubernetes-pod-namespace-thresholds: revisioned-pending-and-unhealthy-count-duration-rules-with-observation-gap-fencing-and-deduplicated-notifications
   standalone-kubernetes-site-preflight: project-bound-readonly-list-or-watch-with-fixed-version-and-signed-release-evidence
