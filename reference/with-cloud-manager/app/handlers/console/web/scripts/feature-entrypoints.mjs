@@ -8,6 +8,7 @@ export const featureEntrypoints = new Set([
   'container-monitor/ContainerSourceLinks.tsx',
   'governance/freshness/api.ts',
   'governance/freshness/labels.ts',
+  'local-runtime/traffic/WebsiteTrafficRules.tsx',
   'native-console/request/open.tsx',
   'native-console/access/detail.tsx',
   'native-console/labels.ts',

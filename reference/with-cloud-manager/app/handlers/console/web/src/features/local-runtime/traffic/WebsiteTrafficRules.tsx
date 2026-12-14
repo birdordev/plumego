@@ -4,6 +4,7 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import { readTrafficRules, saveTrafficRule, trafficRuleMetrics, type TrafficRule, type TrafficRuleMetric } from './rules-api'
+import './traffic.css'
 
 const titles = {
   client_error_rate: translate('traffic.rule_client_error_rate'),
@@ -13,17 +14,17 @@ const titles = {
 
 const ratio = new Intl.NumberFormat(consoleLocale, { style: 'percent', maximumFractionDigits: 2 })
 
-export function WebsiteTrafficRules({ endpoint }: { endpoint: string }) {
+export function WebsiteTrafficRules({ endpoint, onSaved }: { endpoint: string; onSaved?: () => void }) {
   const [generation, reload] = useState(0)
   return <section>
     <h4>{translate('traffic.rules')}</h4>
     <p>{translate('traffic.rule_help')}</p>
     <button type="button" onClick={() => reload((current) => current + 1)}>{translate('traffic.rule_reload')}</button>
-    <RuleList key={generation} target={endpoint + '/rules'} />
+    <RuleList key={generation} target={endpoint + '/rules'} onSaved={onSaved} />
   </section>
 }
 
-function RuleList({ target }: { target: string }) {
+function RuleList({ target, onSaved }: { target: string; onSaved?: () => void }) {
   const state = useResourceRead(target, readTrafficRules)
   if (state.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (state.state === 'error') return <p role="alert">{requestErrorMessage(state.error)}</p>
@@ -32,12 +33,13 @@ function RuleList({ target }: { target: string }) {
       ratio.format(item.threshold_bp / 10_000), item.enabled ? translate('traffic.rule_enabled') : translate('traffic.rule_disabled'))}</li>)}</ul> :
     <p>{translate('traffic.rule_none')}</p>
   return <div className="traffic-rule-list">
-    {trafficRuleMetrics.map((metric) => <RuleForm key={metric} target={target} metric={metric}
+    {trafficRuleMetrics.map((metric) => <RuleForm key={metric} target={target} metric={metric} onSaved={onSaved}
       existing={state.data.items.find((item) => item.metric === metric)} />)}
   </div>
 }
 
-function RuleForm({ target, existing, metric }: { target: string; existing?: TrafficRule; metric: TrafficRuleMetric }) {
+function RuleForm({ target, existing, metric, onSaved }:
+  { target: string; existing?: TrafficRule; metric: TrafficRuleMetric; onSaved?: () => void }) {
   const [rule, setRule] = useState(existing)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -56,6 +58,7 @@ function RuleForm({ target, existing, metric }: { target: string; existing?: Tra
       })
       setRule(committed)
       setSaved(true)
+      onSaved?.()
     } catch (reason: unknown) {
       setError(requestErrorMessage(reason))
     } finally {
