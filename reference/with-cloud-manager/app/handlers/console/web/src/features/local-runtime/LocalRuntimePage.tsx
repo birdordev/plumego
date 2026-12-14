@@ -5,6 +5,7 @@ import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { translate } from '@/shared/i18n/runtime'
 import { readConnectors } from './api'
 import { connectorStates, SnapshotPanel } from './SnapshotPanel'
+import { FirewallScanCorrelations } from './firewall-scans/FirewallScanCorrelations'
 import { dateText } from './format'
 
 export default function LocalRuntimePage({ base, filters }: { base: string; filters?: string }) {
@@ -15,25 +16,30 @@ export default function LocalRuntimePage({ base, filters }: { base: string; filt
   const operation = query.get('operation') ?? undefined
   const openDelivery = query.get('delivery') === '1'
   return <ConnectorWorkspace key={JSON.stringify([base, initialConnector, certificateSource, trafficSite, operation, openDelivery])}
-    base={base + '/local-connectors'} initialConnector={initialConnector} certificateSource={certificateSource}
+    base={base} initialConnector={initialConnector} certificateSource={certificateSource}
     trafficSite={trafficSite} operation={operation} openDelivery={openDelivery} />
 }
 
 function ConnectorWorkspace({ base, initialConnector, certificateSource, trafficSite, operation, openDelivery }:
   { base: string; initialConnector: string; certificateSource?: string; trafficSite?: string; operation?: string; openDelivery: boolean }) {
+  const connectors = base + '/local-connectors'
+  const [correlate, setCorrelate] = useState(false)
   const [after, setAfter] = useState('')
   const [selection, setSelection] = useState(initialConnector)
   const [revision, refresh] = useState(0)
   return <>
     <div className="row-actions">
+      <button type="button" aria-expanded={correlate}
+        onClick={() => setCorrelate((open) => !open)}>{translate('scan_correlation.title')}</button>
       <button type="button" onClick={() => refresh((value) => value + 1)}>{translate('ui.refresh_list')}</button>
       {after ? <button type="button" onClick={() => setAfter('')}>{translate('ui.back_to_first_page')}</button> : null}
     </div>
+    {correlate ? <FirewallScanCorrelations key={revision} target={base + '/firewall-scan-correlations'} show={setSelection} /> : null}
     <ConnectorList key={after + ':' + revision}
-      target={base + (after ? '?' + new URLSearchParams({ after }) : '')}
+      target={connectors + (after ? '?' + new URLSearchParams({ after }) : '')}
       show={setSelection} next={setAfter} />
     {selection ? <SnapshotPanel key={selection + ':' + revision}
-      target={base + '/' + encodeURIComponent(selection)} certificateSource={selection === initialConnector ? certificateSource : undefined}
+      target={connectors + '/' + encodeURIComponent(selection)} certificateSource={selection === initialConnector ? certificateSource : undefined}
       trafficSite={selection === initialConnector ? trafficSite : undefined}
       operation={selection === initialConnector ? operation : undefined}
       openDelivery={openDelivery && (!initialConnector || selection === initialConnector)}

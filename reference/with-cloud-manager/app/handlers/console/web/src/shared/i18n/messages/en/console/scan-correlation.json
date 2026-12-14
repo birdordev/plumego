@@ -1,0 +1,8 @@
+{
+  "scan_correlation.title": "Cross-site scan signals",
+  "scan_correlation.empty": "No recent scan signals from the same source across multiple sites.",
+  "scan_correlation.coverage": "Reports from participating connectors within the last 90 seconds. Up to 20 groups and 20 observations per group.",
+  "scan_correlation.connectors": "Same source · {{0}} connectors",
+  "scan_correlation.scope": "Collection scope",
+  "scan_correlation.observed": "Window end time"
+}

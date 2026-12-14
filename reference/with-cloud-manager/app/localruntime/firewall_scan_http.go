@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
@@ -14,6 +15,14 @@ import (
 )
 
 const firewallScanRoute = connectorRoute + "/firewall-scan"
+const firewallScanCorrelationRoute = "/v1/tenants/:tenant/projects/:project/firewall-scan-correlations"
+
+func readFirewallScanCorrelations(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	if r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	return store.firewallScanCorrelations(ctx, req.token, req.scope)
+}
 
 func publishFirewallScan(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
 	if r.URL.RawQuery != "" {
@@ -27,11 +36,14 @@ func publishFirewallScan(ctx context.Context, store Store, r *http.Request, req 
 }
 
 func firewallScanHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
+	hints["GET "+firewallScanCorrelationRoute] = operation("readFirewallScanCorrelations", "200",
+		"Read bounded cross-site firewall observations for the same source without releasing source tags", false)
 	op := operation("publishFirewallScanObservation", "200", "Record a bounded, site-scoped firewall detection summary", true)
 	op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
 	op.Body = &openapi.RequestBody{Required: true, Content: map[string]openapi.MediaType{
 		"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{"scope": openapi.String, "from": {Type: "string", Format: "date-time"},
-			"until": {Type: "string", Format: "date-time"}, "detected": {Type: "boolean"}, "incomplete": {Type: "boolean"}}}},
+			"until": {Type: "string", Format: "date-time"}, "detected": {Type: "boolean"}, "incomplete": {Type: "boolean"},
+			"source_tags": {Type: "array", Items: &openapi.Schema{Type: "string"}}}}},
 	}}
 	hints["PUT "+firewallScanRoute] = op
 }
@@ -46,11 +58,12 @@ func (a agent) publishFirewallScan(ctx context.Context, profile string) error {
 		return err
 	}
 	detected, incomplete := len(report.Signals) != 0, report.Truncated || report.Malformed != 0
-	data, err := json.Marshal(FirewallScanObservation{Scope: report.Scope, From: report.From, Until: report.Until,
+	tags, tagErr := a.firewallScanTags(report)
+	data, err := json.Marshal(FirewallScanObservation{SourceTags: tags, Scope: report.Scope, From: report.From, Until: report.Until,
 		Detected: &detected, Incomplete: &incomplete})
 	if err != nil {
 		return err
 	}
-	return projecthttp.Run(ctx, projecthttp.Request{Target: a.target.JoinPath("firewall-scan"), Method: http.MethodPut,
-		Status: http.StatusOK, Body: data}, token, nil, io.Discard, a.transport)
+	return errors.Join(tagErr, projecthttp.Run(ctx, projecthttp.Request{Target: a.target.JoinPath("firewall-scan"), Method: http.MethodPut,
+		Status: http.StatusOK, Body: data}, token, nil, io.Discard, a.transport))
 }

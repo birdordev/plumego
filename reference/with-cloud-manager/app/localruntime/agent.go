@@ -19,6 +19,7 @@ import (
 )
 
 type agent struct {
+	projectScope string
 	journalScope string
 	journal      *operationJournal
 	config       collectorConfig
@@ -32,8 +33,9 @@ func runAgent(ctx context.Context, args []string, target *url.URL, output io.Wri
 	if err != nil {
 		return err
 	}
-	agent := agent{config: cfg, id: args[3], target: target.JoinPath(args[3]), transport: transport,
-		journalScope: strings.Join(args[1:4], "\x00")}
+	projectScope := strings.Join(args[1:3], "\x00")
+	agent := agent{projectScope: projectScope, config: cfg, id: args[3], target: target.JoinPath(args[3]), transport: transport,
+		journalScope: projectScope + "\x00" + args[3]}
 	if args[0] == "collect" {
 		return agent.runOnce(ctx, output)
 	}

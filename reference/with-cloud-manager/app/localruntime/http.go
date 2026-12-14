@@ -47,6 +47,7 @@ func Register(app *core.App, store Store) error {
 		registerWebsiteTrafficRoutes(app, store),
 		registerWebsiteTrafficRules(app, store),
 		registerHostThresholdRules(app, store),
+		app.Get(firewallScanCorrelationRoute, handler(store, app.Logger(), http.StatusOK, readFirewallScanCorrelations)),
 		app.Put(firewallScanRoute, handler(store, app.Logger(), http.StatusOK, publishFirewallScan)),
 		app.Put(siteIntegrityRoute, handler(store, app.Logger(), http.StatusOK, publishSiteIntegrity)),
 		podmanPreflightHTTP().register(app, store),

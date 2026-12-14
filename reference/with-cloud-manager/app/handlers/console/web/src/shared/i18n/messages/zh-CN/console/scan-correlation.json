@@ -1,0 +1,8 @@
+{
+  "scan_correlation.title": "跨站点扫描信号",
+  "scan_correlation.empty": "未发现同一来源在多个站点的近期扫描信号。",
+  "scan_correlation.coverage": "仅汇总启用关联的连接器最近 90 秒的上报，最多展示 20 组及每组 20 条观测。",
+  "scan_correlation.connectors": "同一来源 · {{0}} 个连接器",
+  "scan_correlation.scope": "采集范围",
+  "scan_correlation.observed": "窗口结束时间"
+}
