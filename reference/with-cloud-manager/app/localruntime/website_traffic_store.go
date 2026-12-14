@@ -58,6 +58,9 @@ func (s Store) RecordWebsiteTraffic(ctx context.Context, token string, scope ide
 	}
 	digest := sha256.Sum256(raw)
 	err = s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
+		if err := lockWebsiteTrafficConnector(ctx, tx, scope, connector); err != nil {
+			return err
+		}
 		current, previous, err := readWebsiteTrafficCheckpoint(ctx, tx, scope, connector, site)
 		if err != nil {
 			return err
@@ -73,7 +76,7 @@ func (s Store) RecordWebsiteTraffic(ctx context.Context, token string, scope ide
 			(!batch.Gap && current.Cursor.File == batch.Cursor.File && batch.Cursor.Offset <= current.Cursor.Offset) {
 			return ErrConflict
 		}
-		if current.Revision == 0 {
+		if current.Format == "" {
 			if err := registerWebsiteTraffic(ctx, tx, scope, connector, site, batch.Format); err != nil {
 				return err
 			}
@@ -141,7 +144,7 @@ func rememberWebsiteTrafficRoutes(ctx context.Context, tx *sql.Tx, scope identit
 
 func registerWebsiteTraffic(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector, site, format string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM cmp_local_website_traffic_sources`+operationScope+
-		` AND last_seen_at<statement_timestamp()-INTERVAL '7 days'`, scope.Tenant, scope.Project, connector); err != nil {
+		` AND GREATEST(last_seen_at,health_at)<statement_timestamp()-INTERVAL '7 days'`, scope.Tenant, scope.Project, connector); err != nil {
 		return err
 	}
 	insert, err := tx.ExecContext(ctx, `INSERT INTO cmp_local_website_traffic_sources

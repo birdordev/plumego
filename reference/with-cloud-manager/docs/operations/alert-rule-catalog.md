@@ -31,3 +31,11 @@
 - `kubernetes_pod_source_stale` 按集群和命名空间评估。在现有 Pod 采集源超过 3 分钟无新鲜状态快照或增量上报时触发。成功上报空清单也会刷新状态。
 - `container_source_unhealthy` 按连接器和引擎评估。Docker 兼容采集源和 Colima/containerd 超过 90 秒未上报，或连续 90 秒报告引擎不可用时触发。触发时记录上报超时或引擎不可用，同一次中断只产生一条打开记录。
 - 连接器失联时暂停打开下游采集告警，已打开的记录保留。采集恢复后关闭。撤销连接器或移除采集源后以监控结束关闭。
+
+## 站点访问日志采集源告警
+
+运行 `migrate` 应用 `0436_website_traffic_source_health`。启用现有 Nginx 或 Caddy 日志采集配置后，新版连接器会每 30 秒上报读取状态，状态变化也会及时上报。日志没有新增访问时仍可显示采集正常。流量统计与采集健康分别显示各自的时间。
+
+`website_traffic_source_unhealthy` 在站点持续 90 秒报告日志不可读，或超过 2 分钟没有健康上报时触发。接收组可按规则选择投递。收到成功读取的上报后关闭。连接器失联期间暂停打开该站点的采集告警，撤销连接器或移除其采集源记录后以监控结束关闭。尚未发出新版健康上报的既有站点显示等待状态。
+
+连接器使用 `PUT /v1/tenants/:tenant/projects/:project/local-connectors/:connector/website-traffic/:site/health` 上报 `at`、`format` 和 `readable`。接口仅接受绑定服务身份。相同时间和状态可重试，时间更早或同一时间的不同状态返回 409。项目告警详情可进入对应站点的流量面板。

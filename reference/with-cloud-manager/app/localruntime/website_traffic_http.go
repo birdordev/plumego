@@ -15,6 +15,7 @@ import (
 const websiteTrafficRoute = connectorRoute + "/website-traffic"
 const websiteTrafficSiteRoute = websiteTrafficRoute + "/:site"
 const websiteTrafficCursorRoute = websiteTrafficSiteRoute + "/cursor"
+const websiteTrafficHealthRoute = websiteTrafficSiteRoute + "/health"
 
 func registerWebsiteTrafficRoutes(app *core.App, store Store) error {
 	return errors.Join(
@@ -22,6 +23,7 @@ func registerWebsiteTrafficRoutes(app *core.App, store Store) error {
 		app.Get(websiteTrafficSiteRoute, handler(store, app.Logger(), http.StatusOK, readTrafficHistory)),
 		app.Get(websiteTrafficCursorRoute, handler(store, app.Logger(), http.StatusOK, readTrafficCursor)),
 		app.Put(websiteTrafficCursorRoute, handler(store, app.Logger(), http.StatusOK, writeTrafficBatch)),
+		app.Put(websiteTrafficHealthRoute, handler(store, app.Logger(), http.StatusOK, writeTrafficHealth)),
 	)
 }
 
@@ -58,6 +60,17 @@ func writeTrafficBatch(ctx context.Context, store Store, r *http.Request, req re
 	return store.RecordWebsiteTraffic(ctx, req.token, req.scope, req.id, router.Param(r, "site"), batch)
 }
 
+func writeTrafficHealth(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	if r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	var input WebsiteTrafficHealthInput
+	if err := contract.DecodeUniqueJSONRequest(r, &input, contract.JSONRequestOptions{MaxBytes: 1024}); err != nil {
+		return nil, err
+	}
+	return store.recordWebsiteTrafficHealth(ctx, req.token, req.scope, req.id, router.Param(r, "site"), input)
+}
+
 func websiteTrafficHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
 	hints["GET "+websiteTrafficRoute] = operation("listWebsiteTrafficSites", "200", "List website traffic sources for the connector", false)
 	history := operation("readWebsiteTrafficHistory", "200", "Read bounded website traffic trends and route totals", false)
@@ -75,4 +88,12 @@ func websiteTrafficHints(hints map[string]openapi.Op, operation func(string, str
 		}}},
 	}}
 	hints["PUT "+websiteTrafficCursorRoute] = batch
+	health := operation("publishWebsiteTrafficHealth", "200", "Record the bound agent's access-log collection health", true)
+	health.Security = checkpoint.Security
+	health.Body = &openapi.RequestBody{Required: true, Content: map[string]openapi.MediaType{
+		"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+			"at": {Type: "string", Format: "date-time"}, "format": openapi.String, "readable": {Type: "boolean"},
+		}}},
+	}}
+	hints["PUT "+websiteTrafficHealthRoute] = health
 }

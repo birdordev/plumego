@@ -16,6 +16,13 @@ const windows = [
   { id: '7d', seconds: 604800, label: translate('pod.window_7d') },
 ]
 
+const healthLabels = {
+  pending: translate('website_health.pending'),
+  current: translate('website_health.current'),
+  stale: translate('website_health.stale'),
+  unavailable: translate('website_health.unavailable'),
+} as const
+
 const number = new Intl.NumberFormat(consoleLocale, { maximumFractionDigits: 1 })
 const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 2 })
 const trafficBytes = (value: number) => bytes.format(value / 1_000_000)
@@ -26,10 +33,10 @@ const measures = [
   { id: 'server_errors', label: translate('traffic.server_errors'), format: number.format },
 ] as const
 
-export function WebsiteTrafficPanel({ connector }: { connector: string }) {
+export function WebsiteTrafficPanel({ connector, initialSite }: { connector: string; initialSite?: string }) {
   const endpoint = connector + '/website-traffic'
   const sites = useMonitorRead(endpoint, readTrafficSites, 30_000)
-  const [selected, setSelected] = useState('')
+  const [selected, setSelected] = useState(initialSite ?? '')
   const items = sites?.data?.items ?? []
   const site = items.find(({ id }) => id === selected) ?? items[0]
   return <section>
@@ -61,7 +68,10 @@ function WebsiteTrafficHistory({ endpoint }: { endpoint: string }) {
     {!state ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
     {state?.failed ? <p role="alert">{requestErrorMessage(state.error)}</p> : null}
     {history ? <>
-      <p>{translate('traffic.ingested_at', dateText(history.site.last_seen_at))}</p>
+      {history.site.health_status ? <p>{history.site.health_at
+        ? translate('website_health.last_report', healthLabels[history.site.health_status], dateText(history.site.health_at))
+        : healthLabels[history.site.health_status]}</p> : null}
+      {history.site.cursor_ready !== false ? <p>{translate('traffic.ingested_at', dateText(history.site.last_seen_at))}</p> : null}
       {history.site.gaps || history.site.dropped ? <p role="status">
         {translate('traffic.coverage', number.format(history.site.gaps), number.format(history.site.dropped))}
       </p> : null}

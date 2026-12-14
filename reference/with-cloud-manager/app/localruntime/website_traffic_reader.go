@@ -16,11 +16,14 @@ const maxTrafficScan = 128 << 10
 const maxTrafficLine = 8 << 10
 const trafficRotateGrace = 5 * time.Second
 
-func nextWebsiteTrafficBatch(source websiteTrafficSource, checkpoint WebsiteTrafficCheckpoint, now time.Time) (WebsiteTrafficBatch, bool, error) {
+func nextWebsiteTrafficBatch(source websiteTrafficSource, checkpoint WebsiteTrafficCheckpoint, now time.Time) (result WebsiteTrafficBatch, changed bool, retErr error) {
 	batch := WebsiteTrafficBatch{After: checkpoint.Revision, Format: source.Format, Buckets: []WebsiteTrafficBucket{}}
 	segments, err := trafficSegments(source)
-	if err != nil || len(segments) == 0 {
+	if err != nil {
 		return batch, false, err
+	}
+	if len(segments) == 0 {
+		return batch, false, errObservation
 	}
 	old := checkpoint.Cursor
 	index := slices.IndexFunc(segments, func(segment trafficSegment) bool { return segment.id == old.File })
@@ -35,7 +38,9 @@ func nextWebsiteTrafficBatch(source websiteTrafficSource, checkpoint WebsiteTraf
 			return batch, false, err
 		}
 		anchor, err := trafficAnchor(file, old.Offset)
-		_ = file.Close()
+		if closeErr := file.Close(); closeErr != nil {
+			return batch, false, errors.Join(err, closeErr)
+		}
 		if err != nil || anchor != old.Anchor {
 			batch.Gap = true
 		}
@@ -46,7 +51,7 @@ func nextWebsiteTrafficBatch(source websiteTrafficSource, checkpoint WebsiteTraf
 	if err != nil {
 		return batch, false, err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 
 	begin := WebsiteTrafficCursor{File: segment.id}
 	if segment.id == old.File {
@@ -73,7 +78,11 @@ func nextWebsiteTrafficBatch(source websiteTrafficSource, checkpoint WebsiteTraf
 	if err != nil || anchor != begin.Anchor {
 		return batch, false, errObservation
 	}
-	return batch, batch.Gap || batch.Cursor != old, nil
+	changed = batch.Gap || batch.Cursor != old
+	if !changed && segments[len(segments)-1].path != source.Path {
+		return batch, false, errObservation
+	}
+	return batch, changed, nil
 }
 
 func openTrafficSegment(segment trafficSegment) (*os.File, error) {

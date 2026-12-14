@@ -2,7 +2,7 @@ import type { View } from '../routes/registry'
 
 const fields: Partial<Record<View, readonly string[]>> = {
   assets: ['q', 'account', 'region', 'kind', 'ownership'],
-  'local-runtime': ['connector', 'certificate_source', 'operation', 'delivery'],
+  'local-runtime': ['connector', 'certificate_source', 'traffic_site', 'operation', 'delivery'],
   'pod-monitor': ['cluster', 'namespace', 'connector', 'state', 'q', 'node', 'window', 'uid', 'owner', 'sort'],
   'container-monitor': ['connector', 'engine', 'compose_project', 'state', 'q', 'window', 'uid'],
   'container-operations': ['connector', 'runtime'],

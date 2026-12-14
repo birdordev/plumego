@@ -22,14 +22,14 @@ export const connectorStates: Record<Connector['status'], string> = {
   revoked: translate('ui.local_revoked'),
 }
 
-export function SnapshotPanel({ target, close, certificateSource, operation, openDelivery }: {
-  target: string; close: () => void; certificateSource?: string; operation?: string; openDelivery: boolean
+export function SnapshotPanel({ target, close, certificateSource, trafficSite, operation, openDelivery }: {
+  target: string; close: () => void; certificateSource?: string; trafficSite?: string; operation?: string; openDelivery: boolean
 }) {
   const result = useResourceRead(target, readSnapshot)
   const [deliveries, setDeliveries] = useState(openDelivery || Boolean(operation))
   const [diagnostics, setDiagnostics] = useState(false)
   const [history, setHistory] = useState(false)
-  const [traffic, setTraffic] = useState(false)
+  const [traffic, setTraffic] = useState(Boolean(trafficSite))
   const [files, setFiles] = useState(false)
   const [certificates, showCertificates] = useState(Boolean(certificateSource))
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
@@ -53,15 +53,19 @@ export function SnapshotPanel({ target, close, certificateSource, operation, ope
   const deliveryToggle = <button type="button" aria-expanded={deliveries}
     onClick={() => setDeliveries((open) => !open)}>{translate('delivery.title')}</button>
   const deliveryPanel = deliveries ? <DeliveryPanel connector={target} observedAt={observed_at} initialOperation={operation} /> : null
+  const trafficToggle = <button type="button" aria-expanded={traffic} onClick={() => setTraffic((open) => !open)}>{translate('traffic.title')}</button>
+  const trafficPanel = traffic ? <WebsiteTrafficPanel connector={target} initialSite={trafficSite} /> : null
   if (fleet?.fleet) return <section>
     <div className="row-actions">
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
       {certificateToggle}
+      {trafficToggle}
       {diagnosticsToggle}
       {deliveryToggle}
       {containerOperations ? <a href={containerOperations}>{translate('container_operations.title')}</a> : null}
     </div>
     {certificatePanel}
+    {trafficPanel}
     {diagnosticsPanel}
     {deliveryPanel}
     <FleetPanel fleet={{ ...fleet, fleet: fleet.fleet }} connected={result.data.status === 'online'}
@@ -80,14 +84,14 @@ export function SnapshotPanel({ target, close, certificateSource, operation, ope
       {deliveryToggle}
       {diagnosticsToggle}
       {host ? <button type="button" aria-expanded={history} onClick={() => setHistory((open) => !open)}>{translate('delivery.host_history')}</button> : null}
-      <button type="button" aria-expanded={traffic} onClick={() => setTraffic((open) => !open)}>{translate('traffic.title')}</button>
+      {trafficToggle}
       {certificateToggle}
       {canReadFiles ? <button type="button" aria-expanded={files} onClick={() => setFiles((show) => !show)}>{translate('workspace_files.title')}</button> : null}
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
     </div>
     {history && host ? <HostHistoryPanel connector={target} resource={host} /> : null}
     {certificatePanel}
-    {traffic ? <WebsiteTrafficPanel connector={target} /> : null}
+    {trafficPanel}
     {files && canReadFiles ? <WorkspaceFilesPanel connector={target} /> : null}
     {diagnosticsPanel}
     {deliveryPanel}

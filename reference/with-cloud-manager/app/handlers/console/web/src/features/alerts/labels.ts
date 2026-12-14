@@ -40,6 +40,7 @@ const projectAlertRules = {
   ...workloadSourceRules,
   linux_host_threshold: translate('host_threshold.title'),
   website_tls_health: translate('certificates.alert_rule'),
+  website_traffic_source_unhealthy: translate('website_health.alert'),
   website_traffic_threshold: translate('traffic.threshold_alert'),
   firewall_scan_detected: translate('firewall.scan_detected'),
   operation_review: translate('ui.operation_pending_review'),
@@ -114,6 +115,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
   if (rule === 'kubernetes_pod_unhealthy') {
     if (reason === 'aligned') return translate('pod.alert_aligned')
     if (reason === 'monitoring_ended') return translate('pod.alert_monitoring_ended')
+  }
+  if (rule === 'website_traffic_source_unhealthy') {
+    if (reason === 'aligned') return translate('website_health.recovered')
+    if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
   }
   if (rule === 'website_traffic_threshold') {
     if (reason === 'aligned') return translate('traffic.rule_recovered')

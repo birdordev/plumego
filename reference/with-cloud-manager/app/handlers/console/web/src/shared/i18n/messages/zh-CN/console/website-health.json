@@ -1,0 +1,9 @@
+{
+  "website_health.pending": "等待日志采集状态",
+  "website_health.current": "访问日志采集正常",
+  "website_health.stale": "访问日志健康上报超时",
+  "website_health.unavailable": "访问日志不可读",
+  "website_health.alert": "站点流量采集异常",
+  "website_health.recovered": "访问日志采集已恢复",
+  "website_health.last_report": "{{0}} · 最近一次健康上报 {{1}}"
+}

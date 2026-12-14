@@ -1,0 +1,9 @@
+{
+  "website_health.pending": "等待日誌採集狀態",
+  "website_health.current": "存取日誌採集正常",
+  "website_health.stale": "存取日誌健康回報逾時",
+  "website_health.unavailable": "無法讀取存取日誌",
+  "website_health.alert": "站點流量採集異常",
+  "website_health.recovered": "存取日誌採集已復原",
+  "website_health.last_report": "{{0}} · 最近一次健康回報 {{1}}"
+}

@@ -3,7 +3,11 @@ import { request } from '@/features/session/client'
 import { time } from '@/shared/api/fields'
 
 const count = z.number().int().nonnegative()
-const site = z.object({ id: z.string(), format: z.enum(['nginx', 'caddy']), last_seen_at: time, gaps: count, dropped: count })
+const site = z.object({
+  id: z.string(), format: z.enum(['nginx', 'caddy']), last_seen_at: time, gaps: count, dropped: count,
+  health_at: time.optional(), health_status: z.enum(['pending', 'current', 'stale', 'unavailable']).optional(),
+  cursor_ready: z.boolean().optional(),
+})
 const counts = z.object({
   requests: count, page_views: count, bytes_in: count, bytes_out: count, redirects: count,
   client_errors: count, server_errors: count, slow_requests: count,

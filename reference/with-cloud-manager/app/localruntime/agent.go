@@ -150,8 +150,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 			func(ctx context.Context) error { return a.publishWebsiteCertificates(ctx, source) })
 	}
 	for _, source := range a.config.WebsiteTraffic {
+		feed := websiteTrafficFeed{source: source}
 		monitor("website access statistics could not be collected", 2*time.Second, false,
-			func(ctx context.Context) error { return a.publishWebsiteTraffic(ctx, source) })
+			func(ctx context.Context) error { return a.publishWebsiteTraffic(ctx, &feed) })
 	}
 	for _, profile := range a.config.FirewallScans {
 		monitor("site firewall observation could not be collected", 20*time.Second, false,

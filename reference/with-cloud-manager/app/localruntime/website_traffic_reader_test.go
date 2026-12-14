@@ -95,6 +95,19 @@ func TestWebsiteTrafficResumesRotationAndDetectsRewrite(t *testing.T) {
 	}
 }
 
+func TestWebsiteTrafficUnreadableAfterDrainingRotatedFile(t *testing.T) {
+	now := time.Now()
+	source := websiteTrafficSource{Name: "site", Format: "nginx", Path: filepath.Join(t.TempDir(), "access.jsonl")}
+	trafficTestWrite(t, source.Path+".1", trafficTestLine(now, "/"))
+	_, checkpoint := trafficTestRead(t, source, WebsiteTrafficCheckpoint{}, now, true)
+	if _, changed, err := nextWebsiteTrafficBatch(source, checkpoint, now); err == nil || changed {
+		t.Fatalf("missing active log: changed=%t err=%v", changed, err)
+	}
+	trafficTestWrite(t, source.Path, "")
+	_, checkpoint = trafficTestRead(t, source, checkpoint, now.Add(trafficRotateGrace+time.Second), true)
+	trafficTestRead(t, source, checkpoint, now.Add(trafficRotateGrace+time.Second), false)
+}
+
 func TestWebsiteTrafficOversizeAndPrivateFiles(t *testing.T) {
 	now := time.Now()
 	source := websiteTrafficSource{Name: "site", Format: "nginx", Path: filepath.Join(t.TempDir(), "access.jsonl")}

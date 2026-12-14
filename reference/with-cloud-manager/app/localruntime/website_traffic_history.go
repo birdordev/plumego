@@ -12,11 +12,14 @@ import (
 )
 
 type WebsiteTrafficSite struct {
-	ID       string    `json:"id"`
-	Format   string    `json:"format"`
-	LastSeen time.Time `json:"last_seen_at"`
-	Gaps     int64     `json:"gaps"`
-	Dropped  int64     `json:"dropped"`
+	ID          string     `json:"id"`
+	Format      string     `json:"format"`
+	CursorReady bool       `json:"cursor_ready"`
+	HealthAt    *time.Time `json:"health_at,omitempty"`
+	Health      string     `json:"health_status"`
+	LastSeen    time.Time  `json:"last_seen_at"`
+	Gaps        int64      `json:"gaps"`
+	Dropped     int64      `json:"dropped"`
 }
 
 type WebsiteTrafficSites struct {
@@ -52,10 +55,13 @@ type WebsiteTrafficHistory struct {
 	Routes  []WebsiteTrafficRoute   `json:"routes"`
 }
 
-const websiteTrafficSiteFields = `site_id,format,last_seen_at,gaps,dropped`
+const websiteTrafficSiteFields = `site_id,format,last_seen_at,gaps,dropped,health_at,
+	CASE WHEN health_at IS NULL THEN 'pending'
+	     WHEN health_at<statement_timestamp()-interval '2 minutes' THEN 'stale'
+	     WHEN unavailable_since IS NOT NULL THEN 'unavailable' ELSE 'current' END,revision>0`
 
 func scanTrafficSite(row interface{ Scan(...any) error }, site *WebsiteTrafficSite) error {
-	return row.Scan(&site.ID, &site.Format, &site.LastSeen, &site.Gaps, &site.Dropped)
+	return row.Scan(&site.ID, &site.Format, &site.LastSeen, &site.Gaps, &site.Dropped, &site.HealthAt, &site.Health, &site.CursorReady)
 }
 
 func (s Store) ListWebsiteTraffic(ctx context.Context, token string, scope identity.Scope, connector string) (WebsiteTrafficSites, error) {

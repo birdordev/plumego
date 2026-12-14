@@ -1,0 +1,9 @@
+{
+  "website_health.pending": "Waiting for log collection health",
+  "website_health.current": "Access log collection healthy",
+  "website_health.stale": "Access log health reports delayed",
+  "website_health.unavailable": "Access log unreadable",
+  "website_health.alert": "Website traffic collection unhealthy",
+  "website_health.recovered": "Access log collection restored",
+  "website_health.last_report": "{{0}} · Last health report {{1}}"
+}
