@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { time } from '@/shared/api/fields'
 import { request } from '@/features/session/client'
 import { readGatewayRetirement } from './gateway-retirement'
-import { gatewayACMEEvidence, readGatewayACMEManifest, readGatewayCertificateManifest } from './gateway-certificate'
+import { gatewayACMEEvidence, gatewaySelfSignedEvidence, readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySelfSignedManifest } from './gateway-certificate'
 import { readNativeLNMPApproval } from './native-lnmp'
 import { workspaceUploadLimit } from '../files/api'
 import { pvcRecoveryEvidence, readPVCRecoveryPlan } from './pvcRecovery'
@@ -130,7 +130,7 @@ export const localPlan = z.strictObject({
       !resource && !generation && !source && !origin && size === undefined
   }
   if (kind === 'site-certificate-bind') {
-    const certificate = action === 'automate' ? readGatewayACMEManifest(manifest) : action === 'bind' ? readGatewayCertificateManifest(manifest) : undefined
+    const certificate = action === 'automate' ? readGatewayACMEManifest(manifest) : action === 'bind' ? readGatewayCertificateManifest(manifest) : action === 'generate' ? readGatewaySelfSignedManifest(manifest) : undefined
     return !!certificate && certificate.domain === resource && !!version && !!baseline_sha256 &&
       !generation && !source && !origin && size === undefined
   }
@@ -168,7 +168,7 @@ export const localOperation = z.object({
   approved_until: time.optional(), claim_until: time.optional(),
   write_authorized_at: time.optional(), run_until: time.optional(),
   receipt: z.object({ sha256: hash, status: z.string(), state: z.string(), recovery: recoveryEvidence.optional(),
-    certificate_acme: gatewayACMEEvidence.optional(), compose: composeDeploymentEvidence.optional(),
+    certificate_acme: gatewayACMEEvidence.optional(), certificate_issued: gatewaySelfSignedEvidence.optional(), compose: composeDeploymentEvidence.optional(),
     runtime: runtimeEvidence.optional(), container: z.object({ container_id: hash }).optional(),
     pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: pitrEvidence.optional(), mysql_pitr: pitrEvidence.optional(),
     clickhouse_keeper: keeperEvidence.optional(), clickhouse_restore: clickHouseRestoreEvidence.optional(),
@@ -202,6 +202,7 @@ export function parsePlan(raw: string): LocalPlan | undefined {
     const plan = result.data.plan
     if ((plan.kind === 'site-project-runtime-install' || plan.kind === 'site-container-lifecycle') && plan.generation) return undefined
     if (plan.kind === 'site-certificate-bind') {
+      if (plan.action === 'generate') return undefined
       const certificate = plan.action === 'automate' ? readGatewayACMEManifest(plan.manifest) : readGatewayCertificateManifest(plan.manifest)
       if (certificate?.catalog_generation) return undefined
     }

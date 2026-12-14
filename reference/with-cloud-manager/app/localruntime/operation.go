@@ -81,6 +81,7 @@ type OperationReceipt struct {
 	Keeper            *delivery.KeeperEvidence            `json:"clickhouse_keeper,omitempty"`
 	CacheAOFRestore   *delivery.CacheAOFRestoreEvidence   `json:"cache_aof_restore,omitempty"`
 	ClickHouseRestore *delivery.ClickHouseRestoreEvidence `json:"clickhouse_restore,omitempty"`
+	CertificateIssued *delivery.GatewayCertificateBundle  `json:"certificate_issued,omitempty"`
 	CertificateACME   *delivery.GatewayACMEEvidence       `json:"certificate_acme,omitempty"`
 }
 
@@ -116,6 +117,10 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 		return false
 	}
 	if (r.CacheAOFRestore == nil) != (other.CacheAOFRestore == nil) || r.CacheAOFRestore != nil && *r.CacheAOFRestore != *other.CacheAOFRestore {
+		return false
+	}
+	if (r.CertificateIssued == nil) != (other.CertificateIssued == nil) ||
+		r.CertificateIssued != nil && *r.CertificateIssued != *other.CertificateIssued {
 		return false
 	}
 	if (r.CertificateACME == nil) != (other.CertificateACME == nil) || r.CertificateACME != nil && *r.CertificateACME != *other.CertificateACME {
@@ -332,7 +337,7 @@ func validSHA(value string) bool {
 
 func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == siteCertificateBindingKind {
-		return p.Action == "bind" && state == "bound" || p.Action == "automate" && state == "acme_managed"
+		return p.Action == "bind" && state == "bound" || p.Action == "automate" && state == "acme_managed" || p.Action == "generate" && state == "generated"
 	}
 	if p.Kind == nativeLNMPReleaseKind {
 		return state == "active"
@@ -408,6 +413,10 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 		if !valid || summary.Mode == delivery.NativeRecoveryDrillMode {
 			return false
 		}
+	}
+	if (receipt.CertificateIssued != nil) != (p.Kind == siteCertificateBindingKind && p.Action == "generate" && receipt.Status == operationSucceeded) ||
+		receipt.CertificateIssued != nil && !p.acceptsSelfSignedEvidence(receipt.CertificateIssued) {
+		return false
 	}
 	if (receipt.CertificateACME != nil) != (p.Kind == siteCertificateBindingKind && p.Action == "automate" && receipt.Status == operationSucceeded) ||
 		receipt.CertificateACME != nil && !receipt.CertificateACME.Valid() {

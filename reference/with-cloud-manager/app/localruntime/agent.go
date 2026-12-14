@@ -114,6 +114,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 	if a.journal != nil && len(a.config.CertificateBindings) > 0 {
 		monitor("site certificate preflight reported an error", 3*time.Second, false, a.pollCertificatePreflight)
 	}
+	if a.journal != nil && len(a.config.CertificateSelfSigned) > 0 {
+		monitor("site self-signed certificate preflight reported an error", 3*time.Second, false, a.pollCertificateSelfSignedPreflight)
+	}
 	if a.journal != nil && len(a.config.CertificateAutomation) > 0 {
 		monitor("site ACME preflight reported an error", 3*time.Second, false, a.pollCertificateACMEPreflight)
 		for _, path := range a.config.CertificateAutomation {

@@ -32,6 +32,9 @@ func (p OperationPlan) validSiteCertificateBinding() bool {
 		p.Generation != "" || p.Source != "" || p.Origin != "" || p.Size != 0 {
 		return false
 	}
+	if p.Action == "generate" {
+		return p.validSiteCertificateSelfSigned()
+	}
 	if p.Action == "automate" {
 		return p.validSiteCertificateACME()
 	}

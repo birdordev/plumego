@@ -47,6 +47,7 @@ type collectorConfig struct {
 	ClickHouseRestores        []string                   `json:"clickhouse_restore_profiles,omitempty"`
 	DatabaseProfiles          []string                   `json:"database_profiles,omitempty"`
 	NativeLNMPReleases        []string                   `json:"native_lnmp_releases,omitempty"`
+	CertificateSelfSigned     []string                   `json:"certificate_self_signed_profiles,omitempty"`
 	CertificateAutomation     []string                   `json:"certificate_automation_profiles,omitempty"`
 	CertificateBindings       []string                   `json:"certificate_binding_profiles,omitempty"`
 	GatewayProfiles           []string                   `json:"gateway_profiles,omitempty"`
@@ -119,13 +120,13 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 	}
 	if len(cfg.ManagedContainers) > 32 || len(cfg.ContainerLifecycles) > maxContainerLifecycleProfiles || len(cfg.FileProfiles) > 16 || len(cfg.ServiceProfiles) > 16 ||
 		len(cfg.ProjectReleases) > delivery.MaxProjectReleaseProfiles || len(cfg.ProjectRuntimes) > maxProjectRuntimeProfiles ||
-		len(cfg.DatabaseProfiles) > 16 || len(cfg.SiteRecoveryDrills) > 8 || len(cfg.PVCRecoveries) > maxPVCRecoveryProfiles || len(cfg.PostgresPITR) > maxPITRProfilesPerEngine || len(cfg.MySQLPITR) > maxPITRProfilesPerEngine || len(cfg.KeeperApprovals) > maxClickHouseRecoveryProfiles || len(cfg.ClickHouseRestores) > maxClickHouseRecoveryProfiles || len(cfg.CacheAOFRestores) > maxCacheAOFRecoveryProfiles || len(cfg.NativeLNMPReleases) > maxNativeLNMPReleases || len(cfg.GatewayProfiles) > 16 || (len(cfg.CertificateBindings) > maxCertificateBindings || len(cfg.CertificateAutomation) > maxCertificateBindings) || len(cfg.ComposeProfiles) > 32 || len(cfg.FirewallScans) > 8 || len(cfg.FirewallChanges) > 8 ||
+		len(cfg.DatabaseProfiles) > 16 || len(cfg.SiteRecoveryDrills) > 8 || len(cfg.PVCRecoveries) > maxPVCRecoveryProfiles || len(cfg.PostgresPITR) > maxPITRProfilesPerEngine || len(cfg.MySQLPITR) > maxPITRProfilesPerEngine || len(cfg.KeeperApprovals) > maxClickHouseRecoveryProfiles || len(cfg.ClickHouseRestores) > maxClickHouseRecoveryProfiles || len(cfg.CacheAOFRestores) > maxCacheAOFRecoveryProfiles || len(cfg.NativeLNMPReleases) > maxNativeLNMPReleases || len(cfg.GatewayProfiles) > 16 || (len(cfg.CertificateBindings) > maxCertificateBindings || len(cfg.CertificateAutomation) > maxCertificateBindings || len(cfg.CertificateSelfSigned) > maxCertificateBindings) || len(cfg.ComposeProfiles) > 32 || len(cfg.FirewallScans) > 8 || len(cfg.FirewallChanges) > 8 ||
 		len(cfg.PodmanResources) > 8 || len(cfg.DockerResources) > 8 ||
 		len(cfg.DockerResources) != 0 && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil && len(cfg.PodmanCompose) == 0 || !cfg.validPodmanCompose() {
 		return collectorConfig{}, errConfig
 	}
-	for _, profiles := range [][]string{cfg.ComposeProfiles, cfg.GatewayProfiles, cfg.CertificateBindings, cfg.CertificateAutomation, cfg.NativeLNMPReleases, cfg.DatabaseProfiles, cfg.SiteRecoveryDrills, cfg.PVCRecoveries, cfg.PostgresPITR, cfg.MySQLPITR, cfg.KeeperApprovals, cfg.ClickHouseRestores, cfg.CacheAOFRestores, cfg.ServiceProfiles, cfg.ProjectReleases,
+	for _, profiles := range [][]string{cfg.ComposeProfiles, cfg.GatewayProfiles, cfg.CertificateBindings, cfg.CertificateAutomation, cfg.CertificateSelfSigned, cfg.NativeLNMPReleases, cfg.DatabaseProfiles, cfg.SiteRecoveryDrills, cfg.PVCRecoveries, cfg.PostgresPITR, cfg.MySQLPITR, cfg.KeeperApprovals, cfg.ClickHouseRestores, cfg.CacheAOFRestores, cfg.ServiceProfiles, cfg.ProjectReleases,
 		cfg.ProjectRuntimes, cfg.FileProfiles, cfg.ManagedContainers, cfg.ContainerLifecycles, cfg.FirewallScans, cfg.FirewallChanges, cfg.PodmanResources, cfg.DockerResources} {
 		for _, path := range profiles {
 			if !cleanAbsolute(path) {
@@ -253,7 +254,7 @@ func (cfg collectorConfig) hasWorkspaceWrites() bool {
 }
 
 func (cfg collectorConfig) hasCertificateOperations() bool {
-	return len(cfg.CertificateBindings) != 0 || len(cfg.CertificateAutomation) != 0
+	return len(cfg.CertificateBindings) != 0 || len(cfg.CertificateAutomation) != 0 || len(cfg.CertificateSelfSigned) != 0
 }
 
 func (cfg collectorConfig) managedOperations() bool {

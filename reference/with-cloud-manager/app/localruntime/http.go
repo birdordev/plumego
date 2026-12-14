@@ -59,6 +59,7 @@ func Register(app *core.App, store Store) error {
 		projectReleasePreflightHTTP().register(app, store),
 		certificatePreflightHTTP().register(app, store),
 		certificateACMEPreflightHTTP().register(app, store),
+		certificateSelfSignedPreflightHTTP().register(app, store),
 		pvcRecoveryPreflightHTTP().register(app, store),
 		pitrPreflightHTTP().register(app, store),
 		clickHousePreflightHTTP().register(app, store),
@@ -198,6 +199,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	projectReleasePreflightHTTP().hints(hints, operation)
 	certificatePreflightHTTP().hints(hints, operation)
 	certificateACMEPreflightHTTP().hints(hints, operation)
+	certificateSelfSignedPreflightHTTP().hints(hints, operation)
 	pvcRecoveryPreflightHTTP().hints(hints, operation)
 	pitrPreflightHTTP().hints(hints, operation)
 	clickHousePreflightHTTP().hints(hints, operation)

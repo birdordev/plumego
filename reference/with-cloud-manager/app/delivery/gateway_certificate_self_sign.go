@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"math/big"
 	"time"
 )
 
@@ -22,6 +23,10 @@ func GenerateGatewaySelfSignedCertificate(profilePath, destination string) (Gate
 		!validGatewayCertificateDestination(destination) {
 		return GatewayCertificateBundle{}, errGatewayCertificate
 	}
+	return generateGatewaySelfSignedCertificate(profile, destination, nil)
+}
+
+func generateGatewaySelfSignedCertificate(profile GatewaySelfSignedCertificateProfile, destination string, serial *big.Int) (GatewayCertificateBundle, error) {
 	if profile.ValidDays == 0 {
 		profile.ValidDays = 30
 	}
@@ -31,7 +36,8 @@ func GenerateGatewaySelfSignedCertificate(profilePath, destination string) (Gate
 	}
 	notBefore := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
 	template := &x509.Certificate{
-		DNSNames: []string{profile.Domain}, NotBefore: notBefore, NotAfter: notBefore.AddDate(0, 0, profile.ValidDays),
+		SerialNumber: serial,
+		DNSNames:     []string{profile.Domain}, NotBefore: notBefore, NotAfter: notBefore.AddDate(0, 0, profile.ValidDays),
 		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}

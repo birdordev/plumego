@@ -52,6 +52,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
   adopt: translate('delivery.gateway_adopt'),
   bind: translate('certificates.bind'),
   automate: translate('certificates.acme_enable'),
+  generate: translate('certificate_generation.open'),
   retire: translate('delivery.gateway_retire'),
   publish: translate('delivery.publish'),
   archive: translate('workspace_files.archive_title'),
@@ -115,6 +116,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   present: translate('podman.present'),
   absent: translate('delivery.absent'),
   precondition_failed: translate('delivery.precondition_failed'),
+  generated: translate('certificate_generation.generated'),
   unverified: translate('delivery.reconcile'),
 }
 

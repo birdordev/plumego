@@ -15,6 +15,7 @@ import { EngineResourcesPanel } from './engine-resources/EngineResourcesPanel'
 import { ContainerLifecyclePanel } from './container-lifecycle/ContainerLifecyclePanel'
 import { RetirementPanel } from './retirement/RetirementPanel'
 import { NativeLNMPPanel } from './native-lnmp/NativeLNMPPanel'
+import { SelfSignedCertificatePanel } from './certificates/SelfSignedCertificatePanel'
 import { CertificatePanel } from './certificates/CertificatePanel'
 import { PVCRecoveryPanel } from './pvc-recovery/PVCRecoveryPanel'
 import { PITRPanel } from './pitr/PITRPanel'
@@ -31,7 +32,7 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'podman' | 'container-lifecycle' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof' | 'project-runtime'>()
+  const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'podman' | 'container-lifecycle' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'certificate-self-signed' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof' | 'project-runtime'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
   function saved(updated: LocalOperation) {
     showPreflight(undefined)
@@ -65,6 +66,8 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
         onClick={() => showPreflight((open) => open === 'native-lnmp' ? undefined : 'native-lnmp')}>{translate('delivery.lnmp_release')}</button>
       <button type="button" aria-expanded={preflight === 'certificate'}
         onClick={() => showPreflight((open) => open === 'certificate' ? undefined : 'certificate')}>{translate('certificates.binding')}</button>
+      <button type="button" aria-expanded={preflight === 'certificate-self-signed'}
+        onClick={() => showPreflight((open) => open === 'certificate-self-signed' ? undefined : 'certificate-self-signed')}>{translate('certificate_generation.open')}</button>
       <button type="button" aria-expanded={preflight === 'certificate-acme'}
         onClick={() => showPreflight((open) => open === 'certificate-acme' ? undefined : 'certificate-acme')}>{translate('certificates.acme_enable')}</button>
       <button type="button" aria-expanded={preflight === 'pvc-recovery'}
@@ -82,6 +85,7 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
     {preflight === 'podman' ? <EngineResourcesPanel connector={connector} runtime="podman" saved={saved} /> : null}
     {preflight === 'container-lifecycle' ? <ContainerLifecyclePanel connector={connector} saved={saved} /> : null}
     {preflight === 'native-lnmp' ? <NativeLNMPPanel connector={connector} saved={saved} /> : null}
+    {preflight === 'certificate-self-signed' ? <SelfSignedCertificatePanel connector={connector} saved={saved} /> : null}
     {preflight === 'certificate' || preflight === 'certificate-acme' ?
       <CertificatePanel connector={connector} mode={preflight === 'certificate-acme' ? 'automate' : 'bind'} saved={saved} /> : null}
     {preflight === 'retirement' ? <RetirementPanel connector={connector} saved={saved} /> : null}

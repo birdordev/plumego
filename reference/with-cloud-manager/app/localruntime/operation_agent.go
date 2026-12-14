@@ -101,6 +101,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	var keeper *delivery.KeeperEvidence
 	var clickHouseRestore *delivery.ClickHouseRestoreEvidence
 	var cacheAOFRestore *delivery.CacheAOFRestoreEvidence
+	var certificateIssued *delivery.GatewayCertificateBundle
 	var certificateACME *delivery.GatewayACMEEvidence
 	var executionErr error
 	switch op.Plan.Kind {
@@ -125,9 +126,12 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case projectReleaseKind:
 		state, dispatched, executionErr = projectReleaseOperation(workCtx, a.config, *op, execute, authorize)
 	case siteCertificateBindingKind:
-		if op.Plan.Action == "automate" {
+		switch op.Plan.Action {
+		case "automate":
 			state, dispatched, certificateACME, executionErr = siteCertificateACMEOperation(workCtx, a.config, *op, execute, authorize)
-		} else {
+		case "generate":
+			state, dispatched, certificateIssued, executionErr = siteCertificateSelfSignedOperation(workCtx, a.config, a.journalScope, *op, execute, authorize)
+		default:
 			state, dispatched, executionErr = siteCertificateBindingOperation(workCtx, a.config, *op, execute, authorize)
 		}
 	case nativeLNMPReleaseKind:
@@ -162,7 +166,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	}
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
 		Runtime: runtimeEvidence, Container: containerEvidence, Compose: composeEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper,
-		ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore, CertificateACME: certificateACME}
+		ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore, CertificateACME: certificateACME, CertificateIssued: certificateIssued}
 	switch {
 	case op.Plan.matchesState(state):
 		receipt.Status, receipt.State = operationSucceeded, state

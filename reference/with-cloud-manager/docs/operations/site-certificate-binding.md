@@ -124,3 +124,25 @@ cd reference/with-cloud-manager
 CMP_TEST_DELIVERY_CADDY=/path/to/caddy \
   go test ./app/localruntime -run '^TestLiveTLSIngressCertificateCutover$' -v
 ```
+
+## 在控制台签发自签证书
+
+运行 `migrate` 应用 `0438_local_certificate_self_signed_preflights`。在站点连接器的 `certificate_self_signed_profiles` 中登记站点签发配置，并配置现有的 `operation_workers` 和 `operation_journal`。每项签发配置包含 `gateway_profile`、已在网关登记的 `domain`、新 `version`、1–90 的 `valid_days` 和 `certificate_bundle`。配置和证书目标目录由站点管理。目标目录的父目录须为现有私有目录。目标版本必须空出，签发不会覆盖已有版本。
+
+站点签发配置示例
+
+```json
+{
+  "gateway_profile": "/srv/site/gateway.json",
+  "domain": "managed.example.test",
+  "version": "self-2026-12",
+  "valid_days": 30,
+  "certificate_bundle": "/srv/site/certificates/self-2026-12"
+}
+```
+
+项目管理员在站点交付面板选择「生成自签证书」，从目录选取域名及版本，等待预检并提交操作。独立审批人批准后，连接器重新校验目录代次、签发配置和写授权，在站点生成私钥与证书，原子发布版本并读回校验。控制台显示叶证书指纹和到期时间。私钥留在站点，文件权限为 `0600`。
+
+回执丢失时，后续领取进入只读核对。连接器使用签发操作绑定的证书序列号、域名、版本和有效期核对已有文件。同名的其他证书不能作为本次签发成功的证据。
+
+签发完成后，由站点管理员配置所需信任，并将签发目录登记为证书绑定目标。使用已有的绑定预检和独立审批切换 HTTPS 证书。

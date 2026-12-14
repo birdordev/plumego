@@ -102,13 +102,19 @@ func (p OperationPlan) certificateCatalogBound() bool {
 	if _, bound := p.certificateCatalogPlan(); bound {
 		return true
 	}
-	_, bound := p.acmeCatalogPlan()
+	if _, bound := p.acmeCatalogPlan(); bound {
+		return true
+	}
+	_, bound := p.selfSignedCatalogPlan()
 	return bound
 }
 
 func checkCertificateOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
 	if manifest, bound := plan.certificateCatalogPlan(); bound {
 		return checkCertificateCatalog(ctx, tx, scope, connector, plan, manifest)
+	}
+	if target, bound := plan.selfSignedCatalogPlan(); bound {
+		return checkCertificateSelfSignedCatalog(ctx, tx, scope, connector, target)
 	}
 	if manifest, bound := plan.acmeCatalogPlan(); bound {
 		return checkCertificateACMECatalog(ctx, tx, scope, connector, plan, manifest)

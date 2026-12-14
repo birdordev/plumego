@@ -112,6 +112,14 @@ func certificateACMEPreflightHTTP() connectorPreflightHTTP[acmeCertificateTarget
 	}
 }
 
+func certificateSelfSignedPreflightHTTP() connectorPreflightHTTP[selfSignedCertificateTargets, selfSignedCertificatePreflightInput] {
+	return connectorPreflightHTTP[selfSignedCertificateTargets, selfSignedCertificatePreflightInput]{
+		preflights: certificateSelfSignedPreflights(), segment: certificateSelfSignedSegment,
+		operationName: "CertificateSelfSigned", description: "site self-signed certificate issuance",
+		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 32 << 10, receiptLimit: localOperationPlanLimit,
+	}
+}
+
 func pvcRecoveryPreflightHTTP() connectorPreflightHTTP[pvcRecoveryTargets, pvcRecoveryPreflightInput] {
 	return connectorPreflightHTTP[pvcRecoveryTargets, pvcRecoveryPreflightInput]{
 		preflights: pvcRecoveryPreflights(), segment: pvcRecoverySegment, operationName: "PVCRecovery", description: "PVC file recovery",

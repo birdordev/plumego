@@ -34,6 +34,25 @@ const acmeManifest = z.strictObject({
   catalog_generation: digest.optional(),
 }).refine(validGatewayACMEVerification)
 
+export const selfSignedValidDays = z.number().int().min(1).max(90)
+const selfSignedManifest = z.strictObject({
+  domain, gateway_version: gatewayVersion, valid_days: selfSignedValidDays, catalog_generation: digest,
+})
+
+export const gatewaySelfSignedEvidence = z.strictObject({
+  expires_at: time, domain, version: gatewayVersion, leaf_sha256: digest, chain_sha256: digest, self_signed: z.literal(true),
+})
+
+export function readGatewaySelfSignedManifest(raw: string | undefined) {
+  if (!raw || raw.length > 1024) return undefined
+  try {
+    const result = selfSignedManifest.safeParse(JSON.parse(raw))
+    return result.success ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export const gatewayACMEEvidence = z.strictObject({ expires_at: time, leaf_sha256: digest })
 
 export function readGatewayCertificateManifest(raw: string | undefined) {
