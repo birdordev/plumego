@@ -6,17 +6,17 @@ import type { LocalOperation } from '../delivery/api'
 import { ComposeCatalogPanel } from '../delivery/compose/ComposeCatalogPanel'
 import type { ManagedContainerRuntime } from '../delivery/compose-catalog'
 import { ContainerLifecyclePanel } from '../delivery/container-lifecycle/ContainerLifecyclePanel'
-import { PodmanPanel } from '../delivery/podman/PodmanPanel'
+import { EngineResourcesPanel } from '../delivery/engine-resources/EngineResourcesPanel'
+import { resourceAPIs } from '../delivery/engine-resources/api'
 import { RuntimeInventory } from './RuntimeInventory'
 
-type Workflow = 'inventory' | 'compose' | 'container' | 'podman' | 'monitoring'
+type Workflow = 'inventory' | 'compose' | 'container' | 'resources' | 'monitoring'
 type Props = { base: string; project: string; connector: string; admin: boolean; runtime: ManagedContainerRuntime }
 
-const titles: Record<Workflow, string> = {
+const titles: Record<Exclude<Workflow, 'resources'>, string> = {
   inventory: translate('ui.inventory'),
   compose: translate('delivery.compose_catalog'),
   container: translate('delivery.container_lifecycle'),
-  podman: translate('podman.operations'),
   monitoring: translate('container_monitor.title'),
 }
 
@@ -28,8 +28,7 @@ export function ManagedRuntimeWorkspace({ base, project, connector, admin, runti
   const workflows: Workflow[] = ['inventory']
   if (runtime === 'docker') workflows.push('monitoring')
   if (admin) {
-    workflows.push('compose', 'container')
-    if (runtime === 'podman') workflows.push('podman')
+    workflows.push('compose', 'container', 'resources')
   }
   const activeView = workflows.includes(view) ? view : 'inventory'
   if (submitted) delivery.set('operation', submitted.id)
@@ -37,7 +36,7 @@ export function ManagedRuntimeWorkspace({ base, project, connector, admin, runti
   return <section className="container-operations-panel">
     {workflows.length > 1 ? <div className="container-operations-switch" role="group" aria-label={translate('container_operations.workflow')}>
       {workflows.map((option) => <button key={option} type="button" aria-pressed={option === activeView}
-        onClick={() => setView(option)}>{titles[option]}</button>)}
+        onClick={() => setView(option)}>{option === 'resources' ? resourceAPIs[runtime].title : titles[option]}</button>)}
     </div> : null}
     <div className="row-actions">
       <a href={workspaceHref(project, 'local-runtime', delivery.toString())}>
@@ -48,6 +47,6 @@ export function ManagedRuntimeWorkspace({ base, project, connector, admin, runti
     {activeView === 'monitoring' ? <ContainerSourceLinks base={base} project={project} connector={connector} runtime="docker" /> : null}
     {activeView === 'compose' ? <ComposeCatalogPanel connector={target} saved={setSubmitted} runtime={runtime} /> : null}
     {activeView === 'container' ? <ContainerLifecyclePanel connector={target} saved={setSubmitted} runtime={runtime} /> : null}
-    {activeView === 'podman' ? <PodmanPanel connector={target} saved={setSubmitted} /> : null}
+    {activeView === 'resources' ? <EngineResourcesPanel connector={target} runtime={runtime} saved={setSubmitted} /> : null}
   </section>
 }

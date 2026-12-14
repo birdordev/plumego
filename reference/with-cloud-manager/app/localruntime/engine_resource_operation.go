@@ -5,11 +5,11 @@ import (
 	"errors"
 )
 
-func runPodmanResourceOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool, error) {
-	kind, creating := podmanAction(op.Plan.Action)
+func runEngineResourceOperation(ctx context.Context, profiles []string, runtime string, op Operation, execute bool, authorize operationGate) (string, bool, error) {
+	kind, creating := engineResourceAction(op.Plan.Action)
 	var profileErr error
-	for _, file := range config.PodmanResources {
-		p, err := openPodmanResources(file)
+	for _, file := range profiles {
+		p, err := openResourceEngine(file, runtime)
 		if err != nil {
 			profileErr = errors.Join(profileErr, operationError("profile", err))
 			continue
@@ -32,7 +32,7 @@ func runPodmanResourceOperation(ctx context.Context, config collectorConfig, op 
 	return "", false, errors.Join(profileErr, operationError("profile", ErrMissing))
 }
 
-func (p podmanResources) executeResource(ctx context.Context, target podmanResourceTarget, op Operation,
+func (p resourceEngine) executeResource(ctx context.Context, target engineResourceTarget, op Operation,
 	creating, execute bool, authorize operationGate,
 ) (string, bool, error) {
 	state, err := p.observe(ctx, target)
@@ -41,10 +41,8 @@ func (p podmanResources) executeResource(ctx context.Context, target podmanResou
 	}
 	plan := op.Plan
 	if !execute {
-		bound, err := p.plan(plan.Action, target, "")
-		if err != nil || bound.ArtifactSHA256 != plan.ArtifactSHA256 ||
-			bound.SHA256 != podmanResourceFingerprint(plan.ArtifactSHA256, plan.BaselineSHA256, plan.Action, target.logical) {
-			return "", false, operationError("plan", errors.Join(ErrConflict, err))
+		if err := p.verifyResourceBinding(plan, target); err != nil {
+			return "", false, operationError("plan", err)
 		}
 		if op.WriteAuthorizedAt == nil {
 			return "", false, nil
@@ -86,7 +84,24 @@ func (p podmanResources) executeResource(ctx context.Context, target podmanResou
 	return complete, true, writeErr
 }
 
-func (t podmanResourceTarget) completion(current podmanResourceState, operation string, creating bool) string {
+func (p resourceEngine) verifyResourceBinding(plan OperationPlan, target engineResourceTarget) error {
+	if p.runtime == "docker" {
+		prior, valid := plan.dockerResourceBaseline()
+		bound, err := p.plan(plan.Action, target, prior.Identity)
+		if !valid || bound != plan || err != nil {
+			return errors.Join(ErrConflict, err)
+		}
+		return nil
+	}
+	bound, err := p.plan(plan.Action, target, "")
+	if err != nil || bound.ArtifactSHA256 != plan.ArtifactSHA256 ||
+		bound.SHA256 != podmanResourceFingerprint(plan.ArtifactSHA256, plan.BaselineSHA256, plan.Action, target.logical) {
+		return errors.Join(ErrConflict, err)
+	}
+	return nil
+}
+
+func (t engineResourceTarget) completion(current engineResourceState, operation string, creating bool) string {
 	if creating && current.identity != "" && (t.kind == "image" || current.operation == operation) {
 		return "present"
 	}

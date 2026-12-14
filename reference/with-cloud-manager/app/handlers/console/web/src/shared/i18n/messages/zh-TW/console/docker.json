@@ -1,0 +1,9 @@
+{
+  "docker.resources": "Docker 資源",
+  "docker.catalog_unavailable": "此連接器暫無有效的 Docker 資源目錄。",
+  "docker.resource_reference": "已核准的引擎資源參照",
+  "docker.resource_identity": "執行前的資源身分",
+  "docker.network_mode": "網路模式",
+  "docker.network_internal": "內部橋接網路",
+  "docker.network_bridge": "橋接網路"
+}

@@ -30,60 +30,62 @@ type PodmanNetworkSpec struct {
 	Internal bool   `json:"internal"`
 }
 
-type podmanResources struct {
+type resourceEngine struct {
 	PodmanResourceProfile
-	client *http.Client
-	close  func()
+	runtime string
+	client  *http.Client
+	close   func()
 }
 
-type podmanResourceTarget struct {
+type engineResourceTarget struct {
 	kind, name, logical string
 	internal            bool
 }
 
-type podmanResourceState struct {
+type engineResourceState struct {
 	identity  string
 	operation string
 	size      int64
 	attached  bool
 }
 
-func readPodmanProfile(path string) (PodmanResourceProfile, error) {
+func readResourceProfile(path, runtime string) (PodmanResourceProfile, error) {
 	var p PodmanResourceProfile
 	if err := delivery.DecodeFile(path, &p); err != nil {
 		return PodmanResourceProfile{}, errors.Join(ErrInvalid, err)
 	}
-	if !p.valid() {
+	if !p.valid(runtime) {
 		return PodmanResourceProfile{}, ErrInvalid
 	}
 	return p, nil
 }
 
-func openPodmanResources(path string) (podmanResources, error) {
-	p, err := readPodmanProfile(path)
+func openResourceEngine(path, runtime string) (resourceEngine, error) {
+	p, err := readResourceProfile(path, runtime)
 	if err != nil {
-		return podmanResources{}, err
+		return resourceEngine{}, err
 	}
-	return p.connect()
+	return p.connect(runtime)
 }
 
-func (p PodmanResourceProfile) connect() (podmanResources, error) {
+func (p PodmanResourceProfile) connect(runtime string) (resourceEngine, error) {
 	client, close, err := localDockerClient(p.Socket)
 	if err != nil {
-		return podmanResources{}, err
+		return resourceEngine{}, err
 	}
-	return podmanResources{p, client, close}, nil
+	return resourceEngine{p, runtime, client, close}, nil
 }
 
-func (p PodmanResourceProfile) valid() bool {
+func (p PodmanResourceProfile) valid(runtime string) bool {
 	total := len(p.Images) + len(p.Networks) + len(p.Volumes)
-	if !validPodmanProfileName(p.Name) || !validSHA(p.EngineID) ||
+	engineOK := runtime == "docker" && validAssetID.MatchString(p.EngineID) || runtime == "podman" && validSHA(p.EngineID)
+	if !validPodmanProfileName(p.Name) || !engineOK ||
 		!cleanAbsolute(p.Socket) || total < 1 || total > 32 {
 		return false
 	}
 	images, networks, volumes := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for logical, image := range p.Images {
-		if !validLabel.MatchString(logical) || !validPinnedPodmanImage(image) || images[image] {
+		if !validLabel.MatchString(logical) || !validPinnedResourceImage(image) || images[image] {
 			return false
 		}
 		images[image] = true
@@ -103,13 +105,13 @@ func (p PodmanResourceProfile) valid() bool {
 	return true
 }
 
-func validPinnedPodmanImage(ref string) bool {
+func validPinnedResourceImage(ref string) bool {
 	name, digest, ok := strings.Cut(ref, "@sha256:")
 	return ok && len(name) < 192 && validAssetID.MatchString(name) && strings.Count(name, "/") >= 1 &&
 		strings.ToLower(name) == name && validSHA(digest)
 }
 
-func podmanAction(action string) (string, bool) {
+func engineResourceAction(action string) (string, bool) {
 	switch action {
 	case "pull-image":
 		return "image", true
@@ -128,8 +130,8 @@ func podmanAction(action string) (string, bool) {
 	}
 }
 
-func (p podmanResources) target(kind, resource string) podmanResourceTarget {
-	t := podmanResourceTarget{kind: kind, logical: resource}
+func (p resourceEngine) target(kind, resource string) engineResourceTarget {
+	t := engineResourceTarget{kind: kind, logical: resource}
 	switch kind {
 	case "image":
 		t.name = p.Images[resource]
@@ -142,8 +144,8 @@ func (p podmanResources) target(kind, resource string) podmanResourceTarget {
 	return t
 }
 
-func (p podmanResources) verifyEngine(ctx context.Context) error {
-	identity, err := runtimeIdentity(ctx, p.client, "podman")
+func (p resourceEngine) verifyEngine(ctx context.Context) error {
+	identity, err := runtimeIdentity(ctx, p.client, p.runtime)
 	if err != nil {
 		return err
 	}
@@ -161,10 +163,13 @@ func (p PodmanResourceProfile) generation() (string, error) {
 	return digest(binding), nil
 }
 
-func (p podmanResources) plan(action string, target podmanResourceTarget, identity string) (OperationPlan, error) {
+func (p resourceEngine) plan(action string, target engineResourceTarget, identity string) (OperationPlan, error) {
 	artifact, err := p.generation()
 	if err != nil {
 		return OperationPlan{}, err
+	}
+	if p.runtime == "docker" {
+		return dockerResourcePlan(p.Name, artifact, action, target, identity)
 	}
 	baseline := digest([]byte("plumego.podman.resource.state.v1\x00" + identity))
 	return OperationPlan{Kind: podmanResourceKind, Target: p.Name, Action: action, Resource: target.logical,
@@ -177,7 +182,7 @@ func podmanResourceFingerprint(artifact, baseline, action, resource string) stri
 }
 
 func PlanPodmanResource(ctx context.Context, profile, action, resource string) (OperationPlan, error) {
-	p, err := openPodmanResources(profile)
+	p, err := openResourceEngine(profile, "podman")
 	if err != nil {
 		return OperationPlan{}, err
 	}
@@ -189,8 +194,8 @@ func PlanPodmanResource(ctx context.Context, profile, action, resource string) (
 	return plan, nil
 }
 
-func (p podmanResources) preflight(ctx context.Context, action, resource string) (OperationPlan, error) {
-	kind, creating := podmanAction(action)
+func (p resourceEngine) preflight(ctx context.Context, action, resource string) (OperationPlan, error) {
+	kind, creating := engineResourceAction(action)
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	target := p.target(kind, resource)
@@ -214,20 +219,29 @@ func (p podmanResources) preflight(ctx context.Context, action, resource string)
 }
 
 func InspectPodmanResources(ctx context.Context, profile string) ([]Resource, error) {
-	p, err := openPodmanResources(profile)
+	return inspectEngineResources(ctx, profile, "podman")
+}
+
+func inspectEngineResources(ctx context.Context, profile, runtime string) ([]Resource, error) {
+	p, err := openResourceEngine(profile, runtime)
 	if err != nil {
 		return nil, err
 	}
 	defer p.close()
+	return p.inventory(ctx), nil
+}
+
+func (p resourceEngine) inventory(ctx context.Context) []Resource {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	engine := Resource{ID: "podman-engine:" + p.Name, Kind: "podman-engine", Name: p.Name, State: "running", Runtime: "podman"}
+	engineKind := p.runtime + "-engine"
+	engine := Resource{ID: engineKind + ":" + p.Name, Kind: engineKind, Name: p.Name, State: "running", Runtime: p.runtime}
 	items := []Resource{engine}
 	if err := p.verifyEngine(ctx); err != nil {
 		items[0].State = "degraded"
-		return items, nil
+		return items
 	}
-	targets := make([]podmanResourceTarget, 0, len(p.Images)+len(p.Networks)+len(p.Volumes))
+	targets := make([]engineResourceTarget, 0, len(p.Images)+len(p.Networks)+len(p.Volumes))
 	for logical := range p.Images {
 		targets = append(targets, p.target("image", logical))
 	}
@@ -239,18 +253,18 @@ func InspectPodmanResources(ctx context.Context, profile string) ([]Resource, er
 	}
 	for _, target := range targets {
 		state, err := p.readResource(ctx, target)
-		kind := "podman-" + target.kind
+		kind := p.runtime + "-" + target.kind
 		if err == nil && state.identity != "" {
 			items = append(items, Resource{ID: kind + ":" + p.Name + ":" + target.logical, Parent: engine.ID,
-				Kind: kind, Runtime: "podman", Name: target.logical, State: "running", DiskBytes: state.size})
+				Kind: kind, Runtime: p.runtime, Name: target.logical, State: "running", DiskBytes: state.size})
 		} else if err != nil {
 			items[0].State = "degraded"
 		}
 	}
 	if err := p.verifyEngine(ctx); err != nil {
 		items[0].State = "degraded"
-		return items[:1], nil
+		return items[:1]
 	}
 	slices.SortFunc(items[1:], func(a, b Resource) int { return strings.Compare(a.ID, b.ID) })
-	return items, nil
+	return items
 }

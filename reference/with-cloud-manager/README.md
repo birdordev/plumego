@@ -155,6 +155,7 @@ API 容器使用镜像里的 `cloud-manager probe ready` 检查 `/readyz`，`up 
 - **Pod 监控** [接入与使用](docs/resources/pod-monitor.md)、[私网和容量验收](docs/acceptance/pod-monitor.md)
 - **容器监控** [Docker Compose、独立容器及 Colima 的 Docker／containerd 接入](docs/resources/container-monitor.md)
 - **容器运维** [Docker、Podman 和 Colima 的分运行时工作台](docs/resources/container-operations.md)
+- **Docker 资源审批** [镜像、网络和卷的登记、预检与回执](docs/operations/docker-resource-console.md)
 - **独立容器操作** [Docker／Podman 容器的网页预检、状态变更审批和回执](docs/operations/container-lifecycle-console.md)
 - **操作与恢复** [项目操作、审计、服务目录和告警](docs/operations/project-operations.md)、[浏览器和云厂商控制台](docs/operations/console.md)、[操作执行、故障恢复和事件投递](docs/operations/recovery-and-events.md)
 - **应用交付** [版本化应用、Compose 与 k3s 安装、域名 HTTPS 和数据恢复](docs/operations/application-delivery.md)、[原生项目运行时安装](docs/operations/project-runtime-console.md)

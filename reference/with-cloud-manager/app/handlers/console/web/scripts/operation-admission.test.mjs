@@ -18,7 +18,7 @@ try {
   try {
     for (const path of ['session/store.ts', 'operations/forms/submission.ts', 'operations/forms/attempts.ts',
       'catalog/launch/attempts.ts', 'catalog/launch/submit.ts', 'batches/receipt/api.ts', 'assets/clusters/nodes/drain-report.ts',
-      'local-runtime/delivery/gateway-retirement.ts']) {
+      'local-runtime/delivery/gateway-retirement.ts', 'local-runtime/delivery/api.ts']) {
       Object.assign(modules, await server.ssrLoadModule('/src/features/' + path))
     }
   } finally {
@@ -28,7 +28,7 @@ try {
   await rm(cache, { recursive: true, force: true })
 }
 const { setSession, requestVersionedOperation, clearOperationAttempts, catalogAttempt, pendingCatalogLaunch,
-  clearCatalogAttempts, sendCatalogLaunch, submitBatch, lookupBatchByKey, parseDrainReport, readGatewayRetirement } = modules
+  clearCatalogAttempts, sendCatalogLaunch, submitBatch, lookupBatchByKey, parseDrainReport, readGatewayRetirement, localPlan } = modules
 
 const project = '/v1/tenants/lab/projects/compute'
 const target = project + '/instance-operations'
@@ -38,6 +38,20 @@ const receipt = { id: 'original-operation', status: 'queued', created_at: '2026-
 const response = (status, data) => data === undefined ? new Response(null, { status }) : Response.json({ data }, { status })
 const lostResponse = () => { throw new TypeError('Failed to fetch') }
 const session = { project: { id: 'compute', role: 'operator' }, profile: { principal: 'operator', tenant: 'lab', csrf: 'fixture-csrf' } }
+
+test('accepts only the resource baseline appropriate for a Docker approval', () => {
+  const base = { kind: 'site-docker-resource', target: 'engine', resource: 'private',
+    sha256: 'a'.repeat(64), artifact_sha256: 'b'.repeat(64), baseline_sha256: 'c'.repeat(64) }
+  const manifest = JSON.stringify({ reference: 'private-bridge', internal: true })
+  const created = { ...base, action: 'create-network', manifest }
+  assert.deepEqual(localPlan.parse(created), created)
+  const removed = { ...base, action: 'remove-network',
+    manifest: JSON.stringify({ reference: 'private-bridge', internal: true, identity: 'd'.repeat(64) }) }
+  assert.deepEqual(localPlan.parse(removed), removed)
+  assert.equal(localPlan.safeParse({ ...removed, manifest }).success, false)
+  assert.equal(localPlan.safeParse({ ...created, manifest: removed.manifest }).success, false)
+  assert.equal(localPlan.safeParse({ ...created, action: 'create-volume' }).success, false)
+})
 
 test('reads the native site approval with three instance digests and keeps Compose plans compatible', () => {
   const base = { application: 'shop', release: 'v1', domains: ['shop.example.test'],

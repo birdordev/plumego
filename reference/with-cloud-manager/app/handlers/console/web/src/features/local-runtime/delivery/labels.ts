@@ -12,6 +12,7 @@ export const operationStatuses: Readonly<Record<string, string | undefined>> = {
 export const operationKinds: Readonly<Record<string, string | undefined>> = {
   'compose': translate('delivery.compose'),
   'site-podman-resource': translate('podman.operations'),
+  'site-docker-resource': translate('docker.resources'),
   'site-container': translate('delivery.container_action'),
   'site-container-lifecycle': translate('delivery.container_lifecycle'),
   'site-content': translate('delivery.site_content'),

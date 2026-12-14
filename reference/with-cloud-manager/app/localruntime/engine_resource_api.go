@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-func (p podmanResources) observe(ctx context.Context, target podmanResourceTarget) (podmanResourceState, error) {
+func (p resourceEngine) observe(ctx context.Context, target engineResourceTarget) (engineResourceState, error) {
 	state, err := p.readResource(ctx, target)
 	if err != nil || state.identity == "" || state.attached {
 		return state, err
@@ -22,8 +22,9 @@ func (p podmanResources) observe(ctx context.Context, target podmanResourceTarge
 	return state, err
 }
 
-func (p podmanResources) readResource(ctx context.Context, target podmanResourceTarget) (podmanResourceState, error) {
-	var state podmanResourceState
+func (p resourceEngine) readResource(ctx context.Context, target engineResourceTarget) (engineResourceState, error) {
+	var state engineResourceState
+	ownerLabel, operationLabel := p.resourceLabels()
 	switch target.kind {
 	case "image":
 		var response struct {
@@ -34,14 +35,25 @@ func (p podmanResources) readResource(ctx context.Context, target podmanResource
 			Size        int64
 		}
 		if err := p.getResource(ctx, target, &response); err != nil {
-			return state, podmanResourceMissing(err)
+			return state, engineResourceMissing(err)
 		}
 		sum := strings.TrimPrefix(response.ID, "sha256:")
 		_, pinned, _ := strings.Cut(target.name, "@")
-		if !validSHA(sum) || response.Size < 0 || (!slices.Contains(response.RepoDigests, target.name) && response.Digest != pinned) {
+		exact := slices.Contains(response.RepoDigests, target.name) || p.runtime == "podman" && response.Digest == pinned
+		shared := len(response.RepoTags) != 0
+		if p.runtime == "docker" {
+			expected := canonicalDockerDigest(target.name)
+			exact = slices.ContainsFunc(response.RepoDigests, func(reference string) bool {
+				return canonicalDockerDigest(reference) == expected
+			})
+			otherReference := func(reference string) bool { return canonicalDockerDigest(reference) != expected }
+			shared = slices.ContainsFunc(response.RepoTags, otherReference) ||
+				slices.ContainsFunc(response.RepoDigests, otherReference)
+		}
+		if !validSHA(sum) || response.Size < 0 || !exact {
 			return state, ErrConflict
 		}
-		return podmanResourceState{identity: sum, size: response.Size, attached: len(response.RepoTags) != 0}, nil
+		return engineResourceState{identity: sum, size: response.Size, attached: shared}, nil
 	case "network":
 		var response struct {
 			ID         string `json:"Id"`
@@ -53,45 +65,52 @@ func (p podmanResources) readResource(ctx context.Context, target podmanResource
 			Containers map[string]json.RawMessage
 		}
 		if err := p.getResource(ctx, target, &response); err != nil {
-			return state, podmanResourceMissing(err)
+			return state, engineResourceMissing(err)
 		}
 		if !validSHA(response.ID) || response.Name != target.name || response.Driver != "bridge" ||
-			response.Scope != "local" || response.Internal != target.internal || response.Labels[podmanOwnerLabel] != p.Name ||
-			!validLabel.MatchString(response.Labels[podmanOperationLabel]) {
+			response.Scope != "local" || response.Internal != target.internal || response.Labels[ownerLabel] != p.Name ||
+			!validLabel.MatchString(response.Labels[operationLabel]) {
 			return state, ErrConflict
 		}
-		return podmanResourceState{identity: response.ID, operation: response.Labels[podmanOperationLabel],
+		return engineResourceState{identity: response.ID, operation: response.Labels[operationLabel],
 			attached: len(response.Containers) != 0}, nil
 	case "volume":
 		var response volumeObservation
 		if err := p.getResource(ctx, target, &response); err != nil {
-			return state, podmanResourceMissing(err)
+			return state, engineResourceMissing(err)
 		}
-		op := response.Labels[podmanOperationLabel]
+		op := response.Labels[operationLabel]
 		if response.Name != target.name || response.Driver != "local" || response.Scope != "local" ||
-			len(response.Options) != 0 || response.CreatedAt.IsZero() || response.Labels[podmanOwnerLabel] != p.Name ||
+			len(response.Options) != 0 || response.CreatedAt.IsZero() || response.Labels[ownerLabel] != p.Name ||
 			!validLabel.MatchString(op) {
 			return state, ErrConflict
 		}
 		identity := digest([]byte(response.CreatedAt.UTC().Format(time.RFC3339Nano) + "\x00" + op))
-		return podmanResourceState{identity: identity, operation: op}, nil
+		return engineResourceState{identity: identity, operation: op}, nil
 	default:
 		return state, ErrInvalid
 	}
 }
 
-func podmanResourceMissing(err error) error {
+func (p resourceEngine) resourceLabels() (owner, operation string) {
+	if p.runtime == "docker" {
+		return "io.plumego.docker.owner", "io.plumego.docker.operation"
+	}
+	return podmanOwnerLabel, podmanOperationLabel
+}
+
+func engineResourceMissing(err error) error {
 	if err == errDockerAbsent {
 		return nil
 	}
 	return err
 }
 
-func (p podmanResources) getResource(ctx context.Context, target podmanResourceTarget, response any) error {
+func (p resourceEngine) getResource(ctx context.Context, target engineResourceTarget, response any) error {
 	return dockerGet(ctx, p.client, "http://docker", target.inspectPath(), "", response)
 }
 
-func (t podmanResourceTarget) inspectPath() string {
+func (t engineResourceTarget) inspectPath() string {
 	switch t.kind {
 	case "image":
 		return "/images/" + url.PathEscape(t.name) + "/json"
@@ -102,7 +121,7 @@ func (t podmanResourceTarget) inspectPath() string {
 	}
 }
 
-type podmanContainerReferences struct {
+type engineContainerReferences struct {
 	ImageID         string
 	Mounts          []struct{ Type, Name string }
 	NetworkSettings struct {
@@ -110,9 +129,9 @@ type podmanContainerReferences struct {
 	}
 }
 
-func (p podmanResources) resourceAttached(ctx context.Context, target podmanResourceTarget, identity string) (bool, error) {
+func (p resourceEngine) resourceAttached(ctx context.Context, target engineResourceTarget, identity string) (bool, error) {
 	// Podman 的兼容过滤器可能漏掉尚未启动的容器。使用包含已停止容器的清单并按实际引用核对。
-	var containers []podmanContainerReferences
+	var containers []engineContainerReferences
 	if err := dockerGet(ctx, p.client, "http://docker", "/containers/json", "all=1", &containers); err != nil {
 		return false, err
 	}
@@ -148,7 +167,7 @@ func (p podmanResources) resourceAttached(ctx context.Context, target podmanReso
 	return false, nil
 }
 
-func (p podmanResources) mutate(ctx context.Context, target podmanResourceTarget, current podmanResourceState, operation string, creating bool) error {
+func (p resourceEngine) mutate(ctx context.Context, target engineResourceTarget, current engineResourceState, operation string, creating bool) error {
 	if !creating {
 		path := target.inspectPath()
 		values := url.Values{"force": {"false"}}
@@ -161,7 +180,8 @@ func (p podmanResources) mutate(ctx context.Context, target podmanResourceTarget
 		}
 		return p.sendResource(ctx, http.MethodDelete, path+"?"+values.Encode(), nil, false)
 	}
-	labels := map[string]string{podmanOwnerLabel: p.Name, podmanOperationLabel: operation}
+	ownerLabel, operationLabel := p.resourceLabels()
+	labels := map[string]string{ownerLabel: p.Name, operationLabel: operation}
 	var path string
 	var input any
 	switch target.kind {
@@ -187,7 +207,7 @@ func (p podmanResources) mutate(ctx context.Context, target podmanResourceTarget
 	return p.sendResource(ctx, http.MethodPost, path, input, target.kind == "image")
 }
 
-func (p podmanResources) sendResource(ctx context.Context, method, path string, input any, pull bool) error {
+func (p resourceEngine) sendResource(ctx context.Context, method, path string, input any, pull bool) error {
 	var body io.Reader
 	if input != nil {
 		raw, err := json.Marshal(input)
@@ -202,12 +222,12 @@ func (p podmanResources) sendResource(ctx context.Context, method, path string, 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if pull {
-		return executeEngineWrite(p.client, req, 4<<20, readPodmanPullStatus)
+		return executeEngineWrite(p.client, req, 4<<20, readImagePullStatus)
 	}
 	return executeEngineWrite(p.client, req, 4<<20, nil)
 }
 
-func readPodmanPullStatus(body io.Reader) error {
+func readImagePullStatus(body io.Reader) error {
 	decoder := json.NewDecoder(body)
 	for {
 		var message struct {
@@ -221,7 +241,7 @@ func readPodmanPullStatus(body io.Reader) error {
 			return err
 		}
 		if message.Error != "" || message.ErrorDetail != nil && message.ErrorDetail.Message != "" {
-			return errors.New("image pull failure reported by Podman")
+			return errors.New("image pull failure reported by the engine")
 		}
 	}
 }

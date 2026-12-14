@@ -32,7 +32,7 @@ func TestPodmanResourceWriteReportsStatusStreamAndCloseErrors(t *testing.T) {
 		{"success", 200, `{"status":"Pulling"}` + "\n" + `{"status":"Complete"}`, nil, true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := podmanResources{client: &http.Client{Transport: leaseTestTransport(func(req *http.Request) (*http.Response, error) {
+			p := resourceEngine{client: &http.Client{Transport: leaseTestTransport(func(req *http.Request) (*http.Response, error) {
 				if req.Method != http.MethodPost || req.URL.Path != "/images/create" {
 					t.Errorf("unexpected request: %s %s", req.Method, req.URL.Path)
 				}
@@ -58,7 +58,7 @@ func TestPodmanResourceWriteReportsStatusStreamAndCloseErrors(t *testing.T) {
 func TestPodmanResourceReferencesIncludeCreatedContainers(t *testing.T) {
 	image, network := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	const volume = "kept-data"
-	p := podmanResources{client: &http.Client{Transport: leaseTestTransport(func(req *http.Request) (*http.Response, error) {
+	p := resourceEngine{client: &http.Client{Transport: leaseTestTransport(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/containers/json" || req.URL.RawQuery != "all=1" {
 			t.Errorf("list excluded stopped containers or relied on engine filters: %s", req.URL)
 		}
@@ -71,7 +71,7 @@ func TestPodmanResourceReferencesIncludeCreatedContainers(t *testing.T) {
 		{"network", "site-net", network},
 		{"volume", volume, "creation-digest"},
 	} {
-		attached, err := p.resourceAttached(t.Context(), podmanResourceTarget{kind: tc.kind, name: tc.name}, tc.identity)
+		attached, err := p.resourceAttached(t.Context(), engineResourceTarget{kind: tc.kind, name: tc.name}, tc.identity)
 		if err != nil || !attached {
 			t.Errorf("created container's %s reference was lost: %v", tc.kind, err)
 		}

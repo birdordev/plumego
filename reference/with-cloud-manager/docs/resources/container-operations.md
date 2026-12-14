@@ -4,7 +4,7 @@
 
 | 运行时 | 盘点与监控 | 管理员可申请的操作 |
 | --- | --- | --- |
-| Docker，包括 Colima Docker | 按已上报的引擎筛选 Compose 项目、服务、容器、网络和卷。可打开各来源的状态、用量和历史 | 登记的 Compose 版本和独立容器生命周期 |
+| Docker，包括 Colima Docker | 按已上报的引擎筛选 Compose 项目、服务、容器、镜像、网络和卷。可打开各来源的状态、用量和历史 | 登记的 Compose 版本、独立容器生命周期，以及[镜像、网络和卷](../operations/docker-resource-console.md) |
 | Podman | 按已上报的引擎筛选镜像、网络和卷 | 登记的 Compose 版本、独立容器生命周期以及镜像、网络和卷 |
 | Colima containerd | 按连接器查看已登记的 profile 和 namespace，打开对应来源的状态、历史与诊断 | — |
 

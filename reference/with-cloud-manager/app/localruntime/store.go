@@ -75,6 +75,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, PodmanPreflightMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, DockerResourcePreflightMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, RetirementPreflightMigration); err != nil {
 		return err
 	}

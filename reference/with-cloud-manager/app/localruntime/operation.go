@@ -123,6 +123,8 @@ func (p OperationPlan) renewable() bool {
 	switch p.Kind {
 	case "compose":
 		return p.composeCatalogBound()
+	case dockerResourceKind:
+		return p.Action == "pull-image"
 	case "site-gateway":
 		return p.Action == "retire" && p.Manifest != ""
 	case siteCertificateBindingKind:
@@ -146,8 +148,12 @@ func (p OperationPlan) valid() bool {
 	if p.Kind == nativeLNMPReleaseKind {
 		return p.validNativeLNMPRelease()
 	}
+	if p.Kind == dockerResourceKind {
+		_, valid := p.dockerResourceBaseline()
+		return valid && validSHA(p.ArtifactSHA256) && validLabel.MatchString(p.Resource)
+	}
 	if p.Kind == podmanResourceKind {
-		kind, _ := podmanAction(p.Action)
+		kind, _ := engineResourceAction(p.Action)
 		return kind != "" && validLabel.MatchString(p.Resource) && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) &&
 			p.SHA256 == podmanResourceFingerprint(p.ArtifactSHA256, p.BaselineSHA256, p.Action, p.Resource) &&
 			p.Manifest == "" && p.Generation == "" && p.Size == 0 && p.Origin == "" && p.Source == "" && p.Version == ""
@@ -302,7 +308,7 @@ func (p OperationPlan) workspaceWrite() bool {
 
 func (p OperationPlan) requiresOperationManager() bool {
 	return p.composeCatalogBound() || p.projectReleaseBound() || p.Kind == siteCertificateBindingKind || p.Kind == nativeLNMPReleaseKind || p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
-		p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == SiteRecoveryDrillKind ||
+		p.workspaceWrite() || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == dockerResourceKind || p.Kind == SiteRecoveryDrillKind ||
 		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind
 }
 
@@ -333,8 +339,8 @@ func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == SiteRecoveryDrillKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind {
 		return state == "restored"
 	}
-	if p.Kind == podmanResourceKind {
-		kind, creating := podmanAction(p.Action)
+	if p.Kind == podmanResourceKind || p.Kind == dockerResourceKind {
+		kind, creating := engineResourceAction(p.Action)
 		return kind != "" && (creating && state == "present" || !creating && state == "absent")
 	}
 	if p.Kind == firewallChangeKind {

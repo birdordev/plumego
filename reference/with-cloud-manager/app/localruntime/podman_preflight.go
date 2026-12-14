@@ -69,7 +69,7 @@ func validPodmanProfileName(name string) bool {
 }
 
 func (i PodmanPreflightInput) valid() bool {
-	kind, _ := podmanAction(i.Action)
+	kind, _ := engineResourceAction(i.Action)
 	return workspaceJobID.MatchString(i.ID) && validPodmanProfileName(i.Profile) && validSHA(i.Generation) &&
 		kind != "" && validLabel.MatchString(i.Resource)
 }
@@ -79,7 +79,7 @@ func (i PodmanPreflightInput) matches(targets PodmanTargets) bool {
 	if p.Generation != i.Generation {
 		return false
 	}
-	kind, _ := podmanAction(i.Action)
+	kind, _ := engineResourceAction(i.Action)
 	switch kind {
 	case "image":
 		return slices.Contains(p.Images, i.Resource)

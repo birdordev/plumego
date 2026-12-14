@@ -11,7 +11,7 @@ import { operationActionLabel, operationStatuses } from './labels'
 import { OperationReview } from './OperationReview'
 import { SubmitPlan } from './SubmitPlan'
 import { SiteCatalog } from './SiteCatalog'
-import { PodmanPanel } from './podman/PodmanPanel'
+import { EngineResourcesPanel } from './engine-resources/EngineResourcesPanel'
 import { ContainerLifecyclePanel } from './container-lifecycle/ContainerLifecyclePanel'
 import { RetirementPanel } from './retirement/RetirementPanel'
 import { NativeLNMPPanel } from './native-lnmp/NativeLNMPPanel'
@@ -79,7 +79,7 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
     {preflight === 'project-runtime' ? <RuntimeInstallPanel connector={connector} saved={saved} /> : null}
     {preflight === 'compose' ? <ComposeCatalogPanel connector={connector} saved={saved} /> : null}
     {preflight === 'firewall' ? <FirewallPanel connector={connector} saved={saved} /> : null}
-    {preflight === 'podman' ? <PodmanPanel connector={connector} saved={saved} /> : null}
+    {preflight === 'podman' ? <EngineResourcesPanel connector={connector} runtime="podman" saved={saved} /> : null}
     {preflight === 'container-lifecycle' ? <ContainerLifecyclePanel connector={connector} saved={saved} /> : null}
     {preflight === 'native-lnmp' ? <NativeLNMPPanel connector={connector} saved={saved} /> : null}
     {preflight === 'certificate' || preflight === 'certificate-acme' ?
