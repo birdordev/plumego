@@ -12,7 +12,7 @@ import (
 	"with-cloud-manager/internal/identity"
 )
 
-const workspaceSiteKeyCondition = `COALESCE(w.read_scopes->$4::text->>'generation',w.sources->>$4::text)=$5
+const workspaceSiteKeyCondition = `COALESCE(((w.reader_scopes || w.read_scopes)->$4::text)->>'generation',w.sources->>$4::text)=$5
 	AND w.observed_at>statement_timestamp()-interval '90 seconds'
 	AND c.revoked_at IS NULL`
 
@@ -81,7 +81,7 @@ func (s Store) SubmitWorkspaceEdit(ctx context.Context, token string, scope iden
 func currentWorkspaceWriteKey(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) (string, error) {
 	var key string
 	var raw, rawRead []byte
-	err := tx.QueryRowContext(ctx, `SELECT `+workspaceCatalogWriteKey+`,w.write_paths->$4::text,w.read_scopes->$4::text FROM cmp_local_workspace_catalogs w
+	err := tx.QueryRowContext(ctx, `SELECT `+workspaceCatalogWriteKey+`,w.write_paths->$4::text,((w.reader_scopes || w.read_scopes)->$4::text) FROM cmp_local_workspace_catalogs w
 		JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 		WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3) AND `+workspaceSiteKeyCondition+`
 		AND (`+workspaceCatalogWriteKey+`) IS NOT NULL AND `+workspaceActionCondition+` FOR SHARE OF w`,
@@ -100,7 +100,7 @@ func currentWorkspaceWriteKey(ctx context.Context, tx *sql.Tx, scope identity.Sc
 
 func checkWorkspaceEditReady(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, op Operation) error {
 	var raw, rawRead []byte
-	err := tx.QueryRowContext(ctx, `SELECT w.write_paths->$4::text,w.read_scopes->$4::text FROM cmp_local_workspace_edit_payloads p
+	err := tx.QueryRowContext(ctx, `SELECT w.write_paths->$4::text,((w.reader_scopes || w.read_scopes)->$4::text) FROM cmp_local_workspace_edit_payloads p
 		JOIN cmp_local_workspace_catalogs w USING (tenant_id,project_id,connector_id)
 		JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 		WHERE (p.tenant_id,p.project_id,p.connector_id,p.operation_id)=($1,$2,$3,$7)

@@ -123,6 +123,7 @@ func assertWorkspaceReads(t *testing.T, db *sql.DB, server *httptest.Server, tok
 	watch()
 	assertWorkspaceLeaseExpiry(t, db, root, catalog, workspace, send)
 	assertWorkspaceMembershipRevoked(t, db, root, send)
+	assertWorkspaceDelegatedReader(t, server, token, root, send)
 }
 
 func assertWorkspaceDirectoryQuery(t *testing.T, endpoint string, key *ecdh.PrivateKey, input localruntime.WorkspaceReadInput,
@@ -183,6 +184,10 @@ func assertWorkspaceMembershipRevoked(t *testing.T, db *sql.DB, root string, sen
 }
 
 func prepareWorkspaceWatch(t *testing.T, server *httptest.Server, token string) func() {
+	return startWorkspaceWatch(t, server, token, false)
+}
+
+func startWorkspaceWatch(t *testing.T, server *httptest.Server, token string, delegated bool) func() {
 	t.Helper()
 	dir := t.TempDir()
 	root := filepath.Join(dir, "site")
@@ -216,12 +221,17 @@ func prepareWorkspaceWatch(t *testing.T, server *httptest.Server, token string) 
 		t.Fatal(err)
 	}
 	tokenPath, profile, config := filepath.Join(dir, "agent-token"), filepath.Join(dir, "workspace.json"), filepath.Join(dir, "agent.json")
+	mount := map[string]any{"name": "website", "profile": profile}
+	settings := map[string]any{"token_file": tokenPath, "workspaces": []map[string]any{mount}}
+	if delegated {
+		settings["workspace_groups"] = map[string][]string{"site-readers": {"viewer"}}
+		mount["read_members"] = map[string][]string{"groups": {"site-readers"}}
+		mount["read_paths"] = []string{"index.html"}
+	}
 	writes := map[string]string{
 		tokenPath: token,
 		profile:   workspaceJSON(t, delivery.FileWorkspace{Root: root}),
-		config: workspaceJSON(t, map[string]any{"token_file": tokenPath, "workspaces": []map[string]string{
-			{"name": "website", "profile": profile},
-		}}),
+		config:    workspaceJSON(t, settings),
 	}
 	for path, data := range writes {
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
@@ -254,10 +264,17 @@ func awaitWorkspaceRead(t *testing.T, endpoint string, input localruntime.Worksp
 	send func(string, string, string, string, int, any) string,
 ) localruntime.WorkspaceReadState {
 	t.Helper()
+	return awaitWorkspaceReadAs(t, endpoint, input, "admin", send)
+}
+
+func awaitWorkspaceReadAs(t *testing.T, endpoint string, input localruntime.WorkspaceReadInput, actor string,
+	send func(string, string, string, string, int, any) string,
+) localruntime.WorkspaceReadState {
+	t.Helper()
 	var result localruntime.WorkspaceReadState
-	send("POST", endpoint+"/requests", "admin", workspaceJSON(t, input), 201, &result)
+	send("POST", endpoint+"/requests", actor, workspaceJSON(t, input), 201, &result)
 	for until := time.Now().Add(6 * time.Second); time.Now().Before(until); {
-		send("GET", endpoint+"/requests/"+input.ID, "admin", "", 200, &result)
+		send("GET", endpoint+"/requests/"+input.ID, actor, "", 200, &result)
 		if result.Status == "ready" || result.Status == "unavailable" {
 			return result
 		}

@@ -7,7 +7,7 @@ import { WorkspaceDirectory } from './WorkspaceDirectory'
 import { WorkspaceUploadQuota } from './WorkspaceUploadQuota'
 import { WorkspaceOperationHistory } from './history/WorkspaceOperationHistory'
 
-export function WorkspaceFilesPanel({ connector }: { connector: string }) {
+export function WorkspaceFilesPanel({ connector, canManage }: { connector: string; canManage: boolean }) {
   const target = connector + '/file-workspaces'
   const state = useMonitorRead(target, listWorkspaces, 20_000)
   const [selected, select] = useState('')
@@ -17,10 +17,10 @@ export function WorkspaceFilesPanel({ connector }: { connector: string }) {
   const site = workspaces.find((candidate) => candidate.name === selected) ?? workspaces[0]
   return <section>
     <h3>{translate('workspace_files.title')}</h3>
-    <button type="button" aria-expanded={quota} onClick={() => showQuota((open) => !open)}>
+    {canManage ? <button type="button" aria-expanded={quota} onClick={() => showQuota((open) => !open)}>
       {translate('upload_quota.title')}
-    </button>
-    {quota ? <WorkspaceUploadQuota /> : null}
+    </button> : null}
+    {canManage && quota ? <WorkspaceUploadQuota /> : null}
     {!state ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
     {state?.failed ? <p role="alert">{requestErrorMessage(state.error)}</p> : null}
     {state?.data && !site ? <p>{translate('workspace_files.no_workspaces')}</p> : null}
@@ -30,10 +30,10 @@ export function WorkspaceFilesPanel({ connector }: { connector: string }) {
           {workspaces.map(({ name }) => <option key={name} value={name}>{name}</option>)}
         </select>
       </label>
-      <button type="button" aria-expanded={history} onClick={() => showHistory((open) => !open)}>
+      {canManage ? <button type="button" aria-expanded={history} onClick={() => showHistory((open) => !open)}>
         {translate('workspace_history.title')}
-      </button>
-      {history && <WorkspaceOperationHistory key={target + '/' + site.name} connector={connector} workspace={site.name} />}
+      </button> : null}
+      {canManage && history && <WorkspaceOperationHistory key={target + '/' + site.name} connector={connector} workspace={site.name} />}
       <WorkspaceDirectory key={JSON.stringify([target, site.name, site.generation, site.read_paths])} target={target} site={site} />
     </> : null}
   </section>

@@ -17,6 +17,7 @@ type collectorConfig struct {
 	RegistryProfiles          registryProfiles           `json:"registry_profiles,omitempty"`
 	PodmanResources           []string                   `json:"podman_resource_profiles,omitempty"`
 	DockerResources           []string                   `json:"docker_resource_profiles,omitempty"`
+	WorkspaceGroups           map[string][]string        `json:"workspace_groups,omitempty"`
 	Workspaces                []workspaceMount           `json:"workspaces,omitempty"`
 	WebsiteCertificates       []websiteCertificateSource `json:"website_certificates,omitempty"`
 	WebsiteTraffic            []websiteTrafficSource     `json:"website_traffic,omitempty"`
@@ -140,7 +141,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 			return collectorConfig{}, errConfig
 		}
 	}
-	if !cfg.validContainerSources() || !cfg.RegistryProfiles.valid() || !cfg.validComposeCatalog() {
+	if !cfg.validContainerSources() || !cfg.RegistryProfiles.valid() || !cfg.validComposeCatalog() || !cfg.resolveWorkspaceReaders() {
 		return collectorConfig{}, errConfig
 	}
 	return cfg, nil

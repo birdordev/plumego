@@ -75,7 +75,8 @@ func (paths workspaceReadPaths) allowsOperation(p OperationPlan) bool {
 
 type workspaceReadScopeEntry struct {
 	Generation string             `json:"generation"`
-	Paths      workspaceReadPaths `json:"paths"`
+	Paths      workspaceReadPaths `json:"paths,omitzero"`
+	Readers    workspaceReaderIDs `json:"readers,omitzero"`
 }
 
 func decodeWorkspaceReadScope(raw []byte) (workspaceReadScopeEntry, error) {
@@ -86,7 +87,7 @@ func decodeWorkspaceReadScope(raw []byte) (workspaceReadScopeEntry, error) {
 	if err := json.Unmarshal(raw, &entry); err != nil {
 		return workspaceReadScopeEntry{}, err
 	}
-	if !validSHA(entry.Generation) || entry.Paths == nil {
+	if !validSHA(entry.Generation) || entry.Paths == nil && entry.Readers == nil {
 		return workspaceReadScopeEntry{}, ErrInvalid
 	}
 	return entry, nil
@@ -94,16 +95,23 @@ func decodeWorkspaceReadScope(raw []byte) (workspaceReadScopeEntry, error) {
 
 const currentWorkspaceReadScope = `EXISTS (SELECT FROM cmp_local_workspace_catalogs w
 	WHERE (w.tenant_id,w.project_id,w.connector_id)=(r.tenant_id,r.project_id,r.connector_id)
-	AND COALESCE(w.read_scopes->(r.input->>'workspace')->>'generation',w.sources->>(r.input->>'workspace'))=r.input->>'generation'
-	AND r.read_scope IS NOT DISTINCT FROM (w.read_scopes->(r.input->>'workspace')))`
+	AND COALESCE((w.reader_scopes || w.read_scopes)->(r.input->>'workspace')->>'generation',w.sources->>(r.input->>'workspace'))=r.input->>'generation'
+	AND r.read_scope IS NOT DISTINCT FROM ((w.reader_scopes || w.read_scopes)->(r.input->>'workspace')))`
 
-func lockWorkspaceReadScope(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, input WorkspaceReadInput) ([]byte, error) {
+func lockWorkspaceReadScope(ctx context.Context, tx *sql.Tx, actor identity.Scope, member identity.Membership, connector string, input WorkspaceReadInput) ([]byte, error) {
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT w.read_scopes->$4::text FROM cmp_local_workspace_catalogs w
-		JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
-		WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3) AND `+workspaceSiteKeyCondition+`
-		FOR SHARE OF w`, scope.Tenant, scope.Project, connector, input.Workspace, input.Generation).Scan(&raw)
+	var generation string
+	admin := member.Role == "admin"
+	err := tx.QueryRowContext(ctx, `SELECT (w.reader_scopes || w.read_scopes)->$4::text,
+		COALESCE((w.reader_scopes || w.read_scopes)->$4::text->>'generation',w.sources->>$4::text,'')
+		FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
+		WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3)
+		AND w.observed_at>statement_timestamp()-interval '90 seconds' AND c.revoked_at IS NULL
+		FOR SHARE OF w`, actor.Tenant, actor.Project, connector, input.Workspace).Scan(&raw, &generation)
 	if errors.Is(err, sql.ErrNoRows) {
+		if !admin {
+			return nil, identity.ErrForbidden
+		}
 		return nil, ErrConflict
 	}
 	if err != nil {
@@ -113,7 +121,10 @@ func lockWorkspaceReadScope(ctx context.Context, tx *sql.Tx, scope identity.Scop
 	if err != nil {
 		return nil, err
 	}
-	if !entry.Paths.allowsRequest(input) {
+	if !entry.Readers.allows(actor.Principal, admin) {
+		return nil, identity.ErrForbidden
+	}
+	if generation != input.Generation || !entry.Paths.allowsRequest(input) {
 		return nil, ErrConflict
 	}
 	return raw, nil

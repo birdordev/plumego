@@ -21,6 +21,7 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 	config := make(map[string]string, len(sources.Items))
 	legacySources := make(map[string]string, len(sources.Items))
 	readScopes := make(map[string]workspaceReadScopeEntry, len(sources.Items))
+	readerScopes := make(map[string]workspaceReadScopeEntry, len(sources.Items))
 	keys := make(map[string]string, len(sources.Items))
 	policyKeys := make(map[string]string, len(sources.Items))
 	recycle := make(map[string]bool, len(sources.Items))
@@ -35,7 +36,9 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 			return result, ErrInvalid
 		}
 		config[source.Name] = source.Generation
-		if source.ReadPaths == nil {
+		if source.Readers != nil {
+			readerScopes[source.Name] = workspaceReadScopeEntry{Generation: source.Generation, Paths: source.ReadPaths, Readers: source.Readers}
+		} else if source.ReadPaths == nil {
 			legacySources[source.Name] = source.Generation
 		} else {
 			readScopes[source.Name] = workspaceReadScopeEntry{Generation: source.Generation, Paths: source.ReadPaths}
@@ -101,6 +104,10 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 	if err != nil {
 		return result, err
 	}
+	readerScopeBytes, err := json.Marshal(readerScopes)
+	if err != nil {
+		return result, err
+	}
 	keyBytes, err := json.Marshal(keys)
 	if err != nil {
 		return result, err
@@ -141,24 +148,24 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 		args := []any{scope.Tenant, scope.Project, connector, raw}
 		if _, err := tx.ExecContext(ctx, `WITH refreshed AS (INSERT INTO cmp_local_workspace_catalogs AS w
 			(tenant_id,project_id,connector_id,sources,write_keys,recycle_sources,upload_sources,copy_sources,move_sources,
-			 archive_sources,write_actions,policy_write_keys,write_paths,read_scopes,observed_at)
+			 archive_sources,write_actions,policy_write_keys,write_paths,read_scopes,reader_scopes,observed_at)
 			VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,$11::jsonb,
-				$12::jsonb,$13::jsonb,$14::jsonb,statement_timestamp())
+				$12::jsonb,$13::jsonb,$14::jsonb,$15::jsonb,statement_timestamp())
 			ON CONFLICT (tenant_id,project_id,connector_id) DO UPDATE SET sources=EXCLUDED.sources,write_keys=EXCLUDED.write_keys,
 			recycle_sources=EXCLUDED.recycle_sources,upload_sources=EXCLUDED.upload_sources,copy_sources=EXCLUDED.copy_sources,
 			move_sources=EXCLUDED.move_sources,archive_sources=EXCLUDED.archive_sources,
 			write_actions=EXCLUDED.write_actions,policy_write_keys=EXCLUDED.policy_write_keys,
-			write_paths=EXCLUDED.write_paths,read_scopes=EXCLUDED.read_scopes,observed_at=EXCLUDED.observed_at
+			write_paths=EXCLUDED.write_paths,read_scopes=EXCLUDED.read_scopes,reader_scopes=EXCLUDED.reader_scopes,observed_at=EXCLUDED.observed_at
 			WHERE w.sources<>EXCLUDED.sources OR w.write_keys<>EXCLUDED.write_keys OR w.recycle_sources<>EXCLUDED.recycle_sources
 			OR w.upload_sources<>EXCLUDED.upload_sources OR w.copy_sources<>EXCLUDED.copy_sources OR w.move_sources<>EXCLUDED.move_sources
 			OR w.archive_sources<>EXCLUDED.archive_sources OR w.write_actions<>EXCLUDED.write_actions OR w.policy_write_keys<>EXCLUDED.policy_write_keys
 			OR w.write_paths<>EXCLUDED.write_paths OR w.read_scopes<>EXCLUDED.read_scopes
-			OR w.observed_at<statement_timestamp()-interval '30 seconds' RETURNING 1)
+			OR w.reader_scopes<>EXCLUDED.reader_scopes OR w.observed_at<statement_timestamp()-interval '30 seconds' RETURNING 1)
 			DELETE FROM cmp_local_workspace_reads r WHERE `+workspaceReadScope+`
 			AND EXISTS (SELECT FROM refreshed)
-			AND r.read_scope IS DISTINCT FROM ($14::jsonb->(r.input->>'workspace'))`,
+			AND r.read_scope IS DISTINCT FROM (($14::jsonb || $15::jsonb)->(r.input->>'workspace'))`,
 			scope.Tenant, scope.Project, connector, legacyBytes, keyBytes, recycleBytes, uploadBytes,
-			copyBytes, moveBytes, archiveBytes, actionBytes, policyKeyBytes, pathBytes, readScopeBytes); err != nil {
+			copyBytes, moveBytes, archiveBytes, actionBytes, policyKeyBytes, pathBytes, readScopeBytes, readerScopeBytes); err != nil {
 			return err
 		}
 		lease := rand.Text()
@@ -171,9 +178,9 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 				AND r.expires_at>statement_timestamp()+interval '15 seconds'
 				AND (r.status='pending' OR r.status='claimed' AND r.lease_until<=statement_timestamp())
 				AND $4::jsonb->>(r.input->>'workspace')=r.input->>'generation'
-				AND r.read_scope IS NOT DISTINCT FROM ($6::jsonb->(r.input->>'workspace'))
+				AND r.read_scope IS NOT DISTINCT FROM (($6::jsonb || $7::jsonb)->(r.input->>'workspace'))
 				AND `+workspaceRequesterActive+` ORDER BY r.expires_at,r.id LIMIT 1)
-			RETURNING r.input`, append(args, hash[:], readScopeBytes)...).Scan(&job)
+			RETURNING r.input`, append(args, hash[:], readScopeBytes, readerScopeBytes)...).Scan(&job)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

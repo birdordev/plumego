@@ -18,24 +18,30 @@ const workspaceReadScope = `(r.tenant_id,r.project_id,r.connector_id)=($1,$2,$3)
 const workspaceRequesterActive = `EXISTS (
 	SELECT FROM cmp_memberships m JOIN cmp_principals p USING (tenant_id,principal_id)
 	WHERE (m.tenant_id,m.project_id,m.principal_id,m.revision)=(r.tenant_id,r.project_id,r.requester,r.requester_revision)
-	  AND m.active AND p.active AND m.role='admin')`
+	  AND m.active AND p.active AND m.role IN ('admin','operator','approver','viewer')
+	  AND COALESCE((r.read_scope->'readers') ? r.requester,m.role='admin'))`
 
 func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identity.Scope, connector string) (workspaceSources, error) {
 	result := workspaceSources{Items: []WorkspaceSource{}}
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, actor identity.Scope) error {
-		if _, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Manage); err != nil {
+		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.View)
+		if err != nil {
 			return err
 		}
+		admin := member.Role == "admin"
 		if _, err := readConnector(ctx, tx, scope, connector); err != nil {
 			return err
 		}
 		var raw, rawKeys, rawRecycle, rawUpload, rawCopy, rawMove, rawArchive, rawActions, rawPaths, rawScopes []byte
-		err := tx.QueryRowContext(ctx, `SELECT w.sources,w.write_keys || w.policy_write_keys,w.recycle_sources,w.upload_sources,w.copy_sources,
-			w.move_sources,w.archive_sources,w.write_actions,w.write_paths,w.read_scopes FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
+		err = tx.QueryRowContext(ctx, `SELECT w.sources,w.write_keys || w.policy_write_keys,w.recycle_sources,w.upload_sources,w.copy_sources,
+			w.move_sources,w.archive_sources,w.write_actions,w.write_paths,w.reader_scopes || w.read_scopes FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
 			USING (tenant_id,project_id,connector_id) WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3)
 			AND w.observed_at>statement_timestamp()-interval '90 seconds' AND c.revoked_at IS NULL`,
 			scope.Tenant, scope.Project, connector).Scan(&raw, &rawKeys, &rawRecycle, &rawUpload, &rawCopy, &rawMove, &rawArchive, &rawActions, &rawPaths, &rawScopes)
 		if errors.Is(err, sql.ErrNoRows) {
+			if !admin {
+				return identity.ErrForbidden
+			}
 			return nil
 		}
 		if err != nil {
@@ -82,14 +88,24 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 			return err
 		}
 		for name, entry := range readScopes {
-			if !validSHA(entry.Generation) || entry.Paths == nil {
+			if !validSHA(entry.Generation) || entry.Paths == nil && entry.Readers == nil {
 				return ErrInvalid
 			}
 			sources[name] = entry.Generation
 		}
 		for name, generation := range sources {
-			item := WorkspaceSource{Name: name, Generation: generation, ReadPaths: readScopes[name].Paths, WritePublicKey: keys[name],
-				Recycle: recycle[name], Upload: upload[name], Copy: copies[name], Move: moves[name], Archive: archives[name]}
+			entry := readScopes[name]
+			if !entry.Readers.allows(actor.Principal, admin) {
+				continue
+			}
+			item := WorkspaceSource{Name: name, Generation: generation, ReadPaths: entry.Paths}
+			if !admin {
+				result.Items = append(result.Items, item)
+				continue
+			}
+			item.WritePublicKey = keys[name]
+			item.Recycle, item.Upload, item.Copy, item.Move, item.Archive =
+				recycle[name], upload[name], copies[name], moves[name], archives[name]
 			if policy, explicit := actions[name]; explicit {
 				item.WriteActions = &policy
 			}
@@ -102,6 +118,9 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 				item.WriteActions, item.WritePaths = &granted, paths
 			}
 			result.Items = append(result.Items, item)
+		}
+		if !admin && len(result.Items) == 0 {
+			return identity.ErrForbidden
 		}
 		slices.SortFunc(result.Items, func(a, b WorkspaceSource) int { return strings.Compare(a.Name, b.Name) })
 		return nil
@@ -119,15 +138,15 @@ func (s Store) RequestWorkspaceRead(ctx context.Context, token string, scope ide
 		return result, err
 	}
 	err = dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		actor, err := identity.LockProjectAdmin(ctx, tx, token, scope)
+		actor, err := identity.LockProjectPermission(ctx, tx, token, scope, identity.View)
 		if err != nil {
 			return err
 		}
-		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Manage)
+		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.View)
 		if err != nil {
 			return err
 		}
-		readScope, err := lockWorkspaceReadScope(ctx, tx, scope, connector, input)
+		readScope, err := lockWorkspaceReadScope(ctx, tx, actor, member, connector, input)
 		if err != nil {
 			return err
 		}
@@ -171,16 +190,19 @@ func (s Store) WorkspaceRead(ctx context.Context, token string, scope identity.S
 		return result, ErrInvalid
 	}
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, actor identity.Scope) error {
-		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Manage)
+		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.View)
 		if err != nil {
 			return err
 		}
 		row := tx.QueryRowContext(ctx, `SELECT `+workspaceReadColumns+`
 			FROM cmp_local_workspace_reads r JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 			WHERE `+workspaceReadScope+` AND (r.id,r.requester,r.requester_revision)=($4,$5,$6)
-			AND r.expires_at>statement_timestamp() AND c.revoked_at IS NULL AND `+currentWorkspaceReadScope,
+			AND r.expires_at>statement_timestamp() AND c.revoked_at IS NULL AND `+currentWorkspaceReadScope+` AND `+workspaceRequesterActive,
 			scope.Tenant, scope.Project, connector, id, actor.Principal, member.Revision)
 		result, err = scanWorkspaceRead(row)
+		if errors.Is(err, ErrMissing) && member.Role != "admin" {
+			return identity.ErrForbidden
+		}
 		return err
 	})
 	return result, err
@@ -191,17 +213,24 @@ func (s Store) releaseWorkspaceRead(ctx context.Context, token string, scope ide
 		return ErrInvalid
 	}
 	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		actor, err := identity.LockProjectAdmin(ctx, tx, token, scope)
+		actor, err := identity.LockProjectPermission(ctx, tx, token, scope, identity.View)
 		if err != nil {
 			return err
 		}
-		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Manage)
+		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.View)
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM cmp_local_workspace_reads r WHERE `+workspaceReadScope+`
+		deleted, err := tx.ExecContext(ctx, `DELETE FROM cmp_local_workspace_reads r WHERE `+workspaceReadScope+`
 			AND (r.id,r.requester,r.requester_revision)=($4,$5,$6) AND r.input->>'action' IN ('range','digest')`,
 			scope.Tenant, scope.Project, connector, id, actor.Principal, member.Revision)
+		if err != nil || member.Role == "admin" {
+			return err
+		}
+		count, err := deleted.RowsAffected()
+		if err == nil && count == 0 {
+			return identity.ErrForbidden
+		}
 		return err
 	})
 }

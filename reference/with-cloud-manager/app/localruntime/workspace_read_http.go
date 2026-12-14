@@ -93,7 +93,7 @@ func workspaceReadHints(hints map[string]openapi.Op, operation func(string, stri
 		method, path, name, status, description string
 		agent                                   bool
 	}{
-		{"GET", workspaceRoot, "listLocalWorkspaces", "200", "List recently advertised file workspaces for a project administrator", false},
+		{"GET", workspaceRoot, "listLocalWorkspaces", "200", "List recently advertised file workspaces readable by the project member", false},
 		{"POST", workspaceRequests, "requestLocalWorkspaceRead", "201", "Admit a bounded workspace read with an ephemeral P-256 public key", false},
 		{"GET", workspaceRequests + "/:read", "getLocalWorkspaceRead", "200", "Read the request owner's workspace task state and sealed result", false},
 		{"DELETE", workspaceRequests + "/:read", "releaseLocalWorkspaceRange", "200", "Release an owned range or digest read and its temporary ciphertext", false},

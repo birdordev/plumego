@@ -71,7 +71,7 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     <FleetPanel fleet={{ ...fleet, fleet: fleet.fleet }} connected={result.data.status === 'online'}
       members={resources.filter((item) => item.kind === 'k3s-fleet-node' && item.parent === fleet.id)} />
   </section>
-  const canReadFiles = session?.project.role === 'admin'
+  const canReadFiles = session !== undefined && session !== null
   const monitor = project && resources.some((resource) => resource.kind === 'kubernetes-cluster') ?
     workspaceHref(project, 'pod-monitor', new URLSearchParams({ connector: id }).toString()) : undefined
   const docker = project ? workspaceHref(project, 'container-monitor', new URLSearchParams({ connector: id }).toString()) : undefined
@@ -92,7 +92,7 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     {history && host ? <HostHistoryPanel connector={target} resource={host} /> : null}
     {certificatePanel}
     {trafficPanel}
-    {files && canReadFiles ? <WorkspaceFilesPanel connector={target} /> : null}
+    {files && canReadFiles ? <WorkspaceFilesPanel connector={target} canManage={session?.project.role === 'admin'} /> : null}
     {diagnosticsPanel}
     {deliveryPanel}
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>

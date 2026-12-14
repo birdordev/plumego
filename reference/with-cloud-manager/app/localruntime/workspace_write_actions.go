@@ -131,7 +131,7 @@ func checkWorkspaceBatchReady(ctx context.Context, tx *sql.Tx, scope identity.Sc
 
 func readWorkspaceOperationPaths(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, p OperationPlan) (workspaceOperationPaths, error) {
 	var raw, rawRead []byte
-	err := tx.QueryRowContext(ctx, `SELECT w.write_paths->$4::text,w.read_scopes->$4::text FROM cmp_local_workspace_catalogs w
+	err := tx.QueryRowContext(ctx, `SELECT w.write_paths->$4::text,(w.reader_scopes || w.read_scopes)->$4::text FROM cmp_local_workspace_catalogs w
 		JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 		WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3) AND `+workspaceSiteKeyCondition+`
 		AND `+workspaceActionCondition+` FOR SHARE OF w`,
