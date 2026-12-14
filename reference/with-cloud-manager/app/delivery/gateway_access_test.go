@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -43,7 +45,7 @@ func TestGatewayRetirementAcceptsOnlyOriginFreeAccessGuard(t *testing.T) {
 	site := gatewaySite{bundle: ComposeBundle{Target: ComposeTarget{Port: 18080}}}
 	gateway := Gateway{profile: GatewayProfile{Name: "sites"}, retiring: site.bundle}
 	handlers, err := gatewaySiteHandlers(site, nil, &GatewayAccessPolicy{
-		DenyPathPrefixes: []string{"/admin"}, AllowCIDRs: []string{"127.0.0.1/32"},
+		DenyPathPrefixes: []string{"/admin"}, AllowCIDRs: []string{"127.0.0.1/32"}, LogBlocks: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +69,7 @@ func TestGatewayRetirementAcceptsOnlyOriginFreeAccessGuard(t *testing.T) {
 	}
 }
 
-func assertLiveGatewayAccessPolicy(t *testing.T, ctx context.Context, original *Gateway, profilePath string) {
+func assertLiveGatewayAccessPolicy(t *testing.T, ctx context.Context, original *Gateway, profilePath, logFile string) {
 	t.Helper()
 	var profile GatewayProfile
 	if err := DecodeFile(profilePath, &profile); err != nil {
@@ -82,7 +84,7 @@ func assertLiveGatewayAccessPolicy(t *testing.T, ctx context.Context, original *
 	profile.Version = "access-v2"
 	profile.AccessPolicy = &GatewayAccessPolicy{DenyPathPrefixes: []string{"/maintenance"}}
 	profile.Sites[0].AccessPolicy = &GatewayAccessPolicy{AllowCIDRs: []string{"127.0.0.1/32"},
-		DenyPathPrefixes: []string{"/private"}}
+		DenyPathPrefixes: []string{"/private"}, LogBlocks: true}
 
 	apply := func(p GatewayProfile) {
 		t.Helper()
@@ -128,6 +130,8 @@ func assertLiveGatewayAccessPolicy(t *testing.T, ctx context.Context, original *
 	status(domain, "127.0.0.1", "/private", 403)
 	status(domain, "127.0.0.1", "/private/report", 403)
 	status(domain, "127.0.0.1", "/private-other", 204)
+	status(domain, "127.0.0.1", "/origin-denied", 403)
+	assertCaddyBlockedLog(t, ctx, logFile)
 	status(sibling.Domain, "127.0.0.1", "/private", 204)
 	status(domain, "127.0.0.1", "/maintenance", 403)
 	status(sibling.Domain, "127.0.0.1", "/maintenance", 403)
@@ -143,4 +147,44 @@ func assertLiveGatewayAccessPolicy(t *testing.T, ctx context.Context, original *
 	apply(originalProfile)
 	status(domain, "127.0.0.1", "/private", 204)
 	status(domain, "::1", "/public", 204)
+}
+
+func assertCaddyBlockedLog(t *testing.T, ctx context.Context, file string) {
+	t.Helper()
+	for {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var marked, origin bool
+		for _, line := range strings.Split(string(data), "\n") {
+			var record struct {
+				Status  int    `json:"status"`
+				Marker  string `json:"plumego_access_decision"`
+				Request struct {
+					URI string `json:"uri"`
+				} `json:"request"`
+			}
+			if json.Unmarshal([]byte(line), &record) != nil || record.Status != 403 {
+				continue
+			}
+			switch record.Request.URI {
+			case "/private":
+				marked = record.Marker == GatewayBlockLogValue
+			case "/origin-denied":
+				if record.Marker != "" {
+					t.Fatal("origin 403 was attributed to the gateway policy")
+				}
+				origin = true
+			}
+		}
+		if marked && origin {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("incomplete Caddy evidence: marked=%t origin=%t", marked, origin)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }

@@ -40,10 +40,11 @@ type WebsiteTrafficPoint struct {
 }
 
 type WebsiteTrafficRoute struct {
-	Name         string `json:"name"`
-	Requests     int64  `json:"requests"`
-	ClientErrors int64  `json:"client_errors"`
-	ServerErrors int64  `json:"server_errors"`
+	Name          string `json:"name"`
+	Requests      int64  `json:"requests"`
+	ClientErrors  int64  `json:"client_errors"`
+	GatewayBlocks int64  `json:"gateway_blocks,omitempty"`
+	ServerErrors  int64  `json:"server_errors"`
 }
 
 type WebsiteTrafficHistory struct {
@@ -134,7 +135,7 @@ func readWebsiteTrafficPoints(ctx context.Context, tx *sql.Tx, query string, arg
 		var item WebsiteTrafficPoint
 		var raw []byte
 		if err := rows.Scan(&item.At, &item.Requests, &item.BytesIn, &item.BytesOut, &item.PageViews,
-			&item.Redirects, &item.ClientErrors, &item.ServerErrors, &item.SlowRequests, &raw); err != nil {
+			&item.Redirects, &item.ClientErrors, &item.ServerErrors, &item.SlowRequests, &item.GatewayBlocks, &raw); err != nil {
 			return err
 		}
 		var latency [len(latencyLimits) + 1]int64
@@ -152,7 +153,7 @@ func readWebsiteTrafficPoints(ctx context.Context, tx *sql.Tx, query string, arg
 	return rows.Err()
 }
 
-const websiteTrafficMinuteRoutes = `SELECT route,SUM(requests)::bigint,SUM(client_errors)::bigint,SUM(server_errors)::bigint
+const websiteTrafficMinuteRoutes = `SELECT route,SUM(requests)::bigint,SUM(client_errors)::bigint,SUM(server_errors)::bigint,SUM(gateway_blocks)::bigint
 		FROM cmp_local_website_traffic_minutes` + websiteTrafficScope + `
 		AND minute>=transaction_timestamp()-$5::bigint * INTERVAL '1 second'
 		GROUP BY route ORDER BY SUM(requests) DESC, route LIMIT 20`
@@ -165,7 +166,7 @@ func readWebsiteTrafficRoutes(ctx context.Context, tx *sql.Tx, query string, arg
 	defer func() { retErr = errors.Join(retErr, rows.Close()) }()
 	for rows.Next() {
 		var route WebsiteTrafficRoute
-		if err := rows.Scan(&route.Name, &route.Requests, &route.ClientErrors, &route.ServerErrors); err != nil {
+		if err := rows.Scan(&route.Name, &route.Requests, &route.ClientErrors, &route.ServerErrors, &route.GatewayBlocks); err != nil {
 			return err
 		}
 		result.Routes = append(result.Routes, route)
@@ -180,6 +181,7 @@ func (sum *WebsiteTrafficCounts) add(value WebsiteTrafficCounts) {
 	sum.PageViews += value.PageViews
 	sum.Redirects += value.Redirects
 	sum.ClientErrors += value.ClientErrors
+	sum.GatewayBlocks += value.GatewayBlocks
 	sum.ServerErrors += value.ServerErrors
 	sum.SlowRequests += value.SlowRequests
 }

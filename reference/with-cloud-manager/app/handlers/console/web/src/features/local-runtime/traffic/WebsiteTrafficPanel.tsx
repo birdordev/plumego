@@ -33,6 +33,7 @@ const measures = [
   { id: 'requests', label: translate('traffic.requests'), format: number.format },
   { id: 'bytes_in', label: translate('traffic.received'), format: trafficBytes },
   { id: 'bytes_out', label: translate('traffic.sent'), format: trafficBytes },
+  { id: 'gateway_blocks', label: translate('traffic.gateway_blocks'), format: number.format },
   { id: 'server_errors', label: translate('traffic.server_errors'), format: number.format },
 ] as const
 
@@ -92,10 +93,10 @@ function WebsiteTrafficHistory({ endpoint }: { endpoint: string }) {
       </> : <p>{translate('pod.empty_trend')}</p>}
       {history.routes.length ? <>
         <h4>{translate('traffic.routes')}</h4>
-        <ConsoleTable columns={[translate('traffic.route'), translate('traffic.requests'), translate('traffic.client_errors'), translate('traffic.server_errors')]}
+        <ConsoleTable columns={[translate('traffic.route'), translate('traffic.requests'), translate('traffic.client_errors'), translate('traffic.server_errors'), translate('traffic.gateway_blocks')]}
           rows={history.routes.map((route) => ({
             key: route.name, cells: [route.name === 'other' ? translate('traffic.other') : route.name, number.format(route.requests),
-              number.format(route.client_errors), number.format(route.server_errors)],
+              number.format(route.client_errors), number.format(route.server_errors), number.format(route.gateway_blocks)],
           }))} />
       </> : null}
     </> : null}
@@ -117,6 +118,7 @@ function TrafficSummary({ data: { total, latency } }: { data: History }) {
     [translate('traffic.sent'), trafficBytes(total.bytes_out)],
     [translate('traffic.redirects'), number.format(total.redirects)],
     [translate('traffic.client_errors'), number.format(total.client_errors)],
+    [translate('traffic.gateway_blocks'), number.format(total.gateway_blocks)],
     [translate('traffic.server_errors'), number.format(total.server_errors)],
     [translate('traffic.slow'), number.format(total.slow_requests)],
     [translate('traffic.p50'), duration(latency.p50_ms, latency.p50_overflow)],

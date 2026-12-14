@@ -14,6 +14,7 @@ type GatewayAccessPolicy struct {
 	AllowCIDRs       []string `json:"allow_cidrs,omitempty"`
 	DenyCIDRs        []string `json:"deny_cidrs,omitempty"`
 	DenyPathPrefixes []string `json:"deny_path_prefixes,omitempty"`
+	LogBlocks        bool     `json:"log_blocks,omitempty"`
 }
 
 var gatewayPolicyPath = regexp.MustCompile(`^(/[a-zA-Z0-9_.~-]+)+$`)
@@ -88,10 +89,19 @@ func (p GatewayAccessPolicy) permitsHealthProbe(path string) bool {
 	})
 }
 
-const gatewayBlockedResponse = `[{"handler":"static_response","status_code":"403"}]`
+const GatewayBlockLogField = "plumego_access_decision"
+const GatewayBlockLogValue = "blocked"
 
-func gatewayBlockRoute(match map[string]any) map[string]any {
-	return map[string]any{"match": []map[string]any{match}, "handle": json.RawMessage(gatewayBlockedResponse)}
+const gatewayBlockedResponse = `[{"handler":"static_response","status_code":"403"}]`
+const gatewayLoggedBlockedResponse = `[{"early":true,"handler":"log_append","key":"` + GatewayBlockLogField +
+	`","value":"` + GatewayBlockLogValue + `"},{"handler":"static_response","status_code":"403"}]`
+
+func (p GatewayAccessPolicy) blockRoute(match map[string]any) map[string]any {
+	body := gatewayBlockedResponse
+	if p.LogBlocks {
+		body = gatewayLoggedBlockedResponse
+	}
+	return map[string]any{"match": []map[string]any{match}, "handle": json.RawMessage(body)}
 }
 
 func (p GatewayAccessPolicy) blockRoutes() []map[string]any {
@@ -102,7 +112,7 @@ func (p GatewayAccessPolicy) blockRoutes() []map[string]any {
 		return map[string]any{"remote_ip": map[string][]string{"ranges": slices.Compact(ranges)}}
 	}
 	if len(p.DenyCIDRs) != 0 {
-		routes = append(routes, gatewayBlockRoute(ipMatch(p.DenyCIDRs)))
+		routes = append(routes, p.blockRoute(ipMatch(p.DenyCIDRs)))
 	}
 	if len(p.DenyPathPrefixes) != 0 {
 		paths := make([]string, 0, len(p.DenyPathPrefixes)*2)
@@ -111,10 +121,10 @@ func (p GatewayAccessPolicy) blockRoutes() []map[string]any {
 			paths = append(paths, prefix, prefix+"/*")
 		}
 		slices.Sort(paths)
-		routes = append(routes, gatewayBlockRoute(map[string]any{"path": slices.Compact(paths)}))
+		routes = append(routes, p.blockRoute(map[string]any{"path": slices.Compact(paths)}))
 	}
 	if len(p.AllowCIDRs) != 0 {
-		routes = append(routes, gatewayBlockRoute(map[string]any{"not": []map[string]any{ipMatch(p.AllowCIDRs)}}))
+		routes = append(routes, p.blockRoute(map[string]any{"not": []map[string]any{ipMatch(p.AllowCIDRs)}}))
 	}
 	return routes
 }
@@ -135,7 +145,8 @@ func gatewayGuardHasNoOrigin(handle map[string]any) bool {
 		return false
 	}
 	for _, route := range routes {
-		if len(route.Match) != 1 || len(route.Match[0]) != 1 || string(route.Handle) != gatewayBlockedResponse {
+		if len(route.Match) != 1 || len(route.Match[0]) != 1 ||
+			(string(route.Handle) != gatewayBlockedResponse && string(route.Handle) != gatewayLoggedBlockedResponse) {
 			return false
 		}
 		match := route.Match[0]

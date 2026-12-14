@@ -29,14 +29,15 @@ type WebsiteTrafficCheckpoint struct {
 }
 
 type WebsiteTrafficCounts struct {
-	Requests     int64 `json:"requests"`
-	BytesIn      int64 `json:"bytes_in"`
-	BytesOut     int64 `json:"bytes_out"`
-	PageViews    int64 `json:"page_views"`
-	Redirects    int64 `json:"redirects"`
-	ClientErrors int64 `json:"client_errors"`
-	ServerErrors int64 `json:"server_errors"`
-	SlowRequests int64 `json:"slow_requests"`
+	Requests      int64 `json:"requests"`
+	BytesIn       int64 `json:"bytes_in"`
+	BytesOut      int64 `json:"bytes_out"`
+	PageViews     int64 `json:"page_views"`
+	Redirects     int64 `json:"redirects"`
+	ClientErrors  int64 `json:"client_errors"`
+	GatewayBlocks int64 `json:"gateway_blocks,omitempty"`
+	ServerErrors  int64 `json:"server_errors"`
+	SlowRequests  int64 `json:"slow_requests"`
 }
 
 type WebsiteTrafficBucket struct {
@@ -82,7 +83,7 @@ func (b WebsiteTrafficBatch) valid(now time.Time) bool {
 		dim := key{item.At.Unix(), item.Route}
 		if seen[dim] || !validLabel.MatchString(item.Route) || !item.At.Equal(item.At.Truncate(time.Minute)) ||
 			item.At.Before(now.Add(-trafficRetention-5*time.Minute)) || item.At.After(now.Add(2*time.Minute)) ||
-			!item.validCounts() {
+			!item.validCounts() || (b.Format != "caddy" && item.GatewayBlocks != 0) {
 			return false
 		}
 		seen[dim] = true
@@ -101,7 +102,7 @@ func (b WebsiteTrafficBucket) validCounts() bool {
 			return false
 		}
 	}
-	if b.Redirects+b.ClientErrors+b.ServerErrors+b.PageViews > b.Requests {
+	if b.GatewayBlocks < 0 || b.GatewayBlocks > b.ClientErrors || b.Redirects+b.ClientErrors+b.ServerErrors+b.PageViews > b.Requests {
 		return false
 	}
 	var requests int64

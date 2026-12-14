@@ -1,4 +1,5 @@
 {
+  "traffic.gateway_blocks": "閘道攔截",
   "traffic.access_log_volume": "存取記錄卷（選填）",
   "traffic.title": "網站流量統計",
   "traffic.empty_sites": "尚未收到網站流量來源的資料。",

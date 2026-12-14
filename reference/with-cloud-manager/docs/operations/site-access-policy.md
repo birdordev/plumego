@@ -6,7 +6,8 @@
 {
   "allow_cidrs": ["127.0.0.1/32", "192.0.2.0/24"],
   "deny_cidrs": ["192.0.2.128/25"],
-  "deny_path_prefixes": ["/private", "/maintenance"]
+  "deny_path_prefixes": ["/private", "/maintenance"],
+  "log_blocks": true
 }
 ```
 
@@ -18,4 +19,8 @@
 
 启用、修改和解除策略均提交新网关版本，用 `site-delivery gateway-plan` 生成审批请求。连接器核对候选规则生成的路由摘要以及当前网关版本，写入后读回并验证 HTTPS 健康。回退时用上一版本的完整站点配置生成基于当前网关状态的新计划，再走正常审批。已有站点退役流程可识别平台生成的规则，同时核对批准的源站。 [网关审批与退役](application-delivery.md)
 
-当前规则覆盖来源网段和路径前缀。请求内容检测、封禁报表和浏览器规则编辑由后续阶段补齐。
+## 拦截统计
+
+启用 `log_blocks` 后，该层策略命中的拒绝请求会在 Caddy JSON 访问日志追加固定标记。部署须启用 Caddy 访问日志，使用支持 `log_append` 的构建，并将对应站点日志加入连接器的 Caddy 网站流量源。该选项只在实际返回拒绝响应时记录，网关不会把标记写到 HTTP 响应头。源站返回的普通 403 继续计入客户端错误。 [Caddy 访问日志字段](https://caddyserver.com/docs/caddyfile/directives/log_append)
+
+应用迁移 `0446_local_website_gateway_blocks` 并升级 API、连接器和控制台。站点流量页展示「网关拦截」汇总、趋势及路由计数，沿用现有分钟明细和 UTC 日汇总的保留周期。升级前没有标记的日志和历史计数保持原样。中心只接收聚合计数和既有路由别名。

@@ -28,7 +28,11 @@ func TestLiveCaddyGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = os.RemoveAll(root) }()
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/origin-denied" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer upstream.Close()
@@ -63,13 +67,16 @@ func TestLiveCaddyGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	var native struct {
-		Admin json.RawMessage            `json:"admin"`
-		Apps  map[string]json.RawMessage `json:"apps"`
+		Admin   json.RawMessage            `json:"admin"`
+		Apps    map[string]json.RawMessage `json:"apps"`
+		Logging json.RawMessage            `json:"logging"`
 	}
 	if err := json.Unmarshal(data, &native); err != nil {
 		t.Fatal(err)
 	}
-	native.Apps["http"] = fmt.Appendf(nil, `{"servers":{"sites":{"listen":[":%d"],"routes":[],"automatic_https":{"disable":true},"tls_connection_policies":[{}]}}}`, port)
+	logFile := filepath.Join(root, "caddy-access.log")
+	native.Logging = fmt.Appendf(nil, `{"logs":{"default":{"writer":{"output":"file","filename":%q},"encoder":{"format":"json"}}}}`, logFile)
+	native.Apps["http"] = fmt.Appendf(nil, `{"servers":{"sites":{"listen":[":%d"],"routes":[],"logs":{},"automatic_https":{"disable":true},"tls_connection_policies":[{}]}}}`, port)
 	native.Apps["tls"] = fmt.Appendf(nil, `{"certificates":{"load_files":[{"certificate":%q,"key":%q}]}}`, certPath, keyPath)
 	data, err = json.Marshal(native)
 	if err != nil {
@@ -111,7 +118,7 @@ func TestLiveCaddyGateway(t *testing.T) {
 	if ready, dispatched, err := gateway.Execute(ctx, plan, false, nil); !ready || dispatched || err != nil {
 		t.Fatal("native read-only reconciliation failed")
 	}
-	assertLiveGatewayAccessPolicy(t, ctx, gateway, profilePath)
+	assertLiveGatewayAccessPolicy(t, ctx, gateway, profilePath, logFile)
 	assertLiveGatewayLifecycle(t, ctx, gateway, profilePath)
 }
 

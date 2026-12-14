@@ -33,7 +33,7 @@ func TestAcceptanceWebsiteTrafficDailyHistory(t *testing.T) {
 	const shadow = diagnosticsConnectorList + "/other/website-traffic/main"
 	post := func(base, actor string, revision int64, records []localruntime.WebsiteTrafficBucket) {
 		t.Helper()
-		batch := localruntime.WebsiteTrafficBatch{After: revision, Format: "nginx", Cursor: localruntime.WebsiteTrafficCursor{
+		batch := localruntime.WebsiteTrafficBatch{After: revision, Format: "caddy", Cursor: localruntime.WebsiteTrafficCursor{
 			File: strings.Repeat("a", 64), Offset: 1 + revision, Anchor: strings.Repeat("b", 64),
 		}, Buckets: records}
 		raw, err := json.Marshal(batch)
@@ -46,7 +46,7 @@ func TestAcceptanceWebsiteTrafficDailyHistory(t *testing.T) {
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	late := today.Add(-time.Minute)
 	slow := localruntime.WebsiteTrafficBucket{At: late, Route: "docs", WebsiteTrafficCounts: localruntime.WebsiteTrafficCounts{
-		Requests: 3, ServerErrors: 2, BytesIn: 33, BytesOut: 66,
+		Requests: 3, ServerErrors: 2, ClientErrors: 1, GatewayBlocks: 1, BytesIn: 33, BytesOut: 66,
 	}, Latency: [9]int64{0, 0, 0, 0, 0, 3}}
 	fast := localruntime.WebsiteTrafficBucket{At: today, Route: "home", WebsiteTrafficCounts: localruntime.WebsiteTrafficCounts{
 		Requests: 2, PageViews: 1, BytesIn: 22, BytesOut: 44,
@@ -55,6 +55,11 @@ func TestAcceptanceWebsiteTrafficDailyHistory(t *testing.T) {
 	post(target, "agent", 0, []localruntime.WebsiteTrafficBucket{slow, fast})
 	post(target, "agent", 1, []localruntime.WebsiteTrafficBucket{slow})
 	post(shadow, "agent2", 0, []localruntime.WebsiteTrafficBucket{slow})
+	var short localruntime.WebsiteTrafficHistory
+	send("GET", target+"?window=7d", "viewer", "", 200, &short)
+	if short.Total.GatewayBlocks != 2 || len(short.Routes) != 2 || short.Routes[0].GatewayBlocks != 2 {
+		t.Fatalf("wrong short-window gateway block counts: %+v", short)
+	}
 	diagnosticExec(t, db, `INSERT INTO cmp_local_website_traffic_days
 		(tenant_id,project_id,connector_id,site_id,day,route,requests,bytes_in,bytes_out,page_views,redirects,client_errors,server_errors,slow_requests,latency)
 		SELECT 'tenant','project','site','main',(statement_timestamp() AT TIME ZONE 'UTC')::date-age,'legacy',
@@ -65,19 +70,19 @@ func TestAcceptanceWebsiteTrafficDailyHistory(t *testing.T) {
 	send("GET", target+"?window=30d", "viewer", "", 200, &history)
 	if history.Step != 86400 || len(history.Items) != 2 || !history.Items[0].At.Equal(today.AddDate(0, 0, -1)) ||
 		!history.Items[1].At.Equal(today) || history.Items[0].Requests != 6 || history.Total.Requests != 8 ||
-		history.Total.BytesIn != 88 || history.Total.BytesOut != 176 || history.Total.ServerErrors != 4 ||
+		history.Total.BytesIn != 88 || history.Total.BytesOut != 176 || history.Total.ServerErrors != 4 || history.Total.GatewayBlocks != 2 ||
 		history.Latency.P50MS != 2500 || history.Latency.P95MS != 2500 ||
-		len(history.Routes) != 2 || history.Routes[0].Name != "docs" || history.Routes[0].Requests != 6 {
+		len(history.Routes) != 2 || history.Routes[0].Name != "docs" || history.Routes[0].Requests != 6 || history.Routes[0].GatewayBlocks != 2 {
 		t.Fatalf("unexpected 30-day UTC rollup: %+v", history)
 	}
 	send("GET", target+"?window=90d", "viewer", "", 200, &history)
-	if len(history.Items) != 4 || !history.Items[0].At.Equal(today.AddDate(0, 0, -89)) || history.Total.Requests != 28 ||
+	if len(history.Items) != 4 || !history.Items[0].At.Equal(today.AddDate(0, 0, -89)) || history.Total.Requests != 28 || history.Total.GatewayBlocks != 2 ||
 		len(history.Routes) != 3 || history.Routes[0].Name != "legacy" || history.Routes[0].Requests != 20 ||
 		history.Latency.P50MS != 25 || history.Latency.P95MS != 2500 {
 		t.Fatalf("unexpected 90-day UTC rollup: %+v", history)
 	}
 	send("GET", shadow+"?window=30d", "viewer", "", 200, &history)
-	if history.Total.Requests != 3 {
+	if history.Total.Requests != 3 || history.Total.GatewayBlocks != 1 {
 		t.Fatalf("rollup escaped its source: %+v", history)
 	}
 	send("GET", strings.Replace(target, "/project/", "/restricted/", 1)+"?window=90d", "viewer", "", 403, nil)
@@ -118,17 +123,24 @@ func TestAcceptanceWebsiteTrafficDailyBackfill(t *testing.T) {
 			now.Format(time.RFC3339), requests, requests)
 		diagnosticExec(t, db, migrations.LocalWebsiteTrafficApply(), "tenant", "project", "legacy", "site", value)
 	}
-	ingest(5)
+	diagnosticExec(t, db, `INSERT INTO cmp_local_website_traffic_minutes
+		(tenant_id,project_id,connector_id,site_id,minute,route,requests,bytes_in,bytes_out,page_views,redirects,client_errors,server_errors,slow_requests,latency)
+		VALUES ('tenant','project','legacy','site',$1,'docs',5,0,0,0,0,0,0,0,ARRAY[0,0,5,0,0,0,0,0,0])`, now)
 	for range 2 {
 		if err := localruntime.MigrateWebsiteTrafficDaily(ctx, db); err != nil {
 			t.Fatal(err)
 		}
 	}
+	for range 2 {
+		if err := localruntime.MigrateWebsiteGatewayBlocks(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
 	ingest(4)
 	diagnosticExec(t, db, "DELETE FROM cmp_local_website_traffic_minutes")
-	var requests, latency int
+	var requests, latency, gatewayBlocks int
 	err := db.QueryRowContext(ctx, "SELECT requests,latency[3] FROM cmp_local_website_traffic_days").Scan(&requests, &latency)
-	if err != nil || requests != 9 || latency != 9 {
+	if err != nil || requests != 9 || latency != 9 || gatewayBlocks != 0 {
 		t.Fatalf("backfill, legacy upsert or retention mismatch: requests=%d latency=%d err=%v", requests, latency, err)
 	}
 }

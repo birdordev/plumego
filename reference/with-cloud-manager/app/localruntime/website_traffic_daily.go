@@ -9,10 +9,15 @@ import (
 )
 
 const WebsiteTrafficDailyMigration = "0437_website_traffic_daily"
+const WebsiteGatewayBlocksMigration = "0446_local_website_gateway_blocks"
 const websiteTrafficDailyRetention = 90
 
 func MigrateWebsiteTrafficDaily(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, WebsiteTrafficDailyMigration)
+}
+
+func MigrateWebsiteGatewayBlocks(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, WebsiteGatewayBlocksMigration)
 }
 
 func websiteTrafficWindow(window string) (span time.Duration, step, days int) {

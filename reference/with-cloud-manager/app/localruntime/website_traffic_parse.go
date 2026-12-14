@@ -7,17 +7,20 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"with-cloud-manager/app/delivery"
 )
 
 type websiteTrafficRecord struct {
-	at        time.Time
-	status    int
-	elapsedMS int64
-	in        int64
-	out       int64
-	method    string
-	uri       string
-	content   string
+	at           time.Time
+	status       int
+	elapsedMS    int64
+	in           int64
+	out          int64
+	method       string
+	uri          string
+	content      string
+	gatewayBlock bool
 }
 
 func parseWebsiteTrafficLine(raw []byte, format string) (websiteTrafficRecord, bool) {
@@ -50,13 +53,14 @@ func parseWebsiteTrafficLine(raw []byte, format string) (websiteTrafficRecord, b
 
 func parseCaddyTraffic(raw []byte) (websiteTrafficRecord, bool) {
 	var event struct {
-		At      float64 `json:"ts"`
-		Status  int     `json:"status"`
-		Latency float64 `json:"duration"`
-		In      int64   `json:"bytes_read"`
-		Out     int64   `json:"size"`
-		Message string  `json:"msg"`
-		Request struct {
+		At             float64 `json:"ts"`
+		Status         int     `json:"status"`
+		Latency        float64 `json:"duration"`
+		In             int64   `json:"bytes_read"`
+		Out            int64   `json:"size"`
+		Message        string  `json:"msg"`
+		AccessDecision string  `json:"plumego_access_decision"`
+		Request        struct {
 			URI    string `json:"uri"`
 			Method string `json:"method"`
 		} `json:"request"`
@@ -71,7 +75,11 @@ func parseCaddyTraffic(raw []byte) (websiteTrafficRecord, bool) {
 	if len(event.Headers.ContentType) > 0 {
 		content = event.Headers.ContentType[0]
 	}
-	return newWebsiteTrafficRecord(event.At, event.Latency, event.Status, event.In, event.Out, event.Request.Method, event.Request.URI, content)
+	record, ok := newWebsiteTrafficRecord(event.At, event.Latency, event.Status, event.In, event.Out, event.Request.Method, event.Request.URI, content)
+	if ok && event.Status == 403 && event.AccessDecision == delivery.GatewayBlockLogValue {
+		record.gatewayBlock = true
+	}
+	return record, ok
 }
 
 func newWebsiteTrafficRecord(at, duration float64, status int, in, out int64, method, uri, content string) (websiteTrafficRecord, bool) {
@@ -111,6 +119,9 @@ func (b *WebsiteTrafficBucket) appendRecord(record websiteTrafficRecord) {
 		b.Redirects++
 	case 4:
 		b.ClientErrors++
+		if record.gatewayBlock {
+			b.GatewayBlocks++
+		}
 	case 5:
 		b.ServerErrors++
 	}

@@ -1,4 +1,5 @@
 {
+  "traffic.gateway_blocks": "Gateway blocks",
   "traffic.access_log_volume": "Access log volume (optional)",
   "traffic.title": "Website traffic",
   "traffic.empty_sites": "No website traffic sources have reported.",
