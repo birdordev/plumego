@@ -17,13 +17,13 @@ import (
 
 const siteIntegrityRoute = connectorRoute + "/site-integrity"
 
-type siteIntegritySource struct {
+type siteScanSource struct {
 	Name    string `json:"name"`
 	Profile string `json:"profile"`
 }
 
-func validSiteIntegritySources(sources []siteIntegritySource) bool {
-	if len(sources) > maxIntegritySources {
+func validSiteScanSources(sources []siteScanSource, limit int) bool {
+	if len(sources) > limit {
 		return false
 	}
 	seen := make(map[string]bool, len(sources))
@@ -58,7 +58,7 @@ func siteIntegrityHints(hints map[string]openapi.Op, operation func(string, stri
 	hints["PUT "+siteIntegrityRoute] = op
 }
 
-func (a agent) publishSiteIntegrity(ctx context.Context, source siteIntegritySource) error {
+func (a agent) publishSiteIntegrity(ctx context.Context, source siteScanSource) error {
 	observedAt := time.Now().UTC()
 	differences, err := delivery.CheckSiteIntegrity(ctx, source.Profile)
 	incomplete := err != nil && !errors.Is(err, delivery.ErrSiteIntegrityDrift)

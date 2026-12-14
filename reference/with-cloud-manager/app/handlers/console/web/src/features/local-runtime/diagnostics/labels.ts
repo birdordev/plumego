@@ -48,6 +48,8 @@ const alertRules: Record<string, string> = {
   docker_container_unhealthy: translate('diagnostics.container_unhealthy'),
   containerd_container_unhealthy: translate('diagnostics.container_unhealthy'),
   kubernetes_pod_unhealthy: translate('diagnostics.pod_unhealthy'),
+  site_malware_detected: translate('site_malware.detected'),
+  site_malware_unverified: translate('site_malware.unverified'),
   firewall_scan_detected: translate('diagnostics.firewall_scan'),
   website_traffic_threshold: translate('diagnostics.traffic_threshold'),
   website_tls_health: translate('diagnostics.tls_health'),

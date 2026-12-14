@@ -49,6 +49,8 @@ func Register(app *core.App, store Store) error {
 		registerHostThresholdRules(app, store),
 		app.Get(firewallScanCorrelationRoute, handler(store, app.Logger(), http.StatusOK, readFirewallScanCorrelations)),
 		app.Put(firewallScanRoute, handler(store, app.Logger(), http.StatusOK, publishFirewallScan)),
+		app.Get(siteMalwareRoute, handler(store, app.Logger(), http.StatusOK, readSiteMalware)),
+		app.Put(siteMalwareRoute, handler(store, app.Logger(), http.StatusOK, publishSiteMalware)),
 		app.Put(siteIntegrityRoute, handler(store, app.Logger(), http.StatusOK, publishSiteIntegrity)),
 		podmanPreflightHTTP().register(app, store),
 		dockerResourcePreflightHTTP().register(app, store),
@@ -190,6 +192,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	hostThresholdRuleHints(hints, operation)
 	firewallScanHints(hints, operation)
 	siteIntegrityHints(hints, operation)
+	siteMalwareHints(hints, operation)
 	podmanPreflightHTTP().hints(hints, operation)
 	dockerResourcePreflightHTTP().hints(hints, operation)
 	containerLifecyclePreflightHTTP().hints(hints, operation)

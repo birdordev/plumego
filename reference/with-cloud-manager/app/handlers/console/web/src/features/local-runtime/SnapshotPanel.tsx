@@ -5,6 +5,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
 import { sessionSnapshot } from '@/features/session/store'
 import { DeliveryPanel } from './delivery/DeliveryPanel'
+import { WebsiteMalwarePanel } from './malware/WebsiteMalwarePanel'
 import { DiagnosticTimeline } from './diagnostics/DiagnosticTimeline'
 import { FleetPanel } from './FleetPanel'
 import { HostHistoryPanel } from './HostHistoryPanel'
@@ -22,11 +23,12 @@ export const connectorStates: Record<Connector['status'], string> = {
   revoked: translate('ui.local_revoked'),
 }
 
-export function SnapshotPanel({ target, close, certificateSource, trafficSite, operation, openDelivery }: {
-  target: string; close: () => void; certificateSource?: string; trafficSite?: string; operation?: string; openDelivery: boolean
+export function SnapshotPanel({ target, close, certificateSource, trafficSite, operation, openDelivery, openMalware }: {
+  target: string; close: () => void; certificateSource?: string; trafficSite?: string; operation?: string; openDelivery: boolean; openMalware: boolean
 }) {
   const result = useResourceRead(target, readSnapshot)
   const [deliveries, setDeliveries] = useState(openDelivery || Boolean(operation))
+  const [malware, showMalware] = useState(openMalware)
   const [diagnostics, setDiagnostics] = useState(false)
   const [history, setHistory] = useState(false)
   const [traffic, setTraffic] = useState(Boolean(trafficSite))
@@ -42,6 +44,9 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
   const containerOperations = project ?
     workspaceHref(project, 'container-operations', new URLSearchParams({ connector: id }).toString()) : undefined
 
+  const malwareToggle = <button type="button" aria-expanded={malware}
+    onClick={() => showMalware((open) => !open)}>{translate('site_malware.title')}</button>
+  const malwarePanel = malware ? <WebsiteMalwarePanel target={target} /> : null
   const certificateToggle = <button type="button" aria-expanded={certificates}
     onClick={() => showCertificates((open) => !open)}>{translate('certificates.title')}</button>
   const certificatePanel = certificates ? <WebsiteCertificatesPanel connector={target} initialSource={certificateSource} /> : null
@@ -60,12 +65,14 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
       {certificateToggle}
       {trafficToggle}
+      {malwareToggle}
       {diagnosticsToggle}
       {deliveryToggle}
       {containerOperations ? <a href={containerOperations}>{translate('container_operations.title')}</a> : null}
     </div>
     {certificatePanel}
     {trafficPanel}
+    {malwarePanel}
     {diagnosticsPanel}
     {deliveryPanel}
     <FleetPanel fleet={{ ...fleet, fleet: fleet.fleet }} connected={result.data.status === 'online'}
@@ -85,6 +92,7 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
       {diagnosticsToggle}
       {host ? <button type="button" aria-expanded={history} onClick={() => setHistory((open) => !open)}>{translate('delivery.host_history')}</button> : null}
       {trafficToggle}
+      {malwareToggle}
       {certificateToggle}
       {canReadFiles ? <button type="button" aria-expanded={files} onClick={() => setFiles((show) => !show)}>{translate('workspace_files.title')}</button> : null}
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
@@ -92,6 +100,7 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     {history && host ? <HostHistoryPanel connector={target} resource={host} /> : null}
     {certificatePanel}
     {trafficPanel}
+    {malwarePanel}
     {files && canReadFiles ? <WorkspaceFilesPanel connector={target} canManage={session?.project.role === 'admin'} /> : null}
     {diagnosticsPanel}
     {deliveryPanel}

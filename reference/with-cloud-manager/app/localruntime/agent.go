@@ -163,6 +163,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 		monitor("site integrity result could not be published", time.Minute, false,
 			func(ctx context.Context) error { return a.publishSiteIntegrity(ctx, source) })
 	}
+	if len(a.config.MalwareSources) > 0 {
+		monitor("site malware scan or publication did not complete", 5*time.Minute, false, a.publishSiteMalwareScans)
+	}
 	for _, profile := range a.config.FirewallScans {
 		monitor("site firewall observation could not be collected", 20*time.Second, false,
 			func(ctx context.Context) error { return a.publishFirewallScan(ctx, profile) })

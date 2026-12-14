@@ -6,7 +6,7 @@ import { openDetail } from '@/shared/detail/store'
 import { useDetailAction } from '@/shared/detail/useDetailAction'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
-import { alertRules, bucketAlertFindings, bucketDataProtectionFindings, databaseAlertFindings, isContainerAlertRule, alertResolutionLabel, hostThresholdAlertSource, kubernetesAlertSource, monitorFreshnessLabel, websiteTLSAlertSource, queueAlertSources } from './labels'
+import { alertRules, bucketAlertFindings, bucketDataProtectionFindings, databaseAlertFindings, isContainerAlertRule, alertResolutionLabel, hostThresholdAlertSource, kubernetesAlertSource, monitorFreshnessLabel, siteMalwareAlertLabel, websiteTLSAlertSource, queueAlertSources } from './labels'
 import { bareMetalAlertLabels, bareMetalAlertSource } from './bare-metal-labels'
 import { kinds } from '@/features/assets/labels'
 import { statuses } from '@/shared/display/status-labels'
@@ -74,6 +74,9 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const affectedWorkloadSource = workloadSource && project ? workloadSourceLink(project, alert.rule, alert.subject_id) : undefined
   const scanEvidence = alert.rule === 'firewall_scan_correlated' && project
     ? workspaceHref(project, 'local-runtime', new URLSearchParams({ scan_incident: alert.subject_id }).toString()) : undefined
+  const siteMalware = siteMalwareAlertLabel(alert.rule, alert.source_status)
+  const malwareEvidence = siteMalware && project
+    ? workspaceHref(project, 'local-runtime', new URLSearchParams({ connector: alert.subject_id.split('/')[0], malware: '1' }).toString()) : undefined
   const affectedConnector = freshness && project
     ? workspaceHref(project, 'local-runtime', new URLSearchParams({ connector: alert.subject_id }).toString())
     : undefined
@@ -109,7 +112,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
     ? alertRules[alert.rule] : undefined
   const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
   const kubernetesSource = (isNodeAlert || isWorkloadAlert || isPodAlert) ? kubernetesAlertSource(alert.rule, alert.source_status) ?? alertRules[alert.rule] : undefined
-  const sourceStatus = (alert.rule === 'firewall_scan_correlated' ? alertRules[alert.rule] : undefined) ?? trafficSourceStatus ?? workloadSourceStatus(alert.rule, alert.source_status) ?? freshness ?? queueSource ?? protectionSource ?? powerSource ?? kubernetesSource ?? (isContainerAlert ? alertRules[alert.rule] : undefined) ??
+  const sourceStatus = siteMalware ?? (alert.rule === 'firewall_scan_correlated' ? alertRules[alert.rule] : undefined) ?? trafficSourceStatus ?? workloadSourceStatus(alert.rule, alert.source_status) ?? freshness ?? queueSource ?? protectionSource ?? powerSource ?? kubernetesSource ?? (isContainerAlert ? alertRules[alert.rule] : undefined) ??
     hostThresholdAlertSource(alert.rule, alert.source_status) ?? websiteTLSAlertSource(alert.rule, alert.source_status) ?? bareMetalAlertSource(alert.rule, alert.source_status) ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
   const scope = alert.budget_scope
@@ -163,6 +166,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
       {affectedContainer ? <a href={affectedContainer}>{translate('container_monitor.title')}</a> : null}
       {affectedWorkloadSource ? <a href={affectedWorkloadSource.href}>{affectedWorkloadSource.title}</a> : null}
       {scanEvidence ? <a href={scanEvidence}>{translate('scan_correlation.title')}</a> : null}
+      {malwareEvidence ? <a href={malwareEvidence}>{translate('site_malware.title')}</a> : null}
       {affectedConnector ? <a href={affectedConnector}>{translate('freshness.open_connector')}</a> : null}
       {affectedTrafficSite ? <a href={affectedTrafficSite}>{translate('traffic.title')}</a> : null}
       {affectedCertificate ? <a href={affectedCertificate}>{translate('certificates.title')}</a> : null}

@@ -46,6 +46,8 @@ const projectAlertRules = {
   firewall_scan_correlated: translate('scan_correlation.alert'),
   site_integrity_drift: translate('integrity.drift'),
   site_integrity_unverified: translate('integrity.unverified'),
+  site_malware_detected: translate('site_malware.detected'),
+  site_malware_unverified: translate('site_malware.unverified'),
   operation_review: translate('ui.operation_pending_review'),
   operation_delayed: translate('ui.operation_timed_out'),
   operation_queue_recovery: translate('ui.leases_to_take_over_backlog'),
@@ -86,6 +88,13 @@ export const billingAlertOptions = Object.entries(billingAlertRules)
 
 export function isSiteIntegrityAlert(rule: string) {
   return rule === 'site_integrity_drift' || rule === 'site_integrity_unverified'
+}
+
+export function siteMalwareAlertLabel(rule: string, source?: string) {
+  if (rule === 'site_malware_detected') return translate('site_malware.detected')
+  if (rule === 'site_malware_unverified') {
+    return source === 'stale' ? translate('site_malware.stale') : translate('site_malware.unverified')
+  }
 }
 
 export function alertResolutionLabel(rule: string, reason: string | undefined) {
@@ -135,6 +144,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
     if (reason === 'aligned') return translate('certificates.recovered')
     if (reason === 'monitoring_ended') return translate('certificates.ended')
   }
+  if (siteMalwareAlertLabel(rule) !== undefined) {
+    if (reason === 'aligned') return translate('site_malware.recovered')
+    if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
+  }
   if (isSiteIntegrityAlert(rule)) {
     if (reason === 'aligned') return translate('integrity.recovered')
     if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
@@ -176,7 +189,7 @@ export function hostThresholdAlertSource(rule: string, source: string | undefine
 
 export function alertTitle(rule: string, source: string | undefined) {
   if (rule === 'website_traffic_threshold' && source && trafficAlertSources[source]) return trafficAlertSources[source]
-  return hostThresholdAlertSource(rule, source) ?? websiteTLSAlertSource(rule, source) ?? kubernetesAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
+  return siteMalwareAlertLabel(rule, source) ?? hostThresholdAlertSource(rule, source) ?? websiteTLSAlertSource(rule, source) ?? kubernetesAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
 }
 
 const conditionSources: Readonly<Partial<Record<string, string>>> = {

@@ -15,14 +15,15 @@ export default function LocalRuntimePage({ base, filters }: { base: string; filt
   const certificateSource = query.get('certificate_source') ?? undefined
   const operation = query.get('operation') ?? undefined
   const scanSubject = query.get('scan_incident') ?? undefined
+  const openMalware = query.get('malware') === '1'
   const openDelivery = query.get('delivery') === '1'
-  return <ConnectorWorkspace key={JSON.stringify([base, initialConnector, certificateSource, trafficSite, operation, openDelivery, scanSubject])}
+  return <ConnectorWorkspace key={JSON.stringify([base, initialConnector, certificateSource, trafficSite, operation, openDelivery, scanSubject, openMalware])}
     base={base} initialConnector={initialConnector} certificateSource={certificateSource}
-    trafficSite={trafficSite} operation={operation} openDelivery={openDelivery} scanSubject={scanSubject} />
+    trafficSite={trafficSite} operation={operation} openDelivery={openDelivery} scanSubject={scanSubject} openMalware={openMalware} />
 }
 
-function ConnectorWorkspace({ base, initialConnector, certificateSource, trafficSite, operation, openDelivery, scanSubject }:
-  { base: string; initialConnector: string; certificateSource?: string; trafficSite?: string; operation?: string; openDelivery: boolean; scanSubject?: string }) {
+function ConnectorWorkspace({ base, initialConnector, certificateSource, trafficSite, operation, openDelivery, scanSubject, openMalware }:
+  { base: string; initialConnector: string; certificateSource?: string; trafficSite?: string; operation?: string; openDelivery: boolean; scanSubject?: string; openMalware: boolean }) {
   const connectors = base + '/local-connectors'
   const [correlate, setCorrelate] = useState(Boolean(scanSubject))
   const [subject, setSubject] = useState(scanSubject)
@@ -48,6 +49,7 @@ function ConnectorWorkspace({ base, initialConnector, certificateSource, traffic
       trafficSite={selection === initialConnector ? trafficSite : undefined}
       operation={selection === initialConnector ? operation : undefined}
       openDelivery={openDelivery && (!initialConnector || selection === initialConnector)}
+      openMalware={openMalware && selection === initialConnector}
       close={() => setSelection('')} /> : null}
   </>
 }

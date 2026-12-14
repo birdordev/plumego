@@ -21,7 +21,8 @@ type collectorConfig struct {
 	Workspaces                []workspaceMount           `json:"workspaces,omitempty"`
 	WebsiteCertificates       []websiteCertificateSource `json:"website_certificates,omitempty"`
 	WebsiteTraffic            []websiteTrafficSource     `json:"website_traffic,omitempty"`
-	IntegritySources          []siteIntegritySource      `json:"site_integrity_sources,omitempty"`
+	MalwareSources            []siteScanSource           `json:"site_malware_sources,omitempty"`
+	IntegritySources          []siteScanSource           `json:"site_integrity_sources,omitempty"`
 	FirewallScanKeyFile       string                     `json:"firewall_scan_key_file,omitempty"`
 	FirewallScans             []string                   `json:"firewall_scan_profiles,omitempty"`
 	QuarantineApprovals       []string                   `json:"site_quarantine_profiles,omitempty"`
@@ -97,7 +98,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 	if decoder.Decode(&cfg) != nil || decoder.Decode(&extra) != io.EOF || !cleanAbsolute(cfg.TokenFile) ||
 		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && cfg.LinuxHost == nil && len(cfg.KubernetesProfiles) == 0 && len(cfg.RegistryProfiles) == 0 &&
 			len(cfg.ContainerSources) == 0 && len(cfg.ContainerdSources) == 0 && len(cfg.WebsiteTraffic) == 0 && len(cfg.WebsiteCertificates) == 0 && len(cfg.Workspaces) == 0 &&
-			len(cfg.IntegritySources) == 0 && len(cfg.FirewallScans) == 0 && len(cfg.FirewallChanges) == 0 && len(cfg.QuarantineApprovals) == 0 && len(cfg.PodmanResources) == 0 && len(cfg.DockerResources) == 0 && len(cfg.SiteRecoveryDrills) == 0 && len(cfg.ProjectRuntimes) == 0 && len(cfg.ProjectReleases) == 0 &&
+			len(cfg.IntegritySources) == 0 && len(cfg.MalwareSources) == 0 && len(cfg.FirewallScans) == 0 && len(cfg.FirewallChanges) == 0 && len(cfg.QuarantineApprovals) == 0 && len(cfg.PodmanResources) == 0 && len(cfg.DockerResources) == 0 && len(cfg.SiteRecoveryDrills) == 0 && len(cfg.ProjectRuntimes) == 0 && len(cfg.ProjectReleases) == 0 &&
 			len(cfg.ContainerLifecycles) == 0 && len(cfg.NativeLNMPReleases) == 0 && !cfg.hasCertificateOperations() && len(cfg.PVCRecoveries) == 0 && len(cfg.PostgresPITR) == 0 && len(cfg.MySQLPITR) == 0 && len(cfg.KeeperApprovals) == 0 && len(cfg.ClickHouseRestores) == 0 && len(cfg.CacheAOFRestores) == 0 && (len(cfg.PodmanCompose) == 0 || len(cfg.ComposeProfiles) == 0)) ||
 		cfg.FirewallScanKeyFile != "" && (!cleanAbsolute(cfg.FirewallScanKeyFile) || len(cfg.FirewallScans) == 0) ||
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
@@ -110,7 +111,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		(len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations()) && !cleanAbsolute(cfg.OperationJournal) ||
 		((cfg.hasWorkspaceWrites() || len(cfg.FirewallChanges) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.ProjectRuntimes) != 0 ||
 			len(cfg.ContainerLifecycles) != 0 || len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations() || len(cfg.PVCRecoveries) != 0 || len(cfg.PostgresPITR) != 0 || len(cfg.MySQLPITR) != 0 || len(cfg.KeeperApprovals) != 0 || (len(cfg.ClickHouseRestores) != 0 || len(cfg.CacheAOFRestores) != 0)) && cfg.OperationWorkers == 0) ||
-		!validSiteIntegritySources(cfg.IntegritySources) || !validTrafficSources(cfg.WebsiteTraffic) || !validWebsiteCertificateSources(cfg.WebsiteCertificates) || !cfg.resolveWorkspaceReaders() || !validWorkspaceMounts(cfg.Workspaces) {
+		!validSiteScanSources(cfg.IntegritySources, maxIntegritySources) || !validSiteScanSources(cfg.MalwareSources, maxMalwareSources) || !validTrafficSources(cfg.WebsiteTraffic) || !validWebsiteCertificateSources(cfg.WebsiteCertificates) || !cfg.resolveWorkspaceReaders() || !validWorkspaceMounts(cfg.Workspaces) {
 		return collectorConfig{}, errConfig
 	}
 	if len(cfg.KubernetesProfiles) > 4 || len(cfg.KubernetesReleases) > 32 || len(cfg.KubernetesInstalls) > 32 ||
