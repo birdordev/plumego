@@ -51,6 +51,8 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
 export const operationActions: Readonly<Record<string, string | undefined>> = {
   mount: translate('host_storage.mount_action'),
   unmount: translate('host_storage.unmount_action'),
+  'enable-mount-at-boot': translate('host_storage.boot_enable'),
+  'disable-mount-at-boot': translate('host_storage.boot_disable'),
   terminate: translate('host_process.terminate'),
   'enable-at-boot': translate('host_service.boot_enable'),
   'disable-at-boot': translate('host_service.boot_disable'),
@@ -91,6 +93,8 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
 export const receiptStates: Readonly<Record<string, string | undefined>> = {
   volume_mounted: translate('host_storage.mounted'),
   volume_unmounted: translate('host_storage.unmounted'),
+  mount_boot_enabled: translate('host_storage.boot_enabled'),
+  mount_boot_disabled: translate('host_storage.boot_disabled'),
   mount_not_dispatched: translate('host_storage.not_dispatched'),
   process_terminated: translate('host_process.terminated'),
   process_not_dispatched: translate('host_process.not_dispatched'),

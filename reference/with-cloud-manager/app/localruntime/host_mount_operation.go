@@ -7,20 +7,25 @@ import (
 )
 
 const (
-	hostMountKind   = "site-mount"
-	volumeMounted   = "volume_mounted"
-	volumeUnmounted = "volume_unmounted"
-	mountNotSent    = "mount_not_dispatched"
-	mountReadOnly   = `{"read_only":true}`
-	mountReadWrite  = `{"read_only":false}`
+	hostMountKind     = "site-mount"
+	volumeMounted     = "volume_mounted"
+	volumeUnmounted   = "volume_unmounted"
+	mountNotSent      = "mount_not_dispatched"
+	mountReadOnly     = `{"read_only":true}`
+	enableMountBoot   = "enable-mount-at-boot"
+	disableMountBoot  = "disable-mount-at-boot"
+	mountBootEnabled  = "mount_boot_enabled"
+	mountBootDisabled = "mount_boot_disabled"
+	mountReadWrite    = `{"read_only":false}`
 )
 
 type managedHostMount struct {
-	Name     string `json:"name"`
-	Device   string `json:"device"`
-	UUID     string `json:"uuid"`
-	ReadOnly bool   `json:"read_only"`
-	path     string
+	Name       string `json:"name"`
+	Device     string `json:"device"`
+	UUID       string `json:"uuid"`
+	ManageBoot bool   `json:"manage_boot,omitempty"`
+	ReadOnly   bool   `json:"read_only"`
+	path       string
 }
 
 func (s linuxHostSource) hostMountProfile(name string) (managedHostMount, bool) {
@@ -53,7 +58,7 @@ func (s linuxHostSource) validManagedMounts() bool {
 		if !found || duplicateName || duplicatePath || duplicateVolume || !validLabel.MatchString(entry.Name) ||
 			!redfish.ValidUUID(entry.UUID) || entry.UUID != strings.ToLower(entry.UUID) ||
 			!strings.HasPrefix(entry.Device, "/dev/") || !cleanAbsolute(entry.Device) || len(entry.Device) > 512 ||
-			!strings.HasPrefix(profile.path, "/mnt/") || !cleanAbsolute(profile.path) {
+			!strings.HasPrefix(profile.path, "/mnt/") || !cleanAbsolute(profile.path) || entry.ManageBoot && !validBootMountPath(profile.path) {
 			return false
 		}
 		names[entry.Name], paths[profile.path], uuids[entry.UUID] = struct{}{}, struct{}{}, struct{}{}
@@ -69,7 +74,7 @@ func (p OperationPlan) mountFingerprint() string {
 func (p OperationPlan) validHostMount() bool {
 	uuid, found := strings.CutPrefix(p.Resource, "linux-host:")
 	return found && redfish.ValidUUID(uuid) && uuid == strings.ToLower(uuid) && p.Version == "ext4" &&
-		(p.Action == "mount" || p.Action == "unmount") && validDeviceNumber(p.Source) &&
+		(p.Action == "mount" || p.Action == "unmount" || isMountBootAction(p.Action)) && validDeviceNumber(p.Source) &&
 		validSHA(p.Generation) && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) &&
 		(p.Manifest == mountReadOnly || p.Manifest == mountReadWrite) &&
 		p.SHA256 == p.mountFingerprint() && p.Origin == "" && p.Size == 0
@@ -81,4 +86,30 @@ func (m HostMount) validPlan(name string) bool {
 		(p.Action == "mount" && m.State == "absent" ||
 			p.Action == "unmount" && m.State == "mounted" && p.Source == m.Number && p.Version == m.Filesystem &&
 				m.ReadOnly != nil && *m.ReadOnly == (p.Manifest == mountReadOnly))
+}
+
+func validBootMountPath(path string) bool {
+	for component := range strings.SplitSeq(strings.TrimPrefix(path, "/"), "/") {
+		if !validLabel.MatchString(component) {
+			return false
+		}
+	}
+	return len(path) <= 512
+}
+
+func isMountBootAction(action string) bool {
+	return action == enableMountBoot || action == disableMountBoot
+}
+
+func (m HostMount) validBootPlan(name string) bool {
+	switch m.Boot {
+	case "", "unavailable":
+		return m.BootPlan == nil
+	case "disabled", "enabled":
+		p := m.BootPlan
+		return p != nil && p.Kind == hostMountKind && p.valid() && p.Target == name &&
+			(p.Action == enableMountBoot && m.Boot == "disabled" || p.Action == disableMountBoot && m.Boot == "enabled")
+	default:
+		return false
+	}
 }

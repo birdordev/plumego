@@ -255,4 +255,6 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 
 执行前核对主机、开机与挂载命名空间、ext4 卷 UUID、设备身份以及挂载点。挂载启用 `nodev,nosuid,noexec`，`read_only` 为 `true` 时以只读方式打开文件系统并跳过日志回放。已在同一命名空间挂至其他位置的卷、有子挂载的目标及忙卷均会阻止相关操作。卸载保留普通内核忙碌检查。回执丢失后，连接器只读核验新状态。[Linux 挂载选项](https://man7.org/linux/man-pages/man8/mount.8.html) · [ext4 超级块](https://docs.kernel.org/next/filesystems/ext4/super.html)
 
-该流程用于已存在的 ext4 数据卷，变更作用于连接器所在的挂载命名空间。持久化开机挂载、分区、扩容和格式化分别由站点现有流程管理。
+即时挂载变更作用于连接器所在的挂载命名空间。站点可以为指定的现有 ext4 数据卷设置 `manage_boot: true`，在同一面板独立审批启用或取消开机挂载。该选项要求连接器在目标 Linux 主机上运行，系统的 `/dev/disk/by-uuid/` 指向已登记设备，且挂载路径使用可移植的字母、数字、点、连字符和下划线。启用前应确认目标没有由 systemd 单元或其他工具单独管理。开机配置以设备 UUID 写入 `/etc/fstab`，附带 `nofail` 和 systemd 设备等待上限，保留实时挂载状态。连接器不会触发重启或重新加载 systemd。 [fstab 配置格式](https://man7.org/linux/man-pages/man5/fstab.5.html) · [systemd 挂载选项](https://www.freedesktop.org/software/systemd/man/latest/systemd.mount.html)
+
+启用和取消都读取现有配置并核对审批摘要。已有条目与目标路径、子路径或卷身份冲突，配置文件经过修改，或者原文件带扩展属性时，操作会被拒绝。取消只删除与当前卷配置完全匹配的托管行。站点维护窗口内应避免与配置管理工具并行修改该文件。回执丢失时只读复核托管行。分区、扩容与格式化由站点现有流程管理。

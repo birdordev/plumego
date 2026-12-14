@@ -143,6 +143,9 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     <bdi>{plan.source}</bdi>])
   if (plan.kind === 'site-mount') fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
     ? translate('host_storage.read_only') : translate('host_storage.read_write')])
+  if (plan.kind === 'site-mount' && (plan.action === 'enable-mount-at-boot' || plan.action === 'disable-mount-at-boot')) {
+    fields.push([translate('host_storage.boot'), translate('host_storage.boot_scope')])
+  }
   const files = plan.manifest && readArchiveManifest(plan.manifest)
   if (files) fields.push([translate('workspace_files.archive_sources'), <ul>{files.map((file) =>
     <li key={file.path}><bdi>{file.path}</bdi> <code>{file.sha256}</code></li>)}</ul>])

@@ -21,5 +21,12 @@
   "host_storage.mount_action": "申請掛載",
   "host_storage.unmount_action": "申請卸載",
   "host_storage.mounted": "資料磁碟區已掛載",
-  "host_storage.not_dispatched": "掛載操作未派送"
+  "host_storage.not_dispatched": "掛載操作未派送",
+  "host_storage.boot": "開機掛載",
+  "host_storage.boot_enable": "申請開機掛載",
+  "host_storage.boot_disable": "申請取消開機掛載",
+  "host_storage.boot_enabled": "已設定開機掛載",
+  "host_storage.boot_disabled": "未設定開機掛載",
+  "host_storage.boot_unavailable": "開機掛載設定無法使用或發生衝突",
+  "host_storage.boot_scope": "變更開機掛載設定，目前的掛載狀態維持原狀。"
 }

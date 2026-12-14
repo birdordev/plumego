@@ -40,6 +40,8 @@ type HostMount struct {
 	Device     string         `json:"device,omitempty"`
 	ReadOnly   *bool          `json:"read_only,omitempty"`
 	Plan       *OperationPlan `json:"plan,omitempty"`
+	Boot       string         `json:"boot,omitempty"`
+	BootPlan   *OperationPlan `json:"boot_plan,omitempty"`
 }
 
 func validDeviceNumber(number string) bool {
@@ -63,7 +65,7 @@ func (h HostStorage) valid() bool {
 		}
 	}
 	for name, mount := range h.Mounts {
-		if !validLabel.MatchString(name) || !mount.valid(devices) || !mount.validPlan(name) {
+		if !validLabel.MatchString(name) || !mount.valid(devices) || !mount.validPlan(name) || !mount.validBootPlan(name) {
 			return false
 		}
 	}

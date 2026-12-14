@@ -76,7 +76,7 @@ export const localPlan = z.strictObject({
       !origin && !source && !manifest && !baseline_sha256
   }
   if (kind === 'site-mount') {
-    return (action === 'mount' || action === 'unmount') && version === 'ext4' &&
+    return (action === 'mount' || action === 'unmount' || action === 'enable-mount-at-boot' || action === 'disable-mount-at-boot') && version === 'ext4' &&
       !!resource && /^linux-host:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(resource) &&
       !!source && /^[0-9]{1,10}:[0-9]{1,10}$/u.test(source) && !!baseline_sha256 && !!generation &&
       (manifest === '{"read_only":true}' || manifest === '{"read_only":false}') && !origin && size === undefined

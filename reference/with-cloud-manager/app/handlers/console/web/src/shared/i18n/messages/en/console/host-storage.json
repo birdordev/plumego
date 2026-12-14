@@ -21,5 +21,12 @@
   "host_storage.mount_action": "Request mount",
   "host_storage.unmount_action": "Request unmount",
   "host_storage.mounted": "Data volume is mounted",
-  "host_storage.not_dispatched": "Mount command was not dispatched"
+  "host_storage.not_dispatched": "Mount command was not dispatched",
+  "host_storage.boot": "Boot mount",
+  "host_storage.boot_enable": "Request mount at boot",
+  "host_storage.boot_disable": "Request removal of boot mount",
+  "host_storage.boot_enabled": "Configured for boot",
+  "host_storage.boot_disabled": "Not configured for boot",
+  "host_storage.boot_unavailable": "Boot configuration unavailable or in conflict",
+  "host_storage.boot_scope": "Updates startup configuration. The current mount stays as it is."
 }

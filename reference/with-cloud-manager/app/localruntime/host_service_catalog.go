@@ -139,7 +139,7 @@ func checkHostOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.S
 		}
 		if plan.Kind == hostMountKind && item.Host.Storage != nil {
 			mount := item.Host.Storage.Mounts[plan.Target]
-			if mount.Plan != nil && *mount.Plan == plan {
+			if mount.Plan != nil && *mount.Plan == plan || mount.BootPlan != nil && *mount.BootPlan == plan {
 				return nil
 			}
 		}

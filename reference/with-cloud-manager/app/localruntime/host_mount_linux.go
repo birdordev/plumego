@@ -49,15 +49,15 @@ func publishHostMountPlans(ctx context.Context, source linuxHostSource, storage 
 			continue
 		}
 		current := storage.Mounts[profile.Name]
+		if profile.ManageBoot {
+			publishHostMountBootPlan(profile, source.SystemUUID, generation, &current)
+		}
 		plan, err := inspectHostMountPlan(profile, source.SystemUUID, generation)
-		if err != nil {
-			continue
-		}
-		if plan.Action == "mount" && current.State == "absent" ||
-			plan.Action == "unmount" && current.State == "mounted" && current.Number == plan.Source && current.Filesystem == "ext4" {
+		if err == nil && (plan.Action == "mount" && current.State == "absent" ||
+			plan.Action == "unmount" && current.State == "mounted" && current.Number == plan.Source && current.Filesystem == "ext4") {
 			current.Plan = &plan
-			storage.Mounts[profile.Name] = current
 		}
+		storage.Mounts[profile.Name] = current
 	}
 }
 

@@ -38,7 +38,12 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	publish := func(sequence int64, plan localruntime.OperationPlan) {
 		t.Helper()
 		slot := localruntime.HostMount{State: "absent", Plan: &plan}
-		if plan.Action == "unmount" {
+		switch plan.Action {
+		case "enable-mount-at-boot":
+			slot.Plan, slot.Boot, slot.BootPlan = nil, "disabled", &plan
+		case "disable-mount-at-boot":
+			slot.Plan, slot.Boot, slot.BootPlan = nil, "enabled", &plan
+		case "unmount":
 			readOnly := false
 			slot.State, slot.Filesystem, slot.Number, slot.ReadOnly = "mounted", "ext4", plan.Source, &readOnly
 		}
@@ -115,4 +120,20 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	work, path = claim("unmount-now"), operations+"/unmount-now"
 	authorize(unmount, 200)
 	receipt(unmount, "succeeded", "volume_unmounted", 200)
+	enable := planFor("enable-mount-at-boot", "f")
+	publish(4, enable)
+	submit("enable-boot", "admin", enable, 201)
+	review("enable-boot", "reviewer", enable.SHA256, 200)
+	work, path = claim("enable-boot"), operations+"/enable-boot"
+	authorize(enable, 200)
+	receipt(enable, "succeeded", "volume_mounted", 409)
+	receipt(enable, "succeeded", "mount_boot_enabled", 200)
+	disable := planFor("disable-mount-at-boot", "1")
+	publish(5, disable)
+	submit("disable-boot", "admin", disable, 201)
+	review("disable-boot", "reviewer", disable.SHA256, 200)
+	work, path = claim("disable-boot"), operations+"/disable-boot"
+	authorize(disable, 200)
+	receipt(disable, "succeeded", "mount_boot_enabled", 409)
+	receipt(disable, "succeeded", "mount_boot_disabled", 200)
 }

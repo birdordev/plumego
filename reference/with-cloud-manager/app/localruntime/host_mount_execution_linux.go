@@ -33,6 +33,9 @@ func runHostMountOperation(ctx context.Context, cfg collectorConfig, op Operatio
 	if artifact != plan.ArtifactSHA256 || number != plan.Source {
 		return "", false, operationError("host_mount_identity", ErrConflict)
 	}
+	if isMountBootAction(plan.Action) {
+		return runHostMountBootOperation(ctx, hostFstab, profile, plan, execute, gate)
+	}
 	current, err := inspectMountTarget(profile, number)
 	if err != nil {
 		return "", false, operationError("host_mount_precondition", err)

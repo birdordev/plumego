@@ -21,5 +21,12 @@
   "host_storage.mount_action": "申请挂载",
   "host_storage.unmount_action": "申请卸载",
   "host_storage.mounted": "数据卷已挂载",
-  "host_storage.not_dispatched": "挂载操作未下发"
+  "host_storage.not_dispatched": "挂载操作未下发",
+  "host_storage.boot": "开机挂载",
+  "host_storage.boot_enable": "申请开机挂载",
+  "host_storage.boot_disable": "申请取消开机挂载",
+  "host_storage.boot_enabled": "已配置开机挂载",
+  "host_storage.boot_disabled": "未配置开机挂载",
+  "host_storage.boot_unavailable": "开机挂载配置不可用或冲突",
+  "host_storage.boot_scope": "变更开机挂载配置，当前挂载状态保持原状。"
 }

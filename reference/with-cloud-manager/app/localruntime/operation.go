@@ -369,7 +369,8 @@ func (p OperationPlan) matchesState(state string) bool {
 		return state == processTerminated
 	}
 	if p.Kind == hostMountKind {
-		return p.Action == "mount" && state == volumeMounted || p.Action == "unmount" && state == volumeUnmounted
+		return p.Action == "mount" && state == volumeMounted || p.Action == "unmount" && state == volumeUnmounted ||
+			p.Action == enableMountBoot && state == mountBootEnabled || p.Action == disableMountBoot && state == mountBootDisabled
 	}
 	if p.hostServiceBound() && delivery.ServiceStartupAction(p.Action) {
 		return p.Action == delivery.ServiceEnableAtBoot && state == delivery.ServiceBootEnabled ||
