@@ -59,7 +59,7 @@ shasum -a 256 "$repository/before-maintenance/manifest.json"
 site-delivery protection-tick -schedule "$panel_schedule"
 ```
 
-远端认证或网络失败时，命令返回错误，并在结果中保留已创建的快照。同一计划日重试会核对原快照的面板名、面板与归档库名称及载荷摘要，再继续上传。远端回执确认后，同一计划日的重试沿用该回执。用 `snapshot-remote-verify` 可重新验证远端当前状态。同一计划日新增归档库覆盖时，先用新的备份编号手动备份，或从下一计划日起使用新的配置。 [站外备份发现、校验和回收](remote-snapshot-catalog.md)
+远端认证或网络失败时，命令返回错误，并在结果中保留已创建的快照。同一计划日重试会核对原快照的面板名、面板与归档库名称及载荷摘要，再继续上传。同一计划日重试时会核对远端清单摘要和载荷是否存在，确认后复用回执，发现对象缺失则用原快照补齐。用 `snapshot-remote-verify` 可读回整个远端载荷并检验摘要。同一计划日新增归档库覆盖时，先用新的备份编号手动备份，或从下一计划日起使用新的配置。 [站外备份发现、校验和回收](remote-snapshot-catalog.md)
 
 ## 隔离恢复
 

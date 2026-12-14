@@ -43,3 +43,11 @@ site-delivery snapshot-remote-retention-apply -snapshot-transfer "$remote" -remo
 执行时重新核算当前清单、保护项、政策和仓库配置。预览过期后需重新审阅。对于每个候选，命令先写入并核对加密退役标记，再撤下公开给恢复流程的清单，然后删除载荷。它核对清单和载荷消失后清除退役标记。途中失败时，标记用于保护在途清理并阻止同一备份的上传重试。已经撤下清单的条目会出现在新预览的 `pending_reclaim` 中，审阅新摘要后可继续。已完成的远端回收不会清理本地快照。服务商版本历史、对象锁与生命周期配置仍由服务商策略决定。
 
 在隔离环境设置 `PLUMEGO_SNAPSHOT_RCLONE` 后运行 `go test -race ./app/delivery -run TestLiveRemoteSnapshotRetention`，可复现 S3、SFTP、WebDAV 的过期回收、分组保留、显式保护、损坏载荷、退役中断与拒绝旧预览。
+
+## 定时备份回执对账
+
+同一计划日重试 `protection-tick` 时，本地回执用于定位已确认的远端制品。重试会列出该编号下的对象，并核对远端清单摘要。清单或载荷缺失时，命令用同一份已验证的本地快照补齐缺失对象，再返回远端回执。远端读取失败、清单损坏或保留配置下存在退役标记时，命令返回错误并保留本地快照。
+
+正常回执对账只核对载荷是否存在。需要检验载荷的完整字节和摘要时，单独执行 `snapshot-remote-verify`。修复缺失对象的路径会完整核验远端载荷后再确认回执。
+
+设置 `PLUMEGO_SNAPSHOT_RCLONE` 并运行 `go test -race ./app/delivery -run TestLiveScheduledSnapshotReconcilesRemotePublication`，可在隔离的 S3、SFTP、WebDAV 端点复现同日丢失清单和载荷、原快照补齐、损坏清单拒绝和退役保护。
