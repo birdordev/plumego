@@ -1,0 +1,8 @@
+{
+  "workload_source.pod_stale": "Pod 监控采集超时",
+  "workload_source.container_unhealthy": "容器监控采集异常",
+  "workload_source.engine_unavailable": "容器引擎不可访问",
+  "workload_source.reports_stale": "采集上报超时",
+  "workload_source.recovered": "工作负载采集已恢复",
+  "workload_source.kind": "工作负载采集源"
+}

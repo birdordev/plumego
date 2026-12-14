@@ -1,3 +1,4 @@
+import { workloadSourceRule, workloadSourceRules } from './workload-source'
 import { translate } from '@/shared/i18n/runtime'
 import { hostThresholdMetrics } from './rules/host/labels'
 import { bareMetalAlertLabels, bareMetalAlertSource, bareMetalAlertTitles } from './bare-metal-labels'
@@ -36,6 +37,7 @@ export function monitorFreshnessLabel(rule: string) {
 
 const projectAlertRules = {
   ...monitorFreshnessLabels,
+  ...workloadSourceRules,
   linux_host_threshold: translate('host_threshold.title'),
   website_tls_health: translate('certificates.alert_rule'),
   website_traffic_threshold: translate('traffic.threshold_alert'),
@@ -79,6 +81,10 @@ export const projectAlertOptions = Object.entries(projectAlertRules)
 export const billingAlertOptions = Object.entries(billingAlertRules)
 
 export function alertResolutionLabel(rule: string, reason: string | undefined) {
+  if (workloadSourceRule(rule)) {
+    if (reason === 'aligned') return translate('workload_source.recovered')
+    if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
+  }
   if (monitorFreshnessLabel(rule)) {
     if (reason === 'aligned') return rule === 'local_connector_offline'
       ? translate('freshness.connector_recovered') : translate('freshness.host_sampling_recovered')

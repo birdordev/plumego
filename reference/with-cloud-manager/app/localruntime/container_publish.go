@@ -121,6 +121,7 @@ func saveContainerReport(ctx context.Context, tx *sql.Tx, key containerScope, re
 	}
 	if report.Containers == nil {
 		_, err := tx.ExecContext(ctx, `UPDATE cmp_container_monitor_sources s SET last_attempt=$5,report_digest=$6,
+			unavailable_since=CASE WHEN s.unavailable THEN COALESCE(s.unavailable_since,s.last_attempt) ELSE $5 END,
 			unavailable=true,log_available=false WHERE `+containerKey, append(args, report.At, hash)...)
 		return err
 	}
@@ -136,7 +137,7 @@ func saveContainerReport(ctx context.Context, tx *sql.Tx, key containerScope, re
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE cmp_container_monitor_sources s SET last_attempt=$5,report_digest=$6,
-		observed_at=$5,unavailable=false,log_available=$7,containers=$8,unhealthy_since=$9 WHERE `+containerKey,
+		observed_at=$5,unavailable=false,unavailable_since=NULL,log_available=$7,containers=$8,unhealthy_since=$9 WHERE `+containerKey,
 		append(args, report.At, hash, report.Logs, string(raw), since)...)
 	if err != nil {
 		return err

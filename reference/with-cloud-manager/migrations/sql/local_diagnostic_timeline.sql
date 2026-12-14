@@ -69,7 +69,7 @@ WITH pod_scopes AS MATERIALIZED (
         AND phase.at BETWEEN $4 AND $5
         AND (
             (a.rule IN ('docker_container_unhealthy','containerd_container_unhealthy','firewall_scan_detected',
-                'website_traffic_threshold','website_tls_health','linux_host_threshold') AND split_part(a.subject_id,'/',1)=$3)
+                'website_traffic_threshold','website_tls_health','linux_host_threshold','kubernetes_pod_source_stale','container_source_unhealthy') AND split_part(a.subject_id,'/',1)=$3)
             OR (a.rule IN ('local_connector_offline','linux_host_sampling_stale') AND a.subject_id=$3)
             OR (a.rule='kubernetes_pod_unhealthy' AND EXISTS (
                 SELECT 1 FROM pod_scopes s
