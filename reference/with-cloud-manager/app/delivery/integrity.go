@@ -16,9 +16,10 @@ import (
 const maxIntegrityBytes = 128 << 20
 
 type IntegrityProfile struct {
-	Root     string   `json:"root"`
-	Baseline string   `json:"baseline"`
-	Paths    []string `json:"paths"`
+	Root        string   `json:"root"`
+	Baseline    string   `json:"baseline"`
+	Paths       []string `json:"paths"`
+	Directories []string `json:"directories,omitempty"`
 }
 
 type IntegrityEntry struct {
@@ -32,6 +33,7 @@ type IntegrityBaseline struct {
 	Scope string           `json:"scope_sha256"`
 	At    time.Time        `json:"created_at"`
 	Files []IntegrityEntry `json:"files"`
+	Trees []integrityTree  `json:"trees,omitempty"`
 }
 
 type IntegrityDifference struct {
@@ -45,7 +47,8 @@ func loadIntegrityProfile(path string) (IntegrityProfile, string, error) {
 		return profile, "", err
 	}
 	if privateDirectory(profile.Root) != nil || !safeAbsolute(profile.Baseline) ||
-		privateDirectory(filepath.Dir(profile.Baseline)) != nil || len(profile.Paths) == 0 || len(profile.Paths) > 128 {
+		privateDirectory(filepath.Dir(profile.Baseline)) != nil || len(profile.Paths)+len(profile.Directories) == 0 ||
+		len(profile.Paths) > 128 || len(profile.Directories) > maxIntegrityTrees {
 		return profile, "", errSiteFiles
 	}
 	root, err := filepath.EvalSymlinks(profile.Root)
@@ -62,6 +65,10 @@ func loadIntegrityProfile(path string) (IntegrityProfile, string, error) {
 			return profile, "", errSiteFiles
 		}
 	}
+	slices.Sort(profile.Directories)
+	if err := validateIntegrityScopes(profile.Paths, profile.Directories); err != nil {
+		return profile, "", err
+	}
 	profile.Root = root
 	data, err := json.Marshal(profile)
 	if err != nil {
@@ -70,7 +77,7 @@ func loadIntegrityProfile(path string) (IntegrityProfile, string, error) {
 	return profile, sum(data), nil
 }
 
-func CaptureSiteIntegrity(ctx context.Context, config string) (IntegrityBaseline, error) {
+func CaptureSiteIntegrity(ctx context.Context, config string) (_ IntegrityBaseline, retErr error) {
 	profile, binding, err := loadIntegrityProfile(config)
 	if err != nil {
 		return IntegrityBaseline{}, err
@@ -79,7 +86,7 @@ func CaptureSiteIntegrity(ctx context.Context, config string) (IntegrityBaseline
 	if err != nil {
 		return IntegrityBaseline{}, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	baseline := IntegrityBaseline{Scope: binding, At: time.Now().UTC(), Files: make([]IntegrityEntry, 0, len(profile.Paths))}
 	for _, name := range profile.Paths {
 		entry, err := integrityFile(ctx, root, name)
@@ -87,6 +94,14 @@ func CaptureSiteIntegrity(ctx context.Context, config string) (IntegrityBaseline
 			return IntegrityBaseline{}, err
 		}
 		baseline.Files = append(baseline.Files, entry)
+	}
+	budget := newIntegrityTreeBudget()
+	for _, name := range profile.Directories {
+		tree, err := readIntegrityTree(ctx, root, name, &budget)
+		if err != nil {
+			return IntegrityBaseline{}, err
+		}
+		baseline.Trees = append(baseline.Trees, tree)
 	}
 	raw, err := json.Marshal(baseline)
 	if err != nil {
@@ -96,20 +111,24 @@ func CaptureSiteIntegrity(ctx context.Context, config string) (IntegrityBaseline
 	if err != nil {
 		return IntegrityBaseline{}, err
 	}
-	defer func() { _ = dir.Close() }()
+	defer func() { retErr = errors.Join(retErr, dir.Close()) }()
 	if err := publishSiteContent(dir, filepath.Base(profile.Baseline), raw); err != nil {
 		return IntegrityBaseline{}, err
 	}
 	return baseline, nil
 }
 
-func CheckSiteIntegrity(ctx context.Context, config string) ([]IntegrityDifference, error) {
+func CheckSiteIntegrity(ctx context.Context, config string) (_ []IntegrityDifference, retErr error) {
 	profile, binding, err := loadIntegrityProfile(config)
 	if err != nil {
 		return nil, err
 	}
 	var baseline IntegrityBaseline
-	if err := DecodeFile(profile.Baseline, &baseline); err != nil {
+	raw, err := readPrivate(profile.Baseline, maxIntegrityBaselineBytes)
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeSiteJSON(raw, &baseline); err != nil {
 		return nil, err
 	}
 	if baseline.Scope != binding || baseline.At.IsZero() || len(baseline.Files) != len(profile.Paths) {
@@ -119,7 +138,7 @@ func CheckSiteIntegrity(ctx context.Context, config string) ([]IntegrityDifferen
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	differences := make([]IntegrityDifference, 0)
 	for index, prior := range baseline.Files {
 		if err := ctx.Err(); err != nil {
@@ -139,6 +158,11 @@ func CheckSiteIntegrity(ctx context.Context, config string) ([]IntegrityDifferen
 			continue
 		}
 		differences = append(differences, IntegrityDifference{Path: prior.Path, State: state})
+	}
+	trees, err := checkIntegrityTrees(ctx, root, profile.Directories, baseline.Trees)
+	differences = append(differences, trees...)
+	if err != nil {
+		return differences, err
 	}
 	if len(differences) > 0 {
 		return differences, errors.New("site integrity drift detected")

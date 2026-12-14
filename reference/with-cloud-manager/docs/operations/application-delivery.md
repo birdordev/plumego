@@ -905,9 +905,9 @@ CMP_TEST_PROJECT_RUNTIME_MATRIX=/absolute/private/runtime-matrix.json \
 
 审批链路使用 `go test ./app/integration/api -run '^TestAcceptanceProjectRuntimeApprovalAndLostReceipt$' -v` 验收。准备独立 PostgreSQL 实例并设置 `CLOUD_MANAGER_TEST_DATABASE_URL`，在隔离 Linux 主机上设置 `CMP_TEST_RUNTIME_NODE_ARCHIVE`、`CMP_TEST_RUNTIME_NODE_VERSION` 和 `CMP_TEST_RUNTIME_NODE_SHA256`。测试启动真实站点连接器，覆盖回执丢失后的只读核验、发布前中断和未授权回执拒绝。
 
-## 限定文件完整性检查
+## 站点文件与目录完整性检查
 
-`integrity-baseline` 使用私有 JSON 中的 `root`、`baseline` 和相对路径数组 `paths`。它在站点目录之外保存一次性的基线。用 `integrity-check` 定期只读对照内容、大小和权限，可区分修改、缺失及无法验证。目录之外及通过符号链接访问的目标会被拒绝。该检查以非零退出报告偏差，可交由站点通知系统消费。
+`integrity-baseline` 使用私有 JSON 中的 `root`、`baseline` 和相对路径数组 `paths`。可选的 `directories` 递归检查明确指定的目录，可与 `paths` 一起使用。基线保存在站点目录之外。`integrity-check` 只读报告新增、修改、缺失或无法验证，并以非零状态报告偏差。 [站点完整性范围与限制](site-integrity.md)
 
 ## HTTPS 证书检查
 
