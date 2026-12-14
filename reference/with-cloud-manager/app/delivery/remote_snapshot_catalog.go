@@ -20,12 +20,13 @@ const maxRemoteSnapshotListing = 384 << 10
 var errRemoteSnapshotCatalogLimit = errors.New("remote snapshot catalog exceeds the listing limit; select a backup ID or a narrower prefix")
 
 type RemoteSnapshotEntry struct {
-	ID             string     `json:"id"`
-	ManifestSHA256 string     `json:"manifest_sha256"`
-	Status         string     `json:"status"`
-	Bytes          int64      `json:"bytes,omitempty"`
-	Engine         string     `json:"engine,omitempty"`
-	CreatedAt      *time.Time `json:"created_at,omitempty"`
+	ID                       string     `json:"id"`
+	ManifestSHA256           string     `json:"manifest_sha256"`
+	Status                   string     `json:"status"`
+	Bytes                    int64      `json:"bytes,omitempty"`
+	Engine                   string     `json:"engine,omitempty"`
+	CreatedAt                *time.Time `json:"created_at,omitempty"`
+	AdmissionArchiveDatabase string     `json:"admission_archive_database,omitempty"`
 }
 
 type RemoteSnapshotCatalog struct {
@@ -89,6 +90,9 @@ func (t SnapshotTransfer) listRemoteSnapshots(ctx context.Context) (RemoteSnapsh
 		}
 		if err == nil && namePattern.MatchString(meta.Engine) {
 			entry.Bytes, entry.Engine, entry.CreatedAt = meta.Bytes, meta.Engine, &meta.CreatedAt
+			if meta.Engine == panelSnapshotEngine && sqlNamePattern.MatchString(meta.AdmissionArchiveDatabase) {
+				entry.AdmissionArchiveDatabase = meta.AdmissionArchiveDatabase
+			}
 			entry.Status = "payload_missing"
 			if files.payload {
 				entry.Status = "payload_listed"

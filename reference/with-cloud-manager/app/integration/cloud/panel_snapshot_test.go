@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,7 +21,7 @@ func TestAcceptancePanelSnapshotRestore(t *testing.T) {
 	if os.Getenv("CLOUD_MANAGER_TEST_PANEL_RESTORE") != "1" {
 		t.Skip("set CLOUD_MANAGER_TEST_PANEL_RESTORE=1 for the panel recovery drill")
 	}
-	testPanelSnapshotRestore(t, "")
+	testPanelSnapshotRestore(t, "", false)
 }
 
 func TestAcceptanceScheduledPanelSnapshotRestore(t *testing.T) {
@@ -33,10 +32,17 @@ func TestAcceptanceScheduledPanelSnapshotRestore(t *testing.T) {
 	if !filepath.IsAbs(rclone) {
 		t.Fatal("CLOUD_MANAGER_TEST_PANEL_SCHEDULE_RCLONE must be an absolute path")
 	}
-	testPanelSnapshotRestore(t, rclone)
+	testPanelSnapshotRestore(t, rclone, true)
 }
 
-func testPanelSnapshotRestore(t *testing.T, rclone string) {
+func TestAcceptancePanelSnapshotWithAdmissionArchive(t *testing.T) {
+	if os.Getenv("CLOUD_MANAGER_TEST_PANEL_RESTORE") != "1" {
+		t.Skip("set CLOUD_MANAGER_TEST_PANEL_RESTORE=1 for the panel and admission archive drill")
+	}
+	testPanelSnapshotRestore(t, "", true)
+}
+
+func testPanelSnapshotRestore(t *testing.T, rclone string, includeArchive bool) {
 	t.Helper()
 	cli := os.Getenv("CLOUD_MANAGER_TEST_SITE_DELIVERY")
 	if !filepath.IsAbs(cli) {
@@ -78,13 +84,12 @@ func testPanelSnapshotRestore(t *testing.T, rclone string) {
 	profile := delivery.PanelSnapshotProfile{Panel: "recovery-drill", BackupID: "baseline", Repository: repo,
 		PostgresBin: filepath.Dir(pgDump), ServiceFile: serviceFile, Database: "postgres",
 		Settings: map[string]string{"api-env": settingsFile}}
-	data, err := json.Marshal(profile)
-	if err != nil {
-		t.Fatal(err)
+	var admissions *panelAdmissionDrill
+	if includeArchive {
+		profile.AdmissionArchiveDatabase = "postgres"
+		admissions = preparePanelAdmissionDrill(t, cli, profileFile, profile, source.socket)
 	}
-	if err := os.WriteFile(profileFile, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	writePanelScheduleJSON(t, profileFile, profile)
 	backupID := profile.BackupID
 	if rclone == "" {
 		pitrCommand(t, cli, "panel-backup", "-panel-backup-profile", profileFile)
@@ -98,6 +103,9 @@ func testPanelSnapshotRestore(t *testing.T, rclone string) {
 	digest := sha256.Sum256(meta)
 	pitrExec(t, primary, "UPDATE cmp_inventory_objects SET external_id='after-snapshot' WHERE external_id='before-snapshot'")
 	checkPanelSnapshotAssets(t, primary, false)
+	if admissions != nil {
+		admissions.record(t, 2)
+	}
 
 	destination := filepath.Join(base, "staged")
 	stageArgs := []string{"panel-restore-stage", "-repository", repo, "-id", backupID, "-destination", destination, "-manifest-sha256"}
@@ -123,6 +131,11 @@ func testPanelSnapshotRestore(t *testing.T, rclone string) {
 		"--no-owner", "--no-privileges", "--no-tablespaces", filepath.Join(destination, "panel.dump"))
 	checkPanelSnapshotAssets(t, recovered, true)
 	checkPanelSnapshotAssets(t, primary, false)
+	if admissions != nil {
+		admissions.verifyRestore(t, destination)
+	} else if _, err := os.Stat(filepath.Join(destination, "admission-archive.dump")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected admission archive for legacy panel snapshot: %v", err)
+	}
 }
 
 func rejectDamagedPanelSnapshot(t *testing.T, cli, payloadPath string, args []string) {

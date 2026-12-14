@@ -21,7 +21,7 @@
 }
 ```
 
-连接文件使用 libpq 的 `[panel]` 节，显式指定主机、用户和 TLS 参数。需要密码文件时，在该节使用绝对路径的 `passfile`。连接文件只用于备份，命令不会把它自动写入制品。所选设置文件必须是私有常规文件，名称只允许小写字母、数字和连字符，最多 32 个，每个最多 1 MiB。可按需纳入自有证书材料或外部密钥引用。部署镜像、数据库全局角色和独立的受理归档库需要分别保全，外部密钥仍由对应密钥系统管理。备份窗口内暂停配置发布，确保选取的配置与数据库版本配套。 [PostgreSQL 连接服务文件](https://www.postgresql.org/docs/18/libpq-pgservice.html) · [pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html)
+连接文件使用 libpq 的 `[panel]` 节，显式指定主机、用户和 TLS 参数。需要密码文件时，在该节使用绝对路径的 `passfile`。连接文件只用于备份，命令不会把它自动写入制品。所选设置文件必须是私有常规文件，名称只允许小写字母、数字和连字符，最多 32 个，每个最多 1 MiB。可按需纳入自有证书材料或外部密钥引用。部署镜像和数据库全局角色需要分别保全，外部密钥仍由对应密钥系统管理。备份窗口内暂停配置发布，确保选取的配置与数据库版本配套。 [PostgreSQL 连接服务文件](https://www.postgresql.org/docs/18/libpq-pgservice.html) · [pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html)
 
 ```sh
 umask 077
@@ -30,6 +30,12 @@ shasum -a 256 "$repository/before-maintenance/manifest.json"
 ```
 
 备份先检查数据库含有面板操作账本及工作区结构，再生成 PostgreSQL 自定义格式的逻辑转储。恢复审批记录实际清单文件的 SHA-256。上传时 `backup_id` 指向该恢复点。
+
+### 纳入独立受理归档库
+
+如部署了独立的受理回执归档，在备份配置增加 `"admission_archive_database": "cloud_manager_receipts"`。在同一私有 libpq 连接文件添加 `[admission-archive]` 节，并将它指向实际归档库。归档库必须具备归档和确认表，并且与面板库分离。任一转储失败都不会发布新的恢复点。省略此项可继续按原方式备份面板。
+
+两个数据库分别执行事务一致的逻辑转储，快照清单记录包含的数据库。需要共同切换截止点时，先停止新受理，确认已受理事件已归档，再取备份及独立核对证据。恢复时通过派发冻结与回执对账验证截止点。本地及站外保留策略分别为仅面板及包含指定归档库的恢复点计算最低保留数量。 [PostgreSQL 逻辑备份](https://www.postgresql.org/docs/18/app-pgdump.html) · [恢复栅栏与签名解冻](recovery-and-events.md)
 
 ## 定时备份与站外重试
 
@@ -53,7 +59,7 @@ shasum -a 256 "$repository/before-maintenance/manifest.json"
 site-delivery protection-tick -schedule "$panel_schedule"
 ```
 
-远端认证或网络失败时，命令返回错误，并在结果中保留已创建的快照。同一计划日重试会核对原快照的面板名、数据库和载荷摘要，再继续上传。远端回执确认后，同一计划日的重试沿用该回执。用 `snapshot-remote-verify` 可重新验证远端当前状态。 [站外备份发现、校验和回收](remote-snapshot-catalog.md)
+远端认证或网络失败时，命令返回错误，并在结果中保留已创建的快照。同一计划日重试会核对原快照的面板名、面板与归档库名称及载荷摘要，再继续上传。远端回执确认后，同一计划日的重试沿用该回执。用 `snapshot-remote-verify` 可重新验证远端当前状态。同一计划日新增归档库覆盖时，先用新的备份编号手动备份，或从下一计划日起使用新的配置。 [站外备份发现、校验和回收](remote-snapshot-catalog.md)
 
 ## 隔离恢复
 
@@ -75,6 +81,8 @@ pg_restore --host "$drill_socket" --username "$drill_owner" \
   --no-owner --no-privileges --no-tablespaces "$recovery_dir/staged/panel.dump"
 ```
 
+从站外选择恢复点时，可在 `snapshot-remote-list` 的清单记录中查看 `admission_archive_database`。包含归档库的恢复点暂存后还会生成 `admission-archive.dump`。将它导入独立的空归档库，使用与上例相同的事务和权限选项，并显式指定归档库的私有套接字。用独立的归档连接运行 `cloud-manager admission-archive export SOURCE FROM THROUGH`，按原归档来源核对回执编号、正文摘要和确认时间。保持发布器暂停，直到归档与面板恢复点完成对账。 [pg_restore](https://www.postgresql.org/docs/18/app-pgrestore.html)
+
 用新的隔离部署配置启动面板 API 并绑定环回地址。确保数据库连接指向演练套接字，配置中的外部凭据、服务地址和网关身份逐项重新绑定。校验 `/readyz`，再使用范围受限的演练身份读回已知资产和项目。记下恢复点时间、就绪时间和业务读回时间。恢复出的历史数据可包含已授权令牌、会话和待执行任务。启动任务 Worker、控制器或事件发布器前，须按照跨状态恢复流程完成派发冻结与回执对账。 [连接隔离](https://www.postgresql.org/docs/18/runtime-config-connection.html) · [恢复栅栏与签名解冻](recovery-and-events.md)
 
 ## 可复跑验收
@@ -83,9 +91,9 @@ pg_restore --host "$drill_socket" --username "$drill_owner" \
 
 ```sh
 CLOUD_MANAGER_TEST_PANEL_RESTORE=1 go test -race -count=1 -timeout 4m \
-  ./app/integration/cloud -run '^TestAcceptancePanelSnapshotRestore$' -v
+  ./app/integration/cloud -run '^TestAcceptancePanelSnapshot(Restore|WithAdmissionArchive)$' -v
 ```
 
-演练使用两个独立 PostgreSQL 数据目录和套接字。覆盖真实 CLI 备份、错误摘要拒绝、目标目录保护、配置原样读回、事务式导入、恢复后面板就绪和带项目授权的资产读回。源库在快照后发生的修改仍只存在于源库。
+演练使用两个独立 PostgreSQL 数据目录和套接字。覆盖真实 CLI 备份、错误摘要拒绝、目标目录保护、配置原样读回、事务式导入、恢复后面板就绪和带项目授权的资产读回。源库在快照后发生的修改仍只存在于源库。归档演练另外校验来源隔离、任一库备份失败时不发布半成品、独立归档库恢复及确认回执读回。
 
 计划验收另外需要将 `CLOUD_MANAGER_TEST_PANEL_SCHEDULE_RCLONE` 设为 rclone 二进制绝对路径，再运行 `TestAcceptanceScheduledPanelSnapshotRestore`。演练通过有认证的 WebDAV 测试端点验证上传失败、重试、同日回执复用，以及从加密站外副本取回后恢复面板并读回资产。

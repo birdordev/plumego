@@ -47,6 +47,14 @@ func runScheduledPanelBackup(t *testing.T, cli, rclone, base, profileFile string
 	if tick, err := panelProtectionCLI(t, cli, scheduleFile); err == nil || tick.Snapshot != nil {
 		t.Fatalf("existing backup from a different database was reused: %+v %v", tick, err)
 	}
+	if profile.AdmissionArchiveDatabase != "" {
+		changed = profile
+		changed.AdmissionArchiveDatabase = "other_archive"
+		writePanelScheduleJSON(t, profileFile, changed)
+		if tick, err := panelProtectionCLI(t, cli, scheduleFile); err == nil || tick.Snapshot != nil {
+			t.Fatalf("existing backup from a different archive was reused: %+v %v", tick, err)
+		}
+	}
 	if err := os.WriteFile(settingsFile, []byte("changed after backup\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +79,16 @@ func runScheduledPanelBackup(t *testing.T, cli, rclone, base, profileFile string
 	}
 	transfer.Repository, transfer.BackupID = fetched, id
 	writePanelScheduleJSON(t, transferFile, transfer)
+	listing, err := exec.CommandContext(t.Context(), cli, "snapshot-remote-list", "-snapshot-transfer", transferFile).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog delivery.RemoteSnapshotCatalog
+	if err := json.Unmarshal(listing, &catalog); err != nil || len(catalog.Entries) != 1 ||
+		catalog.Entries[0].ManifestSHA256 != retried.Remote.ManifestSHA256 ||
+		catalog.Entries[0].AdmissionArchiveDatabase != profile.AdmissionArchiveDatabase {
+		t.Fatalf("remote catalog lost the admission archive coverage: %+v, %v", catalog, err)
+	}
 	pitrCommand(t, cli, "snapshot-remote-verify", "-snapshot-transfer", transferFile, "-manifest-sha256", retried.Remote.ManifestSHA256)
 	pitrCommand(t, cli, "snapshot-fetch", "-snapshot-transfer", transferFile, "-manifest-sha256", retried.Remote.ManifestSHA256)
 	return fetched, id

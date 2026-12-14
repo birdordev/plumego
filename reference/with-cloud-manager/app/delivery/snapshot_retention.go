@@ -42,7 +42,11 @@ type snapshotRetentionCandidate struct {
 }
 
 type restorePointScope struct {
-	engine, engineID, source, database, image string
+	engine, engineID, source, database, image, admissionArchiveDatabase string
+}
+
+func (m SnapshotManifest) retentionScope() restorePointScope {
+	return restorePointScope{m.Engine, m.EngineID, m.Source, m.Database, m.Image, m.AdmissionArchiveDatabase}
 }
 
 func PlanSnapshotRetention(ctx context.Context, path string, now time.Time) (SnapshotRetentionPlan, error) {
@@ -98,7 +102,7 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 			continue
 		}
 		m := item.manifest
-		scope := restorePointScope{m.Engine, m.EngineID, m.Source, m.Database, m.Image}
+		scope := m.retentionScope()
 		if !m.CreatedAt.Before(plan.Cutoff) || kept[scope] < r.policy.RetainLast || recoveryArtifacts[m.ID] {
 			plan.Protected = append(plan.Protected, item.entry)
 			// 未来时间的制品继续保留，但不可取代已知的恢复点。

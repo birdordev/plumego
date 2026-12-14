@@ -15,16 +15,17 @@ import (
 const maxSnapshotBytes int64 = 64 << 30
 
 type SnapshotManifest struct {
-	Version   int       `json:"format_version"`
-	ID        string    `json:"id"`
-	Engine    string    `json:"engine"`
-	EngineID  string    `json:"engine_id,omitempty"`
-	Source    string    `json:"source"`
-	Image     string    `json:"image,omitempty"`
-	Database  string    `json:"database,omitempty"`
-	Bytes     int64     `json:"bytes"`
-	SHA256    string    `json:"sha256"`
-	CreatedAt time.Time `json:"created_at"`
+	Version                  int       `json:"format_version"`
+	ID                       string    `json:"id"`
+	Engine                   string    `json:"engine"`
+	EngineID                 string    `json:"engine_id,omitempty"`
+	Source                   string    `json:"source"`
+	Image                    string    `json:"image,omitempty"`
+	Database                 string    `json:"database,omitempty"`
+	AdmissionArchiveDatabase string    `json:"admission_archive_database,omitempty"`
+	Bytes                    int64     `json:"bytes"`
+	SHA256                   string    `json:"sha256"`
+	CreatedAt                time.Time `json:"created_at"`
 }
 
 type snapshotWriter struct {

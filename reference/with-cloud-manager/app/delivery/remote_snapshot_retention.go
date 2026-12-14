@@ -139,7 +139,7 @@ func (s remoteRetentionSession) plan(ctx context.Context, now time.Time) (Remote
 	kept := make(map[restorePointScope]int)
 	for _, item := range candidates {
 		meta := item.manifest
-		scope := restorePointScope{meta.Engine, meta.EngineID, meta.Source, meta.Database, meta.Image}
+		scope := meta.retentionScope()
 		key := remoteSnapshotKey{id: item.entry.ID, checksum: item.entry.ManifestSHA256}
 		if !meta.CreatedAt.Before(plan.Cutoff) || kept[scope] < s.policy.RetainLast || s.pins[key] || localPins[key.id] {
 			plan.Protected = append(plan.Protected, item.entry)

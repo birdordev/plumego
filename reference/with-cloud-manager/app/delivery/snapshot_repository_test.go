@@ -135,3 +135,31 @@ func TestSnapshotRetentionPreservesVerifiedPointsAndRecoversReclaim(t *testing.T
 		t.Fatalf("incorrect usage after reclaim: %+v, %v", usage, err)
 	}
 }
+
+func TestSnapshotRetentionPreservesPanelArchiveCoverage(t *testing.T) {
+	root := privateRepositoryFixture(t, SnapshotRepositoryPolicy{Version: 1, RetainDays: 2, RetainLast: 1})
+	now := time.Now().UTC()
+	for _, point := range []struct {
+		id, archive string
+		age         int
+	}{
+		{id: "old-both", archive: "receipts", age: 9},
+		{id: "latest-both", archive: "receipts", age: 8},
+		{id: "panel-only", age: 0},
+	} {
+		meta, err := createRepositoryFixture(t.Context(), root, SnapshotManifest{ID: point.id, Engine: panelSnapshotEngine,
+			Source: "site-panel", Database: "panel", AdmissionArchiveDatabase: point.archive}, point.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta.CreatedAt = now.AddDate(0, 0, -point.age)
+		writeRepositoryFixtureJSON(t, filepath.Join(root, point.id, "manifest.json"), meta)
+	}
+	plan, err := PlanSnapshotRetention(t.Context(), root, now)
+	if err != nil || len(plan.Remove) != 1 || plan.Remove[0].ID != "old-both" ||
+		len(plan.Protected) != 2 || !slices.ContainsFunc(plan.Protected, func(entry SnapshotRetentionEntry) bool {
+		return entry.ID == "latest-both"
+	}) {
+		t.Fatalf("panel-only point displaced complete archive coverage: %+v, %v", plan, err)
+	}
+}

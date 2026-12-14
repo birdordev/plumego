@@ -28,10 +28,11 @@ type ProtectionTick struct {
 }
 
 type scheduledSnapshotSource struct {
-	backup     func(context.Context) (SnapshotManifest, error)
-	repository string
-	name       string
-	database   string
+	backup                   func(context.Context) (SnapshotManifest, error)
+	repository               string
+	name                     string
+	database                 string
+	admissionArchiveDatabase string
 }
 
 func (s ProtectionSchedule) latestSlot(now time.Time) (time.Time, error) {
@@ -101,7 +102,8 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (_ Prote
 			return tick, err
 		}
 		defer func() { retErr = errors.Join(retErr, file.Close()) }()
-		if meta.Engine != spec.Source || meta.Source != source.name || source.database != "" && meta.Database != source.database {
+		if meta.Engine != spec.Source || meta.Source != source.name || source.database != "" && meta.Database != source.database ||
+			meta.AdmissionArchiveDatabase != source.admissionArchiveDatabase {
 			return tick, errors.New("existing scheduled snapshot failed verification")
 		}
 		if err := verifySnapshot(ctx, file, meta); err != nil {
@@ -136,7 +138,7 @@ func (s ProtectionSchedule) snapshotSource(id string) (scheduledSnapshotSource, 
 		}
 		profile.BackupID = id
 		return scheduledSnapshotSource{backup: profile.backup, repository: profile.Repository,
-			name: profile.Panel, database: profile.Database}, nil
+			name: profile.Panel, database: profile.Database, admissionArchiveDatabase: profile.AdmissionArchiveDatabase}, nil
 	}
 	if s.Source == "clickhouse" {
 		profile, err := loadClickHouseSnapshot(s.SourceProfile)
