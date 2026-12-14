@@ -1,0 +1,9 @@
+{
+  "upload_quota.title": "專案上傳配額",
+  "upload_quota.usage": "有效上傳 {{0}} / {{1}} · 已保留 {{2}} / {{3}} MiB",
+  "upload_quota.hint": "此專案的所有站點連接器共用配額。任一上限設為 0 可暫停新上傳，既有上傳可繼續。",
+  "upload_quota.session_limit": "有效上傳數上限",
+  "upload_quota.byte_limit": "保留空間上限（MiB）",
+  "upload_quota.save": "儲存上傳配額",
+  "upload_quota.saved": "上傳配額已儲存。"
+}

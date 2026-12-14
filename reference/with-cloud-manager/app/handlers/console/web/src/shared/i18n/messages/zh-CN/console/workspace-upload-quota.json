@@ -1,0 +1,9 @@
+{
+  "upload_quota.title": "项目上传配额",
+  "upload_quota.usage": "有效上传 {{0}} / {{1}} · 已预留 {{2}} / {{3}} MiB",
+  "upload_quota.hint": "本项目所有站点连接器共用配额。任一上限设为 0 可暂停新上传，已有上传可以续传。",
+  "upload_quota.session_limit": "有效上传数上限",
+  "upload_quota.byte_limit": "预留空间上限（MiB）",
+  "upload_quota.save": "保存上传配额",
+  "upload_quota.saved": "上传配额已保存。"
+}

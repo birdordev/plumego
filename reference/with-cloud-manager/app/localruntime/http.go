@@ -68,6 +68,7 @@ func Register(app *core.App, store Store) error {
 		registerWorkspaceCopy(app, store),
 		registerWorkspaceArchive(app, store),
 		registerWorkspaceUploads(app, store),
+		registerWorkspaceUploadQuota(app, store),
 	)
 }
 
@@ -205,6 +206,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	workspaceCopyHints(hints, operation)
 	workspaceArchiveHints(hints, operation)
 	workspaceUploadHints(hints, operation)
+	workspaceUploadQuotaHints(hints, operation)
 	set := func(method, route, id, status, description string, write bool) openapi.Op {
 		op := operation(id, status, description, write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid connector request"}

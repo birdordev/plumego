@@ -1,0 +1,9 @@
+{
+  "upload_quota.title": "Project upload quota",
+  "upload_quota.usage": "Active uploads {{0}} / {{1}} · Reserved storage {{2}} / {{3}} MiB",
+  "upload_quota.hint": "Applies across all site connectors in this project. Set either limit to zero to pause new uploads. Existing uploads can resume.",
+  "upload_quota.session_limit": "Active upload limit",
+  "upload_quota.byte_limit": "Reserved storage limit (MiB)",
+  "upload_quota.save": "Save upload quota",
+  "upload_quota.saved": "Upload quota saved."
+}

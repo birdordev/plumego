@@ -128,8 +128,15 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64) {
 	if size == delivery.WorkspaceUploadLimit {
 		assertWorkspaceUploadReservation(t, db, app, tokens["admin"], s, m, send)
 	}
+	quotaManaged := size != delivery.WorkspaceUploadLimit
+	if quotaManaged {
+		assertWorkspaceUploadQuotaManagement(t, send, size)
+	}
 	var checkpoint localruntime.WorkspaceUploadState
 	send("POST", root, "admin", workspaceJSON(t, m), 201, &checkpoint)
+	if quotaManaged {
+		pauseWorkspaceUploadQuota(t, send, m)
+	}
 	send("POST", target+"/submit", "admin", "", 409, nil)
 	one := partAt(0)
 	two := partAt(delivery.WorkspaceRangeBytes)
