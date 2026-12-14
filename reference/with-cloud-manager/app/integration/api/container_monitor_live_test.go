@@ -56,7 +56,7 @@ func assertLiveContainerMonitor(t *testing.T, db *sql.DB, server *httptest.Serve
 	}
 
 	alertCheck := runtime == "containerd" && os.Getenv("CLOUD_MANAGER_LIVE_CONTAINERD_ALERT") == "1"
-	timeout := 20 * time.Second
+	timeout := 45 * time.Second
 	if alertCheck {
 		timeout = 190 * time.Second
 	}
@@ -71,19 +71,19 @@ func assertLiveContainerMonitor(t *testing.T, db *sql.DB, server *httptest.Serve
 			t.Errorf("unexpected connector exit: %v", err)
 		}
 	}()
-	wait := func(check func() bool) {
+	wait := func(condition string, check func() bool) {
 		t.Helper()
 		for !check() {
 			select {
 			case <-ctx.Done():
-				t.Fatal("live container monitor did not complete")
-			case <-time.After(100 * time.Millisecond):
+				t.Fatalf("waiting for live %s %s: %v", runtime, condition, ctx.Err())
+			case <-time.After(250 * time.Millisecond):
 			}
 		}
 	}
 	name := configured[0].Name
 	const project = "/v1/tenants/tenant/projects/project"
-	wait(func() bool {
+	wait("monitoring source", func() bool {
 		var sources localruntime.ContainerSourcePage
 		send("GET", project+"/container-monitor/sources?connector=mac", "viewer", "", 200, &sources)
 		for _, source := range sources.Items {
@@ -101,10 +101,17 @@ func assertLiveContainerMonitor(t *testing.T, db *sql.DB, server *httptest.Serve
 	if page.Total != 2 || len(page.Items) != 2 || page.Measured != 2 {
 		t.Fatalf("live report did not expose both containers and their metrics: %+v", page)
 	}
-	var history localruntime.ContainerSeries
-	send("GET", base+"/series?uid="+page.Items[0].ID, "viewer", "", 200, &history)
-	if len(history.Points) == 0 || history.Points[0].CPU == nil || history.Points[0].Memory == nil {
-		t.Fatalf("real container history has no measured CPU or memory: %+v", history)
+	for _, item := range page.Items {
+		wait("CPU and memory history for "+item.Name, func() bool {
+			var history localruntime.ContainerSeries
+			send("GET", base+"/series?uid="+item.ID, "viewer", "", 200, &history)
+			for _, point := range history.Points {
+				if point.CPU != nil && point.Memory != nil {
+					return true
+				}
+			}
+			return false
+		})
 	}
 	if !logs {
 		return
@@ -112,12 +119,12 @@ func assertLiveContainerMonitor(t *testing.T, db *sql.DB, server *httptest.Serve
 	logPath := path + "/" + page.Items[0].ID + "/logs"
 	var record localruntime.ContainerLog
 	send("POST", logPath, "admin", "{}", 201, &record)
-	wait(func() bool {
+	wait("diagnostic receipt", func() bool {
 		send("GET", logPath+"/"+record.ID, "admin", "", 200, &record)
 		return record.Status == "ready" || record.Status == "unavailable"
 	})
 	if record.Status != "ready" || len(record.Result) == 0 || record.Result[0].Code != "startup" {
-		t.Fatalf("live receipt did not return safe Docker diagnostics: %+v", record)
+		t.Fatalf("live %s receipt did not return safe startup diagnostics: %+v", runtime, record)
 	}
 	if alertCheck {
 		assertLiveContainerdAlert(t, ctx, db, send, name, page)

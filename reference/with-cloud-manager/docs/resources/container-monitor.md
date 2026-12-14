@@ -72,4 +72,6 @@ CLOUD_MANAGER_TEST_DATABASE_URL="$CONTAINER_TEST_DSN" \
   go -C reference/with-cloud-manager test -v ./app/integration/api -run '^TestAcceptanceLocalConnector$'
 ```
 
-验证 Colima containerd 时，将配置路径设为 `CLOUD_MANAGER_LIVE_CONTAINERD_PROFILE`。启用 `CLOUD_MANAGER_LIVE_CONTAINERD_ALERT=1` 可在真实 Compose 健康检查失败持续两分钟后验证告警。等待测试打印容器告警打开，再让该隔离测试容器通过健康检查，测试将核对同一告警的恢复状态。
+验证 Colima containerd 时，将配置路径设为 `CLOUD_MANAGER_LIVE_CONTAINERD_PROFILE`。可以同时设置两个来源配置。测试会等待独立容器与 Compose 服务各自的历史数据同时具备 CPU 与内存。Docker 的首个采样桶可能只有内存，计算 CPU 需要一段有效的计数器差值。
+
+启用 `CLOUD_MANAGER_LIVE_CONTAINERD_ALERT=1` 前，先让隔离 Compose 服务的健康检查失败并保持运行。等待测试打印容器告警打开，再让该容器通过健康检查。测试核对持续两分钟的异常只产生一条告警，并由后续真实快照更新同一告警的恢复状态。
