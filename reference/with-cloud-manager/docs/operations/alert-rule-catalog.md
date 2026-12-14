@@ -16,6 +16,21 @@
 
 使用 `GET /v1/tenants/:tenant/projects/:project/alert-rule-sources/linux-hosts` 枚举当前项目主机，可用上一页的 `next` 作为 `after`。使用 `GET /v1/tenants/:tenant/projects/:project/local-connectors/:connector/host-threshold-rules` 读取阈值。对同一路径追加 `/:metric` 并发起 PUT，正文提供 `resource`、`after`、`enabled`、`window_minutes` 和 `threshold`。创建时版本为 0。资源身份或版本已变化时返回 409，重新读取可获得最新状态。可在接收组中按 `linux_host_threshold` 匹配，并在连接器诊断时间线查看告警开闭。
 
+### Linux 主机扩展指标
+
+应用迁移 `0452_local_host_detail_threshold_alerts`，升级 API、告警控制器和控制台。在同一个 Linux 主机规则编辑区可配置以下监测项。
+
+| 指标 | 采样值与单位 |
+| --- | --- |
+| `disk_io_bps` | 每块已配置磁盘的读写字节速率相加，取最高的单盘值，单位为字节/秒 |
+| `network_drops_ps` | 每张已配置网卡的收发丢包速率相加，取最高的单网卡值，单位为包/秒 |
+| `inode_bp` | 在已配置且提供 inode 总数的文件系统中，取最高占用率，9000 基点等于 90% |
+| `swap_bp` | Swap 已用量占总量的比例，9000 基点等于 90% |
+
+扩展指标沿用连续分钟窗口和主机身份绑定。该分钟没有可用目标，或配置中的目标读取失败时，视为缺样。inode 总数为零的挂载点不参与统计。未启用 Swap 时没有可用占用率。缺样和混合窗口保留已有告警，停用规则、撤销连接器或上报替换主机时关闭监控。
+
+原规则列表继续返回基础三项。扩展规则从 `/host-threshold-rules/details` 读取，写入沿用 `PUT /host-threshold-rules/:metric`。主机目录中的 `detail_configured`、`detail_enabled` 单独报告扩展规则数量。接收组可按 `linux_host_detail_threshold` 设置投递，告警详情可打开对应连接器及其诊断时间线。扩展评估由新版控制器负责，旧版控制器仍处理原有规则。
+
 ## 连接器失联与主机采样中断
 
 升级前运行 `migrate` 应用 `0434_local_monitor_freshness_alerts`。项目告警列表可按两类规则筛选，详情可进入对应连接器，时间线保留打开和关闭记录。通知接收组、维护窗口和单条告警静默沿用项目配置。

@@ -9,5 +9,10 @@
   "host_threshold.evidence": "每分钟连续采样，整个窗口达到阈值时触发，整个窗口低于阈值时恢复。缺少采样时保留告警状态。",
   "host_threshold.previous_host": "此规则此前绑定到 {{0}}。保存后会绑定到所选主机。",
   "host_threshold.recovered": "用量已恢复到阈值以下",
-  "host_threshold.ended": "主机阈值监控已结束"
+  "host_threshold.ended": "主机阈值监控已结束",
+  "host_threshold.detail": "Linux 主机扩展指标",
+  "host_threshold.disk_io": "单盘最高读写吞吐量（字节/秒）",
+  "host_threshold.network_drops": "单网卡最高收发丢包速率（包/秒）",
+  "host_threshold.inode": "文件系统最高 inode 占用率（基点，9000 表示 90%）",
+  "host_threshold.swap": "Swap 使用率（基点，9000 表示 90%）"
 }

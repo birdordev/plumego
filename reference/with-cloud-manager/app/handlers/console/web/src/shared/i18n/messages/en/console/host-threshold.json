@@ -9,5 +9,10 @@
   "host_threshold.evidence": "A full window of consecutive minute samples must meet or exceed the threshold to open an alert. To resolve it, a full window must stay below the threshold. Missing samples leave the alert unchanged.",
   "host_threshold.previous_host": "This rule was bound to {{0}}. Saving binds it to the selected host.",
   "host_threshold.recovered": "Usage returned below the threshold",
-  "host_threshold.ended": "Host threshold monitoring ended"
+  "host_threshold.ended": "Host threshold monitoring ended",
+  "host_threshold.detail": "Linux host I/O and capacity thresholds",
+  "host_threshold.disk_io": "Highest disk read and write throughput (bytes/s)",
+  "host_threshold.network_drops": "Highest interface receive and transmit drops (packets/s)",
+  "host_threshold.inode": "Highest filesystem inode usage (basis points, 9000 is 90%)",
+  "host_threshold.swap": "Swap usage (basis points, 9000 is 90%)"
 }

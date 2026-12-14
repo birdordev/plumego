@@ -1,6 +1,6 @@
 import { workloadSourceRule, workloadSourceRules } from './workload-source'
 import { translate } from '@/shared/i18n/runtime'
-import { hostThresholdMetrics } from './rules/host/labels'
+import { hostThresholdMetrics, isHostThresholdAlert } from './rules/host/labels'
 import { bareMetalAlertLabels, bareMetalAlertSource, bareMetalAlertTitles } from './bare-metal-labels'
 
 export const bucketDataProtectionFindings: Readonly<Partial<Record<string, string>>> = {
@@ -39,6 +39,7 @@ const projectAlertRules = {
   ...monitorFreshnessLabels,
   ...workloadSourceRules,
   linux_host_threshold: translate('host_threshold.title'),
+  linux_host_detail_threshold: translate('host_threshold.detail'),
   website_tls_health: translate('certificates.alert_rule'),
   website_traffic_source_unhealthy: translate('website_health.alert'),
   website_traffic_threshold: translate('traffic.threshold_alert'),
@@ -107,7 +108,7 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
       ? translate('freshness.connector_recovered') : translate('freshness.host_sampling_recovered')
     if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
   }
-  if (rule === 'linux_host_threshold') {
+  if (isHostThresholdAlert(rule)) {
     if (reason === 'aligned') return translate('host_threshold.recovered')
     if (reason === 'monitoring_ended') return translate('host_threshold.ended')
   }
@@ -182,7 +183,7 @@ export function isContainerAlertRule(rule: string) {
 }
 
 export function hostThresholdAlertSource(rule: string, source: string | undefined) {
-  if (rule === 'linux_host_threshold' && source && Object.hasOwn(hostThresholdMetrics, source)) {
+  if (isHostThresholdAlert(rule) && source && Object.hasOwn(hostThresholdMetrics, source)) {
     return hostThresholdMetrics[source as keyof typeof hostThresholdMetrics].name
   }
 }

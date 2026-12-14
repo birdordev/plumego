@@ -1,11 +1,17 @@
 WITH clock AS (
     SELECT date_trunc('minute', statement_timestamp()) AS cutoff
+), rules AS (
+    SELECT tenant_id,project_id,connector_id,resource_id,metric,enabled,window_minutes,threshold,'linux_host_threshold' AS family
+    FROM cmp_local_host_threshold_rules WHERE (tenant_id,project_id)=($1,$2)
+    UNION ALL
+    SELECT tenant_id,project_id,connector_id,resource_id,metric,enabled,window_minutes,threshold,'linux_host_detail_threshold'
+    FROM cmp_local_host_detail_threshold_rules WHERE (tenant_id,project_id)=($1,$2)
 ), states AS MATERIALIZED (
-    SELECT r.connector_id||'/'||r.resource_id||'/'||r.metric AS subject,r.metric,
+    SELECT r.connector_id||'/'||r.resource_id||'/'||r.metric AS subject,r.metric,r.family,
         r.enabled AND c.revoked_at IS NULL AND
             (latest.resource_id IS NULL OR latest.resource_id=r.resource_id) AS monitored,
         evidence.points = r.window_minutes AND evidence.measurements = r.window_minutes AS sufficient,evidence.breached,evidence.recovered
-    FROM cmp_local_host_threshold_rules r
+    FROM rules r
     JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
     CROSS JOIN clock
     LEFT JOIN LATERAL (
@@ -21,11 +27,30 @@ WITH clock AS (
             SELECT h.measured_at,CASE r.metric
                 WHEN 'cpu_milli' THEN h.cpu_milli
                 WHEN 'memory_mib' THEN h.memory_bytes::numeric / 1048576
-                ELSE (SELECT max((volume->>'used_bytes')::numeric*10000 /
+                WHEN 'filesystem_bp' THEN (SELECT max((volume->>'used_bytes')::numeric*10000 /
                                  NULLIF((volume->>'total_bytes')::numeric,0))
                       FROM jsonb_each(h.details->'filesystems') AS mounts(name,volume))
+                WHEN 'swap_bp' THEN (h.details->'swap'->>'used_bytes')::numeric*10000 /
+                     NULLIF((h.details->'swap'->>'total_bytes')::numeric,0)
+                ELSE observed.value
                 END AS value
             FROM cmp_local_host_samples h
+            LEFT JOIN LATERAL (
+                SELECT CASE WHEN count(*)=count(value) THEN max(value) END AS value
+                FROM (
+                    SELECT CASE r.metric
+                        WHEN 'disk_io_bps' THEN (target->>'read_bytes_per_second')::numeric+(target->>'write_bytes_per_second')::numeric
+                        WHEN 'network_drops_ps' THEN (target->>'receive_drops_per_second')::numeric+(target->>'transmit_drops_per_second')::numeric
+                        WHEN 'inode_bp' THEN (target->>'used_inodes')::numeric*10000/NULLIF((target->>'total_inodes')::numeric,0)
+                        END AS value
+                    FROM jsonb_each(CASE r.metric
+                        WHEN 'disk_io_bps' THEN h.details->'disks'
+                        WHEN 'network_drops_ps' THEN h.details->'interfaces'
+                        WHEN 'inode_bp' THEN h.details->'filesystems'
+                        END) AS targets(name,target)
+                    WHERE r.metric <> 'inode_bp' OR (target->>'total_inodes')::numeric IS DISTINCT FROM 0
+                ) measured
+            ) observed ON r.metric IN ('disk_io_bps','network_drops_ps','inode_bp')
             WHERE (h.tenant_id,h.project_id,h.connector_id,h.resource_id)=(r.tenant_id,r.project_id,r.connector_id,r.resource_id)
                 AND r.enabled AND c.revoked_at IS NULL AND latest.resource_id=r.resource_id
                 AND latest.minute>=clock.cutoff-interval '2 minutes'
@@ -37,13 +62,13 @@ WITH clock AS (
     WHERE (r.tenant_id,r.project_id)=($1,$2)
 ), opened AS (
     INSERT INTO cmp_project_alerts (tenant_id,project_id,rule,subject_id,resource_kind,account_id,region,source_status)
-    SELECT $1,$2,'linux_host_threshold',subject,'linux-host','','',metric
+    SELECT $1,$2,family,subject,'linux-host','','',metric
     FROM states WHERE monitored AND sufficient AND breached
     ON CONFLICT (tenant_id,project_id,rule,subject_id) WHERE resolved_at IS NULL DO NOTHING
 ), closing AS (
     SELECT a.alert_id,CASE WHEN s.monitored THEN 'aligned' ELSE 'monitoring_ended' END AS reason
-    FROM cmp_project_alerts a LEFT JOIN states s ON s.subject=a.subject_id
-    WHERE (a.tenant_id,a.project_id)=($1,$2) AND a.rule='linux_host_threshold' AND a.resolved_at IS NULL
+    FROM cmp_project_alerts a LEFT JOIN states s ON (s.subject,s.family)=(a.subject_id,a.rule)
+    WHERE (a.tenant_id,a.project_id)=($1,$2) AND a.rule IN ('linux_host_threshold','linux_host_detail_threshold') AND a.resolved_at IS NULL
         AND (s.subject IS NULL OR NOT s.monitored OR (s.sufficient AND s.recovered))
 )
 UPDATE cmp_project_alerts a SET resolved_at=GREATEST(statement_timestamp(),a.opened_at,a.acknowledged_at),

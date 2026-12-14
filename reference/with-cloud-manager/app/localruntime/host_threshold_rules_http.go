@@ -18,6 +18,7 @@ func registerHostThresholdRules(app *core.App, store Store) error {
 	return errors.Join(
 		app.Get(hostThresholdSourcesRoute, handler(store, app.Logger(), http.StatusOK, listHostThresholdSources)),
 		app.Get(hostThresholdRulesRoute, handler(store, app.Logger(), http.StatusOK, readHostThresholdRules)),
+		app.Get(hostThresholdRulesRoute+"/details", handler(store, app.Logger(), http.StatusOK, readHostDetailThresholdRules)),
 		app.Put(hostThresholdRulesRoute+"/:metric", handler(store, app.Logger(), http.StatusOK, saveHostThresholdRule)),
 	)
 }
@@ -35,10 +36,18 @@ type hostThresholdRuleList struct {
 }
 
 func readHostThresholdRules(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	return readHostThresholdRuleFamily(ctx, store, r, req, false)
+}
+
+func readHostDetailThresholdRules(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	return readHostThresholdRuleFamily(ctx, store, r, req, true)
+}
+
+func readHostThresholdRuleFamily(ctx context.Context, store Store, r *http.Request, req request, detailed bool) (any, error) {
 	if r.URL.RawQuery != "" || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
 		return nil, ErrInvalid
 	}
-	items, err := store.hostThresholdRules(ctx, req.token, req.scope, req.id)
+	items, err := store.hostThresholdRules(ctx, req.token, req.scope, req.id, detailed)
 	return hostThresholdRuleList{Items: items}, err
 }
 
@@ -60,6 +69,7 @@ func hostThresholdRuleHints(hints map[string]openapi.Op, operation func(string, 
 	})
 	hints["GET "+hostThresholdSourcesRoute] = catalog
 	hints["GET "+hostThresholdRulesRoute] = operation("listHostThresholdRules", "200", "List the connector's Linux host thresholds and their bound host identity", false)
+	hints["GET "+hostThresholdRulesRoute+"/details"] = operation("listHostDetailThresholdRules", "200", "List disk I/O, network drops, inode and swap threshold rules", false)
 	update := operation("saveHostThresholdRule", "200", "Save a revision-checked Linux host threshold as a project administrator", true)
 	update.Body = &openapi.RequestBody{Required: true, Description: "Provide the observed resource ID, current revision (zero for creation), and threshold settings.", Content: map[string]openapi.MediaType{
 		"application/json": {Schema: openapi.Schema{Type: "object",
