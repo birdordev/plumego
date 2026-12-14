@@ -68,10 +68,12 @@ func ListWorkspace(ctx context.Context, profile, dir, after string) (WorkspacePa
 		return WorkspacePage{}, err
 	}
 	defer func() { _ = root.Close() }()
-	return listWorkspace(ctx, root, dir, WorkspaceListOptions{After: after}, "")
+	return listWorkspace(ctx, root, dir, WorkspaceListOptions{After: after}, "", nil)
 }
 
-func listWorkspace(ctx context.Context, root *os.Root, dir string, options WorkspaceListOptions, mount workspaceBoundary) (WorkspacePage, error) {
+func listWorkspace(ctx context.Context, root *os.Root, dir string, options WorkspaceListOptions, mount workspaceBoundary,
+	visible func(name string, directory bool) bool,
+) (WorkspacePage, error) {
 	page := WorkspacePage{Items: []WorkspaceEntry{}}
 	if dir != "." && !ValidWorkspacePath(dir) || !options.Valid() {
 		return page, errSiteFiles
@@ -113,11 +115,17 @@ func listWorkspace(ctx context.Context, root *os.Root, dir string, options Works
 			filter != "" && !strings.Contains(strings.ToLower(name), filter) {
 			continue
 		}
+		if visible != nil && !visible(name, entry.IsDir()) {
+			continue
+		}
 		mode, err := entry.Info()
 		if err != nil {
 			return page, err
 		}
 		if !mode.IsDir() && !mode.Mode().IsRegular() {
+			continue
+		}
+		if visible != nil && !visible(name, mode.IsDir()) {
 			continue
 		}
 		included, err := mount.includes(dirRoot, name, mode)

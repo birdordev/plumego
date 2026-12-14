@@ -115,7 +115,7 @@ func (paths workspaceWritePaths) allowsPlan(plan OperationPlan) bool {
 }
 
 func (mount workspaceMount) allowsPlan(plan OperationPlan) bool {
-	return mount.allowsAction(plan.Action) && mount.WritePaths.allowsPlan(plan)
+	return mount.allowsAction(plan.Action) && mount.WritePaths.allowsPlan(plan) && mount.ReadPaths.allowsOperation(plan)
 }
 
 func decodeWorkspaceWritePaths(raw []byte) (workspaceWritePaths, error) {
@@ -127,13 +127,31 @@ func decodeWorkspaceWritePaths(raw []byte) (workspaceWritePaths, error) {
 	return paths, err
 }
 
-func checkWorkspacePlanPaths(raw []byte, plan OperationPlan) error {
+type workspaceOperationPaths struct {
+	write workspaceWritePaths
+	read  workspaceReadPaths
+}
+
+func decodeWorkspaceOperationPaths(raw, rawRead []byte) (workspaceOperationPaths, error) {
 	paths, err := decodeWorkspaceWritePaths(raw)
 	if err != nil {
-		return err
+		return workspaceOperationPaths{}, err
 	}
-	if !paths.allowsPlan(plan) {
+	scope, err := decodeWorkspaceReadScope(rawRead)
+	if err != nil {
+		return workspaceOperationPaths{}, err
+	}
+	return workspaceOperationPaths{write: paths, read: scope.Paths}, nil
+}
+
+func (paths workspaceOperationPaths) allowsPlan(plan OperationPlan) bool {
+	return paths.write.allowsPlan(plan) && paths.read.allowsOperation(plan)
+}
+
+func checkWorkspacePlanPaths(raw, rawRead []byte, plan OperationPlan) error {
+	paths, err := decodeWorkspaceOperationPaths(raw, rawRead)
+	if err == nil && !paths.allowsPlan(plan) {
 		return ErrConflict
 	}
-	return nil
+	return err
 }

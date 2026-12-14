@@ -29,6 +29,7 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
   const [refresh, setRefresh] = useState(0)
   const [listing, setListing] = useState<WorkspaceListing>({ filter: '', descending: false })
   const after = cursors.at(-1) ?? ''
+  const canBrowse = site.read_paths?.length !== 0
   function open(next: string) {
     setPath(next)
     page([''])
@@ -40,16 +41,18 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
     setListing(next)
   }
   return <>
-    <WorkspaceBreadcrumbs path={path} open={open} />
-    <WorkspaceListingControls key={'listing:' + path} value={listing} apply={apply} />
+    {canBrowse ? <>
+      <WorkspaceBreadcrumbs path={path} open={open} />
+      <WorkspaceListingControls key={'listing:' + path} value={listing} apply={apply} />
+    </> : <p role="status">{translate('workspace_files.read_disabled')}</p>}
     <div className="row-actions">
-      <button type="button" onClick={() => setRefresh((value) => value + 1)}>{translate('workspace_files.reload')}</button>
+      {canBrowse ? <button type="button" onClick={() => setRefresh((value) => value + 1)}>{translate('workspace_files.reload')}</button> : null}
       {allowsWorkspaceWrite(site, 'upload') && !uploadPath ? <button type="button" onClick={() => setUploadPath(path)}>{translate('workspace_files.upload_title')}</button> : null}
     </div>
-    <DirectoryPage key={JSON.stringify([path, after, refresh, listing, site.write_actions, site.write_paths])}
+    {canBrowse ? <DirectoryPage key={JSON.stringify([path, after, refresh, listing, site.write_actions, site.write_paths])}
       target={target} site={site} path={path} after={after} listing={listing}
       open={open} preview={setFile} download={download ? undefined : setDownload} next={(cursor) => page([...cursors, cursor])}
-      previous={cursors.length > 1 ? () => page(cursors.slice(0, -1)) : undefined} />
+      previous={cursors.length > 1 ? () => page(cursors.slice(0, -1)) : undefined} /> : null}
     {download && (download.size > workspaceBufferedDownloadLimit ?
       <WorkspaceStreamDownload key={'stream:' + download.path} target={target} site={site}
         path={download.path} size={download.size} close={() => setDownload(undefined)} /> :

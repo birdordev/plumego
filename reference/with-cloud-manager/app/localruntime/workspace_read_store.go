@@ -29,12 +29,12 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 		if _, err := readConnector(ctx, tx, scope, connector); err != nil {
 			return err
 		}
-		var raw, rawKeys, rawRecycle, rawUpload, rawCopy, rawMove, rawArchive, rawActions, rawPaths []byte
+		var raw, rawKeys, rawRecycle, rawUpload, rawCopy, rawMove, rawArchive, rawActions, rawPaths, rawScopes []byte
 		err := tx.QueryRowContext(ctx, `SELECT w.sources,w.write_keys || w.policy_write_keys,w.recycle_sources,w.upload_sources,w.copy_sources,
-			w.move_sources,w.archive_sources,w.write_actions,w.write_paths FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
+			w.move_sources,w.archive_sources,w.write_actions,w.write_paths,w.read_scopes FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
 			USING (tenant_id,project_id,connector_id) WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3)
 			AND w.observed_at>statement_timestamp()-interval '90 seconds' AND c.revoked_at IS NULL`,
-			scope.Tenant, scope.Project, connector).Scan(&raw, &rawKeys, &rawRecycle, &rawUpload, &rawCopy, &rawMove, &rawArchive, &rawActions, &rawPaths)
+			scope.Tenant, scope.Project, connector).Scan(&raw, &rawKeys, &rawRecycle, &rawUpload, &rawCopy, &rawMove, &rawArchive, &rawActions, &rawPaths, &rawScopes)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -77,8 +77,18 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 		if err := json.Unmarshal(rawPaths, &pathPolicies); err != nil {
 			return err
 		}
+		var readScopes map[string]workspaceReadScopeEntry
+		if err := json.Unmarshal(rawScopes, &readScopes); err != nil {
+			return err
+		}
+		for name, entry := range readScopes {
+			if !validSHA(entry.Generation) || entry.Paths == nil {
+				return ErrInvalid
+			}
+			sources[name] = entry.Generation
+		}
 		for name, generation := range sources {
-			item := WorkspaceSource{Name: name, Generation: generation, WritePublicKey: keys[name],
+			item := WorkspaceSource{Name: name, Generation: generation, ReadPaths: readScopes[name].Paths, WritePublicKey: keys[name],
 				Recycle: recycle[name], Upload: upload[name], Copy: copies[name], Move: moves[name], Archive: archives[name]}
 			if policy, explicit := actions[name]; explicit {
 				item.WriteActions = &policy
@@ -117,9 +127,14 @@ func (s Store) RequestWorkspaceRead(ctx context.Context, token string, scope ide
 		if err != nil {
 			return err
 		}
-		args := []any{scope.Tenant, scope.Project, connector, input.ID, actor.Principal, member.Revision, raw}
+		readScope, err := lockWorkspaceReadScope(ctx, tx, scope, connector, input)
+		if err != nil {
+			return err
+		}
+		args := []any{scope.Tenant, scope.Project, connector, input.ID, actor.Principal, member.Revision, raw, readScope}
 		var same bool
-		row := tx.QueryRowContext(ctx, `SELECT `+workspaceReadColumns+`, (r.requester,r.requester_revision,r.input)=($5,$6,$7::jsonb)
+		row := tx.QueryRowContext(ctx, `SELECT `+workspaceReadColumns+`,
+			(r.requester,r.requester_revision,r.input)=($5,$6,$7::jsonb) AND r.read_scope IS NOT DISTINCT FROM $8::jsonb
 			FROM cmp_local_workspace_reads r JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 			WHERE `+workspaceReadScope+` AND r.id=$4 AND r.expires_at>statement_timestamp() AND c.revoked_at IS NULL`, args...)
 		result, err = scanWorkspaceRead(row, &same)
@@ -133,14 +148,11 @@ func (s Store) RequestWorkspaceRead(ctx context.Context, token string, scope ide
 			return err
 		}
 		row = tx.QueryRowContext(ctx, `INSERT INTO cmp_local_workspace_reads AS r
-			(tenant_id,project_id,connector_id,id,requester,requester_revision,input,status,expires_at)
-			SELECT $1,$2,$3,$4,$5,$6,$7::jsonb,'pending',statement_timestamp()+interval '3 minutes'
-			WHERE EXISTS (SELECT FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
-				USING (tenant_id,project_id,connector_id) WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3)
-				AND w.sources->>$8::text=$9 AND w.observed_at>statement_timestamp()-interval '90 seconds' AND c.revoked_at IS NULL)
-			AND (SELECT count(*) FROM cmp_local_workspace_reads WHERE (tenant_id,project_id)=($1,$2)
+			(tenant_id,project_id,connector_id,id,requester,requester_revision,input,read_scope,status,expires_at)
+			SELECT $1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,'pending',statement_timestamp()+interval '3 minutes'
+			WHERE (SELECT count(*) FROM cmp_local_workspace_reads WHERE (tenant_id,project_id)=($1,$2)
 				AND expires_at>statement_timestamp())<32
-			ON CONFLICT DO NOTHING RETURNING `+workspaceReadColumns, append(args, input.Workspace, input.Generation)...)
+			ON CONFLICT DO NOTHING RETURNING `+workspaceReadColumns, args...)
 		result, err = scanWorkspaceRead(row)
 		if errors.Is(err, ErrMissing) {
 			return ErrConflict
@@ -166,7 +178,7 @@ func (s Store) WorkspaceRead(ctx context.Context, token string, scope identity.S
 		row := tx.QueryRowContext(ctx, `SELECT `+workspaceReadColumns+`
 			FROM cmp_local_workspace_reads r JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 			WHERE `+workspaceReadScope+` AND (r.id,r.requester,r.requester_revision)=($4,$5,$6)
-			AND r.expires_at>statement_timestamp() AND c.revoked_at IS NULL`,
+			AND r.expires_at>statement_timestamp() AND c.revoked_at IS NULL AND `+currentWorkspaceReadScope,
 			scope.Tenant, scope.Project, connector, id, actor.Principal, member.Revision)
 		result, err = scanWorkspaceRead(row)
 		return err

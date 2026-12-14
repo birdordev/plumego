@@ -57,6 +57,7 @@ type WorkspaceReadReceipt struct {
 }
 
 type WorkspaceSource struct {
+	ReadPaths      workspaceReadPaths     `json:"read_paths,omitzero"`
 	WriteActions   *workspaceWriteActions `json:"write_actions,omitempty"`
 	WritePaths     workspaceWritePaths    `json:"write_paths,omitempty"`
 	Archive        bool                   `json:"archive,omitempty"`
@@ -74,6 +75,7 @@ type workspaceSources struct {
 }
 
 type workspaceMount struct {
+	ReadPaths    workspaceReadPaths    `json:"read_paths,omitzero"`
 	WriteActions workspaceWriteActions `json:"write_actions,omitempty"`
 	WritePaths   workspaceWritePaths   `json:"write_paths,omitempty"`
 	AllowArchive bool                  `json:"allow_archive,omitempty"`

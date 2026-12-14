@@ -101,7 +101,7 @@ const workspaceActionCondition = `CASE WHEN w.write_paths ? $4::text
 const workspaceCatalogWriteKey = `CASE WHEN w.write_actions ? $4::text THEN w.policy_write_keys->>$4::text ELSE w.write_keys->>$4::text END`
 
 func checkWorkspaceActionReady(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, p OperationPlan) error {
-	paths, err := readWorkspaceActionPaths(ctx, tx, scope, connector, p)
+	paths, err := readWorkspaceOperationPaths(ctx, tx, scope, connector, p)
 	if err != nil {
 		return err
 	}
@@ -116,7 +116,7 @@ func checkWorkspaceBatchReady(ctx context.Context, tx *sql.Tx, scope identity.Sc
 		return ErrInvalid
 	}
 	first := items[0].Plan
-	paths, err := readWorkspaceActionPaths(ctx, tx, scope, connector, first)
+	paths, err := readWorkspaceOperationPaths(ctx, tx, scope, connector, first)
 	if err != nil {
 		return err
 	}
@@ -129,18 +129,18 @@ func checkWorkspaceBatchReady(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	return nil
 }
 
-func readWorkspaceActionPaths(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, p OperationPlan) (workspaceWritePaths, error) {
-	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT w.write_paths->$4::text FROM cmp_local_workspace_catalogs w
+func readWorkspaceOperationPaths(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, p OperationPlan) (workspaceOperationPaths, error) {
+	var raw, rawRead []byte
+	err := tx.QueryRowContext(ctx, `SELECT w.write_paths->$4::text,w.read_scopes->$4::text FROM cmp_local_workspace_catalogs w
 		JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 		WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3) AND `+workspaceSiteKeyCondition+`
 		AND `+workspaceActionCondition+` FOR SHARE OF w`,
-		scope.Tenant, scope.Project, connector, p.Target, p.Generation, p.Action).Scan(&raw)
+		scope.Tenant, scope.Project, connector, p.Target, p.Generation, p.Action).Scan(&raw, &rawRead)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrConflict
+		return workspaceOperationPaths{}, ErrConflict
 	}
 	if err != nil {
-		return nil, err
+		return workspaceOperationPaths{}, err
 	}
-	return decodeWorkspaceWritePaths(raw)
+	return decodeWorkspaceOperationPaths(raw, rawRead)
 }

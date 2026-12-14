@@ -34,7 +34,7 @@ export function WorkspaceFilesPanel({ connector }: { connector: string }) {
         {translate('workspace_history.title')}
       </button>
       {history && <WorkspaceOperationHistory key={target + '/' + site.name} connector={connector} workspace={site.name} />}
-      <WorkspaceDirectory key={target + '/' + site.name + '/' + site.generation} target={target} site={site} />
+      <WorkspaceDirectory key={JSON.stringify([target, site.name, site.generation, site.read_paths])} target={target} site={site} />
     </> : null}
   </section>
 }

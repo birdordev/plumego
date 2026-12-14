@@ -48,7 +48,12 @@ func (reader *WorkspaceReader) List(ctx context.Context, dir, after string) (Wor
 }
 
 func (reader *WorkspaceReader) ListWithOptions(ctx context.Context, dir string, options WorkspaceListOptions) (WorkspacePage, error) {
-	return listWorkspace(ctx, reader.root, dir, options, reader.mount)
+	return reader.ListVisible(ctx, dir, options, nil)
+}
+
+// ListVisible 在分页前限制当前目录中可见的文件和子目录。
+func (reader *WorkspaceReader) ListVisible(ctx context.Context, dir string, options WorkspaceListOptions, visible func(string, bool) bool) (WorkspacePage, error) {
+	return listWorkspace(ctx, reader.root, dir, options, reader.mount, visible)
 }
 
 func (reader *WorkspaceReader) ReadText(path string) (WorkspaceText, error) {

@@ -12,7 +12,8 @@ import (
 	"with-cloud-manager/internal/identity"
 )
 
-const workspaceSiteKeyCondition = `w.sources->>$4::text=$5 AND w.observed_at>statement_timestamp()-interval '90 seconds'
+const workspaceSiteKeyCondition = `COALESCE(w.read_scopes->$4::text->>'generation',w.sources->>$4::text)=$5
+	AND w.observed_at>statement_timestamp()-interval '90 seconds'
 	AND c.revoked_at IS NULL`
 
 func (s Store) SubmitWorkspaceEdit(ctx context.Context, token string, scope identity.Scope, connector string, input WorkspaceEditInput) (Operation, error) {
@@ -79,40 +80,40 @@ func (s Store) SubmitWorkspaceEdit(ctx context.Context, token string, scope iden
 
 func currentWorkspaceWriteKey(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) (string, error) {
 	var key string
-	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT `+workspaceCatalogWriteKey+`,w.write_paths->$4::text FROM cmp_local_workspace_catalogs w
+	var raw, rawRead []byte
+	err := tx.QueryRowContext(ctx, `SELECT `+workspaceCatalogWriteKey+`,w.write_paths->$4::text,w.read_scopes->$4::text FROM cmp_local_workspace_catalogs w
 		JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 		WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3) AND `+workspaceSiteKeyCondition+`
 		AND (`+workspaceCatalogWriteKey+`) IS NOT NULL AND `+workspaceActionCondition+` FOR SHARE OF w`,
-		scope.Tenant, scope.Project, connector, plan.Target, plan.Generation, plan.Action).Scan(&key, &raw)
+		scope.Tenant, scope.Project, connector, plan.Target, plan.Generation, plan.Action).Scan(&key, &raw, &rawRead)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrConflict
 	}
 	if err != nil {
 		return "", err
 	}
-	if err := checkWorkspacePlanPaths(raw, plan); err != nil {
+	if err := checkWorkspacePlanPaths(raw, rawRead, plan); err != nil {
 		return "", err
 	}
 	return key, nil
 }
 
 func checkWorkspaceEditReady(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, op Operation) error {
-	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT w.write_paths->$4::text FROM cmp_local_workspace_edit_payloads p
+	var raw, rawRead []byte
+	err := tx.QueryRowContext(ctx, `SELECT w.write_paths->$4::text,w.read_scopes->$4::text FROM cmp_local_workspace_edit_payloads p
 		JOIN cmp_local_workspace_catalogs w USING (tenant_id,project_id,connector_id)
 		JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 		WHERE (p.tenant_id,p.project_id,p.connector_id,p.operation_id)=($1,$2,$3,$7)
 		AND p.expires_at>statement_timestamp() AND p.site_key=(`+workspaceCatalogWriteKey+`) AND `+workspaceSiteKeyCondition+`
 		AND `+workspaceActionCondition+` FOR SHARE OF w`,
-		scope.Tenant, scope.Project, connector, op.Plan.Target, op.Plan.Generation, op.Plan.Action, op.ID).Scan(&raw)
+		scope.Tenant, scope.Project, connector, op.Plan.Target, op.Plan.Generation, op.Plan.Action, op.ID).Scan(&raw, &rawRead)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrConflict
 	}
 	if err != nil {
 		return err
 	}
-	return checkWorkspacePlanPaths(raw, op.Plan)
+	return checkWorkspacePlanPaths(raw, rawRead, op.Plan)
 }
 
 func (s Store) workspaceEditArtifact(ctx context.Context, token string, scope identity.Scope, connector, id string, lease operationLeaseInput) (workspaceEditPayload, error) {

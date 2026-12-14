@@ -16,6 +16,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,6 +59,12 @@ func validWorkspaceMounts(mounts []workspaceMount) bool {
 			if policyBytes > maxWorkspaceCatalogBytes/2 {
 				return false
 			}
+		}
+		for _, prefix := range mount.ReadPaths {
+			policyBytes += len(prefix) + 6
+		}
+		if policyBytes > maxWorkspaceCatalogBytes/2 {
+			return false
 		}
 		seen[mount.Name] = true
 	}
@@ -139,7 +146,8 @@ func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, w
 			mountErr = errors.Join(mountErr, fmt.Errorf("workspace %s identity: %w", item.Name, errObservation), reader.Close())
 			continue
 		}
-		source := WorkspaceSource{Name: item.Name, Generation: generation, Recycle: item.AllowRecycle, Copy: item.AllowCopy, Move: item.AllowMove, Archive: item.AllowArchive}
+		source := WorkspaceSource{Name: item.Name, Generation: generation, ReadPaths: item.ReadPaths, Recycle: item.AllowRecycle,
+			Copy: item.AllowCopy, Move: item.AllowMove, Archive: item.AllowArchive}
 		if item.WriteActions != nil {
 			actions := slices.Clone(item.WriteActions)
 			slices.Sort(actions)
@@ -170,6 +178,9 @@ func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, w
 }
 
 func executeWorkspaceRead(ctx context.Context, mount openedWorkspace, work WorkspaceReadInput) (*WorkspaceEnvelope, error) {
+	if !mount.source.ReadPaths.allowsRequest(work) {
+		return nil, ErrConflict
+	}
 	info, err := mount.reader.Identity()
 	if err != nil || trafficFileID(info) != work.Generation {
 		return nil, errObservation
@@ -177,7 +188,17 @@ func executeWorkspaceRead(ctx context.Context, mount openedWorkspace, work Works
 	var result workspaceReadResult
 	switch work.Action {
 	case "list":
-		page, err := mount.reader.ListWithOptions(ctx, work.Path, work.listOptions())
+		var visible func(string, bool) bool
+		if mount.source.ReadPaths != nil {
+			visible = func(name string, directory bool) bool {
+				candidate := path.Join(work.Path, name)
+				if directory {
+					return mount.source.ReadPaths.allowsDirectory(candidate)
+				}
+				return mount.source.ReadPaths.allowsFile(candidate)
+			}
+		}
+		page, err := mount.reader.ListVisible(ctx, work.Path, work.listOptions(), visible)
 		if err != nil {
 			return nil, err
 		}
