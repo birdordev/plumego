@@ -23,6 +23,7 @@ import { ClickHouseRecoveryPanel } from './clickhouse-recovery/ClickHouseRecover
 import { CacheAOFRecoveryPanel } from './cache-aof-recovery/CacheAOFRecoveryPanel'
 import { ComposeCatalogPanel } from './compose/ComposeCatalogPanel'
 import { FirewallPanel } from './firewall/FirewallPanel'
+import { GatewayAccessPanel } from './gateway-access/GatewayAccessPanel'
 import { RuntimeInstallPanel } from './project-runtime/RuntimeInstallPanel'
 
 export function DeliveryPanel({ connector, observedAt, initialOperation }: {
@@ -32,7 +33,7 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'podman' | 'container-lifecycle' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'certificate-self-signed' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof' | 'project-runtime'>()
+  const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'gateway-access' | 'podman' | 'container-lifecycle' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'certificate-self-signed' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof' | 'project-runtime'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
   function saved(updated: LocalOperation) {
     showPreflight(undefined)
@@ -54,6 +55,8 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
         onClick={() => showPreflight((open) => open === 'project-runtime' ? undefined : 'project-runtime')}>{translate('delivery.project_runtime_install')}</button>
       <button type="button" aria-expanded={preflight === 'compose'}
         onClick={() => showPreflight((open) => open === 'compose' ? undefined : 'compose')}>{translate('delivery.compose_catalog')}</button>
+      <button type="button" aria-expanded={preflight === 'gateway-access'}
+        onClick={() => showPreflight((open) => open === 'gateway-access' ? undefined : 'gateway-access')}>{translate('gateway_access.title')}</button>
       <button type="button" aria-expanded={preflight === 'firewall'}
         onClick={() => showPreflight((open) => open === 'firewall' ? undefined : 'firewall')}>{translate('firewall.workbench')}</button>
       <button type="button" aria-expanded={preflight === 'podman'}
@@ -81,6 +84,7 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
     </div> : null}
     {preflight === 'project-runtime' ? <RuntimeInstallPanel connector={connector} saved={saved} /> : null}
     {preflight === 'compose' ? <ComposeCatalogPanel connector={connector} saved={saved} /> : null}
+    {preflight === 'gateway-access' ? <GatewayAccessPanel /> : null}
     {preflight === 'firewall' ? <FirewallPanel connector={connector} saved={saved} /> : null}
     {preflight === 'podman' ? <EngineResourcesPanel connector={connector} runtime="podman" saved={saved} /> : null}
     {preflight === 'container-lifecycle' ? <ContainerLifecyclePanel connector={connector} saved={saved} /> : null}
