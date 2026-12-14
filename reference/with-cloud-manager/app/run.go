@@ -814,6 +814,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := localruntime.MigrateWebsiteTrafficSourceHealth(ctx, db); err != nil {
 		return fmt.Errorf("website traffic source health migration: %w", err)
 	}
+	if err := localruntime.MigrateIntegrityAlerts(ctx, db); err != nil {
+		return fmt.Errorf("site integrity alert migration: %w", err)
+	}
 	if err := localruntime.MigrateWebsiteTrafficDaily(ctx, db); err != nil {
 		return fmt.Errorf("website traffic daily migration: %w", err)
 	}

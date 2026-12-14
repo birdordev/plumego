@@ -43,6 +43,8 @@ const projectAlertRules = {
   website_traffic_source_unhealthy: translate('website_health.alert'),
   website_traffic_threshold: translate('traffic.threshold_alert'),
   firewall_scan_detected: translate('firewall.scan_detected'),
+  site_integrity_drift: translate('integrity.drift'),
+  site_integrity_unverified: translate('integrity.unverified'),
   operation_review: translate('ui.operation_pending_review'),
   operation_delayed: translate('ui.operation_timed_out'),
   operation_queue_recovery: translate('ui.leases_to_take_over_backlog'),
@@ -80,6 +82,10 @@ export const alertRules: Readonly<Partial<Record<string, string>>> = { ...projec
 
 export const projectAlertOptions = Object.entries(projectAlertRules)
 export const billingAlertOptions = Object.entries(billingAlertRules)
+
+export function isSiteIntegrityAlert(rule: string) {
+  return rule === 'site_integrity_drift' || rule === 'site_integrity_unverified'
+}
 
 export function alertResolutionLabel(rule: string, reason: string | undefined) {
   if (workloadSourceRule(rule)) {
@@ -127,6 +133,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
   if (rule === 'website_tls_health') {
     if (reason === 'aligned') return translate('certificates.recovered')
     if (reason === 'monitoring_ended') return translate('certificates.ended')
+  }
+  if (isSiteIntegrityAlert(rule)) {
+    if (reason === 'aligned') return translate('integrity.recovered')
+    if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
   }
   if (rule === 'firewall_scan_detected' && reason === 'aligned') return translate('firewall.scan_cleared')
   if (isContainerAlertRule(rule)) {

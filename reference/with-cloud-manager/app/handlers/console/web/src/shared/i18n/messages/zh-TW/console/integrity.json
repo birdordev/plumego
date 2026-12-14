@@ -1,0 +1,5 @@
+{
+  "integrity.drift": "站點完整性偏差",
+  "integrity.unverified": "站點完整性無法驗證",
+  "integrity.recovered": "站點完整性檢查恢復"
+}

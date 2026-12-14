@@ -1,0 +1,5 @@
+{
+  "integrity.drift": "Site integrity drift detected",
+  "integrity.unverified": "Site integrity check incomplete",
+  "integrity.recovered": "Site integrity check restored"
+}

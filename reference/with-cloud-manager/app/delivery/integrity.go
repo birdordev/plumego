@@ -15,6 +15,8 @@ import (
 
 const maxIntegrityBytes = 128 << 20
 
+var ErrSiteIntegrityDrift = errors.New("site integrity drift detected")
+
 type IntegrityProfile struct {
 	Root        string   `json:"root"`
 	Baseline    string   `json:"baseline"`
@@ -165,7 +167,7 @@ func CheckSiteIntegrity(ctx context.Context, config string) (_ []IntegrityDiffer
 		return differences, err
 	}
 	if len(differences) > 0 {
-		return differences, errors.New("site integrity drift detected")
+		return differences, ErrSiteIntegrityDrift
 	}
 	return differences, nil
 }

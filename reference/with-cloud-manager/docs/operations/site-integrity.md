@@ -28,3 +28,19 @@ site-delivery integrity-check -integrity "$integrity_profile"
 | 单个文件 | 128 MiB |
 
 遇到目录权限异常、文件类型异常、正在变化的目录或超过上限时，检查以 `unverified` 标记对应树根。请先定位原因，再重新检查。完整性检查面向站点发布内容，告警可由调用该命令的站点任务接收，文件隔离和生产恢复仍走各自的运维流程。
+
+## 项目告警
+
+升级控制台、API、告警控制器和站点连接器，应用迁移 `0445_local_site_integrity_alerts`。在连接器的 `watch` 配置中添加以下字段，继续使用常规的连接器令牌文件。
+
+```json
+{
+  "site_integrity_sources": [
+    {"name": "website-public", "profile": "/srv/site-audit/integrity.json"}
+  ]
+}
+```
+
+每个连接器最多配置 16 个名称独立的检查，约每分钟运行一次。连接器只上报检查名称、观测时间及是否发现偏差或无法验证。路径、摘要和文件内容留在站点。项目管理员可将 `site_integrity_drift` 和 `site_integrity_unverified` 加入通知组，通过现有渠道接收触发和恢复事件。
+
+重复与乱序的观测不会触发新告警。存在不可验证范围时，已有偏差告警保持打开。完整检查恢复后，无法验证告警关闭。只有完整且无偏差的检查才会关闭偏差告警。撤销连接器后，告警控制器会将未关闭的相关告警记录为监控结束。
