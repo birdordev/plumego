@@ -1,0 +1,21 @@
+# 网站访问策略
+
+在网关配置或 `sites` 的单个站点配置中添加可选的 `access_policy`。网关策略作用于同一网关版本管理的站点，站点策略只作用于该域名。请求必须同时满足两层策略。未配置策略的站点沿用原有路由。
+
+```json
+{
+  "allow_cidrs": ["127.0.0.1/32", "192.0.2.0/24"],
+  "deny_cidrs": ["192.0.2.128/25"],
+  "deny_path_prefixes": ["/private", "/maintenance"]
+}
+```
+
+- `allow_cidrs` 非空时，只接受列出的网段。地址须写为规范的 IPv4 或 IPv6 CIDR。配置来源网段时保留 `127.0.0.1` 对站点健康探针的访问。
+- `deny_cidrs` 命中的请求返回 `403`，即使同时命中允许网段。网段规则按 Caddy 看见的直接连接地址生效，适用于客户端直接连接 Caddy 的部署。策略不会把客户端提供的转发头当成来源地址。独立 TLS 入口可使用路径策略，此模式下配置 CIDR 会被拒绝。 [Caddy 请求来源匹配](https://caddyserver.com/docs/caddyfile/matchers#remote_ip)
+- `deny_path_prefixes` 匹配对应路径及其子路径。例如 `/private` 匹配 `/private/report`，相邻的 `/private-other` 仍可访问。路径匹配遵循 Caddy 的路径语义。禁止覆盖网关配置的健康路径。 [Caddy 路径匹配](https://caddyserver.com/docs/caddyfile/matchers#path)
+
+三个列表各最多 16 项。命中的拒绝规则会在转发到源站之前返回 `403`。
+
+启用、修改和解除策略均提交新网关版本，用 `site-delivery gateway-plan` 生成审批请求。连接器核对候选规则生成的路由摘要以及当前网关版本，写入后读回并验证 HTTPS 健康。回退时用上一版本的完整站点配置生成基于当前网关状态的新计划，再走正常审批。已有站点退役流程可识别平台生成的规则，同时核对批准的源站。 [网关审批与退役](application-delivery.md)
+
+当前规则覆盖来源网段和路径前缀。请求内容检测、封禁报表和浏览器规则编辑由后续阶段补齐。

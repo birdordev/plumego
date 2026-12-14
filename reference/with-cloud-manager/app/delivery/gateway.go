@@ -19,22 +19,24 @@ import (
 )
 
 type GatewayProfile struct {
-	Name          string             `json:"name"`
-	Version       string             `json:"version"`
-	AdminSocket   string             `json:"admin_socket"`
-	TLSPort       int                `json:"tls_port"`
-	RootCA        string             `json:"root_ca,omitempty"`
-	TLSIngress    *GatewayTLSIngress `json:"tls_ingress,omitempty"`
-	Sites         []SiteBinding      `json:"sites"`
-	Lifecycle     string             `json:"lifecycle,omitempty"`
-	RetireDomains []string           `json:"retire_domains,omitempty"`
-	Retirement    *GatewayRetirement `json:"retirement,omitempty"`
+	Name          string               `json:"name"`
+	Version       string               `json:"version"`
+	AdminSocket   string               `json:"admin_socket"`
+	TLSPort       int                  `json:"tls_port"`
+	RootCA        string               `json:"root_ca,omitempty"`
+	TLSIngress    *GatewayTLSIngress   `json:"tls_ingress,omitempty"`
+	Sites         []SiteBinding        `json:"sites"`
+	Lifecycle     string               `json:"lifecycle,omitempty"`
+	RetireDomains []string             `json:"retire_domains,omitempty"`
+	Retirement    *GatewayRetirement   `json:"retirement,omitempty"`
+	AccessPolicy  *GatewayAccessPolicy `json:"access_policy,omitempty"`
 }
 
 type SiteBinding struct {
-	Domain     string                   `json:"domain"`
-	Bundle     string                   `json:"bundle,omitempty"`
-	NativeLNMP *NativeLNMPReleaseBundle `json:"native_lnmp,omitempty"`
+	Domain       string                   `json:"domain"`
+	Bundle       string                   `json:"bundle,omitempty"`
+	NativeLNMP   *NativeLNMPReleaseBundle `json:"native_lnmp,omitempty"`
+	AccessPolicy *GatewayAccessPolicy     `json:"access_policy,omitempty"`
 }
 
 type GatewayIntent struct {
@@ -82,9 +84,15 @@ func (p GatewayProfile) validate() error {
 		(p.TLSIngress != nil && (!p.TLSIngress.valid() || p.TLSIngress.BackendSocket == p.AdminSocket)) {
 		return errors.New("invalid gateway profile")
 	}
+	if err := p.AccessPolicy.validate(p.TLSIngress != nil); err != nil {
+		return err
+	}
 	for _, site := range p.Sites {
 		if (site.Bundle == "") == (site.NativeLNMP == nil) {
 			return errors.New("site domain requires one gateway origin")
+		}
+		if err := site.AccessPolicy.validate(p.TLSIngress != nil); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -151,9 +159,13 @@ func LoadGateway(path string) (*Gateway, error) {
 			}
 		}
 		g.sites = append(g.sites, origin)
+		handlers, err := gatewaySiteHandlers(origin, p.AccessPolicy, site.AccessPolicy)
+		if err != nil {
+			return nil, err
+		}
 		routes = append(routes, gatewayRoute{ID: g.routePrefix() + site.Domain, Terminal: true,
 			Match:  []map[string][]string{{"host": {site.Domain}}},
-			Handle: []map[string]any{{"handler": "reverse_proxy", "upstreams": []map[string]string{{"dial": "127.0.0.1:" + strconv.Itoa(origin.port())}}}},
+			Handle: handlers,
 		})
 	}
 	if p.Retirement != nil {
@@ -168,6 +180,9 @@ func LoadGateway(path string) (*Gateway, error) {
 	data, err := json.Marshal(routes)
 	if err != nil {
 		return nil, err
+	}
+	if len(data) > 128<<10 {
+		return nil, errors.New("gateway route collection exceeds bounds")
 	}
 	g.routes = data
 	g.client = protectedCaddyClient(p.AdminSocket, socket)

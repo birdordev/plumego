@@ -111,6 +111,7 @@ func TestLiveCaddyGateway(t *testing.T) {
 	if ready, dispatched, err := gateway.Execute(ctx, plan, false, nil); !ready || dispatched || err != nil {
 		t.Fatal("native read-only reconciliation failed")
 	}
+	assertLiveGatewayAccessPolicy(t, ctx, gateway, profilePath)
 	assertLiveGatewayLifecycle(t, ctx, gateway, profilePath)
 }
 

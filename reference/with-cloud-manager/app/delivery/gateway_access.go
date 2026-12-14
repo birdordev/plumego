@@ -1,0 +1,147 @@
+package delivery
+
+import (
+	"encoding/json"
+	"errors"
+	"net/netip"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type GatewayAccessPolicy struct {
+	AllowCIDRs       []string `json:"allow_cidrs,omitempty"`
+	DenyCIDRs        []string `json:"deny_cidrs,omitempty"`
+	DenyPathPrefixes []string `json:"deny_path_prefixes,omitempty"`
+}
+
+var gatewayPolicyPath = regexp.MustCompile(`^(/[a-zA-Z0-9_.~-]+)+$`)
+var errGatewayAccess = errors.New("invalid gateway access policy")
+
+func (p *GatewayAccessPolicy) validate(tlsIngress bool) error {
+	if p == nil {
+		return nil
+	}
+	if len(p.AllowCIDRs) > 16 || len(p.DenyCIDRs) > 16 || len(p.DenyPathPrefixes) > 16 ||
+		tlsIngress && len(p.AllowCIDRs)+len(p.DenyCIDRs) != 0 {
+		return errGatewayAccess
+	}
+	for _, ranges := range [][]string{p.AllowCIDRs, p.DenyCIDRs} {
+		for _, raw := range ranges {
+			prefix, err := netip.ParsePrefix(raw)
+			if err != nil || prefix.Addr().Is4In6() || prefix.Masked().String() != raw {
+				return errGatewayAccess
+			}
+		}
+	}
+	for _, path := range p.DenyPathPrefixes {
+		if len(path) > 128 || !gatewayPolicyPath.MatchString(path) {
+			return errGatewayAccess
+		}
+		for _, part := range strings.Split(path, "/") {
+			if part == "." || part == ".." {
+				return errGatewayAccess
+			}
+		}
+	}
+	return nil
+}
+
+func gatewayProxyHandler(port int) map[string]any {
+	return map[string]any{"handler": "reverse_proxy", "upstreams": []map[string]string{{"dial": "127.0.0.1:" + strconv.Itoa(port)}}}
+}
+
+func gatewaySiteHandlers(site gatewaySite, global, local *GatewayAccessPolicy) ([]map[string]any, error) {
+	var rules []map[string]any
+	for _, policy := range []*GatewayAccessPolicy{global, local} {
+		if policy == nil {
+			continue
+		}
+		if !policy.permitsHealthProbe(site.healthPath()) {
+			return nil, errors.New("gateway access policy blocks the site health probe")
+		}
+		rules = append(rules, policy.blockRoutes()...)
+	}
+	handlers := make([]map[string]any, 0, 2)
+	if len(rules) != 0 {
+		handlers = append(handlers, map[string]any{"handler": "subroute", "routes": rules})
+	}
+	return append(handlers, gatewayProxyHandler(site.port())), nil
+}
+
+func (p GatewayAccessPolicy) permitsHealthProbe(path string) bool {
+	loopback := netip.AddrFrom4([4]byte{127, 0, 0, 1})
+	contains := func(ranges []string) bool {
+		return slices.ContainsFunc(ranges, func(value string) bool {
+			prefix, err := netip.ParsePrefix(value)
+			return err == nil && prefix.Contains(loopback)
+		})
+	}
+	if contains(p.DenyCIDRs) || len(p.AllowCIDRs) != 0 && !contains(p.AllowCIDRs) {
+		return false
+	}
+	path = strings.ToLower(path)
+	return !slices.ContainsFunc(p.DenyPathPrefixes, func(prefix string) bool {
+		prefix = strings.ToLower(prefix)
+		return path == prefix || strings.HasPrefix(path, prefix+"/")
+	})
+}
+
+const gatewayBlockedResponse = `[{"handler":"static_response","status_code":"403"}]`
+
+func gatewayBlockRoute(match map[string]any) map[string]any {
+	return map[string]any{"match": []map[string]any{match}, "handle": json.RawMessage(gatewayBlockedResponse)}
+}
+
+func (p GatewayAccessPolicy) blockRoutes() []map[string]any {
+	var routes []map[string]any
+	ipMatch := func(ranges []string) map[string]any {
+		ranges = slices.Clone(ranges)
+		slices.Sort(ranges)
+		return map[string]any{"remote_ip": map[string][]string{"ranges": slices.Compact(ranges)}}
+	}
+	if len(p.DenyCIDRs) != 0 {
+		routes = append(routes, gatewayBlockRoute(ipMatch(p.DenyCIDRs)))
+	}
+	if len(p.DenyPathPrefixes) != 0 {
+		paths := make([]string, 0, len(p.DenyPathPrefixes)*2)
+		for _, prefix := range p.DenyPathPrefixes {
+			prefix = strings.ToLower(prefix)
+			paths = append(paths, prefix, prefix+"/*")
+		}
+		slices.Sort(paths)
+		routes = append(routes, gatewayBlockRoute(map[string]any{"path": slices.Compact(paths)}))
+	}
+	if len(p.AllowCIDRs) != 0 {
+		routes = append(routes, gatewayBlockRoute(map[string]any{"not": []map[string]any{ipMatch(p.AllowCIDRs)}}))
+	}
+	return routes
+}
+
+func gatewayGuardHasNoOrigin(handle map[string]any) bool {
+	if handle["handler"] != "subroute" || len(handle) != 2 {
+		return false
+	}
+	raw, err := json.Marshal(handle["routes"])
+	if err != nil {
+		return false
+	}
+	var routes []struct {
+		Match  []map[string]json.RawMessage `json:"match"`
+		Handle json.RawMessage              `json:"handle"`
+	}
+	if decodeSiteJSON(raw, &routes) != nil || len(routes) == 0 || len(routes) > 6 {
+		return false
+	}
+	for _, route := range routes {
+		if len(route.Match) != 1 || len(route.Match[0]) != 1 || string(route.Handle) != gatewayBlockedResponse {
+			return false
+		}
+		match := route.Match[0]
+		if match["remote_ip"] == nil && match["path"] == nil && match["not"] == nil {
+			return false
+		}
+	}
+	return true
+}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strconv"
 	"time"
 )
 
@@ -69,13 +68,20 @@ func (g *Gateway) retirementRouteMatches(route gatewayRoute) bool {
 	if route.ID != g.routePrefix()+route.host() || !route.Terminal {
 		return false
 	}
-	canonical, err := json.Marshal(route.Handle)
+	handlers := route.Handle
+	if len(handlers) == 2 && gatewayGuardHasNoOrigin(handlers[0]) {
+		handlers = handlers[1:]
+	}
+	if len(handlers) != 1 {
+		return false
+	}
 	port := g.retiring.Target.Port
 	if g.retiringNative != nil {
 		port = g.retiringNative.site.WebPort
 	}
-	expected := `[{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:` + strconv.Itoa(port) + `"}]}]`
-	return err == nil && string(canonical) == expected
+	canonical, err := json.Marshal(handlers[0])
+	expected, expectedErr := json.Marshal(gatewayProxyHandler(port))
+	return err == nil && expectedErr == nil && bytes.Equal(canonical, expected)
 }
 
 func (g *Gateway) lockRetirement(ctx context.Context) (*snapshotRepository, SiteRecoveryPoint, error) {
