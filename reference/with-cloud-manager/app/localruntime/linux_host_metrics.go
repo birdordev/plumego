@@ -26,6 +26,7 @@ type linuxHostSource struct {
 	Services            []string            `json:"services,omitempty"`
 	Processes           []string            `json:"processes,omitempty"`
 	TerminableProcesses []terminableProcess `json:"terminable_processes,omitempty"`
+	ManagedMounts       []managedHostMount  `json:"managed_mounts,omitempty"`
 	Systemctl           string              `json:"systemctl,omitempty"`
 }
 
@@ -33,7 +34,8 @@ func (s linuxHostSource) valid() bool {
 	if !validLabel.MatchString(s.Name) || !redfish.ValidUUID(s.SystemUUID) || s.SystemUUID != strings.ToLower(s.SystemUUID) ||
 		s.SystemUUID == "ffffffff-ffff-ffff-ffff-ffffffffffff" || (len(s.Disks) != 0 && !validNames(s.Disks, maxHostTargets)) ||
 		(len(s.Interfaces) != 0 && !validNames(s.Interfaces, maxHostTargets)) || len(s.Filesystems) > maxHostTargets || len(s.Services) > maxHostTargets ||
-		(s.Systemctl != "" && !cleanAbsolute(s.Systemctl)) || !validHostProcessNames(s.Processes) || !s.validTerminations() {
+		(s.Systemctl != "" && !cleanAbsolute(s.Systemctl)) || !validHostProcessNames(s.Processes) ||
+		!s.validTerminations() || !s.validManagedMounts() {
 		return false
 	}
 	services := make(map[string]struct{}, len(s.Services))
@@ -92,6 +94,7 @@ func readLinuxHost(ctx context.Context, source linuxHostSource) (Resource, error
 	}
 	if len(source.Disks)+len(source.Filesystems) != 0 {
 		details.Storage = &HostStorage{Devices: devices, Mounts: mounts}
+		publishHostMountPlans(ctx, source, details.Storage)
 	}
 	if len(processes) != 0 {
 		details.Processes = summarizeProcesses(previousProcesses, currentProcesses, frequency)

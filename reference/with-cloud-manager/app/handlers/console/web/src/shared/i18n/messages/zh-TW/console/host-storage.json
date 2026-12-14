@@ -17,5 +17,9 @@
   "host_storage.removable": "卸除式磁碟",
   "host_storage.fixed": "固定磁碟",
   "host_storage.disk": "磁碟",
-  "host_storage.type": "裝置類型"
+  "host_storage.type": "裝置類型",
+  "host_storage.mount_action": "申請掛載",
+  "host_storage.unmount_action": "申請卸載",
+  "host_storage.mounted": "資料磁碟區已掛載",
+  "host_storage.not_dispatched": "掛載操作未派送"
 }

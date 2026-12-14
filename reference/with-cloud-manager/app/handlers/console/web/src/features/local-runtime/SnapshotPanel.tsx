@@ -119,7 +119,8 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     {history && host ? <HostHistoryPanel connector={target} resource={host} /> : null}
     {processes && host?.host?.processes && <HostProcessPanel key={host.id} target={target} resource={host.id}
       canManage={session?.project.role === 'admin'} saved={showHostOperation} />}
-    {storage && host?.host?.storage && <HostStoragePanel key={host.id} target={target} resource={host.id} />}
+    {storage && host?.host?.storage && <HostStoragePanel key={host.id} target={target} resource={host.id}
+      canManage={session?.project.role === 'admin'} saved={showHostOperation} />}
     {services && host && <HostServicePanel key={host.id} target={target} resource={host.id}
       canManage={session?.project.role === 'admin'} saved={showHostOperation} />}
     {certificatePanel}

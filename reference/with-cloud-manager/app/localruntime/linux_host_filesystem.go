@@ -8,7 +8,10 @@ import (
 type linuxMountBinding struct {
 	id, number, root, filesystem, source string
 	readOnly                             bool
+	protected                            bool
 }
+
+var mountUnescape = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 
 func mountBindings(body []byte, targets []linuxMount) map[string]linuxMountBinding {
 	result := make(map[string]linuxMountBinding, len(targets))
@@ -16,13 +19,12 @@ func mountBindings(body []byte, targets []linuxMount) map[string]linuxMountBindi
 	for _, mount := range targets {
 		paths[mount.Path] = struct{}{}
 	}
-	unescape := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
 	for line := range strings.SplitSeq(string(body), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 7 {
 			continue
 		}
-		path := unescape.Replace(fields[4])
+		path := mountUnescape.Replace(fields[4])
 		if _, ok := paths[path]; !ok {
 			continue
 		}
@@ -44,7 +46,8 @@ func mountBindings(body []byte, targets []linuxMount) map[string]linuxMountBindi
 		}
 		result[path] = linuxMountBinding{id: fields[0], number: fields[2], root: fields[3],
 			filesystem: fields[separator+1], source: fields[separator+2],
-			readOnly: hasMountFlag(fields[5], "ro") || hasMountFlag(fields[separator+3], "ro")}
+			readOnly:  hasMountFlag(fields[5], "ro") || hasMountFlag(fields[separator+3], "ro"),
+			protected: hasMountFlag(fields[5], "nodev") && hasMountFlag(fields[5], "nosuid") && hasMountFlag(fields[5], "noexec")}
 	}
 	return result
 }

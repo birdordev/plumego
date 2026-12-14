@@ -1,0 +1,118 @@
+package apitest
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"with-cloud-manager/app/localruntime"
+	"with-cloud-manager/app/routers"
+	"with-cloud-manager/internal/dbtest"
+)
+
+func TestAcceptanceLinuxHostMountControl(t *testing.T) {
+	t.Parallel()
+	db := dbtest.Open(t)
+	actors := seedDiagnostics(t, db)
+	api, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	send := diagnosticSender(t, api, actors)
+	const host = "linux-host:12345678-abcd-4321-8000-000000000001"
+	const operations = diagnosticsSite + "/operations"
+	send("POST", diagnosticsConnectorList, "admin", `{"id":"site","agent":"agent"}`, 201, nil)
+	planFor := func(action, baseline string) localruntime.OperationPlan {
+		p := localruntime.OperationPlan{Kind: "site-mount", Target: "data-volume", Action: action,
+			Resource: host, Version: "ext4", Source: "7:3", Generation: strings.Repeat("a", 64),
+			ArtifactSHA256: strings.Repeat("b", 64), BaselineSHA256: strings.Repeat(baseline, 64), Manifest: `{"read_only":false}`}
+		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
+			p.Source, p.Version, p.Generation, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))))
+		return p
+	}
+	publish := func(sequence int64, plan localruntime.OperationPlan) {
+		t.Helper()
+		slot := localruntime.HostMount{State: "absent", Plan: &plan}
+		if plan.Action == "unmount" {
+			readOnly := false
+			slot.State, slot.Filesystem, slot.Number, slot.ReadOnly = "mounted", "ext4", plan.Source, &readOnly
+		}
+		resources := []localruntime.Resource{{ID: host, Kind: "linux-host", Name: "fixture", State: "running",
+			Host: &localruntime.HostDetails{Storage: &localruntime.HostStorage{Devices: map[string]*localruntime.HostBlockDevice{},
+				Mounts: map[string]localruntime.HostMount{plan.Target: slot}}},
+			Utilization: &localruntime.Utilization{Source: "linux-proc", MeasuredAt: time.Now().UTC(), WindowMS: 350},
+		}}
+		send("PUT", diagnosticsSite+"/observation", "agent",
+			workspaceJSON(t, localruntime.Report{Sequence: sequence, Resources: &resources}), 200, nil)
+	}
+	submit := func(id, actor string, plan localruntime.OperationPlan, code int) {
+		t.Helper()
+		send("POST", operations, actor, workspaceJSON(t, localruntime.OperationInput{ID: id, Plan: plan}), code, nil)
+	}
+	review := func(id, actor, sha string, code int) {
+		t.Helper()
+		send("PUT", operations+"/"+id+"/review", actor,
+			workspaceJSON(t, localruntime.OperationReview{Action: "approve", SHA256: sha}), code, nil)
+	}
+	claim := func(id string) localruntime.OperationWork {
+		t.Helper()
+		var work localruntime.OperationWork
+		send("POST", diagnosticsSite+"/operation-claim?mode=target", "agent", "", 200, &work)
+		if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != id || work.Lease == "" {
+			t.Fatalf("wrong claimed mount operation: %+v", work)
+		}
+		return work
+	}
+	plan := planFor("mount", "c")
+	publish(1, plan)
+	submit("viewer", "viewer", plan, 403)
+	submit("forged", "admin", planFor("mount", "d"), 409)
+	submit("candidate", "admin", plan, 201)
+	review("candidate", "admin", plan.SHA256, 403)
+	review("candidate", "reviewer", plan.SHA256, 200)
+	var legacy localruntime.OperationWork
+	send("POST", diagnosticsSite+"/operation-claim", "agent", "", 200, &legacy)
+	if legacy.Mode != "idle" {
+		t.Fatal("legacy worker claimed a managed mount")
+	}
+	work := claim("candidate")
+	path := operations + "/candidate"
+	authorize := func(p localruntime.OperationPlan, code int) {
+		t.Helper()
+		send("POST", path+"/authorize", "agent", workspaceJSON(t, map[string]string{"lease": work.Lease, "sha256": p.SHA256}), code, nil)
+	}
+	receipt := func(p localruntime.OperationPlan, status, state string, code int) {
+		t.Helper()
+		send("PUT", path+"/receipt", "agent", workspaceJSON(t, map[string]string{"lease": work.Lease,
+			"sha256": p.SHA256, "status": status, "state": state}), code, nil)
+	}
+	receipt(plan, "succeeded", "volume_mounted", 409)
+	next := planFor("mount", "d")
+	publish(2, next)
+	authorize(plan, 409)
+	diagnosticExec(t, db, `UPDATE cmp_local_operations SET claim_until=statement_timestamp()-interval '1 second' WHERE operation_id='candidate'`)
+	work = localruntime.OperationWork{}
+	send("POST", diagnosticsSite+"/operation-claim?mode=target", "agent", "", 200, &work)
+	if work.Mode != "observe" || work.Operation == nil || work.Operation.WriteAuthorizedAt != nil {
+		t.Fatalf("wrong reconciliation: %+v", work)
+	}
+	receipt(plan, "rejected", "mount_not_dispatched", 200)
+	submit("mount-now", "admin", next, 201)
+	review("mount-now", "reviewer", next.SHA256, 200)
+	work, path = claim("mount-now"), operations+"/mount-now"
+	authorize(next, 200)
+	receipt(next, "succeeded", "volume_unmounted", 409)
+	receipt(next, "succeeded", "volume_mounted", 200)
+	unmount := planFor("unmount", "e")
+	publish(3, unmount)
+	submit("unmount-now", "admin", unmount, 201)
+	review("unmount-now", "reviewer", unmount.SHA256, 200)
+	work, path = claim("unmount-now"), operations+"/unmount-now"
+	authorize(unmount, 200)
+	receipt(unmount, "succeeded", "volume_unmounted", 200)
+}

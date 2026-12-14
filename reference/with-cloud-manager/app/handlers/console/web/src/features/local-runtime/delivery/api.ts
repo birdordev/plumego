@@ -75,6 +75,12 @@ export const localPlan = z.strictObject({
       Number(version) > 1 && Number(version) <= 2 ** 31 - 1 && !!generation && size !== undefined && size > 0 &&
       !origin && !source && !manifest && !baseline_sha256
   }
+  if (kind === 'site-mount') {
+    return (action === 'mount' || action === 'unmount') && version === 'ext4' &&
+      !!resource && /^linux-host:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(resource) &&
+      !!source && /^[0-9]{1,10}:[0-9]{1,10}$/u.test(source) && !!baseline_sha256 && !!generation &&
+      (manifest === '{"read_only":true}' || manifest === '{"read_only":false}') && !origin && size === undefined
+  }
   if (kind === 'site-file-quarantine') {
     return action === 'quarantine' && !!resource && validQuarantinePath(resource) && !!version && !!baseline_sha256 &&
       !!readQuarantineManifest(manifest) && !generation && !origin && !source && size === undefined

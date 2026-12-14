@@ -34,11 +34,12 @@ type HostPartition struct {
 }
 
 type HostMount struct {
-	State      string `json:"state"`
-	Filesystem string `json:"filesystem,omitempty"`
-	Number     string `json:"number,omitempty"`
-	Device     string `json:"device,omitempty"`
-	ReadOnly   *bool  `json:"read_only,omitempty"`
+	State      string         `json:"state"`
+	Filesystem string         `json:"filesystem,omitempty"`
+	Number     string         `json:"number,omitempty"`
+	Device     string         `json:"device,omitempty"`
+	ReadOnly   *bool          `json:"read_only,omitempty"`
+	Plan       *OperationPlan `json:"plan,omitempty"`
 }
 
 func validDeviceNumber(number string) bool {
@@ -62,7 +63,7 @@ func (h HostStorage) valid() bool {
 		}
 	}
 	for name, mount := range h.Mounts {
-		if !validLabel.MatchString(name) || !mount.valid(devices) {
+		if !validLabel.MatchString(name) || !mount.valid(devices) || !mount.validPlan(name) {
 			return false
 		}
 	}

@@ -4,6 +4,9 @@ import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { dateText } from '@/shared/display/monitoring-values'
 import { translate } from '@/shared/i18n/runtime'
 import { readSnapshot } from '../api'
+import type { LocalOperation } from '../delivery/api'
+import { operationActionLabel } from '../delivery/labels'
+import { useHostPlan } from './HostPlanPreview'
 import { formatHostMetric } from './metrics'
 import type { HostDetails } from './schema'
 
@@ -12,7 +15,9 @@ const capacity = (size?: number) => formatHostMetric(size, 'bytes')
 const access = (readOnly?: boolean) => readOnly === undefined ? missing()
   : readOnly ? translate('host_storage.read_only') : translate('host_storage.read_write')
 
-function StorageTables({ details }: { details: HostDetails }) {
+function StorageTables({ details, operation, showActions }: {
+  details: HostDetails; operation: ReturnType<typeof useHostPlan>; showActions: boolean
+}) {
   const storage = details.storage
   if (!storage) return <p>{missing()}</p>
   const devices = Object.entries(storage.devices)
@@ -48,24 +53,34 @@ function StorageTables({ details }: { details: HostDetails }) {
       <ConsoleTable columns={[
         translate('host_storage.mount'), translate('host_storage.filesystem'), translate('host_storage.device'),
         translate('host_storage.access'), translate('host.filesystem_available'), translate('host.filesystem_total'),
+        ...(showActions ? [translate('ui.actions')] : []),
       ]} rows={mounts.map(([name, mount]) => {
         const sample = details.filesystems?.[name]
-        return { key: name, cells: mount.state === 'mounted' ? [
+        const cells = mount.state === 'mounted' ? [
           <bdi>{name}</bdi>, mount.filesystem, mount.device ? <bdi>{mount.device} ({mount.number})</bdi> : mount.number,
           access(mount.read_only), capacity(sample?.available_bytes), capacity(sample?.total_bytes),
         ] : [
           <bdi>{name}</bdi>, mount.state === 'absent' ? translate('host_storage.unmounted') : missing(),
           undefined, undefined, undefined, undefined,
-        ] }
+        ]
+        const plan = mount.plan
+        return { key: name, cells: showActions ? [...cells, plan && <button type="button" disabled={operation.pending}
+          onClick={() => operation.choose(plan)}>{operationActionLabel(plan.kind, plan.action)}</button>] : cells }
       })} />
     </>}
   </>
 }
 
-export function HostStoragePanel({ target, resource }: { target: string; resource: string }) {
+export function HostStoragePanel({ target, resource, canManage, saved }: {
+  target: string; resource: string; canManage: boolean; saved: (entry: LocalOperation) => void
+}) {
   const result = useMonitorRead(target, readSnapshot, 30_000)
   const snapshot = result?.data
   const host = snapshot?.resources.find((item) => item.id === resource && item.kind === 'linux-host')
+  const plans = Object.values(host?.host?.storage?.mounts ?? {}).flatMap((slot) => slot.plan ? [slot.plan] : [])
+  const available = canManage && snapshot?.status === 'online' && snapshot.observed_at !== undefined &&
+    Date.now() - Date.parse(snapshot.observed_at) < 90_000
+  const operation = useHostPlan(target, saved, available, plans)
   return <section aria-label={translate('host_storage.title')}>
     <h4>{translate('host_storage.title')}</h4>
     {!result && <p role="status">{translate('ui.loading_21bd738e')}</p>}
@@ -73,6 +88,8 @@ export function HostStoragePanel({ target, resource }: { target: string; resourc
     {host?.utilization && <p>{translate('host.observed_at')} <time dateTime={host.utilization.measured_at}>
       {dateText(host.utilization.measured_at)}</time></p>}
     {snapshot && snapshot.status !== 'online' && <p role="status">{translate('host_storage.offline')}</p>}
-    {host?.host ? <StorageTables details={host.host} /> : snapshot && <p>{missing()}</p>}
+    {host?.host ? <StorageTables details={host.host} operation={operation} showActions={available && plans.length > 0} />
+      : snapshot && <p>{missing()}</p>}
+    {operation.preview}
   </section>
 }

@@ -106,7 +106,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
 		cfg.FirewallConsole && (len(cfg.FirewallChanges) == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ServiceConsole && (cfg.LinuxHost == nil || len(cfg.ServiceProfiles) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
-		cfg.hasProcessTermination() && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
+		cfg.hasHostDeviceOperations() && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		(len(cfg.QuarantineApprovals) != 0 || len(cfg.GatewayReleaseProfiles) != 0) && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ProjectRuntimeConsole && (len(cfg.ProjectRuntimes) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ContainerLifecycleConsole && (len(cfg.ContainerLifecycles) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
@@ -273,7 +273,7 @@ func (cfg collectorConfig) hasCertificateOperations() bool {
 }
 
 func (cfg collectorConfig) managedOperations() bool {
-	if cfg.hasProcessTermination() {
+	if cfg.hasHostDeviceOperations() {
 		return true
 	}
 	if cfg.OperationWorkers > 0 {
@@ -289,8 +289,8 @@ func (cfg collectorConfig) managedOperations() bool {
 		cfg.Lima != nil && cfg.Lima.ManagedHome != ""
 }
 
-func (cfg collectorConfig) hasProcessTermination() bool {
-	return cfg.LinuxHost != nil && len(cfg.LinuxHost.TerminableProcesses) != 0
+func (cfg collectorConfig) hasHostDeviceOperations() bool {
+	return cfg.LinuxHost != nil && (len(cfg.LinuxHost.TerminableProcesses) != 0 || len(cfg.LinuxHost.ManagedMounts) != 0)
 }
 
 func (cfg collectorConfig) expandedSampleBudget() bool {

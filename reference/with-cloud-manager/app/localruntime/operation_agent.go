@@ -131,6 +131,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, executionErr = siteServiceOperation(workCtx, a.config, *op, execute, authorize)
 	case hostProcessKind:
 		state, dispatched, executionErr = runHostProcessTermination(workCtx, a.config, *op, execute, authorize)
+	case hostMountKind:
+		state, dispatched, executionErr = runHostMountOperation(workCtx, a.config, *op, execute, authorize)
 	case siteCertificateBindingKind:
 		switch op.Plan.Action {
 		case "automate":

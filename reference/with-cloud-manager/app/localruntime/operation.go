@@ -172,6 +172,9 @@ func (p OperationPlan) valid() bool {
 	if p.Kind == hostProcessKind {
 		return p.validHostProcess()
 	}
+	if p.Kind == hostMountKind {
+		return p.validHostMount()
+	}
 	if p.Kind == siteQuarantineKind {
 		_, valid := p.siteQuarantineIntent()
 		return valid
@@ -365,6 +368,9 @@ func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == hostProcessKind {
 		return state == processTerminated
 	}
+	if p.Kind == hostMountKind {
+		return p.Action == "mount" && state == volumeMounted || p.Action == "unmount" && state == volumeUnmounted
+	}
 	if p.hostServiceBound() && delivery.ServiceStartupAction(p.Action) {
 		return p.Action == delivery.ServiceEnableAtBoot && state == delivery.ServiceBootEnabled ||
 			p.Action == delivery.ServiceDisableAtBoot && state == delivery.ServiceBootDisabled
@@ -519,6 +525,9 @@ func (p OperationPlan) rejectionObserved(state string) bool {
 		return true
 	}
 	if p.Kind == hostProcessKind && state == processNotSent {
+		return true
+	}
+	if p.Kind == hostMountKind && state == mountNotSent {
 		return true
 	}
 	if state == composeImagePreparationFailed {

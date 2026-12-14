@@ -248,3 +248,11 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 升级 API、控制台和连接器后，在已有 `linux_host.disks` 或 `linux_host.filesystems` 配置的连接器快照中打开「Linux 磁盘与挂载」。块设备表显示设备号、容量、分区、只读状态和可读到的逻辑块大小。连接器按每个磁盘最多 32 个分区上报。设备不可读时保留已配置的名称以及缺测状态。
 
 挂载表使用站点配置的别名，显示文件系统类型、访问模式和可用容量。盘点按设备号关联已观测的磁盘或分区。多层存储未产生直接匹配时显示设备号。未挂载、叠加挂载无法判定、以及采样期间挂载变化分别按该时点的实际可观测状态显示。原始挂载路径、挂载源字符串和磁盘序列号留在现场。拓扑仅保留于最新快照，原有容量和磁盘吞吐历史沿用当前保留窗口。[Linux 块设备接口](https://docs.kernel.org/6.0/admin-guide/abi-stable.html) · [Linux 挂载信息](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html)
+
+#### 已登记 ext4 数据卷的挂载审批
+
+在 `linux_host.filesystems` 中登记 `/mnt/` 下的目标目录和别名。在 `linux_host.managed_mounts` 为该别名登记 `name`、`device`、`uuid` 和 `read_only`，并配置 `operation_workers` 与持久化的 `operation_journal`。推荐使用 `/dev/disk/by-uuid/` 中的设备路径。目录和父级由 root 管理，挂载前目标目录须为空。项目管理员从「Linux 磁盘与挂载」发起操作，另一位有审批权限的成员在应用交付中审批。
+
+执行前核对主机、开机与挂载命名空间、ext4 卷 UUID、设备身份以及挂载点。挂载启用 `nodev,nosuid,noexec`，`read_only` 为 `true` 时以只读方式打开文件系统并跳过日志回放。已在同一命名空间挂至其他位置的卷、有子挂载的目标及忙卷均会阻止相关操作。卸载保留普通内核忙碌检查。回执丢失后，连接器只读核验新状态。[Linux 挂载选项](https://man7.org/linux/man-pages/man8/mount.8.html) · [ext4 超级块](https://docs.kernel.org/next/filesystems/ext4/super.html)
+
+该流程用于已存在的 ext4 数据卷，变更作用于连接器所在的挂载命名空间。持久化开机挂载、分区、扩容和格式化分别由站点现有流程管理。

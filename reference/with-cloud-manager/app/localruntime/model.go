@@ -156,6 +156,13 @@ func (item Resource) valid() bool {
 			}
 		}
 	}
+	if item.Host != nil && item.Host.Storage != nil {
+		for _, mount := range item.Host.Storage.Mounts {
+			if mount.Plan != nil && mount.Plan.Resource != item.ID {
+				return false
+			}
+		}
+	}
 	if item.Fleet != nil && item.Kind != FleetKind && item.Kind != FleetNodeKind {
 		return false
 	}

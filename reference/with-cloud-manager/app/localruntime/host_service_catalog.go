@@ -108,7 +108,7 @@ func collectHostServiceControls(ctx context.Context, profiles []string, resource
 }
 
 func (p OperationPlan) hostSnapshotBound() bool {
-	return p.hostServiceBound() || p.Kind == hostProcessKind
+	return p.hostServiceBound() || p.Kind == hostProcessKind || p.Kind == hostMountKind
 }
 
 func checkHostOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
@@ -135,6 +135,12 @@ func checkHostOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.S
 				if process.Termination != nil && *process.Termination == plan {
 					return nil
 				}
+			}
+		}
+		if plan.Kind == hostMountKind && item.Host.Storage != nil {
+			mount := item.Host.Storage.Mounts[plan.Target]
+			if mount.Plan != nil && *mount.Plan == plan {
+				return nil
 			}
 		}
 		for _, service := range item.Host.ServiceControls {

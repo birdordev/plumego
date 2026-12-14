@@ -17,5 +17,9 @@
   "host_storage.removable": "Removable disk",
   "host_storage.fixed": "Fixed disk",
   "host_storage.disk": "Disk",
-  "host_storage.type": "Device type"
+  "host_storage.type": "Device type",
+  "host_storage.mount_action": "Request mount",
+  "host_storage.unmount_action": "Request unmount",
+  "host_storage.mounted": "Data volume is mounted",
+  "host_storage.not_dispatched": "Mount command was not dispatched"
 }
