@@ -5,11 +5,11 @@ import (
 	"errors"
 )
 
-func runEngineResourceOperation(ctx context.Context, profiles []string, runtime string, op Operation, execute bool, authorize operationGate) (string, bool, error) {
+func (cfg collectorConfig) runEngineResourceOperation(ctx context.Context, profiles []string, runtime string, op Operation, execute bool, authorize operationGate) (string, bool, error) {
 	kind, creating := engineResourceAction(op.Plan.Action)
 	var profileErr error
 	for _, file := range profiles {
-		p, err := openResourceEngine(file, runtime)
+		p, err := cfg.openResourceEngine(file, runtime)
 		if err != nil {
 			profileErr = errors.Join(profileErr, operationError("profile", err))
 			continue

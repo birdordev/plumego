@@ -34,7 +34,7 @@
 | P0 本地数据库管理 | 有备份与恢复执行器及云数据库资产页面 | 按 MySQL 系、PostgreSQL、ClickHouse、Redis、Valkey、MongoDB 及需要纳管的其他引擎完成实例、用户及权限、配置与复制关系的网页操作 |
 | P0 恢复工作台 | 有站点联合恢复点、原生 LNMP 隔离恢复、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复。项目级台账可按连接器筛选审批进度及经校验的 RPO／RTO，并直达原操作单 | 扩大网页恢复计划覆盖范围，联动备份保留、隔离目标、逐分片或逐卷验证与读回。纳入云端恢复和现场缺档、不匹配证据 |
 | P1 备份仓库和计划 | 有本地仓库、配额、保留与计划备份 | 逐后端验证本地、S3、SFTP 和 WebDAV 的配置、连通性、失败重试、保留、校验和恢复。增加面板自身的隔离恢复 |
-| P0 Docker／Podman 与 Colima | 容器运维工作台按运行时和引擎查看盘点，并按运行时发起已登记 Compose 与独立容器操作。Docker 和 Podman 提供镜像、网络、卷审批及面向独立拉取和 Compose 模板的站点仓库凭据绑定。rootless Podman Compose 通过已有故障回滚验收。Colima 的 Docker 和 containerd 已在同一连接器的三语页面验证状态、用量、历史和日志诊断，并在 containerd 复现告警与恢复 | 补齐集中仓库设置。在目标机房验证连接器、rootless 私有镜像拉取、通知投递和业务服务 |
+| P0 Docker／Podman 与 Colima | 容器运维工作台按运行时和引擎查看盘点，并按运行时发起已登记 Compose 与独立容器操作。Docker 和 Podman 支持镜像、网络、卷审批。独立拉取与 Compose 可复用站点命名仓库配置，控制台可查看引用关系并按连接器暂停或恢复认证拉取。rootless Podman Compose 通过已有故障回滚验收。Colima 的 Docker 和 containerd 已在同一连接器的三语页面验证状态、用量、历史和日志诊断，并在 containerd 复现告警与恢复 | 在目标机房验证连接器、rootless 私有镜像拉取、通知投递和业务服务 |
 | P1 多语言运行时与项目 | 项目管理员可在网页选择站点已登记的 Go、Java、Node.js、PHP、Python 和 .NET 版本，发起预检、安装审批与回执读回。已有项目详情、发布、回滚和服务启停审批 | 补齐网页创建与修改项目配置，并逐运行时验收网页发布与版本切换 |
 | P1 主机监控、日志和站点统计 | 有机房快照、Pod／容器监控、主机历史、站点统计和项目告警。站点诊断时间线已关联心跳、主机服务、机房节点、容器、Pod、操作阶段和来源匹配的告警 | 补齐各独立采集源的失联和恢复、全量站点历史的保留与聚合，并在目标机房验证跨层关联 |
 | P0 告警与通知 | 有项目告警、接收组、Webhook、SMTP、按项目规则预约的维护窗口，以及网页失败查询、重投和历史 | 扩展统一规则编辑与单条告警静默，验收企业微信、钉钉、飞书等接收通道 |
@@ -255,13 +255,19 @@
 - 审批计划绑定镜像摘要和仓库地址。站点通过私有文件提供拉取账号和口令或访问令牌。原路径更新后下一次拉取使用新凭据，绑定变更后旧计划失效。
 - 真实 Docker 29.5.2、Chrome 和 PostgreSQL 18.4 通过三语预览、双人审批、审批后的镜像读回及回执检查。真实 rootful Podman 6.2.1 在隔离网络中通过错误凭据拒绝、轮换后拉取、移除凭据后只读对账。
 - PostgreSQL 集成测试覆盖请求人自批、直接提交、连接器目录撤回以及写入授权。控制台构建、`make gates` 和云管模块 lint 通过。适用质量规则第 9 节第 17–25、26–31、35、42、45–47 项。
-- 集中仓库设置以及目标站点的 rootless Podman 联合验收继续跟踪。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/docker-resource-console.md#私有镜像仓库认证)
+- 目标站点的 rootless Podman 联合验收继续跟踪。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/docker-resource-console.md#私有镜像仓库认证)
 
 ### 已交付 · Compose 模板私有仓库拉取
 
 - 缺失镜像按服务和摘要列入审批，站点凭据可以原路径轮换。下载完成后重新核对镜像、依赖卷、项目状态和授权。下载失败会记录镜像准备回执并保留正在运行的版本。
 - Docker 29.5.2 和隔离的 rootful Podman 6.2.1 使用 Compose 5.5.0，通过实际安装、启停、错误凭据拒绝、轮换后的升级和清除旧镜像后的回滚。使用本地独立私有仓库完成每次镜像拉取和业务读回。
 - 真实 Chrome 和 PostgreSQL 18.4 通过三语计划预览、独立审批、实际发布、成功回执及业务探针验证。PostgreSQL 还验证了非预检提交、目录撤回和镜像准备失败回执的状态边界。适用质量规则第 9 节第 17–25、26–31、35、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/compose-registry-credentials.md)
+
+### 已交付 · 统一镜像仓库设置与暂停策略
+
+- 同一站点的 Docker、Podman 和 Compose 可引用命名仓库配置。三语工作台展示凭据文件检查状态、配置引用和观测时间。凭据和存放位置保留在站点。
+- 项目管理员可按连接器暂停和恢复审批拉取。PostgreSQL 验证了跨项目拒绝、权限、并发版本、审计，以及对 Podman 和 Compose 审批、执行授权与租约续期的拦截。原有无需私有拉取的操作沿用原审批流程。
+- 真实 Chrome 跑通英文暂停、繁中只读和简中恢复。真实 Docker 的独立镜像拉取和 Compose 安装使用同一份命名仓库配置，两个操作均取得成功回执，并在发布后通过 HTTP 读回。适用质量规则第 9 节第 17–25、26–31、35、42、45–47 项。 [仓库设置](../../../../reference/with-cloud-manager/docs/operations/registry-settings.md)
 
 ### 已交付 · Compose 站点退役网页流程
 

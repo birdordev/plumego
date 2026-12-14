@@ -15,6 +15,7 @@ type composeCatalogEntry struct {
 	Bundle              string            `json:"bundle"`
 	Actions             []string          `json:"actions"`
 	RegistryCredentials map[string]string `json:"registry_credentials,omitempty"`
+	RegistryRefs        []string          `json:"registry_refs,omitempty"`
 }
 
 type composeCatalogTarget struct {
@@ -55,10 +56,11 @@ func (cfg collectorConfig) validComposeCatalog() bool {
 			return false
 		}
 		seen[entry.Bundle] = true
-		if len(entry.RegistryCredentials) > 3 {
+		bindings, err := cfg.RegistryProfiles.resolve(entry.RegistryRefs, entry.RegistryCredentials)
+		if err != nil || len(bindings) > 3 {
 			return false
 		}
-		for authority, file := range entry.RegistryCredentials {
+		for authority, file := range bindings {
 			if authority == "" || registryAuthority(authority+"/image") != authority || !cleanAbsolute(file) {
 				return false
 			}
@@ -111,8 +113,9 @@ func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCat
 			catalogErr = errors.Join(catalogErr, err)
 			continue
 		}
-		if !entry.bindsComposeImages(bundle.Application) {
-			catalogErr = errors.Join(catalogErr, errRegistryCredential)
+		entry, err = cfg.bindComposeRegistries(entry, bundle.Application)
+		if err != nil {
+			catalogErr = errors.Join(catalogErr, err)
 			continue
 		}
 		runtime := profile.Runtime
@@ -145,7 +148,8 @@ func (entry composeCatalogEntry) bindTarget(target composeCatalogTarget, profile
 		Target              composeCatalogTarget
 		Profile             ComposeProfile
 		RegistryCredentials map[string]string `json:",omitempty"`
-	}{target, profile, entry.RegistryCredentials})
+		RegistryRefs        []string          `json:",omitempty"`
+	}{target, profile, entry.RegistryCredentials, entry.RegistryRefs})
 	if err != nil {
 		return composeCatalogTarget{}, err
 	}

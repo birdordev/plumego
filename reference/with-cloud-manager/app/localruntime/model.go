@@ -52,6 +52,7 @@ type Report struct {
 }
 
 type Resource struct {
+	Registry    *RegistryObservation         `json:"registry,omitempty"`
 	Host        *HostDetails                 `json:"host,omitempty"`
 	Fleet       *FleetSample                 `json:"fleet,omitempty"`
 	Utilization *Utilization                 `json:"utilization,omitempty"`
@@ -81,12 +82,19 @@ func (report Report) valid() bool {
 	}
 	parents := make(map[string]string, len(resources))
 	fleets := make(map[string]struct{})
+	registryCount := 0
 	for _, item := range resources {
 		if !item.valid() {
 			return false
 		}
 		if item.Kind == FleetKind {
 			fleets[item.ID] = struct{}{}
+		}
+		if item.Kind == registryProfileKind {
+			registryCount++
+			if registryCount > maxRegistryProfiles {
+				return false
+			}
 		}
 		if _, exists := parents[item.ID]; exists {
 			return false
@@ -115,6 +123,10 @@ func (item Resource) valid() bool {
 	nameOK := validLabel.MatchString(item.Name)
 	runtimeOK := item.Runtime == "" || validLabel.MatchString(item.Runtime)
 	switch item.Kind {
+	case registryProfileKind:
+		if !validRegistryObservation(item) {
+			return false
+		}
 	case nativeProjectKind:
 		if !validProjectResource(item) {
 			return false
@@ -140,6 +152,9 @@ func (item Resource) valid() bool {
 		return false
 	}
 	if item.Project != nil && item.Kind != nativeProjectKind {
+		return false
+	}
+	if item.Registry != nil && item.Kind != registryProfileKind {
 		return false
 	}
 	switch item.State {

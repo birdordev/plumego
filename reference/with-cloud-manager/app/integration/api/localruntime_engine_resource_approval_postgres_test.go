@@ -47,7 +47,7 @@ func testEngineResourceApprovalAndCatalogFence(t *testing.T, kind, segment, acti
 	item := preflights + "/" + id
 	operation := site + "/operations/" + id
 	send("POST", strings.TrimSuffix(site, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
-	send("PUT", site+"/observation", "agent", `{"sequence":1}`, 200, nil)
+	send("PUT", site+"/observation", "agent", registryPolicyObservation, 200, nil)
 	generation := strings.Repeat("b", 64)
 	catalog := workspaceJSON(t, localruntime.PodmanTargets{"engine": {Generation: generation, Images: []string{"app"}, Networks: []string{"private"}}})
 	send("POST", claimPath, "agent", catalog, 200, nil)
@@ -93,6 +93,12 @@ func testEngineResourceApprovalAndCatalogFence(t *testing.T, kind, segment, acti
 	send("POST", claimPath, "agent", `{}`, 200, nil)
 	send("PUT", operation+"/review", "reviewer", review, 409, nil)
 	send("POST", claimPath, "agent", catalog, 200, nil)
+	pull := action == "pull-image"
+	if pull {
+		send("PUT", site+"/registry-settings", "admin", registryPolicyChange(0, true), 200, nil)
+		send("PUT", operation+"/review", "reviewer", review, 409, nil)
+		send("PUT", site+"/registry-settings", "admin", registryPolicyChange(1, false), 200, nil)
+	}
 	send("PUT", operation+"/review", "reviewer", review, 200, nil)
 	var work localruntime.OperationWork
 	send("POST", site+"/operation-claim", "agent", "", 200, &work)
@@ -109,7 +115,16 @@ func testEngineResourceApprovalAndCatalogFence(t *testing.T, kind, segment, acti
 	send("POST", claimPath, "agent", `{}`, 200, nil)
 	send("POST", operation+"/authorize", "agent", auth, 409, nil)
 	send("POST", claimPath, "agent", catalog, 200, nil)
+	if pull {
+		send("PUT", site+"/registry-settings", "admin", registryPolicyChange(2, true), 200, nil)
+		send("POST", operation+"/authorize", "agent", auth, 409, nil)
+		send("PUT", site+"/registry-settings", "admin", registryPolicyChange(3, false), 200, nil)
+	}
 	send("POST", operation+"/authorize", "agent", auth, 200, nil)
+	if pull {
+		send("PUT", site+"/registry-settings", "admin", registryPolicyChange(4, true), 200, nil)
+		send("POST", operation+"/renew", "agent", auth, 409, nil)
+	}
 	send("POST", claimPath, "agent", `{}`, 200, nil)
 	send("PUT", operation+"/receipt", "agent", outcome, 200, nil)
 	send("PUT", operation+"/receipt", "agent", outcome, 200, nil)

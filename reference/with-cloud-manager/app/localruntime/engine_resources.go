@@ -24,6 +24,7 @@ type PodmanResourceProfile struct {
 	Networks            map[string]PodmanNetworkSpec `json:"networks,omitempty"`
 	Volumes             map[string]string            `json:"volumes,omitempty"`
 	RegistryCredentials map[string]string            `json:"registry_credentials,omitempty"`
+	RegistryRefs        []string                     `json:"registry_refs,omitempty"`
 }
 
 type PodmanNetworkSpec struct {
@@ -51,19 +52,24 @@ type engineResourceState struct {
 	attached  bool
 }
 
-func readResourceProfile(path, runtime string) (PodmanResourceProfile, error) {
+func (cfg collectorConfig) readResourceProfile(path, runtime string) (PodmanResourceProfile, error) {
 	var p PodmanResourceProfile
 	if err := delivery.DecodeFile(path, &p); err != nil {
 		return PodmanResourceProfile{}, errors.Join(ErrInvalid, err)
 	}
+	bindings, err := cfg.RegistryProfiles.resolve(p.RegistryRefs, p.RegistryCredentials)
+	if err != nil {
+		return PodmanResourceProfile{}, err
+	}
+	p.RegistryCredentials = bindings
 	if !p.valid(runtime) {
 		return PodmanResourceProfile{}, ErrInvalid
 	}
 	return p, nil
 }
 
-func openResourceEngine(path, runtime string) (resourceEngine, error) {
-	p, err := readResourceProfile(path, runtime)
+func (cfg collectorConfig) openResourceEngine(path, runtime string) (resourceEngine, error) {
+	p, err := cfg.readResourceProfile(path, runtime)
 	if err != nil {
 		return resourceEngine{}, err
 	}
@@ -190,7 +196,7 @@ func podmanResourceFingerprint(artifact, baseline, action, resource string) stri
 }
 
 func PlanPodmanResource(ctx context.Context, profile, action, resource string) (OperationPlan, error) {
-	p, err := openResourceEngine(profile, "podman")
+	p, err := (collectorConfig{}).openResourceEngine(profile, "podman")
 	if err != nil {
 		return OperationPlan{}, err
 	}
@@ -232,11 +238,7 @@ func (p resourceEngine) preflight(ctx context.Context, action, resource string) 
 }
 
 func InspectPodmanResources(ctx context.Context, profile string) ([]Resource, error) {
-	return inspectEngineResources(ctx, profile, "podman")
-}
-
-func inspectEngineResources(ctx context.Context, profile, runtime string) ([]Resource, error) {
-	p, err := openResourceEngine(profile, runtime)
+	p, err := (collectorConfig{}).openResourceEngine(profile, "podman")
 	if err != nil {
 		return nil, err
 	}

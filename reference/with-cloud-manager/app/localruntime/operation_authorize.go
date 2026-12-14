@@ -109,6 +109,9 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	if _, err := identityStore.AuthorizeProject(ctx, requester, permission); err != nil {
 		return Operation{}, err
 	}
+	if err := checkRegistryPullPolicy(ctx, tx, scope, id, op.Plan); err != nil {
+		return Operation{}, err
+	}
 	if op.Plan.Kind == workspaceEditKind {
 		if err := checkWorkspaceEditReady(ctx, tx, scope, id, op); err != nil {
 			return Operation{}, err

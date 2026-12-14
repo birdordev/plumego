@@ -114,9 +114,9 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case chRestoreKind:
 		state, dispatched, clickHouseRestore, executionErr = clickHouseRestoreOperation(workCtx, a.config, *op, execute, authorize)
 	case podmanResourceKind:
-		state, dispatched, executionErr = runEngineResourceOperation(workCtx, a.config.PodmanResources, "podman", *op, execute, authorize)
+		state, dispatched, executionErr = a.config.runEngineResourceOperation(workCtx, a.config.PodmanResources, "podman", *op, execute, authorize)
 	case dockerResourceKind:
-		state, dispatched, executionErr = runEngineResourceOperation(workCtx, a.config.DockerResources, "docker", *op, execute, authorize)
+		state, dispatched, executionErr = a.config.runEngineResourceOperation(workCtx, a.config.DockerResources, "docker", *op, execute, authorize)
 	case "compose":
 		state, dispatched, executionErr = composeOperation(workCtx, a.config, *op, execute, authorize)
 	case firewallChangeKind:

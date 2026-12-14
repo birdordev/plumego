@@ -79,7 +79,7 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string) 
 	const id = "00000000-0000-4000-8000-000000000051"
 	input := map[string]string{"id": id, "profile": key, "generation": target.Generation}
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", localruntime.Registration{ID: "site", Agent: "agent"}, 201, nil)
-	send("PUT", editConnector+"/observation", "agent", localruntime.Report{Sequence: 1}, 200, nil)
+	send("PUT", editConnector+"/observation", "agent", json.RawMessage(registryPolicyObservation), 200, nil)
 	send("GET", editConnector+"/compose-targets", "viewer", nil, 403, nil)
 	send("POST", preflight, "admin", input, 409, nil)
 	send("POST", claimURL, "agent", targets, 200, nil)
@@ -105,6 +105,12 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string) 
 	send("POST", claimURL, "agent", map[string]json.RawMessage{}, 200, nil)
 	send("PUT", operations+"/"+id+"/review", "reviewer", review, 409, nil)
 	send("POST", claimURL, "agent", targets, 200, nil)
+	pauseSupported := len(manifest.Pull) != 0 && strings.Contains(plan.Manifest, "registry.example.test/")
+	if pauseSupported {
+		send("PUT", editConnector+"/registry-settings", "admin", json.RawMessage(registryPolicyChange(0, true)), 200, nil)
+		send("PUT", operations+"/"+id+"/review", "reviewer", review, 409, nil)
+		send("PUT", editConnector+"/registry-settings", "admin", json.RawMessage(registryPolicyChange(1, false)), 200, nil)
+	}
 	send("PUT", operations+"/"+id+"/review", "reviewer", review, 200, nil)
 	var idle, work localruntime.OperationWork
 	send("POST", editConnector+"/operation-claim", "agent", nil, 200, &idle)
@@ -121,6 +127,11 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string) 
 	send("POST", claimURL, "agent", map[string]json.RawMessage{}, 200, nil)
 	send("POST", operations+"/"+id+"/authorize", "agent", lease, 409, nil)
 	send("POST", claimURL, "agent", targets, 200, nil)
+	if pauseSupported {
+		send("PUT", editConnector+"/registry-settings", "admin", json.RawMessage(registryPolicyChange(2, true)), 200, nil)
+		send("POST", operations+"/"+id+"/authorize", "agent", lease, 409, nil)
+		send("PUT", editConnector+"/registry-settings", "admin", json.RawMessage(registryPolicyChange(3, false)), 200, nil)
+	}
 	send("POST", operations+"/"+id+"/authorize", "agent", lease, 200, nil)
 	send("POST", operations+"/"+id+"/renew", "agent", lease, 200, nil)
 	if len(manifest.Pull) == 0 {

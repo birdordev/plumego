@@ -14,6 +14,7 @@ import (
 var errConfig = errors.New("invalid private local inventory configuration")
 
 type collectorConfig struct {
+	RegistryProfiles          registryProfiles           `json:"registry_profiles,omitempty"`
 	PodmanResources           []string                   `json:"podman_resource_profiles,omitempty"`
 	DockerResources           []string                   `json:"docker_resource_profiles,omitempty"`
 	Workspaces                []workspaceMount           `json:"workspaces,omitempty"`
@@ -89,7 +90,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 	decoder.DisallowUnknownFields()
 	var extra json.RawMessage
 	if decoder.Decode(&cfg) != nil || decoder.Decode(&extra) != io.EOF || !cleanAbsolute(cfg.TokenFile) ||
-		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && cfg.LinuxHost == nil && len(cfg.KubernetesProfiles) == 0 &&
+		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && cfg.LinuxHost == nil && len(cfg.KubernetesProfiles) == 0 && len(cfg.RegistryProfiles) == 0 &&
 			len(cfg.ContainerSources) == 0 && len(cfg.ContainerdSources) == 0 && len(cfg.WebsiteTraffic) == 0 && len(cfg.WebsiteCertificates) == 0 && len(cfg.Workspaces) == 0 &&
 			len(cfg.FirewallScans) == 0 && len(cfg.FirewallChanges) == 0 && len(cfg.PodmanResources) == 0 && len(cfg.DockerResources) == 0 && len(cfg.SiteRecoveryDrills) == 0 && len(cfg.ProjectRuntimes) == 0 && len(cfg.ProjectReleases) == 0 &&
 			len(cfg.ContainerLifecycles) == 0 && len(cfg.NativeLNMPReleases) == 0 && !cfg.hasCertificateOperations() && len(cfg.PVCRecoveries) == 0 && len(cfg.PostgresPITR) == 0 && len(cfg.MySQLPITR) == 0 && len(cfg.KeeperApprovals) == 0 && len(cfg.ClickHouseRestores) == 0 && len(cfg.CacheAOFRestores) == 0 && (len(cfg.PodmanCompose) == 0 || len(cfg.ComposeProfiles) == 0)) ||
@@ -138,7 +139,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 			return collectorConfig{}, errConfig
 		}
 	}
-	if !cfg.validContainerSources() || !cfg.validComposeCatalog() {
+	if !cfg.validContainerSources() || !cfg.RegistryProfiles.valid() || !cfg.validComposeCatalog() {
 		return collectorConfig{}, errConfig
 	}
 	return cfg, nil

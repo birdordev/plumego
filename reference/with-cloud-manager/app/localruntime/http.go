@@ -30,6 +30,8 @@ func Register(app *core.App, store Store) error {
 		app.Delete(connectorRoute, handler(store, app.Logger(), http.StatusOK, revoke)),
 		app.Get(observationRoute, handler(store, app.Logger(), http.StatusOK, binding)),
 		app.Put(observationRoute, handler(store, app.Logger(), http.StatusOK, publish)),
+		app.Get(registryPolicyRoute, handler(store, app.Logger(), http.StatusOK, readRegistryPolicy)),
+		app.Put(registryPolicyRoute, handler(store, app.Logger(), http.StatusOK, updateRegistryPolicy)),
 		registerOperations(app, store),
 		app.Get(recoveryLedgerRoute, handler(store, app.Logger(), http.StatusOK, readRecoveryLedger)),
 		app.Get(nativeProjectsRoute, handler(store, app.Logger(), http.StatusOK, listNativeProjects)),
@@ -205,7 +207,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	set := func(method, route, id, status, description string, write bool) openapi.Op {
 		op := operation(id, status, description, write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid connector request"}
-		if route == connectorRoute || route == deliveryCatalogRoute || route == hostHistoryRoute || route == hostMetricHistoryRoute || route == diagnosticTimelineRoute {
+		if route == connectorRoute || route == registryPolicyRoute || route == deliveryCatalogRoute || route == hostHistoryRoute || route == hostMetricHistoryRoute || route == diagnosticTimelineRoute {
 			op.Responses["404"] = openapi.Response{Description: "Connector does not exist in this project"}
 		}
 		hints[method+" "+route] = op
@@ -236,6 +238,11 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	hints["GET "+hostMetricHistoryRoute] = op
 	set("GET", deliveryCatalogRoute, "readLocalDeliveryCatalog", "200", "Available site templates and last observed connector capabilities", false)
 	set("GET", connectorRoute, "getLocalConnector", "200", "Connector status and latest complete resource snapshot", false)
+	set("GET", registryPolicyRoute, "getLocalRegistrySettings", "200", "Registered site registry profiles and pause policy", false)
+	op = set("PUT", registryPolicyRoute, "changeLocalRegistryPolicy", "200", "Pause or resume approved authenticated image pulls", true)
+	op.Responses["409"] = openapi.Response{Description: "Registry snapshot or policy revision changed"}
+	op.Body = registryPolicyBody()
+	hints["PUT "+registryPolicyRoute] = op
 	set("DELETE", connectorRoute, "revokeLocalConnector", "200", "Permanently revoke this connector binding", true)
 	op = set("GET", observationRoute, "getLocalConnectorBinding", "200", "Current sequence and status for the bound local agent", false)
 	op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}

@@ -10,7 +10,7 @@ func (a agent) pollPodmanPreflight(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	targets, profiles, configErr := loadResourceTargets(a.config.PodmanResources, "podman")
+	targets, profiles, configErr := a.config.loadResourceTargets(a.config.PodmanResources, "podman")
 	if targets == nil {
 		return configErr
 	}
@@ -24,7 +24,7 @@ func (a agent) pollDockerResourcePreflight(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	targets, profiles, configErr := loadResourceTargets(a.config.DockerResources, "docker")
+	targets, profiles, configErr := a.config.loadResourceTargets(a.config.DockerResources, "docker")
 	if targets == nil {
 		targets = make(PodmanTargets)
 	}
@@ -33,13 +33,13 @@ func (a agent) pollDockerResourcePreflight(ctx context.Context) error {
 	})
 }
 
-func loadResourceTargets(files []string, runtime string) (PodmanTargets, map[string]PodmanResourceProfile, error) {
+func (cfg collectorConfig) loadResourceTargets(files []string, runtime string) (PodmanTargets, map[string]PodmanResourceProfile, error) {
 	targets := make(PodmanTargets, len(files))
 	profiles := make(map[string]PodmanResourceProfile, len(files))
 	engines := make(map[string]bool, len(files))
 	var configErr error
 	for _, path := range files {
-		profile, err := readResourceProfile(path, runtime)
+		profile, err := cfg.readResourceProfile(path, runtime)
 		if err != nil {
 			configErr = errors.Join(configErr, err)
 			continue

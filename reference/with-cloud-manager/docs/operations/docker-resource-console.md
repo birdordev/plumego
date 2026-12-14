@@ -52,4 +52,4 @@ Docker 和 Podman 的镜像、网络与卷 profile 都支持 `registry_credentia
 
 同一路径下原子替换凭据文件即可轮换，等待执行的批准计划继续使用同一仓库绑定。更改仓库地址或凭据文件路径后需重新预检和审批。站点管理员负责配置引擎对仓库的 TLS 信任和镜像代理。请为携带凭据的仓库使用受信的 HTTPS 连接。
 
-独立镜像拉取在引擎资源配置中设置仓库凭据。Compose 发布在每条站点模板目录中设置仓库凭据。 [Compose 私有仓库](compose-registry-credentials.md)
+独立镜像拉取与 Compose 发布可复用站点登记的命名仓库配置。 [统一镜像仓库配置](registry-settings.md) · [Compose 私有仓库](compose-registry-credentials.md)

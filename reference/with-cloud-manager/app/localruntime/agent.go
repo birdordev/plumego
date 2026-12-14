@@ -252,7 +252,7 @@ func (a agent) runOnce(ctx context.Context, output io.Writer) error {
 	items, sampleErr := collectRuntime(sampling, a.config)
 	cancel()
 	report := Report{Sequence: binding.Sequence + 1}
-	if sampleErr == nil {
+	if items != nil {
 		report.Resources = &items
 	}
 	body, err := json.Marshal(report)
@@ -286,20 +286,16 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 		}
 		items = append(items, observed...)
 	}
-	for _, profile := range config.DockerResources {
-		var err error
-		items, err = appendDockerResourceInventory(ctx, items, profile, config.Docker)
-		if err != nil {
-			return nil, err
-		}
+	binds := make(map[string][]RegistryConsumer, len(config.RegistryProfiles))
+	items, err := config.collectEngineInventory(ctx, items, binds)
+	if err != nil {
+		return nil, err
 	}
-	for _, profile := range config.PodmanResources {
-		observed, err := InspectPodmanResources(ctx, profile)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, observed...)
+	registries, registryErr := config.collectRegistryProfiles(ctx, binds)
+	if ctx.Err() != nil {
+		return nil, errors.Join(ctx.Err(), registryErr)
 	}
+	items = append(items, registries...)
 	if config.LinuxHost != nil {
 		item, err := readLinuxHost(ctx, *config.LinuxHost)
 		if err != nil {
@@ -327,5 +323,5 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 	if !(Report{Sequence: 1, Resources: &items}).valid() {
 		return nil, errObservation
 	}
-	return items, nil
+	return items, registryErr
 }

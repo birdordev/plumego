@@ -120,6 +120,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, ContainerLifecyclePreflightMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, RegistryPolicyMigration); err != nil {
+		return err
+	}
 	return dbschema.Apply(ctx, db, RecoveryLedgerMigration)
 }
 

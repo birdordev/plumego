@@ -8,15 +8,17 @@ import type { ManagedContainerRuntime } from '../delivery/compose-catalog'
 import { ContainerLifecyclePanel } from '../delivery/container-lifecycle/ContainerLifecyclePanel'
 import { EngineResourcesPanel } from '../delivery/engine-resources/EngineResourcesPanel'
 import { resourceAPIs } from '../delivery/engine-resources/api'
+import { RegistrySettingsPanel } from '../registries/RegistrySettingsPanel'
 import { RuntimeInventory } from './RuntimeInventory'
 
-type Workflow = 'inventory' | 'compose' | 'container' | 'resources' | 'monitoring'
+type Workflow = 'inventory' | 'compose' | 'container' | 'resources' | 'monitoring' | 'registries'
 type Props = { base: string; project: string; connector: string; admin: boolean; runtime: ManagedContainerRuntime }
 
 const titles: Record<Exclude<Workflow, 'resources'>, string> = {
   inventory: translate('ui.inventory'),
   compose: translate('delivery.compose_catalog'),
   container: translate('delivery.container_lifecycle'),
+  registries: translate('registries.title'),
   monitoring: translate('container_monitor.title'),
 }
 
@@ -25,7 +27,7 @@ export function ManagedRuntimeWorkspace({ base, project, connector, admin, runti
   const [submitted, setSubmitted] = useState<LocalOperation>()
   const target = base + '/local-connectors/' + encodeURIComponent(connector)
   const delivery = new URLSearchParams({ connector, delivery: '1' })
-  const workflows: Workflow[] = ['inventory']
+  const workflows: Workflow[] = ['inventory', 'registries']
   if (runtime === 'docker') workflows.push('monitoring')
   if (admin) {
     workflows.push('compose', 'container', 'resources')
@@ -47,6 +49,7 @@ export function ManagedRuntimeWorkspace({ base, project, connector, admin, runti
     {activeView === 'monitoring' ? <ContainerSourceLinks base={base} project={project} connector={connector} runtime="docker" /> : null}
     {activeView === 'compose' ? <ComposeCatalogPanel connector={target} saved={setSubmitted} runtime={runtime} /> : null}
     {activeView === 'container' ? <ContainerLifecyclePanel connector={target} saved={setSubmitted} runtime={runtime} /> : null}
+    {activeView === 'registries' ? <RegistrySettingsPanel connector={target} admin={admin} /> : null}
     {activeView === 'resources' ? <EngineResourcesPanel connector={target} runtime={runtime} saved={setSubmitted} /> : null}
   </section>
 }

@@ -142,8 +142,13 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 			result = current
 			return nil
 		}
-		if status == operationApproved && connector.Status == "revoked" {
-			return ErrConflict
+		if status == operationApproved {
+			if connector.Status == "revoked" {
+				return ErrConflict
+			}
+			if err := checkRegistryPullPolicy(ctx, tx, scope, id, current.Plan); err != nil {
+				return err
+			}
 		}
 		if review.Action == "abandon" {
 			var expired bool

@@ -14,14 +14,14 @@ func TestLiveDockerResources(t *testing.T) {
 	if profile == "" {
 		t.Skip("requires a dedicated Docker resource profile and an isolated pinned image")
 	}
-	engine, err := openResourceEngine(profile, "docker")
+	cfg := collectorConfig{DockerResources: []string{profile}}
+	engine, err := cfg.openResourceEngine(profile, "docker")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer engine.close()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
-	configured := []string{profile}
 	now := time.Now()
 	allow := func(context.Context) error { return nil }
 	deny := func(context.Context) error { return errors.New("denied by test approval") }
@@ -32,19 +32,19 @@ func TestLiveDockerResources(t *testing.T) {
 			t.Fatalf("preflight %s/%s: %+v %v", action, resource, plan, err)
 		}
 		op := Operation{OperationInput: OperationInput{ID: action, Plan: plan}, WriteAuthorizedAt: &now}
-		if state, sent, err := runEngineResourceOperation(ctx, configured, "docker", op, true, deny); state != "" || sent || err == nil {
+		if state, sent, err := cfg.runEngineResourceOperation(ctx, cfg.DockerResources, "docker", op, true, deny); state != "" || sent || err == nil {
 			t.Fatalf("denied %s was dispatched: %q %t %v", action, state, sent, err)
 		}
-		state, sent, err := runEngineResourceOperation(ctx, configured, "docker", op, true, allow)
+		state, sent, err := cfg.runEngineResourceOperation(ctx, cfg.DockerResources, "docker", op, true, allow)
 		if err != nil || !sent || state != expected {
 			t.Fatalf("execute %s: %q %t %v", action, state, sent, err)
 		}
-		state, sent, err = runEngineResourceOperation(ctx, configured, "docker", op, false, nil)
+		state, sent, err = cfg.runEngineResourceOperation(ctx, cfg.DockerResources, "docker", op, false, nil)
 		if err != nil || sent || state != expected {
 			t.Fatalf("reconcile %s: %q %t %v", action, state, sent, err)
 		}
 		op.WriteAuthorizedAt = nil
-		if state, sent, err := runEngineResourceOperation(ctx, configured, "docker", op, false, nil); state != "" || sent || err != nil {
+		if state, sent, err := cfg.runEngineResourceOperation(ctx, cfg.DockerResources, "docker", op, false, nil); state != "" || sent || err != nil {
 			t.Fatalf("reconciled an operation without a dispatch authorization: %q %t %v", state, sent, err)
 		}
 	}

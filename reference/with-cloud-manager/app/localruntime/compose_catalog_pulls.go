@@ -15,6 +15,18 @@ func composeActionMayPull(action string) bool {
 	return action == "install" || action == "recreate" || action == "rollback"
 }
 
+func (cfg collectorConfig) bindComposeRegistries(entry composeCatalogEntry, app delivery.Application) (composeCatalogEntry, error) {
+	bindings, err := cfg.RegistryProfiles.resolve(entry.RegistryRefs, entry.RegistryCredentials)
+	if err != nil {
+		return composeCatalogEntry{}, err
+	}
+	entry.RegistryCredentials = bindings
+	if !entry.bindsComposeImages(app) {
+		return composeCatalogEntry{}, errRegistryCredential
+	}
+	return entry, nil
+}
+
 func (entry composeCatalogEntry) bindsComposeImages(app delivery.Application) bool {
 	if len(entry.RegistryCredentials) == 0 {
 		return true
