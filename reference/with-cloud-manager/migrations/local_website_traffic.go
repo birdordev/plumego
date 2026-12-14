@@ -16,3 +16,13 @@ func LocalWebsiteTrafficHistory() string { return localWebsiteTrafficHistorySQL 
 var localWebsiteTrafficAlertsSQL string
 
 func LocalWebsiteTrafficAlerts() string { return localWebsiteTrafficAlertsSQL }
+
+//go:embed sql/local_website_traffic_daily_history.sql
+var localWebsiteTrafficDailyHistorySQL string
+
+//go:embed sql/local_website_traffic_daily_routes.sql
+var localWebsiteTrafficDailyRoutesSQL string
+
+func LocalWebsiteTrafficDailyHistory() string { return localWebsiteTrafficDailyHistorySQL }
+
+func LocalWebsiteTrafficDailyRoutes() string { return localWebsiteTrafficDailyRoutesSQL }

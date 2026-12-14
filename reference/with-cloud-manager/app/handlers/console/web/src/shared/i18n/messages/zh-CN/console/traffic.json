@@ -38,5 +38,8 @@
   "traffic.rule_slow_request_rate": "慢请求比例",
   "traffic.threshold_alert": "网站流量阈值",
   "traffic.rule_recovered": "流量指标已回落到阈值以下",
-  "traffic.rule_ended": "网站规则已停止监控"
+  "traffic.rule_ended": "网站规则已停止监控",
+  "traffic.window_30d": "近 30 天",
+  "traffic.window_90d": "近 90 天",
+  "traffic.utc_daily": "按 UTC 日汇总，含当日已采集数据。仅显示有流量记录的日期。"
 }

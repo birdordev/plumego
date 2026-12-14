@@ -74,7 +74,7 @@ func writeTrafficHealth(ctx context.Context, store Store, r *http.Request, req r
 func websiteTrafficHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
 	hints["GET "+websiteTrafficRoute] = operation("listWebsiteTrafficSites", "200", "List website traffic sources for the connector", false)
 	history := operation("readWebsiteTrafficHistory", "200", "Read bounded website traffic trends and route totals", false)
-	history.Params = append(history.Params, openapi.Param{Name: "window", In: "query", Required: true, Schema: openapi.String})
+	history.Params = append(history.Params, openapi.Param{Name: "window", In: "query", Required: true, Schema: openapi.String, Description: "1h, 24h, 7d, 30d or 90d. The last two return UTC daily buckets."})
 	hints["GET "+websiteTrafficSiteRoute] = history
 	checkpoint := operation("readWebsiteTrafficCursor", "200", "Read the current log checkpoint for the bound agent", false)
 	checkpoint.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}

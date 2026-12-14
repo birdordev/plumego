@@ -89,7 +89,7 @@ func (s Store) ListWebsiteTraffic(ctx context.Context, token string, scope ident
 }
 
 func (s Store) WebsiteTrafficHistory(ctx context.Context, token string, scope identity.Scope, connector, site, window string) (WebsiteTrafficHistory, error) {
-	span, step := hostHistoryWindow(window)
+	span, step, days := websiteTrafficWindow(window)
 	result := WebsiteTrafficHistory{Step: step, Items: []WebsiteTrafficPoint{}, Routes: []WebsiteTrafficRoute{}}
 	if span == 0 || !validLabel.MatchString(site) {
 		return result, ErrInvalid
@@ -103,18 +103,28 @@ func (s Store) WebsiteTrafficHistory(ctx context.Context, token string, scope id
 		if err != nil {
 			return err
 		}
-		seconds := int(span.Seconds())
-		if err := readWebsiteTrafficPoints(ctx, tx, scope, connector, site, seconds, &result); err != nil {
+		args := []any{scope.Tenant, scope.Project, connector, site}
+		if days > 0 {
+			bound := append(args, days)
+			if err := readWebsiteTrafficPoints(ctx, tx, migrations.LocalWebsiteTrafficDailyHistory(), bound, &result); err != nil {
+				return err
+			}
+			for i := range result.Items {
+				result.Items[i].At = result.Items[i].At.UTC()
+			}
+			return readWebsiteTrafficRoutes(ctx, tx, migrations.LocalWebsiteTrafficDailyRoutes(), bound, &result)
+		}
+		bound := append(args, int(span.Seconds()))
+		if err := readWebsiteTrafficPoints(ctx, tx, migrations.LocalWebsiteTrafficHistory(), append(bound, step), &result); err != nil {
 			return err
 		}
-		return readWebsiteTrafficRoutes(ctx, tx, scope, connector, site, seconds, &result)
+		return readWebsiteTrafficRoutes(ctx, tx, websiteTrafficMinuteRoutes, bound, &result)
 	})
 	return result, err
 }
 
-func readWebsiteTrafficPoints(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector, site string, seconds int, result *WebsiteTrafficHistory) (retErr error) {
-	rows, err := tx.QueryContext(ctx, migrations.LocalWebsiteTrafficHistory(), scope.Tenant, scope.Project,
-		connector, site, seconds, result.Step)
+func readWebsiteTrafficPoints(ctx context.Context, tx *sql.Tx, query string, args []any, result *WebsiteTrafficHistory) (retErr error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -142,11 +152,13 @@ func readWebsiteTrafficPoints(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	return rows.Err()
 }
 
-func readWebsiteTrafficRoutes(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector, site string, seconds int, result *WebsiteTrafficHistory) (retErr error) {
-	rows, err := tx.QueryContext(ctx, `SELECT route,SUM(requests)::bigint,SUM(client_errors)::bigint,SUM(server_errors)::bigint
-		FROM cmp_local_website_traffic_minutes`+websiteTrafficScope+`
-		AND minute>=statement_timestamp()-$5::bigint * INTERVAL '1 second'
-		GROUP BY route ORDER BY SUM(requests) DESC, route LIMIT 20`, scope.Tenant, scope.Project, connector, site, seconds)
+const websiteTrafficMinuteRoutes = `SELECT route,SUM(requests)::bigint,SUM(client_errors)::bigint,SUM(server_errors)::bigint
+		FROM cmp_local_website_traffic_minutes` + websiteTrafficScope + `
+		AND minute>=transaction_timestamp()-$5::bigint * INTERVAL '1 second'
+		GROUP BY route ORDER BY SUM(requests) DESC, route LIMIT 20`
+
+func readWebsiteTrafficRoutes(ctx context.Context, tx *sql.Tx, query string, args []any, result *WebsiteTrafficHistory) (retErr error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}

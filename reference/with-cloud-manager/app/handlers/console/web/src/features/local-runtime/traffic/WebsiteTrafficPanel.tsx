@@ -14,6 +14,8 @@ const windows = [
   { id: '1h', seconds: 3600, label: translate('pod.window_1h') },
   { id: '24h', seconds: 86400, label: translate('pod.window_24h') },
   { id: '7d', seconds: 604800, label: translate('pod.window_7d') },
+  { id: '30d', seconds: 29 * 86400, label: translate('traffic.window_30d') },
+  { id: '90d', seconds: 89 * 86400, label: translate('traffic.window_90d') },
 ]
 
 const healthLabels = {
@@ -23,6 +25,7 @@ const healthLabels = {
   unavailable: translate('website_health.unavailable'),
 } as const
 
+const utcDay = new Intl.DateTimeFormat(consoleLocale, { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const number = new Intl.NumberFormat(consoleLocale, { maximumFractionDigits: 1 })
 const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 2 })
 const trafficBytes = (value: number) => bytes.format(value / 1_000_000)
@@ -59,12 +62,15 @@ function WebsiteTrafficHistory({ endpoint }: { endpoint: string }) {
   const [measure, setMeasure] = useState<(typeof measures)[number]>(measures[0])
   const state = useMonitorRead(endpoint + '?' + new URLSearchParams({ window: range.id }), readTrafficHistory, 30_000)
   const history = state?.data
+  const daily = history?.step_seconds === 86400
+  const tick = daily ? utcDay.format : dateTick
   return <>
     <div className="row-actions" aria-label={translate('pod.time_window')}>
       {windows.map((item) => <button key={item.id} type="button" aria-pressed={item === range} onClick={() => setRange(item)}>{item.label}</button>)}
     </div>
     <button type="button" aria-expanded={rules} onClick={() => setRules((visible) => !visible)}>{translate('traffic.rules')}</button>
     {rules ? <WebsiteTrafficRules key={endpoint} endpoint={endpoint} /> : null}
+    {daily ? <p>{translate('traffic.utc_daily')}</p> : null}
     {!state ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
     {state?.failed ? <p role="alert">{requestErrorMessage(state.error)}</p> : null}
     {history ? <>
@@ -81,8 +87,8 @@ function WebsiteTrafficHistory({ endpoint }: { endpoint: string }) {
           {measures.map((item) => <button key={item.id} type="button" aria-pressed={item === measure} onClick={() => setMeasure(item)}>{item.label}</button>)}
         </div>
         <TimeSeriesChart points={history.items.map((item) => ({ at: item.at, value: item[measure.id] }))}
-          step={history.step_seconds} seconds={range.seconds} measure={measure.id} floor={1} format={measure.format} tick={dateTick}
-          pointLabel={translate('pod.chart_point')} describe={(item) => translate('pod.chart_value_remote', dateTick(Date.parse(item.at)), measure.format(item.value))} />
+          step={history.step_seconds} seconds={range.seconds} measure={measure.id} floor={1} format={measure.format} tick={tick}
+          pointLabel={translate('pod.chart_point')} describe={(item) => translate('pod.chart_value_remote', tick(Date.parse(item.at)), measure.format(item.value))} />
       </> : <p>{translate('pod.empty_trend')}</p>}
       {history.routes.length ? <>
         <h4>{translate('traffic.routes')}</h4>

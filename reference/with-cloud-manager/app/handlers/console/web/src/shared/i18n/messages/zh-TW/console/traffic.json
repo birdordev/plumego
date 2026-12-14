@@ -38,5 +38,8 @@
   "traffic.rule_slow_request_rate": "慢速請求比例",
   "traffic.threshold_alert": "網站流量門檻",
   "traffic.rule_recovered": "流量指標已回落至門檻以下",
-  "traffic.rule_ended": "網站規則已停止監控"
+  "traffic.rule_ended": "網站規則已停止監控",
+  "traffic.window_30d": "近 30 天",
+  "traffic.window_90d": "近 90 天",
+  "traffic.utc_daily": "按 UTC 日彙總，含當日已採集資料。僅顯示有流量記錄的日期。"
 }

@@ -5,5 +5,5 @@ SELECT date_bin($6::bigint * INTERVAL '1 second', minute, TIMESTAMPTZ '2000-01-0
            SUM(latency[6]),SUM(latency[7]),SUM(latency[8]),SUM(latency[9]))
 FROM cmp_local_website_traffic_minutes
 WHERE (tenant_id,project_id,connector_id,site_id)=($1,$2,$3,$4)
-  AND minute>=statement_timestamp()-$5::bigint * INTERVAL '1 second'
+  AND minute>=transaction_timestamp()-$5::bigint * INTERVAL '1 second'
 GROUP BY bucket ORDER BY bucket LIMIT 350
