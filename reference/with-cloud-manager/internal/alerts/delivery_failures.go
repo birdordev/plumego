@@ -96,6 +96,7 @@ func validDeliveryTime(at time.Time) bool {
 }
 
 const ChatDeliveryMigration = "0430_project_alert_chat_delivery"
+const FeishuDeliveryMigration = "0431_project_alert_feishu_delivery"
 
 const deliveryFailureColumns = `o.sink_id,o.public_id::text,o.alert_id::text,o.event_type,
 	COALESCE(s.alert_chat_channel,CASE WHEN s.alert_mail_only THEN 'smtp' ELSE 'webhook' END),a.rule,o.attempts,o.failed_at,o.failure,o.http_status`
@@ -200,5 +201,8 @@ func MigrateDeliveryRetries(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, DeliveryRetriesMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, ChatDeliveryMigration)
+	if err := dbschema.Apply(ctx, db, ChatDeliveryMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, FeishuDeliveryMigration)
 }

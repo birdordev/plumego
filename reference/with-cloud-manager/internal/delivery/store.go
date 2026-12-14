@@ -29,18 +29,19 @@ var ErrBinding = errors.New("event destination binding is unavailable or does no
 var ErrNotFailed = errors.New("failed event is unavailable")
 
 type Config struct {
-	WeCom                  *WeComConfig `json:"wecom,omitempty"`
-	ID                     string       `json:"id"`
-	Tenant                 string       `json:"tenant"`
-	Project                string       `json:"project"`
-	Endpoint               string       `json:"endpoint"`
-	Secret                 string       `json:"secret"`
-	IncludeAlerts          bool         `json:"include_alerts,omitempty"`
-	AlertGroup             string       `json:"alert_group,omitempty"`
-	IncludeChangeTickets   bool         `json:"include_change_tickets,omitempty"`
-	IncludeAdmissions      bool         `json:"include_admissions,omitempty"`
-	AdmissionSchemaVersion int          `json:"admission_schema_version,omitempty"`
-	SMTP                   *SMTPConfig  `json:"smtp,omitempty"`
+	Feishu                 *FeishuConfig `json:"feishu,omitempty"`
+	WeCom                  *WeComConfig  `json:"wecom,omitempty"`
+	ID                     string        `json:"id"`
+	Tenant                 string        `json:"tenant"`
+	Project                string        `json:"project"`
+	Endpoint               string        `json:"endpoint"`
+	Secret                 string        `json:"secret"`
+	IncludeAlerts          bool          `json:"include_alerts,omitempty"`
+	AlertGroup             string        `json:"alert_group,omitempty"`
+	IncludeChangeTickets   bool          `json:"include_change_tickets,omitempty"`
+	IncludeAdmissions      bool          `json:"include_admissions,omitempty"`
+	AdmissionSchemaVersion int           `json:"admission_schema_version,omitempty"`
+	SMTP                   *SMTPConfig   `json:"smtp,omitempty"`
 }
 
 type Destination struct {
@@ -54,11 +55,19 @@ type Destination struct {
 	admissionSchemaVersion int
 	mail                   *mailDestination
 	wecomKey               string
+	feishu                 *FeishuConfig
 }
 
 func NewDestination(cfg Config) (Destination, error) {
 	if !identifier.MatchString(cfg.ID) || !identifier.MatchString(cfg.Tenant) || !identifier.MatchString(cfg.Project) {
 		return Destination{}, ErrBinding
+	}
+	if cfg.Feishu != nil {
+		dest, err := newFeishuDestination(cfg)
+		if err != nil {
+			return Destination{}, err
+		}
+		return groupedDestination(dest, cfg)
 	}
 	if cfg.WeCom != nil {
 		dest, err := newWeComDestination(cfg)
@@ -95,6 +104,9 @@ func NewStore(db *sql.DB) Store { return Store{db: db} }
 func (s Store) Register(ctx context.Context, dest Destination) error {
 	if dest.mail != nil {
 		return s.registerAlertOnly(ctx, dest, "")
+	}
+	if dest.feishu != nil {
+		return s.registerAlertOnly(ctx, dest, "feishu")
 	}
 	if dest.wecomKey != "" {
 		return s.registerAlertOnly(ctx, dest, "wecom")

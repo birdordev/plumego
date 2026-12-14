@@ -32,6 +32,7 @@
   "alert_delivery.smtp_rejected": "SMTP 拒絕郵件",
   "alert_delivery.smtp_unavailable": "SMTP 服務無法使用",
   "alert_delivery.unknown": "未知失敗",
+  "alert_delivery.channel_feishu": "飛書",
   "alert_delivery.channel_wecom": "企業微信",
   "alert_delivery.channel_smtp": "SMTP",
   "alert_delivery.channel_webhook": "Webhook",

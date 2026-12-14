@@ -14,7 +14,7 @@ const failure = z.object({
   id: z.uuid(),
   alert_id: z.uuid(),
   topic: z.enum(['project.alert.opened', 'project.alert.resolved']),
-  channel: z.enum(['webhook', 'smtp', 'wecom']),
+  channel: z.enum(['webhook', 'smtp', 'wecom', 'feishu']),
   rule: z.string(),
   attempts: z.number().int().nonnegative(),
   failed_at: time,

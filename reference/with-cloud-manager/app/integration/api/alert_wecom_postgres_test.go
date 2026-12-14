@@ -21,8 +21,39 @@ import (
 	"with-cloud-manager/internal/delivery"
 )
 
+const chatFixtureKey = "00000000-0000-4000-a000-000000000001"
+const alternateChatFixtureKey = "00000000-0000-4000-a000-000000000002"
+
+type chatDeliveryFixture struct {
+	channel     string
+	host        string
+	secret      string
+	configure   func(*delivery.Config, string)
+	readMessage func(*http.Request) (string, bool)
+	replies     [3]string
+}
+
 func TestAcceptanceWeComAlertDelivery(t *testing.T) {
-	const fixtureKey = "00000000-0000-4000-a000-000000000001"
+	assertChatAlertDelivery(t, chatDeliveryFixture{
+		channel:   "wecom",
+		host:      "qyapi.weixin.qq.com",
+		configure: func(cfg *delivery.Config, key string) { cfg.WeCom = &delivery.WeComConfig{Key: key} },
+		readMessage: func(r *http.Request) (string, bool) {
+			var body struct {
+				Kind string `json:"msgtype"`
+				Text struct{ Content string }
+			}
+			valid := r.URL.Path == "/cgi-bin/webhook/send" && r.URL.Query().Get("key") == chatFixtureKey &&
+				json.NewDecoder(r.Body).Decode(&body) == nil && body.Kind == "text"
+			return body.Text.Content, valid
+		},
+		replies: [3]string{"{\"errcode\":45009}", "{\"errcode\":93000,\"errmsg\":\"" + chatFixtureKey + "\"}", "{\"errcode\":0}"},
+	})
+}
+
+func assertChatAlertDelivery(t *testing.T, fixture chatDeliveryFixture) {
+	t.Helper()
+	sink := fixture.channel + "-fixture"
 	db, ctx := dbtest.Open(t), t.Context()
 	if err := cloudapp.MigrateCloudManagerSchema(ctx, db); err != nil {
 		t.Fatal(err)
@@ -44,8 +75,8 @@ func TestAcceptanceWeComAlertDelivery(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, r)
-		if strings.Contains(w.Body.String(), fixtureKey) {
-			t.Fatal("WeCom credentials leaked in the project API")
+		if strings.Contains(w.Body.String(), chatFixtureKey) || fixture.secret != "" && strings.Contains(w.Body.String(), fixture.secret) {
+			t.Fatal("chat credentials leaked in the project API")
 		}
 		if w.Code != want {
 			t.Fatalf("unexpected response %d want %d: %s", w.Code, want, w.Body)
@@ -56,8 +87,8 @@ func TestAcceptanceWeComAlertDelivery(t *testing.T) {
 	}
 	request("PUT", maintenanceProject+"/alert-notification-groups/responders", "admin",
 		"{\"after\":0,\"enabled\":true,\"rules\":[\"operation_delayed\"]}", 200, nil)
-	cfg := delivery.Config{ID: "wecom-fixture", Tenant: "tenant", Project: "project", IncludeAlerts: true, AlertGroup: "responders",
-		WeCom: &delivery.WeComConfig{Key: fixtureKey}}
+	cfg := delivery.Config{ID: sink, Tenant: "tenant", Project: "project", IncludeAlerts: true, AlertGroup: "responders"}
+	fixture.configure(&cfg, chatFixtureKey)
 	dest, err := delivery.NewDestination(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +103,7 @@ func TestAcceptanceWeComAlertDelivery(t *testing.T) {
 		t.Fatalf("accepted mixed profile: %v", err)
 	}
 	bad = cfg
-	bad.WeCom = &delivery.WeComConfig{Key: "00000000-0000-4000-a000-000000000002"}
+	fixture.configure(&bad, alternateChatFixtureKey)
 	changed, err := delivery.NewDestination(bad)
 	if err != nil {
 		t.Fatal(err)
@@ -83,29 +114,19 @@ func TestAcceptanceWeComAlertDelivery(t *testing.T) {
 	var calls atomic.Int32
 	messages := make(chan string, 6)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Kind string `json:"msgtype"`
-			Text struct{ Content string }
-		}
-		if r.Method != "POST" || r.URL.Path != "/cgi-bin/webhook/send" || r.URL.Query().Get("key") != fixtureKey ||
-			json.NewDecoder(r.Body).Decode(&body) != nil || body.Kind != "text" || strings.Contains(body.Text.Content, fixtureKey) ||
-			r.Header.Get("X-Webhook-Signature") != "" {
-			t.Error("invalid WeCom fixture request")
-			w.WriteHeader(400)
+		text, valid := fixture.readMessage(r)
+		if r.Method != http.MethodPost || !valid || strings.Contains(text, chatFixtureKey) ||
+			fixture.secret != "" && strings.Contains(text, fixture.secret) || r.Header.Get("X-Webhook-Signature") != "" {
+			t.Error("invalid chat fixture request")
+			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		select {
-		case messages <- body.Text.Content:
+		case messages <- text:
 		default:
 			t.Error("unexpected repeated message")
 		}
-		payload := "{\"errcode\":0}"
-		switch calls.Add(1) {
-		case 1:
-			payload = "{\"errcode\":45009}"
-		case 2:
-			payload = "{\"errcode\":93000,\"errmsg\":\"" + fixtureKey + "\"}"
-		}
+		payload := fixture.replies[min(calls.Add(1)-1, 2)]
 		if _, err := io.WriteString(w, payload); err != nil {
 			t.Error(err)
 		}
@@ -118,8 +139,8 @@ func TestAcceptanceWeComAlertDelivery(t *testing.T) {
 	client := server.Client()
 	transport := client.Transport
 	client.Transport = cmdbFixtureTransport(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Scheme != "https" || r.URL.Host != "qyapi.weixin.qq.com" {
-			return nil, errors.New("unexpected WeCom authority")
+		if r.URL.Scheme != "https" || r.URL.Host != fixture.host {
+			return nil, errors.New("unexpected chat authority")
 		}
 		local := r.Clone(r.Context())
 		local.URL.Host = origin.Host
@@ -138,9 +159,9 @@ func TestAcceptanceWeComAlertDelivery(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	exec := func(query string) {
+	exec := func(query string, args ...any) {
 		t.Helper()
-		if _, err := db.ExecContext(ctx, query); err != nil {
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -149,7 +170,7 @@ func TestAcceptanceWeComAlertDelivery(t *testing.T) {
 	defer cancel()
 	var held bool
 	for !held && wait.Err() == nil {
-		if err := db.QueryRowContext(wait, "SELECT EXISTS(SELECT FROM cmp_operation_event_outbox WHERE sink_id='wecom-fixture' AND attempts=1 AND http_status=429 AND available_at>statement_timestamp()+interval '45 seconds')").Scan(&held); err != nil {
+		if err := db.QueryRowContext(wait, "SELECT EXISTS(SELECT FROM cmp_operation_event_outbox WHERE sink_id=$1 AND attempts=1 AND http_status=429 AND available_at>statement_timestamp()+interval '45 seconds')", sink).Scan(&held); err != nil {
 			t.Fatal(err)
 		}
 		if !held {
@@ -157,30 +178,30 @@ func TestAcceptanceWeComAlertDelivery(t *testing.T) {
 		}
 	}
 	if !held {
-		t.Fatal("WeCom limit did not delay the next attempt")
+		t.Fatal("chat limit did not delay the next attempt")
 	}
-	exec("UPDATE cmp_operation_event_outbox SET available_at=statement_timestamp() WHERE sink_id='wecom-fixture'")
-	waitDeliveryRows(t, db, "failed_at", "project.alert.opened", 1, "wecom-fixture")
+	exec("UPDATE cmp_operation_event_outbox SET available_at=statement_timestamp() WHERE sink_id=$1", sink)
+	waitDeliveryRows(t, db, "failed_at", "project.alert.opened", 1, sink)
 	var page alerts.AlertDeliveryPage
 	request("GET", projectDeliveryPath, "admin", "", 200, &page)
-	if len(page.Items) != 1 || page.Items[0].Channel != "wecom" || page.Items[0].Reason != "receiver_rejected" || !page.Items[0].RetryAvailable {
-		t.Fatalf("unexpected WeCom failure: %+v", page)
+	if len(page.Items) != 1 || page.Items[0].Channel != fixture.channel || page.Items[0].Reason != "receiver_rejected" || !page.Items[0].RetryAvailable {
+		t.Fatalf("unexpected chat failure: %+v", page)
 	}
 	item := page.Items[0]
 	retry := projectDeliveryPath + "/" + item.Sink + "/" + item.ID + "/retry"
 	payload := workspaceJSON(t, map[string]time.Time{"failed_at": item.FailedAt})
 	request("POST", retry, "viewer", payload, 403, nil)
 	request("POST", retry, "admin", payload, 200, nil)
-	waitDeliveryRows(t, db, "delivered_at", "project.alert.opened", 1, "wecom-fixture")
+	waitDeliveryRows(t, db, "delivered_at", "project.alert.opened", 1, sink)
 	request("GET", projectDeliveryPath+"?view=history", "admin", "", 200, &page)
-	if len(page.Items) != 1 || page.Items[0].Channel != "wecom" || page.Items[0].DeliveryStatus != "delivered" {
+	if len(page.Items) != 1 || page.Items[0].Channel != fixture.channel || page.Items[0].DeliveryStatus != "delivered" {
 		t.Fatalf("unexpected retry history: %+v", page)
 	}
 	exec("UPDATE cmp_project_alerts SET resolved_at=clock_timestamp(),revision=revision+1 WHERE subject_id='wecom-target'")
-	waitDeliveryRows(t, db, "delivered_at", "project.alert.resolved", 1, "wecom-fixture")
+	waitDeliveryRows(t, db, "delivered_at", "project.alert.resolved", 1, sink)
 	original := <-messages
 	if second, third := <-messages, <-messages; second != original || third != original || !strings.Contains(original, item.ID) {
-		t.Fatal("WeCom retries did not preserve delivery identity")
+		t.Fatal("chat retries did not preserve delivery identity")
 	}
 	if resolved := <-messages; !strings.Contains(resolved, "project.alert.resolved") || calls.Load() != 4 {
 		t.Fatal("missing recovery or unexpected ungrouped delivery")
