@@ -31,6 +31,9 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 		p := localruntime.OperationPlan{Kind: "site-mount", Target: "data-volume", Action: action,
 			Resource: host, Version: "ext4", Source: "7:3", Generation: strings.Repeat("a", 64),
 			ArtifactSHA256: strings.Repeat("b", 64), BaselineSHA256: strings.Repeat(baseline, 64), Manifest: `{"read_only":false}`}
+		if action == "grow-filesystem" {
+			p.Manifest = `{"before_bytes":33554432,"target_bytes":100663296}`
+		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
 			p.Source, p.Version, p.Generation, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))))
 		return p
@@ -43,9 +46,12 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			slot.Plan, slot.Boot, slot.BootPlan = nil, "disabled", &plan
 		case "disable-mount-at-boot":
 			slot.Plan, slot.Boot, slot.BootPlan = nil, "enabled", &plan
-		case "unmount":
+		case "unmount", "grow-filesystem":
 			readOnly := false
 			slot.State, slot.Filesystem, slot.Number, slot.ReadOnly = "mounted", "ext4", plan.Source, &readOnly
+			if plan.Action == "grow-filesystem" {
+				slot.Plan, slot.Growth, slot.GrowthPlan = nil, "ready", &plan
+			}
 		}
 		resources := []localruntime.Resource{{ID: host, Kind: "linux-host", Name: "fixture", State: "running",
 			Host: &localruntime.HostDetails{Storage: &localruntime.HostStorage{Devices: map[string]*localruntime.HostBlockDevice{},
@@ -136,4 +142,14 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	authorize(disable, 200)
 	receipt(disable, "succeeded", "mount_boot_enabled", 409)
 	receipt(disable, "succeeded", "mount_boot_disabled", 200)
+	grow := planFor("grow-filesystem", "2")
+	publish(6, grow)
+	submit("grow-volume", "viewer", grow, 403)
+	submit("grow-volume", "admin", grow, 201)
+	review("grow-volume", "admin", grow.SHA256, 403)
+	review("grow-volume", "reviewer", grow.SHA256, 200)
+	work, path = claim("grow-volume"), operations+"/grow-volume"
+	authorize(grow, 200)
+	receipt(grow, "succeeded", "volume_mounted", 409)
+	receipt(grow, "succeeded", "volume_grown", 200)
 }

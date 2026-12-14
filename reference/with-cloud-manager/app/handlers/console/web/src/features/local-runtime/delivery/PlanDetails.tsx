@@ -28,12 +28,16 @@ import { readRuntimeInstallPlan } from './project-runtime/schema'
 import { readContainerLifecycle } from './container-lifecycle/schema'
 import { readEngineResourceBaseline } from './engine-resources/schema'
 
+import { readMountGrowth } from './mount-growth'
+import { formatHostMetric } from '../host/metrics'
+
 const interruption = () => translate('delivery.impact_interrupt')
 const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
   stop: interruption,
   restart: interruption,
   terminate: () => translate('host_process.termination_effect'),
   unmount: interruption,
+  'grow-filesystem': () => translate('host_storage.grow_impact'),
   recreate: interruption,
   rollback: interruption,
   pause: interruption,
@@ -141,11 +145,16 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (plan.source) fields.push([plan.kind === 'site-systemd' ? translate('host_service.unit')
     : plan.kind === 'site-mount' ? translate('host_storage.number') : translate('workspace_files.copy_source'),
     <bdi>{plan.source}</bdi>])
-  if (plan.kind === 'site-mount') fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
+  if (plan.kind === 'site-mount' && plan.action !== 'grow-filesystem') fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
     ? translate('host_storage.read_only') : translate('host_storage.read_write')])
   if (plan.kind === 'site-mount' && (plan.action === 'enable-mount-at-boot' || plan.action === 'disable-mount-at-boot')) {
     fields.push([translate('host_storage.boot'), translate('host_storage.boot_scope')])
   }
+  const growth = plan.kind === 'site-mount' && plan.action === 'grow-filesystem' && readMountGrowth(plan.manifest)
+  if (growth) fields.push(
+    [translate('host_storage.grow_before'), formatHostMetric(growth.before_bytes, 'bytes')],
+    [translate('host_storage.grow_target'), formatHostMetric(growth.target_bytes, 'bytes')],
+  )
   const files = plan.manifest && readArchiveManifest(plan.manifest)
   if (files) fields.push([translate('workspace_files.archive_sources'), <ul>{files.map((file) =>
     <li key={file.path}><bdi>{file.path}</bdi> <code>{file.sha256}</code></li>)}</ul>])

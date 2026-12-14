@@ -52,6 +52,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
   mount: translate('host_storage.mount_action'),
   unmount: translate('host_storage.unmount_action'),
   'enable-mount-at-boot': translate('host_storage.boot_enable'),
+  'grow-filesystem': translate('host_storage.grow_action'),
   'disable-mount-at-boot': translate('host_storage.boot_disable'),
   terminate: translate('host_process.terminate'),
   'enable-at-boot': translate('host_service.boot_enable'),
@@ -91,6 +92,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
 }
 
 export const receiptStates: Readonly<Record<string, string | undefined>> = {
+  volume_grown: translate('host_storage.grown'),
   volume_mounted: translate('host_storage.mounted'),
   volume_unmounted: translate('host_storage.unmounted'),
   mount_boot_enabled: translate('host_storage.boot_enabled'),

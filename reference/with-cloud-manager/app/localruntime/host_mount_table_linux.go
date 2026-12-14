@@ -77,7 +77,7 @@ func openMountTable(path string, profile managedHostMount, number string, lock b
 
 func sameMountTableFile(left, right os.FileInfo) bool {
 	return os.SameFile(left, right) && left.Mode() == right.Mode() && left.Size() == right.Size() &&
-		left.ModTime() == right.ModTime() && left.Sys().(*syscall.Stat_t).Ctim == right.Sys().(*syscall.Stat_t).Ctim
+		left.ModTime().Equal(right.ModTime()) && left.Sys().(*syscall.Stat_t).Ctim == right.Sys().(*syscall.Stat_t).Ctim
 }
 
 func inspectMountTable(body []byte, profile managedHostMount, number string) (string, int, error) {

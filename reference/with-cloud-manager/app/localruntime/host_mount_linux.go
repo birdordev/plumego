@@ -57,6 +57,12 @@ func publishHostMountPlans(ctx context.Context, source linuxHostSource, storage 
 			plan.Action == "unmount" && current.State == "mounted" && current.Number == plan.Source && current.Filesystem == "ext4") {
 			current.Plan = &plan
 		}
+		if profile.ManageGrowth {
+			current.Growth = "unavailable"
+			if current.Plan != nil && current.Plan.Action == "unmount" {
+				publishMountGrowthPlan(profile, &current, plan)
+			}
+		}
 		storage.Mounts[profile.Name] = current
 	}
 }

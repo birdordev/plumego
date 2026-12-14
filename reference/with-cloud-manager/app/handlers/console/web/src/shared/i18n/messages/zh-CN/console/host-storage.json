@@ -28,5 +28,14 @@
   "host_storage.boot_enabled": "已配置开机挂载",
   "host_storage.boot_disabled": "未配置开机挂载",
   "host_storage.boot_unavailable": "开机挂载配置不可用或冲突",
-  "host_storage.boot_scope": "变更开机挂载配置，当前挂载状态保持原状。"
+  "host_storage.boot_scope": "变更开机挂载配置，当前挂载状态保持原状。",
+  "host_storage.grow": "在线扩容",
+  "host_storage.grow_action": "申请文件系统扩容",
+  "host_storage.grown": "文件系统容量已扩大",
+  "host_storage.grow_ready": "检测到块设备有可用的扩容空间",
+  "host_storage.grow_full": "文件系统已使用块设备可分配空间",
+  "host_storage.grow_unavailable": "在线扩容不可用",
+  "host_storage.grow_before": "当前文件系统容量",
+  "host_storage.grow_target": "审批目标容量",
+  "host_storage.grow_impact": "扩展当前已挂载的文件系统。操作前请确认已有近期备份。"
 }

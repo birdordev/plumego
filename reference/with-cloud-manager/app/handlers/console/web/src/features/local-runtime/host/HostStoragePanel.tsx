@@ -16,6 +16,11 @@ const bootStatus = {
   disabled: () => translate('host_storage.boot_disabled'),
   unavailable: () => translate('host_storage.boot_unavailable'),
 } as const
+const growthStatus = {
+  ready: () => translate('host_storage.grow_ready'),
+  full: () => translate('host_storage.grow_full'),
+  unavailable: () => translate('host_storage.grow_unavailable'),
+} as const
 const capacity = (size?: number) => formatHostMetric(size, 'bytes')
 const access = (readOnly?: boolean) => readOnly === undefined ? missing()
   : readOnly ? translate('host_storage.read_only') : translate('host_storage.read_write')
@@ -27,6 +32,7 @@ function StorageTables({ details, operation, showActions }: {
   if (!storage) return <p>{missing()}</p>
   const devices = Object.entries(storage.devices)
   const mounts = Object.entries(storage.mounts)
+  const showGrowth = mounts.some(([, mount]) => mount.growth !== undefined)
   const deviceRows = devices.flatMap(([name, device]) => [
     {
       key: name,
@@ -59,6 +65,7 @@ function StorageTables({ details, operation, showActions }: {
         translate('host_storage.mount'), translate('host_storage.filesystem'), translate('host_storage.device'),
         translate('host_storage.access'), translate('host.filesystem_available'), translate('host.filesystem_total'),
         translate('host_storage.boot'),
+        ...(showGrowth ? [translate('host_storage.grow')] : []),
         ...(showActions ? [translate('ui.actions')] : []),
       ]} rows={mounts.map(([name, mount]) => {
         const sample = details.filesystems?.[name]
@@ -70,8 +77,9 @@ function StorageTables({ details, operation, showActions }: {
           undefined, undefined, undefined, undefined,
         ]
         cells.push(mount.boot ? bootStatus[mount.boot]() : undefined)
+        if (showGrowth) cells.push(mount.growth ? growthStatus[mount.growth]() : undefined)
         if (showActions) cells.push(<>
-          {[mount.plan, mount.boot_plan].map((plan) => plan && <button key={plan.action} type="button" disabled={operation.pending}
+          {[mount.plan, mount.boot_plan, mount.growth_plan].map((plan) => plan && <button key={plan.action} type="button" disabled={operation.pending}
             onClick={() => operation.choose(plan)}>{operationActionLabel(plan.kind, plan.action)}</button>)}
         </>)
         return { key: name, cells }
@@ -86,7 +94,8 @@ export function HostStoragePanel({ target, resource, canManage, saved }: {
   const result = useMonitorRead(target, readSnapshot, 30_000)
   const snapshot = result?.data
   const host = snapshot?.resources.find((item) => item.id === resource && item.kind === 'linux-host')
-  const plans = Object.values(host?.host?.storage?.mounts ?? {}).flatMap(({ plan, boot_plan }) => [plan, boot_plan].filter((item) => item !== undefined))
+  const plans = Object.values(host?.host?.storage?.mounts ?? {}).flatMap(({ plan, boot_plan, growth_plan }) =>
+    [plan, boot_plan, growth_plan].filter((item) => item !== undefined))
   const available = canManage && snapshot?.status === 'online' && snapshot.observed_at !== undefined &&
     Date.now() - Date.parse(snapshot.observed_at) < 90_000
   const operation = useHostPlan(target, saved, available, plans)

@@ -257,4 +257,10 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 
 即时挂载变更作用于连接器所在的挂载命名空间。站点可以为指定的现有 ext4 数据卷设置 `manage_boot: true`，在同一面板独立审批启用或取消开机挂载。该选项要求连接器在目标 Linux 主机上运行，系统的 `/dev/disk/by-uuid/` 指向已登记设备，且挂载路径使用可移植的字母、数字、点、连字符和下划线。启用前应确认目标没有由 systemd 单元或其他工具单独管理。开机配置以设备 UUID 写入 `/etc/fstab`，附带 `nofail` 和 systemd 设备等待上限，保留实时挂载状态。连接器不会触发重启或重新加载 systemd。 [fstab 配置格式](https://man7.org/linux/man-pages/man5/fstab.5.html) · [systemd 挂载选项](https://www.freedesktop.org/software/systemd/man/latest/systemd.mount.html)
 
-启用和取消都读取现有配置并核对审批摘要。已有条目与目标路径、子路径或卷身份冲突，配置文件经过修改，或者原文件带扩展属性时，操作会被拒绝。取消只删除与当前卷配置完全匹配的托管行。站点维护窗口内应避免与配置管理工具并行修改该文件。回执丢失时只读复核托管行。分区、扩容与格式化由站点现有流程管理。
+启用和取消都读取现有配置并核对审批摘要。已有条目与目标路径、子路径或卷身份冲突，配置文件经过修改，或者原文件带扩展属性时，操作会被拒绝。取消只删除与当前卷配置完全匹配的托管行。站点维护窗口内应避免与配置管理工具并行修改该文件。回执丢失时只读复核托管行。
+
+#### 已挂载 ext4 文件系统的在线扩容
+
+设置 `manage_growth: true` 可对明确登记的读写 ext4 数据卷启用在线扩容。站点先备份数据，再扩大底层块设备，并让 Linux 识别到设备的新容量。控制台仅在 `amd64` 和 `arm64` Linux 连接器确认已挂载卷有可用空间时提供申请入口。计划预览展示扩容前容量和目标容量，二者均采用 ext4 块计数计算。设备最后不足一个文件系统块的空间不纳入目标容量。带错误状态、启用 bigalloc 或未启用日志的卷不会生成扩容计划。 [ext4 超级块定义](https://docs.kernel.org/filesystems/ext4/super.html)
+
+独立审批后，连接器再次核对卷身份、设备容量、当前文件系统容量和挂载代次，以打开的挂载目录描述符调用 Linux 的扩容接口。成功须读回同一挂载及确切目标容量，回执丢失时只读对账。容量采样按 Linux 文件系统统计口径显示，可用容量会受保留块及文件系统元数据影响。分区表、逻辑卷、底层块设备和格式化由站点现有流程管理。 [Linux ext4 扩容接口](https://github.com/torvalds/linux/blob/master/include/uapi/linux/ext4.h)

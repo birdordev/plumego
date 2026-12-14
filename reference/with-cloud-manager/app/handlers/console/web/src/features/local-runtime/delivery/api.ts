@@ -21,6 +21,8 @@ import { readRuntimeInstallPlan, runtimeEvidence } from './project-runtime/schem
 import { validContainerLifecyclePlan } from './container-lifecycle/schema'
 import { validEngineResourceBaseline } from './engine-resources/schema'
 
+import { readMountGrowth } from './mount-growth'
+
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
 const archiveFiles = z.array(z.strictObject({ path: z.string().min(1).max(512), sha256: hash })).min(1).max(20)
@@ -76,10 +78,11 @@ export const localPlan = z.strictObject({
       !origin && !source && !manifest && !baseline_sha256
   }
   if (kind === 'site-mount') {
-    return (action === 'mount' || action === 'unmount' || action === 'enable-mount-at-boot' || action === 'disable-mount-at-boot') && version === 'ext4' &&
+    return (action === 'mount' || action === 'unmount' || action === 'enable-mount-at-boot' || action === 'disable-mount-at-boot' || action === 'grow-filesystem') && version === 'ext4' &&
       !!resource && /^linux-host:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(resource) &&
       !!source && /^[0-9]{1,10}:[0-9]{1,10}$/u.test(source) && !!baseline_sha256 && !!generation &&
-      (manifest === '{"read_only":true}' || manifest === '{"read_only":false}') && !origin && size === undefined
+      (action === 'grow-filesystem' ? !!readMountGrowth(manifest) :
+        manifest === '{"read_only":true}' || manifest === '{"read_only":false}') && !origin && size === undefined
   }
   if (kind === 'site-file-quarantine') {
     return action === 'quarantine' && !!resource && validQuarantinePath(resource) && !!version && !!baseline_sha256 &&

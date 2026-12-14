@@ -22,7 +22,7 @@ func runHostMountOperation(ctx context.Context, cfg collectorConfig, op Operatio
 		return "", false, operationError("host_mount_identity", errors.Join(ErrConflict, err))
 	}
 	profile, found := cfg.LinuxHost.hostMountProfile(plan.Target)
-	if !found || plan.Manifest != profile.mountManifest() || execute && gate == nil {
+	if !found || plan.Action != growMount && plan.Manifest != profile.mountManifest() || execute && gate == nil {
 		return "", false, operationError("host_mount_authorization", ErrConflict)
 	}
 	file, number, artifact, err := openMountDevice(profile)
@@ -39,6 +39,9 @@ func runHostMountOperation(ctx context.Context, cfg collectorConfig, op Operatio
 	current, err := inspectMountTarget(profile, number)
 	if err != nil {
 		return "", false, operationError("host_mount_precondition", err)
+	}
+	if plan.Action == growMount {
+		return runMountGrowth(ctx, profile, file, current, plan, execute, gate)
 	}
 	if !execute {
 		return observedHostMount(plan, current), false, nil

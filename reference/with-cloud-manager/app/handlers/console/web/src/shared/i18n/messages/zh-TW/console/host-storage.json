@@ -28,5 +28,14 @@
   "host_storage.boot_enabled": "已設定開機掛載",
   "host_storage.boot_disabled": "未設定開機掛載",
   "host_storage.boot_unavailable": "開機掛載設定無法使用或發生衝突",
-  "host_storage.boot_scope": "變更開機掛載設定，目前的掛載狀態維持原狀。"
+  "host_storage.boot_scope": "變更開機掛載設定，目前的掛載狀態維持原狀。",
+  "host_storage.grow": "線上擴充",
+  "host_storage.grow_action": "申請檔案系統擴充",
+  "host_storage.grown": "檔案系統容量已擴大",
+  "host_storage.grow_ready": "偵測到區塊裝置有可用的擴充空間",
+  "host_storage.grow_full": "檔案系統已使用區塊裝置可配置空間",
+  "host_storage.grow_unavailable": "無法線上擴充",
+  "host_storage.grow_before": "目前檔案系統容量",
+  "host_storage.grow_target": "審批目標容量",
+  "host_storage.grow_impact": "擴充目前已掛載的檔案系統。操作前請確認已有近期備份。"
 }
