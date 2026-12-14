@@ -2,6 +2,11 @@ import { z } from 'zod'
 import { time } from '@/shared/api/fields'
 
 const gauge = z.number().int().nonnegative()
+const ratio = gauge.max(10_000)
+const pressureWindows = z.object({
+  ten_second_bps: ratio, sixty_second_bps: ratio, three_hundred_second_bps: ratio,
+})
+const pressure = z.object({ some: pressureWindows.optional(), full: pressureWindows.optional() })
 export const hostServiceState = z.enum([
   'active', 'inactive', 'failed', 'activating', 'deactivating', 'reloading',
   'maintenance', 'refreshing', 'unavailable', 'unknown',
@@ -10,6 +15,11 @@ export type HostServiceState = z.infer<typeof hostServiceState>
 
 export const hostDetails = z.object({
   load: z.object({ one_milli: gauge, five_milli: gauge, fifteen_milli: gauge }).optional(),
+  tasks: z.object({ runnable: gauge, total: gauge.positive() }).optional(),
+  pressure: z.object({
+    cpu: pressure.pick({ some: true }).extend({ full: z.never().optional() }).optional(),
+    memory: pressure.optional(), io: pressure.optional(),
+  }).optional(),
   swap: z.object({ used_bytes: gauge, total_bytes: gauge }).optional(),
   disks: z.record(z.string(), z.object({ read_bytes_per_second: gauge, write_bytes_per_second: gauge }).nullable()).optional(),
   interfaces: z.record(z.string(), z.object({

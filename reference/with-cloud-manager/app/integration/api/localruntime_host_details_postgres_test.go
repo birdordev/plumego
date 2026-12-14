@@ -13,7 +13,12 @@ import (
 func hostMetricFixture(t *testing.T) *localruntime.HostDetails {
 	t.Helper()
 	details := &localruntime.HostDetails{
-		Load:        &localruntime.HostLoad{OneMilli: 425, FiveMilli: 312, FifteenMilli: 280},
+		Load:  &localruntime.HostLoad{OneMilli: 425, FiveMilli: 312, FifteenMilli: 280},
+		Tasks: &localruntime.HostTasks{Runnable: 2, Total: 300},
+		Pressure: map[string]localruntime.HostPressure{
+			"cpu": {Some: &localruntime.HostPressureWindows{TenSecondBPS: 1734}},
+			"io":  {Full: &localruntime.HostPressureWindows{}},
+		},
 		Swap:        &localruntime.HostSwap{TotalBytes: 8192},
 		Disks:       map[string]*localruntime.HostDiskRate{"vda": {ReadBytesPerSecond: 4096}, "missing": nil},
 		Filesystems: map[string]*localruntime.HostFilesystem{"root": {UsedBytes: 4096, TotalBytes: 8192, TotalInodes: 16, UsedInodes: 2}},
@@ -60,6 +65,10 @@ func assertHostMetricHistory(t *testing.T, connector string, details *localrunti
 		}
 	}
 	numeric("load_1m", "", details.Load.OneMilli)
+	numeric("tasks_runnable", "", details.Tasks.Runnable)
+	numeric("tasks_total", "", details.Tasks.Total)
+	numeric("pressure_some_10s", "cpu", details.Pressure["cpu"].Some.TenSecondBPS)
+	numeric("pressure_full_300s", "io", details.Pressure["io"].Full.ThreeHundredSecondBPS)
 	numeric("swap_used", "", details.Swap.UsedBytes)
 	numeric("disk_read", "vda", details.Disks["vda"].ReadBytesPerSecond)
 	numeric("filesystem_used_inodes", "root", details.Filesystems["root"].UsedInodes)
@@ -68,6 +77,10 @@ func assertHostMetricHistory(t *testing.T, connector string, details *localrunti
 	}
 	if missing := fetch("disk_read", "missing"); len(missing.Items) != 0 {
 		t.Fatalf("absent disk was converted into a zero value: %+v", missing)
+	}
+	// A valid series with no observation is distinct from a series of zeroes.
+	if missing := fetch("pressure_full_60s", "memory"); details.Pressure["memory"].Full == nil && len(missing.Items) != 0 {
+		t.Fatalf("absent pressure was converted into a zero value: %+v", missing)
 	}
 	for service, expected := range details.Services {
 		status := fetch("service_state", service)
@@ -83,6 +96,9 @@ func assertHostMetricHistory(t *testing.T, connector string, details *localrunti
 	send("GET", path+query, "outsider", "", 403, nil)
 	send("GET", path+query+"&entity=vda", "viewer", "", 400, nil)
 	send("GET", path+query+"&extra=0", "viewer", "", 400, nil)
+	const pressureQuery = "resource=linux-host%3Afixture&window=1h&metric=pressure_full_10s"
+	send("GET", path+pressureQuery+"&entity=cpu", "viewer", "", 400, nil)
+	send("GET", path+pressureQuery+"&entity=io", "outsider", "", 403, nil)
 }
 
 func assertHostServiceRollup(t *testing.T, db *sql.DB, connector string, send func(string, string, string, string, int, any) string) {
@@ -104,6 +120,11 @@ func assertHostServiceRollup(t *testing.T, db *sql.DB, connector string, send fu
 		if series.Step != step || len(series.Items) != 2 || series.Items[0].Samples != 2 || series.Items[0].FailedSamples != 1 ||
 			series.Items[0].State == nil || *series.Items[0].State != "active" {
 			t.Fatalf("%s aggregation lost the recovered state or earlier failure: %+v", window, series)
+		}
+		send("GET", connector+"/host-metric-history?resource=linux-host%3Afixture&metric=pressure_full_300s&entity=io&window="+window,
+			"viewer", "", 200, &series)
+		if len(series.Items) != 1 || series.Items[0].Value == nil || series.Items[0].Samples != 1 {
+			t.Fatalf("%s aggregation included legacy reports without pressure: %+v", window, series)
 		}
 	}
 }

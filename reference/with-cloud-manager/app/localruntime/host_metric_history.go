@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"with-cloud-manager/internal/identity"
@@ -41,6 +42,9 @@ func hostMetricPath(metric, entity string) ([]string, bool) {
 	if metric == "service_state" {
 		return []string{"services", entity}, hostServiceName.MatchString(entity)
 	}
+	if suffix, found := strings.CutPrefix(metric, "pressure_"); found {
+		return hostPressurePath(suffix, entity)
+	}
 	var collection, key string
 	switch metric {
 	case "load_1m":
@@ -49,6 +53,10 @@ func hostMetricPath(metric, entity string) ([]string, bool) {
 		collection, key = "load", "five_milli"
 	case "load_15m":
 		collection, key = "load", "fifteen_milli"
+	case "tasks_runnable":
+		collection, key = "tasks", "runnable"
+	case "tasks_total":
+		collection, key = "tasks", "total"
 	case "swap_used":
 		collection, key = "swap", "used_bytes"
 	case "swap_total":
@@ -78,10 +86,29 @@ func hostMetricPath(metric, entity string) ([]string, bool) {
 	default:
 		return nil, false
 	}
-	if collection == "load" || collection == "swap" {
+	if collection == "load" || collection == "swap" || collection == "tasks" {
 		return []string{collection, key}, entity == ""
 	}
 	return []string{collection, entity, key}, validLabel.MatchString(entity)
+}
+
+func hostPressurePath(metric, entity string) ([]string, bool) {
+	mode, window, _ := strings.Cut(metric, "_")
+	if !validHostPressureResource(entity) || mode != "some" && (mode != "full" || entity == "cpu") {
+		return nil, false
+	}
+	var field string
+	switch window {
+	case "10s":
+		field = "ten_second_bps"
+	case "60s":
+		field = "sixty_second_bps"
+	case "300s":
+		field = "three_hundred_second_bps"
+	default:
+		return nil, false
+	}
+	return []string{"pressure", entity, mode, field}, true
 }
 
 func (s Store) HostMetricHistory(ctx context.Context, token string, scope identity.Scope, id string, query HostMetricHistoryQuery) (HostMetricHistory, error) {

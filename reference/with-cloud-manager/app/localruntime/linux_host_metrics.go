@@ -67,8 +67,10 @@ func readLinuxHost(ctx context.Context, source linuxHostSource) (Resource, error
 	if err != nil {
 		return Resource{}, err
 	}
+	load := readHostFile("/proc/loadavg", 256)
 	details := &HostDetails{
-		Load: readHostLoad(readHostFile("/proc/loadavg", 256)), Swap: readHostSwap(readHostFile("/proc/meminfo", 128<<10)),
+		Load: readHostLoad(load), Tasks: readHostTasks(load), Pressure: readHostPressure(),
+		Swap:  readHostSwap(readHostFile("/proc/meminfo", 128<<10)),
 		Disks: diskRates(source.Disks, before, after), Interfaces: interfaceRates(source.Interfaces, before, after),
 		Filesystems: readHostFilesystems(ctx, source.Filesystems), Services: readHostServices(ctx, source),
 	}
@@ -85,8 +87,8 @@ func linuxHardwareIdentity() (string, error) {
 	if err != nil {
 		return "", errObservation
 	}
-	defer func() { _ = f.Close() }()
 	body, err := io.ReadAll(io.LimitReader(f, 80))
+	err = errors.Join(err, f.Close())
 	if err != nil || len(body) == 80 {
 		return "", errObservation
 	}
@@ -115,8 +117,8 @@ func readHostFile(path string, limit int64) []byte {
 	if err != nil {
 		return nil
 	}
-	defer func() { _ = f.Close() }()
 	body, err := io.ReadAll(io.LimitReader(f, limit+1))
+	err = errors.Join(err, f.Close())
 	if err != nil || int64(len(body)) > limit {
 		return nil
 	}

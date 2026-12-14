@@ -210,7 +210,9 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 
 启用 Linux 主机采集后，可在连接器快照打开「主机历史」。当完整上报中只有一个带有效用量的 Linux 主机时，每分钟保留一份样本，最多保留七天。CPU 和内存旧接口继续可用。先执行 `migrate` 应用 `0389_local_host_history` 和 `0392_local_host_detail_history`，再升级 API 副本及站点连接器。
 
-连接器另外读取 Linux 负载和 Swap。可在 `linux_host` 中显式指定每类最多八个监控对象。挂载点路径仅保留在私有配置中，平台按配置的名称显示。
+连接器另外读取 Linux 负载、Swap、任务总数和可运行任务数。任务统计包括进程与线程。主机历史提供 10、60、300 秒三种 Linux 压力阻塞指标窗口，显示 CPU、内存和 I/O 受阻时间占比。内存与 I/O 可分别查看至少一个任务受阻及所有非空闲任务同时受阻的占比。Linux 未启用 PSI 或某一读数不可用时，保留缺测。 [Linux 负载及任务计数](https://man7.org/linux/man-pages/man5/proc_loadavg.5.html) · [Linux PSI](https://docs.kernel.org/accounting/psi.html)
+
+可在 `linux_host` 中显式指定每类最多八个监控对象。挂载点路径仅保留在私有配置中，平台按配置的名称显示。
 
 ```json
 {
@@ -224,3 +226,5 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 ```
 
 磁盘显示读写速率，网卡显示收发及丢包速率。设备消失、标识改变或计数回退时保留缺测。文件系统显示空间、可用容量和 inode，路径须是当前实际挂载点。`systemctl` 默认取 `/usr/bin/systemctl`，也可配置为站点的绝对路径。服务探针只执行 `show`，将不存在的单元记为不可用，将无法判断的状态记为未知。查询支持最近一小时、一天和七天，数值取时间桶内的均值，服务显示桶内最后一次状态及失败观测数。采样过期和来源失联会留下时间缺口。 [Linux 磁盘计数](https://docs.kernel.org/admin-guide/iostats.html) · [systemctl 属性查询](https://freedesktop.org/software/systemd/man/latest/systemctl.html)
+
+`host-metric-history` 支持 `tasks_runnable`、`tasks_total`，以及 `pressure_some_10s`、`pressure_some_60s` 和 `pressure_some_300s`。压力查询使用 `entity=cpu|memory|io`。内存和 I/O 也支持将对应指标名中的 `some` 改为 `full`。接口用整数基点返回占比，例如 `1234` 对应 `12.34%`。升级采集端、API 和控制台后，新读数沿用现有主机历史存储。

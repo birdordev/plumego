@@ -42,3 +42,31 @@ func TestLiveLinuxHostDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLiveLinuxHostPressure(t *testing.T) {
+	output := os.Getenv("CMP_LIVE_HOST_PRESSURE_OUTPUT")
+	if output == "" {
+		t.Skip("requires a Linux host with readable DMI UUID and PSI")
+	}
+	card, err := linuxHardwareIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := readLinuxHost(t.Context(), linuxHostSource{Name: "linux-fixture", SystemUUID: card})
+	if err != nil {
+		t.Fatal(err)
+	}
+	details := host.Host
+	if !host.valid() || details == nil || details.Tasks == nil || details.Pressure["cpu"].Some == nil ||
+		details.Pressure["memory"].Some == nil || details.Pressure["memory"].Full == nil ||
+		details.Pressure["io"].Some == nil || details.Pressure["io"].Full == nil {
+		t.Fatalf("native task counts or PSI missing: %+v", details)
+	}
+	data, err := json.Marshal(details)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(output, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}

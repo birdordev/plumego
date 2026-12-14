@@ -21,6 +21,14 @@
   "host.observations": "Samples",
   "host.observed_at": "Sample time",
   "host.per_second": "{{0}}/s",
+  "host.pressure_10s": "10 seconds",
+  "host.pressure_300s": "300 seconds",
+  "host.pressure_60s": "60 seconds",
+  "host.pressure_cpu": "CPU pressure",
+  "host.pressure_full": "All non-idle tasks stalled",
+  "host.pressure_io": "I/O pressure",
+  "host.pressure_memory": "Memory pressure",
+  "host.pressure_some": "Any task stalled",
   "host.sample_missing": "No sample available",
   "host.state.activating": "Activating",
   "host.state.active": "Active",
@@ -33,5 +41,7 @@
   "host.state.unavailable": "Unavailable",
   "host.state.unknown": "Unknown",
   "host.swap_total": "Swap capacity",
-  "host.swap_used": "Swap used"
+  "host.swap_used": "Swap used",
+  "host.tasks_runnable": "Runnable tasks",
+  "host.tasks_total": "Total tasks"
 }

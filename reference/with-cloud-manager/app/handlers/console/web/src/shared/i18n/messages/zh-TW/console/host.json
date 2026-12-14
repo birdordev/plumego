@@ -21,6 +21,14 @@
   "host.observations": "樣本數",
   "host.observed_at": "取樣時間",
   "host.per_second": "{{0}}/秒",
+  "host.pressure_10s": "10 秒",
+  "host.pressure_300s": "300 秒",
+  "host.pressure_60s": "60 秒",
+  "host.pressure_cpu": "CPU 壓力",
+  "host.pressure_full": "所有非閒置工作受阻",
+  "host.pressure_io": "I/O 壓力",
+  "host.pressure_memory": "記憶體壓力",
+  "host.pressure_some": "至少一項工作受阻",
   "host.sample_missing": "未取得樣本",
   "host.state.activating": "啟動中",
   "host.state.active": "執行中",
@@ -33,5 +41,7 @@
   "host.state.unavailable": "無法使用",
   "host.state.unknown": "狀態未知",
   "host.swap_total": "Swap 總量",
-  "host.swap_used": "Swap 已用"
+  "host.swap_used": "Swap 已用",
+  "host.tasks_runnable": "可執行工作數",
+  "host.tasks_total": "工作總數"
 }

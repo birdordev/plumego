@@ -7,6 +7,8 @@ const maxHostValue = 1<<53 - 1
 
 type HostDetails struct {
 	Load        *HostLoad                     `json:"load,omitempty"`
+	Tasks       *HostTasks                    `json:"tasks,omitempty"`
+	Pressure    map[string]HostPressure       `json:"pressure,omitempty"`
 	Swap        *HostSwap                     `json:"swap,omitempty"`
 	Disks       map[string]*HostDiskRate      `json:"disks,omitempty"`
 	Interfaces  map[string]*HostInterfaceRate `json:"interfaces,omitempty"`
@@ -18,6 +20,22 @@ type HostLoad struct {
 	OneMilli     int64 `json:"one_milli"`
 	FiveMilli    int64 `json:"five_milli"`
 	FifteenMilli int64 `json:"fifteen_milli"`
+}
+
+type HostTasks struct {
+	Runnable int64 `json:"runnable"`
+	Total    int64 `json:"total"`
+}
+
+type HostPressure struct {
+	Some *HostPressureWindows `json:"some,omitempty"`
+	Full *HostPressureWindows `json:"full,omitempty"`
+}
+
+type HostPressureWindows struct {
+	TenSecondBPS          int64 `json:"ten_second_bps"`
+	SixtySecondBPS        int64 `json:"sixty_second_bps"`
+	ThreeHundredSecondBPS int64 `json:"three_hundred_second_bps"`
 }
 
 type HostSwap struct {
@@ -82,6 +100,9 @@ func (h HostDetails) valid() bool {
 		return false
 	}
 	if h.Swap != nil && (!hostValues(h.Swap.TotalBytes, h.Swap.UsedBytes) || h.Swap.UsedBytes > h.Swap.TotalBytes) {
+		return false
+	}
+	if h.Tasks != nil && !h.Tasks.valid() || !validHostPressure(h.Pressure) {
 		return false
 	}
 	if len(h.Services) > maxHostTargets {

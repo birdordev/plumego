@@ -21,6 +21,14 @@
   "host.observations": "样本数",
   "host.observed_at": "采样时间",
   "host.per_second": "{{0}}/秒",
+  "host.pressure_10s": "10 秒",
+  "host.pressure_300s": "300 秒",
+  "host.pressure_60s": "60 秒",
+  "host.pressure_cpu": "CPU 压力",
+  "host.pressure_full": "所有非空闲任务受阻",
+  "host.pressure_io": "I/O 压力",
+  "host.pressure_memory": "内存压力",
+  "host.pressure_some": "至少一个任务受阻",
   "host.sample_missing": "未采到样本",
   "host.state.activating": "启动中",
   "host.state.active": "运行中",
@@ -33,5 +41,7 @@
   "host.state.unavailable": "不可用",
   "host.state.unknown": "状态未知",
   "host.swap_total": "Swap 总量",
-  "host.swap_used": "Swap 已用"
+  "host.swap_used": "Swap 已用",
+  "host.tasks_runnable": "可运行任务数",
+  "host.tasks_total": "任务总数"
 }
