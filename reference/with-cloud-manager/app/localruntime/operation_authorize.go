@@ -118,8 +118,8 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	if err := checkRegistryPullPolicy(ctx, tx, scope, id, op.Plan); err != nil {
 		return Operation{}, err
 	}
-	if op.Plan.hostServiceBound() {
-		if err := checkHostServiceCatalog(ctx, tx, scope, id, op.Plan); err != nil {
+	if op.Plan.hostSnapshotBound() {
+		if err := checkHostOperationCatalog(ctx, tx, scope, id, op.Plan); err != nil {
 			return Operation{}, err
 		}
 	}

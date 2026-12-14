@@ -93,8 +93,12 @@ func readProcessDirectory(ctx context.Context, dir *os.File, names map[string]st
 }
 
 func readProcessStat(entry string) ([]byte, error) {
+	return readProcessFile(entry, "stat")
+}
+
+func readProcessFile(entry, name string) ([]byte, error) {
 	const maxBytes = 4096
-	file, err := os.Open("/proc/" + entry + "/stat")
+	file, err := os.Open("/proc/" + entry + "/" + name)
 	if err != nil {
 		return nil, err
 	}

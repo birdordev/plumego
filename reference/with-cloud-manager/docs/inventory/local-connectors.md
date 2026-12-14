@@ -237,6 +237,12 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 
 每次采样最多扫描 4096 个 `/proc` 条目，超出读取预算时标记为部分采样。超过 32 个匹配进程时，优先保留最多 16 个 CPU 用量最高的进程，其余名额按 RSS 填充。项目成员通过现有快照读取权限查看当前数据。进程明细仅存在于最新快照，主机历史继续保留原有聚合指标。
 
+#### 审批式优雅终止
+
+在 `linux_host.terminable_processes` 登记明确允许终止的对象，例如 `[{"name":"site-worker","executable":"/usr/local/libexec/site-worker","uid":1001}]`。名称须已列入 `processes`，可执行文件须由 root 持有、可执行且无组或全局写权限。使用具备 Linux pidfd 和 Go 1.26 支持的站点连接器，配置 `operation_workers` 与持久化的 `operation_journal`。进程的实际可执行文件和 UID 匹配后，项目管理员可在进程面板申请优雅终止，由另一位成员审批。 [Linux pidfd](https://man7.org/linux/man-pages/man2/pidfd_open.2.html)
+
+平台在提交、审批和写入授权时核对 90 秒内的完整快照。连接器绑定主机、开机标识、PID、启动时钟和可执行文件身份，并在授权前后复核。只有通过 pidfd 向该进程发送一次 SIGTERM。回执核对原进程是否退出，超时后的接管只读核验原进程，仍存在时保留待对账状态。 [Linux pidfd 信号语义](https://man7.org/linux/man-pages/man2/pidfd_send_signal.2.html)
+
 ### 查看 Linux 磁盘与挂载
 
 升级 API、控制台和连接器后，在已有 `linux_host.disks` 或 `linux_host.filesystems` 配置的连接器快照中打开「Linux 磁盘与挂载」。块设备表显示设备号、容量、分区、只读状态和可读到的逻辑块大小。连接器按每个磁盘最多 32 个分区上报。设备不可读时保留已配置的名称以及缺测状态。

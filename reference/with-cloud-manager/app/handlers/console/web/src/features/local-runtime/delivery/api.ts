@@ -69,6 +69,12 @@ export const localPlan = z.strictObject({
   artifact_sha256: hash,
   baseline_sha256: hash.optional(),
 }).refine(({ kind, resource, generation, baseline_sha256, origin, size, source, action, manifest, target, version, sha256, artifact_sha256 }) => {
+  if (kind === 'site-process') {
+    return action === 'terminate' && !!resource && /^linux-host:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(resource) &&
+      /^[A-Za-z0-9_][A-Za-z0-9_.@+-]{0,14}$/u.test(target) && !!version && /^[1-9][0-9]{0,9}$/u.test(version) &&
+      Number(version) > 1 && Number(version) <= 2 ** 31 - 1 && !!generation && size !== undefined && size > 0 &&
+      !origin && !source && !manifest && !baseline_sha256
+  }
   if (kind === 'site-file-quarantine') {
     return action === 'quarantine' && !!resource && validQuarantinePath(resource) && !!version && !!baseline_sha256 &&
       !!readQuarantineManifest(manifest) && !generation && !origin && !source && size === undefined

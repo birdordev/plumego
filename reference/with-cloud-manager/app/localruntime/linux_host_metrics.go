@@ -18,21 +18,22 @@ type linuxMount struct {
 }
 
 type linuxHostSource struct {
-	Name        string       `json:"name"`
-	SystemUUID  string       `json:"system_uuid"`
-	Disks       []string     `json:"disks,omitempty"`
-	Interfaces  []string     `json:"interfaces,omitempty"`
-	Filesystems []linuxMount `json:"filesystems,omitempty"`
-	Services    []string     `json:"services,omitempty"`
-	Processes   []string     `json:"processes,omitempty"`
-	Systemctl   string       `json:"systemctl,omitempty"`
+	Name                string              `json:"name"`
+	SystemUUID          string              `json:"system_uuid"`
+	Disks               []string            `json:"disks,omitempty"`
+	Interfaces          []string            `json:"interfaces,omitempty"`
+	Filesystems         []linuxMount        `json:"filesystems,omitempty"`
+	Services            []string            `json:"services,omitempty"`
+	Processes           []string            `json:"processes,omitempty"`
+	TerminableProcesses []terminableProcess `json:"terminable_processes,omitempty"`
+	Systemctl           string              `json:"systemctl,omitempty"`
 }
 
 func (s linuxHostSource) valid() bool {
 	if !validLabel.MatchString(s.Name) || !redfish.ValidUUID(s.SystemUUID) || s.SystemUUID != strings.ToLower(s.SystemUUID) ||
 		s.SystemUUID == "ffffffff-ffff-ffff-ffff-ffffffffffff" || (len(s.Disks) != 0 && !validNames(s.Disks, maxHostTargets)) ||
 		(len(s.Interfaces) != 0 && !validNames(s.Interfaces, maxHostTargets)) || len(s.Filesystems) > maxHostTargets || len(s.Services) > maxHostTargets ||
-		(s.Systemctl != "" && !cleanAbsolute(s.Systemctl)) || !validHostProcessNames(s.Processes) {
+		(s.Systemctl != "" && !cleanAbsolute(s.Systemctl)) || !validHostProcessNames(s.Processes) || !s.validTerminations() {
 		return false
 	}
 	services := make(map[string]struct{}, len(s.Services))
@@ -94,6 +95,7 @@ func readLinuxHost(ctx context.Context, source linuxHostSource) (Resource, error
 	}
 	if len(processes) != 0 {
 		details.Processes = summarizeProcesses(previousProcesses, currentProcesses, frequency)
+		publishProcessTerminationPlans(ctx, source, details.Processes)
 	}
 	current, err := linuxHardwareIdentity()
 	if err != nil || current != card {

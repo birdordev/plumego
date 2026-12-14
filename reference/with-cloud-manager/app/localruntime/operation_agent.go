@@ -129,6 +129,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, executionErr = projectReleaseOperation(workCtx, a.config, *op, execute, authorize)
 	case siteServiceKind:
 		state, dispatched, executionErr = siteServiceOperation(workCtx, a.config, *op, execute, authorize)
+	case hostProcessKind:
+		state, dispatched, executionErr = runHostProcessTermination(workCtx, a.config, *op, execute, authorize)
 	case siteCertificateBindingKind:
 		switch op.Plan.Action {
 		case "automate":
@@ -182,7 +184,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		receipt.Status, receipt.State = operationRejected, "precondition_failed"
 	}
 	if !execute && (op.Plan.firewallBound() || op.Plan.gatewayReleaseBound() || op.Plan.Kind == siteQuarantineKind ||
-		op.Plan.hostServiceBound()) && receipt.State == "unverified" {
+		op.Plan.hostSnapshotBound()) && receipt.State == "unverified" {
 		return false, logErr
 	}
 	if work.Lease != "" {

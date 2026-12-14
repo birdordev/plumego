@@ -107,7 +107,11 @@ func collectHostServiceControls(ctx context.Context, profiles []string, resource
 	return controls, failures
 }
 
-func checkHostServiceCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
+func (p OperationPlan) hostSnapshotBound() bool {
+	return p.hostServiceBound() || p.Kind == hostProcessKind
+}
+
+func checkHostOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
 	var resources []byte
 	err := tx.QueryRowContext(ctx, `SELECT resources FROM cmp_local_connectors`+operationScope+
 		` AND revoked_at IS NULL AND last_seen_at>statement_timestamp()-interval '90 seconds'
@@ -125,6 +129,13 @@ func checkHostServiceCatalog(ctx context.Context, tx *sql.Tx, scope identity.Sco
 	for _, item := range items {
 		if item.Kind != "linux-host" || item.ID != plan.Resource || item.Host == nil {
 			continue
+		}
+		if plan.Kind == hostProcessKind && item.Host.Processes != nil {
+			for _, process := range item.Host.Processes.Items {
+				if process.Termination != nil && *process.Termination == plan {
+					return nil
+				}
+			}
 		}
 		for _, service := range item.Host.ServiceControls {
 			for _, candidate := range service.Plans {

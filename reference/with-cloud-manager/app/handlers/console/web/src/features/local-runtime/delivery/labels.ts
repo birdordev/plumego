@@ -23,6 +23,7 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
   'workspace-recycle': translate('workspace_files.recycle_title'),
   'workspace-blob-upload': translate('workspace_files.upload_title'),
   'site-systemd': translate('delivery.host_service'),
+  'site-process': translate('host_process.title'),
   'site-native-lnmp-release': translate('delivery.lnmp_release'),
   'site-project-release': translate('delivery.project_release'),
   'site-project-runtime-install': translate('delivery.project_runtime_install'),
@@ -47,6 +48,7 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
 }
 
 export const operationActions: Readonly<Record<string, string | undefined>> = {
+  terminate: translate('host_process.terminate'),
   'enable-at-boot': translate('host_service.boot_enable'),
   'disable-at-boot': translate('host_service.boot_disable'),
   install: translate('delivery.install'),
@@ -84,6 +86,8 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
 }
 
 export const receiptStates: Readonly<Record<string, string | undefined>> = {
+  process_terminated: translate('host_process.terminated'),
+  process_not_dispatched: translate('host_process.not_dispatched'),
   boot_enabled: translate('host_service.boot_enabled'),
   boot_disabled: translate('host_service.boot_disabled'),
   compose_deployment_failed: translate('delivery.compose_deployment_failed'),

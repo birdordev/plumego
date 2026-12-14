@@ -5,6 +5,8 @@ import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { amount, dateText, memory, milli } from '@/shared/display/monitoring-values'
 import { translate } from '@/shared/i18n/runtime'
 import { readSnapshot } from '../api'
+import type { LocalOperation } from '../delivery/api'
+import { useHostPlan } from './HostPlanPreview'
 import type { HostProcess } from './process-schema'
 
 const sortOptions = {
@@ -23,13 +25,20 @@ const states: Partial<Record<HostProcess['state'], string>> = {
   I: translate('host_process.idle'),
 }
 
-export function HostProcessPanel({ target, resource }: { target: string; resource: string }) {
+export function HostProcessPanel({ target, resource, canManage, saved }: {
+  target: string; resource: string; canManage: boolean; saved: (entry: LocalOperation) => void
+}) {
   const [search, filter] = useState('')
   const [sort, setSort] = useState<keyof typeof sortOptions>('cpu')
   const result = useMonitorRead(target, readSnapshot, 30_000)
   const snapshot = result?.data
   const host = snapshot?.resources.find((entry) => entry.id === resource && entry.kind === 'linux-host')
   const processes = host?.host?.processes
+  const manageable = canManage && snapshot?.status === 'online' && snapshot.observed_at !== undefined &&
+    Date.now() - Date.parse(snapshot.observed_at) < 90_000
+  const plans = processes?.items.flatMap((item) => item.termination ? [item.termination] : []) ?? []
+  const operation = useHostPlan(target, saved, manageable, plans)
+  const showActions = manageable && plans.length > 0
   const query = search.trim().toLowerCase()
   const items = (processes?.items ?? []).filter((item) => item.name.toLowerCase().includes(query) ||
     String(item.pid).includes(query)).sort((a, b) => sortOptions[sort].compare(a, b) || a.pid - b.pid)
@@ -55,12 +64,15 @@ export function HostProcessPanel({ target, resource }: { target: string; resourc
       </div>
       <ConsoleTable columns={[
         'PID', translate('host_process.name'), translate('ui.status'), translate('host_process.threads'),
-        translate('host_process.cpu'), translate('host_process.memory'),
-      ]} rows={items.map((item) => ({
-        key: item.pid + ':' + item.start_ticks,
-        cells: [item.pid, <bdi>{item.name}</bdi>, states[item.state] ?? item.state, amount(item.threads),
-          item.cpu_milli === undefined ? translate('host.sample_missing') : milli(item.cpu_milli), memory(item.rss_bytes)],
-      }))} />
+        translate('host_process.cpu'), translate('host_process.memory'), ...(showActions ? [translate('ui.actions')] : []),
+      ]} rows={items.map((item) => {
+        const cells = [item.pid, <bdi>{item.name}</bdi>, states[item.state] ?? item.state, amount(item.threads),
+          item.cpu_milli === undefined ? translate('host.sample_missing') : milli(item.cpu_milli), memory(item.rss_bytes)]
+        const plan = item.termination
+        return { key: item.pid + ':' + item.start_ticks, cells: showActions ? [...cells, plan && <button type="button"
+          disabled={operation.pending} onClick={() => operation.choose(plan)}>{translate('host_process.terminate')}</button>] : cells }
+      })} />
     </>}
+    {operation.preview}
   </section>
 }

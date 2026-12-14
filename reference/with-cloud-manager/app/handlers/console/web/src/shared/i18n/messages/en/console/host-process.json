@@ -16,5 +16,11 @@
   "host_process.truncated": "Showing up to 32 processes ranked by CPU or resident memory.",
   "host_process.unavailable": "Process observations are unavailable.",
   "host_process.waiting": "Uninterruptible wait",
-  "host_process.zombie": "Zombie"
+  "host_process.zombie": "Zombie",
+  "host_process.terminate": "Request graceful termination",
+  "host_process.terminated": "Original process has exited",
+  "host_process.not_dispatched": "Termination signal was not sent",
+  "host_process.termination_effect": "After approval the connector sends SIGTERM to the selected process. The process can finish its own shutdown.",
+  "host_process.plan_outdated": "The target changed or the snapshot expired. Select a current action.",
+  "host_process.start_ticks": "Process start (clock ticks)"
 }

@@ -169,6 +169,9 @@ func (p OperationPlan) valid() bool {
 	if p.hostServiceBound() {
 		return p.validHostService()
 	}
+	if p.Kind == hostProcessKind {
+		return p.validHostProcess()
+	}
 	if p.Kind == siteQuarantineKind {
 		_, valid := p.siteQuarantineIntent()
 		return valid
@@ -342,7 +345,7 @@ func (p OperationPlan) workspaceWrite() bool {
 }
 
 func (p OperationPlan) requiresOperationManager() bool {
-	if p.hostServiceBound() {
+	if p.hostSnapshotBound() {
 		return true
 	}
 	return p.gatewayReleaseBound() || p.composeCatalogBound() || p.projectReleaseBound() || p.Kind == siteCertificateBindingKind || p.Kind == nativeLNMPReleaseKind || p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
@@ -359,6 +362,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == hostProcessKind {
+		return state == processTerminated
+	}
 	if p.hostServiceBound() && delivery.ServiceStartupAction(p.Action) {
 		return p.Action == delivery.ServiceEnableAtBoot && state == delivery.ServiceBootEnabled ||
 			p.Action == delivery.ServiceDisableAtBoot && state == delivery.ServiceBootDisabled
@@ -510,6 +516,9 @@ func (p OperationPlan) rollbackObserved(state string) bool {
 
 func (p OperationPlan) rejectionObserved(state string) bool {
 	if p.hostServiceBound() && state == serviceNotDispatched {
+		return true
+	}
+	if p.Kind == hostProcessKind && state == processNotSent {
 		return true
 	}
 	if state == composeImagePreparationFailed {

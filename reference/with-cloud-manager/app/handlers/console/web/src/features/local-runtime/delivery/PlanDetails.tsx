@@ -32,6 +32,7 @@ const interruption = () => translate('delivery.impact_interrupt')
 const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
   stop: interruption,
   restart: interruption,
+  terminate: () => translate('host_process.termination_effect'),
   recreate: interruption,
   rollback: interruption,
   pause: interruption,
@@ -203,13 +204,14 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     if (container.volumes?.length) fields.push([translate('delivery.container_mounts'), <ul>{container.volumes.map((volume) =>
       <li key={volume.destination}><bdi>{volume.name} → {volume.destination}</bdi>{volume.read_only && <> <small>{translate('ui.read_only')}</small></>}</li>)}</ul>])
   }
-  if (plan.resource) fields.push([plan.kind === 'site-systemd' ? translate('host_threshold.host')
+  if (plan.resource) fields.push([plan.kind === 'site-systemd' || plan.kind === 'site-process' ? translate('host_threshold.host')
     : plan.source ? translate('workspace_files.copy_target') : translate('delivery.plan_resource'), plan.resource])
   if (plan.generation) fields.push([translate('workspace_files.generation'), <code>{plan.generation}</code>])
   if (plan.kind === 'workspace-blob-upload') fields.push([translate('workspace_files.size'), plan.size ?? 0])
+  if (plan.kind === 'site-process') fields.push([translate('host_process.start_ticks'), plan.size ?? '—'])
   if (plan.origin && plan.action === 'restore') fields.push([translate('workspace_files.recycle_origin'), <code>{plan.origin}</code>])
   fields.push(
-    [translate('pod.release_version'), plan.version ?? '—'],
+    [plan.kind === 'site-process' ? 'PID' : translate('pod.release_version'), plan.version ?? '—'],
     [translate('delivery.fingerprint'), <code>{plan.sha256}</code>],
     [translate('delivery.artifact_digest'), <code>{plan.artifact_sha256}</code>],
     [translate('delivery.baseline_digest'), plan.baseline_sha256 ? <code>{plan.baseline_sha256}</code> : '—'],

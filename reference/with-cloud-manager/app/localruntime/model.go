@@ -149,6 +149,13 @@ func (item Resource) valid() bool {
 		!validHostServiceControls(item.Host.ServiceControls, item.ID)) {
 		return false
 	}
+	if item.Host != nil && item.Host.Processes != nil {
+		for _, process := range item.Host.Processes.Items {
+			if process.Termination != nil && process.Termination.Resource != item.ID {
+				return false
+			}
+		}
+	}
 	if item.Fleet != nil && item.Kind != FleetKind && item.Kind != FleetNodeKind {
 		return false
 	}

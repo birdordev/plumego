@@ -16,5 +16,11 @@
   "host_process.truncated": "按 CPU 或常驻内存保留最多 32 个进程。",
   "host_process.unavailable": "当前无法获取进程采样。",
   "host_process.waiting": "不可中断等待",
-  "host_process.zombie": "僵尸进程"
+  "host_process.zombie": "僵尸进程",
+  "host_process.terminate": "申请优雅终止",
+  "host_process.terminated": "原进程已退出",
+  "host_process.not_dispatched": "终止信号未下发",
+  "host_process.termination_effect": "审批通过后，连接器向所选进程发送 SIGTERM，由进程自行完成退出。",
+  "host_process.plan_outdated": "目标已变化或快照已过期，请重新选择当前可用操作。",
+  "host_process.start_ticks": "进程启动时钟计数"
 }

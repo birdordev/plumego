@@ -106,6 +106,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
 		cfg.FirewallConsole && (len(cfg.FirewallChanges) == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ServiceConsole && (cfg.LinuxHost == nil || len(cfg.ServiceProfiles) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
+		cfg.hasProcessTermination() && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		(len(cfg.QuarantineApprovals) != 0 || len(cfg.GatewayReleaseProfiles) != 0) && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ProjectRuntimeConsole && (len(cfg.ProjectRuntimes) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ContainerLifecycleConsole && (len(cfg.ContainerLifecycles) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
@@ -272,6 +273,9 @@ func (cfg collectorConfig) hasCertificateOperations() bool {
 }
 
 func (cfg collectorConfig) managedOperations() bool {
+	if cfg.hasProcessTermination() {
+		return true
+	}
 	if cfg.OperationWorkers > 0 {
 		for _, mount := range cfg.Workspaces {
 			if mount.WriteActions != nil {
@@ -283,6 +287,10 @@ func (cfg collectorConfig) managedOperations() bool {
 		len(cfg.ManagedContainers) != 0 || len(cfg.ContainerLifecycles) != 0 ||
 		len(cfg.FileProfiles) != 0 || len(cfg.ServiceProfiles) != 0 || len(cfg.ProjectReleases) != 0 || len(cfg.ProjectRuntimes) != 0 || len(cfg.DatabaseProfiles) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.PVCRecoveries) != 0 || len(cfg.PostgresPITR) != 0 || len(cfg.MySQLPITR) != 0 || len(cfg.KeeperApprovals) != 0 || (len(cfg.ClickHouseRestores) != 0 || len(cfg.CacheAOFRestores) != 0) || len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations() || len(cfg.GatewayProfiles) != 0 || len(cfg.GatewayReleaseProfiles) != 0 || len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || len(cfg.KubernetesInstalls) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
 		cfg.Lima != nil && cfg.Lima.ManagedHome != ""
+}
+
+func (cfg collectorConfig) hasProcessTermination() bool {
+	return cfg.LinuxHost != nil && len(cfg.LinuxHost.TerminableProcesses) != 0
 }
 
 func (cfg collectorConfig) expandedSampleBudget() bool {

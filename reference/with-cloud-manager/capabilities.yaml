@@ -234,6 +234,7 @@ platform:
   local-linux-host-pressure-history: dmi-bound-task-counts-and-linux-pressure-with-optional-samples-and-scoped-history
   local-linux-host-pressure-alerts: separate-revision-bound-pressure-rules-with-complete-sample-windows-and-notifications
   local-linux-host-processes: opted-in-and-bounded-process-snapshots-with-pid-reuse-safe-cpu-observations
+  local-linux-host-process-termination: approval-bound-pidfd-graceful-termination-with-read-only-reconciliation
   local-linux-host-storage: configured-device-partitions-and-mount-topology-without-private-source-paths
   local-linux-host-service-controls: catalog-bound-systemd-service-approval-authorization-and-read-only-reconciliation
   local-linux-host-service-startup: approval-bound-persistent-systemd-startup-policy-with-independent-runtime-readback

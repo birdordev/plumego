@@ -16,5 +16,11 @@
   "host_process.truncated": "依 CPU 或常駐記憶體保留最多 32 個處理程序。",
   "host_process.unavailable": "目前無法取得處理程序樣本。",
   "host_process.waiting": "不可中斷等待",
-  "host_process.zombie": "殭屍處理程序"
+  "host_process.zombie": "殭屍處理程序",
+  "host_process.terminate": "申請優雅終止",
+  "host_process.terminated": "原處理程序已結束",
+  "host_process.not_dispatched": "終止訊號未派送",
+  "host_process.termination_effect": "審批通過後，連線器向所選處理程序傳送 SIGTERM，由處理程序自行完成結束。",
+  "host_process.plan_outdated": "目標已變更或快照已過期，請重新選擇目前可用的操作。",
+  "host_process.start_ticks": "處理程序啟動時鐘計數"
 }

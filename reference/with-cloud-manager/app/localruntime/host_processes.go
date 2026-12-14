@@ -17,13 +17,14 @@ type HostProcessSnapshot struct {
 }
 
 type HostProcess struct {
-	PID        int64  `json:"pid"`
-	StartTicks int64  `json:"start_ticks"`
-	Name       string `json:"name"`
-	State      string `json:"state"`
-	Threads    int64  `json:"threads"`
-	RSSBytes   int64  `json:"rss_bytes"`
-	CPUMilli   *int64 `json:"cpu_milli,omitempty"`
+	PID         int64          `json:"pid"`
+	StartTicks  int64          `json:"start_ticks"`
+	Name        string         `json:"name"`
+	State       string         `json:"state"`
+	Threads     int64          `json:"threads"`
+	RSSBytes    int64          `json:"rss_bytes"`
+	CPUMilli    *int64         `json:"cpu_milli,omitempty"`
+	Termination *OperationPlan `json:"termination,omitempty"`
 }
 
 func (s HostProcessSnapshot) valid() bool {
@@ -39,7 +40,7 @@ func (s HostProcessSnapshot) valid() bool {
 	}
 	seen := make(map[int64]struct{}, len(s.Items))
 	for _, item := range s.Items {
-		if _, exists := seen[item.PID]; exists || !item.valid() {
+		if _, exists := seen[item.PID]; exists || !item.valid() || !item.matchesTermination() {
 			return false
 		}
 		seen[item.PID] = struct{}{}

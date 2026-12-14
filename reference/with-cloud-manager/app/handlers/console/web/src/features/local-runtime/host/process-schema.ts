@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { localPlan } from '../delivery/api'
 
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
 const process = z.object({
@@ -9,6 +10,7 @@ const process = z.object({
   threads: count.min(1),
   rss_bytes: count,
   cpu_milli: count.max(100_000_000).optional(),
+  termination: localPlan.refine((plan) => plan.kind === 'site-process').optional(),
 })
 
 export const hostProcesses = z.object({
