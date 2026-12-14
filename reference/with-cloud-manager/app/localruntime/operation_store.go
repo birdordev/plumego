@@ -171,18 +171,9 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 				return err
 			}
 		}
-		if status == operationApproved && current.Plan.Kind == workspaceRecycleKind {
-			if err := checkWorkspaceRecycleReady(ctx, tx, scope, id, current.Plan); err != nil {
-				return err
-			}
-		}
-		if status == operationApproved && (current.Plan.Kind == workspaceCopyKind || current.Plan.Kind == workspaceMoveKind) {
-			if err := checkWorkspaceCopyReady(ctx, tx, scope, id, current.Plan); err != nil {
-				return err
-			}
-		}
-		if status == operationApproved && current.Plan.Kind == workspaceArchiveKind {
-			if err := checkWorkspaceArchiveReady(ctx, tx, scope, id, current.Plan); err != nil {
+		if status == operationApproved && (current.Plan.Kind == workspaceRecycleKind || current.Plan.Kind == workspaceCopyKind ||
+			current.Plan.Kind == workspaceMoveKind || current.Plan.Kind == workspaceArchiveKind) {
+			if err := checkWorkspaceActionReady(ctx, tx, scope, id, current.Plan); err != nil {
 				return err
 			}
 		}

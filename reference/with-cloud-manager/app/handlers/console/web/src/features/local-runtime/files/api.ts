@@ -4,6 +4,7 @@ import { time } from '@/shared/api/fields'
 import { ConsoleRequestError } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import { createWorkspaceKey, decodeBase64, decodeWorkspaceText, openWorkspaceResult, type WorkspaceReadIntent } from './workspace-crypto'
+import { workspaceWriteActionList } from './workspace-write-actions'
 
 export const workspaceRangeSize = 128 * 1024
 export const workspaceBufferedDownloadLimit = 64 * 1024 * 1024
@@ -12,6 +13,7 @@ export const workspaceStreamDownloadLimit = 256 * 1024 * 1024
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const source = z.object({ name: z.string().min(1).max(96), generation: digest, write_public_key: z.string().length(88).optional(),
+  write_actions: workspaceWriteActionList.optional(),
   archive: z.boolean().optional(), recycle: z.boolean().optional(), copy: z.boolean().optional(), move: z.boolean().optional(), upload: z.boolean().optional() })
 const sources = z.object({ items: z.array(source).max(16) })
 const safeName = z.string().min(1).max(128).refine((name) => !name.startsWith('.') && !/[/\\\r\n\u0000]/u.test(name))

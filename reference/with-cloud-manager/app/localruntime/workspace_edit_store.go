@@ -45,7 +45,7 @@ func (s Store) SubmitWorkspaceEdit(ctx context.Context, token string, scope iden
 		if !errors.Is(err, ErrMissing) {
 			return err
 		}
-		siteKey, err := currentWorkspaceEditKey(ctx, tx, scope, connector, operation)
+		siteKey, err := currentWorkspaceWriteKey(ctx, tx, scope, connector, operation.Plan.Target, operation.Plan.Generation, "edit")
 		if err != nil {
 			return err
 		}
@@ -77,13 +77,13 @@ func (s Store) SubmitWorkspaceEdit(ctx context.Context, token string, scope iden
 	return result, err
 }
 
-func currentWorkspaceEditKey(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, input OperationInput) (string, error) {
+func currentWorkspaceWriteKey(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector, workspace, generation, action string) (string, error) {
 	var key string
-	err := tx.QueryRowContext(ctx, `SELECT w.write_keys->>$4::text FROM cmp_local_workspace_catalogs w
+	err := tx.QueryRowContext(ctx, `SELECT `+workspaceCatalogWriteKey+` FROM cmp_local_workspace_catalogs w
 		JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 		WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3) AND `+workspaceSiteKeyCondition+`
-		AND w.write_keys ? $4::text`,
-		scope.Tenant, scope.Project, connector, input.Plan.Target, input.Plan.Generation).Scan(&key)
+		AND (`+workspaceCatalogWriteKey+`) IS NOT NULL AND `+workspaceActionCondition+` FOR SHARE OF w`,
+		scope.Tenant, scope.Project, connector, workspace, generation, action).Scan(&key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrConflict
 	}
@@ -96,9 +96,10 @@ func checkWorkspaceEditReady(ctx context.Context, tx *sql.Tx, scope identity.Sco
 		SELECT FROM cmp_local_workspace_edit_payloads p
 		JOIN cmp_local_workspace_catalogs w USING (tenant_id,project_id,connector_id)
 		JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
-		WHERE (p.tenant_id,p.project_id,p.connector_id,p.operation_id)=($1,$2,$3,$6)
-		AND p.expires_at>statement_timestamp() AND p.site_key=w.write_keys->>$4::text AND `+workspaceSiteKeyCondition+`)`,
-		scope.Tenant, scope.Project, connector, op.Plan.Target, op.Plan.Generation, op.ID).Scan(&available)
+		WHERE (p.tenant_id,p.project_id,p.connector_id,p.operation_id)=($1,$2,$3,$7)
+		AND p.expires_at>statement_timestamp() AND p.site_key=(`+workspaceCatalogWriteKey+`) AND `+workspaceSiteKeyCondition+`
+		AND `+workspaceActionCondition+` FOR SHARE OF w)`,
+		scope.Tenant, scope.Project, connector, op.Plan.Target, op.Plan.Generation, "edit", op.ID).Scan(&available)
 	if err == nil && !available {
 		return ErrConflict
 	}

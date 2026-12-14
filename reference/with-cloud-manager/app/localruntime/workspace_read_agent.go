@@ -10,9 +10,12 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,20 +39,26 @@ func validWorkspaceMounts(mounts []workspaceMount) bool {
 			mount.EditKeyFile != "" && !cleanAbsolute(mount.EditKeyFile) || mount.AllowUpload && mount.EditKeyFile == "" {
 			return false
 		}
+		if mount.WriteActions != nil && (!mount.WriteActions.valid() ||
+			mount.AllowArchive || mount.AllowCopy || mount.AllowMove || mount.AllowUpload || mount.AllowRecycle ||
+			mount.WriteActions.needsKey() != (mount.EditKeyFile != "")) {
+			return false
+		}
 		seen[mount.Name] = true
 	}
 	return true
 }
 
-func (a agent) pollWorkspaceRead(ctx context.Context) error {
+func (a agent) pollWorkspaceRead(ctx context.Context) (retErr error) {
 	token, err := a.token()
 	if err != nil {
 		return err
 	}
-	mounts, sources := openWorkspaceMounts(a.config.Workspaces)
+	mounts, sources, mountErr := openWorkspaceMounts(a.config.Workspaces)
 	defer func() {
+		retErr = errors.Join(retErr, mountErr)
 		for _, mount := range mounts {
-			_ = mount.reader.Close()
+			retErr = errors.Join(retErr, mount.reader.Close())
 		}
 	}()
 	body, err := json.Marshal(sources)
@@ -96,35 +105,48 @@ func (a agent) readNextWorkspace(ctx context.Context, token string, target *url.
 	return true, a.publishWorkspaceRead(ctx, token, work.ID, receipt)
 }
 
-func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, workspaceSources) {
+func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, workspaceSources, error) {
 	mounts := make(map[string]openedWorkspace, len(config))
 	sources := workspaceSources{Items: make([]WorkspaceSource, 0, len(config))}
+	var mountErr error
 	for _, item := range config {
 		reader, err := delivery.OpenWorkspaceReader(item.Profile)
 		if err != nil {
+			mountErr = errors.Join(mountErr, fmt.Errorf("workspace %s profile: %w", item.Name, errObservation))
 			continue
 		}
 		info, err := reader.Identity()
-		if err != nil {
-			_ = reader.Close()
-			continue
+		var generation string
+		if err == nil {
+			generation = trafficFileID(info)
 		}
-		generation := trafficFileID(info)
 		if generation == "" {
-			_ = reader.Close()
+			mountErr = errors.Join(mountErr, fmt.Errorf("workspace %s identity: %w", item.Name, errObservation), reader.Close())
 			continue
 		}
 		source := WorkspaceSource{Name: item.Name, Generation: generation, Recycle: item.AllowRecycle, Copy: item.AllowCopy, Move: item.AllowMove, Archive: item.AllowArchive}
+		if item.WriteActions != nil {
+			actions := slices.Clone(item.WriteActions)
+			slices.Sort(actions)
+			source.WriteActions = &actions
+		}
 		if item.EditKeyFile != "" {
 			if key, err := loadWorkspaceEditKey(item.EditKeyFile); err == nil {
 				source.WritePublicKey = key.PublicKey().Bytes()
 				source.Upload = item.AllowUpload
+			} else {
+				mountErr = errors.Join(mountErr, fmt.Errorf("workspace %s write key: %w", item.Name, errObservation))
+				if source.WriteActions != nil {
+					*source.WriteActions = slices.DeleteFunc(*source.WriteActions, func(action string) bool {
+						return action == "edit" || action == "upload"
+					})
+				}
 			}
 		}
 		mounts[item.Name] = openedWorkspace{source: source, reader: reader}
 		sources.Items = append(sources.Items, source)
 	}
-	return mounts, sources
+	return mounts, sources, mountErr
 }
 
 func executeWorkspaceRead(ctx context.Context, mount openedWorkspace, work WorkspaceReadInput) (*WorkspaceEnvelope, error) {
@@ -147,7 +169,8 @@ func executeWorkspaceRead(ctx context.Context, mount openedWorkspace, work Works
 		}
 		result.Range = &part
 	case "digest":
-		if !mount.source.Recycle && !mount.source.Copy && !mount.source.Move && !mount.source.Archive {
+		if !mount.source.allowsAction("trash") && !mount.source.allowsAction("copy") && !mount.source.allowsAction("move") &&
+			!mount.source.allowsAction("archive") && !mount.source.allowsAction("extract") {
 			return nil, errObservation
 		}
 		digest, err := mount.reader.FileDigest(ctx, work.Path)

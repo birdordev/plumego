@@ -16,12 +16,12 @@ func (a agent) applyWorkspaceUpload(ctx context.Context, token string, op Operat
 ) (_ string, _ bool, resultErr error) {
 	var selected workspaceMount
 	for _, mount := range a.config.Workspaces {
-		if mount.Name == op.Plan.Target && mount.AllowUpload {
+		if mount.Name == op.Plan.Target {
 			selected = mount
 			break
 		}
 	}
-	if selected.EditKeyFile == "" {
+	if selected.Profile == "" || execute && !selected.allowsAction("upload") {
 		return "", false, operationError("workspace_upload_profile", ErrMissing)
 	}
 	reader, err := delivery.OpenWorkspaceReader(selected.Profile)

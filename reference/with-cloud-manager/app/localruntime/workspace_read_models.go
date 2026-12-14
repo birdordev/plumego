@@ -57,14 +57,15 @@ type WorkspaceReadReceipt struct {
 }
 
 type WorkspaceSource struct {
-	Archive        bool   `json:"archive,omitempty"`
-	Copy           bool   `json:"copy,omitempty"`
-	Move           bool   `json:"move,omitempty"`
-	Upload         bool   `json:"upload,omitempty"`
-	Recycle        bool   `json:"recycle,omitempty"`
-	WritePublicKey []byte `json:"write_public_key,omitempty"`
-	Name           string `json:"name"`
-	Generation     string `json:"generation"`
+	WriteActions   *workspaceWriteActions `json:"write_actions,omitempty"`
+	Archive        bool                   `json:"archive,omitempty"`
+	Copy           bool                   `json:"copy,omitempty"`
+	Move           bool                   `json:"move,omitempty"`
+	Upload         bool                   `json:"upload,omitempty"`
+	Recycle        bool                   `json:"recycle,omitempty"`
+	WritePublicKey []byte                 `json:"write_public_key,omitempty"`
+	Name           string                 `json:"name"`
+	Generation     string                 `json:"generation"`
 }
 
 type workspaceSources struct {
@@ -72,14 +73,15 @@ type workspaceSources struct {
 }
 
 type workspaceMount struct {
-	AllowArchive bool   `json:"allow_archive,omitempty"`
-	AllowCopy    bool   `json:"allow_copy,omitempty"`
-	AllowMove    bool   `json:"allow_move,omitempty"`
-	AllowUpload  bool   `json:"allow_upload,omitempty"`
-	AllowRecycle bool   `json:"allow_recycle,omitempty"`
-	EditKeyFile  string `json:"edit_key_file,omitempty"`
-	Name         string `json:"name"`
-	Profile      string `json:"profile"`
+	WriteActions workspaceWriteActions `json:"write_actions,omitempty"`
+	AllowArchive bool                  `json:"allow_archive,omitempty"`
+	AllowCopy    bool                  `json:"allow_copy,omitempty"`
+	AllowMove    bool                  `json:"allow_move,omitempty"`
+	AllowUpload  bool                  `json:"allow_upload,omitempty"`
+	AllowRecycle bool                  `json:"allow_recycle,omitempty"`
+	EditKeyFile  string                `json:"edit_key_file,omitempty"`
+	Name         string                `json:"name"`
+	Profile      string                `json:"profile"`
 }
 
 type workspaceReadResult struct {

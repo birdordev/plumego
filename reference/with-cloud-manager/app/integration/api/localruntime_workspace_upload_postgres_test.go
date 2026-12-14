@@ -35,7 +35,13 @@ import (
 func TestAcceptanceWorkspaceUpload(t *testing.T) {
 	t.Parallel()
 	body := workspaceRangeFixture()
-	assertWorkspaceUpload(t, bytes.NewReader(body), int64(len(body)))
+	assertWorkspaceUpload(t, bytes.NewReader(body), int64(len(body)), false)
+}
+
+func TestAcceptanceWorkspaceUploadActionPolicy(t *testing.T) {
+	t.Parallel()
+	body := workspaceRangeFixture()
+	assertWorkspaceUpload(t, bytes.NewReader(body), int64(len(body)), true)
 }
 
 func TestAcceptanceLargeWorkspaceUpload(t *testing.T) {
@@ -52,10 +58,10 @@ func TestAcceptanceLargeWorkspaceUpload(t *testing.T) {
 	if _, err := source.WriteAt([]byte{7, 255, 13}, delivery.WorkspaceUploadLimit-3); err != nil {
 		t.Fatal(err)
 	}
-	assertWorkspaceUpload(t, source, delivery.WorkspaceUploadLimit)
+	assertWorkspaceUpload(t, source, delivery.WorkspaceUploadLimit, false)
 }
 
-func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64) {
+func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explicit bool) {
 	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
@@ -87,22 +93,26 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64) {
 	}
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
 	fixture := prepareWorkspaceEditFixture(t, tokens["agent"])
-	enableWorkspaceFixture(t, fixture.config, "allow_upload")
+	if explicit {
+		setWorkspaceFixtureActions(t, fixture.config, "upload")
+	} else {
+		enableWorkspaceFixture(t, fixture.config, "allow_upload")
+	}
 	watchWorkspaceEditFixture(t, server, fixture.config)
-	var sources struct {
-		Items []localruntime.WorkspaceSource
-	}
-	for until := time.Now().Add(6 * time.Second); time.Now().Before(until); {
-		send("GET", editWorkspace, "admin", "", 200, &sources)
-		if len(sources.Items) == 1 && sources.Items[0].Upload {
-			break
+	s := awaitWorkspaceWritePolicy(t, send, explicit, "upload", func(site localruntime.WorkspaceSource) bool { return site.Upload })
+	if explicit {
+		var legacyEditKey bool
+		if err := db.QueryRowContext(t.Context(), `SELECT write_keys ? $1
+			FROM cmp_local_workspace_catalogs WHERE (tenant_id,project_id,connector_id)=('tenant','project','site')`,
+			s.Name).Scan(&legacyEditKey); err != nil {
+			t.Fatal(err)
 		}
-		time.Sleep(50 * time.Millisecond)
+		if legacyEditKey {
+			t.Fatal("upload-only key was persisted in the legacy edit catalog")
+		}
+		edit := newWorkspaceEdit(t, s, "93af282a-bfa4-4043-91ea-6844e876a6b3", editBefore, "upload is not edit")
+		send("POST", editWorkspace+"/edits", "admin", workspaceJSON(t, edit), 409, nil)
 	}
-	if len(sources.Items) != 1 || !sources.Items[0].Upload {
-		t.Fatal("upload capability unavailable")
-	}
-	s := sources.Items[0]
 	sum := sha256.New()
 	if _, err := io.Copy(sum, io.NewSectionReader(source, 0, size)); err != nil {
 		t.Fatal(err)

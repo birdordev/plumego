@@ -61,25 +61,13 @@ func (s Store) submitWorkspaceArchive(ctx context.Context, token string, scope i
 		if err != nil {
 			return err
 		}
-		if err := checkWorkspaceArchiveReady(ctx, tx, scope, connector, p); err != nil {
+		if err := checkWorkspaceActionReady(ctx, tx, scope, connector, p); err != nil {
 			return err
 		}
 		result, _, err = insertLocalOperation(ctx, tx, actor, connector, OperationInput{ID: input.ID, Plan: p})
 		return err
 	})
 	return result, err
-}
-
-func checkWorkspaceArchiveReady(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, p OperationPlan) error {
-	var enabled bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM cmp_local_workspace_catalogs w
-		JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
-		WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3) AND `+workspaceSiteKeyCondition+`
-		AND w.archive_sources->>$4::text='true')`, scope.Tenant, scope.Project, connector, p.Target, p.Generation).Scan(&enabled)
-	if err == nil && !enabled {
-		return ErrConflict
-	}
-	return err
 }
 
 func workspaceArchiveOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool) {
@@ -89,7 +77,7 @@ func workspaceArchiveOperation(ctx context.Context, config collectorConfig, op O
 	}
 	plan := delivery.WorkspaceArchive{ID: op.ID, Action: op.Plan.Action, Target: op.Plan.Resource, Files: files}
 	for _, mount := range config.Workspaces {
-		if mount.Name != op.Plan.Target || !mount.AllowArchive {
+		if mount.Name != op.Plan.Target || execute && !mount.allowsAction(op.Plan.Action) {
 			continue
 		}
 		reader, err := delivery.OpenWorkspaceReader(mount.Profile)

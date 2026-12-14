@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,14 +22,22 @@ import (
 	"with-cloud-manager/internal/dbtest"
 )
 
-func prepareWorkspaceRecycleFixture(t *testing.T, token string) workspaceEditFixture {
+func enableWorkspaceFixture(t *testing.T, configPath, feature string) {
 	t.Helper()
-	fixture := prepareWorkspaceEditFixture(t, token)
-	enableWorkspaceFixture(t, fixture.config, "allow_recycle")
-	return fixture
+	updateWorkspaceFixture(t, configPath, func(mount map[string]any) { mount[feature] = true })
 }
 
-func enableWorkspaceFixture(t *testing.T, configPath, feature string) {
+func setWorkspaceFixtureActions(t *testing.T, configPath string, actions ...string) {
+	t.Helper()
+	updateWorkspaceFixture(t, configPath, func(mount map[string]any) {
+		mount["write_actions"] = append([]string{}, actions...)
+		if !slices.Contains(actions, "edit") && !slices.Contains(actions, "upload") {
+			delete(mount, "edit_key_file")
+		}
+	})
+}
+
+func updateWorkspaceFixture(t *testing.T, configPath string, update func(map[string]any)) {
 	t.Helper()
 	raw, err := os.ReadFile(configPath)
 	if err != nil {
@@ -42,7 +51,7 @@ func enableWorkspaceFixture(t *testing.T, configPath, feature string) {
 	if err := json.Unmarshal(config["workspaces"], &mounts); err != nil {
 		t.Fatal(err)
 	}
-	mounts[0][feature] = true
+	update(mounts[0])
 	config["workspaces"] = json.RawMessage(workspaceJSON(t, mounts))
 	if err := os.WriteFile(configPath, []byte(workspaceJSON(t, config)), 0600); err != nil {
 		t.Fatal(err)
@@ -51,6 +60,16 @@ func enableWorkspaceFixture(t *testing.T, configPath, feature string) {
 
 func TestAcceptanceWorkspaceRecycle(t *testing.T) {
 	t.Parallel()
+	testAcceptanceWorkspaceRecycle(t, false)
+}
+
+func TestAcceptanceWorkspaceRecycleActionPolicy(t *testing.T) {
+	t.Parallel()
+	testAcceptanceWorkspaceRecycle(t, true)
+}
+
+func testAcceptanceWorkspaceRecycle(t *testing.T, explicit bool) {
+	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -80,26 +99,18 @@ func TestAcceptanceWorkspaceRecycle(t *testing.T) {
 		}
 	}
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
-	fixture := prepareWorkspaceRecycleFixture(t, tokens["agent"])
+	fixture := prepareWorkspaceEditFixture(t, tokens["agent"])
+	if explicit {
+		setWorkspaceFixtureActions(t, fixture.config, "trash")
+	} else {
+		enableWorkspaceFixture(t, fixture.config, "allow_recycle")
+	}
 	changed := filepath.Join(filepath.Dir(fixture.file), "changed.bin")
 	if err := os.WriteFile(changed, []byte("newer"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	watchWorkspaceEditFixture(t, server, fixture.config)
-	var catalog struct {
-		Items []localruntime.WorkspaceSource
-	}
-	for until := time.Now().Add(6 * time.Second); time.Now().Before(until); {
-		send("GET", editWorkspace, "admin", "", 200, &catalog)
-		if len(catalog.Items) == 1 && catalog.Items[0].Recycle {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if len(catalog.Items) != 1 || !catalog.Items[0].Recycle {
-		t.Fatal("recycle capability unavailable")
-	}
-	site := catalog.Items[0]
+	stop := watchWorkspaceEditFixture(t, server, fixture.config)
+	site := awaitWorkspaceWritePolicy(t, send, explicit, "trash", func(site localruntime.WorkspaceSource) bool { return site.Recycle })
 	batch := localruntime.WorkspaceRecycleBatch{Workspace: site.Name, Generation: site.Generation, Action: "trash",
 		Items: []localruntime.WorkspaceRecycleItem{
 			{ID: "93af282a-bfa4-4043-91ea-6844e876a6a0", Path: "html/index.html", SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(editBefore)))},
@@ -151,6 +162,13 @@ func TestAcceptanceWorkspaceRecycle(t *testing.T) {
 	batch.Items = batch.Items[:1]
 	batch.Items[0].Origin = batch.Items[0].ID
 	batch.Items[0].ID = "93af282a-bfa4-4043-91ea-6844e876a6a3"
+	if explicit {
+		send("POST", post, "admin", workspaceJSON(t, batch), 409, nil)
+		stop()
+		setWorkspaceFixtureActions(t, fixture.config, "restore")
+		watchWorkspaceEditFixture(t, server, fixture.config)
+		awaitWorkspaceWritePolicy(t, send, true, "restore", nil)
+	}
 	send("POST", post, "admin", workspaceJSON(t, batch), 201, &result)
 	op := result.Items[0]
 	send("PUT", operationPath+op.ID+"/review", "reviewer", workspaceJSON(t,

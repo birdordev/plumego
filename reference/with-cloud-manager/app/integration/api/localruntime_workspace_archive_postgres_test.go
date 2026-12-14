@@ -23,6 +23,16 @@ import (
 
 func TestAcceptanceWorkspaceArchive(t *testing.T) {
 	t.Parallel()
+	testAcceptanceWorkspaceArchive(t, false)
+}
+
+func TestAcceptanceWorkspaceArchiveActionPolicy(t *testing.T) {
+	t.Parallel()
+	testAcceptanceWorkspaceArchive(t, true)
+}
+
+func testAcceptanceWorkspaceArchive(t *testing.T, explicit bool) {
+	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -53,23 +63,14 @@ func TestAcceptanceWorkspaceArchive(t *testing.T) {
 	}
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
 	fixture := prepareWorkspaceEditFixture(t, tokens["agent"])
-	enableWorkspaceFixture(t, fixture.config, "allow_archive")
-	watchWorkspaceEditFixture(t, server, fixture.config)
-	var catalog struct {
-		Items []localruntime.WorkspaceSource
+	if explicit {
+		setWorkspaceFixtureActions(t, fixture.config, "archive")
+	} else {
+		enableWorkspaceFixture(t, fixture.config, "allow_archive")
 	}
-	for until := time.Now().Add(10 * time.Second); time.Now().Before(until); {
-		send("GET", editWorkspace, "admin", "", 200, &catalog)
-		if len(catalog.Items) == 1 && catalog.Items[0].Archive {
-			break
-		}
-		time.Sleep(80 * time.Millisecond)
-	}
-	if len(catalog.Items) != 1 || !catalog.Items[0].Archive {
-		t.Fatal("site did not advertise its archive capability")
-	}
+	stop := watchWorkspaceEditFixture(t, server, fixture.config)
+	site := awaitWorkspaceWritePolicy(t, send, explicit, "archive", func(site localruntime.WorkspaceSource) bool { return site.Archive })
 	root := filepath.Dir(filepath.Dir(fixture.file))
-	site := catalog.Items[0]
 	post := editWorkspace + "/archive"
 	operations := editConnector + "/operations/"
 	submit := func(id, action, dest string, source delivery.WorkspaceArchiveFile, final string) {
@@ -106,6 +107,16 @@ func TestAcceptanceWorkspaceArchive(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(root, "site.zip"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if explicit {
+		denied := workspaceJSON(t, map[string]any{"id": "15d0f8e2-3173-4eaf-956e-09cff07f41ae", "workspace": site.Name,
+			"generation": site.Generation, "action": "extract", "target": "denied",
+			"files": []delivery.WorkspaceArchiveFile{{Path: "site.zip", SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}}})
+		send("POST", post, "admin", denied, 409, nil)
+		stop()
+		setWorkspaceFixtureActions(t, fixture.config, "extract")
+		watchWorkspaceEditFixture(t, server, fixture.config)
+		awaitWorkspaceWritePolicy(t, send, true, "extract", nil)
 	}
 	submit("15d0f8e2-3173-4eaf-956e-09cff07f41ad", "extract", "restore",
 		delivery.WorkspaceArchiveFile{Path: "site.zip", SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}, "extracted")

@@ -246,7 +246,7 @@ func privateFile(path string, maxBytes int) ([]byte, error) {
 
 func (cfg collectorConfig) hasWorkspaceWrites() bool {
 	for _, source := range cfg.Workspaces {
-		if source.EditKeyFile != "" || source.AllowRecycle || source.AllowCopy || source.AllowMove || source.AllowArchive {
+		if len(source.WriteActions) != 0 || source.EditKeyFile != "" || source.AllowRecycle || source.AllowCopy || source.AllowMove || source.AllowArchive {
 			return true
 		}
 	}
@@ -258,6 +258,13 @@ func (cfg collectorConfig) hasCertificateOperations() bool {
 }
 
 func (cfg collectorConfig) managedOperations() bool {
+	if cfg.OperationWorkers > 0 {
+		for _, mount := range cfg.Workspaces {
+			if mount.WriteActions != nil {
+				return true
+			}
+		}
+	}
 	return cfg.hasWorkspaceWrites() || len(cfg.PodmanResources) != 0 || len(cfg.DockerResources) != 0 || len(cfg.FirewallChanges) != 0 ||
 		len(cfg.ManagedContainers) != 0 || len(cfg.ContainerLifecycles) != 0 ||
 		len(cfg.FileProfiles) != 0 || len(cfg.ServiceProfiles) != 0 || len(cfg.ProjectReleases) != 0 || len(cfg.ProjectRuntimes) != 0 || len(cfg.DatabaseProfiles) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.PVCRecoveries) != 0 || len(cfg.PostgresPITR) != 0 || len(cfg.MySQLPITR) != 0 || len(cfg.KeeperApprovals) != 0 || (len(cfg.ClickHouseRestores) != 0 || len(cfg.CacheAOFRestores) != 0) || len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations() || len(cfg.GatewayProfiles) != 0 || len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || len(cfg.KubernetesInstalls) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||

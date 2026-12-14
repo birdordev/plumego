@@ -33,22 +33,13 @@ func readWorkspaceOperationHistory(ctx context.Context, store Store, r *http.Req
 	}
 	query := workspaceOperationHistoryQuery{Workspace: values.Get("workspace"), Action: values.Get("action"),
 		Status: values.Get("status"), Search: values.Get("q"), After: values.Get("after")}
-	if !validLabel.MatchString(query.Workspace) || !validWorkspaceHistoryAction(query.Action) ||
+	if !validLabel.MatchString(query.Workspace) || query.Action != "" && !validWorkspaceWriteAction(query.Action) ||
 		query.Status != "" && !validLocalOperationStatus(query.Status) ||
 		len(query.After) > 1024 || !utf8.ValidString(query.Search) || utf8.RuneCountInString(query.Search) > 512 ||
 		strings.IndexFunc(query.Search, unicode.IsControl) >= 0 {
 		return nil, ErrInvalid
 	}
 	return store.workspaceOperationHistory(ctx, req.token, req.scope, req.id, query)
-}
-
-func validWorkspaceHistoryAction(action string) bool {
-	switch action {
-	case "", "edit", "copy", "move", "archive", "extract", "trash", "restore", "upload":
-		return true
-	default:
-		return false
-	}
 }
 
 func workspaceOperationHistoryHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {

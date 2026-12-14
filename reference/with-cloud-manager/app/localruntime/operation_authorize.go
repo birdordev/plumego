@@ -117,18 +117,9 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 			return Operation{}, err
 		}
 	}
-	if op.Plan.Kind == workspaceRecycleKind {
-		if err := checkWorkspaceRecycleReady(ctx, tx, scope, id, op.Plan); err != nil {
-			return Operation{}, err
-		}
-	}
-	if op.Plan.Kind == workspaceCopyKind || op.Plan.Kind == workspaceMoveKind {
-		if err := checkWorkspaceCopyReady(ctx, tx, scope, id, op.Plan); err != nil {
-			return Operation{}, err
-		}
-	}
-	if op.Plan.Kind == workspaceArchiveKind {
-		if err := checkWorkspaceArchiveReady(ctx, tx, scope, id, op.Plan); err != nil {
+	if op.Plan.Kind == workspaceRecycleKind || op.Plan.Kind == workspaceCopyKind ||
+		op.Plan.Kind == workspaceMoveKind || op.Plan.Kind == workspaceArchiveKind {
+		if err := checkWorkspaceActionReady(ctx, tx, scope, id, op.Plan); err != nil {
 			return Operation{}, err
 		}
 	}

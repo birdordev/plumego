@@ -114,7 +114,7 @@ func NewAPIWithPodHistory(db *sql.DB, addr string, console *consolehttp.ConsoleC
 		billing.PullCompletionMigration, billing.PullArchiveProfileMigration, nativeconsole.PriorityVNCGrantMigration, identity.ProjectMemberAdminMigration, identity.ProjectServiceAccountsMigration,
 		identity.IdentityInstallMigration, identity.HumanIdentityStateMigration, identity.TenantProjectAdministrationMigration, identity.TenantOrganizationsMigration)
 	additionalVersions = append(additionalVersions, alerts.MaintenanceMigration, alerts.DeliveryRetriesMigration, alerts.SilenceMigration, alerts.ChatDeliveryMigration, alerts.FeishuDeliveryMigration, alerts.DingTalkDeliveryMigration, localruntime.HostThresholdAlertsMigration, localruntime.MonitorFreshnessAlertsMigration, localruntime.WorkloadSourceAlertsMigration, localruntime.WebsiteTrafficSourceHealthMigration, localruntime.WebsiteTrafficDailyMigration, localruntime.CertificateSelfSignedPreflightMigration)
-	additionalVersions = append(additionalVersions, localruntime.WorkspaceOperationHistoryMigration)
+	additionalVersions = append(additionalVersions, localruntime.WorkspaceOperationHistoryMigration, localruntime.WorkspaceWriteActionsMigration)
 	additionalVersionList := strings.Join(additionalVersions, ",")
 	ready := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Second)

@@ -10,6 +10,7 @@ import { WorkspaceDownload } from './WorkspaceDownload'
 import { WorkspaceStreamDownload } from './WorkspaceStreamDownload'
 import { WorkspaceFileBatch, workspaceFileBatchLimit, type WorkspaceFileBatchAction } from './WorkspaceFileBatch'
 import { WorkspaceArchiveForm, isWorkspaceZIP, type WorkspaceArchiveAction } from './WorkspaceArchiveForm'
+import { allowsWorkspaceWrite } from './workspace-write-actions'
 import { WorkspaceUpload } from './WorkspaceUpload'
 import './workspace-files.css'
 
@@ -43,9 +44,9 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
     <WorkspaceListingControls key={'listing:' + path} value={listing} apply={apply} />
     <div className="row-actions">
       <button type="button" onClick={() => setRefresh((value) => value + 1)}>{translate('workspace_files.reload')}</button>
-      {site.upload && !uploadPath ? <button type="button" onClick={() => setUploadPath(path)}>{translate('workspace_files.upload_title')}</button> : null}
+      {allowsWorkspaceWrite(site, 'upload') && !uploadPath ? <button type="button" onClick={() => setUploadPath(path)}>{translate('workspace_files.upload_title')}</button> : null}
     </div>
-    <DirectoryPage key={JSON.stringify([path, after, refresh, listing])} target={target} site={site} path={path} after={after} listing={listing}
+    <DirectoryPage key={JSON.stringify([path, after, refresh, listing, site.write_actions])} target={target} site={site} path={path} after={after} listing={listing}
       open={open} preview={setFile} download={download ? undefined : setDownload} next={(cursor) => page([...cursors, cursor])}
       previous={cursors.length > 1 ? () => page(cursors.slice(0, -1)) : undefined} />
     {download && (download.size > workspaceBufferedDownloadLimit ?
@@ -53,7 +54,7 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
         path={download.path} size={download.size} close={() => setDownload(undefined)} /> :
       <WorkspaceDownload key={'download:' + download.path} target={target} site={site}
         path={download.path} close={() => setDownload(undefined)} />)}
-    {uploadPath && site.upload ? <WorkspaceUpload key={'upload:' + uploadPath} target={target} site={site} directory={uploadPath} close={() => setUploadPath('')} /> : null}
+    {uploadPath && allowsWorkspaceWrite(site, 'upload') ? <WorkspaceUpload key={'upload:' + uploadPath} target={target} site={site} directory={uploadPath} close={() => setUploadPath('')} /> : null}
     {file ? <WorkspacePreview key={'preview:' + file} target={target} site={site} path={file} close={() => setFile('')} /> : null}
   </>
 }
@@ -68,7 +69,8 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
   const result = useResourceRead(target, load)
   const [selected, setSelected] = useState<string[]>([])
   const [action, setAction] = useState<WorkspaceFileBatchAction | WorkspaceArchiveAction>()
-  const selectable = site.recycle || site.copy || site.move || site.archive
+  const selectable = allowsWorkspaceWrite(site, 'trash') || allowsWorkspaceWrite(site, 'copy') || allowsWorkspaceWrite(site, 'move') ||
+    allowsWorkspaceWrite(site, 'archive') || allowsWorkspaceWrite(site, 'extract')
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { items, next: cursor } = result.data
@@ -95,20 +97,18 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
     setSelected([])
   }
   return <>
-    {site.archive && !action && selected.length > 0 ? <>
-      <button type="button" onClick={() => setAction('archive')}>{translate('workspace_files.archive_title')}</button>
-      {selected.length === 1 && isWorkspaceZIP(selected[0]) ? <button type="button" onClick={() => setAction('extract')}>
-        {translate('workspace_files.extract_title')}
-      </button> : null}
-    </> : null}
-    {site.copy && !action && selected.length ? <button type="button" onClick={() => setAction('copy')}>
+    {allowsWorkspaceWrite(site, 'archive') && !action && selected.length > 0 ?
+      <button type="button" onClick={() => setAction('archive')}>{translate('workspace_files.archive_title')}</button> : null}
+    {allowsWorkspaceWrite(site, 'extract') && !action && selected.length === 1 && isWorkspaceZIP(selected[0]) ?
+      <button type="button" onClick={() => setAction('extract')}>{translate('workspace_files.extract_title')}</button> : null}
+    {allowsWorkspaceWrite(site, 'copy') && !action && selected.length ? <button type="button" onClick={() => setAction('copy')}>
       {translate('workspace_files.copy_selected', selected.length)}
     </button> : null}
-    {site.move && !action && selected.length ? <>
+    {allowsWorkspaceWrite(site, 'move') && !action && selected.length ? <>
       <button type="button" onClick={() => setAction('move')}>{translate('workspace_files.move_selected', selected.length)}</button>
       <button type="button" onClick={() => setAction('rename')}>{translate('workspace_files.rename_selected', selected.length)}</button>
     </> : null}
-    {site.recycle && !action && selected.length ? <button type="button" onClick={() => setAction('trash')}>
+    {allowsWorkspaceWrite(site, 'trash') && !action && selected.length ? <button type="button" onClick={() => setAction('trash')}>
       {translate('workspace_files.recycle_selected', selected.length)}
     </button> : null}
     {rows.length ? <ConsoleTable columns={[...(selectable ? [translate('workspace_files.recycle_selection')] : []),
@@ -138,7 +138,7 @@ function WorkspacePreview({ target, site, path, close }: { target: string; site:
     {result.state === 'ready' ? <>
       <p className="workspace-file-digest">{translate('workspace_files.checksum', result.data.digest)}</p>
       <pre className="workspace-file-preview">{result.data.text}</pre>
-      {site.write_public_key ? <WorkspaceTextEditor key={site.write_public_key + ':' + result.data.digest}
+      {site.write_public_key && allowsWorkspaceWrite(site, 'edit') ? <WorkspaceTextEditor key={site.write_public_key + ':' + result.data.digest}
         target={target} site={site} path={path} original={result.data.text} digest={result.data.digest} /> : null}
     </> : null}
   </section>

@@ -87,7 +87,7 @@ func (s Store) submitWorkspaceTransfer(ctx context.Context, token string, scope 
 		if err != nil {
 			return err
 		}
-		if err := checkWorkspaceCopyReady(ctx, tx, scope, connector, plans[0].Plan); err != nil {
+		if err := checkWorkspaceActionReady(ctx, tx, scope, connector, plans[0].Plan); err != nil {
 			return err
 		}
 		for _, input := range plans {
@@ -102,23 +102,10 @@ func (s Store) submitWorkspaceTransfer(ctx context.Context, token string, scope 
 	return result, err
 }
 
-func checkWorkspaceCopyReady(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, p OperationPlan) error {
-	var enabled bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM cmp_local_workspace_catalogs w
-		JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
-		WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3) AND `+workspaceSiteKeyCondition+`
-		AND (CASE WHEN $6::boolean THEN w.move_sources ELSE w.copy_sources END)->>$4::text='true')`,
-		scope.Tenant, scope.Project, connector, p.Target, p.Generation, p.Kind == workspaceMoveKind).Scan(&enabled)
-	if err == nil && !enabled {
-		return ErrConflict
-	}
-	return err
-}
-
 func workspaceTransferOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool) {
 	move := op.Plan.Kind == workspaceMoveKind
 	for _, mount := range config.Workspaces {
-		if mount.Name != op.Plan.Target || move && !mount.AllowMove || !move && !mount.AllowCopy {
+		if mount.Name != op.Plan.Target || execute && !mount.allowsAction(op.Plan.Action) {
 			continue
 		}
 		reader, err := delivery.OpenWorkspaceReader(mount.Profile)

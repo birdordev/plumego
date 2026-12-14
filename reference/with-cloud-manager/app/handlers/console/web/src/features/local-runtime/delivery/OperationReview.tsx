@@ -16,6 +16,7 @@ import { readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { readKeeperPlan } from './keeper'
 import { readClickHouseRestorePlan } from './clickHouseRestore'
 import { readCacheAOFRestorePlan } from './cacheAOFRestore'
+import { WorkspaceRestoreAction } from '../files/WorkspaceRestoreAction'
 
 export function OperationReview({ target, entry, saved }: { target: string; entry: LocalOperation; saved: (entry: LocalOperation) => void }) {
   const [busy, setBusy] = useState(false)
@@ -136,9 +137,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
         <button type="button" disabled={busy} onClick={() => { void decide('cancel') }}>{translate('delivery.cancel')}</button> : null}
       {entry.status === 'uncertain' && admin && anotherUser && claimExpired ?
         <button type="button" disabled={busy} onClick={() => { void decide('abandon') }}>{translate('delivery.abandon')}</button> : null}
-      {restorable ? <button type="button" disabled={busy} onClick={() => void restore()}>
-        {translate('workspace_files.recycle_restore')}
-      </button> : null}
+      {restorable ? <WorkspaceRestoreAction target={target.replace(/\/operations$/u, '/file-workspaces')}
+        workspace={plan.target} generation={plan.generation} busy={busy} restore={restore} /> : null}
     </div>
     {error ? <p role="alert">{error}</p> : null}
   </section>

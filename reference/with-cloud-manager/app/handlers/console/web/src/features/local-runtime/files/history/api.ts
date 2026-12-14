@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import { request } from '@/features/session/client'
 import { time } from '@/shared/api/fields'
+import { workspaceWriteActions } from '../workspace-write-actions'
 
-export const historyActions = ['edit', 'upload', 'copy', 'move', 'archive', 'extract', 'trash', 'restore'] as const
+export const historyActions = workspaceWriteActions
 export const historyStatuses = ['requested', 'approved', 'claimed', 'succeeded', 'rejected', 'uncertain', 'cancelled'] as const
 
 const path = z.string().min(1).max(512)

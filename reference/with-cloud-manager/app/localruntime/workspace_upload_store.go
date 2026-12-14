@@ -43,8 +43,7 @@ func (record workspaceUploadRecord) owned(actor identity.Scope, revision int64) 
 }
 
 func currentWorkspaceUploadKey(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, m WorkspaceUploadManifest) (string, error) {
-	plan := OperationInput{ID: m.ID, Plan: OperationPlan{Target: m.Workspace, Generation: m.Generation}}
-	key, err := currentWorkspaceEditKey(ctx, tx, scope, connector, plan)
+	key, err := currentWorkspaceWriteKey(ctx, tx, scope, connector, m.Workspace, m.Generation, "upload")
 	if err != nil {
 		return "", err
 	}
@@ -52,14 +51,7 @@ func currentWorkspaceUploadKey(ctx context.Context, tx *sql.Tx, scope identity.S
 	if err != nil || digest(raw) != m.KeySHA256 {
 		return "", ErrConflict
 	}
-	var enabled bool
-	err = tx.QueryRowContext(ctx, `SELECT upload_sources->>$4::text='true' FROM cmp_local_workspace_catalogs
-		WHERE (tenant_id,project_id,connector_id)=($1,$2,$3) AND upload_sources ? $4::text`,
-		scope.Tenant, scope.Project, connector, m.Workspace).Scan(&enabled)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && !enabled {
-		return "", ErrConflict
-	}
-	return key, err
+	return key, nil
 }
 
 func (s Store) StartWorkspaceUpload(ctx context.Context, token string, scope identity.Scope, connector string, m WorkspaceUploadManifest) (WorkspaceUploadState, error) {

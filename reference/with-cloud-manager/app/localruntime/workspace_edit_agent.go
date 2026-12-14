@@ -18,7 +18,7 @@ func (a agent) applyWorkspaceEdit(ctx context.Context, token string, op Operatio
 			break
 		}
 	}
-	if selected.EditKeyFile == "" {
+	if selected.Profile == "" || execute && !selected.allowsAction("edit") {
 		return "", false
 	}
 	reader, err := delivery.OpenWorkspaceReader(selected.Profile)
