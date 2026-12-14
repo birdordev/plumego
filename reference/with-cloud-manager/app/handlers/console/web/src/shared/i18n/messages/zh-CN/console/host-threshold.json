@@ -14,5 +14,7 @@
   "host_threshold.disk_io": "单盘最高读写吞吐量（字节/秒）",
   "host_threshold.network_drops": "单网卡最高收发丢包速率（包/秒）",
   "host_threshold.inode": "文件系统最高 inode 占用率（基点，9000 表示 90%）",
-  "host_threshold.swap": "Swap 使用率（基点，9000 表示 90%）"
+  "host_threshold.swap": "Swap 使用率（基点，9000 表示 90%）",
+  "host_threshold.pressure": "Linux 主机压力阈值",
+  "host_threshold.pressure_value": "阈值（基点，1000 = 10%）"
 }

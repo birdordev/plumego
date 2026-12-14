@@ -31,6 +31,12 @@
 
 原规则列表继续返回基础三项。扩展规则从 `/host-threshold-rules/details` 读取，写入沿用 `PUT /host-threshold-rules/:metric`。主机目录中的 `detail_configured`、`detail_enabled` 单独报告扩展规则数量。接收组可按 `linux_host_detail_threshold` 设置投递，告警详情可打开对应连接器及其诊断时间线。扩展评估由新版控制器负责，旧版控制器仍处理原有规则。
 
+### Linux 主机压力指标
+
+运行 `migrate` 应用 `0456_local_host_pressure_threshold_alerts`，再升级 API、告警控制器和控制台。在同一主机的「Linux 主机压力阈值」中选择资源、阻塞类型和内核统计窗口。CPU 支持至少一个任务受阻，内存和 I/O 还支持所有非空闲任务同时受阻。内核统计窗口可选 10、60 或 300 秒。独立的 2–15 分钟告警窗口要求每个已完成分钟均有有效采样，达到阈值触发，全部低于阈值恢复。缺测保留当前告警状态。阈值使用基点，例如 1000 对应 10%。[主机采样说明](../inventory/local-connectors.md#采集来宾和裸金属-linux-用量)
+
+使用 `GET /host-threshold-rules/pressure` 读取已配置规则，沿用 `PUT /host-threshold-rules/:metric` 修改。例如 `pressure_cpu_some_10s`、`pressure_memory_full_60s` 和 `pressure_io_full_300s`。主机目录通过 `pressure_configured` 和 `pressure_enabled` 返回独立计数。通知接收组可选择 `linux_host_pressure_threshold`。告警可从连接器诊断时间线回查，停用规则、替换主机或撤销连接器时以监控结束关闭。
+
 ## 连接器失联与主机采样中断
 
 升级前运行 `migrate` 应用 `0434_local_monitor_freshness_alerts`。项目告警列表可按两类规则筛选，详情可进入对应连接器，时间线保留打开和关闭记录。通知接收组、维护窗口和单条告警静默沿用项目配置。

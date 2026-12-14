@@ -1,6 +1,6 @@
 import { workloadSourceRule, workloadSourceRules } from './workload-source'
 import { translate } from '@/shared/i18n/runtime'
-import { hostThresholdMetrics, isHostThresholdAlert } from './rules/host/labels'
+import { hostThresholdDefinition, isHostThresholdAlert } from './rules/host/labels'
 import { podNamespaceThresholdRule, podThresholdLabel } from './rules/pod/labels'
 import { containerThresholdAlertRule } from './rules/container/labels'
 import { bareMetalAlertLabels, bareMetalAlertSource, bareMetalAlertTitles } from './bare-metal-labels'
@@ -42,6 +42,7 @@ const projectAlertRules = {
   ...workloadSourceRules,
   linux_host_threshold: translate('host_threshold.title'),
   linux_host_detail_threshold: translate('host_threshold.detail'),
+  linux_host_pressure_threshold: translate('host_threshold.pressure'),
   website_tls_health: translate('certificates.alert_rule'),
   website_traffic_source_unhealthy: translate('website_health.alert'),
   website_traffic_threshold: translate('traffic.threshold_alert'),
@@ -195,8 +196,8 @@ export function isContainerAlertRule(rule: string) {
 }
 
 export function hostThresholdAlertSource(rule: string, source: string | undefined) {
-  if (isHostThresholdAlert(rule) && source && Object.hasOwn(hostThresholdMetrics, source)) {
-    return hostThresholdMetrics[source as keyof typeof hostThresholdMetrics].name
+  if (isHostThresholdAlert(rule) && source) {
+    return hostThresholdDefinition(source)?.name
   }
 }
 

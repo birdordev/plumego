@@ -1,4 +1,5 @@
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
+import { hostPressureMetrics } from '@/shared/display/host-pressure'
 import type { HostDetails, HostServiceState } from './schema'
 
 type NumericUnit = 'load' | 'bytes' | 'bytes_per_second' | 'drops_per_second' | 'count' | 'percent'
@@ -51,24 +52,8 @@ export function hostMetricOptions(details: HostDetails): HostMetricOption[] {
   numeric('load_15m', translate('host.load_15m'), 'load', details.load?.fifteen_milli)
   numeric('tasks_runnable', translate('host.tasks_runnable'), 'count', details.tasks?.runnable)
   numeric('tasks_total', translate('host.tasks_total'), 'count', details.tasks?.total)
-  for (const [entity, label, modes] of [
-    ['cpu', translate('host.pressure_cpu'), ['some']],
-    ['memory', translate('host.pressure_memory'), ['some', 'full']],
-    ['io', translate('host.pressure_io'), ['some', 'full']],
-  ] as const) {
-    const sample = details.pressure?.[entity]
-    for (const mode of modes) {
-      const windows = sample?.[mode]
-      const message = mode === 'some' ? translate('host.pressure_some') : translate('host.pressure_full')
-      for (const [seconds, field, window] of [
-        [10, 'ten_second_bps', translate('host.pressure_10s')],
-        [60, 'sixty_second_bps', translate('host.pressure_60s')],
-        [300, 'three_hundred_second_bps', translate('host.pressure_300s')],
-      ] as const) {
-        numeric('pressure_' + mode + '_' + seconds + 's', translate('host.named_metric', message, window),
-          'percent', windows?.[field], entity, label)
-      }
-    }
+  for (const { entity, entityName, mode, field, metric, name } of hostPressureMetrics) {
+    numeric(metric, name, 'percent', details.pressure?.[entity]?.[mode]?.[field], entity, entityName)
   }
   numeric('swap_used', translate('host.swap_used'), 'bytes', details.swap?.used_bytes)
   numeric('swap_total', translate('host.swap_total'), 'bytes', details.swap?.total_bytes)

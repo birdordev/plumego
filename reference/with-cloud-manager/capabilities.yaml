@@ -232,6 +232,7 @@ platform:
   local-operation-recovery-fence: durable-site-dispatch-record-and-prewrite-identity-approval-recovery-check
   local-linux-utilization: live-cpu-and-memory-on-approved-vm-guests-and-dmi-bound-bare-metal-linux-hosts
   local-linux-host-pressure-history: dmi-bound-task-counts-and-linux-pressure-with-optional-samples-and-scoped-history
+  local-linux-host-pressure-alerts: separate-revision-bound-pressure-rules-with-complete-sample-windows-and-notifications
   local-linux-host-detail-alerts: revision-bound-disk-throughput-interface-drops-inode-and-swap-thresholds-with-complete-sample-windows
   hybrid-capacity-evidence: project-scoped-cloud-runtime-and-redfish-freshness-coverage-and-mixed-read-capacity
   local-runtime-discovery: scoped-unix-docker-compose-and-colima-lima-inventory-with-project-api-cli-and-console

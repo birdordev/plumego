@@ -14,5 +14,7 @@
   "host_threshold.disk_io": "單碟最高讀寫吞吐量（位元組/秒）",
   "host_threshold.network_drops": "單網卡最高收發丟包速率（封包/秒）",
   "host_threshold.inode": "檔案系統最高 inode 使用率（基點，9000 代表 90%）",
-  "host_threshold.swap": "Swap 使用率（基點，9000 代表 90%）"
+  "host_threshold.swap": "Swap 使用率（基點，9000 代表 90%）",
+  "host_threshold.pressure": "Linux 主機壓力閾值",
+  "host_threshold.pressure_value": "閾值（基點，1000 = 10%）"
 }

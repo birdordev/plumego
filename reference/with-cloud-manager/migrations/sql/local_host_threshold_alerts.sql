@@ -6,6 +6,9 @@ WITH clock AS (
     UNION ALL
     SELECT tenant_id,project_id,connector_id,resource_id,metric,enabled,window_minutes,threshold,'linux_host_detail_threshold'
     FROM cmp_local_host_detail_threshold_rules WHERE (tenant_id,project_id)=($1,$2)
+    UNION ALL
+    SELECT tenant_id,project_id,connector_id,resource_id,metric,enabled,window_minutes,threshold,'linux_host_pressure_threshold'
+    FROM cmp_local_host_pressure_threshold_rules WHERE (tenant_id,project_id)=($1,$2)
 ), states AS MATERIALIZED (
     SELECT r.connector_id||'/'||r.resource_id||'/'||r.metric AS subject,r.metric,r.family,
         r.enabled AND c.revoked_at IS NULL AND
@@ -20,6 +23,14 @@ WITH clock AS (
         ORDER BY minute DESC LIMIT 1
     ) latest ON true
     CROSS JOIN LATERAL (
+        SELECT ARRAY['pressure', split_part(r.metric,'_',2), split_part(r.metric,'_',3),
+            CASE split_part(r.metric,'_',4)
+                WHEN '10s' THEN 'ten_second_bps'
+                WHEN '60s' THEN 'sixty_second_bps'
+                WHEN '300s' THEN 'three_hundred_second_bps'
+            END] AS pressure_path
+    ) paths
+    CROSS JOIN LATERAL (
         SELECT count(value) AS points,count(DISTINCT measured_at) FILTER (WHERE value IS NOT NULL) AS measurements,
                bool_and(value>=r.threshold) AS breached,
                bool_and(value<r.threshold) AS recovered
@@ -32,7 +43,8 @@ WITH clock AS (
                       FROM jsonb_each(h.details->'filesystems') AS mounts(name,volume))
                 WHEN 'swap_bp' THEN (h.details->'swap'->>'used_bytes')::numeric*10000 /
                      NULLIF((h.details->'swap'->>'total_bytes')::numeric,0)
-                ELSE observed.value
+                ELSE CASE WHEN r.family='linux_host_pressure_threshold' THEN (h.details #>> paths.pressure_path)::numeric
+                    ELSE observed.value END
                 END AS value
             FROM cmp_local_host_samples h
             LEFT JOIN LATERAL (
@@ -68,7 +80,7 @@ WITH clock AS (
 ), closing AS (
     SELECT a.alert_id,CASE WHEN s.monitored THEN 'aligned' ELSE 'monitoring_ended' END AS reason
     FROM cmp_project_alerts a LEFT JOIN states s ON (s.subject,s.family)=(a.subject_id,a.rule)
-    WHERE (a.tenant_id,a.project_id)=($1,$2) AND a.rule IN ('linux_host_threshold','linux_host_detail_threshold') AND a.resolved_at IS NULL
+    WHERE (a.tenant_id,a.project_id)=($1,$2) AND a.rule IN ('linux_host_threshold','linux_host_detail_threshold','linux_host_pressure_threshold') AND a.resolved_at IS NULL
         AND (s.subject IS NULL OR NOT s.monitored OR (s.sufficient AND s.recovered))
 )
 UPDATE cmp_project_alerts a SET resolved_at=GREATEST(statement_timestamp(),a.opened_at,a.acknowledged_at),

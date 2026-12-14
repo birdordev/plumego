@@ -1,6 +1,7 @@
 import { translate } from '@/shared/i18n/runtime'
+import { hostPressureMetrics } from '@/shared/display/host-pressure'
 
-export const hostThresholdMetrics = {
+const hostThresholdMetrics = {
   cpu_milli: { name: translate('host_threshold.cpu'), max: 100_000_000, initial: 1000 },
   memory_mib: { name: translate('host_threshold.memory'), max: 8_589_934_591, initial: 1024 },
   filesystem_bp: { name: translate('host_threshold.filesystem'), max: 10_000, initial: 9000 },
@@ -10,6 +11,22 @@ export const hostThresholdMetrics = {
   swap_bp: { name: translate('host_threshold.swap'), max: 10_000, initial: 9000 },
 }
 
+export const pressureThresholdMetrics = hostPressureMetrics.map(({ threshold, name, entityName }) => ({
+  metric: threshold, name: translate('host.named_metric', entityName, name), initial: 1000, max: 10_000,
+  unit: translate('host_threshold.pressure_value'),
+}))
+
+export function basicHostThresholdDefinition(metric: keyof typeof hostThresholdMetrics) {
+  return { ...hostThresholdMetrics[metric], unit: translate('host_threshold.value') }
+}
+
+export function hostThresholdDefinition(metric: string) {
+  if (Object.hasOwn(hostThresholdMetrics, metric)) {
+    return basicHostThresholdDefinition(metric as keyof typeof hostThresholdMetrics)
+  }
+  return pressureThresholdMetrics.find((entry) => entry.metric === metric)
+}
+
 export function isHostThresholdAlert(rule: string) {
-  return rule === 'linux_host_threshold' || rule === 'linux_host_detail_threshold'
+  return rule === 'linux_host_threshold' || rule === 'linux_host_detail_threshold' || rule === 'linux_host_pressure_threshold'
 }

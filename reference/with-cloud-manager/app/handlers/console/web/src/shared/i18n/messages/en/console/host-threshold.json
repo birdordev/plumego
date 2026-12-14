@@ -14,5 +14,7 @@
   "host_threshold.disk_io": "Highest disk read and write throughput (bytes/s)",
   "host_threshold.network_drops": "Highest interface receive and transmit drops (packets/s)",
   "host_threshold.inode": "Highest filesystem inode usage (basis points, 9000 is 90%)",
-  "host_threshold.swap": "Swap usage (basis points, 9000 is 90%)"
+  "host_threshold.swap": "Swap usage (basis points, 9000 is 90%)",
+  "host_threshold.pressure": "Linux host pressure thresholds",
+  "host_threshold.pressure_value": "Threshold (basis points, 1000 = 10%)"
 }

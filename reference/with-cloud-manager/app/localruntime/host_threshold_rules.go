@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"math"
+	"strings"
 	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
@@ -16,9 +17,11 @@ import (
 
 const HostThresholdAlertsMigration = "0433_local_host_threshold_alerts"
 const HostDetailThresholdAlertsMigration = "0452_local_host_detail_threshold_alerts"
+const HostPressureThresholdAlertsMigration = "0456_local_host_pressure_threshold_alerts"
 const hostThresholdRuleFields = `resource_id,metric,enabled,window_minutes,threshold,revision,updated_at`
 const hostThresholdTable = "cmp_local_host_threshold_rules"
 const hostDetailThresholdTable = "cmp_local_host_detail_threshold_rules"
+const hostPressureThresholdTable = "cmp_local_host_pressure_threshold_rules"
 
 type HostThresholdRule struct {
 	Resource      string    `json:"resource"`
@@ -50,9 +53,14 @@ func hostThresholdSpec(metric string) (table string, max int64) {
 		return hostDetailThresholdTable, 10_000
 	case "disk_io_bps", "network_drops_ps":
 		return hostDetailThresholdTable, maxHostValue
-	default:
-		return "", 0
 	}
+	if suffix, found := strings.CutPrefix(metric, "pressure_"); found {
+		entity, series, _ := strings.Cut(suffix, "_")
+		if _, valid := hostPressurePath(series, entity); valid {
+			return hostPressureThresholdTable, 10_000
+		}
+	}
+	return "", 0
 }
 
 func (input HostThresholdRuleInput) valid(max int64) bool {
@@ -67,12 +75,8 @@ func scanHostThresholdRule(row interface{ Scan(...any) error }) (HostThresholdRu
 	return item, err
 }
 
-func (s Store) hostThresholdRules(ctx context.Context, token string, scope identity.Scope, connector string, detailed bool) ([]HostThresholdRule, error) {
+func (s Store) hostThresholdRules(ctx context.Context, token string, scope identity.Scope, connector, table string) ([]HostThresholdRule, error) {
 	items := []HostThresholdRule{}
-	table := hostThresholdTable
-	if detailed {
-		table = hostDetailThresholdTable
-	}
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (retErr error) {
 		if _, err := readConnector(ctx, tx, scope, connector); err != nil {
 			return err
@@ -160,6 +164,10 @@ func MigrateHostThresholdAlerts(ctx context.Context, db *sql.DB) error {
 
 func MigrateHostDetailThresholdAlerts(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, HostDetailThresholdAlertsMigration)
+}
+
+func MigrateHostPressureThresholdAlerts(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, HostPressureThresholdAlertsMigration)
 }
 
 func EvaluateHostThresholdAlerts(ctx context.Context, tx *sql.Tx, tenant, project string) error {
