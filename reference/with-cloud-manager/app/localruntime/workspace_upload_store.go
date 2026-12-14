@@ -70,6 +70,9 @@ func (s Store) StartWorkspaceUpload(ctx context.Context, token string, scope ide
 		if err != nil {
 			return err
 		}
+		if _, err := checkWorkspaceWriter(ctx, tx, actor, connector, m.Workspace); err != nil {
+			return err
+		}
 		old, err := readWorkspaceUpload(ctx, tx, scope, connector, m.ID)
 		if err == nil {
 			if !old.owned(actor, revision) || old.manifest != m {
@@ -110,11 +113,11 @@ func (s Store) StartWorkspaceUpload(ctx context.Context, token string, scope ide
 }
 
 func lockWorkspaceUploadActor(ctx context.Context, tx *sql.Tx, token string, scope identity.Scope) (identity.Scope, int64, error) {
-	actor, err := identity.LockProjectAdmin(ctx, tx, token, scope)
+	actor, err := identity.LockProjectPermission(ctx, tx, token, scope, identity.Execute)
 	if err != nil {
 		return actor, 0, err
 	}
-	member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Manage)
+	member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Execute)
 	return actor, member.Revision, err
 }
 
@@ -124,16 +127,22 @@ func (s Store) GetWorkspaceUpload(ctx context.Context, token string, scope ident
 		return result, ErrInvalid
 	}
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, actor identity.Scope) error {
-		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Manage)
+		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Execute)
 		if err != nil {
 			return err
 		}
 		record, err := readWorkspaceUpload(ctx, tx, scope, connector, id)
-		if err == nil && !record.owned(actor, member.Revision) {
+		if err != nil {
+			return err
+		}
+		if !record.owned(actor, member.Revision) {
 			return ErrMissing
 		}
+		if _, err := checkWorkspaceWriter(ctx, tx, actor, connector, record.manifest.Workspace); err != nil {
+			return err
+		}
 		result = record.WorkspaceUploadState
-		return err
+		return nil
 	})
 	return result, err
 }
@@ -160,6 +169,9 @@ func (s Store) PutWorkspaceUpload(ctx context.Context, token string, scope ident
 		}
 		if !record.owned(actor, revision) {
 			return ErrMissing
+		}
+		if _, err := checkWorkspaceWriter(ctx, tx, actor, connector, record.manifest.Workspace); err != nil {
+			return err
 		}
 		size := record.manifest.partSize(part.Offset)
 		if size <= 0 || int64(len(part.Sealed.Data)) != size+16 {

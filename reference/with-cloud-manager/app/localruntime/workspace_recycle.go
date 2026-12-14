@@ -71,7 +71,7 @@ func (s Store) SubmitWorkspaceRecycle(ctx context.Context, token string, scope i
 	}
 	result := OperationPage{Items: make([]Operation, 0, len(plans))}
 	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		actor, err := identity.LockProjectAdmin(ctx, tx, token, scope)
+		actor, err := lockWorkspaceWriter(ctx, tx, token, scope, connector, batch.Workspace)
 		if err != nil {
 			return err
 		}

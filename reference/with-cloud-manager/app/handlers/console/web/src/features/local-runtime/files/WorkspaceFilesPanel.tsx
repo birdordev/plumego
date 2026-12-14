@@ -5,6 +5,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { listWorkspaces } from './api'
 import { WorkspaceDirectory } from './WorkspaceDirectory'
 import { WorkspaceUploadQuota } from './WorkspaceUploadQuota'
+import { allowsWorkspaceWrite } from './workspace-write-actions'
 import { WorkspaceOperationHistory } from './history/WorkspaceOperationHistory'
 
 export function WorkspaceFilesPanel({ connector, canManage }: { connector: string; canManage: boolean }) {
@@ -15,6 +16,9 @@ export function WorkspaceFilesPanel({ connector, canManage }: { connector: strin
   const [history, showHistory] = useState(false)
   const workspaces = state?.data?.items ?? []
   const site = workspaces.find((candidate) => candidate.name === selected) ?? workspaces[0]
+  const canSeeHistory = canManage || !!site && ([
+    'edit', 'upload', 'copy', 'move', 'archive', 'extract', 'trash', 'restore',
+  ] as const).some((action) => allowsWorkspaceWrite(site, action))
   return <section>
     <h3>{translate('workspace_files.title')}</h3>
     {canManage ? <button type="button" aria-expanded={quota} onClick={() => showQuota((open) => !open)}>
@@ -30,10 +34,10 @@ export function WorkspaceFilesPanel({ connector, canManage }: { connector: strin
           {workspaces.map(({ name }) => <option key={name} value={name}>{name}</option>)}
         </select>
       </label>
-      {canManage ? <button type="button" aria-expanded={history} onClick={() => showHistory((open) => !open)}>
+      {canSeeHistory ? <button type="button" aria-expanded={history} onClick={() => showHistory((open) => !open)}>
         {translate('workspace_history.title')}
       </button> : null}
-      {canManage && history && <WorkspaceOperationHistory key={target + '/' + site.name} connector={connector} workspace={site.name} />}
+      {canSeeHistory && history && <WorkspaceOperationHistory key={target + '/' + site.name} connector={connector} workspace={site.name} />}
       <WorkspaceDirectory key={JSON.stringify([target, site.name, site.generation, site.read_paths])} target={target} site={site} />
     </> : null}
   </section>

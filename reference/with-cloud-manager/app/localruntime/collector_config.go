@@ -105,7 +105,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		(len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations()) && !cleanAbsolute(cfg.OperationJournal) ||
 		((cfg.hasWorkspaceWrites() || len(cfg.FirewallChanges) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.ProjectRuntimes) != 0 ||
 			len(cfg.ContainerLifecycles) != 0 || len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations() || len(cfg.PVCRecoveries) != 0 || len(cfg.PostgresPITR) != 0 || len(cfg.MySQLPITR) != 0 || len(cfg.KeeperApprovals) != 0 || (len(cfg.ClickHouseRestores) != 0 || len(cfg.CacheAOFRestores) != 0)) && cfg.OperationWorkers == 0) ||
-		!validTrafficSources(cfg.WebsiteTraffic) || !validWebsiteCertificateSources(cfg.WebsiteCertificates) || !validWorkspaceMounts(cfg.Workspaces) {
+		!validTrafficSources(cfg.WebsiteTraffic) || !validWebsiteCertificateSources(cfg.WebsiteCertificates) || !cfg.resolveWorkspaceReaders() || !validWorkspaceMounts(cfg.Workspaces) {
 		return collectorConfig{}, errConfig
 	}
 	if len(cfg.KubernetesProfiles) > 4 || len(cfg.KubernetesReleases) > 32 || len(cfg.KubernetesInstalls) > 32 ||
@@ -141,7 +141,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 			return collectorConfig{}, errConfig
 		}
 	}
-	if !cfg.validContainerSources() || !cfg.RegistryProfiles.valid() || !cfg.validComposeCatalog() || !cfg.resolveWorkspaceReaders() {
+	if !cfg.validContainerSources() || !cfg.RegistryProfiles.valid() || !cfg.validComposeCatalog() {
 		return collectorConfig{}, errConfig
 	}
 	return cfg, nil

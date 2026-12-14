@@ -197,6 +197,23 @@ func seedWorkspaceEditActors(t *testing.T, db *sql.DB) map[string]string {
 	return tokens
 }
 
+func awaitScopedWorkspaceAdvertisement(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for deadline := time.Now().Add(6 * time.Second); time.Now().Before(deadline); {
+		var ready bool
+		err := db.QueryRowContext(t.Context(), `SELECT EXISTS(SELECT FROM cmp_local_workspace_catalogs
+			WHERE (tenant_id,project_id,connector_id)=('tenant','project','site') AND managed_scopes ? 'website')`).Scan(&ready)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ready {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("connector did not advertise the workspace member policy")
+}
+
 type workspaceEditFixture struct {
 	file   string
 	config string

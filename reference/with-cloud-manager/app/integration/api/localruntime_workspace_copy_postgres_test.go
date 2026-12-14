@@ -24,15 +24,20 @@ import (
 
 func TestAcceptanceWorkspaceCopy(t *testing.T) {
 	t.Parallel()
-	testAcceptanceWorkspaceTransfer(t, "copy")
+	testAcceptanceWorkspaceTransfer(t, "copy", false)
 }
 
 func TestAcceptanceWorkspaceMove(t *testing.T) {
 	t.Parallel()
-	testAcceptanceWorkspaceTransfer(t, "move")
+	testAcceptanceWorkspaceTransfer(t, "move", false)
 }
 
-func testAcceptanceWorkspaceTransfer(t *testing.T, action string) {
+func TestAcceptanceWorkspaceDelegatedCopy(t *testing.T) {
+	t.Parallel()
+	testAcceptanceWorkspaceTransfer(t, "copy", true)
+}
+
+func testAcceptanceWorkspaceTransfer(t *testing.T, action string, delegated bool) {
 	t.Helper()
 	moving := action == "move"
 	db := dbtest.Open(t)
@@ -40,6 +45,14 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string) {
 		t.Fatal(err)
 	}
 	tokens := seedWorkspaceEditActors(t, db)
+	writer := "admin"
+	if delegated {
+		writer = "viewer"
+		if _, err := db.ExecContext(t.Context(), `UPDATE cmp_memberships SET role='operator'
+			WHERE (tenant_id,project_id,principal_id)=('tenant','project','viewer')`); err != nil {
+			t.Fatal(err)
+		}
+	}
 	app, err := routers.NewAPI(db, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +80,13 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string) {
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
 	fixture := prepareWorkspaceEditFixture(t, tokens["agent"])
 	enableWorkspaceFixture(t, fixture.config, "allow_"+action)
+	if delegated {
+		updateWorkspaceFixture(t, fixture.config, func(mount map[string]any) {
+			mount["read_members"] = map[string][]string{"principals": {writer}}
+			mount["write_members"] = map[string][]string{"principals": {writer}}
+			mount["review_members"] = map[string][]string{"principals": {"reviewer"}}
+		})
+	}
 	dir := filepath.Dir(fixture.file)
 	conflict := filepath.Join(dir, "existing.html")
 	if err := os.WriteFile(conflict, []byte("original destination"), 0600); err != nil {
@@ -80,11 +100,14 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string) {
 		}
 	}
 	watchWorkspaceEditFixture(t, server, fixture.config)
+	if delegated {
+		awaitScopedWorkspaceAdvertisement(t, db)
+	}
 	var catalog struct {
 		Items []localruntime.WorkspaceSource
 	}
 	for until := time.Now().Add(6 * time.Second); time.Now().Before(until); {
-		send("GET", editWorkspace, "admin", "", 200, &catalog)
+		send("GET", editWorkspace, writer, "", 200, &catalog)
 		if len(catalog.Items) == 1 && (moving && catalog.Items[0].Move || !moving && catalog.Items[0].Copy) {
 			break
 		}
@@ -102,7 +125,7 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string) {
 	}
 	read := localruntime.WorkspaceReadInput{ID: "93af282a-bfa4-4043-91ea-6844e876a6c2", Workspace: site.Name,
 		Generation: site.Generation, Action: "digest", Path: "html/index.html", PublicKey: key.PublicKey().Bytes()}
-	digest := awaitWorkspaceRead(t, editWorkspace, read, send)
+	digest := awaitWorkspaceReadAs(t, editWorkspace, read, writer, send)
 	if digest.Status != "ready" || digest.Sealed == nil {
 		t.Fatal("copy-only workspace could not verify the source")
 	}
@@ -120,12 +143,16 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string) {
 	post := editWorkspace + "/" + action
 	operationPath := editConnector + "/operations/"
 	var result localruntime.OperationPage
-	send("POST", post, "viewer", workspaceJSON(t, batch), 403, nil)
-	send("POST", post, "admin", workspaceJSON(t, batch), 201, &result)
+	denied := "viewer"
+	if delegated {
+		denied = "admin"
+	}
+	send("POST", post, denied, workspaceJSON(t, batch), 403, nil)
+	send("POST", post, writer, workspaceJSON(t, batch), 201, &result)
 	if len(result.Items) != 2 || result.Items[0].Plan.Source != batch.Items[0].Source {
 		t.Fatal("copy batch did not bind the source and destination")
 	}
-	send("POST", post, "admin", workspaceJSON(t, batch), 201, nil)
+	send("POST", post, writer, workspaceJSON(t, batch), 201, nil)
 	destination := filepath.Join(dir, "copy.html")
 	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("copy appeared before approval: %v", err)
@@ -133,7 +160,7 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string) {
 	for _, op := range result.Items {
 		path := operationPath + op.ID + "/review"
 		body := workspaceJSON(t, localruntime.OperationReview{Action: "approve", SHA256: op.Plan.SHA256})
-		send("PUT", path, "admin", body, 403, nil)
+		send("PUT", path, writer, body, 403, nil)
 		send("PUT", path, "reviewer", body, 200, nil)
 	}
 	completed := "copied"
@@ -152,6 +179,9 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string) {
 		if read.Receipt == nil || read.Receipt.State != want {
 			t.Fatalf("missing %s receipt: %+v", want, read)
 		}
+	}
+	if delegated {
+		send("GET", editWorkspace+"/operations?workspace=website", writer, "", 200, nil)
 	}
 	if moving {
 		if _, err := os.Lstat(fixture.file); !errors.Is(err, os.ErrNotExist) {

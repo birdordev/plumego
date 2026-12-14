@@ -103,11 +103,17 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	requester := scope
 	requester.Principal = op.Requester
 	permission := identity.Execute
-	if op.Plan.requiresOperationManager() {
-		permission = identity.Manage
-	}
-	if _, err := identityStore.AuthorizeProject(ctx, requester, permission); err != nil {
-		return Operation{}, err
+	if op.Plan.workspaceWrite() {
+		if err := checkWorkspaceApproval(ctx, tx, scope, id, op, op.Approver); err != nil {
+			return Operation{}, err
+		}
+	} else {
+		if op.Plan.requiresOperationManager() {
+			permission = identity.Manage
+		}
+		if _, err := identityStore.AuthorizeProject(ctx, requester, permission); err != nil {
+			return Operation{}, err
+		}
 	}
 	if err := checkRegistryPullPolicy(ctx, tx, scope, id, op.Plan); err != nil {
 		return Operation{}, err

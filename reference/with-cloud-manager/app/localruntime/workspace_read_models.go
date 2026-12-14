@@ -57,6 +57,8 @@ type WorkspaceReadReceipt struct {
 }
 
 type WorkspaceSource struct {
+	Writers        workspaceReaderIDs     `json:"writer_principals,omitzero"`
+	Reviewers      workspaceReaderIDs     `json:"reviewer_principals,omitzero"`
 	Readers        workspaceReaderIDs     `json:"reader_principals,omitzero"`
 	ReadPaths      workspaceReadPaths     `json:"read_paths,omitzero"`
 	WriteActions   *workspaceWriteActions `json:"write_actions,omitempty"`
@@ -76,19 +78,23 @@ type workspaceSources struct {
 }
 
 type workspaceMount struct {
-	ReadMembers  workspaceReaderSelection `json:"read_members,omitzero"`
-	Readers      workspaceReaderIDs       `json:"-"`
-	ReadPaths    workspaceReadPaths       `json:"read_paths,omitzero"`
-	WriteActions workspaceWriteActions    `json:"write_actions,omitempty"`
-	WritePaths   workspaceWritePaths      `json:"write_paths,omitempty"`
-	AllowArchive bool                     `json:"allow_archive,omitempty"`
-	AllowCopy    bool                     `json:"allow_copy,omitempty"`
-	AllowMove    bool                     `json:"allow_move,omitempty"`
-	AllowUpload  bool                     `json:"allow_upload,omitempty"`
-	AllowRecycle bool                     `json:"allow_recycle,omitempty"`
-	EditKeyFile  string                   `json:"edit_key_file,omitempty"`
-	Name         string                   `json:"name"`
-	Profile      string                   `json:"profile"`
+	WriteMembers  workspaceReaderSelection `json:"write_members,omitzero"`
+	ReviewMembers workspaceReaderSelection `json:"review_members,omitzero"`
+	Writers       workspaceReaderIDs       `json:"-"`
+	Reviewers     workspaceReaderIDs       `json:"-"`
+	ReadMembers   workspaceReaderSelection `json:"read_members,omitzero"`
+	Readers       workspaceReaderIDs       `json:"-"`
+	ReadPaths     workspaceReadPaths       `json:"read_paths,omitzero"`
+	WriteActions  workspaceWriteActions    `json:"write_actions,omitempty"`
+	WritePaths    workspaceWritePaths      `json:"write_paths,omitempty"`
+	AllowArchive  bool                     `json:"allow_archive,omitempty"`
+	AllowCopy     bool                     `json:"allow_copy,omitempty"`
+	AllowMove     bool                     `json:"allow_move,omitempty"`
+	AllowUpload   bool                     `json:"allow_upload,omitempty"`
+	AllowRecycle  bool                     `json:"allow_recycle,omitempty"`
+	EditKeyFile   string                   `json:"edit_key_file,omitempty"`
+	Name          string                   `json:"name"`
+	Profile       string                   `json:"profile"`
 }
 
 type workspaceReadResult struct {

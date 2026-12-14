@@ -43,7 +43,7 @@ func readWorkspaceOperationHistory(ctx context.Context, store Store, r *http.Req
 }
 
 func workspaceOperationHistoryHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
-	op := operation("listLocalWorkspaceOperations", "200", "Search site workspace operations as a project administrator", false)
+	op := operation("listLocalWorkspaceOperations", "200", "Search site workspace operations as an administrator or authorized workspace writer", false)
 	op.Params = append(op.Params,
 		openapi.Param{Name: "workspace", In: "query", Required: true, Schema: openapi.String, Description: "Registered workspace name"},
 		openapi.Param{Name: "action", In: "query", Schema: openapi.String, Description: "Filter by workspace action"},
@@ -51,7 +51,7 @@ func workspaceOperationHistoryHints(hints map[string]openapi.Op, operation func(
 		openapi.Param{Name: "q", In: "query", Schema: openapi.String, Description: "Literal substring of operation ID or file path"},
 		openapi.Param{Name: "after", In: "query", Schema: openapi.String, Description: "Continuation for the same workspace and filters"})
 	op.Responses["400"] = openapi.Response{Description: "Invalid filter or continuation"}
-	op.Responses["403"] = openapi.Response{Description: "Project administrator permission required"}
+	op.Responses["403"] = openapi.Response{Description: "Project administrator or workspace write permission required"}
 	op.Responses["404"] = openapi.Response{Description: "Unknown connector"}
 	hints["GET "+workspaceOperationHistoryRoute] = op
 }

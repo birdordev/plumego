@@ -121,12 +121,35 @@ func TestWorkspaceWritePathAuthorization(t *testing.T) {
 	send("PUT", operations+op.ID+"/review", "reviewer", decision, 409, nil)
 	policy["copy"] = fixtureWorkspacePathGrant{Sources: []string{"incoming"}, Targets: []string{"publish"}}
 	publish([]string{"copy", "archive"}, policy, 200)
+	publishMembers := func(writers, reviewers []string, readers ...string) {
+		t.Helper()
+		source := map[string]any{"name": "website", "generation": generation, "write_actions": []string{"copy", "archive"},
+			"write_paths": policy, "writer_principals": writers, "reviewer_principals": reviewers}
+		if readers != nil {
+			source["reader_principals"] = readers
+		}
+		send("POST", editWorkspace+"/claim", "agent", map[string]any{"items": []map[string]any{source}}, 200, nil)
+	}
+	publishMembers([]string{"admin"}, []string{})
+	send("PUT", operations+op.ID+"/review", "reviewer", decision, 403, nil)
+	publishMembers([]string{}, []string{"reviewer"})
+	send("POST", editWorkspace+"/copy", "admin", batch, 403, nil)
+	send("PUT", operations+op.ID+"/review", "reviewer", decision, 403, nil)
+	publishMembers([]string{"admin"}, []string{"reviewer"}, "viewer")
+	send("POST", editWorkspace+"/copy", "admin", batch, 403, nil)
+	send("PUT", operations+op.ID+"/review", "reviewer", decision, 403, nil)
+	publishMembers([]string{"admin"}, []string{"reviewer"})
 	send("PUT", operations+op.ID+"/review", "reviewer", decision, 200, nil)
 	var work localruntime.OperationWork
 	send("POST", editConnector+"/operation-claim?mode=target", "agent", nil, 200, &work)
 	if work.Operation == nil || work.Operation.ID != op.ID || work.Lease == "" {
 		t.Fatalf("expected approved copy lease: %+v", work.Operation)
 	}
+	lease := map[string]string{"sha256": op.Plan.SHA256, "lease": work.Lease}
+	publishMembers([]string{"admin"}, []string{})
+	send("POST", operations+op.ID+"/authorize", "agent", lease, 403, nil)
+	publishMembers([]string{}, []string{"reviewer"})
+	send("POST", operations+op.ID+"/authorize", "agent", lease, 403, nil)
 	policy["copy"] = fixtureWorkspacePathGrant{Sources: []string{"incoming/second.txt"}, Targets: []string{"publish"}}
 	publish([]string{"copy", "archive"}, policy, 200)
 	send("POST", operations+op.ID+"/authorize", "agent", map[string]string{"sha256": op.Plan.SHA256, "lease": work.Lease}, 409, nil)

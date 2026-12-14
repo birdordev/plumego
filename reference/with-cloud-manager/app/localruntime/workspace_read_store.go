@@ -34,7 +34,7 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 		}
 		var raw, rawKeys, rawRecycle, rawUpload, rawCopy, rawMove, rawArchive, rawActions, rawPaths, rawScopes []byte
 		err = tx.QueryRowContext(ctx, `SELECT w.sources,w.write_keys || w.policy_write_keys,w.recycle_sources,w.upload_sources,w.copy_sources,
-			w.move_sources,w.archive_sources,w.write_actions,w.write_paths,w.reader_scopes || w.read_scopes FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
+			w.move_sources,w.archive_sources,w.write_actions,w.write_paths,`+workspaceCatalogScopes+` FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
 			USING (tenant_id,project_id,connector_id) WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3)
 			AND w.observed_at>statement_timestamp()-interval '90 seconds' AND c.revoked_at IS NULL`,
 			scope.Tenant, scope.Project, connector).Scan(&raw, &rawKeys, &rawRecycle, &rawUpload, &rawCopy, &rawMove, &rawArchive, &rawActions, &rawPaths, &rawScopes)
@@ -88,18 +88,23 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 			return err
 		}
 		for name, entry := range readScopes {
-			if !validSHA(entry.Generation) || entry.Paths == nil && entry.Readers == nil {
+			if !entry.valid() {
 				return ErrInvalid
 			}
 			sources[name] = entry.Generation
 		}
 		for name, generation := range sources {
 			entry := readScopes[name]
-			if !entry.Readers.allows(actor.Principal, admin) {
+			canRead := entry.Readers.allows(actor.Principal, admin)
+			canWrite := (admin || member.Role == "operator") && entry.Writers.allows(actor.Principal, admin)
+			if !canRead && !canWrite {
 				continue
 			}
 			item := WorkspaceSource{Name: name, Generation: generation, ReadPaths: entry.Paths}
-			if !admin {
+			if !canRead {
+				item.ReadPaths = workspaceReadPaths{}
+			}
+			if !canWrite {
 				result.Items = append(result.Items, item)
 				continue
 			}
@@ -117,7 +122,10 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 				slices.Sort(granted)
 				item.WriteActions, item.WritePaths = &granted, paths
 			}
-			result.Items = append(result.Items, item)
+			if canRead || len(item.WritePublicKey) != 0 || item.WriteActions != nil ||
+				item.Recycle || item.Upload || item.Copy || item.Move || item.Archive {
+				result.Items = append(result.Items, item)
+			}
 		}
 		if !admin && len(result.Items) == 0 {
 			return identity.ErrForbidden

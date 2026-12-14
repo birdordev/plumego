@@ -28,6 +28,9 @@ func (s Store) SubmitWorkspaceUpload(ctx context.Context, token string, scope id
 		if !record.owned(actor, revision) {
 			return ErrMissing
 		}
+		if _, err := checkWorkspaceWriter(ctx, tx, actor, connector, record.manifest.Workspace); err != nil {
+			return err
+		}
 		operation, err := record.manifest.operation()
 		if err != nil {
 			return err
@@ -87,7 +90,7 @@ func checkWorkspaceUploadReady(ctx context.Context, tx *sql.Tx, scope identity.S
 	}
 	requester := scope
 	requester.Principal = op.Requester
-	member, err := identity.NewStore(tx).AuthorizeProject(ctx, requester, identity.Manage)
+	member, err := identity.NewStore(tx).AuthorizeProject(ctx, requester, identity.Execute)
 	if err != nil {
 		return err
 	}

@@ -35,13 +35,19 @@ import (
 func TestAcceptanceWorkspaceUpload(t *testing.T) {
 	t.Parallel()
 	body := workspaceRangeFixture()
-	assertWorkspaceUpload(t, bytes.NewReader(body), int64(len(body)), false)
+	assertWorkspaceUpload(t, bytes.NewReader(body), int64(len(body)), false, false)
 }
 
 func TestAcceptanceWorkspaceUploadActionPolicy(t *testing.T) {
 	t.Parallel()
 	body := workspaceRangeFixture()
-	assertWorkspaceUpload(t, bytes.NewReader(body), int64(len(body)), true)
+	assertWorkspaceUpload(t, bytes.NewReader(body), int64(len(body)), true, false)
+}
+
+func TestAcceptanceWorkspaceDelegatedUpload(t *testing.T) {
+	t.Parallel()
+	body := workspaceRangeFixture()
+	assertWorkspaceUpload(t, bytes.NewReader(body), int64(len(body)), true, true)
 }
 
 func TestAcceptanceLargeWorkspaceUpload(t *testing.T) {
@@ -58,16 +64,24 @@ func TestAcceptanceLargeWorkspaceUpload(t *testing.T) {
 	if _, err := source.WriteAt([]byte{7, 255, 13}, delivery.WorkspaceUploadLimit-3); err != nil {
 		t.Fatal(err)
 	}
-	assertWorkspaceUpload(t, source, delivery.WorkspaceUploadLimit, false)
+	assertWorkspaceUpload(t, source, delivery.WorkspaceUploadLimit, false, false)
 }
 
-func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explicit bool) {
+func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explicit, delegated bool) {
 	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	tokens := seedWorkspaceEditActors(t, db)
+	writer, deniedWriter := "admin", "viewer"
+	if delegated {
+		writer, deniedWriter = "viewer", "admin"
+		if _, err := db.ExecContext(t.Context(), `UPDATE cmp_memberships SET role='operator'
+			WHERE (tenant_id,project_id,principal_id)=('tenant','project','viewer')`); err != nil {
+			t.Fatal(err)
+		}
+	}
 	app, err := routers.NewAPI(db, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -100,8 +114,24 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	} else {
 		enableWorkspaceFixture(t, fixture.config, "allow_upload")
 	}
+	if delegated {
+		updateWorkspaceFixture(t, fixture.config, func(mount map[string]any) {
+			mount["read_members"] = map[string][]string{}
+			mount["write_members"] = map[string][]string{"principals": {writer}}
+			mount["review_members"] = map[string][]string{"principals": {"reviewer"}}
+		})
+	}
 	watchWorkspaceEditFixture(t, server, fixture.config)
-	s := awaitWorkspaceWritePolicy(t, send, explicit, "upload", func(site localruntime.WorkspaceSource) bool { return site.Upload })
+	if delegated {
+		awaitScopedWorkspaceAdvertisement(t, db)
+	}
+	readCatalog := func(method, path, _ string, body string, status int, out any) {
+		send(method, path, writer, body, status, out)
+	}
+	s := awaitWorkspaceWritePolicy(t, readCatalog, explicit, "upload", func(site localruntime.WorkspaceSource) bool { return site.Upload })
+	if delegated && (s.ReadPaths == nil || len(s.ReadPaths) != 0) {
+		t.Fatal("upload-only operator received browse permissions")
+	}
 	if explicit {
 		var legacyEditKey bool
 		if err := db.QueryRowContext(t.Context(), `SELECT write_keys ? $1
@@ -113,7 +143,11 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 			t.Fatal("upload-only key was persisted in the legacy edit catalog")
 		}
 		edit := newWorkspaceEdit(t, s, "93af282a-bfa4-4043-91ea-6844e876a6b3", editBefore, "upload is not edit")
-		send("POST", editWorkspace+"/edits", "admin", workspaceJSON(t, edit), 409, nil)
+		expected := 409
+		if delegated {
+			expected = 403
+		}
+		send("POST", editWorkspace+"/edits", writer, workspaceJSON(t, edit), expected, nil)
 	}
 	sum := sha256.New()
 	if _, err := io.Copy(sum, io.NewSectionReader(source, 0, size)); err != nil {
@@ -125,7 +159,7 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	if explicit {
 		denied := m
 		denied.Path = "html/upload.bin.extra"
-		send("POST", editWorkspace+"/uploads", "admin", workspaceJSON(t, denied), 409, nil)
+		send("POST", editWorkspace+"/uploads", writer, workspaceJSON(t, denied), 409, nil)
 	}
 	partAt := func(offset int64) localruntime.WorkspaceUploadPart {
 		t.Helper()
@@ -138,48 +172,48 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	root := editWorkspace + "/uploads"
 	target := root + "/" + m.ID
 	path := filepath.Join(filepath.Dir(fixture.file), "upload.bin")
-	send("POST", root, "viewer", workspaceJSON(t, m), 403, nil)
+	send("POST", root, deniedWriter, workspaceJSON(t, m), 403, nil)
 	oversize := m
 	oversize.Size = delivery.WorkspaceUploadLimit + 1
 	send("POST", root, "admin", workspaceJSON(t, oversize), 400, nil)
 	if size == delivery.WorkspaceUploadLimit {
 		assertWorkspaceUploadReservation(t, db, app, tokens["admin"], s, m, send)
 	}
-	quotaManaged := size != delivery.WorkspaceUploadLimit
+	quotaManaged := !delegated && size != delivery.WorkspaceUploadLimit
 	if quotaManaged {
 		assertWorkspaceUploadQuotaManagement(t, send, size)
 	}
 	var checkpoint localruntime.WorkspaceUploadState
-	send("POST", root, "admin", workspaceJSON(t, m), 201, &checkpoint)
+	send("POST", root, writer, workspaceJSON(t, m), 201, &checkpoint)
 	if quotaManaged {
 		pauseWorkspaceUploadQuota(t, send, m)
 	}
-	send("POST", target+"/submit", "admin", "", 409, nil)
+	send("POST", target+"/submit", writer, "", 409, nil)
 	one := partAt(0)
 	two := partAt(delivery.WorkspaceRangeBytes)
-	send("PUT", target, "admin", workspaceJSON(t, two), 409, nil)
-	send("PUT", target, "admin", workspaceJSON(t, one), 200, &checkpoint)
-	send("PUT", target, "admin", workspaceJSON(t, one), 200, nil)
-	send("POST", root, "admin", workspaceJSON(t, m), 201, &checkpoint)
+	send("PUT", target, writer, workspaceJSON(t, two), 409, nil)
+	send("PUT", target, writer, workspaceJSON(t, one), 200, &checkpoint)
+	send("PUT", target, writer, workspaceJSON(t, one), 200, nil)
+	send("POST", root, writer, workspaceJSON(t, m), 201, &checkpoint)
 	if checkpoint.NextOffset != delivery.WorkspaceRangeBytes {
 		t.Fatalf("lost part response did not reconcile: %+v", checkpoint)
 	}
-	send("PUT", target, "admin", workspaceJSON(t, two), 200, &checkpoint)
+	send("PUT", target, writer, workspaceJSON(t, two), 200, &checkpoint)
 	for offset := int64(2 * delivery.WorkspaceRangeBytes); offset < size; offset += delivery.WorkspaceRangeBytes {
-		send("PUT", target, "admin", workspaceJSON(t, partAt(offset)), 200, &checkpoint)
+		send("PUT", target, writer, workspaceJSON(t, partAt(offset)), 200, &checkpoint)
 	}
 	if checkpoint.NextOffset != m.Size {
 		t.Fatal("upload checkpoint is incomplete")
 	}
 	var op localruntime.Operation
-	send("POST", target+"/submit", "admin", "", 201, &op)
-	send("POST", target+"/submit", "admin", "", 201, nil)
+	send("POST", target+"/submit", writer, "", 201, &op)
+	send("POST", target+"/submit", writer, "", 201, nil)
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("unapproved upload reached the site")
 	}
 	opPath := editConnector + "/operations/" + op.ID
 	review := workspaceJSON(t, localruntime.OperationReview{Action: "approve", SHA256: op.Plan.SHA256})
-	send("PUT", opPath+"/review", "admin", review, 403, nil)
+	send("PUT", opPath+"/review", writer, review, 403, nil)
 	send("PUT", opPath+"/review", "reviewer", review, 200, nil)
 	receiptWait := 30 * time.Second
 	if size > delivery.WorkspaceDownloadLimit {

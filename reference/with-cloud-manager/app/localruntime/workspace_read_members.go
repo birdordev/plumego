@@ -62,14 +62,22 @@ func (cfg *collectorConfig) resolveWorkspaceReaders() bool {
 	}
 	for index := range cfg.Workspaces {
 		mount := &cfg.Workspaces[index]
-		if !mount.ReadMembers.configured {
-			continue
+		for _, grant := range []struct {
+			selection workspaceReaderSelection
+			target    *workspaceReaderIDs
+		}{
+			{mount.ReadMembers, &mount.Readers},
+			{mount.WriteMembers, &mount.Writers},
+			{mount.ReviewMembers, &mount.Reviewers},
+		} {
+			if grant.selection.configured {
+				resolved, ok := grant.selection.resolve(cfg.WorkspaceGroups)
+				if !ok {
+					return false
+				}
+				*grant.target = resolved
+			}
 		}
-		readers, ok := mount.ReadMembers.resolve(cfg.WorkspaceGroups)
-		if !ok {
-			return false
-		}
-		mount.Readers = readers
 	}
 	return true
 }

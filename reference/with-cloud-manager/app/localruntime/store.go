@@ -78,6 +78,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, WorkspaceReadMembersMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, WorkspaceWriteMembersMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, WorkspaceTransferLimitMigration); err != nil {
 		return err
 	}

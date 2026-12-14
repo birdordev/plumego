@@ -57,7 +57,7 @@ func (s Store) submitWorkspaceArchive(ctx context.Context, token string, scope i
 	}
 	var result Operation
 	err = dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		actor, err := identity.LockProjectAdmin(ctx, tx, token, scope)
+		actor, err := lockWorkspaceWriter(ctx, tx, token, scope, connector, p.Target)
 		if err != nil {
 			return err
 		}

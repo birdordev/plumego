@@ -74,6 +74,8 @@ func (paths workspaceReadPaths) allowsOperation(p OperationPlan) bool {
 }
 
 type workspaceReadScopeEntry struct {
+	Writers    workspaceReaderIDs `json:"writers,omitzero"`
+	Reviewers  workspaceReaderIDs `json:"reviewers,omitzero"`
 	Generation string             `json:"generation"`
 	Paths      workspaceReadPaths `json:"paths,omitzero"`
 	Readers    workspaceReaderIDs `json:"readers,omitzero"`
@@ -87,23 +89,27 @@ func decodeWorkspaceReadScope(raw []byte) (workspaceReadScopeEntry, error) {
 	if err := json.Unmarshal(raw, &entry); err != nil {
 		return workspaceReadScopeEntry{}, err
 	}
-	if !validSHA(entry.Generation) || entry.Paths == nil && entry.Readers == nil {
+	if !entry.valid() {
 		return workspaceReadScopeEntry{}, ErrInvalid
 	}
 	return entry, nil
 }
 
+func (entry workspaceReadScopeEntry) valid() bool {
+	return validSHA(entry.Generation) && (entry.Paths != nil || entry.Readers != nil || entry.Writers != nil || entry.Reviewers != nil)
+}
+
 const currentWorkspaceReadScope = `EXISTS (SELECT FROM cmp_local_workspace_catalogs w
 	WHERE (w.tenant_id,w.project_id,w.connector_id)=(r.tenant_id,r.project_id,r.connector_id)
-	AND COALESCE((w.reader_scopes || w.read_scopes)->(r.input->>'workspace')->>'generation',w.sources->>(r.input->>'workspace'))=r.input->>'generation'
-	AND r.read_scope IS NOT DISTINCT FROM ((w.reader_scopes || w.read_scopes)->(r.input->>'workspace')))`
+	AND COALESCE(` + workspaceCatalogScopes + `->(r.input->>'workspace')->>'generation',w.sources->>(r.input->>'workspace'))=r.input->>'generation'
+	AND r.read_scope IS NOT DISTINCT FROM (` + workspaceCatalogScopes + `->(r.input->>'workspace')))`
 
 func lockWorkspaceReadScope(ctx context.Context, tx *sql.Tx, actor identity.Scope, member identity.Membership, connector string, input WorkspaceReadInput) ([]byte, error) {
 	var raw []byte
 	var generation string
 	admin := member.Role == "admin"
-	err := tx.QueryRowContext(ctx, `SELECT (w.reader_scopes || w.read_scopes)->$4::text,
-		COALESCE((w.reader_scopes || w.read_scopes)->$4::text->>'generation',w.sources->>$4::text,'')
+	err := tx.QueryRowContext(ctx, `SELECT `+workspaceCatalogScopes+`->$4::text,
+		COALESCE(`+workspaceCatalogScopes+`->$4::text->>'generation',w.sources->>$4::text,'')
 		FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 		WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3)
 		AND w.observed_at>statement_timestamp()-interval '90 seconds' AND c.revoked_at IS NULL

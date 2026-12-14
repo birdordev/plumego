@@ -63,6 +63,11 @@ func validWorkspaceMounts(mounts []workspaceMount) bool {
 		for _, prefix := range mount.ReadPaths {
 			policyBytes += len(prefix) + 6
 		}
+		for _, grants := range []workspaceReaderIDs{mount.Readers, mount.Writers, mount.Reviewers} {
+			for _, principal := range grants {
+				policyBytes += len(principal) + 4
+			}
+		}
 		if policyBytes > maxWorkspaceCatalogBytes/2 {
 			return false
 		}
@@ -146,7 +151,7 @@ func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, w
 			mountErr = errors.Join(mountErr, fmt.Errorf("workspace %s identity: %w", item.Name, errObservation), reader.Close())
 			continue
 		}
-		source := WorkspaceSource{Name: item.Name, Generation: generation, ReadPaths: item.ReadPaths, Readers: item.Readers, Recycle: item.AllowRecycle,
+		source := WorkspaceSource{Name: item.Name, Generation: generation, ReadPaths: item.ReadPaths, Readers: item.Readers, Writers: item.Writers, Reviewers: item.Reviewers, Recycle: item.AllowRecycle,
 			Copy: item.AllowCopy, Move: item.AllowMove, Archive: item.AllowArchive}
 		if item.WriteActions != nil {
 			actions := slices.Clone(item.WriteActions)

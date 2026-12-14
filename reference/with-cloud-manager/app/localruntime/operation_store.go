@@ -136,6 +136,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 			if current.Requester == actor.Principal {
 				return identity.ErrForbidden
 			}
+			if current.Plan.workspaceWrite() {
+				if err := checkWorkspaceApproval(ctx, tx, scope, id, current, actor.Principal); err != nil {
+					return err
+				}
+			}
 			status, event = operationApproved, "local_operation_approved"
 		}
 		if current.Status == status && (status == operationCancelled || current.Approver == actor.Principal) {

@@ -63,8 +63,14 @@ func (s Store) workspaceOperationHistory(ctx context.Context, token string, scop
 ) (workspaceOperationHistoryPage, error) {
 	page := workspaceOperationHistoryPage{Items: make([]workspaceOperationHistoryEntry, 0, workspaceOperationHistoryLimit)}
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, actor identity.Scope) (retErr error) {
-		if _, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Manage); err != nil {
+		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Execute)
+		if err != nil {
 			return err
+		}
+		if member.Role != "admin" {
+			if _, err := checkWorkspaceWriter(ctx, tx, actor, connector, query.Workspace); err != nil {
+				return err
+			}
 		}
 		if _, err := readConnector(ctx, tx, scope, connector); err != nil {
 			return err
