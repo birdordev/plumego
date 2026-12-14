@@ -1,4 +1,5 @@
 import { translate } from '@/shared/i18n/runtime'
+import { hostThresholdMetrics } from './rules/host/labels'
 import { bareMetalAlertLabels, bareMetalAlertSource, bareMetalAlertTitles } from './bare-metal-labels'
 
 export const bucketDataProtectionFindings: Readonly<Partial<Record<string, string>>> = {
@@ -25,6 +26,7 @@ export function websiteTLSAlertSource(rule: string, source: string | undefined) 
 }
 
 const projectAlertRules = {
+  linux_host_threshold: translate('host_threshold.title'),
   website_tls_health: translate('certificates.alert_rule'),
   website_traffic_threshold: translate('traffic.threshold_alert'),
   firewall_scan_detected: translate('firewall.scan_detected'),
@@ -67,6 +69,10 @@ export const projectAlertOptions = Object.entries(projectAlertRules)
 export const billingAlertOptions = Object.entries(billingAlertRules)
 
 export function alertResolutionLabel(rule: string, reason: string | undefined) {
+  if (rule === 'linux_host_threshold') {
+    if (reason === 'aligned') return translate('host_threshold.recovered')
+    if (reason === 'monitoring_ended') return translate('host_threshold.ended')
+  }
   if (rule === 'scan_failures' || rule === 'scan_stale') {
     if (reason === 'aligned') return translate('ui.inventory_collection_restored')
     if (reason === 'monitoring_ended') return translate('ui.power_alert_monitoring_ended')
@@ -124,9 +130,15 @@ export function isContainerAlertRule(rule: string) {
   return rule === 'docker_container_unhealthy' || rule === 'containerd_container_unhealthy'
 }
 
+export function hostThresholdAlertSource(rule: string, source: string | undefined) {
+  if (rule === 'linux_host_threshold' && source && Object.hasOwn(hostThresholdMetrics, source)) {
+    return hostThresholdMetrics[source as keyof typeof hostThresholdMetrics].name
+  }
+}
+
 export function alertTitle(rule: string, source: string | undefined) {
   if (rule === 'website_traffic_threshold' && source && trafficAlertSources[source]) return trafficAlertSources[source]
-  return websiteTLSAlertSource(rule, source) ?? kubernetesAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
+  return hostThresholdAlertSource(rule, source) ?? websiteTLSAlertSource(rule, source) ?? kubernetesAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
 }
 
 const conditionSources: Readonly<Partial<Record<string, string>>> = {

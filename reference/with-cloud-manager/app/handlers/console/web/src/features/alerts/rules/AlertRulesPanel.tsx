@@ -8,6 +8,7 @@ import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { timestamp } from '@/shared/display/time'
 import { translate } from '@/shared/i18n/runtime'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
+import { HostThresholdPanel } from './host/HostThresholdPanel'
 import { listWebsiteRuleSources, ruleSourceLabel } from './api'
 
 export function AlertRulesPanel() {
@@ -61,6 +62,7 @@ export function AlertRulesPanel() {
       <WebsiteTrafficRules key={selected} endpoint={base + '/local-connectors/' + encodeURIComponent(current.connector) +
         '/website-traffic/' + encodeURIComponent(current.site)} onSaved={reload} />
     </section> : null}
+    <HostThresholdPanel base={base} />
     {project ? <section>
       <h4>{translate('alert_rules.budget')}</h4>
       <div className="row-actions">

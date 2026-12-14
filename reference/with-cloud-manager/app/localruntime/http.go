@@ -46,6 +46,7 @@ func Register(app *core.App, store Store) error {
 		app.Put(websiteCertificatesRoute, handler(store, app.Logger(), http.StatusOK, publishWebsiteCertificates)),
 		registerWebsiteTrafficRoutes(app, store),
 		registerWebsiteTrafficRules(app, store),
+		registerHostThresholdRules(app, store),
 		app.Put(firewallScanRoute, handler(store, app.Logger(), http.StatusOK, publishFirewallScan)),
 		podmanPreflightHTTP().register(app, store),
 		dockerResourcePreflightHTTP().register(app, store),
@@ -183,6 +184,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	websiteCertificatesHints(hints, operation)
 	websiteTrafficHints(hints, operation)
 	websiteTrafficRuleHints(hints, operation)
+	hostThresholdRuleHints(hints, operation)
 	firewallScanHints(hints, operation)
 	podmanPreflightHTTP().hints(hints, operation)
 	dockerResourcePreflightHTTP().hints(hints, operation)

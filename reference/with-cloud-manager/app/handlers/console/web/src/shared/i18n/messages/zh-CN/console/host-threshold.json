@@ -1,0 +1,13 @@
+{
+  "host_threshold.title": "Linux 主机阈值",
+  "host_threshold.host": "Linux 主机",
+  "host_threshold.empty": "没有找到 Linux 主机采样。",
+  "host_threshold.cpu": "CPU 用量（毫核，1000 毫核等于 1 核）",
+  "host_threshold.memory": "内存用量（MiB）",
+  "host_threshold.filesystem": "已采集文件系统中的最高占用率（基点，9000 表示 90%）",
+  "host_threshold.value": "阈值",
+  "host_threshold.evidence": "每分钟连续采样，整个窗口达到阈值时触发，整个窗口低于阈值时恢复。缺少采样时保留告警状态。",
+  "host_threshold.previous_host": "此规则此前绑定到 {{0}}。保存后会绑定到所选主机。",
+  "host_threshold.recovered": "用量已恢复到阈值以下",
+  "host_threshold.ended": "主机阈值监控已结束"
+}

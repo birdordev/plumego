@@ -1,0 +1,13 @@
+{
+  "host_threshold.title": "Linux host thresholds",
+  "host_threshold.host": "Linux host",
+  "host_threshold.empty": "No Linux host samples were found.",
+  "host_threshold.cpu": "CPU usage (millicores, 1000 m = 1 core)",
+  "host_threshold.memory": "Memory usage (MiB)",
+  "host_threshold.filesystem": "Highest configured filesystem usage (basis points, 9000 = 90%)",
+  "host_threshold.value": "Threshold",
+  "host_threshold.evidence": "A full window of consecutive minute samples must meet or exceed the threshold to open an alert. To resolve it, a full window must stay below the threshold. Missing samples leave the alert unchanged.",
+  "host_threshold.previous_host": "This rule was bound to {{0}}. Saving binds it to the selected host.",
+  "host_threshold.recovered": "Usage returned below the threshold",
+  "host_threshold.ended": "Host threshold monitoring ended"
+}

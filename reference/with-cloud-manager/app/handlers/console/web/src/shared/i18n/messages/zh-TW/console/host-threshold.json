@@ -1,0 +1,13 @@
+{
+  "host_threshold.title": "Linux 主機閾值",
+  "host_threshold.host": "Linux 主機",
+  "host_threshold.empty": "找不到 Linux 主機取樣。",
+  "host_threshold.cpu": "CPU 用量（毫核心，1000 毫核心等於 1 核）",
+  "host_threshold.memory": "記憶體用量（MiB）",
+  "host_threshold.filesystem": "已採集檔案系統中的最高使用率（基點，9000 代表 90%）",
+  "host_threshold.value": "閾值",
+  "host_threshold.evidence": "每分鐘連續取樣，整個視窗達到閾值時觸發，整個視窗低於閾值時復原。缺少取樣時保留告警狀態。",
+  "host_threshold.previous_host": "此規則先前繫結至 {{0}}。儲存後會繫結至所選主機。",
+  "host_threshold.recovered": "用量已回落至閾值以下",
+  "host_threshold.ended": "主機閾值監控已結束"
+}
