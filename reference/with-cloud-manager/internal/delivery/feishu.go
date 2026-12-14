@@ -44,7 +44,7 @@ func (d FeishuConfig) send(ctx context.Context, client *http.Client, c claim) se
 		Code *int `json:"code"`
 	}
 	endpoint := "https://open.feishu.cn/open-apis/bot/v2/hook/" + d.Key
-	status, failure := sendChatJSON(ctx, client, c, endpoint, payload, &result)
+	status, failure := sendChatJSON(ctx, client, c, endpoint, nil, payload, &result)
 	if failure.state != "" {
 		return failure
 	}

@@ -31,6 +31,8 @@ type chatDeliveryFixture struct {
 	configure   func(*delivery.Config, string)
 	readMessage func(*http.Request) (string, bool)
 	replies     [3]string
+	status      [3]int
+	wrap        func(http.Handler) http.Handler
 }
 
 func TestAcceptanceWeComAlertDelivery(t *testing.T) {
@@ -113,7 +115,7 @@ func assertChatAlertDelivery(t *testing.T, fixture chatDeliveryFixture) {
 	}
 	var calls atomic.Int32
 	messages := make(chan string, 6)
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		text, valid := fixture.readMessage(r)
 		if r.Method != http.MethodPost || !valid || strings.Contains(text, chatFixtureKey) ||
 			fixture.secret != "" && strings.Contains(text, fixture.secret) || r.Header.Get("X-Webhook-Signature") != "" {
@@ -126,11 +128,19 @@ func assertChatAlertDelivery(t *testing.T, fixture chatDeliveryFixture) {
 		default:
 			t.Error("unexpected repeated message")
 		}
-		payload := fixture.replies[min(calls.Add(1)-1, 2)]
+		attempt := min(calls.Add(1)-1, 2)
+		if status := fixture.status[attempt]; status != 0 {
+			w.WriteHeader(status)
+		}
+		payload := fixture.replies[attempt]
 		if _, err := io.WriteString(w, payload); err != nil {
 			t.Error(err)
 		}
-	}))
+	})
+	if fixture.wrap != nil {
+		handler = fixture.wrap(handler)
+	}
+	server := httptest.NewTLSServer(handler)
 	defer server.Close()
 	origin, err := url.Parse(server.URL)
 	if err != nil {

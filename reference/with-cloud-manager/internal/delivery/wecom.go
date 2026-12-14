@@ -30,7 +30,7 @@ func (d Destination) sendWeCom(ctx context.Context, client *http.Client, c claim
 	var result struct {
 		Code *int `json:"errcode"`
 	}
-	status, failure := sendChatJSON(ctx, client, c, endpoint, payload, &result)
+	status, failure := sendChatJSON(ctx, client, c, endpoint, nil, payload, &result)
 	if failure.state != "" {
 		return failure
 	}

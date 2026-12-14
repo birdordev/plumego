@@ -37,7 +37,7 @@
 | P0 Docker／Podman 与 Colima | 容器运维工作台按运行时和引擎查看盘点，并按运行时发起已登记 Compose 与独立容器操作。Docker 和 Podman 支持镜像、网络、卷审批。独立拉取与 Compose 可复用站点命名仓库配置，控制台可查看引用关系并按连接器暂停或恢复认证拉取。rootless Podman Compose 通过已有故障回滚验收。Colima 的 Docker 和 containerd 已在同一连接器的三语页面验证状态、用量、历史和日志诊断，并在 containerd 复现告警与恢复 | 在目标机房验证连接器、rootless 私有镜像拉取、通知投递和业务服务 |
 | P1 多语言运行时与项目 | 项目管理员可在网页选择站点已登记的 Go、Java、Node.js、PHP、Python 和 .NET 版本，发起预检、安装审批与回执读回。已有项目详情、发布、回滚和服务启停审批 | 补齐网页创建与修改项目配置，并逐运行时验收网页发布与版本切换 |
 | P1 主机监控、日志和站点统计 | 有机房快照、Pod／容器监控、主机历史、站点统计和项目告警。站点诊断时间线已关联心跳、主机服务、机房节点、容器、Pod、操作阶段和来源匹配的告警 | 补齐各独立采集源的失联和恢复、全量站点历史的保留与聚合，并在目标机房验证跨层关联 |
-| P0 告警与通知 | 有项目告警、接收组、Webhook、SMTP、企业微信、飞书、规则维护窗口、单条告警通知静默，以及网页失败查询、重投和历史 | 扩展统一规则编辑，接入钉钉，逐渠道完成实际接收端验收 |
+| P0 告警与通知 | 有项目告警、接收组、Webhook、SMTP、企业微信、飞书、钉钉、规则维护窗口、单条告警通知静默，以及网页失败查询、重投和历史 | 扩展统一规则编辑，逐渠道完成实际接收端验收 |
 | P0 主机防火墙与网站安全 | 有浏览器防火墙规则预检、审批、确认与自动回滚读回，以及扫描信号和限定目录完整性校验 | 补齐 WAF 观测与规则管理、封禁记录、防篡改基线、跨站点扫描去重及恶意文件隔离。用受控服务和目标机房验证恢复 |
 | P1 终端、系统进程与磁盘 | 已有部分云厂商原生控制台和限定站点诊断 | 增加审计终端、SSH 服务与授权、进程、磁盘管理和计划任务页，支持权限分离、过期、断连和故障回执 |
 | P2 日常工具和面板设置 | 已有项目审计及站点交付配置 | 完成任务日志、面板更新、设置与品牌外观、短时 FTP、FRP、Rsync、Fail2ban、Supervisor、缓存及日志清理的逐项操作 |
@@ -48,6 +48,10 @@
 现有实现入口见 [多云参考服务](../../../../reference/with-cloud-manager/README.md)、[应用交付](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md)、[机房运维](../../../../reference/with-cloud-manager/docs/operations/k3s-fleet.md)、[混合环境验收](../../../../reference/with-cloud-manager/docs/acceptance/hybrid-runtime.md) 和 [站点容器监控](../../../../reference/with-cloud-manager/docs/resources/container-monitor.md)。
 
 ## 近期任务卡
+
+### 已交付 · 钉钉企业内部应用机器人
+
+- 钉钉接收端绑定应用、机器人与群会话。隔离 PostgreSQL 和 HTTPS 协议夹具验证了令牌拒绝后刷新、后续投递复用令牌、业务限流、拒绝、恢复通知与原事件重投。竞态测试验证同接收端并发刷新只获取一次新令牌。Chrome 使用数据库夹具验证三语台账、窄屏渠道显示及重投审计。实际钉钉群仍待验收。质量检查对应第 17–25、26–31、42、45–47 项。 [钉钉投递说明](../../../../reference/with-cloud-manager/docs/operations/dingtalk-alert-delivery.md)
 
 ### 已交付 · 飞书告警投递
 

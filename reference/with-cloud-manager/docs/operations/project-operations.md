@@ -363,7 +363,7 @@ go run ./cmd/cloud-manager alerts acknowledge tenant-id project-id ALERT_ID --if
 
 先运行 `migrate` 应用 `0395_alert_notification_groups`，再升级 API 和事件发布器。项目管理员可在「项目告警 → 告警接收组」指定订阅规则、启用状态和组标识。控制台显示已启用的接收端数量。API 使用 `GET /v1/tenants/{tenant}/projects/{project}/alert-notification-groups` 列出组，使用 `PUT .../{group}` 保存 `after`、`enabled` 和 `rules`。`after: 0` 创建，更新时使用当前修订号。单个 `"*"` 表示订阅全部规则。
 
-在一个或多个私有 SMTP／Webhook／企业微信／飞书接收端配置中设置 `"include_alerts": true` 和 `"alert_group": "组标识"`，再通过 `event-register` 登记。组必须在目标项目中已存在。组归属属于接收端的绑定，迁移现有接收端时先为新配置登记新 ID，再用 `event-disable` 停用旧 ID。未选择接收组的接收端沿用项目级订阅。 [企业微信接收端](wecom-alert-delivery.md) · [飞书接收端](feishu-alert-delivery.md)
+在一个或多个私有 SMTP／Webhook／企业微信／飞书／钉钉接收端配置中设置 `"include_alerts": true` 和 `"alert_group": "组标识"`，再通过 `event-register` 登记。组必须在目标项目中已存在。组归属属于接收端的绑定，迁移现有接收端时先为新配置登记新 ID，再用 `event-disable` 停用旧 ID。未选择接收组的接收端沿用项目级订阅。 [企业微信接收端](wecom-alert-delivery.md) · [飞书接收端](feishu-alert-delivery.md) · [钉钉接收端](dingtalk-alert-delivery.md)
 
 接收组按告警打开时的订阅规则生成通知。已为该接收端记录打开事件时，后续恢复仍会投递，即使接收组已停用或调整规则。停用接收组会停止新告警进入该组，已入队的事件继续由事件发布器处理。
 

@@ -28,7 +28,7 @@ func chatAlertMessage(c claim) (string, bool) {
 		event.Type, event.Tenant, event.Project, event.Rule, event.AlertID, event.ID, event.OccurredAt.UTC().Format(time.RFC3339)), true
 }
 
-func sendChatJSON(ctx context.Context, client *http.Client, c claim, endpoint string, payload any, result any) (int, settlement) {
+func sendChatJSON(ctx context.Context, client *http.Client, c claim, endpoint string, headers http.Header, payload any, result any) (int, settlement) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return 0, settlement{state: "failed", reason: "invalid_destination"}
@@ -36,6 +36,11 @@ func sendChatJSON(ctx context.Context, client *http.Client, c claim, endpoint st
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return 0, settlement{state: "failed", reason: "invalid_destination"}
+	}
+	for name, values := range headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
@@ -46,13 +51,17 @@ func sendChatJSON(ctx context.Context, client *http.Client, c claim, endpoint st
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	err = errors.Join(err, resp.Body.Close())
 	status := resp.StatusCode
-	if status < 200 || status >= 300 {
+	if err != nil {
+		if status >= 200 && status < 300 {
+			return status, failedDelivery(0, err, "", c.attempts)
+		}
 		return status, failedDelivery(status, err, resp.Header.Get("Retry-After"), c.attempts)
 	}
-	if err != nil {
-		return status, failedDelivery(0, err, "", c.attempts)
+	valid := len(raw) <= limit && json.Unmarshal(raw, result) == nil
+	if status < 200 || status >= 300 {
+		return status, failedDelivery(status, nil, resp.Header.Get("Retry-After"), c.attempts)
 	}
-	if len(raw) > limit || json.Unmarshal(raw, result) != nil {
+	if !valid {
 		return status, settlement{state: "failed", reason: "receiver_rejected", httpStatus: status}
 	}
 	return status, settlement{}

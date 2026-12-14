@@ -147,6 +147,9 @@ func (p *Publisher) send(ctx context.Context, d Destination, c claim) settlement
 	if d.mail != nil {
 		return d.mail.send(ctx, c)
 	}
+	if d.dingTalk != nil {
+		return d.dingTalk.send(ctx, &p.client, c)
+	}
 	if d.feishu != nil {
 		return d.feishu.send(ctx, &p.client, c)
 	}

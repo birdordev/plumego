@@ -10,6 +10,7 @@ const channels: Record<AlertDeliveryFailure['channel'], string> = {
   smtp: translate('alert_delivery.channel_smtp'),
   wecom: translate('alert_delivery.channel_wecom'),
   feishu: translate('alert_delivery.channel_feishu'),
+  dingtalk: translate('alert_delivery.channel_dingtalk'),
 }
 const reasons: Record<AlertDeliveryFailure['reason'], string> = {
   network_error: translate('alert_delivery.network_error'),
