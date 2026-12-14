@@ -34,7 +34,7 @@
 | P0 本地数据库管理 | 有备份与恢复执行器及云数据库资产页面 | 按 MySQL 系、PostgreSQL、ClickHouse、Redis、Valkey、MongoDB 及需要纳管的其他引擎完成实例、用户及权限、配置与复制关系的网页操作 |
 | P0 恢复工作台 | 有站点联合恢复点、原生 LNMP 隔离恢复、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复。项目级台账可按连接器筛选审批进度及经校验的 RPO／RTO，并直达原操作单 | 扩大网页恢复计划覆盖范围，联动备份保留、隔离目标、逐分片或逐卷验证与读回。纳入云端恢复和现场缺档、不匹配证据 |
 | P1 备份仓库和计划 | 有本地仓库、配额、保留与计划备份 | 逐后端验证本地、S3、SFTP 和 WebDAV 的配置、连通性、失败重试、保留、校验和恢复。增加面板自身的隔离恢复 |
-| P0 Docker／Podman 与 Colima | 有 Compose、容器监控和 Podman 镜像、网络、卷的网页操作。Docker 与 Podman 已登记的独立容器支持创建、启动、停止、重启、暂停、恢复和退役，可查看审批结果及实际容器 ID | 补充分引擎操作页、仓库设置及 Compose 模板。分别验收 rootless Podman Compose 与 Colima Docker/containerd |
+| P0 Docker／Podman 与 Colima | 有 Compose、容器监控和 Podman 镜像、网络、卷的网页操作。Docker 与 Podman 已登记的独立容器支持创建、启动、停止、重启、暂停、恢复和退役。rootless Podman Compose 已在独立 Linux 虚拟机验收安装、升级、故障回滚和回执对账 | 补充分引擎操作页、仓库设置及 Compose 模板。用实际站点连接器完成 rootless Podman Compose 的三语浏览器验收，并验证 Colima Docker/containerd |
 | P1 多语言运行时与项目 | 项目管理员可在网页选择站点已登记的 Go、Java、Node.js、PHP、Python 和 .NET 版本，发起预检、安装审批与回执读回。已有项目详情、发布、回滚和服务启停审批 | 补齐网页创建与修改项目配置，并逐运行时验收网页发布与版本切换 |
 | P1 主机监控、日志和站点统计 | 有机房快照、Pod／容器监控、主机历史、站点统计和项目告警。站点诊断时间线已关联心跳、主机服务、机房节点、容器、Pod、操作阶段和来源匹配的告警 | 补齐各独立采集源的失联和恢复、全量站点历史的保留与聚合，并在目标机房验证跨层关联 |
 | P0 告警与通知 | 有项目告警、接收组、Webhook、SMTP、按项目规则预约的维护窗口，以及网页失败查询、重投和历史 | 扩展统一规则编辑与单条告警静默，验收企业微信、钉钉、飞书等接收通道 |
@@ -49,10 +49,14 @@
 
 ## 近期任务卡
 
+### 已验收 · 非特权 Podman Compose 发布与回滚
+
+- 独立 Fedora 虚拟机通过 `TestLiveManagedCompose` 验证 Podman 5.8.11 的非特权用户套接字和 Docker Compose 5.8.1。覆盖首次安装、重复安装拦截、升级、候选版本健康检查失败、回滚及停止。执行前验证缺少写入授权会被拒绝，执行后以只读查询对账。回环 HTTP 探针验证成功发布及回滚后的实际版本。 [Compose 站点目录](../../../../reference/with-cloud-manager/docs/operations/compose-site-catalog.md)
+
 ### 已交付 · 独立容器状态变更审批
 
 - 从容器生命周期工作台发起启动、停止、重启、暂停与恢复。计划绑定实际容器 ID、配置代次、依赖及预检状态，写入前再核对，回执丢失可只读对账。质量检查对应第 17–25、26–31、35–40、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/container-lifecycle-console.md)
-- Chrome 连接实际站点连接器、Docker 和隔离 PostgreSQL，完成三语、390 px 窄屏、从创建到退役的七个动作及独立审批。隔离 PostgreSQL 拒绝错误状态和容器 ID 的回执。Docker 和启用 cgroup 的 rootful Podman 实测通过五种状态变更、旧计划拦截及只读对账。受测环境的 rootless Podman 在导入测试镜像时返回 ENOSPC，现场非特权部署仍待验收。
+- Chrome 连接实际站点连接器、Docker 和隔离 PostgreSQL，完成三语、390 px 窄屏、从创建到退役的七个动作及独立审批。隔离 PostgreSQL 拒绝错误状态和容器 ID 的回执。Docker、启用 cgroup 的 rootful Podman 6.2.1 和独立 Fedora 虚拟机中的 rootless Podman 5.8.11 均通过五种状态变更、旧计划拦截及只读对账。
 
 ### 已交付 · 项目恢复台账
 
