@@ -18,27 +18,31 @@ type composeCatalogState struct {
 	instances     string
 }
 
-func verifyComposeCatalogExecution(ctx context.Context, cfg collectorConfig, client *http.Client, plan OperationPlan,
+func prepareComposeCatalogExecution(ctx context.Context, cfg collectorConfig, client *http.Client, plan OperationPlan,
 	approved composeCatalogManifest, raw []byte,
-) error {
-	targets, _, catalogErr := composeCatalogEntries(ctx, cfg)
-	if targets[approved.Target.key()] != approved.Target {
-		return errors.Join(ErrConflict, catalogErr)
+) (composeCatalogDependencies, []composePreparedPull, error) {
+	targets, entries, catalogErr := composeCatalogEntries(ctx, cfg)
+	key := approved.Target.key()
+	if targets[key] != approved.Target {
+		return composeCatalogDependencies{}, nil, errors.Join(ErrConflict, catalogErr)
 	}
 	state, err := readComposeCatalogState(ctx, client, approved.Resolved, approved.Target.LoopbackPort)
 	if err != nil || state.baseline != plan.BaselineSHA256 || state.configuration != approved.CurrentConfigSHA ||
 		state.instances != approved.InstancesSHA {
-		return errors.Join(ErrConflict, err)
+		return composeCatalogDependencies{}, nil, errors.Join(ErrConflict, err)
 	}
 	images, volumes, err := composeCatalogResources(raw, approved.Resolved)
 	if err != nil || !slices.Equal(images, approved.Images) {
-		return errors.Join(ErrConflict, err)
+		return composeCatalogDependencies{}, nil, errors.Join(ErrConflict, err)
 	}
-	binding, external, err := observeComposeCatalogDependencies(ctx, client, plan.Action, plan.Target, images, volumes)
-	if err != nil || binding != approved.DependenciesSHA || !slices.Equal(external, approved.ExternalVolumes) {
-		return errors.Join(ErrConflict, err)
+	dependencies, err := readComposeCatalogDependencies(ctx, client, plan.Action, plan.Target, images, volumes)
+	pending := dependencies.pending(images)
+	if err != nil || dependencies.fingerprint(images) != approved.DependenciesSHA ||
+		!slices.Equal(dependencies.external, approved.ExternalVolumes) || !slices.Equal(pending, approved.PullImages) {
+		return composeCatalogDependencies{}, nil, errors.Join(ErrConflict, err)
 	}
-	return catalogErr
+	pulls, err := entries[key].prepareImagePulls(images, pending)
+	return dependencies, pulls, errors.Join(catalogErr, err)
 }
 
 func readComposeCatalogState(ctx context.Context, client *http.Client, plan ComposePlan, port int) (composeCatalogState, error) {
@@ -134,61 +138,113 @@ type composeCatalogVolume struct {
 	External bool
 }
 
-func observeComposeCatalogDependencies(ctx context.Context, client *http.Client, action, project string, images []composeCatalogImage,
-	volumes map[string]composeCatalogVolume,
-) (string, []string, error) {
-	bindings := make([]string, 0, len(images)+len(volumes))
-	for _, image := range images {
-		var result struct {
-			ID          string `json:"Id"`
-			Digest      string
-			RepoDigests []string
+type composeCatalogDependencies struct {
+	imageIDs []string
+	volumes  []string
+	external []string
+}
+
+func (d composeCatalogDependencies) pending(images []composeCatalogImage) []string {
+	var services []string
+	for i, identity := range d.imageIDs {
+		if identity == "" {
+			services = append(services, images[i].Service)
 		}
-		path := "/images/" + url.PathEscape(image.Reference) + "/json"
-		if err := dockerGet(ctx, client, "http://docker", path, "", &result); err != nil {
-			if errors.Is(err, errDockerAbsent) {
-				return "", nil, fmt.Errorf("required image for %s is absent: %w", image.Service, ErrConflict)
-			}
-			return "", nil, err
-		}
-		_, pinned, ok := strings.Cut(image.Reference, "@")
-		hasDigest := slices.ContainsFunc(result.RepoDigests, func(ref string) bool { return strings.HasSuffix(ref, "@"+pinned) })
-		if !ok || !validSHA(strings.TrimPrefix(result.ID, "sha256:")) || !hasDigest && result.Digest != pinned {
-			return "", nil, ErrConflict
-		}
-		bindings = append(bindings, "image\x00"+image.Service+"\x00"+result.ID)
 	}
-	external := make([]string, 0)
+	return services
+}
+
+func (d composeCatalogDependencies) fingerprint(images []composeCatalogImage) string {
+	bindings := make([]string, 0, len(d.imageIDs)+len(d.volumes))
+	for i, identity := range d.imageIDs {
+		if identity == "" {
+			identity = "absent"
+		}
+		bindings = append(bindings, "image\x00"+images[i].Service+"\x00"+identity)
+	}
+	bindings = append(bindings, d.volumes...)
+	slices.Sort(bindings)
+	return digest([]byte(strings.Join(bindings, "\x00")))
+}
+
+func (d composeCatalogDependencies) readyAfterPull(before composeCatalogDependencies) bool {
+	if len(d.imageIDs) != len(before.imageIDs) || !slices.Equal(d.volumes, before.volumes) {
+		return false
+	}
+	for i, identity := range d.imageIDs {
+		if identity == "" || before.imageIDs[i] != "" && identity != before.imageIDs[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func readComposeCatalogDependencies(ctx context.Context, client *http.Client, action, project string, images []composeCatalogImage,
+	volumes map[string]composeCatalogVolume,
+) (composeCatalogDependencies, error) {
+	state := composeCatalogDependencies{
+		imageIDs: make([]string, 0, len(images)),
+		volumes:  make([]string, 0, len(volumes)),
+	}
+	for _, image := range images {
+		id, err := readComposeCatalogImage(ctx, client, image.Reference)
+		if errors.Is(err, errDockerAbsent) && composeActionMayPull(action) {
+			state.imageIDs = append(state.imageIDs, "")
+			continue
+		}
+		if err != nil {
+			return composeCatalogDependencies{}, errors.Join(ErrConflict, err)
+		}
+		state.imageIDs = append(state.imageIDs, id)
+	}
 	for logical, want := range volumes {
 		if !validAssetID.MatchString(want.Name) || !validLabel.MatchString(logical) {
-			return "", nil, ErrConflict
+			return composeCatalogDependencies{}, ErrConflict
 		}
 		var observed volumeObservation
 		err := dockerGet(ctx, client, "http://docker", "/volumes/"+url.PathEscape(want.Name), "", &observed)
 		switch {
 		case errors.Is(err, errDockerAbsent):
 			if want.External || action == "start" || action == "stop" {
-				return "", nil, fmt.Errorf("required Compose volume %s is absent: %w", logical, ErrConflict)
+				return composeCatalogDependencies{}, fmt.Errorf("required Compose volume %s is absent: %w", logical, ErrConflict)
 			}
-			bindings = append(bindings, "volume\x00"+logical+"\x00absent")
+			state.volumes = append(state.volumes, "volume\x00"+logical+"\x00absent")
 			continue
 		case err != nil:
-			return "", nil, err
+			return composeCatalogDependencies{}, err
 		}
 		if observed.Name != want.Name || observed.CreatedAt.IsZero() ||
 			!want.External && (action == "install" || observed.Labels[projectLabel] != project || observed.Labels[volumeLabel] != logical) {
-			return "", nil, ErrConflict
+			return composeCatalogDependencies{}, ErrConflict
 		}
 		if want.External {
-			external = append(external, want.Name)
+			state.external = append(state.external, want.Name)
 		}
 		raw, err := json.Marshal(observed)
 		if err != nil {
-			return "", nil, err
+			return composeCatalogDependencies{}, err
 		}
-		bindings = append(bindings, "volume\x00"+logical+"\x00"+digest(raw))
+		state.volumes = append(state.volumes, "volume\x00"+logical+"\x00"+digest(raw))
 	}
-	slices.Sort(bindings)
-	slices.Sort(external)
-	return digest([]byte(strings.Join(bindings, "\x00"))), external, nil
+	slices.Sort(state.volumes)
+	slices.Sort(state.external)
+	return state, nil
+}
+
+func readComposeCatalogImage(ctx context.Context, client *http.Client, reference string) (string, error) {
+	var result struct {
+		ID          string `json:"Id"`
+		Digest      string
+		RepoDigests []string
+	}
+	path := "/images/" + url.PathEscape(reference) + "/json"
+	if err := dockerGet(ctx, client, "http://docker", path, "", &result); err != nil {
+		return "", err
+	}
+	_, pinned, ok := strings.Cut(reference, "@")
+	hasDigest := slices.ContainsFunc(result.RepoDigests, func(ref string) bool { return strings.HasSuffix(ref, "@"+pinned) })
+	if !ok || !validSHA(strings.TrimPrefix(result.ID, "sha256:")) || !hasDigest && result.Digest != pinned {
+		return "", ErrConflict
+	}
+	return result.ID, nil
 }

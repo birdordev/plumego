@@ -10,5 +10,7 @@
   "delivery.compose_catalog_volumes": "External volumes",
   "delivery.compose_catalog_loopback": "Loopback listener",
   "delivery.compose_catalog_prepare": "Check deployment",
-  "delivery.compose_deployment_failed": "Deployment failed"
+  "delivery.compose_deployment_failed": "Deployment failed",
+  "delivery.compose_catalog_pull_after_approval": "Pull from private registry after approval",
+  "delivery.compose_image_preparation_failed": "Image preparation failed before deployment"
 }

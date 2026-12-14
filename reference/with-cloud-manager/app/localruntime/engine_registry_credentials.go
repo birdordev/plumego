@@ -64,13 +64,19 @@ type registryCredential struct {
 }
 
 func (p resourceEngine) readRegistryCredential(target engineResourceTarget) (registryCredential, error) {
-	var credential registryCredential
 	if target.registry == "" {
-		return credential, nil
+		return registryCredential{}, nil
 	}
-	file := p.RegistryCredentials[target.registry]
-	if !cleanAbsolute(file) || target.registry != registryAuthority(target.name) ||
-		delivery.DecodeFile(file, &credential) != nil || credential.Registry != target.registry ||
+	if target.registry != registryAuthority(target.name) {
+		return registryCredential{}, errRegistryCredential
+	}
+	return readRegistryCredential(target.registry, p.RegistryCredentials[target.registry])
+}
+
+func readRegistryCredential(registry, file string) (registryCredential, error) {
+	var credential registryCredential
+	if registry == "" || !cleanAbsolute(file) ||
+		delivery.DecodeFile(file, &credential) != nil || credential.Registry != registry ||
 		!validRegistryCredentialValue(credential.Username, 256) || strings.ContainsRune(credential.Username, ':') ||
 		!validRegistryCredentialValue(credential.Password, 4096) {
 		return registryCredential{}, errRegistryCredential
@@ -83,6 +89,10 @@ func (p resourceEngine) pullAuthorization(target engineResourceTarget) (string, 
 	if err != nil || credential.Registry == "" {
 		return "", err
 	}
+	return credential.authorization()
+}
+
+func (credential registryCredential) authorization() (string, error) {
 	server := credential.Registry
 	if server == "docker.io" || server == "index.docker.io" {
 		server = "https://index.docker.io/v1/"

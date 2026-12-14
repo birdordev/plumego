@@ -66,7 +66,10 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
       [translate('delivery.compose_catalog_current'), compose.current_config_sha256 ?
         <code>{compose.current_config_sha256}</code> : translate('delivery.compose_catalog_uninstalled')],
       [translate('delivery.compose_catalog_images'), <ul>{compose.images.map(({ service, reference }) =>
-        <li key={service}><bdi>{service}</bdi> <code>{reference}</code></li>)}</ul>],
+        <li key={service}>
+          <bdi>{service}</bdi> <code>{reference}</code>
+          {compose.pull_images?.includes(service) && <> <small>{translate('delivery.compose_catalog_pull_after_approval')}</small></>}
+        </li>)}</ul>],
     )
     if (compose.external_volumes?.length) fields.push([translate('delivery.compose_catalog_volumes'),
       <ul>{compose.external_volumes.map((name) => <li key={name}><bdi>{name}</bdi></li>)}</ul>])

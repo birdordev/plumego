@@ -10,5 +10,7 @@
   "delivery.compose_catalog_volumes": "外部卷",
   "delivery.compose_catalog_loopback": "回环监听地址",
   "delivery.compose_catalog_prepare": "生成部署预检",
-  "delivery.compose_deployment_failed": "部署失败"
+  "delivery.compose_deployment_failed": "部署失败",
+  "delivery.compose_catalog_pull_after_approval": "审批后从私有仓库拉取",
+  "delivery.compose_image_preparation_failed": "镜像准备失败，发布未执行"
 }

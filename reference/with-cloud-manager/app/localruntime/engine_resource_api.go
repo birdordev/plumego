@@ -186,8 +186,7 @@ func (p resourceEngine) mutate(ctx context.Context, target engineResourceTarget,
 	var input any
 	switch target.kind {
 	case "image":
-		values := url.Values{"fromImage": {target.name}}
-		path = "/images/create?" + values.Encode()
+		return p.pullImage(ctx, target.name, auth)
 	case "network":
 		path = "/networks/create"
 		input = struct {
@@ -204,7 +203,12 @@ func (p resourceEngine) mutate(ctx context.Context, target engineResourceTarget,
 	default:
 		return ErrInvalid
 	}
-	return p.sendResource(ctx, http.MethodPost, path, input, target.kind == "image", auth)
+	return p.sendResource(ctx, http.MethodPost, path, input, false, "")
+}
+
+func (p resourceEngine) pullImage(ctx context.Context, reference, auth string) error {
+	values := url.Values{"fromImage": {reference}}
+	return p.sendResource(ctx, http.MethodPost, "/images/create?"+values.Encode(), nil, true, auth)
 }
 
 func (p resourceEngine) sendResource(ctx context.Context, method, path string, input any, pull bool, auth string) error {

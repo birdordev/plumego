@@ -10,5 +10,7 @@
   "delivery.compose_catalog_volumes": "外部磁碟區",
   "delivery.compose_catalog_loopback": "迴路監聽位址",
   "delivery.compose_catalog_prepare": "產生部署預檢",
-  "delivery.compose_deployment_failed": "部署失敗"
+  "delivery.compose_deployment_failed": "部署失敗",
+  "delivery.compose_catalog_pull_after_approval": "核准後從私有倉庫拉取",
+  "delivery.compose_image_preparation_failed": "映像準備失敗，未執行部署"
 }

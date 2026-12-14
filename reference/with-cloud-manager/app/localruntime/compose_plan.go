@@ -149,11 +149,7 @@ func planCompose(ctx context.Context, profile ComposeProfile, action string, che
 	if err != nil {
 		return ComposePlan{}, err
 	}
-	steps := composeSteps(action)
-	if steps == nil {
-		return ComposePlan{}, errComposePlan
-	}
-	if _, err := run(ctx, append([]string{"--dry-run"}, steps...)...); err != nil {
+	if err := dryRunCompose(ctx, run, action); err != nil {
 		return ComposePlan{}, err
 	}
 	if err := checkEngine(ctx); err != nil {
@@ -167,6 +163,15 @@ func planCompose(ctx context.Context, profile ComposeProfile, action string, che
 		return ComposePlan{}, errComposePlan
 	}
 	return plan, nil
+}
+
+func dryRunCompose(ctx context.Context, run composeRunner, action string) error {
+	steps := composeSteps(action)
+	if steps == nil {
+		return errComposePlan
+	}
+	_, err := run(ctx, append([]string{"--dry-run"}, steps...)...)
+	return err
 }
 
 func describeComposePlan(profile ComposeProfile, action string, config []byte) (ComposePlan, error) {

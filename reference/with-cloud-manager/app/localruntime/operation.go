@@ -459,6 +459,10 @@ func (p OperationPlan) rollbackObserved(state string) bool {
 }
 
 func (p OperationPlan) rejectionObserved(state string) bool {
+	if state == composeImagePreparationFailed {
+		manifest, ok := p.composeCatalogManifest()
+		return ok && len(manifest.PullImages) != 0
+	}
 	return p.rollbackObserved(state) || p.firewallBound() && state == firewallNotDispatched || p.Kind == SiteRecoveryDrillKind && state == recoveryObjectivesMissed ||
 		p.composeCatalogBound() && state == composeDeploymentFailed && (p.Action == "install" || p.Action == "recreate" || p.Action == "rollback") ||
 		p.Kind == projectRuntimeInstallKind && state == runtimeInstallNotDispatched ||

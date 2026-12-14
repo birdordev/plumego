@@ -21,6 +21,7 @@ type composeCatalogManifest struct {
 	DependenciesSHA  string                `json:"dependencies_sha256"`
 	Images           []composeCatalogImage `json:"images"`
 	ExternalVolumes  []string              `json:"external_volumes,omitempty"`
+	PullImages       []string              `json:"pull_images,omitempty"`
 }
 
 func (p OperationPlan) composeCatalogBound() bool { return p.Kind == "compose" && p.Manifest != "" }
@@ -72,14 +73,22 @@ func validComposeCatalogState(action, candidate, current string) bool {
 func validComposeCatalogResources(m composeCatalogManifest) bool {
 	services := m.Resolved.Services
 	if len(services) == 0 || len(services) > 3 || len(m.Images) != len(services) ||
-		len(m.ExternalVolumes) > 4 || !slices.IsSorted(services) || !slices.IsSorted(m.ExternalVolumes) {
+		len(m.ExternalVolumes) > 4 || !slices.IsSorted(services) || !slices.IsSorted(m.ExternalVolumes) ||
+		len(m.PullImages) > len(services) || len(m.PullImages) != 0 && !composeActionMayPull(m.Target.Action) {
 		return false
 	}
+	pending := m.PullImages
 	for i, name := range services {
 		img := m.Images[i]
 		if !validLabel.MatchString(name) || i > 0 && name == services[i-1] ||
 			img.Service != name || !delivery.ValidPinnedImage(img.Reference) {
 			return false
+		}
+		if len(pending) != 0 && pending[0] == name {
+			if registryAuthority(img.Reference) == "" {
+				return false
+			}
+			pending = pending[1:]
 		}
 	}
 	for i, volume := range m.ExternalVolumes {
@@ -87,7 +96,7 @@ func validComposeCatalogResources(m composeCatalogManifest) bool {
 			return false
 		}
 	}
-	return true
+	return len(pending) == 0
 }
 
 func normalizedComposeRuntime(runtime string) string {

@@ -6,7 +6,7 @@
 
 已准备的版本可登记到 [Compose 站点目录](compose-site-catalog.md)，由控制台发起部署预检和独立审批。
 
-`site-delivery catalog` 列出 `web`、`static-site` 和 `web-postgres`。应用 JSON 包含 `name`、`version`、`template`、`image`、`port`、`health_path`。静态网站另外读取 `title`，使用包含 Python 3 的固定摘要镜像，健康路径为 `/readyz`。通用 Web 镜像负责监听指定端口并提供健康路径。镜像在操作前预拉取到指定引擎。
+`site-delivery catalog` 列出 `web`、`static-site` 和 `web-postgres`。应用 JSON 包含 `name`、`version`、`template`、`image`、`port`、`health_path`。静态网站另外读取 `title`，使用包含 Python 3 的固定摘要镜像，健康路径为 `/readyz`。通用 Web 镜像负责监听指定端口并提供健康路径。镜像可以预拉取到指定引擎。 [Compose 模板拉取私有镜像](compose-registry-credentials.md)
 
 `web-postgres` 另外指定 `database.image`、`database.name`、`database.user` 和 `database.credentials`。其中 credentials 是站点已有的外部 Docker 卷名，卷内包含可供容器读取的 `password` 文件。PostgreSQL 使用独立的数据卷，应用通过 `DB_HOST`、`DB_NAME`、`DB_USER` 和 `DB_PASSWORD_FILE` 读取连接设置。
 
@@ -40,7 +40,7 @@ Linux 连接器可以通过 Podman 的 Docker 兼容 Unix 套接字管理 Compos
 }
 ```
 
-计划绑定引擎和解析后的配置。安装、启动、停止、重建和版本回滚须经审批执行。站点冻结配置后重新解析并比对批准的摘要，保留容器命令中的字面美元符。预演只检查拟执行的变更，因此当前版本不健康时也可以生成回滚计划。执行后根据 Compose 项目标签、操作标记和容器详情中的结构化健康状态核对结果。已声明健康检查的容器须通过检查。预先将使用摘要固定的镜像放入目标 Podman 存储。连接器应由目标套接字所属的站点账号运行。
+计划绑定引擎和解析后的配置。安装、启动、停止、重建和版本回滚须经审批执行。站点冻结配置后重新解析并比对批准的摘要，保留容器命令中的字面美元符。预演只检查拟执行的变更，因此当前版本不健康时也可以生成回滚计划。执行后根据 Compose 项目标签、操作标记和容器详情中的结构化健康状态核对结果。已声明健康检查的容器须通过检查。可将固定摘要镜像预先放入目标 Podman 存储，也可按站点目录触发私有镜像拉取。连接器应由目标套接字所属的站点账号运行。 [仓库配置](compose-registry-credentials.md)
 
 在独立 Linux 验收环境，先用 `id -u`、`podman info --format '{{.Host.Security.Rootless}}'` 和 `systemctl --user is-active podman.socket` 核对连接器账号和引擎权限。`TestLiveManagedCompose` 可使用 `CMP_TEST_MANAGED_COMPOSE_PROFILE`、`CMP_TEST_MANAGED_COMPOSE_PROJECT`、`CMP_TEST_MANAGED_COMPOSE_UPGRADE` 和 `CMP_TEST_MANAGED_COMPOSE_INSTALL=1` 验证安装、升级与回滚。设置 `CMP_TEST_MANAGED_COMPOSE_BAD_UPGRADE` 可注入健康检查失败版本，`CMP_TEST_MANAGED_COMPOSE_URL` 指定返回当前版本号的回环健康端点。执行阶段的错误和暂存清理错误会同时返回，连接器在提交回执前记录操作 ID、类型和失败阶段。 [Lima 的 Podman 环境](https://lima-vm.io/docs/examples/containers/podman/) · [Docker Compose 独立二进制](https://docs.docker.com/compose/install/standalone/)
 

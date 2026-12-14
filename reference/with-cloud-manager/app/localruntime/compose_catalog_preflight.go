@@ -85,21 +85,25 @@ func (a agent) pollComposeCatalog(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	targets, paths, catalogErr := composeCatalogEntries(ctx, a.config)
+	targets, entries, catalogErr := composeCatalogEntries(ctx, a.config)
 	return pollConnectorPreflight(a, ctx, token, "compose", targets, catalogErr,
 		func(ctx context.Context, work composeCatalogInput) (*OperationPlan, error) {
 			ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 			defer cancel()
-			return prepareComposeCatalog(ctx, a.config, work, targets[work.Profile], paths[work.Profile])
+			return prepareComposeCatalog(ctx, a.config, work, targets[work.Profile], entries[work.Profile])
 		})
 }
 
-func prepareComposeCatalog(ctx context.Context, cfg collectorConfig, work composeCatalogInput, target composeCatalogTarget, path string) (*OperationPlan, error) {
-	if path == "" || work.Profile != target.key() || work.Generation != target.Generation {
+func prepareComposeCatalog(ctx context.Context, cfg collectorConfig, work composeCatalogInput, target composeCatalogTarget, entry composeCatalogEntry) (*OperationPlan, error) {
+	if entry.Bundle == "" || work.Profile != target.key() || work.Generation != target.Generation {
 		return nil, ErrConflict
 	}
-	bundle, profile, err := describeComposeCatalogBundle(cfg, path)
+	bundle, profile, err := describeComposeCatalogBundle(cfg, entry.Bundle)
 	if err != nil || bundle.SHA256 != target.BundleSHA {
+		return nil, errors.Join(ErrConflict, err)
+	}
+	bound, err := entry.bindTarget(target, profile)
+	if err != nil || bound != target || !entry.bindsComposeImages(bundle.Application) {
 		return nil, errors.Join(ErrConflict, err)
 	}
 	client, closeClient, err := localDockerClient(profile.Socket)
@@ -107,14 +111,15 @@ func prepareComposeCatalog(ctx context.Context, cfg collectorConfig, work compos
 		return nil, err
 	}
 	defer closeClient()
-	resolved, err := planCompose(ctx, profile, target.Action, func(ctx context.Context) error {
-		return profile.verifyEngine(ctx, client)
-	}, profile.run)
-	if err != nil {
+	if err := profile.verifyEngine(ctx, client); err != nil {
 		return nil, err
 	}
 	raw, err := profile.run(ctx, "config", "--format", "json")
-	if err != nil || digest(raw) != resolved.ConfigSHA256 {
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := describeComposePlan(profile, target.Action, raw)
+	if err != nil {
 		return nil, errors.Join(ErrConflict, err)
 	}
 	state, err := readComposeCatalogState(ctx, client, resolved, target.LoopbackPort)
@@ -125,12 +130,28 @@ func prepareComposeCatalog(ctx context.Context, cfg collectorConfig, work compos
 	if err != nil {
 		return nil, err
 	}
-	dependencies, external, err := observeComposeCatalogDependencies(ctx, client, target.Action, target.Project, images, volumes)
+	dependencies, err := readComposeCatalogDependencies(ctx, client, target.Action, target.Project, images, volumes)
 	if err != nil {
 		return nil, err
 	}
+	pending := dependencies.pending(images)
+	if len(pending) != 0 {
+		if _, err := entry.prepareImagePulls(images, pending); err != nil {
+			return nil, err
+		}
+	} else if err := dryRunCompose(ctx, profile.run, target.Action); err != nil {
+		return nil, err
+	}
+	if err := profile.verifyEngine(ctx, client); err != nil {
+		return nil, err
+	}
+	current, err := profile.run(ctx, "config", "--format", "json")
+	if err != nil || digest(current) != resolved.ConfigSHA256 {
+		return nil, errors.Join(ErrConflict, err)
+	}
 	m := composeCatalogManifest{Target: target, Resolved: resolved, CurrentConfigSHA: state.configuration,
-		InstancesSHA: state.instances, DependenciesSHA: dependencies, Images: images, ExternalVolumes: external}
+		InstancesSHA: state.instances, DependenciesSHA: dependencies.fingerprint(images),
+		Images: images, ExternalVolumes: dependencies.external, PullImages: pending}
 	body, err := json.Marshal(m)
 	if err != nil {
 		return nil, err

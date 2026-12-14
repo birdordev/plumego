@@ -115,14 +115,28 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 		if beforeWrite == nil && (profile.Runtime == "podman" || catalogBound) {
 			return "", false, operationError("authorization", ErrConflict)
 		}
+		var dependencies composeCatalogDependencies
+		var pulls []composePreparedPull
 		if catalogBound {
-			if err := verifyComposeCatalogExecution(ctx, config, client, plan, catalog, raw); err != nil {
+			dependencies, pulls, err = prepareComposeCatalogExecution(ctx, config, client, plan, catalog, raw)
+			if err != nil {
 				return "", false, operationError("plan", err)
 			}
 		}
 		if beforeWrite != nil {
 			if err := beforeWrite(ctx); err != nil {
 				return "", false, operationError("authorization", err)
+			}
+		}
+		if len(pulls) != 0 {
+			if err := runComposeCatalogImagePulls(ctx, profile, client, catalog, raw, dependencies, pulls); err != nil {
+				return composeImagePreparationFailed, true, err
+			}
+			if err := dryRunCompose(ctx, frozen.run, plan.Action); err != nil {
+				return composeImagePreparationFailed, true, operationError("staging", err)
+			}
+			if err := beforeWrite(ctx); err != nil {
+				return composeImagePreparationFailed, true, operationError("authorization", err)
 			}
 		}
 		if catalogBound {

@@ -12,8 +12,9 @@ import (
 const maxComposeCatalogBundles = 16
 
 type composeCatalogEntry struct {
-	Bundle  string   `json:"bundle"`
-	Actions []string `json:"actions"`
+	Bundle              string            `json:"bundle"`
+	Actions             []string          `json:"actions"`
+	RegistryCredentials map[string]string `json:"registry_credentials,omitempty"`
 }
 
 type composeCatalogTarget struct {
@@ -54,6 +55,14 @@ func (cfg collectorConfig) validComposeCatalog() bool {
 			return false
 		}
 		seen[entry.Bundle] = true
+		if len(entry.RegistryCredentials) > 3 {
+			return false
+		}
+		for authority, file := range entry.RegistryCredentials {
+			if authority == "" || registryAuthority(authority+"/image") != authority || !cleanAbsolute(file) {
+				return false
+			}
+		}
 		actions := make(map[string]bool, len(entry.Actions))
 		for _, action := range entry.Actions {
 			if len(composeSteps(action)) == 0 || actions[action] {
@@ -89,17 +98,21 @@ func describeComposeCatalogBundle(cfg collectorConfig, path string) (delivery.Co
 	return bundle, profile, nil
 }
 
-func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCatalogTargets, map[string]string, error) {
+func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCatalogTargets, map[string]composeCatalogEntry, error) {
 	targets := make(composeCatalogTargets)
-	paths := make(map[string]string)
+	entries := make(map[string]composeCatalogEntry)
 	var catalogErr error
 	for _, entry := range cfg.ComposeCatalog {
 		if err := ctx.Err(); err != nil {
-			return targets, paths, errors.Join(catalogErr, err)
+			return targets, entries, errors.Join(catalogErr, err)
 		}
 		bundle, profile, err := describeComposeCatalogBundle(cfg, entry.Bundle)
 		if err != nil {
 			catalogErr = errors.Join(catalogErr, err)
+			continue
+		}
+		if !entry.bindsComposeImages(bundle.Application) {
+			catalogErr = errors.Join(catalogErr, errRegistryCredential)
 			continue
 		}
 		runtime := profile.Runtime
@@ -113,19 +126,29 @@ func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCat
 			if _, exists := targets[key]; exists {
 				return make(composeCatalogTargets), nil, errors.Join(catalogErr, ErrConflict)
 			}
-			raw, err := json.Marshal(struct {
-				Target  composeCatalogTarget
-				Profile ComposeProfile
-			}{t, profile})
+			target, err := entry.bindTarget(t, profile)
 			if err != nil {
 				return make(composeCatalogTargets), nil, errors.Join(catalogErr, err)
 			}
-			t.Generation = digest(raw)
-			targets[key], paths[key] = t, entry.Bundle
+			targets[key], entries[key] = target, entry
 		}
 	}
 	if !targets.valid() {
 		return make(composeCatalogTargets), nil, errors.Join(catalogErr, ErrInvalid)
 	}
-	return targets, paths, catalogErr
+	return targets, entries, catalogErr
+}
+
+func (entry composeCatalogEntry) bindTarget(target composeCatalogTarget, profile ComposeProfile) (composeCatalogTarget, error) {
+	target.Generation = ""
+	raw, err := json.Marshal(struct {
+		Target              composeCatalogTarget
+		Profile             ComposeProfile
+		RegistryCredentials map[string]string `json:",omitempty"`
+	}{target, profile, entry.RegistryCredentials})
+	if err != nil {
+		return composeCatalogTarget{}, err
+	}
+	target.Generation = digest(raw)
+	return target, nil
 }

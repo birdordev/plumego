@@ -18,7 +18,8 @@ try {
   try {
     for (const path of ['session/store.ts', 'operations/forms/submission.ts', 'operations/forms/attempts.ts',
       'catalog/launch/attempts.ts', 'catalog/launch/submit.ts', 'batches/receipt/api.ts', 'assets/clusters/nodes/drain-report.ts',
-      'local-runtime/delivery/gateway-retirement.ts', 'local-runtime/delivery/api.ts']) {
+      'local-runtime/delivery/gateway-retirement.ts', 'local-runtime/delivery/api.ts',
+      'local-runtime/delivery/compose-catalog.ts']) {
       Object.assign(modules, await server.ssrLoadModule('/src/features/' + path))
     }
   } finally {
@@ -28,7 +29,7 @@ try {
   await rm(cache, { recursive: true, force: true })
 }
 const { setSession, requestVersionedOperation, clearOperationAttempts, catalogAttempt, pendingCatalogLaunch,
-  clearCatalogAttempts, sendCatalogLaunch, submitBatch, lookupBatchByKey, parseDrainReport, readGatewayRetirement, localPlan } = modules
+  clearCatalogAttempts, sendCatalogLaunch, submitBatch, lookupBatchByKey, parseDrainReport, readGatewayRetirement, localPlan, readComposeCatalogManifest } = modules
 
 const project = '/v1/tenants/lab/projects/compute'
 const target = project + '/instance-operations'
@@ -89,6 +90,28 @@ test('reads the native site approval with three instance digests and keeps Compo
   assert.equal(parse({ ...base, native_reclaim_tree_sha256: scheduled.native_reclaim_tree_sha256 }), undefined)
   assert.equal(parse({ ...native, reclaim_runtime: true }), undefined)
   assert.equal(parse({ ...native, native_invocation_sha256: native.native_invocation_sha256.slice(1) }), undefined)
+})
+
+test('lists only missing, registry-qualified images of an approved Compose release', () => {
+  const hash = 'a'.repeat(64)
+  const target = { project: 'shop', version: 'v1', template: 'web-postgres', runtime: 'docker', action: 'install',
+    bundle_sha256: hash, generation: hash, loopback_port: 8443 }
+  const resolved = { project: target.project, version: target.version, action: target.action, services: ['database', 'web'],
+    engine_sha256: hash, config_sha256: hash, plan_sha256: hash }
+  const plan = { target, resolved, instances_sha256: hash, dependencies_sha256: hash, images: [
+    { service: 'database', reference: 'docker.io/library/postgres@sha256:' + hash },
+    { service: 'web', reference: 'registry.example.test:5443/team/shop@sha256:' + hash },
+  ], pull_images: ['web'] }
+  const parse = (value) => readComposeCatalogManifest(JSON.stringify(value))
+  assert.deepEqual(parse(plan), plan)
+  for (const pending of [[], ['worker'], ['web', 'web'], ['web', 'database']]) {
+    assert.equal(parse({ ...plan, pull_images: pending }), undefined)
+  }
+  assert.equal(parse({ ...plan, images: [plan.images[0], { service: 'web', reference: 'team/shop@sha256:' + hash }] }), undefined)
+  assert.equal(parse({ ...plan, target: { ...target, action: 'stop' }, resolved: { ...resolved, action: 'stop' },
+    current_config_sha256: hash }), undefined)
+  const { pull_images: _pullImages, ...legacy } = plan
+  assert.deepEqual(parse(legacy), legacy)
 })
 
 beforeEach(() => {

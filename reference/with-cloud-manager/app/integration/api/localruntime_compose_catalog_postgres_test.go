@@ -23,6 +23,9 @@ func TestComposeCatalogPreflightApproval(t *testing.T) {
 	t.Run("confirmed deployment failure", func(t *testing.T) {
 		checkComposeCatalogPreflightApproval(t, "rejected", "compose_deployment_failed")
 	})
+	t.Run("private image preparation failure", func(t *testing.T) {
+		checkComposeCatalogPreflightApproval(t, "rejected", "compose_image_preparation_failed")
+	})
 }
 
 func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string) {
@@ -56,10 +59,11 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string) 
 			testsupport.DecodeProjectData(t, rec, out)
 		}
 	}
-	plan := composeCatalogApprovalFixture(t)
+	plan := composeCatalogApprovalFixture(t, state == "compose_image_preparation_failed")
 	key := composeFixtureDigest(strings.Join([]string{"compose-catalog-v1", plan.Target, plan.Version, plan.Action}, "\x00"))
 	var manifest struct {
 		Target json.RawMessage
+		Pull   []string `json:"pull_images"`
 	}
 	if err := json.Unmarshal([]byte(plan.Manifest), &manifest); err != nil {
 		t.Fatal(err)
@@ -119,6 +123,10 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string) 
 	send("POST", claimURL, "agent", targets, 200, nil)
 	send("POST", operations+"/"+id+"/authorize", "agent", lease, 200, nil)
 	send("POST", operations+"/"+id+"/renew", "agent", lease, 200, nil)
+	if len(manifest.Pull) == 0 {
+		invalid := map[string]string{"lease": work.Lease, "sha256": plan.SHA256, "status": "rejected", "state": "compose_image_preparation_failed"}
+		send("PUT", operations+"/"+id+"/receipt", "agent", invalid, 409, nil)
+	}
 	var completed localruntime.Operation
 	send("PUT", operations+"/"+id+"/receipt", "agent", result, 200, &completed)
 	if completed.Status != terminal || completed.WriteAuthorizedAt == nil || completed.Receipt == nil || completed.Receipt.State != state {
@@ -132,7 +140,7 @@ func composeFixtureDigest(body string) string {
 	return hex.EncodeToString(hash[:])
 }
 
-func composeCatalogApprovalFixture(t *testing.T) localruntime.OperationPlan {
+func composeCatalogApprovalFixture(t *testing.T, pulls bool) localruntime.OperationPlan {
 	t.Helper()
 	if path := os.Getenv("CMP_TEST_COMPOSE_CATALOG_PLAN_FILE"); path != "" {
 		raw, err := os.ReadFile(path)
@@ -154,7 +162,11 @@ func composeCatalogApprovalFixture(t *testing.T) localruntime.OperationPlan {
 	target := `{"project":"catalog-site","version":"v1","template":"static-site","runtime":"docker","loopback_port":18881,"action":"install","bundle_sha256":"` +
 		bundle + `","generation":"` + generation + `"}`
 	p.Manifest = `{"target":` + target + `,"resolved":` + workspaceJSON(t, resolved) +
-		`,"instances_sha256":"` + engine + `","dependencies_sha256":"` + engine + `","images":[{"service":"web","reference":"python@sha256:` + bundle + `"}]}`
+		`,"instances_sha256":"` + engine + `","dependencies_sha256":"` + engine + `","images":[{"service":"web","reference":"registry.example.test/team/python@sha256:` + bundle + `"}]`
+	if pulls {
+		p.Manifest += `,"pull_images":["web"]`
+	}
+	p.Manifest += "}"
 	p.SHA256 = composeFixtureDigest(strings.Join([]string{"site-compose-catalog-v1", p.Target, p.Version, p.Action, config, p.BaselineSHA256, p.Manifest}, "\x00"))
 	return p
 }
