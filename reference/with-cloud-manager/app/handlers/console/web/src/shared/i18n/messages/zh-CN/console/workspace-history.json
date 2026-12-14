@@ -1,0 +1,9 @@
+{
+  "workspace_history.title": "文件操作记录",
+  "workspace_history.search": "操作编号或文件路径",
+  "workspace_history.apply": "搜索",
+  "workspace_history.source": "源路径",
+  "workspace_history.target": "目标路径",
+  "workspace_history.created_at": "提交时间",
+  "workspace_history.empty": "没有符合条件的文件操作。"
+}

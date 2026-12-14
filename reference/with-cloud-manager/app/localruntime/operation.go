@@ -22,6 +22,15 @@ const (
 	operationCancelled = "cancelled"
 )
 
+func validLocalOperationStatus(status string) bool {
+	switch status {
+	case operationRequested, operationApproved, operationClaimed, operationSucceeded, operationRejected, operationUncertain, operationCancelled:
+		return true
+	default:
+		return false
+	}
+}
+
 type OperationPlan struct {
 	Manifest       string `json:"manifest,omitempty"`
 	Size           int64  `json:"size,omitempty"`

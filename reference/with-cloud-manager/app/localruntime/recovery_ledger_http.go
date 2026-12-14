@@ -33,7 +33,7 @@ func readRecoveryLedger(ctx context.Context, store Store, r *http.Request, req r
 			}
 		case "status":
 			query.Status = items[0]
-			if !validRecoveryLedgerStatus(query.Status) {
+			if !validLocalOperationStatus(query.Status) {
 				return nil, ErrInvalid
 			}
 		case "after":
@@ -43,15 +43,6 @@ func readRecoveryLedger(ctx context.Context, store Store, r *http.Request, req r
 		}
 	}
 	return store.recoveryLedger(ctx, req.token, req.scope, query)
-}
-
-func validRecoveryLedgerStatus(status string) bool {
-	switch status {
-	case operationRequested, operationApproved, operationClaimed, operationSucceeded, operationRejected, operationUncertain, operationCancelled:
-		return true
-	default:
-		return false
-	}
 }
 
 func recoveryLedgerHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {

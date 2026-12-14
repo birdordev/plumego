@@ -688,7 +688,7 @@ site-delivery files-publish-plan -files "$files_profile" -id "$operation"
 
 控制台仅在登记根目录所属的挂载内列目录、预览和编辑。嵌套挂载不会出现在控制台列表中。需要纳管的挂载应单独登记为工作区。Linux 连接器通过 `/proc/self/fdinfo` 读取实际文件描述符的挂载身份，同一设备上的 bind mount 也会被隔离。macOS 使用文件描述符所属的文件系统身份。
 
-发布环境使用 HTTPS 保持浏览器安全上下文。目录、配置文件、挂载或角色发生变更时，刷新工作区列表后重新读取。
+发布环境使用 HTTPS 保持浏览器安全上下文。目录、配置文件、挂载或角色发生变更时，刷新工作区列表后重新读取。项目管理员可在工作区查看[文件操作记录](workspace-operation-history.md)。
 
 ### 控制台文件下载
 

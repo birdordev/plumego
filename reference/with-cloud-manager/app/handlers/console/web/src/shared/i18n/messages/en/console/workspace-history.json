@@ -1,0 +1,9 @@
+{
+  "workspace_history.title": "File operation history",
+  "workspace_history.search": "Operation ID or file path",
+  "workspace_history.apply": "Search",
+  "workspace_history.source": "Source path",
+  "workspace_history.target": "Destination path",
+  "workspace_history.created_at": "Submitted at",
+  "workspace_history.empty": "No file operations match these filters."
+}

@@ -5,12 +5,14 @@ import { translate } from '@/shared/i18n/runtime'
 import { listWorkspaces } from './api'
 import { WorkspaceDirectory } from './WorkspaceDirectory'
 import { WorkspaceUploadQuota } from './WorkspaceUploadQuota'
+import { WorkspaceOperationHistory } from './history/WorkspaceOperationHistory'
 
 export function WorkspaceFilesPanel({ connector }: { connector: string }) {
   const target = connector + '/file-workspaces'
   const state = useMonitorRead(target, listWorkspaces, 20_000)
   const [selected, select] = useState('')
   const [quota, showQuota] = useState(false)
+  const [history, showHistory] = useState(false)
   const workspaces = state?.data?.items ?? []
   const site = workspaces.find((candidate) => candidate.name === selected) ?? workspaces[0]
   return <section>
@@ -28,6 +30,10 @@ export function WorkspaceFilesPanel({ connector }: { connector: string }) {
           {workspaces.map(({ name }) => <option key={name} value={name}>{name}</option>)}
         </select>
       </label>
+      <button type="button" aria-expanded={history} onClick={() => showHistory((open) => !open)}>
+        {translate('workspace_history.title')}
+      </button>
+      {history && <WorkspaceOperationHistory key={target + '/' + site.name} connector={connector} workspace={site.name} />}
       <WorkspaceDirectory key={target + '/' + site.name + '/' + site.generation} target={target} site={site} />
     </> : null}
   </section>

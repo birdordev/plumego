@@ -1,0 +1,9 @@
+{
+  "workspace_history.title": "檔案操作記錄",
+  "workspace_history.search": "操作編號或檔案路徑",
+  "workspace_history.apply": "搜尋",
+  "workspace_history.source": "來源路徑",
+  "workspace_history.target": "目標路徑",
+  "workspace_history.created_at": "提交時間",
+  "workspace_history.empty": "沒有符合條件的檔案操作。"
+}

@@ -205,6 +205,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	clickHousePreflightHTTP().hints(hints, operation)
 	cacheAOFPreflightHTTP().hints(hints, operation)
 	workspaceReadHints(hints, operation)
+	workspaceOperationHistoryHints(hints, operation)
 	workspaceEditHints(hints, operation)
 	workspaceRecycleHints(hints, operation)
 	workspaceCopyHints(hints, operation)

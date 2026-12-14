@@ -30,7 +30,7 @@
 | P0 应用模板和商店 | 有站点规范导出和已登记 Compose 版本的网页预检、审批、安装、启停、升级、回滚与卸载。支持 OCI 离线导入，审批后可从站点仓库拉取缺失镜像。网页可预览并审批发布标题和服务运行参数变更 | 逐模板完成现场验收 |
 | P0 站点与原生 LNMP | 有 Compose 交付、Caddy 站点接管、Compose 和原生 LNMP 的网页审批退役。原生站点支持激活、发布审批、Caddy 域名、HTTPS、证书、联合恢复点和专属目录到期回收 | 网页完成反代、PHP、静态、站点组和多版本并行。用目标机房验证到期回收和恢复 |
 | P0 证书与域名 | 有云 DNS、证书监控、PEM 导入和网页绑定审批。内网站点支持从网页预检并审批自签版本生成，回执可核对证书指纹和有效期。独立 TLS 入口支持热切换、ACME 自动签发、续期和经独立审批的后继账号轮换 | 在实际负载均衡器上验收既有站点首次迁入 TLS 入口，并使用实际 CA 和腾讯云、阿里云、华为云 DNS 完成现场验证 |
-| P0 文件工作台 | 已有浏览、在线编辑、批量操作、ZIP、256 MiB 流式上传和下载。项目管理员可查看和调整共用上传配额，续传按浏览器登录会话隔离 | 补齐细粒度权限和操作级搜索。其他归档格式按能力回归 |
+| P0 文件工作台 | 已有浏览、在线编辑、批量操作、ZIP、256 MiB 流式上传和下载。项目管理员可查看和调整共用上传配额，续传按浏览器登录会话隔离。选定工作区后可按操作编号、路径、类型和状态查询审批记录 | 补齐细粒度权限。其他归档格式按能力回归 |
 | P0 本地数据库管理 | 有备份与恢复执行器及云数据库资产页面 | 按 MySQL 系、PostgreSQL、ClickHouse、Redis、Valkey、MongoDB 及需要纳管的其他引擎完成实例、用户及权限、配置与复制关系的网页操作 |
 | P0 恢复工作台 | 有站点联合恢复点、原生 LNMP 隔离恢复、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复。项目级台账可按连接器筛选审批进度及经校验的 RPO／RTO，并直达原操作单 | 扩大网页恢复计划覆盖范围，联动备份保留、隔离目标、逐分片或逐卷验证与读回。纳入云端恢复和现场缺档、不匹配证据 |
 | P1 备份仓库和计划 | 有本地仓库、配额、保留与计划备份 | 逐后端验证本地、S3、SFTP 和 WebDAV 的配置、连通性、失败重试、保留、校验和恢复。增加面板自身的隔离恢复 |
@@ -48,6 +48,10 @@
 现有实现入口见 [多云参考服务](../../../../reference/with-cloud-manager/README.md)、[应用交付](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md)、[机房运维](../../../../reference/with-cloud-manager/docs/operations/k3s-fleet.md)、[混合环境验收](../../../../reference/with-cloud-manager/docs/acceptance/hybrid-runtime.md) 和 [站点容器监控](../../../../reference/with-cloud-manager/docs/resources/container-monitor.md)。
 
 ## 近期任务卡
+
+### 已交付 · 文件工作台操作检索
+
+- 隔离 PostgreSQL 验证了工作区、连接器和项目隔离，拒绝了查看者、审批人和连接器直接查询。路径检索覆盖源文件、目标文件和归档成员。52 条同时间戳记录验证了游标顺序及换条件后拒绝旧游标。Chrome 在 390 像素窗口验证了简中翻页、归档成员搜索和原审批单详情，以及英文和繁中筛选后的空结果。质量检查对应第 17–25、26–31、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/workspace-operation-history.md)
 
 ### 已交付 · 独立 TLS 入口的 ACME 账号轮换
 

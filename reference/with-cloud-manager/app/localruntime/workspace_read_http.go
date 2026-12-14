@@ -17,6 +17,7 @@ const workspaceRequests = workspaceRoot + "/requests"
 func registerWorkspaceReads(app *core.App, store Store) error {
 	return errors.Join(
 		app.Get(workspaceRoot, handler(store, app.Logger(), http.StatusOK, workspaceCatalog)),
+		app.Get(workspaceOperationHistoryRoute, handler(store, app.Logger(), http.StatusOK, readWorkspaceOperationHistory)),
 		app.Post(workspaceRequests, handler(store, app.Logger(), http.StatusCreated, requestWorkspaceRead)),
 		app.Get(workspaceRequests+"/:read", handler(store, app.Logger(), http.StatusOK, readWorkspaceState)),
 		app.Delete(workspaceRequests+"/:read", handler(store, app.Logger(), http.StatusOK, releaseWorkspaceRead)),
