@@ -57,6 +57,25 @@ func AlertHandler(store alerts.Store, logger plumelog.StructuredLogger) http.Han
 }
 
 func lookupOrAcknowledgeAlert(ctx context.Context, r *http.Request, store alerts.Store, token string, scope identity.Scope, id string) (alerts.Alert, error) {
+	if r.Method == http.MethodPut {
+		if r.URL.RawQuery != "" {
+			return alerts.Alert{}, alerts.ErrInvalid
+		}
+		revision, ok := transport.AccountRevision(r)
+		if !ok {
+			return alerts.Alert{}, alerts.ErrStale
+		}
+		var input struct {
+			Seconds *int64 `json:"seconds"`
+		}
+		if err := contract.DecodeUniqueJSONRequest(r, &input, contract.JSONRequestOptions{MaxBytes: 1024}); err != nil {
+			return alerts.Alert{}, err
+		}
+		if input.Seconds == nil {
+			return alerts.Alert{}, alerts.ErrInvalid
+		}
+		return store.SilenceNotifications(ctx, token, scope, id, revision, *input.Seconds)
+	}
 	if r.Method != http.MethodPost {
 		return store.Get(ctx, token, scope, id)
 	}

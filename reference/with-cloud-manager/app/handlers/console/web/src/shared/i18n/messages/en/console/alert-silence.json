@@ -1,0 +1,10 @@
+{
+  "alert_silence.title": "Alert notification silence",
+  "alert_silence.until": "Notifications paused until {{0}}",
+  "alert_silence.duration": "Pause duration",
+  "alert_silence.quarter_hour": "15 minutes",
+  "alert_silence.hour": "1 hour",
+  "alert_silence.day": "24 hours",
+  "alert_silence.pause": "Pause notifications",
+  "alert_silence.resume": "Resume notifications"
+}

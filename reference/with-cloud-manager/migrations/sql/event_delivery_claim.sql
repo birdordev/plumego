@@ -7,6 +7,8 @@ WITH receiver AS MATERIALIZED (
           AND pending.delivered_at IS NULL AND pending.failed_at IS NULL
           AND pending.available_at<=statement_timestamp()
           AND (pending.lease_until IS NULL OR pending.lease_until<=statement_timestamp())
+          AND NOT EXISTS (SELECT FROM cmp_project_alerts a WHERE a.alert_id=pending.alert_id
+              AND a.notification_silenced_until>statement_timestamp())
         ORDER BY pending.available_at,pending.sequence NULLS LAST,pending.public_id
         LIMIT 1
     ) AS ready
@@ -21,6 +23,8 @@ WITH receiver AS MATERIALIZED (
         WHERE (o.sink_id,o.is_terminal_backfill)=(r.sink_id,r.is_terminal_backfill)
           AND o.delivered_at IS NULL AND o.failed_at IS NULL AND o.available_at<=statement_timestamp()
           AND (o.lease_until IS NULL OR o.lease_until<=statement_timestamp())
+          AND NOT EXISTS (SELECT FROM cmp_project_alerts a WHERE a.alert_id=o.alert_id
+              AND a.notification_silenced_until>statement_timestamp())
         ORDER BY o.available_at,o.sequence NULLS LAST,o.public_id
         LIMIT 1 FOR UPDATE OF o SKIP LOCKED
     ) AS eligible

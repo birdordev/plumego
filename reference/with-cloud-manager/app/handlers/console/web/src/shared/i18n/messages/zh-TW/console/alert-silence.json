@@ -1,0 +1,10 @@
+{
+  "alert_silence.title": "單筆告警靜音",
+  "alert_silence.until": "通知暫停至 {{0}}",
+  "alert_silence.duration": "靜音時間",
+  "alert_silence.quarter_hour": "15 分鐘",
+  "alert_silence.hour": "1 小時",
+  "alert_silence.day": "24 小時",
+  "alert_silence.pause": "暫停通知",
+  "alert_silence.resume": "恢復通知"
+}

@@ -36,6 +36,7 @@ type Alert struct {
 	AcknowledgedBy   string       `json:"acknowledged_by,omitempty"`
 	ResolvedAt       *time.Time   `json:"resolved_at,omitempty"`
 	ResolutionReason string       `json:"resolution_reason,omitempty"`
+	SilencedUntil    *time.Time   `json:"silenced_until,omitempty"`
 	Revision         int64        `json:"revision"`
 	BudgetScope      *BudgetScope `json:"budget_scope,omitempty"`
 }
@@ -84,11 +85,11 @@ func authorize(ctx context.Context, tx *sql.Tx, token string, scope identity.Sco
 const alertFields = `alert_id::text,rule,subject_id,resource_kind,account_id,region,source_status,
 	CASE WHEN resolved_at IS NOT NULL THEN 'resolved' WHEN acknowledged_at IS NOT NULL THEN 'acknowledged' ELSE 'open' END,
 	opened_at,acknowledged_at,COALESCE(acknowledged_by,''),resolved_at,revision,
-	COALESCE(asset_id,''),COALESCE(resolution_reason,'')`
+	COALESCE(asset_id,''),COALESCE(resolution_reason,''),notification_silenced_until`
 
 func scanAlert(row interface{ Scan(...any) error }, a *Alert) error {
 	err := row.Scan(&a.ID, &a.Rule, &a.SubjectID, &a.ResourceKind, &a.Account, &a.Region, &a.SourceStatus,
-		&a.Status, &a.OpenedAt, &a.AcknowledgedAt, &a.AcknowledgedBy, &a.ResolvedAt, &a.Revision, &a.AssetID, &a.ResolutionReason)
+		&a.Status, &a.OpenedAt, &a.AcknowledgedAt, &a.AcknowledgedBy, &a.ResolvedAt, &a.Revision, &a.AssetID, &a.ResolutionReason, &a.SilencedUntil)
 	if err == nil && (a.Rule == KubernetesNodeNotReadyRule || a.Rule == KubernetesNodeConditionRule) {
 		subject := a.SubjectID
 		if a.Rule == KubernetesNodeConditionRule {

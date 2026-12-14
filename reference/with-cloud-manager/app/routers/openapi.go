@@ -943,6 +943,12 @@ func alertOpenAPI(hints map[string]openapi.Op, operation func(string, string, st
 	hints["GET "+governance.AlertsRoute] = list
 	hints["GET "+governance.AlertsRoute+"/:alert"] = get
 	hints["POST "+governance.AlertsRoute+"/:alert/acknowledgement"] = ack
+	silence := operation("changeAlertNotificationSilence", "200", "Pause or resume delivery for one alert; returns the new revision ETag", true)
+	silence.Params = ack.Params
+	silence.Body = &openapi.RequestBody{Required: true, Description: "Specify seconds from 0 (resume) to 604800", Content: map[string]openapi.MediaType{
+		"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{"seconds": openapi.Integer}}}}}
+	silence.Responses["412"] = openapi.Response{Description: "Current alert revision required"}
+	hints["PUT "+governance.AlertsRoute+"/:alert/notification-silence"] = silence
 	governance.AlertGroupHints(hints, operation)
 	governance.AlertMaintenanceHints(hints, operation)
 	governance.AlertDeliveryHints(hints, operation)

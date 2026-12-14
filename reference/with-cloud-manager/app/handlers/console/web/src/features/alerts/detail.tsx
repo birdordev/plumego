@@ -18,6 +18,7 @@ import { projectURL } from '@/features/session/project'
 import { sessionSnapshot } from '@/features/session/store'
 import { alertsCollection } from './collection'
 import { alertDetailSchema } from './schema'
+import { AlertSilence } from './AlertSilence'
 
 function readAlert(target: string, signal: AbortSignal) {
   return request(target, { signal }, alertDetailSchema)
@@ -127,6 +128,10 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
 
   return <>
     <DetailFields fields={fields} />
+    {admin ? <AlertSilence until={alert.silenced_until} resolved={alert.status === 'resolved'} busy={busy}
+      update={(seconds) => { void run(() => request(target + '/notification-silence', {
+        method: 'PUT', match: alert.revision, body: JSON.stringify({ seconds }),
+      }), reload) }} /> : null}
     <div className="row-actions">
       {queueSource ? <button type="button" onClick={() => showOperationBacklog(projectURL(), new URLSearchParams({ account: alert.account }).toString())}>{translate('ui.check_account_backlog')}</button>
         : alert.rule.startsWith('operation_') ? <button type="button" onClick={() => showOperation(alert.subject_id, onReload)}>{translate('ui.view_association_operations')}</button> : null}

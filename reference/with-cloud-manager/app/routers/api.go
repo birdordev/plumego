@@ -113,7 +113,7 @@ func NewAPIWithPodHistory(db *sql.DB, addr string, console *consolehttp.ConsoleC
 		operations.ReadBudgetMigration, billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
 		billing.PullCompletionMigration, billing.PullArchiveProfileMigration, nativeconsole.PriorityVNCGrantMigration, identity.ProjectMemberAdminMigration, identity.ProjectServiceAccountsMigration,
 		identity.IdentityInstallMigration, identity.HumanIdentityStateMigration, identity.TenantProjectAdministrationMigration, identity.TenantOrganizationsMigration)
-	additionalVersions = append(additionalVersions, alerts.MaintenanceMigration, alerts.DeliveryRetriesMigration)
+	additionalVersions = append(additionalVersions, alerts.MaintenanceMigration, alerts.DeliveryRetriesMigration, alerts.SilenceMigration)
 	additionalVersionList := strings.Join(additionalVersions, ",")
 	ready := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
@@ -221,6 +221,7 @@ func NewAPIWithPodHistory(db *sql.DB, addr string, console *consolehttp.ConsoleC
 		app.Get(governance.AuditRoute+"/export", governance.ProjectAuditHandler(auditStore, app.Logger(), true)),
 		app.Get(governance.AlertsRoute, projectAlerts), app.Get(governance.AlertsRoute+"/:alert", projectAlerts),
 		app.Post(governance.AlertsRoute+"/:alert/acknowledgement", projectAlerts),
+		app.Put(governance.AlertsRoute+"/:alert/notification-silence", projectAlerts),
 		governance.RegisterAlertGroups(app, projectAlertStore),
 		governance.RegisterAlertMaintenance(app, projectAlertStore),
 		governance.RegisterAlertDelivery(app, projectAlertStore),

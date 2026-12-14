@@ -26,6 +26,7 @@ export const alertDetailSchema = alertSchema.extend({
   acknowledged_at: time.optional(),
   acknowledged_by: z.string().optional(),
   resolved_at: time.optional(),
+  silenced_until: time.optional(),
   budget_scope: z.object({
     period: z.string(), source: z.enum(['native', 'focus-1.0']), currency: z.string(), basis: z.enum(['billed', 'effective']),
     center: z.string().optional(),

@@ -28,7 +28,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, "0073_dns_zone_outbox"); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, "0092_workload_scale_outbox")
+	if err := dbschema.Apply(ctx, db, "0092_workload_scale_outbox"); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, SilenceMigration)
 }
 
 type ProjectEvaluation func(context.Context, *sql.Tx, string, string) error
