@@ -6,7 +6,7 @@ import { openDetail } from '@/shared/detail/store'
 import { useDetailAction } from '@/shared/detail/useDetailAction'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
-import { alertRules, bucketAlertFindings, bucketDataProtectionFindings, databaseAlertFindings, isContainerAlertRule, alertResolutionLabel, hostThresholdAlertSource, kubernetesAlertSource, websiteTLSAlertSource, queueAlertSources } from './labels'
+import { alertRules, bucketAlertFindings, bucketDataProtectionFindings, databaseAlertFindings, isContainerAlertRule, alertResolutionLabel, hostThresholdAlertSource, kubernetesAlertSource, monitorFreshnessLabel, websiteTLSAlertSource, queueAlertSources } from './labels'
 import { bareMetalAlertLabels, bareMetalAlertSource } from './bare-metal-labels'
 import { kinds } from '@/features/assets/labels'
 import { statuses } from '@/shared/display/status-labels'
@@ -67,6 +67,10 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const affectedCertificate = project && certificateConnector && certificateSource
     ? workspaceHref(project, 'local-runtime', new URLSearchParams({ connector: certificateConnector, certificate_source: certificateSource }).toString())
     : undefined
+  const freshness = monitorFreshnessLabel(alert.rule)
+  const affectedConnector = freshness && project
+    ? workspaceHref(project, 'local-runtime', new URLSearchParams({ connector: alert.subject_id }).toString())
+    : undefined
   const bucketReport = finding && project
     ? workspaceHref(project, 'bucket-protection', new URLSearchParams({ account: alert.account, finding }).toString())
     : undefined
@@ -93,7 +97,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
     ? alertRules[alert.rule] : undefined
   const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
   const kubernetesSource = (isNodeAlert || isWorkloadAlert || isPodAlert) ? kubernetesAlertSource(alert.rule, alert.source_status) ?? alertRules[alert.rule] : undefined
-  const sourceStatus = queueSource ?? protectionSource ?? powerSource ?? kubernetesSource ?? (isContainerAlert ? alertRules[alert.rule] : undefined) ??
+  const sourceStatus = freshness ?? queueSource ?? protectionSource ?? powerSource ?? kubernetesSource ?? (isContainerAlert ? alertRules[alert.rule] : undefined) ??
     hostThresholdAlertSource(alert.rule, alert.source_status) ?? websiteTLSAlertSource(alert.rule, alert.source_status) ?? bareMetalAlertSource(alert.rule, alert.source_status) ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
   const scope = alert.budget_scope
@@ -103,8 +107,8 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   }).toString()) : undefined
   const fields: DetailField[] = [[translate('ui.rule'), alertRules[alert.rule] || alert.rule], [translate('ui.status'), <StateBadge status={alert.status} label={closeReason} />],
     [translate('ui.trigger_time'), timestamp(alert.opened_at)], [translate('ui.trigger_status'), sourceStatus],
-    isCertificateAlert ? [translate('pod.connector'), certificateConnector] : isContainerAlert ? [translate('pod.connector'), connector] : isTagAlert ? [translate('ui.scope_of_inspection'), translate('ui.project_owned_assets')] : [translate('ui.cloud_account'), projectBudgetScope ? translate('ui.project_selected_account') : alert.account],
-    [translate('ui.region'), queueSource ? translate('ui.total_territory') : alert.region || translate('ui.global')], [translate('ui.resource_type'), queueSource ? translate('ui.operation_queue') : isCertificateAlert ? translate('certificates.title') : kinds[alert.resource_kind] || alert.resource_kind],
+    freshness ? [translate('pod.connector'), alert.subject_id] : isCertificateAlert ? [translate('pod.connector'), certificateConnector] : isContainerAlert ? [translate('pod.connector'), connector] : isTagAlert ? [translate('ui.scope_of_inspection'), translate('ui.project_owned_assets')] : [translate('ui.cloud_account'), projectBudgetScope ? translate('ui.project_selected_account') : alert.account],
+    [translate('ui.region'), queueSource ? translate('ui.total_territory') : alert.region || translate('ui.global')], [translate('ui.resource_type'), queueSource ? translate('ui.operation_queue') : isCertificateAlert ? translate('certificates.title') : freshness ? translate('pod.connector') : kinds[alert.resource_kind] || alert.resource_kind],
     isCertificateAlert ? [translate('certificates.source'), certificateSource] : finding ? [translate('ui.scope_of_inspection'), translate('ui.the_bin_belongs_to_this_project_under_the_cloud_account')] : isTagAlert ? [translate('ui.label_rule_version'), alert.subject_id.split('/')[0]]
       : queueSource ? [translate('ui.scope_of_inspection'), translate('ui.project_operations_under_the_cloud_account')]
       : databaseFinding ? [translate('ui.instances_of_databases'), alert.subject_id.split('/').at(-1) ?? alert.subject_id] : [translate('ui.object_id'), alert.asset_id || alert.subject_id]]
@@ -117,7 +121,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   if (alert.node_uid) fields.push([translate('ui.kubernetes_alert_node_uid'), alert.node_uid])
   if (alert.workload_uid) fields.push([translate('ui.kubernetes_alert_workload_uid'), alert.workload_uid])
   if (alert.acknowledged_at) fields.push([translate('ui.confirmed_8a89ba32'), alert.acknowledged_by || '—'], [translate('ui.time_confirmed'), timestamp(alert.acknowledged_at)])
-  const hasCloseReason = isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert || isPodAlert || isContainerAlert || isCacheAlert ||
+  const hasCloseReason = Boolean(freshness) || isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert || isPodAlert || isContainerAlert || isCacheAlert ||
     finding === 'public_access_block_incomplete' || bucketDataProtectionFindings[alert.rule]
   if (alert.resolved_at) fields.push([hasCloseReason ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
 
@@ -145,6 +149,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
       {affectedAsset ? <a href={affectedAsset}>{translate('ui.view_resource_list')}</a> : null}
       {affectedPod ? <a href={affectedPod}>{translate('pod.title')}</a> : null}
       {affectedContainer ? <a href={affectedContainer}>{translate('container_monitor.title')}</a> : null}
+      {affectedConnector ? <a href={affectedConnector}>{translate('freshness.open_connector')}</a> : null}
       {affectedCertificate ? <a href={affectedCertificate}>{translate('certificates.title')}</a> : null}
       {alert.status === 'open' && admin ? <button type="button" disabled={busy} onClick={acknowledge}>{translate('ui.acknowledge_alert')}</button> : null}
     </div>

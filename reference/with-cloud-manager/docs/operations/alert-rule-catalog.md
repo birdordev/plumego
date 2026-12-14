@@ -15,3 +15,11 @@
 每台连接器可配置三项规则。CPU 以毫核计量，内存以 MiB 计量，文件系统以配置采集项中的最高占用率计量，9000 基点等于 90%。窗口范围为 2–15 个已完成的分钟桶。窗口内每个有效采样都达到或超过阈值才触发，全部低于阈值才恢复。重复采样、缺样、过期样本和混合窗口保留当前告警状态。禁用规则、撤销连接器或采集到新的主机身份时，原告警以监控结束关闭。重新绑定须显式保存规则。
 
 使用 `GET /v1/tenants/:tenant/projects/:project/alert-rule-sources/linux-hosts` 枚举当前项目主机，可用上一页的 `next` 作为 `after`。使用 `GET /v1/tenants/:tenant/projects/:project/local-connectors/:connector/host-threshold-rules` 读取阈值。对同一路径追加 `/:metric` 并发起 PUT，正文提供 `resource`、`after`、`enabled`、`window_minutes` 和 `threshold`。创建时版本为 0。资源身份或版本已变化时返回 409，重新读取可获得最新状态。可在接收组中按 `linux_host_threshold` 匹配，并在连接器诊断时间线查看告警开闭。
+
+## 连接器失联与主机采样中断
+
+升级前运行 `migrate` 应用 `0434_local_monitor_freshness_alerts`。项目告警列表可按两类规则筛选，详情可进入对应连接器，时间线保留打开和关闭记录。通知接收组、维护窗口和单条告警静默沿用项目配置。
+
+- `local_connector_offline` 在已建立心跳的本地连接器超过 90 秒未上报时触发。收到下一次心跳后恢复。等待首次连接的记录保持待接入状态。
+- `linux_host_sampling_stale` 在连接器心跳正常、已采集过 Linux 样本且最后一个样本超过 5 分钟时触发。恢复心跳后仍需新样本才能恢复采样告警。连接器失联期间保留已有采样告警，暂停创建新的采样告警。完整快照已移除 Linux 主机时，采样告警以监控结束关闭。
+- 撤销连接器时，仍打开的两类告警均以监控结束关闭。一次持续失联或采样中断只会产生一条打开记录和一次关闭记录。

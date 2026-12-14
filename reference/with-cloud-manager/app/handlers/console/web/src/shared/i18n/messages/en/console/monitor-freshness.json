@@ -1,0 +1,8 @@
+{
+  "freshness.connector_offline": "Local connector offline",
+  "freshness.host_sampling_stale": "Linux host samples delayed",
+  "freshness.connector_recovered": "Connector heartbeat restored",
+  "freshness.host_sampling_recovered": "Linux host sampling restored",
+  "freshness.monitoring_ended": "Source monitoring ended",
+  "freshness.open_connector": "Open local connector"
+}

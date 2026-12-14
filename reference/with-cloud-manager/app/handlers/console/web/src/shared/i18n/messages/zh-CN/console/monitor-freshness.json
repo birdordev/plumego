@@ -1,0 +1,8 @@
+{
+  "freshness.connector_offline": "本地连接器失联",
+  "freshness.host_sampling_stale": "Linux 主机采样中断",
+  "freshness.connector_recovered": "连接器心跳已恢复",
+  "freshness.host_sampling_recovered": "Linux 主机采样已恢复",
+  "freshness.monitoring_ended": "采集源监控已结束",
+  "freshness.open_connector": "查看本地连接器"
+}

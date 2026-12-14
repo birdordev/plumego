@@ -25,7 +25,17 @@ export function websiteTLSAlertSource(rule: string, source: string | undefined) 
   return reasons[source]
 }
 
+const monitorFreshnessLabels = {
+  local_connector_offline: translate('freshness.connector_offline'),
+  linux_host_sampling_stale: translate('freshness.host_sampling_stale'),
+}
+
+export function monitorFreshnessLabel(rule: string) {
+  return Object.hasOwn(monitorFreshnessLabels, rule) ? monitorFreshnessLabels[rule as keyof typeof monitorFreshnessLabels] : undefined
+}
+
 const projectAlertRules = {
+  ...monitorFreshnessLabels,
   linux_host_threshold: translate('host_threshold.title'),
   website_tls_health: translate('certificates.alert_rule'),
   website_traffic_threshold: translate('traffic.threshold_alert'),
@@ -69,6 +79,11 @@ export const projectAlertOptions = Object.entries(projectAlertRules)
 export const billingAlertOptions = Object.entries(billingAlertRules)
 
 export function alertResolutionLabel(rule: string, reason: string | undefined) {
+  if (monitorFreshnessLabel(rule)) {
+    if (reason === 'aligned') return rule === 'local_connector_offline'
+      ? translate('freshness.connector_recovered') : translate('freshness.host_sampling_recovered')
+    if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
+  }
   if (rule === 'linux_host_threshold') {
     if (reason === 'aligned') return translate('host_threshold.recovered')
     if (reason === 'monitoring_ended') return translate('host_threshold.ended')

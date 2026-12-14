@@ -805,6 +805,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := localruntime.MigrateHostThresholdAlerts(ctx, db); err != nil {
 		return fmt.Errorf("host threshold alert migration: %w", err)
 	}
+	if err := localruntime.MigrateMonitorFreshnessAlerts(ctx, db); err != nil {
+		return fmt.Errorf("monitor freshness alert migration: %w", err)
+	}
 	if err := operations.MigrateLoadBalancerTLSPolicy(ctx, db); err != nil {
 		return errors.New("load balancer TLS policy migration failed")
 	}
