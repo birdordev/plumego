@@ -18,6 +18,7 @@ export const featureEntrypoints = new Set([
   'operations/labels.ts',
   'operations/forms/admission.ts',
   'operations/history/api.ts',
+  'pod-monitor/api.ts',
   'session/client.ts',
   'session/project.ts',
   'session/store.ts',

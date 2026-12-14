@@ -1,6 +1,7 @@
 import { workloadSourceRule, workloadSourceRules } from './workload-source'
 import { translate } from '@/shared/i18n/runtime'
 import { hostThresholdMetrics, isHostThresholdAlert } from './rules/host/labels'
+import { podNamespaceThresholdRule, podThresholdLabel } from './rules/pod/labels'
 import { bareMetalAlertLabels, bareMetalAlertSource, bareMetalAlertTitles } from './bare-metal-labels'
 
 export const bucketDataProtectionFindings: Readonly<Partial<Record<string, string>>> = {
@@ -73,6 +74,7 @@ const projectAlertRules = {
   kubernetes_deployment_rollout_deadline: translate('ui.kubernetes_deployment_rollout_deadline'),
   kubernetes_job_failed: translate('ui.kubernetes_job_failed'),
   kubernetes_pod_unhealthy: translate('pod.alert_unhealthy'),
+  [podNamespaceThresholdRule]: translate('pod_threshold.title'),
   docker_container_unhealthy: translate('container_monitor.alert_unhealthy'),
   containerd_container_unhealthy: translate('container_monitor.alert_containerd_unhealthy'),
 }
@@ -133,6 +135,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
     if (reason === 'aligned') return translate('pod.alert_aligned')
     if (reason === 'monitoring_ended') return translate('pod.alert_monitoring_ended')
   }
+  if (rule === podNamespaceThresholdRule) {
+    if (reason === 'aligned') return translate('pod_threshold.aligned')
+    if (reason === 'monitoring_ended') return translate('pod.alert_monitoring_ended')
+  }
   if (rule === 'website_traffic_source_unhealthy') {
     if (reason === 'aligned') return translate('website_health.recovered')
     if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
@@ -190,6 +196,7 @@ export function hostThresholdAlertSource(rule: string, source: string | undefine
 
 export function alertTitle(rule: string, source: string | undefined) {
   if (rule === 'website_traffic_threshold' && source && trafficAlertSources[source]) return trafficAlertSources[source]
+  if (rule === podNamespaceThresholdRule) return podThresholdLabel(source)
   return siteMalwareAlertLabel(rule, source) ?? hostThresholdAlertSource(rule, source) ?? websiteTLSAlertSource(rule, source) ?? kubernetesAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
 }
 

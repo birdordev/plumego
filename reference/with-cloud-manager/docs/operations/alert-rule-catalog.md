@@ -47,6 +47,14 @@
 - `container_source_unhealthy` 按连接器和引擎评估。Docker 兼容采集源和 Colima/containerd 超过 90 秒未上报，或连续 90 秒报告引擎不可用时触发。触发时记录上报超时或引擎不可用，同一次中断只产生一条打开记录。
 - 连接器失联时暂停打开下游采集告警，已打开的记录保留。采集恢复后关闭。撤销连接器或移除采集源后以监控结束关闭。
 
+### Pod 命名空间数量阈值
+
+应用迁移 `0453_pod_namespace_threshold_alerts`，升级 API、告警控制器和控制台。在「运维 → 告警 → 告警规则 → Pod 命名空间阈值」选择已绑定的命名空间。管理员可为异常 Pod 和长时间 Pending 的 Pod 分别设置启用状态、最少数量（1–10,000）和持续时间（1–60 分钟）。可同时使用已有的逐 Pod 异常告警。
+
+达到阈值的每个 Pod 必须在相同状态下持续至最近一次成功观测。未发布完的快照不参与评估。超过 3 分钟的采集间隔会重新计算观察时长，采集过期期间保留已打开的告警。恢复时要求最新快照中的相关 Pod 数量低于阈值，状态未知的 Pod 会计入可能受影响数量。规则停用、连接器撤销或命名空间监控移除会以监控结束关闭告警。每个命名空间及状态同一时间最多有一条打开的告警。
+
+使用 `GET /v1/tenants/:tenant/projects/:project/pod-monitor/clusters/:cluster/namespaces/:namespace/threshold-rules` 读取规则。向同一路径追加 `/unhealthy` 或 `/pending` 发起 PUT，正文提供 `after`、`enabled`、`minimum_pods` 和 `duration_minutes`。创建时版本为 0，版本冲突时重新读取。通知接收组可筛选 `kubernetes_pod_namespace_threshold`。告警详情可打开对应命名空间和状态筛选，连接器诊断时间线保留告警开闭。
+
 ## 站点访问日志采集源告警
 
 运行 `migrate` 应用 `0436_website_traffic_source_health`。启用现有 Nginx 或 Caddy 日志采集配置后，新版连接器会每 30 秒上报读取状态，状态变化也会及时上报。日志没有新增访问时仍可显示采集正常。流量统计与采集健康分别显示各自的时间。

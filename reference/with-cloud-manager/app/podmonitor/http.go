@@ -46,6 +46,8 @@ func Register(app *core.App, store Store) error {
 		app.Get(overviewRoute, wrap(http.StatusOK, store.overview)),
 		app.Get(seriesRoute, wrap(http.StatusOK, store.series)),
 		app.Put(usageRoute, wrap(http.StatusOK, store.putUsage)),
+		app.Get(thresholdRoute, wrap(http.StatusOK, store.readThresholds)),
+		app.Put(thresholdRoute+"/:condition", wrap(http.StatusOK, store.putThresholdRule)),
 		app.Get(eventsRoute, wrap(http.StatusOK, store.readEvents)),
 		app.Get(podEventsRoute, wrap(http.StatusOK, store.readEvents)),
 		app.Put(eventsRoute, wrap(http.StatusOK, store.publishEvents)),
@@ -169,6 +171,14 @@ func (s Store) putReport(ctx context.Context, r *http.Request, req request) (any
 	return s.PutBatch(ctx, req.token, req.scope, req.key, body)
 }
 
+func (s Store) putThresholdRule(ctx context.Context, r *http.Request, req request) (any, error) {
+	var input thresholdInput
+	if err := decode(r, &input, 1024); err != nil {
+		return nil, err
+	}
+	return s.saveThresholdRule(ctx, req, router.Param(r, "condition"), input)
+}
+
 func decode(r *http.Request, target any, maxBytes int64) error {
 	if r.URL.RawQuery != "" {
 		return ErrInvalid
@@ -226,6 +236,8 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 		{"POST", logClaimRoute, "claimPodMonitorLog", "200", "Claim a bounded native diagnostic read", true, nil},
 		{"PUT", logResultRoute, "recordPodMonitorLog", "200", "Deliver projected diagnostic log codes", true, nil},
 		{"PUT", usageRoute, "publishPodMonitorUsage", "200", "Write bounded pod container observations", true, nil},
+		{"GET", thresholdRoute, "listPodNamespaceThresholds", "200", "List configurable Pod thresholds for a namespace", false, nil},
+		{"PUT", thresholdRoute + "/:condition", "savePodNamespaceThreshold", "200", "Save a revision-checked namespace count and duration threshold", false, nil},
 		{"PUT", NamespaceRoute + "/delta", "applyPodMonitorDelta", "200", "Apply changes against the published observation cursor", true, nil},
 		{"PUT", reportsRoute, "publishPodMonitorReport", "200", "Commit a sequential observation chunk", true, nil},
 	} {

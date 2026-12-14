@@ -1,0 +1,10 @@
+{
+  "pod_threshold.title": "Pod 命名空間閾值",
+  "pod_threshold.choose": "選擇命名空間",
+  "pod_threshold.unhealthy": "異常 Pod",
+  "pod_threshold.pending": "長時間 Pending 的 Pod",
+  "pod_threshold.minimum": "最少 Pod 數",
+  "pod_threshold.duration": "持續時間（分鐘）",
+  "pod_threshold.evidence": "每個計入的 Pod 必須在指定狀態中持續達到設定時間。採集逾期時保留現有告警狀態。",
+  "pod_threshold.aligned": "Pod 數量已恢復到閾值以下"
+}

@@ -8,6 +8,7 @@ import { kinds } from '@/features/assets/labels'
 import { timestamp } from '@/shared/display/time'
 import { workloadSourceRule } from './workload-source'
 import { isHostThresholdAlert } from './rules/host/labels'
+import { podNamespaceThresholdRule } from './rules/pod/labels'
 import { showAlert } from './detail'
 
 type Alert = z.infer<typeof alertSchema>
@@ -20,7 +21,7 @@ export function AlertsTable({ items }: { items: readonly Alert[] }) {
       timestamp(item.opened_at), alertTitle(item.rule, item.source_status),
       item.region ? item.account + ' / ' + item.region : item.account,
       queueAlertSources[item.rule] ? translate('ui.operation_queue')
-        : item.node_uid || item.workload_uid || item.asset_id || (monitorFreshnessLabel(item.rule) || workloadSourceRule(item.rule) || item.rule.startsWith('operation_') || item.rule === 'website_traffic_threshold' || item.rule === 'website_traffic_source_unhealthy' || isHostThresholdAlert(item.rule) || item.rule === 'website_tls_health' || item.rule === 'firewall_scan_detected' || item.rule === 'firewall_scan_correlated' || isSiteIntegrityAlert(item.rule) || siteMalwareAlertLabel(item.rule) ? item.subject_id : kinds[item.resource_kind as keyof typeof kinds] || item.resource_kind),
+        : item.node_uid || item.workload_uid || item.asset_id || (monitorFreshnessLabel(item.rule) || workloadSourceRule(item.rule) || item.rule === podNamespaceThresholdRule || item.rule.startsWith('operation_') || item.rule === 'website_traffic_threshold' || item.rule === 'website_traffic_source_unhealthy' || isHostThresholdAlert(item.rule) || item.rule === 'website_tls_health' || item.rule === 'firewall_scan_detected' || item.rule === 'firewall_scan_correlated' || isSiteIntegrityAlert(item.rule) || siteMalwareAlertLabel(item.rule) ? item.subject_id : kinds[item.resource_kind as keyof typeof kinds] || item.resource_kind),
       <StateBadge status={item.status} label={alertResolutionLabel(item.rule, item.resolution_reason)} />,
       <RowAction onClick={() => showAlert(item.id)}>{translate('ui.view')}</RowAction>,
     ],

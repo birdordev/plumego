@@ -1,0 +1,10 @@
+{
+  "pod_threshold.title": "Pod namespace thresholds",
+  "pod_threshold.choose": "Choose a namespace",
+  "pod_threshold.unhealthy": "Unhealthy Pods",
+  "pod_threshold.pending": "Pods stuck pending",
+  "pod_threshold.minimum": "Minimum Pods",
+  "pod_threshold.duration": "Duration (minutes)",
+  "pod_threshold.evidence": "Each counted Pod must stay in the selected state for the entire duration. Stale reports hold the current alert state.",
+  "pod_threshold.aligned": "Pod count returned below the threshold"
+}
