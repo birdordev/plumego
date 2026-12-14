@@ -35,7 +35,7 @@ func (s Store) ClaimOperation(ctx context.Context, token string, scope identity.
 		op, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET
 			status='claimed',claim_until=clock_timestamp()+interval '3 minutes'`+operationScope+` AND operation_id=(
 			SELECT operation_id FROM cmp_local_operations`+operationScope+` AND status='approved'
-			AND plan->>'kind' NOT IN ('workspace-text-edit','workspace-recycle','workspace-blob-upload','site-firewall','workspace-move','workspace-archive','`+podmanResourceKind+`','`+dockerResourceKind+`','`+siteCertificateBindingKind+`','`+nativeLNMPReleaseKind+`','`+SiteRecoveryDrillKind+`','`+projectRuntimeInstallKind+`','`+containerLifecycleKind+`','`+pvcRecoveryKind+`','`+postgresPITRKind+`','`+mysqlPITRKind+`','`+keeperApprovalKind+`','`+chRestoreKind+`','`+cacheAOFRestoreKind+`')
+			AND plan->>'kind' NOT IN ('workspace-text-edit','workspace-recycle','workspace-blob-upload','site-firewall','`+siteQuarantineKind+`','workspace-move','workspace-archive','`+podmanResourceKind+`','`+dockerResourceKind+`','`+siteCertificateBindingKind+`','`+nativeLNMPReleaseKind+`','`+SiteRecoveryDrillKind+`','`+projectRuntimeInstallKind+`','`+containerLifecycleKind+`','`+pvcRecoveryKind+`','`+postgresPITRKind+`','`+mysqlPITRKind+`','`+keeperApprovalKind+`','`+chRestoreKind+`','`+cacheAOFRestoreKind+`')
 			AND NOT (plan->>'kind'='site-gateway' AND plan->>'action'='retire' AND COALESCE(plan->>'manifest','')<>'')
 			AND NOT (plan->>'kind'='compose' AND COALESCE(plan->>'manifest','')<>'')
 			AND NOT (plan->>'kind'='site-project-release' AND COALESCE(plan->>'manifest','')<>'')
@@ -133,7 +133,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			return ErrConflict
 		}
 		if (current.Plan.composeCatalogBound() || current.Plan.Kind == workspaceMoveKind || current.Plan.Kind == workspaceArchiveKind || current.Plan.Kind == podmanResourceKind || current.Plan.Kind == dockerResourceKind ||
-			current.Plan.Kind == projectRuntimeInstallKind || current.Plan.Kind == containerLifecycleKind) &&
+			current.Plan.Kind == projectRuntimeInstallKind || current.Plan.Kind == containerLifecycleKind || current.Plan.Kind == siteQuarantineKind) &&
 			receipt.Status == operationSucceeded && (lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}
@@ -150,7 +150,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			return ErrConflict
 		}
 		if (receipt.State == runtimeInstallNotDispatched || receipt.State == containerLifecycleNotDispatched ||
-			receipt.State == pvcRecoveryNotDispatched || receipt.State == postgresPITRNotDispatched || receipt.State == mysqlPITRNotDispatched || receipt.State == keeperNotDispatched || receipt.State == chRestoreNotDispatched || receipt.State == firewallNotDispatched) &&
+			receipt.State == pvcRecoveryNotDispatched || receipt.State == postgresPITRNotDispatched || receipt.State == mysqlPITRNotDispatched || receipt.State == keeperNotDispatched || receipt.State == chRestoreNotDispatched || receipt.State == firewallNotDispatched || receipt.State == quarantineNotDispatched) &&
 			(current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt != nil) {
 			return ErrConflict
 		}

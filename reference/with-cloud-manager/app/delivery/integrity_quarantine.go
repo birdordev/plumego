@@ -26,6 +26,7 @@ type IntegrityQuarantineReceipt struct {
 
 type integrityQuarantineRecord struct {
 	IntegrityQuarantineReceipt
+	Approval string `json:"approval_sha256,omitempty"`
 	Scope    string `json:"scope_sha256"`
 	Identity string `json:"file_identity_sha256"`
 }
@@ -146,6 +147,7 @@ func (q *integrityQuarantine) load(id string) (integrityQuarantineRecord, error)
 	}
 	if record.ID != id || record.Scope != q.scope || !q.covered(record.Path) ||
 		!hexDigestPattern.MatchString(record.SHA256) || !hexDigestPattern.MatchString(record.Identity) ||
+		record.Approval != "" && !hexDigestPattern.MatchString(record.Approval) ||
 		record.PreparedAt.IsZero() || record.Bytes < 0 || record.Bytes > maxIntegrityBytes || record.Mode > 0777 {
 		return record, errIntegrityQuarantine
 	}

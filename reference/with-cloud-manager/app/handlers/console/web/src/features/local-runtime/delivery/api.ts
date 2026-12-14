@@ -14,6 +14,7 @@ import { composeDeploymentEvidence } from './compose/deployment-evidence'
 import { sameComposeUninstall } from './compose/uninstall'
 import { readComposeCatalogManifest } from './compose-catalog'
 import { readFirewallPlan } from './firewall/schema'
+import { readQuarantineManifest, validQuarantinePath } from './quarantine/schema'
 import { readProjectReleaseManifest } from '../projects/release-schema'
 import { readRuntimeInstallPlan, runtimeEvidence } from './project-runtime/schema'
 import { validContainerLifecyclePlan } from './container-lifecycle/schema'
@@ -67,6 +68,10 @@ export const localPlan = z.strictObject({
   artifact_sha256: hash,
   baseline_sha256: hash.optional(),
 }).refine(({ kind, resource, generation, baseline_sha256, origin, size, source, action, manifest, target, version, sha256, artifact_sha256 }) => {
+  if (kind === 'site-file-quarantine') {
+    return action === 'quarantine' && !!resource && validQuarantinePath(resource) && !!version && !!baseline_sha256 &&
+      !!readQuarantineManifest(manifest) && !generation && !origin && !source && size === undefined
+  }
   if (kind === 'workspace-archive') {
     const files = manifest && readArchiveManifest(manifest)
     return !!resource && !!generation && !baseline_sha256 && !origin && size === undefined && !source &&
@@ -200,6 +205,7 @@ export function parsePlan(raw: string): LocalPlan | undefined {
     const result = input.safeParse(JSON.parse(raw))
     if (!result.success) return undefined
     const plan = result.data.plan
+    if (plan.kind === 'site-file-quarantine' && readQuarantineManifest(plan.manifest)?.receipt_id !== result.data.id) return undefined
     if ((plan.kind === 'site-project-runtime-install' || plan.kind === 'site-container-lifecycle') && plan.generation) return undefined
     if (plan.kind === 'site-certificate-bind') {
       if (plan.action === 'generate') return undefined

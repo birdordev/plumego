@@ -20,6 +20,7 @@ import { readComposeCatalogManifest } from './compose-catalog'
 import { siteTemplateLabel } from './site-catalog'
 import { firewallPlanFields } from './firewall/FirewallPlanDetails'
 import { readFirewallPlan } from './firewall/schema'
+import { readQuarantineManifest } from './quarantine/schema'
 import { readProjectReleaseManifest } from '../projects/release-schema'
 import { projectReleaseFields } from '../projects/ProjectReleaseFields'
 import { readRuntimeInstallPlan } from './project-runtime/schema'
@@ -34,6 +35,7 @@ const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
   rollback: interruption,
   pause: interruption,
   restore: () => translate('delivery.impact_restore'),
+  quarantine: () => translate('quarantine.impact'),
   'remove-volume': () => translate('delivery.impact_volume'),
 }
 
@@ -46,6 +48,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('ui.operation'), operationActionLabel(plan.kind, plan.action)],
     [translate('pod.release_target'), plan.target],
   )
+  const quarantine = plan.kind === 'site-file-quarantine' && readQuarantineManifest(plan.manifest)
+  if (quarantine) fields.push([translate('pod.connector'), [quarantine.tenant, quarantine.project, quarantine.connector].join(' / ')])
   const firewall = plan.kind === 'site-firewall' && readFirewallPlan(plan.manifest)
   const engineResource = (plan.kind === 'site-docker-resource' || plan.kind === 'site-podman-resource') &&
     readEngineResourceBaseline(plan.manifest)

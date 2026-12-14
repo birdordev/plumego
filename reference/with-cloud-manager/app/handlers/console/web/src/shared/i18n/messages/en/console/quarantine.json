@@ -1,0 +1,6 @@
+{
+  "quarantine.title": "Quarantine site file",
+  "quarantine.isolated": "File sealed in quarantine",
+  "quarantine.not_dispatched": "Quarantine did not receive write authorization",
+  "quarantine.impact": "Quarantine removes the file from its site path. Pause processes that write to the file first."
+}

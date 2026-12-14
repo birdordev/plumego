@@ -1,0 +1,6 @@
+{
+  "quarantine.title": "隔离站点文件",
+  "quarantine.isolated": "文件已封存隔离",
+  "quarantine.not_dispatched": "隔离操作未获得写入授权",
+  "quarantine.impact": "隔离会移除站点原路径中的文件。请先暂停该文件的写入进程。"
+}

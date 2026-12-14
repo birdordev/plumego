@@ -40,6 +40,12 @@ func (s Store) SubmitOperation(ctx context.Context, token string, scope identity
 	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.workspaceWrite() || input.Plan.retirementCatalogBound() || input.Plan.composeCatalogBound() || input.Plan.firewallBound() || input.Plan.projectReleaseBound() || input.Plan.runtimeInstallBound() {
 		return Operation{}, ErrInvalid
 	}
+	if input.Plan.Kind == siteQuarantineKind {
+		intent, valid := input.Plan.siteQuarantineIntent()
+		if !valid || intent.ID != input.ID || intent.Connector != id || intent.Tenant != scope.Tenant || intent.Project != scope.Project {
+			return Operation{}, ErrInvalid
+		}
+	}
 	if _, browserPlan := input.Plan.nativeLNMPCatalogPlan(); browserPlan {
 		return Operation{}, ErrInvalid
 	}

@@ -37,4 +37,33 @@ site-delivery integrity-quarantine-export \
 
 导出会再次验证封存标记、文件身份和摘要，在审查目录中生成 `incident-001.payload`，权限为 `0600`。同名不同内容会导致导出失败。隔离库中的证据保持可回读。生产恢复通过已审核的站点版本发布。
 
-本地隔离命令由站点人员执行。项目告警继续上报完整性结果。自动扫描判定、中央审批和站点连接器执行仍需接入。
+## 项目审批与连接器执行
+
+为连接器配置一个仅运行账户可读的审批配置，并将路径加入连接器的 `site_quarantine_profiles`。连接器须启用 `operation_workers` 和私有的 `operation_journal`。
+
+```json
+{
+  "name": "website",
+  "version": "v1",
+  "tenant": "tenant-a",
+  "project": "web-prod",
+  "connector": "site-east",
+  "integrity_profile": "/srv/site-audit/integrity.json",
+  "vault": "/srv/private-sites/review-vault"
+}
+```
+
+在站点用已审核的相对文件路径和内容摘要生成计划。计划包含租户、项目、连接器、站点目标、文件相对路径、内容摘要和绑定文件版本的摘要。绝对路径和文件内容留在站点。
+
+```sh
+umask 077
+site-delivery integrity-quarantine-plan \
+  -quarantine-approval "$approval_profile" -id incident-002 \
+  -path public/review.bin -revision "$expected_sha256" > "$operation_plan"
+```
+
+项目管理员在该连接器的「应用交付」导入计划，独立审批人审核后，连接器通过目标租约领取。写入前重新核对文件身份和摘要，并检查当前授权。即使替换文件内容相同，旧计划也无法移除新文件。重新审核时应重新现场出具计划并使用新的操作 ID。
+
+若移动完成后的回执丢失，连接器只读核对封存标记、原路径和隔离证据，验证成功后补记回执。若断电发生在文件移动和封存之间，现场人员可针对已存在的隔离载荷，用同一 ID、路径和摘要执行本地 `integrity-quarantine` 完成封存，然后由连接器继续对账。尚未移动的审批记录不能通过此本地重试绕过租约。
+
+项目告警维护完整性结果。处置计划由人员核对并提交。

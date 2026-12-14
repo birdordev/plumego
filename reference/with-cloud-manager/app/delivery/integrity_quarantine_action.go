@@ -14,69 +14,100 @@ func QuarantineSiteFile(ctx context.Context, config, vault, id, path, digest str
 		return IntegrityQuarantineReceipt{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, q.close()) }()
+	receipt, _, err := q.apply(ctx, id, path, digest, "", "", nil)
+	return receipt, err
+}
+
+func (q *integrityQuarantine) apply(ctx context.Context, id, path, digest, baseline, approval string,
+	gate func(context.Context) error,
+) (_ IntegrityQuarantineReceipt, dispatched bool, retErr error) {
 	if !namePattern.MatchString(id) || !q.covered(path) || !hexDigestPattern.MatchString(digest) {
-		return IntegrityQuarantineReceipt{}, errIntegrityQuarantine
+		return IntegrityQuarantineReceipt{}, false, errIntegrityQuarantine
 	}
 	record, err := q.load(id)
 	resume := err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return IntegrityQuarantineReceipt{}, err
+		return IntegrityQuarantineReceipt{}, false, err
 	}
-	if resume && (record.Path != path || record.SHA256 != digest) {
-		return IntegrityQuarantineReceipt{}, errIntegrityQuarantine
+	if resume && (record.Path != path || record.SHA256 != digest || approval != "" && record.Approval != approval) {
+		return IntegrityQuarantineReceipt{}, false, errIntegrityQuarantine
 	}
 	payload := id + ".payload"
 	_, err = q.vault.Lstat(payload)
 	if err == nil {
 		if !resume {
-			return IntegrityQuarantineReceipt{}, errIntegrityQuarantine
+			return IntegrityQuarantineReceipt{}, false, errIntegrityQuarantine
 		}
-		return q.finish(ctx, record, true)
+		if gate != nil {
+			// 已有载荷交给只读对账，执行入口不补写已产生副作用的操作。
+			receipt, err := q.finish(ctx, record, false)
+			return receipt, true, err
+		}
+		receipt, err := q.finish(ctx, record, true)
+		return receipt, true, err
 	}
 	if !errors.Is(err, os.ErrNotExist) {
-		return IntegrityQuarantineReceipt{}, err
+		return IntegrityQuarantineReceipt{}, false, err
+	}
+	if resume && record.Approval != approval {
+		return IntegrityQuarantineReceipt{}, false, errIntegrityQuarantine
 	}
 	sealed, err := q.sealed(id)
 	if err != nil {
-		return IntegrityQuarantineReceipt{}, err
+		return IntegrityQuarantineReceipt{}, false, err
 	}
 	if sealed {
 		receipt := record.IntegrityQuarantineReceipt
 		receipt.State = "unverified"
-		return receipt, errIntegrityQuarantine
+		return receipt, false, errIntegrityQuarantine
 	}
 
 	source, err := q.source(path)
 	if err != nil {
-		return IntegrityQuarantineReceipt{}, err
+		return IntegrityQuarantineReceipt{}, false, err
 	}
 	defer func() { retErr = errors.Join(retErr, source.Close()) }()
 	name := filepath.Base(path)
 	file, info, identity, err := q.file(ctx, source, name, digest)
 	if err != nil {
-		return IntegrityQuarantineReceipt{}, err
+		return IntegrityQuarantineReceipt{}, false, err
 	}
 	defer func() { retErr = errors.Join(retErr, file.Close()) }()
+	if baseline != "" && q.approvalBaseline(info) != baseline {
+		return IntegrityQuarantineReceipt{}, false, errIntegrityQuarantine
+	}
+	if gate != nil {
+		if err := gate(ctx); err != nil {
+			return IntegrityQuarantineReceipt{}, false, err
+		}
+	}
 	if resume {
 		if record.Identity != identity || record.Bytes != info.Size() || record.Mode != uint32(info.Mode().Perm()) {
-			return IntegrityQuarantineReceipt{}, errIntegrityQuarantine
+			return IntegrityQuarantineReceipt{}, false, errIntegrityQuarantine
 		}
 	} else {
 		record = newQuarantineRecord(q.scope, id, path, digest, identity, info)
+		record.Approval = approval
 		if err := q.prepare(record); err != nil {
-			return IntegrityQuarantineReceipt{}, err
+			return IntegrityQuarantineReceipt{}, false, err
+		}
+	}
+	if gate != nil {
+		if err := gate(ctx); err != nil {
+			return record.IntegrityQuarantineReceipt, false, err
 		}
 	}
 	if err := verifyQuarantineEntry(source, name, info); err != nil {
-		return record.IntegrityQuarantineReceipt, err
+		return record.IntegrityQuarantineReceipt, false, err
 	}
 	if err := ctx.Err(); err != nil {
-		return record.IntegrityQuarantineReceipt, err
+		return record.IntegrityQuarantineReceipt, false, err
 	}
 	if err := q.parent.Rename(filepath.FromSlash(q.sourcePath(path)), filepath.Join(filepath.Base(q.vaultPath), payload)); err != nil {
-		return record.IntegrityQuarantineReceipt, err
+		return record.IntegrityQuarantineReceipt, false, err
 	}
-	return q.finish(ctx, record, true)
+	receipt, err := q.finish(ctx, record, true)
+	return receipt, true, err
 }
 
 func ReadSiteQuarantine(ctx context.Context, config, vault, id string) (_ IntegrityQuarantineReceipt, retErr error) {

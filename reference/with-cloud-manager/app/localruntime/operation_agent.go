@@ -121,6 +121,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, executionErr = a.config.runEngineResourceOperation(workCtx, a.config.DockerResources, "docker", *op, execute, authorize)
 	case "compose":
 		state, dispatched, composeEvidence, executionErr = composeOperation(workCtx, a.config, *op, execute, authorize)
+	case siteQuarantineKind:
+		state, dispatched, executionErr = a.siteQuarantineOperation(workCtx, *op, execute, authorize)
 	case firewallChangeKind:
 		state, dispatched, executionErr = managedFirewallOperation(workCtx, a.config, *op, execute, authorize)
 	case projectReleaseKind:
@@ -177,7 +179,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case execute && !dispatched:
 		receipt.Status, receipt.State = operationRejected, "precondition_failed"
 	}
-	if !execute && op.Plan.firewallBound() && receipt.State == "unverified" {
+	if !execute && (op.Plan.firewallBound() || op.Plan.Kind == siteQuarantineKind) && receipt.State == "unverified" {
 		return false, logErr
 	}
 	if work.Lease != "" {
