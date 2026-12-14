@@ -63,6 +63,8 @@ API 可通过 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL` 或 `CLOUD_MANAGER_
 
 发布候选 API 时，可用独立构建的基线与候选二进制在同一临时 PostgreSQL 上验证迁移、共存和应用回退。Linux 演练可启动两个版本各自的 Worker，覆盖三家优先云协议夹具中的只读冻结及任务接续。[API 滚动升级与回退演练](docs/acceptance/local-recovery.md#api-滚动升级与回退演练)
 
+面板逻辑备份可将控制平面数据库与选定部署配置打成同一个恢复点，再在独立 PostgreSQL 读回资产。 [面板的隔离恢复](docs/operations/panel-recovery.md)
+
 ## 容器构建与进程角色
 
 从仓库根目录用 Git 和启用 BuildKit 的 Docker 构建镜像。脚本使用当前 `HEAD` 的浅克隆作为上下文，构建前端和 Go 二进制，并核对二进制中的干净 Git 提交与 OCI 版本标签一致。构建完成后清理临时克隆。提交候选源码后再运行脚本。[构建入口](deploy/container/build-image.sh)
