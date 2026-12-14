@@ -43,5 +43,8 @@ func PruneWebsiteTrafficDays(ctx context.Context, tx *sql.Tx, tenant, project st
 	DELETE FROM cmp_local_website_traffic_days d USING expired e
 	WHERE (d.tenant_id,d.project_id,d.connector_id,d.site_id,d.day,d.route)=(e.tenant_id,e.project_id,e.connector_id,e.site_id,e.day,e.route)`,
 		tenant, project, websiteTrafficDailyRetention)
-	return err
+	if err != nil {
+		return err
+	}
+	return pruneWebsiteGatewayRules(ctx, tx, tenant, project)
 }

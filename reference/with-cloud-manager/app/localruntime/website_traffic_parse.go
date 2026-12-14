@@ -21,6 +21,7 @@ type websiteTrafficRecord struct {
 	uri          string
 	content      string
 	gatewayBlock bool
+	gatewayRule  string
 }
 
 func parseWebsiteTrafficLine(raw []byte, format string) (websiteTrafficRecord, bool) {
@@ -60,6 +61,7 @@ func parseCaddyTraffic(raw []byte) (websiteTrafficRecord, bool) {
 		Out            int64   `json:"size"`
 		Message        string  `json:"msg"`
 		AccessDecision string  `json:"plumego_access_decision"`
+		AccessRule     string  `json:"plumego_access_rule"`
 		Request        struct {
 			URI    string `json:"uri"`
 			Method string `json:"method"`
@@ -78,6 +80,9 @@ func parseCaddyTraffic(raw []byte) (websiteTrafficRecord, bool) {
 	record, ok := newWebsiteTrafficRecord(event.At, event.Latency, event.Status, event.In, event.Out, event.Request.Method, event.Request.URI, content)
 	if ok && event.Status == 403 && event.AccessDecision == delivery.GatewayBlockLogValue {
 		record.gatewayBlock = true
+		if websiteGatewayRule.MatchString(event.AccessRule) {
+			record.gatewayRule = event.AccessRule
+		}
 	}
 	return record, ok
 }

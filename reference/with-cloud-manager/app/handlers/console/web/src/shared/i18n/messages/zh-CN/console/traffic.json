@@ -1,4 +1,7 @@
 {
+  "traffic.gateway_rules": "按规则统计的网关拦截",
+  "traffic.gateway_rule": "规则标识",
+  "traffic.gateway_rules_other": "其他及未归属拦截",
   "traffic.gateway_blocks": "网关拦截",
   "traffic.access_log_volume": "访问日志卷（可选）",
   "traffic.title": "网站访问统计",

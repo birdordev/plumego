@@ -118,6 +118,7 @@ type trafficBucketKey struct {
 
 func aggregateTrafficLines(raw []byte, skip, closed bool, source websiteTrafficSource, now time.Time, batch *WebsiteTrafficBatch) (int, bool) {
 	buckets := make(map[trafficBucketKey]int)
+	var rules map[gatewayRuleKey]int
 	consumed := 0
 	for i := 0; i < maxTrafficRecords && len(raw) > consumed; i++ {
 		remainder := raw[consumed:]
@@ -156,6 +157,19 @@ func aggregateTrafficLines(raw []byte, skip, closed bool, source websiteTrafficS
 			batch.Buckets = append(batch.Buckets, WebsiteTrafficBucket{At: key.At, Route: key.Route})
 		}
 		batch.Buckets[index].appendRecord(record)
+		if record.gatewayRule != "" {
+			if rules == nil {
+				rules = make(map[gatewayRuleKey]int)
+			}
+			dimension := gatewayRuleKey{minute: key.At.Unix(), rule: record.gatewayRule}
+			index, exists := rules[dimension]
+			if !exists {
+				index = len(batch.RuleBlocks)
+				rules[dimension] = index
+				batch.RuleBlocks = append(batch.RuleBlocks, WebsiteGatewayRuleBlock{Minute: key.At, Rule: record.gatewayRule})
+			}
+			batch.RuleBlocks[index].Blocks++
+		}
 	}
 	return consumed, skip
 }

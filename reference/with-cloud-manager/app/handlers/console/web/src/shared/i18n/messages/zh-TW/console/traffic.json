@@ -1,4 +1,7 @@
 {
+  "traffic.gateway_rules": "依規則統計的閘道攔截",
+  "traffic.gateway_rule": "規則識別碼",
+  "traffic.gateway_rules_other": "其他及未歸屬攔截",
   "traffic.gateway_blocks": "閘道攔截",
   "traffic.access_log_volume": "存取記錄卷（選填）",
   "traffic.title": "網站流量統計",

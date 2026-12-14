@@ -83,6 +83,7 @@ function WebsiteTrafficHistory({ endpoint }: { endpoint: string }) {
         {translate('traffic.coverage', number.format(history.site.gaps), number.format(history.site.dropped))}
       </p> : null}
       <TrafficSummary data={history} />
+      {history.gateway_rules ? <GatewayRuleSummary report={history.gateway_rules} /> : null}
       {history.items.length ? <>
         <div className="row-actions" aria-label={translate('traffic.trend')}>
           {measures.map((item) => <button key={item.id} type="button" aria-pressed={item === measure} onClick={() => setMeasure(item)}>{item.label}</button>)}
@@ -127,4 +128,16 @@ function TrafficSummary({ data: { total, latency } }: { data: History }) {
   return <dl className="traffic-summary">
     {cards.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
   </dl>
+}
+
+function GatewayRuleSummary({ report }: { report: NonNullable<History['gateway_rules']> }) {
+  if (!report.items.length && !report.other) return null
+  const rows = report.items.map(({ rule, blocks }) => ({
+    key: rule, cells: [rule, number.format(blocks)],
+  }))
+  if (report.other) rows.push({ key: 'other', cells: [translate('traffic.gateway_rules_other'), number.format(report.other)] })
+  return <>
+    <h4>{translate('traffic.gateway_rules')}</h4>
+    <ConsoleTable columns={[translate('traffic.gateway_rule'), translate('traffic.gateway_blocks')]} rows={rows} />
+  </>
 }

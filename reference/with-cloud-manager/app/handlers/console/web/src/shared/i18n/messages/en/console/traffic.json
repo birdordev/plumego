@@ -1,4 +1,7 @@
 {
+  "traffic.gateway_rules": "Gateway blocks by rule",
+  "traffic.gateway_rule": "Rule identifier",
+  "traffic.gateway_rules_other": "Other and unattributed blocks",
   "traffic.gateway_blocks": "Gateway blocks",
   "traffic.access_log_volume": "Access log volume (optional)",
   "traffic.title": "Website traffic",

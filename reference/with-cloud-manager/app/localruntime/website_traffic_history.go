@@ -48,12 +48,13 @@ type WebsiteTrafficRoute struct {
 }
 
 type WebsiteTrafficHistory struct {
-	Site    WebsiteTrafficSite      `json:"site"`
-	Step    int                     `json:"step_seconds"`
-	Total   WebsiteTrafficCounts    `json:"total"`
-	Latency WebsiteTrafficQuantiles `json:"latency"`
-	Items   []WebsiteTrafficPoint   `json:"items"`
-	Routes  []WebsiteTrafficRoute   `json:"routes"`
+	Site         WebsiteTrafficSite        `json:"site"`
+	Step         int                       `json:"step_seconds"`
+	Total        WebsiteTrafficCounts      `json:"total"`
+	Latency      WebsiteTrafficQuantiles   `json:"latency"`
+	Items        []WebsiteTrafficPoint     `json:"items"`
+	Routes       []WebsiteTrafficRoute     `json:"routes"`
+	GatewayRules *WebsiteGatewayRuleReport `json:"gateway_rules,omitempty"`
 }
 
 const websiteTrafficSiteFields = `site_id,format,last_seen_at,gaps,dropped,health_at,
@@ -113,13 +114,19 @@ func (s Store) WebsiteTrafficHistory(ctx context.Context, token string, scope id
 			for i := range result.Items {
 				result.Items[i].At = result.Items[i].At.UTC()
 			}
-			return readWebsiteTrafficRoutes(ctx, tx, migrations.LocalWebsiteTrafficDailyRoutes(), bound, &result)
+			if err := readWebsiteTrafficRoutes(ctx, tx, migrations.LocalWebsiteTrafficDailyRoutes(), bound, &result); err != nil {
+				return err
+			}
+			return readWebsiteGatewayRules(ctx, tx, bound, true, &result)
 		}
 		bound := append(args, int(span.Seconds()))
 		if err := readWebsiteTrafficPoints(ctx, tx, migrations.LocalWebsiteTrafficHistory(), append(bound, step), &result); err != nil {
 			return err
 		}
-		return readWebsiteTrafficRoutes(ctx, tx, websiteTrafficMinuteRoutes, bound, &result)
+		if err := readWebsiteTrafficRoutes(ctx, tx, websiteTrafficMinuteRoutes, bound, &result); err != nil {
+			return err
+		}
+		return readWebsiteGatewayRules(ctx, tx, bound, false, &result)
 	})
 	return result, err
 }

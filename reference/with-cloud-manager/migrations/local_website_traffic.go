@@ -26,3 +26,8 @@ var localWebsiteTrafficDailyRoutesSQL string
 func LocalWebsiteTrafficDailyHistory() string { return localWebsiteTrafficDailyHistorySQL }
 
 func LocalWebsiteTrafficDailyRoutes() string { return localWebsiteTrafficDailyRoutesSQL }
+
+//go:embed sql/local_website_gateway_rules_apply.sql
+var localWebsiteGatewayRulesApplySQL string
+
+func LocalWebsiteGatewayRulesApply() string { return localWebsiteGatewayRulesApplySQL }

@@ -94,6 +94,9 @@ func (s Store) RecordWebsiteTraffic(ctx context.Context, token string, scope ide
 				return err
 			}
 		}
+		if err := applyWebsiteGatewayRules(ctx, tx, scope, connector, site, batch.RuleBlocks); err != nil {
+			return err
+		}
 		cursor, err := json.Marshal(batch.Cursor)
 		if err != nil {
 			return err

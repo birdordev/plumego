@@ -48,12 +48,13 @@ type WebsiteTrafficBucket struct {
 }
 
 type WebsiteTrafficBatch struct {
-	After   int64                  `json:"after"`
-	Format  string                 `json:"format"`
-	Cursor  WebsiteTrafficCursor   `json:"cursor"`
-	Gap     bool                   `json:"gap,omitempty"`
-	Dropped int64                  `json:"dropped,omitempty"`
-	Buckets []WebsiteTrafficBucket `json:"buckets"`
+	After      int64                     `json:"after"`
+	Format     string                    `json:"format"`
+	Cursor     WebsiteTrafficCursor      `json:"cursor"`
+	Gap        bool                      `json:"gap,omitempty"`
+	Dropped    int64                     `json:"dropped,omitempty"`
+	Buckets    []WebsiteTrafficBucket    `json:"buckets"`
+	RuleBlocks []WebsiteGatewayRuleBlock `json:"rule_blocks,omitempty"`
 }
 
 func validTrafficFormat(format string) bool { return format == "nginx" || format == "caddy" }
@@ -78,6 +79,10 @@ func (b WebsiteTrafficBatch) valid(now time.Time) bool {
 		route string
 	}
 	seen := make(map[key]bool, len(b.Buckets))
+	var ruleCapacity map[int64]int64
+	if len(b.RuleBlocks) != 0 {
+		ruleCapacity = make(map[int64]int64)
+	}
 	count := b.Dropped
 	for _, item := range b.Buckets {
 		dim := key{item.At.Unix(), item.Route}
@@ -88,8 +93,11 @@ func (b WebsiteTrafficBatch) valid(now time.Time) bool {
 		}
 		seen[dim] = true
 		count += item.Requests
+		if ruleCapacity != nil {
+			ruleCapacity[dim.at] += item.GatewayBlocks
+		}
 	}
-	return count <= maxTrafficRecords && (count == 0 || b.Cursor.Offset > 0)
+	return count <= maxTrafficRecords && (count == 0 || b.Cursor.Offset > 0) && b.validGatewayRules(ruleCapacity)
 }
 
 func (b WebsiteTrafficBucket) validCounts() bool {

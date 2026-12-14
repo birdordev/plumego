@@ -85,6 +85,9 @@ func websiteTrafficHints(hints map[string]openapi.Op, operation func(string, str
 		"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"after": openapi.Integer, "format": openapi.String, "cursor": {Type: "object"},
 			"buckets": {Type: "array", Items: &openapi.Schema{Type: "object"}},
+			"rule_blocks": {Type: "array", Items: &openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+				"minute": {Type: "string", Format: "date-time"}, "rule": openapi.String, "blocks": openapi.Integer,
+			}}},
 		}}},
 	}}
 	hints["PUT "+websiteTrafficCursorRoute] = batch

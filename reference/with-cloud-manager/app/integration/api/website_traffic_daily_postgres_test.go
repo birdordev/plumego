@@ -31,11 +31,11 @@ func TestAcceptanceWebsiteTrafficDailyHistory(t *testing.T) {
 	send("POST", diagnosticsConnectorList, "admin", `{"id":"other","agent":"agent2"}`, 201, nil)
 	const target = diagnosticsSite + "/website-traffic/main"
 	const shadow = diagnosticsConnectorList + "/other/website-traffic/main"
-	post := func(base, actor string, revision int64, records []localruntime.WebsiteTrafficBucket) {
+	post := func(base, actor string, revision int64, records []localruntime.WebsiteTrafficBucket, rules ...localruntime.WebsiteGatewayRuleBlock) {
 		t.Helper()
 		batch := localruntime.WebsiteTrafficBatch{After: revision, Format: "caddy", Cursor: localruntime.WebsiteTrafficCursor{
 			File: strings.Repeat("a", 64), Offset: 1 + revision, Anchor: strings.Repeat("b", 64),
-		}, Buckets: records}
+		}, Buckets: records, RuleBlocks: rules}
 		raw, err := json.Marshal(batch)
 		if err != nil {
 			t.Fatal(err)
@@ -51,13 +51,17 @@ func TestAcceptanceWebsiteTrafficDailyHistory(t *testing.T) {
 	fast := localruntime.WebsiteTrafficBucket{At: today, Route: "home", WebsiteTrafficCounts: localruntime.WebsiteTrafficCounts{
 		Requests: 2, PageViews: 1, BytesIn: 22, BytesOut: 44,
 	}, Latency: [9]int64{2}}
-	post(target, "agent", 0, []localruntime.WebsiteTrafficBucket{slow, fast})
-	post(target, "agent", 0, []localruntime.WebsiteTrafficBucket{slow, fast})
+	first := localruntime.WebsiteGatewayRuleBlock{Minute: late, Rule: "site/preview", Blocks: 1}
+	post(target, "agent", 0, []localruntime.WebsiteTrafficBucket{slow, fast}, first)
+	post(target, "agent", 0, []localruntime.WebsiteTrafficBucket{slow, fast}, first)
 	post(target, "agent", 1, []localruntime.WebsiteTrafficBucket{slow})
-	post(shadow, "agent2", 0, []localruntime.WebsiteTrafficBucket{slow})
+	post(shadow, "agent2", 0, []localruntime.WebsiteTrafficBucket{slow},
+		localruntime.WebsiteGatewayRuleBlock{Minute: late, Rule: "gateway/restricted", Blocks: 1})
 	var short localruntime.WebsiteTrafficHistory
 	send("GET", target+"?window=7d", "viewer", "", 200, &short)
-	if short.Total.GatewayBlocks != 2 || len(short.Routes) != 2 || short.Routes[0].GatewayBlocks != 2 {
+	if short.Total.GatewayBlocks != 2 || len(short.Routes) != 2 || short.Routes[0].GatewayBlocks != 2 || short.GatewayRules == nil ||
+		len(short.GatewayRules.Items) != 1 || short.GatewayRules.Items[0].Rule != first.Rule ||
+		short.GatewayRules.Items[0].Blocks != 1 || short.GatewayRules.Other != 1 {
 		t.Fatalf("wrong short-window gateway block counts: %+v", short)
 	}
 	diagnosticExec(t, db, `INSERT INTO cmp_local_website_traffic_days
@@ -78,11 +82,15 @@ func TestAcceptanceWebsiteTrafficDailyHistory(t *testing.T) {
 	send("GET", target+"?window=90d", "viewer", "", 200, &history)
 	if len(history.Items) != 4 || !history.Items[0].At.Equal(today.AddDate(0, 0, -89)) || history.Total.Requests != 28 || history.Total.GatewayBlocks != 2 ||
 		len(history.Routes) != 3 || history.Routes[0].Name != "legacy" || history.Routes[0].Requests != 20 ||
-		history.Latency.P50MS != 25 || history.Latency.P95MS != 2500 {
+		history.Latency.P50MS != 25 || history.Latency.P95MS != 2500 || history.GatewayRules == nil ||
+		len(history.GatewayRules.Items) != 1 || history.GatewayRules.Items[0].Rule != first.Rule ||
+		history.GatewayRules.Items[0].Blocks != 1 || history.GatewayRules.Other != 1 {
 		t.Fatalf("unexpected 90-day UTC rollup: %+v", history)
 	}
 	send("GET", shadow+"?window=30d", "viewer", "", 200, &history)
-	if history.Total.Requests != 3 || history.Total.GatewayBlocks != 1 {
+	if history.Total.Requests != 3 || history.Total.GatewayBlocks != 1 || history.GatewayRules == nil ||
+		len(history.GatewayRules.Items) != 1 || history.GatewayRules.Items[0].Rule != "gateway/restricted" ||
+		history.GatewayRules.Other != 0 {
 		t.Fatalf("rollup escaped its source: %+v", history)
 	}
 	send("GET", strings.Replace(target, "/project/", "/restricted/", 1)+"?window=90d", "viewer", "", 403, nil)
@@ -93,6 +101,10 @@ func TestAcceptanceWebsiteTrafficDailyHistory(t *testing.T) {
 	}
 
 	controller := alerts.NewStore(db).WithProjectEvaluation(alertservice.EvaluateProjectAlerts)
+	diagnosticExec(t, db, `INSERT INTO cmp_local_website_gateway_rule_counts
+		(tenant_id,project_id,connector_id,site_id,daily,at,rule,blocks) VALUES
+		('tenant','project','site','main',false,$1,'site/expired',1),
+		('tenant','project','site','main',true,$2,'site/expired',1)`, today.AddDate(0, 0, -8), today.AddDate(0, 0, -90))
 	diagnosticExec(t, db, `UPDATE cmp_project_alert_checks SET next_at=statement_timestamp()+CASE WHEN project_id='project'
 		THEN interval '-1 second' ELSE interval '1 hour' END WHERE tenant_id='tenant'`)
 	if worked, err := controller.EvaluateNext(t.Context()); err != nil || !worked {
@@ -101,6 +113,9 @@ func TestAcceptanceWebsiteTrafficDailyHistory(t *testing.T) {
 	var expired int
 	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_local_website_traffic_days WHERE requests=100`).Scan(&expired); err != nil || expired != 0 {
 		t.Fatalf("expired rollups retained: count=%d err=%v", expired, err)
+	}
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_local_website_gateway_rule_counts WHERE rule='site/expired'`).Scan(&expired); err != nil || expired != 0 {
+		t.Fatalf("expired rule counts retained: count=%d err=%v", expired, err)
 	}
 }
 
