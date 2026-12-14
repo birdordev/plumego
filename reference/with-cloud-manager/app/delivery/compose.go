@@ -13,7 +13,7 @@ import (
 )
 
 const appLabel = "dev.plumego.cloud-manager.application"
-const versionLabel = "dev.plumego.cloud-manager.application-version"
+const ComposeApplicationVersionLabel = "dev.plumego.cloud-manager.application-version"
 const credentialsDirectory = "/run/site-credentials"
 
 const staticServer = `from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -59,7 +59,7 @@ func composeSpec(app Application, target ComposeTarget) ([]byte, error) {
 		"security_opt": []string{"no-new-privileges:true"},
 		"cap_drop":     []string{"ALL"},
 		"ports":        []map[string]any{{"host_ip": "127.0.0.1", "target": app.Port, "published": strconv.Itoa(target.Port), "protocol": "tcp"}},
-		"labels":       map[string]string{appLabel: app.Name, versionLabel: app.Version},
+		"labels":       map[string]string{appLabel: app.Name, ComposeApplicationVersionLabel: app.Version},
 	}
 	if app.Template == "static-site" {
 		web["command"] = []string{"python", "-u", "-c", staticServer}
@@ -81,7 +81,7 @@ func composeSpec(app Application, target ComposeTarget) ([]byte, error) {
 		web["depends_on"] = map[string]any{"database": map[string]string{"condition": "service_healthy"}}
 		services["database"] = map[string]any{
 			"image": db.Image, "restart": "unless-stopped", "security_opt": []string{"no-new-privileges:true"},
-			"labels":      map[string]string{appLabel: app.Name, versionLabel: app.Version},
+			"labels":      map[string]string{appLabel: app.Name, ComposeApplicationVersionLabel: app.Version},
 			"environment": map[string]string{"POSTGRES_DB": db.Name, "POSTGRES_USER": db.User, "POSTGRES_PASSWORD_FILE": passwordPath},
 			"volumes":     []volumeMount{{"volume", "database", "/var/lib/postgresql/data", false}, secretMount},
 			"healthcheck": map[string]any{"test": []string{"CMD", "pg_isready", "-h", "127.0.0.1", "-d", db.Name, "-U", db.User},

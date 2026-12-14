@@ -90,7 +90,7 @@ func renderLNMP(app Application, model map[string]any, services map[string]any, 
 	appSecret := volumeMount{"volume", "credentials", credentialsDirectory, true}
 	rootSecret := volumeMount{"volume", "root-credentials", lnmpRootSecrets, true}
 	password := credentialsDirectory + "/password"
-	labels := map[string]string{appLabel: app.Name, versionLabel: app.Version}
+	labels := map[string]string{appLabel: app.Name, ComposeApplicationVersionLabel: app.Version}
 	nginx := lnmpNginxSettings{listen: "8080", root: lnmpRoot, php: "php:9000", runtime: "/tmp",
 		errorLog: "/dev/stderr", accessLog: "  access_log /dev/stdout;"}
 	nginxStart := lnmpNginxStart

@@ -14,6 +14,7 @@ import { readClickHouseRestorePlan } from './clickHouseRestore'
 import { ClickHouseRestoreDetails } from './ClickHouseRestoreDetails'
 import { readCacheAOFRestorePlan } from './cacheAOFRestore'
 import { CacheAOFRestoreDetails } from './CacheAOFRestoreDetails'
+import { ComposeConfigDiff } from './compose/ComposeConfigDiff'
 import { readComposeCatalogManifest } from './compose-catalog'
 import { siteTemplateLabel } from './site-catalog'
 import { firewallPlanFields } from './firewall/FirewallPlanDetails'
@@ -192,6 +193,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   const chRestore = plan.kind === 'site-clickhouse-restore' && readClickHouseRestorePlan(plan.manifest)
   return <>
     <DetailFields fields={fields} />
+    {compose && compose.config_diff && <ComposeConfigDiff diff={compose.config_diff} />}
     {keeper && <KeeperPlanDetails plan={keeper} />}
     {cacheRecovery && <CacheAOFRestoreDetails plan={cacheRecovery} />}
     {chRestore && <ClickHouseRestoreDetails plan={chRestore} />}

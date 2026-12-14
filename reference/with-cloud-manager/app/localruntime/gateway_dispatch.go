@@ -53,7 +53,7 @@ func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, ex
 			func(ctx context.Context, workload delivery.GatewayRetirementWorkload, write bool, allow func(context.Context) error) (string, bool) {
 				sub := op
 				sub.Plan = composeStopPlanForRetirement(workload)
-				state, sent, err := composeOperation(ctx, cfg, sub, write, allow)
+				state, sent, _, err := composeOperation(ctx, cfg, sub, write, allow)
 				composeErr = errors.Join(composeErr, err)
 				return state, sent
 			}, func(ctx context.Context, workload delivery.GatewayRetirementWorkload, write bool, allow func(context.Context) error) (string, bool) {

@@ -204,23 +204,23 @@ func TestLiveManagedCompose(t *testing.T) {
 			Kind: "compose", Target: target, Version: preview.Version, Action: action, SHA256: preview.PlanSHA256, ArtifactSHA256: preview.ArtifactDigest(),
 		}}}
 		if action == "recreate" || action == "rollback" {
-			state, dispatched, err := composeOperation(ctx, config, op, false, nil)
+			state, dispatched, _, err := composeOperation(ctx, config, op, false, nil)
 			if err != nil || dispatched || op.Plan.matchesState(state) {
 				t.Fatalf("%s incorrectly reconciled using previous invocation: %q %t %v", action, state, dispatched, err)
 			}
 		}
 		if action == "install" {
-			state, dispatched, err := composeOperation(ctx, config, op, false, nil)
+			state, dispatched, _, err := composeOperation(ctx, config, op, false, nil)
 			if err != nil || dispatched || op.Plan.matchesState(state) {
 				t.Fatalf("empty runtime observation: %q %t %v", state, dispatched, err)
 			}
 		}
 		if profile.Runtime == "podman" {
-			if state, dispatched, err := composeOperation(ctx, config, op, true, nil); dispatched || state != "" || err == nil || operationFailurePhases(err) != "authorization" {
+			if state, dispatched, _, err := composeOperation(ctx, config, op, true, nil); dispatched || state != "" || err == nil || operationFailurePhases(err) != "authorization" {
 				t.Fatalf("Podman operation without write authorization: %q %t %v", state, dispatched, err)
 			}
 		}
-		state, dispatched, err := composeOperation(ctx, config, op, true, authorize)
+		state, dispatched, _, err := composeOperation(ctx, config, op, true, authorize)
 		if step.unhealthy {
 			if !dispatched || op.Plan.matchesState(state) || err == nil || !strings.Contains(operationFailurePhases(err), "engine_write") {
 				t.Fatalf("unhealthy release: state=%q dispatched=%t error=%v", state, dispatched, err)
@@ -231,12 +231,12 @@ func TestLiveManagedCompose(t *testing.T) {
 			t.Fatalf("%s returned dispatched=%t state=%s err=%v", action, dispatched, state, err)
 		}
 		if action == "install" {
-			_, dispatched, err := composeOperation(ctx, config, op, true, authorize)
+			_, dispatched, _, err := composeOperation(ctx, config, op, true, authorize)
 			if dispatched || err == nil {
 				t.Fatal("second install ran on occupied project")
 			}
 		}
-		state, dispatched, err = composeOperation(ctx, config, op, false, nil)
+		state, dispatched, _, err = composeOperation(ctx, config, op, false, nil)
 		if err != nil || dispatched || !op.Plan.matchesState(state) {
 			t.Fatalf("%s receipt did not reconcile through observation: %t %s %v", action, dispatched, state, err)
 		}

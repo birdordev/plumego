@@ -73,7 +73,7 @@ func prepareRetirementPreflight(ctx context.Context, cfg collectorConfig, work R
 	}
 	if !workload.NativeLNMP {
 		stop := composeStopPlanForRetirement(workload)
-		state, _, err := composeOperation(ctx, cfg, Operation{OperationInput: OperationInput{Plan: stop}}, false, nil)
+		state, _, _, err := composeOperation(ctx, cfg, Operation{OperationInput: OperationInput{Plan: stop}}, false, nil)
 		if err != nil {
 			return nil, err
 		}

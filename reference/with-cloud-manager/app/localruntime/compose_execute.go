@@ -57,129 +57,140 @@ func findComposeProfile(config collectorConfig, plan OperationPlan) (ComposeProf
 	return profile, nil
 }
 
-func composeOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (_ string, _ bool, retErr error) {
+func composeOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (_ string, _ bool, _ *ComposeDeploymentEvidence, retErr error) {
 	plan := op.Plan
 	profile, err := findComposeProfile(config, plan)
 	if err != nil {
-		return "", false, operationError("profile", err)
+		return "", false, nil, operationError("profile", err)
 	}
 	client, close, err := localDockerClient(profile.Socket)
 	if err != nil {
-		return "", false, operationError("engine", err)
+		return "", false, nil, operationError("engine", err)
 	}
 	defer close()
 	if err := profile.verifyEngine(ctx, client); err != nil {
-		return "", false, operationError("engine", err)
+		return "", false, nil, operationError("engine", err)
 	}
 	raw, err := profile.run(ctx, "config", "--format", "json")
 	if err != nil {
-		return "", false, operationError("configuration", err)
+		return "", false, nil, operationError("configuration", err)
 	}
 	described, err := describeComposePlan(profile, plan.Action, raw)
 	expected := plan.SHA256
 	catalog, catalogBound := plan.composeCatalogManifest()
 	if plan.composeCatalogBound() && !catalogBound {
-		return "", false, operationError("plan", ErrInvalid)
+		return "", false, nil, operationError("plan", ErrInvalid)
 	}
 	if catalogBound {
 		expected = catalog.Resolved.PlanSHA256
 	}
 	if err != nil || described.PlanSHA256 != expected || described.ArtifactDigest() != plan.ArtifactSHA256 {
-		return "", false, operationError("plan", errors.Join(errComposePlan, err))
+		return "", false, nil, operationError("plan", errors.Join(errComposePlan, err))
 	}
 	frozen, cleanup, err := freezeCompose(profile, raw)
 	if err != nil {
-		return "", false, operationError("staging", err)
+		return "", false, nil, operationError("staging", err)
 	}
 	defer func() { retErr = errors.Join(retErr, operationError("staging_cleanup", cleanup())) }()
 	if err := verifyFrozenCompose(ctx, frozen.File, raw, described.ConfigSHA256, frozen.run); err != nil {
-		return "", false, operationError("staging", err)
+		return "", false, nil, operationError("staging", err)
 	}
 	stamp := ""
 	if plan.Action == "install" || plan.Action == "recreate" || plan.Action == "rollback" {
 		stamp = op.ID
 	}
 	if err := labelCompose(frozen.File, described.ConfigSHA256, stamp); err != nil {
-		return "", false, operationError("staging", err)
+		return "", false, nil, operationError("staging", err)
 	}
 	if err := profile.verifyEngine(ctx, client); err != nil {
-		return "", false, operationError("engine", err)
+		return "", false, nil, operationError("engine", err)
 	}
 	var writeErr error
 	if execute {
 		if plan.Action == "install" {
 			if err := verifyComposeProjectEmpty(ctx, client, plan.Target); err != nil {
-				return "", false, operationError("plan", err)
+				return "", false, nil, operationError("plan", err)
 			}
 		}
 		if beforeWrite == nil && (profile.Runtime == "podman" || catalogBound) {
-			return "", false, operationError("authorization", ErrConflict)
+			return "", false, nil, operationError("authorization", ErrConflict)
 		}
 		var dependencies composeCatalogDependencies
 		var pulls []composePreparedPull
 		if catalogBound {
-			dependencies, pulls, err = prepareComposeCatalogExecution(ctx, config, client, plan, catalog, raw)
+			dependencies, pulls, err = prepareComposeCatalogExecution(ctx, config, profile, client, plan, catalog, raw)
 			if err != nil {
-				return "", false, operationError("plan", err)
+				return "", false, nil, operationError("plan", err)
 			}
 		}
 		if beforeWrite != nil {
 			if err := beforeWrite(ctx); err != nil {
-				return "", false, operationError("authorization", err)
+				return "", false, nil, operationError("authorization", err)
 			}
 		}
 		if len(pulls) != 0 {
 			if err := runComposeCatalogImagePulls(ctx, profile, client, catalog, raw, dependencies, pulls); err != nil {
-				return composeImagePreparationFailed, true, err
+				return composeImagePreparationFailed, true, nil, err
 			}
 			if err := dryRunCompose(ctx, frozen.run, plan.Action); err != nil {
-				return composeImagePreparationFailed, true, operationError("staging", err)
+				return composeImagePreparationFailed, true, nil, operationError("staging", err)
 			}
 			if err := beforeWrite(ctx); err != nil {
-				return composeImagePreparationFailed, true, operationError("authorization", err)
+				return composeImagePreparationFailed, true, nil, operationError("authorization", err)
 			}
 		}
 		if catalogBound {
 			if err := profile.verifyEngine(ctx, client); err != nil {
-				return "", false, operationError("engine", err)
+				return "", false, nil, operationError("engine", err)
 			}
 			observed, err := readComposeCatalogState(ctx, client, described, catalog.Target.LoopbackPort)
 			if err != nil || observed.baseline != plan.BaselineSHA256 {
-				return "", false, operationError("plan", errors.Join(ErrConflict, err))
+				return "", false, nil, operationError("plan", errors.Join(ErrConflict, err))
 			}
 		}
 		writeErr = operationError("engine_write", runComposeAction(ctx, frozen, plan.Action))
 	}
 	state, err := observeCompose(ctx, client, described, stamp)
 	if err != nil {
-		return "", execute, errors.Join(writeErr, operationError("readback", err))
+		return "", execute, nil, errors.Join(writeErr, operationError("readback", err))
 	}
 	if catalogBound && (plan.Action == "start" || plan.Action == "stop") {
 		current, err := readComposeCatalogState(ctx, client, described, catalog.Target.LoopbackPort)
 		if err != nil || current.instances != catalog.InstancesSHA {
-			return "", execute, errors.Join(writeErr, operationError("readback", errors.Join(ErrConflict, err)))
+			return "", execute, nil, errors.Join(writeErr, operationError("readback", errors.Join(ErrConflict, err)))
 		}
 	}
 	if err := profile.verifyEngine(ctx, client); err != nil {
-		return "", execute, errors.Join(writeErr, operationError("engine", err))
+		return "", execute, nil, errors.Join(writeErr, operationError("engine", err))
 	}
 	if execute && !plan.matchesState(state) {
 		var exit *exec.ExitError
 		if catalogBound && stamp != "" && ctx.Err() == nil && errors.As(writeErr, &exit) && exit.ExitCode() > 0 {
 			failed, err := observeFailedComposeDeployment(ctx, client, described, stamp)
 			if err != nil {
-				return "", true, errors.Join(writeErr, operationError("readback", err))
+				return "", true, nil, errors.Join(writeErr, operationError("readback", err))
 			}
 			if failed {
 				if err := profile.verifyEngine(ctx, client); err != nil {
-					return "", true, errors.Join(writeErr, operationError("engine", err))
+					return "", true, nil, errors.Join(writeErr, operationError("engine", err))
 				}
-				return composeDeploymentFailed, true, writeErr
+				evidence, err := composeExecutionEvidence(ctx, client, catalog, stamp, composeDeploymentFailed)
+				if err != nil {
+					return "", true, nil, errors.Join(writeErr, operationError("readback", err))
+				}
+				return composeDeploymentFailed, true, evidence, writeErr
 			}
 		}
-		return "", true, errors.Join(writeErr, operationError("readback", ErrConflict))
+		return "", true, nil, errors.Join(writeErr, operationError("readback", ErrConflict))
 	}
-	return state, execute, writeErr
+	if plan.matchesState(state) {
+		evidence, err := composeExecutionEvidence(ctx, client, catalog, stamp, state)
+		if err != nil {
+			return "", execute, nil, errors.Join(writeErr, operationError("readback", err))
+		}
+		return state, execute, evidence, writeErr
+	}
+	return state, execute, nil, writeErr
 }
 
 func runComposeAction(ctx context.Context, profile ComposeProfile, action string) error {

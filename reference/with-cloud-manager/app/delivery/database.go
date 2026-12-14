@@ -109,7 +109,7 @@ func (db siteDatabase) containerWithStore(ctx context.Context, suffix, destinati
 	}
 	if err != nil || len(doc) > 128<<10 || json.Unmarshal(doc, &state) != nil || len(state) != 1 ||
 		!state[0].State.Running || state[0].Config.Image != app.Database.Image ||
-		state[0].Config.Labels[appLabel] != app.Name || state[0].Config.Labels[versionLabel] != app.Version {
+		state[0].Config.Labels[appLabel] != app.Name || state[0].Config.Labels[ComposeApplicationVersionLabel] != app.Version {
 		return "", errDatabase
 	}
 	for _, mount := range state[0].Mounts {

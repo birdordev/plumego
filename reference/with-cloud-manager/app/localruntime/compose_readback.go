@@ -10,6 +10,7 @@ const composeDeploymentFailed = "compose_deployment_failed"
 
 type composeContainerInspection struct {
 	ID    string `json:"Id"`
+	Image string
 	State struct {
 		Status  string
 		Running bool

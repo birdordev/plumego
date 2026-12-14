@@ -10,6 +10,7 @@ import { pitrEvidence, readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { keeperEvidence, readKeeperPlan } from './keeper'
 import { cacheAOFRestoreEvidence, readCacheAOFRestorePlan } from './cacheAOFRestore'
 import { clickHouseRestoreEvidence, readClickHouseRestorePlan } from './clickHouseRestore'
+import { composeDeploymentEvidence } from './compose/deployment-evidence'
 import { readComposeCatalogManifest } from './compose-catalog'
 import { readFirewallPlan } from './firewall/schema'
 import { readProjectReleaseManifest } from '../projects/release-schema'
@@ -165,7 +166,7 @@ export const localOperation = z.object({
   approved_until: time.optional(), claim_until: time.optional(),
   write_authorized_at: time.optional(), run_until: time.optional(),
   receipt: z.object({ sha256: hash, status: z.string(), state: z.string(), recovery: recoveryEvidence.optional(),
-    certificate_acme: gatewayACMEEvidence.optional(),
+    certificate_acme: gatewayACMEEvidence.optional(), compose: composeDeploymentEvidence.optional(),
     runtime: runtimeEvidence.optional(), container: z.object({ container_id: hash }).optional(),
     pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: pitrEvidence.optional(), mysql_pitr: pitrEvidence.optional(),
     clickhouse_keeper: keeperEvidence.optional(), clickhouse_restore: clickHouseRestoreEvidence.optional(),

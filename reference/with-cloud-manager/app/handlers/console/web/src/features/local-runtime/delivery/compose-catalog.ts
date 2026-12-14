@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { composeConfigDiff } from './compose/config-diff'
 import { validRegistryAuthority } from './registry-authority'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/u)
@@ -29,8 +30,9 @@ const manifest = z.strictObject({
   dependencies_sha256: hash,
   images: z.array(z.strictObject({ service: label, reference: image })).min(1).max(3),
   pull_images: z.array(label).min(1).max(3).optional(),
+  config_diff: composeConfigDiff.optional(),
   external_volumes: z.array(label).max(4).optional(),
-}).refine(({ target, resolved, images, current_config_sha256, pull_images }) =>
+}).refine(({ target, resolved, images, current_config_sha256, pull_images, config_diff }) =>
   target.project === resolved.project && target.version === resolved.version && target.action === resolved.action &&
   target.runtime === (resolved.runtime ?? 'docker') && resolved.services.length === images.length &&
   new Set(resolved.services).size === resolved.services.length &&
@@ -39,6 +41,8 @@ const manifest = z.strictObject({
     pull_images.length === new Set(pull_images).size &&
     pull_images.every((service, index) => (index === 0 || pull_images[index - 1] < service) &&
       images.some((item) => item.service === service && validRegistryAuthority(item.reference.split('/', 1)[0]))))) &&
+  (!config_diff || ((config_diff.baseline === 'initial') === (target.action === 'install') &&
+    (target.action !== 'start' && target.action !== 'stop' || config_diff.changes.length === 0))) &&
   (target.action === 'install' ? !current_config_sha256 : Boolean(current_config_sha256)))
 
 export function readComposeCatalogManifest(raw: string | undefined) {

@@ -2,6 +2,7 @@ package localruntime
 
 import (
 	"encoding/hex"
+	"slices"
 	"time"
 
 	"with-cloud-manager/app/delivery"
@@ -72,6 +73,7 @@ type OperationReceipt struct {
 	State             string                              `json:"state"`
 	Recovery          *delivery.SiteRecoveryDrillReport   `json:"recovery,omitempty"`
 	Runtime           *ProjectRuntimeEvidence             `json:"runtime,omitempty"`
+	Compose           *ComposeDeploymentEvidence          `json:"compose,omitempty"`
 	Container         *ContainerLifecycleEvidence         `json:"container,omitempty"`
 	PVCRecovery       *delivery.PVCRecoveryReport         `json:"pvc_recovery,omitempty"`
 	PostgresPITR      *delivery.PITREvidence              `json:"postgres_pitr,omitempty"`
@@ -87,6 +89,10 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 		return false
 	}
 	if (r.Runtime == nil) != (other.Runtime == nil) || r.Runtime != nil && *r.Runtime != *other.Runtime {
+		return false
+	}
+	if (r.Compose == nil) != (other.Compose == nil) || r.Compose != nil &&
+		(r.Compose.Configuration != other.Compose.Configuration || !slices.Equal(r.Compose.Services, other.Compose.Services)) {
 		return false
 	}
 	if (r.Container == nil) != (other.Container == nil) || r.Container != nil && *r.Container != *other.Container {
@@ -388,7 +394,7 @@ func (p OperationPlan) matchesState(state string) bool {
 }
 
 func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
-	if receipt.SHA256 != p.SHA256 {
+	if receipt.SHA256 != p.SHA256 || !p.acceptsComposeEvidence(receipt) {
 		return false
 	}
 	if p.Kind == SiteRecoveryDrillKind && receipt.Recovery == nil &&

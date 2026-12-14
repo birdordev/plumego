@@ -19,7 +19,7 @@ try {
     for (const path of ['session/store.ts', 'operations/forms/submission.ts', 'operations/forms/attempts.ts',
       'catalog/launch/attempts.ts', 'catalog/launch/submit.ts', 'batches/receipt/api.ts', 'assets/clusters/nodes/drain-report.ts',
       'local-runtime/delivery/gateway-retirement.ts', 'local-runtime/delivery/api.ts',
-      'local-runtime/delivery/compose-catalog.ts']) {
+      'local-runtime/delivery/compose-catalog.ts', 'local-runtime/delivery/compose/deployment-evidence.ts']) {
       Object.assign(modules, await server.ssrLoadModule('/src/features/' + path))
     }
   } finally {
@@ -29,7 +29,7 @@ try {
   await rm(cache, { recursive: true, force: true })
 }
 const { setSession, requestVersionedOperation, clearOperationAttempts, catalogAttempt, pendingCatalogLaunch,
-  clearCatalogAttempts, sendCatalogLaunch, submitBatch, lookupBatchByKey, parseDrainReport, readGatewayRetirement, localPlan, readComposeCatalogManifest } = modules
+  clearCatalogAttempts, sendCatalogLaunch, submitBatch, lookupBatchByKey, parseDrainReport, readGatewayRetirement, localPlan, readComposeCatalogManifest, composeDeploymentEvidence } = modules
 
 const project = '/v1/tenants/lab/projects/compute'
 const target = project + '/instance-operations'
@@ -112,6 +112,32 @@ test('lists only missing, registry-qualified images of an approved Compose relea
     current_config_sha256: hash }), undefined)
   const { pull_images: _pullImages, ...legacy } = plan
   assert.deepEqual(parse(legacy), legacy)
+})
+
+test('shows only public Compose values and validates observed deployment instances', () => {
+  const hash = 'a'.repeat(64)
+  const target = { project: 'shop', version: 'v2', template: 'static-site', runtime: 'docker',
+    action: 'recreate', bundle_sha256: hash, generation: hash, loopback_port: 8443 }
+  const resolved = { project: target.project, version: target.version, action: target.action,
+    services: ['web'], engine_sha256: hash, config_sha256: hash, plan_sha256: hash }
+  const diff = { baseline: 'verified', current_version: 'v1', changes: [
+    { path: '/services/web/command', change: 'changed' },
+    { path: '/services/web/environment/SITE_TITLE', before: 'Old title', after: 'New title', change: 'changed' },
+  ] }
+  const plan = { target, resolved, instances_sha256: hash, dependencies_sha256: hash, current_config_sha256: 'b'.repeat(64),
+    images: [{ service: 'web', reference: 'registry.example.test/shop@sha256:' + hash }], config_diff: diff }
+  const parse = (config_diff) => readComposeCatalogManifest(JSON.stringify({ ...plan, config_diff }))
+  assert.deepEqual(parse(diff), plan)
+  assert.equal(parse({ ...diff, changes: [{ path: '/services/web/command', change: 'changed', before: 'private command' }] }), undefined)
+  assert.deepEqual(parse({ baseline: 'unavailable', changes: [] }).config_diff, { baseline: 'unavailable', changes: [] })
+  assert.equal(parse({ baseline: 'unavailable', changes: diff.changes }), undefined)
+  const observed = { configuration_sha256: hash, services: [
+    { service: 'web', container_id: 'c'.repeat(64), image_id: 'd'.repeat(64), state: 'running', health: 'healthy' },
+  ] }
+  assert.deepEqual(composeDeploymentEvidence.parse(observed), observed)
+  assert.equal(composeDeploymentEvidence.safeParse({ ...observed, services: [...observed.services, ...observed.services] }).success, false)
+  assert.equal(composeDeploymentEvidence.safeParse({ ...observed,
+    services: [{ ...observed.services[0], image_id: 'mutable-tag' }] }).success, false)
 })
 
 beforeEach(() => {

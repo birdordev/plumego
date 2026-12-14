@@ -43,7 +43,7 @@ func TestLiveComposeReclamation(t *testing.T) {
 	}
 	authorize := func(context.Context) error { return nil }
 	install := Operation{OperationInput: OperationInput{ID: "reclamation-install", Plan: planFor("install")}}
-	if state, wrote, err := composeOperation(ctx, config, install, true, authorize); state != "running" || !wrote || err != nil {
+	if state, wrote, _, err := composeOperation(ctx, config, install, true, authorize); state != "running" || !wrote || err != nil {
 		t.Fatalf("prepare live project: %q %t %v", state, wrote, err)
 	}
 	stop := Operation{OperationInput: OperationInput{ID: "reclamation-stop", Plan: planFor("stop")}}
@@ -53,7 +53,7 @@ func TestLiveComposeReclamation(t *testing.T) {
 	if state, wrote := reclaimComposeRuntime(ctx, config, stop.Plan, true, authorize); state != "" || wrote {
 		t.Fatalf("running workload was admitted for cleanup: %q %t", state, wrote)
 	}
-	if state, wrote, err := composeOperation(ctx, config, stop, true, authorize); state != "stopped" || !wrote || err != nil {
+	if state, wrote, _, err := composeOperation(ctx, config, stop, true, authorize); state != "stopped" || !wrote || err != nil {
 		t.Fatalf("site did not stop before reclamation: %q %t %v", state, wrote, err)
 	}
 	client, closeClient, err := localDockerClient(profile.Socket)

@@ -10,15 +10,18 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"with-cloud-manager/app/delivery"
 )
 
 type composeCatalogState struct {
 	configuration string
+	version       string
 	baseline      string
 	instances     string
 }
 
-func prepareComposeCatalogExecution(ctx context.Context, cfg collectorConfig, client *http.Client, plan OperationPlan,
+func prepareComposeCatalogExecution(ctx context.Context, cfg collectorConfig, profile ComposeProfile, client *http.Client, plan OperationPlan,
 	approved composeCatalogManifest, raw []byte,
 ) (composeCatalogDependencies, []composePreparedPull, error) {
 	targets, entries, catalogErr := composeCatalogEntries(ctx, cfg)
@@ -30,6 +33,13 @@ func prepareComposeCatalogExecution(ctx context.Context, cfg collectorConfig, cl
 	if err != nil || state.baseline != plan.BaselineSHA256 || state.configuration != approved.CurrentConfigSHA ||
 		state.instances != approved.InstancesSHA {
 		return composeCatalogDependencies{}, nil, errors.Join(ErrConflict, err)
+	}
+	if approved.Diff != nil {
+		diff, err := previewComposeDiff(ctx, cfg, approved.Resolved, profile, state, raw)
+		if err != nil || approved.Diff.Baseline != diff.Baseline || approved.Diff.CurrentVersion != diff.CurrentVersion ||
+			!slices.Equal(approved.Diff.Changes, diff.Changes) {
+			return composeCatalogDependencies{}, nil, errors.Join(ErrConflict, err)
+		}
 	}
 	images, volumes, err := composeCatalogResources(raw, approved.Resolved)
 	if err != nil || !slices.Equal(images, approved.Images) {
@@ -54,10 +64,7 @@ func readComposeCatalogState(ctx context.Context, client *http.Client, plan Comp
 	if len(containers) != 0 && len(containers) != len(plan.Services) {
 		return state, ErrConflict
 	}
-	type instance struct {
-		ID, Service string
-	}
-	instances := make([]instance, 0, len(containers))
+	instances := make([]composeInstanceIdentity, 0, len(containers))
 	status := make([]string, 0, len(containers))
 	slices.SortFunc(containers, func(a, b composeContainer) int {
 		return strings.Compare(a.Labels[serviceLabel], b.Labels[serviceLabel])
@@ -80,7 +87,13 @@ func readComposeCatalogState(ctx context.Context, client *http.Client, plan Comp
 			}
 		}
 		state.configuration = configuration
-		instances = append(instances, instance{c.ID, service})
+		version := c.Labels[delivery.ComposeApplicationVersionLabel]
+		if i == 0 && validLabel.MatchString(version) {
+			state.version = version
+		} else if version != state.version {
+			state.version = ""
+		}
+		instances = append(instances, composeInstanceIdentity{c.ID, service})
 		status = append(status, c.State)
 	}
 	identities, err := json.Marshal(instances)

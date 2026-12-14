@@ -93,6 +93,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	var dispatched bool
 	var recovery *delivery.SiteRecoveryDrillReport
 	var runtimeEvidence *ProjectRuntimeEvidence
+	var composeEvidence *ComposeDeploymentEvidence
 	var containerEvidence *ContainerLifecycleEvidence
 	var pvcRecovery *delivery.PVCRecoveryReport
 	var postgresPITR *delivery.PITREvidence
@@ -118,7 +119,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case dockerResourceKind:
 		state, dispatched, executionErr = a.config.runEngineResourceOperation(workCtx, a.config.DockerResources, "docker", *op, execute, authorize)
 	case "compose":
-		state, dispatched, executionErr = composeOperation(workCtx, a.config, *op, execute, authorize)
+		state, dispatched, composeEvidence, executionErr = composeOperation(workCtx, a.config, *op, execute, authorize)
 	case firewallChangeKind:
 		state, dispatched, executionErr = managedFirewallOperation(workCtx, a.config, *op, execute, authorize)
 	case projectReleaseKind:
@@ -160,7 +161,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		logErr = reportFailure(op.ID, op.Plan.Kind, operationFailurePhases(executionErr))
 	}
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
-		Runtime: runtimeEvidence, Container: containerEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper,
+		Runtime: runtimeEvidence, Container: containerEvidence, Compose: composeEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper,
 		ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore, CertificateACME: certificateACME}
 	switch {
 	case op.Plan.matchesState(state):

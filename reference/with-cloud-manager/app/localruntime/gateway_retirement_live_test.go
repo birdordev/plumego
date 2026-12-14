@@ -74,7 +74,7 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 	config := collectorConfig{ComposeProfiles: []string{bundle.Profile}, Docker: &dockerSource{Socket: socket, EngineID: engine, Projects: []string{name}}}
 	install := retirementComposePlan(t, ctx, bundle.Profile, name, "install")
 	allow := func(context.Context) error { return nil }
-	if state, dispatched, err := composeOperation(ctx, config, install, true, allow); state != "running" || !dispatched || err != nil {
+	if state, dispatched, _, err := composeOperation(ctx, config, install, true, allow); state != "running" || !dispatched || err != nil {
 		t.Fatalf("fixture did not install: %q %t %v", state, dispatched, err)
 	}
 	run("exec", name+"-database-1", "psql", "-U", "fixture", "-d", "fixture", "-v", "ON_ERROR_STOP=1", "-c",
@@ -187,7 +187,7 @@ func TestLiveManagedSiteRetirement(t *testing.T) {
 	if body := retirementGatewayBody(t, ctx, profiles, domain); strings.Contains(body, "Welcome to nginx") {
 		t.Fatal("retired domain still proxies to the site")
 	}
-	if state, wrote, err := composeOperation(ctx, config, planStop, false, nil); state != "running" || wrote || err != nil {
+	if state, wrote, _, err := composeOperation(ctx, config, planStop, false, nil); state != "running" || wrote || err != nil {
 		t.Fatal("Compose changed despite the lost lease")
 	}
 	if state, wrote, err := gatewayOperation(ctx, config, retire, false, nil); state != "" || wrote || err != nil {

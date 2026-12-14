@@ -149,9 +149,13 @@ func prepareComposeCatalog(ctx context.Context, cfg collectorConfig, work compos
 	if err != nil || digest(current) != resolved.ConfigSHA256 {
 		return nil, errors.Join(ErrConflict, err)
 	}
+	diff, err := previewComposeDiff(ctx, cfg, resolved, profile, state, raw)
+	if err != nil {
+		return nil, err
+	}
 	m := composeCatalogManifest{Target: target, Resolved: resolved, CurrentConfigSHA: state.configuration,
 		InstancesSHA: state.instances, DependenciesSHA: dependencies.fingerprint(images),
-		Images: images, ExternalVolumes: dependencies.external, PullImages: pending}
+		Images: images, ExternalVolumes: dependencies.external, PullImages: pending, Diff: &diff}
 	body, err := json.Marshal(m)
 	if err != nil {
 		return nil, err

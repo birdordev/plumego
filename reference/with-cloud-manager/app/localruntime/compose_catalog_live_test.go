@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,13 +52,21 @@ func TestLiveComposeCatalogLifecycle(t *testing.T) {
 		cfg.Docker = &dockerSource{Socket: socket, EngineID: engine, Projects: []string{project}}
 	}
 	currentImage, credentials := liveComposeCatalogRegistry(t, root, image)
-	for _, release := range []struct {
+	releases := []struct {
 		version, title, image string
 		actions               []string
 	}{
 		{"v1", "Catalog before upgrade", image, []string{"install", "start", "stop", "rollback"}},
 		{"v2", "Catalog after upgrade", currentImage, []string{"recreate"}},
-	} {
+	}
+	badImage := os.Getenv("CMP_TEST_COMPOSE_CATALOG_FAILED_IMAGE")
+	if badImage != "" {
+		releases = append(releases, struct {
+			version, title, image string
+			actions               []string
+		}{"v3", "Broken catalog release", badImage, []string{"recreate"}})
+	}
+	for _, release := range releases {
 		bundle, err := delivery.PrepareCompose(delivery.Application{
 			Name: project, Version: release.version, Template: "static-site", Title: release.title,
 			Image: release.image, Port: 8080, HealthPath: "/readyz",
@@ -88,7 +97,7 @@ func TestLiveComposeCatalogLifecycle(t *testing.T) {
 	prepare := func(version, action string) Operation {
 		t.Helper()
 		targets, entries, err := composeCatalogEntries(ctx, cfg)
-		if err != nil || len(targets) != 5 {
+		if err != nil || len(targets) != 3+len(releases) {
 			t.Fatalf("load Compose catalog (%d targets): %v", len(targets), err)
 		}
 		key := composeCatalogKey(project, version, action)
@@ -99,19 +108,52 @@ func TestLiveComposeCatalogLifecycle(t *testing.T) {
 		}
 		m, valid := plan.composeCatalogManifest()
 		expectedImage := image
-		if version == "v2" {
+		switch version {
+		case "v2":
 			expectedImage = currentImage
+		case "v3":
+			expectedImage = badImage
 		}
-		if !valid || m.Target.Version != version || len(m.Images) != 1 || m.Images[0].Reference != expectedImage {
+		if !valid || m.Diff == nil || m.Target.Version != version || len(m.Images) != 1 || m.Images[0].Reference != expectedImage {
 			t.Fatalf("unexpected Compose catalog manifest: %+v", m)
+		}
+		switch action {
+		case "install":
+			if m.Diff.Baseline != "initial" || len(m.Diff.Changes) == 0 {
+				t.Fatal("initial deployment did not show the configuration that will be added")
+			}
+		case "recreate", "rollback":
+			before, after := "Catalog before upgrade", "Catalog after upgrade"
+			prior := "v1"
+			if version == "v3" {
+				before, after, prior = after, "Broken catalog release", "v2"
+			}
+			if action == "rollback" {
+				before, after, prior = after, before, "v2"
+				if badImage != "" {
+					before, prior = "Broken catalog release", "v3"
+				}
+			}
+			changed := composeConfigChange{Path: "/services/web/environment/SITE_TITLE", Change: "changed", Before: before, After: after}
+			if m.Diff.Baseline != "verified" || m.Diff.CurrentVersion != prior || !slices.Contains(m.Diff.Changes, changed) {
+				t.Fatalf("wrong verified configuration diff for %s: %+v", action, m.Diff)
+			}
 		}
 		return Operation{OperationInput: OperationInput{ID: input.ID, Plan: *plan}}
 	}
 	status := func(config collectorConfig, op Operation, execute bool, gate operationGate, want string, changed, failure bool) {
 		t.Helper()
-		state, sent, err := composeOperation(ctx, config, op, execute, gate)
+		state, sent, evidence, err := composeOperation(ctx, config, op, execute, gate)
 		if state != want || sent != changed || (err != nil) != failure {
 			t.Fatalf("%s execution = %q %t %v, want %q %t error=%t", op.ID, state, sent, err, want, changed, failure)
+		}
+		if want == "running" || want == "stopped" || want == composeDeploymentFailed {
+			approved, valid := op.Plan.composeCatalogManifest()
+			if !valid || !evidence.valid(approved, want) {
+				t.Fatalf("terminal %s operation did not include verified runtime evidence", op.ID)
+			}
+		} else if evidence != nil {
+			t.Fatalf("unverified Compose operation emitted terminal evidence: %s", op.ID)
 		}
 	}
 	contents := func(label string) {
@@ -185,6 +227,9 @@ func TestLiveComposeCatalogLifecycle(t *testing.T) {
 	}
 	status(cfg, upgrade, true, approve, "running", true, false)
 	contents("Catalog after upgrade")
+	if badImage != "" {
+		status(cfg, prepare("v3", "recreate"), true, approve, composeDeploymentFailed, true, true)
+	}
 	if len(credentials) != 0 {
 		if output, err := exec.CommandContext(ctx, "docker", "--host", "unix://"+socket, "image", "rm", image).CombinedOutput(); err != nil {
 			t.Fatalf("evict isolated image before rollback: %v %s", err, output)
