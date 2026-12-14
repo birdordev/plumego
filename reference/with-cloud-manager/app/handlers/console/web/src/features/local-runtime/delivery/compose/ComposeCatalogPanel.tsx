@@ -24,7 +24,9 @@ export function ComposeCatalogPanel({ connector, saved, runtime }: {
     </div>
     <ConnectorPreflightPanel key={String(editing) + ':' + runtime} connector={connector} saved={saved} api={api}
       include={(target) => (!runtime || target.runtime === runtime) && (!editing || Boolean(target.editable))}
-      fields={editing ? (target, disabled) => <ComposeEditFields template={target.template} disabled={disabled} /> : undefined}
+      fields={(target, disabled) => editing
+        ? <ComposeEditFields template={target.template} disabled={disabled} />
+        : target.action === 'uninstall' ? <p>{translate('compose_uninstall.prerequisites')}</p> : null}
       extraInput={editing ? (form, target) => composeDraftInput(form, target.template) : undefined} labels={{
     title: editing ? translate('compose_edit.title') : translate('delivery.compose_catalog'),
     empty: editing ? translate('compose_edit.empty') : translate('delivery.compose_catalog_empty'),

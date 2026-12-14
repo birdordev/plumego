@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { composeUninstall } from './uninstall'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
 export const composeDeploymentEvidence = z.strictObject({
@@ -9,8 +10,10 @@ export const composeDeploymentEvidence = z.strictObject({
     image_id: digest,
     state: z.enum(['running', 'created', 'exited', 'dead']),
     health: z.enum(['none', 'healthy', 'unhealthy', 'starting', 'unknown']),
-  })).min(1).max(3),
-}).refine(({ services }) => new Set(services.map((service) => service.container_id)).size === services.length &&
+  })).max(3),
+  uninstall: composeUninstall.optional(),
+}).refine(({ services, uninstall }) => (uninstall ? services.length === 0 : services.length > 0) &&
+  new Set(services.map((service) => service.container_id)).size === services.length &&
   services.every((service, i) => i === 0 || services[i - 1].service < service.service))
 
 export type ComposeDeploymentEvidence = z.infer<typeof composeDeploymentEvidence>

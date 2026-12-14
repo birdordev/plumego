@@ -13,6 +13,7 @@ import (
 type ComposeDeploymentEvidence struct {
 	Configuration string                    `json:"configuration_sha256"`
 	Services      []ComposeInstanceEvidence `json:"services"`
+	Uninstall     *composeUninstallPlan     `json:"uninstall,omitempty"`
 }
 
 type ComposeInstanceEvidence struct {
@@ -131,7 +132,14 @@ func composeHealth(inspected composeContainerInspection) string {
 }
 
 func (r *ComposeDeploymentEvidence) valid(approved composeCatalogManifest, state string) bool {
-	if r == nil || r.Configuration != approved.Resolved.ConfigSHA256 || len(r.Services) == 0 || len(r.Services) != len(approved.Images) {
+	if r == nil || r.Configuration != approved.Resolved.ConfigSHA256 {
+		return false
+	}
+	if approved.Uninstall != nil {
+		return state == composeUninstalled && r.Services != nil && len(r.Services) == 0 && r.Uninstall != nil &&
+			r.Uninstall.same(*approved.Uninstall)
+	}
+	if r.Uninstall != nil || len(r.Services) == 0 || len(r.Services) != len(approved.Images) {
 		return false
 	}
 	identities := make([]composeInstanceIdentity, 0, len(r.Services))
@@ -190,7 +198,7 @@ func (p OperationPlan) acceptsComposeEvidence(receipt OperationReceipt) bool {
 	if !valid {
 		return false
 	}
-	if approved.Diff == nil {
+	if approved.Diff == nil && approved.Uninstall == nil {
 		return receipt.Compose == nil
 	}
 	return receipt.Compose.valid(approved, receipt.State)

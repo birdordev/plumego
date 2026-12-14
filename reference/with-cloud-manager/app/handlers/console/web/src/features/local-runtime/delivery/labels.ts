@@ -47,6 +47,7 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
 
 export const operationActions: Readonly<Record<string, string | undefined>> = {
   install: translate('delivery.install'),
+  uninstall: translate('compose_uninstall.action'),
   apply: translate('delivery.apply'),
   adopt: translate('delivery.gateway_adopt'),
   bind: translate('certificates.bind'),
@@ -110,6 +111,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   firewall_not_dispatched: translate('firewall.change_not_dispatched'),
   firewall_reverted: translate('firewall.change_reverted'),
   stopped: translate('ui.local_stopped'),
+  uninstalled: translate('compose_uninstall.succeeded'),
   present: translate('podman.present'),
   absent: translate('delivery.absent'),
   precondition_failed: translate('delivery.precondition_failed'),

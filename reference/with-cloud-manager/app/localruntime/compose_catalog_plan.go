@@ -24,6 +24,7 @@ type composeCatalogManifest struct {
 	PullImages       []string              `json:"pull_images,omitempty"`
 	Diff             *composeConfigDiff    `json:"config_diff,omitempty"`
 	Edit             *composeEdit          `json:"configuration_edit,omitempty"`
+	Uninstall        *composeUninstallPlan `json:"uninstall,omitempty"`
 }
 
 func (p OperationPlan) composeCatalogBound() bool { return p.Kind == "compose" && p.Manifest != "" }
@@ -37,7 +38,8 @@ func (p OperationPlan) composeCatalogManifest() (composeCatalogManifest, bool) {
 		!validSHA(m.Resolved.ConfigSHA256) || !validSHA(m.InstancesSHA) || !validSHA(m.DependenciesSHA) ||
 		!validSHA(p.BaselineSHA256) || m.Resolved.ArtifactDigest() != p.ArtifactSHA256 ||
 		!validComposeCatalogState(p.Action, m.Resolved.ConfigSHA256, m.CurrentConfigSHA) ||
-		!validComposeCatalogResources(m) || !m.Diff.valid(p.Action, m.CurrentConfigSHA) || !m.validEdit() {
+		!validComposeCatalogResources(m) || !m.Diff.valid(p.Action, m.CurrentConfigSHA) || !m.validEdit() ||
+		!m.validUninstall(p.BaselineSHA256) {
 		return m, false
 	}
 	resolved := m.Resolved
@@ -63,13 +65,23 @@ func validComposeCatalogState(action, candidate, current string) bool {
 		return false
 	}
 	switch action {
-	case "start", "stop":
+	case "start", "stop", composeUninstallAction:
 		return candidate == current
 	case "rollback":
 		return candidate != current
 	default:
 		return action == "recreate"
 	}
+}
+
+func (m composeCatalogManifest) validUninstall(baseline string) bool {
+	if m.Uninstall == nil {
+		return m.Target.Action != composeUninstallAction
+	}
+	u := m.Uninstall
+	return m.Target.Action == composeUninstallAction && m.Diff == nil && m.Edit == nil &&
+		len(m.PullImages)+len(m.ExternalVolumes) == 0 && u.valid(m.Resolved.Services) &&
+		baseline == u.baseline() && m.InstancesSHA == baseline && m.DependenciesSHA == baseline
 }
 
 func validComposeCatalogResources(m composeCatalogManifest) bool {

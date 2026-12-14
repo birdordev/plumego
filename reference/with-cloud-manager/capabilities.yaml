@@ -220,6 +220,7 @@ platform:
   local-compose-private-registry: site-credentials-with-approved-digest-pulls-before-compose-release-or-rollback
   local-compose-offline-import: digest-verified-oci-layout-to-tls-site-registry-and-versioned-compose-artifact
   local-compose-configuration-edits: site-authorized-typed-revisions-with-active-baseline-independent-approval-and-rollback
+  local-compose-uninstall: gateway-checked-exact-container-and-network-removal-with-retained-volume-readback
   local-compose-diff-and-readback: redacted-baseline-verified-configuration-changes-and-container-image-health-evidence
   local-compose-approved-execution: immutable-versioned-config-independent-approval-single-dispatch-and-observed-receipts
   local-compose-volume-cleanup: independently-approved-unattached-named-local-volume-cleanup-with-absence-receipt

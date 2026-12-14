@@ -123,6 +123,9 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 	if err != nil || described.PlanSHA256 != expected || described.ArtifactDigest() != plan.ArtifactSHA256 {
 		return "", false, nil, operationError("plan", errors.Join(errComposePlan, err))
 	}
+	if catalog.Uninstall != nil {
+		return executeComposeUninstall(ctx, config, profile, client, catalog, raw, execute, beforeWrite)
+	}
 	frozen, cleanup, err := freezeCompose(profile, raw)
 	if err != nil {
 		return "", false, nil, operationError("staging", err)

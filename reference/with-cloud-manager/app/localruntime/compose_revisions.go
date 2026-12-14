@@ -31,7 +31,7 @@ func composeCatalogDefinitions(ctx context.Context, cfg collectorConfig) ([]comp
 			continue
 		}
 		actions := slices.DeleteFunc(slices.Clone(anchor.Actions), func(action string) bool {
-			return action != "start" && action != "stop" && action != "rollback"
+			return action != "start" && action != "stop" && action != "rollback" && action != composeUninstallAction
 		})
 		if len(actions) == 0 {
 			continue

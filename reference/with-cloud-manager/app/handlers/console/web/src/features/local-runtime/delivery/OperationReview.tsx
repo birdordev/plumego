@@ -7,6 +7,7 @@ import { dateText } from '../format'
 import { reviewPlan, submitWorkspaceRecycle, type LocalOperation, type WorkspaceRecycleBatch } from './api'
 import { operationReceiptLabel, operationStatuses } from './labels'
 import { ComposeDeploymentDetails } from './compose/ComposeDeploymentDetails'
+import { ComposeUninstallDetails } from './compose/ComposeUninstallDetails'
 import { PlanDetails } from './PlanDetails'
 import { RecoveryEvidence } from './RecoveryEvidence'
 import { readGatewayRetirement } from './gateway-retirement'
@@ -107,7 +108,9 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       ] as const : []),
       ...(chReceipt ? [[translate('delivery.ch_verified_shards'), chReceipt.verified_shards]] as const : []),
     ]} />
-    {receipt?.compose && <ComposeDeploymentDetails evidence={receipt.compose} />}
+    {receipt?.compose && (receipt.compose.uninstall
+      ? <ComposeUninstallDetails resources={receipt.compose.uninstall} complete />
+      : <ComposeDeploymentDetails evidence={receipt.compose} />)}
     {completedRetirement && <p role="status">{completedRetirement.reclaim_runtime ?
       translate('delivery.retirement_verified_reclaimed') : translate('delivery.retirement_verified_stopped')}</p>}
     {completedRecovery && (receipt?.recovery ? <RecoveryEvidence evidence={receipt.recovery} /> :

@@ -316,7 +316,9 @@ func checkOperationVersion(ctx context.Context, tx *sql.Tx, scope identity.Scope
 	err := tx.QueryRowContext(ctx, `SELECT
 		COALESCE(bool_or(plan->>'artifact_sha256'<>$7),false),
 		COALESCE(bool_or(status='succeeded' AND CASE WHEN $4='site-project-release'
-			THEN plan->>'action' IN ('deploy','rollback') ELSE plan->>'action'<>'stop' END),false)
+			THEN plan->>'action' IN ('deploy','rollback')
+			WHEN $4='compose' THEN plan->>'action' IN ('install','start','recreate','rollback')
+			ELSE plan->>'action'<>'stop' END),false)
 		FROM cmp_local_operations`+operationScope+` AND plan->>'kind'=$4 AND plan->>'target'=$5 AND plan->>'version'=$6
 		AND approver IS NOT NULL AND ($4<>'`+siteCertificateBindingKind+`' OR (plan->>'resource',plan->>'action')=($8,$9))`,
 		scope.Tenant, scope.Project, id, plan.Kind, plan.Target, plan.Version, plan.ArtifactSHA256, plan.Resource, plan.Action).

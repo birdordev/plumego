@@ -32,6 +32,9 @@ func TestComposeCatalogPreflightApproval(t *testing.T) {
 	t.Run("configuration revision", func(t *testing.T) {
 		checkComposeCatalogPreflightApproval(t, "succeeded", "running", true, true)
 	})
+	t.Run("uninstall with retained data", func(t *testing.T) {
+		checkComposeCatalogPreflightApproval(t, "succeeded", "uninstalled", false, false)
+	})
 }
 
 func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, diff, editing bool) {
@@ -69,11 +72,15 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 	if editing {
 		plan = composeEditApprovalFixture(t, plan)
 	}
+	if state == "uninstalled" {
+		plan = composeUninstallApprovalFixture(t, plan)
+	}
 	var manifest struct {
-		Target json.RawMessage
-		Pull   []string        `json:"pull_images"`
-		Diff   json.RawMessage `json:"config_diff"`
-		Edit   *struct {
+		Target    json.RawMessage
+		Pull      []string        `json:"pull_images"`
+		Diff      json.RawMessage `json:"config_diff"`
+		Uninstall json.RawMessage `json:"uninstall"`
+		Edit      *struct {
 			Anchor json.RawMessage
 			Draft  json.RawMessage
 		} `json:"configuration_edit"`
@@ -193,6 +200,18 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 		}
 		evidence.Configuration = resolved.Plan.ConfigSHA256
 		result["compose"] = evidence
+	}
+	if len(manifest.Uninstall) != 0 {
+		send("PUT", operations+"/"+id+"/receipt", "agent", result, 409, nil)
+		var removal map[string]json.RawMessage
+		if err := json.Unmarshal(manifest.Uninstall, &removal); err != nil {
+			t.Fatal(err)
+		}
+		delete(removal, "retained_volumes")
+		proof := map[string]any{"configuration_sha256": plan.ArtifactSHA256, "services": []any{}, "uninstall": removal}
+		result["compose"] = proof
+		send("PUT", operations+"/"+id+"/receipt", "agent", result, 409, nil)
+		proof["uninstall"] = manifest.Uninstall
 	}
 	if len(manifest.Pull) == 0 {
 		invalid := map[string]string{"lease": work.Lease, "sha256": plan.SHA256, "status": "rejected", "state": "compose_image_preparation_failed"}

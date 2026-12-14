@@ -18,6 +18,7 @@ type composeCatalogEntry struct {
 	RegistryCredentials map[string]string `json:"registry_credentials,omitempty"`
 	RegistryRefs        []string          `json:"registry_refs,omitempty"`
 	ConfigurationRoot   string            `json:"configuration_revisions,omitempty"`
+	uninstallGateways   []string
 }
 
 type composeCatalogTarget struct {
@@ -44,7 +45,7 @@ func (t composeCatalogTarget) key() string { return composeCatalogKey(t.Project,
 
 func (t composeCatalogTarget) valid() bool {
 	return validLabel.MatchString(t.Project) && validLabel.MatchString(t.Version) && validComposeCatalogTemplate(t.Template) &&
-		(t.Runtime == "docker" || t.Runtime == "podman") && len(composeSteps(t.Action)) > 0 &&
+		(t.Runtime == "docker" || t.Runtime == "podman") && composeCatalogAction(t.Action) &&
 		(!t.Editable || t.Action == "recreate" && !delivery.IsComposeRevision(t.Version)) &&
 		t.LoopbackPort >= 1024 && t.LoopbackPort <= 65535 && validSHA(t.BundleSHA) && validSHA(t.Generation)
 }
@@ -57,7 +58,7 @@ func (cfg collectorConfig) validComposeCatalog() bool {
 	seen := make(map[string]bool, len(cfg.ComposeCatalog))
 	revisions := make(map[string]bool, maxComposeRevisionRoots)
 	for _, entry := range cfg.ComposeCatalog {
-		if !cleanAbsolute(entry.Bundle) || len(entry.Actions) == 0 || len(entry.Actions) > 5 || seen[entry.Bundle] {
+		if !cleanAbsolute(entry.Bundle) || len(entry.Actions) == 0 || len(entry.Actions) > 6 || seen[entry.Bundle] {
 			return false
 		}
 		seen[entry.Bundle] = true
@@ -79,7 +80,7 @@ func (cfg collectorConfig) validComposeCatalog() bool {
 		}
 		actions := make(map[string]bool, len(entry.Actions))
 		for _, action := range entry.Actions {
-			if len(composeSteps(action)) == 0 || actions[action] {
+			if !composeCatalogAction(action) || actions[action] {
 				return false
 			}
 			actions[action] = true
@@ -132,6 +133,11 @@ func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCat
 			runtime = "docker"
 		}
 		for _, action := range entry.Actions {
+			policy := entry
+			if action == composeUninstallAction {
+				policy.uninstallGateways = slices.Clone(cfg.GatewayProfiles)
+				slices.Sort(policy.uninstallGateways)
+			}
 			t := composeCatalogTarget{Project: bundle.Application.Name, Version: bundle.Application.Version,
 				Template: bundle.Application.Template, Runtime: runtime, LoopbackPort: bundle.Target.Port, Action: action, BundleSHA: bundle.SHA256}
 			t.Editable = action == "recreate" && entry.ConfigurationRoot != ""
@@ -139,11 +145,11 @@ func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCat
 			if _, exists := targets[key]; exists {
 				return make(composeCatalogTargets), nil, errors.Join(catalogErr, ErrConflict)
 			}
-			target, err := entry.bindTarget(t, profile)
+			target, err := policy.bindTarget(t, profile)
 			if err != nil {
 				return make(composeCatalogTargets), nil, errors.Join(catalogErr, err)
 			}
-			targets[key], entries[key] = target, entry
+			targets[key], entries[key] = target, policy
 		}
 	}
 	if !targets.valid() {
@@ -160,7 +166,8 @@ func (entry composeCatalogEntry) bindTarget(target composeCatalogTarget, profile
 		RegistryCredentials map[string]string `json:",omitempty"`
 		RegistryRefs        []string          `json:",omitempty"`
 		ConfigurationRoot   string            `json:",omitempty"`
-	}{target, profile, entry.RegistryCredentials, entry.RegistryRefs, entry.ConfigurationRoot})
+		UninstallGateways   []string          `json:",omitempty"`
+	}{target, profile, entry.RegistryCredentials, entry.RegistryRefs, entry.ConfigurationRoot, entry.uninstallGateways})
 	if err != nil {
 		return composeCatalogTarget{}, err
 	}

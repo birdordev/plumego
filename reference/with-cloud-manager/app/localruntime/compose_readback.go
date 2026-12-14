@@ -20,6 +20,7 @@ type composeContainerInspection struct {
 		Labels      map[string]string
 		Healthcheck *struct{ Test []string }
 	}
+	Mounts     []struct{ Type, Name string }
 	HostConfig struct {
 		NanoCpus      int64
 		CpuQuota      int64

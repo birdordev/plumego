@@ -92,7 +92,9 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 		return false
 	}
 	if (r.Compose == nil) != (other.Compose == nil) || r.Compose != nil &&
-		(r.Compose.Configuration != other.Compose.Configuration || !slices.Equal(r.Compose.Services, other.Compose.Services)) {
+		(r.Compose.Configuration != other.Compose.Configuration || !slices.Equal(r.Compose.Services, other.Compose.Services) ||
+			(r.Compose.Uninstall == nil) != (other.Compose.Uninstall == nil) ||
+			r.Compose.Uninstall != nil && !r.Compose.Uninstall.same(*other.Compose.Uninstall)) {
 		return false
 	}
 	if (r.Container == nil) != (other.Container == nil) || r.Container != nil && *r.Container != *other.Container {
@@ -386,6 +388,9 @@ func (p OperationPlan) matchesState(state string) bool {
 	}
 	if p.Action == composeVolumeRemove {
 		return state == "absent"
+	}
+	if p.Kind == "compose" && p.Action == composeUninstallAction {
+		return state == composeUninstalled
 	}
 	if p.Action == "stop" {
 		return state == "stopped"

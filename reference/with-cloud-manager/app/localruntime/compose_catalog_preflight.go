@@ -31,7 +31,7 @@ func composeCatalogPreflights() connectorPreflights[composeCatalogTargets, compo
 func (t composeCatalogTargets) empty() bool { return len(t) == 0 }
 
 func (t composeCatalogTargets) valid() bool {
-	if t == nil || len(t) > maxComposeCatalogBundles*5+maxComposeRevisionRoots*delivery.MaxComposeRevisions*3 {
+	if t == nil || len(t) > maxComposeCatalogBundles*6+maxComposeRevisionRoots*delivery.MaxComposeRevisions*4 {
 		return false
 	}
 	for key, item := range t {
@@ -110,6 +110,9 @@ func prepareComposeCatalog(ctx context.Context, cfg collectorConfig, work compos
 	bound, err := entry.bindTarget(target, profile)
 	if err != nil || bound != target || !entry.bindsComposeImages(bundle.Application) {
 		return nil, errors.Join(ErrConflict, err)
+	}
+	if target.Action == composeUninstallAction {
+		return prepareComposeUninstall(ctx, work, target, profile, entry)
 	}
 	if work.Draft != nil {
 		return prepareComposeEdit(ctx, cfg, work, target, entry, bundle)

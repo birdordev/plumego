@@ -1,0 +1,14 @@
+{
+  "compose_uninstall.action": "Uninstall",
+  "compose_uninstall.succeeded": "Uninstalled",
+  "compose_uninstall.scope": "Uninstall scope",
+  "compose_uninstall.readback": "Verified uninstall",
+  "compose_uninstall.prerequisites": "Stop this application and remove any gateway routes to it before requesting an uninstall. Public sites can use the site retirement workflow.",
+  "compose_uninstall.impact": "Uninstall removes these containers, including their writable layers, and dedicated networks. Images, volumes, external networks, and version bundles are retained.",
+  "compose_uninstall.remove_containers": "Containers to remove",
+  "compose_uninstall.removed_containers": "Removed containers",
+  "compose_uninstall.remove_networks": "Dedicated networks to remove",
+  "compose_uninstall.removed_networks": "Removed dedicated networks",
+  "compose_uninstall.retained_volumes": "Retained volumes",
+  "compose_uninstall.external_networks": "Retained external networks"
+}

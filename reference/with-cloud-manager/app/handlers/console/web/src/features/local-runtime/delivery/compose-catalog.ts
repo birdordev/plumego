@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { composeConfigDiff } from './compose/config-diff'
 import { composeDraft, validDraftTemplate } from './compose/configuration-draft'
+import { composeUninstall } from './compose/uninstall'
 import { validRegistryAuthority } from './registry-authority'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/u)
@@ -8,7 +9,7 @@ const label = z.string().min(1).max(128)
 const version = label.max(64)
 const runtime = z.enum(['docker', 'podman'])
 export type ManagedContainerRuntime = z.infer<typeof runtime>
-const action = z.enum(['install', 'start', 'stop', 'recreate', 'rollback'])
+const action = z.enum(['install', 'start', 'stop', 'recreate', 'rollback', 'uninstall'])
 const template = z.enum(['web', 'static-site', 'web-postgres', 'lnmp'])
 const image = z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,220}@sha256:[a-f0-9]{64}$/u)
 
@@ -37,7 +38,8 @@ const manifest = z.strictObject({
   config_diff: composeConfigDiff.optional(),
   configuration_edit: z.strictObject({ anchor: target, draft: composeDraft }).optional(),
   external_volumes: z.array(label).max(4).optional(),
-}).refine(({ target, resolved, images, current_config_sha256, pull_images, config_diff, configuration_edit }) =>
+  uninstall: composeUninstall.optional(),
+}).refine(({ target, resolved, images, current_config_sha256, pull_images, config_diff, configuration_edit, uninstall, external_volumes }) =>
   target.project === resolved.project && target.version === resolved.version && target.action === resolved.action &&
   target.runtime === (resolved.runtime ?? 'docker') && resolved.services.length === images.length &&
   new Set(resolved.services).size === resolved.services.length &&
@@ -53,6 +55,10 @@ const manifest = z.strictObject({
     configuration_edit.anchor.project === target.project && configuration_edit.anchor.template === target.template &&
     configuration_edit.anchor.runtime === target.runtime && configuration_edit.anchor.loopback_port === target.loopback_port &&
     validDraftTemplate(configuration_edit.draft, target.template))) &&
+  ((target.action === 'uninstall') === Boolean(uninstall)) &&
+  (!uninstall || (!config_diff && !configuration_edit && !pull_images && !external_volumes?.length &&
+    current_config_sha256 === resolved.config_sha256 && uninstall.containers?.every((container) =>
+      resolved.services.includes(container.name)) !== false)) &&
   (target.action === 'install' ? !current_config_sha256 : Boolean(current_config_sha256)))
 
 export function readComposeCatalogManifest(raw: string | undefined) {

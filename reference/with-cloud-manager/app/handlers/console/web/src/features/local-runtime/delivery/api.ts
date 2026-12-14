@@ -11,6 +11,7 @@ import { keeperEvidence, readKeeperPlan } from './keeper'
 import { cacheAOFRestoreEvidence, readCacheAOFRestorePlan } from './cacheAOFRestore'
 import { clickHouseRestoreEvidence, readClickHouseRestorePlan } from './clickHouseRestore'
 import { composeDeploymentEvidence } from './compose/deployment-evidence'
+import { sameComposeUninstall } from './compose/uninstall'
 import { readComposeCatalogManifest } from './compose-catalog'
 import { readFirewallPlan } from './firewall/schema'
 import { readProjectReleaseManifest } from '../projects/release-schema'
@@ -150,6 +151,7 @@ export const localPlan = z.strictObject({
       release.target.artifact_sha256 === artifact_sha256 && !!baseline_sha256 && !resource && !generation && !origin && size === undefined && !source
   }
   if (manifest !== undefined) return false
+  if (kind === 'compose' && action === 'uninstall') return false
   if (kind === 'workspace-copy' || kind === 'workspace-move') return !!resource && !!generation && !!source && source !== resource &&
     !baseline_sha256 && !origin && size === undefined
   if (source !== undefined) return false
@@ -171,6 +173,13 @@ export const localOperation = z.object({
     pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: pitrEvidence.optional(), mysql_pitr: pitrEvidence.optional(),
     clickhouse_keeper: keeperEvidence.optional(), clickhouse_restore: clickHouseRestoreEvidence.optional(),
     cache_aof_restore: cacheAOFRestoreEvidence.optional() }).optional(),
+}).refine(({ plan, status, receipt }) => {
+  const proof = receipt?.compose?.uninstall
+  if (plan.kind !== 'compose' || plan.action !== 'uninstall' || status !== 'succeeded') return !proof
+  const manifest = readComposeCatalogManifest(plan.manifest)
+  return Boolean(proof && manifest?.uninstall && receipt?.state === 'uninstalled' &&
+    receipt.compose?.configuration_sha256 === manifest.resolved.config_sha256 &&
+    sameComposeUninstall(manifest.uninstall, proof))
 })
 export const localOperationPage = z.object({ items: z.array(localOperation).max(50), next: label.optional() })
 
