@@ -17,6 +17,7 @@ import (
 )
 
 type SnapshotTransfer struct {
+	configSHA               string
 	Repository              string `json:"repository"`
 	BackupID                string `json:"backup_id"`
 	Rclone                  string `json:"rclone"`
@@ -24,6 +25,7 @@ type SnapshotTransfer struct {
 	Remote                  string `json:"remote"`
 	Backend                 string `json:"backend"`
 	Prefix                  string `json:"prefix"`
+	RemoteRetention         bool   `json:"remote_retention,omitempty"`
 	BandwidthBytesPerSecond int64  `json:"bandwidth_bytes_per_second,omitempty"`
 }
 
@@ -58,9 +60,11 @@ func loadSnapshotTransfer(ctx context.Context, file string, requireRepository, r
 	default:
 		return SnapshotTransfer{}, errSnapshotTransfer
 	}
-	if _, err := readPrivate(transfer.Config, 64<<10); err != nil {
+	fileConfig, err := readPrivate(transfer.Config, 64<<10)
+	if err != nil {
 		return SnapshotTransfer{}, err
 	}
+	transfer.configSHA = sum(fileConfig)
 	config, err := transfer.smallOutput(ctx, 128<<10, "config", "dump")
 	if ctx.Err() != nil {
 		return SnapshotTransfer{}, ctx.Err()
@@ -174,6 +178,15 @@ func (t SnapshotTransfer) uploadLocked(ctx context.Context) (SnapshotTransferRec
 		return SnapshotTransferReceipt{}, errSnapshotTransfer
 	}
 	checksum := sum(manifest)
+	if t.RemoteRetention {
+		objects, err := t.listRemoteObjects(ctx, true)
+		if err != nil {
+			return SnapshotTransferReceipt{}, err
+		}
+		if objects[remoteSnapshotKey{id: t.BackupID, checksum: checksum}].retirement {
+			return SnapshotTransferReceipt{}, errRemoteRetirementPending
+		}
+	}
 	remotePayload := t.remotePath(checksum, "payload")
 	// 已验证的远端载荷可直接复用，丢失清单发布响应不需要重复上传。
 	if err := t.verifyRemote(ctx, remotePayload, meta); err != nil {

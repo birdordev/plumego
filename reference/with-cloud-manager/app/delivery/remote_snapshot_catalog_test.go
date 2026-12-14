@@ -12,7 +12,7 @@ func TestReadRemoteSnapshotListing(t *testing.T) {
 	data := []byte("nightly/" + checksum + "/manifest.json\nnightly/" + checksum + "/payload\n" +
 		"nightly/not-a-digest/manifest.json\nnightly/" + checksum + "/private/manifest.json\n")
 	found, err := readRemoteSnapshotListing(data, "")
-	if err != nil || len(found) != 1 || found[remoteSnapshotKey{id: "nightly", checksum: checksum}] != (remoteSnapshotObjects{true, true}) {
+	if err != nil || len(found) != 1 || found[remoteSnapshotKey{id: "nightly", checksum: checksum}] != (remoteSnapshotObjects{manifest: true, payload: true}) {
 		t.Fatalf("unexpected listing: %+v, %v", found, err)
 	}
 	found, err = readRemoteSnapshotListing([]byte(checksum+"/payload\n"), "nightly")

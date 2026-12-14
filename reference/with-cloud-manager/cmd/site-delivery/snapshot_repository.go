@@ -33,3 +33,18 @@ func snapshotRepositoryCommand(ctx context.Context, command, root, fingerprint s
 		return errors.New("unknown snapshot repository command")
 	}
 }
+
+func remoteSnapshotRetentionCommand(ctx context.Context, command, profile, policy, fingerprint string, output *json.Encoder) error {
+	if command == "snapshot-remote-retention-plan" {
+		plan, err := delivery.PlanRemoteSnapshotRetention(ctx, profile, policy, time.Now())
+		if err != nil {
+			return err
+		}
+		return output.Encode(plan)
+	}
+	result, err := delivery.ApplyRemoteSnapshotRetention(ctx, profile, policy, fingerprint, time.Now())
+	if result.PlanSHA256 == "" {
+		return err
+	}
+	return errors.Join(err, output.Encode(result))
+}

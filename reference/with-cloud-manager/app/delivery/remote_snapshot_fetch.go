@@ -70,7 +70,11 @@ func FetchSnapshot(ctx context.Context, profile, checksum string) (SnapshotTrans
 }
 
 func (t SnapshotTransfer) fetchManifest(ctx context.Context, checksum string) ([]byte, SnapshotManifest, error) {
-	manifest, err := t.smallOutput(ctx, 64<<10, "cat", t.remotePath(checksum, "manifest.json"))
+	return t.fetchRemoteManifest(ctx, checksum, "manifest.json")
+}
+
+func (t SnapshotTransfer) fetchRemoteManifest(ctx context.Context, checksum, filename string) ([]byte, SnapshotManifest, error) {
+	manifest, err := t.smallOutput(ctx, 64<<10, "cat", t.remotePath(checksum, filename))
 	var meta SnapshotManifest
 	if err != nil || sum(manifest) != checksum || decodeSiteJSON(manifest, &meta) != nil || meta.ID != t.BackupID ||
 		meta.Version != 1 || meta.Bytes <= 0 || meta.Bytes > maxSnapshotBytes ||

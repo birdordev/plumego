@@ -38,7 +38,7 @@ type remoteSnapshotKey struct {
 }
 
 type remoteSnapshotObjects struct {
-	manifest, payload bool
+	manifest, payload, retirement bool
 }
 
 // ListRemoteSnapshots discovers published manifests under the configured encrypted prefix.
@@ -50,21 +50,29 @@ func ListRemoteSnapshots(ctx context.Context, profile string) (RemoteSnapshotCat
 	return t.listRemoteSnapshots(ctx)
 }
 
-func (t SnapshotTransfer) listRemoteSnapshots(ctx context.Context) (RemoteSnapshotCatalog, error) {
+func (t SnapshotTransfer) listRemoteObjects(ctx context.Context, includeRetirement bool) (map[remoteSnapshotKey]remoteSnapshotObjects, error) {
 	depth, pattern := 3, "/*/*/"
 	if t.BackupID != "" {
 		depth, pattern = 2, "/*/"
 	}
-	data, err := t.readOutput(ctx, maxRemoteSnapshotListing, true, "lsf", "--recursive", "--files-only", "--csv",
-		"--format", "p", "--max-depth", strconv.Itoa(depth), "--include", pattern+"manifest.json",
-		"--include", pattern+"payload", t.Remote+":"+path.Join(t.Prefix, t.BackupID))
+	args := []string{"lsf", "--recursive", "--files-only", "--csv", "--format", "p",
+		"--max-depth", strconv.Itoa(depth), "--include", pattern + "manifest.json", "--include", pattern + "payload"}
+	if includeRetirement {
+		args = append(args, "--include", pattern+remoteRetirementFile)
+	}
+	data, err := t.readOutput(ctx, maxRemoteSnapshotListing, true,
+		append(args, t.Remote+":"+path.Join(t.Prefix, t.BackupID))...)
 	if errors.Is(err, errSnapshotOutputLimit) {
-		return RemoteSnapshotCatalog{}, errRemoteSnapshotCatalogLimit
+		return nil, errRemoteSnapshotCatalogLimit
 	}
 	if err != nil {
-		return RemoteSnapshotCatalog{}, err
+		return nil, err
 	}
-	objects, err := readRemoteSnapshotListing(data, t.BackupID)
+	return readRemoteSnapshotListing(data, t.BackupID)
+}
+
+func (t SnapshotTransfer) listRemoteSnapshots(ctx context.Context) (RemoteSnapshotCatalog, error) {
+	objects, err := t.listRemoteObjects(ctx, false)
 	if err != nil {
 		return RemoteSnapshotCatalog{}, err
 	}
@@ -119,14 +127,21 @@ func readRemoteSnapshotListing(data []byte, backupID string) (map[remoteSnapshot
 			id, relative, _ = strings.Cut(relative, "/")
 		}
 		digest, filename, _ := strings.Cut(relative, "/")
-		if !namePattern.MatchString(id) || !hexDigestPattern.MatchString(digest) ||
-			(filename != "manifest.json" && filename != "payload") {
+		if !namePattern.MatchString(id) || !hexDigestPattern.MatchString(digest) {
 			continue
 		}
 		key := remoteSnapshotKey{id: id, checksum: digest}
 		files := objects[key]
-		files.manifest = files.manifest || filename == "manifest.json"
-		files.payload = files.payload || filename == "payload"
+		switch filename {
+		case "manifest.json":
+			files.manifest = true
+		case "payload":
+			files.payload = true
+		case remoteRetirementFile:
+			files.retirement = true
+		default:
+			continue
+		}
 		objects[key] = files
 		if len(objects) > maxRemoteSnapshotCandidates {
 			return nil, errRemoteSnapshotCatalogLimit

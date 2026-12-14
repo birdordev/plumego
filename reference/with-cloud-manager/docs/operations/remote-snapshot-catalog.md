@@ -18,3 +18,28 @@ site-delivery snapshot-remote-verify -snapshot-transfer "$selected_profile" -man
 校验命令要求明确的 `backup_id` 和发现结果中的 `manifest_sha256`。它顺序读取全部载荷、核对字节数和 SHA-256，并返回独立的校验回执。发现与校验均为只读，故障排查时可使用仅具备列出和读取权限的仓库配置。校验会消耗完整载荷对应的流量。业务数据恢复还需执行 `snapshot-fetch` 和适用的恢复命令，并完成业务读回。
 
 真实协议测试可设置 `PLUMEGO_SNAPSHOT_RCLONE` 为 rclone 二进制的绝对路径，再运行 `go test ./app/delivery -run TestLiveEncryptedSnapshotCatalog`。测试在本机回环地址启动带认证的 S3、SFTP 和 WebDAV 服务，覆盖发现、校验、取回，以及未发布载荷、相同长度的载荷损坏、对象缺失和清单损坏。
+
+## 站外保留与回收
+
+为一个独占远端前缀指定执行节点。上传和保留使用同一个私有本地 `repository` 作为协调目录，并在该前缀的传输配置中设置 `remote_retention: true`。保留配置省略 `backup_id`，以便按整个前缀计算保留范围。上传配置继续指定备份 ID。两个流程沿用本地仓库锁。访问同一前缀的上传和回收都应通过这个协调节点执行。预览账号需要列出和读取权限，执行账号还需要写入标记和删除指定对象的权限。
+
+```json
+{
+  "retain_days": 30,
+  "retain_last": 2,
+  "protected": [
+    {"id": "release-backup", "manifest_sha256": "填写该恢复点的清单摘要"}
+  ]
+}
+```
+
+`retain_days` 是按 UTC 日期计算的保护窗口，`retain_last` 是每组最少保留的已验证恢复点数，两项都至少为 1。按引擎、源实例、数据源、数据库和镜像分组。策略显式保护的摘要，以及本地恢复点记录引用的备份编号，会额外保留。孤立载荷、损坏清单和无法通过载荷校验的制品列入 `unverified`，保留供人工核查。每个前缀最多处理 256 组备份编号与清单摘要，超出上限会停止预览和回收。请按站点或业务划分前缀，并在达到上限前执行保留。预览要读回候选载荷以核对字节数和摘要，可能产生较多站外流量。
+
+```sh
+site-delivery snapshot-remote-retention-plan -snapshot-transfer "$remote" -remote-retention-policy "$policy"
+site-delivery snapshot-remote-retention-apply -snapshot-transfer "$remote" -remote-retention-policy "$policy" -retention-sha256 "$reviewed_digest"
+```
+
+执行时重新核算当前清单、保护项、政策和仓库配置。预览过期后需重新审阅。对于每个候选，命令先写入并核对加密退役标记，再撤下公开给恢复流程的清单，然后删除载荷。它核对清单和载荷消失后清除退役标记。途中失败时，标记用于保护在途清理并阻止同一备份的上传重试。已经撤下清单的条目会出现在新预览的 `pending_reclaim` 中，审阅新摘要后可继续。已完成的远端回收不会清理本地快照。服务商版本历史、对象锁与生命周期配置仍由服务商策略决定。
+
+在隔离环境设置 `PLUMEGO_SNAPSHOT_RCLONE` 后运行 `go test -race ./app/delivery -run TestLiveRemoteSnapshotRetention`，可复现 S3、SFTP、WebDAV 的过期回收、分组保留、显式保护、损坏载荷、退役中断与拒绝旧预览。
