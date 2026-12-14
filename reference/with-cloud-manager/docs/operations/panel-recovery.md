@@ -31,6 +31,30 @@ shasum -a 256 "$repository/before-maintenance/manifest.json"
 
 备份先检查数据库含有面板操作账本及工作区结构，再生成 PostgreSQL 自定义格式的逻辑转储。恢复审批记录实际清单文件的 SHA-256。上传时 `backup_id` 指向该恢复点。
 
+## 定时备份与站外重试
+
+为面板添加私有的计划文件。计划名称在同一仓库内应唯一，计划按配置时区每天生成一个快照编号。计划运行时可省略备份配置和传输配置中的 `backup_id`。
+
+```json
+{
+  "name": "panel-nightly",
+  "timezone": "Asia/Shanghai",
+  "at": "02:30",
+  "missed": "latest",
+  "source": "cloud-manager-panel",
+  "source_profile": "/srv/cloud-manager/panel-backup.json",
+  "transfer_profile": "/srv/cloud-manager/panel-remote.json"
+}
+```
+
+由部署主机的定时器每五分钟串行运行一次。省略 `transfer_profile` 时只备份到本地。配置传输时，使用与面板源相同的本地仓库。
+
+```sh
+site-delivery protection-tick -schedule "$panel_schedule"
+```
+
+远端认证或网络失败时，命令返回错误，并在结果中保留已创建的快照。同一计划日重试会核对原快照的面板名、数据库和载荷摘要，再继续上传。远端回执确认后，同一计划日的重试沿用该回执。用 `snapshot-remote-verify` 可重新验证远端当前状态。 [站外备份发现、校验和回收](remote-snapshot-catalog.md)
+
 ## 隔离恢复
 
 先在无生产云凭据、无生产网络访问的演练主机准备一个私有父目录。将备份取回后按审核过的摘要创建新的暂存目录。
@@ -63,3 +87,5 @@ CLOUD_MANAGER_TEST_PANEL_RESTORE=1 go test -race -count=1 -timeout 4m \
 ```
 
 演练使用两个独立 PostgreSQL 数据目录和套接字。覆盖真实 CLI 备份、错误摘要拒绝、目标目录保护、配置原样读回、事务式导入、恢复后面板就绪和带项目授权的资产读回。源库在快照后发生的修改仍只存在于源库。
+
+计划验收另外需要将 `CLOUD_MANAGER_TEST_PANEL_SCHEDULE_RCLONE` 设为 rclone 二进制绝对路径，再运行 `TestAcceptanceScheduledPanelSnapshotRestore`。演练通过有认证的 WebDAV 测试端点验证上传失败、重试、同日回执复用，以及从加密站外副本取回后恢复面板并读回资产。

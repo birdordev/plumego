@@ -30,15 +30,29 @@ type PanelSnapshotProfile struct {
 	Settings    map[string]string `json:"settings"`
 }
 
-func BackupPanel(ctx context.Context, profile string) (_ SnapshotManifest, retErr error) {
+func loadPanelSnapshotProfile(profile string) (PanelSnapshotProfile, error) {
 	var p PanelSnapshotProfile
 	if err := DecodeFile(profile, &p); err != nil {
+		return PanelSnapshotProfile{}, err
+	}
+	if !namePattern.MatchString(p.Panel) || !sqlNamePattern.MatchString(p.Database) || !safeAbsolute(p.PostgresBin) ||
+		len(p.Settings) < 1 || len(p.Settings) > maxPanelSettingsFiles {
+		return PanelSnapshotProfile{}, errors.New("invalid panel backup profile")
+	}
+	return p, nil
+}
+
+func BackupPanel(ctx context.Context, profile string) (SnapshotManifest, error) {
+	p, err := loadPanelSnapshotProfile(profile)
+	if err != nil {
 		return SnapshotManifest{}, err
 	}
-	if !namePattern.MatchString(p.Panel) || !namePattern.MatchString(p.BackupID) ||
-		!sqlNamePattern.MatchString(p.Database) || !safeAbsolute(p.PostgresBin) ||
-		len(p.Settings) < 1 || len(p.Settings) > maxPanelSettingsFiles {
-		return SnapshotManifest{}, errors.New("invalid panel backup profile")
+	return p.backup(ctx)
+}
+
+func (p PanelSnapshotProfile) backup(ctx context.Context) (_ SnapshotManifest, retErr error) {
+	if !namePattern.MatchString(p.BackupID) {
+		return SnapshotManifest{}, errors.New("invalid panel backup ID")
 	}
 	repo, err := openSnapshotRepository(ctx, p.Repository)
 	if err != nil {

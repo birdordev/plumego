@@ -22,6 +22,22 @@ func TestAcceptancePanelSnapshotRestore(t *testing.T) {
 	if os.Getenv("CLOUD_MANAGER_TEST_PANEL_RESTORE") != "1" {
 		t.Skip("set CLOUD_MANAGER_TEST_PANEL_RESTORE=1 for the panel recovery drill")
 	}
+	testPanelSnapshotRestore(t, "")
+}
+
+func TestAcceptanceScheduledPanelSnapshotRestore(t *testing.T) {
+	rclone := os.Getenv("CLOUD_MANAGER_TEST_PANEL_SCHEDULE_RCLONE")
+	if rclone == "" {
+		t.Skip("set CLOUD_MANAGER_TEST_PANEL_SCHEDULE_RCLONE for the scheduled panel recovery drill")
+	}
+	if !filepath.IsAbs(rclone) {
+		t.Fatal("CLOUD_MANAGER_TEST_PANEL_SCHEDULE_RCLONE must be an absolute path")
+	}
+	testPanelSnapshotRestore(t, rclone)
+}
+
+func testPanelSnapshotRestore(t *testing.T, rclone string) {
+	t.Helper()
 	cli := os.Getenv("CLOUD_MANAGER_TEST_SITE_DELIVERY")
 	if !filepath.IsAbs(cli) {
 		t.Fatal("set CLOUD_MANAGER_TEST_SITE_DELIVERY to an absolute site-delivery binary path")
@@ -69,8 +85,13 @@ func TestAcceptancePanelSnapshotRestore(t *testing.T) {
 	if err := os.WriteFile(profileFile, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	pitrCommand(t, cli, "panel-backup", "-panel-backup-profile", profileFile)
-	meta, err := os.ReadFile(filepath.Join(repo, "baseline", "manifest.json"))
+	backupID := profile.BackupID
+	if rclone == "" {
+		pitrCommand(t, cli, "panel-backup", "-panel-backup-profile", profileFile)
+	} else {
+		repo, backupID = runScheduledPanelBackup(t, cli, rclone, base, profileFile, profile, settingsFile)
+	}
+	meta, err := os.ReadFile(filepath.Join(repo, backupID, "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,13 +100,13 @@ func TestAcceptancePanelSnapshotRestore(t *testing.T) {
 	checkPanelSnapshotAssets(t, primary, false)
 
 	destination := filepath.Join(base, "staged")
-	stageArgs := []string{"panel-restore-stage", "-repository", repo, "-id", "baseline", "-destination", destination, "-manifest-sha256"}
+	stageArgs := []string{"panel-restore-stage", "-repository", repo, "-id", backupID, "-destination", destination, "-manifest-sha256"}
 	cmd := exec.CommandContext(t.Context(), cli, append(stageArgs, strings.Repeat("0", 64))...)
 	if output, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("does not match approval")) {
 		t.Fatalf("unreviewed restore was not rejected: %v %s", err, output)
 	}
 	approvedArgs := append(stageArgs, hex.EncodeToString(digest[:]))
-	rejectDamagedPanelSnapshot(t, cli, filepath.Join(repo, "baseline", "payload"), approvedArgs)
+	rejectDamagedPanelSnapshot(t, cli, filepath.Join(repo, backupID, "payload"), approvedArgs)
 	pitrCommand(t, cli, approvedArgs...)
 	if body, err := os.ReadFile(filepath.Join(destination, "settings", "api-env")); err != nil || string(body) != setting {
 		t.Fatalf("recovered settings mismatch: %v", err)

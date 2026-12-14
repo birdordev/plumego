@@ -27,6 +27,13 @@ type ProtectionTick struct {
 	Remote   *SnapshotTransferReceipt `json:"remote,omitempty"`
 }
 
+type scheduledSnapshotSource struct {
+	backup     func(context.Context) (SnapshotManifest, error)
+	repository string
+	name       string
+	database   string
+}
+
 func (s ProtectionSchedule) latestSlot(now time.Time) (time.Time, error) {
 	if !namePattern.MatchString(s.Name) || len(s.Name) > 45 || len(s.Timezone) > 80 || s.Timezone == "Local" ||
 		(s.Missed != "latest" && s.Missed != "skip") || !safeAbsolute(s.SourceProfile) ||
@@ -53,13 +60,13 @@ func (s ProtectionSchedule) latestSlot(now time.Time) (time.Time, error) {
 	return time.Time{}, nil
 }
 
-func RunProtectionTick(ctx context.Context, path string, now time.Time) (ProtectionTick, error) {
+func RunProtectionTick(ctx context.Context, path string, now time.Time) (_ ProtectionTick, retErr error) {
 	var spec ProtectionSchedule
 	if err := DecodeFile(path, &spec); err != nil {
 		return ProtectionTick{}, err
 	}
 	switch spec.Source {
-	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse":
+	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse", panelSnapshotEngine:
 	default:
 		return ProtectionTick{}, errors.New("unsupported scheduled backup source")
 	}
@@ -71,13 +78,13 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (Protect
 		return ProtectionTick{State: "not_due"}, nil
 	}
 	id := spec.Name + "-" + slot.Format("20060102")
-	create, root, source, err := spec.snapshotSource(id)
+	source, err := spec.snapshotSource(id)
 	if err != nil {
 		return ProtectionTick{}, err
 	}
 	tick := ProtectionTick{Slot: &slot}
-	if _, err := os.Lstat(filepath.Join(root, id)); errors.Is(err, os.ErrNotExist) {
-		snapshot, err := create(ctx)
+	if _, err := os.Lstat(filepath.Join(source.repository, id)); errors.Is(err, os.ErrNotExist) {
+		snapshot, err := source.backup(ctx)
 		if err != nil && !errors.Is(err, errSnapshotExists) {
 			return tick, err
 		}
@@ -85,22 +92,30 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (Protect
 			tick.Snapshot = &snapshot
 			tick.State = "created"
 		}
+	} else if err != nil {
+		return tick, err
 	}
 	if tick.Snapshot == nil {
-		meta, file, err := openSnapshot(root, id)
+		meta, file, err := openSnapshot(source.repository, id)
 		if err != nil {
 			return tick, err
 		}
-		defer func() { _ = file.Close() }()
-		if meta.Engine != spec.Source || meta.Source != source || verifySnapshot(ctx, file, meta) != nil {
+		defer func() { retErr = errors.Join(retErr, file.Close()) }()
+		if meta.Engine != spec.Source || meta.Source != source.name || source.database != "" && meta.Database != source.database {
 			return tick, errors.New("existing scheduled snapshot failed verification")
+		}
+		if err := verifySnapshot(ctx, file, meta); err != nil {
+			return tick, err
 		}
 		tick.Snapshot = &meta
 		tick.State = "reused"
 	}
 	if spec.TransferProfile != "" {
-		transfer, err := loadTransfer(ctx, spec.TransferProfile)
-		if err != nil || transfer.Repository != root {
+		transfer, err := loadSnapshotTransfer(ctx, spec.TransferProfile, true, false)
+		if err != nil {
+			return tick, err
+		}
+		if transfer.Repository != source.repository {
 			return tick, errors.New("scheduled transfer repository differs from the backup repository")
 		}
 		transfer.BackupID = id
@@ -113,53 +128,62 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (Protect
 	return tick, nil
 }
 
-func (s ProtectionSchedule) snapshotSource(id string) (func(context.Context) (SnapshotManifest, error), string, string, error) {
+func (s ProtectionSchedule) snapshotSource(id string) (scheduledSnapshotSource, error) {
+	if s.Source == panelSnapshotEngine {
+		profile, err := loadPanelSnapshotProfile(s.SourceProfile)
+		if err != nil {
+			return scheduledSnapshotSource{}, err
+		}
+		profile.BackupID = id
+		return scheduledSnapshotSource{backup: profile.backup, repository: profile.Repository,
+			name: profile.Panel, database: profile.Database}, nil
+	}
 	if s.Source == "clickhouse" {
 		profile, err := loadClickHouseSnapshot(s.SourceProfile)
 		if err != nil || !profile.validSource() {
-			return nil, "", "", errClickHouseProfile
+			return scheduledSnapshotSource{}, errors.Join(errClickHouseProfile, err)
 		}
 		profile.BackupID = id
-		return profile.backup, profile.Repository, profile.Name, nil
+		return scheduledSnapshotSource{backup: profile.backup, repository: profile.Repository, name: profile.Name}, nil
 	}
 	if s.Source == "redis" || s.Source == "valkey" {
 		profile, err := loadCacheSnapshot(s.SourceProfile)
 		if err != nil || profile.Engine != s.Source || !profile.validSource() {
-			return nil, "", "", errCacheProfile
+			return scheduledSnapshotSource{}, errors.Join(errCacheProfile, err)
 		}
 		profile.BackupID = id
-		return profile.backup, profile.Repository, profile.Name, nil
+		return scheduledSnapshotSource{backup: profile.backup, repository: profile.Repository, name: profile.Name}, nil
 	}
 	if s.Source == "website-files" {
 		files, err := loadFilesBackup(s.SourceProfile)
 		if err != nil {
-			return nil, "", "", err
+			return scheduledSnapshotSource{}, err
 		}
 		files.BackupID = id
-		return files.backup, files.Repository, files.Name, nil
+		return scheduledSnapshotSource{backup: files.backup, repository: files.Repository, name: files.Name}, nil
 	}
 	if s.Source == "postgresql" {
 		db, err := loadSiteDatabase(s.SourceProfile)
 		if err != nil {
-			return nil, "", "", err
+			return scheduledSnapshotSource{}, err
 		}
 		db.profile.BackupID = id
-		return db.backupPostgresStream, db.profile.BackupRoot, db.bundle.Application.Name, nil
+		return scheduledSnapshotSource{backup: db.backupPostgresStream, repository: db.profile.BackupRoot, name: db.bundle.Application.Name}, nil
 	}
 	db, err := loadDatabaseTemplate(s.SourceProfile, "lnmp")
 	if err != nil {
-		return nil, "", "", err
+		return scheduledSnapshotSource{}, err
 	}
 	db.profile.BackupID = id
-	return db.backupMySQL, db.profile.BackupRoot, db.bundle.Application.Name, nil
+	return scheduledSnapshotSource{backup: db.backupMySQL, repository: db.profile.BackupRoot, name: db.bundle.Application.Name}, nil
 }
 
-func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer) (SnapshotTransferReceipt, error) {
+func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer) (_ SnapshotTransferReceipt, retErr error) {
 	repo, err := openSnapshotRepository(ctx, transfer.Repository)
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	dir := filepath.Join(transfer.Repository, transfer.BackupID)
 	manifest, err := readPrivate(filepath.Join(dir, "manifest.json"), 64<<10)
 	if err != nil {
@@ -191,7 +215,7 @@ func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer) (Snapshot
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	if err := publishSiteContent(root, filepath.Base(stamp), raw); err != nil {
 		return SnapshotTransferReceipt{}, err
 	}

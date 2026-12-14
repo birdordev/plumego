@@ -34,7 +34,7 @@
 | P0 本地数据库管理 | 有备份与恢复执行器及云数据库资产页面 | 按 MySQL 系、PostgreSQL、ClickHouse、Redis、Valkey、MongoDB 及需要纳管的其他引擎完成实例、用户及权限、配置与复制关系的网页操作 |
 | P0 恢复工作台 | 有站点联合恢复点、原生 LNMP 隔离恢复、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复。项目级台账可按连接器筛选审批进度及经校验的 RPO／RTO，并直达原操作单 | 扩大网页恢复计划覆盖范围，联动备份保留、隔离目标、逐分片或逐卷验证与读回。纳入云端恢复和现场缺档、不匹配证据 |
 | P1 备份仓库和计划 | 本地仓库支持配额、保留和计划备份。S3、SFTP 和 WebDAV 在隔离协议端点通过加密上传、清单发现、载荷校验和取回，以及保留策略预览、按摘要执行回收和中断对账。 [站外备份发现与校验](../../../../reference/with-cloud-manager/docs/operations/remote-snapshot-catalog.md) | 使用目标站点的仓库凭据和保留策略完成联合恢复验收 |
-| P1 面板自身恢复 | 面板数据库与选定部署设置打成一个恢复点，经摘要核验后暂存。本地 PostgreSQL 18.4 双实例已通过真实 CLI 备份、事务式恢复、面板就绪和授权资产读回。 [面板的隔离恢复](../../../../reference/with-cloud-manager/docs/operations/panel-recovery.md) | 用目标部署的外部密钥、独立受理归档、通知和派发冻结流程演练完整切换，记录现场 RPO／RTO |
+| P1 面板自身恢复 | 面板数据库与选定部署设置支持按日备份，经摘要核验后暂存。隔离 WebDAV 与 PostgreSQL 18.4 已通过真实 CLI 上传失败重试、加密副本取回、事务式恢复、面板就绪和授权资产读回。 [面板的隔离恢复](../../../../reference/with-cloud-manager/docs/operations/panel-recovery.md) | 用目标部署的外部密钥、独立受理归档、通知和派发冻结流程演练完整切换，记录现场 RPO／RTO |
 | P0 Docker／Podman 与 Colima | 容器运维工作台按运行时和引擎查看盘点，并按运行时发起已登记 Compose 与独立容器操作。Docker 和 Podman 支持镜像、网络、卷审批。独立拉取与 Compose 可复用站点命名仓库配置，控制台可查看引用关系并按连接器暂停或恢复认证拉取。rootless Podman Compose 通过已有故障回滚验收。Colima 的 Docker 和 containerd 已在同一连接器的三语页面验证状态、用量、历史和日志诊断，并在 containerd 复现告警与恢复 | 在目标机房验证连接器、rootless 私有镜像拉取、通知投递和业务服务 |
 | P1 多语言运行时与项目 | 项目管理员可在网页选择站点已登记的 Go、Java、Node.js、PHP、Python 和 .NET 版本，发起预检、安装审批与回执读回。已有项目详情、发布、回滚和服务启停审批 | 补齐网页创建与修改项目配置，并逐运行时验收网页发布与版本切换 |
 | P1 主机监控、日志和站点统计 | 有机房快照、Pod／容器监控、主机历史、站点统计和项目告警。站点诊断时间线已关联心跳、主机服务、机房节点、容器、Pod、操作阶段和来源匹配的告警。本地连接器、Linux 主机、Pod、容器引擎和 Nginx／Caddy 访问日志各有采集失联和恢复告警。站点流量保留 7 天分钟明细和 90 天 UTC 日汇总 | 在目标机房验证跨层关联和实际流量下的历史写入、查询与清理 |
