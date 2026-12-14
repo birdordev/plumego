@@ -155,6 +155,7 @@ platform:
   inventory-alert-resolution: current-scan-evidence-and-explicit-monitoring-end-with-project-webhooks
   alert-maintenance-windows: administrator-rule-scoped-windows-with-transactional-deferral-recovery-and-audit
   alert-delivery-retries: project-admin-keyset-failures-and-idempotent-webhook-smtp-requeue-history
+  alert-tencent-sms: recipient-bound-signed-notifications-with-provider-acceptance-and-leased-dispatch-guards
   native-lnmp-recovery-drill: approved-joint-site-restore-with-isolated-mysql-sealed-data-and-measured-objectives
   priority-cloud-inventory-read-budgets: shared-per-request-pacing-with-fenced-checkpoint-resume
   inventory-dispatch-observation: opt-in-post-commit-structured-claims-with-database-due-and-claim-times

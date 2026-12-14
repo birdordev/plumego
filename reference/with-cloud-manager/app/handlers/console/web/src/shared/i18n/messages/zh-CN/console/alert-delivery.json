@@ -37,5 +37,9 @@
   "alert_delivery.channel_wecom": "企业微信",
   "alert_delivery.channel_smtp": "SMTP",
   "alert_delivery.channel_webhook": "Webhook",
-  "alert_delivery.http_status": "HTTP {{0}}"
+  "alert_delivery.http_status": "HTTP {{0}}",
+  "alert_delivery.channel_tencent_sms": "腾讯云短信",
+  "alert_delivery.sms_unconfirmed": "短信受理结果待核验",
+  "alert_delivery.sms_accepted": "短信服务已受理",
+  "alert_delivery.alert_ref": "告警编号"
 }

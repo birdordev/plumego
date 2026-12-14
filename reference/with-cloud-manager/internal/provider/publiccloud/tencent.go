@@ -1,16 +1,14 @@
 package publiccloud
 
 import (
-	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"with-cloud-manager/internal/provider"
+	"with-cloud-manager/internal/provider/tc3"
 )
 
 func (c *Client) tencent(ctx context.Context, service, region, action, version string, body []byte, dst any) error {
@@ -18,40 +16,15 @@ func (c *Client) tencent(ctx context.Context, service, region, action, version s
 }
 
 func (c *Client) tencentWithRequestClient(ctx context.Context, service, region, action, version string, body []byte, dst any, requestClient string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+service+".tencentcloudapi.com/", bytes.NewReader(body))
+	req, err := tc3.NewJSONRequest(ctx, service, region, action, version, body, tc3.Credentials{
+		ID: c.profile.AccessKeyID, Key: c.profile.AccessKeySecret, Token: c.profile.SecurityToken,
+	}, time.Now(), requestClient)
 	if err != nil {
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	switch action {
 	case "CreateBackup", "CreateBaseBackup", "CreateCloneInstance", "ManualBackupInstance", "CloneInstances", "CloneDBInstance", "RestoreInstance", "RollbackInstance", tencentResizeInstanceAction:
 		req.GetBody = nil
-	}
-	now := time.Now().UTC()
-	date, timestamp := now.Format("2006-01-02"), strconv.FormatInt(now.Unix(), 10)
-	const contentType = "application/json; charset=utf-8"
-	headers := "content-type;host"
-	canonicalHeaders := "content-type:" + contentType + "\nhost:" + req.URL.Host + "\n"
-	if requestClient != "" {
-		req.Header.Set("X-TC-RequestClient", requestClient)
-		req.Header.Set("User-Agent", requestClient)
-		headers += ";x-tc-requestclient"
-		canonicalHeaders += "x-tc-requestclient:" + requestClient + "\n"
-	}
-	const algorithm = "TC3-HMAC-SHA256"
-	canonical := "POST\n/\n\n" + canonicalHeaders + "\n" + headers + "\n" + sha(body)
-	scope := date + "/" + service + "/tc3_request"
-	key := mac(mac(mac([]byte("TC3"+c.profile.AccessKeySecret), date), service), "tc3_request")
-	sig := hex.EncodeToString(mac(key, algorithm+"\n"+timestamp+"\n"+scope+"\n"+sha([]byte(canonical))))
-	req.Header.Set("Authorization", algorithm+" Credential="+c.profile.AccessKeyID+"/"+scope+", SignedHeaders="+headers+", Signature="+sig)
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("X-TC-Action", action)
-	req.Header.Set("X-TC-Version", version)
-	if region != "" {
-		req.Header.Set("X-TC-Region", region)
-	}
-	req.Header.Set("X-TC-Timestamp", timestamp)
-	if c.profile.SecurityToken != "" {
-		req.Header.Set("X-TC-Token", c.profile.SecurityToken)
 	}
 	var envelope struct{ Response json.RawMessage }
 	if err := c.request(req, &envelope); err != nil {

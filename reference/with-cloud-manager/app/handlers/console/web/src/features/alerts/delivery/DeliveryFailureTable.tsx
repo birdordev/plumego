@@ -11,6 +11,7 @@ const channels: Record<AlertDeliveryFailure['channel'], string> = {
   wecom: translate('alert_delivery.channel_wecom'),
   feishu: translate('alert_delivery.channel_feishu'),
   dingtalk: translate('alert_delivery.channel_dingtalk'),
+  tencent_sms: translate('alert_delivery.channel_tencent_sms'),
 }
 const reasons: Record<AlertDeliveryFailure['reason'], string> = {
   network_error: translate('alert_delivery.network_error'),
@@ -26,6 +27,7 @@ const reasons: Record<AlertDeliveryFailure['reason'], string> = {
   smtp_tls_identity: translate('alert_delivery.smtp_tls_identity'),
   smtp_rejected: translate('alert_delivery.smtp_rejected'),
   smtp_unavailable: translate('alert_delivery.smtp_unavailable'),
+  sms_unconfirmed: translate('alert_delivery.sms_unconfirmed'),
   unknown: translate('alert_delivery.unknown'),
 }
 const statuses: Record<AlertDeliveryFailure['delivery_status'], string> = {
@@ -56,7 +58,8 @@ export function DeliveryFailureTable({ items, history, busy, onRetry }: {
         <small className="minor">{translate('alert_delivery.attempts', item.attempts)}</small></>,
       history && item.requeued_at
         ? <><time dateTime={item.requeued_at}>{dates.format(new Date(item.requeued_at))}</time>
-          <small className="minor">{statuses[item.delivery_status]}</small></>
+          <small className="minor">{item.channel === 'tencent_sms' && item.delivery_status === 'delivered'
+            ? translate('alert_delivery.sms_accepted') : statuses[item.delivery_status]}</small></>
         : item.retry_available
           ? <button type="button" disabled={busy} onClick={() => onRetry(item)}>{translate('alert_delivery.retry')}</button>
           : translate('alert_delivery.retry_unavailable'),

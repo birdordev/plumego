@@ -137,6 +137,9 @@ func (p *Publisher) step(ctx context.Context, lane PublisherLane) (bool, error) 
 	if c.exhausted {
 		return true, nil
 	}
+	if destination.tencentSMS != nil {
+		return true, p.sendSMS(ctx, destination, c)
+	}
 	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	result := p.send(sendCtx, destination, c)
 	cancel()

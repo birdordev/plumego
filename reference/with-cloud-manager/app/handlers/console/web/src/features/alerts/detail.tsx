@@ -144,6 +144,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
       : queueSource ? [translate('ui.scope_of_inspection'), translate('ui.project_operations_under_the_cloud_account')]
       : databaseFinding ? [translate('ui.instances_of_databases'), alert.subject_id.split('/').at(-1) ?? alert.subject_id] : [translate('ui.object_id'), alert.asset_id || alert.subject_id]]
   if (isContainerThreshold && containerID) fields.push([translate('container_threshold.group'), containerThresholdGroupLabel(containerID)])
+  fields.push([translate('alert_delivery.alert_ref'), <code>{alert.id.slice(-6)}</code>])
   if (isCertificateAlert && alert.subject_id.split('/')[2]) fields.push([translate('certificates.domain'), alert.subject_id.split('/')[2]])
   if (scope) fields.push(
     [translate('ui.term'), scope.period], [translate('ui.original_currency'), scope.currency], [translate('ui.source'), scope.source === 'native' ? translate('ui.vendor_s_bills') : 'FOCUS 1.0'],

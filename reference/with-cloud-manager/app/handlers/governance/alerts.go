@@ -104,6 +104,8 @@ func alertQuery(raw string) (alerts.Query, error) {
 			q.Status = list[0]
 		case "rule":
 			q.Rule = list[0]
+		case "ref":
+			q.Reference = list[0]
 		case "after":
 			q.After = list[0]
 		case "limit":

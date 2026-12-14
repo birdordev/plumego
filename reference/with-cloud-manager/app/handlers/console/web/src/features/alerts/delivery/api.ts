@@ -5,7 +5,7 @@ import { time } from '@/shared/api/fields'
 export const deliveryReasons = [
   'network_error', 'service_unavailable', 'server_error', 'rate_limited', 'timeout', 'receiver_rejected',
   'invalid_destination', 'invalid_http_status', 'lease_exhausted', 'invalid_alert_mail', 'smtp_tls_identity',
-  'smtp_rejected', 'smtp_unavailable', 'unknown',
+  'smtp_rejected', 'smtp_unavailable', 'sms_unconfirmed', 'unknown',
 ] as const
 
 const sink = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/)
@@ -14,7 +14,7 @@ const failure = z.object({
   id: z.uuid(),
   alert_id: z.uuid(),
   topic: z.enum(['project.alert.opened', 'project.alert.resolved']),
-  channel: z.enum(['webhook', 'smtp', 'wecom', 'feishu', 'dingtalk']),
+  channel: z.enum(['webhook', 'smtp', 'wecom', 'feishu', 'dingtalk', 'tencent_sms']),
   rule: z.string(),
   attempts: z.number().int().nonnegative(),
   failed_at: time,

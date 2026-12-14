@@ -37,5 +37,9 @@
   "alert_delivery.channel_wecom": "企業微信",
   "alert_delivery.channel_smtp": "SMTP",
   "alert_delivery.channel_webhook": "Webhook",
-  "alert_delivery.http_status": "HTTP {{0}}"
+  "alert_delivery.http_status": "HTTP {{0}}",
+  "alert_delivery.channel_tencent_sms": "騰訊雲簡訊",
+  "alert_delivery.sms_unconfirmed": "簡訊受理結果待核對",
+  "alert_delivery.sms_accepted": "簡訊服務已受理",
+  "alert_delivery.alert_ref": "告警編號"
 }

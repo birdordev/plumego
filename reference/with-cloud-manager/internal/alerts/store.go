@@ -16,6 +16,7 @@ import (
 var ErrInvalid = errors.New("invalid alert query or identifier")
 var ErrStale = errors.New("alert acknowledgement requires the current open revision")
 var alertID = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
+var alertReference = regexp.MustCompile(`^[a-f0-9]{6}$`)
 
 const DefaultLimit = 50
 
@@ -50,10 +51,11 @@ type BudgetScope struct {
 }
 
 type Query struct {
-	Status string
-	Rule   string
-	After  string
-	Limit  int
+	Status    string
+	Rule      string
+	After     string
+	Reference string
+	Limit     int
 }
 
 type Page struct {
@@ -140,7 +142,8 @@ func visibleAlert(adminParameter string) string {
 
 func (s Store) List(ctx context.Context, token string, scope identity.Scope, q Query) (Page, error) {
 	condition, err := alertStatusCondition(q.Status)
-	if err != nil || !validAlertRule(q.Rule) || (q.After != "" && !alertID.MatchString(q.After)) || q.Limit < 1 || q.Limit > 100 {
+	if err != nil || !validAlertRule(q.Rule) || (q.After != "" && !alertID.MatchString(q.After)) ||
+		(q.Reference != "" && !alertReference.MatchString(q.Reference)) || q.Limit < 1 || q.Limit > 100 {
 		return Page{}, ErrInvalid
 	}
 	page := Page{Items: make([]Alert, 0)}
@@ -150,19 +153,20 @@ func (s Store) List(ctx context.Context, token string, scope identity.Scope, q Q
 			return err
 		}
 		statement := "SELECT " + alertFields + " FROM cmp_project_alerts WHERE (tenant_id,project_id)=($1,$2)" + condition
-		params := []any{actor.Tenant, actor.Project, q.Limit + 1, q.Rule, admin}
-		statement += " AND ($4='' OR rule=$4) AND " + visibleAlert("$5")
+		params := []any{actor.Tenant, actor.Project, q.Limit + 1, q.Rule, admin, q.Reference}
+		statement += " AND ($4='' OR rule=$4) AND " + visibleAlert("$5") + " AND ($6='' OR right(alert_id::text,6)=$6)"
 		if q.After != "" {
 			var anchor time.Time
 			err := tx.QueryRowContext(ctx, `SELECT opened_at FROM cmp_project_alerts
-				WHERE (tenant_id,project_id,alert_id)=($1,$2,$3::uuid) AND `+visibleAlert("$4"), actor.Tenant, actor.Project, q.After, admin).Scan(&anchor)
+				WHERE (tenant_id,project_id,alert_id)=($1,$2,$3::uuid) AND `+visibleAlert("$4")+
+				` AND ($5='' OR right(alert_id::text,6)=$5)`, actor.Tenant, actor.Project, q.After, admin, q.Reference).Scan(&anchor)
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrInvalid
 			}
 			if err != nil {
 				return err
 			}
-			statement += " AND (opened_at,alert_id)<($6,$7::uuid)"
+			statement += " AND (opened_at,alert_id)<($7,$8::uuid)"
 			params = append(params, anchor, q.After)
 		}
 		rows, err := tx.QueryContext(ctx, statement+" ORDER BY opened_at DESC,alert_id DESC LIMIT $3", params...)

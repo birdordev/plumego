@@ -98,11 +98,17 @@ func validDeliveryTime(at time.Time) bool {
 const ChatDeliveryMigration = "0430_project_alert_chat_delivery"
 const FeishuDeliveryMigration = "0431_project_alert_feishu_delivery"
 const DingTalkDeliveryMigration = "0432_project_alert_dingtalk_delivery"
+const TencentSMSDeliveryMigration = "0455_project_alert_tencent_sms"
 
 const deliveryFailureColumns = `o.sink_id,o.public_id::text,o.alert_id::text,o.event_type,
-	COALESCE(s.alert_chat_channel,CASE WHEN s.alert_mail_only THEN 'smtp' ELSE 'webhook' END),a.rule,o.attempts,o.failed_at,o.failure,o.http_status`
+	COALESCE(s.alert_chat_channel,CASE WHEN s.alert_mail_only THEN 'smtp' ELSE 'webhook' END),a.rule,o.attempts,o.failed_at,
+	CASE WHEN ` + smsDispatchUnconfirmed + ` THEN 'sms_unconfirmed' ELSE o.failure END,o.http_status`
 
-const deliveryRetryEligible = `(s.enabled AND s.include_alerts AND o.delivered_at IS NULL AND o.lease_token IS NULL AND o.lease_until IS NULL AND (
+const smsDispatchUnconfirmed = `(s.alert_chat_channel IS NOT DISTINCT FROM 'tencent_sms' AND EXISTS (
+	SELECT 1 FROM cmp_sms_dispatch_guards sms WHERE (sms.sink_id,sms.event_id)=(o.sink_id,o.public_id)))`
+
+const deliveryRetryEligible = `(s.enabled AND s.include_alerts AND o.delivered_at IS NULL AND o.lease_token IS NULL AND o.lease_until IS NULL
+	AND o.failure IS DISTINCT FROM 'sms_unconfirmed' AND NOT ` + smsDispatchUnconfirmed + ` AND (
 	(o.event_type='project.alert.opened' AND a.resolved_at IS NULL AND (
 		s.alert_group_id IS NULL OR EXISTS (SELECT FROM cmp_project_alert_groups g
 			WHERE (g.tenant_id,g.project_id,g.group_id)=(s.tenant_id,s.project_id,s.alert_group_id)
@@ -150,7 +156,7 @@ func safeDeliveryReason(reason string) string {
 	switch reason {
 	case "network_error", "service_unavailable", "server_error", "rate_limited", "timeout", "receiver_rejected",
 		"invalid_destination", "invalid_http_status", "lease_exhausted", "invalid_alert_mail", "smtp_tls_identity",
-		"smtp_rejected", "smtp_unavailable":
+		"smtp_rejected", "smtp_unavailable", "sms_unconfirmed":
 		return reason
 	default:
 		return "unknown"
@@ -208,5 +214,8 @@ func MigrateDeliveryRetries(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, FeishuDeliveryMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, DingTalkDeliveryMigration)
+	if err := dbschema.Apply(ctx, db, DingTalkDeliveryMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, TencentSMSDeliveryMigration)
 }

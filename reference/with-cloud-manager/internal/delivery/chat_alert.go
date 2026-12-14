@@ -11,17 +11,27 @@ import (
 	"time"
 )
 
-func chatAlertMessage(c claim) (string, bool) {
-	var event struct {
-		ID, Type, Tenant, Project, Rule string
-		AlertID                         string    `json:"alert_id"`
-		OccurredAt                      time.Time `json:"occurred_at"`
-	}
+type alertDeliveryEvent struct {
+	ID, Type, Tenant, Project, Rule string
+	AlertID                         string    `json:"alert_id"`
+	OccurredAt                      time.Time `json:"occurred_at"`
+}
+
+func readAlertDeliveryEvent(c claim) (alertDeliveryEvent, bool) {
+	var event alertDeliveryEvent
 	if len(c.body) > 64<<10 || json.Unmarshal(c.body, &event) != nil || !publicID.MatchString(event.ID) ||
 		event.ID != c.id || event.Type != c.eventType || (event.Type != "project.alert.opened" && event.Type != "project.alert.resolved") ||
 		event.Tenant != c.tenant || event.Project != c.project || !identifier.MatchString(event.Tenant) ||
 		!identifier.MatchString(event.Project) || !identifier.MatchString(event.Rule) || !publicID.MatchString(event.AlertID) ||
 		event.OccurredAt.IsZero() {
+		return alertDeliveryEvent{}, false
+	}
+	return event, true
+}
+
+func chatAlertMessage(c claim) (string, bool) {
+	event, ok := readAlertDeliveryEvent(c)
+	if !ok {
 		return "", false
 	}
 	return fmt.Sprintf("[Cloud Manager] %s\nProject: %s/%s\nRule: %s\nAlert: %s\nDelivery: %s\nTime: %s",

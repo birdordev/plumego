@@ -37,5 +37,9 @@
   "alert_delivery.channel_wecom": "WeCom",
   "alert_delivery.channel_smtp": "SMTP",
   "alert_delivery.channel_webhook": "Webhook",
-  "alert_delivery.http_status": "HTTP {{0}}"
+  "alert_delivery.http_status": "HTTP {{0}}",
+  "alert_delivery.channel_tencent_sms": "Tencent Cloud SMS",
+  "alert_delivery.sms_unconfirmed": "SMS acceptance could not be verified",
+  "alert_delivery.sms_accepted": "Accepted by SMS provider",
+  "alert_delivery.alert_ref": "Alert reference"
 }

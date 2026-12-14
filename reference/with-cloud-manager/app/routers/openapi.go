@@ -921,6 +921,7 @@ func nativeOpenAPI(hints map[string]openapi.Op, operation func(string, string, s
 func alertOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
 	list := operation("listProjectAlerts", "200", "Project alerts and a continuation position in descending occurrence order", false)
 	list.Params = []openapi.Param{
+		{Name: "ref", In: "query", Description: "Six lowercase hexadecimal characters from the end of an alert ID", Schema: openapi.String},
 		{Name: "status", In: "query", Description: "active, open, acknowledged, resolved or all; defaults to active", Schema: openapi.String},
 		{Name: "rule", In: "query", Description: "operation_review, operation_delayed, operation_queue_recovery, operation_queue_anomaly, scan_failures, scan_stale, " +
 			"bucket_encryption_unconfigured, bucket_versioning_inactive, bucket_acl_public, bucket_public_access_block_incomplete, " +

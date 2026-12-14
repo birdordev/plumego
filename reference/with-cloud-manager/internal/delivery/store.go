@@ -29,20 +29,21 @@ var ErrBinding = errors.New("event destination binding is unavailable or does no
 var ErrNotFailed = errors.New("failed event is unavailable")
 
 type Config struct {
-	DingTalk               *DingTalkConfig `json:"dingtalk,omitempty"`
-	Feishu                 *FeishuConfig   `json:"feishu,omitempty"`
-	WeCom                  *WeComConfig    `json:"wecom,omitempty"`
-	ID                     string          `json:"id"`
-	Tenant                 string          `json:"tenant"`
-	Project                string          `json:"project"`
-	Endpoint               string          `json:"endpoint"`
-	Secret                 string          `json:"secret"`
-	IncludeAlerts          bool            `json:"include_alerts,omitempty"`
-	AlertGroup             string          `json:"alert_group,omitempty"`
-	IncludeChangeTickets   bool            `json:"include_change_tickets,omitempty"`
-	IncludeAdmissions      bool            `json:"include_admissions,omitempty"`
-	AdmissionSchemaVersion int             `json:"admission_schema_version,omitempty"`
-	SMTP                   *SMTPConfig     `json:"smtp,omitempty"`
+	TencentSMS             *TencentSMSConfig `json:"tencent_sms,omitempty"`
+	DingTalk               *DingTalkConfig   `json:"dingtalk,omitempty"`
+	Feishu                 *FeishuConfig     `json:"feishu,omitempty"`
+	WeCom                  *WeComConfig      `json:"wecom,omitempty"`
+	ID                     string            `json:"id"`
+	Tenant                 string            `json:"tenant"`
+	Project                string            `json:"project"`
+	Endpoint               string            `json:"endpoint"`
+	Secret                 string            `json:"secret"`
+	IncludeAlerts          bool              `json:"include_alerts,omitempty"`
+	AlertGroup             string            `json:"alert_group,omitempty"`
+	IncludeChangeTickets   bool              `json:"include_change_tickets,omitempty"`
+	IncludeAdmissions      bool              `json:"include_admissions,omitempty"`
+	AdmissionSchemaVersion int               `json:"admission_schema_version,omitempty"`
+	SMTP                   *SMTPConfig       `json:"smtp,omitempty"`
 }
 
 type Destination struct {
@@ -58,11 +59,19 @@ type Destination struct {
 	wecomKey               string
 	feishu                 *FeishuConfig
 	dingTalk               *dingTalkDestination
+	tencentSMS             *TencentSMSConfig
 }
 
 func NewDestination(cfg Config) (Destination, error) {
 	if !identifier.MatchString(cfg.ID) || !identifier.MatchString(cfg.Tenant) || !identifier.MatchString(cfg.Project) {
 		return Destination{}, ErrBinding
+	}
+	if cfg.TencentSMS != nil {
+		dest, err := newTencentSMSDestination(cfg)
+		if err != nil {
+			return Destination{}, err
+		}
+		return groupedDestination(dest, cfg)
 	}
 	if cfg.DingTalk != nil {
 		dest, err := newDingTalkDestination(cfg)
@@ -111,6 +120,9 @@ type Store struct{ db *sql.DB }
 func NewStore(db *sql.DB) Store { return Store{db: db} }
 
 func (s Store) Register(ctx context.Context, dest Destination) error {
+	if dest.tencentSMS != nil {
+		return s.registerAlertOnly(ctx, dest, "tencent_sms")
+	}
 	if dest.mail != nil {
 		return s.registerAlertOnly(ctx, dest, "")
 	}
@@ -286,11 +298,16 @@ func (s Store) Retry(ctx context.Context, dest Destination, eventID string) erro
 	if !publicID.MatchString(eventID) {
 		return ErrNotFailed
 	}
+	guard := ""
+	if dest.tencentSMS != nil {
+		guard = ` AND o.failure IS DISTINCT FROM 'sms_unconfirmed'
+			AND NOT EXISTS (SELECT 1 FROM cmp_sms_dispatch_guards g WHERE (g.sink_id,g.event_id)=(o.sink_id,o.public_id))`
+	}
 	var retriedID string
 	err := s.db.QueryRowContext(ctx, `UPDATE cmp_operation_event_outbox AS o SET attempts=0,available_at=clock_timestamp(),failed_at=NULL,failure=NULL,http_status=NULL
 		FROM cmp_operation_event_sinks AS s WHERE o.sink_id=s.sink_id AND s.enabled
 		AND (s.sink_id,s.tenant_id,s.project_id,s.endpoint_hash)=($1,$2,$3,$4) AND o.public_id=$5::uuid
-		AND o.failed_at IS NOT NULL RETURNING o.public_id::text`, dest.id, dest.tenant, dest.project, dest.endpointHash[:], eventID).Scan(&retriedID)
+		AND o.failed_at IS NOT NULL`+guard+` RETURNING o.public_id::text`, dest.id, dest.tenant, dest.project, dest.endpointHash[:], eventID).Scan(&retriedID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFailed
 	}

@@ -13,5 +13,8 @@ export function AlertFilters({ admin, values }: { admin: boolean; values: URLSea
   return <>
     <SelectField label={translate('ui.alert_status')} name="status" initialValue={values.get('status')} options={states} />
     <SelectField label={translate('ui.alert_rule')} name="rule" initialValue={values.get('rule')} options={admin ? adminRules : rules} />
+    <label>{translate('alert_delivery.alert_ref')}
+      <input name="ref" defaultValue={values.get('ref') ?? ''} maxLength={6} pattern="[a-f0-9]{6}" />
+    </label>
   </>
 }
