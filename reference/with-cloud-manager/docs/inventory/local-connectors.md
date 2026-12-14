@@ -236,3 +236,9 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 采集器在两次采样间根据 PID 和进程启动时钟计数核对连续性，再计算进程 CPU 毫核数，1000 毫核等于单个 CPU 核。新启动、PID 已重用或计数不可用的进程显示 CPU 缺测。RSS 是 Linux 提供的常驻内存估计。采集器只发送订阅名称、PID、启动标识、状态、线程数、CPU 和 RSS。命令行、环境变量、文件路径和用户身份不会进入快照。[Linux 进程采样字段](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html)
 
 每次采样最多扫描 4096 个 `/proc` 条目，超出读取预算时标记为部分采样。超过 32 个匹配进程时，优先保留最多 16 个 CPU 用量最高的进程，其余名额按 RSS 填充。项目成员通过现有快照读取权限查看当前数据。进程明细仅存在于最新快照，主机历史继续保留原有聚合指标。
+
+### 查看 Linux 磁盘与挂载
+
+升级 API、控制台和连接器后，在已有 `linux_host.disks` 或 `linux_host.filesystems` 配置的连接器快照中打开「Linux 磁盘与挂载」。块设备表显示设备号、容量、分区、只读状态和可读到的逻辑块大小。连接器按每个磁盘最多 32 个分区上报。设备不可读时保留已配置的名称以及缺测状态。
+
+挂载表使用站点配置的别名，显示文件系统类型、访问模式和可用容量。盘点按设备号关联已观测的磁盘或分区。多层存储未产生直接匹配时显示设备号。未挂载、叠加挂载无法判定、以及采样期间挂载变化分别按该时点的实际可观测状态显示。原始挂载路径、挂载源字符串和磁盘序列号留在现场。拓扑仅保留于最新快照，原有容量和磁盘吞吐历史沿用当前保留窗口。[Linux 块设备接口](https://docs.kernel.org/6.0/admin-guide/abi-stable.html) · [Linux 挂载信息](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html)

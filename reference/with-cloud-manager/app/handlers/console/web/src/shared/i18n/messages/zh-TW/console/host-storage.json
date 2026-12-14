@@ -1,0 +1,21 @@
+{
+  "host_storage.access": "存取模式",
+  "host_storage.block_size": "邏輯區塊大小",
+  "host_storage.device": "區塊裝置",
+  "host_storage.devices": "區塊裝置清單",
+  "host_storage.filesystem": "檔案系統",
+  "host_storage.mount": "掛載別名",
+  "host_storage.mounts": "檔案系統掛載",
+  "host_storage.number": "裝置號碼",
+  "host_storage.offline": "連線器離線，目前顯示最後一次儲存快照。",
+  "host_storage.partial": "部分分割區未取得樣本。",
+  "host_storage.read_only": "唯讀",
+  "host_storage.read_write": "讀寫",
+  "host_storage.title": "Linux 磁碟與掛載",
+  "host_storage.unmounted": "未掛載",
+  "host_storage.partition": "分割區",
+  "host_storage.removable": "卸除式磁碟",
+  "host_storage.fixed": "固定磁碟",
+  "host_storage.disk": "磁碟",
+  "host_storage.type": "裝置類型"
+}

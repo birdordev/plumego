@@ -10,6 +10,7 @@ import { DiagnosticTimeline } from './diagnostics/DiagnosticTimeline'
 import { FleetPanel } from './FleetPanel'
 import { HostHistoryPanel } from './HostHistoryPanel'
 import { HostProcessPanel } from './host/HostProcessPanel'
+import { HostStoragePanel } from './host/HostStoragePanel'
 import { WebsiteTrafficPanel } from './traffic/WebsiteTrafficPanel'
 import { WebsiteCertificatesPanel } from './certificates/WebsiteCertificatesPanel'
 import { WorkspaceFilesPanel } from './files/WorkspaceFilesPanel'
@@ -33,6 +34,7 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
   const [diagnostics, setDiagnostics] = useState(false)
   const [history, setHistory] = useState(false)
   const [processes, showProcesses] = useState(false)
+  const [storage, showStorage] = useState(false)
   const [traffic, setTraffic] = useState(Boolean(trafficSite))
   const [files, setFiles] = useState(false)
   const [certificates, showCertificates] = useState(Boolean(certificateSource))
@@ -95,6 +97,8 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
       {host ? <button type="button" aria-expanded={history} onClick={() => setHistory((open) => !open)}>{translate('delivery.host_history')}</button> : null}
       {host?.host?.processes && <button type="button" aria-expanded={processes}
         onClick={() => showProcesses((open) => !open)}>{translate('host_process.title')}</button>}
+      {host?.host?.storage && <button type="button" aria-expanded={storage}
+        onClick={() => showStorage((open) => !open)}>{translate('host_storage.title')}</button>}
       {trafficToggle}
       {malwareToggle}
       {certificateToggle}
@@ -103,6 +107,7 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     </div>
     {history && host ? <HostHistoryPanel connector={target} resource={host} /> : null}
     {processes && host?.host?.processes && <HostProcessPanel key={host.id} target={target} resource={host.id} />}
+    {storage && host?.host?.storage && <HostStoragePanel key={host.id} target={target} resource={host.id} />}
     {certificatePanel}
     {trafficPanel}
     {malwarePanel}

@@ -55,6 +55,7 @@ func appendHostHistory(ctx context.Context, tx *sql.Tx, scope identity.Scope, id
 	if host.Host != nil {
 		history := *host.Host
 		history.Processes = nil
+		history.Storage = nil
 		var err error
 		details, err = json.Marshal(history)
 		if err != nil {

@@ -46,8 +46,8 @@ func TestLinuxHostGaugesAndMountSelection(t *testing.T) {
 		t.Fatalf("swap usage not decoded: %+v", actual)
 	}
 	body := []byte("92 24 0:9 / /data\\040archive rw - ext4 /dev/vdb rw\n93 24 0:9 / /outside rw - ext4 /dev/vdb rw\n")
-	got := mountIdentities(body, []linuxMount{{Name: "data", Path: "/data archive"}})
-	if len(got) != 1 || got["/data archive"] != "92" {
+	got := mountBindings(body, []linuxMount{{Name: "data", Path: "/data archive"}})
+	if len(got) != 1 || got["/data archive"].id != "92" {
 		t.Fatalf("selected mount could not be decoded: %+v", got)
 	}
 }

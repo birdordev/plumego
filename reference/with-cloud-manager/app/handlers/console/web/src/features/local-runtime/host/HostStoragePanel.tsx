@@ -1,0 +1,78 @@
+import { requestErrorMessage } from '@/shared/api/requests'
+import { useMonitorRead } from '@/shared/api/useMonitorRead'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { dateText } from '@/shared/display/monitoring-values'
+import { translate } from '@/shared/i18n/runtime'
+import { readSnapshot } from '../api'
+import { formatHostMetric } from './metrics'
+import type { HostDetails } from './schema'
+
+const missing = () => translate('host.sample_missing')
+const capacity = (size?: number) => formatHostMetric(size, 'bytes')
+const access = (readOnly?: boolean) => readOnly === undefined ? missing()
+  : readOnly ? translate('host_storage.read_only') : translate('host_storage.read_write')
+
+function StorageTables({ details }: { details: HostDetails }) {
+  const storage = details.storage
+  if (!storage) return <p>{missing()}</p>
+  const devices = Object.entries(storage.devices)
+  const mounts = Object.entries(storage.mounts)
+  const deviceRows = devices.flatMap(([name, device]) => [
+    {
+      key: name,
+      cells: [
+        <bdi>{name}</bdi>, device?.number, capacity(device?.size_bytes), access(device?.read_only),
+        device?.logical_block_size === undefined ? missing() : capacity(device.logical_block_size),
+        !device ? missing() : device.partition ? translate('host_storage.partition')
+          : device.removable === true ? translate('host_storage.removable')
+          : device.removable === false ? translate('host_storage.fixed') : translate('host_storage.disk'),
+      ],
+    },
+    ...(device?.partitions ?? []).map((part) => ({
+      key: name + '/' + part.name,
+      cells: [<bdi>{name} / {part.name}</bdi>, part.number, capacity(part.size_bytes), access(part.read_only),
+        undefined, translate('host_storage.partition')],
+    })),
+  ])
+  return <>
+    {devices.some(([, device]) => device?.partial) && <p role="status">{translate('host_storage.partial')}</p>}
+    {devices.length > 0 && <>
+      <h5>{translate('host_storage.devices')}</h5>
+      <ConsoleTable columns={[
+        translate('host_storage.device'), translate('host_storage.number'), translate('host.filesystem_total'),
+        translate('host_storage.access'), translate('host_storage.block_size'), translate('host_storage.type'),
+      ]} rows={deviceRows} />
+    </>}
+    {mounts.length > 0 && <>
+      <h5>{translate('host_storage.mounts')}</h5>
+      <ConsoleTable columns={[
+        translate('host_storage.mount'), translate('host_storage.filesystem'), translate('host_storage.device'),
+        translate('host_storage.access'), translate('host.filesystem_available'), translate('host.filesystem_total'),
+      ]} rows={mounts.map(([name, mount]) => {
+        const sample = details.filesystems?.[name]
+        return { key: name, cells: mount.state === 'mounted' ? [
+          <bdi>{name}</bdi>, mount.filesystem, mount.device ? <bdi>{mount.device} ({mount.number})</bdi> : mount.number,
+          access(mount.read_only), capacity(sample?.available_bytes), capacity(sample?.total_bytes),
+        ] : [
+          <bdi>{name}</bdi>, mount.state === 'absent' ? translate('host_storage.unmounted') : missing(),
+          undefined, undefined, undefined, undefined,
+        ] }
+      })} />
+    </>}
+  </>
+}
+
+export function HostStoragePanel({ target, resource }: { target: string; resource: string }) {
+  const result = useMonitorRead(target, readSnapshot, 30_000)
+  const snapshot = result?.data
+  const host = snapshot?.resources.find((item) => item.id === resource && item.kind === 'linux-host')
+  return <section aria-label={translate('host_storage.title')}>
+    <h4>{translate('host_storage.title')}</h4>
+    {!result && <p role="status">{translate('ui.loading_21bd738e')}</p>}
+    {result?.failed && <p role="alert">{requestErrorMessage(result.error)}</p>}
+    {host?.utilization && <p>{translate('host.observed_at')} <time dateTime={host.utilization.measured_at}>
+      {dateText(host.utilization.measured_at)}</time></p>}
+    {snapshot && snapshot.status !== 'online' && <p role="status">{translate('host_storage.offline')}</p>}
+    {host?.host ? <StorageTables details={host.host} /> : snapshot && <p>{missing()}</p>}
+  </section>
+}

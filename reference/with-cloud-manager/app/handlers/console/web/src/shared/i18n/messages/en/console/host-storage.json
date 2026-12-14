@@ -1,0 +1,21 @@
+{
+  "host_storage.access": "Access mode",
+  "host_storage.block_size": "Logical block size",
+  "host_storage.device": "Block device",
+  "host_storage.devices": "Block devices",
+  "host_storage.filesystem": "Filesystem",
+  "host_storage.mount": "Mount alias",
+  "host_storage.mounts": "Filesystem mounts",
+  "host_storage.number": "Device number",
+  "host_storage.offline": "The connector is offline. This is its last storage snapshot.",
+  "host_storage.partial": "Some partitions could not be observed.",
+  "host_storage.read_only": "Read-only",
+  "host_storage.read_write": "Read/write",
+  "host_storage.title": "Linux disks and mounts",
+  "host_storage.unmounted": "Not mounted",
+  "host_storage.partition": "Partition",
+  "host_storage.removable": "Removable disk",
+  "host_storage.fixed": "Fixed disk",
+  "host_storage.disk": "Disk",
+  "host_storage.type": "Device type"
+}

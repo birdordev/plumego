@@ -81,11 +81,16 @@ func readLinuxHost(ctx context.Context, source linuxHostSource) (Resource, error
 		return Resource{}, err
 	}
 	load := readHostFile("/proc/loadavg", 256)
+	devices := readHostBlockDevices(ctx, source.Disks, "/sys/class/block")
+	filesystems, mounts := readHostFilesystems(ctx, source.Filesystems, devices)
 	details := &HostDetails{
 		Load: readHostLoad(load), Tasks: readHostTasks(load), Pressure: readHostPressure(),
 		Swap:  readHostSwap(readHostFile("/proc/meminfo", 128<<10)),
 		Disks: diskRates(source.Disks, before, after), Interfaces: interfaceRates(source.Interfaces, before, after),
-		Filesystems: readHostFilesystems(ctx, source.Filesystems), Services: readHostServices(ctx, source),
+		Filesystems: filesystems, Services: readHostServices(ctx, source),
+	}
+	if len(source.Disks)+len(source.Filesystems) != 0 {
+		details.Storage = &HostStorage{Devices: devices, Mounts: mounts}
 	}
 	if len(processes) != 0 {
 		details.Processes = summarizeProcesses(previousProcesses, currentProcesses, frequency)

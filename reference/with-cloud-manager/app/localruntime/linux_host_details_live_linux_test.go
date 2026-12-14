@@ -102,3 +102,39 @@ func TestLiveLinuxHostProcesses(t *testing.T) {
 	}
 	t.Fatalf("missing actual test process in snapshot: %+v", host.Host.Processes.Items)
 }
+
+func TestLiveLinuxHostStorage(t *testing.T) {
+	output := os.Getenv("CMP_LIVE_HOST_STORAGE_OUTPUT")
+	disk := os.Getenv("CMP_LIVE_HOST_STORAGE_DISK")
+	if output == "" || disk == "" {
+		t.Skip("requires a Linux host with a known root block device")
+	}
+	card, err := linuxHardwareIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := readLinuxHost(t.Context(), linuxHostSource{Name: "linux-fixture", SystemUUID: card,
+		Disks: []string{disk}, Filesystems: []linuxMount{{Name: "root", Path: "/"}, {Name: "missing", Path: "/unknown-mount"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !host.valid() || host.Host == nil || host.Host.Storage == nil {
+		t.Fatalf("invalid native storage snapshot: %+v", host.Host)
+	}
+	details := host.Host
+	if device := details.Storage.Devices[disk]; device == nil || len(device.Partitions) == 0 || device.SizeBytes <= 0 {
+		t.Fatalf("root disk or its partitions missing: %+v", details.Storage.Devices)
+	}
+	if root := details.Storage.Mounts["root"]; root.State != "mounted" || root.Device == "" ||
+		details.Filesystems["root"] == nil || details.Filesystems["root"].TotalBytes <= 0 || details.Storage.Mounts["missing"].State != "absent" {
+		t.Fatalf("unexpected mounts: %+v", details.Storage.Mounts)
+	}
+	body, err := json.Marshal(details)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(output, body, 0600); err != nil {
+		t.Fatal(err)
+	}
+}

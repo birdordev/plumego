@@ -1,0 +1,21 @@
+{
+  "host_storage.access": "访问模式",
+  "host_storage.block_size": "逻辑块大小",
+  "host_storage.device": "块设备",
+  "host_storage.devices": "块设备列表",
+  "host_storage.filesystem": "文件系统",
+  "host_storage.mount": "挂载别名",
+  "host_storage.mounts": "文件系统挂载",
+  "host_storage.number": "设备号",
+  "host_storage.offline": "连接器离线，当前显示最后一次存储快照。",
+  "host_storage.partial": "部分分区未采到样本。",
+  "host_storage.read_only": "只读",
+  "host_storage.read_write": "读写",
+  "host_storage.title": "Linux 磁盘与挂载",
+  "host_storage.unmounted": "未挂载",
+  "host_storage.partition": "分区",
+  "host_storage.removable": "可移动磁盘",
+  "host_storage.fixed": "固定磁盘",
+  "host_storage.disk": "磁盘",
+  "host_storage.type": "设备类型"
+}
