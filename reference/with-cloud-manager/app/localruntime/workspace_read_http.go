@@ -67,7 +67,7 @@ func claimWorkspaceRead(ctx context.Context, store Store, r *http.Request, req r
 		return nil, ErrInvalid
 	}
 	var sources workspaceSources
-	if err := contract.DecodeUniqueJSONRequest(r, &sources, contract.JSONRequestOptions{MaxBytes: 8192}); err != nil {
+	if err := contract.DecodeUniqueJSONRequest(r, &sources, contract.JSONRequestOptions{MaxBytes: maxWorkspaceCatalogBytes}); err != nil {
 		return nil, err
 	}
 	return store.claimWorkspaceRead(ctx, req.token, req.scope, req.id, sources)

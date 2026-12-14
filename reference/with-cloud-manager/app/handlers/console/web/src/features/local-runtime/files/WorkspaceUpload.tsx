@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import type { WorkspaceSource } from './api'
+import { allowsWorkspacePath } from './workspace-write-actions'
 import { openUploadCheckpoint, type UploadCheckpoint, type UploadCheckpointStore } from './workspace-upload-checkpoint'
 import { discardWorkspaceUpload, getWorkspaceUpload, prepareWorkspaceUpload, sendWorkspaceUpload,
   submitWorkspaceUpload, type UploadDraft } from './workspace-uploads'
@@ -23,6 +24,8 @@ export function WorkspaceUpload({ target, site, directory, close }: {
   const active = useRef<AbortController>(null)
   const cache = useRef<UploadCheckpointStore>(undefined)
   const { name, generation, write_public_key } = site
+  const selectedPath = checkpoint?.manifest.path ?? (file ? (directory === '.' ? file.name : directory + '/' + file.name) : undefined)
+  const denied = selectedPath !== undefined && !allowsWorkspacePath(site, 'upload', selectedPath)
   useEffect(() => {
     const job = new AbortController()
     draft.current = null
@@ -128,6 +131,8 @@ export function WorkspaceUpload({ target, site, directory, close }: {
     if (!file) return
     const previous = current?.manifest
     const folder = previous ? previous.path.split('/').slice(0, -1).join('/') || '.' : directory
+    const destination = folder === '.' ? file.name : folder + '/' + file.name
+    if (!allowsWorkspacePath(site, 'upload', destination)) throw new Error(translate('workspace_files.path_denied'))
     if (!draft.current) setHashOffset(0)
     const upload = draft.current ?? await prepareWorkspaceUpload(target, site, folder, file, signal, previous, setHashOffset)
     signal.throwIfAborted()
@@ -149,6 +154,7 @@ export function WorkspaceUpload({ target, site, directory, close }: {
 
   async function submit(current: UploadCheckpoint | undefined, signal: AbortSignal) {
     if (!current) return
+    if (!allowsWorkspacePath(site, 'upload', current.manifest.path)) throw new Error(translate('workspace_files.path_denied'))
     setReceipt(await submitWorkspaceUpload(target, current.manifest.id, signal))
     await persist()
     setCheckpoint(undefined)
@@ -180,16 +186,17 @@ export function WorkspaceUpload({ target, site, directory, close }: {
       value={hashOffset ?? offset} aria-label={hashOffset === undefined ? translate('workspace_files.upload_progress') :
         translate('workspace_files.upload_hash_progress')} /> : null}
     {cacheWarning ? <p role="status">{translate('workspace_files.upload_checkpoint_warning')}</p> : null}
+    {denied ? <p role="status">{translate('workspace_files.path_denied')}</p> : null}
     {problem ? <p role="alert">{problem}</p> : null}
     {receipt ? <p role="status">{translate('workspace_files.upload_submitted', receipt)}</p> : null}
     <div className="row-actions">
       {pending === 'transfer' ? <button type="button" onClick={() => active.current?.abort()}>
         {translate('workspace_files.upload_pause')}
       </button> : null}
-      {file && !loading && !pending && !transferred ? <button type="button" onClick={() => void run('transfer', transfer)}>
+      {file && !loading && !pending && !transferred ? <button type="button" disabled={denied} onClick={() => void run('transfer', transfer)}>
         {checkpoint ? translate('workspace_files.upload_resume') : translate('workspace_files.upload_start')}
       </button> : null}
-      {transferred && checkpoint && !receipt ? <button type="button" disabled={!!pending} onClick={() => void run('submit', submit)}>
+      {transferred && checkpoint && !receipt ? <button type="button" disabled={!!pending || denied} onClick={() => void run('submit', submit)}>
         {translate('workspace_files.edit_submit')}
       </button> : null}
       {checkpoint && !receipt ? <button type="button" disabled={!!pending || loading} onClick={() => void run('discard', discard)}>

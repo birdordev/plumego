@@ -77,7 +77,7 @@ func workspaceArchiveOperation(ctx context.Context, config collectorConfig, op O
 	}
 	plan := delivery.WorkspaceArchive{ID: op.ID, Action: op.Plan.Action, Target: op.Plan.Resource, Files: files}
 	for _, mount := range config.Workspaces {
-		if mount.Name != op.Plan.Target || execute && !mount.allowsAction(op.Plan.Action) {
+		if mount.Name != op.Plan.Target || execute && !mount.allowsPlan(op.Plan) {
 			continue
 		}
 		reader, err := delivery.OpenWorkspaceReader(mount.Profile)

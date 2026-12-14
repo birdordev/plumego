@@ -64,7 +64,9 @@ func testAcceptanceWorkspaceArchive(t *testing.T, explicit bool) {
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
 	fixture := prepareWorkspaceEditFixture(t, tokens["agent"])
 	if explicit {
-		setWorkspaceFixtureActions(t, fixture.config, "archive")
+		setWorkspaceFixturePaths(t, fixture.config, map[string]fixtureWorkspacePathGrant{
+			"archive": {Sources: []string{"html"}, Targets: []string{"site.zip"}},
+		})
 	} else {
 		enableWorkspaceFixture(t, fixture.config, "allow_archive")
 	}
@@ -114,7 +116,9 @@ func testAcceptanceWorkspaceArchive(t *testing.T, explicit bool) {
 			"files": []delivery.WorkspaceArchiveFile{{Path: "site.zip", SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}}})
 		send("POST", post, "admin", denied, 409, nil)
 		stop()
-		setWorkspaceFixtureActions(t, fixture.config, "extract")
+		setWorkspaceFixturePaths(t, fixture.config, map[string]fixtureWorkspacePathGrant{
+			"extract": {Sources: []string{"site.zip"}, Targets: []string{"restore"}},
+		})
 		watchWorkspaceEditFixture(t, server, fixture.config)
 		awaitWorkspaceWritePolicy(t, send, true, "extract", nil)
 	}

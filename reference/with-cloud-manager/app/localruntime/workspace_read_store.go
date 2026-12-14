@@ -29,12 +29,12 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 		if _, err := readConnector(ctx, tx, scope, connector); err != nil {
 			return err
 		}
-		var raw, rawKeys, rawRecycle, rawUpload, rawCopy, rawMove, rawArchive, rawActions []byte
+		var raw, rawKeys, rawRecycle, rawUpload, rawCopy, rawMove, rawArchive, rawActions, rawPaths []byte
 		err := tx.QueryRowContext(ctx, `SELECT w.sources,w.write_keys || w.policy_write_keys,w.recycle_sources,w.upload_sources,w.copy_sources,
-			w.move_sources,w.archive_sources,w.write_actions FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
+			w.move_sources,w.archive_sources,w.write_actions,w.write_paths FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
 			USING (tenant_id,project_id,connector_id) WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3)
 			AND w.observed_at>statement_timestamp()-interval '90 seconds' AND c.revoked_at IS NULL`,
-			scope.Tenant, scope.Project, connector).Scan(&raw, &rawKeys, &rawRecycle, &rawUpload, &rawCopy, &rawMove, &rawArchive, &rawActions)
+			scope.Tenant, scope.Project, connector).Scan(&raw, &rawKeys, &rawRecycle, &rawUpload, &rawCopy, &rawMove, &rawArchive, &rawActions, &rawPaths)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -73,11 +73,23 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 		if err := json.Unmarshal(rawActions, &actions); err != nil {
 			return err
 		}
+		var pathPolicies map[string]workspaceWritePaths
+		if err := json.Unmarshal(rawPaths, &pathPolicies); err != nil {
+			return err
+		}
 		for name, generation := range sources {
 			item := WorkspaceSource{Name: name, Generation: generation, WritePublicKey: keys[name],
 				Recycle: recycle[name], Upload: upload[name], Copy: copies[name], Move: moves[name], Archive: archives[name]}
 			if policy, explicit := actions[name]; explicit {
 				item.WriteActions = &policy
+			}
+			if paths, restricted := pathPolicies[name]; restricted {
+				granted := make(workspaceWriteActions, 0, len(paths))
+				for action := range paths {
+					granted = append(granted, action)
+				}
+				slices.Sort(granted)
+				item.WriteActions, item.WritePaths = &granted, paths
 			}
 			result.Items = append(result.Items, item)
 		}

@@ -4,6 +4,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { submitWorkspaceTransfer, submitWorkspaceRecycle, type LocalOperation, type WorkspaceCopyBatch, type WorkspaceRecycleBatch } from '../delivery/api'
 import { validWorkspaceTarget } from './workspace-path'
 import { readWorkspaceDigest, type WorkspaceSource } from './api'
+import { allowsWorkspacePath } from './workspace-write-actions'
 
 export const workspaceFileBatchLimit = 20
 export type WorkspaceFileBatchAction = 'copy' | 'trash' | 'move' | 'rename'
@@ -36,8 +37,12 @@ export function WorkspaceFileBatch({ action, target, site, paths, close }: {
     const name = names.get(path)
     return name && !name.includes('/')
   }) : destination !== ''
-  const valid = !transferring || (validNames && destinations.every((path, index) => !paths.includes(path) &&
-    validWorkspaceTarget(path) && destinations.indexOf(path) === index))
+  const operation = renaming ? 'move' : action
+  const pathsAllowed = paths.every((path) => allowsWorkspacePath(site, operation, path, transferring ? 'sources' : 'targets')) &&
+    (!transferring || destinations.every((path) => allowsWorkspacePath(site, operation, path)))
+  const targetsValid = validNames && destinations.every((path, index) => !paths.includes(path) &&
+    validWorkspaceTarget(path) && destinations.indexOf(path) === index)
+  const valid = pathsAllowed && (!transferring || targetsValid)
 
   async function prepare(signal: AbortSignal) {
     const items = []
@@ -94,13 +99,14 @@ export function WorkspaceFileBatch({ action, target, site, paths, close }: {
         {results ? <> <code>{results[index].id}</code></> : null}
       </li>)}
     </ul>
+    {site.write_paths && (!transferring || targetsValid) && !pathsAllowed ? <p role="status">{translate('workspace_files.path_denied')}</p> : null}
     {error ? <p role="alert">{error}</p> : null}
     {results ? <p role="status">{translate('workspace_files.recycle_submitted', results.length)}</p> : null}
     <div className="row-actions">
       {!draft ? <button type="button" disabled={busy || !valid} onClick={() => void run(prepare)}>
         {translate('workspace_files.recycle_prepare')}
       </button> : null}
-      {draft && !results ? <button type="button" disabled={busy} onClick={() => void run((signal) => submit(draft, signal))}>
+      {draft && !results ? <button type="button" disabled={busy || !valid} onClick={() => void run((signal) => submit(draft, signal))}>
         {translate('workspace_files.edit_submit')}
       </button> : null}
       <button type="button" disabled={busy && !!draft} onClick={close}>{translate('workspace_files.batch_close')}</button>

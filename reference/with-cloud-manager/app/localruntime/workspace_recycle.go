@@ -75,7 +75,7 @@ func (s Store) SubmitWorkspaceRecycle(ctx context.Context, token string, scope i
 		if err != nil {
 			return err
 		}
-		if err := checkWorkspaceActionReady(ctx, tx, scope, connector, plans[0].Plan); err != nil {
+		if err := checkWorkspaceBatchReady(ctx, tx, scope, connector, plans); err != nil {
 			return err
 		}
 		for _, input := range plans {
@@ -114,7 +114,7 @@ func workspaceRecycleOperation(ctx context.Context, config collectorConfig, op O
 		return "", false
 	}
 	for _, mount := range config.Workspaces {
-		if mount.Name != op.Plan.Target || execute && !mount.allowsAction(op.Plan.Action) {
+		if mount.Name != op.Plan.Target || execute && !mount.allowsPlan(op.Plan) {
 			continue
 		}
 		reader, err := delivery.OpenWorkspaceReader(mount.Profile)

@@ -21,7 +21,7 @@ func (a agent) applyWorkspaceUpload(ctx context.Context, token string, op Operat
 			break
 		}
 	}
-	if selected.Profile == "" || execute && !selected.allowsAction("upload") {
+	if selected.Profile == "" || execute && !selected.allowsPlan(op.Plan) {
 		return "", false, operationError("workspace_upload_profile", ErrMissing)
 	}
 	reader, err := delivery.OpenWorkspaceReader(selected.Profile)

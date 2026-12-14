@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -34,6 +35,7 @@ func validWorkspaceMounts(mounts []workspaceMount) bool {
 		return false
 	}
 	seen := make(map[string]bool, len(mounts))
+	var policyBytes int
 	for _, mount := range mounts {
 		if !validLabel.MatchString(mount.Name) || !cleanAbsolute(mount.Profile) || seen[mount.Name] ||
 			mount.EditKeyFile != "" && !cleanAbsolute(mount.EditKeyFile) || mount.AllowUpload && mount.EditKeyFile == "" {
@@ -43,6 +45,19 @@ func validWorkspaceMounts(mounts []workspaceMount) bool {
 			mount.AllowArchive || mount.AllowCopy || mount.AllowMove || mount.AllowUpload || mount.AllowRecycle ||
 			mount.WriteActions.needsKey() != (mount.EditKeyFile != "")) {
 			return false
+		}
+		if !mount.WritePaths.matches(mount.WriteActions) {
+			return false
+		}
+		if mount.WritePaths != nil {
+			raw, err := json.Marshal(mount.WritePaths)
+			if err != nil {
+				return false
+			}
+			policyBytes += len(raw)
+			if policyBytes > maxWorkspaceCatalogBytes/2 {
+				return false
+			}
 		}
 		seen[mount.Name] = true
 	}
@@ -130,6 +145,9 @@ func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, w
 			slices.Sort(actions)
 			source.WriteActions = &actions
 		}
+		if item.WritePaths != nil {
+			source.WritePaths = maps.Clone(item.WritePaths)
+		}
 		if item.EditKeyFile != "" {
 			if key, err := loadWorkspaceEditKey(item.EditKeyFile); err == nil {
 				source.WritePublicKey = key.PublicKey().Bytes()
@@ -141,6 +159,8 @@ func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, w
 						return action == "edit" || action == "upload"
 					})
 				}
+				delete(source.WritePaths, "edit")
+				delete(source.WritePaths, "upload")
 			}
 		}
 		mounts[item.Name] = openedWorkspace{source: source, reader: reader}

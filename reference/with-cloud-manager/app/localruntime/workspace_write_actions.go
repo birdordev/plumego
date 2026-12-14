@@ -83,7 +83,9 @@ func legacyWorkspaceAction(action string, edit, upload, copyFile, move, recycle,
 	}
 }
 
-const workspaceActionCondition = `COALESCE((w.write_actions->$4::text) ? $6::text,
+const workspaceActionCondition = `CASE WHEN w.write_paths ? $4::text
+	THEN COALESCE((w.write_paths->$4::text) ? $6::text, false)
+	ELSE COALESCE((w.write_actions->$4::text) ? $6::text,
 	CASE $6::text
 		WHEN 'edit' THEN w.write_keys ? $4::text
 		WHEN 'upload' THEN w.upload_sources->>$4::text='true'
@@ -94,19 +96,51 @@ const workspaceActionCondition = `COALESCE((w.write_actions->$4::text) ? $6::tex
 		WHEN 'archive' THEN w.archive_sources->>$4::text='true'
 		WHEN 'extract' THEN w.archive_sources->>$4::text='true'
 		ELSE false
-	END)`
+	END) END`
 
 const workspaceCatalogWriteKey = `CASE WHEN w.write_actions ? $4::text THEN w.policy_write_keys->>$4::text ELSE w.write_keys->>$4::text END`
 
 func checkWorkspaceActionReady(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, p OperationPlan) error {
-	var permitted bool
-	err := tx.QueryRowContext(ctx, `SELECT true FROM cmp_local_workspace_catalogs w
+	paths, err := readWorkspaceActionPaths(ctx, tx, scope, connector, p)
+	if err != nil {
+		return err
+	}
+	if !paths.allowsPlan(p) {
+		return ErrConflict
+	}
+	return nil
+}
+
+func checkWorkspaceBatchReady(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, items []OperationInput) error {
+	if len(items) == 0 {
+		return ErrInvalid
+	}
+	first := items[0].Plan
+	paths, err := readWorkspaceActionPaths(ctx, tx, scope, connector, first)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		p := item.Plan
+		if p.Target != first.Target || p.Generation != first.Generation || p.Action != first.Action || !paths.allowsPlan(p) {
+			return ErrConflict
+		}
+	}
+	return nil
+}
+
+func readWorkspaceActionPaths(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, p OperationPlan) (workspaceWritePaths, error) {
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `SELECT w.write_paths->$4::text FROM cmp_local_workspace_catalogs w
 		JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 		WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3) AND `+workspaceSiteKeyCondition+`
 		AND `+workspaceActionCondition+` FOR SHARE OF w`,
-		scope.Tenant, scope.Project, connector, p.Target, p.Generation, p.Action).Scan(&permitted)
+		scope.Tenant, scope.Project, connector, p.Target, p.Generation, p.Action).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrConflict
+		return nil, ErrConflict
 	}
-	return err
+	if err != nil {
+		return nil, err
+	}
+	return decodeWorkspaceWritePaths(raw)
 }

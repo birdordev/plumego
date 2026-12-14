@@ -138,7 +138,7 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       {entry.status === 'uncertain' && admin && anotherUser && claimExpired ?
         <button type="button" disabled={busy} onClick={() => { void decide('abandon') }}>{translate('delivery.abandon')}</button> : null}
       {restorable ? <WorkspaceRestoreAction target={target.replace(/\/operations$/u, '/file-workspaces')}
-        workspace={plan.target} generation={plan.generation} busy={busy} restore={restore} /> : null}
+        workspace={plan.target} generation={plan.generation} path={plan.resource} busy={busy} restore={restore} /> : null}
     </div>
     {error ? <p role="alert">{error}</p> : null}
   </section>

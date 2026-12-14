@@ -16,3 +16,24 @@
 采用动作列表时，从该工作区配置中移除旧版 `allow_*` 开关。省略动作列表时，原有开关继续生效。需要撤回权限时，更新连接器配置并重新启动，等工作区目录更新后再核对操作。平台在提交、独立审批和站点写入授权时核对当前动作，连接器也会在执行前检查本地配置。撤回期间，尚未获得写入授权的相关审批无法执行。已授权的操作仍按原操作单核对现场结果。
 
 项目管理员可继续浏览、下载和查看操作记录。控制台按工作区权限显示写入入口。恢复要求同一工作区当前允许 `restore`，且能核对原回收回执。工作区权限变更不影响已有回收记录。
+
+## 限制允许的路径
+
+应用迁移 `0441_local_workspace_write_paths`，升级 API、控制台和站点连接器，再为工作区配置 `write_paths`。动作列表中的每项动作都需要对应的路径规则。每组最多 16 条，路径相对于工作区根目录，区分大小写。写入目标须位于指定路径或其下级目录，点号 `.` 代表整个工作区。移动、复制、创建 ZIP 和解压还须声明 `sources`。
+
+```json
+{
+  "name": "site-files",
+  "profile": "/etc/plumego/site-files.json",
+  "edit_key_file": "/etc/plumego/site-files.pem",
+  "write_actions": ["upload", "move", "archive", "extract"],
+  "write_paths": {
+    "upload": {"targets": ["incoming"]},
+    "move": {"sources": ["incoming"], "targets": ["published"]},
+    "archive": {"sources": ["published"], "targets": ["backups"]},
+    "extract": {"sources": ["backups"], "targets": ["restored"]}
+  }
+}
+```
+
+归档核对所有待打包文件。解压核对 ZIP 文件和新建目标目录，并沿用工作区的归档成员校验。批量复制、移动和回收在任何单项越界时整体拒绝。提交、审批和写入授权都检查站点最近上报的策略。缩小范围后，越界操作无法获取新的写入授权。浏览、预览和下载沿用现有的项目管理员权限。

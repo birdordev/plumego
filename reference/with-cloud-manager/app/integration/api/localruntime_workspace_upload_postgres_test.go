@@ -94,7 +94,9 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
 	fixture := prepareWorkspaceEditFixture(t, tokens["agent"])
 	if explicit {
-		setWorkspaceFixtureActions(t, fixture.config, "upload")
+		setWorkspaceFixturePaths(t, fixture.config, map[string]fixtureWorkspacePathGrant{
+			"upload": {Targets: []string{"html/upload.bin"}},
+		})
 	} else {
 		enableWorkspaceFixture(t, fixture.config, "allow_upload")
 	}
@@ -120,6 +122,11 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	m := localruntime.WorkspaceUploadManifest{ID: "93af282a-bfa4-4043-91ea-6844e876a6b2", Workspace: s.Name, Generation: s.Generation,
 		Path: "html/upload.bin", SHA256: fmt.Sprintf("%x", sum.Sum(nil)),
 		KeySHA256: fmt.Sprintf("%x", sha256.Sum256(s.WritePublicKey)), Size: size}
+	if explicit {
+		denied := m
+		denied.Path = "html/upload.bin.extra"
+		send("POST", editWorkspace+"/uploads", "admin", workspaceJSON(t, denied), 409, nil)
+	}
 	partAt := func(offset int64) localruntime.WorkspaceUploadPart {
 		t.Helper()
 		data := make([]byte, min(delivery.WorkspaceRangeBytes, size-offset))

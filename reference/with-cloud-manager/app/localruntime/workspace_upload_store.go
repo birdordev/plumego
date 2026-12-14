@@ -43,7 +43,8 @@ func (record workspaceUploadRecord) owned(actor identity.Scope, revision int64) 
 }
 
 func currentWorkspaceUploadKey(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, m WorkspaceUploadManifest) (string, error) {
-	key, err := currentWorkspaceWriteKey(ctx, tx, scope, connector, m.Workspace, m.Generation, "upload")
+	plan := OperationPlan{Target: m.Workspace, Generation: m.Generation, Action: "upload", Resource: m.Path}
+	key, err := currentWorkspaceWriteKey(ctx, tx, scope, connector, plan)
 	if err != nil {
 		return "", err
 	}

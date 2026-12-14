@@ -27,11 +27,15 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 	moves := make(map[string]bool, len(sources.Items))
 	archives := make(map[string]bool, len(sources.Items))
 	writeActions := make(map[string]workspaceWriteActions, len(sources.Items))
+	writePaths := make(map[string]workspaceWritePaths, len(sources.Items))
 	for _, source := range sources.Items {
 		if !validLabel.MatchString(source.Name) || !validSHA(source.Generation) || config[source.Name] != "" {
 			return result, ErrInvalid
 		}
 		config[source.Name] = source.Generation
+		if source.WritePaths != nil && (source.WriteActions == nil || !source.WritePaths.matches(*source.WriteActions)) {
+			return result, ErrInvalid
+		}
 		if source.WriteActions != nil {
 			if !source.WriteActions.valid() || source.WriteActions.needsKey() != (len(source.WritePublicKey) != 0) ||
 				source.Recycle || source.Copy || source.Move || source.Archive || source.Upload {
@@ -40,6 +44,24 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 			actions := slices.Clone(*source.WriteActions)
 			slices.Sort(actions)
 			writeActions[source.Name] = actions
+		}
+		if len(source.WritePublicKey) != 0 {
+			if !validWorkspaceKey(source.WritePublicKey) {
+				return result, ErrInvalid
+			}
+			key := base64.StdEncoding.EncodeToString(source.WritePublicKey)
+			if source.WriteActions != nil {
+				policyKeys[source.Name] = key
+			}
+			if source.WritePaths == nil && source.allowsAction("edit") {
+				keys[source.Name] = key
+			}
+		}
+		if source.WritePaths != nil {
+			writePaths[source.Name] = source.WritePaths
+			// 旧版 API 只看到空白动作集，避免将有路径限制的操作解释为全工作区授权。
+			writeActions[source.Name] = workspaceWriteActions{}
+			continue
 		}
 		if source.allowsAction("trash") && source.allowsAction("restore") {
 			recycle[source.Name] = true
@@ -58,18 +80,6 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 				return result, ErrInvalid
 			}
 			uploads[source.Name] = true
-		}
-		if len(source.WritePublicKey) != 0 {
-			if !validWorkspaceKey(source.WritePublicKey) {
-				return result, ErrInvalid
-			}
-			key := base64.StdEncoding.EncodeToString(source.WritePublicKey)
-			if source.WriteActions != nil {
-				policyKeys[source.Name] = key
-			}
-			if source.allowsAction("edit") {
-				keys[source.Name] = key
-			}
 		}
 	}
 	raw, err := json.Marshal(config)
@@ -108,20 +118,25 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 	if err != nil {
 		return result, err
 	}
+	pathBytes, err := json.Marshal(writePaths)
+	if err != nil {
+		return result, err
+	}
 	err = s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
 		args := []any{scope.Tenant, scope.Project, connector, raw}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO cmp_local_workspace_catalogs AS w
-			(tenant_id,project_id,connector_id,sources,write_keys,recycle_sources,upload_sources,copy_sources,move_sources,archive_sources,write_actions,policy_write_keys,observed_at)
-			VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,$11::jsonb,$12::jsonb,statement_timestamp())
+			(tenant_id,project_id,connector_id,sources,write_keys,recycle_sources,upload_sources,copy_sources,move_sources,archive_sources,write_actions,policy_write_keys,write_paths,observed_at)
+			VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,$11::jsonb,$12::jsonb,$13::jsonb,statement_timestamp())
 			ON CONFLICT (tenant_id,project_id,connector_id) DO UPDATE SET sources=EXCLUDED.sources,write_keys=EXCLUDED.write_keys,
 			recycle_sources=EXCLUDED.recycle_sources,upload_sources=EXCLUDED.upload_sources,copy_sources=EXCLUDED.copy_sources,
 			move_sources=EXCLUDED.move_sources,archive_sources=EXCLUDED.archive_sources,
-			write_actions=EXCLUDED.write_actions,policy_write_keys=EXCLUDED.policy_write_keys,observed_at=EXCLUDED.observed_at
+			write_actions=EXCLUDED.write_actions,policy_write_keys=EXCLUDED.policy_write_keys,
+			write_paths=EXCLUDED.write_paths,observed_at=EXCLUDED.observed_at
 			WHERE w.sources<>EXCLUDED.sources OR w.write_keys<>EXCLUDED.write_keys OR w.recycle_sources<>EXCLUDED.recycle_sources
 			OR w.upload_sources<>EXCLUDED.upload_sources OR w.copy_sources<>EXCLUDED.copy_sources OR w.move_sources<>EXCLUDED.move_sources
 			OR w.archive_sources<>EXCLUDED.archive_sources OR w.write_actions<>EXCLUDED.write_actions OR w.policy_write_keys<>EXCLUDED.policy_write_keys
-			OR w.observed_at<statement_timestamp()-interval '30 seconds'`,
-			append(args, keyBytes, recycleBytes, uploadBytes, copyBytes, moveBytes, archiveBytes, actionBytes, policyKeyBytes)...); err != nil {
+			OR w.write_paths<>EXCLUDED.write_paths OR w.observed_at<statement_timestamp()-interval '30 seconds'`,
+			append(args, keyBytes, recycleBytes, uploadBytes, copyBytes, moveBytes, archiveBytes, actionBytes, policyKeyBytes, pathBytes)...); err != nil {
 			return err
 		}
 		lease := rand.Text()

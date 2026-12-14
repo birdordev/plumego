@@ -10,7 +10,7 @@ import { WorkspaceDownload } from './WorkspaceDownload'
 import { WorkspaceStreamDownload } from './WorkspaceStreamDownload'
 import { WorkspaceFileBatch, workspaceFileBatchLimit, type WorkspaceFileBatchAction } from './WorkspaceFileBatch'
 import { WorkspaceArchiveForm, isWorkspaceZIP, type WorkspaceArchiveAction } from './WorkspaceArchiveForm'
-import { allowsWorkspaceWrite } from './workspace-write-actions'
+import { allowsWorkspacePath, allowsWorkspaceWrite } from './workspace-write-actions'
 import { WorkspaceUpload } from './WorkspaceUpload'
 import './workspace-files.css'
 
@@ -46,7 +46,8 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
       <button type="button" onClick={() => setRefresh((value) => value + 1)}>{translate('workspace_files.reload')}</button>
       {allowsWorkspaceWrite(site, 'upload') && !uploadPath ? <button type="button" onClick={() => setUploadPath(path)}>{translate('workspace_files.upload_title')}</button> : null}
     </div>
-    <DirectoryPage key={JSON.stringify([path, after, refresh, listing, site.write_actions])} target={target} site={site} path={path} after={after} listing={listing}
+    <DirectoryPage key={JSON.stringify([path, after, refresh, listing, site.write_actions, site.write_paths])}
+      target={target} site={site} path={path} after={after} listing={listing}
       open={open} preview={setFile} download={download ? undefined : setDownload} next={(cursor) => page([...cursors, cursor])}
       previous={cursors.length > 1 ? () => page(cursors.slice(0, -1)) : undefined} />
     {download && (download.size > workspaceBufferedDownloadLimit ?
@@ -69,15 +70,20 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
   const result = useResourceRead(target, load)
   const [selected, setSelected] = useState<string[]>([])
   const [action, setAction] = useState<WorkspaceFileBatchAction | WorkspaceArchiveAction>()
-  const selectable = allowsWorkspaceWrite(site, 'trash') || allowsWorkspaceWrite(site, 'copy') || allowsWorkspaceWrite(site, 'move') ||
-    allowsWorkspaceWrite(site, 'archive') || allowsWorkspaceWrite(site, 'extract')
+  const selectionActions = ['trash', 'copy', 'move', 'archive', 'extract'] as const
+  const selectable = selectionActions.some((action) => allowsWorkspaceWrite(site, action))
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { items, next: cursor } = result.data
-  const rows = items.map((item) => ({
-    key: item.name,
-    cells: [
-      ...(selectable ? [!item.directory && (item.bytes ?? 0) <= workspaceFileMutationLimit ?
+  function canSelect(action: typeof selectionActions[number], filePath: string) {
+    return (action !== 'extract' || isWorkspaceZIP(filePath)) &&
+      allowsWorkspacePath(site, action, filePath, action === 'trash' ? 'targets' : 'sources')
+  }
+  const rows = items.map((item) => {
+    const itemPath = fullPath(path, item.name)
+    return { key: item.name, cells: [
+      ...(selectable ? [!item.directory && (item.bytes ?? 0) <= workspaceFileMutationLimit &&
+        selectionActions.some((action) => canSelect(action, itemPath)) ?
         <input type="checkbox" aria-label={translate('workspace_files.recycle_select', item.name)}
           checked={selected.includes(item.name)} disabled={!!action || (!selected.includes(item.name) && selected.length >= workspaceFileBatchLimit)}
           onChange={({ target: { checked } }) => setSelected((items) => checked ? [...items, item.name] : items.filter((name) => name !== item.name))} />
@@ -89,26 +95,28 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
         <button type="button" disabled={!download} onClick={() => download?.({ path: fullPath(path, item.name), size: item.bytes ?? 0 })}>
           {translate('workspace_files.download')}
         </button> : undefined,
-    ],
-  }))
+    ] }
+  })
   const selectedPaths = selected.map((name) => fullPath(path, name))
+  const permitsSelection = (action: typeof selectionActions[number]) =>
+    selectedPaths.length > 0 && selectedPaths.every((filePath) => canSelect(action, filePath))
   function closeBatch() {
     setAction(undefined)
     setSelected([])
   }
   return <>
-    {allowsWorkspaceWrite(site, 'archive') && !action && selected.length > 0 ?
+    {!action && permitsSelection('archive') ?
       <button type="button" onClick={() => setAction('archive')}>{translate('workspace_files.archive_title')}</button> : null}
-    {allowsWorkspaceWrite(site, 'extract') && !action && selected.length === 1 && isWorkspaceZIP(selected[0]) ?
+    {!action && selected.length === 1 && permitsSelection('extract') ?
       <button type="button" onClick={() => setAction('extract')}>{translate('workspace_files.extract_title')}</button> : null}
-    {allowsWorkspaceWrite(site, 'copy') && !action && selected.length ? <button type="button" onClick={() => setAction('copy')}>
+    {!action && permitsSelection('copy') ? <button type="button" onClick={() => setAction('copy')}>
       {translate('workspace_files.copy_selected', selected.length)}
     </button> : null}
-    {allowsWorkspaceWrite(site, 'move') && !action && selected.length ? <>
+    {!action && permitsSelection('move') ? <>
       <button type="button" onClick={() => setAction('move')}>{translate('workspace_files.move_selected', selected.length)}</button>
       <button type="button" onClick={() => setAction('rename')}>{translate('workspace_files.rename_selected', selected.length)}</button>
     </> : null}
-    {allowsWorkspaceWrite(site, 'trash') && !action && selected.length ? <button type="button" onClick={() => setAction('trash')}>
+    {!action && permitsSelection('trash') ? <button type="button" onClick={() => setAction('trash')}>
       {translate('workspace_files.recycle_selected', selected.length)}
     </button> : null}
     {rows.length ? <ConsoleTable columns={[...(selectable ? [translate('workspace_files.recycle_selection')] : []),
@@ -138,7 +146,7 @@ function WorkspacePreview({ target, site, path, close }: { target: string; site:
     {result.state === 'ready' ? <>
       <p className="workspace-file-digest">{translate('workspace_files.checksum', result.data.digest)}</p>
       <pre className="workspace-file-preview">{result.data.text}</pre>
-      {site.write_public_key && allowsWorkspaceWrite(site, 'edit') ? <WorkspaceTextEditor key={site.write_public_key + ':' + result.data.digest}
+      {site.write_public_key && allowsWorkspacePath(site, 'edit', path) ? <WorkspaceTextEditor key={site.write_public_key + ':' + result.data.digest}
         target={target} site={site} path={path} original={result.data.text} digest={result.data.digest} /> : null}
     </> : null}
   </section>

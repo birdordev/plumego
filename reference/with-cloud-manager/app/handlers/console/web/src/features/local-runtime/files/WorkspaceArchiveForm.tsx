@@ -4,6 +4,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { submitWorkspaceArchive, type WorkspaceArchiveInput } from '../delivery/api'
 import { readWorkspaceDigest, type WorkspaceSource } from './api'
 import { validWorkspaceTarget } from './workspace-path'
+import { allowsWorkspacePath } from './workspace-write-actions'
 
 export type WorkspaceArchiveAction = 'archive' | 'extract'
 export const isWorkspaceZIP = (file: string) => file.toLowerCase().endsWith('.zip')
@@ -19,7 +20,9 @@ export function WorkspaceArchiveForm({ action, target, site, paths, directory, c
   const active = useRef<AbortController>(null)
   useEffect(() => () => active.current?.abort(), [])
   const creating = action === 'archive'
-  const valid = validWorkspaceTarget(destination) && !paths.includes(destination) &&
+  const pathsAllowed = allowsWorkspacePath(site, action, destination) &&
+    paths.every((source) => allowsWorkspacePath(site, action, source, 'sources'))
+  const valid = pathsAllowed && !paths.includes(destination) &&
     (creating ? isWorkspaceZIP(destination) : paths.length === 1 && isWorkspaceZIP(paths[0]))
 
   async function run(task: (signal: AbortSignal) => Promise<void>) {
@@ -60,10 +63,11 @@ export function WorkspaceArchiveForm({ action, target, site, paths, directory, c
       <input value={destination} onChange={({ target }) => setDestination(target.value)} maxLength={512} disabled={busy || !!draft} />
     </label>
     <ul>{paths.map((path, index) => <li key={path}><bdi>{path}</bdi> {draft ? <code>{draft.files[index].sha256}</code> : null}</li>)}</ul>
+    {site.write_paths && validWorkspaceTarget(destination) && !pathsAllowed ? <p role="status">{translate('workspace_files.path_denied')}</p> : null}
     {error ? <p role="alert">{error}</p> : null}
     {operationID ? <p role="status">{translate('workspace_files.archive_submitted', operationID)}</p> : null}
     <div className="row-actions">
-      {draft ? !operationID && <button type="button" disabled={busy} onClick={() => void run((signal) => submit(draft, signal))}>
+      {draft ? !operationID && <button type="button" disabled={busy || !valid} onClick={() => void run((signal) => submit(draft, signal))}>
         {translate('workspace_files.edit_submit')}
       </button> : <button type="button" disabled={busy || !valid} onClick={() => void run(prepare)}>
         {translate('workspace_files.recycle_prepare')}

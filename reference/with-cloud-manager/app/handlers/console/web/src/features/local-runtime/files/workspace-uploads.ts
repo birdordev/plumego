@@ -6,6 +6,7 @@ import { workspaceUploadLimit, workspaceRangeSize, type WorkspaceSource } from '
 import { decodeBase64, sealWorkspaceBody, workspaceScope, workspaceSHA256, type WorkspaceEnvelope } from './workspace-crypto'
 import { workspaceFileSHA256 } from './workspace-file-digest'
 import type { UploadCheckpoint } from './workspace-upload-checkpoint'
+import { allowsWorkspacePath, allowsWorkspaceWrite } from './workspace-write-actions'
 
 const stateSchema = z.object({
   id: z.uuid(), next_offset: z.number().int().min(0).max(workspaceUploadLimit), submitted: z.boolean(), expires_at: time,
@@ -21,7 +22,9 @@ export async function prepareWorkspaceUpload(target: string, site: WorkspaceSour
   signal: AbortSignal, previous?: UploadManifest, onHash?: (bytes: number) => void,
 ) {
   const scope = workspaceScope(target)
-  if (!globalThis.crypto?.subtle || !scope || !site.upload || !site.write_public_key) throw new Error(translate('workspace_files.upload_unavailable'))
+  if (!globalThis.crypto?.subtle || !scope || !allowsWorkspaceWrite(site, 'upload') || !site.write_public_key) {
+    throw new Error(translate('workspace_files.upload_unavailable'))
+  }
   const path = directory === '.' ? file.name : directory + '/' + file.name
   if (!file.name || file.name.startsWith('.') || /[/\\\r\n\u0000]/u.test(file.name) ||
     encode(file.name).length > 128 || encode(path).length > 512 || file.size > workspaceUploadLimit) {
@@ -31,6 +34,7 @@ export async function prepareWorkspaceUpload(target: string, site: WorkspaceSour
     previous.path !== path || previous.size !== file.size)) {
     throw new Error(translate('workspace_files.upload_resume_mismatch'))
   }
+  if (!allowsWorkspacePath(site, 'upload', path)) throw new Error(translate('workspace_files.path_denied'))
   const recipient = decodeBase64(site.write_public_key)
   const [sha256, keyHash] = await Promise.all([
     workspaceFileSHA256(file, signal, onHash), workspaceSHA256(recipient),

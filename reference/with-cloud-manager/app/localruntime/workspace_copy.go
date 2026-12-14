@@ -87,7 +87,7 @@ func (s Store) submitWorkspaceTransfer(ctx context.Context, token string, scope 
 		if err != nil {
 			return err
 		}
-		if err := checkWorkspaceActionReady(ctx, tx, scope, connector, plans[0].Plan); err != nil {
+		if err := checkWorkspaceBatchReady(ctx, tx, scope, connector, plans); err != nil {
 			return err
 		}
 		for _, input := range plans {
@@ -105,7 +105,7 @@ func (s Store) submitWorkspaceTransfer(ctx context.Context, token string, scope 
 func workspaceTransferOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool) {
 	move := op.Plan.Kind == workspaceMoveKind
 	for _, mount := range config.Workspaces {
-		if mount.Name != op.Plan.Target || execute && !mount.allowsAction(op.Plan.Action) {
+		if mount.Name != op.Plan.Target || execute && !mount.allowsPlan(op.Plan) {
 			continue
 		}
 		reader, err := delivery.OpenWorkspaceReader(mount.Profile)
