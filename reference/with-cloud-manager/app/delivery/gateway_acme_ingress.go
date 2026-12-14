@@ -14,6 +14,7 @@ import (
 
 type acmeIngressPreflight struct {
 	config   gatewayACMEConfig
+	detached []byte
 	desired  []byte
 	previous ingressCertificate
 	backend  string
@@ -38,6 +39,9 @@ func (a gatewayACME) prepareIngress(ctx context.Context, generation string) (res
 		return result, err
 	}
 	previous, exists := state.Sites[a.site.domain]
+	if a.rotation != nil && (!exists || previous.ACME != a.rotation.previousEnrollment || cfg.predecessor < 0 || cfg.installed) {
+		return result, errGatewayACME
+	}
 	if cfg.installed && previous.ACME == a.ingress.enrollment || !exists && len(state.Sites) >= maxTLSIngressCertificates {
 		return result, errGatewayACME
 	}
@@ -59,13 +63,20 @@ func (a gatewayACME) prepareIngress(ctx context.Context, generation string) (res
 			return result, err
 		}
 	}
+	var detached []byte
+	if a.rotation != nil {
+		detached, err = a.detachPreviousIssuer(cfg)
+		if err != nil {
+			return result, err
+		}
+	}
 	target, err := json.Marshal(previous)
 	if err != nil {
 		return result, err
 	}
 	baseline := sum([]byte(strings.Join([]string{"site-ingress-acme-v1", cfg.etag, backend, sum(target)}, "\x00")))
 	intent, err := a.intent(baseline, generation)
-	return acmeIngressPreflight{config: cfg, desired: desired, previous: previous, backend: backend, intent: intent}, err
+	return acmeIngressPreflight{config: cfg, detached: detached, desired: desired, previous: previous, backend: backend, intent: intent}, err
 }
 
 func (a gatewayACME) executeIngress(ctx context.Context, path string, approved GatewayCertificateIntent, generation string,
@@ -96,13 +107,32 @@ func (a gatewayACME) executeIngress(ctx context.Context, path string, approved G
 	}
 	issuerChanged := !before.config.installed
 	var issuerErr error
+	etag := before.config.etag
+	if a.rotation != nil {
+		// 先将该域名退出专用签发进程的缓存，流量入口继续使用当前证书。
+		_, _, detachErr := a.issuerGateway().certificateRequest(ctx, http.MethodPatch, etag, before.detached)
+		checkCtx, stopChecking := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+		detached, err := a.readConfig(checkCtx)
+		stopChecking()
+		if err != nil || !bytes.Equal(detached.body, before.detached) {
+			if err == nil && bytes.Equal(detached.body, before.config.body) {
+				return "rolled_back", true, nil, errors.Join(errGatewayACME, detachErr)
+			}
+			return "", true, nil, errors.Join(errGatewayACME, detachErr, err)
+		}
+		etag, issuerErr = detached.etag, detachErr
+	}
 	if issuerChanged {
-		_, _, issuerErr = a.issuerGateway().certificateRequest(ctx, http.MethodPatch, before.config.etag, before.desired)
+		_, _, writeErr := a.issuerGateway().certificateRequest(ctx, http.MethodPatch, etag, before.desired)
+		issuerErr = errors.Join(issuerErr, writeErr)
 	}
 	checkCtx, stopChecking := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 	cfg, err := a.readConfig(checkCtx)
 	stopChecking()
 	if err != nil || !cfg.installed || !bytes.Equal(cfg.body, before.desired) {
+		if err == nil && a.rotation != nil && bytes.Equal(cfg.body, before.detached) {
+			return a.restoreIngressIssuer(ctx, before, before.detached, issuerErr)
+		}
 		if err == nil && issuerChanged && bytes.Equal(cfg.body, before.config.body) {
 			return "rolled_back", true, nil, errors.Join(errGatewayACME, issuerErr)
 		}
@@ -115,6 +145,9 @@ func (a gatewayACME) executeIngress(ctx context.Context, path string, approved G
 	var dispatched bool
 	if err == nil {
 		defer clear(candidate.key)
+		if a.rotation != nil && candidate.record.Bundle.LeafSHA == before.previous.Bundle.LeafSHA {
+			return a.restoreIngressIssuer(ctx, before, before.desired, errors.Join(issuerErr, errGatewayACME))
+		}
 		rechecked, profileErr := loadGatewayACME(path)
 		if profileErr != nil || !rechecked.matches(approved, generation) {
 			err = &OperationPhaseError{Phase: "acme_precondition", Err: errors.Join(errGatewayACME, profileErr)}
@@ -130,7 +163,7 @@ func (a gatewayACME) executeIngress(ctx context.Context, path string, approved G
 		}
 	}
 	if issuerChanged {
-		return a.restoreIngressIssuer(ctx, before, errors.Join(issuerErr, err))
+		return a.restoreIngressIssuer(ctx, before, before.desired, errors.Join(issuerErr, err))
 	}
 	return state, dispatched, nil, errors.Join(errGatewayACME, err)
 }
@@ -182,12 +215,21 @@ func (a gatewayACME) waitIngressCandidate(ctx context.Context) (ingressACMECandi
 	return ingressACMECandidate{}, &OperationPhaseError{Phase: "acme_issuance", Err: errors.Join(errGatewayACME, last, ctx.Err())}
 }
 
-func (a gatewayACME) restoreIngressIssuer(ctx context.Context, before acmeIngressPreflight, cause error) (string, bool, *GatewayACMEEvidence, error) {
+func (a gatewayACME) restoreIngressIssuer(ctx context.Context, before acmeIngressPreflight, expected []byte, cause error) (string, bool, *GatewayACMEEvidence, error) {
 	settleCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer stop()
 	current, err := a.readConfig(settleCtx)
-	if err != nil || !bytes.Equal(current.body, before.desired) {
+	if err != nil || !bytes.Equal(current.body, expected) {
 		return "", true, nil, &OperationPhaseError{Phase: "acme_rollback", Err: errors.Join(errGatewayACME, cause, err)}
+	}
+	if a.rotation != nil && current.installed {
+		// 失败的签发任务也可能已经把候选证书载入缓存，回退前退出同一个域名。
+		_, _, writeErr := a.issuerGateway().certificateRequest(settleCtx, http.MethodPatch, current.etag, before.detached)
+		current, err = a.readConfig(settleCtx)
+		if err != nil || !bytes.Equal(current.body, before.detached) {
+			return "", true, nil, &OperationPhaseError{Phase: "acme_rollback", Err: errors.Join(errGatewayACME, cause, writeErr, err)}
+		}
+		cause = errors.Join(cause, writeErr)
 	}
 	_, _, writeErr := a.issuerGateway().certificateRequest(settleCtx, http.MethodPatch, current.etag, before.config.body)
 	observed, err := a.readConfig(settleCtx)

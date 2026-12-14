@@ -77,6 +77,21 @@
 
 手工绑定其他证书后，连接器停止为该域名自动切换。签发实例可能继续续期，站点管理员可单独停用原签发策略。证书版本和私钥保留在站点保护目录中，禁止删除当前入口引用的版本。
 
+### 轮换独立 TLS 入口的 ACME 账号
+
+复制当前正在供证的签发 profile，指定新版本，并设置 `rotate_from_profile` 为当前 profile 的绝对路径。两个文件都使用 `0600` 权限。保留同一站点、网关、CA、挑战方式、DNS 插件、签发套接字和存储根目录。把新 profile 加入连接器目录，完成一次新的预检与独立审批。网页会显示当前和后继账号版本，站点端核对当前 TLS 入口登记和签发策略。
+
+```json
+{
+  "version": "acme-v2",
+  "rotate_from_profile": "/etc/plumego/sites/acme-v1.json"
+}
+```
+
+连接器先在专用签发 Caddy 上解除该域名，再加载使用独立存储的后继策略。TLS 入口继续提供当前证书。后继账号签发的新证书通过站点健康和 HTTPS 验证后，入口才切换。签发或验证失败时，执行器按 Caddy 配置版本恢复前序策略。遇到并发修改则保留当前配置，并等待对账。后续定期续签由后继策略负责。站点管理员按 CA 流程处置旧账号与密钥；同一账号的密钥交接属于 CA 的独立操作。[Caddy 策略存储](https://caddyserver.com/docs/json/apps/tls/automation/policies/) · [ACME 账号密钥交接](https://datatracker.ietf.org/doc/html/rfc8555#section-7.3.5)
+
+轮换前保存签发 Caddy 的已知可用配置。若执行器进程在切换中被强制终止，在操作单核对当前活动证书。入口已使用后继证书时，先执行只读对账。入口仍使用前序证书时，由站点管理员检查配置是否有并发改动，再恢复前序签发策略并重新预检。保留入口当前引用的证书目录以及轮换涉及的两个 profile。
+
 ## 提交计划和查看证据
 
 将 profile 的绝对路径加入站点连接器的 `certificate_automation_profiles`，启用 `operation_workers` 和持久化的 `operation_journal`。应用数据库迁移 `0411_local_certificate_acme_preflights`，再升级 API、控制台、站点连接器和告警控制器。
@@ -115,6 +130,8 @@ Pebble 在另一个隔离容器中运行时，可用 `CMP_TEST_ACME_HTTP_LISTEN_
 验收 DNS-01 时，使 Pebble 和 Caddy 均可查询隔离权威 DNS 的测试区域。使用带测试 DNS 插件的 Caddy，把 `CMP_TEST_ACME_DNS_PROVIDER_CONFIG` 指向其全局 DNS 插件 JSON 文件，并将 `CMP_TEST_ACME_DNS_RESOLVER` 设为隔离解析器的 IP 和端口，可省略 `CMP_TEST_ACME_HTTP_PORT`。测试检查签发、续期、失败回退和挑战 TXT 清理。测试账号应仅能更新测试域名。
 
 独立 TLS 入口验收使用相同环境变量，将测试名换为 `TestLiveTLSIngressACMEIssuanceAndRenewal`。该用例会等待实际续期，核对新旧证书、同入口的另一个站点、流量和签发 Caddy 配置、拒绝签发后的配置回滚，以及手工绑定后的自动切换状态。
+
+账号轮换验收使用 `TestLiveTLSIngressACMEAccountRotation`，核对两份独立的 CA 注册、拒绝审批、签发中断时的配置恢复、切换期间的 HTTPS 连续性和后继策略的只读回执。此用例可使用 Pebble 的默认签发有效期。
 
 ### 续期失败和告警恢复演练
 

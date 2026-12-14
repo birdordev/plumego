@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -30,15 +31,16 @@ type caddyGatewayServer struct {
 }
 
 type gatewayACMEConfig struct {
-	body      []byte
-	etag      string
-	apps      map[string]json.RawMessage
-	tls       map[string]json.RawMessage
-	automate  map[string]json.RawMessage
-	loaders   map[string]json.RawMessage
-	policies  []json.RawMessage
-	domains   []string
-	installed bool
+	body        []byte
+	etag        string
+	apps        map[string]json.RawMessage
+	tls         map[string]json.RawMessage
+	automate    map[string]json.RawMessage
+	loaders     map[string]json.RawMessage
+	policies    []json.RawMessage
+	domains     []string
+	installed   bool
+	predecessor int
 }
 
 func (a gatewayACME) readConfig(ctx context.Context) (gatewayACMEConfig, error) {
@@ -74,11 +76,11 @@ func (a gatewayACME) readConfig(ctx context.Context) (gatewayACMEConfig, error) 
 		}
 	}
 	position := slices.Index(cfg.domains, a.site.domain)
-	foundPolicy, err := a.selectedPolicy(cfg.policies)
-	if err != nil || foundPolicy != (position >= 0) || position >= 0 && slices.Contains(cfg.domains[position+1:], a.site.domain) {
+	cfg.installed, cfg.predecessor, err = a.selectedPolicy(cfg.policies)
+	if err != nil || (cfg.installed || cfg.predecessor >= 0) != (position >= 0) ||
+		position >= 0 && slices.Contains(cfg.domains[position+1:], a.site.domain) {
 		return cfg, errGatewayACME
 	}
-	cfg.installed = foundPolicy
 	return cfg, nil
 }
 
@@ -185,15 +187,15 @@ func (a gatewayACME) unmanagedLoaders(loaders map[string]json.RawMessage) bool {
 	return true
 }
 
-func (a gatewayACME) selectedPolicy(policies []json.RawMessage) (bool, error) {
-	installed := false
+func (a gatewayACME) selectedPolicy(policies []json.RawMessage) (installed bool, predecessor int, err error) {
+	predecessor = -1
 	fallback := false
-	for _, raw := range policies {
+	for index, raw := range policies {
 		var policy struct {
 			Subjects []string `json:"subjects"`
 		}
 		if json.Unmarshal(raw, &policy) != nil {
-			return false, errGatewayACME
+			return false, -1, errGatewayACME
 		}
 		if len(policy.Subjects) == 0 {
 			fallback = true
@@ -201,26 +203,60 @@ func (a gatewayACME) selectedPolicy(policies []json.RawMessage) (bool, error) {
 		for _, subject := range policy.Subjects {
 			name, wild := strings.CutPrefix(subject, "*.")
 			if !validDomain(name) || wild && strings.HasSuffix(a.site.domain, "."+name) {
-				return false, errGatewayACME
+				return false, -1, errGatewayACME
 			}
 			if name == a.site.domain && !wild {
-				if installed || fallback || !bytes.Equal(raw, a.policy) {
-					return false, errGatewayACME
+				if installed || predecessor >= 0 || fallback {
+					return false, -1, errGatewayACME
 				}
-				installed = true
+				switch {
+				case bytes.Equal(raw, a.policy):
+					installed = true
+				case a.rotation != nil && bytes.Equal(raw, a.rotation.previousPolicy):
+					predecessor = index
+				default:
+					return false, -1, errGatewayACME
+				}
 			}
 		}
 	}
-	return installed, nil
+	return installed, predecessor, nil
 }
 
 func (a gatewayACME) install(cfg gatewayACMEConfig) ([]byte, error) {
-	if len(cfg.policies) >= 64 || len(cfg.domains) >= 64 {
+	var policies []json.RawMessage
+	domains := slices.Clone(cfg.domains)
+	if a.rotation != nil {
+		if cfg.predecessor < 0 || cfg.predecessor >= len(cfg.policies) {
+			return nil, errGatewayACME
+		}
+		policies = slices.Clone(cfg.policies)
+		policies[cfg.predecessor] = a.policy
+	} else {
+		if len(cfg.policies) >= 64 || len(cfg.domains) >= 64 {
+			return nil, errGatewayACME
+		}
+		policies = append([]json.RawMessage{a.policy}, cfg.policies...)
+		domains = append(domains, a.site.domain)
+	}
+	return cfg.withPolicies(policies, domains)
+}
+
+func (a gatewayACME) detachPreviousIssuer(cfg gatewayACMEConfig) ([]byte, error) {
+	domain := slices.Index(cfg.domains, a.site.domain)
+	if domain < 0 || cfg.predecessor < 0 || cfg.predecessor >= len(cfg.policies) {
 		return nil, errGatewayACME
 	}
+	return cfg.withPolicies(slices.Delete(slices.Clone(cfg.policies), cfg.predecessor, cfg.predecessor+1),
+		slices.Delete(slices.Clone(cfg.domains), domain, domain+1))
+}
+
+func (cfg gatewayACMEConfig) withPolicies(policies []json.RawMessage, domains []string) ([]byte, error) {
+	cfg.automate = maps.Clone(cfg.automate)
+	cfg.loaders = maps.Clone(cfg.loaders)
+	cfg.tls = maps.Clone(cfg.tls)
+	cfg.apps = maps.Clone(cfg.apps)
 	var err error
-	policies := append([]json.RawMessage{a.policy}, cfg.policies...)
-	domains := append(slices.Clone(cfg.domains), a.site.domain)
 	if cfg.automate["policies"], err = json.Marshal(policies); err != nil {
 		return nil, errGatewayACME
 	}

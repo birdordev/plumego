@@ -27,7 +27,7 @@ func siteCertificateACMEPlan(intent delivery.GatewayCertificateIntent) (Operatio
 
 func (p OperationPlan) validSiteCertificateACME() bool {
 	m, err := delivery.ParseGatewayACMEManifest(p.Manifest)
-	return err == nil && m.Domain == p.Resource &&
+	return err == nil && m.Domain == p.Resource && m.PreviousAccountVersion != p.Version &&
 		(m.CatalogGeneration == "" || acmePlanTarget(p, m).Valid()) &&
 		delivery.GatewayACMEFingerprint(p.Target, p.Version, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest) == p.SHA256
 }

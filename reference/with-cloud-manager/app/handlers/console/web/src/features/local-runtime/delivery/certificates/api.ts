@@ -18,7 +18,7 @@ const bindingTarget = target.extend({
 })
 const bindingCatalog = z.record(digest, bindingTarget)
 const acmeCatalog = z.record(digest, target.extend({ ...gatewayACMEVerification, artifact_sha256: digest }).refine(validGatewayACMEVerification))
-type CertificateCatalog = Record<string, z.infer<typeof target> & Pick<z.infer<typeof bindingTarget>, 'self_signed'>>
+type CertificateCatalog = Record<string, z.infer<typeof target> & Pick<z.infer<typeof bindingTarget>, 'self_signed'> & { previous_account_version?: string }>
 export type CertificateMode = 'bind' | 'automate'
 
 function certificateAPI(mode: CertificateMode, segment: string, targets: z.ZodType<CertificateCatalog>) {

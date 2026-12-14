@@ -31,6 +31,7 @@ type GatewayACMEProfile struct {
 	DNSProvider           string              `json:"dns_provider,omitempty"`
 	DNSResolvers          []string            `json:"dns_resolvers,omitempty"`
 	DNSPropagationSeconds int                 `json:"dns_propagation_seconds,omitempty"`
+	RotateFrom            string              `json:"rotate_from_profile,omitempty"`
 	Ingress               *GatewayACMEIngress `json:"tls_ingress,omitempty"`
 }
 
@@ -40,13 +41,14 @@ type GatewayACMEIngress struct {
 }
 
 type GatewayACMEManifest struct {
-	Domain            string `json:"domain"`
-	GatewayVersion    string `json:"gateway_version"`
-	IssuerOrigin      string `json:"issuer_origin"`
-	Challenge         string `json:"challenge"`
-	DNSProvider       string `json:"dns_provider,omitempty"`
-	CatalogGeneration string `json:"catalog_generation,omitempty"`
-	TLSIngress        bool   `json:"tls_ingress,omitempty"`
+	Domain                 string `json:"domain"`
+	GatewayVersion         string `json:"gateway_version"`
+	IssuerOrigin           string `json:"issuer_origin"`
+	Challenge              string `json:"challenge"`
+	DNSProvider            string `json:"dns_provider,omitempty"`
+	CatalogGeneration      string `json:"catalog_generation,omitempty"`
+	TLSIngress             bool   `json:"tls_ingress,omitempty"`
+	PreviousAccountVersion string `json:"previous_account_version,omitempty"`
 }
 
 type GatewayACMEEvidence struct {
@@ -66,6 +68,7 @@ type gatewayACME struct {
 	policy   []byte
 	artifact string
 	ingress  *gatewayACMEIngress
+	rotation *gatewayACMERotation
 }
 
 type gatewayACMEIssuer struct {
@@ -106,7 +109,8 @@ func ParseGatewayACMEManifest(raw string) (GatewayACMEManifest, error) {
 func (m GatewayACMEManifest) valid() bool {
 	origin, err := acmeDirectoryURL(m.IssuerOrigin)
 	return err == nil && m.IssuerOrigin == "https://"+origin.Host && validDomain(m.Domain) &&
-		versionPattern.MatchString(m.GatewayVersion) && validACMEChallenge(m.Challenge, m.DNSProvider)
+		versionPattern.MatchString(m.GatewayVersion) &&
+		(m.PreviousAccountVersion == "" || m.TLSIngress && versionPattern.MatchString(m.PreviousAccountVersion)) && validACMEChallenge(m.Challenge, m.DNSProvider)
 }
 
 func validACMEChallenge(challenge, provider string) bool {
@@ -147,6 +151,14 @@ func loadGatewayACME(path string) (gatewayACME, error) {
 }
 
 func loadGatewayACMEProfile(p GatewayACMEProfile) (gatewayACME, error) {
+	a, err := buildGatewayACMEProfile(p)
+	if err != nil || p.RotateFrom == "" {
+		return a, err
+	}
+	return a.withAccountRotation(p.RotateFrom)
+}
+
+func buildGatewayACMEProfile(p GatewayACMEProfile) (gatewayACME, error) {
 	var acme gatewayACME
 	if !safeAbsolute(p.Gateway) || !validDomain(p.Domain) ||
 		!versionPattern.MatchString(p.Version) || !p.AcceptTerms {

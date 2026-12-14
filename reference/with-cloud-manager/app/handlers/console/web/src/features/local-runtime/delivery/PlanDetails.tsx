@@ -118,6 +118,10 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('certificates.acme_authority'), <bdi>{acme.issuer_origin}</bdi>],
     [translate('certificates.acme_challenge'), acme.challenge.toUpperCase()],
   )
+  if (acme && acme.previous_account_version) fields.push(
+    [translate('certificate_rotation.previous'), <code>{acme.previous_account_version}</code>],
+    [translate('certificates.activation_label'), translate('certificate_rotation.activation')],
+  )
   if (acme && acme.dns_provider) fields.push([translate('certificates.acme_dns_provider'), <bdi>{acme.dns_provider}</bdi>])
   if (acme && acme.tls_ingress) fields.push([translate('certificates.activation_label'), translate('certificates.acme_ingress_activation')])
   if (plan.source) fields.push([translate('workspace_files.copy_source'), plan.source])

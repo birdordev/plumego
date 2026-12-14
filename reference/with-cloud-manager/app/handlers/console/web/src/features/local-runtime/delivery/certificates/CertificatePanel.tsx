@@ -20,5 +20,6 @@ export function CertificatePanel({ connector, mode, saved }: Props) {
     compare={(left, right) => left.domain.localeCompare(right.domain) || left.gateway.localeCompare(right.gateway) ||
       left.version.localeCompare(right.version)}
     option={(item) => item.self_signed ? translate('certificates.self_signed_target', item.domain, item.version, item.gateway) :
-      translate('certificates.target_option', item.domain, item.version, item.gateway)} />
+      item.previous_account_version ? translate('certificate_rotation.option', item.domain, item.previous_account_version, item.version) :
+        translate('certificates.target_option', item.domain, item.version, item.gateway)} />
 }

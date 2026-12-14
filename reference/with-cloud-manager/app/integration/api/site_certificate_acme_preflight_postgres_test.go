@@ -21,15 +21,18 @@ import (
 func TestCertificateACMEPreflightRequiresCurrentTarget(t *testing.T) {
 	for _, method := range []string{"http-01", "dns-01"} {
 		t.Run(method, func(t *testing.T) {
-			checkCertificateACMEPreflight(t, method, false)
+			checkCertificateACMEPreflight(t, method, false, "")
 		})
 		t.Run(method+"/tls-ingress", func(t *testing.T) {
-			checkCertificateACMEPreflight(t, method, true)
+			checkCertificateACMEPreflight(t, method, true, "")
+		})
+		t.Run(method+"/account-rotation", func(t *testing.T) {
+			checkCertificateACMEPreflight(t, method, true, "previous-account")
 		})
 	}
 }
 
-func checkCertificateACMEPreflight(t *testing.T, method string, ingress bool) {
+func checkCertificateACMEPreflight(t *testing.T, method string, ingress bool, previousAccount string) {
 	t.Parallel()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
@@ -68,6 +71,7 @@ func checkCertificateACMEPreflight(t *testing.T, method string, ingress bool) {
 	const operation = editConnector + "/operations/" + id
 	target := acmeWebFixtureTarget("a", method)
 	target.TLSIngress = ingress
+	target.PreviousAccountVersion = previousAccount
 	key := target.ConsoleKey()
 	targets := map[string]delivery.GatewayACMETarget{key: target}
 	input := map[string]string{"id": id, "profile": key, "generation": target.Generation}
@@ -93,19 +97,23 @@ func checkCertificateACMEPreflight(t *testing.T, method string, ingress bool) {
 	if claim.Lease == "" || claim.Work["id"] != id || claim.Work["profile"] != key || claim.Work["generation"] != target.Generation {
 		t.Fatal("site did not receive the exact ACME preflight lease")
 	}
-	planFor := func(origin string, tlsIngress bool) localruntime.OperationPlan {
+	planFor := func(origin string, tlsIngress bool, previous string) localruntime.OperationPlan {
 		manifest := workspaceJSON(t, delivery.GatewayACMEManifest{Domain: target.Domain, GatewayVersion: target.GatewayVersion,
 			IssuerOrigin: origin, Challenge: target.Challenge, DNSProvider: target.DNSProvider,
-			CatalogGeneration: target.Generation, TLSIngress: tlsIngress})
+			CatalogGeneration: target.Generation, TLSIngress: tlsIngress, PreviousAccountVersion: previous})
 		p := localruntime.OperationPlan{Kind: "site-certificate-bind", Action: "automate", Target: target.Gateway,
 			Resource: target.Domain, Version: target.Version, ArtifactSHA256: target.ArtifactSHA256, BaselineSHA256: strings.Repeat("e", 64), Manifest: manifest}
 		p.SHA256 = delivery.GatewayACMEFingerprint(p.Target, p.Version, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest)
 		return p
 	}
-	plan := planFor(target.IssuerOrigin, ingress)
+	plan := planFor(target.IssuerOrigin, ingress, previousAccount)
 	receiptURL := preflights + "/" + id + "/receipt"
-	send("PUT", receiptURL, "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": planFor("https://wrong.example.test", ingress)}, 409, nil)
-	send("PUT", receiptURL, "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": planFor(target.IssuerOrigin, !ingress)}, 409, nil)
+	send("PUT", receiptURL, "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": planFor("https://wrong.example.test", ingress, previousAccount)}, 409, nil)
+	send("PUT", receiptURL, "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": planFor(target.IssuerOrigin, !ingress, "")}, 409, nil)
+	if previousAccount != "" {
+		send("PUT", receiptURL, "agent", map[string]any{"lease": claim.Lease, "status": "ready",
+			"plan": planFor(target.IssuerOrigin, ingress, "wrong-account")}, 409, nil)
+	}
 	send("PUT", receiptURL, "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": plan}, 200, nil)
 	var state localruntime.ConnectorPreflightState
 	send("GET", preflights+"/"+id, "admin", nil, 200, &state)
@@ -121,6 +129,7 @@ func checkCertificateACMEPreflight(t *testing.T, method string, ingress bool) {
 	}
 	changed := acmeWebFixtureTarget("b", method)
 	changed.TLSIngress = ingress
+	changed.PreviousAccountVersion = previousAccount
 	publish(changed)
 	send("POST", submitURL, "admin", submit, 409, nil)
 	publish(target)

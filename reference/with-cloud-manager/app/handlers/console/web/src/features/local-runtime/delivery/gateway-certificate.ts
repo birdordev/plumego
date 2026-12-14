@@ -11,10 +11,12 @@ export const gatewayACMEVerification = {
   challenge: z.enum(['http-01', 'dns-01']),
   dns_provider: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u).optional(),
   tls_ingress: managedTLSIngress,
+  previous_account_version: gatewayVersion.optional(),
 }
 
-export function validGatewayACMEVerification({ challenge, dns_provider }: { challenge: string; dns_provider?: string }) {
-  return (challenge === 'dns-01') === Boolean(dns_provider)
+export function validGatewayACMEVerification({ challenge, dns_provider, previous_account_version, tls_ingress }:
+  { challenge: string; dns_provider?: string; previous_account_version?: string; tls_ingress?: true }) {
+  return (challenge === 'dns-01') === Boolean(dns_provider) && (!previous_account_version || tls_ingress === true)
 }
 const manifest = z.strictObject({
   expires_at: time,

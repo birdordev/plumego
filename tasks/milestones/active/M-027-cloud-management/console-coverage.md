@@ -29,7 +29,7 @@
 | P1 费用、工单和开放接口 | 已有多云账单、分摊、预算、合规、CMDB 与工单 | 核对真实账单、预算通知、跨云利用率、容量、采购优化和历史追溯。提供一致的 API、CLI 和客户接入测试 |
 | P0 应用模板和商店 | 有站点规范导出和已登记 Compose 版本的网页预检、审批、安装、启停、升级、回滚与卸载。支持 OCI 离线导入，审批后可从站点仓库拉取缺失镜像。网页可预览并审批发布标题和服务运行参数变更 | 逐模板完成现场验收 |
 | P0 站点与原生 LNMP | 有 Compose 交付、Caddy 站点接管、Compose 和原生 LNMP 的网页审批退役。原生站点支持激活、发布审批、Caddy 域名、HTTPS、证书、联合恢复点和专属目录到期回收 | 网页完成反代、PHP、静态、站点组和多版本并行。用目标机房验证到期回收和恢复 |
-| P0 证书与域名 | 有云 DNS、证书监控、PEM 导入和网页绑定审批。内网站点支持从网页预检并审批自签版本生成，回执可核对证书指纹和有效期。独立 TLS 入口支持热切换及审批后的 ACME 自动签发和续期 | 补齐 ACME 账号轮换。在实际负载均衡器上验收既有站点首次迁入 TLS 入口，并使用实际 CA 和腾讯云、阿里云、华为云 DNS 完成现场验证 |
+| P0 证书与域名 | 有云 DNS、证书监控、PEM 导入和网页绑定审批。内网站点支持从网页预检并审批自签版本生成，回执可核对证书指纹和有效期。独立 TLS 入口支持热切换、ACME 自动签发、续期和经独立审批的后继账号轮换 | 在实际负载均衡器上验收既有站点首次迁入 TLS 入口，并使用实际 CA 和腾讯云、阿里云、华为云 DNS 完成现场验证 |
 | P0 文件工作台 | 已有浏览、在线编辑、批量操作、ZIP、256 MiB 流式上传和下载。项目管理员可查看和调整共用上传配额，续传按浏览器登录会话隔离 | 补齐细粒度权限和操作级搜索。其他归档格式按能力回归 |
 | P0 本地数据库管理 | 有备份与恢复执行器及云数据库资产页面 | 按 MySQL 系、PostgreSQL、ClickHouse、Redis、Valkey、MongoDB 及需要纳管的其他引擎完成实例、用户及权限、配置与复制关系的网页操作 |
 | P0 恢复工作台 | 有站点联合恢复点、原生 LNMP 隔离恢复、MySQL/PostgreSQL 时间点恢复、ClickHouse 增量链、Keeper 元数据、Redis/Valkey AOF 和 PVC 文件级恢复。项目级台账可按连接器筛选审批进度及经校验的 RPO／RTO，并直达原操作单 | 扩大网页恢复计划覆盖范围，联动备份保留、隔离目标、逐分片或逐卷验证与读回。纳入云端恢复和现场缺档、不匹配证据 |
@@ -48,6 +48,10 @@
 现有实现入口见 [多云参考服务](../../../../reference/with-cloud-manager/README.md)、[应用交付](../../../../reference/with-cloud-manager/docs/operations/application-delivery.md)、[机房运维](../../../../reference/with-cloud-manager/docs/operations/k3s-fleet.md)、[混合环境验收](../../../../reference/with-cloud-manager/docs/acceptance/hybrid-runtime.md) 和 [站点容器监控](../../../../reference/with-cloud-manager/docs/resources/container-monitor.md)。
 
 ## 近期任务卡
+
+### 已交付 · 独立 TLS 入口的 ACME 账号轮换
+
+- 隔离 Caddy 2.11.9 和 Pebble 2.8.0 验证了 HTTP-01 首签、独立账号注册、拒绝审批、签发中断时恢复前序策略、成功切换和只读回执。持续探针覆盖目标与相邻站点。隔离 PostgreSQL 验证了两种挑战方式的审批链，篡改前序账号版本的回执被拒绝。三语资源通过前端构建与语言检查。质量检查对应第 17–25、26–31、35、45–47、49–52 项。 [账号轮换操作说明](../../../../reference/with-cloud-manager/docs/operations/site-certificate-acme.md#轮换独立-tls-入口的-acme-账号)
 
 ### 已交付 · 网页自签证书签发
 

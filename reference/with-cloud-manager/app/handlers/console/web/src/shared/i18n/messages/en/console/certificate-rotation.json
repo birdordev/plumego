@@ -1,0 +1,5 @@
+{
+  "certificate_rotation.option": "{{0}} · ACME account rotation from {{1}} to {{2}}",
+  "certificate_rotation.previous": "Previous ACME account policy",
+  "certificate_rotation.activation": "Switch the TLS entry after successor issuance"
+}

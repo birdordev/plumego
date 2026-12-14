@@ -1,0 +1,5 @@
+{
+  "certificate_rotation.option": "{{0}} · ACME 账号从 {{1}} 轮换到 {{2}}",
+  "certificate_rotation.previous": "旧 ACME 账号策略",
+  "certificate_rotation.activation": "后继账号签发成功后切换 TLS 入口"
+}

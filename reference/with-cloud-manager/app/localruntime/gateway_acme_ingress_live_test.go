@@ -20,6 +20,15 @@ import (
 )
 
 func TestLiveTLSIngressACMEIssuanceAndRenewal(t *testing.T) {
+	testLiveTLSIngressACME(t, false)
+}
+
+func TestLiveTLSIngressACMEAccountRotation(t *testing.T) {
+	testLiveTLSIngressACME(t, true)
+}
+
+func testLiveTLSIngressACME(t *testing.T, rotateAccount bool) {
+	t.Helper()
 	caddy, directory := os.Getenv("CMP_TEST_DELIVERY_CADDY"), os.Getenv("CMP_TEST_ACME_DIRECTORY")
 	if caddy == "" || directory == "" {
 		t.Skip("isolated Caddy and ACME directory are required")
@@ -151,6 +160,18 @@ func TestLiveTLSIngressACMEIssuanceAndRenewal(t *testing.T) {
 		t.Fatalf("initial ACME issuance returned (%s, %t, %+v, %v)", status, wrote, issued, err)
 	}
 	issuerActive := ingressFixtureCaddyRevision(t, issuer.Ingress.IssuerSocket)
+	if rotateAccount {
+		rotated := rotateLiveIngressACMEAccount(t, root, acmePath, issuer, issued, issuerActive)
+		leaves, probeErr := finish()
+		if probeErr != nil || len(leaves) != 3 || leaves[old.LeafSHA] == 0 ||
+			leaves[issued.LeafSHA] == 0 || leaves[rotated.LeafSHA] == 0 {
+			t.Fatalf("unexpected leaves or unavailable sites during account rotation: %v %v", leaves, probeErr)
+		}
+		if ingressFixtureCaddyRevision(t, profile.AdminSocket) != routes {
+			t.Fatal("account rotation changed the traffic Caddy configuration")
+		}
+		return
+	}
 	renewed := waitLiveIngressACMERenewal(t, cfg, op, acmePath, issued)
 	leaves, probeErr := finish()
 	if probeErr != nil || len(leaves) != 3 || leaves[old.LeafSHA] == 0 ||
