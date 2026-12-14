@@ -6,6 +6,7 @@ import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import { listWorkspacePage, readWorkspaceText, workspaceStreamDownloadLimit, workspaceBufferedDownloadLimit, type WorkspaceListing, type WorkspaceSource } from './api'
 import { WorkspaceBreadcrumbs, WorkspaceListingControls } from './WorkspaceDirectoryControls'
 import { WorkspaceTextEditor } from './WorkspaceTextEditor'
+import { WorkspaceDownloadQueue } from './WorkspaceDownloadQueue'
 import { WorkspaceDownload } from './WorkspaceDownload'
 import { WorkspaceStreamDownload } from './WorkspaceStreamDownload'
 import { WorkspaceFileBatch, workspaceFileBatchLimit, type WorkspaceFileBatchAction } from './WorkspaceFileBatch'
@@ -25,6 +26,7 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
   const [cursors, page] = useState([''])
   const [file, setFile] = useState('')
   const [download, setDownload] = useState<DownloadTarget>()
+  const [showDownloads, setShowDownloads] = useState(false)
   const [uploadPath, setUploadPath] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [listing, setListing] = useState<WorkspaceListing>({ filter: '', descending: false })
@@ -46,9 +48,13 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
       <WorkspaceListingControls key={'listing:' + path} value={listing} apply={apply} />
     </> : <p role="status">{translate('workspace_files.read_disabled')}</p>}
     <div className="row-actions">
+      {canBrowse ? <button type="button" aria-expanded={showDownloads} onClick={() => setShowDownloads((open) => !open)}>
+        {translate('workspace_files.download_queue')}
+      </button> : null}
       {canBrowse ? <button type="button" onClick={() => setRefresh((value) => value + 1)}>{translate('workspace_files.reload')}</button> : null}
       {allowsWorkspaceWrite(site, 'upload') && !uploadPath ? <button type="button" onClick={() => setUploadPath(path)}>{translate('workspace_files.upload_title')}</button> : null}
     </div>
+    {canBrowse && showDownloads ? <WorkspaceDownloadQueue target={target} site={site} activePath={download?.path} resume={setDownload} /> : null}
     {canBrowse ? <DirectoryPage key={JSON.stringify([path, after, refresh, listing, site.write_actions, site.write_paths])}
       target={target} site={site} path={path} after={after} listing={listing}
       open={open} preview={setFile} download={download ? undefined : setDownload} next={(cursor) => page([...cursors, cursor])}

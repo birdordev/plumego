@@ -15,6 +15,7 @@ export function WorkspaceDownload({ target, site, path, close }: {
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState({ offset: 0, size: 0 })
   const [error, setError] = useState('')
+  const [cacheWarning, setCacheWarning] = useState(false)
   const [blob, setBlob] = useState<Blob>()
   const [url, setURL] = useState('')
   const { name, generation } = site
@@ -26,7 +27,10 @@ export function WorkspaceDownload({ target, site, path, close }: {
         store?.close()
         return
       }
-      if (!store) return
+      if (!store) {
+        setCacheWarning(true)
+        return
+      }
       cache.current = store
       const state = await store.load()
       if (job.signal.aborted) return
@@ -34,7 +38,7 @@ export function WorkspaceDownload({ target, site, path, close }: {
       setProgress({ offset: state.offset, size: state.size ?? 0 })
     }
     void restore().catch(() => {
-      if (!job.signal.aborted) stopCaching()
+      if (!job.signal.aborted) disableCaching()
     }).finally(() => {
       if (!job.signal.aborted) setRestoring(false)
     })
@@ -68,10 +72,10 @@ export function WorkspaceDownload({ target, site, path, close }: {
 
   async function receive(signal: AbortSignal, restart: boolean) {
     if (restart) {
-      await cache.current?.clear().catch(stopCaching)
+      await cache.current?.clear().catch(disableCaching)
       checkpoint.current = emptyDownloadCheckpoint()
     } else if (cache.current) {
-      const latest = await cache.current.load(true).catch(() => { stopCaching(); return undefined })
+      const latest = await cache.current.load(true).catch(() => { disableCaching(); return undefined })
       if (latest) checkpoint.current = latest
     }
     signal.throwIfAborted()
@@ -81,7 +85,7 @@ export function WorkspaceDownload({ target, site, path, close }: {
       (offset, revision, signal) => readWorkspaceRange(target, site, path, offset, revision, signal), async (part) => {
         if (cache.current) {
           const saved = await cache.current.append(part, part.body, state.expiresAt).catch(() => false)
-          if (!saved) stopCaching()
+          if (!saved) disableCaching()
         }
         state.parts.push(part.body)
         setProgress({ offset: part.offset + part.body.byteLength, size: part.size })
@@ -95,12 +99,18 @@ export function WorkspaceDownload({ target, site, path, close }: {
     cache.current = undefined
   }
 
+  function disableCaching() {
+    stopCaching()
+    setCacheWarning(true)
+  }
+
   return <section>
     <h4>{translate('workspace_files.path', '/' + path)}</h4>
     <p>{translate('workspace_files.download_note')}</p>
     {restoring ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
     {progress.size > 0 ? <progress max={progress.size} value={progress.offset}
       aria-label={translate('workspace_files.download_progress')} /> : null}
+    {cacheWarning ? <p role="status">{translate('workspace_files.download_checkpoint_warning')}</p> : null}
     {error ? <p role="alert">{error}</p> : null}
     <div className="row-actions">
       {busy ? <button type="button" onClick={() => active.current?.abort()}>{translate('workspace_files.download_pause')}</button> : null}

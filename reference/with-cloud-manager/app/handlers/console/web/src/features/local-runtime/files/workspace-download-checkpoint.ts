@@ -1,5 +1,6 @@
 import { sessionSnapshot } from '@/features/session/store'
 import { workspaceBufferedDownloadLimit, workspaceStreamDownloadLimit, workspaceRangeSize, type WorkspaceSource } from './api'
+import { decodeDownloadIndex, downloadIndexScope, downloadIndexStore, sealDownloadIndex } from './workspace-download-index'
 import { decodeBase64, workspaceSHA256 } from './workspace-crypto'
 import { encodeTransfer as encode, pruneTransferStorage, storageDone, storageResult, transferIdentity } from './workspace-transfer-storage'
 
@@ -20,9 +21,15 @@ export const emptyDownloadCursor = (): DownloadCursor => ({ offset: 0, expiresAt
 export const emptyDownloadCheckpoint = (): DownloadCheckpoint => ({ ...emptyDownloadCursor(), parts: [] })
 
 async function openDatabase() {
-  const request = indexedDB.open(databaseName, 1)
-  request.onupgradeneeded = () => {
-    request.result.createObjectStore(storeName, { keyPath: ['id', 'offset'] }).createIndex('expires', 'expiresAt')
+  const request = indexedDB.open(databaseName, 2)
+  request.onupgradeneeded = (event) => {
+    const db = request.result
+    if (event.oldVersion === 0) {
+      db.createObjectStore(storeName, { keyPath: ['id', 'offset'] }).createIndex('expires', 'expiresAt')
+    }
+    const index = db.createObjectStore(downloadIndexStore, { keyPath: 'id' })
+    index.createIndex(downloadIndexScope, 'scope')
+    index.createIndex('expires', 'expiresAt')
   }
   const db = await storageResult(request)
   db.onversionchange = () => db.close()
@@ -72,9 +79,12 @@ async function readParts(db: IDBDatabase, identity: Identity, limit: number,
   const state = emptyDownloadCursor()
   for (let lower = 0;;) {
     signal?.throwIfAborted()
-    const transaction = db.transaction(storeName, lower === 0 ? 'readwrite' : 'readonly')
+    const transaction = lower === 0 ? db.transaction([storeName, downloadIndexStore], 'readwrite') : db.transaction(storeName)
     const store = transaction.objectStore(storeName)
-    if (lower === 0) pruneTransferStorage(store)
+    if (lower === 0) {
+      pruneTransferStorage(store)
+      pruneTransferStorage(transaction.objectStore(downloadIndexStore))
+    }
     const range = IDBKeyRange.bound([identity.id, lower], [identity.id, workspaceStreamDownloadLimit])
     const [rows] = await Promise.all([
       storageResult(store.getAll(range, checkpointReadBatch)) as Promise<SealedPart[]>,
@@ -103,7 +113,7 @@ async function sealPart({ id, key }: Identity, part: PartInfo, bytes: Uint8Array
   return { ...meta, ciphertext } satisfies SealedPart
 }
 
-async function migrateLegacy(db: IDBDatabase, identity: Identity, legacy: Identity, signal: AbortSignal) {
+async function migrateLegacy(db: IDBDatabase, identity: Identity, indexIdentity: Identity, legacy: Identity, path: string, signal: AbortSignal) {
   const existing = await storageResult(db.transaction(storeName).objectStore(storeName).getKey(partsRange(identity.id)))
   if (existing) return
   const parts: Uint8Array<ArrayBuffer>[] = []
@@ -112,36 +122,72 @@ async function migrateLegacy(db: IDBDatabase, identity: Identity, legacy: Identi
   const { size, revision, expiresAt } = state
   const rows = await Promise.all(parts.map((bytes, index) =>
     sealPart(identity, { offset: index * workspaceRangeSize, size, revision }, bytes, expiresAt)))
-  const transaction = db.transaction(storeName, 'readwrite')
+  const index = await sealDownloadIndex(indexIdentity, identity.id, { path, size, expiresAt, offset: state.offset })
+  signal.throwIfAborted()
+  const transaction = db.transaction([storeName, downloadIndexStore], 'readwrite')
   const done = storageDone(transaction)
   const store = transaction.objectStore(storeName)
+  transaction.objectStore(downloadIndexStore).put(index)
   store.delete(partsRange(legacy.id))
   store.delete(partsRange(identity.id))
   rows.forEach((row) => store.put(row))
   await done
 }
 
-export async function openDownloadCheckpoint(target: string, site: Pick<WorkspaceSource, 'name' | 'generation'>,
+type WorkspaceDownloadScope = Pick<WorkspaceSource, 'name' | 'generation'>
+
+function downloadIndexIdentity(target: string, site: WorkspaceDownloadScope) {
+  return transferIdentity('download', [target, site.name, site.generation])
+}
+
+export async function listDownloadCheckpoints(target: string, site: WorkspaceDownloadScope, signal: AbortSignal) {
+  const identity = await downloadIndexIdentity(target, site)
+  signal.throwIfAborted()
+  if (!identity) return []
+  const db = await openDatabase()
+  try {
+    const transaction = db.transaction([storeName, downloadIndexStore], 'readwrite')
+    const store = transaction.objectStore(downloadIndexStore)
+    pruneTransferStorage(store)
+    pruneTransferStorage(transaction.objectStore(storeName))
+    const [rows] = await Promise.all([
+      storageResult(store.index(downloadIndexScope).getAll(identity.id, maxParts)),
+      storageDone(transaction),
+    ])
+    const entries = await Promise.all(rows.map((row: unknown) => decodeDownloadIndex(identity, row)))
+    signal.throwIfAborted()
+    return entries.flatMap((entry) => entry ? [entry] : []).sort((a, b) => b.expiresAt - a.expiresAt)
+  } finally {
+    db.close()
+  }
+}
+
+export async function openDownloadCheckpoint(target: string, site: WorkspaceDownloadScope,
   path: string, signal: AbortSignal,
 ) {
   const scope = [target, site.name, site.generation, path]
-  const transfer = await transferIdentity('download', scope)
-  if (!transfer) return
+  const [transfer, index] = await Promise.all([
+    transferIdentity('download', scope), downloadIndexIdentity(target, site),
+  ])
+  signal.throwIfAborted()
+  if (!transfer || !index) return
   const identity = transfer
+  const indexIdentity = index
   const db = await openDatabase()
   const range = partsRange(identity.id)
   try {
     const legacy = await legacyIdentity(JSON.stringify(scope))
-    if (legacy) await identity.exclusive(signal, () => migrateLegacy(db, identity, legacy, signal))
+    if (legacy) await identity.exclusive(signal, () => migrateLegacy(db, identity, indexIdentity, legacy, path, signal))
   } catch (error) {
     db.close()
     throw error
   }
 
   async function clear() {
-    const transaction = db.transaction(storeName, 'readwrite')
+    const transaction = db.transaction([storeName, downloadIndexStore], 'readwrite')
     const done = storageDone(transaction)
     transaction.objectStore(storeName).delete(range)
+    transaction.objectStore(downloadIndexStore).delete(identity.id)
     await done
   }
 
@@ -160,7 +206,10 @@ export async function openDownloadCheckpoint(target: string, site: Pick<Workspac
   async function append(part: PartInfo, bytes: Uint8Array<ArrayBuffer>, expiresAt: number) {
     if (expiresAt <= Date.now()) return false
     const row = await sealPart(identity, { offset: part.offset, size: part.size, revision: part.revision }, bytes, expiresAt)
-    const transaction = db.transaction(storeName, 'readwrite')
+    const index = await sealDownloadIndex(indexIdentity, identity.id, {
+      path, size: part.size, offset: part.offset + bytes.byteLength, expiresAt,
+    })
+    const transaction = db.transaction([storeName, downloadIndexStore], 'readwrite')
     const done = storageDone(transaction)
     const store = transaction.objectStore(storeName)
     const count = store.count()
@@ -168,6 +217,7 @@ export async function openDownloadCheckpoint(target: string, site: Pick<Workspac
     count.onsuccess = () => {
       if (count.result >= maxParts) return
       store.put(row)
+      transaction.objectStore(downloadIndexStore).put(index)
       written = true
     }
     await done

@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'window', { value: { location }, configurable:
 after(() => { delete globalThis.location; delete globalThis.window })
 
 const cache = await mkdtemp(join(tmpdir(), 'plumego-workspace-stream-test.'))
-let transferWorkspaceDownload, writeWorkspaceDownload, rangeSize
+let transferWorkspaceDownload, writeWorkspaceDownload, sealDownloadIndex, decodeDownloadIndex, rangeSize
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, ws: false, watch: null } })
@@ -19,6 +19,7 @@ try {
     const folder = '/src/features/local-runtime/files/'
     ;({ transferWorkspaceDownload, writeWorkspaceDownload } = await server.ssrLoadModule(folder + 'workspace-download-transfer.ts'))
     ;({ workspaceRangeSize: rangeSize } = await server.ssrLoadModule(folder + 'api.ts'))
+    ;({ sealDownloadIndex, decodeDownloadIndex } = await server.ssrLoadModule(folder + 'workspace-download-index.ts'))
   } finally {
     await server.close()
   }
@@ -96,4 +97,15 @@ test('the buffered download rejects a file that grew beyond its limit before ret
   const signal = new AbortController().signal
   await assert.rejects(transferWorkspaceDownload({ offset: 0 }, rangeSize, async (offset) => part(offset),
     async () => assert.fail('oversized data reached the buffered sink'), signal))
+})
+
+test('encrypts checkpoint paths and rejects expired or mismatched workspace entries', async () => {
+  const identity = { id: 'workspace:a', key: await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']) }
+  const entry = { path: 'private/report.csv', size: rangeSize * 2, offset: rangeSize, expiresAt: Date.now() + 60_000 }
+  const row = await sealDownloadIndex(identity, 'transfer', entry)
+  assert.equal('path' in row, false)
+  assert.deepEqual(await decodeDownloadIndex(identity, row), entry)
+  assert.equal(await decodeDownloadIndex({ ...identity, id: 'workspace:b' }, row), undefined)
+  assert.equal(await decodeDownloadIndex(identity, { ...row, expiresAt: Date.now() - 1 }), undefined)
+  await assert.rejects(crypto.subtle.decrypt({ name: 'AES-GCM', iv: row.iv }, identity.key, row.ciphertext))
 })
