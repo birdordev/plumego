@@ -46,6 +46,7 @@ func TestGatewayRetirementAcceptsOnlyOriginFreeAccessGuard(t *testing.T) {
 	gateway := Gateway{profile: GatewayProfile{Name: "sites"}, retiring: site.bundle}
 	handlers, err := gatewaySiteHandlers(site, nil, &GatewayAccessPolicy{
 		DenyPathPrefixes: []string{"/admin"}, AllowCIDRs: []string{"127.0.0.1/32"}, LogBlocks: true,
+		DenyRequests: []GatewayRequestRule{{ID: "forms", PathPrefix: "/forms", Methods: []string{"POST"}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -82,9 +83,12 @@ func assertLiveGatewayAccessPolicy(t *testing.T, ctx context.Context, original *
 	sibling.Domain = "sibling.example.com"
 	profile.Sites = append(profile.Sites, sibling)
 	profile.Version = "access-v2"
-	profile.AccessPolicy = &GatewayAccessPolicy{DenyPathPrefixes: []string{"/maintenance"}}
+	profile.AccessPolicy = &GatewayAccessPolicy{DenyPathPrefixes: []string{"/maintenance"}, LogBlocks: true,
+		DenyRequests: []GatewayRequestRule{{ID: "disable-method", PathPrefix: "/legacy", Methods: []string{"DELETE"}}}}
 	profile.Sites[0].AccessPolicy = &GatewayAccessPolicy{AllowCIDRs: []string{"127.0.0.1/32"},
-		DenyPathPrefixes: []string{"/private"}, LogBlocks: true}
+		DenyPathPrefixes: []string{"/private"}, LogBlocks: true,
+		DenyRequests: []GatewayRequestRule{{ID: "close-preview", PathPrefix: "/forms", Methods: []string{"POST"},
+			Headers: map[string]string{"x-release-mode": "preview"}, Query: map[string]string{"channel": "beta"}}}}
 
 	apply := func(p GatewayProfile) {
 		t.Helper()
@@ -102,7 +106,7 @@ func assertLiveGatewayAccessPolicy(t *testing.T, ctx context.Context, original *
 			t.Fatalf("guarded gateway did not complete: %v %v %v", ready, written, err)
 		}
 	}
-	status := func(host, peer, path string, want int) {
+	requestStatus := func(host, peer, method, path, mode string, want int) {
 		t.Helper()
 		port := strconv.Itoa(profile.TLSPort)
 		transport := &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{
@@ -110,11 +114,14 @@ func assertLiveGatewayAccessPolicy(t *testing.T, ctx context.Context, original *
 		}, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(peer, port))
 		}}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+":"+port+path, nil)
+		req, err := http.NewRequestWithContext(ctx, method, "https://"+host+":"+port+path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		req.Header.Set("X-Forwarded-For", "127.0.0.1")
+		if mode != "" {
+			req.Header.Set("X-Release-Mode", mode)
+		}
 		res, err := (&http.Client{Transport: transport, Timeout: 4 * time.Second}).Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -126,11 +133,22 @@ func assertLiveGatewayAccessPolicy(t *testing.T, ctx context.Context, original *
 			t.Fatalf("%s%s on %s: got %d, want %d", host, path, peer, res.StatusCode, want)
 		}
 	}
+	status := func(host, peer, path string, want int) {
+		t.Helper()
+		requestStatus(host, peer, http.MethodGet, path, "", want)
+	}
 	apply(profile)
 	status(domain, "127.0.0.1", "/private", 403)
 	status(domain, "127.0.0.1", "/private/report", 403)
 	status(domain, "127.0.0.1", "/private-other", 204)
 	status(domain, "127.0.0.1", "/origin-denied", 403)
+	requestStatus(domain, "127.0.0.1", http.MethodPost, "/forms/submit?channel=stable&channel=beta", "preview", 403)
+	requestStatus(domain, "127.0.0.1", http.MethodGet, "/forms/submit?channel=beta", "preview", 204)
+	requestStatus(domain, "127.0.0.1", http.MethodPost, "/forms/submit?channel=beta", "released", 204)
+	requestStatus(domain, "127.0.0.1", http.MethodPost, "/forms/submit?channel=stable", "preview", 204)
+	requestStatus(domain, "127.0.0.1", http.MethodPost, "/forms-other?channel=beta", "preview", 204)
+	requestStatus(sibling.Domain, "127.0.0.1", http.MethodPost, "/forms/submit?channel=beta", "preview", 204)
+	requestStatus(sibling.Domain, "127.0.0.1", http.MethodDelete, "/legacy", "", 403)
 	assertCaddyBlockedLog(t, ctx, logFile)
 	status(sibling.Domain, "127.0.0.1", "/private", 204)
 	status(domain, "127.0.0.1", "/maintenance", 403)
@@ -146,6 +164,7 @@ func assertLiveGatewayAccessPolicy(t *testing.T, ctx context.Context, original *
 	status(sibling.Domain, "::1", "/public", 204)
 	apply(originalProfile)
 	status(domain, "127.0.0.1", "/private", 204)
+	requestStatus(domain, "127.0.0.1", http.MethodPost, "/forms/submit?channel=beta", "preview", 204)
 	status(domain, "::1", "/public", 204)
 }
 
@@ -156,11 +175,12 @@ func assertCaddyBlockedLog(t *testing.T, ctx context.Context, file string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var marked, origin bool
+		var marked, origin, namedSite, namedGateway bool
 		for _, line := range strings.Split(string(data), "\n") {
 			var record struct {
 				Status  int    `json:"status"`
 				Marker  string `json:"plumego_access_decision"`
+				Rule    string `json:"plumego_access_rule"`
 				Request struct {
 					URI string `json:"uri"`
 				} `json:"request"`
@@ -172,18 +192,22 @@ func assertCaddyBlockedLog(t *testing.T, ctx context.Context, file string) {
 			case "/private":
 				marked = record.Marker == GatewayBlockLogValue
 			case "/origin-denied":
-				if record.Marker != "" {
+				if record.Marker != "" || record.Rule != "" {
 					t.Fatal("origin 403 was attributed to the gateway policy")
 				}
 				origin = true
+			case "/forms/submit?channel=stable&channel=beta":
+				namedSite = record.Marker == GatewayBlockLogValue && record.Rule == "site/close-preview"
+			case "/legacy":
+				namedGateway = record.Marker == GatewayBlockLogValue && record.Rule == "gateway/disable-method"
 			}
 		}
-		if marked && origin {
+		if marked && origin && namedSite && namedGateway {
 			return
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatalf("incomplete Caddy evidence: marked=%t origin=%t", marked, origin)
+			t.Fatalf("incomplete Caddy evidence: marked=%t origin=%t site=%t gateway=%t", marked, origin, namedSite, namedGateway)
 		case <-time.After(20 * time.Millisecond):
 		}
 	}

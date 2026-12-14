@@ -11,10 +11,11 @@ import (
 )
 
 type GatewayAccessPolicy struct {
-	AllowCIDRs       []string `json:"allow_cidrs,omitempty"`
-	DenyCIDRs        []string `json:"deny_cidrs,omitempty"`
-	DenyPathPrefixes []string `json:"deny_path_prefixes,omitempty"`
-	LogBlocks        bool     `json:"log_blocks,omitempty"`
+	AllowCIDRs       []string             `json:"allow_cidrs,omitempty"`
+	DenyCIDRs        []string             `json:"deny_cidrs,omitempty"`
+	DenyPathPrefixes []string             `json:"deny_path_prefixes,omitempty"`
+	DenyRequests     []GatewayRequestRule `json:"deny_requests,omitempty"`
+	LogBlocks        bool                 `json:"log_blocks,omitempty"`
 }
 
 var gatewayPolicyPath = regexp.MustCompile(`^(/[a-zA-Z0-9_.~-]+)+$`)
@@ -37,16 +38,11 @@ func (p *GatewayAccessPolicy) validate(tlsIngress bool) error {
 		}
 	}
 	for _, path := range p.DenyPathPrefixes {
-		if len(path) > 128 || !gatewayPolicyPath.MatchString(path) {
+		if !validGatewayPolicyPath(path) {
 			return errGatewayAccess
 		}
-		for _, part := range strings.Split(path, "/") {
-			if part == "." || part == ".." {
-				return errGatewayAccess
-			}
-		}
 	}
-	return nil
+	return validateGatewayRequestRules(p.DenyRequests)
 }
 
 func gatewayProxyHandler(port int) map[string]any {
@@ -55,14 +51,18 @@ func gatewayProxyHandler(port int) map[string]any {
 
 func gatewaySiteHandlers(site gatewaySite, global, local *GatewayAccessPolicy) ([]map[string]any, error) {
 	var rules []map[string]any
-	for _, policy := range []*GatewayAccessPolicy{global, local} {
+	for _, scope := range []struct {
+		name   string
+		policy *GatewayAccessPolicy
+	}{{"gateway", global}, {"site", local}} {
+		policy := scope.policy
 		if policy == nil {
 			continue
 		}
 		if !policy.permitsHealthProbe(site.healthPath()) {
 			return nil, errors.New("gateway access policy blocks the site health probe")
 		}
-		rules = append(rules, policy.blockRoutes()...)
+		rules = append(rules, policy.blockRoutes(scope.name)...)
 	}
 	handlers := make([]map[string]any, 0, 2)
 	if len(rules) != 0 {
@@ -83,18 +83,19 @@ func (p GatewayAccessPolicy) permitsHealthProbe(path string) bool {
 		return false
 	}
 	path = strings.ToLower(path)
-	return !slices.ContainsFunc(p.DenyPathPrefixes, func(prefix string) bool {
-		prefix = strings.ToLower(prefix)
-		return path == prefix || strings.HasPrefix(path, prefix+"/")
-	})
+	return !slices.ContainsFunc(p.DenyPathPrefixes, func(prefix string) bool { return gatewayPathContains(prefix, path) }) &&
+		!slices.ContainsFunc(p.DenyRequests, func(rule GatewayRequestRule) bool {
+			return gatewayPathContains(rule.PathPrefix, path) && (len(rule.Methods) == 0 || slices.Contains(rule.Methods, "GET"))
+		})
 }
 
 const GatewayBlockLogField = "plumego_access_decision"
 const GatewayBlockLogValue = "blocked"
 
+const gatewayBlockLogHandler = `{"early":true,"handler":"log_append","key":"` + GatewayBlockLogField + `","value":"` + GatewayBlockLogValue + `"}`
+const gatewayBlockedHandler = `{"handler":"static_response","status_code":"403"}`
 const gatewayBlockedResponse = `[{"handler":"static_response","status_code":"403"}]`
-const gatewayLoggedBlockedResponse = `[{"early":true,"handler":"log_append","key":"` + GatewayBlockLogField +
-	`","value":"` + GatewayBlockLogValue + `"},{"handler":"static_response","status_code":"403"}]`
+const gatewayLoggedBlockedResponse = `[` + gatewayBlockLogHandler + `,` + gatewayBlockedHandler + `]`
 
 func (p GatewayAccessPolicy) blockRoute(match map[string]any) map[string]any {
 	body := gatewayBlockedResponse
@@ -104,7 +105,7 @@ func (p GatewayAccessPolicy) blockRoute(match map[string]any) map[string]any {
 	return map[string]any{"match": []map[string]any{match}, "handle": json.RawMessage(body)}
 }
 
-func (p GatewayAccessPolicy) blockRoutes() []map[string]any {
+func (p GatewayAccessPolicy) blockRoutes(scope string) []map[string]any {
 	var routes []map[string]any
 	ipMatch := func(ranges []string) map[string]any {
 		ranges = slices.Clone(ranges)
@@ -126,6 +127,9 @@ func (p GatewayAccessPolicy) blockRoutes() []map[string]any {
 	if len(p.AllowCIDRs) != 0 {
 		routes = append(routes, p.blockRoute(map[string]any{"not": []map[string]any{ipMatch(p.AllowCIDRs)}}))
 	}
+	for _, rule := range p.DenyRequests {
+		routes = append(routes, rule.blockRoute(scope, p.LogBlocks))
+	}
 	return routes
 }
 
@@ -141,16 +145,25 @@ func gatewayGuardHasNoOrigin(handle map[string]any) bool {
 		Match  []map[string]json.RawMessage `json:"match"`
 		Handle json.RawMessage              `json:"handle"`
 	}
-	if decodeSiteJSON(raw, &routes) != nil || len(routes) == 0 || len(routes) > 6 {
+	if decodeSiteJSON(raw, &routes) != nil || len(routes) == 0 || len(routes) > 2*(3+maxGatewayRequestRules) {
 		return false
 	}
 	for _, route := range routes {
-		if len(route.Match) != 1 || len(route.Match[0]) != 1 ||
-			(string(route.Handle) != gatewayBlockedResponse && string(route.Handle) != gatewayLoggedBlockedResponse) {
+		if len(route.Match) != 1 || !gatewayGuardRespondsOnly(route.Handle) {
 			return false
 		}
 		match := route.Match[0]
-		if match["remote_ip"] == nil && match["path"] == nil && match["not"] == nil {
+		if match["path"] != nil {
+			delete(match, "path")
+			delete(match, "method")
+			delete(match, "header")
+			delete(match, "query")
+			if len(match) == 0 {
+				continue
+			}
+			return false
+		}
+		if len(match) != 1 || (match["remote_ip"] == nil && match["not"] == nil) {
 			return false
 		}
 	}

@@ -17,6 +17,29 @@
 
 三个列表各最多 16 项。命中的拒绝规则会在转发到源站之前返回 `403`。
 
+## 命名请求规则
+
+在任一层的 `access_policy` 中可增加 `deny_requests`。以下示例只拦截 `/forms` 及子路径下同时符合指定方法、请求头和查询参数的请求。
+
+```json
+{
+  "log_blocks": true,
+  "deny_requests": [
+    {
+      "id": "close-preview",
+      "path_prefix": "/forms",
+      "methods": ["POST"],
+      "headers": {"X-Release-Mode": "preview"},
+      "query": {"channel": "beta"}
+    }
+  ]
+}
+```
+
+每层最多 8 条规则，标识须在该层唯一。路径范围必填。配置的请求维度必须同时匹配，方法列表中任一方法命中即可。查询参数和请求头按 Caddy 的值匹配语义处理。采用精确值，拒绝通配符、占位符及常见凭据字段。会覆盖 GET 健康探针的规则在加载时被拒绝。 [Caddy 请求匹配](https://caddyserver.com/docs/caddyfile/matchers)
+
+网关层先于站点层。在同一层，原有网段和路径规则先执行，再按配置顺序运行命名规则。首条拒绝规则负责返回响应。启用日志时，命名规则还会将 `gateway/<id>` 或 `site/<id>` 写入 `plumego_access_rule` 字段。新增字段仅记录规则标识，匹配的参数和请求头值不会复制到这个字段。站点流量工作台当前仍按路由统计拦截总量。请求体规则和控制台规则编辑仍待接入。
+
 启用、修改和解除策略均提交新网关版本，用 `site-delivery gateway-plan` 生成审批请求。连接器核对候选规则生成的路由摘要以及当前网关版本，写入后读回并验证 HTTPS 健康。回退时用上一版本的完整站点配置生成基于当前网关状态的新计划，再走正常审批。已有站点退役流程可识别平台生成的规则，同时核对批准的源站。 [网关审批与退役](application-delivery.md)
 
 ## 拦截统计
