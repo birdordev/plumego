@@ -97,40 +97,48 @@ func composeSpec(app Application, target ComposeTarget) ([]byte, error) {
 }
 
 func PrepareCompose(app Application, target ComposeTarget, root string) (ComposeBundle, error) {
-	var bundle ComposeBundle
-	if err := app.Validate(); err != nil {
-		return bundle, err
-	}
-	if err := target.Validate(); err != nil {
-		return bundle, err
-	}
-	if err := privateDirectory(root); err != nil {
-		return bundle, err
-	}
-	slug := app.Name + "--" + app.Version
-	dir := filepath.Join(root, slug)
-	compose, err := composeSpec(app, target)
+	bundle, files, err := prepareComposeBundle(app, target, root)
 	if err != nil {
-		return bundle, err
+		return ComposeBundle{}, err
 	}
-	bundle = ComposeBundle{Application: app, Target: target, Profile: filepath.Join(dir, "profile.json"), SHA256: sum(compose)}
-	profile, err := composeProfile(app, target, dir)
-	if err != nil {
-		return bundle, err
-	}
-
-	meta, err := json.Marshal(bundle)
-	if err != nil {
-		return bundle, err
-	}
-	files := map[string][]byte{"profile.json": profile, "compose.json": compose, "empty.env": {}, "bundle.json": meta}
-	if err := publishBundle(root, dir, files); err != nil {
+	if err := publishBundle(root, filepath.Dir(bundle.Profile), files); err != nil {
 		return ComposeBundle{}, err
 	}
 	return bundle, nil
 }
 
-func publishBundle(root, path string, files map[string][]byte) error {
+func prepareComposeBundle(app Application, target ComposeTarget, root string) (ComposeBundle, map[string][]byte, error) {
+	var bundle ComposeBundle
+	if err := app.Validate(); err != nil {
+		return bundle, nil, err
+	}
+	if err := target.Validate(); err != nil {
+		return bundle, nil, err
+	}
+	if err := privateDirectory(root); err != nil {
+		return bundle, nil, err
+	}
+	slug := app.Name + "--" + app.Version
+	dir := filepath.Join(root, slug)
+	compose, err := composeSpec(app, target)
+	if err != nil {
+		return bundle, nil, err
+	}
+	bundle = ComposeBundle{Application: app, Target: target, Profile: filepath.Join(dir, "profile.json"), SHA256: sum(compose)}
+	profile, err := composeProfile(app, target, dir)
+	if err != nil {
+		return bundle, nil, err
+	}
+
+	meta, err := json.Marshal(bundle)
+	if err != nil {
+		return bundle, nil, err
+	}
+	files := map[string][]byte{"profile.json": profile, "compose.json": compose, "empty.env": {}, "bundle.json": meta}
+	return bundle, files, nil
+}
+
+func publishBundle(root, path string, files map[string][]byte) (retErr error) {
 	if _, err := os.Lstat(path); err == nil {
 		return compareBundle(path, files)
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -140,7 +148,7 @@ func publishBundle(root, path string, files map[string][]byte) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
 	for name, data := range files {
 		if err := writeBundleFile(filepath.Join(stage, name), data); err != nil {
 			return err
@@ -157,7 +165,7 @@ func publishBundle(root, path string, files map[string][]byte) error {
 		}
 		return err
 	}
-	defer func() { _ = os.Remove(lock) }()
+	defer func() { retErr = errors.Join(retErr, os.Remove(lock)) }()
 	if _, err := os.Lstat(path); err == nil {
 		return compareBundle(path, files)
 	} else if !errors.Is(err, os.ErrNotExist) {

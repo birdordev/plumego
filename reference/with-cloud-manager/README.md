@@ -158,7 +158,7 @@ API 容器使用镜像里的 `cloud-manager probe ready` 检查 `/readyz`，`up 
 - **Docker 资源审批** [镜像、网络和卷的登记、预检与回执](docs/operations/docker-resource-console.md)
 - **独立容器操作** [Docker／Podman 容器的网页预检、状态变更审批和回执](docs/operations/container-lifecycle-console.md)
 - **操作与恢复** [项目操作、审计、服务目录和告警](docs/operations/project-operations.md)、[浏览器和云厂商控制台](docs/operations/console.md)、[操作执行、故障恢复和事件投递](docs/operations/recovery-and-events.md)
-- **应用交付** [版本化应用、Compose 与 k3s 安装、域名 HTTPS 和数据恢复](docs/operations/application-delivery.md)、[原生项目运行时安装](docs/operations/project-runtime-console.md)、[Compose 私有镜像仓库](docs/operations/compose-registry-credentials.md)、[统一镜像仓库设置](docs/operations/registry-settings.md)
+- **应用交付** [版本化应用、Compose 与 k3s 安装、域名 HTTPS 和数据恢复](docs/operations/application-delivery.md)、[原生项目运行时安装](docs/operations/project-runtime-console.md)、[Compose 私有镜像仓库](docs/operations/compose-registry-credentials.md)、[Compose 离线镜像导入](docs/operations/compose-offline-import.md)、[统一镜像仓库设置](docs/operations/registry-settings.md)
 - **站点恢复台账** [跨连接器恢复审批与 RPO／RTO 回执](docs/operations/recovery-ledger.md)
 - **站点诊断** [连接器、主机服务、机房节点、容器、Pod、操作和告警的诊断时间线](docs/operations/diagnostic-timeline.md)
 - **本地连接器** [登记、盘点、审批执行和应用交付](docs/inventory/local-connectors.md)

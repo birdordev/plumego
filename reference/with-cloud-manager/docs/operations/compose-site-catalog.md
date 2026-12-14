@@ -2,6 +2,8 @@
 
 站点管理员可将准备好的 Compose 版本开放给项目控制台。目录接受 `web`、`static-site`、`web-postgres` 和 `lnmp` 的版本制品。使用 [应用交付](application-delivery.md) 中的 `compose-prepare` 生成制品，并将固定摘要的镜像提前放入对应引擎，或配置私有仓库供通过审批后拉取。模板引用的外部卷也须提前创建。 [Compose 私有仓库](compose-registry-credentials.md)
 
+无公网的站点可通过 `compose-offline-import` 校验 OCI 布局，将固定摘要镜像导入本地 TLS 仓库并生成可登记的版本制品。 [离线导入操作说明](compose-offline-import.md)
+
 在连接器现有配置中保留引擎、项目授权、执行进程数和操作日志，追加版本及允许的操作。配置中的 `profile.json` 和 `bundle.json` 须来自同一次制品准备。一个连接器最多登记 16 个版本制品。
 
 ```json
