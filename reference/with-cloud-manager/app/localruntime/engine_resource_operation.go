@@ -59,6 +59,13 @@ func (p resourceEngine) executeResource(ctx context.Context, target engineResour
 	if authorize == nil {
 		return "", false, operationError("authorization", ErrConflict)
 	}
+	var auth string
+	if plan.Action == "pull-image" {
+		auth, err = p.pullAuthorization(target)
+		if err != nil {
+			return "", false, operationError("registry_auth", err)
+		}
+	}
 	if err := authorize(ctx); err != nil {
 		return "", false, operationError("authorization", err)
 	}
@@ -69,7 +76,7 @@ func (p resourceEngine) executeResource(ctx context.Context, target engineResour
 	if err != nil || current != state || current.attached {
 		return "", false, operationError("readback", errors.Join(ErrConflict, err))
 	}
-	writeErr := operationError("engine_write", p.mutate(ctx, target, state, op.ID, creating))
+	writeErr := operationError("engine_write", p.mutate(ctx, target, state, op.ID, creating, auth))
 	current, err = p.observe(ctx, target)
 	if err != nil {
 		return "", true, errors.Join(writeErr, operationError("readback", err))
@@ -85,8 +92,8 @@ func (p resourceEngine) executeResource(ctx context.Context, target engineResour
 }
 
 func (p resourceEngine) verifyResourceBinding(plan OperationPlan, target engineResourceTarget) error {
-	if p.runtime == "docker" {
-		prior, valid := plan.dockerResourceBaseline()
+	if p.runtime == "docker" || plan.Manifest != "" {
+		prior, valid := plan.engineResourceBaseline()
 		bound, err := p.plan(plan.Action, target, prior.Identity)
 		if !valid || bound != plan || err != nil {
 			return errors.Join(ErrConflict, err)

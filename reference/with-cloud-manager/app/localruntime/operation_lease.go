@@ -42,7 +42,9 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 		op, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations AS chosen SET
 			status='claimed',lease_hash=$4,claim_until=clock_timestamp()+interval '3 minutes',
 			run_until=clock_timestamp()+CASE WHEN chosen.plan->>'kind' IN (`+longRunningOperationKinds+`)
-				THEN interval '2 hours' WHEN chosen.plan->>'kind'='`+dockerResourceKind+`' AND chosen.plan->>'action'='pull-image'
+				THEN interval '2 hours' WHEN chosen.plan->>'action'='pull-image'
+					AND (chosen.plan->>'kind'='`+dockerResourceKind+`' OR
+						(chosen.plan->>'kind'='`+podmanResourceKind+`' AND COALESCE(chosen.plan->>'manifest','')<>''))
 				THEN interval '15 minutes' WHEN chosen.plan->>'kind'='`+siteCertificateBindingKind+`' AND chosen.plan->>'action'='automate'
 				THEN interval '10 minutes' WHEN chosen.plan->>'kind'='site-gateway' AND chosen.plan->>'action'='retire'
 					AND COALESCE(chosen.plan->>'manifest','')<>''

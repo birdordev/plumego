@@ -10,7 +10,7 @@ import (
 
 func TestDockerResourcePlanBindsEngineReferenceAndBaseline(t *testing.T) {
 	target := engineResourceTarget{kind: "network", name: "isolated", logical: "private", internal: true}
-	plan, err := dockerResourcePlan("docker", strings.Repeat("a", 64), "remove-network", target, strings.Repeat("b", 64))
+	plan, err := engineResourcePlan(dockerResourceKind, "docker", strings.Repeat("a", 64), "remove-network", target, strings.Repeat("b", 64))
 	if err != nil || !plan.valid() {
 		t.Fatalf("expected a valid resource plan: %v", err)
 	}

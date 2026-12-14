@@ -40,8 +40,12 @@ func dockerResourcePreflightHTTP() connectorPreflightHTTP[PodmanTargets, dockerR
 	}
 }
 
-func checkDockerResourceCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
-	catalog, err := dockerResourcePreflights().readCatalog(ctx, tx, scope, connector)
+func checkEngineResourceCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
+	readCatalog := dockerResourcePreflights().readCatalog
+	if plan.Kind == podmanResourceKind {
+		readCatalog = podmanPreflights().readCatalog
+	}
+	catalog, err := readCatalog(ctx, tx, scope, connector)
 	if err != nil {
 		return err
 	}

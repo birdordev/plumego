@@ -15,7 +15,7 @@ import { readFirewallPlan } from './firewall/schema'
 import { readProjectReleaseManifest } from '../projects/release-schema'
 import { readRuntimeInstallPlan, runtimeEvidence } from './project-runtime/schema'
 import { validContainerLifecyclePlan } from './container-lifecycle/schema'
-import { validDockerResourceBaseline } from './engine-resources/schema'
+import { validEngineResourceBaseline } from './engine-resources/schema'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
@@ -113,8 +113,8 @@ export const localPlan = z.strictObject({
       label.safeParse(resource).success && !!version && !!baseline_sha256 && (!generation || generation === artifact_sha256) &&
       !origin && size === undefined && !source
   }
-  if (kind === 'site-docker-resource') {
-    return validDockerResourceBaseline(manifest, action) && label.safeParse(resource).success && !!baseline_sha256 &&
+  if (kind === 'site-docker-resource' || (kind === 'site-podman-resource' && manifest)) {
+    return validEngineResourceBaseline(manifest, action, kind === 'site-podman-resource') && label.safeParse(resource).success && !!baseline_sha256 &&
       !version && !generation && !origin && size === undefined && !source
   }
   if (kind === 'site-native-lnmp-release') {

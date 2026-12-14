@@ -233,6 +233,7 @@ platform:
   local-container-lifecycle-console: site-registered-docker-and-podman-create-start-stop-restart-pause-resume-and-retire-with-generation-bound-preflight-approval-and-container-id-readback
   local-container-operations-console: connector-scoped-engine-inventory-runtime-filtered-preflights-and-namespace-bound-monitor-links
   local-docker-resource-console: digest-pinned-images-approved-network-and-volume-changes-with-attachment-checks-and-readonly-reconciliation
+  local-container-registry-auth: site-only-rotatable-pull-credentials-bound-to-the-approved-docker-or-podman-image-registry
   local-connector-observations: project-bound-viewer-identity-with-sequenced-snapshots-and-terminal-revocation
   local-connector-diagnostic-timeline: project-and-connector-scoped-heartbeats-host-services-fleet-containers-pods-approved-operations-and-alerts
   local-recovery-ledger: project-scoped-site-restore-approvals-and-verified-rpo-rto-readback-with-cross-connector-pagination

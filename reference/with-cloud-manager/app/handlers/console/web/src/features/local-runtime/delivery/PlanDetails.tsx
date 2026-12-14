@@ -22,7 +22,7 @@ import { readProjectReleaseManifest } from '../projects/release-schema'
 import { projectReleaseFields } from '../projects/ProjectReleaseFields'
 import { readRuntimeInstallPlan } from './project-runtime/schema'
 import { readContainerLifecycle } from './container-lifecycle/schema'
-import { readDockerResourceBaseline } from './engine-resources/schema'
+import { readEngineResourceBaseline } from './engine-resources/schema'
 
 const interruption = () => translate('delivery.impact_interrupt')
 const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
@@ -45,12 +45,14 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('pod.release_target'), plan.target],
   )
   const firewall = plan.kind === 'site-firewall' && readFirewallPlan(plan.manifest)
-  const docker = plan.kind === 'site-docker-resource' && readDockerResourceBaseline(plan.manifest)
-  if (docker) {
-    fields.push([translate('docker.resource_reference'), <code>{docker.reference}</code>])
-    if (docker.identity) fields.push([translate('docker.resource_identity'), <code>{docker.identity}</code>])
+  const engineResource = (plan.kind === 'site-docker-resource' || plan.kind === 'site-podman-resource') &&
+    readEngineResourceBaseline(plan.manifest)
+  if (engineResource) {
+    fields.push([translate('docker.resource_reference'), <code>{engineResource.reference}</code>])
+    if (engineResource.registry) fields.push([translate('docker.registry_auth'), <code>{engineResource.registry}</code>])
+    if (engineResource.identity) fields.push([translate('docker.resource_identity'), <code>{engineResource.identity}</code>])
     if (plan.action.endsWith('-network')) fields.push([translate('docker.network_mode'),
-      docker.internal ? translate('docker.network_internal') : translate('docker.network_bridge')])
+      engineResource.internal ? translate('docker.network_internal') : translate('docker.network_bridge')])
   }
   if (firewall) fields.push(...firewallPlanFields(firewall))
   const projectRelease = plan.kind === 'site-project-release' && readProjectReleaseManifest(plan.manifest)

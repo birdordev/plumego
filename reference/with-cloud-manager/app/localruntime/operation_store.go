@@ -46,7 +46,7 @@ func (s Store) SubmitOperation(ctx context.Context, token string, scope identity
 	if input.Plan.certificateCatalogBound() {
 		return Operation{}, ErrInvalid
 	}
-	if input.Plan.containerLifecycleCatalogBound() || input.Plan.Kind == dockerResourceKind {
+	if input.Plan.containerLifecycleCatalogBound() || input.Plan.engineResourceCatalogBound() {
 		return Operation{}, ErrInvalid
 	}
 	if _, browserPlan := input.Plan.pvcRecoveryCatalogTarget(); browserPlan {
@@ -217,8 +217,8 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 				return err
 			}
 		}
-		if status == operationApproved && current.Plan.Kind == dockerResourceKind {
-			if err := checkDockerResourceCatalog(ctx, tx, scope, id, current.Plan); err != nil {
+		if status == operationApproved && current.Plan.engineResourceCatalogBound() {
+			if err := checkEngineResourceCatalog(ctx, tx, scope, id, current.Plan); err != nil {
 				return err
 			}
 		}

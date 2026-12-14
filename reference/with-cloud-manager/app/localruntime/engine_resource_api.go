@@ -167,7 +167,7 @@ func (p resourceEngine) resourceAttached(ctx context.Context, target engineResou
 	return false, nil
 }
 
-func (p resourceEngine) mutate(ctx context.Context, target engineResourceTarget, current engineResourceState, operation string, creating bool) error {
+func (p resourceEngine) mutate(ctx context.Context, target engineResourceTarget, current engineResourceState, operation string, creating bool, auth string) error {
 	if !creating {
 		path := target.inspectPath()
 		values := url.Values{"force": {"false"}}
@@ -178,7 +178,7 @@ func (p resourceEngine) mutate(ctx context.Context, target engineResourceTarget,
 		case "network":
 			path = "/networks/" + url.PathEscape(current.identity)
 		}
-		return p.sendResource(ctx, http.MethodDelete, path+"?"+values.Encode(), nil, false)
+		return p.sendResource(ctx, http.MethodDelete, path+"?"+values.Encode(), nil, false, "")
 	}
 	ownerLabel, operationLabel := p.resourceLabels()
 	labels := map[string]string{ownerLabel: p.Name, operationLabel: operation}
@@ -204,10 +204,10 @@ func (p resourceEngine) mutate(ctx context.Context, target engineResourceTarget,
 	default:
 		return ErrInvalid
 	}
-	return p.sendResource(ctx, http.MethodPost, path, input, target.kind == "image")
+	return p.sendResource(ctx, http.MethodPost, path, input, target.kind == "image", auth)
 }
 
-func (p resourceEngine) sendResource(ctx context.Context, method, path string, input any, pull bool) error {
+func (p resourceEngine) sendResource(ctx context.Context, method, path string, input any, pull bool, auth string) error {
 	var body io.Reader
 	if input != nil {
 		raw, err := json.Marshal(input)
@@ -222,6 +222,9 @@ func (p resourceEngine) sendResource(ctx context.Context, method, path string, i
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if pull {
+		if auth != "" {
+			req.Header.Set("X-Registry-Auth", auth)
+		}
 		return executeEngineWrite(p.client, req, 4<<20, readImagePullStatus)
 	}
 	return executeEngineWrite(p.client, req, 4<<20, nil)
@@ -238,7 +241,7 @@ func readImagePullStatus(body io.Reader) error {
 			if errors.Is(err, io.EOF) {
 				return nil
 			}
-			return err
+			return errors.New("invalid image pull progress response")
 		}
 		if message.Error != "" || message.ErrorDetail != nil && message.ErrorDetail.Message != "" {
 			return errors.New("image pull failure reported by the engine")

@@ -7,37 +7,44 @@ import (
 
 const dockerResourceKind = "site-docker-resource"
 
-type dockerResourceBaseline struct {
+type engineResourceBaseline struct {
 	Reference string `json:"reference"`
 	Identity  string `json:"identity,omitempty"`
 	Internal  bool   `json:"internal,omitempty"`
+	Registry  string `json:"registry,omitempty"`
 }
 
-func dockerResourcePlan(profile, generation, action string, target engineResourceTarget, identity string) (OperationPlan, error) {
-	summary, err := json.Marshal(dockerResourceBaseline{Reference: target.name, Identity: identity, Internal: target.internal})
+func (p OperationPlan) engineResourceCatalogBound() bool {
+	return p.Kind == dockerResourceKind || p.Kind == podmanResourceKind && p.Manifest != ""
+}
+
+func engineResourcePlan(kind, profile, generation, action string, target engineResourceTarget, identity string) (OperationPlan, error) {
+	state := engineResourceBaseline{Reference: target.name, Identity: identity, Internal: target.internal}
+	if action == "pull-image" {
+		state.Registry = target.registry
+	}
+	summary, err := json.Marshal(state)
 	if err != nil {
 		return OperationPlan{}, err
 	}
-	p := OperationPlan{Kind: dockerResourceKind, Target: profile, Action: action, Resource: target.logical,
+	p := OperationPlan{Kind: kind, Target: profile, Action: action, Resource: target.logical,
 		ArtifactSHA256: generation, BaselineSHA256: digest(summary), Manifest: string(summary)}
-	p.SHA256 = p.dockerResourceFingerprint()
+	p.SHA256 = digest([]byte(strings.Join([]string{p.Kind, p.Target, p.ArtifactSHA256, p.BaselineSHA256, p.Action, p.Resource}, "\x00")))
 	return p, nil
 }
 
-func (p OperationPlan) dockerResourceFingerprint() string {
-	return digest([]byte(strings.Join([]string{dockerResourceKind, p.Target, p.ArtifactSHA256, p.BaselineSHA256, p.Action, p.Resource}, "\x00")))
-}
-
-func (p OperationPlan) dockerResourceBaseline() (dockerResourceBaseline, bool) {
-	var state dockerResourceBaseline
+func (p OperationPlan) engineResourceBaseline() (engineResourceBaseline, bool) {
+	var state engineResourceBaseline
 	kind, creating := engineResourceAction(p.Action)
 	if kind == "" || len(p.Manifest) > 512 || digest([]byte(p.Manifest)) != p.BaselineSHA256 ||
 		json.Unmarshal([]byte(p.Manifest), &state) != nil || state.Internal && kind != "network" ||
+		p.Kind == podmanResourceKind && state.Registry == "" ||
+		state.Registry != "" && (p.Action != "pull-image" || registryAuthority(state.Reference) != state.Registry) ||
 		creating && state.Identity != "" || !creating && !validSHA(state.Identity) {
 		return state, false
 	}
-	target := engineResourceTarget{kind: kind, name: state.Reference, logical: p.Resource, internal: state.Internal}
-	bound, err := dockerResourcePlan(p.Target, p.ArtifactSHA256, p.Action, target, state.Identity)
+	target := engineResourceTarget{kind: kind, name: state.Reference, logical: p.Resource, internal: state.Internal, registry: state.Registry}
+	bound, err := engineResourcePlan(p.Kind, p.Target, p.ArtifactSHA256, p.Action, target, state.Identity)
 	referenceOK := kind == "image" && validPinnedResourceImage(state.Reference) || kind != "image" && validLabel.MatchString(state.Reference)
 	return state, referenceOK && err == nil && bound == p
 }

@@ -12,8 +12,21 @@ import (
 	"with-cloud-manager/internal/dbtest"
 )
 
-func TestDockerResourceApprovalAndCatalogFence(t *testing.T) {
-	t.Parallel()
+func TestEngineResourceApprovalAndCatalogFence(t *testing.T) {
+	for _, tc := range []struct{ kind, segment, action, resource, manifest string }{
+		{"site-docker-resource", "docker-resources", "create-network", "private", `{"reference":"private-fixture","internal":true}`},
+		{"site-podman-resource", "podman", "pull-image", "app", `{"reference":"registry.example.test/team/app@sha256:` +
+			strings.Repeat("a", 64) + `","registry":"registry.example.test"}`},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			t.Parallel()
+			testEngineResourceApprovalAndCatalogFence(t, tc.kind, tc.segment, tc.action, tc.resource, tc.manifest)
+		})
+	}
+}
+
+func testEngineResourceApprovalAndCatalogFence(t *testing.T, kind, segment, action, resource, manifest string) {
+	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -28,21 +41,21 @@ func TestDockerResourceApprovalAndCatalogFence(t *testing.T) {
 	}
 	send := diagnosticSender(t, api, actors)
 	const site = "/v1/tenants/tenant/projects/project/local-connectors/site"
-	const preflights = site + "/docker-resources-preflights"
-	const claimPath = site + "/docker-resources-preflight-claim"
+	preflights := site + "/" + segment + "-preflights"
+	claimPath := site + "/" + segment + "-preflight-claim"
 	const id = "aa7b51d9-e00d-491c-b04c-819a65a97b82"
 	item := preflights + "/" + id
 	operation := site + "/operations/" + id
 	send("POST", strings.TrimSuffix(site, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
 	send("PUT", site+"/observation", "agent", `{"sequence":1}`, 200, nil)
 	generation := strings.Repeat("b", 64)
-	catalog := workspaceJSON(t, localruntime.PodmanTargets{"engine": {Generation: generation, Networks: []string{"private"}}})
+	catalog := workspaceJSON(t, localruntime.PodmanTargets{"engine": {Generation: generation, Images: []string{"app"}, Networks: []string{"private"}}})
 	send("POST", claimPath, "agent", catalog, 200, nil)
-	send("GET", site+"/docker-resources-targets", "viewer", "", 403, nil)
-	send("GET", site+"/docker-resources-targets", "admin", "", 200, nil)
-	send("GET", strings.Replace(site, "/projects/project/", "/projects/other/", 1)+"/docker-resources-targets", "admin", "", 403, nil)
+	send("GET", site+"/"+segment+"-targets", "viewer", "", 403, nil)
+	send("GET", site+"/"+segment+"-targets", "admin", "", 200, nil)
+	send("GET", strings.Replace(site, "/projects/project/", "/projects/other/", 1)+"/"+segment+"-targets", "admin", "", 403, nil)
 	request := workspaceJSON(t, map[string]string{
-		"id": id, "profile": "engine", "generation": generation, "action": "create-network", "resource": "private",
+		"id": id, "profile": "engine", "generation": generation, "action": action, "resource": resource,
 	})
 	send("POST", preflights, "viewer", request, 403, nil)
 	send("POST", preflights, "admin", request, 201, nil)
@@ -51,11 +64,11 @@ func TestDockerResourceApprovalAndCatalogFence(t *testing.T) {
 		Work  map[string]string
 	}
 	send("POST", claimPath, "agent", catalog, 200, &claim)
-	if claim.Lease == "" || claim.Work["resource"] != "private" {
-		t.Fatalf("unexpected Docker preflight claim: %+v", claim.Work)
+	if claim.Lease == "" || claim.Work["resource"] != resource {
+		t.Fatalf("unexpected engine preflight claim: %+v", claim.Work)
 	}
-	plan := localruntime.OperationPlan{Kind: "site-docker-resource", Target: "engine", Action: "create-network", Resource: "private",
-		ArtifactSHA256: generation, Manifest: `{"reference":"private-fixture","internal":true}`}
+	plan := localruntime.OperationPlan{Kind: kind, Target: "engine", Action: action, Resource: resource,
+		ArtifactSHA256: generation, Manifest: manifest}
 	plan.BaselineSHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(plan.Manifest)))
 	plan.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{
 		plan.Kind, plan.Target, plan.ArtifactSHA256, plan.BaselineSHA256, plan.Action, plan.Resource,
@@ -84,11 +97,11 @@ func TestDockerResourceApprovalAndCatalogFence(t *testing.T) {
 	var work localruntime.OperationWork
 	send("POST", site+"/operation-claim", "agent", "", 200, &work)
 	if work.Mode != "idle" || work.Operation != nil {
-		t.Fatal("legacy workers must not claim approved Docker resource operations")
+		t.Fatal("legacy workers must not claim approved engine resource operations")
 	}
 	send("POST", site+"/operation-claim?mode=target", "agent", "", 200, &work)
 	if work.Mode != "execute" || work.Operation == nil || work.Operation.Plan != plan {
-		t.Fatal("leased worker did not receive the exact Docker plan")
+		t.Fatal("leased worker did not receive the exact engine plan")
 	}
 	auth := workspaceJSON(t, map[string]string{"lease": work.Lease, "sha256": plan.SHA256})
 	outcome := workspaceJSON(t, map[string]string{"lease": work.Lease, "sha256": plan.SHA256, "status": "succeeded", "state": "present"})

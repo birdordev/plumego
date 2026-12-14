@@ -17,12 +17,13 @@ const podmanOwnerLabel = "io.plumego.podman.owner"
 const podmanOperationLabel = "io.plumego.podman.operation"
 
 type PodmanResourceProfile struct {
-	Name     string                       `json:"name"`
-	Socket   string                       `json:"socket"`
-	EngineID string                       `json:"engine_id"`
-	Images   map[string]string            `json:"images,omitempty"`
-	Networks map[string]PodmanNetworkSpec `json:"networks,omitempty"`
-	Volumes  map[string]string            `json:"volumes,omitempty"`
+	Name                string                       `json:"name"`
+	Socket              string                       `json:"socket"`
+	EngineID            string                       `json:"engine_id"`
+	Images              map[string]string            `json:"images,omitempty"`
+	Networks            map[string]PodmanNetworkSpec `json:"networks,omitempty"`
+	Volumes             map[string]string            `json:"volumes,omitempty"`
+	RegistryCredentials map[string]string            `json:"registry_credentials,omitempty"`
 }
 
 type PodmanNetworkSpec struct {
@@ -39,6 +40,7 @@ type resourceEngine struct {
 
 type engineResourceTarget struct {
 	kind, name, logical string
+	registry            string
 	internal            bool
 }
 
@@ -102,7 +104,7 @@ func (p PodmanResourceProfile) valid(runtime string) bool {
 		}
 		volumes[volume] = true
 	}
-	return true
+	return p.validRegistryCredentials()
 }
 
 func validPinnedResourceImage(ref string) bool {
@@ -135,6 +137,9 @@ func (p resourceEngine) target(kind, resource string) engineResourceTarget {
 	switch kind {
 	case "image":
 		t.name = p.Images[resource]
+		if authority := registryAuthority(t.name); p.RegistryCredentials[authority] != "" {
+			t.registry = authority
+		}
 	case "network":
 		network := p.Networks[resource]
 		t.name, t.internal = network.Name, network.Internal
@@ -169,7 +174,10 @@ func (p resourceEngine) plan(action string, target engineResourceTarget, identit
 		return OperationPlan{}, err
 	}
 	if p.runtime == "docker" {
-		return dockerResourcePlan(p.Name, artifact, action, target, identity)
+		return engineResourcePlan(dockerResourceKind, p.Name, artifact, action, target, identity)
+	}
+	if action == "pull-image" && target.registry != "" {
+		return engineResourcePlan(podmanResourceKind, p.Name, artifact, action, target, identity)
 	}
 	baseline := digest([]byte("plumego.podman.resource.state.v1\x00" + identity))
 	return OperationPlan{Kind: podmanResourceKind, Target: p.Name, Action: action, Resource: target.logical,
@@ -211,6 +219,11 @@ func (p resourceEngine) preflight(ctx context.Context, action, resource string) 
 	}
 	if creating == (state.identity != "") || state.attached {
 		return OperationPlan{}, ErrConflict
+	}
+	if action == "pull-image" {
+		if _, err := p.readRegistryCredential(target); err != nil {
+			return OperationPlan{}, err
+		}
 	}
 	if err := p.verifyEngine(ctx); err != nil {
 		return OperationPlan{}, err

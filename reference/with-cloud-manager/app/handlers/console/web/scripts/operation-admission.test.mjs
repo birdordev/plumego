@@ -53,6 +53,28 @@ test('accepts only the resource baseline appropriate for a Docker approval', () 
   assert.equal(localPlan.safeParse({ ...created, action: 'create-volume' }).success, false)
 })
 
+test('binds authenticated image approvals to the exact registry on both engines', () => {
+  const registry = 'registry.example.test:5443'
+  const reference = registry + '/team/app@sha256:' + 'd'.repeat(64)
+  const manifest = JSON.stringify({ reference, registry })
+  const base = { target: 'engine', resource: 'app', action: 'pull-image', manifest,
+    sha256: 'a'.repeat(64), artifact_sha256: 'b'.repeat(64), baseline_sha256: 'c'.repeat(64) }
+  for (const kind of ['site-docker-resource', 'site-podman-resource']) {
+    const approved = { ...base, kind }
+    assert.deepEqual(localPlan.parse(approved), approved)
+    for (const badRegistry of ['other.example.test', 'registry.example.test', 'https://' + registry]) {
+      const mismatched = JSON.stringify({ reference, registry: badRegistry })
+      assert.equal(localPlan.safeParse({ ...approved, manifest: mismatched }).success, false)
+    }
+    assert.equal(localPlan.safeParse({ ...approved, action: 'remove-image' }).success, false)
+  }
+  const anonymous = { ...base, manifest: JSON.stringify({ reference }) }
+  assert.equal(localPlan.safeParse({ ...anonymous, kind: 'site-podman-resource' }).success, false)
+  assert.equal(localPlan.safeParse({ ...anonymous, kind: 'site-docker-resource' }).success, true)
+  const { manifest: _manifest, ...legacy } = anonymous
+  assert.equal(localPlan.safeParse({ ...legacy, kind: 'site-podman-resource' }).success, true)
+})
+
 test('reads the native site approval with three instance digests and keeps Compose plans compatible', () => {
   const base = { application: 'shop', release: 'v1', domains: ['shop.example.test'],
     recovery_point: 'before-retirement', recovery_sha256: 'a'.repeat(64), protect_until: '2027-01-12T08:00:00Z',

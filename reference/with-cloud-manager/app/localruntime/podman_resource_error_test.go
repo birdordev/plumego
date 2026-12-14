@@ -38,7 +38,7 @@ func TestPodmanResourceWriteReportsStatusStreamAndCloseErrors(t *testing.T) {
 				}
 				return &http.Response{StatusCode: tc.status, Body: podmanResponseBody{strings.NewReader(tc.body), tc.closeErr}}, nil
 			})}}
-			err := p.sendResource(t.Context(), http.MethodPost, "/images/create", nil, tc.pull)
+			err := p.sendResource(t.Context(), http.MethodPost, "/images/create", nil, tc.pull, "")
 			if tc.want == "" {
 				if err != nil {
 					t.Fatal(err)

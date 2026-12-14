@@ -2,6 +2,7 @@
   "docker.resources": "Docker resources",
   "docker.catalog_unavailable": "This connector has no current Docker resource catalog.",
   "docker.resource_reference": "Approved engine reference",
+  "docker.registry_auth": "Registry authentication",
   "docker.resource_identity": "Resource identity before execution",
   "docker.network_mode": "Network mode",
   "docker.network_internal": "Internal bridge",

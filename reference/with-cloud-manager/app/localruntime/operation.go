@@ -125,6 +125,8 @@ func (p OperationPlan) renewable() bool {
 		return p.composeCatalogBound()
 	case dockerResourceKind:
 		return p.Action == "pull-image"
+	case podmanResourceKind:
+		return p.Action == "pull-image" && p.Manifest != ""
 	case "site-gateway":
 		return p.Action == "retire" && p.Manifest != ""
 	case siteCertificateBindingKind:
@@ -148,8 +150,8 @@ func (p OperationPlan) valid() bool {
 	if p.Kind == nativeLNMPReleaseKind {
 		return p.validNativeLNMPRelease()
 	}
-	if p.Kind == dockerResourceKind {
-		_, valid := p.dockerResourceBaseline()
+	if p.engineResourceCatalogBound() {
+		_, valid := p.engineResourceBaseline()
 		return valid && validSHA(p.ArtifactSHA256) && validLabel.MatchString(p.Resource)
 	}
 	if p.Kind == podmanResourceKind {

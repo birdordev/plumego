@@ -159,8 +159,8 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 			return Operation{}, err
 		}
 	}
-	if op.Plan.Kind == dockerResourceKind {
-		if err := checkDockerResourceCatalog(ctx, tx, scope, id, op.Plan); err != nil {
+	if op.Plan.engineResourceCatalogBound() {
+		if err := checkEngineResourceCatalog(ctx, tx, scope, id, op.Plan); err != nil {
 			return Operation{}, err
 		}
 	}
