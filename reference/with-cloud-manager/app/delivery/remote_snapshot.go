@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -35,13 +36,19 @@ type SnapshotTransferReceipt struct {
 }
 
 var errSnapshotTransfer = errors.New("cannot verify the encrypted snapshot transfer")
+var errSnapshotOutputLimit = errors.New("encrypted snapshot command output exceeds its limit")
 
 func loadTransfer(ctx context.Context, file string) (SnapshotTransfer, error) {
+	return loadSnapshotTransfer(ctx, file, true, true)
+}
+
+func loadSnapshotTransfer(ctx context.Context, file string, requireRepository, requireBackup bool) (SnapshotTransfer, error) {
 	var transfer SnapshotTransfer
 	if err := DecodeFile(file, &transfer); err != nil {
 		return transfer, err
 	}
-	if privateDirectory(transfer.Repository) != nil || !namePattern.MatchString(transfer.BackupID) ||
+	if requireRepository && privateDirectory(transfer.Repository) != nil ||
+		(requireBackup || transfer.BackupID != "") && !namePattern.MatchString(transfer.BackupID) ||
 		!safeAbsolute(transfer.Rclone) || !namePattern.MatchString(transfer.Remote) || !transfer.validPrefix() ||
 		transfer.BandwidthBytesPerSecond < 0 || transfer.BandwidthBytesPerSecond > 1<<40 {
 		return SnapshotTransfer{}, errSnapshotTransfer
@@ -55,6 +62,9 @@ func loadTransfer(ctx context.Context, file string) (SnapshotTransfer, error) {
 		return SnapshotTransfer{}, err
 	}
 	config, err := transfer.smallOutput(ctx, 128<<10, "config", "dump")
+	if ctx.Err() != nil {
+		return SnapshotTransfer{}, ctx.Err()
+	}
 	var remotes map[string]map[string]string
 	if err != nil || json.Unmarshal(config, &remotes) != nil {
 		return SnapshotTransfer{}, errSnapshotTransfer
@@ -90,16 +100,38 @@ func (t SnapshotTransfer) run(ctx context.Context, args ...string) *exec.Cmd {
 }
 
 func (t SnapshotTransfer) smallOutput(ctx context.Context, limit int64, args ...string) ([]byte, error) {
+	return t.readOutput(ctx, limit, false, args...)
+}
+
+func (t SnapshotTransfer) readOutput(ctx context.Context, limit int64, allowMissingDirectory bool, args ...string) ([]byte, error) {
 	cmd := t.run(ctx, args...)
 	body, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
 		return nil, errSnapshotTransfer
 	}
 	value, readErr := io.ReadAll(io.LimitReader(body, limit+1))
-	if readErr != nil || int64(len(value)) > limit {
-		_ = cmd.Process.Kill()
+	oversize := int64(len(value)) > limit
+	if readErr != nil || oversize {
+		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			// 关闭管道可解除子进程因标准输出堵塞而等待的状态。
+			readErr = errors.Join(readErr, body.Close())
+		}
 	}
-	if cmd.Wait() != nil || readErr != nil || int64(len(value)) > limit {
+	waitErr := cmd.Wait()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if oversize {
+		return nil, errSnapshotOutputLimit
+	}
+	if readErr != nil {
+		return nil, errSnapshotTransfer
+	}
+	var exit *exec.ExitError
+	if allowMissingDirectory && errors.As(waitErr, &exit) && exit.ExitCode() == 3 && len(value) == 0 {
+		return nil, nil
+	}
+	if waitErr != nil {
 		return nil, errSnapshotTransfer
 	}
 	return value, nil
