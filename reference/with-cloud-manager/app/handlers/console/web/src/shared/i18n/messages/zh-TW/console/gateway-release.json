@@ -1,0 +1,13 @@
+{
+  "gateway_release.title": "發佈閘道設定",
+  "gateway_release.empty": "連接器尚未登記待預檢的閘道候選版本。",
+  "gateway_release.target": "選擇候選閘道版本",
+  "gateway_release.preflight": "核對目前路由",
+  "gateway_release.waiting": "等待站點連接器核對路由。",
+  "gateway_release.ineligible": "候選版本無法用於發佈。請檢查站點成品、健康探針和目前路由。",
+  "gateway_release.unavailable": "未能完成閘道預檢。",
+  "gateway_release.changes": "網域路由變更",
+  "gateway_release.add_domain": "新增 {{0}}",
+  "gateway_release.update_domain": "更新 {{0}}",
+  "gateway_release.not_dispatched": "閘道發佈未取得寫入授權"
+}

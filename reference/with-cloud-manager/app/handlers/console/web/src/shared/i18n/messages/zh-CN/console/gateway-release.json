@@ -1,0 +1,13 @@
+{
+  "gateway_release.title": "发布网关配置",
+  "gateway_release.empty": "连接器尚未登记待预检的网关候选版本。",
+  "gateway_release.target": "选择候选网关版本",
+  "gateway_release.preflight": "核对当前路由",
+  "gateway_release.waiting": "等待站点连接器核对路由。",
+  "gateway_release.ineligible": "候选版本无法用于发布。请检查站点制品、健康探针和当前路由。",
+  "gateway_release.unavailable": "未能完成网关预检。",
+  "gateway_release.changes": "域名路由变更",
+  "gateway_release.add_domain": "新增 {{0}}",
+  "gateway_release.update_domain": "更新 {{0}}",
+  "gateway_release.not_dispatched": "网关发布未获得写入授权"
+}

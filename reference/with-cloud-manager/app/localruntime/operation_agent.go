@@ -179,7 +179,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case execute && !dispatched:
 		receipt.Status, receipt.State = operationRejected, "precondition_failed"
 	}
-	if !execute && (op.Plan.firewallBound() || op.Plan.Kind == siteQuarantineKind) && receipt.State == "unverified" {
+	if !execute && (op.Plan.firewallBound() || op.Plan.gatewayReleaseBound() || op.Plan.Kind == siteQuarantineKind) && receipt.State == "unverified" {
 		return false, logErr
 	}
 	if work.Lease != "" {

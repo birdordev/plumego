@@ -95,6 +95,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 			})
 		}
 	}
+	if a.journal != nil && len(a.config.GatewayReleaseProfiles) > 0 {
+		monitor("gateway release preflight reported an error", 3*time.Second, false, a.pollGatewayReleasePreflights)
+	}
 	if a.journal != nil && len(a.config.NativeLNMPReleases) > 0 {
 		monitor("native LNMP preflight reported an error", 3*time.Second, false, a.pollNativeLNMPPreflight)
 	}

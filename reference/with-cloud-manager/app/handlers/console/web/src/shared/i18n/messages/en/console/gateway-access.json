@@ -30,7 +30,7 @@
   "gateway_access.before": "Imported policy",
   "gateway_access.after": "Candidate policy",
   "gateway_access.changed_scopes": "Changed policy scopes: {{0}}.",
-  "gateway_access.export_help": "Set a different version and change at least one policy to export. Run gateway-plan on the site host, then import the operation plan for approval.",
+  "gateway_access.export_help": "Set a new version and change the policy to download the candidate. After site registration, start preflight and approval from Publish gateway configuration.",
   "gateway_access.export": "Download candidate gateway profile",
   "gateway_access.download_failed": "Download failed. Try again."
 }

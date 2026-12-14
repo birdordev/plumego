@@ -30,7 +30,7 @@
   "gateway_access.before": "匯入設定中的原則",
   "gateway_access.after": "候選原則",
   "gateway_access.changed_scopes": "已變更的原則範圍：{{0}}。",
-  "gateway_access.export_help": "填寫不同的新版本並修改至少一條原則後可匯出。請在站點主機使用 gateway-plan 預檢，再將操作計畫匯入交付頁審批。",
+  "gateway_access.export_help": "填寫新版本並修改原則後下載候選設定。由站點管理員登記後，可從「發佈閘道設定」發起預檢和審批。",
   "gateway_access.export": "下載候選閘道設定",
   "gateway_access.download_failed": "下載失敗，請重試。"
 }

@@ -144,6 +144,11 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 			return Operation{}, err
 		}
 	}
+	if op.Plan.gatewayReleaseBound() {
+		if err := checkGatewayReleaseCatalog(ctx, tx, scope, id, op.Plan); err != nil {
+			return Operation{}, err
+		}
+	}
 	if op.Plan.firewallBound() {
 		if err := checkFirewallCatalog(ctx, tx, scope, id, op.Plan); err != nil {
 			return Operation{}, err

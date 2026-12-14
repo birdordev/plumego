@@ -1,0 +1,23 @@
+import { z } from 'zod'
+
+const hash = z.string().regex(/^[a-f0-9]{64}$/)
+const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
+const target = z.strictObject({ name: label, version: label, generation: hash })
+export const gatewayReleaseTargets = z.record(hash, target).refine((items) => Object.keys(items).length <= 16)
+
+const change = z.strictObject({
+  domain: z.string().max(253).regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/),
+  action: z.enum(['add', 'update']),
+})
+const preview = z.strictObject({ target, changes: z.array(change).min(1).max(24) })
+  .refine(({ changes }) => changes.every((item, index) => index === 0 || changes[index - 1].domain < item.domain))
+
+export function readGatewayReleasePlan(raw?: string) {
+  if (!raw || raw.length > 12 * 1024) return undefined
+  try {
+    const result = preview.safeParse(JSON.parse(raw))
+    return result.success ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}

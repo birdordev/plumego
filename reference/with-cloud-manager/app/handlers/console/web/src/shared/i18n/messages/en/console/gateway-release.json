@@ -1,0 +1,13 @@
+{
+  "gateway_release.title": "Publish gateway configuration",
+  "gateway_release.empty": "The connector has no gateway candidates for preflight.",
+  "gateway_release.target": "Select a gateway candidate",
+  "gateway_release.preflight": "Check current routes",
+  "gateway_release.waiting": "Waiting for the site connector to check the routes.",
+  "gateway_release.ineligible": "This candidate cannot be published. Check site artifacts, health probes, and current routes.",
+  "gateway_release.unavailable": "The gateway preflight could not finish.",
+  "gateway_release.changes": "Domain route changes",
+  "gateway_release.add_domain": "Add {{0}}",
+  "gateway_release.update_domain": "Update {{0}}",
+  "gateway_release.not_dispatched": "Gateway release did not receive write authorization"
+}

@@ -77,6 +77,14 @@ func composeCatalogHTTP() connectorPreflightHTTP[composeCatalogTargets, composeC
 	}
 }
 
+func gatewayReleasePreflightHTTP() connectorPreflightHTTP[gatewayReleaseTargets, gatewayReleaseInput] {
+	return connectorPreflightHTTP[gatewayReleaseTargets, gatewayReleaseInput]{
+		preflights: gatewayReleasePreflights(), segment: gatewayReleaseSegment, operationName: "GatewayRelease",
+		description: "managed gateway candidate versions", requestFields: []string{"id", "profile", "generation"},
+		catalogLimit: 16 << 10, receiptLimit: localOperationPlanLimit,
+	}
+}
+
 func firewallPreflightHTTP() connectorPreflightHTTP[firewallTargets, firewallPreflightInput] {
 	return connectorPreflightHTTP[firewallTargets, firewallPreflightInput]{
 		preflights: firewallPreflights(), segment: "firewall", operationName: "Firewall", description: "guarded firewall changes",

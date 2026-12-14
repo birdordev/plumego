@@ -259,7 +259,7 @@ func (g *Gateway) fingerprint(baseline string) GatewayIntent {
 		values = append(values, "retirement-protection", manifest)
 	}
 	artifact := sum([]byte(strings.Join(values, "\x00")))
-	fingerprint := sum([]byte("site-gateway\x00" + artifact + "\x00" + baseline))
+	fingerprint := GatewayReleaseIntentFingerprint(artifact, baseline)
 	if manifest != "" {
 		fingerprint = GatewayRetirementFingerprint(g.profile.Name, g.profile.Version, artifact, baseline, manifest)
 	}
@@ -267,7 +267,11 @@ func (g *Gateway) fingerprint(baseline string) GatewayIntent {
 		BaselineSHA256: baseline, SHA256: fingerprint, Manifest: manifest}
 }
 
-func (g *Gateway) Plan(ctx context.Context) (_ GatewayIntent, retErr error) {
+func (g *Gateway) Plan(ctx context.Context) (GatewayIntent, error) {
+	return g.plan(ctx, nil)
+}
+
+func (g *Gateway) plan(ctx context.Context, inspect func([]byte) error) (_ GatewayIntent, retErr error) {
 	if g.retiringNative != nil {
 		return g.planNativeRetirement(ctx)
 	}
@@ -293,6 +297,11 @@ func (g *Gateway) Plan(ctx context.Context) (_ GatewayIntent, retErr error) {
 		return GatewayIntent{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, guard.close()) }()
+	if inspect != nil {
+		if err := inspect(current); err != nil {
+			return GatewayIntent{}, err
+		}
+	}
 	return g.fingerprint(sum([]byte(etag))), nil
 }
 

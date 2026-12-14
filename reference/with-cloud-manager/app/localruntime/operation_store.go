@@ -37,7 +37,7 @@ func scanOperation(row interface{ Scan(...any) error }) (Operation, error) {
 }
 
 func (s Store) SubmitOperation(ctx context.Context, token string, scope identity.Scope, id string, input OperationInput) (Operation, error) {
-	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.workspaceWrite() || input.Plan.retirementCatalogBound() || input.Plan.composeCatalogBound() || input.Plan.firewallBound() || input.Plan.projectReleaseBound() || input.Plan.runtimeInstallBound() {
+	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.workspaceWrite() || input.Plan.retirementCatalogBound() || input.Plan.composeCatalogBound() || input.Plan.gatewayReleaseBound() || input.Plan.firewallBound() || input.Plan.projectReleaseBound() || input.Plan.runtimeInstallBound() {
 		return Operation{}, ErrInvalid
 	}
 	if input.Plan.Kind == siteQuarantineKind {
@@ -206,6 +206,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		}
 		if status == operationApproved && current.Plan.composeCatalogBound() {
 			if err := checkComposeCatalog(ctx, tx, scope, id, current.Plan); err != nil {
+				return err
+			}
+		}
+		if status == operationApproved && current.Plan.gatewayReleaseBound() {
+			if err := checkGatewayReleaseCatalog(ctx, tx, scope, id, current.Plan); err != nil {
 				return err
 			}
 		}

@@ -241,6 +241,10 @@ func (p OperationPlan) valid() bool {
 	if p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" {
 		return p.validProtectedGatewayRetirement()
 	}
+	if p.gatewayReleaseBound() {
+		_, valid := p.gatewayReleaseManifest()
+		return valid && p.Source == "" && p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Size == 0
+	}
 	if p.composeCatalogBound() {
 		_, valid := p.composeCatalogManifest()
 		return valid && p.Source == "" && p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Size == 0
@@ -335,7 +339,7 @@ func (p OperationPlan) workspaceWrite() bool {
 }
 
 func (p OperationPlan) requiresOperationManager() bool {
-	return p.composeCatalogBound() || p.projectReleaseBound() || p.Kind == siteCertificateBindingKind || p.Kind == nativeLNMPReleaseKind || p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
+	return p.gatewayReleaseBound() || p.composeCatalogBound() || p.projectReleaseBound() || p.Kind == siteCertificateBindingKind || p.Kind == nativeLNMPReleaseKind || p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
 		p.workspaceWrite() || p.Kind == siteQuarantineKind || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == dockerResourceKind || p.Kind == SiteRecoveryDrillKind ||
 		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind
 }
@@ -499,7 +503,7 @@ func (p OperationPlan) rejectionObserved(state string) bool {
 		manifest, ok := p.composeCatalogManifest()
 		return ok && len(manifest.PullImages) != 0
 	}
-	return p.rollbackObserved(state) || p.Kind == siteQuarantineKind && state == quarantineNotDispatched || p.firewallBound() && state == firewallNotDispatched || p.Kind == SiteRecoveryDrillKind && state == recoveryObjectivesMissed ||
+	return p.rollbackObserved(state) || p.gatewayReleaseBound() && state == gatewayReleaseNotDispatched || p.Kind == siteQuarantineKind && state == quarantineNotDispatched || p.firewallBound() && state == firewallNotDispatched || p.Kind == SiteRecoveryDrillKind && state == recoveryObjectivesMissed ||
 		p.composeCatalogBound() && state == composeDeploymentFailed && (p.Action == "install" || p.Action == "recreate" || p.Action == "rollback") ||
 		p.Kind == projectRuntimeInstallKind && state == runtimeInstallNotDispatched ||
 		p.Kind == containerLifecycleKind && state == containerLifecycleNotDispatched ||

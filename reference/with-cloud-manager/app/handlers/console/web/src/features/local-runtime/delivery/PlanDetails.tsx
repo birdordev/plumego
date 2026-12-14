@@ -1,6 +1,7 @@
 import { DetailFields, type DetailField } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
 import { readArchiveManifest, readRecoverySummary, type LocalPlan } from './api'
+import { readGatewayReleasePlan } from './gateway-release/schema'
 import { readGatewayRetirement } from './gateway-retirement'
 import { readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySelfSignedManifest } from './gateway-certificate'
 import { nativeLNMPModeLabel, readNativeLNMPApproval } from './native-lnmp'
@@ -87,6 +88,11 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     if (nativeLNMP.current_version) fields.push([translate('delivery.lnmp_previous'), nativeLNMP.current_version])
     if (nativeLNMP.current_sha256) fields.push([translate('delivery.lnmp_previous_sha'), <code>{nativeLNMP.current_sha256}</code>])
   }
+  const gatewayRelease = plan.kind === 'site-gateway' && plan.action === 'apply' && readGatewayReleasePlan(plan.manifest)
+  if (gatewayRelease) fields.push([translate('gateway_release.changes'), <ul>{gatewayRelease.changes.map((change) =>
+    <li key={change.domain}>{change.action === 'add'
+      ? translate('gateway_release.add_domain', change.domain)
+      : translate('gateway_release.update_domain', change.domain)}</li>)}</ul>])
   const retirement = plan.kind === 'site-gateway' && plan.action === 'retire' && readGatewayRetirement(plan.manifest)
   if (retirement) fields.push(
     [translate('delivery.retirement_application'), <><bdi>{retirement.application}</bdi> <code>{retirement.release}</code></>],

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { time } from '@/shared/api/fields'
 import { request } from '@/features/session/client'
+import { readGatewayReleasePlan } from './gateway-release/schema'
 import { readGatewayRetirement } from './gateway-retirement'
 import { gatewayACMEEvidence, gatewaySelfSignedEvidence, readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySelfSignedManifest } from './gateway-certificate'
 import { readNativeLNMPApproval } from './native-lnmp'
@@ -130,6 +131,12 @@ export const localPlan = z.strictObject({
       (action === 'deploy' || action === 'rollback' && native.mode !== 'install') &&
       native.candidate_sha256 === artifact_sha256 && !resource && !generation && !source && !origin && size === undefined
   }
+  if (kind === 'site-gateway' && action === 'apply' && manifest) {
+    const release = readGatewayReleasePlan(manifest)
+    return !!release && release.target.name === target && release.target.version === version &&
+      release.target.generation === artifact_sha256 && !!baseline_sha256 &&
+      !resource && !generation && !source && !origin && size === undefined
+  }
   if (kind === 'site-gateway' && action === 'retire' && manifest) {
     return !!readGatewayRetirement(manifest) && !!version && !!baseline_sha256 &&
       !resource && !generation && !source && !origin && size === undefined
@@ -205,6 +212,7 @@ export function parsePlan(raw: string): LocalPlan | undefined {
     const result = input.safeParse(JSON.parse(raw))
     if (!result.success) return undefined
     const plan = result.data.plan
+    if (plan.kind === 'site-gateway' && plan.action === 'apply' && plan.manifest) return undefined
     if (plan.kind === 'site-file-quarantine' && readQuarantineManifest(plan.manifest)?.receipt_id !== result.data.id) return undefined
     if ((plan.kind === 'site-project-runtime-install' || plan.kind === 'site-container-lifecycle') && plan.generation) return undefined
     if (plan.kind === 'site-certificate-bind') {

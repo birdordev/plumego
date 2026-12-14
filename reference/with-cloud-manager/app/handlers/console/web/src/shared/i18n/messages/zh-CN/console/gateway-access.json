@@ -30,7 +30,7 @@
   "gateway_access.before": "导入配置中的策略",
   "gateway_access.after": "候选策略",
   "gateway_access.changed_scopes": "已变更的策略范围：{{0}}。",
-  "gateway_access.export_help": "填写不同的新版本并修改至少一条策略后可导出。请在站点主机使用 gateway-plan 预检，再将操作计划导入交付页审批。",
+  "gateway_access.export_help": "填写新版本并修改策略后下载候选配置。由站点管理员登记后，可从「发布网关配置」发起预检和审批。",
   "gateway_access.export": "下载候选网关配置",
   "gateway_access.download_failed": "下载失败，请重试。"
 }
