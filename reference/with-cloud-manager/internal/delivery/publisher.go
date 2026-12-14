@@ -147,6 +147,9 @@ func (p *Publisher) send(ctx context.Context, d Destination, c claim) settlement
 	if d.mail != nil {
 		return d.mail.send(ctx, c)
 	}
+	if d.wecomKey != "" {
+		return d.sendWeCom(ctx, &p.client, c)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.endpoint, bytes.NewReader(c.body))
 	if err != nil {
 		return settlement{state: "failed", reason: "invalid_destination"}

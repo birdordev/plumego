@@ -32,6 +32,7 @@
   "alert_delivery.smtp_rejected": "SMTP rejected the message",
   "alert_delivery.smtp_unavailable": "SMTP service unavailable",
   "alert_delivery.unknown": "Unknown failure",
+  "alert_delivery.channel_wecom": "WeCom",
   "alert_delivery.channel_smtp": "SMTP",
   "alert_delivery.channel_webhook": "Webhook",
   "alert_delivery.http_status": "HTTP {{0}}"

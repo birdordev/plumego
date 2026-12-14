@@ -95,8 +95,10 @@ func validDeliveryTime(at time.Time) bool {
 	return !at.IsZero() && at.Year() >= 1 && at.Year() <= 9999 && at.Nanosecond()%1000 == 0
 }
 
+const ChatDeliveryMigration = "0430_project_alert_chat_delivery"
+
 const deliveryFailureColumns = `o.sink_id,o.public_id::text,o.alert_id::text,o.event_type,
-	CASE WHEN s.alert_mail_only THEN 'smtp' ELSE 'webhook' END,a.rule,o.attempts,o.failed_at,o.failure,o.http_status`
+	COALESCE(s.alert_chat_channel,CASE WHEN s.alert_mail_only THEN 'smtp' ELSE 'webhook' END),a.rule,o.attempts,o.failed_at,o.failure,o.http_status`
 
 const deliveryRetryEligible = `(s.enabled AND s.include_alerts AND o.delivered_at IS NULL AND o.lease_token IS NULL AND o.lease_until IS NULL AND (
 	(o.event_type='project.alert.opened' AND a.resolved_at IS NULL AND (
@@ -195,5 +197,8 @@ func (s Store) AlertDeliveryFailures(ctx context.Context, token string, scope id
 }
 
 func MigrateDeliveryRetries(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, DeliveryRetriesMigration)
+	if err := dbschema.Apply(ctx, db, DeliveryRetriesMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, ChatDeliveryMigration)
 }

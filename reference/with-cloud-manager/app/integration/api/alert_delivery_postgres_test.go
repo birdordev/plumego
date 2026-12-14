@@ -106,7 +106,7 @@ func TestAcceptanceAlertDeliveryRetry(t *testing.T) {
 	})
 	exec(`INSERT INTO cmp_project_alerts (tenant_id,project_id,rule,subject_id,resource_kind,account_id,region,source_status)
 		VALUES ('tenant','project','operation_delayed','failed-delivery-fixture','instance','','','applying')`)
-	waitDeliveryRows(t, db, "failed_at", "project.alert.opened", 2)
+	waitDeliveryRows(t, db, "failed_at", "project.alert.opened", 2, "retry-hook", "retry-mail")
 	hookBefore := <-webDeliveries
 	smtpBefore := <-mailDeliveries
 	// 模拟两个接收端在同一微秒记录同一个事件的终态失败。
@@ -155,7 +155,7 @@ func TestAcceptanceAlertDeliveryRetry(t *testing.T) {
 	send("PUT", group, "admin", `{"after":2,"enabled":true,"rules":["operation_delayed"]}`, 200, nil)
 	exec(`ALTER TABLE cmp_project_audit ADD CONSTRAINT fixture_reject_retry CHECK (action<>'delivery_requeued') NOT VALID`)
 	send("POST", projectDeliveryPath+retrySuffix(web), "admin", retryBody(web), 503, nil)
-	waitDeliveryRows(t, db, "failed_at", "project.alert.opened", 2)
+	waitDeliveryRows(t, db, "failed_at", "project.alert.opened", 2, "retry-hook", "retry-mail")
 	exec("ALTER TABLE cmp_project_audit DROP CONSTRAINT fixture_reject_retry")
 
 	rejectHook.Store(false)
@@ -177,7 +177,7 @@ func TestAcceptanceAlertDeliveryRetry(t *testing.T) {
 		t.Fatalf("concurrent calls did not reuse the result: %+v", receipt)
 	}
 	send("POST", projectDeliveryPath+retrySuffix(smtp), "admin", retryBody(smtp), 200, nil)
-	waitDeliveryRows(t, db, "delivered_at", "project.alert.opened", 2)
+	waitDeliveryRows(t, db, "delivered_at", "project.alert.opened", 2, "retry-hook", "retry-mail")
 	if again := <-webDeliveries; again != hookBefore || again.ID != web.ID {
 		t.Fatalf("Webhook event ID or payload changed on retry: %+v", again)
 	}
@@ -212,7 +212,7 @@ func TestAcceptanceAlertDeliveryRetry(t *testing.T) {
 	exec(`UPDATE cmp_operation_event_outbox SET delivered_at=NULL,failed_at=statement_timestamp(),failure=$1
 		WHERE sink_id='retry-hook' AND event_type='project.alert.opened'`, "unrecognized private failure detail")
 	send("POST", path, "admin", body, 200, nil)
-	waitDeliveryRows(t, db, "failed_at", "project.alert.opened", 1)
+	waitDeliveryRows(t, db, "failed_at", "project.alert.opened", 1, "retry-hook", "retry-mail")
 	var newer alerts.AlertDeliveryPage
 	raw := send("GET", projectDeliveryPath, "admin", "", 200, &newer)
 	if len(newer.Items) != 1 || newer.Items[0].Reason != "unknown" || strings.Contains(raw, "unrecognized private failure detail") {
@@ -221,7 +221,7 @@ func TestAcceptanceAlertDeliveryRetry(t *testing.T) {
 	rejectHook.Store(true)
 	rejectMail.Store(true)
 	exec(`UPDATE cmp_project_alerts SET resolved_at=statement_timestamp(),revision=revision+1 WHERE subject_id='failed-delivery-fixture'`)
-	waitDeliveryRows(t, db, "failed_at", "project.alert.resolved", 2)
+	waitDeliveryRows(t, db, "failed_at", "project.alert.resolved", 2, "retry-hook", "retry-mail")
 	send("POST", projectDeliveryPath+retrySuffix(newer.Items[0]), "admin", retryBody(newer.Items[0]), 409, nil)
 	var recovered alerts.AlertDeliveryPage
 	send("GET", projectDeliveryPath, "admin", "", 200, &recovered)
@@ -241,7 +241,7 @@ func TestAcceptanceAlertDeliveryRetry(t *testing.T) {
 	if !eligible {
 		t.Fatal("recovery could not be retried after its opening event was delivered")
 	}
-	waitDeliveryRows(t, db, "delivered_at", "project.alert.resolved", 1)
+	waitDeliveryRows(t, db, "delivered_at", "project.alert.resolved", 1, "retry-hook", "retry-mail")
 }
 
 type capturedAlertDelivery struct {
@@ -280,17 +280,17 @@ func failedAlertWebhook(t *testing.T) (*httptest.Server, *atomic.Bool, <-chan ca
 	return server, reject, events, secret
 }
 
-func waitDeliveryRows(t *testing.T, db *sql.DB, field, topic string, want int) {
+func waitDeliveryRows(t *testing.T, db *sql.DB, field, topic string, want int, sinks ...string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	tick := time.NewTicker(30 * time.Millisecond)
 	defer tick.Stop()
 	query := fmt.Sprintf(`SELECT count(*) FROM cmp_operation_event_outbox
-		WHERE sink_id IN ('retry-hook','retry-mail') AND event_type=$1 AND %s IS NOT NULL`, field)
+		WHERE sink_id=ANY($2::text[]) AND event_type=$1 AND %s IS NOT NULL`, field)
 	for {
 		var total int
-		if err := db.QueryRowContext(ctx, query, topic).Scan(&total); err != nil {
+		if err := db.QueryRowContext(ctx, query, topic, sinks).Scan(&total); err != nil {
 			t.Fatal(err)
 		}
 		if total == want {

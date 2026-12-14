@@ -5,6 +5,11 @@ import { alertRules } from '../labels'
 import type { AlertDeliveryFailure } from './api'
 
 const dates = new Intl.DateTimeFormat(consoleLocale, { dateStyle: 'medium', timeStyle: 'medium' })
+const channels: Record<AlertDeliveryFailure['channel'], string> = {
+  webhook: translate('alert_delivery.channel_webhook'),
+  smtp: translate('alert_delivery.channel_smtp'),
+  wecom: translate('alert_delivery.channel_wecom'),
+}
 const reasons: Record<AlertDeliveryFailure['reason'], string> = {
   network_error: translate('alert_delivery.network_error'),
   service_unavailable: translate('alert_delivery.service_unavailable'),
@@ -41,7 +46,7 @@ export function DeliveryFailureTable({ items, history, busy, onRetry }: {
   return <ConsoleTable columns={columns} rows={items.map((item) => ({
     key: [item.sink, item.id, item.failed_at].join('/'),
     cells: [
-      <><bdi>{item.sink}</bdi><small className="minor">{item.channel === 'smtp' ? translate('alert_delivery.channel_smtp') : translate('alert_delivery.channel_webhook')}</small></>,
+      <><bdi>{item.sink}</bdi><small className="minor">{channels[item.channel]}</small></>,
       <><button type="button" onClick={() => showAlert(item.alert_id)}>{alertRules[item.rule] ?? item.rule}</button>
         <small className="minor">{item.topic === 'project.alert.opened' ? translate('ui.alert_triggered') : translate('ui.alert_resolved')}</small></>,
       <><time dateTime={item.failed_at}>{dates.format(new Date(item.failed_at))}</time><small className="minor"><code>{item.id}</code></small></>,
