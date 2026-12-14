@@ -129,6 +129,7 @@ func renderLNMP(app Application, model map[string]any, services map[string]any, 
 	web["environment"] = map[string]string{"PLUMEGO_NGINX_CONFIG": strings.ReplaceAll(nginx.render(), "$", "$$")}
 	web["volumes"] = webVolumes
 	model["volumes"] = volumes
+	applyComposeTuning(app.Tuning, services)
 	return json.MarshalIndent(model, "", "  ")
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { translate } from '@/shared/i18n/runtime'
@@ -25,6 +25,8 @@ type Props<T extends Target> = {
   option: (target: T) => string
   compare?: (left: T, right: T) => number
   include?: (target: T) => boolean
+  fields?: (target: T, disabled: boolean) => ReactNode
+  extraInput?: (form: FormData, target: T) => object
 }
 
 export function ConnectorPreflightPanel<T extends Target>(props: Props<T>) {
@@ -46,13 +48,13 @@ function ConnectorPreflightCatalog<T extends Target>(props: Props<T>) {
   return <ConnectorPreflightForm {...props} catalog={catalog} />
 }
 
-function ConnectorPreflightForm<T extends Target>({ connector, api, saved, labels, option, compare, catalog }: Props<T> & { catalog: Record<string, T> }) {
+function ConnectorPreflightForm<T extends Target>({ connector, api, saved, labels, option, compare, catalog, fields, extraInput }: Props<T> & { catalog: Record<string, T> }) {
   const [profile, setProfile] = useState('')
   const [state, setState] = useState<ConnectorPreflight>()
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const active = useRef<AbortController | null>(null)
-  const attempt = useRef<PreflightRequest | null>(null)
+  const attempt = useRef<{ key: string; input: PreflightRequest } | null>(null)
   const target = catalog[profile]
   const waiting = state?.status === 'pending' || state?.status === 'claimed'
 
@@ -100,9 +102,12 @@ function ConnectorPreflightForm<T extends Target>({ connector, api, saved, label
       setError('')
       return
     }
+    const form = new FormData(event.currentTarget)
     await perform(async (signal) => {
-      const input = (!state && attempt.current) || { id: crypto.randomUUID(), profile, generation: target.generation }
-      attempt.current = input
+      const fields = { profile, generation: target.generation, ...extraInput?.(form, target) }
+      const key = JSON.stringify(fields)
+      const input = !state && attempt.current?.key === key ? attempt.current.input : { id: crypto.randomUUID(), ...fields }
+      attempt.current = { key, input }
       setState(undefined)
       const result = await api.preflight(connector, input, signal)
       if (!signal.aborted) setState(result)
@@ -129,6 +134,7 @@ function ConnectorPreflightForm<T extends Target>({ connector, api, saved, label
             <option key={key} value={key}>{option(item)}</option>)}
         </select>
       </label>
+      {target && fields && <div key={profile} onChange={reset}>{fields(target, running || Boolean(waiting))}</div>}
       <button type="submit" disabled={!target || running || waiting && !error}>{
         labels.prepare
       }</button>

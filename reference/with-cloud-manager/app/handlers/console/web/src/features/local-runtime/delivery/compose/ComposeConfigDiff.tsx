@@ -19,13 +19,17 @@ export function ComposeConfigDiff({ diff }: { diff: ConfigDiff }) {
           rows={diff.changes.map((item) => ({
             key: item.path,
             cells: [<code>{item.path}</code>, changes[item.change],
-              value(item.before, item.change === 'added'),
-              value(item.after, item.change === 'removed')],
+              value(item.path, item.before, item.change === 'added'),
+              value(item.path, item.after, item.change === 'removed')],
           }))} />}
   </section>
 }
 
-function value(text: string | undefined, absent: boolean) {
-  if (text !== undefined) return <code><bdi>{text}</bdi></code>
+function value(path: string, text: string | undefined, absent: boolean) {
+  if (text !== undefined) {
+    const megabytes = Number(text) / (1024 * 1024)
+    const content = path.endsWith('/mem_limit') && Number.isInteger(megabytes) ? megabytes + ' MiB' : text
+    return <code><bdi>{content}</bdi></code>
+  }
   return absent ? translate('compose_diff.absent') : translate('compose_diff.site_only')
 }

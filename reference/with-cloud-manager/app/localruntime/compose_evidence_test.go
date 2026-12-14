@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"with-cloud-manager/app/delivery"
 )
 
 func TestComposeEvidenceChecksConfigImageIdentityAndTerminalState(t *testing.T) {
@@ -51,5 +53,40 @@ func TestComposeEvidenceChecksConfigImageIdentityAndTerminalState(t *testing.T) 
 	result.Services[0].Health = "starting"
 	if result.valid(plan, composeDeploymentFailed) {
 		t.Fatal("a starting container was treated as confirmed deployment failure")
+	}
+}
+
+func TestComposeEvidenceChecksResourceSettings(t *testing.T) {
+	requested := delivery.ComposeServiceTuning{CPUMillis: 500, MemoryMiB: 128, Restart: "on-failure"}
+	var inspected composeContainerInspection
+	inspected.HostConfig.NanoCpus = 500_000_000
+	inspected.HostConfig.Memory = 128 << 20
+	inspected.HostConfig.RestartPolicy.Name = "on-failure"
+	if !inspected.matchesTuning(requested) {
+		t.Fatal("the exact runtime settings should pass")
+	}
+	podman := inspected
+	podman.HostConfig.NanoCpus, podman.HostConfig.CpuPeriod, podman.HostConfig.CpuQuota = 0, 100_000, 50_000
+	if !podman.matchesTuning(requested) {
+		t.Fatal("the equivalent CPU quota should pass")
+	}
+	lowerMemory := inspected
+	lowerMemory.HostConfig.Memory--
+	if lowerMemory.matchesTuning(requested) {
+		t.Fatal("a different memory limit should fail")
+	}
+	wrongRestart := inspected
+	wrongRestart.HostConfig.RestartPolicy.Name = "always"
+	if wrongRestart.matchesTuning(requested) {
+		t.Fatal("a different restart policy should fail")
+	}
+	podman.HostConfig.CpuQuota++
+	if podman.matchesTuning(requested) {
+		t.Fatal("a different CPU quota should fail")
+	}
+	requested.Restart = "no"
+	inspected.HostConfig.RestartPolicy.Name = ""
+	if !inspected.matchesTuning(requested) {
+		t.Fatal("an engine reporting no restart policy should pass")
 	}
 }

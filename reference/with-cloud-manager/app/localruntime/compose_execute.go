@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"with-cloud-manager/app/delivery"
 )
 
 func composeSteps(action string) []string {
@@ -27,10 +29,19 @@ func composeSteps(action string) []string {
 }
 
 func findComposeProfile(config collectorConfig, plan OperationPlan) (ComposeProfile, error) {
+	if bundle, found, err := findComposeRevision(config, plan); err != nil {
+		return ComposeProfile{}, err
+	} else if found {
+		return registeredComposeProfile(config, plan, []string{bundle.Profile})
+	}
+	return registeredComposeProfile(config, plan, config.ComposeProfiles)
+}
+
+func registeredComposeProfile(config collectorConfig, plan OperationPlan, files []string) (ComposeProfile, error) {
 	var profile ComposeProfile
 	var loadErr error
 	found := false
-	for _, file := range config.ComposeProfiles {
+	for _, file := range files {
 		raw, err := privateFile(file, 4096)
 		if err != nil {
 			return ComposeProfile{}, err
@@ -59,9 +70,38 @@ func findComposeProfile(config collectorConfig, plan OperationPlan) (ComposeProf
 
 func composeOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (_ string, _ bool, _ *ComposeDeploymentEvidence, retErr error) {
 	plan := op.Plan
-	profile, err := findComposeProfile(config, plan)
+	catalog, catalogBound := plan.composeCatalogManifest()
+	if plan.composeCatalogBound() && !catalogBound {
+		return "", false, nil, operationError("plan", ErrInvalid)
+	}
+	if !catalogBound && delivery.IsComposeRevision(plan.Version) {
+		if _, generated, err := findComposeRevision(config, plan); err != nil || generated {
+			return "", false, nil, operationError("plan", errors.Join(ErrConflict, err))
+		}
+	}
+	var profile ComposeProfile
+	var persist func(context.Context) error
+	var err error
+	if execute && catalog.Edit != nil {
+		var cleanup func() error
+		profile, persist, cleanup, err = openComposeEdit(ctx, config, catalog)
+		if cleanup != nil {
+			defer func() { retErr = errors.Join(retErr, operationError("revision_cleanup", cleanup())) }()
+		}
+	} else {
+		profile, err = findComposeProfile(config, plan)
+	}
 	if err != nil {
 		return "", false, nil, operationError("profile", err)
+	}
+	var tuning *delivery.ComposeTuning
+	if catalogBound && delivery.IsComposeRevision(plan.Version) {
+		bundle, err := delivery.ReadComposeBundle(filepath.Join(profile.Directory, "bundle.json"))
+		if err != nil || bundle.Profile != filepath.Join(profile.Directory, "profile.json") ||
+			bundle.Application.Version != plan.Version || bundle.SHA256 != catalog.Target.BundleSHA {
+			return "", false, nil, operationError("revision", errors.Join(ErrConflict, err))
+		}
+		tuning = bundle.Application.Tuning
 	}
 	client, close, err := localDockerClient(profile.Socket)
 	if err != nil {
@@ -77,10 +117,6 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 	}
 	described, err := describeComposePlan(profile, plan.Action, raw)
 	expected := plan.SHA256
-	catalog, catalogBound := plan.composeCatalogManifest()
-	if plan.composeCatalogBound() && !catalogBound {
-		return "", false, nil, operationError("plan", ErrInvalid)
-	}
 	if catalogBound {
 		expected = catalog.Resolved.PlanSHA256
 	}
@@ -139,6 +175,14 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 				return composeImagePreparationFailed, true, nil, operationError("authorization", err)
 			}
 		}
+		if persist != nil {
+			if err := persist(ctx); err != nil {
+				return "", false, nil, operationError("revision", err)
+			}
+			if err := beforeWrite(ctx); err != nil {
+				return "", false, nil, operationError("authorization", err)
+			}
+		}
 		if catalogBound {
 			if err := profile.verifyEngine(ctx, client); err != nil {
 				return "", false, nil, operationError("engine", err)
@@ -174,7 +218,7 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 				if err := profile.verifyEngine(ctx, client); err != nil {
 					return "", true, nil, errors.Join(writeErr, operationError("engine", err))
 				}
-				evidence, err := composeExecutionEvidence(ctx, client, catalog, stamp, composeDeploymentFailed)
+				evidence, err := composeExecutionEvidence(ctx, client, catalog, stamp, composeDeploymentFailed, tuning)
 				if err != nil {
 					return "", true, nil, errors.Join(writeErr, operationError("readback", err))
 				}
@@ -184,7 +228,7 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 		return "", true, nil, errors.Join(writeErr, operationError("readback", ErrConflict))
 	}
 	if plan.matchesState(state) {
-		evidence, err := composeExecutionEvidence(ctx, client, catalog, stamp, state)
+		evidence, err := composeExecutionEvidence(ctx, client, catalog, stamp, state, tuning)
 		if err != nil {
 			return "", execute, nil, errors.Join(writeErr, operationError("readback", err))
 		}

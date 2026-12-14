@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"with-cloud-manager/app/delivery"
@@ -78,8 +79,18 @@ func readInstalledComposeConfig(ctx context.Context, cfg collectorConfig, target
 	if !validLabel.MatchString(state.version) {
 		return nil, ErrMissing
 	}
-	var catalogErr error
-	for _, entry := range cfg.ComposeCatalog {
+	if delivery.IsComposeRevision(state.version) {
+		plan := OperationPlan{Kind: "compose", Target: target.Project, Version: state.version}
+		bundle, found, err := findComposeRevision(cfg, plan)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			return readComposeBaseline(ctx, cfg, target, state, bundle)
+		}
+	}
+	entries, catalogErr := composeCatalogDefinitions(ctx, cfg)
+	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, errors.Join(err, catalogErr)
 		}
@@ -88,28 +99,30 @@ func readInstalledComposeConfig(ctx context.Context, cfg collectorConfig, target
 			catalogErr = errors.Join(catalogErr, err)
 			continue
 		}
-		if bundle.Application.Version != state.version || bundle.Application.Name != target.Project ||
-			!slices.Contains(cfg.ComposeProfiles, bundle.Profile) {
+		if bundle.Application.Version != state.version || bundle.Application.Name != target.Project {
 			continue
 		}
-		profile, err := findComposeProfile(cfg, OperationPlan{Kind: "compose", Target: target.Project, Version: state.version})
-		if err != nil {
-			return nil, err
-		}
-		if profile.File != filepath.Join(filepath.Dir(bundle.Profile), "compose.json") || profile.Socket != target.Socket ||
-			profile.EngineID != target.EngineID || profile.Runtime != target.Runtime || profile.Binary != target.Binary {
-			return nil, ErrConflict
-		}
-		raw, err := profile.run(ctx, "config", "--format", "json")
-		if err != nil {
-			return nil, errors.Join(ErrConflict, err)
-		}
-		if digest(raw) != state.configuration {
-			return nil, ErrConflict
-		}
-		return raw, nil
+		return readComposeBaseline(ctx, cfg, target, state, bundle)
 	}
 	return nil, errors.Join(ErrMissing, catalogErr)
+}
+
+func readComposeBaseline(ctx context.Context, cfg collectorConfig, target ComposeProfile, state composeCatalogState,
+	bundle delivery.ComposeBundle,
+) ([]byte, error) {
+	profile, err := findComposeProfile(cfg, OperationPlan{Kind: "compose", Target: target.Project, Version: state.version})
+	if err != nil {
+		return nil, err
+	}
+	if profile.File != filepath.Join(filepath.Dir(bundle.Profile), "compose.json") || profile.Socket != target.Socket ||
+		profile.EngineID != target.EngineID || profile.Runtime != target.Runtime || profile.Binary != target.Binary {
+		return nil, ErrConflict
+	}
+	raw, err := profile.run(ctx, "config", "--format", "json")
+	if err != nil || digest(raw) != state.configuration {
+		return nil, errors.Join(ErrConflict, err)
+	}
+	return raw, nil
 }
 
 func appendComposeConfigChanges(changes []composeConfigChange, path string, before, after any) []composeConfigChange {
@@ -177,6 +190,9 @@ func composeConfigDelta(path string, before, after any) composeConfigChange {
 
 func publicComposeDiffValue(path string, value any) string {
 	text, ok := value.(string)
+	if isComposeTuningPath(path) {
+		return publicComposeTuningValue(path, value)
+	}
 	if !ok {
 		return ""
 	}
@@ -191,6 +207,40 @@ func publicComposeDiffValue(path string, value any) string {
 	default:
 		return ""
 	}
+}
+
+func isComposeTuningPath(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/services/")
+	service, key, found := strings.Cut(rest, "/")
+	return ok && found && (service == "web" || service == "php" || service == "database") &&
+		(key == "restart" || key == "mem_limit" || key == "cpus")
+}
+
+func publicComposeTuningValue(path string, value any) string {
+	var text string
+	switch v := value.(type) {
+	case string:
+		text = v
+	case float64:
+		text = strconv.FormatFloat(v, 'f', -1, 64)
+	default:
+		return ""
+	}
+	switch {
+	case strings.HasSuffix(path, "/restart"):
+		if slices.Contains([]string{"no", "always", "unless-stopped", "on-failure"}, text) {
+			return text
+		}
+	case strings.HasSuffix(path, "/cpus"):
+		if n, err := strconv.ParseFloat(text, 64); err == nil && n > 0 && n <= 32 && strconv.FormatFloat(n, 'f', -1, 64) == text {
+			return text
+		}
+	case strings.HasSuffix(path, "/mem_limit"):
+		if n, err := strconv.ParseUint(text, 10, 64); err == nil && n > 0 && n <= 65536<<20 && strconv.FormatUint(n, 10) == text {
+			return text
+		}
+	}
+	return ""
 }
 
 func (d *composeConfigDiff) valid(action, current string) bool {

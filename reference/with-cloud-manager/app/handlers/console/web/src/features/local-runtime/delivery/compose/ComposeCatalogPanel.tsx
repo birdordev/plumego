@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { translate } from '@/shared/i18n/runtime'
 import type { LocalOperation } from '../api'
 import { composeCatalogTargets, readComposeCatalogManifest, type ManagedContainerRuntime } from '../compose-catalog'
@@ -6,19 +6,30 @@ import { ConnectorPreflightPanel } from '../ConnectorPreflightPanel'
 import { defineConnectorPreflight } from '../connector-preflight-api'
 import { operationActionLabel } from '../labels'
 import { siteTemplateLabel } from '../site-catalog'
+import { ComposeEditFields } from './ComposeEditFields'
+import { composeDraftInput } from './configuration-draft'
 
 export function ComposeCatalogPanel({ connector, saved, runtime }: {
   connector: string; saved: (operation: LocalOperation) => void; runtime?: ManagedContainerRuntime
 }) {
-  const api = useMemo(() => defineConnectorPreflight('compose', composeCatalogTargets, (plan) =>
-    plan.kind === 'compose' && Boolean(plan.manifest) &&
-    (!runtime || readComposeCatalogManifest(plan.manifest)?.target.runtime === runtime)), [runtime])
-  return <ConnectorPreflightPanel key={runtime} connector={connector} saved={saved} api={api}
-    include={runtime ? (target) => target.runtime === runtime : undefined} labels={{
-    title: translate('delivery.compose_catalog'),
-    empty: translate('delivery.compose_catalog_empty'),
+  const [editing, setEditing] = useState(false)
+  const api = useMemo(() => defineConnectorPreflight('compose', composeCatalogTargets, (plan) => {
+    const manifest = plan.kind === 'compose' ? readComposeCatalogManifest(plan.manifest) : undefined
+    return Boolean(manifest && Boolean(manifest.configuration_edit) === editing && (!runtime || manifest.target.runtime === runtime))
+  }), [editing, runtime])
+  return <>
+    <div className="filters">
+      <button type="button" aria-pressed={!editing} onClick={() => setEditing(false)}>{translate('delivery.compose_catalog')}</button>
+      <button type="button" aria-pressed={editing} onClick={() => setEditing(true)}>{translate('compose_edit.title')}</button>
+    </div>
+    <ConnectorPreflightPanel key={String(editing) + ':' + runtime} connector={connector} saved={saved} api={api}
+      include={(target) => (!runtime || target.runtime === runtime) && (!editing || Boolean(target.editable))}
+      fields={editing ? (target, disabled) => <ComposeEditFields template={target.template} disabled={disabled} /> : undefined}
+      extraInput={editing ? (form, target) => composeDraftInput(form, target.template) : undefined} labels={{
+    title: editing ? translate('compose_edit.title') : translate('delivery.compose_catalog'),
+    empty: editing ? translate('compose_edit.empty') : translate('delivery.compose_catalog_empty'),
     target: translate('delivery.site_target'),
-    prepare: translate('delivery.compose_catalog_prepare'),
+    prepare: editing ? translate('compose_edit.preview') : translate('delivery.compose_catalog_prepare'),
     waiting: translate('delivery.compose_catalog_waiting'),
     ineligible: translate('delivery.compose_catalog_ineligible'),
     unavailable: translate('delivery.compose_catalog_unavailable'),
@@ -26,6 +37,7 @@ export function ComposeCatalogPanel({ connector, saved, runtime }: {
     target.project + ' / ' + target.version,
     siteTemplateLabel(target.template),
     target.runtime === 'docker' ? 'Docker' : 'Podman',
-    operationActionLabel('compose', target.action),
+    ...(editing ? [] : [operationActionLabel('compose', target.action)]),
   ].join(' · ')} />
+  </>
 }

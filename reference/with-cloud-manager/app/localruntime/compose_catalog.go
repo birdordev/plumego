@@ -10,12 +10,14 @@ import (
 )
 
 const maxComposeCatalogBundles = 16
+const maxComposeRevisionRoots = 4
 
 type composeCatalogEntry struct {
 	Bundle              string            `json:"bundle"`
 	Actions             []string          `json:"actions"`
 	RegistryCredentials map[string]string `json:"registry_credentials,omitempty"`
 	RegistryRefs        []string          `json:"registry_refs,omitempty"`
+	ConfigurationRoot   string            `json:"configuration_revisions,omitempty"`
 }
 
 type composeCatalogTarget struct {
@@ -27,6 +29,7 @@ type composeCatalogTarget struct {
 	Action       string `json:"action"`
 	BundleSHA    string `json:"bundle_sha256"`
 	Generation   string `json:"generation"`
+	Editable     bool   `json:"editable,omitempty"`
 }
 
 func validComposeCatalogTemplate(name string) bool {
@@ -42,6 +45,7 @@ func (t composeCatalogTarget) key() string { return composeCatalogKey(t.Project,
 func (t composeCatalogTarget) valid() bool {
 	return validLabel.MatchString(t.Project) && validLabel.MatchString(t.Version) && validComposeCatalogTemplate(t.Template) &&
 		(t.Runtime == "docker" || t.Runtime == "podman") && len(composeSteps(t.Action)) > 0 &&
+		(!t.Editable || t.Action == "recreate" && !delivery.IsComposeRevision(t.Version)) &&
 		t.LoopbackPort >= 1024 && t.LoopbackPort <= 65535 && validSHA(t.BundleSHA) && validSHA(t.Generation)
 }
 
@@ -51,11 +55,19 @@ func (cfg collectorConfig) validComposeCatalog() bool {
 		return false
 	}
 	seen := make(map[string]bool, len(cfg.ComposeCatalog))
+	revisions := make(map[string]bool, maxComposeRevisionRoots)
 	for _, entry := range cfg.ComposeCatalog {
 		if !cleanAbsolute(entry.Bundle) || len(entry.Actions) == 0 || len(entry.Actions) > 5 || seen[entry.Bundle] {
 			return false
 		}
 		seen[entry.Bundle] = true
+		if entry.ConfigurationRoot != "" {
+			root := entry.ConfigurationRoot
+			if len(revisions) >= maxComposeRevisionRoots || !cleanAbsolute(root) || revisions[root] {
+				return false
+			}
+			revisions[root] = true
+		}
 		bindings, err := cfg.RegistryProfiles.resolve(entry.RegistryRefs, entry.RegistryCredentials)
 		if err != nil || len(bindings) > 3 {
 			return false
@@ -81,9 +93,6 @@ func describeComposeCatalogBundle(cfg collectorConfig, path string) (delivery.Co
 	if err != nil {
 		return bundle, ComposeProfile{}, err
 	}
-	if !slices.Contains(cfg.ComposeProfiles, bundle.Profile) {
-		return bundle, ComposeProfile{}, ErrConflict
-	}
 	input := OperationPlan{Kind: "compose", Target: bundle.Application.Name, Version: bundle.Application.Version}
 	profile, err := findComposeProfile(cfg, input)
 	if err != nil {
@@ -103,8 +112,8 @@ func describeComposeCatalogBundle(cfg collectorConfig, path string) (delivery.Co
 func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCatalogTargets, map[string]composeCatalogEntry, error) {
 	targets := make(composeCatalogTargets)
 	entries := make(map[string]composeCatalogEntry)
-	var catalogErr error
-	for _, entry := range cfg.ComposeCatalog {
+	definitions, catalogErr := composeCatalogDefinitions(ctx, cfg)
+	for _, entry := range definitions {
 		if err := ctx.Err(); err != nil {
 			return targets, entries, errors.Join(catalogErr, err)
 		}
@@ -125,6 +134,7 @@ func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCat
 		for _, action := range entry.Actions {
 			t := composeCatalogTarget{Project: bundle.Application.Name, Version: bundle.Application.Version,
 				Template: bundle.Application.Template, Runtime: runtime, LoopbackPort: bundle.Target.Port, Action: action, BundleSHA: bundle.SHA256}
+			t.Editable = action == "recreate" && entry.ConfigurationRoot != ""
 			key := t.key()
 			if _, exists := targets[key]; exists {
 				return make(composeCatalogTargets), nil, errors.Join(catalogErr, ErrConflict)
@@ -149,7 +159,8 @@ func (entry composeCatalogEntry) bindTarget(target composeCatalogTarget, profile
 		Profile             ComposeProfile
 		RegistryCredentials map[string]string `json:",omitempty"`
 		RegistryRefs        []string          `json:",omitempty"`
-	}{target, profile, entry.RegistryCredentials, entry.RegistryRefs})
+		ConfigurationRoot   string            `json:",omitempty"`
+	}{target, profile, entry.RegistryCredentials, entry.RegistryRefs, entry.ConfigurationRoot})
 	if err != nil {
 		return composeCatalogTarget{}, err
 	}

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"with-cloud-manager/app/delivery"
 )
 
 type ComposeDeploymentEvidence struct {
@@ -25,14 +27,14 @@ type composeInstanceIdentity struct {
 	ID, Service string
 }
 
-func composeExecutionEvidence(ctx context.Context, client *http.Client, approved composeCatalogManifest, stamp, state string) (*ComposeDeploymentEvidence, error) {
+func composeExecutionEvidence(ctx context.Context, client *http.Client, approved composeCatalogManifest, stamp, state string, tuning *delivery.ComposeTuning) (*ComposeDeploymentEvidence, error) {
 	if approved.Diff == nil {
 		return nil, nil
 	}
-	return observeComposeEvidence(ctx, client, approved, stamp, state)
+	return observeComposeEvidence(ctx, client, approved, stamp, state, tuning)
 }
 
-func observeComposeEvidence(ctx context.Context, client *http.Client, approved composeCatalogManifest, stamp, state string) (*ComposeDeploymentEvidence, error) {
+func observeComposeEvidence(ctx context.Context, client *http.Client, approved composeCatalogManifest, stamp, state string, tuning *delivery.ComposeTuning) (*ComposeDeploymentEvidence, error) {
 	plan := approved.Resolved
 	containers, err := composeContainers(ctx, client, plan.Project)
 	if err != nil {
@@ -67,6 +69,9 @@ func observeComposeEvidence(ctx context.Context, client *http.Client, approved c
 			inspected.State.Running != (status == "running") {
 			return nil, ErrConflict
 		}
+		if tuning != nil && state != composeDeploymentFailed && !inspected.matchesTuning(composeServiceTuning(tuning, expected.Service)) {
+			return nil, ErrConflict
+		}
 		result.Services = append(result.Services, ComposeInstanceEvidence{
 			Service: expected.Service, ContainerID: inspected.ID, ImageID: imageID, State: status, Health: composeHealth(inspected),
 		})
@@ -75,6 +80,39 @@ func observeComposeEvidence(ctx context.Context, client *http.Client, approved c
 		return nil, ErrConflict
 	}
 	return result, nil
+}
+
+func composeServiceTuning(tuning *delivery.ComposeTuning, service string) delivery.ComposeServiceTuning {
+	switch service {
+	case "web":
+		return tuning.Web
+	case "database":
+		return tuning.Database
+	case "php":
+		return tuning.PHP
+	default:
+		return delivery.ComposeServiceTuning{}
+	}
+}
+
+func (c composeContainerInspection) matchesTuning(t delivery.ComposeServiceTuning) bool {
+	host := c.HostConfig
+	restart := host.RestartPolicy.Name
+	if restart == "" {
+		restart = "no"
+	}
+	if t.MemoryMiB != 0 && host.Memory != int64(t.MemoryMiB)<<20 ||
+		t.Restart != "" && restart != t.Restart {
+		return false
+	}
+	if t.CPUMillis == 0 {
+		return true
+	}
+	if host.NanoCpus != 0 {
+		return host.NanoCpus == int64(t.CPUMillis)*1_000_000
+	}
+	return host.CpuPeriod > 0 && host.CpuPeriod <= 1_000_000 && host.CpuQuota > 0 && host.CpuQuota <= 32_000_000 &&
+		host.CpuQuota*1000 == host.CpuPeriod*int64(t.CPUMillis)
 }
 
 func composeHealth(inspected composeContainerInspection) string {

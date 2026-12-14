@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { composeConfigDiff } from './compose/config-diff'
+import { composeDraft, validDraftTemplate } from './compose/configuration-draft'
 import { validRegistryAuthority } from './registry-authority'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/u)
@@ -14,7 +15,10 @@ const image = z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,220}@sha256:[a-f0-9]{64
 const target = z.strictObject({
   project: label, version, template, runtime, action, bundle_sha256: hash, generation: hash,
   loopback_port: z.number().int().min(1024).max(65535),
-})
+  editable: z.literal(true).optional(),
+}).refine((item) => !item.editable || (item.action === 'recreate' && !/^cfg-[a-f0-9]{60}$/u.test(item.version)))
+
+export type ComposeCatalogTarget = z.infer<typeof target>
 
 export const composeCatalogTargets = z.record(hash, target)
 
@@ -31,8 +35,9 @@ const manifest = z.strictObject({
   images: z.array(z.strictObject({ service: label, reference: image })).min(1).max(3),
   pull_images: z.array(label).min(1).max(3).optional(),
   config_diff: composeConfigDiff.optional(),
+  configuration_edit: z.strictObject({ anchor: target, draft: composeDraft }).optional(),
   external_volumes: z.array(label).max(4).optional(),
-}).refine(({ target, resolved, images, current_config_sha256, pull_images, config_diff }) =>
+}).refine(({ target, resolved, images, current_config_sha256, pull_images, config_diff, configuration_edit }) =>
   target.project === resolved.project && target.version === resolved.version && target.action === resolved.action &&
   target.runtime === (resolved.runtime ?? 'docker') && resolved.services.length === images.length &&
   new Set(resolved.services).size === resolved.services.length &&
@@ -43,6 +48,11 @@ const manifest = z.strictObject({
       images.some((item) => item.service === service && validRegistryAuthority(item.reference.split('/', 1)[0]))))) &&
   (!config_diff || ((config_diff.baseline === 'initial') === (target.action === 'install') &&
     (target.action !== 'start' && target.action !== 'stop' || config_diff.changes.length === 0))) &&
+  (!configuration_edit || (configuration_edit.anchor.editable && target.action === 'recreate' &&
+    !target.editable && /^cfg-[a-f0-9]{60}$/u.test(target.version) && config_diff?.baseline === 'verified' &&
+    configuration_edit.anchor.project === target.project && configuration_edit.anchor.template === target.template &&
+    configuration_edit.anchor.runtime === target.runtime && configuration_edit.anchor.loopback_port === target.loopback_port &&
+    validDraftTemplate(configuration_edit.draft, target.template))) &&
   (target.action === 'install' ? !current_config_sha256 : Boolean(current_config_sha256)))
 
 export function readComposeCatalogManifest(raw: string | undefined) {

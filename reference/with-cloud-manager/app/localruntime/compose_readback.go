@@ -20,6 +20,13 @@ type composeContainerInspection struct {
 		Labels      map[string]string
 		Healthcheck *struct{ Test []string }
 	}
+	HostConfig struct {
+		NanoCpus      int64
+		CpuQuota      int64
+		CpuPeriod     int64
+		Memory        int64
+		RestartPolicy struct{ Name string }
+	}
 }
 
 func inspectComposeContainer(ctx context.Context, client *http.Client, container composeContainer) (composeContainerInspection, error) {

@@ -18,20 +18,23 @@ import (
 
 func TestComposeCatalogPreflightApproval(t *testing.T) {
 	t.Run("successful deployment", func(t *testing.T) {
-		checkComposeCatalogPreflightApproval(t, "succeeded", "running", true)
+		checkComposeCatalogPreflightApproval(t, "succeeded", "running", true, false)
 	})
 	t.Run("confirmed deployment failure", func(t *testing.T) {
-		checkComposeCatalogPreflightApproval(t, "rejected", "compose_deployment_failed", true)
+		checkComposeCatalogPreflightApproval(t, "rejected", "compose_deployment_failed", true, false)
 	})
 	t.Run("private image preparation failure", func(t *testing.T) {
-		checkComposeCatalogPreflightApproval(t, "rejected", "compose_image_preparation_failed", true)
+		checkComposeCatalogPreflightApproval(t, "rejected", "compose_image_preparation_failed", true, false)
 	})
 	t.Run("legacy approval without structured readback", func(t *testing.T) {
-		checkComposeCatalogPreflightApproval(t, "succeeded", "running", false)
+		checkComposeCatalogPreflightApproval(t, "succeeded", "running", false, false)
+	})
+	t.Run("configuration revision", func(t *testing.T) {
+		checkComposeCatalogPreflightApproval(t, "succeeded", "running", true, true)
 	})
 }
 
-func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, diff bool) {
+func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, diff, editing bool) {
 	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
@@ -63,25 +66,39 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 		}
 	}
 	plan := composeCatalogApprovalFixture(t, state == "compose_image_preparation_failed", diff)
-	key := composeFixtureDigest(strings.Join([]string{"compose-catalog-v1", plan.Target, plan.Version, plan.Action}, "\x00"))
+	if editing {
+		plan = composeEditApprovalFixture(t, plan)
+	}
 	var manifest struct {
 		Target json.RawMessage
 		Pull   []string        `json:"pull_images"`
 		Diff   json.RawMessage `json:"config_diff"`
+		Edit   *struct {
+			Anchor json.RawMessage
+			Draft  json.RawMessage
+		} `json:"configuration_edit"`
 	}
 	if err := json.Unmarshal([]byte(plan.Manifest), &manifest); err != nil {
 		t.Fatal(err)
 	}
-	var target struct{ Generation string }
-	if err := json.Unmarshal(manifest.Target, &target); err != nil {
+	catalogTarget := manifest.Target
+	if manifest.Edit != nil {
+		catalogTarget = manifest.Edit.Anchor
+	}
+	var target struct{ Version, Action, Generation string }
+	if err := json.Unmarshal(catalogTarget, &target); err != nil {
 		t.Fatal(err)
 	}
-	targets := map[string]json.RawMessage{key: manifest.Target}
+	key := composeFixtureDigest(strings.Join([]string{"compose-catalog-v1", plan.Target, target.Version, target.Action}, "\x00"))
+	targets := map[string]json.RawMessage{key: catalogTarget}
 	const preflight = editConnector + "/compose-preflights"
 	const claimURL = editConnector + "/compose-preflight-claim"
 	const operations = editConnector + "/operations"
 	const id = "00000000-0000-4000-8000-000000000051"
-	input := map[string]string{"id": id, "profile": key, "generation": target.Generation}
+	input := map[string]any{"id": id, "profile": key, "generation": target.Generation}
+	if manifest.Edit != nil {
+		input["draft"] = manifest.Edit.Draft
+	}
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", localruntime.Registration{ID: "site", Agent: "agent"}, 201, nil)
 	send("PUT", editConnector+"/observation", "agent", json.RawMessage(registryPolicyObservation), 200, nil)
 	send("GET", editConnector+"/compose-targets", "viewer", nil, 403, nil)
@@ -91,12 +108,30 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 	send("POST", preflight, "admin", input, 201, nil)
 	send("GET", preflight+"/"+id, "reviewer", nil, 403, nil)
 	var claim struct {
-		Work  map[string]string
+		Work  map[string]json.RawMessage
 		Lease string
 	}
 	send("POST", claimURL, "agent", targets, 200, &claim)
-	if claim.Work["id"] != id || claim.Work["profile"] != key || claim.Lease == "" {
+	if string(claim.Work["id"]) != workspaceJSON(t, id) || string(claim.Work["profile"]) != workspaceJSON(t, key) || claim.Lease == "" {
 		t.Fatal("worker did not receive the version-bound preflight lease")
+	}
+	if manifest.Edit != nil {
+		if len(claim.Work["draft"]) == 0 {
+			t.Fatal("worker did not receive the requested configuration")
+		}
+		changed := plan
+		var original struct{ Title string }
+		if err := json.Unmarshal(manifest.Edit.Draft, &original); err != nil {
+			t.Fatal(err)
+		}
+		if original.Title == "" {
+			t.Fatal("configuration approval fixture requires a requested title")
+		}
+		draft := strings.Replace(string(manifest.Edit.Draft), workspaceJSON(t, original.Title), `"Unapproved draft"`, 1)
+		changed.Manifest = strings.Replace(changed.Manifest, string(manifest.Edit.Draft), draft, 1)
+		changed.SHA256 = composeFixturePlanDigest(changed)
+		send("PUT", preflight+"/"+id+"/receipt", "agent",
+			map[string]any{"lease": claim.Lease, "status": "ready", "plan": changed}, 409, nil)
 	}
 	send("PUT", preflight+"/"+id+"/receipt", "agent",
 		map[string]any{"lease": claim.Lease, "status": "ready", "plan": plan}, 200, nil)
@@ -206,6 +241,43 @@ func composeCatalogApprovalFixture(t *testing.T, pulls, diff bool) localruntime.
 		p.Manifest += `,"config_diff":{"baseline":"initial","changes":[{"path":"/services/web/image","change":"added","after":"registry.example.test/team/python@sha256:` + bundle + `"}]}`
 	}
 	p.Manifest += "}"
-	p.SHA256 = composeFixtureDigest(strings.Join([]string{"site-compose-catalog-v1", p.Target, p.Version, p.Action, config, p.BaselineSHA256, p.Manifest}, "\x00"))
+	p.SHA256 = composeFixturePlanDigest(p)
 	return p
+}
+
+func composeFixturePlanDigest(p localruntime.OperationPlan) string {
+	return composeFixtureDigest(strings.Join([]string{"site-compose-catalog-v1", p.Target, p.Version, p.Action, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))
+}
+
+func composeEditApprovalFixture(t *testing.T, original localruntime.OperationPlan) localruntime.OperationPlan {
+	t.Helper()
+	if path := os.Getenv("CMP_TEST_COMPOSE_EDIT_PLAN"); path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan localruntime.OperationPlan
+		if err := json.Unmarshal(raw, &plan); err != nil {
+			t.Fatal(err)
+		}
+		return plan
+	}
+	baseSHA, baseGeneration, bundle := strings.Repeat("e", 64), strings.Repeat("d", 64), strings.Repeat("1", 64)
+	oldVersion := original.Version
+	original.Version, original.Action = "cfg-"+strings.Repeat("2", 60), "recreate"
+	nextGeneration := composeFixtureDigest(strings.Join([]string{"compose-edit-v1", baseGeneration, original.Version, bundle}, "\x00"))
+	config, engine := original.ArtifactSHA256, strings.Repeat("c", 64)
+	resolved := localruntime.ComposePlan{Project: original.Target, Version: original.Version, Action: original.Action,
+		Services: []string{"web"}, EngineSHA256: engine, ConfigSHA256: config}
+	resolved.PlanSHA256 = composeFixtureDigest(workspaceJSON(t, resolved))
+	target := func(version, digest, generation string) string {
+		return `{"project":"catalog-site","version":"` + version + `","template":"static-site","runtime":"docker","loopback_port":18881,"action":"recreate","bundle_sha256":"` + digest + `","generation":"` + generation + `"`
+	}
+	original.Manifest = `{"target":` + target(original.Version, bundle, nextGeneration) + `},"resolved":` + workspaceJSON(t, resolved) +
+		`,"instances_sha256":"` + engine + `","current_config_sha256":"` + baseSHA + `","dependencies_sha256":"` + engine +
+		`","images":[{"service":"web","reference":"registry.example.test/team/python@sha256:` + baseSHA +
+		`"}],"config_diff":{"baseline":"verified","current_version":"` + oldVersion + `","changes":[{"path":"/services/web/environment/SITE_TITLE","change":"changed","before":"Original","after":"Edited"}]},` +
+		`"configuration_edit":{"anchor":` + target(oldVersion, baseSHA, baseGeneration) + `,"editable":true},"draft":{"title":"Edited","tuning":{}}}}`
+	original.SHA256 = composeFixturePlanDigest(original)
+	return original
 }

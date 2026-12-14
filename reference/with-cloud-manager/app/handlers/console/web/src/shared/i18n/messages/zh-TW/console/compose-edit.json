@@ -1,0 +1,18 @@
+{
+  "compose_edit.title": "編輯站台設定",
+  "compose_edit.empty": "站台管理員尚未開放可編輯的 Compose 應用程式。",
+  "compose_edit.preview": "預覽設定變更",
+  "compose_edit.site_title": "公開站台標題",
+  "compose_edit.inherit_help": "留空時使用所選站台版本的設定。預覽會與核驗後的目前部署進行比較。",
+  "compose_edit.web": "Web 服務",
+  "compose_edit.database": "資料庫",
+  "compose_edit.php": "PHP-FPM",
+  "compose_edit.cpu": "CPU 上限（毫核心）",
+  "compose_edit.memory": "記憶體上限（MiB）",
+  "compose_edit.restart": "重新啟動原則",
+  "compose_edit.inherit": "沿用站台版本",
+  "compose_edit.restart_unless_stopped": "除非手動停止",
+  "compose_edit.restart_always": "一律重新啟動",
+  "compose_edit.restart_failure": "失敗時重新啟動",
+  "compose_edit.restart_no": "停用自動重新啟動"
+}

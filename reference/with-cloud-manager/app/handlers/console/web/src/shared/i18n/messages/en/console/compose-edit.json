@@ -1,0 +1,18 @@
+{
+  "compose_edit.title": "Edit site configuration",
+  "compose_edit.empty": "The site administrator has not enabled editing for any Compose application.",
+  "compose_edit.preview": "Preview configuration changes",
+  "compose_edit.site_title": "Public site title",
+  "compose_edit.inherit_help": "Leave fields blank to use the selected site version’s settings. The preview compares them with the verified current deployment.",
+  "compose_edit.web": "Web service",
+  "compose_edit.database": "Database",
+  "compose_edit.php": "PHP-FPM",
+  "compose_edit.cpu": "CPU limit (millicores)",
+  "compose_edit.memory": "Memory limit (MiB)",
+  "compose_edit.restart": "Restart policy",
+  "compose_edit.inherit": "Use site version setting",
+  "compose_edit.restart_unless_stopped": "Unless manually stopped",
+  "compose_edit.restart_always": "Always",
+  "compose_edit.restart_failure": "On failure",
+  "compose_edit.restart_no": "Disable automatic restart"
+}

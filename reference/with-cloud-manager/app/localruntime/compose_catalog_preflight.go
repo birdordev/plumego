@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/internal/identity"
 )
 
@@ -15,9 +16,10 @@ const ComposeCatalogMigration = "0416_local_compose_catalog"
 type composeCatalogTargets map[string]composeCatalogTarget
 
 type composeCatalogInput struct {
-	ID         string `json:"id"`
-	Profile    string `json:"profile"`
-	Generation string `json:"generation"`
+	ID         string                 `json:"id"`
+	Profile    string                 `json:"profile"`
+	Generation string                 `json:"generation"`
+	Draft      *delivery.ComposeDraft `json:"draft,omitempty"`
 }
 
 func composeCatalogPreflights() connectorPreflights[composeCatalogTargets, composeCatalogInput] {
@@ -29,7 +31,7 @@ func composeCatalogPreflights() connectorPreflights[composeCatalogTargets, compo
 func (t composeCatalogTargets) empty() bool { return len(t) == 0 }
 
 func (t composeCatalogTargets) valid() bool {
-	if t == nil || len(t) > maxComposeCatalogBundles*5 {
+	if t == nil || len(t) > maxComposeCatalogBundles*5+maxComposeRevisionRoots*delivery.MaxComposeRevisions*3 {
 		return false
 	}
 	for key, item := range t {
@@ -43,22 +45,24 @@ func (t composeCatalogTargets) valid() bool {
 func (i composeCatalogInput) preflightID() string { return i.ID }
 
 func (i composeCatalogInput) valid() bool {
-	return workspaceJobID.MatchString(i.ID) && validSHA(i.Profile) && validSHA(i.Generation)
+	return workspaceJobID.MatchString(i.ID) && validSHA(i.Profile) && validSHA(i.Generation) && (i.Draft == nil || i.Draft.Valid(""))
 }
 
 func (i composeCatalogInput) matches(t composeCatalogTargets) bool {
 	found, ok := t[i.Profile]
-	return ok && found.Generation == i.Generation
+	return ok && found.Generation == i.Generation && (i.Draft == nil || found.Editable && i.Draft.Valid(found.Template))
 }
 
 func (i composeCatalogInput) matchesPlan(p OperationPlan) bool {
 	m, ok := p.composeCatalogManifest()
-	return p.valid() && ok && m.Target.key() == i.Profile && m.Target.Generation == i.Generation
+	target := m.authorizationTarget()
+	return ok && p.valid() && target.key() == i.Profile && target.Generation == i.Generation &&
+		(i.Draft == nil && m.Edit == nil || i.Draft != nil && m.Edit != nil && *i.Draft == m.Edit.Draft)
 }
 
 func (i composeCatalogInput) matchesCatalogPlan(t composeCatalogTargets, p OperationPlan) bool {
 	m, ok := p.composeCatalogManifest()
-	return ok && m.Target.key() == i.Profile && m.Target.Generation == i.Generation && t[i.Profile] == m.Target
+	return ok && i.matchesPlan(p) && t[i.Profile] == m.authorizationTarget()
 }
 
 func checkComposeCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
@@ -70,7 +74,8 @@ func checkComposeCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, 
 	if err != nil {
 		return err
 	}
-	if t[m.Target.key()] != m.Target {
+	target := m.authorizationTarget()
+	if t[target.key()] != target {
 		return ErrConflict
 	}
 	return nil
@@ -95,7 +100,7 @@ func (a agent) pollComposeCatalog(ctx context.Context) error {
 }
 
 func prepareComposeCatalog(ctx context.Context, cfg collectorConfig, work composeCatalogInput, target composeCatalogTarget, entry composeCatalogEntry) (*OperationPlan, error) {
-	if entry.Bundle == "" || work.Profile != target.key() || work.Generation != target.Generation {
+	if entry.Bundle == "" || !work.matches(composeCatalogTargets{target.key(): target}) {
 		return nil, ErrConflict
 	}
 	bundle, profile, err := describeComposeCatalogBundle(cfg, entry.Bundle)
@@ -106,6 +111,15 @@ func prepareComposeCatalog(ctx context.Context, cfg collectorConfig, work compos
 	if err != nil || bound != target || !entry.bindsComposeImages(bundle.Application) {
 		return nil, errors.Join(ErrConflict, err)
 	}
+	if work.Draft != nil {
+		return prepareComposeEdit(ctx, cfg, work, target, entry, bundle)
+	}
+	return prepareComposeCandidate(ctx, cfg, work, target, entry, profile, nil)
+}
+
+func prepareComposeCandidate(ctx context.Context, cfg collectorConfig, work composeCatalogInput, target composeCatalogTarget,
+	entry composeCatalogEntry, profile ComposeProfile, edit *composeEdit,
+) (*OperationPlan, error) {
 	client, closeClient, err := localDockerClient(profile.Socket)
 	if err != nil {
 		return nil, err
@@ -153,9 +167,14 @@ func prepareComposeCatalog(ctx context.Context, cfg collectorConfig, work compos
 	if err != nil {
 		return nil, err
 	}
+	if edit != nil {
+		if err := verifyComposeEditBaseline(cfg, entry, edit.Anchor, state, diff); err != nil {
+			return nil, err
+		}
+	}
 	m := composeCatalogManifest{Target: target, Resolved: resolved, CurrentConfigSHA: state.configuration,
 		InstancesSHA: state.instances, DependenciesSHA: dependencies.fingerprint(images),
-		Images: images, ExternalVolumes: dependencies.external, PullImages: pending, Diff: &diff}
+		Images: images, ExternalVolumes: dependencies.external, PullImages: pending, Diff: &diff, Edit: edit}
 	body, err := json.Marshal(m)
 	if err != nil {
 		return nil, err

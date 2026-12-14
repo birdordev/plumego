@@ -25,8 +25,9 @@ func prepareComposeCatalogExecution(ctx context.Context, cfg collectorConfig, pr
 	approved composeCatalogManifest, raw []byte,
 ) (composeCatalogDependencies, []composePreparedPull, error) {
 	targets, entries, catalogErr := composeCatalogEntries(ctx, cfg)
-	key := approved.Target.key()
-	if targets[key] != approved.Target {
+	authorized := approved.authorizationTarget()
+	key := authorized.key()
+	if targets[key] != authorized {
 		return composeCatalogDependencies{}, nil, errors.Join(ErrConflict, catalogErr)
 	}
 	state, err := readComposeCatalogState(ctx, client, approved.Resolved, approved.Target.LoopbackPort)
@@ -39,6 +40,11 @@ func prepareComposeCatalogExecution(ctx context.Context, cfg collectorConfig, pr
 		if err != nil || approved.Diff.Baseline != diff.Baseline || approved.Diff.CurrentVersion != diff.CurrentVersion ||
 			!slices.Equal(approved.Diff.Changes, diff.Changes) {
 			return composeCatalogDependencies{}, nil, errors.Join(ErrConflict, err)
+		}
+		if approved.Edit != nil {
+			if err := verifyComposeEditBaseline(cfg, entries[key], approved.Edit.Anchor, state, diff); err != nil {
+				return composeCatalogDependencies{}, nil, err
+			}
 		}
 	}
 	images, volumes, err := composeCatalogResources(raw, approved.Resolved)

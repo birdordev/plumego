@@ -4,6 +4,8 @@
 
 无公网的站点可通过 `compose-offline-import` 校验 OCI 布局，将固定摘要镜像导入本地 TLS 仓库并生成可登记的版本制品。 [离线导入操作说明](compose-offline-import.md)
 
+站点可按应用开放控制台配置编辑。公开标题、服务资源限制和重启策略以独立版本发布，沿用预检、审批及回滚。 [配置编辑](compose-configuration-edit.md)
+
 在连接器现有配置中保留引擎、项目授权、执行进程数和操作日志，追加版本及允许的操作。配置中的 `profile.json` 和 `bundle.json` 须来自同一次制品准备。一个连接器最多登记 16 个版本制品。
 
 ```json

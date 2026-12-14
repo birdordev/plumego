@@ -23,6 +23,7 @@ type composeCatalogManifest struct {
 	ExternalVolumes  []string              `json:"external_volumes,omitempty"`
 	PullImages       []string              `json:"pull_images,omitempty"`
 	Diff             *composeConfigDiff    `json:"config_diff,omitempty"`
+	Edit             *composeEdit          `json:"configuration_edit,omitempty"`
 }
 
 func (p OperationPlan) composeCatalogBound() bool { return p.Kind == "compose" && p.Manifest != "" }
@@ -36,7 +37,7 @@ func (p OperationPlan) composeCatalogManifest() (composeCatalogManifest, bool) {
 		!validSHA(m.Resolved.ConfigSHA256) || !validSHA(m.InstancesSHA) || !validSHA(m.DependenciesSHA) ||
 		!validSHA(p.BaselineSHA256) || m.Resolved.ArtifactDigest() != p.ArtifactSHA256 ||
 		!validComposeCatalogState(p.Action, m.Resolved.ConfigSHA256, m.CurrentConfigSHA) ||
-		!validComposeCatalogResources(m) || !m.Diff.valid(p.Action, m.CurrentConfigSHA) {
+		!validComposeCatalogResources(m) || !m.Diff.valid(p.Action, m.CurrentConfigSHA) || !m.validEdit() {
 		return m, false
 	}
 	resolved := m.Resolved

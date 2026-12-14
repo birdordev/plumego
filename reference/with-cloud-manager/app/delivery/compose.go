@@ -93,6 +93,7 @@ func composeSpec(app Application, target ComposeTarget) ([]byte, error) {
 	if len(env) > 0 {
 		web["environment"] = env
 	}
+	applyComposeTuning(app.Tuning, services)
 	return json.MarshalIndent(model, "", "  ")
 }
 

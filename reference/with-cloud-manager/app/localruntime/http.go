@@ -189,6 +189,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	retirementPreflightHTTP().hints(hints, operation)
 	nativeLNMPPreflightHTTP().hints(hints, operation)
 	composeCatalogHTTP().hints(hints, operation)
+	composeEditOpenAPI(hints)
 	firewallPreflightHTTP().hints(hints, operation)
 	projectRuntimePreflightHTTP().hints(hints, operation)
 	projectReleasePreflightHTTP().hints(hints, operation)

@@ -37,15 +37,16 @@ func Catalog() []Template {
 func ValidPinnedImage(image string) bool { return imagePattern.MatchString(image) }
 
 type Application struct {
-	Name       string    `json:"name"`
-	Version    string    `json:"version"`
-	Template   string    `json:"template"`
-	Image      string    `json:"image"`
-	Port       int       `json:"port"`
-	HealthPath string    `json:"health_path"`
-	Title      string    `json:"title,omitempty"`
-	Database   *Database `json:"database,omitempty"`
-	LNMP       *LNMP     `json:"lnmp,omitempty"`
+	Name       string         `json:"name"`
+	Version    string         `json:"version"`
+	Template   string         `json:"template"`
+	Image      string         `json:"image"`
+	Port       int            `json:"port"`
+	HealthPath string         `json:"health_path"`
+	Title      string         `json:"title,omitempty"`
+	Database   *Database      `json:"database,omitempty"`
+	LNMP       *LNMP          `json:"lnmp,omitempty"`
+	Tuning     *ComposeTuning `json:"tuning,omitempty"`
 }
 
 type Database struct {
@@ -71,6 +72,9 @@ func (app Application) Validate() error {
 	}
 	if app.Template != "lnmp" && app.LNMP != nil {
 		return errors.New("lnmp settings require the lnmp template")
+	}
+	if app.Tuning != nil && !app.Tuning.Valid(app.Template) {
+		return errors.New("invalid Compose service settings")
 	}
 	switch app.Template {
 	case "static-site":

@@ -9,6 +9,13 @@ function publicValue(field: string, value: string | undefined): boolean {
   if (value === undefined) return true
   if (field === '/name') return version.safeParse(value).success
   if (field === '/services/web/environment/SITE_TITLE') return value.length <= 120 && !/[\r\n\u0000$]/u.test(value)
+  if (/^\/services\/(web|database|php)\/restart$/u.test(field)) return /^(always|unless-stopped|on-failure|no)$/u.test(value)
+  if (/^\/services\/(web|database|php)\/cpus$/u.test(field)) {
+    return /^(0|[1-9]\d*)(\.\d*[1-9])?$/u.test(value) && Number(value) > 0 && Number(value) <= 32
+  }
+  if (/^\/services\/(web|database|php)\/mem_limit$/u.test(field)) {
+    return /^[1-9]\d*$/u.test(value) && Number(value) <= 68719476736
+  }
   return /^\/services\/[A-Za-z0-9][A-Za-z0-9_.-]*\/image$/u.test(field) &&
     /^[a-z0-9][a-z0-9._:/-]{0,220}@sha256:[a-f0-9]{64}$/u.test(value)
 }
