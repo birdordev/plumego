@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/birdordev/plumego/contract"
 	"github.com/birdordev/plumego/x/openapi"
@@ -18,10 +20,14 @@ const firewallScanRoute = connectorRoute + "/firewall-scan"
 const firewallScanCorrelationRoute = "/v1/tenants/:tenant/projects/:project/firewall-scan-correlations"
 
 func readFirewallScanCorrelations(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
-	if r.URL.RawQuery != "" {
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	subject := values.Get("subject")
+	tag, hasPrefix := strings.CutPrefix(subject, "scan/")
+	if err != nil || len(values) != 0 && (len(values) != 1 || len(values["subject"]) != 1 ||
+		!hasPrefix || !firewallScanSourceTag.MatchString(tag)) {
 		return nil, ErrInvalid
 	}
-	return store.firewallScanCorrelations(ctx, req.token, req.scope)
+	return store.firewallScanCorrelations(ctx, req.token, req.scope, subject)
 }
 
 func publishFirewallScan(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
@@ -36,8 +42,11 @@ func publishFirewallScan(ctx context.Context, store Store, r *http.Request, req 
 }
 
 func firewallScanHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
-	hints["GET "+firewallScanCorrelationRoute] = operation("readFirewallScanCorrelations", "200",
+	correlations := operation("readFirewallScanCorrelations", "200",
 		"Read bounded cross-site firewall observations for the same source without releasing source tags", false)
+	correlations.Params = []openapi.Param{{Name: "subject", In: "query", Schema: openapi.String,
+		Description: "Optional public subject from a cross-site firewall scan alert"}}
+	hints["GET "+firewallScanCorrelationRoute] = correlations
 	op := operation("publishFirewallScanObservation", "200", "Record a bounded, site-scoped firewall detection summary", true)
 	op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
 	op.Body = &openapi.RequestBody{Required: true, Content: map[string]openapi.MediaType{

@@ -4,5 +4,9 @@
   "scan_correlation.coverage": "仅汇总启用关联的连接器最近 90 秒的上报，最多展示 20 组及每组 20 条观测。",
   "scan_correlation.connectors": "同一来源 · {{0}} 个连接器",
   "scan_correlation.scope": "采集范围",
-  "scan_correlation.observed": "窗口结束时间"
+  "scan_correlation.observed": "窗口结束时间",
+  "scan_correlation.alert": "跨站点关联扫描",
+  "scan_correlation.ended": "关联观测已结束",
+  "scan_correlation.show_all": "查看所有扫描关联",
+  "scan_correlation.incident_empty": "此告警当前没有多站点关联观测。"
 }

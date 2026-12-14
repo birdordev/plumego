@@ -14,16 +14,19 @@ export default function LocalRuntimePage({ base, filters }: { base: string; filt
   const trafficSite = query.get('traffic_site') ?? undefined
   const certificateSource = query.get('certificate_source') ?? undefined
   const operation = query.get('operation') ?? undefined
+  const scanSubject = query.get('scan_incident') ?? undefined
   const openDelivery = query.get('delivery') === '1'
-  return <ConnectorWorkspace key={JSON.stringify([base, initialConnector, certificateSource, trafficSite, operation, openDelivery])}
+  return <ConnectorWorkspace key={JSON.stringify([base, initialConnector, certificateSource, trafficSite, operation, openDelivery, scanSubject])}
     base={base} initialConnector={initialConnector} certificateSource={certificateSource}
-    trafficSite={trafficSite} operation={operation} openDelivery={openDelivery} />
+    trafficSite={trafficSite} operation={operation} openDelivery={openDelivery} scanSubject={scanSubject} />
 }
 
-function ConnectorWorkspace({ base, initialConnector, certificateSource, trafficSite, operation, openDelivery }:
-  { base: string; initialConnector: string; certificateSource?: string; trafficSite?: string; operation?: string; openDelivery: boolean }) {
+function ConnectorWorkspace({ base, initialConnector, certificateSource, trafficSite, operation, openDelivery, scanSubject }:
+  { base: string; initialConnector: string; certificateSource?: string; trafficSite?: string; operation?: string; openDelivery: boolean; scanSubject?: string }) {
   const connectors = base + '/local-connectors'
-  const [correlate, setCorrelate] = useState(false)
+  const [correlate, setCorrelate] = useState(Boolean(scanSubject))
+  const [subject, setSubject] = useState(scanSubject)
+  const correlations = base + '/firewall-scan-correlations' + (subject ? '?' + new URLSearchParams({ subject }) : '')
   const [after, setAfter] = useState('')
   const [selection, setSelection] = useState(initialConnector)
   const [revision, refresh] = useState(0)
@@ -34,7 +37,9 @@ function ConnectorWorkspace({ base, initialConnector, certificateSource, traffic
       <button type="button" onClick={() => refresh((value) => value + 1)}>{translate('ui.refresh_list')}</button>
       {after ? <button type="button" onClick={() => setAfter('')}>{translate('ui.back_to_first_page')}</button> : null}
     </div>
-    {correlate ? <FirewallScanCorrelations key={revision} target={base + '/firewall-scan-correlations'} show={setSelection} /> : null}
+    {correlate && subject ? <button type="button" onClick={() => setSubject(undefined)}>{translate('scan_correlation.show_all')}</button> : null}
+    {correlate ? <FirewallScanCorrelations key={correlations + ':' + revision} target={correlations}
+      selected={Boolean(subject)} show={setSelection} /> : null}
     <ConnectorList key={after + ':' + revision}
       target={connectors + (after ? '?' + new URLSearchParams({ after }) : '')}
       show={setSelection} next={setAfter} />

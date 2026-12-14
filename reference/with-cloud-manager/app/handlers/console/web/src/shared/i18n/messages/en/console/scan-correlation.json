@@ -4,5 +4,9 @@
   "scan_correlation.coverage": "Reports from participating connectors within the last 90 seconds. Up to 20 groups and 20 observations per group.",
   "scan_correlation.connectors": "Same source · {{0}} connectors",
   "scan_correlation.scope": "Collection scope",
-  "scan_correlation.observed": "Window end time"
+  "scan_correlation.observed": "Window end time",
+  "scan_correlation.alert": "Correlated cross-site scan",
+  "scan_correlation.ended": "Correlation no longer observed",
+  "scan_correlation.show_all": "Show all scan correlations",
+  "scan_correlation.incident_empty": "This alert has no current cross-site observations."
 }

@@ -829,6 +829,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := localruntime.MigrateFirewallScanCorrelation(ctx, db); err != nil {
 		return fmt.Errorf("firewall scan correlation migration: %w", err)
 	}
+	if err := localruntime.MigrateFirewallCorrelationAlerts(ctx, db); err != nil {
+		return fmt.Errorf("firewall correlation alerts migration: %w", err)
+	}
 	if err := operations.MigrateLoadBalancerTLSPolicy(ctx, db); err != nil {
 		return errors.New("load balancer TLS policy migration failed")
 	}

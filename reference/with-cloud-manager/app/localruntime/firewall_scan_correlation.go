@@ -72,6 +72,7 @@ type firewallScanCorrelationSite struct {
 }
 
 type firewallScanCorrelation struct {
+	Subject        string                        `json:"subject"`
 	Sites          []firewallScanCorrelationSite `json:"sites"`
 	ConnectorCount int                           `json:"connector_count"`
 }
@@ -80,20 +81,16 @@ type firewallScanCorrelations struct {
 	Items []firewallScanCorrelation `json:"items"`
 }
 
-func (s Store) firewallScanCorrelations(ctx context.Context, token string, scope identity.Scope) (firewallScanCorrelations, error) {
+func (s Store) firewallScanCorrelations(ctx context.Context, token string, scope identity.Scope, subject string) (firewallScanCorrelations, error) {
 	result := firewallScanCorrelations{Items: []firewallScanCorrelation{}}
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (retErr error) {
-		rows, err := tx.QueryContext(ctx, `SELECT count(DISTINCT w.connector_id),
-			to_json((array_agg(jsonb_build_object('connector',w.connector_id,'scope',w.scope,
-				'observed_through',w.observed_through) ORDER BY w.observed_through DESC,w.connector_id,w.scope))[1:20])::text
-			FROM cmp_local_firewall_scan_watermarks w
-			JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
-			CROSS JOIN LATERAL jsonb_array_elements_text(w.source_tags) tag(value)
-			WHERE (w.tenant_id,w.project_id)=($1,$2) AND c.revoked_at IS NULL AND w.source_tags<>'[]'
-			AND w.observed_through>=statement_timestamp()-interval '90 seconds'
-			AND (w.observed_through AT TIME ZONE 'UTC')::date=(statement_timestamp() AT TIME ZONE 'UTC')::date
-			GROUP BY tag.value HAVING count(DISTINCT w.connector_id)>1
-			ORDER BY count(DISTINCT w.connector_id) DESC,max(w.observed_through) DESC,tag.value LIMIT 20`, scope.Tenant, scope.Project)
+		rows, err := tx.QueryContext(ctx, `SELECT subject,count(DISTINCT connector_id),
+			to_json((array_agg(jsonb_build_object('connector',connector_id,'scope',scope,
+				'observed_through',observed_through) ORDER BY observed_through DESC,connector_id,scope))[1:20])::text
+			FROM cmp_local_firewall_scan_recent_sources
+			WHERE (tenant_id,project_id)=($1,$2) AND ($3='' OR subject=$3)
+			GROUP BY subject HAVING count(DISTINCT connector_id)>1
+			ORDER BY count(DISTINCT connector_id) DESC,max(observed_through) DESC,subject LIMIT 20`, scope.Tenant, scope.Project, subject)
 		if err != nil {
 			return err
 		}
@@ -101,7 +98,7 @@ func (s Store) firewallScanCorrelations(ctx context.Context, token string, scope
 		for rows.Next() {
 			var item firewallScanCorrelation
 			var raw string
-			if err := rows.Scan(&item.ConnectorCount, &raw); err != nil {
+			if err := rows.Scan(&item.Subject, &item.ConnectorCount, &raw); err != nil {
 				return err
 			}
 			if err := json.Unmarshal([]byte(raw), &item.Sites); err != nil {

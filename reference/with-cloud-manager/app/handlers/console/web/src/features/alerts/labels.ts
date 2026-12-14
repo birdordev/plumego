@@ -43,6 +43,7 @@ const projectAlertRules = {
   website_traffic_source_unhealthy: translate('website_health.alert'),
   website_traffic_threshold: translate('traffic.threshold_alert'),
   firewall_scan_detected: translate('firewall.scan_detected'),
+  firewall_scan_correlated: translate('scan_correlation.alert'),
   site_integrity_drift: translate('integrity.drift'),
   site_integrity_unverified: translate('integrity.unverified'),
   operation_review: translate('ui.operation_pending_review'),
@@ -138,6 +139,7 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
     if (reason === 'aligned') return translate('integrity.recovered')
     if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
   }
+  if (rule === 'firewall_scan_correlated' && reason === 'monitoring_ended') return translate('scan_correlation.ended')
   if (rule === 'firewall_scan_detected' && reason === 'aligned') return translate('firewall.scan_cleared')
   if (isContainerAlertRule(rule)) {
     if (reason === 'aligned') return translate('container_monitor.alert_aligned')
