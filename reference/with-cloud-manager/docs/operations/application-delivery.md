@@ -830,12 +830,13 @@ site-delivery container-plan -container "$container_profile" -action restart -id
 ```sh
 site-delivery container-lifecycle-plan -container "$profile" -action create -id "$operation"
 site-delivery container-lifecycle-status -container "$profile"
+site-delivery container-lifecycle-plan -container "$profile" -action start -id "$start_operation"
 site-delivery container-lifecycle-plan -container "$profile" -action retire -id "$retire_operation"
 ```
 
-创建回执包含完整容器 ID，容器保持未启动。`container-lifecycle-status` 输出的 `managed_container` 可保存为私有 JSON 并登记到 `managed_containers`，继续使用原有启停审批。退役前先停机，使用创建时的同一容器配置生成退役计划。退役按批准的完整 ID 删除，保留所有卷和网络。容器可写层随容器删除，持久数据应放在挂载卷。回执丢失后接管者只核实引擎；若名称已被替换、依赖有变化或无法确认原 ID 消失，操作保持待对账。
+创建回执包含完整容器 ID，容器保持未启动。可用同一配置预检和申请 `start`、`stop`、`restart`、`pause`、`resume`，计划绑定完整容器 ID 和预检状态。`container-lifecycle-status` 仍会输出 `managed_container`，供已采用 `managed_containers` 的站点继续登记。退役前先停机，使用创建时的同一容器配置生成退役计划。退役按批准的完整 ID 删除，保留所有卷和网络。容器可写层随容器删除，持久数据应放在挂载卷。回执丢失后接管者只读回引擎状态。若同名对象已被替换、依赖已变化或无法验证结果，操作保持待对账。
 
-在隔离 Docker 或 Podman 引擎上使用一次性 profile，可通过 `CMP_TEST_CONTAINER_LIFECYCLE_PROFILE="$profile" go test ./app/localruntime -run '^TestLiveContainerLifecycle$' -v` 复跑创建、启停、退役和同名替换验收。测试需要可持续运行的镜像默认进程或 `command`。
+在隔离 Docker 或 Podman 引擎上使用一次性 profile，可通过 `CMP_TEST_CONTAINER_LIFECYCLE_PROFILE="$profile" go test ./app/localruntime -run '^TestLiveContainerLifecycle$' -v` 复跑创建、启动、重启、暂停、恢复、停止、退役和同名替换验收。测试需要可持续运行的镜像默认进程或 `command`。
 
 ### 准备原生项目
 

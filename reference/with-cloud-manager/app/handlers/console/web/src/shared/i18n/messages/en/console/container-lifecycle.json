@@ -1,5 +1,6 @@
 {
   "container_lifecycle.operation": "Container action",
+  "container_lifecycle.source_status": "State at preflight",
   "container_lifecycle.empty": "No standalone container profiles are available from this connector.",
   "container_lifecycle.profile": "Registered container profile",
   "container_lifecycle.prepare": "Check container and dependencies",

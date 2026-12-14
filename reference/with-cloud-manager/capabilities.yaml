@@ -230,7 +230,7 @@ platform:
   local-workspace-stream-download: revision-fenced-256mib-encrypted-range-download-with-session-scoped-browser-checkpoints
   local-workspace-stream-upload: bounded-sha256-256mib-encrypted-upload-with-project-reservations-and-approved-site-publication
   local-project-runtime-console: site-registered-native-runtime-preflight-independent-approval-and-digest-receipt-reconciliation
-  local-container-lifecycle-console: site-registered-docker-and-podman-create-and-retire-with-generation-bound-preflight-approval-and-container-id-readback
+  local-container-lifecycle-console: site-registered-docker-and-podman-create-start-stop-restart-pause-resume-and-retire-with-generation-bound-preflight-approval-and-container-id-readback
   local-connector-observations: project-bound-viewer-identity-with-sequenced-snapshots-and-terminal-revocation
   local-connector-diagnostic-timeline: project-and-connector-scoped-heartbeats-host-services-fleet-containers-pods-approved-operations-and-alerts
   local-recovery-ledger: project-scoped-site-restore-approvals-and-verified-rpo-rto-readback-with-cross-connector-pagination

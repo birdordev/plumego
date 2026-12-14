@@ -37,7 +37,12 @@ type lifecycleContainerState struct {
 }
 
 func (s lifecycleContainerState) stopped() bool {
-	return s.Status == "created" || s.Status == "configured" || s.Status == "exited" || s.Status == "stopped"
+	status := lifecycleControlStatus(s.Status)
+	return status == "created" || status == "exited"
+}
+
+func (s lifecycleContainerState) baseline(dependencies string) string {
+	return digest([]byte(strings.Join([]string{dependencies, s.ID, s.Status, s.StartedAt, s.FinishedAt}, "\x00")))
 }
 
 func (p containerLifecycle) dependencies(ctx context.Context) (lifecycleDependencies, error) {
@@ -166,8 +171,8 @@ func (p containerLifecycle) matchesNetworks(mode, name string, networks map[stri
 }
 
 func (p containerLifecycle) preflight(ctx context.Context, action string) (lifecycleDependencies, lifecycleContainerState, error) {
-	if !p.checkEngine(ctx) {
-		return lifecycleDependencies{}, lifecycleContainerState{}, errObservation
+	if err := p.verifyEngine(ctx); err != nil {
+		return lifecycleDependencies{}, lifecycleContainerState{}, err
 	}
 	deps, err := p.dependencies(ctx)
 	if err != nil {
@@ -177,7 +182,7 @@ func (p containerLifecycle) preflight(ctx context.Context, action string) (lifec
 	if err != nil {
 		return lifecycleDependencies{}, lifecycleContainerState{}, err
 	}
-	if action == "create" && state.ID != "" || action == "retire" && (state.ID == "" || !state.stopped()) {
+	if !state.allows(action) {
 		return lifecycleDependencies{}, lifecycleContainerState{}, ErrConflict
 	}
 	return deps, state, nil

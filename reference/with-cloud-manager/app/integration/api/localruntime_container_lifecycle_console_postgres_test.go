@@ -49,9 +49,9 @@ func TestAcceptanceContainerLifecycleConsole(t *testing.T) {
 		t.Fatalf("unexpected target catalog: %+v", targets)
 	}
 	const id = "7b3aa889-1234-4000-8000-000000000001"
-	body := workspaceJSON(t, map[string]string{"id": id, "profile": key, "generation": generation, "action": "retire"})
+	body := workspaceJSON(t, map[string]string{"id": id, "profile": key, "generation": generation, "action": "restart"})
 	send("POST", containerLifecyclePreflight, "viewer", body, 403, nil)
-	send("POST", containerLifecyclePreflight, "admin", strings.Replace(body, "retire", "start", 1), 400, nil)
+	send("POST", containerLifecyclePreflight, "admin", strings.Replace(body, "restart", "kill", 1), 400, nil)
 	send("POST", containerLifecyclePreflight, "admin", body, 201, nil)
 	item := containerLifecyclePreflight + "/" + id
 	send("GET", item, "reviewer", "", 403, nil)
@@ -60,8 +60,8 @@ func TestAcceptanceContainerLifecycleConsole(t *testing.T) {
 		Work  map[string]string `json:"work"`
 	}
 	send("POST", claimPath, "agent", catalog, 200, &claim)
-	if claim.Work["id"] != id || claim.Work["action"] != "retire" || claim.Lease == "" {
-		t.Fatal("connector did not acquire the scoped retirement preflight")
+	if claim.Work["id"] != id || claim.Work["action"] != "restart" || claim.Lease == "" {
+		t.Fatal("connector did not acquire the scoped restart preflight")
 	}
 	plan := lifecycleConsolePlan(generation)
 	receipt := map[string]any{"lease": claim.Lease, "status": "ready", "plan": plan}
@@ -110,13 +110,26 @@ func TestAcceptanceContainerLifecycleConsole(t *testing.T) {
 	send("POST", operation+"/authorize", "agent", auth, 409, nil)
 	send("POST", claimPath, "agent", catalog, 200, nil)
 	send("POST", operation+"/authorize", "agent", auth, 200, nil)
+	result := map[string]any{"sha256": plan.SHA256, "lease": work.Lease, "status": "succeeded", "state": "running",
+		"container": map[string]string{"container_id": strings.Repeat("c", 64)}}
+	result["state"] = "stopped"
+	send("PUT", operation+"/receipt", "agent", workspaceJSON(t, result), 409, nil)
+	result["state"] = "running"
+	result["container"] = map[string]string{"container_id": strings.Repeat("d", 64)}
+	send("PUT", operation+"/receipt", "agent", workspaceJSON(t, result), 409, nil)
+	result["container"] = map[string]string{"container_id": strings.Repeat("c", 64)}
+	var succeeded localruntime.Operation
+	send("PUT", operation+"/receipt", "agent", workspaceJSON(t, result), 200, &succeeded)
+	if succeeded.Status != "succeeded" || succeeded.Receipt == nil || succeeded.Receipt.State != "running" || succeeded.Approver != "reviewer" {
+		t.Fatalf("restart result was not linked to the approval: %+v", succeeded)
+	}
 }
 
 func lifecycleConsolePlan(generation string) localruntime.OperationPlan {
-	plan := localruntime.OperationPlan{Kind: "site-container-lifecycle", Target: "cache", Version: "v1", Action: "retire",
+	plan := localruntime.OperationPlan{Kind: "site-container-lifecycle", Target: "cache", Version: "v1", Action: "restart",
 		Resource: "cache-container", ArtifactSHA256: generation, BaselineSHA256: strings.Repeat("b", 64), Generation: generation,
 		Manifest: `{"runtime":"docker","image_id":"sha256:` + strings.Repeat("e", 64) + `","dependencies_sha256":"` +
-			strings.Repeat("f", 64) + `","container_id":"` + strings.Repeat("c", 64) + `"}`}
+			strings.Repeat("f", 64) + `","container_id":"` + strings.Repeat("c", 64) + `","source_status":"running"}`}
 	plan.SHA256 = lifecycleConsolePlanDigest(plan)
 	return plan
 }

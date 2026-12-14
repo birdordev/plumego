@@ -1,5 +1,6 @@
 {
   "container_lifecycle.operation": "容器动作",
+  "container_lifecycle.source_status": "预检时的容器状态",
   "container_lifecycle.empty": "此连接器暂无可用的独立容器配置。",
   "container_lifecycle.profile": "已登记容器配置",
   "container_lifecycle.prepare": "预检容器与依赖",

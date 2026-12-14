@@ -53,7 +53,7 @@ func (i containerLifecyclePreflightInput) preflightID() string { return i.ID }
 
 func (i containerLifecyclePreflightInput) valid() bool {
 	return workspaceJobID.MatchString(i.ID) && validSHA(i.Profile) && validSHA(i.Generation) &&
-		(i.Action == "create" || i.Action == "retire")
+		validContainerLifecycleAction(i.Action)
 }
 
 func (i containerLifecyclePreflightInput) matches(catalog containerLifecycleTargets) bool {

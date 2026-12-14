@@ -154,6 +154,7 @@ API 容器使用镜像里的 `cloud-manager probe ready` 检查 `/readyz`，`up 
 - **资源管理** [对象存储、托管数据库和缓存](docs/resources/object-storage-and-databases.md)、[Kubernetes 集群、节点池、存储、服务、入口和工作负载](docs/resources/kubernetes.md)、[公网 DNS、负载均衡和弹性公网 IP](docs/resources/public-networking.md)、[云盘、快照和镜像](docs/resources/block-storage-and-images.md)、[实例和网络资源变更](docs/resources/instance-and-network-changes.md)
 - **Pod 监控** [接入与使用](docs/resources/pod-monitor.md)、[私网和容量验收](docs/acceptance/pod-monitor.md)
 - **容器监控** [Docker Compose、独立容器及 Colima 的 Docker／containerd 接入](docs/resources/container-monitor.md)
+- **独立容器操作** [Docker／Podman 容器的网页预检、状态变更审批和回执](docs/operations/container-lifecycle-console.md)
 - **操作与恢复** [项目操作、审计、服务目录和告警](docs/operations/project-operations.md)、[浏览器和云厂商控制台](docs/operations/console.md)、[操作执行、故障恢复和事件投递](docs/operations/recovery-and-events.md)
 - **应用交付** [版本化应用、Compose 与 k3s 安装、域名 HTTPS 和数据恢复](docs/operations/application-delivery.md)、[原生项目运行时安装](docs/operations/project-runtime-console.md)
 - **站点恢复台账** [跨连接器恢复审批与 RPO／RTO 回执](docs/operations/recovery-ledger.md)

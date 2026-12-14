@@ -2,10 +2,8 @@ package localruntime
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 )
@@ -56,19 +54,14 @@ func TestLiveContainerLifecycle(t *testing.T) {
 	if err != nil || info.ManagedContainer == nil || info.ManagedContainer.Container != evidence.ContainerID {
 		t.Fatalf("management profile: %+v %v", info, err)
 	}
-	data, err := json.Marshal(info.ManagedContainer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	managed := filepath.Join(t.TempDir(), "managed.json")
-	if err := os.WriteFile(managed, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	liveLifecycleControl(t, ctx, managed, "start", "running")
+	start := liveLifecycleControl(t, ctx, cfg, profile, target.Generation, "start", "running", *evidence)
 	if _, err := PlanContainerLifecycle(ctx, profile, "retire"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("running container admitted to retirement: %v", err)
 	}
-	liveLifecycleControl(t, ctx, managed, "stop", "stopped")
+	liveLifecycleControl(t, ctx, cfg, profile, target.Generation, "restart", "running", *evidence)
+	liveLifecycleControl(t, ctx, cfg, profile, target.Generation, "pause", "paused", *evidence)
+	liveLifecycleControl(t, ctx, cfg, profile, target.Generation, "resume", "running", *evidence)
+	liveLifecycleControl(t, ctx, cfg, profile, target.Generation, "stop", "stopped", *evidence)
 	retire, err := planContainerLifecycle(ctx, profile, "retire", target.Generation)
 	if err != nil || !retire.valid() {
 		t.Fatalf("retire plan: %v", err)
@@ -94,6 +87,9 @@ func TestLiveContainerLifecycle(t *testing.T) {
 	if state, wrote, evidence, err := containerLifecycleOperation(ctx, cfg, retirement, true, gate); wrote || state != "" || evidence != nil || err == nil {
 		t.Fatal("old retirement could delete a replacement")
 	}
+	if state, wrote, evidence, err := containerLifecycleOperation(ctx, cfg, start, true, gate); wrote || state != "" || evidence != nil || err == nil {
+		t.Fatal("old start could affect a same-name replacement")
+	}
 	latest, err := PlanContainerLifecycle(ctx, profile, "retire")
 	if err != nil {
 		t.Fatal(err)
@@ -107,14 +103,30 @@ func TestLiveContainerLifecycle(t *testing.T) {
 	}
 }
 
-func liveLifecycleControl(t *testing.T, ctx context.Context, profile, action, want string) {
+func liveLifecycleControl(t *testing.T, ctx context.Context, cfg collectorConfig, profile, generation, action, want string, expected ContainerLifecycleEvidence) Operation {
 	t.Helper()
-	plan, err := PlanNativeContainer(ctx, profile, action)
-	if err != nil {
+	plan, err := planContainerLifecycle(ctx, profile, action, generation)
+	if err != nil || !plan.valid() {
 		t.Fatalf("plan %s: %v", action, err)
 	}
-	state, wrote, err := nativeContainerOperation(ctx, profile, plan, true, func(context.Context) error { return nil })
-	if !wrote || state != want || err != nil {
-		t.Fatalf("control %s got %q, write=%t, err=%v", action, state, wrote, err)
+	now := time.Now()
+	op := Operation{OperationInput: OperationInput{ID: "control-" + action, Plan: plan}, WriteAuthorizedAt: &now}
+	if state, wrote, proof, err := containerLifecycleOperation(ctx, cfg, op, false, nil); wrote || state != "" || proof != nil || err != nil {
+		t.Fatalf("reconciling %s before dispatch got %q, write=%t, proof=%+v, err=%v", action, state, wrote, proof, err)
 	}
+	deny := func(context.Context) error { return ErrConflict }
+	if state, wrote, proof, err := containerLifecycleOperation(ctx, cfg, op, true, deny); wrote || state != "" || proof != nil || operationFailurePhases(err) != "authorization" {
+		t.Fatalf("denied %s got %q, write=%t, proof=%+v, err=%v", action, state, wrote, proof, err)
+	}
+	gate := func(context.Context) error { return nil }
+	if state, wrote, proof, err := containerLifecycleOperation(ctx, cfg, op, true, gate); !wrote || state != want || proof == nil || *proof != expected || err != nil {
+		t.Fatalf("control %s got %q, write=%t, proof=%+v, err=%v", action, state, wrote, proof, err)
+	}
+	if state, wrote, proof, err := containerLifecycleOperation(ctx, cfg, op, false, nil); wrote || state != want || proof == nil || *proof != expected || err != nil {
+		t.Fatalf("reconciling %s after dispatch got %q, write=%t, proof=%+v, err=%v", action, state, wrote, proof, err)
+	}
+	if state, wrote, proof, err := containerLifecycleOperation(ctx, cfg, op, true, gate); wrote || state != "" || proof != nil || err == nil {
+		t.Fatalf("replaying %s got %q, write=%t, proof=%+v, err=%v", action, state, wrote, proof, err)
+	}
+	return op
 }

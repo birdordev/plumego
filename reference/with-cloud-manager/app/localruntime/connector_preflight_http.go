@@ -50,7 +50,7 @@ func podmanPreflightHTTP() connectorPreflightHTTP[PodmanTargets, PodmanPreflight
 func containerLifecyclePreflightHTTP() connectorPreflightHTTP[containerLifecycleTargets, containerLifecyclePreflightInput] {
 	return connectorPreflightHTTP[containerLifecycleTargets, containerLifecyclePreflightInput]{
 		preflights: containerLifecyclePreflights(), segment: containerLifecycleSegment,
-		operationName: "ContainerLifecycle", description: "standalone container creation and retirement",
+		operationName: "ContainerLifecycle", description: "standalone container lifecycle operations",
 		requestFields: []string{"id", "profile", "generation", "action"}, catalogLimit: 32 << 10, receiptLimit: localOperationPlanLimit,
 	}
 }

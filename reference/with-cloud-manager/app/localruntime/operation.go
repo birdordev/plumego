@@ -199,7 +199,7 @@ func (p OperationPlan) valid() bool {
 	}
 	if p.Kind == containerLifecycleKind {
 		_, valid := p.containerLifecycleSummary()
-		return valid && (p.Action == "create" || p.Action == "retire") && validLabel.MatchString(p.Resource) &&
+		return valid && validLabel.MatchString(p.Resource) &&
 			validLabel.MatchString(p.Version) && validSHA(p.BaselineSHA256) && validSHA(p.ArtifactSHA256) &&
 			p.SHA256 == p.containerLifecycleFingerprint() && p.Size == 0 && p.Source == "" &&
 			(p.Generation == "" || p.Generation == p.ArtifactSHA256) && p.Origin == ""
@@ -322,6 +322,9 @@ func (p OperationPlan) matchesState(state string) bool {
 		return state == "active"
 	}
 	if p.Kind == containerLifecycleKind {
+		if control, ok := containerAction(p.Action); ok {
+			return state == control.receiptState()
+		}
 		return p.Action == "create" && state == "created" || p.Action == "retire" && state == "retired"
 	}
 	if p.Kind == projectRuntimeInstallKind {
@@ -424,7 +427,7 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 	}
 	if receipt.Container != nil {
 		summary, valid := p.containerLifecycleSummary()
-		if !valid || !validSHA(receipt.Container.ContainerID) || p.Action == "retire" && summary.ContainerID != receipt.Container.ContainerID {
+		if !valid || !validSHA(receipt.Container.ContainerID) || p.Action != "create" && summary.ContainerID != receipt.Container.ContainerID {
 			return false
 		}
 	}

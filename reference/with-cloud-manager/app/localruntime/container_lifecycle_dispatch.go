@@ -3,7 +3,6 @@ package localruntime
 import (
 	"context"
 	"errors"
-	"net/http"
 	"time"
 )
 
@@ -31,7 +30,9 @@ func containerLifecycleOperation(ctx context.Context, cfg collectorConfig, op Op
 		return "", false, nil, operationError("profile", err)
 	}
 	defer p.close()
-	bound, err := p.plan(op.Plan.Action, summary.Dependencies, lifecycleContainerState{ID: summary.ContainerID}, op.Plan.Generation)
+	bound, err := p.plan(op.Plan.Action, summary.Dependencies, lifecycleContainerState{
+		ID: summary.ContainerID, Status: summary.SourceStatus,
+	}, op.Plan.Generation)
 	if err != nil || bound.Manifest != op.Plan.Manifest || bound.ArtifactSHA256 != op.Plan.ArtifactSHA256 ||
 		bound.Resource != op.Plan.Resource {
 		return "", false, nil, operationError("plan", errors.Join(ErrConflict, err))
@@ -72,13 +73,7 @@ func (p containerLifecycle) executeLifecycle(ctx context.Context, op Operation, 
 		return "", false, nil, operationError("preflight", errors.Join(ErrConflict, err))
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	var request *http.Request
-	if action == "create" {
-		request, err = p.createRequest(requestCtx, op.ID, deps.NetworkName)
-	} else {
-		request, err = http.NewRequestWithContext(requestCtx, http.MethodDelete,
-			"http://docker/containers/"+current.ID+"?force=false&v=false", nil)
-	}
+	request, err := p.writeRequest(requestCtx, op, current, deps.NetworkName)
 	if err != nil {
 		cancel()
 		return "", false, nil, operationError("request", err)
@@ -108,24 +103,30 @@ func (p containerLifecycle) completion(ctx context.Context, op Operation, summar
 	if err != nil {
 		return "", nil, err
 	}
-	if op.Plan.Action == "create" {
+	var result, id string
+	switch op.Plan.Action {
+	case "create":
 		if state.ID != "" && (state.Status == "created" || state.Status == "configured") && state.Operation == op.ID {
-			if err := p.verifyEngine(ctx); err != nil {
-				return "", nil, err
-			}
-			return "created", &ContainerLifecycleEvidence{ContainerID: state.ID}, nil
+			result, id = "created", state.ID
 		}
-		return "", nil, nil
-	}
-	removed, err := p.inspect(ctx, summary.ContainerID, deps.NetworkName)
-	if err != nil {
-		return "", nil, err
-	}
-	if removed.ID == "" && state.ID == "" {
-		if err := p.verifyEngine(ctx); err != nil {
+	case "retire":
+		removed, err := p.inspect(ctx, summary.ContainerID, deps.NetworkName)
+		if err != nil {
 			return "", nil, err
 		}
-		return "retired", &ContainerLifecycleEvidence{ContainerID: summary.ContainerID}, nil
+		if removed.ID == "" && state.ID == "" {
+			result, id = "retired", summary.ContainerID
+		}
+	default:
+		if observed, ok := state.controlCompletion(op.Plan, summary); ok {
+			result, id = observed, state.ID
+		}
 	}
-	return "", nil, nil
+	if result == "" {
+		return "", nil, nil
+	}
+	if err := p.verifyEngine(ctx); err != nil {
+		return "", nil, err
+	}
+	return result, &ContainerLifecycleEvidence{ContainerID: id}, nil
 }

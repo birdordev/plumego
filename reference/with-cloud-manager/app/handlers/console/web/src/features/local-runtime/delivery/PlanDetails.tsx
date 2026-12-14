@@ -1,11 +1,11 @@
 import { DetailFields, type DetailField } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
-import { readArchiveManifest, readContainerLifecycle, readRecoverySummary, type LocalPlan } from './api'
+import { readArchiveManifest, readRecoverySummary, type LocalPlan } from './api'
 import { readGatewayRetirement } from './gateway-retirement'
 import { readGatewayACMEManifest, readGatewayCertificateManifest } from './gateway-certificate'
 import { nativeLNMPModeLabel, readNativeLNMPApproval } from './native-lnmp'
 import { dateText } from '../format'
-import { operationActionLabel, operationKinds } from './labels'
+import { operationActionLabel, operationKinds, operationReceiptLabel } from './labels'
 import { readPVCRecoveryPlan } from './pvcRecovery'
 import { readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { readKeeperPlan } from './keeper'
@@ -21,6 +21,7 @@ import { readFirewallPlan } from './firewall/schema'
 import { readProjectReleaseManifest } from '../projects/release-schema'
 import { projectReleaseFields } from '../projects/ProjectReleaseFields'
 import { readRuntimeInstallPlan } from './project-runtime/schema'
+import { readContainerLifecycle } from './container-lifecycle/schema'
 
 const interruption = () => translate('delivery.impact_interrupt')
 const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
@@ -158,6 +159,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
       [translate('delivery.container_dependencies'), <code>{container.dependencies_sha256}</code>],
     )
     if (container.container_id) fields.push([translate('container_monitor.container_id'), <code>{container.container_id}</code>])
+    if (container.source_status) fields.push([translate('container_lifecycle.source_status'),
+      operationReceiptLabel(plan.kind, container.source_status === 'exited' ? 'stopped' : container.source_status)])
     if (container.volumes?.length) fields.push([translate('delivery.container_mounts'), <ul>{container.volumes.map((volume) =>
       <li key={volume.destination}><bdi>{volume.name} → {volume.destination}</bdi>{volume.read_only && <> <small>{translate('ui.read_only')}</small></>}</li>)}</ul>])
   }

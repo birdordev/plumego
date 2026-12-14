@@ -14,6 +14,7 @@ import { readComposeCatalogManifest } from './compose-catalog'
 import { readFirewallPlan } from './firewall/schema'
 import { readProjectReleaseManifest } from '../projects/release-schema'
 import { readRuntimeInstallPlan, runtimeEvidence } from './project-runtime/schema'
+import { validContainerLifecyclePlan } from './container-lifecycle/schema'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
@@ -30,21 +31,6 @@ const recoveryEvidence = z.object({
   observed_rpo_ms: z.number().int().nonnegative(), observed_rto_ms: z.number().int().positive(),
   max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(), objectives_met: z.boolean(),
 })
-const containerLifecycle = z.strictObject({
-  runtime: z.enum(['docker', 'podman']), image_id: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
-  network_id: hash.optional(), dependencies_sha256: hash, container_id: hash.optional(),
-  volumes: z.array(z.strictObject({ name: label, destination: z.string().startsWith('/').max(150), read_only: z.boolean() })).max(8).optional(),
-})
-
-export function readContainerLifecycle(raw: string) {
-  try {
-    const result = containerLifecycle.safeParse(JSON.parse(raw))
-    return result.success ? result.data : undefined
-  } catch {
-    return undefined
-  }
-}
-
 export function readRecoverySummary(raw: string) {
   try {
     const result = recoverySummary.safeParse(JSON.parse(raw))
@@ -122,8 +108,7 @@ export const localPlan = z.strictObject({
       !resource && !origin && !baseline_sha256 && size === undefined && !source
   }
   if (kind === 'site-container-lifecycle') {
-    const container = manifest && readContainerLifecycle(manifest)
-    return !!container && (action === 'create' && !container.container_id || action === 'retire' && !!container.container_id) &&
+    return !!manifest && validContainerLifecyclePlan(manifest, action) &&
       label.safeParse(resource).success && !!version && !!baseline_sha256 && (!generation || generation === artifact_sha256) &&
       !origin && size === undefined && !source
   }

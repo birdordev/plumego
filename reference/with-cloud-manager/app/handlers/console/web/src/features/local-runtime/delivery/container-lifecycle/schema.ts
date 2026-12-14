@@ -1,0 +1,43 @@
+import { z } from 'zod'
+
+const hash = z.string().regex(/^[a-f0-9]{64}$/u)
+const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/u)
+const sourceStatus = z.enum(['created', 'exited', 'running', 'paused'])
+
+export const containerLifecycleAction = z.enum(['create', 'start', 'stop', 'restart', 'pause', 'resume', 'retire'])
+export type ContainerLifecycleAction = z.infer<typeof containerLifecycleAction>
+
+const allowedSources: Record<ContainerLifecycleAction, readonly z.infer<typeof sourceStatus>[]> = {
+  create: [],
+  start: ['created', 'exited'],
+  stop: ['running'],
+  restart: ['running'],
+  pause: ['running'],
+  resume: ['paused'],
+  retire: [],
+}
+
+const manifest = z.strictObject({
+  runtime: z.enum(['docker', 'podman']), image_id: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
+  network_id: hash.optional(), dependencies_sha256: hash, container_id: hash.optional(),
+  source_status: sourceStatus.optional(),
+  volumes: z.array(z.strictObject({ name: label, destination: z.string().startsWith('/').max(150), read_only: z.boolean() })).max(8).optional(),
+})
+
+export function readContainerLifecycle(raw: string) {
+  try {
+    const result = manifest.safeParse(JSON.parse(raw))
+    return result.success ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function validContainerLifecyclePlan(raw: string, action: string) {
+  const container = readContainerLifecycle(raw)
+  const parsed = containerLifecycleAction.safeParse(action)
+  if (!container || !parsed.success) return false
+  if (parsed.data === 'create') return !container.container_id && !container.source_status
+  if (parsed.data === 'retire') return !!container.container_id && !container.source_status
+  return !!container.container_id && !!container.source_status && allowedSources[parsed.data].includes(container.source_status)
+}

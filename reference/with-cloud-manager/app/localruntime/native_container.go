@@ -59,6 +59,13 @@ func (a nativeContainerAction) canStartFrom(status string) bool {
 	return status == a.from || (a.endpoint == "start" && status == "created")
 }
 
+func (a nativeContainerAction) receiptState() string {
+	if a.to == "exited" {
+		return "stopped"
+	}
+	return a.to
+}
+
 func openNativeContainer(path string) (nativeContainer, error) {
 	var profile NativeContainerProfile
 	if delivery.DecodeFile(path, &profile) != nil || !validLabel.MatchString(profile.Name) ||
@@ -215,14 +222,7 @@ func nativeContainerOperation(ctx context.Context, path string, expected Operati
 		if actual.Status != action.to || nativeContainerRevision(actual) == expected.BaselineSHA256 {
 			return ""
 		}
-		switch actual.Status {
-		case "exited":
-			return "stopped"
-		case "paused":
-			return "paused"
-		default:
-			return "running"
-		}
+		return action.receiptState()
 	}
 	if !execute {
 		return receipt(current), false, nil

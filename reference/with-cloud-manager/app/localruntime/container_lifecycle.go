@@ -43,6 +43,7 @@ type containerLifecycleSummary struct {
 	Volumes      []ContainerVolumeMount `json:"volumes,omitempty"`
 	Dependencies string                 `json:"dependencies_sha256"`
 	ContainerID  string                 `json:"container_id,omitempty"`
+	SourceStatus string                 `json:"source_status,omitempty"`
 }
 
 type ContainerLifecycleEvidence struct {
@@ -121,10 +122,6 @@ func validLifecycleResources(runtime, image, network string, volumes []Container
 	return true
 }
 
-func (p containerLifecycle) checkEngine(ctx context.Context) bool {
-	return p.verifyEngine(ctx) == nil
-}
-
 func (p containerLifecycle) verifyEngine(ctx context.Context) error {
 	engine, err := runtimeIdentity(ctx, p.client, p.Runtime)
 	if err != nil {
@@ -137,14 +134,19 @@ func (p containerLifecycle) verifyEngine(ctx context.Context) error {
 }
 
 func (p containerLifecycle) plan(action, dependencies string, state lifecycleContainerState, generation string) (OperationPlan, error) {
-	summary := containerLifecycleSummary{p.Runtime, p.ImageID, p.NetworkID, p.Volumes, dependencies, state.ID}
+	summary := containerLifecycleSummary{
+		Runtime: p.Runtime, ImageID: p.ImageID, NetworkID: p.NetworkID, Volumes: p.Volumes,
+		Dependencies: dependencies, ContainerID: state.ID,
+	}
+	if _, control := containerAction(action); control {
+		summary.SourceStatus = lifecycleControlStatus(state.Status)
+	}
 	raw, err := json.Marshal(summary)
 	if err != nil {
 		return OperationPlan{}, err
 	}
-	baseline := digest([]byte(strings.Join([]string{dependencies, state.ID, state.Status, state.StartedAt, state.FinishedAt}, "\x00")))
 	plan := OperationPlan{Kind: containerLifecycleKind, Target: p.Name, Version: p.Version, Action: action, Resource: p.Container,
-		BaselineSHA256: baseline, ArtifactSHA256: p.artifact, Manifest: string(raw), Generation: generation}
+		BaselineSHA256: state.baseline(dependencies), ArtifactSHA256: p.artifact, Manifest: string(raw), Generation: generation}
 	plan.SHA256 = plan.containerLifecycleFingerprint()
 	envelope, err := json.Marshal(OperationInput{ID: strings.Repeat("a", 128), Plan: plan})
 	if err != nil || len(envelope) > localOperationBodyLimit {
@@ -165,12 +167,23 @@ func (p OperationPlan) containerLifecycleSummary() (containerLifecycleSummary, b
 	var summary containerLifecycleSummary
 	if len(p.Manifest) > 3300 || json.Unmarshal([]byte(p.Manifest), &summary) != nil ||
 		!validLifecycleResources(summary.Runtime, summary.ImageID, summary.NetworkID, summary.Volumes) ||
-		!validSHA(summary.Dependencies) || (p.Action == "create" && summary.ContainerID != "") ||
-		(p.Action == "retire" && !validSHA(summary.ContainerID)) {
+		!validSHA(summary.Dependencies) || !summary.supports(p.Action) {
 		return summary, false
 	}
 	raw, err := json.Marshal(summary)
 	return summary, err == nil && string(raw) == p.Manifest
+}
+
+func (s containerLifecycleSummary) supports(action string) bool {
+	switch action {
+	case "create":
+		return s.ContainerID == "" && s.SourceStatus == ""
+	case "retire":
+		return validSHA(s.ContainerID) && s.SourceStatus == ""
+	default:
+		control, ok := containerAction(action)
+		return ok && validSHA(s.ContainerID) && control.canStartFrom(s.SourceStatus)
+	}
 }
 
 func PlanContainerLifecycle(ctx context.Context, profile, action string) (OperationPlan, error) {
@@ -178,7 +191,7 @@ func PlanContainerLifecycle(ctx context.Context, profile, action string) (Operat
 }
 
 func planContainerLifecycle(ctx context.Context, profile, action, generation string) (OperationPlan, error) {
-	if action != "create" && action != "retire" {
+	if !validContainerLifecycleAction(action) {
 		return OperationPlan{}, ErrInvalid
 	}
 	p, err := openContainerLifecycle(profile)
@@ -210,8 +223,8 @@ func InspectContainerLifecycle(ctx context.Context, profile string) (ContainerLi
 	defer p.close()
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if !p.checkEngine(ctx) {
-		return ContainerLifecycleStatus{}, errObservation
+	if err := p.verifyEngine(ctx); err != nil {
+		return ContainerLifecycleStatus{}, err
 	}
 	dependencies, err := p.dependencies(ctx)
 	if err != nil {
