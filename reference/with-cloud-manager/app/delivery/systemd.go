@@ -36,6 +36,7 @@ type ServiceState struct {
 	Version string `json:"version,omitempty"`
 	Active  string `json:"active"`
 	Detail  string `json:"detail"`
+	Startup string `json:"startup,omitempty"`
 }
 
 type siteService struct {
@@ -46,8 +47,9 @@ type siteService struct {
 
 type unitRuntime struct {
 	ServiceState
-	Invocation string
-	Transition string
+	Invocation    string
+	Transition    string
+	simpleInstall bool
 }
 
 func ServiceHostIdentity() (string, error) {
@@ -86,7 +88,7 @@ func (s siteService) command(ctx context.Context, args ...string) *exec.Cmd {
 }
 
 func (s siteService) state(ctx context.Context) (unitRuntime, error) {
-	out, err := s.command(ctx, "--all", "--property=Id,LoadState,ActiveState,SubState,InvocationID,StateChangeTimestampMonotonic,FragmentPath,DropInPaths,NeedDaemonReload", "show", "--", s.Unit).Output()
+	out, err := s.command(ctx, "--all", "--property=Id,LoadState,ActiveState,SubState,InvocationID,StateChangeTimestampMonotonic,FragmentPath,DropInPaths,NeedDaemonReload,UnitFileState", "show", "--", s.Unit).Output()
 	if err != nil || len(out) > 16<<10 {
 		return unitRuntime{}, errSiteService
 	}
@@ -114,8 +116,9 @@ func (s siteService) state(ctx context.Context) (unitRuntime, error) {
 	if !identifier(active) || !identifier(detail) || invocation != "" && !machineIDPattern.MatchString(invocation) {
 		return unitRuntime{}, errSiteService
 	}
-	return unitRuntime{ServiceState: ServiceState{Name: s.Name, Unit: s.Unit, Version: s.Version, Active: active, Detail: detail},
-		Invocation: invocation, Transition: values["StateChangeTimestampMonotonic"]}, nil
+	return unitRuntime{ServiceState: ServiceState{Name: s.Name, Unit: s.Unit, Version: s.Version, Active: active, Detail: detail,
+		Startup: serviceStartupState(values["UnitFileState"])}, Invocation: invocation,
+		Transition: values["StateChangeTimestampMonotonic"], simpleInstall: simpleServiceInstall(data)}, nil
 }
 
 func InspectService(ctx context.Context, profile string) (ServiceState, error) {
@@ -142,6 +145,10 @@ func serviceActionAllowed(action, active string) bool {
 		action == "start" && (active == "inactive" || active == "failed")
 }
 
+func serviceRuntimeAction(action string) bool {
+	return action == "start" || action == "stop" || action == "restart"
+}
+
 func (s siteService) consoleIntent(action, baseline string) ServiceIntent {
 	intent := s.intent(action, baseline)
 	intent.SHA256 = sum([]byte("site-systemd-console\x00" + intent.SHA256))
@@ -158,17 +165,24 @@ func PreviewService(ctx context.Context, profile string) (ServiceState, []Servic
 	if err != nil {
 		return ServiceState{}, nil, err
 	}
-	intents := make([]ServiceIntent, 0, 2)
+	intents := make([]ServiceIntent, 0, 3)
 	for _, action := range []string{"start", "stop", "restart"} {
 		if serviceActionAllowed(action, state.Active) && (action != "restart" || state.Detail == "running") {
 			intents = append(intents, s.consoleIntent(action, s.revision(state)))
+		}
+	}
+	if state.simpleInstall {
+		for _, action := range []string{ServiceEnableAtBoot, ServiceDisableAtBoot} {
+			if ServiceStartupAllowed(action, state.Startup) {
+				intents = append(intents, s.consoleIntent(action, s.startupRevision(state)))
+			}
 		}
 	}
 	return state.ServiceState, intents, nil
 }
 
 func PlanService(ctx context.Context, profile, action string) (ServiceIntent, error) {
-	if action != "start" && action != "stop" && action != "restart" {
+	if !serviceRuntimeAction(action) {
 		return ServiceIntent{}, errSiteService
 	}
 	s, err := loadService(profile)
@@ -184,7 +198,9 @@ func PlanService(ctx context.Context, profile, action string) (ServiceIntent, er
 
 func ExecuteService(ctx context.Context, profile string, approved ServiceIntent, console, execute bool, authorize func(context.Context) error) (string, bool, error) {
 	s, err := loadService(profile)
-	if err != nil || approved.Action != "start" && approved.Action != "stop" && approved.Action != "restart" {
+	startup := ServiceStartupAction(approved.Action)
+	allowed := serviceRuntimeAction(approved.Action) || console && startup
+	if err != nil || !allowed {
 		return "", false, errors.Join(errSiteService, err)
 	}
 	intent := s.intent(approved.Action, approved.BaselineSHA256)
@@ -195,6 +211,9 @@ func ExecuteService(ctx context.Context, profile string, approved ServiceIntent,
 		return "", false, errSiteService
 	}
 	matches := func(state unitRuntime) string {
+		if startup {
+			return s.observedStartup(approved.Action, approved.BaselineSHA256, state)
+		}
 		if s.revision(state) == approved.BaselineSHA256 {
 			return ""
 		}
@@ -213,17 +232,31 @@ func ExecuteService(ctx context.Context, profile string, approved ServiceIntent,
 	if !execute {
 		return matches(prior), false, nil
 	}
-	if s.revision(prior) != approved.BaselineSHA256 || authorize == nil {
+	pinned := func(state unitRuntime) bool {
+		if startup {
+			return state.simpleInstall && ServiceStartupAllowed(approved.Action, state.Startup) &&
+				s.startupRevision(state) == approved.BaselineSHA256
+		}
+		return s.revision(state) == approved.BaselineSHA256
+	}
+	if !pinned(prior) || authorize == nil {
 		return "", false, errSiteService
 	}
 	if err := authorize(ctx); err != nil {
 		return "", false, err
 	}
 	confirmed, err := s.state(ctx)
-	if err != nil || s.revision(confirmed) != approved.BaselineSHA256 {
+	if err != nil || !pinned(confirmed) {
 		return "", false, errors.Join(errSiteService, err)
 	}
 	command := s.command(ctx, "--job-mode=fail", approved.Action, "--", s.Unit)
+	if startup {
+		verb := "enable"
+		if approved.Action == ServiceDisableAtBoot {
+			verb = "disable"
+		}
+		command = s.command(ctx, verb, "--", s.Unit)
+	}
 	runErr := command.Run()
 	if runErr != nil && ctx.Err() != nil {
 		return "", true, errors.Join(errSiteService, ctx.Err())

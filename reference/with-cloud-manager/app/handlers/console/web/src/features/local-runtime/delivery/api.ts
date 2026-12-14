@@ -165,7 +165,8 @@ export const localPlan = z.strictObject({
   if (kind === 'site-systemd' && resource) {
     return /^linux-host:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(resource) &&
       !!source && /^plumego-site-[a-z0-9][a-z0-9-]{0,60}\.service$/u.test(source) && !!version && !!baseline_sha256 &&
-      ['start', 'stop', 'restart'].includes(action) && !manifest && !generation && !origin && size === undefined
+      ['start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot'].includes(action) &&
+      !manifest && !generation && !origin && size === undefined
   }
   if (manifest !== undefined) return false
   if (kind === 'compose' && action === 'uninstall') return false

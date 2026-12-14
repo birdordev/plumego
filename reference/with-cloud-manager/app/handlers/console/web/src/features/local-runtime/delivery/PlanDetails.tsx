@@ -38,6 +38,8 @@ const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
   restore: () => translate('delivery.impact_restore'),
   quarantine: () => translate('quarantine.impact'),
   'remove-volume': () => translate('delivery.impact_volume'),
+  'enable-at-boot': () => translate('host_service.boot_impact'),
+  'disable-at-boot': () => translate('host_service.boot_impact'),
 }
 
 export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string }) {

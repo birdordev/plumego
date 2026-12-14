@@ -2,5 +2,12 @@
   "host_service.title": "Linux 服务操作",
   "host_service.unit": "systemd 单元",
   "host_service.outdated": "服务状态已变化或快照已过期，请重新选择当前可用操作。",
-  "host_service.not_dispatched": "服务命令未下发"
+  "host_service.not_dispatched": "服务命令未下发",
+  "host_service.boot_enable": "启用开机自启",
+  "host_service.boot_disable": "取消开机自启",
+  "host_service.boot_enabled": "已启用开机自启",
+  "host_service.boot_disabled": "已取消开机自启",
+  "host_service.boot_unsupported": "由其他单元配置管理",
+  "host_service.boot_status": "开机自启",
+  "host_service.boot_impact": "此操作更新开机自启策略，服务保持当前运行状态。"
 }

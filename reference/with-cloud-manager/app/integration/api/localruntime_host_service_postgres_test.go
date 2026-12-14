@@ -30,13 +30,15 @@ func TestAcceptanceLinuxHostServiceControl(t *testing.T) {
 	plan := localruntime.OperationPlan{Kind: "site-systemd", Resource: host, Source: unit,
 		Target: "fixture", Version: "v1", Action: "start", SHA256: strings.Repeat("1", 64),
 		ArtifactSHA256: strings.Repeat("2", 64), BaselineSHA256: strings.Repeat("3", 64)}
+	startup := ""
 	sendSnapshot := func(sequence int64, plan *localruntime.OperationPlan) {
 		t.Helper()
 		details := localruntime.HostDetails{}
 		if plan != nil {
 			details.ServiceControls = []localruntime.HostServiceControl{{
-				ServiceState: delivery.ServiceState{Name: plan.Target, Unit: unit, Version: plan.Version, Active: "inactive", Detail: "dead"},
-				Plans:        []localruntime.OperationPlan{*plan},
+				ServiceState: delivery.ServiceState{Name: plan.Target, Unit: unit, Version: plan.Version, Active: "inactive",
+					Detail: "dead", Startup: startup},
+				Plans: []localruntime.OperationPlan{*plan},
 			}}
 		}
 		resources := []localruntime.Resource{{Kind: "linux-host", Name: "fixture", ID: host, State: "running",
@@ -122,4 +124,42 @@ func TestAcceptanceLinuxHostServiceControl(t *testing.T) {
 		completed.Receipt.State != "running" {
 		t.Fatalf("wrong settlement: %+v", completed)
 	}
+	startup = "disabled"
+	boot := plan
+	boot.Action = delivery.ServiceEnableAtBoot
+	boot.SHA256 = strings.Repeat("e", 64)
+	sendSnapshot(7, &boot)
+	submit("enable-startup", "admin", boot, 201)
+	review("enable-startup", "reviewer", boot.SHA256, 200)
+	work = claim(true)
+	if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != "enable-startup" {
+		t.Fatalf("unexpected startup operation: %+v", work)
+	}
+	path = operations + "/enable-startup"
+	send("POST", path+"/authorize", "agent",
+		workspaceJSON(t, map[string]string{"sha256": boot.SHA256, "lease": work.Lease}), 200, nil)
+	settleBoot := func(state string, status int) {
+		t.Helper()
+		send("PUT", path+"/receipt", "agent", workspaceJSON(t, map[string]string{
+			"sha256": boot.SHA256, "lease": work.Lease, "status": "succeeded", "state": state,
+		}), status, nil)
+	}
+	settleBoot("running", 409)
+	settleBoot(delivery.ServiceBootDisabled, 409)
+	settleBoot(delivery.ServiceBootEnabled, 200)
+	startup = "enabled"
+	boot.Action = delivery.ServiceDisableAtBoot
+	boot.SHA256 = strings.Repeat("f", 64)
+	sendSnapshot(8, &boot)
+	submit("disable-startup", "admin", boot, 201)
+	review("disable-startup", "reviewer", boot.SHA256, 200)
+	work = claim(true)
+	if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != "disable-startup" {
+		t.Fatalf("unexpected startup operation: %+v", work)
+	}
+	path = operations + "/disable-startup"
+	send("POST", path+"/authorize", "agent",
+		workspaceJSON(t, map[string]string{"sha256": boot.SHA256, "lease": work.Lease}), 200, nil)
+	settleBoot("stopped", 409)
+	settleBoot(delivery.ServiceBootDisabled, 200)
 }

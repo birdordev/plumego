@@ -10,6 +10,12 @@ import { PlanDetails } from '../delivery/PlanDetails'
 import { formatHostMetric } from './metrics'
 import { hostServiceState } from './schema'
 
+const startupLabels = {
+  enabled: translate('host_service.boot_enabled'),
+  disabled: translate('host_service.boot_disabled'),
+  unsupported: translate('host_service.boot_unsupported'),
+}
+
 export function HostServicePanel({ target, resource, canManage, saved }: {
   target: string; resource: string; canManage: boolean; saved: (entry: LocalOperation) => void
 }) {
@@ -44,11 +50,13 @@ export function HostServicePanel({ target, resource, canManage, saved }: {
     {!result && <p role="status">{translate('ui.loading_21bd738e')}</p>}
     {result?.failed && <p role="alert">{requestErrorMessage(result.error)}</p>}
     {source && <ConsoleTable columns={[
-      translate('host_service.unit'), translate('pod.release_version'), translate('ui.status'), translate('ui.actions'),
+      translate('host_service.unit'), translate('pod.release_version'), translate('ui.status'),
+      translate('host_service.boot_status'), translate('ui.actions'),
     ]} rows={items.map((item) => {
       const status = hostServiceState.safeParse(item.active)
       return { key: item.unit, cells: [
         <bdi>{item.unit}</bdi>, item.version, status.success ? formatHostMetric(status.data, 'state') : translate('ui.unknown'),
+        item.startup ? startupLabels[item.startup] : translate('host.sample_missing'),
         available ? <div className="row-actions">{item.plans.map((plan) =>
           <button key={plan.action} type="button" disabled={pending}
             onClick={() => { setError(''); select({ id: crypto.randomUUID(), plan }) }}>

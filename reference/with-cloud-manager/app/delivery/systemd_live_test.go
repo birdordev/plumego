@@ -28,7 +28,7 @@ func TestLiveManagedSiteService(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	content := []byte("[Unit]\nDescription=Disposable application delivery fixture\n[Service]\nType=simple\nExecStart=/usr/bin/sleep infinity\n")
+	content := []byte("[Unit]\nDescription=Disposable application delivery fixture\n[Service]\nType=simple\nExecStart=/usr/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n")
 	if _, err := file.Write(content); err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +86,64 @@ func TestLiveManagedSiteService(t *testing.T) {
 			t.Fatalf("approved state was replayed: %s", step.action)
 		}
 	}
+	preview := func(action string) ServiceIntent {
+		t.Helper()
+		_, actions, err := PreviewService(ctx, profile)
+		if err != nil {
+			t.Fatalf("preview %s: %v", action, err)
+		}
+		for _, intent := range actions {
+			if intent.Action == action {
+				return intent
+			}
+		}
+		t.Fatalf("missing action %s", action)
+		return ServiceIntent{}
+	}
+	apply := func(intent ServiceIntent, expected string) {
+		t.Helper()
+		if state, written, err := ExecuteService(ctx, profile, intent, true, true, authorize); state != expected || !written || err != nil {
+			t.Fatalf("%s: state=%q dispatched=%t err=%v", intent.Action, state, written, err)
+		}
+		if state, written, err := ExecuteService(ctx, profile, intent, true, false, nil); state != expected || written || err != nil {
+			t.Fatalf("reconcile %s: state=%q dispatched=%t err=%v", intent.Action, state, written, err)
+		}
+	}
+	bootPlan := preview(ServiceEnableAtBoot)
+	if state, written, err := ExecuteService(ctx, profile, bootPlan, true, true, nil); state != "" || written || err == nil {
+		t.Fatal("boot control without authorization")
+	}
+	link := "/etc/systemd/system/multi-user.target.wants/" + unit
+	t.Cleanup(func() {
+		if _, err := os.Lstat(link); err == nil {
+			if err := os.Remove(link); err != nil {
+				t.Error(err)
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			t.Error(err)
+		}
+	})
+	apply(bootPlan, ServiceBootEnabled)
+	state, err := InspectService(ctx, profile)
+	if err != nil || state.Active != "inactive" || state.Startup != "enabled" {
+		t.Fatalf("enabling at boot changed runtime state: %+v %v", state, err)
+	}
+	if _, err := os.Lstat(link); err != nil {
+		t.Fatalf("persistent symlink missing: %v", err)
+	}
+	apply(preview("start"), "running")
+	if state, written, err := ExecuteService(ctx, profile, bootPlan, true, false, nil); state != "" || written || err != nil {
+		t.Fatalf("old boot plan ignored changed runtime: %q %t %v", state, written, err)
+	}
+	apply(preview(ServiceDisableAtBoot), ServiceBootDisabled)
+	state, err = InspectService(ctx, profile)
+	if err != nil || state.Active != "active" || state.Startup != "disabled" {
+		t.Fatalf("disabling at boot changed runtime state: %+v %v", state, err)
+	}
+	if _, err := os.Lstat(link); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("persistent symlink still present: %v", err)
+	}
+	apply(preview("stop"), "stopped")
 	if err := os.WriteFile(fragment, append(content, []byte("# drift\n")...), 0644); err != nil {
 		t.Fatal(err)
 	}

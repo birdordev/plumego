@@ -47,6 +47,8 @@ export const operationKinds: Readonly<Record<string, string | undefined>> = {
 }
 
 export const operationActions: Readonly<Record<string, string | undefined>> = {
+  'enable-at-boot': translate('host_service.boot_enable'),
+  'disable-at-boot': translate('host_service.boot_disable'),
   install: translate('delivery.install'),
   uninstall: translate('compose_uninstall.action'),
   apply: translate('delivery.apply'),
@@ -82,6 +84,8 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
 }
 
 export const receiptStates: Readonly<Record<string, string | undefined>> = {
+  boot_enabled: translate('host_service.boot_enabled'),
+  boot_disabled: translate('host_service.boot_disabled'),
   compose_deployment_failed: translate('delivery.compose_deployment_failed'),
   compose_image_preparation_failed: translate('delivery.compose_image_preparation_failed'),
   paused: translate('delivery.container_paused'),

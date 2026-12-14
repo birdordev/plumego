@@ -31,7 +31,8 @@ func (p OperationPlan) validHostService() bool {
 	return found && redfish.ValidUUID(uuid) && uuid == strings.ToLower(uuid) && hostServiceName.MatchString(p.Source) &&
 		strings.HasPrefix(p.Source, "plumego-site-") && validLabel.MatchString(p.Version) &&
 		validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) &&
-		(p.Action == "start" || p.Action == "stop" || p.Action == "restart") && p.Manifest == "" && p.Size == 0 &&
+		(p.Action == "start" || p.Action == "stop" || p.Action == "restart" || delivery.ServiceStartupAction(p.Action)) &&
+		p.Manifest == "" && p.Size == 0 &&
 		p.Generation == "" && p.Origin == ""
 }
 
@@ -46,7 +47,8 @@ func validHostServiceControls(items []HostServiceControl, resource string) bool 
 		_, duplicateName := names[item.Name+"/"+item.Version]
 		if duplicateUnit || duplicateName || !validLabel.MatchString(item.Name) || !validLabel.MatchString(item.Version) ||
 			!hostServiceName.MatchString(item.Unit) || !strings.HasPrefix(item.Unit, "plumego-site-") ||
-			!validServiceState(item.Active) || !validLabel.MatchString(item.Detail) || item.Plans == nil || len(item.Plans) > 2 {
+			!validServiceState(item.Active) || !validLabel.MatchString(item.Detail) || item.Plans == nil || len(item.Plans) > 3 ||
+			item.Startup != "" && item.Startup != "enabled" && item.Startup != "disabled" && item.Startup != "unsupported" {
 			return false
 		}
 		units[item.Unit] = struct{}{}
@@ -55,15 +57,26 @@ func validHostServiceControls(items []HostServiceControl, resource string) bool 
 		for _, p := range item.Plans {
 			_, duplicateAction := actions[p.Action]
 			if duplicateAction || !p.hostServiceBound() || !p.valid() || p.Resource != resource ||
-				p.Target != item.Name || p.Source != item.Unit || p.Version != item.Version ||
-				p.Action == "start" && item.Active != "inactive" && item.Active != "failed" ||
-				p.Action != "start" && item.Active != "active" || p.Action == "restart" && item.Detail != "running" {
+				p.Target != item.Name || p.Source != item.Unit || p.Version != item.Version || !hostServiceActionAvailable(item, p.Action) {
 				return false
 			}
 			actions[p.Action] = struct{}{}
 		}
 	}
 	return true
+}
+
+func hostServiceActionAvailable(item HostServiceControl, action string) bool {
+	switch action {
+	case "start":
+		return item.Active == "inactive" || item.Active == "failed"
+	case "stop":
+		return item.Active == "active"
+	case "restart":
+		return item.Active == "active" && item.Detail == "running"
+	default:
+		return delivery.ServiceStartupAllowed(action, item.Startup)
+	}
 }
 
 func collectHostServiceControls(ctx context.Context, profiles []string, resource string) ([]HostServiceControl, error) {

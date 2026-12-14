@@ -359,6 +359,10 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.hostServiceBound() && delivery.ServiceStartupAction(p.Action) {
+		return p.Action == delivery.ServiceEnableAtBoot && state == delivery.ServiceBootEnabled ||
+			p.Action == delivery.ServiceDisableAtBoot && state == delivery.ServiceBootDisabled
+	}
 	if p.Kind == siteQuarantineKind {
 		return state == "isolated"
 	}
