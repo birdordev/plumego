@@ -12,13 +12,13 @@ func (p pinnedVolumeGroup) thinSnapshotPlans(card, generation string, group volu
 	}
 	items := make(map[string]HostThinSnapshot, len(p.group.ThinSnapshots))
 	for _, intent := range p.group.ThinSnapshots {
-		entry := HostThinSnapshot{State: "unavailable", Pool: intent.Pool, Origin: intent.Origin}
+		entry := HostThinSnapshot{State: "unavailable", Pool: intent.Pool, Origin: intent.Origin, Restore: intent.Restore}
 		if reportErr == nil {
 			current, err := inspectThinSnapshot(group, rows, intent)
 			if err == nil {
 				entry.State, entry.SizeBytes = current.state, current.manifest.SizeBytes
 				if current.state == "ready" {
-					plan := OperationPlan{Kind: hostMountKind, Action: createThinSnapshot, Target: p.group.Name, Version: "lvm2",
+					plan := OperationPlan{Kind: hostMountKind, Action: thinSnapshotAction(intent.Restore), Target: p.group.Name, Version: "lvm2",
 						Resource: "linux-host:" + card, Generation: generation, ArtifactSHA256: current.artifact,
 						BaselineSHA256: group.baseline, Manifest: current.manifest.sealed()}
 					plan.SHA256 = plan.mountFingerprint()
@@ -34,7 +34,7 @@ func (p pinnedVolumeGroup) thinSnapshotPlans(card, generation string, group volu
 func runThinSnapshotOperation(ctx context.Context, source linuxHostSource, plan OperationPlan, execute bool, gate operationGate) (state string, sent bool, retErr error) {
 	group, found := source.volumeGroup(plan.Target)
 	intent, valid := parseThinSnapshotManifest(plan.Manifest)
-	if !found || !valid || !group.valid() {
+	if !found || !valid || plan.Action != thinSnapshotAction(intent.Restore) || !group.valid() {
 		return "", false, operationError("host_snapshot_profile", ErrConflict)
 	}
 	var snapshot managedThinSnapshot
@@ -75,13 +75,17 @@ func runThinSnapshotOperation(ctx context.Context, source linuxHostSource, plan 
 		return current, vg.baseline, nil
 	}
 	tag := "plm_" + plan.SHA256
+	permission, result := "r", thinSnapshotCreated
+	if snapshot.Restore {
+		permission, result = "rw", thinSnapshotRestored
+	}
 	current, baseline, err := inspect(ctx)
 	if err != nil {
 		return "", false, operationError("host_snapshot_precondition", err)
 	}
 	if !execute {
 		if current.confirmsCreation(tag) {
-			return thinSnapshotCreated, false, nil
+			return result, false, nil
 		}
 		return "", false, nil
 	}
@@ -101,7 +105,7 @@ func runThinSnapshotOperation(ctx context.Context, source linuxHostSource, plan 
 		}
 	}
 	sent, err = executeLVM(ctx, pinned.config, "lvcreate", "--config", "backup { backup=1 archive=1 }",
-		"--snapshot", "--name", snapshot.Name, "--permission", "r",
+		"--snapshot", "--name", snapshot.Name, "--permission", permission,
 		"--activate", "n", "--setactivationskip", "y", "--addtag", tag, group.Name+"/"+snapshot.Origin)
 	if err != nil {
 		return "", sent, operationError("host_snapshot_write", err)
@@ -110,5 +114,5 @@ func runThinSnapshotOperation(ctx context.Context, source linuxHostSource, plan 
 	if err != nil || !actual.confirmsCreation(tag) {
 		return "", true, operationError("host_snapshot_readback", errors.Join(ErrConflict, err))
 	}
-	return thinSnapshotCreated, true, nil
+	return result, true, nil
 }

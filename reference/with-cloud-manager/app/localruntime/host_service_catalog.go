@@ -171,7 +171,7 @@ func checkHostOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.S
 				}
 				continue
 			}
-			if plan.Action == createThinSnapshot {
+			if plan.Action == createThinSnapshot || plan.Action == restoreThinSnapshot {
 				intent, valid := parseThinSnapshotManifest(plan.Manifest)
 				if !valid {
 					return ErrConflict

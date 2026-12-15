@@ -120,5 +120,13 @@
   "host_storage.thin_snapshot_created": "精簡卷快照已建立",
   "host_storage.thin_snapshot_present": "快照已存在",
   "host_storage.thin_snapshot_blocked": "快照建立受阻",
-  "host_storage.thin_snapshot_impact": "建立唯讀區塊裝置快照，並略過自動啟用。"
+  "host_storage.thin_snapshot_impact": "建立唯讀區塊裝置快照，並略過自動啟用。",
+  "host_storage.thin_restores": "LVM 快照復原",
+  "host_storage.thin_restore_target": "復原磁碟區",
+  "host_storage.thin_restore_source": "來源快照",
+  "host_storage.thin_restore_action": "申請復原至新磁碟區",
+  "host_storage.thin_snapshot_restored": "快照已復原至新磁碟區",
+  "host_storage.thin_restore_present": "復原磁碟區已存在",
+  "host_storage.thin_restore_blocked": "復原受阻",
+  "host_storage.thin_restore_impact": "從同一精簡集區的唯讀快照建立可寫入磁碟區，並略過自動啟用。"
 }

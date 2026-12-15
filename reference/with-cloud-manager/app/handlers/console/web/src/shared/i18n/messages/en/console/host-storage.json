@@ -120,5 +120,13 @@
   "host_storage.thin_snapshot_created": "Thin snapshot created",
   "host_storage.thin_snapshot_present": "Snapshot present",
   "host_storage.thin_snapshot_blocked": "Snapshot creation blocked",
-  "host_storage.thin_snapshot_impact": "Creates a read-only block snapshot and skips automatic activation."
+  "host_storage.thin_snapshot_impact": "Creates a read-only block snapshot and skips automatic activation.",
+  "host_storage.thin_restores": "LVM snapshot recovery",
+  "host_storage.thin_restore_target": "Recovery volume",
+  "host_storage.thin_restore_source": "Source snapshot",
+  "host_storage.thin_restore_action": "Request recovery to a new volume",
+  "host_storage.thin_snapshot_restored": "Snapshot recovered to a new volume",
+  "host_storage.thin_restore_present": "Recovery volume present",
+  "host_storage.thin_restore_blocked": "Recovery blocked",
+  "host_storage.thin_restore_impact": "Creates a writable volume from the read-only snapshot in the same pool and skips automatic activation."
 }

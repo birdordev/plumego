@@ -104,6 +104,7 @@ const thinSnapshotManifest = z.strictObject({
   origin: lvmName,
   origin_uuid: lvmUUID,
   size_bytes: poolBytes,
+  restore: z.literal(true).optional(),
 }).refine(({ name, pool, origin, pool_uuid, origin_uuid }) =>
   name !== pool && name !== origin && pool !== origin && pool_uuid !== origin_uuid)
 

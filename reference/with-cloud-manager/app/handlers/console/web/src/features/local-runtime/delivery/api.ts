@@ -84,7 +84,10 @@ export const localPlan = z.strictObject({
     if (action === 'retire-thin-pool') return version === 'lvm2' && !source && !!readThinPoolRetireManifest(manifest)
     if (action === 'create-thin-pool') return version === 'lvm2' && !source && !!readThinPoolCreateManifest(manifest)
     if (action === 'grow-thin-pool') return version === 'lvm2' && !source && !!readThinPoolGrowthManifest(manifest)
-    if (action === 'create-thin-snapshot') return version === 'lvm2' && !source && !!readThinSnapshotManifest(manifest)
+    if (action === 'create-thin-snapshot' || action === 'restore-thin-snapshot') {
+      const snapshot = readThinSnapshotManifest(manifest)
+      return version === 'lvm2' && !source && !!snapshot && Boolean(snapshot.restore) === (action === 'restore-thin-snapshot')
+    }
     if (action === 'create-thin-volume') return version === 'lvm2' && !source && !!readThinVolumeManifest(manifest)
     if (isVolumeGroupAction(action)) return version === 'lvm2' && !source && !!readVolumeGroupManifest(manifest)
     return (action === 'mount' || action === 'unmount' || action === 'enable-mount-at-boot' || action === 'disable-mount-at-boot' || action === 'grow-filesystem' || isLVMGrowth(action) || isLVMMembership(action) || isPartitionGrowth(action)) && version === 'ext4' &&

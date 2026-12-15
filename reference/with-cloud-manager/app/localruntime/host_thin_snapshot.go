@@ -6,8 +6,10 @@ import (
 )
 
 const (
-	createThinSnapshot  = "create-thin-snapshot"
-	thinSnapshotCreated = "thin_snapshot_created"
+	createThinSnapshot   = "create-thin-snapshot"
+	thinSnapshotCreated  = "thin_snapshot_created"
+	restoreThinSnapshot  = "restore-thin-snapshot"
+	thinSnapshotRestored = "thin_snapshot_restored"
 )
 
 type managedThinSnapshot struct {
@@ -16,6 +18,7 @@ type managedThinSnapshot struct {
 	PoolUUID   string `json:"pool_uuid"`
 	Origin     string `json:"origin"`
 	OriginUUID string `json:"origin_uuid"`
+	Restore    bool   `json:"restore,omitempty"`
 }
 
 func (s managedThinSnapshot) valid() bool {
@@ -60,8 +63,12 @@ func (m thinSnapshotManifest) valid() bool {
 }
 
 func (m thinSnapshotManifest) sealed() string {
-	return fmt.Sprintf(`{"name":"%s","pool":"%s","pool_uuid":"%s","origin":"%s","origin_uuid":"%s","size_bytes":%d}`,
+	prefix := fmt.Sprintf(`{"name":"%s","pool":"%s","pool_uuid":"%s","origin":"%s","origin_uuid":"%s","size_bytes":%d`,
 		m.Name, m.Pool, m.PoolUUID, m.Origin, m.OriginUUID, m.SizeBytes)
+	if m.Restore {
+		return prefix + `,"restore":true}`
+	}
+	return prefix + "}"
 }
 
 func parseThinSnapshotManifest(raw string) (thinSnapshotManifest, bool) {
@@ -70,10 +77,18 @@ func parseThinSnapshotManifest(raw string) (thinSnapshotManifest, bool) {
 	return m, err == nil && m.valid() && raw == m.sealed()
 }
 
+func thinSnapshotAction(restore bool) string {
+	if restore {
+		return restoreThinSnapshot
+	}
+	return createThinSnapshot
+}
+
 type HostThinSnapshot struct {
 	State     string         `json:"state"`
 	Pool      string         `json:"pool"`
 	Origin    string         `json:"origin"`
+	Restore   bool           `json:"restore,omitempty"`
 	SizeBytes int64          `json:"size_bytes,omitempty"`
 	Plan      *OperationPlan `json:"plan,omitempty"`
 }
@@ -86,11 +101,11 @@ func (s HostThinSnapshot) valid(group, name string) bool {
 	switch s.State {
 	case "ready":
 		p := s.Plan
-		if p == nil || p.Kind != hostMountKind || p.Action != createThinSnapshot || p.Target != group || !p.valid() {
+		if p == nil || p.Kind != hostMountKind || p.Action != thinSnapshotAction(s.Restore) || p.Target != group || !p.valid() {
 			return false
 		}
 		manifest, valid := parseThinSnapshotManifest(p.Manifest)
-		return valid && manifest.Name == name && manifest.Origin == s.Origin && manifest.Pool == s.Pool && manifest.SizeBytes == s.SizeBytes
+		return valid && manifest.Restore == s.Restore && manifest.Name == name && manifest.Origin == s.Origin && manifest.Pool == s.Pool && manifest.SizeBytes == s.SizeBytes
 	case "present", "blocked":
 		return s.Plan == nil && s.SizeBytes > 0
 	case "unavailable":

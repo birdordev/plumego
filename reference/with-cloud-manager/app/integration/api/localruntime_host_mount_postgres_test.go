@@ -69,6 +69,10 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
 			p.Manifest = `{"name":"point-in-time","pool":"data-pool","pool_uuid":"AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG","origin":"original","origin_uuid":"BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG","size_bytes":16777216}`
 		}
+		if action == "restore-thin-snapshot" {
+			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
+			p.Manifest = `{"name":"restored-data","pool":"data-pool","pool_uuid":"AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG","origin":"point-in-time","origin_uuid":"BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG","size_bytes":16777216,"restore":true}`
+		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
 			p.Source, p.Version, p.Generation, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))))
 		return p
@@ -145,6 +149,13 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			storage.VolumeGroups = map[string]localruntime.HostVolumeGroup{plan.Target: {State: "in-use",
 				ThinSnapshots: map[string]localruntime.HostThinSnapshot{"point-in-time": {State: "ready",
 					Pool: "data-pool", Origin: "original", SizeBytes: 16777216, Plan: &plan}},
+			}}
+		}
+		if plan.Action == "restore-thin-snapshot" {
+			storage.Mounts = map[string]localruntime.HostMount{}
+			storage.VolumeGroups = map[string]localruntime.HostVolumeGroup{plan.Target: {State: "in-use",
+				ThinSnapshots: map[string]localruntime.HostThinSnapshot{"restored-data": {State: "ready",
+					Pool: "data-pool", Origin: "point-in-time", SizeBytes: 16777216, Restore: true, Plan: &plan}},
 			}}
 		}
 		resources := []localruntime.Resource{{ID: host, Kind: "linux-host", Name: "fixture", State: "running",
@@ -405,4 +416,15 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	authorize(snapshot, 200)
 	receipt(snapshot, "succeeded", "thin_volume_created", 409)
 	receipt(snapshot, "succeeded", "thin_snapshot_created", 200)
+	restore := planFor("restore-thin-snapshot", "c")
+	publish(22, restore)
+	submit("thin-restore", "viewer", restore, 403)
+	submit("thin-restore", "admin", planFor("restore-thin-snapshot", "d"), 409)
+	submit("thin-restore", "admin", restore, 201)
+	review("thin-restore", "admin", restore.SHA256, 403)
+	review("thin-restore", "reviewer", restore.SHA256, 200)
+	work, path = claim("thin-restore"), operations+"/thin-restore"
+	authorize(restore, 200)
+	receipt(restore, "succeeded", "thin_snapshot_created", 409)
+	receipt(restore, "succeeded", "thin_snapshot_restored", 200)
 }

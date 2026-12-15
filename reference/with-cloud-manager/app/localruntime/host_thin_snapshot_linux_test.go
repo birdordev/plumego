@@ -46,13 +46,13 @@ func TestLiveHostThinSnapshotCreation(t *testing.T) {
 		t.Fatal("invalid fixture")
 	}
 	vg := &cfg.LinuxHost.ManagedVolumeGroups[0]
-	snapshotPlan := func(want string, plan bool) HostThinSnapshot {
+	snapshotPlan := func(item, want string, plan bool) HostThinSnapshot {
 		t.Helper()
 		host, err := readLinuxHost(t.Context(), *cfg.LinuxHost)
 		if err != nil || !host.valid() || host.Host == nil || host.Host.Storage == nil {
 			t.Fatalf("invalid host snapshot: %v", err)
 		}
-		entry := host.Host.Storage.VolumeGroups[name].ThinSnapshots[alias]
+		entry := host.Host.Storage.VolumeGroups[name].ThinSnapshots[item]
 		if entry.State != want || (entry.Plan != nil) != plan {
 			t.Fatalf("want snapshot %s / %t, got %+v", want, plan, entry)
 		}
@@ -72,8 +72,10 @@ func TestLiveHostThinSnapshotCreation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		if err := origin.Close(); err != nil {
-			t.Error(err)
+		if origin != nil {
+			if err := origin.Close(); err != nil {
+				t.Error(err)
+			}
 		}
 	}()
 	writeOrigin := func(value string) {
@@ -87,26 +89,26 @@ func TestLiveHostThinSnapshotCreation(t *testing.T) {
 	}
 	writeOrigin("version=0001")
 	vg.ThinSnapshots[0].OriginUUID = vg.UUID
-	snapshotPlan("unavailable", false)
+	snapshotPlan(alias, "unavailable", false)
 	vg.ThinSnapshots[0].OriginUUID = originUUID
 	lvm("lvcreate", "--type", "thin", "--thinpool", name+"/pool", "--name", "booked", "-V", "108m", "-an")
-	snapshotPlan("blocked", false)
+	snapshotPlan(alias, "blocked", false)
 	lvm("lvremove", "-f", name+"/booked")
-	plan := *snapshotPlan("ready", true).Plan
+	plan := *snapshotPlan(alias, "ready", true).Plan
 	run(plan, true, func(context.Context) error { return ErrConflict }, "", false, ErrConflict)
 	run(plan, false, nil, "", false, nil)
 	run(plan, true, func(context.Context) error {
 		lvm("lvextend", "-L", "20m", name+"/original")
 		return nil
 	}, "", false, ErrConflict)
-	plan = *snapshotPlan("ready", true).Plan
+	plan = *snapshotPlan(alias, "ready", true).Plan
 	allow := func(context.Context) error { return nil }
 	lvm("lvcreate", "--snapshot", "--name", alias, "--permission", "r", "--activate", "n", name+"/original")
-	snapshotPlan("present", false)
+	snapshotPlan(alias, "present", false)
 	run(plan, false, nil, "", false, nil)
 	run(plan, true, allow, "", false, ErrConflict)
 	lvm("lvremove", "-f", name+"/"+alias)
-	plan = *snapshotPlan("ready", true).Plan
+	plan = *snapshotPlan(alias, "ready", true).Plan
 	run(plan, true, allow, thinSnapshotCreated, true, nil)
 	run(plan, false, nil, thinSnapshotCreated, false, nil)
 	run(plan, true, allow, "", false, ErrConflict)
@@ -128,5 +130,87 @@ func TestLiveHostThinSnapshotCreation(t *testing.T) {
 	if _, err := origin.ReadAt(read, 4096); err != nil || string(read) != "version=0002" {
 		t.Fatalf("unexpected source data: %q %v", read, err)
 	}
-	snapshotPlan("present", false)
+	snapshotPlan(alias, "present", false)
+
+	const destination = "recovered-data"
+	vg.ThinSnapshots = append(vg.ThinSnapshots, managedThinSnapshot{
+		Name: destination, Origin: "original", OriginUUID: originUUID, Restore: true,
+		Pool: "pool", PoolUUID: vg.ThinSnapshots[0].PoolUUID,
+	})
+	snapshotPlan(destination, "unavailable", false)
+	restore := &vg.ThinSnapshots[1]
+	restore.Origin, restore.OriginUUID = alias, lvm("lvs", "--noheadings", "-o", "lv_uuid", name+"/"+alias)
+	restorePlan := func() OperationPlan {
+		t.Helper()
+		entry := snapshotPlan(destination, "ready", true)
+		if !entry.Restore || entry.Plan.Action != restoreThinSnapshot {
+			t.Fatalf("writable recovery plan misclassified: %+v", entry)
+		}
+		return *entry.Plan
+	}
+	recovery := restorePlan()
+	run(recovery, true, func(context.Context) error { return ErrConflict }, "", false, ErrConflict)
+	run(recovery, false, nil, "", false, nil)
+	run(recovery, true, func(context.Context) error {
+		lvm("lvchange", "--addtag", "fixture_changed", name+"/"+alias)
+		return nil
+	}, "", false, ErrConflict)
+	recovery = restorePlan()
+	run(recovery, true, allow, thinSnapshotRestored, true, nil)
+	run(recovery, false, nil, thinSnapshotRestored, false, nil)
+	run(recovery, true, allow, "", false, ErrConflict)
+	if restored := snapshotPlan(destination, "present", false); !restored.Restore {
+		t.Fatal("snapshot recovery was not reported")
+	}
+	lvm("lvchange", "--ignoreactivationskip", "--activate", "y", name+"/"+destination)
+	target, err := os.OpenFile(filepath.Join("/dev", name, destination), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := target.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	readVersion := func(file *os.File, want string) {
+		t.Helper()
+		if _, err := file.ReadAt(read, 4096); err != nil || string(read) != want {
+			t.Fatalf("%s: read %q %v, want %q", file.Name(), read, err, want)
+		}
+	}
+	readVersion(target, "version=0001")
+	if _, err := target.WriteAt([]byte("version=0003"), 4096); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	readVersion(target, "version=0003")
+	readVersion(copy, "version=0001")
+	readVersion(origin, "version=0002")
+	if err := origin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	origin = nil
+	lvm("lvremove", "-f", name+"/original")
+	if parent := lvm("lvs", "--noheadings", "-o", "origin_uuid", name+"/"+alias); parent != "" {
+		t.Fatalf("expected LVM to clear the deleted ancestor UUID, got %q", parent)
+	}
+	standalone := *restore
+	standalone.Name = "after-origin-loss"
+	vg.ThinSnapshots = append(vg.ThinSnapshots, standalone)
+	recovery = *snapshotPlan(standalone.Name, "ready", true).Plan
+	run(recovery, true, allow, thinSnapshotRestored, true, nil)
+	run(recovery, false, nil, thinSnapshotRestored, false, nil)
+	lvm("lvchange", "--ignoreactivationskip", "--activate", "y", name+"/"+standalone.Name)
+	recovered, err := os.Open(filepath.Join("/dev", name, standalone.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := recovered.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	readVersion(recovered, "version=0001")
 }

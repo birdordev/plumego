@@ -42,6 +42,7 @@ const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
   'retire-thin-pool': () => translate('host_storage.thin_pool_retire_impact'),
   'create-thin-pool': () => translate('host_storage.thin_pool_create_impact'),
   'grow-thin-pool': () => translate('host_storage.thin_pool_impact'),
+  'restore-thin-snapshot': () => translate('host_storage.thin_restore_impact'),
   'create-thin-snapshot': () => translate('host_storage.thin_snapshot_impact'),
   'create-thin-volume': () => translate('host_storage.thin_impact'),
   'create-volume-group': () => translate('host_storage.vg_create_impact'),
@@ -70,6 +71,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (id) fields.push([translate('delivery.operation_id'), id])
   fields.push(
     [translate('ui.resource_type'), plan.kind === 'site-mount' && plan.action === 'create-thin-volume' ? translate('host_storage.thin_volumes')
+      : plan.kind === 'site-mount' && plan.action === 'restore-thin-snapshot' ? translate('host_storage.thin_restores')
       : plan.kind === 'site-mount' && plan.action === 'create-thin-snapshot' ? translate('host_storage.thin_snapshots')
       : plan.kind === 'site-mount' && (plan.action === 'grow-thin-pool' || plan.action === 'create-thin-pool' || plan.action === 'retire-thin-pool') ? translate('host_storage.thin_pools')
       : isVolumeGroupAction(plan.action) && plan.kind === 'site-mount' ? translate('host_storage.volume_groups') : operationKinds[plan.kind] ?? plan.kind],
@@ -198,14 +200,15 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('host_storage.thin_pool_data'), formatHostMetric(thinPoolRetire.data_bytes, 'bytes')],
     [translate('host_storage.thin_pool_metadata'), formatHostMetric(thinPoolRetire.metadata_bytes, 'bytes')],
   )
-  const thinSnapshot = plan.kind === 'site-mount' && plan.action === 'create-thin-snapshot' && readThinSnapshotManifest(plan.manifest)
+  const thinSnapshot = plan.kind === 'site-mount' &&
+    (plan.action === 'create-thin-snapshot' || plan.action === 'restore-thin-snapshot') && readThinSnapshotManifest(plan.manifest)
   if (thinSnapshot) fields.push(
-    [translate('host_storage.thin_snapshot'), <bdi>{thinSnapshot.name}</bdi>],
-    [translate('host_storage.thin_snapshot_origin'), <bdi>{thinSnapshot.origin} ({thinSnapshot.origin_uuid})</bdi>],
+    [thinSnapshot.restore ? translate('host_storage.thin_restore_target') : translate('host_storage.thin_snapshot'), <bdi>{thinSnapshot.name}</bdi>],
+    [thinSnapshot.restore ? translate('host_storage.thin_restore_source') : translate('host_storage.thin_snapshot_origin'), <bdi>{thinSnapshot.origin} ({thinSnapshot.origin_uuid})</bdi>],
     [translate('host_storage.thin_pool'), <bdi>{thinSnapshot.pool}</bdi>],
     [translate('host_storage.thin_capacity'), formatHostMetric(thinSnapshot.size_bytes, 'bytes')],
   )
-  if (plan.kind === 'site-mount' && plan.action !== 'create-thin-snapshot' && plan.action !== 'retire-thin-pool' && plan.action !== 'create-thin-pool' && plan.action !== 'grow-thin-pool' && plan.action !== 'create-thin-volume' && !volumeGroupAction && plan.action !== 'grow-filesystem' && !isLVMGrowth(plan.action) && !isLVMMembership(plan.action) && !isPartitionGrowth(plan.action)) fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
+  if (plan.kind === 'site-mount' && plan.action !== 'restore-thin-snapshot' && plan.action !== 'create-thin-snapshot' && plan.action !== 'retire-thin-pool' && plan.action !== 'create-thin-pool' && plan.action !== 'grow-thin-pool' && plan.action !== 'create-thin-volume' && !volumeGroupAction && plan.action !== 'grow-filesystem' && !isLVMGrowth(plan.action) && !isLVMMembership(plan.action) && !isPartitionGrowth(plan.action)) fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
     ? translate('host_storage.read_only') : translate('host_storage.read_write')])
   if (plan.kind === 'site-mount' && (plan.action === 'enable-mount-at-boot' || plan.action === 'disable-mount-at-boot')) {
     fields.push([translate('host_storage.boot'), translate('host_storage.boot_scope')])

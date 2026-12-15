@@ -79,12 +79,12 @@ const thinPool = z.discriminatedUnion('state', [
   : !plan || state === 'absent' && plan.kind === 'site-mount' && plan.action === 'create-thin-pool')
 
 const thinSnapshot = z.discriminatedUnion('state', [
-  z.object({ state: z.literal('unavailable'), pool: name, origin: name,
+  z.object({ state: z.literal('unavailable'), pool: name, origin: name, restore: z.literal(true).optional(),
     size_bytes: z.never().optional(), plan: z.never().optional() }),
-  z.object({ state: z.enum(['ready', 'present', 'blocked']), pool: name, origin: name,
+  z.object({ state: z.enum(['ready', 'present', 'blocked']), pool: name, origin: name, restore: z.literal(true).optional(),
     size_bytes: size.min(1).multipleOf(128 * 1024), plan: localPlan.optional() }),
-]).refine(({ state, plan, pool, origin }) => pool !== origin && (state === 'ready'
-  ? plan?.kind === 'site-mount' && plan.action === 'create-thin-snapshot'
+]).refine(({ state, plan, pool, origin, restore }) => pool !== origin && (state === 'ready'
+  ? plan?.kind === 'site-mount' && plan.action === (restore ? 'restore-thin-snapshot' : 'create-thin-snapshot')
   : !plan))
 
 const volumeGroup = z.object({
@@ -122,7 +122,7 @@ export const hostStorage = z.object({
         const intent = readThinSnapshotManifest(snapshot.plan.manifest)
         return group.state !== 'unavailable' && snapshot.plan.target === alias &&
           intent?.name === snapshotName && intent.pool === snapshot.pool &&
-          intent.origin === snapshot.origin && intent.size_bytes === snapshot.size_bytes
+          intent.origin === snapshot.origin && intent.size_bytes === snapshot.size_bytes && intent.restore === snapshot.restore
       }) &&
       Object.entries(group.thin_volumes ?? {}).every(([volumeName, volume]) => {
         if (group.state === 'absent' || volumeName === volume.pool) return false

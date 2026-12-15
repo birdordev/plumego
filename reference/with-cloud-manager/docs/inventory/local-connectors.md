@@ -438,3 +438,26 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 创建需要同一池中的有效精简源卷，池须已激活、健康且启用块清零，数据和元数据使用率均低于 80%。快照的虚拟容量计入池的容量预算，避免持续修改源卷后产生超配。同名卷存在或源卷容量、卷组版本发生变化时，需重新核对计划。
 
 快照按只读方式创建，保持未激活并跳过自动激活。回执或只读对账核对池、源卷、虚拟容量、快照权限与审批摘要标签。源卷保留原状态并可继续使用。需要应用一致性时，应在申请和执行窗口内协调应用停写或执行应用自身的快照前处理。现场读取可按站点流程显式激活快照。 [LVM 精简快照语义](https://man7.org/linux/man-pages/man7/lvmthin.7.html)
+
+##### 将 LVM 快照恢复到新卷
+
+在卷组的 `thin_snapshots` 配置中用 `restore: true` 声明独立恢复卷。填写未使用的目标卷名，以及源快照和精简池的名称与 UUID。可用 `lvs -o lv_name,lv_uuid,origin,pool_lv,lv_attr` 获取实测信息。
+
+```json
+{
+  "thin_snapshots": [
+    {
+      "name": "recovered-data",
+      "pool": "site-pool",
+      "pool_uuid": "AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG",
+      "origin": "data-before-change",
+      "origin_uuid": "BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG",
+      "restore": true
+    }
+  ]
+}
+```
+
+控制台在 **LVM 快照恢复** 中显示恢复申请。要求源卷是同一精简池中按 UUID 登记的只读精简恢复点，并沿用精简快照的虚拟容量预算。原卷删除后，只要快照仍可用，就可从该快照恢复。审批和执行绑定源快照身份、池身份、目标名、虚拟容量以及卷组元数据版本。
+
+执行在同一精简池创建新的可写卷并跳过自动激活。回执核对实际源快照、容量、可写权限和审批标签。站点管理员可在独立挂载点核验恢复卷，再按业务切换流程使用。原卷和源快照可继续访问。池故障或跨池迁移使用独立备份和恢复流程。 [LVM 精简快照](https://man7.org/linux/man-pages/man7/lvmthin.7.html)

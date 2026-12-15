@@ -120,5 +120,13 @@
   "host_storage.thin_snapshot_created": "精简卷快照已创建",
   "host_storage.thin_snapshot_present": "快照已存在",
   "host_storage.thin_snapshot_blocked": "快照创建受阻",
-  "host_storage.thin_snapshot_impact": "创建只读块设备快照，并跳过自动激活。"
+  "host_storage.thin_snapshot_impact": "创建只读块设备快照，并跳过自动激活。",
+  "host_storage.thin_restores": "LVM 快照恢复",
+  "host_storage.thin_restore_target": "恢复卷",
+  "host_storage.thin_restore_source": "源快照",
+  "host_storage.thin_restore_action": "申请恢复到新卷",
+  "host_storage.thin_snapshot_restored": "快照已恢复到新卷",
+  "host_storage.thin_restore_present": "恢复卷已存在",
+  "host_storage.thin_restore_blocked": "恢复受阻",
+  "host_storage.thin_restore_impact": "从同一精简池的只读快照创建可写卷，并跳过自动激活。"
 }
