@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ type siteRecoveryDrillFixture struct {
 	Profile       string `json:"profile"`
 	Plan          string `json:"plan"`
 	ObjectivesMet bool   `json:"objectives_met"`
+	BlockFiles    bool   `json:"block_files,omitempty"`
 }
 
 func TestAcceptanceSiteRecoveryDrill(t *testing.T) {
@@ -78,7 +80,14 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 	if err := app.Prepare(); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewTLSServer(app)
+	var authorizations atomic.Int64
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fixture.BlockFiles && strings.HasSuffix(r.URL.Path, "/authorize") && authorizations.Add(1) > 1 {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		app.ServeHTTP(w, r)
+	}))
 	t.Cleanup(server.Close)
 	send := func(method, path, principal, body string, status int, out any) {
 		t.Helper()
@@ -110,7 +119,7 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 	})), 0600); err != nil {
 		t.Fatal(err)
 	}
-	watchWorkspaceEditFixture(t, server, config)
+	stop := watchWorkspaceEditFixture(t, server, config)
 	operations := editConnector + "/operations"
 	opPath := operations + "/" + input.ID
 	body := workspaceJSON(t, input)
@@ -123,6 +132,9 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 	}
 	send("PUT", opPath+"/receipt", "agent", workspaceJSON(t, localruntime.OperationReceipt{
 		SHA256: input.Plan.SHA256, Status: "succeeded", State: "restored",
+	}), 409, nil)
+	send("PUT", opPath+"/receipt", "agent", workspaceJSON(t, localruntime.OperationReceipt{
+		SHA256: input.Plan.SHA256, Status: "uncertain", State: "recovery_files_pending",
 	}), 409, nil)
 	review := workspaceJSON(t, localruntime.OperationReview{Action: "approve", SHA256: input.Plan.SHA256})
 	send("PUT", opPath+"/review", "admin", review, 403, nil)
@@ -140,6 +152,23 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 			break
 		}
 		time.Sleep(200 * time.Millisecond)
+	}
+	if fixture.BlockFiles {
+		stop()
+		if op.Status != "uncertain" || op.Receipt == nil || op.Receipt.State != "unverified" ||
+			op.WriteAuthorizedAt == nil || authorizations.Load() != 2 {
+			t.Fatalf("expected a database dispatch followed by a blocked publication: %+v", op)
+		}
+		if _, err := db.ExecContext(ctx, `UPDATE cmp_local_operations SET claim_until=clock_timestamp()-interval '1 second'
+			WHERE tenant_id='tenant' AND project_id='project' AND connector_id='site' AND operation_id=$1`, input.ID); err != nil {
+			t.Fatal(err)
+		}
+		watchWorkspaceEditFixture(t, server, config)
+		verifyUnpublishedSiteRecovery(t, fixture, profile, input, send)
+		if authorizations.Load() != 2 {
+			t.Fatal("the restarted observer attempted another write authorization")
+		}
+		return
 	}
 	state, status := "restored", "succeeded"
 	if !fixture.ObjectivesMet {

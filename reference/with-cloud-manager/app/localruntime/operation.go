@@ -557,7 +557,8 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 	case operationRejected:
 		return receipt.State == "precondition_failed" || p.rejectionObserved(receipt.State)
 	case operationUncertain:
-		return receipt.State == "unverified" || p.firewallBound() && receipt.State == firewallGuarded
+		return receipt.State == "unverified" || p.firewallBound() && receipt.State == firewallGuarded ||
+			receipt.State == recoveryFilesPending && p.acceptsRecoveryFilesPending()
 	default:
 		return false
 	}

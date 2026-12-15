@@ -171,6 +171,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   container_lifecycle_not_dispatched: translate('delivery.container_lifecycle_not_dispatched'),
   created: translate('delivery.container_created'),
   recovery_objectives_missed: translate('delivery.recovery_objectives_missed'),
+  recovery_files_pending: translate('delivery.recovery_files_pending'),
   rolled_back: translate('delivery.project_release_reverted'),
   retired: translate('delivery.gateway_retired'),
   guarded: translate('firewall.change_guarded'),

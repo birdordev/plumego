@@ -11,6 +11,9 @@ import (
 
 const recoveryDrillReportFile = "recovery-report.json"
 
+// ErrSiteRecoveryFilesPending 表示已核验操作绑定的数据库，且文件目标尚未发布。
+var ErrSiteRecoveryFilesPending = errors.New("site recovery database verified; file publication pending")
+
 type SiteRecoveryDrillReport struct {
 	Format           int       `json:"format_version"`
 	OperationID      string    `json:"operation_id"`
@@ -94,7 +97,7 @@ func ExecuteSiteRecoveryDrill(ctx context.Context, profile, operation string, ap
 		return report, false, err
 	}
 	if !execute || authorize == nil {
-		return SiteRecoveryDrillReport{}, false, errRecoveryDrill
+		return SiteRecoveryDrillReport{}, false, drill.reviewUnpublished(ctx, operation)
 	}
 	return drill.restore(ctx, operation, authorize)
 }
@@ -117,6 +120,9 @@ func VerifySiteRecoveryDrill(ctx context.Context, profile, operation, fingerprin
 	if drill.profile.NativeMySQL != nil {
 		return drill.reviewNative(ctx, operation)
 	}
+	if _, err := os.Lstat(drill.profile.Destination); errors.Is(err, os.ErrNotExist) {
+		return SiteRecoveryDrillReport{}, drill.reviewUnpublished(ctx, operation)
+	}
 	return drill.review(ctx, operation)
 }
 
@@ -135,27 +141,26 @@ func (d siteRecoveryDrill) restore(ctx context.Context, operation string, author
 	if _, err := d.fileReadback(ctx, website); err != nil {
 		return SiteRecoveryDrillReport{}, false, err
 	}
-	var guardErr error
-	check := func(call context.Context) error {
+	guard := func(call context.Context) error {
 		if !d.targetCurrent(call) {
 			return errRecoveryDrill
 		}
 		if _, err := loadDrillRecoveryPoint(call, p, activeRecoveryPoint); err != nil {
 			return err
 		}
-		return authorize(call)
+		return restorePhase("authorization", authorize(call))
 	}
-	guard := func(call context.Context) error {
-		guardErr = check(call)
-		return guardErr
-	}
-	restore := RestorePostgresStream
+	restore := restorePostgresStream
 	if d.point.Database.Manifest.Engine == "mysql" {
-		restore = RestoreMySQL
+		restore = restoreMySQL
 	}
-	ready, dispatched := restore(ctx, p.DatabaseProfile, d.database, true, guard)
+	ready, dispatched, err := restore(ctx, p.DatabaseProfile, d.database, d.databaseWitness(operation), true, guard)
+	dispatched = dispatched || ready
+	if err != nil {
+		return SiteRecoveryDrillReport{}, dispatched, err
+	}
 	if !ready || d.databaseReadback(ctx) == "" || !d.targetCurrent(ctx) {
-		return SiteRecoveryDrillReport{}, dispatched, errors.Join(errRecoveryDrill, guardErr)
+		return SiteRecoveryDrillReport{}, dispatched, restorePhase("database_readback", errRecoveryDrill)
 	}
 	report, err := d.report(operation, time.Now().UTC())
 	if err != nil {
@@ -173,12 +178,21 @@ func (d siteRecoveryDrill) restore(ctx context.Context, operation string, author
 		return SiteRecoveryDrillReport{}, dispatched, err
 	}
 	if err := guard(ctx); err != nil {
-		return SiteRecoveryDrillReport{}, dispatched, err
+		return SiteRecoveryDrillReport{}, dispatched, restorePhase("file_authorization", err)
 	}
 	if err := publishSnapshotDirectory(stage, p.Destination); err != nil {
 		return SiteRecoveryDrillReport{}, true, err
 	}
 	return report, true, nil
+}
+
+func (d siteRecoveryDrill) reviewUnpublished(ctx context.Context, operation string) error {
+	if d.targetCurrent(ctx) && d.databaseRestored(ctx, operation, false) && d.databaseReadback(ctx) != "" && d.targetCurrent(ctx) {
+		if _, err := os.Lstat(d.profile.Destination); errors.Is(err, os.ErrNotExist) {
+			return ErrSiteRecoveryFilesPending
+		}
+	}
+	return errRecoveryDrill
 }
 
 func (d siteRecoveryDrill) targetCurrent(ctx context.Context) bool {
@@ -196,8 +210,8 @@ func (d siteRecoveryDrill) review(ctx context.Context, operation string) (SiteRe
 	}
 	confirmed, err := d.report(operation, receipt.ReadBackAt.UTC())
 	website := filepath.Join(p.Destination, "website")
-	if err != nil || confirmed != receipt || !canonicalPrivateRecoveryDir(website) ||
-		!d.databaseRestored(ctx) || d.databaseReadback(ctx) == "" || !d.targetCurrent(ctx) {
+	if err != nil || confirmed != receipt || !canonicalPrivateRecoveryDir(website) || !d.targetCurrent(ctx) ||
+		!d.databaseRestored(ctx, operation, true) || d.databaseReadback(ctx) == "" || !d.targetCurrent(ctx) {
 		return SiteRecoveryDrillReport{}, errRecoveryDrill
 	}
 	if _, err := d.fileReadback(ctx, website); err != nil {

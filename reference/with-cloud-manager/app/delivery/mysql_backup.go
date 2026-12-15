@@ -131,33 +131,44 @@ func PlanMySQLRestore(ctx context.Context, profile string) (RestoreIntent, error
 }
 
 func RestoreMySQL(ctx context.Context, profile string, approved RestoreIntent, execute bool, authorize func(context.Context) error) (bool, bool) {
+	ready, dispatched, err := restoreMySQL(ctx, profile, approved, approved.SHA256, execute, authorize)
+	return ready && err == nil, dispatched
+}
+
+func restoreMySQL(ctx context.Context, profile string, approved RestoreIntent, witness string, execute bool, authorize func(context.Context) error) (_ bool, _ bool, retErr error) {
 	db, err := loadDatabaseTemplate(profile, "lnmp")
 	if err != nil {
-		return false, false
+		return false, false, err
 	}
 	intent, file, id, err := db.mysqlRestoreInput(ctx)
 	if err != nil {
-		return false, false
+		return false, false, err
 	}
-	defer func() { _ = file.Close() }()
-	if intent != approved {
-		return false, false
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
+	if intent != approved || !hexDigestPattern.MatchString(witness) {
+		return false, false, errors.New("MySQL restore approval does not match")
 	}
 	observe := func() bool {
 		value, err := db.mysqlQuery(ctx, id, "SELECT checksum FROM "+mysqlReceiptTable)
-		return err == nil && value == approved.SHA256
+		return err == nil && value == witness
 	}
 	if observe() {
-		return true, false
+		return true, false, nil
 	}
-	if !execute || db.mysqlRestoreEligible(ctx, id) != nil || authorize == nil || authorize(ctx) != nil {
-		return false, false
+	if !execute || authorize == nil {
+		return false, false, nil
+	}
+	if err := db.mysqlRestoreEligible(ctx, id); err != nil {
+		return false, false, restorePhase("database_precondition", err)
+	}
+	if err := authorize(ctx); err != nil {
+		return false, false, err
 	}
 	cmd := db.mysqlCommand(ctx, id, "mysql", "--binary-mode", "--database", db.bundle.Application.Database.Name)
-	receipt := "\nCREATE TABLE " + mysqlReceiptTable + " (checksum CHAR(64) PRIMARY KEY);\nINSERT INTO " + mysqlReceiptTable + " VALUES ('" + approved.SHA256 + "');\n"
+	receipt := "\nCREATE TABLE " + mysqlReceiptTable + " (checksum CHAR(64) PRIMARY KEY);\nINSERT INTO " + mysqlReceiptTable + " VALUES ('" + witness + "');\n"
 	cmd.Stdin = io.MultiReader(file, strings.NewReader(receipt))
-	if err := cmd.Run(); err != nil && ctx.Err() != nil {
-		return false, true
+	if err := cmd.Run(); err != nil {
+		return false, true, restorePhase("database_restore", err)
 	}
-	return observe(), true
+	return observe(), true, nil
 }

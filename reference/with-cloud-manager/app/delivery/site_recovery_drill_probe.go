@@ -93,12 +93,17 @@ func (d siteRecoveryDrill) query(ctx context.Context, query string) string {
 	return strings.TrimSpace(string(result))
 }
 
-func (d siteRecoveryDrill) databaseRestored(ctx context.Context) bool {
+func (d siteRecoveryDrill) databaseWitness(operation string) string {
+	return sum([]byte("site-recovery-database-v1\x00" + operation + "\x00" + d.approval.SHA256 + "\x00" + d.database.SHA256 + "\x00" + d.id))
+}
+
+func (d siteRecoveryDrill) databaseRestored(ctx context.Context, operation string, allowLegacy bool) bool {
 	query := "SELECT approval_sha256 FROM cloud_manager_delivery.restore_receipt"
 	if d.point.Database.Manifest.Engine == "mysql" {
 		query = "SELECT checksum FROM " + mysqlReceiptTable
 	}
-	return d.query(ctx, query) == d.database.SHA256
+	got := d.query(ctx, query)
+	return got == d.databaseWitness(operation) || allowLegacy && got == d.database.SHA256
 }
 
 func (d siteRecoveryDrill) fileReadback(ctx context.Context, path string) (_ string, retErr error) {

@@ -11,6 +11,15 @@ import (
 
 const SiteRecoveryDrillKind = "site-recovery-drill"
 const recoveryObjectivesMissed = "recovery_objectives_missed"
+const recoveryFilesPending = "recovery_files_pending"
+
+func (p OperationPlan) acceptsRecoveryFilesPending() bool {
+	if p.Kind != SiteRecoveryDrillKind {
+		return false
+	}
+	summary, valid := p.recoveryDrillSummary()
+	return valid && summary.Mode == ""
+}
 
 func (p OperationPlan) recoveryDrillSummary() (delivery.SiteRecoveryDrillSummary, bool) {
 	var summary delivery.SiteRecoveryDrillSummary
@@ -94,6 +103,9 @@ func siteRecoveryDrillOperation(ctx context.Context, cfg collectorConfig, op Ope
 		delivery.SiteRecoveryDrillPlan{RestoreIntent: delivery.RestoreIntent{Name: p.Target, Version: p.Version,
 			ArtifactSHA256: p.ArtifactSHA256, BaselineSHA256: p.BaselineSHA256, SHA256: p.SHA256}, Summary: summary},
 		execute, gate)
+	if !execute && errors.Is(err, delivery.ErrSiteRecoveryFilesPending) {
+		return recoveryFilesPending, false, nil, nil
+	}
 	if err != nil {
 		return "", dispatched, nil, err
 	}

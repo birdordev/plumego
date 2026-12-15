@@ -202,6 +202,7 @@
   "delivery.recovery_objectives": "Recovery objectives",
   "delivery.recovery_objective_values": "RPO ≤ {{0}} ms, RTO ≤ {{1}} ms",
   "delivery.recovery_objectives_missed": "Restored, recovery objectives missed",
+  "delivery.recovery_files_pending": "Database verified, file publication pending",
   "delivery.recovery_evidence": "Verified recovery measurements",
   "delivery.recovery_observed_rpo": "Observed RPO",
   "delivery.recovery_observed_rto": "Observed RTO",

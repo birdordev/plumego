@@ -137,6 +137,10 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			receipt.PVCRecovery = report
 		}
 		guarded := current.Plan.firewallBound() && receipt.Status == operationUncertain && receipt.State == firewallGuarded
+		recoveryPending := receipt.Status == operationUncertain && receipt.State == recoveryFilesPending
+		if recoveryPending && (current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt == nil) {
+			return ErrConflict
+		}
 		if (current.Plan.Kind == firewallChangeKind || current.Plan.Kind == nativeLNMPReleaseKind || current.Plan.Kind == siteCertificateBindingKind || current.Plan.projectReleaseBound()) && (receipt.Status == operationSucceeded || current.Plan.rollbackObserved(receipt.State) || guarded) &&
 			(lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
@@ -176,7 +180,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		observedRejection := receipt.Status == operationRejected && current.Plan.rejectionObserved(receipt.State) &&
 			current.Status == operationUncertain && lease != ""
 		if current.Status != operationClaimed &&
-			(current.Status != operationUncertain || receipt.Status != operationSucceeded && !observedRejection && !guarded) {
+			(current.Status != operationUncertain || receipt.Status != operationSucceeded && !observedRejection && !guarded && !recoveryPending) {
 			return ErrConflict
 		}
 		if receipt.Status == operationRejected && !observedRejection {

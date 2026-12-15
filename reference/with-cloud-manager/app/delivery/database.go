@@ -263,5 +263,6 @@ func RestoreDatabase(ctx context.Context, profile string, approved RestoreIntent
 	if err != nil || db.restoreIntent(snapshot, id) != approved {
 		return false, false
 	}
-	return db.applyPostgresRestore(ctx, id, bytes.NewReader(sql), approved, execute, authorize)
+	ready, dispatched, err := db.applyPostgresRestore(ctx, id, bytes.NewReader(sql), approved.SHA256, execute, authorize)
+	return ready && err == nil, dispatched
 }
