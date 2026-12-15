@@ -405,6 +405,10 @@
 
 同一运行时另启用回收用例，验证摘流、停机中断后重审、恢复点保护、到期前取消、文件变更或绑定挂载阻止回收，以及目录移动中断后续做和只读对账。恢复点、凭据和安装制品在站点数据回收后继续保留。 [复现命令](docs/operations/native-lnmp-gateway.md)
 
+同一虚拟机运行 `TestLiveNativeLNMPParallelPHPVersions`，同时提供 PHP 8.3.6 和 8.4.28 两站点，业务探针确认各自使用预期 PHP 版本及独立的 MySQL 数据库。将首站升级到 PHP 8.4 并回滚至 8.3，第二站始终通过业务探针，且 Nginx、PHP-FPM 与 MySQL 的启动代次保持一致。 [复现命令](docs/operations/native-lnmp-gateway.md)
+
+非特权账号运行 `TestLiveNativeLNMPRecoveryDrill`，使用真实 MySQL 8.0.46 在隔离 socket 导入，核对网站文件和数据库样本。启用控制台保护模式后，实测 RPO 5149 毫秒、RTO 14213 毫秒。恢复结果封存后，读回能识别文件或 InnoDB 数据篡改，源制品达到保留期限并移除后仍可核验原回执。 [复现命令](docs/operations/native-lnmp-recovery.md)
+
 ## 网站证书续期验收记录
 
 2026-12-15 在 macOS arm64 使用 Caddy 2.11.9、Pebble 2.8.0 和 PostgreSQL 18.4 运行带竞态检查的 `TestAcceptanceACMERenewalFailureAndRecovery`。Pebble 通过实际 HTTP-01 完成签发，ACME 中继随后拒绝续期订单。故障期间 243 次独立受信 HTTPS 探测均读到原证书，临期告警开启并投递签名通知。解除拒绝后，新证书通过 HTTPS 核验，原告警结案并投递签名恢复通知。另以同版 Caddy 执行 `TestLiveCaddyCertificateRenewalFailure`，验证叶证书存储不可写时仍提供原证书，恢复写权限后续期成功。

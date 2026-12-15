@@ -44,6 +44,13 @@ MySQL 的发行版 AppArmor 策略可能只允许默认数据目录。为实际�
 
 若初始化返回进程退出状态，使用 `journalctl -k` 核对与 MySQL 相关的 AppArmor 拒绝记录。初始化错误包含阶段和进程状态，MySQL 的原始诊断输出可能包含 SQL 或凭据，因此只在站点安全环境排查。
 
+要验证两个 PHP 版本并行，在同一台专用环境准备 PHP 8.3 FPM 和带内建 `mysqli`、`mysqlnd`、OpenSSL 的 PHP 8.4 FPM。保留系统的 `www-data` 和 `mysql`，为第二个站点准备独立的 `plm-www` 和 `plm-mysql` 系统账号。若启用 AppArmor，为 `php-first` 和 `php-second` 的 `/run/plumego-lnmp-<站点名>-mysql/` 增加与上述夹具相同的局部规则。运行下列用例，核对两站点的 PHP 版本及各自的 MySQL 库，并验证升级和回滚期间另一站点的三项服务启动代次保持一致。
+
+```sh
+TMPDIR=/var/lib/plm-lnmp-test CMP_TEST_NATIVE_LNMP_ALTERNATE_PHP=/path/to/php84/php-fpm \
+  go test ./app/localruntime -run '^TestLiveNativeLNMPParallelPHPVersions$' -count=1 -v
+```
+
 在隔离的 root Linux 环境，可用 `CMP_TEST_NATIVE_NGINX=/usr/sbin/nginx go test ./app/delivery -run '^TestLiveNativeNginxReloadDrainsAndRollsBack$' -count=1 -v` 验证 Nginx 平滑重载。用例向真实 Nginx 主进程发送 HUP，核对旧版本的流式请求完整结束、新连接读到新版，以及新版探测返回 503 后恢复前一版配置和校验清单。上面的完整 LNMP 演练用于核验 systemd、PHP-FPM、MySQL 和网关的联动。
 
 在带 systemd 的专用 Linux 环境，以 root 运行 `CMP_TEST_NATIVE_LNMP_RUNTIME_FENCE=1 go test ./app/delivery -run '^TestLiveNativeLNMPDirectApprovalChangesAfterSystemdRestart$' -count=1 -v`，验证同一服务的启动代次可稳定复算，且重启会使直执行摘要失效。完整 LNMP 演练也会在写授权回调期间重启 MySQL，检查连接器重新读取现场状态后拒绝派发。

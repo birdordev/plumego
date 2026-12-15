@@ -43,27 +43,7 @@ func TestLiveNativeLNMPReleaseApproval(t *testing.T) {
 	if err := os.Chmod(private, 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		units := []string{"plumego-lnmp-" + site + "-nginx.service", "plumego-lnmp-" + site + "-php.service", "plumego-lnmp-" + site + "-mysql.service"}
-		for _, unit := range units {
-			path := filepath.Join("/etc/systemd/system", unit)
-			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-				continue
-			} else if err != nil {
-				t.Error(err)
-				continue
-			}
-			if body, err := exec.Command("/usr/bin/systemctl", "stop", unit).CombinedOutput(); err != nil {
-				t.Errorf("fixture unit cleanup: %v %s", err, body)
-			}
-			if err := os.Remove(path); err != nil {
-				t.Error(err)
-			}
-		}
-		if err := exec.Command("/usr/bin/systemctl", "daemon-reload").Run(); err != nil {
-			t.Error(err)
-		}
-	})
+	cleanupNativeLNMPFixtureUnits(t, site)
 	binary := func(path string) delivery.NativeLNMPBinary {
 		t.Helper()
 		raw, err := os.ReadFile(path)
@@ -260,6 +240,36 @@ echo "ready";
 			return v4
 		})
 	}
+}
+
+func cleanupNativeLNMPFixtureUnits(t *testing.T, site string) {
+	t.Helper()
+	units := []string{"plumego-lnmp-" + site + "-nginx.service", "plumego-lnmp-" + site + "-php.service", "plumego-lnmp-" + site + "-mysql.service"}
+	for _, unit := range units {
+		if _, err := os.Lstat(filepath.Join("/etc/systemd/system", unit)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("fixture unit path must be unused: %s: %v", unit, err)
+		}
+	}
+	t.Cleanup(func() {
+		for _, unit := range units {
+			path := filepath.Join("/etc/systemd/system", unit)
+			if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+				continue
+			} else if err != nil {
+				t.Error(err)
+				continue
+			}
+			if body, err := exec.Command("/usr/bin/systemctl", "stop", unit).CombinedOutput(); err != nil {
+				t.Errorf("fixture unit cleanup: %v %s", err, body)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Error(err)
+			}
+		}
+		if err := exec.Command("/usr/bin/systemctl", "daemon-reload").Run(); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 func TestNativeLNMPCollectorRequiresWorkersAndJournal(t *testing.T) {

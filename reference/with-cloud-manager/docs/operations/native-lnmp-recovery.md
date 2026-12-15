@@ -33,4 +33,4 @@ site-delivery site-recovery-drill-report -site-recovery-profile "$drill_profile"
 
 数据库正常退出后，执行器核验并同步恢复目录，将离线数据、归档配置、启动配置和回执一并发布。回执记录从恢复点采集窗口开始到故障时间的 RPO，以及从故障时间到完整性校验完成的 RTO。原生恢复必须提交实测回执才能结案。超出目标的实测结果仍会保留，控制台标明未达目标。补发回执只读核对恢复目录的完整摘要。用于接管业务时，先将恢复产物复制到另一个目录，再配置正式凭据、部署 Nginx／PHP 并恢复流量。演练用 MySQL 在私有 socket 内使用临时实例的管理员身份保留转储中的对象定义。
 
-`CMP_TEST_NATIVE_RECOVERY_DRILL=1 go test ./app/delivery -run '^TestLiveNativeLNMPRecoveryDrill$' -v` 在具备固定 MySQL 8 二进制的隔离 Linux 非特权环境中演练。可将 `CMP_TEST_NATIVE_RECOVERY_DRILL_PROOF` 指向临时证据文件，再以该文件运行 `TestAcceptanceNativeLNMPRecoveryEvidence`，验证真实计划、独立审批和现场回执的数据库接入。
+`CMP_TEST_NATIVE_RECOVERY_DRILL=1 go test ./app/delivery -run '^TestLiveNativeLNMPRecoveryDrill$' -v` 在具备固定 MySQL 8 二进制的隔离 Linux 非特权环境中演练。将 `TMPDIR` 指向由演练账号独占的短路径，例如 `/var/lib/lnd`，使恢复目标和暂存目录中的 Unix socket 路径均能满足长度限制。MySQL 受 AppArmor 约束时，为该目录配置局部规则。启用 `CMP_TEST_NATIVE_RECOVERY_DRILL_CONSOLE=1` 同时覆盖控制台预检的恢复点保护期及源制品回收后的结果读回。可将 `CMP_TEST_NATIVE_RECOVERY_DRILL_PROOF` 指向临时证据文件，再以该文件运行 `TestAcceptanceNativeLNMPRecoveryEvidence`，验证真实计划、独立审批和现场回执的数据库接入。
