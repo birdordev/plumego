@@ -171,7 +171,7 @@ func selfContainedSnapshot(meta SnapshotManifest) bool {
 		return hexDigestPattern.MatchString(meta.EngineID) && hexDigestPattern.MatchString(meta.ProjectDataIntentSHA256) &&
 			(meta.ProjectDataTreeSHA256 == "" || hexDigestPattern.MatchString(meta.ProjectDataTreeSHA256))
 	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse", clickHouseChainEngine, pvcFilesEngine,
-		nativeLNMPConfigEngine, nativeLNMPMySQLEngine, panelSnapshotEngine:
+		nativeLNMPConfigEngine, nativeLNMPMySQLEngine, panelSnapshotEngine, siteRecoveryBundleEngine:
 		return true
 	default:
 		return false

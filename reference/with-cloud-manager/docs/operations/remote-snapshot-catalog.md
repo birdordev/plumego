@@ -19,6 +19,28 @@ site-delivery snapshot-remote-verify -snapshot-transfer "$selected_profile" -man
 
 真实协议测试可设置 `PLUMEGO_SNAPSHOT_RCLONE` 为 rclone 二进制的绝对路径，再运行 `go test ./app/delivery -run TestLiveEncryptedSnapshotCatalog`。测试在本机回环地址启动带认证的 S3、SFTP 和 WebDAV 服务，覆盖发现、校验、取回，以及未发布载荷、相同长度的载荷损坏、对象缺失和清单损坏。
 
+## 联合恢复点迁移
+
+将活动联合恢复点导出为一个 `site-recovery-bundle` 快照。Compose 包含站点文件和数据库制品，原生 LNMP 包还包含与同一恢复点绑定的站点配置。原始恢复点摘要和成员清单摘要随包保存。导出按仓库配额计算，归档载荷上限为 64 GiB。
+
+```sh
+site-delivery site-recovery-bundle-export -repository "$source_repository" \
+  -id "$point_id" -manifest-sha256 "$point_sha" -backup-id "$bundle_id"
+site-delivery snapshot-upload -snapshot-transfer "$source_transfer"
+site-delivery snapshot-remote-verify -snapshot-transfer "$remote_transfer" -manifest-sha256 "$bundle_sha"
+site-delivery snapshot-fetch -snapshot-transfer "$target_transfer" -manifest-sha256 "$bundle_sha"
+site-delivery site-recovery-bundle-import -repository "$target_repository" \
+  -id "$bundle_id" -manifest-sha256 "$bundle_sha"
+site-delivery site-recovery-point-verify -repository "$target_repository" \
+  -id "$point_id" -manifest-sha256 "$point_sha"
+```
+
+三个传输配置的 `backup_id` 均使用 `bundle_id`。其中 `bundle_sha` 使用导出回执的 `manifest_sha256`，用于验证站外快照。单独保留原恢复点的 `point_sha`，用于后续读回及审批。目标私有仓库应预留恢复包及解包后各成员所需的配额。
+
+导入在仓库锁内验证完整恢复包、原始成员摘要及载荷，全部通过后才登记原恢复点。重试可复用完全一致的成员。同名异内容快照或恢复点、已退役的同名恢复点均会拒绝导入。已登记的成员继续受仓库保留保护。取得恢复点后，按目标站点的隔离条件发起新的联合恢复预检和审批。
+
+设置 `PLUMEGO_SNAPSHOT_RCLONE` 并运行 `go test ./app/delivery -run TestLiveEncryptedSiteRecoveryBundle`，可在隔离的 S3、SFTP、WebDAV 服务上验证加密上传、独立仓库取回和原恢复点核验。
+
 ## 站外保留与回收
 
 为一个独占远端前缀指定执行节点。上传和保留使用同一个私有本地 `repository` 作为协调目录，并在该前缀的传输配置中设置 `remote_retention: true`。保留配置省略 `backup_id`，以便按整个前缀计算保留范围。上传配置继续指定备份 ID。两个流程沿用本地仓库锁。访问同一前缀的上传和回收都应通过这个协调节点执行。预览账号需要列出和读取权限，执行账号还需要写入标记和删除指定对象的权限。
