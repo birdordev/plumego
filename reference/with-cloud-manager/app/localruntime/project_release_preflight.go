@@ -130,7 +130,7 @@ func checkProjectReleaseCatalog(ctx context.Context, tx *sql.Tx, scope identity.
 	if targets[m.Target.key()] != m.Target || plan.Action == delivery.ProjectReclaim && time.Now().Before(m.Target.Reclaim.ProtectUntil) {
 		return ErrConflict
 	}
-	return nil
+	return checkProjectArtifactUpload(ctx, tx, scope, connector, m)
 }
 
 func PruneProjectReleasePreflights(ctx context.Context, tx *sql.Tx, tenant, project string) error {

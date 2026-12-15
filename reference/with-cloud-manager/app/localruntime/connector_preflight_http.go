@@ -109,7 +109,9 @@ func projectReleasePreflightHTTP() connectorPreflightHTTP[projectReleaseTargets,
 		requestOptions: map[string]openapi.Schema{
 			"limits": limits,
 			"registration": {Type: "object",
-				Properties: map[string]openapi.Schema{"name": openapi.String, "version": openapi.String, "limits": limits}},
+				Properties: map[string]openapi.Schema{"name": openapi.String, "version": openapi.String, "limits": limits,
+					"upload": {Type: "object", Properties: map[string]openapi.Schema{"id": openapi.String, "workspace": openapi.String,
+						"generation": openapi.String, "path": openapi.String, "sha256": openapi.String, "size": openapi.Integer}}}},
 		},
 	}
 }

@@ -94,6 +94,11 @@ func (f connectorPreflights[C, I]) settle(ctx context.Context, s Store, token st
 			if !raw.matchesCatalogPlan(targets, *receipt.Plan) {
 				return ErrConflict
 			}
+			if manifest, ok := receipt.Plan.projectReleaseManifest(); ok {
+				if err := checkProjectArtifactUpload(ctx, tx, scope, connector, manifest); err != nil {
+					return err
+				}
+			}
 		}
 		var applied string
 		err = tx.QueryRowContext(ctx, `UPDATE `+f.table+` p SET state=$6,plan=$7::jsonb,

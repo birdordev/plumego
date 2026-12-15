@@ -1,0 +1,11 @@
+{
+  "project_artifact_intake.file": "Uploaded artifact",
+  "project_artifact_intake.location": "Intake location {{0}} / {{1}}",
+  "project_artifact_intake.upload_id": "Upload operation ID",
+  "project_artifact_intake.refresh": "Refresh upload receipts",
+  "project_artifact_intake.check": "Check upload receipt",
+  "project_artifact_intake.no_uploads": "No approved uploads have been published to this intake directory.",
+  "project_artifact_intake.approved_required": "Select an upload with a successful receipt.",
+  "project_artifact_intake.selected": "Selected artifact {{0}}",
+  "project_artifact_intake.digest": "Artifact SHA-256"
+}

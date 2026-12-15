@@ -11,33 +11,45 @@ import (
 )
 
 type ProjectRegistrationTemplate struct {
-	ReleaseProfile string `json:"release_profile"`
-	DataRoot       string `json:"data_root"`
-	NamePrefix     string `json:"name_prefix"`
+	ReleaseProfile string                `json:"release_profile"`
+	DataRoot       string                `json:"data_root"`
+	NamePrefix     string                `json:"name_prefix"`
+	ArtifactIntake ProjectArtifactIntake `json:"artifact_intake,omitzero"`
+	ArtifactStore  string                `json:"artifact_store,omitempty"`
 }
 
 type ProjectRegistrationDraft struct {
 	Name    string                `json:"name"`
 	Version string                `json:"version"`
 	Limits  ProjectResourceLimits `json:"limits"`
+	Upload  ProjectArtifactUpload `json:"upload,omitzero"`
 }
 
 func (d ProjectRegistrationDraft) Valid() bool {
-	return ValidNativeProjectName(d.Name) && versionPattern.MatchString(d.Version) && d.Limits.Valid()
+	return ValidNativeProjectName(d.Name) && versionPattern.MatchString(d.Version) && d.Limits.Valid() &&
+		(d.Upload == (ProjectArtifactUpload{}) || d.Upload.Valid())
 }
 
 type ProjectRegistrationPolicy struct {
-	NamePrefix string                `json:"name_prefix"`
-	Limits     ProjectResourceLimits `json:"limits"`
+	NamePrefix     string                `json:"name_prefix"`
+	Limits         ProjectResourceLimits `json:"limits"`
+	ArtifactIntake ProjectArtifactIntake `json:"artifact_intake,omitzero"`
 }
 
 func (p ProjectRegistrationPolicy) Valid() bool {
 	prefix, suffix := strings.CutSuffix(p.NamePrefix, "-")
-	return suffix && len(p.NamePrefix) <= 40 && ValidNativeProjectName(prefix) && p.Limits.Valid()
+	return suffix && len(p.NamePrefix) <= 40 && ValidNativeProjectName(prefix) && p.Limits.Valid() &&
+		(p.ArtifactIntake == (ProjectArtifactIntake{}) || p.ArtifactIntake.Valid())
 }
 
 func (p ProjectRegistrationPolicy) Allows(d ProjectRegistrationDraft) bool {
-	return d.Valid() && strings.HasPrefix(d.Name, p.NamePrefix) && p.Limits.Allows(d.Limits)
+	if !d.Valid() || !strings.HasPrefix(d.Name, p.NamePrefix) || !p.Limits.Allows(d.Limits) {
+		return false
+	}
+	if p.ArtifactIntake == (ProjectArtifactIntake{}) {
+		return d.Upload == (ProjectArtifactUpload{})
+	}
+	return p.ArtifactIntake.Allows(d.Upload)
 }
 
 type ProjectRegistrationPreview struct {
@@ -46,6 +58,7 @@ type ProjectRegistrationPreview struct {
 	Candidate ProjectReleaseDescriptor
 	Baseline  string
 	profile   ProjectReleaseProfile
+	unit      ProjectUnit
 }
 
 func DescribeProjectRegistration(templatePath, registry string) (ProjectReleaseDescriptor, ProjectRegistrationPolicy, error) {
@@ -69,9 +82,10 @@ func readProjectRegistration(templatePath, registry string) (ProjectReleaseDescr
 		return ProjectReleaseDescriptor{}, ProjectRegistrationPolicy{}, template, errors.Join(errProjectRelease, err)
 	}
 	source, err := DescribeProjectRelease(template.ReleaseProfile)
-	policy := ProjectRegistrationPolicy{NamePrefix: template.NamePrefix,
+	policy := ProjectRegistrationPolicy{NamePrefix: template.NamePrefix, ArtifactIntake: template.ArtifactIntake,
 		Limits: ProjectResourceLimits{MemoryMiB: source.MemoryMiB, CPUMilli: source.CPUMilli}}
-	if err != nil || !policy.Valid() {
+	intake := policy.ArtifactIntake != (ProjectArtifactIntake{})
+	if err != nil || !policy.Valid() || intake != (template.ArtifactStore != "") || intake && !validUnitPath(template.ArtifactStore) {
 		return ProjectReleaseDescriptor{}, ProjectRegistrationPolicy{}, template, errors.Join(errProjectRelease, err)
 	}
 	// 目录与模板更改必须使旧的登记目标失效。
@@ -83,7 +97,7 @@ func readProjectRegistration(templatePath, registry string) (ProjectReleaseDescr
 	return source, policy, template, nil
 }
 
-func PreviewProjectRegistration(ctx context.Context, templatePath, registry string, draft ProjectRegistrationDraft) (ProjectRegistrationPreview, error) {
+func PreviewProjectRegistration(ctx context.Context, templatePath, registry string, draft ProjectRegistrationDraft, reader *WorkspaceReader) (ProjectRegistrationPreview, error) {
 	source, policy, template, err := readProjectRegistration(templatePath, registry)
 	if err != nil || !policy.Allows(draft) {
 		return ProjectRegistrationPreview{}, errors.Join(ErrProjectReleaseIneligible, err)
@@ -115,7 +129,16 @@ func PreviewProjectRegistration(ctx context.Context, templatePath, registry stri
 	if err != nil {
 		return ProjectRegistrationPreview{}, err
 	}
-	unit, err := prepareProjectUnit(ctx, project)
+	uploaded := draft.Upload != (ProjectArtifactUpload{})
+	var unit ProjectUnit
+	if uploaded {
+		if err := configureProjectArtifact(&project, template.ArtifactStore, draft.Upload, reader); err != nil {
+			return ProjectRegistrationPreview{}, err
+		}
+		unit, err = inspectIntakeUnit(ctx, project, draft.Upload, reader)
+	} else {
+		unit, err = prepareProjectUnit(ctx, project)
+	}
 	if err != nil {
 		return ProjectRegistrationPreview{}, err
 	}
@@ -123,12 +146,14 @@ func PreviewProjectRegistration(ctx context.Context, templatePath, registry stri
 	if err := candidate.bindProjectUnit(project, unit); err != nil {
 		return ProjectRegistrationPreview{}, err
 	}
-	if err := candidate.verify(ctx); err != nil {
-		return ProjectRegistrationPreview{}, err
+	if !uploaded {
+		if err := candidate.verify(ctx); err != nil {
+			return ProjectRegistrationPreview{}, err
+		}
 	}
 	baseline := sum([]byte(source.Generation + "\x00" + dataIdentity))
 	return ProjectRegistrationPreview{Source: source, Policy: policy, Candidate: candidate.descriptor(),
-		Baseline: baseline, profile: profile}, nil
+		Baseline: baseline, profile: profile, unit: unit}, nil
 }
 
 func projectDataIdentity(path string) string {
@@ -220,7 +245,7 @@ func RegisteredProjectProfiles(registry string) (_ []string, retErr error) {
 }
 
 func ExecuteProjectRegistration(ctx context.Context, templatePath, registry string, draft ProjectRegistrationDraft,
-	approved ProjectRegistrationPreview, staticProfiles []string, execute bool, authorize func(context.Context) error,
+	approved ProjectRegistrationPreview, staticProfiles []string, reader *WorkspaceReader, execute bool, authorize func(context.Context) error,
 ) (_ string, _ bool, retErr error) {
 	if !draft.Valid() || !approved.Candidate.Valid() || approved.Candidate.Name != draft.Name || approved.Candidate.Version != draft.Version {
 		return "", false, errProjectRelease
@@ -240,6 +265,12 @@ func ExecuteProjectRegistration(ctx context.Context, templatePath, registry stri
 			installed.FragmentSHA256 != approved.Candidate.FragmentSHA256 {
 			return "", false, errors.Join(ErrProjectReleaseIneligible, err)
 		}
+		if draft.Upload != (ProjectArtifactUpload{}) {
+			native, err := loadProjectRelease(ctx, filepath.Join(registry, name))
+			if err != nil || native.Configuration == nil || native.Configuration.ArtifactSHA != draft.Upload.SHA256 {
+				return "", false, errors.Join(ErrProjectReleaseIneligible, err)
+			}
+		}
 		return "registered", false, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", false, err
@@ -251,7 +282,7 @@ func ExecuteProjectRegistration(ctx context.Context, templatePath, registry stri
 		return preview.Source == approved.Source && preview.Policy == approved.Policy &&
 			preview.Candidate == approved.Candidate && preview.Baseline == approved.Baseline
 	}
-	preview, err := PreviewProjectRegistration(ctx, templatePath, registry, draft)
+	preview, err := PreviewProjectRegistration(ctx, templatePath, registry, draft, reader)
 	if err != nil || !matches(preview) || authorize == nil {
 		return "", false, errors.Join(ErrProjectReleaseIneligible, err)
 	}
@@ -261,7 +292,7 @@ func ExecuteProjectRegistration(ctx context.Context, templatePath, registry stri
 	if err := authorize(ctx); err != nil {
 		return "", false, err
 	}
-	preview, err = PreviewProjectRegistration(ctx, templatePath, registry, draft)
+	preview, err = PreviewProjectRegistration(ctx, templatePath, registry, draft, reader)
 	if err != nil || !matches(preview) {
 		return "", false, errors.Join(ErrProjectReleaseIneligible, err)
 	}
@@ -271,6 +302,15 @@ func ExecuteProjectRegistration(ctx context.Context, templatePath, registry stri
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
+	if draft.Upload != (ProjectArtifactUpload{}) {
+		if err := installIntakeArtifact(ctx, *preview.profile.Configuration, draft.Upload, reader); err != nil {
+			return "", false, restorePhase("project_artifact", err)
+		}
+		n := nativeRelease{ProjectReleaseProfile: preview.profile, unit: preview.unit}
+		if err := n.verify(ctx); err != nil {
+			return "", false, restorePhase("unit_validation", err)
+		}
+	}
 	if err := root.Mkdir(filepath.Base(preview.profile.Journal), 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return "", false, err
 	}
@@ -279,6 +319,9 @@ func ExecuteProjectRegistration(ctx context.Context, templatePath, registry stri
 	}
 	body, err := json.Marshal(preview.profile)
 	if err != nil {
+		return "", false, err
+	}
+	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
 	if err := publishSiteContent(root, name, body); err != nil {

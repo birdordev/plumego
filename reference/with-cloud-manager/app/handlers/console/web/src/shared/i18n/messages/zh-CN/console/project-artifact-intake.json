@@ -1,0 +1,11 @@
+{
+  "project_artifact_intake.file": "上传制品",
+  "project_artifact_intake.location": "接收位置 {{0}} / {{1}}",
+  "project_artifact_intake.upload_id": "上传操作编号",
+  "project_artifact_intake.refresh": "刷新上传回执",
+  "project_artifact_intake.check": "核对上传回执",
+  "project_artifact_intake.no_uploads": "接收目录暂无已批准并落盘的上传。",
+  "project_artifact_intake.approved_required": "请选择已有成功回执的上传。",
+  "project_artifact_intake.selected": "已选制品 {{0}}",
+  "project_artifact_intake.digest": "制品 SHA-256"
+}

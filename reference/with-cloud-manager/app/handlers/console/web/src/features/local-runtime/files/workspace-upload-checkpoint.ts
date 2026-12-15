@@ -39,9 +39,10 @@ async function openDatabase() {
 }
 
 export async function openUploadCheckpoint(target: string,
-  site: Pick<WorkspaceSource, 'name' | 'generation' | 'write_public_key'>, signal: AbortSignal,
+  site: Pick<WorkspaceSource, 'name' | 'generation' | 'write_public_key'>, signal: AbortSignal, directoryScope?: string,
 ) {
   const scope = [target, site.name, site.generation, site.write_public_key ?? '']
+  if (directoryScope !== undefined) scope.push(directoryScope)
   const identity = await transferIdentity('upload', scope)
   if (!identity) return
   const { id, key, exclusive } = identity

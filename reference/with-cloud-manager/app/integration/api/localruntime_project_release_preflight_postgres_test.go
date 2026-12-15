@@ -44,6 +44,7 @@ func TestNativeProjectRegistrationApproval(t *testing.T) {
 	if err := json.Unmarshal(raw, &plans); err != nil {
 		t.Fatal(err)
 	}
+	plans["register-upload-missing"] = plans["register-uploaded"]
 	testNativeProjectWebApproval(t, plans, []nativeProjectCase{
 		{"00000000-0000-4000-8000-000000000078", "register", "ready"},
 		{"00000000-0000-4000-8000-000000000079", "deploy", "ready"},
@@ -53,6 +54,8 @@ func TestNativeProjectRegistrationApproval(t *testing.T) {
 		{"00000000-0000-4000-8000-000000000083", "retire", "ready"},
 		{"00000000-0000-4000-8000-000000000084", "reclaim", "ready"},
 		{"00000000-0000-4000-8000-000000000085", "reclaim-protected", "ready"},
+		{"00000000-0000-4000-8000-000000000087", "register-upload-missing", "ready"},
+		{"00000000-0000-4000-8000-000000000088", "register-uploaded", "ready"},
 	})
 }
 
@@ -96,6 +99,9 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 	send("GET", editConnector+"/project-release-targets", "viewer", nil, 403, nil)
 	for _, tc := range cases {
 		plan := plans[tc.action]
+		if strings.HasPrefix(tc.action, "register-upload") && os.Getenv("CMP_TEST_PROJECT_ARTIFACT_FILE") == "" {
+			continue
+		}
 		var manifest struct {
 			Target       json.RawMessage
 			Registration struct {
@@ -121,6 +127,9 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 		empty := map[string]string{}
 		item := preflight + "/" + tc.id
 		op := operations + "/" + tc.id
+		if tc.action == "register-uploaded" {
+			publishNativeProjectUpload(t, send, manifest.Registration.Draft.Upload, os.Getenv("CMP_TEST_PROJECT_ARTIFACT_FILE"))
+		}
 		send("POST", claimURL, "agent", targets, 200, nil)
 		input := map[string]any{"id": tc.id, "profile": key, "generation": target.Generation}
 		if plan.Action == "register" {
@@ -138,7 +147,12 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 			t.Fatal("missing preflight lease")
 		}
 		send("POST", item+"/renew", "agent", map[string]any{"lease": claim.Lease, "targets": targets}, 200, nil)
-		send("PUT", item+"/receipt", "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": plan}, 200, nil)
+		receiptInput := map[string]any{"lease": claim.Lease, "status": "ready", "plan": plan}
+		if tc.action == "register-upload-missing" {
+			send("PUT", item+"/receipt", "agent", receiptInput, 409, nil)
+			continue
+		}
+		send("PUT", item+"/receipt", "agent", receiptInput, 200, nil)
 		var displayed localruntime.ConnectorPreflightState
 		send("GET", item, "admin", nil, 200, &displayed)
 		if displayed.Status != tc.preview || (displayed.Plan != nil) != (tc.preview == "ready") {

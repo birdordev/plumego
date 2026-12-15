@@ -2,20 +2,26 @@ import { translate } from '@/shared/i18n/runtime'
 import type { LocalOperation } from '../delivery/api'
 import { ConnectorPreflightPanel } from '../delivery/ConnectorPreflightPanel'
 import { defineConnectorPreflight } from '../delivery/connector-preflight-api'
+import { ProjectArtifactPicker } from './ProjectArtifactPicker'
 import { projectRegistrationDraft, projectReleaseTargets, type ProjectReleaseTarget } from './release-schema'
 
 const registrationPreflight = defineConnectorPreflight('project-release', projectReleaseTargets,
   (plan) => plan.kind === 'site-project-release' && plan.action === 'register' && Boolean(plan.manifest))
 
-function registrationInput(form: FormData) {
+function registrationInput(form: FormData, target: ProjectReleaseTarget) {
+  const upload = form.get('project_artifact_upload')
+  if (target.registration?.artifact_intake && typeof upload !== 'string') {
+    throw new Error(translate('project_artifact_intake.approved_required'))
+  }
   return { registration: projectRegistrationDraft.parse({
     name: form.get('name'),
     version: form.get('version'),
+    upload: typeof upload === 'string' ? JSON.parse(upload) : undefined,
     limits: { memory_mib: Number(form.get('memory_mib')), cpu_milli: Number(form.get('cpu_milli')) },
   }) }
 }
 
-function RegistrationFields({ target, disabled }: { target: ProjectReleaseTarget; disabled: boolean }) {
+function RegistrationFields({ connector, target, disabled }: { connector: string; target: ProjectReleaseTarget; disabled: boolean }) {
   const policy = target.registration
   if (!policy) return null
   return <fieldset disabled={disabled}>
@@ -33,6 +39,7 @@ function RegistrationFields({ target, disabled }: { target: ProjectReleaseTarget
     <label>{translate('ui.memory_mib')}
       <input name="memory_mib" type="number" required step={1} min={16} max={policy.limits.memory_mib} defaultValue={policy.limits.memory_mib} />
     </label>
+    {policy.artifact_intake && <ProjectArtifactPicker connector={connector} intake={policy.artifact_intake} disabled={disabled} />}
     <p>{translate('project_registration.register_only')}</p>
   </fieldset>
 }
@@ -40,7 +47,7 @@ function RegistrationFields({ target, disabled }: { target: ProjectReleaseTarget
 export function ProjectRegistration({ connector, saved }: { connector: string; saved: (operation: LocalOperation) => void }) {
   return <ConnectorPreflightPanel connector={connector} saved={saved} api={registrationPreflight}
     include={(target) => target.action === 'register'} extraInput={registrationInput}
-    fields={(target, disabled) => <RegistrationFields target={target} disabled={disabled} />}
+    fields={(target, disabled) => <RegistrationFields connector={connector} target={target} disabled={disabled} />}
     labels={{
       title: translate('project_registration.title'),
       empty: translate('project_registration.empty'),

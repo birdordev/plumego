@@ -7,8 +7,9 @@ import { openUploadCheckpoint, type UploadCheckpoint, type UploadCheckpointStore
 import { discardWorkspaceUpload, getWorkspaceUpload, prepareWorkspaceUpload, sendWorkspaceUpload,
   submitWorkspaceUpload, type UploadDraft } from './workspace-uploads'
 
-export function WorkspaceUpload({ target, site, directory, close }: {
+export function WorkspaceUpload({ target, site, directory, close, directoryBound = false, submitted }: {
   target: string; site: WorkspaceSource; directory: string; close: () => void
+  directoryBound?: boolean; submitted?: (id: string) => void
 }) {
   const [file, selectFile] = useState<File>()
   const [offset, setOffset] = useState(0)
@@ -24,6 +25,7 @@ export function WorkspaceUpload({ target, site, directory, close }: {
   const active = useRef<AbortController>(null)
   const cache = useRef<UploadCheckpointStore>(undefined)
   const { name, generation, write_public_key } = site
+  const directoryScope = directoryBound ? directory : undefined
   const selectedPath = checkpoint?.manifest.path ?? (file ? (directory === '.' ? file.name : directory + '/' + file.name) : undefined)
   const denied = selectedPath !== undefined && !allowsWorkspacePath(site, 'upload', selectedPath)
   useEffect(() => {
@@ -36,7 +38,7 @@ export function WorkspaceUpload({ target, site, directory, close }: {
     setLoading(true)
     setCacheWarning(false)
     async function restore() {
-      const store = await openUploadCheckpoint(target, { name, generation, write_public_key }, job.signal).catch(() => undefined)
+      const store = await openUploadCheckpoint(target, { name, generation, write_public_key }, job.signal, directoryScope).catch(() => undefined)
       if (job.signal.aborted) {
         store?.close()
         return
@@ -75,7 +77,7 @@ export function WorkspaceUpload({ target, site, directory, close }: {
       if (!job.signal.aborted) setLoading(false)
     })
     return () => { job.abort(); active.current?.abort(); stopCaching() }
-  }, [target, name, generation, write_public_key])
+  }, [target, name, generation, write_public_key, directoryScope])
 
   function stopCaching() {
     cache.current?.close()
@@ -155,7 +157,9 @@ export function WorkspaceUpload({ target, site, directory, close }: {
   async function submit(current: UploadCheckpoint | undefined, signal: AbortSignal) {
     if (!current) return
     if (!allowsWorkspacePath(site, 'upload', current.manifest.path)) throw new Error(translate('workspace_files.path_denied'))
-    setReceipt(await submitWorkspaceUpload(target, current.manifest.id, signal))
+    const id = await submitWorkspaceUpload(target, current.manifest.id, signal)
+    setReceipt(id)
+    submitted?.(id)
     await persist()
     setCheckpoint(undefined)
     draft.current = null

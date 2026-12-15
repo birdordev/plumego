@@ -10,10 +10,22 @@ export const projectResourceLimits = z.strictObject({
 const projectName = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,50}[a-z0-9])?$/u)
 const version = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/u)
 
-export const projectRegistrationDraft = z.strictObject({ name: projectName, version, limits: projectResourceLimits })
+const artifactIntake = z.strictObject({
+  workspace: z.string().min(1).max(96),
+  directory: z.string().min(1).max(512),
+})
+export const projectArtifactUpload = z.strictObject({
+  id: z.uuid(), workspace: z.string().min(1).max(96), generation: hash,
+  path: z.string().min(1).max(512), sha256: hash, size: z.number().int().min(1).max(256 * 1024 * 1024),
+})
+export type ProjectArtifactIntake = z.infer<typeof artifactIntake>
+export const projectRegistrationDraft = z.strictObject({
+  name: projectName, version, limits: projectResourceLimits, upload: projectArtifactUpload.optional(),
+})
 const registrationPolicy = z.strictObject({
   name_prefix: z.string().max(40).refine((prefix) => prefix.endsWith('-') && projectName.safeParse(prefix.slice(0, -1)).success),
   limits: projectResourceLimits,
+  artifact_intake: artifactIntake.optional(),
 })
 
 const descriptor = z.strictObject({
@@ -61,6 +73,11 @@ const manifest = z.strictObject({
   if (target.action === 'register') {
     if (!registration || !target.registration) return false
     const { draft, candidate } = registration
+    const intake = target.registration.artifact_intake
+    if (intake) {
+      if (!draft.upload || draft.upload.workspace !== intake.workspace ||
+        draft.upload.path.split('/').slice(0, -1).join('/') !== intake.directory) return false
+    } else if (draft.upload) return false
     return !limit_edit && !previous_fragment_sha256 && !previous_startup && previous_state === 'absent' &&
       draft.name.startsWith(target.registration.name_prefix) && draft.limits.cpu_milli <= target.registration.limits.cpu_milli &&
       draft.limits.memory_mib <= target.registration.limits.memory_mib && draft.name === candidate.name && draft.version === candidate.version &&

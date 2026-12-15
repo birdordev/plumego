@@ -192,6 +192,11 @@ func (f connectorPreflights[C, I]) submit(ctx context.Context, s Store, token st
 		if !input.matchesCatalogPlan(targets, *state.Plan) {
 			return ErrConflict
 		}
+		if manifest, ok := state.Plan.projectReleaseManifest(); ok {
+			if err := checkProjectArtifactUpload(ctx, tx, scope, connector, manifest); err != nil {
+				return err
+			}
+		}
 		if state.Plan.retirementCatalogBound() {
 			if err := checkGatewayProtectionDeadline(ctx, tx, *state.Plan); err != nil {
 				return err

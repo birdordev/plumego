@@ -14,13 +14,18 @@ const previousLabels = {
 
 export function projectReleaseFields({ target, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration }: ProjectReleaseManifest): DetailField[] {
   if (registration) {
-    const { candidate } = registration
+    const { candidate, draft } = registration
     return [
       [translate('project_registration.template'), target.name + ' · ' + target.version],
       [translate('pod.release_version'), candidate.version],
       [translate('delivery.project_runtime'), candidate.runtime],
       [translate('delivery.project_release_candidate_unit'), <code>{candidate.fragment_sha256}</code>],
       [translate('delivery.project_release_limits'), translate('delivery.project_release_limits_value', candidate.cpu_milli, candidate.memory_mib)],
+      ...(draft.upload ? [
+        [translate('project_artifact_intake.upload_id'), draft.upload.id] as const,
+        [translate('project_artifact_intake.file'), <bdi>{draft.upload.path}</bdi>] as const,
+        [translate('project_artifact_intake.digest'), <code>{draft.upload.sha256}</code>] as const,
+      ] : []),
       [translate('project_registration.effect'), translate('project_registration.register_only')],
     ]
   }

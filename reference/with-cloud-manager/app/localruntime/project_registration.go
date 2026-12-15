@@ -50,11 +50,18 @@ func (m projectReleaseManifest) validRegistration(p OperationPlan) bool {
 		candidate.ArtifactSHA256 == p.ArtifactSHA256 && m.IntentSHA == registrationIntent(m.Target, p.ArtifactSHA256, p.BaselineSHA256)
 }
 
-func prepareProjectRegistration(ctx context.Context, cfg collectorConfig, path string, target projectReleaseTarget, draft delivery.ProjectRegistrationDraft) (*OperationPlan, error) {
+func prepareProjectRegistration(ctx context.Context, cfg collectorConfig, path string, target projectReleaseTarget, draft delivery.ProjectRegistrationDraft) (_ *OperationPlan, retErr error) {
 	if path == "" || !target.valid() || !target.Registration.Allows(draft) {
 		return nil, ErrConflict
 	}
-	preview, err := delivery.PreviewProjectRegistration(ctx, path, cfg.ProjectRegistry, draft)
+	reader, err := cfg.projectArtifactReader(draft.Upload)
+	if err != nil {
+		return nil, errors.Join(ErrConflict, err)
+	}
+	if reader != nil {
+		defer func() { retErr = errors.Join(retErr, reader.Close()) }()
+	}
+	preview, err := delivery.PreviewProjectRegistration(ctx, path, cfg.ProjectRegistry, draft, reader)
 	if err != nil || preview.Source != target.ProjectReleaseDescriptor || preview.Policy != target.Registration {
 		return nil, errors.Join(ErrConflict, err)
 	}
@@ -77,13 +84,14 @@ func prepareProjectRegistration(ctx context.Context, cfg collectorConfig, path s
 	return &plan, nil
 }
 
-func projectRegistrationOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, error) {
+func projectRegistrationOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (_ string, _ bool, retErr error) {
 	plan := op.Plan
 	m, valid := plan.projectReleaseManifest()
 	if !valid || cfg.ProjectRegistry == "" {
 		return "", false, operationError("plan", ErrInvalid)
 	}
 	var template string
+	var reader *delivery.WorkspaceReader
 	if execute {
 		if gate == nil || !cfg.ProjectReleaseConsole {
 			return "", false, operationError("authorization", ErrConflict)
@@ -102,6 +110,21 @@ func projectRegistrationOperation(ctx context.Context, cfg collectorConfig, op O
 		if template == "" || catalogErr != nil {
 			return "", false, operationError("profile", errors.Join(ErrConflict, catalogErr))
 		}
+		var err error
+		reader, err = cfg.projectArtifactReader(m.Registration.Draft.Upload)
+		if err != nil {
+			return "", false, operationError("project_artifact", err)
+		}
+		if reader != nil {
+			defer func() { retErr = errors.Join(retErr, reader.Close()) }()
+			authorize := gate
+			gate = func(ctx context.Context) error {
+				if !isWorkspaceGeneration(reader, m.Registration.Draft.Upload.Generation) {
+					return ErrConflict
+				}
+				return authorize(ctx)
+			}
+		}
 	} else if op.WriteAuthorizedAt == nil {
 		return "", false, nil
 	}
@@ -109,5 +132,5 @@ func projectRegistrationOperation(ctx context.Context, cfg collectorConfig, op O
 		Source: m.Target.ProjectReleaseDescriptor, Policy: m.Target.Registration,
 		Candidate: m.Registration.Candidate, Baseline: plan.BaselineSHA256,
 	}
-	return delivery.ExecuteProjectRegistration(ctx, template, cfg.ProjectRegistry, m.Registration.Draft, expected, cfg.ProjectReleases, execute, gate)
+	return delivery.ExecuteProjectRegistration(ctx, template, cfg.ProjectRegistry, m.Registration.Draft, expected, cfg.ProjectReleases, reader, execute, gate)
 }
