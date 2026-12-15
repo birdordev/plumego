@@ -112,5 +112,13 @@
   "host_storage.thin_pool_retired": "精简池已退役",
   "host_storage.thin_pool_retire_impact": "移除已停用的空精简池，将其数据区和元数据区容量归还卷组。",
   "host_storage.thin_pool_retire_blocked": "退役受阻",
-  "host_storage.thin_pool_retire_absent": "池已不存在"
+  "host_storage.thin_pool_retire_absent": "池已不存在",
+  "host_storage.thin_snapshots": "LVM 精简卷快照",
+  "host_storage.thin_snapshot": "精简卷快照",
+  "host_storage.thin_snapshot_origin": "源卷",
+  "host_storage.thin_snapshot_create": "申请创建精简卷快照",
+  "host_storage.thin_snapshot_created": "精简卷快照已创建",
+  "host_storage.thin_snapshot_present": "快照已存在",
+  "host_storage.thin_snapshot_blocked": "快照创建受阻",
+  "host_storage.thin_snapshot_impact": "创建只读块设备快照，并跳过自动激活。"
 }

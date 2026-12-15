@@ -96,3 +96,23 @@ export function readThinPoolRetireManifest(raw?: string) {
     return undefined
   }
 }
+
+const thinSnapshotManifest = z.strictObject({
+  name: lvmName,
+  pool: lvmName,
+  pool_uuid: lvmUUID,
+  origin: lvmName,
+  origin_uuid: lvmUUID,
+  size_bytes: poolBytes,
+}).refine(({ name, pool, origin, pool_uuid, origin_uuid }) =>
+  name !== pool && name !== origin && pool !== origin && pool_uuid !== origin_uuid)
+
+export function readThinSnapshotManifest(raw?: string) {
+  if (!raw) return undefined
+  try {
+    const result = thinSnapshotManifest.safeParse(JSON.parse(raw))
+    return result.success && JSON.stringify(result.data) === raw ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}

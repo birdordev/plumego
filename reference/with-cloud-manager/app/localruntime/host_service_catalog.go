@@ -171,6 +171,17 @@ func checkHostOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.S
 				}
 				continue
 			}
+			if plan.Action == createThinSnapshot {
+				intent, valid := parseThinSnapshotManifest(plan.Manifest)
+				if !valid {
+					return ErrConflict
+				}
+				snapshot := item.Host.Storage.VolumeGroups[plan.Target].ThinSnapshots[intent.Name]
+				if snapshot.Plan != nil && *snapshot.Plan == plan {
+					return nil
+				}
+				continue
+			}
 			if plan.Action == createThinVolume {
 				intent, valid := parseThinVolumeManifest(plan.Manifest)
 				if !valid {

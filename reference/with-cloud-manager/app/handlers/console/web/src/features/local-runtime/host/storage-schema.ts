@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { lvmUUID, readThinPoolCreateManifest, readThinPoolGrowthManifest, readThinPoolRetireManifest, readThinVolumeManifest } from '../delivery/volume-group'
+import { lvmUUID, readThinPoolCreateManifest, readThinPoolGrowthManifest, readThinPoolRetireManifest, readThinSnapshotManifest, readThinVolumeManifest } from '../delivery/volume-group'
 import { localPlan } from '../delivery/api'
 import { isLVMGrowth, isLVMMembership, isPartitionGrowth } from '../delivery/mount-growth'
 
@@ -78,10 +78,20 @@ const thinPool = z.discriminatedUnion('state', [
   ? plan?.kind === 'site-mount' && (plan.action === 'grow-thin-pool' || plan.action === 'retire-thin-pool')
   : !plan || state === 'absent' && plan.kind === 'site-mount' && plan.action === 'create-thin-pool')
 
+const thinSnapshot = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('unavailable'), pool: name, origin: name,
+    size_bytes: z.never().optional(), plan: z.never().optional() }),
+  z.object({ state: z.enum(['ready', 'present', 'blocked']), pool: name, origin: name,
+    size_bytes: size.min(1).multipleOf(128 * 1024), plan: localPlan.optional() }),
+]).refine(({ state, plan, pool, origin }) => pool !== origin && (state === 'ready'
+  ? plan?.kind === 'site-mount' && plan.action === 'create-thin-snapshot'
+  : !plan))
+
 const volumeGroup = z.object({
   state: z.enum(['absent', 'present', 'in-use', 'unavailable']),
   plan: localPlan.optional(),
   thin_pools: z.record(name, thinPool).refine((items) => Object.keys(items).length <= 8).optional(),
+  thin_snapshots: z.record(name, thinSnapshot).refine((items) => Object.keys(items).length <= 8).optional(),
   thin_volumes: z.record(name, thinVolume).refine((items) => Object.keys(items).length <= 8).optional(),
 }).refine(({ state, plan }) => !plan || plan.kind === 'site-mount' &&
   (plan.action === 'create-volume-group' && state === 'absent' ||
@@ -105,6 +115,14 @@ export const hostStorage = z.object({
         const intent = readThinPoolGrowthManifest(pool.plan.manifest)
         return intent?.pool === poolName && intent.data_before_bytes === pool.data_bytes &&
           intent.metadata_before_bytes === pool.metadata_bytes
+      }) &&
+      Object.entries(group.thin_snapshots ?? {}).every(([snapshotName, snapshot]) => {
+        if (group.state === 'absent' || snapshotName === snapshot.origin || snapshotName === snapshot.pool) return false
+        if (!snapshot.plan) return true
+        const intent = readThinSnapshotManifest(snapshot.plan.manifest)
+        return group.state !== 'unavailable' && snapshot.plan.target === alias &&
+          intent?.name === snapshotName && intent.pool === snapshot.pool &&
+          intent.origin === snapshot.origin && intent.size_bytes === snapshot.size_bytes
       }) &&
       Object.entries(group.thin_volumes ?? {}).every(([volumeName, volume]) => {
         if (group.state === 'absent' || volumeName === volume.pool) return false

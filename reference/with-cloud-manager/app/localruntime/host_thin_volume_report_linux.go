@@ -18,6 +18,7 @@ type thinLVReport struct {
 	Pool            string `json:"pool_lv"`
 	PoolUUID        string `json:"pool_lv_uuid"`
 	Origin          string `json:"origin"`
+	OriginUUID      string `json:"origin_uuid"`
 	Tags            string `json:"lv_tags"`
 	Zero            string `json:"zero"`
 	DataPercent     string `json:"data_percent"`
@@ -32,7 +33,7 @@ type thinLVReport struct {
 }
 
 func (p pinnedVolumeGroup) thinReport(ctx context.Context) ([]thinLVReport, error) {
-	const fields = "vg_uuid,lv_name,lv_uuid,lv_attr,lv_size,segtype,pool_lv,pool_lv_uuid,origin,lv_tags,zero,data_percent,metadata_percent,lv_health_status,data_lv_uuid,metadata_lv_uuid,lv_kernel_major,lv_kernel_minor,lv_role,chunk_size"
+	const fields = "vg_uuid,lv_name,lv_uuid,lv_attr,lv_size,segtype,pool_lv,pool_lv_uuid,origin,origin_uuid,lv_tags,zero,data_percent,metadata_percent,lv_health_status,data_lv_uuid,metadata_lv_uuid,lv_kernel_major,lv_kernel_minor,lv_role,chunk_size"
 	rows, err := readLVMRows[thinLVReport](ctx, p.config, "lvs", "lv", fields, "--all", p.group.Name)
 	if err != nil {
 		return nil, err
@@ -77,29 +78,36 @@ func inspectThinVolume(group volumeGroupObservation, rows []thinLVReport, v mana
 		}
 		return o, nil
 	}
-	capacity, err := strconv.ParseInt(o.pool.Size, 10, 64)
+	fits, err := thinVolumeFits(rows, o.pool, v.SizeBytes)
+	if fits {
+		o.state = "ready"
+	}
+	return o, err
+}
+
+func thinVolumeFits(rows []thinLVReport, pool thinLVReport, requested int64) (bool, error) {
+	capacity, err := strconv.ParseInt(pool.Size, 10, 64)
 	if err != nil || capacity <= 0 || !hostValues(capacity) {
-		return o, errors.Join(ErrConflict, err)
+		return false, errors.Join(ErrConflict, err)
 	}
-	if !o.pool.acceptsThinVolumes() || v.SizeBytes > capacity {
-		return o, nil
+	if !pool.acceptsThinVolumes() || requested > capacity {
+		return false, nil
 	}
-	remaining := capacity - v.SizeBytes
+	remaining := capacity - requested
 	for _, row := range rows {
-		if row.PoolUUID != v.PoolUUID {
+		if row.PoolUUID != pool.UUID {
 			continue
 		}
 		bytes, err := strconv.ParseInt(row.Size, 10, 64)
 		if err != nil || bytes <= 0 {
-			return o, errors.Join(ErrConflict, err)
+			return false, errors.Join(ErrConflict, err)
 		}
 		if bytes > remaining {
-			return o, nil
+			return false, nil
 		}
 		remaining -= bytes
 	}
-	o.state = "ready"
-	return o, nil
+	return true, nil
 }
 
 func (r thinLVReport) matchesThinVolume(v managedThinVolume) bool {

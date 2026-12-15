@@ -65,6 +65,10 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
 			p.Manifest = `{"pool":"data-pool","uuid":"AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG","data_uuid":"BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG","metadata_uuid":"CCCCCC-bbbb-cccc-dddd-eeee-ffff-GGGGGG","data_bytes":134217728,"metadata_bytes":8388608}`
 		}
+		if action == "create-thin-snapshot" {
+			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
+			p.Manifest = `{"name":"point-in-time","pool":"data-pool","pool_uuid":"AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG","origin":"original","origin_uuid":"BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG","size_bytes":16777216}`
+		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
 			p.Source, p.Version, p.Generation, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))))
 		return p
@@ -134,6 +138,13 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			storage.VolumeGroups = map[string]localruntime.HostVolumeGroup{plan.Target: {State: "in-use",
 				ThinPools: map[string]localruntime.HostThinPool{"data-pool": {State: "ready",
 					UUID: "AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG", DataBytes: 134217728, MetadataBytes: 8388608, Plan: &plan}},
+			}}
+		}
+		if plan.Action == "create-thin-snapshot" {
+			storage.Mounts = map[string]localruntime.HostMount{}
+			storage.VolumeGroups = map[string]localruntime.HostVolumeGroup{plan.Target: {State: "in-use",
+				ThinSnapshots: map[string]localruntime.HostThinSnapshot{"point-in-time": {State: "ready",
+					Pool: "data-pool", Origin: "original", SizeBytes: 16777216, Plan: &plan}},
 			}}
 		}
 		resources := []localruntime.Resource{{ID: host, Kind: "linux-host", Name: "fixture", State: "running",
@@ -383,4 +394,15 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	authorize(poolRetire, 200)
 	receipt(poolRetire, "succeeded", "thin_pool_created", 409)
 	receipt(poolRetire, "succeeded", "thin_pool_retired", 200)
+	snapshot := planFor("create-thin-snapshot", "b")
+	publish(21, snapshot)
+	submit("thin-snapshot", "viewer", snapshot, 403)
+	submit("thin-snapshot", "admin", planFor("create-thin-snapshot", "c"), 409)
+	submit("thin-snapshot", "admin", snapshot, 201)
+	review("thin-snapshot", "admin", snapshot.SHA256, 403)
+	review("thin-snapshot", "reviewer", snapshot.SHA256, 200)
+	work, path = claim("thin-snapshot"), operations+"/thin-snapshot"
+	authorize(snapshot, 200)
+	receipt(snapshot, "succeeded", "thin_volume_created", 409)
+	receipt(snapshot, "succeeded", "thin_snapshot_created", 200)
 }

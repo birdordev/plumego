@@ -112,5 +112,13 @@
   "host_storage.thin_pool_retired": "精簡集區已退役",
   "host_storage.thin_pool_retire_impact": "移除已停用的空精簡集區，並將其資料區和中繼資料區容量歸還磁碟區群組。",
   "host_storage.thin_pool_retire_blocked": "退役受阻",
-  "host_storage.thin_pool_retire_absent": "集區已不存在"
+  "host_storage.thin_pool_retire_absent": "集區已不存在",
+  "host_storage.thin_snapshots": "LVM 精簡卷快照",
+  "host_storage.thin_snapshot": "精簡卷快照",
+  "host_storage.thin_snapshot_origin": "來源磁碟區",
+  "host_storage.thin_snapshot_create": "申請建立精簡卷快照",
+  "host_storage.thin_snapshot_created": "精簡卷快照已建立",
+  "host_storage.thin_snapshot_present": "快照已存在",
+  "host_storage.thin_snapshot_blocked": "快照建立受阻",
+  "host_storage.thin_snapshot_impact": "建立唯讀區塊裝置快照，並略過自動啟用。"
 }

@@ -416,3 +416,25 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 退役须独立审批。连接器绑定池、数据卷、元数据卷 UUID 和卷组元数据版本，重新核验后调用 `lvremove`。原生筛选条件也会核验卷组版本、池 UUID 及内核未激活状态，操作不自动确认提示。执行后核对池及两个组成卷已消失，待补发回执时按同一身份只读对账。同名的替换池会使旧操作停止。
 
 退役释放数据卷和元数据卷所占空间，其他池沿用卷组级备用元数据卷的原生 LVM 管理规则。LVM 配置备份无法恢复已退役池中的数据。 [LVM 精简池删除语义](https://man7.org/linux/man-pages/man7/lvmthin.7.html)
+
+##### 创建只读 LVM 精简卷快照
+
+在已登记且以 UUID 固定身份的卷组配置中加入 `thin_snapshots`，指定快照名、精简池及源卷。连接器会从 LVM 读取源卷的实际虚拟容量，并绑定到审批计划。
+
+```json
+{
+  "thin_snapshots": [
+    {
+      "name": "data-before-change",
+      "pool": "site-pool",
+      "pool_uuid": "AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG",
+      "origin": "tenant-data",
+      "origin_uuid": "BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG"
+    }
+  ]
+}
+```
+
+创建需要同一池中的有效精简源卷，池须已激活、健康且启用块清零，数据和元数据使用率均低于 80%。快照的虚拟容量计入池的容量预算，避免持续修改源卷后产生超配。同名卷存在或源卷容量、卷组版本发生变化时，需重新核对计划。
+
+快照按只读方式创建，保持未激活并跳过自动激活。回执或只读对账核对池、源卷、虚拟容量、快照权限与审批摘要标签。源卷保留原状态并可继续使用。需要应用一致性时，应在申请和执行窗口内协调应用停写或执行应用自身的快照前处理。现场读取可按站点流程显式激活快照。 [LVM 精简快照语义](https://man7.org/linux/man-pages/man7/lvmthin.7.html)

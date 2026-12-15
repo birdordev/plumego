@@ -14,14 +14,15 @@ const (
 )
 
 type managedVolumeGroup struct {
-	Name        string              `json:"name"`
-	UUID        string              `json:"uuid,omitempty"`
-	Desired     string              `json:"desired"`
-	ExtentBytes int64               `json:"extent_bytes"`
-	Devices     []volumeGroupDevice `json:"devices"`
-	ThinPools   []managedThinPool   `json:"thin_pools,omitempty"`
-	ThinVolumes []managedThinVolume `json:"thin_volumes,omitempty"`
-	Executable  string              `json:"executable,omitempty"`
+	Name          string                `json:"name"`
+	UUID          string                `json:"uuid,omitempty"`
+	Desired       string                `json:"desired"`
+	ExtentBytes   int64                 `json:"extent_bytes"`
+	Devices       []volumeGroupDevice   `json:"devices"`
+	ThinPools     []managedThinPool     `json:"thin_pools,omitempty"`
+	ThinSnapshots []managedThinSnapshot `json:"thin_snapshots,omitempty"`
+	ThinVolumes   []managedThinVolume   `json:"thin_volumes,omitempty"`
+	Executable    string                `json:"executable,omitempty"`
 }
 
 type volumeGroupDevice struct {
@@ -53,7 +54,7 @@ func (g managedVolumeGroup) valid() bool {
 	if !validLabel.MatchString(g.Name) || !validVolumeGroupExtent(g.ExtentBytes) ||
 		(g.Desired != "present" || g.UUID != "" && !lvmUUID.MatchString(g.UUID)) &&
 			(g.Desired != "absent" || !lvmUUID.MatchString(g.UUID)) ||
-		len(g.Devices) < 1 || len(g.Devices) > maxLogicalPhysicalDevices || !g.validThinVolumes() || !g.validThinPools() ||
+		len(g.Devices) < 1 || len(g.Devices) > maxLogicalPhysicalDevices || !g.validThinVolumes() || !g.validThinPools() || !g.validThinSnapshots() ||
 		g.Executable != "" && (!cleanAbsolute(g.Executable) || len(g.Executable) > 512) {
 		return false
 	}
@@ -71,18 +72,25 @@ func validVolumeGroupExtent(bytes int64) bool {
 }
 
 type HostVolumeGroup struct {
-	State       string                    `json:"state"`
-	Plan        *OperationPlan            `json:"plan,omitempty"`
-	ThinPools   map[string]HostThinPool   `json:"thin_pools,omitempty"`
-	ThinVolumes map[string]HostThinVolume `json:"thin_volumes,omitempty"`
+	State         string                      `json:"state"`
+	Plan          *OperationPlan              `json:"plan,omitempty"`
+	ThinPools     map[string]HostThinPool     `json:"thin_pools,omitempty"`
+	ThinSnapshots map[string]HostThinSnapshot `json:"thin_snapshots,omitempty"`
+	ThinVolumes   map[string]HostThinVolume   `json:"thin_volumes,omitempty"`
 }
 
 func (g HostVolumeGroup) valid(name string) bool {
-	if len(g.ThinPools) > maxHostTargets || len(g.ThinVolumes) > maxHostTargets || len(g.ThinVolumes)+len(g.ThinPools) > 0 && g.State != "present" && g.State != "in-use" && g.State != "unavailable" {
+	if len(g.ThinPools) > maxHostTargets || len(g.ThinVolumes) > maxHostTargets || len(g.ThinSnapshots) > maxHostTargets ||
+		len(g.ThinVolumes)+len(g.ThinPools)+len(g.ThinSnapshots) > 0 && g.State != "present" && g.State != "in-use" && g.State != "unavailable" {
 		return false
 	}
 	for pool, detail := range g.ThinPools {
 		if !detail.valid(name, pool) || g.State == "unavailable" && detail.Plan != nil {
+			return false
+		}
+	}
+	for snapshot, detail := range g.ThinSnapshots {
+		if !detail.valid(name, snapshot) || g.State == "unavailable" && detail.Plan != nil {
 			return false
 		}
 	}

@@ -112,5 +112,13 @@
   "host_storage.thin_pool_retired": "Thin pool retired",
   "host_storage.thin_pool_retire_impact": "Removes the inactive, empty pool and returns its data and metadata capacity to the volume group.",
   "host_storage.thin_pool_retire_blocked": "Retirement blocked",
-  "host_storage.thin_pool_retire_absent": "Pool absent"
+  "host_storage.thin_pool_retire_absent": "Pool absent",
+  "host_storage.thin_snapshots": "LVM thin snapshots",
+  "host_storage.thin_snapshot": "Thin snapshot",
+  "host_storage.thin_snapshot_origin": "Origin volume",
+  "host_storage.thin_snapshot_create": "Request thin snapshot creation",
+  "host_storage.thin_snapshot_created": "Thin snapshot created",
+  "host_storage.thin_snapshot_present": "Snapshot present",
+  "host_storage.thin_snapshot_blocked": "Snapshot creation blocked",
+  "host_storage.thin_snapshot_impact": "Creates a read-only block snapshot and skips automatic activation."
 }
