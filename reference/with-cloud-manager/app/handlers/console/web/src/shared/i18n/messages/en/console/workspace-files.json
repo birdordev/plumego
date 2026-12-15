@@ -90,6 +90,8 @@
   "workspace_files.recycle_restore": "Request restore to original path",
   "workspace_files.recycle_action": "Move to recycle bin",
   "workspace_files.recycle_done": "Moved to recycle bin",
+  "workspace_files.upload_queue": "Saved uploads",
+  "workspace_files.upload_queue_empty": "No saved uploads in this workspace.",
   "workspace_files.upload_title": "Upload new file",
   "workspace_files.upload_note": "Upload files up to 256 MiB. The project reserves up to 256 MiB across drafts. You can reselect the original file within the same login session to resume. Publishing requires separate approval.",
   "workspace_files.upload_hash_progress": "File checksum progress",

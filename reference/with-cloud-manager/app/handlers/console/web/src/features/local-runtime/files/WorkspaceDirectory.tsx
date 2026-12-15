@@ -13,7 +13,7 @@ import { WorkspaceFileBatch, workspaceFileBatchLimit, type WorkspaceFileBatchAct
 import { WorkspaceArchiveForm, type WorkspaceArchiveAction } from './WorkspaceArchiveForm'
 import { supportsWorkspaceArchive } from '../delivery/workspace-archive-format'
 import { allowsWorkspacePath, allowsWorkspaceWrite } from './workspace-write-actions'
-import { WorkspaceUpload } from './WorkspaceUpload'
+import { WorkspaceUploadQueue } from './WorkspaceUploadQueue'
 import './workspace-files.css'
 
 const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
@@ -53,7 +53,7 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
         {translate('workspace_files.download_queue')}
       </button> : null}
       {canBrowse ? <button type="button" onClick={() => setRefresh((value) => value + 1)}>{translate('workspace_files.reload')}</button> : null}
-      {allowsWorkspaceWrite(site, 'upload') && !uploadPath ? <button type="button" onClick={() => setUploadPath(path)}>{translate('workspace_files.upload_title')}</button> : null}
+      {allowsWorkspaceWrite(site, 'upload') && !uploadPath ? <button type="button" onClick={() => setUploadPath(path)}>{translate('workspace_files.upload_queue')}</button> : null}
     </div>
     {canBrowse && showDownloads ? <WorkspaceDownloadQueue target={target} site={site} activePath={download?.path} resume={setDownload} /> : null}
     {canBrowse ? <DirectoryPage key={JSON.stringify([path, after, refresh, listing, site.write_actions, site.write_paths])}
@@ -65,7 +65,8 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
         path={download.path} size={download.size} close={() => setDownload(undefined)} /> :
       <WorkspaceDownload key={'download:' + download.path} target={target} site={site}
         path={download.path} close={() => setDownload(undefined)} />)}
-    {uploadPath && allowsWorkspaceWrite(site, 'upload') ? <WorkspaceUpload key={'upload:' + uploadPath} target={target} site={site} directory={uploadPath} close={() => setUploadPath('')} /> : null}
+    {uploadPath && allowsWorkspaceWrite(site, 'upload') ? <WorkspaceUploadQueue key={'upload:' + uploadPath}
+      target={target} site={site} directory={uploadPath} close={() => setUploadPath('')} /> : null}
     {file ? <WorkspacePreview key={'preview:' + file} target={target} site={site} path={file} close={() => setFile('')} /> : null}
   </>
 }

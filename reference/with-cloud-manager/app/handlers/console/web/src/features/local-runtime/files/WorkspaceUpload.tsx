@@ -7,9 +7,10 @@ import { openUploadCheckpoint, retainUploadReceipt, type UploadCheckpoint, type 
 import { discardWorkspaceUpload, getWorkspaceUpload, prepareWorkspaceUpload, sendWorkspaceUpload,
   submitWorkspaceUpload, type UploadDraft } from './workspace-uploads'
 
-export function WorkspaceUpload({ target, site, directory, close, directoryBound = false, submitted }: {
+export function WorkspaceUpload({ target, site, directory, close, directoryBound = false, submitted, selectedDraftID }: {
   target: string; site: WorkspaceSource; directory: string; close: () => void
   directoryBound?: boolean; submitted?: (id: string) => void
+  selectedDraftID?: string | null
 }) {
   const [file, selectFile] = useState<File>()
   const [offset, setOffset] = useState(0)
@@ -28,6 +29,7 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
   const directoryScope = directoryBound ? directory : undefined
   const selectedPath = checkpoint?.manifest.path ?? (file ? (directory === '.' ? file.name : directory + '/' + file.name) : undefined)
   const denied = selectedPath !== undefined && !allowsWorkspacePath(site, 'upload', selectedPath)
+  const missing = typeof selectedDraftID === 'string' && !checkpoint
   const showRecoveredReceipt = useEffectEvent((id: string) => showReceipt(id))
   useEffect(() => {
     const job = new AbortController()
@@ -49,7 +51,8 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
         return
       }
       cache.current = store
-      const saved = await store.load().catch(() => {
+      if (selectedDraftID === null) return
+      const saved = await store.load(selectedDraftID).catch(() => {
         if (!job.signal.aborted) disableCaching()
         return undefined
       })
@@ -58,7 +61,7 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
       setCheckpoint(saved)
       const clearSaved = async () => {
         await store.exclusive(job.signal, async () => {
-          if ((await store.load())?.manifest.id === saved.manifest.id) await persist()
+          await clearCheckpoint(saved.manifest.id)
         })
         job.signal.throwIfAborted()
         setCheckpoint(undefined)
@@ -83,7 +86,7 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
       if (!job.signal.aborted) setLoading(false)
     })
     return () => { job.abort(); active.current?.abort(); stopCaching() }
-  }, [target, name, generation, write_public_key, directoryScope])
+  }, [target, name, generation, write_public_key, directoryScope, selectedDraftID])
 
   function stopCaching() {
     cache.current?.close()
@@ -95,8 +98,20 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
     setCacheWarning(true)
   }
 
-  async function persist(value?: UploadCheckpoint) {
+  async function persist(value: UploadCheckpoint) {
     if (cache.current && !await cache.current.write(value).catch(() => false)) disableCaching()
+  }
+
+  async function clearCheckpoint(id: string) {
+    const store = cache.current
+    if (!store) return false
+    try {
+      await store.remove(id)
+      return true
+    } catch {
+      disableCaching()
+      return false
+    }
   }
 
   async function run(action: NonNullable<typeof pending>, task: (current: UploadCheckpoint | undefined, signal: AbortSignal) => Promise<void>) {
@@ -110,7 +125,12 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
       const execute = async () => {
         let current = checkpoint
         if (store) {
-          try { current = await store.load() } catch { disableCaching() }
+          try {
+            const id = checkpoint?.manifest.id ?? selectedDraftID
+            current = id === null ? undefined : await store.load(id)
+          } catch {
+            disableCaching()
+          }
           job.signal.throwIfAborted()
           if (checkpoint?.manifest.id !== current?.manifest.id) {
             draft.current = null
@@ -173,7 +193,7 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
 
   async function completeSubmission(id: string, signal: AbortSignal) {
     signal.throwIfAborted()
-    await persist()
+    await clearCheckpoint(id)
     signal.throwIfAborted()
     showReceipt(id)
   }
@@ -197,19 +217,20 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
       await completeSubmission(state.id, signal)
       return
     }
-    await persist()
+    const cleared = await clearCheckpoint(current.manifest.id)
     draft.current = null
     setCheckpoint(undefined)
     selectFile(undefined)
     setOffset(0)
     setTransferred(false)
+    if (selectedDraftID && cleared) close()
   }
 
   return <section>
     <h4>{translate('workspace_files.upload_title')}</h4>
     <p>{translate('workspace_files.upload_note')}</p>
     {loading ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
-    {!loading && !draft.current && !transferred && !pending && !receipt ? <label>
+    {!loading && !missing && !draft.current && !transferred && !pending && !receipt ? <label>
       {checkpoint ? translate('workspace_files.upload_choose_resume') : translate('workspace_files.upload_choose')}
       <input type="file" onChange={(event) => selectFile(event.target.files?.[0])} />
     </label> : null}
@@ -220,12 +241,13 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
     {cacheWarning ? <p role="status">{translate('workspace_files.upload_checkpoint_warning')}</p> : null}
     {denied ? <p role="status">{translate('workspace_files.path_denied')}</p> : null}
     {problem ? <p role="alert">{problem}</p> : null}
+    {!loading && missing && !receipt && !problem ? <p role="status">{translate('workspace_files.upload_draft_changed')}</p> : null}
     {receipt ? <p role="status">{translate('workspace_files.upload_submitted', receipt)}</p> : null}
     <div className="row-actions">
       {pending === 'transfer' ? <button type="button" onClick={() => active.current?.abort()}>
         {translate('workspace_files.upload_pause')}
       </button> : null}
-      {file && !loading && !pending && !transferred ? <button type="button" disabled={denied} onClick={() => void run('transfer', transfer)}>
+      {file && !loading && !missing && !pending && !transferred ? <button type="button" disabled={denied} onClick={() => void run('transfer', transfer)}>
         {checkpoint ? translate('workspace_files.upload_resume') : translate('workspace_files.upload_start')}
       </button> : null}
       {transferred && checkpoint && !receipt ? <button type="button" disabled={!!pending || denied} onClick={() => void run('submit', submit)}>
