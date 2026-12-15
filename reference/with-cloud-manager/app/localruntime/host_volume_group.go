@@ -19,6 +19,7 @@ type managedVolumeGroup struct {
 	Desired     string              `json:"desired"`
 	ExtentBytes int64               `json:"extent_bytes"`
 	Devices     []volumeGroupDevice `json:"devices"`
+	ThinPools   []managedThinPool   `json:"thin_pools,omitempty"`
 	ThinVolumes []managedThinVolume `json:"thin_volumes,omitempty"`
 	Executable  string              `json:"executable,omitempty"`
 }
@@ -52,7 +53,7 @@ func (g managedVolumeGroup) valid() bool {
 	if !validLabel.MatchString(g.Name) || !validVolumeGroupExtent(g.ExtentBytes) ||
 		(g.Desired != "present" || g.UUID != "" && !lvmUUID.MatchString(g.UUID)) &&
 			(g.Desired != "absent" || !lvmUUID.MatchString(g.UUID)) ||
-		len(g.Devices) < 1 || len(g.Devices) > maxLogicalPhysicalDevices || !g.validThinVolumes() ||
+		len(g.Devices) < 1 || len(g.Devices) > maxLogicalPhysicalDevices || !g.validThinVolumes() || !g.validThinPools() ||
 		g.Executable != "" && (!cleanAbsolute(g.Executable) || len(g.Executable) > 512) {
 		return false
 	}
@@ -72,12 +73,18 @@ func validVolumeGroupExtent(bytes int64) bool {
 type HostVolumeGroup struct {
 	State       string                    `json:"state"`
 	Plan        *OperationPlan            `json:"plan,omitempty"`
+	ThinPools   map[string]HostThinPool   `json:"thin_pools,omitempty"`
 	ThinVolumes map[string]HostThinVolume `json:"thin_volumes,omitempty"`
 }
 
 func (g HostVolumeGroup) valid(name string) bool {
-	if len(g.ThinVolumes) > maxHostTargets || len(g.ThinVolumes) > 0 && g.State != "present" && g.State != "in-use" && g.State != "unavailable" {
+	if len(g.ThinPools) > maxHostTargets || len(g.ThinVolumes) > maxHostTargets || len(g.ThinVolumes)+len(g.ThinPools) > 0 && g.State != "present" && g.State != "in-use" && g.State != "unavailable" {
 		return false
+	}
+	for pool, detail := range g.ThinPools {
+		if !detail.valid(name, pool) || g.State == "unavailable" && detail.Plan != nil {
+			return false
+		}
 	}
 	for volume, detail := range g.ThinVolumes {
 		if !detail.valid(name, volume) || g.State == "unavailable" && detail.Plan != nil {

@@ -94,5 +94,14 @@
   "host_storage.thin_ready": "Ready to request",
   "host_storage.thin_present": "Present",
   "host_storage.thin_blocked": "Creation blocked",
-  "host_storage.thin_impact": "Creates an inactive thin volume in the approved pool and skips automatic activation."
+  "host_storage.thin_impact": "Creates an inactive thin volume in the approved pool and skips automatic activation.",
+  "host_storage.thin_pools": "LVM thin pools",
+  "host_storage.thin_pool_data": "Data capacity",
+  "host_storage.thin_pool_metadata": "Metadata capacity",
+  "host_storage.thin_pool_current": "Target capacity reached",
+  "host_storage.thin_pool_blocked": "Growth blocked",
+  "host_storage.thin_pool_grow": "Request thin pool growth",
+  "host_storage.thin_pool_grown": "Thin pool expanded",
+  "host_storage.thin_pool_impact": "Expands the approved data and metadata capacities of an active pool.",
+  "host_storage.thin_pool_capacity_change": "{{0}} → {{1}}"
 }

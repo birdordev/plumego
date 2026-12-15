@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { readThinVolumeManifest } from '../delivery/volume-group'
+import { readThinPoolGrowthManifest, readThinVolumeManifest } from '../delivery/volume-group'
 import { localPlan } from '../delivery/api'
 import { isLVMGrowth, isLVMMembership, isPartitionGrowth } from '../delivery/mount-growth'
 
@@ -63,9 +63,22 @@ const thinVolume = z.object({
   ? plan?.kind === 'site-mount' && plan.action === 'create-thin-volume'
   : !plan)
 
+const thinPool = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('unavailable'), data_bytes: z.never().optional(), metadata_bytes: z.never().optional(), plan: z.never().optional() }),
+  z.object({
+    state: z.enum(['ready', 'current', 'blocked']),
+    data_bytes: size.min(1).multipleOf(128 * 1024),
+    metadata_bytes: size.min(2 ** 21).max(15 * 2 ** 30).multipleOf(128 * 1024),
+    plan: localPlan.optional(),
+  }),
+]).refine(({ state, plan }) => state === 'ready'
+  ? plan?.kind === 'site-mount' && plan.action === 'grow-thin-pool'
+  : !plan)
+
 const volumeGroup = z.object({
   state: z.enum(['absent', 'present', 'in-use', 'unavailable']),
   plan: localPlan.optional(),
+  thin_pools: z.record(name, thinPool).refine((items) => Object.keys(items).length <= 8).optional(),
   thin_volumes: z.record(name, thinVolume).refine((items) => Object.keys(items).length <= 8).optional(),
 }).refine(({ state, plan }) => !plan || plan.kind === 'site-mount' &&
   (plan.action === 'create-volume-group' && state === 'absent' ||
@@ -76,6 +89,14 @@ export const hostStorage = z.object({
   volume_groups: z.record(name, volumeGroup).refine((items) => Object.keys(items).length <= 8 &&
     Object.entries(items).every(([alias, group]) =>
       (!group.plan || group.plan.target === alias) &&
+      Object.entries(group.thin_pools ?? {}).every(([poolName, pool]) => {
+        if (group.state === 'absent') return false
+        if (!pool.plan) return true
+        const intent = readThinPoolGrowthManifest(pool.plan.manifest)
+        return (group.state === 'present' || group.state === 'in-use') && pool.plan.target === alias &&
+          intent?.pool === poolName && intent.data_before_bytes === pool.data_bytes &&
+          intent.metadata_before_bytes === pool.metadata_bytes
+      }) &&
       Object.entries(group.thin_volumes ?? {}).every(([volumeName, volume]) => {
         if (group.state === 'absent' || volumeName === volume.pool) return false
         if (!volume.plan) return true

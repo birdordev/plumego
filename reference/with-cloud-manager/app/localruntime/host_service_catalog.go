@@ -138,6 +138,17 @@ func checkHostOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.S
 			}
 		}
 		if plan.Kind == hostMountKind && item.Host.Storage != nil {
+			if plan.Action == growThinPool {
+				intent, valid := parseThinPoolGrowthManifest(plan.Manifest)
+				if !valid {
+					return ErrConflict
+				}
+				pool := item.Host.Storage.VolumeGroups[plan.Target].ThinPools[intent.Pool]
+				if pool.Plan != nil && *pool.Plan == plan {
+					return nil
+				}
+				continue
+			}
 			if plan.Action == createThinVolume {
 				intent, valid := parseThinVolumeManifest(plan.Manifest)
 				if !valid {

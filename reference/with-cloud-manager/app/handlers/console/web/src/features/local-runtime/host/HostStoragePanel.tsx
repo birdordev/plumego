@@ -6,6 +6,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { readSnapshot } from '../api'
 import type { LocalOperation } from '../delivery/api'
 import { operationActionLabel } from '../delivery/labels'
+import { HostThinPools } from './HostThinPools'
 import { HostVolumeGroups } from './HostVolumeGroups'
 import { useHostPlan } from './HostPlanPreview'
 import { formatHostMetric } from './metrics'
@@ -67,6 +68,7 @@ function StorageTables({ details, operation, showActions }: {
         translate('host_storage.access'), translate('host_storage.block_size'), translate('host_storage.type'),
       ]} rows={deviceRows} />
     </>}
+    <HostThinPools groups={storage.volume_groups} operation={operation} showActions={showActions} />
     <HostVolumeGroups groups={storage.volume_groups} operation={operation} showActions={showActions} />
     {mounts.length > 0 && <>
       <h5>{translate('host_storage.mounts')}</h5>
@@ -109,8 +111,9 @@ export function HostStoragePanel({ target, resource, canManage, saved }: {
   const plans = [
     ...Object.values(storage?.mounts ?? {}).flatMap(({ plan, boot_plan, growth_plan, membership_plan }) =>
       [plan, boot_plan, growth_plan, membership_plan]),
-    ...Object.values(storage?.volume_groups ?? {}).flatMap(({ plan, thin_volumes }) =>
-      [plan, ...Object.values(thin_volumes ?? {}).map((volume) => volume.plan)]),
+    ...Object.values(storage?.volume_groups ?? {}).flatMap(({ plan, thin_volumes, thin_pools }) =>
+      [plan, ...Object.values(thin_volumes ?? {}).map((volume) => volume.plan),
+        ...Object.values(thin_pools ?? {}).map((pool) => pool.plan)]),
   ].filter((item) => item !== undefined)
   const available = canManage && snapshot?.status === 'online' && snapshot.observed_at !== undefined &&
     Date.now() - Date.parse(snapshot.observed_at) < 90_000

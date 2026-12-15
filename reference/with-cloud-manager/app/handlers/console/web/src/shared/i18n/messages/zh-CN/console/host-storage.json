@@ -94,5 +94,14 @@
   "host_storage.thin_ready": "可申请",
   "host_storage.thin_present": "已存在",
   "host_storage.thin_blocked": "创建受阻",
-  "host_storage.thin_impact": "在指定精简池中创建未激活的逻辑卷，并跳过自动激活。"
+  "host_storage.thin_impact": "在指定精简池中创建未激活的逻辑卷，并跳过自动激活。",
+  "host_storage.thin_pools": "LVM 精简池",
+  "host_storage.thin_pool_data": "数据区容量",
+  "host_storage.thin_pool_metadata": "元数据区容量",
+  "host_storage.thin_pool_current": "已达到目标容量",
+  "host_storage.thin_pool_blocked": "扩容受阻",
+  "host_storage.thin_pool_grow": "申请精简池扩容",
+  "host_storage.thin_pool_grown": "精简池已扩容",
+  "host_storage.thin_pool_impact": "对运行中的精简池按批准容量扩展数据区和元数据区。",
+  "host_storage.thin_pool_capacity_change": "{{0}} → {{1}}"
 }

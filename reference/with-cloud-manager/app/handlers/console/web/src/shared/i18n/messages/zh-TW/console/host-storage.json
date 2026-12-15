@@ -94,5 +94,14 @@
   "host_storage.thin_ready": "可申請",
   "host_storage.thin_present": "已存在",
   "host_storage.thin_blocked": "建立受阻",
-  "host_storage.thin_impact": "在指定精簡集區中建立未啟用的邏輯磁碟區，並略過自動啟用。"
+  "host_storage.thin_impact": "在指定精簡集區中建立未啟用的邏輯磁碟區，並略過自動啟用。",
+  "host_storage.thin_pools": "LVM 精簡集區",
+  "host_storage.thin_pool_data": "資料區容量",
+  "host_storage.thin_pool_metadata": "中繼資料區容量",
+  "host_storage.thin_pool_current": "已達到目標容量",
+  "host_storage.thin_pool_blocked": "擴容受阻",
+  "host_storage.thin_pool_grow": "申請精簡集區擴容",
+  "host_storage.thin_pool_grown": "精簡集區已擴容",
+  "host_storage.thin_pool_impact": "對執行中的精簡集區按核准容量擴充資料區和中繼資料區。",
+  "host_storage.thin_pool_capacity_change": "{{0}} → {{1}}"
 }

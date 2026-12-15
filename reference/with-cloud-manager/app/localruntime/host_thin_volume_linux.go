@@ -7,12 +7,11 @@ import (
 	"syscall"
 )
 
-func (p pinnedVolumeGroup) thinVolumePlans(ctx context.Context, card, generation string, group volumeGroupObservation) map[string]HostThinVolume {
+func (p pinnedVolumeGroup) thinVolumePlans(card, generation string, group volumeGroupObservation, rows []thinLVReport, reportErr error) map[string]HostThinVolume {
 	if len(p.group.ThinVolumes) == 0 {
 		return nil
 	}
 	volumes := make(map[string]HostThinVolume, len(p.group.ThinVolumes))
-	rows, reportErr := p.thinReport(ctx)
 	for _, intent := range p.group.ThinVolumes {
 		entry := HostThinVolume{State: "unavailable", Pool: intent.Pool, SizeBytes: intent.SizeBytes}
 		if reportErr == nil {

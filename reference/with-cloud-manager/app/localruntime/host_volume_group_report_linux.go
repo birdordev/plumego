@@ -84,6 +84,7 @@ func (p pinnedVolumeGroup) close() (err error) {
 type volumeGroupObservation struct {
 	manifest           volumeGroupManifest
 	state              string
+	freeExtents        int64
 	artifact, baseline string
 }
 
@@ -103,9 +104,11 @@ func (p pinnedVolumeGroup) observe(ctx context.Context) (volumeGroupObservation,
 	if len(groups) == 1 {
 		group = groups[0]
 		observed.state, err = group.stateFor(g)
-		if err != nil {
-			return volumeGroupObservation{}, err
+		free, parseErr := strconv.ParseInt(group.Free, 10, 64)
+		if err != nil || parseErr != nil || !hostValues(free) {
+			return volumeGroupObservation{}, errors.Join(ErrConflict, err, parseErr)
 		}
+		observed.freeExtents = free
 	}
 	rows, err := readLVMReport[volumeGroupPVReport](ctx, p.config, "pvs", "pv", pvFields)
 	if err != nil || len(rows) != len(p.devices) {

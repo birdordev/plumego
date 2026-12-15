@@ -36,3 +36,25 @@ export function readThinVolumeManifest(raw?: string) {
     return undefined
   }
 }
+
+const poolBytes = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).multipleOf(128 * 1024)
+const metadataBytes = poolBytes.min(2 ** 21).max(15 * 2 ** 30)
+const thinPoolGrowthManifest = z.strictObject({
+  pool: lvmName,
+  data_before_bytes: poolBytes,
+  data_target_bytes: poolBytes,
+  metadata_before_bytes: metadataBytes,
+  metadata_target_bytes: metadataBytes,
+}).refine((value) => value.data_target_bytes >= value.data_before_bytes &&
+  value.metadata_target_bytes >= value.metadata_before_bytes &&
+  (value.data_target_bytes > value.data_before_bytes || value.metadata_target_bytes > value.metadata_before_bytes))
+
+export function readThinPoolGrowthManifest(raw?: string) {
+  if (!raw) return undefined
+  try {
+    const result = thinPoolGrowthManifest.safeParse(JSON.parse(raw))
+    return result.success && JSON.stringify(result.data) === raw ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}
