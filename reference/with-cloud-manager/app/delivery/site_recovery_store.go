@@ -102,7 +102,11 @@ func (r *snapshotRepository) verifyRecoveryPoint(ctx context.Context, id, finger
 	return receipt, nil
 }
 
-func (r *snapshotRepository) lookupRecoveryPoint(id, fingerprint string) (_ SiteRecoveryReceipt, retErr error) {
+func (r *snapshotRepository) lookupRecoveryPoint(id, fingerprint string) (SiteRecoveryReceipt, error) {
+	return r.lookupRecoveryPointRecord(id, fingerprint, false)
+}
+
+func (r *snapshotRepository) lookupRecoveryPointRecord(id, fingerprint string, allowRetired bool) (_ SiteRecoveryReceipt, retErr error) {
 	if !namePattern.MatchString(id) || !hexDigestPattern.MatchString(fingerprint) {
 		return SiteRecoveryReceipt{}, errSiteRecoveryPoint
 	}
@@ -111,7 +115,15 @@ func (r *snapshotRepository) lookupRecoveryPoint(id, fingerprint string) (_ Site
 		return SiteRecoveryReceipt{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, root.Close()) }()
-	receipt, err := readRecoveryPoint(root, id+".json", id)
+	name := id + ".json"
+	if allowRetired {
+		if _, err := root.Lstat(name); errors.Is(err, os.ErrNotExist) {
+			name = retiredRecoveryPointPrefix + name
+		} else if err != nil {
+			return SiteRecoveryReceipt{}, err
+		}
+	}
+	receipt, err := readRecoveryPoint(root, name, id)
 	if err != nil || receipt.SHA256 != fingerprint {
 		return SiteRecoveryReceipt{}, errors.Join(errSiteRecoveryPoint, err)
 	}

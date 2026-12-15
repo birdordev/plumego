@@ -25,6 +25,9 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 	defer cancel()
 	profile, point := prepareNativeDrill(t, ctx)
 	profile.ConsoleRecovery = os.Getenv("CMP_TEST_NATIVE_RECOVERY_DRILL_CONSOLE") == "1"
+	if profile.ConsoleRecovery {
+		profile.ProtectUntil = time.Now().UTC().Truncate(time.Second).Add(time.Hour)
+	}
 	profilePath := filepath.Join(filepath.Dir(profile.Destination), "profile.json")
 	writeNativeDrillFixture(t, profilePath, profile)
 
@@ -127,9 +130,32 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 	}
 	verifyIsolatedMySQLPITRReplay(t, ctx, profile)
 	if profile.ConsoleRecovery {
+		if _, err := RetireSiteRecoveryPoint(ctx, profile.Repository, profile.PointID, profile.PointSHA256); !errors.Is(err, ErrRecoveryPointHeld) {
+			t.Fatalf("recovery did not protect its source until the approved deadline: %v", err)
+		}
 		profile.ConsoleRecovery = false
 		writeNativeDrillFixture(t, profilePath, profile)
 		verify()
+		// 只在测试仓库模拟时间到期，再按正常路径归档恢复点。
+		holdPath := filepath.Join(profile.Repository, recoveryPointDirectory, recoveryPointHoldPrefix+profile.PointID+".json")
+		writeNativeDrillFixture(t, holdPath, recoveryPointHold{
+			RecoverySHA256: profile.PointSHA256, ProtectUntil: time.Now().UTC().Truncate(time.Second).Add(-time.Hour),
+		})
+		if _, err := RetireSiteRecoveryPoint(ctx, profile.Repository, profile.PointID, profile.PointSHA256); err != nil {
+			t.Fatal(err)
+		}
+		for _, artifact := range point.Point.artifacts() {
+			if err := os.RemoveAll(filepath.Join(profile.Repository, artifact.Manifest.ID)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		verify()
+		if _, err := VerifySiteRecoveryDrill(ctx, profilePath, "restore-drill", approved.SHA256); err != nil {
+			t.Fatalf("read back the published result after source retention: %v", err)
+		}
+		if _, err := PlanSiteRecoveryDrill(ctx, profilePath); err == nil {
+			t.Fatal("a retired point was accepted as a new recovery source")
+		}
 	}
 	t.Logf("MySQL source dump restored; all published files and database sealed; RPO=%dms RTO=%dms", report.ObservedRPOMS, report.ObservedRTOMS)
 }

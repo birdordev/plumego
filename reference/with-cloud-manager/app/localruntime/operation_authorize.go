@@ -81,6 +81,9 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	if op.Plan.requiresOperationManager() && input.Lease == "" {
 		return Operation{}, ErrConflict
 	}
+	if err := checkSiteRecoveryProtection(op.Plan); err != nil {
+		return Operation{}, err
+	}
 	if err := checkOperationLease(ctx, tx, scope, id, key, input.Lease); err != nil {
 		return Operation{}, err
 	}

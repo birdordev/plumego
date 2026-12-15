@@ -33,6 +33,7 @@ export const recoverySummary = z.strictObject({
   max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(),
   mode: z.literal('native-lnmp').optional(),
   catalog_generation: hash.optional(),
+  protect_until: time.optional(),
 })
 const recoveryEvidence = z.object({
   format_version: z.literal(1), operation_id: label, plan_sha256: hash, point_id: label, point_sha256: hash,

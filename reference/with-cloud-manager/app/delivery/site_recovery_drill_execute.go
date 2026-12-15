@@ -48,7 +48,11 @@ func ExecuteSiteRecoveryDrill(ctx context.Context, profile, operation string, ap
 	if !identifier(operation) {
 		return SiteRecoveryDrillReport{}, false, errRecoveryDrill
 	}
-	drill, err := loadSiteRecoveryDrill(ctx, profile, false)
+	access := readRecoveryHistory
+	if execute {
+		access = activeRecoveryPoint
+	}
+	drill, err := loadSiteRecoveryDrill(ctx, profile, access)
 	if err != nil {
 		return SiteRecoveryDrillReport{}, false, restorePhase("plan", err)
 	}
@@ -57,13 +61,29 @@ func ExecuteSiteRecoveryDrill(ctx context.Context, profile, operation string, ap
 		return SiteRecoveryDrillReport{}, false, restorePhase("plan", errors.Join(errRecoveryDrill, err))
 	}
 	drill.approval = actual.RestoreIntent
-	if execute && approved.Summary.CatalogGeneration != "" && authorize != nil {
+	if execute && authorize != nil {
 		gate := authorize
+		protected := approved.Summary.ProtectUntil.IsZero()
 		authorize = func(ctx context.Context) error {
-			if err := checkSiteRecoveryEnrollment(profile, approved.ConsoleTarget()); err != nil {
-				return restorePhase("profile", err)
+			if approved.Summary.CatalogGeneration != "" {
+				if err := checkSiteRecoveryEnrollment(profile, approved.ConsoleTarget()); err != nil {
+					return restorePhase("profile", err)
+				}
 			}
-			return gate(ctx)
+			if err := gate(ctx); err != nil {
+				return err
+			}
+			if !approved.Summary.ProtectionCurrent(time.Now()) {
+				return restorePhase("recovery_protection", ErrRecoveryProtectionExpired)
+			}
+			// 原生恢复在最终发布时已持有仓库锁，首次写入时保存的保护直接沿用。
+			if !protected {
+				if err := drill.protectSource(ctx); err != nil {
+					return restorePhase("recovery_protection", err)
+				}
+				protected = true
+			}
+			return nil
 		}
 	}
 	if drill.profile.NativeMySQL != nil {
@@ -83,7 +103,7 @@ func VerifySiteRecoveryDrill(ctx context.Context, profile, operation, fingerprin
 	if !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) {
 		return SiteRecoveryDrillReport{}, errRecoveryDrill
 	}
-	drill, err := loadSiteRecoveryDrill(ctx, profile, false)
+	drill, err := loadSiteRecoveryDrill(ctx, profile, readRecoveryHistory)
 	if err != nil {
 		return SiteRecoveryDrillReport{}, err
 	}
@@ -115,14 +135,19 @@ func (d siteRecoveryDrill) restore(ctx context.Context, operation string, author
 	if _, err := d.fileReadback(ctx, website); err != nil {
 		return SiteRecoveryDrillReport{}, false, err
 	}
-	guard := func(call context.Context) error {
+	var guardErr error
+	check := func(call context.Context) error {
 		if !d.targetCurrent(call) {
 			return errRecoveryDrill
 		}
-		if _, err := loadDrillRecoveryPoint(call, p, false); err != nil {
+		if _, err := loadDrillRecoveryPoint(call, p, activeRecoveryPoint); err != nil {
 			return err
 		}
 		return authorize(call)
+	}
+	guard := func(call context.Context) error {
+		guardErr = check(call)
+		return guardErr
 	}
 	restore := RestorePostgresStream
 	if d.point.Database.Manifest.Engine == "mysql" {
@@ -130,7 +155,7 @@ func (d siteRecoveryDrill) restore(ctx context.Context, operation string, author
 	}
 	ready, dispatched := restore(ctx, p.DatabaseProfile, d.database, true, guard)
 	if !ready || d.databaseReadback(ctx) == "" || !d.targetCurrent(ctx) {
-		return SiteRecoveryDrillReport{}, dispatched, errRecoveryDrill
+		return SiteRecoveryDrillReport{}, dispatched, errors.Join(errRecoveryDrill, guardErr)
 	}
 	report, err := d.report(operation, time.Now().UTC())
 	if err != nil {

@@ -26,6 +26,7 @@ type SiteRecoveryDrillProfile struct {
 	DatabaseSample  SiteRowProbe         `json:"database_sample"`
 	NativeMySQL     *NativeRecoveryMySQL `json:"native_mysql,omitempty"`
 	ConsoleRecovery bool                 `json:"console_recovery,omitempty"`
+	ProtectUntil    time.Time            `json:"protect_until,omitzero"`
 }
 
 const NativeRecoveryDrillMode = "native-lnmp"
@@ -51,6 +52,7 @@ type SiteRecoveryDrillSummary struct {
 	MaxRTOMS          int64     `json:"max_rto_ms"`
 	Mode              string    `json:"mode,omitempty"`
 	CatalogGeneration string    `json:"catalog_generation,omitempty"`
+	ProtectUntil      time.Time `json:"protect_until,omitzero"`
 }
 
 type SiteRecoveryDrillPlan struct {
@@ -80,6 +82,7 @@ func (p SiteRecoveryDrillProfile) valid(now time.Time) bool {
 		canonicalPrivateRecoveryDir(filepath.Dir(p.Destination)) &&
 		disjointSnapshotLocations(p.Destination, p.Repository) &&
 		!p.FailureAt.IsZero() && !p.FailureAt.After(now) &&
+		(p.ProtectUntil.IsZero() || validRecoveryProtectionDeadline(p.ProtectUntil)) &&
 		p.MaxRPOMillis != nil && *p.MaxRPOMillis >= 0 && p.MaxRTOMillis > 0 &&
 		p.FileSample != "." && fs.ValidPath(p.FileSample) && validSitePath(p.FileSample) &&
 		hexDigestPattern.MatchString(p.FileSHA256) && sample.Key != nil &&
@@ -93,7 +96,15 @@ func canonicalPrivateRecoveryDir(path string) bool {
 	return err == nil && actual == path && privateDirectory(path) == nil
 }
 
-func loadSiteRecoveryDrill(ctx context.Context, path string, preflight bool) (siteRecoveryDrill, error) {
+type recoveryPointAccess uint8
+
+const (
+	activeRecoveryPoint recoveryPointAccess = iota
+	verifyRecoveryPayloads
+	readRecoveryHistory
+)
+
+func loadSiteRecoveryDrill(ctx context.Context, path string, access recoveryPointAccess) (siteRecoveryDrill, error) {
 	var drill siteRecoveryDrill
 	if err := DecodeFile(path, &drill.profile); err != nil {
 		return drill, err
@@ -103,13 +114,17 @@ func loadSiteRecoveryDrill(ctx context.Context, path string, preflight bool) (si
 	if !p.valid(time.Now()) {
 		return drill, restorePhase("profile", errRecoveryDrill)
 	}
-	receipt, err := loadDrillRecoveryPoint(ctx, *p, preflight)
+	p.ProtectUntil = p.ProtectUntil.UTC()
+	if access != readRecoveryHistory && !p.recoverySummary().ProtectionCurrent(time.Now()) {
+		return drill, restorePhase("recovery_protection", ErrRecoveryProtectionExpired)
+	}
+	receipt, err := loadDrillRecoveryPoint(ctx, *p, access)
 	if err != nil || p.FailureAt.Before(receipt.Point.WindowEnd) {
 		return drill, restorePhase("recovery_point", errors.Join(errRecoveryDrill, err))
 	}
 	drill.point = receipt.Point
 	if p.NativeMySQL != nil || drill.point.NativeLNMP != nil {
-		if err := drill.bindNative(ctx, preflight); err != nil {
+		if err := drill.bindNative(ctx, access == verifyRecoveryPayloads); err != nil {
 			return drill, err
 		}
 		return drill, nil
@@ -155,16 +170,16 @@ func loadSiteRecoveryDrill(ctx context.Context, path string, preflight bool) (si
 	return drill, nil
 }
 
-func loadDrillRecoveryPoint(ctx context.Context, p SiteRecoveryDrillProfile, preflight bool) (_ SiteRecoveryReceipt, retErr error) {
+func loadDrillRecoveryPoint(ctx context.Context, p SiteRecoveryDrillProfile, access recoveryPointAccess) (_ SiteRecoveryReceipt, retErr error) {
 	repo, err := openRecoveryRepository(ctx, p.Repository)
 	if err != nil {
 		return SiteRecoveryReceipt{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
-	if preflight {
+	if access == verifyRecoveryPayloads {
 		return repo.verifyRecoveryPoint(ctx, p.PointID, p.PointSHA256)
 	}
-	return repo.lookupRecoveryPoint(p.PointID, p.PointSHA256)
+	return repo.lookupRecoveryPointRecord(p.PointID, p.PointSHA256, access == readRecoveryHistory)
 }
 
 func (p SiteRecoveryDrillProfile) recoverySummary() SiteRecoveryDrillSummary {
@@ -174,6 +189,7 @@ func (p SiteRecoveryDrillProfile) recoverySummary() SiteRecoveryDrillSummary {
 	}
 	return SiteRecoveryDrillSummary{
 		PointID: p.PointID, PointSHA256: p.PointSHA256, FailureAt: p.FailureAt, MaxRPOMS: *p.MaxRPOMillis, MaxRTOMS: p.MaxRTOMillis, Mode: mode,
+		ProtectUntil: p.ProtectUntil,
 	}
 }
 
@@ -182,7 +198,7 @@ func (d siteRecoveryDrill) plan() SiteRecoveryDrillPlan {
 }
 
 func PlanSiteRecoveryDrill(ctx context.Context, profile string) (SiteRecoveryDrillPlan, error) {
-	drill, err := loadSiteRecoveryDrill(ctx, profile, true)
+	drill, err := loadSiteRecoveryDrill(ctx, profile, verifyRecoveryPayloads)
 	if err != nil {
 		return SiteRecoveryDrillPlan{}, err
 	}

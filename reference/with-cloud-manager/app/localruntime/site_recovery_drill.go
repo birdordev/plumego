@@ -17,6 +17,7 @@ func (p OperationPlan) recoveryDrillSummary() (delivery.SiteRecoveryDrillSummary
 	if len(p.Manifest) > 1024 || json.Unmarshal([]byte(p.Manifest), &summary) != nil ||
 		!validLabel.MatchString(summary.PointID) || !validSHA(summary.PointSHA256) ||
 		summary.FailureAt.IsZero() || summary.MaxRPOMS < 0 || summary.MaxRTOMS <= 0 ||
+		!summary.ProtectionValid() ||
 		(summary.Mode != "" && summary.Mode != delivery.NativeRecoveryDrillMode) ||
 		summary.CatalogGeneration != "" && (!validSHA(summary.CatalogGeneration) ||
 			p.SHA256 != delivery.SiteRecoveryConsoleFingerprint(p.ArtifactSHA256, p.BaselineSHA256, summary.CatalogGeneration)) {
@@ -24,6 +25,16 @@ func (p OperationPlan) recoveryDrillSummary() (delivery.SiteRecoveryDrillSummary
 	}
 	raw, err := json.Marshal(summary)
 	return summary, err == nil && string(raw) == p.Manifest
+}
+
+func checkSiteRecoveryProtection(plan OperationPlan) error {
+	if plan.Kind == SiteRecoveryDrillKind {
+		summary, valid := plan.recoveryDrillSummary()
+		if !valid || !summary.ProtectionCurrent(time.Now()) {
+			return ErrConflict
+		}
+	}
+	return nil
 }
 
 func SiteRecoveryDrillOperationPlan(plan delivery.SiteRecoveryDrillPlan) (OperationPlan, error) {

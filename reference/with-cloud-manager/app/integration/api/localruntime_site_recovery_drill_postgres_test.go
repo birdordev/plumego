@@ -148,6 +148,11 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 	if op.Status != status || op.Receipt == nil || op.Receipt.State != state || op.WriteAuthorizedAt == nil {
 		t.Fatalf("site recovery did not finish with the expected evidence: %+v", op)
 	}
+	if !profile.ProtectUntil.IsZero() {
+		if _, err := delivery.RetireSiteRecoveryPoint(ctx, profile.Repository, profile.PointID, profile.PointSHA256); !errors.Is(err, delivery.ErrRecoveryPointHeld) {
+			t.Fatalf("site recovery did not protect the approved point: %v", err)
+		}
+	}
 	if profile.ConsoleRecovery {
 		setSiteRecoveryEnrollment(t, fixture.Profile, profile, false)
 	}

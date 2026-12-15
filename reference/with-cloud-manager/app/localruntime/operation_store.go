@@ -339,6 +339,9 @@ func recordOperation(ctx context.Context, tx *sql.Tx, actor identity.Scope, conn
 }
 
 func checkOperationVersion(ctx context.Context, tx *sql.Tx, scope identity.Scope, id string, plan OperationPlan) error {
+	if err := checkSiteRecoveryProtection(plan); err != nil {
+		return err
+	}
 	if generation := plan.retirementCatalogGeneration(); generation != "" {
 		rows, err := tx.QueryContext(ctx, `SELECT plan->>'manifest' FROM cmp_local_operations`+operationScope+`
 			AND plan->>'kind'=$4 AND plan->>'target'=$5 AND plan->>'version'=$6 AND plan->>'action'='retire'

@@ -22,7 +22,8 @@ func (t SiteRecoveryDrillTarget) Valid() bool {
 	return namePattern.MatchString(t.Name) && versionPattern.MatchString(t.Version) &&
 		namePattern.MatchString(s.PointID) && hexDigestPattern.MatchString(s.PointSHA256) &&
 		hexDigestPattern.MatchString(t.Generation) && s.CatalogGeneration == "" && !s.FailureAt.IsZero() &&
-		s.MaxRPOMS >= 0 && s.MaxRTOMS > 0 && (s.Mode == "" || s.Mode == NativeRecoveryDrillMode)
+		s.MaxRPOMS >= 0 && s.MaxRTOMS > 0 && (s.Mode == "" || s.Mode == NativeRecoveryDrillMode) &&
+		s.ProtectionValid()
 }
 
 func (p SiteRecoveryDrillPlan) ConsoleTarget() SiteRecoveryDrillTarget {
@@ -47,6 +48,10 @@ func DescribeSiteRecoveryDrill(path string) (*SiteRecoveryDrillTarget, error) {
 	profile.FailureAt = profile.FailureAt.UTC()
 	if !profile.valid(time.Now()) {
 		return nil, errRecoveryDrill
+	}
+	profile.ProtectUntil = profile.ProtectUntil.UTC()
+	if !profile.recoverySummary().ProtectionCurrent(time.Now()) {
+		return nil, nil
 	}
 	summary, err := profile.consoleSummary()
 	if err != nil {

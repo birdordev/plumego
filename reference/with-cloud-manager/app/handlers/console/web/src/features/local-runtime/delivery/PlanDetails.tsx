@@ -266,6 +266,10 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (recovery && recovery.mode === 'native-lnmp') {
     fields.push([translate('delivery.recovery_mode'), translate('delivery.native_recovery_mode')])
   }
+  if (recovery && recovery.protect_until) {
+    fields.push([translate('delivery.retirement_protect_until'),
+      <time dateTime={recovery.protect_until}>{dateText(recovery.protect_until)}</time>])
+  }
   const pvc = plan.kind === 'site-pvc-recovery' && readPVCRecoveryPlan(plan.manifest)
   if (pvc) fields.push(
     [translate('delivery.pvc_recovery_source'), <><bdi>{pvc.source.namespace}/{pvc.source.claim}</bdi> <code>{pvc.source.uid}</code> <code>{pvc.source.cluster_uid}</code></>],
