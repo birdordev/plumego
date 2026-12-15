@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"strings"
 
-	dbutil "github.com/birdordev/plumego/store/db"
-
 	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/internal/identity"
 )
@@ -69,30 +67,7 @@ func (s Store) SubmitWorkspaceRecycle(ctx context.Context, token string, scope i
 	if !valid {
 		return OperationPage{}, ErrInvalid
 	}
-	result := OperationPage{Items: make([]Operation, 0, len(plans))}
-	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		actor, err := lockWorkspaceWriter(ctx, tx, token, scope, connector, batch.Workspace)
-		if err != nil {
-			return err
-		}
-		if err := checkWorkspaceBatchReady(ctx, tx, scope, connector, plans); err != nil {
-			return err
-		}
-		for _, input := range plans {
-			if input.Plan.Action == "restore" {
-				if err := verifyWorkspaceRecycleOrigin(ctx, tx, scope, connector, input.Plan); err != nil {
-					return err
-				}
-			}
-			op, _, err := insertLocalOperation(ctx, tx, actor, connector, input)
-			if err != nil {
-				return err
-			}
-			result.Items = append(result.Items, op)
-		}
-		return nil
-	})
-	return result, err
+	return s.submitWorkspaceBatch(ctx, token, scope, connector, plans)
 }
 
 func verifyWorkspaceRecycleOrigin(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, p OperationPlan) error {

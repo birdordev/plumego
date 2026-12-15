@@ -99,7 +99,7 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string, delegated bool
 			t.Fatal(err)
 		}
 	}
-	watchWorkspaceEditFixture(t, server, fixture.config)
+	stop := watchWorkspaceEditFixture(t, server, fixture.config)
 	if delegated {
 		awaitScopedWorkspaceAdvertisement(t, db)
 	}
@@ -193,4 +193,31 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string, delegated bool
 			t.Fatalf("unexpected copy result at %s: %q %v", filepath.Base(path), raw, err)
 		}
 	}
+	stop()
+	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_local_workspace_catalogs SET observed_at=statement_timestamp()-interval '2 minutes'
+		WHERE (tenant_id,project_id,connector_id)=('tenant','project','site')`); err != nil {
+		t.Fatal(err)
+	}
+	var replay localruntime.OperationPage
+	send("POST", post, writer, workspaceJSON(t, batch), 201, &replay)
+	if len(replay.Items) != 2 || replay.Items[0].ID != firstID || replay.Items[1].ID != conflictID ||
+		replay.Items[0].Receipt == nil || replay.Items[0].Receipt.State != completed {
+		t.Fatalf("offline retry lost ordered results: %+v", replay.Items)
+	}
+	reversed := batch
+	reversed.Items = []localruntime.WorkspaceCopyItem{batch.Items[1], batch.Items[0]}
+	send("POST", post, writer, workspaceJSON(t, reversed), 201, &replay)
+	if len(replay.Items) != 2 || replay.Items[0].ID != conflictID || replay.Items[1].ID != firstID {
+		t.Fatalf("offline retry did not preserve request order: %+v", replay.Items)
+	}
+	var writes int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_project_audit
+		WHERE (tenant_id,project_id,local_connector_id)=('tenant','project','site')
+		  AND action='local_operation_requested' AND subject_id IN ($1,$2)`, firstID, conflictID).Scan(&writes); err != nil || writes != 2 {
+		t.Fatalf("offline retry wrote additional admission audit entries: count=%d err=%v", writes, err)
+	}
+	send("POST", post, denied, workspaceJSON(t, batch), 403, nil)
+	batch.Items[1].ID = "93af282a-bfa4-4043-91ea-6844e876a6c3"
+	send("POST", post, writer, workspaceJSON(t, batch), 409, nil)
+	send("GET", operationPath+batch.Items[1].ID, "admin", "", 404, nil)
 }

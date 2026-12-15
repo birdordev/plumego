@@ -166,7 +166,7 @@ func testAcceptanceWorkspaceRecycle(t *testing.T, explicit bool) {
 		send("POST", post, "admin", workspaceJSON(t, batch), 409, nil)
 		stop()
 		setWorkspaceFixtureActions(t, fixture.config, "restore")
-		watchWorkspaceEditFixture(t, server, fixture.config)
+		stop = watchWorkspaceEditFixture(t, server, fixture.config)
 		awaitWorkspaceWritePolicy(t, send, true, "restore", nil)
 	}
 	send("POST", post, "admin", workspaceJSON(t, batch), 201, &result)
@@ -177,4 +177,16 @@ func testAcceptanceWorkspaceRecycle(t *testing.T, explicit bool) {
 	if raw, err := os.ReadFile(fixture.file); err != nil || string(raw) != editBefore {
 		t.Fatalf("restore did not restore the verified source: %q %v", raw, err)
 	}
+	stop()
+	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_local_workspace_catalogs SET observed_at=statement_timestamp()-interval '2 minutes'
+		WHERE (tenant_id,project_id,connector_id)=('tenant','project','site')`); err != nil {
+		t.Fatal(err)
+	}
+	var replay localruntime.OperationPage
+	send("POST", post, "admin", workspaceJSON(t, batch), 201, &replay)
+	if len(replay.Items) != 1 || replay.Items[0].ID != op.ID || replay.Items[0].Receipt == nil || replay.Items[0].Receipt.State != "restored" {
+		t.Fatalf("offline restore retry lost original result: %+v", replay.Items)
+	}
+	batch.Items[0].SHA256 = strings.Repeat("f", 64)
+	send("POST", post, "admin", workspaceJSON(t, batch), 409, nil)
 }

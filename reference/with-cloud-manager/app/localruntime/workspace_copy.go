@@ -2,10 +2,7 @@ package localruntime
 
 import (
 	"context"
-	"database/sql"
 	"strings"
-
-	dbutil "github.com/birdordev/plumego/store/db"
 
 	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/internal/identity"
@@ -81,25 +78,7 @@ func (s Store) submitWorkspaceTransfer(ctx context.Context, token string, scope 
 	if !valid {
 		return OperationPage{}, ErrInvalid
 	}
-	result := OperationPage{Items: make([]Operation, 0, len(plans))}
-	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		actor, err := lockWorkspaceWriter(ctx, tx, token, scope, connector, batch.Workspace)
-		if err != nil {
-			return err
-		}
-		if err := checkWorkspaceBatchReady(ctx, tx, scope, connector, plans); err != nil {
-			return err
-		}
-		for _, input := range plans {
-			op, _, err := insertLocalOperation(ctx, tx, actor, connector, input)
-			if err != nil {
-				return err
-			}
-			result.Items = append(result.Items, op)
-		}
-		return nil
-	})
-	return result, err
+	return s.submitWorkspaceBatch(ctx, token, scope, connector, plans)
 }
 
 func workspaceTransferOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool) {
