@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'window', { value: { location }, configurable:
 after(() => { delete globalThis.location; delete globalThis.window })
 
 const cache = await mkdtemp(join(tmpdir(), 'plumego-upload-batch-test.'))
-let queueWorkspaceUploads, transferQueuedUpload, workspaceUploadBatchLimit, createWorkspaceKey
+let queueWorkspaceUploads, transferQueuedUpload, workspaceUploadBatchLimit, createWorkspaceKey, requestWorkspaceUploadApproval
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, ws: false, watch: null } })
@@ -20,6 +20,7 @@ try {
     ;({ queueWorkspaceUploads, transferQueuedUpload, workspaceUploadBatchLimit } =
       await server.ssrLoadModule(folder + 'workspace-upload-batch.ts'))
     ;({ createWorkspaceKey } = await server.ssrLoadModule(folder + 'workspace-crypto.ts'))
+    ;({ requestWorkspaceUploadApproval } = await server.ssrLoadModule(folder + 'workspace-upload-approval.ts'))
   } finally {
     await server.close()
   }
@@ -60,4 +61,47 @@ test('does not create a replacement for a stale or removed checkpoint', async (t
   }))
   assert.equal(deletedID, entry.checkpoint.manifest.id)
   assert.equal(call.mock.callCount(), 0)
+})
+
+const approvalID = '7d9b86c6-773f-4db4-b665-c2e614de0611'
+const approvalDraft = { manifest: { id: approvalID, path: 'release.tar', size: 6 }, expiresAt: Date.now() + 60_000 }
+const approvalStatus = (offset, submitted = false) => Response.json({
+  data: { id: approvalID, next_offset: offset, submitted, expires_at: new Date(approvalDraft.expiresAt).toISOString() },
+})
+
+test('leaves unfinished uploads untouched when requesting approvals', async (t) => {
+  const call = t.mock.method(globalThis, 'fetch', async (_path, init) => {
+    assert.equal(init.method, 'GET')
+    return approvalStatus(0)
+  })
+  const store = { exclusive: accept, load: async () => approvalDraft,
+    write: async () => assert.fail('Incomplete checkpoint changed'),
+    remove: async () => assert.fail('Incomplete checkpoint removed') }
+  await assert.rejects(requestWorkspaceUploadApproval(target, site, approvalID, store, signal))
+  assert.equal(call.mock.callCount(), 1)
+})
+
+test('persists recovery first and reconciles a lost submission response using the original ID', async (t) => {
+  const steps = []
+  const route = target + '/uploads/' + approvalID
+  let submitted = false
+  t.mock.method(globalThis, 'fetch', async (path, init) => {
+    steps.push([init.method, path])
+    if (init.method === 'POST') {
+      submitted = true
+      throw new Error('fixture response lost')
+    }
+    return approvalStatus(6, submitted)
+  })
+  const store = { exclusive: accept, load: async () => approvalDraft,
+    write: async (draft) => {
+      assert.equal(draft.manifest.id, approvalID)
+      assert.ok(draft.recoverUntil > draft.expiresAt)
+      steps.push(['retain', draft.manifest.id])
+      return true
+    },
+    remove: async (id) => { steps.push(['clear', id]) } }
+  assert.deepEqual(await requestWorkspaceUploadApproval(target, site, approvalID, store, signal),
+    { id: approvalID, checkpointRetained: false })
+  assert.deepEqual(steps, [['GET', route], ['retain', approvalID], ['POST', route + '/submit'], ['GET', route], ['clear', approvalID]])
 })
