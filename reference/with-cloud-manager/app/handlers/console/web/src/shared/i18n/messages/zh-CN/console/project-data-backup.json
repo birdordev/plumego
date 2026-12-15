@@ -1,0 +1,12 @@
+{
+  "project_data_backup.action": "备份退役数据",
+  "project_data_backup.no_targets": "当前没有配置备份仓库并完成登记归档的退役项目。",
+  "project_data_backup.preflight": "预检数据备份",
+  "project_data_backup.ineligible": "项目已退役的状态、数据目录或备份仓库无法核验。",
+  "project_data_backup.snapshot": "快照编号",
+  "project_data_backup.tree": "数据目录摘要",
+  "project_data_backup.effect": "在站点仓库创建可验证的数据快照，并保留源数据。",
+  "project_data_backup.complete": "数据已备份",
+  "project_data_backup.manifest_digest": "快照清单 SHA-256",
+  "project_data_backup.payload_digest": "快照载荷 SHA-256"
+}

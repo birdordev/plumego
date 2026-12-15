@@ -43,12 +43,14 @@ const descriptor = z.strictObject({
 })
 
 const target = descriptor.extend({
-  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot', 'register', 'retire', 'reclaim']),
+  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot', 'register', 'retire', 'reclaim', 'backup-data']),
   registration: registrationPolicy.optional(),
+  data_backup: z.strictObject({ repository_sha256: hash, registry_sha256: hash, retired_sha256: hash }).optional(),
   reclaim: z.strictObject({
     protect_until: z.iso.datetime(), retired_sha256: hash, profiles_sha256: hash, versions: z.number().int().min(1).max(32),
   }).optional(),
-}).refine((target) => (target.action === 'register') === Boolean(target.registration) && (target.action === 'reclaim') === Boolean(target.reclaim))
+}).refine((target) => (target.action === 'register') === Boolean(target.registration) && (target.action === 'reclaim') === Boolean(target.reclaim) &&
+  (target.action === 'backup-data') === Boolean(target.data_backup))
 
 export const projectReleaseTargets = z.record(hash, target)
 export type ProjectReleaseTarget = z.infer<typeof target>
@@ -69,7 +71,9 @@ const manifest = z.strictObject({
   previous_startup: z.enum(['enabled', 'disabled']).optional(),
   limit_edit: z.strictObject({ limits: projectResourceLimits, artifact_sha256: hash, fragment_sha256: hash }).optional(),
   registration: z.strictObject({ draft: projectRegistrationDraft, candidate: descriptor }).optional(),
-}).refine(({ target, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration }) => {
+  data_backup: z.strictObject({ tree_sha256: hash, snapshot: z.string().regex(/^project-data-[a-f0-9]{40}$/u) }).optional(),
+}).refine(({ target, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration, data_backup }) => {
+  if ((target.action === 'backup-data') !== Boolean(data_backup)) return false
   if (target.action === 'register') {
     if (!registration || !target.registration) return false
     const { draft, candidate } = registration
@@ -86,7 +90,7 @@ const manifest = z.strictObject({
       candidate.readiness_probe === target.readiness_probe && !candidate.editable_limits
   }
   if (registration) return false
-  if (target.action === 'reclaim') {
+  if (target.action === 'reclaim' || target.action === 'backup-data') {
     return !limit_edit && previous_state === 'retired' && !previous_startup && !previous_fragment_sha256
   }
   if (previous_state === 'retired') return false

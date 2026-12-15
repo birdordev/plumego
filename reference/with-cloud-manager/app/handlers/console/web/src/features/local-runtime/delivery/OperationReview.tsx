@@ -100,6 +100,11 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
         [translate('certificates.expires_at'), dateText(receipt.certificate_acme.expires_at)],
       ] as const : []),
       ...(receipt?.container ? [[translate('container_monitor.container_id'), <code>{receipt.container.container_id}</code>]] as const : []),
+      ...(receipt?.project_data_backup ? [
+        [translate('project_data_backup.snapshot'), <code>{receipt.project_data_backup.id}</code>],
+        [translate('project_data_backup.manifest_digest'), <code>{receipt.project_data_backup.manifest_sha256}</code>],
+        [translate('project_data_backup.payload_digest'), <code>{receipt.project_data_backup.payload_sha256}</code>],
+      ] as const : []),
       ...(receipt?.runtime ? [
         [translate('delivery.runtime_binary_digest'), <code>{receipt.runtime.runtime_sha256}</code>],
         [translate('delivery.runtime_tree_digest'), <code>{receipt.runtime.tree_sha256}</code>],

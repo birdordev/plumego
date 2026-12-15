@@ -15,6 +15,7 @@ type projectReleaseManifest struct {
 	PreviousStartup  string                       `json:"previous_startup,omitempty"`
 	Edit             *projectReleaseLimitEdit     `json:"limit_edit,omitempty"`
 	Registration     *projectRegistrationManifest `json:"registration,omitempty"`
+	DataBackup       *projectDataBackupManifest   `json:"data_backup,omitempty"`
 }
 
 type projectReleaseLimitEdit struct {
@@ -35,11 +36,23 @@ func (p OperationPlan) projectReleaseManifest() (projectReleaseManifest, bool) {
 		p.SHA256 != p.projectReleaseFingerprint() {
 		return m, false
 	}
+	if (p.Action == delivery.ProjectDataBackup) != (m.DataBackup != nil) {
+		return m, false
+	}
 	if p.Action == projectRegistrationAction {
 		return m, m.validRegistration(p) && canonicalProjectReleaseManifest(m, p.Manifest)
 	}
 	if m.Registration != nil || m.Target.Name != p.Target || m.Target.Version != p.Version {
 		return m, false
+	}
+	if m.DataBackup != nil {
+		if m.Edit != nil || !m.DataBackup.valid() {
+			return m, false
+		}
+		expected := delivery.ProjectDataBackupIntent(m.Target.ProjectReleaseDescriptor, m.Target.DataBackup, m.DataBackup.TreeSHA, m.DataBackup.Snapshot)
+		if expected.BaselineSHA256 != p.BaselineSHA256 || expected.SHA256 != m.IntentSHA {
+			return m, false
+		}
 	}
 	if p.Action == delivery.ProjectReclaim {
 		expected := delivery.ProjectReclaimIntent(m.Target.ProjectReleaseDescriptor, m.Target.Reclaim)
@@ -70,7 +83,7 @@ func canonicalProjectReleaseManifest(m projectReleaseManifest, raw string) bool 
 }
 
 func validProjectReleaseBaseline(m projectReleaseManifest) bool {
-	if m.Target.Action == delivery.ProjectReclaim {
+	if m.Target.Action == delivery.ProjectReclaim || m.Target.Action == delivery.ProjectDataBackup {
 		return m.Edit == nil && m.PreviousState == "retired" && m.PreviousFragment == "" && m.PreviousStartup == ""
 	}
 	if m.Target.Action == delivery.ProjectRetire {

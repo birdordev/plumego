@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	cloudapp "with-cloud-manager/app"
 	"with-cloud-manager/app/delivery"
@@ -56,6 +57,7 @@ func TestNativeProjectRegistrationApproval(t *testing.T) {
 		{"00000000-0000-4000-8000-000000000085", "reclaim-protected", "ready"},
 		{"00000000-0000-4000-8000-000000000087", "register-upload-missing", "ready"},
 		{"00000000-0000-4000-8000-000000000088", "register-uploaded", "ready"},
+		{"00000000-0000-4000-8000-000000000089", "backup-data", "ready"},
 	})
 }
 
@@ -100,6 +102,9 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 	for _, tc := range cases {
 		plan := plans[tc.action]
 		if strings.HasPrefix(tc.action, "register-upload") && os.Getenv("CMP_TEST_PROJECT_ARTIFACT_FILE") == "" {
+			continue
+		}
+		if tc.action == "backup-data" && os.Getenv("CMP_TEST_PROJECT_DATA_BACKUP_PROOF") == "" {
 			continue
 		}
 		var manifest struct {
@@ -193,6 +198,8 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 			result = "retired"
 		case "reclaim":
 			result = "reclaimed"
+		case "backup-data":
+			result = "data_backed_up"
 		case "stop":
 			result = "stopped"
 		case delivery.ServiceEnableAtBoot:
@@ -215,7 +222,28 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 				"status": "rejected", "state": "rolled_back"}, 409, nil)
 		}
 		var finished localruntime.Operation
-		send("PUT", op+"/receipt", "agent", receipt, 200, &finished)
+		if plan.Action == delivery.ProjectDataBackup {
+			if work.Operation.RunUntil == nil || time.Until(*work.Operation.RunUntil) < 100*time.Minute {
+				t.Fatal("data backup did not receive a long-running lease")
+			}
+			send("POST", op+"/renew", "agent", lease, 200, nil)
+			send("PUT", op+"/receipt", "agent", receipt, 409, nil)
+			raw, err := os.ReadFile(os.Getenv("CMP_TEST_PROJECT_DATA_BACKUP_PROOF"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var proof delivery.ProjectDataBackupEvidence
+			if err := json.Unmarshal(raw, &proof); err != nil {
+				t.Fatal(err)
+			}
+			send("PUT", op+"/receipt", "agent", map[string]any{"lease": work.Lease, "sha256": plan.SHA256,
+				"status": "succeeded", "state": result, "project_data_backup": proof}, 200, &finished)
+			if finished.Receipt == nil || finished.Receipt.ProjectDataBackup == nil || *finished.Receipt.ProjectDataBackup != proof {
+				t.Fatalf("missing site backup evidence: %+v", finished.Receipt)
+			}
+		} else {
+			send("PUT", op+"/receipt", "agent", receipt, 200, &finished)
+		}
 		if finished.Status != "succeeded" || finished.Plan != plan || finished.Receipt == nil || finished.Receipt.State != result {
 			t.Fatalf("unexpected terminal receipt: %+v", finished)
 		}

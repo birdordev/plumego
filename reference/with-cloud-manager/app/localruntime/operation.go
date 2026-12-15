@@ -81,6 +81,7 @@ type OperationReceipt struct {
 	Status            string                              `json:"status"`
 	State             string                              `json:"state"`
 	Recovery          *delivery.SiteRecoveryDrillReport   `json:"recovery,omitempty"`
+	ProjectDataBackup *delivery.ProjectDataBackupEvidence `json:"project_data_backup,omitempty"`
 	Runtime           *ProjectRuntimeEvidence             `json:"runtime,omitempty"`
 	Compose           *ComposeDeploymentEvidence          `json:"compose,omitempty"`
 	Container         *ContainerLifecycleEvidence         `json:"container,omitempty"`
@@ -96,6 +97,10 @@ type OperationReceipt struct {
 
 func (r OperationReceipt) same(other OperationReceipt) bool {
 	if r.SHA256 != other.SHA256 || r.Status != other.Status || r.State != other.State {
+		return false
+	}
+	if (r.ProjectDataBackup == nil) != (other.ProjectDataBackup == nil) ||
+		r.ProjectDataBackup != nil && *r.ProjectDataBackup != *other.ProjectDataBackup {
 		return false
 	}
 	if (r.Runtime == nil) != (other.Runtime == nil) || r.Runtime != nil && *r.Runtime != *other.Runtime {
@@ -143,6 +148,8 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 
 func (p OperationPlan) renewable() bool {
 	switch p.Kind {
+	case projectReleaseKind:
+		return p.Action == delivery.ProjectDataBackup && p.projectReleaseBound()
 	case hostMountKind:
 		return p.Action == restoreThinCrossPool
 	case "compose":
@@ -367,6 +374,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataBackup {
+		return state == "data_backed_up"
+	}
 	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectReclaim {
 		return state == "reclaimed"
 	}
@@ -472,7 +482,7 @@ func (p OperationPlan) matchesState(state string) bool {
 }
 
 func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
-	if receipt.SHA256 != p.SHA256 || !p.acceptsComposeEvidence(receipt) {
+	if receipt.SHA256 != p.SHA256 || !p.acceptsComposeEvidence(receipt) || !p.acceptsProjectDataBackupEvidence(receipt) {
 		return false
 	}
 	if p.Kind == SiteRecoveryDrillKind && receipt.Recovery == nil &&
@@ -540,7 +550,7 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 }
 
 func (p OperationPlan) rollbackObserved(state string) bool {
-	if p.Kind == projectReleaseKind && (delivery.ProjectServiceAction(p.Action) || p.Action == projectRegistrationAction || p.Action == delivery.ProjectRetire || p.Action == delivery.ProjectReclaim) {
+	if p.Kind == projectReleaseKind && (delivery.ProjectServiceAction(p.Action) || p.Action == projectRegistrationAction || p.Action == delivery.ProjectRetire || p.Action == delivery.ProjectReclaim || p.Action == delivery.ProjectDataBackup) {
 		return false
 	}
 	return (p.Kind == projectReleaseKind || p.Kind == nativeLNMPReleaseKind || p.Kind == siteCertificateBindingKind) && state == "rolled_back" || p.Kind == firewallChangeKind && state == "firewall_reverted"

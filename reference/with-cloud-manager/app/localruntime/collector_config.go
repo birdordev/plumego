@@ -42,6 +42,7 @@ type collectorConfig struct {
 	ProjectReleases           []string                   `json:"project_release_profiles,omitempty"`
 	ProjectRegistry           string                     `json:"project_registry,omitempty"`
 	ProjectRetentionSeconds   int                        `json:"project_retention_seconds,omitempty"`
+	ProjectDataBackups        []projectDataBackupProfile `json:"project_data_backups,omitempty"`
 	ProjectRegistrations      []string                   `json:"project_registration_templates,omitempty"`
 	ProjectRuntimeConsole     bool                       `json:"project_runtime_console,omitempty"`
 	ContainerLifecycleConsole bool                       `json:"container_lifecycle_console,omitempty"`
@@ -116,6 +117,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		cfg.ContainerLifecycleConsole && (len(cfg.ContainerLifecycles) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ProjectReleaseConsole && (len(cfg.ProjectReleases) == 0 && cfg.ProjectRegistry == "" || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ProjectRegistry != "" && (!cleanAbsolute(cfg.ProjectRegistry) || !cfg.ProjectReleaseConsole) ||
+		!validProjectDataBackupProfiles(cfg) ||
 		cfg.ProjectRetentionSeconds != 0 && (cfg.ProjectRegistry == "" || cfg.ProjectRetentionSeconds < 1 || cfg.ProjectRetentionSeconds > 365*24*60*60) ||
 		len(cfg.ProjectRegistrations) != 0 && (cfg.ProjectRegistry == "" || len(cfg.ProjectRegistrations) > maxProjectRegistrations) ||
 		cfg.ProjectLogJournalctl != "" && (!cleanAbsolute(cfg.ProjectLogJournalctl) || len(cfg.ProjectLogJournalctl) > 512 || len(cfg.ProjectReleases) == 0 && cfg.ProjectRegistry == "") ||

@@ -12,7 +12,7 @@ const previousLabels = {
   retired: () => translate('project_retirement.retired'),
 }
 
-export function projectReleaseFields({ target, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration }: ProjectReleaseManifest): DetailField[] {
+export function projectReleaseFields({ target, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration, data_backup }: ProjectReleaseManifest): DetailField[] {
   if (registration) {
     const { candidate, draft } = registration
     return [
@@ -29,6 +29,11 @@ export function projectReleaseFields({ target, previous_state, previous_fragment
       [translate('project_registration.effect'), translate('project_registration.register_only')],
     ]
   }
+  if (data_backup) return [
+    [translate('project_data_backup.snapshot'), <code>{data_backup.snapshot}</code>],
+    [translate('project_data_backup.tree'), <code>{data_backup.tree_sha256}</code>],
+    [translate('project_registration.effect'), translate('project_data_backup.effect')],
+  ]
   if (target.reclaim) return [
     [translate('project_reclaim.protect_until'), dateText(target.reclaim.protect_until)],
     [translate('project_reclaim.versions'), String(target.reclaim.versions)],

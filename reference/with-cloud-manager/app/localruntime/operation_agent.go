@@ -93,6 +93,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	var dispatched bool
 	var recovery *delivery.SiteRecoveryDrillReport
 	var runtimeEvidence *ProjectRuntimeEvidence
+	var projectDataBackup *delivery.ProjectDataBackupEvidence
 	var composeEvidence *ComposeDeploymentEvidence
 	var containerEvidence *ContainerLifecycleEvidence
 	var pvcRecovery *delivery.PVCRecoveryReport
@@ -126,7 +127,11 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case firewallChangeKind:
 		state, dispatched, executionErr = managedFirewallOperation(workCtx, a.config, *op, execute, authorize)
 	case projectReleaseKind:
-		state, dispatched, executionErr = projectReleaseOperation(workCtx, a.config, *op, execute, authorize)
+		if op.Plan.Action == delivery.ProjectDataBackup {
+			state, dispatched, projectDataBackup, executionErr = projectDataBackupOperation(workCtx, a.config, *op, execute, authorize)
+		} else {
+			state, dispatched, executionErr = projectReleaseOperation(workCtx, a.config, *op, execute, authorize)
+		}
 	case siteServiceKind:
 		state, dispatched, executionErr = siteServiceOperation(workCtx, a.config, *op, execute, authorize)
 	case hostProcessKind:
@@ -175,7 +180,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		logErr = reportFailure(op.ID, op.Plan.Kind, operationFailurePhases(executionErr))
 	}
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
-		Runtime: runtimeEvidence, Container: containerEvidence, Compose: composeEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper,
+		Runtime: runtimeEvidence, ProjectDataBackup: projectDataBackup, Container: containerEvidence, Compose: composeEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper,
 		ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore, CertificateACME: certificateACME, CertificateIssued: certificateIssued}
 	switch {
 	case op.Plan.matchesState(state):
@@ -188,7 +193,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		receipt.Status, receipt.State = operationRejected, "precondition_failed"
 	}
 	if !execute && (op.Plan.firewallBound() || op.Plan.gatewayReleaseBound() || op.Plan.Kind == siteQuarantineKind ||
-		op.Plan.hostSnapshotBound()) && receipt.State == "unverified" {
+		op.Plan.hostSnapshotBound() || op.Plan.Kind == projectReleaseKind && op.Plan.Action == delivery.ProjectDataBackup) &&
+		receipt.State == "unverified" {
 		return false, logErr
 	}
 	if work.Lease != "" {

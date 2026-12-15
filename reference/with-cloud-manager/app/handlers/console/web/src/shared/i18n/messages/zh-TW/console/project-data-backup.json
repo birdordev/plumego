@@ -1,0 +1,12 @@
+{
+  "project_data_backup.action": "備份退役資料",
+  "project_data_backup.no_targets": "目前沒有設定備份庫並完成登記封存的退役專案。",
+  "project_data_backup.preflight": "預檢資料備份",
+  "project_data_backup.ineligible": "專案退役狀態、資料目錄或備份庫無法驗證。",
+  "project_data_backup.snapshot": "快照編號",
+  "project_data_backup.tree": "資料目錄摘要",
+  "project_data_backup.effect": "在站點備份庫建立可驗證的資料快照，並保留來源資料。",
+  "project_data_backup.complete": "資料已備份",
+  "project_data_backup.manifest_digest": "快照清單 SHA-256",
+  "project_data_backup.payload_digest": "快照內容 SHA-256"
+}

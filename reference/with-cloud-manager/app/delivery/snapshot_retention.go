@@ -167,6 +167,8 @@ func selfContainedSnapshot(meta SnapshotManifest) bool {
 		return false
 	}
 	switch meta.Engine {
+	case projectDataSnapshotEngine:
+		return hexDigestPattern.MatchString(meta.EngineID) && hexDigestPattern.MatchString(meta.ProjectDataIntentSHA256)
 	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse", clickHouseChainEngine, pvcFilesEngine,
 		nativeLNMPConfigEngine, nativeLNMPMySQLEngine, panelSnapshotEngine:
 		return true
