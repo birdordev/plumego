@@ -19,6 +19,7 @@ type SnapshotManifest struct {
 	ID                       string    `json:"id"`
 	Engine                   string    `json:"engine"`
 	EngineID                 string    `json:"engine_id,omitempty"`
+	ProjectDataTreeSHA256    string    `json:"project_data_tree_sha256,omitempty"`
 	ProjectDataIntentSHA256  string    `json:"project_data_intent_sha256,omitempty"`
 	Source                   string    `json:"source"`
 	Image                    string    `json:"image,omitempty"`

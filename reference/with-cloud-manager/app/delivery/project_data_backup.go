@@ -66,7 +66,7 @@ func archivedProjectBackupCandidate(registry *os.Root, name string) (nativeRelea
 		profile.Configuration == nil || profile.Journal != projectRegistrationJournal(registry.Name(), name) ||
 		profile.Name != name || profile.Configuration.Name != name || profile.Version != profile.Configuration.Version ||
 		!validUnitPath(profile.Systemctl) || !validUnitPath(profile.Configuration.Data) ||
-		projectDataIdentity(profile.Configuration.Data) != profile.DataIdentity {
+		!hexDigestPattern.MatchString(profile.DataIdentity) {
 		return nativeRelease{}, archive, errors.Join(ErrProjectReleaseIneligible, err, bootErr)
 	}
 	project := *profile.Configuration
@@ -85,6 +85,27 @@ func archivedProjectBackupCandidate(registry *os.Root, name string) (nativeRelea
 }
 
 func projectDataBackupScope(ctx context.Context, registry, units *os.Root, name, repository string) (nativeRelease, ProjectDataBackupPolicy, error) {
+	n, policy, err := projectDataProtectionScope(ctx, registry, units, name, repository)
+	if err != nil {
+		return n, policy, err
+	}
+	if projectDataIdentity(n.Configuration.Data) == n.DataIdentity {
+		return n, policy, nil
+	}
+	if _, statErr := os.Lstat(n.Configuration.Data); errors.Is(statErr, os.ErrNotExist) {
+		marker := filepath.Join(projectHistoryPath(registry.Name(), name), projectDataReclaimApproval)
+		if _, err := registry.Lstat(marker); err == nil {
+			return n, policy, os.ErrNotExist
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return n, policy, err
+		}
+	} else if statErr != nil {
+		return n, policy, statErr
+	}
+	return n, policy, ErrProjectReleaseIneligible
+}
+
+func projectDataProtectionScope(ctx context.Context, registry, units *os.Root, name, repository string) (nativeRelease, ProjectDataBackupPolicy, error) {
 	n, archive, err := archivedProjectBackupCandidate(registry, name)
 	if err != nil {
 		return n, ProjectDataBackupPolicy{}, err

@@ -81,7 +81,7 @@ func ExecuteProjectDataBackup(ctx context.Context, registryPath, repository, id 
 	if err != nil {
 		return nil, false, restorePhase("baseline", err)
 	}
-	meta := SnapshotManifest{ID: snapshot, Engine: projectDataSnapshotEngine, Source: n.Name, EngineID: target.HostSHA256, ProjectDataIntentSHA256: intent.SHA256}
+	meta := SnapshotManifest{ID: snapshot, Engine: projectDataSnapshotEngine, Source: n.Name, EngineID: target.HostSHA256, ProjectDataIntentSHA256: intent.SHA256, ProjectDataTreeSHA256: treeSHA}
 	_, err = repo.writeSnapshot(ctx, meta, func(out io.Writer) error {
 		if err := n.writeProjectDataTree(ctx, out); err != nil {
 			return err

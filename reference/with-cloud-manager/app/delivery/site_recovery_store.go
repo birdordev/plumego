@@ -170,7 +170,7 @@ func RetireSiteRecoveryPoint(ctx context.Context, repository, id, fingerprint st
 	return receipt, syncWorkspaceFolder(root)
 }
 
-func (r *snapshotRepository) protectedRecoveryArtifacts(ctx context.Context) (map[string]bool, error) {
+func (r *snapshotRepository) protectedRecoveryArtifacts(ctx context.Context) (_ map[string]bool, retErr error) {
 	root, err := r.recoveryPointRoot(false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -178,12 +178,12 @@ func (r *snapshotRepository) protectedRecoveryArtifacts(ctx context.Context) (ma
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	file, err := root.Open(".")
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	entries, err := file.ReadDir(-1)
 	if err != nil {
 		return nil, err
@@ -194,6 +194,14 @@ func (r *snapshotRepository) protectedRecoveryArtifacts(ctx context.Context) (ma
 			return nil, err
 		}
 		name := entry.Name()
+		if strings.HasPrefix(name, projectDataPinPrefix) {
+			id, err := readProjectDataPin(root, name)
+			if err != nil {
+				return nil, err
+			}
+			pinned[id] = true
+			continue
+		}
 		if strings.HasPrefix(name, ".") {
 			continue
 		}

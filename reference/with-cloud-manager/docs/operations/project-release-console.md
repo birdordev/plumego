@@ -135,3 +135,32 @@ site-delivery project-data-restore-stage \
 ```
 
 恢复命令检查快照所属项目和清单摘要，提取后校验完整载荷，再发布目标目录。恢复目录由执行账号持有。源数据仍留在退役项目原目录，备份和暂存恢复都保持其内容。
+
+## 通过站点 CLI 回收退役项目的数据空间
+
+完成登记回收后，站点管理员可以单独预检和执行数据目录回收。需要保留期已经到期，并持有包含数据树摘要的成功备份回执。旧快照仍可暂存恢复。若旧清单缺少树摘要，请在回收前重新执行项目数据备份。
+
+先在项目所在 Linux 主机生成计划。登记目录、快照仓库和项目数据的父目录均需由 root 控制。
+
+```sh
+site-delivery project-data-reclaim-plan \
+  -project-registry /var/lib/cloud-manager/projects \
+  -repository /var/lib/cloud-manager/backups/project-data \
+  -name web-catalog -id "$SNAPSHOT_ID" \
+  -manifest-sha256 "$SNAPSHOT_MANIFEST_SHA256"
+```
+
+复核项目、快照和计划的 `sha256` 后，使用相同参数执行。此入口使用站点本机权限和摘要复核。控制台双人审批仍覆盖退役、登记回收和原数据备份。
+
+```sh
+site-delivery project-data-reclaim-apply \
+  -project-registry /var/lib/cloud-manager/projects \
+  -repository /var/lib/cloud-manager/backups/project-data \
+  -name web-catalog -id "$SNAPSHOT_ID" \
+  -manifest-sha256 "$SNAPSHOT_MANIFEST_SHA256" \
+  -project-reclaim-sha256 "$APPROVED_PLAN_SHA256"
+```
+
+执行器校验完整备份、原目录身份、数据树和退役状态。回收只针对原项目的专属数据目录。快照先写入仓库保留记录，源目录再原子移动到同一文件系统的私有隔离区，随后删除。若执行中断，用原参数和审批摘要重试。同名源目录被重新创建、快照损坏、出现挂载或隔离目录身份变化时，回收停止并返回错误。
+
+快照保留记录随仓库保存，计入仓库配额。使用同一仓库记录运行本地或远端保留任务时，任务会保留该快照。目前保留记录没有自动解除期限。回收后仍可用 `project-data-restore-stage` 将此快照恢复到新目录。

@@ -32,7 +32,7 @@ func verifyProjectDataBackup(t *testing.T, ctx context.Context, cfg collectorCon
 	}
 	cfg.ProjectDataBackups = []projectDataBackupProfile{{Project: name, Repository: repo}}
 	id := "00000000-0000-4000-8000-000000000089"
-	prepare := func() OperationPlan {
+	prepare := func(id string) OperationPlan {
 		t.Helper()
 		targets, paths, err := describeProjectReleaseCatalog(ctx, cfg)
 		if err != nil {
@@ -50,7 +50,7 @@ func verifyProjectDataBackup(t *testing.T, ctx context.Context, cfg collectorCon
 		t.Fatal("missing archived project backup target")
 		return OperationPlan{}
 	}
-	plan := prepare()
+	plan := prepare(id)
 	op := Operation{OperationInput: OperationInput{ID: id, Plan: plan}}
 	deny := errors.New("authorization revoked")
 	state, sent, proof, err := projectDataBackupOperation(ctx, cfg, op, true, func(context.Context) error { return deny })
@@ -82,14 +82,14 @@ func verifyProjectDataBackup(t *testing.T, ctx context.Context, cfg collectorCon
 		err = syscall.Flock(int(registry.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		return errors.Join(err, registry.Close())
 	}
-	op.Plan = prepare()
+	op.Plan = prepare(id)
 	if state, _, proof, err := projectDataBackupOperation(ctx, cfg, op, true, allow); state != "" || proof != nil || err == nil {
 		t.Fatalf("unsupported symlink crossed the data boundary: %q %+v %v", state, proof, err)
 	}
 	if err := os.Remove(follow); err != nil {
 		t.Fatal(err)
 	}
-	plan = prepare()
+	plan = prepare(id)
 	op.Plan = plan
 	state, sent, proof, err = projectDataBackupOperation(ctx, cfg, op, true, allow)
 	if state != "data_backed_up" || !sent || proof == nil || proof.ID != snapshot || !proof.Valid() || err != nil {
@@ -149,6 +149,19 @@ func verifyProjectDataBackup(t *testing.T, ctx context.Context, cfg collectorCon
 		filepath.Join(stagingRoot, "corrupt-restore")); err == nil {
 		t.Fatal("corrupt backup payload was restored")
 	}
+	if _, err := delivery.PlanProjectDataReclaim(ctx, cfg.ProjectRegistry, repo, name, snapshot, proof.ManifestSHA256); err == nil {
+		t.Fatal("corrupt snapshot authorized reclamation")
+	}
+	bytes[0] ^= 1
+	if err := os.WriteFile(payload, bytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	newID := "00000000-0000-4000-8000-000000000090"
+	newer := Operation{OperationInput: OperationInput{ID: newID, Plan: prepare(newID)}}
+	if state, sent, proof, err := projectDataBackupOperation(ctx, cfg, newer, true, allow); state != "data_backed_up" || !sent || proof == nil || err != nil {
+		t.Fatalf("newer restore point: %q %t %+v %v", state, sent, proof, err)
+	}
+	verifyProjectDataReclaim(t, ctx, cfg, name, repo, source, *proof, delivery.ProjectDataSnapshotID(newID))
 	if export := os.Getenv("CMP_TEST_PROJECT_DATA_BACKUP_PROOF"); export != "" {
 		writeProjectWebJSON(t, export, proof)
 	}
