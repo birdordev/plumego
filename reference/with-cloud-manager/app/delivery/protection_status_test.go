@@ -72,17 +72,19 @@ func TestProtectionStatusRemoteVerificationEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name                    string
 		currentMode, latestMode RemoteVerification
-		remote                  bool
+		remote, requireReadback bool
 		state                   string
 		valid                   bool
 	}{
-		{"legacy", "", "", true, protectionComplete, true},
-		{"manifest", RemoteManifestVerified, RemoteManifestVerified, true, protectionComplete, true},
-		{"payload", RemotePayloadVerified, RemotePayloadVerified, true, protectionComplete, true},
-		{"different scope", RemoteManifestVerified, RemotePayloadVerified, true, protectionComplete, false},
-		{"unknown scope", "unknown", "unknown", true, protectionComplete, false},
-		{"local only", RemotePayloadVerified, RemotePayloadVerified, false, protectionComplete, false},
-		{"failed readback", RemotePayloadVerified, RemotePayloadVerified, true, protectionRemoteFailed, false},
+		{"legacy", "", "", true, false, protectionComplete, true},
+		{"manifest", RemoteManifestVerified, RemoteManifestVerified, true, false, protectionComplete, true},
+		{"payload", RemotePayloadVerified, RemotePayloadVerified, true, true, protectionComplete, true},
+		{"different scope", RemoteManifestVerified, RemotePayloadVerified, true, false, protectionComplete, false},
+		{"unknown scope", "unknown", "unknown", true, false, protectionComplete, false},
+		{"local only", RemotePayloadVerified, RemotePayloadVerified, false, false, protectionComplete, false},
+		{"failed readback", RemotePayloadVerified, RemotePayloadVerified, true, true, protectionRemoteFailed, false},
+		{"required payload", RemoteManifestVerified, RemoteManifestVerified, true, true, protectionComplete, false},
+		{"missing required payload", "", "", true, true, protectionComplete, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			current := ProtectionAttempt{Slot: now, StartedAt: now, FinishedAt: &now, State: tc.state,
@@ -95,7 +97,7 @@ func TestProtectionStatusRemoteVerificationEvidence(t *testing.T) {
 			if tc.remote {
 				success.RemoteSHA256 = strings.Repeat("a", 64)
 			}
-			report := ProtectionStatus{Version: 1, Schedule: "test", Source: "website-files", RemoteRequired: tc.remote,
+			report := ProtectionStatus{Version: 1, Schedule: "test", Source: "website-files", RemoteRequired: tc.remote, RequireRemoteReadback: tc.requireReadback,
 				NextDue: now.Add(24 * time.Hour), Current: current, LastSuccess: &success}
 			if got := report.Valid(); got != tc.valid {
 				t.Fatalf("valid = %t, want %t", got, tc.valid)

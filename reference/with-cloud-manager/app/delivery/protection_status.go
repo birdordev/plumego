@@ -27,13 +27,14 @@ const (
 )
 
 type ProtectionStatus struct {
-	Version        int                `json:"version"`
-	Schedule       string             `json:"schedule"`
-	Source         string             `json:"source"`
-	RemoteRequired bool               `json:"remote_required"`
-	NextDue        time.Time          `json:"next_due"`
-	Current        ProtectionAttempt  `json:"current"`
-	LastSuccess    *ProtectionAttempt `json:"last_success,omitempty"`
+	Version               int                `json:"version"`
+	Schedule              string             `json:"schedule"`
+	Source                string             `json:"source"`
+	RemoteRequired        bool               `json:"remote_required"`
+	RequireRemoteReadback bool               `json:"require_remote_readback,omitempty"`
+	NextDue               time.Time          `json:"next_due"`
+	Current               ProtectionAttempt  `json:"current"`
+	LastSuccess           *ProtectionAttempt `json:"last_success,omitempty"`
 }
 
 type ProtectionAttempt struct {
@@ -68,6 +69,8 @@ func ReadProtectionStatus(path string) (ProtectionStatus, error) {
 func (r ProtectionStatus) Valid() bool {
 	if r.Version != 1 || !namePattern.MatchString(r.Schedule) || len(r.Schedule) > 45 ||
 		!supportedProtectionSource(r.Source) || !r.validAttempt(r.Current) ||
+		(r.RequireRemoteReadback && (!r.RemoteRequired ||
+			r.Current.State == protectionComplete && r.Current.RemoteVerification != RemotePayloadVerified)) ||
 		!r.NextDue.After(r.Current.Slot) || r.NextDue.Sub(r.Current.Slot) > 74*time.Hour {
 		return false
 	}
@@ -139,13 +142,18 @@ func (s ProtectionSchedule) recordedTick(ctx context.Context, slot, now time.Tim
 	}
 	defer func() { retErr = errors.Join(retErr, lock.Close()) }()
 	report := ProtectionStatus{Version: 1, Schedule: s.Name, Source: s.Source, RemoteRequired: s.TransferProfile != "",
-		NextDue: nextProtectionSlot(slot).UTC()}
+		RequireRemoteReadback: s.VerifyRemoteOnReplay,
+		NextDue:               nextProtectionSlot(slot).UTC()}
 	if old, err := ReadProtectionStatus(s.StatusFile); err == nil {
 		if old.Schedule != report.Schedule || old.Source != report.Source || old.RemoteRequired != report.RemoteRequired ||
 			old.Current.Slot.After(slot) || old.Current.StartedAt.After(now) {
 			return ProtectionTick{}, errProtectionStatus
 		}
 		report.LastSuccess = old.LastSuccess
+		if report.RemoteRequired && slot.Equal(old.Current.Slot) &&
+			(old.RequireRemoteReadback || old.Current.State == protectionRemoteFailed || old.Current.State == protectionCaptureFailed) {
+			report.RequireRemoteReadback = true
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return ProtectionTick{}, err
 	}
@@ -153,6 +161,7 @@ func (s ProtectionSchedule) recordedTick(ctx context.Context, slot, now time.Tim
 	if err := writeProtectionStatus(root, name, report); err != nil {
 		return ProtectionTick{}, err
 	}
+	s.VerifyRemoteOnReplay = report.RequireRemoteReadback
 	tick, runErr := s.runTick(ctx, slot)
 	finish := time.Now().UTC()
 	if finish.Before(now) {

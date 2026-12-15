@@ -98,16 +98,18 @@ site-delivery snapshot-remote-retention-apply -snapshot-transfer "$remote" -remo
 
 未启用此选项时，正常回执对账核对载荷是否存在。可单独执行 `snapshot-remote-verify` 完整查验。两种设置下，修复缺失对象时都会先完整核验远端载荷，再确认回执。
 
+同时配置 `status_file` 的站外计划会记录当前时段的完整读回要求。该时段启用过完整读回，或上一次执行失败时，后续重试继续完整校验。此时关闭完整读回开关，只会影响后续计划时段。
+
 设置 `PLUMEGO_SNAPSHOT_RCLONE` 并运行 `go test -race ./app/delivery -run TestLiveScheduledSnapshotReconcilesRemotePublication`，可在隔离的 S3、SFTP、WebDAV 端点复现丢失或损坏的清单、同长度载荷损坏、原快照补齐、备份状态记录和退役保护。
 
 ### 在控制台查看备份计划
 
 在定时计划中增加 `"status_file": "/srv/cloud-manager/backup-status/nightly.json"`。目录须由站点执行账号独享，文件名使用计划名加 `.json`。定时器在开始工作时保存执行中回执，结束后原子更新。回执记录计划时段、下次计划时间、最后一次尝试及最后一次成功。站外复制失败时仍能看到本地快照及最近成功的站外清单摘要。
 
-依次升级 API 与控制台、站点连接器、写入状态文件的定时执行器。在连接器配置加入 `"protection_statuses": [{"name":"nightly","file":"/srv/cloud-manager/backup-status/nightly.json"}]`，每个连接器最多登记 16 项。进入「本地资源 → 连接器详情」查看「备份计划」。连接器只上报核验后的回执，路径、传输配置和失败命令原文留在站点。超过下一计划时间 15 分钟仍沿用旧回执时，面板会显示计划逾期。连接器失联时，面板标记缓存结果已过期。
+依次升级 API、控制台及告警控制器，再升级站点连接器和写入状态文件的定时执行器。在连接器配置加入 `"protection_statuses": [{"name":"nightly","file":"/srv/cloud-manager/backup-status/nightly.json"}]`，每个连接器最多登记 16 项。进入「本地资源 → 连接器详情」查看「备份计划」。连接器只上报核验后的回执，路径、传输配置和失败命令原文留在站点。超过下一计划时间 15 分钟仍沿用旧回执时，面板会显示计划逾期。连接器失联时，面板标记缓存结果已过期。
 
 「最近成功」会显示该次远端校验的实际范围。`manifest` 表示核对清单摘要且确认载荷存在。`payload` 表示同时完整读回载荷并校验字节数和 SHA-256，适用于首次上传、补齐缺失对象和启用完整读回的重试。旧回执显示「校验范围未记录」。失败时，最近一次尝试仍显示失败，历史成功的校验范围保留在「最近成功」。
 
-应用迁移 `0461_local_protection_schedule_alerts` 并升级告警控制器后，可在项目接收组选择「备份计划异常」。本地备份失败、站外复制失败和计划逾期均可触发，完成新一轮备份后自动结案。 [告警规则](alert-rule-catalog.md)
+应用迁移 `0461_local_protection_schedule_alerts` 并升级告警控制器后，可在项目接收组选择「备份计划异常」。本地备份失败、站外复制失败和计划逾期均可触发。已记录失败的告警不会因只校验清单的回执而结案。旧回执缺少校验范围时仍沿用原有结案条件。 [告警规则](alert-rule-catalog.md)
 
 要监控首份回执之前的执行期限，在同一项 `protection_statuses` 配置中增加 `"schedule_file": "/srv/cloud-manager/schedules/nightly.json"` 和 `"active_at": "2026-12-16T00:00:00Z"`，并填写实际监控启用时间。连接器从同一份站点计划按时区推导已到期时段和下次运行时间，即使定时器从未执行也能报告逾期。仅计算启用时间起的时段；配置 `missed: "skip"` 的计划错过执行窗口后仍会产生逾期告警。计划文件始终留在站点。

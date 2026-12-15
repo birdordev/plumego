@@ -9,6 +9,7 @@ WITH clock AS (
 ), receipts AS MATERIALIZED (
     SELECT c.connector_id||'/'||(r.item->>'name') AS subject,c.current,c.revoked_at,
            r.item #>> '{protection,receipt,current,state}' AS state,
+           r.item #>> '{protection,receipt,current,remote_verification}' AS remote_verification,
            (r.item #>> '{protection,receipt,current,slot}')::timestamptz AS slot,
            (r.item #>> '{protection,receipt,current,finished_at}')::timestamptz AS finished,
            (r.item #>> '{protection,receipt,next_due}')::timestamptz AS next_due,
@@ -57,7 +58,8 @@ WITH clock AS (
       AND (c.connector_id IS NULL OR c.revoked_at IS NOT NULL OR
            (c.current AND (s.subject IS NULL OR
                 (s.state='complete' AND s.missed_slot IS NULL AND (s.schedule_active_at IS NULL OR s.slot>=s.schedule_active_at)
-                    AND (a.protection_attempt_floor IS NULL OR s.finished>a.protection_attempt_floor)
+                    AND (a.protection_attempt_floor IS NULL OR
+                         (s.finished>a.protection_attempt_floor AND s.remote_verification IS DISTINCT FROM 'manifest'))
                     AND (a.protection_slot_floor IS NULL OR s.slot>=a.protection_slot_floor)))))
 )
 UPDATE cmp_project_alerts a SET resolved_at=GREATEST(statement_timestamp(),a.opened_at,a.acknowledged_at),

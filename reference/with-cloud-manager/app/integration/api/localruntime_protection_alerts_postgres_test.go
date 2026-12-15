@@ -108,6 +108,12 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 	evaluate(1, "open", "capture_failed", "")
 	report(nil)
 	evaluate(1, "open", "capture_failed", "")
+	fresh.Current.RemoteVerification = delivery.RemoteManifestVerified
+	fresh.LastSuccess.RemoteVerification = delivery.RemoteManifestVerified
+	report(protectionAlertResources("complete", &fresh))
+	evaluate(1, "open", "capture_failed", "")
+	fresh.Current.RemoteVerification = delivery.RemotePayloadVerified
+	fresh.LastSuccess.RemoteVerification = delivery.RemotePayloadVerified
 	report(protectionAlertResources("complete", &fresh))
 	evaluate(1, "resolved", "capture_failed", "aligned")
 
@@ -118,6 +124,8 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 	evaluate(2, "open", "overdue", "")
 	newSlot := now.Add(-30 * time.Minute)
 	fresh = protectionAlertReceipt(newSlot, now.Add(-time.Minute), newSlot.Add(24*time.Hour), "complete")
+	fresh.Current.RemoteVerification = delivery.RemoteManifestVerified
+	fresh.LastSuccess.RemoteVerification = delivery.RemoteManifestVerified
 	report(protectionAlertResources("complete", &fresh))
 	evaluate(2, "resolved", "overdue", "aligned")
 

@@ -90,8 +90,15 @@ func testScheduledRemotePublication(t *testing.T, rclone, backend string) {
 	report, err := ReadProtectionStatus(schedule.StatusFile)
 	if err != nil || report.Current.State != protectionRemoteFailed || report.Current.RemoteSHA256 != "" ||
 		report.Current.RemoteVerification != "" || report.LastSuccess == nil || report.LastSuccess.RemoteSHA256 != digest ||
-		report.LastSuccess.RemoteVerification != RemoteManifestVerified || report.Current.BackupID != initial.Snapshot.ID {
+		report.LastSuccess.RemoteVerification != RemoteManifestVerified || report.Current.BackupID != initial.Snapshot.ID ||
+		!report.RequireRemoteReadback {
 		t.Fatalf("invalid protection status after corrupt remote payload: %+v, %v", report, err)
+	}
+	schedule.VerifyRemoteOnReplay = false
+	writeRepositoryFixtureJSON(t, scheduleFile, schedule)
+	failed, err = RunProtectionTick(ctx, scheduleFile, now.Add(2*time.Second))
+	if !errors.Is(err, errSnapshotTransfer) || failed.Remote != nil {
+		t.Fatalf("lightweight configuration bypassed the same-slot readback requirement: %+v, %v", failed, err)
 	}
 	unchanged, err := transfer.smallOutput(ctx, meta.Bytes, "cat", remotePayload)
 	if err != nil || !bytes.Equal(unchanged, corruptPayload) {
@@ -100,7 +107,7 @@ func testScheduledRemotePublication(t *testing.T, rclone, backend string) {
 	if err := transfer.deleteRemoteSnapshotObject(ctx, digest, "payload"); err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(2 * time.Second)
+	now = now.Add(3 * time.Second)
 	recovered, err := RunProtectionTick(ctx, scheduleFile, now)
 	if err != nil || recovered.Remote == nil || *recovered.Remote != *initial.Remote || recovered.RemoteVerification != RemotePayloadVerified {
 		t.Fatalf("scheduled transfer could not republish the original payload: %+v, %v", recovered, err)
@@ -111,7 +118,7 @@ func testScheduledRemotePublication(t *testing.T, rclone, backend string) {
 	}
 	report, err = ReadProtectionStatus(schedule.StatusFile)
 	if err != nil || report.Current.RemoteVerification != RemotePayloadVerified ||
-		report.LastSuccess == nil || report.LastSuccess.RemoteVerification != RemotePayloadVerified {
+		report.LastSuccess == nil || report.LastSuccess.RemoteVerification != RemotePayloadVerified || !report.RequireRemoteReadback {
 		t.Fatalf("verified payload evidence was lost when recording success: %+v, %v", report, err)
 	}
 	for _, name := range []string{"manifest.json", "payload"} {
