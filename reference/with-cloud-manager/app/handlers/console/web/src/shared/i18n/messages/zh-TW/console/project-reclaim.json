@@ -1,0 +1,11 @@
+{
+  "project_reclaim.action": "回收登記名額",
+  "project_reclaim.no_targets": "目前沒有已退役的登記可供回收。",
+  "project_reclaim.preflight": "預檢登記回收",
+  "project_reclaim.ineligible": "登記仍在保留期間，或站點登記及退役證據已變更。",
+  "project_reclaim.protect_until": "保留截止時間",
+  "project_reclaim.versions": "封存版本數",
+  "project_reclaim.archive_digest": "版本清單摘要",
+  "project_reclaim.effect": "封存版本登記與執行日誌，釋出登記名額。專案資料與成品繼續保留。",
+  "project_reclaim.reclaimed": "登記名額已回收"
+}

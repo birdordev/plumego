@@ -367,6 +367,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectReclaim {
+		return state == "reclaimed"
+	}
 	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectRetire {
 		return state == "retired"
 	}
@@ -537,7 +540,7 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 }
 
 func (p OperationPlan) rollbackObserved(state string) bool {
-	if p.Kind == projectReleaseKind && (delivery.ProjectServiceAction(p.Action) || p.Action == projectRegistrationAction || p.Action == delivery.ProjectRetire) {
+	if p.Kind == projectReleaseKind && (delivery.ProjectServiceAction(p.Action) || p.Action == projectRegistrationAction || p.Action == delivery.ProjectRetire || p.Action == delivery.ProjectReclaim) {
 		return false
 	}
 	return (p.Kind == projectReleaseKind || p.Kind == nativeLNMPReleaseKind || p.Kind == siteCertificateBindingKind) && state == "rolled_back" || p.Kind == firewallChangeKind && state == "firewall_reverted"

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/internal/identity"
@@ -20,6 +21,7 @@ type projectReleaseTarget struct {
 	delivery.ProjectReleaseDescriptor
 	Action       string                             `json:"action"`
 	Registration delivery.ProjectRegistrationPolicy `json:"registration,omitzero"`
+	Reclaim      delivery.ProjectReclaimPolicy      `json:"reclaim,omitzero"`
 }
 
 func (t projectReleaseTarget) key() string {
@@ -32,9 +34,12 @@ func (t projectReleaseTarget) key() string {
 
 func (t projectReleaseTarget) valid() bool {
 	if t.Action == projectRegistrationAction {
-		return t.Valid() && t.Registration.Valid()
+		return t.Valid() && t.Registration.Valid() && t.Reclaim == (delivery.ProjectReclaimPolicy{})
 	}
-	return t.Registration == (delivery.ProjectRegistrationPolicy{}) && t.Valid() && (t.Action == "deploy" || t.Action == "rollback" || t.Action == delivery.ProjectRetire || delivery.ProjectServiceAction(t.Action))
+	if t.Action == delivery.ProjectReclaim {
+		return t.Valid() && t.Reclaim.Valid() && t.Registration == (delivery.ProjectRegistrationPolicy{})
+	}
+	return t.Reclaim == (delivery.ProjectReclaimPolicy{}) && t.Registration == (delivery.ProjectRegistrationPolicy{}) && t.Valid() && (t.Action == "deploy" || t.Action == "rollback" || t.Action == delivery.ProjectRetire || delivery.ProjectServiceAction(t.Action))
 }
 
 func projectReleaseActions() []string {
@@ -122,7 +127,7 @@ func checkProjectReleaseCatalog(ctx context.Context, tx *sql.Tx, scope identity.
 	if err != nil {
 		return err
 	}
-	if targets[m.Target.key()] != m.Target {
+	if targets[m.Target.key()] != m.Target || plan.Action == delivery.ProjectReclaim && time.Now().Before(m.Target.Reclaim.ProtectUntil) {
 		return ErrConflict
 	}
 	return nil
@@ -150,6 +155,9 @@ func (a agent) pollProjectReleasePreflights(ctx context.Context) error {
 					if work.Limits != nil {
 						limits = *work.Limits
 					}
+					if target := targets[work.Profile]; target.Action == delivery.ProjectReclaim {
+						return prepareProjectReclaim(ctx, a.config, paths[work.Profile], target)
+					}
 					return prepareProjectReleasePreflight(ctx, paths[work.Profile], targets[work.Profile], limits)
 				},
 				func(ctx context.Context) (error, error) {
@@ -174,6 +182,8 @@ func describeProjectReleaseCatalog(ctx context.Context, cfg collectorConfig) (pr
 		return targets, paths, err
 	}
 	var catalogErr error
+	reclaimProjects := make(map[string]struct{})
+	slices.Sort(releasePaths)
 	for _, path := range releasePaths {
 		if err := ctx.Err(); err != nil {
 			return make(projectReleaseTargets), nil, errors.Join(catalogErr, err)
@@ -189,6 +199,18 @@ func describeProjectReleaseCatalog(ctx context.Context, cfg collectorConfig) (pr
 			continue
 		}
 		if retired {
+			if cfg.ProjectRetentionSeconds > 0 && filepath.Dir(path) == cfg.ProjectRegistry {
+				if _, advertised := reclaimProjects[descriptor.Name]; !advertised {
+					reclaimProjects[descriptor.Name] = struct{}{}
+					_, policy, err := delivery.DescribeProjectReclaim(ctx, path, cfg.projectRetention())
+					if err != nil {
+						catalogErr = errors.Join(catalogErr, err)
+						continue
+					}
+					target := projectReleaseTarget{ProjectReleaseDescriptor: descriptor, Action: delivery.ProjectReclaim, Reclaim: policy}
+					targets[target.key()], paths[target.key()] = target, path
+				}
+			}
 			continue
 		}
 		profileActions := actions

@@ -1,3 +1,4 @@
+import { dateText } from '../format'
 import type { DetailField } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
 import { projectServiceAction, projectStartupAction, type ProjectReleaseManifest } from './release-schema'
@@ -8,6 +9,7 @@ const previousLabels = {
   active: () => translate('delivery.project_release_active'),
   inactive: () => translate('delivery.project_release_inactive'),
   failed: () => translate('delivery.project_release_failed'),
+  retired: () => translate('project_retirement.retired'),
 }
 
 export function projectReleaseFields({ target, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration }: ProjectReleaseManifest): DetailField[] {
@@ -22,6 +24,12 @@ export function projectReleaseFields({ target, previous_state, previous_fragment
       [translate('project_registration.effect'), translate('project_registration.register_only')],
     ]
   }
+  if (target.reclaim) return [
+    [translate('project_reclaim.protect_until'), dateText(target.reclaim.protect_until)],
+    [translate('project_reclaim.versions'), String(target.reclaim.versions)],
+    [translate('project_reclaim.archive_digest'), <code>{target.reclaim.profiles_sha256}</code>],
+    [translate('project_registration.effect'), translate('project_reclaim.effect')],
+  ]
   const fields: DetailField[] = [
     [translate('pod.release_version'), target.version],
     [translate('delivery.project_runtime'), target.runtime],

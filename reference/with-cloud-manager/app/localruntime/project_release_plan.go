@@ -41,6 +41,12 @@ func (p OperationPlan) projectReleaseManifest() (projectReleaseManifest, bool) {
 	if m.Registration != nil || m.Target.Name != p.Target || m.Target.Version != p.Version {
 		return m, false
 	}
+	if p.Action == delivery.ProjectReclaim {
+		expected := delivery.ProjectReclaimIntent(m.Target.ProjectReleaseDescriptor, m.Target.Reclaim)
+		if expected.BaselineSHA256 != p.BaselineSHA256 || expected.SHA256 != m.IntentSHA {
+			return m, false
+		}
+	}
 	artifact := m.Target.ArtifactSHA256
 	if m.Edit != nil {
 		if p.Action != "deploy" || !m.Target.EditableLimits.Allows(m.Edit.Limits) ||
@@ -64,6 +70,9 @@ func canonicalProjectReleaseManifest(m projectReleaseManifest, raw string) bool 
 }
 
 func validProjectReleaseBaseline(m projectReleaseManifest) bool {
+	if m.Target.Action == delivery.ProjectReclaim {
+		return m.Edit == nil && m.PreviousState == "retired" && m.PreviousFragment == "" && m.PreviousStartup == ""
+	}
 	if m.Target.Action == delivery.ProjectRetire {
 		return m.Edit == nil && (m.PreviousState == "absent" && m.PreviousFragment == "" && m.PreviousStartup == "" ||
 			m.PreviousState == "inactive" && m.PreviousStartup == "disabled" && m.PreviousFragment == m.Target.FragmentSHA256)

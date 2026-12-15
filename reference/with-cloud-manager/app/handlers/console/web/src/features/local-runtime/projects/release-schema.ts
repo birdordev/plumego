@@ -31,9 +31,12 @@ const descriptor = z.strictObject({
 })
 
 const target = descriptor.extend({
-  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot', 'register', 'retire']),
+  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot', 'register', 'retire', 'reclaim']),
   registration: registrationPolicy.optional(),
-}).refine((target) => (target.action === 'register') === Boolean(target.registration))
+  reclaim: z.strictObject({
+    protect_until: z.iso.datetime(), retired_sha256: hash, profiles_sha256: hash, versions: z.number().int().min(1).max(32),
+  }).optional(),
+}).refine((target) => (target.action === 'register') === Boolean(target.registration) && (target.action === 'reclaim') === Boolean(target.reclaim))
 
 export const projectReleaseTargets = z.record(hash, target)
 export type ProjectReleaseTarget = z.infer<typeof target>
@@ -49,7 +52,7 @@ export function projectStartupAction(action: string) {
 const manifest = z.strictObject({
   target,
   intent_sha256: hash,
-  previous_state: z.enum(['absent', 'active', 'inactive', 'failed']),
+  previous_state: z.enum(['absent', 'active', 'inactive', 'failed', 'retired']),
   previous_fragment_sha256: hash.optional(),
   previous_startup: z.enum(['enabled', 'disabled']).optional(),
   limit_edit: z.strictObject({ limits: projectResourceLimits, artifact_sha256: hash, fragment_sha256: hash }).optional(),
@@ -66,6 +69,10 @@ const manifest = z.strictObject({
       candidate.readiness_probe === target.readiness_probe && !candidate.editable_limits
   }
   if (registration) return false
+  if (target.action === 'reclaim') {
+    return !limit_edit && previous_state === 'retired' && !previous_startup && !previous_fragment_sha256
+  }
+  if (previous_state === 'retired') return false
   if (target.action === 'retire') {
     return !limit_edit && (previous_state === 'absent' && !previous_startup && !previous_fragment_sha256 ||
       previous_state === 'inactive' && previous_startup === 'disabled' && previous_fragment_sha256 === target.fragment_sha256)

@@ -26,6 +26,9 @@ func projectReleaseOperation(ctx context.Context, cfg collectorConfig, op Operat
 	if plan.Action == projectRegistrationAction {
 		return projectRegistrationOperation(ctx, cfg, op, execute, gate)
 	}
+	if plan.Action == delivery.ProjectReclaim {
+		return projectReclaimOperation(ctx, cfg, op, execute, gate)
+	}
 	paths, err := cfg.projectReleasePaths()
 	if err != nil {
 		return "", false, operationError("profile", err)

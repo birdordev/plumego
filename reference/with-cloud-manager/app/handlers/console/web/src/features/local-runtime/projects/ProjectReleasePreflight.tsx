@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { dateText } from '../format'
 import { translate } from '@/shared/i18n/runtime'
 import type { LocalOperation } from '../delivery/api'
 import { ConnectorPreflightPanel } from '../delivery/ConnectorPreflightPanel'
@@ -7,12 +8,12 @@ import { operationActionLabel } from '../delivery/labels'
 import { ProjectReleaseLimits, projectReleaseLimitInput } from './ProjectReleaseLimits'
 import { projectReleaseTargets, projectServiceAction } from './release-schema'
 
-export type ProjectPreflightMode = 'release' | 'service' | 'retire'
+export type ProjectPreflightMode = 'release' | 'service' | 'retire' | 'reclaim'
 
 function projectPreflight(name: string, mode: ProjectPreflightMode) {
   const matches = (action: string) => {
     if (mode === 'service') return projectServiceAction(action)
-    if (mode === 'retire') return action === 'retire'
+    if (mode === 'retire' || mode === 'reclaim') return action === mode
     return action === 'deploy' || action === 'rollback'
   }
   const api = defineConnectorPreflight('project-release', projectReleaseTargets,
@@ -30,6 +31,16 @@ export function ProjectReleasePreflight({ connector, project, mode, saved }: {
   connector: string; project: string; mode: ProjectPreflightMode; saved: (operation: LocalOperation) => void;
 }) {
   const api = useMemo(() => projectPreflight(project, mode), [project, mode])
+  if (mode === 'reclaim') return <ConnectorPreflightPanel connector={connector} saved={saved} api={api}
+    labels={{
+      title: translate('project_reclaim.action'),
+      empty: translate('project_reclaim.no_targets'),
+      target: translate('delivery.project_release_target'),
+      prepare: translate('project_reclaim.preflight'),
+      waiting: translate('delivery.project_service_waiting'),
+      ineligible: translate('project_reclaim.ineligible'),
+      unavailable: translate('delivery.project_service_unavailable'),
+    }} option={(target) => target.reclaim ? dateText(target.reclaim.protect_until) : target.version} />
   if (mode === 'retire') return <ConnectorPreflightPanel connector={connector} saved={saved} api={api}
     labels={{
       title: translate('project_retirement.action'),

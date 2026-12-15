@@ -158,12 +158,17 @@ func RegisteredProjectProfiles(registry string) (_ []string, retErr error) {
 	if err := privateDirectory(registry); err != nil {
 		return nil, err
 	}
-	dir, err := os.Open(registry)
+	root, err := os.OpenRoot(registry)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
+	dir, err := root.Open(".")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { retErr = errors.Join(retErr, dir.Close()) }()
-	const maximumEntries = MaxProjectReleaseProfiles * 3
+	const maximumEntries = MaxProjectReleaseProfiles * 4
 	entries, err := dir.ReadDir(maximumEntries + 1)
 	if err != nil && !errors.Is(err, io.EOF) || len(entries) > maximumEntries {
 		return nil, errors.Join(errProjectRelease, err)
@@ -175,17 +180,38 @@ func RegisteredProjectProfiles(registry string) (_ []string, retErr error) {
 		if !found || !hasSuffix || !hexDigestPattern.MatchString(key) {
 			continue
 		}
-		if !entry.Type().IsRegular() || len(paths) == MaxProjectReleaseProfiles {
+		if !entry.Type().IsRegular() {
 			return nil, errProjectRelease
 		}
 		path := filepath.Join(registry, entry.Name())
+		raw, err := readSiteDestination(root, entry.Name())
+		if errors.Is(err, os.ErrNotExist) {
+			// 回收可在枚举后删除已归档的登记副本。
+			continue
+		}
+		if err != nil || len(raw) > 64<<10 {
+			return nil, errors.Join(errProjectRelease, err)
+		}
 		var profile ProjectReleaseProfile
-		if err := DecodeFile(path, &profile); err != nil {
+		if err := decodeSiteJSON(raw, &profile); err != nil {
 			return nil, err
 		}
 		if profile.Configuration == nil || !ValidNativeProjectName(profile.Name) || !versionPattern.MatchString(profile.Version) ||
 			!hexDigestPattern.MatchString(profile.DataIdentity) || profile.Journal != projectRegistrationJournal(registry, profile.Name) ||
 			entry.Name() != projectRegistrationName(profile.Name, profile.Version) {
+			return nil, errProjectRelease
+		}
+		archive, err := readProjectRegistryArchive(root, profile.Name)
+		switch {
+		case err == nil:
+			if err := verifyProjectArchiveShadow(archive, profile.Version, raw); err != nil {
+				return nil, err
+			}
+			continue
+		case !errors.Is(err, os.ErrNotExist) || errors.Is(err, errProjectRelease):
+			return nil, err
+		}
+		if len(paths) == MaxProjectReleaseProfiles {
 			return nil, errProjectRelease
 		}
 		paths = append(paths, path)
@@ -265,7 +291,7 @@ func ExecuteProjectRegistration(ctx context.Context, templatePath, registry stri
 	return "registered", true, nil
 }
 
-func CheckProjectRegistrationSlot(ctx context.Context, registry string, staticProfiles []string, preview ProjectRegistrationPreview) error {
+func CheckProjectRegistrationSlot(ctx context.Context, registry string, staticProfiles []string, preview ProjectRegistrationPreview) (retErr error) {
 	paths, err := RegisteredProjectProfiles(registry)
 	if err != nil || len(paths)+len(staticProfiles) >= MaxProjectReleaseProfiles || preview.profile.Configuration == nil {
 		return errors.Join(ErrProjectReleaseIneligible, err)
@@ -301,8 +327,13 @@ func CheckProjectRegistrationSlot(ctx context.Context, registry string, staticPr
 	if retired, err := ProjectRetired(preview.Candidate.Name); retired || err != nil {
 		return errors.Join(ErrProjectReleaseIneligible, err)
 	}
-	if knownProject {
-		return nil
+	root, err := os.OpenRoot(registry)
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
+	if err := verifyRetainedProjectData(root, preview.Candidate.Name, preview.profile.DataIdentity); err != nil || knownProject {
+		return err
 	}
 	service := siteService{ServiceProfile: ServiceProfile{
 		Unit: "plumego-site-" + preview.Candidate.Name + ".service", Systemctl: preview.profile.Systemctl,

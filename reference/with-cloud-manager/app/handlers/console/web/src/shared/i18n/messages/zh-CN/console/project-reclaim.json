@@ -1,0 +1,11 @@
+{
+  "project_reclaim.action": "回收登记名额",
+  "project_reclaim.no_targets": "当前没有已退役的登记可供回收。",
+  "project_reclaim.preflight": "预检登记回收",
+  "project_reclaim.ineligible": "登记仍在保留期内，或站点登记及退役证据已经变化。",
+  "project_reclaim.protect_until": "保留截止时间",
+  "project_reclaim.versions": "归档版本数",
+  "project_reclaim.archive_digest": "版本清单摘要",
+  "project_reclaim.effect": "归档版本登记和执行日志，释放登记名额。项目数据与制品继续保留。",
+  "project_reclaim.reclaimed": "登记名额已回收"
+}

@@ -176,8 +176,9 @@ func TestLiveNativeProjectRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	verifyUndeployedProjectRetirement(t, ctx, cfg, idle, prepare(target, idle))
+	reclaimed, protected := verifyProjectRegistryReclaim(t, ctx, cfg, name, idle.Name, data)
 	if path := os.Getenv("CMP_TEST_PROJECT_REGISTRATION_PLAN"); path != "" {
 		writeProjectWebJSON(t, path, map[string]OperationPlan{"register": first, "deploy": firstDeploy,
-			"register-v2": second, "deploy-v2": secondDeploy, "rollback": rollback, "retire": retired})
+			"register-v2": second, "deploy-v2": secondDeploy, "rollback": rollback, "retire": retired, "reclaim": reclaimed, "reclaim-protected": protected})
 	}
 }

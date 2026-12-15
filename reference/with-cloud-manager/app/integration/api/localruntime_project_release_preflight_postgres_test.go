@@ -51,6 +51,8 @@ func TestNativeProjectRegistrationApproval(t *testing.T) {
 		{"00000000-0000-4000-8000-000000000081", "deploy-v2", "ready"},
 		{"00000000-0000-4000-8000-000000000082", "rollback", "ready"},
 		{"00000000-0000-4000-8000-000000000083", "retire", "ready"},
+		{"00000000-0000-4000-8000-000000000084", "reclaim", "ready"},
+		{"00000000-0000-4000-8000-000000000085", "reclaim-protected", "ready"},
 	})
 }
 
@@ -154,6 +156,10 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 		send("POST", claimURL, "agent", empty, 200, nil)
 		send("PUT", op+"/review", "reviewer", review, 409, nil)
 		send("POST", claimURL, "agent", targets, 200, nil)
+		if tc.action == "reclaim-protected" {
+			send("PUT", op+"/review", "reviewer", review, 409, nil)
+			continue
+		}
 		send("PUT", op+"/review", "reviewer", review, 200, nil)
 		var unleased, work localruntime.OperationWork
 		send("POST", claimOperation, "agent", nil, 200, &unleased)
@@ -171,6 +177,8 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 			result = "registered"
 		case "retire":
 			result = "retired"
+		case "reclaim":
+			result = "reclaimed"
 		case "stop":
 			result = "stopped"
 		case delivery.ServiceEnableAtBoot:
@@ -184,7 +192,7 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 		send("POST", op+"/authorize", "agent", lease, 409, nil)
 		send("POST", claimURL, "agent", targets, 200, nil)
 		send("POST", op+"/authorize", "agent", lease, 200, nil)
-		if delivery.ServiceStartupAction(plan.Action) || plan.Action == "register" || plan.Action == "retire" {
+		if delivery.ServiceStartupAction(plan.Action) || plan.Action == "register" || plan.Action == "retire" || plan.Action == "reclaim" {
 			send("PUT", op+"/receipt", "agent", map[string]string{"lease": work.Lease, "sha256": plan.SHA256,
 				"status": "succeeded", "state": "running"}, 409, nil)
 		}
