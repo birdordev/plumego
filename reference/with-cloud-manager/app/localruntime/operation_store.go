@@ -119,16 +119,21 @@ func insertLocalOperation(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 		VALUES ($1,$2,$3,$4,$5::jsonb,$6,'requested') ON CONFLICT DO NOTHING RETURNING `+operationFields,
 		actor.Tenant, actor.Project, connector, input.ID, string(raw), actor.Principal))
 	if errors.Is(err, ErrMissing) {
-		result, err = readOperation(ctx, tx, actor, connector, input.ID)
-		if err == nil && (result.Plan != input.Plan || result.Requester != actor.Principal) {
-			return Operation{}, false, ErrConflict
-		}
+		result, err = readMatchingLocalOperation(ctx, tx, actor, connector, input)
 		return result, false, err
 	}
 	if err != nil {
 		return Operation{}, false, err
 	}
 	return result, true, recordOperation(ctx, tx, actor, connector, result.ID, "local_operation_requested")
+}
+
+func readMatchingLocalOperation(ctx context.Context, tx *sql.Tx, actor identity.Scope, connector string, input OperationInput) (Operation, error) {
+	result, err := readOperation(ctx, tx, actor, connector, input.ID)
+	if err == nil && (result.OperationInput != input || result.Requester != actor.Principal) {
+		return Operation{}, ErrConflict
+	}
+	return result, err
 }
 
 func (s Store) ReviewOperation(ctx context.Context, token string, scope identity.Scope, id, key string, review OperationReview) (Operation, error) {

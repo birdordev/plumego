@@ -83,7 +83,7 @@ func testAcceptanceWorkspaceArchive(t *testing.T, archive string, explicit bool)
 	root := filepath.Dir(filepath.Dir(fixture.file))
 	post := editWorkspace + "/archive"
 	operations := editConnector + "/operations/"
-	submit := func(id, action, dest string, source delivery.WorkspaceArchiveFile, final string) {
+	submit := func(id, action, dest string, source delivery.WorkspaceArchiveFile, final string) string {
 		t.Helper()
 		body := workspaceJSON(t, map[string]any{"id": id, "workspace": site.Name, "generation": site.Generation, "action": action,
 			"target": dest, "files": []delivery.WorkspaceArchiveFile{source}})
@@ -110,9 +110,12 @@ func testAcceptanceWorkspaceArchive(t *testing.T, archive string, explicit bool)
 		if op.Receipt == nil || op.Receipt.State != final || op.WriteAuthorizedAt == nil {
 			t.Fatalf("expected an authorized %s receipt: %+v", final, op)
 		}
+		return body
 	}
+	const archiveID = "15d0f8e2-3173-4eaf-956e-09cff07f41ac"
+	const extractID = "15d0f8e2-3173-4eaf-956e-09cff07f41ad"
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(editBefore)))
-	submit("15d0f8e2-3173-4eaf-956e-09cff07f41ac", "archive", archive,
+	archiveBody := submit(archiveID, "archive", archive,
 		delivery.WorkspaceArchiveFile{Path: "html/index.html", SHA256: digest}, "archived")
 	raw, err := os.ReadFile(filepath.Join(root, archive))
 	if err != nil {
@@ -130,7 +133,7 @@ func testAcceptanceWorkspaceArchive(t *testing.T, archive string, explicit bool)
 		stop = watchWorkspaceEditFixture(t, server, fixture.config)
 		awaitWorkspaceWritePolicy(t, send, true, "extract", nil)
 	}
-	submit("15d0f8e2-3173-4eaf-956e-09cff07f41ad", "extract", "restore",
+	extractBody := submit(extractID, "extract", "restore",
 		delivery.WorkspaceArchiveFile{Path: archive, SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}, "extracted")
 	if raw, err := os.ReadFile(filepath.Join(root, "restore", "html", "index.html")); err != nil || string(raw) != editBefore {
 		t.Fatalf("restored website content: %q %v", raw, err)
@@ -145,4 +148,32 @@ func testAcceptanceWorkspaceArchive(t *testing.T, archive string, explicit bool)
 			"files": []delivery.WorkspaceArchiveFile{{Path: archive, SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}}})
 		send("POST", post, "admin", body, 409, nil)
 	}
+	stop()
+	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_local_workspace_catalogs SET observed_at=statement_timestamp()-interval '2 minutes'
+		WHERE (tenant_id,project_id,connector_id)=('tenant','project','site');
+		UPDATE cmp_memberships SET role='admin' WHERE (tenant_id,project_id,principal_id)=('tenant','project','reviewer')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, replay := range []struct {
+		body, id, state string
+	}{{archiveBody, archiveID, "archived"}, {extractBody, extractID, "extracted"}} {
+		var op localruntime.Operation
+		send("POST", post, "admin", replay.body, 201, &op)
+		if op.ID != replay.id || op.Receipt == nil || op.Receipt.State != replay.state {
+			t.Fatalf("expected original %s receipt after catalog expiry: %+v", replay.state, op)
+		}
+		send("POST", post, "viewer", replay.body, 403, nil)
+		send("POST", post, "reviewer", replay.body, 409, nil)
+		send("POST", post, "admin", strings.Replace(replay.body, replay.id, "15d0f8e2-3173-4eaf-956e-09cff07f41ff", 1), 409, nil)
+		var events int
+		if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_project_audit
+			WHERE (tenant_id,project_id,local_connector_id,subject_id,action)=('tenant','project','site',$1,'local_operation_requested')`,
+			replay.id).Scan(&events); err != nil {
+			t.Fatal(err)
+		}
+		if events != 1 {
+			t.Fatalf("expected one admission audit event for %s, got %d", replay.id, events)
+		}
+	}
+	send("POST", post, "admin", strings.Replace(extractBody, `"target":"restore"`, `"target":"different"`, 1), 409, nil)
 }

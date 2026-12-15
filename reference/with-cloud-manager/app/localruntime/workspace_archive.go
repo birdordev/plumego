@@ -68,16 +68,21 @@ func (s Store) submitWorkspaceArchive(ctx context.Context, token string, scope i
 	if !p.valid() {
 		return Operation{}, ErrInvalid
 	}
+	operation := OperationInput{ID: input.ID, Plan: p}
 	var result Operation
 	err = dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		actor, err := lockWorkspaceWriter(ctx, tx, token, scope, connector, p.Target)
 		if err != nil {
 			return err
 		}
+		result, err = readMatchingLocalOperation(ctx, tx, actor, connector, operation)
+		if !errors.Is(err, ErrMissing) {
+			return err
+		}
 		if err := checkWorkspaceActionReady(ctx, tx, scope, connector, p); err != nil {
 			return err
 		}
-		result, _, err = insertLocalOperation(ctx, tx, actor, connector, OperationInput{ID: input.ID, Plan: p})
+		result, _, err = insertLocalOperation(ctx, tx, actor, connector, operation)
 		return err
 	})
 	return result, err

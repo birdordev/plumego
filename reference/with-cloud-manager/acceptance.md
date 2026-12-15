@@ -513,6 +513,8 @@ PostgreSQL 18.4 支撑的 `TestLiveClickHouseConsoleWorkflow/mixed-shards` 在�
 
 2026-12-16 在 macOS APFS 和 Linux arm64 ext4 上验证 ZIP、`.tar.gz` 和 `.tgz` 的解压与读回。`TestWorkspaceExtractionPublishesAtomically` 核对写授权前目标路径不可见、取消后没有目标、授权期间出现的同名空目录保持原身份，以及读回拒绝将冲突目录认作本次发布。PostgreSQL 18.4 的三个 `TestAcceptanceWorkspaceArchive` 相关用例通过，覆盖真实连接器的审批、路径授权及 ZIP、TAR.GZ 发布回执。 [工作区归档与解压说明](docs/operations/workspace-archives.md)
 
+同日在独立 PostgreSQL 18.4 上以竞态检测复跑三个归档用例。停止真实站点连接器并使目录失效后，原申请人用原编号和计划取回已归档或已解压的回执。每项申请只有一条申请审计记录，新的编号、改写计划、无执行权限成员和其他管理员均被拒绝。
+
 ## 网站证书续期验收记录
 
 2026-12-15 在 macOS arm64 使用 Caddy 2.11.9、Pebble 2.8.0 和 PostgreSQL 18.4 运行带竞态检查的 `TestAcceptanceACMERenewalFailureAndRecovery`。Pebble 通过实际 HTTP-01 完成签发，ACME 中继随后拒绝续期订单。故障期间 243 次独立受信 HTTPS 探测均读到原证书，临期告警开启并投递签名通知。解除拒绝后，新证书通过 HTTPS 核验，原告警结案并投递签名恢复通知。另以同版 Caddy 执行 `TestLiveCaddyCertificateRenewalFailure`，验证叶证书存储不可写时仍提供原证书，恢复写权限后续期成功。
