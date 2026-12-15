@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { lvmUUID, readThinPoolCreateManifest, readThinPoolGrowthManifest, readThinPoolRetireManifest, readThinSnapshotManifest, readThinVolumeManifest } from '../delivery/volume-group'
+import { lvmUUID, readThinPoolCreateManifest, readThinPoolGrowthManifest, readThinPoolRetireManifest, readThinSnapshotManifest, readThinSnapshotRetireManifest, readThinVolumeManifest, snapshotRetentionDeadline } from '../delivery/volume-group'
 import { localPlan } from '../delivery/api'
 import { isLVMGrowth, isLVMMembership, isPartitionGrowth } from '../delivery/mount-growth'
 
@@ -87,10 +87,24 @@ const thinSnapshot = z.discriminatedUnion('state', [
   ? plan?.kind === 'site-mount' && plan.action === (restore ? 'restore-thin-snapshot' : 'create-thin-snapshot')
   : !plan))
 
+const snapshotRetention = z.object({
+  state: z.enum(['ready', 'protected', 'blocked', 'removed', 'unavailable']),
+  uuid: lvmUUID,
+  pool: name,
+  retain_until: snapshotRetentionDeadline,
+  size_bytes: size.min(1).multipleOf(128 * 1024).optional(),
+  plan: localPlan.optional(),
+}).refine(({ state, plan, size_bytes }) => {
+  if (state === 'ready') return size_bytes !== undefined && plan?.kind === 'site-mount' && plan.action === 'retire-thin-snapshot'
+  if (state === 'protected' || state === 'blocked') return !plan && size_bytes !== undefined
+  return !plan && size_bytes === undefined
+})
+
 const volumeGroup = z.object({
   state: z.enum(['absent', 'present', 'in-use', 'unavailable']),
   plan: localPlan.optional(),
   thin_pools: z.record(name, thinPool).refine((items) => Object.keys(items).length <= 8).optional(),
+  thin_snapshot_retention: z.record(name, snapshotRetention).refine((items) => Object.keys(items).length <= 8).optional(),
   thin_snapshots: z.record(name, thinSnapshot).refine((items) => Object.keys(items).length <= 8).optional(),
   thin_volumes: z.record(name, thinVolume).refine((items) => Object.keys(items).length <= 8).optional(),
 }).refine(({ state, plan }) => !plan || plan.kind === 'site-mount' &&
@@ -115,6 +129,14 @@ export const hostStorage = z.object({
         const intent = readThinPoolGrowthManifest(pool.plan.manifest)
         return intent?.pool === poolName && intent.data_before_bytes === pool.data_bytes &&
           intent.metadata_before_bytes === pool.metadata_bytes
+      }) &&
+      Object.entries(group.thin_snapshot_retention ?? {}).every(([snapshotName, snapshot]) => {
+        if (group.state === 'absent' || snapshotName === snapshot.pool) return false
+        if (!snapshot.plan) return true
+        const intent = readThinSnapshotRetireManifest(snapshot.plan.manifest)
+        return group.state !== 'unavailable' && snapshot.plan.target === alias &&
+          intent?.name === snapshotName && intent.pool === snapshot.pool && intent.uuid === snapshot.uuid &&
+          intent.retain_until === snapshot.retain_until && intent.size_bytes === snapshot.size_bytes
       }) &&
       Object.entries(group.thin_snapshots ?? {}).every(([snapshotName, snapshot]) => {
         if (group.state === 'absent' || snapshotName === snapshot.origin || snapshotName === snapshot.pool) return false

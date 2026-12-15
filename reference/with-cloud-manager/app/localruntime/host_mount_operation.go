@@ -96,6 +96,10 @@ func (p OperationPlan) validHostMount() bool {
 		_, valid := parseThinPoolGrowthManifest(p.Manifest)
 		return p.Version == "lvm2" && p.Source == "" && valid
 	}
+	if p.Action == retireThinSnapshot {
+		_, valid := parseThinSnapshotRetireManifest(p.Manifest)
+		return p.Version == "lvm2" && p.Source == "" && valid
+	}
 	if p.Action == createThinSnapshot || p.Action == restoreThinSnapshot {
 		manifest, valid := parseThinSnapshotManifest(p.Manifest)
 		return p.Version == "lvm2" && p.Source == "" && valid && p.Action == thinSnapshotAction(manifest.Restore)

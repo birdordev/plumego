@@ -113,9 +113,10 @@ func (p OperationPlan) hostSnapshotBound() bool {
 
 func checkHostOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
 	var resources []byte
-	err := tx.QueryRowContext(ctx, `SELECT resources FROM cmp_local_connectors`+operationScope+
+	var serverTime time.Time
+	err := tx.QueryRowContext(ctx, `SELECT resources, statement_timestamp() FROM cmp_local_connectors`+operationScope+
 		` AND revoked_at IS NULL AND last_seen_at>statement_timestamp()-interval '90 seconds'
-		AND observed_at>statement_timestamp()-interval '90 seconds' FOR UPDATE`, scope.Tenant, scope.Project, connector).Scan(&resources)
+		AND observed_at>statement_timestamp()-interval '90 seconds' FOR UPDATE`, scope.Tenant, scope.Project, connector).Scan(&resources, &serverTime)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrConflict
 	}
@@ -167,6 +168,17 @@ func checkHostOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.S
 				}
 				pool := item.Host.Storage.VolumeGroups[plan.Target].ThinPools[intent.Pool]
 				if pool.Plan != nil && *pool.Plan == plan {
+					return nil
+				}
+				continue
+			}
+			if plan.Action == retireThinSnapshot {
+				intent, valid := parseThinSnapshotRetireManifest(plan.Manifest)
+				if !valid || serverTime.Before(intent.RetainUntil) {
+					return ErrConflict
+				}
+				snapshot := item.Host.Storage.VolumeGroups[plan.Target].SnapshotRetention[intent.Name]
+				if snapshot.Plan != nil && *snapshot.Plan == plan {
 					return nil
 				}
 				continue

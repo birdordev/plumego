@@ -377,6 +377,7 @@ func (p OperationPlan) matchesState(state string) bool {
 			p.Action == createThinVolume && state == thinVolumeCreated ||
 			p.Action == createThinSnapshot && state == thinSnapshotCreated ||
 			p.Action == restoreThinSnapshot && state == thinSnapshotRestored ||
+			p.Action == retireThinSnapshot && state == thinSnapshotRetired ||
 			p.Action == createVolumeGroup && state == volumeGroupCreated || p.Action == retireVolumeGroup && state == volumeGroupRetired ||
 			p.Action == growMount && state == volumeGrown || p.Action == growLogicalVolume && state == logicalVolumeGrown ||
 			p.Action == growPhysicalVolume && state == physicalVolumeGrown ||

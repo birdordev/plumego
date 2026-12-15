@@ -157,7 +157,7 @@ func runThinPoolRetirement(ctx context.Context, source linuxHostSource, plan Ope
 			return "", false, operationError("host_pool_retire_device", err)
 		}
 	}
-	sent, err = removeInactiveThinPool(ctx, pinned.config, group.UUID, latest.sequence, request.UUID)
+	sent, err = removeInactiveThinLV(ctx, pinned.config, group.UUID, latest.sequence, request.UUID)
 	if err != nil {
 		return "", sent, operationError("host_pool_retire_write", err)
 	}
@@ -168,8 +168,8 @@ func runThinPoolRetirement(ctx context.Context, source linuxHostSource, plan Ope
 	return thinPoolRetired, true, nil
 }
 
-func removeInactiveThinPool(ctx context.Context, config managedLogicalGrowth, groupUUID, sequence, poolUUID string) (bool, error) {
+func removeInactiveThinLV(ctx context.Context, config managedLogicalGrowth, groupUUID, sequence, lvUUID string) (bool, error) {
 	selector := fmt.Sprintf("vg_uuid=%s && vg_seqno=%s && lv_uuid=%s && lv_kernel_major=-1 && lv_kernel_minor=-1",
-		groupUUID, sequence, poolUUID)
+		groupUUID, sequence, lvUUID)
 	return executeLVM(ctx, config, "lvremove", "--config", "backup { backup=1 archive=1 }", "--select", selector)
 }

@@ -117,3 +117,23 @@ export function readThinSnapshotManifest(raw?: string) {
     return undefined
   }
 }
+
+export const snapshotRetentionDeadline = z.iso.datetime({ precision: 0 })
+const thinSnapshotRetireManifest = z.strictObject({
+  name: lvmName,
+  uuid: lvmUUID,
+  pool: lvmName,
+  pool_uuid: lvmUUID,
+  retain_until: snapshotRetentionDeadline,
+  size_bytes: poolBytes,
+}).refine(({ name, pool, uuid, pool_uuid }) => name !== pool && uuid !== pool_uuid)
+
+export function readThinSnapshotRetireManifest(raw?: string) {
+  if (!raw) return undefined
+  try {
+    const result = thinSnapshotRetireManifest.safeParse(JSON.parse(raw))
+    return result.success && JSON.stringify(result.data) === raw ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}

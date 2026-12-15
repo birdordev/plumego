@@ -73,6 +73,14 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
 			p.Manifest = `{"name":"restored-data","pool":"data-pool","pool_uuid":"AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG","origin":"point-in-time","origin_uuid":"BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG","size_bytes":16777216,"restore":true}`
 		}
+		if action == "retire-thin-snapshot" {
+			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
+			deadline := "2020-01-01T00:00:00Z"
+			if baseline == "d" {
+				deadline = "2100-01-01T00:00:00Z"
+			}
+			p.Manifest = fmt.Sprintf(`{"name":"retained-point","uuid":"BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG","pool":"data-pool","pool_uuid":"AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG","retain_until":"%s","size_bytes":16777216}`, deadline)
+		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
 			p.Source, p.Version, p.Generation, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))))
 		return p
@@ -156,6 +164,17 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			storage.VolumeGroups = map[string]localruntime.HostVolumeGroup{plan.Target: {State: "in-use",
 				ThinSnapshots: map[string]localruntime.HostThinSnapshot{"restored-data": {State: "ready",
 					Pool: "data-pool", Origin: "point-in-time", SizeBytes: 16777216, Restore: true, Plan: &plan}},
+			}}
+		}
+		if plan.Action == "retire-thin-snapshot" {
+			deadline := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+			if strings.Contains(plan.Manifest, "2100-01-01") {
+				deadline = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
+			}
+			storage.Mounts = map[string]localruntime.HostMount{}
+			storage.VolumeGroups = map[string]localruntime.HostVolumeGroup{plan.Target: {State: "in-use",
+				SnapshotRetention: map[string]localruntime.HostSnapshotRetention{"retained-point": {State: "ready",
+					UUID: "BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG", Pool: "data-pool", RetainUntil: deadline, SizeBytes: 16777216, Plan: &plan}},
 			}}
 		}
 		resources := []localruntime.Resource{{ID: host, Kind: "linux-host", Name: "fixture", State: "running",
@@ -427,4 +446,20 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	authorize(restore, 200)
 	receipt(restore, "succeeded", "thin_snapshot_created", 409)
 	receipt(restore, "succeeded", "thin_snapshot_restored", 200)
+	protected := planFor("retire-thin-snapshot", "d")
+	publish(23, protected)
+	submit("retention-protected", "admin", protected, 409)
+	expired := planFor("retire-thin-snapshot", "e")
+	publish(24, expired)
+	submit("retention-expired", "viewer", expired, 403)
+	submit("retention-expired", "admin", expired, 201)
+	review("retention-expired", "admin", expired.SHA256, 403)
+	review("retention-expired", "reviewer", expired.SHA256, 200)
+	work, path = claim("retention-expired"), operations+"/retention-expired"
+	publish(25, protected)
+	authorize(expired, 409)
+	publish(26, expired)
+	authorize(expired, 200)
+	receipt(expired, "succeeded", "thin_snapshot_created", 409)
+	receipt(expired, "succeeded", "thin_snapshot_retired", 200)
 }

@@ -128,5 +128,14 @@
   "host_storage.thin_snapshot_restored": "快照已復原至新磁碟區",
   "host_storage.thin_restore_present": "復原磁碟區已存在",
   "host_storage.thin_restore_blocked": "復原受阻",
-  "host_storage.thin_restore_impact": "從同一精簡集區的唯讀快照建立可寫入磁碟區，並略過自動啟用。"
+  "host_storage.thin_restore_impact": "從同一精簡集區的唯讀快照建立可寫入磁碟區，並略過自動啟用。",
+  "host_storage.snapshot_retention": "LVM 快照保留",
+  "host_storage.snapshot_retain_until": "保留至",
+  "host_storage.snapshot_retention_protected": "保留期內",
+  "host_storage.snapshot_retention_expired": "已到期，待核准",
+  "host_storage.snapshot_retention_blocked": "退役受阻",
+  "host_storage.snapshot_retention_removed": "快照已不存在",
+  "host_storage.thin_snapshot_retire": "申請退役到期快照",
+  "host_storage.thin_snapshot_retired": "到期快照已退役",
+  "host_storage.thin_snapshot_retire_impact": "在保留期結束後永久移除已停用的快照。"
 }

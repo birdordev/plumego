@@ -248,6 +248,7 @@ platform:
   local-linux-host-lvm-thin-pool-creation: approved-pool-creation-with-zeroing-spare-metadata-and-kernel-readback
   local-linux-host-lvm-thin-pool-growth: approved-online-data-and-metadata-growth-with-kernel-readback
   local-linux-host-lvm-thin-snapshot-recovery: approved-restore-from-read-only-snapshot-to-new-writable-inactive-thin-volume
+  local-linux-host-lvm-thin-snapshot-retention: deadline-bound-approved-retirement-of-inactive-unreferenced-snapshots
   local-linux-host-lvm-thin-snapshot: approved-read-only-inactive-thin-snapshot-with-origin-and-pool-identity-readback
   local-linux-host-lvm-thin-provisioning: approved-inactive-thin-volume-creation-in-a-zeroing-pool-with-tag-bound-readback
   local-linux-host-lvm-group-lifecycle: approved-standalone-vg-creation-and-empty-vg-retirement-with-pv-label-readback

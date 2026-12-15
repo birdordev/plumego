@@ -37,11 +37,12 @@ func inspectVolumeGroup(ctx context.Context, group managedVolumeGroup, card, gen
 	}
 	entry.State = observation.state
 	if observation.state == "present" || observation.state == "in-use" {
-		if len(group.ThinPools)+len(group.ThinVolumes)+len(group.ThinSnapshots) > 0 {
+		if len(group.ThinPools)+len(group.ThinVolumes)+len(group.ThinSnapshots)+len(group.SnapshotRetention) > 0 {
 			rows, reportErr := pinned.thinReport(ctx)
 			entry.ThinPools = pinned.thinPoolPlans(card, generation, observation, rows, reportErr)
 			entry.ThinVolumes = pinned.thinVolumePlans(card, generation, observation, rows, reportErr)
 			entry.ThinSnapshots = pinned.thinSnapshotPlans(card, generation, observation, rows, reportErr)
+			entry.SnapshotRetention = pinned.snapshotRetentionPlans(card, generation, observation, rows, reportErr)
 		}
 	}
 	action := group.action()

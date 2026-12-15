@@ -128,5 +128,14 @@
   "host_storage.thin_snapshot_restored": "Snapshot recovered to a new volume",
   "host_storage.thin_restore_present": "Recovery volume present",
   "host_storage.thin_restore_blocked": "Recovery blocked",
-  "host_storage.thin_restore_impact": "Creates a writable volume from the read-only snapshot in the same pool and skips automatic activation."
+  "host_storage.thin_restore_impact": "Creates a writable volume from the read-only snapshot in the same pool and skips automatic activation.",
+  "host_storage.snapshot_retention": "LVM snapshot retention",
+  "host_storage.snapshot_retain_until": "Retain until",
+  "host_storage.snapshot_retention_protected": "Protected by retention",
+  "host_storage.snapshot_retention_expired": "Expired, approval required",
+  "host_storage.snapshot_retention_blocked": "Retirement blocked",
+  "host_storage.snapshot_retention_removed": "Snapshot absent",
+  "host_storage.thin_snapshot_retire": "Request expired snapshot retirement",
+  "host_storage.thin_snapshot_retired": "Expired snapshot retired",
+  "host_storage.thin_snapshot_retire_impact": "Permanently removes the inactive snapshot after its retention deadline."
 }

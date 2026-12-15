@@ -128,5 +128,14 @@
   "host_storage.thin_snapshot_restored": "快照已恢复到新卷",
   "host_storage.thin_restore_present": "恢复卷已存在",
   "host_storage.thin_restore_blocked": "恢复受阻",
-  "host_storage.thin_restore_impact": "从同一精简池的只读快照创建可写卷，并跳过自动激活。"
+  "host_storage.thin_restore_impact": "从同一精简池的只读快照创建可写卷，并跳过自动激活。",
+  "host_storage.snapshot_retention": "LVM 快照保留",
+  "host_storage.snapshot_retain_until": "保留至",
+  "host_storage.snapshot_retention_protected": "保留期内",
+  "host_storage.snapshot_retention_expired": "已到期，待审批",
+  "host_storage.snapshot_retention_blocked": "退役受阻",
+  "host_storage.snapshot_retention_removed": "快照已不存在",
+  "host_storage.thin_snapshot_retire": "申请退役到期快照",
+  "host_storage.thin_snapshot_retired": "到期快照已退役",
+  "host_storage.thin_snapshot_retire_impact": "在保留期结束后永久移除已停用的快照。"
 }

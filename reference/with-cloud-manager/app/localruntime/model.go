@@ -158,6 +158,11 @@ func (item Resource) valid() bool {
 	}
 	if item.Host != nil && item.Host.Storage != nil {
 		for _, group := range item.Host.Storage.VolumeGroups {
+			for _, snapshot := range group.SnapshotRetention {
+				if snapshot.Plan != nil && snapshot.Plan.Resource != item.ID {
+					return false
+				}
+			}
 			for _, snapshot := range group.ThinSnapshots {
 				if snapshot.Plan != nil && snapshot.Plan.Resource != item.ID {
 					return false

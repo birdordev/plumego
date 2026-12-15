@@ -461,3 +461,25 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 控制台在 **LVM 快照恢复** 中显示恢复申请。要求源卷是同一精简池中按 UUID 登记的只读精简恢复点，并沿用精简快照的虚拟容量预算。原卷删除后，只要快照仍可用，就可从该快照恢复。审批和执行绑定源快照身份、池身份、目标名、虚拟容量以及卷组元数据版本。
 
 执行在同一精简池创建新的可写卷并跳过自动激活。回执核对实际源快照、容量、可写权限和审批标签。站点管理员可在独立挂载点核验恢复卷，再按业务切换流程使用。原卷和源快照可继续访问。池故障或跨池迁移使用独立备份和恢复流程。 [LVM 精简快照](https://man7.org/linux/man-pages/man7/lvmthin.7.html)
+
+##### 设置 LVM 快照保留期与到期退役
+
+在已登记卷组中配置 `thin_snapshot_retention`，用快照和精简池的实际 UUID 固定范围。保留期限使用秒级 RFC 3339 时间，审批计划统一显示为 UTC。登记退役前，应将该快照移出创建配置，并移除引用它的恢复申请配置。
+
+```json
+{
+  "thin_snapshot_retention": [
+    {
+      "name": "data-before-change",
+      "uuid": "BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG",
+      "pool": "site-pool",
+      "pool_uuid": "AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG",
+      "retain_until": "2027-01-01T00:00:00Z"
+    }
+  ]
+}
+```
+
+保留期内控制台显示保护状态。到期后，只有已停用且没有下游快照或恢复卷引用的只读快照可以申请退役。延长保留期会使旧计划失效。中央数据库时钟和站点执行前都核对审批期限。执行使用限定卷组版本、UUID 和未激活状态的 LVM 筛选，删除后只读核对快照身份已消失。
+
+退役不可通过卷组配置备份恢复。需要长期保存的恢复点应按业务需要单独备份。 [LVM 精简快照与删除](https://man7.org/linux/man-pages/man7/lvmthin.7.html)

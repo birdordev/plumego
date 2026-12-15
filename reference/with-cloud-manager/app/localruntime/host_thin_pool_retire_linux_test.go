@@ -104,7 +104,7 @@ func TestLiveHostThinPoolRetirement(t *testing.T) {
 	}
 	run(plan, true, addDependency, "", false, ErrConflict)
 	poolPlan("retire-blocked", false)
-	sent, err := removeInactiveThinPool(t.Context(), native, vg.UUID, sequence, poolUUID)
+	sent, err := removeInactiveThinLV(t.Context(), native, vg.UUID, sequence, poolUUID)
 	if !sent || err != nil {
 		t.Fatalf("stale native selector failed unexpectedly: %t %v", sent, err)
 	}
