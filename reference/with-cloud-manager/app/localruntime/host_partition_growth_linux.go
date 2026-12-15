@@ -6,8 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -22,7 +21,7 @@ func publishPartitionGrowthPlan(ctx context.Context, profile managedHostMount, c
 	if err != nil {
 		return
 	}
-	observed, readErr := observePartitionGrowth(ctx, profile, disk, stat)
+	observed, readErr := observePartitionGrowth(ctx, profile, disk, stat, true)
 	if errors.Join(readErr, disk.Close()) != nil || observed.partSource != live.Source {
 		return
 	}
@@ -40,7 +39,7 @@ func publishPartitionGrowthPlan(ctx context.Context, profile managedHostMount, c
 	}
 }
 
-func observePartitionGrowth(ctx context.Context, profile managedHostMount, disk *os.File, stat *syscall.Stat_t) (partitionGrowthObservation, error) {
+func observePartitionGrowth(ctx context.Context, profile managedHostMount, disk *os.File, stat *syscall.Stat_t, requireIdle bool) (partitionGrowthObservation, error) {
 	var result partitionGrowthObservation
 	diskBytes, err := disk.Seek(0, io.SeekEnd)
 	if err != nil || diskBytes <= 0 || !hostValues(diskBytes) {
@@ -65,54 +64,38 @@ func observePartitionGrowth(ctx context.Context, profile managedHostMount, disk 
 	if err := errors.Join(seekErr, device.Close()); err != nil {
 		return result, err
 	}
-	part := table.Partitions[0]
 	diskNumber := linuxDeviceNumber(uint64(stat.Rdev))
-	partitionNumber, start, err := readGrowthPartitionParent(source, diskNumber)
-	if err != nil || start != part.Start*table.SectorSize || capacity != part.Size*table.SectorSize ||
-		part.Node != pinnedPartitionDisk+"p"+strconv.FormatInt(partitionNumber, 10) {
-		return result, errors.Join(ErrConflict, err)
+	kernel, err := readGrowthPartitions(table, diskNumber, requireIdle)
+	if err != nil {
+		return result, err
+	}
+	var part growthGPTPart
+	for _, candidate := range table.Partitions {
+		if kernel[candidate.number()].number == source {
+			part = candidate
+			break
+		}
+	}
+	const linuxData = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"
+	partitionNumber := part.number()
+	if partitionNumber == 0 || kernel[partitionNumber].readOnly != "0" || !strings.EqualFold(part.Type, linuxData) ||
+		capacity != part.Size*table.SectorSize {
+		return result, ErrConflict
 	}
 	mount, err := inspectMountTarget(profile, source)
 	if err != nil || mount.binding.id != "" {
 		return result, errors.Join(ErrConflict, err)
 	}
-	tableSHA, err := table.fingerprint()
+	tableSHA, err := table.fingerprint(partitionNumber)
 	if err != nil {
 		return result, err
 	}
 	artifact := digest(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s\x00%d\x00%d", profile.UUID, profile.path, tableSHA,
 		diskNumber, stat.Dev, stat.Ino))
 	baseline := digest(fmt.Appendf(nil, "%s\x00%s\x00%d\x00%d", artifact, mount.fingerprint(), diskBytes, footer))
-	usableEnd := (diskBytes/table.SectorSize - footer) * table.SectorSize
-	const alignment = 1 << 20
-	target := usableEnd/alignment*alignment - start
+	target := table.targetEnd(part, diskBytes, footer) - part.Start*table.SectorSize
 	return partitionGrowthObservation{backupAtEnd: backupAtEnd, number: partitionNumber, source: diskNumber, partSource: source, capacity: capacity,
 		target: target, sector: table.SectorSize, artifact: artifact, baseline: baseline}, nil
-}
-
-func readGrowthPartitionParent(source, diskNumber string) (number, start int64, retErr error) {
-	resolved, err := filepath.EvalSymlinks("/sys/dev/block/" + source)
-	if err != nil {
-		return 0, 0, err
-	}
-	diskRoot, err := os.OpenRoot(filepath.Dir(resolved))
-	if err != nil {
-		return 0, 0, err
-	}
-	defer func() { retErr = errors.Join(retErr, diskRoot.Close()) }()
-	if blockAttribute(diskRoot, "dev") != diskNumber || blockAttribute(diskRoot, "ro") != "0" {
-		return 0, 0, ErrConflict
-	}
-	prefix := filepath.Base(resolved) + "/"
-	if blockAttribute(diskRoot, prefix+"dev") != source || blockAttribute(diskRoot, prefix+"ro") != "0" {
-		return 0, 0, ErrConflict
-	}
-	index, indexErr := strconv.ParseInt(blockAttribute(diskRoot, prefix+"partition"), 10, 64)
-	sectors, startErr := strconv.ParseInt(blockAttribute(diskRoot, prefix+"start"), 10, 64)
-	if indexErr != nil || index <= 0 || index > 128 || startErr != nil || sectors <= 0 || sectors > maxHostValue/512 {
-		return 0, 0, errors.Join(ErrConflict, indexErr, startErr)
-	}
-	return index, sectors * 512, nil
 }
 
 func runPartitionGrowth(ctx context.Context, profile managedHostMount, plan OperationPlan,
@@ -130,7 +113,7 @@ func runPartitionGrowth(ctx context.Context, profile managedHostMount, plan Oper
 		return observed.artifact == plan.ArtifactSHA256 && observed.source == plan.Source &&
 			observed.baseline == plan.BaselineSHA256 && observed.target == growth.TargetBytes
 	}
-	before, err := observePartitionGrowth(ctx, profile, disk, stat)
+	before, err := observePartitionGrowth(ctx, profile, disk, stat, execute)
 	if err != nil || !matches(before) {
 		return "", false, operationError("host_partition_precondition", errors.Join(ErrConflict, err))
 	}
@@ -146,7 +129,7 @@ func runPartitionGrowth(ctx context.Context, profile managedHostMount, plan Oper
 	if err := gate(ctx); err != nil {
 		return "", false, operationError("host_partition_authorization", err)
 	}
-	latest, err := observePartitionGrowth(ctx, profile, disk, stat)
+	latest, err := observePartitionGrowth(ctx, profile, disk, stat, true)
 	if err != nil || latest != before {
 		return "", false, operationError("host_partition_precondition", errors.Join(ErrConflict, err))
 	}
@@ -154,7 +137,7 @@ func runPartitionGrowth(ctx context.Context, profile managedHostMount, plan Oper
 	if err != nil {
 		return "", sent, operationError("host_partition_write", err)
 	}
-	actual, err := observePartitionGrowth(ctx, profile, disk, stat)
+	actual, err := observePartitionGrowth(ctx, profile, disk, stat, false)
 	if err != nil || !matches(actual) || !actual.backupAtEnd || actual.capacity != growth.TargetBytes {
 		return "", true, operationError("host_partition_readback", errors.Join(ErrConflict, err))
 	}

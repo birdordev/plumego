@@ -266,9 +266,9 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 独立审批后，连接器再次核对卷身份、设备容量、当前文件系统容量和挂载代次，以打开的挂载目录描述符调用 Linux 的扩容接口。成功须读回同一挂载及确切目标容量，回执丢失时只读对账。容量采样按 Linux 文件系统统计口径显示，可用容量会受保留块及文件系统元数据影响。分区与文件系统分别审批。逻辑卷、底层块设备和格式化由站点现有流程管理。 [Linux ext4 扩容接口](https://github.com/torvalds/linux/blob/master/include/uapi/linux/ext4.h)
 
 
-#### 专用 GPT 数据盘的分区扩容
+#### GPT 数据盘的分区扩容
 
-对只有一个 Linux 数据分区的专用 GPT 磁盘，在已登记 ext4 卷的 `partition_growth` 中填写父盘 `disk` 与小写磁盘 GUID `table_uuid`。挂载目标须已卸载，父盘须可写，站点须提供 util-linux 的 `/usr/sbin/sfdisk`，已验证版本为 2.39.3。审批前确认近期备份以及当前磁盘仅用于该卷。`disk` 建议使用稳定的 `/dev/disk/by-id/` 路径。 [sfdisk 操作参考](https://man7.org/linux/man-pages/man8/sfdisk.8.html)
+对 GPT 磁盘上的 Linux 数据分区，在已登记 ext4 卷的 `partition_growth` 中填写父盘 `disk` 与小写磁盘 GUID `table_uuid`。父盘须可写。执行前应卸载整盘上的挂载并停用关联的 swap 和设备映射。站点须提供 util-linux 的 `/usr/sbin/sfdisk`，已验证版本为 2.39.3。审批前确认近期备份。`disk` 建议使用稳定的 `/dev/disk/by-id/` 路径。 [sfdisk 操作参考](https://man7.org/linux/man-pages/man8/sfdisk.8.html)
 
 在 `linux_host.managed_mounts` 的目标数据卷条目下增加以下配置。
 
@@ -279,6 +279,6 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 }
 ```
 
-计划按父盘容量和 GPT 尾部保留区计算目标，分区起始扇区、类型、名称、属性与 UUID 保持原状，结束边界按 1 MiB 对齐。连接器在独立审批后复核 GPT 身份、挂载状态、磁盘容量和内核分区几何信息，并通过已打开的父盘描述符更新目标条目。执行时使用磁盘锁，维护期间应避免并行运行分区工具。容量发生变化时先重新采集并审批。
+计划将下一分区的起点或 GPT 尾部保留区作为上限，只使用目标分区紧邻的空闲区。分区起始扇区、类型、名称、属性与 UUID 保持原状，扩容后的结束边界按 1 MiB 对齐。连接器在独立审批后复核整张 GPT 表、挂载与占用、磁盘容量和内核分区几何信息，并通过已打开的父盘描述符更新目标条目。执行时使用磁盘锁，维护期间应避免并行运行分区工具。容量发生变化时先重新采集并审批。
 
-成功回执要求写回 GPT 后内核识别到同一分区及批准的容量，同时确认备份 GPT 头位于父盘末尾。写入后发生异常时进入只读对账，不自动重发写入。分区扩容完成后，可挂载该卷并单独申请文件系统在线扩容。共享盘、多分区、混合 MBR、LVM 和文件系统以外的数据迁移有各自的操作边界。
+成功回执要求写回 GPT 后，内核识别到目标分区与批准容量，其他分区的元数据和大小均与计划相符，备份 GPT 头也位于父盘末尾。写入后发生异常时进入只读对账，不自动重发写入。分区扩容完成后，可挂载该卷并单独申请文件系统在线扩容。混合 MBR、LVM 和整盘迁移仍由站点现有流程处理。

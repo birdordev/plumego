@@ -1,6 +1,7 @@
 package localruntime
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -10,6 +11,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -47,7 +50,7 @@ func readGrowthGPT(ctx context.Context, disk *os.File) (growthGPT, error) {
 	command := exec.CommandContext(ctx, sfdisk, "--json", pinnedPartitionDisk)
 	command.ExtraFiles = []*os.File{disk}
 	command.Env = []string{"LC_ALL=C"}
-	output := limitedOutput{left: 16 << 10}
+	output := limitedOutput{left: 128 << 10}
 	command.Stdout = &output
 	if err := command.Run(); err != nil {
 		return growthGPT{}, errors.Join(err, ctx.Err())
@@ -70,16 +73,50 @@ func (table growthGPT) validate(uuid string, diskBytes int64) error {
 	if table.Label != "gpt" || table.Unit != "sectors" || table.Device != pinnedPartitionDisk ||
 		!strings.EqualFold(table.ID, uuid) || table.SectorSize != 512 && table.SectorSize != 4096 ||
 		diskBytes <= 0 || diskBytes%table.SectorSize != 0 || table.First < 2 || table.Last < table.First ||
-		table.Last >= diskBytes/table.SectorSize || len(table.Partitions) != 1 {
+		table.Last >= diskBytes/table.SectorSize || len(table.Partitions) == 0 || len(table.Partitions) > maxGrowthPartitions {
 		return ErrConflict
 	}
-	part := table.Partitions[0]
-	const linuxData = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"
-	if !strings.EqualFold(part.Type, linuxData) || !redfish.ValidUUID(strings.ToLower(part.UUID)) ||
-		part.Start < table.First || part.Start > table.Last || part.Size <= 0 || part.Size-1 > table.Last-part.Start {
-		return ErrConflict
+	byStart := slices.Clone(table.Partitions)
+	slices.SortFunc(byStart, func(a, b growthGPTPart) int {
+		return cmp.Compare(a.Start, b.Start)
+	})
+	ids := make(map[string]bool, len(byStart))
+	indexes := make(map[int64]bool, len(byStart))
+	next := table.First
+	for _, part := range byStart {
+		index := part.number()
+		id := strings.ToLower(part.UUID)
+		if index == 0 || indexes[index] || ids[id] || !redfish.ValidUUID(id) ||
+			!redfish.ValidUUID(strings.ToLower(part.Type)) || part.Start < next || part.Start > table.Last ||
+			part.Size <= 0 || part.Size-1 > table.Last-part.Start {
+			return ErrConflict
+		}
+		next = part.Start + part.Size
+		indexes[index], ids[id] = true, true
 	}
 	return nil
+}
+
+const maxGrowthPartitions = 128
+
+func (part growthGPTPart) number() int64 {
+	raw, ok := strings.CutPrefix(part.Node, pinnedPartitionDisk+"p")
+	index, err := strconv.ParseInt(raw, 10, 64)
+	if !ok || err != nil || index < 1 || index > maxGrowthPartitions || strconv.FormatInt(index, 10) != raw {
+		return 0
+	}
+	return index
+}
+
+func (table growthGPT) targetEnd(part growthGPTPart, diskBytes, footer int64) int64 {
+	end := diskBytes/table.SectorSize - footer
+	for _, neighbor := range table.Partitions {
+		if neighbor.Start > part.Start && neighbor.Start < end {
+			end = neighbor.Start
+		}
+	}
+	const alignment = 1 << 20
+	return end * table.SectorSize / alignment * alignment
 }
 
 func readGPTFooter(disk *os.File, table growthGPT, diskBytes int64) (int64, bool, error) {
@@ -111,12 +148,15 @@ func readGPTFooter(disk *os.File, table growthGPT, diskBytes int64) (int64, bool
 	return int64(backup) - table.Last, backup == uint64(diskBytes/table.SectorSize-1), nil
 }
 
-func (table growthGPT) fingerprint() (string, error) {
+func (table growthGPT) fingerprint(target int64) (string, error) {
 	// GPT relocation changes Last, and the approved operation may change only the partition size.
 	table.Last = 0
-	part := table.Partitions[0]
-	part.Size = 0
-	table.Partitions = []growthGPTPart{part}
+	table.Partitions = slices.Clone(table.Partitions)
+	for index := range table.Partitions {
+		if table.Partitions[index].number() == target {
+			table.Partitions[index].Size = 0
+		}
+	}
 	payload, err := json.Marshal(table)
 	if err != nil {
 		return "", err
