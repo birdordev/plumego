@@ -76,7 +76,11 @@ func TestLivePVCRecoveryConsoleWorkflow(t *testing.T) {
 		t.Fatalf("read opted-in target: %v", err)
 	}
 	var siteProfile delivery.PVCFileProfile
-	if err := delivery.DecodeFile(profile, &siteProfile); err != nil {
+	fixturePath, err := filepath.EvalSymlinks(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := delivery.DecodeFile(fixturePath, &siteProfile); err != nil {
 		t.Fatal(err)
 	}
 	destination := filepath.Join(siteProfile.Mount, target.NewDirectory)

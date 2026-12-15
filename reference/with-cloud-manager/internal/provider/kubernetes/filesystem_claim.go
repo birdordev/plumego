@@ -32,8 +32,11 @@ func (c *Client) VerifyFilesystemClaimMount(ctx context.Context, target Filesyst
 	base := "/api/v1/namespaces/" + target.Namespace
 	var claim struct {
 		typeMeta
-		Metadata objectMeta `json:"metadata"`
-		Spec     struct {
+		Metadata struct {
+			objectMeta
+			DeletionTimestamp string `json:"deletionTimestamp"`
+		} `json:"metadata"`
+		Spec struct {
 			Mode   string `json:"volumeMode"`
 			Volume string `json:"volumeName"`
 		} `json:"spec"`
@@ -45,7 +48,7 @@ func (c *Client) VerifyFilesystemClaimMount(ctx context.Context, target Filesyst
 		return err
 	}
 	if claim.Version != "v1" || claim.Kind != "PersistentVolumeClaim" || claim.Metadata.UID != target.ClaimUID ||
-		claim.Metadata.Name != target.Claim || claim.Metadata.Namespace != target.Namespace || claim.Status.Phase != "Bound" ||
+		claim.Metadata.Name != target.Claim || claim.Metadata.Namespace != target.Namespace || claim.Metadata.DeletionTimestamp != "" || claim.Status.Phase != "Bound" ||
 		(claim.Spec.Mode != "" && claim.Spec.Mode != "Filesystem") || !provider.ValidWorkloadName(claim.Spec.Volume) {
 		return failed
 	}
@@ -55,8 +58,14 @@ func (c *Client) VerifyFilesystemClaimMount(ctx context.Context, target Filesyst
 func (c *Client) verifyFilesystemPod(ctx context.Context, base string, target FilesystemClaimMount) error {
 	var pod struct {
 		typeMeta
-		Metadata objectMeta `json:"metadata"`
-		Spec     struct {
+		Metadata struct {
+			objectMeta
+			DeletionTimestamp string `json:"deletionTimestamp"`
+		} `json:"metadata"`
+		Status struct {
+			Phase string `json:"phase"`
+		} `json:"status"`
+		Spec struct {
 			Containers []struct {
 				Name   string `json:"name"`
 				Mounts []struct {
@@ -80,7 +89,8 @@ func (c *Client) verifyFilesystemPod(ctx context.Context, base string, target Fi
 		return err
 	}
 	if pod.Version == "v1" && pod.Kind == "Pod" && pod.Metadata.UID == target.PodUID &&
-		pod.Metadata.Name == target.Pod && pod.Metadata.Namespace == target.Namespace {
+		pod.Metadata.Name == target.Pod && pod.Metadata.Namespace == target.Namespace &&
+		pod.Metadata.DeletionTimestamp == "" && pod.Status.Phase == "Running" {
 		for _, container := range pod.Spec.Containers {
 			if container.Name != target.Container {
 				continue

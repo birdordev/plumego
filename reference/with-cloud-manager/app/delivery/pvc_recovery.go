@@ -191,6 +191,12 @@ func ExecutePVCRecovery(ctx context.Context, profile, operation, fingerprint str
 		if err := gate(ctx); err != nil {
 			return err
 		}
+		if err := d.checkMount(); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		dispatched = true
 		var err error
 		report, err = d.restore(ctx, operation, fingerprint, gate)
@@ -219,6 +225,15 @@ func (d pvcRecovery) restore(ctx context.Context, operation, fingerprint string,
 		func(meta SnapshotManifest) bool { return meta == d.snapshot }, d.checkMount); err != nil {
 		return PVCRecoveryReport{}, err
 	}
+	if err := d.checkMount(); err != nil {
+		return PVCRecoveryReport{}, err
+	}
+	if err := authorize(ctx); err != nil {
+		return PVCRecoveryReport{}, err
+	}
+	if err := d.checkMount(); err != nil {
+		return PVCRecoveryReport{}, err
+	}
 	if err := d.readSample(ctx, stage); err != nil {
 		return PVCRecoveryReport{}, err
 	}
@@ -237,10 +252,7 @@ func (d pvcRecovery) restore(ctx context.Context, operation, fingerprint string,
 	if err := errors.Join(publishSiteContent(root, pvcRecoveryReportName, raw), root.Close()); err != nil {
 		return PVCRecoveryReport{}, err
 	}
-	if err := d.checkMount(); err != nil {
-		return PVCRecoveryReport{}, err
-	}
-	if err := authorize(ctx); err != nil {
+	if err := ctx.Err(); err != nil {
 		return PVCRecoveryReport{}, err
 	}
 	if err := publishSnapshotDirectory(stage, d.destination()); err != nil {
@@ -291,6 +303,10 @@ func (d pvcRecovery) readSample(ctx context.Context, dir string) (retErr error) 
 	raw, err := io.ReadAll(io.LimitReader(file, pvcRecoverySampleLimit+1))
 	if err != nil || ctx.Err() != nil || int64(len(raw)) != actual.Size() || sum(raw) != d.plan.SampleSHA256 {
 		return errPVCFiles
+	}
+	latest, err := root.Lstat(name)
+	if err != nil || !os.SameFile(actual, latest) || workspaceRangeRevision(actual) != workspaceRangeRevision(latest) {
+		return errors.Join(errPVCFiles, err)
 	}
 	return nil
 }

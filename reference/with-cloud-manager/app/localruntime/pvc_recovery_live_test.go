@@ -31,7 +31,11 @@ func TestLivePVCRecovery(t *testing.T) {
 			t.Fatalf("browser preflight did not bind the catalog target: %v", err)
 		}
 		plan = *preflight
-		if err := delivery.DecodeFile(profile, &consoleProfile); err != nil {
+		fixturePath, err := filepath.EvalSymlinks(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := delivery.DecodeFile(fixturePath, &consoleProfile); err != nil {
 			t.Fatal(err)
 		}
 		changed := consoleProfile
@@ -91,9 +95,41 @@ func TestLivePVCRecovery(t *testing.T) {
 		}
 		retirementFixtureJSON(t, profile, consoleProfile)
 	}
-	authorize := func(context.Context) error { return nil }
+	summary, ok := plan.pvcRecoveryPlan()
+	if !ok {
+		t.Fatal("invalid recovery plan")
+	}
+	calls = 0
+	var sampleChanged bool
+	mutateDuringAuthorization := func(context.Context) error {
+		calls++
+		if calls != 2 {
+			return nil
+		}
+		stages, err := filepath.Glob(filepath.Join(mount, ".pvc-recovery-*"))
+		if err != nil || len(stages) != 1 {
+			return errors.New("expected exactly one test recovery staging directory")
+		}
+		err = os.WriteFile(filepath.Join(stages[0], "data", filepath.FromSlash(summary.Sample)), []byte("changed during authorization"), 0600)
+		sampleChanged = err == nil
+		return err
+	}
+	if state, dispatched, report, err := pvcRecoveryOperation(ctx, cfg, op, true, mutateDuringAuthorization); state != "" || !dispatched || report != nil || calls != 2 || err == nil || !sampleChanged {
+		t.Fatalf("staged sample drift: %q %t %+v calls=%d changed=%t err=%v", state, dispatched, report, calls, sampleChanged, err)
+	}
+	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed recovery left a destination: %v", err)
+	}
+	if stages, err := filepath.Glob(filepath.Join(mount, ".pvc-recovery-*")); err != nil || len(stages) != 0 {
+		t.Fatalf("failed recovery left staged files: %v %v", stages, err)
+	}
+	var grantedAt time.Time
+	authorize := func(context.Context) error {
+		grantedAt = time.Now().UTC()
+		return nil
+	}
 	state, dispatched, report, err := pvcRecoveryOperation(ctx, cfg, op, true, authorize)
-	if state != "restored" || !dispatched || report == nil || !report.ObjectivesMet || err != nil {
+	if state != "restored" || !dispatched || report == nil || !report.ObjectivesMet || report.ReadBackAt.Before(grantedAt) || err != nil {
 		t.Fatalf("recovery: %q %v %+v %v", state, dispatched, report, err)
 	}
 	state, dispatched, observed, err := pvcRecoveryOperation(ctx, cfg, op, false, deny)
@@ -103,7 +139,6 @@ func TestLivePVCRecovery(t *testing.T) {
 	if state, dispatched, report, err := pvcRecoveryOperation(ctx, cfg, op, true, authorize); state != "" || dispatched || report != nil || err == nil {
 		t.Fatal("same request overwrote the destination")
 	}
-	summary, _ := plan.pvcRecoveryPlan()
 	if _, _, err := delivery.ExecutePVCRecovery(ctx, profile, "another-operation", plan.SHA256, summary, false, nil); err == nil {
 		t.Fatal("another operation reused the receipt")
 	}
