@@ -6,6 +6,7 @@ import { supportsWorkspaceArchive, workspaceArchiveFormat } from '../delivery/wo
 import { readWorkspaceDigest, type WorkspaceSource } from './api'
 import { validWorkspaceTarget } from './workspace-path'
 import { allowsWorkspacePath } from './workspace-write-actions'
+import { forgetArchiveReceipt, rememberArchiveReceipt } from './workspace-archive-receipts'
 
 export type WorkspaceArchiveAction = 'archive' | 'extract'
 
@@ -50,12 +51,15 @@ export function WorkspaceArchiveForm({ action, target, site, paths, directory, c
   }
 
   async function submit(input: WorkspaceArchiveInput, signal: AbortSignal) {
+    await rememberArchiveReceipt(target, input, signal)
+    signal.throwIfAborted()
     const result = await submitWorkspaceArchive(target, input, signal)
-    if (result.id !== input.id || result.plan.target !== site.name || result.plan.generation !== site.generation ||
-      result.plan.resource !== destination || result.plan.action !== action) {
+    if (result.id !== input.id || result.plan.kind !== 'workspace-archive' || result.plan.target !== input.workspace ||
+      result.plan.generation !== input.generation || result.plan.resource !== input.target || result.plan.action !== input.action) {
       throw new Error(translate('workspace_files.invalid_result'))
     }
     setOperationID(result.id)
+    await forgetArchiveReceipt(target, input.id, signal)
   }
 
   return <section>

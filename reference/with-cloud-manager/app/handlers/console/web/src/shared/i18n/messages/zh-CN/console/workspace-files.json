@@ -119,6 +119,11 @@
   "workspace_files.archive_zip_example": "例如 site.zip",
   "workspace_files.extract_target": "新目录路径",
   "workspace_files.archive_sources": "归档源文件",
+  "workspace_files.archive_receipts": "归档与解压回执",
+  "workspace_files.archive_receipt_missing": "尚未查到申请，可稍后再次查询。",
+  "workspace_files.archive_receipt_dismiss": "移除此提醒",
+  "workspace_files.archive_receipts_retry": "重新查询",
+  "workspace_files.archive_receipts_full": "待查询的回执已满，请先处理已有回执。",
   "workspace_files.archive_submitted": "已提交审批 · {{0}}",
   "workspace_files.archived": "归档已创建",
   "workspace_files.extracted": "归档已解压"

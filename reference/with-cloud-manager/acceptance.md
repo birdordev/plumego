@@ -515,6 +515,8 @@ PostgreSQL 18.4 支撑的 `TestLiveClickHouseConsoleWorkflow/mixed-shards` 在�
 
 同日在独立 PostgreSQL 18.4 上以竞态检测复跑三个归档用例。停止真实站点连接器并使目录失效后，原申请人用原编号和计划取回已归档或已解压的回执。每项申请只有一条申请审计记录，新的编号、改写计划、无执行权限成员和其他管理员均被拒绝。
 
+Chrome 使用接口夹具模拟已受理的归档或解压请求丢失响应。简体中文、繁体中文和英文在重新打开工作台后仅发送原编号的 GET，能保留暂未查到的提醒并显示最终回执。不同登录会话不会发起查询，移除提醒后刷新也不再查询同一编号。
+
 ## 网站证书续期验收记录
 
 2026-12-15 在 macOS arm64 使用 Caddy 2.11.9、Pebble 2.8.0 和 PostgreSQL 18.4 运行带竞态检查的 `TestAcceptanceACMERenewalFailureAndRecovery`。Pebble 通过实际 HTTP-01 完成签发，ACME 中继随后拒绝续期订单。故障期间 243 次独立受信 HTTPS 探测均读到原证书，临期告警开启并投递签名通知。解除拒绝后，新证书通过 HTTPS 核验，原告警结案并投递签名恢复通知。另以同版 Caddy 执行 `TestLiveCaddyCertificateRenewalFailure`，验证叶证书存储不可写时仍提供原证书，恢复写权限后续期成功。

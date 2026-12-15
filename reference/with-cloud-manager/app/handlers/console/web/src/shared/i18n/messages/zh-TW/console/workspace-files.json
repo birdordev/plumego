@@ -119,6 +119,11 @@
   "workspace_files.archive_zip_example": "例如 site.zip",
   "workspace_files.extract_target": "新目錄路徑",
   "workspace_files.archive_sources": "封存來源檔案",
+  "workspace_files.archive_receipts": "封存與解壓縮回執",
+  "workspace_files.archive_receipt_missing": "尚未查到申請，可稍後再次查詢。",
+  "workspace_files.archive_receipt_dismiss": "移除此提醒",
+  "workspace_files.archive_receipts_retry": "重新查詢",
+  "workspace_files.archive_receipts_full": "待查詢的回執已滿，請先處理已有回執。",
   "workspace_files.archive_submitted": "已送交審核 · {{0}}",
   "workspace_files.archived": "封存檔已建立",
   "workspace_files.extracted": "封存檔已解壓縮"

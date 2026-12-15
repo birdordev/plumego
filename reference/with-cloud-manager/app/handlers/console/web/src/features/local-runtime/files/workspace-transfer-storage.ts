@@ -3,7 +3,7 @@ import { workspaceSHA256 } from './workspace-crypto'
 
 export const encodeTransfer = (text: string) => new TextEncoder().encode(text)
 
-export async function transferIdentity(kind: 'upload' | 'download', scope: readonly string[]) {
+export async function transferIdentity(kind: 'upload' | 'download' | 'archive-receipt', scope: readonly string[]) {
   const session = sessionSnapshot()
   if (!session || !globalThis.crypto?.subtle || !globalThis.indexedDB || !navigator.locks) return
   const { tenant, principal, csrf } = session.profile
