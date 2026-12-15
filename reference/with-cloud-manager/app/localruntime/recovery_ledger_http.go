@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/birdordev/plumego/x/openapi"
 )
@@ -45,9 +46,23 @@ func readRecoveryLedger(ctx context.Context, store Store, r *http.Request, req r
 			}
 		case "after":
 			query.After = items[0]
+		case "from", "through":
+			day, err := time.Parse(time.DateOnly, items[0])
+			if err != nil || day.Year() < 1 || day.Format(time.DateOnly) != items[0] {
+				return nil, ErrInvalid
+			}
+			if name == "from" {
+				query.From = &day
+			} else {
+				before := day.AddDate(0, 0, 1)
+				query.Before = &before
+			}
 		default:
 			return nil, ErrInvalid
 		}
+	}
+	if query.From != nil && query.Before != nil && !query.From.Before(*query.Before) {
+		return nil, ErrInvalid
 	}
 	return store.recoveryLedger(ctx, req.token, req.scope, query)
 }
@@ -59,6 +74,8 @@ func recoveryLedgerHints(hints map[string]openapi.Op, operation func(string, str
 		{Name: "kind", In: "query", Schema: openapi.String, Description: "Filter by recovery operation kind"},
 		{Name: "status", In: "query", Schema: openapi.String, Description: "Filter by operation status"},
 		{Name: "outcome", In: "query", Schema: openapi.String, Description: "Filter by recovery evidence: met, missed, pending, unmeasured, or unbudgeted"},
+		{Name: "from", In: "query", Schema: openapi.Schema{Type: "string", Format: "date"}, Description: "First UTC creation date, inclusive"},
+		{Name: "through", In: "query", Schema: openapi.Schema{Type: "string", Format: "date"}, Description: "Last UTC creation date, inclusive"},
 		{Name: "after", In: "query", Schema: openapi.String, Description: "Opaque continuation for the same project and filters"},
 	}
 	op.Responses["400"] = openapi.Response{Description: "Invalid filter or continuation"}

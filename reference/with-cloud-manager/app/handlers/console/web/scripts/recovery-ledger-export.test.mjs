@@ -42,12 +42,13 @@ test('exports all filtered pages from the beginning and preserves exact millisec
     calls.push(path)
     return calls.length === 1 ? envelope([item('restore')], 'page-2') : envelope([item('restore', 'other-rack')])
   })
-  const report = await collectRecoveryReport(base, scope, 'kind=site-pvc-recovery&outcome=missed&after=ignored', new AbortController().signal)
+  const filters = 'kind=site-pvc-recovery&outcome=missed&from=2026-12-01&through=2026-12-15'
+  const report = await collectRecoveryReport(base, scope, filters + '&after=ignored', new AbortController().signal)
   assert.deepEqual(calls, [
-    base + '/recovery-operations?kind=site-pvc-recovery&outcome=missed',
-    base + '/recovery-operations?kind=site-pvc-recovery&outcome=missed&after=page-2',
+    base + '/recovery-operations?' + filters,
+    base + '/recovery-operations?' + filters + '&after=page-2',
   ])
-  assert.deepEqual(report.filters, { kind: 'site-pvc-recovery', outcome: 'missed' })
+  assert.deepEqual(report.filters, { kind: 'site-pvc-recovery', outcome: 'missed', from: '2026-12-01', through: '2026-12-15' })
   assert.equal(report.tenant, scope.tenant)
   assert.equal(report.project, scope.project)
   assert.ok(report.started_at <= report.finished_at)

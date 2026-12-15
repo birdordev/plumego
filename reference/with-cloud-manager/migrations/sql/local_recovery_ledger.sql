@@ -21,6 +21,8 @@ WITH page AS MATERIALIZED (
         AND ($3='' OR connector_id=$3)
         AND ($4='' OR CASE WHEN plan->>'kind'='site-project-release' THEN 'site-project-data-restore' ELSE plan->>'kind' END=$4)
         AND ($5='' OR status=$5)
+        AND ($10::timestamptz IS NULL OR created_at >= $10)
+        AND ($11::timestamptz IS NULL OR created_at < $11)
         AND ($6::timestamptz IS NULL OR (created_at,connector_id COLLATE "C",operation_id COLLATE "C")<($6,$7::text,$8::text))
         AND ($9='' OR CASE
             WHEN plan->>'kind' IN ('site-postgres-restore','site-postgres-stream-restore','site-mysql-restore')

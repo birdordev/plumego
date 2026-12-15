@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { translate } from '@/shared/i18n/runtime'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
-import { recoveryConnector, recoveryKind, recoveryOutcome, recoveryStatus } from './api'
+import { recoveryConnector, recoveryDate, recoveryKind, recoveryOutcome, recoveryStatus } from './api'
 import { recoveryKindLabel, recoveryOutcomeLabel, recoveryStatusLabel } from './labels'
 import { RecoveryLedgerTable } from './RecoveryLedgerTable'
 import { RecoveryLedgerExport } from './RecoveryLedgerExport'
@@ -18,18 +18,24 @@ function LedgerWorkspace({ base, tenant, project, filters, commitFilters, admin 
   const [kind, setKind] = useState(applied.get('kind') ?? '')
   const [status, setStatus] = useState(applied.get('status') ?? '')
   const [outcome, setOutcome] = useState(recoveryOutcome.safeParse(applied.get('outcome')).data ?? '')
+  const [from, setFrom] = useState(applied.get('from') ?? '')
+  const [through, setThrough] = useState(applied.get('through') ?? '')
   const [after, setAfter] = useState('')
   const [revision, refresh] = useState(0)
   const connectorOK = connector === '' || recoveryConnector.safeParse(connector).success
+  const datesOK = (!from || recoveryDate.safeParse(from).success) && (!through || recoveryDate.safeParse(through).success) &&
+    (!from || !through || from <= through)
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!connectorOK) return
+    if (!connectorOK || !datesOK) return
     const selected = new URLSearchParams()
     if (connector) selected.set('connector', connector)
     if (kind) selected.set('kind', kind)
     if (status) selected.set('status', status)
     if (outcome) selected.set('outcome', outcome)
+    if (from) selected.set('from', from)
+    if (through) selected.set('through', through)
     setAfter('')
     commitFilters(selected.toString())
   }
@@ -39,6 +45,8 @@ function LedgerWorkspace({ base, tenant, project, filters, commitFilters, admin 
     setKind('')
     setStatus('')
     setOutcome('')
+    setFrom('')
+    setThrough('')
     setAfter('')
     commitFilters('')
   }
@@ -72,10 +80,19 @@ function LedgerWorkspace({ base, tenant, project, filters, commitFilters, admin 
           {recoveryOutcome.options.map((option) => <option key={option} value={option}>{recoveryOutcomeLabel(option)}</option>)}
         </select>
       </label>
-      <button type="submit" disabled={!connectorOK}>{translate('recovery_ledger.apply')}</button>
+      <label>{translate('recovery_ledger.created_from')}
+        <input type="date" min="0001-01-01" max="9999-12-31" value={from} aria-invalid={!datesOK}
+          onChange={(event) => setFrom(event.currentTarget.value)} />
+      </label>
+      <label>{translate('recovery_ledger.created_through')}
+        <input type="date" min="0001-01-01" max="9999-12-31" value={through} aria-invalid={!datesOK}
+          onChange={(event) => setThrough(event.currentTarget.value)} />
+      </label>
+      <button type="submit" disabled={!connectorOK || !datesOK}>{translate('recovery_ledger.apply')}</button>
       <button type="button" onClick={clear}>{translate('ui.clear_filters')}</button>
     </form>
     {!connectorOK && <p role="alert">{translate('recovery_ledger.invalid_connector')}</p>}
+    {!datesOK && <p role="alert">{translate('recovery_ledger.invalid_dates')}</p>}
     <div className="row-actions">
       {admin && <a href={workspaceHref(project, 'local-runtime', siteQuery.toString())}>{translate('recovery_ledger.open_site')}</a>}
       <button type="button" onClick={() => { setAfter(''); refresh((value) => value + 1) }}>{translate('ui.refresh_list')}</button>

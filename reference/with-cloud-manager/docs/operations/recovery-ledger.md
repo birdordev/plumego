@@ -2,6 +2,8 @@
 
 项目成员可在「操作」中打开「站点恢复台账」，按连接器、恢复类型和审批或执行状态查询。点击操作编号进入原操作单。操作单保留原来的独立审批和站点执行流程，项目管理员也可从台账跳到站点交付页面发起预检。
 
+创建日期可单独填写起始日或截止日，按 UTC 计算且包含所选日期的全天。筛选、分页及报告导出使用同一范围。日期筛选依据操作创建时间。
+
 台账涵盖站点联合恢复演练、PVC 文件级恢复、PostgreSQL 与 MySQL 时间点恢复、ClickHouse 分片与 Keeper 恢复、Redis／Valkey AOF 恢复、原生项目隔离恢复，以及既有的站点数据库恢复。
 
 有测量目标的计划会显示 RPO／RTO 上限。执行器提供经服务端校验的回执后，台账进一步显示实测值、是否达标及回读时间。不同恢复类型按各自批准的恢复点或窗口计算 RPO。恢复完成但未达到时限或数据目标时，回执仍保留实际测量值。只记录恢复状态的历史操作显示未测量。
@@ -14,4 +16,4 @@
 
 部署时先应用迁移 `0425_local_recovery_ledger`，再更新 API 和控制台。台账沿用项目查看权限。审批对象、制品摘要和各引擎的回执明细见原操作单。
 
-`GET /v1/tenants/{tenant}/projects/{project}/recovery-operations` 支持可选的 `connector`、`kind`、`status`、`outcome` 和 `after`。`outcome` 可取 `met`（达标）、`missed`（超限）、`pending`（等待读回）、`unmeasured`（终态缺测）或 `unbudgeted`（未设目标）。响应按创建时间倒序，每页最多 50 条。下一页使用服务端返回的 `next`，游标绑定项目和筛选条件。同一操作编号在不同连接器下分别显示。返回的 RPO／RTO 数值是十进制字符串，单位为毫秒。先更新 API，再更新控制台即可启用新筛选。
+`GET /v1/tenants/{tenant}/projects/{project}/recovery-operations` 支持可选的 `connector`、`kind`、`status`、`outcome`、`from`、`through` 和 `after`。`outcome` 可取 `met`（达标）、`missed`（超限）、`pending`（等待读回）、`unmeasured`（终态缺测）或 `unbudgeted`（未设目标）。`from` 和 `through` 使用 `YYYY-MM-DD`，起始日期不得晚于截止日期。响应按创建时间倒序，每页最多 50 条。下一页使用服务端返回的 `next`，游标绑定项目和筛选条件。同一操作编号在不同连接器下分别显示。返回的 RPO／RTO 数值是十进制字符串，单位为毫秒。先更新 API，再更新控制台即可启用新筛选。

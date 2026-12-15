@@ -109,6 +109,53 @@ func TestAcceptanceRecoveryLedger(t *testing.T) {
 	}
 	assertRecoveryLedgerCache(t, send)
 	assertRecoveryLedgerOutcomeFilters(t, db, send)
+	assertRecoveryLedgerDateFilters(t, db, send)
+}
+
+func assertRecoveryLedgerDateFilters(t *testing.T, db *sql.DB, send diagnosticSend) {
+	t.Helper()
+	diagnosticExec(t, db, `INSERT INTO cmp_local_operations
+		(tenant_id,project_id,connector_id,operation_id,plan,requester,status,created_at)
+		SELECT 'tenant','project','second',id,'{"kind":"site-postgres-restore","target":"billing","sha256":"fixture"}',
+			'admin','succeeded',created_at
+		FROM (
+			SELECT 'dated-'||i AS id, '2040-02-29 00:00:00+00'::timestamptz + i * interval '1 second' AS created_at
+			FROM generate_series(0,50) AS fixture(i)
+			UNION ALL VALUES
+				('before-midnight','2040-02-28 23:59:59.999999+00'::timestamptz),
+				('last-microsecond','2040-02-29 23:59:59.999999+00'::timestamptz),
+				('next-midnight','2040-03-01 00:00:00+00'::timestamptz)
+		) AS dates`)
+
+	const filtered = recoveryLedgerPath + "?connector=second&kind=site-postgres-restore&status=succeeded"
+	const from = "&from=2040-02-29"
+	const through = "&through=2040-02-29"
+	var first, second recoveryLedgerTestPage
+	send("GET", filtered+from+through, "viewer", "", 200, &first)
+	if len(first.Items) != 50 || first.Next == "" || first.Items[0].ID != "last-microsecond" {
+		t.Fatalf("unexpected first date-window page: %d records, cursor present=%t", len(first.Items), first.Next != "")
+	}
+	after := "&after=" + url.QueryEscape(first.Next)
+	send("GET", filtered+from+through+after, "viewer", "", 200, &second)
+	if len(second.Items) != 2 || second.Next != "" || second.Items[0].ID != "dated-1" || second.Items[1].ID != "dated-0" {
+		t.Fatalf("unexpected date-window continuation: %+v", second)
+	}
+	send("GET", filtered+from+after, "viewer", "", 400, nil)
+	send("GET", filtered+through+after, "viewer", "", 400, nil)
+
+	var openEnd, openStart recoveryLedgerTestPage
+	send("GET", filtered+"&from=2040-03-01", "viewer", "", 200, &openEnd)
+	if len(openEnd.Items) != 1 || openEnd.Items[0].ID != "next-midnight" {
+		t.Fatalf("unexpected open-ended date window: %+v", openEnd)
+	}
+	send("GET", filtered+"&through=2040-02-28", "viewer", "", 200, &openStart)
+	if len(openStart.Items) != 1 || openStart.Items[0].ID != "before-midnight" {
+		t.Fatalf("unexpected open-start date window: %+v", openStart)
+	}
+	for _, query := range []string{"from=2040-02-30", "through=2040-2-09", "from=0000-01-01", "through=2040-02-29T00:00:00Z",
+		"from=2040-03-01&through=2040-02-29", "from=2040-02-29&from=2040-02-28", "through="} {
+		send("GET", recoveryLedgerPath+"?"+query, "viewer", "", 400, nil)
+	}
 }
 
 func assertRecoveryLedgerOutcomeFilters(t *testing.T, db *sql.DB, send diagnosticSend) {

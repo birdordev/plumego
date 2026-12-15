@@ -11,6 +11,7 @@ export const recoveryStatus = z.enum(['requested', 'approved', 'claimed', 'uncer
 export const recoveryOutcome = z.enum(['met', 'missed', 'pending', 'unmeasured', 'unbudgeted'])
 export type RecoveryOutcome = z.infer<typeof recoveryOutcome>
 export const recoveryConnector = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u)
+export const recoveryDate = z.iso.date().refine((date) => date >= '0001-01-01')
 const duration = z.string().regex(/^(0|[1-9][0-9]{0,18})$/u)
 const entry = z.strictObject({
   connector: recoveryConnector,

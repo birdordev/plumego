@@ -21,6 +21,8 @@ type recoveryLedgerQuery struct {
 	Kind      string
 	Status    string
 	Outcome   string
+	From      *time.Time
+	Before    *time.Time
 	After     string
 }
 
@@ -54,6 +56,12 @@ func (q recoveryLedgerQuery) cursor(scope identity.Scope) (recoveryLedgerCursor,
 	if q.Outcome != "" {
 		filter += "\x00" + q.Outcome
 	}
+	if q.From != nil {
+		filter += "\x00from=" + q.From.Format(time.DateOnly)
+	}
+	if q.Before != nil {
+		filter += "\x00before=" + q.Before.Format(time.DateOnly)
+	}
 	fingerprint := digest([]byte(filter))
 	if q.After == "" {
 		return recoveryLedgerCursor{Fingerprint: fingerprint}, nil
@@ -82,7 +90,8 @@ func (s Store) recoveryLedger(ctx context.Context, token string, scope identity.
 			after = &cursor.CreatedAt
 		}
 		rows, err := tx.QueryContext(ctx, migrations.LocalRecoveryLedger(), scope.Tenant, scope.Project,
-			query.Connector, query.Kind, query.Status, after, cursor.Connector, cursor.ID, query.Outcome)
+			query.Connector, query.Kind, query.Status, after, cursor.Connector, cursor.ID, query.Outcome,
+			query.From, query.Before)
 		if err != nil {
 			return err
 		}
