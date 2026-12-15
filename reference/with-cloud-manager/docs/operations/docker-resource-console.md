@@ -25,6 +25,12 @@ Docker Engine 和 Colima 的 Docker 后端使用站点登记的 Unix socket。�
 
 在隔离 Docker 引擎中，将 `CMP_TEST_DOCKER_RESOURCE_PROFILE` 指向包含 `application` 镜像、`private` 网络和 `data` 卷的一次性配置，运行 `go test ./app/localruntime -run '^TestLiveDockerResources$' -v`。测试覆盖六项操作、拒绝派发、只读对账和已创建容器引用拦截。
 
+## Rootless Podman 资源验收
+
+准备独立的 rootless Podman 引擎及其 Unix socket，以该引擎所属的非特权用户运行连接器。使用 `site-delivery container-engine-id -engine-runtime podman -engine-socket "$socket"` 获取配置所需的 `engine_id`，并将该资源配置登记在连接器的 `podman_resource_profiles`。镜像使用验证环境可访问的固定仓库摘要。
+
+将 `CMP_TEST_PODMAN_RESOURCE_PROFILE` 指向包含 `application` 镜像、`private` 网络和 `data` 卷的一次性配置，在云管模块运行 `go test ./app/localruntime -run '^TestLiveRootlessPodmanResources$' -v`。测试通过原生 API 验证引擎的 rootless 状态，覆盖六项操作、拒绝派发、未启动容器的引用保护和丢失回执后的只读对账。删除发出后，原计划仍绑定已批准的删除前基线；连接器确认目标已不存在才补报成功。配置或引擎身份变更会阻止对账。
+
 
 ## 私有镜像仓库认证
 

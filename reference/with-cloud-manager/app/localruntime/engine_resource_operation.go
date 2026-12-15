@@ -101,9 +101,17 @@ func (p resourceEngine) verifyResourceBinding(plan OperationPlan, target engineR
 		return nil
 	}
 	bound, err := p.plan(plan.Action, target, "")
-	if err != nil || bound.ArtifactSHA256 != plan.ArtifactSHA256 ||
-		bound.SHA256 != podmanResourceFingerprint(plan.ArtifactSHA256, plan.BaselineSHA256, plan.Action, target.logical) {
+	if err != nil || !plan.valid() {
 		return errors.Join(ErrConflict, err)
+	}
+	_, creating := engineResourceAction(plan.Action)
+	if !creating {
+		// A successful removal leaves no resource from which to rebuild the approved baseline.
+		bound.BaselineSHA256 = plan.BaselineSHA256
+		bound.SHA256 = podmanResourceFingerprint(bound.ArtifactSHA256, bound.BaselineSHA256, bound.Action, bound.Resource)
+	}
+	if bound != plan {
+		return ErrConflict
 	}
 	return nil
 }
