@@ -114,6 +114,12 @@ func projectReleasePreflightHTTP() connectorPreflightHTTP[projectReleaseTargets,
 					Properties: map[string]openapi.Schema{"id": openapi.String, "manifest_sha256": openapi.String,
 						"payload_sha256": openapi.String, "bytes": openapi.Integer}},
 			}},
+			"data_seed": {Type: "object", Properties: map[string]openapi.Schema{
+				"project": openapi.String,
+				"source": {Type: "object", Properties: map[string]openapi.Schema{
+					"operation": openapi.String, "plan_sha256": openapi.String, "tree_sha256": openapi.String,
+				}},
+			}},
 			"data_restore": {Type: "object", Properties: map[string]openapi.Schema{
 				"reference_at": openapi.String,
 				"source": {Type: "object", Properties: map[string]openapi.Schema{

@@ -168,6 +168,18 @@ func main() {
 	}
 	fmt.Println("<3>connection refused native-project-fixture")
 	err := http.ListenAndServe(%q, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == %q {
+			data := os.Getenv("PLUMEGO_PROJECT_DATA")
+			body, err := os.ReadFile(filepath.Join(data, ".application-state"))
+			if err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if _, err := w.Write(body); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+			}
+			return
+		}
 		if r.URL.Path != %q {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -179,7 +191,7 @@ func main() {
 	}))
 	panic(err)
 }
-`, version, "127.0.0.1:"+port, "/"+name, status, version)
+`, version, "127.0.0.1:"+port, "/"+name+"/state", "/"+name, status, version)
 		if err := os.WriteFile(source, []byte(code), 0600); err != nil {
 			t.Fatal(err)
 		}

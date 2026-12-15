@@ -13,9 +13,9 @@ import (
 	"with-cloud-manager/app/delivery"
 )
 
-func verifyProjectDataBackup(t *testing.T, ctx context.Context, cfg collectorConfig, name, source string) OperationPlan {
+func verifyProjectDataBackup(t *testing.T, ctx context.Context, cfg collectorConfig, name, source, endpoint string) OperationPlan {
 	t.Helper()
-	stagingRoot := filepath.Join(filepath.Dir(source), "backups")
+	stagingRoot := filepath.Join(filepath.Dir(filepath.Dir(source)), "backups")
 	if err := os.Mkdir(stagingRoot, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func verifyProjectDataBackup(t *testing.T, ctx context.Context, cfg collectorCon
 	if state, sent, proof, err := projectDataBackupOperation(ctx, cfg, newer, true, allow); state != "data_backed_up" || !sent || proof == nil || err != nil {
 		t.Fatalf("newer restore point: %q %t %+v %v", state, sent, proof, err)
 	}
-	verifyProjectDataReclaim(t, ctx, cfg, name, repo, source, *proof, delivery.ProjectDataSnapshotID(newID))
+	verifyProjectDataReclaim(t, ctx, cfg, name, repo, source, endpoint, *proof, delivery.ProjectDataSnapshotID(newID))
 	if export := os.Getenv("CMP_TEST_PROJECT_DATA_BACKUP_PROOF"); export != "" {
 		writeProjectWebJSON(t, export, proof)
 	}

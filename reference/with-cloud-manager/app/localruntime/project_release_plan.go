@@ -8,16 +8,17 @@ import (
 )
 
 type projectReleaseManifest struct {
-	Target           projectReleaseTarget         `json:"target"`
-	IntentSHA        string                       `json:"intent_sha256"`
-	PreviousState    string                       `json:"previous_state"`
-	PreviousFragment string                       `json:"previous_fragment_sha256,omitempty"`
-	PreviousStartup  string                       `json:"previous_startup,omitempty"`
-	Edit             *projectReleaseLimitEdit     `json:"limit_edit,omitempty"`
-	Registration     *projectRegistrationManifest `json:"registration,omitempty"`
-	DataRestore      *projectDataRestoreManifest  `json:"data_restore,omitempty"`
-	DataReclaim      *projectDataReclaimManifest  `json:"data_reclaim,omitempty"`
-	DataBackup       *projectDataBackupManifest   `json:"data_backup,omitempty"`
+	Target           projectReleaseTarget          `json:"target"`
+	IntentSHA        string                        `json:"intent_sha256"`
+	PreviousState    string                        `json:"previous_state"`
+	PreviousFragment string                        `json:"previous_fragment_sha256,omitempty"`
+	PreviousStartup  string                        `json:"previous_startup,omitempty"`
+	Edit             *projectReleaseLimitEdit      `json:"limit_edit,omitempty"`
+	Registration     *projectRegistrationManifest  `json:"registration,omitempty"`
+	DataSeed         *delivery.ProjectDataSeedPlan `json:"data_seed,omitempty"`
+	DataRestore      *projectDataRestoreManifest   `json:"data_restore,omitempty"`
+	DataReclaim      *projectDataReclaimManifest   `json:"data_reclaim,omitempty"`
+	DataBackup       *projectDataBackupManifest    `json:"data_backup,omitempty"`
 }
 
 type projectReleaseLimitEdit struct {
@@ -40,7 +41,8 @@ func (p OperationPlan) projectReleaseManifest() (projectReleaseManifest, bool) {
 	}
 	if (p.Action == delivery.ProjectDataBackup) != (m.DataBackup != nil) ||
 		(p.Action == delivery.ProjectDataReclaim) != (m.DataReclaim != nil) ||
-		(p.Action == delivery.ProjectDataRestore) != (m.DataRestore != nil) {
+		(p.Action == delivery.ProjectDataRestore) != (m.DataRestore != nil) ||
+		(p.Action == delivery.ProjectDataSeed) != (m.DataSeed != nil) {
 		return m, false
 	}
 	if p.Action == projectRegistrationAction {
@@ -60,6 +62,11 @@ func (p OperationPlan) projectReleaseManifest() (projectReleaseManifest, bool) {
 	}
 	if m.DataReclaim != nil && (!m.DataReclaim.matches(m.Target) ||
 		m.DataReclaim.Plan.SHA256 != m.IntentSHA || m.IntentSHA != p.BaselineSHA256) {
+		return m, false
+	}
+	if m.DataSeed != nil && (!m.DataSeed.Valid() || m.DataSeed.Original != m.Target.Name || m.DataSeed.HostSHA != m.Target.HostSHA256 ||
+		m.DataSeed.PolicySHA != m.Target.SeedSHA || !strings.HasPrefix(m.DataSeed.Project, m.Target.SeedPrefix) ||
+		m.DataSeed.SHA256 != m.IntentSHA || m.IntentSHA != p.BaselineSHA256) {
 		return m, false
 	}
 	if m.DataRestore != nil && (!m.DataRestore.matches(m.Target) ||
@@ -95,7 +102,7 @@ func canonicalProjectReleaseManifest(m projectReleaseManifest, raw string) bool 
 }
 
 func validProjectReleaseBaseline(m projectReleaseManifest) bool {
-	if m.Target.Action == delivery.ProjectReclaim || m.Target.Action == delivery.ProjectDataBackup || m.Target.Action == delivery.ProjectDataReclaim || m.Target.Action == delivery.ProjectDataRestore {
+	if m.Target.Action == delivery.ProjectReclaim || m.Target.Action == delivery.ProjectDataBackup || m.Target.Action == delivery.ProjectDataReclaim || m.Target.Action == delivery.ProjectDataRestore || m.Target.Action == delivery.ProjectDataSeed {
 		return m.Edit == nil && m.PreviousState == "retired" && m.PreviousFragment == "" && m.PreviousStartup == ""
 	}
 	if m.Target.Action == delivery.ProjectRetire {

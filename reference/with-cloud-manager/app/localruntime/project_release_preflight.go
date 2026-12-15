@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"with-cloud-manager/app/delivery"
@@ -23,6 +24,8 @@ type projectReleaseTarget struct {
 	Action       string                             `json:"action"`
 	Registration delivery.ProjectRegistrationPolicy `json:"registration,omitzero"`
 	DataBackup   delivery.ProjectDataBackupPolicy   `json:"data_backup,omitzero"`
+	SeedSHA      string                             `json:"seed_sha256,omitempty"`
+	SeedPrefix   string                             `json:"seed_prefix,omitempty"`
 	RestoreSHA   string                             `json:"restore_sha256,omitempty"`
 	Reclaim      delivery.ProjectReclaimPolicy      `json:"reclaim,omitzero"`
 }
@@ -36,6 +39,15 @@ func (t projectReleaseTarget) key() string {
 }
 
 func (t projectReleaseTarget) valid() bool {
+	if t.Action == delivery.ProjectDataSeed {
+		prefix, ok := strings.CutSuffix(t.SeedPrefix, "-")
+		return ok && len(t.SeedPrefix) <= 40 && delivery.ValidNativeProjectName(prefix) && t.Valid() && validSHA(t.SeedSHA) &&
+			t.RestoreSHA == "" && t.DataBackup == (delivery.ProjectDataBackupPolicy{}) &&
+			t.Registration == (delivery.ProjectRegistrationPolicy{}) && t.Reclaim == (delivery.ProjectReclaimPolicy{})
+	}
+	if t.SeedSHA != "" || t.SeedPrefix != "" {
+		return false
+	}
 	if t.Action == delivery.ProjectDataRestore {
 		return t.Valid() && t.DataBackup.Valid() && validSHA(t.RestoreSHA) &&
 			t.Registration == (delivery.ProjectRegistrationPolicy{}) && t.Reclaim == (delivery.ProjectReclaimPolicy{})
@@ -69,7 +81,7 @@ func (t projectReleaseTargets) empty() bool { return len(t) == 0 }
 
 func (t projectReleaseTargets) valid() bool {
 	actions := projectReleaseActions()
-	if t == nil || len(t) > delivery.MaxProjectReleaseProfiles*(len(actions)+1)+maxProjectRegistrations+3*maxProjectDataBackups {
+	if t == nil || len(t) > delivery.MaxProjectReleaseProfiles*(len(actions)+1)+maxProjectRegistrations+4*maxProjectDataBackups {
 		return false
 	}
 	for key, item := range t {
@@ -86,6 +98,7 @@ type projectReleasePreflightInput struct {
 	Generation  string                             `json:"generation"`
 	Limits      *delivery.ProjectResourceLimits    `json:"limits,omitempty"`
 	Draft       *delivery.ProjectRegistrationDraft `json:"registration,omitempty"`
+	DataSeed    *projectDataSeedInput              `json:"data_seed,omitempty"`
 	DataRestore *projectDataRestoreInput           `json:"data_restore,omitempty"`
 	DataReclaim *projectDataReclaimSource          `json:"data_reclaim,omitempty"`
 }
@@ -96,14 +109,18 @@ func (i projectReleasePreflightInput) valid() bool {
 	return workspaceJobID.MatchString(i.ID) && validSHA(i.Profile) && validSHA(i.Generation) &&
 		(i.Limits == nil || i.Limits.Valid()) && (i.Draft == nil || i.Limits == nil && i.Draft.Valid()) &&
 		(i.DataReclaim == nil || i.Draft == nil && i.Limits == nil && i.DataReclaim.valid()) &&
-		(i.DataRestore == nil || i.Draft == nil && i.Limits == nil && i.DataReclaim == nil && i.DataRestore.valid())
+		(i.DataRestore == nil || i.Draft == nil && i.Limits == nil && i.DataReclaim == nil && i.DataRestore.valid()) &&
+		(i.DataSeed == nil || i.Draft == nil && i.Limits == nil && i.DataReclaim == nil && i.DataRestore == nil && i.DataSeed.valid())
 }
 
 func (i projectReleasePreflightInput) matches(targets projectReleaseTargets) bool {
 	target, ok := targets[i.Profile]
 	if !ok || target.Generation != i.Generation || (target.Action == delivery.ProjectDataReclaim) != (i.DataReclaim != nil) ||
-		(target.Action == delivery.ProjectDataRestore) != (i.DataRestore != nil) {
+		(target.Action == delivery.ProjectDataRestore) != (i.DataRestore != nil) || (target.Action == delivery.ProjectDataSeed) != (i.DataSeed != nil) {
 		return false
+	}
+	if i.DataSeed != nil {
+		return i.DataSeed.matches(target)
 	}
 	if target.Action == projectRegistrationAction {
 		return i.Draft != nil && i.Limits == nil && target.Registration.Allows(*i.Draft)
@@ -119,6 +136,10 @@ func (i projectReleasePreflightInput) matchesPlan(plan OperationPlan) bool {
 	}
 	if (m.DataReclaim != nil) != (i.DataReclaim != nil) ||
 		m.DataReclaim != nil && m.DataReclaim.Source != *i.DataReclaim {
+		return false
+	}
+	if (m.DataSeed != nil) != (i.DataSeed != nil) ||
+		m.DataSeed != nil && (m.DataSeed.Project != i.DataSeed.Project || m.DataSeed.Source != i.DataSeed.Source) {
 		return false
 	}
 	if (m.DataRestore != nil) != (i.DataRestore != nil) ||
@@ -194,6 +215,15 @@ func (a agent) pollProjectReleasePreflights(ctx context.Context) error {
 					switch target.Action {
 					case delivery.ProjectReclaim:
 						return prepareProjectReclaim(ctx, a.config, paths[work.Profile], target)
+					case delivery.ProjectDataSeed:
+						if work.DataSeed != nil {
+							for _, profile := range a.config.ProjectDataBackups {
+								if profile.Project == target.Name {
+									return prepareProjectDataSeed(ctx, a.config, profile, target, *work.DataSeed)
+								}
+							}
+						}
+						return nil, ErrConflict
 					case delivery.ProjectDataRestore:
 						if work.DataRestore != nil {
 							for _, profile := range a.config.ProjectDataBackups {
@@ -280,6 +310,14 @@ func describeProjectReleaseCatalog(ctx context.Context, cfg collectorConfig) (pr
 		}
 	}
 	for _, backup := range cfg.ProjectDataBackups {
+		if backup.SeedTemplate != "" {
+			target, err := describeProjectDataSeedTarget(ctx, cfg, backup)
+			if err == nil {
+				targets[target.key()], paths[target.key()] = target, backup.Repository
+			} else if !errors.Is(err, os.ErrNotExist) {
+				catalogErr = errors.Join(catalogErr, err)
+			}
+		}
 		if backup.RestoreDirectory != "" {
 			target, err := describeProjectDataRestoreTarget(ctx, cfg, backup)
 			if err == nil {

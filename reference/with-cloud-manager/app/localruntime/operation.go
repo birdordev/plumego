@@ -382,6 +382,9 @@ func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataBackup {
 		return state == "data_backed_up"
 	}
+	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataSeed {
+		return state == projectDataSeeded
+	}
 	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataRestore {
 		return state == projectDataRestored
 	}
@@ -569,7 +572,8 @@ func (p OperationPlan) rollbackObserved(state string) bool {
 
 func (p OperationPlan) rejectionObserved(state string) bool {
 	if p.Kind == projectReleaseKind && (p.Action == delivery.ProjectDataReclaim && state == projectDataReclaimNotStarted ||
-		p.Action == delivery.ProjectDataRestore && state == projectDataRestoreNotPublished) {
+		p.Action == delivery.ProjectDataRestore && state == projectDataRestoreNotPublished ||
+		p.Action == delivery.ProjectDataSeed && state == projectDataSeedNotPublished) {
 		return true
 	}
 	if p.hostServiceBound() && state == serviceNotDispatched {

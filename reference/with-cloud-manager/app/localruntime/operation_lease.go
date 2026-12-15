@@ -22,7 +22,7 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 		// 项目权限事务串行化领取，发布、卷清理和数据库恢复共享项目互斥键。
 		op, err := scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET
 			status='uncertain',lease_hash=$4,observe_after=clock_timestamp()+CASE WHEN plan->>'kind' IN ('`+projectRuntimeInstallKind+`','`+keeperApprovalKind+`','`+chRestoreKind+`','`+cacheAOFRestoreKind+`')
-				THEN interval '3 minutes' WHEN plan->>'kind'='site-project-release' AND plan->>'action' IN ('backup-data','reclaim-data','restore-data')
+				THEN interval '3 minutes' WHEN plan->>'kind'='site-project-release' AND plan->>'action' IN ('backup-data','reclaim-data','restore-data','seed-data')
 				THEN interval '15 minutes' ELSE interval '30 seconds' END`+operationScope+` AND operation_id=(
 			SELECT operation_id FROM cmp_local_operations`+operationScope+` AND status IN ('claimed','uncertain')
 				AND (claim_until<=clock_timestamp() OR (status='uncertain' AND plan->>'kind'='site-firewall'
@@ -43,7 +43,7 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 		op, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations AS chosen SET
 			status='claimed',lease_hash=$4,claim_until=clock_timestamp()+interval '3 minutes',
 			run_until=clock_timestamp()+CASE WHEN chosen.plan->>'kind' IN (`+longRunningOperationKinds+`)
-				THEN interval '2 hours' WHEN chosen.plan->>'kind'='site-project-release' AND chosen.plan->>'action' IN ('backup-data','reclaim-data','restore-data')
+				THEN interval '2 hours' WHEN chosen.plan->>'kind'='site-project-release' AND chosen.plan->>'action' IN ('backup-data','reclaim-data','restore-data','seed-data')
 				THEN interval '2 hours' WHEN chosen.plan->>'kind'='`+hostMountKind+`' AND chosen.plan->>'action'='`+restoreThinCrossPool+`'
 				THEN interval '2 hours' WHEN chosen.plan->>'action'='pull-image'
 					AND (chosen.plan->>'kind'='`+dockerResourceKind+`' OR

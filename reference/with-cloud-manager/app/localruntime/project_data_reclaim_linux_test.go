@@ -13,7 +13,7 @@ import (
 	"with-cloud-manager/app/delivery"
 )
 
-func verifyProjectDataReclaim(t *testing.T, ctx context.Context, cfg collectorConfig, name, repo, source string,
+func verifyProjectDataReclaim(t *testing.T, ctx context.Context, cfg collectorConfig, name, repo, source, endpoint string,
 	proof delivery.ProjectDataBackupEvidence, newer string,
 ) {
 	t.Helper()
@@ -102,7 +102,7 @@ func verifyProjectDataReclaim(t *testing.T, ctx context.Context, cfg collectorCo
 			t.Fatal("deleted data still advertised for backup")
 		}
 	}
-	verifyApprovedProjectDataRestore(t, ctx, cfg, name, repo, source, proof)
+	verifyApprovedProjectDataRestore(t, ctx, cfg, name, repo, source, endpoint, proof)
 }
 
 func verifyCentralProjectDataReclaim(t *testing.T, ctx context.Context, cfg collectorConfig, name, repo, source string,

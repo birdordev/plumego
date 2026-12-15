@@ -1,0 +1,14 @@
+{
+  "project_data_seed.action": "Import recovered project data",
+  "project_data_seed.no_targets": "No import template is configured for this project",
+  "project_data_seed.preflight": "Verify project data import",
+  "project_data_seed.ineligible": "The recovered data, template, or new project directory could not be verified",
+  "project_data_seed.source": "Verified restore operation",
+  "project_data_seed.no_restores": "No completed isolated restore on this page",
+  "project_data_seed.project": "New project name",
+  "project_data_seed.invalid_project": "Enter an unused project name with the configured prefix",
+  "project_data_seed.template": "Destination template fingerprint",
+  "project_data_seed.effect": "The operation prepares a data directory for a new project. Registration and deployment each require their own approval.",
+  "project_data_seed.complete": "Recovered data imported",
+  "project_data_seed.not_published": "The project data directory was not published"
+}

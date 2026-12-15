@@ -1,0 +1,14 @@
+{
+  "project_data_seed.action": "导入已恢复的项目数据",
+  "project_data_seed.no_targets": "站点未配置该项目的数据导入模板",
+  "project_data_seed.preflight": "预检项目数据导入",
+  "project_data_seed.ineligible": "无法核验恢复数据、模板或新项目目录",
+  "project_data_seed.source": "已验证的恢复操作",
+  "project_data_seed.no_restores": "当前页没有完成的隔离恢复",
+  "project_data_seed.project": "新项目名称",
+  "project_data_seed.invalid_project": "请输入符合模板前缀且未使用的项目名称",
+  "project_data_seed.template": "目标模板摘要",
+  "project_data_seed.effect": "此操作为新项目准备数据目录。项目登记和发布分别审批。",
+  "project_data_seed.complete": "已导入恢复数据",
+  "project_data_seed.not_published": "项目数据目录尚未发布"
+}

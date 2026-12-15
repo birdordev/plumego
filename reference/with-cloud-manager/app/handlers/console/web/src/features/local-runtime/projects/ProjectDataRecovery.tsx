@@ -9,14 +9,16 @@ import { readNativeProject } from './api'
 import type { defineConnectorPreflight } from '../delivery/connector-preflight-api'
 import type { ProjectReleaseTarget } from './release-schema'
 
+type RecoveryMode = 'reclaim-data' | 'restore-data' | 'seed-data'
+
 type RecoveryAPI = ReturnType<typeof defineConnectorPreflight<ProjectReleaseTarget>>
 
-export function ProjectDataRecovery({ connector, project, saved, api, restoring }: {
+export function ProjectDataRecovery({ connector, project, saved, api, mode }: {
   connector: string
   project: string
   saved: (operation: LocalOperation) => void
   api: RecoveryAPI
-  restoring: boolean
+  mode: RecoveryMode
 }) {
   const [before, setBefore] = useState('')
   const target = connector + '/native-projects/' + encodeURIComponent(project)
@@ -24,40 +26,53 @@ export function ProjectDataRecovery({ connector, project, saved, api, restoring 
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   return <ProjectBackupPage key={before} connector={connector} page={result.data.releases}
-    before={before} setBefore={setBefore} saved={saved} api={api} restoring={restoring} />
+    before={before} setBefore={setBefore} saved={saved} api={api} mode={mode} />
 }
 
-function ProjectBackupPage({ connector, page, before, setBefore, saved, api, restoring }: {
+function ProjectBackupPage({ connector, page, before, setBefore, saved, api, mode }: {
   connector: string
   page: { items: LocalOperation[]; next?: string }
   before: string
   setBefore: (cursor: string) => void
   saved: (operation: LocalOperation) => void
   api: RecoveryAPI
-  restoring: boolean
+  mode: RecoveryMode
 }) {
-  const eligible = useMemo(() => page.items.flatMap((operation) => {
-    const snapshot = operation.receipt?.project_data_backup
-    return operation.plan.action === 'backup-data' && operation.status === 'succeeded' &&
-      operation.write_authorized_at && snapshot ? [{ operation, snapshot }] : []
-  }), [page])
+  const seeding = mode === 'seed-data'
+  const restoring = mode === 'restore-data'
+  const eligible = useMemo(() => page.items.filter((operation) =>
+    operation.status === 'succeeded' && operation.write_authorized_at &&
+    (seeding ? operation.plan.action === 'restore-data' && operation.receipt?.project_data_restore
+      : operation.plan.action === 'backup-data' && operation.receipt?.project_data_backup)), [page, seeding])
+  const empty = seeding ? translate('project_data_seed.no_restores') : translate('project_data_reclaim.no_backups')
   return <>
     {eligible.length ? <ConnectorPreflightPanel connector={connector} saved={saved} api={api}
-      option={(target) => target.version}
-      fields={(_, disabled) => <><label>{translate('project_data_reclaim.backup')}
+      option={(target) => seeding ? target.seed_prefix ?? target.version : target.version}
+      fields={(target, disabled) => <><label>{seeding ? translate('project_data_seed.source') : translate('project_data_reclaim.backup')}
         <select name="backup" defaultValue="" required disabled={disabled}>
           <option value="">{translate('ui.please_select_an_item_first')}</option>
-          {eligible.map(({ operation, snapshot }) => <option key={operation.id} value={operation.id}>
-            {dateText(operation.created_at)} · {snapshot.id}
+          {eligible.map((operation) => <option key={operation.id} value={operation.id}>
+            {dateText(operation.created_at)} · {seeding ? operation.receipt?.project_data_restore?.bundle : operation.receipt?.project_data_backup?.id}
           </option>)}
         </select>
-      </label>{restoring && <label>{translate('project_data_restore.reference')}
+      </label>{seeding && <label>{translate('project_data_seed.project')}
+        <input name="newProject" placeholder={target.seed_prefix} maxLength={52} required disabled={disabled} />
+      </label>}{restoring && <label>{translate('project_data_restore.reference')}
         <input type="datetime-local" name="reference" required disabled={disabled} />
       </label>}</>}
-      extraInput={(form) => {
-        const selected = eligible.find(({ operation }) => operation.id === form.get('backup'))
-        if (!selected) throw new Error(translate('project_data_reclaim.no_backups'))
-        const source = { operation: selected.operation.id, snapshot: selected.snapshot }
+      extraInput={(form, target) => {
+        const selected = eligible.find((operation) => operation.id === form.get('backup'))
+        if (!selected) throw new Error(empty)
+        if (seeding) {
+          const project = String(form.get('newProject') ?? '').trim()
+          const proof = selected.receipt?.project_data_restore
+          if (!target.seed_prefix || !project.startsWith(target.seed_prefix) || !/^[a-z0-9][a-z0-9-]{0,50}[a-z0-9]$/u.test(project)) {
+            throw new Error(translate('project_data_seed.invalid_project'))
+          }
+          if (!proof) throw new Error(empty)
+          return { data_seed: { project, source: { operation: selected.id, plan_sha256: proof.plan_sha256, tree_sha256: proof.tree_sha256 } } }
+        }
+        const source = { operation: selected.id, snapshot: selected.receipt?.project_data_backup }
         if (!restoring) return { data_reclaim: source }
         const reference = new Date(String(form.get('reference') ?? ''))
         if (!Number.isFinite(reference.getTime()) || reference.getTime() > Date.now()) {
@@ -66,14 +81,14 @@ function ProjectBackupPage({ connector, page, before, setBefore, saved, api, res
         return { data_restore: { source, reference_at: reference.toISOString() } }
       }}
       labels={{
-        title: restoring ? translate('project_data_restore.action') : translate('project_data_reclaim.action'),
-        empty: restoring ? translate('project_data_restore.no_targets') : translate('project_data_reclaim.no_targets'),
+        title: seeding ? translate('project_data_seed.action') : restoring ? translate('project_data_restore.action') : translate('project_data_reclaim.action'),
+        empty: seeding ? translate('project_data_seed.no_targets') : restoring ? translate('project_data_restore.no_targets') : translate('project_data_reclaim.no_targets'),
         target: translate('delivery.project_release_target'),
-        prepare: restoring ? translate('project_data_restore.preflight') : translate('project_data_reclaim.preflight'),
+        prepare: seeding ? translate('project_data_seed.preflight') : restoring ? translate('project_data_restore.preflight') : translate('project_data_reclaim.preflight'),
         waiting: translate('delivery.project_service_waiting'),
-        ineligible: restoring ? translate('project_data_restore.ineligible') : translate('project_data_reclaim.ineligible'),
+        ineligible: seeding ? translate('project_data_seed.ineligible') : restoring ? translate('project_data_restore.ineligible') : translate('project_data_reclaim.ineligible'),
         unavailable: translate('delivery.project_service_unavailable'),
-      }} /> : <p role="status">{translate('project_data_reclaim.no_backups')}</p>}
+      }} /> : <p role="status">{empty}</p>}
     {before && <button type="button" onClick={() => setBefore('')}>{translate('ui.back_to_first_page')}</button>}
     {page.next && <button type="button" onClick={() => setBefore(page.next ?? '')}>{translate('ui.next_page')}</button>}
   </>

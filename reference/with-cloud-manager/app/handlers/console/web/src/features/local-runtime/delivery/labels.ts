@@ -188,6 +188,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
 }
 
 export function operationActionLabel(kind: string, action: string) {
+  if (kind === 'site-project-release' && action === 'seed-data') return translate('project_data_seed.action')
   if (kind === 'site-project-release' && action === 'restore-data') return translate('project_data_restore.action')
   if (kind === 'site-project-release' && action === 'reclaim-data') return translate('project_data_reclaim.action')
   if (kind === 'site-project-release' && action === 'backup-data') return translate('project_data_backup.action')
@@ -204,6 +205,8 @@ export function operationActionLabel(kind: string, action: string) {
 export function operationReceiptLabel(kind: string, state: string) {
   if ((kind === 'site-project-release' || kind === 'site-project-data-restore') && state === 'data_restored') return translate('project_data_restore.complete')
   if ((kind === 'site-project-release' || kind === 'site-project-data-restore') && state === 'data_restore_not_published') return translate('project_data_restore.not_published')
+  if (kind === 'site-project-release' && state === 'data_seeded') return translate('project_data_seed.complete')
+  if (kind === 'site-project-release' && state === 'data_seed_not_published') return translate('project_data_seed.not_published')
   if (kind === 'site-project-release' && state === 'data_reclaim_not_started') return translate('project_data_reclaim.not_started')
   if (kind === 'site-project-release' && state === 'data_reclaimed') return translate('project_data_reclaim.complete')
   if (kind === 'site-project-release' && state === 'data_backed_up') return translate('project_data_backup.complete')

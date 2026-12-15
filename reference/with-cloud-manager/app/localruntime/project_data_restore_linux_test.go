@@ -11,7 +11,7 @@ import (
 	"with-cloud-manager/app/delivery"
 )
 
-func verifyApprovedProjectDataRestore(t *testing.T, ctx context.Context, cfg collectorConfig, project, repo, source string,
+func verifyApprovedProjectDataRestore(t *testing.T, ctx context.Context, cfg collectorConfig, project, repo, source, endpoint string,
 	snapshot delivery.ProjectDataBackupEvidence,
 ) {
 	t.Helper()
@@ -98,6 +98,7 @@ func verifyApprovedProjectDataRestore(t *testing.T, ctx context.Context, cfg col
 	if export := os.Getenv("CMP_TEST_PROJECT_DATA_RESTORE_FIXTURE"); export != "" {
 		writeProjectWebJSON(t, export, map[string]any{"plan": approved.Plan, "proof": proof})
 	}
+	verifyProjectDataSeed(t, ctx, cfg, project, endpoint, *proof)
 	if err := os.WriteFile(filepath.Join(data, "version"), []byte("changed"), 0600); err != nil {
 		t.Fatal(err)
 	}

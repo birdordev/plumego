@@ -26,6 +26,9 @@ func projectReleaseOperation(ctx context.Context, cfg collectorConfig, op Operat
 	if plan.Action == projectRegistrationAction {
 		return projectRegistrationOperation(ctx, cfg, op, execute, gate)
 	}
+	if plan.Action == delivery.ProjectDataSeed {
+		return projectDataSeedOperation(ctx, cfg, op, execute, gate)
+	}
 	if plan.Action == delivery.ProjectDataReclaim {
 		return projectDataReclaimOperation(ctx, cfg, op, execute, gate)
 	}

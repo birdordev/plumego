@@ -165,7 +165,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			(current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt != nil) {
 			return ErrConflict
 		}
-		if (receipt.State == projectDataReclaimNotStarted || receipt.State == projectDataRestoreNotPublished) &&
+		if (receipt.State == projectDataReclaimNotStarted || receipt.State == projectDataRestoreNotPublished || receipt.State == projectDataSeedNotPublished) &&
 			(current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}

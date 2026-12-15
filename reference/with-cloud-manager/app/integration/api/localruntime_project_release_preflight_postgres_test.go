@@ -79,6 +79,24 @@ func TestNativeProjectRegistrationApproval(t *testing.T) {
 		plans[delivery.ProjectDataRestore] = fixture.Plan
 		cases = append(cases, nativeProjectCase{fixture.Proof.OperationID, delivery.ProjectDataRestore, "ready"})
 	}
+	if path := os.Getenv("CMP_TEST_PROJECT_DATA_SEED_FIXTURE"); path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fixture map[string]localruntime.OperationPlan
+		if err := json.Unmarshal(raw, &fixture); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []nativeProjectCase{
+			{"00000000-0000-4000-8000-000000000096", delivery.ProjectDataSeed, "ready"},
+			{"00000000-0000-4000-8000-000000000097", "register-recovered", "ready"},
+			{"00000000-0000-4000-8000-000000000098", "deploy-recovered", "ready"},
+		} {
+			plans[tc.action] = fixture[tc.action]
+			cases = append(cases, tc)
+		}
+	}
 	testNativeProjectWebApproval(t, plans, cases)
 }
 
@@ -133,6 +151,10 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 			DataReclaim struct {
 				Source json.RawMessage
 			} `json:"data_reclaim"`
+			DataSeed struct {
+				Project string
+				Source  delivery.ProjectDataSeedSource
+			} `json:"data_seed"`
 			DataRestore struct {
 				Source json.RawMessage
 				Plan   struct {
@@ -167,6 +189,15 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 		}
 		send("POST", claimURL, "agent", targets, 200, nil)
 		input := map[string]any{"id": tc.id, "profile": key, "generation": target.Generation}
+		if plan.Action == delivery.ProjectDataSeed {
+			send("POST", preflight, "admin", input, 409, nil)
+			bad := manifest.DataSeed.Source
+			bad.TreeSHA = composeFixtureDigest("different restore tree")
+			input["data_seed"] = map[string]any{"project": manifest.DataSeed.Project, "source": bad}
+			send("POST", preflight, "admin", input, 409, nil)
+			input["data_seed"] = map[string]any{"project": manifest.DataSeed.Project, "source": manifest.DataSeed.Source}
+			send("POST", preflight, "viewer", input, 403, nil)
+		}
 		if plan.Action == delivery.ProjectDataRestore {
 			send("POST", preflight, "admin", input, 409, nil)
 			input["data_restore"] = map[string]any{"source": manifest.DataRestore.Source, "reference_at": manifest.DataRestore.Plan.ReferenceAt}
@@ -254,6 +285,8 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 			result = "data_reclaimed"
 		case delivery.ProjectDataRestore:
 			result = "data_restored"
+		case delivery.ProjectDataSeed:
+			result = "data_seeded"
 		case "stop":
 			result = "stopped"
 		case delivery.ServiceEnableAtBoot:
@@ -283,6 +316,12 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 		if delivery.ProjectServiceAction(tc.action) {
 			send("PUT", op+"/receipt", "agent", map[string]string{"lease": work.Lease, "sha256": plan.SHA256,
 				"status": "rejected", "state": "rolled_back"}, 409, nil)
+		}
+		if plan.Action == delivery.ProjectDataSeed {
+			send("POST", op+"/renew", "agent", lease, 200, nil)
+			send("POST", op+"/authorize", "agent", lease, 200, nil)
+			send("PUT", op+"/receipt", "agent", map[string]string{"lease": work.Lease, "sha256": plan.SHA256,
+				"status": "succeeded", "state": "running"}, 409, nil)
 		}
 		var finished localruntime.Operation
 		switch plan.Action {

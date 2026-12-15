@@ -61,6 +61,9 @@ func prepareProjectDataReclaim(ctx context.Context, cfg collectorConfig, reposit
 }
 
 func checkProjectReleaseReferences(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, manifest projectReleaseManifest) error {
+	if manifest.DataSeed != nil {
+		return checkProjectDataSeedSource(ctx, tx, scope, connector, manifest.Target, manifest.DataSeed.Source)
+	}
 	if manifest.DataReclaim != nil {
 		return checkProjectDataReclaimBackup(ctx, tx, scope, connector, manifest)
 	}
@@ -77,6 +80,9 @@ func checkProjectReleaseReferences(ctx context.Context, tx *sql.Tx, scope identi
 func checkProjectReleaseInput(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string,
 	targets projectReleaseTargets, input projectReleasePreflightInput,
 ) error {
+	if input.DataSeed != nil {
+		return checkProjectDataSeedSource(ctx, tx, scope, connector, targets[input.Profile], input.DataSeed.Source)
+	}
 	if input.DataRestore != nil {
 		_, err := readProjectDataReclaimBackup(ctx, tx, scope, connector, targets[input.Profile], input.DataRestore.Source)
 		if err != nil {
@@ -181,5 +187,5 @@ func projectDataReclaimOperation(ctx context.Context, cfg collectorConfig, op Op
 }
 
 func (p OperationPlan) projectDataOperation() bool {
-	return p.Kind == projectReleaseKind && (p.Action == delivery.ProjectDataBackup || p.Action == delivery.ProjectDataReclaim || p.Action == delivery.ProjectDataRestore)
+	return p.Kind == projectReleaseKind && (p.Action == delivery.ProjectDataBackup || p.Action == delivery.ProjectDataReclaim || p.Action == delivery.ProjectDataRestore || p.Action == delivery.ProjectDataSeed)
 }

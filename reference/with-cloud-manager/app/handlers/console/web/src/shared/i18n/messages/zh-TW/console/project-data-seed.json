@@ -1,0 +1,14 @@
+{
+  "project_data_seed.action": "匯入已復原的專案資料",
+  "project_data_seed.no_targets": "站點未設定該專案的資料匯入範本",
+  "project_data_seed.preflight": "預檢專案資料匯入",
+  "project_data_seed.ineligible": "無法核驗復原資料、範本或新專案目錄",
+  "project_data_seed.source": "已驗證的復原操作",
+  "project_data_seed.no_restores": "目前頁面沒有完成的隔離復原",
+  "project_data_seed.project": "新專案名稱",
+  "project_data_seed.invalid_project": "請輸入符合範本前綴且未使用的專案名稱",
+  "project_data_seed.template": "目標範本摘要",
+  "project_data_seed.effect": "此操作為新專案準備資料目錄。專案登記和發佈分別審批。",
+  "project_data_seed.complete": "已匯入復原資料",
+  "project_data_seed.not_published": "專案資料目錄尚未發佈"
+}

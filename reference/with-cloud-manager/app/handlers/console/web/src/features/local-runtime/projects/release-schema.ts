@@ -74,15 +74,18 @@ export const projectDataRestoreEvidence = z.strictObject({
 })
 
 const target = descriptor.extend({
-  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot', 'register', 'retire', 'reclaim', 'backup-data', 'reclaim-data', 'restore-data']),
+  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot', 'register', 'retire', 'reclaim', 'backup-data', 'reclaim-data', 'restore-data', 'seed-data']),
   registration: registrationPolicy.optional(),
   data_backup: dataBackupPolicy.optional(),
   restore_sha256: hash.optional(),
+  seed_prefix: z.string().max(40).regex(/^[a-z0-9][a-z0-9-]*-$/u).optional(),
+  seed_sha256: hash.optional(),
   reclaim: z.strictObject({
     protect_until: z.iso.datetime(), retired_sha256: hash, profiles_sha256: hash, versions: z.number().int().min(1).max(32),
   }).optional(),
 }).refine((target) => (target.action === 'register') === Boolean(target.registration) && (target.action === 'reclaim') === Boolean(target.reclaim) &&
   (target.action === 'restore-data') === Boolean(target.restore_sha256) &&
+  (target.action === 'seed-data') === Boolean(target.seed_sha256) && (target.action === 'seed-data') === Boolean(target.seed_prefix) &&
   (target.action === 'backup-data' || target.action === 'reclaim-data' || target.action === 'restore-data') === Boolean(target.data_backup))
 
 export const projectReleaseTargets = z.record(hash, target)
@@ -107,10 +110,18 @@ const manifest = z.strictObject({
   data_backup: z.strictObject({ tree_sha256: hash, snapshot: projectDataSnapshot }).optional(),
   data_reclaim: dataReclaim.optional(),
   data_restore: dataRestore.optional(),
-}).refine(({ target, intent_sha256, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration, data_backup, data_reclaim, data_restore }) => {
+  data_seed: z.strictObject({
+    original: projectName, host_sha256: hash, project: projectName, policy_sha256: hash, sha256: hash,
+    source: z.strictObject({ operation: z.uuid(), plan_sha256: hash, tree_sha256: hash }),
+  }).optional(),
+}).refine(({ target, intent_sha256, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration, data_backup, data_reclaim, data_restore, data_seed }) => {
   if ((target.action === 'backup-data') !== Boolean(data_backup)) return false
   if ((target.action === 'reclaim-data') !== Boolean(data_reclaim)) return false
   if ((target.action === 'restore-data') !== Boolean(data_restore)) return false
+  if ((target.action === 'seed-data') !== Boolean(data_seed)) return false
+  if (data_seed && (data_seed.original !== target.name || data_seed.project === target.name || data_seed.host_sha256 !== target.host_sha256 ||
+    data_seed.policy_sha256 !== target.seed_sha256 || data_seed.sha256 !== intent_sha256 ||
+    !target.seed_prefix || !data_seed.project.startsWith(target.seed_prefix))) return false
   if (data_restore && data_restore.plan.destination_sha256 !== target.restore_sha256) return false
   const fileOperation = data_reclaim ?? data_restore
   if (fileOperation) {
@@ -135,7 +146,7 @@ const manifest = z.strictObject({
       candidate.readiness_probe === target.readiness_probe && !candidate.editable_limits
   }
   if (registration) return false
-  if (target.action === 'reclaim' || target.action === 'backup-data' || target.action === 'reclaim-data' || target.action === 'restore-data') {
+  if (target.action === 'reclaim' || target.action === 'backup-data' || target.action === 'reclaim-data' || target.action === 'restore-data' || target.action === 'seed-data') {
     return !limit_edit && previous_state === 'retired' && !previous_startup && !previous_fragment_sha256
   }
   if (previous_state === 'retired') return false
