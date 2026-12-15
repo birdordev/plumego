@@ -8,7 +8,7 @@ import { TimeSeriesChart } from '@/shared/components/TimeSeriesChart'
 import { dateTick } from '@/shared/display/monitoring-values'
 import { translate } from '@/shared/i18n/runtime'
 import { formatHostMetric, hostMetricOptions, type HostMetricOption } from './metrics'
-import { hostMetricSeries, type HostDetails, type HostMetricItem } from './schema'
+import { hostMetricSeries, hostServiceState, type HostDetails, type HostMetricItem } from './schema'
 
 function readMetric(path: string, signal: AbortSignal) {
   return request(path, { signal }, hostMetricSeries)
@@ -16,9 +16,13 @@ function readMetric(path: string, signal: AbortSignal) {
 
 function ServiceHistory({ items }: { items: HostMetricItem[] }) {
   const states = items.flatMap((item) => 'state' in item ? [item] : [])
-  return <ConsoleTable columns={[translate('host.observed_at'), translate('ui.status'), translate('host.observations'), translate('host.failed_observations')]}
+  return <ConsoleTable columns={[translate('host.observed_at'), translate('ui.status'), translate('host.observations'), translate('host.failed_observations'), translate('host.state_distribution')]}
     rows={states.reverse().map((item) => ({
-      key: item.at, cells: [dateTick(Date.parse(item.at)), formatHostMetric(item.state, 'state'), item.samples, item.failed_samples ?? 0],
+      key: item.at, cells: [dateTick(Date.parse(item.at)), formatHostMetric(item.state, 'state'), item.samples, item.failed_samples ?? 0,
+        item.state_counts ? hostServiceState.options.flatMap((state) => {
+          const count = item.state_counts?.[state]
+          return count ? [translate('host.state_count', formatHostMetric(state, 'state'), count)] : []
+        }).join(' · ') : translate('host.sample_missing')],
     }))} />
 }
 

@@ -1,4 +1,6 @@
 {
+  "host.state_distribution": "Observed states",
+  "host.state_count": "{{0}} × {{1}}",
   "host.details": "Host detail metrics",
   "host.disk_read": "Disk read rate",
   "host.disk_write": "Disk write rate",

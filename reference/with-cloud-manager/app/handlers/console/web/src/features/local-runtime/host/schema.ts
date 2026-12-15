@@ -46,7 +46,8 @@ export const hostDetails = z.object({
 export type HostDetails = z.infer<typeof hostDetails>
 
 const numericPoint = z.object({ at: time, value: gauge, samples: gauge.positive() })
-const statePoint = z.object({ at: time, state: hostServiceState, samples: gauge.positive(), failed_samples: gauge.optional() })
+const statePoint = z.object({ at: time, state: hostServiceState, samples: gauge.positive(), failed_samples: gauge.optional(),
+  state_counts: z.partialRecord(hostServiceState, gauge.positive()).optional() })
 export const hostMetricSeries = z.object({
   metric: z.string(), entity: z.string().optional(), step_seconds: gauge.positive(),
   items: z.array(z.union([numericPoint, statePoint])).max(350),

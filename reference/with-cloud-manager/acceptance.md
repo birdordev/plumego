@@ -417,6 +417,10 @@
 
 独立 PostgreSQL 18.4 以竞态检查运行网站统计的 API 夹具，日历史、历史回填和采集源健康三个用例通过。数据库夹具独立验证汇总与告警合同。 [网站访问统计](docs/inventory/local-connectors.md#网站访问统计)
 
+## Linux 系统服务状态分布验收记录
+
+2026-12-16 在独立 PostgreSQL 18.4 上运行 `TestAcceptanceLocalConnector`。一天和七天查询均读回同一时间桶内的失败、不可用、未知和最终恢复，四种状态各一份，缺测分钟未计入。数值查询维持原合同，项目读取权限回归通过。Chrome 使用 API 夹具验证简体中文、繁体中文和英文的状态分布，以及旧响应缺少分布字段时的缺测展示。检查范围对应质量规则第 17–25、26–31、42、45–47 项。 [主机历史](docs/inventory/local-connectors.md#采集来宾和裸金属-linux-用量)
+
 ## Linux 磁盘与网卡历史验收记录
 
 2026-12-16 在隔离的 ARM64 Linux 容器中读取真实 `/proc/diskstats`、`/proc/net/dev` 和网卡 `ifindex`。受控回环 UDP 流量产生非零收发包速率，错误速率保留为零。独立 PostgreSQL 18.4 的 `TestAcceptanceLocalConnector` 读回 Linux 上报样本，另外用非零延迟夹具核对数据库保存及查询。采集回归覆盖磁盘读写耗时、忙碌占比、计数回退、无 I/O 缺测和网卡更换。

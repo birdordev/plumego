@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -24,11 +25,12 @@ type HostMetricHistoryQuery struct {
 }
 
 type HostMetricPoint struct {
-	At            time.Time `json:"at"`
-	Value         *int64    `json:"value,omitempty"`
-	State         *string   `json:"state,omitempty"`
-	Samples       int       `json:"samples"`
-	FailedSamples int       `json:"failed_samples,omitempty"`
+	At            time.Time      `json:"at"`
+	Value         *int64         `json:"value,omitempty"`
+	State         *string        `json:"state,omitempty"`
+	Samples       int            `json:"samples"`
+	FailedSamples int            `json:"failed_samples,omitempty"`
+	StateCounts   map[string]int `json:"state_counts,omitempty"`
 }
 
 type HostMetricHistory struct {
@@ -148,8 +150,14 @@ func (s Store) HostMetricHistory(ctx context.Context, token string, scope identi
 		defer func() { retErr = errors.Join(retErr, rows.Close()) }()
 		for rows.Next() {
 			var point HostMetricPoint
-			if err := rows.Scan(&point.At, &point.Value, &point.State, &point.Samples, &point.FailedSamples); err != nil {
+			var counts []byte
+			if err := rows.Scan(&point.At, &point.Value, &point.State, &point.Samples, &point.FailedSamples, &counts); err != nil {
 				return err
+			}
+			if len(counts) != 0 {
+				if err := json.Unmarshal(counts, &point.StateCounts); err != nil {
+					return err
+				}
 			}
 			result.Items = append(result.Items, point)
 		}

@@ -231,6 +231,8 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 
 磁盘历史还可查询 `disk_read_ops`、`disk_write_ops`、`disk_read_latency`、`disk_write_latency` 与 `disk_busy`。完成次数按每秒计，平均读写耗时用微秒保存并在控制台显示毫秒。采样间隔没有完成 I/O 时，耗时保持缺测。忙碌占比使用块设备的累计 I/O 时间估算并用基点表示。历史聚合对有效采样值取平均。网卡支持 `network_receive_packets`、`network_transmit_packets`、`network_receive_errors` 与 `network_transmit_errors`，按每秒计。先升级 API 和控制台，再升级采集端。旧采样的新增字段保持缺测。 [Linux 块设备统计](https://docs.kernel.org/admin-guide/iostats.html) · [Linux 网卡统计](https://docs.kernel.org/networking/statistics.html)
 
+系统服务历史按时间桶展示最后一次状态、有效样本数、失败样本数和观测状态分布。`service_state` 查询响应的 `state_counts` 记录每种已观测状态的出现次数。服务先失败、不可用或未知，随后在同一时间桶内恢复时，中间状态仍可查。缺测不计入状态分布，无观测的时间桶不会补样。这些计数来自采样，无法确定两次采样之间的状态转换或停机时长。
+
 ### 查看 Linux 进程
 
 在站点私有配置的 `linux_host` 中添加 `"processes": ["k3s", "containerd"]`，重启连接器并等待下一次完整上报。在连接器快照打开「Linux 进程」，可按 PID 或进程名筛选，按 CPU、常驻内存或 PID 排序。配置最多包含八个不同名称，按 Linux 内核进程名精确匹配，名称最长 15 个 ASCII 字符。删除该配置后，下一次完整上报会清除进程面板的数据。

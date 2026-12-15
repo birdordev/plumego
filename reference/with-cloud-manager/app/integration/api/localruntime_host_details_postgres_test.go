@@ -3,6 +3,7 @@ package apitest
 import (
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"os"
 	"testing"
@@ -64,7 +65,7 @@ func assertHostMetricHistory(t *testing.T, connector string, details *localrunti
 		t.Helper()
 		history := fetch(metric, entity)
 		if len(history.Items) != 1 || history.Items[0].Value == nil || *history.Items[0].Value != expected ||
-			history.Items[0].State != nil || history.Items[0].Samples != 1 {
+			history.Items[0].State != nil || history.Items[0].Samples != 1 || len(history.Items[0].StateCounts) != 0 {
 			t.Fatalf("metric %s did not retain its recorded value: %+v", metric, history)
 		}
 	}
@@ -111,7 +112,7 @@ func assertHostMetricHistory(t *testing.T, connector string, details *localrunti
 	for service, expected := range details.Services {
 		status := fetch("service_state", service)
 		if len(status.Items) != 1 || status.Items[0].State == nil || *status.Items[0].State != expected ||
-			status.Items[0].Value != nil || status.Items[0].Samples != 1 {
+			status.Items[0].Value != nil || status.Items[0].Samples != 1 || !maps.Equal(status.Items[0].StateCounts, map[string]int{expected: 1}) {
 			t.Fatalf("unexpected service history: %+v", status)
 		}
 		if expected == "failed" && status.Items[0].FailedSamples != 1 {
@@ -135,7 +136,7 @@ func assertHostServiceRollup(t *testing.T, db *sql.DB, connector string, send fu
 			jsonb_build_object('services', jsonb_build_object('site-worker.service', sample.state))
 		FROM (SELECT date_bin(INTERVAL '30 minutes',statement_timestamp(),TIMESTAMPTZ '2000-01-01T00:00:00Z')
 			- INTERVAL '2 hours' + n * INTERVAL '1 minute' AS at, state
-			FROM (VALUES (0,'failed'),(1,'active')) AS fixture(n,state)) AS sample`)
+			FROM (VALUES (0,'failed'),(1,'unavailable'),(2,NULL),(3,'unknown'),(4,'active')) AS fixture(n,state)) AS sample`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +144,9 @@ func assertHostServiceRollup(t *testing.T, db *sql.DB, connector string, send fu
 		var series localruntime.HostMetricHistory
 		send("GET", connector+"/host-metric-history?resource=linux-host%3Afixture&metric=service_state&entity=site-worker.service&window="+window,
 			"viewer", "", 200, &series)
-		if series.Step != step || len(series.Items) != 2 || series.Items[0].Samples != 2 || series.Items[0].FailedSamples != 1 ||
-			series.Items[0].State == nil || *series.Items[0].State != "active" {
+		want := map[string]int{"failed": 1, "unavailable": 1, "unknown": 1, "active": 1}
+		if series.Step != step || len(series.Items) != 2 || series.Items[0].Samples != 4 || series.Items[0].FailedSamples != 1 ||
+			series.Items[0].State == nil || *series.Items[0].State != "active" || !maps.Equal(series.Items[0].StateCounts, want) {
 			t.Fatalf("%s aggregation lost the recovered state or earlier failure: %+v", window, series)
 		}
 		send("GET", connector+"/host-metric-history?resource=linux-host%3Afixture&metric=pressure_full_300s&entity=io&window="+window,

@@ -1,4 +1,6 @@
 {
+  "host.state_distribution": "觀測狀態分布",
+  "host.state_count": "{{0}} × {{1}}",
   "host.details": "主機詳細指標",
   "host.disk_read": "磁碟讀取速率",
   "host.disk_write": "磁碟寫入速率",
