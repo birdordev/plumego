@@ -373,6 +373,7 @@ func (p OperationPlan) matchesState(state string) bool {
 			p.Action == enableMountBoot && state == mountBootEnabled || p.Action == disableMountBoot && state == mountBootDisabled ||
 			p.Action == growMount && state == volumeGrown || p.Action == growLogicalVolume && state == logicalVolumeGrown ||
 			p.Action == growPhysicalVolume && state == physicalVolumeGrown ||
+			p.Action == initializePhysicalVolume && state == physicalVolumeInitialized ||
 			p.Action == attachPhysicalVolume && state == physicalVolumeAttached || p.Action == detachPhysicalVolume && state == physicalVolumeDetached || (p.Action == growPartition || p.Action == growPartitionOnline) && state == partitionGrown ||
 			p.Action == refreshPartitionCapacity && state == partitionRefreshed
 	}

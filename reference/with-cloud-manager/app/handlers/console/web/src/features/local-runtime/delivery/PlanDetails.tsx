@@ -38,6 +38,7 @@ const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
   terminate: () => translate('host_process.termination_effect'),
   unmount: interruption,
   'refresh-partition-capacity': () => translate('host_storage.partition_refresh_impact'),
+  'initialize-physical-volume': () => translate('host_storage.lvm_init_impact'),
   'attach-physical-volume': () => translate('host_storage.lvm_membership_attach_impact'),
   'detach-physical-volume': () => translate('host_storage.lvm_membership_detach_impact'),
   'grow-physical-volume': () => translate('host_storage.lvm_pv_impact'),

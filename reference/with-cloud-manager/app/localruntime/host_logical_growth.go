@@ -47,10 +47,15 @@ func (c managedLogicalGrowth) valid() bool {
 		return false
 	}
 	return c.Membership == nil || len(seen) > 1 && seen[c.Membership.Device] &&
-		lvmUUID.MatchString(c.Membership.UUID) && (c.Membership.Desired == "attached" || c.Membership.Desired == "detached")
+		lvmUUID.MatchString(c.Membership.UUID) && c.Membership.validInitialization() && (c.Membership.Desired == "attached" || c.Membership.Desired == "detached")
 }
 
 type managedPhysicalGrowth struct {
 	Device string `json:"device"`
 	UUID   string `json:"uuid"`
+}
+
+func (m managedPhysicalMembership) validInitialization() bool {
+	return !m.Initialize || m.Desired == "attached" && strings.HasPrefix(m.Device, "/dev/disk/by-id/") &&
+		validLabel.MatchString(strings.TrimPrefix(m.Device, "/dev/disk/by-id/"))
 }

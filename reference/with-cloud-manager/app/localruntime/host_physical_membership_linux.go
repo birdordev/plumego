@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strconv"
 	"syscall"
 )
@@ -30,6 +29,9 @@ func publishPhysicalMembership(ctx context.Context, profile managedHostMount, sl
 		err = errors.Join(ErrConflict, err)
 	}
 	if errors.Join(err, volume.Close()) != nil {
+		if profile.LogicalGrowth.Membership.Initialize {
+			publishPhysicalInitialization(ctx, profile, slot, live)
+		}
 		return
 	}
 	slot.Membership = "detached"
@@ -178,13 +180,13 @@ func runPhysicalMembership(ctx context.Context, profile managedHostMount, lv *os
 	if attaching {
 		args = append(args, "--zero", "n")
 	}
-	command := exec.Command(c.lvmExecutable(), c.arguments(commandName, append(args, c.Group, c.Membership.Device)...)...)
-	command.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
-	if err := command.Start(); err != nil {
-		return "", false, operationError("host_lvm_membership_write", err)
+	pinnedConfig, path, err := pinLVMDevice(*c, candidate, c.Membership.Device)
+	if err != nil {
+		return "", false, operationError("host_lvm_membership_precondition", err)
 	}
-	if err := command.Wait(); err != nil {
-		return "", true, operationError("host_lvm_membership_write", err)
+	sent, err = executeLVM(ctx, pinnedConfig, commandName, append(args, c.Group, path)...)
+	if err != nil {
+		return "", sent, operationError("host_lvm_membership_write", err)
 	}
 	actual, err := inspect()
 	if err != nil || !matches(actual) || actual.attached != attaching || actual.allocated != 0 {

@@ -22,6 +22,7 @@ const growthStatus = {
   unavailable: () => translate('host_storage.grow_unavailable'),
 } as const
 const membershipStatus = {
+  uninitialized: () => translate('host_storage.lvm_uninitialized'),
   attached: () => translate('host_storage.lvm_member_attached'),
   detached: () => translate('host_storage.lvm_member_detached'),
   unavailable: () => translate('host_storage.lvm_member_unavailable'),

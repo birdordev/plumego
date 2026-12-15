@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,15 +47,77 @@ func (c managedLogicalGrowth) lvmExecutable() string {
 	return "/usr/sbin/lvm"
 }
 
-func (c managedLogicalGrowth) arguments(command string, args ...string) []string {
-	return append([]string{command, "--devices", strings.Join(c.PhysicalDevices, ","), "--nohints"}, args...)
+func (c managedLogicalGrowth) arguments(command string, args ...string) ([]string, error) {
+	devices := make([]string, 0, len(c.PhysicalDevices))
+	for _, path := range c.PhysicalDevices {
+		resolved, err := lvmDevicePath(path)
+		if err != nil {
+			return nil, err
+		}
+		devices = append(devices, resolved)
+	}
+	resolved := []string{command, "--devices", strings.Join(devices, ","), "--nohints"}
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "/dev/") {
+			path, err := lvmDevicePath(arg)
+			if err != nil {
+				return nil, err
+			}
+			arg = path
+		}
+		resolved = append(resolved, arg)
+	}
+	return resolved, nil
+}
+
+func lvmDevicePath(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || !strings.HasPrefix(resolved, "/dev/") || strings.ContainsAny(resolved, ", \n\r\t") {
+		return "", errors.Join(ErrConflict, err)
+	}
+	return resolved, nil
+}
+
+func pinLVMDevice(c managedLogicalGrowth, file *os.File, sitePath string) (managedLogicalGrowth, string, error) {
+	path, err := lvmDevicePath(sitePath)
+	if err != nil {
+		return c, "", err
+	}
+	pinned, pinErr := file.Stat()
+	current, statErr := os.Stat(path)
+	if pinErr != nil || statErr != nil || !os.SameFile(pinned, current) {
+		return c, "", errors.Join(ErrConflict, pinErr, statErr)
+	}
+	c.PhysicalDevices = slices.Clone(c.PhysicalDevices)
+	for i, configured := range c.PhysicalDevices {
+		if configured == sitePath {
+			c.PhysicalDevices[i] = path
+		}
+	}
+	return c, path, nil
+}
+
+func executeLVM(ctx context.Context, c managedLogicalGrowth, command string, args ...string) (bool, error) {
+	resolved, err := c.arguments(command, args...)
+	if err != nil || ctx.Err() != nil {
+		return false, errors.Join(err, ctx.Err())
+	}
+	cmd := exec.Command(c.lvmExecutable(), resolved...)
+	cmd.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
+	if err := cmd.Start(); err != nil {
+		return false, err
+	}
+	return true, cmd.Wait()
 }
 
 func readLVMReport[T any](ctx context.Context, c managedLogicalGrowth, command, key, fields string, extra ...string) ([]T, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	args := c.arguments(command, "--reportformat", "json", "--units", "b", "--nosuffix", "-o", fields)
-	cmd := exec.CommandContext(ctx, c.lvmExecutable(), append(args, extra...)...)
+	args, err := c.arguments(command, append([]string{"--reportformat", "json", "--units", "b", "--nosuffix", "-o", fields}, extra...)...)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, c.lvmExecutable(), args...)
 	cmd.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
 	output := limitedOutput{left: 128 << 10}
 	cmd.Stdout = &output
@@ -110,7 +173,7 @@ func readLVGeometry(ctx context.Context, c managedLogicalGrowth, number string) 
 
 func physicalLVMIdentity(ctx context.Context, c managedLogicalGrowth, expectedCount string) (string, error) {
 	rows, err := readLVMReport[physicalLVMReport](ctx, c, "pvs", "pv", "pv_name,pv_uuid,vg_uuid")
-	if err != nil || len(rows) != len(c.PhysicalDevices) {
+	if err != nil {
 		return "", errors.Join(ErrConflict, err)
 	}
 	allowed := make(map[string]bool, len(rows))
@@ -147,7 +210,12 @@ func physicalLVMIdentity(ctx context.Context, c managedLogicalGrowth, expectedCo
 		ids[row.UUID] = true
 		identity = append(identity, number+"="+row.UUID)
 	}
-	if members == 0 || expectedCount != strconv.Itoa(members) {
+	if len(allowed) == 1 && candidate != "" && allowed[candidate] && c.Membership.Initialize && !ids[c.Membership.UUID] {
+		// Bind a blank candidate to the UUID reserved by the site's initialization profile.
+		identity = append(identity, candidate+"="+c.Membership.UUID)
+		delete(allowed, candidate)
+	}
+	if len(allowed) != 0 || members == 0 || expectedCount != strconv.Itoa(members) {
 		return "", ErrConflict
 	}
 	slices.Sort(identity)

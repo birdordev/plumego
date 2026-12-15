@@ -44,6 +44,9 @@ func runHostMountOperation(ctx context.Context, cfg collectorConfig, op Operatio
 	if err != nil {
 		return "", false, operationError("host_mount_precondition", err)
 	}
+	if plan.Action == initializePhysicalVolume {
+		return runPhysicalInitialization(ctx, profile, file, current, number, artifact, plan, execute, gate)
+	}
 	if isPhysicalMembershipAction(plan.Action) {
 		return runPhysicalMembership(ctx, profile, file, current, number, artifact, plan, execute, gate)
 	}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strconv"
 	"syscall"
 )
@@ -155,14 +154,14 @@ func runPhysicalVolumeGrowth(ctx context.Context, profile managedHostMount, lv *
 	if err != nil || latest != before || ctx.Err() != nil {
 		return "", false, operationError("host_lvm_pv_precondition", errors.Join(ErrConflict, err, ctx.Err()))
 	}
-	command := exec.Command(c.lvmExecutable(), c.arguments("pvresize", "--config", "backup { backup=1 archive=1 }",
-		"--setphysicalvolumesize", fmt.Sprintf("%db", before.deviceBytes), c.PhysicalGrowth.Device)...)
-	command.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
-	if err := command.Start(); err != nil {
-		return "", false, operationError("host_lvm_pv_write", err)
+	pinnedConfig, path, err := pinLVMDevice(*c, pv, c.PhysicalGrowth.Device)
+	if err != nil {
+		return "", false, operationError("host_lvm_pv_precondition", err)
 	}
-	if err := command.Wait(); err != nil {
-		return "", true, operationError("host_lvm_pv_write", err)
+	sent, err = executeLVM(ctx, pinnedConfig, "pvresize", "--config", "backup { backup=1 archive=1 }",
+		"--setphysicalvolumesize", fmt.Sprintf("%db", before.deviceBytes), path)
+	if err != nil {
+		return "", sent, operationError("host_lvm_pv_write", err)
 	}
 	actual, err := inspect()
 	if err != nil || !matches(actual) || actual.capacity != request.TargetBytes {

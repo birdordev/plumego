@@ -42,7 +42,7 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 		if action == "grow-filesystem" || action == "grow-partition" || action == "grow-partition-online" || action == "refresh-partition-capacity" || action == "grow-logical-volume" || action == "grow-physical-volume" {
 			p.Manifest = `{"before_bytes":33554432,"target_bytes":100663296}`
 		}
-		if action == "attach-physical-volume" || action == "detach-physical-volume" {
+		if action == "initialize-physical-volume" || action == "attach-physical-volume" || action == "detach-physical-volume" {
 			p.Manifest = `{"device_bytes":134217728}`
 		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
@@ -59,11 +59,14 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			slot.Plan, slot.Boot, slot.BootPlan = nil, "enabled", &plan
 		case "grow-partition":
 			slot.Plan, slot.Growth, slot.GrowthPlan = nil, "ready", &plan
-		case "attach-physical-volume", "detach-physical-volume":
+		case "initialize-physical-volume", "attach-physical-volume", "detach-physical-volume":
 			readOnly := false
 			slot.State, slot.Filesystem, slot.Number, slot.ReadOnly = "mounted", "ext4", "252:0", &readOnly
 			slot.Plan, slot.MembershipPlan = nil, &plan
 			slot.Membership = "detached"
+			if plan.Action == "initialize-physical-volume" {
+				slot.Membership = "uninitialized"
+			}
 			if plan.Action == "detach-physical-volume" {
 				slot.Membership = "attached"
 			}
@@ -250,4 +253,14 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	authorize(detach, 200)
 	receipt(detach, "succeeded", "physical_volume_attached", 409)
 	receipt(detach, "succeeded", "physical_volume_detached", 200)
+	initialize := planFor("initialize-physical-volume", "a")
+	publish(14, initialize)
+	submit("initialize-pv", "viewer", initialize, 403)
+	submit("initialize-pv", "admin", initialize, 201)
+	review("initialize-pv", "admin", initialize.SHA256, 403)
+	review("initialize-pv", "reviewer", initialize.SHA256, 200)
+	work, path = claim("initialize-pv"), operations+"/initialize-pv"
+	authorize(initialize, 200)
+	receipt(initialize, "succeeded", "physical_volume_attached", 409)
+	receipt(initialize, "succeeded", "physical_volume_initialized", 200)
 }

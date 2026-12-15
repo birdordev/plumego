@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"syscall"
 )
@@ -153,14 +152,10 @@ func runLogicalGrowth(ctx context.Context, profile managedHostMount, device *os.
 	}
 	c := profile.LogicalGrowth
 	// Use an absolute extent count and leave ext4 resizing to its own approved operation.
-	command := exec.Command(c.lvmExecutable(), c.arguments("lvextend", "--type", "linear", "--autobackup", "y",
-		"--extents", fmt.Sprint(request.TargetBytes/before.extent), c.Group+"/"+c.Volume)...)
-	command.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
-	if err := command.Start(); err != nil {
-		return "", false, operationError("host_lvm_write", err)
-	}
-	if err := command.Wait(); err != nil {
-		return "", true, operationError("host_lvm_write", err)
+	sent, err = executeLVM(ctx, *c, "lvextend", "--type", "linear", "--autobackup", "y",
+		"--extents", fmt.Sprint(request.TargetBytes/before.extent), c.Group+"/"+c.Volume)
+	if err != nil {
+		return "", sent, operationError("host_lvm_write", err)
 	}
 	actual, err := inspect()
 	if err != nil || actual.artifact != plan.ArtifactSHA256 || actual.capacity != request.TargetBytes {

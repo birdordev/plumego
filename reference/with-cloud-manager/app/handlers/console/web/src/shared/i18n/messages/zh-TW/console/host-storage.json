@@ -66,5 +66,9 @@
   "host_storage.lvm_member_unavailable": "無法取得成員狀態",
   "host_storage.lvm_member_capacity": "實體裝置容量",
   "host_storage.lvm_membership_attach_impact": "將已初始化的實體磁碟區加入指定群組。",
-  "host_storage.lvm_membership_detach_impact": "將閒置實體磁碟區移出群組，保留其 LVM 標籤。"
+  "host_storage.lvm_membership_detach_impact": "將閒置實體磁碟區移出群組，保留其 LVM 標籤。",
+  "host_storage.lvm_init_action": "申請初始化 LVM 實體磁碟區",
+  "host_storage.lvm_initialized": "LVM 實體磁碟區已初始化",
+  "host_storage.lvm_init_impact": "在已核驗的裝置上寫入審批指定的 LVM 標籤。加入磁碟區群組需另行審批。",
+  "host_storage.lvm_uninitialized": "可申請初始化"
 }

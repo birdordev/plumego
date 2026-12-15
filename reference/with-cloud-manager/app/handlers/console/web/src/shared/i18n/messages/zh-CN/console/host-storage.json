@@ -66,5 +66,9 @@
   "host_storage.lvm_member_unavailable": "成员状态不可用",
   "host_storage.lvm_member_capacity": "物理设备容量",
   "host_storage.lvm_membership_attach_impact": "将已初始化的物理卷加入指定卷组。",
-  "host_storage.lvm_membership_detach_impact": "将空闲物理卷移出卷组，保留其 LVM 标签。"
+  "host_storage.lvm_membership_detach_impact": "将空闲物理卷移出卷组，保留其 LVM 标签。",
+  "host_storage.lvm_init_action": "申请初始化 LVM 物理卷",
+  "host_storage.lvm_initialized": "LVM 物理卷已初始化",
+  "host_storage.lvm_init_impact": "在已核验的设备上写入审批指定的 LVM 标签。加入卷组需另行审批。",
+  "host_storage.lvm_uninitialized": "可申请初始化"
 }

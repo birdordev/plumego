@@ -27,7 +27,7 @@ export function readMountGrowth(raw?: string, partition = false) {
 const membership = z.strictObject({ device_bytes: alignedSize })
 
 export function isLVMMembership(action: string) {
-  return action === 'attach-physical-volume' || action === 'detach-physical-volume'
+  return action === 'initialize-physical-volume' || action === 'attach-physical-volume' || action === 'detach-physical-volume'
 }
 
 export function readLVMMembership(raw?: string) {

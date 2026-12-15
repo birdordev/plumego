@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ func TestLiveHostPhysicalMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	const alias = "fixture-volume"
-	membership := &managedPhysicalMembership{Device: second, UUID: os.Getenv("CMP_VG_SECOND_UUID"), Desired: "attached"}
+	membership := &managedPhysicalMembership{Device: second, UUID: os.Getenv("CMP_VG_SECOND_UUID"), Desired: "attached", Initialize: os.Getenv("CMP_VG_INIT") != ""}
 	logical := &managedLogicalGrowth{Group: os.Getenv("CMP_VG_NAME"), GroupUUID: os.Getenv("CMP_VG_UUID"),
 		Volume: "volume", VolumeUUID: os.Getenv("CMP_VG_LV_UUID"), PhysicalDevices: []string{first, second},
 		TargetBytes: 64 << 20, Executable: tool, Membership: membership}
@@ -62,6 +63,39 @@ func TestLiveHostPhysicalMembership(t *testing.T) {
 	})
 	checkData := holdOnlinePartitionData(t, target, "volume survived membership changes")
 	slot = snapshot()
+	if os.Getenv("CMP_VG_INIT") == "signed" {
+		if slot.MembershipPlan != nil || slot.Membership != "unavailable" {
+			t.Fatalf("disk with a filesystem signature offered initialization: %+v", slot)
+		}
+		checkData()
+		return
+	}
+	if membership.Initialize {
+		if slot.MembershipPlan == nil || slot.MembershipPlan.Action != initializePhysicalVolume || slot.Membership != "uninitialized" {
+			t.Fatalf("blank approved disk did not offer initialization: %+v", slot)
+		}
+		init := *slot.MembershipPlan
+		writeMarker := func(octet byte) error {
+			file, err := os.OpenFile(second, os.O_RDWR, 0)
+			if err != nil {
+				return err
+			}
+			_, err = file.WriteAt([]byte{octet}, 1<<20)
+			return errors.Join(err, file.Sync(), file.Close())
+		}
+		run(init, true, func(context.Context) error { return writeMarker(1) }, "", false, ErrConflict)
+		slot = snapshot()
+		if slot.MembershipPlan != nil {
+			t.Fatalf("unknown bytes in metadata area still offered initialization: %+v", slot)
+		}
+		if err := writeMarker(0); err != nil {
+			t.Fatal(err)
+		}
+		run(init, true, gate, physicalVolumeInitialized, true, nil)
+		run(init, false, nil, physicalVolumeInitialized, false, nil)
+		run(init, true, gate, "", false, ErrConflict)
+		slot = snapshot()
+	}
 	if slot.Membership != "detached" || slot.MembershipPlan == nil || slot.MembershipPlan.Action != attachPhysicalVolume {
 		t.Fatalf("no attach plan for initialized orphan: %+v", slot)
 	}
@@ -73,7 +107,7 @@ func TestLiveHostPhysicalMembership(t *testing.T) {
 	if slot.Membership != "attached" || slot.MembershipPlan != nil || slot.GrowthPlan == nil {
 		t.Fatalf("attached member did not leave volume growth available: %+v", slot)
 	}
-	membership.Desired = "detached"
+	membership.Desired, membership.Initialize = "detached", false
 	slot = snapshot()
 	if slot.MembershipPlan == nil || slot.MembershipPlan.Action != detachPhysicalVolume {
 		t.Fatalf("unused member did not offer detach: %+v", slot)
@@ -85,13 +119,17 @@ func TestLiveHostPhysicalMembership(t *testing.T) {
 			t.Fatalf("fixture LVM command failed: %s %v", output, err)
 		}
 	}
-	lvm("lvcreate", "--devices", first+","+second, "--nohints", "-an", "-n", "allocated", "-L", "8m", logical.Group, second)
+	canonical, err := filepath.EvalSymlinks(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lvm("lvcreate", "--devices", first+","+canonical, "--nohints", "-an", "-n", "allocated", "-L", "8m", logical.Group, canonical)
 	run(detach, true, gate, "", false, ErrConflict)
 	slot = snapshot()
 	if slot.Membership != "attached" || slot.MembershipPlan != nil {
 		t.Fatalf("allocated member offered detach: %+v", slot)
 	}
-	lvm("lvremove", "--devices", first+","+second, "--nohints", "-f", logical.Group+"/allocated")
+	lvm("lvremove", "--devices", first+","+canonical, "--nohints", "-f", logical.Group+"/allocated")
 	slot = snapshot()
 	if slot.MembershipPlan == nil || slot.MembershipPlan.SHA256 == detach.SHA256 {
 		t.Fatalf("absence of fresh detach plan: %+v", slot)

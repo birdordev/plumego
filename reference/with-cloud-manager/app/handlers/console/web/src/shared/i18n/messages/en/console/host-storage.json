@@ -66,5 +66,9 @@
   "host_storage.lvm_member_unavailable": "Membership unavailable",
   "host_storage.lvm_member_capacity": "Physical device capacity",
   "host_storage.lvm_membership_attach_impact": "Adds the initialized physical volume to the selected volume group.",
-  "host_storage.lvm_membership_detach_impact": "Removes the empty physical volume from the volume group and keeps its LVM label."
+  "host_storage.lvm_membership_detach_impact": "Removes the empty physical volume from the volume group and keeps its LVM label.",
+  "host_storage.lvm_init_action": "Request initializing physical volume",
+  "host_storage.lvm_initialized": "LVM physical volume initialized",
+  "host_storage.lvm_init_impact": "Writes the approved LVM label to the checked device. Joining a volume group requires separate approval.",
+  "host_storage.lvm_uninitialized": "Ready for initialization"
 }

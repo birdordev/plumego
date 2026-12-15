@@ -25,7 +25,7 @@ const growthMount = {
   growth_plan: localPlan.refine(({ kind, action }) => kind === 'site-mount' && (action === 'grow-filesystem' || isLVMGrowth(action) || isPartitionGrowth(action))).optional(),
 }
 const membershipMount = {
-  membership: z.enum(['attached', 'detached', 'unavailable']).optional(),
+  membership: z.enum(['uninitialized', 'attached', 'detached', 'unavailable']).optional(),
   membership_plan: localPlan.refine(({ kind, action }) => kind === 'site-mount' && isLVMMembership(action)).optional(),
 }
 const mount = z.discriminatedUnion('state', [
@@ -48,7 +48,8 @@ const mount = z.discriminatedUnion('state', [
   const plan = mount.membership_plan
   if (!plan) return true
   return mount.state === 'mounted' && mount.filesystem === 'ext4' && !mount.read_only &&
-    (plan.action === 'attach-physical-volume' && mount.membership === 'detached' ||
+    (plan.action === 'initialize-physical-volume' && mount.membership === 'uninitialized' ||
+      plan.action === 'attach-physical-volume' && mount.membership === 'detached' ||
       plan.action === 'detach-physical-volume' && mount.membership === 'attached')
 })
 

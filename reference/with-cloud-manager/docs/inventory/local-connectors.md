@@ -312,3 +312,9 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 在 `logical_growth.physical_devices` 中登记目标卷组的现有全部物理卷，以及一个由站点管理的候选物理卷。通过 `logical_growth.physical_membership` 的 `device`、`uuid` 和 `desired` 指定候选设备、PV 的 LVM UUID 和目标成员状态。`desired` 为 `attached` 时，控制台可申请将独立的已初始化 PV 加入卷组。`desired` 为 `detached` 时，只能申请移出尚未分配 extent 且没有挂载、swap 或其他设备映射占用的成员。逻辑卷可保持挂载。
 
 接入和移出分别审批，连接器执行前复核设备容量、成员身份、卷组元数据版本和已分配 extent。接入时使用指定设备，移出时保留其 LVM 标签。执行后复核成员关系和原逻辑卷，回执丢失时只读对账。维护期间应避免并行对同一卷组进行分配、重命名或接入操作。 [添加卷组成员](https://man7.org/linux/man-pages/man8/vgextend.8.html) · [移出卷组成员](https://man7.org/linux/man-pages/man8/vgreduce.8.html)
+
+##### 初始化候选整盘
+
+对已确认可初始化的整盘，将 `physical_membership.device` 配为 `/dev/disk/by-id/` 下的稳定路径，并在该配置中设置 `"desired": "attached"` 和 `"initialize": true`。提前在 `uuid` 中准备本机唯一的 LVM PV UUID。站点须提供 LVM2 和 util-linux 的 `/usr/sbin/wipefs`。控制台为至少 16 MiB、可写、没有内核分区和占用的设备提供初始化计划。签名探测必须为空，设备首尾各 4 MiB 必须为零。站点仍需在申请前确认设备归属及数据留存要求。 [wipefs 签名探测](https://man7.org/linux/man-pages/man8/wipefs.8.html)
+
+连接器把容量、内核设备代次和准备写入的 UUID 绑定到审批计划。写入前重新检查签名与占用，以普通 `pvcreate` 写入指定 UUID。读回确认该设备只有 LVM 签名，且对应尚未加入卷组的 PV。初始化成功后，按独立审批申请加入卷组。遇到已有签名或身份漂移时，操作会停止。 [LVM 物理卷初始化](https://man7.org/linux/man-pages/man8/pvcreate.8.html)

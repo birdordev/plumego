@@ -53,6 +53,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
   unmount: translate('host_storage.unmount_action'),
   'enable-mount-at-boot': translate('host_storage.boot_enable'),
   'refresh-partition-capacity': translate('host_storage.partition_refresh_action'),
+  'initialize-physical-volume': translate('host_storage.lvm_init_action'),
   'attach-physical-volume': translate('host_storage.lvm_membership_attach'),
   'detach-physical-volume': translate('host_storage.lvm_membership_detach'),
   'grow-physical-volume': translate('host_storage.lvm_pv_action'),
@@ -101,6 +102,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
 export const receiptStates: Readonly<Record<string, string | undefined>> = {
   partition_capacity_refreshed: translate('host_storage.partition_refreshed'),
   partition_grown: translate('host_storage.partition_grown'),
+  physical_volume_initialized: translate('host_storage.lvm_initialized'),
   physical_volume_attached: translate('host_storage.lvm_member_attached'),
   physical_volume_detached: translate('host_storage.lvm_member_detached'),
   physical_volume_grown: translate('host_storage.lvm_pv_grown'),
