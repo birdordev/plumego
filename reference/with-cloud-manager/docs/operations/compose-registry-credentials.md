@@ -24,6 +24,21 @@
 
 在独立的 rootless Podman 测试引擎上，可运行 `go test ./app/localruntime -run '^TestLiveComposeCatalogStopsPullingAfterAuthorizationLoss$' -v`。使用 `CMP_TEST_PODMAN_PRIVATE_RESOURCE_PROFILE` 提供一次性资源配置，其中 `application` 为未缓存的私有镜像摘要。将另一未缓存的私有镜像摘要放在 `CMP_TEST_COMPOSE_CATALOG_NEXT_IMAGE`，两者都须匹配配置内的仓库凭据。通过 `CMP_TEST_COMPOSE_CATALOG_BINARY` 提供 Compose 程序的绝对路径。
 
+完整生命周期验收使用 `go test ./app/localruntime -run '^TestLiveComposeCatalogLifecycle$' -v`。以引擎所属的非特权用户，在可访问引擎发布端口的 Linux 环境设置以下变量。两个镜像都须能运行静态站点模板使用的 Python，并在验收前保持未缓存状态。
+
+| 变量 | 验收值 |
+| --- | --- |
+| `CMP_TEST_COMPOSE_CATALOG_REQUIRE_ROOTLESS` | `1` |
+| `CMP_TEST_COMPOSE_CATALOG_RUNTIME` | `podman` |
+| `CMP_TEST_COMPOSE_CATALOG_SOCKET` | 测试引擎 Unix socket |
+| `CMP_TEST_COMPOSE_CATALOG_ENGINE` | 已核对的引擎标识，或 `auto` |
+| `CMP_TEST_COMPOSE_CATALOG_BINARY` | Compose 程序的绝对路径 |
+| `CMP_TEST_COMPOSE_CATALOG_IMAGE` | 首版的私有仓库镜像摘要 |
+| `CMP_TEST_COMPOSE_CATALOG_NEXT_IMAGE` | 同仓库中升级版的不同镜像摘要 |
+| `CMP_TEST_COMPOSE_CATALOG_REGISTRY` | 测试仓库凭据文件路径 |
+
+验收通过宿主机回环发布端口核对业务版本，检查错误凭据期间旧版继续服务，并在授权期间轮换凭据。升级后会在测试引擎中移除首版镜像，确认回滚需要从仓库重新拉取，同时验证只读回执。
+
 也可通过 `registry_refs` 引用站点的命名仓库配置。 [统一镜像仓库配置](registry-settings.md)
 
 已有预拉取流程可以继续使用。仓库配置针对每份模板制品生效，保留历史版本的制品及仓库访问权限，以便在本地镜像已清理时进行获批回滚。

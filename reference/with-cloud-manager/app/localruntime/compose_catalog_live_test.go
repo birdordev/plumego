@@ -5,11 +5,12 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,8 +22,13 @@ func TestLiveComposeCatalogLifecycle(t *testing.T) {
 	socket, engine := os.Getenv("CMP_TEST_COMPOSE_CATALOG_SOCKET"), os.Getenv("CMP_TEST_COMPOSE_CATALOG_ENGINE")
 	binary, image := os.Getenv("CMP_TEST_COMPOSE_CATALOG_BINARY"), os.Getenv("CMP_TEST_COMPOSE_CATALOG_IMAGE")
 	runtime := os.Getenv("CMP_TEST_COMPOSE_CATALOG_RUNTIME")
+	requireRootless := os.Getenv("CMP_TEST_COMPOSE_CATALOG_REQUIRE_ROOTLESS") == "1"
 	if !delivery.ValidComposeRuntime(runtime) {
 		t.Fatal("unknown Compose fixture runtime")
+	}
+	if requireRootless && (runtime != "podman" || socket == "" || engine == "" || binary == "" || image == "" ||
+		os.Getenv("CMP_TEST_COMPOSE_CATALOG_NEXT_IMAGE") == "" || os.Getenv("CMP_TEST_COMPOSE_CATALOG_REGISTRY") == "") {
+		t.Fatal("rootless private registry acceptance requires the Podman socket, engine, Compose binary, two pinned images and credentials")
 	}
 	if socket == "" || engine == "" || binary == "" || image == "" {
 		t.Skip("set the private socket, identity, Compose binary and pinned image of a disposable engine")
@@ -80,6 +86,9 @@ func TestLiveComposeCatalogLifecycle(t *testing.T) {
 		})
 	}
 	probe := ComposeProfile{Runtime: runtime, Socket: socket, EngineID: engine}
+	if requireRootless {
+		checkLiveRootlessPodman(t, ctx, probe)
+	}
 	if err := probe.verifyEngine(ctx, client); err != nil {
 		t.Fatal(err)
 	}
@@ -158,14 +167,17 @@ func TestLiveComposeCatalogLifecycle(t *testing.T) {
 	}
 	contents := func(label string) {
 		t.Helper()
-		containers, err := composeContainers(ctx, client, project)
-		if err != nil || len(containers) != 1 {
-			t.Fatalf("inspect catalog project: %v", err)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(port)+"/", nil)
+		if err != nil {
+			t.Fatal(err)
 		}
-		body, err := exec.CommandContext(ctx, "docker", "--host", "unix://"+socket, "exec", containers[0].ID,
-			"python", "-c", "from urllib.request import urlopen; print(urlopen('http://127.0.0.1:8080/').read().decode())").CombinedOutput()
-		if err != nil || !strings.Contains(string(body), label) {
-			t.Fatalf("read back %q: %v %s", label, err, body)
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("read back published version %q: %v", label, err)
+		}
+		body, err := io.ReadAll(io.LimitReader(response.Body, 4096))
+		if err := errors.Join(err, response.Body.Close()); err != nil || response.StatusCode != http.StatusOK || !strings.Contains(string(body), label) {
+			t.Fatalf("read back published version %q: HTTP %d %q %v", label, response.StatusCode, body, err)
 		}
 	}
 	approve := func(context.Context) error { return nil }
@@ -202,6 +214,7 @@ func TestLiveComposeCatalogLifecycle(t *testing.T) {
 	status(cfg, stale, true, approve, "", false, true)
 	status(cfg, prepare("v1", "start"), true, approve, "running", true, false)
 	upgrade := prepare("v2", "recreate")
+	authorizeUpgrade := approve
 	if len(credentials) != 0 {
 		assertLiveComposeMissingImage(t, client, upgrade.Plan, currentImage)
 		path := credentials[registryAuthority(currentImage)]
@@ -217,22 +230,28 @@ func TestLiveComposeCatalogLifecycle(t *testing.T) {
 		assertLiveComposeMissingImage(t, client, upgrade.Plan, currentImage)
 		rotate := path + ".next"
 		writeEngineRegistryCredential(t, rotate, accepted)
-		if err := os.Rename(rotate, path); err != nil {
-			t.Fatal(err)
-		}
-		if renewed := prepare("v2", "recreate"); renewed.Plan != upgrade.Plan {
-			t.Fatal("credential rotation invalidated the approved release")
+		rotated := false
+		authorizeUpgrade = func(context.Context) error {
+			if rotated {
+				return nil
+			}
+			if err := os.Rename(rotate, path); err != nil {
+				return err
+			}
+			rotated = true
+			return nil
 		}
 		upgrade.ID = "recreate-after-rotation"
 	}
-	status(cfg, upgrade, true, approve, "running", true, false)
+	status(cfg, upgrade, true, authorizeUpgrade, "running", true, false)
 	contents("Catalog after upgrade")
 	if badImage != "" {
 		status(cfg, prepare("v3", "recreate"), true, approve, composeDeploymentFailed, true, true)
 	}
 	if len(credentials) != 0 {
-		if output, err := exec.CommandContext(ctx, "docker", "--host", "unix://"+socket, "image", "rm", image).CombinedOutput(); err != nil {
-			t.Fatalf("evict isolated image before rollback: %v %s", err, output)
+		writer := resourceEngine{client: client}
+		if err := writer.mutate(ctx, engineResourceTarget{kind: "image", name: image}, engineResourceState{}, "", false, ""); err != nil {
+			t.Fatalf("evict isolated image before rollback: %v", err)
 		}
 	}
 	rollback := prepare("v1", "rollback")

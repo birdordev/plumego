@@ -385,6 +385,8 @@
 
 ## 本地容器验收记录
 
+2026-12-16 在 Colima 的隔离 Linux 环境以 UID 1000 运行 `TestLiveComposeCatalogLifecycle`。真实 rootless Podman 6.2.1 与 Compose 5.1.4 使用受信的 HTTPS 私有仓库，两版 Python 镜像均从未缓存状态开始。验证首次拒绝派发、安装、启停、旧计划失效，以及错误凭据时旧版继续提供 HTTP 服务。授权期间轮换凭据后升级成功，通过回环发布端口读到新版。清除首版镜像后，从私有仓库重新拉取并回滚，HTTP 读回首版，原计划只读回执校验通过。用例耗时约 65 秒。 [复现命令](docs/operations/compose-registry-credentials.md)
+
 2026-12-16 用 rootless Podman 6.2.1、Compose 5.1.4 和受信 HTTPS OCI 仓库运行 `TestLiveComposeCatalogStopsPullingAfterAuthorizationLoss`。旧版在第二次授权检查拒绝时，两份镜像均已进入真实引擎缓存。修复后，首次拒绝时两份镜像均未拉取，两次拉取之间撤销时只保留已获授权的第一份。以最新现场状态预检，复用第一份缓存并获准拉取第二份，随后撤销发布授权，目标项目始终无容器。对应质量规则第 17–25、26–31、35–40、42、45–47 项。 [复现命令](docs/operations/compose-registry-credentials.md)
 
 2026-12-16 在 Colima 的隔离 Linux 环境以 UID 1000 运行 `TestLiveRootlessPodmanRegistryRotation`，使用真实 rootless Podman 6.2.1 和受信的环回 HTTPS OCI 仓库。修复前在授权回调中原子替换凭据仍触发 HTTP 401。修复后，错误凭据由仓库拒绝，授权期间撤下文件可阻止派发，同路径轮换后能拉取原先批准的镜像摘要，撤下凭据后仍可只读补报。验收还经真实引擎验证 Compose 镜像准备使用轮换后的凭据，凭据被撤下时停止准备。对应质量规则第 17–25、26–31、35–40、42、45–47 项。 [复现命令](docs/operations/docker-resource-console.md#私有镜像仓库认证)
