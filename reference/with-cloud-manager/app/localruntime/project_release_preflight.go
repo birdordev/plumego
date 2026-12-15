@@ -49,30 +49,39 @@ func (t projectReleaseTargets) valid() bool {
 }
 
 type projectReleasePreflightInput struct {
-	ID         string `json:"id"`
-	Profile    string `json:"profile"`
-	Generation string `json:"generation"`
+	ID         string                          `json:"id"`
+	Profile    string                          `json:"profile"`
+	Generation string                          `json:"generation"`
+	Limits     *delivery.ProjectResourceLimits `json:"limits,omitempty"`
 }
 
 func (i projectReleasePreflightInput) preflightID() string { return i.ID }
 
 func (i projectReleasePreflightInput) valid() bool {
-	return workspaceJobID.MatchString(i.ID) && validSHA(i.Profile) && validSHA(i.Generation)
+	return workspaceJobID.MatchString(i.ID) && validSHA(i.Profile) && validSHA(i.Generation) &&
+		(i.Limits == nil || i.Limits.Valid())
 }
 
 func (i projectReleasePreflightInput) matches(targets projectReleaseTargets) bool {
 	target, ok := targets[i.Profile]
-	return ok && target.Generation == i.Generation
+	return ok && target.Generation == i.Generation && (i.Limits == nil ||
+		target.Action == "deploy" && target.EditableLimits.Allows(*i.Limits))
 }
 
 func (i projectReleasePreflightInput) matchesPlan(plan OperationPlan) bool {
 	m, ok := plan.projectReleaseManifest()
-	return ok && plan.valid() && m.Target.key() == i.Profile && m.Target.Generation == i.Generation
+	if !ok || !plan.valid() || m.Target.key() != i.Profile || m.Target.Generation != i.Generation {
+		return false
+	}
+	if m.Edit == nil {
+		return i.Limits == nil
+	}
+	return i.Limits != nil && m.Edit.Limits == *i.Limits
 }
 
 func (i projectReleasePreflightInput) matchesCatalogPlan(targets projectReleaseTargets, plan OperationPlan) bool {
 	m, ok := plan.projectReleaseManifest()
-	return ok && m.Target.key() == i.Profile && m.Target.Generation == i.Generation && targets[i.Profile] == m.Target
+	return ok && i.matchesPlan(plan) && targets[i.Profile] == m.Target
 }
 
 func projectReleasePreflights() connectorPreflights[projectReleaseTargets, projectReleasePreflightInput] {
@@ -111,7 +120,11 @@ func (a agent) pollProjectReleasePreflights(ctx context.Context) error {
 		func(ctx context.Context, work projectReleasePreflightInput, lease string) (*OperationPlan, error) {
 			plan, catalogErr, err := runPreflightWithHeartbeat(ctx,
 				func(ctx context.Context) (*OperationPlan, error) {
-					return prepareProjectReleasePreflight(ctx, paths[work.Profile], targets[work.Profile])
+					var limits delivery.ProjectResourceLimits
+					if work.Limits != nil {
+						limits = *work.Limits
+					}
+					return prepareProjectReleasePreflight(ctx, paths[work.Profile], targets[work.Profile], limits)
 				},
 				func(ctx context.Context) (error, error) {
 					return refreshConnectorPreflight(a, ctx, projectReleaseSegment, work, lease, describeProjectReleaseCatalog)
@@ -152,12 +165,20 @@ func describeProjectReleaseCatalog(ctx context.Context, cfg collectorConfig) (pr
 	return targets, paths, catalogErr
 }
 
-func prepareProjectReleasePreflight(ctx context.Context, path string, target projectReleaseTarget) (*OperationPlan, error) {
+func prepareProjectReleasePreflight(ctx context.Context, path string, target projectReleaseTarget, limits delivery.ProjectResourceLimits) (*OperationPlan, error) {
 	if path == "" || !target.valid() {
 		return nil, ErrConflict
 	}
 	prepare := delivery.PreviewProjectRelease
-	if delivery.ProjectServiceAction(target.Action) {
+	editing := limits != (delivery.ProjectResourceLimits{})
+	if editing {
+		if target.Action != "deploy" || !target.EditableLimits.Allows(limits) {
+			return nil, ErrConflict
+		}
+		prepare = func(ctx context.Context, path, action string) (delivery.ProjectReleasePreview, error) {
+			return delivery.PreviewProjectReleaseWithLimits(ctx, path, action, limits)
+		}
+	} else if delivery.ProjectServiceAction(target.Action) {
 		prepare = delivery.PreviewProjectControl
 	}
 	preview, err := prepare(ctx, path, target.Action)
@@ -167,16 +188,23 @@ func prepareProjectReleasePreflight(ctx context.Context, path string, target pro
 		}
 		return nil, err
 	}
-	if preview.Candidate != target.ProjectReleaseDescriptor {
+	manifest := projectReleaseManifest{Target: target, IntentSHA: preview.Intent.SHA256,
+		PreviousState: preview.PreviousState, PreviousFragment: preview.PreviousFragment, PreviousStartup: preview.PreviousStartup}
+	if editing {
+		registered, err := delivery.DescribeProjectRelease(path)
+		if err != nil || registered != target.ProjectReleaseDescriptor {
+			return nil, errors.Join(ErrConflict, err)
+		}
+		manifest.Edit = &projectReleaseLimitEdit{Limits: limits, ArtifactSHA256: preview.Candidate.ArtifactSHA256, FragmentSHA256: preview.Candidate.FragmentSHA256}
+	} else if preview.Candidate != target.ProjectReleaseDescriptor {
 		return nil, ErrConflict
 	}
-	manifest, err := json.Marshal(projectReleaseManifest{Target: target, IntentSHA: preview.Intent.SHA256,
-		PreviousState: preview.PreviousState, PreviousFragment: preview.PreviousFragment, PreviousStartup: preview.PreviousStartup})
+	raw, err := json.Marshal(manifest)
 	if err != nil {
 		return nil, err
 	}
 	plan := projectReleasePlan(preview.Intent)
-	plan.Manifest = string(manifest)
+	plan.Manifest = string(raw)
 	plan.SHA256 = plan.projectReleaseFingerprint()
 	if !plan.valid() {
 		return nil, ErrConflict

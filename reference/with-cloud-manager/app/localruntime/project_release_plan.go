@@ -8,11 +8,18 @@ import (
 )
 
 type projectReleaseManifest struct {
-	Target           projectReleaseTarget `json:"target"`
-	IntentSHA        string               `json:"intent_sha256"`
-	PreviousState    string               `json:"previous_state"`
-	PreviousFragment string               `json:"previous_fragment_sha256,omitempty"`
-	PreviousStartup  string               `json:"previous_startup,omitempty"`
+	Target           projectReleaseTarget     `json:"target"`
+	IntentSHA        string                   `json:"intent_sha256"`
+	PreviousState    string                   `json:"previous_state"`
+	PreviousFragment string                   `json:"previous_fragment_sha256,omitempty"`
+	PreviousStartup  string                   `json:"previous_startup,omitempty"`
+	Edit             *projectReleaseLimitEdit `json:"limit_edit,omitempty"`
+}
+
+type projectReleaseLimitEdit struct {
+	Limits         delivery.ProjectResourceLimits `json:"limits"`
+	ArtifactSHA256 string                         `json:"artifact_sha256"`
+	FragmentSHA256 string                         `json:"fragment_sha256"`
 }
 
 func (p OperationPlan) projectReleaseBound() bool {
@@ -23,8 +30,19 @@ func (p OperationPlan) projectReleaseManifest() (projectReleaseManifest, bool) {
 	var m projectReleaseManifest
 	if !p.projectReleaseBound() || len(p.Manifest) > 4096 || json.Unmarshal([]byte(p.Manifest), &m) != nil ||
 		!m.Target.valid() || m.Target.Name != p.Target || m.Target.Version != p.Version || m.Target.Action != p.Action ||
-		p.ArtifactSHA256 != m.Target.ArtifactSHA256 || !validSHA(p.BaselineSHA256) || !validSHA(m.IntentSHA) ||
+		!validSHA(p.BaselineSHA256) || !validSHA(m.IntentSHA) ||
 		p.SHA256 != p.projectReleaseFingerprint() {
+		return m, false
+	}
+	artifact := m.Target.ArtifactSHA256
+	if m.Edit != nil {
+		if p.Action != "deploy" || !m.Target.EditableLimits.Allows(m.Edit.Limits) ||
+			!validSHA(m.Edit.ArtifactSHA256) || !validSHA(m.Edit.FragmentSHA256) {
+			return m, false
+		}
+		artifact = m.Edit.ArtifactSHA256
+	}
+	if artifact != p.ArtifactSHA256 {
 		return m, false
 	}
 	if !validProjectReleaseBaseline(m) {
@@ -41,11 +59,15 @@ func validProjectReleaseBaseline(m projectReleaseManifest) bool {
 	if delivery.ProjectServiceAction(m.Target.Action) {
 		return m.PreviousFragment == m.Target.FragmentSHA256 && delivery.ProjectServiceEligible(m.Target.Action, m.PreviousState, m.PreviousStartup)
 	}
+	fragment := m.Target.FragmentSHA256
+	if m.Edit != nil {
+		fragment = m.Edit.FragmentSHA256
+	}
 	switch m.PreviousState {
 	case "absent":
 		return m.PreviousFragment == "" && m.Target.Action == "deploy"
 	case "active", "inactive", "failed":
-		return validSHA(m.PreviousFragment) && m.PreviousFragment != m.Target.FragmentSHA256
+		return validSHA(m.PreviousFragment) && m.PreviousFragment != fragment
 	default:
 		return false
 	}

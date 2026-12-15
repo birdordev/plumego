@@ -4,6 +4,7 @@ import type { LocalOperation } from '../delivery/api'
 import { ConnectorPreflightPanel } from '../delivery/ConnectorPreflightPanel'
 import { defineConnectorPreflight } from '../delivery/connector-preflight-api'
 import { operationActionLabel } from '../delivery/labels'
+import { ProjectReleaseLimits, projectReleaseLimitInput } from './ProjectReleaseLimits'
 import { projectReleaseTargets, projectServiceAction } from './release-schema'
 
 export type ProjectPreflightMode = 'release' | 'service'
@@ -26,7 +27,8 @@ export function ProjectReleasePreflight({ connector, project, mode, saved }: {
 }) {
   const api = useMemo(() => projectPreflight(project, mode), [project, mode])
   const service = mode === 'service'
-  return <ConnectorPreflightPanel connector={connector} saved={saved} api={api} labels={{
+  return <ConnectorPreflightPanel connector={connector} saved={saved} api={api} extraInput={projectReleaseLimitInput}
+    fields={(target, disabled) => <ProjectReleaseLimits target={target} disabled={disabled} />} labels={{
     title: service ? translate('delivery.project_service_workbench') : translate('delivery.project_release_workbench'),
     empty: service ? translate('delivery.project_service_no_targets') : translate('delivery.project_release_no_targets'),
     target: translate('delivery.project_release_target'),

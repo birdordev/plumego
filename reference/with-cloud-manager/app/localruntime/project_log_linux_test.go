@@ -27,7 +27,7 @@ func TestLiveNativeProjectJournal(t *testing.T) {
 	prepare := func(id, action string) Operation {
 		t.Helper()
 		key := (projectReleaseTarget{ProjectReleaseDescriptor: delivery.ProjectReleaseDescriptor{Name: project, Version: "v1"}, Action: action}).key()
-		plan, err := prepareProjectReleasePreflight(ctx, paths[key], targets[key])
+		plan, err := prepareProjectReleasePreflight(ctx, paths[key], targets[key], delivery.ProjectResourceLimits{})
 		if err != nil || !plan.valid() {
 			t.Fatalf("preflight %s: %v", action, err)
 		}

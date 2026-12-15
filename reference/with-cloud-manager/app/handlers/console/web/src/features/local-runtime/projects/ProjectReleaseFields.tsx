@@ -10,7 +10,7 @@ const previousLabels = {
   failed: () => translate('delivery.project_release_failed'),
 }
 
-export function projectReleaseFields({ target, previous_state, previous_fragment_sha256, previous_startup }: ProjectReleaseManifest): DetailField[] {
+export function projectReleaseFields({ target, previous_state, previous_fragment_sha256, previous_startup, limit_edit }: ProjectReleaseManifest): DetailField[] {
   const fields: DetailField[] = [
     [translate('pod.release_version'), target.version],
     [translate('delivery.project_runtime'), target.runtime],
@@ -18,9 +18,12 @@ export function projectReleaseFields({ target, previous_state, previous_fragment
     [translate('delivery.project_release_previous_unit'), previous_fragment_sha256 ? <code>{previous_fragment_sha256}</code> : '—'],
   ]
   if (!projectServiceAction(target.action)) {
+    if (limit_edit) fields.push([translate('delivery.project_release_default_limits'),
+      translate('delivery.project_release_limits_value', target.cpu_milli, target.memory_mib)])
+    const limits = limit_edit?.limits ?? target
     fields.push(
-      [translate('delivery.project_release_candidate_unit'), <code>{target.fragment_sha256}</code>],
-      [translate('delivery.project_release_limits'), translate('delivery.project_release_limits_value', target.cpu_milli, target.memory_mib)],
+      [translate('delivery.project_release_candidate_unit'), <code>{limit_edit?.fragment_sha256 ?? target.fragment_sha256}</code>],
+      [translate('delivery.project_release_limits'), translate('delivery.project_release_limits_value', limits.cpu_milli, limits.memory_mib)],
     )
   }
   if (projectStartupAction(target.action)) {

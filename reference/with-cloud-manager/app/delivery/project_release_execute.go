@@ -18,12 +18,12 @@ type nativeReleaseWitness struct {
 func ExecuteProjectRelease(ctx context.Context, profile, id string, approved ProjectReleaseIntent, execute bool,
 	authorize func(context.Context) error,
 ) (_ string, _ bool, retErr error) {
-	if !identifier(id) || (approved.Action != "deploy" && approved.Action != "rollback") {
+	if !identifier(id) || approved.Action != "deploy" && (approved.Action != "rollback" || approved.Limits != (ProjectResourceLimits{})) {
 		return "", false, restorePhase("plan", errProjectRelease)
 	}
 	ctx, stop := context.WithTimeout(ctx, time.Minute)
 	defer stop()
-	n, err := loadProjectRelease(ctx, profile)
+	n, err := loadProjectReleaseWithLimits(ctx, profile, approved.Limits)
 	if err != nil || n.Name != approved.Name || n.Version != approved.Version || n.artifact != approved.ArtifactSHA256 {
 		return "", false, restorePhase("profile", errors.Join(errProjectRelease, err))
 	}
@@ -74,6 +74,12 @@ func ExecuteProjectRelease(ctx context.Context, profile, id string, approved Pro
 	}
 	if err := publishSiteContent(journal, recordFile, raw); err != nil {
 		return "", false, restorePhase("journal", err)
+	}
+	if err := n.pinReleaseLimits(journal); err != nil {
+		return "", false, restorePhase("project_limits", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", false, restorePhase("authorization", err)
 	}
 	applyErr := n.applyRelease(ctx, units, journal, recordFile, approved, before)
 	if applyErr == nil {

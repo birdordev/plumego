@@ -19,28 +19,34 @@ var errProjectRelease = errors.New("cannot verify native project release")
 var ErrProjectReleaseIneligible = errors.New("native project state does not meet the conditions for this operation")
 
 type ProjectReleaseProfile struct {
-	Name           string `json:"name"`
-	Version        string `json:"version"`
-	HostSHA256     string `json:"host_sha256"`
-	ProjectProfile string `json:"project_profile"`
-	Systemctl      string `json:"systemctl"`
-	SystemdAnalyze string `json:"systemd_analyze"`
-	Journal        string `json:"journal"`
-	ReadinessURL   string `json:"readiness_url,omitempty"`
+	Name           string                `json:"name"`
+	Version        string                `json:"version"`
+	HostSHA256     string                `json:"host_sha256"`
+	ProjectProfile string                `json:"project_profile"`
+	Systemctl      string                `json:"systemctl"`
+	SystemdAnalyze string                `json:"systemd_analyze"`
+	Journal        string                `json:"journal"`
+	ReadinessURL   string                `json:"readiness_url,omitempty"`
+	WebLimits      ProjectResourceLimits `json:"web_limits,omitzero"`
 }
 
 type ProjectReleaseIntent struct {
 	Name, Version, Action, SHA256, ArtifactSHA256, BaselineSHA256 string
+	Limits                                                        ProjectResourceLimits
+	LimitFragmentSHA256                                           string
 }
 
 type nativeRelease struct {
 	ProjectReleaseProfile
-	unit     ProjectUnit
-	boot     string
-	artifact string
-	language string
-	memory   int
-	cpu      int
+	unit            ProjectUnit
+	boot            string
+	artifact        string
+	language        string
+	memory          int
+	cpu             int
+	editableLimits  ProjectResourceLimits
+	requestedLimits ProjectResourceLimits
+	limitPin        *projectLimitPin
 }
 
 type nativeReleaseBaseline struct {
@@ -56,12 +62,16 @@ type nativeReleaseRecord struct {
 }
 
 func loadProjectRelease(ctx context.Context, path string) (nativeRelease, error) {
-	return loadProjectReleaseCandidate(path, func(project NativeProject) (ProjectUnit, error) {
+	return loadProjectReleaseWithLimits(ctx, path, ProjectResourceLimits{})
+}
+
+func loadProjectReleaseWithLimits(ctx context.Context, path string, limits ProjectResourceLimits) (nativeRelease, error) {
+	return loadProjectReleaseCandidate(path, limits, func(project NativeProject) (ProjectUnit, error) {
 		return prepareProjectUnit(ctx, project)
 	})
 }
 
-func loadProjectReleaseCandidate(path string, render func(NativeProject) (ProjectUnit, error)) (nativeRelease, error) {
+func loadProjectReleaseCandidate(path string, limits ProjectResourceLimits, render func(NativeProject) (ProjectUnit, error)) (nativeRelease, error) {
 	var profile ProjectReleaseProfile
 	if err := DecodeFile(path, &profile); err != nil {
 		return nativeRelease{}, err
@@ -80,6 +90,10 @@ func loadProjectReleaseCandidate(path string, render func(NativeProject) (Projec
 	if project.Name != profile.Name || project.Version != profile.Version {
 		return nativeRelease{}, errProjectRelease
 	}
+	n := nativeRelease{ProjectReleaseProfile: profile, boot: strings.TrimSpace(string(boot))}
+	if err := n.resolveLimits(&project, limits); err != nil {
+		return nativeRelease{}, err
+	}
 	unit, err := render(project)
 	if err != nil {
 		return nativeRelease{}, err
@@ -92,8 +106,8 @@ func loadProjectReleaseCandidate(path string, render func(NativeProject) (Projec
 	if err != nil {
 		return nativeRelease{}, err
 	}
-	return nativeRelease{ProjectReleaseProfile: profile, unit: unit, boot: strings.TrimSpace(string(boot)), artifact: sum(data),
-		language: project.Kind, memory: project.MemoryMiB, cpu: project.CPUMilli}, nil
+	n.unit, n.artifact, n.language, n.memory, n.cpu = unit, sum(data), project.Kind, project.MemoryMiB, project.CPUMilli
+	return n, nil
 }
 
 func (n nativeRelease) service(digest string) siteService {
@@ -124,8 +138,12 @@ func (n nativeRelease) intent(action string, previous nativeReleaseBaseline) Pro
 	baseline := sum([]byte(strings.Join([]string{n.boot, previous.Active, previous.Invocation, sum([]byte(previous.Unit))}, "\x00")))
 	hash := sum([]byte(strings.Join([]string{"plumego-project-release-v1", n.HostSHA256, n.Name, n.Version,
 		action, n.artifact, baseline}, "\x00")))
-	return ProjectReleaseIntent{Name: n.Name, Version: n.Version, Action: action,
-		SHA256: hash, ArtifactSHA256: n.artifact, BaselineSHA256: baseline}
+	intent := ProjectReleaseIntent{Name: n.Name, Version: n.Version, Action: action,
+		SHA256: hash, ArtifactSHA256: n.artifact, BaselineSHA256: baseline, Limits: n.requestedLimits}
+	if n.requestedLimits != (ProjectResourceLimits{}) {
+		intent.LimitFragmentSHA256 = n.unit.SHA256
+	}
+	return intent
 }
 
 func PlanProjectRelease(ctx context.Context, profile, action string) (ProjectReleaseIntent, error) {
@@ -133,13 +151,17 @@ func PlanProjectRelease(ctx context.Context, profile, action string) (ProjectRel
 	return preview.Intent, err
 }
 
-func PreviewProjectRelease(ctx context.Context, profile, action string) (_ ProjectReleasePreview, retErr error) {
-	if action != "deploy" && action != "rollback" {
+func PreviewProjectRelease(ctx context.Context, profile, action string) (ProjectReleasePreview, error) {
+	return PreviewProjectReleaseWithLimits(ctx, profile, action, ProjectResourceLimits{})
+}
+
+func PreviewProjectReleaseWithLimits(ctx context.Context, profile, action string, limits ProjectResourceLimits) (_ ProjectReleasePreview, retErr error) {
+	if action != "deploy" && (action != "rollback" || limits != (ProjectResourceLimits{})) {
 		return ProjectReleasePreview{}, errProjectRelease
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	n, err := loadProjectRelease(ctx, profile)
+	n, err := loadProjectReleaseWithLimits(ctx, profile, limits)
 	if err != nil {
 		return ProjectReleasePreview{}, err
 	}

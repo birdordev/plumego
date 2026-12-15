@@ -17,6 +17,7 @@ type connectorPreflightHTTP[C preflightCatalog, I preflightInput[C]] struct {
 	preflights                          connectorPreflights[C, I]
 	segment, operationName, description string
 	requestFields                       []string
+	requestOptions                      map[string]openapi.Schema
 	catalogLimit, receiptLimit          int64
 }
 
@@ -103,6 +104,9 @@ func projectReleasePreflightHTTP() connectorPreflightHTTP[projectReleaseTargets,
 	return connectorPreflightHTTP[projectReleaseTargets, projectReleasePreflightInput]{
 		preflights: projectReleasePreflights(), segment: projectReleaseSegment, operationName: "ProjectRelease", description: "native project releases and service actions",
 		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 192 << 10, receiptLimit: localOperationPlanLimit,
+		requestOptions: map[string]openapi.Schema{"limits": {
+			Type: "object", Properties: map[string]openapi.Schema{"memory_mib": openapi.Integer, "cpu_milli": openapi.Integer},
+		}},
 	}
 }
 
@@ -272,6 +276,11 @@ func (h connectorPreflightHTTP[C, I]) hints(hints map[string]openapi.Op, operati
 		}
 		if spec.method != "GET" {
 			op.Body = transport.ServiceCatalogBody(spec.required, true)
+		}
+		if spec.route == h.route()+"-preflights" {
+			for key, field := range h.requestOptions {
+				op.Body.Content["application/json"].Schema.Properties[key] = field
+			}
 		}
 		op.Responses["400"] = openapi.Response{Description: "Invalid target, plan or request"}
 		op.Responses["404"] = openapi.Response{Description: "Connector or active preflight unavailable to the requester"}

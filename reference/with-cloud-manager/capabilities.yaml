@@ -267,6 +267,7 @@ platform:
   local-project-runtime-console: site-registered-native-runtime-preflight-independent-approval-and-digest-receipt-reconciliation
   local-project-startup-policy: systemd-startup-observation-independent-approval-and-durable-state-readback
   local-project-diagnostics: lease-bound-journal-projection-fenced-by-systemd-invocation-and-requester
+  local-project-release-limits: site-bounded-console-drafts-with-approved-immutable-release-resource-limits
   local-container-lifecycle-console: site-registered-docker-and-podman-create-start-stop-restart-pause-resume-and-retire-with-generation-bound-preflight-approval-and-container-id-readback
   local-container-operations-console: connector-scoped-engine-inventory-runtime-filtered-preflights-and-namespace-bound-monitor-links
   local-docker-resource-console: digest-pinned-images-approved-network-and-volume-changes-with-attachment-checks-and-readonly-reconciliation

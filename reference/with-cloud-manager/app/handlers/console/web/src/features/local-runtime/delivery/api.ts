@@ -194,7 +194,8 @@ export const localPlan = z.strictObject({
   if (kind === 'site-project-release' && manifest) {
     const release = readProjectReleaseManifest(manifest)
     return !!release && release.target.name === target && release.target.version === version && release.target.action === action &&
-      release.target.artifact_sha256 === artifact_sha256 && !!baseline_sha256 && !resource && !generation && !origin && size === undefined && !source
+      (release.limit_edit?.artifact_sha256 ?? release.target.artifact_sha256) === artifact_sha256 &&
+      !!baseline_sha256 && !resource && !generation && !origin && size === undefined && !source
   }
   if (kind === 'site-systemd' && resource) {
     return /^linux-host:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(resource) &&

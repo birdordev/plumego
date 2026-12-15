@@ -14,6 +14,8 @@
   "delivery.project_release_previous_unit": "Current unit digest",
   "delivery.project_release_candidate_unit": "Candidate unit digest",
   "delivery.project_release_limits": "Candidate resource limits",
+  "delivery.project_release_default_limits": "Registered resource limits",
+  "delivery.project_release_cpu_milli": "CPU limit (mCPU)",
   "delivery.project_release_limits_value": "CPU {{0}} mCPU, memory {{1}} MiB",
   "delivery.project_release_readiness": "Readiness check",
   "delivery.project_release_http_readiness": "Stable process and HTTP probe",

@@ -28,7 +28,7 @@ func TestLiveNativeProjectServiceControl(t *testing.T) {
 	}
 	preview := func(version, action string) (*OperationPlan, error) {
 		target := projectReleaseTarget{ProjectReleaseDescriptor: delivery.ProjectReleaseDescriptor{Name: project, Version: version}, Action: action}
-		return prepareProjectReleasePreflight(ctx, paths[target.key()], targets[target.key()])
+		return prepareProjectReleasePreflight(ctx, paths[target.key()], targets[target.key()], delivery.ProjectResourceLimits{})
 	}
 	prepare := func(id, version, action string) Operation {
 		t.Helper()

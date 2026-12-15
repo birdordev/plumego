@@ -27,12 +27,18 @@ func projectReleaseOperation(ctx context.Context, cfg collectorConfig, op Operat
 		return "", false, operationError("profile", err)
 	}
 	intentSHA := plan.SHA256
+	var limits delivery.ProjectResourceLimits
+	var limitFragment string
 	if plan.projectReleaseBound() {
 		manifest, valid := plan.projectReleaseManifest()
 		if !valid {
 			return "", false, operationError("plan", ErrInvalid)
 		}
 		intentSHA = manifest.IntentSHA
+		if manifest.Edit != nil {
+			limits = manifest.Edit.Limits
+			limitFragment = manifest.Edit.FragmentSHA256
+		}
 		if execute {
 			if gate == nil || !cfg.ProjectReleaseConsole {
 				return "", false, operationError("authorization", ErrConflict)
@@ -56,7 +62,7 @@ func projectReleaseOperation(ctx context.Context, cfg collectorConfig, op Operat
 	}
 	return run(ctx, profile, op.ID, delivery.ProjectReleaseIntent{
 		Name: plan.Target, Version: plan.Version, Action: plan.Action, SHA256: intentSHA,
-		ArtifactSHA256: plan.ArtifactSHA256, BaselineSHA256: plan.BaselineSHA256,
+		ArtifactSHA256: plan.ArtifactSHA256, BaselineSHA256: plan.BaselineSHA256, Limits: limits, LimitFragmentSHA256: limitFragment,
 	}, execute, gate)
 }
 

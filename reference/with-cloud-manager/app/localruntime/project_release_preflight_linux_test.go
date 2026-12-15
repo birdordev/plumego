@@ -31,7 +31,7 @@ func TestLiveNativeProjectWebRelease(t *testing.T) {
 	prepare := func(version, action string) OperationPlan {
 		t.Helper()
 		target := projectReleaseTarget{ProjectReleaseDescriptor: delivery.ProjectReleaseDescriptor{Name: project, Version: version}, Action: action}
-		plan, err := prepareProjectReleasePreflight(ctx, paths[target.key()], targets[target.key()])
+		plan, err := prepareProjectReleasePreflight(ctx, paths[target.key()], targets[target.key()], delivery.ProjectResourceLimits{})
 		if err != nil || !plan.valid() {
 			t.Fatalf("preflight %s %s: %+v %v", action, version, plan, err)
 		}
@@ -42,7 +42,7 @@ func TestLiveNativeProjectWebRelease(t *testing.T) {
 	checkIneligible := func(action string) {
 		t.Helper()
 		target := projectReleaseTarget{ProjectReleaseDescriptor: delivery.ProjectReleaseDescriptor{Name: project, Version: "v1"}, Action: action}
-		if plan, err := prepareProjectReleasePreflight(ctx, paths[target.key()], targets[target.key()]); plan != nil || !errors.Is(err, ErrConflict) {
+		if plan, err := prepareProjectReleasePreflight(ctx, paths[target.key()], targets[target.key()], delivery.ProjectResourceLimits{}); plan != nil || !errors.Is(err, ErrConflict) {
 			t.Fatalf("expected an ineligible %s: %+v %v", action, plan, err)
 		}
 	}

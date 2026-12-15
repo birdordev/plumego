@@ -428,3 +428,8 @@
 
 - 项目详情允许管理员请求当前 systemd 运行代次的近期日志。连接器只回传固定诊断代码，结果绑定短期租约和原申请人的授权代次。
 - Colima 使用真实 systemd 和 journal 验证了诊断投影、停用时隐藏能力及重启后的旧代次拒绝。PostgreSQL 验证请求人、连接器、租约与运行代次隔离。Chrome 验证三语诊断显示、只读权限和未启用时隐藏入口。适用质量规则第 9 节第 17–25、26–31、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/project-diagnostics.md)
+
+### 已交付 · 原生项目候选版本的网页资源配置
+
+- 站点可为登记版本开放有上限的 CPU 和内存编辑。项目首次部署或后续发布时，网页显示登记值与候选值，审批绑定候选单元及制品摘要。站点在写入授权后固定该版本的限制。
+- Colima 在真实 systemd 和 cgroup 中核对了实际限制、撤权拦截、候选摘要篡改拒绝、升级后回滚以及重启读回。同一版本不能更换已固定参数。PostgreSQL 使用现场计划验证草案绑定和双人审批，Chrome 验证三语表单上限和预览提交。适用质量规则第 9 节第 17–25、26–31、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/project-release-console.md#在网页配置候选版本)

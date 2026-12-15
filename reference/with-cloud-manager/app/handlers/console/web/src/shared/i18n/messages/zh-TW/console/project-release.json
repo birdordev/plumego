@@ -14,6 +14,8 @@
   "delivery.project_release_previous_unit": "目前單元摘要",
   "delivery.project_release_candidate_unit": "候選單元摘要",
   "delivery.project_release_limits": "候選資源限制",
+  "delivery.project_release_default_limits": "登記的資源限制",
+  "delivery.project_release_cpu_milli": "CPU 限制（mCPU）",
   "delivery.project_release_limits_value": "CPU {{0}} mCPU，記憶體 {{1}} MiB",
   "delivery.project_release_readiness": "就緒檢查",
   "delivery.project_release_http_readiness": "程序穩定並通過 HTTP 探查",
