@@ -86,15 +86,11 @@ function ProjectReleasePage({ target, logs, select, next }: {
   const result = useResourceRead(target, readNativeProject)
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
-  const { observation, connector_status, observed_at, releases } = result.data
-  const dataReclaimed = !observation && releases.items.some((entry) =>
-    entry.plan.action === 'reclaim-data' && entry.status === 'succeeded' && entry.receipt?.state === 'data_reclaimed')
-  const reclaimed = !observation && releases.items.some((entry) =>
-    entry.plan.action === 'reclaim' && entry.status === 'succeeded' && entry.receipt?.state === 'reclaimed')
+  const { observation, connector_status, observed_at, lifecycle_state, releases } = result.data
   return <>
     {observation && <ObservationAge status={connector_status} observedAt={observed_at} />}
     <DetailFields fields={[
-      [translate('ui.status'), dataReclaimed ? translate('project_data_reclaim.complete') : reclaimed ? translate('project_reclaim.reclaimed') : observedProjectState(observation)],
+      [translate('ui.status'), lifecycle_state ? lifecycleLabels[lifecycle_state]() : observedProjectState(observation)],
       [translate('delivery.project_current_version'), observation?.current_version ?? '—'],
       [translate('host_service.boot_status'), projectStartupLabel(observation?.startup)],
     ]} />
@@ -114,6 +110,12 @@ function ProjectReleasePage({ target, logs, select, next }: {
       }))} /> : <p>{translate('delivery.project_no_releases')}</p>}
     {releases.next && <button type="button" onClick={() => next(releases.next ?? '')}>{translate('ui.next_page')}</button>}
   </>
+}
+
+const lifecycleLabels = {
+  retired: () => translate('project_retirement.retired'),
+  reclaimed: () => translate('project_reclaim.reclaimed'),
+  data_reclaimed: () => translate('project_data_reclaim.complete'),
 }
 
 function ProjectVersions({ observation }: { observation: ProjectObservation }) {

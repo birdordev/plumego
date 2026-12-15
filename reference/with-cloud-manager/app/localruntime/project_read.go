@@ -14,6 +14,7 @@ import (
 const NativeProjectHistoryMigration = "0405_local_native_project_history"
 const nativeProjectPageSize = 50
 const nativeProjectScope = operationScope + ` AND plan->>'kind'='site-project-release'`
+const nativeProjectHistoryScope = nativeProjectScope + ` AND (plan->>'target') COLLATE "C"=$4`
 
 type NativeProjectSummary struct {
 	Name        string                       `json:"name"`
@@ -29,9 +30,10 @@ type NativeProjectPage struct {
 
 type NativeProjectDetail struct {
 	NativeProjectSummary
-	Status     string        `json:"connector_status"`
-	ObservedAt *time.Time    `json:"observed_at,omitempty"`
-	Releases   OperationPage `json:"releases"`
+	Status         string        `json:"connector_status"`
+	ObservedAt     *time.Time    `json:"observed_at,omitempty"`
+	LifecycleState string        `json:"lifecycle_state,omitempty"`
+	Releases       OperationPage `json:"releases"`
 }
 
 func (s Store) ListNativeProjects(ctx context.Context, token string, scope identity.Scope, connector, after string) (NativeProjectPage, error) {
@@ -102,22 +104,45 @@ func (s Store) GetNativeProject(ctx context.Context, token string, scope identit
 		if err != nil {
 			return err
 		}
-		if result.Observation == nil && len(result.Releases.Items) == 0 && before == "" {
-			return ErrMissing
+		if result.Observation == nil {
+			if len(result.Releases.Items) == 0 && before == "" {
+				return ErrMissing
+			}
+			result.LifecycleState, err = readNativeProjectLifecycle(ctx, tx, scope, connector, name)
+			return err
 		}
 		return nil
 	})
 	return result, err
 }
 
+func readNativeProjectLifecycle(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector, name string) (string, error) {
+	var state string
+	err := tx.QueryRowContext(ctx, `SELECT CASE plan->>'action'
+			WHEN 'retire' THEN 'retired'
+			WHEN 'reclaim' THEN 'reclaimed'
+			WHEN 'reclaim-data' THEN 'data_reclaimed'
+			ELSE '' END
+		FROM cmp_local_operations`+nativeProjectHistoryScope+`
+		AND status='succeeded' AND receipt->>'status'='succeeded'
+		AND (plan->>'action',receipt->>'state') IN (
+			('retire','retired'),('reclaim','reclaimed'),('reclaim-data','data_reclaimed'),
+			('register','registered'),('deploy','running'),('rollback','running')
+		)
+		ORDER BY created_at DESC,operation_id COLLATE "C" DESC LIMIT 1`, scope.Tenant, scope.Project, connector, name).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return state, err
+}
+
 func readNativeReleaseHistory(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector, name, before string) (_ OperationPage, retErr error) {
 	page := OperationPage{Items: make([]Operation, 0, nativeProjectPageSize)}
-	const projectScope = nativeProjectScope + ` AND (plan->>'target') COLLATE "C"=$4`
-	query := `SELECT ` + operationFields + ` FROM cmp_local_operations` + projectScope
+	query := `SELECT ` + operationFields + ` FROM cmp_local_operations` + nativeProjectHistoryScope
 	args := []any{scope.Tenant, scope.Project, connector, name, nativeProjectPageSize + 1}
 	if before != "" {
 		var created time.Time
-		err := tx.QueryRowContext(ctx, `SELECT created_at FROM cmp_local_operations`+projectScope+
+		err := tx.QueryRowContext(ctx, `SELECT created_at FROM cmp_local_operations`+nativeProjectHistoryScope+
 			` AND operation_id=$5`, scope.Tenant, scope.Project, connector, name, before).Scan(&created)
 		if errors.Is(err, sql.ErrNoRows) {
 			return page, ErrInvalid

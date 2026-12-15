@@ -127,4 +127,35 @@ func TestAcceptanceNativeProjectDetails(t *testing.T) {
 	if len(page.Items) != 2 || page.Next != "" || page.Items[1].Name != "project-50" {
 		t.Fatalf("project inventory second page: %+v", page)
 	}
+
+	resources = []localruntime.Resource{}
+	report.Sequence = 2
+	send(http.MethodPut, editConnector+"/observation", "agent", report, 200, nil)
+	seedLifecycle := func(connector, id, action, state string) {
+		t.Helper()
+		seed(`INSERT INTO cmp_local_operations (tenant_id,project_id,connector_id,operation_id,plan,requester,approver,status,receipt)
+			VALUES ('tenant','project',$1,$2,jsonb_build_object('kind','site-project-release','target','billing','version','v2','action',$3::text),
+			'admin','reviewer','succeeded',jsonb_build_object('status','succeeded','state',$4::text))`, connector, id, action, state)
+	}
+	assertLifecycle := func(query, want string) {
+		t.Helper()
+		var response struct {
+			Observation    *delivery.ProjectObservation `json:"observation"`
+			LifecycleState string                       `json:"lifecycle_state"`
+		}
+		send(http.MethodGet, target+"/billing"+query, "viewer", nil, 200, &response)
+		if response.Observation != nil || response.LifecycleState != want {
+			t.Fatalf("project lifecycle at %q: got %q, want %q", query, response.LifecycleState, want)
+		}
+	}
+	seedLifecycle("site", "retired", "retire", "retired")
+	seedLifecycle("site", "registry-reclaimed", "reclaim", "reclaimed")
+	assertLifecycle("?before=deploy-50", "reclaimed")
+	seedLifecycle("site", "data-reclaimed", "reclaim-data", "data_reclaimed")
+	seedLifecycle("site", "later-backup", "backup-data", "data_backed_up")
+	seedLifecycle("other", "separate-registration", "register", "registered")
+	assertLifecycle("", "data_reclaimed")
+	assertLifecycle("?before=deploy-50", "data_reclaimed")
+	seedLifecycle("site", "new-registration", "register", "registered")
+	assertLifecycle("?before=deploy-50", "")
 }

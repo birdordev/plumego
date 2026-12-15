@@ -41,7 +41,7 @@ func nativeProjectCursor(r *http.Request, key string) (string, error) {
 func nativeProjectHints(hints map[string]openapi.Op, makeOp func(string, string, string, bool) openapi.Op) {
 	for _, route := range []struct{ path, id, description, query string }{
 		{nativeProjectsRoute, "listLocalNativeProjects", "List configured native projects and projects with release history", "after"},
-		{nativeProjectRoute, "readLocalNativeProject", "Read the site observation and newest-first release history", "before"},
+		{nativeProjectRoute, "readLocalNativeProject", "Read the site observation, lifecycle fallback and newest-first release history", "before"},
 	} {
 		op := makeOp(route.id, "200", route.description, false)
 		op.Responses["400"] = openapi.Response{Description: "Invalid project name or cursor"}
