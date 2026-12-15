@@ -421,7 +421,9 @@
 
 ## Caddy 网页接管验收记录
 
-2026-12-16 使用 Caddy 2.11.2、独立 PostgreSQL 18.4 与真实站点连接器运行 `TestLiveGatewayAdoptionPreflight`。HTTPS 网关连接回环站点夹具，现有手工路由通过网页接口预检并经独立审批接管。现场核对使用原路由修订，只改变归属标识。旧领取接口不能领取接管任务。注入回执丢失后，只读对账成功，数据库只记录一次写授权。后续发布的审批因路由另行修改而拒绝派发，常规发布回归同时通过。Chrome 用接口夹具验证三语窄屏的接管预览和按摘要提交。原生 LNMP 完整环境的网页验证另行执行。 [网关发布与接管](docs/operations/site-access-policy.md)
+2026-12-16 使用 Caddy 2.11.2、独立 PostgreSQL 18.4 与真实站点连接器运行 `TestLiveGatewayAdoptionPreflight`。HTTPS 网关连接回环站点夹具，现有手工路由通过网页接口预检并经独立审批接管。现场核对使用原路由修订，只改变归属标识。旧领取接口不能领取接管任务。注入回执丢失后，只读对账成功，数据库只记录一次写授权。后续发布的审批因路由另行修改而拒绝派发，常规发布回归同时通过。Chrome 用接口夹具验证三语窄屏的接管预览和按摘要提交。 [网关发布与接管](docs/operations/site-access-policy.md)
+
+同日使用独立 Ubuntu 24.04 arm64 虚拟机、systemd 255、Nginx 1.24、PHP-FPM 8.3、MySQL 8.0.46 和 Caddy 2.11.2，运行 `TestLiveNativeLNMPReleaseApproval`。原生站点由网页使用的目录、预检和 Worker 路径生成接管计划并执行。旧制品在预检拒绝，目录漂移时没有请求写授权，拒绝授权后 Caddy 修订未变。获授权后，仅接管手工路由，HTTPS 读回通过且没有再次写入。证书轮换、Nginx 升级后旧审批拒绝以及保留同站点另一域名的摘流回归也通过。启用访问日志和联合恢复点再次执行，通过日志轮转、恢复点保护、配置及 MySQL 样本读回。 [原生站点接管](docs/operations/native-lnmp-gateway.md)
 
 ## 原生站点访问统计验收记录
 

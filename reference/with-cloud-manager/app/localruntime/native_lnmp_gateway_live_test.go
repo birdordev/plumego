@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"with-cloud-manager/app/delivery"
 )
@@ -53,27 +54,58 @@ func verifyNativeLNMPGateway(t *testing.T, private, caddy string, originPort int
 	revision := ingressFixtureCaddyRevision(t, profile.AdminSocket)
 	wrongVersion := profile
 	wrongVersion.Sites = []delivery.SiteBinding{{Domain: domain, NativeLNMP: &stale}, {Domain: sibling, NativeLNMP: &stale}}
-	if _, err := load(wrongVersion).Plan(ctx); err == nil {
+	connector := agent{config: collectorConfig{GatewayReleaseProfiles: []string{path}}}
+	webPreflight := func(p delivery.GatewayProfile) (*OperationPlan, error) {
+		t.Helper()
+		retirementFixtureJSON(t, path, p)
+		targets, loaded, err := loadGatewayReleaseCatalog(ctx, connector.config.GatewayReleaseProfiles)
+		if err != nil || len(targets) != 1 {
+			t.Fatalf("native adoption profile did not enter the gateway catalog: %v", err)
+		}
+		for key, target := range targets {
+			return prepareGatewayRelease(ctx, loaded[key], target)
+		}
+		return nil, ErrMissing
+	}
+	if _, err := webPreflight(wrongVersion); err == nil {
 		t.Fatal("an inactive native LNMP release entered a route plan")
 	}
-	g := load(profile)
-	intent := requirePlan(g)
+	plan, err := webPreflight(profile)
+	if err != nil || plan == nil || plan.Action != "adopt" {
+		t.Fatalf("native adoption could not generate a web preview: %+v %v", plan, err)
+	}
+	preview, valid := plan.gatewayReleaseManifest()
+	if !valid || len(preview.Changes) != 1 ||
+		preview.Changes[0] != (delivery.GatewayReleaseChange{Domain: domain, Action: "adopt"}) {
+		t.Fatalf("native adoption preview changed more than route ownership: %+v", preview)
+	}
+	adoption := Operation{OperationInput: OperationInput{ID: "native-adoption", Plan: *plan}}
 	denied := errors.New("fixture approval refused")
-	if ready, wrote, err := g.Execute(ctx, intent, true, func(context.Context) error { return denied }); ready || wrote || !errors.Is(err, denied) {
-		t.Fatalf("native origin adoption ignored approval: %t %t %v", ready, wrote, err)
+	if state, wrote, err := connector.gatewayReleaseOperation(ctx, adoption, true, func(context.Context) error { return denied }); state != "" || wrote || !errors.Is(err, denied) {
+		t.Fatalf("native origin adoption ignored approval: %q %t %v", state, wrote, err)
 	}
 	if ingressFixtureCaddyRevision(t, profile.AdminSocket) != revision {
 		t.Fatal("rejected native origin plan changed Caddy")
 	}
-	if ready, wrote, err := g.Execute(ctx, intent, true, allow); !ready || !wrote || err != nil {
-		t.Fatalf("adopt native origin: %t %t %v", ready, wrote, err)
+	load(wrongVersion)
+	if state, wrote, err := connector.gatewayReleaseOperation(ctx, adoption, true, func(context.Context) error {
+		t.Fatal("a changed native adoption catalog requested write authorization")
+		return denied
+	}); state != "" || wrote || !errors.Is(err, ErrConflict) {
+		t.Fatalf("native adoption ignored catalog drift: %q %t %v", state, wrote, err)
 	}
-	if ready, wrote, err := g.Execute(ctx, intent, false, nil); !ready || wrote || err != nil {
-		t.Fatalf("read back adopted origin: %t %t %v", ready, wrote, err)
+	load(profile)
+	authorizedAt := time.Now().UTC()
+	if state, wrote, err := connector.gatewayReleaseOperation(ctx, adoption, true, allow); state != "running" || !wrote || err != nil {
+		t.Fatalf("adopt native origin through web release: %q %t %v", state, wrote, err)
+	}
+	adoption.WriteAuthorizedAt = &authorizedAt
+	if state, wrote, err := connector.gatewayReleaseOperation(ctx, adoption, false, nil); state != "running" || wrote || err != nil {
+		t.Fatalf("read back adopted origin: %q %t %v", state, wrote, err)
 	}
 
 	profile.Lifecycle, profile.Version = "", "serving"
-	g = load(profile)
+	g := load(profile)
 	nextCert, nextDir := signedCertificate(domain, "rotated", 103)
 	bind := filepath.Join(gatewayDir, "certificate-binding.json")
 	retirementFixtureJSON(t, bind, delivery.GatewayCertificateBindingProfile{
@@ -110,7 +142,7 @@ func verifyNativeLNMPGateway(t *testing.T, private, caddy string, originPort int
 	}
 	profile.Sites[0].NativeLNMP = &next
 	g = load(profile)
-	intent = requirePlan(g)
+	intent := requirePlan(g)
 	if ready, wrote, err := g.Execute(ctx, intent, true, allow); !ready || !wrote || err != nil {
 		t.Fatalf("remove native domain route: %t %t %v", ready, wrote, err)
 	}

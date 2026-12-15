@@ -41,7 +41,7 @@ TMPDIR=/var/lib/plm-lnmp-test CMP_TEST_NATIVE_LNMP_APPROVAL=1 \
   go test ./app/localruntime -run '^TestLiveNativeLNMPReleaseApproval$' -count=1 -v
 ```
 
-用例会测试原生发布、旧版本拦截、接管、证书切换、原生升级后重做审批及仅摘除选定域名。启用 `CMP_TEST_NATIVE_LNMP_TRAFFIC=1` 验证结构化日志权限、查询参数省略、服务重启和 `USR1` 轮转，Caddy 对这个专项可选。启用 `CMP_TEST_NATIVE_LNMP_RECOVERY=1` 可同时验收[联合恢复点](native-lnmp-recovery.md)。单独运行并启用 `CMP_TEST_NATIVE_LNMP_RECLAIM=1` 可验收[退役和到期回收](native-lnmp-retirement.md#保护期后的自动回收)。
+用例通过网页使用的候选目录、预检与 Worker 验证原生接管，覆盖旧制品、批准后配置漂移、拒绝授权和 HTTPS 只读对账。另验证原生发布、证书切换、原生升级后重做审批及仅摘除选定域名。启用 `CMP_TEST_NATIVE_LNMP_TRAFFIC=1` 验证结构化日志权限、查询参数省略、服务重启和 `USR1` 轮转，Caddy 对这个专项可选。启用 `CMP_TEST_NATIVE_LNMP_RECOVERY=1` 可同时验收[联合恢复点](native-lnmp-recovery.md)。单独运行并启用 `CMP_TEST_NATIVE_LNMP_RECLAIM=1` 可验收[退役和到期回收](native-lnmp-retirement.md#保护期后的自动回收)。
 
 MySQL 的发行版 AppArmor 策略可能只允许默认数据目录。为实际站点数据目录、同级的初始化暂存目录 `.lnmp-*` 和专属 MySQL socket 目录配置局部规则，由站点管理员加载策略。在上述隔离夹具中，使用 `/etc/apparmor.d/local/usr.sbin.mysqld` 增加以下规则，再运行 `apparmor_parser -r /etc/apparmor.d/usr.sbin.mysqld`。生产站点按实际路径缩小范围，保持 AppArmor 强制模式。
 
