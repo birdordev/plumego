@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -133,6 +134,13 @@ func TestPodmanComposeBindsExecutionAndVersionToEngine(t *testing.T) {
 func TestLiveManagedCompose(t *testing.T) {
 	path := os.Getenv("CMP_TEST_MANAGED_COMPOSE_PROFILE")
 	target := os.Getenv("CMP_TEST_MANAGED_COMPOSE_PROJECT")
+	requireRootless := os.Getenv("CMP_TEST_MANAGED_COMPOSE_REQUIRE_ROOTLESS") == "1"
+	if requireRootless && (path == "" || target == "" ||
+		os.Getenv("CMP_TEST_MANAGED_COMPOSE_UPGRADE") == "" ||
+		os.Getenv("CMP_TEST_MANAGED_COMPOSE_BAD_UPGRADE") == "" ||
+		os.Getenv("CMP_TEST_MANAGED_COMPOSE_INSTALL") != "1") {
+		t.Fatal("rootless acceptance requires the install, upgrade and unhealthy upgrade fixtures")
+	}
 	if path == "" || target == "" {
 		t.Skip("requires an isolated Compose project and profile")
 	}
@@ -154,6 +162,9 @@ func TestLiveManagedCompose(t *testing.T) {
 	authorize := func(context.Context) error { return nil }
 	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
+	if requireRootless {
+		checkLiveRootlessPodman(t, ctx, profile)
+	}
 	type step struct {
 		action, profile string
 		unhealthy       bool
@@ -244,6 +255,35 @@ func TestLiveManagedCompose(t *testing.T) {
 			checkLiveComposeVersion(t, ctx, endpoint, preview.Version)
 		}
 	}
+}
+
+func checkLiveRootlessPodman(t *testing.T, ctx context.Context, profile ComposeProfile) {
+	t.Helper()
+	if runtime.GOOS != "linux" || os.Geteuid() <= 0 || profile.Runtime != "podman" {
+		t.Fatal("rootless acceptance requires a non-root Linux process and a Podman profile")
+	}
+	client, closeClient, err := localDockerClient(profile.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeClient()
+	var info struct {
+		Host struct {
+			Security struct {
+				Rootless bool
+			}
+		}
+		Version struct {
+			Version string
+		}
+	}
+	if err := dockerGet(ctx, client, "http://docker", "/v4.0.0/libpod/info", "", &info); err != nil {
+		t.Fatalf("read native Podman engine info: %v", err)
+	}
+	if !info.Host.Security.Rootless || info.Version.Version == "" {
+		t.Fatal("the selected Podman API did not confirm a rootless engine and version")
+	}
+	t.Logf("verified rootless Podman %s with connector UID %d", info.Version.Version, os.Geteuid())
 }
 
 func checkLiveComposeVersion(t *testing.T, ctx context.Context, endpoint, expected string) {
