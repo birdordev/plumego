@@ -417,6 +417,10 @@
 
 独立 PostgreSQL 18.4 以竞态检查运行网站统计的 API 夹具，日历史、历史回填和采集源健康三个用例通过。数据库夹具独立验证汇总与告警合同。 [网站访问统计](docs/inventory/local-connectors.md#网站访问统计)
 
+## 工作区解压验收记录
+
+2026-12-16 在 macOS APFS 和 Linux arm64 ext4 上验证 ZIP、`.tar.gz` 和 `.tgz` 的解压与读回。`TestWorkspaceExtractionPublishesAtomically` 核对写授权前目标路径不可见、取消后没有目标、授权期间出现的同名空目录保持原身份，以及读回拒绝将冲突目录认作本次发布。PostgreSQL 18.4 的三个 `TestAcceptanceWorkspaceArchive` 相关用例通过，覆盖真实连接器的审批、路径授权及 ZIP、TAR.GZ 发布回执。 [工作区归档与解压说明](docs/operations/workspace-archives.md)
+
 ## 网站证书续期验收记录
 
 2026-12-15 在 macOS arm64 使用 Caddy 2.11.9、Pebble 2.8.0 和 PostgreSQL 18.4 运行带竞态检查的 `TestAcceptanceACMERenewalFailureAndRecovery`。Pebble 通过实际 HTTP-01 完成签发，ACME 中继随后拒绝续期订单。故障期间 243 次独立受信 HTTPS 探测均读到原证书，临期告警开启并投递签名通知。解除拒绝后，新证书通过 HTTPS 核验，原告警结案并投递签名恢复通知。另以同版 Caddy 执行 `TestLiveCaddyCertificateRenewalFailure`，验证叶证书存储不可写时仍提供原证书，恢复写权限后续期成功。

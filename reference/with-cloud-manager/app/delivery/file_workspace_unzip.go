@@ -35,6 +35,19 @@ func (r *WorkspaceReader) publishWorkspaceExtraction(ctx context.Context, plan W
 	if err != nil {
 		return false, err
 	}
+	atomic, err := workspaceExclusiveRenameSupported(stage)
+	if err != nil {
+		return false, err
+	}
+	if atomic {
+		return r.publishStagedExtraction(ctx, plan, stage, staged, parent, tree, name, digest, authorize)
+	}
+	return r.copyStagedExtraction(ctx, plan, staged, parent, name, digest, authorize)
+}
+
+func (r *WorkspaceReader) copyStagedExtraction(ctx context.Context, plan WorkspaceArchive, staged, parent *os.Root,
+	name, digest string, authorize func(context.Context) error,
+) (_ bool, retErr error) {
 	if err := authorize(ctx); err != nil {
 		return false, err
 	}
