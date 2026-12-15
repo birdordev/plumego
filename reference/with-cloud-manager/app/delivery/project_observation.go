@@ -21,6 +21,7 @@ type ProjectObservation struct {
 	State          string                  `json:"state"`
 	Startup        string                  `json:"startup,omitempty"`
 	CurrentVersion string                  `json:"current_version,omitempty"`
+	LogRevision    string                  `json:"log_revision,omitempty"`
 	Versions       []ProjectReleaseVersion `json:"versions"`
 }
 
@@ -88,6 +89,7 @@ func inspectProjectGroup(ctx context.Context, units *os.Root, group []nativeRele
 		state, err := candidate.service(digest).state(ctx)
 		if err == nil {
 			item.CurrentVersion, item.State = candidate.Version, "degraded"
+			item.LogRevision = candidate.projectLogRevision(state.Invocation)
 			if state.simpleInstall {
 				item.Startup = state.Startup
 			}
@@ -123,9 +125,10 @@ func (p ProjectObservation) Valid() bool {
 	}
 	switch p.State {
 	case "running", "stopped", "degraded":
-		return found && (p.Startup == "" || p.Startup == "enabled" || p.Startup == "disabled" || p.Startup == "unsupported")
+		return found && (p.LogRevision == "" || hexDigestPattern.MatchString(p.LogRevision)) &&
+			(p.Startup == "" || p.Startup == "enabled" || p.Startup == "disabled" || p.Startup == "unsupported")
 	case "unknown", "undeployed":
-		return p.CurrentVersion == "" && p.Startup == ""
+		return p.CurrentVersion == "" && p.Startup == "" && p.LogRevision == ""
 	default:
 		return false
 	}

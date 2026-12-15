@@ -423,3 +423,8 @@
 
 - 站点读取当前部署版本的 systemd 启动策略。控制台列表和详情展示状态，服务控制支持独立审批启用和禁用。执行锁定单元、基线和运行代次，按实际状态和持久化证明补发回执。
 - Colima 使用真实 systemd 验证撤回审批拦截、运行中的项目启用后持续提供 HTTP 服务、已停止项目禁用后保持停机、重复计划和缺失回执拒绝重发。PostgreSQL 使用现场生成的计划验收审批和回执。Chrome 验证三语列表、启用和禁用预览提交，以及查看者无写入口。适用质量规则第 9 节第 17–25、26–31、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/project-release-console.md#开机自启)
+
+### 已交付 · 原生项目日志诊断
+
+- 项目详情允许管理员请求当前 systemd 运行代次的近期日志。连接器只回传固定诊断代码，结果绑定短期租约和原申请人的授权代次。
+- Colima 使用真实 systemd 和 journal 验证了诊断投影、停用时隐藏能力及重启后的旧代次拒绝。PostgreSQL 验证请求人、连接器、租约与运行代次隔离。Chrome 验证三语诊断显示、只读权限和未启用时隐藏入口。适用质量规则第 9 节第 17–25、26–31、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/project-diagnostics.md)

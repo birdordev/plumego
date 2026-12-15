@@ -15,6 +15,7 @@ import { readNativeProject } from './api'
 import { ObservationAge, observedProjectState, projectStartupLabel } from './observation'
 import type { ProjectObservation } from './schema'
 import { ProjectReleasePreflight, type ProjectPreflightMode } from './ProjectReleasePreflight'
+import { ProjectDiagnostics } from './ProjectDiagnostics'
 
 export function ProjectDetail({ connector, project, close }: { connector: string; project: string; close: () => void }) {
   const target = connector + '/native-projects/' + encodeURIComponent(project)
@@ -56,6 +57,7 @@ export function ProjectDetail({ connector, project, close }: { connector: string
     </details>}
     <ProjectReleasePage key={revision + ':' + before}
       target={target + (before ? '?' + new URLSearchParams({ before }) : '')}
+      logs={sessionSnapshot()?.project.role === 'admin' ? target + '/logs' : undefined}
       select={select} next={changePage} />
     {entry && <OperationReview key={entry.id} target={operations} entry={entry} saved={(updated) => {
       select(updated)
@@ -64,8 +66,8 @@ export function ProjectDetail({ connector, project, close }: { connector: string
   </section>
 }
 
-function ProjectReleasePage({ target, select, next }: {
-  target: string; select: (operation: LocalOperation) => void; next: (cursor: string) => void;
+function ProjectReleasePage({ target, logs, select, next }: {
+  target: string; logs?: string; select: (operation: LocalOperation) => void; next: (cursor: string) => void;
 }) {
   const result = useResourceRead(target, readNativeProject)
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
@@ -79,6 +81,8 @@ function ProjectReleasePage({ target, select, next }: {
       [translate('host_service.boot_status'), projectStartupLabel(observation?.startup)],
     ]} />
     {observation && <ProjectVersions observation={observation} />}
+    {logs && connector_status === 'online' && observation?.log_revision &&
+      <ProjectDiagnostics key={observation.log_revision} path={logs} revision={observation.log_revision} />}
     <h4>{translate('delivery.project_release_history')}</h4>
     {releases.items.length ? <ConsoleTable columns={[
       translate('delivery.operation_id'), translate('pod.release_version'), translate('ui.operation'),

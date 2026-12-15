@@ -12,6 +12,7 @@ export const projectObservation = z.object({
   state: z.enum(['running', 'stopped', 'degraded', 'unknown', 'undeployed']),
   startup: z.enum(['enabled', 'disabled', 'unsupported']).optional(),
   current_version: version.optional(),
+  log_revision: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
   versions: z.array(releaseVersion).min(1).max(32),
 })
 export const projectSummary = z.object({ name: projectName, observation: projectObservation.optional() })

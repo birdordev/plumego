@@ -43,6 +43,7 @@ type collectorConfig struct {
 	ProjectRuntimeConsole     bool                       `json:"project_runtime_console,omitempty"`
 	ContainerLifecycleConsole bool                       `json:"container_lifecycle_console,omitempty"`
 	ProjectReleaseConsole     bool                       `json:"project_release_console,omitempty"`
+	ProjectLogJournalctl      string                     `json:"project_log_journalctl,omitempty"`
 	ProjectRuntimes           []string                   `json:"project_runtime_profiles,omitempty"`
 	SiteRecoveryDrills        []string                   `json:"site_recovery_drills,omitempty"`
 	PVCRecoveries             []string                   `json:"pvc_recovery_profiles,omitempty"`
@@ -111,6 +112,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		cfg.ProjectRuntimeConsole && (len(cfg.ProjectRuntimes) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ContainerLifecycleConsole && (len(cfg.ContainerLifecycles) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ProjectReleaseConsole && (len(cfg.ProjectReleases) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
+		cfg.ProjectLogJournalctl != "" && (!cleanAbsolute(cfg.ProjectLogJournalctl) || len(cfg.ProjectLogJournalctl) > 512 || len(cfg.ProjectReleases) == 0) ||
 		(cfg.OperationWorkers != 0 && !cfg.managedOperations()) ||
 		(len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations()) && !cleanAbsolute(cfg.OperationJournal) ||
 		((cfg.hasWorkspaceWrites() || len(cfg.FirewallChanges) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.ProjectRuntimes) != 0 ||

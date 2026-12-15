@@ -154,10 +154,12 @@ func makeProjectWebFixture(t *testing.T) (collectorConfig, string, string) {
 		source := filepath.Join(t.TempDir(), "main.go")
 		code := fmt.Sprintf(`package main
 import (
+	"fmt"
 	"io"
 	"net/http"
 )
 func main() {
+	fmt.Println("<3>connection refused native-project-fixture")
 	err := http.ListenAndServe(%q, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != %q {
 			w.WriteHeader(http.StatusNotFound)

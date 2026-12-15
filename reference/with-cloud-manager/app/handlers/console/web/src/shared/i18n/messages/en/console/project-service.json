@@ -4,6 +4,9 @@
   "delivery.project_service_preflight": "Check service action",
   "delivery.project_service_waiting": "Checking the installed unit, process state and startup policy.",
   "delivery.project_startup_target": "Requested startup policy",
+  "delivery.project_log_title": "Service diagnostics",
+  "delivery.project_log_hint": "Read recent events for the current service run. The connector returns timestamps, levels and diagnostic codes.",
+  "delivery.project_log_changed": "The service run changed. Refresh the project before requesting logs.",
   "delivery.project_service_ineligible": "Select the currently installed version and an action allowed by its current state.",
   "delivery.project_service_unavailable": "The connector could not verify the installed service."
 }

@@ -1,6 +1,9 @@
 {
   "delivery.project_service_workbench": "服務控制",
   "delivery.project_startup_target": "目標開機啟動狀態",
+  "delivery.project_log_title": "服務日誌診斷",
+  "delivery.project_log_hint": "讀取本次服務執行的近期日誌。連接器回傳時間、級別及診斷代碼。",
+  "delivery.project_log_changed": "服務執行代次已變更。請重新整理專案後再申請日誌。",
   "delivery.project_service_no_targets": "本專案目前沒有已登記的服務控制版本。",
   "delivery.project_service_preflight": "產生服務預檢",
   "delivery.project_service_waiting": "正在核對已安裝的單元與程序狀態。",

@@ -8,7 +8,7 @@ import (
 
 const nativeProjectKind = "native-project"
 
-func collectNativeProjects(ctx context.Context, profiles []string) ([]Resource, error) {
+func collectNativeProjects(ctx context.Context, profiles []string, logsEnabled bool) ([]Resource, error) {
 	if len(profiles) == 0 {
 		return nil, nil
 	}
@@ -18,6 +18,9 @@ func collectNativeProjects(ctx context.Context, profiles []string) ([]Resource, 
 	}
 	items := make([]Resource, 0, len(projects))
 	for _, project := range projects {
+		if !logsEnabled {
+			project.LogRevision = ""
+		}
 		items = append(items, Resource{
 			ID: nativeProjectKind + "/" + project.Name, Kind: nativeProjectKind, Name: project.Name,
 			State: nativeProjectResourceState(project.State), Project: &project,

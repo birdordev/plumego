@@ -110,6 +110,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 	if a.journal != nil && a.config.ProjectReleaseConsole {
 		monitor("project release preflight reported an error", 3*time.Second, false, a.pollProjectReleasePreflights)
 	}
+	if a.config.ProjectLogJournalctl != "" {
+		monitor("native project diagnostics reported an error", 3*time.Second, false, a.pollProjectLogs)
+	}
 	if a.journal != nil && len(a.config.ProjectRuntimes) > 0 {
 		monitor("project runtime preflight reported an error", 3*time.Second, false, a.pollProjectRuntimePreflights)
 	}
@@ -334,7 +337,7 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 		}
 		items = append(items, observed...)
 	}
-	projects, err := collectNativeProjects(ctx, config.ProjectReleases)
+	projects, err := collectNativeProjects(ctx, config.ProjectReleases, config.ProjectLogJournalctl != "")
 	if err != nil {
 		return nil, err
 	}

@@ -36,18 +36,22 @@ func ProjectDiagnosticLines(raw []byte, limit int) []DiagnosticLine {
 			}
 			body = wire.Message + " " + wire.Msg
 		}
-		body = strings.ToLower(body)
-		for _, pattern := range []struct{ phrase, code string }{
-			{"out of memory", "out_of_memory"}, {"connection refused", "connection_refused"}, {"panic", "panic"}, {"timeout", "timeout"},
-			{"health check", "health_check"}, {"starting", "startup"}, {"shutdown", "shutdown"},
-		} {
-			if strings.Contains(body, pattern.phrase) {
-				record.Code = pattern.code
-				break
-			}
-		}
+		record.Code = DiagnosticCode(body)
 		// 采集只传递固定诊断代码和级别，原始文本留在集群。
 		result = append(result, record)
 	}
 	return result
+}
+
+func DiagnosticCode(message string) string {
+	message = strings.ToLower(message)
+	for _, pattern := range []struct{ phrase, code string }{
+		{"out of memory", "out_of_memory"}, {"connection refused", "connection_refused"}, {"panic", "panic"}, {"timeout", "timeout"},
+		{"health check", "health_check"}, {"starting", "startup"}, {"shutdown", "shutdown"},
+	} {
+		if strings.Contains(message, pattern.phrase) {
+			return pattern.code
+		}
+	}
+	return "other"
 }
