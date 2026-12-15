@@ -23,10 +23,10 @@ func TestLiveKubernetesApplicationInstall(t *testing.T) {
 		t.Fatalf("invalid native install plan: %v", err)
 	}
 	op := Operation{OperationInput: OperationInput{ID: "kube-site-first", Plan: plan}}
-	if state, wrote := kubernetesInstallOperation(ctx, cfg, op, false, nil); state != "" || wrote {
+	if state, wrote, err := kubernetesInstallOperation(ctx, cfg, op, false, nil); state != "" || wrote || err != nil {
 		t.Fatal("read-only mode created a site")
 	}
-	if state, wrote := kubernetesInstallOperation(ctx, cfg, op, true, nil); state != "" || wrote {
+	if state, wrote, err := kubernetesInstallOperation(ctx, cfg, op, true, nil); state != "" || wrote || err == nil {
 		t.Fatal("missing authorization installed a site")
 	}
 	calls := 0
@@ -37,10 +37,10 @@ func TestLiveKubernetesApplicationInstall(t *testing.T) {
 		}
 		return nil
 	}
-	if state, wrote := kubernetesInstallOperation(ctx, cfg, op, true, stop); state != "" || !wrote || calls != 2 {
+	if state, wrote, err := kubernetesInstallOperation(ctx, cfg, op, true, stop); state != "" || !wrote || calls != 2 || err == nil {
 		t.Fatalf("failed to simulate a partial install: state=%q, writes=%t, calls=%d", state, wrote, calls)
 	}
-	if state, wrote := kubernetesInstallOperation(ctx, cfg, op, false, nil); state != "" || wrote {
+	if state, wrote, err := kubernetesInstallOperation(ctx, cfg, op, false, nil); state != "" || wrote || err != nil {
 		t.Fatal("partial install was reported as ready")
 	}
 	resume, err := PlanKubernetesInstall(ctx, path, "delivery-site", "v1")
@@ -48,13 +48,13 @@ func TestLiveKubernetesApplicationInstall(t *testing.T) {
 		t.Fatalf("partial install could not be reviewed again: %v", err)
 	}
 	op.ID = "kube-site-resume"
-	if _, wrote := kubernetesInstallOperation(ctx, cfg, op, true, func(context.Context) error { return nil }); !wrote {
-		t.Fatal("approved recovery made no progress")
+	if _, wrote, err := kubernetesInstallOperation(ctx, cfg, op, true, func(context.Context) error { return nil }); !wrote || err != nil {
+		t.Fatalf("approved recovery made no progress: %v", err)
 	}
 	for {
-		state, wrote := kubernetesInstallOperation(ctx, cfg, op, false, nil)
-		if wrote {
-			t.Fatal("observation performed writes")
+		state, wrote, err := kubernetesInstallOperation(ctx, cfg, op, false, nil)
+		if wrote || err != nil {
+			t.Fatalf("observation failed or performed writes: %v", err)
 		}
 		if state == "running" {
 			return

@@ -584,7 +584,7 @@ go run ./cmd/site-delivery kubernetes-install-plan -collector "$connector" -name
 
 在新应用的 `storage` 下增加 `snapshot: {"name":"site-snapshot","uid":"<volume-snapshot-uid>"}`。快照与目标应用在同一命名空间。目标 `storage_class` 的 CSI 驱动须与快照内容一致，`size` 须至少达到快照的恢复容量。使用新的应用名以创建独立的 PVC 和 Deployment。已有同名资源按安装归属和配置检查，源 PVC 不参与写入。
 
-安装计划绑定快照 UID、快照内容 UID、存储类 UID、驱动和快照后端句柄的摘要。连接器核验快照与内容双向绑定且都为就绪，在创建目标 PVC 前重新核验。读取账号另需 `get` 目标命名空间的 `volumesnapshots` 和指定的集群级 `volumesnapshotcontents`、`storageclasses`。执行账号沿用安装的权限。需要支持快照恢复的 CSI 驱动、Snapshot CRD 及控制器，k3s 默认 local-path 存储不提供此能力。
+安装计划绑定快照 UID、快照内容 UID、存储类 UID、驱动和快照后端句柄的摘要。连接器核验快照与内容双向绑定且都为就绪。目标 PVC 的写授权返回后、提交创建请求前，再核对快照与存储类。身份或就绪状态变化时拒绝派发，并在连接器日志中记录 `install_snapshot` 阶段。读取账号另需 `get` 目标命名空间的 `volumesnapshots` 和指定的集群级 `volumesnapshotcontents`、`storageclasses`。执行账号沿用安装的权限。需要支持快照恢复的 CSI 驱动、Snapshot CRD 及控制器，k3s 默认 local-path 存储不提供此能力。
 
 Kubernetes 的 PVC 数据源按快照名称引用。应限制快照删除和替换权限，并保留源快照至目标读取数据和对账完成。回执检查卷是否绑定和应用是否就绪。流量切换前核对应用实际数据，并记录恢复点及恢复耗时。
 

@@ -435,6 +435,12 @@
 
 PostgreSQL 16 支撑的 `TestLiveCacheAOFConsoleWorkflow` 在以上三种模式均通过，覆盖独立审批和首份成功回执丢失后的只读对账。Redis 集群、Valkey 集群、Redis 单节点的夹具回执分别记录 RPO／RTO 为 629／99818 毫秒、655／154841 毫秒、234／186457 毫秒，均达到本次设定的目标。RTO 包含故障标记后等待审批和执行的时间。`TestAcceptanceLocalCacheAOFRecovery` 也使用独立的 Redis 三分片恢复目标通过。 [恢复操作与验收](docs/operations/application-delivery.md)
 
+## K3s CSI 卷快照恢复验收记录
+
+2026-12-16 在隔离的 Linux arm64 K3s `v1.34.11+k3s1` 上部署 CSI Hostpath 测试驱动 `v1.16.1`、Snapshot CRD 和独立控制器。用实际写入样本的 16 MiB PVC 创建动态快照。独立读取和写入身份执行预检。最终写授权期间替换同名 StorageClass 后，旧计划以 `install_snapshot` 失败，目标命名空间未创建该安装的 PVC、Deployment 或 Service。
+
+重新生成计划后恢复到不同 PV 的 128 MiB PVC。Kubernetes 报告新卷 Bound、Deployment 1/1 Ready，连接器通过只读对账，应用容器内 `/data/readback.txt` 与备份前样本字节一致。源 PVC 仍绑定原 PV。检查范围对应质量规则第 17–25、26–31、35–40、45–47 项。 [CSI 恢复操作](docs/operations/application-delivery.md#从-csi-快照恢复到新卷)
+
 ## Kubernetes Local PV 文件恢复验收记录
 
 2026-12-16 在隔离的 Ubuntu arm64 和 K3s `v1.34.11+k3s1` 上，从只读源 Local PV 备份业务样本及隐藏文件，向另一个 UID 的 Local PV 恢复。真实传输 Pod 以只读 Kubernetes 身份执行。最终写授权回调改写暂存样本时，连接器拒绝发布并清理暂存目录。随后重新执行成功，报告的样本核验时间晚于最终授权时间。目标 PVC 进入终止状态后，实际 API 预检返回 `precondition_failed`，目标目录保持空位。

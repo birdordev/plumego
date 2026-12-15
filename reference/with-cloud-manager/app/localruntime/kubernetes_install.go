@@ -164,53 +164,61 @@ func (s *installSession) inspect(ctx context.Context) ([]kubernetes.ApplicationI
 	return missing, ready, nil
 }
 
-func kubernetesInstallOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool) {
+func kubernetesInstallOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, error) {
 	s, err := openInstallSession(ctx, cfg, op.Plan.Target, op.Plan.Version)
 	if err != nil {
-		return "", false
+		return "", false, operationError("install_preflight", err)
 	}
 	defer s.close()
 	if s.plan != op.Plan {
-		return "", false
+		return "", false, operationError("install_plan", errKubernetesInstall)
 	}
 	missing, ready, err := s.inspect(ctx)
 	if err != nil {
-		return "", false
+		return "", false, operationError("install_readback", err)
 	}
 	if ready {
-		return "running", false
+		return "running", false, nil
 	}
 	if !execute {
-		return "", false
+		return "", false, nil
 	}
 	if len(missing) == 0 {
-		return "", true
+		return "", true, nil
 	}
 	ns, name := s.profile.Install.Namespace, s.profile.Install.Application.Name
 	for _, object := range missing {
-		if s.writer.CreateApplicationInstallObject(ctx, ns, s.nsUID, name, object, true) != nil {
-			return "", false
+		if err := s.writer.CreateApplicationInstallObject(ctx, ns, s.nsUID, name, object, true); err != nil {
+			return "", false, operationError("install_dry_run", err)
 		}
 	}
 	dispatched := false
+	var dispatchErr error
 	for _, object := range missing {
+		if gate == nil {
+			return "", dispatched, operationError("install_authorization", errKubernetesInstall)
+		}
+		if err := gate(ctx); err != nil {
+			return "", dispatched, operationError("install_authorization", err)
+		}
 		if s.restore != nil && object.Kind == "PersistentVolumeClaim" {
 			source, err := s.readRestoreBinding(ctx)
 			if err != nil || source == nil || *source != *s.restore {
-				return "", dispatched
+				return "", dispatched, operationError("install_snapshot", errors.Join(errKubernetesInstall, err))
 			}
 		}
-		if gate == nil || !gate.allowed(ctx) {
-			return "", dispatched
+		if err := ctx.Err(); err != nil {
+			return "", dispatched, operationError("install_dispatch", err)
 		}
 		dispatched = true
-		if s.writer.CreateApplicationInstallObject(ctx, ns, s.nsUID, name, object, false) != nil {
+		if err := s.writer.CreateApplicationInstallObject(ctx, ns, s.nsUID, name, object, false); err != nil {
+			dispatchErr = operationError("install_dispatch", err)
 			break
 		}
 	}
 	_, ready, err = s.inspect(ctx)
 	if err == nil && ready {
-		return "running", dispatched
+		return "running", dispatched, dispatchErr
 	}
-	return "", dispatched
+	return "", dispatched, errors.Join(dispatchErr, operationError("install_readback", err))
 }

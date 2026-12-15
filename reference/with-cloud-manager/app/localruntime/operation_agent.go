@@ -176,6 +176,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, postgresPITR, executionErr = postgresPITROperation(workCtx, a.config, *op, execute, authorize)
 	case pvcRecoveryKind:
 		state, dispatched, pvcRecovery, executionErr = pvcRecoveryOperation(workCtx, a.config, *op, execute, authorize)
+	case "kubernetes-install":
+		state, dispatched, executionErr = kubernetesInstallOperation(workCtx, a.config, *op, execute, authorize)
 	case projectRuntimeInstallKind:
 		state, dispatched, runtimeEvidence, executionErr = projectRuntimeInstallOperation(workCtx, a.config, *op, execute, authorize)
 	case containerLifecycleKind:
@@ -245,8 +247,6 @@ func runLocalOperation(ctx context.Context, config collectorConfig, op Operation
 		return siteFileOperation(ctx, config, op, execute, beforeWrite)
 	case "site-postgres-restore", "site-mysql-restore", "site-postgres-stream-restore":
 		return databaseOperation(ctx, config, op, execute, beforeWrite)
-	case "kubernetes-install":
-		return kubernetesInstallOperation(ctx, config, op, execute, beforeWrite)
 	case "kubernetes-release":
 		return kubernetesReleaseOperation(ctx, config, op, execute, beforeWrite)
 	case "colima-profile", "lima-vm":

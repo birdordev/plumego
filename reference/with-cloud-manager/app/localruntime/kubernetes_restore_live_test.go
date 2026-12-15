@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"os"
+	"os/exec"
 	"testing"
 	"time"
 )
@@ -51,21 +52,27 @@ func TestLiveKubernetesApplicationSnapshotRestore(t *testing.T) {
 		t.Fatalf("snapshot plan changed: %v", err)
 	}
 	op := Operation{OperationInput: OperationInput{ID: "kube-site-snapshot-restore", Plan: plan}}
-	if state, wrote := kubernetesInstallOperation(ctx, cfg, op, true, nil); state != "" || wrote {
+	if state, wrote, err := kubernetesInstallOperation(ctx, cfg, op, true, nil); state != "" || wrote || err == nil {
 		t.Fatal("missing authorization restored a volume")
 	}
-	if state, wrote := kubernetesInstallOperation(ctx, cfg, op, false, nil); state != "" || wrote {
+	if state, wrote, err := kubernetesInstallOperation(ctx, cfg, op, false, nil); state != "" || wrote || err != nil {
 		t.Fatal("unauthorized attempt changed the target")
 	}
-	if _, wrote := kubernetesInstallOperation(ctx, cfg, op, true, func(context.Context) error { return nil }); !wrote {
-		t.Fatal("approved restore did not reach the Kubernetes API")
+	if mutate := os.Getenv("CMP_TEST_DELIVERY_PVC_RESTORE_DRIFT"); mutate != "" {
+		testLiveKubernetesRestoreDrift(t, ctx, cfg, op, mutate)
+		if os.Getenv("CMP_TEST_DELIVERY_PVC_RESTORE_DRIFT_ONLY") == "1" {
+			return
+		}
+	}
+	if _, wrote, err := kubernetesInstallOperation(ctx, cfg, op, true, func(context.Context) error { return nil }); !wrote || err != nil {
+		t.Fatalf("approved restore did not reach the Kubernetes API: %v", err)
 	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
-		state, wrote := kubernetesInstallOperation(ctx, cfg, op, false, nil)
-		if wrote {
-			t.Fatal("restore observation performed writes")
+		state, wrote, err := kubernetesInstallOperation(ctx, cfg, op, false, nil)
+		if wrote || err != nil {
+			t.Fatalf("restore observation failed or performed writes: %v", err)
 		}
 		if state == "running" {
 			return
@@ -75,5 +82,21 @@ func TestLiveKubernetesApplicationSnapshotRestore(t *testing.T) {
 			t.Fatal("restored volume or application did not become ready")
 		case <-ticker.C:
 		}
+	}
+}
+
+func testLiveKubernetesRestoreDrift(t *testing.T, ctx context.Context, cfg collectorConfig, op Operation, mutate string) {
+	t.Helper()
+	var mutated bool
+	state, wrote, err := kubernetesInstallOperation(ctx, cfg, op, true, func(ctx context.Context) error {
+		output, err := exec.CommandContext(ctx, mutate).CombinedOutput()
+		if err != nil {
+			t.Fatalf("failed to alter the isolated snapshot: %v (%s)", err, output)
+		}
+		mutated = true
+		return nil
+	})
+	if !mutated || state != "" || wrote || err == nil || operationFailurePhases(err) != "install_snapshot" {
+		t.Fatalf("changed source after approval: state=%q writes=%t err=%v", state, wrote, err)
 	}
 }
