@@ -274,7 +274,7 @@ platform:
   local-container-registry-settings: shared-site-credential-profiles-observed-consumers-and-audited-per-connector-pull-pause
   local-container-registry-auth: site-only-rotatable-pull-credentials-bound-to-the-approved-docker-or-podman-image-registry
   local-connector-observations: project-bound-viewer-identity-with-sequenced-snapshots-and-terminal-revocation
-  local-connector-diagnostic-timeline: project-and-connector-scoped-heartbeats-host-services-fleet-containers-pods-approved-operations-and-alerts
+  local-connector-diagnostic-timeline: project-and-connector-scoped-heartbeats-host-services-fleet-containers-pods-website-traffic-source-health-approved-operations-and-alerts
   local-recovery-ledger: project-scoped-site-restore-approvals-and-verified-rpo-rto-readback-with-cross-connector-pagination
   docker-container-monitoring: identity-pinned-unix-socket-observations-with-compose-and-standalone-allowlists-and-uid-scoped-history
   colima-containerd-monitoring: guest-and-namespace-bound-read-only-observations-with-compose-and-standalone-allowlists-and-uid-scoped-history

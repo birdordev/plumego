@@ -87,6 +87,35 @@ func TestAcceptanceWebsiteTrafficSourceHealth(t *testing.T) {
 	evaluate(1, "open", "unavailable", "")
 	send("PUT", source+"/health", "agent", body(at.Add(3*time.Second), true), 200, nil)
 	evaluate(1, "resolved", "unavailable", "aligned")
+	var events localruntime.DiagnosticTimelinePage
+	send("GET", diagnosticsRoute+"?source=website", "viewer", "", 200, &events)
+	want := []struct{ site, code, state string }{
+		{"quiet", "website_log_recovered", "current"},
+		{"quiet", "website_log_unavailable", "unavailable"},
+		{"quiet", "website_log_observed", "current"},
+		{"new-site", "website_log_observed", "current"},
+	}
+	if len(events.Items) != len(want) {
+		t.Fatalf("unexpected website transitions: %+v", events.Items)
+	}
+	for i, event := range events.Items {
+		if event.Subject != want[i].site || event.Code != want[i].code || event.State != want[i].state ||
+			event.Source != "website" || event.Context != "nginx" {
+			t.Fatalf("website transition %d: %+v", i, event)
+		}
+	}
+	send("GET", diagnosticsConnectorList+"/other/diagnostics?source=website", "viewer", "", 200, &events)
+	if len(events.Items) != 0 {
+		t.Fatalf("website observations escaped their connector: %+v", events.Items)
+	}
+
+	diagnosticExec(t, db, `ALTER TABLE cmp_local_diagnostic_events ADD CONSTRAINT test_reject_website_unavailable
+		CHECK (code <> 'website_log_unavailable') NOT VALID`)
+	send("PUT", source+"/health", "agent", body(at.Add(4*time.Second), false), 503, nil)
+	send("GET", source+"?window=1h", "viewer", "", 200, &history)
+	if history.Site.Health != "current" || history.Site.HealthAt == nil || !history.Site.HealthAt.Equal(at.Add(3*time.Second)) {
+		t.Fatalf("failed event insertion changed the checkpoint: %+v", history.Site)
+	}
 	diagnosticExec(t, db, `UPDATE cmp_local_website_traffic_sources SET health_at=statement_timestamp()-interval '130 seconds'
 		WHERE site_id='quiet'`)
 	evaluate(2, "open", "stale", "")
@@ -94,7 +123,6 @@ func TestAcceptanceWebsiteTrafficSourceHealth(t *testing.T) {
 	evaluate(2, "resolved", "stale", "monitoring_ended")
 	send("PUT", source+"/health", "agent", body(at.Add(4*time.Second), true), 403, nil)
 
-	var events localruntime.DiagnosticTimelinePage
 	send("GET", diagnosticsRoute+"?source=alert", "viewer", "", 200, &events)
 	if len(events.Items) != 4 {
 		t.Fatalf("expected four site alert transitions: %+v", events)

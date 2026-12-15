@@ -28,6 +28,8 @@
   "diagnostics.normal": "Normal",
   "diagnostics.monitoring_ended": "Monitoring ended",
   "diagnostics.aligned": "Recovered",
+  "diagnostics.website_log_observed": "Access log collection observed",
+  "diagnostics.website_log_unavailable": "Access log collection interrupted",
   "diagnostics.window": "Time range",
   "diagnostics.one_hour": "Last hour",
   "diagnostics.one_day": "Last 24 hours",

@@ -28,6 +28,8 @@
   "diagnostics.normal": "正常",
   "diagnostics.monitoring_ended": "停止監測",
   "diagnostics.aligned": "已恢復",
+  "diagnostics.website_log_observed": "首次偵測到存取日誌收集",
+  "diagnostics.website_log_unavailable": "存取日誌收集中斷",
   "diagnostics.window": "時間範圍",
   "diagnostics.one_hour": "最近 1 小時",
   "diagnostics.one_day": "最近 24 小時",

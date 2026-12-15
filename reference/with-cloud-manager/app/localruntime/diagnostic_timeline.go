@@ -45,7 +45,7 @@ type diagnosticCursor struct {
 
 func validDiagnosticSource(source string) bool {
 	switch source {
-	case "connector", "host", "fleet", "container", "pod", "operation", "alert":
+	case "connector", "host", "fleet", "container", "pod", "website", "operation", "alert":
 		return true
 	default:
 		return false

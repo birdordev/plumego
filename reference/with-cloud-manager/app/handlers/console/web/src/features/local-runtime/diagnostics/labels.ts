@@ -9,6 +9,7 @@ export const diagnosticSources: Record<DiagnosticSource, string> = {
   fleet: translate('diagnostics.fleet'),
   container: translate('diagnostics.container'),
   pod: translate('diagnostics.pod'),
+  website: translate('traffic.title'),
   operation: translate('ui.operation'),
   alert: translate('diagnostics.alert'),
 }
@@ -31,6 +32,9 @@ const codes: Record<string, string> = {
   service_unobserved: translate('diagnostics.service_unobserved'),
   fleet_state_changed: translate('diagnostics.fleet_changed'),
   fleet_identity_changed: translate('diagnostics.fleet_replaced'),
+  website_log_observed: translate('diagnostics.website_log_observed'),
+  website_log_unavailable: translate('diagnostics.website_log_unavailable'),
+  website_log_recovered: translate('website_health.recovered'),
   discovered: translate('container_monitor.event_discovered'),
   removed: translate('container_monitor.event_removed'),
   state_changed: translate('container_monitor.event_state'),
@@ -52,6 +56,7 @@ const alertRules: Record<string, string> = {
   site_malware_unverified: translate('site_malware.unverified'),
   firewall_scan_detected: translate('diagnostics.firewall_scan'),
   website_traffic_threshold: translate('diagnostics.traffic_threshold'),
+  website_traffic_source_unhealthy: translate('website_health.alert'),
   website_tls_health: translate('diagnostics.tls_health'),
 }
 
@@ -77,9 +82,15 @@ export function diagnosticContext(event: DiagnosticEvent) {
 export function diagnosticState(event: DiagnosticEvent) {
   if (event.source === 'connector') return label(connectionStatuses, event.state)
   if (event.source === 'fleet' || event.source === 'host') return label(fleetStates, event.state)
+  if (event.source === 'website') return label(websiteLogStates, event.state)
   if (event.state === 'Warning') return translate('diagnostics.warning')
   if (event.state === 'Normal') return translate('diagnostics.normal')
   if (event.state === 'monitoring_ended') return translate('diagnostics.monitoring_ended')
   if (event.state === 'aligned') return translate('diagnostics.aligned')
   return event.state
+}
+
+const websiteLogStates = {
+  current: translate('website_health.current'),
+  unavailable: translate('website_health.unavailable'),
 }

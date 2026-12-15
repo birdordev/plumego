@@ -79,6 +79,8 @@ function diagnosticHref(event: DiagnosticEvent, project: string, connector: stri
     }
     case 'operation':
       return workspaceHref(project, 'local-runtime', new URLSearchParams({ connector, operation: event.subject }).toString())
+    case 'website':
+      return workspaceHref(project, 'local-runtime', new URLSearchParams({ connector, traffic_site: event.subject }).toString())
     case 'alert':
       return workspaceHref(project, 'alerts', new URLSearchParams({ rule: event.context, status: 'all' }).toString())
   }

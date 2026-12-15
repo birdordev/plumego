@@ -28,6 +28,8 @@
   "diagnostics.normal": "正常",
   "diagnostics.monitoring_ended": "停止监测",
   "diagnostics.aligned": "已恢复",
+  "diagnostics.website_log_observed": "首次检测到访问日志采集",
+  "diagnostics.website_log_unavailable": "访问日志采集中断",
   "diagnostics.window": "时间范围",
   "diagnostics.one_hour": "最近 1 小时",
   "diagnostics.one_day": "最近 24 小时",
