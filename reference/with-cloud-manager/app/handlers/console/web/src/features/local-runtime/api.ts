@@ -4,6 +4,7 @@ import { request } from '@/features/session/client'
 import { fleetSample } from './fleet-schema'
 import { hostDetails } from './host/schema'
 import { projectObservation } from './projects/schema'
+import { protectionObservation } from './protection/schema'
 
 const connector = z.object({
   id: z.string(),
@@ -19,7 +20,8 @@ const resource = z.object({
   fleet: fleetSample.optional(),
   project: projectObservation.optional(),
   host: hostDetails.optional(),
-  kind: z.enum(['k3s-fleet', 'k3s-fleet-node', 'colima-profile', 'lima-vm', 'linux-host', 'docker-engine', 'docker-image', 'docker-network', 'docker-volume', 'compose-project', 'compose-service', 'container', 'network', 'volume', 'podman-engine', 'podman-image', 'podman-network', 'podman-volume', 'container-registry', 'kubernetes-cluster', 'kubernetes-namespace', 'kubernetes-node', 'kubernetes-workload', 'native-project']),
+  protection: protectionObservation.optional(),
+  kind: z.enum(['k3s-fleet', 'k3s-fleet-node', 'colima-profile', 'lima-vm', 'linux-host', 'docker-engine', 'docker-image', 'docker-network', 'docker-volume', 'compose-project', 'compose-service', 'container', 'network', 'volume', 'podman-engine', 'podman-image', 'podman-network', 'podman-volume', 'container-registry', 'kubernetes-cluster', 'kubernetes-namespace', 'kubernetes-node', 'kubernetes-workload', 'native-project', 'protection-schedule']),
   name: z.string(),
   state: z.enum(['running', 'stopped', 'degraded', 'unknown']),
   runtime: z.string().optional(),

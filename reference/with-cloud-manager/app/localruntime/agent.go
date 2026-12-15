@@ -349,9 +349,11 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 		return nil, err
 	}
 	items = append(items, projects...)
+	protection, protectionErr := collectProtectionStatuses(config.ProtectionStatuses, time.Now())
+	items = append(items, protection...)
 	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
 	if !(Report{Sequence: 1, Resources: &items}).valid() {
 		return nil, errObservation
 	}
-	return items, errors.Join(registryErr, serviceErr)
+	return items, errors.Join(registryErr, serviceErr, protectionErr)
 }

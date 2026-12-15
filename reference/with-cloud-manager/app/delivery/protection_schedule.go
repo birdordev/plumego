@@ -18,6 +18,7 @@ type ProtectionSchedule struct {
 	Source          string `json:"source"`
 	SourceProfile   string `json:"source_profile"`
 	TransferProfile string `json:"transfer_profile,omitempty"`
+	StatusFile      string `json:"status_file,omitempty"`
 }
 
 type ProtectionTick struct {
@@ -63,14 +64,12 @@ func (s ProtectionSchedule) latestSlot(now time.Time) (time.Time, error) {
 	return time.Time{}, nil
 }
 
-func RunProtectionTick(ctx context.Context, path string, now time.Time) (_ ProtectionTick, retErr error) {
+func RunProtectionTick(ctx context.Context, path string, now time.Time) (ProtectionTick, error) {
 	var spec ProtectionSchedule
 	if err := DecodeFile(path, &spec); err != nil {
 		return ProtectionTick{}, err
 	}
-	switch spec.Source {
-	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse", panelSnapshotEngine, siteRecoveryBundleEngine:
-	default:
+	if !supportedProtectionSource(spec.Source) {
 		return ProtectionTick{}, errors.New("unsupported scheduled backup source")
 	}
 	slot, err := spec.latestSlot(now)
@@ -80,6 +79,25 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (_ Prote
 	if slot.IsZero() {
 		return ProtectionTick{State: "not_due"}, nil
 	}
+	if spec.StatusFile != "" {
+		if spec.StatusFile == path || spec.StatusFile == spec.SourceProfile || spec.StatusFile == spec.TransferProfile {
+			return ProtectionTick{}, errProtectionStatus
+		}
+		return spec.recordedTick(ctx, slot, now)
+	}
+	return spec.runTick(ctx, slot)
+}
+
+func supportedProtectionSource(source string) bool {
+	switch source {
+	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse", panelSnapshotEngine, siteRecoveryBundleEngine:
+		return true
+	default:
+		return false
+	}
+}
+
+func (spec ProtectionSchedule) runTick(ctx context.Context, slot time.Time) (_ ProtectionTick, retErr error) {
 	id := spec.Name + "-" + slot.Format("20060102")
 	source, err := spec.snapshotSource(id, slot)
 	if err != nil {

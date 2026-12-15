@@ -19,6 +19,7 @@ import { dateText } from './format'
 import { readSnapshot, type Connector } from './api'
 import type { LocalOperation } from './delivery/api'
 import { SnapshotResources } from './SnapshotResources'
+import { ProtectionStatusPanel } from './protection/ProtectionStatusPanel'
 
 export const connectorStates: Record<Connector['status'], string> = {
   online: translate('ui.local_online'),
@@ -49,6 +50,8 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { resources, observed_at, id } = result.data
+  const protectionCurrent = result.data.status === 'online' && Boolean(observed_at && Date.now() - Date.parse(observed_at) < 120_000)
+  const protectionPanel = <ProtectionStatusPanel resources={resources} current={protectionCurrent} />
   const host = resources.find((item) => item.kind === 'linux-host')
   const fleet = resources.find((item) => item.kind === 'k3s-fleet')
   const session = sessionSnapshot()
@@ -88,6 +91,7 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     {malwarePanel}
     {diagnosticsPanel}
     {deliveryPanel}
+    {protectionPanel}
     <FleetPanel fleet={{ ...fleet, fleet: fleet.fleet }} connected={result.data.status === 'online'}
       members={resources.filter((item) => item.kind === 'k3s-fleet-node' && item.parent === fleet.id)} />
   </section>
@@ -129,7 +133,8 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     {files && canReadFiles ? <WorkspaceFilesPanel connector={target} canManage={session?.project.role === 'admin'} /> : null}
     {diagnosticsPanel}
     {deliveryPanel}
+    {protectionPanel}
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>
-    <SnapshotResources resources={resources} />
+    <SnapshotResources resources={resources.filter((item) => item.kind !== 'protection-schedule')} />
   </section>
 }

@@ -1,0 +1,15 @@
+{
+  "protection_status.title": "Backup schedules",
+  "protection_status.waiting": "Awaiting first receipt",
+  "protection_status.unreadable": "Receipt could not be verified",
+  "protection_status.running": "Backup in progress",
+  "protection_status.complete": "Completed",
+  "protection_status.capture_failed": "Local backup failed",
+  "protection_status.remote_failed": "Offsite copy failed",
+  "protection_status.overdue": "Schedule overdue",
+  "protection_status.stale": "Connector observation stale",
+  "protection_status.last_attempt": "Last attempt",
+  "protection_status.last_success": "Last success",
+  "protection_status.point": "Recovery point",
+  "protection_status.next_due": "Next scheduled run"
+}

@@ -1,0 +1,45 @@
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { translate } from '@/shared/i18n/runtime'
+import type { LocalResource } from '../api'
+import { dateText } from '../format'
+
+const statuses = {
+  waiting: translate('protection_status.waiting'),
+  unreadable: translate('protection_status.unreadable'),
+  running: translate('protection_status.running'),
+  complete: translate('protection_status.complete'),
+  capture_failed: translate('protection_status.capture_failed'),
+  remote_failed: translate('protection_status.remote_failed'),
+  overdue: translate('protection_status.overdue'),
+}
+
+export function ProtectionStatusPanel({ resources, current }: { resources: LocalResource[]; current: boolean }) {
+  const schedules = resources.filter((resource) => resource.kind === 'protection-schedule' && resource.protection)
+  if (schedules.length === 0) return null
+  return <section>
+    <h3>{translate('protection_status.title')}</h3>
+    <ConsoleTable columns={[translate('ui.name'), translate('ui.status'), translate('protection_status.last_attempt'),
+      translate('protection_status.last_success'), translate('protection_status.point'), translate('protection_status.next_due')]}
+      rows={schedules.map(({ id, name, protection }) => {
+        const receipt = protection?.receipt
+        const point = receipt?.current.recovery_point ?? receipt?.last_success?.recovery_point
+        const latest = receipt?.current
+        const lastSuccess = receipt?.last_success
+        return {
+          key: id,
+          cells: [
+            name,
+            current ? statuses[protection?.status ?? 'unreadable'] : translate('protection_status.stale'),
+            latest ? <>{dateText(latest.finished_at ?? latest.started_at)}
+              {latest.backup_id && <div><bdi>{latest.backup_id}</bdi></div>}</> : undefined,
+            lastSuccess?.remote_sha256 ? <details>
+              <summary>{dateText(lastSuccess.finished_at)}</summary>
+              <code>{lastSuccess.remote_sha256}</code>
+            </details> : dateText(lastSuccess?.finished_at),
+            point?.id,
+            dateText(receipt?.next_due),
+          ],
+        }
+      })} />
+  </section>
+}

@@ -93,3 +93,9 @@ site-delivery snapshot-remote-retention-apply -snapshot-transfer "$remote" -remo
 正常回执对账只核对载荷是否存在。需要检验载荷的完整字节和摘要时，单独执行 `snapshot-remote-verify`。修复缺失对象的路径会完整核验远端载荷后再确认回执。
 
 设置 `PLUMEGO_SNAPSHOT_RCLONE` 并运行 `go test -race ./app/delivery -run TestLiveScheduledSnapshotReconcilesRemotePublication`，可在隔离的 S3、SFTP、WebDAV 端点复现同日丢失清单和载荷、原快照补齐、损坏清单拒绝和退役保护。
+
+### 在控制台查看备份计划
+
+在定时计划中增加 `"status_file": "/srv/cloud-manager/backup-status/nightly.json"`。目录须由站点执行账号独享，文件名使用计划名加 `.json`。定时器在开始工作时保存执行中回执，结束后原子更新。回执记录计划时段、下次计划时间、最后一次尝试及最后一次成功。站外复制失败时仍能看到本地快照及最近成功的站外清单摘要。
+
+先升级 API 和控制台，再升级站点连接器。在连接器配置加入 `"protection_statuses": [{"name":"nightly","file":"/srv/cloud-manager/backup-status/nightly.json"}]`，每个连接器最多登记 16 项。进入「本地资源 → 连接器详情」查看「备份计划」。连接器只上报核验后的回执，路径、传输配置和失败命令原文留在站点。超过下一计划时间 15 分钟仍沿用旧回执时，面板会显示计划逾期。连接器失联时，面板标记缓存结果已过期。

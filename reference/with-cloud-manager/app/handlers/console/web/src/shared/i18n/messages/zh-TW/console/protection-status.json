@@ -1,0 +1,15 @@
+{
+  "protection_status.title": "備份計畫",
+  "protection_status.waiting": "等待首份回執",
+  "protection_status.unreadable": "無法核驗回執",
+  "protection_status.running": "備份進行中",
+  "protection_status.complete": "已完成",
+  "protection_status.capture_failed": "本機備份失敗",
+  "protection_status.remote_failed": "站外複製失敗",
+  "protection_status.overdue": "已錯過排程時間",
+  "protection_status.stale": "連接器觀測已過期",
+  "protection_status.last_attempt": "最近嘗試",
+  "protection_status.last_success": "最近成功",
+  "protection_status.point": "復原點",
+  "protection_status.next_due": "下次排程時間"
+}

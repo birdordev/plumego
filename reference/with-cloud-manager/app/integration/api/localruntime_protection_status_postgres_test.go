@@ -1,0 +1,122 @@
+//go:build linux || darwin
+
+package apitest
+
+import (
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"with-cloud-manager/app/delivery"
+	"with-cloud-manager/app/localruntime"
+	"with-cloud-manager/app/routers"
+	"with-cloud-manager/internal/dbtest"
+)
+
+func TestAcceptanceLocalProtectionStatus(t *testing.T) {
+	db := dbtest.Open(t)
+	actors := seedDiagnostics(t, db)
+	api, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(api)
+	defer server.Close()
+	send := diagnosticSender(t, api, actors)
+	send("POST", diagnosticsConnectorList, "admin", `{"id":"site","agent":"agent"}`, 201, nil)
+	f := prepareProtectionMonitor(t, actors["agent"])
+	observe := func(status string) localruntime.ProtectionObservation {
+		t.Helper()
+		var found localruntime.ProtectionObservation
+		awaitLiveConnectorWorkflow(t, "backup plan observation", func() bool {
+			var snapshot localruntime.Snapshot
+			send("GET", diagnosticsSite, "viewer", "", 200, &snapshot)
+			for _, item := range snapshot.Resources {
+				if item.Kind == "protection-schedule" && item.Name == "nightly" && item.Protection != nil && item.Protection.Status == status {
+					found = *item.Protection
+					if strings.Contains(workspaceJSON(t, item), f.directory) {
+						t.Fatal("connector exposed private status paths")
+					}
+					return true
+				}
+			}
+			return false
+		})
+		return found
+	}
+	stop := watchWorkspaceEditFixture(t, server, f.connector)
+	observe("waiting")
+	stop()
+	if _, err := delivery.RunProtectionTick(t.Context(), f.schedule, f.today.Add(-24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	stop = watchWorkspaceEditFixture(t, server, f.connector)
+	complete := observe("complete")
+	if complete.Receipt == nil || complete.Receipt.LastSuccess == nil || complete.Receipt.LastSuccess.BackupID == "" {
+		t.Fatalf("missing success evidence: %+v", complete)
+	}
+	stop()
+	if err := os.Rename(f.site, f.site+"-offline"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := delivery.RunProtectionTick(t.Context(), f.schedule, f.today); err == nil {
+		t.Fatal("missing source unexpectedly backed up")
+	}
+	watchWorkspaceEditFixture(t, server, f.connector)
+	failed := observe("capture_failed")
+	if failed.Receipt == nil || failed.Receipt.LastSuccess == nil ||
+		failed.Receipt.LastSuccess.BackupID != complete.Receipt.LastSuccess.BackupID {
+		t.Fatalf("previous success was lost on failure: %+v", failed)
+	}
+	send("PUT", diagnosticsSite+"/observation", "viewer", `{"sequence":1000}`, 403, nil)
+	send("PUT", diagnosticsSite+"/observation", "agent2", `{"sequence":1000}`, 403, nil)
+}
+
+type protectionMonitorFixture struct {
+	directory string
+	site      string
+	connector string
+	schedule  string
+	today     time.Time
+}
+
+func prepareProtectionMonitor(t *testing.T, token string) protectionMonitorFixture {
+	t.Helper()
+	dir := t.TempDir()
+	site, repo, status := filepath.Join(dir, "site"), filepath.Join(dir, "repo"), filepath.Join(dir, "status")
+	for _, path := range []string{site, repo, status} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(site, "index.html"), []byte("known site contents"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	writeJSON := func(name string, value any) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(workspaceJSON(t, value)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	source := writeJSON("source.json", delivery.FilesBackupProfile{Name: "fixture", BackupID: "baseline", Root: site, Repository: repo})
+	receipt := filepath.Join(status, "nightly.json")
+	today := time.Now().UTC().Truncate(time.Minute).Add(-2 * time.Minute)
+	schedule := writeJSON("schedule.json", delivery.ProtectionSchedule{Name: "nightly", At: today.Format("15:04"),
+		Timezone: "UTC", Missed: "latest", Source: "website-files", SourceProfile: source, StatusFile: receipt})
+	tokenPath := filepath.Join(dir, "token")
+	if err := os.WriteFile(tokenPath, []byte(token), 0600); err != nil {
+		t.Fatal(err)
+	}
+	connector := writeJSON("connector.json", map[string]any{"token_file": tokenPath, "protection_statuses": []map[string]string{
+		{"name": "nightly", "file": receipt},
+	}})
+	return protectionMonitorFixture{directory: dir, site: site, connector: connector, schedule: schedule, today: today}
+}

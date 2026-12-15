@@ -125,6 +125,7 @@ func testScheduledSiteRecoveryBundle(t *testing.T, rclone, backend string) {
 	remote := SnapshotTransfer{Repository: f.repository, Backend: backend, Rclone: rclone, Config: config,
 		Remote: "encrypted", Prefix: "scheduled-site-recovery", RemoteRetention: true}
 	f.schedule.TransferProfile = filepath.Join(dir, "transfer.json")
+	f.schedule.StatusFile = protectionStatusFixturePath(t, f.schedule.Name)
 	fixtureJSON(t, f.schedule.TransferProfile, remote)
 	fixtureJSON(t, f.config, f.schedule)
 	tick, err := RunProtectionTick(ctx, f.config, f.slot.Add(time.Minute))
@@ -145,6 +146,32 @@ func testScheduledSiteRecoveryBundle(t *testing.T, rclone, backend string) {
 		t.Fatalf("repair changed the recovered point: %+v %v", retry, err)
 	}
 	checkScheduledRecoveryPoint(t, retry, "reused", f.point)
+	manifest, _, err := remote.fetchManifest(ctx, digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.publishRetirement(ctx, digest, manifest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RunProtectionTick(ctx, f.config, f.slot.Add(3*time.Minute)); !errors.Is(err, errRemoteRetirementPending) {
+		t.Fatalf("expected remote status failure: %v", err)
+	}
+	failed, err := ReadProtectionStatus(f.schedule.StatusFile)
+	if err != nil || failed.Current.State != protectionRemoteFailed || failed.Current.BackupID != tick.Snapshot.ID ||
+		failed.Current.RecoveryPoint == nil || failed.LastSuccess == nil || failed.LastSuccess.RemoteSHA256 != digest {
+		t.Fatalf("remote failure lost local or last remote evidence: %+v %v", failed, err)
+	}
+	if err := remote.deleteRemoteSnapshotObject(ctx, digest, remoteRetirementFile); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RunProtectionTick(ctx, f.config, f.slot.Add(4*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := ReadProtectionStatus(f.schedule.StatusFile)
+	if err != nil || recovered.Current.State != protectionComplete || recovered.LastSuccess == nil ||
+		recovered.LastSuccess.RemoteSHA256 != digest {
+		t.Fatalf("successful retry did not clear failure: %+v %v", recovered, err)
+	}
 	remote.Repository = privateRepositoryFixture(t, SnapshotRepositoryPolicy{Version: 1})
 	fixtureJSON(t, f.schedule.TransferProfile, remote)
 	if _, err := FetchSnapshot(ctx, f.schedule.TransferProfile, digest); err != nil {

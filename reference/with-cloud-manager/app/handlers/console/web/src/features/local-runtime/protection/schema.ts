@@ -1,0 +1,21 @@
+import { z } from 'zod'
+import { time } from '@/shared/api/fields'
+
+const attempt = z.object({
+  slot: time,
+  started_at: time,
+  finished_at: time.optional(),
+  state: z.enum(['running', 'complete', 'capture_failed', 'remote_failed']),
+  backup_id: z.string().optional(),
+  remote_sha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+  recovery_point: z.object({ id: z.string() }).optional(),
+})
+
+export const protectionObservation = z.object({
+  status: z.enum(['waiting', 'unreadable', 'running', 'complete', 'capture_failed', 'remote_failed', 'overdue']),
+  receipt: z.object({
+    next_due: time,
+    current: attempt,
+    last_success: attempt.optional(),
+  }).optional(),
+})
