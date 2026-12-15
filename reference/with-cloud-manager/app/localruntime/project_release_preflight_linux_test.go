@@ -25,7 +25,7 @@ func TestLiveNativeProjectWebRelease(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
 	targets, paths, err := describeProjectReleaseCatalog(ctx, cfg)
-	if err != nil || len(targets) != 15 {
+	if err != nil || len(targets) != 3*len(projectReleaseActions()) {
 		t.Fatalf("catalog: %d targets, error=%v", len(targets), err)
 	}
 	prepare := func(version, action string) OperationPlan {
@@ -99,6 +99,9 @@ func makeProjectWebFixture(t *testing.T) (collectorConfig, string, string) {
 	t.Cleanup(func() {
 		if _, err := os.Lstat(target); err == nil {
 			if err := exec.Command("/usr/bin/systemctl", "stop", "--", unit).Run(); err != nil {
+				t.Error(err)
+			}
+			if err := exec.Command("/usr/bin/systemctl", "disable", "--", unit).Run(); err != nil {
 				t.Error(err)
 			}
 			if err := os.Remove(target); err != nil {

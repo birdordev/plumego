@@ -418,3 +418,8 @@
 
 - 已升级的连接器可按工作区上报 TAR.GZ。控制台支持 `.tar.gz` 与 `.tgz`，由独立审批、租约、路径策略和 SHA-256 校验保护。
 - macOS 与 Colima Linux 的系统 tar 分别通过双向互通。用例验证损坏的校验和、重复路径、链接、缺失尾部和多成员流在发布前被拒绝。PostgreSQL 与真实连接器覆盖 TAR.GZ 审批、还原读回和选项撤回，Chrome 在三种语言中各验证了创建、解压提交和旧连接器的 ZIP 兼容。适用质量规则第 9 节第 17–25、26–31、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/workspace-archives.md)
+
+### 已交付 · 原生项目开机自启审批
+
+- 站点读取当前部署版本的 systemd 启动策略。控制台列表和详情展示状态，服务控制支持独立审批启用和禁用。执行锁定单元、基线和运行代次，按实际状态和持久化证明补发回执。
+- Colima 使用真实 systemd 验证撤回审批拦截、运行中的项目启用后持续提供 HTTP 服务、已停止项目禁用后保持停机、重复计划和缺失回执拒绝重发。PostgreSQL 使用现场生成的计划验收审批和回执。Chrome 验证三语列表、启用和禁用预览提交，以及查看者无写入口。适用质量规则第 9 节第 17–25、26–31、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/project-release-console.md#开机自启)

@@ -1,5 +1,6 @@
 {
-  "delivery.project_service_workbench": "服務啟停",
+  "delivery.project_service_workbench": "服務控制",
+  "delivery.project_startup_target": "目標開機啟動狀態",
   "delivery.project_service_no_targets": "本專案目前沒有已登記的服務控制版本。",
   "delivery.project_service_preflight": "產生服務預檢",
   "delivery.project_service_waiting": "正在核對已安裝的單元與程序狀態。",

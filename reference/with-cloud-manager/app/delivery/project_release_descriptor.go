@@ -19,6 +19,7 @@ type ProjectReleasePreview struct {
 	Intent           ProjectReleaseIntent
 	Candidate        ProjectReleaseDescriptor
 	PreviousState    string
+	PreviousStartup  string
 	PreviousFragment string
 }
 

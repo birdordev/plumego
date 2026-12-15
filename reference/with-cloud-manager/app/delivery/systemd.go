@@ -251,11 +251,7 @@ func ExecuteService(ctx context.Context, profile string, approved ServiceIntent,
 	}
 	command := s.command(ctx, "--job-mode=fail", approved.Action, "--", s.Unit)
 	if startup {
-		verb := "enable"
-		if approved.Action == ServiceDisableAtBoot {
-			verb = "disable"
-		}
-		command = s.command(ctx, verb, "--", s.Unit)
+		command = s.startupCommand(ctx, approved.Action)
 	}
 	runErr := command.Run()
 	if runErr != nil && ctx.Err() != nil {

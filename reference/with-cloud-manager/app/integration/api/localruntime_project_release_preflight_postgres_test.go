@@ -60,6 +60,8 @@ func TestNativeProjectWebReleaseApproval(t *testing.T) {
 		{"00000000-0000-4000-8000-000000000061", "rollback", "ineligible"},
 		{"00000000-0000-4000-8000-000000000062", "deploy", "ready"},
 		{"00000000-0000-4000-8000-000000000063", "rollback", "ready"},
+		{"00000000-0000-4000-8000-000000000064", delivery.ServiceEnableAtBoot, "ready"},
+		{"00000000-0000-4000-8000-000000000065", delivery.ServiceDisableAtBoot, "ready"},
 	} {
 		plan := plans[tc.action]
 		key := composeFixtureDigest(strings.Join([]string{"native-project", plan.Target, plan.Version, plan.Action}, "\x00"))
@@ -114,8 +116,13 @@ func TestNativeProjectWebReleaseApproval(t *testing.T) {
 		}
 		lease := map[string]string{"lease": work.Lease, "sha256": plan.SHA256}
 		result := "running"
-		if tc.action == "stop" {
+		switch tc.action {
+		case "stop":
 			result = "stopped"
+		case delivery.ServiceEnableAtBoot:
+			result = delivery.ServiceBootEnabled
+		case delivery.ServiceDisableAtBoot:
+			result = delivery.ServiceBootDisabled
 		}
 		receipt := map[string]string{"lease": work.Lease, "sha256": plan.SHA256, "status": "succeeded", "state": result}
 		send("PUT", op+"/receipt", "agent", receipt, 409, nil)
@@ -123,6 +130,10 @@ func TestNativeProjectWebReleaseApproval(t *testing.T) {
 		send("POST", op+"/authorize", "agent", lease, 409, nil)
 		send("POST", claimURL, "agent", targets, 200, nil)
 		send("POST", op+"/authorize", "agent", lease, 200, nil)
+		if delivery.ServiceStartupAction(tc.action) {
+			send("PUT", op+"/receipt", "agent", map[string]string{"lease": work.Lease, "sha256": plan.SHA256,
+				"status": "succeeded", "state": "running"}, 409, nil)
+		}
 		if delivery.ProjectServiceAction(tc.action) {
 			send("PUT", op+"/receipt", "agent", map[string]string{"lease": work.Lease, "sha256": plan.SHA256,
 				"status": "rejected", "state": "rolled_back"}, 409, nil)
@@ -147,7 +158,7 @@ func nativeProjectWebFixtures(t *testing.T) map[string]localruntime.OperationPla
 			t.Fatal(err)
 		}
 	} else {
-		for _, action := range []string{"deploy", "rollback", "start", "stop", "restart"} {
+		for _, action := range []string{"deploy", "rollback", "start", "stop", "restart", delivery.ServiceEnableAtBoot, delivery.ServiceDisableAtBoot} {
 			artifact := strings.Repeat("a", 64)
 			plan := localruntime.OperationPlan{Kind: "site-project-release", Target: "billing", Version: "v1", Action: action,
 				ArtifactSHA256: artifact, BaselineSHA256: strings.Repeat("b", 64)}
@@ -161,6 +172,10 @@ func nativeProjectWebFixtures(t *testing.T) map[string]localruntime.OperationPla
 				plan.Manifest += `,"previous_state":"active","previous_fragment_sha256":"` + strings.Repeat("9", 64) + `"}`
 			case "start":
 				plan.Manifest += `,"previous_state":"inactive","previous_fragment_sha256":"` + strings.Repeat("e", 64) + `"}`
+			case delivery.ServiceEnableAtBoot:
+				plan.Manifest += `,"previous_state":"active","previous_fragment_sha256":"` + strings.Repeat("e", 64) + `","previous_startup":"disabled"}`
+			case delivery.ServiceDisableAtBoot:
+				plan.Manifest += `,"previous_state":"inactive","previous_fragment_sha256":"` + strings.Repeat("e", 64) + `","previous_startup":"enabled"}`
 			default:
 				plan.Manifest += `,"previous_state":"active","previous_fragment_sha256":"` + strings.Repeat("e", 64) + `"}`
 			}

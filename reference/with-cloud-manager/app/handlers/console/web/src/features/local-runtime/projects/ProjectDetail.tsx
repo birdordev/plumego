@@ -12,7 +12,7 @@ import type { LocalOperation } from '../delivery/api'
 import { operationActions, operationStatuses, receiptStates } from '../delivery/labels'
 import { dateText } from '../format'
 import { readNativeProject } from './api'
-import { ObservationAge, observedProjectState } from './observation'
+import { ObservationAge, observedProjectState, projectStartupLabel } from './observation'
 import type { ProjectObservation } from './schema'
 import { ProjectReleasePreflight, type ProjectPreflightMode } from './ProjectReleasePreflight'
 
@@ -76,6 +76,7 @@ function ProjectReleasePage({ target, select, next }: {
     <DetailFields fields={[
       [translate('ui.status'), observedProjectState(observation)],
       [translate('delivery.project_current_version'), observation?.current_version ?? '—'],
+      [translate('host_service.boot_status'), projectStartupLabel(observation?.startup)],
     ]} />
     {observation && <ProjectVersions observation={observation} />}
     <h4>{translate('delivery.project_release_history')}</h4>

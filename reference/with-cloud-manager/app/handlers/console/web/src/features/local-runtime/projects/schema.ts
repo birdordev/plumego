@@ -10,6 +10,7 @@ const releaseVersion = z.object({
 export const projectObservation = z.object({
   name: projectName,
   state: z.enum(['running', 'stopped', 'degraded', 'unknown', 'undeployed']),
+  startup: z.enum(['enabled', 'disabled', 'unsupported']).optional(),
   current_version: version.optional(),
   versions: z.array(releaseVersion).min(1).max(32),
 })

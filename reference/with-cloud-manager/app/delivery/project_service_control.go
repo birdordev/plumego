@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -14,11 +15,14 @@ var errProjectControl = errors.New("cannot verify the approved native project se
 
 // ProjectServiceAction 标识可对已部署原生项目执行的控制动作。
 func ProjectServiceAction(action string) bool {
-	return action == "start" || action == "stop" || action == "restart"
+	return serviceRuntimeAction(action) || ServiceStartupAction(action)
 }
 
 // ProjectServiceEligible 校验当前状态是否允许发起该动作。
-func ProjectServiceEligible(action, active string) bool {
+func ProjectServiceEligible(action, active, startup string) bool {
+	if ServiceStartupAction(action) {
+		return (active == "active" || active == "inactive" || active == "failed") && ServiceStartupAllowed(action, startup)
+	}
 	return action == "start" && (active == "inactive" || active == "failed") ||
 		(action == "stop" || action == "restart") && active == "active"
 }
@@ -35,7 +39,7 @@ type projectControlWitness struct {
 }
 
 func projectControlCandidate(ctx context.Context, profile, action string) (nativeRelease, error) {
-	if action == "stop" {
+	if action == "stop" || action == ServiceDisableAtBoot {
 		return inspectProjectCandidate(profile)
 	}
 	return loadProjectRelease(ctx, profile)
@@ -53,15 +57,25 @@ func (n nativeRelease) controlState(ctx context.Context) (projectControlState, e
 	return projectControlState{unitRuntime: state, transition: stamp}, nil
 }
 
-func (n nativeRelease) controlRevision(state projectControlState) string {
+func (n nativeRelease) controlRevision(action string, state projectControlState) string {
+	if ServiceStartupAction(action) {
+		return n.service(n.unit.SHA256).startupRevision(state.unitRuntime)
+	}
 	return sum([]byte(strings.Join([]string{n.boot, state.Active, state.Detail, state.Invocation,
 		strconv.FormatUint(state.transition, 10)}, "\x00")))
 }
 
 func (n nativeRelease) controlIntent(action string, state projectControlState) ProjectReleaseIntent {
-	baseline := n.controlRevision(state)
+	baseline := n.controlRevision(action, state)
 	return ProjectReleaseIntent{Name: n.Name, Version: n.Version, Action: action, ArtifactSHA256: n.artifact, BaselineSHA256: baseline,
 		SHA256: sum([]byte(strings.Join([]string{"plumego-project-control-v1", n.artifact, action, baseline}, "\x00")))}
+}
+
+func (state projectControlState) eligible(action string) bool {
+	if ServiceStartupAction(action) && !state.simpleInstall {
+		return false
+	}
+	return ProjectServiceEligible(action, state.Active, state.Startup)
 }
 
 // PreviewProjectControl 从已安装单元生成只读预检。
@@ -82,11 +96,15 @@ func PreviewProjectControl(ctx context.Context, profile, action string) (Project
 	if err != nil {
 		return ProjectReleasePreview{}, err
 	}
-	if !ProjectServiceEligible(action, state.Active) {
+	if !state.eligible(action) {
 		return ProjectReleasePreview{}, ErrProjectReleaseIneligible
 	}
-	return ProjectReleasePreview{Intent: n.controlIntent(action, state), Candidate: n.descriptor(),
-		PreviousState: state.Active, PreviousFragment: n.unit.SHA256}, nil
+	preview := ProjectReleasePreview{Intent: n.controlIntent(action, state), Candidate: n.descriptor(),
+		PreviousState: state.Active, PreviousFragment: n.unit.SHA256}
+	if ServiceStartupAction(action) {
+		preview.PreviousStartup = state.Startup
+	}
+	return preview, nil
 }
 
 func (n nativeRelease) checkInstalledControlUnit() (retErr error) {
@@ -141,7 +159,7 @@ func ExecuteProjectControl(ctx context.Context, profile, id string, approved Pro
 		return "", false, nil
 	}
 	state, err := n.controlState(ctx)
-	if err != nil || !ProjectServiceEligible(approved.Action, state.Active) || n.controlIntent(approved.Action, state) != approved {
+	if err != nil || !state.eligible(approved.Action) || n.controlIntent(approved.Action, state) != approved {
 		return "", false, restorePhase("baseline", errors.Join(errProjectControl, err))
 	}
 	if authorize == nil {
@@ -157,11 +175,19 @@ func ExecuteProjectControl(ctx context.Context, profile, id string, approved Pro
 	if err := publishSiteContent(journal, key, []byte(approved.SHA256)); err != nil {
 		return "", false, restorePhase("journal", err)
 	}
-	if err := n.service(n.unit.SHA256).command(ctx, "--job-mode=fail", approved.Action, "--", n.unit.Name).Run(); err != nil {
+	service := n.service(n.unit.SHA256)
+	command := service.command(ctx, "--job-mode=fail", approved.Action, "--", n.unit.Name)
+	if ServiceStartupAction(approved.Action) {
+		command = service.startupCommand(ctx, approved.Action)
+	}
+	if err := command.Run(); err != nil {
 		return "", true, restorePhase("service_action", err)
 	}
 	receipt, err := n.witnessControl(ctx, approved, state)
 	if err != nil {
+		if ServiceStartupAction(approved.Action) {
+			return "", true, restorePhase("startup_readback", err)
+		}
 		return "", true, restorePhase("readiness", err)
 	}
 	raw, err := json.Marshal(receipt)
@@ -175,6 +201,23 @@ func ExecuteProjectControl(ctx context.Context, profile, id string, approved Pro
 }
 
 func (n nativeRelease) witnessControl(ctx context.Context, approved ProjectReleaseIntent, before projectControlState) (projectControlWitness, error) {
+	if ServiceStartupAction(approved.Action) {
+		current, err := n.controlState(ctx)
+		verified := current.unitRuntime
+		// Reload may discard systemd's stopped-unit runtime metadata.
+		if before.Active == "inactive" && before.Detail == "dead" && current.Active == "inactive" &&
+			current.Detail == "dead" && current.transition == 0 && strings.Trim(current.Invocation, "0") == "" {
+			verified.Transition = before.Transition
+			verified.Invocation = before.Invocation
+		}
+		result := n.service(n.unit.SHA256).observedStartup(approved.Action, approved.BaselineSHA256, verified)
+		if err != nil || result == "" {
+			return projectControlWitness{}, fmt.Errorf("startup readback matches mode=%t active=%t detail=%t invocation=%t transition=%t (cleared=%t): %w",
+				serviceStartupResult(approved.Action, current.Startup) != "", current.Active == before.Active, current.Detail == before.Detail,
+				current.Invocation == before.Invocation, current.transition == before.transition, current.transition == 0, errors.Join(errProjectControl, err))
+		}
+		return projectControlWitness{Fingerprint: approved.SHA256, Revision: n.controlRevision(approved.Action, current), Result: result}, nil
+	}
 	var invocation string
 	if approved.Action != "stop" {
 		var err error
@@ -190,7 +233,7 @@ func (n nativeRelease) witnessControl(ctx context.Context, approved ProjectRelea
 	if err != nil || !transitionObserved || result == "" || invocation != "" && current.Invocation != invocation {
 		return projectControlWitness{}, errors.Join(errProjectControl, err)
 	}
-	return projectControlWitness{Fingerprint: approved.SHA256, Revision: n.controlRevision(current), Result: result}, nil
+	return projectControlWitness{Fingerprint: approved.SHA256, Revision: n.controlRevision(approved.Action, current), Result: result}, nil
 }
 
 func (n nativeRelease) observeControl(ctx context.Context, journal *os.Root, key string, marker []byte, approved ProjectReleaseIntent) (string, error) {
@@ -207,13 +250,19 @@ func (n nativeRelease) observeControl(ctx context.Context, journal *os.Root, key
 	}
 	current, err := n.controlState(ctx)
 	result := projectControlResult(approved.Action, current)
-	if err != nil || n.controlRevision(current) != witness.Revision || result == "" || result != witness.Result {
+	if err != nil || n.controlRevision(approved.Action, current) != witness.Revision || result == "" || result != witness.Result {
 		return "", errors.Join(errProjectControl, err)
 	}
 	return result, nil
 }
 
 func projectControlResult(action string, state projectControlState) string {
+	if ServiceStartupAction(action) {
+		if state.simpleInstall {
+			return serviceStartupResult(action, state.Startup)
+		}
+		return ""
+	}
 	if action == "stop" && state.Active == "inactive" && state.Detail == "dead" {
 		return "stopped"
 	}

@@ -14,13 +14,17 @@ const target = z.strictObject({
   memory_mib: z.number().int().min(16).max(1048576),
   cpu_milli: z.number().int().min(100).max(128000),
   readiness_probe: z.boolean(),
-  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart']),
+  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot']),
 })
 
 export const projectReleaseTargets = z.record(hash, target)
 
 export function projectServiceAction(action: string) {
-  return action === 'start' || action === 'stop' || action === 'restart'
+  return action === 'start' || action === 'stop' || action === 'restart' || projectStartupAction(action)
+}
+
+export function projectStartupAction(action: string) {
+  return action === 'enable-at-boot' || action === 'disable-at-boot'
 }
 
 const manifest = z.strictObject({
@@ -28,7 +32,13 @@ const manifest = z.strictObject({
   intent_sha256: hash,
   previous_state: z.enum(['absent', 'active', 'inactive', 'failed']),
   previous_fragment_sha256: hash.optional(),
-}).refine(({ target, previous_state, previous_fragment_sha256 }) => {
+  previous_startup: z.enum(['enabled', 'disabled']).optional(),
+}).refine(({ target, previous_state, previous_fragment_sha256, previous_startup }) => {
+  if (projectStartupAction(target.action)) {
+    return previous_state !== 'absent' && previous_fragment_sha256 === target.fragment_sha256 &&
+      previous_startup === (target.action === 'enable-at-boot' ? 'disabled' : 'enabled')
+  }
+  if (previous_startup) return false
   if (projectServiceAction(target.action)) {
     return previous_fragment_sha256 === target.fragment_sha256 && (target.action === 'start'
       ? previous_state === 'inactive' || previous_state === 'failed' : previous_state === 'active')

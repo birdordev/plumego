@@ -4,7 +4,7 @@ import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { translate } from '@/shared/i18n/runtime'
 import { readNativeProjects } from './api'
-import { ObservationAge, observedProjectState } from './observation'
+import { ObservationAge, observedProjectState, projectStartupLabel } from './observation'
 import { ProjectDetail } from './ProjectDetail'
 
 export function ProjectInventory({ connector, initialProject }: { connector: string; initialProject?: string }) {
@@ -35,11 +35,12 @@ function ProjectList({ target, select, next }: { target: string; select: (name: 
   const data = result.data
   return <>
     <ObservationAge status={data.connector_status} observedAt={data.observed_at} />
-    {data.items.length ? <ConsoleTable columns={[translate('ui.name'), translate('ui.status'), translate('delivery.project_current_version')]}
+    {data.items.length ? <ConsoleTable columns={[translate('ui.name'), translate('ui.status'), translate('delivery.project_current_version'),
+      translate('host_service.boot_status')]}
       rows={data.items.map(({ name, observation }) => ({
         key: name,
         cells: [<button type="button" onClick={() => select(name)}>{name}</button>,
-          observedProjectState(observation), observation?.current_version ?? '—'],
+          observedProjectState(observation), observation?.current_version ?? '—', projectStartupLabel(observation?.startup)],
       }))} /> : <p>{translate('delivery.project_empty')}</p>}
     {data.next && <button type="button" onClick={() => next(data.next ?? '')}>{translate('ui.next_page')}</button>}
   </>

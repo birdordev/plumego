@@ -388,7 +388,7 @@ func (p OperationPlan) matchesState(state string) bool {
 			p.Action == attachPhysicalVolume && state == physicalVolumeAttached || p.Action == detachPhysicalVolume && state == physicalVolumeDetached || (p.Action == growPartition || p.Action == growPartitionOnline) && state == partitionGrown ||
 			p.Action == refreshPartitionCapacity && state == partitionRefreshed
 	}
-	if p.hostServiceBound() && delivery.ServiceStartupAction(p.Action) {
+	if (p.hostServiceBound() || p.projectReleaseBound()) && delivery.ServiceStartupAction(p.Action) {
 		return p.Action == delivery.ServiceEnableAtBoot && state == delivery.ServiceBootEnabled ||
 			p.Action == delivery.ServiceDisableAtBoot && state == delivery.ServiceBootDisabled
 	}

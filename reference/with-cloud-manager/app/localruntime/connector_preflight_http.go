@@ -102,7 +102,7 @@ func projectRuntimePreflightHTTP() connectorPreflightHTTP[projectRuntimeTargets,
 func projectReleasePreflightHTTP() connectorPreflightHTTP[projectReleaseTargets, projectReleasePreflightInput] {
 	return connectorPreflightHTTP[projectReleaseTargets, projectReleasePreflightInput]{
 		preflights: projectReleasePreflights(), segment: projectReleaseSegment, operationName: "ProjectRelease", description: "native project releases and service actions",
-		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 128 << 10, receiptLimit: localOperationPlanLimit,
+		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 192 << 10, receiptLimit: localOperationPlanLimit,
 	}
 }
 

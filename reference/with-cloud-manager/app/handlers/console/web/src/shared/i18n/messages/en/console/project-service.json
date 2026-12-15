@@ -2,7 +2,8 @@
   "delivery.project_service_workbench": "Service controls",
   "delivery.project_service_no_targets": "No project versions are registered for service controls.",
   "delivery.project_service_preflight": "Check service action",
-  "delivery.project_service_waiting": "Checking the installed unit and process state.",
+  "delivery.project_service_waiting": "Checking the installed unit, process state and startup policy.",
+  "delivery.project_startup_target": "Requested startup policy",
   "delivery.project_service_ineligible": "Select the currently installed version and an action allowed by its current state.",
   "delivery.project_service_unavailable": "The connector could not verify the installed service."
 }

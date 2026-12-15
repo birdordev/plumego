@@ -15,6 +15,16 @@ export function observedProjectState(observation?: ProjectObservation) {
   return observation ? states[observation.state] : translate('delivery.project_no_observation')
 }
 
+const startupLabels = {
+  enabled: () => translate('host_service.boot_enabled'),
+  disabled: () => translate('host_service.boot_disabled'),
+  unsupported: () => translate('host_service.boot_unsupported'),
+}
+
+export function projectStartupLabel(startup?: ProjectObservation['startup']) {
+  return startup ? startupLabels[startup]() : '—'
+}
+
 export function ObservationAge({ status, observedAt }: { status: string; observedAt?: string }) {
   const expiresAt = (observedAt ? Date.parse(observedAt) : 0) + 90_000
   const [now, setNow] = useState(Date.now)

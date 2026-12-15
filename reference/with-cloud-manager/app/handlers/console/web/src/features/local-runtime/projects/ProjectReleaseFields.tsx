@@ -1,6 +1,7 @@
 import type { DetailField } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
-import { projectServiceAction, type ProjectReleaseManifest } from './release-schema'
+import { projectServiceAction, projectStartupAction, type ProjectReleaseManifest } from './release-schema'
+import { projectStartupLabel } from './observation'
 
 const previousLabels = {
   absent: () => translate('delivery.project_release_absent'),
@@ -9,7 +10,7 @@ const previousLabels = {
   failed: () => translate('delivery.project_release_failed'),
 }
 
-export function projectReleaseFields({ target, previous_state, previous_fragment_sha256 }: ProjectReleaseManifest): DetailField[] {
+export function projectReleaseFields({ target, previous_state, previous_fragment_sha256, previous_startup }: ProjectReleaseManifest): DetailField[] {
   const fields: DetailField[] = [
     [translate('pod.release_version'), target.version],
     [translate('delivery.project_runtime'), target.runtime],
@@ -22,7 +23,12 @@ export function projectReleaseFields({ target, previous_state, previous_fragment
       [translate('delivery.project_release_limits'), translate('delivery.project_release_limits_value', target.cpu_milli, target.memory_mib)],
     )
   }
-  if (target.action !== 'stop') {
+  if (projectStartupAction(target.action)) {
+    fields.push(
+      [translate('host_service.boot_status'), projectStartupLabel(previous_startup)],
+      [translate('delivery.project_startup_target'), projectStartupLabel(target.action === 'enable-at-boot' ? 'enabled' : 'disabled')],
+    )
+  } else if (target.action !== 'stop') {
     fields.push([translate('delivery.project_release_readiness'), target.readiness_probe
       ? translate('delivery.project_release_http_readiness') : translate('delivery.project_release_process_readiness')])
   }

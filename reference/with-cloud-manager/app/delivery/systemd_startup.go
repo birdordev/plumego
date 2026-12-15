@@ -1,6 +1,10 @@
 package delivery
 
-import "strings"
+import (
+	"context"
+	"os/exec"
+	"strings"
+)
 
 const (
 	ServiceEnableAtBoot  = "enable-at-boot"
@@ -16,6 +20,14 @@ func ServiceStartupAction(action string) bool {
 func ServiceStartupAllowed(action, mode string) bool {
 	return action == ServiceEnableAtBoot && mode == "disabled" ||
 		action == ServiceDisableAtBoot && mode == "enabled"
+}
+
+func (s siteService) startupCommand(ctx context.Context, action string) *exec.Cmd {
+	verb := "enable"
+	if action == ServiceDisableAtBoot {
+		verb = "disable"
+	}
+	return s.command(ctx, verb, "--", s.Unit)
 }
 
 func serviceStartupState(value string) string {
@@ -71,14 +83,21 @@ func (s siteService) observedStartup(action, baseline string, state unitRuntime)
 	switch action {
 	case ServiceEnableAtBoot:
 		prior.Startup = "disabled"
-		if state.Startup == "enabled" && s.startupRevision(prior) == baseline {
-			return ServiceBootEnabled
-		}
 	case ServiceDisableAtBoot:
 		prior.Startup = "enabled"
-		if state.Startup == "disabled" && s.startupRevision(prior) == baseline {
-			return ServiceBootDisabled
-		}
+	}
+	if s.startupRevision(prior) == baseline {
+		return serviceStartupResult(action, state.Startup)
+	}
+	return ""
+}
+
+func serviceStartupResult(action, startup string) string {
+	if action == ServiceEnableAtBoot && startup == "enabled" {
+		return ServiceBootEnabled
+	}
+	if action == ServiceDisableAtBoot && startup == "disabled" {
+		return ServiceBootDisabled
 	}
 	return ""
 }

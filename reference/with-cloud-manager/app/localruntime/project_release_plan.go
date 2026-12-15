@@ -12,6 +12,7 @@ type projectReleaseManifest struct {
 	IntentSHA        string               `json:"intent_sha256"`
 	PreviousState    string               `json:"previous_state"`
 	PreviousFragment string               `json:"previous_fragment_sha256,omitempty"`
+	PreviousStartup  string               `json:"previous_startup,omitempty"`
 }
 
 func (p OperationPlan) projectReleaseBound() bool {
@@ -34,8 +35,11 @@ func (p OperationPlan) projectReleaseManifest() (projectReleaseManifest, bool) {
 }
 
 func validProjectReleaseBaseline(m projectReleaseManifest) bool {
+	if !delivery.ServiceStartupAction(m.Target.Action) && m.PreviousStartup != "" {
+		return false
+	}
 	if delivery.ProjectServiceAction(m.Target.Action) {
-		return m.PreviousFragment == m.Target.FragmentSHA256 && delivery.ProjectServiceEligible(m.Target.Action, m.PreviousState)
+		return m.PreviousFragment == m.Target.FragmentSHA256 && delivery.ProjectServiceEligible(m.Target.Action, m.PreviousState, m.PreviousStartup)
 	}
 	switch m.PreviousState {
 	case "absent":

@@ -23,7 +23,7 @@ func TestLiveNativeProjectServiceControl(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 85*time.Second)
 	defer cancel()
 	targets, paths, err := describeProjectReleaseCatalog(ctx, cfg)
-	if err != nil || len(targets) != 15 {
+	if err != nil || len(targets) != 3*len(projectReleaseActions()) {
 		t.Fatalf("catalog: %d targets, error=%v", len(targets), err)
 	}
 	preview := func(version, action string) (*OperationPlan, error) {
@@ -126,10 +126,62 @@ func TestLiveNativeProjectServiceControl(t *testing.T) {
 	upgrade := prepare("control-upgrade", "v2", "deploy")
 	assertProjectWebOperation(t, ctx, cfg, upgrade, true, allow, "running", false)
 	rollback := prepare("control-rollback", "v1", "rollback")
+	enable, disable := testProjectStartupControl(t, ctx, cfg, project, endpoint, prepare, ineligible)
 	if file := os.Getenv("CMP_TEST_PROJECT_WEB_PLANS"); file != "" {
 		writeProjectWebJSON(t, file, map[string]OperationPlan{
 			"deploy": initial.Plan, "upgrade": upgrade.Plan, "rollback": rollback.Plan,
-			"start": start.Plan, "stop": stop.Plan, "restart": restart.Plan,
+			"start": start.Plan, "stop": stop.Plan, "restart": restart.Plan, enable.Plan.Action: enable.Plan, disable.Plan.Action: disable.Plan,
 		})
 	}
+}
+
+func testProjectStartupControl(t *testing.T, ctx context.Context, cfg collectorConfig, project, endpoint string,
+	prepare func(string, string, string) Operation, ineligible func(string, string),
+) (Operation, Operation) {
+	t.Helper()
+	checkObserved := func(mode, state string) {
+		t.Helper()
+		observed, err := delivery.InspectProjectDeployments(ctx, cfg.ProjectReleases)
+		if err != nil || len(observed) != 1 || observed[0].Name != project || observed[0].State != state || observed[0].Startup != mode {
+			t.Fatalf("startup observation: %+v %v", observed, err)
+		}
+	}
+	allow := func(context.Context) error { return nil }
+	checkObserved("disabled", "running")
+	ineligible("v1", delivery.ServiceEnableAtBoot)
+	ineligible("v2", delivery.ServiceDisableAtBoot)
+	enable := prepare("control-enable", "v2", delivery.ServiceEnableAtBoot)
+	denied := errors.New("startup approval revoked")
+	state, ran, err := projectReleaseOperation(ctx, cfg, enable, true, func(context.Context) error { return denied })
+	if state != "" || ran || !errors.Is(err, denied) {
+		t.Fatalf("revoked startup action: %q %t %v", state, ran, err)
+	}
+	checkObserved("disabled", "running")
+	// A second dispatch of the same preflight after the mode changes is stale.
+	stale := enable
+	stale.ID = "control-enable-stale"
+	assertProjectWebOperation(t, ctx, cfg, enable, true, allow, delivery.ServiceBootEnabled, false)
+	checkObserved("enabled", "running")
+	assertProjectWebBody(t, endpoint, "v2")
+	assertProjectWebOperation(t, ctx, cfg, enable, false, nil, delivery.ServiceBootEnabled, false)
+	assertProjectWebOperation(t, ctx, cfg, stale, true, allow, "", true)
+	ineligible("v2", delivery.ServiceEnableAtBoot)
+	stop := prepare("control-boot-stop", "v2", "stop")
+	assertProjectWebOperation(t, ctx, cfg, stop, true, allow, "stopped", false)
+	checkObserved("enabled", "stopped")
+	disable := prepare("control-disable", "v2", delivery.ServiceDisableAtBoot)
+	assertProjectWebOperation(t, ctx, cfg, disable, true, allow, delivery.ServiceBootDisabled, false)
+	checkObserved("disabled", "stopped")
+	assertProjectWebOperation(t, ctx, cfg, disable, false, nil, delivery.ServiceBootDisabled, false)
+	assertProjectWebOperation(t, ctx, cfg, enable, false, nil, "", true)
+	var profile delivery.ProjectReleaseProfile
+	if err := delivery.DecodeFile(cfg.ProjectReleases[1], &profile); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(profile.Journal, disable.ID+".control.json.done")); err != nil {
+		t.Fatal(err)
+	}
+	assertProjectWebOperation(t, ctx, cfg, disable, true, allow, "", true)
+	checkObserved("disabled", "stopped")
+	return enable, disable
 }

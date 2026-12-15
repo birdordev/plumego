@@ -28,7 +28,7 @@ func (t projectReleaseTarget) valid() bool {
 }
 
 func projectReleaseActions() []string {
-	return []string{"deploy", "rollback", "start", "stop", "restart"}
+	return []string{"deploy", "rollback", "start", "stop", "restart", delivery.ServiceEnableAtBoot, delivery.ServiceDisableAtBoot}
 }
 
 type projectReleaseTargets map[string]projectReleaseTarget
@@ -171,7 +171,7 @@ func prepareProjectReleasePreflight(ctx context.Context, path string, target pro
 		return nil, ErrConflict
 	}
 	manifest, err := json.Marshal(projectReleaseManifest{Target: target, IntentSHA: preview.Intent.SHA256,
-		PreviousState: preview.PreviousState, PreviousFragment: preview.PreviousFragment})
+		PreviousState: preview.PreviousState, PreviousFragment: preview.PreviousFragment, PreviousStartup: preview.PreviousStartup})
 	if err != nil {
 		return nil, err
 	}
