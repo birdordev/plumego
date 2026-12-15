@@ -84,6 +84,7 @@ type OperationReceipt struct {
 	ProjectDataRestore *delivery.ProjectDataRestoreEvidence `json:"project_data_restore,omitempty"`
 	ProjectDataBackup  *delivery.ProjectDataBackupEvidence  `json:"project_data_backup,omitempty"`
 	Runtime            *ProjectRuntimeEvidence              `json:"runtime,omitempty"`
+	NativeLNMPRelease  *delivery.NativeLNMPReleaseEvidence  `json:"native_lnmp_release,omitempty"`
 	Compose            *ComposeDeploymentEvidence           `json:"compose,omitempty"`
 	Container          *ContainerLifecycleEvidence          `json:"container,omitempty"`
 	PVCRecovery        *delivery.PVCRecoveryReport          `json:"pvc_recovery,omitempty"`
@@ -109,6 +110,10 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 		return false
 	}
 	if (r.Runtime == nil) != (other.Runtime == nil) || r.Runtime != nil && *r.Runtime != *other.Runtime {
+		return false
+	}
+	if (r.NativeLNMPRelease == nil) != (other.NativeLNMPRelease == nil) ||
+		r.NativeLNMPRelease != nil && *r.NativeLNMPRelease != *other.NativeLNMPRelease {
 		return false
 	}
 	if (r.Compose == nil) != (other.Compose == nil) || r.Compose != nil &&
@@ -500,7 +505,8 @@ func (p OperationPlan) matchesState(state string) bool {
 }
 
 func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
-	if receipt.SHA256 != p.SHA256 || !p.acceptsComposeEvidence(receipt) || !p.acceptsProjectDataBackupEvidence(receipt) || !p.acceptsProjectDataRestoreEvidence(receipt) {
+	if receipt.SHA256 != p.SHA256 || !p.acceptsComposeEvidence(receipt) || !p.acceptsProjectDataBackupEvidence(receipt) ||
+		!p.acceptsProjectDataRestoreEvidence(receipt) || !p.acceptsNativeLNMPReleaseEvidence(receipt) {
 		return false
 	}
 	if p.Kind == SiteRecoveryDrillKind && receipt.Recovery == nil &&

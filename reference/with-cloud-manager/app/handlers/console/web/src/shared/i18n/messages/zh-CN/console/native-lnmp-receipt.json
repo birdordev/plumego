@@ -1,0 +1,9 @@
+{
+  "native_lnmp_receipt.active_version": "实际生效版本",
+  "native_lnmp_receipt.active_artifact": "实际生效制品摘要",
+  "native_lnmp_receipt.runtime": "服务启动代次摘要",
+  "native_lnmp_receipt.verification": "核验方式",
+  "native_lnmp_receipt.observed": "接管后只读核验通过",
+  "native_lnmp_receipt.executed": "执行后就绪核验通过",
+  "native_lnmp_receipt.nginx_revision": "Nginx 就绪版本标记"
+}

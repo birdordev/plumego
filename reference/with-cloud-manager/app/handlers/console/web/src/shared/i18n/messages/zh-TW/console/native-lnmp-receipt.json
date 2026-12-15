@@ -1,0 +1,9 @@
+{
+  "native_lnmp_receipt.active_version": "實際生效版本",
+  "native_lnmp_receipt.active_artifact": "實際生效成品摘要",
+  "native_lnmp_receipt.runtime": "服務啟動代次摘要",
+  "native_lnmp_receipt.verification": "驗證方式",
+  "native_lnmp_receipt.observed": "接管後唯讀驗證通過",
+  "native_lnmp_receipt.executed": "執行後就緒驗證通過",
+  "native_lnmp_receipt.nginx_revision": "Nginx 就緒版本標記"
+}

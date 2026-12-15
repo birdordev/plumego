@@ -1,0 +1,9 @@
+{
+  "native_lnmp_receipt.active_version": "Active version",
+  "native_lnmp_receipt.active_artifact": "Active artifact digest",
+  "native_lnmp_receipt.runtime": "Service invocation digest",
+  "native_lnmp_receipt.verification": "Verification",
+  "native_lnmp_receipt.observed": "Read-only verification after takeover passed",
+  "native_lnmp_receipt.executed": "Post-execution readiness verification passed",
+  "native_lnmp_receipt.nginx_revision": "Nginx readiness revision"
+}

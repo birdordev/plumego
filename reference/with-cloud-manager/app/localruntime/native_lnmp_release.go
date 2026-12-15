@@ -34,20 +34,20 @@ func (p OperationPlan) validNativeLNMPRelease() bool {
 		p.SHA256 == delivery.NativeLNMPApprovalFingerprint(p.Target, p.Version, p.Action, p.BaselineSHA256, p.Manifest)
 }
 
-func nativeLNMPReleaseOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, error) {
+func nativeLNMPReleaseOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, *delivery.NativeLNMPReleaseEvidence, error) {
 	plan := op.Plan
 	if !plan.validNativeLNMPRelease() {
-		return "", false, operationError("plan", ErrInvalid)
+		return "", false, nil, operationError("plan", ErrInvalid)
 	}
 	manifest, err := delivery.ParseNativeLNMPApproval(plan.Manifest, plan.Version, plan.Action)
 	if err != nil {
-		return "", false, operationError("plan", err)
+		return "", false, nil, operationError("plan", err)
 	}
 	var match string
 	for _, path := range cfg.NativeLNMPReleases {
 		var profile delivery.NativeLNMPReleaseProfile
 		if err := delivery.DecodeFile(path, &profile); err != nil {
-			return "", false, operationError("profile", err)
+			return "", false, nil, operationError("profile", err)
 		}
 		if profile.Candidate.SHA256 != manifest.CandidateSHA || (profile.Current == nil) != (manifest.CurrentSHA == "") ||
 			profile.Current != nil && profile.Current.SHA256 != manifest.CurrentSHA ||
@@ -55,14 +55,14 @@ func nativeLNMPReleaseOperation(ctx context.Context, cfg collectorConfig, op Ope
 			continue
 		}
 		if match != "" {
-			return "", false, operationError("profile", ErrConflict)
+			return "", false, nil, operationError("profile", ErrConflict)
 		}
 		match = path
 	}
 	if match == "" {
-		return "", false, operationError("profile", ErrMissing)
+		return "", false, nil, operationError("profile", ErrMissing)
 	}
-	state, wrote, err := delivery.ExecuteNativeLNMPApproval(ctx, match, delivery.NativeLNMPApproval{
+	state, wrote, evidence, err := delivery.ExecuteNativeLNMPApproval(ctx, match, delivery.NativeLNMPApproval{
 		Site: plan.Target, Version: plan.Version, Action: plan.Action, SHA256: plan.SHA256, BaselineSHA256: plan.BaselineSHA256,
 		Manifest: plan.Manifest,
 	}, execute, gate)
@@ -74,5 +74,26 @@ func nativeLNMPReleaseOperation(ctx context.Context, cfg collectorConfig, op Ope
 		}
 		err = operationError(name, err)
 	}
-	return state, wrote, err
+	return state, wrote, evidence, err
+}
+
+func (p OperationPlan) acceptsNativeLNMPReleaseEvidence(receipt OperationReceipt) bool {
+	evidence := receipt.NativeLNMPRelease
+	if evidence == nil {
+		return true
+	}
+	if p.Kind != nativeLNMPReleaseKind || !validSHA(evidence.RuntimeSHA256) ||
+		(evidence.NginxRevision != "" && !validSHA(evidence.NginxRevision)) {
+		return false
+	}
+	manifest, err := delivery.ParseNativeLNMPApproval(p.Manifest, p.Version, p.Action)
+	if err != nil || (manifest.Mode == "reload" && (evidence.NginxRevision == "" ||
+		(!evidence.ObservationOnly && evidence.RuntimeSHA256 != p.BaselineSHA256))) {
+		return false
+	}
+	if receipt.Status == operationSucceeded && receipt.State == "active" {
+		return evidence.Version == p.Version && evidence.ArtifactSHA256 == manifest.CandidateSHA
+	}
+	return receipt.Status == operationRejected && receipt.State == "rolled_back" && !evidence.ObservationOnly &&
+		manifest.CurrentVersion != "" && evidence.Version == manifest.CurrentVersion && evidence.ArtifactSHA256 == manifest.CurrentSHA
 }

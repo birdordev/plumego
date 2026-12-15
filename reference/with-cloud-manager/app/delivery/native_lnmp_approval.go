@@ -70,90 +70,108 @@ func NativeLNMPApprovalFingerprint(site, version, action, baseline, manifest str
 }
 
 func PlanNativeLNMPApproval(ctx context.Context, path, action string) (NativeLNMPApproval, error) {
-	approval, _, _, err := runNativeLNMPApproval(ctx, path, action, "", nil, true, false, nil)
+	approval, _, _, _, err := runNativeLNMPApproval(ctx, path, action, "", nil, true, false, nil)
 	return approval, err
 }
 
 func ExecuteNativeLNMPApproval(ctx context.Context, path string, approval NativeLNMPApproval, execute bool,
 	authorize func(context.Context) error,
-) (string, bool, error) {
+) (string, bool, *NativeLNMPReleaseEvidence, error) {
 	manifest, err := ParseNativeLNMPApproval(approval.Manifest, approval.Version, approval.Action)
 	if err != nil {
-		return "", false, err
+		return "", false, nil, err
 	}
-	_, state, wrote, err := runNativeLNMPApproval(ctx, path, approval.Action, manifest.CatalogGeneration,
+	_, state, wrote, evidence, err := runNativeLNMPApproval(ctx, path, approval.Action, manifest.CatalogGeneration,
 		&approval, manifest.ConfigDiff != (NativeLNMPConfigDiff{}), execute, authorize)
-	return state, wrote, err
+	return state, wrote, evidence, err
 }
 
 func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration string, approved *NativeLNMPApproval, includeDiff, execute bool,
 	authorize func(context.Context) error,
-) (_ NativeLNMPApproval, _ string, _ bool, retErr error) {
+) (_ NativeLNMPApproval, _ string, _ bool, _ *NativeLNMPReleaseEvidence, retErr error) {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
-		return NativeLNMPApproval{}, "", false, errLNMPRelease
+		return NativeLNMPApproval{}, "", false, nil, errLNMPRelease
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	var profile NativeLNMPReleaseProfile
 	if err := DecodeFile(path, &profile); err != nil {
-		return NativeLNMPApproval{}, "", false, err
+		return NativeLNMPApproval{}, "", false, nil, err
 	}
 	candidate, previous, err := profile.load(ctx)
 	if err != nil {
-		return NativeLNMPApproval{}, "", false, err
+		return NativeLNMPApproval{}, "", false, nil, err
 	}
 	intent, err := profile.approval(candidate, previous, action, catalogGeneration, includeDiff)
 	if err != nil {
-		return intent, "", false, err
+		return intent, "", false, nil, err
 	}
 	units, lock, err := openLNMPSystemUnits(ctx)
 	if err != nil {
-		return intent, "", false, err
+		return intent, "", false, nil, err
 	}
 	defer func() { retErr = errors.Join(retErr, lock.Close(), units.Close()) }()
 	if approved != nil {
 		intent.bind(approved.BaselineSHA256)
 		if intent != *approved {
-			return intent, "", false, errLNMPRelease
+			return intent, "", false, nil, errLNMPRelease
 		}
 		if !execute {
-			if err := candidate.verifyActive(ctx, units); err != nil {
-				return intent, "", false, err
+			evidence, err := candidate.evidence(ctx, units, profile.Candidate.SHA256, true)
+			if err != nil {
+				return intent, "", false, nil, err
 			}
-			return intent, "active", false, nil
+			return intent, "active", false, evidence, nil
 		}
 	}
 	baseline, err := nativeLNMPBaseline(ctx, units, candidate, previous)
 	if err != nil {
-		return intent, "", false, err
+		return intent, "", false, nil, err
 	}
 	intent.bind(baseline.digest)
 	if approved == nil {
 		if _, err := profile.apply(ctx, units, candidate, previous, baseline.invocations, false); err != nil {
-			return intent, "", false, err
+			return intent, "", false, nil, err
 		}
-		return intent, "planned", false, nil
+		return intent, "planned", false, nil, nil
 	}
 	if intent != *approved || authorize == nil {
-		return intent, "", false, errLNMPRelease
+		return intent, "", false, nil, errLNMPRelease
 	}
 	if _, err := profile.apply(ctx, units, candidate, previous, baseline.invocations, false); err != nil {
-		return intent, "", false, err
+		return intent, "", false, nil, err
 	}
 	if err := authorize(ctx); err != nil {
-		return intent, "", false, &OperationPhaseError{Phase: "authorization", Err: err}
+		return intent, "", false, nil, &OperationPhaseError{Phase: "authorization", Err: err}
 	}
 	latest, err := nativeLNMPBaseline(ctx, units, candidate, previous)
 	if err != nil || latest != baseline {
-		return intent, "", false, &OperationPhaseError{Phase: "preflight", Err: errors.Join(errLNMPRelease, err)}
+		return intent, "", false, nil, &OperationPhaseError{Phase: "preflight", Err: errors.Join(errLNMPRelease, err)}
 	}
 	state, err := profile.apply(ctx, units, candidate, previous, baseline.invocations, true)
-	if state == "active" {
-		if verifyErr := candidate.verifyActive(ctx, units); verifyErr != nil {
-			return intent, "", true, errors.Join(err, verifyErr)
+	observed, artifact := candidate, profile.Candidate.SHA256
+	switch state {
+	case "active":
+	case "rolled_back":
+		if profile.Current == nil {
+			return intent, state, true, nil, err
 		}
+		observed, artifact = previous, profile.Current.SHA256
+		// 回退已经结束，允许在原执行上下文取消后做一次限时只读核验。
+		rollbackCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer stop()
+		ctx = rollbackCtx
+	default:
+		return intent, state, true, nil, err
 	}
-	return intent, state, true, err
+	evidence, verifyErr := observed.evidence(ctx, units, artifact, false)
+	if verifyErr != nil {
+		return intent, "", true, nil, errors.Join(err, verifyErr)
+	}
+	if profile.ReloadNginx && evidence.RuntimeSHA256 != approved.BaselineSHA256 {
+		return intent, "", true, nil, errors.Join(err, errLNMPRelease)
+	}
+	return intent, state, true, evidence, err
 }
 
 func (p NativeLNMPReleaseProfile) approval(candidate, previous nativeLNMPRelease, action, generation string, includeDiff bool) (NativeLNMPApproval, error) {

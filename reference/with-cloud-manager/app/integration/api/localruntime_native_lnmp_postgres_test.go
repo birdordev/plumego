@@ -73,8 +73,12 @@ func TestNativeLNMPApprovalRequiresTargetLease(t *testing.T) {
 		t.Fatal("approved native LNMP operation could not be leased")
 	}
 	lease := workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": work.Lease})
-	receipt := workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": work.Lease, "status": "succeeded", "state": "active"})
-	send("PUT", item+"/receipt", "agent", receipt, 409, nil)
+	evidence := delivery.NativeLNMPReleaseEvidence{Version: plan.Version, ArtifactSHA256: plan.ArtifactSHA256, RuntimeSHA256: strings.Repeat("e", 64)}
+	receipt := func(proof delivery.NativeLNMPReleaseEvidence) string {
+		return workspaceJSON(t, map[string]any{"sha256": plan.SHA256, "lease": work.Lease, "status": "succeeded",
+			"state": "active", "native_lnmp_release": proof})
+	}
+	send("PUT", item+"/receipt", "agent", receipt(evidence), 409, nil)
 	send("POST", item+"/authorize", "agent", workspaceJSON(t, map[string]string{"sha256": plan.SHA256}), 409, nil)
 	var result localruntime.Operation
 	send("POST", item+"/authorize", "agent", lease, 200, &result)
@@ -82,8 +86,17 @@ func TestNativeLNMPApprovalRequiresTargetLease(t *testing.T) {
 		t.Fatal("no audited native LNMP write authorization was recorded")
 	}
 	send("POST", item+"/renew", "agent", lease, 200, nil)
-	send("PUT", item+"/receipt", "agent", receipt, 200, &result)
-	if result.Receipt == nil || result.Receipt.State != "active" || result.Status != "succeeded" {
+	mismatched := evidence
+	mismatched.ArtifactSHA256 = strings.Repeat("f", 64)
+	send("PUT", item+"/receipt", "agent", receipt(mismatched), 409, nil)
+	mismatched = evidence
+	mismatched.ObservationOnly = true
+	send("PUT", item+"/receipt", "agent", receipt(mismatched), 409, nil)
+	send("PUT", item+"/receipt", "agent", receipt(evidence), 200, &result)
+	send("PUT", item+"/receipt", "agent", receipt(evidence), 200, &result)
+	send("GET", item, "viewer", "", 200, &result)
+	if result.Receipt == nil || result.Receipt.State != "active" || result.Status != "succeeded" ||
+		result.Receipt.NativeLNMPRelease == nil || *result.Receipt.NativeLNMPRelease != evidence {
 		t.Fatalf("missing activation receipt: %+v", result)
 	}
 }

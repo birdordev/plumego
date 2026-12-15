@@ -166,4 +166,33 @@ func TestNativeLNMPConsolePreflightApproval(t *testing.T) {
 	send("PUT", operations+"/"+rollback.ID+"/review", "reviewer", localruntime.OperationReview{Action: "approve", SHA256: rollbackPlan.SHA256}, 409, nil)
 	send("POST", claimURL, "agent", targets, 200, nil)
 	send("PUT", operations+"/"+rollback.ID+"/review", "reviewer", localruntime.OperationReview{Action: "approve", SHA256: rollbackPlan.SHA256}, 200, nil)
+	rollbackURL := operations + "/" + rollback.ID
+	targetClaim := editConnector + "/operation-claim?mode=target"
+	send("POST", targetClaim, "agent", nil, 200, &work)
+	if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != rollback.ID || work.Lease == "" {
+		t.Fatal("worker did not claim the approved rollback")
+	}
+	executionLease := work.Lease
+	send("POST", rollbackURL+"/authorize", "agent", map[string]string{"sha256": rollbackPlan.SHA256, "lease": executionLease}, 200, nil)
+	proof := delivery.NativeLNMPReleaseEvidence{
+		Version: rollbackPlan.Version, ArtifactSHA256: rollbackPlan.ArtifactSHA256,
+		RuntimeSHA256: strings.Repeat("d", 64), NginxRevision: strings.Repeat("e", 64),
+	}
+	activation := func(lease string) map[string]any {
+		return map[string]any{"sha256": rollbackPlan.SHA256, "lease": lease, "status": "succeeded",
+			"state": "active", "native_lnmp_release": proof}
+	}
+	send("PUT", rollbackURL+"/receipt", "agent", activation(executionLease), 409, nil)
+	exec(`UPDATE cmp_local_operations SET claim_until=statement_timestamp()-interval '1 second' WHERE operation_id=$1`, rollback.ID)
+	send("POST", targetClaim, "agent", nil, 200, &work)
+	if work.Mode != "observe" || work.Operation == nil || work.Operation.ID != rollback.ID || work.Lease == "" || work.Lease == executionLease {
+		t.Fatal("the expired native release lease did not yield read-only work")
+	}
+	proof.ObservationOnly = true
+	send("PUT", rollbackURL+"/receipt", "agent", activation(executionLease), 409, nil)
+	var observed localruntime.Operation
+	send("PUT", rollbackURL+"/receipt", "agent", activation(work.Lease), 200, &observed)
+	if observed.Receipt == nil || observed.Receipt.NativeLNMPRelease == nil || *observed.Receipt.NativeLNMPRelease != proof {
+		t.Fatalf("read-only evidence was not retained: %+v", observed.Receipt)
+	}
 }

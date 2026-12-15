@@ -9,6 +9,7 @@ import { operationReceiptLabel, operationStatuses } from './labels'
 import { ComposeDeploymentDetails } from './compose/ComposeDeploymentDetails'
 import { ComposeUninstallDetails } from './compose/ComposeUninstallDetails'
 import { PlanDetails } from './PlanDetails'
+import { nativeLNMPReleaseFields } from './native-lnmp/NativeLNMPReleaseFields'
 import { RecoveryEvidence } from './RecoveryEvidence'
 import { readGatewayRetirement } from './gateway-retirement'
 import { readPVCRecoveryPlan } from './pvcRecovery'
@@ -97,6 +98,7 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       [translate('delivery.claim_until'), entry.claim_until ? dateText(entry.claim_until) : '—'],
       [translate('delivery.run_until'), entry.run_until ? dateText(entry.run_until) : '—'],
       [translate('pod.release_receipt'), receipt ? operationReceiptLabel(plan.kind, receipt.state) : '—'],
+      ...(receipt?.native_lnmp_release ? nativeLNMPReleaseFields(receipt.native_lnmp_release) : []),
       ...(receipt?.certificate_issued ? [
         [translate('certificates.fingerprint'), <code>{receipt.certificate_issued.leaf_sha256}</code>],
         [translate('certificates.expires_at'), dateText(receipt.certificate_issued.expires_at)],

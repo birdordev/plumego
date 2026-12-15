@@ -110,6 +110,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	var cacheAOFRestore *delivery.CacheAOFRestoreEvidence
 	var certificateIssued *delivery.GatewayCertificateBundle
 	var certificateACME *delivery.GatewayACMEEvidence
+	var nativeLNMPRelease *delivery.NativeLNMPReleaseEvidence
 	var executionErr error
 	switch op.Plan.Kind {
 	case workspaceEditKind:
@@ -161,7 +162,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 			state, dispatched, executionErr = siteCertificateBindingOperation(workCtx, a.config, *op, execute, authorize)
 		}
 	case nativeLNMPReleaseKind:
-		state, dispatched, executionErr = nativeLNMPReleaseOperation(workCtx, a.config, *op, execute, authorize)
+		state, dispatched, nativeLNMPRelease, executionErr = nativeLNMPReleaseOperation(workCtx, a.config, *op, execute, authorize)
 	case "site-gateway":
 		if op.Plan.gatewayReleaseBound() {
 			state, dispatched, executionErr = a.gatewayReleaseOperation(workCtx, *op, execute, authorize)
@@ -201,7 +202,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	}
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
 		Runtime: runtimeEvidence, ProjectDataBackup: projectDataBackup, ProjectDataRestore: projectDataRestore, Container: containerEvidence, Compose: composeEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper,
-		ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore, CertificateACME: certificateACME, CertificateIssued: certificateIssued}
+		ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore, CertificateACME: certificateACME, CertificateIssued: certificateIssued,
+		NativeLNMPRelease: nativeLNMPRelease}
 	switch {
 	case op.Plan.matchesState(state):
 		receipt.Status, receipt.State = operationSucceeded, state

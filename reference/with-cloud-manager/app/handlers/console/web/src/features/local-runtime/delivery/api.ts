@@ -4,7 +4,7 @@ import { request } from '@/features/session/client'
 import { readGatewayReleasePlan } from './gateway-release/schema'
 import { readGatewayRetirement } from './gateway-retirement'
 import { gatewayACMEEvidence, gatewaySelfSignedEvidence, readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySelfSignedManifest } from './gateway-certificate'
-import { readNativeLNMPApproval } from './native-lnmp'
+import { nativeLNMPReleaseEvidence, readNativeLNMPApproval } from './native-lnmp'
 import { workspaceUploadLimit } from '../files/api'
 import { pvcRecoveryEvidence, readPVCRecoveryPlan } from './pvcRecovery'
 import { pitrEvidence, readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
@@ -236,11 +236,23 @@ export const localOperation = z.object({
     certificate_acme: gatewayACMEEvidence.optional(), certificate_issued: gatewaySelfSignedEvidence.optional(), compose: composeDeploymentEvidence.optional(),
     project_data_backup: projectDataBackupEvidence.optional(),
     project_data_restore: projectDataRestoreEvidence.optional(),
+    native_lnmp_release: nativeLNMPReleaseEvidence.optional(),
     runtime: runtimeEvidence.optional(), container: z.object({ container_id: hash }).optional(),
     pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: pitrEvidence.optional(), mysql_pitr: pitrEvidence.optional(),
     clickhouse_keeper: keeperEvidence.optional(), clickhouse_restore: clickHouseRestoreEvidence.optional(),
     cache_aof_restore: cacheAOFRestoreEvidence.optional() }).optional(),
 }).refine(({ id, plan, status, receipt }) => {
+  const native = receipt?.native_lnmp_release
+  if (receipt && native) {
+    const expected = plan.kind === 'site-native-lnmp-release' && readNativeLNMPApproval(plan.manifest)
+    if (!expected || receipt.sha256 !== plan.sha256 || expected.mode === 'reload' && (!native.nginx_revision ||
+      !native.observation_only && native.runtime_sha256 !== plan.baseline_sha256)) return false
+    const active = status === 'succeeded' && receipt.state === 'active' &&
+      native.version === plan.version && native.artifact_sha256 === expected.candidate_sha256
+    const restored = status === 'rejected' && receipt.state === 'rolled_back' && !native.observation_only &&
+      native.version === expected.current_version && native.artifact_sha256 === expected.current_sha256
+    if (!active && !restored) return false
+  }
   const restoration = receipt?.project_data_restore
   if (plan.kind === 'site-project-release' && plan.action === 'restore-data' && status === 'succeeded') {
     const details = readProjectReleaseManifest(plan.manifest)?.data_restore?.plan

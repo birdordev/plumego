@@ -162,6 +162,9 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			result = current
 			return nil
 		}
+		if proof := receipt.NativeLNMPRelease; proof != nil && proof.ObservationOnly != (current.Status == operationUncertain) {
+			return ErrConflict
+		}
 		if receipt.State == gatewayReleaseReverted &&
 			(lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict

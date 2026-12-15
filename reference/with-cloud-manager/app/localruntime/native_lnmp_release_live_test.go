@@ -167,9 +167,24 @@ echo "ready";
 	allow := func(context.Context) error { return nil }
 	check := func(op Operation, execute bool, gate operationGate, want string, writes bool, failure bool) {
 		t.Helper()
-		got, wrote, err := nativeLNMPReleaseOperation(ctx, cfg, op, execute, gate)
+		got, wrote, evidence, err := nativeLNMPReleaseOperation(ctx, cfg, op, execute, gate)
 		if got != want || wrote != writes || (err != nil) != failure {
 			t.Fatalf("native release %s execute=%t got (%q,%t,%v), want (%q,%t,error=%t)", op.Plan.Version, execute, got, wrote, err, want, writes, failure)
+		}
+		switch want {
+		case "active", "rolled_back":
+			status := operationSucceeded
+			if want == "rolled_back" {
+				status = operationRejected
+			}
+			receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: status, State: got, NativeLNMPRelease: evidence}
+			if evidence == nil || evidence.ObservationOnly == execute || evidence.NginxRevision == "" || !op.Plan.acceptsReceipt(receipt) {
+				t.Fatalf("unverified native evidence: %+v", evidence)
+			}
+		default:
+			if evidence != nil {
+				t.Fatalf("unverified release reported active evidence: %+v", evidence)
+			}
 		}
 	}
 	v1, v2, bad := makeBundle("v1", config, true), makeBundle("v2", config, true), makeBundle("bad", config, false)

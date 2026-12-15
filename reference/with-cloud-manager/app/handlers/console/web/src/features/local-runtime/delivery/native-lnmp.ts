@@ -48,3 +48,12 @@ export function nativeLNMPModeLabel(mode: z.infer<typeof nativeLNMPManifest>['mo
     reload: translate('delivery.lnmp_reload'),
   }[mode]
 }
+
+export const nativeLNMPReleaseEvidence = z.strictObject({
+  version: z.string().min(1).max(128),
+  artifact_sha256: digest,
+  runtime_sha256: digest,
+  nginx_revision: digest.optional(),
+  observation_only: z.literal(true).optional(),
+})
+export type NativeLNMPReleaseEvidence = z.infer<typeof nativeLNMPReleaseEvidence>
