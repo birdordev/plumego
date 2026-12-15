@@ -32,6 +32,7 @@ func (d *siteRecoveryDrill) bindNative(ctx context.Context, preflight bool) erro
 	if err != nil {
 		return err
 	}
+	p.ConsoleRecovery = false
 	body, err := json.Marshal(p)
 	if err != nil {
 		return err

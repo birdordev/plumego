@@ -49,8 +49,22 @@ func ExecuteSiteRecoveryDrill(ctx context.Context, profile, operation string, ap
 		return SiteRecoveryDrillReport{}, false, errRecoveryDrill
 	}
 	drill, err := loadSiteRecoveryDrill(ctx, profile, false)
-	if err != nil || drill.plan() != approved {
+	if err != nil {
+		return SiteRecoveryDrillReport{}, false, restorePhase("plan", err)
+	}
+	actual, err := drill.approvedPlan(approved.Summary.CatalogGeneration != "", execute)
+	if err != nil || actual != approved {
 		return SiteRecoveryDrillReport{}, false, restorePhase("plan", errors.Join(errRecoveryDrill, err))
+	}
+	drill.approval = actual.RestoreIntent
+	if execute && approved.Summary.CatalogGeneration != "" && authorize != nil {
+		gate := authorize
+		authorize = func(ctx context.Context) error {
+			if err := checkSiteRecoveryEnrollment(profile, approved.ConsoleTarget()); err != nil {
+				return restorePhase("profile", err)
+			}
+			return gate(ctx)
+		}
 	}
 	if drill.profile.NativeMySQL != nil {
 		return drill.runNative(ctx, operation, execute, authorize)
@@ -70,8 +84,15 @@ func VerifySiteRecoveryDrill(ctx context.Context, profile, operation, fingerprin
 		return SiteRecoveryDrillReport{}, errRecoveryDrill
 	}
 	drill, err := loadSiteRecoveryDrill(ctx, profile, false)
-	if err != nil || drill.approval.SHA256 != fingerprint {
-		return SiteRecoveryDrillReport{}, errors.Join(errRecoveryDrill, err)
+	if err != nil {
+		return SiteRecoveryDrillReport{}, err
+	}
+	if drill.approval.SHA256 != fingerprint {
+		plan, err := drill.consolePlan()
+		if err != nil || plan.SHA256 != fingerprint {
+			return SiteRecoveryDrillReport{}, errors.Join(errRecoveryDrill, err)
+		}
+		drill.approval = plan.RestoreIntent
 	}
 	if drill.profile.NativeMySQL != nil {
 		return drill.reviewNative(ctx, operation)

@@ -28,10 +28,11 @@ import { isVolumeGroupAction, readCrossPoolRestoreManifest, readThinPoolCreateMa
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
 const archiveFiles = z.array(z.strictObject({ path: z.string().min(1).max(512), sha256: hash })).min(1).max(20)
-const recoverySummary = z.strictObject({
+export const recoverySummary = z.strictObject({
   point_id: label, point_sha256: hash, failure_at: time,
   max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(),
   mode: z.literal('native-lnmp').optional(),
+  catalog_generation: hash.optional(),
 })
 const recoveryEvidence = z.object({
   format_version: z.literal(1), operation_id: label, plan_sha256: hash, point_id: label, point_sha256: hash,
@@ -40,7 +41,8 @@ const recoveryEvidence = z.object({
   observed_rpo_ms: z.number().int().nonnegative(), observed_rto_ms: z.number().int().positive(),
   max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(), objectives_met: z.boolean(),
 })
-export function readRecoverySummary(raw: string) {
+export function readRecoverySummary(raw?: string) {
+  if (!raw || raw.length > 1024) return undefined
   try {
     const result = recoverySummary.safeParse(JSON.parse(raw))
     return result.success ? result.data : undefined
@@ -281,6 +283,7 @@ export function parsePlan(raw: string): LocalPlan | undefined {
       if (certificate?.catalog_generation) return undefined
     }
     if (plan.kind === 'site-cache-aof-restore' && readCacheAOFRestorePlan(plan.manifest)?.catalog_generation) return undefined
+    if (plan.kind === 'site-recovery-drill' && readRecoverySummary(plan.manifest)?.catalog_generation) return undefined
     return ['workspace-text-edit', 'workspace-recycle', 'workspace-blob-upload', 'workspace-copy', 'workspace-move', 'workspace-archive'].includes(plan.kind) ? undefined : result.data
   } catch {
     return undefined

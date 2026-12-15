@@ -4,6 +4,7 @@ package apitest
 
 import (
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -40,6 +41,18 @@ func TestAcceptanceSiteRecoveryDrill(t *testing.T) {
 			runSiteRecoveryDrillAcceptance(t, fixtures[engine])
 		})
 	}
+}
+
+func TestAcceptanceSiteRecoveryConsole(t *testing.T) {
+	fixturePath := os.Getenv("CMP_TEST_SITE_RECOVERY_CONSOLE_FIXTURE")
+	if fixturePath == "" {
+		t.Skip("requires an enrolled isolated website and database recovery target")
+	}
+	var fixture siteRecoveryDrillFixture
+	if err := delivery.DecodeFile(fixturePath, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	runSiteRecoveryDrillAcceptance(t, fixture)
 }
 
 func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixture) {
@@ -101,8 +114,13 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 	operations := editConnector + "/operations"
 	opPath := operations + "/" + input.ID
 	body := workspaceJSON(t, input)
-	send("POST", operations, "viewer", body, 403, nil)
-	send("POST", operations, "admin", body, 201, nil)
+	if profile.ConsoleRecovery {
+		send("POST", operations, "admin", body, 400, nil)
+		requestSiteRecoveryInConsole(t, profile, fixture.Profile, input, send)
+	} else {
+		send("POST", operations, "viewer", body, 403, nil)
+		send("POST", operations, "admin", body, 201, nil)
+	}
 	send("PUT", opPath+"/receipt", "agent", workspaceJSON(t, localruntime.OperationReceipt{
 		SHA256: input.Plan.SHA256, Status: "succeeded", State: "restored",
 	}), 409, nil)
@@ -130,6 +148,9 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 	if op.Status != status || op.Receipt == nil || op.Receipt.State != state || op.WriteAuthorizedAt == nil {
 		t.Fatalf("site recovery did not finish with the expected evidence: %+v", op)
 	}
+	if profile.ConsoleRecovery {
+		setSiteRecoveryEnrollment(t, fixture.Profile, profile, false)
+	}
 	report, err := delivery.VerifySiteRecoveryDrill(ctx, fixture.Profile, input.ID, input.Plan.SHA256)
 	if err != nil || report.ObjectivesMet != fixture.ObjectivesMet || report.PointSHA256 != profile.PointSHA256 ||
 		report.ObservedRPOMS < 1 || report.ObservedRTOMS < 1 || !report.FailureAt.Equal(profile.FailureAt) ||
@@ -140,6 +161,22 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 	send("GET", opPath, "viewer", "", 200, &saved)
 	if saved.Receipt == nil || saved.Receipt.Recovery == nil || *saved.Receipt.Recovery != report {
 		t.Fatalf("API recovery evidence differs from the verified site report: %+v", saved.Receipt)
+	}
+	var ledger struct {
+		Items []struct {
+			ID          string
+			Measurement struct {
+				RPO int64 `json:"observed_rpo_ms,string"`
+				RTO int64 `json:"observed_rto_ms,string"`
+				Met bool  `json:"objectives_met"`
+			}
+		}
+	}
+	send("GET", "/v1/tenants/tenant/projects/project/recovery-operations?connector=site&kind=site-recovery-drill", "viewer", "", 200, &ledger)
+	if len(ledger.Items) != 1 || ledger.Items[0].ID != input.ID ||
+		ledger.Items[0].Measurement.RPO != report.ObservedRPOMS || ledger.Items[0].Measurement.RTO != report.ObservedRTOMS ||
+		ledger.Items[0].Measurement.Met != report.ObjectivesMet {
+		t.Fatalf("recovery ledger did not reflect verified measurements: %+v", ledger)
 	}
 	if _, err := delivery.VerifySiteRecoveryDrill(ctx, fixture.Profile, input.ID+"-wrong", input.Plan.SHA256); err == nil {
 		t.Fatal("evidence from another recovery operation was accepted")
@@ -156,6 +193,78 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 		t.Fatal("changed website data was accepted during read-only verification")
 	}
 	if err := os.WriteFile(sample, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func requestSiteRecoveryInConsole(t *testing.T, profile delivery.SiteRecoveryDrillProfile, path string,
+	input localruntime.OperationInput, send func(string, string, string, string, int, any),
+) {
+	t.Helper()
+	target, err := delivery.DescribeSiteRecoveryDrill(path)
+	if err != nil || target == nil {
+		t.Fatalf("missing joint recovery enrollment: %v", err)
+	}
+	const route = editConnector + "/site-recovery"
+	waitCatalog := func(enrolled bool) {
+		t.Helper()
+		awaitLiveConnectorWorkflow(t, "joint recovery catalog", func() bool {
+			var targets map[string]delivery.SiteRecoveryDrillTarget
+			send(http.MethodGet, route+"-targets", "admin", "", 200, &targets)
+			_, found := targets[target.ConsoleKey()]
+			return found == enrolled
+		})
+	}
+	prepare := func(id string) string {
+		t.Helper()
+		body := workspaceJSON(t, map[string]string{"id": id, "profile": target.ConsoleKey(), "generation": target.Generation})
+		send(http.MethodPost, route+"-preflights", "viewer", body, 403, nil)
+		send(http.MethodPost, route+"-preflights", "admin", body, 201, nil)
+		item := route + "-preflights/" + id
+		awaitLiveConnectorWorkflow(t, "joint recovery preview", func() bool {
+			var result localruntime.ConnectorPreflightState
+			send(http.MethodGet, item, "admin", "", 200, &result)
+			if result.Status == "unavailable" || result.Status == "ineligible" {
+				t.Fatalf("joint recovery preflight failed: %s", result.Status)
+			}
+			if result.Status != "ready" {
+				return false
+			}
+			if result.Plan == nil || *result.Plan != input.Plan || strings.Contains(result.Plan.Manifest, profile.Repository) ||
+				strings.Contains(result.Plan.Manifest, profile.FileSample) {
+				t.Fatalf("preview is inconsistent or exposed private configuration: %+v", result.Plan)
+			}
+			return true
+		})
+		return item
+	}
+	waitCatalog(true)
+	first := prepare("00000000-0000-4000-8000-000000000171")
+	submit := workspaceJSON(t, map[string]string{"sha256": input.Plan.SHA256})
+	setSiteRecoveryEnrollment(t, path, profile, false)
+	waitCatalog(false)
+	send(http.MethodPost, first+"/submit", "admin", submit, 409, nil)
+	setSiteRecoveryEnrollment(t, path, profile, true)
+	waitCatalog(true)
+	item := prepare(input.ID)
+	send(http.MethodPost, item+"/submit", "admin", submit, 201, nil)
+	setSiteRecoveryEnrollment(t, path, profile, false)
+	waitCatalog(false)
+	op := editConnector + "/operations/" + input.ID
+	review := workspaceJSON(t, localruntime.OperationReview{Action: "approve", SHA256: input.Plan.SHA256})
+	send(http.MethodPut, op+"/review", "reviewer", review, 409, nil)
+	setSiteRecoveryEnrollment(t, path, profile, true)
+	waitCatalog(true)
+}
+
+func setSiteRecoveryEnrollment(t *testing.T, path string, profile delivery.SiteRecoveryDrillProfile, enabled bool) {
+	t.Helper()
+	profile.ConsoleRecovery = enabled
+	stage := path + ".next"
+	if err := os.WriteFile(stage, []byte(workspaceJSON(t, profile)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(stage, path); err != nil {
 		t.Fatal(err)
 	}
 }

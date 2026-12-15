@@ -25,6 +25,7 @@ type SiteRecoveryDrillProfile struct {
 	FileSHA256      string               `json:"file_sha256"`
 	DatabaseSample  SiteRowProbe         `json:"database_sample"`
 	NativeMySQL     *NativeRecoveryMySQL `json:"native_mysql,omitempty"`
+	ConsoleRecovery bool                 `json:"console_recovery,omitempty"`
 }
 
 const NativeRecoveryDrillMode = "native-lnmp"
@@ -43,12 +44,13 @@ type SiteRowProbe struct {
 }
 
 type SiteRecoveryDrillSummary struct {
-	PointID     string    `json:"point_id"`
-	PointSHA256 string    `json:"point_sha256"`
-	FailureAt   time.Time `json:"failure_at"`
-	MaxRPOMS    int64     `json:"max_rpo_ms"`
-	MaxRTOMS    int64     `json:"max_rto_ms"`
-	Mode        string    `json:"mode,omitempty"`
+	PointID           string    `json:"point_id"`
+	PointSHA256       string    `json:"point_sha256"`
+	FailureAt         time.Time `json:"failure_at"`
+	MaxRPOMS          int64     `json:"max_rpo_ms"`
+	MaxRTOMS          int64     `json:"max_rto_ms"`
+	Mode              string    `json:"mode,omitempty"`
+	CatalogGeneration string    `json:"catalog_generation,omitempty"`
 }
 
 type SiteRecoveryDrillPlan struct {
@@ -138,10 +140,12 @@ func loadSiteRecoveryDrill(ctx context.Context, path string, preflight bool) (si
 	if err != nil {
 		return drill, err
 	}
+	private := *p
+	private.ConsoleRecovery = false
 	bound, err := json.Marshal(struct {
 		Profile  SiteRecoveryDrillProfile
 		Database RestoreIntent
-	}{*p, drill.database})
+	}{private, drill.database})
 	if err != nil {
 		return drill, err
 	}
@@ -163,15 +167,18 @@ func loadDrillRecoveryPoint(ctx context.Context, p SiteRecoveryDrillProfile, pre
 	return repo.lookupRecoveryPoint(p.PointID, p.PointSHA256)
 }
 
-func (d siteRecoveryDrill) plan() SiteRecoveryDrillPlan {
-	p := d.profile
+func (p SiteRecoveryDrillProfile) recoverySummary() SiteRecoveryDrillSummary {
 	var mode string
 	if p.NativeMySQL != nil {
 		mode = NativeRecoveryDrillMode
 	}
-	return SiteRecoveryDrillPlan{RestoreIntent: d.approval, Summary: SiteRecoveryDrillSummary{
+	return SiteRecoveryDrillSummary{
 		PointID: p.PointID, PointSHA256: p.PointSHA256, FailureAt: p.FailureAt, MaxRPOMS: *p.MaxRPOMillis, MaxRTOMS: p.MaxRTOMillis, Mode: mode,
-	}}
+	}
+}
+
+func (d siteRecoveryDrill) plan() SiteRecoveryDrillPlan {
+	return SiteRecoveryDrillPlan{RestoreIntent: d.approval, Summary: d.profile.recoverySummary()}
 }
 
 func PlanSiteRecoveryDrill(ctx context.Context, profile string) (SiteRecoveryDrillPlan, error) {
@@ -181,6 +188,9 @@ func PlanSiteRecoveryDrill(ctx context.Context, profile string) (SiteRecoveryDri
 	}
 	if _, err := os.Lstat(drill.profile.Destination); !errors.Is(err, os.ErrNotExist) || !drill.databaseEmpty(ctx) {
 		return SiteRecoveryDrillPlan{}, errRecoveryDrill
+	}
+	if drill.profile.ConsoleRecovery {
+		return drill.consolePlan()
 	}
 	return drill.plan(), nil
 }

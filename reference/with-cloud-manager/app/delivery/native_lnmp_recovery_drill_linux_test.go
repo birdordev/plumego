@@ -24,6 +24,7 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
 	profile, point := prepareNativeDrill(t, ctx)
+	profile.ConsoleRecovery = os.Getenv("CMP_TEST_NATIVE_RECOVERY_DRILL_CONSOLE") == "1"
 	profilePath := filepath.Join(filepath.Dir(profile.Destination), "profile.json")
 	writeNativeDrillFixture(t, profilePath, profile)
 
@@ -32,7 +33,8 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 		t.Fatalf("source backup evidence: %+v %v", staged, err)
 	}
 	approved, err := PlanSiteRecoveryDrill(ctx, profilePath)
-	if err != nil || approved.Summary.Mode != NativeRecoveryDrillMode {
+	if err != nil || approved.Summary.Mode != NativeRecoveryDrillMode ||
+		profile.ConsoleRecovery != (approved.Summary.CatalogGeneration != "") {
 		t.Fatalf("create native drill plan: %+v %v", approved, err)
 	}
 
@@ -124,6 +126,11 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 		verify()
 	}
 	verifyIsolatedMySQLPITRReplay(t, ctx, profile)
+	if profile.ConsoleRecovery {
+		profile.ConsoleRecovery = false
+		writeNativeDrillFixture(t, profilePath, profile)
+		verify()
+	}
 	t.Logf("MySQL source dump restored; all published files and database sealed; RPO=%dms RTO=%dms", report.ObservedRPOMS, report.ObservedRTOMS)
 }
 

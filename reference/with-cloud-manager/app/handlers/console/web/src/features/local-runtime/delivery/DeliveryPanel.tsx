@@ -21,6 +21,7 @@ import { PVCRecoveryPanel } from './pvc-recovery/PVCRecoveryPanel'
 import { PITRPanel } from './pitr/PITRPanel'
 import { ClickHouseRecoveryPanel } from './clickhouse-recovery/ClickHouseRecoveryPanel'
 import { CacheAOFRecoveryPanel } from './cache-aof-recovery/CacheAOFRecoveryPanel'
+import { SiteRecoveryPanel } from './site-recovery/SiteRecoveryPanel'
 import { ComposeCatalogPanel } from './compose/ComposeCatalogPanel'
 import { FirewallPanel } from './firewall/FirewallPanel'
 import { GatewayReleasePanel } from './gateway-release/GatewayReleasePanel'
@@ -34,7 +35,7 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'gateway-access' | 'gateway-release' | 'podman' | 'container-lifecycle' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'certificate-self-signed' | 'pvc-recovery' | 'pitr' | 'clickhouse' | 'cache-aof' | 'project-runtime'>()
+  const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'gateway-access' | 'gateway-release' | 'podman' | 'container-lifecycle' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'certificate-self-signed' | 'pvc-recovery' | 'site-recovery' | 'pitr' | 'clickhouse' | 'cache-aof' | 'project-runtime'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
   function saved(updated: LocalOperation) {
     showPreflight(undefined)
@@ -78,6 +79,8 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
         onClick={() => showPreflight((open) => open === 'certificate-acme' ? undefined : 'certificate-acme')}>{translate('certificates.acme_enable')}</button>
       <button type="button" aria-expanded={preflight === 'pvc-recovery'}
         onClick={() => showPreflight((open) => open === 'pvc-recovery' ? undefined : 'pvc-recovery')}>{translate('delivery.pvc_recovery')}</button>
+      <button type="button" aria-expanded={preflight === 'site-recovery'}
+        onClick={() => showPreflight((open) => open === 'site-recovery' ? undefined : 'site-recovery')}>{translate('site_recovery.title')}</button>
       <button type="button" aria-expanded={preflight === 'pitr'}
         onClick={() => showPreflight((open) => open === 'pitr' ? undefined : 'pitr')}>{translate('delivery.pitr_console')}</button>
       <button type="button" aria-expanded={preflight === 'clickhouse'}
@@ -98,6 +101,7 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
       <CertificatePanel connector={connector} mode={preflight === 'certificate-acme' ? 'automate' : 'bind'} saved={saved} /> : null}
     {preflight === 'retirement' ? <RetirementPanel connector={connector} saved={saved} /> : null}
     {preflight === 'pvc-recovery' ? <PVCRecoveryPanel connector={connector} saved={saved} /> : null}
+    {preflight === 'site-recovery' ? <SiteRecoveryPanel connector={connector} saved={saved} /> : null}
     {preflight === 'pitr' ? <PITRPanel connector={connector} saved={saved} /> : null}
     {preflight === 'clickhouse' ? <ClickHouseRecoveryPanel connector={connector} saved={saved} /> : null}
     {preflight === 'cache-aof' ? <CacheAOFRecoveryPanel connector={connector} saved={saved} /> : null}

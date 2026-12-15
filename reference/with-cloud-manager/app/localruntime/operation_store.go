@@ -64,6 +64,9 @@ func (s Store) SubmitOperation(ctx context.Context, token string, scope identity
 	if _, browserPlan := input.Plan.cacheAOFCatalogTarget(); browserPlan {
 		return Operation{}, ErrInvalid
 	}
+	if _, browserPlan := input.Plan.siteRecoveryCatalogTarget(); browserPlan {
+		return Operation{}, ErrInvalid
+	}
 	if _, browserPlan := input.Plan.pitrCatalogTarget(); browserPlan {
 		return Operation{}, ErrInvalid
 	}
@@ -282,6 +285,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		}
 		if target, bound := current.Plan.cacheAOFCatalogTarget(); status == operationApproved && bound {
 			if err := checkCacheAOFCatalog(ctx, tx, scope, id, target); err != nil {
+				return err
+			}
+		}
+		if target, bound := current.Plan.siteRecoveryCatalogTarget(); status == operationApproved && bound {
+			if err := checkSiteRecoveryCatalog(ctx, tx, scope, id, target); err != nil {
 				return err
 			}
 		}

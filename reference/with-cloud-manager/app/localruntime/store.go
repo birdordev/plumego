@@ -129,6 +129,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, CacheAOFPreflightMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, SiteRecoveryPreflightMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, ComposeCatalogMigration); err != nil {
 		return err
 	}

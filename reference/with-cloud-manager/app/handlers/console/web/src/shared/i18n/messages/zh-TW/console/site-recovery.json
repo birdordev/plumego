@@ -1,0 +1,12 @@
+{
+  "site_recovery.title": "站點聯合復原",
+  "site_recovery.empty": "連接器尚未登記聯合復原方案。",
+  "site_recovery.target": "復原目標",
+  "site_recovery.prepare": "驗證復原點",
+  "site_recovery.waiting": "站點連接器正在驗證復原點和隔離目標。",
+  "site_recovery.ineligible": "復原方案已變更或取消登記。",
+  "site_recovery.unavailable": "連接器未能驗證備份或隔離目標。",
+  "site_recovery.option": "{{0}} · {{1}} · {{2}} · {{3}}",
+  "site_recovery.native": "原生 LNMP",
+  "site_recovery.compose": "Compose"
+}

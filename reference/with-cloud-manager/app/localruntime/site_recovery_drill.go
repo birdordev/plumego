@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"with-cloud-manager/app/delivery"
@@ -16,11 +17,22 @@ func (p OperationPlan) recoveryDrillSummary() (delivery.SiteRecoveryDrillSummary
 	if len(p.Manifest) > 1024 || json.Unmarshal([]byte(p.Manifest), &summary) != nil ||
 		!validLabel.MatchString(summary.PointID) || !validSHA(summary.PointSHA256) ||
 		summary.FailureAt.IsZero() || summary.MaxRPOMS < 0 || summary.MaxRTOMS <= 0 ||
-		(summary.Mode != "" && summary.Mode != delivery.NativeRecoveryDrillMode) {
+		(summary.Mode != "" && summary.Mode != delivery.NativeRecoveryDrillMode) ||
+		summary.CatalogGeneration != "" && (!validSHA(summary.CatalogGeneration) ||
+			p.SHA256 != delivery.SiteRecoveryConsoleFingerprint(p.ArtifactSHA256, p.BaselineSHA256, summary.CatalogGeneration)) {
 		return summary, false
 	}
 	raw, err := json.Marshal(summary)
 	return summary, err == nil && string(raw) == p.Manifest
+}
+
+func SiteRecoveryDrillOperationPlan(plan delivery.SiteRecoveryDrillPlan) (OperationPlan, error) {
+	raw, err := json.Marshal(plan.Summary)
+	if err != nil {
+		return OperationPlan{}, err
+	}
+	return OperationPlan{Kind: SiteRecoveryDrillKind, Target: plan.Name, Version: plan.Version, Action: "restore",
+		ArtifactSHA256: plan.ArtifactSHA256, BaselineSHA256: plan.BaselineSHA256, SHA256: plan.SHA256, Manifest: string(raw)}, nil
 }
 
 func (op Operation) checkRecoveryEvidence(receipt OperationReceipt, now time.Time) (*delivery.SiteRecoveryDrillReport, bool) {
@@ -51,9 +63,19 @@ func siteRecoveryDrillOperation(ctx context.Context, cfg collectorConfig, op Ope
 	if !ok {
 		return "", false, nil, operationError("plan", ErrInvalid)
 	}
-	profile := siteProfile(cfg.SiteRecoveryDrills, p, func(p delivery.SiteRecoveryDrillProfile) (string, string) {
-		return p.Name, p.Version
-	})
+	var profile string
+	if target, bound := p.siteRecoveryCatalogTarget(); execute && bound {
+		targets, paths, err := describeSiteRecoveryProfiles(ctx, cfg)
+		key := target.ConsoleKey()
+		if targets[key] != target {
+			return "", false, nil, operationError("profile", errors.Join(ErrConflict, err))
+		}
+		profile = paths[key]
+	} else {
+		profile = siteProfile(cfg.SiteRecoveryDrills, p, func(p delivery.SiteRecoveryDrillProfile) (string, string) {
+			return p.Name, p.Version
+		})
+	}
 	if profile == "" {
 		return "", false, nil, operationError("profile", ErrInvalid)
 	}
