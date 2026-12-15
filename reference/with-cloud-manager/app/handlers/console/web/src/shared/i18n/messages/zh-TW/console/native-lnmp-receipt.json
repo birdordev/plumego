@@ -1,4 +1,5 @@
 {
+  "native_lnmp_receipt.previous_release_active": "原版本仍在提供服務",
   "native_lnmp_receipt.install_absent": "安裝未生效",
   "native_lnmp_receipt.withdrawal": "安裝撤回核驗",
   "native_lnmp_receipt.withdrawal_required": "安裝失敗時，須核驗新增的 systemd 單元已撤下才能結案。",

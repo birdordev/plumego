@@ -203,4 +203,45 @@ func TestNativeLNMPConsolePreflightApproval(t *testing.T) {
 	if observed.Receipt == nil || observed.Receipt.NativeLNMPRelease == nil || *observed.Receipt.NativeLNMPRelease != proof {
 		t.Fatalf("read-only evidence was not retained: %+v", observed.Receipt)
 	}
+
+	failed := input
+	failed.ID = "00000000-0000-4000-8000-000000000043"
+	claimed := start(failed)
+	failedPlan := planFor(failed, target.Plan)
+	receipt(failed.ID, claimed.Lease, failedPlan, 200)
+	submit(failed.ID, failedPlan, 201)
+	failedURL := operations + "/" + failed.ID
+	send("PUT", failedURL+"/review", "reviewer", localruntime.OperationReview{Action: "approve", SHA256: failedPlan.SHA256}, 200, nil)
+	send("POST", targetClaim, "agent", nil, 200, &work)
+	if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != failed.ID || work.Lease == "" {
+		t.Fatal("failed release was not leased for execution")
+	}
+	executionLease = work.Lease
+	send("POST", failedURL+"/authorize", "agent", map[string]string{"sha256": failedPlan.SHA256, "lease": executionLease}, 200, nil)
+	previous := delivery.NativeLNMPReleaseEvidence{
+		Version: target.Plan.CurrentVersion, ArtifactSHA256: target.Plan.CurrentSHA,
+		RuntimeSHA256: failedPlan.BaselineSHA256, NginxRevision: strings.Repeat("e", 64), ObservationOnly: true,
+	}
+	report := func(lease string, evidence delivery.NativeLNMPReleaseEvidence) map[string]any {
+		return map[string]any{"sha256": failedPlan.SHA256, "lease": lease, "status": "rejected",
+			"state": delivery.NativeLNMPPreviousActive, "native_lnmp_release": evidence}
+	}
+	send("PUT", failedURL+"/receipt", "agent", report(executionLease, previous), 409, nil)
+	exec(`UPDATE cmp_local_operations SET claim_until=statement_timestamp()-interval '1 second' WHERE operation_id=$1`, failed.ID)
+	send("POST", targetClaim, "agent", nil, 200, &work)
+	if work.Mode != "observe" || work.Operation == nil || work.Operation.ID != failed.ID || work.Lease == "" || work.Lease == executionLease {
+		t.Fatal("failed release did not receive a new observation lease")
+	}
+	send("PUT", failedURL+"/receipt", "agent", report(executionLease, previous), 409, nil)
+	mismatched := previous
+	mismatched.ArtifactSHA256 = failedPlan.ArtifactSHA256
+	send("PUT", failedURL+"/receipt", "agent", report(work.Lease, mismatched), 409, nil)
+	mismatched = previous
+	mismatched.RuntimeSHA256 = strings.Repeat("d", 64)
+	send("PUT", failedURL+"/receipt", "agent", report(work.Lease, mismatched), 409, nil)
+	send("PUT", failedURL+"/receipt", "agent", report(work.Lease, previous), 200, &observed)
+	if observed.Status != "rejected" || observed.Receipt == nil || observed.Receipt.State != delivery.NativeLNMPPreviousActive ||
+		observed.Receipt.NativeLNMPRelease == nil || *observed.Receipt.NativeLNMPRelease != previous {
+		t.Fatalf("previous release evidence was not retained: %+v", observed.Receipt)
+	}
 }

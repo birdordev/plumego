@@ -1,4 +1,5 @@
 {
+  "native_lnmp_receipt.previous_release_active": "Previous release is still serving",
   "native_lnmp_receipt.install_absent": "Installation remains inactive",
   "native_lnmp_receipt.withdrawal": "Installation withdrawal verification",
   "native_lnmp_receipt.withdrawal_required": "If installation fails, verify that its systemd units are absent before closing the release.",

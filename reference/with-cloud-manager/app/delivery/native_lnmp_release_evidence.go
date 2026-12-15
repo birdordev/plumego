@@ -6,7 +6,10 @@ import (
 	"os"
 )
 
-const NativeLNMPInstallAbsent = "install_absent"
+const (
+	NativeLNMPInstallAbsent  = "install_absent"
+	NativeLNMPPreviousActive = "previous_release_active"
+)
 
 // NativeLNMPReleaseEvidence 记录实际通过就绪检查的版本和运行代次摘要。
 type NativeLNMPReleaseEvidence struct {
@@ -67,4 +70,28 @@ func (r nativeLNMPRelease) evidence(ctx context.Context, units *os.Root, artifac
 		evidence.NginxRevision = r.site.nginxRevision()
 	}
 	return &evidence, nil
+}
+
+func (p NativeLNMPReleaseProfile) observeApproval(ctx context.Context, units *os.Root, candidate, previous nativeLNMPRelease,
+	plan NativeLNMPApprovalPlan, approvedBaseline string,
+) (string, *NativeLNMPReleaseEvidence, error) {
+	evidence, candidateErr := candidate.evidence(ctx, units, p.Candidate.SHA256, true)
+	if candidateErr == nil {
+		return "active", evidence, nil
+	}
+	if plan.RequireWithdrawalEvidence {
+		evidence, err := candidate.withdrawalEvidence(ctx, units, p.Candidate.SHA256, approvedBaseline, true)
+		if err != nil {
+			return "", nil, errors.Join(candidateErr, err)
+		}
+		return NativeLNMPInstallAbsent, evidence, nil
+	}
+	if !plan.RequireReadinessEvidence || p.Current == nil {
+		return "", nil, candidateErr
+	}
+	evidence, err := previous.evidence(ctx, units, p.Current.SHA256, true)
+	if err != nil || p.ReloadNginx && evidence.RuntimeSHA256 != approvedBaseline {
+		return "", nil, errors.Join(errLNMPRelease, candidateErr, err)
+	}
+	return NativeLNMPPreviousActive, evidence, nil
 }

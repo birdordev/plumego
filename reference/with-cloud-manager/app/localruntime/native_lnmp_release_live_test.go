@@ -172,9 +172,9 @@ echo "ready";
 			t.Fatalf("native release %s execute=%t got (%q,%t,%v), want (%q,%t,error=%t)", op.Plan.Version, execute, got, wrote, err, want, writes, failure)
 		}
 		switch want {
-		case "active", "rolled_back":
+		case "active", "rolled_back", delivery.NativeLNMPPreviousActive:
 			status := operationSucceeded
-			if want == "rolled_back" {
+			if want == "rolled_back" || want == delivery.NativeLNMPPreviousActive {
 				status = operationRejected
 			}
 			receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: status, State: got, NativeLNMPRelease: evidence}
@@ -273,7 +273,7 @@ echo "ready";
 	check(rollback, false, nil, "active", false, false)
 	broken := plan(&bad, &v1, "deploy", true)
 	check(broken, true, allow, "rolled_back", true, true)
-	check(broken, false, nil, "", false, true)
+	check(broken, false, nil, delivery.NativeLNMPPreviousActive, false, false)
 	retirementFixtureJSON(t, path, delivery.NativeLNMPReleaseProfile{Candidate: v1, Current: &v2, ReloadNginx: true, ConsoleActions: []string{"deploy", "rollback"}})
 	check(rollback, false, nil, "active", false, false)
 	alternateConfig := filepath.Join(root, "config-v3")

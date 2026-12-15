@@ -95,6 +95,9 @@ func (p OperationPlan) acceptsNativeLNMPReleaseEvidence(receipt OperationReceipt
 		return false
 	}
 	if evidence == nil {
+		if receipt.State == delivery.NativeLNMPPreviousActive {
+			return false
+		}
 		return !manifest.RequireReadinessEvidence || (receipt.Status != operationSucceeded &&
 			(receipt.State != "rolled_back" || manifest.CurrentVersion == ""))
 	}
@@ -105,6 +108,11 @@ func (p OperationPlan) acceptsNativeLNMPReleaseEvidence(receipt OperationReceipt
 	}
 	if receipt.Status == operationSucceeded && receipt.State == "active" {
 		return evidence.Version == p.Version && evidence.ArtifactSHA256 == manifest.CandidateSHA
+	}
+	if receipt.State == delivery.NativeLNMPPreviousActive {
+		return manifest.RequireReadinessEvidence && receipt.Status == operationRejected && evidence.ObservationOnly &&
+			manifest.CurrentVersion != "" && evidence.Version == manifest.CurrentVersion && evidence.ArtifactSHA256 == manifest.CurrentSHA &&
+			(manifest.Mode != "reload" || evidence.RuntimeSHA256 == p.BaselineSHA256)
 	}
 	return receipt.Status == operationRejected && receipt.State == "rolled_back" && !evidence.ObservationOnly &&
 		manifest.CurrentVersion != "" && evidence.Version == manifest.CurrentVersion && evidence.ArtifactSHA256 == manifest.CurrentSHA

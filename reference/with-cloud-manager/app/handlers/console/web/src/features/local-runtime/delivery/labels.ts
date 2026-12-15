@@ -175,6 +175,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   recovery_files_pending: translate('delivery.recovery_files_pending'),
   rolled_back: translate('delivery.project_release_reverted'),
   install_absent: translate('native_lnmp_receipt.install_absent'),
+  previous_release_active: translate('native_lnmp_receipt.previous_release_active'),
   retired: translate('delivery.gateway_retired'),
   guarded: translate('firewall.change_guarded'),
   firewall_confirmed: translate('firewall.change_confirmed'),

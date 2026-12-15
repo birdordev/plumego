@@ -575,7 +575,7 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 }
 
 func (p OperationPlan) rollbackObserved(state string) bool {
-	if p.Kind == nativeLNMPReleaseKind && state == delivery.NativeLNMPInstallAbsent {
+	if p.Kind == nativeLNMPReleaseKind && (state == delivery.NativeLNMPInstallAbsent || state == delivery.NativeLNMPPreviousActive) {
 		return true
 	}
 	if p.Kind == projectReleaseKind && (delivery.ProjectServiceAction(p.Action) || p.Action == projectRegistrationAction || p.Action == delivery.ProjectRetire || p.Action == delivery.ProjectReclaim || p.projectDataOperation()) {

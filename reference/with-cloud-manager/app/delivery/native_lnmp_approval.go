@@ -121,18 +121,8 @@ func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration 
 			return intent, "", false, nil, errLNMPRelease
 		}
 		if !execute {
-			evidence, err := candidate.evidence(ctx, units, profile.Candidate.SHA256, true)
-			if err == nil {
-				return intent, "active", false, evidence, nil
-			}
-			if !approvedPlan.RequireWithdrawalEvidence {
-				return intent, "", false, nil, err
-			}
-			evidence, withdrawalErr := candidate.withdrawalEvidence(ctx, units, profile.Candidate.SHA256, approved.BaselineSHA256, true)
-			if withdrawalErr != nil {
-				return intent, "", false, nil, errors.Join(err, withdrawalErr)
-			}
-			return intent, NativeLNMPInstallAbsent, false, evidence, nil
+			state, evidence, err := profile.observeApproval(ctx, units, candidate, previous, *approvedPlan, approved.BaselineSHA256)
+			return intent, state, false, evidence, err
 		}
 	}
 	baseline, err := nativeLNMPBaseline(ctx, units, candidate, previous)
