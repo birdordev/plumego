@@ -20,13 +20,14 @@ const (
 )
 
 type managedHostMount struct {
-	Name         string `json:"name"`
-	Device       string `json:"device"`
-	UUID         string `json:"uuid"`
-	ManageGrowth bool   `json:"manage_growth,omitempty"`
-	ManageBoot   bool   `json:"manage_boot,omitempty"`
-	ReadOnly     bool   `json:"read_only"`
-	path         string
+	Name            string                  `json:"name"`
+	Device          string                  `json:"device"`
+	UUID            string                  `json:"uuid"`
+	PartitionGrowth *managedPartitionGrowth `json:"partition_growth,omitempty"`
+	ManageGrowth    bool                    `json:"manage_growth,omitempty"`
+	ManageBoot      bool                    `json:"manage_boot,omitempty"`
+	ReadOnly        bool                    `json:"read_only"`
+	path            string
 }
 
 func (s linuxHostSource) hostMountProfile(name string) (managedHostMount, bool) {
@@ -60,7 +61,8 @@ func (s linuxHostSource) validManagedMounts() bool {
 			!redfish.ValidUUID(entry.UUID) || entry.UUID != strings.ToLower(entry.UUID) ||
 			!strings.HasPrefix(entry.Device, "/dev/") || !cleanAbsolute(entry.Device) || len(entry.Device) > 512 ||
 			!strings.HasPrefix(profile.path, "/mnt/") || !cleanAbsolute(profile.path) || entry.ManageBoot && !validBootMountPath(profile.path) ||
-			entry.ManageGrowth && entry.ReadOnly {
+			entry.ManageGrowth && entry.ReadOnly || entry.PartitionGrowth != nil &&
+			(entry.ReadOnly || !entry.PartitionGrowth.valid()) {
 			return false
 		}
 		names[entry.Name], paths[profile.path], uuids[entry.UUID] = struct{}{}, struct{}{}, struct{}{}
@@ -76,7 +78,7 @@ func (p OperationPlan) mountFingerprint() string {
 func (p OperationPlan) validHostMount() bool {
 	uuid, found := strings.CutPrefix(p.Resource, "linux-host:")
 	return found && redfish.ValidUUID(uuid) && uuid == strings.ToLower(uuid) && p.Version == "ext4" &&
-		(p.Action == "mount" || p.Action == "unmount" || isMountBootAction(p.Action) || p.Action == growMount) && validDeviceNumber(p.Source) &&
+		(p.Action == "mount" || p.Action == "unmount" || isMountBootAction(p.Action) || p.Action == growMount || p.Action == growPartition) && validDeviceNumber(p.Source) &&
 		validSHA(p.Generation) && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) &&
 		p.validMountManifest() &&
 		p.SHA256 == p.mountFingerprint() && p.Origin == "" && p.Size == 0

@@ -32,10 +32,14 @@
   "host_storage.grow": "線上擴充",
   "host_storage.grow_action": "申請檔案系統擴充",
   "host_storage.grown": "檔案系統容量已擴大",
-  "host_storage.grow_ready": "偵測到區塊裝置有可用的擴充空間",
-  "host_storage.grow_full": "檔案系統已使用區塊裝置可配置空間",
+  "host_storage.grow_ready": "偵測到可用的擴充空間",
+  "host_storage.grow_full": "沒有可用於擴充的未配置空間",
   "host_storage.grow_unavailable": "無法線上擴充",
   "host_storage.grow_before": "目前檔案系統容量",
   "host_storage.grow_target": "審批目標容量",
-  "host_storage.grow_impact": "擴充目前已掛載的檔案系統。操作前請確認已有近期備份。"
+  "host_storage.grow_impact": "擴充目前已掛載的檔案系統。操作前請確認已有近期備份。",
+  "host_storage.partition_grow_action": "申請 GPT 分割區擴充",
+  "host_storage.partition_grown": "GPT 分割區容量已擴大",
+  "host_storage.partition_grow_impact": "此操作會擴充磁碟上的分割區並重新整理核心容量。請維持目標磁碟區已卸載，並確認近期備份。",
+  "host_storage.partition_grow_before": "目前分割區容量"
 }

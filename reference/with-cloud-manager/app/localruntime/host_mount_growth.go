@@ -6,8 +6,10 @@ import (
 )
 
 const (
-	growMount   = "grow-filesystem"
-	volumeGrown = "volume_grown"
+	growPartition  = "grow-partition"
+	partitionGrown = "partition_grown"
+	growMount      = "grow-filesystem"
+	volumeGrown    = "volume_grown"
 )
 
 type mountGrowth struct {
@@ -24,13 +26,13 @@ func parseMountGrowth(raw string) (mountGrowth, bool) {
 	err := json.Unmarshal([]byte(raw), &growth)
 	return growth, err == nil && raw == growth.manifest() &&
 		growth.BeforeBytes >= 1024 && growth.BeforeBytes < growth.TargetBytes &&
-		growth.BeforeBytes%1024 == 0 && growth.TargetBytes%1024 == 0 && hostValues(growth.TargetBytes)
+		growth.BeforeBytes%512 == 0 && growth.TargetBytes%512 == 0 && hostValues(growth.TargetBytes)
 }
 
 func (p OperationPlan) validMountManifest() bool {
-	if p.Action == growMount {
-		_, valid := parseMountGrowth(p.Manifest)
-		return valid
+	if p.Action == growMount || p.Action == growPartition {
+		growth, valid := parseMountGrowth(p.Manifest)
+		return valid && (p.Action == growPartition || growth.BeforeBytes%1024 == 0 && growth.TargetBytes%1024 == 0)
 	}
 	return p.Manifest == mountReadOnly || p.Manifest == mountReadWrite
 }
@@ -41,8 +43,8 @@ func (m HostMount) validGrowthPlan(name string) bool {
 		return m.GrowthPlan == nil
 	case "ready":
 		p := m.GrowthPlan
-		return p != nil && p.Kind == hostMountKind && p.Action == growMount && p.valid() && p.Target == name &&
-			m.State == "mounted" && m.Filesystem == "ext4" && m.Number == p.Source && m.ReadOnly != nil && !*m.ReadOnly
+		return p != nil && p.Kind == hostMountKind && p.valid() && p.Target == name &&
+			(p.Action == growPartition && m.State == "absent" || p.Action == growMount && m.State == "mounted" && m.Filesystem == "ext4" && m.Number == p.Source && m.ReadOnly != nil && !*m.ReadOnly)
 	default:
 		return false
 	}

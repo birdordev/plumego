@@ -37,6 +37,7 @@ const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
   restart: interruption,
   terminate: () => translate('host_process.termination_effect'),
   unmount: interruption,
+  'grow-partition': () => translate('host_storage.partition_grow_impact'),
   'grow-filesystem': () => translate('host_storage.grow_impact'),
   recreate: interruption,
   rollback: interruption,
@@ -145,14 +146,16 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (plan.source) fields.push([plan.kind === 'site-systemd' ? translate('host_service.unit')
     : plan.kind === 'site-mount' ? translate('host_storage.number') : translate('workspace_files.copy_source'),
     <bdi>{plan.source}</bdi>])
-  if (plan.kind === 'site-mount' && plan.action !== 'grow-filesystem') fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
+  if (plan.kind === 'site-mount' && plan.action !== 'grow-filesystem' && plan.action !== 'grow-partition') fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
     ? translate('host_storage.read_only') : translate('host_storage.read_write')])
   if (plan.kind === 'site-mount' && (plan.action === 'enable-mount-at-boot' || plan.action === 'disable-mount-at-boot')) {
     fields.push([translate('host_storage.boot'), translate('host_storage.boot_scope')])
   }
-  const growth = plan.kind === 'site-mount' && plan.action === 'grow-filesystem' && readMountGrowth(plan.manifest)
+  const partitionGrowth = plan.action === 'grow-partition'
+  const growth = plan.kind === 'site-mount' && (partitionGrowth || plan.action === 'grow-filesystem') &&
+    readMountGrowth(plan.manifest, partitionGrowth)
   if (growth) fields.push(
-    [translate('host_storage.grow_before'), formatHostMetric(growth.before_bytes, 'bytes')],
+    [partitionGrowth ? translate('host_storage.partition_grow_before') : translate('host_storage.grow_before'), formatHostMetric(growth.before_bytes, 'bytes')],
     [translate('host_storage.grow_target'), formatHostMetric(growth.target_bytes, 'bytes')],
   )
   const files = plan.manifest && readArchiveManifest(plan.manifest)

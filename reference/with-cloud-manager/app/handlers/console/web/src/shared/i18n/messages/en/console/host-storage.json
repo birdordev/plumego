@@ -32,10 +32,14 @@
   "host_storage.grow": "Online growth",
   "host_storage.grow_action": "Request filesystem growth",
   "host_storage.grown": "Filesystem capacity increased",
-  "host_storage.grow_ready": "Waiting for approval to use the available block device capacity",
-  "host_storage.grow_full": "Filesystem occupies the available block device capacity",
+  "host_storage.grow_ready": "Additional device capacity is available",
+  "host_storage.grow_full": "No unallocated device capacity is available",
   "host_storage.grow_unavailable": "Online growth unavailable",
   "host_storage.grow_before": "Current filesystem size",
   "host_storage.grow_target": "Approved filesystem size",
-  "host_storage.grow_impact": "Expands the mounted filesystem. Verify that a recent backup is available."
+  "host_storage.grow_impact": "Expands the mounted filesystem. Verify that a recent backup is available.",
+  "host_storage.partition_grow_action": "Request GPT partition growth",
+  "host_storage.partition_grown": "GPT partition capacity increased",
+  "host_storage.partition_grow_impact": "Expands the partition on disk and refreshes its kernel capacity. Keep the volume unmounted and verify a recent backup.",
+  "host_storage.partition_grow_before": "Current partition size"
 }

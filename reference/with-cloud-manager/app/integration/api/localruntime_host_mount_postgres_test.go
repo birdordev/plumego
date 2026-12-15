@@ -31,7 +31,7 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 		p := localruntime.OperationPlan{Kind: "site-mount", Target: "data-volume", Action: action,
 			Resource: host, Version: "ext4", Source: "7:3", Generation: strings.Repeat("a", 64),
 			ArtifactSHA256: strings.Repeat("b", 64), BaselineSHA256: strings.Repeat(baseline, 64), Manifest: `{"read_only":false}`}
-		if action == "grow-filesystem" {
+		if action == "grow-filesystem" || action == "grow-partition" {
 			p.Manifest = `{"before_bytes":33554432,"target_bytes":100663296}`
 		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
@@ -46,6 +46,8 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			slot.Plan, slot.Boot, slot.BootPlan = nil, "disabled", &plan
 		case "disable-mount-at-boot":
 			slot.Plan, slot.Boot, slot.BootPlan = nil, "enabled", &plan
+		case "grow-partition":
+			slot.Plan, slot.Growth, slot.GrowthPlan = nil, "ready", &plan
 		case "unmount", "grow-filesystem":
 			readOnly := false
 			slot.State, slot.Filesystem, slot.Number, slot.ReadOnly = "mounted", "ext4", plan.Source, &readOnly
@@ -152,4 +154,14 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	authorize(grow, 200)
 	receipt(grow, "succeeded", "volume_mounted", 409)
 	receipt(grow, "succeeded", "volume_grown", 200)
+	partition := planFor("grow-partition", "3")
+	publish(7, partition)
+	submit("grow-partition", "viewer", partition, 403)
+	submit("grow-partition", "admin", partition, 201)
+	review("grow-partition", "admin", partition.SHA256, 403)
+	review("grow-partition", "reviewer", partition.SHA256, 200)
+	work, path = claim("grow-partition"), operations+"/grow-partition"
+	authorize(partition, 200)
+	receipt(partition, "succeeded", "volume_grown", 409)
+	receipt(partition, "succeeded", "partition_grown", 200)
 }
