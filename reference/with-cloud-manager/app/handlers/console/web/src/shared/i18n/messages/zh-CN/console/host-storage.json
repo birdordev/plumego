@@ -48,5 +48,9 @@
   "host_storage.partition_refreshed": "内核分区容量已与 GPT 一致",
   "host_storage.partition_refresh_impact": "按已验证的 GPT 刷新 Linux 中的目标分区容量，保留磁盘上的分区表。",
   "host_storage.partition_kernel_before": "当前内核容量",
-  "host_storage.partition_gpt_target": "已验证的 GPT 容量"
+  "host_storage.partition_gpt_target": "已验证的 GPT 容量",
+  "host_storage.lvm_growth_action": "申请 LVM 逻辑卷扩容",
+  "host_storage.lvm_grown": "LVM 逻辑卷容量已扩大",
+  "host_storage.lvm_growth_impact": "将逻辑卷扩展到审批容量。文件系统扩容另行申请。",
+  "host_storage.lvm_growth_before": "当前逻辑卷容量"
 }

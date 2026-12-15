@@ -48,5 +48,9 @@
   "host_storage.partition_refreshed": "Kernel partition capacity matches GPT",
   "host_storage.partition_refresh_impact": "Refreshes only the target partition capacity in Linux from the verified GPT. The on-disk table stays intact.",
   "host_storage.partition_kernel_before": "Current kernel capacity",
-  "host_storage.partition_gpt_target": "Verified GPT capacity"
+  "host_storage.partition_gpt_target": "Verified GPT capacity",
+  "host_storage.lvm_growth_action": "Request LVM logical volume growth",
+  "host_storage.lvm_grown": "LVM logical volume capacity increased",
+  "host_storage.lvm_growth_impact": "Extends the logical volume to the approved size. Filesystem growth is a separate operation.",
+  "host_storage.lvm_growth_before": "Current logical volume size"
 }

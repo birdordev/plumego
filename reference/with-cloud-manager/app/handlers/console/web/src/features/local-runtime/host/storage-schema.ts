@@ -22,7 +22,7 @@ const bootMount = {
 }
 const growthMount = {
   growth: z.enum(['ready', 'full', 'unavailable']).optional(),
-  growth_plan: localPlan.refine(({ kind, action }) => kind === 'site-mount' && (action === 'grow-filesystem' || isPartitionGrowth(action))).optional(),
+  growth_plan: localPlan.refine(({ kind, action }) => kind === 'site-mount' && (action === 'grow-filesystem' || action === 'grow-logical-volume' || isPartitionGrowth(action))).optional(),
 }
 const mount = z.discriminatedUnion('state', [
   z.object({ ...bootMount, ...growthMount, state: z.literal('mounted'), filesystem: name, number, device: name.optional(), read_only: z.boolean(), plan: mountPlan }),
@@ -38,7 +38,7 @@ const mount = z.discriminatedUnion('state', [
   const writable = mount.state === 'mounted' && mount.filesystem === 'ext4' && !mount.read_only
   if (plan?.action === 'grow-partition') return mount.state === 'absent'
   if (plan?.action === 'grow-partition-online' || plan?.action === 'refresh-partition-capacity') return mount.state === 'absent' || writable
-  return plan?.action === 'grow-filesystem' && writable && plan.source === mount.number
+  return (plan?.action === 'grow-filesystem' || plan?.action === 'grow-logical-volume') && writable && plan.source === mount.number
 })
 
 export const hostStorage = z.object({

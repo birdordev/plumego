@@ -371,7 +371,7 @@ func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == hostMountKind {
 		return p.Action == "mount" && state == volumeMounted || p.Action == "unmount" && state == volumeUnmounted ||
 			p.Action == enableMountBoot && state == mountBootEnabled || p.Action == disableMountBoot && state == mountBootDisabled ||
-			p.Action == growMount && state == volumeGrown || (p.Action == growPartition || p.Action == growPartitionOnline) && state == partitionGrown ||
+			p.Action == growMount && state == volumeGrown || p.Action == growLogicalVolume && state == logicalVolumeGrown || (p.Action == growPartition || p.Action == growPartitionOnline) && state == partitionGrown ||
 			p.Action == refreshPartitionCapacity && state == partitionRefreshed
 	}
 	if p.hostServiceBound() && delivery.ServiceStartupAction(p.Action) {

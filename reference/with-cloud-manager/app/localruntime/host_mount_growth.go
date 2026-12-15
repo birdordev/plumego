@@ -33,7 +33,7 @@ func parseMountGrowth(raw string) (mountGrowth, bool) {
 }
 
 func (p OperationPlan) validMountManifest() bool {
-	if p.Action == growMount || isPartitionGrowthAction(p.Action) {
+	if p.Action == growMount || p.Action == growLogicalVolume || isPartitionGrowthAction(p.Action) {
 		growth, valid := parseMountGrowth(p.Manifest)
 		return valid && (isPartitionGrowthAction(p.Action) || growth.BeforeBytes%1024 == 0 && growth.TargetBytes%1024 == 0)
 	}
@@ -55,7 +55,7 @@ func (m HostMount) validGrowthPlan(name string) bool {
 			return m.State == "absent"
 		case growPartitionOnline, refreshPartitionCapacity:
 			return m.State == "absent" || mountedWritable
-		case growMount:
+		case growMount, growLogicalVolume:
 			return mountedWritable && m.Number == p.Source
 		default:
 			return false

@@ -22,7 +22,7 @@ func runHostMountOperation(ctx context.Context, cfg collectorConfig, op Operatio
 		return "", false, operationError("host_mount_identity", errors.Join(ErrConflict, err))
 	}
 	profile, found := cfg.LinuxHost.hostMountProfile(plan.Target)
-	if !found || plan.Action != growMount && !isPartitionGrowthAction(plan.Action) && plan.Manifest != profile.mountManifest() || execute && gate == nil {
+	if !found || plan.Action != growMount && plan.Action != growLogicalVolume && !isPartitionGrowthAction(plan.Action) && plan.Manifest != profile.mountManifest() || execute && gate == nil {
 		return "", false, operationError("host_mount_authorization", ErrConflict)
 	}
 	if isPartitionGrowthAction(plan.Action) {
@@ -33,7 +33,7 @@ func runHostMountOperation(ctx context.Context, cfg collectorConfig, op Operatio
 		return "", false, operationError("host_mount_device", err)
 	}
 	defer func() { retErr = errors.Join(retErr, operationError("host_mount_device", file.Close())) }()
-	if artifact != plan.ArtifactSHA256 || number != plan.Source {
+	if plan.Action != growLogicalVolume && artifact != plan.ArtifactSHA256 || number != plan.Source {
 		return "", false, operationError("host_mount_identity", ErrConflict)
 	}
 	if isMountBootAction(plan.Action) {
@@ -42,6 +42,9 @@ func runHostMountOperation(ctx context.Context, cfg collectorConfig, op Operatio
 	current, err := inspectMountTarget(profile, number)
 	if err != nil {
 		return "", false, operationError("host_mount_precondition", err)
+	}
+	if plan.Action == growLogicalVolume {
+		return runLogicalGrowth(ctx, profile, file, current, plan, execute, gate)
 	}
 	if plan.Action == growMount {
 		return runMountGrowth(ctx, profile, file, current, plan, execute, gate)

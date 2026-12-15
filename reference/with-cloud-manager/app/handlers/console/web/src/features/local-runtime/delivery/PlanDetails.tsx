@@ -38,6 +38,7 @@ const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
   terminate: () => translate('host_process.termination_effect'),
   unmount: interruption,
   'refresh-partition-capacity': () => translate('host_storage.partition_refresh_impact'),
+  'grow-logical-volume': () => translate('host_storage.lvm_growth_impact'),
   'grow-partition-online': () => translate('host_storage.partition_online_impact'),
   'grow-partition': () => translate('host_storage.partition_grow_impact'),
   'grow-filesystem': () => translate('host_storage.grow_impact'),
@@ -148,18 +149,20 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (plan.source) fields.push([plan.kind === 'site-systemd' ? translate('host_service.unit')
     : plan.kind === 'site-mount' ? translate('host_storage.number') : translate('workspace_files.copy_source'),
     <bdi>{plan.source}</bdi>])
-  if (plan.kind === 'site-mount' && plan.action !== 'grow-filesystem' && !isPartitionGrowth(plan.action)) fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
+  if (plan.kind === 'site-mount' && plan.action !== 'grow-filesystem' && plan.action !== 'grow-logical-volume' && !isPartitionGrowth(plan.action)) fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
     ? translate('host_storage.read_only') : translate('host_storage.read_write')])
   if (plan.kind === 'site-mount' && (plan.action === 'enable-mount-at-boot' || plan.action === 'disable-mount-at-boot')) {
     fields.push([translate('host_storage.boot'), translate('host_storage.boot_scope')])
   }
   const refreshPartition = plan.action === 'refresh-partition-capacity'
   const partitionGrowth = isPartitionGrowth(plan.action)
-  const growth = plan.kind === 'site-mount' && (partitionGrowth || plan.action === 'grow-filesystem') &&
+  const logicalGrowth = plan.action === 'grow-logical-volume'
+  const growth = plan.kind === 'site-mount' && (partitionGrowth || logicalGrowth || plan.action === 'grow-filesystem') &&
     readMountGrowth(plan.manifest, partitionGrowth)
   if (growth) fields.push(
     [refreshPartition ? translate('host_storage.partition_kernel_before')
-      : partitionGrowth ? translate('host_storage.partition_grow_before') : translate('host_storage.grow_before'),
+      : partitionGrowth ? translate('host_storage.partition_grow_before')
+      : logicalGrowth ? translate('host_storage.lvm_growth_before') : translate('host_storage.grow_before'),
     formatHostMetric(growth.before_bytes, 'bytes')],
     [refreshPartition ? translate('host_storage.partition_gpt_target') : translate('host_storage.grow_target'),
       formatHostMetric(growth.target_bytes, 'bytes')],

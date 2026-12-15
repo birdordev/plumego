@@ -78,10 +78,10 @@ export const localPlan = z.strictObject({
       !origin && !source && !manifest && !baseline_sha256
   }
   if (kind === 'site-mount') {
-    return (action === 'mount' || action === 'unmount' || action === 'enable-mount-at-boot' || action === 'disable-mount-at-boot' || action === 'grow-filesystem' || isPartitionGrowth(action)) && version === 'ext4' &&
+    return (action === 'mount' || action === 'unmount' || action === 'enable-mount-at-boot' || action === 'disable-mount-at-boot' || action === 'grow-filesystem' || action === 'grow-logical-volume' || isPartitionGrowth(action)) && version === 'ext4' &&
       !!resource && /^linux-host:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(resource) &&
       !!source && /^[0-9]{1,10}:[0-9]{1,10}$/u.test(source) && !!baseline_sha256 && !!generation &&
-      (action === 'grow-filesystem' || isPartitionGrowth(action) ? !!readMountGrowth(manifest, isPartitionGrowth(action)) :
+      (action === 'grow-filesystem' || action === 'grow-logical-volume' || isPartitionGrowth(action) ? !!readMountGrowth(manifest, isPartitionGrowth(action)) :
         manifest === '{"read_only":true}' || manifest === '{"read_only":false}') && !origin && size === undefined
   }
   if (kind === 'site-file-quarantine') {

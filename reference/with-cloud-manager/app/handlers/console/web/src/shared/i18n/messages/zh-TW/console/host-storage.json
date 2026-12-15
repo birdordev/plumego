@@ -48,5 +48,9 @@
   "host_storage.partition_refreshed": "核心分割區容量已與 GPT 一致",
   "host_storage.partition_refresh_impact": "依已驗證的 GPT 重新整理 Linux 中的目標分割區容量，保留磁碟上的分割表。",
   "host_storage.partition_kernel_before": "目前核心容量",
-  "host_storage.partition_gpt_target": "已驗證的 GPT 容量"
+  "host_storage.partition_gpt_target": "已驗證的 GPT 容量",
+  "host_storage.lvm_growth_action": "申請 LVM 邏輯磁碟區擴充",
+  "host_storage.lvm_grown": "LVM 邏輯磁碟區容量已擴大",
+  "host_storage.lvm_growth_impact": "將邏輯磁碟區擴充至審批容量。檔案系統擴充另行申請。",
+  "host_storage.lvm_growth_before": "目前邏輯磁碟區容量"
 }

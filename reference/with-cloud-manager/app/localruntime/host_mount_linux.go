@@ -72,6 +72,12 @@ func publishHostMountPlans(ctx context.Context, source linuxHostSource, storage 
 				publishPartitionGrowthPlan(ctx, profile, &current, plan)
 			}
 		}
+		if profile.LogicalGrowth != nil && current.GrowthPlan == nil {
+			current.Growth = "unavailable"
+			if current.Plan != nil && current.Plan.Action == "unmount" {
+				publishLogicalGrowthPlan(ctx, profile, &current, plan)
+			}
+		}
 		storage.Mounts[profile.Name] = current
 	}
 }
