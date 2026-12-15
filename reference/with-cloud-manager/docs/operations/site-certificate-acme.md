@@ -135,7 +135,7 @@ Pebble 在另一个隔离容器中运行时，可用 `CMP_TEST_ACME_HTTP_LISTEN_
 
 ### 续期失败和告警恢复演练
 
-在隔离网络内让 Pebble 通过 HTTP-01 验证 `managed-acme.example.test`，并将默认签发有效期设为 3650 秒。把该域名解析到运行测试的主机，Pebble 须能访问测试指定的 HTTP 端口。测试通过隔离的 ACME 中继缩短续期等待，并在首次签发后拒绝续期订单。待连接器上报旧证书临期且 HTTPS 仍可用，确认项目告警已打开且通知已送达，再恢复签发。测试核对新证书指纹和到期时间、原告警结案及签名恢复通知。[Pebble 默认配置](https://github.com/letsencrypt/pebble/blob/main/test/config/pebble-config.json)
+在隔离网络内让 Pebble 通过 HTTP-01 验证 `managed-acme.example.test`。仅保留一个签发配置，将有效期设为 3650 秒，确保 Caddy 选中的配置符合一小时临期阈值。把该域名解析到运行测试的主机，Pebble 须能访问测试指定的 HTTP 端口。测试通过隔离的 ACME 中继缩短续期等待，并在首次签发后拒绝续期订单。演练每 250 毫秒重新建立受信 HTTPS 连接，在拒绝续期期间核对服务仍返回原证书。待连接器上报旧证书临期、项目告警打开且通知送达后，再恢复签发。测试核对新证书指纹和到期时间、原告警结案及签名恢复通知。 [Pebble 默认配置](https://github.com/letsencrypt/pebble/blob/main/test/config/pebble-config.json)
 
 ```sh
 cd reference/with-cloud-manager
@@ -150,4 +150,4 @@ CMP_TEST_ACME_RENEWAL_DRILL=1 \
   go test ./app/integration/api -run '^TestAcceptanceACMERenewalFailureAndRecovery$' -timeout 5m -v
 ```
 
-`CMP_TEST_ACME_AUTHORITY_NAME` 填写 Pebble HTTPS 证书中的校验名称。证书名称与连接地址相同时可以省略。示例数据库地址仅用于隔离容器网络，数据库需允许测试创建和清理独立 schema。
+`CMP_TEST_ACME_AUTHORITY_NAME` 填写 Pebble HTTPS 证书中的校验名称。证书名称与连接地址相同时可以省略。Pebble 和 Caddy 同机时，可设置 `CMP_TEST_ACME_HTTP_LISTEN_IP=127.0.0.1`，并使 Pebble 的测试解析器把演练域名指向回环地址。示例数据库地址仅用于隔离容器网络，数据库需允许测试创建和清理独立 schema。

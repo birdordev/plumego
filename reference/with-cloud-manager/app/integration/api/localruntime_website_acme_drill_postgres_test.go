@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -104,16 +105,22 @@ func TestAcceptanceACMERenewalFailureAndRecovery(t *testing.T) {
 		return sitedelivery.GatewaySiteStatus{}
 	}
 
-	root := t.TempDir()
-	if err := os.Chmod(root, 0700); err != nil {
+	root, err := os.MkdirTemp("", "cmp-acme-")
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(root); err != nil {
+			t.Error(err)
+		}
+	})
 	ca := newACMEDrillAuthority(t, directory, rootEndpoint, authority, root)
 	gateway, first := issueACMEDrillCertificate(t, root, binary, port, ca)
 	if remaining := time.Until(first.ExpiresAt); remaining < time.Hour+25*time.Second || remaining > time.Hour+58*time.Second {
 		t.Fatalf("the Pebble profile needs a 3650 second leaf for the one-hour alert threshold: %s", remaining)
 	}
 	ca.blockOrders.Store(true)
+	watchACMEDrillHTTPS(t, gateway, ca, first.LeafSHA)
 	tokenFile, config := filepath.Join(root, "token"), filepath.Join(root, "agent.json")
 	writeACMEDrillFile(t, tokenFile, []byte(tokens["agent"]))
 	writeACMEDrillFile(t, config, []byte(workspaceJSON(t, map[string]any{"token_file": tokenFile,
@@ -158,6 +165,62 @@ func TestAcceptanceACMERenewalFailureAndRecovery(t *testing.T) {
 		t.Fatalf("successful renewal did not resolve the original alert: %+v", closed)
 	}
 	expectACMEDrillNotification(t, events, open[0].ID, "project.alert.resolved")
+}
+
+func watchACMEDrillHTTPS(t *testing.T, profile string, authority *acmeDrillAuthority, originalSHA string) {
+	t.Helper()
+	gateway, err := sitedelivery.LoadGateway(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	type result struct {
+		blocked int
+		err     error
+	}
+	done := make(chan result, 1)
+	go func() {
+		var outcome result
+		defer func() { done <- outcome }()
+		ticker := time.NewTicker(250 * time.Millisecond)
+		defer ticker.Stop()
+		for ctx.Err() == nil {
+			wasBlocked := authority.blockOrders.Load()
+			rows, err := gateway.CheckTLS(ctx, 0)
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil || len(rows) != 1 || rows[0].HTTPStatus != http.StatusNoContent || rows[0].CertificateSHA256 == "" {
+				outcome.err = fmt.Errorf("HTTPS continuity probe: status=%+v error=%v", rows, err)
+				return
+			}
+			if wasBlocked && authority.blockOrders.Load() {
+				if rows[0].CertificateSHA256 != originalSHA {
+					outcome.err = errors.New("the served certificate changed while renewal orders were blocked")
+					return
+				}
+				outcome.blocked++
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		cancel()
+		outcome := <-done
+		if outcome.err != nil {
+			t.Error(outcome.err)
+		} else if t.Failed() {
+			return
+		} else if outcome.blocked < 2 {
+			t.Error("the rejected renewal window was not sampled repeatedly")
+		} else {
+			t.Logf("confirmed HTTPS with the original certificate on %d probes during the renewal failure", outcome.blocked)
+		}
+	})
 }
 
 type acmeDrillEvent struct {

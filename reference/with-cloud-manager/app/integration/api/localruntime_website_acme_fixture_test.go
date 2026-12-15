@@ -164,12 +164,16 @@ func issueACMEDrillCertificate(t *testing.T, root, binary string, httpPort int, 
 
 func startACMEDrillCaddy(t *testing.T, binary, root string, profile delivery.GatewayProfile, httpPort int) {
 	t.Helper()
+	listenIP := os.Getenv("CMP_TEST_ACME_HTTP_LISTEN_IP")
+	if listenIP != "" && net.ParseIP(listenIP) == nil {
+		t.Fatal("CMP_TEST_ACME_HTTP_LISTEN_IP must be an IP address")
+	}
 	config := map[string]any{"admin": map[string]string{"listen": "unix/" + profile.AdminSocket}, "apps": map[string]any{
 		"tls": map[string]any{"automation": map[string]string{"renew_interval": "1s"}},
 		"http": map[string]any{"http_port": httpPort, "servers": map[string]any{
 			profile.Name: map[string]any{"listen": []string{"127.0.0.1:" + strconv.Itoa(profile.TLSPort)}, "routes": []any{},
 				"automatic_https": map[string]bool{"disable": true}, "tls_connection_policies": []any{map[string]any{}}},
-			"challenge": map[string]any{"listen": []string{":" + strconv.Itoa(httpPort)}, "routes": []any{},
+			"challenge": map[string]any{"listen": []string{net.JoinHostPort(listenIP, strconv.Itoa(httpPort))}, "routes": []any{},
 				"automatic_https": map[string]bool{"disable": true}},
 		}},
 	}}

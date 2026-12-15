@@ -395,6 +395,10 @@
 
 2026-12-15 在隔离的 Linux arm64 环境，以 UID 1000 运行 Podman 6.2.1 和 Docker Compose 5.1.4。`TestLiveManagedCompose` 的 rootless 模式通过原生 API 确认引擎身份，再验证未授权拒绝、空项目安装、健康版本升级、失败版本无法结案、回滚到首版、停止和只读回执对账。缺少必需夹具和以 root 执行的两种验收均按预期失败。隔离环境通过 Podman 命令触发实际容器健康检查，现场还需验证用户级 systemd 的套接字激活、健康检查定时器与 cgroup 暂停。
 
+## 网站证书续期验收记录
+
+2026-12-15 在 macOS arm64 使用 Caddy 2.11.9、Pebble 2.8.0 和 PostgreSQL 18.4 运行带竞态检查的 `TestAcceptanceACMERenewalFailureAndRecovery`。Pebble 通过实际 HTTP-01 完成签发，ACME 中继随后拒绝续期订单。故障期间 243 次独立受信 HTTPS 探测均读到原证书，临期告警开启并投递签名通知。解除拒绝后，新证书通过 HTTPS 核验，原告警结案并投递签名恢复通知。另以同版 Caddy 执行 `TestLiveCaddyCertificateRenewalFailure`，验证叶证书存储不可写时仍提供原证书，恢复写权限后续期成功。
+
 ## PostgreSQL 模块验收记录
 
 在 macOS arm64、Go 1.26.0 和 PostgreSQL 18.4 上执行云管模块竞态测试。测试库开启 `fsync`，`max_locks_per_transaction` 为 `384`。前两段分别达到 25 分钟的单包上限，第三段把尚未结案的 41 项分配至三个独立进程。按原始 Go 测试事件逐一核对，云管集成包的 318 个顶层用例中 274 项通过，44 项因专项配置缺失按预期跳过。其他 28 个含测试的包通过。
