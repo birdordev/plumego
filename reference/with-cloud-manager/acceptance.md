@@ -417,6 +417,12 @@
 
 独立 PostgreSQL 18.4 以竞态检查运行网站统计的 API 夹具，日历史、历史回填和采集源健康三个用例通过。数据库夹具独立验证汇总与告警合同。 [网站访问统计](docs/inventory/local-connectors.md#网站访问统计)
 
+## 备份仓库周月保留验收记录
+
+2026-12-16 在 macOS arm64 和 Ubuntu Linux arm64 上通过 `TestSnapshotCalendarRetentionReleasesQuotaAndPreservesVerifiedPeriods`。固定时钟跨年选择完整 UTC 周、月恢复点，覆盖同周期旧制品回收、分组隔离、损坏候选跳过及回退至较早的已验证备份。旧策略摘要被拒绝，批准回收后可以使用释放的配额创建新快照。保留制品通过摘要读回。
+
+使用 rclone 1.76.1 的独立 S3、SFTP 和 WebDAV 端点运行 `TestLiveRemoteSnapshotRetention`，三种协议在竞态检查下均通过。每个端点验证周月制品保护、策略变更使旧审批失效、只回收应过期的制品，以及回读两份受保护制品的清单和载荷摘要。检查范围对应质量规则第 17–25、26–31、35–40、45–47 项。 [本地仓库策略](docs/operations/application-delivery.md#本地仓库配额与保留) · [站外保留操作](docs/operations/remote-snapshot-catalog.md#站外保留与回收)
+
 ## MySQL 与 PostgreSQL 时间点恢复发布验收记录
 
 2026-12-16 在隔离的 Linux arm64 容器中使用 MySQL 8.4.13、同版 `mysqlbinlog` 和 PostgreSQL 17.11。MySQL 回放实际生成的转储和两份二进制日志，PostgreSQL 回放实际物理备份与 WAL。两者均核对截止前的业务样本存在、截止后的样本缺失。最终写授权期间改写 MySQL 暂存回执或 PostgreSQL 暂存配置均阻止发布，目标目录保持不存在。重新执行后发布成功，连接器只读对账得到同一份回执。

@@ -93,6 +93,7 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 		return strings.Compare(a.entry.ID, b.entry.ID)
 	})
 	kept := make(map[restorePointScope]int)
+	calendar := newSnapshotRetentionCalendar(now, r.policy.RetainWeekly, r.policy.RetainMonthly)
 	for _, item := range items {
 		if err := ctx.Err(); err != nil {
 			return SnapshotRetentionPlan{}, err
@@ -103,7 +104,8 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 		}
 		m := item.manifest
 		scope := m.retentionScope()
-		if !m.CreatedAt.Before(plan.Cutoff) || kept[scope] < r.policy.RetainLast || recoveryArtifacts[m.ID] {
+		calendarPoint := calendar.keep(m)
+		if !m.CreatedAt.Before(plan.Cutoff) || kept[scope] < r.policy.RetainLast || recoveryArtifacts[m.ID] || calendarPoint {
 			plan.Protected = append(plan.Protected, item.entry)
 			// 未来时间的制品继续保留，但不可取代已知的恢复点。
 			if !m.CreatedAt.After(now) {

@@ -143,6 +143,38 @@ func testLiveRemoteSnapshotRetention(t *testing.T, rclone, backend string) {
 			t.Fatalf("protected restore point %s is unusable: %v", entry.ID, err)
 		}
 	}
+
+	backup("weekly", "site", 17)
+	backup("monthly", "site", 47)
+	backup("monthly-older", "site", 50)
+	writeRepositoryFixtureJSON(t, profileFile, transfer)
+	calendarPolicy := RemoteRetentionPolicy{RetainDays: 7, RetainLast: 2, RetainWeekly: 2, RetainMonthly: 2,
+		Protected: []RemoteRetirementRef{{ID: "pinned", ManifestSHA256: receipts["pinned"].ManifestSHA256}}}
+	writeRepositoryFixtureJSON(t, policyFile, calendarPolicy)
+	calendar, err := PlanRemoteSnapshotRetention(ctx, profileFile, policyFile, now)
+	if err != nil || !slices.Equal(retentionIDs(calendar.Remove), []string{"monthly-older"}) ||
+		!slices.Equal(retentionIDs(calendar.Protected), []string{"last-good", "monthly", "other-site", "pinned", "recent", "weekly"}) {
+		t.Fatalf("calendar retention: %+v, %v", calendar, err)
+	}
+	calendarPolicy.RetainMonthly = 1
+	writeRepositoryFixtureJSON(t, policyFile, calendarPolicy)
+	if _, err := ApplyRemoteSnapshotRetention(ctx, profileFile, policyFile, calendar.SHA256, now); !errors.Is(err, errRemoteRetentionStale) {
+		t.Fatalf("remote policy change did not invalidate the approval: %v", err)
+	}
+	calendarPolicy.RetainMonthly = 2
+	writeRepositoryFixtureJSON(t, policyFile, calendarPolicy)
+	result, err = ApplyRemoteSnapshotRetention(ctx, profileFile, policyFile, calendar.SHA256, now)
+	if err != nil || !slices.Equal(result.Reclaimed, []RemoteRetirementRef{{ID: "monthly-older", ManifestSHA256: receipts["monthly-older"].ManifestSHA256}}) {
+		t.Fatalf("remote calendar reclaim: %+v, %v", result, err)
+	}
+	for _, id := range []string{"weekly", "monthly"} {
+		protected := transfer
+		protected.BackupID = id
+		writeRepositoryFixtureJSON(t, profileFile, protected)
+		if _, err := VerifyRemoteSnapshot(ctx, profileFile, receipts[id].ManifestSHA256); err != nil {
+			t.Fatalf("retained period %s cannot be restored: %v", id, err)
+		}
+	}
 }
 
 func retentionIDs(entries []SnapshotRetentionEntry) []string {

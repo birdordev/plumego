@@ -15,9 +15,11 @@ type RemoteRetirementRef struct {
 }
 
 type RemoteRetentionPolicy struct {
-	RetainDays int                   `json:"retain_days"`
-	RetainLast int                   `json:"retain_last"`
-	Protected  []RemoteRetirementRef `json:"protected,omitempty"`
+	RetainDays    int                   `json:"retain_days"`
+	RetainLast    int                   `json:"retain_last"`
+	Protected     []RemoteRetirementRef `json:"protected,omitempty"`
+	RetainWeekly  int                   `json:"retain_weekly,omitempty"`
+	RetainMonthly int                   `json:"retain_monthly,omitempty"`
 }
 
 type RemoteRetentionPlan struct {
@@ -57,7 +59,8 @@ func openRemoteRetention(ctx context.Context, profile, policyFile string) (remot
 	}
 	policy := &session.policy
 	if policy.RetainDays < 1 || policy.RetainDays > 3650 || policy.RetainLast < 1 ||
-		policy.RetainLast > maxRemoteSnapshotCandidates || len(policy.Protected) > maxRemoteSnapshotCandidates {
+		policy.RetainLast > maxRemoteSnapshotCandidates || len(policy.Protected) > maxRemoteSnapshotCandidates ||
+		!validRetentionCalendar(policy.RetainWeekly, policy.RetainMonthly) {
 		return session, errors.New("invalid remote snapshot retention policy")
 	}
 	session.pins = make(map[remoteSnapshotKey]bool)
@@ -137,11 +140,13 @@ func (s remoteRetentionSession) plan(ctx context.Context, now time.Time) (Remote
 		return cmp.Or(b.manifest.CreatedAt.Compare(a.manifest.CreatedAt), compareRemoteRetentionEntry(a.entry, b.entry))
 	})
 	kept := make(map[restorePointScope]int)
+	calendar := newSnapshotRetentionCalendar(now, s.policy.RetainWeekly, s.policy.RetainMonthly)
 	for _, item := range candidates {
 		meta := item.manifest
 		scope := meta.retentionScope()
 		key := remoteSnapshotKey{id: item.entry.ID, checksum: item.entry.ManifestSHA256}
-		if !meta.CreatedAt.Before(plan.Cutoff) || kept[scope] < s.policy.RetainLast || s.pins[key] || localPins[key.id] {
+		calendarPoint := calendar.keep(meta)
+		if !meta.CreatedAt.Before(plan.Cutoff) || kept[scope] < s.policy.RetainLast || s.pins[key] || localPins[key.id] || calendarPoint {
 			plan.Protected = append(plan.Protected, item.entry)
 			if !meta.CreatedAt.After(now) {
 				kept[scope]++

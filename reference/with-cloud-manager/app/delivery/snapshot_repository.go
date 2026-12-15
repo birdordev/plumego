@@ -18,11 +18,13 @@ var errSnapshotQuota = errors.New("snapshot repository quota exhausted")
 var errSnapshotExists = errors.New("snapshot already exists")
 
 type SnapshotRepositoryPolicy struct {
-	Version      int   `json:"version"`
-	MaxBytes     int64 `json:"max_bytes"`
-	MaxSnapshots int   `json:"max_snapshots"`
-	RetainDays   int   `json:"retain_days"`
-	RetainLast   int   `json:"retain_last"`
+	Version       int   `json:"version"`
+	MaxBytes      int64 `json:"max_bytes"`
+	MaxSnapshots  int   `json:"max_snapshots"`
+	RetainDays    int   `json:"retain_days"`
+	RetainLast    int   `json:"retain_last"`
+	RetainWeekly  int   `json:"retain_weekly,omitempty"`
+	RetainMonthly int   `json:"retain_monthly,omitempty"`
 }
 
 type SnapshotRepositoryUsage struct {
@@ -76,7 +78,9 @@ func (r *snapshotRepository) prepare(ctx context.Context) error {
 	}
 	if policy.Version != 1 || policy.MaxBytes < 0 || policy.MaxSnapshots < 0 || policy.MaxSnapshots > 100_000 ||
 		policy.RetainDays < 0 || policy.RetainDays > 3650 || policy.RetainLast < 0 ||
-		policy.RetainLast > 100_000 || policy.RetainDays > 0 && policy.RetainLast == 0 {
+		policy.RetainLast > 100_000 || policy.RetainDays > 0 && policy.RetainLast == 0 ||
+		!validRetentionCalendar(policy.RetainWeekly, policy.RetainMonthly) ||
+		policy.RetainDays == 0 && (policy.RetainWeekly > 0 || policy.RetainMonthly > 0) {
 		return errors.New("invalid snapshot repository policy")
 	}
 	r.policy = &policy

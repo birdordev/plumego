@@ -69,6 +69,8 @@ Compose 的 `source_identity` 取自恢复点的 `database.manifest.engine_id`�
 {
   "retain_days": 30,
   "retain_last": 2,
+  "retain_weekly": 8,
+  "retain_monthly": 12,
   "protected": [
     {"id": "release-backup", "manifest_sha256": "填写该恢复点的清单摘要"}
   ]
@@ -77,6 +79,8 @@ Compose 的 `source_identity` 取自恢复点的 `database.manifest.engine_id`�
 
 `retain_days` 是按 UTC 日期计算的保护窗口，`retain_last` 是每组最少保留的已验证恢复点数，两项都至少为 1。按引擎、源实例、数据源、数据库和镜像分组。策略显式保护的摘要，以及本地恢复点记录引用的备份编号，会额外保留。孤立载荷、损坏清单和无法通过载荷校验的制品列入 `unverified`，保留供人工核查。每个前缀最多处理 256 组备份编号与清单摘要，超出上限会停止预览和回收。请按站点或业务划分前缀，并在达到上限前执行保留。预览要读回候选载荷以核对字节数和摘要，可能产生较多站外流量。
 
+可选 `retain_weekly`（0–520）和 `retain_monthly`（0–120）与本地仓库采用相同的 UTC 周、月规则。每组按期保留最新且通过校验的恢复点。自然周从周一开始，当前周和当前月交由日龄及最低份数策略，空档不补选。同一份快照可同时满足多项规则，策略修改后须重新审阅预览摘要。 [本地保留说明](application-delivery.md#本地仓库配额与保留)
+
 ```sh
 site-delivery snapshot-remote-retention-plan -snapshot-transfer "$remote" -remote-retention-policy "$policy"
 site-delivery snapshot-remote-retention-apply -snapshot-transfer "$remote" -remote-retention-policy "$policy" -retention-sha256 "$reviewed_digest"
@@ -84,7 +88,7 @@ site-delivery snapshot-remote-retention-apply -snapshot-transfer "$remote" -remo
 
 执行时重新核算当前清单、保护项、政策和仓库配置。预览过期后需重新审阅。对于每个候选，命令先写入并核对加密退役标记，再撤下公开给恢复流程的清单，然后删除载荷。它核对清单和载荷消失后清除退役标记。途中失败时，标记用于保护在途清理并阻止同一备份的上传重试。已经撤下清单的条目会出现在新预览的 `pending_reclaim` 中，审阅新摘要后可继续。已完成的远端回收不会清理本地快照。服务商版本历史、对象锁与生命周期配置仍由服务商策略决定。
 
-在隔离环境设置 `PLUMEGO_SNAPSHOT_RCLONE` 后运行 `go test -race ./app/delivery -run TestLiveRemoteSnapshotRetention`，可复现 S3、SFTP、WebDAV 的过期回收、分组保留、显式保护、损坏载荷、退役中断与拒绝旧预览。
+在隔离环境设置 `PLUMEGO_SNAPSHOT_RCLONE` 后运行 `go test -race ./app/delivery -run TestLiveRemoteSnapshotRetention`，可复现 S3、SFTP、WebDAV 的过期回收、周月保留、显式保护、损坏载荷、退役中断与拒绝旧预览。
 
 ## 定时备份回执对账
 

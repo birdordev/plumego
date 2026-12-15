@@ -163,3 +163,62 @@ func TestSnapshotRetentionPreservesPanelArchiveCoverage(t *testing.T) {
 		t.Fatalf("panel-only point displaced complete archive coverage: %+v, %v", plan, err)
 	}
 }
+
+func TestSnapshotCalendarRetentionReleasesQuotaAndPreservesVerifiedPeriods(t *testing.T) {
+	now := time.Date(2027, 1, 11, 0, 20, 0, 0, time.UTC)
+	policy := SnapshotRepositoryPolicy{Version: 1, MaxSnapshots: 9, RetainDays: 1, RetainLast: 1, RetainWeekly: 2, RetainMonthly: 2}
+	root := privateRepositoryFixture(t, policy)
+	for _, point := range []struct {
+		id, source string
+		age        int
+	}{
+		{"recent", "site", 0}, {"weekly", "site", 4}, {"weekly-older", "site", 6},
+		{"previous-week", "site", 9}, {"december", "site", 16}, {"december-older", "site", 20},
+		{"november", "site", 50}, {"november-corrupt", "site", 43}, {"different-source", "other", 6},
+	} {
+		meta, err := createRepositoryFixture(t.Context(), root, SnapshotManifest{ID: point.id, Engine: "website-files", Source: point.source}, point.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta.CreatedAt = now.AddDate(0, 0, -point.age)
+		writeRepositoryFixtureJSON(t, filepath.Join(root, point.id, "manifest.json"), meta)
+	}
+	if err := os.WriteFile(filepath.Join(root, "november-corrupt", "payload"), []byte("invalid backup"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	newSnapshot := func() error {
+		_, err := createRepositoryFixture(t.Context(), root, SnapshotManifest{ID: "next", Engine: "website-files", Source: "site"}, "next")
+		return err
+	}
+	if err := newSnapshot(); !errors.Is(err, errSnapshotQuota) {
+		t.Fatalf("expected count quota before policy application: %v", err)
+	}
+	plan, err := PlanSnapshotRetention(t.Context(), root, now)
+	if err != nil || !slices.Equal(retentionIDs(plan.Remove), []string{"weekly-older", "december-older"}) ||
+		!slices.Equal(plan.Unverified, []string{"november-corrupt"}) {
+		t.Fatalf("calendar retention plan: %+v, %v", plan, err)
+	}
+	changed := policy
+	changed.RetainWeekly++
+	writeRepositoryFixtureJSON(t, filepath.Join(root, snapshotPolicyFile), changed)
+	if _, err := ApplySnapshotRetention(t.Context(), root, plan.SHA256, now); err == nil {
+		t.Fatal("apply accepted an older calendar policy digest")
+	}
+	writeRepositoryFixtureJSON(t, filepath.Join(root, snapshotPolicyFile), policy)
+	result, err := ApplySnapshotRetention(t.Context(), root, plan.SHA256, now)
+	if err != nil || !slices.Equal(result.Retired, []string{"weekly-older", "december-older"}) {
+		t.Fatalf("apply calendar retention: %+v, %v", result, err)
+	}
+	if err := newSnapshot(); err != nil {
+		t.Fatalf("freed quota did not admit a new backup: %v", err)
+	}
+	for _, entry := range plan.Protected {
+		meta, payload, err := openSnapshot(root, entry.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(verifySnapshot(t.Context(), payload, meta), payload.Close()); err != nil {
+			t.Fatalf("retained point %s cannot be restored: %v", entry.ID, err)
+		}
+	}
+}
