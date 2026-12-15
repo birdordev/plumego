@@ -13,6 +13,9 @@
   "protection_status.stale": "連接器觀測已過期",
   "protection_status.last_attempt": "最近嘗試",
   "protection_status.last_success": "最近成功",
+  "protection_status.remote_manifest_verified": "已驗證資訊清單",
+  "protection_status.remote_payload_verified": "已完整驗證承載資料",
+  "protection_status.remote_verification_unknown": "未記錄驗證範圍",
   "protection_status.point": "復原點",
   "protection_status.next_due": "下次排程時間"
 }

@@ -23,11 +23,12 @@ type ProtectionSchedule struct {
 }
 
 type ProtectionTick struct {
-	State         string                   `json:"state"`
-	Slot          *time.Time               `json:"slot,omitempty"`
-	Snapshot      *SnapshotManifest        `json:"snapshot,omitempty"`
-	Remote        *SnapshotTransferReceipt `json:"remote,omitempty"`
-	RecoveryPoint *ScheduledRecoveryPoint  `json:"recovery_point,omitempty"`
+	State              string                   `json:"state"`
+	Slot               *time.Time               `json:"slot,omitempty"`
+	Snapshot           *SnapshotManifest        `json:"snapshot,omitempty"`
+	Remote             *SnapshotTransferReceipt `json:"remote,omitempty"`
+	RemoteVerification RemoteVerification       `json:"remote_verification,omitempty"`
+	RecoveryPoint      *ScheduledRecoveryPoint  `json:"recovery_point,omitempty"`
 }
 
 type scheduledSnapshotSource struct {
@@ -185,11 +186,12 @@ func (spec ProtectionSchedule) runTick(ctx context.Context, slot time.Time) (_ P
 			return tick, errors.New("scheduled transfer repository differs from the backup repository")
 		}
 		transfer.BackupID = id
-		receipt, err := scheduledTransfer(ctx, transfer, *tick.Snapshot, spec.VerifyRemoteOnReplay)
+		publication, err := scheduledTransfer(ctx, transfer, *tick.Snapshot, spec.VerifyRemoteOnReplay)
 		if err != nil {
 			return tick, err
 		}
-		tick.Remote = &receipt
+		tick.Remote = &publication.receipt
+		tick.RemoteVerification = publication.verification
 	}
 	return tick, nil
 }
@@ -255,31 +257,36 @@ func (s ProtectionSchedule) snapshotSource(id string, slot time.Time) (scheduled
 	return scheduledSnapshotSource{backup: db.backupMySQL, repository: db.profile.BackupRoot, name: db.bundle.Application.Name}, nil
 }
 
-func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer, snapshot SnapshotManifest, verifyRemoteOnReplay bool) (_ SnapshotTransferReceipt, retErr error) {
+type scheduledRemotePublication struct {
+	receipt      SnapshotTransferReceipt
+	verification RemoteVerification
+}
+
+func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer, snapshot SnapshotManifest, verifyRemoteOnReplay bool) (_ scheduledRemotePublication, retErr error) {
 	repo, err := openSnapshotRepository(ctx, transfer.Repository)
 	if err != nil {
-		return SnapshotTransferReceipt{}, err
+		return scheduledRemotePublication{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	dir := filepath.Join(transfer.Repository, transfer.BackupID)
 	manifest, err := readPrivate(filepath.Join(dir, "manifest.json"), 64<<10)
 	if err != nil {
-		return SnapshotTransferReceipt{}, err
+		return scheduledRemotePublication{}, err
 	}
 	var current SnapshotManifest
 	if decodeSiteJSON(manifest, &current) != nil || current != snapshot {
-		return SnapshotTransferReceipt{}, errSnapshotTransfer
+		return scheduledRemotePublication{}, errSnapshotTransfer
 	}
 	binding, err := json.Marshal(transfer)
 	if err != nil {
-		return SnapshotTransferReceipt{}, err
+		return scheduledRemotePublication{}, err
 	}
 	credentials, err := readPrivate(transfer.Config, 64<<10)
 	if err != nil {
-		return SnapshotTransferReceipt{}, err
+		return scheduledRemotePublication{}, err
 	}
 	if sum(credentials) != transfer.configSHA {
-		return SnapshotTransferReceipt{}, errSnapshotTransfer
+		return scheduledRemotePublication{}, errSnapshotTransfer
 	}
 	stamp := filepath.Join(dir, ".remote-"+sum(append(binding, credentials...)))
 	digest := sum(manifest)
@@ -289,32 +296,37 @@ func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer, snapshot 
 	if cacheOK {
 		present, err := transfer.confirmScheduledPublication(ctx, digest, verifyRemoteOnReplay)
 		if err != nil {
-			return SnapshotTransferReceipt{}, err
+			return scheduledRemotePublication{}, err
 		}
 		if present {
-			return cached, nil
+			verification := RemoteManifestVerified
+			if verifyRemoteOnReplay {
+				verification = RemotePayloadVerified
+			}
+			return scheduledRemotePublication{receipt: cached, verification: verification}, nil
 		}
 	}
 	receipt, err := transfer.uploadLocked(ctx)
 	if err != nil {
-		return SnapshotTransferReceipt{}, err
+		return scheduledRemotePublication{}, err
 	}
+	publication := scheduledRemotePublication{receipt: receipt, verification: RemotePayloadVerified}
 	if cacheOK && receipt == cached {
-		return receipt, nil
+		return publication, nil
 	}
 	raw, err := json.Marshal(receipt)
 	if err != nil {
-		return SnapshotTransferReceipt{}, err
+		return scheduledRemotePublication{}, err
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return SnapshotTransferReceipt{}, err
+		return scheduledRemotePublication{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	if err := publishSiteContent(root, filepath.Base(stamp), raw); err != nil {
-		return SnapshotTransferReceipt{}, err
+		return scheduledRemotePublication{}, err
 	}
-	return receipt, nil
+	return publication, nil
 }
 
 func (t SnapshotTransfer) confirmScheduledPublication(ctx context.Context, digest string, verifyPayload bool) (bool, error) {

@@ -8,8 +8,9 @@ const attempt = z.object({
   state: z.enum(['running', 'complete', 'capture_failed', 'remote_failed']),
   backup_id: z.string().optional(),
   remote_sha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+  remote_verification: z.enum(['manifest', 'payload']).optional(),
   recovery_point: z.object({ id: z.string() }).optional(),
-})
+}).refine((value) => !value.remote_verification || value.state === 'complete' && !!value.remote_sha256)
 
 export const protectionObservation = z.object({
   status: z.enum(['waiting', 'unreadable', 'running', 'complete', 'capture_failed', 'remote_failed', 'overdue']),

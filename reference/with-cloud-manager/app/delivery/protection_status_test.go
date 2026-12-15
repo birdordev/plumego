@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -63,6 +64,43 @@ func TestProtectionStatusNextDueSkipsMissingLocalTime(t *testing.T) {
 	want := time.Date(2026, time.March, 9, 2, 30, 0, 0, location)
 	if got := nextProtectionSlot(slot); !got.Equal(want) {
 		t.Fatalf("next due across the DST gap: got %s want %s", got, want)
+	}
+}
+
+func TestProtectionStatusRemoteVerificationEvidence(t *testing.T) {
+	now := time.Now().UTC()
+	for _, tc := range []struct {
+		name                    string
+		currentMode, latestMode RemoteVerification
+		remote                  bool
+		state                   string
+		valid                   bool
+	}{
+		{"legacy", "", "", true, protectionComplete, true},
+		{"manifest", RemoteManifestVerified, RemoteManifestVerified, true, protectionComplete, true},
+		{"payload", RemotePayloadVerified, RemotePayloadVerified, true, protectionComplete, true},
+		{"different scope", RemoteManifestVerified, RemotePayloadVerified, true, protectionComplete, false},
+		{"unknown scope", "unknown", "unknown", true, protectionComplete, false},
+		{"local only", RemotePayloadVerified, RemotePayloadVerified, false, protectionComplete, false},
+		{"failed readback", RemotePayloadVerified, RemotePayloadVerified, true, protectionRemoteFailed, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			current := ProtectionAttempt{Slot: now, StartedAt: now, FinishedAt: &now, State: tc.state,
+				BackupID: "test-20261216", RemoteVerification: tc.currentMode}
+			if tc.remote && tc.state == protectionComplete {
+				current.RemoteSHA256 = strings.Repeat("a", 64)
+			}
+			success := current
+			success.State, success.RemoteVerification = protectionComplete, tc.latestMode
+			if tc.remote {
+				success.RemoteSHA256 = strings.Repeat("a", 64)
+			}
+			report := ProtectionStatus{Version: 1, Schedule: "test", Source: "website-files", RemoteRequired: tc.remote,
+				NextDue: now.Add(24 * time.Hour), Current: current, LastSuccess: &success}
+			if got := report.Valid(); got != tc.valid {
+				t.Fatalf("valid = %t, want %t", got, tc.valid)
+			}
+		})
 	}
 }
 

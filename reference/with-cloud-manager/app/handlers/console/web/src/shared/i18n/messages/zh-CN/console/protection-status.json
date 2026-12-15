@@ -13,6 +13,9 @@
   "protection_status.stale": "连接器观测已过期",
   "protection_status.last_attempt": "最近尝试",
   "protection_status.last_success": "最近成功",
+  "protection_status.remote_manifest_verified": "已校验清单",
+  "protection_status.remote_payload_verified": "已完整校验载荷",
+  "protection_status.remote_verification_unknown": "校验范围未记录",
   "protection_status.point": "恢复点",
   "protection_status.next_due": "下次计划时间"
 }

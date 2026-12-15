@@ -47,7 +47,8 @@ func testScheduledRemotePublication(t *testing.T, rclone, backend string) {
 	writeRepositoryFixtureJSON(t, scheduleFile, schedule)
 	now := time.Date(2026, 12, 14, 6, 1, 0, 0, time.UTC)
 	initial, err := RunProtectionTick(ctx, scheduleFile, now)
-	if err != nil || initial.State != "created" || initial.Remote == nil || initial.Snapshot == nil {
+	if err != nil || initial.State != "created" || initial.Remote == nil || initial.Snapshot == nil ||
+		initial.RemoteVerification != RemotePayloadVerified {
 		t.Fatalf("initial scheduled upload: %+v, %v", initial, err)
 	}
 	if err := os.WriteFile(sourceFile, []byte("edited since first tick"), 0600); err != nil {
@@ -77,7 +78,7 @@ func testScheduledRemotePublication(t *testing.T, rclone, backend string) {
 		t.Fatal(err)
 	}
 	legacy, err := RunProtectionTick(ctx, scheduleFile, now)
-	if err != nil || legacy.Remote == nil || *legacy.Remote != *initial.Remote {
+	if err != nil || legacy.Remote == nil || *legacy.Remote != *initial.Remote || legacy.RemoteVerification != RemoteManifestVerified {
 		t.Fatalf("existing schedule no longer uses publication reconciliation: %+v, %v", legacy, err)
 	}
 	schedule.VerifyRemoteOnReplay = true
@@ -88,7 +89,8 @@ func testScheduledRemotePublication(t *testing.T, rclone, backend string) {
 	}
 	report, err := ReadProtectionStatus(schedule.StatusFile)
 	if err != nil || report.Current.State != protectionRemoteFailed || report.Current.RemoteSHA256 != "" ||
-		report.LastSuccess == nil || report.LastSuccess.RemoteSHA256 != digest || report.Current.BackupID != initial.Snapshot.ID {
+		report.Current.RemoteVerification != "" || report.LastSuccess == nil || report.LastSuccess.RemoteSHA256 != digest ||
+		report.LastSuccess.RemoteVerification != RemoteManifestVerified || report.Current.BackupID != initial.Snapshot.ID {
 		t.Fatalf("invalid protection status after corrupt remote payload: %+v, %v", report, err)
 	}
 	unchanged, err := transfer.smallOutput(ctx, meta.Bytes, "cat", remotePayload)
@@ -100,12 +102,17 @@ func testScheduledRemotePublication(t *testing.T, rclone, backend string) {
 	}
 	now = now.Add(2 * time.Second)
 	recovered, err := RunProtectionTick(ctx, scheduleFile, now)
-	if err != nil || recovered.Remote == nil || *recovered.Remote != *initial.Remote {
+	if err != nil || recovered.Remote == nil || *recovered.Remote != *initial.Remote || recovered.RemoteVerification != RemotePayloadVerified {
 		t.Fatalf("scheduled transfer could not republish the original payload: %+v, %v", recovered, err)
 	}
 	confirmed, err := RunProtectionTick(ctx, scheduleFile, now)
-	if err != nil || confirmed.Remote == nil || *confirmed.Remote != *initial.Remote {
+	if err != nil || confirmed.Remote == nil || *confirmed.Remote != *initial.Remote || confirmed.RemoteVerification != RemotePayloadVerified {
 		t.Fatalf("full readback of the repaired payload failed: %+v, %v", confirmed, err)
+	}
+	report, err = ReadProtectionStatus(schedule.StatusFile)
+	if err != nil || report.Current.RemoteVerification != RemotePayloadVerified ||
+		report.LastSuccess == nil || report.LastSuccess.RemoteVerification != RemotePayloadVerified {
+		t.Fatalf("verified payload evidence was lost when recording success: %+v, %v", report, err)
 	}
 	for _, name := range []string{"manifest.json", "payload"} {
 		if err := transfer.deleteRemoteSnapshotObject(ctx, digest, name); err != nil {

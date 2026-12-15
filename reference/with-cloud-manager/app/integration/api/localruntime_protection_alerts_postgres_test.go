@@ -124,8 +124,20 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 	report(protectionAlertResources("remote_failed", &remoteFailed))
 	evaluate(2, "resolved", "overdue", "aligned")
 	currentFailure := protectionAlertReceipt(newSlot, now.Add(-30*time.Second), newSlot.Add(24*time.Hour), "remote_failed")
+	lastVerified := protectionAlertReceipt(newSlot, now.Add(-time.Minute), newSlot.Add(24*time.Hour), "complete")
+	lastVerified.LastSuccess.RemoteVerification = delivery.RemotePayloadVerified
+	currentFailure.LastSuccess = lastVerified.LastSuccess
 	report(protectionAlertResources("remote_failed", &currentFailure))
 	evaluate(3, "open", "remote_failed", "")
+	var snapshot localruntime.Snapshot
+	send("GET", diagnosticsSite, "viewer", "", 200, &snapshot)
+	if len(snapshot.Resources) != 1 || snapshot.Resources[0].Protection == nil || snapshot.Resources[0].Protection.Receipt == nil {
+		t.Fatalf("missing protection evidence: %+v", snapshot.Resources)
+	}
+	got := snapshot.Resources[0].Protection.Receipt
+	if got.Current.RemoteVerification != "" || got.LastSuccess == nil || got.LastSuccess.RemoteVerification != delivery.RemotePayloadVerified {
+		t.Fatalf("backup readback scope was not preserved: %+v", got)
+	}
 	report(&[]localruntime.Resource{})
 	evaluate(3, "resolved", "remote_failed", "monitoring_ended")
 

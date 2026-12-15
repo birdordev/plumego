@@ -13,6 +13,12 @@ const statuses = {
   overdue: translate('protection_status.overdue'),
 }
 
+const remoteVerification = {
+  manifest: translate('protection_status.remote_manifest_verified'),
+  payload: translate('protection_status.remote_payload_verified'),
+  unknown: translate('protection_status.remote_verification_unknown'),
+}
+
 export function ProtectionStatusPanel({ resources, current }: { resources: LocalResource[]; current: boolean }) {
   const schedules = resources.filter((resource) => resource.kind === 'protection-schedule' && resource.protection)
   if (schedules.length === 0) return null
@@ -36,7 +42,7 @@ export function ProtectionStatusPanel({ resources, current }: { resources: Local
             latest ? <>{dateText(latest.finished_at ?? latest.started_at)}
               {latest.backup_id && <div><bdi>{latest.backup_id}</bdi></div>}</> : undefined,
             lastSuccess?.remote_sha256 ? <details>
-              <summary>{dateText(lastSuccess.finished_at)}</summary>
+              <summary>{dateText(lastSuccess.finished_at)} <small>{remoteVerification[lastSuccess.remote_verification ?? 'unknown']}</small></summary>
               <code>{lastSuccess.remote_sha256}</code>
             </details> : dateText(lastSuccess?.finished_at),
             point?.id,

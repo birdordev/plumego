@@ -19,6 +19,13 @@ const (
 
 var errProtectionStatus = errors.New("cannot verify the private protection status")
 
+type RemoteVerification string
+
+const (
+	RemoteManifestVerified RemoteVerification = "manifest"
+	RemotePayloadVerified  RemoteVerification = "payload"
+)
+
 type ProtectionStatus struct {
 	Version        int                `json:"version"`
 	Schedule       string             `json:"schedule"`
@@ -30,13 +37,14 @@ type ProtectionStatus struct {
 }
 
 type ProtectionAttempt struct {
-	Slot          time.Time               `json:"slot"`
-	StartedAt     time.Time               `json:"started_at"`
-	FinishedAt    *time.Time              `json:"finished_at,omitempty"`
-	State         string                  `json:"state"`
-	BackupID      string                  `json:"backup_id,omitempty"`
-	RemoteSHA256  string                  `json:"remote_sha256,omitempty"`
-	RecoveryPoint *ScheduledRecoveryPoint `json:"recovery_point,omitempty"`
+	Slot               time.Time               `json:"slot"`
+	StartedAt          time.Time               `json:"started_at"`
+	FinishedAt         *time.Time              `json:"finished_at,omitempty"`
+	State              string                  `json:"state"`
+	BackupID           string                  `json:"backup_id,omitempty"`
+	RemoteSHA256       string                  `json:"remote_sha256,omitempty"`
+	RemoteVerification RemoteVerification      `json:"remote_verification,omitempty"`
+	RecoveryPoint      *ScheduledRecoveryPoint `json:"recovery_point,omitempty"`
 }
 
 // ReadProtectionStatus 读取站点定时器的最近一次尝试及最近一次成功回执。
@@ -82,6 +90,10 @@ func (r ProtectionStatus) validAttempt(a ProtectionAttempt) bool {
 		point.WindowStart.IsZero() || point.WindowEnd.Before(point.WindowStart) || point.WindowEnd.After(a.Slot)) {
 		return false
 	}
+	if a.RemoteVerification != "" && (!r.RemoteRequired || a.State != protectionComplete ||
+		a.RemoteVerification != RemoteManifestVerified && a.RemoteVerification != RemotePayloadVerified) {
+		return false
+	}
 	switch a.State {
 	case protectionRunning:
 		return a.FinishedAt == nil && a.BackupID == "" && a.RemoteSHA256 == ""
@@ -100,7 +112,7 @@ func (r ProtectionStatus) validAttempt(a ProtectionAttempt) bool {
 
 func sameProtectionAttempt(a, b ProtectionAttempt) bool {
 	if !a.Slot.Equal(b.Slot) || !a.StartedAt.Equal(b.StartedAt) || !a.FinishedAt.Equal(*b.FinishedAt) ||
-		a.BackupID != b.BackupID || a.RemoteSHA256 != b.RemoteSHA256 {
+		a.BackupID != b.BackupID || a.RemoteSHA256 != b.RemoteSHA256 || a.RemoteVerification != b.RemoteVerification {
 		return false
 	}
 	if a.RecoveryPoint == nil || b.RecoveryPoint == nil {
@@ -159,6 +171,7 @@ func (s ProtectionSchedule) recordedTick(ctx context.Context, slot, now time.Tim
 		report.Current.State = protectionComplete
 		if tick.Remote != nil {
 			report.Current.RemoteSHA256 = tick.Remote.ManifestSHA256
+			report.Current.RemoteVerification = tick.RemoteVerification
 		}
 		last := report.Current
 		report.LastSuccess = &last
