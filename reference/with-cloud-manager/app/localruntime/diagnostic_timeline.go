@@ -83,13 +83,18 @@ func decodeDiagnosticCursor(raw, fingerprint string, window time.Duration, now t
 	return cursor, nil
 }
 
-func (s Store) diagnostics(ctx context.Context, token string, scope identity.Scope, id, window, source, after string) (DiagnosticTimelinePage, error) {
+func (s Store) diagnostics(ctx context.Context, token string, scope identity.Scope, id, window, source, trafficSite, after string) (DiagnosticTimelinePage, error) {
 	result := DiagnosticTimelinePage{Items: make([]DiagnosticTimelineEvent, 0, diagnosticTimelineLimit)}
 	span := diagnosticWindow(window)
-	if span == 0 || source != "" && !validDiagnosticSource(source) {
+	if span == 0 || source != "" && !validDiagnosticSource(source) ||
+		trafficSite != "" && (!validLabel.MatchString(trafficSite) || source != "" && source != "website" && source != "alert") {
 		return result, ErrInvalid
 	}
-	fingerprint := digest([]byte(scope.Tenant + "\x00" + scope.Project + "\x00" + id + "\x00" + window + "\x00" + source))
+	filterKey := scope.Tenant + "\x00" + scope.Project + "\x00" + id + "\x00" + window + "\x00" + source
+	if trafficSite != "" {
+		filterKey += "\x00" + trafficSite
+	}
+	fingerprint := digest([]byte(filterKey))
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (resultErr error) {
 		connector, err := readConnector(ctx, tx, scope, id)
 		if err != nil {
@@ -109,7 +114,7 @@ func (s Store) diagnostics(ctx context.Context, token string, scope identity.Sco
 			afterAt = &cursor.At
 		}
 		rows, err := tx.QueryContext(ctx, migrations.LocalDiagnosticTimeline(), scope.Tenant, scope.Project, id,
-			cursor.AsOf.Add(-span), cursor.AsOf, afterAt, cursor.Source, cursor.ID, source)
+			cursor.AsOf.Add(-span), cursor.AsOf, afterAt, cursor.Source, cursor.ID, source, trafficSite)
 		if err != nil {
 			return err
 		}
@@ -143,7 +148,7 @@ func readDiagnostics(ctx context.Context, store Store, r *http.Request, req requ
 		return nil, ErrInvalid
 	}
 	for name, items := range values {
-		if (name != "window" && name != "source" && name != "after") || len(items) != 1 || items[0] == "" {
+		if (name != "window" && name != "source" && name != "traffic_site" && name != "after") || len(items) != 1 || items[0] == "" {
 			return nil, ErrInvalid
 		}
 	}
@@ -151,5 +156,5 @@ func readDiagnostics(ctx context.Context, store Store, r *http.Request, req requ
 	if window == "" {
 		window = "24h"
 	}
-	return store.diagnostics(ctx, req.token, req.scope, req.id, window, values.Get("source"), values.Get("after"))
+	return store.diagnostics(ctx, req.token, req.scope, req.id, window, values.Get("source"), values.Get("traffic_site"), values.Get("after"))
 }

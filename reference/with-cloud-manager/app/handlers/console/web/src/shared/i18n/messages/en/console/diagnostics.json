@@ -28,6 +28,8 @@
   "diagnostics.normal": "Normal",
   "diagnostics.monitoring_ended": "Monitoring ended",
   "diagnostics.aligned": "Recovered",
+  "diagnostics.all_connector_events": "All connector events",
+  "diagnostics.website_timeline": "Website diagnostic timeline",
   "diagnostics.website_log_observed": "Access log collection observed",
   "diagnostics.website_log_unavailable": "Access log collection interrupted",
   "diagnostics.window": "Time range",

@@ -9,14 +9,18 @@ import { connectionStatuses, diagnosticCode, diagnosticContext, diagnosticSource
 
 const dateFormat = new Intl.DateTimeFormat(consoleLocale, { dateStyle: 'medium', timeStyle: 'medium' })
 
-export function DiagnosticTimeline({ target, project, connector }: { target: string; project: string; connector: string }) {
+export function DiagnosticTimeline({ target, project, connector, trafficSite, clearTrafficSite }: {
+  target: string; project: string; connector: string; trafficSite?: string; clearTrafficSite?: () => void
+}) {
   const [window, selectWindow] = useState('24h')
   const [source, selectSource] = useState<DiagnosticSource | ''>('')
   const [after, setAfter] = useState('')
   const [revision, refresh] = useState(0)
   const query = new URLSearchParams({ window })
   if (source) query.set('source', source)
+  if (trafficSite) query.set('traffic_site', trafficSite)
   if (after) query.set('after', after)
+  const sources = trafficSite ? diagnosticSource.options.filter((item) => item === 'website' || item === 'alert') : diagnosticSource.options
   return <section aria-label={translate('diagnostics.title')}>
     <h3>{translate('diagnostics.title')}</h3>
     <div className="row-actions">
@@ -33,9 +37,13 @@ export function DiagnosticTimeline({ target, project, connector }: { target: str
           setAfter('')
         }}>
           <option value="">{translate('ui.all')}</option>
-          {diagnosticSource.options.map((item) => <option key={item} value={item}>{diagnosticSources[item]}</option>)}
+          {sources.map((item) => <option key={item} value={item}>{diagnosticSources[item]}</option>)}
         </select>
       </label>
+      {trafficSite ? <>
+        <span>{translate('traffic.site')} <bdi>{trafficSite}</bdi></span>
+        <button type="button" onClick={clearTrafficSite}>{translate('diagnostics.all_connector_events')}</button>
+      </> : null}
       <button type="button" onClick={() => { setAfter(''); refresh((value) => value + 1) }}>{translate('ui.refresh_list')}</button>
       {after ? <button type="button" onClick={() => setAfter('')}>{translate('ui.back_to_first_page')}</button> : null}
     </div>

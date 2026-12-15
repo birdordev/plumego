@@ -37,7 +37,9 @@ const measures = [
   { id: 'server_errors', label: translate('traffic.server_errors'), format: number.format },
 ] as const
 
-export function WebsiteTrafficPanel({ connector, initialSite }: { connector: string; initialSite?: string }) {
+export function WebsiteTrafficPanel({ connector, initialSite, openDiagnostics }: {
+  connector: string; initialSite?: string; openDiagnostics?: (site: string) => void
+}) {
   const endpoint = connector + '/website-traffic'
   const sites = useMonitorRead(endpoint, readTrafficSites, 30_000)
   const [selected, setSelected] = useState(initialSite ?? '')
@@ -52,6 +54,9 @@ export function WebsiteTrafficPanel({ connector, initialSite }: { connector: str
       <label>{translate('traffic.site')}<select value={site.id} onChange={(event) => setSelected(event.target.value)}>
         {items.map(({ id, format }) => <option key={id} value={id}>{id} ({format})</option>)}
       </select></label>
+      {openDiagnostics ? <button type="button" onClick={() => openDiagnostics(site.id)}>
+        {translate('diagnostics.website_timeline')}
+      </button> : null}
       <WebsiteTrafficHistory key={site.id} endpoint={endpoint + '/' + encodeURIComponent(site.id)} />
     </> : null}
   </section>

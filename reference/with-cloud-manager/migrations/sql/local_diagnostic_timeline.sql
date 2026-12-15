@@ -79,6 +79,9 @@ WITH pod_scopes AS MATERIALIZED (
 )
 SELECT at,source,id,subject,context,code,state
 FROM events
-WHERE $6::timestamptz IS NULL OR (at,source COLLATE "C",id COLLATE "C")<($6,$7::text,$8::text)
+WHERE ($6::timestamptz IS NULL OR (at,source COLLATE "C",id COLLATE "C")<($6,$7::text,$8::text))
+    AND ($10='' OR (source='website' AND subject=$10)
+        OR (source='alert' AND context IN ('website_traffic_threshold','website_traffic_source_unhealthy')
+            AND split_part(subject,'/',2)=$10))
 ORDER BY at DESC,source COLLATE "C" DESC,id COLLATE "C" DESC
 LIMIT 51;

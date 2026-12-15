@@ -28,6 +28,8 @@
   "diagnostics.normal": "正常",
   "diagnostics.monitoring_ended": "停止监测",
   "diagnostics.aligned": "已恢复",
+  "diagnostics.all_connector_events": "查看连接器全部事件",
+  "diagnostics.website_timeline": "站点诊断时间线",
   "diagnostics.website_log_observed": "首次检测到访问日志采集",
   "diagnostics.website_log_unavailable": "访问日志采集中断",
   "diagnostics.window": "时间范围",
