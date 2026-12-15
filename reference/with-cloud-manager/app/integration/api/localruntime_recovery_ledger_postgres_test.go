@@ -104,10 +104,55 @@ func TestAcceptanceRecoveryLedger(t *testing.T) {
 	send("GET", recoveryLedgerPath, "", "", 401, nil)
 	send("GET", strings.Replace(recoveryLedgerPath, "/projects/project/", "/projects/restricted/", 1), "viewer", "", 403, nil)
 	send("GET", recoveryLedgerPath+"?connector=site&after="+url.QueryEscape(first.Next), "viewer", "", 400, nil)
-	for _, query := range []string{"kind=compose", "status=pending", "after=invalid", "connector=invalid%2Fsite", "connector=site&connector=second", "limit=1"} {
+	for _, query := range []string{"kind=compose", "status=pending", "after=invalid", "connector=invalid%2Fsite", "connector=site&connector=second", "limit=1", "outcome=unknown", "outcome=met&outcome=missed"} {
 		send("GET", recoveryLedgerPath+"?"+query, "viewer", "", 400, nil)
 	}
 	assertRecoveryLedgerCache(t, send)
+	assertRecoveryLedgerOutcomeFilters(t, db, send)
+}
+
+func assertRecoveryLedgerOutcomeFilters(t *testing.T, db *sql.DB, send diagnosticSend) {
+	t.Helper()
+	diagnosticExec(t, db, `INSERT INTO cmp_local_operations
+		(tenant_id,project_id,connector_id,operation_id,plan,requester,status,created_at)
+		SELECT 'tenant','project','site','pending-'||i,'{"kind":"site-postgres-pitr","target":"billing",
+			"sha256":"fixture","manifest":"{\"max_rpo_ms\":0,\"max_rto_ms\":10000}"}','admin',
+			CASE WHEN i=1 THEN 'uncertain' ELSE 'requested' END,statement_timestamp()
+		FROM generate_series(1,55) AS fixture(i);
+		INSERT INTO cmp_local_operations (tenant_id,project_id,connector_id,operation_id,plan,requester,status)
+		VALUES ('tenant','project','site','terminal-unmeasured','{"kind":"site-postgres-pitr","target":"billing",
+			"sha256":"fixture","manifest":"{\"max_rpo_ms\":0,\"max_rto_ms\":10000}"}','admin','rejected')`)
+	for _, test := range []struct{ query, id string }{
+		{"outcome=met&kind=site-postgres-pitr", "pg-met"},
+		{"outcome=missed&status=rejected", "mysql-missed"},
+		{"outcome=unmeasured&status=rejected", "terminal-unmeasured"},
+		{"outcome=unbudgeted&connector=second&status=succeeded", "legacy"},
+	} {
+		var page recoveryLedgerTestPage
+		send("GET", recoveryLedgerPath+"?"+test.query, "viewer", "", 200, &page)
+		if len(page.Items) != 1 || page.Items[0].ID != test.id {
+			t.Fatalf("unexpected result for %s: %+v", test.query, page)
+		}
+	}
+	var first, second recoveryLedgerTestPage
+	const pending = recoveryLedgerPath + "?outcome=pending&connector=site"
+	send("GET", pending, "viewer", "", 200, &first)
+	if len(first.Items) != 50 || first.Next == "" {
+		t.Fatalf("unexpected pending first page length or cursor: %d/%t", len(first.Items), first.Next != "")
+	}
+	follow := "&after=" + url.QueryEscape(first.Next)
+	send("GET", pending+follow, "viewer", "", 200, &second)
+	if len(second.Items) != 5 || second.Next != "" {
+		t.Fatalf("unexpected pending second page length or cursor: %d/%t", len(second.Items), second.Next != "")
+	}
+	seen := make(map[string]bool, 55)
+	for _, item := range append(first.Items, second.Items...) {
+		if seen[item.ID] || item.Budget == nil || item.Measurement != nil || !strings.HasPrefix(item.ID, "pending-") {
+			t.Fatalf("duplicate or unexpected pending result: %+v", item)
+		}
+		seen[item.ID] = true
+	}
+	send("GET", strings.Replace(pending, "outcome=pending", "outcome=missed", 1)+follow, "viewer", "", 400, nil)
 }
 
 func seedRecoveryLedgerActors(t *testing.T, db *sql.DB) map[string]string {

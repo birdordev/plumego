@@ -6,7 +6,7 @@ import { workspaceHref } from '@/shared/navigation/workspace-link'
 import { operationReceiptLabel } from '../delivery/labels'
 import { dateText } from '../format'
 import { readRecoveryOperations, type RecoveryEntry } from './api'
-import { recoveryKindLabel, recoveryStatusLabel } from './labels'
+import { recoveryEntryOutcome, recoveryKindLabel, recoveryOutcomeLabel, recoveryStatusLabel } from './labels'
 
 const milliseconds = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'millisecond' })
 
@@ -19,12 +19,11 @@ function durationCell(observed?: string, budget?: string) {
 }
 
 function resultCell(row: RecoveryEntry) {
-  if (row.measurement) return <>
-    <div>{row.measurement.objectives_met === undefined ? operationReceiptLabel(row.kind, row.receipt_state ?? '') :
-      row.measurement.objectives_met ? translate('recovery_ledger.objectives_met') : translate('delivery.recovery_objectives_missed')}</div>
-    <time dateTime={row.measurement.read_back_at}>{dateText(row.measurement.read_back_at)}</time>
+  return <>
+    <div>{recoveryOutcomeLabel(recoveryEntryOutcome(row))}</div>
+    {(!row.budget || !row.measurement) && row.receipt_state && <div>{operationReceiptLabel(row.kind, row.receipt_state)}</div>}
+    {row.measurement && <time dateTime={row.measurement.read_back_at}>{dateText(row.measurement.read_back_at)}</time>}
   </>
-  return row.receipt_state ? operationReceiptLabel(row.kind, row.receipt_state) : undefined
 }
 
 export function RecoveryLedgerTable({ target, project, next }: {

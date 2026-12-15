@@ -15,5 +15,9 @@
   "recovery_ledger.target_only": "未测量／目标 ≤ {{0}}",
   "recovery_ledger.measured_value": "{{0}}／目标 ≤ {{1}}",
   "recovery_ledger.objectives_met": "恢复目标已达成",
+  "recovery_ledger.outcome": "恢复目标结果",
+  "recovery_ledger.awaiting_readback": "等待读回",
+  "recovery_ledger.missing_readback": "已结束，缺少实测",
+  "recovery_ledger.no_objectives": "未设恢复目标",
   "recovery_ledger.approval_until": "审批有效至 {{0}}"
 }

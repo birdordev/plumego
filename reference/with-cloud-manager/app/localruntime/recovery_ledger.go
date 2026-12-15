@@ -20,6 +20,7 @@ type recoveryLedgerQuery struct {
 	Connector string
 	Kind      string
 	Status    string
+	Outcome   string
 	After     string
 }
 
@@ -49,7 +50,11 @@ type recoveryLedgerCursor struct {
 }
 
 func (q recoveryLedgerQuery) cursor(scope identity.Scope) (recoveryLedgerCursor, error) {
-	fingerprint := digest([]byte(scope.Tenant + "\x00" + scope.Project + "\x00" + q.Connector + "\x00" + q.Kind + "\x00" + q.Status))
+	filter := scope.Tenant + "\x00" + scope.Project + "\x00" + q.Connector + "\x00" + q.Kind + "\x00" + q.Status
+	if q.Outcome != "" {
+		filter += "\x00" + q.Outcome
+	}
+	fingerprint := digest([]byte(filter))
 	if q.After == "" {
 		return recoveryLedgerCursor{Fingerprint: fingerprint}, nil
 	}
@@ -77,7 +82,7 @@ func (s Store) recoveryLedger(ctx context.Context, token string, scope identity.
 			after = &cursor.CreatedAt
 		}
 		rows, err := tx.QueryContext(ctx, migrations.LocalRecoveryLedger(), scope.Tenant, scope.Project,
-			query.Connector, query.Kind, query.Status, after, cursor.Connector, cursor.ID)
+			query.Connector, query.Kind, query.Status, after, cursor.Connector, cursor.ID, query.Outcome)
 		if err != nil {
 			return err
 		}

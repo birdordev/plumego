@@ -36,6 +36,13 @@ func readRecoveryLedger(ctx context.Context, store Store, r *http.Request, req r
 			if !validLocalOperationStatus(query.Status) {
 				return nil, ErrInvalid
 			}
+		case "outcome":
+			switch items[0] {
+			case "met", "missed", "pending", "unmeasured", "unbudgeted":
+				query.Outcome = items[0]
+			default:
+				return nil, ErrInvalid
+			}
 		case "after":
 			query.After = items[0]
 		default:
@@ -51,6 +58,7 @@ func recoveryLedgerHints(hints map[string]openapi.Op, operation func(string, str
 		{Name: "connector", In: "query", Schema: openapi.String, Description: "Filter to one connector"},
 		{Name: "kind", In: "query", Schema: openapi.String, Description: "Filter by recovery operation kind"},
 		{Name: "status", In: "query", Schema: openapi.String, Description: "Filter by operation status"},
+		{Name: "outcome", In: "query", Schema: openapi.String, Description: "Filter by recovery evidence: met, missed, pending, unmeasured, or unbudgeted"},
 		{Name: "after", In: "query", Schema: openapi.String, Description: "Opaque continuation for the same project and filters"},
 	}
 	op.Responses["400"] = openapi.Response{Description: "Invalid filter or continuation"}

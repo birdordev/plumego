@@ -139,6 +139,18 @@ func checkNativeProjectRestoreObjectives(t *testing.T, limits string, met bool) 
 			t.Fatalf("legacy restore lost its evidence: %+v", page)
 		}
 	}
+	expected := "unbudgeted"
+	if limits != "" {
+		expected = "missed"
+		if met {
+			expected = "met"
+		}
+	}
+	var filtered recoveryLedgerTestPage
+	get(recoveryLedgerPath+"?kind=site-project-data-restore&outcome="+expected, &filtered)
+	if len(filtered.Items) != 1 || filtered.Items[0].ID != restoreID {
+		t.Fatalf("isolated restore did not match outcome %s: %+v", expected, filtered)
+	}
 }
 
 func nativeRestoreObjectivePlan(action string, desc delivery.ProjectReleaseDescriptor, baseline, target, intent, entry string) localruntime.OperationPlan {

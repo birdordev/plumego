@@ -8,6 +8,8 @@ export const recoveryKind = z.enum([
   'site-postgres-restore', 'site-postgres-stream-restore', 'site-mysql-restore', 'site-project-data-restore',
 ])
 export const recoveryStatus = z.enum(['requested', 'approved', 'claimed', 'uncertain', 'succeeded', 'rejected', 'cancelled'])
+export const recoveryOutcome = z.enum(['met', 'missed', 'pending', 'unmeasured', 'unbudgeted'])
+export type RecoveryOutcome = z.infer<typeof recoveryOutcome>
 export const recoveryConnector = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u)
 const duration = z.string().regex(/^(0|[1-9][0-9]{0,18})$/u)
 const entry = z.strictObject({

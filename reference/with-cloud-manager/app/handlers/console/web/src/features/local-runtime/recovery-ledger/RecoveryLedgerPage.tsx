@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { translate } from '@/shared/i18n/runtime'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
-import { recoveryConnector, recoveryKind, recoveryStatus } from './api'
-import { recoveryKindLabel, recoveryStatusLabel } from './labels'
+import { recoveryConnector, recoveryKind, recoveryOutcome, recoveryStatus } from './api'
+import { recoveryKindLabel, recoveryOutcomeLabel, recoveryStatusLabel } from './labels'
 import { RecoveryLedgerTable } from './RecoveryLedgerTable'
 
 type Props = { base: string; project: string; filters: string; commitFilters: (filters: string) => string; admin: boolean }
@@ -16,6 +16,7 @@ function LedgerWorkspace({ base, project, filters, commitFilters, admin }: Props
   const [connector, setConnector] = useState(applied.get('connector') ?? '')
   const [kind, setKind] = useState(applied.get('kind') ?? '')
   const [status, setStatus] = useState(applied.get('status') ?? '')
+  const [outcome, setOutcome] = useState(recoveryOutcome.safeParse(applied.get('outcome')).data ?? '')
   const [after, setAfter] = useState('')
   const [revision, refresh] = useState(0)
   const connectorOK = connector === '' || recoveryConnector.safeParse(connector).success
@@ -27,6 +28,7 @@ function LedgerWorkspace({ base, project, filters, commitFilters, admin }: Props
     if (connector) selected.set('connector', connector)
     if (kind) selected.set('kind', kind)
     if (status) selected.set('status', status)
+    if (outcome) selected.set('outcome', outcome)
     setAfter('')
     commitFilters(selected.toString())
   }
@@ -35,6 +37,7 @@ function LedgerWorkspace({ base, project, filters, commitFilters, admin }: Props
     setConnector('')
     setKind('')
     setStatus('')
+    setOutcome('')
     setAfter('')
     commitFilters('')
   }
@@ -60,6 +63,12 @@ function LedgerWorkspace({ base, project, filters, commitFilters, admin }: Props
         <select value={status} onChange={(event) => setStatus(event.currentTarget.value)}>
           <option value="">{translate('ui.all')}</option>
           {recoveryStatus.options.map((option) => <option key={option} value={option}>{recoveryStatusLabel(option)}</option>)}
+        </select>
+      </label>
+      <label>{translate('recovery_ledger.outcome')}
+        <select value={outcome} onChange={(event) => setOutcome(recoveryOutcome.safeParse(event.currentTarget.value).data ?? '')}>
+          <option value="">{translate('ui.all')}</option>
+          {recoveryOutcome.options.map((option) => <option key={option} value={option}>{recoveryOutcomeLabel(option)}</option>)}
         </select>
       </label>
       <button type="submit" disabled={!connectorOK}>{translate('recovery_ledger.apply')}</button>
