@@ -84,5 +84,15 @@
   "host_storage.vg_create_impact": "在已核准且已初始化的實體磁碟區上建立群組。",
   "host_storage.vg_retire_impact": "移除空的磁碟區群組並保留各實體磁碟區的標籤。",
   "host_storage.vg_device_count": "實體磁碟區數",
-  "host_storage.vg_extent_size": "實體範圍大小"
+  "host_storage.vg_extent_size": "實體範圍大小",
+  "host_storage.thin_volumes": "LVM 精簡邏輯磁碟區",
+  "host_storage.thin_volume": "精簡邏輯磁碟區",
+  "host_storage.thin_pool": "精簡集區",
+  "host_storage.thin_capacity": "虛擬容量",
+  "host_storage.thin_create": "申請建立精簡邏輯磁碟區",
+  "host_storage.thin_created": "精簡邏輯磁碟區已建立",
+  "host_storage.thin_ready": "可申請",
+  "host_storage.thin_present": "已存在",
+  "host_storage.thin_blocked": "建立受阻",
+  "host_storage.thin_impact": "在指定精簡集區中建立未啟用的邏輯磁碟區，並略過自動啟用。"
 }

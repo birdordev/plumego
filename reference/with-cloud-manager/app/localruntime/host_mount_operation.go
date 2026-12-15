@@ -84,6 +84,10 @@ func (p OperationPlan) validHostMount() bool {
 		p.SHA256 != p.mountFingerprint() || p.Origin != "" || p.Size != 0 {
 		return false
 	}
+	if p.Action == createThinVolume {
+		_, valid := parseThinVolumeManifest(p.Manifest)
+		return p.Version == "lvm2" && p.Source == "" && valid
+	}
 	if isVolumeGroupAction(p.Action) {
 		_, valid := parseVolumeGroupManifest(p.Manifest)
 		return p.Version == "lvm2" && p.Source == "" && valid

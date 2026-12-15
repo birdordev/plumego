@@ -345,3 +345,24 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 创建使用站点已初始化、未入组、可写且未被占用的 PV。检查可见卷组中的同名冲突，并将设备数量、总字节数、物理区段大小及 PV 身份绑定到审批计划。站点可以用 `vgs -o vg_name,vg_uuid,vg_extent_size,pv_count,lv_count` 获取实测卷组信息。退役时将 `desired` 改为 `absent`，增加目标卷组的 `uuid`，并保留它的全部成员及物理区段大小。卷组有逻辑卷、已分配的 extent、缺失成员或占用时，停止退役。
 
 控制台中的创建和退役分别审批。连接器在授权前后核验设备及卷组状态。退役命令按 UUID、成员数及零逻辑卷筛选，并保留 PV 标签。回执丢失时只读核对卷组和 PV 身份。维护期间应避免其他进程或主机修改同一组块设备与 LVM 元数据。 [LVM 创建卷组](https://man7.org/linux/man-pages/man8/vgcreate.8.html) · [LVM 退役卷组](https://man7.org/linux/man-pages/man8/vgremove.8.html)
+
+##### 在现有 LVM 精简池创建逻辑卷
+
+在上面的 `managed_volume_groups` 卷组项中保留 `desired: present`，增加卷组的实际 `uuid`，并登记要创建的逻辑卷。站点可用 `lvs -o lv_name,lv_uuid,segtype,zero,data_percent,metadata_percent` 检查精简池。
+
+```json
+{
+  "thin_volumes": [
+    {
+      "name": "tenant-data",
+      "pool": "site-pool",
+      "pool_uuid": "AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG",
+      "size_bytes": 16777216
+    }
+  ]
+}
+```
+
+虚拟容量须是卷组物理区段大小的整数倍。连接器要求池已激活、可写、启用块清零且健康。已用数据和元数据分别低于 80%，同池所有精简卷的虚拟容量加上本次申请不得超过池数据容量。控制台显示可申请、已存在、创建受阻或不可用。批准后如池状态或卷组元数据变化，须重新生成计划。
+
+创建操作绑定卷组、物理卷、精简池和虚拟容量。新逻辑卷保持未激活，并设置跳过自动激活。连接器通过审批摘要标签和实际卷信息只读对账。激活、文件系统初始化和挂载分别通过后续运维流程处理。日常操作期间应避免站点外部程序修改同一精简池。 [LVM 逻辑卷创建](https://www.man7.org/linux/man-pages/man8/lvcreate.8.html)

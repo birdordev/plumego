@@ -21,6 +21,12 @@ func runHostMountOperation(ctx context.Context, cfg collectorConfig, op Operatio
 		plan.Generation != mountGeneration() {
 		return "", false, operationError("host_mount_identity", errors.Join(ErrConflict, err))
 	}
+	if plan.Action == createThinVolume {
+		if execute && gate == nil {
+			return "", false, operationError("host_thin_authorization", ErrConflict)
+		}
+		return runThinVolumeOperation(ctx, *cfg.LinuxHost, plan, execute, gate)
+	}
 	if isVolumeGroupAction(plan.Action) {
 		if execute && gate == nil {
 			return "", false, operationError("host_vg_authorization", ErrConflict)

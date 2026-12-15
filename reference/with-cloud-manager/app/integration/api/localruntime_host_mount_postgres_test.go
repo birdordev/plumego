@@ -49,6 +49,10 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
 			p.Manifest = `{"device_count":2,"device_bytes":201326592,"extent_bytes":4194304}`
 		}
+		if action == "create-thin-volume" {
+			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
+			p.Manifest = `{"name":"tenant-data","pool":"data-pool","size_bytes":16777216}`
+		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
 			p.Source, p.Version, p.Generation, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))))
 		return p
@@ -90,6 +94,14 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			}
 			storage.Mounts = map[string]localruntime.HostMount{}
 			storage.VolumeGroups = map[string]localruntime.HostVolumeGroup{plan.Target: {State: state, Plan: &plan}}
+		}
+		if plan.Action == "create-thin-volume" {
+			storage.Mounts = map[string]localruntime.HostMount{}
+			storage.VolumeGroups = map[string]localruntime.HostVolumeGroup{plan.Target: {State: "in-use",
+				ThinVolumes: map[string]localruntime.HostThinVolume{"tenant-data": {
+					State: "ready", Pool: "data-pool", SizeBytes: 16777216, Plan: &plan,
+				}},
+			}}
 		}
 		resources := []localruntime.Resource{{ID: host, Kind: "linux-host", Name: "fixture", State: "running",
 			Host:        &localruntime.HostDetails{Storage: storage},
@@ -294,4 +306,15 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	authorize(retire, 200)
 	receipt(retire, "succeeded", "volume_group_created", 409)
 	receipt(retire, "succeeded", "volume_group_retired", 200)
+	thin := planFor("create-thin-volume", "d")
+	publish(17, thin)
+	submit("thin-create", "viewer", thin, 403)
+	submit("thin-create", "admin", planFor("create-thin-volume", "e"), 409)
+	submit("thin-create", "admin", thin, 201)
+	review("thin-create", "admin", thin.SHA256, 403)
+	review("thin-create", "reviewer", thin.SHA256, 200)
+	work, path = claim("thin-create"), operations+"/thin-create"
+	authorize(thin, 200)
+	receipt(thin, "succeeded", "volume_group_created", 409)
+	receipt(thin, "succeeded", "thin_volume_created", 200)
 }

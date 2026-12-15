@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { readThinVolumeManifest } from '../delivery/volume-group'
 import { localPlan } from '../delivery/api'
 import { isLVMGrowth, isLVMMembership, isPartitionGrowth } from '../delivery/mount-growth'
 
@@ -53,9 +54,19 @@ const mount = z.discriminatedUnion('state', [
       plan.action === 'detach-physical-volume' && mount.membership === 'attached')
 })
 
+const thinVolume = z.object({
+  state: z.enum(['ready', 'present', 'blocked', 'unavailable']),
+  pool: name,
+  size_bytes: size.min(1).multipleOf(128 * 1024),
+  plan: localPlan.optional(),
+}).refine(({ state, plan }) => state === 'ready'
+  ? plan?.kind === 'site-mount' && plan.action === 'create-thin-volume'
+  : !plan)
+
 const volumeGroup = z.object({
   state: z.enum(['absent', 'present', 'in-use', 'unavailable']),
   plan: localPlan.optional(),
+  thin_volumes: z.record(name, thinVolume).refine((items) => Object.keys(items).length <= 8).optional(),
 }).refine(({ state, plan }) => !plan || plan.kind === 'site-mount' &&
   (plan.action === 'create-volume-group' && state === 'absent' ||
     plan.action === 'retire-volume-group' && state === 'present'))
@@ -63,6 +74,14 @@ const volumeGroup = z.object({
 export const hostStorage = z.object({
   devices: z.record(name, disk.nullable()).refine((items) => Object.keys(items).length <= 8),
   volume_groups: z.record(name, volumeGroup).refine((items) => Object.keys(items).length <= 8 &&
-    Object.entries(items).every(([alias, group]) => !group.plan || group.plan.target === alias)).optional(),
+    Object.entries(items).every(([alias, group]) =>
+      (!group.plan || group.plan.target === alias) &&
+      Object.entries(group.thin_volumes ?? {}).every(([volumeName, volume]) => {
+        if (group.state === 'absent' || volumeName === volume.pool) return false
+        if (!volume.plan) return true
+        const intent = readThinVolumeManifest(volume.plan.manifest)
+        return (group.state === 'present' || group.state === 'in-use') && volume.plan.target === alias &&
+          intent?.name === volumeName && intent.pool === volume.pool && intent.size_bytes === volume.size_bytes
+      }))).optional(),
   mounts: z.record(name, mount).refine((items) => Object.keys(items).length <= 8),
 })

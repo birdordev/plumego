@@ -19,3 +19,20 @@ export function readVolumeGroupManifest(raw?: string) {
     return undefined
   }
 }
+
+const lvmName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u)
+const thinVolumeManifest = z.strictObject({
+  name: lvmName,
+  pool: lvmName,
+  size_bytes: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).multipleOf(128 * 1024),
+}).refine(({ name, pool }) => name !== pool)
+
+export function readThinVolumeManifest(raw?: string) {
+  if (!raw) return undefined
+  try {
+    const result = thinVolumeManifest.safeParse(JSON.parse(raw))
+    return result.success && JSON.stringify(result.data) === raw ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}

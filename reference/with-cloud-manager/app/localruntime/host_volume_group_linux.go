@@ -36,6 +36,9 @@ func inspectVolumeGroup(ctx context.Context, group managedVolumeGroup, card, gen
 		return entry, err
 	}
 	entry.State = observation.state
+	if observation.state == "present" || observation.state == "in-use" {
+		entry.ThinVolumes = pinned.thinVolumePlans(ctx, card, generation, observation)
+	}
 	action := group.action()
 	if !volumeGroupCanWrite(action, observation.state) {
 		return entry, nil
@@ -64,10 +67,13 @@ func (s linuxHostSource) volumeGroup(name string) (managedVolumeGroup, bool) {
 }
 
 func (g managedVolumeGroup) action() string {
-	if g.Desired == "present" {
+	if g.Desired == "absent" {
+		return retireVolumeGroup
+	}
+	if g.UUID == "" {
 		return createVolumeGroup
 	}
-	return retireVolumeGroup
+	return ""
 }
 
 func volumeGroupCanWrite(action, state string) bool {

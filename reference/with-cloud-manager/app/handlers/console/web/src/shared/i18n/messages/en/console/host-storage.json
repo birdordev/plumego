@@ -84,5 +84,15 @@
   "host_storage.vg_create_impact": "Creates a volume group on the approved, initialized physical volumes.",
   "host_storage.vg_retire_impact": "Removes an empty volume group and keeps its physical volume labels.",
   "host_storage.vg_device_count": "Physical volumes",
-  "host_storage.vg_extent_size": "Extent size"
+  "host_storage.vg_extent_size": "Extent size",
+  "host_storage.thin_volumes": "LVM thin volumes",
+  "host_storage.thin_volume": "Thin volume",
+  "host_storage.thin_pool": "Thin pool",
+  "host_storage.thin_capacity": "Virtual capacity",
+  "host_storage.thin_create": "Request thin volume creation",
+  "host_storage.thin_created": "Thin volume created",
+  "host_storage.thin_ready": "Ready to request",
+  "host_storage.thin_present": "Present",
+  "host_storage.thin_blocked": "Creation blocked",
+  "host_storage.thin_impact": "Creates an inactive thin volume in the approved pool and skips automatic activation."
 }

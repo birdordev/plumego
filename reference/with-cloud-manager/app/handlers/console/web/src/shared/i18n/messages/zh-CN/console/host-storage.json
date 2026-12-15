@@ -84,5 +84,15 @@
   "host_storage.vg_create_impact": "在已审批且已初始化的物理卷上创建卷组。",
   "host_storage.vg_retire_impact": "移除空卷组并保留各物理卷的标签。",
   "host_storage.vg_device_count": "物理卷数",
-  "host_storage.vg_extent_size": "物理区段大小"
+  "host_storage.vg_extent_size": "物理区段大小",
+  "host_storage.thin_volumes": "LVM 精简逻辑卷",
+  "host_storage.thin_volume": "精简逻辑卷",
+  "host_storage.thin_pool": "精简池",
+  "host_storage.thin_capacity": "虚拟容量",
+  "host_storage.thin_create": "申请创建精简逻辑卷",
+  "host_storage.thin_created": "精简逻辑卷已创建",
+  "host_storage.thin_ready": "可申请",
+  "host_storage.thin_present": "已存在",
+  "host_storage.thin_blocked": "创建受阻",
+  "host_storage.thin_impact": "在指定精简池中创建未激活的逻辑卷，并跳过自动激活。"
 }

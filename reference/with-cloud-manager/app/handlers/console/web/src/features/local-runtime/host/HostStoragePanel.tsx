@@ -109,7 +109,8 @@ export function HostStoragePanel({ target, resource, canManage, saved }: {
   const plans = [
     ...Object.values(storage?.mounts ?? {}).flatMap(({ plan, boot_plan, growth_plan, membership_plan }) =>
       [plan, boot_plan, growth_plan, membership_plan]),
-    ...Object.values(storage?.volume_groups ?? {}).map(({ plan }) => plan),
+    ...Object.values(storage?.volume_groups ?? {}).flatMap(({ plan, thin_volumes }) =>
+      [plan, ...Object.values(thin_volumes ?? {}).map((volume) => volume.plan)]),
   ].filter((item) => item !== undefined)
   const available = canManage && snapshot?.status === 'online' && snapshot.observed_at !== undefined &&
     Date.now() - Date.parse(snapshot.observed_at) < 90_000

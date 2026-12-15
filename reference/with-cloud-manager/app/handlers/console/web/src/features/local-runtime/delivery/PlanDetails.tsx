@@ -29,7 +29,7 @@ import { readContainerLifecycle } from './container-lifecycle/schema'
 import { readEngineResourceBaseline } from './engine-resources/schema'
 
 import { isLVMGrowth, isLVMMembership, isPartitionGrowth, readLVMMembership, readMountGrowth } from './mount-growth'
-import { isVolumeGroupAction, readVolumeGroupManifest } from './volume-group'
+import { isVolumeGroupAction, readThinVolumeManifest, readVolumeGroupManifest } from './volume-group'
 import { formatHostMetric } from '../host/metrics'
 
 const interruption = () => translate('delivery.impact_interrupt')
@@ -39,6 +39,7 @@ const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
   terminate: () => translate('host_process.termination_effect'),
   unmount: interruption,
   'refresh-partition-capacity': () => translate('host_storage.partition_refresh_impact'),
+  'create-thin-volume': () => translate('host_storage.thin_impact'),
   'create-volume-group': () => translate('host_storage.vg_create_impact'),
   'retire-volume-group': () => translate('host_storage.vg_retire_impact'),
   'initialize-physical-volume': () => translate('host_storage.lvm_init_impact'),
@@ -64,7 +65,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   const fields: DetailField[] = []
   if (id) fields.push([translate('delivery.operation_id'), id])
   fields.push(
-    [translate('ui.resource_type'), isVolumeGroupAction(plan.action) && plan.kind === 'site-mount' ? translate('host_storage.volume_groups') : operationKinds[plan.kind] ?? plan.kind],
+    [translate('ui.resource_type'), plan.kind === 'site-mount' && plan.action === 'create-thin-volume' ? translate('host_storage.thin_volumes')
+      : isVolumeGroupAction(plan.action) && plan.kind === 'site-mount' ? translate('host_storage.volume_groups') : operationKinds[plan.kind] ?? plan.kind],
     [translate('ui.operation'), operationActionLabel(plan.kind, plan.action)],
     [translate('pod.release_target'), plan.target],
   )
@@ -163,7 +165,13 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('host_storage.lvm_member_capacity'), formatHostMetric(groupManifest.device_bytes, 'bytes')],
     [translate('host_storage.vg_extent_size'), formatHostMetric(groupManifest.extent_bytes, 'bytes')],
   )
-  if (plan.kind === 'site-mount' && !volumeGroupAction && plan.action !== 'grow-filesystem' && !isLVMGrowth(plan.action) && !isLVMMembership(plan.action) && !isPartitionGrowth(plan.action)) fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
+  const thinVolume = plan.kind === 'site-mount' && plan.action === 'create-thin-volume' && readThinVolumeManifest(plan.manifest)
+  if (thinVolume) fields.push(
+    [translate('host_storage.thin_volume'), <bdi>{thinVolume.name}</bdi>],
+    [translate('host_storage.thin_pool'), <bdi>{thinVolume.pool}</bdi>],
+    [translate('host_storage.thin_capacity'), formatHostMetric(thinVolume.size_bytes, 'bytes')],
+  )
+  if (plan.kind === 'site-mount' && plan.action !== 'create-thin-volume' && !volumeGroupAction && plan.action !== 'grow-filesystem' && !isLVMGrowth(plan.action) && !isLVMMembership(plan.action) && !isPartitionGrowth(plan.action)) fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
     ? translate('host_storage.read_only') : translate('host_storage.read_write')])
   if (plan.kind === 'site-mount' && (plan.action === 'enable-mount-at-boot' || plan.action === 'disable-mount-at-boot')) {
     fields.push([translate('host_storage.boot'), translate('host_storage.boot_scope')])
