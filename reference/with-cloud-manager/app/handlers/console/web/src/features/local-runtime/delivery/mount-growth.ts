@@ -5,7 +5,7 @@ const growth = z.strictObject({ before_bytes: alignedSize, target_bytes: aligned
   .refine(({ before_bytes, target_bytes }) => before_bytes < target_bytes)
 
 export function isPartitionGrowth(action: string) {
-  return action === 'grow-partition' || action === 'grow-partition-online'
+  return action === 'grow-partition' || action === 'grow-partition-online' || action === 'refresh-partition-capacity'
 }
 
 export function readMountGrowth(raw?: string, partition = false) {

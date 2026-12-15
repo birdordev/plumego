@@ -13,7 +13,7 @@ import (
 type partitionGrowthObservation struct {
 	backupAtEnd                                            bool
 	number, capacity, target, sector, start, tableCapacity int64
-	source, partSource, artifact, baseline                 string
+	source, partSource, artifact, baseline, persisted      string
 }
 
 func publishPartitionGrowthPlan(ctx context.Context, profile managedHostMount, current *HostMount, live OperationPlan) {
@@ -25,21 +25,30 @@ func publishPartitionGrowthPlan(ctx context.Context, profile managedHostMount, c
 	if err != nil {
 		return
 	}
-	observed, readErr := observePartitionGrowth(ctx, profile, disk, stat, !online, partitionKernelTransition{})
+	observed, readErr := observePartitionGrowth(ctx, profile, disk, stat, !online, partitionKernelTransition{discover: online})
 	if errors.Join(readErr, disk.Close()) != nil || observed.partSource != live.Source {
-		return
-	}
-	if observed.capacity >= observed.target {
-		current.Growth = "full"
 		return
 	}
 	plan := live
 	plan.Action, plan.Source = growPartition, observed.source
-	if online {
+	plan.ArtifactSHA256, plan.BaselineSHA256 = observed.artifact, observed.baseline
+	target := observed.target
+	switch {
+	case online && observed.capacity < observed.tableCapacity:
+		if observed.persisted == "" {
+			return
+		}
+		target = observed.tableCapacity
+		plan.Action, plan.BaselineSHA256 = refreshPartitionCapacity, observed.refreshBaseline()
+	case current.GrowthPlan != nil:
+		return
+	case observed.capacity >= target:
+		current.Growth = "full"
+		return
+	case online:
 		plan.Action = growPartitionOnline
 	}
-	plan.ArtifactSHA256, plan.BaselineSHA256 = observed.artifact, observed.baseline
-	plan.Manifest = (mountGrowth{BeforeBytes: observed.capacity, TargetBytes: observed.target}).manifest()
+	plan.Manifest = (mountGrowth{BeforeBytes: observed.capacity, TargetBytes: target}).manifest()
 	plan.SHA256 = plan.mountFingerprint()
 	if plan.valid() {
 		current.Growth, current.GrowthPlan = "ready", &plan
@@ -90,8 +99,7 @@ func observePartitionGrowth(ctx context.Context, profile managedHostMount, disk 
 	const linuxData = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"
 	partitionNumber := part.number()
 	if partitionNumber == 0 || kernel[partitionNumber].readOnly != "0" || !strings.EqualFold(part.Type, linuxData) ||
-		capacity != part.Size*table.SectorSize &&
-			(transition.number != partitionNumber || transition.beforeBytes != capacity) {
+		capacity != kernel[partitionNumber].sizeBytes {
 		return result, ErrConflict
 	}
 	mount, err := inspectMountTarget(profile, source)
@@ -105,15 +113,24 @@ func observePartitionGrowth(ctx context.Context, profile managedHostMount, disk 
 	artifact := digest(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s\x00%d\x00%d", profile.UUID, profile.path, tableSHA,
 		diskNumber, stat.Dev, stat.Ino))
 	baseline := digest(fmt.Appendf(nil, "%s\x00%s\x00%d\x00%d", artifact, mount.fingerprint(), diskBytes, footer))
+	tableCapacity := part.Size * table.SectorSize
+	var persisted string
+	if transition.discover && backupAtEnd {
+		persisted, err = verifiedPartitionTable(disk, table, diskBytes)
+		if err != nil {
+			return result, err
+		}
+	}
 	target := table.targetEnd(part, diskBytes, footer) - part.Start*table.SectorSize
 	return partitionGrowthObservation{backupAtEnd: backupAtEnd, number: partitionNumber, source: diskNumber, partSource: source, capacity: capacity,
-		target: target, sector: table.SectorSize, start: part.Start * table.SectorSize, tableCapacity: part.Size * table.SectorSize, artifact: artifact, baseline: baseline}, nil
+		target: target, sector: table.SectorSize, start: part.Start * table.SectorSize, tableCapacity: tableCapacity, artifact: artifact, baseline: baseline, persisted: persisted}, nil
 }
 
 func runPartitionGrowth(ctx context.Context, profile managedHostMount, plan OperationPlan,
 	execute bool, gate operationGate) (state string, sent bool, retErr error) {
 	growth, valid := parseMountGrowth(plan.Manifest)
-	online := plan.Action == growPartitionOnline
+	refresh := plan.Action == refreshPartitionCapacity
+	online := partitionOnlineAction(plan.Action)
 	if profile.PartitionGrowth == nil || profile.PartitionGrowth.Online != online || online && !mountGrowthSupported() ||
 		profile.ReadOnly || !valid {
 		return "", false, operationError("host_partition_profile", ErrConflict)
@@ -124,16 +141,25 @@ func runPartitionGrowth(ctx context.Context, profile managedHostMount, plan Oper
 	}
 	defer func() { retErr = errors.Join(retErr, operationError("host_partition_disk_close", disk.Close())) }()
 	matches := func(observed partitionGrowthObservation) bool {
+		if refresh {
+			return observed.persisted != "" && observed.artifact == plan.ArtifactSHA256 && observed.source == plan.Source &&
+				observed.refreshBaseline() == plan.BaselineSHA256 && observed.tableCapacity == growth.TargetBytes
+		}
 		return observed.artifact == plan.ArtifactSHA256 && observed.source == plan.Source &&
 			observed.baseline == plan.BaselineSHA256 && observed.target == growth.TargetBytes
 	}
-	before, err := observePartitionGrowth(ctx, profile, disk, stat, execute && !online, partitionKernelTransition{})
+	transition := partitionKernelTransition{discover: refresh}
+	before, err := observePartitionGrowth(ctx, profile, disk, stat, execute && !online, transition)
 	if err != nil || !matches(before) {
 		return "", false, operationError("host_partition_precondition", errors.Join(ErrConflict, err))
 	}
+	outcome := partitionGrown
+	if refresh {
+		outcome = partitionRefreshed
+	}
 	if !execute {
 		if before.backupAtEnd && before.capacity == growth.TargetBytes {
-			return partitionGrown, false, nil
+			return outcome, false, nil
 		}
 		return "", false, nil
 	}
@@ -143,22 +169,29 @@ func runPartitionGrowth(ctx context.Context, profile managedHostMount, plan Oper
 	if err := gate(ctx); err != nil {
 		return "", false, operationError("host_partition_authorization", err)
 	}
-	latest, err := observePartitionGrowth(ctx, profile, disk, stat, !online, partitionKernelTransition{})
+	latest, err := observePartitionGrowth(ctx, profile, disk, stat, !online, transition)
 	if err != nil || latest != before {
 		return "", false, operationError("host_partition_precondition", errors.Join(ErrConflict, err))
 	}
-	sent, err = writeGrowthGPT(ctx, disk, before.number, growth.TargetBytes/before.sector, online)
-	if err != nil {
-		return "", sent, operationError("host_partition_write", err)
-	}
-	if online {
-		if err := verifyAndRefreshPartition(ctx, profile, disk, stat, before, matches); err != nil {
-			return "", true, operationError("host_partition_kernel_refresh", err)
+	if refresh {
+		sent, err = refreshPartitionKernel(ctx, disk, before.number, before.start, before.tableCapacity)
+		if err != nil {
+			return "", sent, operationError("host_partition_kernel_refresh", err)
+		}
+	} else {
+		sent, err = writeGrowthGPT(ctx, disk, before.number, growth.TargetBytes/before.sector, online)
+		if err != nil {
+			return "", sent, operationError("host_partition_write", err)
+		}
+		if online {
+			if err := verifyAndRefreshPartition(ctx, profile, disk, stat, before, matches); err != nil {
+				return "", true, operationError("host_partition_kernel_refresh", err)
+			}
 		}
 	}
-	actual, err := observePartitionGrowth(ctx, profile, disk, stat, false, partitionKernelTransition{})
+	actual, err := observePartitionGrowth(ctx, profile, disk, stat, false, transition)
 	if err != nil || !matches(actual) || !actual.backupAtEnd || actual.capacity != growth.TargetBytes {
 		return "", true, operationError("host_partition_readback", errors.Join(ErrConflict, err))
 	}
-	return partitionGrown, true, nil
+	return outcome, true, nil
 }

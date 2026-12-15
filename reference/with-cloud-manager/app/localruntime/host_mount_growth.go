@@ -6,11 +6,13 @@ import (
 )
 
 const (
-	growPartitionOnline = "grow-partition-online"
-	growPartition       = "grow-partition"
-	partitionGrown      = "partition_grown"
-	growMount           = "grow-filesystem"
-	volumeGrown         = "volume_grown"
+	refreshPartitionCapacity = "refresh-partition-capacity"
+	partitionRefreshed       = "partition_capacity_refreshed"
+	growPartitionOnline      = "grow-partition-online"
+	growPartition            = "grow-partition"
+	partitionGrown           = "partition_grown"
+	growMount                = "grow-filesystem"
+	volumeGrown              = "volume_grown"
 )
 
 type mountGrowth struct {
@@ -51,7 +53,7 @@ func (m HostMount) validGrowthPlan(name string) bool {
 		switch p.Action {
 		case growPartition:
 			return m.State == "absent"
-		case growPartitionOnline:
+		case growPartitionOnline, refreshPartitionCapacity:
 			return m.State == "absent" || mountedWritable
 		case growMount:
 			return mountedWritable && m.Number == p.Source

@@ -37,7 +37,7 @@ const mount = z.discriminatedUnion('state', [
   if (mount.growth !== 'ready') return plan === undefined
   const writable = mount.state === 'mounted' && mount.filesystem === 'ext4' && !mount.read_only
   if (plan?.action === 'grow-partition') return mount.state === 'absent'
-  if (plan?.action === 'grow-partition-online') return mount.state === 'absent' || writable
+  if (plan?.action === 'grow-partition-online' || plan?.action === 'refresh-partition-capacity') return mount.state === 'absent' || writable
   return plan?.action === 'grow-filesystem' && writable && plan.source === mount.number
 })
 

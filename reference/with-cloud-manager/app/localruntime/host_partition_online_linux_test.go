@@ -79,9 +79,46 @@ func TestLiveHostGPTOnlineGrowth(t *testing.T) {
 		run(online, false, true, "", false, ErrConflict)
 		run(online, true, false, "", false, ErrConflict)
 		slot = snapshot()
-		if slot.GrowthPlan != nil || slot.Growth != "unavailable" {
-			t.Fatalf("GPT/kernel divergence offered a new write: %+v", slot)
+		if slot.GrowthPlan == nil || slot.GrowthPlan.Action != refreshPartitionCapacity {
+			t.Fatalf("GPT/kernel divergence did not offer a distinct refresh plan: %+v", slot)
 		}
+		refresh := *slot.GrowthPlan
+		readbackBefore := gptMetadata(t, disk)
+		backup, err := os.OpenFile(disk, os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		end, err := backup.Seek(0, io.SeekEnd)
+		if err != nil {
+			t.Fatal(errors.Join(err, backup.Close()))
+		}
+		var signature [1]byte
+		if _, err := backup.ReadAt(signature[:], end-512); err != nil {
+			t.Fatal(errors.Join(err, backup.Close()))
+		}
+		if _, err := backup.WriteAt([]byte{0}, end-512); err != nil {
+			t.Fatal(errors.Join(err, backup.Close()))
+		}
+		slot = snapshot()
+		if slot.GrowthPlan != nil {
+			t.Errorf("corrupt backup GPT still offered a recovery: %+v", slot)
+		}
+		_, err = backup.WriteAt(signature[:], end-512)
+		if err := errors.Join(err, backup.Sync(), backup.Close()); err != nil {
+			t.Fatal(err)
+		}
+		run(refresh, false, true, "", false, nil)
+		run(refresh, true, false, partitionRefreshed, true, nil)
+		run(refresh, false, true, partitionRefreshed, false, nil)
+		if gptMetadata(t, disk) != readbackBefore {
+			t.Fatal("kernel-only refresh changed the GPT on disk")
+		}
+		run(online, false, true, partitionGrown, false, nil)
+		slot = snapshot()
+		if slot.GrowthPlan == nil || slot.GrowthPlan.Action != growMount {
+			t.Fatalf("recovered partition did not offer follow-up ext4 growth: %+v", slot)
+		}
+		run(*slot.GrowthPlan, true, false, volumeGrown, true, nil)
 	} else {
 		run(online, true, false, partitionGrown, true, nil)
 		run(online, false, true, partitionGrown, false, nil)
@@ -150,4 +187,30 @@ func writePartialOnlineGPT(t *testing.T, profile managedHostMount, growth mountG
 	if err := errors.Join(seekErr, device.Close()); err != nil || bytes != growth.BeforeBytes {
 		t.Fatalf("kernel already refreshed after writing GPT: %d %v", bytes, err)
 	}
+}
+
+func gptMetadata(t *testing.T, path string) string {
+	t.Helper()
+	disk, _, err := openGrowthDisk(t.Context(), path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := disk.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	table, err := readGrowthGPT(t.Context(), disk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	size, err := disk.Seek(0, io.SeekEnd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := verifiedPartitionTable(disk, table, size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return metadata
 }

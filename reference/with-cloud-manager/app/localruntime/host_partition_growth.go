@@ -18,5 +18,9 @@ func (config managedPartitionGrowth) valid() bool {
 }
 
 func isPartitionGrowthAction(action string) bool {
-	return action == growPartition || action == growPartitionOnline
+	return action == growPartition || partitionOnlineAction(action)
+}
+
+func partitionOnlineAction(action string) bool {
+	return action == growPartitionOnline || action == refreshPartitionCapacity
 }

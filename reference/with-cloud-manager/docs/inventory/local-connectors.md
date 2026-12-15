@@ -287,4 +287,10 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 
 对由一个 Linux 节点独占管理的 GPT 磁盘，可在已登记卷的 `partition_growth` 中设置 `"online": true`。在线审批适用于 amd64 和 arm64。目标可以是已在登记路径读写挂载的 ext4 卷，同盘其他分区可继续挂载。连接器会核对整盘分区信息，目标或父盘被设备映射或 swap 占用时拒绝写入。多个节点共享的 LUN 需要站点协调，维护窗口内仍应避免其他工具并行修改分区表。
 
-在线模式先写入并同步 GPT，读回确认邻接分区、目标起始位置和批准容量，再用 Linux 的 `BLKPG_RESIZE_PARTITION` 只刷新目标分区。若只写入 GPT，连接器既不会确认成功，也不会自动重发。站点管理员应核对持久 GPT 与内核容量，再按维护流程修复内核视图。两处容量一致后，才能使用新增的分区空间扩展 ext4。 [Linux 分区更新接口](https://github.com/torvalds/linux/blob/master/include/uapi/linux/blkpg.h)
+在线模式先写入并同步 GPT，读回确认邻接分区、目标起始位置和批准容量，再用 Linux 的 `BLKPG_RESIZE_PARTITION` 只刷新目标分区。若只写入 GPT，原操作保持待对账，连接器不会自动重发。两处容量一致后，才能使用新增的分区空间扩展 ext4。 [Linux 分区更新接口](https://github.com/torvalds/linux/blob/master/include/uapi/linux/blkpg.h)
+
+##### 恢复 GPT 与内核容量不一致
+
+当主、备 GPT 及分区条目通过校验，目标起点和其他分区与 Linux 一致，且只有目标内核容量落后时，「Linux 磁盘与挂载」会显示「申请刷新内核分区容量」。计划列出当前内核容量和已验证的 GPT 容量。若上一操作仍待对账，恢复单可先申请，须由另一位有项目管理权限的成员关闭已过期的上一操作后，连接器才能领取。恢复单同样须独立审批。
+
+刷新操作只更新目标分区的内核容量，并校验 GPT 内容和相邻分区均未发生变化。主、备 GPT 不匹配、分区起点变化或磁盘上的容量小于内核容量时，控制台不会生成恢复计划。刷新成功后可按常规流程单独申请 ext4 扩容。

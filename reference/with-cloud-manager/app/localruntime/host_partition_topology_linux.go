@@ -11,10 +11,12 @@ import (
 
 type growthKernelPartition struct {
 	number, readOnly string
+	sizeBytes        int64
 }
 
 type partitionKernelTransition struct {
 	number, beforeBytes int64
+	discover            bool
 }
 
 func readGrowthPartitions(table growthGPT, diskNumber, onlineSource string, requireIdle bool, transition partitionKernelTransition) (partitions map[int64]growthKernelPartition, retErr error) {
@@ -68,8 +70,9 @@ func readGrowthPartitions(table growthGPT, diskNumber, onlineSource string, requ
 		sectorScale := table.SectorSize / 512
 		expectedSize := part.Size * sectorScale
 		previousSize := transition.number == index && transition.beforeBytes == size*512
+		discoveredGrowth := transition.discover && number == onlineSource && size > 0 && size < expectedSize
 		if indexErr != nil || startErr != nil || sizeErr != nil || !found || duplicate ||
-			start != part.Start*sectorScale || size != expectedSize && !previousSize ||
+			start != part.Start*sectorScale || size != expectedSize && !previousSize && !discoveredGrowth ||
 			!validDeviceNumber(number) || numbers[number] || mode != "0" && mode != "1" {
 			return nil, errors.Join(ErrConflict, indexErr, startErr, sizeErr)
 		}
@@ -79,7 +82,7 @@ func readGrowthPartitions(table growthGPT, diskNumber, onlineSource string, requ
 			}
 		}
 		numbers[number] = true
-		partitions[index] = growthKernelPartition{number: number, readOnly: mode}
+		partitions[index] = growthKernelPartition{number: number, readOnly: mode, sizeBytes: size * 512}
 	}
 	if len(partitions) != len(byIndex) {
 		return nil, ErrConflict

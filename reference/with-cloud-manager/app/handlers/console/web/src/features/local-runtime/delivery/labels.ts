@@ -52,6 +52,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
   mount: translate('host_storage.mount_action'),
   unmount: translate('host_storage.unmount_action'),
   'enable-mount-at-boot': translate('host_storage.boot_enable'),
+  'refresh-partition-capacity': translate('host_storage.partition_refresh_action'),
   'grow-partition-online': translate('host_storage.partition_online_action'),
   'grow-partition': translate('host_storage.partition_grow_action'),
   'grow-filesystem': translate('host_storage.grow_action'),
@@ -94,6 +95,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
 }
 
 export const receiptStates: Readonly<Record<string, string | undefined>> = {
+  partition_capacity_refreshed: translate('host_storage.partition_refreshed'),
   partition_grown: translate('host_storage.partition_grown'),
   volume_grown: translate('host_storage.grown'),
   volume_mounted: translate('host_storage.mounted'),

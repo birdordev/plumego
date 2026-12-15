@@ -16,6 +16,14 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	t.Parallel()
 	db := dbtest.Open(t)
 	actors := seedDiagnostics(t, db)
+	actors["second-admin"] = strings.Repeat("partition-test-second-admin-", 2)
+	credential := sha256.Sum256([]byte(actors["second-admin"]))
+	diagnosticExec(t, db, `INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject)
+		VALUES ('tenant','second-admin','service','test','second-admin');
+		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role)
+		VALUES ('tenant','project','second-admin','admin')`)
+	diagnosticExec(t, db, `INSERT INTO cmp_service_tokens(token_hash,tenant_id,principal_id,expires_at)
+		VALUES ($1,'tenant','second-admin',statement_timestamp()+interval '1 hour')`, credential[:])
 	api, err := routers.NewAPI(db, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -31,7 +39,7 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 		p := localruntime.OperationPlan{Kind: "site-mount", Target: "data-volume", Action: action,
 			Resource: host, Version: "ext4", Source: "7:3", Generation: strings.Repeat("a", 64),
 			ArtifactSHA256: strings.Repeat("b", 64), BaselineSHA256: strings.Repeat(baseline, 64), Manifest: `{"read_only":false}`}
-		if action == "grow-filesystem" || action == "grow-partition" || action == "grow-partition-online" {
+		if action == "grow-filesystem" || action == "grow-partition" || action == "grow-partition-online" || action == "refresh-partition-capacity" {
 			p.Manifest = `{"before_bytes":33554432,"target_bytes":100663296}`
 		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
@@ -48,7 +56,7 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			slot.Plan, slot.Boot, slot.BootPlan = nil, "enabled", &plan
 		case "grow-partition":
 			slot.Plan, slot.Growth, slot.GrowthPlan = nil, "ready", &plan
-		case "unmount", "grow-filesystem", "grow-partition-online":
+		case "unmount", "grow-filesystem", "grow-partition-online", "refresh-partition-capacity":
 			readOnly := false
 			slot.State, slot.Filesystem, slot.Number, slot.ReadOnly = "mounted", "ext4", plan.Source, &readOnly
 			if plan.Action != "unmount" {
@@ -173,5 +181,26 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	work, path = claim("grow-online"), operations+"/grow-online"
 	authorize(online, 200)
 	receipt(online, "succeeded", "volume_grown", 409)
-	receipt(online, "succeeded", "partition_grown", 200)
+	receipt(online, "uncertain", "unverified", 200)
+	refresh := planFor("refresh-partition-capacity", "5")
+	publish(9, refresh)
+	submit("refresh", "viewer", refresh, 403)
+	submit("refresh", "admin", refresh, 201)
+	review("refresh", "admin", refresh.SHA256, 403)
+	review("refresh", "reviewer", refresh.SHA256, 200)
+	var blocked localruntime.OperationWork
+	send("POST", diagnosticsSite+"/operation-claim?mode=target", "agent", "", 200, &blocked)
+	if blocked.Mode != "idle" {
+		t.Fatalf("refresh overtook an unresolved write: %+v", blocked)
+	}
+	abandon := workspaceJSON(t, localruntime.OperationReview{Action: "abandon", SHA256: online.SHA256})
+	send("PUT", path+"/review", "reviewer", abandon, 403, nil)
+	send("PUT", path+"/review", "second-admin", abandon, 409, nil)
+	diagnosticExec(t, db, `UPDATE cmp_local_operations SET claim_until=statement_timestamp()-interval '1 second' WHERE operation_id='grow-online'`)
+	send("PUT", path+"/review", "admin", abandon, 409, nil)
+	send("PUT", path+"/review", "second-admin", abandon, 200, nil)
+	work, path = claim("refresh"), operations+"/refresh"
+	authorize(refresh, 200)
+	receipt(refresh, "succeeded", "partition_grown", 409)
+	receipt(refresh, "succeeded", "partition_capacity_refreshed", 200)
 }

@@ -37,6 +37,7 @@ const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
   restart: interruption,
   terminate: () => translate('host_process.termination_effect'),
   unmount: interruption,
+  'refresh-partition-capacity': () => translate('host_storage.partition_refresh_impact'),
   'grow-partition-online': () => translate('host_storage.partition_online_impact'),
   'grow-partition': () => translate('host_storage.partition_grow_impact'),
   'grow-filesystem': () => translate('host_storage.grow_impact'),
@@ -152,12 +153,16 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (plan.kind === 'site-mount' && (plan.action === 'enable-mount-at-boot' || plan.action === 'disable-mount-at-boot')) {
     fields.push([translate('host_storage.boot'), translate('host_storage.boot_scope')])
   }
+  const refreshPartition = plan.action === 'refresh-partition-capacity'
   const partitionGrowth = isPartitionGrowth(plan.action)
   const growth = plan.kind === 'site-mount' && (partitionGrowth || plan.action === 'grow-filesystem') &&
     readMountGrowth(plan.manifest, partitionGrowth)
   if (growth) fields.push(
-    [partitionGrowth ? translate('host_storage.partition_grow_before') : translate('host_storage.grow_before'), formatHostMetric(growth.before_bytes, 'bytes')],
-    [translate('host_storage.grow_target'), formatHostMetric(growth.target_bytes, 'bytes')],
+    [refreshPartition ? translate('host_storage.partition_kernel_before')
+      : partitionGrowth ? translate('host_storage.partition_grow_before') : translate('host_storage.grow_before'),
+    formatHostMetric(growth.before_bytes, 'bytes')],
+    [refreshPartition ? translate('host_storage.partition_gpt_target') : translate('host_storage.grow_target'),
+      formatHostMetric(growth.target_bytes, 'bytes')],
   )
   const files = plan.manifest && readArchiveManifest(plan.manifest)
   if (files) fields.push([translate('workspace_files.archive_sources'), <ul>{files.map((file) =>

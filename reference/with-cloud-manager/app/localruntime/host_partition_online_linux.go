@@ -8,12 +8,12 @@ import (
 	"unsafe"
 )
 
-func refreshPartitionKernel(ctx context.Context, disk *os.File, number, start, capacity int64) error {
+func refreshPartitionKernel(ctx context.Context, disk *os.File, number, start, capacity int64) (bool, error) {
 	if !mountGrowthSupported() || number <= 0 || number > maxGrowthPartitions || start <= 0 || capacity <= 0 {
-		return ErrConflict
+		return false, ErrConflict
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	// Linux UAPI BLKPG and BLKPG_RESIZE_PARTITION on the native amd64/arm64 ABI.
 	const request, resize = 0x1269, 3
@@ -28,9 +28,9 @@ func refreshPartitionKernel(ctx context.Context, disk *os.File, number, start, c
 	}{op: resize, length: int32(unsafe.Sizeof(partition)), data: unsafe.Pointer(&partition)}
 	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, disk.Fd(), request, uintptr(unsafe.Pointer(&args)))
 	if errno != 0 {
-		return errno
+		return true, errno
 	}
-	return nil
+	return true, nil
 }
 
 func verifyAndRefreshPartition(ctx context.Context, profile managedHostMount, disk *os.File, stat *syscall.Stat_t,
@@ -39,14 +39,15 @@ func verifyAndRefreshPartition(ctx context.Context, profile managedHostMount, di
 		return err
 	}
 	persisted, err := observePartitionGrowth(ctx, profile, disk, stat, false, partitionKernelTransition{
-		number: before.number, beforeBytes: before.capacity,
+		number: before.number, beforeBytes: before.capacity, discover: true,
 	})
-	if err != nil || !matches(persisted) || !persisted.backupAtEnd || persisted.tableCapacity != before.target ||
+	if err != nil || !matches(persisted) || persisted.persisted == "" || persisted.tableCapacity != before.target ||
 		persisted.partSource != before.partSource || persisted.capacity != before.capacity && persisted.capacity != before.target {
 		return errors.Join(ErrConflict, err)
 	}
 	if persisted.capacity == before.target {
 		return nil
 	}
-	return refreshPartitionKernel(ctx, disk, persisted.number, persisted.start, persisted.target)
+	_, err = refreshPartitionKernel(ctx, disk, persisted.number, persisted.start, persisted.target)
+	return err
 }

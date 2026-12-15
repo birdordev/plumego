@@ -128,24 +128,34 @@ func readGPTFooter(disk *os.File, table growthGPT, diskBytes int64) (int64, bool
 		sector[466] != 0 || sector[482] != 0 || sector[498] != 0 {
 		return 0, false, ErrConflict
 	}
-	if _, err := disk.ReadAt(sector, table.SectorSize); err != nil {
-		return 0, false, err
-	}
-	headerSize := binary.LittleEndian.Uint32(sector[12:])
-	if string(sector[:8]) != "EFI PART" || headerSize < 92 || int64(headerSize) > table.SectorSize ||
-		binary.LittleEndian.Uint64(sector[24:]) != 1 || binary.LittleEndian.Uint64(sector[48:]) != uint64(table.Last) {
-		return 0, false, ErrConflict
-	}
-	expectedCRC := binary.LittleEndian.Uint32(sector[16:])
-	clear(sector[16:20])
-	if crc32.ChecksumIEEE(sector[:headerSize]) != expectedCRC {
-		return 0, false, ErrConflict
+	sector, err := readGrowthGPTHeader(disk, table.SectorSize, 1)
+	if err != nil || binary.LittleEndian.Uint64(sector[48:]) != uint64(table.Last) {
+		return 0, false, errors.Join(ErrConflict, err)
 	}
 	backup := binary.LittleEndian.Uint64(sector[32:])
 	if backup <= uint64(table.Last) || backup >= uint64(diskBytes/table.SectorSize) {
 		return 0, false, ErrConflict
 	}
 	return int64(backup) - table.Last, backup == uint64(diskBytes/table.SectorSize-1), nil
+}
+
+func readGrowthGPTHeader(disk *os.File, sectorSize, lba int64) ([]byte, error) {
+	header := make([]byte, sectorSize)
+	if _, err := disk.ReadAt(header, lba*sectorSize); err != nil {
+		return nil, err
+	}
+	headerSize := binary.LittleEndian.Uint32(header[12:])
+	if string(header[:8]) != "EFI PART" || headerSize < 92 || int64(headerSize) > sectorSize ||
+		binary.LittleEndian.Uint64(header[24:]) != uint64(lba) {
+		return nil, ErrConflict
+	}
+	expectedCRC := binary.LittleEndian.Uint32(header[16:])
+	clear(header[16:20])
+	if crc32.ChecksumIEEE(header[:headerSize]) != expectedCRC {
+		return nil, ErrConflict
+	}
+	binary.LittleEndian.PutUint32(header[16:], expectedCRC)
+	return header, nil
 }
 
 func (table growthGPT) fingerprint(target int64) (string, error) {
