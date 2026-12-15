@@ -23,7 +23,26 @@ Caddy 和连接器与原生 LNMP 服务运行在同一台 Linux 主机上。先�
 
 摘除域名入口时设置 `"lifecycle": "retire"` 和 `retire_domains`，将其他域名保留在 `sites`，再提交审批。该操作只控制 Caddy 域名入口，原生服务和数据仍由站点保留。需要恢复域名时，按当前活动版本生成新的路由计划。
 
-在已准备 systemd、Nginx、PHP-FPM 和 MySQL 的专用测试环境中，设置 `CMP_TEST_NATIVE_LNMP_APPROVAL=1` 及 `CMP_TEST_DELIVERY_CADDY` 指向 Caddy 二进制，运行 `go test ./app/localruntime -run '^TestLiveNativeLNMPReleaseApproval$' -v`。用例会测试原生发布、旧版本拦截、接管、证书切换、原生升级后重做审批及仅摘除选定域名。
+在已准备 systemd、Nginx、PHP 8.3 FPM、PHP MySQL 扩展和 MySQL 8 的专用测试环境中，以 root 运行下列命令。`TMPDIR` 使用 root 持有、权限为 `0755` 的独立目录，供带 `PrivateTmp` 的服务读取配置及站点内容。
+
+```sh
+TMPDIR=/var/lib/plm-lnmp-test CMP_TEST_NATIVE_LNMP_APPROVAL=1 \
+  CMP_TEST_DELIVERY_CADDY=/path/to/caddy \
+  go test ./app/localruntime -run '^TestLiveNativeLNMPReleaseApproval$' -count=1 -v
+```
+
+用例会测试原生发布、旧版本拦截、接管、证书切换、原生升级后重做审批及仅摘除选定域名。启用 `CMP_TEST_NATIVE_LNMP_RECOVERY=1` 可同时验收[联合恢复点](native-lnmp-recovery.md)。单独运行并启用 `CMP_TEST_NATIVE_LNMP_RECLAIM=1` 可验收[退役和到期回收](native-lnmp-retirement.md#保护期后的自动回收)。
+
+MySQL 的发行版 AppArmor 策略可能只允许默认数据目录。为实际站点数据目录、同级的初始化暂存目录 `.lnmp-*` 和专属 MySQL socket 目录配置局部规则，由站点管理员加载策略。在上述隔离夹具中，使用 `/etc/apparmor.d/local/usr.sbin.mysqld` 增加以下规则，再运行 `apparmor_parser -r /etc/apparmor.d/usr.sbin.mysqld`。生产站点按实际路径缩小范围，保持 AppArmor 强制模式。
+
+```text
+  /var/lib/plm-lnmp-test/ r,
+  /var/lib/plm-lnmp-test/** rwk,
+  /run/plumego-lnmp-approval-fixture-mysql/ r,
+  /run/plumego-lnmp-approval-fixture-mysql/** rwk,
+```
+
+若初始化返回进程退出状态，使用 `journalctl -k` 核对与 MySQL 相关的 AppArmor 拒绝记录。初始化错误包含阶段和进程状态，MySQL 的原始诊断输出可能包含 SQL 或凭据，因此只在站点安全环境排查。
 
 在隔离的 root Linux 环境，可用 `CMP_TEST_NATIVE_NGINX=/usr/sbin/nginx go test ./app/delivery -run '^TestLiveNativeNginxReloadDrainsAndRollsBack$' -count=1 -v` 验证 Nginx 平滑重载。用例向真实 Nginx 主进程发送 HUP，核对旧版本的流式请求完整结束、新连接读到新版，以及新版探测返回 503 后恢复前一版配置和校验清单。上面的完整 LNMP 演练用于核验 systemd、PHP-FPM、MySQL 和网关的联动。
 

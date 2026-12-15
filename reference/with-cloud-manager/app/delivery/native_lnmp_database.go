@@ -95,13 +95,13 @@ func readLNMPPassword(path string) (string, error) {
 	return value, nil
 }
 
-func (p NativeLNMPProfile) initializeDatabase(ctx context.Context, client string, uid, gid int, appPassword, adminPassword string) (NativeLNMPDatabaseReceipt, error) {
+func (p NativeLNMPProfile) initializeDatabase(ctx context.Context, client string, uid, gid int, appPassword, adminPassword string) (_ NativeLNMPDatabaseReceipt, resultErr error) {
 	parentPath := filepath.Dir(p.MySQLData)
 	parent, err := os.Open(parentPath)
 	if err != nil {
 		return NativeLNMPDatabaseReceipt{}, err
 	}
-	defer func() { _ = parent.Close() }()
+	defer func() { resultErr = errors.Join(resultErr, parent.Close()) }()
 	if err := waitForDeliveryLock(ctx, parent); err != nil {
 		return NativeLNMPDatabaseReceipt{}, err
 	}
@@ -112,7 +112,7 @@ func (p NativeLNMPProfile) initializeDatabase(ctx context.Context, client string
 	if err != nil {
 		return NativeLNMPDatabaseReceipt{}, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { resultErr = errors.Join(resultErr, os.RemoveAll(stage)) }()
 	data := filepath.Join(stage, "data")
 	if err := os.Mkdir(data, 0700); err != nil {
 		return NativeLNMPDatabaseReceipt{}, err
@@ -123,7 +123,7 @@ func (p NativeLNMPProfile) initializeDatabase(ctx context.Context, client string
 	server := []string{"--no-defaults", "--user=" + p.MySQLUser, "--datadir=" + data, "--mysqlx=OFF", "--skip-log-bin"}
 	init := lnmpCommand(ctx, p.MySQL.Path, append(server, "--initialize-insecure")...)
 	if err := init.Run(); err != nil {
-		return NativeLNMPDatabaseReceipt{}, errLNMPDatabase
+		return NativeLNMPDatabaseReceipt{}, fmt.Errorf("%w: initialize data directory: %w", errLNMPDatabase, errors.Join(err, ctx.Err()))
 	}
 	if err := p.bootstrapDatabase(ctx, stage, client, server, uid, gid, appPassword, adminPassword); err != nil {
 		return NativeLNMPDatabaseReceipt{}, err
@@ -188,7 +188,7 @@ func (p NativeLNMPProfile) bootstrapDatabase(ctx context.Context, stage, client 
 	cmd := lnmpCommand(ctx, p.MySQL.Path, append(server, "--skip-networking", "--socket="+socket,
 		"--pid-file="+filepath.Join(stage, "mysql.pid"), "--init-file="+initFile)...)
 	if err := cmd.Start(); err != nil {
-		return errLNMPDatabase
+		return fmt.Errorf("%w: start temporary MySQL: %w", errLNMPDatabase, errors.Join(err, ctx.Err()))
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -197,26 +197,29 @@ func (p NativeLNMPProfile) bootstrapDatabase(ctx context.Context, stage, client 
 	for {
 		select {
 		case <-ctx.Done():
-			_ = cmd.Process.Kill()
-			<-done
-			return ctx.Err()
-		case <-done:
-			return errLNMPDatabase
+			return errors.Join(ctx.Err(), <-done)
+		case err := <-done:
+			return errors.Join(fmt.Errorf("%w: temporary MySQL exited before credential verification", errLNMPDatabase), err, ctx.Err())
 		case <-ticker.C:
 			if !p.probeDatabase(ctx, client, appOptions, socket, p.DBUser) ||
 				!p.probeDatabase(ctx, client, adminOptions, socket, "root") {
 				continue
 			}
 			if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-				_ = cmd.Process.Kill()
+				killErr := cmd.Process.Kill()
+				if errors.Is(killErr, os.ErrProcessDone) {
+					killErr = nil
+				}
+				return errors.Join(fmt.Errorf("%w: stop temporary MySQL: %w", errLNMPDatabase, err), killErr, <-done)
 			}
 			select {
 			case err := <-done:
-				return err
+				if err != nil {
+					return fmt.Errorf("%w: wait for temporary MySQL to shut down: %w", errLNMPDatabase, errors.Join(err, ctx.Err()))
+				}
+				return nil
 			case <-ctx.Done():
-				_ = cmd.Process.Kill()
-				<-done
-				return ctx.Err()
+				return errors.Join(ctx.Err(), <-done)
 			}
 		}
 	}

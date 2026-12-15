@@ -401,6 +401,10 @@
 
 2026-12-15 在 Linux arm64、systemd 255 上连续三次运行 `TestLiveNativeLNMPDirectApprovalChangesAfterSystemdRestart`。每次启动独立瞬态服务，核对同一启动代次下计划摘要一致，再重启服务并核对启动代次与摘要均改变。完整 LNMP 发布夹具另包含写授权期间重启 MySQL 后拒绝派发的用例，须在带原生运行时的专用环境执行。 [复现命令](docs/operations/native-lnmp-gateway.md)
 
+2026-12-16 在两台独立的 Ubuntu 24.04 arm64 虚拟机验证原生 LNMP，使用 systemd 255、Nginx 1.24.0、PHP-FPM 8.3.6、MySQL 8.0.46 和 Caddy 2.11.9。空白虚拟机验证 `site-delivery native-lnmp-package-plan` 和 `native-lnmp-package-apply`，错误审批摘要未安装任何组件，批准后固定版本安装成功，系统默认服务仍为 inactive，重新预检无待安装动作。另一台虚拟机保持 AppArmor 强制模式，以站点范围的路径规则运行 `TestLiveNativeLNMPReleaseApproval`。验证数据库初始化、写授权期间重启 MySQL 拒绝派发、平滑切换和自动回退、Caddy 接管和证书切换，以及联合恢复点记录与暂存。
+
+同一运行时另启用回收用例，验证摘流、停机中断后重审、恢复点保护、到期前取消、文件变更或绑定挂载阻止回收，以及目录移动中断后续做和只读对账。恢复点、凭据和安装制品在站点数据回收后继续保留。 [复现命令](docs/operations/native-lnmp-gateway.md)
+
 ## 网站证书续期验收记录
 
 2026-12-15 在 macOS arm64 使用 Caddy 2.11.9、Pebble 2.8.0 和 PostgreSQL 18.4 运行带竞态检查的 `TestAcceptanceACMERenewalFailureAndRecovery`。Pebble 通过实际 HTTP-01 完成签发，ACME 中继随后拒绝续期订单。故障期间 243 次独立受信 HTTPS 探测均读到原证书，临期告警开启并投递签名通知。解除拒绝后，新证书通过 HTTPS 核验，原告警结案并投递签名恢复通知。另以同版 Caddy 执行 `TestLiveCaddyCertificateRenewalFailure`，验证叶证书存储不可写时仍提供原证书，恢复写权限后续期成功。

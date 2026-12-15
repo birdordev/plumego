@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"with-cloud-manager/app/delivery"
@@ -96,8 +97,20 @@ func TestLiveNativeLNMPReleaseApproval(t *testing.T) {
 		base.MySQLData = filepath.Join(reclaimDirectory, "database")
 	}
 	bootstrapSite, bootstrap := filepath.Join(private, "bootstrap-site.json"), filepath.Join(private, "bootstrap.json")
-	retirementFixtureJSON(t, bootstrapSite, base)
 	retirementFixtureJSON(t, bootstrap, delivery.NativeLNMPDatabaseBootstrap{Site: bootstrapSite, Client: binary("/usr/bin/mysql"), AdminPassword: adminPassword})
+	failingDatabase := base
+	failingDatabase.MySQL = binary("/usr/bin/false")
+	retirementFixtureJSON(t, bootstrapSite, failingDatabase)
+	_, err = delivery.InitializeNativeLNMPDatabase(ctx, bootstrap)
+	var processError *exec.ExitError
+	if !errors.As(err, &processError) || processError.ExitCode() != 1 || !strings.Contains(err.Error(), "initialize data directory") {
+		t.Fatalf("database initialization did not report the failed phase and exit status: %v", err)
+	}
+	staging, err := filepath.Glob(filepath.Join(filepath.Dir(base.MySQLData), ".lnmp-*"))
+	if err != nil || len(staging) != 0 {
+		t.Fatalf("failed database initialization left a staging directory: %v %v", staging, err)
+	}
+	retirementFixtureJSON(t, bootstrapSite, base)
 	if _, err := delivery.InitializeNativeLNMPDatabase(ctx, bootstrap); err != nil {
 		t.Fatal(err)
 	}
