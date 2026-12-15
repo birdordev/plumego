@@ -349,6 +349,7 @@
 
 - 缺失镜像按服务和摘要列入审批，站点凭据可以原路径轮换。下载完成后重新核对镜像、依赖卷、项目状态和授权。下载失败会记录镜像准备回执并保留正在运行的版本。
 - Docker 29.5.2 和隔离的 rootful Podman 6.2.1 使用 Compose 5.5.0，通过实际安装、启停、错误凭据拒绝、轮换后的升级和清除旧镜像后的回滚。使用本地独立私有仓库完成每次镜像拉取和业务读回。
+- rootless Podman 6.2.1 与 Compose 5.1.4 已验证逐镜像授权。中途撤销时后续拉取被拦截，重新预检可复用缓存，发布前撤销仍会阻止启动容器。 [复现命令](../../../../reference/with-cloud-manager/docs/operations/compose-registry-credentials.md)
 - 真实 Chrome 和 PostgreSQL 18.4 通过三语计划预览、独立审批、实际发布、成功回执及业务探针验证。PostgreSQL 还验证了非预检提交、目录撤回和镜像准备失败回执的状态边界。适用质量规则第 9 节第 17–25、26–31、35、42、45–47 项。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/compose-registry-credentials.md)
 
 ### 已交付 · 统一镜像仓库设置与暂停策略

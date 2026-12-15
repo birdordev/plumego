@@ -162,29 +162,42 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 				return "", false, nil, operationError("plan", err)
 			}
 		}
-		if beforeWrite != nil {
+		if len(pulls) == 0 && beforeWrite != nil {
 			if err := beforeWrite(ctx); err != nil {
 				return "", false, nil, operationError("authorization", err)
 			}
 		}
 		if len(pulls) != 0 {
-			dependencies, err = runComposeCatalogImagePulls(ctx, profile, client, catalog, raw, dependencies, pulls)
+			var dispatched bool
+			dependencies, dispatched, err = runComposeCatalogImagePulls(ctx, profile, client, catalog, raw, dependencies, pulls, beforeWrite)
+			if err != nil && !dispatched {
+				return "", false, nil, err
+			}
 			if err != nil {
 				return composeImagePreparationFailed, true, nil, err
 			}
 			if err := dryRunCompose(ctx, frozen.run, plan.Action); err != nil {
 				return composeImagePreparationFailed, true, nil, operationError("staging", err)
 			}
-			if err := beforeWrite(ctx); err != nil {
-				return composeImagePreparationFailed, true, nil, operationError("authorization", err)
-			}
 		}
 		if persist != nil {
+			if len(pulls) != 0 {
+				if err := beforeWrite(ctx); err != nil {
+					return composeImagePreparationFailed, true, nil, operationError("authorization", err)
+				}
+			}
 			if err := persist(ctx); err != nil {
 				return "", false, nil, operationError("revision", err)
 			}
+			if len(pulls) == 0 {
+				if err := beforeWrite(ctx); err != nil {
+					return "", false, nil, operationError("authorization", err)
+				}
+			}
+		}
+		if len(pulls) != 0 {
 			if err := beforeWrite(ctx); err != nil {
-				return "", false, nil, operationError("authorization", err)
+				return composeImagePreparationFailed, true, nil, operationError("authorization", err)
 			}
 		}
 		if catalogBound {

@@ -385,6 +385,8 @@
 
 ## 本地容器验收记录
 
+2026-12-16 用 rootless Podman 6.2.1、Compose 5.1.4 和受信 HTTPS OCI 仓库运行 `TestLiveComposeCatalogStopsPullingAfterAuthorizationLoss`。旧版在第二次授权检查拒绝时，两份镜像均已进入真实引擎缓存。修复后，首次拒绝时两份镜像均未拉取，两次拉取之间撤销时只保留已获授权的第一份。以最新现场状态预检，复用第一份缓存并获准拉取第二份，随后撤销发布授权，目标项目始终无容器。对应质量规则第 17–25、26–31、35–40、42、45–47 项。 [复现命令](docs/operations/compose-registry-credentials.md)
+
 2026-12-16 在 Colima 的隔离 Linux 环境以 UID 1000 运行 `TestLiveRootlessPodmanRegistryRotation`，使用真实 rootless Podman 6.2.1 和受信的环回 HTTPS OCI 仓库。修复前在授权回调中原子替换凭据仍触发 HTTP 401。修复后，错误凭据由仓库拒绝，授权期间撤下文件可阻止派发，同路径轮换后能拉取原先批准的镜像摘要，撤下凭据后仍可只读补报。验收还经真实引擎验证 Compose 镜像准备使用轮换后的凭据，凭据被撤下时停止准备。对应质量规则第 17–25、26–31、35–40、42、45–47 项。 [复现命令](docs/operations/docker-resource-console.md#私有镜像仓库认证)
 
 2026-12-16 在 Colima 的隔离 Linux 环境运行 `TestLiveRootlessPodmanResources`。原生 API 确认 Podman 6.2.1 和连接器 UID 1000。通过环回 OCI 仓库按固定摘要拉取镜像，创建内部桥接网络和命名卷，再验证三种资源均被未启动容器的引用保护。解除引用后执行删除，三项删除均可凭原已授权计划只读对账。修复前真实引擎在镜像已删除时返回计划冲突；独立回归复现了三种删除，并验证审批摘要及配置换代检查。对应质量规则第 17–25、26–31、35–40、42、45–47 项。 [复现命令](docs/operations/docker-resource-console.md#rootless-podman-资源验收)

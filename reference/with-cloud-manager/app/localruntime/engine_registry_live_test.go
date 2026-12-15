@@ -127,7 +127,8 @@ func testLiveRootlessComposeRegistryPull(t *testing.T, ctx context.Context, prof
 		t.Fatal(err)
 	}
 	probe := ComposeProfile{Socket: profile.Socket, EngineID: profile.EngineID, Runtime: "podman"}
-	if _, err := runComposeCatalogImagePulls(ctx, probe, engine.client, manifest, raw, before, pulls); !errors.Is(err, errRegistryCredential) {
+	allow := func(context.Context) error { return nil }
+	if _, dispatched, err := runComposeCatalogImagePulls(ctx, probe, engine.client, manifest, raw, before, pulls, allow); dispatched || !errors.Is(err, errRegistryCredential) {
 		t.Fatalf("Compose preparation accepted withdrawn credentials: %v", err)
 	}
 	nextPath := credentialPath + ".next"
@@ -135,8 +136,8 @@ func testLiveRootlessComposeRegistryPull(t *testing.T, ctx context.Context, prof
 	if err := os.Rename(nextPath, credentialPath); err != nil {
 		t.Fatal(err)
 	}
-	after, err := runComposeCatalogImagePulls(ctx, probe, engine.client, manifest, raw, before, pulls)
-	if err != nil || len(after.pending(images)) != 0 {
+	after, dispatched, err := runComposeCatalogImagePulls(ctx, probe, engine.client, manifest, raw, before, pulls, allow)
+	if err != nil || !dispatched || len(after.pending(images)) != 0 {
 		t.Fatalf("Compose preparation did not use the rotated credentials: %v", err)
 	}
 }

@@ -78,24 +78,29 @@ func (pull composePreparedPull) authorization() (string, error) {
 }
 
 func runComposeCatalogImagePulls(ctx context.Context, profile ComposeProfile, client *http.Client,
-	manifest composeCatalogManifest, raw []byte, before composeCatalogDependencies, pulls []composePreparedPull,
-) (composeCatalogDependencies, error) {
+	manifest composeCatalogManifest, raw []byte, before composeCatalogDependencies, pulls []composePreparedPull, authorize operationGate,
+) (composeCatalogDependencies, bool, error) {
+	dispatched := false
 	engine := resourceEngine{client: client}
 	for _, pull := range pulls {
 		if err := profile.verifyEngine(ctx, client); err != nil {
-			return composeCatalogDependencies{}, operationError("engine", err)
+			return composeCatalogDependencies{}, dispatched, operationError("engine", err)
+		}
+		if err := authorize(ctx); err != nil {
+			return composeCatalogDependencies{}, dispatched, operationError("authorization", err)
 		}
 		auth, err := pull.authorization()
 		if err != nil {
-			return composeCatalogDependencies{}, operationError("registry_auth", err)
+			return composeCatalogDependencies{}, dispatched, operationError("registry_auth", err)
 		}
+		dispatched = true
 		if err := engine.pullImage(ctx, pull.reference, auth); err != nil {
-			return composeCatalogDependencies{}, operationError("image_pull", err)
+			return composeCatalogDependencies{}, dispatched, operationError("image_pull", err)
 		}
 	}
 	deps, err := observeComposeCatalogDependencies(ctx, client, manifest, raw)
 	if err != nil || !deps.readyAfterPull(before) {
-		return composeCatalogDependencies{}, operationError("readback", errors.Join(ErrConflict, err))
+		return composeCatalogDependencies{}, dispatched, operationError("readback", errors.Join(ErrConflict, err))
 	}
-	return deps, nil
+	return deps, dispatched, nil
 }
