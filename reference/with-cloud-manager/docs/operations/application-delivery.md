@@ -98,7 +98,7 @@ site-delivery native-lnmp-release-apply -native-lnmp-release "$activation" -mani
 
 为站点制品开启 `nginx_reload: true`，先按上述流程激活基线。准备新制品时保持 `config_directory`、运行账号、端口、运行时和数据库配置一致，更新 `version` 与 `content_directory`。两个站点配置都须开启该选项。调用原有的计划与执行命令，在激活 JSON 中绑定两份制品并设置 `reload_nginx: true`。将计划返回的摘要作为执行参数。
 
-站点先以运行账号执行 `nginx -t`，然后更新已核验的 Nginx 配置和校验清单，向当前 systemd 单元的主进程发送 HUP。通过新连接访问 `/readyz`，必须同时读到当前配置版本与业务成功响应。切换前后核对 Nginx、PHP-FPM 和 MySQL 的启动代次。探针失败时恢复原配置并重新验证，结果明确区分回退成功和回退失败。中断后，三项服务仍在运行且已安装文件仍匹配计划中的任一版本时，可用同一计划重试。若主机重启导致启动校验失败，先按批准制品恢复匹配的配置和校验清单，再验证业务。 [Nginx 平滑重载行为](https://nginx.org/en/docs/control.html)
+站点先以运行账号执行 `nginx -t`，然后更新已核验的 Nginx 配置和校验清单，向当前 systemd 单元的主进程发送 HUP。通过新连接访问 `/readyz`，必须同时读到当前配置版本与业务成功响应。切换前后核对 Nginx、PHP-FPM 和 MySQL 的启动代次。探针失败时恢复原配置并重新验证。回退结果保留最近一次就绪探测失败原因，例如非成功 HTTP 状态或版本标记不一致，并区分回退成功和回退失败。中断后，三项服务仍在运行且已安装文件仍匹配计划中的任一版本时，可用同一计划重试。若主机重启导致启动校验失败，先按批准制品恢复匹配的配置和校验清单，再验证业务。 [Nginx 平滑重载行为](https://nginx.org/en/docs/control.html)
 
 ### 从应用交付审批原生 LNMP 发布
 

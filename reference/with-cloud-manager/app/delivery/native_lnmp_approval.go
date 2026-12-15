@@ -245,13 +245,11 @@ func (r nativeLNMPRelease) verifyActive(ctx context.Context, units *os.Root) err
 	if err != nil {
 		return err
 	}
-	ready := r.awaitNginxRevision
-	if !r.site.NginxReload {
-		ready = func(ctx context.Context) bool {
-			return awaitProjectReadiness(ctx, nativeLNMPHealthURL(r.site.WebPort), 5*time.Second)
+	if r.site.NginxReload {
+		if err := r.awaitNginxRevision(ctx); err != nil {
+			return errors.Join(errLNMPRelease, err)
 		}
-	}
-	if !ready(ctx) {
+	} else if !awaitProjectReadiness(ctx, nativeLNMPHealthURL(r.site.WebPort), 5*time.Second) {
 		return errLNMPRelease
 	}
 	after, err := lnmpInvocations(ctx, r.units)

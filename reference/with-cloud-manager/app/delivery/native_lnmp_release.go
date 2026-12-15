@@ -5,8 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -230,16 +228,13 @@ func reloadLNMPNginx(ctx context.Context, candidate, previous nativeLNMPRelease,
 	if err := candidate.testNginxConfig(ctx, root); err != nil || !execute {
 		return "planned", err
 	}
-	err = candidate.applyNginxConfig(ctx, root, previous, initial)
-	if err == nil {
-		return "active", nil
+	control := lnmpNginxControl{
+		invocations: lnmpInvocations,
+		signal: func(ctx context.Context, unit string) error {
+			return runLNMPSystemctl(ctx, "kill", "--kill-whom=main", "--signal=HUP", unit)
+		},
 	}
-	restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
-	defer cancel()
-	if rollbackErr := previous.applyNginxConfig(restore, root, candidate, initial); rollbackErr != nil {
-		return "rollback_failed", errors.Join(err, rollbackErr)
-	}
-	return "rolled_back", err
+	return control.switchRelease(ctx, root, candidate, previous, initial)
 }
 
 func (r nativeLNMPRelease) testNginxConfig(ctx context.Context, root *os.Root) error {
@@ -249,61 +244,10 @@ func (r nativeLNMPRelease) testNginxConfig(ctx context.Context, root *os.Root) e
 	}
 	cmd := lnmpCommand(ctx, "/usr/sbin/runuser", "-u", r.site.SiteUser, "--", r.site.Nginx.Path,
 		"-c", filepath.Join(r.site.Config, temp), "-t")
-	if cmd.Run() != nil {
-		return errors.Join(errors.New("native LNMP Nginx configuration test failed"), root.Remove(temp))
+	if err := cmd.Run(); err != nil {
+		return errors.Join(errors.New("native LNMP Nginx configuration test failed"), err, root.Remove(temp))
 	}
 	return root.Remove(temp)
-}
-
-func (r nativeLNMPRelease) applyNginxConfig(ctx context.Context, root *os.Root, old nativeLNMPRelease, initial string) error {
-	// Accept each file only if it matches one of the two approved releases,
-	// including after an interrupted write of the config and checksum pair.
-	current, err := lnmpInvocations(ctx, r.units)
-	if err != nil || current != initial {
-		return errLNMPRelease
-	}
-	if err := replaceLNMPUnits(root, r.nginxConfigFiles(), r.files, old.files); err != nil {
-		return err
-	}
-	if err := runLNMPSystemctl(ctx, "kill", "--kill-whom=main", "--signal=HUP", r.units[2]); err != nil {
-		return err
-	}
-	if !r.awaitNginxRevision(ctx) {
-		return errors.New("native LNMP Nginx revision did not pass readiness")
-	}
-	current, err = lnmpInvocations(ctx, r.units)
-	if err != nil || current != initial {
-		return errLNMPRelease
-	}
-	return nil
-}
-
-func (r nativeLNMPRelease) awaitNginxRevision(ctx context.Context) bool {
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
-	dialer := net.Dialer{Timeout: time.Second}
-	client := http.Client{Transport: &http.Transport{DialContext: dialer.DialContext, DisableKeepAlives: true}, Timeout: 2 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	ticker := time.NewTicker(350 * time.Millisecond)
-	defer ticker.Stop()
-	endpoint, want := nativeLNMPHealthURL(r.site.WebPort), r.site.nginxRevision()
-	for ctx.Err() == nil {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-		if err != nil {
-			return false
-		}
-		res, err := client.Do(req)
-		if err == nil {
-			if closeErr := res.Body.Close(); closeErr == nil && res.StatusCode >= 200 && res.StatusCode < 300 && slices.Equal(res.Header.Values(lnmpNginxRevisionHeader), []string{want}) {
-				return ctx.Err() == nil
-			}
-		}
-		select {
-		case <-ctx.Done():
-		case <-ticker.C:
-		}
-	}
-	return false
 }
 
 func switchLNMPRelease(ctx context.Context, units *os.Root, candidate, previous nativeLNMPRelease) (string, error) {

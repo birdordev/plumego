@@ -24,3 +24,5 @@ Caddy 和连接器与原生 LNMP 服务运行在同一台 Linux 主机上。先�
 摘除域名入口时设置 `"lifecycle": "retire"` 和 `retire_domains`，将其他域名保留在 `sites`，再提交审批。该操作只控制 Caddy 域名入口，原生服务和数据仍由站点保留。需要恢复域名时，按当前活动版本生成新的路由计划。
 
 在已准备 systemd、Nginx、PHP-FPM 和 MySQL 的专用测试环境中，设置 `CMP_TEST_NATIVE_LNMP_APPROVAL=1` 及 `CMP_TEST_DELIVERY_CADDY` 指向 Caddy 二进制，运行 `go test ./app/localruntime -run '^TestLiveNativeLNMPReleaseApproval$' -v`。用例会测试原生发布、旧版本拦截、接管、证书切换、原生升级后重做审批及仅摘除选定域名。
+
+在隔离的 root Linux 环境，可用 `CMP_TEST_NATIVE_NGINX=/usr/sbin/nginx go test ./app/delivery -run '^TestLiveNativeNginxReloadDrainsAndRollsBack$' -count=1 -v` 验证 Nginx 平滑重载。用例向真实 Nginx 主进程发送 HUP，核对旧版本的流式请求完整结束、新连接读到新版，以及新版探测返回 503 后恢复前一版配置和校验清单。上面的完整 LNMP 演练用于核验 systemd、PHP-FPM、MySQL 和网关的联动。
