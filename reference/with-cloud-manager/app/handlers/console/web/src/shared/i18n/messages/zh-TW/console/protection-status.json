@@ -9,6 +9,7 @@
   "protection_status.capture_failed": "本機備份失敗",
   "protection_status.remote_failed": "站外複製失敗",
   "protection_status.overdue": "已錯過排程時間",
+  "protection_status.missed_slot": "未執行時段 {{0}}",
   "protection_status.stale": "連接器觀測已過期",
   "protection_status.last_attempt": "最近嘗試",
   "protection_status.last_success": "最近成功",

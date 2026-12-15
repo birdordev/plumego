@@ -17,13 +17,18 @@ const protectionScheduleGrace = 15 * time.Minute
 var protectionScheduleName = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,43}[a-z0-9])?$`)
 
 type protectionStatusSource struct {
-	Name string `json:"name"`
-	File string `json:"file"`
+	Name         string    `json:"name"`
+	File         string    `json:"file"`
+	ScheduleFile string    `json:"schedule_file,omitempty"`
+	ActiveAt     time.Time `json:"active_at,omitzero"`
 }
 
 type ProtectionObservation struct {
-	Status  string                     `json:"status"`
-	Receipt *delivery.ProtectionStatus `json:"receipt,omitempty"`
+	Status       string                     `json:"status"`
+	Receipt      *delivery.ProtectionStatus `json:"receipt,omitempty"`
+	ActiveAt     time.Time                  `json:"active_at,omitzero"`
+	ExpectedSlot time.Time                  `json:"expected_slot,omitzero"`
+	NextDue      time.Time                  `json:"next_due,omitzero"`
 }
 
 func validProtectionSources(sources []protectionStatusSource) bool {
@@ -33,7 +38,9 @@ func validProtectionSources(sources []protectionStatusSource) bool {
 	seen := make(map[string]bool, len(sources))
 	for _, source := range sources {
 		if !protectionScheduleName.MatchString(source.Name) || !cleanAbsolute(source.File) ||
-			filepath.Base(source.File) != source.Name+".json" || seen[source.Name] {
+			filepath.Base(source.File) != source.Name+".json" || seen[source.Name] ||
+			(source.ScheduleFile == "") != source.ActiveAt.IsZero() ||
+			source.ScheduleFile != "" && (!cleanAbsolute(source.ScheduleFile) || source.ScheduleFile == source.File) {
 			return false
 		}
 		seen[source.Name] = true
@@ -56,8 +63,20 @@ func collectProtectionStatuses(sources []protectionStatusSource, now time.Time) 
 		default:
 			observed.Status = receipt.Current.State
 			observed.Receipt = &receipt
-			if !now.Before(receipt.NextDue.Add(protectionScheduleGrace)) {
-				observed.Status = "overdue"
+		}
+		if observed.NextDue.IsZero() && observed.Receipt != nil && !now.Before(receipt.NextDue.Add(protectionScheduleGrace)) {
+			observed.Status = "overdue"
+		}
+		if source.ScheduleFile != "" {
+			expected, next, err := delivery.ProtectionMonitoringWindow(source.ScheduleFile, source.Name, source.File, source.ActiveAt, now)
+			if err != nil {
+				failures = errors.Join(failures, errObservation, err)
+			} else {
+				observed.ActiveAt, observed.ExpectedSlot, observed.NextDue = source.ActiveAt.UTC(), expected, next
+				if !expected.IsZero() && !now.Before(expected.Add(protectionScheduleGrace)) &&
+					(observed.Receipt == nil || observed.Receipt.Current.Slot.Before(expected)) {
+					observed.Status = "overdue"
+				}
 			}
 		}
 		items = append(items, Resource{ID: protectionScheduleKind + "/" + source.Name, Kind: protectionScheduleKind,
@@ -73,8 +92,14 @@ func validProtectionResource(item Resource) bool {
 		item.MemoryBytes != 0 || item.DiskBytes != 0 || item.State != report.resourceState() {
 		return false
 	}
+	if report.ActiveAt.IsZero() != report.NextDue.IsZero() ||
+		!report.NextDue.IsZero() && report.NextDue.Before(report.ActiveAt) ||
+		!report.ExpectedSlot.IsZero() && (report.ExpectedSlot.Before(report.ActiveAt) || !report.NextDue.After(report.ExpectedSlot)) {
+		return false
+	}
 	if report.Receipt == nil {
-		return report.Status == "waiting" || report.Status == "unreadable"
+		return report.Status == "waiting" || report.Status == "unreadable" ||
+			report.Status == "overdue" && !report.ExpectedSlot.IsZero()
 	}
 	return report.Receipt.Valid() && report.Receipt.Schedule == item.Name &&
 		(report.Status == "overdue" || report.Status == report.Receipt.Current.State)

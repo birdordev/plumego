@@ -9,6 +9,7 @@
   "protection_status.capture_failed": "Local backup failed",
   "protection_status.remote_failed": "Offsite copy failed",
   "protection_status.overdue": "Schedule overdue",
+  "protection_status.missed_slot": "Missed run {{0}}",
   "protection_status.stale": "Connector observation stale",
   "protection_status.last_attempt": "Last attempt",
   "protection_status.last_success": "Last success",

@@ -64,6 +64,7 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 			workspaceJSON(t, localruntime.Report{Sequence: sequence, Resources: resources}), 200, nil)
 	}
 	controller := alerts.NewStore(db).WithProjectEvaluation(alertservice.EvaluateProjectAlerts)
+	subject := "site/nightly"
 	evaluate := func(count int, status, trigger, resolution string) {
 		t.Helper()
 		diagnosticExec(t, db, `UPDATE cmp_project_alert_checks SET next_at=statement_timestamp()+CASE WHEN project_id='project'
@@ -78,7 +79,7 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 		}
 		if count > 0 {
 			a := page.Items[0]
-			if a.Status != status || a.SourceStatus != trigger || a.ResolutionReason != resolution || a.SubjectID != "site/nightly" {
+			if a.Status != status || a.SourceStatus != trigger || a.ResolutionReason != resolution || a.SubjectID != subject {
 				t.Fatalf("unexpected backup alert: %+v", a)
 			}
 		}
@@ -128,6 +129,42 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 	report(&[]localruntime.Resource{})
 	evaluate(3, "resolved", "remote_failed", "monitoring_ended")
 
+	firstSlot := now.Add(-20 * time.Minute)
+	first := func(receipt *delivery.ProtectionStatus) *[]localruntime.Resource {
+		status, state := "waiting", "unknown"
+		if receipt != nil {
+			status, state = receipt.Current.State, "degraded"
+			if status == "complete" {
+				state = "running"
+			}
+		}
+		return &[]localruntime.Resource{{ID: "protection-schedule/first", Kind: "protection-schedule", Name: "first", State: state,
+			Protection: &localruntime.ProtectionObservation{Status: status, Receipt: receipt,
+				ActiveAt: firstSlot, ExpectedSlot: firstSlot, NextDue: firstSlot.Add(24 * time.Hour)}}}
+	}
+	oldFailure := protectionAlertReceipt(firstSlot.Add(-time.Minute), now.Add(-time.Minute), firstSlot.Add(24*time.Hour), "capture_failed")
+	oldFailure.Schedule = "first"
+	beforeActivation := first(&oldFailure)
+	(*beforeActivation)[0].Protection.ActiveAt = now.Add(time.Minute)
+	(*beforeActivation)[0].Protection.ExpectedSlot = time.Time{}
+	report(beforeActivation)
+	evaluate(3, "resolved", "remote_failed", "monitoring_ended")
+	subject = "site/first"
+	report(first(nil))
+	evaluate(4, "open", "overdue", "")
+	beforeFirst := protectionAlertReceipt(firstSlot.Add(-time.Minute), now.Add(-time.Minute), firstSlot.Add(23*time.Hour), "complete")
+	beforeFirst.Schedule = "first"
+	beforeFirst.Current.BackupID = "first-" + beforeFirst.Current.Slot.Format("20060102")
+	beforeFirst.LastSuccess = &beforeFirst.Current
+	report(first(&beforeFirst))
+	evaluate(4, "open", "overdue", "")
+	firstSuccess := protectionAlertReceipt(firstSlot, now.Add(-time.Second), firstSlot.Add(24*time.Hour), "complete")
+	firstSuccess.Schedule = "first"
+	firstSuccess.Current.BackupID = "first-" + firstSlot.Format("20060102")
+	firstSuccess.LastSuccess = &firstSuccess.Current
+	report(first(&firstSuccess))
+	evaluate(4, "resolved", "overdue", "aligned")
+
 	var timeline localruntime.DiagnosticTimelinePage
 	send("GET", diagnosticsRoute+"?source=alert", "viewer", "", 200, &timeline)
 	var matches int
@@ -143,9 +180,9 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 	if len(timeline.Items) != 0 {
 		t.Fatalf("backup alerts escaped their connector: %+v", timeline.Items)
 	}
-	waitDeliveryRows(t, db, "delivered_at", "project.alert.opened", 3, "backup-test")
-	waitDeliveryRows(t, db, "delivered_at", "project.alert.resolved", 3, "backup-test")
-	for range 6 {
+	waitDeliveryRows(t, db, "delivered_at", "project.alert.opened", 4, "backup-test")
+	waitDeliveryRows(t, db, "delivered_at", "project.alert.resolved", 4, "backup-test")
+	for range 8 {
 		select {
 		case <-events:
 		case <-time.After(time.Second):

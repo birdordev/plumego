@@ -97,6 +97,35 @@ func supportedProtectionSource(source string) bool {
 	}
 }
 
+// ProtectionMonitoringWindow 从站点计划推导已启用的应执行时段和下一计划时间。
+func ProtectionMonitoringWindow(path, schedule, statusFile string, activeAt, now time.Time) (expected, next time.Time, err error) {
+	var spec ProtectionSchedule
+	if err := DecodeFile(path, &spec); err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if spec.Name != schedule || spec.StatusFile != statusFile || activeAt.IsZero() || !supportedProtectionSource(spec.Source) {
+		return time.Time{}, time.Time{}, errProtectionStatus
+	}
+	// 执行器的跳过策略不会改变计划本身的截止时间。
+	spec.Missed = "latest"
+	reference := now
+	if activeAt.After(now) {
+		reference = activeAt.Add(-time.Nanosecond)
+	}
+	slot, err := spec.latestSlot(reference)
+	if err != nil || slot.IsZero() {
+		return time.Time{}, time.Time{}, errors.Join(errProtectionStatus, err)
+	}
+	next = nextProtectionSlot(slot)
+	if next.IsZero() {
+		return time.Time{}, time.Time{}, errProtectionStatus
+	}
+	if !slot.Before(activeAt) && !slot.After(now) {
+		expected = slot.UTC()
+	}
+	return expected, next.UTC(), nil
+}
+
 func (spec ProtectionSchedule) runTick(ctx context.Context, slot time.Time) (_ ProtectionTick, retErr error) {
 	id := spec.Name + "-" + slot.Format("20060102")
 	source, err := spec.snapshotSource(id, slot)

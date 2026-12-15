@@ -13,6 +13,8 @@ const attempt = z.object({
 
 export const protectionObservation = z.object({
   status: z.enum(['waiting', 'unreadable', 'running', 'complete', 'capture_failed', 'remote_failed', 'overdue']),
+  expected_slot: time.optional(),
+  next_due: time.optional(),
   receipt: z.object({
     next_due: time,
     current: attempt,

@@ -9,6 +9,7 @@
   "protection_status.capture_failed": "本地备份失败",
   "protection_status.remote_failed": "站外复制失败",
   "protection_status.overdue": "已错过计划时间",
+  "protection_status.missed_slot": "未执行时段 {{0}}",
   "protection_status.stale": "连接器观测已过期",
   "protection_status.last_attempt": "最近尝试",
   "protection_status.last_success": "最近成功",

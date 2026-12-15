@@ -78,6 +78,60 @@ func TestAcceptanceLocalProtectionStatus(t *testing.T) {
 	send("PUT", diagnosticsSite+"/observation", "agent2", `{"sequence":1000}`, 403, nil)
 }
 
+func TestAcceptanceLocalProtectionStatusFirstRunDeadline(t *testing.T) {
+	db := dbtest.Open(t)
+	actors := seedDiagnostics(t, db)
+	api, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(api)
+	defer server.Close()
+	send := diagnosticSender(t, api, actors)
+	send("POST", diagnosticsConnectorList, "admin", `{"id":"site","agent":"agent"}`, 201, nil)
+	f := prepareProtectionMonitor(t, actors["agent"])
+	var schedule delivery.ProtectionSchedule
+	if err := delivery.DecodeFile(f.schedule, &schedule); err != nil {
+		t.Fatal(err)
+	}
+	slot := f.today.Add(-20 * time.Minute)
+	schedule.At = slot.Format("15:04")
+	if err := os.WriteFile(f.schedule, []byte(workspaceJSON(t, schedule)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	config := map[string]any{"token_file": filepath.Join(f.directory, "token"), "protection_statuses": []map[string]string{{
+		"name": schedule.Name, "file": schedule.StatusFile, "schedule_file": f.schedule, "active_at": slot.Format(time.RFC3339),
+	}}}
+	if err := os.WriteFile(f.connector, []byte(workspaceJSON(t, config)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	expect := func(state string, hasReceipt bool) {
+		t.Helper()
+		awaitLiveConnectorWorkflow(t, state, func() bool {
+			var snapshot localruntime.Snapshot
+			send("GET", diagnosticsSite, "viewer", "", 200, &snapshot)
+			for _, item := range snapshot.Resources {
+				if p := item.Protection; item.Name == "nightly" && p != nil && p.Status == state &&
+					(p.Receipt != nil) == hasReceipt && p.ExpectedSlot.Equal(slot) && p.NextDue.Equal(slot.Add(24*time.Hour)) {
+					return true
+				}
+			}
+			return false
+		})
+	}
+	stop := watchWorkspaceEditFixture(t, server, f.connector)
+	expect("overdue", false)
+	stop()
+	if _, err := delivery.RunProtectionTick(t.Context(), f.schedule, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	watchWorkspaceEditFixture(t, server, f.connector)
+	expect("complete", true)
+}
+
 type protectionMonitorFixture struct {
 	directory string
 	site      string

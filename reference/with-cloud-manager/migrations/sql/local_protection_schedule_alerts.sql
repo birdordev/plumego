@@ -11,13 +11,21 @@ WITH clock AS (
            r.item #>> '{protection,receipt,current,state}' AS state,
            (r.item #>> '{protection,receipt,current,slot}')::timestamptz AS slot,
            (r.item #>> '{protection,receipt,current,finished_at}')::timestamptz AS finished,
-           (r.item #>> '{protection,receipt,next_due}')::timestamptz AS next_due
+           (r.item #>> '{protection,receipt,next_due}')::timestamptz AS next_due,
+           (r.item #>> '{protection,next_due}')::timestamptz AS schedule_next_due,
+           (r.item #>> '{protection,active_at}')::timestamptz AS schedule_active_at,
+           (r.item #>> '{protection,expected_slot}')::timestamptz AS expected_slot
     FROM connectors c CROSS JOIN LATERAL jsonb_array_elements(c.resources) r(item)
     WHERE c.resources @> '[{"kind":"protection-schedule"}]'::jsonb AND r.item->>'kind'='protection-schedule'
 ), sources AS MATERIALIZED (
     SELECT r.*,
-           CASE WHEN r.state IN ('capture_failed','remote_failed') THEN r.finished END AS failure_at,
-           CASE WHEN r.next_due+$4::bigint*interval '1 second'<=clock.now THEN r.next_due END AS missed_slot
+           CASE WHEN r.state IN ('capture_failed','remote_failed') AND (r.schedule_active_at IS NULL OR r.slot>=r.schedule_active_at)
+                THEN r.finished END AS failure_at,
+           GREATEST(
+               CASE WHEN r.schedule_next_due IS NULL AND r.next_due+$4::bigint*interval '1 second'<=clock.now THEN r.next_due END,
+               CASE WHEN (r.slot IS NULL OR r.slot<r.expected_slot)
+                    AND r.expected_slot+$4::bigint*interval '1 second'<=clock.now THEN r.expected_slot END
+           ) AS missed_slot
     FROM receipts r CROSS JOIN clock
 ), opened AS (
     INSERT INTO cmp_project_alerts AS a
@@ -48,7 +56,7 @@ WITH clock AS (
     WHERE (a.tenant_id,a.project_id,a.rule)=($1,$2,'local_protection_schedule_unhealthy') AND a.resolved_at IS NULL
       AND (c.connector_id IS NULL OR c.revoked_at IS NOT NULL OR
            (c.current AND (s.subject IS NULL OR
-                (s.state='complete' AND s.missed_slot IS NULL
+                (s.state='complete' AND s.missed_slot IS NULL AND (s.schedule_active_at IS NULL OR s.slot>=s.schedule_active_at)
                     AND (a.protection_attempt_floor IS NULL OR s.finished>a.protection_attempt_floor)
                     AND (a.protection_slot_floor IS NULL OR s.slot>=a.protection_slot_floor)))))
 )

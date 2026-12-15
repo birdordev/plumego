@@ -29,7 +29,10 @@ export function ProtectionStatusPanel({ resources, current }: { resources: Local
           key: id,
           cells: [
             name,
-            current ? statuses[protection?.status ?? 'unreadable'] : translate('protection_status.stale'),
+            current ? <>{statuses[protection?.status ?? 'unreadable']}
+              {protection?.status === 'overdue' && protection.expected_slot &&
+                <div>{translate('protection_status.missed_slot', dateText(protection.expected_slot))}</div>}</>
+              : translate('protection_status.stale'),
             latest ? <>{dateText(latest.finished_at ?? latest.started_at)}
               {latest.backup_id && <div><bdi>{latest.backup_id}</bdi></div>}</> : undefined,
             lastSuccess?.remote_sha256 ? <details>
@@ -37,7 +40,7 @@ export function ProtectionStatusPanel({ resources, current }: { resources: Local
               <code>{lastSuccess.remote_sha256}</code>
             </details> : dateText(lastSuccess?.finished_at),
             point?.id,
-            dateText(receipt?.next_due),
+            dateText(protection?.next_due ?? receipt?.next_due),
           ],
         }
       })} />
