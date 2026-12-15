@@ -473,6 +473,10 @@ Chrome 在 500 像素宽度验证简体中文、繁体中文及英文的主机�
 
 使用 rclone 1.76.1 的独立 S3、SFTP 和 WebDAV 端点运行 `TestLiveRemoteSnapshotRetention`，三种协议在竞态检查下均通过。每个端点验证周月制品保护、策略变更使旧审批失效、只回收应过期的制品，以及回读两份受保护制品的清单和载荷摘要。检查范围对应质量规则第 17–25、26–31、35–40、45–47 项。 [本地仓库策略](docs/operations/application-delivery.md#本地仓库配额与保留) · [站外保留操作](docs/operations/remote-snapshot-catalog.md#站外保留与回收)
 
+## 定时站外备份完整读回验收记录
+
+2026-12-16 使用 rclone 1.76.1 的独立 S3、SFTP 和 WebDAV 端点运行 `TestLiveScheduledSnapshotReconcilesRemotePublication`。三个端点均通过竞态检查。替换等长载荷后，启用完整读回的计划拒绝确认旧回执、将本次状态记为 `remote_failed`，并保留原本地快照、损坏载荷和上次成功记录。故意移除损坏载荷后，同一时段重试用原快照补齐并通过完整读回。另复验缺失清单、损坏清单和退役标记。 [定时备份回执对账](docs/operations/remote-snapshot-catalog.md#定时备份回执对账)
+
 ## MySQL 与 PostgreSQL 时间点恢复发布验收记录
 
 2026-12-16 在隔离的 Linux arm64 容器中使用 MySQL 8.4.13、同版 `mysqlbinlog` 和 PostgreSQL 17.11。MySQL 回放实际生成的转储和两份二进制日志，PostgreSQL 回放实际物理备份与 WAL。两者均核对截止前的业务样本存在、截止后的样本缺失。最终写授权期间改写 MySQL 暂存回执或 PostgreSQL 暂存配置均阻止发布，目标目录保持不存在。重新执行后发布成功，连接器只读对账得到同一份回执。

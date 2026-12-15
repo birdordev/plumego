@@ -42,8 +42,9 @@ func testScheduledRemotePublication(t *testing.T, rclone, backend string) {
 		Backend: backend, Prefix: "scheduled", RemoteRetention: true}
 	writeRepositoryFixtureJSON(t, transferFile, transfer)
 	writeRepositoryFixtureJSON(t, sourceFileProfile, FilesBackupProfile{Name: "site", BackupID: "configured", Root: source, Repository: repository})
-	writeRepositoryFixtureJSON(t, scheduleFile, ProtectionSchedule{Name: "nightly", Source: "website-files",
-		SourceProfile: sourceFileProfile, TransferProfile: transferFile, Timezone: "UTC", At: "06:00", Missed: "latest"})
+	schedule := ProtectionSchedule{Name: "nightly", Source: "website-files", StatusFile: protectionStatusFixturePath(t, "nightly"),
+		SourceProfile: sourceFileProfile, TransferProfile: transferFile, Timezone: "UTC", At: "06:00", Missed: "latest"}
+	writeRepositoryFixtureJSON(t, scheduleFile, schedule)
 	now := time.Date(2026, 12, 14, 6, 1, 0, 0, time.UTC)
 	initial, err := RunProtectionTick(ctx, scheduleFile, now)
 	if err != nil || initial.State != "created" || initial.Remote == nil || initial.Snapshot == nil {
@@ -54,10 +55,57 @@ func testScheduledRemotePublication(t *testing.T, rclone, backend string) {
 	}
 	transfer.BackupID = initial.Remote.ID
 	writeRepositoryFixtureJSON(t, transferFile, transfer)
+	// SFTP can save detected capabilities to the rclone configuration on first use.
+	// Reconfirm with the resulting configuration before testing cached receipt replay.
+	healthy, err := RunProtectionTick(ctx, scheduleFile, now)
+	if err != nil || healthy.Remote == nil || *healthy.Remote != *initial.Remote {
+		t.Fatalf("healthy scheduled replay changed the original receipt: %+v, %v", healthy, err)
+	}
 	digest := initial.Remote.ManifestSHA256
-	manifest, _, err := transfer.fetchManifest(ctx, digest)
+	manifest, meta, err := transfer.fetchManifest(ctx, digest)
 	if err != nil {
 		t.Fatal(err)
+	}
+	corruptPayload := bytes.Repeat([]byte("X"), int(meta.Bytes))
+	remotePayload := transfer.remotePath(digest, "payload")
+	if err := transfer.deleteRemoteSnapshotObject(ctx, digest, "payload"); err != nil {
+		t.Fatal(err)
+	}
+	corrupt := transfer.run(ctx, "rcat", remotePayload)
+	corrupt.Stdin = bytes.NewReader(corruptPayload)
+	if err := corrupt.Run(); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := RunProtectionTick(ctx, scheduleFile, now)
+	if err != nil || legacy.Remote == nil || *legacy.Remote != *initial.Remote {
+		t.Fatalf("existing schedule no longer uses publication reconciliation: %+v, %v", legacy, err)
+	}
+	schedule.VerifyRemoteOnReplay = true
+	writeRepositoryFixtureJSON(t, scheduleFile, schedule)
+	failed, err := RunProtectionTick(ctx, scheduleFile, now.Add(time.Second))
+	if !errors.Is(err, errSnapshotTransfer) || failed.Remote != nil || failed.Snapshot == nil || *failed.Snapshot != *initial.Snapshot {
+		t.Fatalf("scheduled payload verification did not report corruption: %+v, %v", failed, err)
+	}
+	report, err := ReadProtectionStatus(schedule.StatusFile)
+	if err != nil || report.Current.State != protectionRemoteFailed || report.Current.RemoteSHA256 != "" ||
+		report.LastSuccess == nil || report.LastSuccess.RemoteSHA256 != digest || report.Current.BackupID != initial.Snapshot.ID {
+		t.Fatalf("invalid protection status after corrupt remote payload: %+v, %v", report, err)
+	}
+	unchanged, err := transfer.smallOutput(ctx, meta.Bytes, "cat", remotePayload)
+	if err != nil || !bytes.Equal(unchanged, corruptPayload) {
+		t.Fatalf("scheduled verification overwrote corrupt payload: %v", err)
+	}
+	if err := transfer.deleteRemoteSnapshotObject(ctx, digest, "payload"); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Second)
+	recovered, err := RunProtectionTick(ctx, scheduleFile, now)
+	if err != nil || recovered.Remote == nil || *recovered.Remote != *initial.Remote {
+		t.Fatalf("scheduled transfer could not republish the original payload: %+v, %v", recovered, err)
+	}
+	confirmed, err := RunProtectionTick(ctx, scheduleFile, now)
+	if err != nil || confirmed.Remote == nil || *confirmed.Remote != *initial.Remote {
+		t.Fatalf("full readback of the repaired payload failed: %+v, %v", confirmed, err)
 	}
 	for _, name := range []string{"manifest.json", "payload"} {
 		if err := transfer.deleteRemoteSnapshotObject(ctx, digest, name); err != nil {
@@ -85,7 +133,7 @@ func testScheduledRemotePublication(t *testing.T, rclone, backend string) {
 	if err := transfer.deleteRemoteSnapshotObject(ctx, digest, remoteRetirementFile); err != nil {
 		t.Fatal(err)
 	}
-	corrupt := transfer.run(ctx, "rcat", transfer.remotePath(digest, "manifest.json"))
+	corrupt = transfer.run(ctx, "rcat", transfer.remotePath(digest, "manifest.json"))
 	corrupt.Stdin = bytes.NewBufferString("{}")
 	if err := corrupt.Run(); err != nil {
 		t.Fatal(err)

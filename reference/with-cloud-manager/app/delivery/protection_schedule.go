@@ -11,14 +11,15 @@ import (
 )
 
 type ProtectionSchedule struct {
-	Name            string `json:"name"`
-	Timezone        string `json:"timezone"`
-	At              string `json:"at"`
-	Missed          string `json:"missed"`
-	Source          string `json:"source"`
-	SourceProfile   string `json:"source_profile"`
-	TransferProfile string `json:"transfer_profile,omitempty"`
-	StatusFile      string `json:"status_file,omitempty"`
+	Name                 string `json:"name"`
+	Timezone             string `json:"timezone"`
+	At                   string `json:"at"`
+	Missed               string `json:"missed"`
+	Source               string `json:"source"`
+	SourceProfile        string `json:"source_profile"`
+	TransferProfile      string `json:"transfer_profile,omitempty"`
+	VerifyRemoteOnReplay bool   `json:"verify_remote_on_replay,omitempty"`
+	StatusFile           string `json:"status_file,omitempty"`
 }
 
 type ProtectionTick struct {
@@ -41,7 +42,8 @@ type scheduledSnapshotSource struct {
 func (s ProtectionSchedule) latestSlot(now time.Time) (time.Time, error) {
 	if !namePattern.MatchString(s.Name) || len(s.Name) > 45 || len(s.Timezone) > 80 || s.Timezone == "Local" ||
 		(s.Missed != "latest" && s.Missed != "skip") || !safeAbsolute(s.SourceProfile) ||
-		(s.TransferProfile != "" && !safeAbsolute(s.TransferProfile)) {
+		(s.TransferProfile != "" && !safeAbsolute(s.TransferProfile)) ||
+		(s.VerifyRemoteOnReplay && s.TransferProfile == "") {
 		return time.Time{}, errors.New("invalid backup schedule")
 	}
 	location, err := time.LoadLocation(s.Timezone)
@@ -183,7 +185,7 @@ func (spec ProtectionSchedule) runTick(ctx context.Context, slot time.Time) (_ P
 			return tick, errors.New("scheduled transfer repository differs from the backup repository")
 		}
 		transfer.BackupID = id
-		receipt, err := scheduledTransfer(ctx, transfer, *tick.Snapshot)
+		receipt, err := scheduledTransfer(ctx, transfer, *tick.Snapshot, spec.VerifyRemoteOnReplay)
 		if err != nil {
 			return tick, err
 		}
@@ -253,7 +255,7 @@ func (s ProtectionSchedule) snapshotSource(id string, slot time.Time) (scheduled
 	return scheduledSnapshotSource{backup: db.backupMySQL, repository: db.profile.BackupRoot, name: db.bundle.Application.Name}, nil
 }
 
-func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer, snapshot SnapshotManifest) (_ SnapshotTransferReceipt, retErr error) {
+func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer, snapshot SnapshotManifest, verifyRemoteOnReplay bool) (_ SnapshotTransferReceipt, retErr error) {
 	repo, err := openSnapshotRepository(ctx, transfer.Repository)
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
@@ -285,7 +287,7 @@ func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer, snapshot 
 	cacheOK := DecodeFile(stamp, &cached) == nil && cached.ID == transfer.BackupID && cached.ManifestSHA256 == digest &&
 		cached.Backend == transfer.Backend && cached.Bytes == snapshot.Bytes && cached.ResumedBytes == 0
 	if cacheOK {
-		present, err := transfer.confirmScheduledPublication(ctx, digest)
+		present, err := transfer.confirmScheduledPublication(ctx, digest, verifyRemoteOnReplay)
 		if err != nil {
 			return SnapshotTransferReceipt{}, err
 		}
@@ -315,7 +317,7 @@ func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer, snapshot 
 	return receipt, nil
 }
 
-func (t SnapshotTransfer) confirmScheduledPublication(ctx context.Context, digest string) (bool, error) {
+func (t SnapshotTransfer) confirmScheduledPublication(ctx context.Context, digest string, verifyPayload bool) (bool, error) {
 	objects, err := t.listRemoteObjects(ctx, t.RemoteRetention)
 	if err != nil {
 		return false, err
@@ -324,10 +326,17 @@ func (t SnapshotTransfer) confirmScheduledPublication(ctx context.Context, diges
 	if files.retirement {
 		return false, errRemoteRetirementPending
 	}
-	if files.manifest {
-		if _, _, err := t.fetchManifest(ctx, digest); err != nil {
-			return false, err
+	if !files.manifest {
+		return false, nil
+	}
+	_, meta, err := t.fetchManifest(ctx, digest)
+	if err != nil {
+		return false, err
+	}
+	if files.payload && verifyPayload {
+		if err := t.verifyRemote(ctx, t.remotePath(digest, "payload"), meta); err != nil {
+			return false, errors.Join(err, ctx.Err())
 		}
 	}
-	return files.manifest && files.payload, nil
+	return files.payload, nil
 }

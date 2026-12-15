@@ -94,9 +94,11 @@ site-delivery snapshot-remote-retention-apply -snapshot-transfer "$remote" -remo
 
 同一计划日重试 `protection-tick` 时，本地回执用于定位已确认的远端制品。重试会列出该编号下的对象，并核对远端清单摘要。清单或载荷缺失时，命令用同一份已验证的本地快照补齐缺失对象，再返回远端回执。远端读取失败、清单损坏或保留配置下存在退役标记时，命令返回错误并保留本地快照。
 
-正常回执对账只核对载荷是否存在。需要检验载荷的完整字节和摘要时，单独执行 `snapshot-remote-verify`。修复缺失对象的路径会完整核验远端载荷后再确认回执。
+在使用 `transfer_profile` 的备份计划里设置 `"verify_remote_on_replay": true`，同一时段复用回执前会读取完整的远端载荷，并校验字节数和 SHA-256。若校验失败，本次对账返回错误。已启用状态文件的计划会记录 `remote_failed`，保留上次成功信息。本地快照及损坏的远端对象保留供核查。对账会产生一次完整的远端读流量，沿用传输配置的带宽上限。
 
-设置 `PLUMEGO_SNAPSHOT_RCLONE` 并运行 `go test -race ./app/delivery -run TestLiveScheduledSnapshotReconcilesRemotePublication`，可在隔离的 S3、SFTP、WebDAV 端点复现同日丢失清单和载荷、原快照补齐、损坏清单拒绝和退役保护。
+未启用此选项时，正常回执对账核对载荷是否存在。可单独执行 `snapshot-remote-verify` 完整查验。两种设置下，修复缺失对象时都会先完整核验远端载荷，再确认回执。
+
+设置 `PLUMEGO_SNAPSHOT_RCLONE` 并运行 `go test -race ./app/delivery -run TestLiveScheduledSnapshotReconcilesRemotePublication`，可在隔离的 S3、SFTP、WebDAV 端点复现丢失或损坏的清单、同长度载荷损坏、原快照补齐、备份状态记录和退役保护。
 
 ### 在控制台查看备份计划
 
