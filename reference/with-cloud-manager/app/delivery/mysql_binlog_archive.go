@@ -53,6 +53,10 @@ func ArchiveMySQLBinlogs(ctx context.Context, profile string) (MySQLArchiveRecei
 	if err := DecodeFile(profile, &p); err != nil {
 		return MySQLArchiveReceipt{}, err
 	}
+	return p.archive(ctx)
+}
+
+func (p MySQLArchiveProfile) archive(ctx context.Context) (MySQLArchiveReceipt, error) {
 	prefix, first := mysqlLogNumber(p.FirstLog)
 	if first < 1 || !mysqlServerUUID.MatchString(p.ServerUUID) || !validUnitPath(p.MySQLBinlog) ||
 		!hexDigestPattern.MatchString(p.BinlogSHA256) || !disjointSnapshotLocations(p.Archive, p.DataDirectory) ||
@@ -72,12 +76,12 @@ func ArchiveMySQLBinlogs(ctx context.Context, profile string) (MySQLArchiveRecei
 	return p.archiveClosedLogs(ctx, prefix, first)
 }
 
-func (p MySQLArchiveProfile) archiveClosedLogs(ctx context.Context, prefix string, first int) (MySQLArchiveReceipt, error) {
+func (p MySQLArchiveProfile) archiveClosedLogs(ctx context.Context, prefix string, first int) (_ MySQLArchiveReceipt, retErr error) {
 	dst, lock, err := lockDeliveryDirectory(ctx, p.Archive, errMySQLArchive)
 	if err != nil {
 		return MySQLArchiveReceipt{}, err
 	}
-	defer func() { _ = errors.Join(lock.Close(), dst.Close()) }()
+	defer func() { retErr = errors.Join(retErr, lock.Close(), dst.Close()) }()
 	if err := p.verifySourceUUID(); err != nil {
 		return MySQLArchiveReceipt{}, err
 	}
@@ -85,7 +89,7 @@ func (p MySQLArchiveProfile) archiveClosedLogs(ctx context.Context, prefix strin
 	if err != nil {
 		return MySQLArchiveReceipt{}, err
 	}
-	defer func() { _ = src.Close() }()
+	defer func() { retErr = errors.Join(retErr, src.Close()) }()
 	earliest, active, err := readMySQLLogIndex(src, prefix)
 	if err != nil {
 		return MySQLArchiveReceipt{}, err
@@ -117,12 +121,12 @@ func (p MySQLArchiveProfile) archiveClosedLogs(ctx context.Context, prefix strin
 	return result, nil
 }
 
-func (p MySQLArchiveProfile) verifySourceUUID() error {
+func (p MySQLArchiveProfile) verifySourceUUID() (retErr error) {
 	root, err := os.OpenRoot(p.DataDirectory)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	data, err := readMySQLMetadata(root, "auto.cnf", 4096)
 	if err != nil {
 		return err
@@ -143,12 +147,12 @@ func (p MySQLArchiveProfile) verifySourceUUID() error {
 	return nil
 }
 
-func readMySQLMetadata(root *os.Root, name string, limit int64) ([]byte, error) {
+func readMySQLMetadata(root *os.Root, name string, limit int64) (_ []byte, retErr error) {
 	file, info, err := openWorkspaceRegularFile(root, name)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	if info.Mode().Perm()&0027 != 0 || info.Size() > limit {
 		return nil, errMySQLArchive
 	}
@@ -164,7 +168,10 @@ func mysqlLogNumber(name string) (string, int) {
 	if len(match) != 3 {
 		return "", 0
 	}
-	n, _ := strconv.Atoi(match[2])
+	n, err := strconv.Atoi(match[2])
+	if err != nil {
+		return "", 0
+	}
 	return match[1], n
 }
 
@@ -252,17 +259,17 @@ func mysqlArchiveNext(root *os.Root, identity mysqlArchiveIdentity, prefix strin
 	return first + len(numbers), nil
 }
 
-func compareMySQLArchiveTail(ctx context.Context, src, archive *os.Root, name string) error {
+func compareMySQLArchiveTail(ctx context.Context, src, archive *os.Root, name string) (retErr error) {
 	file, info, err := openWorkspaceRegularFile(src, name)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	target, targetInfo, err := openWorkspaceRegularFile(archive, name)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = target.Close() }()
+	defer func() { retErr = errors.Join(retErr, target.Close()) }()
 	if info.Size() <= 4 || info.Size() != targetInfo.Size() {
 		return errMySQLArchive
 	}
@@ -276,12 +283,12 @@ func compareMySQLArchiveTail(ctx context.Context, src, archive *os.Root, name st
 	return nil
 }
 
-func (p MySQLArchiveProfile) archiveMySQLLog(ctx context.Context, src, dst *os.Root, name string) (DatabaseLogArchiveEntry, error) {
+func (p MySQLArchiveProfile) archiveMySQLLog(ctx context.Context, src, dst *os.Root, name string) (_ DatabaseLogArchiveEntry, retErr error) {
 	file, info, err := openWorkspaceRegularFile(src, name)
 	if err != nil {
 		return DatabaseLogArchiveEntry{}, err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	if info.Size() <= 4 || info.Mode().Perm()&0027 != 0 {
 		return DatabaseLogArchiveEntry{}, errMySQLArchive
 	}

@@ -281,6 +281,15 @@ site-delivery mysql-binlog-archive -mysql-binlog-profile "$archive_profile"
 
 部署 `deploy/site-delivery/systemd` 下的同名模板后，可启用 `plumego-mysql-binlog@站点.timer`。默认以 `mysql` 身份读取 `/etc/plumego/site-delivery/mysql-binlog/<站点>.json`，写入预建的私有目录 `/var/lib/plumego/mysql-binlog/<站点>`。每次最多归档 16 份已关闭日志，回执报告正在写入的日志、下一待归档位置和本次实际归档的摘要。归档校验工具使用 profile 固定的可执行文件。归档器发现连续性中断、来源变化或已有文件冲突会停止。运维侧监控服务失败与 `caught_up=false` 的持续时间。
 
+模板将健康状态保存在独立私有目录 `/var/lib/plumego/mysql-binlog-status/<站点>`。每次归档尝试原子更新检查时间、最后追平时间和已观测积压起点。归档失败立即反映为服务失败，连续积压达到五分钟时归档后的健康检查也会使服务失败。可在归档任务之外定期执行以下只读检查，发现超过五分钟没有完成检查的站点。更换归档期或配置时使用独立状态目录，原状态不会被新配置覆盖。
+
+```sh
+site-delivery mysql-binlog-health -mysql-binlog-profile "$archive_profile" \
+  -mysql-binlog-status-directory "$status_directory"
+```
+
+检查输出 `healthy`、`lagging`、`stale` 或 `failed`，后三种返回非零退出码。两项时限可用 `-mysql-binlog-max-status-age` 和 `-mysql-binlog-max-backlog-age` 调整。积压以已关闭且尚未归档的日志为准，计时从首次发现积压开始。
+
 按 RPO 规划数据库日志轮转和源保留期。定时器归档由 MySQL 关闭的日志，低写入量时可由独立数据库管理员定时轮转。每个归档期最多 4,096 份日志，开始下一归档期前先验证新基线。使用自动归档目录恢复时，恢复配置也须填写对应的 `server_uuid`，并提供经验证的日志范围及摘要。 [MySQL 二进制日志文档](https://dev.mysql.com/doc/refman/8.4/en/binary-log.html)
 
 ### MySQL 按日志位置恢复

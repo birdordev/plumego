@@ -201,7 +201,7 @@ func nextProtectionSlot(slot time.Time) time.Time {
 	return time.Time{}
 }
 
-func writeProtectionStatus(root *os.Root, name string, report ProtectionStatus) (retErr error) {
+func writeProtectionStatus(root *os.Root, name string, report ProtectionStatus) error {
 	if !report.Valid() {
 		return errProtectionStatus
 	}
@@ -209,6 +209,10 @@ func writeProtectionStatus(root *os.Root, name string, report ProtectionStatus) 
 	if err != nil {
 		return err
 	}
+	return replaceProtectionStatus(root, name, data)
+}
+
+func replaceProtectionStatus(root *os.Root, name string, data []byte) (retErr error) {
 	stage := "." + name + ".pending"
 	if err := root.Remove(stage); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
