@@ -2,8 +2,10 @@ package localruntime
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,6 +46,9 @@ func testLiveCacheAOFRestore(t *testing.T, profile string) {
 	var private delivery.CacheAOFApprovalProfile
 	if err := delivery.DecodeFile(profile, &private); err != nil {
 		t.Fatal(err)
+	}
+	if private.NetworkID != "" && os.Getenv("PLUMEGO_CACHE_AOF_NETWORK_DRIFT") == "1" {
+		verifyCacheAOFNetworkDrift(t, private, cfg, first)
 	}
 	if len(private.Shards) > 1 {
 		shard := private.Shards[len(private.Shards)-1]
@@ -87,12 +92,77 @@ func testLiveCacheAOFRestore(t *testing.T, profile string) {
 	if _, ok := second.checkCacheAOFEvidence(OperationReceipt{SHA256: plan.SHA256, State: state, CacheAOFRestore: receipt}, time.Now()); !ok {
 		t.Fatal("control plane did not accept genuine cache restore evidence")
 	}
+	if private.NetworkID == "" && os.Getenv("PLUMEGO_CACHE_AOF_READBACK_DRIFT") == "1" {
+		verifyCacheAOFReadbackDrift(t, private, cfg, second)
+	}
 	state, sent, observed, err := cacheAOFOperation(ctx, cfg, second, false, func(context.Context) error {
 		t.Error("read-only reconciliation requested write authorization")
 		return denied
 	})
 	if err != nil || state != "restored" || sent || observed == nil || *observed != *receipt {
 		t.Fatalf("immutable readback: %q %t %+v %v", state, sent, observed, err)
+	}
+}
+
+func verifyCacheAOFReadbackDrift(t *testing.T, profile delivery.CacheAOFApprovalProfile, cfg collectorConfig, op Operation) {
+	t.Helper()
+	op.ID = "cache-restore-readback-drift"
+	key := "fixture-readback-" + rand.Text()
+	command := func(ctx context.Context, args ...string) error {
+		prefix := []string{"--host", "unix://" + profile.EngineSocket, "exec", profile.Name + "-aof-01", profile.Engine + "-cli", "-e"}
+		return exec.CommandContext(ctx, profile.DockerBinary, append(prefix, args...)...).Run()
+	}
+	var changed bool
+	defer func() {
+		if changed {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			if err := command(ctx, "DEL", key); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	authorize := func(ctx context.Context) error {
+		err := command(ctx, "SET", key, "fixture")
+		changed = err == nil
+		return err
+	}
+	state, sent, receipt, err := cacheAOFOperation(t.Context(), cfg, op, true, authorize)
+	if state != "" || !sent || receipt != nil || !changed || err == nil || !strings.Contains(err.Error(), "cache AOF key count does not match approval") {
+		t.Fatalf("changed data reached receipt publication: state=%q sent=%t changed=%t err=%v", state, sent, changed, err)
+	}
+}
+
+func verifyCacheAOFNetworkDrift(t *testing.T, profile delivery.CacheAOFApprovalProfile, cfg collectorConfig, op Operation) {
+	t.Helper()
+	name := "plm-aof-peer-" + strings.ToLower(rand.Text())
+	docker := func(ctx context.Context, args ...string) error {
+		return exec.CommandContext(ctx, profile.DockerBinary, append([]string{"--host", "unix://" + profile.EngineSocket}, args...)...).Run()
+	}
+	calls := 0
+	var created bool
+	defer func() {
+		if !created {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := docker(ctx, "container", "rm", "--force", "--volumes", name); err != nil {
+			t.Error(err)
+		}
+	}()
+	authorize := func(ctx context.Context) error {
+		calls++
+		if err := docker(ctx, "container", "create", "--pull=never", "--name", name, "--network", profile.NetworkID,
+			"--entrypoint", profile.Engine+"-server", profile.Image, "--bind", "127.0.0.1", "--save", ""); err != nil {
+			return err
+		}
+		created = true
+		return docker(ctx, "container", "start", name)
+	}
+	state, sent, receipt, err := cacheAOFOperation(t.Context(), cfg, op, true, authorize)
+	if state != "" || sent || receipt != nil || err == nil || calls != 1 || !strings.Contains(err.Error(), "cache AOF network contains another workload") {
+		t.Fatalf("unexpected peer was authorized: state=%q sent=%t calls=%d err=%v", state, sent, calls, err)
 	}
 }
 

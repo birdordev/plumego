@@ -120,11 +120,6 @@ func ExecuteCacheAOFRestore(ctx context.Context, file, operation, fingerprint st
 	if err != nil {
 		return empty, dispatched, err
 	}
-	if execute {
-		if err := authorize(ctx); err != nil {
-			return empty, dispatched, restorePhase("authorization", err)
-		}
-	}
 	report, err := recordCacheAOFRestore(root, actual, operation, fingerprint, observation)
 	return report, dispatched, restorePhase("receipt", err)
 }
@@ -167,11 +162,8 @@ func (p CacheAOFApprovalProfile) restore(ctx context.Context, nodes []cacheAOFNo
 		if node.status == "running" {
 			continue
 		}
-		if err := p.verifyNetwork(ctx, nodes); err != nil {
-			return sent, restorePhase("destination", err)
-		}
-		if err := authorize(ctx); err != nil {
-			return sent, restorePhase("authorization", err)
+		if err := p.authorizeCacheAOFNode(ctx, nodes, i, binding, authorize); err != nil {
+			return sent, err
 		}
 		if node.id == "" {
 			sent = true
@@ -183,15 +175,15 @@ func (p CacheAOFApprovalProfile) restore(ctx context.Context, nodes []cacheAOFNo
 				return sent, restorePhase("container_create", errors.Join(errCacheAOFRestore, err))
 			}
 			nodes[i] = node
-			if err := authorize(ctx); err != nil {
-				return sent, restorePhase("authorization", err)
+			if err := p.authorizeCacheAOFNode(ctx, nodes, i, binding, authorize); err != nil {
+				return sent, err
 			}
 		}
 		if err := p.uploadNode(ctx, node, p.Shards[i], staged); err != nil {
 			return sent, restorePhase("upload", err)
 		}
-		if err := authorize(ctx); err != nil {
-			return sent, restorePhase("authorization", err)
+		if err := p.authorizeCacheAOFNode(ctx, nodes, i, binding, authorize); err != nil {
+			return sent, err
 		}
 		if err := p.docker(ctx, "container", "start", node.id).Run(); err != nil {
 			return sent, restorePhase("container_start", err)
@@ -203,6 +195,25 @@ func (p CacheAOFApprovalProfile) restore(ctx context.Context, nodes []cacheAOFNo
 		nodes[i] = current
 	}
 	return sent, nil
+}
+
+func (p CacheAOFApprovalProfile) authorizeCacheAOFNode(ctx context.Context, nodes []cacheAOFNode, i int, binding string,
+	authorize func(context.Context) error,
+) error {
+	if err := authorize(ctx); err != nil {
+		return restorePhase("authorization", err)
+	}
+	if err := p.verifyEngine(ctx); err != nil {
+		return restorePhase("destination", err)
+	}
+	if err := p.verifyNetwork(ctx, nodes); err != nil {
+		return restorePhase("destination", err)
+	}
+	current, err := p.inspectNode(ctx, i, binding)
+	if err != nil || current != nodes[i] {
+		return restorePhase("destination", errors.Join(errCacheAOFRestore, err))
+	}
+	return ctx.Err()
 }
 
 func (p CacheAOFApprovalProfile) readBack(ctx context.Context, nodes []cacheAOFNode, binding string,
@@ -226,25 +237,45 @@ func (p CacheAOFApprovalProfile) readBack(ctx context.Context, nodes []cacheAOFN
 			return "", restorePhase("topology", err)
 		}
 		if execute {
-			if err := p.configureCluster(ctx, nodes, ids, authorize); err != nil {
+			guard := func(ctx context.Context) error {
+				if err := authorize(ctx); err != nil {
+					return err
+				}
+				if err := p.checkCacheAOFNodes(ctx, nodes, binding); err != nil {
+					return err
+				}
+				current, err := p.clusterIDs(ctx, nodes)
+				if err != nil || !slices.Equal(current, ids) {
+					return errors.Join(errCacheAOFRestore, err)
+				}
+				return ctx.Err()
+			}
+			if err := p.configureCluster(ctx, nodes, ids, guard); err != nil {
 				return "", restorePhase("topology", err)
 			}
 			if err := p.waitCluster(ctx, nodes, ids); err != nil {
 				return "", restorePhase("topology", err)
 			}
-		} else if err := p.verifyCluster(ctx, nodes, ids); err != nil {
+		}
+	}
+	if execute {
+		if err := authorize(ctx); err != nil {
+			return "", restorePhase("authorization", err)
+		}
+		if err := p.checkCacheAOFNodes(ctx, nodes, binding); err != nil {
+			return "", restorePhase("destination", err)
+		}
+	}
+	if p.NetworkID != "" {
+		if err := p.verifyCluster(ctx, nodes, ids); err != nil {
 			return "", restorePhase("topology", err)
 		}
 	}
 	if err := p.verifyData(ctx, nodes); err != nil {
 		return "", restorePhase("readback", err)
 	}
-	current, err := p.preflight(ctx, binding)
-	if err != nil {
+	if err := p.checkCacheAOFNodes(ctx, nodes, binding); err != nil {
 		return "", restorePhase("destination", err)
-	}
-	if !slices.Equal(current, nodes) {
-		return "", restorePhase("destination", errors.New("cache AOF target changed during readback"))
 	}
 	var observations strings.Builder
 	for _, node := range nodes {
@@ -252,6 +283,17 @@ func (p CacheAOFApprovalProfile) readBack(ctx context.Context, nodes []cacheAOFN
 	}
 	observations.WriteString(strings.Join(ids, "\x00"))
 	return sum([]byte(observations.String())), nil
+}
+
+func (p CacheAOFApprovalProfile) checkCacheAOFNodes(ctx context.Context, nodes []cacheAOFNode, binding string) error {
+	current, err := p.preflight(ctx, binding)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(current, nodes) {
+		return errors.New("cache AOF target changed during recovery")
+	}
+	return ctx.Err()
 }
 
 func recordCacheAOFRestore(root *os.Root, plan CacheAOFApproval, operation, fingerprint, observation string) (CacheAOFRestoreEvidence, error) {

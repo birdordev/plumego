@@ -421,9 +421,9 @@ Standalone 使用一个分片且省略 `slots`。集群为每个分片提供 `sl
 site-delivery cache-aof-restore-plan -cache-aof "$approval_profile" -id restore-cache > restore-cache.json
 ```
 
-将私有配置路径加入连接器 `cache_aof_restore_profiles`，启用 `operation_workers` 与 `operation_journal`。在「应用交付」导入计划，由另一位审批人核对恢复点和摘要。连接器在创建容器、暂存制品、启动和调整槽位前复核授权。撤权或命令失败后，管理员核对旧操作再重新审批。新审批复用绑定一致的容器，继续尚未完成的加载或槽位重建。已退出的容器需要现场对账。完成后回执记录 RPO／RTO 及正在运行的目标身份摘要。交接时再按业务审批配置副本、接入客户端和切换流量。
+将私有配置路径加入连接器 `cache_aof_restore_profiles`，启用 `operation_workers` 与 `operation_journal`。在「应用交付」导入计划，由另一位审批人核对恢复点和摘要。创建容器、上传制品、启动及调整槽位时，连接器在授权返回后重新检查 Docker 引擎、隔离网络和目标身份。集群命令还核对原生节点 ID。最终授权后重新核验槽位与数据样本，再记录 RPO／RTO。撤权或命令失败后，核对旧操作再重新审批。新审批复用绑定一致的容器，继续未完成的加载或槽位重建。已退出的容器需要现场对账。接入客户端和切换流量仍需独立业务审批。
 
-本地验收可分别用 `PLUMEGO_REDIS_AOF_RESTORE`、`PLUMEGO_VALKEY_AOF_RESTORE` 和 `PLUMEGO_STANDALONE_AOF_RESTORE` 运行 `TestLiveCacheAOFRestore`。这些用例仅面向可丢弃的测试环境，测试会短暂改写一个后置分片的 AOF。`TestAcceptanceLocalCacheAOFRecovery` 配合 `CLOUD_MANAGER_TEST_DATABASE_URL`、`PLUMEGO_API_AOF_RESTORE` 可运行从审批 API 到真实连接器的集群验收。
+本地验收可分别用 `PLUMEGO_REDIS_AOF_RESTORE`、`PLUMEGO_VALKEY_AOF_RESTORE` 和 `PLUMEGO_STANDALONE_AOF_RESTORE` 运行 `TestLiveCacheAOFRestore`。使用可丢弃环境，测试会短暂改写一个后置分片的 AOF。`PLUMEGO_CACHE_AOF_NETWORK_DRIFT=1` 在集群写授权期间加入未登记容器。`PLUMEGO_CACHE_AOF_READBACK_DRIFT=1` 在单节点的最终授权期间加入一个测试键。两个用例均验证相应变更阻止发布成功回执。`TestAcceptanceLocalCacheAOFRecovery` 配合 `CLOUD_MANAGER_TEST_DATABASE_URL` 和 `PLUMEGO_API_AOF_RESTORE` 可联测审批 API 与真实连接器。
 
 #### 从控制台发起 Redis 或 Valkey AOF 恢复
 

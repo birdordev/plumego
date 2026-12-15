@@ -417,6 +417,12 @@
 
 独立 PostgreSQL 18.4 以竞态检查运行网站统计的 API 夹具，日历史、历史回填和采集源健康三个用例通过。数据库夹具独立验证汇总与告警合同。 [网站访问统计](docs/inventory/local-connectors.md#网站访问统计)
 
+## Redis 与 Valkey AOF 恢复验收记录
+
+2026-12-16 在隔离的 Ubuntu arm64 和 Docker 29.1.3 上，用 Redis 7.0.15、Valkey 8.0.6 的真实二进制构建固定摘要的测试镜像。`TestLiveCacheAOFRestore` 通过 Redis 和 Valkey 的三分片恢复以及 Redis 单节点恢复。集群各覆盖全部 16384 个槽位，并核对恢复键、业务样本和剩余 TTL。授权期间隔离网络出现额外容器时，操作拒绝派发。单节点最终授权期间新增的测试键阻止生成成功回执。
+
+PostgreSQL 16 支撑的 `TestLiveCacheAOFConsoleWorkflow` 在以上三种模式均通过，覆盖独立审批和首份成功回执丢失后的只读对账。Redis 集群、Valkey 集群、Redis 单节点的夹具回执分别记录 RPO／RTO 为 629／99818 毫秒、655／154841 毫秒、234／186457 毫秒，均达到本次设定的目标。RTO 包含故障标记后等待审批和执行的时间。`TestAcceptanceLocalCacheAOFRecovery` 也使用独立的 Redis 三分片恢复目标通过。 [恢复操作与验收](docs/operations/application-delivery.md)
+
 ## Kubernetes Local PV 文件恢复验收记录
 
 2026-12-16 在隔离的 Ubuntu arm64 和 K3s `v1.34.11+k3s1` 上，从只读源 Local PV 备份业务样本及隐藏文件，向另一个 UID 的 Local PV 恢复。真实传输 Pod 以只读 Kubernetes 身份执行。最终写授权回调改写暂存样本时，连接器拒绝发布并清理暂存目录。随后重新执行成功，报告的样本核验时间晚于最终授权时间。目标 PVC 进入终止状态后，实际 API 预检返回 `precondition_failed`，目标目录保持空位。
