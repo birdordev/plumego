@@ -13,10 +13,11 @@ import (
 )
 
 type lifecycleDependencies struct {
-	ImageID     string
-	NetworkID   string
-	NetworkName string
-	Volumes     []lifecycleVolume
+	ImageID       string
+	NetworkID     string
+	NetworkName   string
+	Volumes       []lifecycleVolume
+	nativeVolumes bool
 }
 
 type lifecycleVolume struct {
@@ -29,7 +30,24 @@ func (d lifecycleDependencies) fingerprint() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if d.nativeVolumes {
+		return digest(append([]byte("podman-native-volumes\x00"), raw...)), nil
+	}
 	return digest(raw), nil
+}
+
+func (d lifecycleDependencies) matchesReadback(expected string, legacy bool) (bool, error) {
+	current, err := d.fingerprint()
+	if err != nil || current == expected || !legacy || !d.nativeVolumes {
+		return current == expected && err == nil, err
+	}
+	d.nativeVolumes = false
+	d.Volumes = slices.Clone(d.Volumes)
+	for i := range d.Volumes {
+		d.Volumes[i].CreatedAt = d.Volumes[i].CreatedAt.Truncate(time.Second)
+	}
+	prior, err := d.fingerprint()
+	return prior == expected && err == nil, err
 }
 
 type lifecycleContainerState struct {
@@ -61,7 +79,7 @@ func (p containerLifecycle) dependencies(ctx context.Context) (lifecycleDependen
 			return lifecycleDependencies{}, ErrConflict
 		}
 	}
-	result := lifecycleDependencies{ImageID: p.ImageID, NetworkName: "none"}
+	result := lifecycleDependencies{ImageID: p.ImageID, NetworkName: "none", nativeVolumes: p.Runtime == "podman" && len(p.Volumes) != 0}
 	if p.NetworkID != "" {
 		var network struct {
 			ID                  string `json:"Id"`
@@ -76,8 +94,8 @@ func (p containerLifecycle) dependencies(ctx context.Context) (lifecycleDependen
 		result.NetworkID, result.NetworkName = network.ID, network.Name
 	}
 	for _, mount := range p.Volumes {
-		var volume volumeObservation
-		if err := dockerGet(ctx, p.client, "http://docker", "/volumes/"+url.PathEscape(mount.Name), "", &volume); err != nil {
+		volume, err := readEngineVolume(ctx, p.client, p.Runtime, mount.Name)
+		if err != nil {
 			return lifecycleDependencies{}, err
 		}
 		if volume.Name != mount.Name || volume.CreatedAt.IsZero() || volume.Scope != "local" || volume.Driver != "local" || len(volume.Options) != 0 {

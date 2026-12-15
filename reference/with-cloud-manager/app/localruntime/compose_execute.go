@@ -124,7 +124,7 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 		return "", false, nil, operationError("plan", errors.Join(errComposePlan, err))
 	}
 	if catalog.Uninstall != nil {
-		return executeComposeUninstall(ctx, config, profile, client, catalog, raw, execute, beforeWrite)
+		return executeComposeUninstall(ctx, config, profile, client, catalog, raw, execute, op.WriteAuthorizedAt != nil, beforeWrite)
 	}
 	frozen, cleanup, err := freezeCompose(profile, raw)
 	if err != nil {

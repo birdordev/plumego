@@ -75,8 +75,8 @@ func (p resourceEngine) readResource(ctx context.Context, target engineResourceT
 		return engineResourceState{identity: response.ID, operation: response.Labels[operationLabel],
 			attached: len(response.Containers) != 0}, nil
 	case "volume":
-		var response volumeObservation
-		if err := p.getResource(ctx, target, &response); err != nil {
+		response, err := readEngineVolume(ctx, p.client, p.runtime, target.name)
+		if err != nil {
 			return state, engineResourceMissing(err)
 		}
 		op := response.Labels[operationLabel]
@@ -85,7 +85,11 @@ func (p resourceEngine) readResource(ctx context.Context, target engineResourceT
 			!validLabel.MatchString(op) {
 			return state, ErrConflict
 		}
-		identity := digest([]byte(response.CreatedAt.UTC().Format(time.RFC3339Nano) + "\x00" + op))
+		binding := response.CreatedAt.UTC().Format(time.RFC3339Nano) + "\x00" + op
+		if p.runtime == "podman" {
+			binding = "podman-native-volume\x00" + binding
+		}
+		identity := digest([]byte(binding))
 		return engineResourceState{identity: identity, operation: op}, nil
 	default:
 		return state, ErrInvalid

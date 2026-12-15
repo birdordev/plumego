@@ -38,7 +38,7 @@ func containerLifecycleOperation(ctx context.Context, cfg collectorConfig, op Op
 		return "", false, nil, operationError("plan", errors.Join(ErrConflict, err))
 	}
 	if !execute {
-		state, evidence, err := p.completion(ctx, op, summary)
+		state, evidence, err := p.completion(ctx, op, summary, true)
 		return state, false, evidence, operationError("readback", err)
 	}
 	return p.executeLifecycle(ctx, op, summary, authorize)
@@ -80,14 +80,14 @@ func (p containerLifecycle) executeLifecycle(ctx context.Context, op Operation, 
 	}
 	writeErr := operationError("engine_write", executeEngineWrite(p.client, request, 4096, nil))
 	cancel()
-	state, evidence, err := p.completion(ctx, op, summary)
+	state, evidence, err := p.completion(ctx, op, summary, false)
 	if state == "" && err == nil {
 		err = ErrConflict
 	}
 	return state, true, evidence, errors.Join(writeErr, operationError("readback", err))
 }
 
-func (p containerLifecycle) completion(ctx context.Context, op Operation, summary containerLifecycleSummary) (string, *ContainerLifecycleEvidence, error) {
+func (p containerLifecycle) completion(ctx context.Context, op Operation, summary containerLifecycleSummary, legacyReadback bool) (string, *ContainerLifecycleEvidence, error) {
 	if err := p.verifyEngine(ctx); err != nil {
 		return "", nil, err
 	}
@@ -95,8 +95,8 @@ func (p containerLifecycle) completion(ctx context.Context, op Operation, summar
 	if err != nil {
 		return "", nil, err
 	}
-	fingerprint, err := deps.fingerprint()
-	if err != nil || fingerprint != summary.Dependencies {
+	matches, err := deps.matchesReadback(summary.Dependencies, legacyReadback)
+	if err != nil || !matches {
 		return "", nil, errors.Join(ErrConflict, err)
 	}
 	state, err := p.inspect(ctx, p.Container, deps.NetworkName)

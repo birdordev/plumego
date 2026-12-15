@@ -104,7 +104,7 @@ func prepareComposeUninstall(ctx context.Context, work composeCatalogInput, targ
 	if err != nil {
 		return nil, err
 	}
-	removal, err := readComposeUninstall(ctx, client, resolved, target.LoopbackPort, raw, nil)
+	removal, err := readComposeUninstall(ctx, client, resolved, target.LoopbackPort, raw, nil, false)
 	if err != nil || !removal.valid(resolved.Services) {
 		return nil, errors.Join(ErrConflict, err)
 	}
@@ -141,11 +141,11 @@ func checkComposeUninstallGateways(ctx context.Context, entry composeCatalogEntr
 }
 
 func executeComposeUninstall(ctx context.Context, cfg collectorConfig, profile ComposeProfile, client *http.Client, approved composeCatalogManifest,
-	raw []byte, execute bool, authorize operationGate,
+	raw []byte, execute, authorizedBefore bool, authorize operationGate,
 ) (string, bool, *ComposeDeploymentEvidence, error) {
 	plan := *approved.Uninstall
 	snapshot := func(ctx context.Context) (composeUninstallPlan, error) {
-		return readComposeUninstall(ctx, client, approved.Resolved, approved.Target.LoopbackPort, raw, plan.RetainedVolumes)
+		return readComposeUninstall(ctx, client, approved.Resolved, approved.Target.LoopbackPort, raw, plan.RetainedVolumes, !execute && authorizedBefore)
 	}
 	current, err := snapshot(ctx)
 	if err != nil {

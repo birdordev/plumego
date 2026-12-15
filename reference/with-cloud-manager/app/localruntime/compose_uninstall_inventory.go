@@ -24,7 +24,7 @@ type composeUninstallModel struct {
 }
 
 func readComposeUninstall(ctx context.Context, client *http.Client, plan ComposePlan, port int, raw []byte,
-	previouslyRetained []composeUninstallObject,
+	previouslyRetained []composeUninstallObject, legacyReadback bool,
 ) (composeUninstallPlan, error) {
 	var model composeUninstallModel
 	if json.Unmarshal(raw, &model) != nil || len(model.Networks) > 8 || len(model.Volumes) > maxComposeRetainedVolumes {
@@ -53,7 +53,7 @@ func readComposeUninstall(ctx context.Context, client *http.Client, plan Compose
 	if len(mounts) > maxComposeRetainedVolumes {
 		return composeUninstallPlan{}, ErrConflict
 	}
-	volumes, err := readComposeUninstallVolumes(ctx, client, mounts)
+	volumes, err := readComposeUninstallVolumes(ctx, client, plan.Runtime, mounts, previouslyRetained, legacyReadback)
 	if err != nil {
 		return composeUninstallPlan{}, fmt.Errorf("verify retained Compose volumes: %w", err)
 	}
@@ -196,22 +196,37 @@ func verifyComposeUninstallNetworkInventory(ctx context.Context, client *http.Cl
 	return nil
 }
 
-func readComposeUninstallVolumes(ctx context.Context, client *http.Client, volumes map[string]bool) ([]composeUninstallObject, error) {
+func readComposeUninstallVolumes(ctx context.Context, client *http.Client, runtime string, volumes map[string]bool,
+	approved []composeUninstallObject, legacyReadback bool,
+) ([]composeUninstallObject, error) {
 	var retained []composeUninstallObject
 	for _, name := range slices.Sorted(maps.Keys(volumes)) {
-		var volume volumeObservation
-		err := dockerGet(ctx, client, "http://docker", "/volumes/"+url.PathEscape(name), "", &volume)
+		volume, err := readEngineVolume(ctx, client, runtime, name)
 		if errors.Is(err, errDockerAbsent) && !volumes[name] {
 			continue
 		}
 		if err != nil || volume.Name != name || volume.Driver == "" || volume.CreatedAt.IsZero() {
 			return nil, errors.Join(ErrConflict, err)
 		}
-		identity := digest([]byte(strings.Join([]string{"compose-retained-volume-v1", volume.Name, volume.Driver, volume.Scope,
-			volume.CreatedAt.UTC().Format(time.RFC3339Nano)}, "\x00")))
-		retained = append(retained, composeUninstallObject{name, identity})
+		prefix := "compose-retained-volume-v1"
+		if runtime == "podman" {
+			prefix = "compose-retained-volume-podman-native"
+			if legacyReadback {
+				prior := composeUninstallObject{name, retainedVolumeDigest("compose-retained-volume-v1", volume, volume.CreatedAt.Truncate(time.Second))}
+				if slices.Contains(approved, prior) {
+					retained = append(retained, prior)
+					continue
+				}
+			}
+		}
+		retained = append(retained, composeUninstallObject{name, retainedVolumeDigest(prefix, volume, volume.CreatedAt)})
 	}
 	return retained, nil
+}
+
+func retainedVolumeDigest(prefix string, volume volumeObservation, created time.Time) string {
+	return digest([]byte(strings.Join([]string{prefix, volume.Name, volume.Driver, volume.Scope,
+		created.UTC().Format(time.RFC3339Nano)}, "\x00")))
 }
 
 func sortComposeUninstallObjects(items []composeUninstallObject) {
