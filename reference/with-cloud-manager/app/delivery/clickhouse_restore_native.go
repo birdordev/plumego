@@ -105,7 +105,7 @@ func (t clickHouseRestoreTarget) verifyWitnesses(ctx context.Context) error {
 			return errClickHouseRestore
 		}
 	}
-	return nil
+	return t.current(ctx)
 }
 
 func clickHouseRestoreID(binding string, shard int) string {
@@ -199,4 +199,14 @@ func (s clickHouseRestoreStage) upload(ctx context.Context, t clickHouseRestoreT
 		}
 	}
 	return files, nil
+}
+
+func (s clickHouseRestoreStage) verifyUpload(ctx context.Context, t clickHouseRestoreTarget) error {
+	client := ClickHouseChainProfile{ClickHouseSnapshotProfile: t.client}
+	for _, part := range s.parts {
+		if err := client.verifyNativeChainZIP(ctx, filepath.Join(s.root, clickHouseChainZIP(part.ID)), part.SHA256); err != nil {
+			return err
+		}
+	}
+	return nil
 }

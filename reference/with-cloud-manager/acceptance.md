@@ -435,6 +435,12 @@ PostgreSQL 16 支撑的 `TestLiveCacheAOFConsoleWorkflow` 在以上三种模式�
 
 PostgreSQL 16 支撑的控制台专项验证了项目目录、独立审批、真实卷写入以及首份成功回执丢失后的只读对账。独立读取目标卷核对业务样本和隐藏文件的字节。控制台回执 RPO 为 829 毫秒、RTO 为 108970 毫秒，RTO 包含预先标记故障后等待并执行本轮审批的时间。`TestAcceptancePVCRecoveryApproval` 的达标、超限和预检用例均通过。 [PVC 文件恢复操作](docs/operations/application-delivery.md#kubernetes-pvc-文件级备份与恢复)
 
+## ClickHouse 全量与增量分片恢复验收记录
+
+2026-12-16 在隔离的 Linux arm64 容器中使用 ClickHouse 25.8.33.6，实际生成全量、链基线与链增量备份。混合恢复读回两个分片，分别有 10 行和 22 行，活跃分区分别为 1 和 3。撤权后只继续未派发分片。第二次写授权期间改写已上传 ZIP 会阻止派发。最终授权期间临时改名恢复表会阻止返回成功回执，恢复表名后只读对账读到原回执。独立整库目标也通过恢复和只读对账。
+
+PostgreSQL 18.4 支撑的 `TestLiveClickHouseConsoleWorkflow/mixed-shards` 在独立目标通过制品损坏预检拒绝、独立审批和首份成功回执丢失后的只读对账。夹具回执记录两分片、RPO 3295 毫秒和 RTO 98493 毫秒，均达到本轮设定的目标。RTO 包括故障标记后的审批等待和操作时间。检查范围对应质量规则第 17–25、26–31、35–40、45–47 项。 [分片恢复操作](docs/operations/application-delivery.md#全量与增量分片的统一审批恢复)
+
 ## ClickHouse Keeper 多分片恢复验收记录
 
 2026-12-16 在隔离的 Linux arm64 环境使用 ClickHouse 25.8.33。两个分片各保留两个副本，分片分别有 16 和 32 行。替换为空 Keeper 后，在写授权回调中重启首个副本，旧计划拒绝派发。重新预检后，在首个副本恢复时撤权，只读检查保持部分恢复状态。再次审批只恢复其余三个副本，最终回执保留四副本的原始 RPO／RTO 和数据核验结果。

@@ -3,7 +3,9 @@ package localruntime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -36,6 +38,9 @@ func TestLiveClickHouseRestore(t *testing.T) {
 	var private delivery.ClickHouseRestoreProfile
 	if err := delivery.DecodeFile(profile, &private); err != nil {
 		t.Fatal(err)
+	}
+	if os.Getenv("PLUMEGO_CLICKHOUSE_RESTORE_WRITE_DRIFT") == "1" {
+		verifyClickHouseRestoreUploadDrift(t, cfg, op, private.Shards[0])
 	}
 	shard := private.Shards[1]
 	file, err := os.OpenFile(filepath.Join(shard.Repository, shard.BackupID, "payload"), os.O_RDWR, 0600)
@@ -99,6 +104,63 @@ func TestLiveClickHouseRestore(t *testing.T) {
 	if err != nil || state != "restored" || sent || observed == nil || *observed != *report {
 		t.Fatalf("read-only reconciliation: %q %v %+v %v", state, sent, observed, err)
 	}
+	if os.Getenv("PLUMEGO_CLICKHOUSE_RESTORE_READBACK_DRIFT") == "1" {
+		verifyClickHouseRestoreReadbackDrift(t, cfg, second, private, *report)
+	}
+}
+
+func verifyClickHouseRestoreUploadDrift(t *testing.T, cfg collectorConfig, op Operation, shard delivery.ClickHouseRestoreShard) {
+	t.Helper()
+	var injected bool
+	var grants int
+	state, sent, report, err := clickHouseRestoreOperation(t.Context(), cfg, op, true, func(ctx context.Context) error {
+		grants++
+		if grants != 2 {
+			return nil
+		}
+		err := liveClickHouseRestoreExec(ctx, shard, "/bin/sh", "-ec", `set -- "$1"/plumego-restore-*/full.zip
+test "$#" -eq 1 && test -f "$1" && printf 'drift' >> "$1"`, "plumego", shard.BackupPath)
+		injected = err == nil
+		return err
+	})
+	if !injected || state != "" || sent || report != nil || err == nil || operationFailurePhases(err) != "artifact" {
+		t.Fatalf("changed uploaded archive: %q %v %+v %v", state, sent, report, err)
+	}
+}
+
+func verifyClickHouseRestoreReadbackDrift(t *testing.T, cfg collectorConfig, op Operation, profile delivery.ClickHouseRestoreProfile, expected delivery.ClickHouseRestoreEvidence) {
+	t.Helper()
+	shard := profile.Shards[0]
+	from := fmt.Sprintf("\x60%s\x60.\x60%s\x60", profile.TargetDatabase, profile.TargetTable)
+	to := fmt.Sprintf("\x60%s\x60.\x60plumego_fixture_displaced\x60", profile.TargetDatabase)
+	var renamed bool
+	state, sent, report, err := clickHouseRestoreOperation(t.Context(), cfg, op, true, func(ctx context.Context) error {
+		err := liveClickHouseRestoreExec(ctx, shard, "clickhouse-client", "--query", "RENAME TABLE "+from+" TO "+to)
+		renamed = err == nil
+		return err
+	})
+	if renamed {
+		if err := liveClickHouseRestoreExec(t.Context(), shard, "clickhouse-client", "--query", "RENAME TABLE "+to+" TO "+from); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !renamed || state != "" || !sent || report != nil || err == nil || operationFailurePhases(err) != "readback" {
+		t.Fatalf("changed sample after final authorization: %q %v %+v %v", state, sent, report, err)
+	}
+	state, sent, observed, err := clickHouseRestoreOperation(t.Context(), cfg, op, false, nil)
+	if err != nil || state != "restored" || sent || observed == nil || *observed != expected {
+		t.Fatalf("recovered read-only reconciliation: %q %v %+v %v", state, sent, observed, err)
+	}
+}
+
+func liveClickHouseRestoreExec(ctx context.Context, shard delivery.ClickHouseRestoreShard, args ...string) error {
+	target := shard.Target
+	command := append([]string{"--host", "unix://" + target.EngineSocket, "exec", "--user", "clickhouse", target.ContainerID}, args...)
+	output, err := exec.CommandContext(ctx, target.DockerBinary, command...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("disposable ClickHouse fixture: %w (%s)", err, output)
+	}
+	return nil
 }
 
 func TestLiveClickHouseDatabaseRestore(t *testing.T) {

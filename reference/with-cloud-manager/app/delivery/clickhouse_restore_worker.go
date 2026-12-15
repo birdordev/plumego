@@ -147,6 +147,9 @@ func ExecuteClickHouseRestore(ctx context.Context, file, operation, fingerprint 
 		if err != nil {
 			return ClickHouseRestoreEvidence{}, dispatched, err
 		}
+		if err := authorize(ctx); err != nil {
+			return ClickHouseRestoreEvidence{}, dispatched, restorePhase("authorization", err)
+		}
 	}
 	for _, t := range targets {
 		id := clickHouseRestoreID(approved.BindingSHA256, t.shard.Number)
@@ -164,10 +167,8 @@ func ExecuteClickHouseRestore(ctx context.Context, file, operation, fingerprint 
 			return ClickHouseRestoreEvidence{}, dispatched, restorePhase("readback", err)
 		}
 	}
-	if execute {
-		if err := authorize(ctx); err != nil {
-			return ClickHouseRestoreEvidence{}, dispatched, restorePhase("authorization", err)
-		}
+	if err := ctx.Err(); err != nil {
+		return ClickHouseRestoreEvidence{}, dispatched, restorePhase("readback", err)
 	}
 	report, err := recordClickHouseRestore(root, operation, fingerprint, approved)
 	return report, dispatched, restorePhase("receipt", err)
@@ -255,14 +256,8 @@ func (p ClickHouseRestoreProfile) runClickHouseRestore(ctx context.Context, root
 
 func (p ClickHouseRestoreProfile) dispatchClickHouseRestore(ctx context.Context, root *os.Root, t clickHouseRestoreTarget,
 	staged clickHouseRestoreStage, id, binding string, authorize func(context.Context) error) (sent bool, retErr error) {
-	if err := t.current(ctx); err != nil {
-		return false, restorePhase("destination", err)
-	}
-	if err := clickHouseRestoreUnclaimed(ctx, root, t, id); err != nil {
-		return false, restorePhase("destination", err)
-	}
-	if err := authorize(ctx); err != nil {
-		return false, restorePhase("authorization", err)
+	if err := authorizeClickHouseRestoreDispatch(ctx, root, t, id, authorize); err != nil {
+		return false, err
 	}
 	files, err := staged.upload(ctx, t)
 	clean := files != nil
@@ -277,14 +272,14 @@ func (p ClickHouseRestoreProfile) dispatchClickHouseRestore(ctx context.Context,
 	if err != nil {
 		return false, restorePhase("upload", err)
 	}
-	if err := t.current(ctx); err != nil {
-		return false, restorePhase("destination", err)
+	if err := authorizeClickHouseRestoreDispatch(ctx, root, t, id, authorize); err != nil {
+		return false, err
 	}
-	if err := clickHouseRestoreUnclaimed(ctx, root, t, id); err != nil {
-		return false, restorePhase("destination", err)
+	if err := staged.verifyUpload(ctx, t); err != nil {
+		return false, restorePhase("artifact", err)
 	}
-	if err := authorize(ctx); err != nil {
-		return false, restorePhase("authorization", err)
+	if err := checkClickHouseRestoreDispatch(ctx, root, t, id); err != nil {
+		return false, err
 	}
 	if err := publishSiteContent(root, "restore-"+id+".intent", []byte(binding)); err != nil {
 		return false, restorePhase("native_intent", err)
@@ -311,6 +306,26 @@ func (p ClickHouseRestoreProfile) dispatchClickHouseRestore(ctx context.Context,
 		}
 	}
 	return true, nil
+}
+
+func authorizeClickHouseRestoreDispatch(ctx context.Context, root *os.Root, t clickHouseRestoreTarget, id string,
+	authorize func(context.Context) error,
+) error {
+	if err := authorize(ctx); err != nil {
+		return restorePhase("authorization", err)
+	}
+	return checkClickHouseRestoreDispatch(ctx, root, t, id)
+}
+
+func checkClickHouseRestoreDispatch(ctx context.Context, root *os.Root, t clickHouseRestoreTarget, id string) error {
+	status, err := t.status(ctx, id)
+	if err != nil || status != "" {
+		return restorePhase("destination", errors.Join(errClickHouseRestore, err))
+	}
+	if err := clickHouseRestoreUnclaimed(ctx, root, t, id); err != nil {
+		return restorePhase("destination", err)
+	}
+	return ctx.Err()
 }
 
 func (p ClickHouseSnapshotProfile) restoreAlias() string {

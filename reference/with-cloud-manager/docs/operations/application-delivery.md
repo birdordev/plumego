@@ -484,11 +484,11 @@ site-delivery clickhouse-chain-stage-restore -clickhouse "$restore_profile" -des
 site-delivery clickhouse-restore-plan -clickhouse-restore "$approval_profile" -id restore-clickhouse > restore-clickhouse.json
 ```
 
-CLI 生成的计划也可在「应用交付」导入。由另一位审批人核对恢复点、目标和每个分片的制品。连接器在发送原生恢复前校验全部待恢复分片，逐分片核验授权和目标空位，并以固定原生任务 ID 读回 `system.backups`。分片完成后核对业务样本。部分恢复后，可在管理员核对旧操作并关闭后重新审批。新请求复用已有任务和完成证据，只继续尚未发送的分片。任务状态不明确时保留请求记录及暂存制品供对账。全组读回后发布统一回执，RPO 从停写窗口起点算到故障，RTO 从故障算到全组数据核验完成。回执复读沿用原测量时点。 [ClickHouse 备份和恢复](https://clickhouse.com/docs/operations/backup)
+CLI 生成的计划也可在「应用交付」导入。由另一位审批人核对恢复点、目标和每个分片的制品。连接器先校验全部待恢复分片。逐分片取得上传与恢复授权后，重新检查隔离实例、目标空位和原生任务状态。派发前再比对该分片容器内全量 ZIP 或增量链所有 ZIP 的摘要。部分恢复后，可在管理员核对旧操作并关闭后重新审批。新请求以固定原生任务 ID 复用已有完成证据，只继续尚未发送的分片。任务状态不明确时保留请求记录及暂存制品供对账。最终授权返回后，重新读回所有分片的任务状态和业务样本，再发布统一回执。RPO 从停写窗口起点算到故障，RTO 从故障算到全组数据核验完成。回执复读沿用原测量时点。 [ClickHouse 备份和恢复](https://clickhouse.com/docs/operations/backup)
 
 连接器失败日志记录操作 ID 和失败阶段。文件关闭和清理失败会随主错误一并返回。若原生执行响应丢失，连接器在私有回执目录保留未确认记录，随后以原生任务状态和业务样本核验结果记录对账结果。
 
-在可丢弃环境用 `PLUMEGO_CLICKHOUSE_RESTORE` 指定全量和增量各一项的配置，运行 `TestLiveClickHouseRestore` 验收混合恢复、撤权后续作和制品损坏拦截。用例会短暂改写测试制品以验证错误路径。用 `PLUMEGO_CLICKHOUSE_RESTORE_DATABASE` 指定隔离目标的整库配置，运行 `TestLiveClickHouseDatabaseRestore` 验收整库恢复与只读对账。
+在可丢弃环境用 `PLUMEGO_CLICKHOUSE_RESTORE` 指定全量和增量各一项的单表配置，运行 `TestLiveClickHouseRestore` 验收混合恢复、撤权后续作和制品损坏拦截。`PLUMEGO_CLICKHOUSE_RESTORE_WRITE_DRIFT=1` 会改写已上传的测试 ZIP，`PLUMEGO_CLICKHOUSE_RESTORE_READBACK_DRIFT=1` 会临时改名已恢复的测试表。用 `PLUMEGO_CLICKHOUSE_RESTORE_DATABASE` 指定隔离目标的整库配置，运行 `TestLiveClickHouseDatabaseRestore` 验收整库恢复与只读对账。
 
 ### 从存活副本重建 Keeper 元数据
 

@@ -70,6 +70,10 @@ func (p ClickHouseChainProfile) copyNativeChainBase(ctx context.Context, source,
 	if err := write.Run(); err != nil {
 		return errors.Join(errClickHouseChain, err)
 	}
+	return p.verifyNativeChainZIP(ctx, destination, expected)
+}
+
+func (p ClickHouseChainProfile) verifyNativeChainZIP(ctx context.Context, destination, expected string) error {
 	output, err := p.nativeFiles(ctx, "/usr/bin/sha256sum", "--", destination).Output()
 	fields := strings.Fields(string(output))
 	if err != nil || len(fields) != 2 || fields[0] != expected || fields[1] != destination {
