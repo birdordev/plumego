@@ -6,7 +6,7 @@ import { openDetail } from '@/shared/detail/store'
 import { useDetailAction } from '@/shared/detail/useDetailAction'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
-import { alertRules, bucketAlertFindings, bucketDataProtectionFindings, databaseAlertFindings, isContainerAlertRule, alertResolutionLabel, hostThresholdAlertSource, kubernetesAlertSource, monitorFreshnessLabel, siteMalwareAlertLabel, websiteTLSAlertSource, queueAlertSources } from './labels'
+import { alertRules, bucketAlertFindings, bucketDataProtectionFindings, databaseAlertFindings, isContainerAlertRule, alertResolutionLabel, hostThresholdAlertSource, kubernetesAlertSource, monitorFreshnessLabel, protectionScheduleAlertReason, protectionScheduleAlertRule, siteMalwareAlertLabel, websiteTLSAlertSource, queueAlertSources } from './labels'
 import { isHostThresholdAlert } from './rules/host/labels'
 import { podNamespaceThresholdRule, podThresholdLabel } from './rules/pod/labels'
 import { containerThresholdAlertRule, containerThresholdGroupLabel } from './rules/container/labels'
@@ -59,6 +59,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const isNamespaceThreshold = alert.rule === podNamespaceThresholdRule
   const isContainerAlert = isContainerAlertRule(alert.rule)
   const isContainerThreshold = alert.rule === containerThresholdAlertRule
+  const isProtectionScheduleAlert = alert.rule === protectionScheduleAlertRule
   const isTrafficSourceAlert = alert.rule === 'website_traffic_source_unhealthy'
   const isCertificateAlert = alert.rule === 'website_tls_health'
   const project = sessionSnapshot()?.project.id
@@ -96,6 +97,10 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const affectedConnector = (freshness || hostConnector) && project
     ? workspaceHref(project, 'local-runtime', new URLSearchParams({ connector: hostConnector ?? alert.subject_id }).toString())
     : undefined
+  const [backupConnector, backupSchedule] = isProtectionScheduleAlert ? alert.subject_id.split('/') : []
+  const affectedBackup = project && backupConnector && backupSchedule
+    ? workspaceHref(project, 'local-runtime', new URLSearchParams({ connector: backupConnector }).toString())
+    : undefined
   const [trafficConnector, trafficSite] = isTrafficSourceAlert ? alert.subject_id.split('/') : []
   const affectedTrafficSite = project && trafficConnector && trafficSite
     ? workspaceHref(project, 'local-runtime', new URLSearchParams({ connector: trafficConnector, traffic_site: trafficSite }).toString())
@@ -128,7 +133,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
     ? alertRules[alert.rule] : undefined
   const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
   const kubernetesSource = (isNodeAlert || isWorkloadAlert || isPodAlert) ? kubernetesAlertSource(alert.rule, alert.source_status) ?? alertRules[alert.rule] : undefined
-  const sourceStatus = siteMalware ?? (isNamespaceThreshold ? podThresholdLabel(alert.source_status) : undefined) ?? (alert.rule === 'firewall_scan_correlated' ? alertRules[alert.rule] : undefined) ?? trafficSourceStatus ?? workloadSourceStatus(alert.rule, alert.source_status) ?? freshness ?? queueSource ?? protectionSource ?? powerSource ?? kubernetesSource ?? (isContainerAlert ? alertRules[alert.rule] : undefined) ??
+  const sourceStatus = protectionScheduleAlertReason(alert.rule, alert.source_status) ?? siteMalware ?? (isNamespaceThreshold ? podThresholdLabel(alert.source_status) : undefined) ?? (alert.rule === 'firewall_scan_correlated' ? alertRules[alert.rule] : undefined) ?? trafficSourceStatus ?? workloadSourceStatus(alert.rule, alert.source_status) ?? freshness ?? queueSource ?? protectionSource ?? powerSource ?? kubernetesSource ?? (isContainerAlert ? alertRules[alert.rule] : undefined) ??
     hostThresholdAlertSource(alert.rule, alert.source_status) ?? websiteTLSAlertSource(alert.rule, alert.source_status) ?? bareMetalAlertSource(alert.rule, alert.source_status) ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
   const scope = alert.budget_scope
@@ -138,8 +143,8 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   }).toString()) : undefined
   const fields: DetailField[] = [[translate('ui.rule'), alertRules[alert.rule] || alert.rule], [translate('ui.status'), <StateBadge status={alert.status} label={closeReason} />],
     [translate('ui.trigger_time'), timestamp(alert.opened_at)], [translate('ui.trigger_status'), sourceStatus],
-    isTrafficSourceAlert ? [translate('pod.connector'), trafficConnector] : workloadSource ? [translate('pod.connector'), alert.subject_id.split('/')[0]] : freshness || hostConnector ? [translate('pod.connector'), hostConnector ?? alert.subject_id] : isCertificateAlert ? [translate('pod.connector'), certificateConnector] : isContainerAlert || isContainerThreshold ? [translate('pod.connector'), connector] : isTagAlert ? [translate('ui.scope_of_inspection'), translate('ui.project_owned_assets')] : [translate('ui.cloud_account'), projectBudgetScope ? translate('ui.project_selected_account') : alert.account],
-    [translate('ui.region'), queueSource ? translate('ui.total_territory') : alert.region || translate('ui.global')], [translate('ui.resource_type'), queueSource ? translate('ui.operation_queue') : isCertificateAlert ? translate('certificates.title') : isTrafficSourceAlert ? translate('traffic.title') : freshness ? translate('pod.connector') : workloadSource ? translate('workload_source.kind') : kinds[alert.resource_kind] || alert.resource_kind],
+    isProtectionScheduleAlert ? [translate('pod.connector'), backupConnector] : isTrafficSourceAlert ? [translate('pod.connector'), trafficConnector] : workloadSource ? [translate('pod.connector'), alert.subject_id.split('/')[0]] : freshness || hostConnector ? [translate('pod.connector'), hostConnector ?? alert.subject_id] : isCertificateAlert ? [translate('pod.connector'), certificateConnector] : isContainerAlert || isContainerThreshold ? [translate('pod.connector'), connector] : isTagAlert ? [translate('ui.scope_of_inspection'), translate('ui.project_owned_assets')] : [translate('ui.cloud_account'), projectBudgetScope ? translate('ui.project_selected_account') : alert.account],
+    [translate('ui.region'), queueSource ? translate('ui.total_territory') : alert.region || translate('ui.global')], [translate('ui.resource_type'), queueSource ? translate('ui.operation_queue') : isCertificateAlert ? translate('certificates.title') : isTrafficSourceAlert ? translate('traffic.title') : isProtectionScheduleAlert ? translate('protection_status.title') : freshness ? translate('pod.connector') : workloadSource ? translate('workload_source.kind') : kinds[alert.resource_kind] || alert.resource_kind],
     isCertificateAlert ? [translate('certificates.source'), certificateSource] : finding ? [translate('ui.scope_of_inspection'), translate('ui.the_bin_belongs_to_this_project_under_the_cloud_account')] : isTagAlert ? [translate('ui.label_rule_version'), alert.subject_id.split('/')[0]]
       : queueSource ? [translate('ui.scope_of_inspection'), translate('ui.project_operations_under_the_cloud_account')]
       : databaseFinding ? [translate('ui.instances_of_databases'), alert.subject_id.split('/').at(-1) ?? alert.subject_id] : [translate('ui.object_id'), alert.asset_id || alert.subject_id]]
@@ -154,7 +159,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   if (alert.node_uid) fields.push([translate('ui.kubernetes_alert_node_uid'), alert.node_uid])
   if (alert.workload_uid) fields.push([translate('ui.kubernetes_alert_workload_uid'), alert.workload_uid])
   if (alert.acknowledged_at) fields.push([translate('ui.confirmed_8a89ba32'), alert.acknowledged_by || '—'], [translate('ui.time_confirmed'), timestamp(alert.acknowledged_at)])
-  const hasCloseReason = Boolean(scanEvidence) || isTrafficSourceAlert || Boolean(freshness || workloadSource) || hostThreshold || isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert || isPodAlert || isNamespaceThreshold || isContainerAlert || isContainerThreshold || isCacheAlert ||
+  const hasCloseReason = Boolean(scanEvidence) || isProtectionScheduleAlert || isTrafficSourceAlert || Boolean(freshness || workloadSource) || hostThreshold || isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert || isPodAlert || isNamespaceThreshold || isContainerAlert || isContainerThreshold || isCacheAlert ||
     finding === 'public_access_block_incomplete' || bucketDataProtectionFindings[alert.rule]
   if (alert.resolved_at) fields.push([hasCloseReason ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
 
@@ -188,6 +193,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
       {scanEvidence ? <a href={scanEvidence}>{translate('scan_correlation.title')}</a> : null}
       {malwareEvidence ? <a href={malwareEvidence}>{translate('site_malware.title')}</a> : null}
       {affectedConnector ? <a href={affectedConnector}>{translate('freshness.open_connector')}</a> : null}
+      {affectedBackup ? <a href={affectedBackup}>{translate('protection_status.title')}</a> : null}
       {affectedTrafficSite ? <a href={affectedTrafficSite}>{translate('traffic.title')}</a> : null}
       {affectedCertificate ? <a href={affectedCertificate}>{translate('certificates.title')}</a> : null}
       {alert.status === 'open' && admin ? <button type="button" disabled={busy} onClick={acknowledge}>{translate('ui.acknowledge_alert')}</button> : null}

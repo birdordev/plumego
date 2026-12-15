@@ -1,4 +1,6 @@
 {
+  "protection_status.alert": "备份计划异常",
+  "protection_status.recovered": "备份计划已恢复",
   "protection_status.title": "备份计划",
   "protection_status.waiting": "等待首份回执",
   "protection_status.unreadable": "回执无法核验",

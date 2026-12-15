@@ -1,4 +1,6 @@
 {
+  "protection_status.alert": "Backup schedule unhealthy",
+  "protection_status.recovered": "Backup schedule recovered",
   "protection_status.title": "Backup schedules",
   "protection_status.waiting": "Awaiting first receipt",
   "protection_status.unreadable": "Receipt could not be verified",

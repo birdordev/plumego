@@ -1,0 +1,59 @@
+WITH clock AS (
+    SELECT statement_timestamp() AS now,
+           statement_timestamp()-$3::bigint*interval '1 second' AS freshness_cutoff
+), connectors AS MATERIALIZED (
+    SELECT c.connector_id,c.revoked_at,c.resources,
+           COALESCE(c.last_seen_at>=clock.freshness_cutoff AND c.observed_at>=clock.freshness_cutoff,false) AS current
+    FROM cmp_local_connectors c CROSS JOIN clock
+    WHERE (c.tenant_id,c.project_id)=($1,$2)
+), receipts AS MATERIALIZED (
+    SELECT c.connector_id||'/'||(r.item->>'name') AS subject,c.current,c.revoked_at,
+           r.item #>> '{protection,receipt,current,state}' AS state,
+           (r.item #>> '{protection,receipt,current,slot}')::timestamptz AS slot,
+           (r.item #>> '{protection,receipt,current,finished_at}')::timestamptz AS finished,
+           (r.item #>> '{protection,receipt,next_due}')::timestamptz AS next_due
+    FROM connectors c CROSS JOIN LATERAL jsonb_array_elements(c.resources) r(item)
+    WHERE c.resources @> '[{"kind":"protection-schedule"}]'::jsonb AND r.item->>'kind'='protection-schedule'
+), sources AS MATERIALIZED (
+    SELECT r.*,
+           CASE WHEN r.state IN ('capture_failed','remote_failed') THEN r.finished END AS failure_at,
+           CASE WHEN r.next_due+$4::bigint*interval '1 second'<=clock.now THEN r.next_due END AS missed_slot
+    FROM receipts r CROSS JOIN clock
+), opened AS (
+    INSERT INTO cmp_project_alerts AS a
+        (tenant_id,project_id,rule,subject_id,resource_kind,account_id,region,source_status,protection_attempt_floor,protection_slot_floor)
+    SELECT $1,$2,'local_protection_schedule_unhealthy',subject,'protection-schedule','','',
+           CASE WHEN missed_slot IS NOT NULL THEN 'overdue' ELSE state END,failure_at,missed_slot
+    FROM sources s
+    WHERE s.current AND s.revoked_at IS NULL AND (s.failure_at IS NOT NULL OR s.missed_slot IS NOT NULL)
+      AND NOT EXISTS (
+        SELECT FROM cmp_project_alerts previous
+        WHERE (previous.tenant_id,previous.project_id,previous.rule,previous.subject_id)
+              =($1,$2,'local_protection_schedule_unhealthy',s.subject)
+          AND previous.resolved_at IS NOT NULL AND previous.resolution_reason='aligned'
+          AND (s.failure_at IS NULL OR s.failure_at<=previous.protection_attempt_floor)
+          AND (s.missed_slot IS NULL OR s.missed_slot<=previous.protection_slot_floor)
+      )
+    ON CONFLICT (tenant_id,project_id,rule,subject_id) WHERE resolved_at IS NULL DO UPDATE SET
+        protection_attempt_floor=GREATEST(a.protection_attempt_floor,EXCLUDED.protection_attempt_floor),
+        protection_slot_floor=GREATEST(a.protection_slot_floor,EXCLUDED.protection_slot_floor)
+    WHERE EXCLUDED.protection_attempt_floor>COALESCE(a.protection_attempt_floor,'-infinity')
+       OR EXCLUDED.protection_slot_floor>COALESCE(a.protection_slot_floor,'-infinity')
+), closing AS (
+    SELECT a.alert_id,
+           CASE WHEN s.subject IS NULL OR c.revoked_at IS NOT NULL THEN 'monitoring_ended' ELSE 'aligned' END AS reason, s.finished,s.slot
+    FROM cmp_project_alerts a
+    LEFT JOIN connectors c ON c.connector_id=split_part(a.subject_id,'/',1)
+    LEFT JOIN sources s ON s.subject=a.subject_id
+    WHERE (a.tenant_id,a.project_id,a.rule)=($1,$2,'local_protection_schedule_unhealthy') AND a.resolved_at IS NULL
+      AND (c.connector_id IS NULL OR c.revoked_at IS NOT NULL OR
+           (c.current AND (s.subject IS NULL OR
+                (s.state='complete' AND s.missed_slot IS NULL
+                    AND (a.protection_attempt_floor IS NULL OR s.finished>a.protection_attempt_floor)
+                    AND (a.protection_slot_floor IS NULL OR s.slot>=a.protection_slot_floor)))))
+)
+UPDATE cmp_project_alerts a SET resolved_at=GREATEST(statement_timestamp(),a.opened_at,a.acknowledged_at),
+    resolution_reason=closing.reason,revision=a.revision+1,
+    protection_attempt_floor=CASE WHEN closing.reason='aligned' THEN closing.finished ELSE a.protection_attempt_floor END,
+    protection_slot_floor=CASE WHEN closing.reason='aligned' THEN closing.slot ELSE a.protection_slot_floor END
+FROM closing WHERE a.alert_id=closing.alert_id AND a.resolved_at IS NULL;

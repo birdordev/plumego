@@ -1,0 +1,182 @@
+package apitest
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"with-cloud-manager/app/delivery"
+	"with-cloud-manager/app/localruntime"
+	"with-cloud-manager/app/routers"
+	alertservice "with-cloud-manager/app/services/alerts"
+	"with-cloud-manager/internal/alerts"
+	"with-cloud-manager/internal/dbtest"
+	dispatch "with-cloud-manager/internal/delivery"
+)
+
+const protectionAlertRule = "local_protection_schedule_unhealthy"
+
+func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
+	db, ctx := dbtest.Open(t), t.Context()
+	actors := seedDiagnostics(t, db)
+	api, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	send := diagnosticSender(t, api, actors)
+	send("POST", diagnosticsConnectorList, "admin", `{"id":"site","agent":"agent"}`, 201, nil)
+	send("POST", diagnosticsConnectorList, "admin", `{"id":"other","agent":"agent2"}`, 201, nil)
+	send("PUT", "/v1/tenants/tenant/projects/project/alert-notification-groups/backups", "admin",
+		workspaceJSON(t, map[string]any{"after": 0, "enabled": true, "rules": []string{protectionAlertRule}}), 200, nil)
+	hook, reject, events, secret := failedAlertWebhook(t)
+	reject.Store(false)
+	sink, err := dispatch.NewDestination(dispatch.Config{ID: "backup-test", Tenant: "tenant", Project: "project",
+		Endpoint: hook.URL, Secret: secret, IncludeAlerts: true, AlertGroup: "backups"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := dispatch.NewStore(db)
+	if err := store.Register(ctx, sink); err != nil {
+		t.Fatal(err)
+	}
+	publisher, err := dispatch.NewPublisher(ctx, store, []dispatch.Destination{sink}, hook.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	publishing, stop := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- publisher.RunLane(publishing, dispatch.PublisherLive) }()
+	defer func() {
+		stop()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	sequence := int64(0)
+	report := func(resources *[]localruntime.Resource) {
+		t.Helper()
+		sequence++
+		send("PUT", diagnosticsSite+"/observation", "agent",
+			workspaceJSON(t, localruntime.Report{Sequence: sequence, Resources: resources}), 200, nil)
+	}
+	controller := alerts.NewStore(db).WithProjectEvaluation(alertservice.EvaluateProjectAlerts)
+	evaluate := func(count int, status, trigger, resolution string) {
+		t.Helper()
+		diagnosticExec(t, db, `UPDATE cmp_project_alert_checks SET next_at=statement_timestamp()+CASE WHEN project_id='project'
+			THEN interval '-1 second' ELSE interval '1 hour' END WHERE tenant_id='tenant'`)
+		if worked, err := controller.EvaluateNext(ctx); err != nil || !worked {
+			t.Fatalf("backup evaluation worked=%t err=%v", worked, err)
+		}
+		var page alerts.Page
+		send("GET", "/v1/tenants/tenant/projects/project/alerts?rule="+protectionAlertRule+"&status=all", "viewer", "", 200, &page)
+		if len(page.Items) != count {
+			t.Fatalf("unexpected backup alerts: %+v", page.Items)
+		}
+		if count > 0 {
+			a := page.Items[0]
+			if a.Status != status || a.SourceStatus != trigger || a.ResolutionReason != resolution || a.SubjectID != "site/nightly" {
+				t.Fatalf("unexpected backup alert: %+v", a)
+			}
+		}
+	}
+	report(protectionAlertResources("waiting", nil))
+	evaluate(0, "", "", "")
+
+	now := time.Now().UTC().Truncate(time.Second)
+	slot := now.Add(-2 * time.Hour)
+	captureFailed := protectionAlertReceipt(slot, now.Add(-30*time.Minute), slot.Add(24*time.Hour), "capture_failed")
+	report(protectionAlertResources("capture_failed", &captureFailed))
+	evaluate(1, "open", "capture_failed", "")
+	evaluate(1, "open", "capture_failed", "")
+
+	remoteFailed := protectionAlertReceipt(slot, now.Add(-15*time.Minute), slot.Add(24*time.Hour), "remote_failed")
+	report(protectionAlertResources("remote_failed", &remoteFailed))
+	evaluate(1, "open", "capture_failed", "")
+	replayed := protectionAlertReceipt(slot, now.Add(-20*time.Minute), slot.Add(24*time.Hour), "complete")
+	report(protectionAlertResources("complete", &replayed))
+	evaluate(1, "open", "capture_failed", "")
+
+	fresh := protectionAlertReceipt(slot, now.Add(-time.Minute), slot.Add(24*time.Hour), "complete")
+	report(protectionAlertResources("complete", &fresh))
+	diagnosticExec(t, db, `UPDATE cmp_local_connectors SET observed_at=statement_timestamp()-interval '2 minutes',
+		last_seen_at=statement_timestamp()-interval '2 minutes' WHERE connector_id='site'`)
+	evaluate(1, "open", "capture_failed", "")
+	report(nil)
+	evaluate(1, "open", "capture_failed", "")
+	report(protectionAlertResources("complete", &fresh))
+	evaluate(1, "resolved", "capture_failed", "aligned")
+
+	missedSlot := now.Add(-time.Hour)
+	oldSlot := missedSlot.Add(-24 * time.Hour)
+	overdue := protectionAlertReceipt(oldSlot, oldSlot.Add(time.Minute), missedSlot, "complete")
+	report(protectionAlertResources("complete", &overdue))
+	evaluate(2, "open", "overdue", "")
+	newSlot := now.Add(-30 * time.Minute)
+	fresh = protectionAlertReceipt(newSlot, now.Add(-time.Minute), newSlot.Add(24*time.Hour), "complete")
+	report(protectionAlertResources("complete", &fresh))
+	evaluate(2, "resolved", "overdue", "aligned")
+
+	report(protectionAlertResources("remote_failed", &remoteFailed))
+	evaluate(2, "resolved", "overdue", "aligned")
+	currentFailure := protectionAlertReceipt(newSlot, now.Add(-30*time.Second), newSlot.Add(24*time.Hour), "remote_failed")
+	report(protectionAlertResources("remote_failed", &currentFailure))
+	evaluate(3, "open", "remote_failed", "")
+	report(&[]localruntime.Resource{})
+	evaluate(3, "resolved", "remote_failed", "monitoring_ended")
+
+	var timeline localruntime.DiagnosticTimelinePage
+	send("GET", diagnosticsRoute+"?source=alert", "viewer", "", 200, &timeline)
+	var matches int
+	for _, item := range timeline.Items {
+		if item.Subject == "site/nightly" {
+			matches++
+		}
+	}
+	if matches != 6 {
+		t.Fatalf("backup alert transitions missing from timeline: %+v", timeline.Items)
+	}
+	send("GET", diagnosticsConnectorList+"/other/diagnostics?source=alert", "viewer", "", 200, &timeline)
+	if len(timeline.Items) != 0 {
+		t.Fatalf("backup alerts escaped their connector: %+v", timeline.Items)
+	}
+	waitDeliveryRows(t, db, "delivered_at", "project.alert.opened", 3, "backup-test")
+	waitDeliveryRows(t, db, "delivered_at", "project.alert.resolved", 3, "backup-test")
+	for range 6 {
+		select {
+		case <-events:
+		case <-time.After(time.Second):
+			t.Fatal("signed alert did not arrive")
+		}
+	}
+}
+
+func protectionAlertReceipt(slot, finished, next time.Time, state string) delivery.ProtectionStatus {
+	attempt := delivery.ProtectionAttempt{Slot: slot, StartedAt: slot, FinishedAt: &finished, State: state}
+	if state != "capture_failed" {
+		attempt.BackupID = "nightly-" + slot.Format("20060102")
+	}
+	report := delivery.ProtectionStatus{Version: 1, Schedule: "nightly", Source: "website-files", RemoteRequired: true,
+		NextDue: next, Current: attempt}
+	if state == "complete" {
+		report.Current.RemoteSHA256 = strings.Repeat("a", 64)
+		last := report.Current
+		report.LastSuccess = &last
+	}
+	return report
+}
+
+func protectionAlertResources(status string, receipt *delivery.ProtectionStatus) *[]localruntime.Resource {
+	state := "degraded"
+	if status == "waiting" {
+		state = "unknown"
+	}
+	if status == "complete" {
+		state = "running"
+	}
+	return &[]localruntime.Resource{{ID: "protection-schedule/nightly", Kind: "protection-schedule", Name: "nightly",
+		State: state, Protection: &localruntime.ProtectionObservation{Status: status, Receipt: receipt}}}
+}

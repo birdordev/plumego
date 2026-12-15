@@ -99,3 +99,5 @@ site-delivery snapshot-remote-retention-apply -snapshot-transfer "$remote" -remo
 在定时计划中增加 `"status_file": "/srv/cloud-manager/backup-status/nightly.json"`。目录须由站点执行账号独享，文件名使用计划名加 `.json`。定时器在开始工作时保存执行中回执，结束后原子更新。回执记录计划时段、下次计划时间、最后一次尝试及最后一次成功。站外复制失败时仍能看到本地快照及最近成功的站外清单摘要。
 
 先升级 API 和控制台，再升级站点连接器。在连接器配置加入 `"protection_statuses": [{"name":"nightly","file":"/srv/cloud-manager/backup-status/nightly.json"}]`，每个连接器最多登记 16 项。进入「本地资源 → 连接器详情」查看「备份计划」。连接器只上报核验后的回执，路径、传输配置和失败命令原文留在站点。超过下一计划时间 15 分钟仍沿用旧回执时，面板会显示计划逾期。连接器失联时，面板标记缓存结果已过期。
+
+应用迁移 `0461_local_protection_schedule_alerts` 并升级告警控制器后，可在项目接收组选择「备份计划异常」。本地备份失败、站外复制失败和计划逾期均可触发，完成新一轮备份后自动结案。 [告警规则](alert-rule-catalog.md)

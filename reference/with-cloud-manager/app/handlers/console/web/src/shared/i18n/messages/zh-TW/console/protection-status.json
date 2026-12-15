@@ -1,4 +1,6 @@
 {
+  "protection_status.alert": "備份計畫異常",
+  "protection_status.recovered": "備份計畫已復原",
   "protection_status.title": "備份計畫",
   "protection_status.waiting": "等待首份回執",
   "protection_status.unreadable": "無法核驗回執",
