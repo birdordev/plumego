@@ -2,8 +2,11 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"os"
 )
+
+const NativeLNMPInstallAbsent = "install_absent"
 
 // NativeLNMPReleaseEvidence 记录实际通过就绪检查的版本和运行代次摘要。
 type NativeLNMPReleaseEvidence struct {
@@ -12,6 +15,40 @@ type NativeLNMPReleaseEvidence struct {
 	RuntimeSHA256   string `json:"runtime_sha256"`
 	NginxRevision   string `json:"nginx_revision,omitempty"`
 	ObservationOnly bool   `json:"observation_only,omitempty"`
+	UnitsWithdrawn  bool   `json:"units_withdrawn,omitempty"`
+}
+
+func (r nativeLNMPRelease) withdrawalEvidence(ctx context.Context, units *os.Root, artifact, approvedBaseline string, observe bool) (*NativeLNMPReleaseEvidence, error) {
+	if err := r.verifyWithdrawnUnits(ctx, units); err != nil {
+		return nil, err
+	}
+	baseline, err := nativeLNMPBootBaseline("")
+	if err != nil || baseline != approvedBaseline {
+		return nil, errors.Join(errLNMPRelease, err)
+	}
+	return &NativeLNMPReleaseEvidence{Version: r.site.Version, ArtifactSHA256: artifact,
+		RuntimeSHA256: baseline, ObservationOnly: observe, UnitsWithdrawn: true}, nil
+}
+
+func (r nativeLNMPRelease) verifyWithdrawnUnits(ctx context.Context, units *os.Root) error {
+	if len(r.units) != 3 {
+		return errLNMPRelease
+	}
+	if err := verifyLNMPUnitBaseline(units, r.units, nil); err != nil {
+		return err
+	}
+	for _, unit := range r.units {
+		fields, err := lnmpUnitRuntimeFields(ctx, unit)
+		if err != nil || !withdrawnLNMPUnit(fields) {
+			return errors.Join(errLNMPRelease, err)
+		}
+	}
+	return verifyLNMPUnitBaseline(units, r.units, nil)
+}
+
+func withdrawnLNMPUnit(fields map[string]string) bool {
+	return fields["LoadState"] == "not-found" && fields["ActiveState"] == "inactive" && fields["SubState"] == "dead" &&
+		fields["FragmentPath"] == "" && fields["DropInPaths"] == "" && fields["Job"] == "" && fields["NeedDaemonReload"] == "no"
 }
 
 func (r nativeLNMPRelease) evidence(ctx context.Context, units *os.Root, artifact string, observe bool) (*NativeLNMPReleaseEvidence, error) {

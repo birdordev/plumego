@@ -92,6 +92,9 @@ func checkNativeLNMPCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scop
 	if !manifest.RequireReadinessEvidence {
 		target.Plan.RequireReadinessEvidence = false
 	}
+	if !manifest.RequireWithdrawalEvidence {
+		target.Plan.RequireWithdrawalEvidence = false
+	}
 	if !matchesNativeLNMPTarget(target, p, manifest) {
 		return ErrConflict
 	}

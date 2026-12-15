@@ -1,4 +1,12 @@
 {
+  "native_lnmp_receipt.install_absent": "Installation remains inactive",
+  "native_lnmp_receipt.withdrawal": "Installation withdrawal verification",
+  "native_lnmp_receipt.withdrawal_required": "If installation fails, verify that its systemd units are absent before closing the release.",
+  "native_lnmp_receipt.withdrawal_version": "Candidate version",
+  "native_lnmp_receipt.withdrawal_artifact": "Candidate artifact digest",
+  "native_lnmp_receipt.withdrawal_baseline": "Host boot baseline",
+  "native_lnmp_receipt.withdrawal_observed": "Read-only takeover found all three units absent.",
+  "native_lnmp_receipt.withdrawal_executed": "All three units were absent after withdrawal.",
   "native_lnmp_receipt.readiness_required": "Verified readiness evidence is required before closing this release.",
   "native_lnmp_receipt.active_version": "Active version",
   "native_lnmp_receipt.active_artifact": "Active artifact digest",

@@ -86,11 +86,19 @@ func (p OperationPlan) acceptsNativeLNMPReleaseEvidence(receipt OperationReceipt
 	if err != nil {
 		return false
 	}
+	if receipt.State == delivery.NativeLNMPInstallAbsent {
+		return manifest.RequireWithdrawalEvidence && receipt.Status == operationRejected && evidence != nil &&
+			evidence.UnitsWithdrawn && evidence.Version == p.Version && evidence.ArtifactSHA256 == manifest.CandidateSHA &&
+			evidence.RuntimeSHA256 == p.BaselineSHA256 && evidence.NginxRevision == ""
+	}
+	if manifest.RequireWithdrawalEvidence && receipt.State == "rolled_back" {
+		return false
+	}
 	if evidence == nil {
 		return !manifest.RequireReadinessEvidence || (receipt.Status != operationSucceeded &&
 			(receipt.State != "rolled_back" || manifest.CurrentVersion == ""))
 	}
-	if !validSHA(evidence.RuntimeSHA256) || (evidence.NginxRevision != "" && !validSHA(evidence.NginxRevision)) ||
+	if evidence.UnitsWithdrawn || !validSHA(evidence.RuntimeSHA256) || (evidence.NginxRevision != "" && !validSHA(evidence.NginxRevision)) ||
 		(manifest.Mode == "reload" && (evidence.NginxRevision == "" ||
 			(!evidence.ObservationOnly && evidence.RuntimeSHA256 != p.BaselineSHA256))) {
 		return false

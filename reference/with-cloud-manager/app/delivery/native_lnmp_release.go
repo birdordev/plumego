@@ -386,7 +386,7 @@ func readLNMPUnitRuntime(ctx context.Context, unit string) (map[string]string, e
 
 func lnmpUnitRuntimeFields(ctx context.Context, unit string) (map[string]string, error) {
 	cmd := lnmpCommand(ctx, "/usr/bin/systemctl", "show",
-		"--property=FragmentPath,DropInPaths,NeedDaemonReload,InvocationID,ActiveState,SubState,UnitFileState,LoadState", unit)
+		"--property=FragmentPath,DropInPaths,NeedDaemonReload,InvocationID,ActiveState,SubState,UnitFileState,LoadState,Job", unit)
 	body, err := cmd.Output()
 	if err != nil || len(body) > 4096 {
 		return nil, errors.Join(errLNMPRelease, err)

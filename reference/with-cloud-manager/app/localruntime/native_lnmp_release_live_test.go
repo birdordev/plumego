@@ -213,6 +213,7 @@ echo "ready";
 		preview.ConfigDiff = diff
 		if legacy {
 			preview.RequireReadinessEvidence = false
+			preview.RequireWithdrawalEvidence = false
 		}
 		body, err := json.Marshal(preview)
 		if err != nil {

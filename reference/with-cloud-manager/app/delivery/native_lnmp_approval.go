@@ -12,14 +12,15 @@ import (
 )
 
 type NativeLNMPApprovalPlan struct {
-	HostSHA256               string               `json:"host_sha256"`
-	CandidateSHA             string               `json:"candidate_sha256"`
-	CurrentSHA               string               `json:"current_sha256,omitempty"`
-	CurrentVersion           string               `json:"current_version,omitempty"`
-	Mode                     string               `json:"mode"`
-	CatalogGeneration        string               `json:"catalog_generation,omitempty"`
-	ConfigDiff               NativeLNMPConfigDiff `json:"config_diff,omitzero"`
-	RequireReadinessEvidence bool                 `json:"require_readiness_evidence,omitempty"`
+	HostSHA256                string               `json:"host_sha256"`
+	CandidateSHA              string               `json:"candidate_sha256"`
+	CurrentSHA                string               `json:"current_sha256,omitempty"`
+	CurrentVersion            string               `json:"current_version,omitempty"`
+	Mode                      string               `json:"mode"`
+	CatalogGeneration         string               `json:"catalog_generation,omitempty"`
+	ConfigDiff                NativeLNMPConfigDiff `json:"config_diff,omitzero"`
+	RequireReadinessEvidence  bool                 `json:"require_readiness_evidence,omitempty"`
+	RequireWithdrawalEvidence bool                 `json:"require_withdrawal_evidence,omitempty"`
 }
 
 type NativeLNMPApproval struct {
@@ -46,6 +47,7 @@ func ParseNativeLNMPApproval(raw string, version, action string) (NativeLNMPAppr
 
 func (plan NativeLNMPApprovalPlan) valid(version, action string) bool {
 	if !versionPattern.MatchString(version) || action != "deploy" && action != "rollback" ||
+		plan.RequireWithdrawalEvidence && (!plan.RequireReadinessEvidence || plan.Mode != "install") ||
 		plan.CatalogGeneration != "" && !hexDigestPattern.MatchString(plan.CatalogGeneration) ||
 		!hexDigestPattern.MatchString(plan.HostSHA256) || !hexDigestPattern.MatchString(plan.CandidateSHA) ||
 		plan.CurrentVersion == version {
@@ -120,10 +122,17 @@ func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration 
 		}
 		if !execute {
 			evidence, err := candidate.evidence(ctx, units, profile.Candidate.SHA256, true)
-			if err != nil {
+			if err == nil {
+				return intent, "active", false, evidence, nil
+			}
+			if !approvedPlan.RequireWithdrawalEvidence {
 				return intent, "", false, nil, err
 			}
-			return intent, "active", false, evidence, nil
+			evidence, withdrawalErr := candidate.withdrawalEvidence(ctx, units, profile.Candidate.SHA256, approved.BaselineSHA256, true)
+			if withdrawalErr != nil {
+				return intent, "", false, nil, errors.Join(err, withdrawalErr)
+			}
+			return intent, NativeLNMPInstallAbsent, false, evidence, nil
 		}
 	}
 	baseline, err := nativeLNMPBaseline(ctx, units, candidate, previous)
@@ -155,13 +164,20 @@ func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration 
 	switch state {
 	case "active":
 	case "rolled_back":
-		if profile.Current == nil {
-			return intent, state, true, nil, err
-		}
-		observed, artifact = previous, profile.Current.SHA256
 		// 回退已经结束，允许在原执行上下文取消后做一次限时只读核验。
 		rollbackCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer stop()
+		if profile.Current == nil {
+			if !approvedPlan.RequireWithdrawalEvidence {
+				return intent, state, true, nil, err
+			}
+			evidence, withdrawalErr := candidate.withdrawalEvidence(rollbackCtx, units, profile.Candidate.SHA256, approved.BaselineSHA256, false)
+			if withdrawalErr != nil {
+				return intent, "", true, nil, errors.Join(err, withdrawalErr)
+			}
+			return intent, NativeLNMPInstallAbsent, true, evidence, err
+		}
+		observed, artifact = previous, profile.Current.SHA256
 		ctx = rollbackCtx
 	default:
 		return intent, state, true, nil, err
@@ -194,6 +210,7 @@ func (p NativeLNMPReleaseProfile) approval(candidate, previous nativeLNMPRelease
 			plan.ConfigDiff = NativeLNMPConfigDiff{}
 		}
 		plan.RequireReadinessEvidence = approved.RequireReadinessEvidence
+		plan.RequireWithdrawalEvidence = approved.RequireWithdrawalEvidence
 	}
 	if !plan.valid(intent.Version, action) {
 		return intent, errLNMPRelease
@@ -212,7 +229,8 @@ func (p NativeLNMPReleaseProfile) describeApproval(candidate, previous NativeLNM
 		return NativeLNMPApprovalPlan{}, err
 	}
 	plan := NativeLNMPApprovalPlan{HostSHA256: host, CandidateSHA: p.Candidate.SHA256, Mode: "install",
-		ConfigDiff: compareNativeLNMPConfiguration(candidate, previous), RequireReadinessEvidence: true}
+		ConfigDiff: compareNativeLNMPConfiguration(candidate, previous), RequireReadinessEvidence: true,
+		RequireWithdrawalEvidence: p.Current == nil}
 	if p.Current != nil {
 		plan.CurrentSHA, plan.CurrentVersion, plan.Mode = p.Current.SHA256, previous.Version, "restart"
 		if p.ReloadNginx {
@@ -243,6 +261,8 @@ func nativeLNMPBaseline(ctx context.Context, units *os.Root, candidate, previous
 			return baseline, err
 		}
 		baseline.invocations = invocations
+	} else if err := candidate.verifyWithdrawnUnits(ctx, units); err != nil {
+		return baseline, err
 	}
 	digest, err := nativeLNMPBootBaseline(baseline.invocations)
 	baseline.digest = digest

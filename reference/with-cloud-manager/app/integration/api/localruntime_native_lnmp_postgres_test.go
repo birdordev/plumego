@@ -99,4 +99,55 @@ func TestNativeLNMPApprovalRequiresTargetLease(t *testing.T) {
 		result.Receipt.NativeLNMPRelease == nil || *result.Receipt.NativeLNMPRelease != evidence {
 		t.Fatalf("missing activation receipt: %+v", result)
 	}
+
+	manifest = workspaceJSON(t, delivery.NativeLNMPApprovalPlan{
+		HostSHA256: strings.Repeat("a", 64), CandidateSHA: plan.ArtifactSHA256, Mode: "install",
+		RequireReadinessEvidence: true, RequireWithdrawalEvidence: true,
+	})
+	plan.Manifest, plan.Target = manifest, "website-new"
+	plan.SHA256 = delivery.NativeLNMPApprovalFingerprint(plan.Target, plan.Version, plan.Action, plan.BaselineSHA256, manifest)
+	request = localruntime.OperationInput{ID: "lnmp-new-site", Plan: plan}
+	item = root + "/" + request.ID
+	send("POST", root, "admin", workspaceJSON(t, request), 201, nil)
+	send("PUT", item+"/review", "reviewer", workspaceJSON(t, localruntime.OperationReview{Action: "approve", SHA256: plan.SHA256}), 200, nil)
+	send("POST", claim+"?mode=target", "agent", "", 200, &work)
+	if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != request.ID || work.Lease == "" {
+		t.Fatal("new installation was not leased for execution")
+	}
+	executionLease := work.Lease
+	withdrawal := delivery.NativeLNMPReleaseEvidence{
+		Version: plan.Version, ArtifactSHA256: plan.ArtifactSHA256, RuntimeSHA256: plan.BaselineSHA256, UnitsWithdrawn: true,
+	}
+	sendWithdrawal := func(lease, state string, proof *delivery.NativeLNMPReleaseEvidence, status int) {
+		t.Helper()
+		body := map[string]any{"sha256": plan.SHA256, "lease": lease, "status": "rejected", "state": state}
+		if proof != nil {
+			body["native_lnmp_release"] = proof
+		}
+		send("PUT", item+"/receipt", "agent", workspaceJSON(t, body), status, nil)
+	}
+	sendWithdrawal(executionLease, delivery.NativeLNMPInstallAbsent, &withdrawal, 409)
+	send("POST", item+"/authorize", "agent", workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": executionLease}), 200, nil)
+	sendWithdrawal(executionLease, "rolled_back", nil, 409)
+	sendWithdrawal(executionLease, delivery.NativeLNMPInstallAbsent, nil, 409)
+	mismatched = withdrawal
+	mismatched.RuntimeSHA256 = strings.Repeat("f", 64)
+	sendWithdrawal(executionLease, delivery.NativeLNMPInstallAbsent, &mismatched, 409)
+
+	if _, err := db.ExecContext(t.Context(), "UPDATE cmp_local_operations SET claim_until=statement_timestamp()-interval '1 second' WHERE operation_id=$1", request.ID); err != nil {
+		t.Fatal(err)
+	}
+	send("POST", claim+"?mode=target", "agent", "", 200, &work)
+	if work.Mode != "observe" || work.Operation == nil || work.Operation.ID != request.ID || work.Lease == "" || work.Lease == executionLease {
+		t.Fatal("new installation did not receive an observation lease")
+	}
+	sendWithdrawal(work.Lease, delivery.NativeLNMPInstallAbsent, &withdrawal, 409)
+	withdrawal.ObservationOnly = true
+	sendWithdrawal(executionLease, delivery.NativeLNMPInstallAbsent, &withdrawal, 409)
+	sendWithdrawal(work.Lease, delivery.NativeLNMPInstallAbsent, &withdrawal, 200)
+	send("GET", item, "viewer", "", 200, &result)
+	if result.Status != "rejected" || result.Receipt == nil || result.Receipt.State != delivery.NativeLNMPInstallAbsent ||
+		result.Receipt.NativeLNMPRelease == nil || *result.Receipt.NativeLNMPRelease != withdrawal {
+		t.Fatalf("withdrawal receipt was not retained: %+v", result.Receipt)
+	}
 }

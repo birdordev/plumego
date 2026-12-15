@@ -28,9 +28,11 @@ export const nativeLNMPManifest = z.strictObject({
   catalog_generation: digest.optional(),
   config_diff: configDiff.optional(),
   require_readiness_evidence: z.literal(true).optional(),
+  require_withdrawal_evidence: z.literal(true).optional(),
   mode: z.enum(['install', 'restart', 'reload']),
 }).refine((value) => value.mode === 'install' ?
-  !value.current_sha256 && !value.current_version : Boolean(value.current_sha256 && value.current_version))
+  !value.current_sha256 && !value.current_version && (!value.require_withdrawal_evidence || value.require_readiness_evidence) :
+  Boolean(value.current_sha256 && value.current_version && !value.require_withdrawal_evidence))
 
 export function readNativeLNMPApproval(raw: string | undefined) {
   if (!raw || raw.length > 2048) return undefined
@@ -56,5 +58,6 @@ export const nativeLNMPReleaseEvidence = z.strictObject({
   runtime_sha256: digest,
   nginx_revision: digest.optional(),
   observation_only: z.literal(true).optional(),
+  units_withdrawn: z.literal(true).optional(),
 })
 export type NativeLNMPReleaseEvidence = z.infer<typeof nativeLNMPReleaseEvidence>
