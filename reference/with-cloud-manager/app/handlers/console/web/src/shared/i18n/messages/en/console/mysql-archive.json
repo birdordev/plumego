@@ -1,0 +1,14 @@
+{
+  "mysql_archive.title": "MySQL binary log archive",
+  "mysql_archive.caught_up": "Caught up",
+  "mysql_archive.backlog": "Backlog within limit",
+  "mysql_archive.lagging": "Backlog exceeded limit",
+  "mysql_archive.failed": "Archive failed",
+  "mysql_archive.stale": "Archive check overdue",
+  "mysql_archive.missing": "No archive status yet",
+  "mysql_archive.unreadable": "Archive status unreadable",
+  "mysql_archive.checked_at": "Last checked",
+  "mysql_archive.last_caught_up": "Last caught up",
+  "mysql_archive.backlog_since": "Backlog since",
+  "mysql_archive.pending_logs": "Pending logs"
+}

@@ -288,7 +288,7 @@ site-delivery mysql-binlog-health -mysql-binlog-profile "$archive_profile" \
   -mysql-binlog-status-directory "$status_directory"
 ```
 
-检查输出 `healthy`、`lagging`、`stale` 或 `failed`，后三种返回非零退出码。两项时限可用 `-mysql-binlog-max-status-age` 和 `-mysql-binlog-max-backlog-age` 调整。积压以已关闭且尚未归档的日志为准，计时从首次发现积压开始。
+检查输出 `healthy`、`lagging`、`stale` 或 `failed`，后三种返回非零退出码。两项时限可用 `-mysql-binlog-max-status-age` 和 `-mysql-binlog-max-backlog-age` 调整。积压以已关闭且尚未归档的日志为准，计时从首次发现积压开始。 [连接器归档状态采集](mysql-binlog-monitor.md)
 
 按 RPO 规划数据库日志轮转和源保留期。定时器归档由 MySQL 关闭的日志，低写入量时可由独立数据库管理员定时轮转。每个归档期最多 4,096 份日志，开始下一归档期前先验证新基线。使用自动归档目录恢复时，恢复配置也须填写对应的 `server_uuid`，并提供经验证的日志范围及摘要。 [MySQL 二进制日志文档](https://dev.mysql.com/doc/refman/8.4/en/binary-log.html)
 

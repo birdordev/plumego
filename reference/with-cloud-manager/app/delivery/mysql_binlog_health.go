@@ -129,8 +129,29 @@ func (s *mysqlArchiveStatus) record(receipt MySQLArchiveReceipt, archiveErr erro
 }
 
 func (s mysqlArchiveStatus) valid() bool {
-	if !hexDigestPattern.MatchString(s.Generation) || s.Health != "" || s.CheckedAt.IsZero() ||
-		s.LastCaughtUpAt.After(s.CheckedAt) || s.BacklogSince.After(s.CheckedAt) ||
+	return hexDigestPattern.MatchString(s.Generation) && s.Health == "" && s.validProgress()
+}
+
+func (s MySQLArchiveHealth) Valid() bool {
+	if !s.validProgress() {
+		return false
+	}
+	switch s.Health {
+	case "healthy":
+		return s.State == "caught_up" || s.State == "backlog"
+	case "failed":
+		return s.State == "failed"
+	case "lagging":
+		return s.State == "backlog"
+	case "stale":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s MySQLArchiveHealth) validProgress() bool {
+	if s.CheckedAt.IsZero() || s.LastCaughtUpAt.After(s.CheckedAt) || s.BacklogSince.After(s.CheckedAt) ||
 		(!s.BacklogSince.IsZero() && s.BacklogSince.Before(s.LastCaughtUpAt)) {
 		return false
 	}
