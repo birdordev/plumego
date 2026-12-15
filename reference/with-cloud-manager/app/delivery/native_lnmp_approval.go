@@ -12,13 +12,14 @@ import (
 )
 
 type NativeLNMPApprovalPlan struct {
-	HostSHA256        string               `json:"host_sha256"`
-	CandidateSHA      string               `json:"candidate_sha256"`
-	CurrentSHA        string               `json:"current_sha256,omitempty"`
-	CurrentVersion    string               `json:"current_version,omitempty"`
-	Mode              string               `json:"mode"`
-	CatalogGeneration string               `json:"catalog_generation,omitempty"`
-	ConfigDiff        NativeLNMPConfigDiff `json:"config_diff,omitzero"`
+	HostSHA256               string               `json:"host_sha256"`
+	CandidateSHA             string               `json:"candidate_sha256"`
+	CurrentSHA               string               `json:"current_sha256,omitempty"`
+	CurrentVersion           string               `json:"current_version,omitempty"`
+	Mode                     string               `json:"mode"`
+	CatalogGeneration        string               `json:"catalog_generation,omitempty"`
+	ConfigDiff               NativeLNMPConfigDiff `json:"config_diff,omitzero"`
+	RequireReadinessEvidence bool                 `json:"require_readiness_evidence,omitempty"`
 }
 
 type NativeLNMPApproval struct {
@@ -70,7 +71,7 @@ func NativeLNMPApprovalFingerprint(site, version, action, baseline, manifest str
 }
 
 func PlanNativeLNMPApproval(ctx context.Context, path, action string) (NativeLNMPApproval, error) {
-	approval, _, _, _, err := runNativeLNMPApproval(ctx, path, action, "", nil, true, false, nil)
+	approval, _, _, _, err := runNativeLNMPApproval(ctx, path, action, "", nil, nil, false, nil)
 	return approval, err
 }
 
@@ -82,11 +83,12 @@ func ExecuteNativeLNMPApproval(ctx context.Context, path string, approval Native
 		return "", false, nil, err
 	}
 	_, state, wrote, evidence, err := runNativeLNMPApproval(ctx, path, approval.Action, manifest.CatalogGeneration,
-		&approval, manifest.ConfigDiff != (NativeLNMPConfigDiff{}), execute, authorize)
+		&approval, &manifest, execute, authorize)
 	return state, wrote, evidence, err
 }
 
-func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration string, approved *NativeLNMPApproval, includeDiff, execute bool,
+func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration string, approved *NativeLNMPApproval,
+	approvedPlan *NativeLNMPApprovalPlan, execute bool,
 	authorize func(context.Context) error,
 ) (_ NativeLNMPApproval, _ string, _ bool, _ *NativeLNMPReleaseEvidence, retErr error) {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
@@ -102,7 +104,7 @@ func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration 
 	if err != nil {
 		return NativeLNMPApproval{}, "", false, nil, err
 	}
-	intent, err := profile.approval(candidate, previous, action, catalogGeneration, includeDiff)
+	intent, err := profile.approval(candidate, previous, action, catalogGeneration, approvedPlan)
 	if err != nil {
 		return intent, "", false, nil, err
 	}
@@ -174,7 +176,7 @@ func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration 
 	return intent, state, true, evidence, err
 }
 
-func (p NativeLNMPReleaseProfile) approval(candidate, previous nativeLNMPRelease, action, generation string, includeDiff bool) (NativeLNMPApproval, error) {
+func (p NativeLNMPReleaseProfile) approval(candidate, previous nativeLNMPRelease, action, generation string, approved *NativeLNMPApprovalPlan) (NativeLNMPApproval, error) {
 	intent := NativeLNMPApproval{Site: candidate.site.Name, Version: candidate.site.Version, Action: action}
 	plan, err := p.describeApproval(candidate.site, previous.site)
 	if err != nil {
@@ -187,8 +189,11 @@ func (p NativeLNMPReleaseProfile) approval(candidate, previous nativeLNMPRelease
 		}
 		plan.CatalogGeneration = generation
 	}
-	if !includeDiff {
-		plan.ConfigDiff = NativeLNMPConfigDiff{}
+	if approved != nil {
+		if approved.ConfigDiff == (NativeLNMPConfigDiff{}) {
+			plan.ConfigDiff = NativeLNMPConfigDiff{}
+		}
+		plan.RequireReadinessEvidence = approved.RequireReadinessEvidence
 	}
 	if !plan.valid(intent.Version, action) {
 		return intent, errLNMPRelease
@@ -207,7 +212,7 @@ func (p NativeLNMPReleaseProfile) describeApproval(candidate, previous NativeLNM
 		return NativeLNMPApprovalPlan{}, err
 	}
 	plan := NativeLNMPApprovalPlan{HostSHA256: host, CandidateSHA: p.Candidate.SHA256, Mode: "install",
-		ConfigDiff: compareNativeLNMPConfiguration(candidate, previous)}
+		ConfigDiff: compareNativeLNMPConfiguration(candidate, previous), RequireReadinessEvidence: true}
 	if p.Current != nil {
 		plan.CurrentSHA, plan.CurrentVersion, plan.Mode = p.Current.SHA256, previous.Version, "restart"
 		if p.ReloadNginx {

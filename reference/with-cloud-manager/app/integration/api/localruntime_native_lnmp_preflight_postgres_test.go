@@ -63,7 +63,7 @@ func TestNativeLNMPConsolePreflightApproval(t *testing.T) {
 		Site: "website", Version: "v2", Generation: strings.Repeat("1", 64), Actions: []string{"deploy", "rollback"},
 		Plan: delivery.NativeLNMPApprovalPlan{HostSHA256: strings.Repeat("a", 64), CandidateSHA: strings.Repeat("b", 64),
 			CurrentSHA: strings.Repeat("c", 64), CurrentVersion: "v1", Mode: "reload",
-			ConfigDiff: delivery.NativeLNMPConfigDiff{DocumentRoot: true, NginxConfiguration: true}},
+			ConfigDiff: delivery.NativeLNMPConfigDiff{DocumentRoot: true, NginxConfiguration: true}, RequireReadinessEvidence: true},
 	}
 	key := target.Plan.ConsoleKey()
 	targets := localruntime.NativeLNMPTargets{key: target}
@@ -137,6 +137,9 @@ func TestNativeLNMPConsolePreflightApproval(t *testing.T) {
 	receipt(input.ID, retried.Lease, planFor(input, changed), 409)
 	changed.ConfigDiff = delivery.NativeLNMPConfigDiff{}
 	receipt(input.ID, retried.Lease, planFor(input, changed), 409)
+	changed = target.Plan
+	changed.RequireReadinessEvidence = false
+	receipt(input.ID, retried.Lease, planFor(input, changed), 409)
 	receipt(input.ID, retried.Lease, plan, 200)
 	send("POST", operations, "admin", localruntime.OperationInput{ID: input.ID, Plan: plan}, 400, nil)
 	submit(input.ID, plan, 201)
@@ -159,7 +162,11 @@ func TestNativeLNMPConsolePreflightApproval(t *testing.T) {
 	}
 	idURL := operations + "/" + input.ID
 	send("POST", idURL+"/authorize", "agent", map[string]string{"sha256": plan.SHA256, "lease": work.Lease}, 200, nil)
-	send("PUT", idURL+"/receipt", "agent", map[string]string{"sha256": plan.SHA256, "lease": work.Lease, "status": "succeeded", "state": "active"}, 200, nil)
+	send("PUT", idURL+"/receipt", "agent", map[string]string{"sha256": plan.SHA256, "lease": work.Lease, "status": "succeeded", "state": "active"}, 409, nil)
+	send("PUT", idURL+"/receipt", "agent", map[string]string{"sha256": plan.SHA256, "lease": work.Lease, "status": "rejected", "state": "rolled_back"}, 409, nil)
+	send("PUT", idURL+"/receipt", "agent", map[string]any{"sha256": plan.SHA256, "lease": work.Lease, "status": "succeeded", "state": "active",
+		"native_lnmp_release": delivery.NativeLNMPReleaseEvidence{Version: plan.Version, ArtifactSHA256: plan.ArtifactSHA256,
+			RuntimeSHA256: plan.BaselineSHA256, NginxRevision: strings.Repeat("e", 64)}}, 200, nil)
 	submit(rollback.ID, rollbackPlan, 201)
 	exec(`UPDATE cmp_local_connectors SET native_lnmp_targets_at=statement_timestamp()-interval '46 seconds'`)
 	submit(rollback.ID, rollbackPlan, 201)
@@ -190,6 +197,7 @@ func TestNativeLNMPConsolePreflightApproval(t *testing.T) {
 	}
 	proof.ObservationOnly = true
 	send("PUT", rollbackURL+"/receipt", "agent", activation(executionLease), 409, nil)
+	send("PUT", rollbackURL+"/receipt", "agent", map[string]string{"sha256": rollbackPlan.SHA256, "lease": work.Lease, "status": "succeeded", "state": "active"}, 409, nil)
 	var observed localruntime.Operation
 	send("PUT", rollbackURL+"/receipt", "agent", activation(work.Lease), 200, &observed)
 	if observed.Receipt == nil || observed.Receipt.NativeLNMPRelease == nil || *observed.Receipt.NativeLNMPRelease != proof {

@@ -27,6 +27,7 @@ export const nativeLNMPManifest = z.strictObject({
   current_version: z.string().min(1).max(128).optional(),
   catalog_generation: digest.optional(),
   config_diff: configDiff.optional(),
+  require_readiness_evidence: z.literal(true).optional(),
   mode: z.enum(['install', 'restart', 'reload']),
 }).refine((value) => value.mode === 'install' ?
   !value.current_sha256 && !value.current_version : Boolean(value.current_sha256 && value.current_version))

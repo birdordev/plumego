@@ -79,16 +79,20 @@ func nativeLNMPReleaseOperation(ctx context.Context, cfg collectorConfig, op Ope
 
 func (p OperationPlan) acceptsNativeLNMPReleaseEvidence(receipt OperationReceipt) bool {
 	evidence := receipt.NativeLNMPRelease
-	if evidence == nil {
-		return true
-	}
-	if p.Kind != nativeLNMPReleaseKind || !validSHA(evidence.RuntimeSHA256) ||
-		(evidence.NginxRevision != "" && !validSHA(evidence.NginxRevision)) {
-		return false
+	if p.Kind != nativeLNMPReleaseKind {
+		return evidence == nil
 	}
 	manifest, err := delivery.ParseNativeLNMPApproval(p.Manifest, p.Version, p.Action)
-	if err != nil || (manifest.Mode == "reload" && (evidence.NginxRevision == "" ||
-		(!evidence.ObservationOnly && evidence.RuntimeSHA256 != p.BaselineSHA256))) {
+	if err != nil {
+		return false
+	}
+	if evidence == nil {
+		return !manifest.RequireReadinessEvidence || (receipt.Status != operationSucceeded &&
+			(receipt.State != "rolled_back" || manifest.CurrentVersion == ""))
+	}
+	if !validSHA(evidence.RuntimeSHA256) || (evidence.NginxRevision != "" && !validSHA(evidence.NginxRevision)) ||
+		(manifest.Mode == "reload" && (evidence.NginxRevision == "" ||
+			(!evidence.ObservationOnly && evidence.RuntimeSHA256 != p.BaselineSHA256))) {
 		return false
 	}
 	if receipt.Status == operationSucceeded && receipt.State == "active" {

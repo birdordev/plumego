@@ -89,6 +89,9 @@ func checkNativeLNMPCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scop
 	if manifest.ConfigDiff == (delivery.NativeLNMPConfigDiff{}) {
 		target.Plan.ConfigDiff = delivery.NativeLNMPConfigDiff{}
 	}
+	if !manifest.RequireReadinessEvidence {
+		target.Plan.RequireReadinessEvidence = false
+	}
 	if !matchesNativeLNMPTarget(target, p, manifest) {
 		return ErrConflict
 	}

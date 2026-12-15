@@ -1,4 +1,5 @@
 {
+  "native_lnmp_receipt.readiness_required": "此發佈須有經核驗的就緒證據才能結案。",
   "native_lnmp_receipt.active_version": "實際生效版本",
   "native_lnmp_receipt.active_artifact": "實際生效成品摘要",
   "native_lnmp_receipt.runtime": "服務啟動代次摘要",

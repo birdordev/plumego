@@ -1,4 +1,5 @@
 {
+  "native_lnmp_receipt.readiness_required": "Verified readiness evidence is required before closing this release.",
   "native_lnmp_receipt.active_version": "Active version",
   "native_lnmp_receipt.active_artifact": "Active artifact digest",
   "native_lnmp_receipt.runtime": "Service invocation digest",

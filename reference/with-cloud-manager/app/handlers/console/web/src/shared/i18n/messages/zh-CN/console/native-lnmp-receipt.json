@@ -1,4 +1,5 @@
 {
+  "native_lnmp_receipt.readiness_required": "此发布须有经核验的就绪证据才能结案。",
   "native_lnmp_receipt.active_version": "实际生效版本",
   "native_lnmp_receipt.active_artifact": "实际生效制品摘要",
   "native_lnmp_receipt.runtime": "服务启动代次摘要",

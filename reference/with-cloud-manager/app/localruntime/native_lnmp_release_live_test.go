@@ -201,16 +201,19 @@ echo "ready";
 	legacy := first
 	originalPreview, err := delivery.ParseNativeLNMPApproval(legacy.Plan.Manifest, legacy.Plan.Version, legacy.Plan.Action)
 	if err != nil || !originalPreview.ConfigDiff.NginxUnit || !originalPreview.ConfigDiff.PHPFPMUnit ||
-		!originalPreview.ConfigDiff.MySQLUnit {
+		!originalPreview.ConfigDiff.MySQLUnit || !originalPreview.RequireReadinessEvidence {
 		t.Fatalf("initial preview omitted a new service unit: %+v, %v", originalPreview.ConfigDiff, err)
 	}
-	withDiff := func(op Operation, diff delivery.NativeLNMPConfigDiff) Operation {
+	withDiff := func(op Operation, diff delivery.NativeLNMPConfigDiff, legacy bool) Operation {
 		t.Helper()
 		preview, err := delivery.ParseNativeLNMPApproval(op.Plan.Manifest, op.Plan.Version, op.Plan.Action)
 		if err != nil {
 			t.Fatal(err)
 		}
 		preview.ConfigDiff = diff
+		if legacy {
+			preview.RequireReadinessEvidence = false
+		}
 		body, err := json.Marshal(preview)
 		if err != nil {
 			t.Fatal(err)
@@ -219,7 +222,7 @@ echo "ready";
 		op.Plan.SHA256 = delivery.NativeLNMPApprovalFingerprint(op.Plan.Target, op.Plan.Version, op.Plan.Action, op.Plan.BaselineSHA256, op.Plan.Manifest)
 		return op
 	}
-	legacy = withDiff(legacy, delivery.NativeLNMPConfigDiff{})
+	legacy = withDiff(legacy, delivery.NativeLNMPConfigDiff{}, true)
 	check(legacy, false, nil, "active", false, false)
 	stale := plan(&v2, &v1, "deploy", true)
 	direct, err := delivery.PlanNativeLNMPRelease(ctx, path)
@@ -258,7 +261,7 @@ echo "ready";
 	}
 	tampered := nginxReloadDiff
 	tampered.MySQLUnit = true
-	check(withDiff(upgrade, tampered), true, func(context.Context) error {
+	check(withDiff(upgrade, tampered, false), true, func(context.Context) error {
 		t.Fatal("tampered native configuration changes reached write authorization")
 		return nil
 	}, "", false, true)
