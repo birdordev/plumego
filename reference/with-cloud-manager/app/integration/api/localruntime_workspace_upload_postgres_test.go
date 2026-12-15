@@ -267,7 +267,16 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	}); err != nil {
 		t.Fatal(err)
 	}
-	send("GET", target, writer, "", 404, nil)
+	var settled struct {
+		ID         string     `json:"id"`
+		Submitted  bool       `json:"submitted"`
+		NextOffset int64      `json:"next_offset"`
+		ExpiresAt  *time.Time `json:"expires_at"`
+	}
+	send("GET", target, writer, "", 200, &settled)
+	if settled.ID != op.ID || !settled.Submitted || settled.NextOffset != size || settled.ExpiresAt != nil {
+		t.Fatalf("read-only upload lookup lost the operation after pruning: %+v", settled)
+	}
 	var recovered localruntime.Operation
 	send("POST", target+"/submit", writer, "", 201, &recovered)
 	if recovered.ID != op.ID || recovered.Plan != op.Plan || recovered.Receipt == nil || recovered.Receipt.State != "uploaded" {
@@ -276,6 +285,7 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	send("DELETE", target, writer, "", 409, nil)
 	if delegated {
 		send("POST", target+"/submit", deniedWriter, "", 404, nil)
+		send("GET", target, deniedWriter, "", 404, nil)
 	}
 	if quotaManaged {
 		send("PUT", workspaceUploadQuotaTestRoute, "admin",

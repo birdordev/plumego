@@ -3,7 +3,7 @@ import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import type { WorkspaceSource } from './api'
 import { allowsWorkspacePath } from './workspace-write-actions'
-import { openUploadCheckpoint, type UploadCheckpoint, type UploadCheckpointStore } from './workspace-upload-checkpoint'
+import { openUploadCheckpoint, retainUploadReceipt, type UploadCheckpoint, type UploadCheckpointStore } from './workspace-upload-checkpoint'
 import { discardWorkspaceUpload, getWorkspaceUpload, prepareWorkspaceUpload, sendWorkspaceUpload,
   submitWorkspaceUpload, type UploadDraft } from './workspace-uploads'
 
@@ -55,20 +55,25 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
       job.signal.throwIfAborted()
       if (!saved) return
       setCheckpoint(saved)
+      const clearSaved = async () => {
+        await store.exclusive(job.signal, async () => {
+          if ((await store.load())?.manifest.id === saved.manifest.id) await persist()
+        })
+        job.signal.throwIfAborted()
+        setCheckpoint(undefined)
+      }
       try {
         const state = await getWorkspaceUpload(target, saved.manifest, job.signal)
         job.signal.throwIfAborted()
         setOffset(state.next_offset)
         setTransferred(state.next_offset === saved.manifest.size)
         if (state.submitted) {
+          await clearSaved()
           setReceipt(state.id)
-          setCheckpoint(undefined)
-          await store.exclusive(job.signal, async () => {
-            if ((await store.load())?.manifest.id === saved.manifest.id) await persist()
-          })
         }
       } catch (error) {
         if (!(error instanceof ConsoleRequestError && error.status === 404)) throw error
+        if (saved.expiresAt <= Date.now()) await clearSaved()
       }
     }
     void restore().catch((error: unknown) => {
@@ -146,7 +151,7 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
     await sendWorkspaceUpload(upload, async (offset, expiresAt) => {
       setOffset(offset)
       if (next.expiresAt !== expiresAt) {
-        next = { manifest: upload.manifest, expiresAt }
+        next = { ...next, expiresAt }
         setCheckpoint(next)
         await persist(next)
       }
@@ -157,6 +162,10 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
   async function submit(current: UploadCheckpoint | undefined, signal: AbortSignal) {
     if (!current) return
     if (!allowsWorkspacePath(site, 'upload', current.manifest.path)) throw new Error(translate('workspace_files.path_denied'))
+    const retained = retainUploadReceipt(current)
+    setCheckpoint(retained)
+    await persist(retained)
+    signal.throwIfAborted()
     const id = await submitWorkspaceUpload(target, current.manifest.id, signal)
     await completeSubmission(id, signal)
   }
@@ -178,8 +187,9 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
       await discardWorkspaceUpload(target, current.manifest.id, signal)
     } catch (error) {
       if (!(error instanceof ConsoleRequestError && error.status === 409)) throw error
-      const id = await submitWorkspaceUpload(target, current.manifest.id, signal)
-      await completeSubmission(id, signal)
+      const state = await getWorkspaceUpload(target, current.manifest, signal)
+      if (!state.submitted) throw error
+      await completeSubmission(state.id, signal)
       return
     }
     await persist()

@@ -133,6 +133,14 @@ func (s Store) GetWorkspaceUpload(ctx context.Context, token string, scope ident
 			return err
 		}
 		record, err := readWorkspaceUpload(ctx, tx, scope, connector, id)
+		if errors.Is(err, ErrMissing) {
+			op, err := readSubmittedWorkspaceUpload(ctx, tx, actor, connector, id)
+			if err != nil {
+				return err
+			}
+			result = WorkspaceUploadState{ID: op.ID, NextOffset: op.Plan.Size, Submitted: true}
+			return nil
+		}
 		if err != nil {
 			return err
 		}

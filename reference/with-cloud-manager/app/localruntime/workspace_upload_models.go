@@ -29,7 +29,7 @@ type WorkspaceUploadManifest struct {
 type WorkspaceUploadState struct {
 	NextOffset int64     `json:"next_offset"`
 	ID         string    `json:"id"`
-	ExpiresAt  time.Time `json:"expires_at"`
+	ExpiresAt  time.Time `json:"expires_at,omitzero"`
 	Submitted  bool      `json:"submitted"`
 }
 

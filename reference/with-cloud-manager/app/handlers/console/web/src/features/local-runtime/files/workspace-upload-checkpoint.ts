@@ -11,9 +11,16 @@ const digest = z.string().regex(/^[a-f0-9]{64}$/u)
 const uploadManifest = z.object({ id: z.uuid(), workspace: z.string(), generation: digest,
   path: z.string().min(1).max(512), sha256: digest, key_sha256: digest,
   size: z.number().int().min(0).max(workspaceUploadLimit) })
-const checkpoint = z.object({ manifest: uploadManifest, expiresAt: z.number().int().positive() })
+const timestamp = z.number().int().positive()
+const checkpoint = z.object({ manifest: uploadManifest, expiresAt: timestamp, recoverUntil: timestamp.optional() })
 export type UploadCheckpoint = z.infer<typeof checkpoint>
 type SealedCheckpoint = { id: string; expiresAt: number; iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer }
+
+const retentionEnd = (value: UploadCheckpoint) => Math.max(value.expiresAt, value.recoverUntil ?? 0)
+
+export function retainUploadReceipt(value: UploadCheckpoint): UploadCheckpoint {
+  return { ...value, recoverUntil: Date.now() + 24 * 60 * 60 * 1000 }
+}
 
 async function legacyCheckpoint(scope: string[]) {
   const profile = sessionSnapshot()?.profile
@@ -60,21 +67,21 @@ export async function openUploadCheckpoint(target: string,
     try {
       const decoded = await crypto.subtle.decrypt(sealContext(row.iv, row.expiresAt), key, row.data)
       const value = checkpoint.parse(JSON.parse(new TextDecoder().decode(decoded)))
-      if (value.expiresAt === row.expiresAt) return value
+      if (retentionEnd(value) === row.expiresAt) return value
     } catch {
       return
     }
   }
 
   async function write(value?: UploadCheckpoint) {
-    if (!value || value.expiresAt <= Date.now()) {
+    if (!value || retentionEnd(value) <= Date.now()) {
       const transaction = db.transaction(storeName, 'readwrite')
       const done = storageDone(transaction)
       transaction.objectStore(storeName).delete(id)
       await done
       return true
     }
-    const { expiresAt } = value
+    const expiresAt = retentionEnd(value)
     const iv = crypto.getRandomValues(new Uint8Array(12))
     const data = await crypto.subtle.encrypt(sealContext(iv, expiresAt), key, encode(JSON.stringify(value)))
     const transaction = db.transaction(storeName, 'readwrite')

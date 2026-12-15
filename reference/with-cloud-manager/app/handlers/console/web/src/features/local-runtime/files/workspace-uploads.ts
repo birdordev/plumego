@@ -11,6 +11,8 @@ import { allowsWorkspacePath, allowsWorkspaceWrite } from './workspace-write-act
 const stateSchema = z.object({
   id: z.uuid(), next_offset: z.number().int().min(0).max(workspaceUploadLimit), submitted: z.boolean(), expires_at: time,
 })
+const readStateSchema = stateSchema.extend({ expires_at: time.optional() }).refine((state) =>
+  state.submitted || state.expires_at !== undefined)
 const operation = z.object({ id: z.uuid() })
 const encode = (value: string) => new TextEncoder().encode(value)
 type Chunk = { offset: number; sealed: WorkspaceEnvelope }
@@ -75,7 +77,7 @@ export async function sendWorkspaceUpload(draft: UploadDraft, progress: (offset:
   }
 }
 
-function checkedState(manifest: UploadManifest, state: z.infer<typeof stateSchema>) {
+function checkedState<T extends { id: string; next_offset: number; submitted: boolean }>(manifest: UploadManifest, state: T): T {
   if (state.id !== manifest.id || state.next_offset > manifest.size ||
       (state.next_offset !== manifest.size && (state.submitted || state.next_offset % workspaceRangeSize !== 0))) {
     throw new Error(translate('workspace_files.invalid_result'))
@@ -84,7 +86,7 @@ function checkedState(manifest: UploadManifest, state: z.infer<typeof stateSchem
 }
 
 export async function getWorkspaceUpload(target: string, manifest: UploadManifest, signal: AbortSignal) {
-  return checkedState(manifest, await request(target + '/uploads/' + manifest.id, { signal }, stateSchema))
+  return checkedState(manifest, await request(target + '/uploads/' + manifest.id, { signal }, readStateSchema))
 }
 
 export async function submitWorkspaceUpload(target: string, id: string, signal: AbortSignal) {

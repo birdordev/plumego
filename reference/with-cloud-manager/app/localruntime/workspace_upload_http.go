@@ -88,7 +88,7 @@ func fetchWorkspaceUpload(ctx context.Context, store Store, r *http.Request, req
 func workspaceUploadHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
 	for _, route := range []struct{ key, name, status, description string }{
 		{"POST " + workspaceUploadsRoute, "startWorkspaceUpload", "201", "Create a private version-bound file upload"},
-		{"GET " + workspaceUploadItemRoute, "getWorkspaceUpload", "200", "Read the owned upload checkpoint"},
+		{"GET " + workspaceUploadItemRoute, "getWorkspaceUpload", "200", "Read the owned upload checkpoint or recover its submitted status"},
 		{"PUT " + workspaceUploadItemRoute, "writeWorkspaceUploadPart", "200", "Append or replay a sealed upload part"},
 		{"DELETE " + workspaceUploadItemRoute, "discardWorkspaceUpload", "200", "Discard an unsubmitted owned upload"},
 		{"POST " + workspaceUploadItemRoute + "/submit", "submitWorkspaceUpload", "201", "Request approval for a completed upload"},
