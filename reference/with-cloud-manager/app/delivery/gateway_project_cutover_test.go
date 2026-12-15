@@ -26,7 +26,7 @@ func TestProjectCutoverDoesNotRevertChangedGatewayRevision(t *testing.T) {
 			Body: io.NopCloser(strings.NewReader("[]"))}, nil
 	})}
 	failure := errors.New("project probe failed")
-	err := g.revertProjectCutover(t.Context(), []byte("[]"), `"`+routePath+` cutover"`, failure)
+	err := g.revertProjectCutover(t.Context(), []byte("[]"), `"`+routePath+` cutover"`, failure, nil)
 	if !errors.Is(err, failure) || !errors.Is(err, ErrGatewayReleaseIneligible) || errors.Is(err, ErrGatewayProjectCutoverReverted) {
 		t.Fatalf("new gateway revision was not preserved: %v", err)
 	}

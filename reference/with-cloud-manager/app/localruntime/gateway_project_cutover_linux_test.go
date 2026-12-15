@@ -19,8 +19,11 @@ import (
 	"with-cloud-manager/app/delivery"
 )
 
-const restoredProjectDomain = "recovered.example.test"
-const siblingProjectDomain = "sibling.example.test"
+const (
+	restoredProjectDomain = "recovered.example.test"
+	siblingProjectDomain  = "sibling.example.test"
+	cutoverFixtureScope   = "tenant\x00project\x00test-connector"
+)
 
 func verifyRestoredNativeProjectCutover(t *testing.T, ctx context.Context, caddy, releasePath, unit, readiness string) {
 	t.Helper()
@@ -75,6 +78,10 @@ func verifyRestoredNativeProjectCutover(t *testing.T, ctx context.Context, caddy
 	}}
 	afterPath := filepath.Join(root, "after.json")
 	retirementFixtureJSON(t, afterPath, after)
+	journalPath := filepath.Join(root, "operation-journal")
+	if err := os.Mkdir(journalPath, 0700); err != nil {
+		t.Fatal(err)
+	}
 	cfg := collectorConfig{GatewayReleaseProfiles: []string{afterPath}}
 	prepare := func() OperationPlan {
 		t.Helper()
@@ -97,11 +104,24 @@ func verifyRestoredNativeProjectCutover(t *testing.T, ctx context.Context, caddy
 		t.Fatal("missing native origin")
 		return OperationPlan{}
 	}
-	run := func(plan OperationPlan, execute bool, gate operationGate, want string, dispatched, failed bool) {
+	run := func(id string, plan OperationPlan, execute bool, gate operationGate, want string, dispatched, failed bool) {
 		t.Helper()
+		journal, err := openOperationJournal(journalPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := journal.root.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		connector := agent{config: cfg, journal: journal, journalScope: cutoverFixtureScope}
 		now := time.Now()
-		state, sent, err := gatewayReleaseOperation(ctx, cfg, Operation{OperationInput: OperationInput{ID: "project-cutover", Plan: plan},
-			WriteAuthorizedAt: &now}, execute, gate)
+		op := Operation{OperationInput: OperationInput{ID: id, Plan: plan}, WriteAuthorizedAt: &now}
+		if !execute {
+			op.Status = operationUncertain
+		}
+		state, sent, err := connector.gatewayReleaseOperation(ctx, op, execute, gate)
 		if state != want || sent != dispatched || (err != nil) != failed {
 			t.Fatalf("cutover: %q %t %v; want %q %t failed=%t", state, sent, err, want, dispatched, failed)
 		}
@@ -110,26 +130,61 @@ func verifyRestoredNativeProjectCutover(t *testing.T, ctx context.Context, caddy
 	if err := exec.CommandContext(ctx, "/usr/bin/systemctl", "restart", "--", unit).Run(); err != nil {
 		t.Fatal(err)
 	}
-	run(stale, true, allow, "", false, true)
+	run("cutover-stale", stale, true, allow, "", false, true)
 	plan := prepare()
 	deny := errors.New("authorization revoked")
-	run(plan, true, func(context.Context) error { return deny }, "", false, true)
+	run("cutover-denied", plan, true, func(context.Context) error { return deny }, "", false, true)
 	check("old")
 	var release delivery.ProjectReleaseProfile
 	if err := delivery.DecodeFile(releasePath, &release); err != nil {
 		t.Fatal(err)
 	}
 	broken := filepath.Join(release.Configuration.Work, ".gateway-failure")
-	run(plan, true, func(context.Context) error {
+	const failedID = "cutover-reverted"
+	run(failedID, plan, true, func(context.Context) error {
 		return os.WriteFile(broken, []byte("reject gateway probe"), 0644)
 	}, gatewayReleaseReverted, true, true)
 	check("old")
+	revision := ingressFixtureCaddyRevision(t, before.AdminSocket)
+	now := time.Now()
+	observation := filepath.Join(root, "observe-recovery.json")
+	retirementFixtureJSON(t, observation, cutoverObservationFixture{Profile: afterPath, Journal: journalPath,
+		Operation: Operation{OperationInput: OperationInput{ID: failedID, Plan: plan},
+			Status: operationUncertain, WriteAuthorizedAt: &now}})
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	observeAfterRestart := func() {
+		t.Helper()
+		command := exec.CommandContext(ctx, program, "-test.run", "^TestObserveGatewayCutoverInNewProcess$")
+		command.Env = append(os.Environ(), "CMP_TEST_GATEWAY_OBSERVATION="+observation)
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("cutover observation in new process: %v\n%s", err, output)
+		}
+	}
+	observeAfterRestart()
+	// 模拟网关已回退，而连接器在保存最终检查点前退出。
+	proof := filepath.Join(journalPath, "gateway-rollback-"+digest([]byte(cutoverFixtureScope+"\x00"+failedID))+".verified")
+	parked := filepath.Join(root, "verified-rollback")
+	if err := os.Rename(proof, parked); err != nil {
+		t.Fatal(err)
+	}
+	observeAfterRestart()
+	if ingressFixtureCaddyRevision(t, before.AdminSocket) != revision {
+		t.Fatal("observing the rollback changed gateway routes")
+	}
 	if err := os.Remove(broken); err != nil {
 		t.Fatal(err)
 	}
 	final := prepare()
-	run(final, true, allow, "running", true, false)
-	run(final, false, nil, "running", false, false)
+	run("cutover-final", final, true, allow, "running", true, false)
+	run("cutover-final", final, false, nil, "running", false, false)
+	run(failedID, plan, false, nil, "", false, true)
+	if err := os.Rename(parked, proof); err != nil {
+		t.Fatal(err)
+	}
+	run(failedID, plan, false, nil, gatewayReleaseReverted, false, false)
 	assertGatewayProjectBody(t, sibling, siblingURL+"/", "sibling")
 	probe, err := url.Parse(readiness)
 	if err != nil {
@@ -138,6 +193,38 @@ func verifyRestoredNativeProjectCutover(t *testing.T, ctx context.Context, caddy
 	assertGatewayProjectBody(t, web, mainURL+probe.Path+"/state", string([]byte{0, 1, 255, 3}))
 	if path := os.Getenv("CMP_TEST_PROJECT_GATEWAY_PLAN"); path != "" {
 		retirementFixtureJSON(t, path, final)
+	}
+}
+
+type cutoverObservationFixture struct {
+	Profile   string
+	Journal   string
+	Operation Operation
+}
+
+func TestObserveGatewayCutoverInNewProcess(t *testing.T) {
+	path := os.Getenv("CMP_TEST_GATEWAY_OBSERVATION")
+	if path == "" {
+		t.Skip("CMP_TEST_GATEWAY_OBSERVATION is unset")
+	}
+	var fixture cutoverObservationFixture
+	if err := delivery.DecodeFile(path, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	journal, err := openOperationJournal(fixture.Journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := journal.root.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	connector := agent{config: collectorConfig{GatewayReleaseProfiles: []string{fixture.Profile}},
+		journal: journal, journalScope: cutoverFixtureScope}
+	state, sent, err := connector.gatewayReleaseOperation(t.Context(), fixture.Operation, false, nil)
+	if state != gatewayReleaseReverted || sent || err != nil {
+		t.Fatalf("gateway observation: %q %t %v", state, sent, err)
 	}
 }
 

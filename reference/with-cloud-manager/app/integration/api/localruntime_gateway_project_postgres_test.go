@@ -97,6 +97,16 @@ func TestNativeProjectGatewayCutoverApproval(t *testing.T) {
 	reverted := map[string]string{"lease": work.Lease, "sha256": plan.SHA256, "status": "rejected", "state": "gateway_release_reverted"}
 	send("PUT", op+"/receipt", "agent", reverted, 409, nil)
 	send("POST", op+"/authorize", "agent", lease, 200, nil)
+	diagnosticExec(t, db, `UPDATE cmp_local_operations SET claim_until=clock_timestamp()-interval '1 second'
+		WHERE (tenant_id,project_id,connector_id,operation_id)=('tenant','project','site',$1)`, id)
+	var observation localruntime.OperationWork
+	send("POST", editConnector+"/operation-claim?mode=target", "agent", nil, 200, &observation)
+	if observation.Mode != "observe" || observation.Operation == nil || observation.Operation.ID != id || observation.Lease == "" || observation.Lease == work.Lease {
+		t.Fatal("missing replacement observation lease")
+	}
+	send("PUT", op+"/receipt", "agent", reverted, 409, nil)
+	reverted["lease"] = observation.Lease
+	send("POST", op+"/authorize", "agent", map[string]string{"lease": observation.Lease, "sha256": plan.SHA256}, 409, nil)
 	var finished localruntime.Operation
 	send("PUT", op+"/receipt", "agent", reverted, 200, &finished)
 	if finished.Status != "rejected" || finished.Receipt == nil || finished.Receipt.State != reverted["state"] {

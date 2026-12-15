@@ -156,7 +156,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			return nil
 		}
 		if receipt.State == gatewayReleaseReverted &&
-			(current.Status != operationClaimed || lease == "" || current.WriteAuthorizedAt == nil) {
+			(lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}
 		if (receipt.State == composeDeploymentFailed || receipt.State == composeImagePreparationFailed) &&

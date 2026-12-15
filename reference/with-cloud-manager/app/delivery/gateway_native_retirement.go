@@ -167,7 +167,7 @@ func (g *Gateway) stopNativeRetirement(ctx context.Context, repo *snapshotReposi
 			return errors.Join(errGatewayRetirement, err)
 		}
 		return nil
-	}, units)
+	}, units, nil)
 	if !ready || !execute && remaining != 0 {
 		return false, wrote, routeErr
 	}

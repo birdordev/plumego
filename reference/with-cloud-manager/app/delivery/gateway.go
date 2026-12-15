@@ -340,10 +340,10 @@ func (g *Gateway) Execute(ctx context.Context, approved GatewayIntent, execute b
 }
 
 func (g *Gateway) applyRoutes(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error) (bool, bool, error) {
-	return g.applyRoutesWithUnits(ctx, approved, execute, authorize, nil)
+	return g.applyRoutesWithUnits(ctx, approved, execute, authorize, nil, nil)
 }
 
-func (g *Gateway) applyRoutesWithUnits(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error, units *os.Root) (_ bool, _ bool, retErr error) {
+func (g *Gateway) applyRoutesWithUnits(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error, units *os.Root, record gatewayRollbackRecorder) (_ bool, _ bool, retErr error) {
 	if g.withProjectOrigins(approved.BaselineSHA256, approved.ProjectOriginsSHA256) != approved {
 		return false, false, errors.New("gateway plan differs from approval")
 	}
@@ -399,7 +399,7 @@ func (g *Gateway) applyRoutesWithUnits(ctx context.Context, approved GatewayInte
 	if approved.ProjectOriginsSHA256 != "" {
 		healthErr = errors.Join(healthErr, g.confirmProjectOrigins(ctx, approved.ProjectOriginsSHA256, false))
 		if healthErr != nil {
-			return false, true, g.revertProjectCutover(ctx, current, activeETag, errors.Join(err, healthErr))
+			return false, true, g.revertProjectCutover(ctx, current, activeETag, errors.Join(err, healthErr), record)
 		}
 	}
 	return healthErr == nil, true, errors.Join(err, healthErr)

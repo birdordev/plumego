@@ -156,7 +156,11 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case nativeLNMPReleaseKind:
 		state, dispatched, executionErr = nativeLNMPReleaseOperation(workCtx, a.config, *op, execute, authorize)
 	case "site-gateway":
-		state, dispatched, executionErr = gatewayOperation(workCtx, a.config, *op, execute, authorize)
+		if op.Plan.gatewayReleaseBound() {
+			state, dispatched, executionErr = a.gatewayReleaseOperation(workCtx, *op, execute, authorize)
+		} else {
+			state, dispatched, executionErr = gatewayOperation(workCtx, a.config, *op, execute, authorize)
+		}
 	case keeperApprovalKind:
 		state, dispatched, keeper, executionErr = keeperApprovalOperation(workCtx, a.config, *op, execute, authorize)
 	case mysqlPITRKind:

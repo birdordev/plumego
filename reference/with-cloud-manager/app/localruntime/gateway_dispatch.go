@@ -8,9 +8,6 @@ import (
 )
 
 func gatewayOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, error) {
-	if op.Plan.gatewayReleaseBound() {
-		return gatewayReleaseOperation(ctx, cfg, op, execute, gate)
-	}
 	profile := siteProfile(cfg.GatewayProfiles, op.Plan, func(p delivery.GatewayProfile) (string, string) {
 		return p.Name, p.Version
 	})
