@@ -155,7 +155,7 @@ func executeComposeUninstall(ctx context.Context, cfg collectorConfig, profile C
 	if execute {
 		targets, entries, catalogErr := composeCatalogEntries(ctx, cfg)
 		key := approved.Target.key()
-		if targets[key] != approved.Target || authorize == nil || !plan.same(current) {
+		if !targets[key].matchesApproval(approved.Target, approved.Resolved.EngineSHA256) || authorize == nil || !plan.same(current) {
 			return "", false, nil, operationError("plan", errors.Join(ErrConflict, catalogErr))
 		}
 		remove := func(path string, item composeUninstallObject, kind string) error {

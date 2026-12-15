@@ -28,7 +28,10 @@ func composeEditOpenAPI(hints map[string]openapi.Op) {
 			"web": serviceSettings, "database": serviceSettings, "php": serviceSettings,
 		}},
 	}}
-	body.Description += ". An optional draft requests a versioned configuration edit against an editable target."
+	body.Content["application/json"].Schema.Properties["project_scope"] = openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"project": openapi.String, "runtime": openapi.String, "engine_sha256": openapi.String,
+	}}
+	body.Description += ". An optional draft requests a versioned configuration edit. The optional project scope binds the request to the selected project and engine."
 }
 
 func (m composeCatalogManifest) authorizationTarget() composeCatalogTarget {
@@ -140,7 +143,7 @@ func openComposeEdit(ctx context.Context, cfg collectorConfig, approved composeC
 	edit := approved.Edit
 	targets, entries, catalogErr := composeCatalogEntries(ctx, cfg)
 	key := edit.Anchor.key()
-	if targets[key] != edit.Anchor {
+	if !targets[key].matchesApproval(edit.Anchor, approved.Resolved.EngineSHA256) {
 		return ComposeProfile{}, nil, nil, errors.Join(ErrConflict, catalogErr)
 	}
 	entry := entries[key]

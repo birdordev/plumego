@@ -23,6 +23,10 @@ Linux 连接器可以通过 Podman 的 Docker 兼容 Unix 套接字管理 Compos
 
 Docker 和 Podman 的 Compose 项目详情均可展开「发布与服务操作历史」。历史按连接器、运行时、引擎摘要和项目名称精确定位，可查看发布、启停、回滚、卸载和命名卷清理的计划与回执。具备审批权限的用户可在详情内执行现有独立复核。卸载后，即使项目已从盘点消失，也可从「应用交付」里的原操作单打开项目历史。
 
-部署时先升级中心 API，再升级控制台和连接器。新版连接器上报引擎摘要后，盘点详情显示历史入口。带引擎绑定的目录操作可以直接从操作单查看历史。早期通过 CLI 提交且未保存引擎绑定的操作，在原有连接器操作列表中查阅。
+管理员可在同一详情打开「Compose 站点交付」，选择属于该项目和引擎的已登记版本及动作。预检和提交沿用相同的项目范围，独立审批仍在操作详情完成。提交成功后，项目历史刷新并打开刚提交的操作。若引擎身份或目录代次已变化，需要刷新目录并重新预检。
+
+部署时先升级中心 API，再升级控制台和连接器。新版连接器上报引擎摘要后，盘点详情显示历史入口，目录同步引擎摘要后可从详情发起变更。同一配置的既有审批继续沿用原摘要。早期通过 CLI 提交且未保存引擎绑定的操作，在原有连接器操作列表中查阅。
+
+同一连接器下，已登记的 Compose 配置仍要求项目名和版本的组合唯一。在不同引擎部署同名同版本时，可使用各自的连接器登记发布版本。
 
 在独立 Linux 验收环境，先用 `id -u`、`podman info --format '{{.Host.Security.Rootless}}'` 和 `systemctl --user is-active podman.socket` 核对连接器账号和引擎权限。`TestLiveManagedCompose` 可使用 `CMP_TEST_MANAGED_COMPOSE_PROFILE`、`CMP_TEST_MANAGED_COMPOSE_PROJECT`、`CMP_TEST_MANAGED_COMPOSE_UPGRADE` 和 `CMP_TEST_MANAGED_COMPOSE_INSTALL=1` 验证安装、升级与回滚。设置 `CMP_TEST_MANAGED_COMPOSE_BAD_UPGRADE` 可注入健康检查失败版本，`CMP_TEST_MANAGED_COMPOSE_URL` 指定返回当前版本号的回环健康端点。设置 `CMP_TEST_MANAGED_COMPOSE_REQUIRE_ROOTLESS=1` 时，上述安装、升级和失败版本夹具为必填项，测试会检查连接器以非 root 用户运行，并通过同一个 Unix 套接字向 Podman 原生 API 核对 rootless 身份和版本。执行阶段的错误和暂存清理错误会同时返回，连接器在提交回执前记录操作 ID、类型和失败阶段。 [Lima 的 Podman 环境](https://lima-vm.io/docs/examples/containers/podman/) · [Docker Compose 独立二进制](https://docs.docker.com/compose/install/standalone/)

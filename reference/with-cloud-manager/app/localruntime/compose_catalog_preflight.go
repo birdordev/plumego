@@ -17,10 +17,25 @@ const ComposeCatalogMigration = "0416_local_compose_catalog"
 type composeCatalogTargets map[string]composeCatalogTarget
 
 type composeCatalogInput struct {
-	ID         string                 `json:"id"`
-	Profile    string                 `json:"profile"`
-	Generation string                 `json:"generation"`
-	Draft      *delivery.ComposeDraft `json:"draft,omitempty"`
+	ID           string                 `json:"id"`
+	Profile      string                 `json:"profile"`
+	Generation   string                 `json:"generation"`
+	Draft        *delivery.ComposeDraft `json:"draft,omitempty"`
+	ProjectScope *composeProjectScope   `json:"project_scope,omitempty"`
+}
+
+type composeProjectScope struct {
+	Project      string `json:"project"`
+	Runtime      string `json:"runtime"`
+	EngineSHA256 string `json:"engine_sha256"`
+}
+
+func (s *composeProjectScope) valid() bool {
+	return s == nil || validLabel.MatchString(s.Project) && (s.Runtime == "docker" || s.Runtime == "podman") && validSHA(s.EngineSHA256)
+}
+
+func (s *composeProjectScope) matches(target composeCatalogTarget, engine string) bool {
+	return s == nil || s.Project == target.Project && s.Runtime == target.Runtime && s.EngineSHA256 == engine && s.EngineSHA256 == target.EngineSHA256
 }
 
 func composeCatalogPreflights() connectorPreflights[composeCatalogTargets, composeCatalogInput] {
@@ -46,45 +61,51 @@ func (t composeCatalogTargets) valid() bool {
 func (i composeCatalogInput) preflightID() string { return i.ID }
 
 func (i composeCatalogInput) valid() bool {
-	return workspaceJobID.MatchString(i.ID) && validSHA(i.Profile) && validSHA(i.Generation) && (i.Draft == nil || i.Draft.Valid(""))
+	return workspaceJobID.MatchString(i.ID) && validSHA(i.Profile) && validSHA(i.Generation) && (i.Draft == nil || i.Draft.Valid("")) && i.ProjectScope.valid()
 }
 
 func (i composeCatalogInput) matches(t composeCatalogTargets) bool {
 	found, ok := t[i.Profile]
-	return ok && found.Generation == i.Generation && (i.Draft == nil || found.Editable && i.Draft.Valid(found.Template))
+	return ok && found.Generation == i.Generation && (i.Draft == nil || found.Editable && i.Draft.Valid(found.Template)) &&
+		i.ProjectScope.matches(found, found.EngineSHA256)
 }
 
 func (i composeCatalogInput) matchesPlan(p OperationPlan) bool {
 	if p.Kind == composeVolumeKind {
 		m, ok := p.composeVolumeCatalogManifest()
-		return ok && p.valid() && i.Draft == nil && m.Target.key() == i.Profile && m.Target.Generation == i.Generation
+		return ok && p.valid() && i.Draft == nil && m.Target.key() == i.Profile && m.Target.Generation == i.Generation &&
+			i.ProjectScope.matches(m.Target, m.EngineSHA)
 	}
 	m, ok := p.composeCatalogManifest()
 	target := m.authorizationTarget()
 	return ok && p.valid() && target.key() == i.Profile && target.Generation == i.Generation &&
+		i.ProjectScope.matches(target, m.Resolved.EngineSHA256) &&
 		(i.Draft == nil && m.Edit == nil || i.Draft != nil && m.Edit != nil && *i.Draft == m.Edit.Draft)
 }
 
 func (i composeCatalogInput) matchesCatalogPlan(t composeCatalogTargets, p OperationPlan) bool {
 	if p.Kind == composeVolumeKind {
 		m, ok := p.composeVolumeCatalogManifest()
-		return ok && i.matchesPlan(p) && t[i.Profile] == m.Target
+		return ok && i.matchesPlan(p) && t[i.Profile].matchesApproval(m.Target, m.EngineSHA)
 	}
 	m, ok := p.composeCatalogManifest()
-	return ok && i.matchesPlan(p) && t[i.Profile] == m.authorizationTarget()
+	return ok && i.matchesPlan(p) && t[i.Profile].matchesApproval(m.authorizationTarget(), m.Resolved.EngineSHA256)
 }
 
 func checkComposeCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
 	var target composeCatalogTarget
+	var engine string
 	var ok bool
 	if plan.Kind == composeVolumeKind {
 		var m composeVolumeCatalogManifest
 		m, ok = plan.composeVolumeCatalogManifest()
 		target = m.Target
+		engine = m.EngineSHA
 	} else {
 		var m composeCatalogManifest
 		m, ok = plan.composeCatalogManifest()
 		target = m.authorizationTarget()
+		engine = m.Resolved.EngineSHA256
 	}
 	if !ok {
 		return ErrConflict
@@ -93,7 +114,7 @@ func checkComposeCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, 
 	if err != nil {
 		return err
 	}
-	if t[target.key()] != target {
+	if !t[target.key()].matchesApproval(target, engine) {
 		return ErrConflict
 	}
 	return nil

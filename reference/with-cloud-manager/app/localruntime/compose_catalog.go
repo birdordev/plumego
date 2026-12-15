@@ -34,6 +34,7 @@ type composeCatalogTarget struct {
 	Generation   string `json:"generation"`
 	Editable     bool   `json:"editable,omitempty"`
 	Volume       string `json:"volume,omitempty"`
+	EngineSHA256 string `json:"engine_sha256,omitempty"`
 }
 
 func validComposeCatalogTemplate(name string) bool {
@@ -57,8 +58,19 @@ func (t composeCatalogTarget) valid() bool {
 		t.Action == composeVolumeRemove && validLabel.MatchString(t.Volume) && !delivery.IsComposeRevision(t.Version)
 	return validLabel.MatchString(t.Project) && validLabel.MatchString(t.Version) && validComposeCatalogTemplate(t.Template) &&
 		(t.Runtime == "docker" || t.Runtime == "podman") && validAction &&
+		(t.EngineSHA256 == "" || validSHA(t.EngineSHA256)) &&
 		(!t.Editable || t.Action == "recreate" && !delivery.IsComposeRevision(t.Version)) &&
 		t.LoopbackPort >= 1024 && t.LoopbackPort <= 65535 && validSHA(t.BundleSHA) && validSHA(t.Generation)
+}
+
+func (t composeCatalogTarget) matchesApproval(approved composeCatalogTarget, engine string) bool {
+	if approved.EngineSHA256 != "" && approved.EngineSHA256 != t.EngineSHA256 ||
+		t.EngineSHA256 != "" && t.EngineSHA256 != engine {
+		return false
+	}
+	// 既有审批通过解析后的计划和配置代次绑定引擎。
+	t.EngineSHA256, approved.EngineSHA256 = "", ""
+	return t == approved
 }
 
 func (cfg collectorConfig) validComposeCatalog() bool {
@@ -145,7 +157,8 @@ func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCat
 			runtime = "docker"
 		}
 		base := composeCatalogTarget{Project: bundle.Application.Name, Version: bundle.Application.Version,
-			Template: bundle.Application.Template, Runtime: runtime, LoopbackPort: bundle.Target.Port, BundleSHA: bundle.SHA256}
+			Template: bundle.Application.Template, Runtime: runtime, LoopbackPort: bundle.Target.Port, BundleSHA: bundle.SHA256,
+			EngineSHA256: digest([]byte(profile.EngineID))}
 		definitions := make([]composeCatalogTarget, 0, len(entry.Actions)+len(entry.VolumeCleanup))
 		for _, action := range entry.Actions {
 			t := base
@@ -181,6 +194,12 @@ func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCat
 }
 
 func (entry composeCatalogEntry) bindTarget(target composeCatalogTarget, profile ComposeProfile) (composeCatalogTarget, error) {
+	engine := target.EngineSHA256
+	if engine != "" && engine != digest([]byte(profile.EngineID)) {
+		return composeCatalogTarget{}, ErrConflict
+	}
+	// 私有配置已经将引擎身份纳入代次摘要。
+	target.EngineSHA256 = ""
 	target.Generation = ""
 	raw, err := json.Marshal(struct {
 		Target              composeCatalogTarget
@@ -194,5 +213,6 @@ func (entry composeCatalogEntry) bindTarget(target composeCatalogTarget, profile
 		return composeCatalogTarget{}, err
 	}
 	target.Generation = digest(raw)
+	target.EngineSHA256 = engine
 	return target, nil
 }

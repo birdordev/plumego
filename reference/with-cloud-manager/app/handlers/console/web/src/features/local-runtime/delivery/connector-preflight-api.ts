@@ -15,6 +15,7 @@ export function defineConnectorPreflight<T extends { generation: string }>(segme
   matches: (plan: LocalPlan['plan']) => boolean,
 ) {
   const response = preflight.refine(({ plan }) => !plan || matches(plan))
+  const submitted = localOperation.refine(({ plan }) => matches(plan))
   const path = (connector: string) => connector + '/' + segment + '-preflights'
   return {
     targets: (connector: string, signal: AbortSignal) => request(connector + '/' + segment + '-targets', { signal }, catalog),
@@ -25,6 +26,6 @@ export function defineConnectorPreflight<T extends { generation: string }>(segme
     submit: (connector: string, id: string, sha256: string, signal: AbortSignal) =>
       request(path(connector) + '/' + encodeURIComponent(id) + '/submit', {
         method: 'POST', body: JSON.stringify({ sha256 }), signal,
-      }, localOperation),
+      }, submitted),
   }
 }

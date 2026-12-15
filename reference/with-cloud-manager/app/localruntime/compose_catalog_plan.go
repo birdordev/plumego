@@ -37,6 +37,7 @@ func (p OperationPlan) composeCatalogManifest() (composeCatalogManifest, bool) {
 		!m.Target.valid() || m.Target.Volume != "" || m.Target.Project != p.Target || m.Target.Version != p.Version || m.Target.Action != p.Action ||
 		m.Resolved.Project != p.Target || m.Resolved.Version != p.Version || m.Resolved.Action != p.Action ||
 		normalizedComposeRuntime(m.Resolved.Runtime) != m.Target.Runtime || !validSHA(m.Resolved.EngineSHA256) ||
+		m.Target.EngineSHA256 != "" && m.Target.EngineSHA256 != m.Resolved.EngineSHA256 ||
 		!validSHA(m.Resolved.ConfigSHA256) || !validSHA(m.InstancesSHA) || !validSHA(m.DependenciesSHA) ||
 		!validSHA(p.BaselineSHA256) || m.Resolved.ArtifactDigest() != p.ArtifactSHA256 ||
 		!validComposeCatalogState(p.Action, m.Resolved.ConfigSHA256, m.CurrentConfigSHA) ||

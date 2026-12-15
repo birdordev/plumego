@@ -465,6 +465,8 @@
 
 同日在独立 PostgreSQL 18.4 执行 Compose 项目历史验收。相同时间戳的 55 条操作按操作编号稳定翻页，更换运行时、引擎、项目或连接器后旧游标返回 400。发布、失败、卸载和卷清理等七类审批用例均从项目历史读回原终态。Chrome 使用 API 夹具验证三个语言的审批请求、分页、同名项目隔离，以及从原操作单进入历史。 [Compose 项目历史](docs/operations/podman-compose.md)
 
+同日验证项目详情直接发起 Compose 预检。独立 PostgreSQL 18.4 拒绝不匹配的项目名、运行时和引擎，执行器领取时取得原范围。发布和命名卷清理通过审批与回执回读。旧审批在目录开始上报同一引擎摘要后仍可执行。Chrome 使用 API 夹具验证简体中文、繁体中文和英文的目录过滤、回滚预览和提交后历史刷新。 [Compose 项目交付](docs/operations/podman-compose.md)
+
 ## Linux 主机诊断时间线验收记录
 
 2026-12-16 在独立 PostgreSQL 18.4 使用竞态检查运行 `TestAcceptanceLocalHostDiagnosticTimeline`。同一连接器的主机服务、维护操作和指标告警合并在同一视图。其他主机、其他连接器及连接器级采样告警保持各自的作用域。两页读取 58 条事件并沿用同一时间上界，跨主机使用旧游标返回 400。Chrome 使用 API 夹具验证三语窄屏入口、允许的来源和清除筛选。检查范围对应质量规则第 17–25、26–31、42、45–47 项。 [主机诊断时间线](docs/operations/diagnostic-timeline.md)

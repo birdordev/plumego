@@ -20,6 +20,7 @@ func (p OperationPlan) composeVolumeCatalogManifest() (composeVolumeCatalogManif
 		json.Unmarshal([]byte(p.Manifest), &m) != nil || !m.Target.valid() ||
 		m.Target.Action != p.Action || m.Target.Project != p.Target || m.Target.Version != p.Version ||
 		m.Target.Volume != p.Resource || !validLabel.MatchString(m.Name) || !validSHA(m.EngineSHA) ||
+		m.Target.EngineSHA256 != "" && m.Target.EngineSHA256 != m.EngineSHA ||
 		!validSHA(p.ArtifactSHA256) || !validSHA(p.BaselineSHA256) {
 		return m, false
 	}

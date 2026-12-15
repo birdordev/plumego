@@ -27,7 +27,7 @@ func prepareComposeCatalogExecution(ctx context.Context, cfg collectorConfig, pr
 	targets, entries, catalogErr := composeCatalogEntries(ctx, cfg)
 	authorized := approved.authorizationTarget()
 	key := authorized.key()
-	if targets[key] != authorized {
+	if !targets[key].matchesApproval(authorized, approved.Resolved.EngineSHA256) {
 		return composeCatalogDependencies{}, nil, errors.Join(ErrConflict, catalogErr)
 	}
 	state, err := readComposeCatalogState(ctx, client, approved.Resolved, approved.Target.LoopbackPort)

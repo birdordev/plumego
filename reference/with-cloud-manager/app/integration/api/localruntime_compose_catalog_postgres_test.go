@@ -84,6 +84,8 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 	}
 	var manifest struct {
 		Target    json.RawMessage
+		Resolved  localruntime.ComposePlan
+		Engine    string          `json:"engine_sha256"`
 		Pull      []string        `json:"pull_images"`
 		Diff      json.RawMessage `json:"config_diff"`
 		Uninstall json.RawMessage `json:"uninstall"`
@@ -95,11 +97,34 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 	if err := json.Unmarshal([]byte(plan.Manifest), &manifest); err != nil {
 		t.Fatal(err)
 	}
+	scoped := state == "running" && diff && !editing || state == "absent"
+	advertiseEngine := scoped || state == "running" && !diff
+	legacyPlan := plan
+	engine := manifest.Engine
+	if engine == "" {
+		engine = manifest.Resolved.EngineSHA256
+	}
+	advertisedTarget := manifest.Target
+	if advertiseEngine {
+		var target struct {
+			Engine string `json:"engine_sha256"`
+		}
+		if err := json.Unmarshal(manifest.Target, &target); err != nil {
+			t.Fatal(err)
+		}
+		if target.Engine == "" {
+			advertisedTarget = json.RawMessage(strings.TrimSuffix(string(manifest.Target), "}") + `,"engine_sha256":"` + engine + `"}`)
+			if scoped {
+				plan.Manifest = strings.Replace(plan.Manifest, string(manifest.Target), string(advertisedTarget), 1)
+				plan.SHA256 = composeFixturePlanDigest(plan)
+			}
+		}
+	}
 	catalogTarget := manifest.Target
 	if manifest.Edit != nil {
 		catalogTarget = manifest.Edit.Anchor
 	}
-	var target struct{ Version, Action, Generation string }
+	var target struct{ Version, Action, Generation, Runtime string }
 	if err := json.Unmarshal(catalogTarget, &target); err != nil {
 		t.Fatal(err)
 	}
@@ -108,6 +133,9 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 		key = composeFixtureDigest(key + "\x00" + plan.Resource)
 	}
 	targets := map[string]json.RawMessage{key: catalogTarget}
+	if advertiseEngine {
+		targets[key] = advertisedTarget
+	}
 	const preflight = editConnector + "/compose-preflights"
 	const claimURL = editConnector + "/compose-preflight-claim"
 	const operations = editConnector + "/operations"
@@ -121,6 +149,17 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 	send("GET", editConnector+"/compose-targets", "viewer", nil, 403, nil)
 	send("POST", preflight, "admin", input, 409, nil)
 	send("POST", claimURL, "agent", targets, 200, nil)
+	if scoped {
+		scope := map[string]string{"project": plan.Target, "runtime": target.Runtime, "engine_sha256": strings.Repeat("0", 64)}
+		input["project_scope"] = scope
+		send("POST", preflight, "admin", input, 409, nil)
+		scope["engine_sha256"], scope["project"] = engine, "another-site"
+		send("POST", preflight, "admin", input, 409, nil)
+		scope["project"] = plan.Target
+		scope["runtime"] = map[string]string{"docker": "podman", "podman": "docker"}[target.Runtime]
+		send("POST", preflight, "admin", input, 409, nil)
+		scope["runtime"] = target.Runtime
+	}
 	send("POST", preflight, "admin", input, 201, nil)
 	send("POST", preflight, "admin", input, 201, nil)
 	send("GET", preflight+"/"+id, "reviewer", nil, 403, nil)
@@ -131,6 +170,23 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 	send("POST", claimURL, "agent", targets, 200, &claim)
 	if string(claim.Work["id"]) != workspaceJSON(t, id) || string(claim.Work["profile"]) != workspaceJSON(t, key) || claim.Lease == "" {
 		t.Fatal("worker did not receive the version-bound preflight lease")
+	}
+	if scoped {
+		var scope struct {
+			Project string `json:"project"`
+			Runtime string `json:"runtime"`
+			Engine  string `json:"engine_sha256"`
+		}
+		if err := json.Unmarshal(claim.Work["project_scope"], &scope); err != nil {
+			t.Fatal(err)
+		}
+		if scope.Project != plan.Target || scope.Runtime != target.Runtime || scope.Engine != engine {
+			t.Fatalf("worker received a different project scope: %+v", scope)
+		}
+		if legacyPlan != plan {
+			send("PUT", preflight+"/"+id+"/receipt", "agent",
+				map[string]any{"lease": claim.Lease, "status": "ready", "plan": legacyPlan}, 409, nil)
+		}
 	}
 	if manifest.Edit != nil {
 		if len(claim.Work["draft"]) == 0 {

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { z } from 'zod'
 import { request } from '@/features/session/client'
+import { sessionSnapshot } from '@/features/session/store'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
@@ -8,6 +9,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { localOperationPage, type LocalOperation } from '../delivery/api'
 import { operationActionLabel, operationReceiptLabel, operationStatuses } from '../delivery/labels'
 import { OperationReview } from '../delivery/OperationReview'
+import { ComposeCatalogPanel } from '../delivery/compose/ComposeCatalogPanel'
 import { readComposeCatalogManifest, readComposeVolumeCatalogManifest, type ManagedContainerRuntime } from '../delivery/compose-catalog'
 import { dateText } from '../format'
 
@@ -44,6 +46,8 @@ export function ComposeOperationPage({ connector, project, runtime, engine }: Co
   const [before, setBefore] = useState('')
   const [revision, refresh] = useState(0)
   const [operation, select] = useState<LocalOperation>()
+  const [showCatalog, setShowCatalog] = useState(false)
+  const projectScope = useMemo(() => ({ project, runtime, engine_sha256: engine }), [project, runtime, engine])
   const params = new URLSearchParams({ runtime, engine_sha256: engine })
   if (before) params.set('before', before)
   const target = connector + '/compose-projects/' + encodeURIComponent(project) + '/operations?' + params
@@ -53,9 +57,19 @@ export function ComposeOperationPage({ connector, project, runtime, engine }: Co
   }
   return <>
     <div className="row-actions">
+      {sessionSnapshot()?.project.role === 'admin' &&
+        <button type="button" aria-expanded={showCatalog} onClick={() => setShowCatalog((value) => !value)}>
+          {translate('delivery.compose_catalog')}
+        </button>}
       <button type="button" onClick={() => { select(undefined); refresh((value) => value + 1) }}>{translate('ui.refresh_list')}</button>
       {before && <button type="button" onClick={() => changePage('')}>{translate('ui.back_to_first_page')}</button>}
     </div>
+    {showCatalog && <ComposeCatalogPanel connector={connector} projectScope={projectScope} saved={(entry) => {
+      setShowCatalog(false)
+      setBefore('')
+      select(entry)
+      refresh((value) => value + 1)
+    }} />}
     <ComposeOperationRows key={revision} target={target} select={select} next={changePage} />
     {operation && <OperationReview key={operation.id} target={connector + '/operations'} entry={operation}
       saved={(updated) => { select(updated); refresh((value) => value + 1) }} />}
