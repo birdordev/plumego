@@ -21,10 +21,11 @@ type ProtectionSchedule struct {
 }
 
 type ProtectionTick struct {
-	State    string                   `json:"state"`
-	Slot     *time.Time               `json:"slot,omitempty"`
-	Snapshot *SnapshotManifest        `json:"snapshot,omitempty"`
-	Remote   *SnapshotTransferReceipt `json:"remote,omitempty"`
+	State         string                   `json:"state"`
+	Slot          *time.Time               `json:"slot,omitempty"`
+	Snapshot      *SnapshotManifest        `json:"snapshot,omitempty"`
+	Remote        *SnapshotTransferReceipt `json:"remote,omitempty"`
+	RecoveryPoint *ScheduledRecoveryPoint  `json:"recovery_point,omitempty"`
 }
 
 type scheduledSnapshotSource struct {
@@ -33,6 +34,7 @@ type scheduledSnapshotSource struct {
 	name                     string
 	database                 string
 	admissionArchiveDatabase string
+	siteRecovery             *siteRecoveryProtectionSource
 }
 
 func (s ProtectionSchedule) latestSlot(now time.Time) (time.Time, error) {
@@ -67,7 +69,7 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (_ Prote
 		return ProtectionTick{}, err
 	}
 	switch spec.Source {
-	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse", panelSnapshotEngine:
+	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse", panelSnapshotEngine, siteRecoveryBundleEngine:
 	default:
 		return ProtectionTick{}, errors.New("unsupported scheduled backup source")
 	}
@@ -79,7 +81,7 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (_ Prote
 		return ProtectionTick{State: "not_due"}, nil
 	}
 	id := spec.Name + "-" + slot.Format("20060102")
-	source, err := spec.snapshotSource(id)
+	source, err := spec.snapshotSource(id, slot)
 	if err != nil {
 		return ProtectionTick{}, err
 	}
@@ -96,7 +98,7 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (_ Prote
 	} else if err != nil {
 		return tick, err
 	}
-	if tick.Snapshot == nil {
+	if tick.Snapshot == nil || source.siteRecovery != nil {
 		meta, file, err := openSnapshot(source.repository, id)
 		if err != nil {
 			return tick, err
@@ -106,11 +108,24 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (_ Prote
 			meta.AdmissionArchiveDatabase != source.admissionArchiveDatabase {
 			return tick, errors.New("existing scheduled snapshot failed verification")
 		}
-		if err := verifySnapshot(ctx, file, meta); err != nil {
-			return tick, err
+		if tick.Snapshot == nil {
+			if err := verifySnapshot(ctx, file, meta); err != nil {
+				return tick, err
+			}
+		} else if meta != *tick.Snapshot {
+			return tick, errSnapshotTransfer
 		}
-		tick.Snapshot = &meta
-		tick.State = "reused"
+		if source.siteRecovery != nil {
+			point, err := source.siteRecovery.readScheduledPoint(file, meta, slot)
+			if err != nil {
+				return tick, err
+			}
+			tick.RecoveryPoint = &point
+		}
+		if tick.Snapshot == nil {
+			tick.Snapshot = &meta
+			tick.State = "reused"
+		}
 	}
 	if spec.TransferProfile != "" {
 		transfer, err := loadSnapshotTransfer(ctx, spec.TransferProfile, true, false)
@@ -121,7 +136,7 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (_ Prote
 			return tick, errors.New("scheduled transfer repository differs from the backup repository")
 		}
 		transfer.BackupID = id
-		receipt, err := scheduledTransfer(ctx, transfer, tick.Snapshot.Bytes)
+		receipt, err := scheduledTransfer(ctx, transfer, *tick.Snapshot)
 		if err != nil {
 			return tick, err
 		}
@@ -130,7 +145,18 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (_ Prote
 	return tick, nil
 }
 
-func (s ProtectionSchedule) snapshotSource(id string) (scheduledSnapshotSource, error) {
+func (s ProtectionSchedule) snapshotSource(id string, slot time.Time) (scheduledSnapshotSource, error) {
+	if s.Source == siteRecoveryBundleEngine {
+		var source siteRecoveryProtectionSource
+		if err := DecodeFile(s.SourceProfile, &source); err != nil {
+			return scheduledSnapshotSource{}, err
+		}
+		if !source.valid() {
+			return scheduledSnapshotSource{}, errSiteRecoverySchedule
+		}
+		return scheduledSnapshotSource{repository: source.Repository, name: source.Site, siteRecovery: &source,
+			backup: func(ctx context.Context) (SnapshotManifest, error) { return source.backup(ctx, id, slot) }}, nil
+	}
 	if s.Source == panelSnapshotEngine {
 		profile, err := loadPanelSnapshotProfile(s.SourceProfile)
 		if err != nil {
@@ -180,7 +206,7 @@ func (s ProtectionSchedule) snapshotSource(id string) (scheduledSnapshotSource, 
 	return scheduledSnapshotSource{backup: db.backupMySQL, repository: db.profile.BackupRoot, name: db.bundle.Application.Name}, nil
 }
 
-func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer, snapshotBytes int64) (_ SnapshotTransferReceipt, retErr error) {
+func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer, snapshot SnapshotManifest) (_ SnapshotTransferReceipt, retErr error) {
 	repo, err := openSnapshotRepository(ctx, transfer.Repository)
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
@@ -190,6 +216,10 @@ func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer, snapshotB
 	manifest, err := readPrivate(filepath.Join(dir, "manifest.json"), 64<<10)
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
+	}
+	var current SnapshotManifest
+	if decodeSiteJSON(manifest, &current) != nil || current != snapshot {
+		return SnapshotTransferReceipt{}, errSnapshotTransfer
 	}
 	binding, err := json.Marshal(transfer)
 	if err != nil {
@@ -206,7 +236,7 @@ func scheduledTransfer(ctx context.Context, transfer SnapshotTransfer, snapshotB
 	digest := sum(manifest)
 	var cached SnapshotTransferReceipt
 	cacheOK := DecodeFile(stamp, &cached) == nil && cached.ID == transfer.BackupID && cached.ManifestSHA256 == digest &&
-		cached.Backend == transfer.Backend && cached.Bytes == snapshotBytes && cached.ResumedBytes == 0
+		cached.Backend == transfer.Backend && cached.Bytes == snapshot.Bytes && cached.ResumedBytes == 0
 	if cacheOK {
 		present, err := transfer.confirmScheduledPublication(ctx, digest)
 		if err != nil {

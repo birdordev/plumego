@@ -41,6 +41,26 @@ site-delivery site-recovery-point-verify -repository "$target_repository" \
 
 设置 `PLUMEGO_SNAPSHOT_RCLONE` 并运行 `go test ./app/delivery -run TestLiveEncryptedSiteRecoveryBundle`，可在隔离的 S3、SFTP、WebDAV 服务上验证加密上传、独立仓库取回和原恢复点核验。
 
+### 定时复制联合恢复点
+
+在 `protection-tick` 的计划中设置 `source: "site-recovery-bundle"`。把 `source_profile` 指向执行账号独享的 JSON 文件，并按需引用现有的 `transfer_profile`。
+
+```json
+{
+  "repository": "/srv/backup/sites",
+  "site": "web-site",
+  "mode": "compose",
+  "source_identity": "填写原数据库快照的 engine_id",
+  "max_age_minutes": 180
+}
+```
+
+Compose 的 `source_identity` 取自恢复点的 `database.manifest.engine_id`。原生 LNMP 使用 `mode: "native-lnmp"`，来源身份取自 `native_lnmp.host_sha256`。每个时段选择符合站点和来源身份的活动恢复点。取数窗口须截至计划时刻，窗口开始时间须落在 `max_age_minutes` 内，允许范围为 1 至 43,200 分钟。符合条件时取窗口结束时间最近的一项。定时任务从执行时已登记的恢复点中选择。缺少合格恢复点时命令返回错误，可由站点定时器记录并按计划策略重试。
+
+每个时段生成独立的恢复包，回执包含原恢复点编号、摘要及取数窗口。同一时段重试会核对并沿用已生成的恢复包，即使已登记更新的恢复点或原恢复点已归档。站外清单或载荷缺失时，可用原包补齐。每份恢复包都计入仓库配额，保留策略可按站点和数据库来源控制副本数量。
+
+设置 `PLUMEGO_SNAPSHOT_RCLONE` 并运行 `go test ./app/delivery -run TestLiveScheduledSiteRecoveryBundle`，可在隔离的 S3、SFTP、WebDAV 服务上验证定时打包、原恢复点归档、同一时段补传和异地还原。
+
 ## 站外保留与回收
 
 为一个独占远端前缀指定执行节点。上传和保留使用同一个私有本地 `repository` 作为协调目录，并在该前缀的传输配置中设置 `remote_retention: true`。保留配置省略 `backup_id`，以便按整个前缀计算保留范围。上传配置继续指定备份 ID。两个流程沿用本地仓库锁。访问同一前缀的上传和回收都应通过这个协调节点执行。预览账号需要列出和读取权限，执行账号还需要写入标记和删除指定对象的权限。

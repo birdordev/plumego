@@ -36,17 +36,7 @@ func ExportSiteRecoveryBundle(ctx context.Context, repository, pointID, pointSHA
 	if err != nil {
 		return SiteRecoveryBundleReceipt{}, err
 	}
-	body, err := json.Marshal(receipt.Point)
-	if err != nil || sum(body) != receipt.SHA256 {
-		return SiteRecoveryBundleReceipt{}, errors.Join(errSiteRecoveryBundle, err)
-	}
-	db := receipt.Point.Database.Manifest
-	meta := SnapshotManifest{ID: backupID, Engine: siteRecoveryBundleEngine, Source: receipt.Point.bundleSource(),
-		EngineID: db.Engine, Database: db.Database}
-	_, err = repo.writeSnapshot(ctx, meta, func(out io.Writer) error {
-		return repo.writeRecoveryBundle(ctx, out, receipt.Point, body)
-	})
-	if err != nil {
+	if _, err := repo.exportSiteRecoveryBundle(ctx, receipt, backupID); err != nil {
 		return SiteRecoveryBundleReceipt{}, err
 	}
 	manifest, err := readPrivate(filepath.Join(repo.path, backupID, "manifest.json"), siteRecoveryBundleManifestLimit)
@@ -54,6 +44,19 @@ func ExportSiteRecoveryBundle(ctx context.Context, repository, pointID, pointSHA
 		return SiteRecoveryBundleReceipt{}, err
 	}
 	return SiteRecoveryBundleReceipt{BackupID: backupID, ManifestSHA256: sum(manifest), PointID: pointID, PointSHA256: pointSHA}, nil
+}
+
+func (r *snapshotRepository) exportSiteRecoveryBundle(ctx context.Context, receipt SiteRecoveryReceipt, backupID string) (SnapshotManifest, error) {
+	body, err := json.Marshal(receipt.Point)
+	if err != nil || sum(body) != receipt.SHA256 {
+		return SnapshotManifest{}, errors.Join(errSiteRecoveryBundle, err)
+	}
+	db := receipt.Point.Database.Manifest
+	meta := SnapshotManifest{ID: backupID, Engine: siteRecoveryBundleEngine, Source: receipt.Point.bundleSource(),
+		EngineID: db.Engine, Database: db.Database}
+	return r.writeSnapshot(ctx, meta, func(out io.Writer) error {
+		return r.writeRecoveryBundle(ctx, out, receipt.Point, body)
+	})
 }
 
 func (p SiteRecoveryPoint) bundleSource() string {

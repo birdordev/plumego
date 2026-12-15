@@ -531,7 +531,7 @@ Linux 和 macOS 使用仓库内的私有暂存目录保存已下载的字节。�
 
 上传重试会核验并复用已写到远端的有效载荷，再发布清单。回执丢失后可按仓库前缀[查找清单并只读验证载荷](remote-snapshot-catalog.md)。传输配置可设置 `bandwidth_bytes_per_second`，为 rclone 每次传输指定速率上限，省略或设为零使用默认速度。[rclone 速率单位](https://rclone.org/docs/#bwlimit-bwtimetable)
 
-`protection-tick` 每日计划包含 `name`、IANA `timezone`、`at`（24 小时制 `HH:MM`）、`missed`（`latest` 或 `skip`）、`source`（`website-files`、`mysql`、`postgresql`、`clickhouse`、`redis`、`valkey` 或 `cloud-manager-panel`）和 `source_profile`。配置 `transfer_profile` 可在本地制品完成后加密上传。由站点定时器每五分钟串行触发，`skip` 只在计划时间后五分钟内运行，`latest` 可补最近一次计划。每天生成一个稳定的快照 ID，重复执行复用同日制品，复用远端回执前核对当前清单和载荷是否存在。 [站外备份对账](remote-snapshot-catalog.md#定时备份回执对账)
+`protection-tick` 每日计划包含 `name`、IANA `timezone`、`at`（24 小时制 `HH:MM`）、`missed`（`latest` 或 `skip`）、`source`（`website-files`、`mysql`、`postgresql`、`clickhouse`、`redis`、`valkey`、`cloud-manager-panel` 或 `site-recovery-bundle`）和 `source_profile`。配置 `transfer_profile` 可在本地制品完成后加密上传。由站点定时器每五分钟串行触发，`skip` 只在计划时间后五分钟内运行，`latest` 可补最近一次计划。每天生成一个稳定的快照 ID，重复执行复用同日制品，复用远端回执前核对当前清单和载荷是否存在。 [定时复制联合恢复点](remote-snapshot-catalog.md#定时复制联合恢复点) · [站外备份对账](remote-snapshot-catalog.md#定时备份回执对账)
 
 ```sh
 site-delivery protection-tick -schedule "$protection_schedule"
