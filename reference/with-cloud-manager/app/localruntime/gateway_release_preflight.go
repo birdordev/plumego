@@ -148,7 +148,7 @@ func prepareGatewayRelease(ctx context.Context, gateway *delivery.Gateway, targe
 	if gateway == nil || !target.valid() {
 		return nil, ErrConflict
 	}
-	intent, changes, err := gateway.PlanRelease(ctx)
+	intent, changes, origins, err := gateway.PlanRelease(ctx)
 	if errors.Is(err, delivery.ErrGatewayReleaseIneligible) {
 		return nil, ErrConflict
 	}
@@ -158,7 +158,7 @@ func prepareGatewayRelease(ctx context.Context, gateway *delivery.Gateway, targe
 	if target != (gatewayReleaseTarget{Name: intent.Name, Version: intent.Version, Generation: intent.ArtifactSHA256}) {
 		return nil, ErrConflict
 	}
-	raw, err := json.Marshal(gatewayReleaseManifest{Target: target, Changes: changes})
+	raw, err := json.Marshal(gatewayReleaseManifest{Target: target, Changes: changes, ProjectOrigins: origins})
 	if err != nil {
 		return nil, err
 	}

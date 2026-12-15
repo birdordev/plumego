@@ -16,6 +16,14 @@ type gatewayNativeLNMP struct {
 
 func loadGatewaySite(binding SiteBinding) (gatewaySite, error) {
 	origin := gatewaySite{domain: binding.Domain}
+	if binding.NativeProject != nil {
+		if runtime.GOOS != "linux" || os.Geteuid() != 0 {
+			return origin, errors.New("native project origins require a Linux systemd host with root access")
+		}
+		project, err := loadGatewayProject(*binding.NativeProject)
+		origin.project = project
+		return origin, err
+	}
 	if binding.NativeLNMP == nil {
 		bundle, err := ReadComposeBundle(binding.Bundle)
 		origin.bundle = bundle
@@ -33,6 +41,9 @@ func loadGatewaySite(binding SiteBinding) (gatewaySite, error) {
 }
 
 func (s gatewaySite) port() int {
+	if s.project != nil {
+		return s.project.port
+	}
 	if s.native != nil {
 		return s.native.site.WebPort
 	}
@@ -40,6 +51,9 @@ func (s gatewaySite) port() int {
 }
 
 func (s gatewaySite) name() string {
+	if s.project != nil {
+		return s.project.name
+	}
 	if s.native != nil {
 		return s.native.site.Name
 	}
@@ -47,6 +61,9 @@ func (s gatewaySite) name() string {
 }
 
 func (s gatewaySite) healthPath() string {
+	if s.project != nil {
+		return s.project.healthPath
+	}
 	if s.native != nil {
 		return "/readyz"
 	}
@@ -54,6 +71,10 @@ func (s gatewaySite) healthPath() string {
 }
 
 func (s gatewaySite) appendFingerprint(values []string) []string {
+	if s.project != nil {
+		b := s.project.binding
+		return append(values, s.domain, "native-project", b.Profile, b.ArtifactSHA256, b.FragmentSHA256, s.healthPath())
+	}
 	if s.native != nil {
 		return append(values, s.domain, "native-lnmp", s.native.bundle.SHA256, s.healthPath())
 	}
@@ -61,6 +82,13 @@ func (s gatewaySite) appendFingerprint(values []string) []string {
 }
 
 func (s gatewaySite) conflicts(other gatewaySite) bool {
+	if s.project != nil && other.project != nil {
+		return s.project.binding != other.project.binding &&
+			(s.project.name == other.project.name || s.port() == other.port())
+	}
+	if s.project != nil && other.native == nil || other.project != nil && s.native == nil {
+		return s.port() == other.port()
+	}
 	switch {
 	case s.native != nil && other.native != nil:
 		if s.native.bundle == other.native.bundle {
@@ -119,6 +147,10 @@ func (g *Gateway) verifyNativeOrigins(ctx context.Context, units *os.Root) (gate
 }
 
 func (s gatewaySite) checkOrigin(ctx context.Context) error {
+	if s.project != nil {
+		_, err := s.project.revision(ctx, true)
+		return restorePhase("project_origin", err)
+	}
 	if s.native == nil {
 		_, err := CheckHealth(ctx, s.bundle)
 		return err

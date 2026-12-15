@@ -9,5 +9,7 @@
   "gateway_release.changes": "域名路由变更",
   "gateway_release.add_domain": "新增 {{0}}",
   "gateway_release.update_domain": "更新 {{0}}",
-  "gateway_release.not_dispatched": "网关发布未获得写入授权"
+  "gateway_release.not_dispatched": "网关发布未获得写入授权",
+  "gateway_release.project_origins": "原生项目后端及运行代次",
+  "gateway_release.reverted": "已恢复原网关路由"
 }

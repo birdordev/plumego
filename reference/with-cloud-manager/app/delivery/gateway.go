@@ -33,20 +33,22 @@ type GatewayProfile struct {
 }
 
 type SiteBinding struct {
-	Domain       string                   `json:"domain"`
-	Bundle       string                   `json:"bundle,omitempty"`
-	NativeLNMP   *NativeLNMPReleaseBundle `json:"native_lnmp,omitempty"`
-	AccessPolicy *GatewayAccessPolicy     `json:"access_policy,omitempty"`
+	Domain        string                   `json:"domain"`
+	Bundle        string                   `json:"bundle,omitempty"`
+	NativeProject *GatewayProjectBinding   `json:"native_project,omitempty"`
+	NativeLNMP    *NativeLNMPReleaseBundle `json:"native_lnmp,omitempty"`
+	AccessPolicy  *GatewayAccessPolicy     `json:"access_policy,omitempty"`
 }
 
 type GatewayIntent struct {
-	Manifest       string
-	Name           string
-	Version        string
-	Lifecycle      string
-	ArtifactSHA256 string
-	BaselineSHA256 string
-	SHA256         string
+	Manifest             string
+	Name                 string
+	Version              string
+	Lifecycle            string
+	ArtifactSHA256       string
+	BaselineSHA256       string
+	ProjectOriginsSHA256 string
+	SHA256               string
 }
 
 type Gateway struct {
@@ -65,9 +67,10 @@ type Gateway struct {
 }
 
 type gatewaySite struct {
-	domain string
-	bundle ComposeBundle
-	native *gatewayNativeLNMP
+	domain  string
+	bundle  ComposeBundle
+	native  *gatewayNativeLNMP
+	project *gatewayProject
 }
 
 type gatewayRoute struct {
@@ -88,7 +91,20 @@ func (p GatewayProfile) validate() error {
 		return err
 	}
 	for _, site := range p.Sites {
-		if (site.Bundle == "") == (site.NativeLNMP == nil) {
+		origins := 0
+		if site.Bundle != "" {
+			origins++
+		}
+		if site.NativeLNMP != nil {
+			origins++
+		}
+		if site.NativeProject != nil {
+			origins++
+			if p.Lifecycle != "" || p.Retirement != nil {
+				return errors.New("native project origins require a managed gateway release profile")
+			}
+		}
+		if origins != 1 {
 			return errors.New("site domain requires one gateway origin")
 		}
 		if err := site.AccessPolicy.validate(p.TLSIngress != nil); err != nil {
@@ -155,7 +171,7 @@ func LoadGateway(path string) (*Gateway, error) {
 		}
 		for _, existing := range g.sites {
 			if origin.conflicts(existing) {
-				return nil, errors.New("native LNMP origin conflicts with another gateway site")
+				return nil, errors.New("managed origin conflicts with another gateway site")
 			}
 		}
 		g.sites = append(g.sites, origin)
@@ -268,41 +284,52 @@ func (g *Gateway) fingerprint(baseline string) GatewayIntent {
 }
 
 func (g *Gateway) Plan(ctx context.Context) (GatewayIntent, error) {
-	return g.plan(ctx, nil)
+	intent, _, err := g.plan(ctx, nil)
+	return intent, err
 }
 
-func (g *Gateway) plan(ctx context.Context, inspect func([]byte) error) (_ GatewayIntent, retErr error) {
+func (g *Gateway) plan(ctx context.Context, inspect func([]byte) error) (_ GatewayIntent, _ []GatewayProjectOrigin, retErr error) {
 	if g.retiringNative != nil {
-		return g.planNativeRetirement(ctx)
+		intent, err := g.planNativeRetirement(ctx)
+		return intent, nil, err
 	}
 	if r := g.profile.Retirement; r != nil {
 		if r.ProtectUntil != nil && !r.ProtectUntil.After(time.Now()) {
-			return GatewayIntent{}, errGatewayRetirement
+			return GatewayIntent{}, nil, errGatewayRetirement
 		}
 		repo, _, err := g.lockRetirement(ctx)
 		if err != nil {
-			return GatewayIntent{}, err
+			return GatewayIntent{}, nil, err
 		}
 		defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	}
 	current, etag, err := g.current(ctx)
 	if err != nil {
-		return GatewayIntent{}, err
+		return GatewayIntent{}, nil, err
 	}
 	if !g.allowsLifecycle(current) && (g.profile.Retirement == nil || !bytes.Equal(current, g.routes)) {
-		return GatewayIntent{}, errors.New("gateway lifecycle request would change an unrelated route")
+		return GatewayIntent{}, nil, errors.New("gateway lifecycle request would change an unrelated route")
 	}
 	guard, err := g.verifyNativeOrigins(ctx, nil)
 	if err != nil {
-		return GatewayIntent{}, err
+		return GatewayIntent{}, nil, err
 	}
 	defer func() { retErr = errors.Join(retErr, guard.close()) }()
 	if inspect != nil {
 		if err := inspect(current); err != nil {
-			return GatewayIntent{}, err
+			return GatewayIntent{}, nil, err
 		}
 	}
-	return g.fingerprint(sum([]byte(etag))), nil
+	projectGuard, err := g.lockProjectOrigins(ctx)
+	if err != nil {
+		return GatewayIntent{}, nil, err
+	}
+	defer func() { retErr = errors.Join(retErr, projectGuard.close()) }()
+	origins, err := g.projectOrigins(ctx, true)
+	if err != nil {
+		return GatewayIntent{}, nil, err
+	}
+	return g.withProjectOrigins(sum([]byte(etag)), GatewayProjectOriginsSHA(origins)), origins, nil
 }
 
 func (g *Gateway) Execute(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error) (bool, bool, error) {
@@ -317,7 +344,7 @@ func (g *Gateway) applyRoutes(ctx context.Context, approved GatewayIntent, execu
 }
 
 func (g *Gateway) applyRoutesWithUnits(ctx context.Context, approved GatewayIntent, execute bool, authorize func(context.Context) error, units *os.Root) (_ bool, _ bool, retErr error) {
-	if g.fingerprint(approved.BaselineSHA256) != approved {
+	if g.withProjectOrigins(approved.BaselineSHA256, approved.ProjectOriginsSHA256) != approved {
 		return false, false, errors.New("gateway plan differs from approval")
 	}
 	current, etag, err := g.current(ctx)
@@ -329,6 +356,14 @@ func (g *Gateway) applyRoutesWithUnits(ctx context.Context, approved GatewayInte
 		return false, false, err
 	}
 	defer func() { retErr = errors.Join(retErr, guard.close()) }()
+	projectGuard, err := g.lockProjectOrigins(ctx)
+	if err != nil {
+		return false, false, err
+	}
+	defer func() { retErr = errors.Join(retErr, projectGuard.close()) }()
+	if err := g.confirmProjectOrigins(ctx, approved.ProjectOriginsSHA256, false); err != nil {
+		return false, false, err
+	}
 	if bytes.Equal(current, g.routes) {
 		_, err := g.CheckTLS(ctx, 0)
 		return err == nil, execute && err != nil, err
@@ -337,7 +372,7 @@ func (g *Gateway) applyRoutesWithUnits(ctx context.Context, approved GatewayInte
 		return false, false, errors.New("gateway route revision differs from approval")
 	}
 	for _, site := range g.sites {
-		if site.native == nil {
+		if site.native == nil && site.project == nil {
 			if err := site.checkOrigin(ctx); err != nil {
 				return false, false, err
 			}
@@ -349,13 +384,24 @@ func (g *Gateway) applyRoutesWithUnits(ctx context.Context, approved GatewayInte
 	if err := authorize(ctx); err != nil {
 		return false, false, &OperationPhaseError{Phase: "authorization", Err: err}
 	}
+	if approved.ProjectOriginsSHA256 != "" {
+		if err := g.confirmProjectOrigins(ctx, approved.ProjectOriginsSHA256, true); err != nil {
+			return false, false, err
+		}
+	}
 	_, _, err = g.request(ctx, http.MethodPatch, etag, g.routes)
 	// HTTP 响应丢失时，按路由和 HTTPS 状态只读确认。
-	active, _, observed := g.current(ctx)
+	active, activeETag, observed := g.current(ctx)
 	if observed != nil || !bytes.Equal(active, g.routes) {
 		return false, true, errors.Join(errors.New("gateway routes could not be confirmed"), err, observed)
 	}
 	_, healthErr := g.CheckTLS(ctx, 0)
+	if approved.ProjectOriginsSHA256 != "" {
+		healthErr = errors.Join(healthErr, g.confirmProjectOrigins(ctx, approved.ProjectOriginsSHA256, false))
+		if healthErr != nil {
+			return false, true, g.revertProjectCutover(ctx, current, activeETag, errors.Join(err, healthErr))
+		}
+	}
 	return healthErr == nil, true, errors.Join(err, healthErr)
 }
 

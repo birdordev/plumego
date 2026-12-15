@@ -28,6 +28,9 @@ func gatewayCommand(ctx context.Context, command, profile, id string, out *json.
 	if err != nil {
 		return err
 	}
+	if plan.ProjectOriginsSHA256 != "" {
+		return errors.New("native project origins require the managed gateway release preflight")
+	}
 	action := plan.Lifecycle
 	if action == "" {
 		action = "apply"

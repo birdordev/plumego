@@ -127,6 +127,12 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     <li key={change.domain}>{change.action === 'add'
       ? translate('gateway_release.add_domain', change.domain)
       : translate('gateway_release.update_domain', change.domain)}</li>)}</ul>])
+  if (gatewayRelease && gatewayRelease.project_origins) fields.push([
+    translate('gateway_release.project_origins'), <ul>{gatewayRelease.project_origins.map((origin) =>
+      <li key={origin.domain}><bdi>{origin.domain}</bdi> · <bdi>{origin.project}</bdi> · <code>{origin.version}</code>
+        <div><code>{origin.revision_sha256}</code></div>
+      </li>)}</ul>,
+  ])
   const retirement = plan.kind === 'site-gateway' && plan.action === 'retire' && readGatewayRetirement(plan.manifest)
   if (retirement) fields.push(
     [translate('delivery.retirement_application'), <><bdi>{retirement.application}</bdi> <code>{retirement.release}</code></>],

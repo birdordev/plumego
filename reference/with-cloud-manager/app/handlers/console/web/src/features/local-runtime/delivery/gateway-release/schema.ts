@@ -9,8 +9,17 @@ const change = z.strictObject({
   domain: z.string().max(253).regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/),
   action: z.enum(['add', 'update']),
 })
-const preview = z.strictObject({ target, changes: z.array(change).min(1).max(24) })
-  .refine(({ changes }) => changes.every((item, index) => index === 0 || changes[index - 1].domain < item.domain))
+const origin = z.strictObject({
+  domain: change.shape.domain,
+  project: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,50}[a-z0-9])?$/u),
+  version: label,
+  revision_sha256: hash,
+})
+const preview = z.strictObject({
+  target, changes: z.array(change).min(1).max(24), project_origins: z.array(origin).min(1).max(24).optional(),
+}).refine(({ changes, project_origins }) =>
+  changes.every((item, index) => index === 0 || changes[index - 1].domain < item.domain) &&
+  (!project_origins || project_origins.every((item, index) => index === 0 || project_origins[index - 1].domain < item.domain)))
 
 export function readGatewayReleasePlan(raw?: string) {
   if (!raw || raw.length > 12 * 1024) return undefined

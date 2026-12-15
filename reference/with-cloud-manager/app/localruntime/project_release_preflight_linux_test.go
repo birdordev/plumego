@@ -159,6 +159,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 )
 func main() {
 	if data := os.Getenv("PLUMEGO_PROJECT_DATA"); data != "" {
@@ -168,6 +169,12 @@ func main() {
 	}
 	fmt.Println("<3>connection refused native-project-fixture")
 	err := http.ListenAndServe(%q, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.Host, "recovered.example.test") {
+			if _, err := os.Stat(%q); err == nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+		}
 		if r.URL.Path == %q {
 			data := os.Getenv("PLUMEGO_PROJECT_DATA")
 			body, err := os.ReadFile(filepath.Join(data, ".application-state"))
@@ -191,7 +198,7 @@ func main() {
 	}))
 	panic(err)
 }
-`, version, "127.0.0.1:"+port, "/"+name+"/state", "/"+name, status, version)
+`, version, "127.0.0.1:"+port, filepath.Join(folder, ".gateway-failure"), "/"+name+"/state", "/"+name, status, version)
 		if err := os.WriteFile(source, []byte(code), 0600); err != nil {
 			t.Fatal(err)
 		}

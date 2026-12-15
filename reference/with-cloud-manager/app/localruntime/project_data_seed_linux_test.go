@@ -139,6 +139,9 @@ func verifySeededProjectRelease(t *testing.T, ctx context.Context, cfg collector
 	}
 	assertProjectWebOperation(t, ctx, cfg, Operation{OperationInput: OperationInput{ID: "deploy-seeded", Plan: *deploy}}, true, allow, "running", false)
 	assertProjectWebBody(t, endpoint+"/state", string([]byte{0, 1, 255, 3}))
+	if caddy := os.Getenv("CMP_TEST_PROJECT_CADDY"); caddy != "" {
+		verifyRestoredNativeProjectCutover(t, ctx, caddy, paths[key], unit, endpoint)
+	}
 	if err := exec.CommandContext(ctx, "/usr/bin/systemctl", "stop", "--", unit).Run(); err != nil {
 		t.Fatal(err)
 	}

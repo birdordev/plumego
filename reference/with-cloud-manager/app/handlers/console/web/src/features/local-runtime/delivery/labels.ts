@@ -203,6 +203,7 @@ export function operationActionLabel(kind: string, action: string) {
 }
 
 export function operationReceiptLabel(kind: string, state: string) {
+  if (kind === 'site-gateway' && state === 'gateway_release_reverted') return translate('gateway_release.reverted')
   if ((kind === 'site-project-release' || kind === 'site-project-data-restore') && state === 'data_restored') return translate('project_data_restore.complete')
   if ((kind === 'site-project-release' || kind === 'site-project-data-restore') && state === 'data_restore_not_published') return translate('project_data_restore.not_published')
   if (kind === 'site-project-release' && state === 'data_seeded') return translate('project_data_seed.complete')

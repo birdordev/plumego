@@ -40,17 +40,18 @@ func (g *Gateway) ReleaseCandidate() (GatewayIntent, error) {
 	return g.fingerprint(""), nil
 }
 
-func (g *Gateway) PlanRelease(ctx context.Context) (GatewayIntent, []GatewayReleaseChange, error) {
+// PlanRelease 返回路由变更和受审批约束的项目后端。
+func (g *Gateway) PlanRelease(ctx context.Context) (GatewayIntent, []GatewayReleaseChange, []GatewayProjectOrigin, error) {
 	if _, err := g.ReleaseCandidate(); err != nil {
-		return GatewayIntent{}, nil, err
+		return GatewayIntent{}, nil, nil, err
 	}
 	var changes []GatewayReleaseChange
-	intent, err := g.plan(ctx, func(current []byte) error {
+	intent, origins, err := g.plan(ctx, func(current []byte) error {
 		var err error
 		changes, err = gatewayReleaseChanges(current, g.routes)
 		return err
 	})
-	return intent, changes, err
+	return intent, changes, origins, err
 }
 
 func gatewayReleaseRoutes(raw []byte) (map[string]gatewayRoute, error) {
