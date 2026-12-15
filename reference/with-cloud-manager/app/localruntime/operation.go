@@ -77,26 +77,31 @@ type OperationReview struct {
 }
 
 type OperationReceipt struct {
-	SHA256            string                              `json:"sha256"`
-	Status            string                              `json:"status"`
-	State             string                              `json:"state"`
-	Recovery          *delivery.SiteRecoveryDrillReport   `json:"recovery,omitempty"`
-	ProjectDataBackup *delivery.ProjectDataBackupEvidence `json:"project_data_backup,omitempty"`
-	Runtime           *ProjectRuntimeEvidence             `json:"runtime,omitempty"`
-	Compose           *ComposeDeploymentEvidence          `json:"compose,omitempty"`
-	Container         *ContainerLifecycleEvidence         `json:"container,omitempty"`
-	PVCRecovery       *delivery.PVCRecoveryReport         `json:"pvc_recovery,omitempty"`
-	PostgresPITR      *delivery.PITREvidence              `json:"postgres_pitr,omitempty"`
-	MySQLPITR         *delivery.PITREvidence              `json:"mysql_pitr,omitempty"`
-	Keeper            *delivery.KeeperEvidence            `json:"clickhouse_keeper,omitempty"`
-	CacheAOFRestore   *delivery.CacheAOFRestoreEvidence   `json:"cache_aof_restore,omitempty"`
-	ClickHouseRestore *delivery.ClickHouseRestoreEvidence `json:"clickhouse_restore,omitempty"`
-	CertificateIssued *delivery.GatewayCertificateBundle  `json:"certificate_issued,omitempty"`
-	CertificateACME   *delivery.GatewayACMEEvidence       `json:"certificate_acme,omitempty"`
+	SHA256             string                               `json:"sha256"`
+	Status             string                               `json:"status"`
+	State              string                               `json:"state"`
+	Recovery           *delivery.SiteRecoveryDrillReport    `json:"recovery,omitempty"`
+	ProjectDataRestore *delivery.ProjectDataRestoreEvidence `json:"project_data_restore,omitempty"`
+	ProjectDataBackup  *delivery.ProjectDataBackupEvidence  `json:"project_data_backup,omitempty"`
+	Runtime            *ProjectRuntimeEvidence              `json:"runtime,omitempty"`
+	Compose            *ComposeDeploymentEvidence           `json:"compose,omitempty"`
+	Container          *ContainerLifecycleEvidence          `json:"container,omitempty"`
+	PVCRecovery        *delivery.PVCRecoveryReport          `json:"pvc_recovery,omitempty"`
+	PostgresPITR       *delivery.PITREvidence               `json:"postgres_pitr,omitempty"`
+	MySQLPITR          *delivery.PITREvidence               `json:"mysql_pitr,omitempty"`
+	Keeper             *delivery.KeeperEvidence             `json:"clickhouse_keeper,omitempty"`
+	CacheAOFRestore    *delivery.CacheAOFRestoreEvidence    `json:"cache_aof_restore,omitempty"`
+	ClickHouseRestore  *delivery.ClickHouseRestoreEvidence  `json:"clickhouse_restore,omitempty"`
+	CertificateIssued  *delivery.GatewayCertificateBundle   `json:"certificate_issued,omitempty"`
+	CertificateACME    *delivery.GatewayACMEEvidence        `json:"certificate_acme,omitempty"`
 }
 
 func (r OperationReceipt) same(other OperationReceipt) bool {
 	if r.SHA256 != other.SHA256 || r.Status != other.Status || r.State != other.State {
+		return false
+	}
+	if (r.ProjectDataRestore == nil) != (other.ProjectDataRestore == nil) ||
+		r.ProjectDataRestore != nil && *r.ProjectDataRestore != *other.ProjectDataRestore {
 		return false
 	}
 	if (r.ProjectDataBackup == nil) != (other.ProjectDataBackup == nil) ||
@@ -377,6 +382,9 @@ func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataBackup {
 		return state == "data_backed_up"
 	}
+	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataRestore {
+		return state == projectDataRestored
+	}
 	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataReclaim {
 		return state == "data_reclaimed"
 	}
@@ -485,7 +493,7 @@ func (p OperationPlan) matchesState(state string) bool {
 }
 
 func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
-	if receipt.SHA256 != p.SHA256 || !p.acceptsComposeEvidence(receipt) || !p.acceptsProjectDataBackupEvidence(receipt) {
+	if receipt.SHA256 != p.SHA256 || !p.acceptsComposeEvidence(receipt) || !p.acceptsProjectDataBackupEvidence(receipt) || !p.acceptsProjectDataRestoreEvidence(receipt) {
 		return false
 	}
 	if p.Kind == SiteRecoveryDrillKind && receipt.Recovery == nil &&
@@ -560,7 +568,8 @@ func (p OperationPlan) rollbackObserved(state string) bool {
 }
 
 func (p OperationPlan) rejectionObserved(state string) bool {
-	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataReclaim && state == projectDataReclaimNotStarted {
+	if p.Kind == projectReleaseKind && (p.Action == delivery.ProjectDataReclaim && state == projectDataReclaimNotStarted ||
+		p.Action == delivery.ProjectDataRestore && state == projectDataRestoreNotPublished) {
 		return true
 	}
 	if p.hostServiceBound() && state == serviceNotDispatched {

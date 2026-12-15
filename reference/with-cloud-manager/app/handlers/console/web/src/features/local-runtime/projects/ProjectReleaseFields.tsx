@@ -12,7 +12,7 @@ const previousLabels = {
   retired: () => translate('project_retirement.retired'),
 }
 
-export function projectReleaseFields({ target, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration, data_backup, data_reclaim }: ProjectReleaseManifest): DetailField[] {
+export function projectReleaseFields({ target, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration, data_backup, data_reclaim, data_restore }: ProjectReleaseManifest): DetailField[] {
   if (registration) {
     const { candidate, draft } = registration
     return [
@@ -29,6 +29,14 @@ export function projectReleaseFields({ target, previous_state, previous_fragment
       [translate('project_registration.effect'), translate('project_registration.register_only')],
     ]
   }
+  if (data_restore) return [
+    [translate('project_data_backup.snapshot'), <code>{data_restore.plan.snapshot.id}</code>],
+    [translate('project_data_backup.manifest_digest'), <code>{data_restore.plan.snapshot.manifest_sha256}</code>],
+    [translate('project_data_restore.reference'), dateText(data_restore.plan.reference_at)],
+    [translate('project_data_restore.snapshot_at'), dateText(data_restore.plan.snapshot_at)],
+    [translate('project_data_restore.bundle'), <code>{data_restore.plan.bundle}</code>],
+    [translate('project_data_restore.effect'), <code>{data_restore.plan.destination_sha256}</code>],
+  ]
   if (data_reclaim) return [
     [translate('project_data_reclaim.backup'), <code>{data_reclaim.source.operation}</code>],
     [translate('project_data_backup.snapshot'), <code>{data_reclaim.plan.snapshot.id}</code>],

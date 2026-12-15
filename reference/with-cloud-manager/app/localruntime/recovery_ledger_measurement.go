@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"with-cloud-manager/app/delivery"
 )
 
 type recoveryLedgerBudget struct {
@@ -15,7 +17,7 @@ type recoveryMeasurement struct {
 	ObservedRPOMS int64     `json:"observed_rpo_ms,string"`
 	ObservedRTOMS int64     `json:"observed_rto_ms,string"`
 	ReadBackAt    time.Time `json:"read_back_at"`
-	ObjectivesMet bool      `json:"objectives_met"`
+	ObjectivesMet *bool     `json:"objectives_met,omitempty"`
 }
 
 var errRecoveryLedgerEvidence = errors.New("invalid recovery evidence in project ledger")
@@ -31,7 +33,7 @@ func usesRecoveryBudget(kind string) bool {
 
 func validRecoveryLedgerKind(kind string) bool {
 	switch kind {
-	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore":
+	case "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", "site-project-data-restore":
 		return true
 	default:
 		return usesRecoveryBudget(kind)
@@ -39,6 +41,9 @@ func validRecoveryLedgerKind(kind string) bool {
 }
 
 func (e *recoveryLedgerEntry) setMeasurements(manifest, fingerprint string, evidence []byte) error {
+	if e.Kind == "site-project-data-restore" {
+		return e.setProjectDataRestoreMeasurements(manifest, fingerprint, evidence)
+	}
 	if !usesRecoveryBudget(e.Kind) {
 		return nil
 	}
@@ -78,6 +83,24 @@ func (e *recoveryLedgerEntry) setMeasurements(manifest, fingerprint string, evid
 		return errRecoveryLedgerEvidence
 	}
 	e.Measurement = &recoveryMeasurement{ObservedRPOMS: *proof.RPO, ObservedRTOMS: *proof.RTO,
-		ReadBackAt: proof.ReadBack.UTC(), ObjectivesMet: met}
+		ReadBackAt: proof.ReadBack.UTC(), ObjectivesMet: &met}
+	return nil
+}
+
+func (e *recoveryLedgerEntry) setProjectDataRestoreMeasurements(manifest, fingerprint string, evidence []byte) error {
+	if len(evidence) == 0 && e.Status != operationSucceeded {
+		return nil
+	}
+	var m projectReleaseManifest
+	var proof delivery.ProjectDataRestoreEvidence
+	if err := errors.Join(json.Unmarshal([]byte(manifest), &m), json.Unmarshal(evidence, &proof)); err != nil {
+		return errors.Join(errRecoveryLedgerEvidence, err)
+	}
+	if m.DataRestore == nil || e.Status != operationSucceeded || e.ReceiptState != projectDataRestored ||
+		!proof.ValidFor(m.DataRestore.Plan, e.ID, fingerprint) {
+		return errRecoveryLedgerEvidence
+	}
+	e.Measurement = &recoveryMeasurement{ObservedRPOMS: proof.ObservedRPOMS, ObservedRTOMS: proof.ObservedRTOMS,
+		ReadBackAt: proof.ReadBackAt.UTC()}
 	return nil
 }

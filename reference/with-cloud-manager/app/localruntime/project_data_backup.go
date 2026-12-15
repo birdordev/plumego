@@ -14,9 +14,10 @@ const maxProjectDataBackups = 8
 var projectDataSnapshotID = regexp.MustCompile(`^project-data-[a-f0-9]{40}$`)
 
 type projectDataBackupProfile struct {
-	Project      string `json:"project"`
-	Repository   string `json:"repository"`
-	AllowReclaim bool   `json:"allow_reclaim,omitempty"`
+	Project          string `json:"project"`
+	Repository       string `json:"repository"`
+	AllowReclaim     bool   `json:"allow_reclaim,omitempty"`
+	RestoreDirectory string `json:"restore_directory,omitempty"`
 }
 
 func validProjectDataBackupProfiles(cfg collectorConfig) bool {
@@ -25,7 +26,8 @@ func validProjectDataBackupProfiles(cfg collectorConfig) bool {
 	}
 	seen := make(map[string]struct{}, len(cfg.ProjectDataBackups))
 	for _, profile := range cfg.ProjectDataBackups {
-		if _, duplicate := seen[profile.Project]; duplicate || !delivery.ValidNativeProjectName(profile.Project) || !cleanAbsolute(profile.Repository) {
+		if _, duplicate := seen[profile.Project]; duplicate || !delivery.ValidNativeProjectName(profile.Project) || !cleanAbsolute(profile.Repository) ||
+			profile.RestoreDirectory != "" && !cleanAbsolute(profile.RestoreDirectory) {
 			return false
 		}
 		seen[profile.Project] = struct{}{}

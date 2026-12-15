@@ -11,7 +11,7 @@ import { recoveryKindLabel, recoveryStatusLabel } from './labels'
 const milliseconds = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'millisecond' })
 
 function durationCell(observed?: string, budget?: string) {
-  if (budget === undefined) return translate('recovery_ledger.unmeasured')
+  if (budget === undefined) return observed === undefined ? translate('recovery_ledger.unmeasured') : milliseconds.format(BigInt(observed))
   const limit = milliseconds.format(BigInt(budget))
   return observed === undefined ?
     translate('recovery_ledger.target_only', limit) :
@@ -20,7 +20,8 @@ function durationCell(observed?: string, budget?: string) {
 
 function resultCell(row: RecoveryEntry) {
   if (row.measurement) return <>
-    <div>{row.measurement.objectives_met ? translate('recovery_ledger.objectives_met') : translate('delivery.recovery_objectives_missed')}</div>
+    <div>{row.measurement.objectives_met === undefined ? operationReceiptLabel(row.kind, row.receipt_state ?? '') :
+      row.measurement.objectives_met ? translate('recovery_ledger.objectives_met') : translate('delivery.recovery_objectives_missed')}</div>
     <time dateTime={row.measurement.read_back_at}>{dateText(row.measurement.read_back_at)}</time>
   </>
   return row.receipt_state ? operationReceiptLabel(row.kind, row.receipt_state) : undefined

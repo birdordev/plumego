@@ -64,17 +64,42 @@ func checkProjectReleaseReferences(ctx context.Context, tx *sql.Tx, scope identi
 	if manifest.DataReclaim != nil {
 		return checkProjectDataReclaimBackup(ctx, tx, scope, connector, manifest)
 	}
+	if restore := manifest.DataRestore; restore != nil {
+		_, err := readProjectDataReclaimBackup(ctx, tx, scope, connector, manifest.Target, restore.Source)
+		if err != nil {
+			return err
+		}
+		return checkProjectRestoreReference(ctx, tx, restore.Plan.ReferenceAt)
+	}
 	return checkProjectArtifactUpload(ctx, tx, scope, connector, manifest)
 }
 
 func checkProjectReleaseInput(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string,
 	targets projectReleaseTargets, input projectReleasePreflightInput,
 ) error {
+	if input.DataRestore != nil {
+		_, err := readProjectDataReclaimBackup(ctx, tx, scope, connector, targets[input.Profile], input.DataRestore.Source)
+		if err != nil {
+			return err
+		}
+		return checkProjectRestoreReference(ctx, tx, input.DataRestore.ReferenceAt)
+	}
 	if input.DataReclaim == nil {
 		return nil
 	}
 	_, err := readProjectDataReclaimBackup(ctx, tx, scope, connector, targets[input.Profile], *input.DataReclaim)
 	return err
+}
+
+func checkProjectRestoreReference(ctx context.Context, tx *sql.Tx, reference time.Time) error {
+	var eligible bool
+	if err := tx.QueryRowContext(ctx, "SELECT $1::timestamptz <= statement_timestamp()", reference).Scan(&eligible); err != nil {
+		return err
+	}
+	if !eligible {
+		return ErrConflict
+	}
+	return nil
 }
 
 func checkProjectDataReclaimBackup(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, manifest projectReleaseManifest) error {
@@ -156,5 +181,5 @@ func projectDataReclaimOperation(ctx context.Context, cfg collectorConfig, op Op
 }
 
 func (p OperationPlan) projectDataOperation() bool {
-	return p.Kind == projectReleaseKind && (p.Action == delivery.ProjectDataBackup || p.Action == delivery.ProjectDataReclaim)
+	return p.Kind == projectReleaseKind && (p.Action == delivery.ProjectDataBackup || p.Action == delivery.ProjectDataReclaim || p.Action == delivery.ProjectDataRestore)
 }

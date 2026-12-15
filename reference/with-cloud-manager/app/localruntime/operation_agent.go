@@ -94,6 +94,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	var recovery *delivery.SiteRecoveryDrillReport
 	var runtimeEvidence *ProjectRuntimeEvidence
 	var projectDataBackup *delivery.ProjectDataBackupEvidence
+	var projectDataRestore *delivery.ProjectDataRestoreEvidence
 	var composeEvidence *ComposeDeploymentEvidence
 	var containerEvidence *ContainerLifecycleEvidence
 	var pvcRecovery *delivery.PVCRecoveryReport
@@ -127,9 +128,12 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case firewallChangeKind:
 		state, dispatched, executionErr = managedFirewallOperation(workCtx, a.config, *op, execute, authorize)
 	case projectReleaseKind:
-		if op.Plan.Action == delivery.ProjectDataBackup {
+		switch op.Plan.Action {
+		case delivery.ProjectDataBackup:
 			state, dispatched, projectDataBackup, executionErr = projectDataBackupOperation(workCtx, a.config, *op, execute, authorize)
-		} else {
+		case delivery.ProjectDataRestore:
+			state, dispatched, projectDataRestore, executionErr = projectDataRestoreOperation(workCtx, a.config, *op, execute, authorize)
+		default:
 			state, dispatched, executionErr = projectReleaseOperation(workCtx, a.config, *op, execute, authorize)
 		}
 	case siteServiceKind:
@@ -180,7 +184,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		logErr = reportFailure(op.ID, op.Plan.Kind, operationFailurePhases(executionErr))
 	}
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
-		Runtime: runtimeEvidence, ProjectDataBackup: projectDataBackup, Container: containerEvidence, Compose: composeEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper,
+		Runtime: runtimeEvidence, ProjectDataBackup: projectDataBackup, ProjectDataRestore: projectDataRestore, Container: containerEvidence, Compose: composeEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper,
 		ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore, CertificateACME: certificateACME, CertificateIssued: certificateIssued}
 	switch {
 	case op.Plan.matchesState(state):

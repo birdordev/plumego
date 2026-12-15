@@ -13,6 +13,7 @@ import (
 )
 
 const RecoveryLedgerMigration = "0425_local_recovery_ledger"
+const ProjectDataRestoreLedgerMigration = "0459_local_project_data_restore_ledger"
 const recoveryLedgerLimit = 50
 
 type recoveryLedgerQuery struct {

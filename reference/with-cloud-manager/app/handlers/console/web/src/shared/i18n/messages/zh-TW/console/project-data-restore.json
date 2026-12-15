@@ -1,0 +1,15 @@
+{
+  "project_data_restore.action": "復原退役專案資料",
+  "project_data_restore.no_targets": "站點未為此專案設定隔離復原目標",
+  "project_data_restore.preflight": "預檢隔離復原",
+  "project_data_restore.ineligible": "無法核驗所選備份、參考時間或隔離目標",
+  "project_data_restore.reference": "復原參考時間",
+  "project_data_restore.invalid_reference": "請輸入不晚於目前時間的復原參考時間",
+  "project_data_restore.bundle": "隔離復原目錄編號",
+  "project_data_restore.snapshot_at": "快照時間",
+  "project_data_restore.effect": "隔離目標摘要",
+  "project_data_restore.tree": "復原目錄樹 SHA-256",
+  "project_data_restore.duration": "{{0}} 毫秒",
+  "project_data_restore.complete": "專案資料已復原到隔離目錄",
+  "project_data_restore.not_published": "復原目錄尚未發佈"
+}

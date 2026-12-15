@@ -16,7 +16,7 @@ import { sameComposeUninstall } from './compose/uninstall'
 import { readComposeCatalogManifest } from './compose-catalog'
 import { readFirewallPlan } from './firewall/schema'
 import { readQuarantineManifest, validQuarantinePath } from './quarantine/schema'
-import { projectDataBackupEvidence, readProjectReleaseManifest } from '../projects/release-schema'
+import { projectDataBackupEvidence, projectDataRestoreEvidence, readProjectReleaseManifest } from '../projects/release-schema'
 import { workspaceArchiveFormat } from './workspace-archive-format'
 import { readRuntimeInstallPlan, runtimeEvidence } from './project-runtime/schema'
 import { validContainerLifecyclePlan } from './container-lifecycle/schema'
@@ -224,11 +224,19 @@ export const localOperation = z.object({
   receipt: z.object({ sha256: hash, status: z.string(), state: z.string(), recovery: recoveryEvidence.optional(),
     certificate_acme: gatewayACMEEvidence.optional(), certificate_issued: gatewaySelfSignedEvidence.optional(), compose: composeDeploymentEvidence.optional(),
     project_data_backup: projectDataBackupEvidence.optional(),
+    project_data_restore: projectDataRestoreEvidence.optional(),
     runtime: runtimeEvidence.optional(), container: z.object({ container_id: hash }).optional(),
     pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: pitrEvidence.optional(), mysql_pitr: pitrEvidence.optional(),
     clickhouse_keeper: keeperEvidence.optional(), clickhouse_restore: clickHouseRestoreEvidence.optional(),
     cache_aof_restore: cacheAOFRestoreEvidence.optional() }).optional(),
-}).refine(({ plan, status, receipt }) => {
+}).refine(({ id, plan, status, receipt }) => {
+  const restoration = receipt?.project_data_restore
+  if (plan.kind === 'site-project-release' && plan.action === 'restore-data' && status === 'succeeded') {
+    const details = readProjectReleaseManifest(plan.manifest)?.data_restore?.plan
+    return Boolean(details && restoration && restoration.operation_id === id && restoration.plan_sha256 === plan.sha256 &&
+      restoration.bundle === details.bundle && receipt?.state === 'data_restored')
+  }
+  if (restoration) return false
   const backup = receipt?.project_data_backup
   if (plan.kind === 'site-project-release' && plan.action === 'backup-data' && status === 'succeeded') {
     return Boolean(backup && receipt?.state === 'data_backed_up' &&

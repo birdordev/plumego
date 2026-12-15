@@ -1,0 +1,15 @@
+{
+  "project_data_restore.action": "Restore retired project data",
+  "project_data_restore.no_targets": "No isolated recovery target is configured for this project",
+  "project_data_restore.preflight": "Verify isolated restore",
+  "project_data_restore.ineligible": "The backup, reference time, or isolated target could not be verified",
+  "project_data_restore.reference": "Recovery reference time",
+  "project_data_restore.invalid_reference": "Enter a recovery reference time at or before the current time",
+  "project_data_restore.bundle": "Isolated recovery bundle",
+  "project_data_restore.snapshot_at": "Snapshot time",
+  "project_data_restore.effect": "Isolated destination fingerprint",
+  "project_data_restore.tree": "Restored data tree SHA-256",
+  "project_data_restore.duration": "{{0}} ms",
+  "project_data_restore.complete": "Project data recovered to an isolated directory",
+  "project_data_restore.not_published": "Recovery directory was not published"
+}

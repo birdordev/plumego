@@ -1,0 +1,15 @@
+{
+  "project_data_restore.action": "恢复退役项目数据",
+  "project_data_restore.no_targets": "站点未为此项目配置隔离恢复目标",
+  "project_data_restore.preflight": "预检隔离恢复",
+  "project_data_restore.ineligible": "无法核验所选备份、参考时间或隔离目标",
+  "project_data_restore.reference": "恢复参考时间",
+  "project_data_restore.invalid_reference": "请输入不晚于当前时间的恢复参考时间",
+  "project_data_restore.bundle": "隔离恢复目录编号",
+  "project_data_restore.snapshot_at": "快照时间",
+  "project_data_restore.effect": "隔离目标摘要",
+  "project_data_restore.tree": "恢复目录树 SHA-256",
+  "project_data_restore.duration": "{{0}} 毫秒",
+  "project_data_restore.complete": "项目数据已恢复到隔离目录",
+  "project_data_restore.not_published": "恢复目录尚未发布"
+}

@@ -81,7 +81,7 @@ func (p FilesBackupProfile) backup(ctx context.Context) (SnapshotManifest, error
 func backupSnapshotTree(ctx context.Context, root *os.Root, dst io.Writer, validPath func(string) bool, mount workspaceBoundary) error {
 	archive := tar.NewWriter(dst)
 	count := 0
-	err := fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) (retErr error) {
 		if err != nil || name == "." {
 			return err
 		}
@@ -123,7 +123,7 @@ func backupSnapshotTree(ctx context.Context, root *os.Root, dst io.Writer, valid
 		if err != nil {
 			return err
 		}
-		defer func() { _ = file.Close() }()
+		defer func() { retErr = errors.Join(retErr, file.Close()) }()
 		actual, err := file.Stat()
 		if err != nil || !os.SameFile(info, actual) || actual.Size() != info.Size() || mount.check(file) != nil {
 			return errors.New("site file changed during backup")
@@ -161,7 +161,7 @@ func RestoreWebsiteFiles(ctx context.Context, profile, destination string) error
 
 func restoreFileSnapshot(ctx context.Context, repository, id, destination string, validPath func(string) bool,
 	matches func(SnapshotManifest) bool, beforePublish func() error,
-) error {
+) (retErr error) {
 	parent := filepath.Dir(destination)
 	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("restore destination already exists")
@@ -170,7 +170,7 @@ func restoreFileSnapshot(ctx context.Context, repository, id, destination string
 	if err != nil {
 		return err
 	}
-	defer func() { _ = src.Close() }()
+	defer func() { retErr = errors.Join(retErr, src.Close()) }()
 	if !matches(meta) {
 		return errors.New("snapshot does not match the website")
 	}
@@ -178,7 +178,7 @@ func restoreFileSnapshot(ctx context.Context, repository, id, destination string
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
+	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
 	root, err := os.OpenRoot(stage)
 	if err != nil {
 		return err

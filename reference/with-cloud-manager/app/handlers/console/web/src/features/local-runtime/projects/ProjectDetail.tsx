@@ -57,6 +57,8 @@ export function ProjectDetail({ connector, project, close, initialEntry }: {
           onClick={() => showPreflight(preflight === 'backup-data' ? undefined : 'backup-data')}>{translate('project_data_backup.action')}</button>
         <button type="button" aria-expanded={preflight === 'reclaim-data'}
           onClick={() => showPreflight(preflight === 'reclaim-data' ? undefined : 'reclaim-data')}>{translate('project_data_reclaim.action')}</button>
+        <button type="button" aria-expanded={preflight === 'restore-data'}
+          onClick={() => showPreflight(preflight === 'restore-data' ? undefined : 'restore-data')}>{translate('project_data_restore.action')}</button>
       </>}
       {before && <button type="button" onClick={() => changePage('')}>{translate('ui.back_to_first_page')}</button>}
     </div>

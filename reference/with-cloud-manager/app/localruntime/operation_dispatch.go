@@ -72,6 +72,13 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		if !current.Plan.acceptsReceipt(receipt) {
 			return ErrConflict
 		}
+		if proof := receipt.ProjectDataRestore; proof != nil {
+			now := time.Now()
+			if proof.OperationID != current.ID || current.WriteAuthorizedAt == nil ||
+				proof.StartedAt.Before(current.CreatedAt.Add(-time.Minute)) || proof.ReadBackAt.After(now.Add(time.Minute)) {
+				return ErrConflict
+			}
+		}
 		if receipt.CertificateIssued != nil && !current.Plan.freshSelfSignedEvidence(receipt.CertificateIssued, time.Now()) &&
 			(current.Receipt == nil || !current.Receipt.same(receipt)) {
 			return ErrConflict
@@ -158,7 +165,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			(current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt != nil) {
 			return ErrConflict
 		}
-		if receipt.State == projectDataReclaimNotStarted &&
+		if (receipt.State == projectDataReclaimNotStarted || receipt.State == projectDataRestoreNotPublished) &&
 			(current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}

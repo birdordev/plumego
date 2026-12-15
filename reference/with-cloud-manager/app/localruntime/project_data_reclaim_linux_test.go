@@ -102,6 +102,7 @@ func verifyProjectDataReclaim(t *testing.T, ctx context.Context, cfg collectorCo
 			t.Fatal("deleted data still advertised for backup")
 		}
 	}
+	verifyApprovedProjectDataRestore(t, ctx, cfg, name, repo, source, proof)
 }
 
 func verifyCentralProjectDataReclaim(t *testing.T, ctx context.Context, cfg collectorConfig, name, repo, source string,

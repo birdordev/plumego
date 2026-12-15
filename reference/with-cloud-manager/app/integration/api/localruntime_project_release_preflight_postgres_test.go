@@ -74,6 +74,11 @@ func TestNativeProjectRegistrationApproval(t *testing.T) {
 		plans[delivery.ProjectDataReclaim] = plan
 		cases = append(cases, nativeProjectCase{"00000000-0000-4000-8000-000000000091", delivery.ProjectDataReclaim, "ready"})
 	}
+	if path := os.Getenv("CMP_TEST_PROJECT_DATA_RESTORE_FIXTURE"); path != "" {
+		fixture := readNativeProjectRestore(t, path)
+		plans[delivery.ProjectDataRestore] = fixture.Plan
+		cases = append(cases, nativeProjectCase{fixture.Proof.OperationID, delivery.ProjectDataRestore, "ready"})
+	}
 	testNativeProjectWebApproval(t, plans, cases)
 }
 
@@ -128,6 +133,12 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 			DataReclaim struct {
 				Source json.RawMessage
 			} `json:"data_reclaim"`
+			DataRestore struct {
+				Source json.RawMessage
+				Plan   struct {
+					ReferenceAt time.Time `json:"reference_at"`
+				}
+			} `json:"data_restore"`
 			Registration struct {
 				Draft delivery.ProjectRegistrationDraft
 			}
@@ -156,6 +167,13 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 		}
 		send("POST", claimURL, "agent", targets, 200, nil)
 		input := map[string]any{"id": tc.id, "profile": key, "generation": target.Generation}
+		if plan.Action == delivery.ProjectDataRestore {
+			send("POST", preflight, "admin", input, 409, nil)
+			input["data_restore"] = map[string]any{"source": manifest.DataRestore.Source, "reference_at": manifest.DataRestore.Plan.ReferenceAt}
+			alterNativeProjectBackupReceipt(t, db, true)
+			send("POST", preflight, "admin", input, 409, nil)
+			alterNativeProjectBackupReceipt(t, db, false)
+		}
 		if plan.Action == delivery.ProjectDataReclaim {
 			send("POST", preflight, "admin", input, 409, nil)
 			input["data_reclaim"] = manifest.DataReclaim.Source
@@ -234,6 +252,8 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 			result = "data_backed_up"
 		case delivery.ProjectDataReclaim:
 			result = "data_reclaimed"
+		case delivery.ProjectDataRestore:
+			result = "data_restored"
 		case "stop":
 			result = "stopped"
 		case delivery.ServiceEnableAtBoot:
@@ -265,7 +285,8 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 				"status": "rejected", "state": "rolled_back"}, 409, nil)
 		}
 		var finished localruntime.Operation
-		if plan.Action == delivery.ProjectDataBackup {
+		switch plan.Action {
+		case delivery.ProjectDataBackup:
 			if work.Operation.RunUntil == nil || time.Until(*work.Operation.RunUntil) < 100*time.Minute {
 				t.Fatal("data backup did not receive a long-running lease")
 			}
@@ -284,7 +305,9 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 			if finished.Receipt == nil || finished.Receipt.ProjectDataBackup == nil || *finished.Receipt.ProjectDataBackup != proof {
 				t.Fatalf("missing site backup evidence: %+v", finished.Receipt)
 			}
-		} else {
+		case delivery.ProjectDataRestore:
+			finished = settleNativeProjectRestore(t, send, op, work, plan)
+		default:
 			send("PUT", op+"/receipt", "agent", receipt, 200, &finished)
 		}
 		if finished.Status != "succeeded" || finished.Plan != plan || finished.Receipt == nil || finished.Receipt.State != result {

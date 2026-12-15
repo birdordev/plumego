@@ -48,23 +48,42 @@ export const projectDataBackupEvidence = z.strictObject({
   id: projectDataSnapshot, manifest_sha256: hash, payload_sha256: hash,
   bytes: z.number().int().positive().max(64 * 1024 ** 3),
 })
+const backupSource = z.strictObject({ operation: z.uuid(), snapshot: projectDataBackupEvidence })
 const dataReclaim = z.strictObject({
-  source: z.strictObject({ operation: z.uuid(), snapshot: projectDataBackupEvidence }),
+  source: backupSource,
   plan: z.strictObject({
     project: projectName, host_sha256: hash, directory_sha256: hash, tree_sha256: hash,
     snapshot: projectDataBackupEvidence, policy: dataBackupPolicy, protect_until: z.iso.datetime(), sha256: hash,
   }),
 })
 
+const restoreBundle = z.string().regex(/^project-restore-[a-f0-9]{40}$/u)
+const dataRestore = z.strictObject({
+  source: backupSource,
+  plan: z.strictObject({
+    project: projectName, host_sha256: hash, policy: dataBackupPolicy, destination_sha256: hash,
+    snapshot: projectDataBackupEvidence, snapshot_at: z.iso.datetime(), reference_at: z.iso.datetime(),
+    bundle: restoreBundle, sha256: hash,
+  }),
+}).refine(({ plan }) => Date.parse(plan.reference_at) >= Date.parse(plan.snapshot_at))
+
+export const projectDataRestoreEvidence = z.strictObject({
+  operation_id: z.uuid(), plan_sha256: hash, bundle: restoreBundle, tree_sha256: hash,
+  started_at: z.iso.datetime(), read_back_at: z.iso.datetime(),
+  observed_rpo_ms: z.number().int().nonnegative(), observed_rto_ms: z.number().int().positive(),
+})
+
 const target = descriptor.extend({
-  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot', 'register', 'retire', 'reclaim', 'backup-data', 'reclaim-data']),
+  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot', 'register', 'retire', 'reclaim', 'backup-data', 'reclaim-data', 'restore-data']),
   registration: registrationPolicy.optional(),
   data_backup: dataBackupPolicy.optional(),
+  restore_sha256: hash.optional(),
   reclaim: z.strictObject({
     protect_until: z.iso.datetime(), retired_sha256: hash, profiles_sha256: hash, versions: z.number().int().min(1).max(32),
   }).optional(),
 }).refine((target) => (target.action === 'register') === Boolean(target.registration) && (target.action === 'reclaim') === Boolean(target.reclaim) &&
-  (target.action === 'backup-data' || target.action === 'reclaim-data') === Boolean(target.data_backup))
+  (target.action === 'restore-data') === Boolean(target.restore_sha256) &&
+  (target.action === 'backup-data' || target.action === 'reclaim-data' || target.action === 'restore-data') === Boolean(target.data_backup))
 
 export const projectReleaseTargets = z.record(hash, target)
 export type ProjectReleaseTarget = z.infer<typeof target>
@@ -87,11 +106,15 @@ const manifest = z.strictObject({
   registration: z.strictObject({ draft: projectRegistrationDraft, candidate: descriptor }).optional(),
   data_backup: z.strictObject({ tree_sha256: hash, snapshot: projectDataSnapshot }).optional(),
   data_reclaim: dataReclaim.optional(),
-}).refine(({ target, intent_sha256, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration, data_backup, data_reclaim }) => {
+  data_restore: dataRestore.optional(),
+}).refine(({ target, intent_sha256, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration, data_backup, data_reclaim, data_restore }) => {
   if ((target.action === 'backup-data') !== Boolean(data_backup)) return false
   if ((target.action === 'reclaim-data') !== Boolean(data_reclaim)) return false
-  if (data_reclaim) {
-    const { source, plan } = data_reclaim
+  if ((target.action === 'restore-data') !== Boolean(data_restore)) return false
+  if (data_restore && data_restore.plan.destination_sha256 !== target.restore_sha256) return false
+  const fileOperation = data_reclaim ?? data_restore
+  if (fileOperation) {
+    const { source, plan } = fileOperation
     if (plan.project !== target.name || plan.host_sha256 !== target.host_sha256 || plan.sha256 !== intent_sha256 ||
       Object.keys(plan.policy).some((key) => plan.policy[key as keyof typeof plan.policy] !== target.data_backup?.[key as keyof typeof plan.policy]) ||
       Object.keys(plan.snapshot).some((key) => plan.snapshot[key as keyof typeof plan.snapshot] !== source.snapshot[key as keyof typeof plan.snapshot])) return false
@@ -112,7 +135,7 @@ const manifest = z.strictObject({
       candidate.readiness_probe === target.readiness_probe && !candidate.editable_limits
   }
   if (registration) return false
-  if (target.action === 'reclaim' || target.action === 'backup-data' || target.action === 'reclaim-data') {
+  if (target.action === 'reclaim' || target.action === 'backup-data' || target.action === 'reclaim-data' || target.action === 'restore-data') {
     return !limit_edit && previous_state === 'retired' && !previous_startup && !previous_fragment_sha256
   }
   if (previous_state === 'retired') return false

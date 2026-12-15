@@ -15,6 +15,7 @@ type projectReleaseManifest struct {
 	PreviousStartup  string                       `json:"previous_startup,omitempty"`
 	Edit             *projectReleaseLimitEdit     `json:"limit_edit,omitempty"`
 	Registration     *projectRegistrationManifest `json:"registration,omitempty"`
+	DataRestore      *projectDataRestoreManifest  `json:"data_restore,omitempty"`
 	DataReclaim      *projectDataReclaimManifest  `json:"data_reclaim,omitempty"`
 	DataBackup       *projectDataBackupManifest   `json:"data_backup,omitempty"`
 }
@@ -38,7 +39,8 @@ func (p OperationPlan) projectReleaseManifest() (projectReleaseManifest, bool) {
 		return m, false
 	}
 	if (p.Action == delivery.ProjectDataBackup) != (m.DataBackup != nil) ||
-		(p.Action == delivery.ProjectDataReclaim) != (m.DataReclaim != nil) {
+		(p.Action == delivery.ProjectDataReclaim) != (m.DataReclaim != nil) ||
+		(p.Action == delivery.ProjectDataRestore) != (m.DataRestore != nil) {
 		return m, false
 	}
 	if p.Action == projectRegistrationAction {
@@ -58,6 +60,10 @@ func (p OperationPlan) projectReleaseManifest() (projectReleaseManifest, bool) {
 	}
 	if m.DataReclaim != nil && (!m.DataReclaim.matches(m.Target) ||
 		m.DataReclaim.Plan.SHA256 != m.IntentSHA || m.IntentSHA != p.BaselineSHA256) {
+		return m, false
+	}
+	if m.DataRestore != nil && (!m.DataRestore.matches(m.Target) ||
+		m.DataRestore.Plan.SHA256 != m.IntentSHA || m.IntentSHA != p.BaselineSHA256) {
 		return m, false
 	}
 	if p.Action == delivery.ProjectReclaim {
@@ -89,7 +95,7 @@ func canonicalProjectReleaseManifest(m projectReleaseManifest, raw string) bool 
 }
 
 func validProjectReleaseBaseline(m projectReleaseManifest) bool {
-	if m.Target.Action == delivery.ProjectReclaim || m.Target.Action == delivery.ProjectDataBackup || m.Target.Action == delivery.ProjectDataReclaim {
+	if m.Target.Action == delivery.ProjectReclaim || m.Target.Action == delivery.ProjectDataBackup || m.Target.Action == delivery.ProjectDataReclaim || m.Target.Action == delivery.ProjectDataRestore {
 		return m.Edit == nil && m.PreviousState == "retired" && m.PreviousFragment == "" && m.PreviousStartup == ""
 	}
 	if m.Target.Action == delivery.ProjectRetire {

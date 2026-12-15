@@ -100,6 +100,12 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
         [translate('certificates.expires_at'), dateText(receipt.certificate_acme.expires_at)],
       ] as const : []),
       ...(receipt?.container ? [[translate('container_monitor.container_id'), <code>{receipt.container.container_id}</code>]] as const : []),
+      ...(receipt?.project_data_restore ? [
+        [translate('project_data_restore.bundle'), <code>{receipt.project_data_restore.bundle}</code>],
+        [translate('project_data_restore.tree'), <code>{receipt.project_data_restore.tree_sha256}</code>],
+        [translate('recovery_ledger.rpo'), translate('project_data_restore.duration', receipt.project_data_restore.observed_rpo_ms)],
+        [translate('recovery_ledger.rto'), translate('project_data_restore.duration', receipt.project_data_restore.observed_rto_ms)],
+      ] as const : []),
       ...(receipt?.project_data_backup ? [
         [translate('project_data_backup.snapshot'), <code>{receipt.project_data_backup.id}</code>],
         [translate('project_data_backup.manifest_digest'), <code>{receipt.project_data_backup.manifest_sha256}</code>],
