@@ -31,7 +31,7 @@ const descriptor = z.strictObject({
 })
 
 const target = descriptor.extend({
-  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot', 'register']),
+  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot', 'register', 'retire']),
   registration: registrationPolicy.optional(),
 }).refine((target) => (target.action === 'register') === Boolean(target.registration))
 
@@ -66,6 +66,10 @@ const manifest = z.strictObject({
       candidate.readiness_probe === target.readiness_probe && !candidate.editable_limits
   }
   if (registration) return false
+  if (target.action === 'retire') {
+    return !limit_edit && (previous_state === 'absent' && !previous_startup && !previous_fragment_sha256 ||
+      previous_state === 'inactive' && previous_startup === 'disabled' && previous_fragment_sha256 === target.fragment_sha256)
+  }
   if (limit_edit && (target.action !== 'deploy' || !target.editable_limits ||
     limit_edit.limits.cpu_milli > target.editable_limits.cpu_milli ||
     limit_edit.limits.memory_mib > target.editable_limits.memory_mib)) return false

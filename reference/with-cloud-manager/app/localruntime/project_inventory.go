@@ -30,7 +30,7 @@ func collectNativeProjects(ctx context.Context, profiles []string, logsEnabled b
 }
 
 func nativeProjectResourceState(state string) string {
-	if state == "undeployed" {
+	if state == "undeployed" || state == "retired" {
 		return "stopped"
 	}
 	return state

@@ -39,6 +39,9 @@ func ExecuteProjectRelease(ctx context.Context, profile, id string, approved Pro
 		return "", false, restorePhase("unit_directory", err)
 	}
 	defer func() { retErr = errors.Join(retErr, restorePhase("unit_directory_close", units.Close())) }()
+	if retired, err := projectArchivePresent(units, n.Name); retired || err != nil {
+		return "", false, restorePhase("baseline", errors.Join(ErrProjectReleaseIneligible, err))
+	}
 	recordFile := id + ".json"
 	raw, err := readSiteDestination(journal, recordFile)
 	if err == nil {

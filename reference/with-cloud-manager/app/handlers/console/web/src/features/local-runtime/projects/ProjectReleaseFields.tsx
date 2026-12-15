@@ -28,6 +28,11 @@ export function projectReleaseFields({ target, previous_state, previous_fragment
     [translate('delivery.project_release_previous_state'), previousLabels[previous_state]()],
     [translate('delivery.project_release_previous_unit'), previous_fragment_sha256 ? <code>{previous_fragment_sha256}</code> : '—'],
   ]
+  if (target.action === 'retire') {
+    fields.push([translate('project_registration.effect'), translate('project_retirement.effect')])
+    if (previous_startup) fields.push([translate('host_service.boot_status'), projectStartupLabel(previous_startup)])
+    return fields
+  }
   if (!projectServiceAction(target.action)) {
     if (limit_edit) fields.push([translate('delivery.project_release_default_limits'),
       translate('delivery.project_release_limits_value', target.cpu_milli, target.memory_mib)])

@@ -9,6 +9,7 @@ const states: Record<ProjectObservation['state'], string> = {
   unknown: translate('ui.unknown'),
   degraded: translate('ui.local_degraded'),
   undeployed: translate('delivery.project_undeployed'),
+  retired: translate('project_retirement.retired'),
 }
 
 export function observedProjectState(observation?: ProjectObservation) {

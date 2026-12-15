@@ -187,6 +187,9 @@ func PreviewProjectReleaseWithLimits(ctx context.Context, profile, action string
 		return ProjectReleasePreview{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, units.Close()) }()
+	if retired, err := projectArchivePresent(units, n.Name); retired || err != nil {
+		return ProjectReleasePreview{}, errors.Join(ErrProjectReleaseIneligible, err)
+	}
 	before, err := n.baseline(ctx, units)
 	if err != nil {
 		return ProjectReleasePreview{}, errors.Join(errProjectRelease, err)

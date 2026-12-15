@@ -1,0 +1,8 @@
+{
+  "project_retirement.action": "退役项目",
+  "project_retirement.no_targets": "当前没有可发起退役的项目版本。",
+  "project_retirement.preflight": "预检项目退役",
+  "project_retirement.ineligible": "请先停止服务并关闭开机自启。已部署的项目需选择当前安装版本。",
+  "project_retirement.effect": "归档服务单元并撤下所有版本的操作目录。保留版本记录、制品和项目数据。",
+  "project_retirement.retired": "已退役"
+}

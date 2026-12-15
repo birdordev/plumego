@@ -165,8 +165,19 @@ func TestLiveNativeProjectRegistration(t *testing.T) {
 	if index < 0 || len(observations[index].Versions) != 2 || observations[index].CurrentVersion != "v1" {
 		t.Fatalf("registered versions not inventoried: %+v", observations)
 	}
+	retired := verifyRegisteredProjectRetirement(t, ctx, cfg, name, unit, data, target, draft)
+	idle := draft
+	idle.Name, idle.Version = "created-idle-"+source, "v1"
+	idleData := filepath.Join(root, idle.Name)
+	if err := os.Mkdir(idleData, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(idleData, uid, gid); err != nil {
+		t.Fatal(err)
+	}
+	verifyUndeployedProjectRetirement(t, ctx, cfg, idle, prepare(target, idle))
 	if path := os.Getenv("CMP_TEST_PROJECT_REGISTRATION_PLAN"); path != "" {
 		writeProjectWebJSON(t, path, map[string]OperationPlan{"register": first, "deploy": firstDeploy,
-			"register-v2": second, "deploy-v2": secondDeploy, "rollback": rollback})
+			"register-v2": second, "deploy-v2": secondDeploy, "rollback": rollback, "retire": retired})
 	}
 }

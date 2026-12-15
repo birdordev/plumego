@@ -298,6 +298,9 @@ func CheckProjectRegistrationSlot(ctx context.Context, registry string, staticPr
 			return ErrProjectReleaseIneligible
 		}
 	}
+	if retired, err := ProjectRetired(preview.Candidate.Name); retired || err != nil {
+		return errors.Join(ErrProjectReleaseIneligible, err)
+	}
 	if knownProject {
 		return nil
 	}

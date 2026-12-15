@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"path/filepath"
+	"slices"
 
 	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/internal/identity"
@@ -32,7 +34,7 @@ func (t projectReleaseTarget) valid() bool {
 	if t.Action == projectRegistrationAction {
 		return t.Valid() && t.Registration.Valid()
 	}
-	return t.Registration == (delivery.ProjectRegistrationPolicy{}) && t.Valid() && (t.Action == "deploy" || t.Action == "rollback" || delivery.ProjectServiceAction(t.Action))
+	return t.Registration == (delivery.ProjectRegistrationPolicy{}) && t.Valid() && (t.Action == "deploy" || t.Action == "rollback" || t.Action == delivery.ProjectRetire || delivery.ProjectServiceAction(t.Action))
 }
 
 func projectReleaseActions() []string {
@@ -45,7 +47,7 @@ func (t projectReleaseTargets) empty() bool { return len(t) == 0 }
 
 func (t projectReleaseTargets) valid() bool {
 	actions := projectReleaseActions()
-	if t == nil || len(t) > delivery.MaxProjectReleaseProfiles*len(actions)+maxProjectRegistrations {
+	if t == nil || len(t) > delivery.MaxProjectReleaseProfiles*(len(actions)+1)+maxProjectRegistrations {
 		return false
 	}
 	for key, item := range t {
@@ -181,7 +183,19 @@ func describeProjectReleaseCatalog(ctx context.Context, cfg collectorConfig) (pr
 			catalogErr = errors.Join(catalogErr, err)
 			continue
 		}
-		for _, action := range actions {
+		retired, err := delivery.ProjectRetired(descriptor.Name)
+		if err != nil {
+			catalogErr = errors.Join(catalogErr, err)
+			continue
+		}
+		if retired {
+			continue
+		}
+		profileActions := actions
+		if cfg.ProjectRegistry != "" && filepath.Dir(path) == cfg.ProjectRegistry {
+			profileActions = slices.Concat(actions, []string{delivery.ProjectRetire})
+		}
+		for _, action := range profileActions {
 			target := projectReleaseTarget{ProjectReleaseDescriptor: descriptor, Action: action}
 			key := target.key()
 			if _, duplicate := targets[key]; duplicate || !target.valid() {
@@ -217,6 +231,10 @@ func prepareProjectReleasePreflight(ctx context.Context, path string, target pro
 		}
 		prepare = func(ctx context.Context, path, action string) (delivery.ProjectReleasePreview, error) {
 			return delivery.PreviewProjectReleaseWithLimits(ctx, path, action, limits)
+		}
+	} else if target.Action == delivery.ProjectRetire {
+		prepare = func(ctx context.Context, path, _ string) (delivery.ProjectReleasePreview, error) {
+			return delivery.PreviewProjectRetirement(ctx, path)
 		}
 	} else if delivery.ProjectServiceAction(target.Action) {
 		prepare = delivery.PreviewProjectControl

@@ -64,6 +64,10 @@ func canonicalProjectReleaseManifest(m projectReleaseManifest, raw string) bool 
 }
 
 func validProjectReleaseBaseline(m projectReleaseManifest) bool {
+	if m.Target.Action == delivery.ProjectRetire {
+		return m.Edit == nil && (m.PreviousState == "absent" && m.PreviousFragment == "" && m.PreviousStartup == "" ||
+			m.PreviousState == "inactive" && m.PreviousStartup == "disabled" && m.PreviousFragment == m.Target.FragmentSHA256)
+	}
 	if !delivery.ServiceStartupAction(m.Target.Action) && m.PreviousStartup != "" {
 		return false
 	}

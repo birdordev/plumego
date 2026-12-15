@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
 	"with-cloud-manager/app/delivery"
 )
@@ -61,7 +62,15 @@ func projectReleaseOperation(ctx context.Context, cfg collectorConfig, op Operat
 		}
 	}
 	run := delivery.ExecuteProjectRelease
-	if delivery.ProjectServiceAction(plan.Action) {
+	if plan.Action == delivery.ProjectRetire {
+		if !plan.projectReleaseBound() || cfg.ProjectRegistry == "" || filepath.Dir(profile) != cfg.ProjectRegistry {
+			return "", false, operationError("plan", ErrInvalid)
+		}
+		if !execute && op.WriteAuthorizedAt == nil {
+			return "", false, nil
+		}
+		run = delivery.ExecuteProjectRetirement
+	} else if delivery.ProjectServiceAction(plan.Action) {
 		if !plan.projectReleaseBound() {
 			return "", false, operationError("plan", ErrInvalid)
 		}

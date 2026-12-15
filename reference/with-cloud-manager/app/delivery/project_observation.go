@@ -71,6 +71,17 @@ func inspectProjectGroup(ctx context.Context, units *os.Root, group []nativeRele
 			Version: candidate.Version, Runtime: candidate.language, FragmentSHA256: candidate.unit.SHA256,
 		})
 	}
+	retired, err := projectArchivePresent(units, first.Name)
+	if err != nil {
+		return item, err
+	}
+	if retired {
+		err := first.verifyRetiredUnit(ctx, units)
+		if err == nil {
+			item.State = "retired"
+		}
+		return item, err
+	}
 	raw, err := readProjectUnit(units, first.unit.Name)
 	if errors.Is(err, os.ErrNotExist) {
 		if state, err := first.baseline(ctx, units); err == nil && state.Active == "absent" {
@@ -127,7 +138,7 @@ func (p ProjectObservation) Valid() bool {
 	case "running", "stopped", "degraded":
 		return found && (p.LogRevision == "" || hexDigestPattern.MatchString(p.LogRevision)) &&
 			(p.Startup == "" || p.Startup == "enabled" || p.Startup == "disabled" || p.Startup == "unsupported")
-	case "unknown", "undeployed":
+	case "unknown", "undeployed", "retired":
 		return p.CurrentVersion == "" && p.Startup == "" && p.LogRevision == ""
 	default:
 		return false

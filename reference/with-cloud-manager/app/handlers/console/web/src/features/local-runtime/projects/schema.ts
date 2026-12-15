@@ -9,7 +9,7 @@ const releaseVersion = z.object({
 })
 export const projectObservation = z.object({
   name: projectName,
-  state: z.enum(['running', 'stopped', 'degraded', 'unknown', 'undeployed']),
+  state: z.enum(['running', 'stopped', 'degraded', 'unknown', 'undeployed', 'retired']),
   startup: z.enum(['enabled', 'disabled', 'unsupported']).optional(),
   current_version: version.optional(),
   log_revision: z.string().regex(/^[a-f0-9]{64}$/u).optional(),

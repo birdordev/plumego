@@ -146,6 +146,9 @@ func ExecuteProjectControl(ctx context.Context, profile, id string, approved Pro
 	defer func() {
 		retErr = errors.Join(retErr, restorePhase("journal_close", errors.Join(lock.Close(), journal.Close())))
 	}()
+	if retired, err := ProjectRetired(n.Name); retired || err != nil {
+		return "", false, restorePhase("baseline", errors.Join(ErrProjectReleaseIneligible, err))
+	}
 	key := id + ".control.json"
 	current, err := readSiteDestination(journal, key)
 	if err == nil {

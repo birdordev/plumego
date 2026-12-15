@@ -183,6 +183,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
 }
 
 export function operationActionLabel(kind: string, action: string) {
+  if (kind === 'site-project-release' && action === 'retire') return translate('project_retirement.action')
   if (kind === 'site-project-release' && action === 'register') return translate('project_registration.action')
   if (kind === 'site-container-lifecycle') {
     if (action === 'create') return translate('delivery.container_create')
@@ -192,6 +193,7 @@ export function operationActionLabel(kind: string, action: string) {
 }
 
 export function operationReceiptLabel(kind: string, state: string) {
+  if (kind === 'site-project-release' && state === 'retired') return translate('project_retirement.retired')
   if (kind === 'site-container-lifecycle' && state === 'retired') return translate('delivery.container_retired')
   if (kind === 'site-certificate-bind') {
     if (state === 'bound') return translate('certificates.bound')

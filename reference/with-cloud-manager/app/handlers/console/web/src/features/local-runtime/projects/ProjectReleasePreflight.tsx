@@ -7,10 +7,14 @@ import { operationActionLabel } from '../delivery/labels'
 import { ProjectReleaseLimits, projectReleaseLimitInput } from './ProjectReleaseLimits'
 import { projectReleaseTargets, projectServiceAction } from './release-schema'
 
-export type ProjectPreflightMode = 'release' | 'service'
+export type ProjectPreflightMode = 'release' | 'service' | 'retire'
 
 function projectPreflight(name: string, mode: ProjectPreflightMode) {
-  const matches = (action: string) => mode === 'service' ? projectServiceAction(action) : action === 'deploy' || action === 'rollback'
+  const matches = (action: string) => {
+    if (mode === 'service') return projectServiceAction(action)
+    if (mode === 'retire') return action === 'retire'
+    return action === 'deploy' || action === 'rollback'
+  }
   const api = defineConnectorPreflight('project-release', projectReleaseTargets,
     (plan) => plan.kind === 'site-project-release' && plan.target === name && matches(plan.action) && Boolean(plan.manifest))
   return {
@@ -26,6 +30,16 @@ export function ProjectReleasePreflight({ connector, project, mode, saved }: {
   connector: string; project: string; mode: ProjectPreflightMode; saved: (operation: LocalOperation) => void;
 }) {
   const api = useMemo(() => projectPreflight(project, mode), [project, mode])
+  if (mode === 'retire') return <ConnectorPreflightPanel connector={connector} saved={saved} api={api}
+    labels={{
+      title: translate('project_retirement.action'),
+      empty: translate('project_retirement.no_targets'),
+      target: translate('delivery.project_release_target'),
+      prepare: translate('project_retirement.preflight'),
+      waiting: translate('delivery.project_service_waiting'),
+      ineligible: translate('project_retirement.ineligible'),
+      unavailable: translate('delivery.project_service_unavailable'),
+    }} option={(target) => target.version} />
   const service = mode === 'service'
   return <ConnectorPreflightPanel connector={connector} saved={saved} api={api} extraInput={projectReleaseLimitInput}
     fields={(target, disabled) => <ProjectReleaseLimits target={target} disabled={disabled} />} labels={{
