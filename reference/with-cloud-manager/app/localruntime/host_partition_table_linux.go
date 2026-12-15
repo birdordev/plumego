@@ -212,13 +212,16 @@ func lockGrowthDisk(ctx context.Context, disk *os.File, mode int) error {
 	}
 }
 
-func writeGrowthGPT(ctx context.Context, disk *os.File, number, size int64) (bool, error) {
+func writeGrowthGPT(ctx context.Context, disk *os.File, number, size int64, online bool) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
 	// Let an authorized write finish once dispatched, even if the connection is interrupted.
-	command := exec.Command(sfdisk, "--lock=no", "--wipe=never", "--wipe-partitions=never",
-		"-N", fmt.Sprint(number), pinnedPartitionDisk)
+	args := []string{"--lock=no", "--wipe=never", "--wipe-partitions=never"}
+	if online {
+		args = append(args, "--no-reread", "--no-tell-kernel")
+	}
+	command := exec.Command(sfdisk, append(args, "-N", fmt.Sprint(number), pinnedPartitionDisk)...)
 	command.ExtraFiles = []*os.File{disk}
 	command.Env = []string{"LC_ALL=C"}
 	command.Stdin = strings.NewReader(fmt.Sprintf("size=%d\n", size))

@@ -41,5 +41,7 @@
   "host_storage.partition_grow_action": "Request GPT partition growth",
   "host_storage.partition_grown": "GPT partition capacity increased",
   "host_storage.partition_grow_impact": "Expands the partition on disk and refreshes its kernel capacity. Keep the volume unmounted and verify a recent backup.",
-  "host_storage.partition_grow_before": "Current partition size"
+  "host_storage.partition_grow_before": "Current partition size",
+  "host_storage.partition_online_action": "Request online GPT partition growth",
+  "host_storage.partition_online_impact": "Updates the GPT entry and refreshes only the target partition in Linux. An active ext4 mount can stay online."
 }

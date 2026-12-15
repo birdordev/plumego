@@ -41,5 +41,7 @@
   "host_storage.partition_grow_action": "申请 GPT 分区扩容",
   "host_storage.partition_grown": "GPT 分区容量已扩大",
   "host_storage.partition_grow_impact": "此操作会扩展磁盘上的分区并刷新内核容量。请保持目标卷已卸载，并确认近期备份。",
-  "host_storage.partition_grow_before": "当前分区容量"
+  "host_storage.partition_grow_before": "当前分区容量",
+  "host_storage.partition_online_action": "申请 GPT 分区在线扩容",
+  "host_storage.partition_online_impact": "更新 GPT 条目，并仅刷新 Linux 中的目标分区。已挂载的 ext4 文件系统可以继续使用。"
 }

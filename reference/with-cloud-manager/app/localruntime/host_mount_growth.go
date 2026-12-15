@@ -6,10 +6,11 @@ import (
 )
 
 const (
-	growPartition  = "grow-partition"
-	partitionGrown = "partition_grown"
-	growMount      = "grow-filesystem"
-	volumeGrown    = "volume_grown"
+	growPartitionOnline = "grow-partition-online"
+	growPartition       = "grow-partition"
+	partitionGrown      = "partition_grown"
+	growMount           = "grow-filesystem"
+	volumeGrown         = "volume_grown"
 )
 
 type mountGrowth struct {
@@ -30,9 +31,9 @@ func parseMountGrowth(raw string) (mountGrowth, bool) {
 }
 
 func (p OperationPlan) validMountManifest() bool {
-	if p.Action == growMount || p.Action == growPartition {
+	if p.Action == growMount || isPartitionGrowthAction(p.Action) {
 		growth, valid := parseMountGrowth(p.Manifest)
-		return valid && (p.Action == growPartition || growth.BeforeBytes%1024 == 0 && growth.TargetBytes%1024 == 0)
+		return valid && (isPartitionGrowthAction(p.Action) || growth.BeforeBytes%1024 == 0 && growth.TargetBytes%1024 == 0)
 	}
 	return p.Manifest == mountReadOnly || p.Manifest == mountReadWrite
 }
@@ -43,8 +44,20 @@ func (m HostMount) validGrowthPlan(name string) bool {
 		return m.GrowthPlan == nil
 	case "ready":
 		p := m.GrowthPlan
-		return p != nil && p.Kind == hostMountKind && p.valid() && p.Target == name &&
-			(p.Action == growPartition && m.State == "absent" || p.Action == growMount && m.State == "mounted" && m.Filesystem == "ext4" && m.Number == p.Source && m.ReadOnly != nil && !*m.ReadOnly)
+		if p == nil || p.Kind != hostMountKind || !p.valid() || p.Target != name {
+			return false
+		}
+		mountedWritable := m.State == "mounted" && m.Filesystem == "ext4" && m.ReadOnly != nil && !*m.ReadOnly
+		switch p.Action {
+		case growPartition:
+			return m.State == "absent"
+		case growPartitionOnline:
+			return m.State == "absent" || mountedWritable
+		case growMount:
+			return mountedWritable && m.Number == p.Source
+		default:
+			return false
+		}
 	default:
 		return false
 	}

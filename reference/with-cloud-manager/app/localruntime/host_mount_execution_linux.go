@@ -22,10 +22,10 @@ func runHostMountOperation(ctx context.Context, cfg collectorConfig, op Operatio
 		return "", false, operationError("host_mount_identity", errors.Join(ErrConflict, err))
 	}
 	profile, found := cfg.LinuxHost.hostMountProfile(plan.Target)
-	if !found || plan.Action != growMount && plan.Action != growPartition && plan.Manifest != profile.mountManifest() || execute && gate == nil {
+	if !found || plan.Action != growMount && !isPartitionGrowthAction(plan.Action) && plan.Manifest != profile.mountManifest() || execute && gate == nil {
 		return "", false, operationError("host_mount_authorization", ErrConflict)
 	}
-	if plan.Action == growPartition {
+	if isPartitionGrowthAction(plan.Action) {
 		return runPartitionGrowth(ctx, profile, plan, execute, gate)
 	}
 	file, number, artifact, err := openMountDevice(profile)

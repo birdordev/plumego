@@ -239,6 +239,7 @@ platform:
   local-linux-host-mount-control: approved-existing-ext4-data-volume-mount-and-unmount-with-read-only-reconciliation
   local-linux-host-mount-boot: opt-in-existing-ext4-boot-mount-configuration-and-read-only-reconciliation
   local-linux-host-gpt-growth: approved-offline-gpt-partition-growth-with-neighbor-topology-reconciliation
+  local-linux-host-gpt-growth-online: opt-in-approved-gpt-growth-with-target-only-kernel-refresh
   local-linux-host-volume-growth: approved-online-ext4-growth-after-block-device-expansion
   local-linux-host-service-controls: catalog-bound-systemd-service-approval-authorization-and-read-only-reconciliation
   local-linux-host-service-startup: approval-bound-persistent-systemd-startup-policy-with-independent-runtime-readback

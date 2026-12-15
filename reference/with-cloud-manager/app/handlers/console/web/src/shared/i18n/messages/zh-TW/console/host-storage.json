@@ -41,5 +41,7 @@
   "host_storage.partition_grow_action": "申請 GPT 分割區擴充",
   "host_storage.partition_grown": "GPT 分割區容量已擴大",
   "host_storage.partition_grow_impact": "此操作會擴充磁碟上的分割區並重新整理核心容量。請維持目標磁碟區已卸載，並確認近期備份。",
-  "host_storage.partition_grow_before": "目前分割區容量"
+  "host_storage.partition_grow_before": "目前分割區容量",
+  "host_storage.partition_online_action": "申請 GPT 分割區線上擴充",
+  "host_storage.partition_online_impact": "更新 GPT 項目，並只重新整理 Linux 中的目標分割區。已掛載的 ext4 檔案系統可以繼續使用。"
 }

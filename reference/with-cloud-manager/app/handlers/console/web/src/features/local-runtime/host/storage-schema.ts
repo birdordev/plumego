@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { localPlan } from '../delivery/api'
+import { isPartitionGrowth } from '../delivery/mount-growth'
 
 const size = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
 const name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u)
@@ -21,7 +22,7 @@ const bootMount = {
 }
 const growthMount = {
   growth: z.enum(['ready', 'full', 'unavailable']).optional(),
-  growth_plan: localPlan.refine(({ kind, action }) => kind === 'site-mount' && (action === 'grow-filesystem' || action === 'grow-partition')).optional(),
+  growth_plan: localPlan.refine(({ kind, action }) => kind === 'site-mount' && (action === 'grow-filesystem' || isPartitionGrowth(action))).optional(),
 }
 const mount = z.discriminatedUnion('state', [
   z.object({ ...bootMount, ...growthMount, state: z.literal('mounted'), filesystem: name, number, device: name.optional(), read_only: z.boolean(), plan: mountPlan }),
@@ -31,11 +32,14 @@ const mount = z.discriminatedUnion('state', [
   if (boot === 'enabled') return boot_plan?.action === 'disable-mount-at-boot'
   if (boot === 'disabled') return boot_plan?.action === 'enable-mount-at-boot'
   return boot_plan === undefined
-}).refine((mount) => mount.growth === 'ready'
-  ? mount.growth_plan?.action === 'grow-partition' && mount.state === 'absent' ||
-    mount.growth_plan?.action === 'grow-filesystem' && mount.state === 'mounted' &&
-      mount.filesystem === 'ext4' && !mount.read_only && mount.growth_plan.source === mount.number
-  : mount.growth_plan === undefined)
+}).refine((mount) => {
+  const plan = mount.growth_plan
+  if (mount.growth !== 'ready') return plan === undefined
+  const writable = mount.state === 'mounted' && mount.filesystem === 'ext4' && !mount.read_only
+  if (plan?.action === 'grow-partition') return mount.state === 'absent'
+  if (plan?.action === 'grow-partition-online') return mount.state === 'absent' || writable
+  return plan?.action === 'grow-filesystem' && writable && plan.source === mount.number
+})
 
 export const hostStorage = z.object({
   devices: z.record(name, disk.nullable()).refine((items) => Object.keys(items).length <= 8),

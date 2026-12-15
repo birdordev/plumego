@@ -11,17 +11,21 @@ import (
 )
 
 type partitionGrowthObservation struct {
-	backupAtEnd                            bool
-	number, capacity, target, sector       int64
-	source, partSource, artifact, baseline string
+	backupAtEnd                                            bool
+	number, capacity, target, sector, start, tableCapacity int64
+	source, partSource, artifact, baseline                 string
 }
 
 func publishPartitionGrowthPlan(ctx context.Context, profile managedHostMount, current *HostMount, live OperationPlan) {
+	online := profile.PartitionGrowth.Online
+	if online && !mountGrowthSupported() {
+		return
+	}
 	disk, stat, err := openGrowthDisk(ctx, profile.PartitionGrowth.Disk, false)
 	if err != nil {
 		return
 	}
-	observed, readErr := observePartitionGrowth(ctx, profile, disk, stat, true)
+	observed, readErr := observePartitionGrowth(ctx, profile, disk, stat, !online, partitionKernelTransition{})
 	if errors.Join(readErr, disk.Close()) != nil || observed.partSource != live.Source {
 		return
 	}
@@ -31,6 +35,9 @@ func publishPartitionGrowthPlan(ctx context.Context, profile managedHostMount, c
 	}
 	plan := live
 	plan.Action, plan.Source = growPartition, observed.source
+	if online {
+		plan.Action = growPartitionOnline
+	}
 	plan.ArtifactSHA256, plan.BaselineSHA256 = observed.artifact, observed.baseline
 	plan.Manifest = (mountGrowth{BeforeBytes: observed.capacity, TargetBytes: observed.target}).manifest()
 	plan.SHA256 = plan.mountFingerprint()
@@ -39,7 +46,7 @@ func publishPartitionGrowthPlan(ctx context.Context, profile managedHostMount, c
 	}
 }
 
-func observePartitionGrowth(ctx context.Context, profile managedHostMount, disk *os.File, stat *syscall.Stat_t, requireIdle bool) (partitionGrowthObservation, error) {
+func observePartitionGrowth(ctx context.Context, profile managedHostMount, disk *os.File, stat *syscall.Stat_t, requireIdle bool, transition partitionKernelTransition) (partitionGrowthObservation, error) {
 	var result partitionGrowthObservation
 	diskBytes, err := disk.Seek(0, io.SeekEnd)
 	if err != nil || diskBytes <= 0 || !hostValues(diskBytes) {
@@ -65,7 +72,11 @@ func observePartitionGrowth(ctx context.Context, profile managedHostMount, disk 
 		return result, err
 	}
 	diskNumber := linuxDeviceNumber(uint64(stat.Rdev))
-	kernel, err := readGrowthPartitions(table, diskNumber, requireIdle)
+	onlineSource := ""
+	if profile.PartitionGrowth.Online {
+		onlineSource = source
+	}
+	kernel, err := readGrowthPartitions(table, diskNumber, onlineSource, requireIdle, transition)
 	if err != nil {
 		return result, err
 	}
@@ -79,11 +90,12 @@ func observePartitionGrowth(ctx context.Context, profile managedHostMount, disk 
 	const linuxData = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"
 	partitionNumber := part.number()
 	if partitionNumber == 0 || kernel[partitionNumber].readOnly != "0" || !strings.EqualFold(part.Type, linuxData) ||
-		capacity != part.Size*table.SectorSize {
+		capacity != part.Size*table.SectorSize &&
+			(transition.number != partitionNumber || transition.beforeBytes != capacity) {
 		return result, ErrConflict
 	}
 	mount, err := inspectMountTarget(profile, source)
-	if err != nil || mount.binding.id != "" {
+	if err != nil || !profile.PartitionGrowth.Online && mount.binding.id != "" {
 		return result, errors.Join(ErrConflict, err)
 	}
 	tableSHA, err := table.fingerprint(partitionNumber)
@@ -95,13 +107,15 @@ func observePartitionGrowth(ctx context.Context, profile managedHostMount, disk 
 	baseline := digest(fmt.Appendf(nil, "%s\x00%s\x00%d\x00%d", artifact, mount.fingerprint(), diskBytes, footer))
 	target := table.targetEnd(part, diskBytes, footer) - part.Start*table.SectorSize
 	return partitionGrowthObservation{backupAtEnd: backupAtEnd, number: partitionNumber, source: diskNumber, partSource: source, capacity: capacity,
-		target: target, sector: table.SectorSize, artifact: artifact, baseline: baseline}, nil
+		target: target, sector: table.SectorSize, start: part.Start * table.SectorSize, tableCapacity: part.Size * table.SectorSize, artifact: artifact, baseline: baseline}, nil
 }
 
 func runPartitionGrowth(ctx context.Context, profile managedHostMount, plan OperationPlan,
 	execute bool, gate operationGate) (state string, sent bool, retErr error) {
 	growth, valid := parseMountGrowth(plan.Manifest)
-	if profile.PartitionGrowth == nil || profile.ReadOnly || !valid {
+	online := plan.Action == growPartitionOnline
+	if profile.PartitionGrowth == nil || profile.PartitionGrowth.Online != online || online && !mountGrowthSupported() ||
+		profile.ReadOnly || !valid {
 		return "", false, operationError("host_partition_profile", ErrConflict)
 	}
 	disk, stat, err := openGrowthDisk(ctx, profile.PartitionGrowth.Disk, execute)
@@ -113,7 +127,7 @@ func runPartitionGrowth(ctx context.Context, profile managedHostMount, plan Oper
 		return observed.artifact == plan.ArtifactSHA256 && observed.source == plan.Source &&
 			observed.baseline == plan.BaselineSHA256 && observed.target == growth.TargetBytes
 	}
-	before, err := observePartitionGrowth(ctx, profile, disk, stat, execute)
+	before, err := observePartitionGrowth(ctx, profile, disk, stat, execute && !online, partitionKernelTransition{})
 	if err != nil || !matches(before) {
 		return "", false, operationError("host_partition_precondition", errors.Join(ErrConflict, err))
 	}
@@ -129,15 +143,20 @@ func runPartitionGrowth(ctx context.Context, profile managedHostMount, plan Oper
 	if err := gate(ctx); err != nil {
 		return "", false, operationError("host_partition_authorization", err)
 	}
-	latest, err := observePartitionGrowth(ctx, profile, disk, stat, true)
+	latest, err := observePartitionGrowth(ctx, profile, disk, stat, !online, partitionKernelTransition{})
 	if err != nil || latest != before {
 		return "", false, operationError("host_partition_precondition", errors.Join(ErrConflict, err))
 	}
-	sent, err = writeGrowthGPT(ctx, disk, before.number, growth.TargetBytes/before.sector)
+	sent, err = writeGrowthGPT(ctx, disk, before.number, growth.TargetBytes/before.sector, online)
 	if err != nil {
 		return "", sent, operationError("host_partition_write", err)
 	}
-	actual, err := observePartitionGrowth(ctx, profile, disk, stat, false)
+	if online {
+		if err := verifyAndRefreshPartition(ctx, profile, disk, stat, before, matches); err != nil {
+			return "", true, operationError("host_partition_kernel_refresh", err)
+		}
+	}
+	actual, err := observePartitionGrowth(ctx, profile, disk, stat, false, partitionKernelTransition{})
 	if err != nil || !matches(actual) || !actual.backupAtEnd || actual.capacity != growth.TargetBytes {
 		return "", true, operationError("host_partition_readback", errors.Join(ErrConflict, err))
 	}

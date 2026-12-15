@@ -13,7 +13,11 @@ type growthKernelPartition struct {
 	number, readOnly string
 }
 
-func readGrowthPartitions(table growthGPT, diskNumber string, requireIdle bool) (partitions map[int64]growthKernelPartition, retErr error) {
+type partitionKernelTransition struct {
+	number, beforeBytes int64
+}
+
+func readGrowthPartitions(table growthGPT, diskNumber, onlineSource string, requireIdle bool, transition partitionKernelTransition) (partitions map[int64]growthKernelPartition, retErr error) {
 	root, err := os.OpenRoot("/sys/dev/block/" + diskNumber)
 	if err != nil {
 		return nil, err
@@ -22,7 +26,7 @@ func readGrowthPartitions(table growthGPT, diskNumber string, requireIdle bool) 
 	if blockAttribute(root, "dev") != diskNumber || blockAttribute(root, "ro") != "0" {
 		return nil, ErrConflict
 	}
-	if requireIdle {
+	if requireIdle || onlineSource != "" {
 		if err := requireNoBlockHolders(root, "holders"); err != nil {
 			return nil, err
 		}
@@ -62,12 +66,14 @@ func readGrowthPartitions(table growthGPT, diskNumber string, requireIdle bool) 
 		part, found := byIndex[index]
 		_, duplicate := partitions[index]
 		sectorScale := table.SectorSize / 512
+		expectedSize := part.Size * sectorScale
+		previousSize := transition.number == index && transition.beforeBytes == size*512
 		if indexErr != nil || startErr != nil || sizeErr != nil || !found || duplicate ||
-			start != part.Start*sectorScale || size != part.Size*sectorScale ||
+			start != part.Start*sectorScale || size != expectedSize && !previousSize ||
 			!validDeviceNumber(number) || numbers[number] || mode != "0" && mode != "1" {
 			return nil, errors.Join(ErrConflict, indexErr, startErr, sizeErr)
 		}
-		if requireIdle {
+		if requireIdle || number == onlineSource {
 			if err := requireNoBlockHolders(root, prefix+"holders"); err != nil {
 				return nil, err
 			}
@@ -80,6 +86,10 @@ func readGrowthPartitions(table growthGPT, diskNumber string, requireIdle bool) 
 	}
 	if requireIdle {
 		if err := requireNoBlockConsumers(numbers); err != nil {
+			return nil, err
+		}
+	} else if onlineSource != "" {
+		if err := requireNoBlockSwaps(map[string]bool{diskNumber: true, onlineSource: true}); err != nil {
 			return nil, err
 		}
 	}
@@ -111,6 +121,10 @@ func requireNoBlockConsumers(numbers map[string]bool) error {
 			return ErrConflict
 		}
 	}
+	return requireNoBlockSwaps(numbers)
+}
+
+func requireNoBlockSwaps(numbers map[string]bool) error {
 	const swapLimit = 128 << 10
 	swaps := readHostFile("/proc/swaps", swapLimit)
 	if len(swaps) == 0 || len(swaps) >= swapLimit {

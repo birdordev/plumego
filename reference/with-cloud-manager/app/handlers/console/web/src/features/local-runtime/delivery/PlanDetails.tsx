@@ -28,7 +28,7 @@ import { readRuntimeInstallPlan } from './project-runtime/schema'
 import { readContainerLifecycle } from './container-lifecycle/schema'
 import { readEngineResourceBaseline } from './engine-resources/schema'
 
-import { readMountGrowth } from './mount-growth'
+import { isPartitionGrowth, readMountGrowth } from './mount-growth'
 import { formatHostMetric } from '../host/metrics'
 
 const interruption = () => translate('delivery.impact_interrupt')
@@ -37,6 +37,7 @@ const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
   restart: interruption,
   terminate: () => translate('host_process.termination_effect'),
   unmount: interruption,
+  'grow-partition-online': () => translate('host_storage.partition_online_impact'),
   'grow-partition': () => translate('host_storage.partition_grow_impact'),
   'grow-filesystem': () => translate('host_storage.grow_impact'),
   recreate: interruption,
@@ -146,12 +147,12 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (plan.source) fields.push([plan.kind === 'site-systemd' ? translate('host_service.unit')
     : plan.kind === 'site-mount' ? translate('host_storage.number') : translate('workspace_files.copy_source'),
     <bdi>{plan.source}</bdi>])
-  if (plan.kind === 'site-mount' && plan.action !== 'grow-filesystem' && plan.action !== 'grow-partition') fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
+  if (plan.kind === 'site-mount' && plan.action !== 'grow-filesystem' && !isPartitionGrowth(plan.action)) fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
     ? translate('host_storage.read_only') : translate('host_storage.read_write')])
   if (plan.kind === 'site-mount' && (plan.action === 'enable-mount-at-boot' || plan.action === 'disable-mount-at-boot')) {
     fields.push([translate('host_storage.boot'), translate('host_storage.boot_scope')])
   }
-  const partitionGrowth = plan.action === 'grow-partition'
+  const partitionGrowth = isPartitionGrowth(plan.action)
   const growth = plan.kind === 'site-mount' && (partitionGrowth || plan.action === 'grow-filesystem') &&
     readMountGrowth(plan.manifest, partitionGrowth)
   if (growth) fields.push(
