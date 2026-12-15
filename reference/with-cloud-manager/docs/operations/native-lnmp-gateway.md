@@ -26,3 +26,5 @@ Caddy 和连接器与原生 LNMP 服务运行在同一台 Linux 主机上。先�
 在已准备 systemd、Nginx、PHP-FPM 和 MySQL 的专用测试环境中，设置 `CMP_TEST_NATIVE_LNMP_APPROVAL=1` 及 `CMP_TEST_DELIVERY_CADDY` 指向 Caddy 二进制，运行 `go test ./app/localruntime -run '^TestLiveNativeLNMPReleaseApproval$' -v`。用例会测试原生发布、旧版本拦截、接管、证书切换、原生升级后重做审批及仅摘除选定域名。
 
 在隔离的 root Linux 环境，可用 `CMP_TEST_NATIVE_NGINX=/usr/sbin/nginx go test ./app/delivery -run '^TestLiveNativeNginxReloadDrainsAndRollsBack$' -count=1 -v` 验证 Nginx 平滑重载。用例向真实 Nginx 主进程发送 HUP，核对旧版本的流式请求完整结束、新连接读到新版，以及新版探测返回 503 后恢复前一版配置和校验清单。上面的完整 LNMP 演练用于核验 systemd、PHP-FPM、MySQL 和网关的联动。
+
+在带 systemd 的专用 Linux 环境，以 root 运行 `CMP_TEST_NATIVE_LNMP_RUNTIME_FENCE=1 go test ./app/delivery -run '^TestLiveNativeLNMPDirectApprovalChangesAfterSystemdRestart$' -count=1 -v`，验证同一服务的启动代次可稳定复算，且重启会使直执行摘要失效。完整 LNMP 演练也会在写授权回调期间重启 MySQL，检查连接器重新读取现场状态后拒绝派发。

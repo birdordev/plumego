@@ -85,7 +85,7 @@ site-delivery native-lnmp-prepare -native-lnmp "$site_profile" -destination "$ne
 
 为每个版本准备独立的配置目录与网站目录。配置目录由 root 持有，服务账号可以读取。需要并行 PHP 版本时，每个 profile 固定自己的 PHP-FPM 二进制。可选 `php_ini` 包含绝对路径及 SHA-256。配置了专用 INI 时关闭系统默认 INI 扫描目录，由该 INI 加载与当前二进制匹配的扩展。不同站点使用独立的服务单元、运行账号、端口和数据目录。
 
-激活 profile 的 `candidate` 与可选 `current` 各填写 `site_profile`、`bundle`、`receipt_sha256`。首次启动省略 `current`。升级时先准备新版本的制品，在 `current` 记录当前版本。计划校验制品摘要和已安装的 systemd 单元。执行以独立审批的计划摘要为准。
+激活 profile 的 `candidate` 与可选 `current` 各填写 `site_profile`、`bundle`、`receipt_sha256`。首次启动省略 `current`。升级时先准备新版本的制品，在 `current` 记录当前版本。计划校验制品摘要和已安装的 systemd 单元，并绑定当前主机、系统启动代次和现有服务的启动代次。执行以独立审批的计划摘要为准。升级后，使用旧版直执行摘要的待执行计划须重新生成并审批。
 
 ```sh
 site-delivery native-lnmp-release-plan -native-lnmp-release "$activation"
@@ -104,7 +104,7 @@ site-delivery native-lnmp-release-apply -native-lnmp-release "$activation" -mani
 
 应用迁移 `0408_local_native_lnmp_preflights` 后升级 API、控制台、站点连接器和告警控制器。把站点私有激活配置的绝对路径登记在连接器的 `native_lnmp_releases`，配置 `operation_workers` 和 `operation_journal`，并在已准备的 Linux systemd 主机上以 root 运行连接器。
 
-在要开放给网页的激活配置中增加 `"console_actions": ["deploy"]`。需要开放具有旧版本制品的回滚方案时使用 `["deploy","rollback"]`，也可只登记 `["rollback"]`。首次激活只支持 `deploy`。项目管理员进入「本地资源 → 应用交付 → 原生 LNMP 发布」，选择站点版本和动作，运行预检并提交独立审批。连接器现场读取制品、systemd 单元与业务探针。网页只接收登记的版本标识、摘要和预检结果。连接器目录、操作配置或制品变化时，旧预检计划会在提交、审批或执行时被拒绝。回滚的目标版本需要有该站点成功交付的历史。
+在要开放给网页的激活配置中增加 `"console_actions": ["deploy"]`。需要开放具有旧版本制品的回滚方案时使用 `["deploy","rollback"]`，也可只登记 `["rollback"]`。首次激活只支持 `deploy`。项目管理员进入「本地资源 → 应用交付 → 原生 LNMP 发布」，选择站点版本和动作，运行预检并提交独立审批。连接器现场读取制品、systemd 单元与业务探针，在写授权返回后重新核对当前版本和运行基线。网页只接收登记的版本标识、摘要和预检结果。连接器目录、操作配置或制品变化时，旧预检计划会在提交、审批或执行时被拒绝。回滚的目标版本需要有该站点成功交付的历史。
 
 在站点通过 CLI 生成的固定计划也可以导入「应用交付」。
 

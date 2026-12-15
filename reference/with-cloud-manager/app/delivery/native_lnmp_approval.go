@@ -125,9 +125,9 @@ func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration 
 	if err != nil {
 		return intent, "", false, err
 	}
-	intent.bind(baseline)
+	intent.bind(baseline.digest)
 	if approved == nil {
-		if _, err := profile.apply(ctx, units, candidate, previous, false); err != nil {
+		if _, err := profile.apply(ctx, units, candidate, previous, baseline.invocations, false); err != nil {
 			return intent, "", false, err
 		}
 		return intent, "planned", false, nil
@@ -135,13 +135,17 @@ func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration 
 	if intent != *approved || authorize == nil {
 		return intent, "", false, errLNMPRelease
 	}
-	if _, err := profile.apply(ctx, units, candidate, previous, false); err != nil {
+	if _, err := profile.apply(ctx, units, candidate, previous, baseline.invocations, false); err != nil {
 		return intent, "", false, err
 	}
 	if err := authorize(ctx); err != nil {
 		return intent, "", false, &OperationPhaseError{Phase: "authorization", Err: err}
 	}
-	state, err := profile.apply(ctx, units, candidate, previous, true)
+	latest, err := nativeLNMPBaseline(ctx, units, candidate, previous)
+	if err != nil || latest != baseline {
+		return intent, "", false, &OperationPhaseError{Phase: "preflight", Err: errors.Join(errLNMPRelease, err)}
+	}
+	state, err := profile.apply(ctx, units, candidate, previous, baseline.invocations, true)
 	if state == "active" {
 		if verifyErr := candidate.verifyActive(ctx, units); verifyErr != nil {
 			return intent, "", true, errors.Join(err, verifyErr)
@@ -194,23 +198,35 @@ func (a *NativeLNMPApproval) bind(baseline string) {
 	a.SHA256 = NativeLNMPApprovalFingerprint(a.Site, a.Version, a.Action, baseline, a.Manifest)
 }
 
-func nativeLNMPBaseline(ctx context.Context, units *os.Root, candidate, previous nativeLNMPRelease) (string, error) {
+type nativeLNMPRuntimeBaseline struct {
+	digest      string
+	invocations string
+}
+
+func nativeLNMPBaseline(ctx context.Context, units *os.Root, candidate, previous nativeLNMPRelease) (nativeLNMPRuntimeBaseline, error) {
+	var baseline nativeLNMPRuntimeBaseline
 	if err := verifyLNMPUnitBaseline(units, candidate.units, previous.files); err != nil {
-		return "", err
+		return baseline, err
 	}
+	if previous.files != nil {
+		invocations, err := previous.verifyActiveInvocations(ctx, units)
+		if err != nil {
+			return baseline, err
+		}
+		baseline.invocations = invocations
+	}
+	digest, err := nativeLNMPBootBaseline(baseline.invocations)
+	baseline.digest = digest
+	return baseline, err
+}
+
+func nativeLNMPBootBaseline(invocations string) (string, error) {
 	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil || len(strings.TrimSpace(string(boot))) != 36 {
 		return "", errors.Join(errLNMPRelease, err)
 	}
 	values := []string{"native-lnmp-baseline-v1", strings.TrimSpace(string(boot))}
-	if previous.files != nil {
-		if err := previous.verifyActive(ctx, units); err != nil {
-			return "", err
-		}
-		invocations, err := lnmpInvocations(ctx, previous.units)
-		if err != nil {
-			return "", err
-		}
+	if invocations != "" {
 		values = append(values, invocations)
 	}
 	return sum([]byte(strings.Join(values, "\x00"))), nil
@@ -238,23 +254,27 @@ func (r nativeLNMPRelease) verifyInstalled(units *os.Root) (retErr error) {
 }
 
 func (r nativeLNMPRelease) verifyActive(ctx context.Context, units *os.Root) error {
+	_, err := r.verifyActiveInvocations(ctx, units)
+	return err
+}
+
+func (r nativeLNMPRelease) verifyActiveInvocations(ctx context.Context, units *os.Root) (string, error) {
 	if err := r.verifyInstalled(units); err != nil {
-		return err
+		return "", err
 	}
 	before, err := lnmpInvocations(ctx, r.units)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if r.site.NginxReload {
 		if err := r.awaitNginxRevision(ctx); err != nil {
-			return errors.Join(errLNMPRelease, err)
+			return "", errors.Join(errLNMPRelease, err)
 		}
 	} else if !awaitProjectReadiness(ctx, nativeLNMPHealthURL(r.site.WebPort), 5*time.Second) {
-		return errLNMPRelease
+		return "", errLNMPRelease
 	}
-	after, err := lnmpInvocations(ctx, r.units)
-	if err != nil || before != after {
-		return errors.Join(errLNMPRelease, err)
+	if err := verifyLNMPInvocations(ctx, r.units, before); err != nil {
+		return "", err
 	}
-	return nil
+	return before, nil
 }

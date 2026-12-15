@@ -185,10 +185,33 @@ echo "ready";
 	check(first, true, allow, "active", true, false)
 	check(first, false, nil, "active", false, false)
 	stale := plan(&v2, &v1, "deploy", true)
-	if body, err := exec.Command("/usr/bin/systemctl", "restart", "plumego-lnmp-"+site+"-mysql.service").CombinedOutput(); err != nil {
-		t.Fatalf("restart test database: %v %s", err, body)
+	direct, err := delivery.PlanNativeLNMPRelease(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restartDatabase := func(ctx context.Context) error {
+		return exec.CommandContext(ctx, "/usr/bin/systemctl", "restart", "plumego-lnmp-"+site+"-mysql.service").Run()
+	}
+	if err := restartDatabase(ctx); err != nil {
+		t.Fatalf("restart test database: %v", err)
+	}
+	if result, err := delivery.ApplyNativeLNMPRelease(ctx, path, direct.SHA256); err == nil || result.State != "planned" || result.SHA256 == direct.SHA256 {
+		t.Fatalf("direct release did not reject its stale approval: %+v %v", result, err)
 	}
 	check(stale, true, allow, "", false, true)
+	authorizedButStale := plan(&v2, &v1, "deploy", true)
+	authorizationCalls := 0
+	restartDuringAuthorization := func(ctx context.Context) error {
+		authorizationCalls++
+		if err := restartDatabase(ctx); err != nil {
+			t.Fatalf("restart test database during authorization: %v", err)
+		}
+		return nil
+	}
+	check(authorizedButStale, true, restartDuringAuthorization, "", false, true)
+	if authorizationCalls != 1 {
+		t.Fatal("the authorized drift fixture did not reach the write authorization callback")
+	}
 	upgrade := plan(&v2, &v1, "deploy", true)
 	check(upgrade, true, allow, "active", true, false)
 	check(upgrade, false, nil, "active", false, false)

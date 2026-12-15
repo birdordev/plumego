@@ -72,17 +72,40 @@ func activateNativeLNMP(ctx context.Context, path, fingerprint string, execute b
 		return NativeLNMPReleaseResult{}, err
 	}
 	result := NativeLNMPReleaseResult{Site: candidate.site.Name, Version: candidate.site.Version, Previous: previous.site.Version,
-		SHA256: sum(binding), State: "planned"}
+		State: "planned"}
 	units, lock, err := openLNMPSystemUnits(ctx)
 	if err != nil {
 		return result, err
 	}
 	defer func() { retErr = errors.Join(retErr, lock.Close(), units.Close()) }()
-	if err := verifyLNMPUnitBaseline(units, candidate.units, previous.files); err != nil || execute && result.SHA256 != fingerprint {
+	if err := verifyLNMPUnitBaseline(units, candidate.units, previous.files); err != nil {
+		return result, err
+	}
+	host, err := ServiceHostIdentity()
+	if err != nil {
+		return result, err
+	}
+	var invocations string
+	if previous.files != nil {
+		invocations, err = lnmpInvocations(ctx, previous.units)
+		if err != nil {
+			return result, err
+		}
+	}
+	baseline, err := nativeLNMPBootBaseline(invocations)
+	if err != nil {
+		return result, err
+	}
+	result.SHA256 = nativeLNMPDirectFingerprint(binding, host, baseline)
+	if execute && result.SHA256 != fingerprint {
 		return result, errLNMPRelease
 	}
-	result.State, err = p.apply(ctx, units, candidate, previous, execute)
+	result.State, err = p.apply(ctx, units, candidate, previous, invocations, execute)
 	return result, err
+}
+
+func nativeLNMPDirectFingerprint(binding []byte, host, baseline string) string {
+	return sum([]byte(strings.Join([]string{"native-lnmp-direct-release-v2", host, baseline, sum(binding)}, "\x00")))
 }
 
 func (p NativeLNMPReleaseProfile) load(ctx context.Context) (nativeLNMPRelease, nativeLNMPRelease, error) {
@@ -107,17 +130,25 @@ func (p NativeLNMPReleaseProfile) load(ctx context.Context) (nativeLNMPRelease, 
 	return candidate, previous, nil
 }
 
-func (p NativeLNMPReleaseProfile) apply(ctx context.Context, units *os.Root, candidate, previous nativeLNMPRelease, execute bool) (string, error) {
+func (p NativeLNMPReleaseProfile) apply(ctx context.Context, units *os.Root, candidate, previous nativeLNMPRelease, invocations string, execute bool) (string, error) {
 	if p.ReloadNginx {
-		return reloadLNMPNginx(ctx, candidate, previous, execute)
+		return reloadLNMPNginx(ctx, candidate, previous, invocations, execute)
 	}
 	if !execute {
 		return "planned", nil
+	}
+	if previous.files != nil {
+		if err := verifyLNMPInvocations(ctx, previous.units, invocations); err != nil {
+			return "planned", err
+		}
 	}
 	if err := candidate.installConfig(); err != nil {
 		return "planned", err
 	}
 	if previous.files != nil {
+		if err := verifyLNMPInvocations(ctx, previous.units, invocations); err != nil {
+			return "planned", err
+		}
 		if err := runLNMPSystemctl(ctx, append([]string{"stop"}, candidate.units...)...); err != nil {
 			restore, stop := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
 			defer stop()
@@ -205,7 +236,7 @@ func (r nativeLNMPRelease) nginxConfigFiles() []string {
 	return []string{"nginx.conf", strings.TrimSuffix(r.units[2], ".service") + ".sha256"}
 }
 
-func reloadLNMPNginx(ctx context.Context, candidate, previous nativeLNMPRelease, execute bool) (_ string, retErr error) {
+func reloadLNMPNginx(ctx context.Context, candidate, previous nativeLNMPRelease, invocations string, execute bool) (_ string, retErr error) {
 	root, err := openLNMPConfigRoot(candidate.site.Config)
 	if err != nil {
 		return "planned", err
@@ -221,8 +252,7 @@ func reloadLNMPNginx(ctx context.Context, candidate, previous nativeLNMPRelease,
 			return "planned", errLNMPRelease
 		}
 	}
-	initial, err := lnmpInvocations(ctx, candidate.units)
-	if err != nil {
+	if err := verifyLNMPInvocations(ctx, candidate.units, invocations); err != nil {
 		return "planned", err
 	}
 	if err := candidate.testNginxConfig(ctx, root); err != nil || !execute {
@@ -234,7 +264,7 @@ func reloadLNMPNginx(ctx context.Context, candidate, previous nativeLNMPRelease,
 			return runLNMPSystemctl(ctx, "kill", "--kill-whom=main", "--signal=HUP", unit)
 		},
 	}
-	return control.switchRelease(ctx, root, candidate, previous, initial)
+	return control.switchRelease(ctx, root, candidate, previous, invocations)
 }
 
 func (r nativeLNMPRelease) testNginxConfig(ctx context.Context, root *os.Root) error {
@@ -331,6 +361,14 @@ func lnmpInvocations(ctx context.Context, units []string) (string, error) {
 		identities = append(identities, fields["InvocationID"])
 	}
 	return strings.Join(identities, "\x00"), nil
+}
+
+func verifyLNMPInvocations(ctx context.Context, units []string, expected string) error {
+	current, err := lnmpInvocations(ctx, units)
+	if err != nil || current != expected {
+		return errors.Join(errLNMPRelease, err)
+	}
+	return nil
 }
 
 func readLNMPUnitRuntime(ctx context.Context, unit string) (map[string]string, error) {
