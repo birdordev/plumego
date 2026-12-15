@@ -21,30 +21,11 @@ go run ./cmd/site-delivery health -bundle "$bundle"
 
 将每个要启用的版本的 `profile.json` 加入站点连接器的 `compose_profiles` 后重载连接器。向该连接器提交 `compose-plan` 输出的操作请求，由有权限的用户审批。首次安装会在已存在项目时拒绝，升级用新版本的 `recreate`，回滚用历史版本的 `rollback`。`health` 在站点回环地址探测应用。连接器操作回执和 HTTP 应用健康状态各有独立证据。
 
+预检输出 Docker Linux 引擎及架构、当前主机的制品目录可用空间和固定失败代码。默认要求制品目录至少有 256 MiB 可用空间，可通过 `-min-free-bytes` 配置。端口同时检查 Docker 已发布端口和本机回环绑定。预检结果只反映检查时的状态，审批执行仍核对实时引擎和项目状态。
+
 ### Podman Compose
 
-Linux 连接器可以通过 Podman 的 Docker 兼容 Unix 套接字管理 Compose。运行 `site-delivery container-engine-id -engine-runtime podman -engine-socket "$socket"` 记录站点、存储目录和引擎身份。目标配置填写 `"runtime": "podman"`，`binary` 指向支持 JSON 配置、预演和等待就绪的 Docker Compose 可执行文件。
-
-将相同的套接字、引擎身份以及允许部署的项目登记到连接器的 `podman_compose`，并在 `compose_profiles` 登记各版本私有配置。
-
-```json
-{
-  "podman_compose": [
-    {
-      "socket": "/run/user/1000/podman/podman.sock",
-      "engine_id": "<container-engine-id 输出的引擎摘要>",
-      "projects": ["billing"]
-    }
-  ],
-  "compose_profiles": ["/var/lib/plumego/billing/v1/profile.json"]
-}
-```
-
-计划绑定引擎和解析后的配置。安装、启动、停止、重建和版本回滚须经审批执行。站点冻结配置后重新解析并比对批准的摘要，保留容器命令中的字面美元符。预演只检查拟执行的变更，因此当前版本不健康时也可以生成回滚计划。执行后根据 Compose 项目标签、操作标记和容器详情中的结构化健康状态核对结果。已声明健康检查的容器须通过检查。可将固定摘要镜像预先放入目标 Podman 存储，也可按站点目录触发私有镜像拉取。连接器应由目标套接字所属的站点账号运行。 [仓库配置](compose-registry-credentials.md)
-
-在独立 Linux 验收环境，先用 `id -u`、`podman info --format '{{.Host.Security.Rootless}}'` 和 `systemctl --user is-active podman.socket` 核对连接器账号和引擎权限。`TestLiveManagedCompose` 可使用 `CMP_TEST_MANAGED_COMPOSE_PROFILE`、`CMP_TEST_MANAGED_COMPOSE_PROJECT`、`CMP_TEST_MANAGED_COMPOSE_UPGRADE` 和 `CMP_TEST_MANAGED_COMPOSE_INSTALL=1` 验证安装、升级与回滚。设置 `CMP_TEST_MANAGED_COMPOSE_BAD_UPGRADE` 可注入健康检查失败版本，`CMP_TEST_MANAGED_COMPOSE_URL` 指定返回当前版本号的回环健康端点。设置 `CMP_TEST_MANAGED_COMPOSE_REQUIRE_ROOTLESS=1` 时，上述安装、升级和失败版本夹具为必填项，测试会检查连接器以非 root 用户运行，并通过同一个 Unix 套接字向 Podman 原生 API 核对 rootless 身份和版本。执行阶段的错误和暂存清理错误会同时返回，连接器在提交回执前记录操作 ID、类型和失败阶段。 [Lima 的 Podman 环境](https://lima-vm.io/docs/examples/containers/podman/) · [Docker Compose 独立二进制](https://docs.docker.com/compose/install/standalone/)
-
-预检输出 Docker Linux 引擎及架构、当前主机的制品目录可用空间和固定失败代码。默认要求制品目录至少有 256 MiB 可用空间，可通过 `-min-free-bytes` 配置。端口同时检查 Docker 已发布端口和本机回环绑定。预检结果只反映检查时的状态，审批执行仍核对实时引擎和项目状态。
+站点连接器可通过 Podman 的 Docker 兼容套接字盘点和交付 Compose 应用。 [配置、审批和验收](podman-compose.md)
 
 ## Compose LNMP
 

@@ -1,10 +1,19 @@
 package localruntime
 
+import "strings"
+
 func projectDocker(cfg dockerSource, containers []dockerContainer, networks, volumes []dockerObject) ([]Resource, error) {
 	engine := Resource{ID: "docker-engine:" + cfg.Name, Kind: "docker-engine", Name: cfg.Name, State: "running", Runtime: "docker"}
 	if cfg.ColimaProfile != "" {
 		engine.Parent = "colima-profile:" + cfg.ColimaProfile
 	}
+	return projectCompose(engine, cfg.Projects, containers, networks, volumes, func(kind string, names ...string) string {
+		return kind + ":" + cfg.Name + ":" + strings.Join(names, ":")
+	})
+}
+
+func projectCompose(engine Resource, allowed []string, containers []dockerContainer, networks, volumes []dockerObject,
+	resourceID func(string, ...string) string) ([]Resource, error) {
 	items := []Resource{engine}
 	projects := make(map[string]Resource)
 	services := make(map[string]Resource)
@@ -13,7 +22,7 @@ func projectDocker(cfg dockerSource, containers []dockerContainer, networks, vol
 	project := func(name string) Resource {
 		result, exists := projects[name]
 		if !exists {
-			result = Resource{ID: "compose-project:" + cfg.Name + ":" + name, Parent: engine.ID,
+			result = Resource{ID: resourceID("compose-project", name), Parent: engine.ID,
 				Kind: "compose-project", Name: name, State: "unknown"}
 			projects[name] = result
 		}
@@ -21,7 +30,7 @@ func projectDocker(cfg dockerSource, containers []dockerContainer, networks, vol
 	}
 	for _, container := range containers {
 		name := container.Labels[projectLabel]
-		if !hasName(cfg.Projects, name) {
+		if !hasName(allowed, name) {
 			continue
 		}
 		serviceName := container.Labels[serviceLabel]
@@ -29,12 +38,12 @@ func projectDocker(cfg dockerSource, containers []dockerContainer, networks, vol
 			return nil, errObservation
 		}
 		parent := project(name)
-		serviceID := "compose-service:" + cfg.Name + ":" + name + ":" + serviceName
+		serviceID := resourceID("compose-service", name, serviceName)
 		services[serviceID] = Resource{ID: serviceID, Parent: parent.ID, Kind: "compose-service", Name: serviceName}
 		state := runtimeState(container.State)
 		serviceStates[serviceID] = mergeState(serviceStates[serviceID], state)
 		projectStates[name] = mergeState(projectStates[name], state)
-		items = append(items, Resource{ID: "container:" + cfg.Name + ":" + container.ID, Parent: serviceID,
+		items = append(items, Resource{ID: resourceID("container", container.ID), Parent: serviceID,
 			Kind: "container", Name: container.ID[:12], State: state})
 	}
 	for _, group := range []struct {
@@ -43,14 +52,14 @@ func projectDocker(cfg dockerSource, containers []dockerContainer, networks, vol
 	}{{"network", networkLabel, networks}, {"volume", volumeLabel, volumes}} {
 		for _, item := range group.objects {
 			name := item.Labels[projectLabel]
-			if !hasName(cfg.Projects, name) {
+			if !hasName(allowed, name) {
 				continue
 			}
 			label := item.Labels[group.label]
 			if !validLabel.MatchString(label) || !validLabel.MatchString(item.Name) {
 				return nil, errObservation
 			}
-			items = append(items, Resource{ID: group.kind + ":" + cfg.Name + ":" + item.Name, Parent: project(name).ID,
+			items = append(items, Resource{ID: resourceID(group.kind, item.Name), Parent: project(name).ID,
 				Kind: group.kind, Name: label, State: "unknown"})
 		}
 	}

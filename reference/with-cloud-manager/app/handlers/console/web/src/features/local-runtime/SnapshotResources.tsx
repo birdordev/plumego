@@ -46,14 +46,20 @@ export function SnapshotResources({ resources }: { resources: LocalResource[] })
   const [state, setState] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
-  const names = new Map(resources.map((item) => [item.id, item.name]))
-  const availableKinds = [...new Set(resources.map((item) => item.kind))]
+  const [composeProject, selectComposeProject] = useState('')
+  const byID = new Map(resources.map((item) => [item.id, item]))
+  const selectedProject = resources.find((item) => item.kind === 'compose-project' && item.id === composeProject)
+  const services = selectedProject ? new Set(resources.filter((item) =>
+    item.kind === 'compose-service' && item.parent === selectedProject.id).map((item) => item.id)) : undefined
+  const visible = selectedProject ? resources.filter((item) =>
+    item.id === selectedProject.id || item.parent === selectedProject.id || (item.parent && services?.has(item.parent))) : resources
+  const availableKinds = [...new Set(visible.map((item) => item.kind))]
     .sort((left, right) => kinds[left].localeCompare(kinds[right], consoleLocale))
   const query = search.trim().toLocaleLowerCase(consoleLocale)
-  const matches = resources.filter((item) => {
+  const matches = visible.filter((item) => {
     if ((kind && item.kind !== kind) || (state && item.state !== state)) return false
     if (!query) return true
-    const parentName = item.parent ? names.get(item.parent) : undefined
+    const parentName = item.parent ? byID.get(item.parent)?.name : undefined
     return [item.name, item.id, parentName, item.parent].some((value) => value?.toLocaleLowerCase(consoleLocale).includes(query))
   })
   const size = 50
@@ -68,6 +74,10 @@ export function SnapshotResources({ resources }: { resources: LocalResource[] })
   }
 
   return <>
+    {selectedProject ? <div className="row-actions">
+      <h3>{selectedProject.name}</h3>
+      <button type="button" onClick={() => { selectComposeProject(''); clearFilters() }}>{translate('ui.close_details')}</button>
+    </div> : null}
     <form className="filters" role="search" aria-label={translate('ui.filter_results')}
       onSubmit={(event) => event.preventDefault()}>
       <label>{translate('ui.resource_type')}
@@ -88,11 +98,15 @@ export function SnapshotResources({ resources }: { resources: LocalResource[] })
       </label>
       <button type="button" onClick={clearFilters} disabled={!kind && !state && !search}>{translate('ui.clear_filters')}</button>
     </form>
-    <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('ui.local_parent'),
+    <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('ui.local_parent'), translate('delivery.container_runtime'),
       translate('ui.status'), translate('ui.local_configured_capacity'), translate('ui.local_utilization')]}
       rows={matches.slice(currentPage * size, (currentPage + 1) * size).map((item) => ({
         key: item.id,
-        cells: [item.name, kinds[item.kind], item.parent && (names.get(item.parent) ?? item.parent),
+        cells: [item.kind === 'compose-project' && !selectedProject ? <button type="button" onClick={() => {
+          selectComposeProject(item.id)
+          clearFilters()
+        }}>{item.name}</button> : item.name, kinds[item.kind], item.parent && (byID.get(item.parent)?.name ?? item.parent),
+          resourceRuntime(item, byID),
           states[item.state], capacity(item), utilization(item)],
       }))} />
     <div className="row-actions">
@@ -100,6 +114,16 @@ export function SnapshotResources({ resources }: { resources: LocalResource[] })
       {currentPage < lastPage ? <button type="button" onClick={() => setPage(currentPage + 1)}>{translate('ui.next_page')}</button> : null}
     </div>
   </>
+}
+
+function resourceRuntime(resource: LocalResource, byID: Map<string, LocalResource>) {
+  let current: LocalResource | undefined = resource
+  for (let depth = 0; current && depth < byID.size; depth++) {
+    if (current.runtime) {
+      return current.runtime === 'podman' ? 'Podman' : current.runtime === 'docker' ? 'Docker' : current.runtime
+    }
+    current = current.parent ? byID.get(current.parent) : undefined
+  }
 }
 
 function capacity(resource: LocalResource) {

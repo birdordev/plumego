@@ -308,6 +308,13 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 		}
 		items = append(items, observed...)
 	}
+	for _, source := range config.PodmanCompose {
+		observed, err := collectPodmanCompose(ctx, source)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, observed...)
+	}
 	binds := make(map[string][]RegistryConsumer, len(config.RegistryProfiles))
 	items, err := config.collectEngineInventory(ctx, items, binds)
 	if err != nil {

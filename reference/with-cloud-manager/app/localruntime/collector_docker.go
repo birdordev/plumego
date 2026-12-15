@@ -68,30 +68,14 @@ func readDocker(ctx context.Context, client *http.Client, base string, cfg docke
 		MemTotal int64
 	}
 	if err := dockerGet(ctx, client, base, "/info", "", &info); err != nil || info.ID != cfg.EngineID {
-		return nil, errObservation
+		return nil, errors.Join(errObservation, err)
 	}
 
-	filters, err := json.Marshal(map[string][]string{"label": {projectLabel}})
+	containers, networks, volumes, err := listComposeInventory(ctx, client, base)
 	if err != nil {
 		return nil, err
 	}
-	query := url.Values{"filters": {string(filters)}}.Encode()
-	var containers []dockerContainer
-	var networks []dockerObject
-	var volumes struct {
-		Volumes  []dockerObject
-		Warnings []string
-	}
-	if err := dockerGet(ctx, client, base, "/containers/json", query+"&all=1", &containers); err != nil {
-		return nil, err
-	}
-	if err := dockerGet(ctx, client, base, "/networks", query, &networks); err != nil {
-		return nil, err
-	}
-	if err := dockerGet(ctx, client, base, "/volumes", query, &volumes); err != nil || len(volumes.Warnings) != 0 {
-		return nil, errObservation
-	}
-	items, err := projectDocker(cfg, containers, networks, volumes.Volumes)
+	items, err := projectDocker(cfg, containers, networks, volumes)
 	if err != nil {
 		return nil, err
 	}
@@ -103,9 +87,33 @@ func readDocker(ctx context.Context, client *http.Client, base string, cfg docke
 	}
 	var after struct{ ID string }
 	if err := dockerGet(ctx, client, base, "/info", "", &after); err != nil || after.ID != info.ID {
-		return nil, errObservation
+		return nil, errors.Join(errObservation, err)
 	}
 	return items, nil
+}
+
+func listComposeInventory(ctx context.Context, client *http.Client, base string) ([]dockerContainer, []dockerObject, []dockerObject, error) {
+	filters, err := json.Marshal(map[string][]string{"label": {projectLabel}})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	query := url.Values{"filters": {string(filters)}}.Encode()
+	var containers []dockerContainer
+	var networks []dockerObject
+	var volumes struct {
+		Volumes  []dockerObject
+		Warnings []string
+	}
+	if err := dockerGet(ctx, client, base, "/containers/json", query+"&all=1", &containers); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := dockerGet(ctx, client, base, "/networks", query, &networks); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := dockerGet(ctx, client, base, "/volumes", query, &volumes); err != nil || len(volumes.Warnings) != 0 {
+		return nil, nil, nil, errors.Join(errObservation, err)
+	}
+	return containers, networks, volumes.Volumes, nil
 }
 
 func dockerGet(ctx context.Context, client *http.Client, base, path, query string, out any) (retErr error) {
