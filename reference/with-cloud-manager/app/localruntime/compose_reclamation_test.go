@@ -87,7 +87,7 @@ func TestLiveComposeReclamation(t *testing.T) {
 	if state, wrote := reclaimComposeRuntime(ctx, config, stop.Plan, false, nil); state != "reclaimed" || wrote {
 		t.Fatalf("completed cleanup did not reconcile: %q %t", state, wrote)
 	}
-	if retained, err := readComposeVolume(ctx, client, project, "persistence", volume.name); err != nil || retained == "" {
+	if retained, err := profile.inspectVolume(ctx, client, "persistence", volume.name); err != nil || retained == "" {
 		t.Fatalf("the project's data volume was lost: %v", err)
 	}
 }

@@ -113,7 +113,9 @@ func TestPodmanComposeBindsExecutionAndVersionToEngine(t *testing.T) {
 	if !cfg.validPodmanCompose() || !cfg.allowsCompose(profile, want) {
 		t.Fatal("configured Podman engine and project were rejected")
 	}
-	if cfg.allowsCompose(profile, OperationPlan{Kind: composeVolumeKind, Target: "test"}) ||
+	if !cfg.allowsCompose(profile, OperationPlan{Kind: composeVolumeKind, Target: "test"}) ||
+		cfg.allowsCompose(profile, OperationPlan{Kind: composeVolumeKind, Target: "foreign"}) ||
+		cfg.allowsCompose(profile, OperationPlan{Kind: "unknown", Target: "test"}) ||
 		cfg.allowsCompose(profile, OperationPlan{Kind: "compose", Target: "foreign"}) {
 		t.Fatal("Podman scope allowed another operation or project")
 	}

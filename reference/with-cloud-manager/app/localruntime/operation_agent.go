@@ -128,6 +128,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, executionErr = a.config.runEngineResourceOperation(workCtx, a.config.DockerResources, "docker", *op, execute, authorize)
 	case "compose":
 		state, dispatched, composeEvidence, executionErr = composeOperation(workCtx, a.config, *op, execute, authorize)
+	case composeVolumeKind:
+		state, dispatched, executionErr = removeComposeVolumeOperation(workCtx, a.config, *op, execute, authorize)
 	case siteQuarantineKind:
 		state, dispatched, executionErr = a.siteQuarantineOperation(workCtx, *op, execute, authorize)
 	case firewallChangeKind:
@@ -239,8 +241,6 @@ func runLocalOperation(ctx context.Context, config collectorConfig, op Operation
 		return workspaceTransferOperation(ctx, config, op, execute, beforeWrite)
 	case workspaceRecycleKind:
 		return workspaceRecycleOperation(ctx, config, op, execute, beforeWrite)
-	case composeVolumeKind:
-		return removeComposeVolumeOperation(ctx, config, op, execute, beforeWrite)
 	case "site-content":
 		return siteFileOperation(ctx, config, op, execute, beforeWrite)
 	case "site-postgres-restore", "site-mysql-restore", "site-postgres-stream-restore":

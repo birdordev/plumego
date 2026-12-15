@@ -80,9 +80,6 @@ func RunCompose(ctx context.Context, args []string, output io.Writer) error {
 	}
 	defer close()
 	if args[0] == "plan-volume" {
-		if profile.Runtime == "podman" {
-			return ErrInvalid
-		}
 		plan, err := previewComposeVolume(ctx, client, profile, args[3])
 		if err != nil {
 			return err

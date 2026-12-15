@@ -202,7 +202,7 @@ cloud-manager local-kubernetes plan /absolute/private/connector.json example-app
 cloud-manager local-compose plan-volume /absolute/private/compose-profile.json example-project state
 ```
 
-用输出对象作为通用操作申请的 `plan`。连接器只清理由同一 Compose 项目创建、与批准版本对应的 Docker 本地命名卷。站点对比 Engine、项目标签、逻辑卷名、物理卷名、创建时间及原生属性，再复查无容器引用和当前审批。通过 Docker 非强制单卷 API 执行，回执通过同一 Engine 的卷不存在状态对账。排除匿名卷、外部卷、带自定义存储参数的本地卷和外接驱动卷。站点运维需协调其他原生卷修改。 [Docker Engine 删除卷](https://docs.docker.com/reference/api/engine/version/v1.57/operations/VolumeDelete/)
+用输出对象作为通用操作申请的 `plan`。连接器只清理由同一 Compose 项目创建、与批准版本对应的 Docker 或 Podman 本地命名卷。Podman profile 使用 `"runtime": "podman"`，其套接字、引擎 ID 和项目须共同登记在连接器的 `podman_compose`。站点对比引擎、项目标签、逻辑卷名、物理卷名、创建时间及原生属性。Podman 通过原生接口读取完整精度的创建时间，并明确检查容器清单中的卷引用，覆盖仅创建和尚未启动的容器。执行器在取得当前写授权后重查卷和引用，发起一次非强制单卷删除。回执丢失时只读同一引擎，以卷不存在确认结果。引擎写入和读回错误保留执行阶段记录。排除匿名卷、外部卷、带自定义存储参数的本地卷和外接驱动卷。站点运维需协调其他原生卷修改。 [Docker Engine 删除卷](https://docs.docker.com/reference/api/engine/version/v1.57/operations/VolumeDelete/)
 
 ## 采集来宾和裸金属 Linux 用量
 

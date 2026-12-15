@@ -31,7 +31,8 @@ func (cfg collectorConfig) allowsCompose(profile ComposeProfile, plan OperationP
 			hasName(cfg.Docker.Projects, plan.Target)
 	}
 	for _, permitted := range cfg.PodmanCompose {
-		if plan.Kind == "compose" && permitted.Socket == profile.Socket && permitted.EngineID == profile.EngineID &&
+		if (plan.Kind == "compose" || plan.Kind == composeVolumeKind) &&
+			permitted.Socket == profile.Socket && permitted.EngineID == profile.EngineID &&
 			hasName(permitted.Projects, plan.Target) {
 			return true
 		}

@@ -51,15 +51,23 @@ type volumeObservation struct {
 	Options   map[string]string
 }
 
-func readComposeVolume(ctx context.Context, client *http.Client, project, logical, name string) (string, error) {
+func (p ComposeProfile) inspectVolume(ctx context.Context, client *http.Client, logical, name string) (string, error) {
 	var volume volumeObservation
-	err := dockerGet(ctx, client, "http://docker", "/volumes/"+url.PathEscape(name), "", &volume)
+	path := "/volumes/" + url.PathEscape(name)
+	if p.Runtime == "podman" {
+		// Podman's compatibility response truncates the creation time to seconds.
+		path = "/v4.0.0/libpod" + path + "/json"
+	}
+	err := dockerGet(ctx, client, "http://docker", path, "", &volume)
 	if errors.Is(err, errDockerAbsent) {
 		return "", nil
 	}
-	if err != nil || volume.Name != name || volume.Driver != "local" || volume.Scope != "local" ||
+	if err != nil {
+		return "", err
+	}
+	if volume.Name != name || volume.Driver != "local" || volume.Scope != "local" ||
 		len(volume.Options) != 0 || volume.CreatedAt.IsZero() ||
-		volume.Labels[projectLabel] != project || volume.Labels[volumeLabel] != logical {
+		volume.Labels[projectLabel] != p.Project || volume.Labels[volumeLabel] != logical {
 		return "", errComposePlan
 	}
 	proof, err := json.Marshal(volume)
@@ -74,9 +82,10 @@ func volumePlan(profile ComposeProfile, target volumeTarget, volume, baseline st
 		Version: profile.Version, ArtifactSHA256: target.artifact, BaselineSHA256: baseline}
 	wire, err := json.Marshal(struct {
 		OperationPlan
-		Engine string
-		Name   string
-	}{plan, digest([]byte(profile.EngineID)), target.name})
+		Engine  string
+		Name    string
+		Runtime string `json:"runtime,omitempty"`
+	}{plan, digest([]byte(profile.EngineID)), target.name, profile.Runtime})
 	if err != nil {
 		return OperationPlan{}, err
 	}
@@ -87,78 +96,121 @@ func volumePlan(profile ComposeProfile, target volumeTarget, volume, baseline st
 	return plan, nil
 }
 
-func volumeHasNoReferences(ctx context.Context, client *http.Client, name string) bool {
+func (p ComposeProfile) checkVolumeUnused(ctx context.Context, client *http.Client, name string) error {
+	if p.Runtime == "podman" {
+		attached, err := (resourceEngine{client: client}).resourceAttached(ctx, engineResourceTarget{kind: "volume", name: name}, "")
+		if err != nil {
+			return err
+		}
+		if attached {
+			return errComposePlan
+		}
+		return nil
+	}
 	filter, err := json.Marshal(map[string][]string{"volume": {name}})
 	if err != nil {
-		return false
+		return err
 	}
 	query := url.Values{"all": {"1"}, "filters": {string(filter)}}.Encode()
 	var items []json.RawMessage
-	return dockerGet(ctx, client, "http://docker", "/containers/json", query, &items) == nil && items != nil && len(items) == 0
-}
-
-func checkComposeEngine(ctx context.Context, client *http.Client, engineID string) bool {
-	return (ComposeProfile{EngineID: engineID}).matchesEngine(ctx, client)
+	if err := dockerGet(ctx, client, "http://docker", "/containers/json", query, &items); err != nil {
+		return err
+	}
+	if items == nil || len(items) != 0 {
+		return errComposePlan
+	}
+	return nil
 }
 
 func previewComposeVolume(ctx context.Context, client *http.Client, profile ComposeProfile, logical string) (OperationPlan, error) {
 	target, err := volumeConfiguration(ctx, profile, logical)
-	if err != nil || !checkComposeEngine(ctx, client, profile.EngineID) {
-		return OperationPlan{}, errComposePlan
+	if err != nil {
+		return OperationPlan{}, err
 	}
-	fingerprint, err := readComposeVolume(ctx, client, profile.Project, logical, target.name)
-	if err != nil || fingerprint == "" || !volumeHasNoReferences(ctx, client, target.name) ||
-		!checkComposeEngine(ctx, client, profile.EngineID) {
-		return OperationPlan{}, errComposePlan
+	if err := profile.verifyEngine(ctx, client); err != nil {
+		return OperationPlan{}, errors.Join(errComposePlan, err)
+	}
+	fingerprint, err := profile.inspectVolume(ctx, client, logical, target.name)
+	if err != nil || fingerprint == "" {
+		return OperationPlan{}, errors.Join(errComposePlan, err)
+	}
+	if err := profile.checkVolumeUnused(ctx, client, target.name); err != nil {
+		return OperationPlan{}, errors.Join(errComposePlan, err)
+	}
+	if err := profile.verifyEngine(ctx, client); err != nil {
+		return OperationPlan{}, errors.Join(errComposePlan, err)
 	}
 	return volumePlan(profile, target, logical, fingerprint)
 }
 
-func removeComposeVolumeOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool) {
+func removeComposeVolumeOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool, error) {
 	plan := op.Plan
 	profile, err := findComposeProfile(cfg, plan)
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
 	client, close, err := localDockerClient(profile.Socket)
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
 	defer close()
 	target, err := volumeConfiguration(ctx, profile, plan.Resource)
-	if err != nil || !checkComposeEngine(ctx, client, profile.EngineID) {
-		return "", false
+	if err != nil {
+		return "", false, err
 	}
 	described, err := volumePlan(profile, target, plan.Resource, plan.BaselineSHA256)
 	if err != nil || described != plan {
-		return "", false
+		return "", false, errors.Join(errComposePlan, err)
 	}
-	baseline, err := readComposeVolume(ctx, client, profile.Project, plan.Resource, target.name)
+	if err := profile.verifyEngine(ctx, client); err != nil {
+		return "", false, operationError("engine", err)
+	}
+	baseline, err := profile.inspectVolume(ctx, client, plan.Resource, target.name)
 	if err != nil {
-		return "", false
+		return "", false, operationError("readback", err)
 	}
-	if baseline == "" && checkComposeEngine(ctx, client, profile.EngineID) {
-		return "absent", false
+	if baseline == "" {
+		if err := profile.verifyEngine(ctx, client); err != nil {
+			return "", false, operationError("engine", err)
+		}
+		return "absent", false, nil
 	}
-	if !execute || baseline != plan.BaselineSHA256 || !volumeHasNoReferences(ctx, client, target.name) ||
-		!beforeWrite.allowed(ctx) || !checkComposeEngine(ctx, client, profile.EngineID) {
-		return "", false
+	if !execute {
+		return "", false, nil
 	}
-	fingerprint, err := readComposeVolume(ctx, client, profile.Project, plan.Resource, target.name)
+	if baseline != plan.BaselineSHA256 {
+		return "", false, errComposePlan
+	}
+	if beforeWrite == nil {
+		return "", false, operationError("authorization", ErrConflict)
+	}
+	if err := beforeWrite(ctx); err != nil {
+		return "", false, operationError("authorization", err)
+	}
+	if err := profile.verifyEngine(ctx, client); err != nil {
+		return "", false, operationError("engine", err)
+	}
+	if err := profile.checkVolumeUnused(ctx, client, target.name); err != nil {
+		return "", false, operationError("readback", err)
+	}
+	fingerprint, err := profile.inspectVolume(ctx, client, plan.Resource, target.name)
 	if err != nil || fingerprint != baseline {
-		return "", false
+		return "", false, operationError("readback", errors.Join(errComposePlan, err))
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodDelete, "http://docker/volumes/"+url.PathEscape(target.name)+"?force=false", nil)
-	if err != nil {
-		return "", false
+	state, err := profile.deleteVolume(ctx, client, plan.Resource, target.name)
+	return state, true, err
+}
+
+func (p ComposeProfile) deleteVolume(ctx context.Context, client *http.Client, logical, name string) (string, error) {
+	engine := resourceEngine{client: client}
+	writeErr := operationError("engine_write", engine.sendResource(ctx, http.MethodDelete,
+		"/volumes/"+url.PathEscape(name)+"?force=false", nil, false, ""))
+	fingerprint, err := p.inspectVolume(ctx, client, logical, name)
+	if err != nil || fingerprint != "" {
+		return "", errors.Join(writeErr, operationError("readback", errors.Join(errComposePlan, err)))
 	}
-	response, sendErr := client.Do(request)
-	if sendErr == nil {
-		_ = response.Body.Close()
+	if err := p.verifyEngine(ctx, client); err != nil {
+		return "", errors.Join(writeErr, operationError("engine", err))
 	}
-	fingerprint, err = readComposeVolume(ctx, client, profile.Project, plan.Resource, target.name)
-	if err == nil && fingerprint == "" && checkComposeEngine(ctx, client, profile.EngineID) {
-		return "absent", true
-	}
-	return "", true
+	return "absent", writeErr
 }
