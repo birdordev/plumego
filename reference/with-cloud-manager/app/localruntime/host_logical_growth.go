@@ -6,6 +6,8 @@ import (
 )
 
 const (
+	growPhysicalVolume        = "grow-physical-volume"
+	physicalVolumeGrown       = "physical_volume_grown"
 	growLogicalVolume         = "grow-logical-volume"
 	logicalVolumeGrown        = "logical_volume_grown"
 	maxLogicalPhysicalDevices = 8
@@ -14,13 +16,14 @@ const (
 var lvmUUID = regexp.MustCompile(`^[A-Za-z0-9]{6}(?:-[A-Za-z0-9]{4}){5}-[A-Za-z0-9]{6}$`)
 
 type managedLogicalGrowth struct {
-	Group           string   `json:"group"`
-	GroupUUID       string   `json:"group_uuid"`
-	Volume          string   `json:"volume"`
-	VolumeUUID      string   `json:"volume_uuid"`
-	PhysicalDevices []string `json:"physical_devices"`
-	TargetBytes     int64    `json:"target_bytes"`
-	Executable      string   `json:"executable,omitempty"`
+	Group           string                 `json:"group"`
+	GroupUUID       string                 `json:"group_uuid"`
+	Volume          string                 `json:"volume"`
+	VolumeUUID      string                 `json:"volume_uuid"`
+	PhysicalDevices []string               `json:"physical_devices"`
+	PhysicalGrowth  *managedPhysicalGrowth `json:"physical_growth,omitempty"`
+	TargetBytes     int64                  `json:"target_bytes"`
+	Executable      string                 `json:"executable,omitempty"`
 }
 
 func (c managedLogicalGrowth) valid() bool {
@@ -39,5 +42,10 @@ func (c managedLogicalGrowth) valid() bool {
 		}
 		seen[device] = true
 	}
-	return true
+	return c.PhysicalGrowth == nil || seen[c.PhysicalGrowth.Device] && lvmUUID.MatchString(c.PhysicalGrowth.UUID)
+}
+
+type managedPhysicalGrowth struct {
+	Device string `json:"device"`
+	UUID   string `json:"uuid"`
 }

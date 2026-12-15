@@ -300,3 +300,9 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 在 `linux_host.managed_mounts` 的目标卷条目中登记 `logical_growth`。该对象包括卷组名称 `group` 和 UUID `group_uuid`、逻辑卷名称 `volume` 和 UUID `volume_uuid`、卷组的全部物理卷路径 `physical_devices` 以及绝对目标容量 `target_bytes`。每个卷组最多登记八个物理卷，建议使用稳定的设备路径。目标容量须按卷组 extent 对齐，目标卷须为已激活且在登记路径读写挂载的 ext4 线性卷。站点需安装 LVM2，默认执行 `/usr/sbin/lvm`，已验证版本为 2.03.16。采用其他安装路径时，可由站点管理员在 `executable` 中配置可信的绝对路径。
 
 连接器把卷组元数据版本、物理卷身份、extent 及可用数量绑定到审批计划。执行时只对登记的物理设备调用 `lvextend`，使用绝对 extent 数并启用 LVM 元数据备份。维护窗口内应避免其他工具并行重命名、重新分配或扩展卷。执行后须核对同一个逻辑卷及批准的内核容量，异常回执只读对账。逻辑卷扩容后，文件系统扩容另行申请。该入口适用于本机线性卷，thin pool、镜像和集群锁卷组有各自的分配和故障语义。 [LVM 扩容命令说明](https://man7.org/linux/man-pages/man8/lvextend.8.html)
+
+##### 将底层设备新增空间纳入物理卷
+
+如需管理 LVM 物理卷扩容，在 `logical_growth` 中增加 `physical_growth`，其中 `device` 必须与 `physical_devices` 中的一条路径相同，`uuid` 为该 PV 的 LVM UUID。站点须先扩大底层设备。控制台显示当前和审批目标的 **PV 可分配总容量**，以完整 extent 计算。仅为可分配、具有一份元数据副本且未额外预留引导区的物理卷生成计划。目标 ext4 逻辑卷可保持读写挂载。
+
+连接器核对设备容量、PV 身份、已分配 extent 与卷组版本，以审批时的设备容量调用 `pvresize` 并启用 LVM 元数据备份。读回时须确认批准的 extent 数、PV 身份和已有分配相符。执行期间应避免并行调整同一设备和卷组。成功后新增空间进入卷组，逻辑卷和 ext4 仍分别审批扩容。 [LVM 物理卷容量命令](https://man7.org/linux/man-pages/man8/pvresize.8.html)

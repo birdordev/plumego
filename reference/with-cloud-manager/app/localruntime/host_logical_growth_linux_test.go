@@ -24,6 +24,10 @@ func TestLiveHostLogicalGrowth(t *testing.T) {
 	logical := &managedLogicalGrowth{Group: os.Getenv("CMP_LVM_VG"), GroupUUID: os.Getenv("CMP_LVM_VG_UUID"),
 		Volume: "volume", VolumeUUID: os.Getenv("CMP_LVM_LV_UUID"), PhysicalDevices: []string{physical},
 		TargetBytes: 64 << 20, Executable: tool}
+	physicalUUID, image := os.Getenv("CMP_LVM_PV_UUID"), os.Getenv("CMP_LVM_PV_IMAGE")
+	if physicalUUID != "" {
+		logical.PhysicalGrowth = &managedPhysicalGrowth{Device: physical, UUID: physicalUUID}
+	}
 	cfg := collectorConfig{LinuxHost: &linuxHostSource{Name: "fixture-site", SystemUUID: card,
 		Filesystems:   []linuxMount{{Name: alias, Path: target}},
 		ManagedMounts: []managedHostMount{{Name: alias, Device: device, UUID: uuid, ManageGrowth: true, LogicalGrowth: logical}}}}
@@ -63,6 +67,31 @@ func TestLiveHostLogicalGrowth(t *testing.T) {
 		}
 	})
 	checkData := holdOnlinePartitionData(t, target, "logical volume data")
+	if logical.PhysicalGrowth != nil {
+		resize := func(ctx context.Context, bytes int64) error {
+			if err := os.Truncate(image, bytes); err != nil {
+				return err
+			}
+			output, err := exec.CommandContext(ctx, "losetup", "--set-capacity", physical).CombinedOutput()
+			if err != nil {
+				t.Logf("physical device resize: %s", output)
+			}
+			return err
+		}
+		if err := resize(t.Context(), 96<<20); err != nil {
+			t.Fatal(err)
+		}
+		stale := plan(growPhysicalVolume)
+		run(stale, true, func(ctx context.Context) error { return resize(ctx, 128<<20) }, "", false, ErrConflict)
+		pv := plan(growPhysicalVolume)
+		geometry, valid := parseMountGrowth(pv.Manifest)
+		if !valid || pv.SHA256 == stale.SHA256 || geometry.BeforeBytes != 60<<20 || geometry.TargetBytes != 124<<20 {
+			t.Fatalf("wrong physical growth plan after capacity drift: %+v", geometry)
+		}
+		run(pv, true, gate, physicalVolumeGrown, true, nil)
+		run(pv, false, nil, physicalVolumeGrown, false, nil)
+		run(pv, true, gate, "", false, ErrConflict)
+	}
 	stale := plan(growLogicalVolume)
 	run(stale, true, func(context.Context) error { return ErrConflict }, "", false, ErrConflict)
 	run(stale, true, func(ctx context.Context) error {

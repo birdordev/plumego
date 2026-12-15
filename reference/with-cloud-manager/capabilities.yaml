@@ -242,6 +242,7 @@ platform:
   local-linux-host-gpt-growth-online: opt-in-approved-gpt-growth-with-target-only-kernel-refresh
   local-linux-host-gpt-kernel-refresh: approved-kernel-only-capacity-recovery-with-verified-gpt-copies
   local-linux-host-lvm-growth: approved-linear-logical-volume-growth-with-vg-and-device-readback
+  local-linux-host-lvm-pv-growth: approved-existing-pv-growth-after-device-expansion-with-extent-readback
   local-linux-host-volume-growth: approved-online-ext4-growth-after-block-device-expansion
   local-linux-host-service-controls: catalog-bound-systemd-service-approval-authorization-and-read-only-reconciliation
   local-linux-host-service-startup: approval-bound-persistent-systemd-startup-policy-with-independent-runtime-readback

@@ -52,5 +52,10 @@
   "host_storage.lvm_growth_action": "申请 LVM 逻辑卷扩容",
   "host_storage.lvm_grown": "LVM 逻辑卷容量已扩大",
   "host_storage.lvm_growth_impact": "将逻辑卷扩展到审批容量。文件系统扩容另行申请。",
-  "host_storage.lvm_growth_before": "当前逻辑卷容量"
+  "host_storage.lvm_growth_before": "当前逻辑卷容量",
+  "host_storage.lvm_pv_action": "申请 LVM 物理卷扩容",
+  "host_storage.lvm_pv_grown": "LVM 物理卷容量已扩大",
+  "host_storage.lvm_pv_impact": "将底层设备扩出的空间纳入卷组。现有逻辑卷的容量保持原状。",
+  "host_storage.lvm_pv_before": "当前物理卷可分配容量",
+  "host_storage.lvm_pv_target": "审批物理卷可分配容量"
 }

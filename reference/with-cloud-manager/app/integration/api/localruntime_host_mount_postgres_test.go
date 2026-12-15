@@ -39,7 +39,7 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 		p := localruntime.OperationPlan{Kind: "site-mount", Target: "data-volume", Action: action,
 			Resource: host, Version: "ext4", Source: "7:3", Generation: strings.Repeat("a", 64),
 			ArtifactSHA256: strings.Repeat("b", 64), BaselineSHA256: strings.Repeat(baseline, 64), Manifest: `{"read_only":false}`}
-		if action == "grow-filesystem" || action == "grow-partition" || action == "grow-partition-online" || action == "refresh-partition-capacity" || action == "grow-logical-volume" {
+		if action == "grow-filesystem" || action == "grow-partition" || action == "grow-partition-online" || action == "refresh-partition-capacity" || action == "grow-logical-volume" || action == "grow-physical-volume" {
 			p.Manifest = `{"before_bytes":33554432,"target_bytes":100663296}`
 		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
@@ -56,7 +56,7 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			slot.Plan, slot.Boot, slot.BootPlan = nil, "enabled", &plan
 		case "grow-partition":
 			slot.Plan, slot.Growth, slot.GrowthPlan = nil, "ready", &plan
-		case "unmount", "grow-filesystem", "grow-partition-online", "refresh-partition-capacity", "grow-logical-volume":
+		case "unmount", "grow-filesystem", "grow-partition-online", "refresh-partition-capacity", "grow-logical-volume", "grow-physical-volume":
 			readOnly := false
 			slot.State, slot.Filesystem, slot.Number, slot.ReadOnly = "mounted", "ext4", plan.Source, &readOnly
 			if plan.Action != "unmount" {
@@ -212,4 +212,13 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	authorize(logical, 200)
 	receipt(logical, "succeeded", "volume_grown", 409)
 	receipt(logical, "succeeded", "logical_volume_grown", 200)
+	physical := planFor("grow-physical-volume", "7")
+	publish(11, physical)
+	submit("grow-pv", "admin", physical, 201)
+	review("grow-pv", "admin", physical.SHA256, 403)
+	review("grow-pv", "reviewer", physical.SHA256, 200)
+	work, path = claim("grow-pv"), operations+"/grow-pv"
+	authorize(physical, 200)
+	receipt(physical, "succeeded", "logical_volume_grown", 409)
+	receipt(physical, "succeeded", "physical_volume_grown", 200)
 }

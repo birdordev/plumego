@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { localPlan } from '../delivery/api'
-import { isPartitionGrowth } from '../delivery/mount-growth'
+import { isLVMGrowth, isPartitionGrowth } from '../delivery/mount-growth'
 
 const size = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
 const name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u)
@@ -22,7 +22,7 @@ const bootMount = {
 }
 const growthMount = {
   growth: z.enum(['ready', 'full', 'unavailable']).optional(),
-  growth_plan: localPlan.refine(({ kind, action }) => kind === 'site-mount' && (action === 'grow-filesystem' || action === 'grow-logical-volume' || isPartitionGrowth(action))).optional(),
+  growth_plan: localPlan.refine(({ kind, action }) => kind === 'site-mount' && (action === 'grow-filesystem' || isLVMGrowth(action) || isPartitionGrowth(action))).optional(),
 }
 const mount = z.discriminatedUnion('state', [
   z.object({ ...bootMount, ...growthMount, state: z.literal('mounted'), filesystem: name, number, device: name.optional(), read_only: z.boolean(), plan: mountPlan }),
@@ -38,6 +38,7 @@ const mount = z.discriminatedUnion('state', [
   const writable = mount.state === 'mounted' && mount.filesystem === 'ext4' && !mount.read_only
   if (plan?.action === 'grow-partition') return mount.state === 'absent'
   if (plan?.action === 'grow-partition-online' || plan?.action === 'refresh-partition-capacity') return mount.state === 'absent' || writable
+  if (plan?.action === 'grow-physical-volume') return writable
   return (plan?.action === 'grow-filesystem' || plan?.action === 'grow-logical-volume') && writable && plan.source === mount.number
 })
 

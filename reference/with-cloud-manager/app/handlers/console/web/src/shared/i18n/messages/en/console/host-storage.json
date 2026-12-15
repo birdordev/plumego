@@ -52,5 +52,10 @@
   "host_storage.lvm_growth_action": "Request LVM logical volume growth",
   "host_storage.lvm_grown": "LVM logical volume capacity increased",
   "host_storage.lvm_growth_impact": "Extends the logical volume to the approved size. Filesystem growth is a separate operation.",
-  "host_storage.lvm_growth_before": "Current logical volume size"
+  "host_storage.lvm_growth_before": "Current logical volume size",
+  "host_storage.lvm_pv_action": "Request LVM physical volume growth",
+  "host_storage.lvm_pv_grown": "LVM physical volume capacity increased",
+  "host_storage.lvm_pv_impact": "Makes space from the expanded device available to this volume group. Existing logical volumes keep their current capacity.",
+  "host_storage.lvm_pv_before": "Current allocatable PV capacity",
+  "host_storage.lvm_pv_target": "Approved allocatable PV capacity"
 }

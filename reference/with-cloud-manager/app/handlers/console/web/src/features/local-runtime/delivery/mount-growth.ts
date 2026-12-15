@@ -4,6 +4,10 @@ const alignedSize = z.number().int().min(1024).max(Number.MAX_SAFE_INTEGER).mult
 const growth = z.strictObject({ before_bytes: alignedSize, target_bytes: alignedSize })
   .refine(({ before_bytes, target_bytes }) => before_bytes < target_bytes)
 
+export function isLVMGrowth(action: string) {
+  return action === 'grow-logical-volume' || action === 'grow-physical-volume'
+}
+
 export function isPartitionGrowth(action: string) {
   return action === 'grow-partition' || action === 'grow-partition-online' || action === 'refresh-partition-capacity'
 }

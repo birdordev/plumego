@@ -52,5 +52,10 @@
   "host_storage.lvm_growth_action": "申請 LVM 邏輯磁碟區擴充",
   "host_storage.lvm_grown": "LVM 邏輯磁碟區容量已擴大",
   "host_storage.lvm_growth_impact": "將邏輯磁碟區擴充至審批容量。檔案系統擴充另行申請。",
-  "host_storage.lvm_growth_before": "目前邏輯磁碟區容量"
+  "host_storage.lvm_growth_before": "目前邏輯磁碟區容量",
+  "host_storage.lvm_pv_action": "申請 LVM 實體磁碟區擴充",
+  "host_storage.lvm_pv_grown": "LVM 實體磁碟區容量已擴大",
+  "host_storage.lvm_pv_impact": "將底層裝置新增的空間納入磁碟區群組。目前邏輯磁碟區的容量維持原狀。",
+  "host_storage.lvm_pv_before": "目前實體磁碟區可配置容量",
+  "host_storage.lvm_pv_target": "審批實體磁碟區可配置容量"
 }

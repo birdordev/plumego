@@ -28,8 +28,23 @@ func publishLogicalGrowthPlan(ctx context.Context, profile managedHostMount, cur
 	} else {
 		err = errors.Join(ErrConflict, err)
 	}
+	var physical physicalGrowthObservation
+	if err == nil && profile.LogicalGrowth.PhysicalGrowth != nil {
+		physical, err = livePhysicalGrowth(ctx, *profile.LogicalGrowth, observed)
+	}
 	if errors.Join(err, device.Close()) != nil {
 		current.Growth = "unavailable"
+		return
+	}
+	if physical.capacity < physical.target {
+		plan := live
+		plan.Action, plan.Source = growPhysicalVolume, physical.number
+		plan.ArtifactSHA256, plan.BaselineSHA256 = physical.artifact, physical.baseline
+		plan.Manifest = (mountGrowth{BeforeBytes: physical.capacity, TargetBytes: physical.target}).manifest()
+		plan.SHA256 = plan.mountFingerprint()
+		if plan.valid() {
+			current.Growth, current.GrowthPlan = "ready", &plan
+		}
 		return
 	}
 	desired := profile.LogicalGrowth.TargetBytes
