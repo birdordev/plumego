@@ -409,6 +409,8 @@
 
 非特权账号运行 `TestLiveNativeLNMPRecoveryDrill`，使用真实 MySQL 8.0.46 在隔离 socket 导入，核对网站文件和数据库样本。启用控制台保护模式后，实测 RPO 5149 毫秒、RTO 14213 毫秒。恢复结果封存后，读回能识别文件或 InnoDB 数据篡改，源制品达到保留期限并移除后仍可核验原回执。 [复现命令](docs/operations/native-lnmp-recovery.md)
 
+再次演练生成真实回执，在独立 PostgreSQL 18.4 中通过 `TestAcceptanceNativeLNMPRecoveryEvidence`。核对连接器心跳与目录发布、控制台预检、独立审批、写授权和恢复台账。通用入口拒绝绕过预检，回执缺失、测量被改写及跨操作重放均被拒绝。回执原始 RPO 5032 毫秒、RTO 14138 毫秒及摘要完整保存。两段验收各自启动，API 夹具回放时对齐数据库中该次操作的派发时间。旧版回执合同测试同时通过。 [复现命令](docs/operations/native-lnmp-recovery.md)
+
 ## 网站证书续期验收记录
 
 2026-12-15 在 macOS arm64 使用 Caddy 2.11.9、Pebble 2.8.0 和 PostgreSQL 18.4 运行带竞态检查的 `TestAcceptanceACMERenewalFailureAndRecovery`。Pebble 通过实际 HTTP-01 完成签发，ACME 中继随后拒绝续期订单。故障期间 243 次独立受信 HTTPS 探测均读到原证书，临期告警开启并投递签名通知。解除拒绝后，新证书通过 HTTPS 核验，原告警结案并投递签名恢复通知。另以同版 Caddy 执行 `TestLiveCaddyCertificateRenewalFailure`，验证叶证书存储不可写时仍提供原证书，恢复写权限后续期成功。

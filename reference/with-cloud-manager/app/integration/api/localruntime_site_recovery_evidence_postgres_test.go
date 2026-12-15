@@ -68,6 +68,9 @@ func runSiteRecoveryEvidenceProtocol(t *testing.T, source *delivery.SiteRecovery
 		}
 	}
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
+	if source != nil && source.Summary.CatalogGeneration != "" {
+		send("PUT", editConnector+"/observation", "agent", workspaceJSON(t, localruntime.Report{Sequence: 1}), 200, nil)
+	}
 	hash := strings.Repeat("b", 64)
 	failure := time.Now().UTC().Truncate(time.Millisecond).Add(-time.Minute)
 	summary := delivery.SiteRecoveryDrillSummary{PointID: "point", PointSHA256: hash, FailureAt: failure, MaxRPOMS: 1000, MaxRTOMS: 120000}
@@ -87,7 +90,13 @@ func runSiteRecoveryEvidenceProtocol(t *testing.T, source *delivery.SiteRecovery
 	plan.Manifest = string(raw)
 	claim := func(id string) (string, map[string]string) {
 		t.Helper()
-		send("POST", operations, "admin", workspaceJSON(t, localruntime.OperationInput{ID: id, Plan: plan}), 201, nil)
+		input := localruntime.OperationInput{ID: id, Plan: plan}
+		if source != nil && source.Summary.CatalogGeneration != "" {
+			send("POST", operations, "admin", workspaceJSON(t, input), 400, nil)
+			submitRecoveryEvidencePreflight(t, source.ConsoleTarget(), input, send)
+		} else {
+			send("POST", operations, "admin", workspaceJSON(t, input), 201, nil)
+		}
 		opPath := operations + "/" + id
 		send("PUT", opPath+"/review", "admin", workspaceJSON(t, localruntime.OperationReview{SHA256: plan.SHA256, Action: "approve"}), 403, nil)
 		send("PUT", opPath+"/review", "reviewer", workspaceJSON(t, localruntime.OperationReview{SHA256: plan.SHA256, Action: "approve"}), 200, nil)
@@ -125,6 +134,18 @@ func runSiteRecoveryEvidenceProtocol(t *testing.T, source *delivery.SiteRecovery
 	}
 	post(report, 409, nil)
 	send("POST", opPath+"/authorize", "agent", workspaceJSON(t, auth), 200, nil)
+	if evidence != nil {
+		// 回执早于 API 夹具生成，仅对齐夹具的派发时间。
+		result, err := db.ExecContext(t.Context(), `UPDATE cmp_local_operations SET dispatch_at=$1
+			WHERE tenant_id='tenant' AND project_id='project' AND connector_id='site' AND operation_id=$2 AND dispatch_at IS NOT NULL`,
+			report.FailureAt, report.OperationID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if count, err := result.RowsAffected(); count != 1 || err != nil {
+			t.Fatalf("align isolated fixture dispatch clock: rows=%d error=%v", count, err)
+		}
+	}
 	cases := []func(*delivery.SiteRecoveryDrillReport){
 		func(r *delivery.SiteRecoveryDrillReport) { r.OperationID = "previous" },
 		func(r *delivery.SiteRecoveryDrillReport) { r.PointSHA256 = strings.Repeat("c", 64) },
@@ -164,7 +185,7 @@ func runSiteRecoveryEvidenceProtocol(t *testing.T, source *delivery.SiteRecovery
 		t.Fatal("project viewer did not receive the immutable evidence")
 	}
 
-	legacyPath, legacyAuth := claim("legacy")
+	legacyPath, legacyAuth := claim("00000000-0000-4000-8000-000000000174")
 	send("POST", legacyPath+"/authorize", "agent", workspaceJSON(t, legacyAuth), 200, nil)
 	legacyStatus := 200
 	if source != nil {
@@ -184,4 +205,27 @@ func runSiteRecoveryEvidenceProtocol(t *testing.T, source *delivery.SiteRecovery
 	if legacy.Receipt == nil || legacy.Receipt.Recovery != nil {
 		t.Fatal("legacy receipt did not retain the original outcome")
 	}
+}
+
+func submitRecoveryEvidencePreflight(t *testing.T, target delivery.SiteRecoveryDrillTarget, input localruntime.OperationInput,
+	send func(method, path, principal, body string, status int, out any),
+) {
+	t.Helper()
+	const route = editConnector + "/site-recovery"
+	key := target.ConsoleKey()
+	catalog := workspaceJSON(t, map[string]delivery.SiteRecoveryDrillTarget{key: target})
+	send("POST", route+"-preflight-claim", "agent", catalog, 200, nil)
+	request := workspaceJSON(t, map[string]string{"id": input.ID, "profile": key, "generation": target.Generation})
+	send("POST", route+"-preflights", "admin", request, 201, nil)
+	var claimed struct {
+		Work  map[string]string `json:"work"`
+		Lease string            `json:"lease"`
+	}
+	send("POST", route+"-preflight-claim", "agent", catalog, 200, &claimed)
+	if claimed.Lease == "" || claimed.Work["id"] != input.ID || claimed.Work["profile"] != key || claimed.Work["generation"] != target.Generation {
+		t.Fatal("connector did not receive the preflight for the measured recovery")
+	}
+	item := route + "-preflights/" + input.ID
+	send("PUT", item+"/receipt", "agent", workspaceJSON(t, map[string]any{"lease": claimed.Lease, "status": "ready", "plan": input.Plan}), 200, nil)
+	send("POST", item+"/submit", "admin", workspaceJSON(t, map[string]string{"sha256": input.Plan.SHA256}), 201, nil)
 }

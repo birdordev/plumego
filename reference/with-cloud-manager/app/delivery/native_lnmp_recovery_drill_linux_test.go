@@ -18,6 +18,7 @@ import (
 const nativeDrillFileSample = "protected website release\n"
 
 func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
+	const operationID = "00000000-0000-4000-8000-000000000173"
 	if os.Getenv("CMP_TEST_NATIVE_RECOVERY_DRILL") != "1" {
 		t.Skip("requires an isolated Linux MySQL 8 installation and an unprivileged account")
 	}
@@ -49,12 +50,12 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 	}
 	writeNativeDrillFixture(t, profilePath, profile)
 	denied := errors.New("approval denied by fixture")
-	if _, wrote, err := ExecuteSiteRecoveryDrill(ctx, profilePath, "restore-drill", approved, true, func(context.Context) error {
+	if _, wrote, err := ExecuteSiteRecoveryDrill(ctx, profilePath, operationID, approved, true, func(context.Context) error {
 		return denied
 	}); wrote || !errors.Is(err, denied) {
 		t.Fatalf("denied durable write: %t %v", wrote, err)
 	}
-	if _, wrote, err := ExecuteSiteRecoveryDrill(ctx, profilePath, "restore-drill", approved, false, nil); wrote || err == nil {
+	if _, wrote, err := ExecuteSiteRecoveryDrill(ctx, profilePath, operationID, approved, false, nil); wrote || err == nil {
 		t.Fatalf("unexecuted operation had a recovery result: %t %v", wrote, err)
 	}
 	// 模拟执行器完成导入后撤销授权。目标目录必须仍为空缺。
@@ -72,7 +73,7 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 		t.Fatalf("authorization loss published a result: %v", err)
 	}
 	gates = 0
-	report, wrote, err := ExecuteSiteRecoveryDrill(ctx, profilePath, "restore-drill", approved, true, func(context.Context) error {
+	report, wrote, err := ExecuteSiteRecoveryDrill(ctx, profilePath, operationID, approved, true, func(context.Context) error {
 		gates++
 		return nil
 	})
@@ -95,7 +96,7 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 	}
 	verify := func() SiteRecoveryDrillReport {
 		t.Helper()
-		observed, ran, err := ExecuteSiteRecoveryDrill(ctx, profilePath, "restore-drill", approved, false, nil)
+		observed, ran, err := ExecuteSiteRecoveryDrill(ctx, profilePath, operationID, approved, false, nil)
 		if ran || err != nil || observed != report {
 			t.Fatalf("receipt readback: %+v replayed=%t %v", observed, ran, err)
 		}
@@ -120,7 +121,7 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 		if err := os.WriteFile(file, append(append([]byte(nil), original...), 'x'), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := VerifySiteRecoveryDrill(ctx, profilePath, "restore-drill", approved.SHA256); err == nil {
+		if _, err := VerifySiteRecoveryDrill(ctx, profilePath, operationID, approved.SHA256); err == nil {
 			t.Fatalf("changed material accepted: %s", name)
 		}
 		if err := os.WriteFile(file, original, 0600); err != nil {
@@ -150,7 +151,7 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 			}
 		}
 		verify()
-		if _, err := VerifySiteRecoveryDrill(ctx, profilePath, "restore-drill", approved.SHA256); err != nil {
+		if _, err := VerifySiteRecoveryDrill(ctx, profilePath, operationID, approved.SHA256); err != nil {
 			t.Fatalf("read back the published result after source retention: %v", err)
 		}
 		if _, err := PlanSiteRecoveryDrill(ctx, profilePath); err == nil {
