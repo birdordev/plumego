@@ -229,6 +229,10 @@ func (p ProjectRuntimeInstallProfile) install(ctx context.Context, root *os.Root
 		if err := authorize(ctx); err != nil {
 			return ProjectRuntimeInstallReceipt{}, false, err
 		}
+		current, err := p.installed(ctx, target, plan)
+		if err != nil || current != receipt {
+			return ProjectRuntimeInstallReceipt{}, false, errors.Join(ErrProjectRuntimeIneligible, err)
+		}
 		dir := filepath.Join(p.Root, target)
 		return receipt, true, errors.Join(syncDeliveryDirectory(dir), syncDeliveryDirectory(filepath.Dir(dir)))
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -243,6 +247,11 @@ func (p ProjectRuntimeInstallProfile) install(ctx context.Context, root *os.Root
 	defer func() {
 		resultErr = errors.Join(resultErr, root.RemoveAll(staged))
 	}()
+	staging, err := root.OpenRoot(staged)
+	if err != nil {
+		return ProjectRuntimeInstallReceipt{}, false, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, staging.Close()) }()
 	stage := filepath.Join(p.Root, staged)
 	tree := filepath.Join(stage, "version")
 	if err := os.Mkdir(tree, 0700); err != nil {
@@ -259,20 +268,13 @@ func (p ProjectRuntimeInstallProfile) install(ctx context.Context, root *os.Root
 		return ProjectRuntimeInstallReceipt{}, false, err
 	}
 	if err := ctx.Err(); err != nil {
-		return ProjectRuntimeInstallReceipt{}, true, err
+		return ProjectRuntimeInstallReceipt{}, false, err
 	}
-	if missing {
-		if err := root.Mkdir(p.Kind, 0755); err != nil {
-			return ProjectRuntimeInstallReceipt{}, true, err
-		}
-		if err := errors.Join(root.Chmod(p.Kind, 0755), syncDeliveryDirectory(p.Root)); err != nil {
-			return ProjectRuntimeInstallReceipt{}, true, err
-		}
+	dispatched, err = p.publishRuntimeVersion(root, staging, info)
+	if err != nil {
+		return ProjectRuntimeInstallReceipt{}, dispatched, err
 	}
-	if err := root.Rename(filepath.Join(staged, "version"), target); err != nil {
-		return ProjectRuntimeInstallReceipt{}, true, err
-	}
-	return receipt, true, errors.Join(syncDeliveryDirectory(stage), syncDeliveryDirectory(filepath.Join(p.Root, p.Kind)))
+	return receipt, dispatched, nil
 }
 
 func (p ProjectRuntimeInstallProfile) stageName() string {
@@ -291,7 +293,7 @@ func clearProjectRuntimeStage(root *os.Root, staged string) error {
 	}
 }
 
-func (p ProjectRuntimeInstallProfile) stage(ctx context.Context, dir string, plan ProjectRuntimeInstallPlan) (ProjectRuntimeInstallReceipt, error) {
+func (p ProjectRuntimeInstallProfile) stage(ctx context.Context, dir string, plan ProjectRuntimeInstallPlan) (_ ProjectRuntimeInstallReceipt, retErr error) {
 	runtimeDir := filepath.Join(dir, "runtime")
 	if err := os.Mkdir(runtimeDir, 0755); err != nil {
 		return ProjectRuntimeInstallReceipt{}, err
@@ -300,7 +302,7 @@ func (p ProjectRuntimeInstallProfile) stage(ctx context.Context, dir string, pla
 	if err != nil {
 		return ProjectRuntimeInstallReceipt{}, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	if err := p.extract(ctx, root); err != nil {
 		return ProjectRuntimeInstallReceipt{}, err
 	}

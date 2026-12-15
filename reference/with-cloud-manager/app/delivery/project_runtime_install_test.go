@@ -159,6 +159,62 @@ func TestProjectRuntimeAuthorizationAndReadback(t *testing.T) {
 	}
 }
 
+func TestAcceptanceRuntimeInstallPreservesConcurrentTarget(t *testing.T) {
+	p, profile, files := runtimeInstallFixture(t)
+	plan := writeRuntimeProfile(t, p, profile, files)
+	parent := filepath.Join(p.Root, p.Kind)
+	if err := os.Mkdir(parent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(parent, p.Version)
+	_, sent, err := ExecuteProjectRuntimeInstall(t.Context(), profile, plan.PlanSHA256, true, func(context.Context) error {
+		return os.Mkdir(target, 0o700)
+	})
+	if sent || !errors.Is(err, ErrProjectRuntimeIneligible) {
+		t.Fatalf("install with a concurrently created destination: sent=%t err=%v", sent, err)
+	}
+	info, err := os.Stat(target)
+	if err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("existing directory was replaced: %v %v", info, err)
+	}
+	children, err := os.ReadDir(target)
+	if err != nil || len(children) != 0 {
+		t.Fatalf("concurrent target was modified: %v %v", children, err)
+	}
+}
+
+func TestAcceptanceRuntimeInstallRechecksAfterAuthorization(t *testing.T) {
+	p, profile, files := runtimeInstallFixture(t)
+	plan := writeRuntimeProfile(t, p, profile, files)
+	parent := filepath.Join(p.Root, p.Kind)
+	if err := os.Mkdir(parent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, sent, err := ExecuteProjectRuntimeInstall(t.Context(), profile, plan.PlanSHA256, true, func(context.Context) error {
+		if err := os.Rename(parent, parent+"-moved"); err != nil {
+			return err
+		}
+		return os.Mkdir(parent, 0o755)
+	})
+	if sent || !errors.Is(err, ErrProjectRuntimeIneligible) {
+		t.Fatalf("install into a replacement parent: sent=%t err=%v", sent, err)
+	}
+	if _, err := os.Stat(filepath.Join(parent, p.Version)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("version appeared in the replacement parent: %v", err)
+	}
+	receipt, err := InstallProjectRuntime(t.Context(), profile, plan.PlanSHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dependency := filepath.Join(filepath.Dir(receipt.Binary), "../lib/data")
+	_, sent, err = ExecuteProjectRuntimeInstall(t.Context(), profile, plan.PlanSHA256, true, func(context.Context) error {
+		return os.WriteFile(dependency, []byte("changed during authorization"), 0o644)
+	})
+	if sent || !errors.Is(err, ErrProjectRuntimeIneligible) {
+		t.Fatalf("verification returned a stale receipt: sent=%t err=%v", sent, err)
+	}
+}
+
 func runtimeInstallFixture(t *testing.T) (ProjectRuntimeInstallProfile, string, []runtimeTarEntry) {
 	t.Helper()
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {

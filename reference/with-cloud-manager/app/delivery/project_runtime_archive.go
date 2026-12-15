@@ -30,12 +30,12 @@ func validProjectRuntimePath(name string) bool {
 	return true
 }
 
-func (p ProjectRuntimeInstallProfile) extract(ctx context.Context, root *os.Root) error {
+func (p ProjectRuntimeInstallProfile) extract(ctx context.Context, root *os.Root) (retErr error) {
 	file, size, err := p.openArchive()
 	if err != nil {
 		return err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	hash := sha256.New()
 	raw := &io.LimitedReader{R: file, N: size + 1}
 	source := bufio.NewReader(io.TeeReader(raw, hash))
@@ -43,7 +43,7 @@ func (p ProjectRuntimeInstallProfile) extract(ctx context.Context, root *os.Root
 	if err != nil {
 		return errProjectRuntime
 	}
-	defer func() { _ = data.Close() }()
+	defer func() { retErr = errors.Join(retErr, data.Close()) }()
 	data.Multistream(false)
 	expanded := &io.LimitedReader{R: workspaceCopyReader{ctx: ctx, source: data}, N: projectRuntimeMaxTree + 1}
 	if err := p.extractTar(ctx, root, tar.NewReader(expanded)); err != nil {
