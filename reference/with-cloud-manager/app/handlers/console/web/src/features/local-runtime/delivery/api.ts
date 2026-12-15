@@ -16,7 +16,7 @@ import { sameComposeUninstall } from './compose/uninstall'
 import { readComposeCatalogManifest } from './compose-catalog'
 import { readFirewallPlan } from './firewall/schema'
 import { readQuarantineManifest, validQuarantinePath } from './quarantine/schema'
-import { readProjectReleaseManifest } from '../projects/release-schema'
+import { projectDataBackupEvidence, readProjectReleaseManifest } from '../projects/release-schema'
 import { workspaceArchiveFormat } from './workspace-archive-format'
 import { readRuntimeInstallPlan, runtimeEvidence } from './project-runtime/schema'
 import { validContainerLifecyclePlan } from './container-lifecycle/schema'
@@ -223,10 +223,7 @@ export const localOperation = z.object({
   write_authorized_at: time.optional(), run_until: time.optional(),
   receipt: z.object({ sha256: hash, status: z.string(), state: z.string(), recovery: recoveryEvidence.optional(),
     certificate_acme: gatewayACMEEvidence.optional(), certificate_issued: gatewaySelfSignedEvidence.optional(), compose: composeDeploymentEvidence.optional(),
-    project_data_backup: z.strictObject({
-      id: z.string().regex(/^project-data-[a-f0-9]{40}$/u), manifest_sha256: hash, payload_sha256: hash,
-      bytes: z.number().int().positive().max(64 * 1024 ** 3),
-    }).optional(),
+    project_data_backup: projectDataBackupEvidence.optional(),
     runtime: runtimeEvidence.optional(), container: z.object({ container_id: hash }).optional(),
     pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: pitrEvidence.optional(), mysql_pitr: pitrEvidence.optional(),
     clickhouse_keeper: keeperEvidence.optional(), clickhouse_restore: clickHouseRestoreEvidence.optional(),
@@ -238,6 +235,9 @@ export const localOperation = z.object({
       backup.id === readProjectReleaseManifest(plan.manifest)?.data_backup?.snapshot)
   }
   if (backup) return false
+  if (plan.kind === 'site-project-release' && plan.action === 'reclaim-data' && status === 'succeeded') {
+    return receipt?.state === 'data_reclaimed'
+  }
   const proof = receipt?.compose?.uninstall
   if (plan.kind !== 'compose' || plan.action !== 'uninstall' || status !== 'succeeded') return !proof
   const manifest = readComposeCatalogManifest(plan.manifest)

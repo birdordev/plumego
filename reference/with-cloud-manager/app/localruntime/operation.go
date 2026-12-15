@@ -149,7 +149,7 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 func (p OperationPlan) renewable() bool {
 	switch p.Kind {
 	case projectReleaseKind:
-		return p.Action == delivery.ProjectDataBackup && p.projectReleaseBound()
+		return p.projectDataOperation() && p.projectReleaseBound()
 	case hostMountKind:
 		return p.Action == restoreThinCrossPool
 	case "compose":
@@ -377,6 +377,9 @@ func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataBackup {
 		return state == "data_backed_up"
 	}
+	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataReclaim {
+		return state == "data_reclaimed"
+	}
 	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectReclaim {
 		return state == "reclaimed"
 	}
@@ -550,13 +553,16 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 }
 
 func (p OperationPlan) rollbackObserved(state string) bool {
-	if p.Kind == projectReleaseKind && (delivery.ProjectServiceAction(p.Action) || p.Action == projectRegistrationAction || p.Action == delivery.ProjectRetire || p.Action == delivery.ProjectReclaim || p.Action == delivery.ProjectDataBackup) {
+	if p.Kind == projectReleaseKind && (delivery.ProjectServiceAction(p.Action) || p.Action == projectRegistrationAction || p.Action == delivery.ProjectRetire || p.Action == delivery.ProjectReclaim || p.projectDataOperation()) {
 		return false
 	}
 	return (p.Kind == projectReleaseKind || p.Kind == nativeLNMPReleaseKind || p.Kind == siteCertificateBindingKind) && state == "rolled_back" || p.Kind == firewallChangeKind && state == "firewall_reverted"
 }
 
 func (p OperationPlan) rejectionObserved(state string) bool {
+	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataReclaim && state == projectDataReclaimNotStarted {
+		return true
+	}
 	if p.hostServiceBound() && state == serviceNotDispatched {
 		return true
 	}

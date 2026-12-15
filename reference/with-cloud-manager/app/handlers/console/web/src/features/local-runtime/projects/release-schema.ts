@@ -42,15 +42,29 @@ const descriptor = z.strictObject({
   editable_limits: projectResourceLimits.optional(),
 })
 
+const dataBackupPolicy = z.strictObject({ repository_sha256: hash, registry_sha256: hash, retired_sha256: hash })
+const projectDataSnapshot = z.string().regex(/^project-data-[a-f0-9]{40}$/u)
+export const projectDataBackupEvidence = z.strictObject({
+  id: projectDataSnapshot, manifest_sha256: hash, payload_sha256: hash,
+  bytes: z.number().int().positive().max(64 * 1024 ** 3),
+})
+const dataReclaim = z.strictObject({
+  source: z.strictObject({ operation: z.uuid(), snapshot: projectDataBackupEvidence }),
+  plan: z.strictObject({
+    project: projectName, host_sha256: hash, directory_sha256: hash, tree_sha256: hash,
+    snapshot: projectDataBackupEvidence, policy: dataBackupPolicy, protect_until: z.iso.datetime(), sha256: hash,
+  }),
+})
+
 const target = descriptor.extend({
-  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot', 'register', 'retire', 'reclaim', 'backup-data']),
+  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot', 'register', 'retire', 'reclaim', 'backup-data', 'reclaim-data']),
   registration: registrationPolicy.optional(),
-  data_backup: z.strictObject({ repository_sha256: hash, registry_sha256: hash, retired_sha256: hash }).optional(),
+  data_backup: dataBackupPolicy.optional(),
   reclaim: z.strictObject({
     protect_until: z.iso.datetime(), retired_sha256: hash, profiles_sha256: hash, versions: z.number().int().min(1).max(32),
   }).optional(),
 }).refine((target) => (target.action === 'register') === Boolean(target.registration) && (target.action === 'reclaim') === Boolean(target.reclaim) &&
-  (target.action === 'backup-data') === Boolean(target.data_backup))
+  (target.action === 'backup-data' || target.action === 'reclaim-data') === Boolean(target.data_backup))
 
 export const projectReleaseTargets = z.record(hash, target)
 export type ProjectReleaseTarget = z.infer<typeof target>
@@ -71,9 +85,17 @@ const manifest = z.strictObject({
   previous_startup: z.enum(['enabled', 'disabled']).optional(),
   limit_edit: z.strictObject({ limits: projectResourceLimits, artifact_sha256: hash, fragment_sha256: hash }).optional(),
   registration: z.strictObject({ draft: projectRegistrationDraft, candidate: descriptor }).optional(),
-  data_backup: z.strictObject({ tree_sha256: hash, snapshot: z.string().regex(/^project-data-[a-f0-9]{40}$/u) }).optional(),
-}).refine(({ target, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration, data_backup }) => {
+  data_backup: z.strictObject({ tree_sha256: hash, snapshot: projectDataSnapshot }).optional(),
+  data_reclaim: dataReclaim.optional(),
+}).refine(({ target, intent_sha256, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration, data_backup, data_reclaim }) => {
   if ((target.action === 'backup-data') !== Boolean(data_backup)) return false
+  if ((target.action === 'reclaim-data') !== Boolean(data_reclaim)) return false
+  if (data_reclaim) {
+    const { source, plan } = data_reclaim
+    if (plan.project !== target.name || plan.host_sha256 !== target.host_sha256 || plan.sha256 !== intent_sha256 ||
+      Object.keys(plan.policy).some((key) => plan.policy[key as keyof typeof plan.policy] !== target.data_backup?.[key as keyof typeof plan.policy]) ||
+      Object.keys(plan.snapshot).some((key) => plan.snapshot[key as keyof typeof plan.snapshot] !== source.snapshot[key as keyof typeof plan.snapshot])) return false
+  }
   if (target.action === 'register') {
     if (!registration || !target.registration) return false
     const { draft, candidate } = registration
@@ -90,7 +112,7 @@ const manifest = z.strictObject({
       candidate.readiness_probe === target.readiness_probe && !candidate.editable_limits
   }
   if (registration) return false
-  if (target.action === 'reclaim' || target.action === 'backup-data') {
+  if (target.action === 'reclaim' || target.action === 'backup-data' || target.action === 'reclaim-data') {
     return !limit_edit && previous_state === 'retired' && !previous_startup && !previous_fragment_sha256
   }
   if (previous_state === 'retired') return false

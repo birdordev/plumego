@@ -9,43 +9,47 @@ export const operationStatuses: Readonly<Record<string, string | undefined>> = {
   cancelled: translate('delivery.cancelled'),
 }
 
-export const operationKinds: Readonly<Record<string, string | undefined>> = {
-  'compose': translate('delivery.compose'),
-  'site-podman-resource': translate('podman.operations'),
-  'site-docker-resource': translate('docker.resources'),
-  'site-container': translate('delivery.container_action'),
-  'site-container-lifecycle': translate('delivery.container_lifecycle'),
-  'site-content': translate('delivery.site_content'),
-  'workspace-text-edit': translate('workspace_files.title'),
-  'workspace-copy': translate('workspace_files.copy_title'),
-  'workspace-archive': translate('workspace_files.archive_kind'),
-  'workspace-move': translate('workspace_files.move_title'),
-  'workspace-recycle': translate('workspace_files.recycle_title'),
-  'workspace-blob-upload': translate('workspace_files.upload_title'),
-  'site-systemd': translate('delivery.host_service'),
-  'site-process': translate('host_process.title'),
-  'site-mount': translate('host_storage.mounts'),
-  'site-native-lnmp-release': translate('delivery.lnmp_release'),
-  'site-project-release': translate('delivery.project_release'),
-  'site-project-runtime-install': translate('delivery.project_runtime_install'),
-  'colima-profile': translate('ui.local_colima_profile'),
-  'lima-vm': translate('ui.local_lima_vm'),
-  'site-gateway': translate('delivery.gateway'),
-  'site-certificate-bind': translate('certificates.binding'),
-  'site-file-quarantine': translate('quarantine.title'),
-  'site-firewall': translate('firewall.change_title'),
-  'site-mysql-restore': translate('delivery.mysql_restore'),
-  'site-postgres-restore': translate('delivery.postgres'),
-  'site-postgres-stream-restore': translate('delivery.postgres'),
-  'site-recovery-drill': translate('delivery.site_recovery_drill'),
-  'site-pvc-recovery': translate('delivery.pvc_recovery'),
-  'site-postgres-pitr': translate('delivery.postgres_pitr'),
-  'site-mysql-pitr': translate('delivery.mysql_pitr'),
-  'site-clickhouse-keeper': translate('delivery.clickhouse_keeper'),
-  'site-cache-aof-restore': translate('delivery.cache_aof_restore'),
-  'site-clickhouse-restore': translate('delivery.ch_restore'),
-  'kubernetes-install': translate('delivery.kubernetes_install'),
-  'kubernetes-release': translate('pod.release_operation'),
+const operationKinds: Readonly<Record<string, (() => string) | undefined>> = {
+  'compose': () => translate('delivery.compose'),
+  'site-podman-resource': () => translate('podman.operations'),
+  'site-docker-resource': () => translate('docker.resources'),
+  'site-container': () => translate('delivery.container_action'),
+  'site-container-lifecycle': () => translate('delivery.container_lifecycle'),
+  'site-content': () => translate('delivery.site_content'),
+  'workspace-text-edit': () => translate('workspace_files.title'),
+  'workspace-copy': () => translate('workspace_files.copy_title'),
+  'workspace-archive': () => translate('workspace_files.archive_kind'),
+  'workspace-move': () => translate('workspace_files.move_title'),
+  'workspace-recycle': () => translate('workspace_files.recycle_title'),
+  'workspace-blob-upload': () => translate('workspace_files.upload_title'),
+  'site-systemd': () => translate('delivery.host_service'),
+  'site-process': () => translate('host_process.title'),
+  'site-mount': () => translate('host_storage.mounts'),
+  'site-native-lnmp-release': () => translate('delivery.lnmp_release'),
+  'site-project-release': () => translate('delivery.project_release'),
+  'site-project-runtime-install': () => translate('delivery.project_runtime_install'),
+  'colima-profile': () => translate('ui.local_colima_profile'),
+  'lima-vm': () => translate('ui.local_lima_vm'),
+  'site-gateway': () => translate('delivery.gateway'),
+  'site-certificate-bind': () => translate('certificates.binding'),
+  'site-file-quarantine': () => translate('quarantine.title'),
+  'site-firewall': () => translate('firewall.change_title'),
+  'site-mysql-restore': () => translate('delivery.mysql_restore'),
+  'site-postgres-restore': () => translate('delivery.postgres'),
+  'site-postgres-stream-restore': () => translate('delivery.postgres'),
+  'site-recovery-drill': () => translate('delivery.site_recovery_drill'),
+  'site-pvc-recovery': () => translate('delivery.pvc_recovery'),
+  'site-postgres-pitr': () => translate('delivery.postgres_pitr'),
+  'site-mysql-pitr': () => translate('delivery.mysql_pitr'),
+  'site-clickhouse-keeper': () => translate('delivery.clickhouse_keeper'),
+  'site-cache-aof-restore': () => translate('delivery.cache_aof_restore'),
+  'site-clickhouse-restore': () => translate('delivery.ch_restore'),
+  'kubernetes-install': () => translate('delivery.kubernetes_install'),
+  'kubernetes-release': () => translate('pod.release_operation'),
+}
+
+export function operationKindLabel(kind: string) {
+  return Object.hasOwn(operationKinds, kind) ? operationKinds[kind]?.() ?? kind : kind
 }
 
 export const operationActions: Readonly<Record<string, string | undefined>> = {
@@ -183,6 +187,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
 }
 
 export function operationActionLabel(kind: string, action: string) {
+  if (kind === 'site-project-release' && action === 'reclaim-data') return translate('project_data_reclaim.action')
   if (kind === 'site-project-release' && action === 'backup-data') return translate('project_data_backup.action')
   if (kind === 'site-project-release' && action === 'reclaim') return translate('project_reclaim.action')
   if (kind === 'site-project-release' && action === 'retire') return translate('project_retirement.action')
@@ -195,6 +200,8 @@ export function operationActionLabel(kind: string, action: string) {
 }
 
 export function operationReceiptLabel(kind: string, state: string) {
+  if (kind === 'site-project-release' && state === 'data_reclaim_not_started') return translate('project_data_reclaim.not_started')
+  if (kind === 'site-project-release' && state === 'data_reclaimed') return translate('project_data_reclaim.complete')
   if (kind === 'site-project-release' && state === 'data_backed_up') return translate('project_data_backup.complete')
   if (kind === 'site-project-release' && state === 'reclaimed') return translate('project_reclaim.reclaimed')
   if (kind === 'site-project-release' && state === 'retired') return translate('project_retirement.retired')

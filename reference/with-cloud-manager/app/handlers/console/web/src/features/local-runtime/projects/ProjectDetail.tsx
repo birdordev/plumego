@@ -55,6 +55,8 @@ export function ProjectDetail({ connector, project, close, initialEntry }: {
           onClick={() => showPreflight(preflight === 'reclaim' ? undefined : 'reclaim')}>{translate('project_reclaim.action')}</button>
         <button type="button" aria-expanded={preflight === 'backup-data'}
           onClick={() => showPreflight(preflight === 'backup-data' ? undefined : 'backup-data')}>{translate('project_data_backup.action')}</button>
+        <button type="button" aria-expanded={preflight === 'reclaim-data'}
+          onClick={() => showPreflight(preflight === 'reclaim-data' ? undefined : 'reclaim-data')}>{translate('project_data_reclaim.action')}</button>
       </>}
       {before && <button type="button" onClick={() => changePage('')}>{translate('ui.back_to_first_page')}</button>}
     </div>
@@ -81,12 +83,14 @@ function ProjectReleasePage({ target, logs, select, next }: {
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { observation, connector_status, observed_at, releases } = result.data
+  const dataReclaimed = !observation && releases.items.some((entry) =>
+    entry.plan.action === 'reclaim-data' && entry.status === 'succeeded' && entry.receipt?.state === 'data_reclaimed')
   const reclaimed = !observation && releases.items.some((entry) =>
     entry.plan.action === 'reclaim' && entry.status === 'succeeded' && entry.receipt?.state === 'reclaimed')
   return <>
     {observation && <ObservationAge status={connector_status} observedAt={observed_at} />}
     <DetailFields fields={[
-      [translate('ui.status'), reclaimed ? translate('project_reclaim.reclaimed') : observedProjectState(observation)],
+      [translate('ui.status'), dataReclaimed ? translate('project_data_reclaim.complete') : reclaimed ? translate('project_reclaim.reclaimed') : observedProjectState(observation)],
       [translate('delivery.project_current_version'), observation?.current_version ?? '—'],
       [translate('host_service.boot_status'), projectStartupLabel(observation?.startup)],
     ]} />

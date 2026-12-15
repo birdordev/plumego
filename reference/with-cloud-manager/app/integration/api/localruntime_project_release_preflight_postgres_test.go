@@ -46,7 +46,7 @@ func TestNativeProjectRegistrationApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	plans["register-upload-missing"] = plans["register-uploaded"]
-	testNativeProjectWebApproval(t, plans, []nativeProjectCase{
+	cases := []nativeProjectCase{
 		{"00000000-0000-4000-8000-000000000078", "register", "ready"},
 		{"00000000-0000-4000-8000-000000000079", "deploy", "ready"},
 		{"00000000-0000-4000-8000-000000000080", "register-v2", "ready"},
@@ -58,7 +58,23 @@ func TestNativeProjectRegistrationApproval(t *testing.T) {
 		{"00000000-0000-4000-8000-000000000087", "register-upload-missing", "ready"},
 		{"00000000-0000-4000-8000-000000000088", "register-uploaded", "ready"},
 		{"00000000-0000-4000-8000-000000000089", "backup-data", "ready"},
-	})
+	}
+	if path := os.Getenv("CMP_TEST_PROJECT_DATA_RECLAIM_PLAN"); path != "" {
+		if os.Getenv("CMP_TEST_PROJECT_DATA_BACKUP_PROOF") == "" {
+			t.Fatal("requires the backup receipt for the site reclaim plan")
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan localruntime.OperationPlan
+		if err := json.Unmarshal(raw, &plan); err != nil {
+			t.Fatal(err)
+		}
+		plans[delivery.ProjectDataReclaim] = plan
+		cases = append(cases, nativeProjectCase{"00000000-0000-4000-8000-000000000091", delivery.ProjectDataReclaim, "ready"})
+	}
+	testNativeProjectWebApproval(t, plans, cases)
 }
 
 func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.OperationPlan, cases []nativeProjectCase) {
@@ -108,7 +124,10 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 			continue
 		}
 		var manifest struct {
-			Target       json.RawMessage
+			Target      json.RawMessage
+			DataReclaim struct {
+				Source json.RawMessage
+			} `json:"data_reclaim"`
 			Registration struct {
 				Draft delivery.ProjectRegistrationDraft
 			}
@@ -137,6 +156,14 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 		}
 		send("POST", claimURL, "agent", targets, 200, nil)
 		input := map[string]any{"id": tc.id, "profile": key, "generation": target.Generation}
+		if plan.Action == delivery.ProjectDataReclaim {
+			send("POST", preflight, "admin", input, 409, nil)
+			input["data_reclaim"] = manifest.DataReclaim.Source
+			send("POST", preflight, "viewer", input, 403, nil)
+			alterNativeProjectBackupReceipt(t, db, true)
+			send("POST", preflight, "admin", input, 409, nil)
+			alterNativeProjectBackupReceipt(t, db, false)
+		}
 		if plan.Action == "register" {
 			invalid := manifest.Registration.Draft
 			invalid.Limits.CPUMilli = target.Registration.Limits.CPUMilli + 1
@@ -156,6 +183,11 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 		if tc.action == "register-upload-missing" {
 			send("PUT", item+"/receipt", "agent", receiptInput, 409, nil)
 			continue
+		}
+		if plan.Action == delivery.ProjectDataReclaim {
+			alterNativeProjectBackupReceipt(t, db, true)
+			send("PUT", item+"/receipt", "agent", receiptInput, 409, nil)
+			alterNativeProjectBackupReceipt(t, db, false)
 		}
 		send("PUT", item+"/receipt", "agent", receiptInput, 200, nil)
 		var displayed localruntime.ConnectorPreflightState
@@ -200,6 +232,8 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 			result = "reclaimed"
 		case "backup-data":
 			result = "data_backed_up"
+		case delivery.ProjectDataReclaim:
+			result = "data_reclaimed"
 		case "stop":
 			result = "stopped"
 		case delivery.ServiceEnableAtBoot:
@@ -212,7 +246,16 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 		send("POST", claimURL, "agent", empty, 200, nil)
 		send("POST", op+"/authorize", "agent", lease, 409, nil)
 		send("POST", claimURL, "agent", targets, 200, nil)
+		if plan.Action == delivery.ProjectDataReclaim {
+			alterNativeProjectBackupReceipt(t, db, true)
+			send("POST", op+"/authorize", "agent", lease, 409, nil)
+			alterNativeProjectBackupReceipt(t, db, false)
+		}
 		send("POST", op+"/authorize", "agent", lease, 200, nil)
+		if plan.Action == delivery.ProjectDataReclaim {
+			lease = observeProjectDataReclaim(t, db, send, tc.id, op, claimURL, claimOperation, plan, work, targets)
+			receipt["lease"] = lease["lease"]
+		}
 		if delivery.ServiceStartupAction(plan.Action) || plan.Action == "register" || plan.Action == "retire" || plan.Action == "reclaim" {
 			send("PUT", op+"/receipt", "agent", map[string]string{"lease": work.Lease, "sha256": plan.SHA256,
 				"status": "succeeded", "state": "running"}, 409, nil)

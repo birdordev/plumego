@@ -104,10 +104,16 @@ func projectReleasePreflightHTTP() connectorPreflightHTTP[projectReleaseTargets,
 	limits := openapi.Schema{Type: "object",
 		Properties: map[string]openapi.Schema{"memory_mib": openapi.Integer, "cpu_milli": openapi.Integer}}
 	return connectorPreflightHTTP[projectReleaseTargets, projectReleasePreflightInput]{
-		preflights: projectReleasePreflights(), segment: projectReleaseSegment, operationName: "ProjectRelease", description: "native project registration, releases and service actions",
+		preflights: projectReleasePreflights(), segment: projectReleaseSegment, operationName: "ProjectRelease", description: "native project releases, service actions and retired data protection",
 		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 192 << 10, receiptLimit: localOperationPlanLimit,
 		requestOptions: map[string]openapi.Schema{
 			"limits": limits,
+			"data_reclaim": {Type: "object", Properties: map[string]openapi.Schema{
+				"operation": openapi.String,
+				"snapshot": {Type: "object",
+					Properties: map[string]openapi.Schema{"id": openapi.String, "manifest_sha256": openapi.String,
+						"payload_sha256": openapi.String, "bytes": openapi.Integer}},
+			}},
 			"registration": {Type: "object",
 				Properties: map[string]openapi.Schema{"name": openapi.String, "version": openapi.String, "limits": limits,
 					"upload": {Type: "object", Properties: map[string]openapi.Schema{"id": openapi.String, "workspace": openapi.String,

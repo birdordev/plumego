@@ -90,6 +90,11 @@ func (f connectorPreflights[C, I]) request(ctx context.Context, s Store, token s
 		if !input.matches(targets) {
 			return ErrConflict
 		}
+		if f.checkInput != nil {
+			if err := f.checkInput(ctx, tx, scope, connector, targets, input); err != nil {
+				return err
+			}
+		}
 		result, err = scanConnectorPreflight(tx.QueryRowContext(ctx, `INSERT INTO `+f.table+` AS p
 			(tenant_id,project_id,connector_id,id,requester,requester_revision,input,state,expires_at)
 			SELECT $1,$2,$3,$4,$5,$6,$7::jsonb,'pending',statement_timestamp()+make_interval(secs=>$8::int)
@@ -193,7 +198,7 @@ func (f connectorPreflights[C, I]) submit(ctx context.Context, s Store, token st
 			return ErrConflict
 		}
 		if manifest, ok := state.Plan.projectReleaseManifest(); ok {
-			if err := checkProjectArtifactUpload(ctx, tx, scope, connector, manifest); err != nil {
+			if err := checkProjectReleaseReferences(ctx, tx, scope, connector, manifest); err != nil {
 				return err
 			}
 		}

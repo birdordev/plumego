@@ -1,0 +1,11 @@
+{
+  "project_data_reclaim.action": "回收退役專案資料",
+  "project_data_reclaim.backup": "復原備份操作",
+  "project_data_reclaim.no_backups": "目前頁面沒有符合條件的備份",
+  "project_data_reclaim.no_targets": "此站點沒有該專案的資料回收目標",
+  "project_data_reclaim.preflight": "預檢資料回收",
+  "project_data_reclaim.ineligible": "無法核驗所選備份、保留期限或退役目錄",
+  "project_data_reclaim.not_started": "來源目錄尚未隔離",
+  "project_data_reclaim.complete": "專案資料已回收",
+  "project_data_reclaim.effect": "站點將保護已核驗的快照，再刪除退役專案的資料目錄。"
+}

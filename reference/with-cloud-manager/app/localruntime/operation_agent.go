@@ -193,7 +193,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		receipt.Status, receipt.State = operationRejected, "precondition_failed"
 	}
 	if !execute && (op.Plan.firewallBound() || op.Plan.gatewayReleaseBound() || op.Plan.Kind == siteQuarantineKind ||
-		op.Plan.hostSnapshotBound() || op.Plan.Kind == projectReleaseKind && op.Plan.Action == delivery.ProjectDataBackup) &&
+		op.Plan.hostSnapshotBound() || op.Plan.projectDataOperation()) &&
 		receipt.State == "unverified" {
 		return false, logErr
 	}

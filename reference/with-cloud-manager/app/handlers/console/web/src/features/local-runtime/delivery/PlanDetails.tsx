@@ -7,7 +7,7 @@ import { readGatewayRetirement } from './gateway-retirement'
 import { readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySelfSignedManifest } from './gateway-certificate'
 import { nativeLNMPModeLabel, readNativeLNMPApproval } from './native-lnmp'
 import { dateText } from '../format'
-import { operationActionLabel, operationKinds, operationReceiptLabel } from './labels'
+import { operationActionLabel, operationKindLabel, operationReceiptLabel } from './labels'
 import { readPVCRecoveryPlan } from './pvcRecovery'
 import { readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { readKeeperPlan } from './keeper'
@@ -79,7 +79,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
       : plan.kind === 'site-mount' && plan.action === 'restore-thin-snapshot' ? translate('host_storage.thin_restores')
       : plan.kind === 'site-mount' && plan.action === 'create-thin-snapshot' ? translate('host_storage.thin_snapshots')
       : plan.kind === 'site-mount' && (plan.action === 'grow-thin-pool' || plan.action === 'create-thin-pool' || plan.action === 'retire-thin-pool') ? translate('host_storage.thin_pools')
-      : isVolumeGroupAction(plan.action) && plan.kind === 'site-mount' ? translate('host_storage.volume_groups') : operationKinds[plan.kind] ?? plan.kind],
+      : isVolumeGroupAction(plan.action) && plan.kind === 'site-mount' ? translate('host_storage.volume_groups') : operationKindLabel(plan.kind)],
     [translate('ui.operation'), operationActionLabel(plan.kind, plan.action)],
     [translate('pod.release_target'), plan.target],
   )

@@ -5,15 +5,16 @@ import type { LocalOperation } from '../delivery/api'
 import { ConnectorPreflightPanel } from '../delivery/ConnectorPreflightPanel'
 import { defineConnectorPreflight } from '../delivery/connector-preflight-api'
 import { operationActionLabel } from '../delivery/labels'
+import { ProjectDataReclaim } from './ProjectDataReclaim'
 import { ProjectReleaseLimits, projectReleaseLimitInput } from './ProjectReleaseLimits'
 import { projectReleaseTargets, projectServiceAction } from './release-schema'
 
-export type ProjectPreflightMode = 'release' | 'service' | 'retire' | 'reclaim' | 'backup-data'
+export type ProjectPreflightMode = 'release' | 'service' | 'retire' | 'reclaim' | 'backup-data' | 'reclaim-data'
 
 function projectPreflight(name: string, mode: ProjectPreflightMode) {
   const matches = (action: string) => {
     if (mode === 'service') return projectServiceAction(action)
-    if (mode === 'retire' || mode === 'reclaim' || mode === 'backup-data') return action === mode
+    if (mode === 'retire' || mode === 'reclaim' || mode === 'backup-data' || mode === 'reclaim-data') return action === mode
     return action === 'deploy' || action === 'rollback'
   }
   const api = defineConnectorPreflight('project-release', projectReleaseTargets,
@@ -31,6 +32,7 @@ export function ProjectReleasePreflight({ connector, project, mode, saved }: {
   connector: string; project: string; mode: ProjectPreflightMode; saved: (operation: LocalOperation) => void;
 }) {
   const api = useMemo(() => projectPreflight(project, mode), [project, mode])
+  if (mode === 'reclaim-data') return <ProjectDataReclaim connector={connector} project={project} saved={saved} api={api} />
   if (mode === 'backup-data') return <ConnectorPreflightPanel connector={connector} saved={saved} api={api}
     labels={{
       title: translate('project_data_backup.action'),

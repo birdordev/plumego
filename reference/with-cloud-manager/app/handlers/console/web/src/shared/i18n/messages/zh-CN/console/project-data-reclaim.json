@@ -1,0 +1,11 @@
+{
+  "project_data_reclaim.action": "回收退役项目数据",
+  "project_data_reclaim.backup": "恢复备份操作",
+  "project_data_reclaim.no_backups": "当前页没有符合条件的备份",
+  "project_data_reclaim.no_targets": "此站点没有该项目的数据回收目标",
+  "project_data_reclaim.preflight": "预检数据回收",
+  "project_data_reclaim.ineligible": "无法核验所选备份、保留期限或退役目录",
+  "project_data_reclaim.not_started": "源目录尚未隔离",
+  "project_data_reclaim.complete": "项目数据已回收",
+  "project_data_reclaim.effect": "站点将保护已核验的快照，再删除退役项目的数据目录。"
+}

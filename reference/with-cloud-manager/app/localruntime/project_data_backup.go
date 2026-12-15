@@ -14,8 +14,9 @@ const maxProjectDataBackups = 8
 var projectDataSnapshotID = regexp.MustCompile(`^project-data-[a-f0-9]{40}$`)
 
 type projectDataBackupProfile struct {
-	Project    string `json:"project"`
-	Repository string `json:"repository"`
+	Project      string `json:"project"`
+	Repository   string `json:"repository"`
+	AllowReclaim bool   `json:"allow_reclaim,omitempty"`
 }
 
 func validProjectDataBackupProfiles(cfg collectorConfig) bool {

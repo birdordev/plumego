@@ -158,6 +158,10 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			(current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt != nil) {
 			return ErrConflict
 		}
+		if receipt.State == projectDataReclaimNotStarted &&
+			(current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt == nil) {
+			return ErrConflict
+		}
 		observedRejection := receipt.Status == operationRejected && current.Plan.rejectionObserved(receipt.State) &&
 			current.Status == operationUncertain && lease != ""
 		if current.Status != operationClaimed &&

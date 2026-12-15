@@ -54,17 +54,17 @@ func publishProtectedMarker(root *os.Root, name, digest string) error {
 	return syncWorkspaceFolder(root)
 }
 
-func (s projectDataReclaimSession) apply(ctx context.Context) error {
+func (s projectDataReclaimSession) apply(ctx context.Context, request projectDataReclaimRequest) error {
 	detached := filepath.Join(s.quarantine, "data")
-	armed, err := protectedMarker(s.journal, projectDataReclaimApproval, s.plan.SHA256)
+	armed, err := protectedMarker(s.journal, projectDataReclaimApproval, s.markerSHA)
 	if err != nil {
 		return err
 	}
-	purging, err := protectedMarker(s.journal, projectDataReclaimPurging, s.plan.SHA256)
+	purging, err := protectedMarker(s.journal, projectDataReclaimPurging, s.markerSHA)
 	if err != nil {
 		return err
 	}
-	complete, err := protectedMarker(s.journal, projectDataReclaimComplete, s.plan.SHA256)
+	complete, err := protectedMarker(s.journal, projectDataReclaimComplete, s.markerSHA)
 	if err != nil || purging && !armed || complete && !purging {
 		return errors.Join(ErrProjectReleaseIneligible, err)
 	}
@@ -85,15 +85,38 @@ func (s projectDataReclaimSession) apply(ctx context.Context) error {
 		if detachedErr == nil || purging {
 			return ErrProjectReleaseIneligible
 		}
-		if err := s.detach(ctx, detached); err != nil {
+		if request.authorize == nil {
+			if !request.resume {
+				return errProjectDataReclaimPending
+			}
+			if err := s.verifyDirectory(s.active); err != nil {
+				return err
+			}
+			if armed {
+				// 原执行租约已让位于对账租约，撤下尚未使用的隔离许可。
+				if err := s.journal.Remove(projectDataReclaimApproval); err != nil {
+					return err
+				}
+				if err := syncWorkspaceFolder(s.journal); err != nil {
+					return err
+				}
+			}
+			return ErrProjectDataReclaimNotStarted
+		}
+		if err := s.detach(ctx, detached, request.authorize); err != nil {
 			return err
 		}
-	case !armed || detachedErr != nil && !purging:
+	case !armed:
+		return errProjectDataReclaimPending
+	case detachedErr != nil && !purging:
 		return ErrProjectReleaseIneligible
 	default:
 		if err := s.repo.requireProjectDataPin(s.plan.Snapshot); err != nil {
 			return err
 		}
+	}
+	if request.authorize == nil && !request.resume {
+		return errProjectDataReclaimPending
 	}
 	if !purging {
 		if err := s.verifyQuarantine(); err != nil {
@@ -105,21 +128,30 @@ func (s projectDataReclaimSession) apply(ctx context.Context) error {
 		if err := s.verifyTree(ctx, detached); err != nil {
 			return err
 		}
-		if err := publishProtectedMarker(s.journal, projectDataReclaimPurging, s.plan.SHA256); err != nil {
+		if err := publishProtectedMarker(s.journal, projectDataReclaimPurging, s.markerSHA); err != nil {
 			return err
 		}
 	}
 	return s.finish(ctx, detached)
 }
 
-func (s projectDataReclaimSession) detach(ctx context.Context, detached string) error {
+func (s projectDataReclaimSession) detach(ctx context.Context, detached string, authorize func(context.Context) error) error {
 	if err := s.verifyTree(ctx, s.active); err != nil {
+		return err
+	}
+	if err := errors.Join(s.verifyRetired(ctx), ctx.Err()); err != nil {
+		return err
+	}
+	if err := authorize(ctx); err != nil {
+		return restorePhase("authorization", err)
+	}
+	if err := errors.Join(s.verifyTree(ctx, s.active), ctx.Err()); err != nil {
 		return err
 	}
 	if err := s.repo.pinProjectData(s.plan.Snapshot); err != nil {
 		return err
 	}
-	if err := publishProtectedMarker(s.journal, projectDataReclaimApproval, s.plan.SHA256); err != nil {
+	if err := publishProtectedMarker(s.journal, projectDataReclaimApproval, s.markerSHA); err != nil {
 		return err
 	}
 	if err := s.parent.Mkdir(s.quarantine, 0700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -183,5 +215,5 @@ func (s projectDataReclaimSession) finish(ctx context.Context, detached string) 
 	if err := syncWorkspaceFolder(s.parent); err != nil {
 		return err
 	}
-	return publishProtectedMarker(s.journal, projectDataReclaimComplete, s.plan.SHA256)
+	return publishProtectedMarker(s.journal, projectDataReclaimComplete, s.markerSHA)
 }

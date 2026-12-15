@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/internal/identity"
 )
 
@@ -176,7 +177,9 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 			return Operation{}, err
 		}
 	}
-	if op.Plan.projectReleaseBound() {
+	// 隔离后目录会撤下，续租仍由原授权、审批身份和执行租约约束。
+	detachedReclaimRenewal := renewal && op.WriteAuthorizedAt != nil && op.Plan.Action == delivery.ProjectDataReclaim
+	if op.Plan.projectReleaseBound() && !detachedReclaimRenewal {
 		if err := checkProjectReleaseCatalog(ctx, tx, scope, id, op.Plan); err != nil {
 			return Operation{}, err
 		}

@@ -1,6 +1,12 @@
 package localruntime
 
-import "time"
+import (
+	"context"
+	"database/sql"
+	"time"
+
+	"with-cloud-manager/internal/identity"
+)
 
 type ConnectorPreflightState struct {
 	ID        string         `json:"id"`
@@ -36,6 +42,7 @@ type preflightInput[C preflightCatalog] interface {
 type connectorPreflights[C preflightCatalog, I preflightInput[C]] struct {
 	table, catalog, events string
 	renewable              bool
+	checkInput             func(context.Context, *sql.Tx, identity.Scope, string, C, I) error
 }
 
 func (f connectorPreflights[C, I]) lifetimeSeconds() int {

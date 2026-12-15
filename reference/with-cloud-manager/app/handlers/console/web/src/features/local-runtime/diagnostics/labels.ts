@@ -1,6 +1,6 @@
 import { translate } from '@/shared/i18n/runtime'
 import { fleetLayers, fleetStates } from '../FleetTimeline'
-import { operationKinds, operationStatuses } from '../delivery/labels'
+import { operationKindLabel, operationStatuses } from '../delivery/labels'
 import type { DiagnosticEvent, DiagnosticSource } from './api'
 
 export const diagnosticSources: Record<DiagnosticSource, string> = {
@@ -67,7 +67,7 @@ export function diagnosticCode(event: DiagnosticEvent) {
 
 export function diagnosticContext(event: DiagnosticEvent) {
   switch (event.source) {
-    case 'operation': return label(operationKinds, event.context)
+    case 'operation': return operationKindLabel(event.context)
     case 'alert': return label(alertRules, event.context)
     case 'fleet': return label(fleetLayers, event.context)
     default: return event.context

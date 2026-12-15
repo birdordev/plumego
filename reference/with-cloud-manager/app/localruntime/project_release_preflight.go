@@ -35,7 +35,7 @@ func (t projectReleaseTarget) key() string {
 }
 
 func (t projectReleaseTarget) valid() bool {
-	if t.Action == delivery.ProjectDataBackup {
+	if t.Action == delivery.ProjectDataBackup || t.Action == delivery.ProjectDataReclaim {
 		return t.Valid() && t.DataBackup.Valid() && t.Registration == (delivery.ProjectRegistrationPolicy{}) &&
 			t.Reclaim == (delivery.ProjectReclaimPolicy{})
 	}
@@ -61,7 +61,7 @@ func (t projectReleaseTargets) empty() bool { return len(t) == 0 }
 
 func (t projectReleaseTargets) valid() bool {
 	actions := projectReleaseActions()
-	if t == nil || len(t) > delivery.MaxProjectReleaseProfiles*(len(actions)+1)+maxProjectRegistrations+maxProjectDataBackups {
+	if t == nil || len(t) > delivery.MaxProjectReleaseProfiles*(len(actions)+1)+maxProjectRegistrations+2*maxProjectDataBackups {
 		return false
 	}
 	for key, item := range t {
@@ -73,23 +73,25 @@ func (t projectReleaseTargets) valid() bool {
 }
 
 type projectReleasePreflightInput struct {
-	ID         string                             `json:"id"`
-	Profile    string                             `json:"profile"`
-	Generation string                             `json:"generation"`
-	Limits     *delivery.ProjectResourceLimits    `json:"limits,omitempty"`
-	Draft      *delivery.ProjectRegistrationDraft `json:"registration,omitempty"`
+	ID          string                             `json:"id"`
+	Profile     string                             `json:"profile"`
+	Generation  string                             `json:"generation"`
+	Limits      *delivery.ProjectResourceLimits    `json:"limits,omitempty"`
+	Draft       *delivery.ProjectRegistrationDraft `json:"registration,omitempty"`
+	DataReclaim *projectDataReclaimSource          `json:"data_reclaim,omitempty"`
 }
 
 func (i projectReleasePreflightInput) preflightID() string { return i.ID }
 
 func (i projectReleasePreflightInput) valid() bool {
 	return workspaceJobID.MatchString(i.ID) && validSHA(i.Profile) && validSHA(i.Generation) &&
-		(i.Limits == nil || i.Limits.Valid()) && (i.Draft == nil || i.Limits == nil && i.Draft.Valid())
+		(i.Limits == nil || i.Limits.Valid()) && (i.Draft == nil || i.Limits == nil && i.Draft.Valid()) &&
+		(i.DataReclaim == nil || i.Draft == nil && i.Limits == nil && i.DataReclaim.valid())
 }
 
 func (i projectReleasePreflightInput) matches(targets projectReleaseTargets) bool {
 	target, ok := targets[i.Profile]
-	if !ok || target.Generation != i.Generation {
+	if !ok || target.Generation != i.Generation || (target.Action == delivery.ProjectDataReclaim) != (i.DataReclaim != nil) {
 		return false
 	}
 	if target.Action == projectRegistrationAction {
@@ -102,6 +104,10 @@ func (i projectReleasePreflightInput) matches(targets projectReleaseTargets) boo
 func (i projectReleasePreflightInput) matchesPlan(plan OperationPlan) bool {
 	m, ok := plan.projectReleaseManifest()
 	if !ok || !plan.valid() || m.Target.key() != i.Profile || m.Target.Generation != i.Generation {
+		return false
+	}
+	if (m.DataReclaim != nil) != (i.DataReclaim != nil) ||
+		m.DataReclaim != nil && m.DataReclaim.Source != *i.DataReclaim {
 		return false
 	}
 	if m.DataBackup != nil && m.DataBackup.Snapshot != delivery.ProjectDataSnapshotID(i.ID) {
@@ -126,7 +132,7 @@ func (i projectReleasePreflightInput) matchesCatalogPlan(targets projectReleaseT
 
 func projectReleasePreflights() connectorPreflights[projectReleaseTargets, projectReleasePreflightInput] {
 	return connectorPreflights[projectReleaseTargets, projectReleasePreflightInput]{
-		table: "cmp_local_project_release_preflights", catalog: "project_release_targets", events: "local_project_release_preflight_", renewable: true,
+		table: "cmp_local_project_release_preflights", catalog: "project_release_targets", events: "local_project_release_preflight_", renewable: true, checkInput: checkProjectReleaseInput,
 	}
 }
 
@@ -142,7 +148,7 @@ func checkProjectReleaseCatalog(ctx context.Context, tx *sql.Tx, scope identity.
 	if targets[m.Target.key()] != m.Target || plan.Action == delivery.ProjectReclaim && time.Now().Before(m.Target.Reclaim.ProtectUntil) {
 		return ErrConflict
 	}
-	return checkProjectArtifactUpload(ctx, tx, scope, connector, m)
+	return checkProjectReleaseReferences(ctx, tx, scope, connector, m)
 }
 
 func PruneProjectReleasePreflights(ctx context.Context, tx *sql.Tx, tenant, project string) error {
@@ -171,6 +177,11 @@ func (a agent) pollProjectReleasePreflights(ctx context.Context) error {
 					switch target.Action {
 					case delivery.ProjectReclaim:
 						return prepareProjectReclaim(ctx, a.config, paths[work.Profile], target)
+					case delivery.ProjectDataReclaim:
+						if work.DataReclaim == nil {
+							return nil, ErrConflict
+						}
+						return prepareProjectDataReclaim(ctx, a.config, paths[work.Profile], target, *work.DataReclaim)
 					case delivery.ProjectDataBackup:
 						return prepareProjectDataBackup(ctx, a.config, paths[work.Profile], target, work.ID)
 					}
@@ -253,6 +264,10 @@ func describeProjectReleaseCatalog(ctx context.Context, cfg collectorConfig) (pr
 		}
 		target := projectReleaseTarget{ProjectReleaseDescriptor: descriptor, Action: delivery.ProjectDataBackup, DataBackup: policy}
 		targets[target.key()], paths[target.key()] = target, backup.Repository
+		if backup.AllowReclaim {
+			target.Action = delivery.ProjectDataReclaim
+			targets[target.key()], paths[target.key()] = target, backup.Repository
+		}
 	}
 	for _, path := range cfg.ProjectRegistrations {
 		target, err := describeProjectRegistration(path, cfg.ProjectRegistry)

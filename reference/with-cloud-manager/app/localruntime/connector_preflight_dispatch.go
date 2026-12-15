@@ -95,7 +95,7 @@ func (f connectorPreflights[C, I]) settle(ctx context.Context, s Store, token st
 				return ErrConflict
 			}
 			if manifest, ok := receipt.Plan.projectReleaseManifest(); ok {
-				if err := checkProjectArtifactUpload(ctx, tx, scope, connector, manifest); err != nil {
+				if err := checkProjectReleaseReferences(ctx, tx, scope, connector, manifest); err != nil {
 					return err
 				}
 			}
