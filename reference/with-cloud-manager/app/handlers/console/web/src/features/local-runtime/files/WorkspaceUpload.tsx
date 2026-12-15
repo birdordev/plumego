@@ -3,7 +3,8 @@ import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import type { WorkspaceSource } from './api'
 import { allowsWorkspacePath } from './workspace-write-actions'
-import { openUploadCheckpoint, retainUploadReceipt, type UploadCheckpoint, type UploadCheckpointStore } from './workspace-upload-checkpoint'
+import { newUploadCheckpoint, openUploadCheckpoint, retainUploadReceipt,
+  type UploadCheckpoint, type UploadCheckpointStore } from './workspace-upload-checkpoint'
 import { discardWorkspaceUpload, getWorkspaceUpload, prepareWorkspaceUpload, sendWorkspaceUpload,
   submitWorkspaceUpload, type UploadDraft } from './workspace-uploads'
 
@@ -166,7 +167,7 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
     signal.throwIfAborted()
     setHashOffset(undefined)
     draft.current = upload
-    let next = current ?? { manifest: upload.manifest, expiresAt: Date.now() + 60 * 60 * 1000 }
+    let next = current ?? newUploadCheckpoint(upload.manifest)
     setCheckpoint(next)
     if (!current) await persist(next)
     await sendWorkspaceUpload(upload, async (offset, expiresAt) => {

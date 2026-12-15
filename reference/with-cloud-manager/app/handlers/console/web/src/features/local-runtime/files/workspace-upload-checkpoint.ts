@@ -20,6 +20,10 @@ type SealedCheckpoint = { id: string; expiresAt: number; iv: Uint8Array<ArrayBuf
 
 const retentionEnd = (value: UploadCheckpoint) => Math.max(value.expiresAt, value.recoverUntil ?? 0)
 
+export function newUploadCheckpoint(manifest: UploadCheckpoint['manifest']): UploadCheckpoint {
+  return { manifest, expiresAt: Date.now() + 60 * 60 * 1000 }
+}
+
 export function retainUploadReceipt(value: UploadCheckpoint): UploadCheckpoint {
   return { ...value, recoverUntil: Date.now() + 24 * 60 * 60 * 1000 }
 }
