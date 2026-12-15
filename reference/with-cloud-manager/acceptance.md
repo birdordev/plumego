@@ -467,6 +467,8 @@
 
 同日验证项目详情直接发起 Compose 预检。独立 PostgreSQL 18.4 拒绝不匹配的项目名、运行时和引擎，执行器领取时取得原范围。发布和命名卷清理通过审批与回执回读。旧审批在目录开始上报同一引擎摘要后仍可执行。Chrome 使用 API 夹具验证简体中文、繁体中文和英文的目录过滤、回滚预览和提交后历史刷新。 [Compose 项目交付](docs/operations/podman-compose.md)
 
+同日通过两个真实 rootless Podman 6.2.1 引擎及 Compose 5.1.4 验证同名同版本的目录与配置解析。相同版本的批准计划分别选中各自的引擎套接字。独立 PostgreSQL 18.4 验证了旧目录键仍能领取预检、同一引擎的版本制品不能改写，以及另一引擎的发布回执不能作为本引擎的回滚依据。Chrome 使用 API 夹具验证了三个语言的目录引擎标识和项目筛选。 [跨引擎登记](docs/operations/podman-compose.md)
+
 ## Linux 主机诊断时间线验收记录
 
 2026-12-16 在独立 PostgreSQL 18.4 使用竞态检查运行 `TestAcceptanceLocalHostDiagnosticTimeline`。同一连接器的主机服务、维护操作和指标告警合并在同一视图。其他主机、其他连接器及连接器级采样告警保持各自的作用域。两页读取 58 条事件并沿用同一时间上界，跨主机使用旧游标返回 400。Chrome 使用 API 夹具验证三语窄屏入口、允许的来源和清除筛选。检查范围对应质量规则第 17–25、26–31、42、45–47 项。 [主机诊断时间线](docs/operations/diagnostic-timeline.md)

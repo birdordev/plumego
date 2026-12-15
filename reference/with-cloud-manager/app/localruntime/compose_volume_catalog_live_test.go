@@ -64,7 +64,7 @@ func TestLiveComposeVolumeCatalog(t *testing.T) {
 	}
 	preflight := func(logical string) (*OperationPlan, error) {
 		t.Helper()
-		key := (composeCatalogTarget{Project: project, Version: "v1", Action: composeVolumeRemove, Volume: logical}).key()
+		key := testComposeCatalogKey(project, "v1", composeVolumeRemove, "podman", engine, logical)
 		target := targets[key]
 		input := composeCatalogInput{ID: "00000000-0000-4000-8000-000000000001", Profile: key, Generation: target.Generation}
 		plan, err := prepareComposeCatalog(ctx, cfg, input, target, entries[key])

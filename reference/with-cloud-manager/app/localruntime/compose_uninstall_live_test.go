@@ -101,7 +101,7 @@ func TestLiveComposeCatalogUninstall(t *testing.T) {
 		if err != nil {
 			return Operation{}, err
 		}
-		key := composeCatalogKey(project, app.Version, action)
+		key := testComposeCatalogKey(project, app.Version, action, runtime, engine, "")
 		input := composeCatalogInput{ID: strings.ToLower(rand.Text()), Profile: key, Generation: targets[key].Generation}
 		plan, err := prepareComposeCatalog(ctx, cfg, input, targets[key], entries[key])
 		if err != nil {

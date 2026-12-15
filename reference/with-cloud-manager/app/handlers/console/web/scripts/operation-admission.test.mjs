@@ -105,6 +105,10 @@ test('lists only missing, registry-qualified images of an approved Compose relea
   ], pull_images: ['web'] }
   const parse = (value) => readComposeCatalogManifest(JSON.stringify(value))
   assert.deepEqual(parse(plan), plan)
+  const scoped = { ...target, key_version: 2, engine_sha256: hash }
+  assert.deepEqual(parse({ ...plan, target: scoped })?.target, scoped)
+  assert.equal(parse({ ...plan, target: { ...scoped, engine_sha256: 'b'.repeat(64) } }), undefined)
+  assert.equal(parse({ ...plan, target: { ...target, key_version: 2 } }), undefined)
   for (const pending of [[], ['worker'], ['web', 'web'], ['web', 'database']]) {
     assert.equal(parse({ ...plan, pull_images: pending }), undefined)
   }

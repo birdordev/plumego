@@ -61,7 +61,7 @@ func configuredComposeAnchor(cfg collectorConfig, entry composeCatalogEntry) (de
 	return base, nil
 }
 
-func findComposeRevision(cfg collectorConfig, plan OperationPlan) (delivery.ComposeBundle, bool, error) {
+func findComposeRevision(cfg collectorConfig, plan OperationPlan, engine composeProfileEngine) (delivery.ComposeBundle, bool, error) {
 	if !delivery.IsComposeRevision(plan.Version) {
 		return delivery.ComposeBundle{}, false, nil
 	}
@@ -76,7 +76,7 @@ func findComposeRevision(cfg collectorConfig, plan OperationPlan) (delivery.Comp
 			loadErr = errors.Join(loadErr, err)
 			continue
 		}
-		if base.Application.Name != plan.Target {
+		if base.Application.Name != plan.Target || !engine.matches(base.Target.Runtime, base.Target.EngineID) {
 			continue
 		}
 		bundle, err := delivery.ReadComposeRevision(base, anchor.ConfigurationRoot, plan.Version)

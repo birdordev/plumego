@@ -63,7 +63,7 @@ func TestLiveComposeConfigurationRevision(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		key := composeCatalogKey(project, version, action)
+		key := testComposeCatalogKey(project, version, action, runtime, engine, "")
 		id := strings.ToLower(rand.Text())
 		work := composeCatalogInput{ID: id, Profile: key, Generation: targets[key].Generation, Draft: draft}
 		plan, err := prepareComposeCatalog(ctx, cfg, work, targets[key], entries[key])

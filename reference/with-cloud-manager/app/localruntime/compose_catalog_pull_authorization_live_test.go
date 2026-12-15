@@ -66,7 +66,7 @@ func TestLiveComposeCatalogStopsPullingAfterAuthorizationLoss(t *testing.T) {
 	if err != nil || len(targets) != 1 {
 		t.Fatalf("publish catalog: %d targets, %v", len(targets), err)
 	}
-	key := composeCatalogKey(project, "v1", "install")
+	key := testComposeCatalogKey(project, "v1", "install", "podman", engine.EngineID, "")
 	input := composeCatalogInput{ID: "00000000-0000-4000-8000-000000000001", Profile: key, Generation: targets[key].Generation}
 	plan, err := prepareComposeCatalog(ctx, cfg, input, targets[key], entries[key])
 	if err != nil {

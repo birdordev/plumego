@@ -41,7 +41,19 @@ func (s *composeProjectScope) matches(target composeCatalogTarget, engine string
 func composeCatalogPreflights() connectorPreflights[composeCatalogTargets, composeCatalogInput] {
 	return connectorPreflights[composeCatalogTargets, composeCatalogInput]{
 		table: "cmp_local_compose_preflights", catalog: "compose_targets", events: "local_compose_preflight_",
+		claimAliases: composeCatalogTargets.legacyClaimKeys,
 	}
+}
+
+func (t composeCatalogTargets) legacyClaimKeys() map[string][]string {
+	aliases := make(map[string][]string, len(t))
+	for _, target := range t {
+		if target.KeyVersion == 2 {
+			key := target.legacyKey()
+			aliases[key] = append(aliases[key], target.Generation)
+		}
+	}
+	return aliases
 }
 
 func (t composeCatalogTargets) empty() bool { return len(t) == 0 }
@@ -65,31 +77,66 @@ func (i composeCatalogInput) valid() bool {
 }
 
 func (i composeCatalogInput) matches(t composeCatalogTargets) bool {
-	found, ok := t[i.Profile]
-	return ok && found.Generation == i.Generation && (i.Draft == nil || found.Editable && i.Draft.Valid(found.Template)) &&
-		i.ProjectScope.matches(found, found.EngineSHA256)
+	_, found := t.matchInput(i)
+	return found
+}
+
+func (i composeCatalogInput) matchesTarget(t composeCatalogTarget) bool {
+	return t.Generation == i.Generation && (i.Profile == t.key() || i.Profile == t.legacyKey()) &&
+		(i.Draft == nil || t.Editable && i.Draft.Valid(t.Template)) && i.ProjectScope.matches(t, t.EngineSHA256)
+}
+
+func (t composeCatalogTargets) matchInput(i composeCatalogInput) (composeCatalogTarget, bool) {
+	if target, found := t[i.Profile]; found && i.matchesTarget(target) {
+		return target, true
+	}
+	var match composeCatalogTarget
+	for _, target := range t {
+		if i.matchesTarget(target) {
+			if match.Project != "" {
+				return composeCatalogTarget{}, false
+			}
+			match = target
+		}
+	}
+	return match, match.Project != ""
+}
+
+func (t composeCatalogTargets) matchApproval(approved composeCatalogTarget, engine string) (composeCatalogTarget, bool) {
+	scoped := approved
+	scoped.KeyVersion, scoped.EngineSHA256 = 2, engine
+	for _, key := range []string{scoped.key(), approved.legacyKey()} {
+		if current, found := t[key]; found && current.matchesApproval(approved, engine) {
+			return current, true
+		}
+	}
+	return composeCatalogTarget{}, false
 }
 
 func (i composeCatalogInput) matchesPlan(p OperationPlan) bool {
 	if p.Kind == composeVolumeKind {
 		m, ok := p.composeVolumeCatalogManifest()
-		return ok && p.valid() && i.Draft == nil && m.Target.key() == i.Profile && m.Target.Generation == i.Generation &&
+		return ok && p.valid() && i.Draft == nil && i.matchesTarget(m.Target) &&
 			i.ProjectScope.matches(m.Target, m.EngineSHA)
 	}
 	m, ok := p.composeCatalogManifest()
 	target := m.authorizationTarget()
-	return ok && p.valid() && target.key() == i.Profile && target.Generation == i.Generation &&
+	return ok && p.valid() && i.matchesTarget(target) &&
 		i.ProjectScope.matches(target, m.Resolved.EngineSHA256) &&
 		(i.Draft == nil && m.Edit == nil || i.Draft != nil && m.Edit != nil && *i.Draft == m.Edit.Draft)
 }
 
 func (i composeCatalogInput) matchesCatalogPlan(t composeCatalogTargets, p OperationPlan) bool {
+	current, found := t.matchInput(i)
+	if !found || !i.matchesPlan(p) {
+		return false
+	}
 	if p.Kind == composeVolumeKind {
 		m, ok := p.composeVolumeCatalogManifest()
-		return ok && i.matchesPlan(p) && t[i.Profile].matchesApproval(m.Target, m.EngineSHA)
+		return ok && current.matchesApproval(m.Target, m.EngineSHA)
 	}
 	m, ok := p.composeCatalogManifest()
-	return ok && i.matchesPlan(p) && t[i.Profile].matchesApproval(m.authorizationTarget(), m.Resolved.EngineSHA256)
+	return ok && current.matchesApproval(m.authorizationTarget(), m.Resolved.EngineSHA256)
 }
 
 func checkComposeCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
@@ -114,7 +161,7 @@ func checkComposeCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, 
 	if err != nil {
 		return err
 	}
-	if !t[target.key()].matchesApproval(target, engine) {
+	if _, found := t.matchApproval(target, engine); !found {
 		return ErrConflict
 	}
 	return nil
@@ -134,12 +181,16 @@ func (a agent) pollComposeCatalog(ctx context.Context) error {
 		func(ctx context.Context, work composeCatalogInput) (*OperationPlan, error) {
 			ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 			defer cancel()
-			return prepareComposeCatalog(ctx, a.config, work, targets[work.Profile], entries[work.Profile])
+			target, found := targets.matchInput(work)
+			if !found {
+				return nil, ErrConflict
+			}
+			return prepareComposeCatalog(ctx, a.config, work, target, entries[target.key()])
 		})
 }
 
 func prepareComposeCatalog(ctx context.Context, cfg collectorConfig, work composeCatalogInput, target composeCatalogTarget, entry composeCatalogEntry) (*OperationPlan, error) {
-	if entry.Bundle == "" || !work.matches(composeCatalogTargets{target.key(): target}) {
+	if entry.Bundle == "" || !work.matchesTarget(target) {
 		return nil, ErrConflict
 	}
 	bundle, profile, err := describeComposeCatalogBundle(cfg, entry.Bundle)

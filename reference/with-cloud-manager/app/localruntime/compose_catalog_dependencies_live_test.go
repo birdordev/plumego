@@ -58,7 +58,7 @@ func TestLiveComposeRejectsVolumeReplacementDuringAuthorization(t *testing.T) {
 	if err != nil || len(targets) != 1 {
 		t.Fatalf("publish deployment: %d %v", len(targets), err)
 	}
-	key := composeCatalogKey(project, "v1", "install")
+	key := testComposeCatalogKey(project, "v1", "install", "podman", engine, "")
 	target := targets[key]
 	input := composeCatalogInput{ID: "00000000-0000-4000-8000-000000000001", Profile: key, Generation: target.Generation}
 	writer := resourceEngine{client: client}

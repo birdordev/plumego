@@ -366,6 +366,9 @@ func checkOperationVersion(ctx context.Context, tx *sql.Tx, scope identity.Scope
 	if err := checkSiteRecoveryProtection(plan); err != nil {
 		return err
 	}
+	if plan.composeCatalogBound() {
+		return checkComposeOperationVersion(ctx, tx, scope, id, plan)
+	}
 	if generation := plan.retirementCatalogGeneration(); generation != "" {
 		rows, err := tx.QueryContext(ctx, `SELECT plan->>'manifest' FROM cmp_local_operations`+operationScope+`
 			AND plan->>'kind'=$4 AND plan->>'target'=$5 AND plan->>'version'=$6 AND plan->>'action'='retire'

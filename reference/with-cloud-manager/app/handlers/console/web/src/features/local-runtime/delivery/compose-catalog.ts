@@ -17,17 +17,19 @@ const image = z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,220}@sha256:[a-f0-9]{64
 const targetFields = {
   project: label, version, template, runtime, bundle_sha256: hash, generation: hash,
   engine_sha256: hash.optional(),
+  key_version: z.literal(2).optional(),
   loopback_port: z.number().int().min(1024).max(65535),
 }
 const target = z.strictObject({
   ...targetFields, action,
   editable: z.literal(true).optional(),
-}).refine((item) => !item.editable || (item.action === 'recreate' && !/^cfg-[a-f0-9]{60}$/u.test(item.version)))
+}).refine((item) => (!item.key_version || !!item.engine_sha256) &&
+  (!item.editable || (item.action === 'recreate' && !/^cfg-[a-f0-9]{60}$/u.test(item.version))))
 
 const volumeLabel = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u)
 const volumeTarget = z.strictObject({
   ...targetFields, action: z.literal('remove-volume'), volume: volumeLabel,
-}).refine((item) => !/^cfg-[a-f0-9]{60}$/u.test(item.version))
+}).refine((item) => (!item.key_version || !!item.engine_sha256) && !/^cfg-[a-f0-9]{60}$/u.test(item.version))
 const volumeManifest = z.strictObject({ target: volumeTarget, name: volumeLabel, engine_sha256: hash })
   .refine(({ target, engine_sha256 }) => !target.engine_sha256 || target.engine_sha256 === engine_sha256)
 
@@ -75,6 +77,7 @@ const manifest = z.strictObject({
     !target.editable && /^cfg-[a-f0-9]{60}$/u.test(target.version) && config_diff?.baseline === 'verified' &&
     configuration_edit.anchor.project === target.project && configuration_edit.anchor.template === target.template &&
     configuration_edit.anchor.engine_sha256 === target.engine_sha256 &&
+    configuration_edit.anchor.key_version === target.key_version &&
     configuration_edit.anchor.runtime === target.runtime && configuration_edit.anchor.loopback_port === target.loopback_port &&
     validDraftTemplate(configuration_edit.draft, target.template))) &&
   ((target.action === 'uninstall') === Boolean(uninstall)) &&

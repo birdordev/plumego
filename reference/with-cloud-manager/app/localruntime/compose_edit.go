@@ -103,7 +103,7 @@ func previewComposeRevision(ctx context.Context, cfg collectorConfig, base deliv
 	if err != nil {
 		return bundle, ComposeProfile{}, nil, errors.Join(err, cleanup())
 	}
-	profile, err := registeredComposeProfile(cfg, OperationPlan{Kind: "compose", Target: app.Name, Version: app.Version}, []string{bundle.Profile})
+	profile, err := registeredComposeProfile(cfg, OperationPlan{Kind: "compose", Target: app.Name, Version: app.Version}, []string{bundle.Profile}, composeProfileEngine{})
 	if err != nil {
 		return bundle, ComposeProfile{}, nil, errors.Join(err, cleanup())
 	}
@@ -142,11 +142,11 @@ func composeDiffContainsEdit(diff composeConfigDiff) bool {
 func openComposeEdit(ctx context.Context, cfg collectorConfig, approved composeCatalogManifest) (ComposeProfile, func(context.Context) error, func() error, error) {
 	edit := approved.Edit
 	targets, entries, catalogErr := composeCatalogEntries(ctx, cfg)
-	key := edit.Anchor.key()
-	if !targets[key].matchesApproval(edit.Anchor, approved.Resolved.EngineSHA256) {
+	current, found := targets.matchApproval(edit.Anchor, approved.Resolved.EngineSHA256)
+	if !found {
 		return ComposeProfile{}, nil, nil, errors.Join(ErrConflict, catalogErr)
 	}
-	entry := entries[key]
+	entry := entries[current.key()]
 	base, err := configuredComposeAnchor(cfg, entry)
 	if err != nil {
 		return ComposeProfile{}, nil, nil, errors.Join(err, catalogErr)

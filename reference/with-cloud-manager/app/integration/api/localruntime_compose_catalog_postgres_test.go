@@ -19,29 +19,32 @@ import (
 
 func TestComposeCatalogPreflightApproval(t *testing.T) {
 	t.Run("successful deployment", func(t *testing.T) {
-		checkComposeCatalogPreflightApproval(t, "succeeded", "running", true, false)
+		checkComposeCatalogPreflightApproval(t, "succeeded", "running", true, false, false)
 	})
 	t.Run("confirmed deployment failure", func(t *testing.T) {
-		checkComposeCatalogPreflightApproval(t, "rejected", "compose_deployment_failed", true, false)
+		checkComposeCatalogPreflightApproval(t, "rejected", "compose_deployment_failed", true, false, false)
 	})
 	t.Run("private image preparation failure", func(t *testing.T) {
-		checkComposeCatalogPreflightApproval(t, "rejected", "compose_image_preparation_failed", true, false)
+		checkComposeCatalogPreflightApproval(t, "rejected", "compose_image_preparation_failed", true, false, false)
 	})
 	t.Run("legacy approval without structured readback", func(t *testing.T) {
-		checkComposeCatalogPreflightApproval(t, "succeeded", "running", false, false)
+		checkComposeCatalogPreflightApproval(t, "succeeded", "running", false, false, false)
 	})
 	t.Run("configuration revision", func(t *testing.T) {
-		checkComposeCatalogPreflightApproval(t, "succeeded", "running", true, true)
+		checkComposeCatalogPreflightApproval(t, "succeeded", "running", true, true, false)
 	})
 	t.Run("uninstall with retained data", func(t *testing.T) {
-		checkComposeCatalogPreflightApproval(t, "succeeded", "uninstalled", false, false)
+		checkComposeCatalogPreflightApproval(t, "succeeded", "uninstalled", false, false, false)
 	})
 	t.Run("named volume cleanup", func(t *testing.T) {
-		checkComposeCatalogPreflightApproval(t, "succeeded", "absent", false, false)
+		checkComposeCatalogPreflightApproval(t, "succeeded", "absent", false, false, false)
+	})
+	t.Run("rollback uses the same engine deployment history", func(t *testing.T) {
+		checkComposeCatalogPreflightApproval(t, "succeeded", "running", false, false, true)
 	})
 }
 
-func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, diff, editing bool) {
+func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, diff, editing, rollback bool) {
 	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
@@ -72,7 +75,7 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 			testsupport.DecodeProjectData(t, rec, out)
 		}
 	}
-	plan := composeCatalogApprovalFixture(t, state == "compose_image_preparation_failed", diff)
+	plan := composeCatalogApprovalFixture(t, state == "compose_image_preparation_failed", diff, rollback)
 	if editing {
 		plan = composeEditApprovalFixture(t, plan)
 	}
@@ -97,7 +100,7 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 	if err := json.Unmarshal([]byte(plan.Manifest), &manifest); err != nil {
 		t.Fatal(err)
 	}
-	scoped := state == "running" && diff && !editing || state == "absent"
+	scoped := state == "running" && diff && !editing || state == "absent" || rollback
 	advertiseEngine := scoped || state == "running" && !diff
 	legacyPlan := plan
 	engine := manifest.Engine
@@ -107,17 +110,23 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 	advertisedTarget := manifest.Target
 	if advertiseEngine {
 		var target struct {
-			Engine string `json:"engine_sha256"`
+			Engine     string `json:"engine_sha256"`
+			KeyVersion int    `json:"key_version"`
 		}
 		if err := json.Unmarshal(manifest.Target, &target); err != nil {
 			t.Fatal(err)
 		}
+		encoded := strings.TrimSuffix(string(manifest.Target), "}")
 		if target.Engine == "" {
-			advertisedTarget = json.RawMessage(strings.TrimSuffix(string(manifest.Target), "}") + `,"engine_sha256":"` + engine + `"}`)
-			if scoped {
-				plan.Manifest = strings.Replace(plan.Manifest, string(manifest.Target), string(advertisedTarget), 1)
-				plan.SHA256 = composeFixturePlanDigest(plan)
-			}
+			encoded += `,"engine_sha256":"` + engine + `"`
+		}
+		if target.KeyVersion == 0 {
+			encoded += `,"key_version":2`
+		}
+		advertisedTarget = json.RawMessage(encoded + "}")
+		if scoped {
+			plan.Manifest = strings.Replace(plan.Manifest, string(manifest.Target), string(advertisedTarget), 1)
+			plan.SHA256 = composeFixturePlanDigest(plan)
 		}
 	}
 	catalogTarget := manifest.Target
@@ -134,7 +143,13 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 	}
 	targets := map[string]json.RawMessage{key: catalogTarget}
 	if advertiseEngine {
-		targets[key] = advertisedTarget
+		scopedKey := composeFixtureDigest(strings.Join([]string{
+			"compose-catalog-v2", plan.Target, target.Version, target.Action, target.Runtime, engine, plan.Resource,
+		}, "\x00"))
+		targets = map[string]json.RawMessage{scopedKey: advertisedTarget}
+		if scoped {
+			key = scopedKey
+		}
 	}
 	const preflight = editConnector + "/compose-preflights"
 	const claimURL = editConnector + "/compose-preflight-claim"
@@ -210,6 +225,27 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 		map[string]any{"lease": claim.Lease, "status": "ready", "plan": plan}, 200, nil)
 	send("POST", operations, "admin", localruntime.OperationInput{ID: id, Plan: plan}, 400, nil)
 	send("POST", preflight+"/"+id+"/submit", "admin", map[string]string{"sha256": strings.Repeat("a", 64)}, 409, nil)
+	if rollback {
+		installed := composeCatalogApprovalFixture(t, false, false, false)
+		otherEngine := installed
+		otherEngine.Manifest = strings.ReplaceAll(installed.Manifest, engine, strings.Repeat("8", 64))
+		diagnosticExec(t, db, `INSERT INTO cmp_local_operations
+			(tenant_id,project_id,connector_id,operation_id,plan,requester,approver,status)
+			VALUES ('tenant','project','site','rollback-baseline',$1::jsonb,'admin','reviewer','succeeded')`, workspaceJSON(t, otherEngine))
+		send("POST", preflight+"/"+id+"/submit", "admin", map[string]string{"sha256": plan.SHA256}, 409, nil)
+		diagnosticExec(t, db, `UPDATE cmp_local_operations SET plan=$1::jsonb WHERE operation_id='rollback-baseline'`,
+			workspaceJSON(t, installed))
+	} else if scoped {
+		prior := plan
+		prior.ArtifactSHA256 = strings.Repeat("9", 64)
+		diagnosticExec(t, db, `INSERT INTO cmp_local_operations
+			(tenant_id,project_id,connector_id,operation_id,plan,requester,approver,status)
+			VALUES ('tenant','project','site','previous-engine',$1::jsonb,'admin','reviewer','succeeded')`, workspaceJSON(t, prior))
+		send("POST", preflight+"/"+id+"/submit", "admin", map[string]string{"sha256": plan.SHA256}, 409, nil)
+		prior.Manifest = strings.ReplaceAll(prior.Manifest, engine, strings.Repeat("8", 64))
+		diagnosticExec(t, db, `UPDATE cmp_local_operations SET plan=$1::jsonb WHERE operation_id='previous-engine'`,
+			workspaceJSON(t, prior))
+	}
 	send("POST", preflight+"/"+id+"/submit", "admin", map[string]string{"sha256": plan.SHA256}, 201, nil)
 	send("POST", preflight+"/"+id+"/submit", "admin", map[string]string{"sha256": plan.SHA256}, 201, nil)
 	review := localruntime.OperationReview{Action: "approve", SHA256: plan.SHA256}
@@ -305,7 +341,11 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 	query := url.Values{"runtime": {binding.Target.Runtime}, "engine_sha256": {binding.Engine}}
 	var history localruntime.OperationPage
 	send("GET", editConnector+"/compose-projects/"+plan.Target+"/operations?"+query.Encode(), "viewer", nil, 200, &history)
-	if len(history.Items) != 1 || history.Items[0].ID != id || history.Items[0].Receipt == nil || history.Items[0].Receipt.State != state {
+	expectedHistory := 1
+	if rollback {
+		expectedHistory = 2
+	}
+	if len(history.Items) != expectedHistory || history.Items[0].ID != id || history.Items[0].Receipt == nil || history.Items[0].Receipt.State != state {
 		t.Fatalf("project history did not preserve the approved receipt: %+v", history)
 	}
 }
@@ -315,9 +355,9 @@ func composeFixtureDigest(body string) string {
 	return hex.EncodeToString(hash[:])
 }
 
-func composeCatalogApprovalFixture(t *testing.T, pulls, diff bool) localruntime.OperationPlan {
+func composeCatalogApprovalFixture(t *testing.T, pulls, diff, rollback bool) localruntime.OperationPlan {
 	t.Helper()
-	if path := os.Getenv("CMP_TEST_COMPOSE_CATALOG_PLAN_FILE"); path != "" {
+	if path := os.Getenv("CMP_TEST_COMPOSE_CATALOG_PLAN_FILE"); path != "" && !rollback {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -331,13 +371,19 @@ func composeCatalogApprovalFixture(t *testing.T, pulls, diff bool) localruntime.
 	config, engine, generation, bundle := strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64), strings.Repeat("e", 64)
 	p := localruntime.OperationPlan{Kind: "compose", Target: "catalog-site", Version: "v1", Action: "install",
 		ArtifactSHA256: config, BaselineSHA256: strings.Repeat("f", 64)}
+	if rollback {
+		p.Action = "rollback"
+	}
 	resolved := localruntime.ComposePlan{Project: p.Target, Version: p.Version, Action: p.Action,
 		Services: []string{"web"}, EngineSHA256: engine, ConfigSHA256: config}
 	resolved.PlanSHA256 = composeFixtureDigest(workspaceJSON(t, resolved))
-	target := `{"project":"catalog-site","version":"v1","template":"static-site","runtime":"docker","loopback_port":18881,"action":"install","bundle_sha256":"` +
+	target := `{"project":"catalog-site","version":"v1","template":"static-site","runtime":"docker","loopback_port":18881,"action":"` + p.Action + `","bundle_sha256":"` +
 		bundle + `","generation":"` + generation + `"}`
-	p.Manifest = `{"target":` + target + `,"resolved":` + workspaceJSON(t, resolved) +
-		`,"instances_sha256":"` + engine + `","dependencies_sha256":"` + engine + `","images":[{"service":"web","reference":"registry.example.test/team/python@sha256:` + bundle + `"}]`
+	p.Manifest = `{"target":` + target + `,"resolved":` + workspaceJSON(t, resolved) + `,"instances_sha256":"` + engine + `"`
+	if rollback {
+		p.Manifest += `,"current_config_sha256":"` + strings.Repeat("f", 64) + `"`
+	}
+	p.Manifest += `,"dependencies_sha256":"` + engine + `","images":[{"service":"web","reference":"registry.example.test/team/python@sha256:` + bundle + `"}]`
 	if pulls {
 		p.Manifest += `,"pull_images":["web"]`
 	}

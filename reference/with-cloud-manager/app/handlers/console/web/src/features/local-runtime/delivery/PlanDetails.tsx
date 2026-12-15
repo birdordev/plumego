@@ -112,6 +112,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (compose) {
     fields.push(
       [translate('delivery.site_target'), siteTemplateLabel(compose.target.template) + ' · ' + (compose.target.runtime === 'docker' ? 'Docker' : 'Podman')],
+      [translate('delivery.compose_volume_engine'), <code>{compose.resolved.engine_sha256}</code>],
       [translate('pod.release_version'), compose.target.version],
       [translate('delivery.compose_catalog_loopback'), <code>127.0.0.1:{compose.target.loopback_port}</code>],
       [translate('delivery.compose_catalog_current'), compose.current_config_sha256 ?

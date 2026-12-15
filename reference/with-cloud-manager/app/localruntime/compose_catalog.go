@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"with-cloud-manager/app/delivery"
 )
@@ -35,6 +36,7 @@ type composeCatalogTarget struct {
 	Editable     bool   `json:"editable,omitempty"`
 	Volume       string `json:"volume,omitempty"`
 	EngineSHA256 string `json:"engine_sha256,omitempty"`
+	KeyVersion   int    `json:"key_version,omitempty"`
 }
 
 func validComposeCatalogTemplate(name string) bool {
@@ -46,6 +48,15 @@ func composeCatalogKey(project, version, action string) string {
 }
 
 func (t composeCatalogTarget) key() string {
+	if t.KeyVersion == 2 {
+		return digest([]byte(strings.Join([]string{
+			"compose-catalog-v2", t.Project, t.Version, t.Action, t.Runtime, t.EngineSHA256, t.Volume,
+		}, "\x00")))
+	}
+	return t.legacyKey()
+}
+
+func (t composeCatalogTarget) legacyKey() string {
 	key := composeCatalogKey(t.Project, t.Version, t.Action)
 	if t.Volume == "" {
 		return key
@@ -59,17 +70,19 @@ func (t composeCatalogTarget) valid() bool {
 	return validLabel.MatchString(t.Project) && validLabel.MatchString(t.Version) && validComposeCatalogTemplate(t.Template) &&
 		(t.Runtime == "docker" || t.Runtime == "podman") && validAction &&
 		(t.EngineSHA256 == "" || validSHA(t.EngineSHA256)) &&
+		(t.KeyVersion == 0 || t.KeyVersion == 2 && t.EngineSHA256 != "") &&
 		(!t.Editable || t.Action == "recreate" && !delivery.IsComposeRevision(t.Version)) &&
 		t.LoopbackPort >= 1024 && t.LoopbackPort <= 65535 && validSHA(t.BundleSHA) && validSHA(t.Generation)
 }
 
 func (t composeCatalogTarget) matchesApproval(approved composeCatalogTarget, engine string) bool {
-	if approved.EngineSHA256 != "" && approved.EngineSHA256 != t.EngineSHA256 ||
+	if approved.KeyVersion > t.KeyVersion || approved.EngineSHA256 != "" && approved.EngineSHA256 != t.EngineSHA256 ||
 		t.EngineSHA256 != "" && t.EngineSHA256 != engine {
 		return false
 	}
 	// 既有审批通过解析后的计划和配置代次绑定引擎。
 	t.EngineSHA256, approved.EngineSHA256 = "", ""
+	t.KeyVersion, approved.KeyVersion = 0, 0
 	return t == approved
 }
 
@@ -119,7 +132,8 @@ func describeComposeCatalogBundle(cfg collectorConfig, path string) (delivery.Co
 		return bundle, ComposeProfile{}, err
 	}
 	input := OperationPlan{Kind: "compose", Target: bundle.Application.Name, Version: bundle.Application.Version}
-	profile, err := findComposeProfile(cfg, input)
+	engine := composeProfileEngine{runtime: normalizedComposeRuntime(bundle.Target.Runtime), sha: digest([]byte(bundle.Target.EngineID))}
+	profile, err := findComposeProfileOnEngine(cfg, input, engine)
 	if err != nil {
 		return bundle, profile, err
 	}
@@ -158,7 +172,7 @@ func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCat
 		}
 		base := composeCatalogTarget{Project: bundle.Application.Name, Version: bundle.Application.Version,
 			Template: bundle.Application.Template, Runtime: runtime, LoopbackPort: bundle.Target.Port, BundleSHA: bundle.SHA256,
-			EngineSHA256: digest([]byte(profile.EngineID))}
+			EngineSHA256: digest([]byte(profile.EngineID)), KeyVersion: 2}
 		definitions := make([]composeCatalogTarget, 0, len(entry.Actions)+len(entry.VolumeCleanup))
 		for _, action := range entry.Actions {
 			t := base
@@ -195,11 +209,13 @@ func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCat
 
 func (entry composeCatalogEntry) bindTarget(target composeCatalogTarget, profile ComposeProfile) (composeCatalogTarget, error) {
 	engine := target.EngineSHA256
+	keyVersion := target.KeyVersion
 	if engine != "" && engine != digest([]byte(profile.EngineID)) {
 		return composeCatalogTarget{}, ErrConflict
 	}
 	// 私有配置已经将引擎身份纳入代次摘要。
 	target.EngineSHA256 = ""
+	target.KeyVersion = 0
 	target.Generation = ""
 	raw, err := json.Marshal(struct {
 		Target              composeCatalogTarget
@@ -214,5 +230,6 @@ func (entry composeCatalogEntry) bindTarget(target composeCatalogTarget, profile
 	}
 	target.Generation = digest(raw)
 	target.EngineSHA256 = engine
+	target.KeyVersion = keyVersion
 	return target, nil
 }

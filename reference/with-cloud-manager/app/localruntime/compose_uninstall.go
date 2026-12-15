@@ -154,15 +154,16 @@ func executeComposeUninstall(ctx context.Context, cfg collectorConfig, profile C
 	wrote := false
 	if execute {
 		targets, entries, catalogErr := composeCatalogEntries(ctx, cfg)
-		key := approved.Target.key()
-		if !targets[key].matchesApproval(approved.Target, approved.Resolved.EngineSHA256) || authorize == nil || !plan.same(current) {
+		target, found := targets.matchApproval(approved.Target, approved.Resolved.EngineSHA256)
+		if !found || authorize == nil || !plan.same(current) {
 			return "", false, nil, operationError("plan", errors.Join(ErrConflict, catalogErr))
 		}
+		entry := entries[target.key()]
 		remove := func(path string, item composeUninstallObject, kind string) error {
 			if err := profile.verifyEngine(ctx, client); err != nil {
 				return operationError("engine", err)
 			}
-			if err := checkComposeUninstallGateways(ctx, entries[key], approved.Target.LoopbackPort); err != nil {
+			if err := checkComposeUninstallGateways(ctx, entry, approved.Target.LoopbackPort); err != nil {
 				return operationError("gateway", err)
 			}
 			if err := authorize(ctx); err != nil {

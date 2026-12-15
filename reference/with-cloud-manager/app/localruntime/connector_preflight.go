@@ -43,6 +43,7 @@ type connectorPreflights[C preflightCatalog, I preflightInput[C]] struct {
 	table, catalog, events string
 	renewable              bool
 	checkInput             func(context.Context, *sql.Tx, identity.Scope, string, C, I) error
+	claimAliases           func(C) map[string][]string
 }
 
 func (f connectorPreflights[C, I]) lifetimeSeconds() int {

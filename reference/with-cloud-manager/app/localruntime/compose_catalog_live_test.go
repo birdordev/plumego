@@ -109,7 +109,7 @@ func TestLiveComposeCatalogLifecycle(t *testing.T) {
 		if err != nil || len(targets) != 3+len(releases) {
 			t.Fatalf("load Compose catalog (%d targets): %v", len(targets), err)
 		}
-		key := composeCatalogKey(project, version, action)
+		key := testComposeCatalogKey(project, version, action, runtime, engine, "")
 		input := composeCatalogInput{ID: version + "-" + action, Profile: key, Generation: targets[key].Generation,
 			ProjectScope: &composeProjectScope{Project: project, Runtime: normalizedComposeRuntime(runtime), EngineSHA256: digest([]byte(engine))}}
 		plan, err := prepareComposeCatalog(ctx, cfg, input, targets[key], entries[key])

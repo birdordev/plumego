@@ -79,9 +79,10 @@ func readInstalledComposeConfig(ctx context.Context, cfg collectorConfig, target
 	if !validLabel.MatchString(state.version) {
 		return nil, ErrMissing
 	}
+	engine := composeProfileEngine{runtime: normalizedComposeRuntime(target.Runtime), sha: digest([]byte(target.EngineID))}
 	if delivery.IsComposeRevision(state.version) {
 		plan := OperationPlan{Kind: "compose", Target: target.Project, Version: state.version}
-		bundle, found, err := findComposeRevision(cfg, plan)
+		bundle, found, err := findComposeRevision(cfg, plan, engine)
 		if err != nil {
 			return nil, err
 		}
@@ -99,7 +100,8 @@ func readInstalledComposeConfig(ctx context.Context, cfg collectorConfig, target
 			catalogErr = errors.Join(catalogErr, err)
 			continue
 		}
-		if bundle.Application.Version != state.version || bundle.Application.Name != target.Project {
+		if bundle.Application.Version != state.version || bundle.Application.Name != target.Project ||
+			!engine.matches(bundle.Target.Runtime, bundle.Target.EngineID) {
 			continue
 		}
 		return readComposeBaseline(ctx, cfg, target, state, bundle)
@@ -110,7 +112,8 @@ func readInstalledComposeConfig(ctx context.Context, cfg collectorConfig, target
 func readComposeBaseline(ctx context.Context, cfg collectorConfig, target ComposeProfile, state composeCatalogState,
 	bundle delivery.ComposeBundle,
 ) ([]byte, error) {
-	profile, err := findComposeProfile(cfg, OperationPlan{Kind: "compose", Target: target.Project, Version: state.version})
+	engine := composeProfileEngine{runtime: normalizedComposeRuntime(target.Runtime), sha: digest([]byte(target.EngineID))}
+	profile, err := findComposeProfileOnEngine(cfg, OperationPlan{Kind: "compose", Target: target.Project, Version: state.version}, engine)
 	if err != nil {
 		return nil, err
 	}

@@ -26,10 +26,11 @@ func prepareComposeCatalogExecution(ctx context.Context, cfg collectorConfig, pr
 ) (composeCatalogDependencies, []composePreparedPull, error) {
 	targets, entries, catalogErr := composeCatalogEntries(ctx, cfg)
 	authorized := approved.authorizationTarget()
-	key := authorized.key()
-	if !targets[key].matchesApproval(authorized, approved.Resolved.EngineSHA256) {
+	current, found := targets.matchApproval(authorized, approved.Resolved.EngineSHA256)
+	if !found {
 		return composeCatalogDependencies{}, nil, errors.Join(ErrConflict, catalogErr)
 	}
+	entry := entries[current.key()]
 	state, err := readComposeCatalogState(ctx, client, approved.Resolved, approved.Target.LoopbackPort)
 	if err != nil || state.baseline != plan.BaselineSHA256 || state.configuration != approved.CurrentConfigSHA ||
 		state.instances != approved.InstancesSHA {
@@ -42,7 +43,7 @@ func prepareComposeCatalogExecution(ctx context.Context, cfg collectorConfig, pr
 			return composeCatalogDependencies{}, nil, errors.Join(ErrConflict, err)
 		}
 		if approved.Edit != nil {
-			if err := verifyComposeEditBaseline(cfg, entries[key], approved.Edit.Anchor, state, diff); err != nil {
+			if err := verifyComposeEditBaseline(cfg, entry, approved.Edit.Anchor, state, diff); err != nil {
 				return composeCatalogDependencies{}, nil, err
 			}
 		}
@@ -57,7 +58,7 @@ func prepareComposeCatalogExecution(ctx context.Context, cfg collectorConfig, pr
 		!slices.Equal(dependencies.external, approved.ExternalVolumes) || !slices.Equal(pending, approved.PullImages) {
 		return composeCatalogDependencies{}, nil, errors.Join(ErrConflict, err)
 	}
-	pulls, err := entries[key].prepareImagePulls(images, pending)
+	pulls, err := entry.prepareImagePulls(images, pending)
 	return dependencies, pulls, errors.Join(catalogErr, err)
 }
 

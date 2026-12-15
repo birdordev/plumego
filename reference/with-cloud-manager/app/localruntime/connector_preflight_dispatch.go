@@ -28,6 +28,15 @@ func (f connectorPreflights[C, I]) claim(ctx context.Context, s Store, token str
 	if err != nil {
 		return result, err
 	}
+	eligible := `jsonb_extract_path_text($4::jsonb,p.input->>'profile','generation')=p.input->>'generation'`
+	var aliases []byte
+	if f.claimAliases != nil {
+		aliases, err = json.Marshal(f.claimAliases(targets))
+		if err != nil {
+			return result, err
+		}
+		eligible = `(` + eligible + ` OR ($6::jsonb->(p.input->>'profile')) ? (p.input->>'generation'))`
+	}
 	err = s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
 		args := []any{scope.Tenant, scope.Project, connector, raw}
 		if err := f.publishCatalog(ctx, tx, scope, connector, raw); err != nil {
@@ -35,6 +44,10 @@ func (f connectorPreflights[C, I]) claim(ctx context.Context, s Store, token str
 		}
 		lease := rand.Text()
 		hash := sha256.Sum256([]byte(lease))
+		args = append(args, hash[:])
+		if aliases != nil {
+			args = append(args, aliases)
+		}
 		var input []byte
 		err := tx.QueryRowContext(ctx, `UPDATE `+f.table+` p
 			SET state='claimed',lease_hash=$5,lease_until=LEAST(p.expires_at,statement_timestamp()+interval '25 seconds')
@@ -42,9 +55,9 @@ func (f connectorPreflights[C, I]) claim(ctx context.Context, s Store, token str
 				SELECT p.id FROM `+f.table+` p WHERE `+preflightScope+`
 				AND p.expires_at>statement_timestamp()+interval '20 seconds'
 				AND (p.state='pending' OR p.state='claimed' AND p.lease_until<=statement_timestamp())
-				AND jsonb_extract_path_text($4::jsonb,p.input->>'profile','generation')=p.input->>'generation'
+				AND `+eligible+`
 				AND `+preflightRequesterActive+` ORDER BY p.expires_at,p.id LIMIT 1 FOR UPDATE SKIP LOCKED)
-			RETURNING p.input`, append(args, hash[:])...).Scan(&input)
+			RETURNING p.input`, args...).Scan(&input)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

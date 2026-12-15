@@ -28,16 +28,44 @@ func composeSteps(action string) []string {
 	}
 }
 
-func findComposeProfile(config collectorConfig, plan OperationPlan) (ComposeProfile, error) {
-	if bundle, found, err := findComposeRevision(config, plan); err != nil {
-		return ComposeProfile{}, err
-	} else if found {
-		return registeredComposeProfile(config, plan, []string{bundle.Profile})
-	}
-	return registeredComposeProfile(config, plan, config.ComposeProfiles)
+type composeProfileEngine struct {
+	runtime, sha string
 }
 
-func registeredComposeProfile(config collectorConfig, plan OperationPlan, files []string) (ComposeProfile, error) {
+func (e composeProfileEngine) matches(runtime, engine string) bool {
+	return e.sha == "" || e.runtime == normalizedComposeRuntime(runtime) && e.sha == digest([]byte(engine))
+}
+
+func findComposeProfile(config collectorConfig, plan OperationPlan) (ComposeProfile, error) {
+	var engine composeProfileEngine
+	if plan.composeCatalogBound() {
+		if plan.Kind == composeVolumeKind {
+			manifest, ok := plan.composeVolumeCatalogManifest()
+			if !ok {
+				return ComposeProfile{}, ErrInvalid
+			}
+			engine = composeProfileEngine{manifest.Target.Runtime, manifest.EngineSHA}
+		} else {
+			manifest, ok := plan.composeCatalogManifest()
+			if !ok {
+				return ComposeProfile{}, ErrInvalid
+			}
+			engine = composeProfileEngine{manifest.Target.Runtime, manifest.Resolved.EngineSHA256}
+		}
+	}
+	return findComposeProfileOnEngine(config, plan, engine)
+}
+
+func findComposeProfileOnEngine(config collectorConfig, plan OperationPlan, engine composeProfileEngine) (ComposeProfile, error) {
+	if bundle, found, err := findComposeRevision(config, plan, engine); err != nil {
+		return ComposeProfile{}, err
+	} else if found {
+		return registeredComposeProfile(config, plan, []string{bundle.Profile}, engine)
+	}
+	return registeredComposeProfile(config, plan, config.ComposeProfiles, engine)
+}
+
+func registeredComposeProfile(config collectorConfig, plan OperationPlan, files []string, engine composeProfileEngine) (ComposeProfile, error) {
 	var profile ComposeProfile
 	var loadErr error
 	found := false
@@ -51,7 +79,7 @@ func registeredComposeProfile(config collectorConfig, plan OperationPlan, files 
 			loadErr = errors.Join(loadErr, err)
 			continue
 		}
-		if candidate.Version != plan.Version {
+		if candidate.Version != plan.Version || !engine.matches(candidate.Runtime, candidate.EngineID) {
 			continue
 		}
 		if found {
@@ -75,7 +103,7 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 		return "", false, nil, operationError("plan", ErrInvalid)
 	}
 	if !catalogBound && delivery.IsComposeRevision(plan.Version) {
-		if _, generated, err := findComposeRevision(config, plan); err != nil || generated {
+		if _, generated, err := findComposeRevision(config, plan, composeProfileEngine{}); err != nil || generated {
 			return "", false, nil, operationError("plan", errors.Join(ErrConflict, err))
 		}
 	}

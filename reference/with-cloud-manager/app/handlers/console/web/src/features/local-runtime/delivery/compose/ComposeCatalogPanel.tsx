@@ -54,6 +54,7 @@ export function ComposeCatalogPanel({ connector, saved, runtime, projectScope }:
     target.project + ' / ' + target.version,
     siteTemplateLabel(target.template),
     target.runtime === 'docker' ? 'Docker' : 'Podman',
+    ...(target.engine_sha256 && !projectScope ? [target.engine_sha256.slice(0, 12)] : []),
     ...(editing ? [] : [operationActionLabel('compose', target.action)]),
     ...('volume' in target ? [target.volume] : []),
   ].join(' · ')} />
