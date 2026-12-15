@@ -10,6 +10,9 @@
   "project_data_restore.effect": "Isolated destination fingerprint",
   "project_data_restore.tree": "Restored data tree SHA-256",
   "project_data_restore.duration": "{{0}} ms",
+  "project_data_restore.rpo_limit": "RPO limit in milliseconds (optional)",
+  "project_data_restore.rto_limit": "RTO limit in milliseconds (optional)",
+  "project_data_restore.invalid_objectives": "Enter both recovery limits in whole milliseconds. RPO can be zero and RTO must be positive.",
   "project_data_restore.complete": "Project data recovered to an isolated directory",
   "project_data_restore.not_published": "Recovery directory was not published"
 }

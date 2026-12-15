@@ -254,10 +254,14 @@ export const localOperation = z.object({
     if (!active && !restored) return false
   }
   const restoration = receipt?.project_data_restore
-  if (plan.kind === 'site-project-release' && plan.action === 'restore-data' && status === 'succeeded') {
-    const details = readProjectReleaseManifest(plan.manifest)?.data_restore?.plan
-    return Boolean(details && restoration && restoration.operation_id === id && restoration.plan_sha256 === plan.sha256 &&
-      restoration.bundle === details.bundle && receipt?.state === 'data_restored')
+  if (plan.kind === 'site-project-release' && plan.action === 'restore-data' &&
+      (status === 'succeeded' || receipt?.state === 'recovery_objectives_missed')) {
+    const details = readProjectReleaseManifest(plan.manifest)?.data_restore
+    if (!details || !restoration || restoration.operation_id !== id || restoration.plan_sha256 !== plan.sha256 ||
+        restoration.bundle !== details.plan.bundle) return false
+    const limits = details.objectives
+    const met = !limits || restoration.observed_rpo_ms <= limits.max_rpo_ms && restoration.observed_rto_ms <= limits.max_rto_ms
+    return met ? status === 'succeeded' && receipt?.state === 'data_restored' : status === 'rejected' && receipt?.state === 'recovery_objectives_missed'
   }
   if (restoration) return false
   const backup = receipt?.project_data_backup

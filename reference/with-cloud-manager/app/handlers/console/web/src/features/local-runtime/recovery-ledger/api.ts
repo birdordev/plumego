@@ -24,8 +24,8 @@ const entry = z.strictObject({
     observed_rpo_ms: duration, observed_rto_ms: duration, read_back_at: time, objectives_met: z.boolean().optional(),
   }).optional(),
 }).refine((record) => !record.measurement ||
-  (record.kind === 'site-project-data-restore'
-    ? record.budget === undefined && record.measurement.objectives_met === undefined
+  (record.kind === 'site-project-data-restore' && !record.budget
+    ? record.measurement.objectives_met === undefined
     : record.budget !== undefined && record.measurement.objectives_met !== undefined))
 const page = z.strictObject({ items: z.array(entry).max(50), next: z.string().min(1).max(1024).optional() })
 

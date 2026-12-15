@@ -43,6 +43,9 @@ export function projectReleaseFields({ target, previous_state, previous_fragment
     [translate('project_data_restore.snapshot_at'), dateText(data_restore.plan.snapshot_at)],
     [translate('project_data_restore.bundle'), <code>{data_restore.plan.bundle}</code>],
     [translate('project_data_restore.effect'), <code>{data_restore.plan.destination_sha256}</code>],
+    ...(data_restore.objectives ? [[translate('delivery.recovery_objectives'),
+      translate('delivery.recovery_objective_values', data_restore.objectives.max_rpo_ms,
+        data_restore.objectives.max_rto_ms)] as const] : []),
   ]
   if (data_reclaim) return [
     [translate('project_data_reclaim.backup'), <code>{data_reclaim.source.operation}</code>],

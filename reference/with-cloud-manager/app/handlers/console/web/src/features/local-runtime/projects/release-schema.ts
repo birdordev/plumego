@@ -60,6 +60,7 @@ const dataReclaim = z.strictObject({
 const restoreBundle = z.string().regex(/^project-restore-[a-f0-9]{40}$/u)
 const dataRestore = z.strictObject({
   source: backupSource,
+  objectives: z.strictObject({ max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive() }).optional(),
   plan: z.strictObject({
     project: projectName, host_sha256: hash, policy: dataBackupPolicy, destination_sha256: hash,
     snapshot: projectDataBackupEvidence, snapshot_at: z.iso.datetime(), reference_at: z.iso.datetime(),

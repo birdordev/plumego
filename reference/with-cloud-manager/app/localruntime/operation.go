@@ -586,7 +586,7 @@ func (p OperationPlan) rejectionObserved(state string) bool {
 		return p.gatewayProjectCutoverBound()
 	}
 	if p.Kind == projectReleaseKind && (p.Action == delivery.ProjectDataReclaim && state == projectDataReclaimNotStarted ||
-		p.Action == delivery.ProjectDataRestore && state == projectDataRestoreNotPublished ||
+		p.Action == delivery.ProjectDataRestore && (state == projectDataRestoreNotPublished || state == recoveryObjectivesMissed) ||
 		p.Action == delivery.ProjectDataSeed && state == projectDataSeedNotPublished) {
 		return true
 	}

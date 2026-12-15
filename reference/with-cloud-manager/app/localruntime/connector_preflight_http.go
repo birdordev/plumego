@@ -122,6 +122,9 @@ func projectReleasePreflightHTTP() connectorPreflightHTTP[projectReleaseTargets,
 			}},
 			"data_restore": {Type: "object", Properties: map[string]openapi.Schema{
 				"reference_at": openapi.String,
+				"objectives": {Type: "object", Properties: map[string]openapi.Schema{
+					"max_rpo_ms": openapi.Integer, "max_rto_ms": openapi.Integer,
+				}},
 				"source": {Type: "object", Properties: map[string]openapi.Schema{
 					"operation": openapi.String, "snapshot": {Type: "object", Properties: map[string]openapi.Schema{
 						"id": openapi.String, "manifest_sha256": openapi.String, "payload_sha256": openapi.String, "bytes": openapi.Integer}},

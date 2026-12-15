@@ -88,19 +88,34 @@ func (e *recoveryLedgerEntry) setMeasurements(manifest, fingerprint string, evid
 }
 
 func (e *recoveryLedgerEntry) setProjectDataRestoreMeasurements(manifest, fingerprint string, evidence []byte) error {
-	if len(evidence) == 0 && e.Status != operationSucceeded {
-		return nil
-	}
 	var m projectReleaseManifest
-	var proof delivery.ProjectDataRestoreEvidence
-	if err := errors.Join(json.Unmarshal([]byte(manifest), &m), json.Unmarshal(evidence, &proof)); err != nil {
+	if err := json.Unmarshal([]byte(manifest), &m); err != nil {
 		return errors.Join(errRecoveryLedgerEvidence, err)
 	}
-	if m.DataRestore == nil || e.Status != operationSucceeded || e.ReceiptState != projectDataRestored ||
+	if m.DataRestore == nil || !m.DataRestore.Objectives.valid() {
+		return errRecoveryLedgerEvidence
+	}
+	objectives := m.DataRestore.Objectives
+	if objectives != nil {
+		e.Budget = &recoveryLedgerBudget{MaxRPOMS: *objectives.MaxRPOMS, MaxRTOMS: objectives.MaxRTOMS}
+	}
+	if len(evidence) == 0 && e.Status != operationSucceeded && e.ReceiptState != recoveryObjectivesMissed {
+		return nil
+	}
+	var proof delivery.ProjectDataRestoreEvidence
+	if err := json.Unmarshal(evidence, &proof); err != nil {
+		return errors.Join(errRecoveryLedgerEvidence, err)
+	}
+	result := objectives.result(proof)
+	met := result == projectDataRestored
+	if e.ReceiptState != result || met && e.Status != operationSucceeded || !met && e.Status != operationRejected ||
 		!proof.ValidFor(m.DataRestore.Plan, e.ID, fingerprint) {
 		return errRecoveryLedgerEvidence
 	}
 	e.Measurement = &recoveryMeasurement{ObservedRPOMS: proof.ObservedRPOMS, ObservedRTOMS: proof.ObservedRTOMS,
 		ReadBackAt: proof.ReadBackAt.UTC()}
+	if objectives != nil {
+		e.Measurement.ObjectivesMet = &met
+	}
 	return nil
 }

@@ -57,9 +57,17 @@ function ProjectBackupPage({ connector, page, before, setBefore, saved, api, mod
         </select>
       </label>{seeding && <label>{translate('project_data_seed.project')}
         <input name="newProject" placeholder={target.seed_prefix} maxLength={52} required disabled={disabled} />
-      </label>}{restoring && <label>{translate('project_data_restore.reference')}
-        <input type="datetime-local" name="reference" required disabled={disabled} />
-      </label>}</>}
+      </label>}{restoring && <>
+        <label>{translate('project_data_restore.reference')}
+          <input type="datetime-local" name="reference" required disabled={disabled} />
+        </label>
+        <label>{translate('project_data_restore.rpo_limit')}
+          <input type="number" name="maxRPO" min={0} max={Number.MAX_SAFE_INTEGER} step={1} disabled={disabled} />
+        </label>
+        <label>{translate('project_data_restore.rto_limit')}
+          <input type="number" name="maxRTO" min={1} max={Number.MAX_SAFE_INTEGER} step={1} disabled={disabled} />
+        </label>
+      </>}</>}
       extraInput={(form, target) => {
         const selected = eligible.find((operation) => operation.id === form.get('backup'))
         if (!selected) throw new Error(empty)
@@ -78,7 +86,17 @@ function ProjectBackupPage({ connector, page, before, setBefore, saved, api, mod
         if (!Number.isFinite(reference.getTime()) || reference.getTime() > Date.now()) {
           throw new Error(translate('project_data_restore.invalid_reference'))
         }
-        return { data_restore: { source, reference_at: reference.toISOString() } }
+        const rpo = String(form.get('maxRPO') ?? '')
+        const rto = String(form.get('maxRTO') ?? '')
+        const data = { source, reference_at: reference.toISOString() }
+        if (rpo === '' && rto === '') return { data_restore: data }
+        const max_rpo_ms = Number(rpo)
+        const max_rto_ms = Number(rto)
+        if (rpo === '' || rto === '' || !Number.isSafeInteger(max_rpo_ms) || max_rpo_ms < 0 ||
+            !Number.isSafeInteger(max_rto_ms) || max_rto_ms < 1) {
+          throw new Error(translate('project_data_restore.invalid_objectives'))
+        }
+        return { data_restore: { ...data, objectives: { max_rpo_ms, max_rto_ms } } }
       }}
       labels={{
         title: seeding ? translate('project_data_seed.action') : restoring ? translate('project_data_restore.action') : translate('project_data_reclaim.action'),

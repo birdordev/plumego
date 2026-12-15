@@ -145,6 +145,7 @@ func (i projectReleasePreflightInput) matchesPlan(plan OperationPlan) bool {
 	if (m.DataRestore != nil) != (i.DataRestore != nil) ||
 		m.DataRestore != nil && (m.DataRestore.Source != i.DataRestore.Source ||
 			!m.DataRestore.Plan.ReferenceAt.Equal(i.DataRestore.ReferenceAt) ||
+			!m.DataRestore.Objectives.equal(i.DataRestore.Objectives) ||
 			m.DataRestore.Plan.Bundle != delivery.ProjectDataRestoreBundle(i.ID)) {
 		return false
 	}

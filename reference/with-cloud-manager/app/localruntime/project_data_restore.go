@@ -12,13 +12,40 @@ import (
 const projectDataRestored = "data_restored"
 const projectDataRestoreNotPublished = "data_restore_not_published"
 
+const maxProjectRestoreObjectiveMS = 1<<53 - 1
+
+type projectRestoreObjectives struct {
+	MaxRPOMS *int64 `json:"max_rpo_ms"`
+	MaxRTOMS int64  `json:"max_rto_ms"`
+}
+
+func (o *projectRestoreObjectives) valid() bool {
+	return o == nil || o.MaxRPOMS != nil && *o.MaxRPOMS >= 0 && *o.MaxRPOMS <= maxProjectRestoreObjectiveMS &&
+		o.MaxRTOMS > 0 && o.MaxRTOMS <= maxProjectRestoreObjectiveMS
+}
+
+func (o *projectRestoreObjectives) equal(other *projectRestoreObjectives) bool {
+	if o == nil || other == nil {
+		return o == other
+	}
+	return o.valid() && other.valid() && *o.MaxRPOMS == *other.MaxRPOMS && o.MaxRTOMS == other.MaxRTOMS
+}
+
+func (o *projectRestoreObjectives) result(proof delivery.ProjectDataRestoreEvidence) string {
+	if o != nil && (proof.ObservedRPOMS > *o.MaxRPOMS || proof.ObservedRTOMS > o.MaxRTOMS) {
+		return recoveryObjectivesMissed
+	}
+	return projectDataRestored
+}
+
 type projectDataRestoreInput struct {
-	Source      projectDataReclaimSource `json:"source"`
-	ReferenceAt time.Time                `json:"reference_at"`
+	Source      projectDataReclaimSource  `json:"source"`
+	ReferenceAt time.Time                 `json:"reference_at"`
+	Objectives  *projectRestoreObjectives `json:"objectives,omitempty"`
 }
 
 func (i projectDataRestoreInput) valid() bool {
-	return i.Source.valid() && validRestoreReference(i.ReferenceAt)
+	return i.Source.valid() && validRestoreReference(i.ReferenceAt) && i.Objectives.valid()
 }
 
 func validRestoreReference(value time.Time) bool {
@@ -27,12 +54,13 @@ func validRestoreReference(value time.Time) bool {
 }
 
 type projectDataRestoreManifest struct {
-	Source projectDataReclaimSource        `json:"source"`
-	Plan   delivery.ProjectDataRestorePlan `json:"plan"`
+	Source     projectDataReclaimSource        `json:"source"`
+	Plan       delivery.ProjectDataRestorePlan `json:"plan"`
+	Objectives *projectRestoreObjectives       `json:"objectives,omitempty"`
 }
 
 func (m projectDataRestoreManifest) matches(target projectReleaseTarget) bool {
-	return m.Source.valid() && m.Plan.Valid() && validRestoreReference(m.Plan.ReferenceAt) &&
+	return m.Source.valid() && m.Plan.Valid() && validRestoreReference(m.Plan.ReferenceAt) && m.Objectives.valid() &&
 		m.Plan.Project == target.Name && m.Plan.HostSHA == target.HostSHA256 && m.Plan.Policy == target.DataBackup &&
 		m.Plan.DestinationSHA == target.RestoreSHA && m.Plan.Snapshot == m.Source.Snapshot
 }
@@ -49,7 +77,7 @@ func prepareProjectDataRestore(ctx context.Context, cfg collectorConfig, profile
 	}
 	preview, err := delivery.PlanProjectDataRestore(ctx, cfg.ProjectRegistry, profile.Repository, profile.RestoreDirectory,
 		operation, target.Name, input.Source.Snapshot, input.ReferenceAt)
-	restore := projectDataRestoreManifest{Source: input.Source, Plan: preview}
+	restore := projectDataRestoreManifest{Source: input.Source, Plan: preview, Objectives: input.Objectives}
 	if err != nil || !restore.matches(target) {
 		return nil, errors.Join(ErrConflict, err)
 	}
@@ -104,7 +132,7 @@ func projectDataRestoreOperation(ctx context.Context, cfg collectorConfig, op Op
 			return projectDataRestoreNotPublished, false, nil, nil
 		}
 		if proof != nil {
-			return projectDataRestored, sent, proof, err
+			return m.DataRestore.Objectives.result(*proof), sent, proof, err
 		}
 		return "", sent, nil, err
 	}
@@ -112,11 +140,13 @@ func projectDataRestoreOperation(ctx context.Context, cfg collectorConfig, op Op
 }
 
 func (p OperationPlan) acceptsProjectDataRestoreEvidence(receipt OperationReceipt) bool {
-	expect := p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataRestore && receipt.Status == operationSucceeded
+	expect := p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataRestore &&
+		(receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed)
 	if !expect {
 		return receipt.ProjectDataRestore == nil
 	}
 	m, valid := p.projectReleaseManifest()
 	proof := receipt.ProjectDataRestore
-	return valid && m.DataRestore != nil && proof != nil && proof.ValidFor(m.DataRestore.Plan, proof.OperationID, p.SHA256)
+	return valid && m.DataRestore != nil && proof != nil && proof.ValidFor(m.DataRestore.Plan, proof.OperationID, p.SHA256) &&
+		m.DataRestore.Objectives.result(*proof) == receipt.State
 }

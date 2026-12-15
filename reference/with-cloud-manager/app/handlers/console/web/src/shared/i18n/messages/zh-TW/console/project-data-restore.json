@@ -10,6 +10,9 @@
   "project_data_restore.effect": "隔離目標摘要",
   "project_data_restore.tree": "復原目錄樹 SHA-256",
   "project_data_restore.duration": "{{0}} 毫秒",
+  "project_data_restore.rpo_limit": "RPO 上限（毫秒，選填）",
+  "project_data_restore.rto_limit": "RTO 上限（毫秒，選填）",
+  "project_data_restore.invalid_objectives": "請同時填寫兩項復原上限，單位為整數毫秒。RPO 可以是零，RTO 必須大於零。",
   "project_data_restore.complete": "專案資料已復原到隔離目錄",
   "project_data_restore.not_published": "復原目錄尚未發佈"
 }

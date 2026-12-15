@@ -74,7 +74,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		}
 		if proof := receipt.ProjectDataRestore; proof != nil {
 			now := time.Now()
-			if proof.OperationID != current.ID || current.WriteAuthorizedAt == nil ||
+			if proof.OperationID != current.ID || lease == "" || current.WriteAuthorizedAt == nil ||
 				proof.StartedAt.Before(current.CreatedAt.Add(-time.Minute)) || proof.ReadBackAt.After(now.Add(time.Minute)) {
 				return ErrConflict
 			}

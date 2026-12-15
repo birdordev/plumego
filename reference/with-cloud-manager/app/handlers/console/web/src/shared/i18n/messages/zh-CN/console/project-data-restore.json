@@ -10,6 +10,9 @@
   "project_data_restore.effect": "隔离目标摘要",
   "project_data_restore.tree": "恢复目录树 SHA-256",
   "project_data_restore.duration": "{{0}} 毫秒",
+  "project_data_restore.rpo_limit": "RPO 上限（毫秒，选填）",
+  "project_data_restore.rto_limit": "RTO 上限（毫秒，选填）",
+  "project_data_restore.invalid_objectives": "请同时填写两项恢复上限，单位为整数毫秒。RPO 可为零，RTO 必须大于零。",
   "project_data_restore.complete": "项目数据已恢复到隔离目录",
   "project_data_restore.not_published": "恢复目录尚未发布"
 }
