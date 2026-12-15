@@ -21,6 +21,12 @@ func runHostMountOperation(ctx context.Context, cfg collectorConfig, op Operatio
 		plan.Generation != mountGeneration() {
 		return "", false, operationError("host_mount_identity", errors.Join(ErrConflict, err))
 	}
+	if plan.Action == retireThinPool {
+		if execute && gate == nil {
+			return "", false, operationError("host_pool_retire_authorization", ErrConflict)
+		}
+		return runThinPoolRetirement(ctx, *cfg.LinuxHost, plan, execute, gate)
+	}
 	if plan.Action == createThinPool {
 		if execute && gate == nil {
 			return "", false, operationError("host_pool_authorization", ErrConflict)

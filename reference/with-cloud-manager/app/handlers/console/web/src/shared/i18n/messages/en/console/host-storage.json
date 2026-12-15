@@ -107,5 +107,10 @@
   "host_storage.thin_pool_create": "Request thin pool creation",
   "host_storage.thin_pool_created": "Thin pool created",
   "host_storage.thin_pool_chunk": "Chunk size",
-  "host_storage.thin_pool_create_impact": "Creates an active thin pool with block zeroing and spare metadata space."
+  "host_storage.thin_pool_create_impact": "Creates an active thin pool with block zeroing and spare metadata space.",
+  "host_storage.thin_pool_retire": "Request empty thin pool retirement",
+  "host_storage.thin_pool_retired": "Thin pool retired",
+  "host_storage.thin_pool_retire_impact": "Removes the inactive, empty pool and returns its data and metadata capacity to the volume group.",
+  "host_storage.thin_pool_retire_blocked": "Retirement blocked",
+  "host_storage.thin_pool_retire_absent": "Pool absent"
 }

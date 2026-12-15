@@ -75,3 +75,24 @@ export function readThinPoolCreateManifest(raw?: string) {
     return undefined
   }
 }
+
+export const lvmUUID = z.string().regex(/^[A-Za-z0-9]{6}(-[A-Za-z0-9]{4}){5}-[A-Za-z0-9]{6}$/u)
+const thinPoolRetireManifest = z.strictObject({
+  pool: lvmName,
+  uuid: lvmUUID,
+  data_uuid: lvmUUID,
+  metadata_uuid: lvmUUID,
+  data_bytes: poolBytes,
+  metadata_bytes: metadataBytes,
+}).refine(({ uuid, data_uuid, metadata_uuid }) =>
+  uuid !== data_uuid && uuid !== metadata_uuid && data_uuid !== metadata_uuid)
+
+export function readThinPoolRetireManifest(raw?: string) {
+  if (!raw) return undefined
+  try {
+    const result = thinPoolRetireManifest.safeParse(JSON.parse(raw))
+    return result.success && JSON.stringify(result.data) === raw ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}

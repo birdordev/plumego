@@ -22,7 +22,7 @@ import { validContainerLifecyclePlan } from './container-lifecycle/schema'
 import { validEngineResourceBaseline } from './engine-resources/schema'
 
 import { isLVMGrowth, isLVMMembership, isPartitionGrowth, readLVMMembership, readMountGrowth } from './mount-growth'
-import { isVolumeGroupAction, readThinPoolCreateManifest, readThinPoolGrowthManifest, readThinVolumeManifest, readVolumeGroupManifest } from './volume-group'
+import { isVolumeGroupAction, readThinPoolCreateManifest, readThinPoolGrowthManifest, readThinPoolRetireManifest, readThinVolumeManifest, readVolumeGroupManifest } from './volume-group'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
@@ -81,6 +81,7 @@ export const localPlan = z.strictObject({
   if (kind === 'site-mount') {
     if (!resource || !/^linux-host:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(resource) ||
       !baseline_sha256 || !generation || origin || size !== undefined) return false
+    if (action === 'retire-thin-pool') return version === 'lvm2' && !source && !!readThinPoolRetireManifest(manifest)
     if (action === 'create-thin-pool') return version === 'lvm2' && !source && !!readThinPoolCreateManifest(manifest)
     if (action === 'grow-thin-pool') return version === 'lvm2' && !source && !!readThinPoolGrowthManifest(manifest)
     if (action === 'create-thin-volume') return version === 'lvm2' && !source && !!readThinVolumeManifest(manifest)

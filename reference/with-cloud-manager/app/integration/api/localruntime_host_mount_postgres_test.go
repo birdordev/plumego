@@ -61,6 +61,10 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
 			p.Manifest = `{"pool":"data-pool","data_bytes":134217728,"metadata_bytes":8388608,"chunk_bytes":131072}`
 		}
+		if action == "retire-thin-pool" {
+			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
+			p.Manifest = `{"pool":"data-pool","uuid":"AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG","data_uuid":"BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG","metadata_uuid":"CCCCCC-bbbb-cccc-dddd-eeee-ffff-GGGGGG","data_bytes":134217728,"metadata_bytes":8388608}`
+		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
 			p.Source, p.Version, p.Generation, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))))
 		return p
@@ -123,6 +127,13 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			storage.Mounts = map[string]localruntime.HostMount{}
 			storage.VolumeGroups = map[string]localruntime.HostVolumeGroup{plan.Target: {State: "present",
 				ThinPools: map[string]localruntime.HostThinPool{"data-pool": {State: "absent", Plan: &plan}},
+			}}
+		}
+		if plan.Action == "retire-thin-pool" {
+			storage.Mounts = map[string]localruntime.HostMount{}
+			storage.VolumeGroups = map[string]localruntime.HostVolumeGroup{plan.Target: {State: "in-use",
+				ThinPools: map[string]localruntime.HostThinPool{"data-pool": {State: "ready",
+					UUID: "AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG", DataBytes: 134217728, MetadataBytes: 8388608, Plan: &plan}},
 			}}
 		}
 		resources := []localruntime.Resource{{ID: host, Kind: "linux-host", Name: "fixture", State: "running",
@@ -361,4 +372,15 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	authorize(newPool, 200)
 	receipt(newPool, "succeeded", "thin_pool_grown", 409)
 	receipt(newPool, "succeeded", "thin_pool_created", 200)
+	poolRetire := planFor("retire-thin-pool", "a")
+	publish(20, poolRetire)
+	submit("pool-retire", "viewer", poolRetire, 403)
+	submit("pool-retire", "admin", planFor("retire-thin-pool", "b"), 409)
+	submit("pool-retire", "admin", poolRetire, 201)
+	review("pool-retire", "admin", poolRetire.SHA256, 403)
+	review("pool-retire", "reviewer", poolRetire.SHA256, 200)
+	work, path = claim("pool-retire"), operations+"/pool-retire"
+	authorize(poolRetire, 200)
+	receipt(poolRetire, "succeeded", "thin_pool_created", 409)
+	receipt(poolRetire, "succeeded", "thin_pool_retired", 200)
 }

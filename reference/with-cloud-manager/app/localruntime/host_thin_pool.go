@@ -14,6 +14,7 @@ const (
 type managedThinPool struct {
 	Name          string `json:"name"`
 	UUID          string `json:"uuid,omitempty"`
+	Retire        bool   `json:"retire,omitempty"`
 	ChunkBytes    int64  `json:"chunk_bytes,omitempty"`
 	DataBytes     int64  `json:"data_bytes"`
 	MetadataBytes int64  `json:"metadata_bytes"`
@@ -32,7 +33,7 @@ func (g managedVolumeGroup) validThinPools() bool {
 			return false
 		}
 		if pool.UUID == "" {
-			if !pool.createManifest().valid() {
+			if pool.Retire || !pool.createManifest().valid() {
 				return false
 			}
 		} else if !lvmUUID.MatchString(pool.UUID) || ids[pool.UUID] || pool.ChunkBytes != 0 {
@@ -43,7 +44,7 @@ func (g managedVolumeGroup) validThinPools() bool {
 		names[pool.Name] = pool
 	}
 	for _, volume := range g.ThinVolumes {
-		if names[volume.Name].Name != "" || names[volume.Pool].Name != "" && names[volume.Pool].UUID != "" && names[volume.Pool].UUID != volume.PoolUUID {
+		if names[volume.Name].Name != "" || names[volume.Pool].Retire || names[volume.Pool].Name != "" && names[volume.Pool].UUID != "" && names[volume.Pool].UUID != volume.PoolUUID {
 			return false
 		}
 	}
@@ -89,7 +90,7 @@ func (p HostThinPool) valid(group, name string) bool {
 	if !validLabel.MatchString(name) || p.UUID != "" && !lvmUUID.MatchString(p.UUID) {
 		return false
 	}
-	if p.State == "unavailable" {
+	if p.State == "unavailable" || p.State == "retired" {
 		return p.UUID == "" && p.DataBytes == 0 && p.MetadataBytes == 0 && p.Plan == nil
 	}
 	if p.State == "absent" {
@@ -108,13 +109,20 @@ func (p HostThinPool) valid(group, name string) bool {
 	}
 	switch p.State {
 	case "ready":
-		if p.Plan == nil || p.Plan.Kind != hostMountKind || p.Plan.Target != group ||
-			p.Plan.Action != growThinPool || !p.Plan.valid() {
+		if p.Plan == nil || p.Plan.Kind != hostMountKind || p.Plan.Target != group || !p.Plan.valid() {
+			return false
+		}
+		if p.Plan.Action == retireThinPool {
+			manifest, valid := parseThinPoolRetireManifest(p.Plan.Manifest)
+			return valid && manifest.Pool == name && manifest.UUID == p.UUID &&
+				manifest.DataBytes == p.DataBytes && manifest.MetadataBytes == p.MetadataBytes
+		}
+		if p.Plan.Action != growThinPool {
 			return false
 		}
 		manifest, valid := parseThinPoolGrowthManifest(p.Plan.Manifest)
 		return valid && manifest.Pool == name && manifest.DataBefore == p.DataBytes && manifest.MetadataBefore == p.MetadataBytes
-	case "current", "blocked":
+	case "current", "blocked", "retire-blocked":
 		return p.Plan == nil
 	default:
 		return false

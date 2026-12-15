@@ -50,7 +50,7 @@ func runThinPoolGrowth(ctx context.Context, source linuxHostSource, plan Operati
 	}
 	var intent managedThinPool
 	for _, pool := range group.ThinPools {
-		if pool.Name == request.Pool && pool.DataBytes == request.DataTarget && pool.MetadataBytes == request.MetadataTarget {
+		if !pool.Retire && pool.Name == request.Pool && pool.DataBytes == request.DataTarget && pool.MetadataBytes == request.MetadataTarget {
 			intent = pool
 			break
 		}

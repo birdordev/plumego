@@ -53,6 +53,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
   unmount: translate('host_storage.unmount_action'),
   'enable-mount-at-boot': translate('host_storage.boot_enable'),
   'refresh-partition-capacity': translate('host_storage.partition_refresh_action'),
+  'retire-thin-pool': translate('host_storage.thin_pool_retire'),
   'create-thin-pool': translate('host_storage.thin_pool_create'),
   'grow-thin-pool': translate('host_storage.thin_pool_grow'),
   'create-thin-volume': translate('host_storage.thin_create'),
@@ -107,6 +108,7 @@ export const operationActions: Readonly<Record<string, string | undefined>> = {
 export const receiptStates: Readonly<Record<string, string | undefined>> = {
   partition_capacity_refreshed: translate('host_storage.partition_refreshed'),
   partition_grown: translate('host_storage.partition_grown'),
+  thin_pool_retired: translate('host_storage.thin_pool_retired'),
   thin_pool_created: translate('host_storage.thin_pool_created'),
   thin_pool_grown: translate('host_storage.thin_pool_grown'),
   thin_volume_created: translate('host_storage.thin_created'),

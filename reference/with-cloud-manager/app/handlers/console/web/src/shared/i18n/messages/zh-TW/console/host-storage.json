@@ -107,5 +107,10 @@
   "host_storage.thin_pool_create": "申請建立精簡集區",
   "host_storage.thin_pool_created": "精簡集區已建立",
   "host_storage.thin_pool_chunk": "區塊大小",
-  "host_storage.thin_pool_create_impact": "建立並啟用精簡集區，開啟區塊清零並保留備用中繼資料空間。"
+  "host_storage.thin_pool_create_impact": "建立並啟用精簡集區，開啟區塊清零並保留備用中繼資料空間。",
+  "host_storage.thin_pool_retire": "申請退役空精簡集區",
+  "host_storage.thin_pool_retired": "精簡集區已退役",
+  "host_storage.thin_pool_retire_impact": "移除已停用的空精簡集區，並將其資料區和中繼資料區容量歸還磁碟區群組。",
+  "host_storage.thin_pool_retire_blocked": "退役受阻",
+  "host_storage.thin_pool_retire_absent": "集區已不存在"
 }

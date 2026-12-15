@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { readThinPoolCreateManifest, readThinPoolGrowthManifest, readThinVolumeManifest } from '../delivery/volume-group'
+import { lvmUUID, readThinPoolCreateManifest, readThinPoolGrowthManifest, readThinPoolRetireManifest, readThinVolumeManifest } from '../delivery/volume-group'
 import { localPlan } from '../delivery/api'
 import { isLVMGrowth, isLVMMembership, isPartitionGrowth } from '../delivery/mount-growth'
 
@@ -65,17 +65,17 @@ const thinVolume = z.object({
 
 const missingPool = { uuid: z.never().optional(), data_bytes: z.never().optional(), metadata_bytes: z.never().optional() }
 const thinPool = z.discriminatedUnion('state', [
-  z.object({ ...missingPool, state: z.literal('unavailable'), plan: z.never().optional() }),
+  z.object({ ...missingPool, state: z.enum(['unavailable', 'retired']), plan: z.never().optional() }),
   z.object({ ...missingPool, state: z.literal('absent'), plan: localPlan.optional() }),
   z.object({
-    state: z.enum(['ready', 'current', 'blocked']),
-    uuid: z.string().regex(/^[A-Za-z0-9]{6}(-[A-Za-z0-9]{4}){5}-[A-Za-z0-9]{6}$/u).optional(),
+    state: z.enum(['ready', 'current', 'blocked', 'retire-blocked']),
+    uuid: lvmUUID.optional(),
     data_bytes: size.min(1).multipleOf(128 * 1024),
     metadata_bytes: size.min(2 ** 21).max(15 * 2 ** 30).multipleOf(128 * 1024),
     plan: localPlan.optional(),
   }),
 ]).refine(({ state, plan }) => state === 'ready'
-  ? plan?.kind === 'site-mount' && plan.action === 'grow-thin-pool'
+  ? plan?.kind === 'site-mount' && (plan.action === 'grow-thin-pool' || plan.action === 'retire-thin-pool')
   : !plan || state === 'absent' && plan.kind === 'site-mount' && plan.action === 'create-thin-pool')
 
 const volumeGroup = z.object({
@@ -97,6 +97,11 @@ export const hostStorage = z.object({
         if (!pool.plan) return true
         if (group.state === 'unavailable' || pool.plan.target !== alias) return false
         if (pool.state === 'absent') return readThinPoolCreateManifest(pool.plan.manifest)?.pool === poolName
+        if (pool.plan.action === 'retire-thin-pool') {
+          const intent = readThinPoolRetireManifest(pool.plan.manifest)
+          return intent?.pool === poolName && intent.uuid === pool.uuid &&
+            intent.data_bytes === pool.data_bytes && intent.metadata_bytes === pool.metadata_bytes
+        }
         const intent = readThinPoolGrowthManifest(pool.plan.manifest)
         return intent?.pool === poolName && intent.data_before_bytes === pool.data_bytes &&
           intent.metadata_before_bytes === pool.metadata_bytes

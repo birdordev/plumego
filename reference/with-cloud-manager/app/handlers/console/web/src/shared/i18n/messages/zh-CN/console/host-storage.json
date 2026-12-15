@@ -107,5 +107,10 @@
   "host_storage.thin_pool_create": "申请创建精简池",
   "host_storage.thin_pool_created": "精简池已创建",
   "host_storage.thin_pool_chunk": "块大小",
-  "host_storage.thin_pool_create_impact": "创建并激活精简池，启用块清零并保留备用元数据空间。"
+  "host_storage.thin_pool_create_impact": "创建并激活精简池，启用块清零并保留备用元数据空间。",
+  "host_storage.thin_pool_retire": "申请退役空精简池",
+  "host_storage.thin_pool_retired": "精简池已退役",
+  "host_storage.thin_pool_retire_impact": "移除已停用的空精简池，将其数据区和元数据区容量归还卷组。",
+  "host_storage.thin_pool_retire_blocked": "退役受阻",
+  "host_storage.thin_pool_retire_absent": "池已不存在"
 }

@@ -6,6 +6,8 @@ import type { HostDetails } from './schema'
 import type { useHostPlan } from './HostPlanPreview'
 
 const statuses = {
+  'retire-blocked': () => translate('host_storage.thin_pool_retire_blocked'),
+  retired: () => translate('host_storage.thin_pool_retire_absent'),
   absent: () => translate('host_storage.vg_absent'),
   ready: () => translate('host_storage.thin_ready'),
   current: () => translate('host_storage.thin_pool_current'),

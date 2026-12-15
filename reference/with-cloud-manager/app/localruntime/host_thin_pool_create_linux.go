@@ -10,6 +10,9 @@ import (
 )
 
 func thinPoolEntry(card, generation, groupName string, group volumeGroupObservation, rows []thinLVReport, intent managedThinPool) HostThinPool {
+	if intent.Retire {
+		return thinPoolRetireEntry(card, generation, groupName, group, rows, intent)
+	}
 	unavailable := HostThinPool{State: "unavailable"}
 	if intent.UUID != "" {
 		current, err := inspectThinPool(group, rows, intent)

@@ -244,6 +244,7 @@ platform:
   local-linux-host-lvm-growth: approved-linear-logical-volume-growth-with-vg-and-device-readback
   local-linux-host-lvm-pv-growth: approved-existing-pv-growth-after-device-expansion-with-extent-readback
   local-linux-host-lvm-pv-membership: approved-initialized-pv-enrollment-and-unused-member-detachment
+  local-linux-host-lvm-thin-pool-retirement: approved-empty-inactive-pool-retirement-with-native-metadata-version-check
   local-linux-host-lvm-thin-pool-creation: approved-pool-creation-with-zeroing-spare-metadata-and-kernel-readback
   local-linux-host-lvm-thin-pool-growth: approved-online-data-and-metadata-growth-with-kernel-readback
   local-linux-host-lvm-thin-provisioning: approved-inactive-thin-volume-creation-in-a-zeroing-pool-with-tag-bound-readback

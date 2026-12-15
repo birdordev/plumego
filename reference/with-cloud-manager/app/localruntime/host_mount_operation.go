@@ -84,6 +84,10 @@ func (p OperationPlan) validHostMount() bool {
 		p.SHA256 != p.mountFingerprint() || p.Origin != "" || p.Size != 0 {
 		return false
 	}
+	if p.Action == retireThinPool {
+		_, valid := parseThinPoolRetireManifest(p.Manifest)
+		return p.Version == "lvm2" && p.Source == "" && valid
+	}
 	if p.Action == createThinPool {
 		_, valid := parseThinPoolCreateManifest(p.Manifest)
 		return p.Version == "lvm2" && p.Source == "" && valid
