@@ -81,6 +81,10 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			}
 			p.Manifest = fmt.Sprintf(`{"name":"retained-point","uuid":"BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG","pool":"data-pool","pool_uuid":"AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG","retain_until":"%s","size_bytes":16777216}`, deadline)
 		}
+		if action == "restore-thin-cross-pool" {
+			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
+			p.Manifest = `{"name":"restored","source":"recovery-point","source_uuid":"AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG","source_pool":"source-pool","source_pool_uuid":"BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG","target_pool":"target-pool","target_pool_uuid":"CCCCCC-bbbb-cccc-dddd-eeee-ffff-GGGGGG","size_bytes":16777216}`
+		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
 			p.Source, p.Version, p.Generation, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))))
 		return p
@@ -176,6 +180,16 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 				SnapshotRetention: map[string]localruntime.HostSnapshotRetention{"retained-point": {State: "ready",
 					UUID: "BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG", Pool: "data-pool", RetainUntil: deadline, SizeBytes: 16777216, Plan: &plan}},
 			}}
+		}
+		if plan.Action == "restore-thin-cross-pool" {
+			entry := localruntime.HostCrossPoolRestore{State: "ready", Source: "recovery-point",
+				SourcePool: "source-pool", TargetPool: "target-pool", SizeBytes: 16777216, Plan: &plan}
+			if plan.SHA256 == "" {
+				entry.State, entry.Plan = "incomplete", nil
+			}
+			storage.Mounts = map[string]localruntime.HostMount{}
+			storage.VolumeGroups = map[string]localruntime.HostVolumeGroup{plan.Target: {State: "in-use",
+				CrossPoolRestores: map[string]localruntime.HostCrossPoolRestore{"restored": entry}}}
 		}
 		resources := []localruntime.Resource{{ID: host, Kind: "linux-host", Name: "fixture", State: "running",
 			Host:        &localruntime.HostDetails{Storage: storage},
@@ -462,4 +476,30 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	authorize(expired, 200)
 	receipt(expired, "succeeded", "thin_snapshot_created", 409)
 	receipt(expired, "succeeded", "thin_snapshot_retired", 200)
+	cross := planFor("restore-thin-cross-pool", "f")
+	publish(27, cross)
+	submit("cross-pool", "viewer", cross, 403)
+	submit("cross-pool", "admin", planFor("restore-thin-cross-pool", "e"), 409)
+	submit("cross-pool", "admin", cross, 201)
+	review("cross-pool", "admin", cross.SHA256, 403)
+	review("cross-pool", "reviewer", cross.SHA256, 200)
+	work, path = claim("cross-pool"), operations+"/cross-pool"
+	if work.Operation.RunUntil == nil || time.Until(*work.Operation.RunUntil) < time.Hour {
+		t.Fatalf("expected long-running operation budget, got %v", work.Operation.RunUntil)
+	}
+	renew := func(code int) {
+		t.Helper()
+		send("POST", path+"/renew", "agent", workspaceJSON(t, map[string]string{"lease": work.Lease, "sha256": cross.SHA256}), code, nil)
+	}
+	incomplete := cross
+	incomplete.SHA256 = ""
+	publish(28, incomplete)
+	authorize(cross, 409)
+	renew(409)
+	publish(29, cross)
+	authorize(cross, 200)
+	publish(30, incomplete)
+	renew(200)
+	receipt(cross, "succeeded", "thin_snapshot_restored", 409)
+	receipt(cross, "succeeded", "thin_cross_pool_restored", 200)
 }

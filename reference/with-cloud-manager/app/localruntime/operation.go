@@ -143,6 +143,8 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 
 func (p OperationPlan) renewable() bool {
 	switch p.Kind {
+	case hostMountKind:
+		return p.Action == restoreThinCrossPool
 	case "compose":
 		return p.composeCatalogBound()
 	case dockerResourceKind:
@@ -377,6 +379,7 @@ func (p OperationPlan) matchesState(state string) bool {
 			p.Action == createThinVolume && state == thinVolumeCreated ||
 			p.Action == createThinSnapshot && state == thinSnapshotCreated ||
 			p.Action == restoreThinSnapshot && state == thinSnapshotRestored ||
+			p.Action == restoreThinCrossPool && state == thinCrossPoolRestored ||
 			p.Action == retireThinSnapshot && state == thinSnapshotRetired ||
 			p.Action == createVolumeGroup && state == volumeGroupCreated || p.Action == retireVolumeGroup && state == volumeGroupRetired ||
 			p.Action == growMount && state == volumeGrown || p.Action == growLogicalVolume && state == logicalVolumeGrown ||

@@ -39,6 +39,12 @@ func runHostMountOperation(ctx context.Context, cfg collectorConfig, op Operatio
 		}
 		return runThinPoolGrowth(ctx, *cfg.LinuxHost, plan, execute, gate)
 	}
+	if plan.Action == restoreThinCrossPool {
+		if execute && gate == nil {
+			return "", false, operationError("host_cross_pool_authorization", ErrConflict)
+		}
+		return runThinCrossPoolRestore(ctx, *cfg.LinuxHost, plan, execute, gate)
+	}
 	if plan.Action == retireThinSnapshot {
 		if execute && gate == nil {
 			return "", false, operationError("host_snapshot_retire_authorization", ErrConflict)

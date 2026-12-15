@@ -121,7 +121,10 @@ func verifyThinKernelDevice(report thinLVReport, layer string, expected int64) (
 		return "", "", err
 	}
 	defer func() { retErr = errors.Join(retErr, root.Close()) }()
-	dmUUID := "LVM-" + strings.ReplaceAll(report.GroupUUID+report.UUID, "-", "") + "-" + layer
+	dmUUID := "LVM-" + strings.ReplaceAll(report.GroupUUID+report.UUID, "-", "")
+	if layer != "" {
+		dmUUID += "-" + layer
+	}
 	if blockAttribute(root, "dev") != number || blockAttribute(root, "dm/uuid") != dmUUID ||
 		blockAttribute(root, "size") != strconv.FormatInt(expected/512, 10) ||
 		blockAttribute(root, "dm/suspended") != "0" {

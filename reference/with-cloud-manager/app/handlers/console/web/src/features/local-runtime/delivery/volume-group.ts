@@ -137,3 +137,26 @@ export function readThinSnapshotRetireManifest(raw?: string) {
     return undefined
   }
 }
+
+const crossPoolRestoreManifest = z.strictObject({
+  name: lvmName,
+  source: lvmName,
+  source_uuid: lvmUUID,
+  source_pool: lvmName,
+  source_pool_uuid: lvmUUID,
+  target_pool: lvmName,
+  target_pool_uuid: lvmUUID,
+  size_bytes: poolBytes,
+}).refine(({ name, source, source_pool, target_pool, source_uuid, source_pool_uuid, target_pool_uuid }) =>
+  new Set([name, source, source_pool, target_pool]).size === 4 &&
+  new Set([source_uuid, source_pool_uuid, target_pool_uuid]).size === 3)
+
+export function readCrossPoolRestoreManifest(raw?: string) {
+  if (!raw) return undefined
+  try {
+    const result = crossPoolRestoreManifest.safeParse(JSON.parse(raw))
+    return result.success && JSON.stringify(result.data) === raw ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}

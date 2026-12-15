@@ -137,5 +137,12 @@
   "host_storage.snapshot_retention_removed": "快照已不存在",
   "host_storage.thin_snapshot_retire": "申请退役到期快照",
   "host_storage.thin_snapshot_retired": "到期快照已退役",
-  "host_storage.thin_snapshot_retire_impact": "在保留期结束后永久移除已停用的快照。"
+  "host_storage.thin_snapshot_retire_impact": "在保留期结束后永久移除已停用的快照。",
+  "host_storage.cross_pool_restores": "LVM 跨池恢复",
+  "host_storage.cross_pool_source_pool": "源精简池",
+  "host_storage.cross_pool_target_pool": "目标精简池",
+  "host_storage.cross_pool_action": "申请跨池恢复",
+  "host_storage.cross_pool_complete": "跨池恢复完成",
+  "host_storage.cross_pool_incomplete": "复制未完成",
+  "host_storage.cross_pool_impact": "将数据复制到目标池的新卷，读回核验全卷内容后标记恢复完成。"
 }

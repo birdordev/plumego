@@ -132,7 +132,7 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 		{"PUT " + operationItemRoute + "/review", "reviewLocalOperation", "200", "Approve or cancel a local execution plan", true, false, []string{"sha256", "action"}},
 		{"POST " + operationClaimRoute, "claimLocalOperation", "200", "Claim an approved operation once or recover it in observation mode", true, true, nil},
 		{"POST " + operationItemRoute + "/authorize", "authorizeLocalOperationWrite", "200", "Recheck operation ownership, approval and recovery fence before native dispatch", true, true, []string{"sha256", "lease"}},
-		{"POST " + operationItemRoute + "/renew", "renewLocalOperationLease", "200", "Renew an active database restore lease", true, true, []string{"sha256", "lease"}},
+		{"POST " + operationItemRoute + "/renew", "renewLocalOperationLease", "200", "Renew an active local operation lease", true, true, []string{"sha256", "lease"}},
 		{"PUT " + operationItemRoute + "/receipt", "recordLocalOperationReceipt", "200", "Record the observed outcome of a local operation, including verified recovery measurements", true, true, []string{"sha256", "status", "state", "lease", "recovery"}},
 	} {
 		op := makeOp(route.id, route.status, route.description, route.write)

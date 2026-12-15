@@ -483,3 +483,27 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 保留期内控制台显示保护状态。到期后，只有已停用且没有下游快照或恢复卷引用的只读快照可以申请退役。延长保留期会使旧计划失效。中央数据库时钟和站点执行前都核对审批期限。执行使用限定卷组版本、UUID 和未激活状态的 LVM 筛选，删除后只读核对快照身份已消失。
 
 退役不可通过卷组配置备份恢复。需要长期保存的恢复点应按业务需要单独备份。 [LVM 精简快照与删除](https://man7.org/linux/man-pages/man7/lvmthin.7.html)
+
+##### 从只读 LVM 快照恢复到同卷组的另一个精简池
+
+在已登记的卷组中配置 `cross_pool_restores`。登记实际快照及两个精简池的 UUID，并选一个未使用的目标卷名。源快照需由站点管理员只读激活。目标池需已激活、可写且启用块清零，当前数据与元数据用量均低于 80%，虚拟容量预算需覆盖整个恢复卷。
+
+```json
+{
+  "cross_pool_restores": [
+    {
+      "name": "data-restored",
+      "source": "data-before-change",
+      "source_uuid": "AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG",
+      "source_pool": "site-pool",
+      "source_pool_uuid": "BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG",
+      "target_pool": "recovery-pool",
+      "target_pool_uuid": "CCCCCC-bbbb-cccc-dddd-eeee-ffff-GGGGGG"
+    }
+  ]
+}
+```
+
+在主机存储工作台预览源快照、目标池和容量，再提交独立审批。连接器在可续租的两小时执行窗口内创建独立的精简卷，跳过全零的复制块，写入后同步并对全卷读回校验。完成时目标卷处于停用状态，自动激活保持关闭，可由站点管理员按交付流程启用。
+
+如果任务在创建目标卷后中断，保留该卷供核对。没有完成证据时控制台显示复制未完成。后续恢复可申请新的目标卷，原目标卷按现场流程单独处置。

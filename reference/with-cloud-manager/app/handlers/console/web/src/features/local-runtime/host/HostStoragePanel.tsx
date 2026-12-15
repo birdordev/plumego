@@ -6,6 +6,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { readSnapshot } from '../api'
 import type { LocalOperation } from '../delivery/api'
 import { operationActionLabel } from '../delivery/labels'
+import { HostCrossPoolRestores } from './HostCrossPoolRestores'
 import { HostSnapshotRetention } from './HostSnapshotRetention'
 import { HostThinSnapshots } from './HostThinSnapshots'
 import { HostThinPools } from './HostThinPools'
@@ -73,6 +74,7 @@ function StorageTables({ details, operation, showActions }: {
     <HostThinPools groups={storage.volume_groups} operation={operation} showActions={showActions} />
     <HostVolumeGroups groups={storage.volume_groups} operation={operation} showActions={showActions} />
     <HostThinSnapshots groups={storage.volume_groups} operation={operation} showActions={showActions} />
+    <HostCrossPoolRestores groups={storage.volume_groups} operation={operation} showActions={showActions} />
     <HostSnapshotRetention groups={storage.volume_groups} operation={operation} showActions={showActions} />
     {mounts.length > 0 && <>
       <h5>{translate('host_storage.mounts')}</h5>
@@ -115,11 +117,12 @@ export function HostStoragePanel({ target, resource, canManage, saved }: {
   const plans = [
     ...Object.values(storage?.mounts ?? {}).flatMap(({ plan, boot_plan, growth_plan, membership_plan }) =>
       [plan, boot_plan, growth_plan, membership_plan]),
-    ...Object.values(storage?.volume_groups ?? {}).flatMap(({ plan, thin_volumes, thin_pools, thin_snapshots, thin_snapshot_retention }) =>
+    ...Object.values(storage?.volume_groups ?? {}).flatMap(({ plan, thin_volumes, thin_pools, thin_snapshots, thin_snapshot_retention, cross_pool_restores }) =>
       [plan, ...Object.values(thin_volumes ?? {}).map((volume) => volume.plan),
         ...Object.values(thin_pools ?? {}).map((pool) => pool.plan),
         ...Object.values(thin_snapshots ?? {}).map((snapshot) => snapshot.plan),
-        ...Object.values(thin_snapshot_retention ?? {}).map((snapshot) => snapshot.plan)]),
+        ...Object.values(thin_snapshot_retention ?? {}).map((snapshot) => snapshot.plan),
+        ...Object.values(cross_pool_restores ?? {}).map((restore) => restore.plan)]),
   ].filter((item) => item !== undefined)
   const available = canManage && snapshot?.status === 'online' && snapshot.observed_at !== undefined &&
     Date.now() - Date.parse(snapshot.observed_at) < 90_000

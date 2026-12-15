@@ -172,6 +172,17 @@ func checkHostOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.S
 				}
 				continue
 			}
+			if plan.Action == restoreThinCrossPool {
+				intent, valid := parseCrossPoolRestoreManifest(plan.Manifest)
+				if !valid {
+					return ErrConflict
+				}
+				restore := item.Host.Storage.VolumeGroups[plan.Target].CrossPoolRestores[intent.Name]
+				if restore.Plan != nil && *restore.Plan == plan {
+					return nil
+				}
+				continue
+			}
 			if plan.Action == retireThinSnapshot {
 				intent, valid := parseThinSnapshotRetireManifest(plan.Manifest)
 				if !valid || serverTime.Before(intent.RetainUntil) {

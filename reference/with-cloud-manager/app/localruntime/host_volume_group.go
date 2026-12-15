@@ -20,6 +20,7 @@ type managedVolumeGroup struct {
 	ExtentBytes       int64                      `json:"extent_bytes"`
 	Devices           []volumeGroupDevice        `json:"devices"`
 	ThinPools         []managedThinPool          `json:"thin_pools,omitempty"`
+	CrossPoolRestores []managedCrossPoolRestore  `json:"cross_pool_restores,omitempty"`
 	SnapshotRetention []managedSnapshotRetention `json:"thin_snapshot_retention,omitempty"`
 	ThinSnapshots     []managedThinSnapshot      `json:"thin_snapshots,omitempty"`
 	ThinVolumes       []managedThinVolume        `json:"thin_volumes,omitempty"`
@@ -55,7 +56,7 @@ func (g managedVolumeGroup) valid() bool {
 	if !validLabel.MatchString(g.Name) || !validVolumeGroupExtent(g.ExtentBytes) ||
 		(g.Desired != "present" || g.UUID != "" && !lvmUUID.MatchString(g.UUID)) &&
 			(g.Desired != "absent" || !lvmUUID.MatchString(g.UUID)) ||
-		len(g.Devices) < 1 || len(g.Devices) > maxLogicalPhysicalDevices || !g.validThinVolumes() || !g.validThinPools() || !g.validThinSnapshots() || !g.validSnapshotRetention() ||
+		len(g.Devices) < 1 || len(g.Devices) > maxLogicalPhysicalDevices || !g.validThinVolumes() || !g.validThinPools() || !g.validThinSnapshots() || !g.validSnapshotRetention() || !g.validCrossPoolRestores() ||
 		g.Executable != "" && (!cleanAbsolute(g.Executable) || len(g.Executable) > 512) {
 		return false
 	}
@@ -76,18 +77,24 @@ type HostVolumeGroup struct {
 	State             string                           `json:"state"`
 	Plan              *OperationPlan                   `json:"plan,omitempty"`
 	ThinPools         map[string]HostThinPool          `json:"thin_pools,omitempty"`
+	CrossPoolRestores map[string]HostCrossPoolRestore  `json:"cross_pool_restores,omitempty"`
 	SnapshotRetention map[string]HostSnapshotRetention `json:"thin_snapshot_retention,omitempty"`
 	ThinSnapshots     map[string]HostThinSnapshot      `json:"thin_snapshots,omitempty"`
 	ThinVolumes       map[string]HostThinVolume        `json:"thin_volumes,omitempty"`
 }
 
 func (g HostVolumeGroup) valid(name string) bool {
-	if len(g.ThinPools) > maxHostTargets || len(g.ThinVolumes) > maxHostTargets || len(g.ThinSnapshots) > maxHostTargets || len(g.SnapshotRetention) > maxHostTargets ||
-		len(g.ThinVolumes)+len(g.ThinPools)+len(g.ThinSnapshots)+len(g.SnapshotRetention) > 0 && g.State != "present" && g.State != "in-use" && g.State != "unavailable" {
+	if len(g.ThinPools) > maxHostTargets || len(g.ThinVolumes) > maxHostTargets || len(g.ThinSnapshots) > maxHostTargets || len(g.SnapshotRetention) > maxHostTargets || len(g.CrossPoolRestores) > maxHostTargets ||
+		len(g.ThinVolumes)+len(g.ThinPools)+len(g.ThinSnapshots)+len(g.SnapshotRetention)+len(g.CrossPoolRestores) > 0 && g.State != "present" && g.State != "in-use" && g.State != "unavailable" {
 		return false
 	}
 	for pool, detail := range g.ThinPools {
 		if !detail.valid(name, pool) || g.State == "unavailable" && detail.Plan != nil {
+			return false
+		}
+	}
+	for target, restore := range g.CrossPoolRestores {
+		if !restore.valid(name, target) || g.State == "unavailable" && restore.Plan != nil {
 			return false
 		}
 	}

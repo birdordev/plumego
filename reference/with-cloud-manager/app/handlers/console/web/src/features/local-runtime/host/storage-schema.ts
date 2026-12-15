@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { lvmUUID, readThinPoolCreateManifest, readThinPoolGrowthManifest, readThinPoolRetireManifest, readThinSnapshotManifest, readThinSnapshotRetireManifest, readThinVolumeManifest, snapshotRetentionDeadline } from '../delivery/volume-group'
+import { lvmUUID, readCrossPoolRestoreManifest, readThinPoolCreateManifest, readThinPoolGrowthManifest, readThinPoolRetireManifest, readThinSnapshotManifest, readThinSnapshotRetireManifest, readThinVolumeManifest, snapshotRetentionDeadline } from '../delivery/volume-group'
 import { localPlan } from '../delivery/api'
 import { isLVMGrowth, isLVMMembership, isPartitionGrowth } from '../delivery/mount-growth'
 
@@ -100,10 +100,25 @@ const snapshotRetention = z.object({
   return !plan && size_bytes === undefined
 })
 
+const crossPoolRestore = z.object({
+  state: z.enum(['ready', 'complete', 'incomplete', 'blocked', 'unavailable']),
+  source: name,
+  source_pool: name,
+  target_pool: name,
+  size_bytes: size.min(1).multipleOf(128 * 1024).optional(),
+  plan: localPlan.optional(),
+}).refine(({ state, plan, size_bytes, source_pool, target_pool }) => {
+  if (source_pool === target_pool) return false
+  if (state === 'ready') return size_bytes !== undefined && plan?.kind === 'site-mount' && plan.action === 'restore-thin-cross-pool'
+  if (state === 'unavailable') return !plan && size_bytes === undefined
+  return !plan && size_bytes !== undefined
+})
+
 const volumeGroup = z.object({
   state: z.enum(['absent', 'present', 'in-use', 'unavailable']),
   plan: localPlan.optional(),
   thin_pools: z.record(name, thinPool).refine((items) => Object.keys(items).length <= 8).optional(),
+  cross_pool_restores: z.record(name, crossPoolRestore).refine((items) => Object.keys(items).length <= 8).optional(),
   thin_snapshot_retention: z.record(name, snapshotRetention).refine((items) => Object.keys(items).length <= 8).optional(),
   thin_snapshots: z.record(name, thinSnapshot).refine((items) => Object.keys(items).length <= 8).optional(),
   thin_volumes: z.record(name, thinVolume).refine((items) => Object.keys(items).length <= 8).optional(),
@@ -129,6 +144,15 @@ export const hostStorage = z.object({
         const intent = readThinPoolGrowthManifest(pool.plan.manifest)
         return intent?.pool === poolName && intent.data_before_bytes === pool.data_bytes &&
           intent.metadata_before_bytes === pool.metadata_bytes
+      }) &&
+      Object.entries(group.cross_pool_restores ?? {}).every(([target, restore]) => {
+        if (group.state === 'absent' || restore.source === target) return false
+        if (!restore.plan) return true
+        const intent = readCrossPoolRestoreManifest(restore.plan.manifest)
+        return group.state !== 'unavailable' && restore.plan.target === alias &&
+          intent?.name === target && intent.source === restore.source &&
+          intent.source_pool === restore.source_pool && intent.target_pool === restore.target_pool &&
+          intent.size_bytes === restore.size_bytes
       }) &&
       Object.entries(group.thin_snapshot_retention ?? {}).every(([snapshotName, snapshot]) => {
         if (group.state === 'absent' || snapshotName === snapshot.pool) return false

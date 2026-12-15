@@ -118,7 +118,9 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	if err := checkRegistryPullPolicy(ctx, tx, scope, id, op.Plan); err != nil {
 		return Operation{}, err
 	}
-	if op.Plan.hostSnapshotBound() {
+	// A dispatched cross-pool copy withdraws its ready plan once the target exists.
+	continuingCrossPoolCopy := renewal && op.WriteAuthorizedAt != nil && op.Plan.Kind == hostMountKind && op.Plan.Action == restoreThinCrossPool
+	if op.Plan.hostSnapshotBound() && !continuingCrossPoolCopy {
 		if err := checkHostOperationCatalog(ctx, tx, scope, id, op.Plan); err != nil {
 			return Operation{}, err
 		}

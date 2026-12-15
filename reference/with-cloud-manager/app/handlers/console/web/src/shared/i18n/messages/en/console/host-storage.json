@@ -137,5 +137,12 @@
   "host_storage.snapshot_retention_removed": "Snapshot absent",
   "host_storage.thin_snapshot_retire": "Request expired snapshot retirement",
   "host_storage.thin_snapshot_retired": "Expired snapshot retired",
-  "host_storage.thin_snapshot_retire_impact": "Permanently removes the inactive snapshot after its retention deadline."
+  "host_storage.thin_snapshot_retire_impact": "Permanently removes the inactive snapshot after its retention deadline.",
+  "host_storage.cross_pool_restores": "LVM cross-pool recovery",
+  "host_storage.cross_pool_source_pool": "Source pool",
+  "host_storage.cross_pool_target_pool": "Destination pool",
+  "host_storage.cross_pool_action": "Request cross-pool recovery",
+  "host_storage.cross_pool_complete": "Cross-pool recovery complete",
+  "host_storage.cross_pool_incomplete": "Copy incomplete",
+  "host_storage.cross_pool_impact": "Copies data to a new volume in the destination pool and verifies the full content before marking recovery complete."
 }
