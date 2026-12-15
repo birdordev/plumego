@@ -47,8 +47,8 @@ func (entry composeCatalogEntry) bindsComposeImages(app delivery.Application) bo
 }
 
 type composePreparedPull struct {
-	reference  string
-	credential registryCredential
+	reference      string
+	credentialFile string
 }
 
 func (entry composeCatalogEntry) prepareImagePulls(images []composeCatalogImage, pending []string) ([]composePreparedPull, error) {
@@ -59,14 +59,22 @@ func (entry composeCatalogEntry) prepareImagePulls(images []composeCatalogImage,
 			continue
 		}
 		authority := registryAuthority(image.Reference)
-		credential, err := readRegistryCredential(authority, entry.RegistryCredentials[authority])
-		if err != nil {
+		path := entry.RegistryCredentials[authority]
+		if _, err := readRegistryCredential(authority, path); err != nil {
 			return nil, errors.Join(ErrConflict, err)
 		}
 		seen[image.Reference] = true
-		pulls = append(pulls, composePreparedPull{image.Reference, credential})
+		pulls = append(pulls, composePreparedPull{image.Reference, path})
 	}
 	return pulls, nil
+}
+
+func (pull composePreparedPull) authorization() (string, error) {
+	credential, err := readRegistryCredential(registryAuthority(pull.reference), pull.credentialFile)
+	if err != nil {
+		return "", err
+	}
+	return credential.authorization()
 }
 
 func runComposeCatalogImagePulls(ctx context.Context, profile ComposeProfile, client *http.Client,
@@ -77,7 +85,7 @@ func runComposeCatalogImagePulls(ctx context.Context, profile ComposeProfile, cl
 		if err := profile.verifyEngine(ctx, client); err != nil {
 			return composeCatalogDependencies{}, operationError("engine", err)
 		}
-		auth, err := pull.credential.authorization()
+		auth, err := pull.authorization()
 		if err != nil {
 			return composeCatalogDependencies{}, operationError("registry_auth", err)
 		}

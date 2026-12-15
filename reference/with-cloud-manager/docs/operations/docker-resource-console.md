@@ -56,6 +56,8 @@ Docker 和 Podman 的镜像、网络与卷 profile 都支持 `registry_credentia
 
 `images` 中的镜像须填写与绑定一致的完整仓库地址及摘要。使用非默认端口时，在镜像、映射键和文件的 `registry` 中填写相同的 `host:port`。Docker Hub 使用显式的 `docker.io` 或 `index.docker.io` 前缀。审批预览显示仓库地址，凭据文件位置、账号与口令保留在站点。预检核对文件及地址绑定，有效凭据由引擎在实际拉取时验证。缺失、不可读或错配的文件会拒绝执行。公开仓库可沿用已有配置。 [Docker 仓库地址](https://docs.docker.com/reference/cli/docker/login/) · [Podman 兼容 API](https://docs.podman.io/en/v3.0/_static/api-static.html)
 
-同一路径下原子替换凭据文件即可轮换，等待执行的批准计划继续使用同一仓库绑定。更改仓库地址或凭据文件路径后需重新预检和审批。站点管理员负责配置引擎对仓库的 TLS 信任和镜像代理。请为携带凭据的仓库使用受信的 HTTPS 连接。
+同一路径下原子替换凭据文件即可轮换，等待执行的批准计划继续使用同一仓库绑定。执行器完成写入授权与目标复核后，在发出拉取请求前读取凭据文件。文件已撤下时，拉取会在派发前中止。已获授权并拉取成功的操作仍可通过本地引擎只读核对。更改仓库地址或凭据文件路径后需重新预检和审批。站点管理员负责配置引擎对仓库的 TLS 信任和镜像代理。请为携带凭据的仓库使用受信的 HTTPS 连接。
+
+在隔离的 rootless Podman 引擎上，将 `CMP_TEST_PODMAN_PRIVATE_RESOURCE_PROFILE` 指向一次性资源配置，使用 `application` 登记未缓存的私有镜像摘要，并绑定有效的 HTTPS 仓库凭据。运行 `go test ./app/localruntime -run '^TestLiveRootlessPodmanRegistryRotation$' -v`，验证错误凭据、授权期间轮换和撤下凭据、只读补报及 Compose 镜像准备。验收使用同一引擎拉取及移除该测试镜像。
 
 独立镜像拉取与 Compose 发布可复用站点登记的命名仓库配置。 [统一镜像仓库配置](registry-settings.md) · [Compose 私有仓库](compose-registry-credentials.md)

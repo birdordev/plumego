@@ -2,6 +2,7 @@ package localruntime
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -29,14 +30,28 @@ func TestComposeCatalogImagePullBinding(t *testing.T) {
 		credential := registryCredential{host, "reader", token}
 		writeEngineRegistryCredential(t, path, credential)
 		pulls, err := entry.prepareImagePulls(images, []string{"web", "worker"})
-		if err != nil || !reflect.DeepEqual(pulls, []composePreparedPull{{primary, credential}}) {
-			t.Fatal("missing references were not deduplicated and bound to the current site credential")
+		if err != nil || !reflect.DeepEqual(pulls, []composePreparedPull{{primary, path}}) {
+			t.Fatal("missing references were not deduplicated and bound to the credential path")
+		}
+		rotated := registryCredential{host, "reader", token + "-after-authorization"}
+		writeEngineRegistryCredential(t, path, rotated)
+		header, err := pulls[0].authorization()
+		expectedHeader, headerErr := rotated.authorization()
+		if err != nil || headerErr != nil || header != expectedHeader {
+			t.Fatal("prepared pull did not read the rotated credential")
 		}
 		recomputed, err := entry.bindTarget(composeCatalogTarget{}, ComposeProfile{})
 		if err != nil || recomputed != approved {
 			t.Fatal("rotating credentials at the same path invalidated the approved release")
 		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if header, err := pulls[0].authorization(); header != "" || !errors.Is(err, errRegistryCredential) {
+			t.Fatal("prepared pull used credentials withdrawn after authorization")
+		}
 	}
+	writeEngineRegistryCredential(t, path, registryCredential{host, "reader", "current"})
 	if pulls, err := entry.prepareImagePulls(images, []string{"database", "web"}); len(pulls) != 0 || !errors.Is(err, errRegistryCredential) {
 		t.Fatal("accepted a missing image without a matching credential")
 	}

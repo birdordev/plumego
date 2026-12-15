@@ -343,6 +343,7 @@
 - 真实 Docker 29.5.2、Chrome 和 PostgreSQL 18.4 通过三语预览、双人审批、审批后的镜像读回及回执检查。真实 rootful Podman 6.2.1 在隔离网络中通过错误凭据拒绝、轮换后拉取、移除凭据后只读对账。
 - PostgreSQL 集成测试覆盖请求人自批、直接提交、连接器目录撤回以及写入授权。控制台构建、`make gates` 和云管模块 lint 通过。适用质量规则第 9 节第 17–25、26–31、35、42、45–47 项。
 - 目标站点的 rootless Podman 联合验收继续跟踪。 [操作说明](../../../../reference/with-cloud-manager/docs/operations/docker-resource-console.md#私有镜像仓库认证)
+- Colima 隔离环境已用真实 rootless Podman 6.2.1 和 HTTPS OCI 仓库验证独立拉取与 Compose 镜像准备。授权期间轮换凭据后使用新值，撤下凭据会阻止拉取，已完成的独立拉取仍可只读补报。 [验收记录](../../../../reference/with-cloud-manager/acceptance.md#本地容器验收记录)
 
 ### 已交付 · Compose 模板私有仓库拉取
 

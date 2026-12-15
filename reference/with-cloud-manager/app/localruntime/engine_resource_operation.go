@@ -59,13 +59,6 @@ func (p resourceEngine) executeResource(ctx context.Context, target engineResour
 	if authorize == nil {
 		return "", false, operationError("authorization", ErrConflict)
 	}
-	var auth string
-	if plan.Action == "pull-image" {
-		auth, err = p.pullAuthorization(target)
-		if err != nil {
-			return "", false, operationError("registry_auth", err)
-		}
-	}
 	if err := authorize(ctx); err != nil {
 		return "", false, operationError("authorization", err)
 	}
@@ -75,6 +68,13 @@ func (p resourceEngine) executeResource(ctx context.Context, target engineResour
 	current, err := p.observe(ctx, target)
 	if err != nil || current != state || current.attached {
 		return "", false, operationError("readback", errors.Join(ErrConflict, err))
+	}
+	var auth string
+	if plan.Action == "pull-image" {
+		auth, err = p.pullAuthorization(target)
+		if err != nil {
+			return "", false, operationError("registry_auth", err)
+		}
 	}
 	writeErr := operationError("engine_write", p.mutate(ctx, target, state, op.ID, creating, auth))
 	current, err = p.observe(ctx, target)

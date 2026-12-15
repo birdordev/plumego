@@ -61,7 +61,7 @@ func TestSharedRegistryBindingAndRotation(t *testing.T) {
 				t.Fatal("independent image pull did not use the current site credential")
 			}
 			pulls, err := entry.prepareImagePulls(images, []string{"web"})
-			if err != nil || len(pulls) != 1 || pulls[0].credential != credential {
+			if err != nil || len(pulls) != 1 || pulls[0].credentialFile != path {
 				t.Fatal("Compose did not reuse the named registry binding")
 			}
 			plan, err := engine.plan("pull-image", target, "")

@@ -20,7 +20,7 @@
 
 预检展示镜像对应的服务、固定摘要及待拉取项，并校验站点凭据文件。审批只包含制品、仓库引用、镜像和现场状态等安全信息。配置的凭据文件路径进入站点目录代次的计算，文件内的账号和口令留在站点。同一路径可原子替换文件以续用当前批准。改动仓库绑定或文件位置后，重启连接器以发布新目录，再重新预检。
 
-审批通过后，连接器拉取并读回预检列出的镜像。随后运行 Compose 原生预演，再次检查审批、引擎以及项目状态后提交变更。Compose 发布仍使用 `--no-build --pull never`。启动和停止继续要求镜像已存在。凭据错误或准备失败时，正在运行的版本继续服务，成功下载的层可能保留在引擎缓存中。修复并轮换凭据后重新提交审批。 [Compose 预演](https://docs.docker.com/reference/cli/docker/compose/#use-dry-run-mode-to-test-your-command) · [Compose 启动选项](https://docs.docker.com/reference/cli/docker/compose/up/)
+审批通过后，连接器在每次拉取请求前读取该镜像所绑定的凭据文件，并读回预检列出的镜像。随后运行 Compose 原生预演，再次检查审批、引擎以及项目状态后提交变更。Compose 发布仍使用 `--no-build --pull never`。启动和停止继续要求镜像已存在。凭据错误、凭据被撤下或准备失败时，正在运行的版本继续服务，已下载的层可能保留在引擎缓存中。修复并轮换凭据后重新提交审批。 [Compose 预演](https://docs.docker.com/reference/cli/docker/compose/#use-dry-run-mode-to-test-your-command) · [Compose 启动选项](https://docs.docker.com/reference/cli/docker/compose/up/)
 
 也可通过 `registry_refs` 引用站点的命名仓库配置。 [统一镜像仓库配置](registry-settings.md)
 
