@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { localPlan } from '../delivery/api'
-import { isLVMGrowth, isPartitionGrowth } from '../delivery/mount-growth'
+import { isLVMGrowth, isLVMMembership, isPartitionGrowth } from '../delivery/mount-growth'
 
 const size = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
 const name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u)
@@ -24,10 +24,14 @@ const growthMount = {
   growth: z.enum(['ready', 'full', 'unavailable']).optional(),
   growth_plan: localPlan.refine(({ kind, action }) => kind === 'site-mount' && (action === 'grow-filesystem' || isLVMGrowth(action) || isPartitionGrowth(action))).optional(),
 }
+const membershipMount = {
+  membership: z.enum(['attached', 'detached', 'unavailable']).optional(),
+  membership_plan: localPlan.refine(({ kind, action }) => kind === 'site-mount' && isLVMMembership(action)).optional(),
+}
 const mount = z.discriminatedUnion('state', [
-  z.object({ ...bootMount, ...growthMount, state: z.literal('mounted'), filesystem: name, number, device: name.optional(), read_only: z.boolean(), plan: mountPlan }),
-  z.object({ ...bootMount, ...growthMount, state: z.literal('absent'), plan: mountPlan }),
-  z.object({ ...bootMount, ...growthMount, state: z.literal('unavailable'), plan: z.never().optional() }),
+  z.object({ ...bootMount, ...growthMount, ...membershipMount, state: z.literal('mounted'), filesystem: name, number, device: name.optional(), read_only: z.boolean(), plan: mountPlan }),
+  z.object({ ...bootMount, ...growthMount, ...membershipMount, state: z.literal('absent'), plan: mountPlan }),
+  z.object({ ...bootMount, ...growthMount, ...membershipMount, state: z.literal('unavailable'), plan: z.never().optional() }),
 ]).refine(({ boot, boot_plan }) => {
   if (boot === 'enabled') return boot_plan?.action === 'disable-mount-at-boot'
   if (boot === 'disabled') return boot_plan?.action === 'enable-mount-at-boot'
@@ -40,6 +44,12 @@ const mount = z.discriminatedUnion('state', [
   if (plan?.action === 'grow-partition-online' || plan?.action === 'refresh-partition-capacity') return mount.state === 'absent' || writable
   if (plan?.action === 'grow-physical-volume') return writable
   return (plan?.action === 'grow-filesystem' || plan?.action === 'grow-logical-volume') && writable && plan.source === mount.number
+}).refine((mount) => {
+  const plan = mount.membership_plan
+  if (!plan) return true
+  return mount.state === 'mounted' && mount.filesystem === 'ext4' && !mount.read_only &&
+    (plan.action === 'attach-physical-volume' && mount.membership === 'detached' ||
+      plan.action === 'detach-physical-volume' && mount.membership === 'attached')
 })
 
 export const hostStorage = z.object({

@@ -23,3 +23,19 @@ export function readMountGrowth(raw?: string, partition = false) {
     return undefined
   }
 }
+
+const membership = z.strictObject({ device_bytes: alignedSize })
+
+export function isLVMMembership(action: string) {
+  return action === 'attach-physical-volume' || action === 'detach-physical-volume'
+}
+
+export function readLVMMembership(raw?: string) {
+  if (!raw) return undefined
+  try {
+    const parsed = membership.safeParse(JSON.parse(raw))
+    return parsed.success && JSON.stringify(parsed.data) === raw ? parsed.data : undefined
+  } catch {
+    return undefined
+  }
+}

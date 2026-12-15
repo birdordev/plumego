@@ -306,3 +306,9 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 如需管理 LVM 物理卷扩容，在 `logical_growth` 中增加 `physical_growth`，其中 `device` 必须与 `physical_devices` 中的一条路径相同，`uuid` 为该 PV 的 LVM UUID。站点须先扩大底层设备。控制台显示当前和审批目标的 **PV 可分配总容量**，以完整 extent 计算。仅为可分配、具有一份元数据副本且未额外预留引导区的物理卷生成计划。目标 ext4 逻辑卷可保持读写挂载。
 
 连接器核对设备容量、PV 身份、已分配 extent 与卷组版本，以审批时的设备容量调用 `pvresize` 并启用 LVM 元数据备份。读回时须确认批准的 extent 数、PV 身份和已有分配相符。执行期间应避免并行调整同一设备和卷组。成功后新增空间进入卷组，逻辑卷和 ext4 仍分别审批扩容。 [LVM 物理卷容量命令](https://man7.org/linux/man-pages/man8/pvresize.8.html)
+
+##### 管理已初始化物理卷的卷组成员关系
+
+在 `logical_growth.physical_devices` 中登记目标卷组的现有全部物理卷，以及一个由站点管理的候选物理卷。通过 `logical_growth.physical_membership` 的 `device`、`uuid` 和 `desired` 指定候选设备、PV 的 LVM UUID 和目标成员状态。`desired` 为 `attached` 时，控制台可申请将独立的已初始化 PV 加入卷组。`desired` 为 `detached` 时，只能申请移出尚未分配 extent 且没有挂载、swap 或其他设备映射占用的成员。逻辑卷可保持挂载。
+
+接入和移出分别审批，连接器执行前复核设备容量、成员身份、卷组元数据版本和已分配 extent。接入时使用指定设备，移出时保留其 LVM 标签。执行后复核成员关系和原逻辑卷，回执丢失时只读对账。维护期间应避免并行对同一卷组进行分配、重命名或接入操作。 [添加卷组成员](https://man7.org/linux/man-pages/man8/vgextend.8.html) · [移出卷组成员](https://man7.org/linux/man-pages/man8/vgreduce.8.html)

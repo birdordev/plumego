@@ -34,16 +34,18 @@ type HostPartition struct {
 }
 
 type HostMount struct {
-	State      string         `json:"state"`
-	Filesystem string         `json:"filesystem,omitempty"`
-	Number     string         `json:"number,omitempty"`
-	Device     string         `json:"device,omitempty"`
-	ReadOnly   *bool          `json:"read_only,omitempty"`
-	Plan       *OperationPlan `json:"plan,omitempty"`
-	Boot       string         `json:"boot,omitempty"`
-	BootPlan   *OperationPlan `json:"boot_plan,omitempty"`
-	Growth     string         `json:"growth,omitempty"`
-	GrowthPlan *OperationPlan `json:"growth_plan,omitempty"`
+	State          string         `json:"state"`
+	Filesystem     string         `json:"filesystem,omitempty"`
+	Number         string         `json:"number,omitempty"`
+	Device         string         `json:"device,omitempty"`
+	ReadOnly       *bool          `json:"read_only,omitempty"`
+	Plan           *OperationPlan `json:"plan,omitempty"`
+	Boot           string         `json:"boot,omitempty"`
+	BootPlan       *OperationPlan `json:"boot_plan,omitempty"`
+	Growth         string         `json:"growth,omitempty"`
+	GrowthPlan     *OperationPlan `json:"growth_plan,omitempty"`
+	Membership     string         `json:"membership,omitempty"`
+	MembershipPlan *OperationPlan `json:"membership_plan,omitempty"`
 }
 
 func validDeviceNumber(number string) bool {
@@ -67,7 +69,7 @@ func (h HostStorage) valid() bool {
 		}
 	}
 	for name, mount := range h.Mounts {
-		if !validLabel.MatchString(name) || !mount.valid(devices) || !mount.validPlan(name) || !mount.validBootPlan(name) || !mount.validGrowthPlan(name) {
+		if !validLabel.MatchString(name) || !mount.valid(devices) || !mount.validPlan(name) || !mount.validBootPlan(name) || !mount.validGrowthPlan(name) || !mount.validMembershipPlan(name) {
 			return false
 		}
 	}

@@ -57,5 +57,14 @@
   "host_storage.lvm_pv_grown": "LVM 實體磁碟區容量已擴大",
   "host_storage.lvm_pv_impact": "將底層裝置新增的空間納入磁碟區群組。目前邏輯磁碟區的容量維持原狀。",
   "host_storage.lvm_pv_before": "目前實體磁碟區可配置容量",
-  "host_storage.lvm_pv_target": "審批實體磁碟區可配置容量"
+  "host_storage.lvm_pv_target": "審批實體磁碟區可配置容量",
+  "host_storage.lvm_membership": "LVM 磁碟區群組成員",
+  "host_storage.lvm_membership_attach": "申請將實體磁碟區加入群組",
+  "host_storage.lvm_membership_detach": "申請將實體磁碟區移出群組",
+  "host_storage.lvm_member_attached": "已加入磁碟區群組",
+  "host_storage.lvm_member_detached": "尚未加入磁碟區群組",
+  "host_storage.lvm_member_unavailable": "無法取得成員狀態",
+  "host_storage.lvm_member_capacity": "實體裝置容量",
+  "host_storage.lvm_membership_attach_impact": "將已初始化的實體磁碟區加入指定群組。",
+  "host_storage.lvm_membership_detach_impact": "將閒置實體磁碟區移出群組，保留其 LVM 標籤。"
 }

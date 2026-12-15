@@ -16,14 +16,15 @@ const (
 var lvmUUID = regexp.MustCompile(`^[A-Za-z0-9]{6}(?:-[A-Za-z0-9]{4}){5}-[A-Za-z0-9]{6}$`)
 
 type managedLogicalGrowth struct {
-	Group           string                 `json:"group"`
-	GroupUUID       string                 `json:"group_uuid"`
-	Volume          string                 `json:"volume"`
-	VolumeUUID      string                 `json:"volume_uuid"`
-	PhysicalDevices []string               `json:"physical_devices"`
-	PhysicalGrowth  *managedPhysicalGrowth `json:"physical_growth,omitempty"`
-	TargetBytes     int64                  `json:"target_bytes"`
-	Executable      string                 `json:"executable,omitempty"`
+	Group           string                     `json:"group"`
+	GroupUUID       string                     `json:"group_uuid"`
+	Volume          string                     `json:"volume"`
+	VolumeUUID      string                     `json:"volume_uuid"`
+	PhysicalDevices []string                   `json:"physical_devices"`
+	Membership      *managedPhysicalMembership `json:"physical_membership,omitempty"`
+	PhysicalGrowth  *managedPhysicalGrowth     `json:"physical_growth,omitempty"`
+	TargetBytes     int64                      `json:"target_bytes"`
+	Executable      string                     `json:"executable,omitempty"`
 }
 
 func (c managedLogicalGrowth) valid() bool {
@@ -42,7 +43,11 @@ func (c managedLogicalGrowth) valid() bool {
 		}
 		seen[device] = true
 	}
-	return c.PhysicalGrowth == nil || seen[c.PhysicalGrowth.Device] && lvmUUID.MatchString(c.PhysicalGrowth.UUID)
+	if c.PhysicalGrowth != nil && (!seen[c.PhysicalGrowth.Device] || !lvmUUID.MatchString(c.PhysicalGrowth.UUID)) {
+		return false
+	}
+	return c.Membership == nil || len(seen) > 1 && seen[c.Membership.Device] &&
+		lvmUUID.MatchString(c.Membership.UUID) && (c.Membership.Desired == "attached" || c.Membership.Desired == "detached")
 }
 
 type managedPhysicalGrowth struct {

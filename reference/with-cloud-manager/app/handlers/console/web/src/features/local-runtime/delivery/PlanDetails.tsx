@@ -28,7 +28,7 @@ import { readRuntimeInstallPlan } from './project-runtime/schema'
 import { readContainerLifecycle } from './container-lifecycle/schema'
 import { readEngineResourceBaseline } from './engine-resources/schema'
 
-import { isLVMGrowth, isPartitionGrowth, readMountGrowth } from './mount-growth'
+import { isLVMGrowth, isLVMMembership, isPartitionGrowth, readLVMMembership, readMountGrowth } from './mount-growth'
 import { formatHostMetric } from '../host/metrics'
 
 const interruption = () => translate('delivery.impact_interrupt')
@@ -38,6 +38,8 @@ const impactLabels: Readonly<Partial<Record<string, () => string>>> = {
   terminate: () => translate('host_process.termination_effect'),
   unmount: interruption,
   'refresh-partition-capacity': () => translate('host_storage.partition_refresh_impact'),
+  'attach-physical-volume': () => translate('host_storage.lvm_membership_attach_impact'),
+  'detach-physical-volume': () => translate('host_storage.lvm_membership_detach_impact'),
   'grow-physical-volume': () => translate('host_storage.lvm_pv_impact'),
   'grow-logical-volume': () => translate('host_storage.lvm_growth_impact'),
   'grow-partition-online': () => translate('host_storage.partition_online_impact'),
@@ -150,7 +152,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (plan.source) fields.push([plan.kind === 'site-systemd' ? translate('host_service.unit')
     : plan.kind === 'site-mount' ? translate('host_storage.number') : translate('workspace_files.copy_source'),
     <bdi>{plan.source}</bdi>])
-  if (plan.kind === 'site-mount' && plan.action !== 'grow-filesystem' && !isLVMGrowth(plan.action) && !isPartitionGrowth(plan.action)) fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
+  if (plan.kind === 'site-mount' && plan.action !== 'grow-filesystem' && !isLVMGrowth(plan.action) && !isLVMMembership(plan.action) && !isPartitionGrowth(plan.action)) fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'
     ? translate('host_storage.read_only') : translate('host_storage.read_write')])
   if (plan.kind === 'site-mount' && (plan.action === 'enable-mount-at-boot' || plan.action === 'disable-mount-at-boot')) {
     fields.push([translate('host_storage.boot'), translate('host_storage.boot_scope')])
@@ -171,6 +173,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
       : physicalGrowth ? translate('host_storage.lvm_pv_target') : translate('host_storage.grow_target'),
       formatHostMetric(growth.target_bytes, 'bytes')],
   )
+  const membership = plan.kind === 'site-mount' && isLVMMembership(plan.action) && readLVMMembership(plan.manifest)
+  if (membership) fields.push([translate('host_storage.lvm_member_capacity'), formatHostMetric(membership.device_bytes, 'bytes')])
   const files = plan.manifest && readArchiveManifest(plan.manifest)
   if (files) fields.push([translate('workspace_files.archive_sources'), <ul>{files.map((file) =>
     <li key={file.path}><bdi>{file.path}</bdi> <code>{file.sha256}</code></li>)}</ul>])

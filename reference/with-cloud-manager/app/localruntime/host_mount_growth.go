@@ -33,6 +33,10 @@ func parseMountGrowth(raw string) (mountGrowth, bool) {
 }
 
 func (p OperationPlan) validMountManifest() bool {
+	if isPhysicalMembershipAction(p.Action) {
+		_, valid := parsePhysicalMembershipManifest(p.Manifest)
+		return valid
+	}
 	if p.Action == growMount || p.Action == growLogicalVolume || p.Action == growPhysicalVolume || isPartitionGrowthAction(p.Action) {
 		growth, valid := parseMountGrowth(p.Manifest)
 		return valid && (isPartitionGrowthAction(p.Action) || growth.BeforeBytes%1024 == 0 && growth.TargetBytes%1024 == 0)

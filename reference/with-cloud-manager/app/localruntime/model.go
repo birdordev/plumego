@@ -160,7 +160,8 @@ func (item Resource) valid() bool {
 		for _, mount := range item.Host.Storage.Mounts {
 			if mount.Plan != nil && mount.Plan.Resource != item.ID ||
 				mount.BootPlan != nil && mount.BootPlan.Resource != item.ID ||
-				mount.GrowthPlan != nil && mount.GrowthPlan.Resource != item.ID {
+				mount.GrowthPlan != nil && mount.GrowthPlan.Resource != item.ID ||
+				mount.MembershipPlan != nil && mount.MembershipPlan.Resource != item.ID {
 				return false
 			}
 		}

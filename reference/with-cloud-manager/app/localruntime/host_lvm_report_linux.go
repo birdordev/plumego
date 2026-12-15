@@ -99,7 +99,7 @@ func readLVGeometry(ctx context.Context, c managedLogicalGrowth, number string) 
 	group := row.GroupAttrs
 	if row.Volume != c.Volume || row.Group != c.Group || row.GroupUUID != c.GroupUUID || row.VolumeUUID != c.VolumeUUID ||
 		row.Major+":"+row.Minor != number || row.Segment != "linear" || row.LockType != "" || row.Missing != "0" ||
-		row.PVCount != strconv.Itoa(len(c.PhysicalDevices)) || len(volume) != 10 || volume[0] != '-' || volume[1] != 'w' ||
+		len(volume) != 10 || volume[0] != '-' || volume[1] != 'w' ||
 		volume[4] != 'a' || volume[8] != '-' || len(group) != 6 || group[0] != 'w' || group[2] != '-' || group[3] != '-' ||
 		sizeErr != nil || extentErr != nil || freeErr != nil || seqErr != nil || seq == 0 ||
 		size <= 0 || extent < 1024 || size%extent != 0 || free < 0 || !hostValues(size, extent, free) {
@@ -108,7 +108,7 @@ func readLVGeometry(ctx context.Context, c managedLogicalGrowth, number string) 
 	return row, size, extent, free, nil
 }
 
-func physicalLVMIdentity(ctx context.Context, c managedLogicalGrowth) (string, error) {
+func physicalLVMIdentity(ctx context.Context, c managedLogicalGrowth, expectedCount string) (string, error) {
 	rows, err := readLVMReport[physicalLVMReport](ctx, c, "pvs", "pv", "pv_name,pv_uuid,vg_uuid")
 	if err != nil || len(rows) != len(c.PhysicalDevices) {
 		return "", errors.Join(ErrConflict, err)
@@ -121,16 +121,34 @@ func physicalLVMIdentity(ctx context.Context, c managedLogicalGrowth) (string, e
 		}
 		allowed[number] = true
 	}
+	var candidate string
+	if c.Membership != nil {
+		candidate, err = physicalLVMNumber(c.Membership.Device)
+		if err != nil {
+			return "", err
+		}
+	}
+	members := 0
 	ids := make(map[string]bool, len(rows))
 	identity := make([]string, 0, len(rows))
 	for _, row := range rows {
 		number, err := physicalLVMNumber(row.Path)
-		if err != nil || !allowed[number] || ids[row.UUID] || !lvmUUID.MatchString(row.UUID) || row.GroupUUID != c.GroupUUID {
+		if err != nil || !allowed[number] || ids[row.UUID] || !lvmUUID.MatchString(row.UUID) {
 			return "", errors.Join(ErrConflict, err)
+		}
+		if number == candidate && row.UUID != c.Membership.UUID ||
+			row.GroupUUID != c.GroupUUID && (number != candidate || row.GroupUUID != "") {
+			return "", ErrConflict
+		}
+		if row.GroupUUID == c.GroupUUID {
+			members++
 		}
 		delete(allowed, number)
 		ids[row.UUID] = true
 		identity = append(identity, number+"="+row.UUID)
+	}
+	if members == 0 || expectedCount != strconv.Itoa(members) {
+		return "", ErrConflict
 	}
 	slices.Sort(identity)
 	return strings.Join(identity, ","), nil

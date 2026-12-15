@@ -57,5 +57,14 @@
   "host_storage.lvm_pv_grown": "LVM 物理卷容量已扩大",
   "host_storage.lvm_pv_impact": "将底层设备扩出的空间纳入卷组。现有逻辑卷的容量保持原状。",
   "host_storage.lvm_pv_before": "当前物理卷可分配容量",
-  "host_storage.lvm_pv_target": "审批物理卷可分配容量"
+  "host_storage.lvm_pv_target": "审批物理卷可分配容量",
+  "host_storage.lvm_membership": "LVM 卷组成员",
+  "host_storage.lvm_membership_attach": "申请将物理卷加入卷组",
+  "host_storage.lvm_membership_detach": "申请将物理卷移出卷组",
+  "host_storage.lvm_member_attached": "已加入卷组",
+  "host_storage.lvm_member_detached": "尚未加入卷组",
+  "host_storage.lvm_member_unavailable": "成员状态不可用",
+  "host_storage.lvm_member_capacity": "物理设备容量",
+  "host_storage.lvm_membership_attach_impact": "将已初始化的物理卷加入指定卷组。",
+  "host_storage.lvm_membership_detach_impact": "将空闲物理卷移出卷组，保留其 LVM 标签。"
 }

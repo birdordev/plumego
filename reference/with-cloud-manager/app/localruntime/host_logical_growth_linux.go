@@ -89,7 +89,7 @@ func observeLogicalGrowth(ctx context.Context, profile managedHostMount, device 
 	if err != nil || sizeOnDevice != size {
 		return logicalGrowthObservation{}, errors.Join(ErrConflict, err)
 	}
-	physical, err := physicalLVMIdentity(ctx, *c)
+	physical, err := physicalLVMIdentity(ctx, *c, row.PVCount)
 	if err != nil {
 		return logicalGrowthObservation{}, err
 	}

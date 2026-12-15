@@ -42,6 +42,9 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 		if action == "grow-filesystem" || action == "grow-partition" || action == "grow-partition-online" || action == "refresh-partition-capacity" || action == "grow-logical-volume" || action == "grow-physical-volume" {
 			p.Manifest = `{"before_bytes":33554432,"target_bytes":100663296}`
 		}
+		if action == "attach-physical-volume" || action == "detach-physical-volume" {
+			p.Manifest = `{"device_bytes":134217728}`
+		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
 			p.Source, p.Version, p.Generation, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))))
 		return p
@@ -56,6 +59,14 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			slot.Plan, slot.Boot, slot.BootPlan = nil, "enabled", &plan
 		case "grow-partition":
 			slot.Plan, slot.Growth, slot.GrowthPlan = nil, "ready", &plan
+		case "attach-physical-volume", "detach-physical-volume":
+			readOnly := false
+			slot.State, slot.Filesystem, slot.Number, slot.ReadOnly = "mounted", "ext4", "252:0", &readOnly
+			slot.Plan, slot.MembershipPlan = nil, &plan
+			slot.Membership = "detached"
+			if plan.Action == "detach-physical-volume" {
+				slot.Membership = "attached"
+			}
 		case "unmount", "grow-filesystem", "grow-partition-online", "refresh-partition-capacity", "grow-logical-volume", "grow-physical-volume":
 			readOnly := false
 			slot.State, slot.Filesystem, slot.Number, slot.ReadOnly = "mounted", "ext4", plan.Source, &readOnly
@@ -221,4 +232,22 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	authorize(physical, 200)
 	receipt(physical, "succeeded", "logical_volume_grown", 409)
 	receipt(physical, "succeeded", "physical_volume_grown", 200)
+	attach := planFor("attach-physical-volume", "8")
+	publish(12, attach)
+	submit("attach-pv", "viewer", attach, 403)
+	submit("attach-pv", "admin", attach, 201)
+	review("attach-pv", "admin", attach.SHA256, 403)
+	review("attach-pv", "reviewer", attach.SHA256, 200)
+	work, path = claim("attach-pv"), operations+"/attach-pv"
+	authorize(attach, 200)
+	receipt(attach, "succeeded", "physical_volume_detached", 409)
+	receipt(attach, "succeeded", "physical_volume_attached", 200)
+	detach := planFor("detach-physical-volume", "9")
+	publish(13, detach)
+	submit("detach-pv", "admin", detach, 201)
+	review("detach-pv", "reviewer", detach.SHA256, 200)
+	work, path = claim("detach-pv"), operations+"/detach-pv"
+	authorize(detach, 200)
+	receipt(detach, "succeeded", "physical_volume_attached", 409)
+	receipt(detach, "succeeded", "physical_volume_detached", 200)
 }
