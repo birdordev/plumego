@@ -417,6 +417,12 @@
 
 独立 PostgreSQL 18.4 以竞态检查运行网站统计的 API 夹具，日历史、历史回填和采集源健康三个用例通过。数据库夹具独立验证汇总与告警合同。 [网站访问统计](docs/inventory/local-connectors.md#网站访问统计)
 
+## ClickHouse Keeper 多分片恢复验收记录
+
+2026-12-16 在隔离的 Linux arm64 环境使用 ClickHouse 25.8.33。两个分片各保留两个副本，分片分别有 16 和 32 行。替换为空 Keeper 后，在写授权回调中重启首个副本，旧计划拒绝派发。重新预检后，在首个副本恢复时撤权，只读检查保持部分恢复状态。再次审批只恢复其余三个副本，最终回执保留四副本的原始 RPO／RTO 和数据核验结果。
+
+以同一份副本数据和另一套空 Keeper 复跑 PostgreSQL 16 支撑的控制台审批路径，同时启用只读副本会话重建。`TestLiveClickHouseConsoleWorkflow/keeper` 验证预检、独立审批、故意丢弃首份成功回执后的只读对账。两分片均恢复读写，复制队列排空，磁盘与 API 回执均记录四个副本，RPO 为 5000 毫秒、RTO 为 31447 毫秒。`TestAcceptanceClickHouseRecovery` 的 Keeper 与备份恢复合同用例也通过。 [Keeper 审批与分片验收](docs/operations/application-delivery.md#统一审批与分片验收)
+
 ## 工作区解压验收记录
 
 2026-12-16 在 macOS APFS 和 Linux arm64 ext4 上验证 ZIP、`.tar.gz` 和 `.tgz` 的解压与读回。`TestWorkspaceExtractionPublishesAtomically` 核对写授权前目标路径不可见、取消后没有目标、授权期间出现的同名空目录保持原身份，以及读回拒绝将冲突目录认作本次发布。PostgreSQL 18.4 的三个 `TestAcceptanceWorkspaceArchive` 相关用例通过，覆盖真实连接器的审批、路径授权及 ZIP、TAR.GZ 发布回执。 [工作区归档与解压说明](docs/operations/workspace-archives.md)

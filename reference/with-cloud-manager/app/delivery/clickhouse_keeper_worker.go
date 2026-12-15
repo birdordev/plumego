@@ -144,24 +144,11 @@ func (p KeeperApprovalProfile) restoreKeeperReplicas(ctx context.Context, target
 	authorize func(context.Context) error) (keeperDispatch, error) {
 	var dispatched keeperDispatch
 	for i, target := range targets {
-		if err := p.verifyKeeperEndpoint(ctx, target); err != nil {
-			return dispatched, err
-		}
-		current, err := target.currentState(ctx)
-		if err != nil || current.Rows != states[i].Rows || current.Checksum != states[i].Checksum || ctx.Err() != nil {
-			return dispatched, errors.Join(errClickHouseKeeper, err, ctx.Err())
-		}
-		if !current.ReadOnly {
-			continue
-		}
-		latest, err := target.currentMetadata(ctx)
+		current, err := p.checkKeeperReplicaBaseline(ctx, target, states[i])
 		if err != nil {
 			return dispatched, err
 		}
-		if err := p.verifyKeeperEndpoint(ctx, target); err != nil {
-			return dispatched, err
-		}
-		if !latest.ReadOnly {
+		if !current.ReadOnly {
 			continue
 		}
 		if p.RestartReadOnlyReplicas {
@@ -173,6 +160,13 @@ func (p KeeperApprovalProfile) restoreKeeperReplicas(ctx context.Context, target
 		}
 		if err := authorize(ctx); err != nil {
 			return dispatched, restorePhase("authorization", err)
+		}
+		latest, err := p.checkKeeperReplicaBaseline(ctx, target, states[i])
+		if err != nil {
+			return dispatched, restorePhase("native_restore_baseline", err)
+		}
+		if !latest.ReadOnly {
+			continue
 		}
 		dispatched.sent = true
 		if err := target.client.client(ctx, "SYSTEM RESTORE REPLICA "+target.tableReference()).Run(); err != nil {
@@ -190,13 +184,31 @@ func (p KeeperApprovalProfile) restoreKeeperReplicas(ctx context.Context, target
 	return dispatched, nil
 }
 
+func (p KeeperApprovalProfile) checkKeeperReplicaBaseline(ctx context.Context, target keeperRecoveryTarget,
+	baseline ClickHouseKeeperState,
+) (ClickHouseKeeperState, error) {
+	current, err := target.currentState(ctx)
+	if err != nil || current.Rows != baseline.Rows || current.Checksum != baseline.Checksum {
+		return current, errors.Join(errClickHouseKeeper, err)
+	}
+	if err := p.verifyKeeperEndpoint(ctx, target); err != nil {
+		return current, err
+	}
+	started, err := target.client.incarnation(ctx)
+	if err != nil || started != target.started {
+		return current, errors.Join(errClickHouseKeeper, err)
+	}
+	return current, ctx.Err()
+}
+
 func (p KeeperApprovalProfile) restartKeeperReplica(ctx context.Context, target keeperRecoveryTarget,
 	baseline ClickHouseKeeperState, authorize func(context.Context) error) (bool, error) {
 	if err := authorize(ctx); err != nil {
 		return false, restorePhase("authorization", err)
 	}
-	if err := p.verifyKeeperEndpoint(ctx, target); err != nil {
-		return false, restorePhase("replica_restart", err)
+	latest, err := p.checkKeeperReplicaBaseline(ctx, target, baseline)
+	if err != nil || !latest.ReadOnly {
+		return false, restorePhase("replica_restart_baseline", errors.Join(errClickHouseKeeper, err))
 	}
 	if err := target.requireMissingReplicaNode(ctx); err != nil {
 		return false, restorePhase("replica_restart", err)
@@ -204,12 +216,9 @@ func (p KeeperApprovalProfile) restartKeeperReplica(ctx context.Context, target 
 	if err := target.client.client(ctx, "SYSTEM RESTART REPLICA "+target.tableReference()).Run(); err != nil {
 		return true, restorePhase("replica_restart", err)
 	}
-	current, err := target.currentState(ctx)
-	if err != nil || !current.ReadOnly || current.Rows != baseline.Rows || current.Checksum != baseline.Checksum {
+	current, err := p.checkKeeperReplicaBaseline(ctx, target, baseline)
+	if err != nil || !current.ReadOnly {
 		return true, restorePhase("replica_restart_readback", errors.Join(errClickHouseKeeper, err))
-	}
-	if err := p.verifyKeeperEndpoint(ctx, target); err != nil {
-		return true, restorePhase("replica_restart_readback", err)
 	}
 	if err := target.requireMissingReplicaNode(ctx); err != nil {
 		return true, restorePhase("replica_restart_readback", err)
