@@ -1,6 +1,7 @@
 import { DetailFields, type DetailField } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
 import { readArchiveManifest, readRecoverySummary, type LocalPlan } from './api'
+import { workspaceArchiveFormat } from './workspace-archive-format'
 import { readGatewayReleasePlan } from './gateway-release/schema'
 import { readGatewayRetirement } from './gateway-retirement'
 import { readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySelfSignedManifest } from './gateway-certificate'
@@ -252,9 +253,12 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   )
   const membership = plan.kind === 'site-mount' && isLVMMembership(plan.action) && readLVMMembership(plan.manifest)
   if (membership) fields.push([translate('host_storage.lvm_member_capacity'), formatHostMetric(membership.device_bytes, 'bytes')])
-  const files = plan.manifest && readArchiveManifest(plan.manifest)
-  if (files) fields.push([translate('workspace_files.archive_sources'), <ul>{files.map((file) =>
-    <li key={file.path}><bdi>{file.path}</bdi> <code>{file.sha256}</code></li>)}</ul>])
+  const files = plan.kind === 'workspace-archive' && plan.manifest && readArchiveManifest(plan.manifest)
+  if (files) fields.push(
+    [translate('workspace_files.archive_format'), workspaceArchiveFormat(plan.action === 'archive' ? plan.resource ?? '' : files[0]?.path ?? '')],
+    [translate('workspace_files.archive_sources'), <ul>{files.map((file) =>
+      <li key={file.path}><bdi>{file.path}</bdi> <code>{file.sha256}</code></li>)}</ul>],
+  )
   const recovery = plan.kind === 'site-recovery-drill' && plan.manifest && readRecoverySummary(plan.manifest)
   if (recovery) fields.push(
     [translate('delivery.recovery_point'), <><bdi>{recovery.point_id}</bdi> <code>{recovery.point_sha256}</code></>],

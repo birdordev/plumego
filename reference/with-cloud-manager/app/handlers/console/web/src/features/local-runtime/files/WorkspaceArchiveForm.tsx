@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import { submitWorkspaceArchive, type WorkspaceArchiveInput } from '../delivery/api'
+import { supportsWorkspaceArchive, workspaceArchiveFormat } from '../delivery/workspace-archive-format'
 import { readWorkspaceDigest, type WorkspaceSource } from './api'
 import { validWorkspaceTarget } from './workspace-path'
 import { allowsWorkspacePath } from './workspace-write-actions'
 
 export type WorkspaceArchiveAction = 'archive' | 'extract'
-export const isWorkspaceZIP = (file: string) => file.toLowerCase().endsWith('.zip')
 
 export function WorkspaceArchiveForm({ action, target, site, paths, directory, close }: {
   action: WorkspaceArchiveAction; target: string; site: WorkspaceSource; paths: string[]; directory: string; close: () => void
@@ -22,8 +22,10 @@ export function WorkspaceArchiveForm({ action, target, site, paths, directory, c
   const creating = action === 'archive'
   const pathsAllowed = allowsWorkspacePath(site, action, destination) &&
     paths.every((source) => allowsWorkspacePath(site, action, source, 'sources'))
-  const valid = pathsAllowed && !paths.includes(destination) &&
-    (creating ? isWorkspaceZIP(destination) : paths.length === 1 && isWorkspaceZIP(paths[0]))
+  const archivePath = creating ? destination : paths[0] ?? ''
+  const format = workspaceArchiveFormat(archivePath)
+  const valid = pathsAllowed && !paths.includes(destination) && supportsWorkspaceArchive(archivePath, site.archive_tar_gzip) &&
+    (creating || paths.length === 1)
 
   async function run(task: (signal: AbortSignal) => Promise<void>) {
     if (active.current) return
@@ -60,8 +62,12 @@ export function WorkspaceArchiveForm({ action, target, site, paths, directory, c
     <h4>{creating ? translate('workspace_files.archive_title') : translate('workspace_files.extract_title')}</h4>
     <p>{creating ? translate('workspace_files.archive_note') : translate('workspace_files.extract_note')}</p>
     <label>{creating ? translate('workspace_files.archive_target') : translate('workspace_files.extract_target')}
-      <input value={destination} onChange={({ target }) => setDestination(target.value)} maxLength={512} disabled={busy || !!draft} />
+      <input value={destination} onChange={({ target }) => setDestination(target.value)} maxLength={512} disabled={busy || !!draft}
+        placeholder={creating ? site.archive_tar_gzip
+          ? translate('workspace_files.archive_formats_example')
+          : translate('workspace_files.archive_zip_example') : undefined} />
     </label>
+    {format && <p>{translate('workspace_files.archive_format')} <bdi>{format}</bdi></p>}
     <ul>{paths.map((path, index) => <li key={path}><bdi>{path}</bdi> {draft ? <code>{draft.files[index].sha256}</code> : null}</li>)}</ul>
     {site.write_paths && validWorkspaceTarget(destination) && !pathsAllowed ? <p role="status">{translate('workspace_files.path_denied')}</p> : null}
     {error ? <p role="alert">{error}</p> : null}

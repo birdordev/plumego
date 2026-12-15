@@ -133,6 +133,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, executionErr = runHostProcessTermination(workCtx, a.config, *op, execute, authorize)
 	case hostMountKind:
 		state, dispatched, executionErr = runHostMountOperation(workCtx, a.config, *op, execute, authorize)
+	case workspaceArchiveKind:
+		state, dispatched, executionErr = workspaceArchiveOperation(workCtx, a.config, *op, execute, authorize)
 	case siteCertificateBindingKind:
 		switch op.Plan.Action {
 		case "automate":
@@ -209,8 +211,6 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 
 func runLocalOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool) {
 	switch op.Plan.Kind {
-	case workspaceArchiveKind:
-		return workspaceArchiveOperation(ctx, config, op, execute, beforeWrite)
 	case workspaceCopyKind, workspaceMoveKind:
 		return workspaceTransferOperation(ctx, config, op, execute, beforeWrite)
 	case workspaceRecycleKind:

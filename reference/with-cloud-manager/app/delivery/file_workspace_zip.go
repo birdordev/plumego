@@ -36,6 +36,18 @@ type workspaceArchiveRecord struct {
 	Action, Target, Sources, Identity, Result string
 }
 
+func WorkspaceArchiveFormat(name string) string {
+	name = strings.ToLower(name)
+	switch {
+	case strings.HasSuffix(name, ".zip"):
+		return "zip"
+	case strings.HasSuffix(name, ".tar.gz"), strings.HasSuffix(name, ".tgz"):
+		return "tar.gz"
+	default:
+		return ""
+	}
+}
+
 func ValidWorkspaceArchive(action, target string, files []WorkspaceArchiveFile) bool {
 	if !ValidWorkspacePath(target) || len(files) == 0 || len(files) > WorkspaceArchiveSelection {
 		return false
@@ -49,15 +61,15 @@ func ValidWorkspaceArchive(action, target string, files []WorkspaceArchiveFile) 
 	}
 	switch action {
 	case "archive":
-		return strings.EqualFold(path.Ext(target), ".zip")
+		return WorkspaceArchiveFormat(target) != ""
 	case "extract":
-		return len(files) == 1 && strings.EqualFold(path.Ext(files[0].Path), ".zip")
+		return len(files) == 1 && WorkspaceArchiveFormat(files[0].Path) != ""
 	default:
 		return false
 	}
 }
 
-func (r *WorkspaceReader) PublishArchive(ctx context.Context, plan WorkspaceArchive, authorize func(context.Context) error) (bool, error) {
+func (r *WorkspaceReader) PublishArchive(ctx context.Context, plan WorkspaceArchive, authorize func(context.Context) error) (_ bool, retErr error) {
 	if !identifier(plan.ID) || !ValidWorkspaceArchive(plan.Action, plan.Target, plan.Files) || authorize == nil {
 		return false, errSiteFiles
 	}
@@ -65,7 +77,7 @@ func (r *WorkspaceReader) PublishArchive(ctx context.Context, plan WorkspaceArch
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = lock.Close() }()
+	defer func() { retErr = errors.Join(retErr, lock.Close()) }()
 	if err := waitForDeliveryLock(ctx, lock); err != nil {
 		return false, err
 	}
@@ -73,7 +85,7 @@ func (r *WorkspaceReader) PublishArchive(ctx context.Context, plan WorkspaceArch
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = parent.Close() }()
+	defer func() { retErr = errors.Join(retErr, parent.Close()) }()
 	name := filepath.Base(plan.Target)
 	if _, err := parent.Lstat(name); !errors.Is(err, os.ErrNotExist) {
 		return false, errWorkspaceCopyConflict
@@ -82,23 +94,23 @@ func (r *WorkspaceReader) PublishArchive(ctx context.Context, plan WorkspaceArch
 	if err := parent.Mkdir(stageName, 0700); err != nil {
 		return false, err
 	}
-	defer func() { _ = parent.RemoveAll(stageName) }()
+	defer func() { retErr = errors.Join(retErr, parent.RemoveAll(stageName)) }()
 	stage, err := parent.OpenRoot(stageName)
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = stage.Close() }()
+	defer func() { retErr = errors.Join(retErr, stage.Close()) }()
 	if plan.Action == "archive" {
-		return r.publishWorkspaceZip(ctx, plan, stageName, stage, parent, name, authorize)
+		return r.publishWorkspaceArchive(ctx, plan, stageName, stage, parent, name, authorize)
 	}
-	return r.publishWorkspaceUnzip(ctx, plan, stage, parent, name, authorize)
+	return r.publishWorkspaceExtraction(ctx, plan, stage, parent, name, authorize)
 }
 
-func (r *WorkspaceReader) publishWorkspaceZip(ctx context.Context, plan WorkspaceArchive, stageName string, stage, parent *os.Root,
+func (r *WorkspaceReader) publishWorkspaceArchive(ctx context.Context, plan WorkspaceArchive, stageName string, stage, parent *os.Root,
 	name string, authorize func(context.Context) error,
 ) (bool, error) {
-	const payload = "archive.zip"
-	result, err := r.writeWorkspaceZip(ctx, stage, payload, plan.Files)
+	const payload = "archive"
+	result, err := r.writeWorkspaceArchive(ctx, stage, payload, WorkspaceArchiveFormat(plan.Target), plan.Files)
 	if err != nil {
 		return false, err
 	}
@@ -121,7 +133,7 @@ func (r *WorkspaceReader) publishWorkspaceZip(ctx context.Context, plan Workspac
 
 func (r *WorkspaceReader) authorizeArchive(ctx context.Context, plan WorkspaceArchive, result string, info os.FileInfo,
 	authorize func(context.Context) error,
-) error {
+) (retErr error) {
 	identity, _ := workspaceRangeStat(info)
 	if identity == "" {
 		return errSiteFiles
@@ -146,7 +158,7 @@ func (r *WorkspaceReader) authorizeArchive(ctx context.Context, plan WorkspaceAr
 	if err != nil {
 		return err
 	}
-	defer func() { _ = journal.Close() }()
+	defer func() { retErr = errors.Join(retErr, journal.Close()) }()
 	if err := publishSiteContent(journal, plan.ID+".json", doc); err != nil {
 		return err
 	}
@@ -156,7 +168,7 @@ func (r *WorkspaceReader) authorizeArchive(ctx context.Context, plan WorkspaceAr
 	return ctx.Err()
 }
 
-func (r *WorkspaceReader) ObserveArchive(ctx context.Context, plan WorkspaceArchive) (bool, error) {
+func (r *WorkspaceReader) ObserveArchive(ctx context.Context, plan WorkspaceArchive) (_ bool, retErr error) {
 	if !identifier(plan.ID) || !ValidWorkspaceArchive(plan.Action, plan.Target, plan.Files) {
 		return false, errSiteFiles
 	}
@@ -164,7 +176,7 @@ func (r *WorkspaceReader) ObserveArchive(ctx context.Context, plan WorkspaceArch
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = journal.Close() }()
+	defer func() { retErr = errors.Join(retErr, journal.Close()) }()
 	raw, err := readSiteDestination(journal, plan.ID+".json")
 	var record workspaceArchiveRecord
 	sources, encodeErr := json.Marshal(plan.Files)
@@ -176,7 +188,7 @@ func (r *WorkspaceReader) ObserveArchive(ctx context.Context, plan WorkspaceArch
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = parent.Close() }()
+	defer func() { retErr = errors.Join(retErr, parent.Close()) }()
 	name := filepath.Base(plan.Target)
 	before, err := parent.Lstat(name)
 	if err != nil {
@@ -191,7 +203,7 @@ func (r *WorkspaceReader) ObserveArchive(ctx context.Context, plan WorkspaceArch
 		if err != nil {
 			return false, err
 		}
-		defer func() { _ = file.Close() }()
+		defer func() { retErr = errors.Join(retErr, file.Close()) }()
 		if !os.SameFile(before, info) || r.mount.check(file) != nil || info.Size() > WorkspaceDownloadLimit ||
 			streamWorkspaceCopy(ctx, io.Discard, file, info, record.Result) != nil {
 			return false, errWorkspaceCopyConflict
@@ -201,7 +213,7 @@ func (r *WorkspaceReader) ObserveArchive(ctx context.Context, plan WorkspaceArch
 		if err != nil {
 			return false, err
 		}
-		defer func() { _ = folder.Close() }()
+		defer func() { retErr = errors.Join(retErr, folder.Close()) }()
 		info, err := folder.Stat(".")
 		if err != nil || !before.IsDir() || !os.SameFile(before, info) || r.mount.checkDirectory(folder) != nil {
 			return false, errWorkspaceCopyConflict
@@ -232,7 +244,7 @@ func (w *workspaceArchiveWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (r *WorkspaceReader) writeWorkspaceZip(ctx context.Context, stage *os.Root, name string,
+func (r *WorkspaceReader) writeWorkspaceArchive(ctx context.Context, stage *os.Root, name, format string,
 	files []WorkspaceArchiveFile,
 ) (string, error) {
 	out, err := stage.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
@@ -240,37 +252,48 @@ func (r *WorkspaceReader) writeWorkspaceZip(ctx context.Context, stage *os.Root,
 		return "", err
 	}
 	hash := sha256.New()
-	writer := zip.NewWriter(&workspaceArchiveWriter{out: io.MultiWriter(out, hash), remaining: WorkspaceDownloadLimit})
+	payload := &workspaceArchiveWriter{out: io.MultiWriter(out, hash), remaining: WorkspaceDownloadLimit}
+	var openEntry func(string, int64) (io.Writer, error)
+	var finish func() error
+	if format == "tar.gz" {
+		openEntry, finish = newWorkspaceTarWriter(payload)
+	} else {
+		writer := zip.NewWriter(payload)
+		openEntry = func(name string, _ int64) (io.Writer, error) { return writer.Create(name) }
+		finish = writer.Close
+	}
 	remaining := int64(workspaceArchiveExpanded)
 	for _, item := range files {
-		size, err := r.zipWorkspaceSource(ctx, writer, item, remaining)
+		size, err := r.writeWorkspaceArchiveSource(ctx, openEntry, item, remaining)
 		if err != nil {
-			return "", errors.Join(err, out.Close())
+			return "", errors.Join(err, finish(), out.Close())
 		}
 		remaining -= size
 	}
-	if err := errors.Join(writer.Close(), out.Sync(), out.Close()); err != nil {
+	if err := errors.Join(finish(), out.Sync(), out.Close()); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func (r *WorkspaceReader) zipWorkspaceSource(ctx context.Context, writer *zip.Writer, item WorkspaceArchiveFile, remaining int64) (int64, error) {
+func (r *WorkspaceReader) writeWorkspaceArchiveSource(ctx context.Context, openEntry func(string, int64) (io.Writer, error),
+	item WorkspaceArchiveFile, remaining int64,
+) (_ int64, retErr error) {
 	parent, err := r.openMoveParent(item.Path)
 	if err != nil {
 		return 0, err
 	}
-	defer func() { _ = parent.Close() }()
+	defer func() { retErr = errors.Join(retErr, parent.Close()) }()
 	name := path.Base(item.Path)
 	src, info, err := openWorkspaceRegularFile(parent, name)
 	if err != nil {
 		return 0, err
 	}
-	defer func() { _ = src.Close() }()
+	defer func() { retErr = errors.Join(retErr, src.Close()) }()
 	if r.mount.check(src) != nil || info.Size() > min(WorkspaceDownloadLimit, remaining) {
 		return 0, errSiteFiles
 	}
-	entry, err := writer.Create(item.Path)
+	entry, err := openEntry(item.Path, info.Size())
 	if err != nil {
 		return 0, err
 	}

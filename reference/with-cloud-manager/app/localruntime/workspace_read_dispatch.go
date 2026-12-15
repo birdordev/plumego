@@ -30,6 +30,7 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 	copies := make(map[string]bool, len(sources.Items))
 	moves := make(map[string]bool, len(sources.Items))
 	archives := make(map[string]bool, len(sources.Items))
+	tarGzip := make(map[string]bool, len(sources.Items))
 	writeActions := make(map[string]workspaceWriteActions, len(sources.Items))
 	writePaths := make(map[string]workspaceWritePaths, len(sources.Items))
 	for _, source := range sources.Items {
@@ -37,6 +38,12 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 			return result, ErrInvalid
 		}
 		config[source.Name] = source.Generation
+		if source.ArchiveTarGzip {
+			if !source.allowsAction("archive") && !source.allowsAction("extract") {
+				return result, ErrInvalid
+			}
+			tarGzip[source.Name] = true
+		}
 		if source.Writers != nil || source.Reviewers != nil {
 			// 独立保存以防止旧版 API 根据旧授权路径处理这些工作区。
 			managedScopes[source.Name] = workspaceReadScopeEntry{Generation: source.Generation,
@@ -153,21 +160,27 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 	if err != nil {
 		return result, err
 	}
+	tarGzipBytes, err := json.Marshal(tarGzip)
+	if err != nil {
+		return result, err
+	}
 	err = s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
 		args := []any{scope.Tenant, scope.Project, connector, raw}
 		if _, err := tx.ExecContext(ctx, `WITH refreshed AS (INSERT INTO cmp_local_workspace_catalogs AS w
 			(tenant_id,project_id,connector_id,sources,write_keys,recycle_sources,upload_sources,copy_sources,move_sources,
-			 archive_sources,write_actions,policy_write_keys,write_paths,read_scopes,reader_scopes,managed_scopes,observed_at)
+			 archive_sources,write_actions,policy_write_keys,write_paths,read_scopes,reader_scopes,managed_scopes,tar_gzip_sources,observed_at)
 			VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,$9::jsonb,$10::jsonb,$11::jsonb,
-				$12::jsonb,$13::jsonb,$14::jsonb,$15::jsonb,$16::jsonb,statement_timestamp())
+				$12::jsonb,$13::jsonb,$14::jsonb,$15::jsonb,$16::jsonb,$17::jsonb,statement_timestamp())
 			ON CONFLICT (tenant_id,project_id,connector_id) DO UPDATE SET sources=EXCLUDED.sources,write_keys=EXCLUDED.write_keys,
 			recycle_sources=EXCLUDED.recycle_sources,upload_sources=EXCLUDED.upload_sources,copy_sources=EXCLUDED.copy_sources,
 			move_sources=EXCLUDED.move_sources,archive_sources=EXCLUDED.archive_sources,
 			write_actions=EXCLUDED.write_actions,policy_write_keys=EXCLUDED.policy_write_keys,
-			write_paths=EXCLUDED.write_paths,read_scopes=EXCLUDED.read_scopes,reader_scopes=EXCLUDED.reader_scopes,managed_scopes=EXCLUDED.managed_scopes,observed_at=EXCLUDED.observed_at
+			write_paths=EXCLUDED.write_paths,read_scopes=EXCLUDED.read_scopes,reader_scopes=EXCLUDED.reader_scopes,managed_scopes=EXCLUDED.managed_scopes,
+			tar_gzip_sources=EXCLUDED.tar_gzip_sources,observed_at=EXCLUDED.observed_at
 			WHERE w.sources<>EXCLUDED.sources OR w.write_keys<>EXCLUDED.write_keys OR w.recycle_sources<>EXCLUDED.recycle_sources
 			OR w.upload_sources<>EXCLUDED.upload_sources OR w.copy_sources<>EXCLUDED.copy_sources OR w.move_sources<>EXCLUDED.move_sources
-			OR w.archive_sources<>EXCLUDED.archive_sources OR w.write_actions<>EXCLUDED.write_actions OR w.policy_write_keys<>EXCLUDED.policy_write_keys
+			OR w.archive_sources<>EXCLUDED.archive_sources OR w.tar_gzip_sources<>EXCLUDED.tar_gzip_sources
+			OR w.write_actions<>EXCLUDED.write_actions OR w.policy_write_keys<>EXCLUDED.policy_write_keys
 			OR w.write_paths<>EXCLUDED.write_paths OR w.read_scopes<>EXCLUDED.read_scopes
 			OR w.reader_scopes<>EXCLUDED.reader_scopes OR w.managed_scopes<>EXCLUDED.managed_scopes
 			OR w.observed_at<statement_timestamp()-interval '30 seconds' RETURNING 1)
@@ -175,7 +188,7 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 			AND EXISTS (SELECT FROM refreshed)
 			AND r.read_scope IS DISTINCT FROM (($14::jsonb || $15::jsonb || $16::jsonb)->(r.input->>'workspace'))`,
 			scope.Tenant, scope.Project, connector, legacyBytes, keyBytes, recycleBytes, uploadBytes,
-			copyBytes, moveBytes, archiveBytes, actionBytes, policyKeyBytes, pathBytes, readScopeBytes, readerScopeBytes, managedScopeBytes); err != nil {
+			copyBytes, moveBytes, archiveBytes, actionBytes, policyKeyBytes, pathBytes, readScopeBytes, readerScopeBytes, managedScopeBytes, tarGzipBytes); err != nil {
 			return err
 		}
 		lease := rand.Text()

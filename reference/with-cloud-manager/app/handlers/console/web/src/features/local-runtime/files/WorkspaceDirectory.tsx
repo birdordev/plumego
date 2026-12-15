@@ -10,7 +10,8 @@ import { WorkspaceDownloadQueue } from './WorkspaceDownloadQueue'
 import { WorkspaceDownload } from './WorkspaceDownload'
 import { WorkspaceStreamDownload } from './WorkspaceStreamDownload'
 import { WorkspaceFileBatch, workspaceFileBatchLimit, type WorkspaceFileBatchAction } from './WorkspaceFileBatch'
-import { WorkspaceArchiveForm, isWorkspaceZIP, type WorkspaceArchiveAction } from './WorkspaceArchiveForm'
+import { WorkspaceArchiveForm, type WorkspaceArchiveAction } from './WorkspaceArchiveForm'
+import { supportsWorkspaceArchive } from '../delivery/workspace-archive-format'
 import { allowsWorkspacePath, allowsWorkspaceWrite } from './workspace-write-actions'
 import { WorkspaceUpload } from './WorkspaceUpload'
 import './workspace-files.css'
@@ -85,7 +86,7 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { items, next: cursor } = result.data
   function canSelect(action: typeof selectionActions[number], filePath: string) {
-    return (action !== 'extract' || isWorkspaceZIP(filePath)) &&
+    return (action !== 'extract' || supportsWorkspaceArchive(filePath, site.archive_tar_gzip)) &&
       allowsWorkspacePath(site, action, filePath, action === 'trash' ? 'targets' : 'sources')
   }
   const rows = items.map((item) => {

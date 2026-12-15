@@ -161,6 +161,7 @@ func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, w
 		if item.WritePaths != nil {
 			source.WritePaths = maps.Clone(item.WritePaths)
 		}
+		source.ArchiveTarGzip = source.allowsAction("archive") || source.allowsAction("extract")
 		if item.EditKeyFile != "" {
 			if key, err := loadWorkspaceEditKey(item.EditKeyFile); err == nil {
 				source.WritePublicKey = key.PublicKey().Bytes()

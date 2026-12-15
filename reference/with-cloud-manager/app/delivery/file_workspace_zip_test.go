@@ -13,10 +13,17 @@ import (
 )
 
 func TestWorkspaceArchiveRoundTripAndReconcile(t *testing.T) {
+	for _, target := range []string{"site.zip", "site.tar.gz", "site.tgz"} {
+		t.Run(target, func(t *testing.T) { testWorkspaceArchiveRoundTrip(t, target) })
+	}
+}
+
+func testWorkspaceArchiveRoundTrip(t *testing.T, target string) {
+	t.Helper()
 	root, reader := workspaceArchiveFixture(t)
 	first := workspaceArchiveFile(t, root, "html/index.html", []byte("first"))
 	second := workspaceArchiveFile(t, root, "readme.txt", []byte("second"))
-	plan := WorkspaceArchive{ID: "archive", Action: "archive", Target: "site.zip", Files: []WorkspaceArchiveFile{first, second}}
+	plan := WorkspaceArchive{ID: "archive", Action: "archive", Target: target, Files: []WorkspaceArchiveFile{first, second}}
 	deny := func(context.Context) error { return os.ErrPermission }
 	allow := func(context.Context) error { return nil }
 	if changed, err := reader.PublishArchive(t.Context(), plan, deny); changed || !errors.Is(err, os.ErrPermission) {
@@ -29,13 +36,13 @@ func TestWorkspaceArchiveRoundTripAndReconcile(t *testing.T) {
 		t.Fatalf("archive publication: %t %v", changed, err)
 	}
 	if changed, err := reader.PublishArchive(t.Context(), plan, allow); changed || !errors.Is(err, errWorkspaceCopyConflict) {
-		t.Fatalf("existing ZIP was not protected: %t %v", changed, err)
+		t.Fatalf("existing archive was not protected: %t %v", changed, err)
 	}
-	zipDigest, err := reader.FileDigest(t.Context(), plan.Target)
+	archiveDigest, err := reader.FileDigest(t.Context(), plan.Target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	unzip := WorkspaceArchive{ID: "unzip", Action: "extract", Target: "restored", Files: []WorkspaceArchiveFile{{Path: plan.Target, SHA256: zipDigest}}}
+	unzip := WorkspaceArchive{ID: "unzip", Action: "extract", Target: "restored", Files: []WorkspaceArchiveFile{{Path: plan.Target, SHA256: archiveDigest}}}
 	if changed, err := reader.PublishArchive(t.Context(), unzip, allow); !changed || err != nil {
 		t.Fatalf("extract publication: %t %v", changed, err)
 	}

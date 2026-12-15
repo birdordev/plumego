@@ -27,7 +27,7 @@ func submitWorkspaceArchive(ctx context.Context, store Store, r *http.Request, r
 }
 
 func workspaceArchiveHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
-	submit := operation("submitLocalWorkspaceArchive", "201", "Request approval to create or extract a ZIP archive", true)
+	submit := operation("submitLocalWorkspaceArchive", "201", "Request approval to create or extract a ZIP or TAR.GZ archive", true)
 	file := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"path": openapi.String, "sha256": openapi.String,
 	}}

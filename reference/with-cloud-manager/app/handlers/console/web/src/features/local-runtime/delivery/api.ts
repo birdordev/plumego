@@ -17,6 +17,7 @@ import { readComposeCatalogManifest } from './compose-catalog'
 import { readFirewallPlan } from './firewall/schema'
 import { readQuarantineManifest, validQuarantinePath } from './quarantine/schema'
 import { readProjectReleaseManifest } from '../projects/release-schema'
+import { workspaceArchiveFormat } from './workspace-archive-format'
 import { readRuntimeInstallPlan, runtimeEvidence } from './project-runtime/schema'
 import { validContainerLifecyclePlan } from './container-lifecycle/schema'
 import { validEngineResourceBaseline } from './engine-resources/schema'
@@ -108,7 +109,8 @@ export const localPlan = z.strictObject({
   if (kind === 'workspace-archive') {
     const files = manifest && readArchiveManifest(manifest)
     return !!resource && !!generation && !baseline_sha256 && !origin && size === undefined && !source &&
-      !!files && (action === 'archive' || action === 'extract' && files.length === 1)
+      !!files && (action === 'archive' && !!workspaceArchiveFormat(resource) ||
+        action === 'extract' && files.length === 1 && !!workspaceArchiveFormat(files[0].path))
   }
   if (kind === 'site-recovery-drill') return action === 'restore' && !!manifest && !!readRecoverySummary(manifest) &&
     !!baseline_sha256 && !resource && !generation && !origin && size === undefined && !source

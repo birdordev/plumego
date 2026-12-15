@@ -32,12 +32,12 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 		if _, err := readConnector(ctx, tx, scope, connector); err != nil {
 			return err
 		}
-		var raw, rawKeys, rawRecycle, rawUpload, rawCopy, rawMove, rawArchive, rawActions, rawPaths, rawScopes []byte
+		var raw, rawKeys, rawRecycle, rawUpload, rawCopy, rawMove, rawArchive, rawActions, rawPaths, rawScopes, rawTarGzip []byte
 		err = tx.QueryRowContext(ctx, `SELECT w.sources,w.write_keys || w.policy_write_keys,w.recycle_sources,w.upload_sources,w.copy_sources,
-			w.move_sources,w.archive_sources,w.write_actions,w.write_paths,`+workspaceCatalogScopes+` FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
+			w.move_sources,w.archive_sources,w.write_actions,w.write_paths,`+workspaceCatalogScopes+`,w.tar_gzip_sources FROM cmp_local_workspace_catalogs w JOIN cmp_local_connectors c
 			USING (tenant_id,project_id,connector_id) WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3)
 			AND w.observed_at>statement_timestamp()-interval '90 seconds' AND c.revoked_at IS NULL`,
-			scope.Tenant, scope.Project, connector).Scan(&raw, &rawKeys, &rawRecycle, &rawUpload, &rawCopy, &rawMove, &rawArchive, &rawActions, &rawPaths, &rawScopes)
+			scope.Tenant, scope.Project, connector).Scan(&raw, &rawKeys, &rawRecycle, &rawUpload, &rawCopy, &rawMove, &rawArchive, &rawActions, &rawPaths, &rawScopes, &rawTarGzip)
 		if errors.Is(err, sql.ErrNoRows) {
 			if !admin {
 				return identity.ErrForbidden
@@ -73,6 +73,10 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 		}
 		var archives map[string]bool
 		if err := json.Unmarshal(rawArchive, &archives); err != nil {
+			return err
+		}
+		var tarGzip map[string]bool
+		if err := json.Unmarshal(rawTarGzip, &tarGzip); err != nil {
 			return err
 		}
 		var actions map[string]workspaceWriteActions
@@ -111,6 +115,7 @@ func (s Store) WorkspaceCatalog(ctx context.Context, token string, scope identit
 			item.WritePublicKey = keys[name]
 			item.Recycle, item.Upload, item.Copy, item.Move, item.Archive =
 				recycle[name], upload[name], copies[name], moves[name], archives[name]
+			item.ArchiveTarGzip = tarGzip[name]
 			if policy, explicit := actions[name]; explicit {
 				item.WriteActions = &policy
 			}

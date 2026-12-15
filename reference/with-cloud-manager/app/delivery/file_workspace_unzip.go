@@ -16,9 +16,9 @@ import (
 	"strings"
 )
 
-func (r *WorkspaceReader) publishWorkspaceUnzip(ctx context.Context, plan WorkspaceArchive, stage, parent *os.Root,
+func (r *WorkspaceReader) publishWorkspaceExtraction(ctx context.Context, plan WorkspaceArchive, stage, parent *os.Root,
 	name string, authorize func(context.Context) error,
-) (bool, error) {
+) (_ bool, retErr error) {
 	const tree = "tree"
 	if err := stage.Mkdir(tree, 0700); err != nil {
 		return false, err
@@ -27,8 +27,8 @@ func (r *WorkspaceReader) publishWorkspaceUnzip(ctx context.Context, plan Worksp
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = staged.Close() }()
-	if err := r.stageWorkspaceUnzip(ctx, stage, staged, plan.Files[0]); err != nil {
+	defer func() { retErr = errors.Join(retErr, staged.Close()) }()
+	if err := r.stageWorkspaceExtraction(ctx, stage, staged, plan.Files[0]); err != nil {
 		return false, err
 	}
 	digest, err := r.workspaceTreeDigest(ctx, staged)
@@ -48,7 +48,7 @@ func (r *WorkspaceReader) publishWorkspaceUnzip(ctx context.Context, plan Worksp
 	if err != nil {
 		return true, err
 	}
-	defer func() { _ = dest.Close() }()
+	defer func() { retErr = errors.Join(retErr, dest.Close()) }()
 	info, err := dest.Stat(".")
 	if err != nil || r.mount.checkDirectory(dest) != nil {
 		return true, errWorkspaceCopyConflict
@@ -69,12 +69,12 @@ func (r *WorkspaceReader) publishWorkspaceUnzip(ctx context.Context, plan Worksp
 	return true, errors.Join(syncWorkspaceFolder(dest), syncWorkspaceFolder(parent))
 }
 
-func (r *WorkspaceReader) publishWorkspaceArchiveEntry(ctx context.Context, staged, dest *os.Root, rel string, directory bool) error {
+func (r *WorkspaceReader) publishWorkspaceArchiveEntry(ctx context.Context, staged, dest *os.Root, rel string, directory bool) (retErr error) {
 	parent, err := openFileDestination(dest, rel)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = parent.Close() }()
+	defer func() { retErr = errors.Join(retErr, parent.Close()) }()
 	if err := r.mount.checkDirectory(parent); err != nil {
 		return err
 	}
@@ -103,27 +103,30 @@ func (r *WorkspaceReader) publishWorkspaceArchiveEntry(ctx context.Context, stag
 	return syncWorkspaceFolder(parent)
 }
 
-func (r *WorkspaceReader) stageWorkspaceUnzip(ctx context.Context, stage, staged *os.Root, item WorkspaceArchiveFile) error {
+func (r *WorkspaceReader) stageWorkspaceExtraction(ctx context.Context, stage, staged *os.Root, item WorkspaceArchiveFile) (retErr error) {
 	parent, err := r.openMoveParent(item.Path)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = parent.Close() }()
+	defer func() { retErr = errors.Join(retErr, parent.Close()) }()
 	src, info, err := openWorkspaceRegularFile(parent, path.Base(item.Path))
 	if err != nil {
 		return err
 	}
-	defer func() { _ = src.Close() }()
+	defer func() { retErr = errors.Join(retErr, src.Close()) }()
 	if info.Size() > WorkspaceDownloadLimit || r.mount.check(src) != nil {
 		return errSiteFiles
 	}
-	payload, err := stage.OpenFile("input.zip", os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+	payload, err := stage.OpenFile("input", os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = payload.Close() }()
+	defer func() { retErr = errors.Join(retErr, payload.Close()) }()
 	if err := streamWorkspaceCopy(ctx, payload, src, info, item.SHA256); err != nil {
 		return err
+	}
+	if WorkspaceArchiveFormat(item.Path) == "tar.gz" {
+		return extractWorkspaceTarGzip(ctx, staged, io.NewSectionReader(payload, 0, info.Size()))
 	}
 	archive, err := zip.NewReader(payload, info.Size())
 	if err != nil || len(archive.File) == 0 || len(archive.File) > workspaceArchiveEntries {
@@ -189,28 +192,30 @@ func copyWorkspaceZipEntry(ctx context.Context, root *os.Root, entry *zip.File, 
 func (r *WorkspaceReader) workspaceTreeDigest(ctx context.Context, root *os.Root) (string, error) {
 	hash := sha256.New()
 	remaining := int64(workspaceArchiveExpanded)
-	err := r.walkWorkspaceArchive(ctx, root, ".", func(rel string, entry fs.DirEntry) error {
+	err := r.walkWorkspaceArchive(ctx, root, ".", func(rel string, entry fs.DirEntry) (retErr error) {
 		parent, err := openFileDestination(root, rel)
 		if err != nil {
 			return err
 		}
-		defer func() { _ = parent.Close() }()
+		defer func() { retErr = errors.Join(retErr, parent.Close()) }()
 		if r.mount.checkDirectory(parent) != nil {
 			return errSiteFiles
 		}
 		if entry.IsDir() {
-			_, _ = fmt.Fprintf(hash, "dir\x00%s\x00", rel)
-			return nil
+			_, err := fmt.Fprintf(hash, "dir\x00%s\x00", rel)
+			return err
 		}
 		file, info, err := openWorkspaceRegularFile(parent, path.Base(rel))
 		if err != nil {
 			return err
 		}
-		defer func() { _ = file.Close() }()
+		defer func() { retErr = errors.Join(retErr, file.Close()) }()
 		if info.Size() > min(WorkspaceDownloadLimit, remaining) || r.mount.check(file) != nil {
 			return errSiteFiles
 		}
-		_, _ = fmt.Fprintf(hash, "file\x00%s\x00%d\x00", rel, info.Size())
+		if _, err := fmt.Fprintf(hash, "file\x00%s\x00%d\x00", rel, info.Size()); err != nil {
+			return err
+		}
 		n, err := io.Copy(hash,
 			io.LimitReader(workspaceCopyReader{ctx: ctx, source: file}, info.Size()+1))
 		if err != nil || n != info.Size() {
@@ -233,12 +238,12 @@ func (r *WorkspaceReader) walkWorkspaceArchive(ctx context.Context, root *os.Roo
 
 func (r *WorkspaceReader) walkWorkspaceArchiveLimit(ctx context.Context, root *os.Root, directory string, remaining *int,
 	visit func(string, fs.DirEntry) error,
-) error {
+) (retErr error) {
 	target, err := openFileDestination(root, path.Join(directory, "entry"))
 	if err != nil {
 		return err
 	}
-	defer func() { _ = target.Close() }()
+	defer func() { retErr = errors.Join(retErr, target.Close()) }()
 	file, err := target.Open(".")
 	if err != nil {
 		return err

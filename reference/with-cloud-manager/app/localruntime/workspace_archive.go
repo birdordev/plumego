@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	dbutil "github.com/birdordev/plumego/store/db"
@@ -13,6 +14,7 @@ import (
 )
 
 const WorkspaceArchiveMigration = "0403_local_workspace_archive"
+const WorkspaceTarGzipMigration = "0457_local_workspace_tar_gzip"
 const workspaceArchiveKind = "workspace-archive"
 
 type workspaceArchiveInput struct {
@@ -37,6 +39,17 @@ func (p OperationPlan) archiveFiles() []delivery.WorkspaceArchiveFile {
 		return nil
 	}
 	return files
+}
+
+func (p OperationPlan) requiresWorkspaceTarGzip() bool {
+	if p.Kind != workspaceArchiveKind {
+		return false
+	}
+	if p.Action == "archive" {
+		return delivery.WorkspaceArchiveFormat(p.Resource) == "tar.gz"
+	}
+	files := p.archiveFiles()
+	return len(files) == 1 && delivery.WorkspaceArchiveFormat(files[0].Path) == "tar.gz"
 }
 
 func (s Store) submitWorkspaceArchive(ctx context.Context, token string, scope identity.Scope, connector string,
@@ -70,10 +83,10 @@ func (s Store) submitWorkspaceArchive(ctx context.Context, token string, scope i
 	return result, err
 }
 
-func workspaceArchiveOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool) {
+func workspaceArchiveOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, authorize operationGate) (_ string, _ bool, retErr error) {
 	files := op.Plan.archiveFiles()
 	if len(files) == 0 {
-		return "", false
+		return "", false, operationError("workspace_archive_plan", ErrInvalid)
 	}
 	plan := delivery.WorkspaceArchive{ID: op.ID, Action: op.Plan.Action, Target: op.Plan.Resource, Files: files}
 	for _, mount := range config.Workspaces {
@@ -82,11 +95,11 @@ func workspaceArchiveOperation(ctx context.Context, config collectorConfig, op O
 		}
 		reader, err := delivery.OpenWorkspaceReader(mount.Profile)
 		if err != nil {
-			return "", false
+			return "", false, operationError("workspace_archive_open", err)
 		}
-		defer func() { _ = reader.Close() }()
+		defer func() { retErr = errors.Join(retErr, operationError("workspace_archive_close", reader.Close())) }()
 		if !isWorkspaceGeneration(reader, op.Plan.Generation) {
-			return "", false
+			return "", false, operationError("workspace_archive_generation", ErrConflict)
 		}
 		state := "archived"
 		if plan.Action == "extract" {
@@ -100,16 +113,20 @@ func workspaceArchiveOperation(ctx context.Context, config collectorConfig, op O
 				return authorize(call)
 			})
 			if err == nil {
-				return state, changed
+				return state, changed, nil
 			}
-			return "", changed
+			return "", changed, operationError("workspace_archive_publish", err)
 		}
 		if op.WriteAuthorizedAt != nil {
-			if observed, err := reader.ObserveArchive(ctx, plan); err == nil && observed {
-				return state, false
+			observed, err := reader.ObserveArchive(ctx, plan)
+			if err != nil {
+				return "", false, operationError("workspace_archive_observe", err)
+			}
+			if observed {
+				return state, false, nil
 			}
 		}
-		return "", false
+		return "", false, nil
 	}
-	return "", false
+	return "", false, operationError("workspace_archive_scope", ErrConflict)
 }

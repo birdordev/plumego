@@ -263,6 +263,7 @@ platform:
   local-runtime-discovery: scoped-unix-docker-compose-and-colima-lima-inventory-with-project-api-cli-and-console
   local-workspace-stream-download: revision-fenced-256mib-encrypted-range-download-with-session-scoped-browser-checkpoints
   local-workspace-stream-upload: bounded-sha256-256mib-encrypted-upload-with-project-reservations-and-approved-site-publication
+  local-workspace-archive-formats: connector-advertised-tar-gzip-and-zip-with-approved-publication-and-tree-readback
   local-project-runtime-console: site-registered-native-runtime-preflight-independent-approval-and-digest-receipt-reconciliation
   local-container-lifecycle-console: site-registered-docker-and-podman-create-start-stop-restart-pause-resume-and-retire-with-generation-bound-preflight-approval-and-container-id-readback
   local-container-operations-console: connector-scoped-engine-inventory-runtime-filtered-preflights-and-namespace-bound-monitor-links

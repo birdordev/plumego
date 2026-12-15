@@ -64,6 +64,7 @@ type WorkspaceSource struct {
 	WriteActions   *workspaceWriteActions `json:"write_actions,omitempty"`
 	WritePaths     workspaceWritePaths    `json:"write_paths,omitempty"`
 	Archive        bool                   `json:"archive,omitempty"`
+	ArchiveTarGzip bool                   `json:"archive_tar_gzip,omitempty"`
 	Copy           bool                   `json:"copy,omitempty"`
 	Move           bool                   `json:"move,omitempty"`
 	Upload         bool                   `json:"upload,omitempty"`

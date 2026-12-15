@@ -134,8 +134,8 @@ func readWorkspaceOperationPaths(ctx context.Context, tx *sql.Tx, scope identity
 	err := tx.QueryRowContext(ctx, `SELECT w.write_paths->$4::text,`+workspaceCatalogScopes+`->$4::text FROM cmp_local_workspace_catalogs w
 		JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 		WHERE (w.tenant_id,w.project_id,w.connector_id)=($1,$2,$3) AND `+workspaceSiteKeyCondition+`
-		AND `+workspaceActionCondition+` FOR SHARE OF w`,
-		scope.Tenant, scope.Project, connector, p.Target, p.Generation, p.Action).Scan(&raw, &rawRead)
+		AND `+workspaceActionCondition+` AND (NOT $7 OR w.tar_gzip_sources->>$4::text='true') FOR SHARE OF w`,
+		scope.Tenant, scope.Project, connector, p.Target, p.Generation, p.Action, p.requiresWorkspaceTarGzip()).Scan(&raw, &rawRead)
 	if errors.Is(err, sql.ErrNoRows) {
 		return workspaceOperationPaths{}, ErrConflict
 	}

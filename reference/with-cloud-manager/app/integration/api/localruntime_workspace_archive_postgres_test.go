@@ -23,15 +23,20 @@ import (
 
 func TestAcceptanceWorkspaceArchive(t *testing.T) {
 	t.Parallel()
-	testAcceptanceWorkspaceArchive(t, false)
+	testAcceptanceWorkspaceArchive(t, "site.zip", false)
 }
 
 func TestAcceptanceWorkspaceArchiveActionPolicy(t *testing.T) {
 	t.Parallel()
-	testAcceptanceWorkspaceArchive(t, true)
+	testAcceptanceWorkspaceArchive(t, "site.zip", true)
 }
 
-func testAcceptanceWorkspaceArchive(t *testing.T, explicit bool) {
+func TestAcceptanceWorkspaceArchiveTarGzip(t *testing.T) {
+	t.Parallel()
+	testAcceptanceWorkspaceArchive(t, "site.tar.gz", true)
+}
+
+func testAcceptanceWorkspaceArchive(t *testing.T, archive string, explicit bool) {
 	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
@@ -65,13 +70,16 @@ func testAcceptanceWorkspaceArchive(t *testing.T, explicit bool) {
 	fixture := prepareWorkspaceEditFixture(t, tokens["agent"])
 	if explicit {
 		setWorkspaceFixturePaths(t, fixture.config, map[string]fixtureWorkspacePathGrant{
-			"archive": {Sources: []string{"html"}, Targets: []string{"site.zip"}},
+			"archive": {Sources: []string{"html"}, Targets: []string{archive}},
 		})
 	} else {
 		enableWorkspaceFixture(t, fixture.config, "allow_archive")
 	}
 	stop := watchWorkspaceEditFixture(t, server, fixture.config)
 	site := awaitWorkspaceWritePolicy(t, send, explicit, "archive", func(site localruntime.WorkspaceSource) bool { return site.Archive })
+	if !site.ArchiveTarGzip {
+		t.Fatal("the archive-capable connector did not advertise TAR.GZ")
+	}
 	root := filepath.Dir(filepath.Dir(fixture.file))
 	post := editWorkspace + "/archive"
 	operations := editConnector + "/operations/"
@@ -104,27 +112,37 @@ func testAcceptanceWorkspaceArchive(t *testing.T, explicit bool) {
 		}
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(editBefore)))
-	submit("15d0f8e2-3173-4eaf-956e-09cff07f41ac", "archive", "site.zip",
+	submit("15d0f8e2-3173-4eaf-956e-09cff07f41ac", "archive", archive,
 		delivery.WorkspaceArchiveFile{Path: "html/index.html", SHA256: digest}, "archived")
-	raw, err := os.ReadFile(filepath.Join(root, "site.zip"))
+	raw, err := os.ReadFile(filepath.Join(root, archive))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if explicit {
 		denied := workspaceJSON(t, map[string]any{"id": "15d0f8e2-3173-4eaf-956e-09cff07f41ae", "workspace": site.Name,
 			"generation": site.Generation, "action": "extract", "target": "denied",
-			"files": []delivery.WorkspaceArchiveFile{{Path: "site.zip", SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}}})
+			"files": []delivery.WorkspaceArchiveFile{{Path: archive, SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}}})
 		send("POST", post, "admin", denied, 409, nil)
 		stop()
 		setWorkspaceFixturePaths(t, fixture.config, map[string]fixtureWorkspacePathGrant{
-			"extract": {Sources: []string{"site.zip"}, Targets: []string{"restore"}},
+			"extract": {Sources: []string{archive}, Targets: []string{"restore"}},
 		})
-		watchWorkspaceEditFixture(t, server, fixture.config)
+		stop = watchWorkspaceEditFixture(t, server, fixture.config)
 		awaitWorkspaceWritePolicy(t, send, true, "extract", nil)
 	}
 	submit("15d0f8e2-3173-4eaf-956e-09cff07f41ad", "extract", "restore",
-		delivery.WorkspaceArchiveFile{Path: "site.zip", SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}, "extracted")
+		delivery.WorkspaceArchiveFile{Path: archive, SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}, "extracted")
 	if raw, err := os.ReadFile(filepath.Join(root, "restore", "html", "index.html")); err != nil || string(raw) != editBefore {
 		t.Fatalf("restored website content: %q %v", raw, err)
+	}
+	if delivery.WorkspaceArchiveFormat(archive) == "tar.gz" {
+		stop()
+		if _, err := db.ExecContext(t.Context(), "UPDATE cmp_local_workspace_catalogs SET tar_gzip_sources='{}'"); err != nil {
+			t.Fatal(err)
+		}
+		body := workspaceJSON(t, map[string]any{"id": "15d0f8e2-3173-4eaf-956e-09cff07f41af", "workspace": site.Name,
+			"generation": site.Generation, "action": "extract", "target": "restore",
+			"files": []delivery.WorkspaceArchiveFile{{Path: archive, SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}}})
+		send("POST", post, "admin", body, 409, nil)
 	}
 }
