@@ -21,6 +21,12 @@ func runHostMountOperation(ctx context.Context, cfg collectorConfig, op Operatio
 		plan.Generation != mountGeneration() {
 		return "", false, operationError("host_mount_identity", errors.Join(ErrConflict, err))
 	}
+	if isVolumeGroupAction(plan.Action) {
+		if execute && gate == nil {
+			return "", false, operationError("host_vg_authorization", ErrConflict)
+		}
+		return runVolumeGroupOperation(ctx, *cfg.LinuxHost, plan, execute, gate)
+	}
 	profile, found := cfg.LinuxHost.hostMountProfile(plan.Target)
 	if !found || plan.Action != growMount && plan.Action != growLogicalVolume && plan.Action != growPhysicalVolume && !isPhysicalMembershipAction(plan.Action) && !isPartitionGrowthAction(plan.Action) && plan.Manifest != profile.mountManifest() || execute && gate == nil {
 		return "", false, operationError("host_mount_authorization", ErrConflict)

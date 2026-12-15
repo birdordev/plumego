@@ -45,6 +45,10 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 		if action == "initialize-physical-volume" || action == "attach-physical-volume" || action == "detach-physical-volume" {
 			p.Manifest = `{"device_bytes":134217728}`
 		}
+		if action == "create-volume-group" || action == "retire-volume-group" {
+			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
+			p.Manifest = `{"device_count":2,"device_bytes":201326592,"extent_bytes":4194304}`
+		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
 			p.Source, p.Version, p.Generation, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))))
 		return p
@@ -77,9 +81,18 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 				slot.Plan, slot.Growth, slot.GrowthPlan = nil, "ready", &plan
 			}
 		}
+		storage := &localruntime.HostStorage{Devices: map[string]*localruntime.HostBlockDevice{},
+			Mounts: map[string]localruntime.HostMount{plan.Target: slot}}
+		if plan.Action == "create-volume-group" || plan.Action == "retire-volume-group" {
+			state := "absent"
+			if plan.Action == "retire-volume-group" {
+				state = "present"
+			}
+			storage.Mounts = map[string]localruntime.HostMount{}
+			storage.VolumeGroups = map[string]localruntime.HostVolumeGroup{plan.Target: {State: state, Plan: &plan}}
+		}
 		resources := []localruntime.Resource{{ID: host, Kind: "linux-host", Name: "fixture", State: "running",
-			Host: &localruntime.HostDetails{Storage: &localruntime.HostStorage{Devices: map[string]*localruntime.HostBlockDevice{},
-				Mounts: map[string]localruntime.HostMount{plan.Target: slot}}},
+			Host:        &localruntime.HostDetails{Storage: storage},
 			Utilization: &localruntime.Utilization{Source: "linux-proc", MeasuredAt: time.Now().UTC(), WindowMS: 350},
 		}}
 		send("PUT", diagnosticsSite+"/observation", "agent",
@@ -263,4 +276,22 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	authorize(initialize, 200)
 	receipt(initialize, "succeeded", "physical_volume_attached", 409)
 	receipt(initialize, "succeeded", "physical_volume_initialized", 200)
+	create := planFor("create-volume-group", "b")
+	publish(15, create)
+	submit("vg-create", "viewer", create, 403)
+	submit("vg-create", "admin", create, 201)
+	review("vg-create", "admin", create.SHA256, 403)
+	review("vg-create", "reviewer", create.SHA256, 200)
+	work, path = claim("vg-create"), operations+"/vg-create"
+	authorize(create, 200)
+	receipt(create, "succeeded", "volume_group_retired", 409)
+	receipt(create, "succeeded", "volume_group_created", 200)
+	retire := planFor("retire-volume-group", "c")
+	publish(16, retire)
+	submit("vg-retire", "admin", retire, 201)
+	review("vg-retire", "reviewer", retire.SHA256, 200)
+	work, path = claim("vg-retire"), operations+"/vg-retire"
+	authorize(retire, 200)
+	receipt(retire, "succeeded", "volume_group_created", 409)
+	receipt(retire, "succeeded", "volume_group_retired", 200)
 }

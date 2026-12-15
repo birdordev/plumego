@@ -79,11 +79,17 @@ func (p OperationPlan) mountFingerprint() string {
 
 func (p OperationPlan) validHostMount() bool {
 	uuid, found := strings.CutPrefix(p.Resource, "linux-host:")
-	return found && redfish.ValidUUID(uuid) && uuid == strings.ToLower(uuid) && p.Version == "ext4" &&
-		(p.Action == "mount" || p.Action == "unmount" || isMountBootAction(p.Action) || p.Action == growMount || p.Action == growLogicalVolume || p.Action == growPhysicalVolume || isPhysicalMembershipAction(p.Action) || isPartitionGrowthAction(p.Action)) && validDeviceNumber(p.Source) &&
-		validSHA(p.Generation) && validSHA(p.ArtifactSHA256) && validSHA(p.BaselineSHA256) &&
-		p.validMountManifest() &&
-		p.SHA256 == p.mountFingerprint() && p.Origin == "" && p.Size == 0
+	if !found || !redfish.ValidUUID(uuid) || uuid != strings.ToLower(uuid) ||
+		!validSHA(p.Generation) || !validSHA(p.ArtifactSHA256) || !validSHA(p.BaselineSHA256) ||
+		p.SHA256 != p.mountFingerprint() || p.Origin != "" || p.Size != 0 {
+		return false
+	}
+	if isVolumeGroupAction(p.Action) {
+		_, valid := parseVolumeGroupManifest(p.Manifest)
+		return p.Version == "lvm2" && p.Source == "" && valid
+	}
+	return p.Version == "ext4" &&
+		(p.Action == "mount" || p.Action == "unmount" || isMountBootAction(p.Action) || p.Action == growMount || p.Action == growLogicalVolume || p.Action == growPhysicalVolume || isPhysicalMembershipAction(p.Action) || isPartitionGrowthAction(p.Action)) && validDeviceNumber(p.Source) && p.validMountManifest()
 }
 
 func (m HostMount) validPlan(name string) bool {

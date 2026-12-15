@@ -53,7 +53,16 @@ const mount = z.discriminatedUnion('state', [
       plan.action === 'detach-physical-volume' && mount.membership === 'attached')
 })
 
+const volumeGroup = z.object({
+  state: z.enum(['absent', 'present', 'in-use', 'unavailable']),
+  plan: localPlan.optional(),
+}).refine(({ state, plan }) => !plan || plan.kind === 'site-mount' &&
+  (plan.action === 'create-volume-group' && state === 'absent' ||
+    plan.action === 'retire-volume-group' && state === 'present'))
+
 export const hostStorage = z.object({
   devices: z.record(name, disk.nullable()).refine((items) => Object.keys(items).length <= 8),
+  volume_groups: z.record(name, volumeGroup).refine((items) => Object.keys(items).length <= 8 &&
+    Object.entries(items).every(([alias, group]) => !group.plan || group.plan.target === alias)).optional(),
   mounts: z.record(name, mount).refine((items) => Object.keys(items).length <= 8),
 })

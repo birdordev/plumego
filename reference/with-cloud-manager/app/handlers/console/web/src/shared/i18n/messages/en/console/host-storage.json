@@ -70,5 +70,19 @@
   "host_storage.lvm_init_action": "Request initializing physical volume",
   "host_storage.lvm_initialized": "LVM physical volume initialized",
   "host_storage.lvm_init_impact": "Writes the approved LVM label to the checked device. Joining a volume group requires separate approval.",
-  "host_storage.lvm_uninitialized": "Ready for initialization"
+  "host_storage.lvm_uninitialized": "Ready for initialization",
+  "host_storage.volume_groups": "LVM volume groups",
+  "host_storage.volume_group": "Volume group",
+  "host_storage.vg_absent": "Absent",
+  "host_storage.vg_present": "Available",
+  "host_storage.vg_in_use": "In use",
+  "host_storage.vg_unavailable": "Unavailable",
+  "host_storage.vg_create": "Request volume group creation",
+  "host_storage.vg_retire": "Request empty volume group retirement",
+  "host_storage.vg_created": "Volume group created",
+  "host_storage.vg_retired": "Volume group retired",
+  "host_storage.vg_create_impact": "Creates a volume group on the approved, initialized physical volumes.",
+  "host_storage.vg_retire_impact": "Removes an empty volume group and keeps its physical volume labels.",
+  "host_storage.vg_device_count": "Physical volumes",
+  "host_storage.vg_extent_size": "Extent size"
 }

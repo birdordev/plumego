@@ -70,5 +70,19 @@
   "host_storage.lvm_init_action": "申請初始化 LVM 實體磁碟區",
   "host_storage.lvm_initialized": "LVM 實體磁碟區已初始化",
   "host_storage.lvm_init_impact": "在已核驗的裝置上寫入審批指定的 LVM 標籤。加入磁碟區群組需另行審批。",
-  "host_storage.lvm_uninitialized": "可申請初始化"
+  "host_storage.lvm_uninitialized": "可申請初始化",
+  "host_storage.volume_groups": "LVM 磁碟區群組",
+  "host_storage.volume_group": "磁碟區群組",
+  "host_storage.vg_absent": "尚未建立",
+  "host_storage.vg_present": "可用",
+  "host_storage.vg_in_use": "使用中",
+  "host_storage.vg_unavailable": "無法使用",
+  "host_storage.vg_create": "申請建立磁碟區群組",
+  "host_storage.vg_retire": "申請退役空的磁碟區群組",
+  "host_storage.vg_created": "磁碟區群組已建立",
+  "host_storage.vg_retired": "磁碟區群組已退役",
+  "host_storage.vg_create_impact": "在已核准且已初始化的實體磁碟區上建立群組。",
+  "host_storage.vg_retire_impact": "移除空的磁碟區群組並保留各實體磁碟區的標籤。",
+  "host_storage.vg_device_count": "實體磁碟區數",
+  "host_storage.vg_extent_size": "實體範圍大小"
 }

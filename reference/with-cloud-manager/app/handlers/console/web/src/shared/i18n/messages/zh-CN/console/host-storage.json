@@ -70,5 +70,19 @@
   "host_storage.lvm_init_action": "申请初始化 LVM 物理卷",
   "host_storage.lvm_initialized": "LVM 物理卷已初始化",
   "host_storage.lvm_init_impact": "在已核验的设备上写入审批指定的 LVM 标签。加入卷组需另行审批。",
-  "host_storage.lvm_uninitialized": "可申请初始化"
+  "host_storage.lvm_uninitialized": "可申请初始化",
+  "host_storage.volume_groups": "LVM 卷组",
+  "host_storage.volume_group": "卷组",
+  "host_storage.vg_absent": "未创建",
+  "host_storage.vg_present": "可用",
+  "host_storage.vg_in_use": "使用中",
+  "host_storage.vg_unavailable": "不可用",
+  "host_storage.vg_create": "申请创建卷组",
+  "host_storage.vg_retire": "申请退役空卷组",
+  "host_storage.vg_created": "卷组已创建",
+  "host_storage.vg_retired": "卷组已退役",
+  "host_storage.vg_create_impact": "在已审批且已初始化的物理卷上创建卷组。",
+  "host_storage.vg_retire_impact": "移除空卷组并保留各物理卷的标签。",
+  "host_storage.vg_device_count": "物理卷数",
+  "host_storage.vg_extent_size": "物理区段大小"
 }

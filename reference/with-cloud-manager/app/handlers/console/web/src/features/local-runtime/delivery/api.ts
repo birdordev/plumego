@@ -22,6 +22,7 @@ import { validContainerLifecyclePlan } from './container-lifecycle/schema'
 import { validEngineResourceBaseline } from './engine-resources/schema'
 
 import { isLVMGrowth, isLVMMembership, isPartitionGrowth, readLVMMembership, readMountGrowth } from './mount-growth'
+import { isVolumeGroupAction, readVolumeGroupManifest } from './volume-group'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
@@ -78,12 +79,14 @@ export const localPlan = z.strictObject({
       !origin && !source && !manifest && !baseline_sha256
   }
   if (kind === 'site-mount') {
+    if (!resource || !/^linux-host:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(resource) ||
+      !baseline_sha256 || !generation || origin || size !== undefined) return false
+    if (isVolumeGroupAction(action)) return version === 'lvm2' && !source && !!readVolumeGroupManifest(manifest)
     return (action === 'mount' || action === 'unmount' || action === 'enable-mount-at-boot' || action === 'disable-mount-at-boot' || action === 'grow-filesystem' || isLVMGrowth(action) || isLVMMembership(action) || isPartitionGrowth(action)) && version === 'ext4' &&
-      !!resource && /^linux-host:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(resource) &&
-      !!source && /^[0-9]{1,10}:[0-9]{1,10}$/u.test(source) && !!baseline_sha256 && !!generation &&
+      !!source && /^[0-9]{1,10}:[0-9]{1,10}$/u.test(source) &&
       (isLVMMembership(action) ? !!readLVMMembership(manifest) :
         action === 'grow-filesystem' || isLVMGrowth(action) || isPartitionGrowth(action) ? !!readMountGrowth(manifest, isPartitionGrowth(action)) :
-        manifest === '{"read_only":true}' || manifest === '{"read_only":false}') && !origin && size === undefined
+        manifest === '{"read_only":true}' || manifest === '{"read_only":false}')
   }
   if (kind === 'site-file-quarantine') {
     return action === 'quarantine' && !!resource && validQuarantinePath(resource) && !!version && !!baseline_sha256 &&

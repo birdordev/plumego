@@ -6,6 +6,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { readSnapshot } from '../api'
 import type { LocalOperation } from '../delivery/api'
 import { operationActionLabel } from '../delivery/labels'
+import { HostVolumeGroups } from './HostVolumeGroups'
 import { useHostPlan } from './HostPlanPreview'
 import { formatHostMetric } from './metrics'
 import type { HostDetails } from './schema'
@@ -66,6 +67,7 @@ function StorageTables({ details, operation, showActions }: {
         translate('host_storage.access'), translate('host_storage.block_size'), translate('host_storage.type'),
       ]} rows={deviceRows} />
     </>}
+    <HostVolumeGroups groups={storage.volume_groups} operation={operation} showActions={showActions} />
     {mounts.length > 0 && <>
       <h5>{translate('host_storage.mounts')}</h5>
       <ConsoleTable columns={[
@@ -103,8 +105,12 @@ export function HostStoragePanel({ target, resource, canManage, saved }: {
   const result = useMonitorRead(target, readSnapshot, 30_000)
   const snapshot = result?.data
   const host = snapshot?.resources.find((item) => item.id === resource && item.kind === 'linux-host')
-  const plans = Object.values(host?.host?.storage?.mounts ?? {}).flatMap(({ plan, boot_plan, growth_plan, membership_plan }) =>
-    [plan, boot_plan, growth_plan, membership_plan].filter((item) => item !== undefined))
+  const storage = host?.host?.storage
+  const plans = [
+    ...Object.values(storage?.mounts ?? {}).flatMap(({ plan, boot_plan, growth_plan, membership_plan }) =>
+      [plan, boot_plan, growth_plan, membership_plan]),
+    ...Object.values(storage?.volume_groups ?? {}).map(({ plan }) => plan),
+  ].filter((item) => item !== undefined)
   const available = canManage && snapshot?.status === 'online' && snapshot.observed_at !== undefined &&
     Date.now() - Date.parse(snapshot.observed_at) < 90_000
   const operation = useHostPlan(target, saved, available, plans)

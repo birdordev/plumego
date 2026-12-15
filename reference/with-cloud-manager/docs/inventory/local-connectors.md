@@ -318,3 +318,30 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 对已确认可初始化的整盘，将 `physical_membership.device` 配为 `/dev/disk/by-id/` 下的稳定路径，并在该配置中设置 `"desired": "attached"` 和 `"initialize": true`。提前在 `uuid` 中准备本机唯一的 LVM PV UUID。站点须提供 LVM2 和 util-linux 的 `/usr/sbin/wipefs`。控制台为至少 16 MiB、可写、没有内核分区和占用的设备提供初始化计划。签名探测必须为空，设备首尾各 4 MiB 必须为零。站点仍需在申请前确认设备归属及数据留存要求。 [wipefs 签名探测](https://man7.org/linux/man-pages/man8/wipefs.8.html)
 
 连接器把容量、内核设备代次和准备写入的 UUID 绑定到审批计划。写入前重新检查签名与占用，以普通 `pvcreate` 写入指定 UUID。读回确认该设备只有 LVM 签名，且对应尚未加入卷组的 PV。初始化成功后，按独立审批申请加入卷组。遇到已有签名或身份漂移时，操作会停止。 [LVM 物理卷初始化](https://man7.org/linux/man-pages/man8/pvcreate.8.html)
+
+
+##### 创建和退役独立 LVM 卷组
+
+在 `linux_host.managed_volume_groups` 中登记卷组名称、期望状态、物理区段大小和全部成员。该配置可独立于 `filesystems` 使用。例如，在 `linux_host` 对象中增加以下字段。
+
+```json
+{
+  "managed_volume_groups": [
+    {
+      "name": "site-data",
+      "desired": "present",
+      "extent_bytes": 4194304,
+      "devices": [
+        {
+          "path": "/dev/disk/by-id/wwn-0x5000000000000001",
+          "uuid": "AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG"
+        }
+      ]
+    }
+  ]
+}
+```
+
+创建使用站点已初始化、未入组、可写且未被占用的 PV。检查可见卷组中的同名冲突，并将设备数量、总字节数、物理区段大小及 PV 身份绑定到审批计划。站点可以用 `vgs -o vg_name,vg_uuid,vg_extent_size,pv_count,lv_count` 获取实测卷组信息。退役时将 `desired` 改为 `absent`，增加目标卷组的 `uuid`，并保留它的全部成员及物理区段大小。卷组有逻辑卷、已分配的 extent、缺失成员或占用时，停止退役。
+
+控制台中的创建和退役分别审批。连接器在授权前后核验设备及卷组状态。退役命令按 UUID、成员数及零逻辑卷筛选，并保留 PV 标签。回执丢失时只读核对卷组和 PV 身份。维护期间应避免其他进程或主机修改同一组块设备与 LVM 元数据。 [LVM 创建卷组](https://man7.org/linux/man-pages/man8/vgcreate.8.html) · [LVM 退役卷组](https://man7.org/linux/man-pages/man8/vgremove.8.html)

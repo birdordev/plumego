@@ -371,6 +371,7 @@ func (p OperationPlan) matchesState(state string) bool {
 	if p.Kind == hostMountKind {
 		return p.Action == "mount" && state == volumeMounted || p.Action == "unmount" && state == volumeUnmounted ||
 			p.Action == enableMountBoot && state == mountBootEnabled || p.Action == disableMountBoot && state == mountBootDisabled ||
+			p.Action == createVolumeGroup && state == volumeGroupCreated || p.Action == retireVolumeGroup && state == volumeGroupRetired ||
 			p.Action == growMount && state == volumeGrown || p.Action == growLogicalVolume && state == logicalVolumeGrown ||
 			p.Action == growPhysicalVolume && state == physicalVolumeGrown ||
 			p.Action == initializePhysicalVolume && state == physicalVolumeInitialized ||

@@ -138,6 +138,13 @@ func checkHostOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.S
 			}
 		}
 		if plan.Kind == hostMountKind && item.Host.Storage != nil {
+			if isVolumeGroupAction(plan.Action) {
+				group := item.Host.Storage.VolumeGroups[plan.Target]
+				if group.Plan != nil && *group.Plan == plan {
+					return nil
+				}
+				continue
+			}
 			mount := item.Host.Storage.Mounts[plan.Target]
 			if mount.Plan != nil && *mount.Plan == plan || mount.BootPlan != nil && *mount.BootPlan == plan ||
 				mount.GrowthPlan != nil && *mount.GrowthPlan == plan ||

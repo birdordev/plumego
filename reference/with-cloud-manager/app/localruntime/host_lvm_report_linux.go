@@ -56,7 +56,10 @@ func (c managedLogicalGrowth) arguments(command string, args ...string) ([]strin
 		}
 		devices = append(devices, resolved)
 	}
-	resolved := []string{command, "--devices", strings.Join(devices, ","), "--nohints"}
+	resolved := []string{command, "--nohints"}
+	if len(devices) != 0 {
+		resolved = append(resolved, "--devices", strings.Join(devices, ","))
+	}
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "/dev/") {
 			path, err := lvmDevicePath(arg)
@@ -111,6 +114,14 @@ func executeLVM(ctx context.Context, c managedLogicalGrowth, command string, arg
 }
 
 func readLVMReport[T any](ctx context.Context, c managedLogicalGrowth, command, key, fields string, extra ...string) ([]T, error) {
+	rows, err := readLVMRows[T](ctx, c, command, key, fields, extra...)
+	if err != nil || len(rows) == 0 {
+		return nil, errors.Join(ErrConflict, err)
+	}
+	return rows, nil
+}
+
+func readLVMRows[T any](ctx context.Context, c managedLogicalGrowth, command, key, fields string, extra ...string) ([]T, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	args, err := c.arguments(command, append([]string{"--reportformat", "json", "--units", "b", "--nosuffix", "-o", fields}, extra...)...)
@@ -135,8 +146,8 @@ func readLVMReport[T any](ctx context.Context, c managedLogicalGrowth, command, 
 	if len(result.Reports) != 1 || len(result.Reports[0]) != 1 {
 		return nil, ErrConflict
 	}
-	rows := result.Reports[0][key]
-	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) || len(rows) == 0 || len(rows) > 128 {
+	rows, found := result.Reports[0][key]
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) || !found || rows == nil || len(rows) > 128 {
 		return nil, ErrConflict
 	}
 	return rows, nil

@@ -11,8 +11,9 @@ const maxHostPartitions = 32
 var blockDeviceNumber = regexp.MustCompile(`^(0|[1-9][0-9]{0,9}):(0|[1-9][0-9]{0,9})$`)
 
 type HostStorage struct {
-	Devices map[string]*HostBlockDevice `json:"devices"`
-	Mounts  map[string]HostMount        `json:"mounts"`
+	Devices      map[string]*HostBlockDevice `json:"devices"`
+	VolumeGroups map[string]HostVolumeGroup  `json:"volume_groups,omitempty"`
+	Mounts       map[string]HostMount        `json:"mounts"`
 }
 
 type HostBlockDevice struct {
@@ -59,8 +60,13 @@ func validDeviceNumber(number string) bool {
 }
 
 func (h HostStorage) valid() bool {
-	if h.Devices == nil || h.Mounts == nil || len(h.Devices) > maxHostTargets || len(h.Mounts) > maxHostTargets {
+	if h.Devices == nil || h.Mounts == nil || len(h.Devices) > maxHostTargets || len(h.Mounts) > maxHostTargets || len(h.VolumeGroups) > maxHostTargets {
 		return false
+	}
+	for name, group := range h.VolumeGroups {
+		if !validLabel.MatchString(name) || !group.valid(name) {
+			return false
+		}
 	}
 	devices := make(map[string]string)
 	for name, disk := range h.Devices {

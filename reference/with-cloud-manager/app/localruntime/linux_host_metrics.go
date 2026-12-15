@@ -18,16 +18,17 @@ type linuxMount struct {
 }
 
 type linuxHostSource struct {
-	Name                string              `json:"name"`
-	SystemUUID          string              `json:"system_uuid"`
-	Disks               []string            `json:"disks,omitempty"`
-	Interfaces          []string            `json:"interfaces,omitempty"`
-	Filesystems         []linuxMount        `json:"filesystems,omitempty"`
-	Services            []string            `json:"services,omitempty"`
-	Processes           []string            `json:"processes,omitempty"`
-	TerminableProcesses []terminableProcess `json:"terminable_processes,omitempty"`
-	ManagedMounts       []managedHostMount  `json:"managed_mounts,omitempty"`
-	Systemctl           string              `json:"systemctl,omitempty"`
+	Name                string               `json:"name"`
+	SystemUUID          string               `json:"system_uuid"`
+	Disks               []string             `json:"disks,omitempty"`
+	Interfaces          []string             `json:"interfaces,omitempty"`
+	Filesystems         []linuxMount         `json:"filesystems,omitempty"`
+	Services            []string             `json:"services,omitempty"`
+	Processes           []string             `json:"processes,omitempty"`
+	TerminableProcesses []terminableProcess  `json:"terminable_processes,omitempty"`
+	ManagedVolumeGroups []managedVolumeGroup `json:"managed_volume_groups,omitempty"`
+	ManagedMounts       []managedHostMount   `json:"managed_mounts,omitempty"`
+	Systemctl           string               `json:"systemctl,omitempty"`
 }
 
 func (s linuxHostSource) valid() bool {
@@ -35,7 +36,7 @@ func (s linuxHostSource) valid() bool {
 		s.SystemUUID == "ffffffff-ffff-ffff-ffff-ffffffffffff" || (len(s.Disks) != 0 && !validNames(s.Disks, maxHostTargets)) ||
 		(len(s.Interfaces) != 0 && !validNames(s.Interfaces, maxHostTargets)) || len(s.Filesystems) > maxHostTargets || len(s.Services) > maxHostTargets ||
 		(s.Systemctl != "" && !cleanAbsolute(s.Systemctl)) || !validHostProcessNames(s.Processes) ||
-		!s.validTerminations() || !s.validManagedMounts() {
+		!s.validTerminations() || !s.validManagedMounts() || !s.validVolumeGroups() {
 		return false
 	}
 	services := make(map[string]struct{}, len(s.Services))
@@ -92,9 +93,10 @@ func readLinuxHost(ctx context.Context, source linuxHostSource) (Resource, error
 		Disks: diskRates(source.Disks, before, after), Interfaces: interfaceRates(source.Interfaces, before, after),
 		Filesystems: filesystems, Services: readHostServices(ctx, source),
 	}
-	if len(source.Disks)+len(source.Filesystems) != 0 {
+	if len(source.Disks)+len(source.Filesystems)+len(source.ManagedVolumeGroups) != 0 {
 		details.Storage = &HostStorage{Devices: devices, Mounts: mounts}
 		publishHostMountPlans(ctx, source, details.Storage)
+		publishHostVolumeGroupPlans(ctx, source, details.Storage)
 	}
 	if len(processes) != 0 {
 		details.Processes = summarizeProcesses(previousProcesses, currentProcesses, frequency)
