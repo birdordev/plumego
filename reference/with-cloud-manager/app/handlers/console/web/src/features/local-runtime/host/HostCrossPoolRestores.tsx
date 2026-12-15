@@ -28,10 +28,10 @@ export function HostCrossPoolRestores({ groups, operation, showActions }: {
       translate('host_storage.cross_pool_source_pool'), translate('host_storage.cross_pool_target_pool'),
       translate('host_storage.thin_capacity'), translate('ui.status'),
       ...(showActions ? [translate('ui.actions')] : []),
-    ]} rows={restores.map(({ group, name, restore: { source, source_pool, target_pool, size_bytes, state, plan } }) => ({
+    ]} rows={restores.map(({ group, name, restore: { source, source_group, source_pool, target_pool, size_bytes, state, plan } }) => ({
       key: group + '/' + name,
       cells: [
-        <bdi>{group} / {name}</bdi>, <bdi>{source}</bdi>, <bdi>{source_pool}</bdi>, <bdi>{target_pool}</bdi>,
+        <bdi>{group} / {name}</bdi>, <bdi>{source}</bdi>, <bdi>{source_group ?? group} / {source_pool}</bdi>, <bdi>{group} / {target_pool}</bdi>,
         formatHostMetric(size_bytes, 'bytes'), statuses[state](),
         ...(showActions ? [plan && <button type="button" disabled={operation.pending} onClick={() => operation.choose(plan)}>
           {operationActionLabel(plan.kind, plan.action)}

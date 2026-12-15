@@ -16,26 +16,16 @@ const crossPoolOwnerPrefix = "plm_copy_"
 const crossPoolPendingPrefix = "plm_copy_pending_"
 const crossPoolDonePrefix = "plm_copy_done_"
 
-func inspectCrossPoolRestore(group volumeGroupObservation, rows []thinLVReport, intent managedCrossPoolRestore) (crossPoolObservation, error) {
+func inspectCrossPoolRestore(group volumeGroupObservation, destinationRows, sourceRows []thinLVReport, intent managedCrossPoolRestore) (crossPoolObservation, error) {
 	current := crossPoolObservation{state: "blocked", manifest: crossPoolRestoreManifest{managedCrossPoolRestore: intent}}
-	var sourcePool, targetPool thinLVReport
-	for _, row := range rows {
+	var targetPool thinLVReport
+	for _, row := range destinationRows {
 		switch row.Name {
-		case intent.SourcePool:
-			if sourcePool.UUID != "" || row.UUID != intent.SourcePoolUUID || row.Segment != "thin-pool" {
-				return current, ErrConflict
-			}
-			sourcePool = row
 		case intent.TargetPool:
 			if targetPool.UUID != "" || row.UUID != intent.TargetPoolUUID || row.Segment != "thin-pool" {
 				return current, ErrConflict
 			}
 			targetPool = row
-		case intent.Source:
-			if current.source.UUID != "" {
-				return current, ErrConflict
-			}
-			current.source = row
 		case intent.Name:
 			if current.target.UUID != "" {
 				return current, ErrConflict
@@ -45,6 +35,23 @@ func inspectCrossPoolRestore(group volumeGroupObservation, rows []thinLVReport, 
 	}
 	if targetPool.UUID == "" {
 		return current, ErrConflict
+	}
+	var sourcePool thinLVReport
+	if current.target.UUID == "" {
+		for _, row := range sourceRows {
+			switch row.Name {
+			case intent.SourcePool:
+				if sourcePool.UUID != "" || row.UUID != intent.SourcePoolUUID || row.Segment != "thin-pool" {
+					return current, ErrConflict
+				}
+				sourcePool = row
+			case intent.Source:
+				if current.source.UUID != "" {
+					return current, ErrConflict
+				}
+				current.source = row
+			}
+		}
 	}
 	sizeText := current.source.Size
 	if current.target.UUID != "" {
@@ -78,7 +85,7 @@ func inspectCrossPoolRestore(group volumeGroupObservation, rows []thinLVReport, 
 		from.Attributes[4] != 'a' || from.Health != "" || !from.readOnlyRecoveryPoint() {
 		return current, nil
 	}
-	fits, err := thinVolumeFits(rows, targetPool, size)
+	fits, err := thinVolumeFits(destinationRows, targetPool, size)
 	if err == nil && fits {
 		current.state = "ready"
 	}

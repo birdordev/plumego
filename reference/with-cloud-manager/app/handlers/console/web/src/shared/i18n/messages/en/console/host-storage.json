@@ -139,6 +139,7 @@
   "host_storage.thin_snapshot_retired": "Expired snapshot retired",
   "host_storage.thin_snapshot_retire_impact": "Permanently removes the inactive snapshot after its retention deadline.",
   "host_storage.cross_pool_restores": "LVM cross-pool recovery",
+  "host_storage.cross_pool_source_group": "Source volume group",
   "host_storage.cross_pool_source_pool": "Source pool",
   "host_storage.cross_pool_target_pool": "Destination pool",
   "host_storage.cross_pool_action": "Request cross-pool recovery",

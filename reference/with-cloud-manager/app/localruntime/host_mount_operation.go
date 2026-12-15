@@ -97,8 +97,8 @@ func (p OperationPlan) validHostMount() bool {
 		return p.Version == "lvm2" && p.Source == "" && valid
 	}
 	if p.Action == restoreThinCrossPool {
-		_, valid := parseCrossPoolRestoreManifest(p.Manifest)
-		return p.Version == "lvm2" && p.Source == "" && valid
+		intent, valid := parseCrossPoolRestoreManifest(p.Manifest)
+		return p.Version == "lvm2" && p.Source == "" && valid && intent.SourceGroup != p.Target
 	}
 	if p.Action == retireThinSnapshot {
 		_, valid := parseThinSnapshotRetireManifest(p.Manifest)

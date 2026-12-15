@@ -139,6 +139,7 @@
   "host_storage.thin_snapshot_retired": "到期快照已退役",
   "host_storage.thin_snapshot_retire_impact": "在保留期结束后永久移除已停用的快照。",
   "host_storage.cross_pool_restores": "LVM 跨池恢复",
+  "host_storage.cross_pool_source_group": "源卷组",
   "host_storage.cross_pool_source_pool": "源精简池",
   "host_storage.cross_pool_target_pool": "目标精简池",
   "host_storage.cross_pool_action": "申请跨池恢复",

@@ -14,7 +14,7 @@ func publishHostVolumeGroupPlans(ctx context.Context, source linuxHostSource, st
 	storage.VolumeGroups = make(map[string]HostVolumeGroup, len(source.ManagedVolumeGroups))
 	generation := mountGeneration()
 	for _, group := range source.ManagedVolumeGroups {
-		entry, err := inspectVolumeGroup(ctx, group, source.SystemUUID, generation)
+		entry, err := inspectVolumeGroup(ctx, group, source, generation)
 		if err != nil {
 			entry = HostVolumeGroup{State: "unavailable"}
 		}
@@ -22,10 +22,11 @@ func publishHostVolumeGroupPlans(ctx context.Context, source linuxHostSource, st
 	}
 }
 
-func inspectVolumeGroup(ctx context.Context, group managedVolumeGroup, card, generation string) (entry HostVolumeGroup, retErr error) {
+func inspectVolumeGroup(ctx context.Context, group managedVolumeGroup, source linuxHostSource, generation string) (entry HostVolumeGroup, retErr error) {
 	if ctx.Err() != nil || generation == "" {
 		return entry, errors.Join(ErrConflict, ctx.Err())
 	}
+	card := source.SystemUUID
 	pinned, err := pinVolumeGroup(group)
 	if err != nil {
 		return entry, err
@@ -43,7 +44,7 @@ func inspectVolumeGroup(ctx context.Context, group managedVolumeGroup, card, gen
 			entry.ThinVolumes = pinned.thinVolumePlans(card, generation, observation, rows, reportErr)
 			entry.ThinSnapshots = pinned.thinSnapshotPlans(card, generation, observation, rows, reportErr)
 			entry.SnapshotRetention = pinned.snapshotRetentionPlans(card, generation, observation, rows, reportErr)
-			entry.CrossPoolRestores = pinned.crossPoolRestorePlans(card, generation, observation, rows, reportErr)
+			entry.CrossPoolRestores = pinned.crossPoolRestorePlans(ctx, source, generation, observation, rows, reportErr)
 		}
 	}
 	action := group.action()
@@ -62,15 +63,6 @@ func inspectVolumeGroup(ctx context.Context, group managedVolumeGroup, card, gen
 	}
 	entry.Plan = &plan
 	return entry, nil
-}
-
-func (s linuxHostSource) volumeGroup(name string) (managedVolumeGroup, bool) {
-	for _, group := range s.ManagedVolumeGroups {
-		if group.Name == name {
-			return group, true
-		}
-	}
-	return managedVolumeGroup{}, false
 }
 
 func (g managedVolumeGroup) action() string {

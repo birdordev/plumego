@@ -223,8 +223,10 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (crossPoolRestore) fields.push(
     [translate('host_storage.thin_restore_target'), <bdi>{crossPoolRestore.name}</bdi>],
     [translate('host_storage.thin_restore_source'), <bdi>{crossPoolRestore.source} ({crossPoolRestore.source_uuid})</bdi>],
+    [translate('host_storage.cross_pool_source_group'), <bdi>{crossPoolRestore.source_group ?? plan.target}
+      {crossPoolRestore.source_group_uuid && ` (${crossPoolRestore.source_group_uuid})`}</bdi>],
     [translate('host_storage.cross_pool_source_pool'), <bdi>{crossPoolRestore.source_pool} ({crossPoolRestore.source_pool_uuid})</bdi>],
-    [translate('host_storage.cross_pool_target_pool'), <bdi>{crossPoolRestore.target_pool} ({crossPoolRestore.target_pool_uuid})</bdi>],
+    [translate('host_storage.cross_pool_target_pool'), <bdi>{plan.target} / {crossPoolRestore.target_pool} ({crossPoolRestore.target_pool_uuid})</bdi>],
     [translate('host_storage.thin_capacity'), formatHostMetric(crossPoolRestore.size_bytes, 'bytes')],
   )
   if (plan.kind === 'site-mount' && plan.action !== 'restore-thin-cross-pool' && plan.action !== 'retire-thin-snapshot' && plan.action !== 'restore-thin-snapshot' && plan.action !== 'create-thin-snapshot' && plan.action !== 'retire-thin-pool' && plan.action !== 'create-thin-pool' && plan.action !== 'grow-thin-pool' && plan.action !== 'create-thin-volume' && !volumeGroupAction && plan.action !== 'grow-filesystem' && !isLVMGrowth(plan.action) && !isLVMMembership(plan.action) && !isPartitionGrowth(plan.action)) fields.push([translate('host_storage.access'), plan.manifest === '{"read_only":true}'

@@ -84,6 +84,13 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 		if action == "restore-thin-cross-pool" {
 			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
 			p.Manifest = `{"name":"restored","source":"recovery-point","source_uuid":"AAAAAA-bbbb-cccc-dddd-eeee-ffff-GGGGGG","source_pool":"source-pool","source_pool_uuid":"BBBBBB-bbbb-cccc-dddd-eeee-ffff-GGGGGG","target_pool":"target-pool","target_pool_uuid":"CCCCCC-bbbb-cccc-dddd-eeee-ffff-GGGGGG","size_bytes":16777216}`
+			if baseline == "a" || baseline == "b" {
+				group := "backup-group"
+				if baseline == "b" {
+					group = "other-group"
+				}
+				p.Manifest = strings.TrimSuffix(p.Manifest, "}") + fmt.Sprintf(`,"source_group":"%s","source_group_uuid":"DDDDDD-bbbb-cccc-dddd-eeee-ffff-GGGGGG"}`, group)
+			}
 		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
 			p.Source, p.Version, p.Generation, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))))
@@ -184,6 +191,9 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 		if plan.Action == "restore-thin-cross-pool" {
 			entry := localruntime.HostCrossPoolRestore{State: "ready", Source: "recovery-point",
 				SourcePool: "source-pool", TargetPool: "target-pool", SizeBytes: 16777216, Plan: &plan}
+			if strings.Contains(plan.Manifest, `"source_group":"backup-group"`) {
+				entry.SourceGroup = "backup-group"
+			}
 			if plan.SHA256 == "" {
 				entry.State, entry.Plan = "incomplete", nil
 			}
@@ -502,4 +512,12 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	renew(200)
 	receipt(cross, "succeeded", "thin_snapshot_restored", 409)
 	receipt(cross, "succeeded", "thin_cross_pool_restored", 200)
+	acrossGroups := planFor("restore-thin-cross-pool", "a")
+	publish(31, acrossGroups)
+	submit("cross-vg", "admin", planFor("restore-thin-cross-pool", "b"), 409)
+	submit("cross-vg", "admin", acrossGroups, 201)
+	review("cross-vg", "reviewer", acrossGroups.SHA256, 200)
+	work, path = claim("cross-vg"), operations+"/cross-vg"
+	authorize(acrossGroups, 200)
+	receipt(acrossGroups, "succeeded", "thin_cross_pool_restored", 200)
 }

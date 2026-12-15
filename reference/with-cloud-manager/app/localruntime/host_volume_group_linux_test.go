@@ -49,7 +49,7 @@ func TestLiveHostVolumeGroupLifecycle(t *testing.T) {
 		}
 		entry := host.Host.Storage.VolumeGroups[name]
 		if entry.State != want || action == "" && entry.Plan != nil || action != "" && (entry.Plan == nil || entry.Plan.Action != action) {
-			_, err := inspectVolumeGroup(t.Context(), *group, card, mountGeneration())
+			_, err := inspectVolumeGroup(t.Context(), *group, *cfg.LinuxHost, mountGeneration())
 			t.Fatalf("want %s / %s, got %+v, inspection error %v", want, action, entry, err)
 		}
 		return entry.Plan

@@ -147,9 +147,13 @@ const crossPoolRestoreManifest = z.strictObject({
   target_pool: lvmName,
   target_pool_uuid: lvmUUID,
   size_bytes: poolBytes,
-}).refine(({ name, source, source_pool, target_pool, source_uuid, source_pool_uuid, target_pool_uuid }) =>
-  new Set([name, source, source_pool, target_pool]).size === 4 &&
-  new Set([source_uuid, source_pool_uuid, target_pool_uuid]).size === 3)
+  source_group: lvmName.optional(),
+  source_group_uuid: lvmUUID.optional(),
+}).refine(({ name, source, source_pool, target_pool, source_uuid, source_pool_uuid, target_pool_uuid, source_group, source_group_uuid }) =>
+  name !== target_pool && source !== source_pool && (source_group
+    ? !!source_group_uuid && new Set([source_uuid, source_pool_uuid, target_pool_uuid, source_group_uuid]).size === 4
+    : !source_group_uuid && new Set([name, source, source_pool, target_pool]).size === 4 &&
+      new Set([source_uuid, source_pool_uuid, target_pool_uuid]).size === 3))
 
 export function readCrossPoolRestoreManifest(raw?: string) {
   if (!raw) return undefined

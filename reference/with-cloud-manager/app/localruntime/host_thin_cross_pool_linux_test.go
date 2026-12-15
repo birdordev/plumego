@@ -16,9 +16,21 @@ func TestLiveHostThinCrossPoolRestore(t *testing.T) {
 	if tool == "" || name == "" || device == "" {
 		t.Skip("requires two disposable LVM thin pools and an active origin volume")
 	}
+	sourceGroup, sourceDevice := os.Getenv("CMP_POOL_COPY_SOURCE_VG"), os.Getenv("CMP_POOL_COPY_SOURCE_DEVICE")
+	sourcePool := "source-pool"
+	devices := device
+	if sourceGroup == "" {
+		sourceGroup = name
+	} else {
+		if sourceDevice == "" {
+			t.Fatal("missing source physical volume")
+		}
+		devices += "," + sourceDevice
+		sourcePool = "target-pool"
+	}
 	lvm := func(args ...string) string {
 		t.Helper()
-		args = append([]string{args[0], "--devices", device, "--nohints"}, args[1:]...)
+		args = append([]string{args[0], "--devices", devices, "--nohints"}, args[1:]...)
 		out, err := exec.CommandContext(t.Context(), tool, args...).Output()
 		if err != nil {
 			if failure, ok := err.(*exec.ExitError); ok {
@@ -28,9 +40,9 @@ func TestLiveHostThinCrossPoolRestore(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	openVolume := func(nameInGroup string, flags int) *os.File {
+	openVolume := func(vg, nameInGroup string, flags int) *os.File {
 		t.Helper()
-		f, err := os.OpenFile(filepath.Join("/dev", name, nameInGroup), flags, 0)
+		f, err := os.OpenFile(filepath.Join("/dev", vg, nameInGroup), flags, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -59,23 +71,30 @@ func TestLiveHostThinCrossPoolRestore(t *testing.T) {
 	}
 	const MiB = 1 << 20
 	const sourceName, targetName = "recovery-point", "restored"
-	origin := openVolume("original", os.O_RDWR)
+	origin := openVolume(sourceGroup, "original", os.O_RDWR)
 	writeVersion(origin, "version=0001", 4096)
 	writeVersion(origin, "tail=preserved", 15*MiB)
-	lvm("lvcreate", "--snapshot", "--name", sourceName, "--permission", "r", "--activate", "n", name+"/original")
+	lvm("lvcreate", "--snapshot", "--name", sourceName, "--permission", "r", "--activate", "n", sourceGroup+"/original")
 	writeVersion(origin, "version=0002", 4096)
 	card, err := linuxHardwareIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := collectorConfig{LinuxHost: &linuxHostSource{Name: "fixture-site", SystemUUID: card,
-		ManagedVolumeGroups: []managedVolumeGroup{{Name: name, Desired: "present", UUID: lvm("vgs", "--noheadings", "-o", "vg_uuid", name),
-			ExtentBytes: 4 * MiB, Executable: tool, Devices: []volumeGroupDevice{{Path: device, UUID: lvm("pvs", "--noheadings", "-o", "pv_uuid", device)}},
-			CrossPoolRestores: []managedCrossPoolRestore{{Name: targetName, Source: sourceName, SourceUUID: lvm("lvs", "--noheadings", "-o", "lv_uuid", name+"/"+sourceName),
-				SourcePool: "source-pool", SourcePoolUUID: lvm("lvs", "--noheadings", "-o", "lv_uuid", name+"/source-pool"),
-				TargetPool: "target-pool", TargetPoolUUID: lvm("lvs", "--noheadings", "-o", "lv_uuid", name+"/target-pool")}},
-		}},
-	}}
+	newGroup := func(vg, pv string) managedVolumeGroup {
+		return managedVolumeGroup{Name: vg, Desired: "present", UUID: lvm("vgs", "--noheadings", "-o", "vg_uuid", vg),
+			ExtentBytes: 4 * MiB, Executable: tool, Devices: []volumeGroupDevice{{Path: pv, UUID: lvm("pvs", "--noheadings", "-o", "pv_uuid", pv)}}}
+	}
+	intent := managedCrossPoolRestore{Name: targetName, Source: sourceName, SourceUUID: lvm("lvs", "--noheadings", "-o", "lv_uuid", sourceGroup+"/"+sourceName),
+		SourcePool: sourcePool, SourcePoolUUID: lvm("lvs", "--noheadings", "-o", "lv_uuid", sourceGroup+"/"+sourcePool),
+		TargetPool: "target-pool", TargetPoolUUID: lvm("lvs", "--noheadings", "-o", "lv_uuid", name+"/target-pool")}
+	targetProfile := newGroup(name, device)
+	cfg := collectorConfig{LinuxHost: &linuxHostSource{Name: "fixture-site", SystemUUID: card, ManagedVolumeGroups: []managedVolumeGroup{targetProfile}}}
+	if sourceGroup != name {
+		profile := newGroup(sourceGroup, sourceDevice)
+		intent.SourceGroup, intent.SourceGroupUUID = profile.Name, profile.UUID
+		cfg.LinuxHost.ManagedVolumeGroups = append(cfg.LinuxHost.ManagedVolumeGroups, profile)
+	}
+	cfg.LinuxHost.ManagedVolumeGroups[0].CrossPoolRestores = []managedCrossPoolRestore{intent}
 	if !cfg.LinuxHost.valid() {
 		t.Fatal("invalid fixture")
 	}
@@ -101,15 +120,15 @@ func TestLiveHostThinCrossPoolRestore(t *testing.T) {
 		}
 	}
 	snapshot(targetName, "blocked", false)
-	lvm("lvchange", "--ignoreactivationskip", "--activate", "y", name+"/"+sourceName)
-	sourceView := openVolume(sourceName, os.O_RDONLY)
+	lvm("lvchange", "--ignoreactivationskip", "--activate", "y", sourceGroup+"/"+sourceName)
+	sourceView := openVolume(sourceGroup, sourceName, os.O_RDONLY)
 	lvm("lvcreate", "--type", "thin", "--thinpool", name+"/target-pool", "--name", "reserved", "-V", "120m", "-an")
 	snapshot(targetName, "blocked", false)
 	lvm("lvremove", "-f", name+"/reserved")
 	plan := *snapshot(targetName, "ready", true).Plan
 	run(t.Context(), plan, true, func(context.Context) error { return ErrConflict }, "", false, ErrConflict)
 	run(t.Context(), plan, true, func(context.Context) error {
-		lvm("lvchange", "--addtag", "changed", name+"/"+sourceName)
+		lvm("lvchange", "--addtag", "changed", sourceGroup+"/"+sourceName)
 		return nil
 	}, "", false, ErrConflict)
 	plan = *snapshot(targetName, "ready", true).Plan
@@ -119,7 +138,7 @@ func TestLiveHostThinCrossPoolRestore(t *testing.T) {
 	run(t.Context(), plan, true, allow, "", false, ErrConflict)
 	snapshot(targetName, "complete", false)
 	lvm("lvchange", "--ignoreactivationskip", "--activate", "y", name+"/"+targetName)
-	target := openVolume(targetName, os.O_RDWR)
+	target := openVolume(name, targetName, os.O_RDWR)
 	snapshot(targetName, "complete", false)
 	run(t.Context(), plan, false, nil, thinCrossPoolRestored, false, nil)
 	readVersion(target, "version=0001", 4096)
@@ -175,5 +194,11 @@ func TestLiveHostThinCrossPoolRestore(t *testing.T) {
 	run(t.Context(), pending, false, nil, "", false, nil)
 	if active := lvm("lvs", "--noheadings", "-o", "lv_active", name+"/"+incomplete.Name); active != "" {
 		t.Fatalf("interrupted target is still active: %q", active)
+	}
+	if sourceGroup != name {
+		// A finished copy remains identifiable without access to the original group.
+		cfg.LinuxHost.ManagedVolumeGroups[1].Executable = filepath.Join(fixture, "unavailable-lvm")
+		snapshot(targetName, "complete", false)
+		run(t.Context(), plan, false, nil, thinCrossPoolRestored, false, nil)
 	}
 }

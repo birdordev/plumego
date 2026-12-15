@@ -103,12 +103,13 @@ const snapshotRetention = z.object({
 const crossPoolRestore = z.object({
   state: z.enum(['ready', 'complete', 'incomplete', 'blocked', 'unavailable']),
   source: name,
+  source_group: name.optional(),
   source_pool: name,
   target_pool: name,
   size_bytes: size.min(1).multipleOf(128 * 1024).optional(),
   plan: localPlan.optional(),
-}).refine(({ state, plan, size_bytes, source_pool, target_pool }) => {
-  if (source_pool === target_pool) return false
+}).refine(({ state, plan, size_bytes, source_pool, target_pool, source_group }) => {
+  if (!source_group && source_pool === target_pool) return false
   if (state === 'ready') return size_bytes !== undefined && plan?.kind === 'site-mount' && plan.action === 'restore-thin-cross-pool'
   if (state === 'unavailable') return !plan && size_bytes === undefined
   return !plan && size_bytes !== undefined
@@ -146,11 +147,11 @@ export const hostStorage = z.object({
           intent.metadata_before_bytes === pool.metadata_bytes
       }) &&
       Object.entries(group.cross_pool_restores ?? {}).every(([target, restore]) => {
-        if (group.state === 'absent' || restore.source === target) return false
+        if (group.state === 'absent' || restore.source_group === alias || !restore.source_group && restore.source === target) return false
         if (!restore.plan) return true
         const intent = readCrossPoolRestoreManifest(restore.plan.manifest)
         return group.state !== 'unavailable' && restore.plan.target === alias &&
-          intent?.name === target && intent.source === restore.source &&
+          intent?.name === target && intent.source === restore.source && intent.source_group === restore.source_group &&
           intent.source_pool === restore.source_pool && intent.target_pool === restore.target_pool &&
           intent.size_bytes === restore.size_bytes
       }) &&

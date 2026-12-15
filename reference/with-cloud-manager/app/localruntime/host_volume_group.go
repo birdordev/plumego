@@ -49,7 +49,31 @@ func (s linuxHostSource) validVolumeGroups() bool {
 			devices[device.Path], ids[device.UUID] = true, true
 		}
 	}
+	for _, group := range s.ManagedVolumeGroups {
+		for _, restore := range group.CrossPoolRestores {
+			if restore.SourceGroup != "" {
+				if _, valid := s.crossPoolSourceProfile(restore); !valid {
+					return false
+				}
+			}
+		}
+	}
 	return true
+}
+
+func (s linuxHostSource) crossPoolSourceProfile(restore managedCrossPoolRestore) (managedVolumeGroup, bool) {
+	source, found := s.volumeGroup(restore.SourceGroup)
+	return source, found && source.Desired == "present" && source.UUID == restore.SourceGroupUUID &&
+		source.valid() && source.permitsCrossPoolSource(restore)
+}
+
+func (s linuxHostSource) volumeGroup(name string) (managedVolumeGroup, bool) {
+	for _, group := range s.ManagedVolumeGroups {
+		if group.Name == name {
+			return group, true
+		}
+	}
+	return managedVolumeGroup{}, false
 }
 
 func (g managedVolumeGroup) valid() bool {

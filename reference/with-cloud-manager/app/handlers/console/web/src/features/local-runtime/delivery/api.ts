@@ -84,7 +84,10 @@ export const localPlan = z.strictObject({
     if (action === 'retire-thin-pool') return version === 'lvm2' && !source && !!readThinPoolRetireManifest(manifest)
     if (action === 'create-thin-pool') return version === 'lvm2' && !source && !!readThinPoolCreateManifest(manifest)
     if (action === 'grow-thin-pool') return version === 'lvm2' && !source && !!readThinPoolGrowthManifest(manifest)
-    if (action === 'restore-thin-cross-pool') return version === 'lvm2' && !source && !!readCrossPoolRestoreManifest(manifest)
+    if (action === 'restore-thin-cross-pool') {
+      const restore = readCrossPoolRestoreManifest(manifest)
+      return version === 'lvm2' && !source && !!restore && restore.source_group !== target
+    }
     if (action === 'retire-thin-snapshot') return version === 'lvm2' && !source && !!readThinSnapshotRetireManifest(manifest)
     if (action === 'create-thin-snapshot' || action === 'restore-thin-snapshot') {
       const snapshot = readThinSnapshotManifest(manifest)
