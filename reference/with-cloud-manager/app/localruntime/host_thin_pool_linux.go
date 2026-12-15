@@ -15,10 +15,7 @@ func (p pinnedVolumeGroup) thinPoolPlans(card, generation string, group volumeGr
 	for _, intent := range p.group.ThinPools {
 		entry := HostThinPool{State: "unavailable"}
 		if reportErr == nil {
-			current, err := inspectThinPool(group, rows, intent)
-			if err == nil {
-				entry = thinPoolGrowthEntry(card, generation, p.group.Name, group, current, intent)
-			}
+			entry = thinPoolEntry(card, generation, p.group.Name, group, rows, intent)
 		}
 		pools[intent.Name] = entry
 	}
@@ -26,7 +23,7 @@ func (p pinnedVolumeGroup) thinPoolPlans(card, generation string, group volumeGr
 }
 
 func thinPoolGrowthEntry(card, generation, groupName string, group volumeGroupObservation, current thinPoolObservation, intent managedThinPool) HostThinPool {
-	entry := HostThinPool{State: "blocked", DataBytes: current.data, MetadataBytes: current.metadata}
+	entry := HostThinPool{State: "blocked", UUID: intent.UUID, DataBytes: current.data, MetadataBytes: current.metadata}
 	if current.data == intent.DataBytes && current.metadata == intent.MetadataBytes && current.healthy {
 		entry.State = "current"
 		return entry

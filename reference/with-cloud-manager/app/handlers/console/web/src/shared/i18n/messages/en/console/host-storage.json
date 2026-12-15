@@ -103,5 +103,9 @@
   "host_storage.thin_pool_grow": "Request thin pool growth",
   "host_storage.thin_pool_grown": "Thin pool expanded",
   "host_storage.thin_pool_impact": "Expands the approved data and metadata capacities of an active pool.",
-  "host_storage.thin_pool_capacity_change": "{{0}} → {{1}}"
+  "host_storage.thin_pool_capacity_change": "{{0}} → {{1}}",
+  "host_storage.thin_pool_create": "Request thin pool creation",
+  "host_storage.thin_pool_created": "Thin pool created",
+  "host_storage.thin_pool_chunk": "Chunk size",
+  "host_storage.thin_pool_create_impact": "Creates an active thin pool with block zeroing and spare metadata space."
 }

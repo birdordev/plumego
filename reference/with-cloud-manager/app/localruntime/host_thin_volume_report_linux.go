@@ -28,10 +28,11 @@ type thinLVReport struct {
 	Major           string `json:"lv_kernel_major"`
 	Minor           string `json:"lv_kernel_minor"`
 	Role            string `json:"lv_role"`
+	ChunkSize       string `json:"chunk_size"`
 }
 
 func (p pinnedVolumeGroup) thinReport(ctx context.Context) ([]thinLVReport, error) {
-	const fields = "vg_uuid,lv_name,lv_uuid,lv_attr,lv_size,segtype,pool_lv,pool_lv_uuid,origin,lv_tags,zero,data_percent,metadata_percent,lv_health_status,data_lv_uuid,metadata_lv_uuid,lv_kernel_major,lv_kernel_minor,lv_role"
+	const fields = "vg_uuid,lv_name,lv_uuid,lv_attr,lv_size,segtype,pool_lv,pool_lv_uuid,origin,lv_tags,zero,data_percent,metadata_percent,lv_health_status,data_lv_uuid,metadata_lv_uuid,lv_kernel_major,lv_kernel_minor,lv_role,chunk_size"
 	rows, err := readLVMRows[thinLVReport](ctx, p.config, "lvs", "lv", fields, "--all", p.group.Name)
 	if err != nil {
 		return nil, err

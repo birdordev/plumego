@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { readThinPoolGrowthManifest, readThinVolumeManifest } from '../delivery/volume-group'
+import { readThinPoolCreateManifest, readThinPoolGrowthManifest, readThinVolumeManifest } from '../delivery/volume-group'
 import { localPlan } from '../delivery/api'
 import { isLVMGrowth, isLVMMembership, isPartitionGrowth } from '../delivery/mount-growth'
 
@@ -63,17 +63,20 @@ const thinVolume = z.object({
   ? plan?.kind === 'site-mount' && plan.action === 'create-thin-volume'
   : !plan)
 
+const missingPool = { uuid: z.never().optional(), data_bytes: z.never().optional(), metadata_bytes: z.never().optional() }
 const thinPool = z.discriminatedUnion('state', [
-  z.object({ state: z.literal('unavailable'), data_bytes: z.never().optional(), metadata_bytes: z.never().optional(), plan: z.never().optional() }),
+  z.object({ ...missingPool, state: z.literal('unavailable'), plan: z.never().optional() }),
+  z.object({ ...missingPool, state: z.literal('absent'), plan: localPlan.optional() }),
   z.object({
     state: z.enum(['ready', 'current', 'blocked']),
+    uuid: z.string().regex(/^[A-Za-z0-9]{6}(-[A-Za-z0-9]{4}){5}-[A-Za-z0-9]{6}$/u).optional(),
     data_bytes: size.min(1).multipleOf(128 * 1024),
     metadata_bytes: size.min(2 ** 21).max(15 * 2 ** 30).multipleOf(128 * 1024),
     plan: localPlan.optional(),
   }),
 ]).refine(({ state, plan }) => state === 'ready'
   ? plan?.kind === 'site-mount' && plan.action === 'grow-thin-pool'
-  : !plan)
+  : !plan || state === 'absent' && plan.kind === 'site-mount' && plan.action === 'create-thin-pool')
 
 const volumeGroup = z.object({
   state: z.enum(['absent', 'present', 'in-use', 'unavailable']),
@@ -92,9 +95,10 @@ export const hostStorage = z.object({
       Object.entries(group.thin_pools ?? {}).every(([poolName, pool]) => {
         if (group.state === 'absent') return false
         if (!pool.plan) return true
+        if (group.state === 'unavailable' || pool.plan.target !== alias) return false
+        if (pool.state === 'absent') return readThinPoolCreateManifest(pool.plan.manifest)?.pool === poolName
         const intent = readThinPoolGrowthManifest(pool.plan.manifest)
-        return (group.state === 'present' || group.state === 'in-use') && pool.plan.target === alias &&
-          intent?.pool === poolName && intent.data_before_bytes === pool.data_bytes &&
+        return intent?.pool === poolName && intent.data_before_bytes === pool.data_bytes &&
           intent.metadata_before_bytes === pool.metadata_bytes
       }) &&
       Object.entries(group.thin_volumes ?? {}).every(([volumeName, volume]) => {

@@ -58,3 +58,20 @@ export function readThinPoolGrowthManifest(raw?: string) {
     return undefined
   }
 }
+
+const thinPoolCreateManifest = z.strictObject({
+  pool: lvmName,
+  data_bytes: poolBytes,
+  metadata_bytes: metadataBytes,
+  chunk_bytes: z.number().int().min(64 * 1024).max(2 ** 30).multipleOf(64 * 1024),
+}).refine(({ data_bytes, chunk_bytes }) => data_bytes % chunk_bytes === 0 && data_bytes / chunk_bytes < 2 ** 28)
+
+export function readThinPoolCreateManifest(raw?: string) {
+  if (!raw) return undefined
+  try {
+    const result = thinPoolCreateManifest.safeParse(JSON.parse(raw))
+    return result.success && JSON.stringify(result.data) === raw ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}

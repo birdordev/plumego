@@ -103,5 +103,9 @@
   "host_storage.thin_pool_grow": "申请精简池扩容",
   "host_storage.thin_pool_grown": "精简池已扩容",
   "host_storage.thin_pool_impact": "对运行中的精简池按批准容量扩展数据区和元数据区。",
-  "host_storage.thin_pool_capacity_change": "{{0}} → {{1}}"
+  "host_storage.thin_pool_capacity_change": "{{0}} → {{1}}",
+  "host_storage.thin_pool_create": "申请创建精简池",
+  "host_storage.thin_pool_created": "精简池已创建",
+  "host_storage.thin_pool_chunk": "块大小",
+  "host_storage.thin_pool_create_impact": "创建并激活精简池，启用块清零并保留备用元数据空间。"
 }

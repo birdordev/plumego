@@ -13,7 +13,8 @@ const (
 
 type managedThinPool struct {
 	Name          string `json:"name"`
-	UUID          string `json:"uuid"`
+	UUID          string `json:"uuid,omitempty"`
+	ChunkBytes    int64  `json:"chunk_bytes,omitempty"`
 	DataBytes     int64  `json:"data_bytes"`
 	MetadataBytes int64  `json:"metadata_bytes"`
 }
@@ -23,17 +24,26 @@ func (g managedVolumeGroup) validThinPools() bool {
 		(g.Desired != "present" || !lvmUUID.MatchString(g.UUID)) {
 		return false
 	}
-	names := make(map[string]string, len(g.ThinPools))
+	names := make(map[string]managedThinPool, len(g.ThinPools))
 	ids := make(map[string]bool, len(g.ThinPools))
 	for _, pool := range g.ThinPools {
-		if !validLabel.MatchString(pool.Name) || !lvmUUID.MatchString(pool.UUID) ||
-			names[pool.Name] != "" || ids[pool.UUID] || !validThinPoolSizes(pool.DataBytes, pool.MetadataBytes, g.ExtentBytes) {
+		if !validLabel.MatchString(pool.Name) || names[pool.Name].Name != "" ||
+			!validThinPoolSizes(pool.DataBytes, pool.MetadataBytes, g.ExtentBytes) {
 			return false
 		}
-		names[pool.Name], ids[pool.UUID] = pool.UUID, true
+		if pool.UUID == "" {
+			if !pool.createManifest().valid() {
+				return false
+			}
+		} else if !lvmUUID.MatchString(pool.UUID) || ids[pool.UUID] || pool.ChunkBytes != 0 {
+			return false
+		} else {
+			ids[pool.UUID] = true
+		}
+		names[pool.Name] = pool
 	}
 	for _, volume := range g.ThinVolumes {
-		if names[volume.Name] != "" || names[volume.Pool] != "" && names[volume.Pool] != volume.PoolUUID {
+		if names[volume.Name].Name != "" || names[volume.Pool].Name != "" && names[volume.Pool].UUID != "" && names[volume.Pool].UUID != volume.PoolUUID {
 			return false
 		}
 	}
@@ -69,17 +79,29 @@ func parseThinPoolGrowthManifest(raw string) (thinPoolGrowthManifest, bool) {
 
 type HostThinPool struct {
 	State         string         `json:"state"`
+	UUID          string         `json:"uuid,omitempty"`
 	DataBytes     int64          `json:"data_bytes,omitempty"`
 	MetadataBytes int64          `json:"metadata_bytes,omitempty"`
 	Plan          *OperationPlan `json:"plan,omitempty"`
 }
 
 func (p HostThinPool) valid(group, name string) bool {
-	if !validLabel.MatchString(name) {
+	if !validLabel.MatchString(name) || p.UUID != "" && !lvmUUID.MatchString(p.UUID) {
 		return false
 	}
 	if p.State == "unavailable" {
-		return p.DataBytes == 0 && p.MetadataBytes == 0 && p.Plan == nil
+		return p.UUID == "" && p.DataBytes == 0 && p.MetadataBytes == 0 && p.Plan == nil
+	}
+	if p.State == "absent" {
+		if p.UUID != "" || p.DataBytes != 0 || p.MetadataBytes != 0 {
+			return false
+		}
+		if p.Plan == nil {
+			return true
+		}
+		manifest, valid := parseThinPoolCreateManifest(p.Plan.Manifest)
+		return valid && manifest.Pool == name && p.Plan.Kind == hostMountKind && p.Plan.Target == group &&
+			p.Plan.Action == createThinPool && p.Plan.valid()
 	}
 	if !validThinPoolSizes(p.DataBytes, p.MetadataBytes, 128<<10) {
 		return false

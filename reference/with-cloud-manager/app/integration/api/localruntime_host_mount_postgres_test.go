@@ -57,6 +57,10 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
 			p.Manifest = `{"pool":"data-pool","data_before_bytes":134217728,"data_target_bytes":201326592,"metadata_before_bytes":8388608,"metadata_target_bytes":16777216}`
 		}
+		if action == "create-thin-pool" {
+			p.Target, p.Version, p.Source = "data-group", "lvm2", ""
+			p.Manifest = `{"pool":"data-pool","data_bytes":134217728,"metadata_bytes":8388608,"chunk_bytes":131072}`
+		}
 		p.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Resource, p.Target, p.Action,
 			p.Source, p.Version, p.Generation, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))))
 		return p
@@ -113,6 +117,12 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 				ThinPools: map[string]localruntime.HostThinPool{"data-pool": {
 					State: "ready", DataBytes: 134217728, MetadataBytes: 8388608, Plan: &plan,
 				}},
+			}}
+		}
+		if plan.Action == "create-thin-pool" {
+			storage.Mounts = map[string]localruntime.HostMount{}
+			storage.VolumeGroups = map[string]localruntime.HostVolumeGroup{plan.Target: {State: "present",
+				ThinPools: map[string]localruntime.HostThinPool{"data-pool": {State: "absent", Plan: &plan}},
 			}}
 		}
 		resources := []localruntime.Resource{{ID: host, Kind: "linux-host", Name: "fixture", State: "running",
@@ -340,4 +350,15 @@ func TestAcceptanceLinuxHostMountControl(t *testing.T) {
 	authorize(pool, 200)
 	receipt(pool, "succeeded", "thin_volume_created", 409)
 	receipt(pool, "succeeded", "thin_pool_grown", 200)
+	newPool := planFor("create-thin-pool", "f")
+	publish(19, newPool)
+	submit("pool-create", "viewer", newPool, 403)
+	submit("pool-create", "admin", planFor("create-thin-pool", "a"), 409)
+	submit("pool-create", "admin", newPool, 201)
+	review("pool-create", "admin", newPool.SHA256, 403)
+	review("pool-create", "reviewer", newPool.SHA256, 200)
+	work, path = claim("pool-create"), operations+"/pool-create"
+	authorize(newPool, 200)
+	receipt(newPool, "succeeded", "thin_pool_grown", 409)
+	receipt(newPool, "succeeded", "thin_pool_created", 200)
 }

@@ -387,3 +387,24 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 目标须按卷组物理区段对齐，元数据目标范围为 2 MiB 至 15 GiB。可以同时扩展两部分，也可以只扩展其中一部分。连接器为已激活、健康、还有可用数据与元数据空间，并且两块组成卷均为线性的本地精简池提供计划。卷组可用空间须覆盖本次增长和可能需要扩展的备用元数据卷。
 
 审批后，连接器重新核对池身份、物理卷和卷组元数据版本，只对已登记设备调用 `lvextend`，并启用 LVM 元数据备份。执行后和回执丢失时，会核验池、数据卷和元数据卷的 UUID、内核设备关联及容量。若仍需扩容，按最新状态生成新计划。应在空间耗尽前扩容，池已故障时按站点的离线修复流程处理。 [LVM 精简池扩容说明](https://man7.org/linux/man-pages/man7/lvmthin.7.html)
+
+##### 在已登记卷组中创建 LVM 精简池
+
+在具有实际 `uuid` 且 `desired: present` 的 `managed_volume_groups` 卷组下加入 `thin_pools`。创建配置通过块大小声明新池，待创建的池无需预填 UUID。
+
+```json
+{
+  "thin_pools": [
+    {
+      "name": "site-pool",
+      "data_bytes": 134217728,
+      "metadata_bytes": 8388608,
+      "chunk_bytes": 131072
+    }
+  ]
+}
+```
+
+容量须按卷组物理区段对齐，元数据区范围为 2 MiB 至 15 GiB。块大小以 64 KiB 为步长，范围为 64 KiB 至 1 GiB，数据区还须包含整数个块。连接器预留数据区、元数据区和额外一份同等容量的备用元数据空间。同名卷、空间不足或卷组元数据变化会阻止执行。
+
+创建使用已登记的物理设备，启用新池和块清零，并保留备用元数据卷。执行后核验实际容量、块大小、内核映射和审批标签。控制台显示新池 UUID，可将其填入同一池配置的 `uuid`，删除 `chunk_bytes`，再按扩容流程管理；拟创建精简逻辑卷时也可将该 UUID 填入 `thin_volumes[].pool_uuid`。 [LVM 精简池创建](https://man7.org/linux/man-pages/man7/lvmthin.7.html)
