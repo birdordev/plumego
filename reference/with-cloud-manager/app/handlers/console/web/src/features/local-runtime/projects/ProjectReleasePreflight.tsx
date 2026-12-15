@@ -10,7 +10,7 @@ import { projectReleaseTargets, projectServiceAction } from './release-schema'
 export type ProjectPreflightMode = 'release' | 'service'
 
 function projectPreflight(name: string, mode: ProjectPreflightMode) {
-  const matches = (action: string) => projectServiceAction(action) === (mode === 'service')
+  const matches = (action: string) => mode === 'service' ? projectServiceAction(action) : action === 'deploy' || action === 'rollback'
   const api = defineConnectorPreflight('project-release', projectReleaseTargets,
     (plan) => plan.kind === 'site-project-release' && plan.target === name && matches(plan.action) && Boolean(plan.manifest))
   return {

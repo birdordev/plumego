@@ -61,7 +61,11 @@ func readProjectJournal(ctx context.Context, cfg collectorConfig, job ProjectLog
 	if !cleanAbsolute(cfg.ProjectLogJournalctl) {
 		return nil, errConfig
 	}
-	profile, err := findProjectReleaseProfile(cfg.ProjectReleases, OperationPlan{Target: job.Name, Version: job.Version})
+	paths, err := cfg.projectReleasePaths()
+	if err != nil {
+		return nil, err
+	}
+	profile, err := findProjectReleaseProfile(paths, OperationPlan{Target: job.Name, Version: job.Version})
 	if err != nil {
 		return nil, err
 	}

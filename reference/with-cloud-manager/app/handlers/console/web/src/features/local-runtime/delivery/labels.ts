@@ -151,6 +151,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   quarantine_not_dispatched: translate('quarantine.not_dispatched'),
   trashed: translate('workspace_files.recycle_done'),
   active: translate('delivery.lnmp_active'),
+  registered: translate('project_registration.registered'),
   running: translate('ui.running'),
   restored: translate('ui.restored'),
   installed: translate('delivery.runtime_installed'),
@@ -182,6 +183,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
 }
 
 export function operationActionLabel(kind: string, action: string) {
+  if (kind === 'site-project-release' && action === 'register') return translate('project_registration.action')
   if (kind === 'site-container-lifecycle') {
     if (action === 'create') return translate('delivery.container_create')
     if (action === 'retire') return translate('delivery.container_retire')

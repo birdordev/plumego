@@ -1,0 +1,54 @@
+import { translate } from '@/shared/i18n/runtime'
+import type { LocalOperation } from '../delivery/api'
+import { ConnectorPreflightPanel } from '../delivery/ConnectorPreflightPanel'
+import { defineConnectorPreflight } from '../delivery/connector-preflight-api'
+import { projectRegistrationDraft, projectReleaseTargets, type ProjectReleaseTarget } from './release-schema'
+
+const registrationPreflight = defineConnectorPreflight('project-release', projectReleaseTargets,
+  (plan) => plan.kind === 'site-project-release' && plan.action === 'register' && Boolean(plan.manifest))
+
+function registrationInput(form: FormData) {
+  return { registration: projectRegistrationDraft.parse({
+    name: form.get('name'),
+    version: form.get('version'),
+    limits: { memory_mib: Number(form.get('memory_mib')), cpu_milli: Number(form.get('cpu_milli')) },
+  }) }
+}
+
+function RegistrationFields({ target, disabled }: { target: ProjectReleaseTarget; disabled: boolean }) {
+  const policy = target.registration
+  if (!policy) return null
+  return <fieldset disabled={disabled}>
+    <legend>{translate('project_registration.draft')}</legend>
+    <label>{translate('ui.name')}
+      <input name="name" autoComplete="off" required maxLength={52} pattern={policy.name_prefix + '[a-z0-9](?:[a-z0-9\\-]*[a-z0-9])?'}
+        defaultValue={policy.name_prefix} />
+    </label>
+    <label>{translate('pod.release_version')}
+      <input name="version" autoComplete="off" required maxLength={64} pattern={'[a-z0-9][a-z0-9._\\-]{0,63}'} />
+    </label>
+    <label>{translate('delivery.project_release_cpu_milli')}
+      <input name="cpu_milli" type="number" required step={1} min={100} max={policy.limits.cpu_milli} defaultValue={policy.limits.cpu_milli} />
+    </label>
+    <label>{translate('ui.memory_mib')}
+      <input name="memory_mib" type="number" required step={1} min={16} max={policy.limits.memory_mib} defaultValue={policy.limits.memory_mib} />
+    </label>
+    <p>{translate('project_registration.register_only')}</p>
+  </fieldset>
+}
+
+export function ProjectRegistration({ connector, saved }: { connector: string; saved: (operation: LocalOperation) => void }) {
+  return <ConnectorPreflightPanel connector={connector} saved={saved} api={registrationPreflight}
+    include={(target) => target.action === 'register'} extraInput={registrationInput}
+    fields={(target, disabled) => <RegistrationFields target={target} disabled={disabled} />}
+    labels={{
+      title: translate('project_registration.title'),
+      empty: translate('project_registration.empty'),
+      target: translate('project_registration.template'),
+      prepare: translate('project_registration.prepare'),
+      waiting: translate('project_registration.waiting'),
+      ineligible: translate('project_registration.ineligible'),
+      unavailable: translate('delivery.project_release_unavailable'),
+    }}
+    option={(target) => target.name + ' · ' + target.version + ' · ' + target.registration?.name_prefix} />
+}

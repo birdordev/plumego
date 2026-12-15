@@ -1,0 +1,13 @@
+{
+  "project_registration.action": "從範本登記專案",
+  "project_registration.title": "登記原生專案版本",
+  "project_registration.empty": "目前站點沒有可用的登記範本。",
+  "project_registration.template": "站點範本",
+  "project_registration.draft": "專案版本設定",
+  "project_registration.prepare": "預檢登記設定",
+  "project_registration.waiting": "等待站點驗證登記設定。",
+  "project_registration.ineligible": "目前設定無法登記。請檢查專案名稱、版本、配額及站點預先建立的資料目錄。",
+  "project_registration.effect": "操作效果",
+  "project_registration.register_only": "審批完成後登記候選版本。通過獨立的發佈審批可啟動服務。",
+  "project_registration.registered": "版本已登記"
+}

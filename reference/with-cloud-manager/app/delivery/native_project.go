@@ -39,6 +39,7 @@ type NativeProject struct {
 	RuntimeSHA  string   `json:"runtime_sha256,omitempty"`
 	Work        string   `json:"work_dir"`
 	Data        string   `json:"data_dir"`
+	ExposeData  bool     `json:"expose_data_dir,omitempty"`
 	Environment string   `json:"environment_file,omitempty"`
 	Arguments   []string `json:"arguments,omitempty"`
 	MemoryMiB   int      `json:"memory_mib"`
@@ -167,6 +168,9 @@ func renderProjectUnit(project NativeProject, command []string) string {
 	fmt.Fprintf(&unit, "WorkingDirectory=%s\nExecStart=:%s\n", project.Work, strings.Join(command, " "))
 	if project.Environment != "" {
 		fmt.Fprintf(&unit, "EnvironmentFile=%s\n", project.Environment)
+	}
+	if project.ExposeData {
+		fmt.Fprintf(&unit, "Environment=PLUMEGO_PROJECT_DATA=%s\n", project.Data)
 	}
 	fmt.Fprintf(&unit, "ProtectSystem=strict\nProtectHome=read-only\nPrivateTmp=yes\nNoNewPrivileges=yes\nReadWritePaths=%s\n", project.Data)
 	fmt.Fprintf(&unit, "MemoryMax=%dM\nCPUQuota=%d.%d%%\nRestart=on-failure\nRestartSec=2s\n\n[Install]\nWantedBy=multi-user.target\n", project.MemoryMiB, project.CPUMilli/10, project.CPUMilli%10)

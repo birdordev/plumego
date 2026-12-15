@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { sessionSnapshot } from '@/features/session/store'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
@@ -6,23 +7,35 @@ import { translate } from '@/shared/i18n/runtime'
 import { readNativeProjects } from './api'
 import { ObservationAge, observedProjectState, projectStartupLabel } from './observation'
 import { ProjectDetail } from './ProjectDetail'
+import { ProjectRegistration } from './ProjectRegistration'
+import type { LocalOperation } from '../delivery/api'
 
 export function ProjectInventory({ connector, initialProject }: { connector: string; initialProject?: string }) {
   const target = connector + '/native-projects'
   const [project, setProject] = useState(initialProject ?? '')
+  const [requested, setRequested] = useState<LocalOperation>()
   const [cursor, setCursor] = useState('')
   const [revision, refresh] = useState(0)
+  const [registering, setRegistering] = useState(false)
 
-  if (project) return <ProjectDetail key={project} connector={connector} project={project} close={() => {
+  if (project) return <ProjectDetail key={project} connector={connector} project={project} initialEntry={requested} close={() => {
     setProject('')
+    setRequested(undefined)
     refresh((value) => value + 1)
   }} />
   return <section>
     <h3>{translate('delivery.native_projects')}</h3>
     <div className="row-actions">
       <button type="button" onClick={() => refresh((value) => value + 1)}>{translate('ui.refresh_list')}</button>
+      {sessionSnapshot()?.project.role === 'admin' && <button type="button" aria-expanded={registering}
+        onClick={() => setRegistering((value) => !value)}>{translate('project_registration.action')}</button>}
       {cursor && <button type="button" onClick={() => setCursor('')}>{translate('ui.back_to_first_page')}</button>}
     </div>
+    {registering && <ProjectRegistration connector={connector} saved={(operation) => {
+      setRegistering(false)
+      setRequested(operation)
+      setProject(operation.plan.target)
+    }} />}
     <ProjectList key={revision + ':' + cursor} target={target + (cursor ? '?' + new URLSearchParams({ after: cursor }) : '')}
       select={setProject} next={setCursor} />
   </section>

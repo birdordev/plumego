@@ -157,8 +157,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 )
 func main() {
+	if data := os.Getenv("PLUMEGO_PROJECT_DATA"); data != "" {
+		if err := os.WriteFile(filepath.Join(data, "version"), []byte(%q), 0600); err != nil {
+			panic(err)
+		}
+	}
 	fmt.Println("<3>connection refused native-project-fixture")
 	err := http.ListenAndServe(%q, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != %q {
@@ -166,11 +173,13 @@ func main() {
 			return
 		}
 		w.WriteHeader(%s)
-		_, _ = io.WriteString(w, %q)
+		if _, err := io.WriteString(w, %q); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
 	}))
 	panic(err)
 }
-`, "127.0.0.1:"+port, "/"+name, status, version)
+`, version, "127.0.0.1:"+port, "/"+name, status, version)
 		if err := os.WriteFile(source, []byte(code), 0600); err != nil {
 			t.Fatal(err)
 		}

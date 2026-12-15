@@ -8,12 +8,13 @@ import (
 )
 
 type projectReleaseManifest struct {
-	Target           projectReleaseTarget     `json:"target"`
-	IntentSHA        string                   `json:"intent_sha256"`
-	PreviousState    string                   `json:"previous_state"`
-	PreviousFragment string                   `json:"previous_fragment_sha256,omitempty"`
-	PreviousStartup  string                   `json:"previous_startup,omitempty"`
-	Edit             *projectReleaseLimitEdit `json:"limit_edit,omitempty"`
+	Target           projectReleaseTarget         `json:"target"`
+	IntentSHA        string                       `json:"intent_sha256"`
+	PreviousState    string                       `json:"previous_state"`
+	PreviousFragment string                       `json:"previous_fragment_sha256,omitempty"`
+	PreviousStartup  string                       `json:"previous_startup,omitempty"`
+	Edit             *projectReleaseLimitEdit     `json:"limit_edit,omitempty"`
+	Registration     *projectRegistrationManifest `json:"registration,omitempty"`
 }
 
 type projectReleaseLimitEdit struct {
@@ -29,9 +30,15 @@ func (p OperationPlan) projectReleaseBound() bool {
 func (p OperationPlan) projectReleaseManifest() (projectReleaseManifest, bool) {
 	var m projectReleaseManifest
 	if !p.projectReleaseBound() || len(p.Manifest) > 4096 || json.Unmarshal([]byte(p.Manifest), &m) != nil ||
-		!m.Target.valid() || m.Target.Name != p.Target || m.Target.Version != p.Version || m.Target.Action != p.Action ||
+		!m.Target.valid() || m.Target.Action != p.Action ||
 		!validSHA(p.BaselineSHA256) || !validSHA(m.IntentSHA) ||
 		p.SHA256 != p.projectReleaseFingerprint() {
+		return m, false
+	}
+	if p.Action == projectRegistrationAction {
+		return m, m.validRegistration(p) && canonicalProjectReleaseManifest(m, p.Manifest)
+	}
+	if m.Registration != nil || m.Target.Name != p.Target || m.Target.Version != p.Version {
 		return m, false
 	}
 	artifact := m.Target.ArtifactSHA256
@@ -48,8 +55,12 @@ func (p OperationPlan) projectReleaseManifest() (projectReleaseManifest, bool) {
 	if !validProjectReleaseBaseline(m) {
 		return m, false
 	}
+	return m, canonicalProjectReleaseManifest(m, p.Manifest)
+}
+
+func canonicalProjectReleaseManifest(m projectReleaseManifest, raw string) bool {
 	canonical, err := json.Marshal(m)
-	return m, err == nil && string(canonical) == p.Manifest
+	return err == nil && string(canonical) == raw
 }
 
 func validProjectReleaseBaseline(m projectReleaseManifest) bool {

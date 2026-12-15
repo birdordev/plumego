@@ -28,6 +28,8 @@ type ProjectReleaseProfile struct {
 	Journal        string                `json:"journal"`
 	ReadinessURL   string                `json:"readiness_url,omitempty"`
 	WebLimits      ProjectResourceLimits `json:"web_limits,omitzero"`
+	Configuration  *NativeProject        `json:"configuration,omitempty"`
+	DataIdentity   string                `json:"data_identity,omitempty"`
 }
 
 type ProjectReleaseIntent struct {
@@ -84,8 +86,18 @@ func loadProjectReleaseCandidate(path string, limits ProjectResourceLimits, rend
 		return nativeRelease{}, errProjectRelease
 	}
 	var project NativeProject
-	if err := DecodeFile(profile.ProjectProfile, &project); err != nil {
-		return nativeRelease{}, err
+	if profile.Configuration != nil {
+		project = *profile.Configuration
+		if profile.ProjectProfile != "" || profile.DataIdentity == "" || projectDataIdentity(project.Data) != profile.DataIdentity {
+			return nativeRelease{}, errProjectRelease
+		}
+	} else {
+		if profile.DataIdentity != "" {
+			return nativeRelease{}, errProjectRelease
+		}
+		if err := DecodeFile(profile.ProjectProfile, &project); err != nil {
+			return nativeRelease{}, err
+		}
 	}
 	if project.Name != profile.Name || project.Version != profile.Version {
 		return nativeRelease{}, errProjectRelease
@@ -98,16 +110,21 @@ func loadProjectReleaseCandidate(path string, limits ProjectResourceLimits, rend
 	if err != nil {
 		return nativeRelease{}, err
 	}
+	err = n.bindProjectUnit(project, unit)
+	return n, err
+}
+
+func (n *nativeRelease) bindProjectUnit(project NativeProject, unit ProjectUnit) error {
 	data, err := json.Marshal(struct {
 		Profile ProjectReleaseProfile
 		Project NativeProject
 		Unit    string
-	}{profile, project, unit.SHA256})
+	}{n.ProjectReleaseProfile, project, unit.SHA256})
 	if err != nil {
-		return nativeRelease{}, err
+		return err
 	}
 	n.unit, n.artifact, n.language, n.memory, n.cpu = unit, sum(data), project.Kind, project.MemoryMiB, project.CPUMilli
-	return n, nil
+	return nil
 }
 
 func (n nativeRelease) service(digest string) siteService {

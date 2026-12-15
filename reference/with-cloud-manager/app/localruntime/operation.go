@@ -367,6 +367,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == projectReleaseKind && p.Action == projectRegistrationAction {
+		return state == "registered"
+	}
 	if p.Kind == hostProcessKind {
 		return state == processTerminated
 	}
@@ -531,7 +534,7 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 }
 
 func (p OperationPlan) rollbackObserved(state string) bool {
-	if p.Kind == projectReleaseKind && delivery.ProjectServiceAction(p.Action) {
+	if p.Kind == projectReleaseKind && (delivery.ProjectServiceAction(p.Action) || p.Action == projectRegistrationAction) {
 		return false
 	}
 	return (p.Kind == projectReleaseKind || p.Kind == nativeLNMPReleaseKind || p.Kind == siteCertificateBindingKind) && state == "rolled_back" || p.Kind == firewallChangeKind && state == "firewall_reverted"

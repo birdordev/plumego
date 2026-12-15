@@ -193,8 +193,9 @@ export const localPlan = z.strictObject({
   }
   if (kind === 'site-project-release' && manifest) {
     const release = readProjectReleaseManifest(manifest)
-    return !!release && release.target.name === target && release.target.version === version && release.target.action === action &&
-      (release.limit_edit?.artifact_sha256 ?? release.target.artifact_sha256) === artifact_sha256 &&
+    const candidate = release?.registration?.candidate ?? release?.target
+    return !!release && candidate?.name === target && candidate.version === version && release.target.action === action &&
+      (release.limit_edit?.artifact_sha256 ?? candidate.artifact_sha256) === artifact_sha256 &&
       !!baseline_sha256 && !resource && !generation && !origin && size === undefined && !source
   }
   if (kind === 'site-systemd' && resource) {

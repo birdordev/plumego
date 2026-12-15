@@ -40,6 +40,8 @@ type collectorConfig struct {
 	ServiceProfiles           []string                   `json:"service_profiles,omitempty"`
 	ServiceConsole            bool                       `json:"service_console,omitempty"`
 	ProjectReleases           []string                   `json:"project_release_profiles,omitempty"`
+	ProjectRegistry           string                     `json:"project_registry,omitempty"`
+	ProjectRegistrations      []string                   `json:"project_registration_templates,omitempty"`
 	ProjectRuntimeConsole     bool                       `json:"project_runtime_console,omitempty"`
 	ContainerLifecycleConsole bool                       `json:"container_lifecycle_console,omitempty"`
 	ProjectReleaseConsole     bool                       `json:"project_release_console,omitempty"`
@@ -101,7 +103,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 	if decoder.Decode(&cfg) != nil || decoder.Decode(&extra) != io.EOF || !cleanAbsolute(cfg.TokenFile) ||
 		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && cfg.LinuxHost == nil && len(cfg.KubernetesProfiles) == 0 && len(cfg.RegistryProfiles) == 0 &&
 			len(cfg.ContainerSources) == 0 && len(cfg.ContainerdSources) == 0 && len(cfg.WebsiteTraffic) == 0 && len(cfg.WebsiteCertificates) == 0 && len(cfg.Workspaces) == 0 &&
-			len(cfg.IntegritySources) == 0 && len(cfg.MalwareSources) == 0 && len(cfg.FirewallScans) == 0 && len(cfg.FirewallChanges) == 0 && len(cfg.GatewayReleaseProfiles) == 0 && len(cfg.QuarantineApprovals) == 0 && len(cfg.PodmanResources) == 0 && len(cfg.DockerResources) == 0 && len(cfg.SiteRecoveryDrills) == 0 && len(cfg.ProjectRuntimes) == 0 && len(cfg.ProjectReleases) == 0 &&
+			len(cfg.IntegritySources) == 0 && len(cfg.MalwareSources) == 0 && len(cfg.FirewallScans) == 0 && len(cfg.FirewallChanges) == 0 && len(cfg.GatewayReleaseProfiles) == 0 && len(cfg.QuarantineApprovals) == 0 && len(cfg.PodmanResources) == 0 && len(cfg.DockerResources) == 0 && len(cfg.SiteRecoveryDrills) == 0 && len(cfg.ProjectRuntimes) == 0 && len(cfg.ProjectReleases) == 0 && cfg.ProjectRegistry == "" &&
 			len(cfg.ContainerLifecycles) == 0 && len(cfg.NativeLNMPReleases) == 0 && !cfg.hasCertificateOperations() && len(cfg.PVCRecoveries) == 0 && len(cfg.PostgresPITR) == 0 && len(cfg.MySQLPITR) == 0 && len(cfg.KeeperApprovals) == 0 && len(cfg.ClickHouseRestores) == 0 && len(cfg.CacheAOFRestores) == 0 && (len(cfg.PodmanCompose) == 0 || len(cfg.ComposeProfiles) == 0)) ||
 		cfg.FirewallScanKeyFile != "" && (!cleanAbsolute(cfg.FirewallScanKeyFile) || len(cfg.FirewallScans) == 0) ||
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
@@ -111,8 +113,10 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		(len(cfg.QuarantineApprovals) != 0 || len(cfg.GatewayReleaseProfiles) != 0) && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ProjectRuntimeConsole && (len(cfg.ProjectRuntimes) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ContainerLifecycleConsole && (len(cfg.ContainerLifecycles) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
-		cfg.ProjectReleaseConsole && (len(cfg.ProjectReleases) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
-		cfg.ProjectLogJournalctl != "" && (!cleanAbsolute(cfg.ProjectLogJournalctl) || len(cfg.ProjectLogJournalctl) > 512 || len(cfg.ProjectReleases) == 0) ||
+		cfg.ProjectReleaseConsole && (len(cfg.ProjectReleases) == 0 && cfg.ProjectRegistry == "" || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
+		cfg.ProjectRegistry != "" && (!cleanAbsolute(cfg.ProjectRegistry) || !cfg.ProjectReleaseConsole) ||
+		len(cfg.ProjectRegistrations) != 0 && (cfg.ProjectRegistry == "" || len(cfg.ProjectRegistrations) > maxProjectRegistrations) ||
+		cfg.ProjectLogJournalctl != "" && (!cleanAbsolute(cfg.ProjectLogJournalctl) || len(cfg.ProjectLogJournalctl) > 512 || len(cfg.ProjectReleases) == 0 && cfg.ProjectRegistry == "") ||
 		(cfg.OperationWorkers != 0 && !cfg.managedOperations()) ||
 		(len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations()) && !cleanAbsolute(cfg.OperationJournal) ||
 		((cfg.hasWorkspaceWrites() || len(cfg.FirewallChanges) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.ProjectRuntimes) != 0 ||
@@ -140,7 +144,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		return collectorConfig{}, errConfig
 	}
 	for _, profiles := range [][]string{cfg.ComposeProfiles, cfg.GatewayProfiles, cfg.CertificateBindings, cfg.CertificateAutomation, cfg.CertificateSelfSigned, cfg.NativeLNMPReleases, cfg.DatabaseProfiles, cfg.SiteRecoveryDrills, cfg.PVCRecoveries, cfg.PostgresPITR, cfg.MySQLPITR, cfg.KeeperApprovals, cfg.ClickHouseRestores, cfg.CacheAOFRestores, cfg.ServiceProfiles, cfg.ProjectReleases,
-		cfg.ProjectRuntimes, cfg.FileProfiles, cfg.ManagedContainers, cfg.ContainerLifecycles, cfg.FirewallScans, cfg.FirewallChanges, cfg.QuarantineApprovals, cfg.GatewayReleaseProfiles, cfg.PodmanResources, cfg.DockerResources} {
+		cfg.ProjectRuntimes, cfg.ProjectRegistrations, cfg.FileProfiles, cfg.ManagedContainers, cfg.ContainerLifecycles, cfg.FirewallScans, cfg.FirewallChanges, cfg.QuarantineApprovals, cfg.GatewayReleaseProfiles, cfg.PodmanResources, cfg.DockerResources} {
 		for _, path := range profiles {
 			if !cleanAbsolute(path) {
 				return collectorConfig{}, errConfig
@@ -287,7 +291,7 @@ func (cfg collectorConfig) managedOperations() bool {
 	}
 	return cfg.hasWorkspaceWrites() || len(cfg.PodmanResources) != 0 || len(cfg.DockerResources) != 0 || len(cfg.FirewallChanges) != 0 || len(cfg.QuarantineApprovals) != 0 ||
 		len(cfg.ManagedContainers) != 0 || len(cfg.ContainerLifecycles) != 0 ||
-		len(cfg.FileProfiles) != 0 || len(cfg.ServiceProfiles) != 0 || len(cfg.ProjectReleases) != 0 || len(cfg.ProjectRuntimes) != 0 || len(cfg.DatabaseProfiles) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.PVCRecoveries) != 0 || len(cfg.PostgresPITR) != 0 || len(cfg.MySQLPITR) != 0 || len(cfg.KeeperApprovals) != 0 || (len(cfg.ClickHouseRestores) != 0 || len(cfg.CacheAOFRestores) != 0) || len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations() || len(cfg.GatewayProfiles) != 0 || len(cfg.GatewayReleaseProfiles) != 0 || len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || len(cfg.KubernetesInstalls) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
+		len(cfg.FileProfiles) != 0 || len(cfg.ServiceProfiles) != 0 || len(cfg.ProjectReleases) != 0 || cfg.ProjectRegistry != "" || len(cfg.ProjectRuntimes) != 0 || len(cfg.DatabaseProfiles) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.PVCRecoveries) != 0 || len(cfg.PostgresPITR) != 0 || len(cfg.MySQLPITR) != 0 || len(cfg.KeeperApprovals) != 0 || (len(cfg.ClickHouseRestores) != 0 || len(cfg.CacheAOFRestores) != 0) || len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations() || len(cfg.GatewayProfiles) != 0 || len(cfg.GatewayReleaseProfiles) != 0 || len(cfg.ComposeProfiles) != 0 || len(cfg.KubernetesReleases) != 0 || len(cfg.KubernetesInstalls) != 0 || cfg.Colima != nil && cfg.Colima.ManagedHome != "" ||
 		cfg.Lima != nil && cfg.Lima.ManagedHome != ""
 }
 

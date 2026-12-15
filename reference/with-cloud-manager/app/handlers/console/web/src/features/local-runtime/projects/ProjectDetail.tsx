@@ -9,7 +9,7 @@ import { translate } from '@/shared/i18n/runtime'
 import { OperationReview } from '../delivery/OperationReview'
 import { SubmitPlan } from '../delivery/SubmitPlan'
 import type { LocalOperation } from '../delivery/api'
-import { operationActions, operationStatuses, receiptStates } from '../delivery/labels'
+import { operationActionLabel, operationReceiptLabel, operationStatuses } from '../delivery/labels'
 import { dateText } from '../format'
 import { readNativeProject } from './api'
 import { ObservationAge, observedProjectState, projectStartupLabel } from './observation'
@@ -17,12 +17,14 @@ import type { ProjectObservation } from './schema'
 import { ProjectReleasePreflight, type ProjectPreflightMode } from './ProjectReleasePreflight'
 import { ProjectDiagnostics } from './ProjectDiagnostics'
 
-export function ProjectDetail({ connector, project, close }: { connector: string; project: string; close: () => void }) {
+export function ProjectDetail({ connector, project, close, initialEntry }: {
+  connector: string; project: string; close: () => void; initialEntry?: LocalOperation;
+}) {
   const target = connector + '/native-projects/' + encodeURIComponent(project)
   const operations = connector + '/operations'
   const [before, setBefore] = useState('')
   const [revision, refresh] = useState(0)
-  const [entry, select] = useState<LocalOperation>()
+  const [entry, select] = useState<LocalOperation | undefined>(initialEntry)
   const [preflight, showPreflight] = useState<ProjectPreflightMode>()
 
   function saved(submitted: LocalOperation) {
@@ -91,8 +93,8 @@ function ProjectReleasePage({ target, logs, select, next }: {
       rows={releases.items.map((entry) => ({
         key: entry.id,
         cells: [<button type="button" onClick={() => select(entry)}>{entry.id}</button>, entry.plan.version ?? '—',
-          operationActions[entry.plan.action] ?? entry.plan.action, operationStatuses[entry.status] ?? entry.status,
-          entry.receipt ? receiptStates[entry.receipt.state] ?? entry.receipt.state : '—', dateText(entry.created_at)],
+          operationActionLabel(entry.plan.kind, entry.plan.action), operationStatuses[entry.status] ?? entry.status,
+          entry.receipt ? operationReceiptLabel(entry.plan.kind, entry.receipt.state) : '—', dateText(entry.created_at)],
       }))} /> : <p>{translate('delivery.project_no_releases')}</p>}
     {releases.next && <button type="button" onClick={() => next(releases.next ?? '')}>{translate('ui.next_page')}</button>}
   </>

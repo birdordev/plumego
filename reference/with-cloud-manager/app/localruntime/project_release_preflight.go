@@ -16,15 +16,23 @@ const projectReleaseSegment = "project-release"
 
 type projectReleaseTarget struct {
 	delivery.ProjectReleaseDescriptor
-	Action string `json:"action"`
+	Action       string                             `json:"action"`
+	Registration delivery.ProjectRegistrationPolicy `json:"registration,omitzero"`
 }
 
 func (t projectReleaseTarget) key() string {
-	return digest([]byte("native-project\x00" + t.Name + "\x00" + t.Version + "\x00" + t.Action))
+	key := "native-project\x00" + t.Name + "\x00" + t.Version + "\x00" + t.Action
+	if t.Action == projectRegistrationAction {
+		key += "\x00" + t.Registration.NamePrefix
+	}
+	return digest([]byte(key))
 }
 
 func (t projectReleaseTarget) valid() bool {
-	return t.Valid() && (t.Action == "deploy" || t.Action == "rollback" || delivery.ProjectServiceAction(t.Action))
+	if t.Action == projectRegistrationAction {
+		return t.Valid() && t.Registration.Valid()
+	}
+	return t.Registration == (delivery.ProjectRegistrationPolicy{}) && t.Valid() && (t.Action == "deploy" || t.Action == "rollback" || delivery.ProjectServiceAction(t.Action))
 }
 
 func projectReleaseActions() []string {
@@ -37,7 +45,7 @@ func (t projectReleaseTargets) empty() bool { return len(t) == 0 }
 
 func (t projectReleaseTargets) valid() bool {
 	actions := projectReleaseActions()
-	if t == nil || len(t) > delivery.MaxProjectReleaseProfiles*len(actions) {
+	if t == nil || len(t) > delivery.MaxProjectReleaseProfiles*len(actions)+maxProjectRegistrations {
 		return false
 	}
 	for key, item := range t {
@@ -49,28 +57,41 @@ func (t projectReleaseTargets) valid() bool {
 }
 
 type projectReleasePreflightInput struct {
-	ID         string                          `json:"id"`
-	Profile    string                          `json:"profile"`
-	Generation string                          `json:"generation"`
-	Limits     *delivery.ProjectResourceLimits `json:"limits,omitempty"`
+	ID         string                             `json:"id"`
+	Profile    string                             `json:"profile"`
+	Generation string                             `json:"generation"`
+	Limits     *delivery.ProjectResourceLimits    `json:"limits,omitempty"`
+	Draft      *delivery.ProjectRegistrationDraft `json:"registration,omitempty"`
 }
 
 func (i projectReleasePreflightInput) preflightID() string { return i.ID }
 
 func (i projectReleasePreflightInput) valid() bool {
 	return workspaceJobID.MatchString(i.ID) && validSHA(i.Profile) && validSHA(i.Generation) &&
-		(i.Limits == nil || i.Limits.Valid())
+		(i.Limits == nil || i.Limits.Valid()) && (i.Draft == nil || i.Limits == nil && i.Draft.Valid())
 }
 
 func (i projectReleasePreflightInput) matches(targets projectReleaseTargets) bool {
 	target, ok := targets[i.Profile]
-	return ok && target.Generation == i.Generation && (i.Limits == nil ||
+	if !ok || target.Generation != i.Generation {
+		return false
+	}
+	if target.Action == projectRegistrationAction {
+		return i.Draft != nil && i.Limits == nil && target.Registration.Allows(*i.Draft)
+	}
+	return i.Draft == nil && (i.Limits == nil ||
 		target.Action == "deploy" && target.EditableLimits.Allows(*i.Limits))
 }
 
 func (i projectReleasePreflightInput) matchesPlan(plan OperationPlan) bool {
 	m, ok := plan.projectReleaseManifest()
 	if !ok || !plan.valid() || m.Target.key() != i.Profile || m.Target.Generation != i.Generation {
+		return false
+	}
+	if m.Registration != nil {
+		return i.Draft != nil && i.Limits == nil && *i.Draft == m.Registration.Draft
+	}
+	if i.Draft != nil {
 		return false
 	}
 	if m.Edit == nil {
@@ -120,6 +141,9 @@ func (a agent) pollProjectReleasePreflights(ctx context.Context) error {
 		func(ctx context.Context, work projectReleasePreflightInput, lease string) (*OperationPlan, error) {
 			plan, catalogErr, err := runPreflightWithHeartbeat(ctx,
 				func(ctx context.Context) (*OperationPlan, error) {
+					if work.Draft != nil {
+						return prepareProjectRegistration(ctx, a.config, paths[work.Profile], targets[work.Profile], *work.Draft)
+					}
 					var limits delivery.ProjectResourceLimits
 					if work.Limits != nil {
 						limits = *work.Limits
@@ -143,8 +167,12 @@ func describeProjectReleaseCatalog(ctx context.Context, cfg collectorConfig) (pr
 	if !cfg.ProjectReleaseConsole {
 		return targets, paths, nil
 	}
+	releasePaths, err := cfg.projectReleasePaths()
+	if err != nil {
+		return targets, paths, err
+	}
 	var catalogErr error
-	for _, path := range cfg.ProjectReleases {
+	for _, path := range releasePaths {
 		if err := ctx.Err(); err != nil {
 			return make(projectReleaseTargets), nil, errors.Join(catalogErr, err)
 		}
@@ -161,6 +189,18 @@ func describeProjectReleaseCatalog(ctx context.Context, cfg collectorConfig) (pr
 			}
 			targets[key], paths[key] = target, path
 		}
+	}
+	for _, path := range cfg.ProjectRegistrations {
+		target, err := describeProjectRegistration(path, cfg.ProjectRegistry)
+		if err != nil {
+			catalogErr = errors.Join(catalogErr, err)
+			continue
+		}
+		key := target.key()
+		if _, duplicate := targets[key]; duplicate {
+			return make(projectReleaseTargets), nil, errors.Join(catalogErr, ErrConflict)
+		}
+		targets[key], paths[key] = target, path
 	}
 	return targets, paths, catalogErr
 }

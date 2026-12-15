@@ -22,7 +22,14 @@ func projectReleasePlan(intent delivery.ProjectReleaseIntent) OperationPlan {
 
 func projectReleaseOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, error) {
 	plan := op.Plan
-	profile, err := findProjectReleaseProfile(cfg.ProjectReleases, plan)
+	if plan.Action == projectRegistrationAction {
+		return projectRegistrationOperation(ctx, cfg, op, execute, gate)
+	}
+	paths, err := cfg.projectReleasePaths()
+	if err != nil {
+		return "", false, operationError("profile", err)
+	}
+	profile, err := findProjectReleaseProfile(paths, plan)
 	if err != nil {
 		return "", false, operationError("profile", err)
 	}

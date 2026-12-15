@@ -337,7 +337,11 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 		}
 		items = append(items, observed...)
 	}
-	projects, err := collectNativeProjects(ctx, config.ProjectReleases, config.ProjectLogJournalctl != "")
+	projectPaths, err := config.projectReleasePaths()
+	if err != nil {
+		return nil, err
+	}
+	projects, err := collectNativeProjects(ctx, projectPaths, config.ProjectLogJournalctl != "")
 	if err != nil {
 		return nil, err
 	}

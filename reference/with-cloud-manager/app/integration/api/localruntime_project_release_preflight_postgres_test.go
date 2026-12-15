@@ -15,7 +15,46 @@ import (
 	"with-cloud-manager/internal/dbtest"
 )
 
+type nativeProjectCase struct{ id, action, preview string }
+
 func TestNativeProjectWebReleaseApproval(t *testing.T) {
+	cases := []nativeProjectCase{
+		{"00000000-0000-4000-8000-000000000058", "start", "ready"},
+		{"00000000-0000-4000-8000-000000000059", "stop", "ready"},
+		{"00000000-0000-4000-8000-000000000060", "restart", "ready"},
+		{"00000000-0000-4000-8000-000000000061", "rollback", "ineligible"},
+		{"00000000-0000-4000-8000-000000000062", "deploy", "ready"},
+		{"00000000-0000-4000-8000-000000000063", "rollback", "ready"},
+		{"00000000-0000-4000-8000-000000000064", delivery.ServiceEnableAtBoot, "ready"},
+		{"00000000-0000-4000-8000-000000000065", delivery.ServiceDisableAtBoot, "ready"},
+	}
+	testNativeProjectWebApproval(t, nativeProjectWebFixtures(t), cases)
+}
+
+func TestNativeProjectRegistrationApproval(t *testing.T) {
+	path := os.Getenv("CMP_TEST_PROJECT_REGISTRATION_PLAN")
+	if path == "" {
+		t.Skip("requires a registration plan from the systemd integration test")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plans map[string]localruntime.OperationPlan
+	if err := json.Unmarshal(raw, &plans); err != nil {
+		t.Fatal(err)
+	}
+	testNativeProjectWebApproval(t, plans, []nativeProjectCase{
+		{"00000000-0000-4000-8000-000000000078", "register", "ready"},
+		{"00000000-0000-4000-8000-000000000079", "deploy", "ready"},
+		{"00000000-0000-4000-8000-000000000080", "register-v2", "ready"},
+		{"00000000-0000-4000-8000-000000000081", "deploy-v2", "ready"},
+		{"00000000-0000-4000-8000-000000000082", "rollback", "ready"},
+	})
+}
+
+func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.OperationPlan, cases []nativeProjectCase) {
+	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -45,7 +84,6 @@ func TestNativeProjectWebReleaseApproval(t *testing.T) {
 			testsupport.DecodeProjectData(t, rec, out)
 		}
 	}
-	plans := nativeProjectWebFixtures(t)
 	const preflight = editConnector + "/project-release-preflights"
 	const claimURL = editConnector + "/project-release-preflight-claim"
 	const operations = editConnector + "/operations"
@@ -53,32 +91,43 @@ func TestNativeProjectWebReleaseApproval(t *testing.T) {
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", localruntime.Registration{ID: "site", Agent: "agent"}, 201, nil)
 	send("PUT", editConnector+"/observation", "agent", localruntime.Report{Sequence: 1}, 200, nil)
 	send("GET", editConnector+"/project-release-targets", "viewer", nil, 403, nil)
-	for _, tc := range []struct{ id, action, preview string }{
-		{"00000000-0000-4000-8000-000000000058", "start", "ready"},
-		{"00000000-0000-4000-8000-000000000059", "stop", "ready"},
-		{"00000000-0000-4000-8000-000000000060", "restart", "ready"},
-		{"00000000-0000-4000-8000-000000000061", "rollback", "ineligible"},
-		{"00000000-0000-4000-8000-000000000062", "deploy", "ready"},
-		{"00000000-0000-4000-8000-000000000063", "rollback", "ready"},
-		{"00000000-0000-4000-8000-000000000064", delivery.ServiceEnableAtBoot, "ready"},
-		{"00000000-0000-4000-8000-000000000065", delivery.ServiceDisableAtBoot, "ready"},
-	} {
+	for _, tc := range cases {
 		plan := plans[tc.action]
-		key := composeFixtureDigest(strings.Join([]string{"native-project", plan.Target, plan.Version, plan.Action}, "\x00"))
-		var manifest struct{ Target json.RawMessage }
+		var manifest struct {
+			Target       json.RawMessage
+			Registration struct {
+				Draft delivery.ProjectRegistrationDraft
+			}
+		}
 		if err := json.Unmarshal([]byte(plan.Manifest), &manifest); err != nil {
 			t.Fatal(err)
 		}
-		var target struct{ Generation string }
+		var target struct {
+			Name, Version, Generation string
+			Registration              delivery.ProjectRegistrationPolicy
+		}
 		if err := json.Unmarshal(manifest.Target, &target); err != nil {
 			t.Fatal(err)
 		}
+		identity := []string{"native-project", target.Name, target.Version, plan.Action}
+		if plan.Action == "register" {
+			identity = append(identity, target.Registration.NamePrefix)
+		}
+		key := composeFixtureDigest(strings.Join(identity, "\x00"))
 		targets := map[string]json.RawMessage{key: manifest.Target}
 		empty := map[string]string{}
 		item := preflight + "/" + tc.id
 		op := operations + "/" + tc.id
 		send("POST", claimURL, "agent", targets, 200, nil)
-		input := map[string]string{"id": tc.id, "profile": key, "generation": target.Generation}
+		input := map[string]any{"id": tc.id, "profile": key, "generation": target.Generation}
+		if plan.Action == "register" {
+			invalid := manifest.Registration.Draft
+			invalid.Limits.CPUMilli = target.Registration.Limits.CPUMilli + 1
+			input["registration"] = invalid
+			send("POST", preflight, "admin", input, 409, nil)
+			input["registration"] = manifest.Registration.Draft
+			send("POST", preflight, "viewer", input, 403, nil)
+		}
 		send("POST", preflight, "admin", input, 201, nil)
 		var claim struct{ Lease string }
 		send("POST", claimURL, "agent", targets, 200, &claim)
@@ -116,7 +165,9 @@ func TestNativeProjectWebReleaseApproval(t *testing.T) {
 		}
 		lease := map[string]string{"lease": work.Lease, "sha256": plan.SHA256}
 		result := "running"
-		switch tc.action {
+		switch plan.Action {
+		case "register":
+			result = "registered"
 		case "stop":
 			result = "stopped"
 		case delivery.ServiceEnableAtBoot:
@@ -130,7 +181,7 @@ func TestNativeProjectWebReleaseApproval(t *testing.T) {
 		send("POST", op+"/authorize", "agent", lease, 409, nil)
 		send("POST", claimURL, "agent", targets, 200, nil)
 		send("POST", op+"/authorize", "agent", lease, 200, nil)
-		if delivery.ServiceStartupAction(tc.action) {
+		if delivery.ServiceStartupAction(plan.Action) || plan.Action == "register" {
 			send("PUT", op+"/receipt", "agent", map[string]string{"lease": work.Lease, "sha256": plan.SHA256,
 				"status": "succeeded", "state": "running"}, 409, nil)
 		}

@@ -7,9 +7,18 @@ export const projectResourceLimits = z.strictObject({
   cpu_milli: z.number().int().min(100).max(128000),
 })
 
-const target = z.strictObject({
-  name: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,50}[a-z0-9])?$/u),
-  version: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/u),
+const projectName = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,50}[a-z0-9])?$/u)
+const version = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/u)
+
+export const projectRegistrationDraft = z.strictObject({ name: projectName, version, limits: projectResourceLimits })
+const registrationPolicy = z.strictObject({
+  name_prefix: z.string().max(40).refine((prefix) => prefix.endsWith('-') && projectName.safeParse(prefix.slice(0, -1)).success),
+  limits: projectResourceLimits,
+})
+
+const descriptor = z.strictObject({
+  name: projectName,
+  version,
   generation: hash,
   runtime: kind,
   host_sha256: hash,
@@ -19,8 +28,12 @@ const target = z.strictObject({
   cpu_milli: z.number().int().min(100).max(128000),
   readiness_probe: z.boolean(),
   editable_limits: projectResourceLimits.optional(),
-  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot']),
 })
+
+const target = descriptor.extend({
+  action: z.enum(['deploy', 'rollback', 'start', 'stop', 'restart', 'enable-at-boot', 'disable-at-boot', 'register']),
+  registration: registrationPolicy.optional(),
+}).refine((target) => (target.action === 'register') === Boolean(target.registration))
 
 export const projectReleaseTargets = z.record(hash, target)
 export type ProjectReleaseTarget = z.infer<typeof target>
@@ -40,7 +53,19 @@ const manifest = z.strictObject({
   previous_fragment_sha256: hash.optional(),
   previous_startup: z.enum(['enabled', 'disabled']).optional(),
   limit_edit: z.strictObject({ limits: projectResourceLimits, artifact_sha256: hash, fragment_sha256: hash }).optional(),
-}).refine(({ target, previous_state, previous_fragment_sha256, previous_startup, limit_edit }) => {
+  registration: z.strictObject({ draft: projectRegistrationDraft, candidate: descriptor }).optional(),
+}).refine(({ target, previous_state, previous_fragment_sha256, previous_startup, limit_edit, registration }) => {
+  if (target.action === 'register') {
+    if (!registration || !target.registration) return false
+    const { draft, candidate } = registration
+    return !limit_edit && !previous_fragment_sha256 && !previous_startup && previous_state === 'absent' &&
+      draft.name.startsWith(target.registration.name_prefix) && draft.limits.cpu_milli <= target.registration.limits.cpu_milli &&
+      draft.limits.memory_mib <= target.registration.limits.memory_mib && draft.name === candidate.name && draft.version === candidate.version &&
+      draft.limits.cpu_milli === candidate.cpu_milli && draft.limits.memory_mib === candidate.memory_mib &&
+      candidate.runtime === target.runtime && candidate.host_sha256 === target.host_sha256 &&
+      candidate.readiness_probe === target.readiness_probe && !candidate.editable_limits
+  }
+  if (registration) return false
   if (limit_edit && (target.action !== 'deploy' || !target.editable_limits ||
     limit_edit.limits.cpu_milli > target.editable_limits.cpu_milli ||
     limit_edit.limits.memory_mib > target.editable_limits.memory_mib)) return false

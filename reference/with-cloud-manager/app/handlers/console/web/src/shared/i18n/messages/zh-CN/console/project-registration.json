@@ -1,0 +1,13 @@
+{
+  "project_registration.action": "从模板登记项目",
+  "project_registration.title": "登记原生项目版本",
+  "project_registration.empty": "当前站点没有可用的登记模板。",
+  "project_registration.template": "站点模板",
+  "project_registration.draft": "项目版本配置",
+  "project_registration.prepare": "预检登记配置",
+  "project_registration.waiting": "等待站点校验登记配置。",
+  "project_registration.ineligible": "当前配置无法登记。请检查项目名、版本、配额和站点预置数据目录。",
+  "project_registration.effect": "操作效果",
+  "project_registration.register_only": "审批完成后登记候选版本。通过单独的发布审批可启动服务。",
+  "project_registration.registered": "版本已登记"
+}

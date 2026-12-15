@@ -1,6 +1,6 @@
 # 原生项目网页发布
 
-平台迁移至 `0418_local_project_release_preflight` 后，在连接器配置中开启 `project_release_console`。需要已配置的 `project_release_profiles`、`operation_workers` 和私有 `operation_journal`。每个可发布版本使用[原生项目发布描述](application-delivery.md#原生项目发布与回滚)指向独立制品。
+平台迁移至 `0418_local_project_release_preflight` 后，在连接器配置中开启 `project_release_console`。需要 `operation_workers`、私有 `operation_journal`，以及 `project_release_profiles` 或 `project_registry`。每个可发布版本使用[原生项目发布描述](application-delivery.md#原生项目发布与回滚)指向独立制品。
 
 在「本地资源 → 应用交付 → 原生项目列表」打开项目详情，选择「发布或回滚」，再选择登记版本和操作。预检由现场连接器核对制品及当前 systemd 单元。预览列出当前服务状态、当前和候选单元摘要、候选资源限制及就绪检查方式。单元内容、进程参数和现场文件路径保留在站点。 [systemd-analyze verify](https://www.freedesktop.org/software/systemd/man/latest/systemd-analyze.html#systemd-analyze%20verify%20FILE...)
 
@@ -40,3 +40,33 @@
 在原生项目详情中选择「发布或回滚」，再选择已登记且尚未固定配置的发布版本。管理员可在项目首次部署或发布后续版本时填写 CPU 和内存限制。预检校验实际制品和 systemd 单元，审批页列出登记值、候选值及候选单元摘要。
 
 写入获批后，连接器在私有发布日志中固定该版本的限制，再部署单元。以后可按同一配置重试，观测、启停和回滚也使用固定后的值。要改变已固定版本的限制，应登记新版本。运行账号、启动参数、制品和工作目录仍由站点控制。
+
+## 从站点模板登记项目版本
+
+站点管理员建立由连接器运行账号持有的 0700 登记目录，再在连接器配置中启用登记模板。静态发布描述可与登记目录一同使用。两者合计最多 32 个发布版本，每个连接器最多公布 8 份登记模板。
+
+```json
+{
+  "project_release_console": true,
+  "project_registry": "/var/lib/cloud-manager/projects",
+  "project_registration_templates": ["/etc/cloud-manager/templates/web-registration.json"],
+  "operation_workers": 1,
+  "operation_journal": "/var/lib/cloud-manager/operations"
+}
+```
+
+站点模板引用一份普通的原生项目发布描述。
+
+```json
+{
+  "release_profile": "/etc/cloud-manager/releases/web-base-v2.json",
+  "data_root": "/srv/cloud-projects",
+  "name_prefix": "web-"
+}
+```
+
+由站点维护模板、运行账号和已校验的制品。为每个项目预先创建如 `/srv/cloud-projects/web-catalog` 的 0700 数据目录，并将其归属设为模板指定的运行账号。保持目录及其上级路径由站点控制。程序可通过 `PLUMEGO_PROJECT_DATA` 找到此目录，模板的环境文件应保留该变量。相同运行账号的项目共享 Unix 账号权限，需要账号级隔离的项目应选用各自的站点模板。模板固定的监听端口或就绪地址也需要按实际部署划分，防止多个项目竞争同一端口。
+
+控制台管理员在「本地资源 → 应用交付 → 原生项目列表」选择「从模板登记项目」，填写符合前缀的项目名、版本、CPU 和内存。资源上限来自模板自身的限制。站点预检校验制品、目标数据目录身份及生成的 systemd 单元，审批页显示候选版本及摘要。另一位管理员批准后，连接器重新核对模板、目录及候选摘要，并原子登记该版本。登记回执丢失时，执行器可用原授权记录和已登记摘要补报。撤下模板即可停止新登记，已登记版本仍可在原生项目列表中查阅。
+
+在项目详情中为已登记版本另行发起发布审批，才会启动服务。下一版本可使用同一名称、同一数据目录和同一运行账号，通过另一份模板引入新制品。版本登记后固定制品摘要，已经成功发布的版本可发起回滚。登记目录会随连接器重启保留，备份时应与站点模板和独立的项目数据一起保留。
