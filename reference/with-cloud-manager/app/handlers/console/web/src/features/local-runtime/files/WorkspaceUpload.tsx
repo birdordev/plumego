@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import type { WorkspaceSource } from './api'
@@ -28,6 +28,7 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
   const directoryScope = directoryBound ? directory : undefined
   const selectedPath = checkpoint?.manifest.path ?? (file ? (directory === '.' ? file.name : directory + '/' + file.name) : undefined)
   const denied = selectedPath !== undefined && !allowsWorkspacePath(site, 'upload', selectedPath)
+  const showRecoveredReceipt = useEffectEvent((id: string) => showReceipt(id))
   useEffect(() => {
     const job = new AbortController()
     draft.current = null
@@ -69,7 +70,7 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
         setTransferred(state.next_offset === saved.manifest.size)
         if (state.submitted) {
           await clearSaved()
-          setReceipt(state.id)
+          showRecoveredReceipt(state.id)
         }
       } catch (error) {
         if (!(error instanceof ConsoleRequestError && error.status === 404)) throw error
@@ -174,6 +175,10 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
     signal.throwIfAborted()
     await persist()
     signal.throwIfAborted()
+    showReceipt(id)
+  }
+
+  function showReceipt(id: string) {
     setReceipt(id)
     setCheckpoint(undefined)
     draft.current = null
