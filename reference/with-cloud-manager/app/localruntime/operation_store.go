@@ -132,13 +132,15 @@ func insertLocalOperation(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 }
 
 func (s Store) ReviewOperation(ctx context.Context, token string, scope identity.Scope, id, key string, review OperationReview) (Operation, error) {
-	if !validSHA(review.SHA256) || (review.Action != "approve" && review.Action != "cancel" && review.Action != "abandon") {
+	resumeFiles := review.Action == publishRecoveryFiles
+	approve := review.Action == "approve" || resumeFiles
+	if !validSHA(review.SHA256) || (!approve && review.Action != "cancel" && review.Action != "abandon") {
 		return Operation{}, ErrInvalid
 	}
 	var result Operation
 	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		permission := identity.Manage
-		if review.Action == "approve" {
+		if approve {
 			permission = identity.Approve
 		}
 		actor, err := identity.LockProjectPermission(ctx, tx, token, scope, permission)
@@ -157,7 +159,7 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 			return ErrConflict
 		}
 		status, event := operationCancelled, "local_operation_cancelled"
-		if review.Action == "approve" {
+		if approve {
 			if current.Requester == actor.Principal {
 				return identity.ErrForbidden
 			}
@@ -168,7 +170,7 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 			}
 			status, event = operationApproved, "local_operation_approved"
 		}
-		if current.Status == status && (status == operationCancelled || current.Approver == actor.Principal) {
+		if !resumeFiles && current.Status == status && (status == operationCancelled || current.Approver == actor.Principal) {
 			result = current
 			return nil
 		}
@@ -180,7 +182,24 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 				return err
 			}
 		}
-		if review.Action == "abandon" {
+		if resumeFiles {
+			if !current.recoveryFilesUnpublished() || current.Status != operationUncertain && current.Status != operationApproved {
+				return ErrConflict
+			}
+			var elapsed bool
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(clock_timestamp()>=CASE WHEN status='uncertain' THEN claim_until ELSE approved_until END,false)
+				FROM cmp_local_operations`+operationKey, scope.Tenant, scope.Project, id, key).Scan(&elapsed); err != nil {
+				return err
+			}
+			if !elapsed {
+				if current.Status == operationApproved && current.Approver == actor.Principal {
+					result = current
+					return nil
+				}
+				return ErrConflict
+			}
+			event = "local_operation_recovery_files_approved"
+		} else if review.Action == "abandon" {
 			var expired bool
 			deadline := current.ClaimUntil
 			if current.Plan.firewallBound() && current.WriteAuthorizedAt != nil {

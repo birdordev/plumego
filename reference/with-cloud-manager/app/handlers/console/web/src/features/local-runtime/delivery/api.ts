@@ -319,7 +319,9 @@ export function submitPlan(path: string, payload: LocalPlan) {
   return request(path, { method: 'POST', body: JSON.stringify(payload) }, localOperation)
 }
 
-export function reviewPlan(path: string, entry: LocalOperation, decision: 'approve' | 'cancel' | 'abandon') {
+export type OperationDecision = 'approve' | 'cancel' | 'abandon' | 'publish-recovery-files'
+
+export function reviewPlan(path: string, entry: LocalOperation, decision: OperationDecision) {
   return request(path + '/' + encodeURIComponent(entry.id) + '/review', {
     method: 'PUT', body: JSON.stringify({ sha256: entry.plan.sha256, action: decision }),
   }, localOperation)

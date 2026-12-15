@@ -82,7 +82,7 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 	}
 	var authorizations atomic.Int64
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if fixture.BlockFiles && strings.HasSuffix(r.URL.Path, "/authorize") && authorizations.Add(1) > 1 {
+		if fixture.BlockFiles && strings.HasSuffix(r.URL.Path, "/authorize") && authorizations.Add(1) == 2 {
 			w.WriteHeader(http.StatusConflict)
 			return
 		}
@@ -137,7 +137,9 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 		SHA256: input.Plan.SHA256, Status: "uncertain", State: "recovery_files_pending",
 	}), 409, nil)
 	review := workspaceJSON(t, localruntime.OperationReview{Action: "approve", SHA256: input.Plan.SHA256})
+	resume := workspaceJSON(t, localruntime.OperationReview{Action: "publish-recovery-files", SHA256: input.Plan.SHA256})
 	send("PUT", opPath+"/review", "admin", review, 403, nil)
+	send("PUT", opPath+"/review", "reviewer", resume, 409, nil)
 	if _, err := os.Stat(profile.Destination); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("unapproved destination was published")
 	}
@@ -163,12 +165,37 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 			WHERE tenant_id='tenant' AND project_id='project' AND connector_id='site' AND operation_id=$1`, input.ID); err != nil {
 			t.Fatal(err)
 		}
-		watchWorkspaceEditFixture(t, server, config)
+		stopObserver := watchWorkspaceEditFixture(t, server, config)
 		verifyUnpublishedSiteRecovery(t, fixture, profile, input, send)
+		stopObserver()
 		if authorizations.Load() != 2 {
 			t.Fatal("the restarted observer attempted another write authorization")
 		}
-		return
+		send("PUT", opPath+"/review", "admin", resume, 403, nil)
+		send("PUT", opPath+"/review", "viewer", resume, 403, nil)
+		send("PUT", opPath+"/review", "reviewer", resume, 200, &op)
+		if op.Status != "approved" || op.Receipt == nil || op.Receipt.State != "recovery_files_pending" {
+			t.Fatalf("publication approval discarded its database evidence: %+v", op)
+		}
+		send("PUT", opPath+"/review", "reviewer", resume, 200, nil)
+		if _, err := os.Lstat(profile.Destination); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("approval published the files without a site worker: %v", err)
+		}
+		watchWorkspaceEditFixture(t, server, config)
+		awaitLiveConnectorWorkflow(t, "approved file publication", func() bool {
+			send("GET", opPath, "admin", "", 200, &op)
+			return op.Status == "succeeded" || op.Status == "rejected"
+		})
+		if authorizations.Load() != 3 {
+			t.Fatalf("expected exactly one new write authorization, got %d total", authorizations.Load())
+		}
+		var databaseWrites, publications int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE action='local_operation_write_authorized'),
+			count(*) FILTER (WHERE action='local_operation_recovery_files_authorized') FROM cmp_project_audit
+			WHERE tenant_id='tenant' AND project_id='project' AND local_connector_id='site' AND subject_id=$1`, input.ID).
+			Scan(&databaseWrites, &publications); err != nil || databaseWrites != 1 || publications != 1 {
+			t.Fatalf("incorrect recovery dispatch audit: database=%d files=%d err=%v", databaseWrites, publications, err)
+		}
 	}
 	state, status := "restored", "succeeded"
 	if !fixture.ObjectivesMet {

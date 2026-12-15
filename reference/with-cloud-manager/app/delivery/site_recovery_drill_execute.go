@@ -48,6 +48,20 @@ func (r SiteRecoveryDrillReport) ValidMeasurements() bool {
 
 func ExecuteSiteRecoveryDrill(ctx context.Context, profile, operation string, approved SiteRecoveryDrillPlan, execute bool,
 	authorize func(context.Context) error) (SiteRecoveryDrillReport, bool, error) {
+	return runSiteRecoveryDrill(ctx, profile, operation, approved, execute, false, authorize)
+}
+
+// PublishSiteRecoveryFiles 在已提交的 Compose 数据库恢复基础上发布文件和联合恢复报告。
+func PublishSiteRecoveryFiles(ctx context.Context, profile, operation string, approved SiteRecoveryDrillPlan,
+	authorize func(context.Context) error) (SiteRecoveryDrillReport, bool, error) {
+	if authorize == nil {
+		return SiteRecoveryDrillReport{}, false, errRecoveryDrill
+	}
+	return runSiteRecoveryDrill(ctx, profile, operation, approved, true, true, authorize)
+}
+
+func runSiteRecoveryDrill(ctx context.Context, profile, operation string, approved SiteRecoveryDrillPlan, execute, filesOnly bool,
+	authorize func(context.Context) error) (SiteRecoveryDrillReport, bool, error) {
 	if !identifier(operation) {
 		return SiteRecoveryDrillReport{}, false, errRecoveryDrill
 	}
@@ -90,6 +104,9 @@ func ExecuteSiteRecoveryDrill(ctx context.Context, profile, operation string, ap
 		}
 	}
 	if drill.profile.NativeMySQL != nil {
+		if filesOnly {
+			return SiteRecoveryDrillReport{}, false, errRecoveryDrill
+		}
 		return drill.runNative(ctx, operation, execute, authorize)
 	}
 	if _, err := os.Lstat(drill.profile.Destination); !errors.Is(err, os.ErrNotExist) {
@@ -99,7 +116,7 @@ func ExecuteSiteRecoveryDrill(ctx context.Context, profile, operation string, ap
 	if !execute || authorize == nil {
 		return SiteRecoveryDrillReport{}, false, drill.reviewUnpublished(ctx, operation)
 	}
-	return drill.restore(ctx, operation, authorize)
+	return drill.restore(ctx, operation, filesOnly, authorize)
 }
 
 func VerifySiteRecoveryDrill(ctx context.Context, profile, operation, fingerprint string) (SiteRecoveryDrillReport, error) {
@@ -126,8 +143,14 @@ func VerifySiteRecoveryDrill(ctx context.Context, profile, operation, fingerprin
 	return drill.review(ctx, operation)
 }
 
-func (d siteRecoveryDrill) restore(ctx context.Context, operation string, authorize func(context.Context) error) (_ SiteRecoveryDrillReport, _ bool, retErr error) {
+func (d siteRecoveryDrill) restore(ctx context.Context, operation string, filesOnly bool,
+	authorize func(context.Context) error) (_ SiteRecoveryDrillReport, _ bool, retErr error) {
 	p := d.profile
+	if filesOnly {
+		if err := d.reviewUnpublished(ctx, operation); !errors.Is(err, ErrSiteRecoveryFilesPending) {
+			return SiteRecoveryDrillReport{}, false, restorePhase("database_readback", err)
+		}
+	}
 	stage, err := os.MkdirTemp(filepath.Dir(p.Destination), ".site-recovery-")
 	if err != nil {
 		return SiteRecoveryDrillReport{}, false, err
@@ -150,16 +173,19 @@ func (d siteRecoveryDrill) restore(ctx context.Context, operation string, author
 		}
 		return restorePhase("authorization", authorize(call))
 	}
-	restore := restorePostgresStream
-	if d.point.Database.Manifest.Engine == "mysql" {
-		restore = restoreMySQL
+	dispatched := false
+	if !filesOnly {
+		restore := restorePostgresStream
+		if d.point.Database.Manifest.Engine == "mysql" {
+			restore = restoreMySQL
+		}
+		ready, sent, err := restore(ctx, p.DatabaseProfile, d.database, d.databaseWitness(operation), true, guard)
+		dispatched = sent || ready
+		if err != nil {
+			return SiteRecoveryDrillReport{}, dispatched, err
+		}
 	}
-	ready, dispatched, err := restore(ctx, p.DatabaseProfile, d.database, d.databaseWitness(operation), true, guard)
-	dispatched = dispatched || ready
-	if err != nil {
-		return SiteRecoveryDrillReport{}, dispatched, err
-	}
-	if !ready || d.databaseReadback(ctx) == "" || !d.targetCurrent(ctx) {
+	if !d.targetCurrent(ctx) || !d.databaseRestored(ctx, operation, false) || d.databaseReadback(ctx) == "" {
 		return SiteRecoveryDrillReport{}, dispatched, restorePhase("database_readback", errRecoveryDrill)
 	}
 	report, err := d.report(operation, time.Now().UTC())
@@ -176,6 +202,11 @@ func (d siteRecoveryDrill) restore(ctx context.Context, operation string, author
 	}
 	if err := errors.Join(publishSiteContent(root, recoveryDrillReportFile, data), root.Close()); err != nil {
 		return SiteRecoveryDrillReport{}, dispatched, err
+	}
+	if filesOnly {
+		if err := d.reviewUnpublished(ctx, operation); !errors.Is(err, ErrSiteRecoveryFilesPending) {
+			return SiteRecoveryDrillReport{}, dispatched, restorePhase("database_readback", err)
+		}
 	}
 	if err := guard(ctx); err != nil {
 		return SiteRecoveryDrillReport{}, dispatched, restorePhase("file_authorization", err)

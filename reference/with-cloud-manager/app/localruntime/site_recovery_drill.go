@@ -12,6 +12,12 @@ import (
 const SiteRecoveryDrillKind = "site-recovery-drill"
 const recoveryObjectivesMissed = "recovery_objectives_missed"
 const recoveryFilesPending = "recovery_files_pending"
+const publishRecoveryFiles = "publish-recovery-files"
+
+func (op Operation) recoveryFilesUnpublished() bool {
+	return op.WriteAuthorizedAt != nil && op.Receipt != nil && op.Receipt.Status == operationUncertain &&
+		op.Receipt.State == recoveryFilesPending && op.Receipt.SHA256 == op.Plan.SHA256 && op.Plan.acceptsRecoveryFilesPending()
+}
 
 func (p OperationPlan) acceptsRecoveryFilesPending() bool {
 	if p.Kind != SiteRecoveryDrillKind {
@@ -77,7 +83,7 @@ func (op Operation) checkRecoveryEvidence(receipt OperationReceipt, now time.Tim
 	return &report, true
 }
 
-func siteRecoveryDrillOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, gate operationGate) (string, bool, *delivery.SiteRecoveryDrillReport, error) {
+func runSiteRecoveryDrillOperation(ctx context.Context, cfg collectorConfig, op Operation, execute, filesOnly bool, gate operationGate) (string, bool, *delivery.SiteRecoveryDrillReport, error) {
 	p := op.Plan
 	summary, ok := p.recoveryDrillSummary()
 	if !ok {
@@ -99,10 +105,16 @@ func siteRecoveryDrillOperation(ctx context.Context, cfg collectorConfig, op Ope
 	if profile == "" {
 		return "", false, nil, operationError("profile", ErrInvalid)
 	}
-	report, dispatched, err := delivery.ExecuteSiteRecoveryDrill(ctx, profile, op.ID,
-		delivery.SiteRecoveryDrillPlan{RestoreIntent: delivery.RestoreIntent{Name: p.Target, Version: p.Version,
-			ArtifactSHA256: p.ArtifactSHA256, BaselineSHA256: p.BaselineSHA256, SHA256: p.SHA256}, Summary: summary},
-		execute, gate)
+	plan := delivery.SiteRecoveryDrillPlan{RestoreIntent: delivery.RestoreIntent{Name: p.Target, Version: p.Version,
+		ArtifactSHA256: p.ArtifactSHA256, BaselineSHA256: p.BaselineSHA256, SHA256: p.SHA256}, Summary: summary}
+	var report delivery.SiteRecoveryDrillReport
+	var dispatched bool
+	var err error
+	if filesOnly {
+		report, dispatched, err = delivery.PublishSiteRecoveryFiles(ctx, profile, op.ID, plan, gate)
+	} else {
+		report, dispatched, err = delivery.ExecuteSiteRecoveryDrill(ctx, profile, op.ID, plan, execute, gate)
+	}
 	if !execute && errors.Is(err, delivery.ErrSiteRecoveryFilesPending) {
 		return recoveryFilesPending, false, nil, nil
 	}

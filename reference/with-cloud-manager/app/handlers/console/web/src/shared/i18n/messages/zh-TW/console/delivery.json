@@ -203,6 +203,7 @@
   "delivery.recovery_objective_values": "RPO ≤ {{0}} 毫秒，RTO ≤ {{1}} 毫秒",
   "delivery.recovery_objectives_missed": "已還原，未達復原目標",
   "delivery.recovery_files_pending": "資料庫已驗證，檔案待發布",
+  "delivery.approve_recovery_files": "核准發布復原檔案",
   "delivery.recovery_evidence": "已核驗的復原實測",
   "delivery.recovery_observed_rpo": "實測 RPO",
   "delivery.recovery_observed_rto": "實測 RTO",

@@ -71,7 +71,11 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 			ORDER BY candidate.created_at,candidate.operation_id LIMIT 1
 		) RETURNING `+operationFields, scope.Tenant, scope.Project, id, digest, delivery.WorkspaceDownloadLimit))
 		if err == nil {
-			work = OperationWork{Mode: "execute", Operation: &op, Lease: lease}
+			mode := "execute"
+			if op.recoveryFilesUnpublished() {
+				mode = publishRecoveryFiles
+			}
+			work = OperationWork{Mode: mode, Operation: &op, Lease: lease}
 			return recordOperation(ctx, tx, actor, id, op.ID, "local_operation_claimed")
 		}
 		if errors.Is(err, ErrMissing) {

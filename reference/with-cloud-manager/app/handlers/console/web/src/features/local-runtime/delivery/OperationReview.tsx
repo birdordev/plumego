@@ -4,7 +4,7 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { DetailFields } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
 import { dateText } from '../format'
-import { reviewPlan, submitWorkspaceRecycle, type LocalOperation, type WorkspaceRecycleBatch } from './api'
+import { readRecoverySummary, reviewPlan, submitWorkspaceRecycle, type LocalOperation, type OperationDecision, type WorkspaceRecycleBatch } from './api'
 import { operationReceiptLabel, operationStatuses } from './labels'
 import { ComposeDeploymentDetails } from './compose/ComposeDeploymentDetails'
 import { ComposeUninstallDetails } from './compose/ComposeUninstallDetails'
@@ -34,6 +34,12 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
     plan.action === 'retire' && readGatewayRetirement(plan.manifest)
   const completedRecovery = plan.kind === 'site-recovery-drill' &&
     (receipt?.state === 'restored' || receipt?.state === 'recovery_objectives_missed')
+  const recovery = plan.kind === 'site-recovery-drill' ? readRecoverySummary(plan.manifest) : undefined
+  const resumeAfter = entry.status === 'approved' ? entry.approved_until : entry.claim_until
+  const canPublishRecoveryFiles = approver && anotherUser && recovery && !recovery.mode &&
+    (!recovery.protect_until || new Date(recovery.protect_until) > new Date()) &&
+    receipt?.state === 'recovery_files_pending' && (entry.status === 'uncertain' || entry.status === 'approved') &&
+    resumeAfter && new Date(resumeAfter) <= new Date()
   const pvc = plan.kind === 'site-pvc-recovery' && readPVCRecoveryPlan(plan.manifest)
   const pvcReceipt = pvc && receipt?.pvc_recovery
   const pitr = plan.kind === 'site-mysql-pitr' ? readMySQLPITRPlan(plan.manifest) :
@@ -48,7 +54,7 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
   const restorable = admin && plan.kind === 'workspace-recycle' && plan.action === 'trash' && entry.status === 'succeeded' &&
     receipt?.state === 'trashed'
 
-  async function decide(action: 'approve' | 'cancel' | 'abandon') {
+  async function decide(action: OperationDecision) {
     setError('')
     setBusy(true)
     try {
@@ -144,6 +150,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
     <div className="row-actions">
       {entry.status === 'requested' && approver && anotherUser ?
         <button type="button" disabled={busy} onClick={() => { void decide('approve') }}>{translate('ui.approve')}</button> : null}
+      {canPublishRecoveryFiles ?
+        <button type="button" disabled={busy} onClick={() => { void decide('publish-recovery-files') }}>{translate('delivery.approve_recovery_files')}</button> : null}
       {(entry.status === 'requested' || entry.status === 'approved') && admin ?
         <button type="button" disabled={busy} onClick={() => { void decide('cancel') }}>{translate('delivery.cancel')}</button> : null}
       {entry.status === 'uncertain' && admin && anotherUser && claimExpired ?

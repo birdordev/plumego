@@ -129,10 +129,10 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 		{"GET " + operationRoute, "listLocalOperations", "200", "List local operation plans and receipts", false, false, nil},
 		{"POST " + operationRoute, "requestLocalOperation", "201", "Register an immutable local execution plan", true, false, []string{"id", "plan"}},
 		{"GET " + operationItemRoute, "getLocalOperation", "200", "Read a local operation and its receipt", false, false, nil},
-		{"PUT " + operationItemRoute + "/review", "reviewLocalOperation", "200", "Approve or cancel a local execution plan", true, false, []string{"sha256", "action"}},
+		{"PUT " + operationItemRoute + "/review", "reviewLocalOperation", "200", "Approve or cancel a plan, or approve pending recovery file publication", true, false, []string{"sha256", "action"}},
 		{"POST " + operationClaimRoute, "claimLocalOperation", "200", "Claim an approved operation once or recover it in observation mode", true, true, nil},
-		{"POST " + operationItemRoute + "/authorize", "authorizeLocalOperationWrite", "200", "Recheck operation ownership, approval and recovery fence before native dispatch", true, true, []string{"sha256", "lease"}},
-		{"POST " + operationItemRoute + "/renew", "renewLocalOperationLease", "200", "Renew an active local operation lease", true, true, []string{"sha256", "lease"}},
+		{"POST " + operationItemRoute + "/authorize", "authorizeLocalOperationWrite", "200", "Recheck operation ownership, approval and recovery fence before native dispatch", true, true, []string{"sha256", "lease", "mode"}},
+		{"POST " + operationItemRoute + "/renew", "renewLocalOperationLease", "200", "Renew an active local operation lease", true, true, []string{"sha256", "lease", "mode"}},
 		{"PUT " + operationItemRoute + "/receipt", "recordLocalOperationReceipt", "200", "Record the observed outcome of a local operation, including verified recovery measurements", true, true, []string{"sha256", "status", "state", "lease", "recovery"}},
 	} {
 		op := makeOp(route.id, route.status, route.description, route.write)

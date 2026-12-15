@@ -16,6 +16,7 @@ func (s Store) AuthorizeOperation(ctx context.Context, token string, scope ident
 type operationLeaseInput struct {
 	SHA256 string `json:"sha256"`
 	Lease  string `json:"lease,omitempty"`
+	Mode   string `json:"mode,omitempty"`
 }
 
 func (s Store) authorizeOperationWrite(ctx context.Context, token string, scope identity.Scope, id, key string, input operationLeaseInput) (Operation, error) {
@@ -35,6 +36,11 @@ func (s Store) authorizeOperationWrite(ctx context.Context, token string, scope 
 				return err
 			}
 			if err := recordOperation(ctx, tx, actor, id, op.ID, "local_operation_write_authorized"); err != nil {
+				return err
+			}
+		}
+		if input.Mode == publishRecoveryFiles {
+			if err := recordOperation(ctx, tx, actor, id, op.ID, "local_operation_recovery_files_authorized"); err != nil {
 				return err
 			}
 		}
@@ -76,6 +82,10 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	}
 	if op.Status != operationClaimed || op.Plan.SHA256 != input.SHA256 || op.ClaimUntil == nil ||
 		op.ApprovedUntil == nil || op.Approver == "" || op.Requester == op.Approver {
+		return Operation{}, ErrConflict
+	}
+	if (input.Mode != "" && input.Mode != publishRecoveryFiles) ||
+		(op.recoveryFilesUnpublished() != (input.Mode == publishRecoveryFiles)) {
 		return Operation{}, ErrConflict
 	}
 	if op.Plan.requiresOperationManager() && input.Lease == "" {

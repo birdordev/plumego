@@ -141,6 +141,9 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		if recoveryPending && (current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}
+		if current.recoveryFilesUnpublished() && !recoveryPending && receipt.Recovery == nil {
+			return ErrConflict
+		}
 		if (current.Plan.Kind == firewallChangeKind || current.Plan.Kind == nativeLNMPReleaseKind || current.Plan.Kind == siteCertificateBindingKind || current.Plan.projectReleaseBound()) && (receipt.Status == operationSucceeded || current.Plan.rollbackObserved(receipt.State) || guarded) &&
 			(lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict

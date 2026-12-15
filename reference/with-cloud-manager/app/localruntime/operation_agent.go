@@ -59,17 +59,19 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		return false, nil
 	}
 	op := work.Operation
+	filesOnly := work.Mode == publishRecoveryFiles
 	if op == nil || !validLabel.MatchString(op.ID) || !op.Plan.valid() ||
-		(work.Mode != "execute" && work.Mode != "observe") ||
+		(work.Mode != "execute" && work.Mode != "observe" && !filesOnly) ||
+		(filesOnly && (!op.recoveryFilesUnpublished() || len(work.Lease) != 26)) ||
 		(a.config.OperationWorkers != 0 && len(work.Lease) != 26) {
 		return false, errObservation
 	}
-	execute := work.Mode == "execute"
+	execute := work.Mode == "execute" || filesOnly
 	deadline, valid := workDeadline(*op)
 	if execute && (!valid || !time.Now().Before(deadline) || op.Status != operationClaimed) {
 		return false, errObservation
 	}
-	if execute {
+	if execute && !filesOnly {
 		reserved, err := a.journal.reserve(a.journalScope, *op)
 		if err != nil {
 			return false, err
@@ -78,6 +80,9 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	}
 
 	input := operationLeaseInput{SHA256: op.Plan.SHA256, Lease: work.Lease}
+	if filesOnly {
+		input.Mode = publishRecoveryFiles
+	}
 	workCtx, cancel := a.operationContext(ctx, *op, execute, input)
 	authorize := func(call context.Context) error {
 		if work.Lease != "" {
@@ -112,7 +117,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	case workspaceUploadKind:
 		state, dispatched, executionErr = a.applyWorkspaceUpload(workCtx, token, *op, execute, input, authorize)
 	case SiteRecoveryDrillKind:
-		state, dispatched, recovery, executionErr = siteRecoveryDrillOperation(workCtx, a.config, *op, execute, authorize)
+		state, dispatched, recovery, executionErr = runSiteRecoveryDrillOperation(workCtx, a.config, *op, execute, filesOnly, authorize)
 	case cacheAOFRestoreKind:
 		state, dispatched, cacheAOFRestore, executionErr = cacheAOFOperation(workCtx, a.config, *op, execute, authorize)
 	case chRestoreKind:
@@ -186,6 +191,9 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	var logErr error
 	if executionErr != nil {
 		logErr = reportFailure(op.ID, op.Plan.Kind, operationFailurePhases(executionErr))
+	}
+	if filesOnly && recovery == nil {
+		return false, logErr
 	}
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
 		Runtime: runtimeEvidence, ProjectDataBackup: projectDataBackup, ProjectDataRestore: projectDataRestore, Container: containerEvidence, Compose: composeEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper,
