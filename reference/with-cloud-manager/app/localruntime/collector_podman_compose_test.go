@@ -61,7 +61,7 @@ func TestLivePodmanComposeInventory(t *testing.T) {
 	root := byKind["podman-engine"]
 	app := byKind["compose-project"]
 	svc := byKind["compose-service"]
-	if root.ID == "" || app.Name != project || app.State != expected || app.Parent != root.ID ||
+	if root.ID == "" || app.Name != project || app.State != expected || app.Parent != root.ID || app.ComposeEngineSHA256 != digest([]byte(engine)) ||
 		svc.Parent != app.ID || svc.State != expected || byKind["container"].Parent != svc.ID ||
 		byKind["container"].State != expected ||
 		byKind["volume"].Name != "data" || byKind["volume"].Parent != app.ID ||

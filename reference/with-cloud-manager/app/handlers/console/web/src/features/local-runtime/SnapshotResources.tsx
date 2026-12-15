@@ -3,6 +3,7 @@ import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import type { LocalResource } from './api'
 import { dateText } from './format'
+import { ComposeProjectHistory } from './projects/ComposeProjectHistory'
 
 const kinds: Record<LocalResource['kind'], string> = {
   'colima-profile': translate('ui.local_colima_profile'),
@@ -41,7 +42,7 @@ const states: Record<LocalResource['state'], string> = {
 
 const numberFormat = new Intl.NumberFormat(consoleLocale, { maximumFractionDigits: 1 })
 
-export function SnapshotResources({ resources }: { resources: LocalResource[] }) {
+export function SnapshotResources({ resources, connector }: { resources: LocalResource[]; connector?: string }) {
   const [kind, setKind] = useState('')
   const [state, setState] = useState('')
   const [search, setSearch] = useState('')
@@ -113,6 +114,10 @@ export function SnapshotResources({ resources }: { resources: LocalResource[] })
       {currentPage > 0 ? <button type="button" onClick={() => setPage(currentPage - 1)}>{translate('ui.local_previous_page')}</button> : null}
       {currentPage < lastPage ? <button type="button" onClick={() => setPage(currentPage + 1)}>{translate('ui.next_page')}</button> : null}
     </div>
+    {connector && selectedProject && selectedProject.compose_engine_sha256 &&
+      (selectedProject.runtime === 'docker' || selectedProject.runtime === 'podman') ?
+      <ComposeProjectHistory key={selectedProject.id + ':' + selectedProject.compose_engine_sha256} connector={connector}
+        project={selectedProject.name} runtime={selectedProject.runtime} engine={selectedProject.compose_engine_sha256} /> : null}
   </>
 }
 

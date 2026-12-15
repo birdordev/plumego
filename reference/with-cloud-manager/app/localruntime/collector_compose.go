@@ -7,14 +7,15 @@ func projectDocker(cfg dockerSource, containers []dockerContainer, networks, vol
 	if cfg.ColimaProfile != "" {
 		engine.Parent = "colima-profile:" + cfg.ColimaProfile
 	}
-	return projectCompose(engine, cfg.Projects, containers, networks, volumes, func(kind string, names ...string) string {
+	return projectCompose(engine, cfg.EngineID, cfg.Projects, containers, networks, volumes, func(kind string, names ...string) string {
 		return kind + ":" + cfg.Name + ":" + strings.Join(names, ":")
 	})
 }
 
-func projectCompose(engine Resource, allowed []string, containers []dockerContainer, networks, volumes []dockerObject,
+func projectCompose(engine Resource, engineID string, allowed []string, containers []dockerContainer, networks, volumes []dockerObject,
 	resourceID func(string, ...string) string) ([]Resource, error) {
 	items := []Resource{engine}
+	engineSHA := digest([]byte(engineID))
 	projects := make(map[string]Resource)
 	services := make(map[string]Resource)
 	serviceStates := make(map[string]string)
@@ -23,7 +24,7 @@ func projectCompose(engine Resource, allowed []string, containers []dockerContai
 		result, exists := projects[name]
 		if !exists {
 			result = Resource{ID: resourceID("compose-project", name), Parent: engine.ID,
-				Kind: "compose-project", Name: name, State: "unknown"}
+				Kind: "compose-project", Name: name, State: "unknown", Runtime: engine.Runtime, ComposeEngineSHA256: engineSHA}
 			projects[name] = result
 		}
 		return result

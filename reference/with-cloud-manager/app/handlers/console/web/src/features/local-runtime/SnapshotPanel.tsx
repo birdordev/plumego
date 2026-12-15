@@ -143,6 +143,6 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     {deliveryPanel}
     {protectionPanel}
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>
-    <SnapshotResources resources={resources.filter((item) => item.kind !== 'protection-schedule')} />
+    <SnapshotResources connector={target} resources={resources.filter((item) => item.kind !== 'protection-schedule')} />
   </section>
 }

@@ -6,6 +6,7 @@ import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { translate } from '@/shared/i18n/runtime'
 import { ProjectInventory } from '../projects/ProjectInventory'
+import { composeOperationProject, ComposeOperationPage } from '../projects/ComposeProjectHistory'
 import { readOperation, readOperations, type LocalOperation } from './api'
 import { operationActionLabel, operationStatuses } from './labels'
 import { OperationReview } from './OperationReview'
@@ -37,6 +38,10 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
   const [entry, select] = useState<LocalOperation>()
   const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'gateway-access' | 'gateway-release' | 'podman' | 'container-lifecycle' | 'retirement' | 'native-lnmp' | 'certificate' | 'certificate-acme' | 'certificate-self-signed' | 'pvc-recovery' | 'site-recovery' | 'pitr' | 'clickhouse' | 'cache-aof' | 'project-runtime'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
+  const [composeView, showComposeProject] = useState<ReturnType<typeof composeOperationProject>>()
+  function openComposeProject(operation: LocalOperation) {
+    showComposeProject(composeOperationProject(operation))
+  }
   function saved(updated: LocalOperation) {
     showPreflight(undefined)
     select(updated)
@@ -47,6 +52,12 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
     <h2>{translate('delivery.title')}</h2>
     <button type="button" onClick={() => showProjects(undefined)}>{translate('delivery.project_back_to_operations')}</button>
     <ProjectInventory connector={connector} initialProject={projectView.name} />
+  </section>
+  if (composeView) return <section>
+    <h2>{composeView.project}</h2>
+    <p>{translate('delivery.project_release_history')}</p>
+    <button type="button" onClick={() => showComposeProject(undefined)}>{translate('delivery.project_back_to_operations')}</button>
+    <ComposeOperationPage connector={connector} {...composeView} />
   </section>
   return <section>
     <h2>{translate('delivery.title')}</h2>
@@ -114,18 +125,29 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
       select={select} next={setAfter} />
     {entry?.plan.kind === 'site-project-release' &&
       <button type="button" onClick={() => showProjects({ name: entry.plan.target })}>{translate('delivery.project_open')}</button>}
-    {entry ? <OperationReview key={entry.id} target={target} entry={entry} saved={(updated) => {
+    {entry ? <DeliveryOperationReview key={entry.id} target={target} entry={entry} openProject={openComposeProject} saved={(updated) => {
       select((current) => current?.id === entry.id ? updated : current)
       setRevision((value) => value + 1)
-    }} /> : initialOperation ? <InitialOperation key={revision} target={target} id={initialOperation} saved={saved} /> : null}
+    }} /> : initialOperation ? <InitialOperation key={revision} target={target} id={initialOperation} saved={saved}
+      openProject={openComposeProject} /> : null}
   </section>
 }
 
-function InitialOperation({ target, id, saved }: { target: string; id: string; saved: (entry: LocalOperation) => void }) {
+type OperationSelection = { saved: (entry: LocalOperation) => void; openProject: (entry: LocalOperation) => void }
+
+function InitialOperation({ target, id, saved, openProject }: OperationSelection & { target: string; id: string }) {
   const result = useResourceRead(target + '/' + encodeURIComponent(id), readOperation)
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
-  return <OperationReview target={target} entry={result.data} saved={saved} />
+  return <DeliveryOperationReview target={target} entry={result.data} saved={saved} openProject={openProject} />
+}
+
+function DeliveryOperationReview({ target, entry, saved, openProject }: OperationSelection & { target: string; entry: LocalOperation }) {
+  return <>
+    {composeOperationProject(entry) &&
+      <button type="button" onClick={() => openProject(entry)}>{translate('delivery.project_open')}</button>}
+    <OperationReview target={target} entry={entry} saved={saved} />
+  </>
 }
 
 function Operations({ target, select, next }: { target: string; select: (entry: LocalOperation) => void; next: (cursor: string) => void }) {

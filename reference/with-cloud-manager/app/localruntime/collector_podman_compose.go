@@ -36,7 +36,7 @@ func readPodmanCompose(ctx context.Context, client *http.Client, source podmanCo
 	}
 	engine := Resource{ID: "podman-engine:compose:" + source.EngineID, Kind: "podman-engine",
 		Name: "podman-" + source.EngineID[:12], State: "running", Runtime: "podman"}
-	items, err := projectCompose(engine, source.Projects, containers, networks, volumes, func(kind string, names ...string) string {
+	items, err := projectCompose(engine, source.EngineID, source.Projects, containers, networks, volumes, func(kind string, names ...string) string {
 		return kind + ":podman-compose:" + digest([]byte(source.EngineID+"\x00"+strings.Join(names, "\x00")))
 	})
 	if err != nil {

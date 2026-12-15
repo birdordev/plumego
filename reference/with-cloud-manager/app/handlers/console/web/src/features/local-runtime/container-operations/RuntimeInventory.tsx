@@ -27,7 +27,7 @@ export function RuntimeInventory({ target, runtime }: { target: string; runtime:
       </label>
       <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>
     </div>
-    <SnapshotResources key={selected?.id ?? ''} resources={visible} />
+    <SnapshotResources key={selected?.id ?? ''} connector={target} resources={visible} />
   </>
 }
 

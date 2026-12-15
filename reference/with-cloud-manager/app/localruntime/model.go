@@ -52,22 +52,23 @@ type Report struct {
 }
 
 type Resource struct {
-	Protection  *ProtectionObservation       `json:"protection,omitempty"`
-	Registry    *RegistryObservation         `json:"registry,omitempty"`
-	Host        *HostDetails                 `json:"host,omitempty"`
-	Fleet       *FleetSample                 `json:"fleet,omitempty"`
-	Utilization *Utilization                 `json:"utilization,omitempty"`
-	Project     *delivery.ProjectObservation `json:"project,omitempty"`
-	ID          string                       `json:"id"`
-	Parent      string                       `json:"parent,omitempty"`
-	Kind        string                       `json:"kind"`
-	Name        string                       `json:"name"`
-	State       string                       `json:"state"`
-	Runtime     string                       `json:"runtime,omitempty"`
-	CPUMilli    int64                        `json:"cpu_milli,omitempty"`
-	CPU         int64                        `json:"cpu,omitempty"`
-	MemoryBytes int64                        `json:"memory_bytes,omitempty"`
-	DiskBytes   int64                        `json:"disk_bytes,omitempty"`
+	Protection          *ProtectionObservation       `json:"protection,omitempty"`
+	Registry            *RegistryObservation         `json:"registry,omitempty"`
+	Host                *HostDetails                 `json:"host,omitempty"`
+	Fleet               *FleetSample                 `json:"fleet,omitempty"`
+	Utilization         *Utilization                 `json:"utilization,omitempty"`
+	Project             *delivery.ProjectObservation `json:"project,omitempty"`
+	ID                  string                       `json:"id"`
+	Parent              string                       `json:"parent,omitempty"`
+	Kind                string                       `json:"kind"`
+	Name                string                       `json:"name"`
+	State               string                       `json:"state"`
+	Runtime             string                       `json:"runtime,omitempty"`
+	ComposeEngineSHA256 string                       `json:"compose_engine_sha256,omitempty"`
+	CPUMilli            int64                        `json:"cpu_milli,omitempty"`
+	CPU                 int64                        `json:"cpu,omitempty"`
+	MemoryBytes         int64                        `json:"memory_bytes,omitempty"`
+	DiskBytes           int64                        `json:"disk_bytes,omitempty"`
 }
 
 func (report Report) valid() bool {
@@ -211,6 +212,10 @@ func (item Resource) valid() bool {
 		return false
 	}
 	if item.Project != nil && item.Kind != nativeProjectKind {
+		return false
+	}
+	if item.ComposeEngineSHA256 != "" && (item.Kind != "compose-project" ||
+		(item.Runtime != "docker" && item.Runtime != "podman") || !validSHA(item.ComposeEngineSHA256)) {
 		return false
 	}
 	if item.Registry != nil && item.Kind != registryProfileKind || item.Protection != nil && item.Kind != protectionScheduleKind {

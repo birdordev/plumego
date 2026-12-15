@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -234,6 +235,23 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 		t.Fatalf("approved deployment did not settle: %+v", completed)
 	}
 	send("PUT", operations+"/"+id+"/receipt", "agent", result, 200, nil)
+	var binding struct {
+		Target   struct{ Runtime string }
+		Resolved localruntime.ComposePlan
+		Engine   string `json:"engine_sha256"`
+	}
+	if err := json.Unmarshal([]byte(plan.Manifest), &binding); err != nil {
+		t.Fatal(err)
+	}
+	if binding.Engine == "" {
+		binding.Engine = binding.Resolved.EngineSHA256
+	}
+	query := url.Values{"runtime": {binding.Target.Runtime}, "engine_sha256": {binding.Engine}}
+	var history localruntime.OperationPage
+	send("GET", editConnector+"/compose-projects/"+plan.Target+"/operations?"+query.Encode(), "viewer", nil, 200, &history)
+	if len(history.Items) != 1 || history.Items[0].ID != id || history.Items[0].Receipt == nil || history.Items[0].Receipt.State != state {
+		t.Fatalf("project history did not preserve the approved receipt: %+v", history)
+	}
 }
 
 func composeFixtureDigest(body string) string {

@@ -463,6 +463,8 @@
 
 2026-12-16 在 Colima 的隔离 Linux 环境以 UID 1000 运行 `TestLivePodmanComposeInventory`。使用真实 rootless Podman 6.2.1 和带 Compose 标签的容器、网络与卷，分别验证运行和停机快照。每轮投影均包含引擎、项目、服务、容器、网络和卷六类对象。未登记项目的容器和卷未被上报，引擎标识不一致时拒绝生成快照。Chrome 在 390 像素宽度使用快照夹具验证简体中文、繁体中文和英文的运行时列、同名项目隔离以及返回盘点列表。检查范围对应质量规则第 17–25、26–31、42、45–47 项。 [Podman Compose](docs/operations/podman-compose.md)
 
+同日在独立 PostgreSQL 18.4 执行 Compose 项目历史验收。相同时间戳的 55 条操作按操作编号稳定翻页，更换运行时、引擎、项目或连接器后旧游标返回 400。发布、失败、卸载和卷清理等七类审批用例均从项目历史读回原终态。Chrome 使用 API 夹具验证三个语言的审批请求、分页、同名项目隔离，以及从原操作单进入历史。 [Compose 项目历史](docs/operations/podman-compose.md)
+
 ## Linux 主机诊断时间线验收记录
 
 2026-12-16 在独立 PostgreSQL 18.4 使用竞态检查运行 `TestAcceptanceLocalHostDiagnosticTimeline`。同一连接器的主机服务、维护操作和指标告警合并在同一视图。其他主机、其他连接器及连接器级采样告警保持各自的作用域。两页读取 58 条事件并沿用同一时间上界，跨主机使用旧游标返回 400。Chrome 使用 API 夹具验证三语窄屏入口、允许的来源和清除筛选。检查范围对应质量规则第 17–25、26–31、42、45–47 项。 [主机诊断时间线](docs/operations/diagnostic-timeline.md)

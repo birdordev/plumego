@@ -53,6 +53,9 @@ func TestReadDockerCompose(t *testing.T) {
 	}
 	found := false
 	for _, item := range data {
+		if item.Kind == "compose-project" && (item.Runtime != "docker" || item.ComposeEngineSHA256 != digest([]byte(config.EngineID))) {
+			t.Fatalf("Compose project is missing the Docker release-history binding: %+v", item)
+		}
 		if item.Kind == "volume" && item.Parent == "compose-project:local:approved" && item.Name == "data" {
 			found = true
 		}

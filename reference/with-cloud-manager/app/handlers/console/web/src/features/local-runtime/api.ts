@@ -25,6 +25,7 @@ const resource = z.object({
   name: z.string(),
   state: z.enum(['running', 'stopped', 'degraded', 'unknown']),
   runtime: z.string().optional(),
+  compose_engine_sha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
   utilization: z.object({
     source: z.enum(['docker-engine', 'kubernetes-metrics', 'vm-guest', 'linux-proc']),
     measured_at: time,

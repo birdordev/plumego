@@ -52,6 +52,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	get("/openapi.json", http.StatusOK, "bucket_public_access_block_incomplete")
 	get("/openapi.json", http.StatusOK, `"updateDNSRecord"`)
 	get("/openapi.json", http.StatusOK, `"publishBillingAllocation"`)
+	get("/openapi.json", http.StatusOK, `"listLocalComposeProjectOperations"`)
 	get("/openapi.json", http.StatusOK, `"previewBillingAllocation"`)
 	get("/openapi.json", http.StatusOK, `"getDatabaseBackups"`)
 	get("/openapi.json", http.StatusOK, `"createDatabaseBackup"`)
