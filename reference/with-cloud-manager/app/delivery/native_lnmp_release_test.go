@@ -11,6 +11,7 @@ func TestNativeLNMPReleaseGuardsDatabaseAndServiceIdentity(t *testing.T) {
 	candidate := current
 	candidate.Config, candidate.Content, candidate.Version = "/srv/site/v2", "/srv/site/candidate", "v2"
 	candidate.PHP, candidate.PHPINI = NativeLNMPBinary{Path: "/opt/php2/php-fpm"}, &NativeLNMPBinary{Path: "/opt/php2/php.ini"}
+	candidate.StructuredAccessLog = true
 	if !compatibleLNMPRelease(candidate, current) {
 		t.Fatal("independent PHP runtime and content release was rejected")
 	}
@@ -58,6 +59,7 @@ func TestNativeLNMPNginxReloadGuardsInstalledUnitContract(t *testing.T) {
 		},
 		"nginx-binary": func(p *NativeLNMPProfile) { p.Nginx.Path += "-new" },
 		"database":     func(p *NativeLNMPProfile) { p.MySQLPort++ },
+		"access-log":   func(p *NativeLNMPProfile) { p.StructuredAccessLog = true },
 	} {
 		t.Run(name, func(t *testing.T) {
 			invalid := candidate

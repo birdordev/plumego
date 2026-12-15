@@ -213,6 +213,7 @@ func compatibleLNMPRelease(candidate, current NativeLNMPProfile) bool {
 	}
 	candidate.Config, candidate.Version, candidate.Content, candidate.Nginx, candidate.PHP, candidate.PHPINI =
 		current.Config, current.Version, current.Content, current.Nginx, current.PHP, current.PHPINI
+	candidate.StructuredAccessLog = current.StructuredAccessLog
 	return candidate == current
 }
 

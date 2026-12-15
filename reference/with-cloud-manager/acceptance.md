@@ -411,6 +411,12 @@
 
 再次演练生成真实回执，在独立 PostgreSQL 18.4 中通过 `TestAcceptanceNativeLNMPRecoveryEvidence`。核对连接器心跳与目录发布、控制台预检、独立审批、写授权和恢复台账。通用入口拒绝绕过预检，回执缺失、测量被改写及跨操作重放均被拒绝。回执原始 RPO 5032 毫秒、RTO 14138 毫秒及摘要完整保存。两段验收各自启动，API 夹具回放时对齐数据库中该次操作的派发时间。旧版回执合同测试同时通过。 [复现命令](docs/operations/native-lnmp-recovery.md)
 
+## 原生站点访问统计验收记录
+
+2026-12-16 在隔离的 Ubuntu 24.04 arm64、systemd 255、Nginx 1.24.0、PHP-FPM 8.3.6 和 MySQL 8.0.46 上运行 `TestLiveNativeLNMPReleaseApproval`，通过审批更新原生站点制品并启用结构化访问日志。真实 Nginx 写出权限为 `0600` 的日志，目录权限为 `0700`。连接器读取同一个检查点，分别核对发布后、Nginx 重启后和 `USR1` 轮转后的路由与浏览计数。每段计入一条页面请求，无重复或缺口，就绪探针和查询参数均按配置排除。 [复现命令](docs/operations/native-lnmp-gateway.md#原生站点访问统计)
+
+独立 PostgreSQL 18.4 以竞态检查运行网站统计的 API 夹具，日历史、历史回填和采集源健康三个用例通过。数据库夹具独立验证汇总与告警合同。 [网站访问统计](docs/inventory/local-connectors.md#网站访问统计)
+
 ## 网站证书续期验收记录
 
 2026-12-15 在 macOS arm64 使用 Caddy 2.11.9、Pebble 2.8.0 和 PostgreSQL 18.4 运行带竞态检查的 `TestAcceptanceACMERenewalFailureAndRecovery`。Pebble 通过实际 HTTP-01 完成签发，ACME 中继随后拒绝续期订单。故障期间 243 次独立受信 HTTPS 探测均读到原证书，临期告警开启并投递签名通知。解除拒绝后，新证书通过 HTTPS 核验，原告警结案并投递签名恢复通知。另以同版 Caddy 执行 `TestLiveCaddyCertificateRenewalFailure`，验证叶证书存储不可写时仍提供原证书，恢复写权限后续期成功。

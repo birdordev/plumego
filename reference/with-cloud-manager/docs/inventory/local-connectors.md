@@ -84,7 +84,7 @@ cloud-manager local-connectors watch TENANT PROJECT dev-mac /absolute/private/co
 }
 ```
 
-日志须为私有目录下的常规文件。文件权限使用 `0600` 或 `0640`。Nginx 可由 [LNMP 模板](../operations/application-delivery.md#compose-lnmp) 输出，下列配置也可用于已有站点。重命名旧文件为 `.1` 后让 Nginx 重新打开日志，按数字保留最近的未压缩轮转文件，最多读取 8 份。Caddy 使用单站点文件、`format json` 和 `roll_uncompressed`。每种格式的来源使用独立文件。 [Nginx access_log](https://nginx.org/en/docs/http/ngx_http_log_module.html) · [Caddy log](https://caddyserver.com/docs/caddyfile/directives/log)
+日志须为私有目录下的常规文件。文件权限使用 `0600` 或 `0640`。[Compose LNMP](../operations/application-delivery.md#compose-lnmp) 和[原生 LNMP](../operations/native-lnmp-gateway.md#原生站点访问统计) 均可输出该格式。下列配置也可用于已有站点。重命名旧文件为 `.1` 后让 Nginx 重新打开日志，按数字保留最近的未压缩轮转文件，最多读取 8 份。Caddy 使用单站点文件、`format json` 和 `roll_uncompressed`。每种格式的来源使用独立文件。 [Nginx access_log](https://nginx.org/en/docs/http/ngx_http_log_module.html) · [Caddy log](https://caddyserver.com/docs/caddyfile/directives/log)
 
 ```nginx
 log_format plumego_traffic escape=json

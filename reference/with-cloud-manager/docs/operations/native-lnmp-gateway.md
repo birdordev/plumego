@@ -23,6 +23,14 @@ Caddy 和连接器与原生 LNMP 服务运行在同一台 Linux 主机上。先�
 
 摘除域名入口时设置 `"lifecycle": "retire"` 和 `retire_domains`，将其他域名保留在 `sites`，再提交审批。该操作只控制 Caddy 域名入口，原生服务和数据仍由站点保留。需要恢复域名时，按当前活动版本生成新的路由计划。
 
+## 原生站点访问统计
+
+在原生 LNMP 站点 profile 中设置 `"structured_access_log": true`。已有站点通过一次有独立配置目录的审批发布启用，随后保留该选项即可继续使用 Nginx 平滑重载。systemd 为 Nginx 服务创建权限为 `0700` 的 `/var/log/plumego-lnmp-<站点名>-nginx`，访问日志写入其中的 `access.jsonl`，权限为 `0600`。目录和文件在服务重启后保留。将工作区、文档根目录、数据库及发布制品和日志目录独立存放。 [systemd 日志目录说明](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#RuntimeDirectory=)
+
+在连接器的 `website_traffic` 中登记该文件的绝对路径，`format` 设为 `nginx`。按业务配置路由标签，再在「连接器详情 → 网站访问统计」查看趋势和告警。原始日志记录 URI 路径、状态、时延和流量。浏览器请求的查询参数、客户端 IP、Cookie 和授权头均不写入该文件。 [访问统计设置](../inventory/local-connectors.md#网站访问统计)
+
+用站点的日志轮转策略限制保留时间和磁盘占用。将活动日志重命名为 `access.jsonl.1` 后，使用 `systemctl kill --kill-whom=main --signal=USR1 plumego-lnmp-<站点名>-nginx.service` 让 Nginx 打开新文件。保留近期未压缩的轮转文件，供连接器读完后切换。退役或关闭该选项后，日志按站点的保留策略处理。 [Nginx 日志轮转说明](https://nginx.org/en/docs/control.html#logs)
+
 在已准备 systemd、Nginx、PHP 8.3 FPM、PHP MySQL 扩展和 MySQL 8 的专用测试环境中，以 root 运行下列命令。`TMPDIR` 使用 root 持有、权限为 `0755` 的独立目录，供带 `PrivateTmp` 的服务读取配置及站点内容。
 
 ```sh
@@ -31,7 +39,7 @@ TMPDIR=/var/lib/plm-lnmp-test CMP_TEST_NATIVE_LNMP_APPROVAL=1 \
   go test ./app/localruntime -run '^TestLiveNativeLNMPReleaseApproval$' -count=1 -v
 ```
 
-用例会测试原生发布、旧版本拦截、接管、证书切换、原生升级后重做审批及仅摘除选定域名。启用 `CMP_TEST_NATIVE_LNMP_RECOVERY=1` 可同时验收[联合恢复点](native-lnmp-recovery.md)。单独运行并启用 `CMP_TEST_NATIVE_LNMP_RECLAIM=1` 可验收[退役和到期回收](native-lnmp-retirement.md#保护期后的自动回收)。
+用例会测试原生发布、旧版本拦截、接管、证书切换、原生升级后重做审批及仅摘除选定域名。启用 `CMP_TEST_NATIVE_LNMP_TRAFFIC=1` 验证结构化日志权限、查询参数省略、服务重启和 `USR1` 轮转，Caddy 对这个专项可选。启用 `CMP_TEST_NATIVE_LNMP_RECOVERY=1` 可同时验收[联合恢复点](native-lnmp-recovery.md)。单独运行并启用 `CMP_TEST_NATIVE_LNMP_RECLAIM=1` 可验收[退役和到期回收](native-lnmp-retirement.md#保护期后的自动回收)。
 
 MySQL 的发行版 AppArmor 策略可能只允许默认数据目录。为实际站点数据目录、同级的初始化暂存目录 `.lnmp-*` 和专属 MySQL socket 目录配置局部规则，由站点管理员加载策略。在上述隔离夹具中，使用 `/etc/apparmor.d/local/usr.sbin.mysqld` 增加以下规则，再运行 `apparmor_parser -r /etc/apparmor.d/usr.sbin.mysqld`。生产站点按实际路径缩小范围，保持 AppArmor 强制模式。
 

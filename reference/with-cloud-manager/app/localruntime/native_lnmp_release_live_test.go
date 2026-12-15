@@ -21,6 +21,10 @@ func TestLiveNativeLNMPReleaseApproval(t *testing.T) {
 	}
 	ctx := t.Context()
 	site := "approval-fixture"
+	traffic := os.Getenv("CMP_TEST_NATIVE_LNMP_TRAFFIC") == "1"
+	if traffic {
+		reserveNativeLNMPFixtureLogs(t, site)
+	}
 	root, err := os.MkdirTemp("", "lnmp-fixture-")
 	if err != nil {
 		t.Fatal(err)
@@ -98,6 +102,7 @@ func TestLiveNativeLNMPReleaseApproval(t *testing.T) {
 		t.Helper()
 		site := base
 		site.Version, site.Config = version, configDir
+		site.StructuredAccessLog = traffic && (version == "v3" || version == "v4")
 		site.Content = filepath.Join(root, "public-"+version)
 		if reclaimDirectory != "" && version == "v3" {
 			site.Content = filepath.Join(reclaimDirectory, "public-v3")
@@ -227,6 +232,9 @@ echo "ready";
 	restart := plan(&v3, &v1, "deploy", false)
 	check(restart, true, allow, "active", true, false)
 	check(restart, false, nil, "active", false, false)
+	if traffic {
+		verifyNativeLNMPTrafficLog(t, site, base.WebPort)
+	}
 	retirement := reclaimDirectory != "" || os.Getenv("CMP_TEST_NATIVE_LNMP_RETIREMENT") == "1"
 	if retirement || os.Getenv("CMP_TEST_NATIVE_LNMP_RECOVERY") == "1" {
 		verifyNativeLNMPRecovery(t, root, private, adminPassword, base, v3, v1, binary)

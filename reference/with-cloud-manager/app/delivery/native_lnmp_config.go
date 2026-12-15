@@ -15,6 +15,9 @@ func (p NativeLNMPProfile) render() map[string]string {
 	config := func(name string) string { return filepath.Join(p.Config, name) }
 	nginx := lnmpNginxSettings{listen: fmt.Sprintf("127.0.0.1:%d", p.WebPort), root: p.Content, php: "unix:/run/" + phpRun + "/php.sock",
 		runtime: "/run/" + nginxRun, errorLog: "stderr", accessLog: "  access_log /run/" + nginxRun + "/access.log;"}
+	if p.StructuredAccessLog {
+		nginx.accessLog = lnmpTrafficLog(p.accessLogDirectory())
+	}
 	nginxConfig := nginx.render()
 	if p.NginxReload {
 		nginxConfig = strings.Replace(nginxConfig, "location = /readyz {", "location = /readyz {\n"+
@@ -59,11 +62,11 @@ pid-file = /run/%s/mysql.pid
 	mysqlStart := []string{p.MySQL.Path, "--defaults-file=" + config("mysql.cnf")}
 	files := map[string]string{
 		"nginx.conf": nginxConfig, "php-fpm.conf": fpm, "mysql.cnf": mysql,
-		nginxRun + ".service": nativeLNMPUnit(nginxRun, p.SiteUser, phpRun, "", config(nginxRun+".sha256"),
+		nginxRun + ".service": nativeLNMPUnit(nginxRun, p.SiteUser, phpRun, "", config(nginxRun+".sha256"), p.StructuredAccessLog,
 			append(append([]string{}, nginxStart...), "-t"), append(nginxStart, "-g", "daemon off;")),
-		phpRun + ".service": nativeLNMPUnit(phpRun, p.SiteUser, mysqlRun, "", config(phpRun+".sha256"),
+		phpRun + ".service": nativeLNMPUnit(phpRun, p.SiteUser, mysqlRun, "", config(phpRun+".sha256"), false,
 			append(append([]string{}, fpmStart...), "-t"), append(fpmStart, "-F")),
-		mysqlRun + ".service": nativeLNMPUnit(mysqlRun, p.MySQLUser, "", p.MySQLData, config(mysqlRun+".sha256"),
+		mysqlRun + ".service": nativeLNMPUnit(mysqlRun, p.MySQLUser, "", p.MySQLData, config(mysqlRun+".sha256"), false,
 			append(append([]string{}, mysqlStart...), "--validate-config"), mysqlStart),
 	}
 	files[nginxRun+".sha256"] = nativeLNMPChecks(p.Nginx, config("nginx.conf"), nginxConfig)
@@ -85,7 +88,7 @@ func nativeLNMPChecks(binary NativeLNMPBinary, config, content string) string {
 	return binary.SHA256 + "  " + binary.Path + "\n" + sum([]byte(content)) + "  " + config + "\n"
 }
 
-func nativeLNMPUnit(name, user, dependency, writable, manifest string, check, start []string) string {
+func nativeLNMPUnit(name, user, dependency, writable, manifest string, persistentLogs bool, check, start []string) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "[Unit]\nDescription=Plumego %s\nAfter=network.target\n", name)
 	if dependency != "" {
@@ -96,6 +99,9 @@ func nativeLNMPUnit(name, user, dependency, writable, manifest string, check, st
 	out.WriteString("ProtectSystem=strict\nProtectHome=read-only\nPrivateTmp=yes\nNoNewPrivileges=yes\n")
 	if writable != "" {
 		fmt.Fprintln(&out, "ReadWritePaths="+writable)
+	}
+	if persistentLogs {
+		fmt.Fprintf(&out, "LogsDirectory=%s\nLogsDirectoryMode=0700\n", name)
 	}
 	fmt.Fprintf(&out, "ExecStartPre=/usr/bin/sha256sum --check --status %s\nExecStartPre=%s\nExecStart=%s\n",
 		strconv.Quote(manifest), nativeLNMPCommand(check), nativeLNMPCommand(start))

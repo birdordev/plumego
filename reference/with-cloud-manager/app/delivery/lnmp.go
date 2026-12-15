@@ -120,7 +120,7 @@ func renderLNMP(app Application, model map[string]any, services map[string]any, 
 		"credentials": externalVolume(db.Credentials), "root-credentials": externalVolume(lnmp.RootCredentials),
 	}
 	if lnmp.AccessLogVolume != "" {
-		nginx.accessLog = lnmpTrafficLog
+		nginx.accessLog = lnmpTrafficLog(lnmpTrafficDirectory)
 		nginxStart = "umask 027\n" + nginxStart
 		webVolumes = append(webVolumes, volumeMount{"volume", "website-traffic", lnmpTrafficDirectory, false})
 		volumes["website-traffic"] = externalVolume(lnmp.AccessLogVolume)

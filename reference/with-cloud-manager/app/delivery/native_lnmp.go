@@ -19,23 +19,24 @@ type NativeLNMPBinary struct {
 }
 
 type NativeLNMPProfile struct {
-	Name        string            `json:"name"`
-	Version     string            `json:"version"`
-	SiteUser    string            `json:"site_user"`
-	MySQLUser   string            `json:"mysql_service_user"`
-	Config      string            `json:"config_directory"`
-	Content     string            `json:"content_directory"`
-	MySQLData   string            `json:"mysql_data_directory"`
-	Password    string            `json:"database_password_file"`
-	Database    string            `json:"database"`
-	DBUser      string            `json:"database_user"`
-	WebPort     int               `json:"web_port"`
-	MySQLPort   int               `json:"mysql_port"`
-	Nginx       NativeLNMPBinary  `json:"nginx"`
-	NginxReload bool              `json:"nginx_reload,omitempty"`
-	PHP         NativeLNMPBinary  `json:"php_fpm"`
-	PHPINI      *NativeLNMPBinary `json:"php_ini,omitempty"`
-	MySQL       NativeLNMPBinary  `json:"mysqld"`
+	Name                string            `json:"name"`
+	Version             string            `json:"version"`
+	SiteUser            string            `json:"site_user"`
+	MySQLUser           string            `json:"mysql_service_user"`
+	Config              string            `json:"config_directory"`
+	Content             string            `json:"content_directory"`
+	MySQLData           string            `json:"mysql_data_directory"`
+	Password            string            `json:"database_password_file"`
+	Database            string            `json:"database"`
+	DBUser              string            `json:"database_user"`
+	WebPort             int               `json:"web_port"`
+	MySQLPort           int               `json:"mysql_port"`
+	Nginx               NativeLNMPBinary  `json:"nginx"`
+	NginxReload         bool              `json:"nginx_reload,omitempty"`
+	StructuredAccessLog bool              `json:"structured_access_log,omitempty"`
+	PHP                 NativeLNMPBinary  `json:"php_fpm"`
+	PHPINI              *NativeLNMPBinary `json:"php_ini,omitempty"`
+	MySQL               NativeLNMPBinary  `json:"mysqld"`
 }
 
 type NativeLNMPReceipt struct {
@@ -106,6 +107,9 @@ func (p NativeLNMPProfile) valid(destination string) bool {
 		return false
 	}
 	dirs := []string{p.Config, p.Content, p.MySQLData}
+	if p.StructuredAccessLog && !p.validAccessLogPaths(destination) {
+		return false
+	}
 	for i, dir := range dirs {
 		if !validUnitPath(dir) || !disjointSnapshotLocations(dir, p.Password) || !disjointSnapshotLocations(dir, destination) {
 			return false
@@ -125,6 +129,23 @@ func (p NativeLNMPProfile) valid(destination string) bool {
 	info, statErr := os.Lstat(p.Password)
 	return validUnitPath(p.Password) && err == nil && resolved == p.Password && statErr == nil &&
 		info.Mode().IsRegular() && info.Mode().Perm()&0077 == 0 && disjointSnapshotLocations(destination, p.Password)
+}
+
+func (p NativeLNMPProfile) accessLogDirectory() string {
+	return "/var/log/plumego-lnmp-" + p.Name + "-nginx"
+}
+
+func (p NativeLNMPProfile) validAccessLogPaths(destination string) bool {
+	paths := []string{p.Config, p.Content, p.MySQLData, p.Password, p.Nginx.Path, p.PHP.Path, p.MySQL.Path, destination}
+	if p.PHPINI != nil {
+		paths = append(paths, p.PHPINI.Path)
+	}
+	for _, path := range paths {
+		if path != "" && !disjointSnapshotLocations(path, p.accessLogDirectory()) {
+			return false
+		}
+	}
+	return true
 }
 
 func (p NativeLNMPProfile) verifyPHPINI(ctx context.Context) bool {

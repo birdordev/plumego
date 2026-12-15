@@ -42,10 +42,16 @@ func (g *Gateway) nativeReclaimDirectory(site NativeLNMPProfile) (nativeReclaimD
 	if site.PHPINI != nil {
 		excluded = append(excluded, site.PHPINI.Path)
 	}
+	if site.StructuredAccessLog {
+		excluded = append(excluded, site.accessLogDirectory())
+	}
 	for _, kept := range g.sites {
 		if kept.native != nil {
 			p := kept.native.site
 			excluded = append(excluded, p.Content, p.Config, p.MySQLData, p.Password, kept.native.bundle.Bundle)
+			if p.StructuredAccessLog {
+				excluded = append(excluded, p.accessLogDirectory())
+			}
 		}
 	}
 	for _, path := range excluded {
