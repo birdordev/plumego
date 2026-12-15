@@ -5,7 +5,8 @@ import type { GatewayReleasePreview } from './schema'
 export function gatewayReleaseFields(preview: GatewayReleasePreview): DetailField[] {
   const fields: DetailField[] = [[translate('gateway_release.changes'), <ul>{preview.changes.map(({ domain, action, diff }) =>
     <li key={domain}>
-      {action === 'add' ? translate('gateway_release.add_domain', domain) : translate('gateway_release.update_domain', domain)}
+      {action === 'adopt' ? translate('gateway_release.adopt_domain', domain)
+        : action === 'add' ? translate('gateway_release.add_domain', domain) : translate('gateway_release.update_domain', domain)}
       {diff && <ul>
         {diff.backend && <li>{translate('gateway_release.backend_changed')}</li>}
         {diff.routing && <li>{translate('gateway_release.routing_changed')}</li>}

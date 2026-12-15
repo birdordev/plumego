@@ -9,7 +9,7 @@ import (
 	"slices"
 )
 
-var ErrGatewayReleaseIneligible = errors.New("gateway release must add or update managed site routes")
+var ErrGatewayReleaseIneligible = errors.New("gateway release must add, update, or adopt eligible site routes")
 
 type GatewayReleaseChange struct {
 	Domain string            `json:"domain"`
@@ -21,9 +21,16 @@ func ValidGatewayReleaseChanges(changes []GatewayReleaseChange) bool {
 	if len(changes) == 0 || len(changes) > 24 {
 		return false
 	}
+	adopting := changes[0].Action == "adopt"
 	for index, change := range changes {
-		if !validDomain(change.Domain) || (change.Action != "add" && change.Action != "update") ||
-			index > 0 && changes[index-1].Domain >= change.Domain ||
+		if !validDomain(change.Domain) || index > 0 && changes[index-1].Domain >= change.Domain {
+			return false
+		}
+		if adopting {
+			if change.Action != "adopt" || change.Diff != nil {
+				return false
+			}
+		} else if (change.Action != "add" && change.Action != "update") ||
 			(change.Diff == nil) != (changes[0].Diff == nil) || change.Diff != nil && !change.Diff.valid(change.Action) {
 			return false
 		}
@@ -36,7 +43,7 @@ func GatewayReleaseIntentFingerprint(artifact, baseline string) string {
 }
 
 func (g *Gateway) ReleaseCandidate() (GatewayIntent, error) {
-	if g.profile.Lifecycle != "" || g.profile.Retirement != nil || len(g.sites) == 0 {
+	if (g.profile.Lifecycle != "" && g.profile.Lifecycle != "adopt") || g.profile.Retirement != nil || len(g.sites) == 0 {
 		return GatewayIntent{}, ErrGatewayReleaseIneligible
 	}
 	return g.fingerprint(""), nil
@@ -50,9 +57,12 @@ func (g *Gateway) PlanRelease(ctx context.Context) (GatewayIntent, []GatewayRele
 	var changes []GatewayReleaseChange
 	intent, origins, err := g.plan(ctx, func(current []byte) error {
 		var err error
-		changes, err = gatewayReleaseChanges(current, g.routes)
+		changes, err = gatewayReleaseChanges(current, g.routes, g.profile.Lifecycle == "adopt")
 		return err
 	})
+	if errors.Is(err, errGatewayLifecycle) {
+		err = errors.Join(ErrGatewayReleaseIneligible, err)
+	}
 	return intent, changes, origins, err
 }
 
@@ -72,7 +82,7 @@ func gatewayReleaseRoutes(raw []byte) (map[string]gatewayRoute, error) {
 	return result, nil
 }
 
-func gatewayReleaseChanges(current, candidate []byte) ([]GatewayReleaseChange, error) {
+func gatewayReleaseChanges(current, candidate []byte, adopting bool) ([]GatewayReleaseChange, error) {
 	before, err := gatewayReleaseRoutes(current)
 	if err != nil {
 		return nil, err
@@ -90,6 +100,14 @@ func gatewayReleaseChanges(current, candidate []byte) ([]GatewayReleaseChange, e
 	for domain, next := range after {
 		previous, exists := before[domain]
 		if exists && reflect.DeepEqual(previous, next) {
+			continue
+		}
+		if adopting {
+			previous.ID = next.ID
+			if !exists || !reflect.DeepEqual(previous, next) {
+				return nil, ErrGatewayReleaseIneligible
+			}
+			changes = append(changes, GatewayReleaseChange{Domain: domain, Action: "adopt"})
 			continue
 		}
 		diff, err := describeGatewayRouteDiff(previous, next, exists)

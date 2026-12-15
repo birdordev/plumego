@@ -168,9 +168,10 @@ export const localPlan = z.strictObject({
       (action === 'deploy' || action === 'rollback' && native.mode !== 'install') &&
       native.candidate_sha256 === artifact_sha256 && !resource && !generation && !source && !origin && size === undefined
   }
-  if (kind === 'site-gateway' && action === 'apply' && manifest) {
+  if (kind === 'site-gateway' && (action === 'apply' || action === 'adopt') && manifest) {
     const release = readGatewayReleasePlan(manifest)
     return !!release && release.target.name === target && release.target.version === version &&
+      (action === 'adopt') === (release.changes[0]?.action === 'adopt') &&
       release.target.generation === artifact_sha256 && !!baseline_sha256 &&
       !resource && !generation && !source && !origin && size === undefined
   }
@@ -282,7 +283,7 @@ export function parsePlan(raw: string): LocalPlan | undefined {
     const result = input.safeParse(JSON.parse(raw))
     if (!result.success) return undefined
     const plan = result.data.plan
-    if ((plan.kind === 'site-gateway' && plan.action === 'apply' || plan.kind === 'compose-volume') && plan.manifest) return undefined
+    if ((plan.kind === 'site-gateway' && (plan.action === 'apply' || plan.action === 'adopt') || plan.kind === 'compose-volume') && plan.manifest) return undefined
     if (plan.kind === 'site-file-quarantine' && readQuarantineManifest(plan.manifest)?.receipt_id !== result.data.id) return undefined
     if ((plan.kind === 'site-project-runtime-install' || plan.kind === 'site-container-lifecycle') && plan.generation) return undefined
     if (plan.kind === 'site-certificate-bind') {

@@ -31,6 +31,15 @@ import (
 const gatewayReleaseFixtureBody = "release_mode=preview"
 
 func TestLiveGatewayReleasePreflight(t *testing.T) {
+	testLiveGatewayReleasePreflight(t, false)
+}
+
+func TestLiveGatewayAdoptionPreflight(t *testing.T) {
+	testLiveGatewayReleasePreflight(t, true)
+}
+
+func testLiveGatewayReleasePreflight(t *testing.T, adopting bool) {
+	t.Helper()
 	binary := os.Getenv("CMP_TEST_DELIVERY_CADDY")
 	if binary == "" {
 		t.Skip("CMP_TEST_DELIVERY_CADDY is unset")
@@ -84,7 +93,7 @@ func TestLiveGatewayReleasePreflight(t *testing.T) {
 		}
 	}
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", localruntime.Registration{ID: "site", Agent: "agent"}, 201, nil)
-	config, siteRoot, domain := startGatewayReleaseFixture(t, binary, tokens["agent"])
+	config, siteRoot, domain := startGatewayReleaseFixture(t, binary, tokens["agent"], adopting)
 	stop := watchWorkspaceEditFixture(t, server, config)
 	type candidate struct {
 		Name       string `json:"name"`
@@ -126,20 +135,30 @@ func TestLiveGatewayReleasePreflight(t *testing.T) {
 			t.Fatalf("public Caddy plan evidence is invalid: %s, %v", preview.Plan.Manifest, err)
 		}
 		difference := manifest.Changes[0].Diff
-		before, after := 0, 1
-		if action == "update" {
-			before, after = 1, 2
-		}
-		if difference == nil || difference.Backend != (action == "add") || difference.Routing ||
-			difference.Access == nil || *difference.Access != (delivery.GatewayAccessDiff{Before: before, After: after, Added: 1}) {
-			t.Fatalf("incorrect access and backend diff: %+v", difference)
+		if action == "adopt" {
+			if preview.Plan.Action != "adopt" || difference != nil {
+				t.Fatalf("adoption should change only route ownership: %+v", preview.Plan)
+			}
+		} else {
+			before, after := 0, 1
+			if action == "update" {
+				before, after = 1, 2
+			}
+			if difference == nil || difference.Backend != (action == "add") || difference.Routing ||
+				difference.Access == nil || *difference.Access != (delivery.GatewayAccessDiff{Before: before, After: after, Added: 1}) {
+				t.Fatalf("incorrect access and backend diff: %+v", difference)
+			}
 		}
 		send("POST", operations, "admin", localruntime.OperationInput{ID: id, Plan: *preview.Plan}, 400, nil)
 		send("POST", item+"/submit", "admin", map[string]string{"sha256": preview.Plan.SHA256}, 201, nil)
 		return *preview.Plan
 	}
 
-	initial := prepare(first, "v1", "add")
+	action := "add"
+	if adopting {
+		action = "adopt"
+	}
+	initial := prepare(first, "v1", action)
 	review := localruntime.OperationReview{SHA256: initial.SHA256, Action: "approve"}
 	send("PUT", operations+"/"+first+"/review", "admin", review, 403, nil)
 	send("PUT", operations+"/"+first+"/review", "reviewer", review, 200, nil)
@@ -186,11 +205,17 @@ func applyGatewayReleaseFixtureChange(t *testing.T, root string) {
 	if err := delivery.DecodeFile(filepath.Join(root, "gateway-one.json"), &profile); err != nil {
 		t.Fatal(err)
 	}
+	profile.Lifecycle = ""
 	profile.AccessPolicy = &delivery.GatewayAccessPolicy{DenyPathPrefixes: []string{"/independent"}}
 	profilePath := filepath.Join(root, "independent.json")
 	if err := os.WriteFile(profilePath, []byte(workspaceJSON(t, profile)), 0600); err != nil {
 		t.Fatal(err)
 	}
+	applyGatewayFixture(t, profilePath)
+}
+
+func applyGatewayFixture(t *testing.T, profilePath string) {
+	t.Helper()
 	gateway, err := delivery.LoadGateway(profilePath)
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +230,7 @@ func applyGatewayReleaseFixtureChange(t *testing.T, root string) {
 	}
 }
 
-func startGatewayReleaseFixture(t *testing.T, binary, token string) (string, string, string) {
+func startGatewayReleaseFixture(t *testing.T, binary, token string, adopting bool) (string, string, string) {
 	t.Helper()
 	root, err := os.MkdirTemp("/tmp", "plm-gateway-api-")
 	if err != nil {
@@ -295,6 +320,16 @@ func startGatewayReleaseFixture(t *testing.T, binary, token string) (string, str
 		}
 		return true
 	})
+	if adopting {
+		applyGatewayFixture(t, first)
+		makeGatewayFixtureRouteUnmanaged(t, socket)
+		var adoption delivery.GatewayProfile
+		if err := delivery.DecodeFile(first, &adoption); err != nil {
+			t.Fatal(err)
+		}
+		adoption.Lifecycle = "adopt"
+		write("gateway-one.json", []byte(workspaceJSON(t, adoption)))
+	}
 	journal := filepath.Join(root, "journal")
 	if err := os.Mkdir(journal, 0700); err != nil {
 		t.Fatal(err)

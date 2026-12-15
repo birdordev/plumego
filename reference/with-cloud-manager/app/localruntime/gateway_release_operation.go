@@ -45,6 +45,9 @@ func (a agent) gatewayReleaseOperation(ctx context.Context, op Operation, execut
 		ArtifactSHA256: op.Plan.ArtifactSHA256, BaselineSHA256: op.Plan.BaselineSHA256,
 		ProjectOriginsSHA256: origins,
 		SHA256:               delivery.GatewayProjectReleaseFingerprint(op.Plan.ArtifactSHA256, op.Plan.BaselineSHA256, origins)}
+	if op.Plan.Action == "adopt" {
+		approved.Lifecycle = op.Plan.Action
+	}
 	if previousSHA != "" {
 		if err := gateway.ObserveProjectCutoverRollback(ctx, approved, previousSHA); err != nil {
 			return "", false, operationError("cutover_rollback", err)

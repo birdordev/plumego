@@ -76,4 +76,14 @@ func TestMatchApprovedGatewayReleasePreservesLegacyAndBindsDetailedDiff(t *testi
 		t.Fatal(err)
 	}
 	check(tampered, false)
+	adopt := fresh
+	manifest.Changes[0] = delivery.GatewayReleaseChange{Domain: "example.test", Action: "adopt"}
+	if err := adopt.setGatewayReleaseManifest(manifest); err != nil || adopt.valid() {
+		t.Fatalf("adoption preview accepted as a release: %v", err)
+	}
+	adopt.Action = "adopt"
+	if err := adopt.setGatewayReleaseManifest(manifest); err != nil || !adopt.valid() {
+		t.Fatalf("invalid adoption preview: %v", err)
+	}
+	check(adopt, false)
 }

@@ -1,5 +1,6 @@
 {
-  "gateway_release.title": "Publish gateway configuration",
+  "gateway_release.title": "Gateway publication and adoption",
+  "gateway_release.adopt_domain": "Adopt {{0}}",
   "gateway_release.empty": "The connector has no gateway candidates for preflight.",
   "gateway_release.target": "Select a gateway candidate",
   "gateway_release.preflight": "Check current routes",

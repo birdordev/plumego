@@ -17,7 +17,9 @@ Caddy 和连接器与原生 LNMP 服务运行在同一台 Linux 主机上。先�
 
 每个域名指定一种来源。Compose 站点使用原有的 `bundle` 字段。多个域名可引用同一原生 LNMP 制品。连接器拒绝不同站点共用同一个回环监听端口，包括已登记原生站点的 MySQL 端口。Nginx 的上游地址和探针由制品确定。
 
-在连接器的 `gateway_profiles` 登记网关配置。对已手工配置且路由指向该站点的域名，设置 `"lifecycle": "adopt"`。运行 `site-delivery gateway-plan -gateway "$profile" -id "$operation"`，把计划导入「应用交付」并提交独立审批。接管校验旧路由与目标路由的上游一致。执行前，连接器核对制品、安装的配置、systemd 启动代次和站点就绪状态，并在同一个原生 LNMP 锁内提交路由更新。站点配置如已升级，先更新网关中的制品引用，再预检。
+对已手工配置且路由指向该站点的域名，在站点配置里设置 `"lifecycle": "adopt"`。将配置文件登记在连接器的 `gateway_release_profiles`，从「应用交付 → 网关发布与接管」选择版本、预检并提交独立审批。预览列出要接管的域名。接管只变更路由归属标识，要求当前路由与候选的上游、匹配条件和访问规则一致。执行前，连接器核对制品、已安装配置、systemd 启动代次和站点就绪状态，并在同一个原生 LNMP 锁内提交路由更新。站点已升级时，先更新网关配置中的制品引用。
+
+继续使用 CLI 时，将配置登记在 `gateway_profiles`，运行 `site-delivery gateway-plan -gateway "$profile" -id "$operation"`，再把计划导入「应用交付」审批。两条入口共用现场路由检查。
 
 按[证书绑定](site-certificate-binding.md)或 [ACME 配置](site-certificate-acme.md)管理已纳管域名的 HTTPS。启用了 `nginx_reload` 的站点会在就绪响应中提供 Nginx 版本标记，网关通过 HTTPS 验证标记与已登记制品一致。
 

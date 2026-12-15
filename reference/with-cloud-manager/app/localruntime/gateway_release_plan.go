@@ -18,7 +18,7 @@ type gatewayReleaseManifest struct {
 }
 
 func (p OperationPlan) gatewayReleaseBound() bool {
-	return p.Kind == "site-gateway" && p.Action == "apply" && p.Manifest != ""
+	return p.Kind == "site-gateway" && (p.Action == "apply" || p.Action == "adopt") && p.Manifest != ""
 }
 
 func (p OperationPlan) gatewayReleaseManifest() (gatewayReleaseManifest, bool) {
@@ -26,6 +26,10 @@ func (p OperationPlan) gatewayReleaseManifest() (gatewayReleaseManifest, bool) {
 	if !p.gatewayReleaseBound() || len(p.Manifest) > maxGatewayReleaseManifest || json.Unmarshal([]byte(p.Manifest), &m) != nil ||
 		!m.Target.valid() || m.Target.Name != p.Target || m.Target.Version != p.Version || m.Target.Generation != p.ArtifactSHA256 ||
 		!validSHA(p.BaselineSHA256) || !delivery.ValidGatewayReleaseChanges(m.Changes) || !delivery.ValidGatewayProjectOrigins(m.ProjectOrigins) || p.SHA256 != p.gatewayReleaseFingerprint() {
+		return m, false
+	}
+	adopting := p.Action == "adopt"
+	if adopting != (m.Changes[0].Action == "adopt") || adopting && len(m.ProjectOrigins) != 0 {
 		return m, false
 	}
 	canonical, err := json.Marshal(m)
@@ -43,7 +47,7 @@ func (p *OperationPlan) setGatewayReleaseManifest(m gatewayReleaseManifest) erro
 }
 
 func matchApprovedGatewayRelease(approved OperationPlan, manifest gatewayReleaseManifest, fresh OperationPlan) (bool, error) {
-	if manifest.Changes[0].Diff == nil {
+	if approved.Action == "apply" && manifest.Changes[0].Diff == nil {
 		// 已审批的旧版本按原契约核对域名及网关版本绑定。
 		snapshot, valid := fresh.gatewayReleaseManifest()
 		if !valid {

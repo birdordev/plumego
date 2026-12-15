@@ -32,6 +32,8 @@ type GatewayProfile struct {
 	AccessPolicy  *GatewayAccessPolicy `json:"access_policy,omitempty"`
 }
 
+var errGatewayLifecycle = errors.New("gateway lifecycle request would change an unrelated route")
+
 type SiteBinding struct {
 	Domain        string                   `json:"domain"`
 	Bundle        string                   `json:"bundle,omitempty"`
@@ -308,7 +310,7 @@ func (g *Gateway) plan(ctx context.Context, inspect func([]byte) error) (_ Gatew
 		return GatewayIntent{}, nil, err
 	}
 	if !g.allowsLifecycle(current) && (g.profile.Retirement == nil || !bytes.Equal(current, g.routes)) {
-		return GatewayIntent{}, nil, errors.New("gateway lifecycle request would change an unrelated route")
+		return GatewayIntent{}, nil, errGatewayLifecycle
 	}
 	guard, err := g.verifyNativeOrigins(ctx, nil)
 	if err != nil {

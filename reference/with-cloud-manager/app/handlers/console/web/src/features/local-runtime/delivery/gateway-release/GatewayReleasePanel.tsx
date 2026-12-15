@@ -5,7 +5,7 @@ import { defineConnectorPreflight } from '../connector-preflight-api'
 import { gatewayReleaseTargets } from './schema'
 
 const api = defineConnectorPreflight('gateway-release', gatewayReleaseTargets,
-  (plan) => plan.kind === 'site-gateway' && plan.action === 'apply' && Boolean(plan.manifest))
+  (plan) => plan.kind === 'site-gateway' && (plan.action === 'apply' || plan.action === 'adopt') && Boolean(plan.manifest))
 
 export function GatewayReleasePanel({ connector, saved }: { connector: string; saved: (operation: LocalOperation) => void }) {
   return <ConnectorPreflightPanel connector={connector} saved={saved} api={api} labels={{

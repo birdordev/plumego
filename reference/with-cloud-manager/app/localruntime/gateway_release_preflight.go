@@ -159,6 +159,9 @@ func prepareGatewayRelease(ctx context.Context, gateway *delivery.Gateway, targe
 	}
 	plan := OperationPlan{Kind: "site-gateway", Target: intent.Name, Version: intent.Version, Action: "apply",
 		ArtifactSHA256: intent.ArtifactSHA256, BaselineSHA256: intent.BaselineSHA256}
+	if intent.Lifecycle == "adopt" {
+		plan.Action = intent.Lifecycle
+	}
 	if err := plan.setGatewayReleaseManifest(gatewayReleaseManifest{Target: target, Changes: changes, ProjectOrigins: origins}); err != nil {
 		return nil, err
 	}

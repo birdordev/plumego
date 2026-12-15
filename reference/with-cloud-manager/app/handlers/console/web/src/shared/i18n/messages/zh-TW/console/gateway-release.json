@@ -1,5 +1,6 @@
 {
-  "gateway_release.title": "發佈閘道設定",
+  "gateway_release.title": "閘道發佈與接管",
+  "gateway_release.adopt_domain": "接管 {{0}}",
   "gateway_release.empty": "連接器尚未登記待預檢的閘道候選版本。",
   "gateway_release.target": "選擇候選閘道版本",
   "gateway_release.preflight": "核對目前路由",

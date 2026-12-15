@@ -1,5 +1,6 @@
 {
-  "gateway_release.title": "发布网关配置",
+  "gateway_release.title": "网关发布与接管",
+  "gateway_release.adopt_domain": "接管 {{0}}",
   "gateway_release.empty": "连接器尚未登记待预检的网关候选版本。",
   "gateway_release.target": "选择候选网关版本",
   "gateway_release.preflight": "核对当前路由",

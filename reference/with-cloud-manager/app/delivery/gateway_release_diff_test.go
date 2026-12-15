@@ -44,7 +44,7 @@ func TestGatewayReleaseDiffSeparatesRuleChangesFromTheBackend(t *testing.T) {
 		{"route behavior only", config(8080, false, one, two, three), GatewayRouteDiff{Routing: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			changes, err := gatewayReleaseChanges(before, tc.after)
+			changes, err := gatewayReleaseChanges(before, tc.after, false)
 			if err != nil || !reflect.DeepEqual(changes, []GatewayReleaseChange{{Domain: domain, Action: "update", Diff: &tc.want}}) {
 				t.Fatalf("unexpected decision: %+v, expected %+v, error: %v", changes, tc.want, err)
 			}

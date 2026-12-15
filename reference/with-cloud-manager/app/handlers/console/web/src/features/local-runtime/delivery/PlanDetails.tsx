@@ -131,7 +131,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     if (nativeLNMP.current_version) fields.push([translate('delivery.lnmp_previous'), nativeLNMP.current_version])
     if (nativeLNMP.current_sha256) fields.push([translate('delivery.lnmp_previous_sha'), <code>{nativeLNMP.current_sha256}</code>])
   }
-  const gatewayRelease = plan.kind === 'site-gateway' && plan.action === 'apply' && readGatewayReleasePlan(plan.manifest)
+  const gatewayRelease = plan.kind === 'site-gateway' && (plan.action === 'apply' || plan.action === 'adopt') && readGatewayReleasePlan(plan.manifest)
   if (gatewayRelease) fields.push(...gatewayReleaseFields(gatewayRelease))
   const retirement = plan.kind === 'site-gateway' && plan.action === 'retire' && readGatewayRetirement(plan.manifest)
   if (retirement) fields.push(
