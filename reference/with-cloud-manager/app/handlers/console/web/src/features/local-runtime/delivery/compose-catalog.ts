@@ -13,15 +13,32 @@ const action = z.enum(['install', 'start', 'stop', 'recreate', 'rollback', 'unin
 const template = z.enum(['web', 'static-site', 'web-postgres', 'lnmp'])
 const image = z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,220}@sha256:[a-f0-9]{64}$/u)
 
-const target = z.strictObject({
-  project: label, version, template, runtime, action, bundle_sha256: hash, generation: hash,
+const targetFields = {
+  project: label, version, template, runtime, bundle_sha256: hash, generation: hash,
   loopback_port: z.number().int().min(1024).max(65535),
+}
+const target = z.strictObject({
+  ...targetFields, action,
   editable: z.literal(true).optional(),
 }).refine((item) => !item.editable || (item.action === 'recreate' && !/^cfg-[a-f0-9]{60}$/u.test(item.version)))
 
-export type ComposeCatalogTarget = z.infer<typeof target>
+const volumeLabel = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u)
+const volumeTarget = z.strictObject({
+  ...targetFields, action: z.literal('remove-volume'), volume: volumeLabel,
+}).refine((item) => !/^cfg-[a-f0-9]{60}$/u.test(item.version))
+const volumeManifest = z.strictObject({ target: volumeTarget, name: volumeLabel, engine_sha256: hash })
 
-export const composeCatalogTargets = z.record(hash, target)
+export const composeCatalogTargets = z.record(hash, z.union([target, volumeTarget]))
+
+export function readComposeVolumeCatalogManifest(raw: string | undefined) {
+  if (!raw || raw.length > 2048) return undefined
+  try {
+    const result = volumeManifest.safeParse(JSON.parse(raw))
+    return result.success ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}
 
 const manifest = z.strictObject({
   target,

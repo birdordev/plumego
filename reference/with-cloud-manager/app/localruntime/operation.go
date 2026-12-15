@@ -269,6 +269,10 @@ func (p OperationPlan) valid() bool {
 		return valid && p.Source == "" && p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Size == 0
 	}
 	if p.composeCatalogBound() {
+		if p.Kind == composeVolumeKind {
+			_, valid := p.composeVolumeCatalogManifest()
+			return valid && p.Source == "" && p.Generation == "" && p.Origin == "" && p.Size == 0
+		}
 		_, valid := p.composeCatalogManifest()
 		return valid && p.Source == "" && p.Resource == "" && p.Generation == "" && p.Origin == "" && p.Size == 0
 	}

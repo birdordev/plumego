@@ -19,7 +19,7 @@ import { readCacheAOFRestorePlan } from './cacheAOFRestore'
 import { CacheAOFRestoreDetails } from './CacheAOFRestoreDetails'
 import { ComposeConfigDiff } from './compose/ComposeConfigDiff'
 import { ComposeUninstallDetails } from './compose/ComposeUninstallDetails'
-import { readComposeCatalogManifest } from './compose-catalog'
+import { readComposeCatalogManifest, readComposeVolumeCatalogManifest } from './compose-catalog'
 import { siteTemplateLabel } from './site-catalog'
 import { firewallPlanFields } from './firewall/FirewallPlanDetails'
 import { readFirewallPlan } from './firewall/schema'
@@ -100,6 +100,14 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   const projectRelease = plan.kind === 'site-project-release' && readProjectReleaseManifest(plan.manifest)
   if (projectRelease) fields.push(...projectReleaseFields(projectRelease))
   const compose = plan.kind === 'compose' && readComposeCatalogManifest(plan.manifest)
+  const composeVolume = plan.kind === 'compose-volume' && readComposeVolumeCatalogManifest(plan.manifest)
+  if (composeVolume) {
+    fields.push(
+      [translate('delivery.site_target'), composeVolume.target.runtime === 'docker' ? 'Docker' : 'Podman'],
+      [translate('delivery.compose_volume_name'), <code>{composeVolume.name}</code>],
+      [translate('delivery.compose_volume_engine'), <code>{composeVolume.engine_sha256}</code>],
+    )
+  }
   if (compose) {
     fields.push(
       [translate('delivery.site_target'), siteTemplateLabel(compose.target.template) + ' · ' + (compose.target.runtime === 'docker' ? 'Docker' : 'Podman')],

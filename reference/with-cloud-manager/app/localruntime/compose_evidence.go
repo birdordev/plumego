@@ -191,7 +191,7 @@ func (r *ComposeDeploymentEvidence) valid(approved composeCatalogManifest, state
 func (p OperationPlan) acceptsComposeEvidence(receipt OperationReceipt) bool {
 	needsReadback := receipt.Status == operationSucceeded ||
 		receipt.Status == operationRejected && receipt.State == composeDeploymentFailed
-	if !p.composeCatalogBound() || !needsReadback {
+	if p.Kind != "compose" || !p.composeCatalogBound() || !needsReadback {
 		return receipt.Compose == nil
 	}
 	approved, valid := p.composeCatalogManifest()

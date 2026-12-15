@@ -46,6 +46,7 @@ func composeCatalogDefinitions(ctx context.Context, cfg collectorConfig) ([]comp
 			generated.ConfigurationRoot = ""
 			generated.Bundle = filepath.Join(filepath.Dir(bundle.Profile), "bundle.json")
 			generated.Actions = actions
+			generated.VolumeCleanup = nil
 			entries = append(entries, generated)
 		}
 	}

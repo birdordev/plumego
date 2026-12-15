@@ -27,12 +27,14 @@ type composeCatalogManifest struct {
 	Uninstall        *composeUninstallPlan `json:"uninstall,omitempty"`
 }
 
-func (p OperationPlan) composeCatalogBound() bool { return p.Kind == "compose" && p.Manifest != "" }
+func (p OperationPlan) composeCatalogBound() bool {
+	return (p.Kind == "compose" || p.Kind == composeVolumeKind) && p.Manifest != ""
+}
 
 func (p OperationPlan) composeCatalogManifest() (composeCatalogManifest, bool) {
 	var m composeCatalogManifest
-	if !p.composeCatalogBound() || len(p.Manifest) > 8<<10 || json.Unmarshal([]byte(p.Manifest), &m) != nil ||
-		!m.Target.valid() || m.Target.Project != p.Target || m.Target.Version != p.Version || m.Target.Action != p.Action ||
+	if p.Kind != "compose" || len(p.Manifest) > 8<<10 || json.Unmarshal([]byte(p.Manifest), &m) != nil ||
+		!m.Target.valid() || m.Target.Volume != "" || m.Target.Project != p.Target || m.Target.Version != p.Version || m.Target.Action != p.Action ||
 		m.Resolved.Project != p.Target || m.Resolved.Version != p.Version || m.Resolved.Action != p.Action ||
 		normalizedComposeRuntime(m.Resolved.Runtime) != m.Target.Runtime || !validSHA(m.Resolved.EngineSHA256) ||
 		!validSHA(m.Resolved.ConfigSHA256) || !validSHA(m.InstancesSHA) || !validSHA(m.DependenciesSHA) ||

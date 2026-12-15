@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"with-cloud-manager/app/delivery"
@@ -31,7 +32,7 @@ func composeCatalogPreflights() connectorPreflights[composeCatalogTargets, compo
 func (t composeCatalogTargets) empty() bool { return len(t) == 0 }
 
 func (t composeCatalogTargets) valid() bool {
-	if t == nil || len(t) > maxComposeCatalogBundles*6+maxComposeRevisionRoots*delivery.MaxComposeRevisions*4 {
+	if t == nil || len(t) > maxComposeCatalogBundles*(6+maxComposeVolumeCleanup)+maxComposeRevisionRoots*delivery.MaxComposeRevisions*4 {
 		return false
 	}
 	for key, item := range t {
@@ -54,6 +55,10 @@ func (i composeCatalogInput) matches(t composeCatalogTargets) bool {
 }
 
 func (i composeCatalogInput) matchesPlan(p OperationPlan) bool {
+	if p.Kind == composeVolumeKind {
+		m, ok := p.composeVolumeCatalogManifest()
+		return ok && p.valid() && i.Draft == nil && m.Target.key() == i.Profile && m.Target.Generation == i.Generation
+	}
 	m, ok := p.composeCatalogManifest()
 	target := m.authorizationTarget()
 	return ok && p.valid() && target.key() == i.Profile && target.Generation == i.Generation &&
@@ -61,12 +66,26 @@ func (i composeCatalogInput) matchesPlan(p OperationPlan) bool {
 }
 
 func (i composeCatalogInput) matchesCatalogPlan(t composeCatalogTargets, p OperationPlan) bool {
+	if p.Kind == composeVolumeKind {
+		m, ok := p.composeVolumeCatalogManifest()
+		return ok && i.matchesPlan(p) && t[i.Profile] == m.Target
+	}
 	m, ok := p.composeCatalogManifest()
 	return ok && i.matchesPlan(p) && t[i.Profile] == m.authorizationTarget()
 }
 
 func checkComposeCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
-	m, ok := plan.composeCatalogManifest()
+	var target composeCatalogTarget
+	var ok bool
+	if plan.Kind == composeVolumeKind {
+		var m composeVolumeCatalogManifest
+		m, ok = plan.composeVolumeCatalogManifest()
+		target = m.Target
+	} else {
+		var m composeCatalogManifest
+		m, ok = plan.composeCatalogManifest()
+		target = m.authorizationTarget()
+	}
 	if !ok {
 		return ErrConflict
 	}
@@ -74,7 +93,6 @@ func checkComposeCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, 
 	if err != nil {
 		return err
 	}
-	target := m.authorizationTarget()
 	if t[target.key()] != target {
 		return ErrConflict
 	}
@@ -110,6 +128,12 @@ func prepareComposeCatalog(ctx context.Context, cfg collectorConfig, work compos
 	bound, err := entry.bindTarget(target, profile)
 	if err != nil || bound != target || !entry.bindsComposeImages(bundle.Application) {
 		return nil, errors.Join(ErrConflict, err)
+	}
+	if target.Action == composeVolumeRemove {
+		if !slices.Contains(entry.VolumeCleanup, target.Volume) {
+			return nil, ErrConflict
+		}
+		return prepareComposeCatalogVolume(ctx, target, profile)
 	}
 	if target.Action == composeUninstallAction {
 		return prepareComposeUninstall(ctx, work, target, profile, entry)

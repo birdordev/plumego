@@ -29,7 +29,8 @@ try {
   await rm(cache, { recursive: true, force: true })
 }
 const { setSession, requestVersionedOperation, clearOperationAttempts, catalogAttempt, pendingCatalogLaunch,
-  clearCatalogAttempts, sendCatalogLaunch, submitBatch, lookupBatchByKey, parseDrainReport, readGatewayRetirement, localPlan, readComposeCatalogManifest, composeDeploymentEvidence } = modules
+  clearCatalogAttempts, sendCatalogLaunch, submitBatch, lookupBatchByKey, parseDrainReport, readGatewayRetirement, localPlan, parsePlan,
+  composeCatalogTargets, readComposeCatalogManifest, readComposeVolumeCatalogManifest, composeDeploymentEvidence } = modules
 
 const project = '/v1/tenants/lab/projects/compute'
 const target = project + '/instance-operations'
@@ -112,6 +113,24 @@ test('lists only missing, registry-qualified images of an approved Compose relea
     current_config_sha256: hash }), undefined)
   const { pull_images: _pullImages, ...legacy } = plan
   assert.deepEqual(parse(legacy), legacy)
+})
+
+test('binds a Compose cleanup preview to its catalog volume and blocks direct plan import', () => {
+  const hash = 'a'.repeat(64)
+  const target = { project: 'shop', version: 'v1', template: 'web-postgres', runtime: 'podman', action: 'remove-volume',
+    bundle_sha256: hash, generation: hash, loopback_port: 8443, volume: 'database' }
+  const manifest = JSON.stringify({ target, name: 'shop-database', engine_sha256: hash })
+  const plan = { kind: 'compose-volume', target: 'shop', version: 'v1', resource: 'database', action: 'remove-volume',
+    sha256: hash, artifact_sha256: hash, baseline_sha256: hash, manifest }
+  assert.deepEqual(composeCatalogTargets.parse({ [hash]: target }), { [hash]: target })
+  assert.equal(readComposeVolumeCatalogManifest(manifest)?.name, 'shop-database')
+  assert.deepEqual(localPlan.parse(plan), plan)
+  assert.equal(localPlan.safeParse({ ...plan, resource: 'credentials' }).success, false)
+  assert.equal(localPlan.safeParse({ ...plan, target: 'other-project' }).success, false)
+  assert.equal(composeCatalogTargets.safeParse({ [hash]: { ...target, editable: true } }).success, false)
+  assert.equal(parsePlan(JSON.stringify({ id: 'cleanup', plan })), undefined)
+  const { manifest: _manifest, ...legacy } = plan
+  assert.deepEqual(parsePlan(JSON.stringify({ id: 'cleanup', plan: legacy })), { id: 'cleanup', plan: legacy })
 })
 
 test('shows only public Compose values and validates observed deployment instances', () => {

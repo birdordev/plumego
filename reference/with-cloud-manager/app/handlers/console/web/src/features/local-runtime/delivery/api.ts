@@ -13,7 +13,7 @@ import { cacheAOFRestoreEvidence, readCacheAOFRestorePlan } from './cacheAOFRest
 import { clickHouseRestoreEvidence, readClickHouseRestorePlan } from './clickHouseRestore'
 import { composeDeploymentEvidence } from './compose/deployment-evidence'
 import { sameComposeUninstall } from './compose/uninstall'
-import { readComposeCatalogManifest } from './compose-catalog'
+import { readComposeCatalogManifest, readComposeVolumeCatalogManifest } from './compose-catalog'
 import { readFirewallPlan } from './firewall/schema'
 import { readQuarantineManifest, validQuarantinePath } from './quarantine/schema'
 import { projectDataBackupEvidence, projectDataRestoreEvidence, readProjectReleaseManifest } from '../projects/release-schema'
@@ -183,6 +183,13 @@ export const localPlan = z.strictObject({
     return !!certificate && certificate.domain === resource && !!version && !!baseline_sha256 &&
       !generation && !source && !origin && size === undefined
   }
+  if (kind === 'compose-volume') {
+    const volume = readComposeVolumeCatalogManifest(manifest)
+    return action === 'remove-volume' && label.safeParse(resource).success && !!version && !!baseline_sha256 &&
+      !generation && !origin && size === undefined && !source &&
+      (manifest === undefined || !!volume && volume.target.project === target && volume.target.version === version &&
+        volume.target.volume === resource)
+  }
   if (kind === 'compose' && manifest) {
     const site = readComposeCatalogManifest(manifest)
     return !!site && site.target.project === target && site.target.version === version && site.target.action === action &&
@@ -275,7 +282,7 @@ export function parsePlan(raw: string): LocalPlan | undefined {
     const result = input.safeParse(JSON.parse(raw))
     if (!result.success) return undefined
     const plan = result.data.plan
-    if (plan.kind === 'site-gateway' && plan.action === 'apply' && plan.manifest) return undefined
+    if ((plan.kind === 'site-gateway' && plan.action === 'apply' || plan.kind === 'compose-volume') && plan.manifest) return undefined
     if (plan.kind === 'site-file-quarantine' && readQuarantineManifest(plan.manifest)?.receipt_id !== result.data.id) return undefined
     if ((plan.kind === 'site-project-runtime-install' || plan.kind === 'site-container-lifecycle') && plan.generation) return undefined
     if (plan.kind === 'site-certificate-bind') {

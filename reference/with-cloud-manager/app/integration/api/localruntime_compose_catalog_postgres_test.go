@@ -35,6 +35,9 @@ func TestComposeCatalogPreflightApproval(t *testing.T) {
 	t.Run("uninstall with retained data", func(t *testing.T) {
 		checkComposeCatalogPreflightApproval(t, "succeeded", "uninstalled", false, false)
 	})
+	t.Run("named volume cleanup", func(t *testing.T) {
+		checkComposeCatalogPreflightApproval(t, "succeeded", "absent", false, false)
+	})
 }
 
 func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, diff, editing bool) {
@@ -75,6 +78,9 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 	if state == "uninstalled" {
 		plan = composeUninstallApprovalFixture(t, plan)
 	}
+	if state == "absent" {
+		plan = composeVolumeApprovalFixture()
+	}
 	var manifest struct {
 		Target    json.RawMessage
 		Pull      []string        `json:"pull_images"`
@@ -97,6 +103,9 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 		t.Fatal(err)
 	}
 	key := composeFixtureDigest(strings.Join([]string{"compose-catalog-v1", plan.Target, target.Version, target.Action}, "\x00"))
+	if plan.Kind == "compose-volume" {
+		key = composeFixtureDigest(key + "\x00" + plan.Resource)
+	}
 	targets := map[string]json.RawMessage{key: catalogTarget}
 	const preflight = editConnector + "/compose-preflights"
 	const claimURL = editConnector + "/compose-preflight-claim"
@@ -179,7 +188,9 @@ func checkComposeCatalogPreflightApproval(t *testing.T, terminal, state string, 
 		send("PUT", editConnector+"/registry-settings", "admin", json.RawMessage(registryPolicyChange(3, false)), 200, nil)
 	}
 	send("POST", operations+"/"+id+"/authorize", "agent", lease, 200, nil)
-	send("POST", operations+"/"+id+"/renew", "agent", lease, 200, nil)
+	if plan.Kind != "compose-volume" {
+		send("POST", operations+"/"+id+"/renew", "agent", lease, 200, nil)
+	}
 
 	if len(manifest.Diff) != 0 && (terminal == "succeeded" || state == "compose_deployment_failed") {
 		send("PUT", operations+"/"+id+"/receipt", "agent", result, 409, nil)
@@ -266,6 +277,15 @@ func composeCatalogApprovalFixture(t *testing.T, pulls, diff bool) localruntime.
 
 func composeFixturePlanDigest(p localruntime.OperationPlan) string {
 	return composeFixtureDigest(strings.Join([]string{"site-compose-catalog-v1", p.Target, p.Version, p.Action, p.ArtifactSHA256, p.BaselineSHA256, p.Manifest}, "\x00"))
+}
+
+func composeVolumeApprovalFixture() localruntime.OperationPlan {
+	p := localruntime.OperationPlan{Kind: "compose-volume", Target: "catalog-site", Version: "v1", Action: "remove-volume",
+		Resource: "state", ArtifactSHA256: strings.Repeat("b", 64), BaselineSHA256: strings.Repeat("f", 64)}
+	p.Manifest = `{"target":{"project":"catalog-site","version":"v1","template":"web-postgres","runtime":"podman","loopback_port":18881,"action":"remove-volume","bundle_sha256":"` +
+		strings.Repeat("e", 64) + `","generation":"` + strings.Repeat("d", 64) + `","volume":"state"},"name":"catalog-site_state","engine_sha256":"` + strings.Repeat("c", 64) + `"}`
+	p.SHA256 = composeFixturePlanDigest(p)
+	return p
 }
 
 func composeEditApprovalFixture(t *testing.T, original localruntime.OperationPlan) localruntime.OperationPlan {

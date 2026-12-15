@@ -196,7 +196,7 @@ cloud-manager local-kubernetes plan /absolute/private/connector.json example-app
 
 ## 单独审批 Compose 命名卷清理
 
-清理会删除卷数据，需要独立提交和批准。确认备份并解除所有容器引用后，在站点生成单卷计划。停止的容器如果仍挂载该卷，也会阻止清理。
+清理会删除卷数据，需要独立提交和批准。确认备份并解除所有容器引用后，在站点生成单卷计划。停止的容器如果仍挂载该卷，也会阻止清理。 已登记的命名卷也可从控制台发起同类预检。 [Compose 站点目录](../operations/compose-site-catalog.md)
 
 ```sh
 cloud-manager local-compose plan-volume /absolute/private/compose-profile.json example-project state

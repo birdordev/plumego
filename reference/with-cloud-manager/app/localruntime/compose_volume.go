@@ -37,7 +37,7 @@ func volumeConfiguration(ctx context.Context, profile ComposeProfile, volume str
 	target, exists := model.Volumes[volume]
 	if !exists || target.External || !validLabel.MatchString(target.Name) ||
 		target.Driver != "" && target.Driver != "local" || len(target.DriverOpts) != 0 {
-		return volumeTarget{}, errComposePlan
+		return volumeTarget{}, errors.Join(errComposePlan, ErrConflict)
 	}
 	return volumeTarget{name: target.Name, artifact: digest(config)}, nil
 }
@@ -68,7 +68,7 @@ func (p ComposeProfile) inspectVolume(ctx context.Context, client *http.Client, 
 	if volume.Name != name || volume.Driver != "local" || volume.Scope != "local" ||
 		len(volume.Options) != 0 || volume.CreatedAt.IsZero() ||
 		volume.Labels[projectLabel] != p.Project || volume.Labels[volumeLabel] != logical {
-		return "", errComposePlan
+		return "", errors.Join(errComposePlan, ErrConflict)
 	}
 	proof, err := json.Marshal(volume)
 	if err != nil {
@@ -77,9 +77,21 @@ func (p ComposeProfile) inspectVolume(ctx context.Context, client *http.Client, 
 	return digest(proof), nil
 }
 
-func volumePlan(profile ComposeProfile, target volumeTarget, volume, baseline string) (OperationPlan, error) {
+func volumePlan(profile ComposeProfile, target volumeTarget, volume, baseline string, catalog *composeCatalogTarget) (OperationPlan, error) {
 	plan := OperationPlan{Kind: composeVolumeKind, Target: profile.Project, Resource: volume, Action: composeVolumeRemove,
 		Version: profile.Version, ArtifactSHA256: target.artifact, BaselineSHA256: baseline}
+	if catalog != nil {
+		body, err := json.Marshal(composeVolumeCatalogManifest{Target: *catalog, Name: target.name, EngineSHA: digest([]byte(profile.EngineID))})
+		if err != nil {
+			return OperationPlan{}, err
+		}
+		plan.Manifest = string(body)
+		plan.SHA256 = plan.composeCatalogFingerprint()
+		if !plan.valid() {
+			return OperationPlan{}, errComposePlan
+		}
+		return plan, nil
+	}
 	wire, err := json.Marshal(struct {
 		OperationPlan
 		Engine  string
@@ -103,7 +115,7 @@ func (p ComposeProfile) checkVolumeUnused(ctx context.Context, client *http.Clie
 			return err
 		}
 		if attached {
-			return errComposePlan
+			return errors.Join(errComposePlan, ErrConflict)
 		}
 		return nil
 	}
@@ -116,13 +128,16 @@ func (p ComposeProfile) checkVolumeUnused(ctx context.Context, client *http.Clie
 	if err := dockerGet(ctx, client, "http://docker", "/containers/json", query, &items); err != nil {
 		return err
 	}
-	if items == nil || len(items) != 0 {
+	if items == nil {
 		return errComposePlan
+	}
+	if len(items) != 0 {
+		return errors.Join(errComposePlan, ErrConflict)
 	}
 	return nil
 }
 
-func previewComposeVolume(ctx context.Context, client *http.Client, profile ComposeProfile, logical string) (OperationPlan, error) {
+func previewComposeVolume(ctx context.Context, client *http.Client, profile ComposeProfile, logical string, catalog *composeCatalogTarget) (OperationPlan, error) {
 	target, err := volumeConfiguration(ctx, profile, logical)
 	if err != nil {
 		return OperationPlan{}, err
@@ -131,8 +146,11 @@ func previewComposeVolume(ctx context.Context, client *http.Client, profile Comp
 		return OperationPlan{}, errors.Join(errComposePlan, err)
 	}
 	fingerprint, err := profile.inspectVolume(ctx, client, logical, target.name)
-	if err != nil || fingerprint == "" {
+	if err != nil {
 		return OperationPlan{}, errors.Join(errComposePlan, err)
+	}
+	if fingerprint == "" {
+		return OperationPlan{}, errors.Join(errComposePlan, ErrConflict)
 	}
 	if err := profile.checkVolumeUnused(ctx, client, target.name); err != nil {
 		return OperationPlan{}, errors.Join(errComposePlan, err)
@@ -140,7 +158,7 @@ func previewComposeVolume(ctx context.Context, client *http.Client, profile Comp
 	if err := profile.verifyEngine(ctx, client); err != nil {
 		return OperationPlan{}, errors.Join(errComposePlan, err)
 	}
-	return volumePlan(profile, target, logical, fingerprint)
+	return volumePlan(profile, target, logical, fingerprint, catalog)
 }
 
 func removeComposeVolumeOperation(ctx context.Context, cfg collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool, error) {
@@ -158,7 +176,15 @@ func removeComposeVolumeOperation(ctx context.Context, cfg collectorConfig, op O
 	if err != nil {
 		return "", false, err
 	}
-	described, err := volumePlan(profile, target, plan.Resource, plan.BaselineSHA256)
+	var catalog *composeCatalogTarget
+	if plan.composeCatalogBound() {
+		m, ok := plan.composeVolumeCatalogManifest()
+		if !ok || m.Target.Runtime != normalizedComposeRuntime(profile.Runtime) {
+			return "", false, errComposePlan
+		}
+		catalog = &m.Target
+	}
+	described, err := volumePlan(profile, target, plan.Resource, plan.BaselineSHA256, catalog)
 	if err != nil || described != plan {
 		return "", false, errors.Join(errComposePlan, err)
 	}
@@ -170,6 +196,9 @@ func removeComposeVolumeOperation(ctx context.Context, cfg collectorConfig, op O
 		return "", false, operationError("readback", err)
 	}
 	if baseline == "" {
+		if catalog != nil && execute {
+			return "", false, operationError("readback", errComposePlan)
+		}
 		if err := profile.verifyEngine(ctx, client); err != nil {
 			return "", false, operationError("engine", err)
 		}
@@ -183,6 +212,11 @@ func removeComposeVolumeOperation(ctx context.Context, cfg collectorConfig, op O
 	}
 	if beforeWrite == nil {
 		return "", false, operationError("authorization", ErrConflict)
+	}
+	if catalog != nil {
+		if err := verifyComposeVolumeCatalog(cfg, profile, *catalog); err != nil {
+			return "", false, operationError("authorization", err)
+		}
 	}
 	if err := beforeWrite(ctx); err != nil {
 		return "", false, operationError("authorization", err)

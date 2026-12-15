@@ -9,7 +9,9 @@
   "delivery.compose_catalog_images": "Services and pinned images",
   "delivery.compose_catalog_volumes": "External volumes",
   "delivery.compose_catalog_loopback": "Loopback listener",
-  "delivery.compose_catalog_prepare": "Check deployment",
+  "delivery.compose_volume_name": "Actual volume name",
+  "delivery.compose_volume_engine": "Engine identity digest",
+  "delivery.compose_catalog_prepare": "Run preflight",
   "delivery.compose_deployment_failed": "Deployment failed",
   "delivery.compose_catalog_pull_after_approval": "Pull from private registry after approval",
   "delivery.compose_image_preparation_failed": "Image preparation failed before deployment"

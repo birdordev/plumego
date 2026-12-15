@@ -80,7 +80,7 @@ func RunCompose(ctx context.Context, args []string, output io.Writer) error {
 	}
 	defer close()
 	if args[0] == "plan-volume" {
-		plan, err := previewComposeVolume(ctx, client, profile, args[3])
+		plan, err := previewComposeVolume(ctx, client, profile, args[3], nil)
 		if err != nil {
 			return err
 		}

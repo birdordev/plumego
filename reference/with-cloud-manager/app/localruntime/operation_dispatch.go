@@ -37,7 +37,7 @@ func (s Store) ClaimOperation(ctx context.Context, token string, scope identity.
 			SELECT operation_id FROM cmp_local_operations`+operationScope+` AND status='approved'
 			AND plan->>'kind' NOT IN ('workspace-text-edit','workspace-recycle','workspace-blob-upload','site-firewall','`+siteQuarantineKind+`','workspace-move','workspace-archive','`+podmanResourceKind+`','`+dockerResourceKind+`','`+siteCertificateBindingKind+`','`+nativeLNMPReleaseKind+`','`+SiteRecoveryDrillKind+`','`+projectRuntimeInstallKind+`','`+containerLifecycleKind+`','`+pvcRecoveryKind+`','`+postgresPITRKind+`','`+mysqlPITRKind+`','`+keeperApprovalKind+`','`+chRestoreKind+`','`+cacheAOFRestoreKind+`')
 			AND NOT (plan->>'kind'='site-gateway' AND plan->>'action' IN ('apply','retire') AND COALESCE(plan->>'manifest','')<>'')
-			AND NOT (plan->>'kind'='compose' AND COALESCE(plan->>'manifest','')<>'')
+			AND NOT (plan->>'kind' IN ('compose','`+composeVolumeKind+`') AND COALESCE(plan->>'manifest','')<>'')
 			AND NOT (plan->>'kind'='site-project-release' AND COALESCE(plan->>'manifest','')<>'')
 			AND NOT (plan->>'kind'='site-systemd' AND COALESCE(plan->>'resource','')<>'')
 			AND plan->>'kind' NOT IN ('site-process','site-mount')

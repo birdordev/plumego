@@ -11,6 +11,7 @@ import (
 
 const maxComposeCatalogBundles = 16
 const maxComposeRevisionRoots = 4
+const maxComposeVolumeCleanup = 8
 
 type composeCatalogEntry struct {
 	Bundle              string            `json:"bundle"`
@@ -18,6 +19,7 @@ type composeCatalogEntry struct {
 	RegistryCredentials map[string]string `json:"registry_credentials,omitempty"`
 	RegistryRefs        []string          `json:"registry_refs,omitempty"`
 	ConfigurationRoot   string            `json:"configuration_revisions,omitempty"`
+	VolumeCleanup       []string          `json:"volume_cleanup,omitempty"`
 	uninstallGateways   []string
 }
 
@@ -31,6 +33,7 @@ type composeCatalogTarget struct {
 	BundleSHA    string `json:"bundle_sha256"`
 	Generation   string `json:"generation"`
 	Editable     bool   `json:"editable,omitempty"`
+	Volume       string `json:"volume,omitempty"`
 }
 
 func validComposeCatalogTemplate(name string) bool {
@@ -41,11 +44,19 @@ func composeCatalogKey(project, version, action string) string {
 	return digest([]byte("compose-catalog-v1\x00" + project + "\x00" + version + "\x00" + action))
 }
 
-func (t composeCatalogTarget) key() string { return composeCatalogKey(t.Project, t.Version, t.Action) }
+func (t composeCatalogTarget) key() string {
+	key := composeCatalogKey(t.Project, t.Version, t.Action)
+	if t.Volume == "" {
+		return key
+	}
+	return digest([]byte(key + "\x00" + t.Volume))
+}
 
 func (t composeCatalogTarget) valid() bool {
+	validAction := composeCatalogAction(t.Action) && t.Volume == "" ||
+		t.Action == composeVolumeRemove && validLabel.MatchString(t.Volume) && !delivery.IsComposeRevision(t.Version)
 	return validLabel.MatchString(t.Project) && validLabel.MatchString(t.Version) && validComposeCatalogTemplate(t.Template) &&
-		(t.Runtime == "docker" || t.Runtime == "podman") && composeCatalogAction(t.Action) &&
+		(t.Runtime == "docker" || t.Runtime == "podman") && validAction &&
 		(!t.Editable || t.Action == "recreate" && !delivery.IsComposeRevision(t.Version)) &&
 		t.LoopbackPort >= 1024 && t.LoopbackPort <= 65535 && validSHA(t.BundleSHA) && validSHA(t.Generation)
 }
@@ -58,7 +69,8 @@ func (cfg collectorConfig) validComposeCatalog() bool {
 	seen := make(map[string]bool, len(cfg.ComposeCatalog))
 	revisions := make(map[string]bool, maxComposeRevisionRoots)
 	for _, entry := range cfg.ComposeCatalog {
-		if !cleanAbsolute(entry.Bundle) || len(entry.Actions) == 0 || len(entry.Actions) > 6 || seen[entry.Bundle] {
+		if !cleanAbsolute(entry.Bundle) || len(entry.Actions)+len(entry.VolumeCleanup) == 0 || len(entry.Actions) > 6 ||
+			len(entry.VolumeCleanup) != 0 && !validNames(entry.VolumeCleanup, maxComposeVolumeCleanup) || seen[entry.Bundle] {
 			return false
 		}
 		seen[entry.Bundle] = true
@@ -132,15 +144,25 @@ func composeCatalogEntries(ctx context.Context, cfg collectorConfig) (composeCat
 		if runtime == "" {
 			runtime = "docker"
 		}
+		base := composeCatalogTarget{Project: bundle.Application.Name, Version: bundle.Application.Version,
+			Template: bundle.Application.Template, Runtime: runtime, LoopbackPort: bundle.Target.Port, BundleSHA: bundle.SHA256}
+		definitions := make([]composeCatalogTarget, 0, len(entry.Actions)+len(entry.VolumeCleanup))
 		for _, action := range entry.Actions {
+			t := base
+			t.Action, t.Editable = action, action == "recreate" && entry.ConfigurationRoot != ""
+			definitions = append(definitions, t)
+		}
+		for _, volume := range entry.VolumeCleanup {
+			t := base
+			t.Action, t.Volume = composeVolumeRemove, volume
+			definitions = append(definitions, t)
+		}
+		for _, t := range definitions {
 			policy := entry
-			if action == composeUninstallAction {
+			if t.Action == composeUninstallAction {
 				policy.uninstallGateways = slices.Clone(cfg.GatewayProfiles)
 				slices.Sort(policy.uninstallGateways)
 			}
-			t := composeCatalogTarget{Project: bundle.Application.Name, Version: bundle.Application.Version,
-				Template: bundle.Application.Template, Runtime: runtime, LoopbackPort: bundle.Target.Port, Action: action, BundleSHA: bundle.SHA256}
-			t.Editable = action == "recreate" && entry.ConfigurationRoot != ""
 			key := t.key()
 			if _, exists := targets[key]; exists {
 				return make(composeCatalogTargets), nil, errors.Join(catalogErr, ErrConflict)

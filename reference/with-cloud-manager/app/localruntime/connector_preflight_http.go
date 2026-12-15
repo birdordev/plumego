@@ -73,8 +73,8 @@ func nativeLNMPPreflightHTTP() connectorPreflightHTTP[NativeLNMPTargets, NativeL
 
 func composeCatalogHTTP() connectorPreflightHTTP[composeCatalogTargets, composeCatalogInput] {
 	return connectorPreflightHTTP[composeCatalogTargets, composeCatalogInput]{
-		preflights: composeCatalogPreflights(), segment: "compose", operationName: "ComposeSite", description: "versioned Compose site deployments",
-		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 128 << 10, receiptLimit: localOperationPlanLimit,
+		preflights: composeCatalogPreflights(), segment: "compose", operationName: "ComposeSite", description: "versioned Compose site deployments and named volume cleanup",
+		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 256 << 10, receiptLimit: localOperationPlanLimit,
 	}
 }
 

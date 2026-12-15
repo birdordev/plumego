@@ -102,12 +102,12 @@ func TestPodmanComposeVolumeFingerprintBindsNativeCreationTime(t *testing.T) {
 		t.Fatalf("a same-second replacement was indistinguishable: %q %q", a, b)
 	}
 	target := volumeTarget{name: "site_state", artifact: strings.Repeat("b", 64)}
-	podman, err := volumePlan(profile, target, "state", a)
+	podman, err := volumePlan(profile, target, "state", a, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	profile.Runtime = ""
-	docker, err := volumePlan(profile, target, "state", a)
+	docker, err := volumePlan(profile, target, "state", a, nil)
 	if err != nil || podman.SHA256 == docker.SHA256 {
 		t.Fatalf("approval was reusable across engines: %v", err)
 	}
