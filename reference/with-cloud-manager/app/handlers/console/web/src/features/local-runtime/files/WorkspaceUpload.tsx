@@ -158,17 +158,30 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
     if (!current) return
     if (!allowsWorkspacePath(site, 'upload', current.manifest.path)) throw new Error(translate('workspace_files.path_denied'))
     const id = await submitWorkspaceUpload(target, current.manifest.id, signal)
-    setReceipt(id)
-    submitted?.(id)
+    await completeSubmission(id, signal)
+  }
+
+  async function completeSubmission(id: string, signal: AbortSignal) {
+    signal.throwIfAborted()
     await persist()
+    signal.throwIfAborted()
+    setReceipt(id)
     setCheckpoint(undefined)
     draft.current = null
     selectFile(undefined)
+    submitted?.(id)
   }
 
   async function discard(current: UploadCheckpoint | undefined, signal: AbortSignal) {
     if (!current) return
-    await discardWorkspaceUpload(target, current.manifest.id, signal)
+    try {
+      await discardWorkspaceUpload(target, current.manifest.id, signal)
+    } catch (error) {
+      if (!(error instanceof ConsoleRequestError && error.status === 409)) throw error
+      const id = await submitWorkspaceUpload(target, current.manifest.id, signal)
+      await completeSubmission(id, signal)
+      return
+    }
     await persist()
     draft.current = null
     setCheckpoint(undefined)

@@ -183,6 +183,14 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	if quotaManaged {
 		assertWorkspaceUploadQuotaManagement(t, send, size)
 	}
+	if quotaManaged {
+		draft := m
+		draft.ID = "93af282a-bfa4-4043-91ea-6844e876a6b1"
+		send("POST", root, writer, workspaceJSON(t, draft), 201, nil)
+		send("DELETE", root+"/"+draft.ID, writer, "", 200, nil)
+		send("DELETE", root+"/"+draft.ID, writer, "", 200, nil)
+		send("GET", root+"/"+draft.ID, writer, "", 404, nil)
+	}
 	var checkpoint localruntime.WorkspaceUploadState
 	send("POST", root, writer, workspaceJSON(t, m), 201, &checkpoint)
 	if quotaManaged {
@@ -208,6 +216,7 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	var op localruntime.Operation
 	send("POST", target+"/submit", writer, "", 201, &op)
 	send("POST", target+"/submit", writer, "", 201, nil)
+	send("DELETE", target, writer, "", 409, nil)
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("unapproved upload reached the site")
 	}
@@ -249,6 +258,30 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	if written != size || fmt.Sprintf("%x", sum.Sum(nil)) != m.SHA256 {
 		t.Fatal("site content differs from approved binary input")
 	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_local_workspace_uploads SET expires_at=statement_timestamp()-interval '1 second'
+		WHERE (tenant_id,project_id,connector_id,upload_id)=('tenant','project','site',$1)`, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbutil.WithTransaction(t.Context(), db, nil, func(tx *sql.Tx) error {
+		return localruntime.PruneWorkspaceUploads(t.Context(), tx, "tenant", "project")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	send("GET", target, writer, "", 404, nil)
+	var recovered localruntime.Operation
+	send("POST", target+"/submit", writer, "", 201, &recovered)
+	if recovered.ID != op.ID || recovered.Plan != op.Plan || recovered.Receipt == nil || recovered.Receipt.State != "uploaded" {
+		t.Fatalf("upload retry lost the original operation: %+v", recovered)
+	}
+	send("DELETE", target, writer, "", 409, nil)
+	if delegated {
+		send("POST", target+"/submit", deniedWriter, "", 404, nil)
+	}
+	if quotaManaged {
+		send("PUT", workspaceUploadQuotaTestRoute, "admin",
+			fmt.Sprintf(`{"revision":2,"session_limit":1,"byte_limit":%d}`, size), 200, nil)
+	}
+	send("POST", root, writer, workspaceJSON(t, m), 409, nil)
 }
 
 func assertWorkspaceUploadReservation(t *testing.T, db *sql.DB, app http.Handler, token string,

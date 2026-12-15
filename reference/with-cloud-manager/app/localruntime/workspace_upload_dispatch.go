@@ -22,6 +22,10 @@ func (s Store) SubmitWorkspaceUpload(ctx context.Context, token string, scope id
 			return err
 		}
 		record, err := readWorkspaceUpload(ctx, tx, scope, connector, id)
+		if errors.Is(err, ErrMissing) {
+			result, err = readSubmittedWorkspaceUpload(ctx, tx, actor, connector, id)
+			return err
+		}
 		if err != nil {
 			return err
 		}
@@ -64,6 +68,19 @@ func (s Store) SubmitWorkspaceUpload(ctx context.Context, token string, scope id
 	return result, err
 }
 
+func readSubmittedWorkspaceUpload(ctx context.Context, tx *sql.Tx, actor identity.Scope, connector, id string) (Operation, error) {
+	result, err := scanOperation(tx.QueryRowContext(ctx, `SELECT `+operationFields+` FROM cmp_local_operations`+
+		operationKey+` AND requester=$5 AND plan->>'kind'=$6`,
+		actor.Tenant, actor.Project, connector, id, actor.Principal, workspaceUploadKind))
+	if err != nil {
+		return Operation{}, err
+	}
+	if _, err := checkWorkspaceWriter(ctx, tx, actor, connector, result.Plan.Target); err != nil {
+		return Operation{}, err
+	}
+	return result, nil
+}
+
 func (s Store) discardWorkspaceUpload(ctx context.Context, token string, scope identity.Scope, connector, id string) error {
 	if !workspaceJobID.MatchString(id) {
 		return ErrInvalid
@@ -71,6 +88,11 @@ func (s Store) discardWorkspaceUpload(ctx context.Context, token string, scope i
 	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		actor, revision, err := lockWorkspaceUploadActor(ctx, tx, token, scope)
 		if err != nil {
+			return err
+		}
+		if _, err := readSubmittedWorkspaceUpload(ctx, tx, actor, connector, id); err == nil {
+			return ErrConflict
+		} else if !errors.Is(err, ErrMissing) {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `DELETE FROM cmp_local_workspace_uploads

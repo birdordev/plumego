@@ -97,7 +97,8 @@ func (s Store) StartWorkspaceUpload(ctx context.Context, token string, scope ide
 		}
 		err = tx.QueryRowContext(ctx, `INSERT INTO cmp_local_workspace_uploads
 			(tenant_id,project_id,connector_id,upload_id,requester,requester_revision,manifest,site_key,expires_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,statement_timestamp()+interval '1 hour')
+			SELECT $1,$2,$3,$4,$5,$6::bigint,$7::jsonb,$8,statement_timestamp()+interval '1 hour'
+			WHERE NOT EXISTS (SELECT FROM cmp_local_operations`+operationKey+`)
 			ON CONFLICT DO NOTHING RETURNING upload_id,next_offset,expires_at,submitted`,
 			scope.Tenant, scope.Project, connector, m.ID, actor.Principal, revision, raw, key).
 			Scan(&result.ID, &result.NextOffset, &result.ExpiresAt, &result.Submitted)

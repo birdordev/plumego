@@ -95,6 +95,9 @@ func workspaceUploadHints(hints map[string]openapi.Op, operation func(string, st
 	} {
 		hints[route.key] = operation(route.name, route.status, route.description, !strings.HasPrefix(route.key, "GET "))
 	}
+	discard := hints["DELETE "+workspaceUploadItemRoute]
+	discard.Responses["409"] = openapi.Response{Description: "This upload already has an operation; repeat submit to retrieve it"}
+	hints["DELETE "+workspaceUploadItemRoute] = discard
 	fetch := operation("fetchWorkspaceUploadPart", "200", "Fetch an encrypted upload part for an approved site lease", true)
 	fetch.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
 	hints["POST "+workspaceUploadFetchRoute] = fetch

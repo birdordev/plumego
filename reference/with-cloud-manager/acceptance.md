@@ -425,6 +425,10 @@
 
 独立 PostgreSQL 18.4 以竞态检查运行网站统计的 API 夹具，日历史、历史回填和采集源健康三个用例通过。数据库夹具独立验证汇总与告警合同。 [网站访问统计](docs/inventory/local-connectors.md#网站访问统计)
 
+## 上传撤销与回执恢复验收记录
+
+2026-12-16 使用独立 PostgreSQL 18.4、现有连接器和实际文件校验上传撤销。已提交的草稿用原编号撤销会返回 409，清理密文后仍可重取原操作单，使用原编号无法重建草稿。无权限的其他申请者不能通过重试读取操作。普通、范围授权和委派场景通过竞态检测，独立的 256 MiB 用例通过实际发布、摘要读回和回执恢复。实际 Chrome 使用接口夹具验证简体中文、繁体中文和英文在收到撤销冲突后找回原编号，再清除 IndexedDB 中的加密断点。 [上传操作说明](docs/operations/application-delivery.md#控制台文件上传)
+
 ## 运行时安装排他发布验收记录
 
 2026-12-16 在 Colima 的隔离 Ubuntu 24.04 arm64 使用实际 Linux 文件系统运行 `TestAcceptanceRuntimeInstallPreservesConcurrentTarget` 和 `TestAcceptanceRuntimeInstallRechecksAfterAuthorization`。修复前，授权期间创建的同名空目录被覆盖，替换后的语言目录也接收了安装。修复后两种情况均中止，已有安装在授权期间变更时也不会返回旧回执。并发相同版本安装、并行版本、归档校验、授权拒绝与只读补报用例一并通过。验收使用测试可执行制品。 [操作说明](docs/operations/project-runtime-console.md#审批与读回)
