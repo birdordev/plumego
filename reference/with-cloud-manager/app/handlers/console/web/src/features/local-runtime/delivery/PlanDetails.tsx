@@ -7,6 +7,7 @@ import { gatewayReleaseFields } from './gateway-release/GatewayReleaseFields'
 import { readGatewayRetirement } from './gateway-retirement'
 import { readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySelfSignedManifest } from './gateway-certificate'
 import { nativeLNMPModeLabel, readNativeLNMPApproval } from './native-lnmp'
+import { NativeLNMPConfigChanges } from './native-lnmp/NativeLNMPConfigChanges'
 import { dateText } from '../format'
 import { operationActionLabel, operationKindLabel, operationReceiptLabel } from './labels'
 import { readPVCRecoveryPlan } from './pvcRecovery'
@@ -130,6 +131,9 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     fields.push([translate('delivery.lnmp_host'), <code>{nativeLNMP.host_sha256}</code>])
     if (nativeLNMP.current_version) fields.push([translate('delivery.lnmp_previous'), nativeLNMP.current_version])
     if (nativeLNMP.current_sha256) fields.push([translate('delivery.lnmp_previous_sha'), <code>{nativeLNMP.current_sha256}</code>])
+    if (nativeLNMP.config_diff) fields.push([
+      translate('native_lnmp_diff.title'), <NativeLNMPConfigChanges changes={nativeLNMP.config_diff} />,
+    ])
   }
   const gatewayRelease = plan.kind === 'site-gateway' && (plan.action === 'apply' || plan.action === 'adopt') && readGatewayReleasePlan(plan.manifest)
   if (gatewayRelease) fields.push(...gatewayReleaseFields(gatewayRelease))

@@ -1,0 +1,16 @@
+{
+  "native_lnmp_diff.title": "配置变更",
+  "native_lnmp_diff.document_root": "网站文档根目录",
+  "native_lnmp_diff.configuration_directory": "配置目录",
+  "native_lnmp_diff.nginx_configuration": "Nginx 配置",
+  "native_lnmp_diff.php_fpm_configuration": "PHP-FPM 配置",
+  "native_lnmp_diff.mysql_configuration": "MySQL 配置",
+  "native_lnmp_diff.nginx_unit": "Nginx 服务单元",
+  "native_lnmp_diff.php_fpm_unit": "PHP-FPM 服务单元",
+  "native_lnmp_diff.mysql_unit": "MySQL 服务单元",
+  "native_lnmp_diff.access_log": "结构化访问日志",
+  "native_lnmp_diff.nginx_binary": "Nginx 二进制",
+  "native_lnmp_diff.php_binary": "PHP-FPM 二进制",
+  "native_lnmp_diff.mysql_binary": "MySQL 二进制",
+  "native_lnmp_diff.php_ini": "PHP 设置（php.ini）"
+}

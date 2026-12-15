@@ -62,7 +62,8 @@ func TestNativeLNMPConsolePreflightApproval(t *testing.T) {
 	target := delivery.NativeLNMPConsoleTarget{
 		Site: "website", Version: "v2", Generation: strings.Repeat("1", 64), Actions: []string{"deploy", "rollback"},
 		Plan: delivery.NativeLNMPApprovalPlan{HostSHA256: strings.Repeat("a", 64), CandidateSHA: strings.Repeat("b", 64),
-			CurrentSHA: strings.Repeat("c", 64), CurrentVersion: "v1", Mode: "reload"},
+			CurrentSHA: strings.Repeat("c", 64), CurrentVersion: "v1", Mode: "reload",
+			ConfigDiff: delivery.NativeLNMPConfigDiff{DocumentRoot: true, NginxConfiguration: true}},
 	}
 	key := target.Plan.ConsoleKey()
 	targets := localruntime.NativeLNMPTargets{key: target}
@@ -130,6 +131,11 @@ func TestNativeLNMPConsolePreflightApproval(t *testing.T) {
 	receipt(input.ID, lease.Lease, plan, 409)
 	changed := target.Plan
 	changed.HostSHA256 = strings.Repeat("d", 64)
+	receipt(input.ID, retried.Lease, planFor(input, changed), 409)
+	changed = target.Plan
+	changed.ConfigDiff.MySQLUnit = true
+	receipt(input.ID, retried.Lease, planFor(input, changed), 409)
+	changed.ConfigDiff = delivery.NativeLNMPConfigDiff{}
 	receipt(input.ID, retried.Lease, planFor(input, changed), 409)
 	receipt(input.ID, retried.Lease, plan, 200)
 	send("POST", operations, "admin", localruntime.OperationInput{ID: input.ID, Plan: plan}, 400, nil)

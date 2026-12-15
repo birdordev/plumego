@@ -25,6 +25,12 @@ Caddy 和连接器与原生 LNMP 服务运行在同一台 Linux 主机上。先�
 
 摘除域名入口时设置 `"lifecycle": "retire"` 和 `retire_domains`，将其他域名保留在 `sites`，再提交审批。该操作只控制 Caddy 域名入口，原生服务和数据仍由站点保留。需要恢复域名时，按当前活动版本生成新的路由计划。
 
+## 原生发布配置差异
+
+「应用交付 → 原生 LNMP 发布」的预检和审批页显示实际变更的配置类别，包括文档根、配置目录、Nginx／PHP-FPM／MySQL 配置与服务单元、结构化访问日志、运行时二进制和 PHP 设置。文件路径与配置原文留在站点。
+
+变更类别随计划摘要一起审批，执行时按两份制品重新计算。先更新 API 和控制台，再更新连接器和生成计划的 CLI。已提交的旧计划可以按原摘要继续处理。
+
 ## 原生站点访问统计
 
 在原生 LNMP 站点 profile 中设置 `"structured_access_log": true`。已有站点通过一次有独立配置目录的审批发布启用，随后保留该选项即可继续使用 Nginx 平滑重载。systemd 为 Nginx 服务创建权限为 `0700` 的 `/var/log/plumego-lnmp-<站点名>-nginx`，访问日志写入其中的 `access.jsonl`，权限为 `0600`。目录和文件在服务重启后保留。将工作区、文档根目录、数据库及发布制品和日志目录独立存放。 [systemd 日志目录说明](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#RuntimeDirectory=)

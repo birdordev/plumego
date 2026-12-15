@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -182,6 +183,29 @@ echo "ready";
 	check(first, true, func(context.Context) error { return errors.New("no approval") }, "", false, true)
 	check(first, true, allow, "active", true, false)
 	check(first, false, nil, "active", false, false)
+	legacy := first
+	originalPreview, err := delivery.ParseNativeLNMPApproval(legacy.Plan.Manifest, legacy.Plan.Version, legacy.Plan.Action)
+	if err != nil || !originalPreview.ConfigDiff.NginxUnit || !originalPreview.ConfigDiff.PHPFPMUnit ||
+		!originalPreview.ConfigDiff.MySQLUnit {
+		t.Fatalf("initial preview omitted a new service unit: %+v, %v", originalPreview.ConfigDiff, err)
+	}
+	withDiff := func(op Operation, diff delivery.NativeLNMPConfigDiff) Operation {
+		t.Helper()
+		preview, err := delivery.ParseNativeLNMPApproval(op.Plan.Manifest, op.Plan.Version, op.Plan.Action)
+		if err != nil {
+			t.Fatal(err)
+		}
+		preview.ConfigDiff = diff
+		body, err := json.Marshal(preview)
+		if err != nil {
+			t.Fatal(err)
+		}
+		op.Plan.Manifest = string(body)
+		op.Plan.SHA256 = delivery.NativeLNMPApprovalFingerprint(op.Plan.Target, op.Plan.Version, op.Plan.Action, op.Plan.BaselineSHA256, op.Plan.Manifest)
+		return op
+	}
+	legacy = withDiff(legacy, delivery.NativeLNMPConfigDiff{})
+	check(legacy, false, nil, "active", false, false)
 	stale := plan(&v2, &v1, "deploy", true)
 	direct, err := delivery.PlanNativeLNMPRelease(ctx, path)
 	if err != nil {
@@ -211,6 +235,18 @@ echo "ready";
 		t.Fatal("the authorized drift fixture did not reach the write authorization callback")
 	}
 	upgrade := plan(&v2, &v1, "deploy", true)
+	preview, err := delivery.ParseNativeLNMPApproval(upgrade.Plan.Manifest, upgrade.Plan.Version, upgrade.Plan.Action)
+	nginxReloadDiff := delivery.NativeLNMPConfigDiff{DocumentRoot: true, NginxConfiguration: true}
+	if err != nil || preview.ConfigDiff != nginxReloadDiff || strings.Contains(upgrade.Plan.Manifest, root) ||
+		strings.Contains(upgrade.Plan.Manifest, base.DBUser) {
+		t.Fatalf("unsafe or inaccurate native reload preview: %+v, %v", preview.ConfigDiff, err)
+	}
+	tampered := nginxReloadDiff
+	tampered.MySQLUnit = true
+	check(withDiff(upgrade, tampered), true, func(context.Context) error {
+		t.Fatal("tampered native configuration changes reached write authorization")
+		return nil
+	}, "", false, true)
 	check(upgrade, true, allow, "active", true, false)
 	check(upgrade, false, nil, "active", false, false)
 	rollback := plan(&v1, &v2, "rollback", true)

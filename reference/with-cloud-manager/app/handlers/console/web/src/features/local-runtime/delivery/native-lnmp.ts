@@ -2,12 +2,31 @@ import { z } from 'zod'
 import { translate } from '@/shared/i18n/runtime'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
+const changed = z.literal(true).optional()
+const configDiff = z.strictObject({
+  document_root: changed,
+  configuration_directory: changed,
+  nginx_configuration: changed,
+  php_fpm_configuration: changed,
+  mysql_configuration: changed,
+  nginx_unit: changed,
+  php_fpm_unit: changed,
+  mysql_unit: changed,
+  access_log: changed,
+  nginx_binary: changed,
+  php_binary: changed,
+  mysql_binary: changed,
+  php_ini: changed,
+}).refine((value) => Object.values(value).some(Boolean))
+export type NativeLNMPConfigDiff = z.infer<typeof configDiff>
+
 export const nativeLNMPManifest = z.strictObject({
   host_sha256: digest,
   candidate_sha256: digest,
   current_sha256: digest.optional(),
   current_version: z.string().min(1).max(128).optional(),
   catalog_generation: digest.optional(),
+  config_diff: configDiff.optional(),
   mode: z.enum(['install', 'restart', 'reload']),
 }).refine((value) => value.mode === 'install' ?
   !value.current_sha256 && !value.current_version : Boolean(value.current_sha256 && value.current_version))

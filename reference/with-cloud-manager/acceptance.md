@@ -419,6 +419,8 @@
 
 再次演练生成真实回执，在独立 PostgreSQL 18.4 中通过 `TestAcceptanceNativeLNMPRecoveryEvidence`。核对连接器心跳与目录发布、控制台预检、独立审批、写授权和恢复台账。通用入口拒绝绕过预检，回执缺失、测量被改写及跨操作重放均被拒绝。回执原始 RPO 5032 毫秒、RTO 14138 毫秒及摘要完整保存。两段验收各自启动，API 夹具回放时对齐数据库中该次操作的派发时间。旧版回执合同测试同时通过。 [复现命令](docs/operations/native-lnmp-recovery.md)
 
+2026-12-16 在独立 Ubuntu 24.04 arm64 复跑 `TestLiveNativeLNMPReleaseApproval`。首次安装预览记录三个服务单元，平滑重载只标记网站文档根和 Nginx 配置。改写 MySQL 服务单元标记并重算摘要仍无法取得写授权，旧计划可核对已部署版本。独立 PostgreSQL 18.4 的审批验收拒绝添加或剥离候选目录中的变更标记，目标租约回归通过。三语 Chrome 使用计划夹具验证新旧预览，检查范围对应质量规则第 17–25、26–31、35、42、45–47 项。 [原生发布配置差异](docs/operations/native-lnmp-gateway.md#原生发布配置差异)
+
 ## Caddy 网页接管验收记录
 
 2026-12-16 使用 Caddy 2.11.2、独立 PostgreSQL 18.4 与真实站点连接器运行 `TestLiveGatewayAdoptionPreflight`。HTTPS 网关连接回环站点夹具，现有手工路由通过网页接口预检并经独立审批接管。现场核对使用原路由修订，只改变归属标识。旧领取接口不能领取接管任务。注入回执丢失后，只读对账成功，数据库只记录一次写授权。后续发布的审批因路由另行修改而拒绝派发，常规发布回归同时通过。Chrome 用接口夹具验证三语窄屏的接管预览和按摘要提交。 [网关发布与接管](docs/operations/site-access-policy.md)

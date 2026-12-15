@@ -48,18 +48,17 @@ func DescribeNativeLNMPConsoleTarget(path string) (*NativeLNMPConsoleTarget, err
 	if err != nil {
 		return nil, err
 	}
-	var previousVersion string
+	var previous NativeLNMPProfile
 	if profile.Current != nil {
-		previous, _, err := profile.Current.inspect()
+		previous, _, err = profile.Current.inspect()
 		if err != nil {
 			return nil, err
 		}
 		if previous.Name != candidate.Name {
 			return nil, errLNMPRelease
 		}
-		previousVersion = previous.Version
 	}
-	plan, err := profile.describeApproval(previousVersion)
+	plan, err := profile.describeApproval(candidate, previous)
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +86,6 @@ func PlanNativeLNMPConsoleApproval(ctx context.Context, path, action, generation
 	if !hexDigestPattern.MatchString(generation) {
 		return NativeLNMPApproval{}, errLNMPRelease
 	}
-	plan, _, _, err := runNativeLNMPApproval(ctx, path, action, generation, nil, false, nil)
+	plan, _, _, err := runNativeLNMPApproval(ctx, path, action, generation, nil, true, false, nil)
 	return plan, err
 }
