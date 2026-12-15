@@ -2,9 +2,58 @@ package localruntime
 
 import (
 	"encoding/json"
+	"net"
 	"os"
 	"testing"
+	"time"
 )
+
+func TestLiveLinuxHostIOHistorySample(t *testing.T) {
+	output, disk := os.Getenv("CMP_LIVE_HOST_IO_OUTPUT"), os.Getenv("CMP_LIVE_HOST_IO_DISK")
+	if output == "" || disk == "" {
+		t.Skip("requires an isolated Linux host and a configured disk")
+	}
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	source := linuxHostSource{Disks: []string{disk}, Interfaces: []string{"lo"}}
+	first := readHostCounters(source)
+	for range 8 {
+		if _, err := conn.WriteTo([]byte("host-io-fixture"), conn.LocalAddr()); err != nil {
+			t.Fatal(err)
+		}
+		var frame [64]byte
+		if _, _, err := conn.ReadFrom(frame[:]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(20 * time.Millisecond)
+	second := readHostCounters(source)
+	block, network := diskRates(source.Disks, first, second)[disk], interfaceRates(source.Interfaces, first, second)["lo"]
+	if block == nil || block.ReadOpsPerSecond == nil || block.WriteOpsPerSecond == nil || block.BusyBPS == nil ||
+		network == nil || network.ReceivePacketsPerSecond == nil || *network.ReceivePacketsPerSecond == 0 ||
+		network.TransmitPacketsPerSecond == nil || *network.TransmitPacketsPerSecond == 0 ||
+		network.ReceiveErrorsPerSecond == nil || network.TransmitErrorsPerSecond == nil {
+		t.Fatalf("native I/O counters missing: disk=%+v, interface=%+v", block, network)
+	}
+	details := HostDetails{Disks: map[string]*HostDiskRate{"vda": block}, Interfaces: map[string]*HostInterfaceRate{"eth0": network}}
+	data, err := json.Marshal(details)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(output, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestLiveLinuxHostDetails(t *testing.T) {
 	output := os.Getenv("CMP_LIVE_HOST_DETAILS_OUTPUT")

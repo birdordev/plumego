@@ -65,6 +65,16 @@ func hostMetricPath(metric, entity string) ([]string, bool) {
 		collection, key = "disks", "read_bytes_per_second"
 	case "disk_write":
 		collection, key = "disks", "write_bytes_per_second"
+	case "disk_read_ops":
+		collection, key = "disks", "read_ops_per_second"
+	case "disk_write_ops":
+		collection, key = "disks", "write_ops_per_second"
+	case "disk_read_latency":
+		collection, key = "disks", "read_latency_us"
+	case "disk_write_latency":
+		collection, key = "disks", "write_latency_us"
+	case "disk_busy":
+		collection, key = "disks", "busy_bps"
 	case "network_receive":
 		collection, key = "interfaces", "receive_bytes_per_second"
 	case "network_transmit":
@@ -73,6 +83,14 @@ func hostMetricPath(metric, entity string) ([]string, bool) {
 		collection, key = "interfaces", "receive_drops_per_second"
 	case "network_transmit_drops":
 		collection, key = "interfaces", "transmit_drops_per_second"
+	case "network_receive_packets":
+		collection, key = "interfaces", "receive_packets_per_second"
+	case "network_transmit_packets":
+		collection, key = "interfaces", "transmit_packets_per_second"
+	case "network_receive_errors":
+		collection, key = "interfaces", "receive_errors_per_second"
+	case "network_transmit_errors":
+		collection, key = "interfaces", "transmit_errors_per_second"
 	case "filesystem_used":
 		collection, key = "filesystems", "used_bytes"
 	case "filesystem_available":

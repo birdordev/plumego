@@ -47,15 +47,24 @@ type HostSwap struct {
 }
 
 type HostDiskRate struct {
-	ReadBytesPerSecond  int64 `json:"read_bytes_per_second"`
-	WriteBytesPerSecond int64 `json:"write_bytes_per_second"`
+	ReadBytesPerSecond  int64  `json:"read_bytes_per_second"`
+	WriteBytesPerSecond int64  `json:"write_bytes_per_second"`
+	ReadOpsPerSecond    *int64 `json:"read_ops_per_second,omitempty"`
+	WriteOpsPerSecond   *int64 `json:"write_ops_per_second,omitempty"`
+	ReadLatencyUS       *int64 `json:"read_latency_us,omitempty"`
+	WriteLatencyUS      *int64 `json:"write_latency_us,omitempty"`
+	BusyBPS             *int64 `json:"busy_bps,omitempty"`
 }
 
 type HostInterfaceRate struct {
-	ReceiveBytesPerSecond  int64 `json:"receive_bytes_per_second"`
-	TransmitBytesPerSecond int64 `json:"transmit_bytes_per_second"`
-	ReceiveDropsPerSecond  int64 `json:"receive_drops_per_second"`
-	TransmitDropsPerSecond int64 `json:"transmit_drops_per_second"`
+	ReceiveBytesPerSecond    int64  `json:"receive_bytes_per_second"`
+	TransmitBytesPerSecond   int64  `json:"transmit_bytes_per_second"`
+	ReceiveDropsPerSecond    int64  `json:"receive_drops_per_second"`
+	TransmitDropsPerSecond   int64  `json:"transmit_drops_per_second"`
+	ReceivePacketsPerSecond  *int64 `json:"receive_packets_per_second,omitempty"`
+	TransmitPacketsPerSecond *int64 `json:"transmit_packets_per_second,omitempty"`
+	ReceiveErrorsPerSecond   *int64 `json:"receive_errors_per_second,omitempty"`
+	TransmitErrorsPerSecond  *int64 `json:"transmit_errors_per_second,omitempty"`
 }
 
 type HostFilesystem struct {
@@ -80,6 +89,15 @@ func validServiceState(state string) bool {
 func hostValues(values ...int64) bool {
 	for _, value := range values {
 		if value < 0 || value > maxHostValue {
+			return false
+		}
+	}
+	return true
+}
+
+func optionalHostValues(values ...*int64) bool {
+	for _, value := range values {
+		if value != nil && !hostValues(*value) {
 			return false
 		}
 	}
@@ -123,9 +141,12 @@ func (h HostDetails) valid() bool {
 		}
 	}
 	return validHostTargets(h.Disks, func(d *HostDiskRate) bool {
-		return d == nil || hostValues(d.ReadBytesPerSecond, d.WriteBytesPerSecond)
+		return d == nil || hostValues(d.ReadBytesPerSecond, d.WriteBytesPerSecond) &&
+			optionalHostValues(d.ReadOpsPerSecond, d.WriteOpsPerSecond, d.ReadLatencyUS, d.WriteLatencyUS, d.BusyBPS) &&
+			(d.BusyBPS == nil || *d.BusyBPS <= 10_000)
 	}) && validHostTargets(h.Interfaces, func(n *HostInterfaceRate) bool {
-		return n == nil || hostValues(n.ReceiveBytesPerSecond, n.TransmitBytesPerSecond, n.ReceiveDropsPerSecond, n.TransmitDropsPerSecond)
+		return n == nil || hostValues(n.ReceiveBytesPerSecond, n.TransmitBytesPerSecond, n.ReceiveDropsPerSecond, n.TransmitDropsPerSecond) &&
+			optionalHostValues(n.ReceivePacketsPerSecond, n.TransmitPacketsPerSecond, n.ReceiveErrorsPerSecond, n.TransmitErrorsPerSecond)
 	}) && validHostTargets(h.Filesystems, func(f *HostFilesystem) bool {
 		return f == nil || hostValues(f.TotalBytes, f.UsedBytes, f.AvailableBytes, f.TotalInodes, f.UsedInodes) &&
 			f.UsedBytes+f.AvailableBytes <= f.TotalBytes && f.UsedInodes <= f.TotalInodes

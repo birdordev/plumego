@@ -8,14 +8,16 @@ import (
 )
 
 type diskCounters struct {
-	device string
-	read   uint64
-	write  uint64
+	device                                     string
+	read                                       uint64
+	write                                      uint64
+	readOps, writeOps, readMS, writeMS, busyMS *uint64
 }
 
 type interfaceCounters struct {
-	ifindex string
-	total   [4]uint64
+	ifindex            string
+	total              [4]uint64
+	rxp, txp, rxe, txe *uint64
 }
 
 func readHostCounters(source linuxHostSource) linuxHostCounters {
@@ -50,7 +52,9 @@ func parseDiskCounters(body []byte, targets []string) map[string]diskCounters {
 		read, readErr := strconv.ParseUint(fields[5], 10, 64)
 		write, writeErr := strconv.ParseUint(fields[9], 10, 64)
 		if readErr == nil && writeErr == nil {
-			result[fields[2]] = diskCounters{device: fields[0] + ":" + fields[1], read: read, write: write}
+			result[fields[2]] = diskCounters{device: fields[0] + ":" + fields[1], read: read, write: write,
+				readOps: parseHostCounter(fields[3]), writeOps: parseHostCounter(fields[7]),
+				readMS: parseHostCounter(fields[6]), writeMS: parseHostCounter(fields[10]), busyMS: parseHostCounter(fields[12])}
 		}
 	}
 	return result
@@ -78,10 +82,43 @@ func parseInterfaceCounters(body []byte, targets []string) map[string]interfaceC
 			sample.total[i] = value
 		}
 		if ok {
+			sample.rxp, sample.txp = parseHostCounter(fields[1]), parseHostCounter(fields[9])
+			sample.rxe, sample.txe = parseHostCounter(fields[2]), parseHostCounter(fields[10])
 			result[name] = sample
 		}
 	}
 	return result
+}
+
+func parseHostCounter(raw string) *uint64 {
+	value, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil {
+		return nil
+	}
+	return &value
+}
+
+func optionalHostRate(before, after *uint64, elapsed, scale float64) *int64 {
+	if before == nil || after == nil {
+		return nil
+	}
+	value, ok := perSecond(*before, *after, elapsed, scale)
+	if !ok {
+		return nil
+	}
+	return &value
+}
+
+func diskLatencyUS(beforeOps, afterOps, beforeMS, afterMS *uint64) *int64 {
+	if beforeOps == nil || afterOps == nil || beforeMS == nil || afterMS == nil || *afterOps <= *beforeOps || *afterMS < *beforeMS {
+		return nil
+	}
+	value := math.Round(1000 * float64(*afterMS-*beforeMS) / float64(*afterOps-*beforeOps))
+	if value > maxHostValue {
+		return nil
+	}
+	latency := int64(value)
+	return &latency
 }
 
 func perSecond(before, after uint64, elapsed float64, scale float64) (int64, bool) {
@@ -109,7 +146,15 @@ func diskRates(targets []string, before, after linuxHostCounters) map[string]*Ho
 		read, readOK := perSecond(first.read, last.read, elapsed, 512)
 		write, writeOK := perSecond(first.write, last.write, elapsed, 512)
 		if readOK && writeOK {
-			result[name] = &HostDiskRate{ReadBytesPerSecond: read, WriteBytesPerSecond: write}
+			busy := optionalHostRate(first.busyMS, last.busyMS, elapsed, 10)
+			if busy != nil {
+				*busy = min(*busy, 10_000)
+			}
+			result[name] = &HostDiskRate{ReadBytesPerSecond: read, WriteBytesPerSecond: write,
+				ReadOpsPerSecond:  optionalHostRate(first.readOps, last.readOps, elapsed, 1),
+				WriteOpsPerSecond: optionalHostRate(first.writeOps, last.writeOps, elapsed, 1),
+				ReadLatencyUS:     diskLatencyUS(first.readOps, last.readOps, first.readMS, last.readMS),
+				WriteLatencyUS:    diskLatencyUS(first.writeOps, last.writeOps, first.writeMS, last.writeMS), BusyBPS: busy}
 		}
 	}
 	return result
@@ -137,7 +182,11 @@ func interfaceRates(targets []string, before, after linuxHostCounters) map[strin
 		}
 		if valid {
 			result[name] = &HostInterfaceRate{ReceiveBytesPerSecond: rates[0], TransmitBytesPerSecond: rates[1],
-				ReceiveDropsPerSecond: rates[2], TransmitDropsPerSecond: rates[3]}
+				ReceiveDropsPerSecond: rates[2], TransmitDropsPerSecond: rates[3],
+				ReceivePacketsPerSecond:  optionalHostRate(first.rxp, last.rxp, elapsed, 1),
+				TransmitPacketsPerSecond: optionalHostRate(first.txp, last.txp, elapsed, 1),
+				ReceiveErrorsPerSecond:   optionalHostRate(first.rxe, last.rxe, elapsed, 1),
+				TransmitErrorsPerSecond:  optionalHostRate(first.txe, last.txe, elapsed, 1)}
 		}
 	}
 	return result

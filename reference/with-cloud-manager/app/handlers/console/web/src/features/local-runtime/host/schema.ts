@@ -26,10 +26,16 @@ export const hostDetails = z.object({
     memory: pressure.optional(), io: pressure.optional(),
   }).optional(),
   swap: z.object({ used_bytes: gauge, total_bytes: gauge }).optional(),
-  disks: z.record(z.string(), z.object({ read_bytes_per_second: gauge, write_bytes_per_second: gauge }).nullable()).optional(),
+  disks: z.record(z.string(), z.object({
+    read_bytes_per_second: gauge, write_bytes_per_second: gauge,
+    read_ops_per_second: gauge.optional(), write_ops_per_second: gauge.optional(),
+    read_latency_us: gauge.optional(), write_latency_us: gauge.optional(), busy_bps: ratio.optional(),
+  }).nullable()).optional(),
   interfaces: z.record(z.string(), z.object({
     receive_bytes_per_second: gauge, transmit_bytes_per_second: gauge,
     receive_drops_per_second: gauge, transmit_drops_per_second: gauge,
+    receive_packets_per_second: gauge.optional(), transmit_packets_per_second: gauge.optional(),
+    receive_errors_per_second: gauge.optional(), transmit_errors_per_second: gauge.optional(),
   }).nullable()).optional(),
   filesystems: z.record(z.string(), z.object({
     used_bytes: gauge, available_bytes: gauge, total_bytes: gauge, used_inodes: gauge, total_inodes: gauge,

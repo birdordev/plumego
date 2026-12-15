@@ -2,13 +2,14 @@ import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import { hostPressureMetrics } from '@/shared/display/host-pressure'
 import type { HostDetails, HostServiceState } from './schema'
 
-type NumericUnit = 'load' | 'bytes' | 'bytes_per_second' | 'drops_per_second' | 'count' | 'percent'
+type NumericUnit = 'load' | 'bytes' | 'bytes_per_second' | 'per_second' | 'count' | 'percent' | 'latency'
 export type HostMetricOption = {
   key: string; metric: string; entity?: string; label: string;
 } & ({ unit: NumericUnit; value?: number } | { unit: 'state'; value: HostServiceState })
 
 const numbers = new Intl.NumberFormat(consoleLocale, { maximumFractionDigits: 2 })
 const percent = new Intl.NumberFormat(consoleLocale, { style: 'percent', maximumFractionDigits: 2 })
+const latency = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'millisecond', maximumFractionDigits: 3 })
 const states: Record<HostServiceState, string> = {
   active: translate('host.state.active'),
   inactive: translate('host.state.inactive'),
@@ -36,7 +37,8 @@ export function formatHostMetric(value: number | HostServiceState | undefined, u
     case 'percent': return percent.format(value / 10_000)
     case 'bytes': return bytes(value)
     case 'bytes_per_second': return translate('host.per_second', bytes(value))
-    case 'drops_per_second': return translate('host.per_second', numbers.format(value))
+    case 'per_second': return translate('host.per_second', numbers.format(value))
+    case 'latency': return latency.format(value / 1000)
     default: return numbers.format(value)
   }
 }
@@ -60,12 +62,21 @@ export function hostMetricOptions(details: HostDetails): HostMetricOption[] {
   for (const [name, disk] of Object.entries(details.disks ?? {})) {
     numeric('disk_read', translate('host.disk_read'), 'bytes_per_second', disk?.read_bytes_per_second, name)
     numeric('disk_write', translate('host.disk_write'), 'bytes_per_second', disk?.write_bytes_per_second, name)
+    numeric('disk_read_ops', translate('host.disk_read_ops'), 'per_second', disk?.read_ops_per_second, name)
+    numeric('disk_write_ops', translate('host.disk_write_ops'), 'per_second', disk?.write_ops_per_second, name)
+    numeric('disk_read_latency', translate('host.disk_read_latency'), 'latency', disk?.read_latency_us, name)
+    numeric('disk_write_latency', translate('host.disk_write_latency'), 'latency', disk?.write_latency_us, name)
+    numeric('disk_busy', translate('host.disk_busy'), 'percent', disk?.busy_bps, name)
   }
   for (const [name, network] of Object.entries(details.interfaces ?? {})) {
     numeric('network_receive', translate('host.network_receive'), 'bytes_per_second', network?.receive_bytes_per_second, name)
     numeric('network_transmit', translate('host.network_transmit'), 'bytes_per_second', network?.transmit_bytes_per_second, name)
-    numeric('network_receive_drops', translate('host.network_receive_drops'), 'drops_per_second', network?.receive_drops_per_second, name)
-    numeric('network_transmit_drops', translate('host.network_transmit_drops'), 'drops_per_second', network?.transmit_drops_per_second, name)
+    numeric('network_receive_drops', translate('host.network_receive_drops'), 'per_second', network?.receive_drops_per_second, name)
+    numeric('network_transmit_drops', translate('host.network_transmit_drops'), 'per_second', network?.transmit_drops_per_second, name)
+    numeric('network_receive_packets', translate('host.network_receive_packets'), 'per_second', network?.receive_packets_per_second, name)
+    numeric('network_transmit_packets', translate('host.network_transmit_packets'), 'per_second', network?.transmit_packets_per_second, name)
+    numeric('network_receive_errors', translate('host.network_receive_errors'), 'per_second', network?.receive_errors_per_second, name)
+    numeric('network_transmit_errors', translate('host.network_transmit_errors'), 'per_second', network?.transmit_errors_per_second, name)
   }
   for (const [name, fs] of Object.entries(details.filesystems ?? {})) {
     numeric('filesystem_used', translate('host.filesystem_used'), 'bytes', fs?.used_bytes, name)

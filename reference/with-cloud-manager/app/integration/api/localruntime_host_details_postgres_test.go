@@ -12,6 +12,7 @@ import (
 
 func hostMetricFixture(t *testing.T) *localruntime.HostDetails {
 	t.Helper()
+	zero, ops, latency, busy := int64(0), int64(27), int64(4750), int64(1234)
 	details := &localruntime.HostDetails{
 		Load:  &localruntime.HostLoad{OneMilli: 425, FiveMilli: 312, FifteenMilli: 280},
 		Tasks: &localruntime.HostTasks{Runnable: 2, Total: 300},
@@ -19,8 +20,10 @@ func hostMetricFixture(t *testing.T) *localruntime.HostDetails {
 			"cpu": {Some: &localruntime.HostPressureWindows{TenSecondBPS: 1734}},
 			"io":  {Full: &localruntime.HostPressureWindows{}},
 		},
-		Swap:        &localruntime.HostSwap{TotalBytes: 8192},
-		Disks:       map[string]*localruntime.HostDiskRate{"vda": {ReadBytesPerSecond: 4096}, "missing": nil},
+		Swap: &localruntime.HostSwap{TotalBytes: 8192},
+		Disks: map[string]*localruntime.HostDiskRate{"vda": {ReadBytesPerSecond: 4096, ReadOpsPerSecond: &ops,
+			ReadLatencyUS: &latency, BusyBPS: &busy}, "old-agent": {ReadBytesPerSecond: 20}, "missing": nil},
+		Interfaces:  map[string]*localruntime.HostInterfaceRate{"eth0": {ReceivePacketsPerSecond: &ops, ReceiveErrorsPerSecond: &zero}},
 		Filesystems: map[string]*localruntime.HostFilesystem{"root": {UsedBytes: 4096, TotalBytes: 8192, TotalInodes: 16, UsedInodes: 2}},
 	}
 	if path := os.Getenv("CMP_LIVE_HOST_DETAILS_INPUT"); path != "" {
@@ -37,6 +40,7 @@ func hostMetricFixture(t *testing.T) *localruntime.HostDetails {
 	}
 	details.Services["site-worker.service"] = "failed"
 	details.Disks["missing"] = nil
+	details.Disks["old-agent"] = &localruntime.HostDiskRate{ReadBytesPerSecond: 20}
 	return details
 }
 
@@ -71,9 +75,31 @@ func assertHostMetricHistory(t *testing.T, connector string, details *localrunti
 	numeric("pressure_full_300s", "io", details.Pressure["io"].Full.ThreeHundredSecondBPS)
 	numeric("swap_used", "", details.Swap.UsedBytes)
 	numeric("disk_read", "vda", details.Disks["vda"].ReadBytesPerSecond)
+	disk := details.Disks["vda"]
+	for _, sample := range []struct {
+		metric string
+		value  *int64
+	}{{"disk_read_ops", disk.ReadOpsPerSecond}, {"disk_write_ops", disk.WriteOpsPerSecond},
+		{"disk_read_latency", disk.ReadLatencyUS}, {"disk_write_latency", disk.WriteLatencyUS}, {"disk_busy", disk.BusyBPS}} {
+		if sample.value != nil {
+			numeric(sample.metric, "vda", *sample.value)
+		}
+	}
 	numeric("filesystem_used_inodes", "root", details.Filesystems["root"].UsedInodes)
 	if network := details.Interfaces["eth0"]; network != nil {
 		numeric("network_transmit", "eth0", network.TransmitBytesPerSecond)
+		for _, sample := range []struct {
+			metric string
+			value  *int64
+		}{{"network_receive_packets", network.ReceivePacketsPerSecond}, {"network_transmit_packets", network.TransmitPacketsPerSecond},
+			{"network_receive_errors", network.ReceiveErrorsPerSecond}, {"network_transmit_errors", network.TransmitErrorsPerSecond}} {
+			if sample.value != nil {
+				numeric(sample.metric, "eth0", *sample.value)
+			}
+		}
+	}
+	if missing := fetch("disk_read_ops", "old-agent"); len(missing.Items) != 0 {
+		t.Fatalf("older agent samples were converted into a zero value: %+v", missing)
 	}
 	if missing := fetch("disk_read", "missing"); len(missing.Items) != 0 {
 		t.Fatalf("absent disk was converted into a zero value: %+v", missing)

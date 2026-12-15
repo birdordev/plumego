@@ -417,6 +417,12 @@
 
 独立 PostgreSQL 18.4 以竞态检查运行网站统计的 API 夹具，日历史、历史回填和采集源健康三个用例通过。数据库夹具独立验证汇总与告警合同。 [网站访问统计](docs/inventory/local-connectors.md#网站访问统计)
 
+## Linux 磁盘与网卡历史验收记录
+
+2026-12-16 在隔离的 ARM64 Linux 容器中读取真实 `/proc/diskstats`、`/proc/net/dev` 和网卡 `ifindex`。受控回环 UDP 流量产生非零收发包速率，错误速率保留为零。独立 PostgreSQL 18.4 的 `TestAcceptanceLocalConnector` 读回 Linux 上报样本，另外用非零延迟夹具核对数据库保存及查询。采集回归覆盖磁盘读写耗时、忙碌占比、计数回退、无 I/O 缺测和网卡更换。
+
+Chrome 在 500 像素宽度验证简体中文、繁体中文及英文的主机历史组件，核对指标选择触发正确的历史请求、忙碌占比、毫秒单位、错误零值及缺测展示。检查范围对应质量规则第 17–25、26–31、42、45–47 项。 [Linux 主机历史配置](docs/inventory/local-connectors.md#采集来宾和裸金属-linux-用量)
+
 ## 备份仓库周月保留验收记录
 
 2026-12-16 在 macOS arm64 和 Ubuntu Linux arm64 上通过 `TestSnapshotCalendarRetentionReleasesQuotaAndPreservesVerifiedPeriods`。固定时钟跨年选择完整 UTC 周、月恢复点，覆盖同周期旧制品回收、分组隔离、损坏候选跳过及回退至较早的已验证备份。旧策略摘要被拒绝，批准回收后可以使用释放的配额创建新快照。保留制品通过摘要读回。
