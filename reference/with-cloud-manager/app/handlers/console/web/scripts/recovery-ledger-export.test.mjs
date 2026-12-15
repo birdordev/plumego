@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { createServer } from 'vite'
+
+const location = new URL('https://console.example.test/console?lang=en')
+Object.defineProperty(globalThis, 'location', { value: location, configurable: true })
+Object.defineProperty(globalThis, 'window', { value: { location }, configurable: true })
+after(() => { delete globalThis.location; delete globalThis.window })
+
+const cache = await mkdtemp(join(tmpdir(), 'plumego-recovery-report-test.'))
+let collectRecoveryReport
+try {
+  const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null } })
+  try {
+    ;({ collectRecoveryReport } = await server.ssrLoadModule('/src/features/local-runtime/recovery-ledger/export.ts'))
+  } finally {
+    await server.close()
+  }
+} finally {
+  await rm(cache, { recursive: true, force: true })
+}
+
+const scope = { tenant: 'lab', project: 'demo' }
+const base = '/v1/tenants/lab/projects/demo'
+const timestamp = '2026-12-15T12:00:00Z'
+const maxRPO = '9223372036854775807'
+const item = (id, connector = 'rack') => ({
+  id, connector, target: 'isolated-target', kind: 'site-pvc-recovery', status: 'succeeded', created_at: timestamp,
+  budget: { max_rpo_ms: maxRPO, max_rto_ms: '90' },
+  measurement: { observed_rpo_ms: maxRPO, observed_rto_ms: '120', read_back_at: timestamp, objectives_met: false },
+})
+const envelope = (items, next) => Response.json({ data: { items, next } })
+
+test('exports all filtered pages from the beginning and preserves exact millisecond evidence', async (t) => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (path, init) => {
+    assert.equal(init.method, 'GET')
+    calls.push(path)
+    return calls.length === 1 ? envelope([item('restore')], 'page-2') : envelope([item('restore', 'other-rack')])
+  })
+  const report = await collectRecoveryReport(base, scope, 'kind=site-pvc-recovery&outcome=missed&after=ignored', new AbortController().signal)
+  assert.deepEqual(calls, [
+    base + '/recovery-operations?kind=site-pvc-recovery&outcome=missed',
+    base + '/recovery-operations?kind=site-pvc-recovery&outcome=missed&after=page-2',
+  ])
+  assert.deepEqual(report.filters, { kind: 'site-pvc-recovery', outcome: 'missed' })
+  assert.equal(report.tenant, scope.tenant)
+  assert.equal(report.project, scope.project)
+  assert.ok(report.started_at <= report.finished_at)
+  assert.deepEqual(report.items.map((entry) => [entry.connector, entry.id, entry.outcome, entry.measurement.observed_rpo_ms]), [
+    ['rack', 'restore', 'missed', maxRPO], ['other-rack', 'restore', 'missed', maxRPO],
+  ])
+})
+
+test('rejects duplicate rows and repeated cursors', async (t) => {
+  for (const duplicate of ['row', 'cursor']) {
+    let calls = 0
+    const mocked = t.mock.method(globalThis, 'fetch', async () => {
+      calls++
+      if (calls === 1 || duplicate === 'row') return envelope([item('first')], 'cursor-1')
+      return envelope([item('second')], 'cursor-1')
+    })
+    await assert.rejects(collectRecoveryReport(base, scope, '', new AbortController().signal))
+    assert.equal(calls, 2)
+    mocked.mock.restore()
+  }
+})
+
+test('stops on cancellation and surfaces a denied later page', async (t) => {
+  const controller = new AbortController()
+  const cancelled = t.mock.method(globalThis, 'fetch', async () => {
+    controller.abort()
+    return envelope([item('first')], 'more')
+  })
+  await assert.rejects(collectRecoveryReport(base, scope, '', controller.signal), { name: 'AbortError' })
+  assert.equal(cancelled.mock.callCount(), 1)
+  cancelled.mock.restore()
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () =>
+    ++calls === 1 ? envelope([item('first')], 'more') : new Response(null, { status: 403 }))
+  await assert.rejects(collectRecoveryReport(base, scope, '', new AbortController().signal), { status: 403 })
+})
+
+test('allows exactly 2,000 records and rejects a continuation beyond the limit', async (t) => {
+  for (const hasMoreAtLimit of [false, true]) {
+    let calls = 0
+    const mocked = t.mock.method(globalThis, 'fetch', async () => {
+      const page = ++calls
+      return envelope(Array.from({ length: 50 }, (_, row) => item('restore-' + page + '-' + row)),
+        page < 40 || hasMoreAtLimit ? 'page-' + (page + 1) : undefined)
+    })
+    const report = collectRecoveryReport(base, scope, '', new AbortController().signal)
+    if (hasMoreAtLimit) await assert.rejects(report)
+    else assert.equal((await report).items.length, 2000)
+    assert.equal(calls, 40)
+    mocked.mock.restore()
+  }
+})

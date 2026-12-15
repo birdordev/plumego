@@ -29,7 +29,8 @@ const entry = z.strictObject({
   (record.kind === 'site-project-data-restore' && !record.budget
     ? record.measurement.objectives_met === undefined
     : record.budget !== undefined && record.measurement.objectives_met !== undefined))
-const page = z.strictObject({ items: z.array(entry).max(50), next: z.string().min(1).max(1024).optional() })
+export const recoveryPageSize = 50
+const page = z.strictObject({ items: z.array(entry).max(recoveryPageSize), next: z.string().min(1).max(1024).optional() })
 
 export type RecoveryEntry = z.infer<typeof entry>
 

@@ -4,14 +4,15 @@ import { workspaceHref } from '@/shared/navigation/workspace-link'
 import { recoveryConnector, recoveryKind, recoveryOutcome, recoveryStatus } from './api'
 import { recoveryKindLabel, recoveryOutcomeLabel, recoveryStatusLabel } from './labels'
 import { RecoveryLedgerTable } from './RecoveryLedgerTable'
+import { RecoveryLedgerExport } from './RecoveryLedgerExport'
 
-type Props = { base: string; project: string; filters: string; commitFilters: (filters: string) => string; admin: boolean }
+type Props = { base: string; tenant: string; project: string; filters: string; commitFilters: (filters: string) => string; admin: boolean }
 
 export default function RecoveryLedgerPage(props: Props) {
   return <LedgerWorkspace key={JSON.stringify([props.base, props.filters])} {...props} />
 }
 
-function LedgerWorkspace({ base, project, filters, commitFilters, admin }: Props) {
+function LedgerWorkspace({ base, tenant, project, filters, commitFilters, admin }: Props) {
   const applied = new URLSearchParams(filters)
   const [connector, setConnector] = useState(applied.get('connector') ?? '')
   const [kind, setKind] = useState(applied.get('kind') ?? '')
@@ -78,6 +79,7 @@ function LedgerWorkspace({ base, project, filters, commitFilters, admin }: Props
     <div className="row-actions">
       {admin && <a href={workspaceHref(project, 'local-runtime', siteQuery.toString())}>{translate('recovery_ledger.open_site')}</a>}
       <button type="button" onClick={() => { setAfter(''); refresh((value) => value + 1) }}>{translate('ui.refresh_list')}</button>
+      <RecoveryLedgerExport base={base} tenant={tenant} project={project} filters={filters} />
       {after && <button type="button" onClick={() => setAfter('')}>{translate('ui.back_to_first_page')}</button>}
     </div>
     <RecoveryLedgerTable key={JSON.stringify([target, revision])} target={target} project={project} next={setAfter} />

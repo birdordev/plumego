@@ -10,7 +10,7 @@ export const operationRoutes = {
   'recovery-ledger': projectPage(translate('recovery_ledger.title'),
     () => import('@/features/local-runtime/recovery-ledger/RecoveryLedgerPage'),
     (context) => ({ ...projectProps(context), ...adminProps(context), project: context.session.project.id,
-      filters: context.filters, commitFilters: context.commitFilters })),
+      tenant: context.session.profile.tenant, filters: context.filters, commitFilters: context.commitFilters })),
   batch: { title: translate('ui.batch_operations') },
   'management-takeovers': projectPage(translate('ui.management_takeover_inbox'),
     () => import('@/features/assets/management/inbox/TakeoverInboxPage'),
