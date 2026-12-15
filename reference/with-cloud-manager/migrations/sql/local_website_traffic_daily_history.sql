@@ -7,4 +7,5 @@ FROM cmp_local_website_traffic_days
 WHERE (tenant_id,project_id,connector_id,site_id)=($1,$2,$3,$4)
   AND day BETWEEN ((transaction_timestamp() AT TIME ZONE 'UTC')::date-($5::integer-1))
       AND (transaction_timestamp() AT TIME ZONE 'UTC')::date
+  AND ($6::text='' OR route=$6::text)
 GROUP BY day HAVING SUM(requests)>0 ORDER BY day

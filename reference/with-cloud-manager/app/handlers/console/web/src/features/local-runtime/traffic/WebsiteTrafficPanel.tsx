@@ -52,7 +52,7 @@ export function WebsiteTrafficPanel({ connector, initialSite }: { connector: str
       <label>{translate('traffic.site')}<select value={site.id} onChange={(event) => setSelected(event.target.value)}>
         {items.map(({ id, format }) => <option key={id} value={id}>{id} ({format})</option>)}
       </select></label>
-      <WebsiteTrafficHistory endpoint={endpoint + '/' + encodeURIComponent(site.id)} />
+      <WebsiteTrafficHistory key={site.id} endpoint={endpoint + '/' + encodeURIComponent(site.id)} />
     </> : null}
   </section>
 }
@@ -60,8 +60,11 @@ export function WebsiteTrafficPanel({ connector, initialSite }: { connector: str
 function WebsiteTrafficHistory({ endpoint }: { endpoint: string }) {
   const [range, setRange] = useState(windows[0])
   const [rules, setRules] = useState(false)
+  const [routeFilter, setRouteFilter] = useState('')
   const [measure, setMeasure] = useState<(typeof measures)[number]>(measures[0])
-  const state = useMonitorRead(endpoint + '?' + new URLSearchParams({ window: range.id }), readTrafficHistory, 30_000)
+  const query = new URLSearchParams({ window: range.id })
+  if (routeFilter) query.set('route', routeFilter)
+  const state = useMonitorRead(endpoint + '?' + query, readTrafficHistory, 30_000)
   const history = state?.data
   const daily = history?.step_seconds === 86400
   const tick = daily ? utcDay.format : dateTick
@@ -69,6 +72,10 @@ function WebsiteTrafficHistory({ endpoint }: { endpoint: string }) {
     <div className="row-actions" aria-label={translate('pod.time_window')}>
       {windows.map((item) => <button key={item.id} type="button" aria-pressed={item === range} onClick={() => setRange(item)}>{item.label}</button>)}
     </div>
+    {routeFilter ? <div className="row-actions">
+      <span>{translate('traffic.route_filter', routeFilter === 'other' ? translate('traffic.other') : routeFilter)}</span>
+      <button type="button" onClick={() => setRouteFilter('')}>{translate('traffic.all_routes')}</button>
+    </div> : null}
     <button type="button" aria-expanded={rules} onClick={() => setRules((visible) => !visible)}>{translate('traffic.rules')}</button>
     {rules ? <WebsiteTrafficRules key={endpoint} endpoint={endpoint} /> : null}
     {daily ? <p>{translate('traffic.utc_daily')}</p> : null}
@@ -96,7 +103,9 @@ function WebsiteTrafficHistory({ endpoint }: { endpoint: string }) {
         <h4>{translate('traffic.routes')}</h4>
         <ConsoleTable columns={[translate('traffic.route'), translate('traffic.requests'), translate('traffic.client_errors'), translate('traffic.server_errors'), translate('traffic.gateway_blocks')]}
           rows={history.routes.map((route) => ({
-            key: route.name, cells: [route.name === 'other' ? translate('traffic.other') : route.name, number.format(route.requests),
+            key: route.name, cells: [<button type="button" aria-pressed={route.name === routeFilter} onClick={() => setRouteFilter(route.name)}>
+              {route.name === 'other' ? translate('traffic.other') : route.name}
+            </button>, number.format(route.requests),
               number.format(route.client_errors), number.format(route.server_errors), number.format(route.gateway_blocks)],
           }))} />
       </> : null}

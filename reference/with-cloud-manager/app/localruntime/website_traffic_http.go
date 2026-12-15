@@ -36,10 +36,11 @@ func listTrafficSites(ctx context.Context, store Store, r *http.Request, req req
 
 func readTrafficHistory(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
 	values, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || len(values) != 1 || len(values["window"]) != 1 || r.ContentLength != 0 {
+	if err != nil || len(values) > 2 || len(values["window"]) != 1 || r.ContentLength != 0 ||
+		len(values) == 2 && (len(values["route"]) != 1 || values.Get("route") == "") {
 		return nil, ErrInvalid
 	}
-	return store.WebsiteTrafficHistory(ctx, req.token, req.scope, req.id, router.Param(r, "site"), values.Get("window"))
+	return store.websiteTrafficHistory(ctx, req.token, req.scope, req.id, router.Param(r, "site"), values.Get("window"), values.Get("route"))
 }
 
 func readTrafficCursor(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
@@ -75,6 +76,7 @@ func websiteTrafficHints(hints map[string]openapi.Op, operation func(string, str
 	hints["GET "+websiteTrafficRoute] = operation("listWebsiteTrafficSites", "200", "List website traffic sources for the connector", false)
 	history := operation("readWebsiteTrafficHistory", "200", "Read bounded website traffic trends and route totals", false)
 	history.Params = append(history.Params, openapi.Param{Name: "window", In: "query", Required: true, Schema: openapi.String, Description: "1h, 24h, 7d, 30d or 90d. The last two return UTC daily buckets."})
+	history.Params = append(history.Params, openapi.Param{Name: "route", In: "query", Schema: openapi.String, Description: "Optional configured route label for trend, totals and latency. Route ranking remains site-wide."})
 	hints["GET "+websiteTrafficSiteRoute] = history
 	checkpoint := operation("readWebsiteTrafficCursor", "200", "Read the current log checkpoint for the bound agent", false)
 	checkpoint.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}

@@ -1,4 +1,6 @@
 {
+  "traffic.route_filter": "Route: {{0}}",
+  "traffic.all_routes": "All routes",
   "traffic.gateway_rules": "Gateway blocks by rule",
   "traffic.gateway_rule": "Rule identifier",
   "traffic.gateway_rules_other": "Other and unattributed blocks",

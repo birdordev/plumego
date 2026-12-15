@@ -1,4 +1,6 @@
 {
+  "traffic.route_filter": "路由 {{0}}",
+  "traffic.all_routes": "查看全部路由",
   "traffic.gateway_rules": "依規則統計的閘道攔截",
   "traffic.gateway_rule": "規則識別碼",
   "traffic.gateway_rules_other": "其他及未歸屬攔截",

@@ -49,6 +49,7 @@ type WebsiteTrafficRoute struct {
 
 type WebsiteTrafficHistory struct {
 	Site         WebsiteTrafficSite        `json:"site"`
+	Route        string                    `json:"route,omitempty"`
 	Step         int                       `json:"step_seconds"`
 	Total        WebsiteTrafficCounts      `json:"total"`
 	Latency      WebsiteTrafficQuantiles   `json:"latency"`
@@ -91,9 +92,13 @@ func (s Store) ListWebsiteTraffic(ctx context.Context, token string, scope ident
 }
 
 func (s Store) WebsiteTrafficHistory(ctx context.Context, token string, scope identity.Scope, connector, site, window string) (WebsiteTrafficHistory, error) {
+	return s.websiteTrafficHistory(ctx, token, scope, connector, site, window, "")
+}
+
+func (s Store) websiteTrafficHistory(ctx context.Context, token string, scope identity.Scope, connector, site, window, route string) (WebsiteTrafficHistory, error) {
 	span, step, days := websiteTrafficWindow(window)
-	result := WebsiteTrafficHistory{Step: step, Items: []WebsiteTrafficPoint{}, Routes: []WebsiteTrafficRoute{}}
-	if span == 0 || !validLabel.MatchString(site) {
+	result := WebsiteTrafficHistory{Step: step, Route: route, Items: []WebsiteTrafficPoint{}, Routes: []WebsiteTrafficRoute{}}
+	if span == 0 || !validLabel.MatchString(site) || route != "" && !validLabel.MatchString(route) {
 		return result, ErrInvalid
 	}
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) error {
@@ -108,7 +113,7 @@ func (s Store) WebsiteTrafficHistory(ctx context.Context, token string, scope id
 		args := []any{scope.Tenant, scope.Project, connector, site}
 		if days > 0 {
 			bound := append(args, days)
-			if err := readWebsiteTrafficPoints(ctx, tx, migrations.LocalWebsiteTrafficDailyHistory(), bound, &result); err != nil {
+			if err := readWebsiteTrafficPoints(ctx, tx, migrations.LocalWebsiteTrafficDailyHistory(), append(bound, route), &result); err != nil {
 				return err
 			}
 			for i := range result.Items {
@@ -117,14 +122,20 @@ func (s Store) WebsiteTrafficHistory(ctx context.Context, token string, scope id
 			if err := readWebsiteTrafficRoutes(ctx, tx, migrations.LocalWebsiteTrafficDailyRoutes(), bound, &result); err != nil {
 				return err
 			}
+			if route != "" {
+				return nil
+			}
 			return readWebsiteGatewayRules(ctx, tx, bound, true, &result)
 		}
 		bound := append(args, int(span.Seconds()))
-		if err := readWebsiteTrafficPoints(ctx, tx, migrations.LocalWebsiteTrafficHistory(), append(bound, step), &result); err != nil {
+		if err := readWebsiteTrafficPoints(ctx, tx, migrations.LocalWebsiteTrafficHistory(), append(bound, step, route), &result); err != nil {
 			return err
 		}
 		if err := readWebsiteTrafficRoutes(ctx, tx, websiteTrafficMinuteRoutes, bound, &result); err != nil {
 			return err
+		}
+		if route != "" {
+			return nil
 		}
 		return readWebsiteGatewayRules(ctx, tx, bound, false, &result)
 	})

@@ -64,6 +64,16 @@ func TestAcceptanceWebsiteTrafficDailyHistory(t *testing.T) {
 		short.GatewayRules.Items[0].Blocks != 1 || short.GatewayRules.Other != 1 {
 		t.Fatalf("wrong short-window gateway block counts: %+v", short)
 	}
+	var filtered localruntime.WebsiteTrafficHistory
+	send("GET", target+"?window=7d&route=home", "viewer", "", 200, &filtered)
+	if filtered.Route != "home" || len(filtered.Items) != 1 || filtered.Total.Requests != 2 || filtered.Total.PageViews != 1 ||
+		filtered.Latency.P95MS != 25 || len(filtered.Routes) != 2 || filtered.GatewayRules != nil {
+		t.Fatalf("incorrect route-minute history: %+v", filtered)
+	}
+	send("GET", target+"?window=7d&route=home&route=docs", "viewer", "", 400, nil)
+	send("GET", target+"?window=7d&route=%2Fdocs", "viewer", "", 400, nil)
+	send("GET", target+"?window=7d&route=", "viewer", "", 400, nil)
+	send("GET", target+"?window=7d&unknown=home", "viewer", "", 400, nil)
 	diagnosticExec(t, db, `INSERT INTO cmp_local_website_traffic_days
 		(tenant_id,project_id,connector_id,site_id,day,route,requests,bytes_in,bytes_out,page_views,redirects,client_errors,server_errors,slow_requests,latency)
 		SELECT 'tenant','project','site','main',(statement_timestamp() AT TIME ZONE 'UTC')::date-age,'legacy',
@@ -87,6 +97,18 @@ func TestAcceptanceWebsiteTrafficDailyHistory(t *testing.T) {
 		history.GatewayRules.Items[0].Blocks != 1 || history.GatewayRules.Other != 1 {
 		t.Fatalf("unexpected 90-day UTC rollup: %+v", history)
 	}
+	filtered = localruntime.WebsiteTrafficHistory{}
+	send("GET", target+"?window=90d&route=docs", "viewer", "", 200, &filtered)
+	if filtered.Route != "docs" || len(filtered.Items) != 1 || filtered.Total.Requests != 6 || filtered.Total.GatewayBlocks != 2 ||
+		filtered.Latency.P50MS != 2500 || filtered.Latency.P95MS != 2500 || len(filtered.Routes) != 3 || filtered.GatewayRules != nil {
+		t.Fatalf("incorrect archived route history: %+v", filtered)
+	}
+	filtered = localruntime.WebsiteTrafficHistory{}
+	send("GET", shadow+"?window=30d&route=home", "viewer", "", 200, &filtered)
+	if filtered.Route != "home" || len(filtered.Items) != 0 || filtered.Total.Requests != 0 || len(filtered.Routes) != 1 {
+		t.Fatalf("route filter crossed the source boundary: %+v", filtered)
+	}
+	send("GET", strings.Replace(target, "/project/", "/restricted/", 1)+"?window=90d&route=docs", "viewer", "", 403, nil)
 	send("GET", shadow+"?window=30d", "viewer", "", 200, &history)
 	if history.Total.Requests != 3 || history.Total.GatewayBlocks != 1 || history.GatewayRules == nil ||
 		len(history.GatewayRules.Items) != 1 || history.GatewayRules.Items[0].Rule != "gateway/restricted" ||

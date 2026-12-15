@@ -17,7 +17,7 @@ const quantiles = z.object({
 })
 const sites = z.object({ items: z.array(site).max(16) })
 const history = z.object({
-  site, total: counts, latency: quantiles, step_seconds: count.positive(),
+  site, route: z.string().optional(), total: counts, latency: quantiles, step_seconds: count.positive(),
   gateway_rules: z.object({ items: z.array(z.object({ rule: z.string(), blocks: count })).max(20), other: count }).optional(),
   items: z.array(counts.extend({ at: time })).max(350),
   routes: z.array(z.object({ name: z.string(), requests: count, client_errors: count, server_errors: count, gateway_blocks: count.default(0) })).max(20),

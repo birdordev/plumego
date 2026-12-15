@@ -111,9 +111,10 @@ func assertWebsiteTrafficWatch(t *testing.T, db *sql.DB, server *httptest.Server
 	if err := os.WriteFile(tokenFile, []byte(token), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	routes := map[string]string{"/docs": "docs", "/broken": "errors"}
 	configData := map[string]any{"token_file": tokenFile, "website_traffic": []map[string]any{
-		{"name": "live-nginx", "format": "nginx", "path": filepath.Join(directory, "nginx.jsonl")},
-		{"name": "live-caddy", "format": "caddy", "path": filepath.Join(directory, "caddy.jsonl")},
+		{"name": "live-nginx", "format": "nginx", "path": filepath.Join(directory, "nginx.jsonl"), "routes": routes},
+		{"name": "live-caddy", "format": "caddy", "path": filepath.Join(directory, "caddy.jsonl"), "routes": routes},
 	}}
 	data, err := json.Marshal(configData)
 	if err != nil {
@@ -125,10 +126,16 @@ func assertWebsiteTrafficWatch(t *testing.T, db *sql.DB, server *httptest.Server
 	runWebsiteTrafficWatch(t, db, server, config, false)
 	runWebsiteTrafficWatch(t, db, server, config, true)
 	for _, name := range []string{"live-nginx", "live-caddy"} {
+		base := connector + "/website-traffic/" + name
 		var history localruntime.WebsiteTrafficHistory
-		send("GET", connector+"/website-traffic/"+name+"?window=1h", "viewer", "", 200, &history)
+		send("GET", base+"?window=1h", "viewer", "", 200, &history)
 		if history.Total.Requests != 2 || history.Total.ServerErrors != 1 || history.Total.PageViews != 1 {
 			t.Fatalf("collector restart changed counts for %s: %+v", name, history)
+		}
+		var docs localruntime.WebsiteTrafficHistory
+		send("GET", base+"?window=1h&route=docs", "viewer", "", 200, &docs)
+		if docs.Route != "docs" || docs.Total.Requests != 1 || docs.Total.PageViews != 1 || docs.Total.ServerErrors != 0 || len(docs.Routes) != 2 {
+			t.Fatalf("route selection mixed native traffic for %s: %+v", name, docs)
 		}
 	}
 }

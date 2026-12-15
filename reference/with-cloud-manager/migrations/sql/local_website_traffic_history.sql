@@ -6,4 +6,5 @@ SELECT date_bin($6::bigint * INTERVAL '1 second', minute, TIMESTAMPTZ '2000-01-0
 FROM cmp_local_website_traffic_minutes
 WHERE (tenant_id,project_id,connector_id,site_id)=($1,$2,$3,$4)
   AND minute>=transaction_timestamp()-$5::bigint * INTERVAL '1 second'
+  AND ($7::text='' OR route=$7::text)
 GROUP BY bucket ORDER BY bucket LIMIT 350
