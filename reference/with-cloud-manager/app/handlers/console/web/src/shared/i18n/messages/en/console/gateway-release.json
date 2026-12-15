@@ -11,5 +11,9 @@
   "gateway_release.update_domain": "Update {{0}}",
   "gateway_release.not_dispatched": "Gateway release did not receive write authorization",
   "gateway_release.project_origins": "Native project backends and runtime revisions",
-  "gateway_release.reverted": "Previous gateway routes restored"
+  "gateway_release.reverted": "Previous gateway routes restored",
+  "gateway_release.backend_changed": "Backend configuration changed",
+  "gateway_release.routing_changed": "Route structure or a custom handler changed",
+  "gateway_release.access_changed": "Access rules {{0}} → {{1}} ({{2}} added, {{3}} removed)",
+  "gateway_release.access_reordered": "The order of retained rules changed"
 }

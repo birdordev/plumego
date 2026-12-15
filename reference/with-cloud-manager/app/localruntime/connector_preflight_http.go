@@ -82,7 +82,7 @@ func gatewayReleasePreflightHTTP() connectorPreflightHTTP[gatewayReleaseTargets,
 	return connectorPreflightHTTP[gatewayReleaseTargets, gatewayReleaseInput]{
 		preflights: gatewayReleasePreflights(), segment: gatewayReleaseSegment, operationName: "GatewayRelease",
 		description: "managed gateway candidate versions", requestFields: []string{"id", "profile", "generation"},
-		catalogLimit: 16 << 10, receiptLimit: localOperationPlanLimit,
+		catalogLimit: 16 << 10, receiptLimit: 32 << 10,
 	}
 }
 

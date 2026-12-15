@@ -24,7 +24,10 @@ func TestGatewayReleaseChanges(t *testing.T) {
 	before := encode(route("first.example.test", 8080), route("second.example.test", 8081))
 	after := encode(route("first.example.test", 8080), route("second.example.test", 9081), route("third.example.test", 8082))
 	changes, err := gatewayReleaseChanges(before, after)
-	want := []GatewayReleaseChange{{Domain: "second.example.test", Action: "update"}, {Domain: "third.example.test", Action: "add"}}
+	want := []GatewayReleaseChange{
+		{Domain: "second.example.test", Action: "update", Diff: &GatewayRouteDiff{Backend: true}},
+		{Domain: "third.example.test", Action: "add", Diff: &GatewayRouteDiff{Backend: true}},
+	}
 	if err != nil || !reflect.DeepEqual(changes, want) {
 		t.Fatalf("unexpected preview: %+v, %v", changes, err)
 	}

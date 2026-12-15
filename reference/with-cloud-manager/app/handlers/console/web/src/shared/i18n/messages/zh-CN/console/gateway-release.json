@@ -11,5 +11,9 @@
   "gateway_release.update_domain": "更新 {{0}}",
   "gateway_release.not_dispatched": "网关发布未获得写入授权",
   "gateway_release.project_origins": "原生项目后端及运行代次",
-  "gateway_release.reverted": "已恢复原网关路由"
+  "gateway_release.reverted": "已恢复原网关路由",
+  "gateway_release.backend_changed": "源站配置有变更",
+  "gateway_release.routing_changed": "路由结构或自定义处理器有变更",
+  "gateway_release.access_changed": "访问规则 {{0}} → {{1}} 条（新增 {{2}} 条，移除 {{3}} 条）",
+  "gateway_release.access_reordered": "保留的规则顺序有变更"
 }

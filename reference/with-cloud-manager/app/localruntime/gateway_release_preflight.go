@@ -3,7 +3,6 @@ package localruntime
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -158,13 +157,11 @@ func prepareGatewayRelease(ctx context.Context, gateway *delivery.Gateway, targe
 	if target != (gatewayReleaseTarget{Name: intent.Name, Version: intent.Version, Generation: intent.ArtifactSHA256}) {
 		return nil, ErrConflict
 	}
-	raw, err := json.Marshal(gatewayReleaseManifest{Target: target, Changes: changes, ProjectOrigins: origins})
-	if err != nil {
+	plan := OperationPlan{Kind: "site-gateway", Target: intent.Name, Version: intent.Version, Action: "apply",
+		ArtifactSHA256: intent.ArtifactSHA256, BaselineSHA256: intent.BaselineSHA256}
+	if err := plan.setGatewayReleaseManifest(gatewayReleaseManifest{Target: target, Changes: changes, ProjectOrigins: origins}); err != nil {
 		return nil, err
 	}
-	plan := OperationPlan{Kind: "site-gateway", Target: intent.Name, Version: intent.Version, Action: "apply",
-		ArtifactSHA256: intent.ArtifactSHA256, BaselineSHA256: intent.BaselineSHA256, Manifest: string(raw)}
-	plan.SHA256 = plan.gatewayReleaseFingerprint()
 	if !plan.valid() {
 		return nil, ErrConflict
 	}

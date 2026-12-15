@@ -53,7 +53,11 @@ func (a agent) gatewayReleaseOperation(ctx context.Context, op Operation, execut
 	}
 	if execute {
 		fresh, err := prepareGatewayRelease(ctx, gateway, manifest.Target)
-		if err != nil || *fresh != op.Plan {
+		if err != nil {
+			return "", false, operationError("plan", errors.Join(ErrConflict, err))
+		}
+		matches, err := matchApprovedGatewayRelease(op.Plan, manifest, *fresh)
+		if err != nil || !matches {
 			return "", false, operationError("plan", errors.Join(ErrConflict, err))
 		}
 	}

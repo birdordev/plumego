@@ -12,8 +12,9 @@ import (
 var ErrGatewayReleaseIneligible = errors.New("gateway release must add or update managed site routes")
 
 type GatewayReleaseChange struct {
-	Domain string `json:"domain"`
-	Action string `json:"action"`
+	Domain string            `json:"domain"`
+	Action string            `json:"action"`
+	Diff   *GatewayRouteDiff `json:"diff,omitempty"`
 }
 
 func ValidGatewayReleaseChanges(changes []GatewayReleaseChange) bool {
@@ -22,7 +23,8 @@ func ValidGatewayReleaseChanges(changes []GatewayReleaseChange) bool {
 	}
 	for index, change := range changes {
 		if !validDomain(change.Domain) || (change.Action != "add" && change.Action != "update") ||
-			index > 0 && changes[index-1].Domain >= change.Domain {
+			index > 0 && changes[index-1].Domain >= change.Domain ||
+			(change.Diff == nil) != (changes[0].Diff == nil) || change.Diff != nil && !change.Diff.valid(change.Action) {
 			return false
 		}
 	}
@@ -87,12 +89,18 @@ func gatewayReleaseChanges(current, candidate []byte) ([]GatewayReleaseChange, e
 	changes := make([]GatewayReleaseChange, 0, len(after))
 	for domain, next := range after {
 		previous, exists := before[domain]
-		switch {
-		case !exists:
-			changes = append(changes, GatewayReleaseChange{Domain: domain, Action: "add"})
-		case !reflect.DeepEqual(previous, next):
-			changes = append(changes, GatewayReleaseChange{Domain: domain, Action: "update"})
+		if exists && reflect.DeepEqual(previous, next) {
+			continue
 		}
+		diff, err := describeGatewayRouteDiff(previous, next, exists)
+		if err != nil {
+			return nil, err
+		}
+		action := "add"
+		if exists {
+			action = "update"
+		}
+		changes = append(changes, GatewayReleaseChange{Domain: domain, Action: action, Diff: &diff})
 	}
 	slices.SortFunc(changes, func(a, b GatewayReleaseChange) int {
 		return cmp.Compare(a.Domain, b.Domain)

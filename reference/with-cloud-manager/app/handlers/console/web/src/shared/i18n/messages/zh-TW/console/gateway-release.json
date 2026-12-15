@@ -11,5 +11,9 @@
   "gateway_release.update_domain": "更新 {{0}}",
   "gateway_release.not_dispatched": "閘道發佈未取得寫入授權",
   "gateway_release.project_origins": "原生專案後端及執行代次",
-  "gateway_release.reverted": "已復原原閘道路由"
+  "gateway_release.reverted": "已復原原閘道路由",
+  "gateway_release.backend_changed": "來源站台設定有變更",
+  "gateway_release.routing_changed": "路由結構或自訂處理器有變更",
+  "gateway_release.access_changed": "存取規則 {{0}} → {{1}} 條（新增 {{2}} 條，移除 {{3}} 條）",
+  "gateway_release.access_reordered": "保留的規則順序有變更"
 }

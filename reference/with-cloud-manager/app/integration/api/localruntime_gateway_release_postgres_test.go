@@ -120,9 +120,19 @@ func TestLiveGatewayReleasePreflight(t *testing.T) {
 			Changes []delivery.GatewayReleaseChange
 		}
 		if err := json.Unmarshal([]byte(preview.Plan.Manifest), &manifest); err != nil ||
-			len(manifest.Changes) != 1 || manifest.Changes[0] != (delivery.GatewayReleaseChange{Domain: domain, Action: action}) ||
-			strings.Contains(preview.Plan.Manifest, siteRoot) || strings.Contains(preview.Plan.Manifest, gatewayReleaseFixtureBody) {
+			len(manifest.Changes) != 1 || manifest.Changes[0].Domain != domain || manifest.Changes[0].Action != action ||
+			strings.Contains(preview.Plan.Manifest, siteRoot) || strings.Contains(preview.Plan.Manifest, gatewayReleaseFixtureBody) ||
+			strings.Contains(preview.Plan.Manifest, "/private") || strings.Contains(preview.Plan.Manifest, "127.0.0.1:") {
 			t.Fatalf("public Caddy plan evidence is invalid: %s, %v", preview.Plan.Manifest, err)
+		}
+		difference := manifest.Changes[0].Diff
+		before, after := 0, 1
+		if action == "update" {
+			before, after = 1, 2
+		}
+		if difference == nil || difference.Backend != (action == "add") || difference.Routing ||
+			difference.Access == nil || *difference.Access != (delivery.GatewayAccessDiff{Before: before, After: after, Added: 1}) {
+			t.Fatalf("incorrect access and backend diff: %+v", difference)
 		}
 		send("POST", operations, "admin", localruntime.OperationInput{ID: id, Plan: *preview.Plan}, 400, nil)
 		send("POST", item+"/submit", "admin", map[string]string{"sha256": preview.Plan.SHA256}, 201, nil)
