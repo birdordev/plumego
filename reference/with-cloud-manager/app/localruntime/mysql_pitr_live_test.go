@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,6 +61,13 @@ func TestLiveMySQLPITRApproval(t *testing.T) {
 	}
 	if _, err := os.Lstat(target); !os.IsNotExist(err) {
 		t.Fatal("unauthorized recovery target was published")
+	}
+	driftAfterGrant := breakPITRStageOnFinalGrant(filepath.Dir(target), ".mysql-pitr-*", "recovery-report.json")
+	if state, dispatched, report, err := mysqlPITROperation(ctx, cfg, op, true, driftAfterGrant); state != "" || !dispatched || report != nil || err == nil || !strings.HasSuffix(err.Error(), "PITR staged receipt changed") {
+		t.Fatalf("modified receipt before publication: %q %v %+v %v", state, dispatched, report, err)
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Fatal("target with a modified receipt was published")
 	}
 	state, dispatched, report, err := mysqlPITROperation(ctx, cfg, op, true, allow)
 	if state != "restored" || !dispatched || report == nil || !report.ObjectivesMet || err != nil {

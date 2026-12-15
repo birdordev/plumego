@@ -417,6 +417,12 @@
 
 独立 PostgreSQL 18.4 以竞态检查运行网站统计的 API 夹具，日历史、历史回填和采集源健康三个用例通过。数据库夹具独立验证汇总与告警合同。 [网站访问统计](docs/inventory/local-connectors.md#网站访问统计)
 
+## MySQL 与 PostgreSQL 时间点恢复发布验收记录
+
+2026-12-16 在隔离的 Linux arm64 容器中使用 MySQL 8.4.13、同版 `mysqlbinlog` 和 PostgreSQL 17.11。MySQL 回放实际生成的转储和两份二进制日志，PostgreSQL 回放实际物理备份与 WAL。两者均核对截止前的业务样本存在、截止后的样本缺失。最终写授权期间改写 MySQL 暂存回执或 PostgreSQL 暂存配置均阻止发布，目标目录保持不存在。重新执行后发布成功，连接器只读对账得到同一份回执。
+
+发布助手竞态测试还覆盖授权期间目标同名目录出现、暂存目录被换名并替换，以及上下文取消。独立 PostgreSQL 18.4 的 `TestAcceptanceDatabasePITR` 验证两种引擎的审批权限、续租、回执和恢复指标判定。检查范围对应质量规则第 17–25、26–31、35–40、45–47 项。 [时间点恢复操作](docs/operations/application-delivery.md)
+
 ## Redis 与 Valkey AOF 恢复验收记录
 
 2026-12-16 在隔离的 Ubuntu arm64 和 Docker 29.1.3 上，用 Redis 7.0.15、Valkey 8.0.6 的真实二进制构建固定摘要的测试镜像。`TestLiveCacheAOFRestore` 通过 Redis 和 Valkey 的三分片恢复以及 Redis 单节点恢复。集群各覆盖全部 16384 个槽位，并核对恢复键、业务样本和剩余 TTL。授权期间隔离网络出现额外容器时，操作拒绝派发。单节点最终授权期间新增的测试键阻止生成成功回执。

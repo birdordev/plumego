@@ -92,12 +92,7 @@ func freezePostgresWALFile(ctx context.Context, source, target *os.Root, name st
 	return hex.EncodeToString(digest.Sum(nil)), size, nil
 }
 
-func postgresPITRSeal(ctx context.Context, directory string) (string, error) {
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = root.Close() }()
+func postgresPITRSeal(ctx context.Context, root *os.Root) (string, error) {
 	if _, err := root.Lstat("data/postmaster.pid"); !errors.Is(err, os.ErrNotExist) {
 		return "", errPostgresPITR
 	}

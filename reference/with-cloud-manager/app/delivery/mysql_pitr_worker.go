@@ -123,16 +123,10 @@ func (p MySQLPITRApprovalProfile) restoreMySQLPITR(ctx context.Context, parent *
 	if err := publishSiteContent(root, mysqlPITRReport, raw); err != nil {
 		return PITREvidence{}, err
 	}
-	if err := authorize(ctx); err != nil {
+	if err := publishPITRStage(ctx, parent, root, approved.Target, mysqlPITRReport, raw, seal, mysqlPITRSeal, authorize); err != nil {
 		return PITREvidence{}, err
 	}
-	if _, err := parent.Lstat(approved.Target); !errors.Is(err, os.ErrNotExist) {
-		return PITREvidence{}, errMySQLPITR
-	}
-	if err := parent.Rename(filepath.Base(stage), approved.Target); err != nil {
-		return PITREvidence{}, err
-	}
-	return report, syncWorkspaceFolder(parent)
+	return report, nil
 }
 
 func (p MySQLPITRApprovalProfile) observeMySQLPITR(ctx context.Context, operation, fingerprint string, approved MySQLPITRApproval) (_ PITREvidence, retErr error) {

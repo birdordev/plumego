@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -58,6 +59,13 @@ func TestLivePostgresPITRApproval(t *testing.T) {
 	if _, err := os.Lstat(target); !os.IsNotExist(err) {
 		t.Fatal("unauthorized recovery target was published")
 	}
+	driftAfterGrant := breakPITRStageOnFinalGrant(parent, ".pitr-*", "data/postgresql.auto.conf")
+	if state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, true, driftAfterGrant); state != "" || !dispatched || report != nil || err == nil || !strings.HasSuffix(err.Error(), "PITR staged recovery seal changed") {
+		t.Fatalf("modified stage before publication: %q %v %+v %v", state, dispatched, report, err)
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Fatal("modified recovery target was published")
+	}
 	state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, true, allow)
 	if state != "restored" || !dispatched || report == nil || !report.ObjectivesMet || err != nil {
 		t.Fatalf("approved recovery: %q %v %+v %v", state, dispatched, report, err)
@@ -78,5 +86,20 @@ func TestLivePostgresPITRApproval(t *testing.T) {
 	}
 	if state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, false, deny); state != "" || dispatched || report != nil || err == nil {
 		t.Fatal("modified target passed offline reconciliation")
+	}
+}
+
+func breakPITRStageOnFinalGrant(parent, pattern, relative string) func(context.Context) error {
+	var calls int
+	return func(context.Context) error {
+		calls++
+		if calls != 3 {
+			return nil
+		}
+		matches, err := filepath.Glob(filepath.Join(parent, pattern))
+		if err != nil || len(matches) != 1 {
+			return errors.Join(errors.New("expected one isolated PITR staging directory"), err)
+		}
+		return os.WriteFile(filepath.Join(matches[0], relative), []byte("changed during final write authorization"), 0600)
 	}
 }
