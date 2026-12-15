@@ -52,17 +52,19 @@ WITH clock AS (
                 FROM (
                     SELECT CASE r.metric
                         WHEN 'disk_io_bps' THEN (target->>'read_bytes_per_second')::numeric+(target->>'write_bytes_per_second')::numeric
+                        WHEN 'disk_busy_bp' THEN (target->>'busy_bps')::numeric
                         WHEN 'network_drops_ps' THEN (target->>'receive_drops_per_second')::numeric+(target->>'transmit_drops_per_second')::numeric
+                        WHEN 'network_errors_ps' THEN (target->>'receive_errors_per_second')::numeric+(target->>'transmit_errors_per_second')::numeric
                         WHEN 'inode_bp' THEN (target->>'used_inodes')::numeric*10000/NULLIF((target->>'total_inodes')::numeric,0)
                         END AS value
-                    FROM jsonb_each(CASE r.metric
-                        WHEN 'disk_io_bps' THEN h.details->'disks'
-                        WHEN 'network_drops_ps' THEN h.details->'interfaces'
-                        WHEN 'inode_bp' THEN h.details->'filesystems'
+                    FROM jsonb_each(CASE
+                        WHEN r.metric IN ('disk_io_bps','disk_busy_bp') THEN h.details->'disks'
+                        WHEN r.metric IN ('network_drops_ps','network_errors_ps') THEN h.details->'interfaces'
+                        WHEN r.metric='inode_bp' THEN h.details->'filesystems'
                         END) AS targets(name,target)
                     WHERE r.metric <> 'inode_bp' OR (target->>'total_inodes')::numeric IS DISTINCT FROM 0
                 ) measured
-            ) observed ON r.metric IN ('disk_io_bps','network_drops_ps','inode_bp')
+            ) observed ON r.metric IN ('disk_io_bps','disk_busy_bp','network_drops_ps','network_errors_ps','inode_bp')
             WHERE (h.tenant_id,h.project_id,h.connector_id,h.resource_id)=(r.tenant_id,r.project_id,r.connector_id,r.resource_id)
                 AND r.enabled AND c.revoked_at IS NULL AND latest.resource_id=r.resource_id
                 AND latest.minute>=clock.cutoff-interval '2 minutes'

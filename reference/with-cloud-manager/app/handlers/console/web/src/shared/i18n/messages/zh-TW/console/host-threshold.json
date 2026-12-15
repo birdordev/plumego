@@ -1,4 +1,6 @@
 {
+  "host_threshold.disk_busy": "單碟最高 I/O 忙碌占比（基點）",
+  "host_threshold.network_errors": "單網路介面最高收發錯誤速率（次/秒）",
   "host_threshold.title": "Linux 主機閾值",
   "host_threshold.host": "Linux 主機",
   "host_threshold.empty": "找不到 Linux 主機取樣。",

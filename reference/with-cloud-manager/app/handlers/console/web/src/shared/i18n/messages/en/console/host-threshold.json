@@ -1,4 +1,6 @@
 {
+  "host_threshold.disk_busy": "Highest disk I/O busy (basis points)",
+  "host_threshold.network_errors": "Highest interface error rate (errors/s)",
   "host_threshold.title": "Linux host thresholds",
   "host_threshold.host": "Linux host",
   "host_threshold.empty": "No Linux host samples were found.",

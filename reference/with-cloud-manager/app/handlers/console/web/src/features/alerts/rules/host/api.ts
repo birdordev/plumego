@@ -5,7 +5,7 @@ import { hostPressureMetrics } from '@/shared/display/host-pressure'
 import { ruleSourceLabel } from '../api'
 
 export const metrics = ['cpu_milli', 'memory_mib', 'filesystem_bp'] as const
-export const detailMetrics = ['disk_io_bps', 'network_drops_ps', 'inode_bp', 'swap_bp'] as const
+export const detailMetrics = ['disk_io_bps', 'disk_busy_bp', 'network_drops_ps', 'network_errors_ps', 'inode_bp', 'swap_bp'] as const
 const pressureMetrics = hostPressureMetrics.map((option) => option.threshold)
 export type HostMetric = (typeof metrics)[number] | (typeof detailMetrics)[number] | (typeof pressureMetrics)[number]
 

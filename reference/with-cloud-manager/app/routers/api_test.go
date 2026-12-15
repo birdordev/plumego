@@ -600,6 +600,12 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	if err := localruntime.MigrateHostPressureThresholdAlerts(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	if err := localruntime.MigrateProtectionScheduleAlerts(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if err := localruntime.MigrateHostIOThresholdAlerts(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	get("/readyz", http.StatusServiceUnavailable, "storage is unavailable")
 	if err := alerts.MigrateMaintenance(t.Context(), db); err != nil {
 		t.Fatal(err)

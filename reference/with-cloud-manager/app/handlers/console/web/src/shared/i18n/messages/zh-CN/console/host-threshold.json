@@ -1,4 +1,6 @@
 {
+  "host_threshold.disk_busy": "单盘最高 I/O 忙碌占比（基点）",
+  "host_threshold.network_errors": "单网卡最高收发错误速率（次/秒）",
   "host_threshold.title": "Linux 主机阈值",
   "host_threshold.host": "Linux 主机",
   "host_threshold.empty": "没有找到 Linux 主机采样。",

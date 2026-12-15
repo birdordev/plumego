@@ -18,6 +18,7 @@ import (
 const HostThresholdAlertsMigration = "0433_local_host_threshold_alerts"
 const HostDetailThresholdAlertsMigration = "0452_local_host_detail_threshold_alerts"
 const HostPressureThresholdAlertsMigration = "0456_local_host_pressure_threshold_alerts"
+const HostIOThresholdAlertsMigration = "0462_local_host_io_threshold_alerts"
 const hostThresholdRuleFields = `resource_id,metric,enabled,window_minutes,threshold,revision,updated_at`
 const hostThresholdTable = "cmp_local_host_threshold_rules"
 const hostDetailThresholdTable = "cmp_local_host_detail_threshold_rules"
@@ -49,9 +50,9 @@ func hostThresholdSpec(metric string) (table string, max int64) {
 		return hostThresholdTable, (1 << 33) - 1
 	case "filesystem_bp":
 		return hostThresholdTable, 10_000
-	case "inode_bp", "swap_bp":
+	case "inode_bp", "swap_bp", "disk_busy_bp":
 		return hostDetailThresholdTable, 10_000
-	case "disk_io_bps", "network_drops_ps":
+	case "disk_io_bps", "network_drops_ps", "network_errors_ps":
 		return hostDetailThresholdTable, maxHostValue
 	}
 	if suffix, found := strings.CutPrefix(metric, "pressure_"); found {
@@ -168,6 +169,10 @@ func MigrateHostDetailThresholdAlerts(ctx context.Context, db *sql.DB) error {
 
 func MigrateHostPressureThresholdAlerts(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, HostPressureThresholdAlertsMigration)
+}
+
+func MigrateHostIOThresholdAlerts(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, HostIOThresholdAlertsMigration)
 }
 
 func EvaluateHostThresholdAlerts(ctx context.Context, tx *sql.Tx, tenant, project string) error {

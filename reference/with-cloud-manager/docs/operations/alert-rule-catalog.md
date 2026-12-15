@@ -18,16 +18,20 @@
 
 ### Linux 主机扩展指标
 
-应用迁移 `0452_local_host_detail_threshold_alerts`，升级 API、告警控制器和控制台。在同一个 Linux 主机规则编辑区可配置以下监测项。
+应用迁移 `0452_local_host_detail_threshold_alerts` 和 `0462_local_host_io_threshold_alerts`，升级 API、告警控制器和控制台。在同一个 Linux 主机规则编辑区可配置以下监测项。
 
 | 指标 | 采样值与单位 |
 | --- | --- |
 | `disk_io_bps` | 每块已配置磁盘的读写字节速率相加，取最高的单盘值，单位为字节/秒 |
+| `disk_busy_bp` | 在已配置磁盘中取最高的 I/O 忙碌占比，9000 基点等于 90% |
 | `network_drops_ps` | 每张已配置网卡的收发丢包速率相加，取最高的单网卡值，单位为包/秒 |
+| `network_errors_ps` | 每张已配置网卡的收发错误速率相加，取最高的单网卡值，单位为次/秒 |
 | `inode_bp` | 在已配置且提供 inode 总数的文件系统中，取最高占用率，9000 基点等于 90% |
 | `swap_bp` | Swap 已用量占总量的比例，9000 基点等于 90% |
 
 扩展指标沿用连续分钟窗口和主机身份绑定。该分钟没有可用目标，或配置中的目标读取失败时，视为缺样。inode 总数为零的挂载点不参与统计。未启用 Swap 时没有可用占用率。缺样和混合窗口保留已有告警，停用规则、撤销连接器或上报替换主机时关闭监控。
+
+启用磁盘忙碌占比和网卡错误速率规则前，先升级采集端以取得对应样本。旧样本缺少这些读数时按缺样处理。项目接收组通过现有 `linux_host_detail_threshold` 规则订阅两项告警及恢复事件，事件的来源状态字段记录触发指标。
 
 原规则列表继续返回基础三项。扩展规则从 `/host-threshold-rules/details` 读取，写入沿用 `PUT /host-threshold-rules/:metric`。主机目录中的 `detail_configured`、`detail_enabled` 单独报告扩展规则数量。接收组可按 `linux_host_detail_threshold` 设置投递，告警详情可打开对应连接器及其诊断时间线。扩展评估由新版控制器负责，旧版控制器仍处理原有规则。
 

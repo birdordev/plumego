@@ -34,12 +34,12 @@ func TestAcceptanceLinuxHostDetailThresholds(t *testing.T) {
 	const rules = diagnosticsSite + "/host-threshold-rules"
 	const filtered = project + "/alerts?rule=linux_host_detail_threshold&status=all"
 	const host = "linux/host-detail"
-	const high = `{"disks":{"disk1":{"read_bytes_per_second":60,"write_bytes_per_second":40}},
-		"interfaces":{"net1":{"receive_drops_per_second":6,"transmit_drops_per_second":4}},
+	const high = `{"disks":{"disk1":{"read_bytes_per_second":60,"write_bytes_per_second":40,"busy_bps":9000}},
+		"interfaces":{"net1":{"receive_drops_per_second":6,"transmit_drops_per_second":4,"receive_errors_per_second":1,"transmit_errors_per_second":3}},
 		"filesystems":{"mount1":{"used_inodes":9,"total_inodes":10},"without-inodes":{"used_inodes":0,"total_inodes":0}},
 		"swap":{"used_bytes":9,"total_bytes":10}}`
-	const low = `{"disks":{"disk1":{"read_bytes_per_second":0,"write_bytes_per_second":0}},
-		"interfaces":{"net1":{"receive_drops_per_second":0,"transmit_drops_per_second":0}},
+	const low = `{"disks":{"disk1":{"read_bytes_per_second":0,"write_bytes_per_second":0,"busy_bps":0}},
+		"interfaces":{"net1":{"receive_drops_per_second":0,"transmit_drops_per_second":0,"receive_errors_per_second":0,"transmit_errors_per_second":0}},
 		"filesystems":{"mount1":{"used_inodes":0,"total_inodes":10}},
 		"swap":{"used_bytes":0,"total_bytes":10}}`
 	const partial = `{"disks":{"disk1":{"read_bytes_per_second":0,"write_bytes_per_second":0},"disk2":null},
@@ -70,13 +70,18 @@ func TestAcceptanceLinuxHostDetailThresholds(t *testing.T) {
 		return fmt.Sprintf(`{"resource":%q,"after":%d,"enabled":%t,"window_minutes":2,"threshold":%d}`, host, revision, enabled, threshold)
 	}
 	seed(host, high, low)
-	diagnosticExec(t, db, `INSERT INTO cmp_operation_event_sinks (sink_id,tenant_id,project_id,endpoint_hash,include_alerts)
-		VALUES ('detail-test','tenant','project',decode(repeat('2211',16),'hex'),true)`)
+	send("PUT", project+"/alert-notification-groups/host-io", "admin", `{"after":0,"enabled":true,"rules":["linux_host_detail_threshold"]}`, 200, nil)
+	send("PUT", project+"/alert-notification-groups/unrelated", "admin", `{"after":0,"enabled":true,"rules":["operation_delayed"]}`, 200, nil)
+	diagnosticExec(t, db, `INSERT INTO cmp_operation_event_sinks (sink_id,tenant_id,project_id,endpoint_hash,include_alerts,alert_group_id)
+		VALUES ('detail-test','tenant','project',decode(repeat('2211',16),'hex'),true,'host-io'),
+		('unrelated-test','tenant','project',decode(repeat('2212',16),'hex'),true,'unrelated')`)
 	send("PUT", rules+"/disk_io_bps", "viewer", input(0, 100, true), http.StatusForbidden, nil)
 	send("PUT", rules+"/disk_io_bps", "admin", input(0, 9_007_199_254_740_992, true), 400, nil)
+	send("PUT", rules+"/disk_busy_bp", "admin", input(0, 10001, true), 400, nil)
+	send("PUT", rules+"/network_errors_ps", "admin", input(0, 0, true), 400, nil)
 	send("PUT", rules+"/inode_bp", "admin", input(0, 10001, true), 400, nil)
 	send("PUT", rules+"/swap_bp", "admin", input(0, 0, true), 400, nil)
-	for metric, value := range map[string]int64{"disk_io_bps": 100, "network_drops_ps": 10, "inode_bp": 9000, "swap_bp": 9000} {
+	for metric, value := range map[string]int64{"disk_io_bps": 100, "network_drops_ps": 10, "inode_bp": 9000, "swap_bp": 9000, "disk_busy_bp": 9000, "network_errors_ps": 4} {
 		var result localruntime.HostThresholdRule
 		send("PUT", rules+"/"+metric, "admin", input(0, value, true), 200, &result)
 		if result.Metric != metric || result.Resource != host || result.Revision != 1 || result.Threshold != value {
@@ -92,7 +97,7 @@ func TestAcceptanceLinuxHostDetailThresholds(t *testing.T) {
 		t.Fatal("extended rules appeared in the original list")
 	}
 	send("GET", rules+"/details", "viewer", "", 200, &response)
-	if len(response.Items) != 4 {
+	if len(response.Items) != 6 {
 		t.Fatalf("missing extended rules: %+v", response)
 	}
 	send("GET", strings.Replace(rules, "/projects/project/", "/projects/restricted/", 1)+"/details", "viewer", "", 403, nil)
@@ -104,7 +109,7 @@ func TestAcceptanceLinuxHostDetailThresholds(t *testing.T) {
 		}
 	}
 	send("GET", catalog, "admin", "", 200, &sources)
-	if len(sources.Items) != 1 || sources.Items[0].Configured != 0 || sources.Items[0].DetailConfigured != 4 || sources.Items[0].DetailEnabled != 4 {
+	if len(sources.Items) != 1 || sources.Items[0].Configured != 0 || sources.Items[0].DetailConfigured != 6 || sources.Items[0].DetailEnabled != 6 {
 		t.Fatalf("wrong catalog counts: %+v", sources)
 	}
 
@@ -139,15 +144,15 @@ func TestAcceptanceLinuxHostDetailThresholds(t *testing.T) {
 
 	evaluate(0, 0, 0)
 	seed(host, high, high)
-	evaluate(4, 0, 0)
-	evaluate(4, 0, 0)
+	evaluate(6, 0, 0)
+	evaluate(6, 0, 0)
 	var timeline localruntime.DiagnosticTimelinePage
 	send("GET", diagnosticsRoute+"?source=alert", "viewer", "", 200, &timeline)
 	if !diagnosticContains(timeline, "alert", "opened", "") || !strings.Contains(workspaceJSON(t, timeline), "linux_host_detail_threshold") {
 		t.Fatalf("extended alert missing in the timeline: %+v", timeline)
 	}
 	seed(host, partial, low)
-	evaluate(4, 0, 0)
+	evaluate(6, 0, 0)
 	seed(host, low, low)
 	if path := os.Getenv("CMP_TEST_LEGACY_HOST_THRESHOLD_SQL"); path != "" {
 		query, err := os.ReadFile(path)
@@ -155,20 +160,32 @@ func TestAcceptanceLinuxHostDetailThresholds(t *testing.T) {
 			t.Fatal(err)
 		}
 		diagnosticExec(t, db, string(query), "tenant", "project")
-		check(4, 0, 0)
+		check(6, 0, 0)
 	}
-	evaluate(0, 4, 0)
+	if path := os.Getenv("CMP_TEST_PRE_IO_HOST_THRESHOLD_SQL"); path != "" {
+		query, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		diagnosticExec(t, db, string(query), "tenant", "project")
+		check(2, 4, 0)
+	}
+	evaluate(0, 6, 0)
 	seed(host, high, high)
-	evaluate(4, 4, 0)
+	evaluate(6, 6, 0)
 	send("PUT", rules+"/disk_io_bps", "admin", input(1, 100, false), 200, nil)
-	evaluate(3, 4, 1)
+	evaluate(5, 6, 1)
 	seed("linux/replacement", high, high)
-	evaluate(0, 4, 4)
+	evaluate(0, 6, 6)
 	send("PUT", rules+"/swap_bp", "admin", input(1, 9000, true), 409, nil)
 	var opened, resolved int
 	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FILTER (WHERE event_type='project.alert.opened'),
 		count(*) FILTER (WHERE event_type='project.alert.resolved') FROM cmp_operation_event_outbox
-		WHERE sink_id='detail-test'`).Scan(&opened, &resolved); err != nil || opened != 8 || resolved != 8 {
+		WHERE sink_id='detail-test'`).Scan(&opened, &resolved); err != nil || opened != 12 || resolved != 12 {
 		t.Fatalf("unexpected notification ledger: opened=%d resolved=%d err=%v", opened, resolved, err)
+	}
+	var unrelated int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_operation_event_outbox WHERE sink_id='unrelated-test'`).Scan(&unrelated); err != nil || unrelated != 0 {
+		t.Fatalf("unrelated group received threshold notifications: count=%d err=%v", unrelated, err)
 	}
 }

@@ -6,7 +6,9 @@ const hostThresholdMetrics = {
   memory_mib: { name: translate('host_threshold.memory'), max: 8_589_934_591, initial: 1024 },
   filesystem_bp: { name: translate('host_threshold.filesystem'), max: 10_000, initial: 9000 },
   disk_io_bps: { name: translate('host_threshold.disk_io'), max: Number.MAX_SAFE_INTEGER, initial: 104_857_600 },
+  disk_busy_bp: { name: translate('host_threshold.disk_busy'), max: 10_000, initial: 9000 },
   network_drops_ps: { name: translate('host_threshold.network_drops'), max: Number.MAX_SAFE_INTEGER, initial: 10 },
+  network_errors_ps: { name: translate('host_threshold.network_errors'), max: Number.MAX_SAFE_INTEGER, initial: 10 },
   inode_bp: { name: translate('host_threshold.inode'), max: 10_000, initial: 9000 },
   swap_bp: { name: translate('host_threshold.swap'), max: 10_000, initial: 9000 },
 }
