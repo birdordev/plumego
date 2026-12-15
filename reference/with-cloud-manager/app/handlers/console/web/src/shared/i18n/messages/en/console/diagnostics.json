@@ -2,6 +2,8 @@
   "diagnostics.title": "Diagnostic timeline",
   "diagnostics.connector": "Connector",
   "diagnostics.host": "Host services",
+  "diagnostics.host_resource": "Host {{0}}",
+  "diagnostics.host_timeline": "Host diagnostic timeline",
   "diagnostics.fleet": "Fleet health",
   "diagnostics.container": "Containers",
   "diagnostics.pod": "Kubernetes Pods",

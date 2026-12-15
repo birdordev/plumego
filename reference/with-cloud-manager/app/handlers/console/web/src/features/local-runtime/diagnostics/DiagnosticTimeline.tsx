@@ -2,15 +2,19 @@ import { useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
-import { consoleLocale, translate } from '@/shared/i18n/runtime'
+import { consoleLocale, translate, translateRich } from '@/shared/i18n/runtime'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
 import { diagnosticSource, loadDiagnostics, type DiagnosticEvent, type DiagnosticSource } from './api'
 import { connectionStatuses, diagnosticCode, diagnosticContext, diagnosticSources, diagnosticState } from './labels'
 
 const dateFormat = new Intl.DateTimeFormat(consoleLocale, { dateStyle: 'medium', timeStyle: 'medium' })
 
-export function DiagnosticTimeline({ target, project, connector, trafficSite, clearTrafficSite }: {
-  target: string; project: string; connector: string; trafficSite?: string; clearTrafficSite?: () => void
+export type DiagnosticScope =
+  | { kind: 'website'; id: string }
+  | { kind: 'host'; id: string; name: string }
+
+export function DiagnosticTimeline({ target, project, connector, scope, clearScope }: {
+  target: string; project: string; connector: string; scope?: DiagnosticScope; clearScope: () => void
 }) {
   const [window, selectWindow] = useState('24h')
   const [source, selectSource] = useState<DiagnosticSource | ''>('')
@@ -18,9 +22,10 @@ export function DiagnosticTimeline({ target, project, connector, trafficSite, cl
   const [revision, refresh] = useState(0)
   const query = new URLSearchParams({ window })
   if (source) query.set('source', source)
-  if (trafficSite) query.set('traffic_site', trafficSite)
+  if (scope) query.set(scope.kind === 'host' ? 'host_resource' : 'traffic_site', scope.id)
   if (after) query.set('after', after)
-  const sources = trafficSite ? diagnosticSource.options.filter((item) => item === 'website' || item === 'alert') : diagnosticSource.options
+  const sources = diagnosticSource.options.filter((item) =>
+    !scope || item === scope.kind || item === 'alert' || (scope.kind === 'host' && item === 'operation'))
   return <section aria-label={translate('diagnostics.title')}>
     <h3>{translate('diagnostics.title')}</h3>
     <div className="row-actions">
@@ -40,9 +45,11 @@ export function DiagnosticTimeline({ target, project, connector, trafficSite, cl
           {sources.map((item) => <option key={item} value={item}>{diagnosticSources[item]}</option>)}
         </select>
       </label>
-      {trafficSite ? <>
-        <span>{translate('traffic.site')} <bdi>{trafficSite}</bdi></span>
-        <button type="button" onClick={clearTrafficSite}>{translate('diagnostics.all_connector_events')}</button>
+      {scope ? <>
+        {scope.kind === 'host'
+          ? <span>{translateRich('diagnostics.host_resource', <bdi title={scope.id}>{scope.name}</bdi>)}</span>
+          : <span>{translate('traffic.site')} <bdi>{scope.id}</bdi></span>}
+        <button type="button" onClick={clearScope}>{translate('diagnostics.all_connector_events')}</button>
       </> : null}
       <button type="button" onClick={() => { setAfter(''); refresh((value) => value + 1) }}>{translate('ui.refresh_list')}</button>
       {after ? <button type="button" onClick={() => setAfter('')}>{translate('ui.back_to_first_page')}</button> : null}

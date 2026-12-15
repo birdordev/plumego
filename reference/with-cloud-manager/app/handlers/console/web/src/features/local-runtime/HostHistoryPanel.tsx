@@ -32,7 +32,9 @@ const numbers = new Intl.NumberFormat(consoleLocale, { maximumFractionDigits: 2 
 const cpuText = (value: number) => translate('delivery.host_cpu_unit', numbers.format(value / 1000))
 const memoryText = (value: number) => translate('delivery.host_memory_unit', numbers.format(value / (1024 ** 3)))
 
-export function HostHistoryPanel({ connector, resource }: { connector: string; resource: LocalResource }) {
+export function HostHistoryPanel({ connector, resource, openDiagnostics }: {
+  connector: string; resource: LocalResource; openDiagnostics?: () => void
+}) {
   const [range, setRange] = useState<keyof typeof windows>('1h')
   const query = new URLSearchParams({ resource: resource.id, window: range })
   const state = useMonitorRead(connector + '/host-history?' + query, readHistory, 60_000)
@@ -41,6 +43,7 @@ export function HostHistoryPanel({ connector, resource }: { connector: string; r
     <div className="row-actions" aria-label={translate('pod.time_window')}>
       {(Object.keys(windows) as Array<keyof typeof windows>).map((key) =>
         <button key={key} type="button" aria-pressed={key === range} onClick={() => setRange(key)}>{windows[key].label}</button>)}
+      {openDiagnostics ? <button type="button" onClick={openDiagnostics}>{translate('diagnostics.host_timeline')}</button> : null}
     </div>
     {state?.failed ? <p role="alert">{requestErrorMessage(state.error)}</p> : null}
     {!state ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}

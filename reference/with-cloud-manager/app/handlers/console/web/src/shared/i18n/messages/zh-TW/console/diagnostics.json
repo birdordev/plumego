@@ -1,5 +1,7 @@
 {
   "diagnostics.title": "診斷時間軸",
+  "diagnostics.host_resource": "主機 {{0}}",
+  "diagnostics.host_timeline": "主機診斷時間軸",
   "diagnostics.connector": "連接器",
   "diagnostics.host": "主機服務",
   "diagnostics.fleet": "機房節點",

@@ -6,7 +6,7 @@ import { workspaceHref } from '@/shared/navigation/workspace-link'
 import { sessionSnapshot } from '@/features/session/store'
 import { DeliveryPanel } from './delivery/DeliveryPanel'
 import { WebsiteMalwarePanel } from './malware/WebsiteMalwarePanel'
-import { DiagnosticTimeline } from './diagnostics/DiagnosticTimeline'
+import { DiagnosticTimeline, type DiagnosticScope } from './diagnostics/DiagnosticTimeline'
 import { FleetPanel } from './FleetPanel'
 import { HostHistoryPanel } from './HostHistoryPanel'
 import { HostProcessPanel } from './host/HostProcessPanel'
@@ -35,7 +35,11 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
   const [deliveries, setDeliveries] = useState(openDelivery || Boolean(operation))
   const [malware, showMalware] = useState(openMalware)
   const [diagnostics, setDiagnostics] = useState(false)
-  const [diagnosticTrafficSite, setDiagnosticTrafficSite] = useState<string>()
+  const [diagnosticScope, setDiagnosticScope] = useState<DiagnosticScope>()
+  function openDiagnostics(scope: DiagnosticScope) {
+    setDiagnosticScope(scope)
+    setDiagnostics(true)
+  }
   const [history, setHistory] = useState(false)
   const [processes, showProcesses] = useState(false)
   const [storage, showStorage] = useState(false)
@@ -70,15 +74,15 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     {translate('diagnostics.title')}
   </button> : null
   const diagnosticsPanel = diagnostics && project ?
-    <DiagnosticTimeline key={diagnosticTrafficSite} target={target} project={project} connector={id}
-      trafficSite={diagnosticTrafficSite} clearTrafficSite={() => setDiagnosticTrafficSite(undefined)} /> : null
+    <DiagnosticTimeline key={diagnosticScope && JSON.stringify([diagnosticScope.kind, diagnosticScope.id])}
+      target={target} project={project} connector={id} scope={diagnosticScope} clearScope={() => setDiagnosticScope(undefined)} /> : null
   const deliveryToggle = <button type="button" aria-expanded={deliveries}
     onClick={() => setDeliveries((open) => !open)}>{translate('delivery.title')}</button>
   const deliveryPanel = deliveries ? <DeliveryPanel key={hostOperation} connector={target}
     observedAt={observed_at} initialOperation={hostOperation ?? operation} /> : null
   const trafficToggle = <button type="button" aria-expanded={traffic} onClick={() => setTraffic((open) => !open)}>{translate('traffic.title')}</button>
   const trafficPanel = traffic ? <WebsiteTrafficPanel connector={target} initialSite={trafficSite}
-    openDiagnostics={project ? (site) => { setDiagnosticTrafficSite(site); setDiagnostics(true) } : undefined} /> : null
+    openDiagnostics={project ? (site) => openDiagnostics({ kind: 'website', id: site }) : undefined} /> : null
   if (fleet?.fleet) return <section>
     <div className="row-actions">
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
@@ -123,7 +127,8 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
       {canReadFiles ? <button type="button" aria-expanded={files} onClick={() => setFiles((show) => !show)}>{translate('workspace_files.title')}</button> : null}
       <button type="button" onClick={close}>{translate('ui.close_details')}</button>
     </div>
-    {history && host ? <HostHistoryPanel connector={target} resource={host} /> : null}
+    {history && host ? <HostHistoryPanel connector={target} resource={host}
+      openDiagnostics={project && !host.id.includes('/') ? () => openDiagnostics({ kind: 'host', id: host.id, name: host.name }) : undefined} /> : null}
     {processes && host?.host?.processes && <HostProcessPanel key={host.id} target={target} resource={host.id}
       canManage={session?.project.role === 'admin'} saved={showHostOperation} />}
     {storage && host?.host?.storage && <HostStoragePanel key={host.id} target={target} resource={host.id}

@@ -1,5 +1,7 @@
 {
   "diagnostics.title": "诊断时间线",
+  "diagnostics.host_resource": "主机 {{0}}",
+  "diagnostics.host_timeline": "主机诊断时间线",
   "diagnostics.connector": "连接器",
   "diagnostics.host": "主机服务",
   "diagnostics.fleet": "机房节点",

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"with-cloud-manager/internal/identity"
@@ -83,16 +84,26 @@ func decodeDiagnosticCursor(raw, fingerprint string, window time.Duration, now t
 	return cursor, nil
 }
 
-func (s Store) diagnostics(ctx context.Context, token string, scope identity.Scope, id, window, source, trafficSite, after string) (DiagnosticTimelinePage, error) {
+type diagnosticQuery struct {
+	window, source, trafficSite, hostResource, after string
+}
+
+func (s Store) diagnostics(ctx context.Context, token string, scope identity.Scope, id string, query diagnosticQuery) (DiagnosticTimelinePage, error) {
 	result := DiagnosticTimelinePage{Items: make([]DiagnosticTimelineEvent, 0, diagnosticTimelineLimit)}
+	window, source, trafficSite, host := query.window, query.source, query.trafficSite, query.hostResource
 	span := diagnosticWindow(window)
 	if span == 0 || source != "" && !validDiagnosticSource(source) ||
-		trafficSite != "" && (!validLabel.MatchString(trafficSite) || source != "" && source != "website" && source != "alert") {
+		trafficSite != "" && (!validLabel.MatchString(trafficSite) || source != "" && source != "website" && source != "alert") ||
+		host != "" && (trafficSite != "" || !validAssetID.MatchString(host) || strings.Contains(host, "/") ||
+			source != "" && source != "host" && source != "operation" && source != "alert") {
 		return result, ErrInvalid
 	}
 	filterKey := scope.Tenant + "\x00" + scope.Project + "\x00" + id + "\x00" + window + "\x00" + source
 	if trafficSite != "" {
 		filterKey += "\x00" + trafficSite
+	}
+	if host != "" {
+		filterKey += "\x00host\x00" + host
 	}
 	fingerprint := digest([]byte(filterKey))
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (resultErr error) {
@@ -104,7 +115,7 @@ func (s Store) diagnostics(ctx context.Context, token string, scope identity.Sco
 		if err := tx.QueryRowContext(ctx, `SELECT transaction_timestamp()`).Scan(&now); err != nil {
 			return err
 		}
-		cursor, err := decodeDiagnosticCursor(after, fingerprint, span, now.UTC())
+		cursor, err := decodeDiagnosticCursor(query.after, fingerprint, span, now.UTC())
 		if err != nil {
 			return err
 		}
@@ -114,7 +125,7 @@ func (s Store) diagnostics(ctx context.Context, token string, scope identity.Sco
 			afterAt = &cursor.At
 		}
 		rows, err := tx.QueryContext(ctx, migrations.LocalDiagnosticTimeline(), scope.Tenant, scope.Project, id,
-			cursor.AsOf.Add(-span), cursor.AsOf, afterAt, cursor.Source, cursor.ID, source, trafficSite)
+			cursor.AsOf.Add(-span), cursor.AsOf, afterAt, cursor.Source, cursor.ID, source, trafficSite, host)
 		if err != nil {
 			return err
 		}
@@ -148,7 +159,12 @@ func readDiagnostics(ctx context.Context, store Store, r *http.Request, req requ
 		return nil, ErrInvalid
 	}
 	for name, items := range values {
-		if (name != "window" && name != "source" && name != "traffic_site" && name != "after") || len(items) != 1 || items[0] == "" {
+		switch name {
+		case "window", "source", "traffic_site", "host_resource", "after":
+		default:
+			return nil, ErrInvalid
+		}
+		if len(items) != 1 || items[0] == "" {
 			return nil, ErrInvalid
 		}
 	}
@@ -156,5 +172,8 @@ func readDiagnostics(ctx context.Context, store Store, r *http.Request, req requ
 	if window == "" {
 		window = "24h"
 	}
-	return store.diagnostics(ctx, req.token, req.scope, req.id, window, values.Get("source"), values.Get("traffic_site"), values.Get("after"))
+	return store.diagnostics(ctx, req.token, req.scope, req.id, diagnosticQuery{
+		window: window, source: values.Get("source"), trafficSite: values.Get("traffic_site"),
+		hostResource: values.Get("host_resource"), after: values.Get("after"),
+	})
 }
