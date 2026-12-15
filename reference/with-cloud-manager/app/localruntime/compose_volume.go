@@ -51,14 +51,19 @@ type volumeObservation struct {
 	Options   map[string]string
 }
 
-func (p ComposeProfile) inspectVolume(ctx context.Context, client *http.Client, logical, name string) (string, error) {
+func readEngineVolume(ctx context.Context, client *http.Client, runtime, name string) (volumeObservation, error) {
 	var volume volumeObservation
 	path := "/volumes/" + url.PathEscape(name)
-	if p.Runtime == "podman" {
+	if runtime == "podman" {
 		// Podman's compatibility response truncates the creation time to seconds.
 		path = "/v4.0.0/libpod" + path + "/json"
 	}
 	err := dockerGet(ctx, client, "http://docker", path, "", &volume)
+	return volume, err
+}
+
+func (p ComposeProfile) inspectVolume(ctx context.Context, client *http.Client, logical, name string) (string, error) {
+	volume, err := readEngineVolume(ctx, client, p.Runtime, name)
 	if errors.Is(err, errDockerAbsent) {
 		return "", nil
 	}

@@ -51,7 +51,7 @@ func prepareComposeCatalogExecution(ctx context.Context, cfg collectorConfig, pr
 	if err != nil || !slices.Equal(images, approved.Images) {
 		return composeCatalogDependencies{}, nil, errors.Join(ErrConflict, err)
 	}
-	dependencies, err := readComposeCatalogDependencies(ctx, client, plan.Action, plan.Target, images, volumes)
+	dependencies, err := readComposeCatalogDependencies(ctx, client, profile.Runtime, plan.Action, plan.Target, images, volumes)
 	pending := dependencies.pending(images)
 	if err != nil || dependencies.fingerprint(images) != approved.DependenciesSHA ||
 		!slices.Equal(dependencies.external, approved.ExternalVolumes) || !slices.Equal(pending, approved.PullImages) {
@@ -198,7 +198,20 @@ func (d composeCatalogDependencies) readyAfterPull(before composeCatalogDependen
 	return true
 }
 
-func readComposeCatalogDependencies(ctx context.Context, client *http.Client, action, project string, images []composeCatalogImage,
+func (d composeCatalogDependencies) same(other composeCatalogDependencies) bool {
+	return slices.Equal(d.imageIDs, other.imageIDs) && slices.Equal(d.volumes, other.volumes) && slices.Equal(d.external, other.external)
+}
+
+func observeComposeCatalogDependencies(ctx context.Context, client *http.Client, manifest composeCatalogManifest, raw []byte) (composeCatalogDependencies, error) {
+	images, volumes, err := composeCatalogResources(raw, manifest.Resolved)
+	if err != nil {
+		return composeCatalogDependencies{}, err
+	}
+	target := manifest.Target
+	return readComposeCatalogDependencies(ctx, client, target.Runtime, target.Action, target.Project, images, volumes)
+}
+
+func readComposeCatalogDependencies(ctx context.Context, client *http.Client, runtime, action, project string, images []composeCatalogImage,
 	volumes map[string]composeCatalogVolume,
 ) (composeCatalogDependencies, error) {
 	state := composeCatalogDependencies{
@@ -220,8 +233,7 @@ func readComposeCatalogDependencies(ctx context.Context, client *http.Client, ac
 		if !validAssetID.MatchString(want.Name) || !validLabel.MatchString(logical) {
 			return composeCatalogDependencies{}, ErrConflict
 		}
-		var observed volumeObservation
-		err := dockerGet(ctx, client, "http://docker", "/volumes/"+url.PathEscape(want.Name), "", &observed)
+		observed, err := readEngineVolume(ctx, client, runtime, want.Name)
 		switch {
 		case errors.Is(err, errDockerAbsent):
 			if want.External || action == "start" || action == "stop" {

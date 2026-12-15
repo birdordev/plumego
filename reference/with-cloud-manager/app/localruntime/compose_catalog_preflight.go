@@ -171,7 +171,7 @@ func prepareComposeCandidate(ctx context.Context, cfg collectorConfig, work comp
 	if err != nil {
 		return nil, err
 	}
-	dependencies, err := readComposeCatalogDependencies(ctx, client, target.Action, target.Project, images, volumes)
+	dependencies, err := readComposeCatalogDependencies(ctx, client, profile.Runtime, target.Action, target.Project, images, volumes)
 	if err != nil {
 		return nil, err
 	}

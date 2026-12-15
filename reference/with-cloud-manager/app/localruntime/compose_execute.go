@@ -168,7 +168,8 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 			}
 		}
 		if len(pulls) != 0 {
-			if err := runComposeCatalogImagePulls(ctx, profile, client, catalog, raw, dependencies, pulls); err != nil {
+			dependencies, err = runComposeCatalogImagePulls(ctx, profile, client, catalog, raw, dependencies, pulls)
+			if err != nil {
 				return composeImagePreparationFailed, true, nil, err
 			}
 			if err := dryRunCompose(ctx, frozen.run, plan.Action); err != nil {
@@ -193,6 +194,14 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 			observed, err := readComposeCatalogState(ctx, client, described, catalog.Target.LoopbackPort)
 			if err != nil || observed.baseline != plan.BaselineSHA256 {
 				return "", false, nil, operationError("plan", errors.Join(ErrConflict, err))
+			}
+			final, err := observeComposeCatalogDependencies(ctx, client, catalog, raw)
+			if err != nil || !final.same(dependencies) {
+				err = operationError("readback", errors.Join(ErrConflict, err))
+				if len(pulls) != 0 {
+					return composeImagePreparationFailed, true, nil, err
+				}
+				return "", false, nil, err
 			}
 		}
 		writeErr = operationError("engine_write", runComposeAction(ctx, frozen, plan.Action))
