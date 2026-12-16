@@ -18,6 +18,9 @@ func ReconcileGatewayACMEIngress(ctx context.Context, path string) (bool, error)
 	if err != nil {
 		return false, err
 	}
+	if handled, changed, err := a.recoverRenewal(ctx); handled || err != nil {
+		return changed, err
+	}
 	active, err := a.activeIngressRecord()
 	if err != nil || active.ACME != a.ingress.enrollment {
 		return false, err
@@ -44,6 +47,6 @@ func ReconcileGatewayACMEIngress(ctx context.Context, path string) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	state, _, err := a.promoteIngressCandidate(ctx, candidate, active, backend)
+	state, _, err := a.promoteIngressCandidate(ctx, candidate, active, backend, true)
 	return state == "bound", err
 }

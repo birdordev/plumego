@@ -152,7 +152,7 @@ func (a gatewayACME) executeIngress(ctx context.Context, path string, approved G
 		if profileErr != nil || !rechecked.matches(approved, generation) {
 			err = &OperationPhaseError{Phase: "acme_precondition", Err: errors.Join(errGatewayACME, profileErr)}
 		} else {
-			state, dispatched, err = a.promoteIngressCandidate(ctx, candidate, before.previous, before.backend)
+			state, dispatched, err = a.promoteIngressCandidate(ctx, candidate, before.previous, before.backend, false)
 		}
 		if err == nil && state == "bound" {
 			b := candidate.record.Bundle
@@ -240,7 +240,7 @@ func (a gatewayACME) restoreIngressIssuer(ctx context.Context, before acmeIngres
 }
 
 func (a gatewayACME) promoteIngressCandidate(ctx context.Context, candidate ingressACMECandidate, expected ingressCertificate,
-	backend string,
+	backend string, renewal bool,
 ) (_ string, _ bool, retErr error) {
 	g := a.gateway
 	root, lock, err := lockDeliveryDirectory(ctx, g.profile.TLSIngress.StateDir, errTLSIngress)
@@ -275,9 +275,18 @@ func (a gatewayACME) promoteIngressCandidate(ctx context.Context, candidate ingr
 	if len(desired.Sites) > maxTLSIngressCertificates || ctx.Err() != nil {
 		return "", false, errors.Join(errTLSIngress, ctx.Err())
 	}
+	if renewal {
+		if err := a.stageRenewal(root, state.Scope, expected, candidate.record, backend); err != nil {
+			return "", false, &OperationPhaseError{Phase: "certificate_checkpoint", Err: err}
+		}
+	}
 	wrote, err := replaceTLSIngressState(root, desired)
 	if !wrote {
 		return "", false, &OperationPhaseError{Phase: "certificate_activation", Err: err}
 	}
-	return b.settleTLSIngress(ctx, root, state, desired, backend, err)
+	outcome, dispatched, err := b.settleTLSIngress(ctx, root, state, desired, backend, err)
+	if renewal && (outcome == "bound" || outcome == "rolled_back") {
+		err = errors.Join(err, a.finishRenewal(root))
+	}
+	return outcome, dispatched, err
 }

@@ -91,15 +91,19 @@ func readTLSIngressState(root *os.Root, scope string) (tlsIngressState, error) {
 		return state, errors.Join(errTLSIngress, err)
 	}
 	for domain, record := range state.Sites {
-		b := record.Bundle
-		if !validDomain(domain) || b.Domain != domain || !safeAbsolute(record.Directory) ||
-			!versionPattern.MatchString(b.Version) || !hexDigestPattern.MatchString(b.LeafSHA) ||
-			!hexDigestPattern.MatchString(b.ChainSHA) || !validRecoveryProtectionDeadline(b.ExpiresAt) ||
-			(record.ACME != "" && (!hexDigestPattern.MatchString(record.ACME) || b.SelfSigned)) {
+		if !record.valid(domain) {
 			return state, errTLSIngress
 		}
 	}
 	return state, nil
+}
+
+func (record ingressCertificate) valid(domain string) bool {
+	b := record.Bundle
+	return validDomain(domain) && b.Domain == domain && safeAbsolute(record.Directory) &&
+		versionPattern.MatchString(b.Version) && hexDigestPattern.MatchString(b.LeafSHA) &&
+		hexDigestPattern.MatchString(b.ChainSHA) && validRecoveryProtectionDeadline(b.ExpiresAt) &&
+		(record.ACME == "" || hexDigestPattern.MatchString(record.ACME) && !b.SelfSigned)
 }
 
 func replaceTLSIngressState(root *os.Root, state tlsIngressState) (_ bool, retErr error) {

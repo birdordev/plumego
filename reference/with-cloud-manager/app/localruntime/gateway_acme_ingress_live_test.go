@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,14 +21,18 @@ import (
 )
 
 func TestLiveTLSIngressACMEIssuanceAndRenewal(t *testing.T) {
-	testLiveTLSIngressACME(t, false)
+	testLiveTLSIngressACME(t, "renew")
 }
 
 func TestLiveTLSIngressACMEAccountRotation(t *testing.T) {
-	testLiveTLSIngressACME(t, true)
+	testLiveTLSIngressACME(t, "rotate")
 }
 
-func testLiveTLSIngressACME(t *testing.T, rotateAccount bool) {
+func TestLiveTLSIngressACMEInterruptedRenewal(t *testing.T) {
+	testLiveTLSIngressACME(t, "interrupt")
+}
+
+func testLiveTLSIngressACME(t *testing.T, mode string) {
 	t.Helper()
 	caddy, directory := os.Getenv("CMP_TEST_DELIVERY_CADDY"), os.Getenv("CMP_TEST_ACME_DIRECTORY")
 	if caddy == "" || directory == "" {
@@ -59,7 +64,16 @@ func testLiveTLSIngressACME(t *testing.T, rotateAccount bool) {
 	if err := os.WriteFile(ca, append(anchors, acmeRoot...), 0600); err != nil {
 		t.Fatal(err)
 	}
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	var failIngress atomic.Bool
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, err := net.SplitHostPort(r.Host)
+		if err != nil {
+			host = r.Host
+		}
+		if failIngress.Load() && host == domain {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer upstream.Close()
@@ -160,7 +174,7 @@ func testLiveTLSIngressACME(t *testing.T, rotateAccount bool) {
 		t.Fatalf("initial ACME issuance returned (%s, %t, %+v, %v)", status, wrote, issued, err)
 	}
 	issuerActive := ingressFixtureCaddyRevision(t, issuer.Ingress.IssuerSocket)
-	if rotateAccount {
+	if mode == "rotate" {
 		rotated := rotateLiveIngressACMEAccount(t, root, acmePath, issuer, issued, issuerActive)
 		leaves, probeErr := finish()
 		if probeErr != nil || len(leaves) != 3 || leaves[old.LeafSHA] == 0 ||
@@ -169,6 +183,20 @@ func testLiveTLSIngressACME(t *testing.T, rotateAccount bool) {
 		}
 		if ingressFixtureCaddyRevision(t, profile.AdminSocket) != routes {
 			t.Fatal("account rotation changed the traffic Caddy configuration")
+		}
+		return
+	}
+	if mode == "interrupt" {
+		if _, err := finish(); err != nil {
+			t.Fatal(err)
+		}
+		siblingReplacement, siblingDir := issue(sibling, "sibling-after-crash", 4)
+		testInterruptedIngressRenewal(t, g, acmePath, state, domain, sibling, issued, siblingReplacement.LeafSHA, func() {
+			bind(siblingReplacement, siblingDir)
+		}, &failIngress)
+		if ingressFixtureCaddyRevision(t, profile.AdminSocket) != routes ||
+			ingressFixtureCaddyRevision(t, issuer.Ingress.IssuerSocket) != issuerActive {
+			t.Fatal("recovering renewal changed the traffic or issuer Caddy configuration")
 		}
 		return
 	}
