@@ -100,29 +100,41 @@ func withPVCRecovery(ctx context.Context, profile string, console bool, fn func(
 }
 
 func (p PVCFileProfile) recoveryPlan(console bool) (PVCRecoveryPlan, SnapshotManifest, error) {
-	claim, ok := p.transferClaim(true)
-	if !ok || p.Recovery == nil || p.Recovery.MaxRPOMS == nil || console && !p.ConsoleRecovery ||
-		!namePattern.MatchString(p.Name) || !namePattern.MatchString(p.BackupID) ||
-		privateDirectory(p.Repository) != nil || !validUnitPath(p.Mount) || p.Mount == "/" ||
-		!disjointSnapshotLocations(p.Repository, p.Mount) || p.Kubernetes.IdentityUID != claim.ClusterUID {
+	if !p.validRecoveryConfig() || console && !p.ConsoleRecovery || privateDirectory(p.Repository) != nil {
 		return PVCRecoveryPlan{}, SnapshotManifest{}, errPVCFiles
 	}
 	meta, err := p.pinnedSnapshot()
 	if err != nil {
 		return PVCRecoveryPlan{}, SnapshotManifest{}, err
 	}
+	plan, err := p.recoveryIntent(meta.SHA256, meta.Bytes, console)
+	if err != nil || plan.RecoveryPointAt.After(meta.CreatedAt) || meta.CreatedAt.After(plan.FailureAt) {
+		return PVCRecoveryPlan{}, SnapshotManifest{}, errors.Join(errPVCFiles, err)
+	}
+	return plan, meta, nil
+}
+
+func (p PVCFileProfile) validRecoveryConfig() bool {
+	claim, ok := p.transferClaim(true)
+	return ok && p.Recovery != nil && p.Recovery.MaxRPOMS != nil && namePattern.MatchString(p.Name) &&
+		namePattern.MatchString(p.BackupID) && safeAbsolute(p.Repository) && validUnitPath(p.Mount) && p.Mount != "/" &&
+		disjointSnapshotLocations(p.Repository, p.Mount) && p.Kubernetes.IdentityUID == claim.ClusterUID
+}
+
+func (p PVCFileProfile) recoveryIntent(payloadSHA string, payloadBytes int64, console bool) (PVCRecoveryPlan, error) {
 	policy := p.Recovery
 	plan := PVCRecoveryPlan{Source: p.Source, Target: *p.Target, Name: p.Name, BackupID: p.BackupID,
-		NewDirectory: p.NewDirectory, ManifestSHA256: p.ManifestSHA, PayloadSHA256: meta.SHA256, PayloadBytes: meta.Bytes,
+		NewDirectory: p.NewDirectory, ManifestSHA256: p.ManifestSHA, PayloadSHA256: payloadSHA, PayloadBytes: payloadBytes,
 		Sample: policy.Sample, SampleSHA256: policy.SampleSHA256, RecoveryPointAt: policy.RecoveryPointAt.UTC(),
 		FailureAt: policy.FailureAt.UTC(), MaxRPOMS: *policy.MaxRPOMS, MaxRTOMS: policy.MaxRTOMS}
-	if !plan.Valid() || plan.RecoveryPointAt.After(meta.CreatedAt) || meta.CreatedAt.After(plan.FailureAt) || plan.FailureAt.After(time.Now()) {
-		return PVCRecoveryPlan{}, SnapshotManifest{}, errPVCFiles
+	if !plan.Valid() || plan.FailureAt.After(time.Now()) {
+		return PVCRecoveryPlan{}, errPVCFiles
 	}
+	var err error
 	if console {
 		plan.CatalogGeneration, err = plan.catalogGeneration()
 	}
-	return plan, meta, err
+	return plan, err
 }
 
 func PlanPVCRecovery(ctx context.Context, profile string) (PVCRecoveryPlan, error) {
@@ -166,17 +178,19 @@ func ExecutePVCRecovery(ctx context.Context, profile, operation, fingerprint str
 	var dispatched bool
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
 	defer cancel()
+	if !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) {
+		return report, false, errPVCFiles
+	}
+	if !execute {
+		report, err := observePVCRecovery(ctx, profile, operation, fingerprint, approved)
+		return report, false, err
+	}
 	err := withPVCRecovery(ctx, profile, approved.CatalogGeneration != "", func(d pvcRecovery) error {
 		// Verification is preflight evidence. Execution independently checks the archive during extraction.
 		expected := approved
 		expected.ArchiveVerified = false
-		if d.plan != expected || !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) {
+		if d.plan != expected {
 			return errPVCFiles
-		}
-		if !execute {
-			var err error
-			report, err = d.observe(ctx, operation, fingerprint)
-			return err
 		}
 		if authorize == nil {
 			return errPVCFiles

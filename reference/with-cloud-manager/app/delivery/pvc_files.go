@@ -97,16 +97,23 @@ func (p PVCFileProfile) runTransfer(ctx context.Context, restore bool) (PVCFileR
 }
 
 func (p PVCFileProfile) openMount(ctx context.Context, restore bool) (workspaceBoundary, func() error, func(), error) {
-	claim, ok := p.transferClaim(restore)
-	if !ok || runtime.GOOS != "linux" || !namePattern.MatchString(p.Name) || !namePattern.MatchString(p.BackupID) ||
-		privateDirectory(p.Repository) != nil || !validUnitPath(p.Mount) || p.Mount == "/" ||
-		!disjointSnapshotLocations(p.Repository, p.Mount) || p.Kubernetes.IdentityUID != claim.ClusterUID {
+	if privateDirectory(p.Repository) != nil || !disjointSnapshotLocations(p.Repository, p.Mount) {
 		return "", nil, nil, errPVCFiles
 	}
-	for _, location := range []string{p.Mount, p.Repository} {
-		if name, err := filepath.EvalSymlinks(location); err != nil || name != location {
-			return "", nil, nil, errPVCFiles
-		}
+	if name, err := filepath.EvalSymlinks(p.Repository); err != nil || name != p.Repository {
+		return "", nil, nil, errPVCFiles
+	}
+	return p.openPVCVolume(ctx, restore)
+}
+
+func (p PVCFileProfile) openPVCVolume(ctx context.Context, restore bool) (workspaceBoundary, func() error, func(), error) {
+	claim, ok := p.transferClaim(restore)
+	if !ok || runtime.GOOS != "linux" || !namePattern.MatchString(p.Name) || !namePattern.MatchString(p.BackupID) ||
+		!validUnitPath(p.Mount) || p.Mount == "/" || p.Kubernetes.IdentityUID != claim.ClusterUID {
+		return "", nil, nil, errPVCFiles
+	}
+	if name, err := filepath.EvalSymlinks(p.Mount); err != nil || name != p.Mount {
+		return "", nil, nil, errPVCFiles
 	}
 	client, err := kubernetes.NewClient(p.Kubernetes)
 	if err != nil {

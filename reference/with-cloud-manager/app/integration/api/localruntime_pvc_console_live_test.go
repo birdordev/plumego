@@ -136,13 +136,26 @@ func TestLivePVCRecoveryConsoleWorkflow(t *testing.T) {
 	if err := delivery.DecodeFile(filepath.Join(destination, "recovery-report.json"), &onVolume); err != nil {
 		t.Fatal(err)
 	}
+	archive := filepath.Join(siteProfile.Repository, siteProfile.BackupID)
+	withdrawn := filepath.Join(siteProfile.Repository, ".withdrawn-"+siteProfile.BackupID)
+	if err := os.Rename(archive, withdrawn); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Rename(withdrawn, archive); err != nil {
+			t.Error(err)
+		}
+	})
+	if target, err := delivery.DescribePVCRecoveryTarget(profile); err == nil || target != nil {
+		t.Fatalf("withdrawn archive is still available for new recovery: %+v %v", target, err)
+	}
 	if _, err := db.ExecContext(t.Context(),
 		`UPDATE cmp_local_operations SET claim_until=clock_timestamp()-interval '1 second'
 		WHERE tenant_id='tenant' AND project_id='project' AND connector_id='site' AND operation_id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
 	var restored localruntime.Operation
-	awaitLiveConnectorWorkflow(t, "read-only receipt reconciliation", func() bool {
+	awaitLiveConnectorWorkflow(t, "read-only receipt reconciliation without the source archive", func() bool {
 		send(http.MethodGet, operation, "admin", nil, 200, &restored)
 		return restored.Status == "succeeded"
 	})
