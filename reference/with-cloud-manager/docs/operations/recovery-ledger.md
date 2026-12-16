@@ -2,6 +2,8 @@
 
 项目成员可在「操作」中打开「站点恢复台账」，按连接器、恢复目标名、恢复类型和审批或执行状态查询。点击操作编号进入原操作单。操作单保留原来的独立审批和站点执行流程，项目管理员也可从台账跳到站点交付页面发起预检。
 
+选择「已授权写入，待对账」可查找已获写入授权、执行租约已过期或结果不确定的操作。先检查连接器状态，再从原操作核对回执。该筛选不会触发写入或重试。联合恢复在数据库核验完成、等待文件发布审批时不列入，重新批准并领取发布后若租约过期则再次列入。记录结案后退出该列表。
+
 创建日期可单独填写起始日或截止日，按 UTC 计算且包含所选日期的全天。筛选、分页及报告导出使用同一范围。日期筛选依据操作创建时间。
 
 台账涵盖站点联合恢复演练、PVC 文件级恢复、PostgreSQL 与 MySQL 时间点恢复、ClickHouse 分片与 Keeper 恢复、Redis／Valkey AOF 恢复、原生项目隔离恢复，以及既有的站点数据库恢复。
@@ -12,13 +14,15 @@
 
 使用「恢复目标结果」可直接定位超限记录。已设目标且仍在审批、执行或等待核对的操作归为「等待读回」。已设目标且操作已结束、没有实测回执的记录归为「已结束，缺少实测」。旧计划或仅记录实测值的计划归为「未设恢复目标」。恢复目标结果可与操作状态、恢复类型、恢复目标名和连接器组合筛选。目标名取操作计划的 target 字段，区分大小写，按完整名称匹配。
 
+待对账记录在 API 和导出报告中附带 `reconciliation: true`，同时保留原有目标分类和测量状态。
+
 点击「导出恢复报告」可下载 JSON。导出按已应用的筛选条件从第一页收集，最多 2,000 条，保留连接器、操作编号、恢复结果、恢复时间线及十进制毫秒值。超限记录保留原有的 `outcome=missed`，并在 `breach` 字段给出具体超限类型。实测值等于上限时该项达标。报告记录租户、项目、筛选条件和收集起止时间。各页保留查询时的状态，执行中的操作可能在导出期间更新。取消、分页异常或超过上限时不会生成部分报告。
 
 ## API 与升级
 
 台账依赖 `0425_local_recovery_ledger`、`0459_local_project_data_restore_ledger` 和 `0481_local_recovery_alerts`。先完成数据库迁移，再部署支持目标名和超限分类筛选的 API，最后更新控制台。台账沿用项目查看权限。审批对象、制品摘要和各引擎的回执明细见原操作单。
 
-`GET /v1/tenants/{tenant}/projects/{project}/recovery-operations` 支持可选的 `connector`、`target`、`kind`、`status`、`outcome`、`from`、`through` 和 `after`。`outcome` 可取 `met`（达标）、`missed`（所有超限）、`missed_rpo`（仅 RPO 超限）、`missed_rto`（仅 RTO 超限）、`missed_both`（两项均超限）、`pending`（等待读回）、`unmeasured`（终态缺测）或 `unbudgeted`（未设目标）。`from` 和 `through` 使用 `YYYY-MM-DD`，起始日期不得晚于截止日期。响应按创建时间倒序，每页最多 50 条。下一页使用服务端返回的 `next`，游标绑定项目和筛选条件。同一操作编号在不同连接器下分别显示。返回的 RPO／RTO 数值是十进制字符串，单位为毫秒。可选的 `timeline` 对象返回已记录的 UTC 时间戳，验证回读时间位于 `measurement.read_back_at`。
+`GET /v1/tenants/{tenant}/projects/{project}/recovery-operations` 支持可选的 `connector`、`target`、`kind`、`status`、`outcome`、`from`、`through` 和 `after`。`outcome` 可取 `met`（达标）、`missed`（所有超限）、`missed_rpo`（仅 RPO 超限）、`missed_rto`（仅 RTO 超限）、`missed_both`（两项均超限）、`pending`（等待读回）、`reconciliation`（已授权写入，待对账）、`unmeasured`（终态缺测）或 `unbudgeted`（未设目标）。`from` 和 `through` 使用 `YYYY-MM-DD`，起始日期不得晚于截止日期。响应按创建时间倒序，每页最多 50 条。下一页使用服务端返回的 `next`，游标绑定项目和筛选条件。同一操作编号在不同连接器下分别显示。返回的 RPO／RTO 数值是十进制字符串，单位为毫秒。可选的 `timeline` 对象返回已记录的 UTC 时间戳，验证回读时间位于 `measurement.read_back_at`。
 
 ## 恢复目标告警
 

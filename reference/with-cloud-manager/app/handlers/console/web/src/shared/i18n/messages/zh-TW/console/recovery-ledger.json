@@ -1,4 +1,6 @@
 {
+  "recovery_ledger.reconciliation": "已授權寫入，待核對",
+  "recovery_ledger.reconciliation_hint": "寫入結果尚未確認。請檢查連接器與原操作回執，避免重複還原。",
   "recovery_ledger.alert": "復原目標超限或缺少實測",
   "recovery_ledger.title": "站點復原台帳",
   "recovery_ledger.intro": "查詢各站點連接器的復原審批、實測資料遺失時間與復原耗時。",

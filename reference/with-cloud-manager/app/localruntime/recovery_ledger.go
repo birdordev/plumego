@@ -33,17 +33,18 @@ type recoveryLedgerPage struct {
 }
 
 type recoveryLedgerEntry struct {
-	Connector    string                  `json:"connector"`
-	ID           string                  `json:"id"`
-	Kind         string                  `json:"kind"`
-	Target       string                  `json:"target"`
-	Status       string                  `json:"status"`
-	CreatedAt    time.Time               `json:"created_at"`
-	ApproveUntil *time.Time              `json:"approved_until,omitempty"`
-	ReceiptState string                  `json:"receipt_state,omitempty"`
-	Budget       *recoveryLedgerBudget   `json:"budget,omitempty"`
-	Measurement  *recoveryMeasurement    `json:"measurement,omitempty"`
-	Timeline     *recoveryLedgerTimeline `json:"timeline,omitempty"`
+	Connector      string                  `json:"connector"`
+	ID             string                  `json:"id"`
+	Kind           string                  `json:"kind"`
+	Target         string                  `json:"target"`
+	Status         string                  `json:"status"`
+	CreatedAt      time.Time               `json:"created_at"`
+	ApproveUntil   *time.Time              `json:"approved_until,omitempty"`
+	Reconciliation bool                    `json:"reconciliation,omitempty"`
+	ReceiptState   string                  `json:"receipt_state,omitempty"`
+	Budget         *recoveryLedgerBudget   `json:"budget,omitempty"`
+	Measurement    *recoveryMeasurement    `json:"measurement,omitempty"`
+	Timeline       *recoveryLedgerTimeline `json:"timeline,omitempty"`
 }
 
 type recoveryLedgerCursor struct {
@@ -145,7 +146,7 @@ func scanRecoveryLedgerEntry(rows *sql.Rows) (recoveryLedgerEntry, error) {
 	var entry recoveryLedgerEntry
 	var plan, receipt, evidence []byte
 	var op Operation
-	if err := rows.Scan(&entry.Connector, &entry.ID, &entry.Status, &entry.CreatedAt, &entry.ApproveUntil, &op.WriteAuthorizedAt, &plan, &receipt, &evidence); err != nil {
+	if err := rows.Scan(&entry.Connector, &entry.ID, &entry.Status, &entry.CreatedAt, &entry.ApproveUntil, &op.WriteAuthorizedAt, &plan, &receipt, &evidence, &entry.Reconciliation); err != nil {
 		return entry, err
 	}
 	if err := json.Unmarshal(plan, &op.Plan); err != nil {

@@ -51,6 +51,9 @@ func (e recoveryLedgerEntry) matchesOutcome(filter string) bool {
 	if filter == "" {
 		return true
 	}
+	if filter == "reconciliation" {
+		return e.Reconciliation
+	}
 	outcome := e.verifiedOutcome()
 	if filter == outcome {
 		return true

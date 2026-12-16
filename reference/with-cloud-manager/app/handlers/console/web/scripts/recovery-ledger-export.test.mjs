@@ -118,3 +118,18 @@ test('distinguishes one millisecond above a large RPO budget and simultaneous br
   const report = await collectRecoveryReport(base, scope, '', new AbortController().signal)
   assert.deepEqual(report.items.map((row) => row.breach), ['missed_rpo', 'missed_both', undefined])
 })
+
+test('导出待对账写入时保留原始结果，不生成实测数据', async (t) => {
+  const filters = 'outcome=reconciliation'
+  const row = { ...item('expired'), status: 'claimed', measurement: undefined, reconciliation: true }
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    assert.equal(path, base + '/recovery-operations?' + filters)
+    return envelope([row, { ...row, id: 'legacy', status: 'uncertain', budget: undefined }])
+  })
+  const report = await collectRecoveryReport(base, scope, filters, new AbortController().signal)
+  assert.deepEqual(report.items.map((entry) => entry.outcome), ['pending', 'unbudgeted'])
+  for (const entry of report.items) {
+    assert.equal(entry.reconciliation, true)
+    assert.equal(entry.measurement, undefined)
+  }
+})

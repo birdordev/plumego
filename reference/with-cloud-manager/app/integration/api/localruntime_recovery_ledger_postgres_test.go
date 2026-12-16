@@ -27,11 +27,12 @@ type recoveryLedgerTestPage struct {
 }
 
 type recoveryLedgerTestEntry struct {
-	ID        string `json:"id"`
-	Connector string `json:"connector"`
-	Kind      string `json:"kind"`
-	Status    string `json:"status"`
-	Budget    *struct {
+	Reconciliation bool   `json:"reconciliation"`
+	ID             string `json:"id"`
+	Connector      string `json:"connector"`
+	Kind           string `json:"kind"`
+	Status         string `json:"status"`
+	Budget         *struct {
 		MaxRPOMS int64 `json:"max_rpo_ms,string"`
 		MaxRTOMS int64 `json:"max_rto_ms,string"`
 	} `json:"budget"`
@@ -270,6 +271,36 @@ func assertRecoveryLedgerOutcomeFilters(t *testing.T, db *sql.DB, send diagnosti
 		seen[item.ID] = true
 	}
 	send("GET", strings.Replace(pending, "outcome=pending", "outcome=missed", 1)+follow, "viewer", "", 400, nil)
+	const reconcile = recoveryLedgerPath + "?connector=site&outcome=reconciliation"
+	send("GET", reconcile+follow, "viewer", "", 400, nil)
+	check := func(expected bool) {
+		t.Helper()
+		var page recoveryLedgerTestPage
+		send("GET", reconcile, "viewer", "", 200, &page)
+		if !expected && len(page.Items) == 0 {
+			return
+		}
+		if !expected || len(page.Items) != 1 || page.Items[0].ID != "pending-1" || !page.Items[0].Reconciliation || page.Items[0].Measurement != nil {
+			t.Fatalf("unexpected reconciliation list: %+v", page.Items)
+		}
+	}
+	check(false)
+	const update = `UPDATE cmp_local_operations SET `
+	const where = ` WHERE tenant_id='tenant' AND project_id='project' AND connector_id='site' AND operation_id='pending-1'`
+	diagnosticExec(t, db, update+`dispatch_at=statement_timestamp(),status='claimed',claim_until=statement_timestamp()+interval '1 hour'`+where)
+	check(false)
+	diagnosticExec(t, db, update+`claim_until=statement_timestamp()-interval '1 second'`+where)
+	check(true)
+	diagnosticExec(t, db, update+`status='uncertain'`+where)
+	check(true)
+	diagnosticExec(t, db, update+`plan=jsonb_set(plan,'{kind}','"site-recovery-drill"'),receipt='{"state":"recovery_files_pending"}' `+where)
+	check(false)
+	// 再次批准文件发布后仍保留旧回执，领取超时须重新核对。
+	diagnosticExec(t, db, update+`status='claimed'`+where)
+	check(true)
+	send("GET", strings.Replace(reconcile, "/projects/project/", "/projects/restricted/", 1), "viewer", "", 403, nil)
+	diagnosticExec(t, db, update+`status='rejected',receipt=NULL`+where)
+	check(false)
 }
 
 func seedRecoveryLedgerActors(t *testing.T, db *sql.DB) map[string]string {

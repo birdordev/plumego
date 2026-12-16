@@ -8,6 +8,7 @@ const outcomes: Record<RecoveryOutcome, () => string> = {
   missed_rpo: () => translate('recovery_ledger.missed_rpo'),
   missed_rto: () => translate('recovery_ledger.missed_rto'),
   missed_both: () => translate('recovery_ledger.missed_both'),
+  reconciliation: () => translate('recovery_ledger.reconciliation'),
   pending: () => translate('recovery_ledger.awaiting_readback'),
   unmeasured: () => translate('recovery_ledger.missing_readback'),
   unbudgeted: () => translate('recovery_ledger.no_objectives'),
