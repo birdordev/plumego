@@ -6,7 +6,7 @@ import { openDetail } from '@/shared/detail/store'
 import { useDetailAction } from '@/shared/detail/useDetailAction'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
-import { recoveryAlertRule, recoveryAlertSource, alertRules, bucketAlertFindings, bucketDataProtectionFindings, databaseAlertFindings, isContainerAlertRule, alertResolutionLabel, hostThresholdAlertSource, kubernetesAlertSource, monitorFreshnessLabel, siteProtectionAlertReason, siteProtectionKind, siteMalwareAlertLabel, websiteTLSAlertSource, queueAlertSources } from './labels'
+import { recoveryOverdueRule, recoveryAlertRule, recoveryAlertSource, alertRules, bucketAlertFindings, bucketDataProtectionFindings, databaseAlertFindings, isContainerAlertRule, alertResolutionLabel, hostThresholdAlertSource, kubernetesAlertSource, monitorFreshnessLabel, siteProtectionAlertReason, siteProtectionKind, siteMalwareAlertLabel, websiteTLSAlertSource, queueAlertSources } from './labels'
 import { isHostThresholdAlert } from './rules/host/labels'
 import { podNamespaceThresholdRule, podThresholdLabel } from './rules/pod/labels'
 import { containerThresholdAlertRule, containerThresholdGroupLabel } from './rules/container/labels'
@@ -134,10 +134,11 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
     ? alertRules[alert.rule] : undefined
   const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
   const kubernetesSource = (isNodeAlert || isWorkloadAlert || isPodAlert) ? kubernetesAlertSource(alert.rule, alert.source_status) ?? alertRules[alert.rule] : undefined
-  const recovery = alert.rule === recoveryAlertRule
+  const recovery = alert.rule === recoveryAlertRule || alert.rule === recoveryOverdueRule
   const [recoveryConnector, recoveryKind, recoveryTarget] = alert.subject_id.split('/')
   const recoveryReport = recovery && project ? workspaceHref(project, 'recovery-ledger',
-    new URLSearchParams({ connector: recoveryConnector, kind: recoveryKind, target: recoveryTarget }).toString()) : undefined
+    new URLSearchParams({ connector: recoveryConnector, kind: recoveryKind, target: recoveryTarget,
+      ...(alert.rule === recoveryOverdueRule && !alert.resolved_at ? { outcome: 'overdue' } : {}) }).toString()) : undefined
   const sourceStatus = recoveryAlertSource(alert.rule, alert.source_status) ?? siteProtectionAlertReason(alert.rule, alert.source_status) ?? siteMalware ?? (isNamespaceThreshold ? podThresholdLabel(alert.source_status) : undefined) ?? (alert.rule === 'firewall_scan_correlated' ? alertRules[alert.rule] : undefined) ?? trafficSourceStatus ?? workloadSourceStatus(alert.rule, alert.source_status) ?? freshness ?? queueSource ?? protectionSource ?? powerSource ?? kubernetesSource ?? (isContainerAlert ? alertRules[alert.rule] : undefined) ??
     hostThresholdAlertSource(alert.rule, alert.source_status) ?? websiteTLSAlertSource(alert.rule, alert.source_status) ?? bareMetalAlertSource(alert.rule, alert.source_status) ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
@@ -164,7 +165,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   if (alert.node_uid) fields.push([translate('ui.kubernetes_alert_node_uid'), alert.node_uid])
   if (alert.workload_uid) fields.push([translate('ui.kubernetes_alert_workload_uid'), alert.workload_uid])
   if (alert.acknowledged_at) fields.push([translate('ui.confirmed_8a89ba32'), alert.acknowledged_by || '—'], [translate('ui.time_confirmed'), timestamp(alert.acknowledged_at)])
-  const hasCloseReason = Boolean(scanEvidence) || siteProtection || isTrafficSourceAlert || Boolean(freshness || workloadSource) || hostThreshold || isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert || isPodAlert || isNamespaceThreshold || isContainerAlert || isContainerThreshold || isCacheAlert ||
+  const hasCloseReason = recovery || Boolean(scanEvidence) || siteProtection || isTrafficSourceAlert || Boolean(freshness || workloadSource) || hostThreshold || isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert || isPodAlert || isNamespaceThreshold || isContainerAlert || isContainerThreshold || isCacheAlert ||
     finding === 'public_access_block_incomplete' || bucketDataProtectionFindings[alert.rule]
   if (alert.resolved_at) fields.push([hasCloseReason ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
 

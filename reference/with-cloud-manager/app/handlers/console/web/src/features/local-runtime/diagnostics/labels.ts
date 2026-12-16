@@ -56,6 +56,7 @@ const codes: Record<string, string> = {
 
 const alertRules: Record<string, string> = {
   local_mysql_binlog_archive_unhealthy: translate('mysql_archive.alert'),
+  local_recovery_overdue: translate('recovery_ledger.overdue'),
   local_recovery_objectives_unhealthy: translate('recovery_ledger.alert'),
   local_postgres_wal_archive_unhealthy: translate('postgres_wal.alert'),
   docker_container_unhealthy: translate('diagnostics.container_unhealthy'),
@@ -97,6 +98,9 @@ export function diagnosticState(event: DiagnosticEvent) {
   if (event.state === 'Warning') return translate('diagnostics.warning')
   if (event.state === 'Normal') return translate('diagnostics.normal')
   if (event.state === 'monitoring_ended') return translate('diagnostics.monitoring_ended')
+  if (event.source === 'alert' && event.context === 'local_recovery_overdue' && event.state === 'aligned') {
+    return translate('recovery_ledger.overdue_closed')
+  }
   if (event.state === 'aligned') return translate('diagnostics.aligned')
   return event.state
 }

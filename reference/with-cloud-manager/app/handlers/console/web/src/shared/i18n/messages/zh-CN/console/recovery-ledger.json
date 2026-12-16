@@ -1,5 +1,6 @@
 {
   "recovery_ledger.overdue": "已过 RTO 截止时间，等待读回",
+  "recovery_ledger.overdue_closed": "已无逾期等待，请查看实际恢复结果",
   "recovery_ledger.overdue_hint": "已过 RTO 截止时间，尚未收到有效回读。请先核对原操作，避免重复恢复。",
   "recovery_ledger.deadline": "RTO 截止时间",
   "recovery_ledger.overdue_as_of": "逾期判定时间",

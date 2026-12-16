@@ -15,7 +15,8 @@ import (
 )
 
 func TestAcceptanceRecoveryAlerts(t *testing.T) {
-	const rule = "local_recovery_objectives_unhealthy"
+	rule := "local_recovery_objectives_unhealthy"
+	const overdue = "local_recovery_overdue"
 	ctx, db := t.Context(), dbtest.Open(t)
 	actors := seedRecoveryLedgerActors(t, db)
 	api, err := routers.NewAPI(db, "", nil)
@@ -28,7 +29,7 @@ func TestAcceptanceRecoveryAlerts(t *testing.T) {
 	send := diagnosticSender(t, api, actors)
 	seedRecoveryLedgerOperations(t, db, send)
 	send("PUT", "/v1/tenants/tenant/projects/project/alert-notification-groups/restores", "admin",
-		workspaceJSON(t, map[string]any{"after": 0, "enabled": true, "rules": []string{rule}}), 200, nil)
+		workspaceJSON(t, map[string]any{"after": 0, "enabled": true, "rules": []string{rule, overdue}}), 200, nil)
 	hook, reject, events, secret := failedAlertWebhook(t)
 	reject.Store(false)
 	sink, err := dispatch.NewDestination(dispatch.Config{ID: "restore-test", Tenant: "tenant", Project: "project",
@@ -167,4 +168,32 @@ func TestAcceptanceRecoveryAlerts(t *testing.T) {
 	diagnosticExec(t, db, `UPDATE cmp_local_connectors SET revoked_at=now() WHERE connector_id='second'`)
 	check(2, second, "unmeasured", "monitoring_ended", 4)
 	await(2, "unmeasured", "Recovery ended")
+
+	rule = overdue
+	check(0, "", "", "", 0)
+	diagnosticExec(t, db, `INSERT INTO cmp_local_operations
+        (tenant_id,project_id,connector_id,operation_id,plan,requester,status)
+        SELECT tenant_id,project_id,connector_id,'delay-'||i,
+            jsonb_set(plan,'{manifest}',to_jsonb(((plan->>'manifest')::jsonb || '{"max_rto_ms":1}'::jsonb)::text)),
+            requester,CASE WHEN i=1 THEN 'requested' ELSE 'uncertain' END
+        FROM cmp_local_operations CROSS JOIN generate_series(1,2) i WHERE operation_id='mysql-met'`)
+	check(1, mysql, "overdue", "", 1)
+	check(1, mysql, "overdue", "", 1)
+	diagnosticExec(t, db, `UPDATE cmp_local_operations SET status='cancelled' WHERE operation_id='delay-1'`)
+	check(1, mysql, "overdue", "", 1)
+	diagnosticExec(t, db, `UPDATE cmp_local_operations SET status='rejected' WHERE operation_id='delay-2'`)
+	check(1, mysql, "overdue", "aligned", 2)
+	// 模拟判定后、写入前收到终态回执。过时的候选项不应重开告警。
+	var stale string
+	if err := db.QueryRowContext(ctx, `SELECT jsonb_build_array(jsonb_build_object('connector_id',connector_id,'operation_id',operation_id,'sha',plan->>'sha256'))::text FROM cmp_local_operations WHERE operation_id='delay-2'`).Scan(&stale); err != nil {
+		t.Fatal(err)
+	}
+	diagnosticExec(t, db, migrations.LocalRecoveryOverdue(), "tenant", "project", stale)
+	check(1, mysql, "overdue", "aligned", 2)
+	await(3, "overdue", "Recovery read-back pending")
+	diagnosticExec(t, db, `UPDATE cmp_local_operations SET status='requested' WHERE operation_id='delay-1'`)
+	check(2, mysql, "overdue", "", 3)
+	diagnosticExec(t, db, `UPDATE cmp_local_connectors SET revoked_at=now() WHERE connector_id='site'`)
+	check(2, mysql, "overdue", "monitoring_ended", 4)
+	await(4, "overdue", "Recovery read-back pending")
 }

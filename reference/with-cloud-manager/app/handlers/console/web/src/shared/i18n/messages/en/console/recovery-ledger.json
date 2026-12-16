@@ -1,5 +1,6 @@
 {
   "recovery_ledger.overdue": "Pending past RTO deadline",
+  "recovery_ledger.overdue_closed": "No overdue read-backs remain. Check the restore outcome.",
   "recovery_ledger.overdue_hint": "The RTO deadline has passed without a verified read-back. Check the original operation before retrying.",
   "recovery_ledger.deadline": "RTO deadline",
   "recovery_ledger.overdue_as_of": "Overdue as of",

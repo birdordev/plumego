@@ -39,9 +39,11 @@ export function monitorFreshnessLabel(rule: string) {
 
 export const protectionScheduleAlertRule = 'local_protection_schedule_unhealthy'
 export const mysqlArchiveAlertRule = 'local_mysql_binlog_archive_unhealthy'
+export const recoveryOverdueRule = 'local_recovery_overdue'
 export const recoveryAlertRule = 'local_recovery_objectives_unhealthy'
 
 export function recoveryAlertSource(rule: string, source?: string) {
+  if (rule === recoveryOverdueRule) return translate('recovery_ledger.overdue_hint')
   if (rule !== recoveryAlertRule) return
   if (source === 'missed') return translate('delivery.recovery_objectives_missed')
   if (source === 'unmeasured') return translate('recovery_ledger.missing_readback')
@@ -98,6 +100,7 @@ const projectAlertRules = {
   website_tls_health: translate('certificates.alert_rule'),
   [protectionScheduleAlertRule]: translate('protection_status.alert'),
   [mysqlArchiveAlertRule]: translate('mysql_archive.alert'),
+  [recoveryOverdueRule]: translate('recovery_ledger.overdue'),
   [recoveryAlertRule]: translate('recovery_ledger.alert'),
   [postgresWALAlertRule]: translate('postgres_wal.alert'),
   website_traffic_source_unhealthy: translate('website_health.alert'),
@@ -201,6 +204,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
   }
   if (rule === containerThresholdAlertRule) {
     if (reason === 'aligned') return translate('container_threshold.aligned')
+    if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
+  }
+  if (rule === recoveryOverdueRule) {
+    if (reason === 'aligned') return translate('recovery_ledger.overdue_closed')
     if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
   }
   if (rule === recoveryAlertRule) {

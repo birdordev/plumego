@@ -33,6 +33,7 @@ type recoveryLedgerPage struct {
 }
 
 type recoveryLedgerEntry struct {
+	planSHA        string
 	Connector      string                  `json:"connector"`
 	ID             string                  `json:"id"`
 	Kind           string                  `json:"kind"`
@@ -176,6 +177,7 @@ func scanRecoveryLedgerEntry(rows *sql.Rows) (recoveryLedgerEntry, error) {
 		entry.ApproveUntil = &until
 	}
 	op.ID, op.Status = entry.ID, entry.Status
+	entry.planSHA = op.Plan.SHA256
 	// 原操作单保持原样，台账将损坏或错配的回执显式标记为待核对。
 	if err := entry.verifyMeasurements(op, receipt, evidence); err != nil {
 		if !errors.Is(err, errRecoveryLedgerEvidence) {

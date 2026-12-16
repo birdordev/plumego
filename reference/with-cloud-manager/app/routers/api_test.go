@@ -626,6 +626,9 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	if err := localruntime.MigratePodmanContainerMonitor(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	if err := localruntime.MigrateRecoveryOverdue(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	if err := alerts.MigrateMaintenance(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
@@ -634,7 +637,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	get("/readyz", http.StatusOK, `"ready"`)
-	for _, version := range []string{kvm.HostFenceMigration, kvm.FencedVMRecoveryMigration, kvm.ColdMigrationVersion,
+	for _, version := range []string{localruntime.RecoveryOverdueMigration, kvm.HostFenceMigration, kvm.FencedVMRecoveryMigration, kvm.ColdMigrationVersion,
 		alerts.BucketDataProtectionAlertsMigration, alerts.BareMetalMemoryHealthMigration, alerts.BareMetalProcessorHealthMigration,
 		kvm.EvacuationMigration, kvm.AutomaticEvacuationMigration, kvm.EvacuationBatchMigration, kvm.EvacuationPlanMigration,
 		kvm.HostImageMigration, kvm.SharedStorageMigration, kvm.LiveMigrationVersion, kvm.VolumeCleanupMigration, kvm.VMRestartMigration,

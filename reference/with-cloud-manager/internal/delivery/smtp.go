@@ -86,9 +86,8 @@ func readMailCA(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, 1<<20))
-	return data, err
+	return data, errors.Join(err, file.Close())
 }
 
 func mailbox(value string) bool {
@@ -129,6 +128,9 @@ func (m *mailDestination) send(ctx context.Context, c claim) settlement {
 		case "snapshot_bytes":
 			message += "Trigger: Snapshot byte limit exceeded. Check remaining quota and snapshot size.\r\n"
 		}
+	}
+	if alert.Rule == "local_recovery_overdue" {
+		message += "Trigger: Recovery read-back pending past the RTO deadline. Check the recovery ledger. Closure does not confirm success.\r\n"
 	}
 	if alert.Rule == "local_recovery_objectives_unhealthy" {
 		switch alert.SourceStatus {
