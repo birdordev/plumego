@@ -315,9 +315,9 @@ mysql -h "$isolated_host" -u "$recovery_user" < "$destination/restore.sql"
 site-delivery mysql-pitr-plan -mysql-pitr-profile "$approval_profile" -id restore-mysql > mysql-recovery-plan.json
 ```
 
-在「应用交付」导入计划。独立审批人核对源转储摘要、日志集合摘要、截止位置和恢复目标。连接器验证批准的字节和日志校验和，在只有私有套接字的临时数据库中，用受限账号和同一连接回放转储与日志。两笔样本核对通过后删除回放账号并停机。取得最终写授权后重新核验暂存目录身份、恢复摘要和回执，通过文件系统的原子禁止覆盖操作发布。发布目录包括 `data/`、只启用本地套接字的 `my.cnf`、`replay-receipt.json` 和 `recovery-report.json`。启动已发布的隔离实例复验前，先完成只读对账。生产启用前另行配置账号和接入策略。 [MySQL 日志位置恢复](https://dev.mysql.com/doc/refman/8.4/en/point-in-time-recovery-positions.html)
+在「应用交付」导入计划。独立审批人核对源转储摘要、日志集合摘要、截止位置和恢复目标。连接器验证批准的字节和日志校验和，在只有私有套接字的临时数据库中，用受限账号和同一连接回放转储与日志。两笔样本核对通过后删除回放账号并停机。取得最终写授权后重新核验暂存目录身份、恢复摘要和回执，通过文件系统的原子禁止覆盖操作发布。发布目录包括 `data/`、只启用本地套接字的 `my.cnf`、`replay-receipt.json` 和 `recovery-report.json`。新恢复生成第 2 版回执。摘要包含停止后的完整数据目录、回放回执和隔离配置。发布前和回执丢失后的只读对账都会重算摘要，源转储和日志离线后仍可核对。摘要输入限制为 `3 × max_bytes + 256 MiB`，预留 InnoDB 系统空间和回放后的数据增长。第 1 版历史回执沿用原有的配置、回放回执和系统文件核验。滚动升级时先更新控制台与中心 API，再更新连接器。启动已发布的隔离实例复验前，先完成只读对账。生产启用前另行配置账号和接入策略。 [MySQL 日志位置恢复](https://dev.mysql.com/doc/refman/8.4/en/point-in-time-recovery-positions.html)
 
-RPO 从已回放的截止事务时刻算到故障，RTO 从故障算到样本读回完成。控制台显示实测值及超限项。超限时保留恢复目录和回执，验收判定未达标。用 `PLUMEGO_MYSQL_PITR_PROFILE` 指向可丢弃环境的审批配置可运行 `TestLiveMySQLPITRApproval`，核对跨日志回放、拒绝事务中截断、撤权和对账。
+RPO 从已回放的截止事务时刻算到故障，RTO 从故障算到样本读回完成。控制台显示实测值及超限项。超限时保留恢复目录和回执，验收判定未达标。用 `PLUMEGO_MYSQL_PITR_PROFILE` 指向可丢弃环境的审批配置可运行 `TestLiveMySQLPITRApproval`，核对跨日志回放、拒绝事务中截断、撤权、源文件离线和 InnoDB 表内容改动拦截。
 
 
 MySQL 使用与 PostgreSQL 相同的数据库 profile 字段，`bundle` 指向 LNMP 制品。备份以 InnoDB 为范围，通过容器内的专用数据库账户读取。执行期间应暂停网站的数据库结构变更。快照写入本机受保护仓库，每份制品包含流式生成的 SQL、源镜像摘要、大小和内容校验和。

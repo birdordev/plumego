@@ -10,7 +10,7 @@ import { readNativeLNMPPackagePlan } from './native-lnmp/package-schema'
 import { nativeLNMPReleaseEvidence, readNativeLNMPApproval } from './native-lnmp'
 import { workspaceArchiveInputLimit, workspaceArchiveTreeLimit, workspaceTransferLimit, workspaceUploadLimit } from '../files/api'
 import { pvcRecoveryEvidence, readPVCRecoveryPlan } from './pvcRecovery'
-import { pitrEvidence, postgresPITREvidence, readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
+import { pitrEvidence, readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { keeperEvidence, readKeeperPlan } from './keeper'
 import { cacheAOFRestoreEvidence, readCacheAOFRestorePlan } from './cacheAOFRestore'
 import { clickHouseRestoreEvidence, readClickHouseRestorePlan } from './clickHouseRestore'
@@ -377,7 +377,7 @@ export const localOperation = z.object({
     native_lnmp_provision: nativeLNMPProvisionEvidence.optional(),
     native_lnmp_reclaim: nativeReclaimCancellation.optional(),
     runtime: runtimeEvidence.optional(), container: z.object({ container_id: hash }).optional(),
-    pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: postgresPITREvidence.optional(), mysql_pitr: pitrEvidence.optional(),
+    pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: pitrEvidence.optional(), mysql_pitr: pitrEvidence.optional(),
     clickhouse_keeper: keeperEvidence.optional(), clickhouse_restore: clickHouseRestoreEvidence.optional(),
     cache_aof_restore: cacheAOFRestoreEvidence.optional() }).optional(),
 }).refine(({ id, plan, status, receipt }) => {

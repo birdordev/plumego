@@ -56,6 +56,11 @@ func (p MySQLPITRApproval) Evidence(operation, fingerprint, seal string, readBac
 	return pitrEvidence(operation, fingerprint, seal, p.SampleSHA256, p.LastCommitAt, p.FailureAt, readBack, p.MaxRPOMS, p.MaxRTOMS)
 }
 
+// MatchesEvidence 核验 MySQL 恢复回执的版本及审批绑定。
+func (p MySQLPITRApproval) MatchesEvidence(operation, fingerprint, seal string, report PITREvidence) bool {
+	return report.matches(p.Evidence(operation, fingerprint, seal, report.ReadBackAt))
+}
+
 func readMySQLPITRApproval(path string) (MySQLPITRApprovalProfile, error) {
 	var p MySQLPITRApprovalProfile
 	if err := DecodeFile(path, &p); err != nil {

@@ -116,7 +116,7 @@ func (p PostgresPITRApprovalProfile) recover(ctx context.Context, root *os.Root,
 	if !valid {
 		return PITREvidence{}, errPostgresPITR
 	}
-	report.Format = postgresPITRFullSealFormat
+	report.Format = pitrFullSealFormat
 	raw, err := json.Marshal(report)
 	if err != nil {
 		return PITREvidence{}, err
@@ -149,7 +149,7 @@ func (p PostgresPITRApprovalProfile) observe(ctx context.Context, operation, fin
 	switch report.Format {
 	case 1:
 		seal, err = postgresPITRSeal(ctx, root)
-	case postgresPITRFullSealFormat:
+	case pitrFullSealFormat:
 		seal, err = postgresPITRFullSeal(ctx, root, p.Restore.MaxBytes)
 	default:
 		return PITREvidence{}, errPostgresPITR

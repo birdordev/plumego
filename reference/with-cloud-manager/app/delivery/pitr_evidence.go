@@ -34,6 +34,14 @@ type PITREvidence struct {
 	ObjectivesMet bool      `json:"objectives_met"`
 }
 
+func (r PITREvidence) matches(expected PITREvidence, valid bool) bool {
+	if !valid || r.Format != 1 && r.Format != pitrFullSealFormat {
+		return false
+	}
+	expected.Format = r.Format
+	return r == expected
+}
+
 func pitrEvidence(operation, fingerprint, seal, sample string, lastCommit, failure, readBack time.Time, maxRPO, maxRTO int64) (PITREvidence, bool) {
 	if !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) || !hexDigestPattern.MatchString(seal) ||
 		lastCommit.IsZero() || lastCommit.After(failure) || !readBack.After(failure) {

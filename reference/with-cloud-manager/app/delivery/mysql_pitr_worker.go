@@ -108,7 +108,10 @@ func (p MySQLPITRApprovalProfile) restoreMySQLPITR(ctx context.Context, parent *
 	if err := publishSiteContent(root, "replay-receipt.json", replay); err != nil {
 		return PITREvidence{}, err
 	}
-	seal, err := mysqlPITRSeal(ctx, root)
+	sealStage := func(ctx context.Context, root *os.Root) (string, error) {
+		return mysqlPITRFullSeal(ctx, root, p.Restore.MaxBytes)
+	}
+	seal, err := sealStage(ctx, root)
 	if err != nil {
 		return PITREvidence{}, err
 	}
@@ -116,6 +119,7 @@ func (p MySQLPITRApprovalProfile) restoreMySQLPITR(ctx context.Context, parent *
 	if !valid {
 		return PITREvidence{}, errMySQLPITR
 	}
+	report.Format = pitrFullSealFormat
 	raw, err := json.Marshal(report)
 	if err != nil {
 		return PITREvidence{}, err
@@ -123,7 +127,7 @@ func (p MySQLPITRApprovalProfile) restoreMySQLPITR(ctx context.Context, parent *
 	if err := publishSiteContent(root, mysqlPITRReport, raw); err != nil {
 		return PITREvidence{}, err
 	}
-	if err := publishPITRStage(ctx, parent, root, approved.Target, mysqlPITRReport, raw, seal, mysqlPITRSeal, authorize); err != nil {
+	if err := publishPITRStage(ctx, parent, root, approved.Target, mysqlPITRReport, raw, seal, sealStage, authorize); err != nil {
 		return PITREvidence{}, err
 	}
 	return report, nil
@@ -141,10 +145,17 @@ func (p MySQLPITRApprovalProfile) observeMySQLPITR(ctx context.Context, operatio
 		return report, err
 	}
 	defer func() { retErr = errors.Join(retErr, root.Close()) }()
-	seal, err := mysqlPITRSeal(ctx, root)
-	expected, ok := approved.Evidence(operation, fingerprint, seal, report.ReadBackAt)
-	if err != nil || !ok || report != expected || report.ReadBackAt.After(time.Now()) {
+	var seal string
+	switch report.Format {
+	case 1:
+		seal, err = mysqlPITRSeal(ctx, root)
+	case pitrFullSealFormat:
+		seal, err = mysqlPITRFullSeal(ctx, root, p.Restore.MaxBytes)
+	default:
 		return PITREvidence{}, errMySQLPITR
+	}
+	if err != nil || !approved.MatchesEvidence(operation, fingerprint, seal, report) || report.ReadBackAt.After(time.Now()) {
+		return PITREvidence{}, errors.Join(errMySQLPITR, err)
 	}
 	return report, nil
 }

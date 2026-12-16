@@ -23,12 +23,10 @@ export const pitrTargets = z.record(digest, z.discriminatedUnion('engine', [
 ])).refine((entries) => Object.keys(entries).length <= 16)
 
 export const pitrEvidence = z.strictObject({
-  format_version: z.literal(1), operation_id: name, plan_sha256: digest, sample_sha256: digest, seal_sha256: digest,
+  format_version: z.union([z.literal(1), z.literal(2)]), operation_id: name, plan_sha256: digest, sample_sha256: digest, seal_sha256: digest,
   last_commit_at: time, read_back_at: time, observed_rpo_ms: z.number().int().nonnegative(),
   observed_rto_ms: z.number().int().positive(), objectives_met: z.boolean(),
 })
-
-export const postgresPITREvidence = pitrEvidence.extend({ format_version: z.union([z.literal(1), z.literal(2)]) })
 
 export function readPostgresPITRPlan(raw: string | undefined) {
   if (!raw) return undefined

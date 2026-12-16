@@ -28,6 +28,7 @@ func TestLiveMySQLPITRApproval(t *testing.T) {
 		t.Fatalf("fixture requires two archived logs: %v", err)
 	}
 	target := source.Restore.Destination
+	tablePath := filepath.Join("data", source.Database, source.Witness.Table+".ibd")
 	source.Restore.StopPosition--
 	invalid, err := json.Marshal(source)
 	if err != nil {
@@ -62,15 +63,20 @@ func TestLiveMySQLPITRApproval(t *testing.T) {
 	if _, err := os.Lstat(target); !os.IsNotExist(err) {
 		t.Fatal("unauthorized recovery target was published")
 	}
-	driftAfterGrant := breakPITRStageOnFinalGrant(filepath.Dir(target), ".mysql-pitr-*", "recovery-report.json")
-	if state, dispatched, report, err := mysqlPITROperation(ctx, cfg, op, true, driftAfterGrant); state != "" || !dispatched || report != nil || err == nil || !strings.HasSuffix(err.Error(), "PITR staged receipt changed") {
-		t.Fatalf("modified receipt before publication: %q %v %+v %v", state, dispatched, report, err)
-	}
-	if _, err := os.Lstat(target); !os.IsNotExist(err) {
-		t.Fatal("target with a modified receipt was published")
+	for _, scenario := range []struct{ path, failure string }{
+		{"recovery-report.json", "PITR staged receipt changed"},
+		{tablePath, "PITR staged recovery seal changed"},
+	} {
+		driftAfterGrant := breakPITRStageOnFinalGrant(filepath.Dir(target), ".mysql-pitr-*", scenario.path)
+		if state, dispatched, report, err := mysqlPITROperation(ctx, cfg, op, true, driftAfterGrant); state != "" || !dispatched || report != nil || err == nil || !strings.HasSuffix(err.Error(), scenario.failure) {
+			t.Fatalf("modified MySQL stage before publication: %q %v %v", state, dispatched, err)
+		}
+		if _, err := os.Lstat(target); !os.IsNotExist(err) {
+			t.Fatal("target with a modified stage was published")
+		}
 	}
 	state, dispatched, report, err := mysqlPITROperation(ctx, cfg, op, true, allow)
-	if state != "restored" || !dispatched || report == nil || !report.ObjectivesMet || err != nil {
+	if state != "restored" || !dispatched || report == nil || report.Format != 2 || !report.ObjectivesMet || err != nil {
 		t.Fatalf("approved recovery: %q %v %+v %v", state, dispatched, report, err)
 	}
 	if _, err := os.Lstat(filepath.Join(target, "socket", "mysql.pid")); !os.IsNotExist(err) {
@@ -82,6 +88,52 @@ func TestLiveMySQLPITRApproval(t *testing.T) {
 	}
 	if state, dispatched, report, err := mysqlPITROperation(ctx, cfg, op, true, allow); state != "" || dispatched || report != nil || err == nil {
 		t.Fatal("repeated request overwrote or started the target")
+	}
+	for _, path := range []string{source.Restore.Dump, source.Restore.LogDirectory} {
+		offline := path + ".offline"
+		if err := os.Rename(path, offline); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Rename(offline, path); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	state, dispatched, observed, err = mysqlPITROperation(ctx, cfg, op, false, deny)
+	if state != "restored" || dispatched || observed == nil || *observed != *report || err != nil {
+		t.Fatalf("offline sources blocked reconciliation: %q %v %+v %v", state, dispatched, observed, err)
+	}
+	table := filepath.Join(target, tablePath)
+	data, err := os.ReadFile(table)
+	if err != nil || len(data) == 0 {
+		t.Fatalf("read restored InnoDB table: %v", err)
+	}
+	info, err := os.Stat(table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[0] ^= 1
+	if err := os.WriteFile(table, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(table, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	state, dispatched, observed, err = mysqlPITROperation(ctx, cfg, op, false, deny)
+	data[0] ^= 1
+	if restoreErr := os.WriteFile(table, data, 0600); restoreErr != nil {
+		t.Fatal(restoreErr)
+	}
+	if restoreErr := os.Chtimes(table, info.ModTime(), info.ModTime()); restoreErr != nil {
+		t.Fatal(restoreErr)
+	}
+	if state != "" || dispatched || observed != nil || err == nil {
+		t.Fatal("same-size InnoDB data drift passed offline reconciliation")
+	}
+	state, dispatched, observed, err = mysqlPITROperation(ctx, cfg, op, false, deny)
+	if state != "restored" || dispatched || observed == nil || *observed != *report || err != nil {
+		t.Fatalf("original table could not reconcile: %q %v %+v %v", state, dispatched, observed, err)
 	}
 	replay := filepath.Join(target, "replay-receipt.json")
 	correct, err := os.ReadFile(replay)

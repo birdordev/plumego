@@ -46,9 +46,8 @@ func (op Operation) checkMySQLPITREvidence(receipt OperationReceipt, now time.Ti
 	plan, valid := op.Plan.mysqlPITRPlan()
 	report := *receipt.MySQLPITR
 	report.ReadBackAt, report.LastCommitAt = report.ReadBackAt.UTC(), report.LastCommitAt.UTC()
-	expected, ok := plan.Evidence(op.ID, op.Plan.SHA256, report.SealSHA256, report.ReadBackAt)
 	const skew = 30 * time.Second
-	if !valid || !ok || expected != report || report.ObjectivesMet != (receipt.State == "restored") ||
+	if !valid || !plan.MatchesEvidence(op.ID, op.Plan.SHA256, report.SealSHA256, report) || report.ObjectivesMet != (receipt.State == "restored") ||
 		report.ReadBackAt.Before(op.WriteAuthorizedAt.Add(-skew)) || report.ReadBackAt.After(now.Add(skew)) {
 		return nil, false
 	}
