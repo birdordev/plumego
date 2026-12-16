@@ -78,29 +78,29 @@ func activateNativeLNMP(ctx context.Context, path, fingerprint string, execute b
 		return result, err
 	}
 	defer func() { retErr = errors.Join(retErr, lock.Close(), units.Close()) }()
-	if err := verifyLNMPUnitBaseline(units, candidate.units, previous.files); err != nil {
-		return result, err
-	}
 	host, err := ServiceHostIdentity()
 	if err != nil {
 		return result, err
 	}
-	var invocations string
-	if previous.files != nil {
-		invocations, err = lnmpInvocations(ctx, previous.units)
-		if err != nil {
-			return result, err
-		}
-	}
-	baseline, err := nativeLNMPBootBaseline(invocations)
+	baseline, err := nativeLNMPBaseline(ctx, units, candidate, previous)
 	if err != nil {
 		return result, err
 	}
-	result.SHA256 = nativeLNMPDirectFingerprint(binding, host, baseline)
+	result.SHA256 = nativeLNMPDirectFingerprint(binding, host, baseline.digest)
 	if execute && result.SHA256 != fingerprint {
 		return result, errLNMPRelease
 	}
-	result.State, err = p.apply(ctx, units, candidate, previous, invocations, execute)
+	if _, err := p.apply(ctx, units, candidate, previous, baseline.invocations, false); err != nil {
+		return result, err
+	}
+	if !execute {
+		return result, nil
+	}
+	latest, err := nativeLNMPBaseline(ctx, units, candidate, previous)
+	if err != nil || latest != baseline {
+		return result, errors.Join(errLNMPRelease, err)
+	}
+	result.State, err = p.apply(ctx, units, candidate, previous, baseline.invocations, true)
 	return result, err
 }
 

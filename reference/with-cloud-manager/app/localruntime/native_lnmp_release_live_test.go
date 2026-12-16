@@ -230,6 +230,7 @@ echo "ready";
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkUnhealthyDirectRelease(t, ctx, path, direct, filepath.Join(root, "public-v1", "readyz.php"), config)
 	restartDatabase := func(ctx context.Context) error {
 		return exec.CommandContext(ctx, "/usr/bin/systemctl", "restart", "plumego-lnmp-"+site+"-mysql.service").Run()
 	}
@@ -271,6 +272,16 @@ echo "ready";
 	rollback := plan(&v1, &v2, "rollback", true)
 	check(rollback, true, allow, "active", true, false)
 	check(rollback, false, nil, "active", false, false)
+	for _, pair := range [][2]delivery.NativeLNMPReleaseBundle{{v2, v1}, {v1, v2}} {
+		retirementFixtureJSON(t, path, delivery.NativeLNMPReleaseProfile{Candidate: pair[0], Current: &pair[1], ReloadNginx: true})
+		planned, err := delivery.PlanNativeLNMPRelease(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result, err := delivery.ApplyNativeLNMPRelease(ctx, path, planned.SHA256); err != nil || result.State != "active" {
+			t.Fatalf("direct release with a healthy source failed: %+v %v", result, err)
+		}
+	}
 	broken := plan(&bad, &v1, "deploy", true)
 	check(broken, true, allow, "rolled_back", true, true)
 	check(broken, false, nil, delivery.NativeLNMPPreviousActive, false, false)
@@ -303,6 +314,42 @@ echo "ready";
 			return v4
 		})
 	}
+}
+
+func checkUnhealthyDirectRelease(t *testing.T, ctx context.Context, profile string, approved delivery.NativeLNMPReleaseResult, ready, config string) {
+	t.Helper()
+	currentProbe, err := os.ReadFile(ready)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readConfig := func() string {
+		t.Helper()
+		body, err := os.ReadFile(filepath.Join(config, "nginx.conf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	before := readConfig()
+	if err := os.WriteFile(ready, []byte("<?php http_response_code(503);"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.WriteFile(ready, currentProbe, 0644); err != nil {
+			t.Error(err)
+		}
+	}()
+	assertUnhealthy := func(result delivery.NativeLNMPReleaseResult, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "HTTP 503") || result.State != "planned" || result.SHA256 != "" {
+			t.Fatalf("direct release accepted an unhealthy source: %+v %v", result, err)
+		}
+		if readConfig() != before {
+			t.Fatal("direct release replaced the running source configuration")
+		}
+	}
+	assertUnhealthy(delivery.PlanNativeLNMPRelease(ctx, profile))
+	assertUnhealthy(delivery.ApplyNativeLNMPRelease(ctx, profile, approved.SHA256))
 }
 
 func cleanupNativeLNMPFixtureUnits(t *testing.T, site string) {

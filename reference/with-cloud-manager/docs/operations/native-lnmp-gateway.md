@@ -33,6 +33,8 @@ Caddy 和连接器与原生 LNMP 服务运行在同一台 Linux 主机上。先�
 
 ## 原生发布执行回执
 
+命令行原生发布在生成计划和执行前都核对当前版本的已安装制品、systemd 启动代次及业务就绪。平滑重载还要收到当前 Nginx 版本标记。若当前版本返回 503、配置有漂移，或首次安装发现同名 systemd 单元仍存在，命令会拒绝发布。请先恢复当前版本或核对遗留单元，再生成计划。
+
 「应用交付」的操作单显示通过就绪检查的实际版本、制品摘要和服务启动代次摘要。站点启用 Nginx 平滑重载时，回执还显示业务就绪响应中的 Nginx 版本标记。自动回退成功后，回执显示恢复运行的旧版本；首次安装失败并撤下新增单元时没有活动版本证据。
 
 回执区分执行结束后的核验和执行租约失效后接管者的只读核验。平滑重载的执行回执须与预检绑定的服务启动代次一致。只读核验反映接管时观察到的实际运行状态。先更新 API 和控制台，再更新站点连接器。已有回执仍可查看。
@@ -81,4 +83,4 @@ TMPDIR=/var/lib/plm-lnmp-test CMP_TEST_NATIVE_LNMP_ALTERNATE_PHP=/path/to/php84/
 
 在隔离的 root Linux 环境，可用 `CMP_TEST_NATIVE_NGINX=/usr/sbin/nginx go test ./app/delivery -run '^TestLiveNativeNginxReloadDrainsAndRollsBack$' -count=1 -v` 验证 Nginx 平滑重载。用例向真实 Nginx 主进程发送 HUP，核对旧版本的流式请求完整结束、新连接读到新版，以及新版探测返回 503 后恢复前一版配置和校验清单。上面的完整 LNMP 演练用于核验 systemd、PHP-FPM、MySQL 和网关的联动。
 
-在带 systemd 的专用 Linux 环境，以 root 运行 `CMP_TEST_NATIVE_LNMP_RUNTIME_FENCE=1 go test ./app/delivery -run '^TestLiveNativeLNMPDirectApprovalChangesAfterSystemdRestart$' -count=1 -v`，验证同一服务的启动代次可稳定复算，且重启会使直执行摘要失效。完整 LNMP 演练也会在写授权回调期间重启 MySQL，检查连接器重新读取现场状态后拒绝派发。
+在带 systemd 的专用 Linux 环境，以 root 运行 `CMP_TEST_NATIVE_LNMP_RUNTIME_FENCE=1 go test ./app/delivery -run '^TestLiveNativeLNMPDirectApprovalChangesAfterSystemdRestart$' -count=1 -v`，验证同一服务的启动代次可稳定复算，且重启会使直执行摘要失效。完整 LNMP 演练会在保持服务进程存活的情况下让旧版本返回 503，验证命令行计划和已取得摘要的执行都拒绝发布并保留旧配置。恢复探针后，用例通过命令行完成平滑升级和回退。演练还会在写授权回调期间重启 MySQL，检查连接器重新读取现场状态后拒绝派发。
