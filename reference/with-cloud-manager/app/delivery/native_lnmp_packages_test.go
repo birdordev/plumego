@@ -22,6 +22,11 @@ func TestNativeLNMPPackagesRequirePinnedComponents(t *testing.T) {
 	if !p.valid() {
 		t.Fatal("parallel version package pairs were rejected")
 	}
+	p.Packages["php8.4-mysql"] += ".1"
+	if p.valid() {
+		t.Fatal("PHP runtime with a differently versioned MySQL extension was accepted")
+	}
+	p.Packages["php8.4-mysql"] = p.Packages["php8.4-fpm"]
 	p.Packages["curl"] = "1.0"
 	if p.valid() {
 		t.Fatal("package plan included an unrelated requested package")

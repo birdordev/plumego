@@ -411,6 +411,8 @@
 
 2026-12-16 在两台独立的 Ubuntu 24.04 arm64 虚拟机验证原生 LNMP，使用 systemd 255、Nginx 1.24.0、PHP-FPM 8.3.6、MySQL 8.0.46 和 Caddy 2.11.9。空白虚拟机验证 `site-delivery native-lnmp-package-plan` 和 `native-lnmp-package-apply`，错误审批摘要未安装任何组件，批准后固定版本安装成功，系统默认服务仍为 inactive，重新预检无待安装动作。另一台虚拟机保持 AppArmor 强制模式，以站点范围的路径规则运行 `TestLiveNativeLNMPReleaseApproval`。验证数据库初始化、写授权期间重启 MySQL 拒绝派发、平滑切换和自动回退、Caddy 接管和证书切换，以及联合恢复点记录与暂存。
 
+同日在隔离 Ubuntu 24.04 容器中，以离线测试软件包运行真实 APT 和 dpkg 事务。变更主机身份后原审批摘要失效。存在未配置完的包，或 `policy-rc.d` 放行 `nginx.service` 的重载时，预检失败。两个进程并发提交同一摘要时，仅一个执行安装。安装结束后校验了六个目标包的固定版本，重新预检未发现待执行变更。
+
 同一运行时另启用回收用例，验证摘流、停机中断后重审、恢复点保护、到期前取消、文件变更或绑定挂载阻止回收，以及目录移动中断后续做和只读对账。恢复点、凭据和安装制品在站点数据回收后继续保留。 [复现命令](docs/operations/native-lnmp-gateway.md)
 
 同一虚拟机运行 `TestLiveNativeLNMPParallelPHPVersions`，同时提供 PHP 8.3.6 和 8.4.28 两站点，业务探针确认各自使用预期 PHP 版本及独立的 MySQL 数据库。将首站升级到 PHP 8.4 并回滚至 8.3，第二站始终通过业务探针，且 Nginx、PHP-FPM 与 MySQL 的启动代次保持一致。 [复现命令](docs/operations/native-lnmp-gateway.md)

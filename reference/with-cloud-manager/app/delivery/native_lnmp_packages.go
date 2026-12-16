@@ -19,6 +19,7 @@ var lnmpPHPPackage = regexp.MustCompile(`^(php[0-9]+\.[0-9]+)-(fpm|mysql)$`)
 var lnmpMySQLPackage = regexp.MustCompile(`^mysql-server-[0-9]+\.[0-9]+$`)
 
 const lnmpServicePolicy = "/usr/sbin/policy-rc.d"
+const lnmpPackageLock = "plumego-native-lnmp-packages.lock"
 
 type NativeLNMPPackages struct {
 	PolicySHA256 string            `json:"policy_rc_sha256"`
@@ -26,10 +27,12 @@ type NativeLNMPPackages struct {
 }
 
 type NativeLNMPPackagePlan struct {
-	SHA256    string            `json:"sha256"`
-	Packages  map[string]string `json:"packages"`
-	Changes   []string          `json:"changes"`
-	Installed bool              `json:"installed"`
+	SHA256         string            `json:"sha256"`
+	HostSHA256     string            `json:"host_sha256"`
+	HostBootSHA256 string            `json:"host_boot_sha256"`
+	Packages       map[string]string `json:"packages"`
+	Changes        []string          `json:"changes"`
+	Installed      bool              `json:"installed"`
 }
 
 func PlanNativeLNMPPackages(ctx context.Context, path string) (NativeLNMPPackagePlan, error) {
@@ -43,7 +46,24 @@ func ApplyNativeLNMPPackages(ctx context.Context, path, fingerprint string) (Nat
 	return applyNativeLNMPPackages(ctx, path, fingerprint, true)
 }
 
-func applyNativeLNMPPackages(ctx context.Context, path, fingerprint string, execute bool) (NativeLNMPPackagePlan, error) {
+func applyNativeLNMPPackages(ctx context.Context, path, fingerprint string, execute bool) (_ NativeLNMPPackagePlan, retErr error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	if execute {
+		if os.Geteuid() != 0 {
+			return NativeLNMPPackagePlan{}, errLNMPPackages
+		}
+		root, err := os.OpenRoot("/run")
+		if err != nil {
+			return NativeLNMPPackagePlan{}, err
+		}
+		defer func() { retErr = errors.Join(retErr, root.Close()) }()
+		lock, err := lockDeliveryFile(ctx, root, lnmpPackageLock, errLNMPPackages)
+		if err != nil {
+			return NativeLNMPPackagePlan{}, err
+		}
+		defer func() { retErr = errors.Join(retErr, lock.Close()) }()
+	}
 	var p NativeLNMPPackages
 	if err := DecodeFile(path, &p); err != nil {
 		return NativeLNMPPackagePlan{}, err
@@ -51,24 +71,31 @@ func applyNativeLNMPPackages(ctx context.Context, path, fingerprint string, exec
 	if !p.valid() || !supportedLNMPOperatingSystem() {
 		return NativeLNMPPackagePlan{}, errLNMPPackages
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
-	defer cancel()
 	if err := p.checkServicePolicy(ctx); err != nil {
+		return NativeLNMPPackagePlan{}, err
+	}
+	if err := checkLNMPCleanPackageState(ctx); err != nil {
 		return NativeLNMPPackagePlan{}, err
 	}
 	plan, args, err := p.preview(ctx)
 	if err != nil || !execute {
 		return plan, err
 	}
-	if os.Geteuid() != 0 || plan.SHA256 != fingerprint {
+	if plan.SHA256 != fingerprint {
 		return plan, errLNMPPackages
 	}
 	if !plan.Installed {
 		cmd := lnmpCommand(ctx, "/usr/bin/apt-get", append([]string{"--yes", "--no-remove", "--no-install-recommends",
 			"-o", "Dpkg::Options::=--force-confold", "install"}, args...)...)
 		if err := cmd.Run(); err != nil {
-			return plan, errLNMPPackages
+			return plan, errors.Join(errLNMPPackages, err)
 		}
+	}
+	if err := checkLNMPCleanPackageState(ctx); err != nil {
+		return plan, err
+	}
+	if err := p.checkServicePolicy(ctx); err != nil {
+		return plan, err
 	}
 	if !p.checkInstalled(ctx) {
 		return plan, errLNMPPackages
@@ -96,7 +123,7 @@ func (p NativeLNMPPackages) valid() bool {
 	if !hexDigestPattern.MatchString(p.PolicySHA256) || len(p.Packages) < 4 || len(p.Packages) > 12 {
 		return false
 	}
-	php := make(map[string]uint8)
+	phpFPM := 0
 	nginx, mysql := false, false
 	for name, version := range p.Packages {
 		if !lnmpPackageVersion.MatchString(version) {
@@ -113,18 +140,16 @@ func (p NativeLNMPPackages) valid() bool {
 				return false
 			}
 			if match[2] == "fpm" {
-				php[match[1]] |= 1
-			} else {
-				php[match[1]] |= 2
+				phpFPM++
+				if p.Packages[match[1]+"-mysql"] != version {
+					return false
+				}
+			} else if p.Packages[match[1]+"-fpm"] != version {
+				return false
 			}
 		}
 	}
-	for _, parts := range php {
-		if parts != 3 {
-			return false
-		}
-	}
-	return nginx && mysql && len(php) != 0
+	return nginx && mysql && phpFPM != 0
 }
 
 func (p NativeLNMPPackages) checkServicePolicy(ctx context.Context) error {
@@ -138,11 +163,13 @@ func (p NativeLNMPPackages) checkServicePolicy(ctx context.Context) error {
 		}
 	}
 	for _, unit := range units {
-		for _, action := range []string{"start", "restart", "try-restart"} {
-			var denied *exec.ExitError
-			err := lnmpCommand(ctx, lnmpServicePolicy, unit, action).Run()
-			if !errors.As(err, &denied) || denied.ExitCode() != 101 {
-				return errLNMPPackages
+		for _, name := range []string{unit, unit + ".service"} {
+			for _, action := range []string{"start", "stop", "restart", "try-restart", "reload", "force-reload"} {
+				var denied *exec.ExitError
+				err := lnmpCommand(ctx, lnmpServicePolicy, name, action).Run()
+				if !errors.As(err, &denied) || denied.ExitCode() != 101 {
+					return errors.Join(errLNMPPackages, ctx.Err())
+				}
 			}
 		}
 	}
@@ -151,6 +178,15 @@ func (p NativeLNMPPackages) checkServicePolicy(ctx context.Context) error {
 
 func (p NativeLNMPPackages) preview(ctx context.Context) (NativeLNMPPackagePlan, []string, error) {
 	plan := NativeLNMPPackagePlan{Packages: p.Packages, Changes: []string{}}
+	host, err := ServiceHostIdentity()
+	if err != nil {
+		return plan, nil, errors.Join(errLNMPPackages, err)
+	}
+	boot, err := nativeLNMPBootBaseline("")
+	if err != nil {
+		return plan, nil, errors.Join(errLNMPPackages, err)
+	}
+	plan.HostSHA256, plan.HostBootSHA256 = host, boot
 	args := make([]string, 0, len(p.Packages))
 	for name, version := range p.Packages {
 		args = append(args, name+"="+version)
@@ -177,14 +213,29 @@ func (p NativeLNMPPackages) preview(ctx context.Context) (NativeLNMPPackagePlan,
 		}
 	}
 	raw, err := json.Marshal(struct {
-		Input   NativeLNMPPackages
-		Changes []string
-	}{p, plan.Changes})
+		Input          NativeLNMPPackages
+		HostSHA256     string
+		HostBootSHA256 string
+		Changes        []string
+	}{p, host, boot, plan.Changes})
 	if err != nil {
 		return plan, nil, err
 	}
-	plan.SHA256 = sum(raw)
+	plan.SHA256 = sum(append([]byte("native-lnmp-packages-v2\x00"), raw...))
 	return plan, args, nil
+}
+
+func checkLNMPCleanPackageState(ctx context.Context) error {
+	var pending bytes.Buffer
+	cmd := lnmpCommand(ctx, "/usr/bin/dpkg", "--audit")
+	cmd.Stdout = &snapshotWriter{ctx: ctx, dst: &pending, limit: 64 << 10}
+	if err := cmd.Run(); err != nil {
+		return errors.Join(errLNMPPackages, err)
+	}
+	if len(bytes.TrimSpace(pending.Bytes())) != 0 {
+		return errors.New("native LNMP package installation requires a clean dpkg state")
+	}
+	return nil
 }
 
 func (p NativeLNMPPackages) checkInstalled(ctx context.Context) bool {
