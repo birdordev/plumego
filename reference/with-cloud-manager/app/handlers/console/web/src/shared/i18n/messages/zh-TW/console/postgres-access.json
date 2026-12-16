@@ -17,5 +17,16 @@
   "postgres_access.grantor": "授權者",
   "postgres_access.privilege": "權限",
   "postgres_access.grant_option": "可轉授權",
-  "postgres_access.public": "PUBLIC（所有角色）"
+  "postgres_access.public": "PUBLIC（所有角色）",
+  "postgres_access.memberships": "角色成員關係",
+  "postgres_access.effective": "有效權限",
+  "postgres_access.database_effective": "資料庫有效權限 · {{0}}",
+  "postgres_access.filter_memberships": "依角色、成員或授權者篩選",
+  "postgres_access.granted_role": "已授予角色",
+  "postgres_access.member": "成員",
+  "postgres_access.admin_option": "管理選項",
+  "postgres_access.inherit_option": "繼承選項",
+  "postgres_access.set_option": "切換角色選項",
+  "postgres_access.not_reported": "未回報",
+  "postgres_access.effective_scope": "PostgreSQL 根據所列角色計算這些資料庫層級權限。實際連線也取決於登入設定、資料庫狀態和存取原則。"
 }

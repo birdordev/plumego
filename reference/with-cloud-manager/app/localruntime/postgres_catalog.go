@@ -11,6 +11,7 @@ import (
 const PostgresCatalogMigration = "0466_local_postgres_catalog_reads"
 const postgresCatalogPageSize = 50
 const PostgresAccessCatalogMigration = "0467_local_postgres_access_catalog"
+const PostgresAccessDetailsMigration = "0468_local_postgres_access_details"
 
 type postgresCatalogInput struct {
 	postgresCatalogSelection
@@ -20,10 +21,12 @@ type postgresCatalogInput struct {
 }
 
 type postgresCatalogPage struct {
-	Databases []PostgresDatabase `json:"databases"`
-	Roles     *[]postgresRole    `json:"roles,omitempty"`
-	Grants    *[]postgresGrant   `json:"grants,omitempty"`
-	More      bool               `json:"more"`
+	Databases   []PostgresDatabase         `json:"databases"`
+	Roles       *[]postgresRole            `json:"roles,omitempty"`
+	Grants      *[]postgresGrant           `json:"grants,omitempty"`
+	Memberships *[]postgresMembership      `json:"memberships,omitempty"`
+	Effective   *[]postgresEffectiveAccess `json:"effective,omitempty"`
+	More        bool                       `json:"more"`
 }
 
 type postgresCatalogRead struct {
@@ -81,7 +84,7 @@ func validPostgresCatalogText(text string) bool {
 }
 
 func (page postgresCatalogPage) valid(after string) bool {
-	return page.Roles == nil && page.Grants == nil && page.Databases != nil && len(page.Databases) <= postgresCatalogPageSize &&
+	return page.Roles == nil && page.Grants == nil && page.Memberships == nil && page.Effective == nil && page.Databases != nil && len(page.Databases) <= postgresCatalogPageSize &&
 		(!page.More || len(page.Databases) == postgresCatalogPageSize) && validPostgresDatabaseRows(page.Databases, after)
 }
 

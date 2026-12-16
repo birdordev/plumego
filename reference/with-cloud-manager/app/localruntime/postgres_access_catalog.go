@@ -7,9 +7,11 @@ import (
 )
 
 const (
-	postgresDatabasesView = "databases"
-	postgresRolesView     = "roles"
-	postgresGrantsView    = "grants"
+	postgresDatabasesView   = "databases"
+	postgresRolesView       = "roles"
+	postgresGrantsView      = "grants"
+	postgresMembershipsView = "memberships"
+	postgresEffectiveView   = "effective"
 )
 
 type postgresCatalogSelection struct {
@@ -27,9 +29,9 @@ func (selection postgresCatalogSelection) kind() string {
 
 func (selection postgresCatalogSelection) valid() bool {
 	switch selection.kind() {
-	case postgresDatabasesView, postgresRolesView:
+	case postgresDatabasesView, postgresRolesView, postgresMembershipsView:
 		return selection.DatabaseOID == 0 && selection.DatabaseName == ""
-	case postgresGrantsView:
+	case postgresGrantsView, postgresEffectiveView:
 		return selection.DatabaseOID != 0 && selection.DatabaseName != "" && validPostgresCatalogText(selection.DatabaseName)
 	default:
 		return false
@@ -62,6 +64,9 @@ func (grant postgresGrant) cursor() string {
 }
 
 func (page postgresCatalogPage) matches(selection postgresCatalogSelection, after string) bool {
+	if page.Memberships != nil || page.Effective != nil {
+		return page.matchesAccessDetails(selection, after)
+	}
 	switch selection.kind() {
 	case postgresDatabasesView:
 		return page.valid(after)
@@ -111,6 +116,12 @@ func validPostgresAccessCount(count int, more bool) bool {
 
 func (page postgresCatalogPage) continuation(selection postgresCatalogSelection) string {
 	switch selection.kind() {
+	case postgresMembershipsView:
+		rows := *page.Memberships
+		return rows[len(rows)-1].cursor()
+	case postgresEffectiveView:
+		rows := *page.Effective
+		return rows[len(rows)-1].Role
 	case postgresRolesView:
 		rows := *page.Roles
 		return rows[len(rows)-1].Name
@@ -170,8 +181,13 @@ func queryPostgresAccessCatalog(ctx context.Context, source postgresInventorySou
 	switch selection.kind() {
 	case postgresDatabasesView:
 		return queryPostgresCatalog(ctx, source, work.Filter, work.After)
-	case postgresGrantsView:
+	case postgresMembershipsView:
+		statement = postgresMembershipsStatement
+	case postgresGrantsView, postgresEffectiveView:
 		statement = postgresGrantsStatement
+		if selection.kind() == postgresEffectiveView {
+			statement = postgresEffectiveStatement
+		}
 		variables = append(variables, "database_oid="+strconv.FormatUint(uint64(selection.DatabaseOID), 10), "database_name="+selection.DatabaseName)
 	}
 	output, err := runPostgresInventoryQuery(ctx, source, statement, variables...)
@@ -179,24 +195,36 @@ func queryPostgresAccessCatalog(ctx context.Context, source postgresInventorySou
 		return nil, err
 	}
 	var observed struct {
-		SystemID string           `json:"system_identifier"`
-		Roles    *[]postgresRole  `json:"roles"`
-		Grants   *[]postgresGrant `json:"grants"`
+		SystemID    string                     `json:"system_identifier"`
+		Roles       *[]postgresRole            `json:"roles"`
+		Grants      *[]postgresGrant           `json:"grants"`
+		Memberships *[]postgresMembership      `json:"memberships"`
+		Effective   *[]postgresEffectiveAccess `json:"effective"`
 	}
 	if decodePostgresInventoryQuery(output, &observed) != nil || observed.SystemID != source.SystemID {
 		return nil, errObservation
 	}
-	page := &postgresCatalogPage{Roles: observed.Roles, Grants: observed.Grants}
-	if page.Roles != nil && len(*page.Roles) == postgresCatalogPageSize+1 {
-		*page.Roles = (*page.Roles)[:postgresCatalogPageSize]
-		page.More = true
-	}
-	if page.Grants != nil && len(*page.Grants) == postgresCatalogPageSize+1 {
-		*page.Grants = (*page.Grants)[:postgresCatalogPageSize]
-		page.More = true
+	page := &postgresCatalogPage{Roles: observed.Roles, Grants: observed.Grants, Memberships: observed.Memberships, Effective: observed.Effective}
+	switch selection.kind() {
+	case postgresRolesView:
+		page.More = trimPostgresCatalogPage(page.Roles)
+	case postgresGrantsView:
+		page.More = trimPostgresCatalogPage(page.Grants)
+	case postgresMembershipsView:
+		page.More = trimPostgresCatalogPage(page.Memberships)
+	case postgresEffectiveView:
+		page.More = trimPostgresCatalogPage(page.Effective)
 	}
 	if !page.matches(selection, work.After) {
 		return nil, errObservation
 	}
 	return page, nil
+}
+
+func trimPostgresCatalogPage[T any](rows *[]T) bool {
+	if rows == nil || len(*rows) != postgresCatalogPageSize+1 {
+		return false
+	}
+	*rows = (*rows)[:postgresCatalogPageSize]
+	return true
 }

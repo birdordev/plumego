@@ -17,5 +17,16 @@
   "postgres_access.grantor": "Grantor",
   "postgres_access.privilege": "Privilege",
   "postgres_access.grant_option": "Grant option",
-  "postgres_access.public": "PUBLIC (all roles)"
+  "postgres_access.public": "PUBLIC (all roles)",
+  "postgres_access.memberships": "Role memberships",
+  "postgres_access.effective": "Effective privileges",
+  "postgres_access.database_effective": "Effective database privileges · {{0}}",
+  "postgres_access.filter_memberships": "Filter by role, member, or grantor",
+  "postgres_access.granted_role": "Granted role",
+  "postgres_access.member": "Member",
+  "postgres_access.admin_option": "Admin option",
+  "postgres_access.inherit_option": "Inherit option",
+  "postgres_access.set_option": "Set role option",
+  "postgres_access.not_reported": "Not reported",
+  "postgres_access.effective_scope": "PostgreSQL evaluates these database privileges for the listed roles. A connection also depends on login settings, database availability, and access policy."
 }

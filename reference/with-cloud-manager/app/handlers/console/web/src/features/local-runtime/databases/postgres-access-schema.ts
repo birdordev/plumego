@@ -23,3 +23,26 @@ export const postgresGrant = z.strictObject({
   privilege: z.enum(['CONNECT', 'CREATE', 'TEMPORARY']),
   grant_option: z.boolean(),
 })
+
+export const postgresMembership = z.strictObject({
+  role_oid: oid,
+  role: identifier,
+  member_oid: oid,
+  member: identifier,
+  grantor_oid: oid,
+  grantor: identifier,
+  admin_option: z.boolean(),
+  inherit_option: z.boolean().optional(),
+  set_option: z.boolean().optional(),
+})
+
+const privilege = z.strictObject({ allowed: z.boolean(), grant_option: z.boolean() })
+
+export const postgresEffective = z.strictObject({
+  role_oid: oid,
+  role: identifier,
+  login: z.boolean(),
+  connect: privilege,
+  create: privilege,
+  temporary: privilege,
+})

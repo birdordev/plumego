@@ -81,9 +81,23 @@ func TestLivePostgresCatalogConnector(t *testing.T) {
 	type completed struct {
 		Status string
 		Page   *struct {
-			Databases []localruntime.PostgresDatabase
-			Roles     []struct{ Name string }
-			Grants    []struct {
+			Databases   []localruntime.PostgresDatabase
+			Roles       []struct{ Name string }
+			Memberships []struct {
+				Role, Member, Grantor string
+				Admin                 bool  `json:"admin_option"`
+				Inherit               *bool `json:"inherit_option"`
+				Set                   *bool `json:"set_option"`
+			}
+			Effective []struct {
+				Role                       string
+				Login                      bool
+				Connect, Create, Temporary struct {
+					Allowed     bool
+					GrantOption bool `json:"grant_option"`
+				}
+			}
+			Grants []struct {
 				GranteeOID  uint32 `json:"grantee_oid"`
 				Grantee     string
 				Grantor     string
@@ -142,4 +156,40 @@ func TestLivePostgresCatalogConnector(t *testing.T) {
 		}
 	}
 	read(map[string]any{"view": "grants", "database_oid": database.OID, "database_name": "wrong_database"}, "unavailable")
+	if os.Getenv("PLUMEGO_POSTGRES_ACCESS_DETAILS_FIXTURE") == "1" {
+		memberships := read(map[string]any{"view": "memberships", "filter": "access_group"}, "ready")
+		if memberships.Page == nil || len(memberships.Page.Memberships) != 2 {
+			t.Fatalf("unexpected direct members: %+v", memberships)
+		}
+		for _, edge := range memberships.Page.Memberships {
+			if edge.Role != "access_group" || edge.Grantor != "inventory_admin" || edge.Inherit == nil || edge.Set == nil {
+				t.Fatalf("incomplete membership options: %+v", edge)
+			}
+			switch edge.Member {
+			case "inherited_user":
+				if !edge.Admin || !*edge.Inherit || *edge.Set {
+					t.Fatalf("unexpected inherited membership: %+v", edge)
+				}
+			case "set_only_user":
+				if edge.Admin || *edge.Inherit || !*edge.Set {
+					t.Fatalf("unexpected SET-only membership: %+v", edge)
+				}
+			default:
+				t.Fatalf("unexpected member: %+v", edge)
+			}
+		}
+		for _, role := range []string{"inherited_user", "set_only_user"} {
+			effective := read(map[string]any{"view": "effective", "database_oid": database.OID, "database_name": database.Name, "filter": role}, "ready")
+			if effective.Page == nil || len(effective.Page.Effective) != 1 {
+				t.Fatalf("unexpected effective access for %s: %+v", role, effective)
+			}
+			row := effective.Page.Effective[0]
+			inherits := role == "inherited_user"
+			if row.Role != role || !row.Login || !row.Connect.Allowed || row.Connect.GrantOption ||
+				row.Create.Allowed != inherits || row.Create.GrantOption != inherits || !row.Temporary.Allowed {
+				t.Fatalf("unexpected PostgreSQL privilege evaluation: %+v", row)
+			}
+		}
+		read(map[string]any{"view": "effective", "database_oid": database.OID, "database_name": "renamed"}, "unavailable")
+	}
 }

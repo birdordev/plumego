@@ -28,7 +28,10 @@ func postgresCatalogGeneration(ctx context.Context, tx *sql.Tx, scope identity.S
 		  AND r.value->>'kind'='postgres-instance' AND r.value->>'name'=$4
 		  AND r.value #>> '{postgres_inventory,status}'='observed'
 		  AND r.value #>> '{postgres_inventory,generation}' IS NOT NULL
-		  AND ($5='databases' OR r.value #> '{postgres_inventory,access_catalog}'='true'::jsonb) FOR SHARE OF c`,
+		  AND CASE $5 WHEN 'databases' THEN true
+		    WHEN 'roles' THEN r.value #> '{postgres_inventory,access_catalog}'='true'::jsonb
+		    WHEN 'grants' THEN r.value #> '{postgres_inventory,access_catalog}'='true'::jsonb
+		    ELSE r.value #> '{postgres_inventory,access_details}'='true'::jsonb END FOR SHARE OF c`,
 		scope.Tenant, scope.Project, connector, instance, selection.kind()).Scan(&generation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrConflict
@@ -102,7 +105,10 @@ func (s Store) getPostgresCatalog(ctx context.Context, token string, scope ident
 			AND c.revoked_at IS NULL AND`+postgresCatalogActive+`
 			AND EXISTS (SELECT FROM jsonb_array_elements(c.resources) r WHERE r.value->>'kind'='postgres-instance'
 			    AND r.value->>'name'=j.instance AND r.value #>> '{postgres_inventory,generation}'=j.generation
-			    AND (j.view_kind='databases' OR r.value #> '{postgres_inventory,access_catalog}'='true'::jsonb))`,
+			    AND CASE j.view_kind WHEN 'databases' THEN true
+			        WHEN 'roles' THEN r.value #> '{postgres_inventory,access_catalog}'='true'::jsonb
+			        WHEN 'grants' THEN r.value #> '{postgres_inventory,access_catalog}'='true'::jsonb
+			        ELSE r.value #> '{postgres_inventory,access_details}'='true'::jsonb END)`,
 			scope.Tenant, scope.Project, connector, id, actor.Principal).Scan(&read.ID, &read.Status, &read.ExpiresAt, &raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrMissing
@@ -115,14 +121,14 @@ func (s Store) getPostgresCatalog(ctx context.Context, token string, scope ident
 	return read, err
 }
 
-func (s Store) claimPostgresCatalog(ctx context.Context, token string, scope identity.Scope, connector string, access bool) (postgresCatalogClaim, error) {
+func (s Store) claimPostgresCatalog(ctx context.Context, token string, scope identity.Scope, connector string, access int) (postgresCatalogClaim, error) {
 	var claim postgresCatalogClaim
 	err := s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
 		var work postgresCatalogWork
 		err := tx.QueryRowContext(ctx, `WITH next AS (
 			SELECT id FROM cmp_local_postgres_catalog_reads j WHERE`+postgresCatalogKey+`
 			  AND expires_at>statement_timestamp() AND`+postgresCatalogActive+`
-			  AND (status='pending' OR status='claimed' AND lease_until<=statement_timestamp()) AND ($5 OR view_kind='databases')
+			  AND (status='pending' OR status='claimed' AND lease_until<=statement_timestamp()) AND ($5>=2 OR view_kind='databases' OR $5=1 AND view_kind IN ('roles','grants'))
 			ORDER BY expires_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
 		)
 		UPDATE cmp_local_postgres_catalog_reads j SET status='claimed',lease=$4,lease_until=statement_timestamp()+interval '20 seconds'

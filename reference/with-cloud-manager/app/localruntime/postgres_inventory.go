@@ -30,6 +30,7 @@ type postgresInventorySource struct {
 }
 
 type PostgresInventory struct {
+	AccessDetails bool                       `json:"access_details,omitempty"`
 	AccessCatalog bool                       `json:"access_catalog,omitempty"`
 	Status        string                     `json:"status"`
 	Generation    string                     `json:"generation,omitempty"`
@@ -103,7 +104,7 @@ func collectPostgresInventory(ctx context.Context, sources []postgresInventorySo
 	for i, source := range sources {
 		group.Go(func() {
 			instance, err := readPostgresInventory(ctx, source)
-			o := &PostgresInventory{Status: "observed", AccessCatalog: true, Generation: source.generation(), CheckedAt: time.Now().UTC(), Instance: instance}
+			o := &PostgresInventory{Status: "observed", AccessCatalog: true, AccessDetails: true, Generation: source.generation(), CheckedAt: time.Now().UTC(), Instance: instance}
 			state := "running"
 			if err != nil {
 				o.Status, state = "unavailable", "unknown"
@@ -198,7 +199,7 @@ func validPostgresDatabaseRows(rows []PostgresDatabase, after string) bool {
 
 func validPostgresInventoryResource(item Resource) bool {
 	o := item.PostgresInventory
-	if o == nil || o.CheckedAt.IsZero() || (o.AccessCatalog || o.Generation != "") && !validSHA(o.Generation) || !protectionScheduleName.MatchString(item.Name) ||
+	if o == nil || o.CheckedAt.IsZero() || (o.AccessCatalog || o.Generation != "") && !validSHA(o.Generation) || o.AccessDetails && !o.AccessCatalog || !protectionScheduleName.MatchString(item.Name) ||
 		item.ID != postgresInventoryKind+"/"+item.Name || item.Parent != "" || item.Runtime != "" ||
 		item.Utilization != nil || item.CPU != 0 || item.CPUMilli != 0 || item.MemoryBytes != 0 || item.DiskBytes != 0 {
 		return false

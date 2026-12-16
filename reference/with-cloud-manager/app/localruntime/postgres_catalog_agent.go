@@ -17,7 +17,7 @@ func (a agent) pollPostgresCatalog(ctx context.Context) error {
 		return err
 	}
 	claimTarget := a.target.JoinPath(postgresCatalogSegment, "claim")
-	claimTarget.RawQuery = "access=1"
+	claimTarget.RawQuery = "access=2"
 	req := projecthttp.Request{Target: claimTarget, Method: http.MethodPost, Status: http.StatusOK}
 	var response bytes.Buffer
 	if err := projecthttp.Run(ctx, req, token, nil, &response, a.transport); err != nil {

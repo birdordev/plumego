@@ -48,10 +48,20 @@ func getPostgresCatalog(ctx context.Context, store Store, r *http.Request, req r
 }
 
 func claimPostgresCatalog(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
-	if r.URL.RawQuery != "" && r.URL.RawQuery != "access=1" || r.ContentLength != 0 {
+	if r.ContentLength != 0 {
 		return nil, ErrInvalid
 	}
-	return store.claimPostgresCatalog(ctx, req.token, req.scope, req.id, r.URL.RawQuery == "access=1")
+	var access int
+	switch r.URL.RawQuery {
+	case "":
+	case "access=1":
+		access = 1
+	case "access=2":
+		access = 2
+	default:
+		return nil, ErrInvalid
+	}
+	return store.claimPostgresCatalog(ctx, req.token, req.scope, req.id, access)
 }
 
 func settlePostgresCatalog(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
