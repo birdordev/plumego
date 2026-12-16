@@ -24,7 +24,7 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
-	profile, point := prepareNativeDrill(t, ctx)
+	profile, point := prepareNativeDrill(t, ctx, t.TempDir())
 	profile.ConsoleRecovery = os.Getenv("CMP_TEST_NATIVE_RECOVERY_DRILL_CONSOLE") == "1"
 	if profile.ConsoleRecovery {
 		profile.ProtectUntil = time.Now().UTC().Truncate(time.Second).Add(time.Hour)
@@ -173,9 +173,26 @@ func verifyIsolatedMySQLPITRReplay(t *testing.T, ctx context.Context, profile Si
 	}
 }
 
-func prepareNativeDrill(t *testing.T, ctx context.Context) (SiteRecoveryDrillProfile, SiteRecoveryReceipt) {
+// 仅为隔离的 API 验收进程生成联合恢复点，目标留给获批的连接器创建。
+func TestPrepareNativeRecoveryPoint(t *testing.T) {
+	base := os.Getenv("CMP_TEST_NATIVE_POINT_DIR")
+	if base == "" {
+		t.Skip("requires a disposable native recovery workspace")
+	}
+	if os.Geteuid() == 0 || !filepath.IsAbs(base) || filepath.Clean(base) != base {
+		t.Fatal("use an absolute private path as an unprivileged account")
+	}
+	if err := os.Mkdir(base, 0700); err != nil {
+		t.Fatal(err)
+	}
+	profile, _ := prepareNativeDrill(t, t.Context(), base)
+	profile.ConsoleRecovery = true
+	profile.ProtectUntil = time.Now().UTC().Truncate(time.Second).Add(time.Hour)
+	writeNativeDrillFixture(t, filepath.Join(base, "profile.json"), profile)
+}
+
+func prepareNativeDrill(t *testing.T, ctx context.Context, base string) (SiteRecoveryDrillProfile, SiteRecoveryReceipt) {
 	t.Helper()
-	base := t.TempDir()
 	if err := os.Chmod(base, 0700); err != nil {
 		t.Fatal(err)
 	}

@@ -18,6 +18,8 @@ import (
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/localruntime"
 	"with-cloud-manager/app/routers"
+	alertservice "with-cloud-manager/app/services/alerts"
+	"with-cloud-manager/internal/alerts"
 	"with-cloud-manager/internal/dbtest"
 )
 
@@ -26,6 +28,7 @@ type siteRecoveryDrillFixture struct {
 	Plan          string `json:"plan"`
 	ObjectivesMet bool   `json:"objectives_met"`
 	BlockFiles    bool   `json:"block_files,omitempty"`
+	loseReceipt   bool
 }
 
 func TestAcceptanceSiteRecoveryDrill(t *testing.T) {
@@ -81,8 +84,13 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 		t.Fatal(err)
 	}
 	var authorizations atomic.Int64
+	var dropped atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if fixture.BlockFiles && strings.HasSuffix(r.URL.Path, "/authorize") && authorizations.Add(1) == 2 {
+		if fixture.loseReceipt && r.Method == http.MethodPut && r.URL.Path == editConnector+"/operations/"+input.ID+"/receipt" && dropped.CompareAndSwap(false, true) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/authorize") && authorizations.Add(1) == 2 && fixture.BlockFiles {
 			w.WriteHeader(http.StatusConflict)
 			return
 		}
@@ -147,6 +155,35 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 		t.Fatalf("database was mutated before independent approval: %v", err)
 	}
 	send("PUT", opPath+"/review", "reviewer", review, 200, nil)
+	var sealed *delivery.SiteRecoveryDrillReport
+	if fixture.loseReceipt {
+		awaitLiveConnectorWorkflow(t, "lost joint recovery receipt", dropped.Load)
+		stop()
+		var pending localruntime.Operation
+		send("GET", opPath, "viewer", "", 200, &pending)
+		if pending.Receipt != nil || pending.WriteAuthorizedAt == nil || pending.Status != "claimed" {
+			t.Fatal("injected loss did not preserve the outstanding authorized operation")
+		}
+		before, err := delivery.VerifySiteRecoveryDrill(ctx, fixture.Profile, input.ID, input.Plan.SHA256)
+		if err != nil || before.ObjectivesMet != fixture.ObjectivesMet {
+			t.Fatalf("missing sealed recovery before reconciliation: %v", err)
+		}
+		sealed = &before
+		gates := authorizations.Load()
+		if gates == 0 {
+			t.Fatal("no write authorization observed")
+		}
+		setSiteRecoveryEnrollment(t, fixture.Profile, profile, false)
+		diagnosticExec(t, db, `UPDATE cmp_local_operations SET claim_until=clock_timestamp()-interval '1 second'
+ WHERE tenant_id='tenant' AND project_id='project' AND connector_id='site' AND operation_id=$1`, input.ID)
+		t.Cleanup(func() {
+			if authorizations.Load() != gates {
+				t.Error("reconciliation requested another write authorization")
+			}
+		})
+		watchLocalRuntimeFixture(t, server, config, recoveryAgentOutput{t})
+		t.Logf("sealed joint recovery before restart: RPO %d ms, RTO %d ms", before.ObservedRPOMS, before.ObservedRTOMS)
+	}
 	var op localruntime.Operation
 	for until := time.Now().Add(45 * time.Second); time.Now().Before(until); {
 		send("GET", opPath, "admin", "", 200, &op)
@@ -218,6 +255,9 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 		report.RowSampleSHA256 != profile.DatabaseSample.SHA256 || report.FileSampleSHA256 != profile.FileSHA256 {
 		t.Fatalf("invalid joint recovery readback: %+v %v", report, err)
 	}
+	if sealed != nil && *sealed != report {
+		t.Fatal("reconciliation replaced the sealed recovery result")
+	}
 	if profile.NativeMySQL == nil {
 		if report.Format != 2 || len(report.TreeSHA256) != 64 {
 			t.Fatalf("missing complete website digest: %+v", report)
@@ -259,6 +299,32 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 		ledger.Items[0].Measurement.RPO != report.ObservedRPOMS || ledger.Items[0].Measurement.RTO != report.ObservedRTOMS ||
 		ledger.Items[0].Measurement.Met != report.ObjectivesMet {
 		t.Fatalf("recovery ledger did not reflect verified measurements: %+v", ledger)
+	}
+	if sealed != nil {
+		outcome := "met"
+		if !report.ObjectivesMet {
+			outcome = "missed_rpo"
+		}
+		ledger.Items = nil
+		send("GET", recoveryLedgerPath+"?kind=site-recovery-drill&outcome="+outcome, "viewer", "", 200, &ledger)
+		if len(ledger.Items) != 1 || ledger.Items[0].ID != input.ID {
+			t.Fatalf("missing reconciled operation for outcome %s", outcome)
+		}
+		diagnosticExec(t, db, `UPDATE cmp_project_alert_checks SET next_at=statement_timestamp()+CASE WHEN project_id='project'
+ THEN interval '-1 second' ELSE interval '1 hour' END WHERE tenant_id='tenant'`)
+		controller := alerts.NewStore(db).WithProjectEvaluation(alertservice.EvaluateProjectAlerts)
+		if worked, err := controller.EvaluateNext(ctx); err != nil || !worked {
+			t.Fatalf("evaluate reconciled recovery worked=%v err=%v", worked, err)
+		}
+		var page alerts.Page
+		send("GET", "/v1/tenants/tenant/projects/project/alerts?rule=local_recovery_objectives_unhealthy&status=all", "viewer", "", 200, &page)
+		if report.ObjectivesMet {
+			if len(page.Items) != 0 {
+				t.Fatal("healthy recovery generated an alert")
+			}
+		} else if len(page.Items) != 1 || page.Items[0].SubjectID != "site/site-recovery-drill/"+profile.Name || page.Items[0].SourceStatus != "missed" || page.Items[0].Status != "open" {
+			t.Fatal("missing open alert for reconciled RPO breach")
+		}
 	}
 	if _, err := delivery.VerifySiteRecoveryDrill(ctx, fixture.Profile, input.ID+"-wrong", input.Plan.SHA256); err == nil {
 		t.Fatal("evidence from another recovery operation was accepted")
