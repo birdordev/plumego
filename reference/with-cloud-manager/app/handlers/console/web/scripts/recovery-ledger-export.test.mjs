@@ -149,3 +149,17 @@ test('逾期等待保留判断时刻与对账标记，不生成实测超限结�
   assert.equal(entry.rto_deadline_at, record.rto_deadline_at)
   assert.equal(entry.overdue_as_of, record.overdue_as_of)
 })
+
+test('隔离恢复回执等待与实测 RTO 分开导出', async (t) => {
+  const record = { ...item('waiting'), kind: 'site-project-data-restore', status: 'claimed',
+    measurement: undefined, write_authorized_at: timestamp, wait_deadline_at: '2026-12-15T12:00:00.090Z',
+    overdue_as_of: '2026-12-15T12:00:00.090001Z' }
+  t.mock.method(globalThis, 'fetch', async () => envelope([record]))
+  const report = await collectRecoveryReport(base, scope, 'outcome=overdue', new AbortController().signal)
+  const [entry] = report.items
+  assert.equal(entry.outcome, 'pending')
+  assert.equal(entry.write_authorized_at, timestamp)
+  assert.equal(entry.wait_deadline_at, record.wait_deadline_at)
+  assert.equal(entry.rto_deadline_at, undefined)
+  assert.equal(entry.breach, undefined)
+})

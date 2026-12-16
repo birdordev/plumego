@@ -103,6 +103,6 @@
 
 ## 恢复目标
 
-`local_recovery_overdue` 在恢复操作超过 RTO 截止时间且仍等待读回时触发。同一目标的所有逾期操作都退出等待后才结案。结案不等于达标。见[恢复逾期通知](recovery-ledger.md#恢复逾期通知)。
+`local_recovery_overdue` 在恢复操作超过 RTO 截止时间，或原生项目隔离恢复超过授权后的回执等待期限，且仍等待读回时触发。同一目标的所有逾期操作都退出等待后才结案。结案不等于达标。见[恢复逾期通知](recovery-ledger.md#恢复逾期通知)。
 
 `local_recovery_objectives_unhealthy` 在已授权写入的恢复操作超出 RPO 或 RTO（`missed`）或结束后缺少实测（`unmeasured`）时触发。对象编号由连接器、恢复类型和计划目标名组成。告警详情可跳转到[站点恢复台账](recovery-ledger.md#恢复目标告警)。首次启用会评估已有终态记录。

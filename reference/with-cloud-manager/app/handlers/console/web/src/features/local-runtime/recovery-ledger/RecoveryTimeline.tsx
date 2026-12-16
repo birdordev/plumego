@@ -6,8 +6,9 @@ const formatTime = new Intl.DateTimeFormat(consoleLocale, {
   fractionalSecondDigits: 3, timeZone: 'UTC', timeZoneName: 'short',
 })
 
-export function RecoveryTimeline({ timeline, readBack, deadline, overdueAsOf }: {
+export function RecoveryTimeline({ timeline, readBack, deadline, overdueAsOf, authorized, waitDeadline }: {
   timeline: NonNullable<RecoveryEntry['timeline']>; readBack?: string; deadline?: string; overdueAsOf?: string
+  authorized?: string; waitDeadline?: string
 }) {
   const fields = [
     [translate('recovery_ledger.window_start'), timeline.window_start],
@@ -17,6 +18,8 @@ export function RecoveryTimeline({ timeline, readBack, deadline, overdueAsOf }: 
     [translate('recovery_ledger.last_commit_at'), timeline.last_commit_at],
     [translate('recovery_ledger.failure_at'), timeline.failure_at],
     [translate('recovery_ledger.reference_at'), timeline.reference_at],
+    [translate('recovery_ledger.authorized'), authorized],
+    [translate('recovery_ledger.wait_deadline'), waitDeadline],
     [translate('recovery_ledger.started_at'), timeline.started_at],
     [translate('recovery_ledger.deadline'), deadline],
     [translate('recovery_ledger.overdue_as_of'), overdueAsOf],

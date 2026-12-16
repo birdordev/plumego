@@ -60,9 +60,16 @@ func (e *recoveryLedgerEntry) assessDeadline(asOf time.Time) {
 	if e.Timeline == nil || e.Budget == nil || e.Budget.MaxRTOMS <= 0 {
 		return
 	}
+	pending := e.verifiedOutcome() == "pending"
+	waiting := false
 	start := e.Timeline.FailureAt
 	if e.Kind == "site-project-data-restore" {
 		start = e.Timeline.StartedAt
+		// 授权后等待回执的时间包含站点准备工作，不能用来计算实测 RTO。
+		if start.IsZero() && pending {
+			start = e.WriteAuthorizedAt
+			waiting = true
+		}
 	}
 	if start.IsZero() {
 		return
@@ -74,8 +81,12 @@ func (e *recoveryLedgerEntry) assessDeadline(asOf time.Time) {
 	if deadline.Year() > 9999 {
 		return
 	}
-	e.RTODeadlineAt = deadline
-	if e.verifiedOutcome() == "pending" && asOf.After(deadline) {
+	if waiting {
+		e.WaitDeadlineAt = deadline
+	} else {
+		e.RTODeadlineAt = deadline
+	}
+	if pending && asOf.After(deadline) {
 		e.OverdueAsOf = asOf.UTC()
 	}
 }

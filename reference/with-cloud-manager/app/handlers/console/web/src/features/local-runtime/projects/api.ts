@@ -14,6 +14,7 @@ const protection = z.strictObject({
   connector: recoveryConnector,
   backup: z.strictObject({ id: recoveryConnector, status: recoveryStatus, created_at: time }).optional(),
   restore: recoveryEntry.optional(),
+  overdue_alert_id: z.string().min(1).optional(),
   alert_id: z.string().min(1).optional(),
 })
 export type ProjectProtectionSummary = z.infer<typeof protection>

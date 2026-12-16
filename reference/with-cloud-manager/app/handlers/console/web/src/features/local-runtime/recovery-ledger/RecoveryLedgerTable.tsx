@@ -22,10 +22,11 @@ export function durationCell(observed?: string, budget?: string) {
 export function resultCell(row: RecoveryEntry) {
   return <>
     <div>{recoveryOutcomeLabel(recoveryBreach(row) ?? recoveryEntryOutcome(row))}</div>
-    {row.overdue_as_of && <div role="note">{translate('recovery_ledger.overdue_hint')}</div>}
+    {row.overdue_as_of && <div role="note">{row.wait_deadline_at ? translate('recovery_ledger.wait_hint') : translate('recovery_ledger.overdue_hint')}</div>}
     {row.reconciliation && <div role="note">{translate('recovery_ledger.reconciliation_hint')}</div>}
     {(!row.budget || !row.measurement) && row.receipt_state && <div>{operationReceiptLabel(row.kind, row.receipt_state)}</div>}
-    {row.timeline ? <RecoveryTimeline timeline={row.timeline} deadline={row.rto_deadline_at} overdueAsOf={row.overdue_as_of} readBack={row.measurement?.read_back_at} /> :
+    {row.timeline ? <RecoveryTimeline timeline={row.timeline} authorized={row.write_authorized_at} waitDeadline={row.wait_deadline_at}
+      deadline={row.rto_deadline_at} overdueAsOf={row.overdue_as_of} readBack={row.measurement?.read_back_at} /> :
       row.measurement && <time dateTime={row.measurement.read_back_at}>{dateText(row.measurement.read_back_at)}</time>}
   </>
 }

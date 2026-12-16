@@ -10,7 +10,7 @@ import type { ProjectProtectionSummary } from './api'
 
 export function ProjectProtection({ data, name }: { data: ProjectProtectionSummary; name: string }) {
   const project = sessionSnapshot()?.project.id
-  const { connector, backup, restore, alert_id: alert } = data
+  const { connector, backup, restore, alert_id: alert, overdue_alert_id: overdue } = data
   const query = new URLSearchParams({ connector, target: name, kind: 'site-project-data-restore' })
   function operation(row: ProjectProtectionSummary['backup']) {
     if (!row) return translate('project_protection.none')
@@ -31,6 +31,7 @@ export function ProjectProtection({ data, name }: { data: ProjectProtectionSumma
       [translate('recovery_ledger.rto'), durationCell(restore.measurement?.observed_rto_ms, restore.budget?.max_rto_ms)],
       [translate('recovery_ledger.result'), resultCell(restore)],
     ]} />}
+    {overdue && <button type="button" onClick={() => showAlert(overdue)}>{translate('project_protection.overdue')}</button>}
     {alert && <button type="button" onClick={() => showAlert(alert)}>{translate('project_protection.alert')}</button>}
     {project && <a href={workspaceHref(project, 'recovery-ledger', query.toString())}>{translate('project_protection.history')}</a>}
   </section>

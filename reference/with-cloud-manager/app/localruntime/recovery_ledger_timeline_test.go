@@ -98,3 +98,20 @@ func TestRecoveryLedgerDeadline(t *testing.T) {
 		t.Fatal("原生项目恢复截止时间不符")
 	}
 }
+
+func TestProjectRecoveryReceiptDeadline(t *testing.T) {
+	at := time.Date(2026, 1, 1, 0, 0, 0, 999000000, time.UTC)
+	deadline := at.Add(time.Millisecond)
+	for _, status := range []string{"claimed", "uncertain", "rejected", "cancelled"} {
+		entry := recoveryLedgerEntry{Kind: "site-project-data-restore", Status: status, Timeline: &recoveryLedgerTimeline{}, Budget: &recoveryLedgerBudget{MaxRTOMS: 1}, WriteAuthorizedAt: at}
+		entry.assessDeadline(deadline)
+		if !entry.OverdueAsOf.IsZero() {
+			t.Fatal("截止时刻仍在预算内")
+		}
+		entry.assessDeadline(deadline.Add(time.Nanosecond))
+		pending := status == "claimed" || status == "uncertain"
+		if entry.matchesOutcome("overdue") != pending || !entry.RTODeadlineAt.IsZero() || entry.WaitDeadlineAt.Equal(deadline) != pending || entry.matchesOutcome("missed_rto") {
+			t.Fatalf("回执等待与执行计时混淆 %+v", entry)
+		}
+	}
+}

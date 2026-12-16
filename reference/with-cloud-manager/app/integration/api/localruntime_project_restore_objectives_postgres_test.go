@@ -109,8 +109,41 @@ func checkNativeProjectRestoreObjectives(t *testing.T, limits, missed string, me
 	send("PUT", op+"/review", "reviewer", workspaceJSON(t, localruntime.OperationReview{Action: "approve", SHA256: plan.SHA256}), 200, nil)
 	var work localruntime.OperationWork
 	send("POST", editConnector+"/operation-claim?mode=target", "agent", "", 200, &work)
+	evaluate := func() {
+		t.Helper()
+		diagnosticExec(t, db, `UPDATE cmp_project_alert_checks SET next_at=statement_timestamp()+CASE WHEN project_id='project' THEN interval '-1 second' ELSE interval '1 hour' END WHERE tenant_id='tenant'`)
+		controller := alerts.NewStore(db).WithProjectEvaluation(alertservice.EvaluateProjectAlerts)
+		if worked, err := controller.EvaluateNext(t.Context()); err != nil || !worked {
+			t.Fatalf("项目告警评估失败 %v %v", worked, err)
+		}
+	}
+	checkWait := func(shouldWait bool) {
+		t.Helper()
+		var page recoveryLedgerTestPage
+		send("GET", recoveryLedgerPath+"?kind=site-project-data-restore&target=billing&outcome=overdue", "viewer", "", 200, &page)
+		if (len(page.Items) > 0) != shouldWait || (shouldWait && (len(page.Items) != 1 || page.Items[0].ID != restoreID)) {
+			t.Fatalf("等待筛选结果不符 %+v", page)
+		}
+	}
+	checkWait(false)
 	send("POST", op+"/authorize", "agent", workspaceJSON(t, map[string]string{"lease": work.Lease, "sha256": plan.SHA256}), 200, nil)
 
+	// 最大预算为 7 毫秒，以数据库时钟确认已跨过等待期限。
+	diagnosticExec(t, db, `SELECT pg_sleep(0.010)`)
+	checkWait(limits != "")
+	evaluate()
+	var waiting localruntime.NativeProjectDetail
+	send("GET", editConnector+"/native-projects/billing", "viewer", "", 200, &waiting)
+	pending := waiting.Protection.Restore
+	waitBudget := 7 * time.Millisecond
+	if missed == "missed_both" || missed == "missed_rto" {
+		waitBudget = 6 * time.Millisecond
+	}
+	if pending == nil || pending.WriteAuthorizedAt.IsZero() || pending.Measurement != nil || !pending.RTODeadlineAt.IsZero() ||
+		(waiting.Protection.OverdueAlertID != nil) != (limits != "") || waiting.Protection.AlertID != nil ||
+		(limits != "" && (!pending.WaitDeadlineAt.Equal(pending.WriteAuthorizedAt.Add(waitBudget)) || !pending.OverdueAsOf.After(pending.WaitDeadlineAt))) {
+		t.Fatalf("授权等待未正确展示 %+v", pending)
+	}
 	start := time.Now().UTC().Add(-7 * time.Millisecond)
 	proof := delivery.ProjectDataRestoreEvidence{OperationID: restoreID, PlanSHA: plan.SHA256,
 		Bundle: restore.Bundle, TreeSHA: hash, StartedAt: start, ReadBackAt: start.Add(7 * time.Millisecond),
@@ -161,18 +194,15 @@ func checkNativeProjectRestoreObjectives(t *testing.T, limits, missed string, me
 			t.Fatalf("超限筛选 %s 与预期 %s 不一致 %+v", filter, missed, matches)
 		}
 	}
-	diagnosticExec(t, db, `UPDATE cmp_project_alert_checks SET next_at=statement_timestamp()+CASE WHEN project_id='project' THEN interval '-1 second' ELSE interval '1 hour' END WHERE tenant_id='tenant'`)
-	controller := alerts.NewStore(db).WithProjectEvaluation(alertservice.EvaluateProjectAlerts)
-	if worked, err := controller.EvaluateNext(t.Context()); err != nil || !worked {
-		t.Fatalf("项目告警评估失败 %v %v", worked, err)
-	}
+	evaluate()
+	checkWait(false)
 	for _, suffix := range []string{"", "?before=" + backupID} {
 		var detail localruntime.NativeProjectDetail
 		get(editConnector+"/native-projects/billing"+suffix, &detail)
 		p := detail.Protection
 		if p.Connector != "site" || p.Backup == nil || p.Backup.ID != backupID || p.Backup.Status != "succeeded" ||
 			p.Restore == nil || p.Restore.ID != restoreID || p.Restore.Status != status || p.Restore.Measurement == nil ||
-			(p.AlertID != nil) != (missed != "") || (suffix != "" && len(detail.Releases.Items) != 0) {
+			p.OverdueAlertID != nil || !p.Restore.WaitDeadlineAt.IsZero() || (p.AlertID != nil) != (missed != "") || (suffix != "" && len(detail.Releases.Items) != 0) {
 			t.Fatalf("项目数据保护摘要不匹配 %s %+v", suffix, p)
 		}
 	}

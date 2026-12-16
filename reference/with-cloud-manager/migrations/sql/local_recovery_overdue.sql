@@ -1,6 +1,7 @@
 -- 写入前再次核对操作状态。同一目标有多次逾期时仅打开一条告警。
 WITH pending AS MATERIALIZED (
-    SELECT DISTINCT o.connector_id,o.connector_id||'/'||(o.plan->>'kind')||'/'||(o.plan->>'target') AS subject
+    SELECT DISTINCT o.connector_id,o.connector_id||'/'||CASE WHEN o.plan->>'kind'='site-project-release'
+        THEN 'site-project-data-restore' ELSE o.plan->>'kind' END||'/'||(o.plan->>'target') AS subject
     FROM cmp_local_operations o
     JOIN jsonb_to_recordset($3::jsonb) AS checked(connector_id text,operation_id text,sha text)
         ON (o.connector_id,o.operation_id,o.plan->>'sha256')=(checked.connector_id,checked.operation_id,checked.sha)

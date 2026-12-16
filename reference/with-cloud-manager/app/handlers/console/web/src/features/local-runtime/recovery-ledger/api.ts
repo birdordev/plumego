@@ -20,6 +20,8 @@ export const recoveryEntry = z.strictObject({
   target: recoveryConnector,
   status: recoveryStatus,
   created_at: time,
+  write_authorized_at: time.optional(),
+  wait_deadline_at: time.optional(),
   rto_deadline_at: time.optional(),
   overdue_as_of: time.optional(),
   reconciliation: z.literal(true).optional(),

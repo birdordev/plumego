@@ -33,21 +33,23 @@ type recoveryLedgerPage struct {
 }
 
 type recoveryLedgerEntry struct {
-	planSHA        string
-	Connector      string                  `json:"connector"`
-	ID             string                  `json:"id"`
-	Kind           string                  `json:"kind"`
-	Target         string                  `json:"target"`
-	Status         string                  `json:"status"`
-	CreatedAt      time.Time               `json:"created_at"`
-	ApproveUntil   *time.Time              `json:"approved_until,omitempty"`
-	RTODeadlineAt  time.Time               `json:"rto_deadline_at,omitzero"`
-	OverdueAsOf    time.Time               `json:"overdue_as_of,omitzero"`
-	Reconciliation bool                    `json:"reconciliation,omitempty"`
-	ReceiptState   string                  `json:"receipt_state,omitempty"`
-	Budget         *recoveryLedgerBudget   `json:"budget,omitempty"`
-	Measurement    *recoveryMeasurement    `json:"measurement,omitempty"`
-	Timeline       *recoveryLedgerTimeline `json:"timeline,omitempty"`
+	planSHA           string
+	Connector         string                  `json:"connector"`
+	ID                string                  `json:"id"`
+	Kind              string                  `json:"kind"`
+	Target            string                  `json:"target"`
+	Status            string                  `json:"status"`
+	CreatedAt         time.Time               `json:"created_at"`
+	ApproveUntil      *time.Time              `json:"approved_until,omitempty"`
+	WriteAuthorizedAt time.Time               `json:"write_authorized_at,omitzero"`
+	WaitDeadlineAt    time.Time               `json:"wait_deadline_at,omitzero"`
+	RTODeadlineAt     time.Time               `json:"rto_deadline_at,omitzero"`
+	OverdueAsOf       time.Time               `json:"overdue_as_of,omitzero"`
+	Reconciliation    bool                    `json:"reconciliation,omitempty"`
+	ReceiptState      string                  `json:"receipt_state,omitempty"`
+	Budget            *recoveryLedgerBudget   `json:"budget,omitempty"`
+	Measurement       *recoveryMeasurement    `json:"measurement,omitempty"`
+	Timeline          *recoveryLedgerTimeline `json:"timeline,omitempty"`
 }
 
 type recoveryLedgerCursor struct {
@@ -170,6 +172,9 @@ func scanRecoveryLedgerEntry(rows *sql.Rows) (recoveryLedgerEntry, error) {
 	entry.Kind, entry.Target = op.Plan.Kind, op.Plan.Target
 	if entry.Kind == projectReleaseKind {
 		entry.Kind = "site-project-data-restore"
+		if op.WriteAuthorizedAt != nil {
+			entry.WriteAuthorizedAt = op.WriteAuthorizedAt.UTC()
+		}
 	}
 	entry.CreatedAt = entry.CreatedAt.UTC()
 	if entry.ApproveUntil != nil {

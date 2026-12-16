@@ -10,10 +10,11 @@ import (
 )
 
 type nativeProjectProtection struct {
-	Connector string                `json:"connector"`
-	Backup    *projectBackupSummary `json:"backup,omitempty"`
-	Restore   *recoveryLedgerEntry  `json:"restore,omitempty"`
-	AlertID   *string               `json:"alert_id,omitempty"`
+	Connector      string                `json:"connector"`
+	Backup         *projectBackupSummary `json:"backup,omitempty"`
+	Restore        *recoveryLedgerEntry  `json:"restore,omitempty"`
+	OverdueAlertID *string               `json:"overdue_alert_id,omitempty"`
+	AlertID        *string               `json:"alert_id,omitempty"`
 }
 
 type projectBackupSummary struct {
@@ -27,7 +28,7 @@ func readProjectProtection(ctx context.Context, tx *sql.Tx, scope identity.Scope
 	var now time.Time
 	var id, status *string
 	var created *time.Time
-	if err := tx.QueryRowContext(ctx, migrations.LocalProjectProtection(), scope.Tenant, scope.Project, connector, name).Scan(&now, &id, &status, &created, &result.AlertID); err != nil {
+	if err := tx.QueryRowContext(ctx, migrations.LocalProjectProtection(), scope.Tenant, scope.Project, connector, name).Scan(&now, &id, &status, &created, &result.AlertID, &result.OverdueAlertID); err != nil {
 		return result, err
 	}
 	if id != nil && status != nil && created != nil {
