@@ -8,6 +8,8 @@ import { gatewayReleaseFields } from './gateway-release/GatewayReleaseFields'
 import { readGatewayRetirement } from './gateway-retirement'
 import { readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySelfSignedManifest } from './gateway-certificate'
 import { nativeLNMPModeLabel, readNativeLNMPApproval } from './native-lnmp'
+import { nativeLNMPPackageFields } from './native-lnmp/package-fields'
+import { readNativeLNMPPackagePlan } from './native-lnmp/package-schema'
 import { NativeLNMPConfigChanges } from './native-lnmp/NativeLNMPConfigChanges'
 import { dateText } from '../format'
 import { mysqlObjectKindLabel, operationActionLabel, operationKindLabel, operationReceiptLabel } from './labels'
@@ -332,6 +334,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('delivery.recovery_row_digest'), <code>{mysql.sample_sha256}</code>],
     [translate('delivery.recovery_objectives'), translate('delivery.recovery_objective_values', mysql.max_rpo_ms, mysql.max_rto_ms)],
   )
+  const packages = plan.kind === 'site-native-lnmp-package-install' && readNativeLNMPPackagePlan(plan.manifest)
+  if (packages) fields.push(...nativeLNMPPackageFields(packages))
   const runtimePreview = plan.kind === 'site-project-runtime-install' ? readRuntimeInstallPlan(plan.manifest, plan.generation) : undefined
   const runtime = runtimePreview?.intent
   if (runtimePreview?.previous_state) fields.push([translate('delivery.runtime_previous_state'),

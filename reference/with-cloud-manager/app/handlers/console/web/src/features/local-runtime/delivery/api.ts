@@ -4,6 +4,7 @@ import { request } from '@/features/session/client'
 import { readGatewayReleasePlan } from './gateway-release/schema'
 import { readGatewayRetirement } from './gateway-retirement'
 import { gatewayACMEEvidence, gatewaySelfSignedEvidence, readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySelfSignedManifest } from './gateway-certificate'
+import { readNativeLNMPPackagePlan } from './native-lnmp/package-schema'
 import { nativeLNMPReleaseEvidence, readNativeLNMPApproval } from './native-lnmp'
 import { workspaceArchiveInputLimit, workspaceArchiveTreeLimit, workspaceTransferLimit, workspaceUploadLimit } from '../files/api'
 import { pvcRecoveryEvidence, readPVCRecoveryPlan } from './pvcRecovery'
@@ -248,6 +249,12 @@ export const localPlan = z.strictObject({
     return !!restore && action === 'restore' && restore.name === target && restore.destination === resource &&
       restore.manifest_sha256 === artifact_sha256 && !version && !baseline_sha256 && !generation && !origin && size === undefined && !source
   }
+  if (kind === 'site-native-lnmp-package-install') {
+    const packages = readNativeLNMPPackagePlan(manifest)
+    return !!packages && action === 'install' && target === 'lnmp' && packages.sha256 === sha256 &&
+      artifact_sha256 === packages.host_sha256 && !!generation && !version && !resource && !origin &&
+      !baseline_sha256 && size === undefined && !source
+  }
   if (kind === 'site-project-runtime-install') {
     const runtime = readRuntimeInstallPlan(manifest, generation)?.intent
     return !!runtime && action === 'install' && runtime.kind === target && runtime.version === version &&
@@ -403,6 +410,7 @@ export function parsePlan(raw: string): LocalPlan | undefined {
     const plan = result.data.plan
     if ((plan.kind === 'site-gateway' && (plan.action === 'apply' || plan.action === 'adopt') || plan.kind === 'compose-volume') && plan.manifest) return undefined
     if (plan.kind === 'site-file-quarantine' && readQuarantineManifest(plan.manifest)?.receipt_id !== result.data.id) return undefined
+    if (plan.kind === 'site-native-lnmp-package-install') return undefined
     if ((plan.kind === 'site-project-runtime-install' || plan.kind === 'site-container-lifecycle') && plan.generation) return undefined
     if (plan.kind === 'site-certificate-bind') {
       if (plan.action === 'generate') return undefined

@@ -3,7 +3,6 @@ package delivery
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -30,78 +29,107 @@ type NativeLNMPPackagePlan struct {
 	SHA256         string            `json:"sha256"`
 	HostSHA256     string            `json:"host_sha256"`
 	HostBootSHA256 string            `json:"host_boot_sha256"`
+	PolicySHA256   string            `json:"policy_rc_sha256"`
 	Packages       map[string]string `json:"packages"`
 	Changes        []string          `json:"changes"`
 	Installed      bool              `json:"installed"`
 }
 
 func PlanNativeLNMPPackages(ctx context.Context, path string) (NativeLNMPPackagePlan, error) {
-	return applyNativeLNMPPackages(ctx, path, "", false)
+	plan, _, err := applyNativeLNMPPackages(ctx, path, "", false, nil)
+	return plan, err
 }
 
 func ApplyNativeLNMPPackages(ctx context.Context, path, fingerprint string) (NativeLNMPPackagePlan, error) {
 	if !hexDigestPattern.MatchString(fingerprint) {
 		return NativeLNMPPackagePlan{}, errLNMPPackages
 	}
-	return applyNativeLNMPPackages(ctx, path, fingerprint, true)
+	plan, _, err := applyNativeLNMPPackages(ctx, path, fingerprint, true, nil)
+	return plan, err
 }
 
-func applyNativeLNMPPackages(ctx context.Context, path, fingerprint string, execute bool) (_ NativeLNMPPackagePlan, retErr error) {
+func applyNativeLNMPPackages(ctx context.Context, path, fingerprint string, execute bool, authorize func(context.Context) error) (_ NativeLNMPPackagePlan, dispatched bool, retErr error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	if execute {
 		if os.Geteuid() != 0 {
-			return NativeLNMPPackagePlan{}, errLNMPPackages
+			return NativeLNMPPackagePlan{}, false, errLNMPPackages
 		}
 		root, err := os.OpenRoot("/run")
 		if err != nil {
-			return NativeLNMPPackagePlan{}, err
+			return NativeLNMPPackagePlan{}, false, err
 		}
 		defer func() { retErr = errors.Join(retErr, root.Close()) }()
 		lock, err := lockDeliveryFile(ctx, root, lnmpPackageLock, errLNMPPackages)
 		if err != nil {
-			return NativeLNMPPackagePlan{}, err
+			return NativeLNMPPackagePlan{}, false, err
 		}
 		defer func() { retErr = errors.Join(retErr, lock.Close()) }()
 	}
-	var p NativeLNMPPackages
-	if err := DecodeFile(path, &p); err != nil {
-		return NativeLNMPPackagePlan{}, err
-	}
-	if !p.valid() || !supportedLNMPOperatingSystem() {
-		return NativeLNMPPackagePlan{}, errLNMPPackages
-	}
-	if err := p.checkServicePolicy(ctx); err != nil {
-		return NativeLNMPPackagePlan{}, err
-	}
-	if err := checkLNMPCleanPackageState(ctx); err != nil {
-		return NativeLNMPPackagePlan{}, err
-	}
-	plan, args, err := p.preview(ctx)
+	p, plan, args, err := readNativeLNMPPackagePlan(ctx, path)
 	if err != nil || !execute {
-		return plan, err
+		return plan, false, err
 	}
 	if plan.SHA256 != fingerprint {
-		return plan, errLNMPPackages
+		return plan, false, errLNMPPackages
+	}
+	if authorize != nil {
+		if err := authorize(ctx); err != nil {
+			return plan, false, err
+		}
+		p, plan, args, err = readNativeLNMPPackagePlan(ctx, path)
+		if err != nil || plan.SHA256 != fingerprint {
+			return plan, false, errors.Join(errLNMPPackages, err)
+		}
 	}
 	if !plan.Installed {
+		if err := ctx.Err(); err != nil {
+			return plan, false, err
+		}
+		dispatched = true
 		cmd := lnmpCommand(ctx, "/usr/bin/apt-get", append([]string{"--yes", "--no-remove", "--no-install-recommends",
 			"-o", "Dpkg::Options::=--force-confold", "install"}, args...)...)
 		if err := cmd.Run(); err != nil {
-			return plan, errors.Join(errLNMPPackages, err)
+			return plan, dispatched, errors.Join(errLNMPPackages, err)
 		}
 	}
 	if err := checkLNMPCleanPackageState(ctx); err != nil {
-		return plan, err
+		return plan, dispatched, err
 	}
 	if err := p.checkServicePolicy(ctx); err != nil {
-		return plan, err
+		return plan, dispatched, err
 	}
 	if !p.checkInstalled(ctx) {
-		return plan, errLNMPPackages
+		return plan, dispatched, errLNMPPackages
 	}
 	plan.Installed = true
-	return plan, nil
+	return plan, dispatched, nil
+}
+
+func readNativeLNMPPackagePlan(ctx context.Context, path string) (NativeLNMPPackages, NativeLNMPPackagePlan, []string, error) {
+	p, err := loadNativeLNMPPackages(path)
+	if err != nil {
+		return p, NativeLNMPPackagePlan{}, nil, err
+	}
+	if err := p.checkServicePolicy(ctx); err != nil {
+		return p, NativeLNMPPackagePlan{}, nil, err
+	}
+	if err := checkLNMPCleanPackageState(ctx); err != nil {
+		return p, NativeLNMPPackagePlan{}, nil, err
+	}
+	plan, args, err := p.preview(ctx)
+	return p, plan, args, err
+}
+
+func loadNativeLNMPPackages(path string) (NativeLNMPPackages, error) {
+	var p NativeLNMPPackages
+	if err := DecodeFile(path, &p); err != nil {
+		return p, err
+	}
+	if !p.valid() || !supportedLNMPOperatingSystem() {
+		return p, errLNMPPackages
+	}
+	return p, nil
 }
 
 func supportedLNMPOperatingSystem() bool {
@@ -177,7 +205,7 @@ func (p NativeLNMPPackages) checkServicePolicy(ctx context.Context) error {
 }
 
 func (p NativeLNMPPackages) preview(ctx context.Context) (NativeLNMPPackagePlan, []string, error) {
-	plan := NativeLNMPPackagePlan{Packages: p.Packages, Changes: []string{}}
+	plan := NativeLNMPPackagePlan{Packages: p.Packages, PolicySHA256: p.PolicySHA256, Changes: []string{}}
 	host, err := ServiceHostIdentity()
 	if err != nil {
 		return plan, nil, errors.Join(errLNMPPackages, err)
@@ -212,17 +240,8 @@ func (p NativeLNMPPackages) preview(ctx context.Context) (NativeLNMPPackagePlan,
 			return plan, nil, errLNMPPackages
 		}
 	}
-	raw, err := json.Marshal(struct {
-		Input          NativeLNMPPackages
-		HostSHA256     string
-		HostBootSHA256 string
-		Changes        []string
-	}{p, host, boot, plan.Changes})
-	if err != nil {
-		return plan, nil, err
-	}
-	plan.SHA256 = sum(append([]byte("native-lnmp-packages-v2\x00"), raw...))
-	return plan, args, nil
+	plan.SHA256, err = plan.fingerprint()
+	return plan, args, err
 }
 
 func checkLNMPCleanPackageState(ctx context.Context) error {

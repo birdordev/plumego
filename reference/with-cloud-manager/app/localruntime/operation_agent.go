@@ -193,6 +193,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, pvcRecovery, executionErr = pvcRecoveryOperation(workCtx, a.config, *op, execute, authorize)
 	case "kubernetes-install":
 		state, dispatched, executionErr = kubernetesInstallOperation(workCtx, a.config, *op, execute, authorize)
+	case nativeLNMPPackageKind:
+		state, dispatched, executionErr = nativeLNMPPackageOperation(workCtx, a.config, *op, execute, authorize)
 	case projectRuntimeInstallKind:
 		state, dispatched, runtimeEvidence, executionErr = projectRuntimeInstallOperation(workCtx, a.config, *op, execute, authorize)
 	case containerLifecycleKind:

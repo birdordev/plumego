@@ -172,7 +172,7 @@ func (p OperationPlan) renewable() bool {
 		return p.Action == "retire" && p.Manifest != ""
 	case siteCertificateBindingKind:
 		return p.Action == "automate"
-	case nativeLNMPReleaseKind, "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind, mysqlPITRKind, keeperApprovalKind, chRestoreKind, cacheAOFRestoreKind:
+	case nativeLNMPReleaseKind, "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, nativeLNMPPackageKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind, mysqlPITRKind, keeperApprovalKind, chRestoreKind, cacheAOFRestoreKind:
 		return true
 	case workspaceUploadKind, workspaceCopyKind, workspaceMoveKind, workspaceRecycleKind:
 		return p.Size > delivery.WorkspaceDownloadLimit
@@ -273,6 +273,10 @@ func (p OperationPlan) valid() bool {
 		_, valid := p.cacheAOFPlan()
 		return valid && p.Action == "restore" && p.Version == "" && p.BaselineSHA256 == "" &&
 			p.Size == 0 && p.Generation == "" && p.Origin == "" && p.Source == ""
+	}
+	if p.Kind == nativeLNMPPackageKind {
+		_, valid := p.nativeLNMPPackagePlan()
+		return valid
 	}
 	if p.Kind == projectRuntimeInstallKind {
 		_, valid := p.runtimeInstallPlan()
@@ -397,7 +401,7 @@ func (p OperationPlan) requiresOperationManager() bool {
 	}
 	return p.gatewayReleaseBound() || p.composeCatalogBound() || p.projectReleaseBound() || p.Kind == siteCertificateBindingKind || p.Kind == nativeLNMPReleaseKind || p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
 		p.workspaceWrite() || p.Kind == siteQuarantineKind || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == dockerResourceKind || p.Kind == SiteRecoveryDrillKind ||
-		p.Kind == projectRuntimeInstallKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind
+		p.Kind == projectRuntimeInstallKind || p.Kind == nativeLNMPPackageKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind
 }
 
 func validSHA(value string) bool {
@@ -488,7 +492,7 @@ func (p OperationPlan) matchesState(state string) bool {
 		}
 		return p.Action == "create" && state == "created" || p.Action == "retire" && state == "retired"
 	}
-	if p.Kind == projectRuntimeInstallKind {
+	if p.Kind == projectRuntimeInstallKind || p.Kind == nativeLNMPPackageKind {
 		return state == "installed"
 	}
 	if p.Kind == SiteRecoveryDrillKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind {
@@ -648,6 +652,7 @@ func (p OperationPlan) rejectionObserved(state string) bool {
 	return p.rollbackObserved(state) || p.gatewayReleaseBound() && state == gatewayReleaseNotDispatched || p.Kind == siteQuarantineKind && state == quarantineNotDispatched || p.firewallBound() && state == firewallNotDispatched || p.Kind == SiteRecoveryDrillKind && state == recoveryObjectivesMissed ||
 		p.composeCatalogBound() && state == composeDeploymentFailed && (p.Action == "install" || p.Action == "recreate" || p.Action == "rollback") ||
 		p.Kind == projectRuntimeInstallKind && state == runtimeInstallNotDispatched ||
+		p.Kind == nativeLNMPPackageKind && state == nativeLNMPPackageNotDispatched ||
 		p.Kind == containerLifecycleKind && state == containerLifecycleNotDispatched ||
 		p.Kind == pvcRecoveryKind && (state == pvcRecoveryNotDispatched || state == recoveryObjectivesMissed) ||
 		p.Kind == postgresPITRKind && (state == postgresPITRNotDispatched || state == recoveryObjectivesMissed) ||

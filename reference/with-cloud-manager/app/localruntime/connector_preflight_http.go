@@ -93,6 +93,13 @@ func firewallPreflightHTTP() connectorPreflightHTTP[firewallTargets, firewallPre
 	}
 }
 
+func nativeLNMPPackagePreflightHTTP() connectorPreflightHTTP[nativeLNMPPackageTargets, nativeLNMPPackagePreflightInput] {
+	return connectorPreflightHTTP[nativeLNMPPackageTargets, nativeLNMPPackagePreflightInput]{
+		preflights: nativeLNMPPackagePreflights(), segment: nativeLNMPPackageSegment, operationName: "NativeLNMPPackage", description: "native LNMP package installation",
+		requestFields: []string{"id", "profile", "generation"}, catalogLimit: 4 << 10, receiptLimit: 144 << 10,
+	}
+}
+
 func projectRuntimePreflightHTTP() connectorPreflightHTTP[projectRuntimeTargets, projectRuntimePreflightInput] {
 	return connectorPreflightHTTP[projectRuntimeTargets, projectRuntimePreflightInput]{
 		preflights: projectRuntimePreflights(), segment: projectRuntimeSegment, operationName: "ProjectRuntime", description: "native project runtime installations",
