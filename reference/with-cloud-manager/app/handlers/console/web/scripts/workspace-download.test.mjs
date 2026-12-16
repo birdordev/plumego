@@ -231,3 +231,18 @@ test('directory selection blocks changed sizes and directories and checks off-pa
   await assert.rejects(verifySelectedFile('/files', {}, file, signal, read))
   assert.equal((await verifySelectedFile('/files', {}, { ...file, size: 11 }, signal, read)).size, 11)
 })
+
+test('single downloads reject size changes before consuming a new or cached range', async () => {
+  const signal = new AbortController().signal
+  for (const expected of [0, size - 1, size + 1]) {
+    let reads = 0, writes = 0
+    for (const state of [{ offset: 0 }, { size, offset: rangeSize, revision }, { size, offset: size, revision }]) {
+      await assert.rejects(transferWorkspaceDownload(state, expected, async (offset) => {
+        reads++
+        return part(offset)
+      }, async () => writes++, signal), { message: 'workspace_files.download_size_changed' })
+    }
+    assert.equal(reads, 1)
+    assert.equal(writes, 0)
+  }
+})

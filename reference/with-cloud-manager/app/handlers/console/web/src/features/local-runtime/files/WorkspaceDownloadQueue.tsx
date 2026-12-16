@@ -86,7 +86,9 @@ export function WorkspaceDownloadQueue({ target, site, activePath, resume }: {
     {!batch && entries?.length === 0 && manifests?.data?.entries.length === 0 ? <p>{translate('workspace_files.download_queue_empty')}</p> : null}
     {!batch && entries?.length ? <ul aria-label={translate('workspace_files.download_queue')}>
       {entries.map((entry) => <li key={entry.path}>
-        <div>{entry.path}</div>
+        <div><bdi>{entry.path}</bdi></div>
+        {entry.size > 0 ? <progress max={entry.size} value={entry.offset} aria-label={entry.path} /> : null}
+        <div>{translate('workspace_files.download_expires', new Date(entry.expiresAt).toLocaleString(consoleLocale))}</div>
         <div>{translate('workspace_files.download_queue_progress', bytes.format(entry.offset), bytes.format(entry.size))}</div>
         <div className="row-actions">
           <button type="button" disabled={!!activePath || !!discarding} onClick={() => resume(entry)}>

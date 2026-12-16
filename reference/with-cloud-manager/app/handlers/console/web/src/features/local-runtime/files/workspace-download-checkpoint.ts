@@ -191,12 +191,20 @@ export async function openDownloadCheckpoint(target: string, site: WorkspaceDown
     await done
   }
 
-  async function load(repair = false) {
+  // 打开面板时只读加密索引。取得独占锁后才可依据实际分段恢复传输。
+  async function summary(signal: AbortSignal) {
+    signal.throwIfAborted()
+    const row = await storageResult(db.transaction(downloadIndexStore).objectStore(downloadIndexStore).get(identity.id))
+    signal.throwIfAborted()
+    const entry = await decodeDownloadIndex(indexIdentity, row)
+    if (entry?.path === path) return entry
+  }
+
+  async function load(signal: AbortSignal) {
     const parts: Uint8Array<ArrayBuffer>[] = []
-    const state = await readParts(db, identity, workspaceBufferedDownloadLimit, undefined, (bytes) => { parts.push(bytes) })
+    const state = await readParts(db, identity, workspaceBufferedDownloadLimit, signal, (bytes) => { parts.push(bytes) })
     if (state) return { ...state, parts }
-    if (repair) await clear()
-    return emptyDownloadCheckpoint()
+    return undefined
   }
 
   function scan(signal: AbortSignal, consume?: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>) {
@@ -224,7 +232,7 @@ export async function openDownloadCheckpoint(target: string, site: WorkspaceDown
     return written
   }
 
-  return { load, scan, append, clear, exclusive: identity.exclusive, close: () => db.close() }
+  return { summary, load, scan, append, clear, exclusive: identity.exclusive, close: () => db.close() }
 }
 
 export type DownloadCheckpointStore = NonNullable<Awaited<ReturnType<typeof openDownloadCheckpoint>>>

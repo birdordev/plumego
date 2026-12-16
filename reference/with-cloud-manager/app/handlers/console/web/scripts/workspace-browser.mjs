@@ -2,10 +2,11 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
+import { runBrowserDownload } from './workspace-browser-download.mjs'
 import { runBrowserUpload } from './workspace-browser-upload.mjs'
 import { createServer } from 'vite'
 
-const [modulePath, api, dir, action] = process.argv.slice(2)
+const [modulePath, api, dir, action, source] = process.argv.slice(2)
 const batches = {
   copy: 'Copy 2 selected files',
   move: 'Move selected (2)',
@@ -13,7 +14,7 @@ const batches = {
   trash: 'Request recycling for 2 files',
 }
 const batch = Object.hasOwn(batches, action)
-if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(api) || (!batch && !['archive', 'extract', 'upload'].includes(action))) {
+if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(api) || (!batch && !['archive', 'extract', 'upload', 'download'].includes(action))) {
   throw new Error('Expected a loopback test API and a workspace operation')
 }
 const { chromium } = await import(pathToFileURL(modulePath).href)
@@ -46,6 +47,7 @@ try {
   const base = server.resolvedUrls.local[0]
   browser = await chromium.launch({ channel: 'chrome', headless: true })
   if (action === 'upload') await runBrowserUpload(browser, base, connector, token, dir)
+  else if (action === 'download') await runBrowserDownload(browser, base, connector, token, dir, source)
   else await runFileAction(browser, base)
 } finally {
   try {

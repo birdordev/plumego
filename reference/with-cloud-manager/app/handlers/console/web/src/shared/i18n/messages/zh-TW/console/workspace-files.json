@@ -59,6 +59,8 @@
   "workspace_files.download_checkpoint_invalid": "儲存的檢查點已失效。請重新開始下載以清除檢查點。",
   "workspace_files.download_progress": "已驗證的下載進度",
   "workspace_files.download_pause": "暫停",
+  "workspace_files.download_size_changed": "檔案大小與所選記錄不符，請關閉下載並重新整理目錄後再次選取。",
+  "workspace_files.download_expires": "下載快取到期時間 {{0}}",
   "workspace_files.download_queue": "下載續傳",
   "workspace_files.download_queue_empty": "目前工作區沒有已儲存的下載。",
   "workspace_files.download_queue_progress": "已快取 {{0}}，共 {{1}}",

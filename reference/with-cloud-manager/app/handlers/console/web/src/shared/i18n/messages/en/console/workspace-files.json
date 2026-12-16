@@ -59,6 +59,8 @@
   "workspace_files.download_checkpoint_invalid": "The saved checkpoint is invalid. Restart the download to clear it.",
   "workspace_files.download_progress": "Verified download progress",
   "workspace_files.download_pause": "Pause",
+  "workspace_files.download_size_changed": "The file size changed. Close the download, refresh the directory and select the file again.",
+  "workspace_files.download_expires": "Cached until {{0}}",
   "workspace_files.download_queue": "Saved downloads",
   "workspace_files.download_queue_empty": "No saved downloads in this workspace.",
   "workspace_files.download_queue_progress": "Cached {{0}} of {{1}}",

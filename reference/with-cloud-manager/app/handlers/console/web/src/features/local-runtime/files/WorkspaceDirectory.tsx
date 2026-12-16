@@ -72,7 +72,7 @@ export function WorkspaceDirectory({ target, site }: { target: string; site: Wor
     {download && (download.size > workspaceBufferedDownloadLimit ?
       <WorkspaceStreamDownload key={'stream:' + download.path} target={target} site={site}
         path={download.path} size={download.size} close={() => setDownload(undefined)} /> :
-      <WorkspaceDownload key={'download:' + download.path} target={target} site={site}
+      <WorkspaceDownload key={'download:' + download.path} size={download.size} target={target} site={site}
         path={download.path} close={() => setDownload(undefined)} />)}
     {uploadPath && allowsWorkspaceWrite(site, 'upload') ? <WorkspaceUploadQueue key={'upload:' + uploadPath}
       target={target} site={site} directory={uploadPath} close={() => setUploadPath('')} /> : null}

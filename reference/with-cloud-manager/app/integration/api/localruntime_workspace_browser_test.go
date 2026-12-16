@@ -28,6 +28,10 @@ func TestWorkspaceBrowserRoundTrip(t *testing.T) {
 	testWorkspaceBrowser(t, "archive")
 }
 
+func TestWorkspaceBrowserDownload(t *testing.T) {
+	testWorkspaceBrowser(t, "download")
+}
+
 func TestWorkspaceBrowserUpload(t *testing.T) {
 	testWorkspaceBrowser(t, "upload")
 }
@@ -72,7 +76,9 @@ func testWorkspaceBrowser(t *testing.T, action string) {
 	case "trash":
 		permission = "recycle"
 	}
-	enableWorkspaceFixture(t, fixture.config, "allow_"+permission)
+	if action != "download" {
+		enableWorkspaceFixture(t, fixture.config, "allow_"+permission)
+	}
 	root := filepath.Dir(filepath.Dir(fixture.file))
 	files := map[string][]byte{"a.txt": []byte("first page\n"), "末页.bin": {0, 1, 127, 255}}
 	for name, data := range files {
@@ -92,6 +98,8 @@ func testWorkspaceBrowser(t *testing.T, action string) {
 		send(method, path, actor, body, status, result)
 	}, false, permission, func(site localruntime.WorkspaceSource) bool {
 		switch permission {
+		case "download":
+			return site.Name == "website" && !site.Archive && !site.Upload
 		case "upload":
 			return site.Upload
 		case "copy":
@@ -106,6 +114,29 @@ func testWorkspaceBrowser(t *testing.T, action string) {
 	})
 	browserAPI := httptest.NewServer(api)
 	t.Cleanup(browserAPI.Close)
+	if action == "download" {
+		dir := t.TempDir()
+		large := filepath.Join(root, "b.bin")
+		if err := os.WriteFile(large, []byte("large"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(large, (64<<20)+1); err != nil {
+			t.Fatal(err)
+		}
+		source := filepath.Join(root, "a.bin")
+		data := bytes.Repeat([]byte{0, 1, 255}, 50000)
+		if err := os.WriteFile(source, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		runWorkspaceBrowserProcess(t, module, browserAPI.URL, tokens["admin"], dir, action, source)
+		for name, expected := range map[string][]byte{"original.bin": data, "updated.bin": bytes.Repeat([]byte{98}, len(data))} {
+			body, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil || !bytes.Equal(body, expected) {
+				t.Fatalf("unexpected %s contents: %v", name, err)
+			}
+		}
+		return
+	}
 	if action == "upload" {
 		ids := runWorkspaceBrowser(t, module, browserAPI.URL, tokens["admin"], t.TempDir(), action, 2)
 		verifyWorkspaceBrowserUploads(t, send, root, ids)
@@ -173,17 +204,7 @@ func awaitBrowserReceipt(t *testing.T, send diagnosticSend, path, receipt string
 
 func runWorkspaceBrowser(t *testing.T, module, base, token, dir, action string, count int) []string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 110*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "node", "scripts/workspace-browser.mjs", module, base, dir, action)
-	cmd.Dir = "../../handlers/console/web"
-	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH"), "TMPDIR=" + dir}
-	cmd.Stdin = strings.NewReader(token)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("browser %s: %v: %s", action, err, strings.ReplaceAll(stderr.String(), token, "[redacted]"))
-	}
+	runWorkspaceBrowserProcess(t, module, base, token, dir, action, "")
 	raw, err := os.ReadFile(filepath.Join(dir, "operation"))
 	if err != nil {
 		t.Fatal(err)
@@ -311,5 +332,20 @@ func verifyWorkspaceBrowserUploads(t *testing.T, send diagnosticSend, root strin
 	}
 	if len(expected) != 0 {
 		t.Fatal("missing upload")
+	}
+}
+
+func runWorkspaceBrowserProcess(t *testing.T, module, base, token, dir, action, source string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 110*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "scripts/workspace-browser.mjs", module, base, dir, action, source)
+	cmd.Dir = "../../handlers/console/web"
+	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH"), "TMPDIR=" + dir}
+	cmd.Stdin = strings.NewReader(token)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("browser %s: %v: %s", action, err, strings.ReplaceAll(stderr.String(), token, "[redacted]"))
 	}
 }

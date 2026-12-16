@@ -7,10 +7,13 @@ type ReadRange = (offset: number, revision: string | undefined, signal: AbortSig
 
 const windowSize = 4
 
-export async function transferWorkspaceDownload(state: DownloadCursor, limit: number, read: ReadRange,
+export async function transferWorkspaceDownload(state: DownloadCursor, expectedSize: number, read: ReadRange,
   receive: (part: Range) => Promise<void>, signal: AbortSignal,
 ) {
   signal.throwIfAborted()
+  if (state.size !== undefined && state.size !== expectedSize) {
+    throw new Error(translate('workspace_files.download_size_changed'))
+  }
   if (state.offset === state.size) {
     const current = await read(0, state.revision, signal)
     if (current.size !== state.size || current.revision !== state.revision) {
@@ -26,7 +29,8 @@ export async function transferWorkspaceDownload(state: DownloadCursor, limit: nu
       signal.throwIfAborted()
       if (result.status === 'rejected') throw result.reason
       const part = result.value
-      if (part.size > limit || part.offset !== state.offset ||
+      if (part.size !== expectedSize) throw new Error(translate('workspace_files.download_size_changed'))
+      if (part.offset !== state.offset ||
           state.size !== undefined && (part.size !== state.size || part.revision !== state.revision)) {
         throw new Error(translate('workspace_files.download_unavailable'))
       }

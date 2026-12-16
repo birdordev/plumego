@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
-import { readWorkspaceRange, workspaceBufferedDownloadLimit, type WorkspaceSource } from './api'
+import { readWorkspaceRange, type WorkspaceSource } from './api'
 import { emptyDownloadCheckpoint, openDownloadCheckpoint, type DownloadCheckpointStore } from './workspace-download-checkpoint'
 import { transferWorkspaceDownload } from './workspace-download-transfer'
 
-export function WorkspaceDownload({ target, site, path, close }: {
-  target: string; site: WorkspaceSource; path: string; close: () => void
+export function WorkspaceDownload({ target, site, path, size, close }: {
+  target: string; site: WorkspaceSource; path: string; size: number; close: () => void
 }) {
   const checkpoint = useRef(emptyDownloadCheckpoint())
   const cache = useRef<DownloadCheckpointStore>(undefined)
@@ -32,10 +32,9 @@ export function WorkspaceDownload({ target, site, path, close }: {
         return
       }
       cache.current = store
-      const state = await store.load()
+      const state = await store.summary(job.signal)
       if (job.signal.aborted) return
-      checkpoint.current = state
-      setProgress({ offset: state.offset, size: state.size ?? 0 })
+      if (state) setProgress({ offset: state.offset, size: state.size })
     }
     void restore().catch(() => {
       if (!job.signal.aborted) disableCaching()
@@ -72,16 +71,18 @@ export function WorkspaceDownload({ target, site, path, close }: {
 
   async function receive(signal: AbortSignal, restart: boolean) {
     if (restart) {
-      await cache.current?.clear().catch(disableCaching)
+      await cache.current?.clear()
       checkpoint.current = emptyDownloadCheckpoint()
     } else if (cache.current) {
-      const latest = await cache.current.load(true).catch(() => { disableCaching(); return undefined })
-      if (latest) checkpoint.current = latest
+      checkpoint.current = emptyDownloadCheckpoint()
+      const latest = await cache.current.load(signal)
+      if (!latest) throw new Error(translate('workspace_files.download_checkpoint_invalid'))
+      checkpoint.current = latest
     }
     signal.throwIfAborted()
     const state = checkpoint.current
     setProgress({ offset: state.offset, size: state.size ?? 0 })
-    await transferWorkspaceDownload(state, workspaceBufferedDownloadLimit,
+    await transferWorkspaceDownload(state, size,
       (offset, revision, signal) => readWorkspaceRange(target, site, path, offset, revision, signal), async (part) => {
         if (cache.current) {
           const saved = await cache.current.append(part, part.body, state.expiresAt).catch(() => false)
@@ -117,7 +118,7 @@ export function WorkspaceDownload({ target, site, path, close }: {
       {!restoring && !busy && !blob ? <button type="button" onClick={() => void run()}>
         {progress.offset ? translate('workspace_files.download_resume') : translate('workspace_files.download_start')}
       </button> : null}
-      {!restoring && !busy && !blob && checkpoint.current.size !== undefined ? <button type="button" onClick={() => void run(true)}>
+      {!restoring && !busy && !blob && (progress.offset > 0 || error || checkpoint.current.size !== undefined) ? <button type="button" onClick={() => void run(true)}>
         {translate('workspace_files.download_restart')}
       </button> : null}
       {url ? <a href={url} download={path.split('/').at(-1)}>{translate('workspace_files.download_save')}</a> : null}

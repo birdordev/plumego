@@ -48,11 +48,9 @@ export async function downloadWorkspaceBatch(batch: Batch, read = readWorkspaceR
       }
       const state = store ? await store.scan(signal, consume) : emptyDownloadCursor()
       if (!state) throw new Error(translate('workspace_files.download_checkpoint_invalid'))
-      if (state.size !== undefined && state.size !== size) throw new Error(translate('workspace_files.download_unavailable'))
       await transferWorkspaceDownload(state, size,
         (offset, revision, signal) => read(target, site, path, offset, revision, signal),
         async (part) => {
-          if (part.size !== size) throw new Error(translate('workspace_files.download_unavailable'))
           await consume(part.body)
           if (store && caching) {
             try {

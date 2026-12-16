@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
-import { readWorkspaceRange, workspaceStreamDownloadLimit, type WorkspaceSource } from './api'
+import { readWorkspaceRange, type WorkspaceSource } from './api'
 import { emptyDownloadCursor, openDownloadCheckpoint, type DownloadCheckpointStore } from './workspace-download-checkpoint'
 import { transferWorkspaceDownload, workspaceSaveFilePicker, writeWorkspaceDownload } from './workspace-download-transfer'
 
@@ -35,11 +35,12 @@ export function WorkspaceStreamDownload({ target, site, path, size, close }: {
         setCacheWarning(true)
         return
       }
-      const state = await store.scan(job.signal)
+      const state = await store.summary(job.signal)
       if (job.signal.aborted) return
-      if (!state) throw new Error(translate('workspace_files.download_checkpoint_invalid'))
-      setSavedOffset(state.offset)
-      setProgress({ offset: state.offset, size: state.size ?? size })
+      if (state) {
+        setSavedOffset(state.offset)
+        setProgress({ offset: state.offset, size: state.size })
+      }
     }
     void restore().catch((failure: unknown) => {
       if (!job.signal.aborted) setError(requestErrorMessage(failure))
@@ -93,7 +94,7 @@ export function WorkspaceStreamDownload({ target, site, path, size, close }: {
       if (!state) throw new Error(translate('workspace_files.download_checkpoint_invalid'))
       setSavedOffset(state.offset)
       setProgress({ offset: state.offset, size: state.size ?? size })
-      await transferWorkspaceDownload(state, workspaceStreamDownloadLimit,
+      await transferWorkspaceDownload(state, size,
         (offset, revision, signal) => readWorkspaceRange(target, site, path, offset, revision, signal), async (part) => {
           await write(part.body)
           const offset = part.offset + part.body.byteLength

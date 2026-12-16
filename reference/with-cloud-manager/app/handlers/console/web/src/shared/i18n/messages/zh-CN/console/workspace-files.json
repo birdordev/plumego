@@ -59,6 +59,8 @@
   "workspace_files.download_checkpoint_invalid": "保存的检查点已失效。请重新开始下载以清除检查点。",
   "workspace_files.download_progress": "已校验的下载进度",
   "workspace_files.download_pause": "暂停",
+  "workspace_files.download_size_changed": "文件大小与所选记录不符，请关闭下载并刷新目录后重新选择。",
+  "workspace_files.download_expires": "下载缓存到期时间 {{0}}",
   "workspace_files.download_queue": "下载续传",
   "workspace_files.download_queue_empty": "当前工作区没有已保存的下载。",
   "workspace_files.download_queue_progress": "已缓存 {{0}}，共 {{1}}",

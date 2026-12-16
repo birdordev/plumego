@@ -651,12 +651,13 @@ Fedora 44 实测使用 PostgreSQL 16、两个 Alpine 3.20 工作负载和一个�
 在 macOS 或 Linux 上安装 Chrome、Node.js 和控制台已有的前端依赖，准备可信的本机 Playwright 模块。将 `CMP_TEST_PLAYWRIGHT_MODULE` 指向该模块 `index.mjs` 的绝对路径，并通过 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向独立的 PostgreSQL 测试库。未设置 Playwright 模块路径时用例跳过。确认输出中各用例实际执行。进入 `reference/with-cloud-manager` 运行以下命令。
 
 ```sh
-go test -race -parallel 2 -count=1 -v -run '^TestWorkspaceBrowser(RoundTrip|Batch|Upload)$' ./app/integration/api
+go test -race -parallel 2 -count=1 -v -run '^TestWorkspaceBrowser(RoundTrip|Batch|Upload|Download)$' ./app/integration/api
 ```
 
 测试使用本地 Chrome 临时配置、Vite 工作台入口、回环 API、TLS 连接器和临时站点目录。测试身份代替生产登录过程，操作申请由浏览器提交，独立审批通过测试 API 身份执行。浏览器执行真实目录读取、密钥协商、分段下载、摘要预检和操作申请。每个用例隔离数据库模式和文件工作区。
 
 - `TestWorkspaceBrowserRoundTrip` 使用 100 个占位文件将文本和中文文件名的二进制文件分到两页。浏览器选中这两项并下载 ZIP，再反向翻页申请站点归档。检查两个 ZIP 的成员、重复项、校验和及字节，完成解压审批后逐文件读回并检查目录项数。
 - `TestWorkspaceBrowserBatch` 分别执行复制、移动、重命名和回收。各批次核对两份不同操作单的动作、源、目标和内容摘要，验证申请人不能自审。等待独立审批、写授权和执行回执，再核验原路径、目标内容以及未选文件。
+- `TestWorkspaceBrowserDownload` 在第二段请求模拟限流，跨标签页核对加密缓存进度，只续传缺失部分。用同等大小的新内容替换源文件，检查完整旧缓存不能生成保存链接。从头下载后逐字节核对两份文件。另用 64 MiB 加一字节的稀疏文件进入直接写盘流程，使用 Chrome 私有文件系统代替系统选择窗口，连续两次中断后核对断点复用及原目标文件内容。此用例不验证操作系统选择窗口与大文件传输完成后的最终落盘。
 - `TestWorkspaceBrowserUpload` 在服务端收到第二段后将成功响应替换为 429，关闭原标签页并在同一登录会话恢复。核对 256 KiB 进度和未开始的另一份草稿。同名同大小但内容不同的文件不能触发续传。逆序选择原文件后检查请求偏移，确认没有重传已接收分段。两份申请分别检查摘要、拒绝自审、审批前无文件、审批后收到写入回执且文件内容逐字节一致。
 - 此组测试不访问生产机房、生产登录代理或外部站点。
