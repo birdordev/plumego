@@ -10,6 +10,7 @@ const hostThresholdMetrics = {
   network_drops_ps: { name: translate('host_threshold.network_drops'), max: Number.MAX_SAFE_INTEGER, initial: 10 },
   network_errors_ps: { name: translate('host_threshold.network_errors'), max: Number.MAX_SAFE_INTEGER, initial: 10 },
   inode_bp: { name: translate('host_threshold.inode'), max: 10_000, initial: 9000 },
+  service_restart_increase: { name: translate('host_threshold.service_restart_increase'), max: 0xffffffff, initial: 3 },
   swap_bp: { name: translate('host_threshold.swap'), max: 10_000, initial: 9000 },
 }
 
@@ -19,7 +20,8 @@ export const pressureThresholdMetrics = hostPressureMetrics.map(({ threshold, na
 }))
 
 export function basicHostThresholdDefinition(metric: keyof typeof hostThresholdMetrics) {
-  return { ...hostThresholdMetrics[metric], unit: translate('host_threshold.value') }
+  return { ...hostThresholdMetrics[metric], unit: metric === 'service_restart_increase'
+    ? translate('host_threshold.restart_increase_value') : translate('host_threshold.value') }
 }
 
 export function hostThresholdDefinition(metric: string) {

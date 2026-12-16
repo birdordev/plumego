@@ -13,7 +13,10 @@ WITH clock AS (
     SELECT r.connector_id||'/'||r.resource_id||'/'||r.metric AS subject,r.metric,r.family,
         r.enabled AND c.revoked_at IS NULL AND
             (latest.resource_id IS NULL OR latest.resource_id=r.resource_id) AS monitored,
-        evidence.points = r.window_minutes AND evidence.measurements = r.window_minutes AS sufficient,evidence.breached,evidence.recovered
+        CASE WHEN r.metric='service_restart_increase' THEN restarts.breached OR restarts.recovered
+            ELSE evidence.points=r.window_minutes AND evidence.measurements=r.window_minutes END AS sufficient,
+        CASE WHEN r.metric='service_restart_increase' THEN restarts.breached ELSE evidence.breached END AS breached,
+        CASE WHEN r.metric='service_restart_increase' THEN restarts.recovered ELSE evidence.recovered END AS recovered
     FROM rules r
     JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
     CROSS JOIN clock
@@ -28,7 +31,7 @@ WITH clock AS (
                 WHEN '10s' THEN 'ten_second_bps'
                 WHEN '60s' THEN 'sixty_second_bps'
                 WHEN '300s' THEN 'three_hundred_second_bps'
-            END] AS pressure_path
+            END] AS pressure_path, LEAST(clock.cutoff,latest.minute+interval '1 minute') AS window_end
     ) paths
     CROSS JOIN LATERAL (
         SELECT count(value) AS points,count(DISTINCT measured_at) FILTER (WHERE value IS NOT NULL) AS measurements,
@@ -68,11 +71,46 @@ WITH clock AS (
             WHERE (h.tenant_id,h.project_id,h.connector_id,h.resource_id)=(r.tenant_id,r.project_id,r.connector_id,r.resource_id)
                 AND r.enabled AND c.revoked_at IS NULL AND latest.resource_id=r.resource_id
                 AND latest.minute>=clock.cutoff-interval '2 minutes'
-                AND h.minute>=LEAST(clock.cutoff,latest.minute+interval '1 minute')-r.window_minutes*interval '1 minute'
-                AND h.minute<LEAST(clock.cutoff,latest.minute+interval '1 minute')
+                AND r.metric<>'service_restart_increase'
+                AND h.minute>=paths.window_end-r.window_minutes*interval '1 minute'
+                AND h.minute<paths.window_end
                 AND h.measured_at>=h.minute-interval '1 minute' AND h.measured_at<=statement_timestamp()
         ) points
     ) evidence
+    LEFT JOIN LATERAL (
+        WITH samples AS MATERIALIZED (
+            SELECT h.minute,h.measured_at,h.details
+            FROM cmp_local_host_samples h
+            WHERE (h.tenant_id,h.project_id,h.connector_id,h.resource_id)=(r.tenant_id,r.project_id,r.connector_id,r.resource_id)
+                AND r.metric='service_restart_increase' AND r.enabled AND c.revoked_at IS NULL
+                AND latest.resource_id=r.resource_id AND latest.minute>=clock.cutoff-interval '2 minutes'
+                AND h.minute>=paths.window_end-(r.window_minutes+1)*interval '1 minute'
+                AND h.minute<paths.window_end
+                AND h.measured_at>=h.minute-interval '1 minute' AND h.measured_at<=statement_timestamp()
+        ), counters AS (
+            SELECT service.name,
+                (h.details->'service_restarts'->>service.name)::bigint AS value,
+                h.minute
+            FROM samples h
+            CROSS JOIN LATERAL jsonb_object_keys(CASE WHEN jsonb_typeof(h.details->'services')='object'
+                THEN h.details->'services' END) AS service(name)
+        ), deltas AS (
+            SELECT name,value,lag(value) OVER (PARTITION BY name ORDER BY minute) AS previous
+            FROM counters
+        ), per_service AS (
+            SELECT count(value)=r.window_minutes+1 AND COALESCE(bool_and(value>=previous),false) AS complete,
+                max(value)-min(value) AS increase
+            FROM deltas
+            GROUP BY name
+        ), agreed AS (
+            SELECT (SELECT count(DISTINCT measured_at) FROM samples)=r.window_minutes+1 AS window_complete,
+                COALESCE(bool_or(complete AND increase>=r.threshold),false) AS exceeded,
+                COALESCE(bool_and(complete AND increase<r.threshold),false) AS below
+            FROM per_service
+        )
+        SELECT window_complete AND exceeded AS breached,window_complete AND below AS recovered
+        FROM agreed
+    ) restarts ON r.metric='service_restart_increase'
     WHERE (r.tenant_id,r.project_id)=($1,$2)
 ), opened AS (
     INSERT INTO cmp_project_alerts (tenant_id,project_id,rule,subject_id,resource_kind,account_id,region,source_status)

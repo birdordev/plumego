@@ -607,6 +607,9 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	if err := localruntime.MigrateHostIOThresholdAlerts(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	if err := localruntime.MigrateHostServiceRestartAlerts(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	if err := localruntime.MigrateWebsiteTrafficDiagnostics(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}

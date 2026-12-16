@@ -18,5 +18,8 @@
   "host_threshold.inode": "文件系统最高 inode 占用率（基点，9000 表示 90%）",
   "host_threshold.swap": "Swap 使用率（基点，9000 表示 90%）",
   "host_threshold.pressure": "Linux 主机压力阈值",
-  "host_threshold.pressure_value": "阈值（基点，1000 = 10%）"
+  "host_threshold.pressure_value": "阈值（基点，1000 = 10%）",
+  "host_threshold.service_restart_increase": "服务自动重启增量",
+  "host_threshold.restart_increase_value": "单个服务的重启次数",
+  "host_threshold.restart_evidence": "服务重启规则按窗口内单个服务的计数增量评估。缺测或计数归零时保留已有告警，直到重新取得完整证据。"
 }

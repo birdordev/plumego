@@ -18,5 +18,8 @@
   "host_threshold.inode": "Highest filesystem inode usage (basis points, 9000 is 90%)",
   "host_threshold.swap": "Swap usage (basis points, 9000 is 90%)",
   "host_threshold.pressure": "Linux host pressure thresholds",
-  "host_threshold.pressure_value": "Threshold (basis points, 1000 = 10%)"
+  "host_threshold.pressure_value": "Threshold (basis points, 1000 = 10%)",
+  "host_threshold.service_restart_increase": "Service automatic restart increase",
+  "host_threshold.restart_increase_value": "Restarts per service",
+  "host_threshold.restart_evidence": "The restart rule evaluates each service’s counter increase over the window. An open alert stays open when missing samples or resets prevent recovery from being verified."
 }

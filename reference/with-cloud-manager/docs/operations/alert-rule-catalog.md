@@ -35,6 +35,12 @@
 
 原规则列表继续返回基础三项。扩展规则从 `/host-threshold-rules/details` 读取，写入沿用 `PUT /host-threshold-rules/:metric`。主机目录中的 `detail_configured`、`detail_enabled` 单独报告扩展规则数量。接收组可按 `linux_host_detail_threshold` 设置投递，告警详情可打开对应连接器及其诊断时间线。扩展评估由新版控制器负责，旧版控制器仍处理原有规则。
 
+### Linux 服务自动重启
+
+应用迁移 `0478_local_host_service_restart_alerts`，升级 API、控制台和告警控制器。采集端需支持 [systemd 自动重启计数](../inventory/local-connectors.md#采集来宾和裸金属-linux-用量)。在同一主机的扩展规则中设置「服务自动重启增量」，使用 2–15 分钟窗口及单个服务的次数阈值。规则使用独立的窗口起点样本和随后各分钟的样本。
+
+任何一个服务在完整窗口内计数持续不减且增量达到阈值时，按主机打开一条告警。只有所有已观测目标都具备完整证据且增量均低于阈值时才恢复。旧样本、漏采、样本重传或服务计数回落均可能使证据不完整，保留未能验证恢复的告警。停用规则、撤销连接器或更换主机会关闭监控。告警和恢复事件沿用 `linux_host_detail_threshold` 接收组，来源指标为 `service_restart_increase`。
+
 ### Linux 主机压力指标
 
 运行 `migrate` 应用 `0456_local_host_pressure_threshold_alerts`，再升级 API、告警控制器和控制台。在同一主机的「Linux 主机压力阈值」中选择资源、阻塞类型和内核统计窗口。CPU 支持至少一个任务受阻，内存和 I/O 还支持所有非空闲任务同时受阻。内核统计窗口可选 10、60 或 300 秒。独立的 2–15 分钟告警窗口要求每个已完成分钟均有有效采样，达到阈值触发，全部低于阈值恢复。缺测保留当前告警状态。阈值使用基点，例如 1000 对应 10%。[主机采样说明](../inventory/local-connectors.md#采集来宾和裸金属-linux-用量)
