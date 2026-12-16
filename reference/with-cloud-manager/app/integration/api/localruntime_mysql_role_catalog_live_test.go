@@ -23,7 +23,7 @@ import (
 func TestLiveMySQLRoleCatalogConnector(t *testing.T) {
 	grantOptions := os.Getenv("CLOUD_MANAGER_TEST_MYSQL_ROLE_OPTIONS")
 	if grantOptions == "" {
-		t.Skip("requires a disposable MySQL roles fixture")
+		t.Skip("requires a disposable MySQL roles fixture with mandatory roles")
 	}
 	client := os.Getenv("CLOUD_MANAGER_TEST_MYSQL_INVENTORY_CLIENT")
 	socket := os.Getenv("CLOUD_MANAGER_TEST_MYSQL_INVENTORY_SOCKET")
@@ -132,7 +132,7 @@ func TestLiveMySQLRoleCatalogConnector(t *testing.T) {
 				return false
 			}
 			if current.Status != "ready" || current.Page == nil || strings.Contains(wire, grantOptions) ||
-				strings.Contains(wire, uuid) || strings.Contains(wire, "required_role") {
+				strings.Contains(wire, uuid) {
 				t.Fatalf("unexpected MySQL role result: %s", wire)
 			}
 			return true
@@ -141,12 +141,12 @@ func TestLiveMySQLRoleCatalogConnector(t *testing.T) {
 	}
 	first := read("")
 	if !first.Page.More || len(first.Page.Access.Roles) != 50 ||
-		first.Page.Access.ActivateAllOnLogin || !first.Page.Access.MandatoryRolesConfigured ||
+		first.Page.Access.ActivateAllOnLogin || !first.Page.Access.MandatoryRolesConfigured || !first.Page.Access.MandatoryRolesAnalyzed ||
 		first.Page.Access.Direct.User != "appreader" || !slices.Equal(first.Page.Access.Direct.Privileges, []string{"INSERT"}) {
 		t.Fatalf("unexpected direct and role page: %+v", first.Page)
 	}
 	second := read(first.ID)
-	if second.Page.More || len(second.Page.Access.Roles) != 2 {
+	if second.Page.More || len(second.Page.Access.Roles) != 6 {
 		t.Fatalf("unexpected role continuation: %+v", second.Page)
 	}
 	index := make(map[string]localruntime.MySQLRoleAccessEntry)
@@ -154,37 +154,53 @@ func TestLiveMySQLRoleCatalogConnector(t *testing.T) {
 		index[row.User] = row
 	}
 	for _, expectation := range []struct {
-		user      string
-		direct    bool
-		active    bool
-		privilege []string
+		user         string
+		direct       bool
+		active       bool
+		mandatory    bool
+		viaMandatory bool
+		privilege    []string
 	}{
-		{"default_branch", true, true, []string{}},
-		{"manual_branch", true, false, []string{"UPDATE"}},
-		{"nested_role", false, true, []string{"SELECT"}},
-		{"extra00", true, false, []string{}},
+		{"default_branch", true, true, false, false, []string{}},
+		{"manual_branch", true, false, false, false, []string{"UPDATE"}},
+		{"nested_role", false, true, false, true, []string{"SELECT"}},
+		{"extra00", true, false, false, false, []string{}},
+		{"required,team", false, true, true, true, []string{"DELETE"}},
+		{"required_second", true, false, true, true, []string{"CREATE"}},
+		{"caseTwin", false, false, true, true, []string{"SELECT"}},
+		{"casetwin", true, false, true, true, []string{"UPDATE"}},
 	} {
 		row, exists := index[expectation.user]
 		if !exists || row.DirectMembership != expectation.direct || row.ActiveOnLogin != expectation.active ||
+			row.Mandatory != expectation.mandatory || row.ViaMandatory != expectation.viaMandatory ||
 			!slices.Equal(row.Privileges, expectation.privilege) {
 			t.Fatalf("unexpected role %s: %+v", expectation.user, row)
 		}
 	}
-	setActivation := func(ctx context.Context, state string) {
+	admin := func(ctx context.Context, statement string) {
 		t.Helper()
 		out, err := exec.CommandContext(ctx, client, "--no-defaults", "--socket="+socket,
-			"-uroot", "-Nse", "SET GLOBAL activate_all_roles_on_login="+state).CombinedOutput()
+			"-uroot", "-Nse", statement).CombinedOutput()
 		if err != nil {
 			t.Fatalf("MySQL test fixture: %v %s", err, out)
 		}
 	}
-	setActivation(t.Context(), "ON")
-	defer setActivation(context.WithoutCancel(t.Context()), "OFF")
+	admin(t.Context(), "SET GLOBAL activate_all_roles_on_login=ON")
+	defer admin(context.WithoutCancel(t.Context()), "SET GLOBAL activate_all_roles_on_login=OFF")
 	all := read("")
 	if !all.Page.Access.ActivateAllOnLogin || slices.ContainsFunc(all.Page.Access.Roles, func(role localruntime.MySQLRoleAccessEntry) bool {
 		return !role.ActiveOnLogin
 	}) {
 		t.Fatalf("activate-all policy did not mark every explicit role active: %+v", all.Page)
+	}
+	admin(t.Context(), "SET GLOBAL mandatory_roles=''")
+	defer admin(context.WithoutCancel(t.Context()), `SET GLOBAL mandatory_roles="'required,team'@'%',required_second,caseTwin,casetwin"`)
+	without := read("")
+	if without.Page.Access.MandatoryRolesConfigured || !without.Page.Access.MandatoryRolesAnalyzed ||
+		slices.ContainsFunc(without.Page.Access.Roles, func(role localruntime.MySQLRoleAccessEntry) bool {
+			return role.Mandatory || role.ViaMandatory || role.User == "required,team" || role.User == "caseTwin"
+		}) {
+		t.Fatalf("analysis retained removed mandatory roles: %+v", without.Page)
 	}
 	send("DELETE", diagnosticsSite, "admin", "", 200, nil)
 	send("GET", mysql+"/reads/"+first.ID, "viewer", "", 404, nil)

@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
-import { translate } from '@/shared/i18n/runtime'
+import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import { loadMySQLRoleCatalog } from './mysql-catalog-api'
 import { useMySQLCatalogSearch } from './useMySQLCatalogSearch'
+
+const membershipList = new Intl.ListFormat(consoleLocale)
 
 export function MySQLRolePanel({ connector, instance, database, accounts }: {
   connector: string; instance: string; database: string; accounts: string[]
@@ -29,7 +31,8 @@ export function MySQLRolePanel({ connector, instance, database, accounts }: {
     {error && <p role="alert">{error}</p>}
     {access && <>
       <p>{translate('mysql_inventory.direct_privileges', access.direct.privileges.join(', ') || translate('mysql_inventory.no_direct_privileges'))}</p>
-      {access.mandatory_roles_configured && <p role="status">{translate('mysql_inventory.mandatory_roles')}</p>}
+      {access.mandatory_roles_configured && !access.mandatory_roles_analyzed &&
+        <p role="status">{translate('mysql_inventory.mandatory_roles')}</p>}
       <ConsoleTable columns={[
         translate('mysql_inventory.role_account'), translate('mysql_inventory.role_membership'),
         translate('mysql_inventory.role_activation'), translate('mysql_inventory.privileges'),
@@ -37,7 +40,12 @@ export function MySQLRolePanel({ connector, instance, database, accounts }: {
         key: JSON.stringify([role.user, role.host]),
         cells: [
           <bdi>{role.user}@{role.host}</bdi>,
-          role.direct_membership ? translate('mysql_inventory.membership_direct') : translate('mysql_inventory.membership_nested'),
+          membershipList.format([
+            ...(role.direct_membership ? [translate('mysql_inventory.membership_direct')] : []),
+            ...(role.mandatory ? [translate('mysql_inventory.membership_mandatory')]
+              : role.via_mandatory ? [translate('mysql_inventory.membership_via_mandatory')]
+                : !role.direct_membership ? [translate('mysql_inventory.membership_nested')] : []),
+          ]),
           role.active_on_login ? translate('mysql_inventory.active_on_login') : translate('mysql_inventory.activation_available'),
           role.privileges.join(', '),
         ],

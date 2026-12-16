@@ -53,6 +53,6 @@ GRANT SELECT (FROM_HOST, FROM_USER, TO_HOST, TO_USER) ON mysql.role_edges TO 'cl
 GRANT SELECT (HOST, USER, DEFAULT_ROLE_HOST, DEFAULT_ROLE_USER) ON mysql.default_roles TO 'cloud_manager_grants'@'localhost';
 ```
 
-在完整数据库目录打开目标库的授权清单，再选择「分析角色授权」。结果展示账号自己的精确库级权限，以及显式授予和经角色继承可达的角色。若同一角色通过多条路径可达，其中任一路径在登录时启用即可将该角色标为启用。开启服务器的 `activate_all_roles_on_login` 时，所有显式可达角色都标为登录时启用。角色列表每页最多 50 项，续页仍绑定原账号和数据库。 [MySQL 角色与启用规则](https://dev.mysql.com/doc/refman/8.4/en/roles.html)
+在完整数据库目录打开目标库的授权清单，再选择「分析角色授权」。结果展示账号自己的精确库级权限，以及显式授予、强制角色和经这些角色继承可达的角色。若同一角色通过多条路径可达，其中任一路径在登录时启用即可将该角色标为启用。开启服务器的 `activate_all_roles_on_login` 时，所有可达角色都标为登录时启用。角色列表每页最多 50 项，续页仍绑定原账号和数据库。 [MySQL 角色与启用规则](https://dev.mysql.com/doc/refman/8.4/en/roles.html)
 
-此视图分析的是精确库级授权和当前服务器登录策略。它会提示服务器是否额外配置了强制角色。强制角色、全局或对象级权限、通配库名规则和现有会话的 `SET ROLE` 状态需按各自来源核对。
+此视图分析的是精确库级授权和当前服务器登录策略。强制角色及其继承关系会标明来源。查询期间若服务器改动强制角色配置，请重试。全局或对象级权限、通配库名规则和现有会话的 `SET ROLE` 状态需按各自来源核对。 [MySQL 可用角色视图](https://dev.mysql.com/doc/refman/8.4/en/information-schema-applicable-roles-table.html)

@@ -17,12 +17,15 @@ type MySQLRoleAccess struct {
 	Roles                    []MySQLRoleAccessEntry `json:"roles"`
 	ActivateAllOnLogin       bool                   `json:"activate_all_on_login"`
 	MandatoryRolesConfigured bool                   `json:"mandatory_roles_configured"`
+	MandatoryRolesAnalyzed   bool                   `json:"mandatory_roles_analyzed,omitempty"`
 }
 
 type MySQLRoleAccessEntry struct {
 	MySQLSchemaGrant
 	DirectMembership bool `json:"direct_membership"`
 	ActiveOnLogin    bool `json:"active_on_login"`
+	Mandatory        bool `json:"mandatory,omitempty"`
+	ViaMandatory     bool `json:"via_mandatory,omitempty"`
 }
 
 type mysqlGrantSnapshot struct {
@@ -65,7 +68,8 @@ func (access MySQLRoleAccess) matches(account, after string, more bool) bool {
 	}
 	rows := make([]MySQLSchemaGrant, 0, len(access.Roles))
 	for _, role := range access.Roles {
-		if role.cursor() == access.Direct.cursor() || access.ActivateAllOnLogin && !role.ActiveOnLogin {
+		if role.cursor() == access.Direct.cursor() || access.ActivateAllOnLogin && !role.ActiveOnLogin ||
+			role.Mandatory && !role.ViaMandatory || role.ViaMandatory && (!access.MandatoryRolesAnalyzed || !access.MandatoryRolesConfigured) {
 			return false
 		}
 		rows = append(rows, role.MySQLSchemaGrant)
@@ -77,17 +81,19 @@ func queryMySQLRoleCatalog(ctx context.Context, source mysqlInventorySource, wor
 	if !slices.Contains(source.RoleAccounts, work.Filter) {
 		return nil, ErrConflict
 	}
-	if err := checkMySQLGrantDatabase(ctx, source, work.DatabaseName); err != nil {
+	configuration, mandatory, err := readMySQLMandatoryRoles(ctx, source, work.DatabaseName)
+	if err != nil {
 		return nil, err
 	}
 	user, host, _ := strings.Cut(work.Filter, "@")
 	toHex := func(value string) string { return hex.EncodeToString([]byte(value)) }
-	statement := mysqlRoleCatalogSQL(toHex(user), toHex(host), toHex(work.DatabaseName), toHex(work.After))
+	statement := mysqlRoleCatalogSQL(toHex(user), toHex(host), toHex(work.DatabaseName), toHex(work.After), toHex(configuration), hex.EncodeToString(mandatory))
 	raw, err := runMySQLCommand(ctx, source, source.GrantOptions, statement)
 	if err != nil {
 		return nil, err
 	}
 	var result struct {
+		SameConfiguration        bool                `json:"same_configuration"`
 		ServerUUID               string              `json:"server_uuid"`
 		Direct                   *mysqlGrantSnapshot `json:"direct"`
 		ActivateAllOnLogin       bool                `json:"activate_all_on_login"`
@@ -96,21 +102,23 @@ func queryMySQLRoleCatalog(ctx context.Context, source mysqlInventorySource, wor
 			mysqlGrantSnapshot
 			DirectMembership bool `json:"direct_membership"`
 			ActiveOnLogin    bool `json:"active_on_login"`
+			Mandatory        bool `json:"mandatory"`
+			ViaMandatory     bool `json:"via_mandatory"`
 		} `json:"roles"`
 	}
 	if err := json.Unmarshal(raw, &result); err != nil || !utf8.Valid(raw) || result.ServerUUID != source.ServerUUID ||
-		result.Direct == nil || result.Roles == nil || len(result.Roles) > databaseCatalogPageSize+1 {
+		!result.SameConfiguration || result.Direct == nil || result.Roles == nil || len(result.Roles) > databaseCatalogPageSize+1 {
 		return nil, errObservation
 	}
 	roles := make([]MySQLRoleAccessEntry, 0, len(result.Roles))
 	for _, role := range result.Roles {
 		roles = append(roles, MySQLRoleAccessEntry{MySQLSchemaGrant: role.grant(),
-			DirectMembership: role.DirectMembership, ActiveOnLogin: role.ActiveOnLogin})
+			DirectMembership: role.DirectMembership, ActiveOnLogin: role.ActiveOnLogin, Mandatory: role.Mandatory, ViaMandatory: role.ViaMandatory})
 	}
 	slices.SortFunc(roles, func(a, b MySQLRoleAccessEntry) int { return strings.Compare(a.cursor(), b.cursor()) })
 	more := len(roles) > databaseCatalogPageSize
 	access := MySQLRoleAccess{Direct: result.Direct.grant(), Roles: roles[:min(databaseCatalogPageSize, len(roles))],
-		ActivateAllOnLogin: result.ActivateAllOnLogin, MandatoryRolesConfigured: result.MandatoryRolesConfigured}
+		ActivateAllOnLogin: result.ActivateAllOnLogin, MandatoryRolesConfigured: result.MandatoryRolesConfigured, MandatoryRolesAnalyzed: true}
 	if !access.matches(work.Filter, work.After, more) {
 		return nil, errObservation
 	}

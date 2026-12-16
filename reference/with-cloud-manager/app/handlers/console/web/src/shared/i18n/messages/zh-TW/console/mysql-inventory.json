@@ -39,7 +39,7 @@
   "mysql_inventory.grant_target": "{{0}} {{3}} 在 {{2}} 上的 {{1}} 權限",
   "mysql_inventory.role_access": "分析角色授權",
   "mysql_inventory.role_access_for_database": "{{0}} 的角色授權分析",
-  "mysql_inventory.role_access_scope": "顯示明確授予及巢狀角色的精確資料庫權限。登入時的啟用狀態依目前伺服器策略計算。",
+  "mysql_inventory.role_access_scope": "顯示明確授予的角色、必要角色及其巢狀角色的精確資料庫權限。登入時的啟用狀態依目前伺服器策略計算。",
   "mysql_inventory.query_roles": "查詢角色授權",
   "mysql_inventory.roles_unavailable": "無法分析 MySQL 角色。",
   "mysql_inventory.direct_privileges": "直接權限為 {{0}}",
@@ -51,5 +51,7 @@
   "mysql_inventory.membership_direct": "直接授予",
   "mysql_inventory.membership_nested": "巢狀繼承",
   "mysql_inventory.active_on_login": "登入時啟用",
-  "mysql_inventory.activation_available": "可手動啟用"
+  "mysql_inventory.activation_available": "可手動啟用",
+  "mysql_inventory.membership_mandatory": "必要角色",
+  "mysql_inventory.membership_via_mandatory": "經必要角色繼承"
 }

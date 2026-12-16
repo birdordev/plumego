@@ -39,7 +39,7 @@
   "mysql_inventory.grant_target": "{{0}} {{3}} 在 {{2}} 上的 {{1}} 权限",
   "mysql_inventory.role_access": "分析角色授权",
   "mysql_inventory.role_access_for_database": "{{0}} 的角色授权分析",
-  "mysql_inventory.role_access_scope": "展示显式授予及嵌套角色的精确库级权限。登录时的启用状态按当前服务器策略计算。",
+  "mysql_inventory.role_access_scope": "展示显式授予的角色、强制角色及其嵌套角色的精确库级权限。登录时的启用状态按当前服务器策略计算。",
   "mysql_inventory.query_roles": "查询角色授权",
   "mysql_inventory.roles_unavailable": "MySQL 角色分析不可用。",
   "mysql_inventory.direct_privileges": "直接权限为 {{0}}",
@@ -51,5 +51,7 @@
   "mysql_inventory.membership_direct": "直接授予",
   "mysql_inventory.membership_nested": "嵌套继承",
   "mysql_inventory.active_on_login": "登录时启用",
-  "mysql_inventory.activation_available": "可手动启用"
+  "mysql_inventory.activation_available": "可手动启用",
+  "mysql_inventory.membership_mandatory": "强制角色",
+  "mysql_inventory.membership_via_mandatory": "经强制角色继承"
 }

@@ -11,9 +11,12 @@ export const mysqlSchemaGrant = z.object({
 
 export const mysqlRoleAccess = z.object({
   direct: mysqlSchemaGrant,
-  roles: z.array(mysqlSchemaGrant.extend({ direct_membership: z.boolean(), active_on_login: z.boolean() })).max(50),
+  roles: z.array(mysqlSchemaGrant.extend({
+    direct_membership: z.boolean(), active_on_login: z.boolean(), mandatory: z.boolean().optional(), via_mandatory: z.boolean().optional(),
+  })).max(50),
   activate_all_on_login: z.boolean(),
   mandatory_roles_configured: z.boolean(),
+  mandatory_roles_analyzed: z.boolean().optional(),
 })
 
 export const mysqlDatabase = z.object({
