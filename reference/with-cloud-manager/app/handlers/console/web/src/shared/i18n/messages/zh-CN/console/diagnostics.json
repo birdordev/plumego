@@ -1,4 +1,6 @@
 {
+  "diagnostics.certificate_timeline": "证书诊断时间线",
+  "diagnostics.certificate_observed": "证书检查",
   "diagnostics.title": "诊断时间线",
   "diagnostics.host_resource": "主机 {{0}}",
   "diagnostics.host_timeline": "主机诊断时间线",

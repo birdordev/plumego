@@ -10,8 +10,11 @@ import { connectionStatuses, diagnosticCode, diagnosticContext, diagnosticSource
 const dateFormat = new Intl.DateTimeFormat(consoleLocale, { dateStyle: 'medium', timeStyle: 'medium' })
 
 export type DiagnosticScope =
+  | { kind: 'certificate'; id: string }
   | { kind: 'website'; id: string }
   | { kind: 'host'; id: string; name: string }
+
+const scopeParams = { host: 'host_resource', website: 'traffic_site', certificate: 'certificate_source' }
 
 export function DiagnosticTimeline({ target, project, connector, scope, clearScope }: {
   target: string; project: string; connector: string; scope?: DiagnosticScope; clearScope: () => void
@@ -22,7 +25,7 @@ export function DiagnosticTimeline({ target, project, connector, scope, clearSco
   const [revision, refresh] = useState(0)
   const query = new URLSearchParams({ window })
   if (source) query.set('source', source)
-  if (scope) query.set(scope.kind === 'host' ? 'host_resource' : 'traffic_site', scope.id)
+  if (scope) query.set(scopeParams[scope.kind], scope.id)
   if (after) query.set('after', after)
   const sources = diagnosticSource.options.filter((item) =>
     !scope || item === scope.kind || item === 'alert' || (scope.kind === 'host' && item === 'operation'))
@@ -48,7 +51,7 @@ export function DiagnosticTimeline({ target, project, connector, scope, clearSco
       {scope ? <>
         {scope.kind === 'host'
           ? <span>{translateRich('diagnostics.host_resource', <bdi title={scope.id}>{scope.name}</bdi>)}</span>
-          : <span>{translate('traffic.site')} <bdi>{scope.id}</bdi></span>}
+          : <span>{scope.kind === 'certificate' ? translate('certificates.source') : translate('traffic.site')} <bdi>{scope.id}</bdi></span>}
         <button type="button" onClick={clearScope}>{translate('diagnostics.all_connector_events')}</button>
       </> : null}
       <button type="button" onClick={() => { setAfter(''); refresh((value) => value + 1) }}>{translate('ui.refresh_list')}</button>
@@ -94,6 +97,8 @@ function diagnosticHref(event: DiagnosticEvent, project: string, connector: stri
     }
     case 'operation':
       return workspaceHref(project, 'local-runtime', new URLSearchParams({ connector, operation: event.subject }).toString())
+    case 'certificate':
+      return workspaceHref(project, 'local-runtime', new URLSearchParams({ connector, certificate_source: event.subject }).toString())
     case 'website':
       return workspaceHref(project, 'local-runtime', new URLSearchParams({ connector, traffic_site: event.subject }).toString())
     case 'alert':

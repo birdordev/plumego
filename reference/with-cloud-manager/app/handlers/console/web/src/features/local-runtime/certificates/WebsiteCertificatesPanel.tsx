@@ -18,7 +18,9 @@ const sourceStates = {
 
 const hours = new Intl.NumberFormat(consoleLocale)
 
-export function WebsiteCertificatesPanel({ connector, initialSource }: { connector: string; initialSource?: string }) {
+export function WebsiteCertificatesPanel({ connector, initialSource, openDiagnostics }: {
+  connector: string; initialSource?: string; openDiagnostics?: (id: string) => void
+}) {
   const result = useMonitorRead(connector + '/website-certificates', readWebsiteCertificates, 30_000)
   const [selection, select] = useState(initialSource ?? '')
   const sources = result?.data ?? []
@@ -35,6 +37,9 @@ export function WebsiteCertificatesPanel({ connector, initialSource }: { connect
           {sources.map((item) => <option key={item.source} value={item.source}>{item.source}</option>)}
         </select>
       </label>
+      {openDiagnostics && <button type="button" onClick={() => openDiagnostics(source.source)}>
+        {translate('diagnostics.certificate_timeline')}
+      </button>}
       {source.gateway && source.version ? <p>{translate('certificates.gateway_version', source.gateway, source.version)}</p> : null}
       <p role={source.state === 'unavailable' || source.state === 'stale' ? 'alert' : 'status'}>{sourceStates[source.state]}</p>
       <p>{translate('certificates.last_attempt', dateText(source.last_attempt))}</p>

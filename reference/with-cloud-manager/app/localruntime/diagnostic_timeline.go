@@ -46,7 +46,7 @@ type diagnosticCursor struct {
 
 func validDiagnosticSource(source string) bool {
 	switch source {
-	case "connector", "host", "fleet", "container", "pod", "website", "operation", "alert":
+	case "connector", "host", "fleet", "container", "pod", "website", "certificate", "operation", "alert":
 		return true
 	default:
 		return false
@@ -85,14 +85,17 @@ func decodeDiagnosticCursor(raw, fingerprint string, window time.Duration, now t
 }
 
 type diagnosticQuery struct {
-	window, source, trafficSite, hostResource, after string
+	window, source, trafficSite, hostResource, certificateSource, after string
 }
 
 func (s Store) diagnostics(ctx context.Context, token string, scope identity.Scope, id string, query diagnosticQuery) (DiagnosticTimelinePage, error) {
 	result := DiagnosticTimelinePage{Items: make([]DiagnosticTimelineEvent, 0, diagnosticTimelineLimit)}
 	window, source, trafficSite, host := query.window, query.source, query.trafficSite, query.hostResource
+	cert := query.certificateSource
 	span := diagnosticWindow(window)
 	if span == 0 || source != "" && !validDiagnosticSource(source) ||
+		cert != "" && (trafficSite != "" || host != "" || !websiteCertificateSourceName.MatchString(cert) ||
+			source != "" && source != "certificate" && source != "alert") ||
 		trafficSite != "" && (!validLabel.MatchString(trafficSite) || source != "" && source != "website" && source != "alert") ||
 		host != "" && (trafficSite != "" || !validAssetID.MatchString(host) || strings.Contains(host, "/") ||
 			source != "" && source != "host" && source != "operation" && source != "alert") {
@@ -104,6 +107,9 @@ func (s Store) diagnostics(ctx context.Context, token string, scope identity.Sco
 	}
 	if host != "" {
 		filterKey += "\x00host\x00" + host
+	}
+	if cert != "" {
+		filterKey += "\x00certificate\x00" + cert
 	}
 	fingerprint := digest([]byte(filterKey))
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (resultErr error) {
@@ -125,7 +131,7 @@ func (s Store) diagnostics(ctx context.Context, token string, scope identity.Sco
 			afterAt = &cursor.At
 		}
 		rows, err := tx.QueryContext(ctx, migrations.LocalDiagnosticTimeline(), scope.Tenant, scope.Project, id,
-			cursor.AsOf.Add(-span), cursor.AsOf, afterAt, cursor.Source, cursor.ID, source, trafficSite, host)
+			cursor.AsOf.Add(-span), cursor.AsOf, afterAt, cursor.Source, cursor.ID, source, trafficSite, host, cert)
 		if err != nil {
 			return err
 		}
@@ -160,7 +166,7 @@ func readDiagnostics(ctx context.Context, store Store, r *http.Request, req requ
 	}
 	for name, items := range values {
 		switch name {
-		case "window", "source", "traffic_site", "host_resource", "after":
+		case "window", "source", "traffic_site", "host_resource", "certificate_source", "after":
 		default:
 			return nil, ErrInvalid
 		}
@@ -174,6 +180,6 @@ func readDiagnostics(ctx context.Context, store Store, r *http.Request, req requ
 	}
 	return store.diagnostics(ctx, req.token, req.scope, req.id, diagnosticQuery{
 		window: window, source: values.Get("source"), trafficSite: values.Get("traffic_site"),
-		hostResource: values.Get("host_resource"), after: values.Get("after"),
+		certificateSource: values.Get("certificate_source"), hostResource: values.Get("host_resource"), after: values.Get("after"),
 	})
 }

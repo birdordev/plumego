@@ -9,7 +9,7 @@
 - **网站流量**显示访问日志来源的首次观测、采集中断和恢复。点击站点标识可查看该站点的流量和当前采集状态。连续上报相同状态只更新时间戳。长时间未收到状态上报由告警记录体现。
 - **操作和告警**显示操作的提交、审批、领取、写入授权、回执和处置阶段，以及绑定来源的容器、Pod、防火墙扫描、站点流量和 TLS 告警的触发、确认与恢复。操作链接直接打开该连接器的操作单，告警链接打开相应规则的列表。
 
-在「网站流量」选择站点，再打开「站点诊断时间线」，可把采集状态、采集源告警和流量阈值告警按该站点一起查看。选择「查看连接器全部事件」回到连接器视图。TLS 告警按证书来源和域名关联，在连接器视图查看。
+在「网站流量」选择站点，再打开「站点诊断时间线」，可把采集状态、采集源告警和流量阈值告警按该站点一起查看。选择「查看连接器全部事件」回到连接器视图。在网站证书面板选择来源，打开「证书诊断时间线」，可同时查看来源失联、网关无站点、各域名 TLS 状态及关联告警。点击证书事件的来源可回到相应证书面板。
 
 在连接器详情展开「主机历史」，再选择「主机诊断时间线」，可按主机身份查看 systemd 服务变化、已绑定该主机的服务／进程／存储操作，以及主机指标与资源压力告警。连接器失联和采样中断属于连接器级事件，可用「查看连接器全部事件」查看。
 
@@ -17,10 +17,12 @@
 
 ## API 与升级
 
-`GET /v1/tenants/{tenant}/projects/{project}/local-connectors/{connector}/diagnostics` 接受可选的 `window`、`source` 和 `after`。默认窗口为 `24h`。来源值为 `connector`、`host`、`fleet`、`container`、`pod`、`website`、`operation` 和 `alert`。响应每页最多 50 条，`next` 可作为同一连接器、窗口和来源过滤下的下一页游标。分页固定事件时间上界，迟到或更新的采集事件可通过刷新获取。
+`GET /v1/tenants/{tenant}/projects/{project}/local-connectors/{connector}/diagnostics` 接受可选的 `window`、`source` 和 `after`。默认窗口为 `24h`。来源值为 `connector`、`host`、`fleet`、`container`、`pod`、`website`、`certificate`、`operation` 和 `alert`。响应每页最多 50 条，`next` 可作为同一连接器、窗口和来源过滤下的下一页游标。分页固定事件时间上界，迟到或更新的采集事件可通过刷新获取。
 
 可选参数 `traffic_site` 按站点标识精确筛选。它可以与 `source=website` 或 `source=alert` 组合，省略 `source` 时同时返回该站点的采集与流量告警事件。下一页请求须沿用站点与来源。
 
 可选参数 `host_resource` 使用完整主机资源 ID，例如 `linux-host:00000000-0000-4000-8000-000000000001`。可与 `source=host`、`source=operation` 或 `source=alert` 组合。与 `traffic_site` 同时传入时返回 400。下一页请求须沿用主机与来源。
 
-部署时先应用迁移 `0423_local_diagnostic_timeline` 和 `0463_website_traffic_diagnostics`，再启动 API 和告警 Worker。Worker 清理超过 7 天的新增诊断观测记录。容器、Pod、告警和操作数据仍使用各自的保留规则，查询最多回溯 7 天。主机服务和机房节点的状态对比从升级后接收的快照开始。已登记的网站来源从升级后发生的状态变化开始记录。升级前的操作只显示能从连接器作用域内操作记录确认的提交和写入授权时间。
+可选参数 `certificate_source` 按来源精确匹配，例如 `?certificate_source=ingress&window=7d`。可单选 `source=certificate` 或 `source=alert`，与主机或流量筛选互斥，翻页须保持筛选不变。每个来源最多保留 64 次快照变化，每次列出该快照内各域名。指纹变化仅表示同网关、同域名观测到不同证书，不能单独证明自动续签成功。比较时跳过失联和握手失败，网关切换、域名移除或历史截断后重新建立基线。时间线不返回指纹。
+
+部署时先应用迁移 `0423_local_diagnostic_timeline`、`0463_website_traffic_diagnostics` 和 `0482_local_website_certificate_history`，再启动 API 和告警 Worker。Worker 清理超过 7 天的新增诊断观测记录。容器、Pod、告警和操作数据仍使用各自的保留规则，查询最多回溯 7 天。主机服务和机房节点的状态对比从升级后接收的快照开始。已登记的网站来源从升级后发生的状态变化开始记录。升级前的操作只显示能从连接器作用域内操作记录确认的提交和写入授权时间。

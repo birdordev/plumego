@@ -1,4 +1,6 @@
 {
+  "diagnostics.certificate_timeline": "憑證診斷時間軸",
+  "diagnostics.certificate_observed": "憑證檢查",
   "diagnostics.title": "診斷時間軸",
   "diagnostics.host_resource": "主機 {{0}}",
   "diagnostics.host_timeline": "主機診斷時間軸",

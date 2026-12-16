@@ -77,6 +77,30 @@ func TestWebsiteCertificateHistory(t *testing.T) {
 	if len(rows) != 64 || !rows[63].ObservedAt.Equal(now.Add(6*time.Second)) || !rows[0].ObservedAt.Equal(now.Add(69*time.Second)) {
 		t.Fatal("历史保留上限或顺序错误")
 	}
+	const timeline = diagnosticsRoute + "?source=certificate&certificate_source=edge"
+	send("GET", timeline, "", "", 401, nil)
+	send("GET", strings.Replace(timeline, "/projects/project/", "/projects/restricted/", 1), "viewer", "", 403, nil)
+	var first, second localruntime.DiagnosticTimelinePage
+	raw := send("GET", timeline, "viewer", "", 200, &first)
+	if len(first.Items) != 50 || first.Next == "" || strings.Contains(raw, site.CertificateSHA256) {
+		t.Fatal("证书分页或脱敏异常")
+	}
+	send("GET", timeline+"&after="+first.Next, "viewer", "", 200, &second)
+	if len(second.Items) != 14 || second.Next != "" || !second.Items[0].At.Before(first.Items[49].At) || second.Items[13].Context != site.Domain {
+		t.Fatal("证书续页异常")
+	}
+	send("GET", timeline+"2&after="+first.Next, "viewer", "", 400, nil)
+	report.Gateway = "replaced"
+	report.Sites[0].CertificateSHA256 = strings.Repeat("c", 64)
+	write(70, report)
+	report.Sites = []delivery.GatewaySiteStatus{}
+	write(71, report)
+	report.Sites = []delivery.GatewaySiteStatus{site}
+	write(72, report)
+	send("GET", timeline, "viewer", "", 200, &first)
+	if len(first.Items) < 3 || first.Items[0].Code != "certificate_observed" || first.Items[1].Code != "certificate_empty" || first.Items[2].Code != "certificate_observed" {
+		t.Fatal("网关或域名变化误报证书轮换")
+	}
 	diagnosticExec(t, db, `DELETE FROM cmp_local_website_certificates WHERE source='edge'`)
 	if len(read(endpoint)) != 0 {
 		t.Fatal("监控来源删除后仍保留证书历史")

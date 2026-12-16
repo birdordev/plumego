@@ -81,7 +81,8 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
   const malwarePanel = malware ? <WebsiteMalwarePanel target={target} /> : null
   const certificateToggle = <button type="button" aria-expanded={certificates}
     onClick={() => showCertificates((open) => !open)}>{translate('certificates.title')}</button>
-  const certificatePanel = certificates ? <WebsiteCertificatesPanel connector={target} initialSource={certificateSource} /> : null
+  const certificatePanel = certificates ? <WebsiteCertificatesPanel connector={target} initialSource={certificateSource}
+    openDiagnostics={project ? (id) => openDiagnostics({ kind: 'certificate', id }) : undefined} /> : null
   const diagnosticsToggle = project ? <button type="button" aria-expanded={diagnostics} onClick={() => setDiagnostics((open) => !open)}>
     {translate('diagnostics.title')}
   </button> : null

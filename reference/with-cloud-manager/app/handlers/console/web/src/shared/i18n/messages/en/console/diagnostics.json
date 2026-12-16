@@ -1,4 +1,6 @@
 {
+  "diagnostics.certificate_timeline": "Certificate diagnostic timeline",
+  "diagnostics.certificate_observed": "Certificate check",
   "diagnostics.title": "Diagnostic timeline",
   "diagnostics.connector": "Connector",
   "diagnostics.host": "Host services",

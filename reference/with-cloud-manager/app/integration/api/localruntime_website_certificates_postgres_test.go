@@ -174,6 +174,25 @@ func TestWebsiteCertificateAlertsAndRecovery(t *testing.T) {
 	if len(list) != 2 || findAlert(list, subject).ResolutionReason != "aligned" || findAlert(list, sourceSubject).ResolutionReason != "aligned" {
 		t.Fatalf("renewed leaf did not resolve the site and source alerts: %+v", list)
 	}
+	const timeline = editConnector + "/diagnostics?certificate_source=ingress"
+	var historyPage localruntime.DiagnosticTimelinePage
+	send("GET", timeline, "viewer", nil, 200, &historyPage)
+	if len(historyPage.Items) != 7 || !diagnosticContains(historyPage, "certificate", "certificate_changed", "valid") ||
+		!diagnosticContains(historyPage, "certificate", "certificate_unavailable", "") ||
+		!diagnosticContains(historyPage, "certificate", "certificate_observed", "expires_soon") {
+		t.Fatalf("incomplete TLS timeline: %+v", historyPage)
+	}
+	send("GET", timeline+"&source=alert", "viewer", nil, 200, &historyPage)
+	if len(historyPage.Items) != 4 || !diagnosticContains(historyPage, "alert", "resolved", "aligned") {
+		t.Fatalf("expected both source and domain alert transitions: %+v", historyPage)
+	}
+	send("GET", timeline+"-other", "viewer", nil, 200, &historyPage)
+	if len(historyPage.Items) != 0 {
+		t.Fatal("certificate source filter leaked unrelated history")
+	}
+	for _, extra := range []string{"&certificate_source=other", "&host_resource=host", "&traffic_site=site", "&source=host", "/example"} {
+		send("GET", timeline+extra, "viewer", nil, 400, nil)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
 	publisher, err := delivery.NewPublisher(ctx, store, []delivery.Destination{destination}, receiver.Client())

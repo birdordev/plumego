@@ -2,6 +2,11 @@ WITH pod_scopes AS MATERIALIZED (
     SELECT cluster_id,namespace
     FROM cmp_pod_monitor_scopes
     WHERE (tenant_id,project_id,connector_id)=($1,$2,$3)
+), certificate_samples AS MATERIALIZED (
+    SELECT source,observed_at,gateway,available,sites
+    FROM cmp_local_website_certificate_history
+    WHERE $9 IN ('','certificate') AND $10='' AND $11='' AND ($12='' OR source=$12)
+        AND (tenant_id,project_id,connector_id)=($1,$2,$3) AND observed_at<=$5
 ), events AS (
     SELECT e.at,e.source,jsonb_build_array(e.subject,e.context,e.code)::text AS id,
         e.subject,e.context,e.code,e.state
@@ -59,6 +64,28 @@ WITH pod_scopes AS MATERIALIZED (
     FROM pod_scopes s JOIN cmp_pod_monitor_events e USING (cluster_id,namespace)
     WHERE $11='' AND $9 IN ('','pod') AND (e.tenant_id,e.project_id)=($1,$2) AND e.seen_at BETWEEN $4 AND $5
     UNION ALL
+    SELECT c.observed_at,'certificate',jsonb_build_array(c.source,site->>'domain')::text,
+        c.source,COALESCE(site->>'domain',''),
+        CASE WHEN NOT c.available THEN 'certificate_unavailable'
+             WHEN site IS NULL THEN 'certificate_empty'
+             WHEN previous.fingerprint <> site->>'certificate_sha256' THEN 'certificate_changed'
+             ELSE 'certificate_observed' END,
+        COALESCE(site->>'tls','')
+    FROM certificate_samples c
+    LEFT JOIN LATERAL jsonb_array_elements(c.sites) AS current_site(site) ON true
+    -- 跳过失联和握手失败。网关切换或域名移除时终止指纹比较。
+    LEFT JOIN LATERAL (
+        SELECT CASE WHEN h.gateway=c.gateway THEN old_site->>'certificate_sha256' END AS fingerprint
+        FROM cmp_local_website_certificate_history h
+        LEFT JOIN LATERAL jsonb_array_elements(h.sites) AS prior(old_site)
+            ON old_site->>'domain'=site->>'domain'
+        WHERE (h.tenant_id,h.project_id,h.connector_id,h.source)=($1,$2,$3,c.source)
+            AND h.available AND h.observed_at<c.observed_at AND site ? 'certificate_sha256'
+            AND (h.gateway<>c.gateway OR old_site IS NULL OR old_site ? 'certificate_sha256')
+        ORDER BY h.observed_at DESC LIMIT 1
+    ) previous ON true
+    WHERE c.observed_at>=$4
+    UNION ALL
     SELECT phase.at,'alert',jsonb_build_array(a.alert_id,phase.code)::text,
         a.subject_id,a.rule,phase.code,phase.state
     FROM cmp_project_alerts a
@@ -85,6 +112,8 @@ WITH pod_scopes AS MATERIALIZED (
 SELECT at,source,id,subject,context,code,state
 FROM events
 WHERE ($6::timestamptz IS NULL OR (at,source COLLATE "C",id COLLATE "C")<($6,$7::text,$8::text))
+    AND ($12='' OR (source='certificate' AND subject=$12)
+        OR (source='alert' AND context='website_tls_health' AND split_part(subject,'/',2)=$12))
     AND ($10='' OR (source='website' AND subject=$10)
         OR (source='alert' AND context IN ('website_traffic_threshold','website_traffic_source_unhealthy')
             AND split_part(subject,'/',2)=$10))

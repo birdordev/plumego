@@ -1,4 +1,5 @@
 import { translate } from '@/shared/i18n/runtime'
+import { tlsStates } from '../certificates/labels'
 import { fleetLayers, fleetStates } from '../FleetTimeline'
 import { operationKindLabel, operationStatuses } from '../delivery/labels'
 import type { DiagnosticEvent, DiagnosticSource } from './api'
@@ -9,6 +10,7 @@ export const diagnosticSources: Record<DiagnosticSource, string> = {
   fleet: translate('diagnostics.fleet'),
   container: translate('diagnostics.container'),
   pod: translate('diagnostics.pod'),
+  certificate: translate('certificates.title'),
   website: translate('traffic.title'),
   operation: translate('ui.operation'),
   alert: translate('diagnostics.alert'),
@@ -22,6 +24,10 @@ export const connectionStatuses = {
 }
 
 const codes: Record<string, string> = {
+  certificate_observed: translate('diagnostics.certificate_observed'),
+  certificate_changed: translate('certificates.changed'),
+  certificate_unavailable: translate('certificates.monitor_unavailable'),
+  certificate_empty: translate('certificates.empty_sites'),
   registered: translate('diagnostics.registered'),
   revoked: translate('ui.local_revoked'),
   connected: translate('diagnostics.connected'),
@@ -86,6 +92,7 @@ export function diagnosticContext(event: DiagnosticEvent) {
 export function diagnosticState(event: DiagnosticEvent) {
   if (event.source === 'connector') return label(connectionStatuses, event.state)
   if (event.source === 'fleet' || event.source === 'host') return label(fleetStates, event.state)
+  if (event.source === 'certificate') return label(tlsStates, event.state)
   if (event.source === 'website') return label(websiteLogStates, event.state)
   if (event.state === 'Warning') return translate('diagnostics.warning')
   if (event.state === 'Normal') return translate('diagnostics.normal')
