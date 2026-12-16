@@ -22,14 +22,16 @@ const maxPostgresInventorySources = 4
 const maxPostgresDatabases = 64
 
 type postgresInventorySource struct {
-	Name     string `json:"name"`
-	PSQL     string `json:"psql"`
-	Socket   string `json:"socket_directory"`
-	Port     int    `json:"port,omitempty"`
-	SystemID string `json:"system_identifier"`
+	CreatableRoles []string `json:"creatable_roles,omitempty"`
+	Name           string   `json:"name"`
+	PSQL           string   `json:"psql"`
+	Socket         string   `json:"socket_directory"`
+	Port           int      `json:"port,omitempty"`
+	SystemID       string   `json:"system_identifier"`
 }
 
 type PostgresInventory struct {
+	RolePlans     []OperationPlan            `json:"role_plans,omitempty"`
 	AccessDetails bool                       `json:"access_details,omitempty"`
 	AccessCatalog bool                       `json:"access_catalog,omitempty"`
 	Status        string                     `json:"status"`
@@ -87,7 +89,7 @@ func validPostgresInventorySources(sources []postgresInventorySource) bool {
 	for _, source := range sources {
 		_, duplicate := names[source.Name]
 		id, err := strconv.ParseUint(source.SystemID, 10, 64)
-		if duplicate || !protectionScheduleName.MatchString(source.Name) || !cleanAbsolute(source.PSQL) ||
+		if duplicate || !validPostgresManagedRoles(source.CreatableRoles) || !protectionScheduleName.MatchString(source.Name) || !cleanAbsolute(source.PSQL) ||
 			!cleanAbsolute(source.Socket) || !postgresSocketPath.MatchString(source.Socket) ||
 			source.Port < 0 || source.Port > 65535 || err != nil || id == 0 || strconv.FormatUint(id, 10) != source.SystemID {
 			return false
@@ -109,6 +111,9 @@ func collectPostgresInventory(ctx context.Context, sources []postgresInventorySo
 			if err != nil {
 				o.Status, state = "unavailable", "unknown"
 				failures[i] = err
+			}
+			if err == nil && len(source.CreatableRoles) != 0 {
+				o.RolePlans, failures[i] = postgresCreatableRoles(ctx, source)
 			}
 			items[i] = Resource{ID: postgresInventoryKind + "/" + source.Name, Kind: postgresInventoryKind,
 				Name: source.Name, State: state, PostgresInventory: o}
@@ -136,7 +141,7 @@ func runPostgresInventoryQuery(ctx context.Context, source postgresInventorySour
 		args = append(args, "--set", variable)
 	}
 	cmd := exec.CommandContext(probe, source.PSQL, args...)
-	cmd.Stdin = strings.NewReader(statement + ";\n")
+	cmd.Stdin = strings.NewReader(statement + "\n;\n")
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C", "PGCLIENTENCODING=UTF8",
 		"PGPASSFILE=/dev/null", "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=5000 -c search_path=pg_catalog"}
 	cmd.WaitDelay = time.Second
@@ -203,6 +208,16 @@ func validPostgresInventoryResource(item Resource) bool {
 		item.ID != postgresInventoryKind+"/"+item.Name || item.Parent != "" || item.Runtime != "" ||
 		item.Utilization != nil || item.CPU != 0 || item.CPUMilli != 0 || item.MemoryBytes != 0 || item.DiskBytes != 0 {
 		return false
+	}
+	if len(o.RolePlans) > maxPostgresRoles || len(o.RolePlans) != 0 && o.Status != "observed" {
+		return false
+	}
+	previous := ""
+	for _, plan := range o.RolePlans {
+		if !plan.validPostgresRole() || plan.Target != item.Name || plan.Generation != o.Generation || plan.Resource <= previous {
+			return false
+		}
+		previous = plan.Resource
 	}
 	if o.Status == "observed" {
 		return item.State == "running" && o.Instance != nil && o.Instance.valid()

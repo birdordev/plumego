@@ -76,6 +76,11 @@ export const localPlan = z.strictObject({
   artifact_sha256: hash,
   baseline_sha256: hash.optional(),
 }).refine(({ kind, resource, generation, baseline_sha256, origin, size, source, action, manifest, target, version, sha256, artifact_sha256 }) => {
+  if (kind === 'site-postgres-role') {
+    return action === 'create-role' && !!resource && /^[a-z][a-z0-9_]{0,62}$/u.test(resource) &&
+      !resource.startsWith('pg_') && resource !== 'public' && !!generation && generation === artifact_sha256 &&
+      !baseline_sha256 && size === undefined && !origin && !manifest && !source && !version
+  }
   if (kind === 'site-process') {
     return action === 'terminate' && !!resource && /^linux-host:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(resource) &&
       /^[A-Za-z0-9_][A-Za-z0-9_.@+-]{0,14}$/u.test(target) && !!version && /^[1-9][0-9]{0,9}$/u.test(version) &&

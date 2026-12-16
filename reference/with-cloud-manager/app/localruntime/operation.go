@@ -185,6 +185,9 @@ func (p OperationPlan) valid() bool {
 	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
 		return false
 	}
+	if p.Kind == postgresRoleKind {
+		return p.validPostgresRole()
+	}
 	if p.hostServiceBound() {
 		return p.validHostService()
 	}
@@ -371,7 +374,7 @@ func (p OperationPlan) workspaceWrite() bool {
 }
 
 func (p OperationPlan) requiresOperationManager() bool {
-	if p.hostSnapshotBound() {
+	if p.snapshotBound() {
 		return true
 	}
 	return p.gatewayReleaseBound() || p.composeCatalogBound() || p.projectReleaseBound() || p.Kind == siteCertificateBindingKind || p.Kind == nativeLNMPReleaseKind || p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
@@ -388,6 +391,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == postgresRoleKind {
+		return state == postgresRoleCreated
+	}
 	if p.Kind == projectReleaseKind && p.Action == delivery.ProjectDataBackup {
 		return state == "data_backed_up"
 	}

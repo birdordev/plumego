@@ -24,6 +24,7 @@ const operationKinds: Readonly<Record<string, (() => string) | undefined>> = {
   'workspace-recycle': () => translate('workspace_files.recycle_title'),
   'workspace-blob-upload': () => translate('workspace_files.upload_title'),
   'site-systemd': () => translate('delivery.host_service'),
+  'site-postgres-role': () => translate('postgres_access.create_group_role'),
   'site-process': () => translate('host_process.title'),
   'site-mount': () => translate('host_storage.mounts'),
   'site-native-lnmp-release': () => translate('delivery.lnmp_release'),
@@ -186,12 +187,14 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   uninstalled: translate('compose_uninstall.succeeded'),
   present: translate('podman.present'),
   absent: translate('delivery.absent'),
+  role_created: translate('postgres_access.group_role_created'),
   precondition_failed: translate('delivery.precondition_failed'),
   generated: translate('certificate_generation.generated'),
   unverified: translate('delivery.reconcile'),
 }
 
 export function operationActionLabel(kind: string, action: string) {
+  if (kind === 'site-postgres-role' && action === 'create-role') return translate('postgres_access.create_group_role')
   if (kind === 'site-project-release' && action === 'seed-data') return translate('project_data_seed.action')
   if (kind === 'site-project-release' && action === 'restore-data') return translate('project_data_restore.action')
   if (kind === 'site-project-release' && action === 'reclaim-data') return translate('project_data_reclaim.action')

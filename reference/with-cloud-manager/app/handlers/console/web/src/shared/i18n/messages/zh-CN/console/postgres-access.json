@@ -28,5 +28,8 @@
   "postgres_access.inherit_option": "继承选项",
   "postgres_access.set_option": "切换角色选项",
   "postgres_access.not_reported": "未报告",
-  "postgres_access.effective_scope": "PostgreSQL 根据所列角色计算这些库级权限。实际连接还取决于登录设置、数据库状态和访问策略。"
+  "postgres_access.effective_scope": "PostgreSQL 根据所列角色计算这些库级权限。实际连接还取决于登录设置、数据库状态和访问策略。",
+  "postgres_access.create_group_role": "创建 PostgreSQL 组角色",
+  "postgres_access.group_role_scope": "角色创建后不可登录，创建时不添加直接授权。提交后须由另一位审批人批准。",
+  "postgres_access.group_role_created": "组角色已创建"
 }

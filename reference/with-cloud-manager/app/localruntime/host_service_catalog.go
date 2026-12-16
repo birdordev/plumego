@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -107,11 +108,11 @@ func collectHostServiceControls(ctx context.Context, profiles []string, resource
 	return controls, failures
 }
 
-func (p OperationPlan) hostSnapshotBound() bool {
-	return p.hostServiceBound() || p.Kind == hostProcessKind || p.Kind == hostMountKind
+func (p OperationPlan) snapshotBound() bool {
+	return p.hostServiceBound() || p.Kind == hostProcessKind || p.Kind == hostMountKind || p.Kind == postgresRoleKind
 }
 
-func checkHostOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
+func checkSnapshotOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
 	var resources []byte
 	var serverTime time.Time
 	err := tx.QueryRowContext(ctx, `SELECT resources, statement_timestamp() FROM cmp_local_connectors`+operationScope+
@@ -128,6 +129,12 @@ func checkHostOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.S
 		return err
 	}
 	for _, item := range items {
+		if plan.Kind == postgresRoleKind {
+			if item.PostgresInventory != nil && slices.Contains(item.PostgresInventory.RolePlans, plan) {
+				return nil
+			}
+			continue
+		}
 		if item.Kind != "linux-host" || item.ID != plan.Resource || item.Host == nil {
 			continue
 		}

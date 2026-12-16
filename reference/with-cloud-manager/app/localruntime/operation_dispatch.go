@@ -154,7 +154,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			return ErrConflict
 		}
 		if (current.Plan.Kind == SiteRecoveryDrillKind && (receipt.Status == operationSucceeded || receipt.State == recoveryObjectivesMissed) ||
-			current.Plan.hostSnapshotBound() && receipt.Status == operationSucceeded) &&
+			current.Plan.snapshotBound() && receipt.Status == operationSucceeded) &&
 			(lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}

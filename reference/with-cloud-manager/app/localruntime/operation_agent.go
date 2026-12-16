@@ -144,6 +144,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		default:
 			state, dispatched, executionErr = projectReleaseOperation(workCtx, a.config, *op, execute, authorize)
 		}
+	case postgresRoleKind:
+		state, dispatched, executionErr = runPostgresRoleOperation(workCtx, a.config, a.journalScope, *op, execute, authorize)
 	case siteServiceKind:
 		state, dispatched, executionErr = siteServiceOperation(workCtx, a.config, *op, execute, authorize)
 	case hostProcessKind:
@@ -217,7 +219,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		receipt.Status, receipt.State = operationRejected, "precondition_failed"
 	}
 	if !execute && (op.Plan.firewallBound() || op.Plan.gatewayReleaseBound() || op.Plan.Kind == siteQuarantineKind ||
-		op.Plan.hostSnapshotBound() || op.Plan.projectDataOperation() || op.Plan.Kind == SiteRecoveryDrillKind) &&
+		op.Plan.snapshotBound() || op.Plan.projectDataOperation() || op.Plan.Kind == SiteRecoveryDrillKind) &&
 		receipt.State == "unverified" {
 		return false, logErr
 	}

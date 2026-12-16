@@ -28,5 +28,8 @@
   "postgres_access.inherit_option": "Inherit option",
   "postgres_access.set_option": "Set role option",
   "postgres_access.not_reported": "Not reported",
-  "postgres_access.effective_scope": "PostgreSQL evaluates these database privileges for the listed roles. A connection also depends on login settings, database availability, and access policy."
+  "postgres_access.effective_scope": "PostgreSQL evaluates these database privileges for the listed roles. A connection also depends on login settings, database availability, and access policy.",
+  "postgres_access.create_group_role": "Create PostgreSQL group role",
+  "postgres_access.group_role_scope": "The role cannot log in and receives no direct grants. Submission requires a separate approver.",
+  "postgres_access.group_role_created": "Group role created"
 }

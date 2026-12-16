@@ -59,15 +59,16 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { resources, observed_at, id } = result.data
   const protectionCurrent = result.data.status === 'online' && Boolean(observed_at && Date.now() - Date.parse(observed_at) < 120_000)
+  const session = sessionSnapshot()
   const protectionPanel = <>
     <ProtectionStatusPanel resources={resources} current={protectionCurrent} />
     <MySQLArchiveStatusPanel resources={resources} current={protectionCurrent} />
     <PostgresWALStatusPanel resources={resources} current={protectionCurrent} />
-    <PostgresInventoryPanel resources={resources} current={protectionCurrent} connector={target} />
+    <PostgresInventoryPanel resources={resources} current={protectionCurrent} connector={target}
+      canManage={session?.project.role === 'admin'} saved={showHostOperation} />
   </>
   const host = resources.find((item) => item.kind === 'linux-host')
   const fleet = resources.find((item) => item.kind === 'k3s-fleet')
-  const session = sessionSnapshot()
   const project = session?.project.id
   const containerOperations = project ?
     workspaceHref(project, 'container-operations', new URLSearchParams({ connector: id }).toString()) : undefined

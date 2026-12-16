@@ -87,7 +87,7 @@ func (s Store) SubmitOperation(ctx context.Context, token string, scope identity
 		if connector.Status == "revoked" {
 			return ErrConflict
 		}
-		if input.Plan.hostSnapshotBound() {
+		if input.Plan.snapshotBound() {
 			existing, err := readOperation(ctx, tx, scope, id, input.ID)
 			switch {
 			case err == nil:
@@ -99,7 +99,7 @@ func (s Store) SubmitOperation(ctx context.Context, token string, scope identity
 			case !errors.Is(err, ErrMissing):
 				return err
 			}
-			if err := checkHostOperationCatalog(ctx, tx, scope, id, input.Plan); err != nil {
+			if err := checkSnapshotOperationCatalog(ctx, tx, scope, id, input.Plan); err != nil {
 				return err
 			}
 		}
@@ -225,8 +225,8 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 				return err
 			}
 		}
-		if status == operationApproved && current.Plan.hostSnapshotBound() {
-			if err := checkHostOperationCatalog(ctx, tx, scope, id, current.Plan); err != nil {
+		if status == operationApproved && current.Plan.snapshotBound() {
+			if err := checkSnapshotOperationCatalog(ctx, tx, scope, id, current.Plan); err != nil {
 				return err
 			}
 		}

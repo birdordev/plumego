@@ -28,5 +28,8 @@
   "postgres_access.inherit_option": "繼承選項",
   "postgres_access.set_option": "切換角色選項",
   "postgres_access.not_reported": "未回報",
-  "postgres_access.effective_scope": "PostgreSQL 根據所列角色計算這些資料庫層級權限。實際連線也取決於登入設定、資料庫狀態和存取原則。"
+  "postgres_access.effective_scope": "PostgreSQL 根據所列角色計算這些資料庫層級權限。實際連線也取決於登入設定、資料庫狀態和存取原則。",
+  "postgres_access.create_group_role": "建立 PostgreSQL 群組角色",
+  "postgres_access.group_role_scope": "角色建立後無法登入，建立時不新增直接授權。提交後須由另一位審批人核准。",
+  "postgres_access.group_role_created": "群組角色已建立"
 }
