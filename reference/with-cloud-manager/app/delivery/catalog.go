@@ -37,16 +37,17 @@ func Catalog() []Template {
 func ValidPinnedImage(image string) bool { return imagePattern.MatchString(image) }
 
 type Application struct {
-	Name       string         `json:"name"`
-	Version    string         `json:"version"`
-	Template   string         `json:"template"`
-	Image      string         `json:"image"`
-	Port       int            `json:"port"`
-	HealthPath string         `json:"health_path"`
-	Title      string         `json:"title,omitempty"`
-	Database   *Database      `json:"database,omitempty"`
-	LNMP       *LNMP          `json:"lnmp,omitempty"`
-	Tuning     *ComposeTuning `json:"tuning,omitempty"`
+	Name             string         `json:"name"`
+	Version          string         `json:"version"`
+	Template         string         `json:"template"`
+	Image            string         `json:"image"`
+	Port             int            `json:"port"`
+	HealthPath       string         `json:"health_path"`
+	ReadinessVersion string         `json:"readiness_version,omitempty"`
+	Title            string         `json:"title,omitempty"`
+	Database         *Database      `json:"database,omitempty"`
+	LNMP             *LNMP          `json:"lnmp,omitempty"`
+	Tuning           *ComposeTuning `json:"tuning,omitempty"`
 }
 
 type Database struct {
@@ -69,6 +70,10 @@ func (app Application) Validate() error {
 		app.Port < 1 || app.Port > 65535 || !healthPattern.MatchString(app.HealthPath) ||
 		strings.Contains(app.HealthPath, "//") || strings.Contains(app.HealthPath, "..") {
 		return errors.New("invalid application name, version, pinned image, port or health path")
+	}
+	if app.ReadinessVersion != "" && ((app.Template != "web" && app.Template != "web-postgres") ||
+		!versionPattern.MatchString(app.ReadinessVersion) || (!IsComposeRevision(app.Version) && app.ReadinessVersion != app.Version)) {
+		return errors.New("version readiness requires the web application version")
 	}
 	if app.Template != "lnmp" && app.LNMP != nil {
 		return errors.New("lnmp settings require the lnmp template")

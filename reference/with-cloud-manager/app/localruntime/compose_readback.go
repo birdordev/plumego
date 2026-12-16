@@ -12,9 +12,10 @@ type composeContainerInspection struct {
 	ID    string `json:"Id"`
 	Image string
 	State struct {
-		Status  string
-		Running bool
-		Health  *struct{ Status string }
+		StartedAt string
+		Status    string
+		Running   bool
+		Health    *struct{ Status string }
 	}
 	Config struct {
 		Labels      map[string]string

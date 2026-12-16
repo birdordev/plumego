@@ -143,7 +143,7 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 	if err != nil {
 		return "", false, nil, operationError("configuration", err)
 	}
-	described, err := describeComposePlan(profile, plan.Action, raw)
+	described, probe, err := resolveComposePlan(profile, plan.Action, raw)
 	expected := plan.SHA256
 	if catalogBound {
 		expected = catalog.Resolved.PlanSHA256
@@ -247,7 +247,7 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 		}
 		writeErr = operationError("engine_write", runComposeAction(ctx, frozen, plan.Action))
 	}
-	state, err := observeCompose(ctx, client, described, stamp)
+	state, err := observeCompose(ctx, client, described, stamp, probe)
 	if err != nil {
 		return "", execute, nil, errors.Join(writeErr, operationError("readback", err))
 	}
@@ -500,7 +500,7 @@ func verifyComposeProjectEmpty(ctx context.Context, client *http.Client, project
 	return nil
 }
 
-func observeCompose(ctx context.Context, client *http.Client, plan ComposePlan, stamp string) (string, error) {
+func observeCompose(ctx context.Context, client *http.Client, plan ComposePlan, stamp string, probe *composeVersionProbe) (string, error) {
 	project := plan.Project
 	containers, err := composeContainers(ctx, client, project)
 	if err != nil {
@@ -531,6 +531,11 @@ func observeCompose(ctx context.Context, client *http.Client, plan ComposePlan, 
 			observed, err := inspectComposeContainer(ctx, client, container)
 			if err != nil || !observed.ready() {
 				return "", err
+			}
+			if probe != nil && plan.Action != "stop" && container.Labels[serviceLabel] == probe.service {
+				if err := probe.verify(ctx, client, container, observed); err != nil {
+					return "", err
+				}
 			}
 		}
 		return "running", nil

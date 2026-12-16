@@ -172,17 +172,32 @@ func dryRunCompose(ctx context.Context, run composeRunner, action string) error 
 }
 
 func describeComposePlan(profile ComposeProfile, action string, config []byte) (ComposePlan, error) {
+	plan, _, err := resolveComposePlan(profile, action, config)
+	return plan, err
+}
+
+func resolveComposePlan(profile ComposeProfile, action string, config []byte) (ComposePlan, *composeVersionProbe, error) {
 	var resolved struct {
 		Name     string
-		Services map[string]json.RawMessage
+		Services map[string]composeProbeService
 	}
-	if json.Unmarshal(config, &resolved) != nil || resolved.Name != profile.Project || len(resolved.Services) == 0 || len(resolved.Services) > 100 {
-		return ComposePlan{}, errComposePlan
+	if err := json.Unmarshal(config, &resolved); err != nil {
+		return ComposePlan{}, nil, errors.Join(errComposePlan, err)
+	}
+	if resolved.Name != profile.Project || len(resolved.Services) == 0 || len(resolved.Services) > 100 {
+		return ComposePlan{}, nil, errComposePlan
+	}
+	probe, err := composeVersionProbeFrom(resolved.Services)
+	if err != nil {
+		return ComposePlan{}, nil, err
+	}
+	if probe != nil && !delivery.IsComposeRevision(profile.Version) && probe.version != profile.Version {
+		return ComposePlan{}, nil, errComposePlan
 	}
 	services := make([]string, 0, len(resolved.Services))
 	for service := range resolved.Services {
 		if !validLabel.MatchString(service) {
-			return ComposePlan{}, errComposePlan
+			return ComposePlan{}, nil, errComposePlan
 		}
 		services = append(services, service)
 	}
@@ -191,10 +206,10 @@ func describeComposePlan(profile ComposeProfile, action string, config []byte) (
 		Runtime: profile.Runtime, EngineSHA256: digest([]byte(profile.EngineID)), ConfigSHA256: digest(config)}
 	data, err := json.Marshal(plan)
 	if err != nil {
-		return ComposePlan{}, err
+		return ComposePlan{}, nil, err
 	}
 	plan.PlanSHA256 = digest(data)
-	return plan, nil
+	return plan, probe, nil
 }
 
 func (plan ComposePlan) ArtifactDigest() string {

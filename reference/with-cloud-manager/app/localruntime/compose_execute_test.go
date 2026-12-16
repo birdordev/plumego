@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -96,7 +97,7 @@ func TestComposeReadbackUsesStructuredHealth(t *testing.T) {
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
 			plan := ComposePlan{Project: "site", ConfigSHA256: "pinned", Services: []string{"web"}}
-			state, err := observeCompose(t.Context(), client, plan, "release")
+			state, err := observeCompose(t.Context(), client, plan, "release", nil)
 			if err != nil || (state == "running") != (health == "healthy") {
 				t.Fatalf("health=%s state=%q err=%v", health, state, err)
 			}
@@ -162,14 +163,14 @@ func TestLiveManagedCompose(t *testing.T) {
 		config.PodmanCompose = []podmanComposeSource{{Socket: profile.Socket, EngineID: profile.EngineID, Projects: []string{target}}}
 	}
 	authorize := func(context.Context) error { return nil }
-	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 165*time.Second)
 	defer cancel()
 	if requireRootless {
 		checkLiveRootlessPodman(t, ctx, profile)
 	}
 	type step struct {
-		action, profile string
-		unhealthy       bool
+		action, profile         string
+		unhealthy, wrongVersion bool
 	}
 	steps := []step{{action: "start", profile: path}, {action: "recreate", profile: path}}
 	if upgrade := os.Getenv("CMP_TEST_MANAGED_COMPOSE_UPGRADE"); upgrade != "" {
@@ -178,6 +179,10 @@ func TestLiveManagedCompose(t *testing.T) {
 	}
 	if os.Getenv("CMP_TEST_MANAGED_COMPOSE_INSTALL") == "1" {
 		steps[0].action = "install"
+	}
+	if wrong := os.Getenv("CMP_TEST_MANAGED_COMPOSE_WRONG_VERSION"); wrong != "" {
+		config.ComposeProfiles = append(config.ComposeProfiles, wrong)
+		steps = append(steps, step{action: "recreate", profile: wrong, wrongVersion: true})
 	}
 	if unhealthy := os.Getenv("CMP_TEST_MANAGED_COMPOSE_BAD_UPGRADE"); unhealthy != "" {
 		config.ComposeProfiles = append(config.ComposeProfiles, unhealthy)
@@ -210,6 +215,9 @@ func TestLiveManagedCompose(t *testing.T) {
 			}
 		}
 		id := action
+		if step.wrongVersion {
+			id += "-wrong-version"
+		}
 		if step.unhealthy {
 			id += "-unhealthy"
 		}
@@ -234,6 +242,17 @@ func TestLiveManagedCompose(t *testing.T) {
 			}
 		}
 		state, dispatched, _, err := composeOperation(ctx, config, op, true, authorize)
+		if step.wrongVersion {
+			if !dispatched || state != "" || !errors.Is(err, ErrConflict) || operationFailurePhases(err) != "readback" {
+				t.Fatalf("version mismatch: %q %t %v", state, dispatched, err)
+			}
+			state, wrote, evidence, err := composeOperation(ctx, config, op, false, nil)
+			if state != "" || wrote || evidence != nil || !errors.Is(err, ErrConflict) || operationFailurePhases(err) != "readback" {
+				t.Fatalf("version mismatch after receipt loss: %q %t %v", state, wrote, err)
+			}
+			t.Log("rejected unexpected HTTP version on dispatch and reconciliation")
+			continue
+		}
 		if step.unhealthy {
 			if !dispatched || op.Plan.matchesState(state) || err == nil || !strings.Contains(operationFailurePhases(err), "engine_write") {
 				t.Fatalf("unhealthy release: state=%q dispatched=%t error=%v", state, dispatched, err)

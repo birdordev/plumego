@@ -13,6 +13,7 @@ import (
 )
 
 const appLabel = "dev.plumego.cloud-manager.application"
+const ComposeVersionProbeLabel = "dev.plumego.cloud-manager.version-probe"
 const ComposeApplicationVersionLabel = "dev.plumego.cloud-manager.application-version"
 const credentialsDirectory = "/run/site-credentials"
 
@@ -54,12 +55,16 @@ type volumeMount struct {
 
 func composeSpec(app Application, target ComposeTarget) ([]byte, error) {
 	env := map[string]string{}
+	labels := map[string]string{appLabel: app.Name, ComposeApplicationVersionLabel: app.Version}
+	if app.ReadinessVersion != "" {
+		labels[ComposeVersionProbeLabel] = app.ReadinessVersion + ":" + app.HealthPath
+	}
 	web := map[string]any{
 		"image": app.Image, "restart": "unless-stopped",
 		"security_opt": []string{"no-new-privileges:true"},
 		"cap_drop":     []string{"ALL"},
 		"ports":        []map[string]any{{"host_ip": "127.0.0.1", "target": app.Port, "published": strconv.Itoa(target.Port), "protocol": "tcp"}},
-		"labels":       map[string]string{appLabel: app.Name, ComposeApplicationVersionLabel: app.Version},
+		"labels":       labels,
 	}
 	if app.Template == "static-site" {
 		web["command"] = []string{"python", "-u", "-c", staticServer}

@@ -3,8 +3,10 @@ package delivery
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -26,21 +28,45 @@ func CheckHealth(ctx context.Context, b ComposeBundle) (Health, error) {
 	if err := b.Target.Validate(); err != nil {
 		return out, err
 	}
+	status, err := checkLoopbackHealth(ctx, out.Upstream, b.Application.HealthPath, b.Application.ReadinessVersion)
+	out.Status = status
+	out.Healthy = err == nil
+	return out, err
+}
+
+// CheckComposeVersion 仅查询已登记的回环端口，不接受外部地址或跳转。
+func CheckComposeVersion(ctx context.Context, port int, path, version string) error {
+	if port < 1024 || port > 65535 || !ValidComposeVersionProbe(path, version) {
+		return errors.New("invalid Compose version probe")
+	}
+	_, err := checkLoopbackHealth(ctx, "127.0.0.1:"+strconv.Itoa(port), path, version)
+	return err
+}
+
+func ValidComposeVersionProbe(path, version string) bool {
+	return healthPattern.MatchString(path) && !strings.Contains(path, "//") && !strings.Contains(path, "..") && versionPattern.MatchString(version)
+}
+
+func checkLoopbackHealth(ctx context.Context, upstream, path, version string) (status int, retErr error) {
 	client := &http.Client{Timeout: 4 * time.Second, Transport: &http.Transport{DisableKeepAlives: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+out.Upstream+b.Application.HealthPath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+upstream+path, nil)
 	if err != nil {
-		return out, err
+		return 0, err
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return out, errors.New("approved loopback health check did not connect")
+		return 0, errors.Join(errors.New("approved loopback health check did not connect"), ctx.Err())
 	}
-	defer func() { _ = res.Body.Close() }()
-	out.Status = res.StatusCode
-	out.Healthy = out.Status >= 200 && out.Status < 300
-	if !out.Healthy {
-		return out, errors.New("application health check did not return success")
+	defer func() { retErr = errors.Join(retErr, res.Body.Close()) }()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return res.StatusCode, errors.New("application health check did not return success")
 	}
-	return out, nil
+	if version != "" {
+		body, err := io.ReadAll(io.LimitReader(res.Body, 67))
+		if err != nil || res.StatusCode != http.StatusOK || (string(body) != version && string(body) != version+"\n" && string(body) != version+"\r\n") {
+			return res.StatusCode, errors.Join(errors.New("application version check failed"), err)
+		}
+	}
+	return res.StatusCode, nil
 }
