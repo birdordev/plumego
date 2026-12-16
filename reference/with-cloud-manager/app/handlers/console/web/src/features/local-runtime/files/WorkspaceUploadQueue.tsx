@@ -4,20 +4,21 @@ import { useResourceRead } from '@/shared/api/useResourceRead'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import type { WorkspaceSource } from './api'
 import { WorkspaceUpload } from './WorkspaceUpload'
+import { canResumeBatch, workspaceUploadBatchLimit } from './workspace-upload-batch'
 import { WorkspaceUploadBatch } from './WorkspaceUploadBatch'
 import { requestWorkspaceUploadApproval } from './workspace-upload-approval'
 import { openUploadCheckpoint, type UploadCheckpoint } from './workspace-upload-checkpoint'
 import { allowsWorkspacePath } from './workspace-write-actions'
 
 type QueueProps = { target: string; site: WorkspaceSource; directory: string; close: () => void }
-type UploadPanel = { kind: 'single' | 'batch' } | { kind: 'resume'; id: string }
+type UploadPanel = { kind: 'single' } | { kind: 'batch'; saved?: UploadCheckpoint[] } | { kind: 'resume'; id: string }
 type Receipt = { id: string; path: string; checkpointRetained: boolean }
 const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
 
 export function WorkspaceUploadQueue({ target, site, directory, close }: QueueProps) {
   const [panel, select] = useState<UploadPanel>()
   if (panel?.kind === 'batch') {
-    return <WorkspaceUploadBatch target={target} site={site} directory={directory} close={() => select(undefined)} />
+    return <WorkspaceUploadBatch saved={panel.saved} target={target} site={site} directory={directory} close={() => select(undefined)} />
   }
   if (panel) {
     const id = panel.kind === 'resume' ? panel.id : null
@@ -114,6 +115,11 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
       {drafts.length ? <button type="button" disabled={submitting || checked.length === 0} onClick={() => void submit(checked)}>
         {translate('workspace_files.upload_approval_selected', checked.length)}
       </button> : null}
+      {checked.length ? <button type="button" disabled={submitting || !canResumeBatch(checked)}
+        onClick={() => select({ kind: 'batch', saved: checked })}>
+        {translate('workspace_files.upload_batch_resume_selected', checked.length)}
+      </button> : null}
+      {checked.length && !canResumeBatch(checked) ? <p role="status">{translate('workspace_files.upload_batch_resume_limit', workspaceUploadBatchLimit)}</p> : null}
       {submitting ? <span role="status">{translate('workspace_files.upload_approval_pending')}</span> : null}
       <button type="button" disabled={submitting} onClick={() => select({ kind: 'single' })}>{translate('workspace_files.upload_title')}</button>
       <button type="button" disabled={submitting} onClick={() => select({ kind: 'batch' })}>{translate('workspace_files.upload_batch_title')}</button>

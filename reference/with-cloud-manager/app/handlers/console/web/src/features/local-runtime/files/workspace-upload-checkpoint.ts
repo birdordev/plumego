@@ -120,6 +120,15 @@ export async function openUploadCheckpoint(target: string,
     return save([value, ...remaining])
   }
 
+  // 在同一个工作区锁内一次保存全部新草稿，容量不足时不改动原记录。
+  async function addBatch(values: UploadCheckpoint[]) {
+    const entries = await list()
+    const combined = [...values, ...entries]
+    if (!values.length || combined.length > maxDraftsPerScope ||
+      new Set(combined.map(({ manifest }) => manifest.id)).size !== combined.length) return false
+    return save(combined)
+  }
+
   async function remove(draftID: string) {
     const entries = await list()
     const remaining = entries.filter((entry) => entry.manifest.id !== draftID)
@@ -138,7 +147,7 @@ export async function openUploadCheckpoint(target: string,
     db.close()
     throw error
   }
-  return { list, load, write, remove, exclusive, close: () => db.close() }
+  return { list, load, write, addBatch, remove, exclusive, close: () => db.close() }
 }
 
 export type UploadCheckpointStore = NonNullable<Awaited<ReturnType<typeof openUploadCheckpoint>>>

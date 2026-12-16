@@ -13,7 +13,13 @@ export async function requestWorkspaceUploadApproval(target: string, site: Works
     signal.throwIfAborted()
     if (!saved) throw new Error(translate('workspace_files.upload_draft_changed'))
     if (!allowsWorkspacePath(site, 'upload', saved.manifest.path)) throw new Error(translate('workspace_files.path_denied'))
-    const state = await getWorkspaceUpload(target, saved.manifest, signal)
+    const state = await getWorkspaceUpload(target, saved.manifest, signal).catch((error: unknown) => {
+      signal.throwIfAborted()
+      if (!saved.recoverUntil && error instanceof ConsoleRequestError && error.status === 404) {
+        throw new Error(translate('workspace_files.upload_approval_incomplete'), { cause: error })
+      }
+      throw error
+    })
     signal.throwIfAborted()
     if (!state.submitted) {
       if (state.next_offset !== saved.manifest.size) throw new Error(translate('workspace_files.upload_approval_incomplete'))

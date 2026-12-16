@@ -11,13 +11,13 @@ Object.defineProperty(globalThis, 'window', { value: { location }, configurable:
 after(() => { delete globalThis.location; delete globalThis.window })
 
 const cache = await mkdtemp(join(tmpdir(), 'plumego-upload-batch-test.'))
-let queueWorkspaceUploads, transferQueuedUpload, workspaceUploadBatchLimit, createWorkspaceKey, requestWorkspaceUploadApproval
+let queueWorkspaceUploads, prepareUploadBatch, transferQueuedUpload, workspaceUploadBatchLimit, createWorkspaceKey, requestWorkspaceUploadApproval
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, ws: false, watch: null } })
   try {
     const folder = '/src/features/local-runtime/files/'
-    ;({ queueWorkspaceUploads, transferQueuedUpload, workspaceUploadBatchLimit } =
+    ;({ queueWorkspaceUploads, prepareUploadBatch, transferQueuedUpload, workspaceUploadBatchLimit } =
       await server.ssrLoadModule(folder + 'workspace-upload-batch.ts'))
     ;({ createWorkspaceKey } = await server.ssrLoadModule(folder + 'workspace-crypto.ts'))
     ;({ requestWorkspaceUploadApproval } = await server.ssrLoadModule(folder + 'workspace-upload-approval.ts'))
@@ -44,23 +44,35 @@ test('keeps file order and rejects duplicate names or a selection beyond the bat
 
 test('saves the checkpoint before starting the upload and refuses to dispatch without durable storage', async (t) => {
   const call = t.mock.method(globalThis, 'fetch', async () => { assert.fail('Unexpected network request') })
-  const store = { exclusive: accept, write: async () => false }
-  await assert.rejects(transferQueuedUpload(target, site, '.', { file: file('a.txt'), offset: 0 }, store, signal, () => {
-    assert.fail('Unsaved checkpoint reported as durable')
-  }))
+  const store = { exclusive: accept, addBatch: async () => false }
+  await assert.rejects(prepareUploadBatch(target, site, '.', queueWorkspaceUploads([file('a.txt')]), store, signal, () => {}),
+    /upload_checkpoint_warning/)
   assert.equal(call.mock.callCount(), 0)
 })
 
-test('does not create a replacement for a stale or removed checkpoint', async (t) => {
+test('prepares every draft before dispatch and rechecks deletion between queue entries', async (t) => {
   const call = t.mock.method(globalThis, 'fetch', async () => { assert.fail('Unexpected network request') })
-  let deletedID
-  const entry = { file: file('a.txt'), offset: 0, checkpoint: { manifest: { id: crypto.randomUUID() } } }
-  const store = { exclusive: accept, load: async (id) => { deletedID = id } }
-  await assert.rejects(transferQueuedUpload(target, site, '.', entry, store, signal, () => {
-    assert.fail('Expired checkpoint reset without consent')
-  }))
-  assert.equal(deletedID, entry.checkpoint.manifest.id)
+  let saved = []
+  const store = { exclusive: accept, addBatch: async (values) => { saved = values; return true },
+    list: async () => saved, load: async (id) => saved.find((item) => item.manifest.id === id) }
+  const files = [file('a.txt'), file('b.txt')]
+  const prepare = (entries) => prepareUploadBatch(target, site, 'dist', entries, store, signal, () => {})
+  await prepare(queueWorkspaceUploads(files))
+  assert.deepEqual(saved.map(({ manifest }) => manifest.path), ['dist/a.txt', 'dist/b.txt'])
+  const restored = await prepare(queueWorkspaceUploads(files.toReversed(), saved))
+  assert.deepEqual(restored.map(({ upload }) => upload.manifest.id), saved.map(({ manifest }) => manifest.id))
+  await assert.rejects(prepare(queueWorkspaceUploads([files[0], new File(['change'], 'b.txt')], saved)), /upload_resume_mismatch/)
+  saved.pop()
+  await assert.rejects(transferQueuedUpload(restored[1].upload, store, signal, () => {}), /upload_draft_changed/)
   assert.equal(call.mock.callCount(), 0)
+})
+
+test('invalid or cancelled batches do not leave a partial draft list', async () => {
+  const store = { exclusive: accept, addBatch: async () => assert.fail('Unexpected storage write') }
+  const entries = queueWorkspaceUploads([file('a.txt'), file('.hidden')])
+  await assert.rejects(prepareUploadBatch(target, site, '.', entries, store, signal, () => {}), /upload_invalid/)
+  const job = new AbortController()
+  await assert.rejects(prepareUploadBatch(target, site, '.', entries, store, job.signal, () => job.abort()), { name: 'AbortError' })
 })
 
 const approvalID = '7d9b86c6-773f-4db4-b665-c2e614de0611'
@@ -104,4 +116,35 @@ test('persists recovery first and reconciles a lost submission response using th
   assert.deepEqual(await requestWorkspaceUploadApproval(target, site, approvalID, store, signal),
     { id: approvalID, checkpointRetained: false })
   assert.deepEqual(steps, [['GET', route], ['retain', approvalID], ['POST', route + '/submit'], ['GET', route], ['clear', approvalID]])
+})
+
+test('matches a reopened selection in draft order and never silently replaces missing or ambiguous originals', () => {
+  const saved = ['dist/b.txt', 'dist/a.txt'].map((path) => ({
+    manifest: { id: crypto.randomUUID(), path, size: 6 }, expiresAt: Date.now() + 60_000,
+  }))
+  const files = [file('a.txt'), file('b.txt')]
+  const queue = queueWorkspaceUploads(files, saved)
+  assert.deepEqual(queue.map((item) => item.checkpoint), saved)
+  assert.deepEqual(queue.map((item) => item.file.name), ['b.txt', 'a.txt'])
+  assert.throws(() => queueWorkspaceUploads(files.slice(0, 1), saved))
+  assert.throws(() => queueWorkspaceUploads(files, [saved[0], saved[0]]))
+  assert.throws(() => queueWorkspaceUploads([file('a.txt'), file('c.txt')], saved))
+})
+
+test('a locally prepared draft without a server reservation stays resumable and cannot be submitted', async (t) => {
+  const call = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }))
+  const store = { exclusive: accept, load: async () => approvalDraft,
+    remove: async () => assert.fail('Removed a draft waiting for quota') }
+  await assert.rejects(requestWorkspaceUploadApproval(target, site, approvalID, store, signal), /upload_approval_incomplete/)
+  assert.equal(call.mock.callCount(), 1)
+})
+
+test('rechecks receipt recovery and upload identity after another tab changes the selection', async () => {
+  let saved
+  const store = { exclusive: accept, addBatch: async (items) => { saved = items[0]; return true } }
+  const [{ upload }] = await prepareUploadBatch(target, site, '.', queueWorkspaceUploads([file('statement.txt')]), store, signal, () => {})
+  for (const updated of [{ ...saved, recoverUntil: Date.now() + 60_000 },
+    { ...saved, manifest: { ...saved.manifest, path: 'other/statement.txt' } }, { ...saved, expiresAt: Date.now() - 1000 }]) {
+    await assert.rejects(transferQueuedUpload(upload, { ...store, load: async () => updated }, signal, () => {}), /upload_draft_changed/)
+  }
 })
