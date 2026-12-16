@@ -190,6 +190,12 @@ func TestLiveNativeNginxReloadDrainsAndRollsBack(t *testing.T) {
 		t.Fatalf("the original stream did not finish after cutover: %q %v", body, err)
 	}
 
+	// 模拟现场已恢复健康，但上一次确认回执丢失。
+	state, err = control.switchRelease(ctx, root, next, first, pid)
+	if state != "active" || err != nil || signals != 1 {
+		t.Fatalf("healthy retry reloaded an already active revision: %s %v, HUP=%d", state, err, signals)
+	}
+
 	// 模拟 HUP 已生效，但候选版尚未就绪时中断。
 	if err := replaceLNMPUnits(root, bad.nginxConfigFiles(), bad.files, next.files); err != nil {
 		t.Fatal(err)
@@ -197,7 +203,7 @@ func TestLiveNativeNginxReloadDrainsAndRollsBack(t *testing.T) {
 	if err := control.signal(ctx, bad.units[2]); err != nil {
 		t.Fatal(err)
 	}
-	if err := bad.awaitNginxRevisionOrStaged(ctx, bad.site.nginxRevision()); err != nil {
+	if loaded, err := bad.awaitNginxRevisionOrStaged(ctx, bad.site.nginxRevision()); err != nil || !loaded {
 		t.Fatalf("the previously signalled revision did not load: %v", err)
 	}
 	baseline, started, err = control.resumeBaseline(ctx, root, bad, next)
@@ -206,7 +212,7 @@ func TestLiveNativeNginxReloadDrainsAndRollsBack(t *testing.T) {
 	}
 	state, err = control.switchRelease(ctx, root, bad, next, pid)
 	if state != "rolled_back" || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "HTTP 503") ||
-		signals != 4 {
+		signals != 3 {
 		t.Fatalf("unhealthy replacement was not restored to the previous revision: %s %v, HUP=%d", state, err, signals)
 	}
 	if err := next.awaitNginxRevision(ctx); err != nil {

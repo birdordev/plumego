@@ -37,14 +37,15 @@ func nextWebsiteTrafficBatch(source websiteTrafficSource, checkpoint WebsiteTraf
 		if err != nil {
 			return batch, false, err
 		}
-		anchor, err := trafficAnchor(file, old.Offset)
-		if closeErr := file.Close(); closeErr != nil {
-			return batch, false, errors.Join(err, closeErr)
+		matches, err := trafficAnchorMatches(file, old)
+		info, statErr := file.Stat()
+		if err := errors.Join(err, statErr, file.Close()); err != nil {
+			return batch, false, err
 		}
-		if err != nil || anchor != old.Anchor {
-			batch.Gap = true
+		// 扫描目录后仍可能有旧工作进程追加日志，此时留在旧文件继续采集。
+		if matches && info.Size() == old.Offset && now.Sub(info.ModTime()) >= trafficRotateGrace {
+			index++
 		}
-		index++
 	}
 	segment := segments[index]
 	file, err := openTrafficSegment(segment)
@@ -55,8 +56,11 @@ func nextWebsiteTrafficBatch(source websiteTrafficSource, checkpoint WebsiteTraf
 
 	begin := WebsiteTrafficCursor{File: segment.id}
 	if segment.id == old.File {
-		anchor, anchorErr := trafficAnchor(file, old.Offset)
-		if anchorErr != nil || anchor != old.Anchor {
+		matches, err := trafficAnchorMatches(file, old)
+		if err != nil {
+			return batch, false, err
+		}
+		if !matches {
 			batch.Gap = true
 		} else {
 			begin = old
@@ -76,7 +80,7 @@ func nextWebsiteTrafficBatch(source websiteTrafficSource, checkpoint WebsiteTraf
 	}
 	anchor, err := trafficAnchor(file, begin.Offset)
 	if err != nil || anchor != begin.Anchor {
-		return batch, false, errObservation
+		return batch, false, errors.Join(errObservation, err)
 	}
 	changed = batch.Gap || batch.Cursor != old
 	if !changed && segments[len(segments)-1].path != source.Path {
@@ -92,13 +96,24 @@ func openTrafficSegment(segment trafficSegment) (*os.File, error) {
 	}
 	info, err := file.Stat()
 	if err != nil || !os.SameFile(info, segment.info) || !privateTrafficLog(info) {
-		_ = file.Close()
-		return nil, errObservation
+		return nil, errors.Join(errObservation, err, file.Close())
 	}
 	return file, nil
 }
 
-func trafficAnchor(file *os.File, offset int64) (string, error) {
+func trafficAnchorMatches(file io.ReaderAt, cursor WebsiteTrafficCursor) (bool, error) {
+	anchor, err := trafficAnchor(file, cursor.Offset)
+	if errors.Is(err, io.EOF) {
+		// 文件截断后原游标已不存在，交由调用方标记缺口并从头读取。
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return anchor == cursor.Anchor, nil
+}
+
+func trafficAnchor(file io.ReaderAt, offset int64) (string, error) {
 	if offset == 0 {
 		return "", nil
 	}

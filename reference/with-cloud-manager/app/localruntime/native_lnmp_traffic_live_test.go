@@ -55,20 +55,34 @@ func verifyNativeLNMPTrafficLog(t *testing.T, site string, port int) {
 		}
 	}
 	checkpoint := WebsiteTrafficCheckpoint{}
-	collect := func(now time.Time) {
+	collect := func(step string, grace time.Duration) {
 		t.Helper()
-		batch, changed, err := nextWebsiteTrafficBatch(source, checkpoint, now)
-		if err != nil || !changed || !batch.valid(now) || batch.Gap || batch.Dropped != 0 || len(batch.Buckets) != 1 {
-			t.Fatalf("collect native site access log: changed=%v gap=%v dropped=%d buckets=%d err=%v", changed, batch.Gap, batch.Dropped, len(batch.Buckets), err)
+		// 响应正文读完时，工作进程可能尚未追加日志。只推进采集游标，不重发业务请求。
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			now := time.Now().Add(grace)
+			batch, changed, err := nextWebsiteTrafficBatch(source, checkpoint, now)
+			if err != nil || !batch.valid(now) || batch.Gap || batch.Dropped != 0 || len(batch.Buckets) > 1 {
+				t.Fatalf("%s: collect native site access log: changed=%v gap=%v dropped=%d buckets=%d err=%v", step, changed, batch.Gap, batch.Dropped, len(batch.Buckets), err)
+			}
+			if changed {
+				checkpoint = WebsiteTrafficCheckpoint{Revision: checkpoint.Revision + 1, Format: source.Format, Cursor: batch.Cursor}
+			}
+			if len(batch.Buckets) == 1 {
+				b := batch.Buckets[0]
+				if !changed || b.Route != "landing" || b.Requests != 1 || b.PageViews != 1 {
+					t.Fatalf("%s: unexpected site counters: %+v", step, b)
+				}
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: missing request after reading %d bytes of the current log", step, batch.Cursor.Offset)
+			}
+			time.Sleep(25 * time.Millisecond)
 		}
-		b := batch.Buckets[0]
-		if b.Route != "landing" || b.Requests != 1 || b.PageViews != 1 {
-			t.Fatalf("unexpected site counters: %+v", b)
-		}
-		checkpoint = WebsiteTrafficCheckpoint{Revision: checkpoint.Revision + 1, Format: source.Format, Cursor: batch.Cursor}
 	}
 	get()
-	collect(time.Now())
+	collect("initial", 0)
 	before, err := os.Stat(source.Path)
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +114,7 @@ func verifyNativeLNMPTrafficLog(t *testing.T, site string, port int) {
 		time.Sleep(25 * time.Millisecond)
 	}
 	get()
-	collect(time.Now())
+	collect("restart", 0)
 	after, err := os.Stat(source.Path)
 	if err != nil || !os.SameFile(before, after) {
 		t.Fatalf("Nginx restart replaced its access log: %v", err)
@@ -121,11 +135,14 @@ func verifyNativeLNMPTrafficLog(t *testing.T, site string, port int) {
 		time.Sleep(25 * time.Millisecond)
 	}
 	get()
-	collect(time.Now().Add(trafficRotateGrace + time.Second))
-	for _, path := range []string{source.Path, source.Path + ".1"} {
+	collect("rotation", trafficRotateGrace+time.Second)
+	for index, path := range []string{source.Path, source.Path + ".1"} {
 		data, err := os.ReadFile(path)
 		if err != nil || strings.Contains(string(data), query) {
 			t.Fatalf("native access log unavailable or exposed the query: %v", err)
+		}
+		if count := strings.Count(string(data), `"uri":"/index.html"`); count != index+1 {
+			t.Fatalf("log %s contains %d landing requests, want %d", filepath.Base(path), count, index+1)
 		}
 	}
 }

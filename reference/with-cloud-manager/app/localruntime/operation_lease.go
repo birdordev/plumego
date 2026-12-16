@@ -34,7 +34,7 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 		digest := leaseFingerprint(lease)
 		// 项目权限事务串行化领取，发布、卷清理和数据库恢复共享项目互斥键。
 		op, err := scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET
-			status='uncertain',lease_hash=$4,observe_after=clock_timestamp()+CASE WHEN plan->>'kind' IN ('`+projectRuntimeInstallKind+`','`+keeperApprovalKind+`','`+chRestoreKind+`','`+cacheAOFRestoreKind+`')
+			status='uncertain',lease_hash=$4,observe_after=clock_timestamp()+CASE WHEN plan->>'kind' IN ('`+nativeLNMPReleaseKind+`','`+projectRuntimeInstallKind+`','`+keeperApprovalKind+`','`+chRestoreKind+`','`+cacheAOFRestoreKind+`')
 				OR (plan->>'kind' IN ('`+workspaceCopyKind+`','`+workspaceMoveKind+`','`+workspaceRecycleKind+`') AND plan->'size'>to_jsonb($5::bigint))
 				OR (plan->>'kind'='`+workspaceArchiveKind+`' AND plan->'size'>to_jsonb(0::bigint))
 				THEN interval '3 minutes' WHEN plan->>'kind'='site-project-release' AND plan->>'action' IN ('backup-data','reclaim-data','restore-data','seed-data')

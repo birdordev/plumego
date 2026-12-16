@@ -405,6 +405,10 @@
 
 ## 原生 Nginx 重载验收记录
 
+2026-12-17 在临时 Ubuntu 24.04.4 arm64、systemd 255、Nginx 1.24.0、PHP-FPM 8.3.6 和 MySQL 8.0.46 上，启用 `CMP_TEST_NATIVE_LNMP_APPROVAL=1`、`CMP_TEST_NATIVE_LNMP_TRAFFIC=1` 和 `CMP_TEST_NATIVE_LNMP_RECOVERY=1`，以 `-count=2` 连续运行 `TestLiveNativeLNMPReleaseApproval`。两轮分别耗时 61.42 秒、62.03 秒。验证配置先于校验清单替换后只读识别中断、按原计划续办、写授权期间重启 MySQL 拒绝派发、旧版 503 拒绝发布、新版 503 回退、重启与 USR1 轮转前后访问计数、联合恢复点校验和异实例 SQL 读回。此轮没有启用 Caddy。 [联合演练步骤](docs/operations/native-lnmp-gateway.md)
+
+同机运行 `TestLiveNativeNginxReloadDrainsAndRollsBack`，修复前健康版本重复执行后 HUP 计数由 1 增至 2。修复后保持 1，已加载的异常版本只发送回退所需的 HUP，旧流式请求完整结束。另用独立 PostgreSQL 验证审批、只读核对租约与续办写授权。对应质量规则第 17–25、26–31、36–40、42、45–47 项。
+
 2026-12-15 在隔离的 Linux arm64 环境以 Nginx 1.30.6 运行 `TestLiveNativeNginxReloadDrainsAndRollsBack`。真实 Nginx 主进程收到 HUP 后，旧版流式请求完整结束，新连接读到新版就绪标记。下一版就绪探测返回 503 后，同一主进程再次重载，恢复之前的配置和校验清单，错误保留 HTTP 503 和超时原因。本次用例以独立 HTTP 上游覆盖重载事务，完整 systemd、PHP-FPM 与 MySQL 联动见独立验收用例。 [复现命令](docs/operations/native-lnmp-gateway.md)
 
 2026-12-15 在 Linux arm64、systemd 255 上连续三次运行 `TestLiveNativeLNMPDirectApprovalChangesAfterSystemdRestart`。每次启动独立瞬态服务，核对同一启动代次下计划摘要一致，再重启服务并核对启动代次与摘要均改变。完整 LNMP 发布夹具另包含写授权期间重启 MySQL 后拒绝派发的用例，须在带原生运行时的专用环境执行。 [复现命令](docs/operations/native-lnmp-gateway.md)

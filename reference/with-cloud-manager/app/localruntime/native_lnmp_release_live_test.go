@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -115,6 +117,7 @@ func TestLiveNativeLNMPReleaseApproval(t *testing.T) {
 		ready := "<?php http_response_code(503);"
 		if healthy {
 			ready = `<?php
+if (is_file(__DIR__ . "/fixture-unavailable")) { http_response_code(503); exit; }
 $db = new mysqli(getenv("DB_HOST"), getenv("DB_USER"), file_get_contents(getenv("DB_PASSWORD_FILE")), getenv("DB_NAME"), (int)getenv("DB_PORT"));
 $result = $db->query("SELECT 7 AS number");
 if ((int)$result->fetch_assoc()["number"] !== 7) { http_response_code(503); exit; }
@@ -231,7 +234,7 @@ echo "ready";
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkUnhealthyDirectRelease(t, ctx, path, direct, filepath.Join(root, "public-v1", "readyz.php"), config)
+	checkUnhealthyDirectRelease(t, ctx, path, direct, filepath.Join(root, "public-v1", "fixture-unavailable"), config, base.WebPort)
 	restartDatabase := func(ctx context.Context) error {
 		return exec.CommandContext(ctx, "/usr/bin/systemctl", "restart", "plumego-lnmp-"+site+"-mysql.service").Run()
 	}
@@ -332,12 +335,8 @@ echo "ready";
 	}
 }
 
-func checkUnhealthyDirectRelease(t *testing.T, ctx context.Context, profile string, approved delivery.NativeLNMPReleaseResult, ready, config string) {
+func checkUnhealthyDirectRelease(t *testing.T, ctx context.Context, profile string, approved delivery.NativeLNMPReleaseResult, marker, config string, port int) {
 	t.Helper()
-	currentProbe, err := os.ReadFile(ready)
-	if err != nil {
-		t.Fatal(err)
-	}
 	readConfig := func() string {
 		t.Helper()
 		body, err := os.ReadFile(filepath.Join(config, "nginx.conf"))
@@ -347,14 +346,27 @@ func checkUnhealthyDirectRelease(t *testing.T, ctx context.Context, profile stri
 		return string(body)
 	}
 	before := readConfig()
-	if err := os.WriteFile(ready, []byte("<?php http_response_code(503);"), 0644); err != nil {
+	// 通过独立标记注入故障，避免 PHP 字节码缓存继续执行原探针。
+	if err := os.WriteFile(marker, nil, 0644); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
-		if err := os.WriteFile(ready, currentProbe, 0644); err != nil {
+		if err := os.Remove(marker); err != nil {
 			t.Error(err)
 		}
 	}()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/readyz", port), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := http.Client{Timeout: 3 * time.Second}
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := response.Body.Close(); err != nil || response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("unhealthy fixture did not return HTTP 503: status=%d err=%v", response.StatusCode, err)
+	}
 	assertUnhealthy := func(result delivery.NativeLNMPReleaseResult, err error) {
 		t.Helper()
 		if err == nil || !strings.Contains(err.Error(), "HTTP 503") || result.State != "planned" || result.SHA256 != "" {

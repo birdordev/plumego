@@ -77,3 +77,21 @@ func TestAgentRestoreLeaseSurvivesInitialWindowAndStopsOnDenial(t *testing.T) {
 		}
 	})
 }
+
+func TestAcceptanceNativeLNMPObservationCoversBothRevisionChecks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var op Operation
+		op.Plan.Kind = nativeLNMPReleaseKind
+		ctx, cancel := (agent{}).operationContext(t.Context(), op, false, operationLeaseInput{})
+		defer cancel()
+		// 候选版本就绪检查和中断现场核对分别最多耗时 12 秒。
+		time.Sleep(24 * time.Second)
+		if ctx.Err() != nil {
+			t.Fatal("read-only verification expired before both probes could finish")
+		}
+		time.Sleep(3*time.Minute - 24*time.Second)
+		if ctx.Err() == nil {
+			t.Fatal("observation outlived its lease")
+		}
+	})
+}

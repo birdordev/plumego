@@ -18,7 +18,7 @@ func (a agent) operationContext(ctx context.Context, op Operation, execute bool,
 		if op.Plan.projectDataOperation() {
 			return context.WithTimeout(ctx, 14*time.Minute)
 		}
-		if op.Plan.Kind == projectRuntimeInstallKind || op.Plan.Kind == keeperApprovalKind || op.Plan.Kind == chRestoreKind || op.Plan.Kind == cacheAOFRestoreKind ||
+		if op.Plan.Kind == nativeLNMPReleaseKind || op.Plan.Kind == projectRuntimeInstallKind || op.Plan.Kind == keeperApprovalKind || op.Plan.Kind == chRestoreKind || op.Plan.Kind == cacheAOFRestoreKind ||
 			(op.Plan.Kind == workspaceCopyKind || op.Plan.Kind == workspaceMoveKind || op.Plan.Kind == workspaceRecycleKind) && op.Plan.Size > delivery.WorkspaceDownloadLimit ||
 			op.Plan.Kind == workspaceArchiveKind && op.Plan.Size > 0 {
 			return context.WithTimeout(ctx, 2*time.Minute+30*time.Second)

@@ -34,7 +34,7 @@ func (c lnmpNginxControl) resumeBaseline(ctx context.Context, units *os.Root, ca
 	if err != nil {
 		return baseline, true, err
 	}
-	if err := previous.awaitNginxRevisionOrStaged(ctx, candidate.site.nginxRevision()); err != nil {
+	if _, err := previous.awaitNginxRevisionOrStaged(ctx, candidate.site.nginxRevision()); err != nil {
 		return baseline, true, errors.Join(errLNMPRelease, err)
 	}
 	current, err := c.invocations(ctx, candidate.units)
@@ -68,19 +68,31 @@ func checkLNMPReloadFiles(root *os.Root, candidate, previous nativeLNMPRelease) 
 }
 
 func (c lnmpNginxControl) switchRelease(ctx context.Context, root *os.Root, candidate, previous nativeLNMPRelease, initial string) (string, error) {
-	err := c.applyRevision(ctx, root, candidate, previous, initial)
+	started, err := checkLNMPReloadFiles(root, candidate, previous)
+	if err != nil {
+		return "planned", err
+	}
+	loaded := false
+	if started {
+		// 回执可能在 HUP 生效后丢失。只补齐缺失的文件，不重复重载已生效的配置。
+		loaded, err = previous.awaitNginxRevisionOrStaged(ctx, candidate.site.nginxRevision())
+		if err != nil {
+			return "planned", errors.Join(errLNMPRelease, err)
+		}
+	}
+	err = c.applyRevision(ctx, root, candidate, previous, initial, loaded)
 	if err == nil {
 		return "active", nil
 	}
 	restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 	defer cancel()
-	if rollbackErr := c.applyRevision(restore, root, previous, candidate, initial); rollbackErr != nil {
+	if rollbackErr := c.applyRevision(restore, root, previous, candidate, initial, false); rollbackErr != nil {
 		return "rollback_failed", errors.Join(err, rollbackErr)
 	}
 	return "rolled_back", err
 }
 
-func (c lnmpNginxControl) applyRevision(ctx context.Context, root *os.Root, r, old nativeLNMPRelease, initial string) error {
+func (c lnmpNginxControl) applyRevision(ctx context.Context, root *os.Root, r, old nativeLNMPRelease, initial string, loaded bool) error {
 	// Accept each file only if it matches one of the two approved releases,
 	// including after an interrupted write of the config and checksum pair.
 	current, err := c.invocations(ctx, r.units)
@@ -90,8 +102,10 @@ func (c lnmpNginxControl) applyRevision(ctx context.Context, root *os.Root, r, o
 	if err := replaceLNMPUnits(root, r.nginxConfigFiles(), r.files, old.files); err != nil {
 		return err
 	}
-	if err := c.signal(ctx, r.units[2]); err != nil {
-		return err
+	if !loaded {
+		if err := c.signal(ctx, r.units[2]); err != nil {
+			return err
+		}
 	}
 	if err := r.awaitNginxRevision(ctx); err != nil {
 		return fmt.Errorf("native LNMP Nginx revision did not pass readiness: %w", err)
@@ -104,10 +118,11 @@ func (c lnmpNginxControl) applyRevision(ctx context.Context, root *os.Root, r, o
 }
 
 func (r nativeLNMPRelease) awaitNginxRevision(ctx context.Context) error {
-	return r.awaitNginxRevisionOrStaged(ctx, "")
+	_, err := r.awaitNginxRevisionOrStaged(ctx, "")
+	return err
 }
 
-func (r nativeLNMPRelease) awaitNginxRevisionOrStaged(ctx context.Context, staged string) error {
+func (r nativeLNMPRelease) awaitNginxRevisionOrStaged(ctx context.Context, staged string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	dialer := net.Dialer{Timeout: time.Second}
@@ -120,27 +135,28 @@ func (r nativeLNMPRelease) awaitNginxRevisionOrStaged(ctx context.Context, stage
 	for ctx.Err() == nil {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
-			return err
+			return false, err
 		}
 		res, err := client.Do(req)
 		switch {
 		case err != nil && ctx.Err() != nil:
-			return errors.Join(ctx.Err(), lastErr, err)
+			return false, errors.Join(ctx.Err(), lastErr, err)
 		case err != nil:
 			lastErr = err
 		default:
-			lastErr = errors.Join(checkNginxRevision(res.StatusCode, res.Header.Values(lnmpNginxRevisionHeader), want, staged), res.Body.Close())
+			revisions := res.Header.Values(lnmpNginxRevisionHeader)
+			lastErr = errors.Join(checkNginxRevision(res.StatusCode, revisions, want, staged), res.Body.Close())
 			if lastErr == nil {
-				return ctx.Err()
+				return staged != "" && slices.Equal(revisions, []string{staged}), ctx.Err()
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return errors.Join(ctx.Err(), lastErr)
+			return false, errors.Join(ctx.Err(), lastErr)
 		case <-ticker.C:
 		}
 	}
-	return errors.Join(ctx.Err(), lastErr)
+	return false, errors.Join(ctx.Err(), lastErr)
 }
 
 func checkNginxRevision(status int, revisions []string, want, staged string) error {

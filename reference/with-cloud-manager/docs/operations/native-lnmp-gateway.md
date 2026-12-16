@@ -81,12 +81,12 @@ TMPDIR=/var/lib/plm-lnmp-test CMP_TEST_NATIVE_LNMP_ALTERNATE_PHP=/path/to/php84/
   go test ./app/localruntime -run '^TestLiveNativeLNMPParallelPHPVersions$' -count=1 -v
 ```
 
-在隔离的 root Linux 环境，可用 `CMP_TEST_NATIVE_NGINX=/usr/sbin/nginx go test ./app/delivery -run '^TestLiveNativeNginxReloadDrainsAndRollsBack$' -count=1 -v` 验证 Nginx 平滑重载。用例在配置已替换但校验清单尚未更新时续办，向真实 Nginx 主进程发送 HUP，核对旧流式请求完整结束、新连接读到新版。另一次在 HUP 生效后模拟中断，确认新版持续返回 503 会恢复前一版配置和校验清单。此用例用进程号模拟服务启动代次，并单独注入代次变化、配置和单元文件偏差，验证续办被拒绝。上面的完整 LNMP 演练用于核验 systemd、PHP-FPM、MySQL 和网关的联动。
+在隔离的 root Linux 环境，可用 `CMP_TEST_NATIVE_NGINX=/usr/sbin/nginx go test ./app/delivery -run '^TestLiveNativeNginxReloadDrainsAndRollsBack$' -count=1 -v` 验证 Nginx 平滑重载。用例在配置已替换但校验清单尚未更新时续办，向真实 Nginx 主进程发送 HUP，核对旧流式请求完整结束、新连接读到新版。随后重试已生效的计划，核对主进程只收到一次 HUP。另一次在 HUP 生效后模拟中断，确认新版持续返回 503 时仅发送回退所需的 HUP，恢复前一版配置和校验清单。此用例用进程号模拟服务启动代次，并单独注入代次变化、配置和单元文件偏差，验证续办被拒绝。上面的完整 LNMP 演练用于核验 systemd、PHP-FPM、MySQL 和网关的联动。
 
 在带 systemd 的专用 Linux 环境，以 root 运行 `CMP_TEST_NATIVE_LNMP_RUNTIME_FENCE=1 go test ./app/delivery -run '^TestLiveNativeLNMPDirectApprovalChangesAfterSystemdRestart$' -count=1 -v`，验证同一服务的启动代次可稳定复算，且重启会使直执行摘要失效。完整 LNMP 演练会在保持服务进程存活的情况下让旧版本返回 503，验证命令行计划和已取得摘要的执行都拒绝发布并保留旧配置。恢复探针后，用例通过命令行完成平滑升级和回退。演练还会在写授权回调期间重启 MySQL，检查连接器重新读取现场状态后拒绝派发。
 
 ### 在控制台续办中断的平滑切换
 
-连接器失联后先只读核对。已完整生效的新版可以按实结案。原版仍在服务且文件完整时，操作显示原版仍在服务。只有原操作已经取得写授权、计划要求就绪证据、配置或校验清单已有候选版内容，且现场的主机、服务代次和制品均匹配时，才可报告 `nginx_reload_pending`。核对本身不会发送 HUP。
+连接器失联后先只读核对。已完整生效的新版可以按实结案。原版仍在服务且文件完整时，操作显示原版仍在服务。只有原操作已经取得写授权、计划要求就绪证据、配置或校验清单已有候选版内容，且现场的主机、服务代次和制品均匹配时，才可报告 `nginx_reload_pending`。核对本身不会发送 HUP。原生 LNMP 发布的只读核对最多运行 150 秒，中心预留 3 分钟，供连接器完成制品读取、业务探测和回执上报。
 
-原租约到期后，由申请人以外的审批人在操作详情选择「批准继续切换 Nginx 配置」。中心保留原操作编号和计划摘要，废止旧租约。连接器须保留原本地操作日志，并使用新租约以 `resume-nginx-reload` 模式重新获取写授权。授权前后都检查现场，若已恢复为完整旧版则拒绝继续写入。续办仍执行就绪检查和失败回退。首次安装及重启式发布不支持这个操作。中心、控制台与连接器须同步升级。
+原租约到期后，由申请人以外的审批人在操作详情选择「批准继续切换 Nginx 配置」。中心保留原操作编号和计划摘要，废止旧租约。连接器须保留原本地操作日志，并使用新租约以 `resume-nginx-reload` 模式重新获取写授权。授权前后都检查现场，若已恢复为完整旧版则拒绝继续写入。续办时，如果新连接已经读到唯一的候选版标记，连接器会核对并补齐配置和校验清单，跳过重复 HUP。仍须通过独立的业务就绪检查，持续失败则回退。首次安装及重启式发布不支持这个操作。中心、控制台与连接器须同步升级。

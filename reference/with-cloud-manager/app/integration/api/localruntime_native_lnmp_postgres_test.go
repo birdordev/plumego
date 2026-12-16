@@ -180,6 +180,11 @@ func TestNativeLNMPApprovalRequiresTargetLease(t *testing.T) {
 	if work.Mode != "observe" || work.Lease == executionLease {
 		t.Fatal("missing reload observation lease")
 	}
+	var enoughTime bool
+	if err := db.QueryRowContext(t.Context(), `SELECT observe_after >= clock_timestamp()+interval '150 seconds'
+		FROM cmp_local_operations WHERE operation_id=$1`, request.ID).Scan(&enoughTime); err != nil || !enoughTime {
+		t.Fatalf("observation lease does not cover the native readiness deadline: %v", err)
+	}
 	observationLease := work.Lease
 	send("PUT", item+"/receipt", "agent", pending(), 200, nil)
 	send("PUT", item+"/review", "admin", resume, 403, nil)

@@ -4,6 +4,7 @@ package localruntime
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -156,4 +157,43 @@ func TestWebsiteTrafficNativeLogAcceptance(t *testing.T) {
 			trafficTestWrite(t, filepath.Join(directory, format+".batch.json"), string(raw))
 		})
 	}
+}
+
+func TestTrafficAnchorDistinguishesTruncationFromReadFailure(t *testing.T) {
+	cursor := WebsiteTrafficCursor{Offset: 10, Anchor: strings.Repeat("a", 64)}
+	if matches, err := trafficAnchorMatches(strings.NewReader("short"), cursor); err != nil || matches {
+		t.Fatalf("truncated cursor: matched=%v err=%v", matches, err)
+	}
+	file, err := os.CreateTemp(t.TempDir(), "log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if matches, err := trafficAnchorMatches(file, cursor); !errors.Is(err, os.ErrClosed) || matches {
+		t.Fatalf("read failure was treated as a log rewrite: matched=%v err=%v", matches, err)
+	}
+}
+
+func TestTrafficReplaysRewrittenRotatedLogBeforeActive(t *testing.T) {
+	now := time.Now()
+	source := websiteTrafficSource{Name: "site", Format: "nginx", Path: filepath.Join(t.TempDir(), "access.jsonl"), Routes: map[string]string{"/first": "first", "/other": "other", "/new": "new"}}
+	trafficTestWrite(t, source.Path, trafficTestLine(now, "/first"))
+	_, checkpoint := trafficTestRead(t, source, WebsiteTrafficCheckpoint{}, now, true)
+	if err := os.Rename(source.Path, source.Path+".1"); err != nil {
+		t.Fatal(err)
+	}
+	trafficTestWrite(t, source.Path+".1", trafficTestLine(now, "/other"))
+	trafficTestWrite(t, source.Path, trafficTestLine(now, "/new"))
+	later := now.Add(trafficRotateGrace + time.Second)
+	batch, checkpoint := trafficTestRead(t, source, checkpoint, later, true)
+	if !batch.Gap || len(batch.Buckets) != 1 || batch.Buckets[0].Route != "other" {
+		t.Fatalf("lost rewritten log: %+v", batch)
+	}
+	batch, checkpoint = trafficTestRead(t, source, checkpoint, later, true)
+	if batch.Gap || len(batch.Buckets) != 1 || batch.Buckets[0].Route != "new" {
+		t.Fatalf("lost active log: %+v", batch)
+	}
+	trafficTestRead(t, source, checkpoint, later, false)
 }
