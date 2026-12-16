@@ -1,10 +1,11 @@
 {
   "container_monitor.title": "Container monitoring",
-  "container_monitor.intro": "Inspect Docker and Colima containerd workloads, including Compose services and standalone containers.",
+  "container_monitor.intro": "Inspect Docker, Podman and Colima containerd workloads, including Compose services and standalone containers.",
   "container_monitor.navigation": "Workload monitoring",
   "container_monitor.source": "Runtime source",
   "container_monitor.no_source": "No container monitoring source is registered.",
   "container_monitor.source_colima": "{{0}} · Colima {{1}}",
+  "container_monitor.source_podman": "{{0}} · Podman",
   "container_monitor.source_docker": "{{0}} · Docker",
   "container_monitor.source_current": "Engine data current",
   "container_monitor.source_stale": "Engine data stale",
@@ -50,5 +51,6 @@
   "container_monitor.alert_aligned": "Container recovered or was removed",
   "container_monitor.alert_ended": "Container monitoring ended",
   "container_monitor.source_containerd": "{{0}} · Colima {{1}} · containerd namespace {{2}}",
+  "container_monitor.alert_podman_unhealthy": "Persistently unhealthy Podman container",
   "container_monitor.alert_containerd_unhealthy": "Persistently unhealthy containerd container"
 }

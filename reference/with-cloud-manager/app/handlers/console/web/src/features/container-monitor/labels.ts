@@ -39,6 +39,7 @@ export function formattedSample(sample: ContainerSample | undefined, metric: Met
 }
 
 export function engineLabel(source: ContainerSource) {
+  if (source.runtime === 'podman') return translate('container_monitor.source_podman', source.engine)
   if (source.runtime === 'containerd') {
     return translate('container_monitor.source_containerd', source.engine, source.colima ?? '—', source.namespace ?? '—')
   }

@@ -28,7 +28,7 @@ export function ManagedRuntimeWorkspace({ base, project, connector, admin, runti
   const target = base + '/local-connectors/' + encodeURIComponent(connector)
   const delivery = new URLSearchParams({ connector, delivery: '1' })
   const workflows: Workflow[] = ['inventory', 'registries']
-  if (runtime === 'docker') workflows.push('monitoring')
+  workflows.push('monitoring')
   if (admin) {
     workflows.push('compose', 'container', 'resources')
   }
@@ -46,7 +46,7 @@ export function ManagedRuntimeWorkspace({ base, project, connector, admin, runti
       </a>
     </div>
     {activeView === 'inventory' ? <RuntimeInventory target={target} runtime={runtime} /> : null}
-    {activeView === 'monitoring' ? <ContainerSourceLinks base={base} project={project} connector={connector} runtime="docker" /> : null}
+    {activeView === 'monitoring' ? <ContainerSourceLinks base={base} project={project} connector={connector} runtime={runtime} /> : null}
     {activeView === 'compose' ? <ComposeCatalogPanel connector={target} saved={setSubmitted} runtime={runtime} /> : null}
     {activeView === 'container' ? <ContainerLifecyclePanel connector={target} saved={setSubmitted} runtime={runtime} /> : null}
     {activeView === 'registries' ? <RegistrySettingsPanel connector={target} admin={admin} /> : null}

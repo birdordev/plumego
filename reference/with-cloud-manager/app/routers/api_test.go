@@ -623,6 +623,9 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	if err := localruntime.MigrateRecoveryAlerts(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	if err := localruntime.MigratePodmanContainerMonitor(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	if err := alerts.MigrateMaintenance(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}

@@ -51,7 +51,7 @@ func EvaluateContainerAlerts(ctx context.Context, tx *sql.Tx, tenant, project st
 			FROM cmp_project_alerts a LEFT JOIN sources src ON
 				(src.connector_id,src.engine)=(split_part(a.subject_id,'/',1),split_part(a.subject_id,'/',2))
 				AND a.rule=src.rule
-			WHERE (a.tenant_id,a.project_id)=($1,$2) AND a.rule IN ('docker_container_unhealthy','containerd_container_unhealthy')
+			WHERE (a.tenant_id,a.project_id)=($1,$2) AND a.rule IN ('docker_container_unhealthy','containerd_container_unhealthy','podman_container_unhealthy')
 				AND a.resolved_at IS NULL
 				AND (src.connector_id IS NULL OR src.revoked_at IS NOT NULL OR
 				(src.fresh AND NOT src.unhealthy_since ? split_part(a.subject_id,'/',3)))

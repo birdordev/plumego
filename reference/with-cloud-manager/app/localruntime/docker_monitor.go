@@ -10,14 +10,16 @@ import (
 )
 
 type dockerMonitorFeed struct {
-	source   dockerSource
-	previous map[string]dockerMeasurement
+	measurementErr error
+	source         dockerSource
+	previous       map[string]dockerMeasurement
 }
 
 func (a agent) pollDockerMonitor(ctx context.Context, feed *dockerMonitorFeed) error {
 	source := feed.source
-	report := ContainerReport{Identity: digest([]byte(source.EngineID)), Colima: source.ColimaProfile}
-	return a.pollContainerReport(ctx, source.Name, report, source.MonitorLogs, func(ctx context.Context) ([]MonitoredContainer, error) {
+	report := ContainerReport{Runtime: source.Runtime, Identity: digest([]byte(source.EngineID)), Colima: source.ColimaProfile}
+	feed.measurementErr = nil
+	err := a.pollContainerReport(ctx, source.Name, report, source.MonitorLogs, func(ctx context.Context) ([]MonitoredContainer, error) {
 		client, closeClient, err := localDockerClient(source.Socket)
 		if err != nil {
 			return nil, err
@@ -25,16 +27,26 @@ func (a agent) pollDockerMonitor(ctx context.Context, feed *dockerMonitorFeed) e
 		defer closeClient()
 		return feed.observe(ctx, client, "http://docker")
 	})
+	return errors.Join(err, feed.measurementErr)
 }
 
-func dockerEngineMatches(ctx context.Context, client *http.Client, base, expected string) bool {
+func (source dockerSource) verifyEngine(ctx context.Context, client *http.Client, base string) error {
 	var info struct{ ID string }
-	return dockerGet(ctx, client, base, "/info", "", &info) == nil && info.ID == expected
+	var err error
+	if source.Runtime == "podman" {
+		info.ID, err = runtimeIdentity(ctx, client, "podman")
+	} else {
+		err = dockerGet(ctx, client, base, "/info", "", &info)
+	}
+	if err != nil || info.ID != source.EngineID {
+		return errors.Join(errObservation, err)
+	}
+	return nil
 }
 
 func (f *dockerMonitorFeed) observe(ctx context.Context, client *http.Client, base string) ([]MonitoredContainer, error) {
-	if !dockerEngineMatches(ctx, client, base, f.source.EngineID) {
-		return nil, errObservation
+	if err := f.source.verifyEngine(ctx, client, base); err != nil {
+		return nil, err
 	}
 	var inventory []dockerContainer
 	if err := dockerGet(ctx, client, base, "/containers/json", "all=1", &inventory); err != nil {
@@ -52,9 +64,10 @@ func (f *dockerMonitorFeed) observe(ctx context.Context, client *http.Client, ba
 	}
 
 	type observation struct {
-		item  MonitoredContainer
-		stats dockerMeasurement
-		err   error
+		item     MonitoredContainer
+		stats    dockerMeasurement
+		statsErr error
+		err      error
 	}
 	results := make([]observation, len(ids))
 	var group sync.WaitGroup
@@ -70,19 +83,24 @@ func (f *dockerMonitorFeed) observe(ctx context.Context, client *http.Client, ba
 				}
 				item.item = inspected.container()
 				if item.item.Running() && item.item.Started != nil {
-					item.stats = collectContainerMeasurement(ctx, client, base, inspected, *item.item.Started)
+					item.stats, item.statsErr = collectContainerMeasurement(ctx, client, base, inspected, *item.item.Started)
+					item.stats.podman = f.source.Runtime == "podman"
 					item.item.Usage = item.stats.sample(f.previous[item.item.ID])
 				}
 			}
 		})
 	}
 	group.Wait()
-	if !dockerEngineMatches(ctx, client, base, f.source.EngineID) {
-		return nil, errObservation
+	if err := f.source.verifyEngine(ctx, client, base); err != nil {
+		return nil, err
 	}
 	items := make([]MonitoredContainer, 0, len(ids))
 	next := make(map[string]dockerMeasurement, len(ids))
+	f.measurementErr = nil
 	for _, result := range results {
+		if result.statsErr != nil {
+			f.measurementErr = errors.Join(f.measurementErr, result.statsErr)
+		}
 		if errors.Is(result.err, errDockerAbsent) {
 			continue
 		}
@@ -91,6 +109,7 @@ func (f *dockerMonitorFeed) observe(ctx context.Context, client *http.Client, ba
 		}
 		if result.item.Usage != nil && !result.item.Usage.valid(*result.item.Started, time.Now()) {
 			result.item.Usage = nil
+			f.measurementErr = errors.Join(f.measurementErr, errObservation)
 		}
 		if !result.item.valid(time.Now()) {
 			return nil, errObservation
@@ -162,7 +181,7 @@ func (item dockerInspect) container() MonitoredContainer {
 	if !item.State.StartedAt.IsZero() {
 		result.Started = &item.State.StartedAt
 	}
-	if item.State.Health != nil {
+	if item.State.Health != nil && item.State.Health.Status != "" {
 		result.Health = item.State.Health.Status
 	}
 	if result.State == "exited" || result.State == "dead" {

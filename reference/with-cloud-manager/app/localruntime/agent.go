@@ -219,10 +219,10 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 	}
 	for _, source := range a.config.monitoredDockerSources() {
 		feed := &dockerMonitorFeed{source: source}
-		monitor("Docker container monitoring observation did not complete", 20*time.Second, false,
+		monitor("container observation or usage sampling failed", 20*time.Second, false,
 			func(ctx context.Context) error { return a.pollDockerMonitor(ctx, feed) })
 		if source.MonitorLogs {
-			monitor("Docker log request did not complete", 4*time.Second, false,
+			monitor("container log request did not complete", 4*time.Second, false,
 				func(ctx context.Context) error { return a.pollDockerLogs(ctx, source) })
 		}
 	}

@@ -616,3 +616,11 @@ Chrome 在简中、繁中和英文界面使用模拟文件接口及真实 Indexe
 2026-12-17 在 macOS arm64 使用本机回环地址、Caddy 2.11.9、Pebble 2.8.0 和 PostgreSQL 18.4，带竞态检查运行扩展后的 `TestAcceptanceACMERenewalFailureAndRecovery`，耗时 132.02 秒。实际 HTTP-01 首次签发后由隔离中继拒绝续期，拒签期间 242 次独立 HTTPS 探测均确认原证书。解除拒签后核对签名恢复通知和历史 API，按时间依次匹配原证书有效、同一指纹临期、新指纹有效，三个阶段的站点均返回 204。
 
 `TestWebsiteCertificateHistory`、`TestWebsiteCertificateAlertsAndRecovery`、`TestAcceptancePostgresReadiness` 通过。另用模拟接口在 Chrome 核对三语控制台按需读取、采集或握手失败前后的指纹对照和切换来源。未在公网 CA 或目标机房执行。
+
+### Podman 容器监控
+
+在隔离的 Linux 非 root 账号下使用独立 Podman 套接字。准备名为 `testapp` 的运行中容器，设置 `com.docker.compose.project=check` 和 `com.docker.compose.service=web`，启动时仅输出一行 `starting`。另起一个不带标签的容器验证范围隔离。设置 `CMP_TEST_PODMAN_MONITOR_SOCKET`，执行 `go test -count=1 -run '^TestLivePodmanMonitor$' ./app/localruntime`。默认要求读取真实统计。
+
+本轮在 Colima 嵌套环境以 UID 1000 使用 rootless Podman 6.2.1，验证项目范围、运行状态、结构化启动日志、跨项目拒绝和错误引擎拒绝。该环境没有为子容器提供 cgroup，统计接口返回 HTTP 409，使用 `CMP_TEST_PODMAN_NO_CGROUP=1` 验证状态保留、错误可见和用量缺失。CPU、内存及收发速率计算由 `TestPodmanMeasurement` 验证。仍需在支持 cgroup 的站点执行默认模式。
+
+使用独立测试库设置 `CLOUD_MANAGER_TEST_DATABASE_URL`，执行 `go test -race -count=1 -run '^TestAcceptancePodmanMonitor$' ./app/integration/api` 验证监控来源、租户权限、历史、日志租约、持续异常告警、断联保留和同名替换。

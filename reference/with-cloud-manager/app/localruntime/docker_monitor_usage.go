@@ -2,6 +2,7 @@ package localruntime
 
 import (
 	"context"
+	"errors"
 	"math"
 	"net/http"
 	"strings"
@@ -16,12 +17,13 @@ type dockerNetworkStats struct {
 type dockerMeasurement struct {
 	dockerStats
 	started time.Time
+	podman  bool
 }
 
-func collectContainerMeasurement(ctx context.Context, client *http.Client, base string, item dockerInspect, started time.Time) dockerMeasurement {
+func collectContainerMeasurement(ctx context.Context, client *http.Client, base string, item dockerInspect, started time.Time) (dockerMeasurement, error) {
 	result := dockerMeasurement{started: started}
 	if err := dockerGet(ctx, client, base, "/containers/"+item.ID+"/stats", "stream=false&one-shot=true", &result.dockerStats); err != nil || result.Read.Before(started) {
-		return dockerMeasurement{}
+		return dockerMeasurement{}, errors.Join(errObservation, err)
 	}
 	if item.HostConfig.NetworkMode == "host" || strings.HasPrefix(item.HostConfig.NetworkMode, "container:") {
 		result.Networks = nil
@@ -33,9 +35,9 @@ func collectContainerMeasurement(ctx context.Context, client *http.Client, base 
 	}
 	if err := dockerGet(ctx, client, base, "/containers/"+item.ID+"/json", "", &after); err != nil ||
 		after.ID != item.ID || !after.State.StartedAt.Equal(started) {
-		return dockerMeasurement{}
+		return dockerMeasurement{}, errors.Join(errObservation, err)
 	}
-	return result
+	return result, nil
 }
 
 func (m dockerMeasurement) sample(previous dockerMeasurement) *ContainerSample {
@@ -50,6 +52,10 @@ func (m dockerMeasurement) sample(previous dockerMeasurement) *ContainerSample {
 	if m.started.Equal(previous.started) && window >= time.Millisecond && window <= 5*time.Minute {
 		if result.CPU == nil {
 			result.CPU = m.CPU.milli(previous.CPU, window)
+		}
+		if m.podman && previous.podman && m.CPU.System == 0 && previous.CPU.System == 0 && previous.CPU.CPUUsage.Total > 0 && m.CPU.CPUUsage.Total >= previous.CPU.CPUUsage.Total {
+			milli := int64(math.Round(float64(m.CPU.CPUUsage.Total-previous.CPU.CPUUsage.Total) * 1000 / float64(window)))
+			result.CPU = &milli
 		}
 		result.RX, result.TX = networkRates(previous.Networks, m.Networks, window)
 	}

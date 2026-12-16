@@ -93,6 +93,10 @@ func (r ContainerReport) valid(now time.Time) bool {
 		if r.Namespace != "" {
 			return false
 		}
+	case "podman":
+		if r.Namespace != "" || r.Colima != "" {
+			return false
+		}
 	case "containerd":
 		if r.Colima == "" || !validLabel.MatchString(r.Namespace) {
 			return false

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,13 +27,13 @@ func (a agent) pollDockerLogs(ctx context.Context, source dockerSource) error {
 	})
 }
 
-func dockerDiagnosticLines(ctx context.Context, client *http.Client, base string, source dockerSource, work ContainerLog) ([]provider.DiagnosticLine, error) {
-	if !dockerEngineMatches(ctx, client, base, source.EngineID) {
-		return nil, errObservation
+func dockerDiagnosticLines(ctx context.Context, client *http.Client, base string, source dockerSource, work ContainerLog) (lines []provider.DiagnosticLine, retErr error) {
+	if err := source.verifyEngine(ctx, client, base); err != nil {
+		return nil, err
 	}
 	before, err := inspectMonitoredContainer(ctx, client, base, source, work.UID)
 	if err != nil || !sameContainerStart(before.State.StartedAt, work.Started) {
-		return nil, errObservation
+		return nil, errors.Join(errObservation, err)
 	}
 	since := fmt.Sprintf("%d.%09d", work.Started.Unix(), work.Started.Nanosecond())
 	query := url.Values{"stdout": {"true"}, "stderr": {"true"}, "timestamps": {"true"}, "tail": {strconv.Itoa(work.Lines)}, "since": {since}}
@@ -44,18 +45,21 @@ func dockerDiagnosticLines(ctx context.Context, client *http.Client, base string
 	if err != nil {
 		return nil, errObservation
 	}
-	defer func() { _ = response.Body.Close() }()
+	defer func() { retErr = errors.Join(retErr, response.Body.Close()) }()
 	if response.StatusCode != http.StatusOK {
 		return nil, errObservation
 	}
 	const budget = 64 << 10
 	raw, err := io.ReadAll(io.LimitReader(response.Body, budget+1))
 	if err != nil || len(raw) > budget {
-		return nil, errObservation
+		return nil, errors.Join(errObservation, err)
 	}
 	after, err := inspectMonitoredContainer(ctx, client, base, source, work.UID)
-	if err != nil || !sameContainerStart(after.State.StartedAt, work.Started) || !dockerEngineMatches(ctx, client, base, source.EngineID) {
-		return nil, errObservation
+	if err != nil || !sameContainerStart(after.State.StartedAt, work.Started) {
+		return nil, errors.Join(errObservation, err)
+	}
+	if err := source.verifyEngine(ctx, client, base); err != nil {
+		return nil, err
 	}
 	result, err := projectDockerLogs(raw, before.Config.Tty, work.Lines)
 	if err != nil {

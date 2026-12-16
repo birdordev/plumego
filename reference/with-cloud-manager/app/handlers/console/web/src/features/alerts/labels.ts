@@ -135,6 +135,7 @@ const projectAlertRules = {
   [podNamespaceThresholdRule]: translate('pod_threshold.title'),
   [containerThresholdAlertRule]: translate('container_threshold.title'),
   docker_container_unhealthy: translate('container_monitor.alert_unhealthy'),
+  podman_container_unhealthy: translate('container_monitor.alert_podman_unhealthy'),
   containerd_container_unhealthy: translate('container_monitor.alert_containerd_unhealthy'),
 }
 
@@ -264,7 +265,7 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
 }
 
 export function isContainerAlertRule(rule: string) {
-  return rule === 'docker_container_unhealthy' || rule === 'containerd_container_unhealthy'
+  return rule === 'docker_container_unhealthy' || rule === 'containerd_container_unhealthy' || rule === 'podman_container_unhealthy'
 }
 
 export function hostThresholdAlertSource(rule: string, source: string | undefined) {

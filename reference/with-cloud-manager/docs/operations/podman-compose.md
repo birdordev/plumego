@@ -1,5 +1,7 @@
 # Podman Compose
 
+如需查看状态、历史用量和日志诊断，请另外配置[Podman 监控来源](../resources/container-monitor.md#linux-podman)。
+
 Linux 连接器可以通过 Podman 的 Docker 兼容 Unix 套接字管理 Compose。运行 `site-delivery container-engine-id -engine-runtime podman -engine-socket "$socket"` 记录站点、存储目录和引擎身份。目标配置填写 `"runtime": "podman"`，`binary` 指向支持 JSON 配置、预演和等待就绪的 Docker Compose 可执行文件。
 
 将相同的套接字、引擎身份以及允许部署的项目登记到连接器的 `podman_compose`，并在 `compose_profiles` 登记各版本私有配置。

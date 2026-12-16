@@ -5,7 +5,7 @@ import { time } from '@/shared/api/fields'
 const count = z.number().int().nonnegative()
 export const sourceSchema = z.object({
   connector: z.string(), engine: z.string(), colima: z.string().optional(),
-  runtime: z.enum(['docker', 'containerd']).default('docker'), namespace: z.string().optional(),
+  runtime: z.enum(['docker', 'containerd', 'podman']).default('docker'), namespace: z.string().optional(),
   status: z.enum(['current', 'stale', 'unavailable', 'revoked']),
   observed_at: time.optional(), logs_available: z.boolean(),
 })

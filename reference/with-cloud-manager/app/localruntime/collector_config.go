@@ -92,6 +92,7 @@ type vmSource struct {
 }
 
 type dockerSource struct {
+	Runtime       string   `json:"runtime,omitempty"`
 	CollectStats  bool     `json:"collect_stats,omitempty"`
 	Socket        string   `json:"socket"`
 	EngineID      string   `json:"engine_id"`
@@ -187,6 +188,9 @@ func (cfg collectorConfig) validContainerSources() bool {
 		backends[i].Monitor = true
 	}
 	if cfg.Docker != nil {
+		if cfg.Docker.Runtime != "" && cfg.Docker.Runtime != "docker" {
+			return false
+		}
 		backends = append(backends, *cfg.Docker)
 	}
 	names, engines, sockets := map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -194,6 +198,15 @@ func (cfg collectorConfig) validContainerSources() bool {
 		return false
 	}
 	for _, source := range backends {
+		switch source.Runtime {
+		case "", "docker":
+		case "podman":
+			if !validSHA(source.EngineID) || source.ColimaProfile != "" {
+				return false
+			}
+		default:
+			return false
+		}
 		if !cleanAbsolute(source.Socket) || !validAssetID.MatchString(source.EngineID) ||
 			!validLabel.MatchString(source.Name) || names[source.Name] || engines[source.EngineID] || sockets[source.Socket] {
 			return false

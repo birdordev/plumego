@@ -1,10 +1,11 @@
 {
   "container_monitor.title": "容器監控",
-  "container_monitor.intro": "查看 Docker 和 Colima containerd 的 Compose 服務與獨立容器狀態、用量與診斷。",
+  "container_monitor.intro": "查看 Docker、Podman 和 Colima containerd 的 Compose 服務與獨立容器狀態、用量與診斷。",
   "container_monitor.navigation": "工作負載監控",
   "container_monitor.source": "執行環境來源",
   "container_monitor.no_source": "暫無已登記的容器監控來源。",
   "container_monitor.source_colima": "{{0}} · Colima {{1}}",
+  "container_monitor.source_podman": "{{0}} · Podman",
   "container_monitor.source_docker": "{{0}} · Docker",
   "container_monitor.source_current": "引擎資料正常",
   "container_monitor.source_stale": "引擎資料已過期",
@@ -50,5 +51,6 @@
   "container_monitor.alert_aligned": "容器已復原或移除",
   "container_monitor.alert_ended": "容器監控已結束",
   "container_monitor.source_containerd": "{{0}} · Colima {{1}} · containerd 命名空間 {{2}}",
+  "container_monitor.alert_podman_unhealthy": "Podman 容器持續異常",
   "container_monitor.alert_containerd_unhealthy": "containerd 容器持續異常"
 }

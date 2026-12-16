@@ -1,6 +1,6 @@
 # 容器监控
 
-项目连接器可以同时采集 Docker 引擎和 Colima containerd namespace。Compose 容器按批准的项目筛选，独立容器按完整名称筛选。运行 Docker 后端的 Colima profile 使用其专用 Docker Unix socket，容器仍按 Docker 的完整对象 ID 跟踪。
+项目连接器可以同时采集 Docker、Podman 引擎和 Colima containerd namespace。Compose 容器按批准的项目筛选，独立容器按完整名称筛选。运行 Docker 后端的 Colima profile 使用其专用 Docker Unix socket，容器仍按 Docker 的完整对象 ID 跟踪。
 
 在「资源 → 容器监控」选择连接器和运行时来源。Colima containerd 来源同时显示 profile 和 namespace。页面支持简体中文、繁体中文和英文，能与 Pod 监控互相切换。也可以从本地连接器或容器异常告警打开对应监控范围。通过[容器运维](container-operations.md)返回当前连接器的运行时工作区。
 
@@ -28,6 +28,24 @@
 用 `colima status` 和 Docker context 核对目标 socket，再用对应 context 的 `docker info --format '{{.ID}}'` 核实引擎 ID。为源配置至少一项 Compose 项目或独立容器名称。使用 `local-connectors watch` 启动监控。连接器最多配置 8 个 Docker 引擎，每个引擎最多 128 个获准容器。读取超限或失败时保留上次完整快照，并显示源不可用。每个引擎单独上报。 [Colima Docker socket 文档](https://github.com/abiosoft/colima/blob/main/docs/FAQ.md#docker-socket-location)
 
 引擎绑定按项目、连接器、引擎别名和已核实身份区分。引擎重建导致 ID 改变时，使用新别名登记。Docker Engine socket 保持在运行连接器的主机。中央仅接收容器状态、必要标识和归一化指标。
+
+### Linux Podman
+
+完成 0483 迁移后，按[站点引擎核验](../operations/podman-compose.md)获取 Podman 身份摘要。连接器使用与引擎相同的 Linux 账号。将下列条目放入 `container_sources`，并替换示例身份和项目名。监控范围单独配置，登记 Compose 操作权限不会自动开启日志读取。
+
+```json
+{
+  "name": "site-podman",
+  "runtime": "podman",
+  "socket": "/run/user/1000/podman/podman.sock",
+  "engine_id": "<site-delivery 输出的 64 位十六进制摘要>",
+  "projects": ["shop"],
+  "containers": ["worker"],
+  "monitor_logs": false
+}
+```
+
+Podman 不填写 Colima 或 namespace。项目根据 `com.docker.compose.project` 识别。采集与日志读取前后校验引擎身份。开启 `monitor_logs` 后可按需请求当前启动代次的诊断摘要。运行时无法提供统计时，状态仍会上报，连接器记录采样错误，缺失指标不补零。没有系统 CPU 计数时，可使用同一启动代次的两次累计 CPU 时间计算毫核数。持续异常规则为 `podman_container_unhealthy`。
 
 ### Colima containerd
 

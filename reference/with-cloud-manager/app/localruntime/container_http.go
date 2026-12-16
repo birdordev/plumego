@@ -156,7 +156,7 @@ func containerMonitorHints(hints map[string]openapi.Op, operation func(string, s
 		if write {
 			op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
 			op.Body = &openapi.RequestBody{Required: true,
-				Description: "Provide at and identity. A containerd source also provides runtime, colima and namespace. Omit containers on collection failure.",
+				Description: "Provide at and identity. Set runtime to podman for Podman. A containerd source also provides runtime, colima and namespace. Omit containers on collection failure.",
 				Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 					"at": {Type: "string", Format: "date-time"}, "identity": openapi.String, "runtime": openapi.String,
 					"colima": openapi.String, "namespace": openapi.String, "logs": openapi.Boolean,

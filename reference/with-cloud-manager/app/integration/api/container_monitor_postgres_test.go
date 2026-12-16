@@ -1,6 +1,7 @@
 package apitest
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"strings"
@@ -8,12 +9,42 @@ import (
 	"time"
 
 	"with-cloud-manager/app/localruntime"
+	"with-cloud-manager/app/routers"
 	alertservice "with-cloud-manager/app/services/alerts"
 	"with-cloud-manager/internal/alerts"
+	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/provider"
 )
 
+func TestAcceptancePodmanMonitor(t *testing.T) {
+	t.Parallel()
+	db := dbtest.Open(t)
+	actors := seedDiagnostics(t, db)
+	actors["outsider"] = strings.Repeat("foreign-fixture-", 3)
+	hash := sha256.Sum256([]byte(actors["outsider"]))
+	diagnosticExec(t, db, `INSERT INTO cmp_tenants VALUES ('foreign');
+INSERT INTO cmp_projects VALUES ('foreign','project');
+INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject) VALUES ('foreign','outsider','service','test','outsider');
+INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role) VALUES ('foreign','project','outsider','admin')`)
+	diagnosticExec(t, db, `INSERT INTO cmp_service_tokens(token_hash,tenant_id,principal_id,expires_at) VALUES ($1,'foreign','outsider',statement_timestamp()+interval '1 hour')`, hash[:])
+	api, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	send := diagnosticSender(t, api, actors)
+	send("POST", diagnosticsConnectorList, "admin", `{"id":"mac","agent":"agent"}`, 201, nil)
+	assertRuntimeMonitor(t, db, send, "podman", "")
+}
+
 func assertContainerMonitor(t *testing.T, db *sql.DB, send func(string, string, string, string, int, any) string) {
+	t.Helper()
+	assertRuntimeMonitor(t, db, send, "docker", "dev")
+}
+
+func assertRuntimeMonitor(t *testing.T, db *sql.DB, send func(string, string, string, string, int, any) string, runtime, profile string) {
 	t.Helper()
 	const project = "/v1/tenants/tenant/projects/project"
 	const base = project + "/local-connectors/mac/container-monitor"
@@ -25,7 +56,7 @@ func assertContainerMonitor(t *testing.T, db *sql.DB, send func(string, string, 
 		State: "running", Health: "unhealthy", Created: created, Started: &created, Usage: &localruntime.ContainerSample{At: at, Memory: &memory}}
 	docker := localruntime.MonitoredContainer{ID: strings.Repeat("b", 64), Name: "debug", State: "exited", Health: "none", Created: created}
 	items := []localruntime.MonitoredContainer{old, docker}
-	report := localruntime.ContainerReport{At: at, Identity: strings.Repeat("1", 64), Colima: "dev", Containers: &items, Logs: true}
+	report := localruntime.ContainerReport{At: at, Identity: strings.Repeat("1", 64), Colima: profile, Containers: &items, Logs: true}
 	post := func(path, actor string, value localruntime.ContainerReport, status int) {
 		t.Helper()
 		raw, err := json.Marshal(value)
@@ -34,13 +65,16 @@ func assertContainerMonitor(t *testing.T, db *sql.DB, send func(string, string, 
 		}
 		send("PUT", path+"/observation", actor, string(raw), status, nil)
 	}
+	if runtime == "podman" {
+		report.Runtime = runtime
+	}
 	post(scope, "viewer", report, 403)
 	post(scope, "agent", report, 200)
 	post(scope, "agent", report, 200)
 	send("GET", scope+"/containers", "outsider", "", 403, nil)
 	var sources localruntime.ContainerSourcePage
 	send("GET", project+"/container-monitor/sources?connector=mac", "viewer", "", 200, &sources)
-	if len(sources.Items) != 1 || sources.Items[0].Colima != "dev" || sources.Items[0].Status != "current" {
+	if len(sources.Items) != 1 || sources.Items[0].Runtime != runtime || sources.Items[0].Colima != profile || sources.Items[0].Status != "current" {
 		t.Fatalf("unexpected sources: %+v", sources)
 	}
 	var containers localruntime.ContainerPage
@@ -74,7 +108,7 @@ func assertContainerMonitor(t *testing.T, db *sql.DB, send func(string, string, 
 			t.Fatalf("container alert check worked=%v: %v", worked, err)
 		}
 		var page alerts.Page
-		send("GET", project+"/alerts?rule=docker_container_unhealthy&status=all", "viewer", "", 200, &page)
+		send("GET", project+"/alerts?rule="+runtime+"_container_unhealthy&status=all", "viewer", "", 200, &page)
 		return page.Items
 	}
 	if len(evaluate()) != 0 {
@@ -91,6 +125,9 @@ func assertContainerMonitor(t *testing.T, db *sql.DB, send func(string, string, 
 	post(scope, "agent", changed, 409)
 	changed = report
 	changed.Runtime, changed.Namespace = "containerd", "default"
+	if runtime == "podman" {
+		changed.Runtime, changed.Namespace = "docker", ""
+	}
 	changed.At = report.At.Add(time.Second)
 	post(scope, "agent", changed, 409)
 	offline := report
