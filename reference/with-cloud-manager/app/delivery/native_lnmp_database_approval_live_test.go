@@ -47,6 +47,36 @@ func TestLiveNativeLNMPDatabaseApproval(t *testing.T) {
 			t.Fatalf("approval failure left %d staging directories: %v", len(stages), err)
 		}
 	}
+	for _, path := range []string{input.site.Password, input.bootstrap.AdminPassword} {
+		// 原路径换文件和原地改写都必须使旧审批失效，内容保持相同。
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if path == input.site.Password {
+			if err := writeBundleFile(path+".replacement", data); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(path+".replacement", path); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, sent, err := ExecuteNativeLNMPDatabase(ctx, profile, operation, plan, func(context.Context) error {
+			t.Fatal("stale credential generation reached authorization")
+			return errLNMPDatabase
+		})
+		if sent || !errors.Is(err, errLNMPDatabase) {
+			t.Fatalf("stale generation accepted: %v", err)
+		}
+		checkAbsent()
+		next, err := PlanNativeLNMPDatabase(ctx, profile)
+		if err != nil || next.SHA256 == plan.SHA256 || next.TargetSHA256 != plan.TargetSHA256 {
+			t.Fatalf("invalid refreshed generation: %v", err)
+		}
+		plan = next
+	}
 	denied := errors.New("fixture authorization revoked")
 	_, dispatched, err := ExecuteNativeLNMPDatabase(ctx, profile, operation, plan, func(context.Context) error { return denied })
 	if dispatched || !errors.Is(err, denied) {
@@ -84,6 +114,49 @@ func TestLiveNativeLNMPDatabaseApproval(t *testing.T) {
 		t.Fatal("prepared another operation against an initialized destination")
 	}
 	marker := filepath.Join(input.site.MySQLData, nativeLNMPDatabaseEvidenceFile)
+	original, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var changed lnmpInitializationMarker
+	if err := json.Unmarshal(original, &changed); err != nil {
+		t.Fatal(err)
+	}
+	changed.CredentialGeneration = sum([]byte("unrelated"))
+	tampered, err := json.Marshal(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, tampered, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ObserveNativeLNMPDatabase(ctx, profile, operation, plan.SHA256); err == nil {
+		t.Fatal("accepted a changed marker generation")
+	}
+	// 旧格式只可读回，不能作为新操作的授权。
+	input.credentialGeneration = ""
+	legacy, err := input.plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := evidence
+	old.PlanSHA256 = legacy.SHA256
+	archived, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, archived, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if recovered, err := ObserveNativeLNMPDatabase(ctx, profile, operation, legacy.SHA256); err != nil || recovered != old {
+		t.Fatalf("legacy observation: %v", err)
+	}
+	if _, err := ObserveNativeLNMPDatabase(ctx, profile, operation, plan.SHA256); err == nil {
+		t.Fatal("accepted downgraded marker")
+	}
+	if err := os.WriteFile(marker, original, 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chown(marker, input.uid, input.gid); err != nil {
 		t.Fatal(err)
 	}

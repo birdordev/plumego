@@ -49,6 +49,7 @@ type nativeLNMPDatabase struct {
 	bootstrap                  NativeLNMPDatabaseBootstrap
 	uid, gid                   int
 	appPassword, adminPassword string
+	credentialGeneration       string
 }
 
 func loadNativeLNMPDatabase(ctx context.Context, bootstrap string) (nativeLNMPDatabase, error) {
@@ -56,14 +57,20 @@ func loadNativeLNMPDatabase(ctx context.Context, bootstrap string) (nativeLNMPDa
 	if err != nil {
 		return nativeLNMPDatabase{}, err
 	}
-	if checkProjectArtifact(ctx, d.site.MySQL.Path, d.site.MySQL.SHA256, true) != nil ||
-		checkProjectArtifact(ctx, d.bootstrap.Client.Path, d.bootstrap.Client.SHA256, true) != nil {
-		return nativeLNMPDatabase{}, errors.Join(errLNMPDatabase, ctx.Err())
+	if err := checkProjectArtifact(ctx, d.site.MySQL.Path, d.site.MySQL.SHA256, true); err != nil {
+		return nativeLNMPDatabase{}, errors.Join(errLNMPDatabase, err)
+	}
+	if err := checkProjectArtifact(ctx, d.bootstrap.Client.Path, d.bootstrap.Client.SHA256, true); err != nil {
+		return nativeLNMPDatabase{}, errors.Join(errLNMPDatabase, err)
 	}
 	appPassword, err := readLNMPPassword(d.site.Password)
 	adminPassword, adminErr := readLNMPPassword(d.bootstrap.AdminPassword)
 	if err != nil || adminErr != nil || subtle.ConstantTimeCompare([]byte(appPassword), []byte(adminPassword)) == 1 {
-		return nativeLNMPDatabase{}, errLNMPDatabase
+		return nativeLNMPDatabase{}, errors.Join(errLNMPDatabase, err, adminErr)
+	}
+	after, err := d.passwordFileGeneration()
+	if err != nil || after != d.credentialGeneration {
+		return nativeLNMPDatabase{}, errors.Join(errLNMPDatabase, err)
 	}
 	d.appPassword, d.adminPassword = appPassword, adminPassword
 	return d, nil
@@ -96,7 +103,13 @@ func describeNativeLNMPDatabase(bootstrap string) (nativeLNMPDatabase, error) {
 	if uidErr != nil || gidErr != nil || uid <= 0 || gid < 0 {
 		return nativeLNMPDatabase{}, errLNMPDatabase
 	}
-	return nativeLNMPDatabase{site: site, bootstrap: input, uid: uid, gid: gid}, nil
+	d := nativeLNMPDatabase{site: site, bootstrap: input, uid: uid, gid: gid}
+	generation, err := d.passwordFileGeneration()
+	if err != nil {
+		return nativeLNMPDatabase{}, err
+	}
+	d.credentialGeneration = generation
+	return d, nil
 }
 
 func validNativeLNMPDatabaseSite(p NativeLNMPProfile) bool {
@@ -117,8 +130,11 @@ func validNativeLNMPDatabaseSite(p NativeLNMPProfile) bool {
 
 func readLNMPPassword(path string) (string, error) {
 	raw, err := readPrivate(path, 1024)
+	if err != nil {
+		return "", errors.Join(errLNMPDatabase, err)
+	}
 	value := strings.TrimSuffix(string(raw), "\n")
-	if err != nil || len(value) < 16 || len(value) > 255 || !utf8.ValidString(value) ||
+	if len(value) < 16 || len(value) > 255 || !utf8.ValidString(value) ||
 		strings.IndexFunc(value, unicode.IsControl) != -1 {
 		return "", errLNMPDatabase
 	}

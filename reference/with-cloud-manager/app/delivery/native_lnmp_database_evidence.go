@@ -20,12 +20,17 @@ type NativeLNMPDatabaseEvidence struct {
 	MySQLServerSHA256 string `json:"mysql_server_sha256"`
 }
 
+type lnmpInitializationMarker struct {
+	NativeLNMPDatabaseEvidence
+	CredentialGeneration string `json:"credential_generation,omitempty"`
+}
+
 func (d nativeLNMPDatabase) writeBootstrapEvidence(stage, operation string, plan NativeLNMPDatabasePlan) (NativeLNMPDatabaseEvidence, error) {
 	evidence, err := d.bootstrapEvidence(stage, operation, plan.SHA256)
 	if err != nil {
 		return evidence, err
 	}
-	raw, err := json.Marshal(evidence)
+	raw, err := json.Marshal(lnmpInitializationMarker{evidence, d.credentialGeneration})
 	if err != nil {
 		return evidence, err
 	}
@@ -61,10 +66,6 @@ func ObserveNativeLNMPDatabase(ctx context.Context, profile, operation, fingerpr
 	if err != nil {
 		return NativeLNMPDatabaseEvidence{}, err
 	}
-	plan, err := d.plan()
-	if err != nil || plan.SHA256 != fingerprint {
-		return NativeLNMPDatabaseEvidence{}, errors.Join(errLNMPDatabase, err)
-	}
 	expected, err := d.bootstrapEvidence(d.site.MySQLData, operation, fingerprint)
 	if err != nil {
 		return NativeLNMPDatabaseEvidence{}, err
@@ -88,9 +89,19 @@ func ObserveNativeLNMPDatabase(ctx context.Context, profile, operation, fingerpr
 	if err != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0077 != 0 || before.Size() > sizeLimit || !lnmpRootOwned(before) {
 		return NativeLNMPDatabaseEvidence{}, errors.Join(errLNMPDatabase, err)
 	}
-	var evidence NativeLNMPDatabaseEvidence
+	var marker lnmpInitializationMarker
 	raw, err := io.ReadAll(io.LimitReader(file, sizeLimit+1))
-	if err != nil || int64(len(raw)) != before.Size() || decodeSiteJSON(raw, &evidence) != nil || evidence != expected {
+	if err != nil || int64(len(raw)) != before.Size() {
+		return NativeLNMPDatabaseEvidence{}, errors.Join(errLNMPDatabase, err)
+	}
+	if err := decodeSiteJSON(raw, &marker); err != nil || marker.NativeLNMPDatabaseEvidence != expected ||
+		(marker.CredentialGeneration != "" && !hexDigestPattern.MatchString(marker.CredentialGeneration)) {
+		return NativeLNMPDatabaseEvidence{}, errors.Join(errLNMPDatabase, err)
+	}
+	// 仅对账使用发布时的代次。旧回执的空代次还原旧版计划，其余绑定仍按现场重算。
+	d.credentialGeneration = marker.CredentialGeneration
+	plan, err := d.plan()
+	if err != nil || plan.SHA256 != fingerprint {
 		return NativeLNMPDatabaseEvidence{}, errors.Join(errLNMPDatabase, err)
 	}
 	current, err := root.Lstat(nativeLNMPDatabaseEvidenceFile)
@@ -98,5 +109,5 @@ func ObserveNativeLNMPDatabase(ctx context.Context, profile, operation, fingerpr
 	if err != nil || dirErr != nil || !os.SameFile(current, before) || !os.SameFile(base, latest) {
 		return NativeLNMPDatabaseEvidence{}, errors.Join(errLNMPDatabase, err, dirErr)
 	}
-	return evidence, ctx.Err()
+	return expected, ctx.Err()
 }

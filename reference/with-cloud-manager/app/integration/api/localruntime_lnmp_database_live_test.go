@@ -160,6 +160,17 @@ func TestLiveNativeLNMPDatabaseConsole(t *testing.T) {
 	}
 	prepareAndApprove(successID)
 	awaitLiveConnectorWorkflow(t, "lost initialization receipt", lostReceipt.Load)
+	var bootstrap delivery.NativeLNMPDatabaseBootstrap
+	if err := json.Unmarshal(profileData, &bootstrap); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(bootstrap.AdminPassword, 0600); err != nil {
+		t.Fatal(err)
+	}
+	current, err := delivery.DescribeNativeLNMPDatabase(profile)
+	if err != nil || current.SHA256 == before.SHA256 {
+		t.Fatalf("credential generation did not change: %v", err)
+	}
 	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_local_operations SET claim_until=clock_timestamp()-interval '1 second'
 		WHERE tenant_id='tenant' AND project_id='project' AND connector_id='site' AND operation_id=$1`, successID); err != nil {
 		t.Fatal(err)

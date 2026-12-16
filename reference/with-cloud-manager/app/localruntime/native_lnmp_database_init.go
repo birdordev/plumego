@@ -44,7 +44,8 @@ func nativeLNMPDatabaseOperation(ctx context.Context, cfg collectorConfig, op Op
 	}
 	targets, paths, catalogErr := describeNativeLNMPDatabaseCatalog(ctx, cfg)
 	path := paths[summary.TargetSHA256]
-	if path == "" || targets[summary.TargetSHA256].NativeLNMPDatabasePlan != summary {
+	// 只读观察由交付层结合本地回执重算原审批摘要，写入必须匹配最新目录。
+	if path == "" || (execute && targets[summary.TargetSHA256].NativeLNMPDatabasePlan != summary) {
 		return "", false, nil, operationError("lnmp_database_target", errors.Join(ErrConflict, catalogErr))
 	}
 	if !execute {

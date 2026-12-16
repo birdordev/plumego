@@ -40,6 +40,23 @@ func (p NativeLNMPDatabasePlan) Valid() bool {
 	return err == nil && fingerprint == p.SHA256
 }
 
+// 文件代次只取设备、inode 和状态变更时间，避免公开可用于猜测口令的内容摘要。
+func (d nativeLNMPDatabase) passwordFileGeneration() (string, error) {
+	generation := "lnmp-password-files-v1"
+	for _, path := range []string{d.site.Password, d.bootstrap.AdminPassword} {
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+			return "", errors.Join(errLNMPDatabase, err)
+		}
+		identity, changed := workspaceRangeStat(info)
+		if identity == "" || changed == "" {
+			return "", errLNMPDatabase
+		}
+		generation += "\x00" + identity + "\x00" + changed
+	}
+	return sum([]byte(generation)), nil
+}
+
 func (d nativeLNMPDatabase) plan() (plan NativeLNMPDatabasePlan, err error) {
 	parent, err := os.Lstat(filepath.Dir(d.site.MySQLData))
 	if err != nil {
@@ -58,14 +75,15 @@ func (d nativeLNMPDatabase) plan() (plan NativeLNMPDatabasePlan, err error) {
 		return plan, err
 	}
 	raw, err := json.Marshal(struct {
-		Server            NativeLNMPBinary
-		Client            NativeLNMPBinary
-		ServiceUser       string
-		UID, GID          int
-		ApplicationFile   string
-		AdministratorFile string
-		ParentIdentity    string
-	}{d.site.MySQL, d.bootstrap.Client, d.site.MySQLUser, d.uid, d.gid, d.site.Password, d.bootstrap.AdminPassword, identity})
+		Server               NativeLNMPBinary
+		Client               NativeLNMPBinary
+		ServiceUser          string
+		UID, GID             int
+		ApplicationFile      string
+		AdministratorFile    string
+		ParentIdentity       string
+		CredentialGeneration string `json:",omitempty"`
+	}{d.site.MySQL, d.bootstrap.Client, d.site.MySQLUser, d.uid, d.gid, d.site.Password, d.bootstrap.AdminPassword, identity, d.credentialGeneration})
 	if err != nil {
 		return plan, err
 	}
