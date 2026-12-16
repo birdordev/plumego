@@ -100,9 +100,13 @@ site-delivery snapshot-remote-retention-plan -snapshot-transfer "$remote" -remot
 site-delivery snapshot-remote-retention-apply -snapshot-transfer "$remote" -remote-retention-policy "$policy" -retention-sha256 "$reviewed_digest"
 ```
 
-执行时重新核算当前清单、保护项、政策和仓库配置。预览过期后需重新审阅。对于每个候选，命令先写入并核对加密退役标记，再撤下公开给恢复流程的清单，然后删除载荷。它核对清单和载荷消失后清除退役标记。途中失败时，标记用于保护在途清理并阻止同一备份的上传重试。已经撤下清单的条目会出现在新预览的 `pending_reclaim` 中，审阅新摘要后可继续。已完成的远端回收不会清理本地快照。服务商版本历史、对象锁与生命周期配置仍由服务商策略决定。
+执行时重新核算当前清单、保护项、政策和仓库配置。预览过期后需重新审阅。对于每个候选，命令先写入并核对加密退役标记，再撤下公开给恢复流程的清单，然后删除载荷。每次删除后都会重新列出对应编号下的远端对象，核对本次删除对象已消失、其他预期对象仍在。仅确认退役标记也已消失后才会将该项列入 `reclaimed`。途中失败时，标记用于保护在途清理并阻止同一备份的上传重试。已经撤下清单的条目会出现在新预览的 `pending_reclaim` 中，审阅新摘要后可继续。跨步骤会复查传输配置、rclone 配置、站外策略和本地固定保护。发现变更后停止后续删除，已完成的步骤不会自动回滚。策略更新与远端命令之间没有跨系统事务，请继续保持前缀独占。
+
+删除命令异常但重新列举确认状态符合预期时，执行回执的 `reconciled_deletes` 会记录备份编号、清单摘要和对象名。命令返回成功但列举不符、列举失败或取消时，先核对回执中已完成的项目，再重新预览。不要直接移除退役标记。已完成的远端回收不会清理本地快照。服务商版本历史、对象锁与生命周期配置仍由服务商策略决定。
 
 在隔离环境设置 `PLUMEGO_SNAPSHOT_RCLONE` 后运行 `go test -race ./app/delivery -run TestLiveRemoteSnapshotRetention`，可复现 S3、SFTP、WebDAV 的过期回收、周月保留、显式保护、损坏载荷、退役中断与拒绝旧预览。
+
+使用同一环境运行 `go test ./app/delivery -run TestLiveRemoteReclaimReceipts -count=1`，可在本机加密 WebDAV 上复现执行期间新增保护、删除回执丢失和退役标记仍可见的情况。
 
 ## 定时备份回执对账
 

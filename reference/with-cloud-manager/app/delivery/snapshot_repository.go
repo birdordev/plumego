@@ -72,6 +72,10 @@ func (r *snapshotRepository) prepare(ctx context.Context) error {
 			return err
 		}
 	}
+	return r.loadPolicy()
+}
+
+func (r *snapshotRepository) loadPolicy() error {
 	if _, err := r.root.Lstat(snapshotPolicyFile); errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {

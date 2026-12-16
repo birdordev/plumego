@@ -32,7 +32,7 @@ func ApplyRemoteSnapshotRetention(ctx context.Context, profile, policy, fingerpr
 	for _, entries := range [][]SnapshotRetentionEntry{plan.Pending, plan.Remove} {
 		for _, item := range entries {
 			key := remoteSnapshotKey{id: item.ID, checksum: item.ManifestSHA256}
-			if err := session.reclaim(ctx, key); err != nil {
+			if err := session.reclaim(ctx, key, &result); err != nil {
 				return result, err
 			}
 			result.Reclaimed = append(result.Reclaimed, RemoteRetirementRef{key.id, key.checksum})
@@ -41,7 +41,7 @@ func ApplyRemoteSnapshotRetention(ctx context.Context, profile, policy, fingerpr
 	return result, nil
 }
 
-func (s remoteRetentionSession) reclaim(ctx context.Context, key remoteSnapshotKey) error {
+func (s remoteRetentionSession) reclaim(ctx context.Context, key remoteSnapshotKey, result *RemoteRetentionResult) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -63,35 +63,52 @@ func (s remoteRetentionSession) reclaim(ctx context.Context, key remoteSnapshotK
 		if err != nil {
 			return err
 		}
+		if err := s.checkConfig(); err != nil {
+			return err
+		}
 		if err := t.publishRetirement(ctx, key.checksum, manifest); err != nil {
 			return err
 		}
 	}
-	if files.manifest {
-		if err := t.deleteRemoteSnapshotObject(ctx, key.checksum, "manifest.json"); err != nil {
+	// 远端命令成功不代表对象已不可见。每一步都复核其余对象，尤其是最后的退役标记。
+	files.retirement = true
+	for _, step := range []struct {
+		name    string
+		present *bool
+	}{
+		{"manifest.json", &files.manifest}, {"payload", &files.payload}, {remoteRetirementFile, &files.retirement},
+	} {
+		if !*step.present {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-	}
-	objects, err = t.listRemoteObjects(ctx, true)
-	if err != nil {
-		return err
-	}
-	if objects[key].manifest || !objects[key].retirement {
-		return errRemoteRetirementPending
-	}
-	if objects[key].payload {
-		if err := t.deleteRemoteSnapshotObject(ctx, key.checksum, "payload"); err != nil {
+		if err := s.checkConfig(); err != nil {
 			return err
 		}
+		deleteErr := t.deleteRemoteSnapshotObject(ctx, key.checksum, step.name)
+		if err := ctx.Err(); err != nil {
+			return errors.Join(err, deleteErr)
+		}
+		if err := s.checkConfig(); err != nil {
+			return errors.Join(err, deleteErr)
+		}
+		remaining, err := t.listRemoteObjects(ctx, true)
+		if err != nil {
+			return errors.Join(errRemoteRetirementPending, deleteErr, err)
+		}
+		*step.present = false
+		if remaining[key] != files {
+			return errors.Join(errRemoteRetirementPending, deleteErr)
+		}
+		if deleteErr != nil {
+			result.Reconciled = append(result.Reconciled, RemoteDeleteReconciliation{
+				RemoteRetirementRef: RemoteRetirementRef{ID: key.id, ManifestSHA256: key.checksum}, Object: step.name,
+			})
+		}
 	}
-	objects, err = t.listRemoteObjects(ctx, true)
-	if err != nil {
-		return err
-	}
-	if objects[key].manifest || objects[key].payload || !objects[key].retirement {
-		return errRemoteRetirementPending
-	}
-	return t.deleteRemoteSnapshotObject(ctx, key.checksum, remoteRetirementFile)
+	return s.checkConfig()
 }
 
 func (t SnapshotTransfer) publishRetirement(ctx context.Context, digest string, manifest []byte) (retErr error) {

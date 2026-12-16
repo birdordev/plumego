@@ -37,9 +37,15 @@ type RemoteRetentionPlan struct {
 	SHA256              string                   `json:"sha256,omitempty"`
 }
 
+type RemoteDeleteReconciliation struct {
+	RemoteRetirementRef
+	Object string `json:"object"`
+}
+
 type RemoteRetentionResult struct {
-	PlanSHA256 string                `json:"plan_sha256"`
-	Reclaimed  []RemoteRetirementRef `json:"reclaimed"`
+	Reconciled []RemoteDeleteReconciliation `json:"reconciled_deletes,omitempty"`
+	PlanSHA256 string                       `json:"plan_sha256"`
+	Reclaimed  []RemoteRetirementRef        `json:"reclaimed"`
 }
 
 var errRemoteRetirementPending = errors.New("remote snapshot retirement needs reconciliation")
@@ -49,14 +55,16 @@ var errRemoteRetentionStale = errors.New("remote snapshot retention preview is s
 const remoteRetirementFile = "retirement.json"
 
 type remoteRetentionSession struct {
-	transfer SnapshotTransfer
-	repo     *snapshotRepository
-	policy   RemoteRetentionPolicy
-	pins     map[remoteSnapshotKey]bool
+	profileFile string
+	policyFile  string
+	transfer    SnapshotTransfer
+	repo        *snapshotRepository
+	policy      RemoteRetentionPolicy
+	pins        map[remoteSnapshotKey]bool
 }
 
 func openRemoteRetention(ctx context.Context, profile, policyFile string) (remoteRetentionSession, error) {
-	var session remoteRetentionSession
+	session := remoteRetentionSession{profileFile: profile, policyFile: policyFile}
 	if err := DecodeFile(policyFile, &session.policy); err != nil {
 		return session, err
 	}
@@ -266,6 +274,34 @@ func (t SnapshotTransfer) remoteRetentionCandidate(ctx context.Context, key remo
 }
 
 func (s remoteRetentionSession) checkConfig() error {
+	var current SnapshotTransfer
+	if err := DecodeFile(s.profileFile, &current); err != nil {
+		return err
+	}
+	current.configSHA = s.transfer.configSHA
+	if current != s.transfer {
+		return errRemoteRetentionStale
+	}
+	var policy RemoteRetentionPolicy
+	if err := DecodeFile(s.policyFile, &policy); err != nil {
+		return err
+	}
+	slices.SortFunc(policy.Protected, compareRetirementRef)
+	if policy.RetainDays != s.policy.RetainDays || policy.RetainLast != s.policy.RetainLast ||
+		policy.RetainWeekly != s.policy.RetainWeekly || policy.RetainMonthly != s.policy.RetainMonthly ||
+		!slices.Equal(policy.Protected, s.policy.Protected) {
+		return errRemoteRetentionStale
+	}
+	if s.repo != nil {
+		currentRepo := snapshotRepository{path: s.repo.path, root: s.repo.root}
+		if err := currentRepo.loadPolicy(); err != nil {
+			return err
+		}
+		if (currentRepo.policy == nil) != (s.repo.policy == nil) ||
+			currentRepo.policy != nil && !slices.Equal(currentRepo.policy.Protected, s.repo.policy.Protected) {
+			return errRemoteRetentionStale
+		}
+	}
 	data, err := readPrivate(s.transfer.Config, 64<<10)
 	if err != nil {
 		return err
