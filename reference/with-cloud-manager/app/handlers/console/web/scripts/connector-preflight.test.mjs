@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { createServer } from 'vite'
+
+const location = new URL('https://console.example.test/console?lang=en')
+Object.defineProperty(globalThis, 'location', { value: location, configurable: true })
+Object.defineProperty(globalThis, 'window', { value: { location }, configurable: true })
+after(() => { delete globalThis.location; delete globalThis.window })
+
+const cache = await mkdtemp(join(tmpdir(), 'plumego-connector-preflight-test.'))
+let defineConnectorPreflight
+try {
+  const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null } })
+  try {
+    ;({ defineConnectorPreflight } = await server.ssrLoadModule('/src/features/local-runtime/delivery/connector-preflight-api.ts'))
+  } finally {
+    await server.close()
+  }
+} finally {
+  await rm(cache, { recursive: true, force: true })
+}
+
+const connector = '/v1/site'
+const id = crypto.randomUUID()
+const sha256 = 'a'.repeat(64)
+const signal = new AbortController().signal
+const expires_at = new Date(Date.now() + 60_000).toISOString()
+const api = defineConnectorPreflight('project-release', undefined, (plan) => plan.kind === 'site-project-release')
+const target = { name: 'billing', version: 'v1', action: 'deploy', generation: sha256, runtime: 'go',
+  host_sha256: sha256, artifact_sha256: sha256, fragment_sha256: sha256,
+  memory_mib: 64, cpu_milli: 300, readiness_probe: true }
+const manifest = JSON.stringify({ target, previous_state: 'absent', intent_sha256: sha256 })
+const plan = { kind: 'site-project-release', target: target.name, action: target.action, version: target.version,
+  sha256, manifest, artifact_sha256: sha256, baseline_sha256: sha256 }
+const operation = { id, plan, status: 'requested', requester: 'admin', created_at: new Date().toISOString() }
+
+test('creation and polling reject a valid preflight belonging to another request', async (t) => {
+  const input = { id, profile: sha256, generation: sha256 }
+  let responseID = crypto.randomUUID()
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { id: responseID, status: 'ready', expires_at, plan } }))
+  await assert.rejects(api.preflight(connector, input, signal))
+  await assert.rejects(api.status(connector, id, signal))
+  responseID = id
+  assert.equal((await api.preflight(connector, input, signal)).id, id)
+  assert.equal((await api.status(connector, id, signal)).plan.sha256, sha256)
+})
+
+test('both submission and read-only reconciliation require the original ID and digest', async (t) => {
+  let data
+  const steps = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    steps.push([options.method, url, options.body])
+    return Response.json({ data })
+  })
+  for (const wrong of [{ ...operation, id: crypto.randomUUID() }, { ...operation, plan: { ...plan, sha256: 'f'.repeat(64) } }]) {
+    data = wrong
+    await assert.rejects(api.submit(connector, id, sha256, signal))
+    await assert.rejects(api.reconcile(connector, id, sha256, signal))
+  }
+  data = operation
+  assert.equal((await api.submit(connector, id, sha256, signal)).id, id)
+  assert.equal((await api.reconcile(connector, id, sha256, signal)).id, id)
+  assert.deepEqual(steps.slice(-2), [
+    ['POST', connector + '/project-release-preflights/' + id + '/submit', JSON.stringify({ sha256 })],
+    ['GET', connector + '/operations/' + id, undefined],
+  ])
+})

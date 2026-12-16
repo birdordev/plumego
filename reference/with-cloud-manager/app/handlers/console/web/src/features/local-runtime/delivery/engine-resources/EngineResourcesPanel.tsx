@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { translate } from '@/shared/i18n/runtime'
 import type { LocalOperation } from '../api'
 import type { ManagedContainerRuntime } from '../compose-catalog'
 import { operationActionLabel } from '../labels'
-import { PlanDetails } from '../PlanDetails'
-import { dateText } from '@/features/local-runtime/format'
+import { PreflightResult } from '../PreflightResult'
+import { useConnectorPreflight } from '../useConnectorPreflight'
 import {
-  resourceAPIs, type EngineCatalog, type EnginePreflight, type EngineResourceRequest,
+  resourceAPIs, type EngineCatalog,
 } from './api'
 
 const actions = [
@@ -24,7 +24,7 @@ export function EngineResourcesPanel({ connector, saved, runtime }: Props) {
   return <section>
     <h3>{resourceAPIs[runtime].title}</h3>
     <button type="button" onClick={() => refresh((value) => value + 1)}>{translate('ui.refresh_list')}</button>
-    <EngineCatalogForm key={runtime + ':' + revision} connector={connector} runtime={runtime} saved={saved} />
+    <EngineCatalogForm key={connector + runtime + ':' + revision} connector={connector} runtime={runtime} saved={saved} />
   </section>
 }
 
@@ -41,84 +41,21 @@ function EngineResourceForm({ connector, saved, catalog, runtime }: Props & { ca
   const [profile, setProfile] = useState('')
   const [action, setAction] = useState('')
   const [resource, setResource] = useState('')
-  const [running, setRunning] = useState(false)
-  const [state, setState] = useState<EnginePreflight>()
-  const [error, setError] = useState('')
-  const active = useRef<AbortController | null>(null)
-  const attempt = useRef<EngineResourceRequest | null>(null)
+  const flow = useConnectorPreflight(connector, api, saved)
+  const { waiting, error, reset } = flow
+  const running = flow.running || flow.unconfirmed
   const input = actions.find(([name]) => name === action)
   const resources = input ? catalog[profile]?.[input[1]] ?? [] : []
   const available = actions.filter(([, kind]) => catalog[profile]?.[kind]?.length)
-  const waiting = state?.status === 'pending' || state?.status === 'claimed'
-  const plan = state?.plan
 
-  useEffect(() => () => active.current?.abort(), [])
-
-  useEffect(() => {
-    if (!waiting || !state || error) return
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => {
-      api.status(connector, state.id, controller.signal).then((status) => {
-        if (!controller.signal.aborted) setState(status)
-      }, (failure: unknown) => {
-        if (!controller.signal.aborted) setError(requestErrorMessage(failure))
-      })
-    }, 1250)
-    return () => { window.clearTimeout(timer); controller.abort() }
-  }, [api, connector, error, state, waiting])
-
-  function reset() {
-    setState(undefined)
-    setError('')
-    attempt.current = null
-  }
-
-  async function prepare(event: FormEvent<HTMLFormElement>) {
+  function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!profile || !action || !resources.includes(resource) || active.current) return
-    const previous = attempt.current
-    if (state && waiting) {
-      setError('')
-      return
-    }
-    const controller = new AbortController()
-    active.current = controller
-    setRunning(true)
-    setError('')
-    setState(undefined)
-    try {
-      const next = previous && !state ? previous :
-        { id: crypto.randomUUID(), profile, generation: catalog[profile].generation, action, resource }
-      attempt.current = next
-      const result = await api.preflight(connector, next, controller.signal)
-      if (!controller.signal.aborted) setState(result)
-    } catch (failure) {
-      if (!controller.signal.aborted) setError(requestErrorMessage(failure))
-    } finally {
-      active.current = null
-      if (!controller.signal.aborted) setRunning(false)
-    }
-  }
-
-  async function submit() {
-    if (!state || !plan || active.current) return
-    const controller = new AbortController()
-    active.current = controller
-    setRunning(true)
-    setError('')
-    try {
-      const operation = await api.submit(connector, state.id, plan.sha256, controller.signal)
-      if (!controller.signal.aborted) saved(operation)
-    } catch (failure) {
-      if (!controller.signal.aborted) setError(requestErrorMessage(failure))
-    } finally {
-      active.current = null
-      if (!controller.signal.aborted) setRunning(false)
-    }
+    if (!profile || !action || !resources.includes(resource)) return
+    void flow.prepare(() => ({ profile, generation: catalog[profile].generation, action, resource }))
   }
 
   return <>
-    <form className="filters" onSubmit={(event) => { void prepare(event) }}>
+    <form className="filters" onSubmit={prepare}>
       <label>{api.engine}
         <select required value={profile} disabled={running}
           onChange={(event) => { setProfile(event.currentTarget.value); setAction(''); setResource(''); reset() }}>
@@ -142,15 +79,10 @@ function EngineResourceForm({ connector, saved, catalog, runtime }: Props & { ca
       </label>
       <button type="submit" disabled={!resource || running || waiting && !error}>{translate('podman.run_preflight')}</button>
     </form>
-    {waiting && !error ? <p role="status">{translate('podman.preflight_waiting')}</p> : null}
-    {state?.status === 'ineligible' ? <p role="alert">{translate('podman.preflight_ineligible')}</p> : null}
-    {state?.status === 'unavailable' ? <p role="alert">{translate('podman.preflight_unavailable')}</p> : null}
-    {error ? <p role="alert">{error}</p> : null}
-    {error && waiting ? <button type="button" onClick={reset}>{translate('podman.discard_preflight')}</button> : null}
-    {plan && state ? <section aria-label={translate('delivery.plan_preview')}>
-      <p>{translate('podman.preflight_expires', dateText(state.expires_at))}</p>
-      <PlanDetails plan={plan} id={state.id} />
-      <button type="button" disabled={running} onClick={() => { void submit() }}>{translate('delivery.submit')}</button>
-    </section> : null}
+    <PreflightResult flow={flow} labels={{
+      waiting: translate('podman.preflight_waiting'),
+      ineligible: translate('podman.preflight_ineligible'),
+      unavailable: translate('podman.preflight_unavailable'),
+    }} />
   </>
 }

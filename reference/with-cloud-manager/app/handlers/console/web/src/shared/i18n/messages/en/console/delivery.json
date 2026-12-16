@@ -1,4 +1,8 @@
 {
+  "delivery.preflight_expired": "Preflight expired. Run it again.",
+  "delivery.preflight_unconfirmed": "Submission unconfirmed. Check the original operation {{0}}.",
+  "delivery.preflight_reconcile": "Check original operation",
+  "delivery.preflight_not_found": "Operation {{0}} was not found. Check the operation history before retrying.",
   "delivery.abandon": "Close unresolved operation",
   "delivery.absent": "Resource absent",
   "delivery.admin_credentials": "Database administrator credential volume",
@@ -182,7 +186,7 @@
   "delivery.postgres_pitr_not_dispatched": "PostgreSQL recovery was never authorized",
   "delivery.pvc_recovery": "PVC file recovery",
   "delivery.preflight_reset": "Reset preflight",
-  "delivery.preflight_expires": "Preflight expires at {{0}}",
+  "delivery.preflight_expires": "This plan expires at {{0}}. Another authorized person must approve it.",
   "delivery.pvc_recovery_no_targets": "This connector has no registered PVC recovery targets.",
   "delivery.pvc_recovery_choose_target": "Recovery plan",
   "delivery.pvc_recovery_preflight": "Check recovery prerequisites",
@@ -234,8 +238,6 @@
   "delivery.retirement_waiting": "The connector is checking ingress, application state and backups.",
   "delivery.retirement_ineligible": "The site, recovery point or protection deadline changed. Refresh and try again.",
   "delivery.retirement_unavailable": "The connector could not verify the site or backups. Check its logs.",
-  "delivery.retirement_expires": "This plan expires at {{0}}. Another authorized person must approve it.",
-  "delivery.retirement_reset": "Discard this preflight",
   "delivery.native_reclaim_cancel_action": "Cancel native site reclamation",
   "delivery.native_reclaim_request_cancel": "Request reclamation cancellation",
   "delivery.native_reclaim_open_cancellation": "Open cancellation operation",
@@ -301,6 +303,5 @@
   "delivery.lnmp_preflight": "Run release preflight",
   "delivery.lnmp_waiting": "The connector is checking release artifacts, existing services and readiness.",
   "delivery.lnmp_ineligible": "The site configuration, release or allowed action changed. Refresh and try again.",
-  "delivery.lnmp_unavailable": "The connector could not verify the artifacts or existing services. Check the site logs.",
-  "delivery.lnmp_reset": "Discard this preflight"
+  "delivery.lnmp_unavailable": "The connector could not verify the artifacts or existing services. Check the site logs."
 }

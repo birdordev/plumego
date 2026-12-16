@@ -1,4 +1,8 @@
 {
+  "delivery.preflight_expired": "预检已过期，请重新预检。",
+  "delivery.preflight_unconfirmed": "提交结果尚未确认，请核对原操作单 {{0}}。",
+  "delivery.preflight_reconcile": "核对原操作单",
+  "delivery.preflight_not_found": "暂未查到操作单 {{0}}。请先核对操作历史，再决定是否重试。",
   "delivery.abandon": "结束待对账操作",
   "delivery.absent": "资源不存在",
   "delivery.admin_credentials": "数据库管理员凭据卷",
@@ -182,7 +186,7 @@
   "delivery.postgres_pitr_not_dispatched": "PostgreSQL 恢复未获写入授权",
   "delivery.pvc_recovery": "PVC 文件级恢复",
   "delivery.preflight_reset": "重置预检",
-  "delivery.preflight_expires": "预检于 {{0}} 到期",
+  "delivery.preflight_expires": "计划在 {{0}} 到期。提交后须由其他有权人员审批。",
   "delivery.pvc_recovery_no_targets": "此连接器暂无已登记的 PVC 恢复目标。",
   "delivery.pvc_recovery_choose_target": "恢复方案",
   "delivery.pvc_recovery_preflight": "检查恢复条件",
@@ -234,8 +238,6 @@
   "delivery.retirement_waiting": "连接器正在核对流量入口、应用运行状态和备份。",
   "delivery.retirement_ineligible": "站点、恢复点或保护期限已变化，请刷新后重试。",
   "delivery.retirement_unavailable": "暂时无法验证站点或备份，请查看站点连接器日志。",
-  "delivery.retirement_expires": "计划在 {{0}} 到期。提交后须由其他有权人员审批。",
-  "delivery.retirement_reset": "丢弃本次预检",
   "delivery.native_reclaim_cancel_action": "取消原生站点回收",
   "delivery.native_reclaim_request_cancel": "申请取消回收",
   "delivery.native_reclaim_open_cancellation": "查看取消工单",
@@ -301,6 +303,5 @@
   "delivery.lnmp_preflight": "运行发布预检",
   "delivery.lnmp_waiting": "连接器正在核对站点制品、当前服务和业务探针。",
   "delivery.lnmp_ineligible": "站点配置、版本或操作权限已变化，请刷新后重试。",
-  "delivery.lnmp_unavailable": "连接器无法验证制品或当前服务，请检查站点日志。",
-  "delivery.lnmp_reset": "丢弃本次预检"
+  "delivery.lnmp_unavailable": "连接器无法验证制品或当前服务，请检查站点日志。"
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { translate } from '@/shared/i18n/runtime'
-import { defineConnectorPreflight, type ConnectorPreflight, type PreflightRequest } from '../connector-preflight-api'
+import { defineConnectorPreflight } from '../connector-preflight-api'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
 const name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u)
@@ -10,8 +10,6 @@ const catalog = z.record(name.max(64), z.strictObject({
 }))
 
 export type EngineCatalog = z.infer<typeof catalog>
-export type EnginePreflight = ConnectorPreflight
-export type EngineResourceRequest = PreflightRequest & { action: string; resource: string }
 
 export const resourceAPIs = {
   docker: {

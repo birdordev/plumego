@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { translate } from '@/shared/i18n/runtime'
-import { dateText } from '@/features/local-runtime/format'
-import { PlanDetails } from '../PlanDetails'
+import { PreflightResult } from '../PreflightResult'
+import { useConnectorPreflight } from '../useConnectorPreflight'
 import { operationActionLabel } from '../labels'
 import { nativeLNMPModeLabel } from '../native-lnmp'
 import type { LocalOperation } from '../api'
-import {
-  readNativeLNMPPreflight, readNativeLNMPTargets, requestNativeLNMPPreflight, submitNativeLNMPPreflight,
-  type NativeLNMPCatalog, type NativeLNMPPreflight, type NativeLNMPRequest,
-} from './api'
+import { nativeLNMPAPI, type NativeLNMPCatalog } from './api'
 
 type Props = { connector: string; saved: (operation: LocalOperation) => void }
 
@@ -24,7 +21,7 @@ export function NativeLNMPPanel(props: Props) {
 }
 
 function NativeLNMPCatalogForm(props: Props) {
-  const result = useResourceRead(props.connector, readNativeLNMPTargets)
+  const result = useResourceRead(props.connector, nativeLNMPAPI.targets)
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   if (!Object.keys(result.data).length) return <p role="status">{translate('delivery.lnmp_no_targets')}</p>
@@ -34,81 +31,20 @@ function NativeLNMPCatalogForm(props: Props) {
 function NativeLNMPForm({ connector, saved, catalog }: Props & { catalog: NativeLNMPCatalog }) {
   const [profile, setProfile] = useState('')
   const [requestedAction, setAction] = useState('')
-  const [state, setState] = useState<NativeLNMPPreflight>()
-  const [running, setRunning] = useState(false)
-  const [error, setError] = useState('')
-  const active = useRef<AbortController | null>(null)
-  const attempt = useRef<NativeLNMPRequest | null>(null)
+  const flow = useConnectorPreflight(connector, nativeLNMPAPI, saved)
+  const { waiting, error, reset } = flow
+  const running = flow.running || flow.unconfirmed
   const target = catalog[profile]
   const action = target?.actions.find((value) => value === requestedAction)
-  const waiting = state?.status === 'pending' || state?.status === 'claimed'
-  const plan = state?.plan
 
-  useEffect(() => () => active.current?.abort(), [])
-
-  useEffect(() => {
-    if (!waiting || !state || error) return
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => {
-      readNativeLNMPPreflight(connector, state.id, controller.signal).then((status) => {
-        if (!controller.signal.aborted) setState(status)
-      }, (failure: unknown) => {
-        if (!controller.signal.aborted) setError(requestErrorMessage(failure))
-      })
-    }, 1250)
-    return () => { window.clearTimeout(timer); controller.abort() }
-  }, [connector, error, state, waiting])
-
-  function reset() {
-    setState(undefined)
-    setError('')
-    attempt.current = null
-  }
-
-  async function perform(work: (signal: AbortSignal) => Promise<void>) {
-    if (active.current) return
-    const controller = new AbortController()
-    active.current = controller
-    setError('')
-    setRunning(true)
-    try {
-      await work(controller.signal)
-    } catch (failure) {
-      if (!controller.signal.aborted) setError(requestErrorMessage(failure))
-    } finally {
-      active.current = null
-      if (!controller.signal.aborted) setRunning(false)
-    }
-  }
-
-  async function prepare(event: FormEvent<HTMLFormElement>) {
+  function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!target || !action || active.current) return
-    if (waiting) {
-      setError('')
-      return
-    }
-    await perform(async (signal) => {
-      const input = (!state && attempt.current) || {
-        id: crypto.randomUUID(), profile, generation: target.generation, action,
-      }
-      attempt.current = input
-      setState(undefined)
-      const result = await requestNativeLNMPPreflight(connector, input, signal)
-      if (!signal.aborted) setState(result)
-    })
-  }
-
-  async function submit() {
-    if (!state || !plan) return
-    await perform(async (signal) => {
-      const operation = await submitNativeLNMPPreflight(connector, state.id, plan.sha256, signal)
-      if (!signal.aborted) saved(operation)
-    })
+    if (!target || !action) return
+    void flow.prepare(() => ({ profile, generation: target.generation, action }))
   }
 
   return <>
-    <form className="filters" onSubmit={(event) => { void prepare(event) }}>
+    <form className="filters" onSubmit={prepare}>
       <label>{translate('delivery.lnmp_select_release')}
         <select required value={profile} disabled={running}
           onChange={(event) => { setProfile(event.currentTarget.value); setAction(''); reset() }}>
@@ -128,15 +64,10 @@ function NativeLNMPForm({ connector, saved, catalog }: Props & { catalog: Native
       </label>
       <button type="submit" disabled={!action || running || waiting && !error}>{translate('delivery.lnmp_preflight')}</button>
     </form>
-    {waiting && !error ? <p role="status">{translate('delivery.lnmp_waiting')}</p> : null}
-    {state?.status === 'ineligible' ? <p role="alert">{translate('delivery.lnmp_ineligible')}</p> : null}
-    {state?.status === 'unavailable' ? <p role="alert">{translate('delivery.lnmp_unavailable')}</p> : null}
-    {error ? <p role="alert">{error}</p> : null}
-    {error && waiting ? <button type="button" onClick={reset}>{translate('delivery.lnmp_reset')}</button> : null}
-    {plan && state ? <section aria-label={translate('delivery.plan_preview')}>
-      <p>{translate('delivery.retirement_expires', dateText(state.expires_at))}</p>
-      <PlanDetails plan={plan} id={state.id} />
-      <button type="button" disabled={running} onClick={() => { void submit() }}>{translate('delivery.submit')}</button>
-    </section> : null}
+    <PreflightResult flow={flow} labels={{
+      waiting: translate('delivery.lnmp_waiting'),
+      ineligible: translate('delivery.lnmp_ineligible'),
+      unavailable: translate('delivery.lnmp_unavailable'),
+    }} />
   </>
 }

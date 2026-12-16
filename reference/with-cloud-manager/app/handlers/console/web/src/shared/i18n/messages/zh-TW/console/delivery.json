@@ -1,4 +1,8 @@
 {
+  "delivery.preflight_expired": "預檢已過期，請重新預檢。",
+  "delivery.preflight_unconfirmed": "提交結果尚未確認，請核對原操作單 {{0}}。",
+  "delivery.preflight_reconcile": "核對原操作單",
+  "delivery.preflight_not_found": "暫未查到操作單 {{0}}。請先核對操作歷史，再決定是否重試。",
   "delivery.abandon": "結束待對帳操作",
   "delivery.absent": "資源不存在",
   "delivery.admin_credentials": "資料庫管理員憑證卷",
@@ -182,7 +186,7 @@
   "delivery.postgres_pitr_not_dispatched": "PostgreSQL 復原未取得寫入授權",
   "delivery.pvc_recovery": "PVC 檔案層級復原",
   "delivery.preflight_reset": "重設預檢",
-  "delivery.preflight_expires": "預檢於 {{0}} 到期",
+  "delivery.preflight_expires": "計畫將於 {{0}} 到期。提交後須由其他具權限的人員核准。",
   "delivery.pvc_recovery_no_targets": "此連接器目前沒有已登記的 PVC 復原目標。",
   "delivery.pvc_recovery_choose_target": "復原方案",
   "delivery.pvc_recovery_preflight": "檢查復原條件",
@@ -234,8 +238,6 @@
   "delivery.retirement_waiting": "連接器正在核對流量入口、應用程式狀態與備份。",
   "delivery.retirement_ineligible": "網站、還原點或保護期限已變更，請重新整理後再試。",
   "delivery.retirement_unavailable": "暫時無法驗證網站或備份，請查看站點連接器記錄。",
-  "delivery.retirement_expires": "計畫將於 {{0}} 到期。提交後須由其他具權限的人員核准。",
-  "delivery.retirement_reset": "捨棄這次預檢",
   "delivery.native_reclaim_cancel_action": "取消原生站點回收",
   "delivery.native_reclaim_request_cancel": "申請取消回收",
   "delivery.native_reclaim_open_cancellation": "查看取消工單",
@@ -301,6 +303,5 @@
   "delivery.lnmp_preflight": "執行發布預檢",
   "delivery.lnmp_waiting": "連接器正在核對網站成品、目前的服務及服務探測。",
   "delivery.lnmp_ineligible": "網站設定、版本或操作權限已變更，請重新整理後再試。",
-  "delivery.lnmp_unavailable": "連接器無法驗證成品或目前的服務，請檢查網站記錄。",
-  "delivery.lnmp_reset": "捨棄本次預檢"
+  "delivery.lnmp_unavailable": "連接器無法驗證成品或目前的服務，請檢查網站記錄。"
 }

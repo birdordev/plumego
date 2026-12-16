@@ -459,6 +459,8 @@
 
 ## 原生项目详情生命周期验收记录
 
+2026-12-17 在 Chrome 390 × 844 窄屏使用三语项目发布界面和 API 夹具，确认等待到期停止轮询，预览到期关闭提交入口。模拟提交断网后，等预检到期再核对原操作单。第一次错误摘要被拒绝，第二次正确摘要恢复，每种语言记录一次提交和两次只读核对。独立 PostgreSQL 竞态测试通过原生项目、LNMP、Podman、站点退役预检。项目回滚用例将已提交的预检设为过期，确认预检返回 404，原操作单仍能按编号读取并独立审批。见[预检到期和提交结果核对](docs/operations/project-release-console.md#预检到期和提交结果核对)。
+
 2026-12-17 在 Chrome 390 × 844 窄屏使用 API 夹具验证简体中文、繁体中文、英文的历史回滚入口、焦点转移和预检预览。错误主机从目录中排除，当前单元摘要已变化时拒绝预览，基线一致时展示回滚计划。另在独立 PostgreSQL 实例运行带竞态检测的 `TestAcceptanceNativeProjectDetails` 和 `TestNativeProjectWebReleaseApproval`，通过项目历史、缺少部署记录时的回滚拒绝和成功部署后的回滚审批、模拟执行回执验证。未切换现场 systemd 服务。见[原生项目网页发布](docs/operations/project-release-console.md)。
 
 2026-12-16 在独立 PostgreSQL 18.4 运行 `TestAcceptanceNativeProjectDetails`。回收回执位于第一页时，后续历史页仍显示同一项目的登记回收或数据回收状态。较晚的备份记录、其他连接器的同名登记记录均未覆盖状态。同一连接器重新登记后，过往回收状态从详情摘要清除，操作历史仍可读取。Chrome 使用 API 夹具验证简体中文、繁体中文和英文的窄屏翻页。对应质量规则第 17–25、26–31、42、45–47 项。 [项目详情](docs/operations/project-release-console.md#保留期后的登记回收)

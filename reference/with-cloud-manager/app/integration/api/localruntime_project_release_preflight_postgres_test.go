@@ -261,6 +261,22 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 		}
 		send("POST", operations, "admin", localruntime.OperationInput{ID: tc.id, Plan: plan}, 400, nil)
 		send("POST", item+"/submit", "admin", fingerprint, 201, nil)
+		if tc.action == "rollback" {
+			// 模拟提交响应丢失，浏览器核对操作单时原预检已经过期。
+			var expiredID string
+			err := db.QueryRowContext(t.Context(), `UPDATE cmp_local_project_release_preflights
+				SET expires_at=statement_timestamp()-interval '1 second'
+				WHERE connector_id='site' AND id=$1 RETURNING id`, tc.id).Scan(&expiredID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			send("GET", item, "admin", nil, 404, nil)
+			var recovered localruntime.Operation
+			send("GET", op, "admin", nil, 200, &recovered)
+			if recovered.ID != expiredID || recovered.Plan != plan || recovered.Status != "requested" {
+				t.Fatal("原操作单与已提交的回滚计划不一致")
+			}
+		}
 		review := localruntime.OperationReview{Action: "approve", SHA256: plan.SHA256}
 		send("PUT", op+"/review", "admin", review, 403, nil)
 		send("POST", claimURL, "agent", empty, 200, nil)
