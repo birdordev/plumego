@@ -37,10 +37,11 @@ const envelope = (items, next) => Response.json({ data: { items, next } })
 
 test('exports all filtered pages from the beginning and preserves exact millisecond evidence', async (t) => {
   const calls = []
+  const timeline = { recovery_point_at: '2026-12-15T11:59:59.000001Z', failure_at: '2026-12-15T11:59:59.5Z' }
   t.mock.method(globalThis, 'fetch', async (path, init) => {
     assert.equal(init.method, 'GET')
     calls.push(path)
-    return calls.length === 1 ? envelope([item('restore')], 'page-2') : envelope([item('restore', 'other-rack')])
+    return calls.length === 1 ? envelope([{ ...item('restore'), timeline }], 'page-2') : envelope([item('restore', 'other-rack')])
   })
   const filters = 'kind=site-pvc-recovery&outcome=missed&from=2026-12-01&through=2026-12-15'
   const report = await collectRecoveryReport(base, scope, filters + '&after=ignored', new AbortController().signal)
@@ -51,6 +52,8 @@ test('exports all filtered pages from the beginning and preserves exact millisec
   assert.deepEqual(report.filters, { kind: 'site-pvc-recovery', outcome: 'missed', from: '2026-12-01', through: '2026-12-15' })
   assert.equal(report.tenant, scope.tenant)
   assert.equal(report.project, scope.project)
+  assert.deepEqual(report.items[0].timeline, timeline)
+  assert.equal(report.items[1].timeline, undefined)
   assert.ok(report.started_at <= report.finished_at)
   assert.deepEqual(report.items.map((entry) => [entry.connector, entry.id, entry.outcome, entry.measurement.observed_rpo_ms]), [
     ['rack', 'restore', 'missed', maxRPO], ['other-rack', 'restore', 'missed', maxRPO],

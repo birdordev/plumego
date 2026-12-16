@@ -34,6 +34,16 @@ type recoveryLedgerTestEntry struct {
 		MaxRPOMS int64 `json:"max_rpo_ms,string"`
 		MaxRTOMS int64 `json:"max_rto_ms,string"`
 	} `json:"budget"`
+	Timeline *struct {
+		RecoveryPointAt time.Time `json:"recovery_point_at"`
+		ReferenceAt     time.Time `json:"reference_at"`
+		StartedAt       time.Time `json:"started_at"`
+		WindowStart     time.Time `json:"window_start"`
+		WindowEnd       time.Time `json:"window_end"`
+		FailureAt       time.Time `json:"failure_at"`
+		ReplayCutoffAt  time.Time `json:"replay_cutoff_at"`
+		LastCommitAt    time.Time `json:"last_commit_at"`
+	} `json:"timeline"`
 	Measurement *struct {
 		RPOMS      int64     `json:"observed_rpo_ms,string"`
 		RTOMS      int64     `json:"observed_rto_ms,string"`
@@ -57,19 +67,24 @@ func TestAcceptanceRecoveryLedger(t *testing.T) {
 	send("GET", "/readyz", "", "", 200, nil)
 	seedRecoveryLedgerOperations(t, db, send)
 
-	rpoMet := settleLedgerPITR(t, send, "postgres", "pg-met", true)
-	rpoMissed := settleLedgerPITR(t, send, "mysql", "mysql-missed", false)
+	rpoMet, pgFailure := settleLedgerPITR(t, send, "postgres", "pg-met", true)
+	rpoMissed, mysqlFailure := settleLedgerPITR(t, send, "mysql", "mysql-missed", false)
 	for _, check := range []struct {
 		id, kind, status string
 		proof            delivery.PITREvidence
+		failure, cutoff  time.Time
 	}{
-		{"pg-met", "site-postgres-pitr", "succeeded", rpoMet},
-		{"mysql-missed", "site-mysql-pitr", "rejected", rpoMissed},
+		{"pg-met", "site-postgres-pitr", "succeeded", rpoMet, pgFailure, rpoMet.LastCommitAt.Add(100 * time.Millisecond)},
+		{"mysql-missed", "site-mysql-pitr", "rejected", rpoMissed, mysqlFailure, rpoMissed.LastCommitAt},
 	} {
-		assertRecoveryLedgerMeasurement(t, func(path string, out any) {
+		entry := assertRecoveryLedgerMeasurement(t, func(path string, out any) {
 			send("GET", path, "viewer", "", 200, out)
 		}, check.kind, check.id, check.status,
 			check.proof.ObservedRPOMS, check.proof.ObservedRTOMS, check.proof.ReadBackAt, check.proof.ObjectivesMet)
+		if entry.Timeline == nil || !entry.Timeline.LastCommitAt.Equal(check.proof.LastCommitAt) ||
+			!entry.Timeline.ReplayCutoffAt.Equal(check.cutoff) || !entry.Timeline.FailureAt.Equal(check.failure) {
+			t.Fatalf("unexpected PITR timeline for %s: %+v", check.id, entry.Timeline)
+		}
 	}
 
 	var first, next recoveryLedgerTestPage
@@ -98,7 +113,7 @@ func TestAcceptanceRecoveryLedger(t *testing.T) {
 	}
 	var legacy recoveryLedgerTestPage
 	send("GET", recoveryLedgerPath+"?connector=second&kind=site-postgres-stream-restore&status=succeeded", "viewer", "", 200, &legacy)
-	if len(legacy.Items) != 1 || legacy.Items[0].ID != "legacy" || legacy.Items[0].Measurement != nil || legacy.Items[0].Budget != nil {
+	if len(legacy.Items) != 1 || legacy.Items[0].ID != "legacy" || legacy.Items[0].Measurement != nil || legacy.Items[0].Budget != nil || legacy.Items[0].Timeline != nil {
 		t.Fatalf("legacy outcome was not preserved without invented metrics: %+v", legacy)
 	}
 	send("GET", recoveryLedgerPath, "", "", 401, nil)
@@ -240,11 +255,24 @@ func seedRecoveryLedgerOperations(t *testing.T, db *sql.DB, send diagnosticSend)
 		('tenant','restricted','site','out-of-project','{"kind":"site-postgres-restore","target":"elsewhere"}','admin','requested',NULL)`)
 }
 
-func settleLedgerPITR(t *testing.T, send diagnosticSend, engine, id string, met bool) delivery.PITREvidence {
+func settleLedgerPITR(t *testing.T, send diagnosticSend, engine, id string, met bool) (delivery.PITREvidence, time.Time) {
 	t.Helper()
-	plan, report := pitrFixture(t, engine, id, strings.Repeat("a", 64), time.Now().UTC().Add(-time.Minute), met)
+	failure := time.Now().UTC().Add(-time.Minute)
+	plan, report := pitrFixture(t, engine, id, strings.Repeat("a", 64), failure, met)
 	receipt := localruntime.OperationReceipt{SHA256: plan.SHA256, Status: "succeeded", State: "restored"}
 	if engine == "postgres" {
+		var approved delivery.PostgresPITRApproval
+		if err := json.Unmarshal([]byte(plan.Manifest), &approved); err != nil {
+			t.Fatal(err)
+		}
+		approved.RecoverUntil = report.LastCommitAt.Add(100 * time.Millisecond)
+		body, err := json.Marshal(approved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fingerprint := sha256.Sum256(body)
+		plan.Manifest, plan.SHA256 = string(body), hex.EncodeToString(fingerprint[:])
+		report.PlanSHA256, receipt.SHA256 = plan.SHA256, plan.SHA256
 		receipt.PostgresPITR = &report
 	} else {
 		receipt.MySQLPITR = &report
@@ -253,7 +281,7 @@ func settleLedgerPITR(t *testing.T, send diagnosticSend, engine, id string, met 
 		receipt.Status, receipt.State = "rejected", "recovery_objectives_missed"
 	}
 	settleLedgerRestore(t, send, plan, id, receipt)
-	return report
+	return report, failure
 }
 
 func assertRecoveryLedgerCache(t *testing.T, send diagnosticSend) {
@@ -279,9 +307,13 @@ func assertRecoveryLedgerCache(t *testing.T, send diagnosticSend) {
 	settleLedgerRestore(t, send, plan, id, localruntime.OperationReceipt{
 		SHA256: plan.SHA256, Status: "succeeded", State: "restored", CacheAOFRestore: &proof,
 	})
-	assertRecoveryLedgerMeasurement(t, func(path string, out any) {
+	entry := assertRecoveryLedgerMeasurement(t, func(path string, out any) {
 		send("GET", path, "viewer", "", 200, out)
 	}, plan.Kind, id, "succeeded", proof.ObservedRPOMS, proof.ObservedRTOMS, proof.ReadBackAt, proof.ObjectivesMet)
+	if entry.Timeline == nil || !entry.Timeline.WindowStart.Equal(approval.WindowStart) ||
+		!entry.Timeline.WindowEnd.Equal(approval.WindowEnd) || !entry.Timeline.FailureAt.Equal(approval.FailureAt) {
+		t.Fatalf("unexpected AOF recovery window: %+v", entry.Timeline)
+	}
 	var read recoveryLedgerTestPage
 	raw := send("GET", recoveryLedgerPath+"?kind="+plan.Kind, "viewer", "", 200, &read)
 	if len(read.Items) != 1 || read.Items[0].Budget == nil || read.Items[0].Budget.MaxRPOMS != math.MaxInt64 ||
@@ -311,7 +343,7 @@ func settleLedgerRestore(t *testing.T, send diagnosticSend, plan localruntime.Op
 
 func assertRecoveryLedgerMeasurement(t *testing.T, get func(string, any), kind, id, status string,
 	rpo, rto int64, readBack time.Time, met bool,
-) {
+) recoveryLedgerTestEntry {
 	t.Helper()
 	var page recoveryLedgerTestPage
 	get(recoveryLedgerPath+"?"+url.Values{"kind": {kind}, "status": {status}}.Encode(), &page)
@@ -324,7 +356,8 @@ func assertRecoveryLedgerMeasurement(t *testing.T, get func(string, any), kind, 
 			!entry.Measurement.ReadBack.Equal(readBack) || entry.Measurement.Objectives != met {
 			t.Fatalf("unexpected recovery ledger entry for %s (want RPO %d, RTO %d): %+v", id, rpo, rto, entry)
 		}
-		return
+		return entry
 	}
 	t.Fatalf("recovery ledger is missing %s", id)
+	return recoveryLedgerTestEntry{}
 }

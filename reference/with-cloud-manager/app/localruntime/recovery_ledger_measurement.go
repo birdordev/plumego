@@ -48,6 +48,7 @@ func (e *recoveryLedgerEntry) setMeasurements(manifest, fingerprint string, evid
 		return nil
 	}
 	var budget struct {
+		recoveryPlanTimes
 		RPO *int64 `json:"max_rpo_ms"`
 		RTO *int64 `json:"max_rto_ms"`
 	}
@@ -58,16 +59,19 @@ func (e *recoveryLedgerEntry) setMeasurements(manifest, fingerprint string, evid
 		return errRecoveryLedgerEvidence
 	}
 	e.Budget = &recoveryLedgerBudget{MaxRPOMS: *budget.RPO, MaxRTOMS: *budget.RTO}
+	timeline := budget.timeline(e.Kind)
 	if len(evidence) == 0 {
-		return nil
+		return e.setTimeline(timeline, time.Time{})
 	}
 	var proof struct {
-		OperationID string    `json:"operation_id"`
-		Fingerprint string    `json:"plan_sha256"`
-		RPO         *int64    `json:"observed_rpo_ms"`
-		RTO         *int64    `json:"observed_rto_ms"`
-		ReadBack    time.Time `json:"read_back_at"`
-		Objectives  *bool     `json:"objectives_met"`
+		OperationID     string    `json:"operation_id"`
+		Fingerprint     string    `json:"plan_sha256"`
+		RPO             *int64    `json:"observed_rpo_ms"`
+		RTO             *int64    `json:"observed_rto_ms"`
+		ReadBack        time.Time `json:"read_back_at"`
+		Objectives      *bool     `json:"objectives_met"`
+		RecoveryPointAt time.Time `json:"recovery_point_at"`
+		LastCommitAt    time.Time `json:"last_commit_at"`
 	}
 	if err := json.Unmarshal(evidence, &proof); err != nil {
 		return errors.Join(errRecoveryLedgerEvidence, err)
@@ -84,7 +88,13 @@ func (e *recoveryLedgerEntry) setMeasurements(manifest, fingerprint string, evid
 	}
 	e.Measurement = &recoveryMeasurement{ObservedRPOMS: *proof.RPO, ObservedRTOMS: *proof.RTO,
 		ReadBackAt: proof.ReadBack.UTC(), ObjectivesMet: &met}
-	return nil
+	switch e.Kind {
+	case SiteRecoveryDrillKind:
+		timeline.RecoveryPointAt = proof.RecoveryPointAt.UTC()
+	case postgresPITRKind, mysqlPITRKind:
+		timeline.LastCommitAt = proof.LastCommitAt.UTC()
+	}
+	return e.setTimeline(timeline, proof.ReadBack)
 }
 
 func (e *recoveryLedgerEntry) setProjectDataRestoreMeasurements(manifest, fingerprint string, evidence []byte) error {
@@ -96,11 +106,12 @@ func (e *recoveryLedgerEntry) setProjectDataRestoreMeasurements(manifest, finger
 		return errRecoveryLedgerEvidence
 	}
 	objectives := m.DataRestore.Objectives
+	timeline := recoveryLedgerTimeline{RecoveryPointAt: m.DataRestore.Plan.SnapshotAt.UTC(), ReferenceAt: m.DataRestore.Plan.ReferenceAt.UTC()}
 	if objectives != nil {
 		e.Budget = &recoveryLedgerBudget{MaxRPOMS: *objectives.MaxRPOMS, MaxRTOMS: objectives.MaxRTOMS}
 	}
 	if len(evidence) == 0 && e.Status != operationSucceeded && e.ReceiptState != recoveryObjectivesMissed {
-		return nil
+		return e.setTimeline(timeline, time.Time{})
 	}
 	var proof delivery.ProjectDataRestoreEvidence
 	if err := json.Unmarshal(evidence, &proof); err != nil {
@@ -117,5 +128,6 @@ func (e *recoveryLedgerEntry) setProjectDataRestoreMeasurements(manifest, finger
 	if objectives != nil {
 		e.Measurement.ObjectivesMet = &met
 	}
-	return nil
+	timeline.StartedAt = proof.StartedAt.UTC()
+	return e.setTimeline(timeline, proof.ReadBackAt)
 }

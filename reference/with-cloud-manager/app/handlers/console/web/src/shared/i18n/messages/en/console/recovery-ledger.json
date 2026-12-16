@@ -26,5 +26,15 @@
   "recovery_ledger.awaiting_readback": "Awaiting read-back",
   "recovery_ledger.missing_readback": "Finished without a measurement",
   "recovery_ledger.no_objectives": "No recovery objectives set",
-  "recovery_ledger.approval_until": "Approval valid through {{0}}"
+  "recovery_ledger.approval_until": "Approval valid through {{0}}",
+  "recovery_ledger.timeline": "Recovery timeline",
+  "recovery_ledger.recovery_point_at": "Recovery point",
+  "recovery_ledger.window_start": "Window start",
+  "recovery_ledger.window_end": "Window end",
+  "recovery_ledger.replay_cutoff_at": "Approved replay cutoff",
+  "recovery_ledger.last_commit_at": "Last restored commit",
+  "recovery_ledger.failure_at": "Approved failure time",
+  "recovery_ledger.reference_at": "Measurement reference time",
+  "recovery_ledger.started_at": "Drill execution start",
+  "recovery_ledger.read_back_at": "Verified read-back"
 }

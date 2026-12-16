@@ -5,6 +5,7 @@ import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
 import { operationReceiptLabel } from '../delivery/labels'
 import { dateText } from '../format'
+import { RecoveryTimeline } from './RecoveryTimeline'
 import { readRecoveryOperations, type RecoveryEntry } from './api'
 import { recoveryEntryOutcome, recoveryKindLabel, recoveryOutcomeLabel, recoveryStatusLabel } from './labels'
 
@@ -22,7 +23,8 @@ function resultCell(row: RecoveryEntry) {
   return <>
     <div>{recoveryOutcomeLabel(recoveryEntryOutcome(row))}</div>
     {(!row.budget || !row.measurement) && row.receipt_state && <div>{operationReceiptLabel(row.kind, row.receipt_state)}</div>}
-    {row.measurement && <time dateTime={row.measurement.read_back_at}>{dateText(row.measurement.read_back_at)}</time>}
+    {row.timeline ? <RecoveryTimeline timeline={row.timeline} readBack={row.measurement?.read_back_at} /> :
+      row.measurement && <time dateTime={row.measurement.read_back_at}>{dateText(row.measurement.read_back_at)}</time>}
   </>
 }
 

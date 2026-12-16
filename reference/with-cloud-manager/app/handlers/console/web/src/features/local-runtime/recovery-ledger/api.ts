@@ -23,6 +23,11 @@ const entry = z.strictObject({
   approved_until: time.optional(),
   receipt_state: z.string().min(1).max(128).optional(),
   budget: z.strictObject({ max_rpo_ms: duration, max_rto_ms: duration }).optional(),
+  timeline: z.strictObject({
+    recovery_point_at: time.optional(), window_start: time.optional(), window_end: time.optional(),
+    replay_cutoff_at: time.optional(), last_commit_at: time.optional(), failure_at: time.optional(),
+    reference_at: time.optional(), started_at: time.optional(),
+  }).optional(),
   measurement: z.strictObject({
     observed_rpo_ms: duration, observed_rto_ms: duration, read_back_at: time, objectives_met: z.boolean().optional(),
   }).optional(),

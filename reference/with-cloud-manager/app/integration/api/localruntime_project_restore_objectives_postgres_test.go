@@ -151,6 +151,11 @@ func checkNativeProjectRestoreObjectives(t *testing.T, limits string, met bool) 
 	if len(filtered.Items) != 1 || filtered.Items[0].ID != restoreID {
 		t.Fatalf("isolated restore did not match outcome %s: %+v", expected, filtered)
 	}
+	timeline := filtered.Items[0].Timeline
+	if timeline == nil || !timeline.RecoveryPointAt.Equal(restore.SnapshotAt) || !timeline.ReferenceAt.Equal(reference) ||
+		!timeline.StartedAt.Equal(proof.StartedAt) || !timeline.FailureAt.IsZero() {
+		t.Fatalf("unexpected isolated restore timeline: %+v", timeline)
+	}
 }
 
 func nativeRestoreObjectivePlan(action string, desc delivery.ProjectReleaseDescriptor, baseline, target, intent, entry string) localruntime.OperationPlan {

@@ -26,5 +26,15 @@
   "recovery_ledger.awaiting_readback": "等待读回",
   "recovery_ledger.missing_readback": "已结束，缺少实测",
   "recovery_ledger.no_objectives": "未设恢复目标",
-  "recovery_ledger.approval_until": "审批有效至 {{0}}"
+  "recovery_ledger.approval_until": "审批有效至 {{0}}",
+  "recovery_ledger.timeline": "恢复时间线",
+  "recovery_ledger.recovery_point_at": "恢复点",
+  "recovery_ledger.window_start": "窗口起点",
+  "recovery_ledger.window_end": "窗口终点",
+  "recovery_ledger.replay_cutoff_at": "批准的回放截止时间",
+  "recovery_ledger.last_commit_at": "恢复后最后一次提交",
+  "recovery_ledger.failure_at": "批准的故障时间",
+  "recovery_ledger.reference_at": "测量参考时间",
+  "recovery_ledger.started_at": "演练执行起点",
+  "recovery_ledger.read_back_at": "验证回读时间"
 }
