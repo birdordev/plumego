@@ -95,7 +95,15 @@ export async function submitWorkspaceUpload(target: string, id: string, signal: 
   return id
 }
 
-export async function discardWorkspaceUpload(target: string, id: string, signal: AbortSignal) {
-  const result = await request(target + '/uploads/' + id, { method: 'DELETE', signal }, operation)
+export async function discardWorkspaceUpload(target: string, id: string, signal: AbortSignal,
+  observed: Awaited<ReturnType<typeof getWorkspaceUpload>> | undefined,
+) {
+  if (observed && (observed.id !== id || observed.submitted || !observed.expires_at)) {
+    throw new Error(translate('workspace_files.upload_draft_changed'))
+  }
+  // 保留服务端时间戳的完整精度，避免转换到毫秒后误判为其他上传会话。
+  const checkpoint = observed ? observed.next_offset + '@' + observed.expires_at : 'missing'
+  const url = target + '/uploads/' + id + '?' + new URLSearchParams({ checkpoint })
+  const result = await request(url, { method: 'DELETE', signal }, operation)
   if (result.id !== id) throw new Error(translate('workspace_files.invalid_result'))
 }

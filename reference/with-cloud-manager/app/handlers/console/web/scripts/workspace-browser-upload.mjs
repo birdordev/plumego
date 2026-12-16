@@ -17,7 +17,10 @@ export async function runBrowserUpload(browser, base, connector, token, dir) {
     if (request.method() === 'DELETE' && request.url().includes('/uploads/')) {
       const response = await route.fetch({ headers })
       assert.equal(response.ok(), true)
-      const check = await route.fetch({ headers, method: 'GET' })
+      const url = new URL(request.url())
+      assert.match(url.searchParams.get('checkpoint'), /^3@/)
+      url.search = ''
+      const check = await route.fetch({ url: url.href, headers, method: 'GET' })
       assert.equal(check.status(), 404)
       discarded.add(request.url())
       return route.fulfill({ response })

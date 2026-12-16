@@ -209,8 +209,15 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
 
   async function discard(current: UploadCheckpoint | undefined, signal: AbortSignal) {
     if (!current) return
+    const observed = await getWorkspaceUpload(target, current.manifest, signal).catch((error: unknown) => {
+      signal.throwIfAborted()
+      if (error instanceof ConsoleRequestError && error.status === 404 && !current.recoverUntil) return undefined
+      throw error
+    })
+    if (observed?.submitted) return completeSubmission(observed.id, signal)
+    if (observed && observed.next_offset !== offset) throw new Error(translate('workspace_files.upload_draft_changed'))
     try {
-      await discardWorkspaceUpload(target, current.manifest.id, signal)
+      await discardWorkspaceUpload(target, current.manifest.id, signal, observed)
     } catch (error) {
       if (!(error instanceof ConsoleRequestError && error.status === 409)) throw error
       const state = await getWorkspaceUpload(target, current.manifest, signal)

@@ -81,7 +81,7 @@ func readSubmittedWorkspaceUpload(ctx context.Context, tx *sql.Tx, actor identit
 	return result, nil
 }
 
-func (s Store) discardWorkspaceUpload(ctx context.Context, token string, scope identity.Scope, connector, id string) error {
+func (s Store) discardWorkspaceUpload(ctx context.Context, token string, scope identity.Scope, connector, id string, condition *uploadDiscardCondition) error {
 	if !workspaceJobID.MatchString(id) {
 		return ErrInvalid
 	}
@@ -95,10 +95,42 @@ func (s Store) discardWorkspaceUpload(ctx context.Context, token string, scope i
 		} else if !errors.Is(err, ErrMissing) {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM cmp_local_workspace_uploads
+		// 追加分段、提交和撤销共用项目锁，检查后至删除前不会插入新分段。
+		if condition != nil {
+			record, err := readWorkspaceUpload(ctx, tx, scope, connector, id)
+			if errors.Is(err, ErrMissing) || err == nil && !record.owned(actor, revision) {
+				if condition.missing {
+					return nil
+				}
+				return ErrConflict
+			}
+			if err != nil {
+				return err
+			}
+			if record.Submitted || condition.missing || record.NextOffset != condition.offset || !record.ExpiresAt.Equal(condition.expires) {
+				return ErrConflict
+			}
+			if _, err := checkWorkspaceWriter(ctx, tx, actor, connector, record.manifest.Workspace); err != nil {
+				return err
+			}
+		}
+		deletion, err := tx.ExecContext(ctx, `DELETE FROM cmp_local_workspace_uploads
 			WHERE `+workspaceUploadKey+` AND (requester,requester_revision)=($5,$6) AND NOT submitted`,
 			scope.Tenant, scope.Project, connector, id, actor.Principal, revision)
-		return err
+		if err != nil {
+			return err
+		}
+		count, err := deletion.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			if condition != nil {
+				return ErrConflict
+			}
+			return nil
+		}
+		return recordChange(ctx, tx, actor, id, "workspace_upload_discarded")
 	})
 }
 

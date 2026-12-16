@@ -25,12 +25,13 @@ async function discardDraft(target: string, site: WorkspaceSource, entry: Upload
     // 持锁重新核对进度，防止撤销其他标签页刚续传或已提交的草稿。
     const state = await getWorkspaceUpload(target, saved.manifest, signal).catch((failure: unknown) => {
       signal.throwIfAborted()
-      if (status.kind === 'missing' && failure instanceof ConsoleRequestError && failure.status === 404) return
+      if (status.kind === 'missing' && failure instanceof ConsoleRequestError && failure.status === 404) return undefined
       throw failure
     })
     signal.throwIfAborted()
-    if (state && (state.submitted || !('offset' in status) || state.next_offset !== status.offset)) throw changed()
-    await discardWorkspaceUpload(target, id, signal)
+    if (state && (state.submitted || !('offset' in status) || state.next_offset !== status.offset ||
+      (status.expires && state.expires_at !== status.expires))) throw changed()
+    await discardWorkspaceUpload(target, id, signal, state)
     await store.remove(id)
   })
 }

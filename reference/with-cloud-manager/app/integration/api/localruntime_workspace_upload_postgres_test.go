@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -186,8 +187,24 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	if quotaManaged {
 		draft := m
 		draft.ID = "93af282a-bfa4-4043-91ea-6844e876a6b1"
-		send("POST", root, writer, workspaceJSON(t, draft), 201, nil)
-		send("DELETE", root+"/"+draft.ID, writer, "", 200, nil)
+		var saved localruntime.WorkspaceUploadState
+		item := root + "/" + draft.ID
+		send("POST", root, writer, workspaceJSON(t, draft), 201, &saved)
+		for _, query := range []string{"checkpoint=", "checkpoint=0", "checkpoint=0@bad", "checkpoint=missing&checkpoint=missing", "checkpoint=missing&extra=1", "checkpoint=-1@2026-01-01T00:00:00Z"} {
+			send("DELETE", item+"?"+query, writer, "", 400, nil)
+		}
+		condition := func(deadline time.Time) string {
+			return item + "?checkpoint=" + url.QueryEscape("0@"+deadline.Format(time.RFC3339Nano))
+		}
+		send("DELETE", item+"?checkpoint=missing", writer, "", 409, nil)
+		send("DELETE", condition(saved.ExpiresAt.Add(time.Microsecond)), writer, "", 409, nil)
+		send("GET", item, writer, "", 200, nil)
+		send("DELETE", condition(saved.ExpiresAt), writer, "", 200, nil)
+		send("DELETE", item+"?checkpoint=missing", writer, "", 200, nil)
+		var audits int
+		if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_project_audit WHERE action='workspace_upload_discarded' AND subject_id=$1`, draft.ID).Scan(&audits); err != nil || audits != 1 {
+			t.Fatalf("撤销审计数量 %d，错误 %v", audits, err)
+		}
 		send("DELETE", root+"/"+draft.ID, writer, "", 200, nil)
 		send("GET", root+"/"+draft.ID, writer, "", 404, nil)
 	}
@@ -200,7 +217,9 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	one := partAt(0)
 	two := partAt(delivery.WorkspaceRangeBytes)
 	send("PUT", target, writer, workspaceJSON(t, two), 409, nil)
+	stale := target + "?checkpoint=" + url.QueryEscape("0@"+checkpoint.ExpiresAt.Format(time.RFC3339Nano))
 	send("PUT", target, writer, workspaceJSON(t, one), 200, &checkpoint)
+	send("DELETE", stale, writer, "", 409, nil)
 	send("PUT", target, writer, workspaceJSON(t, one), 200, nil)
 	send("POST", root, writer, workspaceJSON(t, m), 201, &checkpoint)
 	if checkpoint.NextOffset != delivery.WorkspaceRangeBytes {
@@ -217,6 +236,7 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	send("POST", target+"/submit", writer, "", 201, &op)
 	send("POST", target+"/submit", writer, "", 201, nil)
 	send("DELETE", target, writer, "", 409, nil)
+	send("DELETE", target+"?checkpoint="+url.QueryEscape(fmt.Sprintf("%d@%s", checkpoint.NextOffset, checkpoint.ExpiresAt.Format(time.RFC3339Nano))), writer, "", 409, nil)
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("unapproved upload reached the site")
 	}
