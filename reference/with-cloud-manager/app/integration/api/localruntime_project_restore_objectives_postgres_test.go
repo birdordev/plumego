@@ -13,22 +13,23 @@ import (
 
 func TestAcceptanceNativeProjectRestoreObjectives(t *testing.T) {
 	for _, test := range []struct {
-		name, limits string
-		met          bool
+		name, limits, missed string
+		met                  bool
 	}{
-		{"within limits", `{"max_rpo_ms":2000,"max_rto_ms":7}`, true},
-		{"RPO missed", `{"max_rpo_ms":1999,"max_rto_ms":7}`, false},
-		{"RTO missed", `{"max_rpo_ms":2000,"max_rto_ms":6}`, false},
-		{"legacy without objectives", "", true},
+		{"within limits", `{"max_rpo_ms":2000,"max_rto_ms":7}`, "", true},
+		{"RPO missed", `{"max_rpo_ms":1999,"max_rto_ms":7}`, "missed_rpo", false},
+		{"RTO missed", `{"max_rpo_ms":2000,"max_rto_ms":6}`, "missed_rto", false},
+		{"both missed", `{"max_rpo_ms":1999,"max_rto_ms":6}`, "missed_both", false},
+		{"legacy without objectives", "", "", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			checkNativeProjectRestoreObjectives(t, test.limits, test.met)
+			checkNativeProjectRestoreObjectives(t, test.limits, test.missed, test.met)
 		})
 	}
 }
 
-func checkNativeProjectRestoreObjectives(t *testing.T, limits string, met bool) {
+func checkNativeProjectRestoreObjectives(t *testing.T, limits, missed string, met bool) {
 	t.Helper()
 	db := dbtest.Open(t)
 	actors := seedRecoveryLedgerActors(t, db)
@@ -150,6 +151,13 @@ func checkNativeProjectRestoreObjectives(t *testing.T, limits string, met bool) 
 	get(recoveryLedgerPath+"?kind=site-project-data-restore&outcome="+expected, &filtered)
 	if len(filtered.Items) != 1 || filtered.Items[0].ID != restoreID {
 		t.Fatalf("isolated restore did not match outcome %s: %+v", expected, filtered)
+	}
+	for _, filter := range []string{"missed_rpo", "missed_rto", "missed_both"} {
+		var matches recoveryLedgerTestPage
+		get(recoveryLedgerPath+"?target=billing&outcome="+filter, &matches)
+		if filter == missed && (len(matches.Items) != 1 || matches.Items[0].ID != restoreID) || filter != missed && len(matches.Items) > 0 {
+			t.Fatalf("超限筛选 %s 与预期 %s 不一致 %+v", filter, missed, matches)
+		}
 	}
 	timeline := filtered.Items[0].Timeline
 	if timeline == nil || !timeline.RecoveryPointAt.Equal(restore.SnapshotAt) || !timeline.ReferenceAt.Equal(reference) ||

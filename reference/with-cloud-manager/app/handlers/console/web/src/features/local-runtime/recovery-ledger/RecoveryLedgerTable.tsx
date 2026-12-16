@@ -7,7 +7,7 @@ import { operationReceiptLabel } from '../delivery/labels'
 import { dateText } from '../format'
 import { RecoveryTimeline } from './RecoveryTimeline'
 import { readRecoveryOperations, type RecoveryEntry } from './api'
-import { recoveryEntryOutcome, recoveryKindLabel, recoveryOutcomeLabel, recoveryStatusLabel } from './labels'
+import { recoveryBreach, recoveryEntryOutcome, recoveryKindLabel, recoveryOutcomeLabel, recoveryStatusLabel } from './labels'
 
 const milliseconds = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'millisecond' })
 
@@ -21,7 +21,7 @@ function durationCell(observed?: string, budget?: string) {
 
 function resultCell(row: RecoveryEntry) {
   return <>
-    <div>{recoveryOutcomeLabel(recoveryEntryOutcome(row))}</div>
+    <div>{recoveryOutcomeLabel(recoveryBreach(row) ?? recoveryEntryOutcome(row))}</div>
     {(!row.budget || !row.measurement) && row.receipt_state && <div>{operationReceiptLabel(row.kind, row.receipt_state)}</div>}
     {row.timeline ? <RecoveryTimeline timeline={row.timeline} readBack={row.measurement?.read_back_at} /> :
       row.measurement && <time dateTime={row.measurement.read_back_at}>{dateText(row.measurement.read_back_at)}</time>}
@@ -37,7 +37,7 @@ export function RecoveryLedgerTable({ target, project, next }: {
   const { items, next: cursor } = result.data
   return <>
     <ConsoleTable columns={[translate('recovery_ledger.operation'), translate('recovery_ledger.connector'),
-      translate('recovery_ledger.kind'), translate('pod.release_target'), translate('ui.status'), translate('pod.created'),
+      translate('recovery_ledger.kind'), translate('recovery_ledger.target'), translate('ui.status'), translate('pod.created'),
       translate('recovery_ledger.rpo'), translate('recovery_ledger.rto'), translate('recovery_ledger.result')]}
       rows={items.map((row) => ({
         key: JSON.stringify([row.connector, row.id]),

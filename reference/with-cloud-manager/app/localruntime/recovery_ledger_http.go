@@ -27,6 +27,11 @@ func readRecoveryLedger(ctx context.Context, store Store, r *http.Request, req r
 			if !validLabel.MatchString(query.Connector) {
 				return nil, ErrInvalid
 			}
+		case "target":
+			query.Target = items[0]
+			if !validLabel.MatchString(query.Target) {
+				return nil, ErrInvalid
+			}
 		case "kind":
 			query.Kind = items[0]
 			if !validRecoveryLedgerKind(query.Kind) {
@@ -39,7 +44,7 @@ func readRecoveryLedger(ctx context.Context, store Store, r *http.Request, req r
 			}
 		case "outcome":
 			switch items[0] {
-			case "met", "missed", "pending", "unmeasured", "unbudgeted":
+			case "met", "missed", "missed_rpo", "missed_rto", "missed_both", "pending", "unmeasured", "unbudgeted":
 				query.Outcome = items[0]
 			default:
 				return nil, ErrInvalid
@@ -71,9 +76,10 @@ func recoveryLedgerHints(hints map[string]openapi.Op, operation func(string, str
 	op := operation("listRecoveryOperations", "200", "List project-local recovery approvals and verified RPO/RTO measurements", false)
 	op.Params = []openapi.Param{
 		{Name: "connector", In: "query", Schema: openapi.String, Description: "Filter to one connector"},
+		{Name: "target", In: "query", Schema: openapi.String, Description: "Exact recovery plan target name"},
 		{Name: "kind", In: "query", Schema: openapi.String, Description: "Filter by recovery operation kind"},
 		{Name: "status", In: "query", Schema: openapi.String, Description: "Filter by operation status"},
-		{Name: "outcome", In: "query", Schema: openapi.String, Description: "Filter by recovery evidence: met, missed, pending, unmeasured, or unbudgeted"},
+		{Name: "outcome", In: "query", Schema: openapi.String, Description: "Filter by recovery evidence: met, missed (any), missed_rpo (RPO only), missed_rto (RTO only), missed_both, pending, unmeasured, or unbudgeted"},
 		{Name: "from", In: "query", Schema: openapi.Schema{Type: "string", Format: "date"}, Description: "First UTC creation date, inclusive"},
 		{Name: "through", In: "query", Schema: openapi.Schema{Type: "string", Format: "date"}, Description: "Last UTC creation date, inclusive"},
 		{Name: "after", In: "query", Schema: openapi.String, Description: "Opaque continuation for the same project and filters"},

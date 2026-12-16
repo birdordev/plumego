@@ -37,5 +37,10 @@
   "recovery_ledger.failure_at": "Approved failure time",
   "recovery_ledger.reference_at": "Measurement reference time",
   "recovery_ledger.started_at": "Drill execution start",
-  "recovery_ledger.read_back_at": "Verified read-back"
+  "recovery_ledger.read_back_at": "Verified read-back",
+  "recovery_ledger.target": "Recovery target",
+  "recovery_ledger.invalid_target": "Enter a valid recovery target name.",
+  "recovery_ledger.missed_rpo": "RPO exceeded only",
+  "recovery_ledger.missed_rto": "RTO exceeded only",
+  "recovery_ledger.missed_both": "Both RPO and RTO exceeded"
 }

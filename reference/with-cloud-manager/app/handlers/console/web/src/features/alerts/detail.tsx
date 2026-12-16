@@ -135,9 +135,9 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
   const kubernetesSource = (isNodeAlert || isWorkloadAlert || isPodAlert) ? kubernetesAlertSource(alert.rule, alert.source_status) ?? alertRules[alert.rule] : undefined
   const recovery = alert.rule === recoveryAlertRule
-  const [recoveryConnector, recoveryKind] = alert.subject_id.split('/')
+  const [recoveryConnector, recoveryKind, recoveryTarget] = alert.subject_id.split('/')
   const recoveryReport = recovery && project ? workspaceHref(project, 'recovery-ledger',
-    new URLSearchParams({ connector: recoveryConnector, kind: recoveryKind }).toString()) : undefined
+    new URLSearchParams({ connector: recoveryConnector, kind: recoveryKind, target: recoveryTarget }).toString()) : undefined
   const sourceStatus = recoveryAlertSource(alert.rule, alert.source_status) ?? siteProtectionAlertReason(alert.rule, alert.source_status) ?? siteMalware ?? (isNamespaceThreshold ? podThresholdLabel(alert.source_status) : undefined) ?? (alert.rule === 'firewall_scan_correlated' ? alertRules[alert.rule] : undefined) ?? trafficSourceStatus ?? workloadSourceStatus(alert.rule, alert.source_status) ?? freshness ?? queueSource ?? protectionSource ?? powerSource ?? kubernetesSource ?? (isContainerAlert ? alertRules[alert.rule] : undefined) ??
     hostThresholdAlertSource(alert.rule, alert.source_status) ?? websiteTLSAlertSource(alert.rule, alert.source_status) ?? bareMetalAlertSource(alert.rule, alert.source_status) ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)

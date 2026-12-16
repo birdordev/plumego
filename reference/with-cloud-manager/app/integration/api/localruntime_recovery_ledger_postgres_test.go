@@ -119,7 +119,24 @@ func TestAcceptanceRecoveryLedger(t *testing.T) {
 	send("GET", recoveryLedgerPath, "", "", 401, nil)
 	send("GET", strings.Replace(recoveryLedgerPath, "/projects/project/", "/projects/restricted/", 1), "viewer", "", 403, nil)
 	send("GET", recoveryLedgerPath+"?connector=site&after="+url.QueryEscape(first.Next), "viewer", "", 400, nil)
-	for _, query := range []string{"kind=compose", "status=pending", "after=invalid", "connector=invalid%2Fsite", "connector=site&connector=second", "limit=1", "outcome=unknown", "outcome=met&outcome=missed"} {
+	var targeted recoveryLedgerTestPage
+	send("GET", recoveryLedgerPath+"?target=history", "viewer", "", 200, &targeted)
+	if len(targeted.Items) != 50 || targeted.Next == "" {
+		t.Fatal("目标筛选缺少下一页")
+	}
+	var tail recoveryLedgerTestPage
+	follow := "&after=" + url.QueryEscape(targeted.Next)
+	send("GET", recoveryLedgerPath+"?target=history"+follow, "viewer", "", 200, &tail)
+	if len(tail.Items) != 4 || tail.Next != "" {
+		t.Fatal("目标筛选分页混入其他记录")
+	}
+	send("GET", recoveryLedgerPath+"?target=billing"+follow, "viewer", "", 400, nil)
+	var missed recoveryLedgerTestPage
+	send("GET", recoveryLedgerPath+"?connector=site&kind=site-mysql-pitr&target=billing&outcome=missed_rpo", "viewer", "", 200, &missed)
+	if len(missed.Items) != 1 || missed.Items[0].ID != "mysql-missed" {
+		t.Fatalf("RPO 超限筛选错误 %+v", missed)
+	}
+	for _, query := range []string{"target=", "target=site%2Fdb", "target=billing&target=history", "outcome=missed_other", "kind=compose", "status=pending", "after=invalid", "connector=invalid%2Fsite", "connector=site&connector=second", "limit=1", "outcome=unknown", "outcome=met&outcome=missed"} {
 		send("GET", recoveryLedgerPath+"?"+query, "viewer", "", 400, nil)
 	}
 	assertRecoveryLedgerCache(t, send)

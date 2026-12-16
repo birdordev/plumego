@@ -43,13 +43,14 @@ test('exports all filtered pages from the beginning and preserves exact millisec
     calls.push(path)
     return calls.length === 1 ? envelope([{ ...item('restore'), timeline }], 'page-2') : envelope([item('restore', 'other-rack')])
   })
-  const filters = 'kind=site-pvc-recovery&outcome=missed&from=2026-12-01&through=2026-12-15'
+  const filters = 'kind=site-pvc-recovery&target=isolated-target&outcome=missed_rto&from=2026-12-01&through=2026-12-15'
   const report = await collectRecoveryReport(base, scope, filters + '&after=ignored', new AbortController().signal)
   assert.deepEqual(calls, [
     base + '/recovery-operations?' + filters,
     base + '/recovery-operations?' + filters + '&after=page-2',
   ])
-  assert.deepEqual(report.filters, { kind: 'site-pvc-recovery', outcome: 'missed', from: '2026-12-01', through: '2026-12-15' })
+  assert.deepEqual(report.filters, { kind: 'site-pvc-recovery', target: 'isolated-target', outcome: 'missed_rto', from: '2026-12-01', through: '2026-12-15' })
+  assert.equal(report.items[0].breach, 'missed_rto')
   assert.equal(report.tenant, scope.tenant)
   assert.equal(report.project, scope.project)
   assert.deepEqual(report.items[0].timeline, timeline)
@@ -103,4 +104,17 @@ test('allows exactly 2,000 records and rejects a continuation beyond the limit',
     assert.equal(calls, 40)
     mocked.mock.restore()
   }
+})
+
+test('distinguishes one millisecond above a large RPO budget and simultaneous breaches', async (t) => {
+  const rows = ['rpo', 'both', 'met'].map((id) => {
+    const row = item(id)
+    if (id !== 'met') row.budget.max_rpo_ms = '9223372036854775806'
+    if (id !== 'both') row.measurement.observed_rto_ms = '90'
+    row.measurement.objectives_met = id === 'met'
+    return row
+  })
+  t.mock.method(globalThis, 'fetch', async () => envelope(rows))
+  const report = await collectRecoveryReport(base, scope, '', new AbortController().signal)
+  assert.deepEqual(report.items.map((row) => row.breach), ['missed_rpo', 'missed_both', undefined])
 })

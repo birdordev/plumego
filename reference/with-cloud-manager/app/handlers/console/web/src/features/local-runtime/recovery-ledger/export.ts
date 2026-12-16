@@ -1,6 +1,6 @@
 import { translate } from '@/shared/i18n/runtime'
 import { readRecoveryOperations, recoveryPageSize, type RecoveryEntry } from './api'
-import { recoveryEntryOutcome } from './labels'
+import { recoveryBreach, recoveryEntryOutcome } from './labels'
 
 const recordLimit = 2_000
 const pageLimit = Math.ceil(recordLimit / recoveryPageSize)
@@ -11,7 +11,7 @@ export async function collectRecoveryReport(base: string, scope: { tenant: strin
   const applied = new URLSearchParams(filters)
   applied.delete('after')
   const query = new URLSearchParams(applied)
-  const items: Array<RecoveryEntry & { outcome: ReturnType<typeof recoveryEntryOutcome> }> = []
+  const items: Array<RecoveryEntry & { outcome: ReturnType<typeof recoveryEntryOutcome>; breach?: ReturnType<typeof recoveryBreach> }> = []
   const cursorHistory = new Set<string>()
   const recordKeys = new Set<string>()
   const startedAt = new Date().toISOString()
@@ -24,7 +24,7 @@ export async function collectRecoveryReport(base: string, scope: { tenant: strin
       const key = JSON.stringify([item.connector, item.id])
       if (recordKeys.has(key)) throw new Error(translate('recovery_ledger.export_invalid_page'))
       recordKeys.add(key)
-      items.push({ ...item, outcome: recoveryEntryOutcome(item) })
+      items.push({ ...item, outcome: recoveryEntryOutcome(item), breach: recoveryBreach(item) })
     }
     if (!result.next) {
       return { version: 1, ...scope, filters: Object.fromEntries(applied), started_at: startedAt,

@@ -37,5 +37,10 @@
   "recovery_ledger.failure_at": "核准的故障時間",
   "recovery_ledger.reference_at": "量測參考時間",
   "recovery_ledger.started_at": "演練執行起點",
-  "recovery_ledger.read_back_at": "驗證回讀時間"
+  "recovery_ledger.read_back_at": "驗證回讀時間",
+  "recovery_ledger.target": "復原目標名稱",
+  "recovery_ledger.invalid_target": "請輸入有效的復原目標名稱。",
+  "recovery_ledger.missed_rpo": "僅 RPO 超限",
+  "recovery_ledger.missed_rto": "僅 RTO 超限",
+  "recovery_ledger.missed_both": "RPO 和 RTO 均超限"
 }

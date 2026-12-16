@@ -18,6 +18,7 @@ const recoveryLedgerLimit = 50
 
 type recoveryLedgerQuery struct {
 	Connector string
+	Target    string
 	Kind      string
 	Status    string
 	Outcome   string
@@ -54,6 +55,9 @@ type recoveryLedgerCursor struct {
 
 func (q recoveryLedgerQuery) cursor(scope identity.Scope) (recoveryLedgerCursor, error) {
 	filter := scope.Tenant + "\x00" + scope.Project + "\x00" + q.Connector + "\x00" + q.Kind + "\x00" + q.Status
+	if q.Target != "" {
+		filter += "\x00target=" + q.Target
+	}
 	if q.Outcome != "" {
 		filter += "\x00" + q.Outcome
 	}
@@ -92,7 +96,7 @@ func (s Store) recoveryLedger(ctx context.Context, token string, scope identity.
 		}
 		rows, err := tx.QueryContext(ctx, migrations.LocalRecoveryLedger(), scope.Tenant, scope.Project,
 			query.Connector, query.Kind, query.Status, after, cursor.Connector, cursor.ID, query.Outcome,
-			query.From, query.Before)
+			query.From, query.Before, query.Target)
 		if err != nil {
 			return err
 		}

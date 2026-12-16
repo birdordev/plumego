@@ -9,7 +9,7 @@ const fields: Partial<Record<View, readonly string[]>> = {
   'container-operations': ['connector', 'runtime'],
   kvm: ['kind', 'site'],
   operations: ['account', 'region', 'status', 'queue_issue', 'review'],
-  'recovery-ledger': ['connector', 'kind', 'status', 'outcome', 'from', 'through'],
+  'recovery-ledger': ['connector', 'target', 'kind', 'status', 'outcome', 'from', 'through'],
   'management-takeovers': ['account', 'region', 'kind'],
   'management-takeover-history': ['account', 'region', 'kind', 'status'],
   alerts: ['status', 'rule'],

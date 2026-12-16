@@ -5,6 +5,9 @@ import type { RecoveryEntry, RecoveryOutcome } from './api'
 const outcomes: Record<RecoveryOutcome, () => string> = {
   met: () => translate('recovery_ledger.objectives_met'),
   missed: () => translate('delivery.recovery_objectives_missed'),
+  missed_rpo: () => translate('recovery_ledger.missed_rpo'),
+  missed_rto: () => translate('recovery_ledger.missed_rto'),
+  missed_both: () => translate('recovery_ledger.missed_both'),
   pending: () => translate('recovery_ledger.awaiting_readback'),
   unmeasured: () => translate('recovery_ledger.missing_readback'),
   unbudgeted: () => translate('recovery_ledger.no_objectives'),
@@ -20,6 +23,16 @@ export function recoveryEntryOutcome(entry: RecoveryEntry): RecoveryOutcome {
   if (entry.measurement?.objectives_met === false) return 'missed'
   return entry.status === 'requested' || entry.status === 'approved' ||
     entry.status === 'claimed' || entry.status === 'uncertain' ? 'pending' : 'unmeasured'
+}
+
+export function recoveryBreach(entry: RecoveryEntry) {
+  const { budget, measurement } = entry
+  if (!budget || measurement?.objectives_met !== false) return
+  const rpo = BigInt(measurement.observed_rpo_ms) > BigInt(budget.max_rpo_ms)
+  const rto = BigInt(measurement.observed_rto_ms) > BigInt(budget.max_rto_ms)
+  if (rpo && rto) return 'missed_both'
+  if (rpo) return 'missed_rpo'
+  if (rto) return 'missed_rto'
 }
 
 export function recoveryKindLabel(kind: RecoveryEntry['kind']) {
