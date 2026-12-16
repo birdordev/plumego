@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,13 +25,15 @@ type SnapshotRetentionPlan struct {
 	Protected  []SnapshotRetentionEntry `json:"protected"`
 	Unverified []string                 `json:"unverified"`
 	Retired    []string                 `json:"pending_reclaim"`
+	Blocked    []SnapshotReclaimIssue   `json:"blocked_reclaim,omitempty"`
 	SHA256     string                   `json:"sha256,omitempty"`
 }
 
 type SnapshotRetentionResult struct {
-	PlanSHA256 string   `json:"plan_sha256"`
-	Retired    []string `json:"retired"`
-	Reclaimed  []string `json:"reclaimed"`
+	PlanSHA256 string                 `json:"plan_sha256"`
+	Retired    []string               `json:"retired"`
+	Reclaimed  []string               `json:"reclaimed"`
+	Blocked    []SnapshotReclaimIssue `json:"blocked_reclaim,omitempty"`
 }
 
 type snapshotRetentionCandidate struct {
@@ -75,10 +76,16 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 		Remove: []SnapshotRetentionEntry{}, Protected: []SnapshotRetentionEntry{},
 		Unverified: []string{}, Retired: []string{}}
 	pins := make(map[string]string, len(r.policy.Protected))
-	pinnedRetired := make(map[string]bool, len(r.policy.Protected))
+	pinnedIDs := make(map[string]bool, len(r.policy.Protected))
+	pinnedDigests := make(map[string]bool, len(r.policy.Protected))
 	for _, pin := range r.policy.Protected {
 		pins[pin.ID] = pin.ManifestSHA256
-		pinnedRetired[snapshotRetiredPrefix+pin.ManifestSHA256] = true
+		pinnedIDs[pin.ID] = true
+		pinnedDigests[pin.ManifestSHA256] = true
+	}
+	retired := make(map[string]bool, len(inventory.retired))
+	for _, name := range inventory.retired {
+		retired[name] = true
 	}
 	items := make([]snapshotRetentionCandidate, 0, len(inventory.published))
 	for _, id := range inventory.published {
@@ -123,6 +130,14 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 			}
 			continue
 		}
+		if retired[snapshotRetiredPrefix+item.entry.ManifestSHA256] {
+			plan.Blocked = append(plan.Blocked, SnapshotReclaimIssue{item.entry.ID, "retirement_collision"})
+			continue
+		}
+		if files, err := r.reclaimLayout(item.entry.ID, item.legacy); err != nil || files.payload == "" {
+			plan.Blocked = append(plan.Blocked, SnapshotReclaimIssue{item.entry.ID, "unexpected_layout"})
+			continue
+		}
 		plan.Remove = append(plan.Remove, item.entry)
 	}
 	for id := range pins {
@@ -130,13 +145,18 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 	}
 	slices.Sort(plan.Unverified)
 	for _, name := range inventory.retired {
-		if pinnedRetired[name] {
+		if err := ctx.Err(); err != nil {
+			return SnapshotRetentionPlan{}, err
+		}
+		item, problem := r.inspectRetired(ctx, name)
+		if problem == "" && (pinnedIDs[item.entry.ID] || recoveryArtifacts[item.entry.ID] || pinnedDigests[item.entry.ManifestSHA256]) {
+			problem = "protected"
+		}
+		if problem != "" {
+			plan.Blocked = append(plan.Blocked, SnapshotReclaimIssue{name, problem})
 			continue
 		}
-		// 索引只认已移出可恢复目录且清单摘要匹配的回收项。
-		if _, err := r.retiredManifest(name); err == nil {
-			plan.Retired = append(plan.Retired, name)
-		}
+		plan.Retired = append(plan.Retired, name)
 	}
 	if err := ctx.Err(); err != nil {
 		return SnapshotRetentionPlan{}, err
@@ -150,17 +170,30 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 }
 
 func (r *snapshotRepository) retentionCandidate(id string) (snapshotRetentionCandidate, bool) {
+	item, ok := r.readRetentionCandidate(id)
+	return item, ok && item.entry.ID == id
+}
+
+func (r *snapshotRepository) readRetentionCandidate(id string) (snapshotRetentionCandidate, bool) {
 	var result snapshotRetentionCandidate
 	path := filepath.Join(r.path, id, "manifest.json")
-	if _, err := r.root.Lstat(filepath.Join(id, "manifest.json")); errors.Is(err, os.ErrNotExist) {
-		return r.legacyRetentionCandidate(id)
+	if privateDirectory(filepath.Join(r.path, id)) != nil {
+		return result, false
+	}
+	if _, err := r.root.Lstat(filepath.Join(id, "manifest.json")); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return r.legacyRetentionCandidate(id)
+		}
+		return result, false
 	}
 	body, err := readPrivate(path, 64<<10)
 	if err != nil || decodeSiteJSON(body, &result.manifest) != nil ||
-		!selfContainedSnapshot(result.manifest) || result.manifest.ID != id {
+		!selfContainedSnapshot(result.manifest) || !namePattern.MatchString(result.manifest.ID) ||
+		!hexDigestPattern.MatchString(result.manifest.SHA256) || result.manifest.Bytes <= 0 ||
+		result.manifest.Bytes > maxSnapshotBytes || result.manifest.CreatedAt.IsZero() {
 		return result, false
 	}
-	result.entry = SnapshotRetentionEntry{ID: id, Bytes: result.manifest.Bytes, ManifestSHA256: sum(body)}
+	result.entry = SnapshotRetentionEntry{ID: result.manifest.ID, Bytes: result.manifest.Bytes, ManifestSHA256: sum(body)}
 	return result, true
 }
 
@@ -168,14 +201,14 @@ func (r *snapshotRepository) legacyRetentionCandidate(id string) (snapshotRetent
 	var result snapshotRetentionCandidate
 	var legacy DatabaseSnapshot
 	body, err := readPrivate(filepath.Join(r.path, id, "bundle.json"), 64<<10)
-	if err != nil || decodeSiteJSON(body, &legacy) != nil || legacy.ID != id || !namePattern.MatchString(legacy.Source) ||
+	if err != nil || decodeSiteJSON(body, &legacy) != nil || !namePattern.MatchString(legacy.ID) || !namePattern.MatchString(legacy.Source) ||
 		!identifier(legacy.Engine) || !imagePattern.MatchString(legacy.Image) || !sqlNamePattern.MatchString(legacy.Database) ||
 		legacy.Bytes <= 0 || legacy.Bytes > maxDatabaseBackup || !hexDigestPattern.MatchString(legacy.SQLSHA256) || legacy.CreatedAt.IsZero() {
 		return result, false
 	}
-	result.manifest = SnapshotManifest{ID: id, Engine: "postgresql", EngineID: legacy.Engine, Source: legacy.Source,
+	result.manifest = SnapshotManifest{ID: legacy.ID, Engine: "postgresql", EngineID: legacy.Engine, Source: legacy.Source,
 		Database: legacy.Database, Image: legacy.Image, CreatedAt: legacy.CreatedAt, Bytes: int64(legacy.Bytes), SHA256: legacy.SQLSHA256}
-	result.entry = SnapshotRetentionEntry{ID: id, Bytes: int64(legacy.Bytes), ManifestSHA256: sum(body)}
+	result.entry = SnapshotRetentionEntry{ID: legacy.ID, Bytes: int64(legacy.Bytes), ManifestSHA256: sum(body)}
 	result.legacy = true
 	return result, true
 }
@@ -238,6 +271,7 @@ func ApplySnapshotRetention(ctx context.Context, path, fingerprint string, now t
 		return result, errors.New("snapshot retention preview is stale")
 	}
 	result.PlanSHA256 = plan.SHA256
+	result.Blocked = plan.Blocked
 	for _, name := range plan.Retired {
 		if err := repo.reclaimSnapshot(ctx, name); err != nil {
 			return result, err
@@ -249,6 +283,9 @@ func ApplySnapshotRetention(ctx context.Context, path, fingerprint string, now t
 			return result, err
 		}
 		name := snapshotRetiredPrefix + entry.ManifestSHA256
+		if _, err := repo.root.Lstat(name); !errors.Is(err, os.ErrNotExist) {
+			return result, errors.Join(errors.New("snapshot retirement destination unavailable"), err)
+		}
 		if err := repo.root.Rename(entry.ID, name); err != nil {
 			return result, err
 		}
@@ -262,47 +299,4 @@ func ApplySnapshotRetention(ctx context.Context, path, fingerprint string, now t
 		result.Reclaimed = append(result.Reclaimed, name)
 	}
 	return result, nil
-}
-
-func (r *snapshotRepository) retiredManifest(name string) (string, error) {
-	for _, file := range []string{"manifest.json", "bundle.json"} {
-		body, err := readPrivate(filepath.Join(r.path, name, file), 64<<10)
-		if err == nil && snapshotRetiredPrefix+sum(body) == name {
-			return file, nil
-		}
-	}
-	return "", errors.New("retired snapshot manifest cannot be verified")
-}
-
-func (r *snapshotRepository) reclaimSnapshot(ctx context.Context, name string) error {
-	manifest, err := r.retiredManifest(name)
-	if err != nil {
-		return err
-	}
-	entries, err := fs.ReadDir(r.root.FS(), name)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if entry.Name() == manifest {
-			continue
-		}
-		if err := r.root.RemoveAll(filepath.Join(name, entry.Name())); err != nil {
-			return err
-		}
-	}
-	// 先持久化载荷删除，再移除用于中断恢复的清单。
-	if err := syncDeliveryDirectory(filepath.Join(r.path, name)); err != nil {
-		return err
-	}
-	if err := r.root.Remove(filepath.Join(name, manifest)); err != nil {
-		return err
-	}
-	if err := r.root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return syncDeliveryDirectory(r.path)
 }

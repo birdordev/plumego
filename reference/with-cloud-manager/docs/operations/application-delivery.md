@@ -549,7 +549,7 @@ site-delivery snapshot-retention-plan -repository "$repository"
 site-delivery snapshot-retention-apply -repository "$repository" -retention-sha256 "$reviewed_plan_digest"
 ```
 
-达到配额会拒绝新快照，定时备份不会自动删除数据。应用保留计划时会重新校验受保护的恢复点和候选，仓库制品、策略或日期变化时重新生成计划。文件先原子移出恢复目录，再回收空间。回收中断后，重新生成计划可继续处理待回收项。该策略适用于本地仓库，包括旧格式 PostgreSQL 制品。远端 S3、SFTP 和 WebDAV 可单独[预览和执行保留策略](remote-snapshot-catalog.md#站外保留与回收)。
+达到配额会拒绝新快照，定时备份不会自动删除数据。应用保留计划时会重新校验受保护的恢复点和候选，仓库制品、策略或日期变化时重新生成计划。文件先原子移出恢复目录，再回收空间。回收中断后，重新生成计划可继续处理待回收项。遇到 `blocked_reclaim` 时参照[本地快照回收核查](snapshot-reclaim.md)。该策略适用于本地仓库，包括旧格式 PostgreSQL 制品。远端 S3、SFTP 和 WebDAV 可单独[预览和执行保留策略](remote-snapshot-catalog.md#站外保留与回收)。
 
 ## 私网 Kubernetes 和 k3s 首次安装
 
