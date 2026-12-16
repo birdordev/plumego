@@ -75,6 +75,10 @@ func RunPVCFileTransfer(ctx context.Context, profile string, restore bool) (PVCF
 	if p.Recovery != nil {
 		return PVCFileReceipt{}, errPVCFiles
 	}
+	return p.runTransfer(ctx, restore)
+}
+
+func (p PVCFileProfile) runTransfer(ctx context.Context, restore bool) (PVCFileReceipt, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
 	defer cancel()
 	mount, verify, closeClient, err := p.openMount(ctx, restore)
@@ -188,12 +192,12 @@ func verifyPVCMount(path string) (_ workspaceBoundary, retErr error) {
 	return mount, nil
 }
 
-func (p PVCFileProfile) backup(ctx context.Context, mount workspaceBoundary, verify func() error) (SnapshotManifest, error) {
+func (p PVCFileProfile) backup(ctx context.Context, mount workspaceBoundary, verify func() error) (_ SnapshotManifest, retErr error) {
 	root, err := os.OpenRoot(p.Mount)
 	if err != nil {
 		return SnapshotManifest{}, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	if err := mount.checkDirectory(root); err != nil {
 		return SnapshotManifest{}, err
 	}

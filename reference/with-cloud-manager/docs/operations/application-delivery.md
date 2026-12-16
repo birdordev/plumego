@@ -160,7 +160,7 @@ site-delivery pvc-files-backup -pvc-files /profile/profile.json
 site-delivery pvc-files-restore -pvc-files /profile/profile.json
 ```
 
-恢复结束后，通过独立业务进程对新目录读回并验收，再把应用切换到该 PVC。已有目标目录会拒绝覆盖。原 PVC 和仓库中的快照可继续用于回退。
+恢复结束后，通过独立业务进程对新目录读回并验收，再把应用切换到该 PVC。已有目标目录会拒绝覆盖。原 PVC 和仓库中的快照可继续用于回退。定期生成恢复点参见 [PVC 文件级定期备份](pvc-file-backup-schedule.md)。
 
 ### PVC 文件级恢复审批与恢复目标
 

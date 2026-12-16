@@ -35,6 +35,7 @@ type scheduledSnapshotSource struct {
 	backup                   func(context.Context) (SnapshotManifest, error)
 	repository               string
 	name                     string
+	engineID                 string
 	database                 string
 	admissionArchiveDatabase string
 	siteRecovery             *siteRecoveryProtectionSource
@@ -93,7 +94,7 @@ func RunProtectionTick(ctx context.Context, path string, now time.Time) (Protect
 
 func supportedProtectionSource(source string) bool {
 	switch source {
-	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse", panelSnapshotEngine, siteRecoveryBundleEngine:
+	case "website-files", "mysql", "postgresql", "redis", "valkey", "clickhouse", pvcFilesEngine, panelSnapshotEngine, siteRecoveryBundleEngine:
 		return true
 	default:
 		return false
@@ -155,6 +156,7 @@ func (spec ProtectionSchedule) runTick(ctx context.Context, slot time.Time) (_ P
 		}
 		defer func() { retErr = errors.Join(retErr, file.Close()) }()
 		if meta.Engine != spec.Source || meta.Source != source.name || source.database != "" && meta.Database != source.database ||
+			source.engineID != "" && meta.EngineID != source.engineID ||
 			meta.AdmissionArchiveDatabase != source.admissionArchiveDatabase {
 			return tick, errors.New("existing scheduled snapshot failed verification")
 		}
@@ -197,6 +199,9 @@ func (spec ProtectionSchedule) runTick(ctx context.Context, slot time.Time) (_ P
 }
 
 func (s ProtectionSchedule) snapshotSource(id string, slot time.Time) (scheduledSnapshotSource, error) {
+	if s.Source == pvcFilesEngine {
+		return loadScheduledPVCSource(s.SourceProfile, id)
+	}
 	if s.Source == siteRecoveryBundleEngine {
 		var source siteRecoveryProtectionSource
 		if err := DecodeFile(s.SourceProfile, &source); err != nil {
