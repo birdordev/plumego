@@ -1,4 +1,10 @@
 {
+  "project_protection.title": "项目数据保护",
+  "project_protection.backup": "最近备份申请",
+  "project_protection.restore": "最近恢复申请",
+  "project_protection.none": "暂无申请",
+  "project_protection.alert": "查看未解除的恢复目标告警",
+  "project_protection.history": "查看本项目恢复台账",
   "recovery_ledger.overdue": "已过 RTO 截止时间，等待读回",
   "recovery_ledger.overdue_closed": "已无逾期等待，请查看实际恢复结果",
   "recovery_ledger.overdue_hint": "已过 RTO 截止时间，尚未收到有效回读。请先核对原操作，避免重复恢复。",

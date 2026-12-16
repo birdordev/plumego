@@ -1,4 +1,10 @@
 {
+  "project_protection.title": "Project data protection",
+  "project_protection.backup": "Latest backup request",
+  "project_protection.restore": "Latest restore request",
+  "project_protection.none": "No requests yet",
+  "project_protection.alert": "View active recovery objective alert",
+  "project_protection.history": "View recovery ledger for this project",
   "recovery_ledger.overdue": "Pending past RTO deadline",
   "recovery_ledger.overdue_closed": "No overdue read-backs remain. Check the restore outcome.",
   "recovery_ledger.overdue_hint": "The RTO deadline has passed without a verified read-back. Check the original operation before retrying.",

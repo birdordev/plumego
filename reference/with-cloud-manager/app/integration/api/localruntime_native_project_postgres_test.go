@@ -80,8 +80,8 @@ func TestAcceptanceNativeProjectDetails(t *testing.T) {
 		"'admin','reviewer','succeeded',TIMESTAMPTZ '2026-01-01 00:00:00+00'+(52-i)*interval '1 minute', "+
 		"jsonb_build_object('sha256',$1::text,'status','succeeded','state','running') FROM generate_series(1,52) AS i", hash)
 	seed("INSERT INTO cmp_local_operations (tenant_id,project_id,connector_id,operation_id,plan,requester,status) VALUES " +
-		"('tenant','project','site','historic',jsonb_build_object('kind','site-project-release','target','historic','version','v1'),'admin','requested')," +
-		"('tenant','project','other','separate',jsonb_build_object('kind','site-project-release','target','billing','version','v9'),'admin','requested')," +
+		"('tenant','project','site','historic',jsonb_build_object('kind','site-project-release','target','historic','version','v1','action','backup-data'),'admin','requested')," +
+		"('tenant','project','other','separate',jsonb_build_object('kind','site-project-release','target','billing','version','v9','action','backup-data'),'admin','requested')," +
 		"('tenant','project','site','unrelated',jsonb_build_object('kind','compose','target','billing','version','v9'),'admin','requested')")
 
 	target := editConnector + "/native-projects"
@@ -93,6 +93,14 @@ func TestAcceptanceNativeProjectDetails(t *testing.T) {
 	}
 	var detail localruntime.NativeProjectDetail
 	send(http.MethodGet, target+"/billing", "viewer", nil, 200, &detail)
+	if p := detail.Protection; p.Connector != "site" || p.Backup != nil || p.Restore != nil || p.AlertID != nil {
+		t.Fatalf("其他连接器或项目的备份出现在当前项目 %+v", p)
+	}
+	var historic localruntime.NativeProjectDetail
+	send(http.MethodGet, target+"/historic", "viewer", nil, 200, &historic)
+	if b := historic.Protection.Backup; b == nil || b.ID != "historic" || b.Status != "requested" {
+		t.Fatalf("缺少待审批的备份 %+v", b)
+	}
 	if detail.Observation == nil || detail.Observation.CurrentVersion != "v1" || len(detail.Releases.Items) != 50 ||
 		detail.Releases.Items[0].ID != "deploy-01" || detail.Releases.Items[0].Plan.Version != "v2" ||
 		detail.Releases.Items[0].Approver != "reviewer" || detail.Releases.Items[0].Receipt == nil ||

@@ -13,7 +13,7 @@ export type RecoveryOutcome = z.infer<typeof recoveryOutcome>
 export const recoveryConnector = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u)
 export const recoveryDate = z.iso.date().refine((date) => date >= '0001-01-01')
 const duration = z.string().regex(/^(0|[1-9][0-9]{0,18})$/u)
-const entry = z.strictObject({
+export const recoveryEntry = z.strictObject({
   connector: recoveryConnector,
   id: recoveryConnector,
   kind: recoveryKind,
@@ -39,9 +39,9 @@ const entry = z.strictObject({
     ? record.measurement.objectives_met === undefined
     : record.budget !== undefined && record.measurement.objectives_met !== undefined))
 export const recoveryPageSize = 50
-const page = z.strictObject({ items: z.array(entry).max(recoveryPageSize), next: z.string().min(1).max(1024).optional() })
+const page = z.strictObject({ items: z.array(recoveryEntry).max(recoveryPageSize), next: z.string().min(1).max(1024).optional() })
 
-export type RecoveryEntry = z.infer<typeof entry>
+export type RecoveryEntry = z.infer<typeof recoveryEntry>
 
 export function readRecoveryOperations(target: string, signal: AbortSignal) {
   return request(target, { signal }, page)

@@ -30,10 +30,11 @@ type NativeProjectPage struct {
 
 type NativeProjectDetail struct {
 	NativeProjectSummary
-	Status         string        `json:"connector_status"`
-	ObservedAt     *time.Time    `json:"observed_at,omitempty"`
-	LifecycleState string        `json:"lifecycle_state,omitempty"`
-	Releases       OperationPage `json:"releases"`
+	Status         string                  `json:"connector_status"`
+	ObservedAt     *time.Time              `json:"observed_at,omitempty"`
+	LifecycleState string                  `json:"lifecycle_state,omitempty"`
+	Protection     nativeProjectProtection `json:"protection"`
+	Releases       OperationPage           `json:"releases"`
 }
 
 func (s Store) ListNativeProjects(ctx context.Context, token string, scope identity.Scope, connector, after string) (NativeProjectPage, error) {
@@ -109,9 +110,12 @@ func (s Store) GetNativeProject(ctx context.Context, token string, scope identit
 				return ErrMissing
 			}
 			result.LifecycleState, err = readNativeProjectLifecycle(ctx, tx, scope, connector, name)
-			return err
+			if err != nil {
+				return err
+			}
 		}
-		return nil
+		result.Protection, err = readProjectProtection(ctx, tx, scope, connector, name)
+		return err
 	})
 	return result, err
 }

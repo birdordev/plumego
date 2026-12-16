@@ -8,6 +8,8 @@ import (
 	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/app/localruntime"
 	"with-cloud-manager/app/routers"
+	alertservice "with-cloud-manager/app/services/alerts"
+	"with-cloud-manager/internal/alerts"
 	"with-cloud-manager/internal/dbtest"
 )
 
@@ -157,6 +159,21 @@ func checkNativeProjectRestoreObjectives(t *testing.T, limits, missed string, me
 		get(recoveryLedgerPath+"?target=billing&outcome="+filter, &matches)
 		if filter == missed && (len(matches.Items) != 1 || matches.Items[0].ID != restoreID) || filter != missed && len(matches.Items) > 0 {
 			t.Fatalf("超限筛选 %s 与预期 %s 不一致 %+v", filter, missed, matches)
+		}
+	}
+	diagnosticExec(t, db, `UPDATE cmp_project_alert_checks SET next_at=statement_timestamp()+CASE WHEN project_id='project' THEN interval '-1 second' ELSE interval '1 hour' END WHERE tenant_id='tenant'`)
+	controller := alerts.NewStore(db).WithProjectEvaluation(alertservice.EvaluateProjectAlerts)
+	if worked, err := controller.EvaluateNext(t.Context()); err != nil || !worked {
+		t.Fatalf("项目告警评估失败 %v %v", worked, err)
+	}
+	for _, suffix := range []string{"", "?before=" + backupID} {
+		var detail localruntime.NativeProjectDetail
+		get(editConnector+"/native-projects/billing"+suffix, &detail)
+		p := detail.Protection
+		if p.Connector != "site" || p.Backup == nil || p.Backup.ID != backupID || p.Backup.Status != "succeeded" ||
+			p.Restore == nil || p.Restore.ID != restoreID || p.Restore.Status != status || p.Restore.Measurement == nil ||
+			(p.AlertID != nil) != (missed != "") || (suffix != "" && len(detail.Releases.Items) != 0) {
+			t.Fatalf("项目数据保护摘要不匹配 %s %+v", suffix, p)
 		}
 	}
 	timeline := filtered.Items[0].Timeline

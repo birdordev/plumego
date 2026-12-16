@@ -106,7 +106,7 @@ func (s Store) recoveryLedger(ctx context.Context, token string, scope identity.
 			cursor.AsOf = now.UTC()
 		}
 		for {
-			batch, err := query.readBatch(ctx, tx, scope, cursor)
+			batch, err := query.readBatch(ctx, tx, scope, cursor, recoveryLedgerLimit+1)
 			if err != nil {
 				return err
 			}
@@ -136,13 +136,13 @@ func (s Store) recoveryLedger(ctx context.Context, token string, scope identity.
 	return result, err
 }
 
-func (query recoveryLedgerQuery) readBatch(ctx context.Context, tx *sql.Tx, scope identity.Scope, cursor recoveryLedgerCursor) (batch []recoveryLedgerEntry, resultErr error) {
+func (query recoveryLedgerQuery) readBatch(ctx context.Context, tx *sql.Tx, scope identity.Scope, cursor recoveryLedgerCursor, limit int) (batch []recoveryLedgerEntry, resultErr error) {
 	var after *time.Time
 	if !cursor.CreatedAt.IsZero() {
 		after = &cursor.CreatedAt
 	}
 	rows, err := tx.QueryContext(ctx, migrations.LocalRecoveryLedger(), scope.Tenant, scope.Project,
-		query.Connector, query.Kind, query.Status, after, cursor.Connector, cursor.ID, query.Outcome, query.From, query.Before, query.Target)
+		query.Connector, query.Kind, query.Status, after, cursor.Connector, cursor.ID, query.Outcome, query.From, query.Before, query.Target, limit)
 	if err != nil {
 		return nil, err
 	}

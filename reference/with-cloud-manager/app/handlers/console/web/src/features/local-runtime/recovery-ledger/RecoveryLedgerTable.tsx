@@ -11,7 +11,7 @@ import { recoveryBreach, recoveryEntryOutcome, recoveryKindLabel, recoveryOutcom
 
 const milliseconds = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'millisecond' })
 
-function durationCell(observed?: string, budget?: string) {
+export function durationCell(observed?: string, budget?: string) {
   if (budget === undefined) return observed === undefined ? translate('recovery_ledger.unmeasured') : milliseconds.format(BigInt(observed))
   const limit = milliseconds.format(BigInt(budget))
   return observed === undefined ?
@@ -19,7 +19,7 @@ function durationCell(observed?: string, budget?: string) {
     translate('recovery_ledger.measured_value', milliseconds.format(BigInt(observed)), limit)
 }
 
-function resultCell(row: RecoveryEntry) {
+export function resultCell(row: RecoveryEntry) {
   return <>
     <div>{recoveryOutcomeLabel(recoveryBreach(row) ?? recoveryEntryOutcome(row))}</div>
     {row.overdue_as_of && <div role="note">{translate('recovery_ledger.overdue_hint')}</div>}

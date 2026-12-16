@@ -11,6 +11,7 @@ import { SubmitPlan } from '../delivery/SubmitPlan'
 import type { LocalOperation } from '../delivery/api'
 import { operationActionLabel, operationReceiptLabel, operationStatuses } from '../delivery/labels'
 import { dateText } from '../format'
+import { ProjectProtection } from './ProjectProtection'
 import { ReleaseComparison } from './ReleaseComparison'
 import { successfulRelease, type SuccessfulRelease } from './release-comparison'
 import { historyRollback, type HistoryRollback } from './history-rollback'
@@ -144,6 +145,7 @@ function ProjectReleasePage({ base, choose, target, admin, logs, select, next, p
       [translate('delivery.project_current_version'), observation?.current_version ?? '—'],
       [translate('host_service.boot_status'), projectStartupLabel(observation?.startup)],
     ]} />
+    <ProjectProtection data={result.data.protection} name={name} />
     {observation && <ProjectVersions observation={observation} />}
     {admin && connector_status === 'online' && observation?.log_revision &&
       <ProjectDiagnostics key={observation.log_revision} path={logs} revision={observation.log_revision} />}

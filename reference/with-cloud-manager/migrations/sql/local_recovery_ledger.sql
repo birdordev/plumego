@@ -33,4 +33,4 @@ FROM (
             WHEN 'missed_both' THEN outcome='missed'
             ELSE outcome=$9 END
     ORDER BY created_at DESC,connector_id COLLATE "C" DESC,operation_id COLLATE "C" DESC
-    LIMIT 51;
+    LIMIT $13;
