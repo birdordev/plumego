@@ -51,7 +51,16 @@ func TestAcceptanceSiteRecoveryDrill(t *testing.T) {
 func TestAcceptanceSiteRecoveryConsole(t *testing.T) {
 	fixturePath := os.Getenv("CMP_TEST_SITE_RECOVERY_CONSOLE_FIXTURE")
 	if fixturePath == "" {
-		t.Skip("requires an enrolled isolated website and database recovery target")
+		socket := os.Getenv("CMP_TEST_SITE_RECOVERY_COMPOSE_SOCKET")
+		if socket == "" {
+			t.Skip("requires an enrolled isolated target or a disposable Compose environment")
+		}
+		for _, scenario := range []string{"publish-after-approval", "lost-receipt"} {
+			t.Run(scenario, func(t *testing.T) {
+				runSiteRecoveryDrillAcceptance(t, composeRecoveryFixture(t, socket, scenario == "publish-after-approval"))
+			})
+		}
+		return
 	}
 	var fixture siteRecoveryDrillFixture
 	if err := delivery.DecodeFile(fixturePath, &fixture); err != nil {
@@ -155,6 +164,17 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 		t.Fatalf("database was mutated before independent approval: %v", err)
 	}
 	send("PUT", opPath+"/review", "reviewer", review, 200, nil)
+	checkReconciliation := func(expected bool) {
+		t.Helper()
+		var page recoveryLedgerTestPage
+		send("GET", recoveryLedgerPath+"?connector=site&kind=site-recovery-drill&outcome=reconciliation", "viewer", "", 200, &page)
+		if !expected && len(page.Items) == 0 {
+			return
+		}
+		if !expected || len(page.Items) != 1 || page.Items[0].ID != input.ID || !page.Items[0].Reconciliation || page.Items[0].Measurement != nil {
+			t.Fatal("reconciliation filter disagrees with the recovery phase")
+		}
+	}
 	var sealed *delivery.SiteRecoveryDrillReport
 	if fixture.loseReceipt {
 		awaitLiveConnectorWorkflow(t, "lost joint recovery receipt", dropped.Load)
@@ -169,6 +189,7 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 			t.Fatalf("missing sealed recovery before reconciliation: %v", err)
 		}
 		sealed = &before
+		checkReconciliation(false)
 		gates := authorizations.Load()
 		if gates == 0 {
 			t.Fatal("no write authorization observed")
@@ -176,6 +197,7 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 		setSiteRecoveryEnrollment(t, fixture.Profile, profile, false)
 		diagnosticExec(t, db, `UPDATE cmp_local_operations SET claim_until=clock_timestamp()-interval '1 second'
  WHERE tenant_id='tenant' AND project_id='project' AND connector_id='site' AND operation_id=$1`, input.ID)
+		checkReconciliation(true)
 		t.Cleanup(func() {
 			if authorizations.Load() != gates {
 				t.Error("reconciliation requested another write authorization")
@@ -202,9 +224,11 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 			WHERE tenant_id='tenant' AND project_id='project' AND connector_id='site' AND operation_id=$1`, input.ID); err != nil {
 			t.Fatal(err)
 		}
+		checkReconciliation(true)
 		stopObserver := watchWorkspaceEditFixture(t, server, config)
 		verifyUnpublishedSiteRecovery(t, fixture, profile, input, send)
 		stopObserver()
+		checkReconciliation(false)
 		if authorizations.Load() != 2 {
 			t.Fatal("the restarted observer attempted another write authorization")
 		}
@@ -241,6 +265,7 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 	if op.Status != status || op.Receipt == nil || op.Receipt.State != state || op.WriteAuthorizedAt == nil {
 		t.Fatalf("site recovery did not finish with the expected evidence: %+v", op)
 	}
+	checkReconciliation(false)
 	if !profile.ProtectUntil.IsZero() {
 		if _, err := delivery.RetireSiteRecoveryPoint(ctx, profile.Repository, profile.PointID, profile.PointSHA256); !errors.Is(err, delivery.ErrRecoveryPointHeld) {
 			t.Fatalf("site recovery did not protect the approved point: %v", err)
@@ -255,6 +280,7 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 		report.RowSampleSHA256 != profile.DatabaseSample.SHA256 || report.FileSampleSHA256 != profile.FileSHA256 {
 		t.Fatalf("invalid joint recovery readback: %+v %v", report, err)
 	}
+	t.Logf("verified joint readback: RPO %d ms, RTO %d ms, met=%t", report.ObservedRPOMS, report.ObservedRTOMS, report.ObjectivesMet)
 	if sealed != nil && *sealed != report {
 		t.Fatal("reconciliation replaced the sealed recovery result")
 	}

@@ -2,6 +2,26 @@
 
 [返回验收目录](../../acceptance.md)
 
+## Compose 站点联合恢复与中断对账
+
+在云管模块目录运行。使用独立可迁移的 PostgreSQL 测试库作为控制面。Linux 或 macOS 主机需要 `docker`、`docker-compose` 和本地 Docker Unix 套接字。引擎须支持本地 tmpfs 卷，并已缓存带仓库摘要的 `postgres:17-alpine`。每个场景建两个随机名称的 Compose 项目，只启动无网络的数据库服务和隔离凭据辅助容器。每个数据库卷限制 256 MiB，每个凭据卷限制 1 MiB。测试会固定本地解析得到的数据库镜像摘要，不拉取镜像。
+
+```sh
+set -eu
+: "${CLOUD_MANAGER_TEST_DATABASE_URL:?}"
+export CLOUD_MANAGER_TEST_DATABASE_URL
+unset CMP_TEST_SITE_RECOVERY_CONSOLE_FIXTURE
+export CMP_TEST_SITE_RECOVERY_COMPOSE_SOCKET="$HOME/.colima/default/docker.sock"
+go test ./app/integration/api -run '^TestAcceptanceSiteRecoveryConsole$' -count=1 -v -timeout=8m
+```
+
+套接字示例适用于默认 Colima 实例。指定已有的 `CMP_TEST_SITE_RECOVERY_CONSOLE_FIXTURE` 时优先使用外部配置。检查输出中两个子场景都通过，跳过测试不能作为验收证据。
+
+- `publish-after-approval` 在数据库已提交时拒绝首次文件发布授权。连接器重启只读确认数据库状态，待对账列表移除该单。申请人和只读成员都无法继续发布。独立审批后再发布文件，核对数据库写授权只有一次，复验完整文件目录和业务样本。
+- `lost-receipt` 设定零 RPO 预算，丢弃首份回执并撤销登记。确认有效租约期间不显示待对账，模拟租约过期后列入，连接器重启后只读核对原结果。核对超限台账、项目告警和最终退出待对账列表。
+
+测试使用临时控制台 API 和真实连接器执行循环。收尾自动删除本次 Compose 项目和临时卷。演练的 RTO 截止于隔离目标读回，未包含 Web 服务启动与生产流量切换。参阅[联合恢复审批](../operations/application-delivery.md)和[恢复台账](../operations/recovery-ledger.md)。
+
 ## 外部工单派发本地验收
 
 PostgreSQL 17 验证从旧版迁移后，新派发固定外部回执版本，历史记录只保留迁移前实际存在的证据。Worker 用例验证回执撤回会阻止 AWS 创建重放，取得更高版本的新批准后只允许一次重放，并保留首次派发时采用的旧版批准。API 集成测试同时验证 Webhook 重试和 CLI 读取。用生产构建在浏览器核对简体中文、繁体中文和英文的派发记录及历史响应兼容性。

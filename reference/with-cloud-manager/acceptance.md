@@ -425,6 +425,8 @@
 
 再次演练生成真实回执，在独立 PostgreSQL 18.4 中通过 `TestAcceptanceNativeLNMPRecoveryEvidence`。核对连接器心跳与目录发布、控制台预检、独立审批、写授权和恢复台账。通用入口拒绝绕过预检，回执缺失、测量被改写及跨操作重放均被拒绝。回执原始 RPO 5032 毫秒、RTO 14138 毫秒及摘要完整保存。两段验收各自启动，API 夹具回放时对齐数据库中该次操作的派发时间。旧版回执合同测试同时通过。 [复现命令](docs/operations/native-lnmp-recovery.md)
 
+2026-12-17 在 Colima 使用 PostgreSQL 17 Alpine 源库与独立空库、PostgreSQL 18 控制面运行 `TestAcceptanceSiteRecoveryConsole`。首次文件发布授权被拒后，核对数据库回执并经独立重批发布，数据库写入只授权一次，RPO 614 毫秒、RTO 32825 毫秒。第二组丢弃首份回执，撤销登记并模拟租约到期，确认台账列入待对账，连接器重启后未重新请求写入授权。封存与读回均为 RPO 572 毫秒、RTO 28006 毫秒，零 RPO 预算触发超限告警。两组结案后均退出待对账列表。对应质量规则第 17–25、26–31、42、45–47 项。[复现步骤](docs/acceptance/local-recovery.md#compose-站点联合恢复与中断对账)
+
 2026-12-17 在隔离 Linux arm64 环境以非特权账号运行 `TestNativeDrill`，使用真实 MySQL 8.0.46 与 PostgreSQL 16。通过控制台 API 独立审批后执行恢复，首次回执注入 503，撤销登记并模拟租约到期，重启连接器只读对账。未修改派发时间，未再次请求写授权。达标组 RPO 6737 毫秒、RTO 31568 毫秒，无恢复告警。零 RPO 预算组实测 RPO 5708 毫秒、RTO 27192 毫秒，台账按 RPO 超限可查，产生一条对应站点的未关闭告警。两组封存报告与中心回执一致。范围对应质量规则第 17–25、26–31、42、45–47 项，未覆盖生产流量切换。 [复现步骤](docs/operations/native-lnmp-recovery.md#从控制台审批到连接器重启对账)
 
 2026-12-16 在独立 Ubuntu 24.04 arm64 复跑 `TestLiveNativeLNMPReleaseApproval`。首次安装预览记录三个服务单元，平滑重载只标记网站文档根和 Nginx 配置。改写 MySQL 服务单元标记并重算摘要仍无法取得写授权，旧计划可核对已部署版本。独立 PostgreSQL 18.4 的审批验收拒绝添加或剥离候选目录中的变更标记，目标租约回归通过。三语 Chrome 使用计划夹具验证新旧预览，检查范围对应质量规则第 17–25、26–31、35、42、45–47 项。 [原生发布配置差异](docs/operations/native-lnmp-gateway.md#原生发布配置差异)
