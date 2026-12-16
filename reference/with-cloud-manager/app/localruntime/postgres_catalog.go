@@ -10,8 +10,10 @@ import (
 
 const PostgresCatalogMigration = "0466_local_postgres_catalog_reads"
 const postgresCatalogPageSize = 50
+const PostgresAccessCatalogMigration = "0467_local_postgres_access_catalog"
 
 type postgresCatalogInput struct {
+	postgresCatalogSelection
 	Instance string `json:"instance"`
 	Filter   string `json:"filter,omitempty"`
 	Previous string `json:"previous,omitempty"`
@@ -19,6 +21,8 @@ type postgresCatalogInput struct {
 
 type postgresCatalogPage struct {
 	Databases []PostgresDatabase `json:"databases"`
+	Roles     *[]postgresRole    `json:"roles,omitempty"`
+	Grants    *[]postgresGrant   `json:"grants,omitempty"`
 	More      bool               `json:"more"`
 }
 
@@ -30,6 +34,7 @@ type postgresCatalogRead struct {
 }
 
 type postgresCatalogWork struct {
+	postgresCatalogSelection
 	ID         string `json:"id"`
 	Instance   string `json:"instance"`
 	Generation string `json:"generation"`
@@ -67,7 +72,7 @@ FROM pg_catalog.pg_control_system() ctl
 `, postgresCatalogPageSize+1)
 
 func (input postgresCatalogInput) valid() bool {
-	return protectionScheduleName.MatchString(input.Instance) && validPostgresCatalogText(input.Filter) &&
+	return input.postgresCatalogSelection.valid() && protectionScheduleName.MatchString(input.Instance) && validPostgresCatalogText(input.Filter) &&
 		(input.Previous == "" || validConnectorPreflightLease(input.Previous))
 }
 
@@ -76,7 +81,7 @@ func validPostgresCatalogText(text string) bool {
 }
 
 func (page postgresCatalogPage) valid(after string) bool {
-	return page.Databases != nil && len(page.Databases) <= postgresCatalogPageSize &&
+	return page.Roles == nil && page.Grants == nil && page.Databases != nil && len(page.Databases) <= postgresCatalogPageSize &&
 		(!page.More || len(page.Databases) == postgresCatalogPageSize) && validPostgresDatabaseRows(page.Databases, after)
 }
 

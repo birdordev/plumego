@@ -36,6 +36,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, PostgresCatalogMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, PostgresAccessCatalogMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, ContainerRuntimeMigration); err != nil {
 		return err
 	}

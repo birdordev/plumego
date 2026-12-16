@@ -1,0 +1,21 @@
+{
+  "postgres_access.databases": "Databases",
+  "postgres_access.roles": "Roles",
+  "postgres_access.grants": "Grants",
+  "postgres_access.database_grants": "Database grants · {{0}}",
+  "postgres_access.open_named_grants": "View grants for {{0}}",
+  "postgres_access.filter_roles": "Filter by role name",
+  "postgres_access.filter_grants": "Filter by grantee or grantor",
+  "postgres_access.login": "Can log in",
+  "postgres_access.attributes": "Role attributes",
+  "postgres_access.superuser": "Superuser",
+  "postgres_access.create_database": "Create database",
+  "postgres_access.create_role": "Create role",
+  "postgres_access.replication": "Replication",
+  "postgres_access.bypass_rls": "Bypass row-level security",
+  "postgres_access.grantee": "Grantee",
+  "postgres_access.grantor": "Grantor",
+  "postgres_access.privilege": "Privilege",
+  "postgres_access.grant_option": "Grant option",
+  "postgres_access.public": "PUBLIC (all roles)"
+}

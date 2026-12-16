@@ -19,7 +19,7 @@ const postgresCatalogActive = ` EXISTS (
       AND m.active AND p.active
 )`
 
-func postgresCatalogGeneration(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector, instance string) (string, error) {
+func postgresCatalogGeneration(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector, instance string, selection postgresCatalogSelection) (string, error) {
 	var generation string
 	err := tx.QueryRowContext(ctx, `SELECT r.value #>> '{postgres_inventory,generation}'
 		FROM cmp_local_connectors c CROSS JOIN LATERAL jsonb_array_elements(c.resources) r
@@ -27,8 +27,9 @@ func postgresCatalogGeneration(ctx context.Context, tx *sql.Tx, scope identity.S
 		  AND c.observed_at>statement_timestamp()-interval '90 seconds'
 		  AND r.value->>'kind'='postgres-instance' AND r.value->>'name'=$4
 		  AND r.value #>> '{postgres_inventory,status}'='observed'
-		  AND r.value #>> '{postgres_inventory,generation}' IS NOT NULL FOR SHARE OF c`,
-		scope.Tenant, scope.Project, connector, instance).Scan(&generation)
+		  AND r.value #>> '{postgres_inventory,generation}' IS NOT NULL
+		  AND ($5='databases' OR r.value #> '{postgres_inventory,access_catalog}'='true'::jsonb) FOR SHARE OF c`,
+		scope.Tenant, scope.Project, connector, instance, selection.kind()).Scan(&generation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrConflict
 	}
@@ -46,7 +47,7 @@ func (s Store) requestPostgresCatalog(ctx context.Context, token string, scope i
 		if err != nil {
 			return err
 		}
-		generation, err := postgresCatalogGeneration(ctx, tx, scope, connector, input.Instance)
+		generation, err := postgresCatalogGeneration(ctx, tx, scope, connector, input.Instance, input.postgresCatalogSelection)
 		if err != nil {
 			return err
 		}
@@ -55,8 +56,10 @@ func (s Store) requestPostgresCatalog(ctx context.Context, token string, scope i
 			var previous []byte
 			err := tx.QueryRowContext(ctx, `SELECT result FROM cmp_local_postgres_catalog_reads j WHERE`+postgresCatalogKey+
 				` AND id=$4 AND instance=$5 AND generation=$6 AND needle=$7 AND requester=$8 AND membership_revision=$9
+				  AND view_kind=$10 AND database_oid=$11 AND database_name=$12
 				  AND status='ready' AND expires_at>statement_timestamp()`,
-				scope.Tenant, scope.Project, connector, input.Previous, input.Instance, generation, input.Filter, actor.Principal, member.Revision).Scan(&previous)
+				scope.Tenant, scope.Project, connector, input.Previous, input.Instance, generation, input.Filter, actor.Principal, member.Revision,
+				input.kind(), input.DatabaseOID, input.DatabaseName).Scan(&previous)
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrConflict
 			}
@@ -67,10 +70,10 @@ func (s Store) requestPostgresCatalog(ctx context.Context, token string, scope i
 			if err := json.Unmarshal(previous, &page); err != nil {
 				return err
 			}
-			if !page.More || !page.valid("") {
+			if !page.More || !page.matches(input.postgresCatalogSelection, "") {
 				return ErrConflict
 			}
-			after = page.Databases[len(page.Databases)-1].Name
+			after = page.continuation(input.postgresCatalogSelection)
 		}
 		var count int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM cmp_local_postgres_catalog_reads j WHERE`+postgresCatalogKey+
@@ -81,10 +84,10 @@ func (s Store) requestPostgresCatalog(ctx context.Context, token string, scope i
 			return ErrConflict
 		}
 		return tx.QueryRowContext(ctx, `INSERT INTO cmp_local_postgres_catalog_reads
-			(tenant_id,project_id,connector_id,id,instance,generation,needle,after_name,requester,membership_revision,status,expires_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',statement_timestamp()+interval '2 minutes')
+			(tenant_id,project_id,connector_id,id,instance,generation,needle,after_name,requester,membership_revision,status,expires_at,view_kind,database_oid,database_name)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',statement_timestamp()+interval '2 minutes',$11,$12,$13)
 			RETURNING id,status,expires_at`, scope.Tenant, scope.Project, connector, rand.Text(), input.Instance,
-			generation, input.Filter, after, actor.Principal, member.Revision).Scan(&read.ID, &read.Status, &read.ExpiresAt)
+			generation, input.Filter, after, actor.Principal, member.Revision, input.kind(), input.DatabaseOID, input.DatabaseName).Scan(&read.ID, &read.Status, &read.ExpiresAt)
 	})
 	return read, err
 }
@@ -98,7 +101,8 @@ func (s Store) getPostgresCatalog(ctx context.Context, token string, scope ident
 			WHERE`+postgresCatalogKey+` AND j.id=$4 AND j.requester=$5 AND j.expires_at>statement_timestamp()
 			AND c.revoked_at IS NULL AND`+postgresCatalogActive+`
 			AND EXISTS (SELECT FROM jsonb_array_elements(c.resources) r WHERE r.value->>'kind'='postgres-instance'
-			    AND r.value->>'name'=j.instance AND r.value #>> '{postgres_inventory,generation}'=j.generation)`,
+			    AND r.value->>'name'=j.instance AND r.value #>> '{postgres_inventory,generation}'=j.generation
+			    AND (j.view_kind='databases' OR r.value #> '{postgres_inventory,access_catalog}'='true'::jsonb))`,
 			scope.Tenant, scope.Project, connector, id, actor.Principal).Scan(&read.ID, &read.Status, &read.ExpiresAt, &raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrMissing
@@ -111,19 +115,20 @@ func (s Store) getPostgresCatalog(ctx context.Context, token string, scope ident
 	return read, err
 }
 
-func (s Store) claimPostgresCatalog(ctx context.Context, token string, scope identity.Scope, connector string) (postgresCatalogClaim, error) {
+func (s Store) claimPostgresCatalog(ctx context.Context, token string, scope identity.Scope, connector string, access bool) (postgresCatalogClaim, error) {
 	var claim postgresCatalogClaim
 	err := s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
 		var work postgresCatalogWork
 		err := tx.QueryRowContext(ctx, `WITH next AS (
 			SELECT id FROM cmp_local_postgres_catalog_reads j WHERE`+postgresCatalogKey+`
 			  AND expires_at>statement_timestamp() AND`+postgresCatalogActive+`
-			  AND (status='pending' OR status='claimed' AND lease_until<=statement_timestamp())
+			  AND (status='pending' OR status='claimed' AND lease_until<=statement_timestamp()) AND ($5 OR view_kind='databases')
 			ORDER BY expires_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
 		)
 		UPDATE cmp_local_postgres_catalog_reads j SET status='claimed',lease=$4,lease_until=statement_timestamp()+interval '20 seconds'
-		FROM next WHERE`+postgresCatalogKey+` AND j.id=next.id RETURNING j.id,j.instance,j.generation,j.needle,j.after_name,j.lease`,
-			scope.Tenant, scope.Project, connector, rand.Text()).Scan(&work.ID, &work.Instance, &work.Generation, &work.Filter, &work.After, &work.Lease)
+		FROM next WHERE`+postgresCatalogKey+` AND j.id=next.id RETURNING j.id,j.instance,j.generation,j.needle,j.after_name,j.lease,j.view_kind,j.database_oid,j.database_name`,
+			scope.Tenant, scope.Project, connector, rand.Text(), access).Scan(&work.ID, &work.Instance, &work.Generation, &work.Filter, &work.After, &work.Lease,
+			&work.View, &work.DatabaseOID, &work.DatabaseName)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -144,10 +149,11 @@ func (s Store) settlePostgresCatalog(ctx context.Context, token string, scope id
 	return s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
 		args := []any{scope.Tenant, scope.Project, connector, id, receipt.Lease}
 		var after, instance, generation, status string
-		err := tx.QueryRowContext(ctx, `SELECT j.after_name,j.instance,j.generation,j.status FROM cmp_local_postgres_catalog_reads j
+		var selection postgresCatalogSelection
+		err := tx.QueryRowContext(ctx, `SELECT j.after_name,j.instance,j.generation,j.status,j.view_kind,j.database_oid,j.database_name FROM cmp_local_postgres_catalog_reads j
 			WHERE`+postgresCatalogKey+` AND id=$4 AND lease=$5 AND expires_at>statement_timestamp()
 			  AND (status IN ('ready','unavailable') OR status='claimed' AND lease_until>statement_timestamp()) AND`+postgresCatalogActive+` FOR UPDATE`, args...).
-			Scan(&after, &instance, &generation, &status)
+			Scan(&after, &instance, &generation, &status, &selection.View, &selection.DatabaseOID, &selection.DatabaseName)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrConflict
 		}
@@ -156,10 +162,10 @@ func (s Store) settlePostgresCatalog(ctx context.Context, token string, scope id
 		}
 		var result *string
 		if receipt.Page != nil {
-			if !receipt.Page.valid(after) {
+			if !receipt.Page.matches(selection, after) {
 				return ErrInvalid
 			}
-			current, err := postgresCatalogGeneration(ctx, tx, scope, connector, instance)
+			current, err := postgresCatalogGeneration(ctx, tx, scope, connector, instance, selection)
 			if err != nil || current != generation {
 				return errors.Join(ErrConflict, err)
 			}

@@ -48,10 +48,10 @@ func getPostgresCatalog(ctx context.Context, store Store, r *http.Request, req r
 }
 
 func claimPostgresCatalog(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
-	if r.URL.RawQuery != "" || r.ContentLength != 0 {
+	if r.URL.RawQuery != "" && r.URL.RawQuery != "access=1" || r.ContentLength != 0 {
 		return nil, ErrInvalid
 	}
-	return store.claimPostgresCatalog(ctx, req.token, req.scope, req.id)
+	return store.claimPostgresCatalog(ctx, req.token, req.scope, req.id, r.URL.RawQuery == "access=1")
 }
 
 func settlePostgresCatalog(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
@@ -88,6 +88,7 @@ func postgresCatalogHints(hints map[string]openapi.Op, operation func(string, st
 			op.Body = &openapi.RequestBody{Required: true, Content: map[string]openapi.MediaType{
 				"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 					"instance": openapi.String, "filter": openapi.String, "previous": openapi.String,
+					"view": openapi.String, "database_oid": openapi.Integer, "database_name": openapi.String,
 				}}},
 			}}
 		case "settlePostgresCatalogPage":

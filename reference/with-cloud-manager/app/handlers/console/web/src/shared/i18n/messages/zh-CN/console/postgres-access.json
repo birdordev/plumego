@@ -1,0 +1,21 @@
+{
+  "postgres_access.databases": "数据库",
+  "postgres_access.roles": "角色",
+  "postgres_access.grants": "授权",
+  "postgres_access.database_grants": "数据库授权 · {{0}}",
+  "postgres_access.open_named_grants": "查看 {{0}} 的授权",
+  "postgres_access.filter_roles": "按角色名筛选",
+  "postgres_access.filter_grants": "按被授权人或授权人筛选",
+  "postgres_access.login": "允许登录",
+  "postgres_access.attributes": "角色属性",
+  "postgres_access.superuser": "超级用户",
+  "postgres_access.create_database": "可创建数据库",
+  "postgres_access.create_role": "可创建角色",
+  "postgres_access.replication": "复制",
+  "postgres_access.bypass_rls": "绕过行级安全策略",
+  "postgres_access.grantee": "被授权人",
+  "postgres_access.grantor": "授权人",
+  "postgres_access.privilege": "权限",
+  "postgres_access.grant_option": "可转授权",
+  "postgres_access.public": "PUBLIC（所有角色）"
+}

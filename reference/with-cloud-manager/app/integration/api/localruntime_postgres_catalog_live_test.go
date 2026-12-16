@@ -78,23 +78,68 @@ func TestLivePostgresCatalogConnector(t *testing.T) {
 			snapshot.Resources[0].PostgresInventory.Status == "observed"
 	})
 	base := diagnosticsSite + "/postgres-catalog/reads"
-	var job struct{ ID string }
-	send("POST", base, "viewer", `{"instance":"main","filter":"INVENTORY_OWNER"}`, 201, &job)
-	wait("connector catalog result", func() bool {
-		var current struct {
-			Status string
-			Page   *struct {
-				Databases []localruntime.PostgresDatabase
+	type completed struct {
+		Status string
+		Page   *struct {
+			Databases []localruntime.PostgresDatabase
+			Roles     []struct{ Name string }
+			Grants    []struct {
+				GranteeOID  uint32 `json:"grantee_oid"`
+				Grantee     string
+				Grantor     string
+				Privilege   string
+				GrantOption bool `json:"grant_option"`
 			}
 		}
-		wire := send("GET", base+"/"+job.ID, "viewer", "", 200, &current)
-		if current.Status == "pending" || current.Status == "claimed" {
-			return false
+	}
+	read := func(input map[string]any, want string) completed {
+		t.Helper()
+		input["instance"] = "main"
+		var job struct{ ID string }
+		send("POST", base, "viewer", workspaceJSON(t, input), 201, &job)
+		var current completed
+		wait("connector catalog result", func() bool {
+			wire := send("GET", base+"/"+job.ID, "viewer", "", 200, &current)
+			if current.Status == "pending" || current.Status == "claimed" {
+				return false
+			}
+			if current.Status != want || strings.Contains(wire, socket) || strings.Contains(wire, systemID) ||
+				strings.Contains(wire, "rolpassword") || strings.Contains(wire, "rolconfig") {
+				t.Fatalf("unexpected catalog result: %s", wire)
+			}
+			return true
+		})
+		return current
+	}
+	found := read(map[string]any{"filter": "INVENTORY_OWNER"}, "ready")
+	if found.Page == nil || len(found.Page.Databases) != 1 || found.Page.Databases[0].Name != "aa_orders" {
+		t.Fatalf("unexpected database catalog: %+v", found)
+	}
+	database := found.Page.Databases[0]
+	roles := read(map[string]any{"view": "roles", "filter": "INVENTORY_OWNER"}, "ready")
+	if roles.Page == nil || len(roles.Page.Roles) != 1 || roles.Page.Roles[0].Name != "inventory_owner" {
+		t.Fatalf("unexpected projected role catalog: %+v", roles)
+	}
+	grants := read(map[string]any{"view": "grants", "database_oid": database.OID, "database_name": database.Name}, "ready")
+	if grants.Page == nil {
+		t.Fatal("missing database grants")
+	}
+	var public, owner bool
+	for _, grant := range grants.Page.Grants {
+		if grant.Privilege == "CONNECT" && grant.Grantor == "inventory_owner" {
+			public = public || grant.GranteeOID == 0 && grant.Grantee == ""
+			owner = owner || grant.Grantee == "inventory_owner"
 		}
-		if current.Status != "ready" || current.Page == nil || len(current.Page.Databases) != 1 ||
-			current.Page.Databases[0].Name != "aa_orders" || strings.Contains(wire, socket) || strings.Contains(wire, systemID) {
-			t.Fatalf("unexpected catalog result: %s", wire)
+	}
+	if !public || !owner {
+		t.Fatalf("missing default PUBLIC or owner grants: %+v", grants.Page.Grants)
+	}
+	if os.Getenv("PLUMEGO_POSTGRES_GRANT_OPTION_FIXTURE") == "1" {
+		explicit := read(map[string]any{"view": "grants", "database_oid": database.OID, "database_name": database.Name, "filter": "access_user"}, "ready")
+		if explicit.Page == nil || len(explicit.Page.Grants) != 1 || explicit.Page.Grants[0].Grantee != "access_user" ||
+			explicit.Page.Grants[0].Grantor != "inventory_owner" || !explicit.Page.Grants[0].GrantOption {
+			t.Fatalf("missing explicit grant option: %+v", explicit)
 		}
-		return true
-	})
+	}
+	read(map[string]any{"view": "grants", "database_oid": database.OID, "database_name": "wrong_database"}, "unavailable")
 }

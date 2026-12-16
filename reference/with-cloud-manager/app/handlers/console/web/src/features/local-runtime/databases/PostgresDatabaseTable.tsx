@@ -7,13 +7,17 @@ const counts = new Intl.NumberFormat(consoleLocale)
 const columns = [translate('ui.name'), translate('postgres_inventory.owner'), translate('postgres_inventory.accepts'),
   translate('postgres_inventory.active'), translate('postgres_inventory.limit')]
 
-export function PostgresDatabaseTable({ databases }: { databases: z.infer<typeof postgresDatabase>[] }) {
+type Database = z.infer<typeof postgresDatabase>
+
+export function PostgresDatabaseTable({ databases, openGrants }: { databases: Database[]; openGrants?: (db: Database) => void }) {
   const rows = databases.map((db) => ({
     key: String(db.oid),
     cells: [db.name, db.owner, db.accepts_connections ? translate('postgres_inventory.allowed') : translate('postgres_inventory.blocked'),
-      counts.format(db.connections), connectionLimit(db.connection_limit)],
+      counts.format(db.connections), connectionLimit(db.connection_limit),
+      ...(openGrants ? [<button type="button" aria-label={translate('postgres_access.open_named_grants', db.name)}
+        onClick={() => openGrants(db)}>{translate('postgres_access.grants')}</button>] : [])],
   }))
-  return <ConsoleTable columns={columns} rows={rows} />
+  return <ConsoleTable columns={openGrants ? [...columns, translate('postgres_access.grants')] : columns} rows={rows} />
 }
 
 function connectionLimit(value: number) {

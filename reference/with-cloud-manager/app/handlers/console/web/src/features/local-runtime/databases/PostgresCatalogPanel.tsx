@@ -2,9 +2,26 @@ import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import { PostgresDatabaseTable } from './PostgresDatabaseTable'
-import { loadPostgresCatalog, type PostgresCatalogPage } from './postgres-catalog-api'
+import { PostgresGrantTable, PostgresRoleTable } from './PostgresAccessTable'
+import { loadPostgresCatalog, type CatalogSelection, type PostgresCatalogPage } from './postgres-catalog-api'
 
-export function PostgresCatalogPanel({ connector, instance }: { connector: string; instance: string }) {
+export function PostgresCatalogPanel({ connector, instance, access }: { connector: string; instance: string; access: boolean }) {
+  const [selection, select] = useState<CatalogSelection>({ view: 'databases' })
+  return <section>
+    {access ? <div className="row-actions">
+      <button type="button" aria-pressed={selection.view === 'databases'} onClick={() => select({ view: 'databases' })}>{translate('postgres_access.databases')}</button>
+      <button type="button" aria-pressed={selection.view === 'roles'} onClick={() => select({ view: 'roles' })}>{translate('postgres_access.roles')}</button>
+    </div> : null}
+    {selection.view === 'grants' ? <h5>{translate('postgres_access.database_grants', selection.database_name)}</h5> : null}
+    <PostgresCatalogSearch key={selection.view === 'grants' ? selection.database_oid : selection.view}
+      connector={connector} instance={instance} selection={selection}
+      select={access ? select : undefined} />
+  </section>
+}
+
+function PostgresCatalogSearch({ connector, instance, selection, select }: {
+  connector: string; instance: string; selection: CatalogSelection; select?: (selection: CatalogSelection) => void
+}) {
   const [filter, setFilter] = useState('')
   const [result, setResult] = useState<{ page: PostgresCatalogPage; filter: string }>()
   const [loading, setLoading] = useState(false)
@@ -20,7 +37,7 @@ export function PostgresCatalogPanel({ connector, instance }: { connector: strin
     setError('')
     if (!previous) setResult(undefined)
     try {
-      const page = await loadPostgresCatalog(connector, instance, needle, previous, controller.signal)
+      const page = await loadPostgresCatalog(connector, instance, selection, needle, previous, controller.signal)
       if (!controller.signal.aborted) setResult({ page, filter: needle })
     } catch (failure) {
       if (!controller.signal.aborted) setError(requestErrorMessage(failure))
@@ -35,7 +52,8 @@ export function PostgresCatalogPanel({ connector, instance }: { connector: strin
       event.preventDefault()
       void load(filter.trim())
     }}>
-      <label>{translate('postgres_inventory.filter')}
+      <label>{selection.view === 'roles' ? translate('postgres_access.filter_roles')
+        : selection.view === 'grants' ? translate('postgres_access.filter_grants') : translate('postgres_inventory.filter')}
         <input type="search" value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />
       </label>
       <button type="submit" disabled={loading || new TextEncoder().encode(filter.trim()).length > 256}>{translate('postgres_inventory.search')}</button>
@@ -43,7 +61,10 @@ export function PostgresCatalogPanel({ connector, instance }: { connector: strin
     {loading ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
     {error ? <p role="alert">{error}</p> : null}
     {result ? <>
-      <PostgresDatabaseTable databases={result.page.databases} />
+      {result.page.databases ? <PostgresDatabaseTable databases={result.page.databases} openGrants={select
+        ? (db) => select({ view: 'grants', database_oid: db.oid, database_name: db.name }) : undefined} /> : null}
+      {'roles' in result.page ? <PostgresRoleTable roles={result.page.roles} /> : null}
+      {'grants' in result.page ? <PostgresGrantTable grants={result.page.grants} /> : null}
       {result.page.more ? <button type="button" disabled={loading}
         onClick={() => void load(result.filter, result.page.id)}>{translate('ui.next_page')}</button> : null}
     </> : null}

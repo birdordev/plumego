@@ -18,6 +18,6 @@ const instance = z.strictObject({
 }).refine((value) => value.databases.length === Math.min(value.database_count, 64))
 
 export const postgresInventory = z.discriminatedUnion('status', [
-  z.strictObject({ status: z.literal('observed'), checked_at: time, generation: z.string().regex(/^[a-f0-9]{64}$/u).optional(), instance }),
-  z.strictObject({ status: z.literal('unavailable'), checked_at: time, generation: z.string().regex(/^[a-f0-9]{64}$/u).optional() }),
+  z.strictObject({ status: z.literal('observed'), checked_at: time, access_catalog: z.boolean().optional(), generation: z.string().regex(/^[a-f0-9]{64}$/u).optional(), instance }),
+  z.strictObject({ status: z.literal('unavailable'), checked_at: time, access_catalog: z.boolean().optional(), generation: z.string().regex(/^[a-f0-9]{64}$/u).optional() }),
 ])

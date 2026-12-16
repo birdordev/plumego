@@ -16,7 +16,9 @@ func (a agent) pollPostgresCatalog(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	req := projecthttp.Request{Target: a.target.JoinPath(postgresCatalogSegment, "claim"), Method: http.MethodPost, Status: http.StatusOK}
+	claimTarget := a.target.JoinPath(postgresCatalogSegment, "claim")
+	claimTarget.RawQuery = "access=1"
+	req := projecthttp.Request{Target: claimTarget, Method: http.MethodPost, Status: http.StatusOK}
 	var response bytes.Buffer
 	if err := projecthttp.Run(ctx, req, token, nil, &response, a.transport); err != nil {
 		return err
@@ -30,13 +32,13 @@ func (a agent) pollPostgresCatalog(ctx context.Context) error {
 	}
 	work := claim.Work
 	if !validConnectorPreflightLease(work.ID) || !validConnectorPreflightLease(work.Lease) || !validSHA(work.Generation) ||
-		!protectionScheduleName.MatchString(work.Instance) || !validPostgresCatalogText(work.Filter) || !validPostgresCatalogText(work.After) {
+		!work.postgresCatalogSelection.valid() || !protectionScheduleName.MatchString(work.Instance) || !validPostgresCatalogText(work.Filter) || !validPostgresCatalogText(work.After) {
 		return errObservation
 	}
 	receipt := postgresCatalogReceipt{Lease: work.Lease, Status: "unavailable"}
 	for _, source := range a.config.PostgresInventorySources {
 		if source.Name == work.Instance && source.generation() == work.Generation {
-			receipt.Page, err = queryPostgresCatalog(ctx, source, work.Filter, work.After)
+			receipt.Page, err = queryPostgresAccessCatalog(ctx, source, *work)
 			if err == nil {
 				receipt.Status = "ready"
 			}

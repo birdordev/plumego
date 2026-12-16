@@ -43,7 +43,7 @@ function PostgresInstance({ connector, name, inventory, current, query }: { conn
       {!stale && inventory.generation ? <button type="button" aria-expanded={catalog}
         onClick={() => showCatalog((open) => !open)}>{translate('postgres_inventory.full_catalog')}</button> : null}
       {!stale && inventory.generation && catalog
-        ? <PostgresCatalogPanel connector={connector} instance={name} />
+        ? <PostgresCatalogPanel key={String(inventory.access_catalog === true)} connector={connector} instance={name} access={inventory.access_catalog === true} />
         : <PostgresDatabaseTable databases={databases} />}
     </>}
   </section>
