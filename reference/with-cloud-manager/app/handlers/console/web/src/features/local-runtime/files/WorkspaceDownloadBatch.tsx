@@ -3,11 +3,13 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import { workspaceBufferedDownloadLimit, type WorkspaceSource } from './api'
 import { downloadWorkspaceBatch, zipFilename, zipSizeLimit, type DownloadItem } from './workspace-download-batch'
+import { withDownloadManifest } from './workspace-download-manifests'
 import { workspaceSaveFilePicker } from './workspace-download-transfer'
 
-export function WorkspaceDownloadBatch({ target, site, items, close }: {
-  target: string; site: WorkspaceSource; items: DownloadItem[]; close: () => void
+export function WorkspaceDownloadBatch({ target, site, items, close, manifestID }: {
+  target: string; site: WorkspaceSource; items: DownloadItem[]; close: () => void; manifestID?: string
 }) {
+  const manifest = useRef(manifestID)
   const job = useRef<AbortController>(undefined)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
@@ -31,8 +33,11 @@ export function WorkspaceDownloadBatch({ target, site, items, close }: {
     try {
       const file = await picker?.({ suggestedName: zipFilename })
       choosing = false
-      await downloadWorkspaceBatch({ target, site, items, file, signal: task.signal,
-        progress: (path, bytes) => update({ path, bytes }), cacheWarning: () => warn(true) })
+      await withDownloadManifest(target, site, items, task.signal, {
+        id: manifest.current, saved: (id) => { manifest.current = id }, warning: () => warn(true),
+        transfer: () => downloadWorkspaceBatch({ target, site, items, file, signal: task.signal,
+          progress: (path, bytes) => update({ path, bytes }), cacheWarning: () => warn(true) }),
+      })
       setDone(true)
     } catch (failure) {
       if (!task.signal.aborted && !(choosing && failure instanceof DOMException && failure.name === 'AbortError')) {

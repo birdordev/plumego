@@ -153,8 +153,13 @@
   "workspace_files.extracted": "Archive extracted",
   "workspace_files.archive_size_invalid": "Select files with verified sizes totaling at most 512 MiB.",
   "workspace_files.zip_selected": "Download {{0}} files as ZIP",
-  "workspace_files.zip_note": "Download {{0}} files as an uncompressed ZIP, up to {{1}} MiB total. After pausing, select the same files to resume from saved ranges.",
+  "workspace_files.zip_note": "Download {{0}} files as an uncompressed ZIP, up to {{1}} MiB total. Resume the batch from Saved downloads or select the files again if storage is unavailable.",
   "workspace_files.zip_limit": "The selection exceeds the download limit. Select fewer files.",
   "workspace_files.zip_invalid": "Check file sizes and names. Avoid duplicate names, reserved names and characters incompatible with ZIP extraction.",
-  "workspace_files.zip_done": "ZIP sent to the browser for saving."
+  "workspace_files.zip_done": "ZIP sent to the browser for saving.",
+  "workspace_files.zip_manifest": "ZIP · {{0}} files · expires at {{1}}",
+  "workspace_files.zip_resume": "Resume ZIP batch",
+  "workspace_files.zip_discard": "Remove list only",
+  "workspace_files.zip_expired": "This batch expired or was removed. Select the files again.",
+  "workspace_files.zip_damaged": "Some ZIP lists failed verification and are hidden. Select those files again."
 }

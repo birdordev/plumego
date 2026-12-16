@@ -11,13 +11,14 @@ Object.defineProperty(globalThis, 'window', { value: { location }, configurable:
 after(() => { delete globalThis.location; delete globalThis.window })
 
 const cache = await mkdtemp(join(tmpdir(), 'plumego-workspace-stream-test.'))
-let downloadWorkspaceBatch, transferWorkspaceDownload, writeWorkspaceDownload, sealDownloadIndex, decodeDownloadIndex, rangeSize
+let sealManifest, readManifest, downloadWorkspaceBatch, transferWorkspaceDownload, writeWorkspaceDownload, sealDownloadIndex, decodeDownloadIndex, rangeSize
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, ws: false, watch: null } })
   try {
     const folder = '/src/features/local-runtime/files/'
     ;({ transferWorkspaceDownload, writeWorkspaceDownload } = await server.ssrLoadModule(folder + 'workspace-download-transfer.ts'))
+    ;({ sealManifest, readManifest } = await server.ssrLoadModule(folder + 'workspace-download-manifests.ts'))
     ;({ downloadWorkspaceBatch } = await server.ssrLoadModule(folder + 'workspace-download-batch.ts'))
     ;({ workspaceRangeSize: rangeSize } = await server.ssrLoadModule(folder + 'api.ts'))
     ;({ sealDownloadIndex, decodeDownloadIndex } = await server.ssrLoadModule(folder + 'workspace-download-index.ts'))
@@ -176,4 +177,23 @@ test('batch aborts the destination and retains every checkpoint if another file 
   assert.equal(result.aborted, true)
   assert.equal(cleared, 0)
   assert.equal(closed, 2)
+})
+
+test('ZIP manifests bind the entire file selection, scope, expiry and batch ID to the encryption key', async () => {
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  const otherKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  const entry = { id: crypto.randomUUID(), expiresAt: Date.now() + 60000,
+    items: [{ path: 'files/private.bin', size: 999 }, { path: 'files/空.txt', size: 0 }] }
+  const site = { read_paths: ['files'] }
+  const row = await sealManifest('scope', key, entry)
+  assert.ok(!Buffer.from(row.payload).includes('private.bin'))
+  assert.deepEqual(await readManifest('scope', key, site, row), entry)
+  assert.equal(await readManifest('other', key, site, row), undefined)
+  assert.equal(await readManifest('scope', key, { read_paths: ['files/private.bin'] }, row), undefined)
+  assert.equal(await readManifest('scope', key, site, { ...row, expiresAt: Date.now() - 1 }), undefined)
+  await assert.rejects(readManifest('scope', otherKey, site, row))
+  await assert.rejects(readManifest('scope', key, site, { ...row, id: crypto.randomUUID() }))
+  await assert.rejects(readManifest('scope', key, site, { ...row, expiresAt: row.expiresAt + 1 }))
+  new Uint8Array(row.payload)[0] ^= 1
+  await assert.rejects(readManifest('scope', key, site, row))
 })

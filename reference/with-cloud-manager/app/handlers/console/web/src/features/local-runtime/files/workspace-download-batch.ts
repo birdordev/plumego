@@ -17,15 +17,20 @@ type Batch = {
   signal: AbortSignal; progress: (path: string, bytes: number) => void; cacheWarning: () => void
 }
 
-export async function downloadWorkspaceBatch(batch: Batch, read = readWorkspaceRange, open = openDownloadCheckpoint) {
-  const { target, site, items, file, signal, progress, cacheWarning } = batch
+export function validateDownloadSelection(site: WorkspaceSource, items: DownloadItem[], limit = zipSizeLimit) {
   const total = items.reduce((sum, item) => sum + item.size, 0)
-  if (!items.length || items.length > workspaceFileBatchLimit || total > (file ? zipSizeLimit : workspaceBufferedDownloadLimit) ||
+  if (!items.length || items.length > workspaceFileBatchLimit || total > limit ||
     items.some(({ path, size }) => !Number.isSafeInteger(size) || size < 0 || size > workspaceStreamDownloadLimit ||
       !validWorkspaceTarget(path) || !allowsWorkspaceRead(site, path))) throw new Error(translate('workspace_files.zip_invalid'))
   const ordered = items.slice().sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
   const names = ordered.map(({ path }) => path.slice(path.lastIndexOf('/') + 1))
   checkZipNames(names)
+  return { ordered, names }
+}
+
+export async function downloadWorkspaceBatch(batch: Batch, read = readWorkspaceRange, open = openDownloadCheckpoint) {
+  const { target, site, items, file, signal, progress, cacheWarning } = batch
+  const { ordered, names } = validateDownloadSelection(site, items, file ? zipSizeLimit : workspaceBufferedDownloadLimit)
   const stores: Array<DownloadCheckpointStore | undefined> = []
   let received = 0
   const sources: ZipSource[] = ordered.map(({ path, size }, index) => ({

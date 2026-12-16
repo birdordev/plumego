@@ -153,8 +153,13 @@
   "workspace_files.extracted": "归档已解压",
   "workspace_files.archive_size_invalid": "请选择已核验大小且合计不超过 512 MiB 的文件。",
   "workspace_files.zip_selected": "下载所选 {{0}} 个文件为 ZIP",
-  "workspace_files.zip_note": "将 {{0}} 个文件打包为不压缩的 ZIP，总计最多 {{1}} MiB。暂停后重新选择相同文件即可从已缓存分段继续。",
+  "workspace_files.zip_note": "将 {{0}} 个文件打包为不压缩的 ZIP，合计最多 {{1}} MiB。可从「下载续传」恢复整批，缓存不可用时请重新选择文件。",
   "workspace_files.zip_limit": "已超出批量下载上限，请减少所选文件。",
   "workspace_files.zip_invalid": "请检查文件大小和名称，避免重名、保留名称及解压时不兼容的字符。",
-  "workspace_files.zip_done": "已将 ZIP 交给浏览器保存。"
+  "workspace_files.zip_done": "已将 ZIP 交给浏览器保存。",
+  "workspace_files.zip_manifest": "ZIP · {{0}} 个文件 · {{1}} 到期",
+  "workspace_files.zip_resume": "继续整批下载",
+  "workspace_files.zip_discard": "仅移除清单",
+  "workspace_files.zip_expired": "批次已过期或已移除，请重新选择文件。",
+  "workspace_files.zip_damaged": "部分 ZIP 清单未通过校验，已隐藏。请重新选择对应文件。"
 }

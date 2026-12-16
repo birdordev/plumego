@@ -153,8 +153,13 @@
   "workspace_files.extracted": "封存檔已解壓縮",
   "workspace_files.archive_size_invalid": "請選擇已核驗大小且合計不超過 512 MiB 的檔案。",
   "workspace_files.zip_selected": "將所選 {{0}} 個檔案下載為 ZIP",
-  "workspace_files.zip_note": "將 {{0}} 個檔案打包為不壓縮的 ZIP，合計最多 {{1}} MiB。暫停後重新選取相同檔案即可從已快取的區段繼續。",
+  "workspace_files.zip_note": "將 {{0}} 個檔案打包為不壓縮的 ZIP，合計最多 {{1}} MiB。可從「下載續傳」恢復整批，快取無法使用時請重新選取檔案。",
   "workspace_files.zip_limit": "已超過批次下載上限，請減少所選檔案。",
   "workspace_files.zip_invalid": "請檢查檔案大小和名稱，避免重名、保留名稱及解壓縮時不相容的字元。",
-  "workspace_files.zip_done": "已將 ZIP 交給瀏覽器儲存。"
+  "workspace_files.zip_done": "已將 ZIP 交給瀏覽器儲存。",
+  "workspace_files.zip_manifest": "ZIP · {{0}} 個檔案 · {{1}} 到期",
+  "workspace_files.zip_resume": "繼續整批下載",
+  "workspace_files.zip_discard": "僅移除清單",
+  "workspace_files.zip_expired": "批次已過期或已移除，請重新選取檔案。",
+  "workspace_files.zip_damaged": "部分 ZIP 清單未通過驗證，已隱藏。請重新選取對應檔案。"
 }
