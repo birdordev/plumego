@@ -20,6 +20,19 @@ export const alertSchema = z.object({
   resolution_reason: z.enum(['aligned', 'monitoring_ended', 'severity_changed']).optional(),
 })
 
+const restartCount = z.number().int().min(0).max(0xffffffff)
+export const serviceRestartEvidenceSchema = z.object({
+  window_start: time,
+  window_end: time,
+  threshold: restartCount.positive(),
+  services: z.array(z.object({
+    name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,119}\.service$/u),
+    start_count: restartCount,
+    end_count: restartCount,
+  })).min(1).max(8),
+})
+export type ServiceRestartEvidence = z.infer<typeof serviceRestartEvidenceSchema>
+
 export const alertDetailSchema = alertSchema.extend({
   source_status: z.string(),
   revision,
@@ -27,6 +40,7 @@ export const alertDetailSchema = alertSchema.extend({
   acknowledged_by: z.string().optional(),
   resolved_at: time.optional(),
   silenced_until: time.optional(),
+  service_restart_evidence: serviceRestartEvidenceSchema.optional(),
   budget_scope: z.object({
     period: z.string(), source: z.enum(['native', 'focus-1.0']), currency: z.string(), basis: z.enum(['billed', 'effective']),
     center: z.string().optional(),

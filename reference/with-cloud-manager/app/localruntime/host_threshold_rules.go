@@ -20,6 +20,7 @@ const HostDetailThresholdAlertsMigration = "0452_local_host_detail_threshold_ale
 const HostPressureThresholdAlertsMigration = "0456_local_host_pressure_threshold_alerts"
 const HostIOThresholdAlertsMigration = "0462_local_host_io_threshold_alerts"
 const HostServiceRestartAlertsMigration = "0478_local_host_service_restart_alerts"
+const HostServiceRestartEvidenceMigration = "0479_local_host_service_restart_evidence"
 const hostThresholdRuleFields = `resource_id,metric,enabled,window_minutes,threshold,revision,updated_at`
 const hostThresholdTable = "cmp_local_host_threshold_rules"
 const hostDetailThresholdTable = "cmp_local_host_detail_threshold_rules"
@@ -179,7 +180,10 @@ func MigrateHostIOThresholdAlerts(ctx context.Context, db *sql.DB) error {
 }
 
 func MigrateHostServiceRestartAlerts(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, HostServiceRestartAlertsMigration)
+	if err := dbschema.Apply(ctx, db, HostServiceRestartAlertsMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, HostServiceRestartEvidenceMigration)
 }
 
 func EvaluateHostThresholdAlerts(ctx context.Context, tx *sql.Tx, tenant, project string) error {

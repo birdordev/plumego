@@ -16,7 +16,8 @@ WITH clock AS (
         CASE WHEN r.metric='service_restart_increase' THEN restarts.breached OR restarts.recovered
             ELSE evidence.points=r.window_minutes AND evidence.measurements=r.window_minutes END AS sufficient,
         CASE WHEN r.metric='service_restart_increase' THEN restarts.breached ELSE evidence.breached END AS breached,
-        CASE WHEN r.metric='service_restart_increase' THEN restarts.recovered ELSE evidence.recovered END AS recovered
+        CASE WHEN r.metric='service_restart_increase' THEN restarts.recovered ELSE evidence.recovered END AS recovered,
+        restarts.trigger_evidence
     FROM rules r
     JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
     CROSS JOIN clock
@@ -98,23 +99,29 @@ WITH clock AS (
             SELECT name,value,lag(value) OVER (PARTITION BY name ORDER BY minute) AS previous
             FROM counters
         ), per_service AS (
-            SELECT count(value)=r.window_minutes+1 AND COALESCE(bool_and(value>=previous),false) AS complete,
-                max(value)-min(value) AS increase
+            SELECT name,count(value)=r.window_minutes+1 AND COALESCE(bool_and(value>=previous),false) AS complete,
+                min(value) AS start_count,max(value) AS end_count,max(value)-min(value) AS increase
             FROM deltas
             GROUP BY name
         ), agreed AS (
             SELECT (SELECT count(DISTINCT measured_at) FROM samples)=r.window_minutes+1 AS window_complete,
-                COALESCE(bool_or(complete AND increase>=r.threshold),false) AS exceeded,
+                jsonb_agg(jsonb_build_object('name',name,'start_count',start_count,'end_count',end_count) ORDER BY name COLLATE "C")
+                    FILTER (WHERE complete AND increase>=r.threshold) AS matches,
                 COALESCE(bool_and(complete AND increase<r.threshold),false) AS below
             FROM per_service
         )
-        SELECT window_complete AND exceeded AS breached,window_complete AND below AS recovered
+        SELECT window_complete AND matches IS NOT NULL AS breached,window_complete AND below AS recovered,
+            CASE WHEN window_complete AND matches IS NOT NULL THEN jsonb_build_object(
+                'window_start',paths.window_end-(r.window_minutes+1)*interval '1 minute',
+                'window_end',paths.window_end-interval '1 minute',
+                'threshold',r.threshold,'services',matches)
+            END AS trigger_evidence
         FROM agreed
     ) restarts ON r.metric='service_restart_increase'
     WHERE (r.tenant_id,r.project_id)=($1,$2)
 ), opened AS (
-    INSERT INTO cmp_project_alerts (tenant_id,project_id,rule,subject_id,resource_kind,account_id,region,source_status)
-    SELECT $1,$2,family,subject,'linux-host','','',metric
+    INSERT INTO cmp_project_alerts (tenant_id,project_id,rule,subject_id,resource_kind,account_id,region,source_status,service_restart_evidence)
+    SELECT $1,$2,family,subject,'linux-host','','',metric,trigger_evidence
     FROM states WHERE monitored AND sufficient AND breached
     ON CONFLICT (tenant_id,project_id,rule,subject_id) WHERE resolved_at IS NULL DO NOTHING
 ), closing AS (

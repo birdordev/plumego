@@ -21,5 +21,12 @@
   "host_threshold.pressure_value": "閾值（基點，1000 = 10%）",
   "host_threshold.service_restart_increase": "服務自動重新啟動增量",
   "host_threshold.restart_increase_value": "單一服務的重新啟動次數",
-  "host_threshold.restart_evidence": "服務重新啟動規則依時段內單一服務的計數增量評估。缺測或計數歸零時保留既有警示，直到重新取得完整證據。"
+  "host_threshold.restart_evidence": "服務重新啟動規則依時段內單一服務的計數增量評估。缺測或計數歸零時保留既有警示，直到重新取得完整證據。",
+  "host_threshold.restart_trigger_evidence": "觸發證據",
+  "host_threshold.restart_window_start": "時段起點",
+  "host_threshold.restart_window_end": "時段終點",
+  "host_threshold.restart_service": "服務",
+  "host_threshold.restart_start_count": "起始計數",
+  "host_threshold.restart_end_count": "結束計數",
+  "host_threshold.restart_delta": "增量"
 }

@@ -21,25 +21,26 @@ var alertReference = regexp.MustCompile(`^[a-f0-9]{6}$`)
 const DefaultLimit = 50
 
 type Alert struct {
-	ID               string       `json:"id"`
-	Rule             string       `json:"rule"`
-	SubjectID        string       `json:"subject_id"`
-	ResourceKind     string       `json:"resource_kind"`
-	AssetID          string       `json:"asset_id,omitempty"`
-	NodeUID          string       `json:"node_uid,omitempty"`
-	WorkloadUID      string       `json:"workload_uid,omitempty"`
-	Account          string       `json:"account"`
-	Region           string       `json:"region,omitempty"`
-	SourceStatus     string       `json:"source_status"`
-	Status           string       `json:"status"`
-	OpenedAt         time.Time    `json:"opened_at"`
-	AcknowledgedAt   *time.Time   `json:"acknowledged_at,omitempty"`
-	AcknowledgedBy   string       `json:"acknowledged_by,omitempty"`
-	ResolvedAt       *time.Time   `json:"resolved_at,omitempty"`
-	ResolutionReason string       `json:"resolution_reason,omitempty"`
-	SilencedUntil    *time.Time   `json:"silenced_until,omitempty"`
-	Revision         int64        `json:"revision"`
-	BudgetScope      *BudgetScope `json:"budget_scope,omitempty"`
+	ID                     string                  `json:"id"`
+	Rule                   string                  `json:"rule"`
+	SubjectID              string                  `json:"subject_id"`
+	ResourceKind           string                  `json:"resource_kind"`
+	AssetID                string                  `json:"asset_id,omitempty"`
+	NodeUID                string                  `json:"node_uid,omitempty"`
+	WorkloadUID            string                  `json:"workload_uid,omitempty"`
+	Account                string                  `json:"account"`
+	Region                 string                  `json:"region,omitempty"`
+	SourceStatus           string                  `json:"source_status"`
+	Status                 string                  `json:"status"`
+	OpenedAt               time.Time               `json:"opened_at"`
+	AcknowledgedAt         *time.Time              `json:"acknowledged_at,omitempty"`
+	AcknowledgedBy         string                  `json:"acknowledged_by,omitempty"`
+	ResolvedAt             *time.Time              `json:"resolved_at,omitempty"`
+	ResolutionReason       string                  `json:"resolution_reason,omitempty"`
+	SilencedUntil          *time.Time              `json:"silenced_until,omitempty"`
+	Revision               int64                   `json:"revision"`
+	BudgetScope            *BudgetScope            `json:"budget_scope,omitempty"`
+	ServiceRestartEvidence *ServiceRestartEvidence `json:"service_restart_evidence,omitempty"`
 }
 
 type BudgetScope struct {
@@ -211,7 +212,7 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 		if err != nil {
 			return err
 		}
-		return readBudgetScope(ctx, tx, actor, &alert)
+		return readAlertDetail(ctx, tx, actor, &alert)
 	})
 	if err != nil {
 		return Alert{}, err
@@ -240,7 +241,7 @@ func (s Store) Acknowledge(ctx context.Context, token string, scope identity.Sco
 		if err != nil {
 			return err
 		}
-		return readBudgetScope(ctx, tx, actor, &alert)
+		return readAlertDetail(ctx, tx, actor, &alert)
 	})
 	if err != nil {
 		return Alert{}, err

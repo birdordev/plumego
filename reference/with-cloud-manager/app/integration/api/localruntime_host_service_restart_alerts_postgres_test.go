@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"testing"
+	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
 
@@ -94,6 +96,25 @@ func TestAcceptanceHostServiceRestartAlerts(t *testing.T) {
 		check(open, aligned, ended)
 	}
 
+	openDetail := func(threshold uint32, services ...alerts.ServiceRestartCount) alerts.Alert {
+		t.Helper()
+		var page alerts.Page
+		send("GET", project+"/alerts?rule=linux_host_detail_threshold&status=open", "viewer", "", 200, &page)
+		if len(page.Items) != 1 || page.Items[0].ServiceRestartEvidence != nil {
+			t.Fatalf("expected open alert summary without embedded evidence: %+v", page)
+		}
+		path := project + "/alerts/" + page.Items[0].ID
+		send("GET", path, "", "", 401, nil)
+		send("GET", "/v1/tenants/tenant/projects/restricted/alerts/"+page.Items[0].ID, "viewer", "", 403, nil)
+		var detail alerts.Alert
+		send("GET", path, "viewer", "", 200, &detail)
+		proof := detail.ServiceRestartEvidence
+		if proof == nil || proof.Threshold != threshold || proof.WindowEnd.Sub(proof.WindowStart) != 2*time.Minute ||
+			!proof.WindowEnd.Before(detail.OpenedAt) || !reflect.DeepEqual(proof.Services, services) {
+			t.Fatalf("wrong trigger evidence: %+v", proof)
+		}
+		return detail
+	}
 	steady := hostRestartSample(7, 4)
 	seed(steady, steady, steady)
 	send("PUT", rule, "viewer", ruleBody(0, 3, true), 403, nil)
@@ -109,6 +130,7 @@ func TestAcceptanceHostServiceRestartAlerts(t *testing.T) {
 	evaluate(0, 0, 0)
 	seed(hostRestartSample(0, -1), hostRestartSample(1, -1), hostRestartSample(3, -1))
 	evaluate(1, 0, 0)
+	first := openDetail(3, alerts.ServiceRestartCount{Name: "worker.service", StartCount: 0, EndCount: 3})
 	evaluate(1, 0, 0)
 	seed(hostRestartSample(3, 0), nil, hostRestartSample(3, 0))
 	evaluate(1, 0, 0)
@@ -117,6 +139,7 @@ func TestAcceptanceHostServiceRestartAlerts(t *testing.T) {
 	seed(hostRestartSample(0, -1), hostRestartSample(0, -1), hostRestartSample(0, -1))
 	evaluate(1, 0, 0)
 	seed(steady, steady, steady)
+	send("PUT", rule, "admin", ruleBody(1, 4, true), 200, nil)
 	if path := os.Getenv("CMP_TEST_PRE_SERVICE_RESTART_HOST_SQL"); path != "" {
 		query, err := os.ReadFile(path)
 		if err != nil {
@@ -126,9 +149,16 @@ func TestAcceptanceHostServiceRestartAlerts(t *testing.T) {
 		check(1, 0, 0)
 	}
 	evaluate(0, 1, 0)
-	seed(hostRestartSample(0, 0), hostRestartSample(1, 0), hostRestartSample(3, 0))
+	var closed alerts.Alert
+	send("GET", project+"/alerts/"+first.ID, "viewer", "", 200, &closed)
+	if closed.Status != "resolved" || !reflect.DeepEqual(first.ServiceRestartEvidence, closed.ServiceRestartEvidence) {
+		t.Fatalf("rule edit or recovery rewrote the original trigger evidence: %+v", closed)
+	}
+	seed(hostRestartSample(0, 1), hostRestartSample(2, 3), hostRestartSample(4, 6))
 	evaluate(1, 1, 0)
-	send("PUT", rule, "admin", ruleBody(1, 3, false), 200, nil)
+	openDetail(4, alerts.ServiceRestartCount{Name: "peer.service", StartCount: 1, EndCount: 6},
+		alerts.ServiceRestartCount{Name: "worker.service", StartCount: 0, EndCount: 4})
+	send("PUT", rule, "admin", ruleBody(2, 4, false), 200, nil)
 	evaluate(0, 1, 1)
 
 	var opened, resolved int
@@ -141,6 +171,16 @@ func TestAcceptanceHostServiceRestartAlerts(t *testing.T) {
 	err = db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_operation_event_outbox WHERE sink_id='restart-unrelated'`).Scan(&unrelated)
 	if err != nil || unrelated != 0 {
 		t.Fatalf("unrelated group received restart notifications: count=%d err=%v", unrelated, err)
+	}
+	const legacy = "07faa2a0-0641-46ad-87a1-f77337bab74f"
+	diagnosticExec(t, db, `INSERT INTO cmp_project_alerts
+		(alert_id,tenant_id,project_id,rule,subject_id,resource_kind,account_id,region,source_status)
+		VALUES ($1,'tenant','project','linux_host_detail_threshold','site/linux/old/service_restart_increase',
+			'linux-host','','','service_restart_increase')`, legacy)
+	var historical alerts.Alert
+	send("GET", project+"/alerts/"+legacy, "viewer", "", 200, &historical)
+	if historical.ID != legacy || historical.ServiceRestartEvidence != nil {
+		t.Fatalf("legacy detail invented trigger evidence: %+v", historical)
 	}
 }
 
