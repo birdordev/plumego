@@ -10,7 +10,7 @@ import { readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySel
 import { nativeLNMPModeLabel, readNativeLNMPApproval } from './native-lnmp'
 import { NativeLNMPConfigChanges } from './native-lnmp/NativeLNMPConfigChanges'
 import { dateText } from '../format'
-import { operationActionLabel, operationKindLabel, operationReceiptLabel } from './labels'
+import { mysqlObjectKindLabel, operationActionLabel, operationKindLabel, operationReceiptLabel } from './labels'
 import { readPVCRecoveryPlan } from './pvcRecovery'
 import { readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { readKeeperPlan } from './keeper'
@@ -187,7 +187,12 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (acme && acme.dns_provider) fields.push([translate('certificates.acme_dns_provider'), <bdi>{acme.dns_provider}</bdi>])
   if (acme && acme.tls_ingress) fields.push([translate('certificates.activation_label'), translate('certificates.acme_ingress_activation')])
   const mysqlACL = plan.kind === 'site-mysql-database-acl' && readMySQLACLBinding(plan.manifest)
-  if (mysqlACL) fields.push([translate('mysql_inventory.privileges'), mysqlACL.privilege])
+  if (mysqlACL) {
+    fields.push([translate('mysql_inventory.privileges'), mysqlACL.privilege])
+    if (mysqlACL.object_kind) fields.push([translate('mysql_inventory.object_name'),
+      translate('mysql_inventory.acl_object_scope', mysqlObjectKindLabel(mysqlACL.object_kind),
+        [mysqlACL.object, mysqlACL.column].filter(Boolean).join('.'))])
+  }
   if (plan.source) fields.push([plan.kind === 'site-mysql-database-acl' ? translate('mysql_inventory.grantee')
     : plan.kind === 'site-mysql-database' ? translate('mysql_inventory.collation')
     : plan.kind === 'site-systemd' ? translate('host_service.unit')

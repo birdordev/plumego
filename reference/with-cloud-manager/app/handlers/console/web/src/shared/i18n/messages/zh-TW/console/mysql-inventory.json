@@ -66,5 +66,6 @@
   "mysql_inventory.object_table": "資料表",
   "mysql_inventory.object_column": "欄位",
   "mysql_inventory.object_function": "函式",
-  "mysql_inventory.object_procedure": "預存程序"
+  "mysql_inventory.object_procedure": "預存程序",
+  "mysql_inventory.acl_object_scope": "{{0}} {{1}}"
 }

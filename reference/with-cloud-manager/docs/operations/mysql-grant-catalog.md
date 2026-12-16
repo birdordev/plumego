@@ -37,7 +37,7 @@ GRANT SELECT (
 }
 ```
 
-为变更账号授予所需库级权限及对应库的 `GRANT OPTION`、上文列出的 `mysql.db` 授权列，以及 `mysql.user` 的 `User` 和 `Host` 两列。以站点实际账号执行精确授权，含下划线的库名要在 `GRANT` 中转义。现场需关闭 `partial_revokes` 才会生成变更计划，避免把直接库级撤销应用成全局权限的数据库例外。针对已有库级转授权选项的账号，连接器不生成写入计划。 [MySQL GRANT 语义](https://dev.mysql.com/doc/refman/8.4/en/grant.html)
+为变更账号授予所需库级权限及对应库的 `GRANT OPTION`、上文列出的 `mysql.db` 授权列，以及 `mysql.user` 的 `User` 和 `Host` 两列。以站点实际账号执行精确授权，含下划线的库名要在 `GRANT` 中转义。直接库级操作在 `partial_revokes` 关闭时才生成变更计划，避免把直接库级撤销应用成全局权限的数据库例外。针对已有库级转授权选项的账号，连接器不生成写入计划。 [MySQL GRANT 语义](https://dev.mysql.com/doc/refman/8.4/en/grant.html)
 
 在实例卡片选取变更并核对库名、账号和权限，提交后由另一位有审批权限的成员审核。连接器在写入前复核实例身份及直接授权基线。执行使用 MySQL 原生 `GRANT` 或 `REVOKE`。回执丢失后只读取当前直接授权，与预期状态匹配时确认权限状态。直接授权状态无法证明哪个外部会话执行了变更，因此请通过同一审批链处理纳管权限，避免其他管理员同时修改同一账号的库级授权。回执也不代表既有客户端会话已刷新权限。 [MySQL 权限生效时机](https://dev.mysql.com/doc/refman/8.4/en/privilege-changes.html)
 
@@ -85,3 +85,21 @@ GRANT SELECT (Host, Db, User, Routine_name, Routine_type, Proc_priv)
 从数据库的角色分析面板选定已登记的账号，再打开「对象授权」。清单每页最多 50 条，展示对象、授权账号或角色、具体权限及转授权选项。可以区分账号的直接授权、登录时启用的角色、可手动启用的角色和经过强制角色继承的来源。续页绑定原数据库、账号和查询人。
 
 库级授权和全局授权仍从各自的视图查看。对象清单展示直接落在表、列、函数或存储过程上的授权来源，实际会话的权限由 MySQL 结合会话角色及其他授权层级确定。
+
+## 审批变更对象授权
+
+可在同一实例的 `acl_targets` 中登记表、列、函数和存储过程，有对象的条目使用 `object_kind`、`object`，列级条目另外填写 `column`。库级条目仍使用原有字段。两类条目合计最多 8 个，每个条目管理一个账号和一项权限。
+
+```json
+{
+  "acl_targets": [
+    { "database": "report_data", "user": "app_reader", "host": "localhost", "privilege": "SELECT", "object_kind": "table", "object": "daily_report" },
+    { "database": "report_data", "user": "app_reader", "host": "localhost", "privilege": "SELECT", "object_kind": "column", "object": "daily_report", "column": "published_at" },
+    { "database": "report_data", "user": "app_reader", "host": "localhost", "privilege": "EXECUTE", "object_kind": "procedure", "object": "refresh_report" }
+  ]
+}
+```
+
+变更账号需要对应对象的目标权限和转授权能力，以及上节所列的对象授权元数据列读取权限。仅配置对象条目时，按所用对象类型授予所需元数据列。例程支持 `EXECUTE` 和 `ALTER ROUTINE`，列支持 `SELECT`、`INSERT`、`UPDATE` 和 `REFERENCES`。审批计划展示库、对象、列和账号。连接器使用对象所在层级的 `GRANT` 或 `REVOKE` 并对账该层级的直接权限。 [MySQL 授权层级和语法](https://dev.mysql.com/doc/refman/8.4/en/grant.html)
+
+库级、全局和角色路径上的授权仍需分别核对。例如，撤销列上的直接授权后，账号仍可能经表级授权读取该列。对象已有转授权选项时，连接器保留现场状态并暂停生成该对象的变更计划。

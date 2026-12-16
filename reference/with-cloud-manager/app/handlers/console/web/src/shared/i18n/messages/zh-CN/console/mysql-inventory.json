@@ -66,5 +66,6 @@
   "mysql_inventory.object_table": "表",
   "mysql_inventory.object_column": "列",
   "mysql_inventory.object_function": "函数",
-  "mysql_inventory.object_procedure": "存储过程"
+  "mysql_inventory.object_procedure": "存储过程",
+  "mysql_inventory.acl_object_scope": "{{0}} {{1}}"
 }

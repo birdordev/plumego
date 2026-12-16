@@ -66,5 +66,6 @@
   "mysql_inventory.object_table": "Table",
   "mysql_inventory.object_column": "Column",
   "mysql_inventory.object_function": "Function",
-  "mysql_inventory.object_procedure": "Procedure"
+  "mysql_inventory.object_procedure": "Procedure",
+  "mysql_inventory.acl_object_scope": "{{0}} {{1}}"
 }

@@ -1,5 +1,6 @@
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { translate } from '@/shared/i18n/runtime'
+import { mysqlObjectKindLabel } from '../delivery/labels'
 import { loadMySQLObjectGrants } from './mysql-catalog-api'
 import { useMySQLCatalogSearch } from './useMySQLCatalogSearch'
 
@@ -22,7 +23,7 @@ export function MySQLObjectGrantPanel({ connector, instance, database, account }
       ]} rows={page.mysql_object_grants.entries.map((entry) => ({
         key: JSON.stringify([entry.kind, entry.object, entry.column, entry.user, entry.host]),
         cells: [
-          objectKind[entry.kind](),
+          mysqlObjectKindLabel(entry.kind),
           <bdi>{entry.column ? entry.object + '.' + entry.column : entry.object}</bdi>,
           <><bdi>{entry.user}@{entry.host}</bdi>
             {entry.via_mandatory && <> <small>{translate('mysql_inventory.membership_via_mandatory')}</small></>}
@@ -39,11 +40,4 @@ export function MySQLObjectGrantPanel({ connector, instance, database, account }
       </button>}
     </>}
   </section>
-}
-
-const objectKind = {
-  table: () => translate('mysql_inventory.object_table'),
-  column: () => translate('mysql_inventory.object_column'),
-  function: () => translate('mysql_inventory.object_function'),
-  procedure: () => translate('mysql_inventory.object_procedure'),
 }

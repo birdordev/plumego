@@ -254,3 +254,15 @@ export function operationReceiptLabel(kind: string, state: string) {
   }
   return receiptStates[state] ?? state
 }
+
+
+const mysqlObjectKinds = {
+  table: () => translate('mysql_inventory.object_table'),
+  column: () => translate('mysql_inventory.object_column'),
+  function: () => translate('mysql_inventory.object_function'),
+  procedure: () => translate('mysql_inventory.object_procedure'),
+}
+
+export function mysqlObjectKindLabel(kind: keyof typeof mysqlObjectKinds) {
+  return mysqlObjectKinds[kind]()
+}

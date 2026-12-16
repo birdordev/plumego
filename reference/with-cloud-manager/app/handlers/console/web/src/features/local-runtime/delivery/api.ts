@@ -112,9 +112,15 @@ const mysqlACLBinding = z.strictObject({
   database: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u),
   user: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/u),
   host: z.string().regex(/^[a-z0-9%.:_-]{1,255}$/u),
-  privilege: z.enum(['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
+  privilege: z.enum(['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'CREATE', 'DROP', 'REFERENCES', 'INDEX',
+    'ALTER', 'CREATE VIEW', 'SHOW VIEW', 'TRIGGER', 'EXECUTE', 'ALTER ROUTINE']),
+  object_kind: z.enum(['table', 'column', 'function', 'procedure']).optional(),
+  object: z.string().min(1).max(128).optional(),
+  column: z.string().min(1).max(128).optional(),
   before: z.number().int().nonnegative().max(2 ** 18 - 1),
-})
+}).refine((binding) => binding.object_kind
+  ? !!binding.object && (binding.object_kind === 'column') === !!binding.column
+  : !binding.object && !binding.column && ['SELECT', 'INSERT', 'UPDATE', 'DELETE'].includes(binding.privilege))
 
 export function readMySQLACLBinding(manifest?: string) {
   if (!manifest) return
