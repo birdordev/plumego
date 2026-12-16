@@ -11,13 +11,14 @@ Object.defineProperty(globalThis, 'window', { value: { location }, configurable:
 after(() => { delete globalThis.location; delete globalThis.window })
 
 const cache = await mkdtemp(join(tmpdir(), 'plumego-workspace-stream-test.'))
-let transferWorkspaceDownload, writeWorkspaceDownload, sealDownloadIndex, decodeDownloadIndex, rangeSize
+let downloadWorkspaceBatch, transferWorkspaceDownload, writeWorkspaceDownload, sealDownloadIndex, decodeDownloadIndex, rangeSize
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, ws: false, watch: null } })
   try {
     const folder = '/src/features/local-runtime/files/'
     ;({ transferWorkspaceDownload, writeWorkspaceDownload } = await server.ssrLoadModule(folder + 'workspace-download-transfer.ts'))
+    ;({ downloadWorkspaceBatch } = await server.ssrLoadModule(folder + 'workspace-download-batch.ts'))
     ;({ workspaceRangeSize: rangeSize } = await server.ssrLoadModule(folder + 'api.ts'))
     ;({ sealDownloadIndex, decodeDownloadIndex } = await server.ssrLoadModule(folder + 'workspace-download-index.ts'))
   } finally {
@@ -108,4 +109,71 @@ test('encrypts checkpoint paths and rejects expired or mismatched workspace entr
   assert.equal(await decodeDownloadIndex({ ...identity, id: 'workspace:b' }, row), undefined)
   assert.equal(await decodeDownloadIndex(identity, { ...row, expiresAt: Date.now() - 1 }), undefined)
   await assert.rejects(crypto.subtle.decrypt({ name: 'AES-GCM', iv: row.iv }, identity.key, row.ciphertext))
+})
+
+const batch = (file, items) => ({
+  target: '/files', site: { name: 'lab', generation: revision, read_paths: ['reports'] }, file, items,
+  signal: new AbortController().signal, progress() {}, cacheWarning() {},
+})
+
+test('rejects ambiguous ZIP names, forbidden paths and size overruns before opening any file', async () => {
+  for (const paths of [['reports/A', 'reports/a'], ['reports/CON.txt'], ['reports/../escape'], ['other/file'],
+    ['reports/test:stream'], ['reports/é', 'reports/e\u0301'], ['reports/end.']]) {
+    let opened = false
+    await assert.rejects(downloadWorkspaceBatch(batch({}, paths.map((path) => ({ path, size: 1 }))),
+      undefined, async () => { opened = true }))
+    assert.equal(opened, false)
+  }
+  const items = [1, 2, 3].map((n) => ({ path: 'reports/' + n, size: 256 * 1024 ** 2 }))
+  await assert.rejects(downloadWorkspaceBatch(batch({}, items)), /file/i)
+})
+
+test('batch resumes an encrypted prefix, commits UTF-8 ZIP records and only then releases checkpoints', async () => {
+  const result = []
+  const chunks = []
+  const file = { createWritable: async () => ({
+    write: async (bytes) => chunks.push(Buffer.from(bytes)),
+    close: async () => result.push('commit'), abort: async () => result.push('abort'),
+  }) }
+  const items = [{ path: 'reports/空.txt', size: 0 }, { path: 'reports/a', size: rangeSize + 3 }]
+  const open = async (_, site, path) => ({
+    exclusive: async (signal, task) => { result.push(path); await task() },
+    scan: async (signal, consume) => {
+      if (path !== 'reports/a') return { offset: 0 }
+      await consume(part(0).body)
+      return { offset: rangeSize, size: rangeSize + 3, revision }
+    },
+    append: async () => true, close() {}, clear: async () => result.push('clear'),
+  })
+  await downloadWorkspaceBatch(batch(file, items), async (_, site, path, offset, version) => {
+    if (path === 'reports/a') {
+      assert.equal(offset, rangeSize)
+      assert.equal(version, revision)
+      return part(offset, version, rangeSize + 3)
+    }
+    return part(0, revision, 0)
+  }, open)
+  assert.deepEqual(result, ['reports/a', 'reports/空.txt', 'commit', 'clear', 'clear'])
+  const zip = Buffer.concat(chunks)
+  assert.equal(zip.readUInt32LE(), 0x04034b50)
+  assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50)
+  assert.equal(zip.readUInt16LE(zip.length - 12), 2)
+  assert.ok(zip.includes(Buffer.from('空.txt')))
+})
+
+test('batch aborts the destination and retains every checkpoint if another file changes', async () => {
+  const { handle, result } = saveTarget()
+  let cleared = 0
+  let closed = 0
+  const open = async () => ({
+    exclusive: async (signal, task) => task(), scan: async () => ({ offset: 0 }), append: async () => true,
+    clear: async () => { cleared++ }, close: () => { closed++ },
+  })
+  const items = ['reports/a', 'reports/b'].map((path) => ({ path, size: 1 }))
+  await assert.rejects(downloadWorkspaceBatch(batch(handle, items),
+    async (_, site, path) => part(0, revision, path === 'reports/a' ? 1 : 2), open))
+  assert.equal(result.committed, false)
+  assert.equal(result.aborted, true)
+  assert.equal(cleared, 0)
+  assert.equal(closed, 2)
 })

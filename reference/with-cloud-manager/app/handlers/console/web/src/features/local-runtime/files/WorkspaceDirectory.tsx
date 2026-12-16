@@ -9,7 +9,10 @@ import { WorkspaceTextEditor } from './WorkspaceTextEditor'
 import { WorkspaceDownloadQueue } from './WorkspaceDownloadQueue'
 import { WorkspaceDownload } from './WorkspaceDownload'
 import { WorkspaceStreamDownload } from './WorkspaceStreamDownload'
-import { WorkspaceFileBatch, workspaceFileBatchLimit, type WorkspaceFileBatchAction } from './WorkspaceFileBatch'
+import { WorkspaceDownloadBatch } from './WorkspaceDownloadBatch'
+import { workspaceFileBatchLimit } from './workspace-download-batch'
+import { allowsWorkspaceRead } from './workspace-read-paths'
+import { WorkspaceFileBatch, type WorkspaceFileBatchAction } from './WorkspaceFileBatch'
 import { WorkspaceArchiveForm, type WorkspaceArchiveAction } from './WorkspaceArchiveForm'
 import { supportsWorkspaceArchive } from '../delivery/workspace-archive-format'
 import { allowsWorkspacePath, allowsWorkspaceWrite } from './workspace-write-actions'
@@ -79,9 +82,8 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
     [site.name, site.generation, path, after, listing])
   const result = useResourceRead(target, load)
   const [selected, setSelected] = useState<string[]>([])
-  const [action, setAction] = useState<WorkspaceFileBatchAction | WorkspaceArchiveAction>()
+  const [action, setAction] = useState<WorkspaceFileBatchAction | WorkspaceArchiveAction | 'download'>()
   const selectionActions = ['trash', 'copy', 'move', 'archive', 'extract'] as const
-  const selectable = selectionActions.some((action) => allowsWorkspaceWrite(site, action))
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { items, next: cursor } = result.data
@@ -93,10 +95,17 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
       (action !== 'extract' || supportsWorkspaceArchive(filePath, site.archive_tar_gzip)) &&
       allowsWorkspacePath(site, action, filePath, action === 'trash' ? 'targets' : 'sources')
   }
+  function canDownload(filePath: string) {
+    const item = itemsByPath.get(filePath)
+    return item && !item.directory && (item.bytes ?? 0) <= workspaceStreamDownloadLimit &&
+      allowsWorkspaceRead(site, filePath)
+  }
+  const selectable = selectionActions.some((action) => allowsWorkspaceWrite(site, action)) ||
+    Array.from(itemsByPath.keys()).some(canDownload)
   const rows = items.map((item) => {
     const itemPath = fullPath(path, item.name)
     return { key: item.name, cells: [
-      ...(selectable ? [selectionActions.some((action) => canSelect(action, itemPath)) ?
+      ...(selectable ? [canDownload(itemPath) || selectionActions.some((action) => canSelect(action, itemPath)) ?
         <input type="checkbox" aria-label={translate('workspace_files.recycle_select', item.name)}
           checked={selected.includes(item.name)} disabled={!!action || (!selected.includes(item.name) && selected.length >= workspaceFileBatchLimit)}
           onChange={({ target: { checked } }) => setSelected((items) => checked ? [...items, item.name] : items.filter((name) => name !== item.name))} />
@@ -104,8 +113,8 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
       <button type="button" onClick={() => (item.directory ? open : preview)(fullPath(path, item.name))}>{item.name}</button>,
       item.directory ? translate('workspace_files.directory') : translate('workspace_files.file'),
       item.directory ? undefined : bytes.format(item.bytes ?? 0),
-      !item.directory && (item.bytes ?? 0) <= workspaceStreamDownloadLimit ?
-        <button type="button" disabled={!download} onClick={() => download?.({ path: fullPath(path, item.name), size: item.bytes ?? 0 })}>
+      canDownload(itemPath) ?
+        <button type="button" disabled={!download || action === 'download'} onClick={() => download?.({ path: fullPath(path, item.name), size: item.bytes ?? 0 })}>
           {translate('workspace_files.download')}
         </button> : undefined,
     ] }
@@ -120,6 +129,10 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
     setSelected([])
   }
   return <>
+    {!action && selected.length > 0 && selectedPaths.every(canDownload) ?
+      <button type="button" disabled={!download} onClick={() => setAction('download')}>
+        {translate('workspace_files.zip_selected', selected.length)}
+      </button> : null}
     {!action && archiveSelection ?
       <button type="button" disabled={archiveOverLimit} onClick={() => setAction('archive')}>{translate('workspace_files.archive_title')}</button> : null}
     {!action && archiveOverLimit ? <p role="status">{translate('workspace_files.archive_size_invalid')}</p> : null}
@@ -139,7 +152,10 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
       translate('ui.name'), translate('ui.resource_type'), translate('workspace_files.size'),
       translate('workspace_files.download')]} rows={rows} /> :
       <p>{listing.filter ? translate('workspace_files.no_matches') : translate('workspace_files.empty')}</p>}
-    {action === 'archive' || action === 'extract' ?
+    {action === 'download' ?
+      <WorkspaceDownloadBatch target={target} site={site} close={closeBatch}
+        items={selectedPaths.map((path) => ({ path, size: itemsByPath.get(path)?.bytes ?? 0 }))} /> :
+      action === 'archive' || action === 'extract' ?
       <WorkspaceArchiveForm action={action} target={target} site={site} paths={selectedPaths} directory={path} close={closeBatch} /> :
       action ? <WorkspaceFileBatch action={action} target={target} site={site} paths={selectedPaths} close={closeBatch} /> : null}
     {cursor || previous ? <div className="row-actions">

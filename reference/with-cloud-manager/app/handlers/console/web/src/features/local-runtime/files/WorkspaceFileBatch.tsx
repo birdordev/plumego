@@ -7,7 +7,6 @@ import { readWorkspaceDigestInfo, type WorkspaceSource } from './api'
 import { allowsWorkspacePath } from './workspace-write-actions'
 import { submitTrackedWorkspaceBatch, type WorkspaceBatchDraft } from './workspace-tracked-batch'
 
-export const workspaceFileBatchLimit = 20
 const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
 export type WorkspaceFileBatchAction = 'copy' | 'trash' | 'move' | 'rename'
 
