@@ -1,4 +1,7 @@
 {
+  "delivery.history_rollback": "預檢回滾至 {{0}}",
+  "delivery.history_rollback_title": "回滾至 {{0}} · 歷史操作 {{1}}",
+  "delivery.history_rollback_missing": "找不到與歷史主機、製品和單元摘要一致的回滾目標。請重新整理專案詳情。",
   "delivery.project_release_workbench": "發佈或復原",
   "delivery.project_release_no_targets": "本專案目前沒有可發佈的登記版本。",
   "delivery.project_release_target": "版本和操作",

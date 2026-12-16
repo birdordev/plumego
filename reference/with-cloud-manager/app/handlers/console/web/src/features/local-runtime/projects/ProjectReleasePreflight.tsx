@@ -5,33 +5,36 @@ import type { LocalOperation } from '../delivery/api'
 import { ConnectorPreflightPanel } from '../delivery/ConnectorPreflightPanel'
 import { defineConnectorPreflight } from '../delivery/connector-preflight-api'
 import { operationActionLabel } from '../delivery/labels'
+import { matchesRollback, matchesRollbackPlan, type HistoryRollback } from './history-rollback'
 import { ProjectDataRecovery } from './ProjectDataRecovery'
 import { ProjectReleaseLimits, projectReleaseLimitInput } from './ProjectReleaseLimits'
 import { projectReleaseTargets, projectServiceAction } from './release-schema'
 
 export type ProjectPreflightMode = 'release' | 'service' | 'retire' | 'reclaim' | 'backup-data' | 'reclaim-data' | 'restore-data' | 'seed-data'
 
-function projectPreflight(name: string, mode: ProjectPreflightMode) {
+function projectPreflight(name: string, mode: ProjectPreflightMode, rollback?: HistoryRollback) {
   const matches = (action: string) => {
     if (mode === 'service') return projectServiceAction(action)
     if (mode === 'retire' || mode === 'reclaim' || mode === 'backup-data' || mode === 'reclaim-data' || mode === 'restore-data' || mode === 'seed-data') return action === mode
     return action === 'deploy' || action === 'rollback'
   }
   const api = defineConnectorPreflight('project-release', projectReleaseTargets,
-    (plan) => plan.kind === 'site-project-release' && plan.target === name && matches(plan.action) && Boolean(plan.manifest))
+    (plan) => plan.kind === 'site-project-release' && plan.target === name && matches(plan.action) && Boolean(plan.manifest) &&
+      (!rollback || matchesRollbackPlan(rollback, plan)))
   return {
     ...api,
     async targets(connector: string, signal: AbortSignal) {
       const entries = await api.targets(connector, signal)
-      return Object.fromEntries(Object.entries(entries).filter(([, target]) => target.name === name && matches(target.action)))
+      return Object.fromEntries(Object.entries(entries).filter(([, target]) => target.name === name && matches(target.action) &&
+        (!rollback || matchesRollback(rollback, target))))
     },
   }
 }
 
-export function ProjectReleasePreflight({ connector, project, mode, saved }: {
-  connector: string; project: string; mode: ProjectPreflightMode; saved: (operation: LocalOperation) => void;
+export function ProjectReleasePreflight({ connector, project, mode, rollback, saved }: {
+  connector: string; project: string; mode: ProjectPreflightMode; rollback?: HistoryRollback; saved: (operation: LocalOperation) => void;
 }) {
-  const api = useMemo(() => projectPreflight(project, mode), [project, mode])
+  const api = useMemo(() => projectPreflight(project, mode, rollback), [project, mode, rollback])
   if (mode === 'reclaim-data' || mode === 'restore-data' || mode === 'seed-data') return <ProjectDataRecovery connector={connector} project={project}
     saved={saved} api={api} mode={mode} />
   if (mode === 'backup-data') return <ConnectorPreflightPanel connector={connector} saved={saved} api={api}
@@ -67,8 +70,8 @@ export function ProjectReleasePreflight({ connector, project, mode, saved }: {
   const service = mode === 'service'
   return <ConnectorPreflightPanel connector={connector} saved={saved} api={api} extraInput={projectReleaseLimitInput}
     fields={(target, disabled) => <ProjectReleaseLimits target={target} disabled={disabled} />} labels={{
-    title: service ? translate('delivery.project_service_workbench') : translate('delivery.project_release_workbench'),
-    empty: service ? translate('delivery.project_service_no_targets') : translate('delivery.project_release_no_targets'),
+    title: rollback ? translate('delivery.history_rollback_title', rollback.version, rollback.operation) : service ? translate('delivery.project_service_workbench') : translate('delivery.project_release_workbench'),
+    empty: rollback ? translate('delivery.history_rollback_missing') : service ? translate('delivery.project_service_no_targets') : translate('delivery.project_release_no_targets'),
     target: translate('delivery.project_release_target'),
     prepare: service ? translate('delivery.project_service_preflight') : translate('delivery.project_release_preflight'),
     waiting: service ? translate('delivery.project_service_waiting') : translate('delivery.project_release_waiting'),

@@ -1,4 +1,7 @@
 {
+  "delivery.history_rollback": "预检回滚至 {{0}}",
+  "delivery.history_rollback_title": "回滚至 {{0}} · 历史操作 {{1}}",
+  "delivery.history_rollback_missing": "未找到与历史主机、制品和单元摘要一致的回滚目标。请刷新项目详情。",
   "delivery.project_release_workbench": "发布或回滚",
   "delivery.project_release_no_targets": "本项目暂无可发布的登记版本。",
   "delivery.project_release_target": "版本和操作",

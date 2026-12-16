@@ -1,4 +1,7 @@
 {
+  "delivery.history_rollback": "Check rollback to {{0}}",
+  "delivery.history_rollback_title": "Rollback to {{0}} · Source operation {{1}}",
+  "delivery.history_rollback_missing": "No rollback target matches the original host, artifact and unit digests. Refresh project details.",
   "delivery.project_release_workbench": "Release or roll back",
   "delivery.project_release_no_targets": "No versions of this project are registered for release.",
   "delivery.project_release_target": "Version and action",
