@@ -100,12 +100,59 @@ func TestLiveClickHouseRestore(t *testing.T) {
 	if err != nil || state != "restored" || !sent || report == nil || report.VerifiedShards != 2 || !report.ObjectivesMet || calls != 3 {
 		t.Fatalf("approved remainder: %q %v %d %+v %v", state, sent, calls, report, err)
 	}
-	state, sent, observed, err := clickHouseRestoreOperation(ctx, cfg, second, false, deny)
-	if err != nil || state != "restored" || sent || observed == nil || *observed != *report {
-		t.Fatalf("read-only reconciliation: %q %v %+v %v", state, sent, observed, err)
-	}
+	t.Run("repositories offline", func(t *testing.T) {
+		withdrawClickHouseRestoreRepositories(t, private.Shards)
+		if _, err := PlanClickHouseRestore(t.Context(), profile); err == nil {
+			t.Fatal("a new plan accepted missing repositories")
+		}
+		state, sent, observed, err := clickHouseRestoreOperation(t.Context(), cfg, second, false, deny)
+		if err != nil || state != "restored" || sent || observed == nil || *observed != *report {
+			t.Fatalf("read-only reconciliation without archives: %q %v %+v %v", state, sent, observed, err)
+		}
+		shard := private.Shards[0]
+		table := fmt.Sprintf("`%s`.`%s`", private.TargetDatabase, private.TargetTable)
+		displaced := fmt.Sprintf("`%s`.`plumego_readback_displaced`", private.TargetDatabase)
+		if err := liveClickHouseRestoreExec(t.Context(), shard, "clickhouse-client", "--query", "RENAME TABLE "+table+" TO "+displaced); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 10*time.Second)
+			defer cancel()
+			if err := liveClickHouseRestoreExec(ctx, shard, "clickhouse-client", "--query", "RENAME TABLE "+displaced+" TO "+table); err != nil {
+				t.Error(err)
+			}
+		})
+		state, sent, observed, err = clickHouseRestoreOperation(t.Context(), cfg, second, false, deny)
+		if err == nil || state != "" || sent || observed != nil || operationFailurePhases(err) != "readback" {
+			t.Fatalf("read-only reconciliation accepted a missing restored table: %q %v %+v %v", state, sent, observed, err)
+		}
+	})
 	if os.Getenv("PLUMEGO_CLICKHOUSE_RESTORE_READBACK_DRIFT") == "1" {
 		verifyClickHouseRestoreReadbackDrift(t, cfg, second, private, *report)
+	}
+}
+
+func withdrawClickHouseRestoreRepositories(t *testing.T, shards []delivery.ClickHouseRestoreShard) {
+	t.Helper()
+	withdrawn := make(map[string]bool, len(shards))
+	for _, shard := range shards {
+		repository := shard.Repository
+		if withdrawn[repository] {
+			continue
+		}
+		offline := repository + ".offline"
+		if _, err := os.Lstat(offline); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("repository quarantine path is already in use or unavailable: %v", err)
+		}
+		if err := os.Rename(repository, offline); err != nil {
+			t.Fatal(err)
+		}
+		withdrawn[repository] = true
+		t.Cleanup(func() {
+			if err := os.Rename(offline, repository); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }
 

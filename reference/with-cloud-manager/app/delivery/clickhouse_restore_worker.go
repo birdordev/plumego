@@ -36,7 +36,7 @@ func (p ClickHouseRestoreApproval) Evidence(operation, fingerprint string, readB
 }
 
 func PrepareClickHouseRestore(ctx context.Context, file string) (_ ClickHouseRestoreApproval, retErr error) {
-	p, err := loadClickHouseRestore(file)
+	p, err := loadClickHouseRestore(file, true)
 	if err != nil {
 		return ClickHouseRestoreApproval{}, err
 	}
@@ -44,7 +44,7 @@ func PrepareClickHouseRestore(ctx context.Context, file string) (_ ClickHouseRes
 }
 
 func (p ClickHouseRestoreProfile) prepare(ctx context.Context, verifyArtifacts bool) (_ ClickHouseRestoreApproval, retErr error) {
-	plan, targets, err := p.resolve(ctx)
+	plan, targets, err := p.resolve(ctx, true)
 	if err != nil {
 		return plan, err
 	}
@@ -98,7 +98,7 @@ func (p ClickHouseRestoreProfile) prepare(ctx context.Context, verifyArtifacts b
 
 func ExecuteClickHouseRestore(ctx context.Context, file, operation, fingerprint string, approved ClickHouseRestoreApproval,
 	execute bool, authorize func(context.Context) error) (_ ClickHouseRestoreEvidence, _ bool, retErr error) {
-	p, err := loadClickHouseRestore(file)
+	p, err := loadClickHouseRestore(file, execute)
 	if err != nil {
 		return ClickHouseRestoreEvidence{}, false, restorePhase("profile", err)
 	}
@@ -133,7 +133,7 @@ func ExecuteClickHouseRestore(ctx context.Context, file, operation, fingerprint 
 		return ClickHouseRestoreEvidence{}, false, restorePhase("journal_open", err)
 	}
 	defer func() { retErr = errors.Join(retErr, restorePhase("journal_close", root.Close())) }()
-	actual, targets, err := p.resolve(ctx)
+	actual, targets, err := p.resolve(ctx, execute)
 	if err != nil {
 		return ClickHouseRestoreEvidence{}, false, restorePhase("preflight", err)
 	}

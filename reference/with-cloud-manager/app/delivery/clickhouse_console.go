@@ -67,7 +67,7 @@ func (p KeeperApprovalProfile) consoleTarget() (ClickHouseRecoveryTarget, error)
 }
 
 func DescribeClickHouseRestore(file string) (*ClickHouseRecoveryTarget, error) {
-	profile, err := loadClickHouseRestore(file)
+	profile, err := loadClickHouseRestore(file, true)
 	if err != nil || !profile.ConsoleRecovery {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func DescribeClickHouseKeeper(file string) (*ClickHouseRecoveryTarget, error) {
 }
 
 func PrepareConsoleClickHouseRestore(ctx context.Context, file string) (ClickHouseRestoreApproval, error) {
-	profile, err := loadClickHouseRestore(file)
+	profile, err := loadClickHouseRestore(file, true)
 	if err != nil || !profile.ConsoleRecovery {
 		return ClickHouseRestoreApproval{}, errors.Join(errClickHouseConsole, err)
 	}
