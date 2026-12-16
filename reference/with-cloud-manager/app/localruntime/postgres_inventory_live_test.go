@@ -60,6 +60,25 @@ func TestLivePostgresInventory(t *testing.T) {
 		strings.Contains(string(published), source.PSQL) {
 		t.Fatalf("private registration fields were published: %s", published)
 	}
+	page, err := queryPostgresCatalog(t.Context(), source, "", "")
+	if err != nil || page == nil || !page.More || len(page.Databases) != 50 || page.Databases[0].Name != "aa_orders" {
+		t.Fatalf("unexpected first catalog page: %+v, %v", page, err)
+	}
+	second, err := queryPostgresCatalog(t.Context(), source, "", page.Databases[49].Name)
+	if err != nil || second == nil || second.More || len(second.Databases) != 17 ||
+		second.Databases[0].Name <= page.Databases[49].Name {
+		t.Fatalf("unexpected continuation: %+v, %v", second, err)
+	}
+	filtered, err := queryPostgresCatalog(t.Context(), source, "INVENTORY_OWNER", "")
+	if err != nil || filtered == nil || filtered.More || len(filtered.Databases) != 1 ||
+		filtered.Databases[0].Name != "aa_orders" {
+		t.Fatalf("unexpected literal owner search: %+v, %v", filtered, err)
+	}
+	literal, err := queryPostgresCatalog(t.Context(), source, "'%_\\", "")
+	if err != nil || literal == nil || len(literal.Databases) != 0 {
+		t.Fatalf("quoted literal did not stay a search value: %+v, %v", literal, err)
+	}
+
 	if standbyPort := os.Getenv("PLUMEGO_POSTGRES_INVENTORY_STANDBY_PORT"); standbyPort != "" {
 		port, err := strconv.Atoi(standbyPort)
 		if err != nil {

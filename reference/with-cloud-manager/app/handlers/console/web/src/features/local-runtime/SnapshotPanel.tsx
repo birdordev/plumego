@@ -63,7 +63,7 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     <ProtectionStatusPanel resources={resources} current={protectionCurrent} />
     <MySQLArchiveStatusPanel resources={resources} current={protectionCurrent} />
     <PostgresWALStatusPanel resources={resources} current={protectionCurrent} />
-    <PostgresInventoryPanel resources={resources} current={protectionCurrent} />
+    <PostgresInventoryPanel resources={resources} current={protectionCurrent} connector={target} />
   </>
   const host = resources.find((item) => item.kind === 'linux-host')
   const fleet = resources.find((item) => item.kind === 'k3s-fleet')

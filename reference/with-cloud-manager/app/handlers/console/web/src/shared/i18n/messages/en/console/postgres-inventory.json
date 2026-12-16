@@ -14,5 +14,8 @@
   "postgres_inventory.primary": "Primary",
   "postgres_inventory.partial": "Showing the first {{0}} of {{1}} databases. Search covers these rows.",
   "postgres_inventory.invalid": "Invalid database",
-  "postgres_inventory.unlimited": "Unlimited"
+  "postgres_inventory.unlimited": "Unlimited",
+  "postgres_inventory.full_catalog": "Browse full catalog",
+  "postgres_inventory.catalog_unavailable": "Database catalog query unavailable",
+  "postgres_inventory.search": "Search"
 }

@@ -14,5 +14,8 @@
   "postgres_inventory.primary": "主庫",
   "postgres_inventory.partial": "顯示 {{1}} 個資料庫中的前 {{0}} 個，搜尋範圍為這部分記錄。",
   "postgres_inventory.invalid": "資料庫無效",
-  "postgres_inventory.unlimited": "不限"
+  "postgres_inventory.unlimited": "不限",
+  "postgres_inventory.full_catalog": "瀏覽完整目錄",
+  "postgres_inventory.catalog_unavailable": "無法查詢資料庫目錄",
+  "postgres_inventory.search": "搜尋"
 }

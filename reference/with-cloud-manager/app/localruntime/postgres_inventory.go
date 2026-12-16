@@ -3,6 +3,7 @@ package localruntime
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -28,9 +30,10 @@ type postgresInventorySource struct {
 }
 
 type PostgresInventory struct {
-	Status    string                     `json:"status"`
-	CheckedAt time.Time                  `json:"checked_at"`
-	Instance  *PostgresInstanceInventory `json:"instance,omitempty"`
+	Status     string                     `json:"status"`
+	Generation string                     `json:"generation,omitempty"`
+	CheckedAt  time.Time                  `json:"checked_at"`
+	Instance   *PostgresInstanceInventory `json:"instance,omitempty"`
 }
 
 type PostgresInstanceInventory struct {
@@ -99,7 +102,7 @@ func collectPostgresInventory(ctx context.Context, sources []postgresInventorySo
 	for i, source := range sources {
 		group.Go(func() {
 			instance, err := readPostgresInventory(ctx, source)
-			o := &PostgresInventory{Status: "observed", CheckedAt: time.Now().UTC(), Instance: instance}
+			o := &PostgresInventory{Status: "observed", Generation: source.generation(), CheckedAt: time.Now().UTC(), Instance: instance}
 			state := "running"
 			if err != nil {
 				o.Status, state = "unavailable", "unknown"
@@ -113,16 +116,25 @@ func collectPostgresInventory(ctx context.Context, sources []postgresInventorySo
 	return items, errors.Join(failures...)
 }
 
-func readPostgresInventory(ctx context.Context, source postgresInventorySource) (*PostgresInstanceInventory, error) {
+func (source postgresInventorySource) generation() string {
+	parts := []string{source.Name, source.PSQL, source.Socket, strconv.Itoa(source.Port), source.SystemID}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(parts, "\x00"))))
+}
+
+func runPostgresInventoryQuery(ctx context.Context, source postgresInventorySource, statement string, variables ...string) ([]byte, error) {
 	port := source.Port
 	if port == 0 {
 		port = 5432
 	}
 	probe, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(probe, source.PSQL, "--no-psqlrc", "--no-password", "--quiet", "--tuples-only", "--no-align",
-		"--set=ON_ERROR_STOP=1", "--host", source.Socket, "--port", strconv.Itoa(port), "--dbname", "postgres",
-		"--command", postgresInventoryStatement)
+	args := []string{"--no-psqlrc", "--no-password", "--quiet", "--tuples-only", "--no-align",
+		"--set=ON_ERROR_STOP=1", "--host", source.Socket, "--port", strconv.Itoa(port), "--dbname", "postgres"}
+	for _, variable := range variables {
+		args = append(args, "--set", variable)
+	}
+	cmd := exec.CommandContext(probe, source.PSQL, args...)
+	cmd.Stdin = strings.NewReader(statement + ";\n")
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C", "PGCLIENTENCODING=UTF8",
 		"PGPASSFILE=/dev/null", "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=5000 -c search_path=pg_catalog"}
 	cmd.WaitDelay = time.Second
@@ -132,11 +144,25 @@ func readPostgresInventory(ctx context.Context, source postgresInventorySource) 
 		return nil, errors.Join(fmt.Errorf("%w: PostgreSQL inventory probe failed", errObservation), probe.Err())
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(output.Bytes()))
+	return output.Bytes(), nil
+}
+
+func decodePostgresInventoryQuery(raw []byte, result any) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(result); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
+		return errObservation
+	}
+	return nil
+}
+
+func readPostgresInventory(ctx context.Context, source postgresInventorySource) (*PostgresInstanceInventory, error) {
+	output, err := runPostgresInventoryQuery(ctx, source, postgresInventoryStatement)
+	if err != nil {
+		return nil, err
+	}
 	var result postgresInventoryResult
-	if err := decoder.Decode(&result); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF ||
-		!result.PostgresInstanceInventory.valid() {
+	if err := decodePostgresInventoryQuery(output, &result); err != nil || !result.PostgresInstanceInventory.valid() {
 		return nil, fmt.Errorf("%w: invalid PostgreSQL inventory", errObservation)
 	}
 	if result.SystemID != source.SystemID {
@@ -150,9 +176,13 @@ func (instance PostgresInstanceInventory) valid() bool {
 		instance.DatabaseCount < 0 || uint64(instance.DatabaseCount) > 4_294_967_295 || len(instance.Databases) != min(maxPostgresDatabases, instance.DatabaseCount) {
 		return false
 	}
-	ids := make(map[uint32]struct{}, len(instance.Databases))
-	lastName := ""
-	for _, db := range instance.Databases {
+	return validPostgresDatabaseRows(instance.Databases, "")
+}
+
+func validPostgresDatabaseRows(rows []PostgresDatabase, after string) bool {
+	ids := make(map[uint32]struct{}, len(rows))
+	lastName := after
+	for _, db := range rows {
 		_, duplicate := ids[db.OID]
 		if duplicate || db.OID == 0 || db.Name <= lastName || !utf8.ValidString(db.Name) || len(db.Name) > 256 ||
 			db.Owner == "" || !utf8.ValidString(db.Owner) || len(db.Owner) > 256 ||
@@ -167,7 +197,7 @@ func (instance PostgresInstanceInventory) valid() bool {
 
 func validPostgresInventoryResource(item Resource) bool {
 	o := item.PostgresInventory
-	if o == nil || o.CheckedAt.IsZero() || !protectionScheduleName.MatchString(item.Name) ||
+	if o == nil || o.CheckedAt.IsZero() || o.Generation != "" && !validSHA(o.Generation) || !protectionScheduleName.MatchString(item.Name) ||
 		item.ID != postgresInventoryKind+"/"+item.Name || item.Parent != "" || item.Runtime != "" ||
 		item.Utilization != nil || item.CPU != 0 || item.CPUMilli != 0 || item.MemoryBytes != 0 || item.DiskBytes != 0 {
 		return false

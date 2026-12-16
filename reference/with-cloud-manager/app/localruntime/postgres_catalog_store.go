@@ -1,0 +1,193 @@
+package localruntime
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+
+	dbutil "github.com/birdordev/plumego/store/db"
+
+	"with-cloud-manager/internal/identity"
+)
+
+const postgresCatalogKey = ` (j.tenant_id,j.project_id,j.connector_id)=($1,$2,$3)`
+const postgresCatalogActive = ` EXISTS (
+    SELECT FROM cmp_memberships m JOIN cmp_principals p USING (tenant_id,principal_id)
+    WHERE (m.tenant_id,m.project_id,m.principal_id,m.revision)=(j.tenant_id,j.project_id,j.requester,j.membership_revision)
+      AND m.active AND p.active
+)`
+
+func postgresCatalogGeneration(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector, instance string) (string, error) {
+	var generation string
+	err := tx.QueryRowContext(ctx, `SELECT r.value #>> '{postgres_inventory,generation}'
+		FROM cmp_local_connectors c CROSS JOIN LATERAL jsonb_array_elements(c.resources) r
+		WHERE (c.tenant_id,c.project_id,c.connector_id)=($1,$2,$3) AND c.revoked_at IS NULL
+		  AND c.observed_at>statement_timestamp()-interval '90 seconds'
+		  AND r.value->>'kind'='postgres-instance' AND r.value->>'name'=$4
+		  AND r.value #>> '{postgres_inventory,status}'='observed'
+		  AND r.value #>> '{postgres_inventory,generation}' IS NOT NULL FOR SHARE OF c`,
+		scope.Tenant, scope.Project, connector, instance).Scan(&generation)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrConflict
+	}
+	return generation, err
+}
+
+func (s Store) requestPostgresCatalog(ctx context.Context, token string, scope identity.Scope, connector string, input postgresCatalogInput) (postgresCatalogRead, error) {
+	var read postgresCatalogRead
+	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		actor, err := identity.LockProjectPermission(ctx, tx, token, scope, identity.View)
+		if err != nil {
+			return err
+		}
+		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.View)
+		if err != nil {
+			return err
+		}
+		generation, err := postgresCatalogGeneration(ctx, tx, scope, connector, input.Instance)
+		if err != nil {
+			return err
+		}
+		after := ""
+		if input.Previous != "" {
+			var previous []byte
+			err := tx.QueryRowContext(ctx, `SELECT result FROM cmp_local_postgres_catalog_reads j WHERE`+postgresCatalogKey+
+				` AND id=$4 AND instance=$5 AND generation=$6 AND needle=$7 AND requester=$8 AND membership_revision=$9
+				  AND status='ready' AND expires_at>statement_timestamp()`,
+				scope.Tenant, scope.Project, connector, input.Previous, input.Instance, generation, input.Filter, actor.Principal, member.Revision).Scan(&previous)
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrConflict
+			}
+			if err != nil {
+				return err
+			}
+			var page postgresCatalogPage
+			if err := json.Unmarshal(previous, &page); err != nil {
+				return err
+			}
+			if !page.More || !page.valid("") {
+				return ErrConflict
+			}
+			after = page.Databases[len(page.Databases)-1].Name
+		}
+		var count int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM cmp_local_postgres_catalog_reads j WHERE`+postgresCatalogKey+
+			` AND expires_at>statement_timestamp()`, scope.Tenant, scope.Project, connector).Scan(&count); err != nil {
+			return err
+		}
+		if count >= 512 {
+			return ErrConflict
+		}
+		return tx.QueryRowContext(ctx, `INSERT INTO cmp_local_postgres_catalog_reads
+			(tenant_id,project_id,connector_id,id,instance,generation,needle,after_name,requester,membership_revision,status,expires_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',statement_timestamp()+interval '2 minutes')
+			RETURNING id,status,expires_at`, scope.Tenant, scope.Project, connector, rand.Text(), input.Instance,
+			generation, input.Filter, after, actor.Principal, member.Revision).Scan(&read.ID, &read.Status, &read.ExpiresAt)
+	})
+	return read, err
+}
+
+func (s Store) getPostgresCatalog(ctx context.Context, token string, scope identity.Scope, connector, id string) (postgresCatalogRead, error) {
+	var read postgresCatalogRead
+	err := s.read(ctx, token, scope, func(tx *sql.Tx, actor identity.Scope) error {
+		var raw []byte
+		err := tx.QueryRowContext(ctx, `SELECT j.id,j.status,j.expires_at,j.result FROM cmp_local_postgres_catalog_reads j
+			JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
+			WHERE`+postgresCatalogKey+` AND j.id=$4 AND j.requester=$5 AND j.expires_at>statement_timestamp()
+			AND c.revoked_at IS NULL AND`+postgresCatalogActive+`
+			AND EXISTS (SELECT FROM jsonb_array_elements(c.resources) r WHERE r.value->>'kind'='postgres-instance'
+			    AND r.value->>'name'=j.instance AND r.value #>> '{postgres_inventory,generation}'=j.generation)`,
+			scope.Tenant, scope.Project, connector, id, actor.Principal).Scan(&read.ID, &read.Status, &read.ExpiresAt, &raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrMissing
+		}
+		if err != nil || raw == nil {
+			return err
+		}
+		return json.Unmarshal(raw, &read.Page)
+	})
+	return read, err
+}
+
+func (s Store) claimPostgresCatalog(ctx context.Context, token string, scope identity.Scope, connector string) (postgresCatalogClaim, error) {
+	var claim postgresCatalogClaim
+	err := s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
+		var work postgresCatalogWork
+		err := tx.QueryRowContext(ctx, `WITH next AS (
+			SELECT id FROM cmp_local_postgres_catalog_reads j WHERE`+postgresCatalogKey+`
+			  AND expires_at>statement_timestamp() AND`+postgresCatalogActive+`
+			  AND (status='pending' OR status='claimed' AND lease_until<=statement_timestamp())
+			ORDER BY expires_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
+		)
+		UPDATE cmp_local_postgres_catalog_reads j SET status='claimed',lease=$4,lease_until=statement_timestamp()+interval '20 seconds'
+		FROM next WHERE`+postgresCatalogKey+` AND j.id=next.id RETURNING j.id,j.instance,j.generation,j.needle,j.after_name,j.lease`,
+			scope.Tenant, scope.Project, connector, rand.Text()).Scan(&work.ID, &work.Instance, &work.Generation, &work.Filter, &work.After, &work.Lease)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err == nil {
+			claim.Work = &work
+		}
+		return err
+	})
+	return claim, err
+}
+
+func (s Store) settlePostgresCatalog(ctx context.Context, token string, scope identity.Scope, connector, id string, receipt postgresCatalogReceipt) error {
+	if !validConnectorPreflightLease(receipt.Lease) ||
+		receipt.Status != "ready" && receipt.Status != "unavailable" ||
+		(receipt.Status == "ready") != (receipt.Page != nil) {
+		return ErrInvalid
+	}
+	return s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
+		args := []any{scope.Tenant, scope.Project, connector, id, receipt.Lease}
+		var after, instance, generation, status string
+		err := tx.QueryRowContext(ctx, `SELECT j.after_name,j.instance,j.generation,j.status FROM cmp_local_postgres_catalog_reads j
+			WHERE`+postgresCatalogKey+` AND id=$4 AND lease=$5 AND expires_at>statement_timestamp()
+			  AND (status IN ('ready','unavailable') OR status='claimed' AND lease_until>statement_timestamp()) AND`+postgresCatalogActive+` FOR UPDATE`, args...).
+			Scan(&after, &instance, &generation, &status)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		var result *string
+		if receipt.Page != nil {
+			if !receipt.Page.valid(after) {
+				return ErrInvalid
+			}
+			current, err := postgresCatalogGeneration(ctx, tx, scope, connector, instance)
+			if err != nil || current != generation {
+				return errors.Join(ErrConflict, err)
+			}
+			body, err := json.Marshal(receipt.Page)
+			if err != nil {
+				return err
+			}
+			value := string(body)
+			result = &value
+		}
+		args = append(args, receipt.Status, result)
+		if status != "claimed" {
+			var replay bool
+			err := tx.QueryRowContext(ctx, `SELECT status=$6 AND result IS NOT DISTINCT FROM $7::jsonb
+				FROM cmp_local_postgres_catalog_reads j WHERE`+postgresCatalogKey+` AND id=$4 AND lease=$5`, args...).Scan(&replay)
+			if err == nil && !replay {
+				return ErrConflict
+			}
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE cmp_local_postgres_catalog_reads j SET status=$6,result=$7::jsonb
+			WHERE`+postgresCatalogKey+` AND id=$4 AND lease=$5`, args...)
+		return err
+	})
+}
+
+func PrunePostgresCatalog(ctx context.Context, tx *sql.Tx, tenant, project string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM cmp_local_postgres_catalog_reads`+scopeCondition+
+		` AND expires_at<=statement_timestamp()`, tenant, project)
+	return err
+}

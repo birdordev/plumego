@@ -110,6 +110,9 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 	if a.journal != nil && a.config.ProjectReleaseConsole {
 		monitor("project release preflight reported an error", 3*time.Second, false, a.pollProjectReleasePreflights)
 	}
+	if len(a.config.PostgresInventorySources) != 0 {
+		monitor("PostgreSQL catalog read reported an error", 2*time.Second, false, a.pollPostgresCatalog)
+	}
 	if a.config.ProjectLogJournalctl != "" {
 		monitor("native project diagnostics reported an error", 3*time.Second, false, a.pollProjectLogs)
 	}
