@@ -241,6 +241,8 @@
   "delivery.lnmp_provision_waiting": "Waiting for the site connector to check packages, the database, and the release bundle.",
   "delivery.lnmp_provision_ineligible": "Provisioning preconditions failed. Check whether the target already exists or its profile changed.",
   "delivery.lnmp_provision_unavailable": "The site provisioning profile could not be checked.",
+  "delivery.approve_lnmp_provision_resume": "Approve provisioning continuation",
+  "delivery.lnmp_provision_preflight_pending": "Provisioning preconditions require verification",
   "delivery.lnmp_provision_not_dispatched": "Site provisioning was not authorized for writes",
   "delivery.lnmp_provision_packages": "Package installation requires verification",
   "delivery.lnmp_provision_database": "Database initialization requires verification",

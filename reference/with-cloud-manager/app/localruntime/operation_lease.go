@@ -14,6 +14,16 @@ import (
 const longRunningOperationKinds = "'site-postgres-restore','site-postgres-stream-restore','site-mysql-restore','" +
 	nativeLNMPReleaseKind + "','" + SiteRecoveryDrillKind + "','" + projectRuntimeInstallKind + "','" + nativeLNMPPackageKind + "','" + nativeLNMPDatabaseKind + "','" + nativeLNMPProvisionKind + "','" + pvcRecoveryKind + "','" + postgresPITRKind + "','" + mysqlPITRKind + "','" + keeperApprovalKind + "','" + chRestoreKind + "','" + cacheAOFRestoreKind + "'"
 
+func (op Operation) continuationMode() string {
+	if op.recoveryFilesUnpublished() {
+		return publishRecoveryFiles
+	}
+	if op.nativeLNMPProvisionInterrupted() {
+		return resumeNativeLNMPProvision
+	}
+	return ""
+}
+
 func (s Store) claimTargetOperation(ctx context.Context, token string, scope identity.Scope, id string) (OperationWork, error) {
 	work := OperationWork{Mode: "idle"}
 	err := s.withAgent(ctx, token, scope, id, func(tx *sql.Tx, actor identity.Scope) error {
@@ -74,9 +84,9 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 			ORDER BY candidate.created_at,candidate.operation_id LIMIT 1
 		) RETURNING `+operationFields, scope.Tenant, scope.Project, id, digest, delivery.WorkspaceDownloadLimit))
 		if err == nil {
-			mode := "execute"
-			if op.recoveryFilesUnpublished() {
-				mode = publishRecoveryFiles
+			mode := op.continuationMode()
+			if mode == "" {
+				mode = "execute"
 			}
 			work = OperationWork{Mode: mode, Operation: &op, Lease: lease}
 			return recordOperation(ctx, tx, actor, id, op.ID, "local_operation_claimed")

@@ -176,15 +176,24 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			(lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}
-		if current.Receipt != nil && current.Receipt.same(receipt) {
+		if current.Receipt != nil && current.Receipt.same(receipt) && (!provisionPending || current.Status == operationUncertain) {
 			result = current
 			return nil
 		}
 		if proof := receipt.NativeLNMPRelease; proof != nil && proof.ObservationOnly != (current.Status == operationUncertain) {
 			return ErrConflict
 		}
-		if proof := receipt.NativeLNMPProvision; proof != nil && proof.Release.ObservationOnly != (current.Status == operationUncertain) {
-			return ErrConflict
+		if proof := receipt.NativeLNMPProvision; proof != nil {
+			switch current.Status {
+			case operationUncertain:
+				if !proof.Release.ObservationOnly {
+					return ErrConflict
+				}
+			case operationClaimed:
+				if proof.Release.ObservationOnly && !current.nativeLNMPProvisionInterrupted() {
+					return ErrConflict
+				}
+			}
 		}
 		if receipt.State == gatewayReleaseReverted &&
 			(lease == "" || current.WriteAuthorizedAt == nil) {
@@ -224,8 +233,9 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			return err
 		}
 		result, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET status=$5,receipt=$6::jsonb,
-			observe_after=CASE WHEN $7 THEN clock_timestamp()+interval '15 seconds' ELSE observe_after END`+
-			operationKey+` RETURNING `+operationFields, scope.Tenant, scope.Project, id, key, receipt.Status, string(raw), guarded))
+			observe_after=CASE WHEN $7 OR $8 THEN clock_timestamp()+interval '15 seconds' ELSE observe_after END,
+			claim_until=CASE WHEN $8 THEN LEAST(claim_until,clock_timestamp()) ELSE claim_until END`+
+			operationKey+` RETURNING `+operationFields, scope.Tenant, scope.Project, id, key, receipt.Status, string(raw), guarded, provisionPending))
 		if err != nil {
 			return err
 		}

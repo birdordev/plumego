@@ -173,6 +173,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   installed: translate('delivery.runtime_installed'),
   initialized: translate('delivery.lnmp_database_initialized'),
   lnmp_provision_not_dispatched: translate('delivery.lnmp_provision_not_dispatched'),
+  lnmp_provision_preflight: translate('delivery.lnmp_provision_preflight_pending'),
   lnmp_provision_packages: translate('delivery.lnmp_provision_packages'),
   lnmp_provision_database: translate('delivery.lnmp_provision_database'),
   lnmp_provision_bundle: translate('delivery.lnmp_provision_bundle'),

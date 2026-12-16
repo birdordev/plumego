@@ -38,10 +38,14 @@ site-delivery native-lnmp-provision-status -native-lnmp-provision "$profile" \
 
 项目管理员在连接器的交付操作中打开「原生 LNMP 首次建站」，选择站点并生成预检。申请展示固定软件包版本、APT 变更、数据库及应用账号、候选制品摘要。由另一位审批者核准后，站点执行器领取可续期租约，每个有副作用的阶段重新核对审批和现场配置。包管理器由主机共享，首次建站在同一连接器内与其他写入任务互斥。
 
-控制台只在数据库回执与通过业务就绪检查的发布证据同时匹配时显示成功。回执丢失或租约中断后，连接器先只读核对，并显示待确认的阶段。现场管理员需要继续未完成执行时，可通过该操作的详情 API 读取 `plan.manifest` 并将其保存为本节前述的计划文件，再使用原操作 ID 和 `plan.sha256` 续做。站点上线后，连接器用只读回执更新中心状态。
+控制台只在数据库回执与通过业务就绪检查的发布证据同时匹配时显示成功。回执丢失或租约中断后，连接器先只读核对，并显示待确认的阶段。若已确认站点上线，连接器直接补回成功回执。
+
+原操作停在待核对阶段时，另一位具备审批权限的用户可选择「批准继续建站」。中心保留原操作 ID 和计划摘要并吊销旧租约。连接器领取新租约，核对原本地日志和当前配置，只续做尚未确认完成的阶段。使用此入口需同时更新中心和站点连接器，并保留两个本地日志目录。若主机已经重启、软件包处于未配置状态、配置发生漂移或日志损坏，先由现场管理员核对实际状态。
 
 ## 验收
 
 设置 `PLUMEGO_LNMP_PROVISION_TEST_PROFILE`，在独立 Ubuntu APT 与 MySQL 环境中运行 `go test ./app/delivery -run '^TestLiveNativeLNMPProvisionResume$' -v`。用例在初始化完成后拒绝下一次授权，并确认续做复用数据目录及原回执。若测试主机具备真实 systemd、Nginx 和 PHP-FPM，另设置 `PLUMEGO_LNMP_PROVISION_TEST_ACTIVE=1` 可验证站点激活和只读就绪复核。
 
 在新的独立站点配置上，设置 `PLUMEGO_LNMP_PROVISION_CONSOLE_PROFILE` 和 `CLOUD_MANAGER_TEST_DATABASE_URL`，运行 `go test ./app/integration/api -run '^TestLiveNativeLNMPProvisionConsole$' -v`。该用例走真实 PostgreSQL、控制台 API 和站点连接器，验证预检、不同人审批、故意丢失发布回执后的只读对账。
+
+在另一份未初始化的独立站点配置上，设置 `PLUMEGO_LNMP_RESUME_CONSOLE_PROFILE` 和相同的 PostgreSQL 测试环境变量，运行 `go test ./app/integration/api -run '^TestLiveNativeLNMPProvisionResumeConsole$' -v`。用例在原数据库落盘后阻断发布授权，停掉连接器，随后通过控制台重新审批并启动连接器。用例同时验证旧租约失效、同一阶段再次中断后仍可审批，以及数据库目录复用。

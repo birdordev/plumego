@@ -60,18 +60,24 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	}
 	op := work.Operation
 	filesOnly := work.Mode == publishRecoveryFiles
+	resumeProvision := work.Mode == resumeNativeLNMPProvision
 	if op == nil || !validLabel.MatchString(op.ID) || !op.Plan.valid() ||
-		(work.Mode != "execute" && work.Mode != "observe" && !filesOnly) ||
-		(filesOnly && (!op.recoveryFilesUnpublished() || len(work.Lease) != 26)) ||
+		(work.Mode != "execute" && work.Mode != "observe" && !filesOnly && !resumeProvision) ||
+		((filesOnly || resumeProvision) && (work.Mode != op.continuationMode() || len(work.Lease) != 26)) ||
+		(resumeProvision && a.journal == nil) ||
 		(a.config.OperationWorkers != 0 && len(work.Lease) != 26) {
 		return false, errObservation
 	}
-	execute := work.Mode == "execute" || filesOnly
+	execute := work.Mode == "execute" || filesOnly || resumeProvision
 	deadline, valid := workDeadline(*op)
 	if execute && (!valid || !time.Now().Before(deadline) || op.Status != operationClaimed) {
 		return false, errObservation
 	}
-	if execute && !filesOnly {
+	if resumeProvision {
+		if err := a.journal.verify(a.journalScope, *op); err != nil {
+			return false, err
+		}
+	} else if execute && !filesOnly {
 		reserved, err := a.journal.reserve(a.journalScope, *op)
 		if err != nil {
 			return false, err
@@ -80,8 +86,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	}
 
 	input := operationLeaseInput{SHA256: op.Plan.SHA256, Lease: work.Lease}
-	if filesOnly {
-		input.Mode = publishRecoveryFiles
+	if filesOnly || resumeProvision {
+		input.Mode = work.Mode
 	}
 	workCtx, cancel := a.operationContext(ctx, *op, execute, input)
 	authorize := func(call context.Context) error {
@@ -233,7 +239,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		receipt.Status, receipt.State = operationRejected, state
 	case op.Plan.firewallBound() && state == firewallGuarded:
 		receipt.State = firewallGuarded
-	case op.Plan.nativeLNMPProvisionPending(state) && (dispatched || !execute && op.WriteAuthorizedAt != nil):
+	case op.Plan.nativeLNMPProvisionPending(state) && (dispatched || (!execute || resumeProvision) && op.WriteAuthorizedAt != nil):
 		receipt.State = state
 	case !execute && state == recoveryFilesPending:
 		receipt.State = recoveryFilesPending

@@ -1,7 +1,10 @@
 package apitest
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,9 +23,18 @@ import (
 )
 
 func TestLiveNativeLNMPProvisionConsole(t *testing.T) {
-	profile := os.Getenv("PLUMEGO_LNMP_PROVISION_CONSOLE_PROFILE")
+	testLiveNativeLNMPProvisionConsole(t, "PLUMEGO_LNMP_PROVISION_CONSOLE_PROFILE", false)
+}
+
+func TestLiveNativeLNMPProvisionResumeConsole(t *testing.T) {
+	testLiveNativeLNMPProvisionConsole(t, "PLUMEGO_LNMP_RESUME_CONSOLE_PROFILE", true)
+}
+
+func testLiveNativeLNMPProvisionConsole(t *testing.T, fixture string, resume bool) {
+	t.Helper()
+	profile := os.Getenv(fixture)
 	if profile == "" {
-		t.Skip("set PLUMEGO_LNMP_PROVISION_CONSOLE_PROFILE inside a disposable Ubuntu systemd fixture")
+		t.Skipf("set %s inside a disposable Ubuntu systemd fixture", fixture)
 	}
 	profileData, err := os.ReadFile(profile)
 	if err != nil {
@@ -31,6 +43,22 @@ func TestLiveNativeLNMPProvisionConsole(t *testing.T) {
 	before, err := delivery.PlanNativeLNMPProvision(t.Context(), profile)
 	if err != nil || !before.Valid() {
 		t.Fatalf("fixture must target an unprovisioned site: %v", err)
+	}
+	var databaseDir string
+	if resume {
+		var provision delivery.NativeLNMPProvisionProfile
+		var database delivery.NativeLNMPDatabaseBootstrap
+		var site delivery.NativeLNMPProfile
+		if err := delivery.DecodeFile(profile, &provision); err != nil {
+			t.Fatal(err)
+		}
+		if err := delivery.DecodeFile(provision.Database, &database); err != nil {
+			t.Fatal(err)
+		}
+		if err := delivery.DecodeFile(database.Site, &site); err != nil {
+			t.Fatal(err)
+		}
+		databaseDir = site.MySQLData
 	}
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
@@ -62,11 +90,54 @@ func TestLiveNativeLNMPProvisionConsole(t *testing.T) {
 	}
 	var lostReceipt atomic.Bool
 	var authorizationCalls atomic.Int32
+	var interrupted atomic.Bool
+	var interruptedAgain atomic.Bool
+	var continuationCalls atomic.Int32
+	var firstLease atomic.Pointer[string]
+	var resumed atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == operations+successID+"/authorize" {
+			if resume {
+				body, err := io.ReadAll(r.Body)
+				if err := errors.Join(err, r.Body.Close()); err != nil {
+					t.Error("read fixture authorization")
+					http.Error(w, "could not read authorization", http.StatusBadRequest)
+					return
+				}
+				var input struct {
+					Lease string `json:"lease"`
+					Mode  string `json:"mode"`
+				}
+				if err := json.Unmarshal(body, &input); err != nil {
+					t.Error("decode fixture authorization")
+					http.Error(w, "could not decode authorization", http.StatusBadRequest)
+					return
+				}
+				firstLease.CompareAndSwap(nil, &input.Lease)
+				r.Body = io.NopCloser(bytes.NewReader(body))
+				_, err = os.Lstat(databaseDir)
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Error("check fixture database directory")
+					http.Error(w, "could not inspect database directory", http.StatusInternalServerError)
+					return
+				}
+				if err == nil && interrupted.CompareAndSwap(false, true) {
+					http.Error(w, "injected interruption after database publication", http.StatusForbidden)
+					return
+				}
+				if input.Mode == "resume-lnmp-provision" {
+					if input.Lease == *firstLease.Load() {
+						t.Error("resumed execution received the old lease")
+					}
+					if continuationCalls.Add(1) == 2 && interruptedAgain.CompareAndSwap(false, true) {
+						http.Error(w, "injected repeated interruption at the bundle checkpoint", http.StatusForbidden)
+						return
+					}
+				}
+			}
 			response := httptest.NewRecorder()
 			app.ServeHTTP(response, r)
-			if response.Code == http.StatusOK && r.URL.Path == operations+successID+"/authorize" {
+			if response.Code == http.StatusOK {
 				authorizationCalls.Add(1)
 			}
 			for key, values := range response.Header() {
@@ -78,7 +149,8 @@ func TestLiveNativeLNMPProvisionConsole(t *testing.T) {
 			}
 			return
 		}
-		if r.Method == http.MethodPut && r.URL.Path == operations+successID+"/receipt" && lostReceipt.CompareAndSwap(false, true) {
+		if r.Method == http.MethodPut && r.URL.Path == operations+successID+"/receipt" &&
+			(!resume || resumed.Load()) && lostReceipt.CompareAndSwap(false, true) {
 			http.Error(w, "injected transport failure", http.StatusServiceUnavailable)
 			return
 		}
@@ -104,7 +176,7 @@ func TestLiveNativeLNMPProvisionConsole(t *testing.T) {
 		}
 	}
 	send(http.MethodPost, strings.TrimSuffix(editConnector, "/site"), "admin", localruntime.Registration{ID: "site", Agent: "agent"}, 201, nil)
-	watchLocalRuntimeFixture(t, server, config, os.Stderr)
+	stop := watchLocalRuntimeFixture(t, server, config, os.Stderr)
 	target, err := before.Target()
 	if err != nil {
 		t.Fatal(err)
@@ -134,20 +206,58 @@ func TestLiveNativeLNMPProvisionConsole(t *testing.T) {
 	send(http.MethodPost, item+"/submit", "admin", map[string]string{"sha256": preview.Plan.SHA256}, 201, nil)
 	review := localruntime.OperationReview{SHA256: preview.Plan.SHA256, Action: "approve"}
 	send(http.MethodPut, operations+successID+"/review", "admin", review, 403, nil)
+	resumeReview := localruntime.OperationReview{SHA256: preview.Plan.SHA256, Action: "resume-lnmp-provision"}
+	if resume {
+		send(http.MethodPut, operations+successID+"/review", "reviewer", resumeReview, 409, nil)
+	}
 	send(http.MethodPut, operations+successID+"/review", "reviewer", review, 200, nil)
-	deadline := time.NewTimer(3 * time.Minute)
-	defer deadline.Stop()
-	poll := time.NewTicker(500 * time.Millisecond)
-	defer poll.Stop()
-	for !lostReceipt.Load() {
-		select {
-		case <-deadline.C:
+	var originalDatabase os.FileInfo
+	if resume {
+		waitForProvisionFixture(t, "database checkpoint before interruption", func() bool {
 			var operation localruntime.Operation
 			send(http.MethodGet, operations+successID, "admin", nil, 200, &operation)
-			t.Fatalf("no provisioning receipt arrived: status=%s authorization_calls=%d", operation.Status, authorizationCalls.Load())
-		case <-t.Context().Done():
-			t.Fatal(t.Context().Err())
-		case <-poll.C:
+			return operation.Status == "uncertain" && operation.Receipt != nil && operation.Receipt.State == "lnmp_provision_bundle"
+		})
+		stop()
+		if !interrupted.Load() || firstLease.Load() == nil {
+			t.Fatal("fixture did not interrupt the original authorized operation")
+		}
+		originalDatabase, err = os.Stat(databaseDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		send(http.MethodPut, operations+successID+"/review", "admin", resumeReview, 403, nil)
+		send(http.MethodPut, operations+successID+"/review", "reviewer", review, 409, nil)
+		var approved localruntime.Operation
+		approveContinuation := func() {
+			t.Helper()
+			send(http.MethodPut, operations+successID+"/review", "reviewer", resumeReview, 200, &approved)
+			send(http.MethodPut, operations+successID+"/review", "reviewer", resumeReview, 200, nil)
+			if approved.Status != "approved" || approved.WriteAuthorizedAt == nil || approved.ClaimUntil != nil ||
+				approved.ID != successID || approved.Plan != *preview.Plan {
+				t.Fatal("resume approval did not preserve the original plan and clear its old claim")
+			}
+		}
+		approveContinuation()
+		send(http.MethodPost, operations+successID+"/authorize", "agent",
+			map[string]string{"sha256": approved.Plan.SHA256, "lease": *firstLease.Load(), "mode": resumeReview.Action}, 409, nil)
+		stopRetry := watchLocalRuntimeFixture(t, server, config, os.Stderr)
+		waitForProvisionFixture(t, "second interruption at the same checkpoint", func() bool {
+			var operation localruntime.Operation
+			send(http.MethodGet, operations+successID, "admin", nil, 200, &operation)
+			return interruptedAgain.Load() && operation.Status == "uncertain" && operation.Receipt != nil &&
+				operation.Receipt.State == "lnmp_provision_bundle" && operation.ClaimUntil != nil && !time.Now().Before(*operation.ClaimUntil)
+		})
+		stopRetry()
+		approveContinuation()
+		resumed.Store(true)
+		watchLocalRuntimeFixture(t, server, config, os.Stderr)
+	}
+	waitForProvisionFixture(t, "lost provisioning receipt", lostReceipt.Load)
+	if resume {
+		current, err := os.Stat(databaseDir)
+		if err != nil || !os.SameFile(originalDatabase, current) {
+			t.Fatalf("approved continuation replaced the initialized database: %v", err)
 		}
 	}
 	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_local_operations SET claim_until=clock_timestamp()-interval '1 second'
@@ -169,5 +279,22 @@ func TestLiveNativeLNMPProvisionConsole(t *testing.T) {
 	observed, err := delivery.ObserveNativeLNMPProvision(t.Context(), profile, successID, before)
 	if err != nil || observed.Database == nil || observed.Release == nil || *observed.Database != proof.Database || *observed.Release != proof.Release {
 		t.Fatalf("independent provisioning reconciliation: %v", err)
+	}
+}
+
+func waitForProvisionFixture(t *testing.T, phase string, ready func() bool) {
+	t.Helper()
+	deadline := time.NewTimer(3 * time.Minute)
+	defer deadline.Stop()
+	poll := time.NewTicker(500 * time.Millisecond)
+	defer poll.Stop()
+	for !ready() {
+		select {
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for %s", phase)
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
+		case <-poll.C:
+		}
 	}
 }

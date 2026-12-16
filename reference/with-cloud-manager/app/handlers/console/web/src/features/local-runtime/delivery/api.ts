@@ -481,7 +481,7 @@ export function submitPlan(path: string, payload: LocalPlan) {
   return request(path, { method: 'POST', body: JSON.stringify(payload) }, localOperation)
 }
 
-export type OperationDecision = 'approve' | 'cancel' | 'abandon' | 'publish-recovery-files'
+export type OperationDecision = 'approve' | 'cancel' | 'abandon' | 'publish-recovery-files' | 'resume-lnmp-provision'
 
 export function reviewPlan(path: string, entry: LocalOperation, decision: OperationDecision) {
   return request(path + '/' + encodeURIComponent(entry.id) + '/review', {

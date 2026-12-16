@@ -241,6 +241,8 @@
   "delivery.lnmp_provision_waiting": "等待站點執行器核對套件、資料庫和成品。",
   "delivery.lnmp_provision_ineligible": "首次建站條件未滿足。請檢查目標是否已初始化或設定是否已變更。",
   "delivery.lnmp_provision_unavailable": "暫時無法核對首次建站設定。",
+  "delivery.approve_lnmp_provision_resume": "核准繼續建站",
+  "delivery.lnmp_provision_preflight_pending": "待核對首次建站條件",
   "delivery.lnmp_provision_not_dispatched": "首次建站未獲寫入授權",
   "delivery.lnmp_provision_packages": "待核對套件安裝狀態",
   "delivery.lnmp_provision_database": "待核對資料庫初始化",

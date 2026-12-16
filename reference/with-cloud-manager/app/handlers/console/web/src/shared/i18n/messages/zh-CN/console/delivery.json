@@ -241,6 +241,8 @@
   "delivery.lnmp_provision_waiting": "等待站点执行器核对软件包、数据库和制品。",
   "delivery.lnmp_provision_ineligible": "首次建站条件未满足。请检查目标是否已初始化或配置是否已变更。",
   "delivery.lnmp_provision_unavailable": "暂时无法核对首次建站配置。",
+  "delivery.approve_lnmp_provision_resume": "批准继续建站",
+  "delivery.lnmp_provision_preflight_pending": "待核对首次建站条件",
   "delivery.lnmp_provision_not_dispatched": "首次建站未获写入授权",
   "delivery.lnmp_provision_packages": "待核对装包状态",
   "delivery.lnmp_provision_database": "待核对数据库初始化",

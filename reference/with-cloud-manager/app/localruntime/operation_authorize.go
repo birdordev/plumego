@@ -84,8 +84,7 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 		op.ApprovedUntil == nil || op.Approver == "" || op.Requester == op.Approver {
 		return Operation{}, ErrConflict
 	}
-	if (input.Mode != "" && input.Mode != publishRecoveryFiles) ||
-		(op.recoveryFilesUnpublished() != (input.Mode == publishRecoveryFiles)) {
+	if input.Mode != op.continuationMode() {
 		return Operation{}, ErrConflict
 	}
 	if op.Plan.requiresOperationManager() && input.Lease == "" {

@@ -129,11 +129,11 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 		{"GET " + operationRoute, "listLocalOperations", "200", "List local operation plans and receipts", false, false, nil},
 		{"POST " + operationRoute, "requestLocalOperation", "201", "Register an immutable local execution plan", true, false, []string{"id", "plan"}},
 		{"GET " + operationItemRoute, "getLocalOperation", "200", "Read a local operation and its receipt", false, false, nil},
-		{"PUT " + operationItemRoute + "/review", "reviewLocalOperation", "200", "Approve or cancel a plan, or approve pending recovery file publication", true, false, []string{"sha256", "action"}},
-		{"POST " + operationClaimRoute, "claimLocalOperation", "200", "Claim an approved operation once or recover it in observation mode", true, true, nil},
+		{"PUT " + operationItemRoute + "/review", "reviewLocalOperation", "200", "Approve or cancel a plan, or approve a verified continuation", true, false, []string{"sha256", "action"}},
+		{"POST " + operationClaimRoute, "claimLocalOperation", "200", "Claim an approved operation or continuation, or reconcile it in observation mode", true, true, nil},
 		{"POST " + operationItemRoute + "/authorize", "authorizeLocalOperationWrite", "200", "Recheck operation ownership, approval and recovery fence before native dispatch", true, true, []string{"sha256", "lease", "mode"}},
 		{"POST " + operationItemRoute + "/renew", "renewLocalOperationLease", "200", "Renew an active local operation lease", true, true, []string{"sha256", "lease", "mode"}},
-		{"PUT " + operationItemRoute + "/receipt", "recordLocalOperationReceipt", "200", "Record the observed outcome of a local operation, including verified recovery measurements", true, true, []string{"sha256", "status", "state", "lease", "recovery", "native_lnmp_database"}},
+		{"PUT " + operationItemRoute + "/receipt", "recordLocalOperationReceipt", "200", "Record the observed outcome of a local operation, including verified recovery measurements", true, true, []string{"sha256", "status", "state", "lease", "recovery", "native_lnmp_database", "native_lnmp_provision"}},
 	} {
 		op := makeOp(route.id, route.status, route.description, route.write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid local operation request"}
@@ -156,9 +156,17 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 				properties["recovery"] = recoveryEvidenceSchema()
 			}
 			if _, exists := properties["native_lnmp_database"]; exists {
-				properties["native_lnmp_database"] = openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+				database := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 					"format_version": {Type: "integer"}, "operation_id": openapi.String, "plan_sha256": openapi.String,
 					"directory_sha256": openapi.String, "mysql_server_sha256": openapi.String,
+				}}
+				properties["native_lnmp_database"] = database
+				properties["native_lnmp_provision"] = openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+					"database": database,
+					"release": {Type: "object", Properties: map[string]openapi.Schema{
+						"version": openapi.String, "artifact_sha256": openapi.String, "runtime_sha256": openapi.String,
+						"nginx_revision": openapi.String, "observation_only": {Type: "boolean"},
+					}},
 				}}
 			}
 			if _, exists := properties["plan"]; exists {

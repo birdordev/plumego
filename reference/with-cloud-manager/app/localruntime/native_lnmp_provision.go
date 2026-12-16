@@ -10,10 +10,16 @@ import (
 
 const nativeLNMPProvisionKind = "site-native-lnmp-provision"
 const nativeLNMPProvisionNotDispatched = "lnmp_provision_not_dispatched"
+const resumeNativeLNMPProvision = "resume-lnmp-provision"
 
 func (p OperationPlan) nativeLNMPProvisionPending(state string) bool {
-	return p.Kind == nativeLNMPProvisionKind && (state == "lnmp_provision_packages" || state == "lnmp_provision_database" ||
-		state == "lnmp_provision_bundle" || state == "lnmp_provision_release")
+	return p.Kind == nativeLNMPProvisionKind && (state == "lnmp_provision_preflight" || state == "lnmp_provision_packages" ||
+		state == "lnmp_provision_database" || state == "lnmp_provision_bundle" || state == "lnmp_provision_release")
+}
+
+func (o Operation) nativeLNMPProvisionInterrupted() bool {
+	return o.WriteAuthorizedAt != nil && o.Receipt != nil && o.Receipt.Status == operationUncertain &&
+		o.Receipt.SHA256 == o.Plan.SHA256 && o.Plan.nativeLNMPProvisionPending(o.Receipt.State)
 }
 
 func (p OperationPlan) nativeLNMPProvisionPlan() (delivery.NativeLNMPProvisionPlan, bool) {
@@ -45,7 +51,7 @@ func nativeLNMPProvisionOperation(ctx context.Context, cfg collectorConfig, op O
 	targets, paths, catalogErr := describeNativeLNMPProvisionCatalog(ctx, cfg)
 	path := paths[op.Plan.ArtifactSHA256]
 	if path == "" || targets[op.Plan.ArtifactSHA256].Generation != op.Plan.Generation {
-		return "", false, nil, operationError("lnmp_provision_target", errors.Join(ErrConflict, catalogErr))
+		return "lnmp_provision_preflight", false, nil, operationError("lnmp_provision_target", errors.Join(ErrConflict, catalogErr))
 	}
 	var result delivery.NativeLNMPProvisionResult
 	var dispatched bool

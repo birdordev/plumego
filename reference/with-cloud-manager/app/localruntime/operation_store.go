@@ -138,7 +138,8 @@ func readMatchingLocalOperation(ctx context.Context, tx *sql.Tx, actor identity.
 
 func (s Store) ReviewOperation(ctx context.Context, token string, scope identity.Scope, id, key string, review OperationReview) (Operation, error) {
 	resumeFiles := review.Action == publishRecoveryFiles
-	approve := review.Action == "approve" || resumeFiles
+	resumeProvision := review.Action == resumeNativeLNMPProvision
+	approve := review.Action == "approve" || resumeFiles || resumeProvision
 	if !validSHA(review.SHA256) || (!approve && review.Action != "cancel" && review.Action != "abandon") {
 		return Operation{}, ErrInvalid
 	}
@@ -175,7 +176,7 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 			}
 			status, event = operationApproved, "local_operation_approved"
 		}
-		if !resumeFiles && current.Status == status && (status == operationCancelled || current.Approver == actor.Principal) {
+		if !resumeFiles && !resumeProvision && current.Status == status && (status == operationCancelled || current.Approver == actor.Principal) {
 			result = current
 			return nil
 		}
@@ -187,12 +188,13 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 				return err
 			}
 		}
-		if resumeFiles {
-			if !current.recoveryFilesUnpublished() || current.Status != operationUncertain && current.Status != operationApproved {
+		if resumeProvision || resumeFiles {
+			if current.continuationMode() != review.Action || current.Status != operationUncertain && current.Status != operationApproved {
 				return ErrConflict
 			}
 			var elapsed bool
-			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(clock_timestamp()>=CASE WHEN status='uncertain' THEN claim_until ELSE approved_until END,false)
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(clock_timestamp() >=
+				CASE WHEN status='uncertain' THEN claim_until ELSE approved_until END,false)
 				FROM cmp_local_operations`+operationKey, scope.Tenant, scope.Project, id, key).Scan(&elapsed); err != nil {
 				return err
 			}
@@ -203,7 +205,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 				}
 				return ErrConflict
 			}
-			event = "local_operation_recovery_files_approved"
+			if resumeProvision {
+				event = "local_operation_lnmp_provision_resume_approved"
+			} else {
+				event = "local_operation_recovery_files_approved"
+			}
 		} else if review.Action == "abandon" {
 			var expired bool
 			deadline := current.ClaimUntil
@@ -344,8 +350,12 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		}
 		result, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET status=$5,
 			approver=CASE WHEN $5='approved' THEN $6 ELSE approver END,
-			approved_until=CASE WHEN $5='approved' THEN clock_timestamp()+interval '15 minutes' ELSE approved_until END`+
-			operationKey+` RETURNING `+operationFields, scope.Tenant, scope.Project, id, key, status, actor.Principal))
+			approved_until=CASE WHEN $5='approved' THEN clock_timestamp()+interval '15 minutes' ELSE approved_until END,
+			lease_hash=CASE WHEN $7 THEN NULL ELSE lease_hash END,
+			claim_until=CASE WHEN $7 THEN NULL ELSE claim_until END,
+			run_until=CASE WHEN $7 THEN NULL ELSE run_until END,
+			observe_after=CASE WHEN $7 THEN NULL ELSE observe_after END`+
+			operationKey+` RETURNING `+operationFields, scope.Tenant, scope.Project, id, key, status, actor.Principal, resumeProvision))
 		if err != nil {
 			return err
 		}

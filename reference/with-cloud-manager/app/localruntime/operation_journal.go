@@ -29,7 +29,7 @@ func openOperationJournal(path string) (*operationJournal, error) {
 }
 
 func (j *operationJournal) reserve(scope string, op Operation) (bool, error) {
-	name := digest([]byte(scope + "\x00" + op.ID))
+	name := operationJournalRecord(scope, op.ID)
 	f, err := j.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if errors.Is(err, os.ErrExist) {
 		return false, j.matchesRecord(name, op.Plan.SHA256)
@@ -52,7 +52,15 @@ func (j *operationJournal) reserve(scope string, op Operation) (bool, error) {
 	return true, nil
 }
 
-func (j *operationJournal) matchesRecord(name, fingerprint string) error {
+func (j *operationJournal) verify(scope string, op Operation) error {
+	return j.matchesRecord(operationJournalRecord(scope, op.ID), op.Plan.SHA256)
+}
+
+func operationJournalRecord(scope, operation string) string {
+	return digest([]byte(scope + "\x00" + operation))
+}
+
+func (j *operationJournal) matchesRecord(name, fingerprint string) (retErr error) {
 	info, err := j.root.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() != 64 {
 		return errJournal
@@ -61,7 +69,7 @@ func (j *operationJournal) matchesRecord(name, fingerprint string) error {
 	if err != nil {
 		return errJournal
 	}
-	defer func() { _ = f.Close() }()
+	defer func() { retErr = errors.Join(retErr, f.Close()) }()
 	opened, err := f.Stat()
 	if err != nil || !os.SameFile(info, opened) {
 		return errJournal
