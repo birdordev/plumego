@@ -8,6 +8,7 @@ import { gatewayReleaseFields } from './gateway-release/GatewayReleaseFields'
 import { readGatewayRetirement } from './gateway-retirement'
 import { readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySelfSignedManifest } from './gateway-certificate'
 import { nativeLNMPModeLabel, readNativeLNMPApproval } from './native-lnmp'
+import { readNativeLNMPDatabasePlan } from './native-lnmp/database-schema'
 import { nativeLNMPPackageFields } from './native-lnmp/package-fields'
 import { readNativeLNMPPackagePlan } from './native-lnmp/package-schema'
 import { NativeLNMPConfigChanges } from './native-lnmp/NativeLNMPConfigChanges'
@@ -333,6 +334,13 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('delivery.mysql_pitr_logs'), <code>{mysql.logs_sha256}</code>],
     [translate('delivery.recovery_row_digest'), <code>{mysql.sample_sha256}</code>],
     [translate('delivery.recovery_objectives'), translate('delivery.recovery_objective_values', mysql.max_rpo_ms, mysql.max_rto_ms)],
+  )
+  const databaseInit = plan.kind === 'site-native-lnmp-database-init' && readNativeLNMPDatabasePlan(plan.manifest)
+  if (databaseInit) fields.push(
+    [translate('delivery.pitr_database'), databaseInit.database],
+    [translate('delivery.lnmp_database_user'), databaseInit.user],
+    [translate('delivery.runtime_host'), <code>{databaseInit.host_sha256}</code>],
+    [translate('delivery.lnmp_database_target'), <code>{databaseInit.target_sha256}</code>],
   )
   const packages = plan.kind === 'site-native-lnmp-package-install' && readNativeLNMPPackagePlan(plan.manifest)
   if (packages) fields.push(...nativeLNMPPackageFields(packages))

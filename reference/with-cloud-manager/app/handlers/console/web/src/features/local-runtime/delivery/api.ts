@@ -4,6 +4,7 @@ import { request } from '@/features/session/client'
 import { readGatewayReleasePlan } from './gateway-release/schema'
 import { readGatewayRetirement } from './gateway-retirement'
 import { gatewayACMEEvidence, gatewaySelfSignedEvidence, readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySelfSignedManifest } from './gateway-certificate'
+import { nativeLNMPDatabaseEvidence, readNativeLNMPDatabasePlan } from './native-lnmp/database-schema'
 import { readNativeLNMPPackagePlan } from './native-lnmp/package-schema'
 import { nativeLNMPReleaseEvidence, readNativeLNMPApproval } from './native-lnmp'
 import { workspaceArchiveInputLimit, workspaceArchiveTreeLimit, workspaceTransferLimit, workspaceUploadLimit } from '../files/api'
@@ -249,6 +250,12 @@ export const localPlan = z.strictObject({
     return !!restore && action === 'restore' && restore.name === target && restore.destination === resource &&
       restore.manifest_sha256 === artifact_sha256 && !version && !baseline_sha256 && !generation && !origin && size === undefined && !source
   }
+  if (kind === 'site-native-lnmp-database-init') {
+    const database = readNativeLNMPDatabasePlan(manifest)
+    return !!database && action === 'initialize' && target === database.site && database.sha256 === sha256 &&
+      artifact_sha256 === database.target_sha256 && generation === sha256 && !version && !resource &&
+      !origin && !baseline_sha256 && size === undefined && !source
+  }
   if (kind === 'site-native-lnmp-package-install') {
     const packages = readNativeLNMPPackagePlan(manifest)
     return !!packages && action === 'install' && target === 'lnmp' && packages.sha256 === sha256 &&
@@ -346,11 +353,17 @@ export const localOperation = z.object({
     project_data_backup: projectDataBackupEvidence.optional(),
     project_data_restore: projectDataRestoreEvidence.optional(),
     native_lnmp_release: nativeLNMPReleaseEvidence.optional(),
+    native_lnmp_database: nativeLNMPDatabaseEvidence.optional(),
     runtime: runtimeEvidence.optional(), container: z.object({ container_id: hash }).optional(),
     pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: pitrEvidence.optional(), mysql_pitr: pitrEvidence.optional(),
     clickhouse_keeper: keeperEvidence.optional(), clickhouse_restore: clickHouseRestoreEvidence.optional(),
     cache_aof_restore: cacheAOFRestoreEvidence.optional() }).optional(),
 }).refine(({ id, plan, status, receipt }) => {
+  const initialized = receipt?.native_lnmp_database
+  if (plan.kind === 'site-native-lnmp-database-init' && status === 'succeeded') {
+    if (!initialized || receipt?.state !== 'initialized' || receipt.sha256 !== plan.sha256 ||
+      initialized.operation_id !== id || initialized.plan_sha256 !== plan.sha256) return false
+  } else if (initialized) return false
   const native = receipt?.native_lnmp_release
   if (receipt && native) {
     const expected = plan.kind === 'site-native-lnmp-release' && readNativeLNMPApproval(plan.manifest)
@@ -410,7 +423,7 @@ export function parsePlan(raw: string): LocalPlan | undefined {
     const plan = result.data.plan
     if ((plan.kind === 'site-gateway' && (plan.action === 'apply' || plan.action === 'adopt') || plan.kind === 'compose-volume') && plan.manifest) return undefined
     if (plan.kind === 'site-file-quarantine' && readQuarantineManifest(plan.manifest)?.receipt_id !== result.data.id) return undefined
-    if (plan.kind === 'site-native-lnmp-package-install') return undefined
+    if (plan.kind === 'site-native-lnmp-package-install' || plan.kind === 'site-native-lnmp-database-init') return undefined
     if ((plan.kind === 'site-project-runtime-install' || plan.kind === 'site-container-lifecycle') && plan.generation) return undefined
     if (plan.kind === 'site-certificate-bind') {
       if (plan.action === 'generate') return undefined

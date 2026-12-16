@@ -83,8 +83,19 @@ func PlanNativeLNMPDatabase(ctx context.Context, profile string) (NativeLNMPData
 	if err != nil {
 		return NativeLNMPDatabasePlan{}, err
 	}
-	if _, err := os.Lstat(d.site.MySQLData); !errors.Is(err, os.ErrNotExist) {
-		return NativeLNMPDatabasePlan{}, errLNMPDatabase
+	if _, err := os.Lstat(d.site.MySQLData); err == nil {
+		return NativeLNMPDatabasePlan{}, errors.Join(errLNMPDatabase, os.ErrExist)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return NativeLNMPDatabasePlan{}, errors.Join(errLNMPDatabase, err)
+	}
+	return d.plan()
+}
+
+// DescribeNativeLNMPDatabase reads the configured identity for the connector catalog.
+func DescribeNativeLNMPDatabase(profile string) (NativeLNMPDatabasePlan, error) {
+	d, err := describeNativeLNMPDatabase(profile)
+	if err != nil {
+		return NativeLNMPDatabasePlan{}, err
 	}
 	return d.plan()
 }

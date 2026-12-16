@@ -111,6 +111,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	var certificateIssued *delivery.GatewayCertificateBundle
 	var certificateACME *delivery.GatewayACMEEvidence
 	var nativeLNMPRelease *delivery.NativeLNMPReleaseEvidence
+	var nativeLNMPDatabase *delivery.NativeLNMPDatabaseEvidence
 	var executionErr error
 	switch op.Plan.Kind {
 	case workspaceEditKind:
@@ -193,6 +194,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, pvcRecovery, executionErr = pvcRecoveryOperation(workCtx, a.config, *op, execute, authorize)
 	case "kubernetes-install":
 		state, dispatched, executionErr = kubernetesInstallOperation(workCtx, a.config, *op, execute, authorize)
+	case nativeLNMPDatabaseKind:
+		state, dispatched, nativeLNMPDatabase, executionErr = nativeLNMPDatabaseOperation(workCtx, a.config, *op, execute, authorize)
 	case nativeLNMPPackageKind:
 		state, dispatched, executionErr = nativeLNMPPackageOperation(workCtx, a.config, *op, execute, authorize)
 	case projectRuntimeInstallKind:
@@ -219,7 +222,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
 		Runtime: runtimeEvidence, ProjectDataBackup: projectDataBackup, ProjectDataRestore: projectDataRestore, Container: containerEvidence, Compose: composeEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper,
 		ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore, CertificateACME: certificateACME, CertificateIssued: certificateIssued,
-		NativeLNMPRelease: nativeLNMPRelease}
+		NativeLNMPRelease: nativeLNMPRelease, NativeLNMPDatabase: nativeLNMPDatabase}
 	switch {
 	case op.Plan.matchesState(state):
 		receipt.Status, receipt.State = operationSucceeded, state

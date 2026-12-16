@@ -133,7 +133,7 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 		{"POST " + operationClaimRoute, "claimLocalOperation", "200", "Claim an approved operation once or recover it in observation mode", true, true, nil},
 		{"POST " + operationItemRoute + "/authorize", "authorizeLocalOperationWrite", "200", "Recheck operation ownership, approval and recovery fence before native dispatch", true, true, []string{"sha256", "lease", "mode"}},
 		{"POST " + operationItemRoute + "/renew", "renewLocalOperationLease", "200", "Renew an active local operation lease", true, true, []string{"sha256", "lease", "mode"}},
-		{"PUT " + operationItemRoute + "/receipt", "recordLocalOperationReceipt", "200", "Record the observed outcome of a local operation, including verified recovery measurements", true, true, []string{"sha256", "status", "state", "lease", "recovery"}},
+		{"PUT " + operationItemRoute + "/receipt", "recordLocalOperationReceipt", "200", "Record the observed outcome of a local operation, including verified recovery measurements", true, true, []string{"sha256", "status", "state", "lease", "recovery", "native_lnmp_database"}},
 	} {
 		op := makeOp(route.id, route.status, route.description, route.write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid local operation request"}
@@ -154,6 +154,12 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 			}
 			if _, exists := properties["recovery"]; exists {
 				properties["recovery"] = recoveryEvidenceSchema()
+			}
+			if _, exists := properties["native_lnmp_database"]; exists {
+				properties["native_lnmp_database"] = openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+					"format_version": {Type: "integer"}, "operation_id": openapi.String, "plan_sha256": openapi.String,
+					"directory_sha256": openapi.String, "mysql_server_sha256": openapi.String,
+				}}
 			}
 			if _, exists := properties["plan"]; exists {
 				properties["plan"] = openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{

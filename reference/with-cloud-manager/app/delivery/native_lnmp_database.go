@@ -52,6 +52,24 @@ type nativeLNMPDatabase struct {
 }
 
 func loadNativeLNMPDatabase(ctx context.Context, bootstrap string) (nativeLNMPDatabase, error) {
+	d, err := describeNativeLNMPDatabase(bootstrap)
+	if err != nil {
+		return nativeLNMPDatabase{}, err
+	}
+	if checkProjectArtifact(ctx, d.site.MySQL.Path, d.site.MySQL.SHA256, true) != nil ||
+		checkProjectArtifact(ctx, d.bootstrap.Client.Path, d.bootstrap.Client.SHA256, true) != nil {
+		return nativeLNMPDatabase{}, errors.Join(errLNMPDatabase, ctx.Err())
+	}
+	appPassword, err := readLNMPPassword(d.site.Password)
+	adminPassword, adminErr := readLNMPPassword(d.bootstrap.AdminPassword)
+	if err != nil || adminErr != nil || subtle.ConstantTimeCompare([]byte(appPassword), []byte(adminPassword)) == 1 {
+		return nativeLNMPDatabase{}, errLNMPDatabase
+	}
+	d.appPassword, d.adminPassword = appPassword, adminPassword
+	return d, nil
+}
+
+func describeNativeLNMPDatabase(bootstrap string) (nativeLNMPDatabase, error) {
 	var input NativeLNMPDatabaseBootstrap
 	var site NativeLNMPProfile
 	if err := DecodeFile(bootstrap, &input); err != nil {
@@ -60,16 +78,8 @@ func loadNativeLNMPDatabase(ctx context.Context, bootstrap string) (nativeLNMPDa
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 || DecodeFile(input.Site, &site) != nil ||
 		!validNativeLNMPDatabaseSite(site) || input.AdminPassword == site.Password ||
 		!validUnitPath(input.Client.Path) || !validUnitPath(input.AdminPassword) ||
+		!hexDigestPattern.MatchString(site.MySQL.SHA256) || !hexDigestPattern.MatchString(input.Client.SHA256) ||
 		!disjointSnapshotLocations(input.AdminPassword, site.MySQLData) {
-		return nativeLNMPDatabase{}, errLNMPDatabase
-	}
-	if checkProjectArtifact(ctx, site.MySQL.Path, site.MySQL.SHA256, true) != nil ||
-		checkProjectArtifact(ctx, input.Client.Path, input.Client.SHA256, true) != nil {
-		return nativeLNMPDatabase{}, errors.Join(errLNMPDatabase, ctx.Err())
-	}
-	appPassword, err := readLNMPPassword(site.Password)
-	adminPassword, adminErr := readLNMPPassword(input.AdminPassword)
-	if err != nil || adminErr != nil || subtle.ConstantTimeCompare([]byte(appPassword), []byte(adminPassword)) == 1 {
 		return nativeLNMPDatabase{}, errLNMPDatabase
 	}
 	account, err := user.Lookup(site.MySQLUser)
@@ -81,7 +91,7 @@ func loadNativeLNMPDatabase(ctx context.Context, bootstrap string) (nativeLNMPDa
 	if uidErr != nil || gidErr != nil || uid <= 0 || gid < 0 {
 		return nativeLNMPDatabase{}, errLNMPDatabase
 	}
-	return nativeLNMPDatabase{site: site, bootstrap: input, uid: uid, gid: gid, appPassword: appPassword, adminPassword: adminPassword}, nil
+	return nativeLNMPDatabase{site: site, bootstrap: input, uid: uid, gid: gid}, nil
 }
 
 func validNativeLNMPDatabaseSite(p NativeLNMPProfile) bool {

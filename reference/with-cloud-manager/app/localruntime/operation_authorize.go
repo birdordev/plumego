@@ -175,6 +175,11 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 			return Operation{}, err
 		}
 	}
+	if op.Plan.Kind == nativeLNMPDatabaseKind {
+		if err := checkNativeLNMPDatabaseCatalog(ctx, tx, scope, id, op.Plan); err != nil {
+			return Operation{}, err
+		}
+	}
 	if op.Plan.Kind == nativeLNMPPackageKind {
 		if err := checkNativeLNMPPackageCatalog(ctx, tx, scope, id, op.Plan); err != nil {
 			return Operation{}, err

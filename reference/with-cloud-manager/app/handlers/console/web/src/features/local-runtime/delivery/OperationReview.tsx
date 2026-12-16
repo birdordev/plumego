@@ -102,6 +102,9 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       [translate('delivery.claim_until'), entry.claim_until ? dateText(entry.claim_until) : '—'],
       [translate('delivery.run_until'), entry.run_until ? dateText(entry.run_until) : '—'],
       [translate('pod.release_receipt'), receipt ? operationReceiptLabel(plan.kind, receipt.state) : '—'],
+      ...(receipt?.native_lnmp_database ? [
+        [translate('delivery.lnmp_database_identity'), <code>{receipt.native_lnmp_database.mysql_server_sha256}</code>] as const,
+      ] : []),
       ...(receipt?.native_lnmp_release ? nativeLNMPReleaseFields(receipt.native_lnmp_release) : []),
       ...(receipt?.certificate_issued ? [
         [translate('certificates.fingerprint'), <code>{receipt.certificate_issued.leaf_sha256}</code>],

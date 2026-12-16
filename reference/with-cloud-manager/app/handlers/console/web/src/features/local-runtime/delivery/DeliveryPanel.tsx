@@ -15,6 +15,7 @@ import { SiteCatalog } from './SiteCatalog'
 import { EngineResourcesPanel } from './engine-resources/EngineResourcesPanel'
 import { ContainerLifecyclePanel } from './container-lifecycle/ContainerLifecyclePanel'
 import { RetirementPanel } from './retirement/RetirementPanel'
+import { NativeLNMPDatabasePanel } from './native-lnmp/NativeLNMPDatabasePanel'
 import { NativeLNMPPackagePanel } from './native-lnmp/NativeLNMPPackagePanel'
 import { NativeLNMPPanel } from './native-lnmp/NativeLNMPPanel'
 import { SelfSignedCertificatePanel } from './certificates/SelfSignedCertificatePanel'
@@ -37,7 +38,7 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
   const [after, setAfter] = useState('')
   const [revision, setRevision] = useState(0)
   const [entry, select] = useState<LocalOperation>()
-  const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'gateway-access' | 'gateway-release' | 'podman' | 'container-lifecycle' | 'retirement' | 'native-lnmp' | 'lnmp-packages' | 'certificate' | 'certificate-acme' | 'certificate-self-signed' | 'pvc-recovery' | 'site-recovery' | 'pitr' | 'clickhouse' | 'cache-aof' | 'project-runtime'>()
+  const [preflight, showPreflight] = useState<'compose' | 'firewall' | 'gateway-access' | 'gateway-release' | 'podman' | 'container-lifecycle' | 'retirement' | 'native-lnmp' | 'lnmp-packages' | 'lnmp-database' | 'certificate' | 'certificate-acme' | 'certificate-self-signed' | 'pvc-recovery' | 'site-recovery' | 'pitr' | 'clickhouse' | 'cache-aof' | 'project-runtime'>()
   const [projectView, showProjects] = useState<{ name?: string }>()
   const [composeView, showComposeProject] = useState<ReturnType<typeof composeOperationProject>>()
   function openComposeProject(operation: LocalOperation) {
@@ -83,6 +84,8 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
         onClick={() => showPreflight((open) => open === 'retirement' ? undefined : 'retirement')}>{translate('delivery.retirement_workbench')}</button>
       <button type="button" aria-expanded={preflight === 'lnmp-packages'}
         onClick={() => showPreflight((open) => open === 'lnmp-packages' ? undefined : 'lnmp-packages')}>{translate('delivery.lnmp_packages')}</button>
+      <button type="button" aria-expanded={preflight === 'lnmp-database'}
+        onClick={() => showPreflight((open) => open === 'lnmp-database' ? undefined : 'lnmp-database')}>{translate('delivery.lnmp_database_init')}</button>
       <button type="button" aria-expanded={preflight === 'native-lnmp'}
         onClick={() => showPreflight((open) => open === 'native-lnmp' ? undefined : 'native-lnmp')}>{translate('delivery.lnmp_release')}</button>
       <button type="button" aria-expanded={preflight === 'certificate'}
@@ -110,6 +113,7 @@ export function DeliveryPanel({ connector, observedAt, initialOperation }: {
     {preflight === 'podman' ? <EngineResourcesPanel connector={connector} runtime="podman" saved={saved} /> : null}
     {preflight === 'container-lifecycle' ? <ContainerLifecyclePanel connector={connector} saved={saved} /> : null}
     {preflight === 'lnmp-packages' ? <NativeLNMPPackagePanel connector={connector} saved={saved} /> : null}
+    {preflight === 'lnmp-database' ? <NativeLNMPDatabasePanel connector={connector} saved={saved} /> : null}
     {preflight === 'native-lnmp' ? <NativeLNMPPanel connector={connector} saved={saved} /> : null}
     {preflight === 'certificate-self-signed' ? <SelfSignedCertificatePanel connector={connector} saved={saved} /> : null}
     {preflight === 'certificate' || preflight === 'certificate-acme' ?
