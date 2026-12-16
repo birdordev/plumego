@@ -98,6 +98,9 @@ func (p MySQLArchiveProfile) archiveClosedLogs(ctx context.Context, prefix strin
 	if err != nil || next < earliest || next > active || active-first > mysqlArchiveLimit {
 		return MySQLArchiveReceipt{}, errMySQLArchive
 	}
+	if err := clearPendingDatabaseLog(dst); err != nil {
+		return MySQLArchiveReceipt{}, errors.Join(errMySQLArchive, err)
+	}
 	if next > first && next > earliest {
 		name := mysqlLogName(prefix, next-1)
 		if err := compareMySQLArchiveTail(ctx, src, dst, name); err != nil {
@@ -115,6 +118,15 @@ func (p MySQLArchiveProfile) archiveClosedLogs(ctx context.Context, prefix strin
 			return result, err
 		}
 		result.Archived = append(result.Archived, entry)
+	}
+	if len(result.Archived) == 0 {
+		// 上次可能已链接最后一份日志，但尚未把目录项同步到磁盘。
+		if err := syncWorkspaceFolder(dst); err != nil {
+			return result, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return result, err
 	}
 	result.NextLog = mysqlLogName(prefix, next)
 	result.CaughtUp = next == active
@@ -205,7 +217,8 @@ func mysqlArchiveNext(root *os.Root, identity mysqlArchiveIdentity, prefix strin
 	if err != nil {
 		return 0, err
 	}
-	names, err := file.Readdirnames(mysqlArchiveLimit + 2)
+	limit := mysqlArchiveLimit + databaseLogTemporaryAllowance + 2
+	names, err := file.Readdirnames(limit)
 	if errors.Is(err, io.EOF) {
 		err = nil
 	}
@@ -218,8 +231,11 @@ func mysqlArchiveNext(root *os.Root, identity mysqlArchiveIdentity, prefix strin
 		switch {
 		case name == mysqlArchiveMarker:
 			bound = true
-		case strings.HasPrefix(name, ".db-log-"):
-			continue
+		case isDatabaseLogPending(name):
+			info, err := root.Lstat(name)
+			if err != nil || !privateDatabaseLog(info) {
+				return 0, errors.Join(errMySQLArchive, err)
+			}
 		default:
 			base, seq := mysqlLogNumber(name)
 			info, err := root.Lstat(name)
@@ -229,7 +245,7 @@ func mysqlArchiveNext(root *os.Root, identity mysqlArchiveIdentity, prefix strin
 			numbers = append(numbers, seq)
 		}
 	}
-	if len(names) >= mysqlArchiveLimit+2 {
+	if len(names) >= limit || len(numbers) > mysqlArchiveLimit {
 		return 0, errMySQLArchive
 	}
 	if bound {
@@ -277,8 +293,15 @@ func compareMySQLArchiveTail(ctx context.Context, src, archive *os.Root, name st
 	if err != nil {
 		return err
 	}
-	if streamWorkspaceCopy(ctx, io.Discard, file, info, expected) != nil {
-		return errMySQLArchive
+	if err := streamWorkspaceCopy(ctx, io.Discard, file, info, expected); err != nil {
+		return errors.Join(errMySQLArchive, err)
+	}
+	if err := target.Sync(); err != nil {
+		return err
+	}
+	current, err := archive.Lstat(name)
+	if err != nil || !sameIntegrityNode(targetInfo, current) {
+		return errors.Join(errMySQLArchive, err)
 	}
 	return nil
 }

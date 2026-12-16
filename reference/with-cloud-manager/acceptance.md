@@ -521,6 +521,8 @@ S3、SFTP 和 WebDAV 均复验了完整性失败后的配置降级。同一时�
 
 在同版本的独立 Linux arm64 实例复验摘要计算后的授权栅栏。两种引擎均用真实数据回放通过 `TestLiveMySQLPITRApproval` 或 `TestLivePostgresPITRApproval`。连接器在发布前的第二次授权被拒绝时，目标目录仍不存在。重新批准后，恢复可发布，只读对账返回同一份回执。发布助手测试同时拦截第二次授权期间对暂存回执的改写。
 
+PostgreSQL 18.4 使用真实 `archive_command` 验证归档文件已发布但命令未确认成功的故障窗口。重试返回 `created=false`，原 WAL 内容与摘要一致，暂存文件消失后数据库记录 `.done`。MySQL 8.4.13 使用真实关闭的 binlog 与同版校验工具，复验上次暂存遗留、同一位置无新日志的归档结果和原日志摘要。WAL 冻结回归验证暂存文件不进入审批摘要或恢复目标，暂存位置的符号链接仍会被拒绝。
+
 ## Redis 与 Valkey AOF 恢复验收记录
 
 2026-12-16 在隔离的 Ubuntu arm64 和 Docker 29.1.3 上，用 Redis 7.0.15、Valkey 8.0.6 的真实二进制构建固定摘要的测试镜像。`TestLiveCacheAOFRestore` 通过 Redis 和 Valkey 的三分片恢复以及 Redis 单节点恢复。集群各覆盖全部 16384 个槽位，并核对恢复键、业务样本和剩余 TTL。授权期间隔离网络出现额外容器时，操作拒绝派发。单节点最终授权期间新增的测试键阻止生成成功回执。

@@ -36,9 +36,17 @@ func TestPostgresWALArchiveBindsClusterAndReplaysWithoutOverwrite(t *testing.T) 
 		t.Fatal(err)
 	}
 	for _, first := range []bool{true, false} {
+		if !first {
+			if err := os.WriteFile(filepath.Join(archive, databaseLogPending), []byte("interrupted write"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		archived, err := ArchivePostgresWAL(t.Context(), profile, name)
 		if err != nil || archived.Created != first || archived.SHA256 != sum([]byte("valid history")) {
 			t.Fatalf("unexpected archive receipt: %+v %v", archived, err)
+		}
+		if _, err := os.Lstat(filepath.Join(archive, databaseLogPending)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("staging file survived successful archive: %v", err)
 		}
 	}
 	if err := os.WriteFile(source, []byte("other history"), 0600); err != nil {

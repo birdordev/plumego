@@ -36,7 +36,7 @@ type postgresArchiveIdentity struct {
 	SegmentBytes int64  `json:"segment_bytes"`
 }
 
-func ArchivePostgresWAL(ctx context.Context, profile, name string) (PostgresArchiveReceipt, error) {
+func ArchivePostgresWAL(ctx context.Context, profile, name string) (_ PostgresArchiveReceipt, retErr error) {
 	var p PostgresArchiveProfile
 	if err := DecodeFile(profile, &p); err != nil {
 		return PostgresArchiveReceipt{}, err
@@ -57,7 +57,7 @@ func ArchivePostgresWAL(ctx context.Context, profile, name string) (PostgresArch
 	if err != nil {
 		return PostgresArchiveReceipt{}, err
 	}
-	defer func() { _ = source.Close() }()
+	defer func() { retErr = errors.Join(retErr, source.Close()) }()
 	if !postgresWALCompleted(source, name) {
 		return PostgresArchiveReceipt{}, errPostgresArchive
 	}
@@ -65,7 +65,7 @@ func ArchivePostgresWAL(ctx context.Context, profile, name string) (PostgresArch
 	if err != nil {
 		return PostgresArchiveReceipt{}, err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	if info.Mode().Perm()&0077 != 0 || info.Size() <= 0 || segment && info.Size() != identity.SegmentBytes || !segment && info.Size() > 64<<10 {
 		return PostgresArchiveReceipt{}, errPostgresArchive
 	}
@@ -73,13 +73,16 @@ func ArchivePostgresWAL(ctx context.Context, profile, name string) (PostgresArch
 	if err != nil {
 		return PostgresArchiveReceipt{}, err
 	}
-	defer func() { _ = errors.Join(lock.Close(), archive.Close()) }()
+	defer func() { retErr = errors.Join(retErr, lock.Close(), archive.Close()) }()
 	if err := bindPostgresArchive(archive, identity); err != nil {
 		return PostgresArchiveReceipt{}, err
 	}
+	if err := clearPendingDatabaseLog(archive); err != nil {
+		return PostgresArchiveReceipt{}, errors.Join(errPostgresArchive, err)
+	}
 	receipt, err := archiveDatabaseLogFile(ctx, archive, name, file, info, nil)
 	if errors.Is(err, errDatabaseLogArchive) {
-		return PostgresArchiveReceipt{}, errPostgresArchive
+		return PostgresArchiveReceipt{}, errors.Join(errPostgresArchive, err)
 	}
 	return PostgresArchiveReceipt(receipt), err
 }

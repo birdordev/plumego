@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 )
 
@@ -16,8 +17,9 @@ func (p PostgresPITRApprovalProfile) freezeWAL(ctx context.Context, destination 
 		return "", err
 	}
 	defer func() { retErr = errors.Join(retErr, source.Close()) }()
-	entries, err := os.ReadDir(source.Name())
-	if err != nil || len(entries) == 0 || len(entries) > 4096 {
+	const maxWALFiles = 4096
+	entries, err := fs.ReadDir(source.FS(), ".")
+	if err != nil || len(entries) == 0 || len(entries) > maxWALFiles+databaseLogTemporaryAllowance {
 		return "", errPostgresPITR
 	}
 	var target *os.Root
@@ -32,14 +34,30 @@ func (p PostgresPITRApprovalProfile) freezeWAL(ctx context.Context, destination 
 		defer func() { retErr = errors.Join(retErr, target.Close()) }()
 	}
 	digest := sha256.New()
-	remaining, segments := p.Restore.MaxBytes, 0
+	remaining, segments, files := p.Restore.MaxBytes, 0, 0
 	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		name := entry.Name()
 		switch {
 		case postgresSegmentName.MatchString(name):
 			segments++
 		case name == postgresArchiveMarker, postgresArchiveMeta.MatchString(name):
+		case isDatabaseLogPending(name):
+			info, err := source.Lstat(name)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil || !privateDatabaseLog(info) {
+				return "", errors.Join(errPostgresPITR, err)
+			}
+			continue
 		default:
+			return "", errPostgresPITR
+		}
+		files++
+		if files > maxWALFiles {
 			return "", errPostgresPITR
 		}
 		fingerprint, size, err := freezePostgresWALFile(ctx, source, target, name, remaining)
