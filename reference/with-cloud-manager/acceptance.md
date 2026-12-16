@@ -598,3 +598,7 @@ Chrome 使用接口夹具模拟已受理的归档或解压请求丢失响应。�
 - [盘点、资产查询和操作受理容量验收](docs/acceptance/inventory-and-capacity.md)
 - [跨环境利用率与容量验收](docs/acceptance/hybrid-runtime.md)
 - [Kubernetes 订阅、节点池和工作负载验收](docs/acceptance/kubernetes.md)
+
+### 站点恢复告警
+
+隔离 PostgreSQL 下的 `TestAcceptanceRecoveryAlerts` 通过真实审批、领取、写入授权与构造的 MySQL、PostgreSQL 时间点恢复回执验证超限、跨类型隔离与达标结案。数据库夹具补测迟到记录、取消、审批拒绝、缺少测量和撤销连接器。签名 Webhook 与本地 TLS SMTP 各收到两组触发及结案事件。Chrome 在模拟告警接口下验证三种语言的超限、缺少实测文案与恢复台账链接。未连接机房数据库执行恢复。

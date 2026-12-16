@@ -868,6 +868,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := localruntime.MigratePostgresWALAlerts(ctx, db); err != nil {
 		return fmt.Errorf("PostgreSQL WAL alert migration: %w", err)
 	}
+	if err := localruntime.MigrateRecoveryAlerts(ctx, db); err != nil {
+		return fmt.Errorf("recovery alert migration: %w", err)
+	}
 	if err := operations.MigrateLoadBalancerTLSPolicy(ctx, db); err != nil {
 		return errors.New("load balancer TLS policy migration failed")
 	}

@@ -1,4 +1,5 @@
 {
+  "recovery_ledger.alert": "復原目標超限或缺少實測",
   "recovery_ledger.title": "站點復原台帳",
   "recovery_ledger.intro": "查詢各站點連接器的復原審批、實測資料遺失時間與復原耗時。",
   "recovery_ledger.operation": "復原操作",

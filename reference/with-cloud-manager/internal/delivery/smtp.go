@@ -142,6 +142,14 @@ func (m *mailDestination) send(ctx context.Context, c claim) settlement {
 			message += "Trigger: Snapshot byte limit exceeded. Check remaining quota and snapshot size.\r\n"
 		}
 	}
+	if alert.Rule == "local_recovery_objectives_unhealthy" {
+		switch alert.SourceStatus {
+		case "missed":
+			message += "Trigger: Recovery exceeded the approved RPO or RTO. Check the recovery ledger.\r\n"
+		case "unmeasured":
+			message += "Trigger: Recovery ended without a measurement. Check the recovery ledger.\r\n"
+		}
+	}
 	err := m.deliver(ctx, message)
 	if err == nil {
 		return settlement{state: "delivered"}

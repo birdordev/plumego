@@ -39,6 +39,15 @@ export function monitorFreshnessLabel(rule: string) {
 
 export const protectionScheduleAlertRule = 'local_protection_schedule_unhealthy'
 export const mysqlArchiveAlertRule = 'local_mysql_binlog_archive_unhealthy'
+export const recoveryAlertRule = 'local_recovery_objectives_unhealthy'
+
+export function recoveryAlertSource(rule: string, source?: string) {
+  if (rule !== recoveryAlertRule) return
+  if (source === 'missed') return translate('delivery.recovery_objectives_missed')
+  if (source === 'unmeasured') return translate('recovery_ledger.missing_readback')
+  return translate('recovery_ledger.alert')
+}
+
 const postgresWALAlertRule = 'local_postgres_wal_archive_unhealthy'
 
 export function siteProtectionKind(rule: string) {
@@ -89,6 +98,7 @@ const projectAlertRules = {
   website_tls_health: translate('certificates.alert_rule'),
   [protectionScheduleAlertRule]: translate('protection_status.alert'),
   [mysqlArchiveAlertRule]: translate('mysql_archive.alert'),
+  [recoveryAlertRule]: translate('recovery_ledger.alert'),
   [postgresWALAlertRule]: translate('postgres_wal.alert'),
   website_traffic_source_unhealthy: translate('website_health.alert'),
   website_traffic_threshold: translate('traffic.threshold_alert'),
@@ -192,6 +202,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
     if (reason === 'aligned') return translate('container_threshold.aligned')
     if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
   }
+  if (rule === recoveryAlertRule) {
+    if (reason === 'aligned') return translate('recovery_ledger.objectives_met')
+    if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
+  }
   if (rule === protectionScheduleAlertRule) {
     if (reason === 'aligned') return translate('protection_status.recovered')
     if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
@@ -262,7 +276,7 @@ export function hostThresholdAlertSource(rule: string, source: string | undefine
 export function alertTitle(rule: string, source: string | undefined) {
   if (rule === 'website_traffic_threshold' && source && trafficAlertSources[source]) return trafficAlertSources[source]
   if (rule === podNamespaceThresholdRule) return podThresholdLabel(source)
-  return siteProtectionAlertReason(rule, source) ?? siteMalwareAlertLabel(rule, source) ?? hostThresholdAlertSource(rule, source) ?? websiteTLSAlertSource(rule, source) ?? kubernetesAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
+  return recoveryAlertSource(rule, source) ?? siteProtectionAlertReason(rule, source) ?? siteMalwareAlertLabel(rule, source) ?? hostThresholdAlertSource(rule, source) ?? websiteTLSAlertSource(rule, source) ?? kubernetesAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
 }
 
 const conditionSources: Readonly<Partial<Record<string, string>>> = {

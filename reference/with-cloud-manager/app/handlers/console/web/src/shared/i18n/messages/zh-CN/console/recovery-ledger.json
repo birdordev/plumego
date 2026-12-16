@@ -1,4 +1,5 @@
 {
+  "recovery_ledger.alert": "恢复目标超限或缺少实测",
   "recovery_ledger.title": "站点恢复台账",
   "recovery_ledger.intro": "查询各站点连接器的恢复审批、实测数据丢失时间与恢复耗时。",
   "recovery_ledger.operation": "恢复操作",

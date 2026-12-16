@@ -620,6 +620,9 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	get("/readyz", http.StatusServiceUnavailable, "storage is unavailable")
+	if err := localruntime.MigrateRecoveryAlerts(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	if err := alerts.MigrateMaintenance(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}

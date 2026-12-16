@@ -1,4 +1,5 @@
 {
+  "recovery_ledger.alert": "Recovery objective or measurement failure",
   "recovery_ledger.title": "Site recovery ledger",
   "recovery_ledger.intro": "Find recovery approvals across site connectors and review measured data loss and recovery time.",
   "recovery_ledger.operation": "Recovery operation",
