@@ -40,6 +40,8 @@ type recoveryLedgerEntry struct {
 	Status         string                  `json:"status"`
 	CreatedAt      time.Time               `json:"created_at"`
 	ApproveUntil   *time.Time              `json:"approved_until,omitempty"`
+	RTODeadlineAt  time.Time               `json:"rto_deadline_at,omitzero"`
+	OverdueAsOf    time.Time               `json:"overdue_as_of,omitzero"`
 	Reconciliation bool                    `json:"reconciliation,omitempty"`
 	ReceiptState   string                  `json:"receipt_state,omitempty"`
 	Budget         *recoveryLedgerBudget   `json:"budget,omitempty"`
@@ -51,6 +53,7 @@ type recoveryLedgerCursor struct {
 	CreatedAt   time.Time `json:"at"`
 	Connector   string    `json:"connector"`
 	ID          string    `json:"id"`
+	AsOf        time.Time `json:"as_of,omitzero"`
 	Fingerprint string    `json:"scope"`
 }
 
@@ -91,6 +94,16 @@ func (s Store) recoveryLedger(ctx context.Context, token string, scope identity.
 		if err != nil {
 			return err
 		}
+		var now time.Time
+		if err := tx.QueryRowContext(ctx, `SELECT transaction_timestamp()`).Scan(&now); err != nil {
+			return err
+		}
+		if cursor.AsOf.After(now) {
+			return ErrInvalid
+		}
+		if cursor.AsOf.IsZero() {
+			cursor.AsOf = now.UTC()
+		}
 		for {
 			batch, err := query.readBatch(ctx, tx, scope, cursor)
 			if err != nil {
@@ -98,6 +111,7 @@ func (s Store) recoveryLedger(ctx context.Context, token string, scope identity.
 			}
 			for _, entry := range batch {
 				cursor.CreatedAt, cursor.Connector, cursor.ID = entry.CreatedAt, entry.Connector, entry.ID
+				entry.assessDeadline(cursor.AsOf)
 				if !entry.matchesOutcome(query.Outcome) {
 					continue
 				}

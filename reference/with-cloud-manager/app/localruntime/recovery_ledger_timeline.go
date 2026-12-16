@@ -54,3 +54,28 @@ func (e *recoveryLedgerEntry) setTimeline(timeline recoveryLedgerTimeline, readB
 	}
 	return nil
 }
+
+// 截止时间只用于提示等待中的风险。只有站点回读证据可以判定实测超限。
+func (e *recoveryLedgerEntry) assessDeadline(asOf time.Time) {
+	if e.Timeline == nil || e.Budget == nil || e.Budget.MaxRTOMS <= 0 {
+		return
+	}
+	start := e.Timeline.FailureAt
+	if e.Kind == "site-project-data-restore" {
+		start = e.Timeline.StartedAt
+	}
+	if start.IsZero() {
+		return
+	}
+	// 毫秒预算可能超过 time.Duration 的范围，先用秒判断能否表示为 RFC3339。
+	seconds := start.Unix() + e.Budget.MaxRTOMS/1000
+	nanos := int64(start.Nanosecond()) + (e.Budget.MaxRTOMS%1000)*int64(time.Millisecond)
+	deadline := time.Unix(seconds, nanos).UTC()
+	if deadline.Year() > 9999 {
+		return
+	}
+	e.RTODeadlineAt = deadline
+	if e.verifiedOutcome() == "pending" && asOf.After(deadline) {
+		e.OverdueAsOf = asOf.UTC()
+	}
+}

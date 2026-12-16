@@ -133,3 +133,19 @@ test('导出待对账写入时保留原始结果，不生成实测数据', async
     assert.equal(entry.measurement, undefined)
   }
 })
+
+test('逾期等待保留判断时刻与对账标记，不生成实测超限结论', async (t) => {
+  const record = { ...item('late'), status: 'uncertain', measurement: undefined, reconciliation: true,
+    timeline: { failure_at: timestamp }, rto_deadline_at: '2026-12-15T12:00:00.090Z', overdue_as_of: '2026-12-15T12:00:00.090001Z' }
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    assert.equal(path, base + '/recovery-operations?outcome=overdue')
+    return envelope([record])
+  })
+  const report = await collectRecoveryReport(base, scope, 'outcome=overdue', new AbortController().signal)
+  const [entry] = report.items
+  assert.equal(entry.outcome, 'pending')
+  assert.equal(entry.breach, undefined)
+  assert.equal(entry.reconciliation, true)
+  assert.equal(entry.rto_deadline_at, record.rto_deadline_at)
+  assert.equal(entry.overdue_as_of, record.overdue_as_of)
+})

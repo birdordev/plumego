@@ -25,6 +25,7 @@ FROM (
         AND ($12='' OR plan->>'target'=$12)
         AND CASE $9
             WHEN '' THEN true
+            WHEN 'overdue' THEN outcome='pending'
             WHEN 'reconciliation' THEN status IN ('claimed','uncertain') AND dispatch_at IS NOT NULL AND reconciliation
             WHEN 'unmeasured' THEN outcome IN ('unmeasured','met','missed')
             WHEN 'missed_rpo' THEN outcome='missed'

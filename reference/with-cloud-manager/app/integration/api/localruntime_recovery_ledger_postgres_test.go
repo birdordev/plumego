@@ -27,11 +27,13 @@ type recoveryLedgerTestPage struct {
 }
 
 type recoveryLedgerTestEntry struct {
-	Reconciliation bool   `json:"reconciliation"`
-	ID             string `json:"id"`
-	Connector      string `json:"connector"`
-	Kind           string `json:"kind"`
-	Status         string `json:"status"`
+	RTODeadlineAt  time.Time `json:"rto_deadline_at"`
+	OverdueAsOf    time.Time `json:"overdue_as_of"`
+	Reconciliation bool      `json:"reconciliation"`
+	ID             string    `json:"id"`
+	Connector      string    `json:"connector"`
+	Kind           string    `json:"kind"`
+	Status         string    `json:"status"`
 	Budget         *struct {
 		MaxRPOMS int64 `json:"max_rpo_ms,string"`
 		MaxRTOMS int64 `json:"max_rto_ms,string"`
@@ -144,6 +146,7 @@ func TestAcceptanceRecoveryLedger(t *testing.T) {
 	assertRecoveryLedgerCache(t, send)
 	assertRecoveryLedgerOutcomeFilters(t, db, send)
 	assertRecoveryLedgerDateFilters(t, db, send)
+	assertOverdueRecoveryReceipt(t, send)
 }
 
 func TestRecoveryLedgerInvalidProofPages(t *testing.T) {
@@ -271,6 +274,31 @@ func assertRecoveryLedgerOutcomeFilters(t *testing.T, db *sql.DB, send diagnosti
 		seen[item.ID] = true
 	}
 	send("GET", strings.Replace(pending, "outcome=pending", "outcome=missed", 1)+follow, "viewer", "", 400, nil)
+	const overdue = recoveryLedgerPath + "?connector=site&target=billing&outcome=overdue"
+	send("GET", overdue+follow, "viewer", "", 400, nil)
+	send("GET", strings.Replace(overdue, "/projects/project/", "/projects/restricted/", 1), "viewer", "", 403, nil)
+	var overdueFirst, overdueLast recoveryLedgerTestPage
+	send("GET", overdue, "viewer", "", 200, &overdueFirst)
+	if len(overdueFirst.Items) != 0 {
+		t.Fatal("缺少故障时间时不应推算截止时间")
+	}
+	diagnosticExec(t, db, `UPDATE cmp_local_operations SET plan=jsonb_set(plan,'{manifest}',
+    to_jsonb(((plan->>'manifest')::jsonb || '{"failure_at":"2025-01-02T03:04:05.000123Z"}'::jsonb)::text))
+    WHERE tenant_id='tenant' AND project_id='project' AND connector_id='site' AND operation_id LIKE 'pending-%'`)
+	send("GET", overdue, "viewer", "", 200, &overdueFirst)
+	if len(overdueFirst.Items) != 50 || overdueFirst.Next == "" {
+		t.Fatal("逾期首页缺少记录或游标")
+	}
+	send("GET", overdue+"&after="+overdueFirst.Next, "viewer", "", 200, &overdueLast)
+	if len(overdueLast.Items) != 5 || overdueLast.Next != "" {
+		t.Fatal("逾期末页记录数错误")
+	}
+	for _, row := range append(overdueFirst.Items, overdueLast.Items...) {
+		if !row.OverdueAsOf.After(row.RTODeadlineAt) || !row.OverdueAsOf.Equal(overdueFirst.Items[0].OverdueAsOf) ||
+			row.RTODeadlineAt.Format(time.RFC3339Nano) != "2025-01-02T03:04:15.000123Z" || row.Measurement != nil {
+			t.Fatalf("逾期判定异常 %+v", row)
+		}
+	}
 	const reconcile = recoveryLedgerPath + "?connector=site&outcome=reconciliation"
 	send("GET", reconcile+follow, "viewer", "", 400, nil)
 	check := func(expected bool) {
@@ -301,6 +329,11 @@ func assertRecoveryLedgerOutcomeFilters(t *testing.T, db *sql.DB, send diagnosti
 	send("GET", strings.Replace(reconcile, "/projects/project/", "/projects/restricted/", 1), "viewer", "", 403, nil)
 	diagnosticExec(t, db, update+`status='rejected',receipt=NULL`+where)
 	check(false)
+	var terminal recoveryLedgerTestPage
+	send("GET", overdue+"&status=rejected", "viewer", "", 200, &terminal)
+	if len(terminal.Items) != 0 {
+		t.Fatal("终态操作仍显示为等待逾期")
+	}
 }
 
 func seedRecoveryLedgerActors(t *testing.T, db *sql.DB) map[string]string {
@@ -408,7 +441,7 @@ func assertRecoveryLedgerCache(t *testing.T, send diagnosticSend) {
 	}
 }
 
-func settleLedgerRestore(t *testing.T, send diagnosticSend, plan localruntime.OperationPlan, id string, receipt localruntime.OperationReceipt) {
+func authorizeLedgerRestore(t *testing.T, send diagnosticSend, plan localruntime.OperationPlan, id string) string {
 	t.Helper()
 	operations := editConnector + "/operations"
 	send("POST", operations, "admin", workspaceJSON(t, localruntime.OperationInput{ID: id, Plan: plan}), 201, nil)
@@ -420,10 +453,22 @@ func settleLedgerRestore(t *testing.T, send diagnosticSend, plan localruntime.Op
 		t.Fatalf("recovery %s was not claimed", id)
 	}
 	send("POST", path+"/authorize", "agent", workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": work.Lease}), 200, nil)
+	return work.Lease
+}
+
+func settleLedgerRestore(t *testing.T, send diagnosticSend, plan localruntime.OperationPlan, id string, receipt localruntime.OperationReceipt) {
+	t.Helper()
+	lease := authorizeLedgerRestore(t, send, plan, id)
+	writeLedgerReceipt(t, send, id, lease, receipt)
+}
+
+func writeLedgerReceipt(t *testing.T, send diagnosticSend, id, lease string, receipt localruntime.OperationReceipt) {
+	t.Helper()
+	path := editConnector + "/operations/" + id
 	body := struct {
 		localruntime.OperationReceipt
 		Lease string `json:"lease"`
-	}{OperationReceipt: receipt, Lease: work.Lease}
+	}{OperationReceipt: receipt, Lease: lease}
 	send("PUT", path+"/receipt", "agent", workspaceJSON(t, body), 200, nil)
 }
 
@@ -446,4 +491,42 @@ func assertRecoveryLedgerMeasurement(t *testing.T, get func(string, any), kind, 
 	}
 	t.Fatalf("recovery ledger is missing %s", id)
 	return recoveryLedgerTestEntry{}
+}
+
+func assertOverdueRecoveryReceipt(t *testing.T, send diagnosticSend) {
+	t.Helper()
+	const id = "late-cache"
+	hash := strings.Repeat("b", 64)
+	failure := time.Now().UTC().Add(-time.Minute)
+	approval := delivery.CacheAOFApproval{Name: "late-cache", RecoveryPoint: "late-backup", Engine: "valkey",
+		BindingSHA256: hash, ManifestSHA256: hash, WindowStart: failure.Add(-time.Second), WindowEnd: failure,
+		FailureAt: failure, MaxRPOMS: 5000, MaxRTOMS: 10000,
+		Shards: []delivery.CacheAOFShardSummary{{Name: "primary", Artifact: hash[:12]}}}
+	body, err := json.Marshal(approval)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(body)
+	plan := localruntime.OperationPlan{Kind: "site-cache-aof-restore", Action: "restore", Target: approval.Name,
+		Manifest: string(body), SHA256: hex.EncodeToString(digest[:]), ArtifactSHA256: hash}
+	lease := authorizeLedgerRestore(t, send, plan, id)
+	const url = recoveryLedgerPath + "?connector=site&target=late-cache&outcome="
+	var pending, settled, missed recoveryLedgerTestPage
+	send("GET", url+"overdue", "viewer", "", 200, &pending)
+	if len(pending.Items) != 1 || pending.Items[0].ID != id || pending.Items[0].Measurement != nil {
+		t.Fatal("写入授权后应提示等待逾期")
+	}
+	proof, ok := approval.Evidence(id, plan.SHA256, hash, time.Now().UTC())
+	if !ok || proof.ObjectivesMet {
+		t.Fatal("预期 RTO 超限证据")
+	}
+	writeLedgerReceipt(t, send, id, lease, localruntime.OperationReceipt{
+		SHA256: plan.SHA256, Status: "rejected", State: "recovery_objectives_missed", CacheAOFRestore: &proof,
+	})
+	send("GET", url+"overdue", "viewer", "", 200, &settled)
+	send("GET", url+"missed_rto", "viewer", "", 200, &missed)
+	if len(settled.Items) != 0 || len(missed.Items) != 1 || missed.Items[0].Measurement == nil ||
+		!missed.Items[0].OverdueAsOf.IsZero() || !missed.Items[0].RTODeadlineAt.Equal(pending.Items[0].RTODeadlineAt) {
+		t.Fatal("迟到回执未从等待逾期转为实测超限")
+	}
 }

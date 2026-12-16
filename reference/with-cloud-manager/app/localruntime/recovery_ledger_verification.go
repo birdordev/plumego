@@ -51,6 +51,9 @@ func (e recoveryLedgerEntry) matchesOutcome(filter string) bool {
 	if filter == "" {
 		return true
 	}
+	if filter == "overdue" {
+		return !e.OverdueAsOf.IsZero()
+	}
 	if filter == "reconciliation" {
 		return e.Reconciliation
 	}

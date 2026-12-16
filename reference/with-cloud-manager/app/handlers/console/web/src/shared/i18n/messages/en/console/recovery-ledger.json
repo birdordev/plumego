@@ -1,4 +1,8 @@
 {
+  "recovery_ledger.overdue": "Pending past RTO deadline",
+  "recovery_ledger.overdue_hint": "The RTO deadline has passed without a verified read-back. Check the original operation before retrying.",
+  "recovery_ledger.deadline": "RTO deadline",
+  "recovery_ledger.overdue_as_of": "Overdue as of",
   "recovery_ledger.reconciliation": "Authorized writes awaiting verification",
   "recovery_ledger.reconciliation_hint": "The write is unconfirmed. Check the connector and original receipt before attempting another restore.",
   "recovery_ledger.alert": "Recovery objective or measurement failure",

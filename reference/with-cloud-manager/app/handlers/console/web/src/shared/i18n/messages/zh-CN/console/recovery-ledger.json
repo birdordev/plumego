@@ -1,4 +1,8 @@
 {
+  "recovery_ledger.overdue": "已过 RTO 截止时间，等待读回",
+  "recovery_ledger.overdue_hint": "已过 RTO 截止时间，尚未收到有效回读。请先核对原操作，避免重复恢复。",
+  "recovery_ledger.deadline": "RTO 截止时间",
+  "recovery_ledger.overdue_as_of": "逾期判定时间",
   "recovery_ledger.reconciliation": "已授权写入，待对账",
   "recovery_ledger.reconciliation_hint": "写入结果尚未确认。请检查连接器和原操作回执，避免重复恢复。",
   "recovery_ledger.alert": "恢复目标超限或缺少实测",

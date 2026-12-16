@@ -14,15 +14,19 @@
 
 使用「恢复目标结果」可直接定位超限记录。已设目标且仍在审批、执行或等待核对的操作归为「等待读回」。已设目标且操作已结束、没有实测回执的记录归为「已结束，缺少实测」。旧计划或仅记录实测值的计划归为「未设恢复目标」。恢复目标结果可与操作状态、恢复类型、恢复目标名和连接器组合筛选。目标名取操作计划的 target 字段，区分大小写，按完整名称匹配。
 
+「已过 RTO 截止时间，等待读回」筛选仍在等待、且查询时刻已超过截止时间的记录。截止时间取计划故障时间加 RTO 预算，等于截止时间时仍在预算内。原生项目隔离恢复只有拿到实测执行起点后才能计算截止时间。缺少起点、未设预算或结果超出 RFC3339 日期范围时省略截止时间。
+
+API 和 JSON 报告用 `rto_deadline_at` 记录截止时间，逾期等待时另附 `overdue_as_of`。翻页沿用首次查询的判定时刻，刷新可更新。各页读取当时的操作状态，期间完成的操作会退出逾期等待列表。导出仍标记 `outcome=pending`。回执延迟与实际恢复超时需要分别核查，只有有效回读才能判定实测超限。该筛选不触发重试，也不改变恢复目标告警。
+
 待对账记录在 API 和导出报告中附带 `reconciliation: true`，同时保留原有目标分类和测量状态。
 
 点击「导出恢复报告」可下载 JSON。导出按已应用的筛选条件从第一页收集，最多 2,000 条，保留连接器、操作编号、恢复结果、恢复时间线及十进制毫秒值。超限记录保留原有的 `outcome=missed`，并在 `breach` 字段给出具体超限类型。实测值等于上限时该项达标。报告记录租户、项目、筛选条件和收集起止时间。各页保留查询时的状态，执行中的操作可能在导出期间更新。取消、分页异常或超过上限时不会生成部分报告。
 
 ## API 与升级
 
-台账依赖 `0425_local_recovery_ledger`、`0459_local_project_data_restore_ledger` 和 `0481_local_recovery_alerts`。先完成数据库迁移，再部署支持目标名和超限分类筛选的 API，最后更新控制台。台账沿用项目查看权限。审批对象、制品摘要和各引擎的回执明细见原操作单。
+台账依赖 `0425_local_recovery_ledger`、`0459_local_project_data_restore_ledger` 和 `0481_local_recovery_alerts`。先完成数据库迁移。启用逾期筛选时先更新控制台以兼容新响应字段，再升级 API，升级完成后再使用新筛选。台账沿用项目查看权限。审批对象、制品摘要和各引擎的回执明细见原操作单。
 
-`GET /v1/tenants/{tenant}/projects/{project}/recovery-operations` 支持可选的 `connector`、`target`、`kind`、`status`、`outcome`、`from`、`through` 和 `after`。`outcome` 可取 `met`（达标）、`missed`（所有超限）、`missed_rpo`（仅 RPO 超限）、`missed_rto`（仅 RTO 超限）、`missed_both`（两项均超限）、`pending`（等待读回）、`reconciliation`（已授权写入，待对账）、`unmeasured`（终态缺测）或 `unbudgeted`（未设目标）。`from` 和 `through` 使用 `YYYY-MM-DD`，起始日期不得晚于截止日期。响应按创建时间倒序，每页最多 50 条。下一页使用服务端返回的 `next`，游标绑定项目和筛选条件。同一操作编号在不同连接器下分别显示。返回的 RPO／RTO 数值是十进制字符串，单位为毫秒。可选的 `timeline` 对象返回已记录的 UTC 时间戳，验证回读时间位于 `measurement.read_back_at`。
+`GET /v1/tenants/{tenant}/projects/{project}/recovery-operations` 支持可选的 `connector`、`target`、`kind`、`status`、`outcome`、`from`、`through` 和 `after`。`outcome` 可取 `met`（达标）、`missed`（所有超限）、`missed_rpo`（仅 RPO 超限）、`missed_rto`（仅 RTO 超限）、`missed_both`（两项均超限）、`pending`（等待读回）、`overdue`（已过截止时间仍等待读回）、`reconciliation`（已授权写入，待对账）、`unmeasured`（终态缺测）或 `unbudgeted`（未设目标）。`from` 和 `through` 使用 `YYYY-MM-DD`，起始日期不得晚于截止日期。响应按创建时间倒序，每页最多 50 条。下一页使用服务端返回的 `next`，游标绑定项目和筛选条件。同一操作编号在不同连接器下分别显示。返回的 RPO／RTO 数值是十进制字符串，单位为毫秒。可选的 `timeline` 对象返回已记录的 UTC 时间戳，验证回读时间位于 `measurement.read_back_at`。
 
 ## 恢复目标告警
 

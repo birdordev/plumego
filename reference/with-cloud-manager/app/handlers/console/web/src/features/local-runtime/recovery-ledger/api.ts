@@ -8,7 +8,7 @@ export const recoveryKind = z.enum([
   'site-postgres-restore', 'site-postgres-stream-restore', 'site-mysql-restore', 'site-project-data-restore',
 ])
 export const recoveryStatus = z.enum(['requested', 'approved', 'claimed', 'uncertain', 'succeeded', 'rejected', 'cancelled'])
-export const recoveryOutcome = z.enum(['met', 'missed', 'missed_rpo', 'missed_rto', 'missed_both', 'pending', 'reconciliation', 'unmeasured', 'unbudgeted'])
+export const recoveryOutcome = z.enum(['met', 'missed', 'missed_rpo', 'missed_rto', 'missed_both', 'pending', 'overdue', 'reconciliation', 'unmeasured', 'unbudgeted'])
 export type RecoveryOutcome = z.infer<typeof recoveryOutcome>
 export const recoveryConnector = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u)
 export const recoveryDate = z.iso.date().refine((date) => date >= '0001-01-01')
@@ -20,6 +20,8 @@ const entry = z.strictObject({
   target: recoveryConnector,
   status: recoveryStatus,
   created_at: time,
+  rto_deadline_at: time.optional(),
+  overdue_as_of: time.optional(),
   reconciliation: z.literal(true).optional(),
   approved_until: time.optional(),
   receipt_state: z.string().min(1).max(128).optional(),
