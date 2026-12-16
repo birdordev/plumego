@@ -23,5 +23,16 @@
   "delivery.project_release_readiness": "Readiness check",
   "delivery.project_release_http_readiness": "Stable process and HTTP probe",
   "delivery.project_release_versioned_readiness": "HTTP probe confirms the release version",
-  "delivery.project_release_process_readiness": "Stable process"
+  "delivery.project_release_process_readiness": "Stable process",
+  "delivery.compare_base": "Set baseline",
+  "delivery.compare_release": "Compare to baseline",
+  "delivery.compare_title": "Release history differences",
+  "delivery.compare_from": "Baseline release",
+  "delivery.compare_to": "Comparison release",
+  "delivery.compare_field": "Changed field",
+  "delivery.compare_host": "Host identity digest",
+  "delivery.compare_memory": "Memory limit (MiB)",
+  "delivery.compare_hint": "Select another successful release on any page. This compares historical records only, not the live state.",
+  "delivery.compare_equal": "All comparable release settings match.",
+  "delivery.compare_clear": "Clear comparison"
 }

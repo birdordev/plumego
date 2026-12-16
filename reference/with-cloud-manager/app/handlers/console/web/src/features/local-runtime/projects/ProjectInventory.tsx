@@ -18,7 +18,7 @@ export function ProjectInventory({ connector, initialProject }: { connector: str
   const [revision, refresh] = useState(0)
   const [registering, setRegistering] = useState(false)
 
-  if (project) return <ProjectDetail key={project} connector={connector} project={project} initialEntry={requested} close={() => {
+  if (project) return <ProjectDetail key={connector + '/' + project} connector={connector} project={project} initialEntry={requested} close={() => {
     setProject('')
     setRequested(undefined)
     refresh((value) => value + 1)

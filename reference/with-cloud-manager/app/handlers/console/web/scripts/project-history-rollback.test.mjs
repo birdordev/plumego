@@ -6,11 +6,14 @@ import { test } from 'node:test'
 import { createServer } from 'vite'
 
 const cacheDir = await mkdtemp(join(tmpdir(), 'plumego-project-history-rollback-test.'))
+let successfulRelease, releaseDifferences
 let historyRollback, matchesRollback, matchesRollbackPlan
 try {
   const server = await createServer({ appType: 'custom', cacheDir, optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, ws: false, watch: null } })
   try {
+    ;({ successfulRelease, releaseDifferences } =
+      await server.ssrLoadModule('/src/features/local-runtime/projects/release-comparison.ts'))
     ;({ historyRollback, matchesRollback, matchesRollbackPlan } =
       await server.ssrLoadModule('/src/features/local-runtime/projects/history-rollback.ts'))
   } finally {
@@ -70,4 +73,25 @@ test('uses the effective artifact and unit after deployment limit edits', () => 
   const ref = historyRollback(record, 'billing', { ...observation, versions: [current, { ...target, ...edit }] })
   assert.equal(matchesRollback(ref, rollback), false)
   assert.equal(matchesRollback(ref, { ...rollback, ...edit }), true)
+})
+
+test('compare only successful same-project releases using effective limits and evidence', () => {
+  const base = successfulRelease(entry, 'billing')
+  assert.equal(releaseDifferences(base, base), undefined)
+  assert.equal(successfulRelease(entry, 'other'), undefined)
+  assert.equal(successfulRelease({ ...entry, receipt: { ...receipt, state: 'rolled_back' } }, 'billing'), undefined)
+  assert.equal(successfulRelease({ ...entry, plan: { ...plan, artifact_sha256: digest('8') } }, 'billing'), undefined)
+  const another = { ...entry, id: crypto.randomUUID() }
+  assert.deepEqual(releaseDifferences(base, successfulRelease(another, 'billing')), [])
+  const limits = { memory_mib: 128, cpu_milli: 500 }
+  const edit = { limits, artifact_sha256: digest('6'), fragment_sha256: digest('7') }
+  const modified = { ...manifest, target: { ...target, editable_limits: limits, stop_timeout_seconds: 15,
+    versioned_readiness: true, host_sha256: digest('1') }, limit_edit: edit }
+  const other = successfulRelease({ ...another, plan: { ...plan, artifact_sha256: edit.artifact_sha256,
+    manifest: JSON.stringify(modified) } }, 'billing')
+  assert.deepEqual(releaseDifferences(base, other), ['host', 'artifact', 'fragment', 'cpu', 'memory', 'timeout', 'readiness'])
+  assert.equal(other.values.cpu, 500)
+  assert.equal(other.values.memory, 128)
+  assert.equal(other.values.readiness, 'versioned')
+  assert.equal(releaseDifferences(base, { ...other, target: { ...other.target, name: 'other' } }), undefined)
 })

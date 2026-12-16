@@ -11,6 +11,8 @@ import { SubmitPlan } from '../delivery/SubmitPlan'
 import type { LocalOperation } from '../delivery/api'
 import { operationActionLabel, operationReceiptLabel, operationStatuses } from '../delivery/labels'
 import { dateText } from '../format'
+import { ReleaseComparison } from './ReleaseComparison'
+import { successfulRelease, type SuccessfulRelease } from './release-comparison'
 import { historyRollback, type HistoryRollback } from './history-rollback'
 import { readNativeProject } from './api'
 import { ObservationAge, observedProjectState, projectStartupLabel } from './observation'
@@ -23,6 +25,8 @@ export function ProjectDetail({ connector, project, close, initialEntry }: {
 }) {
   const target = connector + '/native-projects/' + encodeURIComponent(project)
   const operations = connector + '/operations'
+  const [base, setBase] = useState<SuccessfulRelease>()
+  const [comparison, compare] = useState<SuccessfulRelease>()
   const [before, setBefore] = useState('')
   const [revision, refresh] = useState(0)
   const [entry, select] = useState<LocalOperation | undefined>(initialEntry)
@@ -90,7 +94,14 @@ export function ProjectDetail({ connector, project, close, initialEntry }: {
       <summary>{translate('delivery.submit')}</summary>
       <SubmitPlan target={operations} project={project} saved={saved} />
     </details>}
-    <ProjectReleasePage key={revision + ':' + before}
+    {base && <ReleaseComparison base={base} candidate={comparison} clear={() => {
+      setBase(undefined)
+      compare(undefined)
+    }} />}
+    <ProjectReleasePage base={base} choose={(release) => {
+      if (!base) setBase(release)
+      else compare(release)
+    }} key={revision + ':' + before}
       target={target + (before ? '?' + new URLSearchParams({ before }) : '')}
       admin={sessionSnapshot()?.project.role === 'admin'} logs={target + '/logs'}
       project={project} select={select} next={changePage} rollback={(ref) => {
@@ -106,7 +117,8 @@ export function ProjectDetail({ connector, project, close, initialEntry }: {
   </section>
 }
 
-function ProjectReleasePage({ target, admin, logs, select, next, project, rollback }: {
+function ProjectReleasePage({ base, choose, target, admin, logs, select, next, project, rollback }: {
+  base?: SuccessfulRelease; choose: (release: SuccessfulRelease) => void;
   project: string; rollback: (ref: HistoryRollback) => void;
   target: string; admin: boolean; logs: string; select: (operation: LocalOperation) => void; next: (cursor: string) => void;
 }) {
@@ -115,9 +127,13 @@ function ProjectReleasePage({ target, admin, logs, select, next, project, rollba
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { name, observation, connector_status, observed_at, lifecycle_state, releases } = result.data
   function versionCell(entry: LocalOperation) {
+    const release = name === project ? successfulRelease(entry, project) : undefined
     const ref = admin && connector_status === 'online' && !lifecycle_state && name === project
       ? historyRollback(entry, project, observation) : undefined
-    return <>{entry.plan.version ?? '—'} {ref && <button type="button" onClick={() => rollback(ref)}>
+    return <>{entry.plan.version ?? '—'} {release && <button type="button" disabled={base?.id === release.id}
+      onClick={() => choose(release)}>
+      {base ? translate('delivery.compare_release') : translate('delivery.compare_base')}
+    </button>} {ref && <button type="button" onClick={() => rollback(ref)}>
       {translate('delivery.history_rollback', ref.version)}
     </button>}</>
   }

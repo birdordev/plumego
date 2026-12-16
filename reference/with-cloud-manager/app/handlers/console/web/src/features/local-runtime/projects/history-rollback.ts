@@ -1,4 +1,5 @@
 import type { LocalOperation } from '../delivery/api'
+import { successfulRelease } from './release-comparison'
 import { readProjectReleaseManifest, type ProjectReleaseTarget } from './release-schema'
 import type { ProjectObservation } from './schema'
 
@@ -14,18 +15,13 @@ export type HistoryRollback = {
 }
 
 export function historyRollback(entry: LocalOperation, project: string, observation?: ProjectObservation): HistoryRollback | undefined {
-  const { plan, receipt } = entry
   if (!observation || observation.name !== project || observation.state === 'retired' || !observation.current_version ||
-    observation.current_version === plan.version || plan.target !== project || plan.kind !== 'site-project-release' ||
-    !['deploy', 'rollback'].includes(plan.action) || entry.status !== 'succeeded' || receipt?.status !== 'succeeded' ||
-    receipt.state !== 'running' || receipt.sha256 !== plan.sha256) return
-  const release = readProjectReleaseManifest(plan.manifest)
-  if (!release || release.target.action !== plan.action || release.target.name !== project || release.target.version !== plan.version) return
-  const { target, limit_edit } = release
-  const fragment = limit_edit?.fragment_sha256 ?? target.fragment_sha256
-  const artifact = limit_edit?.artifact_sha256 ?? target.artifact_sha256
+    observation.current_version === entry.plan.version) return
+  const release = successfulRelease(entry, project)
+  if (!release) return
+  const { target, fragment, artifact } = release
   const current = observation.versions.find((item) => item.version === observation.current_version)
-  if (!current || current.fragment_sha256 === fragment || artifact !== plan.artifact_sha256 ||
+  if (!current || current.fragment_sha256 === fragment ||
     !observation.versions.some((item) => item.version === target.version && item.runtime === target.runtime && item.fragment_sha256 === fragment)) return
   return { operation: entry.id, name: project, version: target.version, host: target.host_sha256, runtime: target.runtime,
     artifact, fragment, current: current.fragment_sha256 }

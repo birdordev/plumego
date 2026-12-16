@@ -23,5 +23,16 @@
   "delivery.project_release_readiness": "就绪检查",
   "delivery.project_release_http_readiness": "进程稳定并通过 HTTP 探针",
   "delivery.project_release_versioned_readiness": "HTTP 探针核对发布版本",
-  "delivery.project_release_process_readiness": "进程稳定"
+  "delivery.project_release_process_readiness": "进程稳定",
+  "delivery.compare_base": "设为基准",
+  "delivery.compare_release": "与基准对比",
+  "delivery.compare_title": "历史发布差异",
+  "delivery.compare_from": "基准发布",
+  "delivery.compare_to": "对比发布",
+  "delivery.compare_field": "变更项",
+  "delivery.compare_host": "主机身份摘要",
+  "delivery.compare_memory": "内存限制（MiB）",
+  "delivery.compare_hint": "请选择另一次成功发布，可翻页选择。这里只比较发布记录，不代表当前运行状态。",
+  "delivery.compare_equal": "两次发布的可比配置一致。",
+  "delivery.compare_clear": "清除对比"
 }

@@ -23,5 +23,16 @@
   "delivery.project_release_readiness": "就緒檢查",
   "delivery.project_release_http_readiness": "程序穩定並通過 HTTP 探查",
   "delivery.project_release_versioned_readiness": "HTTP 探查核對發行版本",
-  "delivery.project_release_process_readiness": "程序穩定"
+  "delivery.project_release_process_readiness": "程序穩定",
+  "delivery.compare_base": "設為基準",
+  "delivery.compare_release": "與基準比較",
+  "delivery.compare_title": "歷史發佈差異",
+  "delivery.compare_from": "基準發佈",
+  "delivery.compare_to": "比較發佈",
+  "delivery.compare_field": "變更項目",
+  "delivery.compare_host": "主機身分摘要",
+  "delivery.compare_memory": "記憶體限制（MiB）",
+  "delivery.compare_hint": "請選擇另一次成功發佈，可翻頁選擇。這裡只比較發佈記錄，不代表目前執行狀態。",
+  "delivery.compare_equal": "兩次發佈的可比較設定一致。",
+  "delivery.compare_clear": "清除比較"
 }
