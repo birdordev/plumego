@@ -36,3 +36,17 @@ site-delivery pvc-files-fetch -pvc-files /profile/recovery.json \
 取回命令在源 PVC 和原集群不可访问时仍能执行。它在下载前核对固定的清单摘要和原 PVC 身份，校验完整载荷后将归档发布到恢复仓库。重跑会验证已发布的本地归档。取回过程只写仓库，完成后可使用同一配置按[现有流程提交预检和恢复审批](application-delivery.md#pvc-文件级恢复审批与恢复目标)。
 
 设置 `PLUMEGO_SNAPSHOT_RCLONE` 并运行 `go test ./app/delivery -run TestLiveEncryptedPVCFileFetch`，可用本地 S3、SFTP 和 WebDAV 服务复现加密上传、绑定身份取回、归档读回、错配拦截和本地载荷损坏检测。
+
+## 双集群恢复演练
+
+在可启动特权容器的 Linux Docker 或 Colima 环境，从仓库根目录运行以下命令。需安装 Go 1.26 和 Python 3.9 或更新版本。使用默认 Linux Docker 时省略 `DOCKER_CONTEXT=colima`。脚本通过 k3s 容器内的客户端操作临时集群。 [K3s CLI](https://docs.k3s.io/cli)
+
+```sh
+DOCKER_CONTEXT=colima bash reference/with-cloud-manager/scripts/pvc-offsite/run.sh
+```
+
+演练创建两个单节点 k3s 集群、独立 PostgreSQL、加密 WebDAV 副本和两个私有备份仓库。源集群从只读非 CSI PVC 执行保护计划，并验证同一时段重跑沿用原副本。脚本确认源集群停机后才从异地副本取回，核对两次取回的回执一致、目标卷在审批前为空。真实连接器和 API 执行独立审批及恢复，并在注入首次回执丢失后完成只读对账。最后从目标 PVC 独立读回原业务文件、目标 UID 和 RPO／RTO 实测结果。
+
+脚本只清理本次创建的容器、网桥和临时目录。镜像可复用。演练用于验证跨集群数据及审批链路，生产机房的网络、存储性能和实测恢复目标需按目标环境验收。
+
+2026-12-16 在 Colima 的两套 k3s v1.34.11 集群上通过。源集群停机后才执行目标侧取回及审批恢复，首次恢复回执丢失后完成只读对账。独立读回匹配原样本和目标卷 UID，该次小文件演练记录 RPO 4,948 毫秒、RTO 24,983 毫秒。
