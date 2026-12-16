@@ -214,13 +214,20 @@ func (p PVCFileProfile) backup(ctx context.Context, mount workspaceBoundary, ver
 func (p PVCFileProfile) pinnedSnapshot() (SnapshotManifest, error) {
 	var pinned SnapshotManifest
 	raw, err := readPrivate(filepath.Join(p.Repository, p.BackupID, "manifest.json"), 64<<10)
-	if err != nil || sum(raw) != p.ManifestSHA || decodeSiteJSON(raw, &pinned) != nil || pinned.Engine != pvcFilesEngine ||
-		pinned.Source != p.Name || pinned.EngineID != p.Source.ClusterUID || pinned.Database != p.Source.binding() ||
-		pinned.ID != p.BackupID || pinned.Version != 1 || !hexDigestPattern.MatchString(pinned.SHA256) ||
+	if err != nil || sum(raw) != p.ManifestSHA || decodeSiteJSON(raw, &pinned) != nil || p.checkSnapshotSource(pinned) != nil ||
+		pinned.Version != 1 || !hexDigestPattern.MatchString(pinned.SHA256) ||
 		pinned.Bytes <= 0 || pinned.Bytes > maxSnapshotBytes || pinned.CreatedAt.IsZero() || privateDirectory(p.Mount) != nil {
 		return pinned, errPVCFiles
 	}
 	return pinned, nil
+}
+
+func (p PVCFileProfile) checkSnapshotSource(meta SnapshotManifest) error {
+	if meta.Engine != pvcFilesEngine || meta.Source != p.Name || meta.EngineID != p.Source.ClusterUID ||
+		meta.Database != p.Source.binding() || meta.ID != p.BackupID {
+		return errPVCFiles
+	}
+	return nil
 }
 
 func (p PVCFileProfile) restore(ctx context.Context, mount workspaceBoundary, verify func() error) (SnapshotManifest, error) {

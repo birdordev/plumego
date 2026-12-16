@@ -23,3 +23,16 @@ site-delivery protection-tick -schedule /profile/schedule.json
 只读挂载约束传输容器，站点任务须在应用停写窗口调用计划。使用 Kubernetes CronJob 时，可设置 `concurrencyPolicy: Forbid`，将仓库及可选的状态文件保存在跨 Pod 的持久存储中。需要异地副本时配置 `transfer_profile`。仓库配额、留存和恢复审批沿用已有配置。 [Kubernetes 只读挂载](https://kubernetes.io/docs/concepts/storage/volumes/#read-only-mounts) · [CronJob 并发策略](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#concurrency-policy)
 
 2026-12-16 在隔离的单节点 k3s v1.34.11 上使用两个绑定的非 CSI PVC 验证。只读挂载首次备份后，修改源文件，再运行同一计划得到原快照。恢复到另一 PVC 后读回原始样本，源文件保留修改后的内容。将源改为可写挂载时拒绝备份。回归用例另覆盖 PVC UID 与集群 UID 变更、归档损坏和保护状态记录。
+
+## 从异地副本取回
+
+用备份回执中的 `snapshot.id` 和 `remote.manifest_sha256` 分别填写私有恢复配置的 `backup_id` 与 `manifest_sha256`。原回执遗失时，可先[发现并核验远端副本](remote-snapshot-catalog.md)。恢复配置还须填入原 PVC 身份、目标 PVC 身份和新目录。传输配置的 `repository` 和 `backup_id` 必须与恢复配置一致。仓库应预留归档所需空间，并使用专用的只读远端凭据。
+
+```sh
+site-delivery pvc-files-fetch -pvc-files /profile/recovery.json \
+  -snapshot-transfer /profile/remote-fetch.json
+```
+
+取回命令在源 PVC 和原集群不可访问时仍能执行。它在下载前核对固定的清单摘要和原 PVC 身份，校验完整载荷后将归档发布到恢复仓库。重跑会验证已发布的本地归档。取回过程只写仓库，完成后可使用同一配置按[现有流程提交预检和恢复审批](application-delivery.md#pvc-文件级恢复审批与恢复目标)。
+
+设置 `PLUMEGO_SNAPSHOT_RCLONE` 并运行 `go test ./app/delivery -run TestLiveEncryptedPVCFileFetch`，可用本地 S3、SFTP 和 WebDAV 服务复现加密上传、绑定身份取回、归档读回、错配拦截和本地载荷损坏检测。

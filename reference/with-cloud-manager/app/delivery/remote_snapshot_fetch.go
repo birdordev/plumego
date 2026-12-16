@@ -26,21 +26,30 @@ func FetchSnapshot(ctx context.Context, profile, checksum string) (SnapshotTrans
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
 	}
+	return t.fetch(ctx, checksum, nil)
+}
+
+func (t SnapshotTransfer) fetch(ctx context.Context, checksum string, validate func(SnapshotManifest) error) (_ SnapshotTransferReceipt, retErr error) {
 	repo, err := openSnapshotRepository(ctx, t.Repository)
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	if _, err := repo.root.Lstat(t.BackupID); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
 			return SnapshotTransferReceipt{}, err
 		}
-		return t.verifyPublishedFetch(ctx, checksum)
+		return t.verifyPublishedFetch(ctx, checksum, validate)
 	}
 
 	manifest, meta, err := t.fetchManifest(ctx, checksum)
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
+	}
+	if validate != nil {
+		if err := validate(meta); err != nil {
+			return SnapshotTransferReceipt{}, err
+		}
 	}
 	name := fetchStageName(t.BackupID, checksum)
 	limit, err := repo.reserve(ctx, t.BackupID, name)
@@ -57,7 +66,7 @@ func FetchSnapshot(ctx context.Context, profile, checksum string) (SnapshotTrans
 			return SnapshotTransferReceipt{}, err
 		}
 		name = filepath.Base(stage)
-		defer func() { _ = repo.root.RemoveAll(name) }()
+		defer func() { retErr = errors.Join(retErr, repo.root.RemoveAll(name)) }()
 	}
 	resumed, err := t.populateFetch(ctx, repo, name, checksum, manifest, meta)
 	if err != nil {
@@ -84,7 +93,7 @@ func (t SnapshotTransfer) fetchRemoteManifest(ctx context.Context, checksum, fil
 	return manifest, meta, nil
 }
 
-func (t SnapshotTransfer) verifyPublishedFetch(ctx context.Context, checksum string) (SnapshotTransferReceipt, error) {
+func (t SnapshotTransfer) verifyPublishedFetch(ctx context.Context, checksum string, validate func(SnapshotManifest) error) (_ SnapshotTransferReceipt, retErr error) {
 	body, err := readPrivate(filepath.Join(t.Repository, t.BackupID, "manifest.json"), 64<<10)
 	var expected SnapshotManifest
 	if err != nil || sum(body) != checksum || decodeSiteJSON(body, &expected) != nil {
@@ -94,9 +103,14 @@ func (t SnapshotTransfer) verifyPublishedFetch(ctx context.Context, checksum str
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	if meta != expected {
 		return SnapshotTransferReceipt{}, errSnapshotTransfer
+	}
+	if validate != nil {
+		if err := validate(meta); err != nil {
+			return SnapshotTransferReceipt{}, err
+		}
 	}
 	if err := verifySnapshot(ctx, file, meta); err != nil {
 		return SnapshotTransferReceipt{}, err
