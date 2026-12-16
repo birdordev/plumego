@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'window', { value: { location }, configurable:
 after(() => { delete globalThis.location; delete globalThis.window })
 
 const cache = await mkdtemp(join(tmpdir(), 'plumego-upload-batch-test.'))
-let queueWorkspaceUploads, prepareUploadBatch, transferQueuedUpload, workspaceUploadBatchLimit, createWorkspaceKey, requestWorkspaceUploadApproval
+let queueWorkspaceUploads, prepareUploadBatch, transferQueuedUpload, workspaceUploadBatchLimit, createWorkspaceKey, submitUploadSelection, requestWorkspaceUploadApproval
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, ws: false, watch: null } })
@@ -20,7 +20,7 @@ try {
     ;({ queueWorkspaceUploads, prepareUploadBatch, transferQueuedUpload, workspaceUploadBatchLimit } =
       await server.ssrLoadModule(folder + 'workspace-upload-batch.ts'))
     ;({ createWorkspaceKey } = await server.ssrLoadModule(folder + 'workspace-crypto.ts'))
-    ;({ requestWorkspaceUploadApproval } = await server.ssrLoadModule(folder + 'workspace-upload-approval.ts'))
+    ;({ submitUploadSelection, requestWorkspaceUploadApproval } = await server.ssrLoadModule(folder + 'workspace-upload-approval.ts'))
   } finally {
     await server.close()
   }
@@ -147,4 +147,38 @@ test('rechecks receipt recovery and upload identity after another tab changes th
     { ...saved, manifest: { ...saved.manifest, path: 'other/statement.txt' } }, { ...saved, expiresAt: Date.now() - 1000 }]) {
     await assert.rejects(transferQueuedUpload(upload, { ...store, load: async () => updated }, signal, () => {}), /upload_draft_changed/)
   }
+})
+
+test('pauses approval writes on refusal or uncertain receipt and preserves remaining drafts', async (t) => {
+  const next = { ...approvalDraft, manifest: { ...approvalDraft.manifest, id: crypto.randomUUID() } }
+  const store = { exclusive: accept, load: async (id) => {
+    assert.equal(id, approvalID)
+    return approvalDraft
+  }, write: async () => true }
+  for (const status of [401, 403, 409, 429, 503]) {
+    const call = t.mock.method(globalThis, 'fetch', async (_path, init) =>
+      init.method === 'GET' ? approvalStatus(6) : new Response(null, { status }))
+    const results = []
+    for await (const result of submitUploadSelection(target, site, [approvalDraft, next], store, signal)) results.push(result)
+    assert.equal(results.length, 1)
+    assert.equal(results[0].failure.status, status)
+    assert.equal(results[0].remaining, 1)
+    assert.equal(call.mock.callCount(), status === 503 ? 3 : 2)
+    call.mock.restore()
+  }
+})
+
+test('skips an incomplete draft and recovers the next receipt without submitting again', async (t) => {
+  const first = { ...approvalDraft, manifest: { ...approvalDraft.manifest, id: crypto.randomUUID() } }
+  const store = { exclusive: accept, load: async (id) => id === approvalID ? approvalDraft : first,
+    remove: async (id) => assert.equal(id, approvalID) }
+  t.mock.method(globalThis, 'fetch', async (path, init) => {
+    assert.equal(init.method, 'GET')
+    return path.endsWith(approvalID) ? approvalStatus(6, true) : new Response(null, { status: 404 })
+  })
+  const results = []
+  for await (const result of submitUploadSelection(target, site, [first, approvalDraft], store, signal)) results.push(result)
+  assert.deepEqual(results.map((result) => result.kind), ['failed', 'submitted'])
+  assert.equal(results[0].remaining, 0)
+  assert.equal(results[1].receipt.id, approvalID)
 })

@@ -117,6 +117,7 @@
   "workspace_files.upload_discard": "Discard upload draft",
   "workspace_files.upload_progress": "Encrypted upload progress",
   "workspace_files.upload_approval_selected": "Submit selected uploads ({{0}})",
+  "workspace_files.upload_approval_paused": "Submission paused. Remaining drafts not processed: {{0}}. Check the error before retrying.",
   "workspace_files.upload_approval_pending": "Checking and submitting selected uploads…",
   "workspace_files.upload_approval_receipts": "Submitted uploads",
   "workspace_files.upload_approval_incomplete": "This file has not finished uploading. Resume the draft before submitting it.",

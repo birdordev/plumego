@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
+import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import type { WorkspaceSource } from './api'
 import { WorkspaceUpload } from './WorkspaceUpload'
 import { canResumeBatch, workspaceUploadBatchLimit } from './workspace-upload-batch'
 import { WorkspaceUploadBatch } from './WorkspaceUploadBatch'
-import { requestWorkspaceUploadApproval } from './workspace-upload-approval'
+import { submitUploadSelection } from './workspace-upload-approval'
 import { openUploadCheckpoint, type UploadCheckpoint } from './workspace-upload-checkpoint'
 import { allowsWorkspacePath } from './workspace-write-actions'
 
@@ -66,16 +66,13 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
       const store = await openUploadCheckpoint(target, site, job.signal)
       if (!store) throw new Error(translate('workspace_files.upload_approval_storage'))
       try {
-        for (const { manifest: { id, path } } of entries) {
-          job.signal.throwIfAborted()
-          try {
-            const receipt = await requestWorkspaceUploadApproval(target, site, id, store, job.signal)
-            setReceipts((known) => [...known, { ...receipt, path }])
-            setSelected((ids) => ids.filter((selectedID) => selectedID !== id))
-          } catch (failure) {
-            job.signal.throwIfAborted()
-            setFailures((errors) => ({ ...errors, [id]: requestErrorMessage(failure) }))
-            if (failure instanceof ConsoleRequestError && failure.status === 401) break
+        for await (const result of submitUploadSelection(target, site, entries, store, job.signal)) {
+          if (result.kind === 'submitted') {
+            setReceipts((known) => [...known, result.receipt])
+            setSelected((ids) => ids.filter((selectedID) => selectedID !== result.receipt.id))
+          } else {
+            setFailures((errors) => ({ ...errors, [result.id]: requestErrorMessage(result.failure) }))
+            if (result.remaining) setProblem(translate('workspace_files.upload_approval_paused', result.remaining))
           }
         }
       } finally {

@@ -117,6 +117,7 @@
   "workspace_files.upload_discard": "撤销上传草稿",
   "workspace_files.upload_progress": "加密上传进度",
   "workspace_files.upload_approval_selected": "提交所选上传（{{0}}）",
+  "workspace_files.upload_approval_paused": "提交已暂停，后续 {{0}} 份草稿尚未处理。请核对错误后重试。",
   "workspace_files.upload_approval_pending": "正在检查并提交所选上传…",
   "workspace_files.upload_approval_receipts": "已提交的上传申请",
   "workspace_files.upload_approval_incomplete": "此文件尚未传完，请续传后再提交。",
