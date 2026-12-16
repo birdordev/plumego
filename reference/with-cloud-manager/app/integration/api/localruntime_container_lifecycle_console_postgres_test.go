@@ -17,6 +17,15 @@ const containerLifecyclePreflight = containerLifecycleSite + "/container-lifecyc
 
 func TestAcceptanceContainerLifecycleConsole(t *testing.T) {
 	t.Parallel()
+	for _, runtime := range []string{"docker", "podman"} {
+		t.Run(runtime, func(t *testing.T) {
+			t.Parallel()
+			acceptanceContainerLifecycleConsole(t, runtime)
+		})
+	}
+}
+
+func acceptanceContainerLifecycleConsole(t *testing.T, runtime string) {
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -39,11 +48,11 @@ func TestAcceptanceContainerLifecycleConsole(t *testing.T) {
 	claimPath := containerLifecycleSite + "/container-lifecycle-preflight-claim"
 	catalogPath := containerLifecycleSite + "/container-lifecycle-targets"
 	catalog := workspaceJSON(t, map[string]any{key: map[string]any{
-		"name": "cache", "version": "v1", "runtime": "docker", "container": "cache-container", "generation": generation,
+		"name": "cache", "version": "v1", "runtime": runtime, "container": "cache-container", "generation": generation,
 		"restart_policy": localruntime.ContainerRestartPolicy{Name: "on-failure", MaxRetries: 2},
 		"limits":         localruntime.ContainerResourceLimits{CPUMillis: 500, MemoryMiB: 64},
 	}})
-	send("POST", claimPath, "agent", strings.Replace(catalog, `"docker"`, `"podman"`, 1), 400, nil)
+	send("POST", claimPath, "agent", strings.Replace(catalog, `"memory_mib":64`, `"memory_mib":63`, 1), 400, nil)
 	send("POST", claimPath, "agent", catalog, 200, nil)
 	send("GET", catalogPath, "viewer", "", 403, nil)
 	var targets map[string]map[string]any
@@ -66,7 +75,7 @@ func TestAcceptanceContainerLifecycleConsole(t *testing.T) {
 	if claim.Work["id"] != id || claim.Work["action"] != "restart" || claim.Lease == "" {
 		t.Fatal("connector did not acquire the scoped restart preflight")
 	}
-	plan := lifecycleConsolePlan(generation)
+	plan := lifecycleConsolePlan(generation, runtime)
 	receipt := map[string]any{"lease": claim.Lease, "status": "ready", "plan": plan}
 	mismatch := plan
 	mismatch.Resource = "replacement"
@@ -138,10 +147,10 @@ func TestAcceptanceContainerLifecycleConsole(t *testing.T) {
 	}
 }
 
-func lifecycleConsolePlan(generation string) localruntime.OperationPlan {
+func lifecycleConsolePlan(generation, runtime string) localruntime.OperationPlan {
 	plan := localruntime.OperationPlan{Kind: "site-container-lifecycle", Target: "cache", Version: "v1", Action: "restart",
 		Resource: "cache-container", ArtifactSHA256: generation, BaselineSHA256: strings.Repeat("b", 64), Generation: generation,
-		Manifest: `{"runtime":"docker","image_id":"sha256:` + strings.Repeat("e", 64) + `","dependencies_sha256":"` +
+		Manifest: `{"runtime":"` + runtime + `","image_id":"sha256:` + strings.Repeat("e", 64) + `","dependencies_sha256":"` +
 			strings.Repeat("f", 64) + `","container_id":"` + strings.Repeat("c", 64) + `","source_status":"running","restart_policy":{"name":"on-failure","max_retries":2},"limits":{"cpu_millis":500,"memory_mib":64}}`}
 	plan.SHA256 = lifecycleConsolePlanDigest(plan)
 	return plan

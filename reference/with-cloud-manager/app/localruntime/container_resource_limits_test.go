@@ -22,10 +22,9 @@ func TestContainerResourceLimits(t *testing.T) {
 			t.Fatalf("failed to round trip limits: %+v", limits)
 		}
 	}
-	if !(ContainerResourceLimits{}).validFor("podman") ||
-		(ContainerResourceLimits{CPUMillis: 555}).validFor("podman") ||
-		(ContainerResourceLimits{MemoryMiB: 64}).validFor("podman") {
-		t.Fatal("limited Podman profiles must fail closed until effective enforcement can be verified")
+	if !(ContainerResourceLimits{CPUMillis: 555, MemoryMiB: 64}).validFor("podman") ||
+		(ContainerResourceLimits{CPUMillis: 555}).validFor("containerd") {
+		t.Fatal("expected limits support on Docker and Podman profiles")
 	}
 	p := containerLifecycle{ContainerLifecycleProfile: ContainerLifecycleProfile{
 		Limits: ContainerResourceLimits{CPUMillis: 555, MemoryMiB: 64},

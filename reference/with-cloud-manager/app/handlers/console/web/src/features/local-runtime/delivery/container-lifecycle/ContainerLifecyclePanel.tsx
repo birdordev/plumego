@@ -20,7 +20,7 @@ const catalog = z.record(hash, z.strictObject({
   generation: hash,
   restart_policy: containerRestartPolicy.optional(),
   limits: containerResourceLimits.optional(),
-}).refine((target) => !target.limits || target.runtime === 'docker')).refine((targets) => Object.keys(targets).length <= 32)
+})).refine((targets) => Object.keys(targets).length <= 32)
 
 function lifecycleAPI(action: ContainerLifecycleAction, runtime?: ManagedContainerRuntime) {
   const api = defineConnectorPreflight('container-lifecycle', catalog,

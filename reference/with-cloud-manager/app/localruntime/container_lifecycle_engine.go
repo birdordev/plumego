@@ -52,6 +52,7 @@ func (d lifecycleDependencies) matchesReadback(expected string, legacy bool) (bo
 
 type lifecycleContainerState struct {
 	ID, Status, StartedAt, FinishedAt, Operation string
+	PID                                          int
 }
 
 func (s lifecycleContainerState) stopped() bool {
@@ -116,6 +117,7 @@ func (p containerLifecycle) inspect(ctx context.Context, selector, network strin
 		State           struct {
 			Status, StartedAt, FinishedAt     string
 			Running, Paused, Restarting, Dead bool
+			Pid                               int
 		}
 		Config struct {
 			Labels map[string]string
@@ -163,7 +165,7 @@ func (p containerLifecycle) inspect(ctx context.Context, selector, network strin
 		}
 		seen[mount.Destination] = true
 	}
-	state := lifecycleContainerState{item.ID, item.State.Status, item.State.StartedAt, item.State.FinishedAt, labels[lifecycleOperationLabel]}
+	state := lifecycleContainerState{item.ID, item.State.Status, item.State.StartedAt, item.State.FinishedAt, labels[lifecycleOperationLabel], item.State.Pid}
 	if state.stopped() && (item.State.Running || item.State.Paused || item.State.Restarting || item.State.Dead) {
 		return lifecycleContainerState{}, ErrConflict
 	}
@@ -196,6 +198,14 @@ func (p containerLifecycle) preflight(ctx context.Context, action string) (lifec
 	if err := p.verifyEngine(ctx); err != nil {
 		return lifecycleDependencies{}, lifecycleContainerState{}, err
 	}
+	if p.Runtime == "podman" && p.Limits != (ContainerResourceLimits{}) {
+		switch action {
+		case "create", "start", "restart", "resume":
+			if err := p.verifyPodmanResourceControllers(ctx); err != nil {
+				return lifecycleDependencies{}, lifecycleContainerState{}, err
+			}
+		}
+	}
 	deps, err := p.dependencies(ctx)
 	if err != nil {
 		return lifecycleDependencies{}, lifecycleContainerState{}, err
@@ -203,6 +213,14 @@ func (p containerLifecycle) preflight(ctx context.Context, action string) (lifec
 	state, err := p.inspect(ctx, p.Container, deps.NetworkName)
 	if err != nil {
 		return lifecycleDependencies{}, lifecycleContainerState{}, err
+	}
+	if p.Runtime == "podman" && p.Limits != (ContainerResourceLimits{}) {
+		switch action {
+		case "start", "restart", "resume":
+			if err := p.verifyPodmanCgroupMode(ctx, state.ID); err != nil {
+				return lifecycleDependencies{}, lifecycleContainerState{}, err
+			}
+		}
 	}
 	if !state.allows(action) {
 		return lifecycleDependencies{}, lifecycleContainerState{}, ErrConflict

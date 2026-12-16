@@ -12,8 +12,7 @@ func (l ContainerResourceLimits) validFor(runtime string) bool {
 	if l == (ContainerResourceLimits{}) {
 		return true
 	}
-	// Podman 兼容 API 可能读回已登记的配置，而运行进程没有受限。
-	if runtime != "docker" {
+	if runtime != "docker" && runtime != "podman" {
 		return false
 	}
 	return (l.CPUMillis == 0 || l.CPUMillis >= 100 && l.CPUMillis <= 32000) &&

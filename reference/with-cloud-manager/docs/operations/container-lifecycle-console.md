@@ -33,6 +33,6 @@ Podman 的命名卷依赖按原生创建时间识别，同一秒内重建也会�
 
 ## CPU 和内存上限
 
-Docker 站点配置可加上 `"limits": {"cpu_millis": 500, "memory_mib": 64}`，所示配置最多使用半个 CPU 核和 64 MiB 内存。CPU 范围为 100–32,000 mCPU，内存范围为 64–65,536 MiB。两项均可独立省略，省略时沿用引擎默认值。
+Docker 或 Podman 站点配置可加上 `"limits": {"cpu_millis": 500, "memory_mib": 64}`，所示配置最多使用半个 CPU 核和 64 MiB 内存。CPU 范围为 100–32,000 mCPU，内存范围为 64–65,536 MiB。两项均可独立省略，省略时沿用引擎默认值。
 
-预检计划和审批详情会展示显式配置的上限。连接器创建后读回引擎配置，后续生命周期操作也会核对资源约束。引擎未报告所需控制器、拒绝配置或读回不匹配时，操作不会记为成功。Podman 当前仅接受省略限制的配置。启用 Podman 上限前需验证目标执行身份具有可用的 CPU 和内存控制器，且运行进程的内核配额与计划一致。 [Docker Engine API](https://docs.docker.com/reference/api/engine/version-history/) · [Podman 容器创建](https://docs.podman.io/en/stable/markdown/podman-create.1.html)
+预检计划和审批详情会展示显式配置的上限。连接器创建后读回引擎配置，后续生命周期操作也会核对资源约束。引擎未报告所需控制器、拒绝配置或读回不匹配时，操作不会记为成功。设置 Podman 上限时，连接器须与引擎共享 Linux 主机上的 PID 视图及 cgroup v2 视图。预检核对所需控制器。Podman 的站点默认配置需要启用容器专属 cgroup，例如在服务读取的 `containers.conf` 中配置 `[containers]` 下的 `cgroups = "enabled"`。创建回执确认引擎已经保存批准配置及专属 cgroup 模式，启动、重启和恢复的成功回执还要求从容器进程所属的 cgroup 验证内核配额。无法核实时，运行回执进入待核对状态，管理员仍可发起停止。站点在启用 rootless Podman 前应使用目标执行身份和委派配置完成启动验收。 [Docker Engine API](https://docs.docker.com/reference/api/engine/version-history/) · [Podman 容器创建](https://docs.podman.io/en/stable/markdown/podman-create.1.html)

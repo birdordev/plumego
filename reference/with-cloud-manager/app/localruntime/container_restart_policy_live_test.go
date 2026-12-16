@@ -70,8 +70,11 @@ func waitForLiveLifecycleAutoRestart(t *testing.T, ctx context.Context, profile,
 	for {
 		var info struct {
 			RestartCount int
-			State        struct{ Running bool }
-			HostConfig   struct{ RestartPolicy engineRestartPolicy }
+			State        struct {
+				Status              string
+				Running, Restarting bool
+			}
+			HostConfig struct{ RestartPolicy engineRestartPolicy }
 		}
 		if err := dockerGet(wait, p.client, "http://docker", "/containers/"+url.PathEscape(id)+"/json", "", &info); err != nil {
 			t.Fatal(err)
@@ -79,7 +82,7 @@ func waitForLiveLifecycleAutoRestart(t *testing.T, ctx context.Context, profile,
 		if !p.RestartPolicy.matchesEngine(info.HostConfig.RestartPolicy) {
 			t.Fatalf("the engine did not retain the approved policy: %+v", info.HostConfig.RestartPolicy)
 		}
-		if info.RestartCount > 0 && info.State.Running {
+		if info.RestartCount > 0 && info.State.Running && info.State.Status == "running" && !info.State.Restarting {
 			return
 		}
 		select {

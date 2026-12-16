@@ -33,7 +33,7 @@ const manifest = z.strictObject({
   source_status: sourceStatus.optional(), restart_policy: containerRestartPolicy.optional(),
   limits: containerResourceLimits.optional(),
   volumes: z.array(z.strictObject({ name: label, destination: z.string().startsWith('/').max(150), read_only: z.boolean() })).max(8).optional(),
-}).refine((target) => !target.limits || target.runtime === 'docker')
+})
 
 export function readContainerLifecycle(raw: string) {
   try {

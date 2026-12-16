@@ -134,7 +134,10 @@ func (p containerLifecycle) verifyEngine(ctx context.Context) error {
 	if engine != p.EngineID {
 		return ErrConflict
 	}
-	return p.verifyResourceControllers(ctx)
+	if p.Runtime == "docker" {
+		return p.verifyResourceControllers(ctx)
+	}
+	return nil
 }
 
 func (p containerLifecycle) plan(action, dependencies string, state lifecycleContainerState, generation string) (OperationPlan, error) {

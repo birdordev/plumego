@@ -106,6 +106,11 @@ func (p containerLifecycle) completion(ctx context.Context, op Operation, summar
 	var result, id string
 	switch op.Plan.Action {
 	case "create":
+		if state.ID != "" && p.Runtime == "podman" && p.Limits != (ContainerResourceLimits{}) {
+			if err := p.verifyPodmanCgroupMode(ctx, state.ID); err != nil {
+				return "", nil, err
+			}
+		}
 		if state.ID != "" && (state.Status == "created" || state.Status == "configured") && state.Operation == op.ID {
 			result, id = "created", state.ID
 		}
@@ -127,6 +132,11 @@ func (p containerLifecycle) completion(ctx context.Context, op Operation, summar
 	}
 	if err := p.verifyEngine(ctx); err != nil {
 		return "", nil, err
+	}
+	if result == "running" && p.Runtime == "podman" && p.Limits != (ContainerResourceLimits{}) {
+		if err := verifyPodmanEffectiveLimits(ctx, state, p.Limits); err != nil {
+			return "", nil, err
+		}
 	}
 	return result, &ContainerLifecycleEvidence{ContainerID: id}, nil
 }
