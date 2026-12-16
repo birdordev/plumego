@@ -176,6 +176,8 @@ func (p OperationPlan) renewable() bool {
 		return true
 	case workspaceUploadKind, workspaceCopyKind, workspaceMoveKind:
 		return p.Size > delivery.WorkspaceDownloadLimit
+	case workspaceArchiveKind:
+		return p.Size > 0
 	default:
 		return false
 	}
@@ -226,7 +228,7 @@ func (p OperationPlan) valid() bool {
 			p.Manifest == "" && p.Generation == "" && p.Size == 0 && p.Origin == "" && p.Source == "" && p.Version == ""
 	}
 	if p.Kind == workspaceArchiveKind {
-		return p.Size == 0 && p.Origin == "" && p.Version == "" && p.BaselineSHA256 == "" && p.Source == "" &&
+		return p.Origin == "" && p.Version == "" && p.BaselineSHA256 == "" && p.Source == "" &&
 			validSHA(p.Generation) && p.archiveFiles() != nil && p.SHA256 == p.archiveFingerprint()
 	}
 	if p.Kind == SiteRecoveryDrillKind {

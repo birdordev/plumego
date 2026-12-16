@@ -143,5 +143,6 @@
   "workspace_files.archive_receipts_full": "待查詢的回執已滿，請先處理已有回執。",
   "workspace_files.archive_submitted": "已送交審核 · {{0}}",
   "workspace_files.archived": "封存檔已建立",
-  "workspace_files.extracted": "封存檔已解壓縮"
+  "workspace_files.extracted": "封存檔已解壓縮",
+  "workspace_files.archive_size_invalid": "請選擇已核驗大小且合計不超過 512 MiB 的檔案。"
 }

@@ -277,7 +277,9 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (files) fields.push(
     [translate('workspace_files.archive_format'), workspaceArchiveFormat(plan.action === 'archive' ? plan.resource ?? '' : files[0]?.path ?? '')],
     [translate('workspace_files.archive_sources'), <ul>{files.map((file) =>
-      <li key={file.path}><bdi>{file.path}</bdi> <code>{file.sha256}</code></li>)}</ul>],
+      <li key={file.path}><bdi>{file.path}</bdi> <code>{file.sha256}</code>
+        {file.size !== undefined && <> <small>{formatHostMetric(file.size, 'bytes')}</small></>}
+      </li>)}</ul>],
   )
   const recovery = plan.kind === 'site-recovery-drill' && plan.manifest && readRecoverySummary(plan.manifest)
   if (recovery) fields.push(
@@ -365,8 +367,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if ((plan.kind === 'workspace-copy' || plan.kind === 'workspace-move') && plan.size !== undefined) fields.push([translate('workspace_files.size'), plan.size])
   if (plan.kind === 'site-process') fields.push([translate('host_process.start_ticks'), plan.size ?? '—'])
   if (plan.origin && plan.action === 'restore') fields.push([translate('workspace_files.recycle_origin'), <code>{plan.origin}</code>])
+  if (plan.kind !== 'workspace-archive') fields.push([plan.kind === 'site-process' ? 'PID' : translate('pod.release_version'), plan.version ?? '—'])
   fields.push(
-    [plan.kind === 'site-process' ? 'PID' : translate('pod.release_version'), plan.version ?? '—'],
     [translate('delivery.fingerprint'), <code>{plan.sha256}</code>],
     [translate('delivery.artifact_digest'), <code>{plan.artifact_sha256}</code>],
     [translate('delivery.baseline_digest'), plan.baseline_sha256 ? <code>{plan.baseline_sha256}</code> : '—'],

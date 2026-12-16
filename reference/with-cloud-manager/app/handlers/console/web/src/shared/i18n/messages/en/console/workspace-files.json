@@ -143,5 +143,6 @@
   "workspace_files.archive_receipts_full": "The receipt list is full. Review or dismiss an existing reminder first.",
   "workspace_files.archive_submitted": "Sent for approval · {{0}}",
   "workspace_files.archived": "Archive created",
-  "workspace_files.extracted": "Archive extracted"
+  "workspace_files.extracted": "Archive extracted",
+  "workspace_files.archive_size_invalid": "Select files with verified sizes totaling at most 512 MiB."
 }

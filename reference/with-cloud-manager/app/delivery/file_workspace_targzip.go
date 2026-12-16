@@ -22,7 +22,7 @@ func newWorkspaceTarWriter(dst io.Writer) (func(string, int64) (io.Writer, error
 	}, func() error { return errors.Join(writer.Close(), compressed.Close()) }
 }
 
-func extractWorkspaceTarGzip(ctx context.Context, root *os.Root, src io.Reader) (retErr error) {
+func extractWorkspaceTarGzip(ctx context.Context, root *os.Root, src io.Reader, limits workspaceArchiveLimits) (retErr error) {
 	const metadataBudget = 4 << 20
 	input := bufio.NewReader(workspaceCopyReader{ctx: ctx, source: src})
 	compressed, err := gzip.NewReader(input)
@@ -31,10 +31,10 @@ func extractWorkspaceTarGzip(ctx context.Context, root *os.Root, src io.Reader) 
 	}
 	defer func() { retErr = errors.Join(retErr, compressed.Close()) }()
 	compressed.Multistream(false)
-	body := &io.LimitedReader{R: workspaceCopyReader{ctx: ctx, source: compressed}, N: workspaceArchiveExpanded + metadataBudget}
+	body := &io.LimitedReader{R: workspaceCopyReader{ctx: ctx, source: compressed}, N: limits.tree + metadataBudget}
 	reader := tar.NewReader(body)
 	seen, nodes := map[string]bool{}, map[string]bool{}
-	remaining := int64(workspaceArchiveExpanded)
+	remaining := limits.tree
 	for count := 0; ; count++ {
 		before := body.N
 		header, err := reader.Next()
@@ -57,11 +57,11 @@ func extractWorkspaceTarGzip(ctx context.Context, root *os.Root, src io.Reader) 
 			}
 		}
 		if !ValidWorkspacePath(name) || seen[name] || !directory && header.Typeflag != tar.TypeReg ||
-			header.Size < 0 || header.Size > min(remaining, WorkspaceDownloadLimit) || directory && header.Size != 0 {
+			header.Size < 0 || header.Size > min(remaining, limits.file) || directory && header.Size != 0 {
 			return fmt.Errorf("verify tar member: %w", errSiteFiles)
 		}
 		seen[name] = true
-		if err := reserveTarParents(nodes, name, directory); err != nil {
+		if err := reserveWorkspaceArchivePath(nodes, name, directory); err != nil {
 			return err
 		}
 		if directory {
@@ -106,7 +106,7 @@ func hasSparseTarMetadata(h *tar.Header) bool {
 	return false
 }
 
-func reserveTarParents(nodes map[string]bool, name string, directory bool) error {
+func reserveWorkspaceArchivePath(nodes map[string]bool, name string, directory bool) error {
 	if kind, exists := nodes[name]; exists && (!kind || !directory) {
 		return errSiteFiles
 	}

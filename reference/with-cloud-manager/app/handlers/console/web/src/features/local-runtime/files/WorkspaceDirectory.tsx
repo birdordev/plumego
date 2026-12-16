@@ -3,7 +3,7 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
-import { listWorkspacePage, readWorkspaceText, workspaceStreamDownloadLimit, workspaceBufferedDownloadLimit, workspaceTransferLimit, type WorkspaceListing, type WorkspaceSource } from './api'
+import { listWorkspacePage, readWorkspaceText, workspaceStreamDownloadLimit, workspaceBufferedDownloadLimit, workspaceTransferLimit, workspaceArchiveInputLimit, workspaceArchiveTreeLimit, type WorkspaceListing, type WorkspaceSource } from './api'
 import { WorkspaceBreadcrumbs, WorkspaceListingControls } from './WorkspaceDirectoryControls'
 import { WorkspaceTextEditor } from './WorkspaceTextEditor'
 import { WorkspaceDownloadQueue } from './WorkspaceDownloadQueue'
@@ -89,7 +89,8 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
   const itemsByPath = new Map(items.map((item) => [fullPath(path, item.name), item]))
   function canSelect(action: typeof selectionActions[number], filePath: string) {
     const entry = itemsByPath.get(filePath)
-    const limit = action === 'copy' || action === 'move' ? workspaceTransferLimit : workspaceFileMutationLimit
+    const limit = action === 'copy' || action === 'move' ? workspaceTransferLimit
+      : action === 'archive' || action === 'extract' ? workspaceArchiveInputLimit : workspaceFileMutationLimit
     return !!entry && !entry.directory && (entry.bytes ?? 0) <= limit &&
       (action !== 'extract' || supportsWorkspaceArchive(filePath, site.archive_tar_gzip)) &&
       allowsWorkspacePath(site, action, filePath, action === 'trash' ? 'targets' : 'sources')
@@ -114,13 +115,16 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
   const selectedPaths = selected.map((name) => fullPath(path, name))
   const permitsSelection = (action: typeof selectionActions[number]) =>
     selectedPaths.length > 0 && selectedPaths.every((filePath) => canSelect(action, filePath))
+  const archiveSelection = permitsSelection('archive')
+  const archiveOverLimit = archiveSelection && selectedPaths.reduce((total, filePath) => total + (itemsByPath.get(filePath)?.bytes ?? 0), 0) > workspaceArchiveTreeLimit
   function closeBatch() {
     setAction(undefined)
     setSelected([])
   }
   return <>
-    {!action && permitsSelection('archive') ?
-      <button type="button" onClick={() => setAction('archive')}>{translate('workspace_files.archive_title')}</button> : null}
+    {!action && archiveSelection ?
+      <button type="button" disabled={archiveOverLimit} onClick={() => setAction('archive')}>{translate('workspace_files.archive_title')}</button> : null}
+    {!action && archiveOverLimit ? <p role="status">{translate('workspace_files.archive_size_invalid')}</p> : null}
     {!action && selected.length === 1 && permitsSelection('extract') ?
       <button type="button" onClick={() => setAction('extract')}>{translate('workspace_files.extract_title')}</button> : null}
     {!action && permitsSelection('copy') ? <button type="button" onClick={() => setAction('copy')}>

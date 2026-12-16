@@ -7,14 +7,79 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestWorkspaceArchiveRoundTripAndReconcile(t *testing.T) {
 	for _, target := range []string{"site.zip", "site.tar.gz", "site.tgz"} {
 		t.Run(target, func(t *testing.T) { testWorkspaceArchiveRoundTrip(t, target) })
+	}
+}
+
+func TestWorkspaceArchiveSizedPlanLimits(t *testing.T) {
+	root, reader := workspaceArchiveFixture(t)
+	maximum, excess := int64(WorkspaceArchiveFileLimit), int64(WorkspaceArchiveFileLimit+1)
+	file := workspaceArchiveFile(t, root, "source.bin", []byte("contents"))
+	file.Size = &maximum
+	peer := WorkspaceArchiveFile{Path: "another.bin", SHA256: file.SHA256, Size: &maximum}
+	if !ValidWorkspaceArchive("archive", "files.zip", []WorkspaceArchiveFile{file, peer}) {
+		t.Fatal("plan at the aggregate limit was rejected")
+	}
+	peer.Size = &excess
+	if ValidWorkspaceArchive("archive", "files.zip", []WorkspaceArchiveFile{peer}) {
+		t.Fatal("plan with an oversized file was accepted")
+	}
+	peer.Size = &maximum
+	one := int64(1)
+	third := WorkspaceArchiveFile{Path: "third.bin", SHA256: file.SHA256, Size: &one}
+	if ValidWorkspaceArchive("archive", "files.zip", []WorkspaceArchiveFile{file, peer, third}) {
+		t.Fatal("plan above the aggregate limit was accepted")
+	}
+	third.Size = nil
+	if ValidWorkspaceArchive("archive", "files.zip", []WorkspaceArchiveFile{file, third}) {
+		t.Fatal("plan with partial size metadata was accepted")
+	}
+	plan := WorkspaceArchive{ID: "changed-size", Action: "archive", Target: "files.zip", Files: []WorkspaceArchiveFile{file}}
+	if changed, err := reader.PublishArchive(t.Context(), plan, func(context.Context) error {
+		t.Error("size mismatch reached write authorization")
+		return nil
+	}); changed || err == nil {
+		t.Fatalf("changed size was not rejected: %t %v", changed, err)
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 1 || entries[0].Name() != file.Path {
+		t.Fatalf("failed plan left workspace entries: %v %v", entries, err)
+	}
+}
+
+func TestWorkspaceZipDirectoryReadBudget(t *testing.T) {
+	root, reader := workspaceArchiveFixture(t)
+	var body bytes.Buffer
+	writer := zip.NewWriter(&body)
+	comment := strings.Repeat("a", 60<<10)
+	for index := range 20 {
+		if _, err := writer.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("entry-%d", index), Comment: comment}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	file := workspaceArchiveFile(t, root, "metadata.zip", body.Bytes())
+	size := int64(body.Len())
+	file.Size = &size
+	plan := WorkspaceArchive{ID: "directory-budget", Action: "extract", Target: "unpacked", Files: []WorkspaceArchiveFile{file}}
+	if changed, err := reader.PublishArchive(t.Context(), plan, func(context.Context) error {
+		t.Error("oversized ZIP directory reached write authorization")
+		return nil
+	}); changed || !errors.Is(err, errSiteFiles) {
+		t.Fatalf("ZIP directory exceeded its budget: %t %v", changed, err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, plan.Target)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed ZIP left a destination: %v", err)
 	}
 }
 

@@ -17,6 +17,8 @@ import (
 
 const (
 	WorkspaceArchiveSelection = 20
+	WorkspaceArchiveFileLimit = WorkspaceTransferLimit
+	WorkspaceArchiveTreeLimit = 512 << 20
 	workspaceArchiveExpanded  = 64 << 20
 	workspaceArchiveEntries   = 512
 	workspaceArchiveJournal   = ".plumego-workspace-archives"
@@ -25,6 +27,18 @@ const (
 type WorkspaceArchiveFile struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
+	Size   *int64 `json:"size,omitempty"`
+}
+
+type workspaceArchiveLimits struct {
+	file, tree int64
+}
+
+func archiveLimits(files []WorkspaceArchiveFile) workspaceArchiveLimits {
+	if files[0].Size != nil {
+		return workspaceArchiveLimits{WorkspaceArchiveFileLimit, WorkspaceArchiveTreeLimit}
+	}
+	return workspaceArchiveLimits{WorkspaceDownloadLimit, workspaceArchiveExpanded}
 }
 
 type WorkspaceArchive struct {
@@ -53,9 +67,20 @@ func ValidWorkspaceArchive(action, target string, files []WorkspaceArchiveFile) 
 		return false
 	}
 	seen := make(map[string]bool, len(files))
+	sized := files[0].Size != nil
+	var total int64
 	for _, file := range files {
 		if !ValidWorkspacePath(file.Path) || file.Path == target || seen[file.Path] || !hexDigestPattern.MatchString(file.SHA256) {
 			return false
+		}
+		if (file.Size != nil) != sized {
+			return false
+		}
+		if sized {
+			if *file.Size < 0 || *file.Size > WorkspaceArchiveFileLimit || *file.Size > WorkspaceArchiveTreeLimit-total {
+				return false
+			}
+			total += *file.Size
 		}
 		seen[file.Path] = true
 	}
@@ -204,9 +229,14 @@ func (r *WorkspaceReader) ObserveArchive(ctx context.Context, plan WorkspaceArch
 			return false, err
 		}
 		defer func() { retErr = errors.Join(retErr, file.Close()) }()
-		if !os.SameFile(before, info) || r.mount.check(file) != nil || info.Size() > WorkspaceDownloadLimit ||
-			streamWorkspaceCopy(ctx, io.Discard, file, info, record.Result) != nil {
+		if !os.SameFile(before, info) || info.Size() > archiveLimits(plan.Files).file {
 			return false, errWorkspaceCopyConflict
+		}
+		if err := r.mount.check(file); err != nil {
+			return false, err
+		}
+		if err := streamWorkspaceCopy(ctx, io.Discard, file, info, record.Result); err != nil {
+			return false, err
 		}
 	} else {
 		folder, err := parent.OpenRoot(name)
@@ -218,7 +248,7 @@ func (r *WorkspaceReader) ObserveArchive(ctx context.Context, plan WorkspaceArch
 		if err != nil || !before.IsDir() || !os.SameFile(before, info) || r.mount.checkDirectory(folder) != nil {
 			return false, errWorkspaceCopyConflict
 		}
-		digest, err := r.workspaceTreeDigest(ctx, folder)
+		digest, err := r.workspaceTreeDigest(ctx, folder, archiveLimits(plan.Files))
 		if err != nil || digest != record.Result {
 			return false, errWorkspaceCopyConflict
 		}
@@ -252,7 +282,8 @@ func (r *WorkspaceReader) writeWorkspaceArchive(ctx context.Context, stage *os.R
 		return "", err
 	}
 	hash := sha256.New()
-	payload := &workspaceArchiveWriter{out: io.MultiWriter(out, hash), remaining: WorkspaceDownloadLimit}
+	limits := archiveLimits(files)
+	payload := &workspaceArchiveWriter{out: io.MultiWriter(out, hash), remaining: limits.file}
 	var openEntry func(string, int64) (io.Writer, error)
 	var finish func() error
 	if format == "tar.gz" {
@@ -262,9 +293,9 @@ func (r *WorkspaceReader) writeWorkspaceArchive(ctx context.Context, stage *os.R
 		openEntry = func(name string, _ int64) (io.Writer, error) { return writer.Create(name) }
 		finish = writer.Close
 	}
-	remaining := int64(workspaceArchiveExpanded)
+	remaining := limits.tree
 	for _, item := range files {
-		size, err := r.writeWorkspaceArchiveSource(ctx, openEntry, item, remaining)
+		size, err := r.writeWorkspaceArchiveSource(ctx, openEntry, item, min(limits.file, remaining))
 		if err != nil {
 			return "", errors.Join(err, finish(), out.Close())
 		}
@@ -277,7 +308,7 @@ func (r *WorkspaceReader) writeWorkspaceArchive(ctx context.Context, stage *os.R
 }
 
 func (r *WorkspaceReader) writeWorkspaceArchiveSource(ctx context.Context, openEntry func(string, int64) (io.Writer, error),
-	item WorkspaceArchiveFile, remaining int64,
+	item WorkspaceArchiveFile, limit int64,
 ) (_ int64, retErr error) {
 	parent, err := r.openMoveParent(item.Path)
 	if err != nil {
@@ -290,8 +321,11 @@ func (r *WorkspaceReader) writeWorkspaceArchiveSource(ctx context.Context, openE
 		return 0, err
 	}
 	defer func() { retErr = errors.Join(retErr, src.Close()) }()
-	if r.mount.check(src) != nil || info.Size() > min(WorkspaceDownloadLimit, remaining) {
+	if info.Size() > limit || item.Size != nil && *item.Size != info.Size() {
 		return 0, errSiteFiles
+	}
+	if err := r.mount.check(src); err != nil {
+		return 0, err
 	}
 	entry, err := openEntry(item.Path, info.Size())
 	if err != nil {

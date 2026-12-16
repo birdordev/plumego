@@ -12,6 +12,8 @@ export const workspaceBufferedDownloadLimit = 64 * 1024 * 1024
 export const workspaceUploadLimit = 256 * 1024 * 1024
 export const workspaceStreamDownloadLimit = 256 * 1024 * 1024
 export const workspaceTransferLimit = workspaceStreamDownloadLimit
+export const workspaceArchiveInputLimit = workspaceTransferLimit
+export const workspaceArchiveTreeLimit = 512 * 1024 * 1024
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const source = z.object({ name: z.string().min(1).max(96), generation: digest, write_public_key: z.string().length(88).optional(),

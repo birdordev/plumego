@@ -143,5 +143,6 @@
   "workspace_files.archive_receipts_full": "待查询的回执已满，请先处理已有回执。",
   "workspace_files.archive_submitted": "已提交审批 · {{0}}",
   "workspace_files.archived": "归档已创建",
-  "workspace_files.extracted": "归档已解压"
+  "workspace_files.extracted": "归档已解压",
+  "workspace_files.archive_size_invalid": "请选择已核验大小且合计不超过 512 MiB 的文件。"
 }

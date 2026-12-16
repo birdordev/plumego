@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
-import { translate } from '@/shared/i18n/runtime'
-import { submitWorkspaceArchive, type WorkspaceArchiveInput } from '../delivery/api'
+import { consoleLocale, translate } from '@/shared/i18n/runtime'
+import { readArchiveManifest, submitWorkspaceArchive, validWorkspaceArchiveFiles, type WorkspaceArchiveInput } from '../delivery/api'
 import { supportsWorkspaceArchive, workspaceArchiveFormat } from '../delivery/workspace-archive-format'
-import { readWorkspaceDigest, type WorkspaceSource } from './api'
+import { readWorkspaceDigestInfo, type WorkspaceSource } from './api'
 import { validWorkspaceTarget } from './workspace-path'
 import { allowsWorkspacePath } from './workspace-write-actions'
 import { forgetArchiveReceipt, rememberArchiveReceipt } from './workspace-archive-receipts'
 
 export type WorkspaceArchiveAction = 'archive' | 'extract'
+const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
 
 export function WorkspaceArchiveForm({ action, target, site, paths, directory, close }: {
   action: WorkspaceArchiveAction; target: string; site: WorkspaceSource; paths: string[]; directory: string; close: () => void
@@ -46,7 +47,8 @@ export function WorkspaceArchiveForm({ action, target, site, paths, directory, c
 
   async function prepare(signal: AbortSignal) {
     const files = []
-    for (const path of paths) files.push({ path, sha256: await readWorkspaceDigest(target, site, path, signal) })
+    for (const path of paths) files.push({ path, ...(await readWorkspaceDigestInfo(target, site, path, signal)) })
+    if (!validWorkspaceArchiveFiles(files)) throw new Error(translate('workspace_files.archive_size_invalid'))
     setDraft({ id: crypto.randomUUID(), workspace: site.name, generation: site.generation, action, target: destination, files })
   }
 
@@ -54,8 +56,11 @@ export function WorkspaceArchiveForm({ action, target, site, paths, directory, c
     await rememberArchiveReceipt(target, input, signal)
     signal.throwIfAborted()
     const result = await submitWorkspaceArchive(target, input, signal)
+    const bound = readArchiveManifest(result.plan.manifest ?? '')
     if (result.id !== input.id || result.plan.kind !== 'workspace-archive' || result.plan.target !== input.workspace ||
-      result.plan.generation !== input.generation || result.plan.resource !== input.target || result.plan.action !== input.action) {
+      result.plan.generation !== input.generation || result.plan.resource !== input.target || result.plan.action !== input.action ||
+      !bound || bound.length !== input.files.length || !bound.every((file, index) => file.path === input.files[index].path &&
+        file.sha256 === input.files[index].sha256 && file.size === input.files[index].size)) {
       throw new Error(translate('workspace_files.invalid_result'))
     }
     setOperationID(result.id)
@@ -72,7 +77,12 @@ export function WorkspaceArchiveForm({ action, target, site, paths, directory, c
           : translate('workspace_files.archive_zip_example') : undefined} />
     </label>
     {format && <p>{translate('workspace_files.archive_format')} <bdi>{format}</bdi></p>}
-    <ul>{paths.map((path, index) => <li key={path}><bdi>{path}</bdi> {draft ? <code>{draft.files[index].sha256}</code> : null}</li>)}</ul>
+    <ul>{paths.map((path, index) => {
+      const file = draft?.files[index]
+      return <li key={path}><bdi>{path}</bdi> {file && <code>{file.sha256}</code>}
+        {file?.size !== undefined && <> <small>{bytes.format(file.size)}</small></>}
+      </li>
+    })}</ul>
     {site.write_paths && validWorkspaceTarget(destination) && !pathsAllowed ? <p role="status">{translate('workspace_files.path_denied')}</p> : null}
     {error ? <p role="alert">{error}</p> : null}
     {operationID ? <p role="status">{translate('workspace_files.archive_submitted', operationID)}</p> : null}

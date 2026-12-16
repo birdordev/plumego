@@ -5,7 +5,7 @@ import { readGatewayReleasePlan } from './gateway-release/schema'
 import { readGatewayRetirement } from './gateway-retirement'
 import { gatewayACMEEvidence, gatewaySelfSignedEvidence, readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySelfSignedManifest } from './gateway-certificate'
 import { nativeLNMPReleaseEvidence, readNativeLNMPApproval } from './native-lnmp'
-import { workspaceTransferLimit, workspaceUploadLimit } from '../files/api'
+import { workspaceArchiveInputLimit, workspaceArchiveTreeLimit, workspaceTransferLimit, workspaceUploadLimit } from '../files/api'
 import { pvcRecoveryEvidence, readPVCRecoveryPlan } from './pvcRecovery'
 import { pitrEvidence, readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { keeperEvidence, readKeeperPlan } from './keeper'
@@ -27,7 +27,15 @@ import { isVolumeGroupAction, readCrossPoolRestoreManifest, readThinPoolCreateMa
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
-const archiveFiles = z.array(z.strictObject({ path: z.string().min(1).max(512), sha256: hash })).min(1).max(20)
+const archiveFiles = z.array(z.strictObject({ path: z.string().min(1).max(512), sha256: hash,
+  size: z.number().int().nonnegative().max(workspaceArchiveInputLimit).optional() })).min(1).max(20).refine((files) => {
+  const sized = files[0]?.size !== undefined
+  return files.every((file) => (file.size !== undefined) === sized) &&
+    files.reduce((total, file) => total + (file.size ?? 0), 0) <= workspaceArchiveTreeLimit
+})
+export function validWorkspaceArchiveFiles(files: unknown) {
+  return archiveFiles.safeParse(files).success
+}
 export const recoverySummary = z.strictObject({
   point_id: label, point_sha256: hash, failure_at: time,
   max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(),
@@ -167,8 +175,9 @@ export const localPlan = z.strictObject({
   }
   if (kind === 'workspace-archive') {
     const files = manifest && readArchiveManifest(manifest)
-    return !!resource && !!generation && !baseline_sha256 && !origin && size === undefined && !source &&
-      !!files && (action === 'archive' && !!workspaceArchiveFormat(resource) ||
+    return !!resource && !!generation && !baseline_sha256 && !origin && !version && !source &&
+      !!files && (size ?? 0) === files.reduce((total, file) => total + (file.size ?? 0), 0) &&
+      (action === 'archive' && !!workspaceArchiveFormat(resource) ||
         action === 'extract' && files.length === 1 && !!workspaceArchiveFormat(files[0].path))
   }
   if (kind === 'site-recovery-drill') return action === 'restore' && !!manifest && !!readRecoverySummary(manifest) &&

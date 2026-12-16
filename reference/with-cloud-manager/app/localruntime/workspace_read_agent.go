@@ -123,7 +123,7 @@ func (a agent) readNextWorkspace(ctx context.Context, token string, target *url.
 	receipt := WorkspaceReadReceipt{Lease: job.Lease, Status: "unavailable"}
 	if mount, ok := mounts[work.Workspace]; ok && mount.source.Generation == work.Generation {
 		budget := 8 * time.Second
-		if work.Action == "digest" && mount.source.allowsTransferDigest(work.Path) {
+		if work.Action == "digest" && mount.source.allowsSizedDigest(work.Path) {
 			budget = 30 * time.Second
 		}
 		readCtx, cancel := context.WithTimeout(ctx, budget)
@@ -224,7 +224,7 @@ func executeWorkspaceRead(ctx context.Context, mount openedWorkspace, work Works
 			!mount.source.allowsAction("archive") && !mount.source.allowsAction("extract") {
 			return nil, errObservation
 		}
-		if mount.source.allowsTransferDigest(work.Path) {
+		if mount.source.allowsSizedDigest(work.Path) {
 			digest, size, err := mount.reader.TransferDigest(ctx, work.Path)
 			if err != nil {
 				return nil, err

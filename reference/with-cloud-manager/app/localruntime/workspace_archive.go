@@ -38,7 +38,20 @@ func (p OperationPlan) archiveFiles() []delivery.WorkspaceArchiveFile {
 		!delivery.ValidWorkspaceArchive(p.Action, p.Resource, files) {
 		return nil
 	}
+	if p.Size != workspaceArchiveSize(files) {
+		return nil
+	}
 	return files
+}
+
+func workspaceArchiveSize(files []delivery.WorkspaceArchiveFile) int64 {
+	var size int64
+	for _, file := range files {
+		if file.Size != nil {
+			size += *file.Size
+		}
+	}
+	return size
 }
 
 func (p OperationPlan) requiresWorkspaceTarGzip() bool {
@@ -63,7 +76,7 @@ func (s Store) submitWorkspaceArchive(ctx context.Context, token string, scope i
 		return Operation{}, err
 	}
 	p := OperationPlan{Kind: workspaceArchiveKind, Action: input.Action, Target: input.Workspace, Generation: input.Generation,
-		Resource: input.Target, Manifest: string(files), ArtifactSHA256: digest(files)}
+		Resource: input.Target, Manifest: string(files), ArtifactSHA256: digest(files), Size: workspaceArchiveSize(input.Files)}
 	p.SHA256 = p.archiveFingerprint()
 	if !p.valid() {
 		return Operation{}, ErrInvalid
