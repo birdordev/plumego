@@ -7,6 +7,21 @@ import (
 	"with-cloud-manager/app/delivery"
 )
 
+const resumeNativeLNMPReload = "resume-nginx-reload"
+
+func (p OperationPlan) nativeReloadPending(state string) bool {
+	if state != delivery.NativeLNMPReloadPending || p.Kind != nativeLNMPReleaseKind || !p.validNativeLNMPRelease() {
+		return false
+	}
+	plan, err := delivery.ParseNativeLNMPApproval(p.Manifest, p.Version, p.Action)
+	return err == nil && plan.Mode == "reload" && plan.RequireReadinessEvidence
+}
+
+func (op Operation) nativeReloadInterrupted() bool {
+	return op.WriteAuthorizedAt != nil && op.Receipt != nil && op.Receipt.Status == operationUncertain &&
+		op.Receipt.SHA256 == op.Plan.SHA256 && op.Plan.nativeReloadPending(op.Receipt.State)
+}
+
 const nativeLNMPReleaseKind = "site-native-lnmp-release"
 
 func PlanNativeLNMPRelease(ctx context.Context, path, action string) (OperationPlan, error) {
@@ -62,10 +77,18 @@ func nativeLNMPReleaseOperation(ctx context.Context, cfg collectorConfig, op Ope
 	if match == "" {
 		return "", false, nil, operationError("profile", ErrMissing)
 	}
-	state, wrote, evidence, err := delivery.ExecuteNativeLNMPApproval(ctx, match, delivery.NativeLNMPApproval{
+	approval := delivery.NativeLNMPApproval{
 		Site: plan.Target, Version: plan.Version, Action: plan.Action, SHA256: plan.SHA256, BaselineSHA256: plan.BaselineSHA256,
 		Manifest: plan.Manifest,
-	}, execute, gate)
+	}
+	var state string
+	var wrote bool
+	var evidence *delivery.NativeLNMPReleaseEvidence
+	if execute && op.nativeReloadInterrupted() {
+		state, wrote, evidence, err = delivery.ResumeNativeLNMPReload(ctx, match, approval, gate)
+	} else {
+		state, wrote, evidence, err = delivery.ExecuteNativeLNMPApproval(ctx, match, approval, execute, gate)
+	}
 	var phase *delivery.OperationPhaseError
 	if err != nil && !errors.As(err, &phase) {
 		name := "release"

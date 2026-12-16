@@ -1,3 +1,4 @@
+import { acceptsReleaseReceipt } from './native-lnmp/release-receipt'
 import { z } from 'zod'
 import { time } from '@/shared/api/fields'
 import { request } from '@/features/session/client'
@@ -400,17 +401,9 @@ export const localOperation = z.object({
       provisioned.database.plan_sha256 !== expected.database.sha256 || provisioned.release.version !== expected.version ||
       provisioned.release.artifact_sha256 !== expected.release_artifact_sha256) return false
   } else if (provisioned) return false
-  const native = receipt?.native_lnmp_release
-  if (receipt && native) {
-    const expected = plan.kind === 'site-native-lnmp-release' && readNativeLNMPApproval(plan.manifest)
-    if (!expected || receipt.sha256 !== plan.sha256 || expected.mode === 'reload' && (!native.nginx_revision ||
-      !native.observation_only && native.runtime_sha256 !== plan.baseline_sha256)) return false
-    const active = status === 'succeeded' && receipt.state === 'active' &&
-      native.version === plan.version && native.artifact_sha256 === expected.candidate_sha256
-    const restored = status === 'rejected' && receipt.state === 'rolled_back' && !native.observation_only &&
-      native.version === expected.current_version && native.artifact_sha256 === expected.current_sha256
-    if (!active && !restored) return false
-  }
+  if (plan.kind === 'site-native-lnmp-release') {
+    if (!acceptsReleaseReceipt(plan, status, receipt)) return false
+  } else if (receipt?.native_lnmp_release || receipt?.state === 'nginx_reload_pending') return false
   const restoration = receipt?.project_data_restore
   if (plan.kind === 'site-project-release' && plan.action === 'restore-data' &&
       (status === 'succeeded' || receipt?.state === 'recovery_objectives_missed')) {
@@ -503,7 +496,7 @@ export function submitPlan(path: string, payload: LocalPlan) {
   return request(path, { method: 'POST', body: JSON.stringify(payload) }, localOperation)
 }
 
-export type OperationDecision = 'approve' | 'cancel' | 'abandon' | 'publish-recovery-files' | 'resume-lnmp-provision'
+export type OperationDecision = 'approve' | 'cancel' | 'abandon' | 'publish-recovery-files' | 'resume-lnmp-provision' | 'resume-nginx-reload'
 
 export function reviewPlan(path: string, entry: LocalOperation, decision: OperationDecision) {
   return request(path + '/' + encodeURIComponent(entry.id) + '/review', {

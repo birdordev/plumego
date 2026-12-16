@@ -1,4 +1,6 @@
 {
+  "native_lnmp_receipt.reload_pending": "Nginx reload interrupted, awaiting separate approval",
+  "native_lnmp_receipt.resume_reload": "Approve resuming the Nginx reload",
   "native_lnmp_receipt.previous_release_active": "Previous release is still serving",
   "native_lnmp_receipt.install_absent": "Installation remains inactive",
   "native_lnmp_receipt.withdrawal": "Installation withdrawal verification",

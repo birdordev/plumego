@@ -86,6 +86,6 @@ func PlanNativeLNMPConsoleApproval(ctx context.Context, path, action, generation
 	if !hexDigestPattern.MatchString(generation) {
 		return NativeLNMPApproval{}, errLNMPRelease
 	}
-	plan, _, _, _, err := runNativeLNMPApproval(ctx, path, action, generation, nil, nil, false, nil)
+	plan, _, _, _, err := runNativeLNMPApproval(ctx, path, action, generation, nil, nil, lnmpReadOnly, nil)
 	return plan, err
 }

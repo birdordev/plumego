@@ -649,7 +649,7 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 		return receipt.State == "precondition_failed" || p.rejectionObserved(receipt.State)
 	case operationUncertain:
 		return receipt.State == "unverified" || p.firewallBound() && receipt.State == firewallGuarded ||
-			receipt.State == recoveryFilesPending && p.acceptsRecoveryFilesPending() || p.nativeLNMPProvisionPending(receipt.State)
+			receipt.State == recoveryFilesPending && p.acceptsRecoveryFilesPending() || p.nativeLNMPProvisionPending(receipt.State) || p.nativeReloadPending(receipt.State)
 	default:
 		return false
 	}

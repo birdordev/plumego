@@ -7,6 +7,7 @@ import (
 )
 
 const (
+	NativeLNMPReloadPending  = "nginx_reload_pending"
 	NativeLNMPInstallAbsent  = "install_absent"
 	NativeLNMPPreviousActive = "previous_release_active"
 )
@@ -90,6 +91,14 @@ func (p NativeLNMPReleaseProfile) observeApproval(ctx context.Context, units *os
 		return "", nil, candidateErr
 	}
 	evidence, err := previous.evidence(ctx, units, p.Current.SHA256, true)
+	if err != nil && p.ReloadNginx {
+		control := lnmpNginxControl{invocations: lnmpInvocations}
+		baseline, started, resumeErr := control.resumeBaseline(ctx, units, candidate, previous)
+		if resumeErr == nil && started && baseline.digest == approvedBaseline {
+			return NativeLNMPReloadPending, nil, nil
+		}
+		return "", nil, errors.Join(errLNMPRelease, candidateErr, err, resumeErr)
+	}
 	if err != nil || p.ReloadNginx && evidence.RuntimeSHA256 != approvedBaseline {
 		return "", nil, errors.Join(errLNMPRelease, candidateErr, err)
 	}

@@ -39,6 +39,22 @@ func (s Store) authorizeOperationWrite(ctx context.Context, token string, scope 
 				return err
 			}
 		}
+		if input.Mode == resumeNativeLNMPReload {
+			result, err := tx.ExecContext(ctx, `UPDATE cmp_local_operations SET lease_hash=$5`+operationKey+
+				` AND lease_hash=$6`, scope.Tenant, scope.Project, id, key, authorizedReloadLease(input.Lease), leaseFingerprint(input.Lease))
+			if err != nil {
+				return err
+			}
+			updated, err := result.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if updated == 1 {
+				if err := recordOperation(ctx, tx, actor, id, op.ID, "local_operation_nginx_reload_resume_authorized"); err != nil {
+					return err
+				}
+			}
+		}
 		if input.Mode == publishRecoveryFiles {
 			if err := recordOperation(ctx, tx, actor, id, op.ID, "local_operation_recovery_files_authorized"); err != nil {
 				return err
@@ -93,7 +109,7 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	if err := checkSiteRecoveryProtection(op.Plan); err != nil {
 		return Operation{}, err
 	}
-	if err := checkOperationLease(ctx, tx, scope, id, key, input.Lease); err != nil {
+	if err := checkOperationLease(ctx, tx, scope, id, key, input.Lease, op, false); err != nil {
 		return Operation{}, err
 	}
 	allowStarted := renewal || op.Plan.projectReleaseBound() && (op.Plan.Action == delivery.ProjectDataRestore || op.Plan.Action == delivery.ProjectDataSeed) || op.Plan.Kind == pvcRecoveryKind || op.Plan.Kind == postgresPITRKind || op.Plan.Kind == mysqlPITRKind || op.Plan.Kind == keeperApprovalKind || op.Plan.Kind == chRestoreKind || op.Plan.Kind == cacheAOFRestoreKind

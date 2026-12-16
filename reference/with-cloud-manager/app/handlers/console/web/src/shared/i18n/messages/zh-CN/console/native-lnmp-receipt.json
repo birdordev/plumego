@@ -1,4 +1,6 @@
 {
+  "native_lnmp_receipt.reload_pending": "Nginx 切换中断，等待独立审批",
+  "native_lnmp_receipt.resume_reload": "批准继续切换 Nginx 配置",
   "native_lnmp_receipt.previous_release_active": "原版本仍在服务",
   "native_lnmp_receipt.install_absent": "安装未生效",
   "native_lnmp_receipt.withdrawal": "安装撤回核验",

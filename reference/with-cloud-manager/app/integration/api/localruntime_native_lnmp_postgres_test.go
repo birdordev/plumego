@@ -150,4 +150,60 @@ func TestNativeLNMPApprovalRequiresTargetLease(t *testing.T) {
 		result.Receipt.NativeLNMPRelease == nil || *result.Receipt.NativeLNMPRelease != withdrawal {
 		t.Fatalf("withdrawal receipt was not retained: %+v", result.Receipt)
 	}
+
+	plan.Target, plan.Version = "website", "v2"
+	plan.Manifest = workspaceJSON(t, delivery.NativeLNMPApprovalPlan{
+		HostSHA256: strings.Repeat("a", 64), CandidateSHA: plan.ArtifactSHA256, Mode: "reload",
+		CurrentVersion: "v1", CurrentSHA: strings.Repeat("e", 64), RequireReadinessEvidence: true,
+	})
+	plan.SHA256 = delivery.NativeLNMPApprovalFingerprint(plan.Target, plan.Version, plan.Action, plan.BaselineSHA256, plan.Manifest)
+	request = localruntime.OperationInput{ID: "lnmp-reload", Plan: plan}
+	item = root + "/" + request.ID
+	send("POST", root, "admin", workspaceJSON(t, request), 201, nil)
+	resume := workspaceJSON(t, localruntime.OperationReview{Action: "resume-nginx-reload", SHA256: plan.SHA256})
+	send("PUT", item+"/review", "reviewer", resume, 409, nil)
+	send("PUT", item+"/review", "reviewer", workspaceJSON(t, localruntime.OperationReview{Action: "approve", SHA256: plan.SHA256}), 200, nil)
+	send("POST", claim+"?mode=target", "agent", "", 200, &work)
+	if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != request.ID {
+		t.Fatal("missing initial reload lease")
+	}
+	executionLease = work.Lease
+	pending := func() string {
+		return workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": work.Lease, "status": "uncertain", "state": delivery.NativeLNMPReloadPending})
+	}
+	send("POST", item+"/authorize", "agent", workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": executionLease}), 200, nil)
+	send("PUT", item+"/receipt", "agent", pending(), 409, nil)
+	if _, err := db.ExecContext(t.Context(), "UPDATE cmp_local_operations SET claim_until=statement_timestamp()-interval '1 second' WHERE operation_id=$1", request.ID); err != nil {
+		t.Fatal(err)
+	}
+	send("POST", claim+"?mode=target", "agent", "", 200, &work)
+	if work.Mode != "observe" || work.Lease == executionLease {
+		t.Fatal("missing reload observation lease")
+	}
+	observationLease := work.Lease
+	send("PUT", item+"/receipt", "agent", pending(), 200, nil)
+	send("PUT", item+"/review", "admin", resume, 403, nil)
+	send("PUT", item+"/review", "reviewer", resume, 200, nil)
+	send("PUT", item+"/review", "reviewer", resume, 200, nil)
+	send("POST", claim+"?mode=target", "agent", "", 200, &work)
+	if work.Mode != "resume-nginx-reload" || work.Lease == executionLease || work.Lease == observationLease || work.Operation == nil || work.Operation.ID != request.ID {
+		t.Fatal("missing independent continuation lease")
+	}
+	for _, old := range []string{executionLease, observationLease} {
+		send("POST", item+"/authorize", "agent", workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": old, "mode": work.Mode}), 409, nil)
+	}
+	send("POST", item+"/authorize", "agent", workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": work.Lease}), 409, nil)
+	evidence.Version, evidence.RuntimeSHA256, evidence.NginxRevision = plan.Version, plan.BaselineSHA256, strings.Repeat("d", 64)
+	send("PUT", item+"/receipt", "agent", receipt(evidence), 409, nil)
+	lease = workspaceJSON(t, map[string]string{"sha256": plan.SHA256, "lease": work.Lease, "mode": work.Mode})
+	send("POST", item+"/authorize", "agent", lease, 200, nil)
+	send("POST", item+"/renew", "agent", lease, 200, nil)
+	send("POST", item+"/authorize", "agent", lease, 200, nil)
+	send("PUT", item+"/receipt", "agent", receipt(evidence), 200, nil)
+	send("PUT", item+"/receipt", "agent", receipt(evidence), 200, nil)
+	var authorizations int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_project_audit WHERE subject_id=$1
+		AND action='local_operation_nginx_reload_resume_authorized'`, request.ID).Scan(&authorizations); err != nil || authorizations != 1 {
+		t.Fatalf("expected one continuation authorization event, got %d: %v", authorizations, err)
+	}
 }

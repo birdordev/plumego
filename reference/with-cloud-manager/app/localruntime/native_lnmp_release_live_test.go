@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"with-cloud-manager/app/delivery"
 )
@@ -267,6 +268,21 @@ echo "ready";
 		t.Fatal("tampered native configuration changes reached write authorization")
 		return nil
 	}, "", false, true)
+	authorizedAt := time.Now()
+	upgrade.WriteAuthorizedAt = &authorizedAt
+	upgrade.Receipt = &OperationReceipt{Status: operationUncertain, State: delivery.NativeLNMPReloadPending, SHA256: upgrade.Plan.SHA256}
+	check(upgrade, true, func(context.Context) error {
+		t.Fatal("continuation reached authorization before the configuration changed")
+		return nil
+	}, "", false, true)
+	partial, err := os.ReadFile(filepath.Join(v2.Bundle, "nginx.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(config, "nginx.conf"), partial, 0644); err != nil {
+		t.Fatal(err)
+	}
+	check(upgrade, false, nil, delivery.NativeLNMPReloadPending, false, false)
 	check(upgrade, true, allow, "active", true, false)
 	check(upgrade, false, nil, "active", false, false)
 	rollback := plan(&v1, &v2, "rollback", true)

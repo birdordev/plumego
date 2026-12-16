@@ -138,8 +138,8 @@ func readMatchingLocalOperation(ctx context.Context, tx *sql.Tx, actor identity.
 
 func (s Store) ReviewOperation(ctx context.Context, token string, scope identity.Scope, id, key string, review OperationReview) (Operation, error) {
 	resumeFiles := review.Action == publishRecoveryFiles
-	resumeProvision := review.Action == resumeNativeLNMPProvision
-	approve := review.Action == "approve" || resumeFiles || resumeProvision
+	resumeLNMP := review.Action == resumeNativeLNMPProvision || review.Action == resumeNativeLNMPReload
+	approve := review.Action == "approve" || resumeFiles || resumeLNMP
 	if !validSHA(review.SHA256) || (!approve && review.Action != "cancel" && review.Action != "abandon") {
 		return Operation{}, ErrInvalid
 	}
@@ -176,7 +176,7 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 			}
 			status, event = operationApproved, "local_operation_approved"
 		}
-		if !resumeFiles && !resumeProvision && current.Status == status && (status == operationCancelled || current.Approver == actor.Principal) {
+		if !resumeFiles && !resumeLNMP && current.Status == status && (status == operationCancelled || current.Approver == actor.Principal) {
 			result = current
 			return nil
 		}
@@ -188,7 +188,7 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 				return err
 			}
 		}
-		if resumeProvision || resumeFiles {
+		if resumeLNMP || resumeFiles {
 			if current.continuationMode() != review.Action || current.Status != operationUncertain && current.Status != operationApproved {
 				return ErrConflict
 			}
@@ -205,7 +205,9 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 				}
 				return ErrConflict
 			}
-			if resumeProvision {
+			if review.Action == resumeNativeLNMPReload {
+				event = "local_operation_nginx_reload_resume_approved"
+			} else if resumeLNMP {
 				event = "local_operation_lnmp_provision_resume_approved"
 			} else {
 				event = "local_operation_recovery_files_approved"
@@ -360,7 +362,7 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 			claim_until=CASE WHEN $7 THEN NULL ELSE claim_until END,
 			run_until=CASE WHEN $7 THEN NULL ELSE run_until END,
 			observe_after=CASE WHEN $7 THEN NULL ELSE observe_after END`+
-			operationKey+` RETURNING `+operationFields, scope.Tenant, scope.Project, id, key, status, actor.Principal, resumeProvision))
+			operationKey+` RETURNING `+operationFields, scope.Tenant, scope.Project, id, key, status, actor.Principal, resumeLNMP))
 		if err != nil {
 			return err
 		}

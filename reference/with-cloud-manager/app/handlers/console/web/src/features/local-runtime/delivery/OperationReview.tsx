@@ -46,6 +46,9 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
     (!recovery.protect_until || new Date(recovery.protect_until) > new Date()) &&
     receipt?.state === 'recovery_files_pending' && (entry.status === 'uncertain' || entry.status === 'approved') &&
     resumeAfter && new Date(resumeAfter) <= new Date()
+  const canResumeReload = approver && anotherUser && entry.write_authorized_at &&
+    plan.kind === 'site-native-lnmp-release' && receipt?.state === 'nginx_reload_pending' &&
+    (entry.status === 'uncertain' || entry.status === 'approved') && resumeAfter && new Date(resumeAfter) <= new Date()
   const canResumeProvision = approver && anotherUser && entry.write_authorized_at &&
     plan.kind === 'site-native-lnmp-provision' && receipt?.status === 'uncertain' &&
     /^lnmp_provision_(preflight|packages|database|bundle|release)$/u.test(receipt.state) &&
@@ -170,6 +173,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
         <button type="button" disabled={busy} onClick={() => { void decide('approve') }}>{translate('ui.approve')}</button> : null}
       {canPublishRecoveryFiles ?
         <button type="button" disabled={busy} onClick={() => { void decide('publish-recovery-files') }}>{translate('delivery.approve_recovery_files')}</button> : null}
+      {canResumeReload ?
+        <button type="button" disabled={busy} onClick={() => { void decide('resume-nginx-reload') }}>{translate('native_lnmp_receipt.resume_reload')}</button> : null}
       {canResumeProvision ?
         <button type="button" disabled={busy} onClick={() => { void decide('resume-lnmp-provision') }}>{translate('delivery.approve_lnmp_provision_resume')}</button> : null}
       {(entry.status === 'requested' || entry.status === 'approved') && admin ?

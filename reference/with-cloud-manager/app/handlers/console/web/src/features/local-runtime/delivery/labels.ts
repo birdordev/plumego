@@ -198,6 +198,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   recovery_objectives_missed: translate('delivery.recovery_objectives_missed'),
   recovery_files_pending: translate('delivery.recovery_files_pending'),
   rolled_back: translate('delivery.project_release_reverted'),
+  nginx_reload_pending: translate('native_lnmp_receipt.reload_pending'),
   install_absent: translate('native_lnmp_receipt.install_absent'),
   previous_release_active: translate('native_lnmp_receipt.previous_release_active'),
   retired: translate('delivery.gateway_retired'),

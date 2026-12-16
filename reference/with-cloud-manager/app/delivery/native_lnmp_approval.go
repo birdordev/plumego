@@ -72,8 +72,16 @@ func NativeLNMPApprovalFingerprint(site, version, action, baseline, manifest str
 	return sum([]byte(strings.Join([]string{"native-lnmp-approval-v1", site, version, action, baseline, manifest}, "\x00")))
 }
 
+type lnmpApprovalMode uint8
+
+const (
+	lnmpReadOnly lnmpApprovalMode = iota
+	lnmpExecute
+	lnmpResumeReload
+)
+
 func PlanNativeLNMPApproval(ctx context.Context, path, action string) (NativeLNMPApproval, error) {
-	approval, _, _, _, err := runNativeLNMPApproval(ctx, path, action, "", nil, nil, false, nil)
+	approval, _, _, _, err := runNativeLNMPApproval(ctx, path, action, "", nil, nil, lnmpReadOnly, nil)
 	return approval, err
 }
 
@@ -84,13 +92,30 @@ func ExecuteNativeLNMPApproval(ctx context.Context, path string, approval Native
 	if err != nil {
 		return "", false, nil, err
 	}
+	mode := lnmpReadOnly
+	if execute {
+		mode = lnmpExecute
+	}
 	_, state, wrote, evidence, err := runNativeLNMPApproval(ctx, path, approval.Action, manifest.CatalogGeneration,
-		&approval, &manifest, execute, authorize)
+		&approval, &manifest, mode, authorize)
+	return state, wrote, evidence, err
+}
+
+// ResumeNativeLNMPReload 只允许独立审批后续办已开始切换的配置。
+func ResumeNativeLNMPReload(ctx context.Context, path string, approval NativeLNMPApproval,
+	authorize func(context.Context) error,
+) (string, bool, *NativeLNMPReleaseEvidence, error) {
+	manifest, err := ParseNativeLNMPApproval(approval.Manifest, approval.Version, approval.Action)
+	if err != nil || manifest.Mode != "reload" || !manifest.RequireReadinessEvidence {
+		return "", false, nil, errors.Join(errLNMPRelease, err)
+	}
+	_, state, wrote, evidence, err := runNativeLNMPApproval(ctx, path, approval.Action, manifest.CatalogGeneration,
+		&approval, &manifest, lnmpResumeReload, authorize)
 	return state, wrote, evidence, err
 }
 
 func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration string, approved *NativeLNMPApproval,
-	approvedPlan *NativeLNMPApprovalPlan, execute bool,
+	approvedPlan *NativeLNMPApprovalPlan, mode lnmpApprovalMode,
 	authorize func(context.Context) error,
 ) (_ NativeLNMPApproval, _ string, _ bool, _ *NativeLNMPReleaseEvidence, retErr error) {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
@@ -120,12 +145,23 @@ func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration 
 		if intent != *approved {
 			return intent, "", false, nil, errLNMPRelease
 		}
-		if !execute {
+		if mode == lnmpReadOnly {
 			state, evidence, err := profile.observeApproval(ctx, units, candidate, previous, *approvedPlan, approved.BaselineSHA256)
 			return intent, state, false, evidence, err
 		}
 	}
-	baseline, err := profile.activationBaseline(ctx, units, candidate, previous, approved != nil && execute)
+	baselineForExecution := func() (nativeLNMPRuntimeBaseline, error) {
+		if mode != lnmpResumeReload {
+			return nativeLNMPBaseline(ctx, units, candidate, previous)
+		}
+		control := lnmpNginxControl{invocations: lnmpInvocations}
+		baseline, started, err := control.resumeBaseline(ctx, units, candidate, previous)
+		if !started {
+			return baseline, errors.Join(errLNMPRelease, err)
+		}
+		return baseline, err
+	}
+	baseline, err := baselineForExecution()
 	if err != nil {
 		return intent, "", false, nil, err
 	}
@@ -145,7 +181,7 @@ func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration 
 	if err := authorize(ctx); err != nil {
 		return intent, "", false, nil, &OperationPhaseError{Phase: "authorization", Err: err}
 	}
-	latest, err := profile.activationBaseline(ctx, units, candidate, previous, true)
+	latest, err := baselineForExecution()
 	if err != nil || latest != baseline {
 		return intent, "", false, nil, &OperationPhaseError{Phase: "preflight", Err: errors.Join(errLNMPRelease, err)}
 	}

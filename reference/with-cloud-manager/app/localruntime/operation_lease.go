@@ -18,6 +18,9 @@ func (op Operation) continuationMode() string {
 	if op.recoveryFilesUnpublished() {
 		return publishRecoveryFiles
 	}
+	if op.nativeReloadInterrupted() {
+		return resumeNativeLNMPReload
+	}
 	if op.nativeLNMPProvisionInterrupted() {
 		return resumeNativeLNMPProvision
 	}
@@ -103,7 +106,12 @@ func leaseFingerprint(lease string) string {
 	return digest([]byte(lease))
 }
 
-func checkOperationLease(ctx context.Context, tx *sql.Tx, scope identity.Scope, id, key, lease string) error {
+// 续办沿用原操作的首次写授权时间，另用独立摘要标记本次租约已获授权。
+func authorizedReloadLease(lease string) string {
+	return leaseFingerprint("resume-nginx-reload\x00" + lease)
+}
+
+func checkOperationLease(ctx context.Context, tx *sql.Tx, scope identity.Scope, id, key, lease string, op Operation, receipt bool) error {
 	var expected sql.NullString
 	if err := tx.QueryRowContext(ctx, `SELECT lease_hash FROM cmp_local_operations`+operationKey,
 		scope.Tenant, scope.Project, id, key).Scan(&expected); err != nil {
@@ -112,7 +120,19 @@ func checkOperationLease(ctx context.Context, tx *sql.Tx, scope identity.Scope, 
 	if !expected.Valid && lease == "" {
 		return nil
 	}
-	if !expected.Valid || len(lease) != 26 || subtle.ConstantTimeCompare([]byte(expected.String), []byte(leaseFingerprint(lease))) != 1 {
+	if !expected.Valid || len(lease) != 26 {
+		return ErrConflict
+	}
+	match := subtle.ConstantTimeCompare([]byte(expected.String), []byte(leaseFingerprint(lease)))
+	if op.Plan.Kind == nativeLNMPReleaseKind {
+		authorized := subtle.ConstantTimeCompare([]byte(expected.String), []byte(authorizedReloadLease(lease)))
+		if receipt && op.Status == operationClaimed && op.nativeReloadInterrupted() {
+			match = authorized
+		} else {
+			match |= authorized
+		}
+	}
+	if match != 1 {
 		return ErrConflict
 	}
 	return nil

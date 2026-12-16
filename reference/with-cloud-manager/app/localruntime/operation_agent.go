@@ -60,20 +60,21 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	}
 	op := work.Operation
 	filesOnly := work.Mode == publishRecoveryFiles
-	resumeProvision := work.Mode == resumeNativeLNMPProvision
+	resumeLNMP := work.Mode == resumeNativeLNMPProvision || work.Mode == resumeNativeLNMPReload
 	if op == nil || !validLabel.MatchString(op.ID) || !op.Plan.valid() ||
-		(work.Mode != "execute" && work.Mode != "observe" && !filesOnly && !resumeProvision) ||
-		((filesOnly || resumeProvision) && (work.Mode != op.continuationMode() || len(work.Lease) != 26)) ||
-		(resumeProvision && a.journal == nil) ||
+		(work.Mode == "execute" && op.nativeReloadInterrupted()) ||
+		(work.Mode != "execute" && work.Mode != "observe" && !filesOnly && !resumeLNMP) ||
+		((filesOnly || resumeLNMP) && (work.Mode != op.continuationMode() || len(work.Lease) != 26)) ||
+		(resumeLNMP && a.journal == nil) ||
 		(a.config.OperationWorkers != 0 && len(work.Lease) != 26) {
 		return false, errObservation
 	}
-	execute := work.Mode == "execute" || filesOnly || resumeProvision
+	execute := work.Mode == "execute" || filesOnly || resumeLNMP
 	deadline, valid := workDeadline(*op)
 	if execute && (!valid || !time.Now().Before(deadline) || op.Status != operationClaimed) {
 		return false, errObservation
 	}
-	if resumeProvision {
+	if resumeLNMP {
 		if err := a.journal.verify(a.journalScope, *op); err != nil {
 			return false, err
 		}
@@ -86,7 +87,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	}
 
 	input := operationLeaseInput{SHA256: op.Plan.SHA256, Lease: work.Lease}
-	if filesOnly || resumeProvision {
+	if filesOnly || resumeLNMP {
 		input.Mode = work.Mode
 	}
 	workCtx, cancel := a.operationContext(ctx, *op, execute, input)
@@ -242,14 +243,19 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		receipt.Status, receipt.State = operationRejected, state
 	case op.Plan.firewallBound() && state == firewallGuarded:
 		receipt.State = firewallGuarded
-	case op.Plan.nativeLNMPProvisionPending(state) && (dispatched || (!execute || resumeProvision) && op.WriteAuthorizedAt != nil):
+	case !execute && op.WriteAuthorizedAt != nil && op.Plan.nativeReloadPending(state):
+		receipt.State = state
+	case op.Plan.nativeLNMPProvisionPending(state) && (dispatched || (!execute || resumeLNMP) && op.WriteAuthorizedAt != nil):
 		receipt.State = state
 	case !execute && state == recoveryFilesPending:
 		receipt.State = recoveryFilesPending
+	case work.Mode == resumeNativeLNMPReload && !dispatched:
+		// 授权前状态变化，等待下一次只读核对，不能把部分切换记为已拒绝。
+		return false, logErr
 	case execute && !dispatched:
 		receipt.Status, receipt.State = operationRejected, "precondition_failed"
 	}
-	if !execute && (op.Plan.firewallBound() || op.Plan.gatewayReleaseBound() || op.Plan.Kind == siteQuarantineKind ||
+	if !execute && (op.Plan.Kind == nativeLNMPReleaseKind || op.Plan.firewallBound() || op.Plan.gatewayReleaseBound() || op.Plan.Kind == siteQuarantineKind ||
 		op.Plan.snapshotBound() || op.Plan.projectDataOperation() || op.Plan.Kind == SiteRecoveryDrillKind || op.Plan.Kind == nativeReclaimCancelKind) &&
 		receipt.State == "unverified" {
 		return false, logErr

@@ -66,7 +66,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		if err != nil {
 			return err
 		}
-		if err := checkOperationLease(ctx, tx, scope, id, key, lease); err != nil {
+		if err := checkOperationLease(ctx, tx, scope, id, key, lease, current, true); err != nil {
 			return err
 		}
 		if !current.Plan.acceptsReceipt(receipt) {
@@ -143,8 +143,12 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			(lease == "" || current.WriteAuthorizedAt == nil || proof.State != "cancelled" || !current.Plan.matchesReclaimObservation(*proof)) {
 			return ErrConflict
 		}
-		provisionPending := current.Plan.nativeLNMPProvisionPending(receipt.State)
-		if provisionPending && (lease == "" || current.WriteAuthorizedAt == nil) {
+		reloadPending := current.Plan.nativeReloadPending(receipt.State)
+		if reloadPending && current.Status != operationUncertain {
+			return ErrConflict
+		}
+		lnmpPending := current.Plan.nativeLNMPProvisionPending(receipt.State) || reloadPending
+		if lnmpPending && (lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}
 		if receipt.State == nativeLNMPProvisionNotDispatched &&
@@ -184,7 +188,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			(lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
 		}
-		if current.Receipt != nil && current.Receipt.same(receipt) && (!provisionPending || current.Status == operationUncertain) {
+		if current.Receipt != nil && current.Receipt.same(receipt) && (!lnmpPending || current.Status == operationUncertain) {
 			result = current
 			return nil
 		}
@@ -224,7 +228,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		observedRejection := receipt.Status == operationRejected && current.Plan.rejectionObserved(receipt.State) &&
 			current.Status == operationUncertain && lease != ""
 		if current.Status != operationClaimed &&
-			(current.Status != operationUncertain || receipt.Status != operationSucceeded && !observedRejection && !guarded && !recoveryPending && !provisionPending) {
+			(current.Status != operationUncertain || receipt.Status != operationSucceeded && !observedRejection && !guarded && !recoveryPending && !lnmpPending) {
 			return ErrConflict
 		}
 		if receipt.Status == operationRejected && !observedRejection {
@@ -252,7 +256,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		result, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET status=$5,receipt=$6::jsonb,
 			observe_after=CASE WHEN $7 OR $8 THEN clock_timestamp()+interval '15 seconds' ELSE observe_after END,
 			claim_until=CASE WHEN $8 THEN LEAST(claim_until,clock_timestamp()) ELSE claim_until END`+
-			operationKey+` RETURNING `+operationFields, scope.Tenant, scope.Project, id, key, receipt.Status, string(raw), guarded, provisionPending))
+			operationKey+` RETURNING `+operationFields, scope.Tenant, scope.Project, id, key, receipt.Status, string(raw), guarded, lnmpPending))
 		if err != nil {
 			return err
 		}

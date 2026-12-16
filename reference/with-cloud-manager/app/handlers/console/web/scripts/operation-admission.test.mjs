@@ -1,3 +1,5 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -18,7 +20,7 @@ try {
   try {
     for (const path of ['session/store.ts', 'operations/forms/submission.ts', 'operations/forms/attempts.ts',
       'catalog/launch/attempts.ts', 'catalog/launch/submit.ts', 'batches/receipt/api.ts', 'assets/clusters/nodes/drain-report.ts',
-      'local-runtime/delivery/gateway-retirement.ts', 'local-runtime/delivery/api.ts',
+      'local-runtime/delivery/gateway-retirement.ts', 'local-runtime/delivery/api.ts', 'local-runtime/delivery/OperationReview.tsx',
       'local-runtime/delivery/compose-catalog.ts', 'local-runtime/delivery/compose/deployment-evidence.ts']) {
       Object.assign(modules, await server.ssrLoadModule('/src/features/' + path))
     }
@@ -316,4 +318,54 @@ test('preserves approved drain storage bindings and blocks node-bound reports', 
   assert.deepEqual(parse(), { storageBlocked: true })
   report.project = 'other'
   assert.equal(parse(), undefined)
+})
+
+test('native release approvals bind interrupted reloads, inactive installs and previous versions to their plan', () => {
+  const hash = 'a'.repeat(64)
+  const baseline = 'b'.repeat(64)
+  const original = 'c'.repeat(64)
+  const manifest = { mode: 'reload', host_sha256: hash, candidate_sha256: hash, current_version: 'v1',
+    current_sha256: original, require_readiness_evidence: true }
+  const plan = { kind: 'site-native-lnmp-release', action: 'deploy', target: 'website', version: 'v2', sha256: hash,
+    artifact_sha256: hash, baseline_sha256: baseline, manifest: JSON.stringify(manifest) }
+  const verify = (status, state, proof, expected, receiptStatus = status) => {
+    const result = modules.localOperation.safeParse({ id: 'lnmp-reload', plan, status, requester: 'admin',
+      created_at: '2026-12-03T01:02:03Z', receipt: { sha256: hash, status: receiptStatus, state, native_lnmp_release: proof } })
+    assert.equal(result.success, expected, state + ' ' + result.error?.message)
+  }
+  const previous = { version: 'v1', artifact_sha256: original, runtime_sha256: baseline, observation_only: true, nginx_revision: hash }
+  verify('rejected', 'previous_release_active', previous, true)
+  verify('rejected', 'previous_release_active', { ...previous, runtime_sha256: hash }, false)
+  verify('rejected', 'previous_release_active', { ...previous, observation_only: undefined }, false)
+  for (const status of ['uncertain', 'approved', 'claimed']) verify(status, 'nginx_reload_pending', undefined, true, 'uncertain')
+  verify('uncertain', 'nginx_reload_pending', previous, false)
+  verify('succeeded', 'active', undefined, false)
+  plan.manifest = JSON.stringify({ mode: 'install', host_sha256: hash, candidate_sha256: hash,
+    require_readiness_evidence: true, require_withdrawal_evidence: true })
+  verify('uncertain', 'nginx_reload_pending', undefined, false)
+  const withdrawn = { version: 'v2', artifact_sha256: hash, runtime_sha256: baseline, units_withdrawn: true }
+  verify('rejected', 'install_absent', withdrawn, true)
+  verify('rejected', 'install_absent', { ...withdrawn, observation_only: true }, true)
+  verify('rejected', 'install_absent', { ...withdrawn, nginx_revision: hash }, false)
+  verify('succeeded', 'active', withdrawn, false)
+})
+
+test('offers interrupted Nginx cutover only to an independent approver after lease expiry', () => {
+  const hash = 'a'.repeat(64)
+  const expired = '2025-12-03T01:02:03Z'
+  const plan = { kind: 'site-native-lnmp-release', action: 'deploy', target: 'website', version: 'v2', sha256: hash,
+    artifact_sha256: hash, baseline_sha256: hash, manifest: JSON.stringify({ mode: 'reload', host_sha256: hash,
+      candidate_sha256: hash, current_version: 'v1', current_sha256: 'b'.repeat(64), require_readiness_evidence: true }) }
+  const entry = modules.localOperation.parse({ id: 'lnmp-reload', plan, status: 'uncertain', requester: 'admin',
+    created_at: expired, write_authorized_at: expired, claim_until: expired,
+    receipt: { sha256: hash, status: 'uncertain', state: 'nginx_reload_pending' } })
+  const visible = (fields = {}) => renderToStaticMarkup(createElement(modules.OperationReview,
+    { entry: { ...entry, ...fields }, target, saved: () => {} })).includes('native_lnmp_receipt.resume_reload')
+  assert.equal(visible(), false)
+  setSession({ ...session, project: { ...session.project, role: 'approver' } })
+  assert.equal(visible(), true)
+  assert.equal(visible({ requester: session.profile.principal }), false)
+  assert.equal(visible({ write_authorized_at: undefined }), false)
+  assert.equal(visible({ claim_until: '2099-01-01T00:00:00Z' }), false)
+  assert.equal(visible({ status: 'claimed' }), false)
 })
