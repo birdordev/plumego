@@ -107,6 +107,14 @@ func (t SnapshotTransfer) smallOutput(ctx context.Context, limit int64, args ...
 	return t.readOutput(ctx, limit, false, args...)
 }
 
+func stopSnapshotReader(cmd *exec.Cmd, stream io.Closer) error {
+	if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		// 终止失败时先关闭读取端，避免子进程因管道写满而无法退出。
+		return errors.Join(err, stream.Close())
+	}
+	return nil
+}
+
 func (t SnapshotTransfer) readOutput(ctx context.Context, limit int64, allowMissingDirectory bool, args ...string) ([]byte, error) {
 	cmd := t.run(ctx, args...)
 	body, err := cmd.StdoutPipe()
@@ -115,21 +123,19 @@ func (t SnapshotTransfer) readOutput(ctx context.Context, limit int64, allowMiss
 	}
 	value, readErr := io.ReadAll(io.LimitReader(body, limit+1))
 	oversize := int64(len(value)) > limit
+	var stopErr error
 	if readErr != nil || oversize {
-		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			// 关闭管道可解除子进程因标准输出堵塞而等待的状态。
-			readErr = errors.Join(readErr, body.Close())
-		}
+		stopErr = stopSnapshotReader(cmd, body)
 	}
 	waitErr := cmd.Wait()
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return nil, errors.Join(ctx.Err(), stopErr)
 	}
 	if oversize {
-		return nil, errSnapshotOutputLimit
+		return nil, errors.Join(errSnapshotOutputLimit, stopErr)
 	}
 	if readErr != nil {
-		return nil, errSnapshotTransfer
+		return nil, errors.Join(errSnapshotTransfer, stopErr)
 	}
 	var exit *exec.ExitError
 	if allowMissingDirectory && errors.As(waitErr, &exit) && exit.ExitCode() == 3 && len(value) == 0 {
@@ -153,12 +159,12 @@ func TransferSnapshot(ctx context.Context, profile string) (SnapshotTransferRece
 	return t.upload(ctx)
 }
 
-func (t SnapshotTransfer) upload(ctx context.Context) (SnapshotTransferReceipt, error) {
+func (t SnapshotTransfer) upload(ctx context.Context) (_ SnapshotTransferReceipt, retErr error) {
 	repo, err := openSnapshotRepository(ctx, t.Repository)
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	return t.uploadLocked(ctx)
 }
 
@@ -167,8 +173,8 @@ func (t SnapshotTransfer) uploadLocked(ctx context.Context) (SnapshotTransferRec
 	if err != nil {
 		return SnapshotTransferReceipt{}, err
 	}
-	defer func() { _ = data.Close() }()
-	if err := verifySnapshot(ctx, data, meta); err != nil {
+	verifyErr := verifySnapshot(ctx, data, meta)
+	if err := errors.Join(verifyErr, data.Close()); err != nil {
 		return SnapshotTransferReceipt{}, err
 	}
 	local := filepath.Join(t.Repository, t.BackupID)
@@ -240,18 +246,19 @@ func (t SnapshotTransfer) streamSnapshot(ctx context.Context, remote string, met
 			rangeErr = errSnapshotRange
 		}
 	}
+	var stopErr error
 	if copyErr != nil || n != remaining || rangeErr != nil {
-		_ = cmd.Process.Kill()
+		stopErr = stopSnapshotReader(cmd, stdout)
 	}
 	waitErr := cmd.Wait()
 	if ctx.Err() != nil {
-		return n, ctx.Err()
+		return n, errors.Join(ctx.Err(), stopErr)
 	}
 	if rangeErr != nil {
-		return n, rangeErr
+		return n, errors.Join(rangeErr, stopErr)
 	}
 	if waitErr != nil || copyErr != nil || n != remaining {
-		return n, errSnapshotTransfer
+		return n, errors.Join(errSnapshotTransfer, stopErr)
 	}
 	return n, nil
 }

@@ -31,6 +31,7 @@ type RemoteRetentionPlan struct {
 	Remove              []SnapshotRetentionEntry `json:"remove"`
 	Protected           []SnapshotRetentionEntry `json:"protected"`
 	Unverified          []RemoteRetirementRef    `json:"unverified"`
+	RepositoryProtected []RemoteRetirementRef    `json:"repository_protected,omitempty"`
 	UnresolvedProtected []RemoteRetirementRef    `json:"unresolved_protected,omitempty"`
 	Pending             []SnapshotRetentionEntry `json:"pending_reclaim"`
 	SHA256              string                   `json:"sha256,omitempty"`
@@ -119,6 +120,13 @@ func (s remoteRetentionSession) plan(ctx context.Context, now time.Time) (Remote
 		Cutoff: now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -s.policy.RetainDays),
 		Remove: []SnapshotRetentionEntry{}, Protected: []SnapshotRetentionEntry{},
 		Unverified: []RemoteRetirementRef{}, Pending: []SnapshotRetentionEntry{}}
+	plan.RepositoryProtected = repositoryProtection(s.repo.policy, objects)
+	if localPins == nil && len(plan.RepositoryProtected) != 0 {
+		localPins = make(map[string]bool, len(plan.RepositoryProtected))
+	}
+	for _, pin := range plan.RepositoryProtected {
+		localPins[pin.ID] = true
+	}
 	var candidates []snapshotRetentionCandidate
 	for key, files := range objects {
 		t.BackupID = key.id
@@ -178,21 +186,43 @@ func (s remoteRetentionSession) plan(ctx context.Context, now time.Time) (Remote
 	return plan, nil
 }
 
+// 同一仓库可以协调多个前缀，仅将当前前缀出现过的编号纳入审批。
+func repositoryProtection(policy *SnapshotRepositoryPolicy, objects map[remoteSnapshotKey]remoteSnapshotObjects) []RemoteRetirementRef {
+	if policy == nil || len(policy.Protected) == 0 {
+		return nil
+	}
+	ids := make(map[string]bool, len(objects))
+	for key := range objects {
+		ids[key.id] = true
+	}
+	var pins []RemoteRetirementRef
+	for _, pin := range policy.Protected {
+		if ids[pin.ID] {
+			pins = append(pins, RemoteRetirementRef(pin))
+		}
+	}
+	return pins
+}
+
 // 仅完整读回的发布制品可以满足显式保护要求。同编号的其他清单不能替代指定摘要。
 func (p *RemoteRetentionPlan) checkProtection() {
 	p.UnresolvedProtected = nil
-	if len(p.Policy.Protected) == 0 {
+	if len(p.Policy.Protected) == 0 && len(p.RepositoryProtected) == 0 {
 		return
 	}
 	verified := make(map[RemoteRetirementRef]bool, len(p.Protected))
 	for _, item := range p.Protected {
 		verified[RemoteRetirementRef{ID: item.ID, ManifestSHA256: item.ManifestSHA256}] = true
 	}
-	for _, pin := range p.Policy.Protected {
-		if !verified[pin] {
-			p.UnresolvedProtected = append(p.UnresolvedProtected, pin)
+	for _, pins := range [][]RemoteRetirementRef{p.Policy.Protected, p.RepositoryProtected} {
+		for _, pin := range pins {
+			if !verified[pin] {
+				p.UnresolvedProtected = append(p.UnresolvedProtected, pin)
+			}
 		}
 	}
+	slices.SortFunc(p.UnresolvedProtected, compareRetirementRef)
+	p.UnresolvedProtected = slices.Compact(p.UnresolvedProtected)
 }
 
 func compareRemoteRetentionEntry(a, b SnapshotRetentionEntry) int {

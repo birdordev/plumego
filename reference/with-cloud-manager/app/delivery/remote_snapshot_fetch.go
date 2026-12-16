@@ -199,7 +199,7 @@ func privatePayload(info os.FileInfo) bool {
 	return info.Mode().IsRegular() && info.Mode().Perm()&0077 == 0
 }
 
-func DiscardSnapshotFetch(ctx context.Context, profile, checksum string) error {
+func DiscardSnapshotFetch(ctx context.Context, profile, checksum string) (retErr error) {
 	t, err := loadFetchTransfer(ctx, profile, checksum)
 	if err != nil {
 		return err
@@ -208,7 +208,7 @@ func DiscardSnapshotFetch(ctx context.Context, profile, checksum string) error {
 	if err != nil {
 		return err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	if repo.lock == nil {
 		return errSnapshotRepositoryLock
 	}

@@ -511,6 +511,8 @@ Chrome 在 500 像素宽度验证简体中文、繁体中文及英文的主机�
 
 ## 备份仓库周月保留验收记录
 
+2026-12-17 使用 rclone v1.71.1 在本机启动隔离的 S3、SFTP、WebDAV 服务，运行 `TestLiveRemoteSnapshotRetention` 和 `TestLiveEncryptedSnapshotCatalog` 的竞态测试。站外预览继承本地仓库固定的同编号基线，拒绝新增保护前的审批。指定摘要与远端不符时禁止回收，当前前缀中不存在的本地编号不影响该前缀。恢复原策略后完成回收及受保护制品读回。另验证断点读取、错误前缀和中断发布。见[站外保护项核对](docs/operations/remote-snapshot-catalog.md#保护项核对)。
+
 2026-12-17 使用 rclone v1.71.1 在本机启动隔离的 S3、SFTP、WebDAV 服务，运行带竞态检测的 `TestLiveRemoteSnapshotRetention`。确认显式保护项缺失、同编号摘要错配、载荷损坏、已写退役标记和已撤下清单的情况均阻止回收。恢复有效策略后，重新预览、继续中断的回收和读回周月副本通过。另用实际 `site-delivery` 二进制连接本机 WebDAV，预览列出缺失项，提交相同摘要后命令退出码为 1，无成功回执且未写入远端。见[保护项核对](docs/operations/remote-snapshot-catalog.md#保护项核对)。
 
 2026-12-16 在 macOS arm64 和 Ubuntu Linux arm64 上通过 `TestSnapshotCalendarRetentionReleasesQuotaAndPreservesVerifiedPeriods`。固定时钟跨年选择完整 UTC 周、月恢复点，覆盖同周期旧制品回收、分组隔离、损坏候选跳过及回退至较早的已验证备份。旧策略摘要被拒绝，批准回收后可以使用释放的配额创建新快照。保留制品通过摘要读回。

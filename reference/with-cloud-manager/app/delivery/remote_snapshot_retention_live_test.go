@@ -86,6 +86,33 @@ func testLiveRemoteSnapshotRetention(t *testing.T, rclone, backend string) {
 		t.Fatalf("unexpected retention plan: %+v", before)
 	}
 
+	// 本地固定的恢复基线不能被站外保留计划清除，其他前缀的编号不影响当前计划。
+	repoPolicyPath := filepath.Join(repository, snapshotPolicyFile)
+	pin := RemoteRetirementRef{ID: "old", ManifestSHA256: receipts["old"].ManifestSHA256}
+	repoPolicy := SnapshotRepositoryPolicy{Version: 1, RetainDays: 7, RetainLast: 1,
+		Protected: []SnapshotRetentionPin{{ID: "other-prefix", ManifestSHA256: pin.ManifestSHA256}, SnapshotRetentionPin(pin)}}
+	writeRepositoryFixtureJSON(t, repoPolicyPath, repoPolicy)
+	if _, err := ApplyRemoteSnapshotRetention(ctx, profileFile, policyFile, before.SHA256, now); !errors.Is(err, errRemoteRetentionStale) {
+		t.Fatalf("新增本地保护后旧审批仍可使用：%v", err)
+	}
+	inherited, err := PlanRemoteSnapshotRetention(ctx, profileFile, policyFile, now)
+	if err != nil || !slices.Equal(inherited.RepositoryProtected, []RemoteRetirementRef{pin}) ||
+		len(inherited.UnresolvedProtected) != 0 || !slices.Contains(retentionIDs(inherited.Protected), pin.ID) ||
+		!slices.Equal(retentionIDs(inherited.Remove), []string{"interrupted"}) {
+		t.Fatalf("未正确继承本地保护：%+v，%v", inherited, err)
+	}
+	repoPolicy.Protected[1].ManifestSHA256 = receipts["recent"].ManifestSHA256
+	writeRepositoryFixtureJSON(t, repoPolicyPath, repoPolicy)
+	conflict, err := PlanRemoteSnapshotRetention(ctx, profileFile, policyFile, now)
+	if err != nil || !slices.Equal(conflict.UnresolvedProtected, []RemoteRetirementRef{RemoteRetirementRef(repoPolicy.Protected[1])}) ||
+		slices.Contains(retentionIDs(conflict.Remove), pin.ID) {
+		t.Fatalf("同编号异摘要保护失效：%+v，%v", conflict, err)
+	}
+	if _, err := ApplyRemoteSnapshotRetention(ctx, profileFile, policyFile, conflict.SHA256, now); !errors.Is(err, errRemoteProtectionUnverified) {
+		t.Fatalf("本地保护摘要未核实时仍允许回收：%v", err)
+	}
+	writeRepositoryFixtureJSON(t, repoPolicyPath, SnapshotRepositoryPolicy{Version: 1})
+
 	// 同名但摘要不一致、完全缺失和载荷损坏均须阻断整个前缀的回收。
 	blocked := func(pins []RemoteRetirementRef) {
 		t.Helper()
