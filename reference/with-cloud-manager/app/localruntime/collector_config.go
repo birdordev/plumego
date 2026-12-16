@@ -131,7 +131,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		((cfg.hasWorkspaceWrites() || len(cfg.FirewallChanges) != 0 || len(cfg.SiteRecoveryDrills) != 0 || len(cfg.ProjectRuntimes) != 0 ||
 			len(cfg.ContainerLifecycles) != 0 || len(cfg.NativeLNMPReleases) != 0 || cfg.hasCertificateOperations() || len(cfg.PVCRecoveries) != 0 || len(cfg.PostgresPITR) != 0 || len(cfg.MySQLPITR) != 0 || len(cfg.KeeperApprovals) != 0 || (len(cfg.ClickHouseRestores) != 0 || len(cfg.CacheAOFRestores) != 0)) && cfg.OperationWorkers == 0) ||
 		!validSiteScanSources(cfg.IntegritySources, maxIntegritySources) || !validSiteScanSources(cfg.MalwareSources, maxMalwareSources) || !validTrafficSources(cfg.WebsiteTraffic) || !validProtectionSources(cfg.ProtectionStatuses) || !validMySQLArchiveSources(cfg.MySQLArchiveSources) || !validMySQLInventorySources(cfg.MySQLInventorySources) || !validPostgresWALSources(cfg.PostgresWALSources) || !validPostgresInventorySources(cfg.PostgresInventorySources) ||
-		(cfg.managesPostgresRoles() && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal))) || !validWebsiteCertificateSources(cfg.WebsiteCertificates) || !cfg.resolveWorkspaceReaders() || !validWorkspaceMounts(cfg.Workspaces) {
+		((cfg.managesPostgresRoles() || cfg.managesMySQLDatabases()) && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal))) || !validWebsiteCertificateSources(cfg.WebsiteCertificates) || !cfg.resolveWorkspaceReaders() || !validWorkspaceMounts(cfg.Workspaces) {
 		return collectorConfig{}, errConfig
 	}
 	if len(cfg.KubernetesProfiles) > 4 || len(cfg.KubernetesReleases) > 32 || len(cfg.KubernetesInstalls) > 32 ||
@@ -289,7 +289,7 @@ func (cfg collectorConfig) hasCertificateOperations() bool {
 }
 
 func (cfg collectorConfig) managedOperations() bool {
-	if cfg.hasHostDeviceOperations() || cfg.managesPostgresRoles() {
+	if cfg.hasHostDeviceOperations() || cfg.managesPostgresRoles() || cfg.managesMySQLDatabases() {
 		return true
 	}
 	if cfg.OperationWorkers > 0 {
@@ -317,6 +317,15 @@ func (cfg collectorConfig) expandedSampleBudget() bool {
 func (cfg collectorConfig) managesPostgresRoles() bool {
 	for _, source := range cfg.PostgresInventorySources {
 		if len(source.CreatableRoles) > 0 || len(source.Memberships) > 0 || len(source.DatabaseACL) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (cfg collectorConfig) managesMySQLDatabases() bool {
+	for _, source := range cfg.MySQLInventorySources {
+		if len(source.CreateDatabases) != 0 {
 			return true
 		}
 	}

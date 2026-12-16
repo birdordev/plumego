@@ -13,5 +13,8 @@
   "mysql_inventory.full_catalog": "浏览完整 MySQL 目录",
   "mysql_inventory.filter": "按数据库名筛选",
   "mysql_inventory.search": "搜索",
-  "mysql_inventory.catalog_unavailable": "MySQL 目录查询不可用。"
+  "mysql_inventory.catalog_unavailable": "MySQL 目录查询不可用。",
+  "mysql_inventory.create_database": "创建 MySQL 数据库",
+  "mysql_inventory.create_named": "创建 {{0}}",
+  "mysql_inventory.database_created": "数据库已创建并核验"
 }

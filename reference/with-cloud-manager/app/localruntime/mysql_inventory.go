@@ -28,18 +28,21 @@ var (
 )
 
 type mysqlInventorySource struct {
-	Name         string `json:"name"`
-	MySQL        string `json:"mysql"`
-	Socket       string `json:"socket"`
-	DefaultsFile string `json:"defaults_file"`
-	ServerUUID   string `json:"server_uuid"`
+	Name            string              `json:"name"`
+	MySQL           string              `json:"mysql"`
+	Socket          string              `json:"socket"`
+	DefaultsFile    string              `json:"defaults_file"`
+	ServerUUID      string              `json:"server_uuid"`
+	WriterOptions   string              `json:"writer_defaults_file,omitempty"`
+	CreateDatabases []mysqlCreateTarget `json:"create_databases,omitempty"`
 }
 
 type MySQLInventory struct {
-	Generation string                  `json:"generation,omitempty"`
-	Status     string                  `json:"status"`
-	CheckedAt  time.Time               `json:"checked_at"`
-	Instance   *MySQLInstanceInventory `json:"instance,omitempty"`
+	Generation  string                  `json:"generation,omitempty"`
+	Status      string                  `json:"status"`
+	CheckedAt   time.Time               `json:"checked_at"`
+	Instance    *MySQLInstanceInventory `json:"instance,omitempty"`
+	CreatePlans []OperationPlan         `json:"create_plans,omitempty"`
 }
 
 type MySQLInstanceInventory struct {
@@ -84,7 +87,7 @@ func validMySQLInventorySources(sources []mysqlInventorySource) bool {
 	for _, source := range sources {
 		if names[source.Name] || identities[source.ServerUUID] || !protectionScheduleName.MatchString(source.Name) ||
 			!cleanAbsolute(source.MySQL) || !cleanAbsolute(source.Socket) || !cleanAbsolute(source.DefaultsFile) ||
-			!mysqlServerUUID.MatchString(source.ServerUUID) {
+			!mysqlServerUUID.MatchString(source.ServerUUID) || !source.validCreatePolicy() {
 			return false
 		}
 		names[source.Name] = true
@@ -95,24 +98,31 @@ func validMySQLInventorySources(sources []mysqlInventorySource) bool {
 
 func (source mysqlInventorySource) generation() string {
 	identity := strings.Join([]string{source.Name, source.MySQL, source.Socket, source.DefaultsFile, source.ServerUUID}, "\x00")
+	if source.WriterOptions != "" {
+		identity += "\x00" + source.WriterOptions
+	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))
 }
 
 func runMySQLRead(ctx context.Context, source mysqlInventorySource, statement string) ([]byte, error) {
-	if _, err := privateFile(source.DefaultsFile, 8<<10); err != nil {
-		return nil, fmt.Errorf("%w: MySQL inventory options unavailable", errObservation)
+	return runMySQLCommand(ctx, source, source.DefaultsFile, statement)
+}
+
+func runMySQLCommand(ctx context.Context, source mysqlInventorySource, options, statement string) ([]byte, error) {
+	if _, err := privateFile(options, 8<<10); err != nil {
+		return nil, fmt.Errorf("%w: MySQL client options unavailable", errObservation)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, source.MySQL, "--defaults-file="+source.DefaultsFile, "--no-login-paths",
+	cmd := exec.CommandContext(ctx, source.MySQL, "--defaults-file="+options, "--no-login-paths",
 		"--protocol=SOCKET", "--socket="+source.Socket, "--connect-timeout=3", "--local-infile=OFF",
-		"--batch", "--raw", "--skip-column-names", "--default-character-set=utf8mb4", "--execute", statement)
+		"--batch", "--skip-force", "--skip-reconnect", "--binary-mode", "--raw", "--skip-column-names", "--default-character-set=utf8mb4", "--execute", statement)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "TZ=UTC"}
 	cmd.WaitDelay = time.Second
 	out := limitedOutput{left: 128 << 10}
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("%w: MySQL inventory query failed", errObservation)
+		return nil, fmt.Errorf("%w: MySQL client command failed", errObservation)
 	}
 	return out.Bytes(), nil
 }
@@ -150,6 +160,10 @@ func collectMySQLInventory(ctx context.Context, sources []mysqlInventorySource) 
 			state := "running"
 			if err != nil {
 				observation.Status, state = "unavailable", "unknown"
+			} else if !instance.ReadOnly {
+				observation.CreatePlans, err = mysqlCreatePlans(ctx, source)
+			}
+			if err != nil {
 				failures[i] = fmt.Errorf("%s: %w", source.Name, err)
 			}
 			items[i] = Resource{ID: mysqlInventoryKind + "/" + source.Name, Kind: mysqlInventoryKind,
@@ -187,11 +201,22 @@ func validMySQLInventoryResource(item Resource) bool {
 		item.Utilization != nil || item.CPU != 0 || item.CPUMilli != 0 || item.MemoryBytes != 0 || item.DiskBytes != 0 {
 		return false
 	}
+	previous := ""
+	if len(observation.CreatePlans) > maxMySQLCreateTargets {
+		return false
+	}
+	for _, plan := range observation.CreatePlans {
+		if !plan.validMySQLDatabaseCreate() || plan.Target != item.Name || plan.Generation != observation.Generation || plan.Resource <= previous {
+			return false
+		}
+		previous = plan.Resource
+	}
 	switch observation.Status {
 	case "observed":
-		return item.State == "running" && observation.Instance != nil && observation.Instance.valid()
+		return item.State == "running" && observation.Instance != nil && observation.Instance.valid() &&
+			(!observation.Instance.ReadOnly || len(observation.CreatePlans) == 0)
 	case "unavailable":
-		return item.State == "unknown" && observation.Instance == nil
+		return item.State == "unknown" && observation.Instance == nil && len(observation.CreatePlans) == 0
 	default:
 		return false
 	}

@@ -26,6 +26,7 @@ const operationKinds: Readonly<Record<string, (() => string) | undefined>> = {
   'site-systemd': () => translate('delivery.host_service'),
   'site-postgres-membership': () => translate('postgres_access.memberships'),
   'site-postgres-database-acl': () => translate('postgres_access.manage_database_acl'),
+  'site-mysql-database': () => translate('mysql_inventory.title'),
   'site-postgres-role': () => translate('postgres_access.create_group_role'),
   'site-process': () => translate('host_process.title'),
   'site-mount': () => translate('host_storage.mounts'),
@@ -208,6 +209,7 @@ export function operationActionLabel(kind: string, action: string) {
     if (action === 'grant-membership') return translate('postgres_access.grant_membership')
     if (action === 'revoke-membership') return translate('postgres_access.revoke_membership')
   }
+  if (kind === 'site-mysql-database' && action === 'create-database') return translate('mysql_inventory.create_database')
   if (kind === 'site-postgres-role' && action === 'create-role') return translate('postgres_access.create_group_role')
   if (kind === 'site-project-release' && action === 'seed-data') return translate('project_data_seed.action')
   if (kind === 'site-project-release' && action === 'restore-data') return translate('project_data_restore.action')
@@ -224,6 +226,7 @@ export function operationActionLabel(kind: string, action: string) {
 }
 
 export function operationReceiptLabel(kind: string, state: string) {
+  if (kind === 'site-mysql-database' && state === 'database_created') return translate('mysql_inventory.database_created')
   if (kind === 'site-gateway' && state === 'gateway_release_reverted') return translate('gateway_release.reverted')
   if ((kind === 'site-project-release' || kind === 'site-project-data-restore') && state === 'data_restored') return translate('project_data_restore.complete')
   if ((kind === 'site-project-release' || kind === 'site-project-data-restore') && state === 'data_restore_not_published') return translate('project_data_restore.not_published')

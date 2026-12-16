@@ -27,3 +27,22 @@
 应用迁移 `0469_local_mysql_catalog` 后，更新 API、控制台和站点连接器。连接器发布新快照后，在 MySQL 实例卡片打开「浏览完整 MySQL 目录」。可输入数据库名的一部分，按字面值忽略大小写查找。清空筛选并提交可浏览全部可见库，每页最多 50 条。续页使用原搜索条件，按数据库名的字节序继续读取；各页读取的是当时可见的数据。
 
 目录查询由站点连接器主动领取，中央 API 无需连接 MySQL。请求只对发起人可见，页面在两分钟后过期。连接器撤销或实例绑定变更后，从新快照重新查询。实例身份与采集账号的权限在站点侧决定目录覆盖范围。
+
+## 申请创建数据库
+
+在实例配置中设置独立的 `writer_defaults_file`，并在 `create_databases` 中登记最多 8 个允许创建的库及其 `utf8mb4` 排序规则。同时配置连接器的 `operation_workers` 和私有 `operation_journal`。库名使用小写字母、数字和下划线并以字母开头。写账号仅授予精确库级的 `CREATE`，允许建立库及其回执表。库级授权是否将下划线视作通配符取决于服务器设置，部署时应验证授权只覆盖预定名称。采集账号仍通过自己的配置文件查询实例目录。 [MySQL GRANT 语句](https://dev.mysql.com/doc/refman/8.4/en/grant.html)
+
+实例配置中的新增字段如下。
+
+```json
+{
+  "writer_defaults_file": "/etc/cloud-manager/private/mysql-writer.cnf",
+  "create_databases": [
+    { "name": "application", "collation": "utf8mb4_0900_ai_ci" }
+  ]
+}
+```
+
+连接器对可写实例检查目标库不存在、排序规则可用且 InnoDB 提交时刷盘已启用。控制台管理者从快照选取库名并提交，另一位有审批权限的成员审核。执行时在同一个 MySQL 会话内再次核验实例标识、目标缺失及写入条件。成功回执读取实际字符集、排序规则和 InnoDB 回执表 `_plumego_schema_receipt` 上的操作标记。请保留该表供回执核验。
+
+建库和写入回执标记分别由两条 DDL 完成。如果建库后在标记提交前中断，审批单保留为待核验。已有同名库且缺少匹配标记时也保留待核验状态。连接器的后续核验只读现场，由站点管理员根据实际状态处理这类结果。 [MySQL 原子 DDL](https://dev.mysql.com/doc/refman/8.4/en/atomic-ddl.html)

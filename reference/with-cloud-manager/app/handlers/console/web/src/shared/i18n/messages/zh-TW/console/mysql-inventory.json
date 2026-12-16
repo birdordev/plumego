@@ -13,5 +13,8 @@
   "mysql_inventory.full_catalog": "瀏覽完整 MySQL 清冊",
   "mysql_inventory.filter": "依資料庫名稱篩選",
   "mysql_inventory.search": "搜尋",
-  "mysql_inventory.catalog_unavailable": "無法查詢 MySQL 清冊。"
+  "mysql_inventory.catalog_unavailable": "無法查詢 MySQL 清冊。",
+  "mysql_inventory.create_database": "建立 MySQL 資料庫",
+  "mysql_inventory.create_named": "建立 {{0}}",
+  "mysql_inventory.database_created": "資料庫已建立並驗證"
 }

@@ -13,5 +13,8 @@
   "mysql_inventory.full_catalog": "Browse full MySQL catalog",
   "mysql_inventory.filter": "Filter by database name",
   "mysql_inventory.search": "Search",
-  "mysql_inventory.catalog_unavailable": "MySQL catalog query unavailable."
+  "mysql_inventory.catalog_unavailable": "MySQL catalog query unavailable.",
+  "mysql_inventory.create_database": "Create MySQL database",
+  "mysql_inventory.create_named": "Create {{0}}",
+  "mysql_inventory.database_created": "Database created and verified"
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { time } from '@/shared/api/fields'
+import { localPlan } from '../delivery/api'
 
 export const mysqlDatabase = z.object({
   name: z.string().min(1),
@@ -17,6 +18,8 @@ const instance = z.object({
 })
 
 export const mysqlInventory = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('observed'), checked_at: time, generation: catalogGeneration, instance }),
+  z.object({ status: z.literal('observed'), checked_at: time, generation: catalogGeneration, instance,
+    create_plans: z.array(localPlan.refine((plan) => plan.kind === 'site-mysql-database')).max(8).optional(),
+  }),
   z.object({ status: z.literal('unavailable'), checked_at: time, generation: catalogGeneration }),
 ])

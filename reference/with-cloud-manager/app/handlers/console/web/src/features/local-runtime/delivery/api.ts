@@ -135,6 +135,12 @@ export const localPlan = z.strictObject({
       role.test(resource) && role.test(source) && !!generation && generation === artifact_sha256 &&
       !!readPostgresMembershipBinding(manifest) && !baseline_sha256 && size === undefined && !origin && !version
   }
+  if (kind === 'site-mysql-database') {
+    return action === 'create-database' && !!resource && /^[a-z][a-z0-9_]{0,63}$/u.test(resource) &&
+      !['mysql', 'sys', 'information_schema', 'performance_schema', 'ndbinfo'].includes(resource) &&
+      !!source && /^utf8mb4_[a-z0-9_]{1,56}$/u.test(source) && !!generation && generation === artifact_sha256 &&
+      !baseline_sha256 && size === undefined && !origin && !manifest && !version
+  }
   if (kind === 'site-postgres-role') {
     return action === 'create-role' && !!resource && /^[a-z][a-z0-9_]{0,62}$/u.test(resource) &&
       !resource.startsWith('pg_') && resource !== 'public' && !!generation && generation === artifact_sha256 &&

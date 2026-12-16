@@ -63,7 +63,8 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
   const session = sessionSnapshot()
   const protectionPanel = <>
     <ProtectionStatusPanel resources={resources} current={protectionCurrent} />
-    <MySQLInventoryPanel resources={resources} current={protectionCurrent} connector={target} />
+    <MySQLInventoryPanel resources={resources} current={protectionCurrent} connector={target}
+      canManage={session?.project.role === 'admin'} saved={showHostOperation} />
     <MySQLArchiveStatusPanel resources={resources} current={protectionCurrent} />
     <PostgresWALStatusPanel resources={resources} current={protectionCurrent} />
     <PostgresInventoryPanel resources={resources} current={protectionCurrent} connector={target}
