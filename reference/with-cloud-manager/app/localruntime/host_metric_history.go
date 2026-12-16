@@ -41,8 +41,11 @@ type HostMetricHistory struct {
 }
 
 func hostMetricPath(metric, entity string) ([]string, bool) {
-	if metric == "service_state" {
+	switch metric {
+	case "service_state":
 		return []string{"services", entity}, hostServiceName.MatchString(entity)
+	case "service_restarts":
+		return []string{"service_restarts", entity}, hostServiceName.MatchString(entity)
 	}
 	if suffix, found := strings.CutPrefix(metric, "pressure_"); found {
 		return hostPressurePath(suffix, entity)
@@ -143,7 +146,7 @@ func (s Store) HostMetricHistory(ctx context.Context, token string, scope identi
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, migrations.LocalHostMetricHistory(), scope.Tenant, scope.Project, id,
-			query.Resource, int(span.Seconds()), step, path, query.Metric == "service_state")
+			query.Resource, int(span.Seconds()), step, path, query.Metric == "service_state", query.Metric == "service_restarts")
 		if err != nil {
 			return err
 		}

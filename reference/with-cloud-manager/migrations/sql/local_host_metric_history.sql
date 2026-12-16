@@ -15,7 +15,9 @@ WITH points AS NOT MATERIALIZED (
     ) AS per_state
     GROUP BY bucket
 )
-SELECT points.bucket, ROUND(AVG(CASE WHEN NOT $8::boolean THEN sample::bigint END))::bigint,
+SELECT points.bucket,
+       CASE WHEN $9::boolean THEN MAX(CASE WHEN NOT $8::boolean THEN sample::bigint END)
+            ELSE ROUND(AVG(CASE WHEN NOT $8::boolean THEN sample::bigint END))::bigint END,
        CASE WHEN $8::boolean THEN (ARRAY_AGG(sample ORDER BY minute DESC))[1] END,
        COUNT(*)::integer, COUNT(*) FILTER (WHERE $8::boolean AND sample='failed')::integer, state_counts.counts
 FROM points

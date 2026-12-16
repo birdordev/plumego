@@ -16,6 +16,7 @@ type HostDetails struct {
 	Interfaces      map[string]*HostInterfaceRate `json:"interfaces,omitempty"`
 	Filesystems     map[string]*HostFilesystem    `json:"filesystems,omitempty"`
 	Services        map[string]string             `json:"services,omitempty"`
+	ServiceRestarts map[string]uint32             `json:"service_restarts,omitempty"`
 	ServiceControls []HostServiceControl          `json:"service_controls,omitempty"`
 }
 
@@ -132,11 +133,16 @@ func (h HostDetails) valid() bool {
 	if h.Storage != nil && !h.Storage.valid() {
 		return false
 	}
-	if len(h.Services) > maxHostTargets {
+	if len(h.Services) > maxHostTargets || len(h.ServiceRestarts) > len(h.Services) {
 		return false
 	}
 	for name, state := range h.Services {
 		if !hostServiceName.MatchString(name) || !validServiceState(state) {
+			return false
+		}
+	}
+	for name := range h.ServiceRestarts {
+		if state := h.Services[name]; state == "" || state == "unknown" || state == "unavailable" {
 			return false
 		}
 	}

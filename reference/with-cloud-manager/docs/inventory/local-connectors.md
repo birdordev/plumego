@@ -236,6 +236,8 @@ cloud-manager local-compose plan-volume /absolute/private/compose-profile.json e
 
 系统服务历史按时间桶展示最后一次状态、有效样本数、失败样本数和观测状态分布。`service_state` 查询响应的 `state_counts` 记录每种已观测状态的出现次数。服务先失败、不可用或未知，随后在同一时间桶内恢复时，中间状态仍可查。缺测不计入状态分布，无观测的时间桶不会补样。这些计数来自采样，无法确定两次采样之间的状态转换或停机时长。
 
+同一探针从已加载的 systemd 服务读取 `NRestarts`。主机历史的「自动重启计数」展示每个时间桶内观测到的最高计数，可发现已经恢复的服务曾经自动重启。该值来自服务管理器，可能归零，查询不计算区间重启次数。有效的零计数会显示为零，旧连接器、缺失属性和不可用单元保留缺测。接口查询使用 `metric=service_restarts&entity=<服务名>`。先更新 API 和控制台，再更新采集端，沿用现有历史表。 [systemd 服务属性](https://www.freedesktop.org/software/systemd/man/250/org.freedesktop.systemd1.html)
+
 ### 查看 Linux 进程
 
 在站点私有配置的 `linux_host` 中添加 `"processes": ["k3s", "containerd"]`，重启连接器并等待下一次完整上报。在连接器快照打开「Linux 进程」，可按 PID 或进程名筛选，按 CPU、常驻内存或 PID 排序。配置最多包含八个不同名称，按 Linux 内核进程名精确匹配，名称最长 15 个 ASCII 字符。删除该配置后，下一次完整上报会清除进程面板的数据。

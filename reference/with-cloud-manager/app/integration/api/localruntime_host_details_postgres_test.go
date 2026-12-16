@@ -40,6 +40,21 @@ func hostMetricFixture(t *testing.T) *localruntime.HostDetails {
 		details.Services = make(map[string]string)
 	}
 	details.Services["site-worker.service"] = "failed"
+	details.Services["clean-worker.service"] = "active"
+	details.Services["legacy-worker.service"] = "active"
+	details.ServiceRestarts = map[string]uint32{"site-worker.service": 2, "clean-worker.service": 0}
+	if path := os.Getenv("CMP_LIVE_HOST_RESTARTS_INPUT"); path != "" {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var observed localruntime.HostDetails
+		if err := json.Unmarshal(body, &observed); err != nil {
+			t.Fatal(err)
+		}
+		maps.Copy(details.Services, observed.Services)
+		maps.Copy(details.ServiceRestarts, observed.ServiceRestarts)
+	}
 	details.Disks["missing"] = nil
 	details.Disks["old-agent"] = &localruntime.HostDiskRate{ReadBytesPerSecond: 20}
 	return details
@@ -119,6 +134,16 @@ func assertHostMetricHistory(t *testing.T, connector string, details *localrunti
 			t.Fatalf("failed service count missing: %+v", status.Items[0])
 		}
 	}
+	for service, value := range details.ServiceRestarts {
+		numeric("service_restarts", service, int64(value))
+	}
+	if missing := fetch("service_restarts", "legacy-worker.service"); len(missing.Items) != 0 {
+		t.Fatalf("missing restart counts were converted to zero: %+v", missing)
+	}
+	const restartQuery = "resource=linux-host%3Afixture&window=1h&metric=service_restarts"
+	send("GET", path+restartQuery, "viewer", "", 400, nil)
+	send("GET", path+restartQuery+"&entity=worker", "viewer", "", 400, nil)
+	send("GET", path+restartQuery+"&entity=site-worker.service", "outsider", "", 403, nil)
 	const query = "resource=linux-host%3Afixture&window=1h&metric=load_1m"
 	send("GET", path+query, "outsider", "", 403, nil)
 	send("GET", path+query+"&entity=vda", "viewer", "", 400, nil)
@@ -133,10 +158,11 @@ func assertHostServiceRollup(t *testing.T, db *sql.DB, connector string, send fu
 	_, err := db.ExecContext(t.Context(), `INSERT INTO cmp_local_host_samples
 		(tenant_id, project_id, connector_id, resource_id, minute, measured_at, cpu_milli, memory_bytes, details)
 		SELECT 'tenant','project','mac','linux-host:fixture', sample.at,sample.at,0,0,
-			jsonb_build_object('services', jsonb_build_object('site-worker.service', sample.state))
+			jsonb_build_object('services', jsonb_build_object('site-worker.service', sample.state),
+				'service_restarts', jsonb_build_object('site-worker.service', sample.restarts))
 		FROM (SELECT date_bin(INTERVAL '30 minutes',statement_timestamp(),TIMESTAMPTZ '2000-01-01T00:00:00Z')
-			- INTERVAL '2 hours' + n * INTERVAL '1 minute' AS at, state
-			FROM (VALUES (0,'failed'),(1,'unavailable'),(2,NULL),(3,'unknown'),(4,'active')) AS fixture(n,state)) AS sample`)
+			- INTERVAL '2 hours' + n * INTERVAL '1 minute' AS at, state, restarts
+			FROM (VALUES (0,'failed',7),(1,'unavailable',NULL),(2,NULL,NULL),(3,'unknown',NULL),(4,'active',0)) AS fixture(n,state,restarts)) AS sample`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +175,14 @@ func assertHostServiceRollup(t *testing.T, db *sql.DB, connector string, send fu
 			series.Items[0].State == nil || *series.Items[0].State != "active" || !maps.Equal(series.Items[0].StateCounts, want) {
 			t.Fatalf("%s aggregation lost the recovered state or earlier failure: %+v", window, series)
 		}
+		series = localruntime.HostMetricHistory{}
+		send("GET", connector+"/host-metric-history?resource=linux-host%3Afixture&metric=service_restarts&entity=site-worker.service&window="+window,
+			"viewer", "", 200, &series)
+		if series.Step != step || len(series.Items) != 2 || series.Items[0].Samples != 2 ||
+			series.Items[0].Value == nil || *series.Items[0].Value != 7 || series.Items[0].State != nil {
+			t.Fatalf("%s aggregation lost peak restart count across reset: %+v", window, series)
+		}
+		series = localruntime.HostMetricHistory{}
 		send("GET", connector+"/host-metric-history?resource=linux-host%3Afixture&metric=pressure_full_300s&entity=io&window="+window,
 			"viewer", "", 200, &series)
 		if len(series.Items) != 1 || series.Items[0].Value == nil || series.Items[0].Samples != 1 {

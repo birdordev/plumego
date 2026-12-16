@@ -87,6 +87,7 @@ export function hostMetricOptions(details: HostDetails): HostMetricOption[] {
   }
   for (const [entity, value] of Object.entries(details.services ?? {})) {
     options.push({ key: 'service_state:' + entity, metric: 'service_state', entity, label: entity, unit: 'state', value })
+    numeric('service_restarts', translate('host.service_restarts'), 'count', details.service_restarts?.[entity], entity)
   }
   return options
 }

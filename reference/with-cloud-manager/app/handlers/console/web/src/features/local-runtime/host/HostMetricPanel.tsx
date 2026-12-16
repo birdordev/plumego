@@ -33,6 +33,7 @@ function HostSeries({ path, option, seconds }: { path: string; option: HostMetri
     {state?.failed && <p role="alert">{requestErrorMessage(state.error)}</p>}
     {!state && <p role="status">{translate('ui.loading_21bd738e')}</p>}
     {history && history.items.length === 0 && <p>{translate('pod.empty_trend')}</p>}
+    {history && option.metric === 'service_restarts' && <p>{translate('host.service_restart_history_hint')}</p>}
     {history && history.items.length > 0 && (option.unit === 'state' ?
       <ServiceHistory items={history.items} /> :
       <TimeSeriesChart points={history.items.flatMap((item) => 'value' in item ? [item] : [])} step={history.step_seconds}

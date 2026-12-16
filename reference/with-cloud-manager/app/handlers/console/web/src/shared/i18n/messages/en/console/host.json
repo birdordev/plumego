@@ -54,5 +54,7 @@
   "host.swap_total": "Swap capacity",
   "host.swap_used": "Swap used",
   "host.tasks_runnable": "Runnable tasks",
-  "host.tasks_total": "Total tasks"
+  "host.tasks_total": "Total tasks",
+  "host.service_restarts": "Automatic restart count",
+  "host.service_restart_history_hint": "Each interval shows the highest observed count. systemd can reset the counter."
 }

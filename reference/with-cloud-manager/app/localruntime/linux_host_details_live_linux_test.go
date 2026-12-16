@@ -187,3 +187,23 @@ func TestLiveLinuxHostStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLiveLinuxHostServiceRestarts(t *testing.T) {
+	unit, output := os.Getenv("CMP_LIVE_HOST_RESTART_UNIT"), os.Getenv("CMP_LIVE_HOST_RESTARTS_OUTPUT")
+	if unit == "" || output == "" {
+		t.Skip("requires an isolated systemd service that has automatically restarted")
+	}
+	const missing = "plumego-nonexistent-restart-fixture.service"
+	services, restarts := readHostServices(t.Context(), linuxHostSource{Services: []string{unit, missing}})
+	details := HostDetails{Services: services, ServiceRestarts: restarts}
+	if !details.valid() || services[unit] != "active" || restarts[unit] == 0 || services[missing] != "unavailable" || len(restarts) != 1 {
+		t.Fatalf("native service restart sample incomplete: %+v", details)
+	}
+	data, err := json.Marshal(details)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(output, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}

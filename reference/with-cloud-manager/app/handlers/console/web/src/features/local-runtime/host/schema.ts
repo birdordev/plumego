@@ -41,6 +41,7 @@ export const hostDetails = z.object({
     used_bytes: gauge, available_bytes: gauge, total_bytes: gauge, used_inodes: gauge, total_inodes: gauge,
   }).nullable()).optional(),
   services: z.record(z.string(), hostServiceState).optional(),
+  service_restarts: z.record(z.string(), gauge.max(0xffffffff)).optional(),
   service_controls: hostServiceControls.optional(),
 })
 export type HostDetails = z.infer<typeof hostDetails>

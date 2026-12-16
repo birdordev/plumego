@@ -54,5 +54,7 @@
   "host.swap_total": "Swap 總量",
   "host.swap_used": "Swap 已用",
   "host.tasks_runnable": "可執行工作數",
-  "host.tasks_total": "工作總數"
+  "host.tasks_total": "工作總數",
+  "host.service_restarts": "自動重新啟動計數",
+  "host.service_restart_history_hint": "每個時段顯示觀測到的最高計數。systemd 可能將計數歸零。"
 }
