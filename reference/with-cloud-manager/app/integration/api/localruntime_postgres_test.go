@@ -338,6 +338,7 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 	send("GET", target+"/host-history?resource=linux-host%3Afixture&window=1h", "outsider", "", 403, nil)
 	assertHostMetricHistory(t, target, details, send)
 	assertHostServiceRollup(t, db, target, send)
+	assertAnchoredServiceRestartHistory(t, db, target, send)
 	assertWebsiteTraffic(t, target, send)
 	assertWebsiteTrafficRules(t, db, target, send)
 	assertAlertNotificationGroups(t, db, send)

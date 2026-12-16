@@ -56,5 +56,8 @@
   "host.tasks_runnable": "可執行工作數",
   "host.tasks_total": "工作總數",
   "host.service_restarts": "自動重新啟動計數",
-  "host.service_restart_history_hint": "每個時段顯示觀測到的最高計數。systemd 可能將計數歸零。"
+  "host.service_restart_history_hint": "每個時段顯示觀測到的最高計數。systemd 可能將計數歸零。",
+  "host.restart_history_title": "服務自動重新啟動歷史",
+  "host.restart_history_link": "查看 {{0}} 的重新啟動歷史",
+  "host.restart_history_empty": "這個時段沒有可用的重新啟動樣本。超過保留期限的警示仍可在詳細資料中查看首次觸發證據。"
 }

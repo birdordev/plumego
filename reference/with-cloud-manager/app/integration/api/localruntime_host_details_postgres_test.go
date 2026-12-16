@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"testing"
+	"time"
 
 	"with-cloud-manager/app/localruntime"
 )
@@ -188,5 +189,34 @@ func assertHostServiceRollup(t *testing.T, db *sql.DB, connector string, send fu
 		if len(series.Items) != 1 || series.Items[0].Value == nil || series.Items[0].Samples != 1 {
 			t.Fatalf("%s aggregation included legacy reports without pressure: %+v", window, series)
 		}
+	}
+}
+
+func assertAnchoredServiceRestartHistory(t *testing.T, db *sql.DB, connector string, send diagnosticSend) {
+	t.Helper()
+	var first time.Time
+	err := db.QueryRowContext(t.Context(), `SELECT min(minute) FROM cmp_local_host_samples
+		WHERE (tenant_id,project_id,connector_id,resource_id)=('tenant','project','mac','linux-host:fixture')`).Scan(&first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const query = "?resource=linux-host%3Afixture&metric=service_restarts&entity=site-worker.service&window=1h"
+	path := connector + "/host-metric-history" + query
+	until := url.QueryEscape(first.Add(4 * time.Minute).UTC().Format(time.RFC3339))
+	var history localruntime.HostMetricHistory
+	send("GET", path+"&until="+until, "viewer", "", 200, &history)
+	if len(history.Items) != 1 || !history.Items[0].At.Equal(first) ||
+		history.Items[0].Value == nil || *history.Items[0].Value != 7 || history.Items[0].Samples != 1 {
+		t.Fatalf("anchored service history included samples outside its window: %+v", history)
+	}
+	send("GET", path+"&until="+until, "outsider", "", 403, nil)
+	send("GET", path+"&until="+until+"&until="+until, "viewer", "", 400, nil)
+	send("GET", path+"&until=2026-12-15T12:00:01Z", "viewer", "", 400, nil)
+	send("GET", path+"&until=", "viewer", "", 400, nil)
+	send("GET", connector+"/host-metric-history?resource=linux-host%3Afixture&window=1h&metric=load_1m&until="+until, "viewer", "", 400, nil)
+	var expired localruntime.HostMetricHistory
+	send("GET", path+"&until=2000-01-01T12:00:00Z", "viewer", "", 200, &expired)
+	if len(expired.Items) != 0 {
+		t.Fatalf("expired history unexpectedly returned live samples: %+v", expired)
 	}
 }

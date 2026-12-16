@@ -43,6 +43,8 @@
 
 应用 `0479_local_host_service_restart_evidence` 后，新告警详情显示触发窗口的起止时间、阈值、达到阈值的服务及窗口两端计数。证据在首次打开告警时保存，规则编辑、样本到期与告警恢复后仍可查。详情 API 的可选字段为 `service_restart_evidence`。升级前由旧版控制器打开的告警没有这份证据。
 
+点击详情里的服务名可打开原主机的一小时重启趋势。图表按首次触发时间固定，包含触发窗口及其后 15 分钟的可用样本。同一连接器改为上报其他主机后，链接仍查询原主机。历史样本保留七天，过期后仍可从告警详情读取已保存的触发证据。趋势 API 为 `host-metric-history?metric=service_restarts&window=1h&resource=…&entity=…&until=…`。`until` 为精确到分钟的 RFC 3339 排他右边界。
+
 ### Linux 主机压力指标
 
 运行 `migrate` 应用 `0456_local_host_pressure_threshold_alerts`，再升级 API、告警控制器和控制台。在同一主机的「Linux 主机压力阈值」中选择资源、阻塞类型和内核统计窗口。CPU 支持至少一个任务受阻，内存和 I/O 还支持所有非空闲任务同时受阻。内核统计窗口可选 10、60 或 300 秒。独立的 2–15 分钟告警窗口要求每个已完成分钟均有有效采样，达到阈值触发，全部低于阈值恢复。缺测保留当前告警状态。阈值使用基点，例如 1000 对应 10%。[主机采样说明](../inventory/local-connectors.md#采集来宾和裸金属-linux-用量)

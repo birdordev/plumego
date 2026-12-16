@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { readHostRestartFocus, type HostRestartHistoryFocus } from '@/shared/navigation/host-restart-history'
+import { HostRestartHistoryPanel } from './host/HostRestartHistoryPanel'
 import { translate } from '@/shared/i18n/runtime'
 import { readConnectors } from './api'
 import { connectorStates, SnapshotPanel } from './SnapshotPanel'
@@ -17,13 +19,14 @@ export default function LocalRuntimePage({ base, filters }: { base: string; filt
   const scanSubject = query.get('scan_incident') ?? undefined
   const openMalware = query.get('malware') === '1'
   const openDelivery = query.get('delivery') === '1'
-  return <ConnectorWorkspace key={JSON.stringify([base, initialConnector, certificateSource, trafficSite, operation, openDelivery, scanSubject, openMalware])}
+  const restartFocus = initialConnector ? readHostRestartFocus(query) : undefined
+  return <ConnectorWorkspace key={JSON.stringify([base, initialConnector, certificateSource, trafficSite, operation, openDelivery, scanSubject, openMalware, restartFocus])}
     base={base} initialConnector={initialConnector} certificateSource={certificateSource}
-    trafficSite={trafficSite} operation={operation} openDelivery={openDelivery} scanSubject={scanSubject} openMalware={openMalware} />
+    trafficSite={trafficSite} operation={operation} openDelivery={openDelivery} scanSubject={scanSubject} openMalware={openMalware} restartFocus={restartFocus} />
 }
 
-function ConnectorWorkspace({ base, initialConnector, certificateSource, trafficSite, operation, openDelivery, scanSubject, openMalware }:
-  { base: string; initialConnector: string; certificateSource?: string; trafficSite?: string; operation?: string; openDelivery: boolean; scanSubject?: string; openMalware: boolean }) {
+function ConnectorWorkspace({ base, initialConnector, certificateSource, trafficSite, operation, openDelivery, scanSubject, openMalware, restartFocus }:
+  { base: string; initialConnector: string; certificateSource?: string; trafficSite?: string; operation?: string; openDelivery: boolean; scanSubject?: string; openMalware: boolean; restartFocus?: HostRestartHistoryFocus }) {
   const connectors = base + '/local-connectors'
   const [correlate, setCorrelate] = useState(Boolean(scanSubject))
   const [subject, setSubject] = useState(scanSubject)
@@ -44,6 +47,8 @@ function ConnectorWorkspace({ base, initialConnector, certificateSource, traffic
     <ConnectorList key={after + ':' + revision}
       target={connectors + (after ? '?' + new URLSearchParams({ after }) : '')}
       show={setSelection} next={setAfter} />
+    {restartFocus && selection === initialConnector && <HostRestartHistoryPanel
+      connector={connectors + '/' + encodeURIComponent(selection)} focus={restartFocus} />}
     {selection ? <SnapshotPanel key={selection + ':' + revision}
       target={connectors + '/' + encodeURIComponent(selection)} certificateSource={selection === initialConnector ? certificateSource : undefined}
       trafficSite={selection === initialConnector ? trafficSite : undefined}

@@ -3,7 +3,9 @@ WITH points AS NOT MATERIALIZED (
            minute, details #>> $7::text[] AS sample
     FROM cmp_local_host_samples
     WHERE (tenant_id,project_id,connector_id,resource_id)=($1,$2,$3,$4)
-      AND minute>=statement_timestamp()-$5::bigint * INTERVAL '1 second'
+      AND minute>=GREATEST(statement_timestamp()-INTERVAL '7 days',
+          COALESCE($10::timestamptz,statement_timestamp())-$5::bigint*INTERVAL '1 second')
+      AND ($10::timestamptz IS NULL OR minute<LEAST($10::timestamptz,statement_timestamp()))
       AND details IS NOT NULL
 ), state_counts AS (
     SELECT bucket, jsonb_object_agg(sample, observations) AS counts

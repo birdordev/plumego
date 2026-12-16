@@ -171,7 +171,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
 
   return <>
     <DetailFields fields={fields} />
-    {alert.service_restart_evidence && <ServiceRestartEvidencePanel evidence={alert.service_restart_evidence} />}
+    {alert.service_restart_evidence && <ServiceRestartEvidencePanel evidence={alert.service_restart_evidence} subject={alert.subject_id} project={project} />}
     {admin ? <AlertSilence until={alert.silenced_until} resolved={alert.status === 'resolved'} busy={busy}
       update={(seconds) => { void run(() => request(target + '/notification-silence', {
         method: 'PUT', match: alert.revision, body: JSON.stringify({ seconds }),

@@ -3,16 +3,16 @@ import './TimeSeriesChart.css'
 
 type Point = { at: string; value: number; measured?: number }
 type Props = {
-  points: Point[]; step: number; seconds: number; measure: string; floor?: number
+  points: Point[]; step: number; seconds: number; measure: string; floor?: number; endAt?: number
   format: (value: number) => string; tick: (value: number) => string
   pointLabel: string; describe: (point: Point) => string
 }
 
-export function TimeSeriesChart({ points, step, seconds, measure, floor = .001, format, tick, pointLabel, describe }: Props) {
+export function TimeSeriesChart({ points, step, seconds, measure, floor = .001, endAt, format, tick, pointLabel, describe }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [selected, select] = useState<number>()
   const maximum = Math.max(floor, ...points.map((point) => point.value))
-  const end = Math.floor(Date.now() / (step * 1000)) * step * 1000
+  const end = endAt ?? Math.floor(Date.now() / (step * 1000)) * step * 1000
   const start = end - seconds * 1000
   useEffect(() => {
     const node = canvas.current

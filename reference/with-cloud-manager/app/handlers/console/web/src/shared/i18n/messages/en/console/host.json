@@ -56,5 +56,8 @@
   "host.tasks_runnable": "Runnable tasks",
   "host.tasks_total": "Total tasks",
   "host.service_restarts": "Automatic restart count",
-  "host.service_restart_history_hint": "Each interval shows the highest observed count. systemd can reset the counter."
+  "host.service_restart_history_hint": "Each interval shows the highest observed count. systemd can reset the counter.",
+  "host.restart_history_title": "Service automatic restart history",
+  "host.restart_history_link": "View restart history for {{0}}",
+  "host.restart_history_empty": "No restart samples are available in this interval. The alert detail retains the original trigger evidence after samples expire."
 }

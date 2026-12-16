@@ -22,6 +22,7 @@ type HostMetricHistoryQuery struct {
 	Window   string
 	Metric   string
 	Entity   string
+	Until    *time.Time
 }
 
 type HostMetricPoint struct {
@@ -138,7 +139,9 @@ func (s Store) HostMetricHistory(ctx context.Context, token string, scope identi
 	span, step := hostHistoryWindow(query.Window)
 	result := HostMetricHistory{Metric: query.Metric, Entity: query.Entity, Step: step, Items: []HostMetricPoint{}}
 	path, ok := hostMetricPath(query.Metric, query.Entity)
-	if span == 0 || !ok || !validAssetID.MatchString(query.Resource) {
+	if span == 0 || !ok || !validAssetID.MatchString(query.Resource) ||
+		query.Until != nil && (query.Metric != "service_restarts" || query.Window != "1h" ||
+			query.Until.IsZero() || query.Until.Year() < 1 || query.Until.Year() > 9999 || !query.Until.Truncate(time.Minute).Equal(*query.Until)) {
 		return result, ErrInvalid
 	}
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (retErr error) {
@@ -146,7 +149,7 @@ func (s Store) HostMetricHistory(ctx context.Context, token string, scope identi
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, migrations.LocalHostMetricHistory(), scope.Tenant, scope.Project, id,
-			query.Resource, int(span.Seconds()), step, path, query.Metric == "service_state", query.Metric == "service_restarts")
+			query.Resource, int(span.Seconds()), step, path, query.Metric == "service_state", query.Metric == "service_restarts", query.Until)
 		if err != nil {
 			return err
 		}
@@ -171,12 +174,28 @@ func (s Store) HostMetricHistory(ctx context.Context, token string, scope identi
 
 func readHostMetricHistory(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
 	values, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || r.ContentLength != 0 || len(values) < 3 || len(values) > 4 ||
-		len(values["resource"]) != 1 || len(values["window"]) != 1 || len(values["metric"]) != 1 ||
-		(len(values) == 4 && (len(values["entity"]) != 1 || values.Get("entity") == "")) {
+	if err != nil || r.ContentLength != 0 || values.Get("resource") == "" || values.Get("window") == "" || values.Get("metric") == "" {
 		return nil, ErrInvalid
 	}
-	return store.HostMetricHistory(ctx, req.token, req.scope, req.id, HostMetricHistoryQuery{
+	for key, entries := range values {
+		switch key {
+		case "resource", "window", "metric", "entity", "until":
+			if len(entries) != 1 || entries[0] == "" {
+				return nil, ErrInvalid
+			}
+		default:
+			return nil, ErrInvalid
+		}
+	}
+	query := HostMetricHistoryQuery{
 		Resource: values.Get("resource"), Window: values.Get("window"), Metric: values.Get("metric"), Entity: values.Get("entity"),
-	})
+	}
+	if value := values.Get("until"); value != "" {
+		until, err := time.Parse(time.RFC3339, value)
+		if err != nil {
+			return nil, ErrInvalid
+		}
+		query.Until = &until
+	}
+	return store.HostMetricHistory(ctx, req.token, req.scope, req.id, query)
 }

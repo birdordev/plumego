@@ -56,5 +56,8 @@
   "host.tasks_runnable": "可运行任务数",
   "host.tasks_total": "任务总数",
   "host.service_restarts": "自动重启计数",
-  "host.service_restart_history_hint": "每个时间段显示观测到的最高计数。systemd 可能将计数归零。"
+  "host.service_restart_history_hint": "每个时间段显示观测到的最高计数。systemd 可能将计数归零。",
+  "host.restart_history_title": "服务自动重启历史",
+  "host.restart_history_link": "查看 {{0}} 的重启历史",
+  "host.restart_history_empty": "这一时段没有可用的重启样本。已过保留期的告警仍可在详情中查看首次触发证据。"
 }
