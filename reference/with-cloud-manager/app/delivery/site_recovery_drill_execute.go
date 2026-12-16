@@ -10,6 +10,7 @@ import (
 )
 
 const recoveryDrillReportFile = "recovery-report.json"
+const siteRecoveryTreeFormat = 2
 
 // ErrSiteRecoveryFilesPending 表示已核验操作绑定的数据库，且文件目标尚未发布。
 var ErrSiteRecoveryFilesPending = errors.New("site recovery database verified; file publication pending")
@@ -24,6 +25,7 @@ type SiteRecoveryDrillReport struct {
 	TargetVersion    string    `json:"target_version"`
 	DatabaseSHA256   string    `json:"database_restore_sha256"`
 	FileSampleSHA256 string    `json:"file_sample_sha256"`
+	TreeSHA256       string    `json:"tree_sha256,omitempty"`
 	RowSampleSHA256  string    `json:"row_sample_sha256"`
 	RecoveryPointAt  time.Time `json:"recovery_point_at"`
 	FailureAt        time.Time `json:"failure_at"`
@@ -36,7 +38,8 @@ type SiteRecoveryDrillReport struct {
 }
 
 func (r SiteRecoveryDrillReport) ValidMeasurements() bool {
-	if r.Format != 1 || r.RecoveryPointAt.IsZero() || r.FailureAt.Before(r.RecoveryPointAt) ||
+	if !((r.Format == 1 && r.TreeSHA256 == "") || (r.Format == siteRecoveryTreeFormat && hexDigestPattern.MatchString(r.TreeSHA256))) ||
+		r.RecoveryPointAt.IsZero() || r.FailureAt.Before(r.RecoveryPointAt) ||
 		!r.ReadBackAt.After(r.FailureAt) || r.MaxRPOMS < 0 || r.MaxRTOMS <= 0 {
 		return false
 	}
@@ -157,11 +160,8 @@ func (d siteRecoveryDrill) restore(ctx context.Context, operation string, filesO
 	}
 	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
 	website := filepath.Join(stage, "website")
-	if err := restoreFileSnapshot(ctx, p.Repository, d.point.Files.Manifest.ID, website, validSitePath,
-		func(meta SnapshotManifest) bool { return meta == d.point.Files.Manifest }, nil); err != nil {
-		return SiteRecoveryDrillReport{}, false, err
-	}
-	if _, err := d.fileReadback(ctx, website); err != nil {
+	expectedWebsite, err := d.stageWebsite(ctx, website)
+	if err != nil {
 		return SiteRecoveryDrillReport{}, false, err
 	}
 	guard := func(call context.Context) error {
@@ -185,6 +185,12 @@ func (d siteRecoveryDrill) restore(ctx context.Context, operation string, filesO
 			return SiteRecoveryDrillReport{}, dispatched, err
 		}
 	}
+	if err := guard(ctx); err != nil {
+		return SiteRecoveryDrillReport{}, dispatched, restorePhase("file_authorization", err)
+	}
+	if err := d.verifyWebsite(ctx, website, expectedWebsite); err != nil {
+		return SiteRecoveryDrillReport{}, dispatched, restorePhase("file_readback", err)
+	}
 	if !d.targetCurrent(ctx) || !d.databaseRestored(ctx, operation, false) || d.databaseReadback(ctx) == "" {
 		return SiteRecoveryDrillReport{}, dispatched, restorePhase("database_readback", errRecoveryDrill)
 	}
@@ -192,6 +198,7 @@ func (d siteRecoveryDrill) restore(ctx context.Context, operation string, filesO
 	if err != nil {
 		return SiteRecoveryDrillReport{}, dispatched, err
 	}
+	report.Format, report.TreeSHA256 = siteRecoveryTreeFormat, expectedWebsite
 	data, err := json.Marshal(report)
 	if err != nil {
 		return SiteRecoveryDrillReport{}, dispatched, err
@@ -236,17 +243,25 @@ func (d siteRecoveryDrill) review(ctx context.Context, operation string) (SiteRe
 	p := d.profile
 	var receipt SiteRecoveryDrillReport
 	if !canonicalPrivateRecoveryDir(p.Destination) ||
-		DecodeFile(filepath.Join(p.Destination, recoveryDrillReportFile), &receipt) != nil {
+		DecodeFile(filepath.Join(p.Destination, recoveryDrillReportFile), &receipt) != nil || !receipt.ValidMeasurements() {
 		return receipt, errRecoveryDrill
 	}
 	confirmed, err := d.report(operation, receipt.ReadBackAt.UTC())
+	if receipt.Format == siteRecoveryTreeFormat {
+		confirmed.Format, confirmed.TreeSHA256 = siteRecoveryTreeFormat, receipt.TreeSHA256
+	}
 	website := filepath.Join(p.Destination, "website")
 	if err != nil || confirmed != receipt || !canonicalPrivateRecoveryDir(website) || !d.targetCurrent(ctx) ||
-		!d.databaseRestored(ctx, operation, true) || d.databaseReadback(ctx) == "" || !d.targetCurrent(ctx) {
+		!d.databaseRestored(ctx, operation, receipt.Format == 1) || d.databaseReadback(ctx) == "" {
 		return SiteRecoveryDrillReport{}, errRecoveryDrill
 	}
-	if _, err := d.fileReadback(ctx, website); err != nil {
-		return SiteRecoveryDrillReport{}, err
+	if receipt.Format == siteRecoveryTreeFormat {
+		err = d.verifyWebsite(ctx, website, receipt.TreeSHA256)
+	} else {
+		_, err = d.fileReadback(ctx, website)
+	}
+	if err != nil || !d.targetCurrent(ctx) {
+		return SiteRecoveryDrillReport{}, errors.Join(errRecoveryDrill, err)
 	}
 	return receipt, nil
 }

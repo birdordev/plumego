@@ -186,14 +186,14 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 			send("GET", opPath, "admin", "", 200, &op)
 			return op.Status == "succeeded" || op.Status == "rejected"
 		})
-		if authorizations.Load() != 3 {
-			t.Fatalf("expected exactly one new write authorization, got %d total", authorizations.Load())
+		if authorizations.Load() != 4 {
+			t.Fatalf("expected two publication authorization checks, got %d total", authorizations.Load())
 		}
 		var databaseWrites, publications int
 		if err := db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE action='local_operation_write_authorized'),
 			count(*) FILTER (WHERE action='local_operation_recovery_files_authorized') FROM cmp_project_audit
 			WHERE tenant_id='tenant' AND project_id='project' AND local_connector_id='site' AND subject_id=$1`, input.ID).
-			Scan(&databaseWrites, &publications); err != nil || databaseWrites != 1 || publications != 1 {
+			Scan(&databaseWrites, &publications); err != nil || databaseWrites != 1 || publications != 2 {
 			t.Fatalf("incorrect recovery dispatch audit: database=%d files=%d err=%v", databaseWrites, publications, err)
 		}
 	}
@@ -217,6 +217,27 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 		report.ObservedRPOMS < 1 || report.ObservedRTOMS < 1 || !report.FailureAt.Equal(profile.FailureAt) ||
 		report.RowSampleSHA256 != profile.DatabaseSample.SHA256 || report.FileSampleSHA256 != profile.FileSHA256 {
 		t.Fatalf("invalid joint recovery readback: %+v %v", report, err)
+	}
+	if profile.NativeMySQL == nil {
+		if report.Format != 2 || len(report.TreeSHA256) != 64 {
+			t.Fatalf("missing complete website digest: %+v", report)
+		}
+		extra, err := os.CreateTemp(filepath.Join(profile.Destination, "website"), "extra-*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := extra.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := delivery.VerifySiteRecoveryDrill(ctx, fixture.Profile, input.ID, input.Plan.SHA256); err == nil {
+			t.Fatal("reconciliation accepted a non-sample change")
+		}
+		if err := os.Remove(extra.Name()); err != nil {
+			t.Fatal(err)
+		}
+		if again, err := delivery.VerifySiteRecoveryDrill(ctx, fixture.Profile, input.ID, input.Plan.SHA256); err != nil || again != report {
+			t.Fatalf("clean website did not return the same report: %+v %v", again, err)
+		}
 	}
 	var saved localruntime.Operation
 	send("GET", opPath, "viewer", "", 200, &saved)

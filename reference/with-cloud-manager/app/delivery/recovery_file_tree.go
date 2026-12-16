@@ -13,18 +13,29 @@ import (
 	"slices"
 )
 
-type pvcRecoveryEntry struct {
+var errRecoveryFileTree = errors.New("restored file tree does not match recovery requirements")
+
+type recoveryFileEntry struct {
 	directory bool
 	size      int64
 	digest    string
 }
 
-type pvcRecoveryTree map[string]pvcRecoveryEntry
+type recoveryFileTree map[string]recoveryFileEntry
+
+type recoveryFileSpec struct {
+	domain      string
+	sample      string
+	sampleSHA   string
+	sampleLimit int64
+	validPath   func(string) bool
+	mount       workspaceBoundary
+}
 
 // digest 对路径、类型、长度及内容封存。时间戳和跨主机的所有权不参与比较。
-func (t pvcRecoveryTree) digest() (string, error) {
+func (t recoveryFileTree) digest(domain string) (string, error) {
 	hash := sha256.New()
-	if _, err := hash.Write([]byte("pvc-recovery-tree-v1\x00")); err != nil {
+	if _, err := hash.Write([]byte(domain + "\x00")); err != nil {
 		return "", err
 	}
 	for _, name := range slices.Sorted(maps.Keys(t)) {
@@ -36,21 +47,19 @@ func (t pvcRecoveryTree) digest() (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func (d pvcRecovery) restoredTreeDigest(ctx context.Context, dir string) (_ string, retErr error) {
-	data := filepath.Join(dir, "data")
-	if !canonicalPrivateRecoveryDir(dir) || !canonicalPrivateRecoveryDir(data) {
-		return "", errPVCFiles
+func (s recoveryFileSpec) readDirectory(ctx context.Context, data string, remaining int64) (_ string, retErr error) {
+	if !canonicalPrivateRecoveryDir(filepath.Dir(data)) || !canonicalPrivateRecoveryDir(data) {
+		return "", errRecoveryFileTree
 	}
 	root, err := os.OpenRoot(data)
 	if err != nil {
 		return "", err
 	}
 	defer func() { retErr = errors.Join(retErr, root.Close()) }()
-	if err := d.mount.checkDirectory(root); err != nil {
+	if err := s.mount.checkDirectory(root); err != nil {
 		return "", err
 	}
-	tree := make(pvcRecoveryTree)
-	remaining := d.plan.PayloadBytes
+	tree := make(recoveryFileTree)
 	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || name == "." {
 			return err
@@ -58,8 +67,8 @@ func (d pvcRecovery) restoredTreeDigest(ctx context.Context, dir string) (_ stri
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if len(tree) >= maxSnapshotEntries || !validPVCFilePath(name) {
-			return errPVCFiles
+		if len(tree) >= maxSnapshotEntries || !s.validPath(name) {
+			return errRecoveryFileTree
 		}
 		nameOnDisk := filepath.FromSlash(name)
 		info, err := root.Lstat(nameOnDisk)
@@ -67,35 +76,35 @@ func (d pvcRecovery) restoredTreeDigest(ctx context.Context, dir string) (_ stri
 			return err
 		}
 		if info.IsDir() {
-			inside, err := d.mount.includes(root, nameOnDisk, info)
+			inside, err := s.mount.includes(root, nameOnDisk, info)
 			if err != nil || !inside {
-				return errors.Join(errPVCFiles, err)
+				return errors.Join(errRecoveryFileTree, err)
 			}
-			tree[name] = pvcRecoveryEntry{directory: true}
+			tree[name] = recoveryFileEntry{directory: true}
 			return nil
 		}
 		if !info.Mode().IsRegular() || info.Size() > remaining {
-			return errPVCFiles
+			return errRecoveryFileTree
 		}
-		sha, err := d.hashRestoredFile(ctx, root, nameOnDisk, info)
+		sha, err := s.hashRestoredFile(ctx, root, nameOnDisk, info)
 		if err != nil {
 			return err
 		}
 		remaining -= info.Size()
-		tree[name] = pvcRecoveryEntry{size: info.Size(), digest: sha}
+		tree[name] = recoveryFileEntry{size: info.Size(), digest: sha}
 		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	sample, ok := tree[d.plan.Sample]
-	if !ok || sample.directory || sample.size > pvcRecoverySampleLimit || sample.digest != d.plan.SampleSHA256 {
-		return "", errPVCFiles
+	sample, ok := tree[s.sample]
+	if !ok || sample.directory || sample.size > s.sampleLimit || sample.digest != s.sampleSHA {
+		return "", errRecoveryFileTree
 	}
-	return tree.digest()
+	return tree.digest(s.domain)
 }
 
-func (d pvcRecovery) hashRestoredFile(ctx context.Context, root *os.Root, name string, before os.FileInfo) (_ string, retErr error) {
+func (s recoveryFileSpec) hashRestoredFile(ctx context.Context, root *os.Root, name string, before os.FileInfo) (_ string, retErr error) {
 	file, err := openWorkspaceReadOnly(root, name)
 	if err != nil {
 		return "", err
@@ -103,9 +112,9 @@ func (d pvcRecovery) hashRestoredFile(ctx context.Context, root *os.Root, name s
 	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	opened, err := file.Stat()
 	if err != nil || !sameIntegrityNode(before, opened) {
-		return "", errors.Join(errPVCFiles, err)
+		return "", errors.Join(errRecoveryFileTree, err)
 	}
-	if err := d.mount.check(file); err != nil {
+	if err := s.mount.check(file); err != nil {
 		return "", err
 	}
 	_, digest, err := hashIntegrityTreeFile(ctx, name, file, opened)
@@ -114,7 +123,7 @@ func (d pvcRecovery) hashRestoredFile(ctx context.Context, root *os.Root, name s
 	}
 	current, err := root.Lstat(name)
 	if err != nil || !sameIntegrityNode(before, current) {
-		return "", errors.Join(errPVCFiles, err)
+		return "", errors.Join(errRecoveryFileTree, err)
 	}
 	return digest, nil
 }

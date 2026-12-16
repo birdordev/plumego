@@ -56,12 +56,12 @@ export const recoverySummary = z.strictObject({
   protect_until: time.optional(),
 })
 const recoveryEvidence = z.object({
-  format_version: z.literal(1), operation_id: label, plan_sha256: hash, point_id: label, point_sha256: hash,
+  format_version: z.union([z.literal(1), z.literal(2)]), tree_sha256: hash.optional(), operation_id: label, plan_sha256: hash, point_id: label, point_sha256: hash,
   target: label, target_version: label, database_restore_sha256: hash, file_sample_sha256: hash, row_sample_sha256: hash,
   recovery_point_at: time, failure_at: time, read_back_at: time,
   observed_rpo_ms: z.number().int().nonnegative(), observed_rto_ms: z.number().int().positive(),
   max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(), objectives_met: z.boolean(),
-})
+}).refine((report) => (report.format_version === 2) === (report.tree_sha256 !== undefined))
 export function readRecoverySummary(raw?: string) {
   if (!raw || raw.length > 1024) return undefined
   try {
