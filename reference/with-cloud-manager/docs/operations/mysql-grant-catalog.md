@@ -23,3 +23,20 @@ GRANT SELECT (
 项目成员可以在实例的完整数据库目录中打开已登记库的授权清单，按账号或主机筛选。每页最多 50 项，续页绑定原实例、库名、筛选条件和查询人。中央只保存短期查询结果，请求会在两分钟后过期。
 
 清单展示直接、精确匹配到该库名的账号、主机、库级权限和转授权选项。它按服务器的 `partial_revokes` 设置解释库名中的下划线。全局、表级、列级、通配库名和角色继承权限需要通过对应的授权来源另外核对。MySQL 连接配置、账号密码和密码散列留在站点。 [MySQL GRANT 语义](https://dev.mysql.com/doc/refman/8.4/en/grant.html)
+
+## 审批授予与撤销
+
+在实例配置中添加独立的 `acl_defaults_file`，并在 `acl_targets` 中登记最多 8 个允许变更的库、已有账号、账号主机和单项权限。连接器需要启用 `operation_workers` 和私有操作日志 `operation_journal`。支持的直接库级权限为 `SELECT`、`INSERT`、`UPDATE`、`DELETE`。例如，以下配置允许管理现有账号 `app_reader`@`localhost` 对 `report_data` 的读取权限。
+
+```json
+{
+  "acl_defaults_file": "/etc/cloud-manager/private/mysql-acl-writer.cnf",
+  "acl_targets": [
+    { "database": "report_data", "user": "app_reader", "host": "localhost", "privilege": "SELECT" }
+  ]
+}
+```
+
+为变更账号授予所需库级权限及对应库的 `GRANT OPTION`、上文列出的 `mysql.db` 授权列，以及 `mysql.user` 的 `User` 和 `Host` 两列。以站点实际账号执行精确授权，含下划线的库名要在 `GRANT` 中转义。现场需关闭 `partial_revokes` 才会生成变更计划，避免把直接库级撤销应用成全局权限的数据库例外。针对已有库级转授权选项的账号，连接器不生成写入计划。 [MySQL GRANT 语义](https://dev.mysql.com/doc/refman/8.4/en/grant.html)
+
+在实例卡片选取变更并核对库名、账号和权限，提交后由另一位有审批权限的成员审核。连接器在写入前复核实例身份及直接授权基线。执行使用 MySQL 原生 `GRANT` 或 `REVOKE`。回执丢失后只读取当前直接授权，与预期状态匹配时确认权限状态。直接授权状态无法证明哪个外部会话执行了变更，因此请通过同一审批链处理纳管权限，避免其他管理员同时修改同一账号的库级授权。回执也不代表既有客户端会话已刷新权限。 [MySQL 权限生效时机](https://dev.mysql.com/doc/refman/8.4/en/privilege-changes.html)

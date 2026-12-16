@@ -30,5 +30,11 @@
   "mysql_inventory.grant_option": "转授权选项",
   "mysql_inventory.anonymous": "匿名账号",
   "mysql_inventory.grantable": "已授予",
-  "mysql_inventory.not_grantable": "未授予"
+  "mysql_inventory.not_grantable": "未授予",
+  "mysql_inventory.manage_grants": "变更 MySQL 授权",
+  "mysql_inventory.grant_privilege": "授予",
+  "mysql_inventory.revoke_privilege": "撤销",
+  "mysql_inventory.granted_verified": "已核验直接权限生效",
+  "mysql_inventory.revoked_verified": "已核验直接权限撤销",
+  "mysql_inventory.grant_target": "{{0}} {{3}} 在 {{2}} 上的 {{1}} 权限"
 }

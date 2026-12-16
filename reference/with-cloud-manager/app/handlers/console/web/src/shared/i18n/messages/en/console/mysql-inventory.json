@@ -30,5 +30,11 @@
   "mysql_inventory.grant_option": "Grant option",
   "mysql_inventory.anonymous": "Anonymous account",
   "mysql_inventory.grantable": "Granted",
-  "mysql_inventory.not_grantable": "Not granted"
+  "mysql_inventory.not_grantable": "Not granted",
+  "mysql_inventory.manage_grants": "Change MySQL grants",
+  "mysql_inventory.grant_privilege": "Grant",
+  "mysql_inventory.revoke_privilege": "Revoke",
+  "mysql_inventory.granted_verified": "Direct privilege verified as granted",
+  "mysql_inventory.revoked_verified": "Direct privilege verified as revoked",
+  "mysql_inventory.grant_target": "{{0}} {{1}} on {{2}} for {{3}}"
 }

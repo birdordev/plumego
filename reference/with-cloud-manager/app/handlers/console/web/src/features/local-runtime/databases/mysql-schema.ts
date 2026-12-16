@@ -27,6 +27,7 @@ const instance = z.object({
 export const mysqlInventory = z.discriminatedUnion('status', [
   z.object({ status: z.literal('observed'), checked_at: time, generation: catalogGeneration, instance,
     grant_databases: z.array(z.string().min(1)).max(16).optional(),
+    acl_plans: z.array(localPlan.refine((plan) => plan.kind === 'site-mysql-database-acl')).max(8).optional(),
     create_plans: z.array(localPlan.refine((plan) => plan.kind === 'site-mysql-database')).max(8).optional(),
   }),
   z.object({ status: z.literal('unavailable'), checked_at: time, generation: catalogGeneration }),

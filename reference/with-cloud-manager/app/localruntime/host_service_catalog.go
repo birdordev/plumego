@@ -109,7 +109,7 @@ func collectHostServiceControls(ctx context.Context, profiles []string, resource
 }
 
 func (p OperationPlan) snapshotBound() bool {
-	return p.hostServiceBound() || p.Kind == hostProcessKind || p.Kind == hostMountKind || p.postgresAccessBound() || p.Kind == mysqlDatabaseCreateKind
+	return p.hostServiceBound() || p.Kind == hostProcessKind || p.Kind == hostMountKind || p.postgresAccessBound() || p.Kind == mysqlDatabaseCreateKind || p.Kind == mysqlDatabaseACLKind
 }
 
 func (p OperationPlan) postgresAccessBound() bool {
@@ -133,8 +133,9 @@ func checkSnapshotOperationCatalog(ctx context.Context, tx *sql.Tx, scope identi
 		return err
 	}
 	for _, item := range items {
-		if plan.Kind == mysqlDatabaseCreateKind {
-			if inventory := item.MySQLInventory; inventory != nil && slices.Contains(inventory.CreatePlans, plan) {
+		if plan.Kind == mysqlDatabaseCreateKind || plan.Kind == mysqlDatabaseACLKind {
+			if inventory := item.MySQLInventory; inventory != nil &&
+				(slices.Contains(inventory.CreatePlans, plan) || slices.Contains(inventory.ACLPlans, plan)) {
 				return nil
 			}
 			continue

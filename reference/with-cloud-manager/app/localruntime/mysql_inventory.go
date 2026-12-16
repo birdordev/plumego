@@ -37,6 +37,8 @@ type mysqlInventorySource struct {
 	CreateDatabases []mysqlCreateTarget `json:"create_databases,omitempty"`
 	GrantOptions    string              `json:"grant_defaults_file,omitempty"`
 	GrantDatabases  []string            `json:"grant_databases,omitempty"`
+	ACLOptions      string              `json:"acl_defaults_file,omitempty"`
+	ACLTargets      []mysqlACLTarget    `json:"acl_targets,omitempty"`
 }
 
 type MySQLInventory struct {
@@ -45,6 +47,7 @@ type MySQLInventory struct {
 	CheckedAt      time.Time               `json:"checked_at"`
 	Instance       *MySQLInstanceInventory `json:"instance,omitempty"`
 	CreatePlans    []OperationPlan         `json:"create_plans,omitempty"`
+	ACLPlans       []OperationPlan         `json:"acl_plans,omitempty"`
 	GrantDatabases []string                `json:"grant_databases,omitempty"`
 }
 
@@ -90,7 +93,7 @@ func validMySQLInventorySources(sources []mysqlInventorySource) bool {
 	for _, source := range sources {
 		if names[source.Name] || identities[source.ServerUUID] || !protectionScheduleName.MatchString(source.Name) ||
 			!cleanAbsolute(source.MySQL) || !cleanAbsolute(source.Socket) || !cleanAbsolute(source.DefaultsFile) ||
-			!mysqlServerUUID.MatchString(source.ServerUUID) || !source.validCreatePolicy() || !validMySQLGrantDatabases(source.GrantDatabases) ||
+			!mysqlServerUUID.MatchString(source.ServerUUID) || !source.validCreatePolicy() || !source.validACLPolicy() || !validMySQLGrantDatabases(source.GrantDatabases) ||
 			(len(source.GrantDatabases) > 0) != (source.GrantOptions != "") ||
 			source.GrantOptions != "" && (!cleanAbsolute(source.GrantOptions) || source.GrantOptions == source.DefaultsFile ||
 				source.GrantOptions == source.WriterOptions) {
@@ -109,6 +112,9 @@ func (source mysqlInventorySource) generation() string {
 	}
 	if source.GrantOptions != "" {
 		identity += "\x00grants\x00" + source.GrantOptions
+	}
+	if source.ACLOptions != "" {
+		identity += "\x00acl\x00" + source.ACLOptions
 	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))
 }
@@ -173,6 +179,9 @@ func collectMySQLInventory(ctx context.Context, sources []mysqlInventorySource) 
 				observation.GrantDatabases = source.GrantDatabases
 				if !instance.ReadOnly {
 					observation.CreatePlans, err = mysqlCreatePlans(ctx, source)
+					var aclErr error
+					observation.ACLPlans, aclErr = mysqlACLPlans(ctx, source)
+					err = errors.Join(err, aclErr)
 				}
 			}
 			if err != nil {
@@ -214,7 +223,7 @@ func validMySQLInventoryResource(item Resource) bool {
 		return false
 	}
 	previous := ""
-	if len(observation.CreatePlans) > maxMySQLCreateTargets || !validMySQLGrantDatabases(observation.GrantDatabases) ||
+	if len(observation.ACLPlans) > maxMySQLACLTargets || len(observation.CreatePlans) > maxMySQLCreateTargets || !validMySQLGrantDatabases(observation.GrantDatabases) ||
 		len(observation.GrantDatabases) != 0 && observation.Generation == "" {
 		return false
 	}
@@ -224,12 +233,20 @@ func validMySQLInventoryResource(item Resource) bool {
 		}
 		previous = plan.Resource
 	}
+	previous = ""
+	for _, plan := range observation.ACLPlans {
+		if _, valid := plan.mysqlACLBinding(); !valid || plan.Target != item.Name || plan.Generation != observation.Generation ||
+			plan.SHA256 <= previous {
+			return false
+		}
+		previous = plan.SHA256
+	}
 	switch observation.Status {
 	case "observed":
 		return item.State == "running" && observation.Instance != nil && observation.Instance.valid() &&
-			(!observation.Instance.ReadOnly || len(observation.CreatePlans) == 0)
+			(!observation.Instance.ReadOnly || len(observation.CreatePlans) == 0 && len(observation.ACLPlans) == 0)
 	case "unavailable":
-		return item.State == "unknown" && observation.Instance == nil && len(observation.CreatePlans) == 0 && len(observation.GrantDatabases) == 0
+		return item.State == "unknown" && observation.Instance == nil && len(observation.CreatePlans) == 0 && len(observation.ACLPlans) == 0 && len(observation.GrantDatabases) == 0
 	default:
 		return false
 	}

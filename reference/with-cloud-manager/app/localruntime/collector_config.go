@@ -325,7 +325,7 @@ func (cfg collectorConfig) managesPostgresRoles() bool {
 
 func (cfg collectorConfig) managesMySQLDatabases() bool {
 	for _, source := range cfg.MySQLInventorySources {
-		if len(source.CreateDatabases) != 0 {
+		if len(source.CreateDatabases) != 0 || len(source.ACLTargets) != 0 {
 			return true
 		}
 	}

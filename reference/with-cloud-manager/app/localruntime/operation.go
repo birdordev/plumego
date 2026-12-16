@@ -195,6 +195,10 @@ func (p OperationPlan) valid() bool {
 		_, valid := p.postgresDatabaseACLBinding()
 		return valid
 	}
+	if p.Kind == mysqlDatabaseACLKind {
+		_, valid := p.mysqlACLBinding()
+		return valid
+	}
 	if p.Kind == mysqlDatabaseCreateKind {
 		return p.validMySQLDatabaseCreate()
 	}
@@ -405,6 +409,10 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == mysqlDatabaseACLKind {
+		return p.Action == mysqlDatabaseACLGrant && state == "database_privilege_granted" ||
+			p.Action == mysqlDatabaseACLRevoke && state == "database_privilege_revoked"
+	}
 	if p.Kind == mysqlDatabaseCreateKind {
 		return state == mysqlDatabaseCreated
 	}

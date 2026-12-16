@@ -108,6 +108,24 @@ export function readPostgresMembershipBinding(manifest?: string) {
   }
 }
 
+const mysqlACLBinding = z.strictObject({
+  database: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u),
+  user: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/u),
+  host: z.string().regex(/^[a-z0-9%.:_-]{1,255}$/u),
+  privilege: z.enum(['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
+  before: z.number().int().nonnegative().max(2 ** 18 - 1),
+})
+
+export function readMySQLACLBinding(manifest?: string) {
+  if (!manifest) return
+  try {
+    const binding = mysqlACLBinding.safeParse(JSON.parse(manifest))
+    if (binding.success) return binding.data
+  } catch {
+    return
+  }
+}
+
 export const localPlan = z.strictObject({
   kind: label,
   target: label,
@@ -134,6 +152,12 @@ export const localPlan = z.strictObject({
     return ['grant-membership', 'revoke-membership'].includes(action) && !!resource && !!source && resource !== source &&
       role.test(resource) && role.test(source) && !!generation && generation === artifact_sha256 &&
       !!readPostgresMembershipBinding(manifest) && !baseline_sha256 && size === undefined && !origin && !version
+  }
+  if (kind === 'site-mysql-database-acl') {
+    const binding = readMySQLACLBinding(manifest)
+    return !!binding && binding.database === resource && source === binding.user + '@' + binding.host &&
+      ['grant-database-privilege', 'revoke-database-privilege'].includes(action) &&
+      !!generation && generation === artifact_sha256 && !baseline_sha256 && size === undefined && !origin && !version
   }
   if (kind === 'site-mysql-database') {
     return action === 'create-database' && !!resource && /^[a-z][a-z0-9_]{0,63}$/u.test(resource) &&

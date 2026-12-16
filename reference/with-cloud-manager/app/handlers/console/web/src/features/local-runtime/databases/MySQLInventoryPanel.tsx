@@ -5,6 +5,7 @@ import type { LocalResource } from '../api'
 import type { LocalOperation } from '../delivery/api'
 import { dateText } from '../format'
 import { MySQLCreatePanel } from './MySQLCreatePanel'
+import { MySQLACLPanel } from './MySQLACLPanel'
 import { MySQLCatalogPanel } from './MySQLCatalogPanel'
 import { MySQLDatabaseTable } from './MySQLDatabaseTable'
 import type { mysqlInventory } from './mysql-schema'
@@ -33,6 +34,7 @@ function MySQLInstance({ name, inventory, current, connector, canManage, saved }
   const stale = !current || age < 0 || age >= 120_000
   const instance = inventory.status === 'observed' ? inventory.instance : undefined
   const plans = inventory.status === 'observed' ? inventory.create_plans : undefined
+  const aclPlans = inventory.status === 'observed' ? inventory.acl_plans : undefined
   const grantDatabases = inventory.status === 'observed' ? inventory.grant_databases : undefined
   const canBrowse = !!instance && !stale && !!inventory.generation
   return <section>
@@ -44,6 +46,7 @@ function MySQLInstance({ name, inventory, current, connector, canManage, saved }
         : instance.read_only ? translate('mysql_inventory.read_only') : translate('mysql_inventory.read_write'))}</p>
       <p>{translate('mysql_inventory.coverage', counts.format(instance.databases.length), counts.format(instance.database_count))}</p>
       {canManage && plans?.length ? <MySQLCreatePanel target={connector} current={!stale} plans={plans} saved={saved} /> : null}
+      {canManage && aclPlans?.length ? <MySQLACLPanel target={connector} current={!stale} plans={aclPlans} saved={saved} /> : null}
       {canBrowse && <button type="button" aria-expanded={catalogOpen} onClick={() => setCatalogOpen(!catalogOpen)}>
         {translate('mysql_inventory.full_catalog')}
       </button>}

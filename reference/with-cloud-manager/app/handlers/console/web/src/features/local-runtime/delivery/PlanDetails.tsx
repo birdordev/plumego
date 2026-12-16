@@ -1,4 +1,4 @@
-import { readPostgresDatabaseACLBinding, readPostgresMembershipBinding } from './api'
+import { readMySQLACLBinding, readPostgresDatabaseACLBinding, readPostgresMembershipBinding } from './api'
 import { DetailFields, type DetailField } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
 import { readArchiveManifest, readRecoverySummary, type LocalPlan } from './api'
@@ -186,7 +186,10 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   )
   if (acme && acme.dns_provider) fields.push([translate('certificates.acme_dns_provider'), <bdi>{acme.dns_provider}</bdi>])
   if (acme && acme.tls_ingress) fields.push([translate('certificates.activation_label'), translate('certificates.acme_ingress_activation')])
-  if (plan.source) fields.push([plan.kind === 'site-mysql-database' ? translate('mysql_inventory.collation')
+  const mysqlACL = plan.kind === 'site-mysql-database-acl' && readMySQLACLBinding(plan.manifest)
+  if (mysqlACL) fields.push([translate('mysql_inventory.privileges'), mysqlACL.privilege])
+  if (plan.source) fields.push([plan.kind === 'site-mysql-database-acl' ? translate('mysql_inventory.grantee')
+    : plan.kind === 'site-mysql-database' ? translate('mysql_inventory.collation')
     : plan.kind === 'site-systemd' ? translate('host_service.unit')
     : plan.kind === 'site-mount' ? translate('host_storage.number')
     : plan.kind === 'site-postgres-membership' ? translate('postgres_access.member')
@@ -348,7 +351,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     if (container.volumes?.length) fields.push([translate('delivery.container_mounts'), <ul>{container.volumes.map((volume) =>
       <li key={volume.destination}><bdi>{volume.name} → {volume.destination}</bdi>{volume.read_only && <> <small>{translate('ui.read_only')}</small></>}</li>)}</ul>])
   }
-  if (plan.resource) fields.push([plan.kind === 'site-mysql-database' ? translate('mysql_inventory.database')
+  if (plan.resource) fields.push([(plan.kind === 'site-mysql-database' || plan.kind === 'site-mysql-database-acl') ? translate('mysql_inventory.database')
     : plan.kind === 'site-systemd' || plan.kind === 'site-process' || plan.kind === 'site-mount' ? translate('host_threshold.host')
     : plan.kind === 'site-postgres-membership' ? translate('postgres_access.granted_role')
     : plan.kind === 'site-postgres-database-acl' ? translate('postgres_access.database_acl_database')
