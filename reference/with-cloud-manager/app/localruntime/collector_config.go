@@ -315,7 +315,7 @@ func (cfg collectorConfig) expandedSampleBudget() bool {
 
 func (cfg collectorConfig) managesPostgresRoles() bool {
 	for _, source := range cfg.PostgresInventorySources {
-		if len(source.CreatableRoles) > 0 || len(source.Memberships) > 0 {
+		if len(source.CreatableRoles) > 0 || len(source.Memberships) > 0 || len(source.DatabaseACL) > 0 {
 			return true
 		}
 	}

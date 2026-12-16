@@ -39,5 +39,14 @@
   "postgres_access.membership_granted": "已授予成員資格",
   "postgres_access.membership_revoked": "已撤銷成員資格",
   "postgres_access.membership_action_target": "{{0}} · {{1}} / {{2}}",
-  "postgres_access.membership_binding": "PostgreSQL 角色／成員／授權者 OID"
+  "postgres_access.membership_binding": "PostgreSQL 角色／成員／授權者 OID",
+  "postgres_access.manage_database_acl": "管理資料庫權限",
+  "postgres_access.database_acl_policy": "僅變更連接器自己的直接授權。其他角色的授權會保留。",
+  "postgres_access.database_acl_action_target": "{{0}} {{1}} · {{2}} / {{3}}",
+  "postgres_access.database_acl_database": "資料庫",
+  "postgres_access.database_acl_binding": "資料庫／擁有者／被授權人／授權人 OID",
+  "postgres_access.grant_database_privilege": "授予",
+  "postgres_access.revoke_database_privilege": "撤銷",
+  "postgres_access.database_privilege_granted": "已授予資料庫權限",
+  "postgres_access.database_privilege_revoked": "已撤銷資料庫權限"
 }

@@ -63,6 +63,20 @@ export function readArchiveManifest(raw: string) {
 
 const postgresOID = z.number().int().min(1).max(4_294_967_295)
 const postgresMembershipBinding = z.strictObject({ role_oid: postgresOID, member_oid: postgresOID, grantor_oid: postgresOID })
+const postgresDatabaseACLBinding = z.strictObject({
+  privilege: z.enum(['CONNECT', 'CREATE', 'TEMPORARY']), database_oid: postgresOID,
+  owner_oid: postgresOID, role_oid: postgresOID, grantor_oid: postgresOID,
+}).refine(({ owner_oid, role_oid, grantor_oid }) => new Set([owner_oid, role_oid, grantor_oid]).size === 3)
+
+export function readPostgresDatabaseACLBinding(manifest?: string) {
+  if (!manifest) return
+  try {
+    const binding = postgresDatabaseACLBinding.safeParse(JSON.parse(manifest))
+    if (binding.success) return binding.data
+  } catch {
+    return
+  }
+}
 
 export function readPostgresMembershipBinding(manifest?: string) {
   if (!manifest) return
@@ -89,6 +103,13 @@ export const localPlan = z.strictObject({
   artifact_sha256: hash,
   baseline_sha256: hash.optional(),
 }).refine(({ kind, resource, generation, baseline_sha256, origin, size, source, action, manifest, target, version, sha256, artifact_sha256 }) => {
+  if (kind === 'site-postgres-database-acl') {
+    return ['grant-database-privilege', 'revoke-database-privilege'].includes(action) && !!resource &&
+      new TextEncoder().encode(resource).length <= 63 && !resource.includes('\0') &&
+      !!source && /^[a-z][a-z0-9_]{0,62}$/u.test(source) && !source.startsWith('pg_') && source !== 'public' &&
+      !!generation && generation === artifact_sha256 && !!readPostgresDatabaseACLBinding(manifest) &&
+      !baseline_sha256 && size === undefined && !origin && !version
+  }
   if (kind === 'site-postgres-membership') {
     const role = /^[a-z][a-z0-9_]{0,62}$/u
     return ['grant-membership', 'revoke-membership'].includes(action) && !!resource && !!source && resource !== source &&

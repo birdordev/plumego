@@ -1,4 +1,4 @@
-import { readPostgresMembershipBinding } from './api'
+import { readPostgresDatabaseACLBinding, readPostgresMembershipBinding } from './api'
 import { DetailFields, type DetailField } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
 import { readArchiveManifest, readRecoverySummary, type LocalPlan } from './api'
@@ -188,7 +188,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   if (acme && acme.tls_ingress) fields.push([translate('certificates.activation_label'), translate('certificates.acme_ingress_activation')])
   if (plan.source) fields.push([plan.kind === 'site-systemd' ? translate('host_service.unit')
     : plan.kind === 'site-mount' ? translate('host_storage.number')
-    : plan.kind === 'site-postgres-membership' ? translate('postgres_access.member') : translate('workspace_files.copy_source'),
+    : plan.kind === 'site-postgres-membership' ? translate('postgres_access.member')
+    : plan.kind === 'site-postgres-database-acl' ? translate('postgres_access.grantee') : translate('workspace_files.copy_source'),
     <bdi>{plan.source}</bdi>])
   const volumeGroupAction = plan.kind === 'site-mount' && isVolumeGroupAction(plan.action)
   const groupManifest = volumeGroupAction && readVolumeGroupManifest(plan.manifest)
@@ -346,9 +347,15 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   }
   if (plan.resource) fields.push([plan.kind === 'site-systemd' || plan.kind === 'site-process' || plan.kind === 'site-mount' ? translate('host_threshold.host')
     : plan.kind === 'site-postgres-membership' ? translate('postgres_access.granted_role')
+    : plan.kind === 'site-postgres-database-acl' ? translate('postgres_access.database_acl_database')
       : plan.source ? translate('workspace_files.copy_target') : translate('delivery.plan_resource'), plan.resource])
   const postgresMembership = plan.kind === 'site-postgres-membership' && readPostgresMembershipBinding(plan.manifest)
   if (postgresMembership) fields.push([translate('postgres_access.membership_binding'), <code>{[postgresMembership.role_oid, postgresMembership.member_oid, postgresMembership.grantor_oid].join(' / ')}</code>])
+  const postgresACL = plan.kind === 'site-postgres-database-acl' && readPostgresDatabaseACLBinding(plan.manifest)
+  if (postgresACL) fields.push(
+    [translate('postgres_access.privilege'), <code>{postgresACL.privilege}</code>],
+    [translate('postgres_access.database_acl_binding'), <code>{[postgresACL.database_oid, postgresACL.owner_oid, postgresACL.role_oid, postgresACL.grantor_oid].join(' / ')}</code>],
+  )
   if (plan.generation) fields.push([translate('workspace_files.generation'), <code>{plan.generation}</code>])
   if (plan.kind === 'workspace-blob-upload') fields.push([translate('workspace_files.size'), plan.size ?? 0])
   if (plan.kind === 'site-process') fields.push([translate('host_process.start_ticks'), plan.size ?? '—'])

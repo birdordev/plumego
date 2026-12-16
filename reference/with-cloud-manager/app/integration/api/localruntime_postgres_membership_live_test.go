@@ -23,6 +23,30 @@ func TestLiveApprovedPostgresMembership(t *testing.T) {
 	if os.Getenv("PLUMEGO_POSTGRES_MEMBERSHIP_FIXTURE") != "1" {
 		t.Skip("requires a disposable PostgreSQL membership fixture")
 	}
+	assertLivePostgresAccess(t, "role_memberships", map[string]string{"role": "app_group", "member": "app_user"},
+		"app_group", "app_user", "membership", `SELECT count(*) FROM pg_auth_members
+WHERE roleid='app_group'::regrole AND member='app_user'::regrole AND inherit_option AND NOT admin_option AND NOT set_option`,
+		"plumego_role_ops.membership_receipts", func(inventory *localruntime.PostgresInventory) []localruntime.OperationPlan {
+			return inventory.MembershipPlans
+		})
+}
+
+func TestLiveApprovedPostgresDatabaseACL(t *testing.T) {
+	if os.Getenv("PLUMEGO_POSTGRES_DATABASE_ACL_FIXTURE") != "1" {
+		t.Skip("requires a disposable PostgreSQL database ACL fixture")
+	}
+	assertLivePostgresAccess(t, "database_acl", map[string]string{"database": "api_acl", "role": "app_user", "privilege": "CONNECT"},
+		"api_acl", "app_user", "database-privilege", `SELECT count(*) FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) edge
+WHERE d.datname='api_acl' AND edge.grantee='app_user'::regrole AND edge.privilege_type='CONNECT' AND NOT edge.is_grantable`,
+		"plumego_database_ops.acl_receipts", func(inventory *localruntime.PostgresInventory) []localruntime.OperationPlan {
+			return inventory.DatabaseACLPlans
+		})
+}
+
+func assertLivePostgresAccess(t *testing.T, configField string, target map[string]string, resource, grantee, action, edge, receipts string,
+	readPlans func(*localruntime.PostgresInventory) []localruntime.OperationPlan,
+) {
+	t.Helper()
 	bin, socket, systemID := os.Getenv("PLUMEGO_POSTGRES_TEST_BIN"),
 		os.Getenv("PLUMEGO_POSTGRES_INVENTORY_TEST_SOCKET"), os.Getenv("PLUMEGO_POSTGRES_INVENTORY_TEST_ID")
 	db := dbtest.Open(t)
@@ -46,7 +70,7 @@ func TestLiveApprovedPostgresMembership(t *testing.T) {
 	}
 	psql := filepath.Join(bin, "psql")
 	source := map[string]any{"name": "main", "psql": psql, "socket_directory": socket,
-		"system_identifier": systemID, "role_memberships": []map[string]string{{"role": "app_group", "member": "app_user"}}}
+		"system_identifier": systemID, configField: []map[string]string{target}}
 	settings := map[string]any{"token_file": token, "operation_journal": journal, "operation_workers": 1,
 		"postgres_instances": []map[string]any{source}}
 	for path, body := range map[string]string{token: actors["agent"], config: workspaceJSON(t, settings)} {
@@ -67,11 +91,10 @@ func TestLiveApprovedPostgresMembership(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	edge := `SELECT count(*) FROM pg_auth_members WHERE roleid='app_group'::regrole AND member='app_user'::regrole
-		AND inherit_option AND NOT admin_option AND NOT set_option`
+	receiptPrefix := strings.ReplaceAll(action, "-", "_")
 	for _, fixture := range []struct{ action, state, before, after string }{
-		{"grant-membership", "membership_granted", "0", "1"},
-		{"revoke-membership", "membership_revoked", "1", "0"},
+		{"grant-" + action, receiptPrefix + "_granted", "0", "1"},
+		{"revoke-" + action, receiptPrefix + "_revoked", "1", "0"},
 	} {
 		if err := run(t.Context(), "collect"); err != nil {
 			t.Fatal(err)
@@ -81,9 +104,9 @@ func TestLiveApprovedPostgresMembership(t *testing.T) {
 		if len(snapshot.Resources) != 1 || snapshot.Resources[0].PostgresInventory == nil {
 			t.Fatalf("missing PostgreSQL snapshot: %+v", snapshot)
 		}
-		plans := snapshot.Resources[0].PostgresInventory.MembershipPlans
-		if len(plans) != 1 || plans[0].Action != fixture.action || plans[0].Resource != "app_group" || plans[0].Source != "app_user" {
-			t.Fatalf("unexpected membership plans: %+v", plans)
+		plans := readPlans(snapshot.Resources[0].PostgresInventory)
+		if len(plans) != 1 || plans[0].Action != fixture.action || plans[0].Resource != resource || plans[0].Source != grantee {
+			t.Fatalf("unexpected access plans: %+v", plans)
 		}
 		operations := diagnosticsSite + "/operations"
 		input := workspaceJSON(t, localruntime.OperationInput{ID: fixture.action, Plan: plans[0]})
@@ -93,7 +116,7 @@ func TestLiveApprovedPostgresMembership(t *testing.T) {
 		item := operations + "/" + fixture.action
 		send("PUT", item+"/review", "admin", review, 403, nil)
 		if sql(edge) != fixture.before {
-			t.Fatal("membership changed before independent approval")
+			t.Fatal("access changed before independent approval")
 		}
 		send("PUT", item+"/review", "reviewer", review, 200, nil)
 		func() {
@@ -115,14 +138,14 @@ func TestLiveApprovedPostgresMembership(t *testing.T) {
 				}
 			}
 			if latest.Status != "succeeded" || latest.Receipt == nil || latest.Receipt.State != fixture.state || latest.WriteAuthorizedAt == nil {
-				t.Fatalf("unexpected approved membership receipt: %+v", latest)
+				t.Fatalf("unexpected approved access receipt: %+v", latest)
 			}
 		}()
 		if sql(edge) != fixture.after {
-			t.Fatalf("membership differs after %s", fixture.action)
+			t.Fatalf("access differs after %s", fixture.action)
 		}
 	}
-	if sql("SELECT count(*) FROM plumego_role_ops.membership_receipts") != "2" {
+	if sql("SELECT count(*) FROM "+receipts) != "2" {
 		t.Fatal("grant and revoke did not each leave a durable receipt")
 	}
 }

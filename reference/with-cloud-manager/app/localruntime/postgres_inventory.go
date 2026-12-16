@@ -22,24 +22,26 @@ const maxPostgresInventorySources = 4
 const maxPostgresDatabases = 64
 
 type postgresInventorySource struct {
-	Memberships    []postgresMembershipTarget `json:"role_memberships,omitempty"`
-	CreatableRoles []string                   `json:"creatable_roles,omitempty"`
-	Name           string                     `json:"name"`
-	PSQL           string                     `json:"psql"`
-	Socket         string                     `json:"socket_directory"`
-	Port           int                        `json:"port,omitempty"`
-	SystemID       string                     `json:"system_identifier"`
+	DatabaseACL    []postgresDatabaseACLTarget `json:"database_acl,omitempty"`
+	Memberships    []postgresMembershipTarget  `json:"role_memberships,omitempty"`
+	CreatableRoles []string                    `json:"creatable_roles,omitempty"`
+	Name           string                      `json:"name"`
+	PSQL           string                      `json:"psql"`
+	Socket         string                      `json:"socket_directory"`
+	Port           int                         `json:"port,omitempty"`
+	SystemID       string                      `json:"system_identifier"`
 }
 
 type PostgresInventory struct {
-	MembershipPlans []OperationPlan            `json:"membership_plans,omitempty"`
-	RolePlans       []OperationPlan            `json:"role_plans,omitempty"`
-	AccessDetails   bool                       `json:"access_details,omitempty"`
-	AccessCatalog   bool                       `json:"access_catalog,omitempty"`
-	Status          string                     `json:"status"`
-	Generation      string                     `json:"generation,omitempty"`
-	CheckedAt       time.Time                  `json:"checked_at"`
-	Instance        *PostgresInstanceInventory `json:"instance,omitempty"`
+	DatabaseACLPlans []OperationPlan            `json:"database_acl_plans,omitempty"`
+	MembershipPlans  []OperationPlan            `json:"membership_plans,omitempty"`
+	RolePlans        []OperationPlan            `json:"role_plans,omitempty"`
+	AccessDetails    bool                       `json:"access_details,omitempty"`
+	AccessCatalog    bool                       `json:"access_catalog,omitempty"`
+	Status           string                     `json:"status"`
+	Generation       string                     `json:"generation,omitempty"`
+	CheckedAt        time.Time                  `json:"checked_at"`
+	Instance         *PostgresInstanceInventory `json:"instance,omitempty"`
 }
 
 type PostgresInstanceInventory struct {
@@ -91,7 +93,7 @@ func validPostgresInventorySources(sources []postgresInventorySource) bool {
 	for _, source := range sources {
 		_, duplicate := names[source.Name]
 		id, err := strconv.ParseUint(source.SystemID, 10, 64)
-		if duplicate || !validPostgresManagedRoles(source.CreatableRoles) || !validPostgresMembershipTargets(source.Memberships) || !protectionScheduleName.MatchString(source.Name) || !cleanAbsolute(source.PSQL) ||
+		if duplicate || !validPostgresManagedRoles(source.CreatableRoles) || !validPostgresMembershipTargets(source.Memberships) || !validPostgresDatabaseACLTargets(source.DatabaseACL) || !protectionScheduleName.MatchString(source.Name) || !cleanAbsolute(source.PSQL) ||
 			!cleanAbsolute(source.Socket) || !postgresSocketPath.MatchString(source.Socket) ||
 			source.Port < 0 || source.Port > 65535 || err != nil || id == 0 || strconv.FormatUint(id, 10) != source.SystemID {
 			return false
@@ -125,6 +127,15 @@ func collectPostgresInventory(ctx context.Context, sources []postgresInventorySo
 					membershipErr = errObservation
 				}
 				failures[i] = errors.Join(failures[i], membershipErr)
+			}
+			if err == nil && len(source.DatabaseACL) != 0 {
+				var aclErr error
+				if instance.Version >= 160000 && !instance.Standby {
+					o.DatabaseACLPlans, aclErr = postgresDatabaseACLPlans(ctx, source)
+				} else {
+					aclErr = errObservation
+				}
+				failures[i] = errors.Join(failures[i], aclErr)
 			}
 			items[i] = Resource{ID: postgresInventoryKind + "/" + source.Name, Kind: postgresInventoryKind,
 				Name: source.Name, State: state, PostgresInventory: o}
@@ -266,6 +277,18 @@ func validPostgresInventoryResource(item Resource) bool {
 		key := plan.Resource + "\x00" + plan.Source
 		if _, valid := plan.postgresMembershipBinding(); !valid || plan.Target != item.Name ||
 			plan.Generation != o.Generation || key <= previous {
+			return false
+		}
+		previous = key
+	}
+	if len(o.DatabaseACLPlans) > maxPostgresRoles || len(o.DatabaseACLPlans) != 0 && o.Status != "observed" {
+		return false
+	}
+	previous = ""
+	for _, plan := range o.DatabaseACLPlans {
+		binding, valid := plan.postgresDatabaseACLBinding()
+		key := plan.Resource + "\x00" + plan.Source + "\x00" + binding.Privilege
+		if !valid || plan.Target != item.Name || plan.Generation != o.Generation || key <= previous {
 			return false
 		}
 		previous = key

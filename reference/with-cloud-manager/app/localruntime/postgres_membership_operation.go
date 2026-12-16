@@ -50,11 +50,11 @@ type postgresMembershipState struct {
 func postgresMembershipPlan(source postgresInventorySource, target postgresMembershipTarget, binding string, action string) OperationPlan {
 	plan := OperationPlan{Kind: postgresMembershipKind, Action: action, Target: source.Name, Resource: target.Role, Source: target.Member,
 		Generation: source.generation(), Manifest: binding, ArtifactSHA256: source.generation()}
-	plan.SHA256 = plan.postgresMembershipFingerprint()
+	plan.SHA256 = plan.postgresAccessFingerprint()
 	return plan
 }
 
-func (p OperationPlan) postgresMembershipFingerprint() string {
+func (p OperationPlan) postgresAccessFingerprint() string {
 	return digest([]byte(strings.Join([]string{p.Kind, p.Action, p.Target, p.Resource, p.Source, p.Generation, p.Manifest}, "\x00")))
 }
 
@@ -64,7 +64,7 @@ func (p OperationPlan) postgresMembershipBinding() (postgresMembershipBinding, b
 		!protectionScheduleName.MatchString(p.Target) || !validPostgresManagedRole(p.Resource) || !validPostgresManagedRole(p.Source) ||
 		!validSHA(p.Generation) || p.ArtifactSHA256 != p.Generation ||
 		p.Origin != "" || p.Version != "" || p.Size != 0 || p.BaselineSHA256 != "" ||
-		p.SHA256 != p.postgresMembershipFingerprint() || json.Unmarshal([]byte(p.Manifest), &b) != nil ||
+		p.SHA256 != p.postgresAccessFingerprint() || json.Unmarshal([]byte(p.Manifest), &b) != nil ||
 		b.RoleOID == 0 || b.MemberOID == 0 || b.GrantorOID == 0 ||
 		b.RoleOID == b.MemberOID || b.RoleOID == b.GrantorOID || b.MemberOID == b.GrantorOID || p.Resource == p.Source {
 		return b, false

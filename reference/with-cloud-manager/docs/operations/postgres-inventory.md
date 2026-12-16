@@ -76,3 +76,18 @@ psql -X --dbname postgres --set role_operator=site_connector \
 项目管理员提交计划，由另一位审批人批准。连接器在事务内重新核对组角色、成员、授权人的 OID 和当前成员边。授予固定为允许继承、禁用切换角色和转授资格。撤销指定原授权人并使用 `RESTRICT`。其他授权人发出的成员边保留。成功变更与回执同时提交，重传可以只读核对。若回执表或成员关系被外部修改，原操作可能需要人工核对。 [PostgreSQL 成员授权](https://www.postgresql.org/docs/18/sql-grant.html) · [撤销规则](https://www.postgresql.org/docs/18/sql-revoke.html)
 
 创建角色和变更成员都要求 `fsync=on`。权限变更事务将 `synchronous_commit` 至少设为 `on`，保留已有的 `remote_apply`。成员回执必须使用写 WAL 的普通表。提交过程收到诊断或丢失命令结果时，连接器记录失败阶段并提交待核对回执，随后通过原操作的标记与实际权限状态进行只读核对。控制台可看到待核对状态，数据库诊断原文由站点的 PostgreSQL 日志策略控制。跨主备接管后的数据覆盖仍取决于站点的同步复制策略。 [PostgreSQL WAL 配置](https://www.postgresql.org/docs/18/runtime-config-wal.html)
+
+## 审批变更数据库权限
+
+在 PostgreSQL 16 或更新版本的主库上，由 DBA 在 `postgres` 数据库执行以下命令，建立库级 ACL 回执表。
+
+```bash
+psql -X --dbname postgres --set acl_operator=site_connector \
+  --file migrations/sql/site_postgres_database_acl_receipts.sql
+```
+
+给独立的连接器登录角色授予目标库上相应权限的直接 `WITH GRANT OPTION`，例如 `GRANT CONNECT ON DATABASE orders TO site_connector WITH GRANT OPTION`。连接器账号须为非超级用户，与目标库所有者及被授权角色分离。被授权角色须为无管理属性的普通角色。保留实例只读盘点权限，启用 `operation_workers` 与 `operation_journal`。
+
+在实例配置加入 `"database_acl": [{"database":"orders","role":"app_readers","privilege":"CONNECT"}]`。最多八组库、角色、权限组合，支持 `CONNECT`、`CREATE`、`TEMPORARY`。先升级 API 和控制台，再启用连接器配置。实例详情根据实际的直接授权展示授予或撤销计划。项目管理员提交后，由另一位审批人审批，审批详情显示数据库、权限、被授权角色及绑定的 OID。
+
+连接器核对库、所有者、被授权人和授权人身份，在同一事务写入 ACL 与持久化回执。授予不附加转授选项，撤销使用 `RESTRICT`，仅处理连接器自己授出的该项权限。其他授权人、`PUBLIC` 或角色成员关系仍可能提供同一权限，可通过数据库目录的有效权限视图复核。带转授选项的已有边由 DBA 处理。批准后如需手工调整同一授权，先停止该连接器的权限写入并核对在途操作。 [PostgreSQL 授权规则](https://www.postgresql.org/docs/18/sql-grant.html) · [PostgreSQL 撤销规则](https://www.postgresql.org/docs/18/sql-revoke.html)

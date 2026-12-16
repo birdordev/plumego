@@ -189,6 +189,10 @@ func (p OperationPlan) valid() bool {
 		_, valid := p.postgresMembershipBinding()
 		return valid
 	}
+	if p.Kind == postgresDatabaseACLKind {
+		_, valid := p.postgresDatabaseACLBinding()
+		return valid
+	}
 	if p.Kind == postgresRoleKind {
 		return p.validPostgresRole()
 	}
@@ -395,6 +399,10 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == postgresDatabaseACLKind {
+		return p.Action == postgresDatabaseACLGrant && state == "database_privilege_granted" ||
+			p.Action == postgresDatabaseACLRevoke && state == "database_privilege_revoked"
+	}
 	if p.Kind == postgresMembershipKind {
 		return p.Action == postgresMembershipGrant && state == "membership_granted" ||
 			p.Action == postgresMembershipRevoke && state == "membership_revoked"

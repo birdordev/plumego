@@ -21,6 +21,7 @@ const instance = z.strictObject({
 export const postgresInventory = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('observed'), checked_at: time, access_catalog: z.boolean().optional(), access_details: z.boolean().optional(), generation: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
     role_plans: z.array(localPlan.refine((plan) => plan.kind === 'site-postgres-role')).max(8).optional(),
-    membership_plans: z.array(localPlan.refine((plan) => plan.kind === 'site-postgres-membership')).max(8).optional(), instance }),
+    membership_plans: z.array(localPlan.refine((plan) => plan.kind === 'site-postgres-membership')).max(8).optional(),
+    database_acl_plans: z.array(localPlan.refine((plan) => plan.kind === 'site-postgres-database-acl')).max(8).optional(), instance }),
   z.strictObject({ status: z.literal('unavailable'), checked_at: time, access_catalog: z.boolean().optional(), access_details: z.boolean().optional(), generation: z.string().regex(/^[a-f0-9]{64}$/u).optional() }),
 ])

@@ -25,6 +25,7 @@ const operationKinds: Readonly<Record<string, (() => string) | undefined>> = {
   'workspace-blob-upload': () => translate('workspace_files.upload_title'),
   'site-systemd': () => translate('delivery.host_service'),
   'site-postgres-membership': () => translate('postgres_access.memberships'),
+  'site-postgres-database-acl': () => translate('postgres_access.manage_database_acl'),
   'site-postgres-role': () => translate('postgres_access.create_group_role'),
   'site-process': () => translate('host_process.title'),
   'site-mount': () => translate('host_storage.mounts'),
@@ -190,6 +191,8 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   absent: translate('delivery.absent'),
   membership_granted: translate('postgres_access.membership_granted'),
   membership_revoked: translate('postgres_access.membership_revoked'),
+  database_privilege_granted: translate('postgres_access.database_privilege_granted'),
+  database_privilege_revoked: translate('postgres_access.database_privilege_revoked'),
   role_created: translate('postgres_access.group_role_created'),
   precondition_failed: translate('delivery.precondition_failed'),
   generated: translate('certificate_generation.generated'),
@@ -197,6 +200,10 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
 }
 
 export function operationActionLabel(kind: string, action: string) {
+  if (kind === 'site-postgres-database-acl') {
+    if (action === 'grant-database-privilege') return translate('postgres_access.grant_database_privilege')
+    if (action === 'revoke-database-privilege') return translate('postgres_access.revoke_database_privilege')
+  }
   if (kind === 'site-postgres-membership') {
     if (action === 'grant-membership') return translate('postgres_access.grant_membership')
     if (action === 'revoke-membership') return translate('postgres_access.revoke_membership')

@@ -146,6 +146,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		}
 	case postgresMembershipKind:
 		state, dispatched, executionErr = runPostgresMembershipOperation(workCtx, a.config, a.journalScope, *op, execute, authorize)
+	case postgresDatabaseACLKind:
+		state, dispatched, executionErr = runPostgresDatabaseACLOperation(workCtx, a.config, a.journalScope, *op, execute, authorize)
 	case postgresRoleKind:
 		state, dispatched, executionErr = runPostgresRoleOperation(workCtx, a.config, a.journalScope, *op, execute, authorize)
 	case siteServiceKind:

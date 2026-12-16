@@ -39,5 +39,14 @@
   "postgres_access.membership_granted": "Membership granted",
   "postgres_access.membership_revoked": "Membership revoked",
   "postgres_access.membership_action_target": "{{0}} · {{1}} / {{2}}",
-  "postgres_access.membership_binding": "PostgreSQL role / member / grantor OIDs"
+  "postgres_access.membership_binding": "PostgreSQL role / member / grantor OIDs",
+  "postgres_access.manage_database_acl": "Manage database privileges",
+  "postgres_access.database_acl_policy": "Only the connector’s direct grant is changed. Existing grants from other roles are preserved.",
+  "postgres_access.database_acl_action_target": "{{0}} {{1}} · {{2}} / {{3}}",
+  "postgres_access.database_acl_database": "Database",
+  "postgres_access.database_acl_binding": "Database / owner / grantee / grantor OIDs",
+  "postgres_access.grant_database_privilege": "Grant",
+  "postgres_access.revoke_database_privilege": "Revoke",
+  "postgres_access.database_privilege_granted": "Database privilege granted",
+  "postgres_access.database_privilege_revoked": "Database privilege revoked"
 }
