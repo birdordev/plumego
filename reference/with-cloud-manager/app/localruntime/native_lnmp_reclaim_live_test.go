@@ -1,6 +1,7 @@
 package localruntime
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -69,9 +70,32 @@ func verifyNativeReclaim(t *testing.T, site delivery.NativeLNMPProfile, point de
 	if _, err := delivery.CancelNativeLNMPReclaim(ctx, repository, point.Point.ID, approved.Plan.ArtifactSHA256); err == nil {
 		t.Fatal("accepted an incorrect cancellation fingerprint")
 	}
-	revoke, err := delivery.CancelNativeLNMPReclaim(ctx, repository, point.Point.ID, approved.Plan.SHA256)
-	if err != nil || revoke.State != "cancelled" {
-		t.Fatalf("cancel scheduled reclaim: %+v %v", revoke, err)
+	manifest, err := delivery.ParseGatewayRetirementManifest(approved.Plan.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel := Operation{OperationInput: OperationInput{ID: "cancel-reclaim", Plan: OperationPlan{
+		Kind: nativeReclaimCancelKind, Action: "cancel-reclaim", Target: manifest.Application,
+		Resource: "retirement-fixture", Source: point.Point.ID, ArtifactSHA256: approved.Plan.SHA256,
+		Generation: point.SHA256, BaselineSHA256: manifest.ReclaimTreeSHA,
+	}}}
+	cancel.Plan.SHA256 = cancel.Plan.nativeReclaimCancelFingerprint()
+	cancelConfig := collectorConfig{NativeLNMPReclaimRepositories: []string{repository}}
+	denied := errors.New("fixture lost cancellation authorization")
+	state, dispatched, proof, err := nativeReclaimCancelOperation(ctx, cancelConfig, cancel, true, func(context.Context) error { return denied })
+	if state != "" || dispatched || proof != nil || !errors.Is(err, denied) {
+		t.Fatalf("cancel without authorization: %q %t %+v %v", state, dispatched, proof, err)
+	}
+	tick("scheduled", true)
+	state, dispatched, proof, err = nativeReclaimCancelOperation(ctx, cancelConfig, cancel, true, func(context.Context) error { return nil })
+	if err != nil || !dispatched || state != nativeReclaimCancelled || proof == nil || proof.ApprovalSHA != approved.Plan.SHA256 {
+		t.Fatalf("cancel scheduled reclaim: %q %t %+v %v", state, dispatched, proof, err)
+	}
+	authorizedAt := time.Now()
+	cancel.WriteAuthorizedAt = &authorizedAt
+	state, dispatched, observedCancel, err := nativeReclaimCancelOperation(ctx, cancelConfig, cancel, false, nil)
+	if err != nil || dispatched || state != nativeReclaimCancelled || observedCancel == nil || *observedCancel != *proof {
+		t.Fatalf("observe cancellation after lost receipt: %q %t %+v %v", state, dispatched, observedCancel, err)
 	}
 	tick("cancelled", false)
 	if err := os.Remove(changed); err != nil {
@@ -124,6 +148,19 @@ func verifyNativeReclaim(t *testing.T, site delivery.NativeLNMPProfile, point de
 	detached := filepath.Join(filepath.Dir(directory), ".plumego-lnmp-reclaim-"+approved.Plan.SHA256)
 	if err := os.Rename(directory, detached); err != nil {
 		t.Fatal(err)
+	}
+	manifest, err = delivery.ParseGatewayRetirementManifest(approved.Plan.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel.Plan.ArtifactSHA256, cancel.Plan.BaselineSHA256 = approved.Plan.SHA256, manifest.ReclaimTreeSHA
+	cancel.Plan.SHA256 = cancel.Plan.nativeReclaimCancelFingerprint()
+	state, dispatched, proof, err = nativeReclaimCancelOperation(ctx, cancelConfig, cancel, true, func(context.Context) error {
+		t.Error("dispatched cancellation after the timer detached the directory")
+		return nil
+	})
+	if err != nil || dispatched || state != nativeReclaimCancelTooLate || proof != nil {
+		t.Fatalf("accepted cancellation after directory detach: %q %t %+v %v", state, dispatched, proof, err)
 	}
 	tick("reclaimed", false)
 	tick("reclaimed", false)

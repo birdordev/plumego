@@ -37,7 +37,7 @@ func scanOperation(row interface{ Scan(...any) error }) (Operation, error) {
 }
 
 func (s Store) SubmitOperation(ctx context.Context, token string, scope identity.Scope, id string, input OperationInput) (Operation, error) {
-	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.Kind == nativeLNMPPackageKind || input.Plan.Kind == nativeLNMPDatabaseKind || input.Plan.Kind == nativeLNMPProvisionKind || input.Plan.workspaceWrite() || input.Plan.retirementCatalogBound() || input.Plan.composeCatalogBound() || input.Plan.gatewayReleaseBound() || input.Plan.firewallBound() || input.Plan.projectReleaseBound() || input.Plan.runtimeInstallBound() {
+	if !validLabel.MatchString(input.ID) || !input.Plan.valid() || input.Plan.Kind == nativeLNMPPackageKind || input.Plan.Kind == nativeLNMPDatabaseKind || input.Plan.Kind == nativeLNMPProvisionKind || input.Plan.Kind == nativeReclaimCancelKind || input.Plan.workspaceWrite() || input.Plan.retirementCatalogBound() || input.Plan.composeCatalogBound() || input.Plan.gatewayReleaseBound() || input.Plan.firewallBound() || input.Plan.projectReleaseBound() || input.Plan.runtimeInstallBound() {
 		return Operation{}, ErrInvalid
 	}
 	if input.Plan.Kind == siteQuarantineKind {
@@ -270,6 +270,11 @@ func (s Store) ReviewOperation(ctx context.Context, token string, scope identity
 		}
 		if status == operationApproved && current.Plan.firewallBound() {
 			if err := checkFirewallCatalog(ctx, tx, scope, id, current.Plan); err != nil {
+				return err
+			}
+		}
+		if status == operationApproved && current.Plan.Kind == nativeReclaimCancelKind {
+			if err := checkNativeReclaimCancel(ctx, tx, scope, id, current.Plan, false); err != nil {
 				return err
 			}
 		}

@@ -16,6 +16,14 @@ type NativeLNMPReclaimObservation struct {
 	NotBefore   time.Time `json:"not_before"`
 }
 
+func readNativeReclaimForApproval(root *os.Root, point, approval string) (nativeReclaimJob, error) {
+	job, err := readNativeReclaimJob(root, point)
+	if errors.Is(err, os.ErrNotExist) || err == nil && job.ApprovalSHA != approval {
+		return readNativeReclaimRecord(root, nativeReclaimHistoryName(approval), point)
+	}
+	return job, err
+}
+
 func (o NativeLNMPReclaimObservation) Valid() bool {
 	return namePattern.MatchString(o.Site) && namePattern.MatchString(o.RecoveryPoint) &&
 		hexDigestPattern.MatchString(o.ApprovalSHA) && hexDigestPattern.MatchString(o.RecoverySHA) &&
@@ -47,10 +55,7 @@ func ObserveNativeLNMPReclaim(ctx context.Context, repository, point, approval s
 		return NativeLNMPReclaimObservation{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, root.Close()) }()
-	job, err := readNativeReclaimJob(root, point)
-	if errors.Is(err, os.ErrNotExist) || err == nil && job.ApprovalSHA != approval {
-		job, err = readNativeReclaimRecord(root, nativeReclaimHistoryName(approval), point)
-	}
+	job, err := readNativeReclaimForApproval(root, point, approval)
 	if err != nil {
 		return NativeLNMPReclaimObservation{}, err
 	}

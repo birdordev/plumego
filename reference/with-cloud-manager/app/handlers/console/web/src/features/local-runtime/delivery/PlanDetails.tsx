@@ -150,6 +150,11 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   }
   const gatewayRelease = plan.kind === 'site-gateway' && (plan.action === 'apply' || plan.action === 'adopt') && readGatewayReleasePlan(plan.manifest)
   if (gatewayRelease) fields.push(...gatewayReleaseFields(gatewayRelease))
+  if (plan.kind === 'site-native-lnmp-reclaim-cancel') fields.push(
+    [translate('delivery.native_reclaim_original_operation'), <bdi>{plan.resource}</bdi>],
+    [translate('delivery.native_reclaim_original_approval'), <code>{plan.artifact_sha256}</code>],
+    [translate('delivery.recovery_point'), <><bdi>{plan.source}</bdi> <code>{plan.generation}</code></>],
+  )
   const retirement = plan.kind === 'site-gateway' && plan.action === 'retire' && readGatewayRetirement(plan.manifest)
   if (retirement) fields.push(
     [translate('delivery.retirement_application'), <><bdi>{retirement.application}</bdi> <code>{retirement.release}</code></>],

@@ -174,6 +174,11 @@ func authorizeActiveOperation(ctx context.Context, tx *sql.Tx, scope identity.Sc
 			return Operation{}, err
 		}
 	}
+	if op.Plan.Kind == nativeReclaimCancelKind {
+		if err := checkNativeReclaimCancel(ctx, tx, scope, id, op.Plan, true); err != nil {
+			return Operation{}, err
+		}
+	}
 	if op.Plan.Kind == nativeLNMPProvisionKind {
 		if err := checkNativeLNMPProvisionCatalog(ctx, tx, scope, id, op.Plan); err != nil {
 			return Operation{}, err

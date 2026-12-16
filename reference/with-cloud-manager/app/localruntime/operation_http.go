@@ -23,6 +23,7 @@ func registerOperations(app *core.App, store Store) error {
 		app.Post(operationRoute, handler(store, app.Logger(), http.StatusCreated, submitOperation)),
 		app.Get(nativeReclaimsRoute, handler(store, app.Logger(), http.StatusOK, listNativeReclaimWork)),
 		app.Put(nativeReclaimsRoute, handler(store, app.Logger(), http.StatusOK, reportNativeReclaims)),
+		app.Post(nativeReclaimCancelRoute, handler(store, app.Logger(), http.StatusCreated, postNativeReclaimCancel)),
 		app.Get(nativeReclaimStatusRoute, handler(store, app.Logger(), http.StatusOK, getNativeReclaimStatus)),
 		app.Get(operationItemRoute, handler(store, app.Logger(), http.StatusOK, getOperation)),
 		app.Put(operationItemRoute+"/review", handler(store, app.Logger(), http.StatusOK, reviewOperation)),
@@ -133,13 +134,14 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 		{"POST " + operationRoute, "requestLocalOperation", "201", "Register an immutable local execution plan", true, false, []string{"id", "plan"}},
 		{"GET " + nativeReclaimsRoute, "listNativeLNMPReclaimWork", "200", "List retired native LNMP operations awaiting reclamation observations", false, true, nil},
 		{"PUT " + nativeReclaimsRoute, "reportNativeLNMPReclaims", "200", "Record approval-bound native LNMP reclamation observations", true, true, []string{"items"}},
+		{"POST " + nativeReclaimCancelRoute, "requestNativeLNMPReclaimCancellation", "201", "Request cancellation of reclamation under a separate approval", true, false, []string{"id", "approval_sha256"}},
 		{"GET " + nativeReclaimStatusRoute, "getNativeLNMPReclaimStatus", "200", "Read the reclamation status of an approved native LNMP retirement", false, false, nil},
 		{"GET " + operationItemRoute, "getLocalOperation", "200", "Read a local operation and its receipt", false, false, nil},
 		{"PUT " + operationItemRoute + "/review", "reviewLocalOperation", "200", "Approve or cancel a plan, or approve a verified continuation", true, false, []string{"sha256", "action"}},
 		{"POST " + operationClaimRoute, "claimLocalOperation", "200", "Claim an approved operation or continuation, or reconcile it in observation mode", true, true, nil},
 		{"POST " + operationItemRoute + "/authorize", "authorizeLocalOperationWrite", "200", "Recheck operation ownership, approval and recovery fence before native dispatch", true, true, []string{"sha256", "lease", "mode"}},
 		{"POST " + operationItemRoute + "/renew", "renewLocalOperationLease", "200", "Renew an active local operation lease", true, true, []string{"sha256", "lease", "mode"}},
-		{"PUT " + operationItemRoute + "/receipt", "recordLocalOperationReceipt", "200", "Record the observed outcome of a local operation, including verified recovery measurements", true, true, []string{"sha256", "status", "state", "lease", "recovery", "native_lnmp_database", "native_lnmp_provision"}},
+		{"PUT " + operationItemRoute + "/receipt", "recordLocalOperationReceipt", "200", "Record the observed outcome of a local operation, including verified recovery measurements", true, true, []string{"sha256", "status", "state", "lease", "recovery", "native_lnmp_database", "native_lnmp_provision", "native_lnmp_reclaim"}},
 	} {
 		op := makeOp(route.id, route.status, route.description, route.write)
 		op.Responses["400"] = openapi.Response{Description: "Invalid local operation request"}
@@ -175,13 +177,18 @@ func operationHints(hints map[string]openapi.Op, makeOp func(string, string, str
 					}},
 				}}
 			}
-			if route.id == "reportNativeLNMPReclaims" {
+			if route.id == "reportNativeLNMPReclaims" || route.id == "recordLocalOperationReceipt" {
 				item := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
-					"operation_id": openapi.String, "site": openapi.String, "state": openapi.String,
+					"site": openapi.String, "state": openapi.String,
 					"approval_sha256": openapi.String, "recovery_point": openapi.String, "recovery_sha256": openapi.String,
 					"tree_sha256": openapi.String, "not_before": {Type: "string", Format: "date-time"},
 				}}
-				properties["items"] = openapi.Schema{Type: "array", Items: &item}
+				if route.id == "reportNativeLNMPReclaims" {
+					item.Properties["operation_id"] = openapi.String
+					properties["items"] = openapi.Schema{Type: "array", Items: &item}
+				} else {
+					properties["native_lnmp_reclaim"] = item
+				}
 			}
 			if _, exists := properties["plan"]; exists {
 				properties["plan"] = openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{

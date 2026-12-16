@@ -150,4 +150,75 @@ func TestAcceptanceNativeLNMPReclaimStatus(t *testing.T) {
 	publish("agent", 200, future)
 	read("v2", "cancelled", future.NotBefore)
 	list("", "")
+
+	claimPath := editConnector + "/operation-claim"
+	startCancellation := func(original report, id string) localruntime.OperationWork {
+		t.Helper()
+		publish("agent", 200, original)
+		path := editConnector + "/operations/" + original.Operation + "/native-lnmp-reclaim/cancellations"
+		request := map[string]string{"id": id, "approval_sha256": original.ApprovalSHA}
+		send(http.MethodPost, path, "reviewer", request, 403, nil)
+		send(http.MethodPost, path, "admin", map[string]string{"id": id, "approval_sha256": strings.Repeat("1", 64)}, 409, nil)
+		var op localruntime.Operation
+		send(http.MethodPost, path, "admin", request, 201, &op)
+		send(http.MethodPost, path, "admin", request, 201, nil)
+		send(http.MethodPost, path, "admin", map[string]string{"id": id + "-duplicate", "approval_sha256": original.ApprovalSHA}, 409, nil)
+		if op.Plan.Resource != original.Operation || op.Plan.ArtifactSHA256 != original.ApprovalSHA || op.Status != "requested" {
+			t.Fatal("cancellation was not bound to the original retirement")
+		}
+		review := localruntime.OperationReview{SHA256: op.Plan.SHA256, Action: "approve"}
+		item := editConnector + "/operations/" + id
+		send(http.MethodPut, item+"/review", "admin", review, 403, nil)
+		send(http.MethodPut, item+"/review", "reviewer", review, 200, nil)
+		var work localruntime.OperationWork
+		send(http.MethodPost, claimPath, "agent", nil, 200, &work)
+		if work.Mode != "idle" {
+			t.Fatal("claimed cancellation without a write lease")
+		}
+		send(http.MethodPost, claimPath+"?mode=target", "agent", nil, 200, &work)
+		if work.Mode != "execute" || work.Operation == nil || work.Operation.ID != id || work.Lease == "" {
+			t.Fatal("target worker did not claim cancellation")
+		}
+		return work
+	}
+	cancel := persist("v5", "succeeded", now.Add(time.Hour), true)
+	work := startCancellation(cancel, "cancel-v5")
+	item := editConnector + "/operations/" + work.Operation.ID
+	cancel.State = "cancelled"
+	type cancellationReceipt struct {
+		localruntime.OperationReceipt
+		Lease string `json:"lease"`
+	}
+	proof := cancel.NativeLNMPReclaimObservation
+	receipt := cancellationReceipt{OperationReceipt: localruntime.OperationReceipt{
+		SHA256: work.Operation.Plan.SHA256, State: "lnmp_reclaim_cancelled", Status: "succeeded", NativeReclaim: &proof}, Lease: work.Lease}
+	send(http.MethodPut, item+"/receipt", "agent", receipt, 409, nil)
+	send(http.MethodPost, item+"/authorize", "agent", map[string]string{"sha256": work.Operation.Plan.SHA256, "lease": work.Lease}, 200, nil)
+	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_local_operations SET claim_until=clock_timestamp()-interval '1 second'
+		WHERE tenant_id='tenant' AND project_id='project' AND connector_id='site' AND operation_id=$1`, work.Operation.ID); err != nil {
+		t.Fatal(err)
+	}
+	var observation localruntime.OperationWork
+	send(http.MethodPost, claimPath+"?mode=target", "agent", nil, 200, &observation)
+	if observation.Mode != "observe" || observation.Lease == work.Lease {
+		t.Fatal("lost cancellation receipt did not enter read-only reconciliation")
+	}
+	send(http.MethodPut, item+"/receipt", "agent", receipt, 409, nil)
+	receipt.Lease = observation.Lease
+	proof.RecoverySHA = strings.Repeat("1", 64)
+	send(http.MethodPut, item+"/receipt", "agent", receipt, 409, nil)
+	proof.RecoverySHA = cancel.RecoverySHA
+	send(http.MethodPut, item+"/receipt", "agent", receipt, 200, nil)
+	send(http.MethodPut, item+"/receipt", "agent", receipt, 200, nil)
+	read("v5", "cancelled", cancel.NotBefore)
+
+	late := persist("v6", "succeeded", now.Add(-time.Hour), true)
+	work = startCancellation(late, "cancel-v6")
+	item = editConnector + "/operations/" + work.Operation.ID
+	late.State = "reclaimed"
+	publish("agent", 200, late)
+	send(http.MethodPost, item+"/authorize", "agent", map[string]string{"sha256": work.Operation.Plan.SHA256, "lease": work.Lease}, 409, nil)
+	send(http.MethodPut, item+"/receipt", "agent", cancellationReceipt{OperationReceipt: localruntime.OperationReceipt{
+		SHA256: work.Operation.Plan.SHA256, State: "lnmp_reclaim_cancel_too_late", Status: "rejected"}, Lease: work.Lease}, 200, nil)
+	read("v6", "reclaimed", late.NotBefore)
 }

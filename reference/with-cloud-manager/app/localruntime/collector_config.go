@@ -301,6 +301,9 @@ func (cfg collectorConfig) managedOperations() bool {
 		return true
 	}
 	if cfg.OperationWorkers > 0 {
+		if len(cfg.NativeLNMPReclaimRepositories) != 0 {
+			return true
+		}
 		for _, mount := range cfg.Workspaces {
 			if mount.WriteActions != nil {
 				return true

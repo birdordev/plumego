@@ -118,6 +118,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	var certificateACME *delivery.GatewayACMEEvidence
 	var nativeLNMPRelease *delivery.NativeLNMPReleaseEvidence
 	var nativeLNMPProvision *delivery.NativeLNMPProvisionEvidence
+	var nativeReclaim *delivery.NativeLNMPReclaimObservation
 	var nativeLNMPDatabase *delivery.NativeLNMPDatabaseEvidence
 	var executionErr error
 	switch op.Plan.Kind {
@@ -201,6 +202,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, pvcRecovery, executionErr = pvcRecoveryOperation(workCtx, a.config, *op, execute, authorize)
 	case "kubernetes-install":
 		state, dispatched, executionErr = kubernetesInstallOperation(workCtx, a.config, *op, execute, authorize)
+	case nativeReclaimCancelKind:
+		state, dispatched, nativeReclaim, executionErr = nativeReclaimCancelOperation(workCtx, a.config, *op, execute, authorize)
 	case nativeLNMPProvisionKind:
 		state, dispatched, nativeLNMPProvision, executionErr = nativeLNMPProvisionOperation(workCtx, a.config, *op, execute, authorize)
 	case nativeLNMPDatabaseKind:
@@ -231,7 +234,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
 		Runtime: runtimeEvidence, ProjectDataBackup: projectDataBackup, ProjectDataRestore: projectDataRestore, Container: containerEvidence, Compose: composeEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper,
 		ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore, CertificateACME: certificateACME, CertificateIssued: certificateIssued,
-		NativeLNMPRelease: nativeLNMPRelease, NativeLNMPDatabase: nativeLNMPDatabase, NativeLNMPProvision: nativeLNMPProvision}
+		NativeLNMPRelease: nativeLNMPRelease, NativeLNMPDatabase: nativeLNMPDatabase, NativeLNMPProvision: nativeLNMPProvision, NativeReclaim: nativeReclaim}
 	switch {
 	case op.Plan.matchesState(state):
 		receipt.Status, receipt.State = operationSucceeded, state
@@ -247,7 +250,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		receipt.Status, receipt.State = operationRejected, "precondition_failed"
 	}
 	if !execute && (op.Plan.firewallBound() || op.Plan.gatewayReleaseBound() || op.Plan.Kind == siteQuarantineKind ||
-		op.Plan.snapshotBound() || op.Plan.projectDataOperation() || op.Plan.Kind == SiteRecoveryDrillKind) &&
+		op.Plan.snapshotBound() || op.Plan.projectDataOperation() || op.Plan.Kind == SiteRecoveryDrillKind || op.Plan.Kind == nativeReclaimCancelKind) &&
 		receipt.State == "unverified" {
 		return false, logErr
 	}

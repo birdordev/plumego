@@ -31,6 +31,7 @@ const operationKinds: Readonly<Record<string, (() => string) | undefined>> = {
   'site-postgres-role': () => translate('postgres_access.create_group_role'),
   'site-process': () => translate('host_process.title'),
   'site-mount': () => translate('host_storage.mounts'),
+  'site-native-lnmp-reclaim-cancel': () => translate('delivery.native_reclaim_cancel_action'),
   'site-native-lnmp-provision': () => translate('delivery.lnmp_provision'),
   'site-native-lnmp-database-init': () => translate('delivery.lnmp_database_init'),
   'site-native-lnmp-package-install': () => translate('delivery.lnmp_packages'),
@@ -63,6 +64,7 @@ export function operationKindLabel(kind: string) {
 }
 
 export const operationActions: Readonly<Record<string, string | undefined>> = {
+  'cancel-reclaim': translate('delivery.native_reclaim_cancel_action'),
   provision: translate('delivery.lnmp_provision'),
   initialize: translate('delivery.lnmp_database_init'),
   mount: translate('host_storage.mount_action'),
@@ -172,6 +174,9 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   restored: translate('ui.restored'),
   installed: translate('delivery.runtime_installed'),
   initialized: translate('delivery.lnmp_database_initialized'),
+  lnmp_reclaim_cancelled: translate('delivery.native_reclaim_cancelled'),
+  lnmp_reclaim_cancel_not_dispatched: translate('delivery.native_reclaim_cancel_not_dispatched'),
+  lnmp_reclaim_cancel_too_late: translate('delivery.native_reclaim_cancel_too_late'),
   lnmp_provision_not_dispatched: translate('delivery.lnmp_provision_not_dispatched'),
   lnmp_provision_preflight: translate('delivery.lnmp_provision_preflight_pending'),
   lnmp_provision_packages: translate('delivery.lnmp_provision_packages'),

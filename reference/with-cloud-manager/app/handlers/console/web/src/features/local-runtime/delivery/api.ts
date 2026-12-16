@@ -30,6 +30,15 @@ import { isVolumeGroupAction, readCrossPoolRestoreManifest, readThinPoolCreateMa
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const label = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/)
+const nativeReclaimCancellation = z.strictObject({
+  state: z.literal('cancelled'),
+  site: label,
+  recovery_point: label,
+  approval_sha256: hash,
+  recovery_sha256: hash,
+  tree_sha256: hash,
+  not_before: time,
+})
 const archiveFiles = z.array(z.strictObject({ path: z.string().min(1).max(512), sha256: hash,
   size: z.number().int().nonnegative().max(workspaceArchiveInputLimit).optional() })).min(1).max(20).refine((files) => {
   const sized = files[0]?.size !== undefined
@@ -251,6 +260,10 @@ export const localPlan = z.strictObject({
     return !!restore && action === 'restore' && restore.name === target && restore.destination === resource &&
       restore.manifest_sha256 === artifact_sha256 && !version && !baseline_sha256 && !generation && !origin && size === undefined && !source
   }
+  if (kind === 'site-native-lnmp-reclaim-cancel') {
+    return action === 'cancel-reclaim' && label.safeParse(resource).success && label.safeParse(source).success &&
+      !!baseline_sha256 && !!generation && !origin && !version && size === undefined && !manifest
+  }
   if (kind === 'site-native-lnmp-provision') {
     const provision = readNativeLNMPProvisionPlan(manifest)
     return !!provision && action === 'provision' && provision.site === target && provision.version === version &&
@@ -362,6 +375,7 @@ export const localOperation = z.object({
     native_lnmp_release: nativeLNMPReleaseEvidence.optional(),
     native_lnmp_database: nativeLNMPDatabaseEvidence.optional(),
     native_lnmp_provision: nativeLNMPProvisionEvidence.optional(),
+    native_lnmp_reclaim: nativeReclaimCancellation.optional(),
     runtime: runtimeEvidence.optional(), container: z.object({ container_id: hash }).optional(),
     pvc_recovery: pvcRecoveryEvidence.optional(), postgres_pitr: pitrEvidence.optional(), mysql_pitr: pitrEvidence.optional(),
     clickhouse_keeper: keeperEvidence.optional(), clickhouse_restore: clickHouseRestoreEvidence.optional(),
@@ -373,6 +387,13 @@ export const localOperation = z.object({
       initialized.operation_id !== id || initialized.plan_sha256 !== plan.sha256) return false
   } else if (initialized) return false
   const provisioned = receipt?.native_lnmp_provision
+  const cancelled = receipt?.native_lnmp_reclaim
+  if (plan.kind === 'site-native-lnmp-reclaim-cancel' && status === 'succeeded') {
+    if (!cancelled || receipt?.state !== 'lnmp_reclaim_cancelled' || receipt.sha256 !== plan.sha256 ||
+      cancelled.site !== plan.target || cancelled.recovery_point !== plan.source ||
+      cancelled.approval_sha256 !== plan.artifact_sha256 || cancelled.recovery_sha256 !== plan.generation ||
+      cancelled.tree_sha256 !== plan.baseline_sha256) return false
+  } else if (cancelled) return false
   if (plan.kind === 'site-native-lnmp-provision' && status === 'succeeded') {
     const expected = readNativeLNMPProvisionPlan(plan.manifest)
     if (!expected || !provisioned || receipt?.state !== 'active' || receipt.sha256 !== plan.sha256 ||
@@ -438,7 +459,8 @@ export function parsePlan(raw: string): LocalPlan | undefined {
     const plan = result.data.plan
     if ((plan.kind === 'site-gateway' && (plan.action === 'apply' || plan.action === 'adopt') || plan.kind === 'compose-volume') && plan.manifest) return undefined
     if (plan.kind === 'site-file-quarantine' && readQuarantineManifest(plan.manifest)?.receipt_id !== result.data.id) return undefined
-    if (plan.kind === 'site-native-lnmp-package-install' || plan.kind === 'site-native-lnmp-database-init' || plan.kind === 'site-native-lnmp-provision') return undefined
+    if (plan.kind === 'site-native-lnmp-package-install' || plan.kind === 'site-native-lnmp-database-init' || plan.kind === 'site-native-lnmp-provision' ||
+      plan.kind === 'site-native-lnmp-reclaim-cancel') return undefined
     if ((plan.kind === 'site-project-runtime-install' || plan.kind === 'site-container-lifecycle') && plan.generation) return undefined
     if (plan.kind === 'site-certificate-bind') {
       if (plan.action === 'generate') return undefined

@@ -77,6 +77,8 @@ type OperationReview struct {
 }
 
 type OperationReceipt struct {
+	NativeReclaim *delivery.NativeLNMPReclaimObservation `json:"native_lnmp_reclaim,omitempty"`
+
 	SHA256              string                                `json:"sha256"`
 	Status              string                                `json:"status"`
 	State               string                                `json:"state"`
@@ -112,6 +114,10 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 		return false
 	}
 	if (r.Runtime == nil) != (other.Runtime == nil) || r.Runtime != nil && *r.Runtime != *other.Runtime {
+		return false
+	}
+	if (r.NativeReclaim == nil) != (other.NativeReclaim == nil) ||
+		r.NativeReclaim != nil && *r.NativeReclaim != *other.NativeReclaim {
 		return false
 	}
 	if (r.NativeLNMPProvision == nil) != (other.NativeLNMPProvision == nil) ||
@@ -284,6 +290,9 @@ func (p OperationPlan) valid() bool {
 		return valid && p.Action == "restore" && p.Version == "" && p.BaselineSHA256 == "" &&
 			p.Size == 0 && p.Generation == "" && p.Origin == "" && p.Source == ""
 	}
+	if p.Kind == nativeReclaimCancelKind {
+		return p.validNativeReclaimCancel()
+	}
 	if p.Kind == nativeLNMPProvisionKind {
 		_, valid := p.nativeLNMPProvisionPlan()
 		return valid
@@ -419,7 +428,7 @@ func (p OperationPlan) requiresOperationManager() bool {
 	}
 	return p.gatewayReleaseBound() || p.composeCatalogBound() || p.projectReleaseBound() || p.Kind == siteCertificateBindingKind || p.Kind == nativeLNMPReleaseKind || p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
 		p.workspaceWrite() || p.Kind == siteQuarantineKind || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == dockerResourceKind || p.Kind == SiteRecoveryDrillKind ||
-		p.Kind == projectRuntimeInstallKind || p.Kind == nativeLNMPPackageKind || p.Kind == nativeLNMPDatabaseKind || p.Kind == nativeLNMPProvisionKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind
+		p.Kind == projectRuntimeInstallKind || p.Kind == nativeLNMPPackageKind || p.Kind == nativeLNMPDatabaseKind || p.Kind == nativeLNMPProvisionKind || p.Kind == nativeReclaimCancelKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind
 }
 
 func validSHA(value string) bool {
@@ -510,6 +519,9 @@ func (p OperationPlan) matchesState(state string) bool {
 		}
 		return p.Action == "create" && state == "created" || p.Action == "retire" && state == "retired"
 	}
+	if p.Kind == nativeReclaimCancelKind {
+		return state == nativeReclaimCancelled
+	}
 	if p.Kind == nativeLNMPProvisionKind {
 		return state == "active"
 	}
@@ -574,7 +586,8 @@ func (p OperationPlan) matchesState(state string) bool {
 func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 	if receipt.SHA256 != p.SHA256 || !p.acceptsComposeEvidence(receipt) || !p.acceptsProjectDataBackupEvidence(receipt) ||
 		!p.acceptsProjectDataRestoreEvidence(receipt) || !p.acceptsNativeLNMPReleaseEvidence(receipt) || !p.acceptsNativeLNMPDatabaseEvidence(receipt) ||
-		(receipt.NativeLNMPProvision != nil) != (p.Kind == nativeLNMPProvisionKind && receipt.Status == operationSucceeded) {
+		(receipt.NativeLNMPProvision != nil) != (p.Kind == nativeLNMPProvisionKind && receipt.Status == operationSucceeded) ||
+		(receipt.NativeReclaim != nil) != (p.Kind == nativeReclaimCancelKind && receipt.Status == operationSucceeded) {
 		return false
 	}
 	if p.Kind == SiteRecoveryDrillKind && receipt.Recovery == nil &&
@@ -680,6 +693,7 @@ func (p OperationPlan) rejectionObserved(state string) bool {
 		p.Kind == nativeLNMPPackageKind && state == nativeLNMPPackageNotDispatched ||
 		p.Kind == nativeLNMPDatabaseKind && state == nativeLNMPDatabaseNotDispatched ||
 		p.Kind == nativeLNMPProvisionKind && state == nativeLNMPProvisionNotDispatched ||
+		p.Kind == nativeReclaimCancelKind && (state == nativeReclaimCancelNotDispatched || state == nativeReclaimCancelTooLate) ||
 		p.Kind == containerLifecycleKind && state == containerLifecycleNotDispatched ||
 		p.Kind == pvcRecoveryKind && (state == pvcRecoveryNotDispatched || state == recoveryObjectivesMissed) ||
 		p.Kind == postgresPITRKind && (state == postgresPITRNotDispatched || state == recoveryObjectivesMissed) ||

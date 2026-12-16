@@ -150,7 +150,7 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       ? <ComposeUninstallDetails resources={receipt.compose.uninstall} complete />
       : <ComposeDeploymentDetails evidence={receipt.compose} />)}
     {completedRetirement && completedRetirement.native_reclaim_tree_sha256 &&
-      <NativeReclaimStatus target={target + '/' + encodeURIComponent(entry.id)} />}
+      <NativeReclaimStatus target={target + '/' + encodeURIComponent(entry.id)} approval={plan.sha256} />}
     {completedRetirement && <p role="status">{completedRetirement.reclaim_runtime ?
       translate('delivery.retirement_verified_reclaimed') : translate('delivery.retirement_verified_stopped')}</p>}
     {completedRecovery && (receipt?.recovery ? <RecoveryEvidence evidence={receipt.recovery} /> :

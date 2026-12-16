@@ -11,6 +11,19 @@ import (
 
 const nativeReclaimsRoute = connectorRoute + "/native-lnmp-reclaims"
 const nativeReclaimStatusRoute = operationItemRoute + "/native-lnmp-reclaim"
+const nativeReclaimCancelRoute = nativeReclaimStatusRoute + "/cancellations"
+
+func postNativeReclaimCancel(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
+	key := router.Param(r, "operation")
+	if !validLabel.MatchString(key) || r.URL.RawQuery != "" {
+		return nil, ErrInvalid
+	}
+	var input nativeReclaimCancelInput
+	if err := decodeOperation(r, &input); err != nil {
+		return nil, err
+	}
+	return store.requestNativeReclaimCancel(ctx, req.token, req.scope, req.id, key, input)
+}
 
 type nativeReclaimBatch struct {
 	Items []nativeReclaimReport `json:"items"`
