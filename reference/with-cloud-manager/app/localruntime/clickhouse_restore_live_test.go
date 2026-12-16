@@ -2,6 +2,7 @@ package localruntime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -86,19 +87,64 @@ func TestLiveClickHouseRestore(t *testing.T) {
 	if state, sent, report, err := clickHouseRestoreOperation(ctx, cfg, op, false, deny); state != "" || sent || report != nil || err == nil {
 		t.Fatalf("observed partial restore: %q %v %+v %v", state, sent, report, err)
 	}
-	reissued, err := PlanClickHouseRestore(ctx, profile)
-	if err != nil || reissued != plan {
-		t.Fatalf("matching reapproval failed: %+v %v", reissued, err)
+	independent := private.Shards[0].Repository != private.Shards[1].Repository
+	if independent {
+		t.Run("pending repository offline", func(t *testing.T) {
+			withdrawClickHouseRestoreRepositories(t, private.Shards[1:])
+			if _, err := PlanClickHouseRestore(t.Context(), profile); err == nil {
+				t.Fatal("reapproval accepted a missing archive for a pending shard")
+			}
+			state, _, report, err := clickHouseRestoreOperation(t.Context(), cfg, op, true, func(context.Context) error {
+				t.Fatal("the missing archive must stop the next dispatch before authorization")
+				return nil
+			})
+			if err == nil || state != "" || report != nil || operationFailurePhases(err) != "artifact" {
+				t.Fatalf("missing archive result: %q %+v %v", state, report, err)
+			}
+		})
 	}
-	now = time.Now().UTC()
-	second := Operation{OperationInput: OperationInput{ID: "restore-second", Plan: reissued}, WriteAuthorizedAt: &now}
-	calls = 0
-	state, sent, report, err := clickHouseRestoreOperation(ctx, cfg, second, true, func(context.Context) error {
-		calls++
-		return nil
+	var second Operation
+	var report *delivery.ClickHouseRestoreEvidence
+	t.Run("continue pending shards", func(t *testing.T) {
+		if independent {
+			withdrawClickHouseRestoreRepositories(t, private.Shards[:1])
+			console := private
+			console.ConsoleRecovery = true
+			raw, err := json.Marshal(console)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "console.json")
+			if err := os.WriteFile(path, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			catalog, err := delivery.DescribeClickHouseRestore(path)
+			if err != nil || catalog == nil {
+				t.Fatalf("enrolled target disappeared when a completed archive went offline: %v", err)
+			}
+			preview, err := delivery.PrepareConsoleClickHouseRestore(t.Context(), path)
+			if err != nil || preview.ConsoleTarget() != *catalog || preview.BindingSHA256 != summary.BindingSHA256 {
+				t.Fatalf("console preflight did not verify the pending shard: %+v %v", preview, err)
+			}
+		}
+		reissued, err := PlanClickHouseRestore(t.Context(), profile)
+		if err != nil || reissued != plan {
+			t.Fatalf("matching reapproval failed: %+v %v", reissued, err)
+		}
+		now := time.Now().UTC()
+		second = Operation{OperationInput: OperationInput{ID: "restore-second", Plan: reissued}, WriteAuthorizedAt: &now}
+		calls := 0
+		state, sent, observed, err := clickHouseRestoreOperation(t.Context(), cfg, second, true, func(context.Context) error {
+			calls++
+			return nil
+		})
+		if err != nil || state != "restored" || !sent || observed == nil || observed.VerifiedShards != 2 || !observed.ObjectivesMet || calls != 3 {
+			t.Fatalf("approved remainder: %q %v %d %+v %v", state, sent, calls, observed, err)
+		}
+		report = observed
 	})
-	if err != nil || state != "restored" || !sent || report == nil || report.VerifiedShards != 2 || !report.ObjectivesMet || calls != 3 {
-		t.Fatalf("approved remainder: %q %v %d %+v %v", state, sent, calls, report, err)
+	if report == nil {
+		return
 	}
 	t.Run("repositories offline", func(t *testing.T) {
 		withdrawClickHouseRestoreRepositories(t, private.Shards)

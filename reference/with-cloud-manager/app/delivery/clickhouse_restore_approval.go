@@ -98,7 +98,7 @@ func validClickHouseRestoreName(value string) bool {
 	return (!named || table != "") && (ClickHouseSnapshotProfile{Database: db, Table: table}).validObject()
 }
 
-func loadClickHouseRestore(file string, requireArchives bool) (ClickHouseRestoreProfile, error) {
+func loadClickHouseRestore(file string) (ClickHouseRestoreProfile, error) {
 	var p ClickHouseRestoreProfile
 	if err := DecodeFile(file, &p); err != nil {
 		return p, err
@@ -116,7 +116,7 @@ func loadClickHouseRestore(file string, requireArchives bool) (ClickHouseRestore
 	for i, shard := range p.Shards {
 		if shard.Number != i+1 || sources[shard.Source] || targets[shard.Target.ContainerID] || !shard.Target.valid() ||
 			!namePattern.MatchString(shard.Source) || !namePattern.MatchString(shard.BackupID) || !hexDigestPattern.MatchString(shard.ManifestSHA256) ||
-			!safeAbsolute(shard.Repository) || requireArchives && !canonicalPrivateRecoveryDir(shard.Repository) ||
+			!safeAbsolute(shard.Repository) ||
 			!validUnitPath(shard.BackupPath) || shard.BackupPath == "/" ||
 			(shard.ClientConfig != "" && !safeAbsolute(shard.ClientConfig)) || (shard.Mode != "full" && shard.Mode != "incremental") ||
 			!validClickHouseWitnesses(shard.Witnesses, p.TargetTable) {
@@ -162,7 +162,7 @@ type clickHouseRestoreTarget struct {
 	meta    SnapshotManifest
 }
 
-func (p ClickHouseRestoreProfile) resolve(ctx context.Context, requireArchives bool) (ClickHouseRestoreApproval, []clickHouseRestoreTarget, error) {
+func (p ClickHouseRestoreProfile) resolve(ctx context.Context) (ClickHouseRestoreApproval, []clickHouseRestoreTarget, error) {
 	p.ConsoleRecovery = false
 	binding, err := json.Marshal(p)
 	if err != nil {
@@ -173,20 +173,8 @@ func (p ClickHouseRestoreProfile) resolve(ctx context.Context, requireArchives b
 		MaxRPOMS: *p.MaxRPOMS, MaxRTOMS: p.MaxRTOMS}
 	targets := make([]clickHouseRestoreTarget, 0, len(p.Shards))
 	var manifestSet string
-	remaining := p.MaxBytes
 	for _, shard := range p.Shards {
 		target := clickHouseRestoreTarget{shard: shard, client: p.destinationObject()}
-		if requireArchives {
-			meta, err := p.pinnedClickHouseSnapshot(shard)
-			if err != nil {
-				return plan, nil, fmt.Errorf("shard %d snapshot: %w", shard.Number, err)
-			}
-			if meta.Bytes > remaining {
-				return plan, nil, fmt.Errorf("%w: shard %d", errClickHouseRestore, shard.Number)
-			}
-			target.meta = meta
-			remaining -= meta.Bytes
-		}
 		target.client.snapshotContainer, target.client.ClientConfig = shard.Target, shard.ClientConfig
 		target.started, err = target.client.incarnation(ctx)
 		if err != nil {
@@ -205,7 +193,24 @@ func (p ClickHouseRestoreProfile) resolve(ctx context.Context, requireArchives b
 	return plan, targets, nil
 }
 
+func (p ClickHouseRestoreProfile) pinPendingShard(target clickHouseRestoreTarget, remaining *int64) (clickHouseRestoreTarget, error) {
+	shard := target.shard
+	meta, err := p.pinnedClickHouseSnapshot(shard)
+	if err != nil {
+		return target, fmt.Errorf("shard %d snapshot: %w", shard.Number, err)
+	}
+	if meta.Bytes > *remaining {
+		return target, fmt.Errorf("%w: shard %d", errClickHouseRestore, shard.Number)
+	}
+	target.meta = meta
+	*remaining -= meta.Bytes
+	return target, nil
+}
+
 func (p ClickHouseRestoreProfile) pinnedClickHouseSnapshot(shard ClickHouseRestoreShard) (_ SnapshotManifest, retErr error) {
+	if !canonicalPrivateRecoveryDir(shard.Repository) {
+		return SnapshotManifest{}, errClickHouseRestore
+	}
 	meta, payload, err := openSnapshot(shard.Repository, shard.BackupID)
 	if err != nil {
 		return meta, err

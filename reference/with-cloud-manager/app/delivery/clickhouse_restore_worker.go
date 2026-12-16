@@ -36,7 +36,7 @@ func (p ClickHouseRestoreApproval) Evidence(operation, fingerprint string, readB
 }
 
 func PrepareClickHouseRestore(ctx context.Context, file string) (_ ClickHouseRestoreApproval, retErr error) {
-	p, err := loadClickHouseRestore(file, true)
+	p, err := loadClickHouseRestore(file)
 	if err != nil {
 		return ClickHouseRestoreApproval{}, err
 	}
@@ -44,7 +44,7 @@ func PrepareClickHouseRestore(ctx context.Context, file string) (_ ClickHouseRes
 }
 
 func (p ClickHouseRestoreProfile) prepare(ctx context.Context, verifyArtifacts bool) (_ ClickHouseRestoreApproval, retErr error) {
-	plan, targets, err := p.resolve(ctx, true)
+	plan, targets, err := p.resolve(ctx)
 	if err != nil {
 		return plan, err
 	}
@@ -57,6 +57,7 @@ func (p ClickHouseRestoreProfile) prepare(ctx context.Context, verifyArtifacts b
 	}
 	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	remaining := false
+	budget := p.MaxBytes
 	for _, t := range targets {
 		id := clickHouseRestoreID(plan.BindingSHA256, t.shard.Number)
 		status, err := t.status(ctx, id)
@@ -80,6 +81,10 @@ func (p ClickHouseRestoreProfile) prepare(ctx context.Context, verifyArtifacts b
 			if err := clickHouseRestoreUnclaimed(ctx, root, t, id); err != nil {
 				return plan, err
 			}
+			t, err = p.pinPendingShard(t, &budget)
+			if err != nil {
+				return plan, err
+			}
 			if verifyArtifacts {
 				if err := p.verifyShardArtifact(ctx, t); err != nil {
 					return plan, fmt.Errorf("shard %d artifact: %w", t.shard.Number, err)
@@ -98,7 +103,7 @@ func (p ClickHouseRestoreProfile) prepare(ctx context.Context, verifyArtifacts b
 
 func ExecuteClickHouseRestore(ctx context.Context, file, operation, fingerprint string, approved ClickHouseRestoreApproval,
 	execute bool, authorize func(context.Context) error) (_ ClickHouseRestoreEvidence, _ bool, retErr error) {
-	p, err := loadClickHouseRestore(file, execute)
+	p, err := loadClickHouseRestore(file)
 	if err != nil {
 		return ClickHouseRestoreEvidence{}, false, restorePhase("profile", err)
 	}
@@ -133,7 +138,7 @@ func ExecuteClickHouseRestore(ctx context.Context, file, operation, fingerprint 
 		return ClickHouseRestoreEvidence{}, false, restorePhase("journal_open", err)
 	}
 	defer func() { retErr = errors.Join(retErr, restorePhase("journal_close", root.Close())) }()
-	actual, targets, err := p.resolve(ctx, execute)
+	actual, targets, err := p.resolve(ctx)
 	if err != nil {
 		return ClickHouseRestoreEvidence{}, false, restorePhase("preflight", err)
 	}
@@ -211,6 +216,7 @@ func (p ClickHouseRestoreProfile) runClickHouseRestore(ctx context.Context, root
 	defer func() { retErr = errors.Join(retErr, restorePhase("staging_cleanup", os.RemoveAll(local))) }()
 	pending := make([]clickHouseRestoreStage, len(targets))
 	inFlight := false
+	budget := p.MaxBytes
 	for i, t := range targets {
 		id := clickHouseRestoreID(plan.BindingSHA256, t.shard.Number)
 		status, err := t.status(ctx, id)
@@ -229,6 +235,10 @@ func (p ClickHouseRestoreProfile) runClickHouseRestore(ctx context.Context, root
 		case "":
 			if err := clickHouseRestoreUnclaimed(ctx, root, t, id); err != nil {
 				return inFlight, restorePhase("destination", err)
+			}
+			t, err = p.pinPendingShard(t, &budget)
+			if err != nil {
+				return inFlight, restorePhase("artifact", err)
 			}
 			pending[i], err = p.stageShard(ctx, t, filepath.Join(local, fmt.Sprintf("shard-%02d", t.shard.Number)), id)
 			if err != nil {
