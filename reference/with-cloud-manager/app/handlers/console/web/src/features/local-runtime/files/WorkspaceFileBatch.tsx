@@ -53,7 +53,7 @@ export function WorkspaceFileBatch({ action, target, site, paths, close }: {
     const scope = { workspace: site.name, generation: site.generation }
     setDraft(transferring ? { action: action === 'copy' ? 'copy' : 'move', payload: { ...scope,
       items: items.map(({ path, ...item }, index) => ({ ...item, source: path, target: destinations[index] })) } } :
-      { action: 'trash', payload: { ...scope, action: 'trash', items: items.map(({ id, path, sha256 }) => ({ id, path, sha256 })) } })
+      { action: 'trash', payload: { ...scope, action: 'trash', items } })
   }
 
   async function submit(batch: Draft, signal: AbortSignal) {
@@ -97,7 +97,7 @@ export function WorkspaceFileBatch({ action, target, site, paths, close }: {
         </label> : null}
         {transferring && valid ? <> → <bdi>{destinations[index]}</bdi></> : null}
         {draft ? <> <code>{draft.payload.items[index].sha256}</code></> : null}
-        {draft && draft.action !== 'trash' && draft.payload.items[index].size !== undefined
+        {draft && draft.payload.items[index].size !== undefined
           ? <> <small>{bytes.format(draft.payload.items[index].size ?? 0)}</small></> : null}
         {results ? <> <code>{results[index].id}</code></> : null}
       </li>)}

@@ -70,14 +70,16 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
   async function restore() {
     if (!plan.resource || !plan.generation) return
     const draft: WorkspaceRecycleBatch = restoreDraft ?? { workspace: plan.target, generation: plan.generation, action: 'restore',
-      items: [{ id: crypto.randomUUID(), path: plan.resource, sha256: plan.artifact_sha256, origin: entry.id }] }
+      items: [{ id: crypto.randomUUID(), path: plan.resource, sha256: plan.artifact_sha256, origin: entry.id, size: plan.size }] }
     setRestoreDraft(draft)
     setError('')
     setBusy(true)
     try {
       const submitted = await submitWorkspaceRecycle(target.replace(/\/operations$/u, '/file-workspaces'), draft)
       const item = submitted.items[0]
-      if (submitted.items.length !== 1 || item.id !== draft.items[0].id) throw new Error(translate('workspace_files.invalid_result'))
+      if (submitted.items.length !== 1 || item.id !== draft.items[0].id || item.plan.kind !== 'workspace-recycle' ||
+        item.plan.action !== 'restore' || item.plan.origin !== entry.id || item.plan.artifact_sha256 !== plan.artifact_sha256 ||
+        item.plan.size !== plan.size) throw new Error(translate('workspace_files.invalid_result'))
       saved(item)
     } catch (reason) {
       setError(requestErrorMessage(reason))

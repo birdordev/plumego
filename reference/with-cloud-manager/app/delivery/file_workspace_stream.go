@@ -82,18 +82,23 @@ func matchWorkspaceFile(ctx context.Context, target *os.Root, name, expected str
 	return true, info.Size(), nil
 }
 
-func writeWorkspaceCopy(ctx context.Context, source *os.File, info os.FileInfo, target *os.Root, name, expected string) (int64, bool, error) {
+func writeWorkspaceCopy(ctx context.Context, source *os.File, info os.FileInfo, target *os.Root, name, expected string, authorize func(context.Context) error) (_ int64, _ bool, retErr error) {
 	temp := ".workspace-copy-" + rand.Text()
 	out, err := target.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return 0, false, err
 	}
-	defer func() { _ = target.Remove(temp) }()
+	defer func() { retErr = errors.Join(retErr, target.Remove(temp)) }()
 	if err := streamWorkspaceCopy(ctx, out, source, info, expected); err != nil {
 		return 0, false, errors.Join(err, out.Close())
 	}
 	if err := errors.Join(out.Chmod(info.Mode().Perm()), out.Sync(), out.Close()); err != nil {
 		return 0, false, err
+	}
+	if authorize != nil {
+		if err := authorize(ctx); err != nil {
+			return 0, false, err
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return 0, false, err

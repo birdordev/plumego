@@ -60,19 +60,26 @@ func (reader *WorkspaceReader) readFileDigest(ctx context.Context, path string, 
 	return hex.EncodeToString(hash.Sum(nil)), n, ctx.Err()
 }
 
-func verifyWorkspaceFile(ctx context.Context, dir *os.Root, name, expected string, limit int64, mount workspaceBoundary) error {
+func verifyWorkspaceFile(ctx context.Context, dir *os.Root, name, expected string, limit, size int64, mount workspaceBoundary) (retErr error) {
 	file, info, err := openWorkspaceRegularFile(dir, name)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = file.Close() }()
-	if info.Size() > limit {
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
+	if info.Size() > limit || size >= 0 && info.Size() != size {
 		return errSiteFiles
 	}
 	if err := mount.check(file); err != nil {
 		return err
 	}
-	return streamWorkspaceCopy(ctx, io.Discard, file, info, expected)
+	if err := streamWorkspaceCopy(ctx, io.Discard, file, info, expected); err != nil {
+		return err
+	}
+	current, err := dir.Lstat(name)
+	if err != nil || !os.SameFile(info, current) || workspaceRangeRevision(info) != workspaceRangeRevision(current) {
+		return errors.Join(errWorkspaceCopyConflict, err)
+	}
+	return nil
 }
 
 func checkWorkspaceBatchPayload(dir *os.Root, limit int64, mount workspaceBoundary) error {
@@ -100,24 +107,28 @@ func checkRecycleDirectory(root *os.Root, path string, mount workspaceBoundary) 
 	return errors.Join(mount.checkDirectory(dir), dir.Close())
 }
 
-func (reader *WorkspaceReader) Recycle(ctx context.Context, plan WorkspaceBatchPlan, authorize func(context.Context) error) (string, bool) {
-	if !plan.valid() || len(plan.Items) != 1 || (plan.Action != "trash" && plan.Action != "restore") {
-		return "", false
+func (reader *WorkspaceReader) Recycle(ctx context.Context, plan WorkspaceBatchPlan, size int64, authorize func(context.Context) error) (_ string, _ bool, retErr error) {
+	if !plan.valid() || len(plan.Items) != 1 || (plan.Action != "trash" && plan.Action != "restore") || size < 0 || size > WorkspaceTransferLimit {
+		return "", false, errSiteFiles
+	}
+	limit := int64(WorkspaceTransferLimit)
+	if size == 0 {
+		limit, size = WorkspaceDownloadLimit, -1
 	}
 	item := plan.Items[0]
-	trash, err := reader.checkedRecycleEntry(ctx, item)
+	trash, err := reader.checkedRecycleEntry(ctx, item, limit, size)
 	if trash != nil {
-		defer func() { _ = trash.Close() }()
+		defer func() { retErr = errors.Join(retErr, trash.Close()) }()
 	}
 	if plan.Action == "trash" {
 		if err == nil {
-			return "trashed", false
+			return "trashed", false, nil
 		}
 		if authorize == nil || !errors.Is(err, os.ErrNotExist) {
-			return "", false
+			return "", false, err
 		}
 		dispatched := false
-		_, _, err := moveWorkspaceToTrash(ctx, reader.root, item, reader.mount, WorkspaceDownloadLimit, func(call context.Context) error {
+		_, _, err := moveWorkspaceToTrash(ctx, reader.root, item, reader.mount, limit, size, func(call context.Context) error {
 			if err := authorize(call); err != nil {
 				return err
 			}
@@ -125,47 +136,64 @@ func (reader *WorkspaceReader) Recycle(ctx context.Context, plan WorkspaceBatchP
 			return nil
 		})
 		if err != nil {
-			return "", dispatched
+			return "", dispatched, err
 		}
-		return "trashed", dispatched
+		return "trashed", dispatched, nil
 	}
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
+	return reader.restoreRecycleEntry(ctx, trash, item, limit, size, authorize)
+}
+
+func (reader *WorkspaceReader) restoreRecycleEntry(ctx context.Context, trash *os.Root, item WorkspaceBatchItem,
+	limit, size int64, authorize func(context.Context) error,
+) (_ string, _ bool, retErr error) {
 	target, err := openFileDestination(reader.root, item.Target)
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
-	defer func() { _ = target.Close() }()
+	defer func() { retErr = errors.Join(retErr, target.Close()) }()
 	if err := reader.mount.checkDirectory(target); err != nil {
-		return "", false
+		return "", false, err
 	}
 	name := filepath.Base(item.Target)
-	err = verifyWorkspaceFile(ctx, target, name, item.SHA256, WorkspaceDownloadLimit, reader.mount)
+	err = verifyWorkspaceFile(ctx, target, name, item.SHA256, limit, size, reader.mount)
 	if err == nil {
-		return "restored", false
+		return "restored", false, nil
 	}
 	if authorize == nil || !errors.Is(err, os.ErrNotExist) {
-		return "", false
+		return "", false, err
 	}
 	source, info, err := openWorkspaceRegularFile(trash, "payload")
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
-	defer func() { _ = source.Close() }()
-	if info.Size() > WorkspaceDownloadLimit || reader.mount.check(source) != nil || authorize(ctx) != nil {
-		return "", false
+	defer func() { retErr = errors.Join(retErr, source.Close()) }()
+	if info.Size() > limit || size >= 0 && info.Size() != size {
+		return "", false, errWorkspaceCopyConflict
 	}
-	if _, _, err := writeWorkspaceCopy(ctx, source, info, target, name, item.SHA256); err != nil {
-		return "", true
+	if err := reader.mount.check(source); err != nil {
+		return "", false, err
 	}
-	if err := verifyWorkspaceFile(ctx, target, name, item.SHA256, WorkspaceDownloadLimit, reader.mount); err != nil {
-		return "", true
+	dispatched := false
+	gate := func(call context.Context) error {
+		if err := authorize(call); err != nil {
+			return err
+		}
+		dispatched = true
+		return nil
 	}
-	return "restored", true
+	if _, _, err := writeWorkspaceCopy(ctx, source, info, target, name, item.SHA256, gate); err != nil {
+		return "", dispatched, err
+	}
+	if err := verifyWorkspaceFile(ctx, target, name, item.SHA256, limit, info.Size(), reader.mount); err != nil {
+		return "", dispatched, err
+	}
+	return "restored", dispatched, nil
 }
 
-func (reader *WorkspaceReader) checkedRecycleEntry(ctx context.Context, item WorkspaceBatchItem) (*os.Root, error) {
+func (reader *WorkspaceReader) checkedRecycleEntry(ctx context.Context, item WorkspaceBatchItem, limit, size int64) (*os.Root, error) {
 	receiptPath := filepath.ToSlash(filepath.Join(workspaceTrash, item.TrashID, "receipt.json"))
 	if _, err := reader.root.Lstat(receiptPath); err != nil {
 		return nil, err
@@ -174,10 +202,10 @@ func (reader *WorkspaceReader) checkedRecycleEntry(ctx context.Context, item Wor
 	if err != nil {
 		return nil, err
 	}
-	if receipt.Path != item.Target || receipt.SHA256 != item.SHA256 || receipt.Bytes < 0 || receipt.Bytes > WorkspaceDownloadLimit {
+	if receipt.Path != item.Target || receipt.SHA256 != item.SHA256 || receipt.Bytes < 0 || receipt.Bytes > limit || size >= 0 && receipt.Bytes != size {
 		return nil, errors.Join(errSiteFiles, dir.Close())
 	}
-	if err := verifyWorkspaceFile(ctx, dir, "payload", item.SHA256, receipt.Bytes, reader.mount); err != nil {
+	if err := verifyWorkspaceFile(ctx, dir, "payload", item.SHA256, limit, receipt.Bytes, reader.mount); err != nil {
 		return nil, errors.Join(err, dir.Close())
 	}
 	return dir, nil

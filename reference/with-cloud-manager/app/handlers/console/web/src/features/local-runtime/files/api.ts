@@ -62,10 +62,6 @@ export async function readWorkspaceText(target: string, site: WorkspaceSource, p
   return { text: decodeWorkspaceText(file.body), digest: file.sha256 }
 }
 
-export async function readWorkspaceDigest(target: string, site: WorkspaceSource, path: string, signal: AbortSignal) {
-  return (await readWorkspaceDigestInfo(target, site, path, signal)).sha256
-}
-
 export async function readWorkspaceDigestInfo(target: string, site: WorkspaceSource, path: string, signal: AbortSignal) {
   const response = await readTemporaryWorkspace(target, site, { action: 'digest', path }, signal)
   return z.object({ sha256: digest, size: z.number().int().nonnegative().max(workspaceTransferLimit).optional() }).parse(response)

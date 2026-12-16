@@ -174,7 +174,7 @@ func (p OperationPlan) renewable() bool {
 		return p.Action == "automate"
 	case nativeLNMPReleaseKind, "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind, mysqlPITRKind, keeperApprovalKind, chRestoreKind, cacheAOFRestoreKind:
 		return true
-	case workspaceUploadKind, workspaceCopyKind, workspaceMoveKind:
+	case workspaceUploadKind, workspaceCopyKind, workspaceMoveKind, workspaceRecycleKind:
 		return p.Size > delivery.WorkspaceDownloadLimit
 	case workspaceArchiveKind:
 		return p.Size > 0
@@ -320,13 +320,13 @@ func (p OperationPlan) valid() bool {
 			delivery.ValidWorkspacePath(p.Resource) && validSHA(p.Generation) && validSHA(p.ArtifactSHA256) &&
 			p.Version == "" && p.BaselineSHA256 == "" && p.Origin == ""
 	}
-	if p.Size != 0 {
-		return false
-	}
 	if p.Kind == workspaceRecycleKind {
 		return (p.Action == "trash" || p.Action == "restore") && delivery.ValidWorkspacePath(p.Resource) &&
 			validSHA(p.Generation) && validSHA(p.ArtifactSHA256) && workspaceJobID.MatchString(p.Origin) &&
-			p.Version == "" && p.BaselineSHA256 == "" && p.SHA256 == p.recycleFingerprint()
+			p.Size >= 0 && p.Size <= delivery.WorkspaceTransferLimit && p.Version == "" && p.BaselineSHA256 == "" && p.SHA256 == p.recycleFingerprint()
+	}
+	if p.Size != 0 {
+		return false
 	}
 	if p.Origin != "" {
 		return false

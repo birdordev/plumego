@@ -119,6 +119,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, executionErr = a.applyWorkspaceUpload(workCtx, token, *op, execute, input, authorize)
 	case workspaceCopyKind, workspaceMoveKind:
 		state, dispatched, executionErr = workspaceTransferOperation(workCtx, a.config, *op, execute, authorize)
+	case workspaceRecycleKind:
+		state, dispatched, executionErr = workspaceRecycleOperation(workCtx, a.config, *op, execute, authorize)
 	case SiteRecoveryDrillKind:
 		state, dispatched, recovery, executionErr = runSiteRecoveryDrillOperation(workCtx, a.config, *op, execute, filesOnly, authorize)
 	case cacheAOFRestoreKind:
@@ -249,8 +251,6 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 
 func runLocalOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool) {
 	switch op.Plan.Kind {
-	case workspaceRecycleKind:
-		return workspaceRecycleOperation(ctx, config, op, execute, beforeWrite)
 	case "site-content":
 		return siteFileOperation(ctx, config, op, execute, beforeWrite)
 	case "site-postgres-restore", "site-mysql-restore", "site-postgres-stream-restore":

@@ -119,6 +119,9 @@ func (mount workspaceMount) allowsPlan(plan OperationPlan) bool {
 }
 
 func (source WorkspaceSource) allowsSizedDigest(path string) bool {
+	if source.allowsAction("trash") && (source.WritePaths == nil || workspacePrefixAllows(source.WritePaths["trash"].Targets, path)) {
+		return true
+	}
 	for _, action := range []string{"copy", "move", "archive", "extract"} {
 		if source.allowsAction(action) && (source.WritePaths == nil || workspacePrefixAllows(source.WritePaths[action].Sources, path)) {
 			return true

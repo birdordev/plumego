@@ -3,6 +3,8 @@ package localruntime
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"strconv"
 	"strings"
 
 	"with-cloud-manager/app/delivery"
@@ -25,6 +27,7 @@ type WorkspaceRecycleItem struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
 	Origin string `json:"origin,omitempty"`
+	Size   int64  `json:"size,omitempty"`
 }
 
 func (batch WorkspaceRecycleBatch) plans() ([]OperationInput, bool) {
@@ -45,7 +48,7 @@ func (batch WorkspaceRecycleBatch) plans() ([]OperationInput, bool) {
 			origin = item.ID
 		}
 		p := OperationPlan{Kind: workspaceRecycleKind, Action: batch.Action, Target: batch.Workspace, Resource: item.Path,
-			Generation: batch.Generation, ArtifactSHA256: item.SHA256, Origin: origin}
+			Generation: batch.Generation, ArtifactSHA256: item.SHA256, Origin: origin, Size: item.Size}
 		p.SHA256 = p.recycleFingerprint()
 		if !p.valid() {
 			return nil, false
@@ -56,8 +59,12 @@ func (batch WorkspaceRecycleBatch) plans() ([]OperationInput, bool) {
 }
 
 func (p OperationPlan) recycleFingerprint() string {
-	return digest([]byte(strings.Join([]string{"plumego.workspace.recycle.v1", p.Target, p.Generation,
-		p.Action, p.Resource, p.ArtifactSHA256, p.Origin}, "\x00")))
+	fields := []string{"plumego.workspace.recycle.v1", p.Target, p.Generation, p.Action, p.Resource, p.ArtifactSHA256, p.Origin}
+	if p.Size != 0 {
+		fields[0] = "plumego.workspace.recycle.v2"
+		fields = append(fields, strconv.FormatInt(p.Size, 10))
+	}
+	return digest([]byte(strings.Join(fields, "\x00")))
 }
 
 func (s Store) SubmitWorkspaceRecycle(ctx context.Context, token string, scope identity.Scope, connector string,
@@ -84,9 +91,9 @@ func verifyWorkspaceRecycleOrigin(ctx context.Context, tx *sql.Tx, scope identit
 	return nil
 }
 
-func workspaceRecycleOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool) {
+func workspaceRecycleOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, authorize operationGate) (_ string, _ bool, retErr error) {
 	if op.Plan.Action == "trash" && op.Plan.Origin != op.ID {
-		return "", false
+		return "", false, operationError("workspace_recycle_origin", ErrConflict)
 	}
 	for _, mount := range config.Workspaces {
 		if mount.Name != op.Plan.Target || execute && !mount.allowsPlan(op.Plan) {
@@ -94,11 +101,11 @@ func workspaceRecycleOperation(ctx context.Context, config collectorConfig, op O
 		}
 		reader, err := delivery.OpenWorkspaceReader(mount.Profile)
 		if err != nil {
-			return "", false
+			return "", false, operationError("workspace_open", err)
 		}
-		defer func() { _ = reader.Close() }()
+		defer func() { retErr = errors.Join(retErr, operationError("workspace_close", reader.Close())) }()
 		if !isWorkspaceGeneration(reader, op.Plan.Generation) {
-			return "", false
+			return "", false, operationError("workspace_generation", ErrConflict)
 		}
 		var gate func(context.Context) error
 		if execute && authorize != nil {
@@ -109,9 +116,10 @@ func workspaceRecycleOperation(ctx context.Context, config collectorConfig, op O
 				return authorize(call)
 			}
 		}
-		return reader.Recycle(ctx, delivery.WorkspaceBatchPlan{Action: op.Plan.Action, Items: []delivery.WorkspaceBatchItem{{
+		state, dispatched, err := reader.Recycle(ctx, delivery.WorkspaceBatchPlan{Action: op.Plan.Action, Items: []delivery.WorkspaceBatchItem{{
 			Target: op.Plan.Resource, TrashID: strings.ReplaceAll(op.Plan.Origin, "-", ""), SHA256: op.Plan.ArtifactSHA256,
-		}}}, gate)
+		}}}, op.Plan.Size, gate)
+		return state, dispatched, operationError("workspace_recycle", err)
 	}
-	return "", false
+	return "", false, operationError("workspace_profile", ErrMissing)
 }

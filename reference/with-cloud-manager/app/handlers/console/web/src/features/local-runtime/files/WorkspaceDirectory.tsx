@@ -19,7 +19,6 @@ import './workspace-files.css'
 const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
 const fullPath = (directory: string, name: string) => directory === '.' ? name : directory + '/' + name
 
-const workspaceFileMutationLimit = 16 * 1024 * 1024
 type DownloadTarget = { path: string; size: number }
 
 export function WorkspaceDirectory({ target, site }: { target: string; site: WorkspaceSource }) {
@@ -89,8 +88,7 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
   const itemsByPath = new Map(items.map((item) => [fullPath(path, item.name), item]))
   function canSelect(action: typeof selectionActions[number], filePath: string) {
     const entry = itemsByPath.get(filePath)
-    const limit = action === 'copy' || action === 'move' ? workspaceTransferLimit
-      : action === 'archive' || action === 'extract' ? workspaceArchiveInputLimit : workspaceFileMutationLimit
+    const limit = action === 'archive' || action === 'extract' ? workspaceArchiveInputLimit : workspaceTransferLimit
     return !!entry && !entry.directory && (entry.bytes ?? 0) <= limit &&
       (action !== 'extract' || supportsWorkspaceArchive(filePath, site.archive_tar_gzip)) &&
       allowsWorkspacePath(site, action, filePath, action === 'trash' ? 'targets' : 'sources')

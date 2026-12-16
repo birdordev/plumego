@@ -286,9 +286,10 @@ export const localPlan = z.strictObject({
     !baseline_sha256 && !origin && !manifest && !version && (size ?? 0) <= workspaceTransferLimit
   if (source !== undefined) return false
   if (kind === 'workspace-blob-upload') return !!resource && !!generation && !baseline_sha256 && !origin && (size ?? 0) <= workspaceUploadLimit
+  if (kind === 'workspace-recycle') return (action === 'trash' || action === 'restore') && !!resource && !!generation && !!origin &&
+    !baseline_sha256 && !manifest && !version && (size ?? 0) <= workspaceTransferLimit
   if (size !== undefined) return false
   if (kind === 'workspace-text-edit') return !!resource && !!generation && !!baseline_sha256 && !origin
-  if (kind === 'workspace-recycle') return !!resource && !!generation && !!origin && !baseline_sha256
   return !origin && generation === undefined && (resource === undefined || label.safeParse(resource).success)
 })
 
@@ -350,7 +351,7 @@ export const localOperationPage = z.object({ items: z.array(localOperation).max(
 export type LocalPlan = z.infer<typeof input>
 export type LocalOperation = z.infer<typeof localOperation>
 export type SiteRecoveryEvidence = z.infer<typeof recoveryEvidence>
-export type WorkspaceRecycleItem = { id: string; path: string; sha256: string; origin?: string }
+export type WorkspaceRecycleItem = { id: string; path: string; sha256: string; origin?: string; size?: number }
 export type WorkspaceRecycleBatch = {
   workspace: string; generation: string; action: 'trash' | 'restore'; items: WorkspaceRecycleItem[]
 }

@@ -3,6 +3,9 @@
 package apitest
 
 import (
+	"bytes"
+	"crypto/ecdh"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -16,6 +19,7 @@ import (
 	"time"
 
 	cloudapp "with-cloud-manager/app"
+	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/localruntime"
 	"with-cloud-manager/app/routers"
@@ -60,15 +64,20 @@ func updateWorkspaceFixture(t *testing.T, configPath string, update func(map[str
 
 func TestAcceptanceWorkspaceRecycle(t *testing.T) {
 	t.Parallel()
-	testAcceptanceWorkspaceRecycle(t, false)
+	testAcceptanceWorkspaceRecycle(t, false, false)
 }
 
 func TestAcceptanceWorkspaceRecycleActionPolicy(t *testing.T) {
 	t.Parallel()
-	testAcceptanceWorkspaceRecycle(t, true)
+	testAcceptanceWorkspaceRecycle(t, true, false)
 }
 
-func testAcceptanceWorkspaceRecycle(t *testing.T, explicit bool) {
+func TestAcceptanceLargeWorkspaceRecycle(t *testing.T) {
+	t.Parallel()
+	testAcceptanceWorkspaceRecycle(t, true, true)
+}
+
+func testAcceptanceWorkspaceRecycle(t *testing.T, explicit, large bool) {
 	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
@@ -84,7 +93,7 @@ func testAcceptanceWorkspaceRecycle(t *testing.T, explicit bool) {
 	}
 	server := httptest.NewTLSServer(app)
 	t.Cleanup(server.Close)
-	send := func(method, path, principal, body string, status int, out any) {
+	send := func(method, path, principal, body string, status int, out any) string {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+tokens[principal])
@@ -97,9 +106,21 @@ func testAcceptanceWorkspaceRecycle(t *testing.T, explicit bool) {
 		if out != nil {
 			testsupport.DecodeProjectData(t, w, out)
 		}
+		return w.Body.String()
+	}
+	sendWithoutBody := func(method, path, actor, body string, status int, out any) {
+		send(method, path, actor, body, status, out)
 	}
 	send("POST", strings.TrimSuffix(editConnector, "/site"), "admin", `{"id":"site","agent":"agent"}`, 201, nil)
 	fixture := prepareWorkspaceEditFixture(t, tokens["agent"])
+	contents := []byte(editBefore)
+	if large {
+		contents = make([]byte, delivery.WorkspaceDownloadLimit+127)
+		copy(contents, editBefore)
+		if err := os.WriteFile(fixture.file, contents, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if explicit {
 		setWorkspaceFixtureActions(t, fixture.config, "trash")
 	} else {
@@ -110,18 +131,39 @@ func testAcceptanceWorkspaceRecycle(t *testing.T, explicit bool) {
 		t.Fatal(err)
 	}
 	stop := watchWorkspaceEditFixture(t, server, fixture.config)
-	site := awaitWorkspaceWritePolicy(t, send, explicit, "trash", func(site localruntime.WorkspaceSource) bool { return site.Recycle })
+	site := awaitWorkspaceWritePolicy(t, sendWithoutBody, explicit, "trash", func(site localruntime.WorkspaceSource) bool { return site.Recycle })
 	batch := localruntime.WorkspaceRecycleBatch{Workspace: site.Name, Generation: site.Generation, Action: "trash",
 		Items: []localruntime.WorkspaceRecycleItem{
-			{ID: "93af282a-bfa4-4043-91ea-6844e876a6a0", Path: "html/index.html", SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(editBefore)))},
+			{ID: "93af282a-bfa4-4043-91ea-6844e876a6a0", Path: "html/index.html", SHA256: fmt.Sprintf("%x", sha256.Sum256(contents))},
 			{ID: "93af282a-bfa4-4043-91ea-6844e876a6a1", Path: "html/changed.bin", SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("older")))},
 		}}
+	if large {
+		key, err := ecdh.P256().GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := localruntime.WorkspaceReadInput{ID: "93af282a-bfa4-4043-91ea-6844e876a6aa", Workspace: site.Name,
+			Generation: site.Generation, Action: "digest", Path: batch.Items[0].Path, PublicKey: key.PublicKey().Bytes()}
+		state := awaitWorkspaceRead(t, editWorkspace, read, send)
+		if state.Status != "ready" || state.Sealed == nil {
+			t.Fatal("large recycle digest unavailable")
+		}
+		var evidence struct {
+			SHA256 string `json:"sha256"`
+			Size   int64  `json:"size"`
+		}
+		decryptWorkspaceRead(t, key, read, state.Sealed, &evidence)
+		if evidence.Size != int64(len(contents)) || evidence.SHA256 != batch.Items[0].SHA256 {
+			t.Fatalf("incorrect size or digest in recycle preflight: %+v", evidence)
+		}
+		batch.Items[0].Size = evidence.Size
+	}
 	operationPath := editConnector + "/operations/"
 	post := editWorkspace + "/recycle"
 	var result localruntime.OperationPage
 	send("POST", post, "viewer", workspaceJSON(t, batch), 403, nil)
 	send("POST", post, "admin", workspaceJSON(t, batch), 201, &result)
-	if len(result.Items) != 2 {
+	if len(result.Items) != 2 || result.Items[0].Plan.Size != batch.Items[0].Size {
 		t.Fatal("batch did not atomically admit both requests")
 	}
 	send("POST", post, "admin", workspaceJSON(t, batch), 201, nil)
@@ -140,7 +182,11 @@ func testAcceptanceWorkspaceRecycle(t *testing.T, explicit bool) {
 	await := func(id, status, state string) {
 		t.Helper()
 		var op localruntime.Operation
-		for until := time.Now().Add(30 * time.Second); time.Now().Before(until); {
+		timeout := 30 * time.Second
+		if large {
+			timeout = 90 * time.Second
+		}
+		for until := time.Now().Add(timeout); time.Now().Before(until); {
 			send("GET", operationPath+id, "admin", "", 200, &op)
 			if op.Status == status && op.Receipt != nil && op.Receipt.State == state {
 				return
@@ -167,15 +213,21 @@ func testAcceptanceWorkspaceRecycle(t *testing.T, explicit bool) {
 		stop()
 		setWorkspaceFixtureActions(t, fixture.config, "restore")
 		stop = watchWorkspaceEditFixture(t, server, fixture.config)
-		awaitWorkspaceWritePolicy(t, send, true, "restore", nil)
+		awaitWorkspaceWritePolicy(t, sendWithoutBody, true, "restore", nil)
+	}
+	if large {
+		altered := batch
+		altered.Items = append([]localruntime.WorkspaceRecycleItem(nil), batch.Items...)
+		altered.Items[0].Size++
+		send("POST", post, "admin", workspaceJSON(t, altered), 409, nil)
 	}
 	send("POST", post, "admin", workspaceJSON(t, batch), 201, &result)
 	op := result.Items[0]
 	send("PUT", operationPath+op.ID+"/review", "reviewer", workspaceJSON(t,
 		localruntime.OperationReview{Action: "approve", SHA256: op.Plan.SHA256}), 200, nil)
 	await(op.ID, "succeeded", "restored")
-	if raw, err := os.ReadFile(fixture.file); err != nil || string(raw) != editBefore {
-		t.Fatalf("restore did not restore the verified source: %q %v", raw, err)
+	if raw, err := os.ReadFile(fixture.file); err != nil || !bytes.Equal(raw, contents) {
+		t.Fatalf("restore did not restore the verified source: got %d bytes, want %d: %v", len(raw), len(contents), err)
 	}
 	stop()
 	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_local_workspace_catalogs SET observed_at=statement_timestamp()-interval '2 minutes'

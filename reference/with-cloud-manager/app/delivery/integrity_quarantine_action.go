@@ -238,7 +238,7 @@ func ExportSiteQuarantine(ctx context.Context, config, vault, id, reviewPath str
 	if err := verifyReviewDestination(review, name, true); err != nil {
 		return IntegrityQuarantineReceipt{}, err
 	}
-	if _, _, err := writeWorkspaceCopy(ctx, file, info, review, name, record.SHA256); err != nil {
+	if _, _, err := writeWorkspaceCopy(ctx, file, info, review, name, record.SHA256, nil); err != nil {
 		return IntegrityQuarantineReceipt{}, err
 	}
 	if err := verifyReviewDestination(review, name, false); err != nil {

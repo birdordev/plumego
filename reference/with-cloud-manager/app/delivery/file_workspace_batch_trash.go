@@ -10,10 +10,10 @@ import (
 )
 
 func trashWorkspaceBatchItem(ctx context.Context, root *os.Root, item WorkspaceBatchItem) (int64, bool, error) {
-	return moveWorkspaceToTrash(ctx, root, item, "", maxTrashFileBytes, nil)
+	return moveWorkspaceToTrash(ctx, root, item, "", maxTrashFileBytes, -1, nil)
 }
 
-func moveWorkspaceToTrash(ctx context.Context, root *os.Root, item WorkspaceBatchItem, mount workspaceBoundary, limit int64,
+func moveWorkspaceToTrash(ctx context.Context, root *os.Root, item WorkspaceBatchItem, mount workspaceBoundary, limit, size int64,
 	authorize func(context.Context) error,
 ) (int64, bool, error) {
 	lock, err := root.Open(".")
@@ -33,7 +33,7 @@ func moveWorkspaceToTrash(ctx context.Context, root *os.Root, item WorkspaceBatc
 		return 0, false, err
 	}
 	if authorize != nil {
-		if err := verifyWorkspaceFile(ctx, source, filepath.Base(item.Target), item.SHA256, limit, mount); err != nil {
+		if err := verifyWorkspaceFile(ctx, source, filepath.Base(item.Target), item.SHA256, limit, size, mount); err != nil {
 			return 0, false, err
 		}
 		if err := checkRecycleDirectory(root, workspaceTrash, mount); err != nil {
@@ -69,11 +69,11 @@ func moveWorkspaceToTrash(ctx context.Context, root *os.Root, item WorkspaceBatc
 	if err := mount.checkDirectory(entry); err != nil {
 		return 0, false, err
 	}
-	return moveWorkspaceBatchFile(ctx, root, trash, entry, source, item, mount, limit)
+	return moveWorkspaceBatchFile(ctx, root, trash, entry, source, item, mount, limit, size, authorize)
 }
 
 func moveWorkspaceBatchFile(ctx context.Context, root, trash, entry, source *os.Root, item WorkspaceBatchItem,
-	mount workspaceBoundary, limit int64,
+	mount workspaceBoundary, limit, size int64, authorize func(context.Context) error,
 ) (int64, bool, error) {
 	previous, present, err := workspaceTrashBatchIntent(entry, item)
 	if err != nil {
@@ -85,15 +85,15 @@ func moveWorkspaceBatchFile(ctx context.Context, root, trash, entry, source *os.
 				return 0, false, err
 			}
 		}
-		replayed, size, err := matchWorkspaceFile(ctx, entry, "payload", item.SHA256)
+		replayed, actual, err := matchWorkspaceFile(ctx, entry, "payload", item.SHA256)
 		if err != nil {
 			return 0, false, err
 		}
 		if replayed {
-			if size != previous.Bytes {
+			if actual != previous.Bytes || size >= 0 && actual != size {
 				return 0, false, errWorkspaceCopyConflict
 			}
-			return size, true, syncWorkspaceFolder(source)
+			return actual, true, syncWorkspaceFolder(source)
 		}
 	}
 
@@ -103,7 +103,7 @@ func moveWorkspaceBatchFile(ctx context.Context, root, trash, entry, source *os.
 		return 0, false, err
 	}
 	defer func() { _ = input.Close() }()
-	if info.Size() > limit {
+	if info.Size() > limit || size >= 0 && info.Size() != size {
 		return 0, false, errSiteFiles
 	}
 	if err := mount.check(input); err != nil {
@@ -127,6 +127,11 @@ func moveWorkspaceBatchFile(ctx context.Context, root, trash, entry, source *os.
 	}
 	if err := errors.Join(syncWorkspaceFolder(entry), syncWorkspaceFolder(trash), syncWorkspaceFolder(root)); err != nil {
 		return 0, false, err
+	}
+	if authorize != nil {
+		if err := authorize(ctx); err != nil {
+			return 0, false, err
+		}
 	}
 	latest, err := source.Lstat(name)
 	if err != nil || !os.SameFile(info, latest) || latest.Size() != info.Size() || !latest.ModTime().Equal(info.ModTime()) || latest.Mode() != info.Mode() {

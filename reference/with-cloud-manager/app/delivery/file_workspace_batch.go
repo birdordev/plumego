@@ -142,7 +142,7 @@ func publishWorkspaceBatchItem(ctx context.Context, root *os.Root, action string
 			return size, present, err
 		}
 	}
-	return writeWorkspaceCopy(ctx, source, original, target, destination, item.SHA256)
+	return writeWorkspaceCopy(ctx, source, original, target, destination, item.SHA256, nil)
 }
 
 func openWorkspaceBatchSource(root *os.Root, action string, item WorkspaceBatchItem) (*os.File, os.FileInfo, error) {

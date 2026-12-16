@@ -142,7 +142,7 @@ func RestoreWorkspaceTrash(profile, id string) (WorkspaceTrashReceipt, error) {
 		if !os.SameFile(payload, info) || payload.Size() != info.Size() {
 			return WorkspaceTrashReceipt{}, errSiteFiles
 		}
-		if _, _, err := writeWorkspaceCopy(context.Background(), source, info, target, filepath.Base(receipt.Path), receipt.SHA256); err != nil {
+		if _, _, err := writeWorkspaceCopy(context.Background(), source, info, target, filepath.Base(receipt.Path), receipt.SHA256, nil); err != nil {
 			return WorkspaceTrashReceipt{}, err
 		}
 		return receipt, nil
