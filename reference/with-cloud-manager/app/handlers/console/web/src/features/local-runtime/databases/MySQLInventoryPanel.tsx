@@ -33,6 +33,7 @@ function MySQLInstance({ name, inventory, current, connector, canManage, saved }
   const stale = !current || age < 0 || age >= 120_000
   const instance = inventory.status === 'observed' ? inventory.instance : undefined
   const plans = inventory.status === 'observed' ? inventory.create_plans : undefined
+  const grantDatabases = inventory.status === 'observed' ? inventory.grant_databases : undefined
   const canBrowse = !!instance && !stale && !!inventory.generation
   return <section>
     <h4>{name}</h4>
@@ -47,7 +48,7 @@ function MySQLInstance({ name, inventory, current, connector, canManage, saved }
         {translate('mysql_inventory.full_catalog')}
       </button>}
       {canBrowse && catalogOpen
-        ? <MySQLCatalogPanel connector={connector} instance={name} />
+        ? <MySQLCatalogPanel connector={connector} instance={name} grantDatabases={grantDatabases} />
         : instance.databases.length > 0 && <MySQLDatabaseTable databases={instance.databases} />}
     </>}
   </section>

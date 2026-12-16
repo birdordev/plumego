@@ -11,6 +11,7 @@ const databaseCatalogPageSize = 50
 const PostgresAccessCatalogMigration = "0467_local_postgres_access_catalog"
 const PostgresAccessDetailsMigration = "0468_local_postgres_access_details"
 const MySQLCatalogMigration = "0469_local_mysql_catalog"
+const MySQLGrantCatalogMigration = "0470_local_mysql_grant_catalog"
 
 type databaseCatalogInput struct {
 	databaseCatalogSelection
@@ -20,6 +21,7 @@ type databaseCatalogInput struct {
 }
 
 type databaseCatalogPage struct {
+	MySQLGrants    *[]MySQLSchemaGrant        `json:"mysql_grants,omitempty"`
 	MySQLDatabases *[]MySQLDatabase           `json:"mysql_databases,omitempty"`
 	Databases      []PostgresDatabase         `json:"databases"`
 	Roles          *[]postgresRole            `json:"roles,omitempty"`
@@ -63,4 +65,15 @@ func (input databaseCatalogInput) valid() bool {
 
 func validDatabaseCatalogText(text string) bool {
 	return len(text) <= 256 && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+}
+
+func (selection databaseCatalogSelection) mysql() bool {
+	return selection.kind() == mysqlDatabasesView || selection.kind() == mysqlGrantsView
+}
+
+func (work databaseCatalogWork) validAfter() bool {
+	if work.kind() == mysqlGrantsView {
+		return work.After == "" || mysqlGrantCursorPattern.MatchString(work.After)
+	}
+	return validDatabaseCatalogText(work.After)
 }

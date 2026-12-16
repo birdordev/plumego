@@ -16,5 +16,19 @@
   "mysql_inventory.catalog_unavailable": "MySQL catalog query unavailable.",
   "mysql_inventory.create_database": "Create MySQL database",
   "mysql_inventory.create_named": "Create {{0}}",
-  "mysql_inventory.database_created": "Database created and verified"
+  "mysql_inventory.database_created": "Database created and verified",
+  "mysql_inventory.open_grants": "View grants for {{0}}",
+  "mysql_inventory.grants_title": "Direct database grants for {{0}}",
+  "mysql_inventory.grants_scope": "Shows exact database-level grants. Global, role-derived, table and pattern grants are outside this view.",
+  "mysql_inventory.close_grants": "Close grants",
+  "mysql_inventory.grants_filter": "Filter by account or host",
+  "mysql_inventory.search_grants": "Search grants",
+  "mysql_inventory.grants_unavailable": "MySQL grant query unavailable.",
+  "mysql_inventory.grantee": "Account",
+  "mysql_inventory.grantee_host": "Host",
+  "mysql_inventory.privileges": "Privileges",
+  "mysql_inventory.grant_option": "Grant option",
+  "mysql_inventory.anonymous": "Anonymous account",
+  "mysql_inventory.grantable": "Granted",
+  "mysql_inventory.not_grantable": "Not granted"
 }

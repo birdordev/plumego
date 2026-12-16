@@ -16,5 +16,19 @@
   "mysql_inventory.catalog_unavailable": "MySQL 目录查询不可用。",
   "mysql_inventory.create_database": "创建 MySQL 数据库",
   "mysql_inventory.create_named": "创建 {{0}}",
-  "mysql_inventory.database_created": "数据库已创建并核验"
+  "mysql_inventory.database_created": "数据库已创建并核验",
+  "mysql_inventory.open_grants": "查看 {{0}} 的授权",
+  "mysql_inventory.grants_title": "{{0}} 的直接库级授权",
+  "mysql_inventory.grants_scope": "当前清单仅包含精确库名的直接授权。全局权限、角色继承、表级授权和库名通配规则请分别核对。",
+  "mysql_inventory.close_grants": "关闭授权清单",
+  "mysql_inventory.grants_filter": "按账号或主机筛选",
+  "mysql_inventory.search_grants": "搜索授权",
+  "mysql_inventory.grants_unavailable": "MySQL 授权查询不可用。",
+  "mysql_inventory.grantee": "账号",
+  "mysql_inventory.grantee_host": "主机",
+  "mysql_inventory.privileges": "权限",
+  "mysql_inventory.grant_option": "转授权选项",
+  "mysql_inventory.anonymous": "匿名账号",
+  "mysql_inventory.grantable": "已授予",
+  "mysql_inventory.not_grantable": "未授予"
 }

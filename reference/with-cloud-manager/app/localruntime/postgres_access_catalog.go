@@ -31,6 +31,8 @@ func (selection databaseCatalogSelection) valid() bool {
 	switch selection.kind() {
 	case postgresDatabasesView, postgresRolesView, postgresMembershipsView, mysqlDatabasesView:
 		return selection.DatabaseOID == 0 && selection.DatabaseName == ""
+	case mysqlGrantsView:
+		return selection.DatabaseOID == 0 && validManagedMySQLDatabase(selection.DatabaseName)
 	case postgresGrantsView, postgresEffectiveView:
 		return selection.DatabaseOID != 0 && selection.DatabaseName != "" && validDatabaseCatalogText(selection.DatabaseName)
 	default:
@@ -64,12 +66,18 @@ func (grant postgresGrant) cursor() string {
 }
 
 func (page databaseCatalogPage) matches(selection databaseCatalogSelection, after string) bool {
-	if selection.kind() == mysqlDatabasesView {
-		return page.MySQLDatabases != nil && *page.MySQLDatabases != nil && page.Databases == nil && page.Roles == nil &&
-			page.Grants == nil && page.Memberships == nil && page.Effective == nil &&
+	if selection.mysql() {
+		if page.Databases != nil || page.Roles != nil || page.Grants != nil || page.Memberships != nil || page.Effective != nil {
+			return false
+		}
+		if selection.kind() == mysqlGrantsView {
+			return page.MySQLDatabases == nil && page.MySQLGrants != nil && *page.MySQLGrants != nil &&
+				validPostgresAccessCount(len(*page.MySQLGrants), page.More) && validMySQLGrantRows(*page.MySQLGrants, after)
+		}
+		return page.MySQLGrants == nil && page.MySQLDatabases != nil && *page.MySQLDatabases != nil &&
 			validPostgresAccessCount(len(*page.MySQLDatabases), page.More) && validMySQLDatabaseRows(*page.MySQLDatabases, after)
 	}
-	if page.MySQLDatabases != nil {
+	if page.MySQLDatabases != nil || page.MySQLGrants != nil {
 		return false
 	}
 	if page.Memberships != nil || page.Effective != nil {
@@ -124,6 +132,9 @@ func validPostgresAccessCount(count int, more bool) bool {
 
 func (page databaseCatalogPage) continuation(selection databaseCatalogSelection) string {
 	switch selection.kind() {
+	case mysqlGrantsView:
+		rows := *page.MySQLGrants
+		return rows[len(rows)-1].cursor()
 	case mysqlDatabasesView:
 		rows := *page.MySQLDatabases
 		return rows[len(rows)-1].Name

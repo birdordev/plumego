@@ -35,13 +35,10 @@ func (h databaseCatalogHandlers) request(ctx context.Context, store Store, r *ht
 	if err := contract.DecodeUniqueJSONRequest(r, &input, contract.JSONRequestOptions{MaxBytes: 4096}); err != nil {
 		return nil, err
 	}
-	if h.mysql {
-		if input.View != "" {
-			return nil, ErrInvalid
-		}
+	if h.mysql && input.View == "" {
 		input.View = mysqlDatabasesView
 	}
-	if !input.valid() || (input.kind() == mysqlDatabasesView) != h.mysql {
+	if !input.valid() || input.mysql() != h.mysql {
 		return nil, ErrInvalid
 	}
 	return store.requestDatabaseCatalog(ctx, req.token, req.scope, req.id, input)
@@ -104,11 +101,10 @@ func databaseCatalogHints(hints map[string]openapi.Op, operation func(string, st
 		}
 		switch entry.path {
 		case base + "/reads":
-			properties := map[string]openapi.Schema{"instance": openapi.String, "filter": openapi.String, "previous": openapi.String}
+			properties := map[string]openapi.Schema{"instance": openapi.String, "filter": openapi.String, "previous": openapi.String,
+				"view": openapi.String, "database_name": openapi.String}
 			if segment == postgresCatalogSegment {
-				properties["view"] = openapi.String
 				properties["database_oid"] = openapi.Integer
-				properties["database_name"] = openapi.String
 			}
 			op.Body = &openapi.RequestBody{Required: true, Content: map[string]openapi.MediaType{
 				"application/json": {Schema: openapi.Schema{Type: "object", Properties: properties}},

@@ -2,6 +2,13 @@ import { z } from 'zod'
 import { time } from '@/shared/api/fields'
 import { localPlan } from '../delivery/api'
 
+export const mysqlSchemaGrant = z.object({
+  user: z.string(),
+  host: z.string(),
+  privileges: z.array(z.string().min(1)).max(18),
+  grant_option: z.boolean(),
+})
+
 export const mysqlDatabase = z.object({
   name: z.string().min(1),
   charset: z.string().min(1),
@@ -19,6 +26,7 @@ const instance = z.object({
 
 export const mysqlInventory = z.discriminatedUnion('status', [
   z.object({ status: z.literal('observed'), checked_at: time, generation: catalogGeneration, instance,
+    grant_databases: z.array(z.string().min(1)).max(16).optional(),
     create_plans: z.array(localPlan.refine((plan) => plan.kind === 'site-mysql-database')).max(8).optional(),
   }),
   z.object({ status: z.literal('unavailable'), checked_at: time, generation: catalogGeneration }),

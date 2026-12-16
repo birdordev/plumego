@@ -1,34 +1,27 @@
-import { useEffect, useRef, useState } from 'react'
-import { requestErrorMessage } from '@/shared/api/requests'
+import { useState } from 'react'
 import { translate } from '@/shared/i18n/runtime'
+import { MySQLGrantPanel } from './MySQLGrantPanel'
 import { MySQLDatabaseTable } from './MySQLDatabaseTable'
-import { loadMySQLCatalog, type MySQLCatalogPage } from './mysql-catalog-api'
+import { loadMySQLCatalog } from './mysql-catalog-api'
+import { useMySQLCatalogSearch } from './useMySQLCatalogSearch'
 
-export function MySQLCatalogPanel({ connector, instance }: { connector: string; instance: string }) {
-  const [filter, setFilter] = useState('')
-  const [result, setResult] = useState<{ page: MySQLCatalogPage; filter: string }>()
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const pending = useRef<AbortController | null>(null)
-  useEffect(() => () => pending.current?.abort(), [])
+export function MySQLCatalogPanel({ connector, instance, grantDatabases }: {
+  connector: string; instance: string; grantDatabases?: string[]
+}) {
+  const [selected, select] = useState('')
+  const database = grantDatabases?.includes(selected) ? selected : ''
+  return <section>
+    {database && <MySQLGrantPanel key={database} connector={connector} instance={instance} database={database} close={() => select('')} />}
+    <MySQLCatalogSearch connector={connector} instance={instance} grantDatabases={grantDatabases}
+      openGrants={grantDatabases?.length ? select : undefined} />
+  </section>
+}
 
-  async function load(needle: string, previous?: string) {
-    if (pending.current) return
-    const controller = new AbortController()
-    pending.current = controller
-    setLoading(true)
-    setError('')
-    if (!previous) setResult(undefined)
-    try {
-      const page = await loadMySQLCatalog(connector, instance, needle, previous, controller.signal)
-      if (!controller.signal.aborted) setResult({ page, filter: needle })
-    } catch (failure) {
-      if (!controller.signal.aborted) setError(requestErrorMessage(failure))
-    } finally {
-      pending.current = null
-      if (!controller.signal.aborted) setLoading(false)
-    }
-  }
+function MySQLCatalogSearch({ connector, instance, grantDatabases, openGrants }: {
+  connector: string; instance: string; grantDatabases?: string[]; openGrants?: (name: string) => void
+}) {
+  const { filter, setFilter, result, loading, error, load } = useMySQLCatalogSearch((needle, previous, signal) =>
+    loadMySQLCatalog(connector, instance, needle, previous, signal))
 
   return <section>
     <form className="row-actions" onSubmit={(event) => { event.preventDefault(); void load(filter.trim()) }}>
@@ -42,7 +35,7 @@ export function MySQLCatalogPanel({ connector, instance }: { connector: string; 
     {loading && <p role="status">{translate('ui.loading_21bd738e')}</p>}
     {error && <p role="alert">{error}</p>}
     {result && <>
-      <MySQLDatabaseTable databases={result.page.mysql_databases} />
+      <MySQLDatabaseTable databases={result.page.mysql_databases} grantDatabases={grantDatabases} openGrants={openGrants} />
       {result.page.more && <button type="button" disabled={loading} onClick={() => void load(result.filter, result.page.id)}>
         {translate('ui.next_page')}
       </button>}

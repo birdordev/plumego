@@ -16,5 +16,19 @@
   "mysql_inventory.catalog_unavailable": "無法查詢 MySQL 清冊。",
   "mysql_inventory.create_database": "建立 MySQL 資料庫",
   "mysql_inventory.create_named": "建立 {{0}}",
-  "mysql_inventory.database_created": "資料庫已建立並驗證"
+  "mysql_inventory.database_created": "資料庫已建立並驗證",
+  "mysql_inventory.open_grants": "查看 {{0}} 的授權",
+  "mysql_inventory.grants_title": "{{0}} 的直接資料庫授權",
+  "mysql_inventory.grants_scope": "目前清冊只包含精確資料庫名稱的直接授權。全域權限、角色繼承、資料表授權及資料庫名稱萬用字元規則請分別查閱。",
+  "mysql_inventory.close_grants": "關閉授權清冊",
+  "mysql_inventory.grants_filter": "依帳號或主機篩選",
+  "mysql_inventory.search_grants": "搜尋授權",
+  "mysql_inventory.grants_unavailable": "無法查詢 MySQL 授權。",
+  "mysql_inventory.grantee": "帳號",
+  "mysql_inventory.grantee_host": "主機",
+  "mysql_inventory.privileges": "權限",
+  "mysql_inventory.grant_option": "轉授權選項",
+  "mysql_inventory.anonymous": "匿名帳號",
+  "mysql_inventory.grantable": "已授予",
+  "mysql_inventory.not_grantable": "未授予"
 }

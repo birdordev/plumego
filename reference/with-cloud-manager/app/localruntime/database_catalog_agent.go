@@ -35,7 +35,7 @@ func (a agent) pollDatabaseCatalog(ctx context.Context, segment string) error {
 	}
 	work := claim.Work
 	if !validConnectorPreflightLease(work.ID) || !validConnectorPreflightLease(work.Lease) || !validSHA(work.Generation) ||
-		!work.databaseCatalogSelection.valid() || (work.kind() == mysqlDatabasesView) != mysql || !protectionScheduleName.MatchString(work.Instance) || !validDatabaseCatalogText(work.Filter) || !validDatabaseCatalogText(work.After) {
+		!work.databaseCatalogSelection.valid() || work.mysql() != mysql || !protectionScheduleName.MatchString(work.Instance) || !validDatabaseCatalogText(work.Filter) || !work.validAfter() {
 		return errObservation
 	}
 	receipt := databaseCatalogReceipt{Lease: work.Lease, Status: "unavailable"}
@@ -57,9 +57,12 @@ func (a agent) pollDatabaseCatalog(ctx context.Context, segment string) error {
 }
 
 func (a agent) readDatabaseCatalog(ctx context.Context, work databaseCatalogWork) (*databaseCatalogPage, error) {
-	if work.kind() == mysqlDatabasesView {
+	if work.mysql() {
 		for _, source := range a.config.MySQLInventorySources {
 			if source.Name == work.Instance && source.generation() == work.Generation {
+				if work.kind() == mysqlGrantsView {
+					return queryMySQLGrantCatalog(ctx, source, work)
+				}
 				return queryMySQLCatalog(ctx, source, work)
 			}
 		}

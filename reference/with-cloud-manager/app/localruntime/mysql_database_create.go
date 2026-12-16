@@ -28,10 +28,14 @@ type mysqlCreateTarget struct {
 }
 
 func (t mysqlCreateTarget) valid() bool {
-	if !mysqlManagedDatabase.MatchString(t.Name) || !mysqlManagedCollation.MatchString(t.Collation) {
+	return validManagedMySQLDatabase(t.Name) && mysqlManagedCollation.MatchString(t.Collation)
+}
+
+func validManagedMySQLDatabase(name string) bool {
+	if !mysqlManagedDatabase.MatchString(name) {
 		return false
 	}
-	switch t.Name {
+	switch name {
 	case "mysql", "sys", "information_schema", "performance_schema", "ndbinfo":
 		return false
 	default:

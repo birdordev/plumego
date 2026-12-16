@@ -35,14 +35,17 @@ type mysqlInventorySource struct {
 	ServerUUID      string              `json:"server_uuid"`
 	WriterOptions   string              `json:"writer_defaults_file,omitempty"`
 	CreateDatabases []mysqlCreateTarget `json:"create_databases,omitempty"`
+	GrantOptions    string              `json:"grant_defaults_file,omitempty"`
+	GrantDatabases  []string            `json:"grant_databases,omitempty"`
 }
 
 type MySQLInventory struct {
-	Generation  string                  `json:"generation,omitempty"`
-	Status      string                  `json:"status"`
-	CheckedAt   time.Time               `json:"checked_at"`
-	Instance    *MySQLInstanceInventory `json:"instance,omitempty"`
-	CreatePlans []OperationPlan         `json:"create_plans,omitempty"`
+	Generation     string                  `json:"generation,omitempty"`
+	Status         string                  `json:"status"`
+	CheckedAt      time.Time               `json:"checked_at"`
+	Instance       *MySQLInstanceInventory `json:"instance,omitempty"`
+	CreatePlans    []OperationPlan         `json:"create_plans,omitempty"`
+	GrantDatabases []string                `json:"grant_databases,omitempty"`
 }
 
 type MySQLInstanceInventory struct {
@@ -87,7 +90,10 @@ func validMySQLInventorySources(sources []mysqlInventorySource) bool {
 	for _, source := range sources {
 		if names[source.Name] || identities[source.ServerUUID] || !protectionScheduleName.MatchString(source.Name) ||
 			!cleanAbsolute(source.MySQL) || !cleanAbsolute(source.Socket) || !cleanAbsolute(source.DefaultsFile) ||
-			!mysqlServerUUID.MatchString(source.ServerUUID) || !source.validCreatePolicy() {
+			!mysqlServerUUID.MatchString(source.ServerUUID) || !source.validCreatePolicy() || !validMySQLGrantDatabases(source.GrantDatabases) ||
+			(len(source.GrantDatabases) > 0) != (source.GrantOptions != "") ||
+			source.GrantOptions != "" && (!cleanAbsolute(source.GrantOptions) || source.GrantOptions == source.DefaultsFile ||
+				source.GrantOptions == source.WriterOptions) {
 			return false
 		}
 		names[source.Name] = true
@@ -100,6 +106,9 @@ func (source mysqlInventorySource) generation() string {
 	identity := strings.Join([]string{source.Name, source.MySQL, source.Socket, source.DefaultsFile, source.ServerUUID}, "\x00")
 	if source.WriterOptions != "" {
 		identity += "\x00" + source.WriterOptions
+	}
+	if source.GrantOptions != "" {
+		identity += "\x00grants\x00" + source.GrantOptions
 	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))
 }
@@ -160,8 +169,11 @@ func collectMySQLInventory(ctx context.Context, sources []mysqlInventorySource) 
 			state := "running"
 			if err != nil {
 				observation.Status, state = "unavailable", "unknown"
-			} else if !instance.ReadOnly {
-				observation.CreatePlans, err = mysqlCreatePlans(ctx, source)
+			} else {
+				observation.GrantDatabases = source.GrantDatabases
+				if !instance.ReadOnly {
+					observation.CreatePlans, err = mysqlCreatePlans(ctx, source)
+				}
 			}
 			if err != nil {
 				failures[i] = fmt.Errorf("%s: %w", source.Name, err)
@@ -202,7 +214,8 @@ func validMySQLInventoryResource(item Resource) bool {
 		return false
 	}
 	previous := ""
-	if len(observation.CreatePlans) > maxMySQLCreateTargets {
+	if len(observation.CreatePlans) > maxMySQLCreateTargets || !validMySQLGrantDatabases(observation.GrantDatabases) ||
+		len(observation.GrantDatabases) != 0 && observation.Generation == "" {
 		return false
 	}
 	for _, plan := range observation.CreatePlans {
@@ -216,7 +229,7 @@ func validMySQLInventoryResource(item Resource) bool {
 		return item.State == "running" && observation.Instance != nil && observation.Instance.valid() &&
 			(!observation.Instance.ReadOnly || len(observation.CreatePlans) == 0)
 	case "unavailable":
-		return item.State == "unknown" && observation.Instance == nil && len(observation.CreatePlans) == 0
+		return item.State == "unknown" && observation.Instance == nil && len(observation.CreatePlans) == 0 && len(observation.GrantDatabases) == 0
 	default:
 		return false
 	}
