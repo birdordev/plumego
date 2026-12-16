@@ -36,3 +36,16 @@ Podman 的命名卷依赖按原生创建时间识别，同一秒内重建也会�
 Docker 或 Podman 站点配置可加上 `"limits": {"cpu_millis": 500, "memory_mib": 64}`，所示配置最多使用半个 CPU 核和 64 MiB 内存。CPU 范围为 100–32,000 mCPU，内存范围为 64–65,536 MiB。两项均可独立省略，省略时沿用引擎默认值。
 
 预检计划和审批详情会展示显式配置的上限。连接器创建后读回引擎配置，后续生命周期操作也会核对资源约束。引擎未报告所需控制器、拒绝配置或读回不匹配时，操作不会记为成功。设置 Podman 上限时，连接器须与引擎共享 Linux 主机上的 PID 视图及 cgroup v2 视图。预检核对所需控制器。Podman 的站点默认配置需要启用容器专属 cgroup，例如在服务读取的 `containers.conf` 中配置 `[containers]` 下的 `cgroups = "enabled"`。创建回执确认引擎已经保存批准配置及专属 cgroup 模式，启动、重启和恢复的成功回执还要求从容器进程所属的 cgroup 验证内核配额。无法核实时，运行回执进入待核对状态，管理员仍可发起停止。站点在启用 rootless Podman 前应使用目标执行身份和委派配置完成启动验收。 [Docker Engine API](https://docs.docker.com/reference/api/engine/version-history/) · [Podman 容器创建](https://docs.podman.io/en/stable/markdown/podman-create.1.html)
+
+### 核对非特权 Podman 实际配额
+
+在连接器所在主机以同一账号运行 `site-delivery container-lifecycle-status -container "$profile"`。对于设置了上限的运行中或暂停的 Podman 容器，命令读取对应进程的 cgroup v2，核对配置中指定的上限，并再次确认引擎、容器 ID、状态、PID 和启动时间未变。成功时返回 `verified_limits`，例如 `{"cpu_millis":500,"memory_mib":64}`。只验证容器自身的配额，不计算父级资源竞争或上级配额限制。容器尚未启动、已停止或不存在时省略该字段。读取失败、配额漂移或实例变化时命令返回错误，排查后重新查询。启动、恢复和重启的运行回执使用同样的复核。
+
+专用验收环境需要在用户会话中启用 Podman 套接字，并向该用户委派 CPU、内存控制器。使用可丢弃的容器配置，设置两种上限并提供能持续运行的镜像和命令。测试会实际创建、启停、暂停、恢复、退役和同名替换容器，且会暂时减半 CPU 配额并另行将内存上限提升 1 MiB，逐项核对拒绝与恢复。请勿使用生产容器或共享配置。
+
+```sh
+CMP_TEST_ROOTLESS_PODMAN_LIMITS=1 CMP_TEST_CONTAINER_LIFECYCLE_PROFILE="$profile" \
+  go test -count=1 ./app/localruntime -run '^TestLiveContainerLifecycle$' -v
+```
+
+2026-12-17 在隔离 Ubuntu 24.04 arm64 虚拟机用 UID 503、rootless Podman 4.9.3、systemd 和 cgroup v2 实测。500 mCPU 和 64 MiB 的容器通过生命周期测试。分别修改内核 CPU 和内存上限后，状态读取和原启动操作只读对账均拒绝确认，恢复后均通过。暂停时读回已核验上限，停止后不再报告实时上限。

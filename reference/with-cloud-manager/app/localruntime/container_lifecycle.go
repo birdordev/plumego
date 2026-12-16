@@ -55,8 +55,9 @@ type ContainerLifecycleEvidence struct {
 }
 
 type ContainerLifecycleStatus struct {
-	State            string                  `json:"state"`
-	ManagedContainer *NativeContainerProfile `json:"managed_container,omitempty"`
+	VerifiedLimits   *ContainerResourceLimits `json:"verified_limits,omitempty"`
+	State            string                   `json:"state"`
+	ManagedContainer *NativeContainerProfile  `json:"managed_container,omitempty"`
 }
 
 type containerLifecycle struct {
@@ -244,7 +245,14 @@ func InspectContainerLifecycle(ctx context.Context, profile string) (ContainerLi
 	if state.ID == "" {
 		return ContainerLifecycleStatus{State: "absent"}, nil
 	}
-	return ContainerLifecycleStatus{State: state.Status, ManagedContainer: &NativeContainerProfile{
+	var verified *ContainerResourceLimits
+	if p.Runtime == "podman" && p.Limits != (ContainerResourceLimits{}) && (state.Status == "running" || state.Status == "paused") {
+		if err := p.verifyLivePodmanLimits(ctx, state, dependencies.NetworkName); err != nil {
+			return ContainerLifecycleStatus{}, err
+		}
+		verified = &p.Limits
+	}
+	return ContainerLifecycleStatus{State: state.Status, VerifiedLimits: verified, ManagedContainer: &NativeContainerProfile{
 		Name: p.Name, Version: p.Version, Runtime: p.Runtime, Socket: p.Socket, EngineID: p.EngineID,
 		Container: state.ID, ImageID: p.ImageID,
 	}}, nil

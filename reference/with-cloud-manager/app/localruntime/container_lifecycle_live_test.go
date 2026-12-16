@@ -10,11 +10,25 @@ import (
 
 func TestLiveContainerLifecycle(t *testing.T) {
 	profile := os.Getenv("CMP_TEST_CONTAINER_LIFECYCLE_PROFILE")
+	requireLimits := os.Getenv("CMP_TEST_ROOTLESS_PODMAN_LIMITS") == "1"
+	if requireLimits && profile == "" {
+		t.Fatal("rootless limits acceptance requires CMP_TEST_CONTAINER_LIFECYCLE_PROFILE")
+	}
 	if profile == "" {
 		t.Skip("requires a disposable Docker or Podman lifecycle profile")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 75*time.Second)
 	defer cancel()
+	if requireLimits {
+		spec, _, err := readContainerLifecycleProfile(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if spec.Limits.CPUMillis == 0 || spec.Limits.MemoryMiB == 0 {
+			t.Fatal("rootless acceptance requires both CPU and memory limits")
+		}
+		checkLiveRootlessPodman(t, ctx, ComposeProfile{Runtime: spec.Runtime, Socket: spec.Socket})
+	}
 	cfg := collectorConfig{ContainerLifecycles: []string{profile}, ContainerLifecycleConsole: true}
 	targets, paths, err := containerLifecycleCatalog(cfg)
 	if err != nil || len(targets) != 1 || !targets.valid() {
@@ -55,13 +69,28 @@ func TestLiveContainerLifecycle(t *testing.T) {
 		t.Fatalf("management profile: %+v %v", info, err)
 	}
 	start := liveLifecycleControl(t, ctx, cfg, profile, target.Generation, "start", "running", *evidence)
+	if requireLimits {
+		checkLivePodmanLimitDrift(t, ctx, cfg, profile, start, *evidence)
+	}
 	if _, err := PlanContainerLifecycle(ctx, profile, "retire"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("running container admitted to retirement: %v", err)
 	}
 	liveLifecycleControl(t, ctx, cfg, profile, target.Generation, "restart", "running", *evidence)
 	liveLifecycleControl(t, ctx, cfg, profile, target.Generation, "pause", "paused", *evidence)
+	if requireLimits {
+		status, err := InspectContainerLifecycle(ctx, profile)
+		if err != nil || status.State != "paused" || status.VerifiedLimits == nil {
+			t.Fatalf("paused limits: %v", err)
+		}
+	}
 	liveLifecycleControl(t, ctx, cfg, profile, target.Generation, "resume", "running", *evidence)
 	liveLifecycleControl(t, ctx, cfg, profile, target.Generation, "stop", "stopped", *evidence)
+	if requireLimits {
+		status, err := InspectContainerLifecycle(ctx, profile)
+		if err != nil || status.VerifiedLimits != nil {
+			t.Fatalf("stopped container exposed live limits: %v", err)
+		}
+	}
 	retire, err := planContainerLifecycle(ctx, profile, "retire", target.Generation)
 	if err != nil || !retire.valid() {
 		t.Fatalf("retire plan: %v", err)

@@ -64,6 +64,18 @@ func (l ContainerResourceLimits) hasControllers(names []string) bool {
 		(l.MemoryMiB == 0 || slices.Contains(names, "memory"))
 }
 
+// 核验期间引擎、容器或进程代次变化时，不能把旧进程的配额归给当前实例。
+func (p containerLifecycle) verifyLivePodmanLimits(ctx context.Context, state lifecycleContainerState, network string) error {
+	if err := verifyPodmanEffectiveLimits(ctx, state, p.Limits); err != nil {
+		return err
+	}
+	latest, err := p.inspect(ctx, p.Container, network)
+	if err != nil || latest != state {
+		return errors.Join(ErrConflict, err)
+	}
+	return p.verifyEngine(ctx)
+}
+
 func verifyPodmanEffectiveLimits(ctx context.Context, state lifecycleContainerState, limits ContainerResourceLimits) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -125,7 +137,7 @@ func checkPodmanCgroupLimits(cgroups fs.FS, group string, limits ContainerResour
 		quota, quotaErr := strconv.ParseInt(values[0], 10, 64)
 		period, periodErr := strconv.ParseInt(values[1], 10, 64)
 		if quotaErr != nil || periodErr != nil {
-			return ErrConflict
+			return errors.Join(ErrConflict, quotaErr, periodErr)
 		}
 		observed.CpuQuota, observed.CpuPeriod = quota, period
 	}
@@ -136,7 +148,7 @@ func checkPodmanCgroupLimits(cgroups fs.FS, group string, limits ContainerResour
 		}
 		memory, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
 		if err != nil {
-			return ErrConflict
+			return errors.Join(ErrConflict, err)
 		}
 		observed.Memory = memory
 	}
