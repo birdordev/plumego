@@ -86,5 +86,5 @@ function WorkspaceOperationDetail({ connector, id, saved }: { connector: string;
   const result = useResourceRead(target + '/' + encodeURIComponent(id), readOperation)
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
-  return <OperationReview target={target} entry={result.data} saved={(entry) => saved(entry.id)} />
+  return <OperationReview key={result.data.id} target={target} entry={result.data} saved={(entry) => saved(entry.id)} />
 }

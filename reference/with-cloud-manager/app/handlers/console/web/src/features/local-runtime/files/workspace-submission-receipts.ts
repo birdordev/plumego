@@ -5,14 +5,24 @@ import { encodeTransfer, pruneTransferStorage, storageDone, storageResult, trans
 const table = 'receipts'
 const retention = 24 * 60 * 60 * 1000
 const maxReceipts = 20
-const receipt = z.object({ id: z.uuid(), action: z.enum(['archive', 'extract']), expiresAt: z.number().int().positive() })
-const receipts = z.array(receipt).max(maxReceipts)
-export type ArchiveReceiptTicket = z.infer<typeof receipt>
+const archiveReceipt = z.strictObject({ id: z.uuid(), action: z.enum(['archive', 'extract']), expiresAt: z.number().int().positive() })
+const batchReceipt = z.strictObject({
+  id: z.uuid(), kind: z.enum(['workspace-copy', 'workspace-move', 'workspace-recycle']),
+  action: z.enum(['copy', 'move', 'trash', 'restore']), expiresAt: z.number().int().positive(),
+  items: z.array(z.strictObject({ id: z.uuid(), binding: z.string().regex(/^[a-f0-9]{64}$/u) })).min(1).max(20),
+}).refine(({ id, items, kind, action }) => items[0]?.id === id && new Set(items.map((item) => item.id)).size === items.length &&
+  (kind === 'workspace-copy' ? action === 'copy' : kind === 'workspace-move' ? action === 'move' : action === 'trash' || action === 'restore'))
+const receipts = z.array(z.union([archiveReceipt, batchReceipt])).max(maxReceipts)
+export type ArchiveReceiptTicket = z.infer<typeof archiveReceipt>
+export type BatchReceiptTicket = z.infer<typeof batchReceipt>
+export type SubmissionReceiptTicket = ArchiveReceiptTicket | BatchReceiptTicket
+export const workspaceReceiptsChanged = 'plumego:workspace-receipts-changed'
 type SealedReceipts = { id: string; expiresAt: number; iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer }
 
-async function withArchiveReceipts<T>(scope: string, signal: AbortSignal,
-  task: (tickets: ArchiveReceiptTicket[], save: (next: ArchiveReceiptTicket[]) => Promise<void>) => Promise<T>,
+async function withSubmissionReceipts<T>(scope: string, signal: AbortSignal,
+  task: (tickets: SubmissionReceiptTicket[], save: (next: SubmissionReceiptTicket[]) => Promise<void>) => Promise<T>,
 ) {
+	// 沿用原归档回执的密钥命名空间，以便新版继续读取已保存的回执。
   const identity = await transferIdentity('archive-receipt', [scope])
   if (!identity) return
   const { id, key, exclusive } = identity
@@ -24,7 +34,7 @@ async function withArchiveReceipts<T>(scope: string, signal: AbortSignal,
     function context(iv: Uint8Array<ArrayBuffer>, expiresAt: number) {
       return { name: 'AES-GCM', iv, additionalData: encodeTransfer(JSON.stringify([id, expiresAt])) }
     }
-    async function save(next: ArchiveReceiptTicket[]) {
+    async function save(next: SubmissionReceiptTicket[]) {
       signal.throwIfAborted()
       if (next.length > maxReceipts) throw new Error(translate('workspace_files.archive_receipts_full'))
       const expiresAt = Math.max(0, ...next.map((item) => item.expiresAt))
@@ -37,6 +47,7 @@ async function withArchiveReceipts<T>(scope: string, signal: AbortSignal,
       if (data) store.put({ id, expiresAt, iv, data } satisfies SealedReceipts)
       else store.delete(id)
       await done
+      document.dispatchEvent(new Event(workspaceReceiptsChanged))
     }
     try {
       const tx = db.transaction(table, 'readwrite')
@@ -54,20 +65,25 @@ async function withArchiveReceipts<T>(scope: string, signal: AbortSignal,
   })
 }
 
-export function listArchiveReceipts(scope: string, signal: AbortSignal) {
-  return withArchiveReceipts(scope, signal, async (tickets) => tickets)
+export function listSubmissionReceipts(scope: string, signal: AbortSignal) {
+  return withSubmissionReceipts(scope, signal, async (tickets) => tickets)
 }
 
-export async function rememberArchiveReceipt(scope: string, { id, action }: Pick<ArchiveReceiptTicket, 'id' | 'action'>, signal: AbortSignal) {
-  await withArchiveReceipts(scope, signal, async (tickets, save) => {
-    if (!tickets.some((ticket) => ticket.id === id)) {
-      await save([...tickets, { id, action, expiresAt: Date.now() + retention }])
+export async function rememberSubmissionReceipt(scope: string,
+  input: Pick<ArchiveReceiptTicket, 'id' | 'action'> | Omit<BatchReceiptTicket, 'expiresAt'>, signal: AbortSignal,
+) {
+  await withSubmissionReceipts(scope, signal, async (tickets, save) => {
+    const previous = tickets.find(({ id }) => id === input.id)
+    const next = { ...input, expiresAt: previous?.expiresAt ?? Date.now() + retention }
+    if (!previous) await save(receipts.parse([...tickets, next]))
+    else if (JSON.stringify(previous) !== JSON.stringify(receipts.parse([next])[0])) {
+      throw new Error(translate('workspace_files.invalid_result'))
     }
   })
 }
 
-export async function forgetArchiveReceipt(scope: string, id: string, signal: AbortSignal) {
-  await withArchiveReceipts(scope, signal, async (tickets, save) => {
+export async function forgetSubmissionReceipt(scope: string, id: string, signal: AbortSignal) {
+  await withSubmissionReceipts(scope, signal, async (tickets, save) => {
     const remaining = tickets.filter((ticket) => ticket.id !== id)
     if (remaining.length !== tickets.length) await save(remaining)
   })

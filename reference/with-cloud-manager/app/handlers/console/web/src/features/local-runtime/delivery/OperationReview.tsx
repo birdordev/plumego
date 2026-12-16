@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { sessionSnapshot } from '@/features/session/store'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { DetailFields } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
 import { dateText } from '../format'
-import { readRecoverySummary, reviewPlan, submitWorkspaceRecycle, type LocalOperation, type OperationDecision, type WorkspaceRecycleBatch } from './api'
+import { readRecoverySummary, reviewPlan, type LocalOperation, type OperationDecision, type WorkspaceRecycleBatch } from './api'
 import { operationReceiptLabel, operationStatuses } from './labels'
 import { ComposeDeploymentDetails } from './compose/ComposeDeploymentDetails'
 import { ComposeUninstallDetails } from './compose/ComposeUninstallDetails'
@@ -18,11 +18,14 @@ import { readKeeperPlan } from './keeper'
 import { readClickHouseRestorePlan } from './clickHouseRestore'
 import { readCacheAOFRestorePlan } from './cacheAOFRestore'
 import { WorkspaceRestoreAction } from '../files/WorkspaceRestoreAction'
+import { submitTrackedWorkspaceBatch } from '../files/workspace-tracked-batch'
 
 export function OperationReview({ target, entry, saved }: { target: string; entry: LocalOperation; saved: (entry: LocalOperation) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [restoreDraft, setRestoreDraft] = useState<WorkspaceRecycleBatch>()
+  const restoreJob = useRef<AbortController>(null)
+  useEffect(() => () => restoreJob.current?.abort(), [])
   const session = sessionSnapshot()
   const anotherUser = session?.profile.principal !== entry.requester
   const admin = session?.project.role === 'admin'
@@ -68,23 +71,22 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
   }
 
   async function restore() {
-    if (!plan.resource || !plan.generation) return
+    if (!plan.resource || !plan.generation || restoreJob.current) return
     const draft: WorkspaceRecycleBatch = restoreDraft ?? { workspace: plan.target, generation: plan.generation, action: 'restore',
       items: [{ id: crypto.randomUUID(), path: plan.resource, sha256: plan.artifact_sha256, origin: entry.id, size: plan.size }] }
     setRestoreDraft(draft)
     setError('')
     setBusy(true)
+    const job = new AbortController()
+    restoreJob.current = job
     try {
-      const submitted = await submitWorkspaceRecycle(target.replace(/\/operations$/u, '/file-workspaces'), draft)
-      const item = submitted.items[0]
-      if (submitted.items.length !== 1 || item.id !== draft.items[0].id || item.plan.kind !== 'workspace-recycle' ||
-        item.plan.action !== 'restore' || item.plan.origin !== entry.id || item.plan.artifact_sha256 !== plan.artifact_sha256 ||
-        item.plan.size !== plan.size) throw new Error(translate('workspace_files.invalid_result'))
-      saved(item)
+      await submitTrackedWorkspaceBatch(target.replace(/\/operations$/u, '/file-workspaces'), { action: 'recycle', payload: draft },
+        job.signal, ([item]) => saved(item))
     } catch (reason) {
-      setError(requestErrorMessage(reason))
+      if (!job.signal.aborted) setError(requestErrorMessage(reason))
     } finally {
-      setBusy(false)
+      restoreJob.current = null
+      if (!job.signal.aborted) setBusy(false)
     }
   }
 

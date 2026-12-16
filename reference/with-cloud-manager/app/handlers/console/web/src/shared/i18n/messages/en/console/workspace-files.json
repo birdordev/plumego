@@ -136,7 +136,7 @@
   "workspace_files.archive_zip_example": "Example: site.zip",
   "workspace_files.extract_target": "New directory path",
   "workspace_files.archive_sources": "Archive source files",
-  "workspace_files.archive_receipts": "Archive and extraction receipts",
+  "workspace_files.submission_receipts": "File submission receipts",
   "workspace_files.archive_receipt_missing": "The request is not visible yet. Check again later.",
   "workspace_files.archive_receipt_dismiss": "Dismiss reminder",
   "workspace_files.archive_receipts_retry": "Check again",

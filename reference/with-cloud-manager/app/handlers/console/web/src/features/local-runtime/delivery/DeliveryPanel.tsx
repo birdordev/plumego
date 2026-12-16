@@ -146,7 +146,7 @@ function DeliveryOperationReview({ target, entry, saved, openProject }: Operatio
   return <>
     {composeOperationProject(entry) &&
       <button type="button" onClick={() => openProject(entry)}>{translate('delivery.project_open')}</button>}
-    <OperationReview target={target} entry={entry} saved={saved} />
+    <OperationReview key={entry.id} target={target} entry={entry} saved={saved} />
   </>
 }
 

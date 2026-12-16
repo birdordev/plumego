@@ -7,7 +7,7 @@ import { WorkspaceDirectory } from './WorkspaceDirectory'
 import { WorkspaceUploadQuota } from './WorkspaceUploadQuota'
 import { allowsWorkspaceWrite } from './workspace-write-actions'
 import { WorkspaceOperationHistory } from './history/WorkspaceOperationHistory'
-import { WorkspaceArchiveReceipts } from './WorkspaceArchiveReceipts'
+import { WorkspaceSubmissionReceipts } from './WorkspaceSubmissionReceipts'
 
 export function WorkspaceFilesPanel({ connector, canManage }: { connector: string; canManage: boolean }) {
   const target = connector + '/file-workspaces'
@@ -22,7 +22,7 @@ export function WorkspaceFilesPanel({ connector, canManage }: { connector: strin
   ] as const).some((action) => allowsWorkspaceWrite(site, action))
   return <section>
     <h3>{translate('workspace_files.title')}</h3>
-    <WorkspaceArchiveReceipts key={connector} connector={connector} scope={target} />
+    <WorkspaceSubmissionReceipts key={connector} connector={connector} scope={target} />
     {canManage ? <button type="button" aria-expanded={quota} onClick={() => showQuota((open) => !open)}>
       {translate('upload_quota.title')}
     </button> : null}

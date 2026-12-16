@@ -136,7 +136,7 @@
   "workspace_files.archive_zip_example": "例如 site.zip",
   "workspace_files.extract_target": "新目錄路徑",
   "workspace_files.archive_sources": "封存來源檔案",
-  "workspace_files.archive_receipts": "封存與解壓縮回執",
+  "workspace_files.submission_receipts": "檔案操作送出回執",
   "workspace_files.archive_receipt_missing": "尚未查到申請，可稍後再次查詢。",
   "workspace_files.archive_receipt_dismiss": "移除此提醒",
   "workspace_files.archive_receipts_retry": "重新查詢",

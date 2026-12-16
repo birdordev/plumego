@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
-import { submitWorkspaceTransfer, submitWorkspaceRecycle, type LocalOperation, type WorkspaceCopyBatch, type WorkspaceRecycleBatch } from '../delivery/api'
+import type { LocalOperation } from '../delivery/api'
 import { validWorkspaceTarget } from './workspace-path'
 import { readWorkspaceDigestInfo, type WorkspaceSource } from './api'
 import { allowsWorkspacePath } from './workspace-write-actions'
+import { submitTrackedWorkspaceBatch, type WorkspaceBatchDraft } from './workspace-tracked-batch'
 
 export const workspaceFileBatchLimit = 20
 const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
 export type WorkspaceFileBatchAction = 'copy' | 'trash' | 'move' | 'rename'
-type Draft = { action: 'copy' | 'move'; payload: WorkspaceCopyBatch } | { action: 'trash'; payload: WorkspaceRecycleBatch }
 
 function targetPath(directory: string, source: string) {
   const name = source.slice(source.lastIndexOf('/') + 1)
@@ -21,7 +21,7 @@ export function WorkspaceFileBatch({ action, target, site, paths, close }: {
 }) {
   const [destination, setDestination] = useState('')
   const [names, setNames] = useState(() => new Map<string, string>())
-  const [draft, setDraft] = useState<Draft>()
+  const [draft, setDraft] = useState<WorkspaceBatchDraft>()
   const [results, setResults] = useState<LocalOperation[]>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -53,16 +53,7 @@ export function WorkspaceFileBatch({ action, target, site, paths, close }: {
     const scope = { workspace: site.name, generation: site.generation }
     setDraft(transferring ? { action: action === 'copy' ? 'copy' : 'move', payload: { ...scope,
       items: items.map(({ path, ...item }, index) => ({ ...item, source: path, target: destinations[index] })) } } :
-      { action: 'trash', payload: { ...scope, action: 'trash', items } })
-  }
-
-  async function submit(batch: Draft, signal: AbortSignal) {
-    const result = batch.action === 'trash' ? await submitWorkspaceRecycle(target, batch.payload, signal) :
-      await submitWorkspaceTransfer(target, batch.action, batch.payload, signal)
-    if (result.items.length !== batch.payload.items.length || !result.items.every((entry, index) => entry.id === batch.payload.items[index].id)) {
-      throw new Error(translate('workspace_files.invalid_result'))
-    }
-    setResults(result.items)
+      { action: 'recycle', payload: { ...scope, action: 'trash', items } })
   }
 
   async function run(operation: (signal: AbortSignal) => Promise<void>) {
@@ -109,7 +100,8 @@ export function WorkspaceFileBatch({ action, target, site, paths, close }: {
       {!draft ? <button type="button" disabled={busy || !valid} onClick={() => void run(prepare)}>
         {translate('workspace_files.recycle_prepare')}
       </button> : null}
-      {draft && !results ? <button type="button" disabled={busy || !valid} onClick={() => void run((signal) => submit(draft, signal))}>
+      {draft && !results ? <button type="button" disabled={busy || !valid} onClick={() => void run((signal) =>
+        submitTrackedWorkspaceBatch(target, draft, signal, setResults))}>
         {translate('workspace_files.edit_submit')}
       </button> : null}
       <button type="button" disabled={busy && !!draft} onClick={close}>{translate('workspace_files.batch_close')}</button>
