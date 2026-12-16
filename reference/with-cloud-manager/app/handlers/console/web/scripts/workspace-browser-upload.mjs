@@ -9,10 +9,19 @@ export async function runBrowserUpload(browser, base, connector, token, dir) {
   const large = { name: 'large.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(2 * chunk + 17, 97) }
   const small = { ...large, name: 'small.bin', buffer: Buffer.from([0, 1, 255]) }
   const offsets = []
+  const discarded = new Set()
   let interrupted = false
   await context.route(new URL(connector, base).href + '/**', async (route) => {
     const request = route.request()
     const headers = { ...request.headers(), authorization: 'Bearer ' + token }
+    if (request.method() === 'DELETE' && request.url().includes('/uploads/')) {
+      const response = await route.fetch({ headers })
+      assert.equal(response.ok(), true)
+      const check = await route.fetch({ headers, method: 'GET' })
+      assert.equal(check.status(), 404)
+      discarded.add(request.url())
+      return route.fulfill({ response })
+    }
     if (request.method() === 'PUT' && request.url().includes('/uploads/')) {
       const { offset } = request.postDataJSON()
       offsets.push(offset)
@@ -38,6 +47,25 @@ export async function runBrowserUpload(browser, base, connector, token, dir) {
   }
   try {
     await open()
+    await button('Upload multiple files').click()
+    await upload([{ ...small, name: 'discard-a.bin' }, { ...small, name: 'discard-b.bin' }])
+    await page.getByText('Transferred. Ready to submit for approval.').nth(1).waitFor()
+    await button('Close upload').click()
+    await button('Select completed uploads').click()
+    const discard = button('Discard selected uploads (2)')
+    page.once('dialog', (dialog) => dialog.dismiss())
+    await discard.click()
+    page.once('dialog', async (dialog) => {
+      assert.match(dialog.message(), /discard-a\.bin/)
+      assert.match(dialog.message(), /discard-b\.bin/)
+      await dialog.accept()
+    })
+    await discard.click()
+    await page.getByText('Discarded upload', { exact: false }).nth(1).waitFor()
+    await open()
+    await page.getByText('No saved uploads in this workspace.').waitFor()
+    assert.equal(discarded.size, 2)
+    assert.deepEqual(offsets.splice(0), [0, 0])
     await button('Upload multiple files').click()
     await upload([large, small])
     await page.getByText('Batch paused.', { exact: false }).waitFor()

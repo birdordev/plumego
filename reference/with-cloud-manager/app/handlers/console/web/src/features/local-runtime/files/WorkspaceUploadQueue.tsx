@@ -6,6 +6,7 @@ import type { WorkspaceSource } from './api'
 import { WorkspaceUpload } from './WorkspaceUpload'
 import { canResumeBatch, workspaceUploadBatchLimit } from './workspace-upload-batch'
 import { WorkspaceUploadBatch } from './WorkspaceUploadBatch'
+import { canDiscardDraft, discardUploadSelection } from './workspace-upload-discard'
 import { submitUploadSelection } from './workspace-upload-approval'
 import { openUploadCheckpoint, type UploadCheckpoint } from './workspace-upload-checkpoint'
 import { allowsWorkspacePath } from './workspace-write-actions'
@@ -36,7 +37,9 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
   const [receipts, setReceipts] = useState<Receipt[]>([])
   const [failures, setFailures] = useState<Record<string, string>>({})
   const [problem, setProblem] = useState('')
-  const [submitting, setSubmitting] = useState(false)
+  const [action, setAction] = useState<'submit' | 'discard'>()
+  const submitting = !!action
+  const [discarded, setDiscarded] = useState<{ id: string; path: string }[]>([])
   const active = useRef<AbortController>(undefined)
   useEffect(() => () => active.current?.abort(), [])
   const [revision, refresh] = useState(0)
@@ -77,24 +80,37 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
     ['missing', 'partial'].includes(statuses[manifest.id]?.kind))
   const checked = drafts.filter(({ manifest }) => selected.includes(manifest.id))
 
-  async function submit(entries: UploadCheckpoint[]) {
+  async function run(mode: 'submit' | 'discard', entries: UploadCheckpoint[]) {
     if (active.current || entries.length === 0) return
+    if (mode === 'discard') {
+      const list = entries.map(({ manifest }) => manifest.path + ' · ' + manifest.id).join('\n')
+      if (!window.confirm(translate('workspace_files.upload_discard_confirm', entries.length, list))) return
+    }
     const job = new AbortController()
     active.current = job
-    setSubmitting(true)
+    setAction(mode)
     setProblem('')
     setFailures({})
     try {
       const store = await openUploadCheckpoint(target, site, job.signal)
-      if (!store) throw new Error(translate('workspace_files.upload_approval_storage'))
+      if (!store) throw new Error(translate('workspace_files.upload_checkpoint_warning'))
       try {
-        for await (const result of submitUploadSelection(target, site, entries, store, job.signal)) {
+        const results = mode === 'discard'
+          ? discardUploadSelection(target, site, entries, statuses, store, job.signal)
+          : submitUploadSelection(target, site, entries, store, job.signal)
+        for await (const result of results) {
           if (result.kind === 'submitted') {
             setReceipts((known) => [...known, result.receipt])
             setSelected((ids) => ids.filter((selectedID) => selectedID !== result.receipt.id))
+          } else if (result.kind === 'discarded') {
+            setDiscarded((items) => [...items, result])
+            setEntries((items) => items?.filter(({ manifest }) => manifest.id !== result.id))
+            setSelected((ids) => ids.filter((id) => id !== result.id))
           } else {
             setFailures((errors) => ({ ...errors, [result.id]: requestErrorMessage(result.failure) }))
-            if (result.remaining) setProblem(translate('workspace_files.upload_approval_paused', result.remaining))
+            if (result.remaining) setProblem(mode === 'discard'
+              ? translate('workspace_files.upload_discard_paused', result.remaining)
+              : translate('workspace_files.upload_approval_paused', result.remaining))
           }
         }
       } finally {
@@ -104,7 +120,7 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
       if (!job.signal.aborted) setProblem(requestErrorMessage(failure))
     } finally {
       active.current = undefined
-      setSubmitting(false)
+      setAction(undefined)
     }
   }
 
@@ -136,6 +152,9 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
       </li>)}
     </ul> : null}
     {problem ? <p role="alert">{problem}</p> : null}
+    {discarded.length ? <ul aria-live="polite">
+      {discarded.map(({ id, path }) => <li key={id}><bdi>{path}</bdi> {translate('workspace_files.upload_discarded', id)}</li>)}
+    </ul> : null}
     {receipts.length ? <ul aria-label={translate('workspace_files.upload_approval_receipts')}>
       {receipts.map(({ id, path, checkpointRetained }) => <li key={id}>
         <bdi>{path}</bdi> {translate('workspace_files.upload_submitted', id)}
@@ -143,7 +162,7 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
       </li>)}
     </ul> : null}
     <div className="row-actions">
-      {drafts.length ? <button type="button" disabled={submitting || checked.length === 0} onClick={() => void submit(checked)}>
+      {drafts.length ? <button type="button" disabled={submitting || checked.length === 0} onClick={() => void run('submit', checked)}>
         {translate('workspace_files.upload_approval_selected', checked.length)}
       </button> : null}
       {checked.length ? <button type="button" disabled={submitting || !canResumeBatch(checked)}
@@ -151,7 +170,13 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
         {translate('workspace_files.upload_batch_resume_selected', checked.length)}
       </button> : null}
       {checked.length && !canResumeBatch(checked) ? <p role="status">{translate('workspace_files.upload_batch_resume_limit', workspaceUploadBatchLimit)}</p> : null}
-      {submitting ? <span role="status">{translate('workspace_files.upload_approval_pending')}</span> : null}
+      {checked.length ? <button type="button"
+        disabled={submitting || !checked.every((entry) => canDiscardDraft(entry, statuses[entry.manifest.id]))}
+        onClick={() => void run('discard', checked)}>
+        {translate('workspace_files.upload_discard_selected', checked.length)}
+      </button> : null}
+      {submitting ? <span role="status">{action === 'discard' ? translate('workspace_files.upload_discard_pending')
+        : translate('workspace_files.upload_approval_pending')}</span> : null}
       <button type="button" disabled={submitting} onClick={() => select({ kind: 'single' })}>{translate('workspace_files.upload_title')}</button>
       <button type="button" disabled={submitting} onClick={() => select({ kind: 'batch' })}>{translate('workspace_files.upload_batch_title')}</button>
       <button type="button" disabled={submitting} onClick={close}>{translate('workspace_files.upload_close')}</button>

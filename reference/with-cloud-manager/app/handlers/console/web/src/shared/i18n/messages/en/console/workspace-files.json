@@ -139,7 +139,6 @@
   "workspace_files.upload_approval_receipts": "Submitted uploads",
   "workspace_files.upload_approval_incomplete": "This file has not finished uploading. Resume the draft before submitting it.",
   "workspace_files.upload_approval_unconfirmed": "Could not confirm the submission. Try the same draft again to check its original request.",
-  "workspace_files.upload_approval_storage": "Submitting selected uploads requires browser checkpoint storage.",
   "workspace_files.upload_approval_cache_cleanup": "The request is confirmed, and its saved checkpoint could not be removed.",
   "workspace_files.upload_submitted": "Upload request {{0}} submitted. Track it in Application delivery.",
   "workspace_files.upload_pause": "Pause upload",
@@ -178,5 +177,10 @@
   "workspace_files.zip_resume": "Resume ZIP batch",
   "workspace_files.zip_discard": "Remove list only",
   "workspace_files.zip_expired": "This batch expired or was removed. Select the files again.",
-  "workspace_files.zip_damaged": "Some ZIP lists failed verification and are hidden. Select those files again."
+  "workspace_files.zip_damaged": "Some ZIP lists failed verification and are hidden. Select those files again.",
+  "workspace_files.upload_discard_selected": "Discard selected uploads ({{0}})",
+  "workspace_files.upload_discard_confirm": "Discard {{0}} upload drafts and their staged data? This cannot be undone.\n\n{{1}}",
+  "workspace_files.upload_discarded": "Discarded upload {{0}}",
+  "workspace_files.upload_discard_pending": "Discarding uploads…",
+  "workspace_files.upload_discard_paused": "Stopped. {{0}} more drafts have not been processed. Refresh progress before retrying."
 }

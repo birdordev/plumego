@@ -139,7 +139,6 @@
   "workspace_files.upload_approval_receipts": "已送出的上傳申請",
   "workspace_files.upload_approval_incomplete": "此檔案尚未傳完，請繼續上傳後再送出。",
   "workspace_files.upload_approval_unconfirmed": "暫時無法確認送出結果。請重試原草稿以查詢原申請。",
-  "workspace_files.upload_approval_storage": "批次送出上傳申請需要瀏覽器中斷點儲存空間。",
   "workspace_files.upload_approval_cache_cleanup": "已確認申請，瀏覽器未能清除儲存的中斷點。",
   "workspace_files.upload_submitted": "上傳申請 {{0}} 已送出。可在「應用交付」追蹤。",
   "workspace_files.upload_pause": "暫停上傳",
@@ -178,5 +177,10 @@
   "workspace_files.zip_resume": "繼續整批下載",
   "workspace_files.zip_discard": "僅移除清單",
   "workspace_files.zip_expired": "批次已過期或已移除，請重新選取檔案。",
-  "workspace_files.zip_damaged": "部分 ZIP 清單未通過驗證，已隱藏。請重新選取對應檔案。"
+  "workspace_files.zip_damaged": "部分 ZIP 清單未通過驗證，已隱藏。請重新選取對應檔案。",
+  "workspace_files.upload_discard_selected": "撤銷所選上傳（{{0}}）",
+  "workspace_files.upload_discard_confirm": "確認撤銷 {{0}} 份上傳草稿並清除暫存資料？此操作無法復原。\n\n{{1}}",
+  "workspace_files.upload_discarded": "已撤銷上傳 {{0}}",
+  "workspace_files.upload_discard_pending": "正在撤銷上傳…",
+  "workspace_files.upload_discard_paused": "撤銷已停止，後續 {{0}} 份草稿未處理。請重新整理進度後再試。"
 }

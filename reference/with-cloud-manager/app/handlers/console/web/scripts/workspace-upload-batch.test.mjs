@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'window', { value: { location }, configurable:
 after(() => { delete globalThis.location; delete globalThis.window })
 
 const cache = await mkdtemp(join(tmpdir(), 'plumego-upload-batch-test.'))
-let readUploadStatuses, ConsoleRequestError
+let readUploadStatuses, ConsoleRequestError, discardUploadSelection
 let queueWorkspaceUploads, prepareUploadBatch, transferQueuedUpload, workspaceUploadBatchLimit, createWorkspaceKey, submitUploadSelection, requestWorkspaceUploadApproval
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
@@ -20,6 +20,7 @@ try {
     const folder = '/src/features/local-runtime/files/'
     ;({ queueWorkspaceUploads, prepareUploadBatch, transferQueuedUpload, workspaceUploadBatchLimit } =
       await server.ssrLoadModule(folder + 'workspace-upload-batch.ts'))
+    ;({ discardUploadSelection } = await server.ssrLoadModule(folder + 'workspace-upload-discard.ts'))
     ;({ readUploadStatuses } = await server.ssrLoadModule(folder + 'workspace-upload-status.ts'))
     ;({ ConsoleRequestError } = await server.ssrLoadModule('/src/shared/api/requests.ts'))
     ;({ createWorkspaceKey } = await server.ssrLoadModule(folder + 'workspace-crypto.ts'))
@@ -214,4 +215,46 @@ test('aborting a queue refresh drops late responses and cancels pending reads', 
   }), { name: 'AbortError' })
   assert.equal(started, 3)
   assert.equal(reported, 0)
+})
+
+test('批量撤销在锁内复查进度，保留已提交、已续传及待对账的草稿', async (t) => {
+  for (const scenario of ['submitted', 'progress', 'uncertain', 'changed', 'denied', 'conflict', 'lost']) {
+    const saved = scenario === 'uncertain' ? { ...approvalDraft, recoverUntil: Date.now() + 60000 }
+      : scenario === 'changed' ? { ...approvalDraft, manifest: { ...approvalDraft.manifest, path: 'moved' } } : approvalDraft
+    const removed = []
+    const store = { exclusive: accept, load: async () => saved, remove: async (id) => removed.push(id) }
+    const calls = []
+    const fetch = t.mock.method(globalThis, 'fetch', async (_, init) => {
+      calls.push(init.method)
+      if (scenario === 'denied') return new Response(null, { status: 403 })
+      if (init.method === 'DELETE') return new Response(null, { status: scenario === 'lost' ? 503 : 409 })
+      return approvalStatus(6, scenario === 'submitted')
+    })
+    const statuses = { [approvalID]: scenario === 'progress' ? { kind: 'partial', offset: 0 } : { kind: 'ready', offset: 6 } }
+    const results = []
+    const next = { ...approvalDraft, manifest: { ...approvalDraft.manifest, id: crypto.randomUUID() } }
+    for await (const result of discardUploadSelection(target, site, [approvalDraft, next], statuses, store, signal)) results.push(result)
+    assert.equal(results.length, 1)
+    assert.equal(results[0].kind, 'failed')
+    assert.equal(results[0].remaining, 1)
+    assert.deepEqual(removed, [])
+    assert.deepEqual(calls, ['changed', 'uncertain'].includes(scenario) ? []
+      : ['conflict', 'lost'].includes(scenario) ? ['GET', 'DELETE'] : ['GET'])
+    fetch.mock.restore()
+  }
+})
+
+test('服务端草稿不存在时仍核验撤销回执，清理失败须可感知', async (t) => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    calls.push(init.method)
+    return init.method === 'GET' ? new Response(null, { status: 404 }) : Response.json({ data: { id: approvalID } })
+  })
+  const failure = new Error('storage unavailable')
+  const store = { exclusive: accept, load: async () => approvalDraft, remove: async () => { throw failure } }
+  const results = []
+  const statuses = { [approvalID]: { kind: 'missing' } }
+  for await (const result of discardUploadSelection(target, site, [approvalDraft], statuses, store, signal)) results.push(result)
+  assert.deepEqual(calls, ['GET', 'DELETE'])
+  assert.equal(results[0].failure, failure)
 })

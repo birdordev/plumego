@@ -139,7 +139,6 @@
   "workspace_files.upload_approval_receipts": "已提交的上传申请",
   "workspace_files.upload_approval_incomplete": "此文件尚未传完，请续传后再提交。",
   "workspace_files.upload_approval_unconfirmed": "暂时无法确认提交结果。请重试原草稿以查询原申请。",
-  "workspace_files.upload_approval_storage": "批量提交上传申请需要浏览器断点存储。",
   "workspace_files.upload_approval_cache_cleanup": "已确认申请，浏览器未能清理保存的断点。",
   "workspace_files.upload_submitted": "上传申请 {{0}} 已提交。可在「应用交付」跟踪。",
   "workspace_files.upload_pause": "暂停上传",
@@ -178,5 +177,10 @@
   "workspace_files.zip_resume": "继续整批下载",
   "workspace_files.zip_discard": "仅移除清单",
   "workspace_files.zip_expired": "批次已过期或已移除，请重新选择文件。",
-  "workspace_files.zip_damaged": "部分 ZIP 清单未通过校验，已隐藏。请重新选择对应文件。"
+  "workspace_files.zip_damaged": "部分 ZIP 清单未通过校验，已隐藏。请重新选择对应文件。",
+  "workspace_files.upload_discard_selected": "撤销所选上传（{{0}}）",
+  "workspace_files.upload_discard_confirm": "确认撤销 {{0}} 份上传草稿并清除暂存数据？此操作无法撤回。\n\n{{1}}",
+  "workspace_files.upload_discarded": "已撤销上传 {{0}}",
+  "workspace_files.upload_discard_pending": "正在撤销上传…",
+  "workspace_files.upload_discard_paused": "撤销已停止，后续 {{0}} 份草稿未处理。请刷新进度后重试。"
 }
