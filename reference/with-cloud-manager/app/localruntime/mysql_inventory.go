@@ -38,20 +38,22 @@ type mysqlInventorySource struct {
 	GrantOptions       string              `json:"grant_defaults_file,omitempty"`
 	GrantDatabases     []string            `json:"grant_databases,omitempty"`
 	RoleAccounts       []string            `json:"role_accounts,omitempty"`
+	ObjectGrantCatalog bool                `json:"object_grant_catalog,omitempty"`
 	GlobalGrantCatalog bool                `json:"global_grant_catalog,omitempty"`
 	ACLOptions         string              `json:"acl_defaults_file,omitempty"`
 	ACLTargets         []mysqlACLTarget    `json:"acl_targets,omitempty"`
 }
 
 type MySQLInventory struct {
-	Generation     string                  `json:"generation,omitempty"`
-	Status         string                  `json:"status"`
-	CheckedAt      time.Time               `json:"checked_at"`
-	Instance       *MySQLInstanceInventory `json:"instance,omitempty"`
-	CreatePlans    []OperationPlan         `json:"create_plans,omitempty"`
-	ACLPlans       []OperationPlan         `json:"acl_plans,omitempty"`
-	GrantDatabases []string                `json:"grant_databases,omitempty"`
-	RoleAccounts   []string                `json:"role_accounts,omitempty"`
+	ObjectGrantCatalog bool                    `json:"object_grant_catalog,omitempty"`
+	Generation         string                  `json:"generation,omitempty"`
+	Status             string                  `json:"status"`
+	CheckedAt          time.Time               `json:"checked_at"`
+	Instance           *MySQLInstanceInventory `json:"instance,omitempty"`
+	CreatePlans        []OperationPlan         `json:"create_plans,omitempty"`
+	ACLPlans           []OperationPlan         `json:"acl_plans,omitempty"`
+	GrantDatabases     []string                `json:"grant_databases,omitempty"`
+	RoleAccounts       []string                `json:"role_accounts,omitempty"`
 }
 
 type MySQLInstanceInventory struct {
@@ -98,7 +100,7 @@ func validMySQLInventorySources(sources []mysqlInventorySource) bool {
 			!cleanAbsolute(source.MySQL) || !cleanAbsolute(source.Socket) || !cleanAbsolute(source.DefaultsFile) ||
 			!mysqlServerUUID.MatchString(source.ServerUUID) || !source.validCreatePolicy() || !source.validACLPolicy() || !validMySQLGrantDatabases(source.GrantDatabases) ||
 			!validMySQLRoleAccounts(source.RoleAccounts) || len(source.RoleAccounts) > 0 && len(source.GrantDatabases) == 0 ||
-			source.GlobalGrantCatalog && len(source.RoleAccounts) == 0 ||
+			(source.GlobalGrantCatalog || source.ObjectGrantCatalog) && len(source.RoleAccounts) == 0 ||
 			(len(source.GrantDatabases) > 0) != (source.GrantOptions != "") ||
 			source.GrantOptions != "" && (!cleanAbsolute(source.GrantOptions) || source.GrantOptions == source.DefaultsFile ||
 				source.GrantOptions == source.WriterOptions) {
@@ -120,6 +122,9 @@ func (source mysqlInventorySource) generation() string {
 	}
 	if source.ACLOptions != "" {
 		identity += "\x00acl\x00" + source.ACLOptions
+	}
+	if source.ObjectGrantCatalog {
+		identity += "\x00object-grants"
 	}
 	if source.GlobalGrantCatalog {
 		identity += "\x00global-grants"
@@ -186,6 +191,7 @@ func collectMySQLInventory(ctx context.Context, sources []mysqlInventorySource) 
 			} else {
 				observation.GrantDatabases = source.GrantDatabases
 				observation.RoleAccounts = source.RoleAccounts
+				observation.ObjectGrantCatalog = source.ObjectGrantCatalog
 				if !instance.ReadOnly {
 					observation.CreatePlans, err = mysqlCreatePlans(ctx, source)
 					var aclErr error
@@ -233,7 +239,7 @@ func validMySQLInventoryResource(item Resource) bool {
 	}
 	previous := ""
 	if len(observation.ACLPlans) > maxMySQLACLTargets || len(observation.CreatePlans) > maxMySQLCreateTargets || !validMySQLGrantDatabases(observation.GrantDatabases) ||
-		!validMySQLRoleAccounts(observation.RoleAccounts) || len(observation.RoleAccounts) > 0 && len(observation.GrantDatabases) == 0 ||
+		!validMySQLRoleAccounts(observation.RoleAccounts) || observation.ObjectGrantCatalog && len(observation.RoleAccounts) == 0 || len(observation.RoleAccounts) > 0 && len(observation.GrantDatabases) == 0 ||
 		len(observation.GrantDatabases) != 0 && observation.Generation == "" {
 		return false
 	}

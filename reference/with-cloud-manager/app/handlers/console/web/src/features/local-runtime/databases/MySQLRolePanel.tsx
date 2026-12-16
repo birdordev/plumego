@@ -1,14 +1,16 @@
 import { useState } from 'react'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
+import { MySQLObjectGrantPanel } from './MySQLObjectGrantPanel'
 import { loadMySQLRoleCatalog } from './mysql-catalog-api'
 import { useMySQLCatalogSearch } from './useMySQLCatalogSearch'
 
 const membershipList = new Intl.ListFormat(consoleLocale)
 
-export function MySQLRolePanel({ connector, instance, database, accounts }: {
-  connector: string; instance: string; database: string; accounts: string[]
+export function MySQLRolePanel({ connector, instance, database, accounts, objectCatalog }: {
+  connector: string; instance: string; database: string; accounts: string[]; objectCatalog?: boolean
 }) {
+  const [showObjects, setShowObjects] = useState(false)
   const [selection, setSelection] = useState('')
   const account = accounts.includes(selection) ? selection : accounts[0]
   const { result, loading, error, load } = useMySQLCatalogSearch((identity, previous, signal) =>
@@ -26,7 +28,12 @@ export function MySQLRolePanel({ connector, instance, database, accounts }: {
         </select>
       </label>
       <button type="submit" disabled={loading}>{translate('mysql_inventory.query_roles')}</button>
+      {objectCatalog && <button type="button" aria-expanded={showObjects} onClick={() => setShowObjects(!showObjects)}>
+        {translate('mysql_inventory.object_grants')}
+      </button>}
     </form>
+    {objectCatalog && showObjects &&
+      <MySQLObjectGrantPanel key={account} connector={connector} instance={instance} database={database} account={account} />}
     {loading && <p role="status">{translate('ui.loading_21bd738e')}</p>}
     {error && <p role="alert">{error}</p>}
     {access && <>

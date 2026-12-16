@@ -60,6 +60,9 @@ func (a agent) readDatabaseCatalog(ctx context.Context, work databaseCatalogWork
 	if work.mysql() {
 		for _, source := range a.config.MySQLInventorySources {
 			if source.Name == work.Instance && source.generation() == work.Generation {
+				if work.kind() == mysqlObjectGrantsView {
+					return queryMySQLObjectGrants(ctx, source, work)
+				}
 				if work.kind() == mysqlRoleAccessView {
 					return queryMySQLRoleCatalog(ctx, source, work)
 				}

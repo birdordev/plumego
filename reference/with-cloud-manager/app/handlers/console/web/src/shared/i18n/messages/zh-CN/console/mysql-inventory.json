@@ -55,5 +55,16 @@
   "mysql_inventory.membership_mandatory": "强制角色",
   "mysql_inventory.membership_via_mandatory": "经强制角色继承",
   "mysql_inventory.global_static_privileges": "全局库级权限",
-  "mysql_inventory.global_restricted": "在此数据库上受限的全局权限"
+  "mysql_inventory.global_restricted": "在此数据库上受限的全局权限",
+  "mysql_inventory.object_grants": "对象授权",
+  "mysql_inventory.object_grants_for_account": "{{0}} 在 {{1}} 的对象授权",
+  "mysql_inventory.object_grants_scope": "展示账号及其可用角色在表、列和例程上的授权。",
+  "mysql_inventory.object_grants_unavailable": "MySQL 对象授权查询不可用。",
+  "mysql_inventory.query_objects": "查询对象授权",
+  "mysql_inventory.object_name": "对象",
+  "mysql_inventory.direct_account": "账号直接授权",
+  "mysql_inventory.object_table": "表",
+  "mysql_inventory.object_column": "列",
+  "mysql_inventory.object_function": "函数",
+  "mysql_inventory.object_procedure": "存储过程"
 }

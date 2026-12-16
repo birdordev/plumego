@@ -6,8 +6,8 @@ import { MySQLDatabaseTable } from './MySQLDatabaseTable'
 import { loadMySQLCatalog } from './mysql-catalog-api'
 import { useMySQLCatalogSearch } from './useMySQLCatalogSearch'
 
-export function MySQLCatalogPanel({ connector, instance, grantDatabases, roleAccounts }: {
-  connector: string; instance: string; grantDatabases?: string[]; roleAccounts?: string[]
+export function MySQLCatalogPanel({ connector, instance, grantDatabases, roleAccounts, objectCatalog }: {
+  connector: string; instance: string; grantDatabases?: string[]; roleAccounts?: string[]; objectCatalog?: boolean
 }) {
   const [selected, select] = useState('')
   const [rolesOpen, setRolesOpen] = useState(false)
@@ -18,7 +18,7 @@ export function MySQLCatalogPanel({ connector, instance, grantDatabases, roleAcc
         {translate('mysql_inventory.role_access')}
       </button> : null}
       {rolesOpen && !!roleAccounts?.length &&
-        <MySQLRolePanel key={'roles-' + database} connector={connector} instance={instance} database={database} accounts={roleAccounts} />}
+        <MySQLRolePanel key={'roles-' + database} connector={connector} instance={instance} database={database} accounts={roleAccounts} objectCatalog={objectCatalog} />}
       <MySQLGrantPanel key={'grants-' + database} connector={connector} instance={instance} database={database}
         close={() => { select(''); setRolesOpen(false) }} />
     </section>}

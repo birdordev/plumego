@@ -2,14 +2,13 @@ package localruntime
 
 import "fmt"
 
-func mysqlRoleCatalogSQL(user, host, database, after, configuration, configuredRoles string) string {
-	privileges := mysqlPrivilegeProjection("d.")
+func mysqlRoleGraphSQL(user, host, database, configuredRoles string) string {
 	return fmt.Sprintf(`
 WITH RECURSIVE selected AS (
     SELECT User AS account_user, LOWER(Host) AS account_host
     FROM mysql.user WHERE BINARY User=UNHEX('%s') AND BINARY LOWER(Host)=UNHEX('%s')
 ), schema_key AS (
-    SELECT IF(@@GLOBAL.partial_revokes, name, REPLACE(name,'_',CONCAT(CHAR(92),'_'))) AS db
+    SELECT IF(@@GLOBAL.partial_revokes, name, REPLACE(name,'_',CONCAT(CHAR(92),'_'))) AS db, name AS literal_db
     FROM (SELECT CONVERT(UNHEX('%s') USING utf8mb4) AS name) AS requested_schema
 ), explicit_roles AS (
     SELECT BINARY e.FROM_USER AS role_user, BINARY LOWER(e.FROM_HOST) AS role_host
@@ -51,7 +50,13 @@ WITH RECURSIVE selected AS (
     SELECT BINARY role_user AS role_user,BINARY role_host AS role_host,
         MAX(active_on_login) AS active_on_login,MAX(via_mandatory) AS via_mandatory
     FROM reachable GROUP BY BINARY role_user,BINARY role_host
-), sample AS (
+)`, user, host, database, configuredRoles)
+}
+
+func mysqlRoleCatalogSQL(user, host, database, after, configuration, configuredRoles string) string {
+	privileges := mysqlPrivilegeProjection("d.")
+	return mysqlRoleGraphSQL(user, host, database, configuredRoles) + fmt.Sprintf(`,
+sample AS (
     SELECT CONVERT(r.role_user USING utf8mb4) AS role_user, CONVERT(r.role_host USING utf8mb4) AS role_host,
         r.active_on_login,r.via_mandatory,
         EXISTS (SELECT 1 FROM mandatory_roles m WHERE BINARY m.role_user=r.role_user AND BINARY m.role_host=r.role_host) AS mandatory,
@@ -84,5 +89,5 @@ SELECT /*+ MAX_EXECUTION_TIME(4000) */ JSON_OBJECT(
         'active_on_login',IF(active_on_login,CAST('true' AS JSON),CAST('false' AS JSON))
     )) FROM sample),JSON_ARRAY())
 )
-`, user, host, database, configuredRoles, privileges, after, databaseCatalogPageSize+1, configuration, privileges)
+`, privileges, after, databaseCatalogPageSize+1, configuration, privileges)
 }

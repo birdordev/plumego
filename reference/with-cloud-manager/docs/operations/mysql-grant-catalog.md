@@ -68,3 +68,20 @@ GRANT SELECT ON plumego_privilege_inventory.global_sources TO 'cloud_manager_gra
 ```
 
 角色分析将精确库级授权、全局授权以及全局权限在当前库的部分撤销分别显示。页面展示各授权来源，最终权限由 MySQL 按会话启用的角色、限制合并规则及对象授权共同决定。动态管理权限和表、列、例程级权限需在对应来源核查。 [MySQL 部分撤销的合并规则](https://dev.mysql.com/doc/refman/8.4/en/partial-revokes.html)
+
+## 查询表、列和例程授权
+
+应用迁移 `0472_local_mysql_object_grant_catalog`，更新 API、控制台和站点连接器。在 MySQL 实例配置中启用 `"object_grant_catalog": true`，复用已有的 `grant_databases`、`role_accounts` 和授权读取账号。为该账号补充以下元数据列的权限。 [MySQL 对象授权表](https://dev.mysql.com/doc/refman/8.4/en/grant-tables.html)
+
+```sql
+GRANT SELECT (Host, Db, User, Table_name, Table_priv)
+  ON mysql.tables_priv TO 'cloud_manager_grants'@'localhost';
+GRANT SELECT (Host, Db, User, Table_name, Column_name, Column_priv)
+  ON mysql.columns_priv TO 'cloud_manager_grants'@'localhost';
+GRANT SELECT (Host, Db, User, Routine_name, Routine_type, Proc_priv)
+  ON mysql.procs_priv TO 'cloud_manager_grants'@'localhost';
+```
+
+从数据库的角色分析面板选定已登记的账号，再打开「对象授权」。清单每页最多 50 条，展示对象、授权账号或角色、具体权限及转授权选项。可以区分账号的直接授权、登录时启用的角色、可手动启用的角色和经过强制角色继承的来源。续页绑定原数据库、账号和查询人。
+
+库级授权和全局授权仍从各自的视图查看。对象清单展示直接落在表、列、函数或存储过程上的授权来源，实际会话的权限由 MySQL 结合会话角色及其他授权层级确定。

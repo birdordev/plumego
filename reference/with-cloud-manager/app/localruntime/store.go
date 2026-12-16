@@ -51,6 +51,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, MySQLRoleCatalogMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, MySQLObjectGrantCatalogMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, ContainerRuntimeMigration); err != nil {
 		return err
 	}

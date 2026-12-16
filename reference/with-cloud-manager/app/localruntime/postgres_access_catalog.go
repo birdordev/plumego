@@ -31,7 +31,7 @@ func (selection databaseCatalogSelection) valid() bool {
 	switch selection.kind() {
 	case postgresDatabasesView, postgresRolesView, postgresMembershipsView, mysqlDatabasesView:
 		return selection.DatabaseOID == 0 && selection.DatabaseName == ""
-	case mysqlGrantsView, mysqlRoleAccessView:
+	case mysqlGrantsView, mysqlRoleAccessView, mysqlObjectGrantsView:
 		return selection.DatabaseOID == 0 && validManagedMySQLDatabase(selection.DatabaseName)
 	case postgresGrantsView, postgresEffectiveView:
 		return selection.DatabaseOID != 0 && selection.DatabaseName != "" && validDatabaseCatalogText(selection.DatabaseName)
@@ -70,6 +70,13 @@ func (page databaseCatalogPage) matches(selection databaseCatalogSelection, afte
 		if page.Databases != nil || page.Roles != nil || page.Grants != nil || page.Memberships != nil || page.Effective != nil {
 			return false
 		}
+		if selection.kind() == mysqlObjectGrantsView {
+			return page.MySQLDatabases == nil && page.MySQLGrants == nil && page.MySQLRoleAccess == nil &&
+				page.MySQLObjectGrants != nil && page.MySQLObjectGrants.matches(selection.DatabaseName, filter, after, page.More)
+		}
+		if page.MySQLObjectGrants != nil {
+			return false
+		}
 		if selection.kind() == mysqlRoleAccessView {
 			return page.MySQLDatabases == nil && page.MySQLGrants == nil && page.MySQLRoleAccess != nil &&
 				page.MySQLRoleAccess.matches(filter, after, page.More)
@@ -84,7 +91,7 @@ func (page databaseCatalogPage) matches(selection databaseCatalogSelection, afte
 		return page.MySQLGrants == nil && page.MySQLDatabases != nil && *page.MySQLDatabases != nil &&
 			validPostgresAccessCount(len(*page.MySQLDatabases), page.More) && validMySQLDatabaseRows(*page.MySQLDatabases, after)
 	}
-	if page.MySQLDatabases != nil || page.MySQLGrants != nil || page.MySQLRoleAccess != nil {
+	if page.MySQLDatabases != nil || page.MySQLGrants != nil || page.MySQLRoleAccess != nil || page.MySQLObjectGrants != nil {
 		return false
 	}
 	if page.Memberships != nil || page.Effective != nil {
@@ -139,6 +146,9 @@ func validPostgresAccessCount(count int, more bool) bool {
 
 func (page databaseCatalogPage) continuation(selection databaseCatalogSelection) string {
 	switch selection.kind() {
+	case mysqlObjectGrantsView:
+		rows := page.MySQLObjectGrants.Entries
+		return rows[len(rows)-1].cursor()
 	case mysqlRoleAccessView:
 		rows := page.MySQLRoleAccess.Roles
 		return rows[len(rows)-1].cursor()

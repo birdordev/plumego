@@ -13,6 +13,7 @@ const PostgresAccessDetailsMigration = "0468_local_postgres_access_details"
 const MySQLCatalogMigration = "0469_local_mysql_catalog"
 const MySQLGrantCatalogMigration = "0470_local_mysql_grant_catalog"
 const MySQLRoleCatalogMigration = "0471_local_mysql_role_catalog"
+const MySQLObjectGrantCatalogMigration = "0472_local_mysql_object_grant_catalog"
 
 type databaseCatalogInput struct {
 	databaseCatalogSelection
@@ -22,15 +23,16 @@ type databaseCatalogInput struct {
 }
 
 type databaseCatalogPage struct {
-	MySQLRoleAccess *MySQLRoleAccess           `json:"mysql_role_access,omitempty"`
-	MySQLGrants     *[]MySQLSchemaGrant        `json:"mysql_grants,omitempty"`
-	MySQLDatabases  *[]MySQLDatabase           `json:"mysql_databases,omitempty"`
-	Databases       []PostgresDatabase         `json:"databases"`
-	Roles           *[]postgresRole            `json:"roles,omitempty"`
-	Grants          *[]postgresGrant           `json:"grants,omitempty"`
-	Memberships     *[]postgresMembership      `json:"memberships,omitempty"`
-	Effective       *[]postgresEffectiveAccess `json:"effective,omitempty"`
-	More            bool                       `json:"more"`
+	MySQLObjectGrants *MySQLObjectGrantPage      `json:"mysql_object_grants,omitempty"`
+	MySQLRoleAccess   *MySQLRoleAccess           `json:"mysql_role_access,omitempty"`
+	MySQLGrants       *[]MySQLSchemaGrant        `json:"mysql_grants,omitempty"`
+	MySQLDatabases    *[]MySQLDatabase           `json:"mysql_databases,omitempty"`
+	Databases         []PostgresDatabase         `json:"databases"`
+	Roles             *[]postgresRole            `json:"roles,omitempty"`
+	Grants            *[]postgresGrant           `json:"grants,omitempty"`
+	Memberships       *[]postgresMembership      `json:"memberships,omitempty"`
+	Effective         *[]postgresEffectiveAccess `json:"effective,omitempty"`
+	More              bool                       `json:"more"`
 }
 
 type databaseCatalogRead struct {
@@ -70,17 +72,20 @@ func validDatabaseCatalogText(text string) bool {
 }
 
 func (selection databaseCatalogSelection) mysql() bool {
-	return selection.kind() == mysqlDatabasesView || selection.kind() == mysqlGrantsView || selection.kind() == mysqlRoleAccessView
+	return selection.kind() == mysqlDatabasesView || selection.kind() == mysqlGrantsView || selection.kind() == mysqlRoleAccessView || selection.kind() == mysqlObjectGrantsView
 }
 
 func (selection databaseCatalogSelection) validFilter(filter string) bool {
-	if selection.kind() == mysqlRoleAccessView {
+	if selection.kind() == mysqlRoleAccessView || selection.kind() == mysqlObjectGrantsView {
 		return validMySQLRoleAccount(filter)
 	}
 	return validDatabaseCatalogText(filter)
 }
 
 func (work databaseCatalogWork) validAfter() bool {
+	if work.kind() == mysqlObjectGrantsView {
+		return work.After == "" || mysqlObjectGrantCursor.MatchString(work.After)
+	}
 	if work.kind() == mysqlGrantsView || work.kind() == mysqlRoleAccessView {
 		return work.After == "" || mysqlGrantCursorPattern.MatchString(work.After)
 	}

@@ -52,7 +52,8 @@ function MySQLInstance({ name, inventory, current, connector, canManage, saved }
       </button>}
       {canBrowse && catalogOpen
         ? <MySQLCatalogPanel connector={connector} instance={name} grantDatabases={grantDatabases}
-          roleAccounts={inventory.status === 'observed' ? inventory.role_accounts : undefined} />
+          roleAccounts={inventory.status === 'observed' ? inventory.role_accounts : undefined}
+          objectCatalog={inventory.status === 'observed' ? inventory.object_grant_catalog : undefined} />
         : instance.databases.length > 0 && <MySQLDatabaseTable databases={instance.databases} />}
     </>}
   </section>

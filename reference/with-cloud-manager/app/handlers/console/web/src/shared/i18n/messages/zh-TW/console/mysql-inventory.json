@@ -55,5 +55,16 @@
   "mysql_inventory.membership_mandatory": "必要角色",
   "mysql_inventory.membership_via_mandatory": "經必要角色繼承",
   "mysql_inventory.global_static_privileges": "全域資料庫權限",
-  "mysql_inventory.global_restricted": "在此資料庫上受限的全域權限"
+  "mysql_inventory.global_restricted": "在此資料庫上受限的全域權限",
+  "mysql_inventory.object_grants": "物件授權",
+  "mysql_inventory.object_grants_for_account": "{{0}} 在 {{1}} 的物件授權",
+  "mysql_inventory.object_grants_scope": "顯示帳號及其可用角色在資料表、欄位和常式上的授權。",
+  "mysql_inventory.object_grants_unavailable": "無法查詢 MySQL 物件授權。",
+  "mysql_inventory.query_objects": "查詢物件授權",
+  "mysql_inventory.object_name": "物件",
+  "mysql_inventory.direct_account": "帳號直接授權",
+  "mysql_inventory.object_table": "資料表",
+  "mysql_inventory.object_column": "欄位",
+  "mysql_inventory.object_function": "函式",
+  "mysql_inventory.object_procedure": "預存程序"
 }

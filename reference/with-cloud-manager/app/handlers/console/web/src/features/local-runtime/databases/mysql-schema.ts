@@ -27,6 +27,23 @@ export const mysqlRoleAccess = z.object({
   mandatory_roles_analyzed: z.boolean().optional(),
 })
 
+export const mysqlObjectGrants = z.object({
+  account: z.string(),
+  database: z.string(),
+  entries: z.array(z.object({
+    kind: z.enum(['table', 'column', 'function', 'procedure']),
+    object: z.string(),
+    column: z.string().optional(),
+    user: z.string(),
+    host: z.string(),
+    direct: z.boolean(),
+    active_on_login: z.boolean(),
+    via_mandatory: z.boolean(),
+    privileges: z.array(z.string()).max(18),
+    grant_option: z.boolean(),
+  })).max(50),
+})
+
 export const mysqlDatabase = z.object({
   name: z.string().min(1),
   charset: z.string().min(1),
@@ -44,6 +61,7 @@ const instance = z.object({
 
 export const mysqlInventory = z.discriminatedUnion('status', [
   z.object({ status: z.literal('observed'), checked_at: time, generation: catalogGeneration, instance,
+    object_grant_catalog: z.boolean().optional(),
     role_accounts: z.array(z.string().min(1).max(256)).max(16).optional(),
     grant_databases: z.array(z.string().min(1)).max(16).optional(),
     acl_plans: z.array(localPlan.refine((plan) => plan.kind === 'site-mysql-database-acl')).max(8).optional(),
