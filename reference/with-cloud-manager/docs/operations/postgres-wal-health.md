@@ -13,3 +13,26 @@ site-delivery postgres-wal-health -postgres-wal-profile /var/lib/plumego/archive
 检查只读核对最近成功归档的文件元数据。归档内容完整性、日志连续性和可恢复性仍以恢复预检与演练为准。积压阈值应根据备份间隔和实际 RPO 设置。 [PostgreSQL 归档状态函数](https://www.postgresql.org/docs/18/functions-admin.html) · [持续归档与失败语义](https://www.postgresql.org/docs/18/continuous-archiving.html)
 
 在隔离的 macOS arm64 主机使用 PostgreSQL 18.4 和实际归档命令验证禁用、等待首份归档、积压、失败和恢复。测试移走最后一个归档文件并换为符号链接，两次都返回 `archive_unverified`。恢复原文件后，通过 CLI 读到 `healthy`。错误的集群标识会拒绝采集。复跑时将 `PLUMEGO_POSTGRES_TEST_BIN` 指向 PostgreSQL 的二进制目录，将 `PLUMEGO_TEST_SITE_DELIVERY` 指向构建好的站点命令，再在云管模块运行 `go test -race ./app/delivery -run '^TestLivePostgresWALHealth$' -count=1`。
+
+## 连接器快照
+
+先升级云管 API 和控制台，再升级站点连接器。在连接器私有配置中登记源。每个连接器最多登记 16 个，名称和配置文件路径分别唯一。以下字段可和已有连接器配置并存。
+
+```json
+{
+  "postgres_wal_archives": [
+    {
+      "name": "orders",
+      "profile": "/var/lib/plumego/archive.json",
+      "psql": "/usr/bin/psql",
+      "socket_directory": "/run/postgresql",
+      "port": 5432,
+      "max_backlog_age_seconds": 300
+    }
+  ]
+}
+```
+
+端口默认 5432。阈值默认 300 秒，可显式设置为 1 至 86,400 秒。连接器账号需要与命令行检查相同的本机连接和读取权限。归档源可以由专用连接器采集。检查会使用连接器快照的采样预算，部分源不可用时仍上报其他结果。
+
+在「本地资源 → 连接器详情」查看归档状态、待归档文件数、队列最早时间以及最近成功和失败时间。超过两分钟的观测会标为过期。采集失败会保留该源并显示不可用。快照只包含源名称、归档状态、观测时间、计数和阈值。

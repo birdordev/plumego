@@ -18,6 +18,7 @@ const kinds: Record<LocalResource['kind'], string> = {
   'native-project': translate('delivery.native_project'),
   'protection-schedule': translate('protection_status.title'),
   'mysql-binlog-archive': translate('mysql_archive.title'),
+  'postgres-wal-archive': translate('postgres_wal.title'),
   'container-registry': translate('registries.kind'),
   'docker-engine': translate('ui.local_docker_engine'),
   'docker-image': translate('podman.image'),

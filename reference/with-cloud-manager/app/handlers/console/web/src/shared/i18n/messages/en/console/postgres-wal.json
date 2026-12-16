@@ -1,0 +1,16 @@
+{
+  "postgres_wal.title": "PostgreSQL WAL archive",
+  "postgres_wal.healthy": "Caught up",
+  "postgres_wal.backlog": "Backlog within limit",
+  "postgres_wal.lagging": "Backlog exceeded limit",
+  "postgres_wal.disabled": "Archiving disabled",
+  "postgres_wal.failed": "Archive failed",
+  "postgres_wal.awaiting_archive": "Awaiting first archive",
+  "postgres_wal.archive_unverified": "Latest archive could not be verified",
+  "postgres_wal.unavailable": "Could not collect archive health",
+  "postgres_wal.checked_at": "Last checked",
+  "postgres_wal.last_archived_at": "Last archived",
+  "postgres_wal.last_failed_at": "Last failure",
+  "postgres_wal.oldest_pending_at": "Oldest pending file",
+  "postgres_wal.pending_files": "Pending files"
+}

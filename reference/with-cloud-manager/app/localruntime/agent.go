@@ -360,9 +360,11 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 	items = append(items, protection...)
 	archives, archiveErr := collectMySQLArchiveHealth(config.MySQLArchiveSources, time.Now())
 	items = append(items, archives...)
+	wal, walErr := collectPostgresWALHealth(ctx, config.PostgresWALSources)
+	items = append(items, wal...)
 	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
 	if !(Report{Sequence: 1, Resources: &items}).valid() {
 		return nil, errObservation
 	}
-	return items, errors.Join(registryErr, serviceErr, protectionErr, archiveErr)
+	return items, errors.Join(registryErr, serviceErr, protectionErr, archiveErr, walErr)
 }

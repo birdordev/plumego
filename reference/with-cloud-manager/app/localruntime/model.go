@@ -52,6 +52,7 @@ type Report struct {
 }
 
 type Resource struct {
+	PostgresWAL         *PostgresWALObservation      `json:"postgres_wal,omitempty"`
 	Protection          *ProtectionObservation       `json:"protection,omitempty"`
 	MySQLArchive        *MySQLArchiveObservation     `json:"mysql_binlog,omitempty"`
 	Registry            *RegistryObservation         `json:"registry,omitempty"`
@@ -85,7 +86,7 @@ func (report Report) valid() bool {
 	}
 	parents := make(map[string]string, len(resources))
 	fleets := make(map[string]struct{})
-	registryCount, protectionCount, mysqlArchiveCount := 0, 0, 0
+	registryCount, protectionCount, mysqlArchiveCount, postgresWALCount := 0, 0, 0, 0
 	for _, item := range resources {
 		if !item.valid() {
 			return false
@@ -108,6 +109,12 @@ func (report Report) valid() bool {
 		if item.Kind == mysqlArchiveKind {
 			mysqlArchiveCount++
 			if mysqlArchiveCount > maxMySQLArchiveSources {
+				return false
+			}
+		}
+		if item.Kind == postgresWALKind {
+			postgresWALCount++
+			if postgresWALCount > maxPostgresWALSources {
 				return false
 			}
 		}
@@ -140,6 +147,10 @@ func (item Resource) valid() bool {
 	switch item.Kind {
 	case protectionScheduleKind:
 		if !validProtectionResource(item) {
+			return false
+		}
+	case postgresWALKind:
+		if !validPostgresWALResource(item) {
 			return false
 		}
 	case mysqlArchiveKind:
@@ -232,7 +243,7 @@ func (item Resource) valid() bool {
 	if item.Registry != nil && item.Kind != registryProfileKind || item.Protection != nil && item.Kind != protectionScheduleKind {
 		return false
 	}
-	if item.MySQLArchive != nil && item.Kind != mysqlArchiveKind {
+	if item.MySQLArchive != nil && item.Kind != mysqlArchiveKind || item.PostgresWAL != nil && item.Kind != postgresWALKind {
 		return false
 	}
 	switch item.State {
