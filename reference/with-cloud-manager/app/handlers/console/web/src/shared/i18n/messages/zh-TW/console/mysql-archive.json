@@ -10,5 +10,7 @@
   "mysql_archive.checked_at": "最近檢查",
   "mysql_archive.last_caught_up": "最近追平",
   "mysql_archive.backlog_since": "積壓起點",
-  "mysql_archive.pending_logs": "待歸檔記錄數"
+  "mysql_archive.pending_logs": "待歸檔記錄數",
+  "mysql_archive.alert": "MySQL 二進位記錄歸檔異常",
+  "mysql_archive.recovered": "MySQL 二進位記錄歸檔已追平"
 }

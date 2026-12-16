@@ -49,6 +49,7 @@ const codes: Record<string, string> = {
 }
 
 const alertRules: Record<string, string> = {
+  local_mysql_binlog_archive_unhealthy: translate('mysql_archive.alert'),
   docker_container_unhealthy: translate('diagnostics.container_unhealthy'),
   containerd_container_unhealthy: translate('diagnostics.container_unhealthy'),
   kubernetes_pod_unhealthy: translate('diagnostics.pod_unhealthy'),

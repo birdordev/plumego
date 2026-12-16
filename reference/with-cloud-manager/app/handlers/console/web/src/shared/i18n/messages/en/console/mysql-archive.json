@@ -10,5 +10,7 @@
   "mysql_archive.checked_at": "Last checked",
   "mysql_archive.last_caught_up": "Last caught up",
   "mysql_archive.backlog_since": "Backlog since",
-  "mysql_archive.pending_logs": "Pending logs"
+  "mysql_archive.pending_logs": "Pending logs",
+  "mysql_archive.alert": "MySQL binary log archive unhealthy",
+  "mysql_archive.recovered": "MySQL binary log archive caught up"
 }

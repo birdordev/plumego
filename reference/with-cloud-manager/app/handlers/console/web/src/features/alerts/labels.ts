@@ -38,6 +38,12 @@ export function monitorFreshnessLabel(rule: string) {
 }
 
 export const protectionScheduleAlertRule = 'local_protection_schedule_unhealthy'
+export const mysqlArchiveAlertRule = 'local_mysql_binlog_archive_unhealthy'
+
+export function siteProtectionKind(rule: string) {
+  if (rule === protectionScheduleAlertRule) return translate('protection_status.title')
+  if (rule === mysqlArchiveAlertRule) return translate('mysql_archive.title')
+}
 
 const protectionScheduleAlertReasons: Readonly<Partial<Record<string, string>>> = {
   capture_failed: translate('protection_status.capture_failed'),
@@ -45,8 +51,18 @@ const protectionScheduleAlertReasons: Readonly<Partial<Record<string, string>>> 
   overdue: translate('protection_status.overdue'),
 }
 
-export function protectionScheduleAlertReason(rule: string, source?: string) {
-  return rule === protectionScheduleAlertRule && source ? protectionScheduleAlertReasons[source] : undefined
+const mysqlArchiveAlertReasons: Readonly<Partial<Record<string, string>>> = {
+  missing: translate('mysql_archive.missing'),
+  unreadable: translate('mysql_archive.unreadable'),
+  failed: translate('mysql_archive.failed'),
+  stale: translate('mysql_archive.stale'),
+  lagging: translate('mysql_archive.lagging'),
+}
+
+export function siteProtectionAlertReason(rule: string, source?: string) {
+  if (!source) return
+  if (rule === protectionScheduleAlertRule) return protectionScheduleAlertReasons[source]
+  if (rule === mysqlArchiveAlertRule) return mysqlArchiveAlertReasons[source]
 }
 
 const projectAlertRules = {
@@ -57,6 +73,7 @@ const projectAlertRules = {
   linux_host_pressure_threshold: translate('host_threshold.pressure'),
   website_tls_health: translate('certificates.alert_rule'),
   [protectionScheduleAlertRule]: translate('protection_status.alert'),
+  [mysqlArchiveAlertRule]: translate('mysql_archive.alert'),
   website_traffic_source_unhealthy: translate('website_health.alert'),
   website_traffic_threshold: translate('traffic.threshold_alert'),
   firewall_scan_detected: translate('firewall.scan_detected'),
@@ -163,6 +180,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
     if (reason === 'aligned') return translate('protection_status.recovered')
     if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
   }
+  if (rule === mysqlArchiveAlertRule) {
+    if (reason === 'aligned') return translate('mysql_archive.recovered')
+    if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
+  }
   if (rule === 'website_traffic_source_unhealthy') {
     if (reason === 'aligned') return translate('website_health.recovered')
     if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
@@ -221,7 +242,7 @@ export function hostThresholdAlertSource(rule: string, source: string | undefine
 export function alertTitle(rule: string, source: string | undefined) {
   if (rule === 'website_traffic_threshold' && source && trafficAlertSources[source]) return trafficAlertSources[source]
   if (rule === podNamespaceThresholdRule) return podThresholdLabel(source)
-  return protectionScheduleAlertReason(rule, source) ?? siteMalwareAlertLabel(rule, source) ?? hostThresholdAlertSource(rule, source) ?? websiteTLSAlertSource(rule, source) ?? kubernetesAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
+  return siteProtectionAlertReason(rule, source) ?? siteMalwareAlertLabel(rule, source) ?? hostThresholdAlertSource(rule, source) ?? websiteTLSAlertSource(rule, source) ?? kubernetesAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
 }
 
 const conditionSources: Readonly<Partial<Record<string, string>>> = {
