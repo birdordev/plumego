@@ -218,6 +218,16 @@ func testNativeProjectWebApproval(t *testing.T, plans map[string]localruntime.Op
 			invalid.Limits.CPUMilli = target.Registration.Limits.CPUMilli + 1
 			input["registration"] = invalid
 			send("POST", preflight, "admin", input, 409, nil)
+			if target.Registration.MaxStopTimeoutSeconds != 0 {
+				invalid = manifest.Registration.Draft
+				invalid.StopTimeoutSeconds = target.Registration.MaxStopTimeoutSeconds + 1
+				input["registration"] = invalid
+				status := 400
+				if invalid.Valid() {
+					status = 409
+				}
+				send("POST", preflight, "admin", input, status, nil)
+			}
 			input["registration"] = manifest.Registration.Draft
 			send("POST", preflight, "viewer", input, 403, nil)
 		}

@@ -9,5 +9,7 @@
   "project_registration.ineligible": "Registration is ineligible. Check the name, version, limits, and site-provisioned data directory.",
   "project_registration.effect": "Operation effect",
   "project_registration.register_only": "Approval registers the candidate version. A separate deployment approval starts the service.",
-  "project_registration.registered": "Version registered"
+  "project_registration.registered": "Version registered",
+  "project_registration.stop_timeout_seconds": "Graceful shutdown timeout (seconds)",
+  "project_registration.stop_timeout_optional": "Leave blank to inherit the template. systemd ends the service after this timeout."
 }

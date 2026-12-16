@@ -63,7 +63,9 @@ func (t projectReleaseTarget) valid() bool {
 		return false
 	}
 	if t.Action == projectRegistrationAction {
-		return t.Valid() && t.Registration.Valid() && t.Reclaim == (delivery.ProjectReclaimPolicy{})
+		ceiling := t.Registration.MaxStopTimeoutSeconds
+		return t.Valid() && t.Registration.Valid() && (ceiling == 0 || t.StopTimeoutSeconds <= ceiling) &&
+			t.Reclaim == (delivery.ProjectReclaimPolicy{})
 	}
 	if t.Action == delivery.ProjectReclaim {
 		return t.Valid() && t.Reclaim.Valid() && t.Registration == (delivery.ProjectRegistrationPolicy{})

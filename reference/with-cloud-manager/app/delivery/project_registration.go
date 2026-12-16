@@ -11,39 +11,42 @@ import (
 )
 
 type ProjectRegistrationTemplate struct {
-	ReleaseProfile string                `json:"release_profile"`
-	DataRoot       string                `json:"data_root"`
-	NamePrefix     string                `json:"name_prefix"`
-	ArtifactIntake ProjectArtifactIntake `json:"artifact_intake,omitzero"`
-	ArtifactStore  string                `json:"artifact_store,omitempty"`
+	ReleaseProfile        string                `json:"release_profile"`
+	DataRoot              string                `json:"data_root"`
+	NamePrefix            string                `json:"name_prefix"`
+	ArtifactIntake        ProjectArtifactIntake `json:"artifact_intake,omitzero"`
+	ArtifactStore         string                `json:"artifact_store,omitempty"`
+	MaxStopTimeoutSeconds int                   `json:"max_stop_timeout_seconds,omitempty"`
 }
 
 type ProjectRegistrationDraft struct {
-	Name    string                `json:"name"`
-	Version string                `json:"version"`
-	Limits  ProjectResourceLimits `json:"limits"`
-	Upload  ProjectArtifactUpload `json:"upload,omitzero"`
+	Name               string                `json:"name"`
+	Version            string                `json:"version"`
+	Limits             ProjectResourceLimits `json:"limits"`
+	Upload             ProjectArtifactUpload `json:"upload,omitzero"`
+	StopTimeoutSeconds int                   `json:"stop_timeout_seconds,omitempty"`
 }
 
 func (d ProjectRegistrationDraft) Valid() bool {
-	return ValidNativeProjectName(d.Name) && versionPattern.MatchString(d.Version) && d.Limits.Valid() &&
+	return ValidNativeProjectName(d.Name) && versionPattern.MatchString(d.Version) && d.Limits.Valid() && validProjectStopTimeout(d.StopTimeoutSeconds) &&
 		(d.Upload == (ProjectArtifactUpload{}) || d.Upload.Valid())
 }
 
 type ProjectRegistrationPolicy struct {
-	NamePrefix     string                `json:"name_prefix"`
-	Limits         ProjectResourceLimits `json:"limits"`
-	ArtifactIntake ProjectArtifactIntake `json:"artifact_intake,omitzero"`
+	NamePrefix            string                `json:"name_prefix"`
+	Limits                ProjectResourceLimits `json:"limits"`
+	ArtifactIntake        ProjectArtifactIntake `json:"artifact_intake,omitzero"`
+	MaxStopTimeoutSeconds int                   `json:"max_stop_timeout_seconds,omitempty"`
 }
 
 func (p ProjectRegistrationPolicy) Valid() bool {
 	prefix, suffix := strings.CutSuffix(p.NamePrefix, "-")
-	return suffix && len(p.NamePrefix) <= 40 && ValidNativeProjectName(prefix) && p.Limits.Valid() &&
+	return suffix && len(p.NamePrefix) <= 40 && ValidNativeProjectName(prefix) && p.Limits.Valid() && validProjectStopTimeout(p.MaxStopTimeoutSeconds) &&
 		(p.ArtifactIntake == (ProjectArtifactIntake{}) || p.ArtifactIntake.Valid())
 }
 
 func (p ProjectRegistrationPolicy) Allows(d ProjectRegistrationDraft) bool {
-	if !d.Valid() || !strings.HasPrefix(d.Name, p.NamePrefix) || !p.Limits.Allows(d.Limits) {
+	if !d.Valid() || !strings.HasPrefix(d.Name, p.NamePrefix) || !p.Limits.Allows(d.Limits) || d.StopTimeoutSeconds > p.MaxStopTimeoutSeconds {
 		return false
 	}
 	if p.ArtifactIntake == (ProjectArtifactIntake{}) {
@@ -83,9 +86,9 @@ func readProjectRegistration(templatePath, registry string) (ProjectReleaseDescr
 	}
 	source, err := DescribeProjectRelease(template.ReleaseProfile)
 	policy := ProjectRegistrationPolicy{NamePrefix: template.NamePrefix, ArtifactIntake: template.ArtifactIntake,
-		Limits: ProjectResourceLimits{MemoryMiB: source.MemoryMiB, CPUMilli: source.CPUMilli}}
+		Limits: ProjectResourceLimits{MemoryMiB: source.MemoryMiB, CPUMilli: source.CPUMilli}, MaxStopTimeoutSeconds: template.MaxStopTimeoutSeconds}
 	intake := policy.ArtifactIntake != (ProjectArtifactIntake{})
-	if err != nil || !policy.Valid() || intake != (template.ArtifactStore != "") || intake && !validUnitPath(template.ArtifactStore) {
+	if err != nil || !policy.Valid() || policy.MaxStopTimeoutSeconds > 0 && source.StopTimeoutSeconds > policy.MaxStopTimeoutSeconds || intake != (template.ArtifactStore != "") || intake && !validUnitPath(template.ArtifactStore) {
 		return ProjectReleaseDescriptor{}, ProjectRegistrationPolicy{}, template, errors.Join(errProjectRelease, err)
 	}
 	// 目录与模板更改必须使旧的登记目标失效。
@@ -118,6 +121,9 @@ func PreviewProjectRegistration(ctx context.Context, templatePath, registry stri
 	project.Data = filepath.Join(template.DataRoot, draft.Name)
 	project.ExposeData = true
 	project.MemoryMiB, project.CPUMilli = draft.Limits.MemoryMiB, draft.Limits.CPUMilli
+	if draft.StopTimeoutSeconds != 0 {
+		project.StopTimeoutSeconds = draft.StopTimeoutSeconds
+	}
 	dataIdentity := projectDataIdentity(project.Data)
 	if dataIdentity == "" {
 		return ProjectRegistrationPreview{}, ErrProjectReleaseIneligible

@@ -41,15 +41,16 @@ type ProjectReleaseIntent struct {
 
 type nativeRelease struct {
 	ProjectReleaseProfile
-	unit            ProjectUnit
-	boot            string
-	artifact        string
-	language        string
-	memory          int
-	cpu             int
-	editableLimits  ProjectResourceLimits
-	requestedLimits ProjectResourceLimits
-	limitPin        *projectLimitPin
+	unit               ProjectUnit
+	boot               string
+	artifact           string
+	language           string
+	memory             int
+	cpu                int
+	stopTimeoutSeconds int
+	editableLimits     ProjectResourceLimits
+	requestedLimits    ProjectResourceLimits
+	limitPin           *projectLimitPin
 }
 
 type nativeReleaseBaseline struct {
@@ -125,6 +126,7 @@ func (n *nativeRelease) bindProjectUnit(project NativeProject, unit ProjectUnit)
 		return err
 	}
 	n.unit, n.artifact, n.language, n.memory, n.cpu = unit, sum(data), project.Kind, project.MemoryMiB, project.CPUMilli
+	n.stopTimeoutSeconds = project.StopTimeoutSeconds
 	return nil
 }
 

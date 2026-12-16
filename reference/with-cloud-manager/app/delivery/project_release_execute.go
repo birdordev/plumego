@@ -88,7 +88,9 @@ func ExecuteProjectRelease(ctx context.Context, profile, id string, approved Pro
 	if applyErr == nil {
 		return "running", true, nil
 	}
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	// 回退的独立时限须容纳候选版本的停机配置。
+	cleanupTimeout := (20 + time.Duration(n.stopTimeoutSeconds)) * time.Second
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
 	if err := n.restore(cleanup, units, before); err != nil {
 		return "", true, errors.Join(applyErr, restorePhase("rollback", err))

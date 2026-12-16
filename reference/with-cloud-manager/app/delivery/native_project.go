@@ -14,6 +14,9 @@ import (
 	"strings"
 )
 
+// 保留一分钟发布时限内的候选启动和就绪检查时间。
+const maxProjectStopTimeoutSeconds = 30
+
 var unitDirectivePath = regexp.MustCompile(`^/[a-zA-Z0-9._/-]+$`)
 
 type ProjectRuntime struct {
@@ -29,21 +32,22 @@ func ProjectRuntimes() []ProjectRuntime {
 }
 
 type NativeProject struct {
-	Name        string   `json:"name"`
-	Version     string   `json:"version"`
-	Kind        string   `json:"kind"`
-	User        string   `json:"user"`
-	Artifact    string   `json:"artifact"`
-	ArtifactSHA string   `json:"artifact_sha256"`
-	Runtime     string   `json:"runtime_binary,omitempty"`
-	RuntimeSHA  string   `json:"runtime_sha256,omitempty"`
-	Work        string   `json:"work_dir"`
-	Data        string   `json:"data_dir"`
-	ExposeData  bool     `json:"expose_data_dir,omitempty"`
-	Environment string   `json:"environment_file,omitempty"`
-	Arguments   []string `json:"arguments,omitempty"`
-	MemoryMiB   int      `json:"memory_mib"`
-	CPUMilli    int      `json:"cpu_milli"`
+	Name               string   `json:"name"`
+	Version            string   `json:"version"`
+	Kind               string   `json:"kind"`
+	User               string   `json:"user"`
+	Artifact           string   `json:"artifact"`
+	ArtifactSHA        string   `json:"artifact_sha256"`
+	Runtime            string   `json:"runtime_binary,omitempty"`
+	RuntimeSHA         string   `json:"runtime_sha256,omitempty"`
+	Work               string   `json:"work_dir"`
+	Data               string   `json:"data_dir"`
+	ExposeData         bool     `json:"expose_data_dir,omitempty"`
+	Environment        string   `json:"environment_file,omitempty"`
+	Arguments          []string `json:"arguments,omitempty"`
+	MemoryMiB          int      `json:"memory_mib"`
+	CPUMilli           int      `json:"cpu_milli"`
+	StopTimeoutSeconds int      `json:"stop_timeout_seconds,omitempty"`
 }
 
 type ProjectUnit struct {
@@ -70,7 +74,7 @@ func composeProjectUnit(project NativeProject, checkArtifact func(string, string
 	if !namePattern.MatchString(project.Name) || len(project.Name) > 52 || !versionPattern.MatchString(project.Version) ||
 		!sqlNamePattern.MatchString(project.User) || (project.User == "root" || project.User == "nobody") || !validUnitPath(project.Work) || !validUnitPath(project.Data) ||
 		!disjointSnapshotLocations(project.Work, project.Data) || project.MemoryMiB < 16 || project.MemoryMiB > 1048576 ||
-		project.CPUMilli < 100 || project.CPUMilli > 128000 || len(project.Arguments) > 32 {
+		project.CPUMilli < 100 || project.CPUMilli > 128000 || !validProjectStopTimeout(project.StopTimeoutSeconds) || len(project.Arguments) > 32 {
 		return ProjectUnit{}, errors.New("invalid native project settings")
 	}
 	if relative, err := filepath.Rel(project.Work, project.Artifact); err != nil || !ValidWorkspacePath(filepath.ToSlash(relative)) {
@@ -173,8 +177,16 @@ func renderProjectUnit(project NativeProject, command []string) string {
 		fmt.Fprintf(&unit, "Environment=PLUMEGO_PROJECT_DATA=%s\n", project.Data)
 	}
 	fmt.Fprintf(&unit, "ProtectSystem=strict\nProtectHome=read-only\nPrivateTmp=yes\nNoNewPrivileges=yes\nReadWritePaths=%s\n", project.Data)
-	fmt.Fprintf(&unit, "MemoryMax=%dM\nCPUQuota=%d.%d%%\nRestart=on-failure\nRestartSec=2s\n\n[Install]\nWantedBy=multi-user.target\n", project.MemoryMiB, project.CPUMilli/10, project.CPUMilli%10)
+	fmt.Fprintf(&unit, "MemoryMax=%dM\nCPUQuota=%d.%d%%\nRestart=on-failure\nRestartSec=2s\n", project.MemoryMiB, project.CPUMilli/10, project.CPUMilli%10)
+	if project.StopTimeoutSeconds != 0 {
+		fmt.Fprintf(&unit, "TimeoutStopSec=%ds\n", project.StopTimeoutSeconds)
+	}
+	unit.WriteString("\n[Install]\nWantedBy=multi-user.target\n")
 	return unit.String()
+}
+
+func validProjectStopTimeout(seconds int) bool {
+	return seconds >= 0 && seconds <= maxProjectStopTimeoutSeconds
 }
 
 func unitArgument(value string) string {

@@ -9,5 +9,7 @@
   "project_registration.ineligible": "当前配置无法登记。请检查项目名、版本、配额和站点预置数据目录。",
   "project_registration.effect": "操作效果",
   "project_registration.register_only": "审批完成后登记候选版本。通过单独的发布审批可启动服务。",
-  "project_registration.registered": "版本已登记"
+  "project_registration.registered": "版本已登记",
+  "project_registration.stop_timeout_seconds": "优雅停机超时（秒）",
+  "project_registration.stop_timeout_optional": "留空时沿用模板配置。超时后由 systemd 结束服务。"
 }

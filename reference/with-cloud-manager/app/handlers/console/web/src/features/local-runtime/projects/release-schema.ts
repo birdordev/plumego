@@ -8,6 +8,7 @@ export const projectResourceLimits = z.strictObject({
 })
 
 const projectName = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,50}[a-z0-9])?$/u)
+const stopTimeoutSeconds = z.number().int().min(1).max(30)
 const version = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/u)
 
 const artifactIntake = z.strictObject({
@@ -20,12 +21,12 @@ export const projectArtifactUpload = z.strictObject({
 })
 export type ProjectArtifactIntake = z.infer<typeof artifactIntake>
 export const projectRegistrationDraft = z.strictObject({
-  name: projectName, version, limits: projectResourceLimits, upload: projectArtifactUpload.optional(),
+  name: projectName, version, limits: projectResourceLimits, upload: projectArtifactUpload.optional(), stop_timeout_seconds: stopTimeoutSeconds.optional(),
 })
 const registrationPolicy = z.strictObject({
   name_prefix: z.string().max(40).refine((prefix) => prefix.endsWith('-') && projectName.safeParse(prefix.slice(0, -1)).success),
   limits: projectResourceLimits,
-  artifact_intake: artifactIntake.optional(),
+  artifact_intake: artifactIntake.optional(), max_stop_timeout_seconds: stopTimeoutSeconds.optional(),
 })
 
 const descriptor = z.strictObject({
@@ -39,7 +40,7 @@ const descriptor = z.strictObject({
   memory_mib: z.number().int().min(16).max(1048576),
   cpu_milli: z.number().int().min(100).max(128000),
   readiness_probe: z.boolean(),
-  versioned_readiness: z.literal(true).optional(),
+  versioned_readiness: z.literal(true).optional(), stop_timeout_seconds: stopTimeoutSeconds.optional(),
   editable_limits: projectResourceLimits.optional(),
 })
 
@@ -86,7 +87,9 @@ const target = descriptor.extend({
     protect_until: z.iso.datetime(), retired_sha256: hash, profiles_sha256: hash, versions: z.number().int().min(1).max(32),
   }).optional(),
 }).refine((target) => (!target.versioned_readiness || target.readiness_probe) &&
-  (target.action === 'register') === Boolean(target.registration) && (target.action === 'reclaim') === Boolean(target.reclaim) &&
+  (target.action === 'register') === Boolean(target.registration) &&
+  (!target.registration?.max_stop_timeout_seconds || (target.stop_timeout_seconds ?? 0) <= target.registration.max_stop_timeout_seconds) &&
+  (target.action === 'reclaim') === Boolean(target.reclaim) &&
   (target.action === 'restore-data') === Boolean(target.restore_sha256) &&
   (target.action === 'seed-data') === Boolean(target.seed_sha256) && (target.action === 'seed-data') === Boolean(target.seed_prefix) &&
   (target.action === 'backup-data' || target.action === 'reclaim-data' || target.action === 'restore-data') === Boolean(target.data_backup))
@@ -147,7 +150,8 @@ const manifest = z.strictObject({
       draft.limits.cpu_milli === candidate.cpu_milli && draft.limits.memory_mib === candidate.memory_mib &&
       candidate.runtime === target.runtime && candidate.host_sha256 === target.host_sha256 &&
       candidate.readiness_probe === target.readiness_probe && candidate.versioned_readiness === target.versioned_readiness &&
-      !candidate.editable_limits
+      (draft.stop_timeout_seconds ?? 0) <= (target.registration.max_stop_timeout_seconds ?? 0) &&
+      candidate.stop_timeout_seconds === (draft.stop_timeout_seconds ?? target.stop_timeout_seconds) && !candidate.editable_limits
   }
   if (registration) return false
   if (target.action === 'reclaim' || target.action === 'backup-data' || target.action === 'reclaim-data' || target.action === 'restore-data' || target.action === 'seed-data') {

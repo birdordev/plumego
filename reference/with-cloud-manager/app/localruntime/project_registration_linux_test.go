@@ -73,7 +73,7 @@ func TestLiveNativeProjectRegistration(t *testing.T) {
 	setup := func(index int) projectReleaseTarget {
 		t.Helper()
 		writeProjectWebJSON(t, template, delivery.ProjectRegistrationTemplate{
-			ReleaseProfile: cfg.ProjectReleases[index], DataRoot: root, NamePrefix: "created-",
+			ReleaseProfile: cfg.ProjectReleases[index], DataRoot: root, NamePrefix: "created-", MaxStopTimeoutSeconds: 20 + index*10,
 		})
 		target, err := describeProjectRegistration(template, cfg.ProjectRegistry)
 		if err != nil {
@@ -85,12 +85,17 @@ func TestLiveNativeProjectRegistration(t *testing.T) {
 		}
 		return target
 	}
-	draft := delivery.ProjectRegistrationDraft{Name: name, Version: "v1", Limits: delivery.ProjectResourceLimits{MemoryMiB: 48, CPUMilli: 200}}
+	draft := delivery.ProjectRegistrationDraft{Name: name, Version: "v1", Limits: delivery.ProjectResourceLimits{MemoryMiB: 48, CPUMilli: 200}, StopTimeoutSeconds: 15}
 	target := setup(0)
 	bad := draft
 	bad.Limits.CPUMilli = 301
 	if _, err := prepareProjectRegistration(ctx, cfg, template, target, bad); !errors.Is(err, ErrConflict) {
 		t.Fatalf("registration exceeded template policy: %v", err)
+	}
+	bad = draft
+	bad.StopTimeoutSeconds = 21
+	if _, err := prepareProjectRegistration(ctx, cfg, template, target, bad); !errors.Is(err, ErrConflict) {
+		t.Fatalf("registration exceeded shutdown timeout policy: %v", err)
 	}
 	prepare := func(target projectReleaseTarget, draft delivery.ProjectRegistrationDraft) OperationPlan {
 		t.Helper()
@@ -126,7 +131,7 @@ func TestLiveNativeProjectRegistration(t *testing.T) {
 	if _, err := prepareProjectRegistration(ctx, cfg, template, target, draft); !errors.Is(err, ErrConflict) {
 		t.Fatalf("expected version collision: %v", err)
 	}
-	deploy := func(version, action, artifact string) OperationPlan {
+	deploy := func(version, action, artifact, stopTimeout string) OperationPlan {
 		t.Helper()
 		catalog, paths, err := describeProjectReleaseCatalog(ctx, cfg)
 		if err != nil {
@@ -140,19 +145,23 @@ func TestLiveNativeProjectRegistration(t *testing.T) {
 		assertProjectWebOperation(t, ctx, cfg, Operation{OperationInput: OperationInput{ID: action + "-" + version, Plan: *p}},
 			true, allow, "running", false)
 		assertProjectWebBody(t, endpoint, version)
+		out, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=TimeoutStopUSec", "--value", "--", unit).CombinedOutput()
+		if err != nil || string(out) != stopTimeout+"\n" {
+			t.Fatalf("systemd gave %q for shutdown timeout of %s: %v", out, version, err)
+		}
 		if body, err := os.ReadFile(filepath.Join(data, "version")); err != nil || string(body) != version {
 			t.Fatalf("project could not write its data directory: %q %v", body, err)
 		}
 		return *p
 	}
-	firstDeploy := deploy("v1", "deploy", first.ArtifactSHA256)
+	firstDeploy := deploy("v1", "deploy", first.ArtifactSHA256, "15s")
 	target = setup(1)
-	draft.Version = "v2"
+	draft.Version, draft.StopTimeoutSeconds = "v2", 30
 	second := prepare(target, draft)
 	assertProjectWebOperation(t, ctx, cfg, Operation{OperationInput: OperationInput{ID: "register-v2", Plan: second}},
 		true, allow, "registered", false)
-	secondDeploy := deploy("v2", "deploy", second.ArtifactSHA256)
-	rollback := deploy("v1", "rollback", first.ArtifactSHA256)
+	secondDeploy := deploy("v2", "deploy", second.ArtifactSHA256, "30s")
+	rollback := deploy("v1", "rollback", first.ArtifactSHA256, "15s")
 	paths, err := cfg.projectReleasePaths()
 	if err != nil {
 		t.Fatal(err)

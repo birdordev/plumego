@@ -10,12 +10,14 @@ const registrationPreflight = defineConnectorPreflight('project-release', projec
 
 function registrationInput(form: FormData, target: ProjectReleaseTarget) {
   const upload = form.get('project_artifact_upload')
+  const timeout = form.get('stop_timeout_seconds')
   if (target.registration?.artifact_intake && typeof upload !== 'string') {
     throw new Error(translate('project_artifact_intake.approved_required'))
   }
   return { registration: projectRegistrationDraft.parse({
     name: form.get('name'),
     version: form.get('version'),
+    stop_timeout_seconds: typeof timeout === 'string' && timeout !== '' ? Number(timeout) : undefined,
     upload: typeof upload === 'string' ? JSON.parse(upload) : undefined,
     limits: { memory_mib: Number(form.get('memory_mib')), cpu_milli: Number(form.get('cpu_milli')) },
   }) }
@@ -39,6 +41,11 @@ function RegistrationFields({ connector, target, disabled }: { connector: string
     <label>{translate('ui.memory_mib')}
       <input name="memory_mib" type="number" required step={1} min={16} max={policy.limits.memory_mib} defaultValue={policy.limits.memory_mib} />
     </label>
+    {policy.max_stop_timeout_seconds && <label>{translate('project_registration.stop_timeout_seconds')}
+      <input name="stop_timeout_seconds" type="number" step={1} min={1} max={policy.max_stop_timeout_seconds}
+        placeholder={target.stop_timeout_seconds?.toString()} />
+      <small>{translate('project_registration.stop_timeout_optional')}</small>
+    </label>}
     {policy.artifact_intake && <ProjectArtifactPicker connector={connector} intake={policy.artifact_intake} disabled={disabled} />}
     <p>{translate('project_registration.register_only')}</p>
   </fieldset>

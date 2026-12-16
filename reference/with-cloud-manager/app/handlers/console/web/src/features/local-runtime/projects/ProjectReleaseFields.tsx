@@ -21,6 +21,8 @@ export function projectReleaseFields({ target, previous_state, previous_fragment
       [translate('delivery.project_runtime'), candidate.runtime],
       [translate('delivery.project_release_candidate_unit'), <code>{candidate.fragment_sha256}</code>],
       [translate('delivery.project_release_limits'), translate('delivery.project_release_limits_value', candidate.cpu_milli, candidate.memory_mib)],
+      ...(candidate.stop_timeout_seconds ? [[translate('project_registration.stop_timeout_seconds'),
+        candidate.stop_timeout_seconds] as const] : []),
       ...(draft.upload ? [
         [translate('project_artifact_intake.upload_id'), draft.upload.id] as const,
         [translate('project_artifact_intake.file'), <bdi>{draft.upload.path}</bdi>] as const,
@@ -81,6 +83,7 @@ export function projectReleaseFields({ target, previous_state, previous_fragment
     if (limit_edit) fields.push([translate('delivery.project_release_default_limits'),
       translate('delivery.project_release_limits_value', target.cpu_milli, target.memory_mib)])
     const limits = limit_edit?.limits ?? target
+    if (target.stop_timeout_seconds) fields.push([translate('project_registration.stop_timeout_seconds'), target.stop_timeout_seconds])
     fields.push(
       [translate('delivery.project_release_candidate_unit'), <code>{limit_edit?.fragment_sha256 ?? target.fragment_sha256}</code>],
       [translate('delivery.project_release_limits'), translate('delivery.project_release_limits_value', limits.cpu_milli, limits.memory_mib)],

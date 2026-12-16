@@ -14,6 +14,7 @@ type ProjectReleaseDescriptor struct {
 	CPUMilli           int                   `json:"cpu_milli"`
 	ReadinessProbe     bool                  `json:"readiness_probe"`
 	VersionedReadiness bool                  `json:"versioned_readiness,omitempty"`
+	StopTimeoutSeconds int                   `json:"stop_timeout_seconds,omitempty"`
 	EditableLimits     ProjectResourceLimits `json:"editable_limits,omitzero"`
 }
 
@@ -30,7 +31,7 @@ func (d ProjectReleaseDescriptor) Valid() bool {
 		hexDigestPattern.MatchString(d.Generation) && hexDigestPattern.MatchString(d.HostSHA256) &&
 		hexDigestPattern.MatchString(d.ArtifactSHA256) && hexDigestPattern.MatchString(d.FragmentSHA256) &&
 		(d.Runtime == "generic" || managedProjectRuntimeKind(d.Runtime)) &&
-		(!d.VersionedReadiness || d.ReadinessProbe) &&
+		(!d.VersionedReadiness || d.ReadinessProbe) && validProjectStopTimeout(d.StopTimeoutSeconds) &&
 		(ProjectResourceLimits{MemoryMiB: d.MemoryMiB, CPUMilli: d.CPUMilli}).Valid() &&
 		(d.EditableLimits == (ProjectResourceLimits{}) || d.EditableLimits.Allows(ProjectResourceLimits{MemoryMiB: d.MemoryMiB, CPUMilli: d.CPUMilli}))
 }
@@ -58,5 +59,5 @@ func (n nativeRelease) descriptor() ProjectReleaseDescriptor {
 	return ProjectReleaseDescriptor{Name: n.Name, Version: n.Version, Runtime: n.language, HostSHA256: n.HostSHA256,
 		Generation:     sum([]byte(strings.Join([]string{"project-release-console", n.boot, n.artifact}, "\x00"))),
 		ArtifactSHA256: n.artifact, FragmentSHA256: n.unit.SHA256, MemoryMiB: n.memory, CPUMilli: n.cpu,
-		ReadinessProbe: n.ReadinessURL != "", VersionedReadiness: n.VersionedReadiness, EditableLimits: n.editableLimits}
+		ReadinessProbe: n.ReadinessURL != "", VersionedReadiness: n.VersionedReadiness, StopTimeoutSeconds: n.stopTimeoutSeconds, EditableLimits: n.editableLimits}
 }

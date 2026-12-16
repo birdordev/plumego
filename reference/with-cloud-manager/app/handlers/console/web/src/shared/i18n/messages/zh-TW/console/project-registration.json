@@ -9,5 +9,7 @@
   "project_registration.ineligible": "目前設定無法登記。請檢查專案名稱、版本、配額及站點預先建立的資料目錄。",
   "project_registration.effect": "操作效果",
   "project_registration.register_only": "審批完成後登記候選版本。通過獨立的發佈審批可啟動服務。",
-  "project_registration.registered": "版本已登記"
+  "project_registration.registered": "版本已登記",
+  "project_registration.stop_timeout_seconds": "正常停機逾時（秒）",
+  "project_registration.stop_timeout_optional": "留空時沿用範本設定。逾時後由 systemd 結束服務。"
 }
