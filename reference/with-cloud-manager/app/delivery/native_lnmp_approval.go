@@ -125,7 +125,7 @@ func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration 
 			return intent, state, false, evidence, err
 		}
 	}
-	baseline, err := nativeLNMPBaseline(ctx, units, candidate, previous)
+	baseline, err := profile.activationBaseline(ctx, units, candidate, previous, approved != nil && execute)
 	if err != nil {
 		return intent, "", false, nil, err
 	}
@@ -145,7 +145,7 @@ func runNativeLNMPApproval(ctx context.Context, path, action, catalogGeneration 
 	if err := authorize(ctx); err != nil {
 		return intent, "", false, nil, &OperationPhaseError{Phase: "authorization", Err: err}
 	}
-	latest, err := nativeLNMPBaseline(ctx, units, candidate, previous)
+	latest, err := profile.activationBaseline(ctx, units, candidate, previous, true)
 	if err != nil || latest != baseline {
 		return intent, "", false, nil, &OperationPhaseError{Phase: "preflight", Err: errors.Join(errLNMPRelease, err)}
 	}

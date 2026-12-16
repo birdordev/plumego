@@ -35,7 +35,7 @@ func openLNMPConfigRoot(path string) (*os.Root, error) {
 	current, currentErr := os.Lstat(path)
 	if err != nil || currentErr != nil || !current.IsDir() || current.Mode().Perm()&0022 != 0 ||
 		!lnmpRootOwned(current) || !os.SameFile(info, current) {
-		return nil, errors.Join(errLNMPRelease, root.Close())
+		return nil, errors.Join(errLNMPRelease, err, currentErr, root.Close())
 	}
 	return root, nil
 }
@@ -45,25 +45,25 @@ func verifyLNMPUnitBaseline(root *os.Root, units []string, baseline map[string]s
 		body, exists, err := readLNMPInstalledFile(root, unit)
 		expected, known := baseline[unit]
 		if err != nil || exists != known || body != expected {
-			return errLNMPRelease
+			return errors.Join(errLNMPRelease, err)
 		}
 	}
 	return nil
 }
 
-func (r nativeLNMPRelease) installConfig() error {
+func (r nativeLNMPRelease) installConfig() (retErr error) {
 	root, err := openLNMPConfigRoot(r.site.Config)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	for name, desired := range r.files {
 		if slices.Contains(r.units, name) {
 			continue
 		}
 		actual, exists, err := readLNMPInstalledFile(root, name)
 		if err != nil || exists && actual != desired {
-			return errLNMPRelease
+			return errors.Join(errLNMPRelease, err)
 		}
 		if !exists {
 			if err := writeLNMPInstalledFile(root, name, desired, false); err != nil {
@@ -101,13 +101,17 @@ func replaceLNMPUnits(root *os.Root, units []string, desired, previous map[strin
 	return syncWorkspaceFolder(root)
 }
 
-func writeLNMPInstalledFile(root *os.Root, name, body string, replace bool) error {
+func writeLNMPInstalledFile(root *os.Root, name, body string, replace bool) (retErr error) {
 	temp := ".plumego-lnmp-" + rand.Text()
 	file, err := root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Remove(temp) }()
+	defer func() {
+		if err := root.Remove(temp); err != nil && !errors.Is(err, os.ErrNotExist) {
+			retErr = errors.Join(retErr, err)
+		}
+	}()
 	_, writeErr := io.WriteString(file, body)
 	if err := errors.Join(writeErr, file.Chmod(0644), file.Sync(), file.Close()); err != nil {
 		return err
@@ -118,27 +122,27 @@ func writeLNMPInstalledFile(root *os.Root, name, body string, replace bool) erro
 	return root.Link(temp, name)
 }
 
-func readLNMPInstalledFile(root *os.Root, name string) (string, bool, error) {
+func readLNMPInstalledFile(root *os.Root, name string) (_ string, _ bool, retErr error) {
 	before, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", false, nil
 	}
 	if err != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0022 != 0 ||
 		!lnmpRootOwned(before) || before.Size() > 64<<10 {
-		return "", false, errLNMPRelease
+		return "", false, errors.Join(errLNMPRelease, err)
 	}
 	file, err := openWorkspaceReadOnly(root, name)
 	if err != nil {
 		return "", false, err
 	}
-	defer func() { _ = file.Close() }()
+	defer func() { retErr = errors.Join(retErr, file.Close()) }()
 	current, err := file.Stat()
 	if err != nil || !os.SameFile(before, current) {
-		return "", false, errLNMPRelease
+		return "", false, errors.Join(errLNMPRelease, err)
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, (64<<10)+1))
 	if err != nil || int64(len(raw)) != before.Size() {
-		return "", false, errLNMPRelease
+		return "", false, errors.Join(errLNMPRelease, err)
 	}
 	return string(raw), true, nil
 }

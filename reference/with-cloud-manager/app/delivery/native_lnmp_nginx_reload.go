@@ -16,6 +16,57 @@ type lnmpNginxControl struct {
 	signal      func(context.Context, string) error
 }
 
+func (c lnmpNginxControl) resumeBaseline(ctx context.Context, units *os.Root, candidate, previous nativeLNMPRelease) (_ nativeLNMPRuntimeBaseline, _ bool, retErr error) {
+	var baseline nativeLNMPRuntimeBaseline
+	root, err := openLNMPConfigRoot(candidate.site.Config)
+	if err != nil {
+		return baseline, false, err
+	}
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
+	started, err := checkLNMPReloadFiles(root, candidate, previous)
+	if err != nil || !started {
+		return baseline, started, err
+	}
+	if err := verifyLNMPUnitBaseline(units, candidate.units, previous.files); err != nil {
+		return baseline, true, err
+	}
+	baseline.invocations, err = c.invocations(ctx, candidate.units)
+	if err != nil {
+		return baseline, true, err
+	}
+	if err := previous.awaitNginxRevisionOrStaged(ctx, candidate.site.nginxRevision()); err != nil {
+		return baseline, true, errors.Join(errLNMPRelease, err)
+	}
+	current, err := c.invocations(ctx, candidate.units)
+	if err != nil || current != baseline.invocations {
+		return baseline, true, errors.Join(errLNMPRelease, err)
+	}
+	baseline.digest, err = nativeLNMPBootBaseline(baseline.invocations)
+	return baseline, true, err
+}
+
+func checkLNMPReloadFiles(root *os.Root, candidate, previous nativeLNMPRelease) (bool, error) {
+	files := candidate.nginxConfigFiles()
+	started := false
+	for name, expected := range previous.files {
+		if slices.Contains(previous.units, name) {
+			continue
+		}
+		body, exists, err := readLNMPInstalledFile(root, name)
+		if err != nil || !exists {
+			return false, errors.Join(errLNMPRelease, err)
+		}
+		if body == expected {
+			continue
+		}
+		if !slices.Contains(files, name) || body != candidate.files[name] {
+			return false, errLNMPRelease
+		}
+		started = true
+	}
+	return started, nil
+}
+
 func (c lnmpNginxControl) switchRelease(ctx context.Context, root *os.Root, candidate, previous nativeLNMPRelease, initial string) (string, error) {
 	err := c.applyRevision(ctx, root, candidate, previous, initial)
 	if err == nil {
@@ -53,6 +104,10 @@ func (c lnmpNginxControl) applyRevision(ctx context.Context, root *os.Root, r, o
 }
 
 func (r nativeLNMPRelease) awaitNginxRevision(ctx context.Context) error {
+	return r.awaitNginxRevisionOrStaged(ctx, "")
+}
+
+func (r nativeLNMPRelease) awaitNginxRevisionOrStaged(ctx context.Context, staged string) error {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	dialer := net.Dialer{Timeout: time.Second}
@@ -73,12 +128,8 @@ func (r nativeLNMPRelease) awaitNginxRevision(ctx context.Context) error {
 			return errors.Join(ctx.Err(), lastErr, err)
 		case err != nil:
 			lastErr = err
-		case res.StatusCode < 200 || res.StatusCode >= 300:
-			lastErr = errors.Join(fmt.Errorf("Nginx readiness returned HTTP %d", res.StatusCode), res.Body.Close())
-		case !slices.Equal(res.Header.Values(lnmpNginxRevisionHeader), []string{want}):
-			lastErr = errors.Join(errors.New("Nginx readiness received a different configuration revision"), res.Body.Close())
 		default:
-			lastErr = res.Body.Close()
+			lastErr = errors.Join(checkNginxRevision(res.StatusCode, res.Header.Values(lnmpNginxRevisionHeader), want, staged), res.Body.Close())
 			if lastErr == nil {
 				return ctx.Err()
 			}
@@ -90,4 +141,18 @@ func (r nativeLNMPRelease) awaitNginxRevision(ctx context.Context) error {
 		}
 	}
 	return errors.Join(ctx.Err(), lastErr)
+}
+
+func checkNginxRevision(status int, revisions []string, want, staged string) error {
+	// 续办预检允许识别已加载但不健康的候选版，正式验收仍要求业务成功。
+	if staged != "" && slices.Equal(revisions, []string{staged}) {
+		return nil
+	}
+	if status < 200 || status >= 300 {
+		return fmt.Errorf("nginx readiness returned HTTP %d", status)
+	}
+	if !slices.Equal(revisions, []string{want}) {
+		return errors.New("nginx readiness received a different configuration revision")
+	}
+	return nil
 }

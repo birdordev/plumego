@@ -82,7 +82,7 @@ func activateNativeLNMP(ctx context.Context, path, fingerprint string, execute b
 	if err != nil {
 		return result, err
 	}
-	baseline, err := nativeLNMPBaseline(ctx, units, candidate, previous)
+	baseline, err := p.activationBaseline(ctx, units, candidate, previous, execute)
 	if err != nil {
 		return result, err
 	}
@@ -96,7 +96,7 @@ func activateNativeLNMP(ctx context.Context, path, fingerprint string, execute b
 	if !execute {
 		return result, nil
 	}
-	latest, err := nativeLNMPBaseline(ctx, units, candidate, previous)
+	latest, err := p.activationBaseline(ctx, units, candidate, previous, execute)
 	if err != nil || latest != baseline {
 		return result, errors.Join(errLNMPRelease, err)
 	}
@@ -106,6 +106,17 @@ func activateNativeLNMP(ctx context.Context, path, fingerprint string, execute b
 
 func nativeLNMPDirectFingerprint(binding []byte, host, baseline string) string {
 	return sum([]byte(strings.Join([]string{"native-lnmp-direct-release-v2", host, baseline, sum(binding)}, "\x00")))
+}
+
+func (p NativeLNMPReleaseProfile) activationBaseline(ctx context.Context, units *os.Root, candidate, previous nativeLNMPRelease, resume bool) (nativeLNMPRuntimeBaseline, error) {
+	if resume && p.ReloadNginx {
+		control := lnmpNginxControl{invocations: lnmpInvocations}
+		baseline, started, err := control.resumeBaseline(ctx, units, candidate, previous)
+		if started || err != nil {
+			return baseline, err
+		}
+	}
+	return nativeLNMPBaseline(ctx, units, candidate, previous)
 }
 
 func (p NativeLNMPReleaseProfile) load(ctx context.Context) (nativeLNMPRelease, nativeLNMPRelease, error) {
@@ -243,15 +254,8 @@ func reloadLNMPNginx(ctx context.Context, candidate, previous nativeLNMPRelease,
 		return "planned", err
 	}
 	defer func() { retErr = errors.Join(retErr, root.Close()) }()
-	files := candidate.nginxConfigFiles()
-	for name, expected := range previous.files {
-		if slices.Contains(previous.units, name) {
-			continue
-		}
-		body, exists, err := readLNMPInstalledFile(root, name)
-		if err != nil || !exists || body != expected && (!slices.Contains(files, name) || body != candidate.files[name]) {
-			return "planned", errLNMPRelease
-		}
+	if _, err := checkLNMPReloadFiles(root, candidate, previous); err != nil {
+		return "planned", err
 	}
 	if err := verifyLNMPInvocations(ctx, candidate.units, invocations); err != nil {
 		return "planned", err

@@ -70,3 +70,26 @@ func TestNativeLNMPNginxReloadGuardsInstalledUnitContract(t *testing.T) {
 		})
 	}
 }
+
+func TestNginxRevisionContinuation(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		headers []string
+		staged  string
+		ok      bool
+	}{
+		{204, []string{"old"}, "new", true},
+		{503, []string{"old"}, "new", false},
+		{503, []string{"new"}, "new", true},
+		{503, []string{"new"}, "", false},
+		{200, []string{"new"}, "", false},
+		{200, []string{"old", "new"}, "new", false},
+		{200, []string{"new", "new"}, "new", false},
+		{200, []string{"other"}, "new", false},
+		{200, nil, "new", false},
+	} {
+		if err := checkNginxRevision(tc.status, tc.headers, "old", tc.staged); (err == nil) != tc.ok {
+			t.Errorf("revision check %+v: %v", tc, err)
+		}
+	}
+}

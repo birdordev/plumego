@@ -85,6 +85,9 @@ func TestLiveNativeNginxReloadDrainsAndRollsBack(t *testing.T) {
 	if err := replaceLNMPUnits(root, first.nginxConfigFiles(), first.files, nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := replaceLNMPUnits(root, first.units, first.files, nil); err != nil {
+		t.Fatal(err)
+	}
 	logs := &bytes.Buffer{}
 	command := exec.CommandContext(ctx, binary, "-p", dir, "-c", filepath.Join(dir, "nginx.conf"), "-g", "daemon off;")
 	command.Stdout, command.Stderr = logs, logs
@@ -118,6 +121,13 @@ func TestLiveNativeNginxReloadDrainsAndRollsBack(t *testing.T) {
 			return command.Process.Signal(syscall.SIGHUP)
 		},
 	}
+	wantBaseline, err := nativeLNMPBootBaseline(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, started, err := control.resumeBaseline(ctx, root, next, first); err != nil || started {
+		t.Fatalf("untouched release entered the continuation path: started=%t err=%v", started, err)
+	}
 	endpoint := fmt.Sprintf("http://127.0.0.1:%d/stream", port)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -137,6 +147,39 @@ func TestLiveNativeNginxReloadDrainsAndRollsBack(t *testing.T) {
 	if err != nil || line != "first\n" || stream.Header.Get(lnmpNginxRevisionHeader) != first.site.nginxRevision() {
 		t.Fatalf("the original request did not start under the first revision: %q %v", line, err)
 	}
+	// 在首次原子替换后、发送 HUP 前模拟中断。
+	if err := writeLNMPInstalledFile(root, "nginx.conf", "# unapproved configuration\n", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := control.resumeBaseline(ctx, root, next, first); !errors.Is(err, errLNMPRelease) {
+		t.Fatalf("unapproved configuration reached the continuation baseline: %v", err)
+	}
+	if err := writeLNMPInstalledFile(root, "nginx.conf", next.files["nginx.conf"], true); err != nil {
+		t.Fatal(err)
+	}
+	unit := first.units[2]
+	if err := writeLNMPInstalledFile(root, unit, "# unapproved unit\n", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := control.resumeBaseline(ctx, root, next, first); !errors.Is(err, errLNMPRelease) {
+		t.Fatalf("unapproved unit reached the continuation baseline: %v", err)
+	}
+	if err := writeLNMPInstalledFile(root, unit, first.files[unit], true); err != nil {
+		t.Fatal(err)
+	}
+	restarted := control
+	reads := 0
+	restarted.invocations = func(context.Context, []string) (string, error) {
+		reads++
+		return fmt.Sprint(reads), nil
+	}
+	if _, _, err := restarted.resumeBaseline(ctx, root, next, first); !errors.Is(err, errLNMPRelease) || reads != 2 {
+		t.Fatalf("service restart during continuation: reads=%d err=%v", reads, err)
+	}
+	baseline, started, err := control.resumeBaseline(ctx, root, next, first)
+	if err != nil || !started || baseline.digest != wantBaseline || baseline.invocations != pid || signals != 0 {
+		t.Fatalf("partial configuration could not reuse the original approval: %+v %t %v, HUP=%d", baseline, started, err, signals)
+	}
 	state, err := control.switchRelease(ctx, root, next, first, pid)
 	if state != "active" || err != nil || signals != 1 {
 		t.Fatalf("healthy replacement did not become ready: %s %v, HUP=%d", state, err, signals)
@@ -147,9 +190,23 @@ func TestLiveNativeNginxReloadDrainsAndRollsBack(t *testing.T) {
 		t.Fatalf("the original stream did not finish after cutover: %q %v", body, err)
 	}
 
+	// 模拟 HUP 已生效，但候选版尚未就绪时中断。
+	if err := replaceLNMPUnits(root, bad.nginxConfigFiles(), bad.files, next.files); err != nil {
+		t.Fatal(err)
+	}
+	if err := control.signal(ctx, bad.units[2]); err != nil {
+		t.Fatal(err)
+	}
+	if err := bad.awaitNginxRevisionOrStaged(ctx, bad.site.nginxRevision()); err != nil {
+		t.Fatalf("the previously signalled revision did not load: %v", err)
+	}
+	baseline, started, err = control.resumeBaseline(ctx, root, bad, next)
+	if err != nil || !started || baseline.digest != wantBaseline {
+		t.Fatalf("could not recognize the unhealthy approved revision for continuation: %+v %t %v", baseline, started, err)
+	}
 	state, err = control.switchRelease(ctx, root, bad, next, pid)
 	if state != "rolled_back" || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "HTTP 503") ||
-		signals != 3 {
+		signals != 4 {
 		t.Fatalf("unhealthy replacement was not restored to the previous revision: %s %v, HUP=%d", state, err, signals)
 	}
 	if err := next.awaitNginxRevision(ctx); err != nil {
@@ -164,7 +221,7 @@ func TestLiveNativeNginxReloadDrainsAndRollsBack(t *testing.T) {
 }
 
 func nginxReloadFixture(dir, upstream string, port int, version string, status int) nativeLNMPRelease {
-	site := NativeLNMPProfile{Name: "fixture", Version: version, WebPort: port, Content: filepath.Join(dir, version)}
+	site := NativeLNMPProfile{Name: "fixture", Version: version, WebPort: port, Content: filepath.Join(dir, version), Config: dir}
 	config := fmt.Sprintf(`
 pid "%s";
 error_log stderr;
@@ -187,6 +244,7 @@ http {
 		filepath.Join(dir, "uwsgi"), filepath.Join(dir, "scgi"), port, lnmpNginxRevisionHeader, site.nginxRevision(), status, upstream)
 	return nativeLNMPRelease{
 		site: site, units: []string{"fixture-mysql.service", "fixture-php.service", "fixture-nginx.service"},
-		files: map[string]string{"nginx.conf": config, "fixture-nginx.sha256": sum([]byte(config))},
+		files: map[string]string{"nginx.conf": config, "fixture-nginx.sha256": sum([]byte(config)),
+			"fixture-mysql.service": "# mysql fixture\n", "fixture-php.service": "# php fixture\n", "fixture-nginx.service": "# nginx fixture\n"},
 	}
 }
