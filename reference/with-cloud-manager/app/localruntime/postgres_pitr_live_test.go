@@ -45,16 +45,18 @@ func TestLivePostgresPITRApproval(t *testing.T) {
 	if err := os.Remove(drift); err != nil {
 		t.Fatal(err)
 	}
-	var calls int
-	revoke := func(call context.Context) error {
-		calls++
-		if calls < 3 {
-			return nil
+	for _, phase := range []int{3, 4} {
+		var calls int
+		revoke := func(call context.Context) error {
+			calls++
+			if calls < phase {
+				return nil
+			}
+			return deny(call)
 		}
-		return deny(call)
-	}
-	if state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, true, revoke); state != "" || !dispatched || report != nil || calls != 3 || err == nil {
-		t.Fatalf("revoked publication: %q %v %d", state, dispatched, calls)
+		if state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, true, revoke); state != "" || !dispatched || report != nil || calls != phase || err == nil {
+			t.Fatalf("revoked publication at grant %d: %q %v %d %v", phase, state, dispatched, calls, err)
+		}
 	}
 	if _, err := os.Lstat(target); !os.IsNotExist(err) {
 		t.Fatal("unauthorized recovery target was published")

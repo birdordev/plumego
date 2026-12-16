@@ -11,7 +11,7 @@ import (
 )
 
 func TestPITRPublicationRechecksStageAfterAuthorization(t *testing.T) {
-	for _, scenario := range []string{"unchanged", "seal", "receipt", "occupied", "replaced", "canceled"} {
+	for _, scenario := range []string{"unchanged", "seal", "receipt", "occupied", "replaced", "canceled", "revoked_during_seal", "late_receipt"} {
 		t.Run(scenario, func(t *testing.T) {
 			parent, err := os.OpenRoot(t.TempDir())
 			if err != nil {
@@ -40,14 +40,31 @@ func TestPITRPublicationRechecksStageAfterAuthorization(t *testing.T) {
 			if err := errors.Join(opened.WriteFile(receipt, contents, 0600), opened.WriteFile(control, []byte("clean"), 0600)); err != nil {
 				t.Fatal(err)
 			}
+			var scanned bool
 			seal := func(_ context.Context, root *os.Root) (string, error) {
+				scanned = true
 				data, err := root.ReadFile(control)
 				return string(data), err
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var occupied os.FileInfo
+			var authorizations int
+			revoked := errors.New("approval revoked during seal verification")
 			authorize := func(context.Context) error {
+				authorizations++
+				if authorizations == 2 {
+					if !scanned {
+						return errors.New("second authorization happened before the seal scan")
+					}
+					switch scenario {
+					case "revoked_during_seal":
+						return revoked
+					case "late_receipt":
+						return opened.WriteFile(receipt, []byte(`{"restored":null}`), 0600)
+					}
+					return nil
+				}
 				switch scenario {
 				case "seal":
 					return opened.WriteFile(control, []byte("dirty"), 0600)
@@ -72,10 +89,13 @@ func TestPITRPublicationRechecksStageAfterAuthorization(t *testing.T) {
 			err = publishPITRStage(ctx, parent, opened, target, receipt, contents, "clean", seal, authorize)
 			if scenario == "unchanged" {
 				got, readErr := parent.ReadFile(filepath.Join(target, receipt))
-				if err != nil || readErr != nil || string(got) != string(contents) {
+				if err != nil || readErr != nil || string(got) != string(contents) || authorizations != 2 {
 					t.Fatalf("publication failed: %v, readback: %v", err, readErr)
 				}
 				return
+			}
+			if scenario == "revoked_during_seal" && !errors.Is(err, revoked) {
+				t.Fatalf("expected final authorization rejection, got %v", err)
 			}
 			if err == nil {
 				t.Fatal("unverified stage was published")

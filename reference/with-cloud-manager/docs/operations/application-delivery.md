@@ -263,7 +263,7 @@ psql -h "$destination/socket" -d postgres -c 'select pg_is_in_recovery(), pg_get
 site-delivery postgres-pitr-plan -pitr-profile "$approval_profile" -id restore-database > postgres-recovery-plan.json
 ```
 
-在「应用交付」导入计划，由独立审批人核对目标、基线备份摘要、WAL 集合摘要、截止时刻和恢复指标。连接器复制并复查冻结的 WAL 和物理备份，在私有 Unix 套接字上启动恢复实例，仅在 PostgreSQL 已暂停回放后执行样本查询。样本通过且实例停机后，连接器获取最终写授权，重新核验暂存目录身份、恢复摘要和回执，再原子发布到尚未占用的目标。审批进程需要支持原子禁止覆盖的文件系统。目标保留独立 WAL 副本，可按站点流程复验。一次操作最长 90 分钟。
+在「应用交付」导入计划，由独立审批人核对目标、基线备份摘要、WAL 集合摘要、截止时刻和恢复指标。连接器复制并复查冻结的 WAL 和物理备份，在私有 Unix 套接字上启动恢复实例，仅在 PostgreSQL 已暂停回放后执行样本查询。样本通过且实例停机后，连接器复核写授权，再重新计算完整恢复摘要。摘要一致后，在核对暂存目录身份与回执并原子发布前再次确认审批与租约仍有效。审批进程需要支持原子禁止覆盖的文件系统。目标保留独立 WAL 副本，可按站点流程复验。一次操作最长 90 分钟。
 
 RPO 从数据库最后一次成功回放的事务时刻算到故障，RTO 从故障算到读回完成。回执在同一目录的 `recovery-report.json` 留存，控制台显示实测值。超出阈值时保留恢复目标与回执，验收判定为未达标。新恢复生成第 2 版回执。摘要覆盖停止后的数据目录与目标内的冻结 WAL 副本，包含业务数据页、控制文件、清单和隔离配置。发布前和回执丢失后的对账都会重算摘要，发现改动则拒绝发布或补报。读取量取决于目标数据和 WAL 的实际大小，摘要输入限制为 `3 × max_bytes + 64 MiB`。第 1 版历史回执沿用控制文件、清单和隔离配置核验。滚动升级时先更新控制台和中心 API，再更新恢复连接器。启动已恢复实例前先完成对账。恢复暂停与提升仍需由站点在独立变更中处理。 [PostgreSQL 恢复目标设置](https://www.postgresql.org/docs/17/runtime-config-wal.html#RUNTIME-CONFIG-WAL-RECOVERY-TARGET)
 
@@ -315,7 +315,7 @@ mysql -h "$isolated_host" -u "$recovery_user" < "$destination/restore.sql"
 site-delivery mysql-pitr-plan -mysql-pitr-profile "$approval_profile" -id restore-mysql > mysql-recovery-plan.json
 ```
 
-在「应用交付」导入计划。独立审批人核对源转储摘要、日志集合摘要、截止位置和恢复目标。连接器验证批准的字节和日志校验和，在只有私有套接字的临时数据库中，用受限账号和同一连接回放转储与日志。两笔样本核对通过后删除回放账号并停机。取得最终写授权后重新核验暂存目录身份、恢复摘要和回执，通过文件系统的原子禁止覆盖操作发布。发布目录包括 `data/`、只启用本地套接字的 `my.cnf`、`replay-receipt.json` 和 `recovery-report.json`。新恢复生成第 2 版回执。摘要包含停止后的完整数据目录、回放回执和隔离配置。发布前和回执丢失后的只读对账都会重算摘要，源转储和日志离线后仍可核对。摘要输入限制为 `3 × max_bytes + 256 MiB`，预留 InnoDB 系统空间和回放后的数据增长。第 1 版历史回执沿用原有的配置、回放回执和系统文件核验。滚动升级时先更新控制台与中心 API，再更新连接器。启动已发布的隔离实例复验前，先完成只读对账。生产启用前另行配置账号和接入策略。 [MySQL 日志位置恢复](https://dev.mysql.com/doc/refman/8.4/en/point-in-time-recovery-positions.html)
+在「应用交付」导入计划。独立审批人核对源转储摘要、日志集合摘要、截止位置和恢复目标。连接器验证批准的字节和日志校验和，在只有私有套接字的临时数据库中，用受限账号和同一连接回放转储与日志。两笔样本核对通过后删除回放账号并停机。写授权通过后重新计算完整恢复摘要。摘要一致后，再次复核审批与租约，核对暂存目录身份及回执，并通过文件系统的原子禁止覆盖操作发布。发布目录包括 `data/`、只启用本地套接字的 `my.cnf`、`replay-receipt.json` 和 `recovery-report.json`。新恢复生成第 2 版回执。摘要包含停止后的完整数据目录、回放回执和隔离配置。发布前和回执丢失后的只读对账都会重算摘要，源转储和日志离线后仍可核对。摘要输入限制为 `3 × max_bytes + 256 MiB`，预留 InnoDB 系统空间和回放后的数据增长。第 1 版历史回执沿用原有的配置、回放回执和系统文件核验。滚动升级时先更新控制台与中心 API，再更新连接器。启动已发布的隔离实例复验前，先完成只读对账。生产启用前另行配置账号和接入策略。 [MySQL 日志位置恢复](https://dev.mysql.com/doc/refman/8.4/en/point-in-time-recovery-positions.html)
 
 RPO 从已回放的截止事务时刻算到故障，RTO 从故障算到样本读回完成。控制台显示实测值及超限项。超限时保留恢复目录和回执，验收判定未达标。用 `PLUMEGO_MYSQL_PITR_PROFILE` 指向可丢弃环境的审批配置可运行 `TestLiveMySQLPITRApproval`，核对跨日志回放、拒绝事务中截断、撤权、源文件离线和 InnoDB 表内容改动拦截。
 

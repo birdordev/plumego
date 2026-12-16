@@ -27,6 +27,10 @@ func publishPITRStage(ctx context.Context, parent, stage *os.Root, target, recei
 	if actual != expectedSeal {
 		return errors.New("PITR staged recovery seal changed")
 	}
+	// 完整摘要可能读取大量数据。发布前再次核对租约和审批状态。
+	if err := authorize(ctx); err != nil {
+		return err
+	}
 	if err := verifyPITRReceipt(stage, receipt, expectedReceipt); err != nil {
 		return err
 	}

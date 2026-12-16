@@ -519,6 +519,8 @@ S3、SFTP 和 WebDAV 均复验了完整性失败后的配置降级。同一时�
 
 发布助手竞态测试还覆盖授权期间目标同名目录出现、暂存目录被换名并替换，以及上下文取消。独立 PostgreSQL 18.4 的 `TestAcceptanceDatabasePITR` 验证两种引擎的审批权限、续租、回执和恢复指标判定。检查范围对应质量规则第 17–25、26–31、35–40、45–47 项。 [时间点恢复操作](docs/operations/application-delivery.md)
 
+在同版本的独立 Linux arm64 实例复验摘要计算后的授权栅栏。两种引擎均用真实数据回放通过 `TestLiveMySQLPITRApproval` 或 `TestLivePostgresPITRApproval`。连接器在发布前的第二次授权被拒绝时，目标目录仍不存在。重新批准后，恢复可发布，只读对账返回同一份回执。发布助手测试同时拦截第二次授权期间对暂存回执的改写。
+
 ## Redis 与 Valkey AOF 恢复验收记录
 
 2026-12-16 在隔离的 Ubuntu arm64 和 Docker 29.1.3 上，用 Redis 7.0.15、Valkey 8.0.6 的真实二进制构建固定摘要的测试镜像。`TestLiveCacheAOFRestore` 通过 Redis 和 Valkey 的三分片恢复以及 Redis 单节点恢复。集群各覆盖全部 16384 个槽位，并核对恢复键、业务样本和剩余 TTL。授权期间隔离网络出现额外容器时，操作拒绝派发。单节点最终授权期间新增的测试键阻止生成成功回执。
