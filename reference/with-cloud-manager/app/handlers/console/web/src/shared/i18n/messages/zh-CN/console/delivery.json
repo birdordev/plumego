@@ -209,6 +209,7 @@
   "delivery.recovery_observed_rto": "实测 RTO",
   "delivery.recovery_data_time": "恢复数据时间",
   "delivery.recovery_readback_time": "数据读回时间",
+  "delivery.recovery_tree_digest": "恢复目录完整摘要",
   "delivery.recovery_file_digest": "站点文件样本摘要",
   "delivery.recovery_row_digest": "数据库行样本摘要",
   "delivery.recovery_within_objective": "实测 {{0}} 毫秒，目标 {{1}} 毫秒，达标",

@@ -19,10 +19,11 @@ const recoveryPlan = z.strictObject({
 })
 
 export const pvcRecoveryEvidence = z.strictObject({
-  format_version: z.literal(1), operation_id: name, plan_sha256: hash, target_uid: name,
+  format_version: z.union([z.literal(1), z.literal(2)]), operation_id: name, plan_sha256: hash, target_uid: name,
+  tree_sha256: hash.optional(),
   payload_sha256: hash, sample_sha256: hash, read_back_at: time,
   observed_rpo_ms: z.number().int().nonnegative(), observed_rto_ms: z.number().int().positive(), objectives_met: z.boolean(),
-})
+}).refine((report) => (report.format_version === 2) === (report.tree_sha256 !== undefined))
 
 export function readPVCRecoveryPlan(raw: string | undefined) {
   if (!raw) return undefined

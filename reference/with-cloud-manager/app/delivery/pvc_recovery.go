@@ -12,6 +12,7 @@ import (
 
 const pvcRecoveryReportName = "recovery-report.json"
 const pvcRecoverySampleLimit = 1 << 20
+const pvcRecoveryTreeFormat = 2
 
 type PVCRecoveryPolicy struct {
 	RecoveryPointAt time.Time `json:"recovery_point_at"`
@@ -58,6 +59,7 @@ type PVCRecoveryReport struct {
 	TargetUID     string    `json:"target_uid"`
 	PayloadSHA256 string    `json:"payload_sha256"`
 	SampleSHA256  string    `json:"sample_sha256"`
+	TreeSHA256    string    `json:"tree_sha256,omitempty"`
 	ReadBackAt    time.Time `json:"read_back_at"`
 	ObservedRPOMS int64     `json:"observed_rpo_ms"`
 	ObservedRTOMS int64     `json:"observed_rto_ms"`
@@ -72,6 +74,18 @@ func (p PVCRecoveryPlan) Report(operation, fingerprint string, readBack time.Tim
 	return PVCRecoveryReport{Format: 1, OperationID: operation, PlanSHA256: fingerprint, TargetUID: p.Target.UID,
 		PayloadSHA256: p.PayloadSHA256, SampleSHA256: p.SampleSHA256, ReadBackAt: readBack.UTC(),
 		ObservedRPOMS: rpo, ObservedRTOMS: rto, ObjectivesMet: rpo <= p.MaxRPOMS && rto <= p.MaxRTOMS}, true
+}
+
+// MatchesReport 核对回执版本、恢复计划与目标目录摘要。
+func (p PVCRecoveryPlan) MatchesReport(operation, fingerprint, treeSHA string, report PVCRecoveryReport) bool {
+	expected, ok := p.Report(operation, fingerprint, report.ReadBackAt)
+	if !ok {
+		return false
+	}
+	if report.Format == pvcRecoveryTreeFormat && hexDigestPattern.MatchString(treeSHA) {
+		expected.Format, expected.TreeSHA256 = pvcRecoveryTreeFormat, treeSHA
+	}
+	return expected == report
 }
 
 type pvcRecovery struct {
@@ -251,8 +265,8 @@ func (d pvcRecovery) restore(ctx context.Context, operation, fingerprint string,
 		return PVCRecoveryReport{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
-	if err := restoreFileSnapshot(ctx, d.profile.Repository, d.plan.BackupID, filepath.Join(stage, "data"), validPVCFilePath,
-		func(meta SnapshotManifest) bool { return meta == d.snapshot }, d.checkMount); err != nil {
+	expectedTree, err := d.extractData(ctx, stage)
+	if err != nil {
 		return PVCRecoveryReport{}, err
 	}
 	if err := d.checkMount(); err != nil {
@@ -264,13 +278,18 @@ func (d pvcRecovery) restore(ctx context.Context, operation, fingerprint string,
 	if err := d.checkMount(); err != nil {
 		return PVCRecoveryReport{}, err
 	}
-	if err := d.readSample(ctx, stage); err != nil {
+	tree, err := d.restoredTreeDigest(ctx, stage)
+	if err != nil || tree != expectedTree {
+		return PVCRecoveryReport{}, errors.Join(errPVCFiles, err)
+	}
+	if err := authorize(ctx); err != nil {
 		return PVCRecoveryReport{}, err
 	}
 	report, valid := d.plan.Report(operation, fingerprint, time.Now().UTC())
 	if !valid {
 		return PVCRecoveryReport{}, errPVCFiles
 	}
+	report.Format, report.TreeSHA256 = pvcRecoveryTreeFormat, tree
 	raw, err := json.Marshal(report)
 	if err != nil {
 		return PVCRecoveryReport{}, err
@@ -280,6 +299,9 @@ func (d pvcRecovery) restore(ctx context.Context, operation, fingerprint string,
 		return PVCRecoveryReport{}, err
 	}
 	if err := errors.Join(publishSiteContent(root, pvcRecoveryReportName, raw), root.Close()); err != nil {
+		return PVCRecoveryReport{}, err
+	}
+	if err := d.checkMount(); err != nil {
 		return PVCRecoveryReport{}, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -293,15 +315,20 @@ func (d pvcRecovery) restore(ctx context.Context, operation, fingerprint string,
 
 func (d pvcRecovery) observe(ctx context.Context, operation, fingerprint string) (PVCRecoveryReport, error) {
 	var report PVCRecoveryReport
-	if err := d.readSample(ctx, d.destination()); err != nil {
-		return report, err
-	}
 	raw, err := readPrivate(filepath.Join(d.destination(), pvcRecoveryReportName), 4096)
 	if err != nil || decodeSiteJSON(raw, &report) != nil {
 		return PVCRecoveryReport{}, errPVCFiles
 	}
-	expected, ok := d.plan.Report(operation, fingerprint, report.ReadBackAt)
-	if !ok || expected != report || report.ReadBackAt.After(time.Now()) {
+	var tree string
+	if report.Format == pvcRecoveryTreeFormat {
+		tree, err = d.restoredTreeDigest(ctx, d.destination())
+	} else {
+		err = d.readSample(ctx, d.destination())
+	}
+	if err != nil {
+		return report, err
+	}
+	if !d.plan.MatchesReport(operation, fingerprint, tree, report) || report.ReadBackAt.After(time.Now()) {
 		return PVCRecoveryReport{}, errPVCFiles
 	}
 	return report, d.checkMount()

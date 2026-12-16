@@ -171,6 +171,15 @@ func TestAcceptancePVCRecoveryApproval(t *testing.T) {
 			send(http.MethodPost, operation+"/authorize", "agent", authorization, 403, nil)
 			setReviewerRole("approver")
 			send(http.MethodPost, operation+"/authorize", "agent", authorization, 200, nil)
+			report.Format = 2
+			send(http.MethodPut, operation+"/receipt", "agent", receipt, 409, nil)
+			report.Format, report.TreeSHA256 = 1, strings.Repeat("a", 64)
+			send(http.MethodPut, operation+"/receipt", "agent", receipt, 409, nil)
+			if publish != nil {
+				report.Format = 2
+			} else {
+				report.TreeSHA256 = ""
+			}
 			report.TargetUID = "replacement"
 			send(http.MethodPut, operation+"/receipt", "agent", receipt, 409, nil)
 			report.TargetUID = current.Target.UID

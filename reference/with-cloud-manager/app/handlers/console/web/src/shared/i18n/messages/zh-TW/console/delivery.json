@@ -209,6 +209,7 @@
   "delivery.recovery_observed_rto": "實測 RTO",
   "delivery.recovery_data_time": "復原資料時間",
   "delivery.recovery_readback_time": "資料讀回時間",
+  "delivery.recovery_tree_digest": "復原目錄完整摘要",
   "delivery.recovery_file_digest": "站點檔案樣本摘要",
   "delivery.recovery_row_digest": "資料庫資料列樣本摘要",
   "delivery.recovery_within_objective": "實測 {{0}} 毫秒，目標 {{1}} 毫秒，達標",

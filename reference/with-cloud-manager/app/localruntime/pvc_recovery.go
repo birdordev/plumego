@@ -46,9 +46,8 @@ func (op Operation) checkPVCRecoveryEvidence(r OperationReceipt, now time.Time) 
 	plan, valid := op.Plan.pvcRecoveryPlan()
 	report := *r.PVCRecovery
 	report.ReadBackAt = report.ReadBackAt.UTC()
-	expected, ok := plan.Report(op.ID, op.Plan.SHA256, report.ReadBackAt)
 	const skew = 30 * time.Second
-	if !valid || !ok || report != expected || report.ObjectivesMet != (r.State == "restored") ||
+	if !valid || !plan.MatchesReport(op.ID, op.Plan.SHA256, report.TreeSHA256, report) || report.ObjectivesMet != (r.State == "restored") ||
 		report.ReadBackAt.Before(op.WriteAuthorizedAt.Add(-skew)) || report.ReadBackAt.After(now.Add(skew)) {
 		return nil, false
 	}

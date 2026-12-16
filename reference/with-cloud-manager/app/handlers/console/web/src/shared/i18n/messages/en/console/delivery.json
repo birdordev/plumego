@@ -209,6 +209,7 @@
   "delivery.recovery_observed_rto": "Observed RTO",
   "delivery.recovery_data_time": "Recovery data time",
   "delivery.recovery_readback_time": "Data readback time",
+  "delivery.recovery_tree_digest": "Restored directory digest",
   "delivery.recovery_file_digest": "Website sample digest",
   "delivery.recovery_row_digest": "Database row digest",
   "delivery.recovery_within_objective": "{{0}} ms of {{1}} ms, within objective",

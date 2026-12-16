@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -67,6 +69,7 @@ func TestVerifyPVCRecoveryArchive(t *testing.T) {
 				t.Fatalf("archive verification returned %v", err)
 			}
 			if tc.valid {
+				assertPVCRecoveryTree(t, data, plan, other.name)
 				cancelled, cancel := context.WithCancel(t.Context())
 				cancel()
 				if err := verifyPVCRecoveryArchive(cancelled, bytes.NewReader(data), plan); err == nil {
@@ -74,5 +77,47 @@ func TestVerifyPVCRecoveryArchive(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func assertPVCRecoveryTree(t *testing.T, data []byte, plan PVCRecoveryPlan, other string) {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "data")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected, extractErr := readPVCRecoveryArchive(t.Context(), bytes.NewReader(data), plan, root)
+	closeErr := root.Close()
+	if extractErr != nil || closeErr != nil {
+		t.Fatalf("staged archive: %v, close: %v", extractErr, closeErr)
+	}
+	recovery := pvcRecovery{plan: plan}
+	actual, err := recovery.restoredTreeDigest(t.Context(), dir)
+	if err != nil || actual != expected {
+		t.Fatalf("restored tree does not match archive: %v", err)
+	}
+	path := filepath.Join(target, other)
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original[0] ^= 1
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	actual, err = recovery.restoredTreeDigest(t.Context(), dir)
+	if err != nil || actual == expected {
+		t.Fatalf("equal-length non-sample drift did not change the tree digest: %v", err)
 	}
 }

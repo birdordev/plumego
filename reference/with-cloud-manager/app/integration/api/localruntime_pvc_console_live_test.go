@@ -160,13 +160,31 @@ func TestLivePVCRecoveryConsoleWorkflow(t *testing.T) {
 		return restored.Status == "succeeded"
 	})
 	if restored.Receipt == nil || restored.Receipt.PVCRecovery == nil || !onVolume.ObjectivesMet ||
-		onVolume.TargetUID != target.Target.UID || *restored.Receipt.PVCRecovery != onVolume || restored.Plan != *preview.Plan {
+		onVolume.Format != 2 || len(onVolume.TreeSHA256) != 64 || onVolume.TargetUID != target.Target.UID || *restored.Receipt.PVCRecovery != onVolume || restored.Plan != *preview.Plan {
 		t.Fatalf("unexpected recovered receipt: %+v", restored.Receipt)
 	}
 	data, err := os.ReadFile(filepath.Join(destination, "data", siteProfile.Recovery.Sample))
 	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != siteProfile.Recovery.SampleSHA256 {
 		t.Fatalf("independent readback did not match the sample: %v", err)
 	}
+	unexpected, err := os.CreateTemp(filepath.Join(destination, "data"), "unexpected-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unexpected.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, dispatched, err := delivery.ExecutePVCRecovery(t.Context(), profile, id, preview.Plan.SHA256, verified, false, nil); err == nil || dispatched {
+		t.Fatal("read-only reconciliation accepted a new file outside the approved sample")
+	}
+	if err := os.Remove(unexpected.Name()); err != nil {
+		t.Fatal(err)
+	}
+	recovered, dispatched, err := delivery.ExecutePVCRecovery(t.Context(), profile, id, preview.Plan.SHA256, verified, false, nil)
+	if err != nil || dispatched || recovered != onVolume {
+		t.Fatalf("reconciliation did not recover after removing the introduced file: %t %v", dispatched, err)
+	}
+
 }
 
 func awaitLiveConnectorWorkflow(t *testing.T, phase string, ready func() bool) {
