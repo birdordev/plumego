@@ -11,12 +11,14 @@ Object.defineProperty(globalThis, 'window', { value: { location }, configurable:
 after(() => { delete globalThis.location; delete globalThis.window })
 
 const cache = await mkdtemp(join(tmpdir(), 'plumego-workspace-stream-test.'))
+let addWorkspaceFiles, workspaceSelectionState, verifySelectedFile
 let sealManifest, readManifest, downloadWorkspaceBatch, transferWorkspaceDownload, writeWorkspaceDownload, sealDownloadIndex, decodeDownloadIndex, rangeSize
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, ws: false, watch: null } })
   try {
     const folder = '/src/features/local-runtime/files/'
+    ;({ addWorkspaceFiles, workspaceSelectionState, verifySelectedFile } = await server.ssrLoadModule(folder + 'workspace-selection.ts'))
     ;({ transferWorkspaceDownload, writeWorkspaceDownload } = await server.ssrLoadModule(folder + 'workspace-download-transfer.ts'))
     ;({ sealManifest, readManifest } = await server.ssrLoadModule(folder + 'workspace-download-manifests.ts'))
     ;({ downloadWorkspaceBatch } = await server.ssrLoadModule(folder + 'workspace-download-batch.ts'))
@@ -196,4 +198,36 @@ test('ZIP manifests bind the entire file selection, scope, expiry and batch ID t
   await assert.rejects(readManifest('scope', key, site, { ...row, expiresAt: row.expiresAt + 1 }))
   new Uint8Array(row.payload)[0] ^= 1
   await assert.rejects(readManifest('scope', key, site, row))
+})
+
+test('directory selection keeps hidden files, deduplicates page results and stops at the batch limit', () => {
+  const first = [{ path: 'site/index.html', size: 3 }, { path: 'site/empty', size: 0 }]
+  const second = Array.from({ length: 25 }, (_, i) => ({ path: 'site/file' + i, size: 1 }))
+  const state = workspaceSelectionState(first, second)
+  assert.equal(state.hidden, 2)
+  assert.equal(state.pending.length, 18)
+  const selection = addWorkspaceFiles(first, [...first, ...second])
+  assert.equal(selection.length, 20)
+  assert.equal(workspaceSelectionState(selection, first).bytes, 21)
+  assert.deepEqual(workspaceSelectionState(selection, second).withoutPage, first)
+  assert.deepEqual(workspaceSelectionState(selection, []).withoutPage, selection)
+  assert.equal(workspaceSelectionState(selection, second).pending.length, 0)
+  assert.equal(first.length, 2)
+})
+
+test('directory selection blocks changed sizes and directories and checks off-page sources before drafting', async () => {
+  const file = { path: 'site/data', size: 10 }
+  for (const size of [-1, 0, 11]) {
+    const newListing = [{ path: file.path, size }]
+    assert.equal(workspaceSelectionState([file], newListing).changed, true)
+    assert.deepEqual(addWorkspaceFiles([file], newListing), [file])
+  }
+  const signal = new AbortController().signal
+  const read = async (_, site, path, received) => {
+    assert.equal(path, file.path)
+    assert.equal(received, signal)
+    return { sha256: revision, size: 11 }
+  }
+  await assert.rejects(verifySelectedFile('/files', {}, file, signal, read))
+  assert.equal((await verifySelectedFile('/files', {}, { ...file, size: 11 }, signal, read)).size, 11)
 })

@@ -52,3 +52,20 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.workspace-file-selection {
+  display: flex;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+  list-style: none;
+  padding: 0;
+  margin-block: 0.5rem;
+}
+.workspace-file-selection li {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.workspace-file-selection button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}

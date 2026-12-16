@@ -3,7 +3,9 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import { readArchiveManifest, submitWorkspaceArchive, validWorkspaceArchiveFiles, type WorkspaceArchiveInput } from '../delivery/api'
 import { supportsWorkspaceArchive, workspaceArchiveFormat } from '../delivery/workspace-archive-format'
-import { readWorkspaceDigestInfo, type WorkspaceSource } from './api'
+import { workspaceArchiveInputLimit, workspaceArchiveTreeLimit, type WorkspaceSource } from './api'
+import type { DownloadItem } from './workspace-download-batch'
+import { verifySelectedFile } from './workspace-selection'
 import { validWorkspaceTarget } from './workspace-path'
 import { allowsWorkspacePath } from './workspace-write-actions'
 import { forgetSubmissionReceipt, rememberSubmissionReceipt } from './workspace-submission-receipts'
@@ -11,9 +13,10 @@ import { forgetSubmissionReceipt, rememberSubmissionReceipt } from './workspace-
 export type WorkspaceArchiveAction = 'archive' | 'extract'
 const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
 
-export function WorkspaceArchiveForm({ action, target, site, paths, directory, close }: {
-  action: WorkspaceArchiveAction; target: string; site: WorkspaceSource; paths: string[]; directory: string; close: () => void
+export function WorkspaceArchiveForm({ action, target, site, selection, directory, close }: {
+  action: WorkspaceArchiveAction; target: string; site: WorkspaceSource; selection: DownloadItem[]; directory: string; close: () => void
 }) {
+  const paths = selection.map((item) => item.path)
   const [destination, setDestination] = useState(directory === '.' ? '' : directory + '/')
   const [draft, setDraft] = useState<WorkspaceArchiveInput>()
   const [operationID, setOperationID] = useState('')
@@ -21,6 +24,9 @@ export function WorkspaceArchiveForm({ action, target, site, paths, directory, c
   const [busy, setBusy] = useState(false)
   const active = useRef<AbortController>(null)
   useEffect(() => () => active.current?.abort(), [])
+  const legacy = draft !== undefined && draft.files[0]?.size === undefined
+  const fileLimit = legacy ? 16 : workspaceArchiveInputLimit / 1024 / 1024
+  const totalLimit = legacy ? 64 : workspaceArchiveTreeLimit / 1024 / 1024
   const creating = action === 'archive'
   const pathsAllowed = allowsWorkspacePath(site, action, destination) &&
     paths.every((source) => allowsWorkspacePath(site, action, source, 'sources'))
@@ -47,7 +53,7 @@ export function WorkspaceArchiveForm({ action, target, site, paths, directory, c
 
   async function prepare(signal: AbortSignal) {
     const files = []
-    for (const path of paths) files.push({ path, ...(await readWorkspaceDigestInfo(target, site, path, signal)) })
+    for (const file of selection) files.push({ path: file.path, ...(await verifySelectedFile(target, site, file, signal)) })
     if (!validWorkspaceArchiveFiles(files)) throw new Error(translate('workspace_files.archive_size_invalid'))
     setDraft({ id: crypto.randomUUID(), workspace: site.name, generation: site.generation, action, target: destination, files })
   }
@@ -69,7 +75,8 @@ export function WorkspaceArchiveForm({ action, target, site, paths, directory, c
 
   return <section>
     <h4>{creating ? translate('workspace_files.archive_title') : translate('workspace_files.extract_title')}</h4>
-    <p>{creating ? translate('workspace_files.archive_note') : translate('workspace_files.extract_note')}</p>
+    <p>{creating ? translate('workspace_files.archive_note', fileLimit, totalLimit)
+      : translate('workspace_files.extract_note', fileLimit, totalLimit)}</p>
     <label>{creating ? translate('workspace_files.archive_target') : translate('workspace_files.extract_target')}
       <input value={destination} onChange={({ target }) => setDestination(target.value)} maxLength={512} disabled={busy || !!draft}
         placeholder={creating ? site.archive_tar_gzip

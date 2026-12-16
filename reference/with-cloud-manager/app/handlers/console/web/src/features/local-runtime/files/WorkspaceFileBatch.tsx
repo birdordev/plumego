@@ -3,7 +3,9 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import type { LocalOperation } from '../delivery/api'
 import { validWorkspaceTarget } from './workspace-path'
-import { readWorkspaceDigestInfo, type WorkspaceSource } from './api'
+import type { WorkspaceSource } from './api'
+import type { DownloadItem } from './workspace-download-batch'
+import { verifySelectedFile } from './workspace-selection'
 import { allowsWorkspacePath } from './workspace-write-actions'
 import { submitTrackedWorkspaceBatch, type WorkspaceBatchDraft } from './workspace-tracked-batch'
 
@@ -15,9 +17,10 @@ function targetPath(directory: string, source: string) {
   return directory === '.' ? name : directory + '/' + name
 }
 
-export function WorkspaceFileBatch({ action, target, site, paths, close }: {
-  action: WorkspaceFileBatchAction; target: string; site: WorkspaceSource; paths: string[]; close: () => void
+export function WorkspaceFileBatch({ action, target, site, selection, close }: {
+  action: WorkspaceFileBatchAction; target: string; site: WorkspaceSource; selection: DownloadItem[]; close: () => void
 }) {
+  const paths = selection.map((item) => item.path)
   const [destination, setDestination] = useState('')
   const [names, setNames] = useState(() => new Map<string, string>())
   const [draft, setDraft] = useState<WorkspaceBatchDraft>()
@@ -46,8 +49,8 @@ export function WorkspaceFileBatch({ action, target, site, paths, close }: {
 
   async function prepare(signal: AbortSignal) {
     const items = []
-    for (const path of paths) {
-      items.push({ id: crypto.randomUUID(), path, ...(await readWorkspaceDigestInfo(target, site, path, signal)) })
+    for (const file of selection) {
+      items.push({ id: crypto.randomUUID(), path: file.path, ...(await verifySelectedFile(target, site, file, signal)) })
     }
     const scope = { workspace: site.name, generation: site.generation }
     setDraft(transferring ? { action: action === 'copy' ? 'copy' : 'move', payload: { ...scope,

@@ -50,6 +50,7 @@ export function WorkspaceDownloadBatch({ target, site, items, close, manifestID 
   }
   return <section>
     <p>{translate('workspace_files.zip_note', items.length, limit / 1024 / 1024)}</p>
+    <ul>{items.map(({ path }) => <li key={path}><bdi>{path}</bdi></li>)}</ul>
     {progress.path && <p><bdi>{progress.path}</bdi> <progress max={size || 1} value={progress.bytes}
       aria-label={translate('workspace_files.download_progress')} /></p>}
     {warning && <p role="status">{translate('workspace_files.download_checkpoint_warning')}</p>}

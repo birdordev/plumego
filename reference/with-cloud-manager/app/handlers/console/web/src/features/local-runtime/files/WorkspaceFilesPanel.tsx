@@ -40,7 +40,7 @@ export function WorkspaceFilesPanel({ connector, canManage }: { connector: strin
         {translate('workspace_history.title')}
       </button> : null}
       {canSeeHistory && history && <WorkspaceOperationHistory key={target + '/' + site.name} connector={connector} workspace={site.name} />}
-      <WorkspaceDirectory key={JSON.stringify([target, site.name, site.generation, site.read_paths])} target={target} site={site} />
+      <WorkspaceDirectory key={JSON.stringify([target, site.name, site.generation, site.read_paths, site.write_paths, site.write_actions, site.copy, site.move, site.archive, site.archive_tar_gzip, site.recycle])} target={target} site={site} />
     </> : null}
   </section>
 }
