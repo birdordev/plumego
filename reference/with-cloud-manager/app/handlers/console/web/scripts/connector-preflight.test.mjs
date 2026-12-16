@@ -11,11 +11,12 @@ Object.defineProperty(globalThis, 'window', { value: { location }, configurable:
 after(() => { delete globalThis.location; delete globalThis.window })
 
 const cache = await mkdtemp(join(tmpdir(), 'plumego-connector-preflight-test.'))
-let defineConnectorPreflight
+let defineConnectorPreflight, localOperation
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, ws: false, watch: null } })
   try {
+    ;({ localOperation } = await server.ssrLoadModule('/src/features/local-runtime/delivery/api.ts'))
     ;({ defineConnectorPreflight } = await server.ssrLoadModule('/src/features/local-runtime/delivery/connector-preflight-api.ts'))
   } finally {
     await server.close()
@@ -68,4 +69,29 @@ test('both submission and read-only reconciliation require the original ID and d
     ['POST', connector + '/project-release-preflights/' + id + '/submit', JSON.stringify({ sha256 })],
     ['GET', connector + '/operations/' + id, undefined],
   ])
+})
+
+test('Compose version rejection requires the approved probe and matching service evidence', () => {
+  const release = { project: 'billing', action: 'install', version: 'v2', runtime: 'podman' }
+  const spec = {
+    readiness_version: 'v2',
+    target: { ...release, template: 'web', loopback_port: 18982, generation: sha256, bundle_sha256: sha256 },
+    resolved: { ...release, services: ['web'], config_sha256: sha256, engine_sha256: sha256, plan_sha256: sha256 },
+    config_diff: { baseline: 'initial', changes: [] },
+    instances_sha256: sha256, dependencies_sha256: sha256,
+    images: [{ service: 'web', reference: 'localhost/web@sha256:' + sha256 }],
+  }
+  const approved = { ...plan, kind: 'compose', action: release.action, version: release.version, manifest: JSON.stringify(spec) }
+  const service = { service: 'web', state: 'running', health: 'healthy', container_id: sha256, image_id: sha256 }
+  const compose = { configuration_sha256: sha256, services: [service] }
+  const receipt = { sha256, status: 'rejected', state: 'compose_version_mismatch', compose }
+  const row = { ...operation, plan: approved, receipt, status: 'rejected' }
+  assert.equal(localOperation.safeParse(row).success, true)
+  for (const change of [{ receipt: { ...receipt, compose: undefined } }, { status: 'succeeded' },
+    { receipt: { ...receipt, compose: { ...compose, services: [{ ...service, health: 'unknown' }] } } },
+    { receipt: { ...receipt, compose: { ...compose, configuration_sha256: 'b'.repeat(64) } } },
+    { plan: { ...approved, manifest: JSON.stringify({ ...spec, readiness_version: undefined }) } },
+    { plan: { ...approved, manifest: JSON.stringify({ ...spec, readiness_version: 'v1' }) } }]) {
+    assert.equal(localOperation.safeParse({ ...row, ...change }).success, false)
+  }
 })

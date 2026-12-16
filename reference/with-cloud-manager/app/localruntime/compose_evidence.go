@@ -125,6 +125,9 @@ func (r *ComposeDeploymentEvidence) valid(approved composeCatalogManifest, state
 	if r == nil || r.Configuration != approved.Resolved.ConfigSHA256 {
 		return false
 	}
+	if state == composeVersionMismatch && approved.ReadinessVersion == "" {
+		return false
+	}
 	if approved.Uninstall != nil {
 		return state == composeUninstalled && r.Services != nil && len(r.Services) == 0 && r.Uninstall != nil &&
 			r.Uninstall.same(*approved.Uninstall)
@@ -147,7 +150,7 @@ func (r *ComposeDeploymentEvidence) valid(approved composeCatalogManifest, state
 			return false
 		}
 		switch state {
-		case "running":
+		case "running", composeVersionMismatch:
 			if service.State != "running" || service.Health != "none" && service.Health != "healthy" {
 				return false
 			}
@@ -180,12 +183,15 @@ func (r *ComposeDeploymentEvidence) valid(approved composeCatalogManifest, state
 
 func (p OperationPlan) acceptsComposeEvidence(receipt OperationReceipt) bool {
 	needsReadback := receipt.Status == operationSucceeded ||
-		receipt.Status == operationRejected && receipt.State == composeDeploymentFailed
+		receipt.Status == operationRejected && (receipt.State == composeDeploymentFailed || receipt.State == composeVersionMismatch)
 	if p.Kind != "compose" || !p.composeCatalogBound() || !needsReadback {
 		return receipt.Compose == nil
 	}
 	approved, valid := p.composeCatalogManifest()
 	if !valid {
+		return false
+	}
+	if receipt.State == composeVersionMismatch && (approved.ReadinessVersion == "" || approved.Diff == nil) {
 		return false
 	}
 	if approved.Diff == nil && approved.Uninstall == nil {

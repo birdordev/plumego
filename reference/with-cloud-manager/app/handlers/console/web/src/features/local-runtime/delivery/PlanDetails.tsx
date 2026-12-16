@@ -130,6 +130,9 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
           {compose.pull_images?.includes(service) && <> <small>{translate('delivery.compose_catalog_pull_after_approval')}</small></>}
         </li>)}</ul>],
     )
+    if (compose.readiness_version && compose.target.action !== 'stop') {
+      fields.push([translate('delivery.compose_readiness_version'), <code>{compose.readiness_version}</code>])
+    }
     if (compose.external_volumes?.length) fields.push([translate('delivery.compose_catalog_volumes'),
       <ul>{compose.external_volumes.map((name) => <li key={name}><bdi>{name}</bdi></li>)}</ul>])
   }

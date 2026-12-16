@@ -12,6 +12,13 @@ import (
 	"with-cloud-manager/app/delivery"
 )
 
+const composeVersionMismatch = "compose_version_mismatch"
+
+type composeMismatch struct{ container, started string }
+
+func (*composeMismatch) Error() string { return "Compose application version did not converge" }
+func (*composeMismatch) Unwrap() error { return ErrConflict }
+
 type composeVersionProbe struct {
 	service, path, version string
 	port                   int
@@ -67,10 +74,23 @@ func (p composeVersionProbe) verify(ctx context.Context, client *http.Client, co
 	defer cancel()
 	ticker := time.NewTicker(300 * time.Millisecond)
 	defer ticker.Stop()
+	// 仅连续收到明确的其他版本且已给应用充分启动时间，才能判定版本不符。
+	started := time.Now()
+	consecutive := 0
+	mismatch := false
 	for {
 		err := delivery.CheckComposeVersion(ctx, p.port, p.path, p.version)
 		if err == nil {
 			break
+		}
+		if errors.Is(err, delivery.ErrComposeVersionMismatch) {
+			consecutive++
+			if consecutive >= 3 && time.Since(started) >= 5*time.Second {
+				mismatch = true
+				break
+			}
+		} else {
+			consecutive = 0
 		}
 		select {
 		case <-ctx.Done():
@@ -82,5 +102,34 @@ func (p composeVersionProbe) verify(ctx context.Context, client *http.Client, co
 	if err != nil || !after.ready() || before.State.StartedAt != after.State.StartedAt || after.Config.Labels[delivery.ComposeVersionProbeLabel] != label {
 		return errors.Join(ErrConflict, err)
 	}
-	return verifyComposeCatalogPort(ctx, client, container.ID, p.port)
+	if err := verifyComposeCatalogPort(ctx, client, container.ID, p.port); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if mismatch {
+		return &composeMismatch{container.ID, before.State.StartedAt}
+	}
+	return nil
+}
+
+func (m *composeMismatch) verifyEvidence(ctx context.Context, client *http.Client, evidence *ComposeDeploymentEvidence) error {
+	if evidence == nil {
+		return ErrConflict
+	}
+	for _, service := range evidence.Services {
+		if service.Service != "web" || service.ContainerID != m.container {
+			continue
+		}
+		var current composeContainerInspection
+		if err := dockerGet(ctx, client, "http://docker", "/containers/"+m.container+"/json", "", &current); err != nil {
+			return err
+		}
+		if current.ID != m.container || !current.ready() || current.State.StartedAt != m.started {
+			return ErrConflict
+		}
+		return nil
+	}
+	return ErrConflict
 }

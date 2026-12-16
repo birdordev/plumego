@@ -155,6 +155,7 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   process_not_dispatched: translate('host_process.not_dispatched'),
   boot_enabled: translate('host_service.boot_enabled'),
   boot_disabled: translate('host_service.boot_disabled'),
+  compose_version_mismatch: translate('delivery.compose_version_mismatch'),
   compose_deployment_failed: translate('delivery.compose_deployment_failed'),
   compose_image_preparation_failed: translate('delivery.compose_image_preparation_failed'),
   paused: translate('delivery.container_paused'),

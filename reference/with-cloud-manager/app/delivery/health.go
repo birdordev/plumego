@@ -10,6 +10,9 @@ import (
 	"time"
 )
 
+// ErrComposeVersionMismatch 表示 HTTP 200 返回了格式合法但不同的业务版本。
+var ErrComposeVersionMismatch = errors.New("unexpected Compose application version")
+
 type Health struct {
 	Application string    `json:"application"`
 	Version     string    `json:"version"`
@@ -43,8 +46,10 @@ func CheckComposeVersion(ctx context.Context, port int, path, version string) er
 	return err
 }
 
+func ValidComposeReadinessVersion(version string) bool { return versionPattern.MatchString(version) }
+
 func ValidComposeVersionProbe(path, version string) bool {
-	return healthPattern.MatchString(path) && !strings.Contains(path, "//") && !strings.Contains(path, "..") && versionPattern.MatchString(version)
+	return healthPattern.MatchString(path) && !strings.Contains(path, "//") && !strings.Contains(path, "..") && ValidComposeReadinessVersion(version)
 }
 
 func checkLoopbackHealth(ctx context.Context, upstream, path, version string) (status int, retErr error) {
@@ -64,7 +69,14 @@ func checkLoopbackHealth(ctx context.Context, upstream, path, version string) (s
 	}
 	if version != "" {
 		body, err := io.ReadAll(io.LimitReader(res.Body, 67))
-		if err != nil || res.StatusCode != http.StatusOK || (string(body) != version && string(body) != version+"\n" && string(body) != version+"\r\n") {
+		actual := strings.TrimSuffix(string(body), "\r\n")
+		if actual == string(body) {
+			actual = strings.TrimSuffix(actual, "\n")
+		}
+		if err == nil && res.StatusCode == http.StatusOK && actual != version && versionPattern.MatchString(actual) {
+			return res.StatusCode, ErrComposeVersionMismatch
+		}
+		if err != nil || res.StatusCode != http.StatusOK || actual != version {
 			return res.StatusCode, errors.Join(errors.New("application version check failed"), err)
 		}
 	}

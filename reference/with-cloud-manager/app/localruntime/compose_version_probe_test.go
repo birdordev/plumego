@@ -98,4 +98,17 @@ func TestComposeProbeRejectsRestartDuringHTTPReadback(t *testing.T) {
 	if err := probe.verify(t.Context(), client, container, before); !queried.Load() || !errors.Is(err, ErrConflict) {
 		t.Fatalf("different container generation confirmed the previous probe: %v", err)
 	}
+	mismatch := composeMismatch{container.ID, "first"}
+	proof := &ComposeDeploymentEvidence{Services: []ComposeInstanceEvidence{{Service: "web", ContainerID: container.ID}}}
+	if err := mismatch.verifyEvidence(t.Context(), client, proof); !errors.Is(err, ErrConflict) {
+		t.Fatal("restart after failed probe confirmed stale evidence")
+	}
+	mismatch.started = "restarted"
+	if err := mismatch.verifyEvidence(t.Context(), client, proof); err != nil {
+		t.Fatal(err)
+	}
+	proof.Services[0].ContainerID = strings.Repeat("b", 64)
+	if err := mismatch.verifyEvidence(t.Context(), client, proof); !errors.Is(err, ErrConflict) {
+		t.Fatal("replacement confirmed stale evidence")
+	}
 }

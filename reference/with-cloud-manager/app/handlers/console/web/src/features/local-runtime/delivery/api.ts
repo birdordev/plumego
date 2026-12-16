@@ -424,6 +424,17 @@ export const localOperation = z.object({
   if (plan.kind === 'site-project-release' && plan.action === 'reclaim-data' && status === 'succeeded') {
     return receipt?.state === 'data_reclaimed'
   }
+  if (receipt?.state === 'compose_version_mismatch') {
+    const approved = readComposeCatalogManifest(plan.manifest)
+    const proof = receipt.compose
+    return plan.kind === 'compose' && ['install', 'recreate', 'rollback'].includes(plan.action) &&
+      status === 'rejected' && receipt.status === status && receipt.sha256 === plan.sha256 &&
+      !!approved?.readiness_version && !!proof && !proof.uninstall &&
+      proof.configuration_sha256 === approved.resolved.config_sha256 &&
+      proof.services.length === approved.images.length && proof.services.every((service, index) =>
+        service.service === approved.images[index].service && service.state === 'running' &&
+        (service.health === 'none' || service.health === 'healthy'))
+  }
   const proof = receipt?.compose?.uninstall
   if (plan.kind !== 'compose' || plan.action !== 'uninstall' || status !== 'succeeded') return !proof
   const manifest = readComposeCatalogManifest(plan.manifest)

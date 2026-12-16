@@ -46,6 +46,17 @@ func TestComposeEvidenceChecksConfigImageIdentityAndTerminalState(t *testing.T) 
 	}
 	result.Configuration = config
 	plan.Target.Action = "recreate"
+	if result.valid(plan, composeVersionMismatch) {
+		t.Fatal("accepted version failure without approved probe")
+	}
+	plan.ReadinessVersion = "v2"
+	if !result.valid(plan, composeVersionMismatch) {
+		t.Fatal("healthy engine evidence for version failure rejected")
+	}
+	result.Services[0].Health = "unknown"
+	if result.valid(plan, composeVersionMismatch) {
+		t.Fatal("uncertain health accepted as a confirmed version failure")
+	}
 	result.Services[0].Health = "unhealthy"
 	if !result.valid(plan, composeDeploymentFailed) {
 		t.Fatal("failed deployment evidence was rejected")

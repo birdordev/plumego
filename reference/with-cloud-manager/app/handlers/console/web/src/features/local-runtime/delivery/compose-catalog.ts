@@ -46,6 +46,7 @@ export function readComposeVolumeCatalogManifest(raw: string | undefined) {
 }
 
 const manifest = z.strictObject({
+  readiness_version: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/u).optional(),
   target,
   resolved: z.strictObject({
     runtime: z.literal('podman').optional(), project: label, version, action,
@@ -61,7 +62,9 @@ const manifest = z.strictObject({
   configuration_edit: z.strictObject({ anchor: target, draft: composeDraft }).optional(),
   external_volumes: z.array(label).max(4).optional(),
   uninstall: composeUninstall.optional(),
-}).refine(({ target, resolved, images, current_config_sha256, pull_images, config_diff, configuration_edit, uninstall, external_volumes }) =>
+}).refine(({ readiness_version, target, resolved, images, current_config_sha256, pull_images, config_diff, configuration_edit, uninstall, external_volumes }) =>
+  (!readiness_version || (config_diff && ['web', 'web-postgres'].includes(target.template) &&
+    resolved.services.includes('web') && (readiness_version === target.version || /^cfg-[a-f0-9]{60}$/u.test(target.version)))) &&
   target.project === resolved.project && target.version === resolved.version && target.action === resolved.action &&
   (!target.engine_sha256 || target.engine_sha256 === resolved.engine_sha256) &&
   target.runtime === (resolved.runtime ?? 'docker') && resolved.services.length === images.length &&

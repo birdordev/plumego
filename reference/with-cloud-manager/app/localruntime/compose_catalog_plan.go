@@ -14,6 +14,7 @@ type composeCatalogImage struct {
 }
 
 type composeCatalogManifest struct {
+	ReadinessVersion string                `json:"readiness_version,omitempty"`
 	Target           composeCatalogTarget  `json:"target"`
 	Resolved         ComposePlan           `json:"resolved"`
 	InstancesSHA     string                `json:"instances_sha256"`
@@ -43,6 +44,10 @@ func (p OperationPlan) composeCatalogManifest() (composeCatalogManifest, bool) {
 		!validComposeCatalogState(p.Action, m.Resolved.ConfigSHA256, m.CurrentConfigSHA) ||
 		!validComposeCatalogResources(m) || !m.Diff.valid(p.Action, m.CurrentConfigSHA) || !m.validEdit() ||
 		!m.validUninstall(p.BaselineSHA256) {
+		return m, false
+	}
+	if v := m.ReadinessVersion; v != "" && (m.Diff == nil || m.Target.Template != "web" && m.Target.Template != "web-postgres" ||
+		!delivery.ValidComposeReadinessVersion(v) || !delivery.IsComposeRevision(p.Version) && v != p.Version || !slices.Contains(m.Resolved.Services, "web")) {
 		return m, false
 	}
 	resolved := m.Resolved

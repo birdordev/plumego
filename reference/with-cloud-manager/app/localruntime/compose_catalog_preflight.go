@@ -231,7 +231,7 @@ func prepareComposeCandidate(ctx context.Context, cfg collectorConfig, work comp
 	if err != nil {
 		return nil, err
 	}
-	resolved, err := describeComposePlan(profile, target.Action, raw)
+	resolved, probe, err := resolveComposePlan(profile, target.Action, raw)
 	if err != nil {
 		return nil, errors.Join(ErrConflict, err)
 	}
@@ -274,6 +274,12 @@ func prepareComposeCandidate(ctx context.Context, cfg collectorConfig, work comp
 	m := composeCatalogManifest{Target: target, Resolved: resolved, CurrentConfigSHA: state.configuration,
 		InstancesSHA: state.instances, DependenciesSHA: dependencies.fingerprint(images),
 		Images: images, ExternalVolumes: dependencies.external, PullImages: pending, Diff: &diff, Edit: edit}
+	if probe != nil {
+		if probe.service != "web" || probe.port != target.LoopbackPort {
+			return nil, ErrConflict
+		}
+		m.ReadinessVersion = probe.version
+	}
 	body, err := json.Marshal(m)
 	if err != nil {
 		return nil, err

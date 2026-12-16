@@ -14,5 +14,7 @@
   "delivery.compose_catalog_prepare": "生成预检",
   "delivery.compose_deployment_failed": "部署失败",
   "delivery.compose_catalog_pull_after_approval": "审批后从私有仓库拉取",
-  "delivery.compose_image_preparation_failed": "镜像准备失败，发布未执行"
+  "delivery.compose_image_preparation_failed": "镜像准备失败，发布未执行",
+  "delivery.compose_readiness_version": "HTTP 探针预期版本",
+  "delivery.compose_version_mismatch": "应用持续返回其他版本，请核对后单独审批回滚"
 }

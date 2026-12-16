@@ -17,6 +17,10 @@ func TestComposeVersionHealth(t *testing.T) {
 			if _, err := w.Write([]byte("v1\r\n")); err != nil {
 				t.Error(err)
 			}
+		case "/other":
+			if _, err := w.Write([]byte("v2\n")); err != nil {
+				t.Error(err)
+			}
 		case "/redirect":
 			http.Redirect(w, r, "/ok", http.StatusFound)
 		case "/empty":
@@ -40,9 +44,12 @@ func TestComposeVersionHealth(t *testing.T) {
 		t.Fatal("static template cannot attest a release")
 	}
 	app.Template, app.Title = "web", ""
-	for _, path := range []string{"/ok", "/wrong", "/empty", "/redirect", "/large"} {
+	for _, path := range []string{"/ok", "/other", "/wrong", "/empty", "/redirect", "/large"} {
 		app.HealthPath = path
 		got, err := CheckHealth(t.Context(), ComposeBundle{Application: app, Target: target})
+		if errors.Is(err, ErrComposeVersionMismatch) != (path == "/other") {
+			t.Fatalf("incorrect mismatch classification for %s: %v", path, err)
+		}
 		if got.Healthy != (path == "/ok") || (err == nil) != got.Healthy || err != nil && strings.Contains(err.Error(), "private response") {
 			t.Fatalf("version health %s: %v %v", path, got, err)
 		}

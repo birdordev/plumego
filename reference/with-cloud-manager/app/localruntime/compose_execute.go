@@ -151,6 +151,9 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 	if err != nil || described.PlanSHA256 != expected || described.ArtifactDigest() != plan.ArtifactSHA256 {
 		return "", false, nil, operationError("plan", errors.Join(errComposePlan, err))
 	}
+	if catalog.ReadinessVersion != "" && (probe == nil || probe.service != "web" || probe.port != catalog.Target.LoopbackPort || probe.version != catalog.ReadinessVersion) {
+		return "", false, nil, operationError("plan", ErrConflict)
+	}
 	if catalog.Uninstall != nil {
 		return executeComposeUninstall(ctx, config, profile, client, catalog, raw, execute, op.WriteAuthorizedAt != nil, beforeWrite)
 	}
@@ -248,6 +251,20 @@ func composeOperation(ctx context.Context, config collectorConfig, op Operation,
 		writeErr = operationError("engine_write", runComposeAction(ctx, frozen, plan.Action))
 	}
 	state, err := observeCompose(ctx, client, described, stamp, probe)
+	var mismatch *composeMismatch
+	if errors.As(err, &mismatch) && catalog.ReadinessVersion != "" && stamp != "" && writeErr == nil && (execute || op.WriteAuthorizedAt != nil) {
+		evidence, proofErr := composeExecutionEvidence(ctx, client, catalog, stamp, composeVersionMismatch, tuning)
+		if proofErr == nil {
+			proofErr = mismatch.verifyEvidence(ctx, client, evidence)
+		}
+		if proofErr == nil {
+			if engineErr := profile.verifyEngine(ctx, client); engineErr != nil {
+				return "", execute, nil, operationError("engine", engineErr)
+			}
+			return composeVersionMismatch, execute, evidence, operationError("readback", err)
+		}
+		return "", execute, nil, operationError("readback", errors.Join(err, proofErr))
+	}
 	if err != nil {
 		return "", execute, nil, errors.Join(writeErr, operationError("readback", err))
 	}

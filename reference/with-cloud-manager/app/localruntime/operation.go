@@ -688,7 +688,7 @@ func (p OperationPlan) rejectionObserved(state string) bool {
 		return ok && len(manifest.PullImages) != 0
 	}
 	return p.rollbackObserved(state) || p.gatewayReleaseBound() && state == gatewayReleaseNotDispatched || p.Kind == siteQuarantineKind && state == quarantineNotDispatched || p.firewallBound() && state == firewallNotDispatched || p.Kind == SiteRecoveryDrillKind && state == recoveryObjectivesMissed ||
-		p.composeCatalogBound() && state == composeDeploymentFailed && (p.Action == "install" || p.Action == "recreate" || p.Action == "rollback") ||
+		p.composeCatalogBound() && (state == composeDeploymentFailed || state == composeVersionMismatch) && (p.Action == "install" || p.Action == "recreate" || p.Action == "rollback") ||
 		p.Kind == projectRuntimeInstallKind && state == runtimeInstallNotDispatched ||
 		p.Kind == nativeLNMPPackageKind && state == nativeLNMPPackageNotDispatched ||
 		p.Kind == nativeLNMPDatabaseKind && state == nativeLNMPDatabaseNotDispatched ||

@@ -14,5 +14,7 @@
   "delivery.compose_catalog_prepare": "產生預檢",
   "delivery.compose_deployment_failed": "部署失敗",
   "delivery.compose_catalog_pull_after_approval": "核准後從私有倉庫拉取",
-  "delivery.compose_image_preparation_failed": "映像準備失敗，未執行部署"
+  "delivery.compose_image_preparation_failed": "映像準備失敗，未執行部署",
+  "delivery.compose_readiness_version": "HTTP 探針預期版本",
+  "delivery.compose_version_mismatch": "應用程式持續回傳其他版本，請核對後單獨審批回復版本"
 }

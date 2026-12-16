@@ -14,5 +14,7 @@
   "delivery.compose_catalog_prepare": "Run preflight",
   "delivery.compose_deployment_failed": "Deployment failed",
   "delivery.compose_catalog_pull_after_approval": "Pull from private registry after approval",
-  "delivery.compose_image_preparation_failed": "Image preparation failed before deployment"
+  "delivery.compose_image_preparation_failed": "Image preparation failed before deployment",
+  "delivery.compose_readiness_version": "Expected HTTP version",
+  "delivery.compose_version_mismatch": "Application kept returning another version. Review the deployment before approving a separate rollback."
 }
