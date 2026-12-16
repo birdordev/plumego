@@ -511,6 +511,8 @@ Chrome 在 500 像素宽度验证简体中文、繁体中文及英文的主机�
 
 ## 备份仓库周月保留验收记录
 
+独立 PostgreSQL、TLS SMTP 和签名 Webhook 接收端通过 `TestAcceptanceLocalProtectionScheduleAlerts`。分别注入快照数量和字节超限，重复评估只产生一条活动告警。完整读回后恢复，两种通知渠道各收到一次触发和一次恢复，均保留对应原因。普通失败、逾期和执行中断的邮件没有附加配额提示。另通过投递重试与迁移就绪竞态测试。Chrome 390 × 844 以接口夹具验证三语告警详情中的四类原因。见[告警规则](docs/operations/alert-rule-catalog.md)。
+
 独立 PostgreSQL 和 TLS 测试服务运行 `TestAcceptanceLocalProtectionStatus`，使用真实连接器和站点目录。先完成一次备份，再分别限制快照数量、仓库字节数，最后模拟源目录缺失。验证控制台 API 区分两种配额限制、普通错误清除旧原因、上一份成功回执保留、私有目录路径未上报。计划告警和首次运行截止时间测试通过。Chrome 390 × 844 使用三语夹具验证两种配额提示和普通失败。见[控制台备份计划](docs/operations/remote-snapshot-catalog.md#在控制台查看备份计划)。
 
 2026-12-17 使用 rclone v1.71.1 在本机启动隔离的 S3、SFTP、WebDAV 服务，运行 `TestLiveRemoteSnapshotRetention` 和 `TestLiveEncryptedSnapshotCatalog` 的竞态测试。站外预览继承本地仓库固定的同编号基线，拒绝新增保护前的审批。指定摘要与远端不符时禁止回收，当前前缀中不存在的本地编号不影响该前缀。恢复原策略后完成回收及受保护制品读回。另验证断点读取、错误前缀和中断发布。见[站外保护项核对](docs/operations/remote-snapshot-catalog.md#保护项核对)。

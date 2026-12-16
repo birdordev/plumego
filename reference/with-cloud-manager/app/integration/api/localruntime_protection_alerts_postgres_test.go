@@ -43,7 +43,17 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 	if err := store.Register(ctx, sink); err != nil {
 		t.Fatal(err)
 	}
-	publisher, err := dispatch.NewPublisher(ctx, store, []dispatch.Destination{sink}, hook.Client())
+	mail, rejectMail, messages := failedAlertSMTP(t)
+	rejectMail.Store(false)
+	mailSink, err := dispatch.NewDestination(dispatch.Config{ID: "backup-mail", Tenant: "tenant", Project: "project",
+		SMTP: &mail, IncludeAlerts: true, AlertGroup: "backups"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Register(ctx, mailSink); err != nil {
+		t.Fatal(err)
+	}
+	publisher, err := dispatch.NewPublisher(ctx, store, []dispatch.Destination{sink, mailSink}, hook.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,19 +194,30 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 	firstSuccess.LastSuccess = &firstSuccess.Current
 	report(first(&firstSuccess))
 	evaluate(4, "resolved", "overdue", "aligned")
-	awaitNotifications := func(total, unread int) {
+	awaitNotifications := func(total, unread int, quota, trigger string) {
 		t.Helper()
-		waitDeliveryRows(t, db, "delivered_at", "project.alert.opened", total, "backup-test")
-		waitDeliveryRows(t, db, "delivered_at", "project.alert.resolved", total, "backup-test")
-		for range unread {
+		waitDeliveryRows(t, db, "delivered_at", "project.alert.opened", total*2, "backup-test", "backup-mail")
+		waitDeliveryRows(t, db, "delivered_at", "project.alert.resolved", total*2, "backup-test", "backup-mail")
+		for i := range unread {
 			select {
-			case <-events:
+			case event := <-events:
+				if quota != "" && (event.SourceStatus != quota || event.EventType != []string{"project.alert.opened", "project.alert.resolved"}[i]) {
+					t.Fatalf("签名通知中的配额原因或事件顺序不符：%+v", event)
+				}
 			case <-time.After(time.Second):
 				t.Fatal("signed alert did not arrive")
 			}
+			select {
+			case message := <-messages:
+				if trigger == "" && strings.Contains(message, "Trigger:") || trigger != "" && !strings.Contains(message, "Trigger: "+trigger) {
+					t.Fatal("备份告警邮件的配额提示不符")
+				}
+			case <-time.After(time.Second):
+				t.Fatal("未收到备份通知邮件")
+			}
 		}
 	}
-	awaitNotifications(4, 8)
+	awaitNotifications(4, 8, "", "")
 
 	interrupted := currentFailure
 	interrupted.Current = delivery.ProtectionAttempt{Slot: newSlot, StartedAt: now.Add(-10 * time.Second), State: "running"}
@@ -238,7 +259,36 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 	if len(timeline.Items) != 0 {
 		t.Fatalf("backup alerts escaped their connector: %+v", timeline.Items)
 	}
-	awaitNotifications(5, 2)
+	awaitNotifications(5, 2, "", "")
+
+	for i, tc := range []struct{ code, trigger string }{
+		{"snapshot_count", "Snapshot count limit reached"},
+		{"snapshot_bytes", "Snapshot byte limit exceeded"},
+	} {
+		start := now.Add(time.Duration(-20+i*5) * time.Minute)
+		name := []string{"count", "bytes"}[i]
+		subject = "site/" + name
+		quotaReport := func(receipt delivery.ProtectionStatus) {
+			t.Helper()
+			receipt.Schedule = name
+			items := protectionAlertResources(receipt.Current.State, &receipt)
+			(*items)[0].Name = name
+			(*items)[0].ID = "protection-schedule/" + name
+			report(items)
+		}
+		failed := protectionAlertReceipt(start, start.Add(time.Minute), start.Add(24*time.Hour), "capture_failed")
+		failed.Current.QuotaLimit = tc.code
+		quotaReport(failed)
+		evaluate(6+i, "open", tc.code, "")
+		evaluate(6+i, "open", tc.code, "")
+		complete := protectionAlertReceipt(start, start.Add(2*time.Minute), start.Add(24*time.Hour), "complete")
+		complete.Current.BackupID = name + "-" + start.Format("20060102")
+		complete.Current.RemoteVerification = delivery.RemotePayloadVerified
+		complete.LastSuccess = &complete.Current
+		quotaReport(complete)
+		evaluate(6+i, "resolved", tc.code, "aligned")
+		awaitNotifications(6+i, 2, tc.code, tc.trigger)
+	}
 }
 
 func protectionAlertReceipt(slot, finished, next time.Time, state string) delivery.ProtectionStatus {

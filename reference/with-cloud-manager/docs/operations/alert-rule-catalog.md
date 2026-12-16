@@ -91,6 +91,8 @@
 
 `local_protection_schedule_unhealthy` 根据新鲜的连接器观测，在定时备份的本地采集失败、站外复制失败或错过计划时段 15 分钟时触发。每个连接器及计划只保留一条活动告警，接收组可按此规则订阅。为连接器配置计划文件和启用时间后，首份回执前也能检测逾期。恢复回执须晚于已记录的失败。只核对远端清单的回执可结案单纯逾期，已记录执行失败时须等待完整载荷校验。旧回执缺少校验范围时仍按原有时序条件判定。若曾错过计划时段，还须证明该时段或之后的执行已经成功。结案会保留成功回执的时段和完成时间，用于过滤迟到的旧故障。连接器掉线或观测过期时保留已有告警，撤销连接器或确认配置已移除时以监控结束结案。 [备份计划配置](remote-snapshot-catalog.md#在控制台查看备份计划)
 
+先应用迁移 `0480_local_protection_quota_alerts`，再升级 API、告警控制器、通知发布器和控制台。备份采集失败且回执包含配额原因时，新告警及签名 Webhook 的 `source_status` 为 `snapshot_count`（快照数量上限）或 `snapshot_bytes`（仓库剩余配额不足或单份快照过大）。旧回执与其他采集错误仍为 `capture_failed`。已错过计划时段时优先显示 `overdue`。同一告警在恢复前保持首次触发原因，不因后续失败重复投递。最新尝试请查看[备份计划](remote-snapshot-catalog.md#在控制台查看备份计划)。
+
 连接器使用 `PUT /v1/tenants/:tenant/projects/:project/local-connectors/:connector/website-traffic/:site/health` 上报 `at`、`format` 和 `readable`。接口仅接受绑定服务身份。相同时间和状态可重试，时间更早或同一时间的不同状态返回 409。项目告警详情可进入对应站点的流量面板。
 
 ## 站点流量历史

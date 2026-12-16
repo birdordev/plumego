@@ -10,6 +10,7 @@ WITH clock AS (
     SELECT c.connector_id||'/'||(r.item->>'name') AS subject,c.current,c.revoked_at,
            r.item #>> '{protection,status}' AS observed_state,
            r.item #>> '{protection,receipt,current,state}' AS state,
+           r.item #>> '{protection,receipt,current,quota_limit}' AS quota_limit,
            (r.item #>> '{protection,receipt,remote_required}')::boolean AS remote_required,
            r.item #>> '{protection,receipt,current,remote_verification}' AS remote_verification,
            (r.item #>> '{protection,receipt,current,slot}')::timestamptz AS slot,
@@ -38,7 +39,9 @@ WITH clock AS (
         (tenant_id,project_id,rule,subject_id,resource_kind,account_id,region,source_status,protection_attempt_floor,protection_slot_floor)
     SELECT $1,$2,'local_protection_schedule_unhealthy',subject,'protection-schedule','','',
            CASE WHEN missed_slot IS NOT NULL THEN 'overdue'
-                WHEN state='running' THEN 'interrupted' ELSE state END,failure_at,missed_slot
+                WHEN state='running' THEN 'interrupted'
+                WHEN state='capture_failed' AND quota_limit IN ('snapshot_count','snapshot_bytes') THEN quota_limit
+                ELSE state END,failure_at,missed_slot
     FROM sources s
     WHERE s.current AND s.revoked_at IS NULL AND (s.failure_at IS NOT NULL OR s.missed_slot IS NOT NULL)
       AND NOT EXISTS (

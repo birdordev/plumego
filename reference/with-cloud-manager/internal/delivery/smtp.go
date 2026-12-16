@@ -107,14 +107,15 @@ func mailbox(value string) bool {
 
 func (m *mailDestination) send(ctx context.Context, c claim) settlement {
 	var alert struct {
-		ID         string    `json:"id"`
-		Type       string    `json:"type"`
-		Tenant     string    `json:"tenant"`
-		Project    string    `json:"project"`
-		AlertID    string    `json:"alert_id"`
-		Rule       string    `json:"rule"`
-		Revision   int64     `json:"revision"`
-		OccurredAt time.Time `json:"occurred_at"`
+		SourceStatus string    `json:"source_status"`
+		ID           string    `json:"id"`
+		Type         string    `json:"type"`
+		Tenant       string    `json:"tenant"`
+		Project      string    `json:"project"`
+		AlertID      string    `json:"alert_id"`
+		Rule         string    `json:"rule"`
+		Revision     int64     `json:"revision"`
+		OccurredAt   time.Time `json:"occurred_at"`
 	}
 	if len(c.body) > 64<<10 || json.Unmarshal(c.body, &alert) != nil || !publicID.MatchString(alert.ID) ||
 		!publicID.MatchString(alert.AlertID) || alert.ID != c.id || alert.Type != c.eventType ||
@@ -132,6 +133,15 @@ func (m *mailDestination) send(ctx context.Context, c claim) settlement {
 		"Project: %s/%s\r\nAlert: %s (revision %d)\r\nRule: %s\r\n",
 		m.config.From, strings.Join(m.config.To, ",\r\n "), alert.OccurredAt.UTC().Format(time.RFC1123Z),
 		alert.ID, "cloud-manager.invalid", subject, alert.Tenant, alert.Project, alert.AlertID, alert.Revision, alert.Rule)
+	// 邮件只使用固定文案，避免将原始观测字段或站点路径写入正文。
+	if alert.Rule == "local_protection_schedule_unhealthy" {
+		switch alert.SourceStatus {
+		case "snapshot_count":
+			message += "Trigger: Snapshot count limit reached. Check the repository retention policy.\r\n"
+		case "snapshot_bytes":
+			message += "Trigger: Snapshot byte limit exceeded. Check remaining quota and snapshot size.\r\n"
+		}
+	}
 	err := m.deliver(ctx, message)
 	if err == nil {
 		return settlement{state: "delivered"}

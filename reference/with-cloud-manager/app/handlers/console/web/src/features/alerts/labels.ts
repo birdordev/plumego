@@ -50,6 +50,8 @@ export function siteProtectionKind(rule: string) {
 const protectionScheduleAlertReasons: Readonly<Partial<Record<string, string>>> = {
   interrupted: translate('protection_status.interrupted'),
   capture_failed: translate('protection_status.capture_failed'),
+  snapshot_count: translate('protection_status.snapshot_count'),
+  snapshot_bytes: translate('protection_status.snapshot_bytes'),
   remote_failed: translate('protection_status.remote_failed'),
   overdue: translate('protection_status.overdue'),
 }

@@ -357,7 +357,7 @@ go run ./cmd/cloud-manager alerts acknowledge tenant-id project-id ALERT_ID --if
 
 项目可在同一个私有事件配置中登记独立 SMTP 接收端。先执行 `migrate` 应用 `0390_alert_smtp_destinations`，然后运行现有 `event-register` 和实时 `event-publisher`。SMTP 接收端设置 `include_alerts: true` 和 `smtp` 对象，其中 `address` 为 `主机:端口`，`tls_mode` 为 `starttls` 或 `implicit`，`from` 为发件地址，`to` 为最多十个收件地址。私有 CA 可填写 `ca_file`。需要认证时，在仅发布进程可读的配置中成对填写 `username` 和 `password`。SMTP 配置省略 Webhook 的 `endpoint` 和 `secret`。
 
-一个接收端的发件地址、收件地址和服务器地址参与项目绑定，变更时登记新的接收端 ID。SMTP 投递只订阅项目告警及恢复，正文包含项目、告警 ID、修订号和规则。`event-failures` 与 `event-retry` 适用于 SMTP。SMTP 服务接收邮件但确认丢失时可能重投，同一事件保持固定 `Message-ID`。
+一个接收端的发件地址、收件地址和服务器地址参与项目绑定，变更时登记新的接收端 ID。SMTP 投递只订阅项目告警及恢复，正文包含项目、告警 ID、修订号和规则。备份计划因快照数量或字节限制触发时，触发和恢复邮件还会包含对应的固定英文提示，不包含本地目录、配额数值或原始错误。`event-failures` 与 `event-retry` 适用于 SMTP。SMTP 服务接收邮件但确认丢失时可能重投，同一事件保持固定 `Message-ID`。
 
 ### 告警接收组
 

@@ -288,8 +288,10 @@ func TestAcceptanceAlertDeliveryRetry(t *testing.T) {
 }
 
 type capturedAlertDelivery struct {
-	ID  string
-	SHA [32]byte
+	SourceStatus string
+	EventType    string
+	ID           string
+	SHA          [32]byte
 }
 
 func failedAlertWebhook(t *testing.T) (*httptest.Server, *atomic.Bool, <-chan capturedAlertDelivery, string) {
@@ -301,7 +303,10 @@ func failedAlertWebhook(t *testing.T) (*httptest.Server, *atomic.Bool, <-chan ca
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		signed, err := webhook.VerifyHMAC(r, webhook.HMACConfig{Secret: []byte(secret), Header: "X-Webhook-Signature", Prefix: "v1=",
 			SignedFormat: webhook.PayloadTimestampBody, Replay: webhook.HMACReplayConfig{TimestampHeader: "X-Webhook-Timestamp"}})
-		var value struct{ ID, Type string }
+		var value struct {
+			ID, Type     string
+			SourceStatus string `json:"source_status"`
+		}
 		if err != nil || json.Unmarshal(signed.Body, &value) != nil || value.Type != r.Header.Get("X-Webhook-Event") ||
 			value.ID != r.Header.Get("X-Webhook-Delivery") {
 			t.Error("the original signed alert identity did not match")
@@ -309,7 +314,7 @@ func failedAlertWebhook(t *testing.T) (*httptest.Server, *atomic.Bool, <-chan ca
 			return
 		}
 		select {
-		case events <- capturedAlertDelivery{ID: value.ID, SHA: sha256.Sum256(signed.Body)}:
+		case events <- capturedAlertDelivery{ID: value.ID, EventType: value.Type, SourceStatus: value.SourceStatus, SHA: sha256.Sum256(signed.Body)}:
 		default:
 			t.Error("unexpected webhook delivery")
 		}

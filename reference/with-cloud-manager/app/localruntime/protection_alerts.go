@@ -12,11 +12,16 @@ import (
 const ProtectionScheduleAlertsMigration = "0461_local_protection_schedule_alerts"
 const ProtectionInterruptedAlertsMigration = "0477_local_protection_interrupted_alerts"
 
+const ProtectionQuotaAlertsMigration = "0480_local_protection_quota_alerts"
+
 func MigrateProtectionScheduleAlerts(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, ProtectionScheduleAlertsMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, ProtectionInterruptedAlertsMigration)
+	if err := dbschema.Apply(ctx, db, ProtectionInterruptedAlertsMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, ProtectionQuotaAlertsMigration)
 }
 
 func EvaluateProtectionScheduleAlerts(ctx context.Context, tx *sql.Tx, tenant, project string) error {
