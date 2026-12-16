@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -13,6 +14,7 @@ const mysqlRoleAccessView = "mysql-role-access"
 const maxMySQLRoleAccounts = 16
 
 type MySQLRoleAccess struct {
+	DirectGlobal             *MySQLGlobalGrant      `json:"direct_global,omitempty"`
 	Direct                   MySQLSchemaGrant       `json:"direct"`
 	Roles                    []MySQLRoleAccessEntry `json:"roles"`
 	ActivateAllOnLogin       bool                   `json:"activate_all_on_login"`
@@ -22,10 +24,11 @@ type MySQLRoleAccess struct {
 
 type MySQLRoleAccessEntry struct {
 	MySQLSchemaGrant
-	DirectMembership bool `json:"direct_membership"`
-	ActiveOnLogin    bool `json:"active_on_login"`
-	Mandatory        bool `json:"mandatory,omitempty"`
-	ViaMandatory     bool `json:"via_mandatory,omitempty"`
+	Global           *MySQLGlobalGrant `json:"global,omitempty"`
+	DirectMembership bool              `json:"direct_membership"`
+	ActiveOnLogin    bool              `json:"active_on_login"`
+	Mandatory        bool              `json:"mandatory,omitempty"`
+	ViaMandatory     bool              `json:"via_mandatory,omitempty"`
 }
 
 type mysqlGrantSnapshot struct {
@@ -66,10 +69,16 @@ func (access MySQLRoleAccess) matches(account, after string, more bool) bool {
 		!validPostgresAccessCount(len(access.Roles), more) {
 		return false
 	}
+	if access.DirectGlobal != nil && !access.DirectGlobal.valid() {
+		return false
+	}
 	rows := make([]MySQLSchemaGrant, 0, len(access.Roles))
 	for _, role := range access.Roles {
 		if role.cursor() == access.Direct.cursor() || access.ActivateAllOnLogin && !role.ActiveOnLogin ||
 			role.Mandatory && !role.ViaMandatory || role.ViaMandatory && (!access.MandatoryRolesAnalyzed || !access.MandatoryRolesConfigured) {
+			return false
+		}
+		if (role.Global != nil) != (access.DirectGlobal != nil) || role.Global != nil && !role.Global.valid() {
 			return false
 		}
 		rows = append(rows, role.MySQLSchemaGrant)
@@ -81,6 +90,8 @@ func queryMySQLRoleCatalog(ctx context.Context, source mysqlInventorySource, wor
 	if !slices.Contains(source.RoleAccounts, work.Filter) {
 		return nil, ErrConflict
 	}
+	ctx, cancel := context.WithTimeout(ctx, 16*time.Second)
+	defer cancel()
 	configuration, mandatory, err := readMySQLMandatoryRoles(ctx, source, work.DatabaseName)
 	if err != nil {
 		return nil, err
@@ -119,6 +130,11 @@ func queryMySQLRoleCatalog(ctx context.Context, source mysqlInventorySource, wor
 	more := len(roles) > databaseCatalogPageSize
 	access := MySQLRoleAccess{Direct: result.Direct.grant(), Roles: roles[:min(databaseCatalogPageSize, len(roles))],
 		ActivateAllOnLogin: result.ActivateAllOnLogin, MandatoryRolesConfigured: result.MandatoryRolesConfigured, MandatoryRolesAnalyzed: true}
+	if source.GlobalGrantCatalog {
+		if err := readMySQLGlobalGrants(ctx, source, configuration, work.DatabaseName, &access); err != nil {
+			return nil, err
+		}
+	}
 	if !access.matches(work.Filter, work.After, more) {
 		return nil, errObservation
 	}

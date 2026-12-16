@@ -25,6 +25,7 @@ func TestLiveMySQLRoleCatalogConnector(t *testing.T) {
 	if grantOptions == "" {
 		t.Skip("requires a disposable MySQL roles fixture with mandatory roles")
 	}
+	global := os.Getenv("CLOUD_MANAGER_TEST_MYSQL_GLOBAL_SOURCES") == "1"
 	client := os.Getenv("CLOUD_MANAGER_TEST_MYSQL_INVENTORY_CLIENT")
 	socket := os.Getenv("CLOUD_MANAGER_TEST_MYSQL_INVENTORY_SOCKET")
 	options := os.Getenv("CLOUD_MANAGER_TEST_MYSQL_INVENTORY_OPTIONS")
@@ -46,7 +47,8 @@ func TestLiveMySQLRoleCatalogConnector(t *testing.T) {
 	dir := t.TempDir()
 	token, config := filepath.Join(dir, "token"), filepath.Join(dir, "connector.json")
 	source := map[string]any{"name": "main", "mysql": client, "socket": socket, "defaults_file": options, "server_uuid": uuid,
-		"grant_defaults_file": grantOptions, "grant_databases": []string{"app_data"}, "role_accounts": []string{"appreader@localhost"}}
+		"grant_defaults_file": grantOptions, "grant_databases": []string{"app_data"}, "role_accounts": []string{"appreader@localhost"},
+		"global_grant_catalog": global}
 	for path, body := range map[string]string{
 		token:  actors["agent"],
 		config: workspaceJSON(t, map[string]any{"token_file": token, "mysql_instances": []map[string]any{source}}),
@@ -152,6 +154,22 @@ func TestLiveMySQLRoleCatalogConnector(t *testing.T) {
 	index := make(map[string]localruntime.MySQLRoleAccessEntry)
 	for _, row := range append(first.Page.Access.Roles, second.Page.Access.Roles...) {
 		index[row.User] = row
+	}
+	if global {
+		direct, nested, manual := first.Page.Access.DirectGlobal, index["nested_role"].Global, index["manual_branch"].Global
+		if direct == nil || !slices.Equal(direct.Privileges, []string{"DELETE", "SELECT"}) ||
+			!slices.Equal(direct.Restricted, []string{"DELETE"}) || direct.GrantOption {
+			t.Fatalf("unexpected account-level global privileges: %+v", direct)
+		}
+		if nested == nil || !slices.Equal(nested.Privileges, []string{"INSERT", "UPDATE"}) ||
+			!slices.Equal(nested.Restricted, []string{"INSERT"}) || nested.GrantOption {
+			t.Fatalf("unexpected inherited global privileges: %+v", nested)
+		}
+		if manual == nil || !slices.Equal(manual.Privileges, []string{"SELECT"}) || len(manual.Restricted) != 0 || !manual.GrantOption {
+			t.Fatalf("unexpected manual role global privileges: %+v", manual)
+		}
+	} else if first.Page.Access.DirectGlobal != nil || index["nested_role"].Global != nil {
+		t.Fatal("global privilege metadata appeared without opting in")
 	}
 	for _, expectation := range []struct {
 		user         string

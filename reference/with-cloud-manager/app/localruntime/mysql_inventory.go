@@ -28,18 +28,19 @@ var (
 )
 
 type mysqlInventorySource struct {
-	Name            string              `json:"name"`
-	MySQL           string              `json:"mysql"`
-	Socket          string              `json:"socket"`
-	DefaultsFile    string              `json:"defaults_file"`
-	ServerUUID      string              `json:"server_uuid"`
-	WriterOptions   string              `json:"writer_defaults_file,omitempty"`
-	CreateDatabases []mysqlCreateTarget `json:"create_databases,omitempty"`
-	GrantOptions    string              `json:"grant_defaults_file,omitempty"`
-	GrantDatabases  []string            `json:"grant_databases,omitempty"`
-	RoleAccounts    []string            `json:"role_accounts,omitempty"`
-	ACLOptions      string              `json:"acl_defaults_file,omitempty"`
-	ACLTargets      []mysqlACLTarget    `json:"acl_targets,omitempty"`
+	Name               string              `json:"name"`
+	MySQL              string              `json:"mysql"`
+	Socket             string              `json:"socket"`
+	DefaultsFile       string              `json:"defaults_file"`
+	ServerUUID         string              `json:"server_uuid"`
+	WriterOptions      string              `json:"writer_defaults_file,omitempty"`
+	CreateDatabases    []mysqlCreateTarget `json:"create_databases,omitempty"`
+	GrantOptions       string              `json:"grant_defaults_file,omitempty"`
+	GrantDatabases     []string            `json:"grant_databases,omitempty"`
+	RoleAccounts       []string            `json:"role_accounts,omitempty"`
+	GlobalGrantCatalog bool                `json:"global_grant_catalog,omitempty"`
+	ACLOptions         string              `json:"acl_defaults_file,omitempty"`
+	ACLTargets         []mysqlACLTarget    `json:"acl_targets,omitempty"`
 }
 
 type MySQLInventory struct {
@@ -71,7 +72,7 @@ var mysqlInventorySQL = fmt.Sprintf(`
 WITH visible_databases AS (
 	SELECT SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME
 	FROM information_schema.SCHEMATA
-	WHERE BINARY SCHEMA_NAME NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')
+	WHERE BINARY SCHEMA_NAME NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys', 'plumego_privilege_inventory')
 ), sample AS (
 	SELECT * FROM visible_databases ORDER BY BINARY SCHEMA_NAME LIMIT %d
 )
@@ -97,6 +98,7 @@ func validMySQLInventorySources(sources []mysqlInventorySource) bool {
 			!cleanAbsolute(source.MySQL) || !cleanAbsolute(source.Socket) || !cleanAbsolute(source.DefaultsFile) ||
 			!mysqlServerUUID.MatchString(source.ServerUUID) || !source.validCreatePolicy() || !source.validACLPolicy() || !validMySQLGrantDatabases(source.GrantDatabases) ||
 			!validMySQLRoleAccounts(source.RoleAccounts) || len(source.RoleAccounts) > 0 && len(source.GrantDatabases) == 0 ||
+			source.GlobalGrantCatalog && len(source.RoleAccounts) == 0 ||
 			(len(source.GrantDatabases) > 0) != (source.GrantOptions != "") ||
 			source.GrantOptions != "" && (!cleanAbsolute(source.GrantOptions) || source.GrantOptions == source.DefaultsFile ||
 				source.GrantOptions == source.WriterOptions) {
@@ -118,6 +120,9 @@ func (source mysqlInventorySource) generation() string {
 	}
 	if source.ACLOptions != "" {
 		identity += "\x00acl\x00" + source.ACLOptions
+	}
+	if source.GlobalGrantCatalog {
+		identity += "\x00global-grants"
 	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))
 }

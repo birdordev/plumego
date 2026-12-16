@@ -67,21 +67,31 @@ func validMySQLGrantDatabases(databases []string) bool {
 func validMySQLGrantRows(rows []MySQLSchemaGrant, after string) bool {
 	for _, row := range rows {
 		key := row.cursor()
-		if key <= after || row.Privileges == nil || len(row.Privileges) > len(mysqlSchemaPrivilegeColumns) ||
+		if key <= after ||
 			len(row.User) > maxMySQLGrantUserBytes || len(row.Host) > maxMySQLGrantHostBytes ||
 			!utf8.ValidString(row.User) || !utf8.ValidString(row.Host) || strings.ContainsRune(row.User, 0) || strings.ContainsRune(row.Host, 0) {
 			return false
 		}
-		previous := ""
-		for _, privilege := range row.Privileges {
-			if privilege <= previous || !slices.ContainsFunc(mysqlSchemaPrivilegeColumns[:], func(field struct{ name, column string }) bool {
-				return field.name == privilege
-			}) {
-				return false
-			}
-			previous = privilege
+		if !validMySQLPrivileges(row.Privileges) {
+			return false
 		}
 		after = key
+	}
+	return true
+}
+
+func validMySQLPrivileges(privileges []string) bool {
+	if privileges == nil || len(privileges) > len(mysqlSchemaPrivilegeColumns) {
+		return false
+	}
+	previous := ""
+	for _, privilege := range privileges {
+		if privilege <= previous || !slices.ContainsFunc(mysqlSchemaPrivilegeColumns[:], func(field struct{ name, column string }) bool {
+			return field.name == privilege
+		}) {
+			return false
+		}
+		previous = privilege
 	}
 	return true
 }

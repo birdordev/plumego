@@ -55,4 +55,16 @@ GRANT SELECT (HOST, USER, DEFAULT_ROLE_HOST, DEFAULT_ROLE_USER) ON mysql.default
 
 在完整数据库目录打开目标库的授权清单，再选择「分析角色授权」。结果展示账号自己的精确库级权限，以及显式授予、强制角色和经这些角色继承可达的角色。若同一角色通过多条路径可达，其中任一路径在登录时启用即可将该角色标为启用。开启服务器的 `activate_all_roles_on_login` 时，所有可达角色都标为登录时启用。角色列表每页最多 50 项，续页仍绑定原账号和数据库。 [MySQL 角色与启用规则](https://dev.mysql.com/doc/refman/8.4/en/roles.html)
 
-此视图分析的是精确库级授权和当前服务器登录策略。强制角色及其继承关系会标明来源。查询期间若服务器改动强制角色配置，请重试。全局或对象级权限、通配库名规则和现有会话的 `SET ROLE` 状态需按各自来源核对。 [MySQL 可用角色视图](https://dev.mysql.com/doc/refman/8.4/en/information-schema-applicable-roles-table.html)
+此视图分析的是精确库级授权和当前服务器登录策略。强制角色及其继承关系会标明来源。查询期间若服务器改动强制角色配置，请重试。全局授权可按下节启用。对象级权限、通配库名规则和现有会话的 `SET ROLE` 状态需按各自来源核对。 [MySQL 可用角色视图](https://dev.mysql.com/doc/refman/8.4/en/information-schema-applicable-roles-table.html)
+
+## 追溯全局授权
+
+如需同时查看账号和角色的全局静态库级授权，由站点数据库管理员在目标 MySQL 执行[全局授权视图安装 SQL](../../migrations/sql/mysql_global_grant_projection.sql)。它创建锁定的视图定义者 `plumego_grant_projection`@`localhost`，视图只投影账号身份、可作用于数据库的静态权限、转授权选项和权限限制。站点脚本和中央 PostgreSQL 迁移分开运行。 [MySQL 视图权限](https://dev.mysql.com/doc/refman/8.4/en/create-view.html)
+
+在已有授权读取账号上执行以下示例授权，再为该实例配置 `"global_grant_catalog": true` 并重启站点连接器。
+
+```sql
+GRANT SELECT ON plumego_privilege_inventory.global_sources TO 'cloud_manager_grants'@'localhost';
+```
+
+角色分析将精确库级授权、全局授权以及全局权限在当前库的部分撤销分别显示。页面展示各授权来源，最终权限由 MySQL 按会话启用的角色、限制合并规则及对象授权共同决定。动态管理权限和表、列、例程级权限需在对应来源核查。 [MySQL 部分撤销的合并规则](https://dev.mysql.com/doc/refman/8.4/en/partial-revokes.html)

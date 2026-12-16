@@ -36,7 +36,7 @@ func validManagedMySQLDatabase(name string) bool {
 		return false
 	}
 	switch name {
-	case "mysql", "sys", "information_schema", "performance_schema", "ndbinfo":
+	case "mysql", "sys", "information_schema", "performance_schema", "ndbinfo", "plumego_privilege_inventory":
 		return false
 	default:
 		return true

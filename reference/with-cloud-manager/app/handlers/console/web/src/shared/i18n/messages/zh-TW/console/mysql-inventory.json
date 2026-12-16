@@ -53,5 +53,7 @@
   "mysql_inventory.active_on_login": "登入時啟用",
   "mysql_inventory.activation_available": "可手動啟用",
   "mysql_inventory.membership_mandatory": "必要角色",
-  "mysql_inventory.membership_via_mandatory": "經必要角色繼承"
+  "mysql_inventory.membership_via_mandatory": "經必要角色繼承",
+  "mysql_inventory.global_static_privileges": "全域資料庫權限",
+  "mysql_inventory.global_restricted": "在此資料庫上受限的全域權限"
 }

@@ -161,7 +161,7 @@ export const localPlan = z.strictObject({
   }
   if (kind === 'site-mysql-database') {
     return action === 'create-database' && !!resource && /^[a-z][a-z0-9_]{0,63}$/u.test(resource) &&
-      !['mysql', 'sys', 'information_schema', 'performance_schema', 'ndbinfo'].includes(resource) &&
+      !['mysql', 'sys', 'information_schema', 'performance_schema', 'ndbinfo', 'plumego_privilege_inventory'].includes(resource) &&
       !!source && /^utf8mb4_[a-z0-9_]{1,56}$/u.test(source) && !!generation && generation === artifact_sha256 &&
       !baseline_sha256 && size === undefined && !origin && !manifest && !version
   }

@@ -9,9 +9,17 @@ export const mysqlSchemaGrant = z.object({
   grant_option: z.boolean(),
 })
 
+const mysqlGlobalGrant = z.object({
+  privileges: z.array(z.string().min(1)).max(18),
+  restricted: z.array(z.string().min(1)).max(18),
+  grant_option: z.boolean(),
+})
+
 export const mysqlRoleAccess = z.object({
+  direct_global: mysqlGlobalGrant.optional(),
   direct: mysqlSchemaGrant,
   roles: z.array(mysqlSchemaGrant.extend({
+    global: mysqlGlobalGrant.optional(),
     direct_membership: z.boolean(), active_on_login: z.boolean(), mandatory: z.boolean().optional(), via_mandatory: z.boolean().optional(),
   })).max(50),
   activate_all_on_login: z.boolean(),

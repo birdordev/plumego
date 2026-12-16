@@ -53,5 +53,7 @@
   "mysql_inventory.active_on_login": "Active at login",
   "mysql_inventory.activation_available": "Available to activate",
   "mysql_inventory.membership_mandatory": "Mandatory role",
-  "mysql_inventory.membership_via_mandatory": "Inherited through a mandatory role"
+  "mysql_inventory.membership_via_mandatory": "Inherited through a mandatory role",
+  "mysql_inventory.global_static_privileges": "Global database privileges",
+  "mysql_inventory.global_restricted": "Global privileges restricted on this database"
 }

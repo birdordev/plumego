@@ -31,11 +31,20 @@ export function MySQLRolePanel({ connector, instance, database, accounts }: {
     {error && <p role="alert">{error}</p>}
     {access && <>
       <p>{translate('mysql_inventory.direct_privileges', access.direct.privileges.join(', ') || translate('mysql_inventory.no_direct_privileges'))}</p>
+      {access.direct_global && <dl>
+        <dt>{translate('mysql_inventory.global_static_privileges')}</dt>
+        <dd>{access.direct_global.privileges.join(', ') || translate('mysql_inventory.no_direct_privileges')}
+          {access.direct_global.grant_option && <> <small>{translate('mysql_inventory.grant_option')}</small></>}
+        </dd>
+        <dt>{translate('mysql_inventory.global_restricted')}</dt>
+        <dd>{access.direct_global.restricted.join(', ') || translate('mysql_inventory.no_direct_privileges')}</dd>
+      </dl>}
       {access.mandatory_roles_configured && !access.mandatory_roles_analyzed &&
         <p role="status">{translate('mysql_inventory.mandatory_roles')}</p>}
       <ConsoleTable columns={[
         translate('mysql_inventory.role_account'), translate('mysql_inventory.role_membership'),
         translate('mysql_inventory.role_activation'), translate('mysql_inventory.privileges'),
+        ...(access.direct_global ? [translate('mysql_inventory.global_static_privileges'), translate('mysql_inventory.global_restricted')] : []),
       ]} rows={access.roles.map((role) => ({
         key: JSON.stringify([role.user, role.host]),
         cells: [
@@ -48,6 +57,12 @@ export function MySQLRolePanel({ connector, instance, database, accounts }: {
           ]),
           role.active_on_login ? translate('mysql_inventory.active_on_login') : translate('mysql_inventory.activation_available'),
           role.privileges.join(', '),
+          ...(access.direct_global ? [
+            <>{role.global?.privileges.join(', ')}
+              {role.global?.grant_option && <> <small>{translate('mysql_inventory.grant_option')}</small></>}
+            </>,
+            role.global?.restricted.join(', '),
+          ] : []),
         ],
       }))} />
       {visible?.more && <button type="button" disabled={loading} onClick={() => void load(account, visible.id)}>

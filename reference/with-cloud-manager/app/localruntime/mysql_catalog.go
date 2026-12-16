@@ -16,7 +16,7 @@ const mysqlCatalogStatement = `
 WITH sample AS (
 	SELECT SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME
 	FROM information_schema.SCHEMATA
-	WHERE BINARY SCHEMA_NAME NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')
+	WHERE BINARY SCHEMA_NAME NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys', 'plumego_privilege_inventory')
 	  AND BINARY SCHEMA_NAME > UNHEX('%s')
 	  AND LOCATE(
 		BINARY LOWER(CONVERT(UNHEX('%s') USING utf8mb4)),
