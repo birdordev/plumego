@@ -40,3 +40,19 @@ GRANT SELECT (
 为变更账号授予所需库级权限及对应库的 `GRANT OPTION`、上文列出的 `mysql.db` 授权列，以及 `mysql.user` 的 `User` 和 `Host` 两列。以站点实际账号执行精确授权，含下划线的库名要在 `GRANT` 中转义。现场需关闭 `partial_revokes` 才会生成变更计划，避免把直接库级撤销应用成全局权限的数据库例外。针对已有库级转授权选项的账号，连接器不生成写入计划。 [MySQL GRANT 语义](https://dev.mysql.com/doc/refman/8.4/en/grant.html)
 
 在实例卡片选取变更并核对库名、账号和权限，提交后由另一位有审批权限的成员审核。连接器在写入前复核实例身份及直接授权基线。执行使用 MySQL 原生 `GRANT` 或 `REVOKE`。回执丢失后只读取当前直接授权，与预期状态匹配时确认权限状态。直接授权状态无法证明哪个外部会话执行了变更，因此请通过同一审批链处理纳管权限，避免其他管理员同时修改同一账号的库级授权。回执也不代表既有客户端会话已刷新权限。 [MySQL 权限生效时机](https://dev.mysql.com/doc/refman/8.4/en/privilege-changes.html)
+
+## 分析角色来源
+
+应用迁移 `0471_local_mysql_role_catalog` 并更新 API、控制台和站点连接器。使用同一个授权读取账号，在实例配置的 `role_accounts` 中登记最多 16 个已存在的账号，采用 `用户@主机` 格式并使用小写账号名及主机名。例如，`"role_accounts": ["app_reader@localhost"]`。角色视图使用已有的 `grant_databases` 限定数据库范围。
+
+为现有授权读取账号增加以下列的读取权限。
+
+```sql
+GRANT SELECT (Host, User) ON mysql.user TO 'cloud_manager_grants'@'localhost';
+GRANT SELECT (FROM_HOST, FROM_USER, TO_HOST, TO_USER) ON mysql.role_edges TO 'cloud_manager_grants'@'localhost';
+GRANT SELECT (HOST, USER, DEFAULT_ROLE_HOST, DEFAULT_ROLE_USER) ON mysql.default_roles TO 'cloud_manager_grants'@'localhost';
+```
+
+在完整数据库目录打开目标库的授权清单，再选择「分析角色授权」。结果展示账号自己的精确库级权限，以及显式授予和经角色继承可达的角色。若同一角色通过多条路径可达，其中任一路径在登录时启用即可将该角色标为启用。开启服务器的 `activate_all_roles_on_login` 时，所有显式可达角色都标为登录时启用。角色列表每页最多 50 项，续页仍绑定原账号和数据库。 [MySQL 角色与启用规则](https://dev.mysql.com/doc/refman/8.4/en/roles.html)
+
+此视图分析的是精确库级授权和当前服务器登录策略。它会提示服务器是否额外配置了强制角色。强制角色、全局或对象级权限、通配库名规则和现有会话的 `SET ROLE` 状态需按各自来源核对。

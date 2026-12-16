@@ -108,39 +108,46 @@ SELECT /*+ MAX_EXECUTION_TIME(4000) */ JSON_OBJECT(
 	)) FROM sample),JSON_ARRAY())
 )`
 
-func queryMySQLGrantCatalog(ctx context.Context, source mysqlInventorySource, work databaseCatalogWork) (*databaseCatalogPage, error) {
-	if !slices.Contains(source.GrantDatabases, work.DatabaseName) {
-		return nil, ErrConflict
+func checkMySQLGrantDatabase(ctx context.Context, source mysqlInventorySource, database string) error {
+	if !slices.Contains(source.GrantDatabases, database) {
+		return ErrConflict
 	}
-	schema := hex.EncodeToString([]byte(work.DatabaseName))
+	schema := hex.EncodeToString([]byte(database))
 	exists := fmt.Sprintf(`SELECT BINARY @@GLOBAL.server_uuid='%s' AND EXISTS(
-		SELECT 1 FROM information_schema.SCHEMATA WHERE BINARY SCHEMA_NAME=UNHEX('%s'))`, source.ServerUUID, schema)
+        SELECT 1 FROM information_schema.SCHEMATA WHERE BINARY SCHEMA_NAME=UNHEX('%s'))`, source.ServerUUID, schema)
 	present, err := runMySQLRead(ctx, source, exists)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if strings.TrimSpace(string(present)) != "1" {
-		return nil, ErrConflict
+		return ErrConflict
 	}
+	return nil
+}
+
+func mysqlPrivilegeProjection(prefix string) string {
 	expressions := make([]string, 0, len(mysqlSchemaPrivilegeColumns))
 	for _, field := range mysqlSchemaPrivilegeColumns {
-		expressions = append(expressions, fmt.Sprintf("IF(%s='Y','%s',NULL)", field.column, field.name))
+		expressions = append(expressions, fmt.Sprintf("IF(%s%s='Y','%s',NULL)", prefix, field.column, field.name))
 	}
+	return strings.Join(expressions, ",")
+}
+
+func queryMySQLGrantCatalog(ctx context.Context, source mysqlInventorySource, work databaseCatalogWork) (*databaseCatalogPage, error) {
+	if err := checkMySQLGrantDatabase(ctx, source, work.DatabaseName); err != nil {
+		return nil, err
+	}
+	schema := hex.EncodeToString([]byte(work.DatabaseName))
 	filter := hex.EncodeToString([]byte(work.Filter))
-	statement := fmt.Sprintf(mysqlGrantCatalogSQL, schema, strings.Join(expressions, ","),
+	statement := fmt.Sprintf(mysqlGrantCatalogSQL, schema, mysqlPrivilegeProjection(""),
 		hex.EncodeToString([]byte(work.After)), filter, filter, databaseCatalogPageSize+1)
 	raw, err := runMySQLCommand(ctx, source, source.GrantOptions, statement)
 	if err != nil {
 		return nil, err
 	}
 	var result struct {
-		ServerUUID string `json:"server_uuid"`
-		Grants     []struct {
-			User        string `json:"user"`
-			Host        string `json:"host"`
-			Privileges  string `json:"privileges"`
-			GrantOption bool   `json:"grant_option"`
-		} `json:"grants"`
+		ServerUUID string               `json:"server_uuid"`
+		Grants     []mysqlGrantSnapshot `json:"grants"`
 	}
 	if err := json.Unmarshal(raw, &result); err != nil || !utf8.Valid(raw) || result.ServerUUID != source.ServerUUID ||
 		result.Grants == nil || len(result.Grants) > databaseCatalogPageSize+1 {
@@ -148,11 +155,7 @@ func queryMySQLGrantCatalog(ctx context.Context, source mysqlInventorySource, wo
 	}
 	rows := make([]MySQLSchemaGrant, 0, len(result.Grants))
 	for _, grant := range result.Grants {
-		privileges := []string{}
-		if grant.Privileges != "" {
-			privileges = strings.Split(grant.Privileges, ",")
-		}
-		rows = append(rows, MySQLSchemaGrant{User: grant.User, Host: grant.Host, Privileges: privileges, GrantOption: grant.GrantOption})
+		rows = append(rows, grant.grant())
 	}
 	slices.SortFunc(rows, func(a, b MySQLSchemaGrant) int { return strings.Compare(a.cursor(), b.cursor()) })
 	if !validMySQLGrantRows(rows, work.After) {

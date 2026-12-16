@@ -36,5 +36,20 @@
   "mysql_inventory.revoke_privilege": "Revoke",
   "mysql_inventory.granted_verified": "Direct privilege verified as granted",
   "mysql_inventory.revoked_verified": "Direct privilege verified as revoked",
-  "mysql_inventory.grant_target": "{{0}} {{1}} on {{2}} for {{3}}"
+  "mysql_inventory.grant_target": "{{0}} {{1}} on {{2}} for {{3}}",
+  "mysql_inventory.role_access": "Analyze role grants",
+  "mysql_inventory.role_access_for_database": "Role grant analysis for {{0}}",
+  "mysql_inventory.role_access_scope": "Exact database grants from explicitly assigned roles, including nested memberships. Login activation follows the current server policy.",
+  "mysql_inventory.query_roles": "Query role grants",
+  "mysql_inventory.roles_unavailable": "MySQL role analysis unavailable.",
+  "mysql_inventory.direct_privileges": "Direct privileges: {{0}}",
+  "mysql_inventory.no_direct_privileges": "None",
+  "mysql_inventory.mandatory_roles": "The server also configures mandatory roles. Their grants require a separate check.",
+  "mysql_inventory.role_account": "Role",
+  "mysql_inventory.role_membership": "Membership",
+  "mysql_inventory.role_activation": "Activation",
+  "mysql_inventory.membership_direct": "Direct",
+  "mysql_inventory.membership_nested": "Nested",
+  "mysql_inventory.active_on_login": "Active at login",
+  "mysql_inventory.activation_available": "Available to activate"
 }

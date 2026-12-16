@@ -36,5 +36,20 @@
   "mysql_inventory.revoke_privilege": "撤銷",
   "mysql_inventory.granted_verified": "已驗證直接權限生效",
   "mysql_inventory.revoked_verified": "已驗證直接權限撤銷",
-  "mysql_inventory.grant_target": "{{0}} {{3}} 在 {{2}} 上的 {{1}} 權限"
+  "mysql_inventory.grant_target": "{{0}} {{3}} 在 {{2}} 上的 {{1}} 權限",
+  "mysql_inventory.role_access": "分析角色授權",
+  "mysql_inventory.role_access_for_database": "{{0}} 的角色授權分析",
+  "mysql_inventory.role_access_scope": "顯示明確授予及巢狀角色的精確資料庫權限。登入時的啟用狀態依目前伺服器策略計算。",
+  "mysql_inventory.query_roles": "查詢角色授權",
+  "mysql_inventory.roles_unavailable": "無法分析 MySQL 角色。",
+  "mysql_inventory.direct_privileges": "直接權限為 {{0}}",
+  "mysql_inventory.no_direct_privileges": "無",
+  "mysql_inventory.mandatory_roles": "伺服器另有必要角色，這些角色的授權需分別查閱。",
+  "mysql_inventory.role_account": "角色",
+  "mysql_inventory.role_membership": "成員關係",
+  "mysql_inventory.role_activation": "啟用狀態",
+  "mysql_inventory.membership_direct": "直接授予",
+  "mysql_inventory.membership_nested": "巢狀繼承",
+  "mysql_inventory.active_on_login": "登入時啟用",
+  "mysql_inventory.activation_available": "可手動啟用"
 }

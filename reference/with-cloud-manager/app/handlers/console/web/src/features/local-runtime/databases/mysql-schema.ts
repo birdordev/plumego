@@ -9,6 +9,13 @@ export const mysqlSchemaGrant = z.object({
   grant_option: z.boolean(),
 })
 
+export const mysqlRoleAccess = z.object({
+  direct: mysqlSchemaGrant,
+  roles: z.array(mysqlSchemaGrant.extend({ direct_membership: z.boolean(), active_on_login: z.boolean() })).max(50),
+  activate_all_on_login: z.boolean(),
+  mandatory_roles_configured: z.boolean(),
+})
+
 export const mysqlDatabase = z.object({
   name: z.string().min(1),
   charset: z.string().min(1),
@@ -26,6 +33,7 @@ const instance = z.object({
 
 export const mysqlInventory = z.discriminatedUnion('status', [
   z.object({ status: z.literal('observed'), checked_at: time, generation: catalogGeneration, instance,
+    role_accounts: z.array(z.string().min(1).max(256)).max(16).optional(),
     grant_databases: z.array(z.string().min(1)).max(16).optional(),
     acl_plans: z.array(localPlan.refine((plan) => plan.kind === 'site-mysql-database-acl')).max(8).optional(),
     create_plans: z.array(localPlan.refine((plan) => plan.kind === 'site-mysql-database')).max(8).optional(),

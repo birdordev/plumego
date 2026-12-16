@@ -19,7 +19,7 @@ const databaseCatalogActive = ` EXISTS (
       AND m.active AND p.active
 )`
 
-func databaseCatalogGeneration(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector, instance string, selection databaseCatalogSelection) (string, error) {
+func databaseCatalogGeneration(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector, instance string, selection databaseCatalogSelection, filter string) (string, error) {
 	var generation string
 	if selection.mysql() {
 		err := tx.QueryRowContext(ctx, `SELECT r.value #>> '{mysql_inventory,generation}'
@@ -29,8 +29,9 @@ func databaseCatalogGeneration(ctx context.Context, tx *sql.Tx, scope identity.S
               AND r.value->>'kind'='mysql-instance' AND r.value->>'name'=$4
               AND r.value #>> '{mysql_inventory,status}'='observed'
               AND r.value #>> '{mysql_inventory,generation}' IS NOT NULL
-              AND ($5='mysql-databases' OR (r.value #> '{mysql_inventory,grant_databases}') ? $6) FOR SHARE OF c`,
-			scope.Tenant, scope.Project, connector, instance, selection.kind(), selection.DatabaseName).Scan(&generation)
+              AND ($5='mysql-databases' OR (r.value #> '{mysql_inventory,grant_databases}') ? $6)
+              AND ($5<>'mysql-role-access' OR (r.value #> '{mysql_inventory,role_accounts}') ? $7) FOR SHARE OF c`,
+			scope.Tenant, scope.Project, connector, instance, selection.kind(), selection.DatabaseName, filter).Scan(&generation)
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", ErrConflict
 		}
@@ -65,7 +66,7 @@ func (s Store) requestDatabaseCatalog(ctx context.Context, token string, scope i
 		if err != nil {
 			return err
 		}
-		generation, err := databaseCatalogGeneration(ctx, tx, scope, connector, input.Instance, input.databaseCatalogSelection)
+		generation, err := databaseCatalogGeneration(ctx, tx, scope, connector, input.Instance, input.databaseCatalogSelection, input.Filter)
 		if err != nil {
 			return err
 		}
@@ -88,7 +89,7 @@ func (s Store) requestDatabaseCatalog(ctx context.Context, token string, scope i
 			if err := json.Unmarshal(previous, &page); err != nil {
 				return err
 			}
-			if !page.More || !page.matches(input.databaseCatalogSelection, "") {
+			if !page.More || !page.matches(input.databaseCatalogSelection, "", input.Filter) {
 				return ErrConflict
 			}
 			after = page.continuation(input.databaseCatalogSelection)
@@ -117,12 +118,13 @@ func (s Store) getDatabaseCatalog(ctx context.Context, token string, scope ident
 		err := tx.QueryRowContext(ctx, `SELECT j.id,j.status,j.expires_at,j.result FROM cmp_local_postgres_catalog_reads j
 			JOIN cmp_local_connectors c USING (tenant_id,project_id,connector_id)
 			WHERE`+databaseCatalogKey+` AND j.id=$4 AND j.requester=$5 AND j.expires_at>statement_timestamp()
-			AND c.revoked_at IS NULL AND (j.view_kind IN ('mysql-databases','mysql-grants'))=$6 AND`+databaseCatalogActive+`
+			AND c.revoked_at IS NULL AND (j.view_kind IN ('mysql-databases','mysql-grants','mysql-role-access'))=$6 AND`+databaseCatalogActive+`
             AND EXISTS (SELECT FROM jsonb_array_elements(c.resources) r WHERE r.value->>'name'=j.instance
                 AND CASE WHEN $6 THEN r.value->>'kind'='mysql-instance'
                     AND r.value #>> '{mysql_inventory,generation}'=j.generation
                     AND r.value #>> '{mysql_inventory,status}'='observed'
                     AND (j.view_kind='mysql-databases' OR (r.value #> '{mysql_inventory,grant_databases}') ? j.database_name)
+                    AND (j.view_kind<>'mysql-role-access' OR (r.value #> '{mysql_inventory,role_accounts}') ? j.needle)
                     AND c.observed_at>statement_timestamp()-interval '90 seconds'
                   ELSE r.value->>'kind'='postgres-instance'
                     AND r.value #>> '{postgres_inventory,generation}'=j.generation
@@ -150,7 +152,7 @@ func (s Store) claimDatabaseCatalog(ctx context.Context, token string, scope ide
 			SELECT id FROM cmp_local_postgres_catalog_reads j WHERE`+databaseCatalogKey+`
 			  AND expires_at>statement_timestamp() AND`+databaseCatalogActive+`
 			  AND (status='pending' OR status='claimed' AND lease_until<=statement_timestamp())
-              AND (view_kind IN ('mysql-databases','mysql-grants'))=$6 AND ($6 OR $5>=2 OR view_kind='databases' OR $5=1 AND view_kind IN ('roles','grants'))
+              AND (view_kind IN ('mysql-databases','mysql-grants','mysql-role-access'))=$6 AND ($6 OR $5>=2 OR view_kind='databases' OR $5=1 AND view_kind IN ('roles','grants'))
 			ORDER BY expires_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
 		)
 		UPDATE cmp_local_postgres_catalog_reads j SET status='claimed',lease=$4,lease_until=statement_timestamp()+interval '20 seconds'
@@ -176,12 +178,12 @@ func (s Store) settleDatabaseCatalog(ctx context.Context, token string, scope id
 	}
 	return s.withAgent(ctx, token, scope, connector, func(tx *sql.Tx, _ identity.Scope) error {
 		args := []any{scope.Tenant, scope.Project, connector, id, receipt.Lease, mysql}
-		var after, instance, generation, status string
+		var after, instance, generation, status, filter string
 		var selection databaseCatalogSelection
-		err := tx.QueryRowContext(ctx, `SELECT j.after_name,j.instance,j.generation,j.status,j.view_kind,j.database_oid,j.database_name FROM cmp_local_postgres_catalog_reads j
-			WHERE`+databaseCatalogKey+` AND id=$4 AND lease=$5 AND (view_kind IN ('mysql-databases','mysql-grants'))=$6 AND expires_at>statement_timestamp()
+		err := tx.QueryRowContext(ctx, `SELECT j.after_name,j.instance,j.generation,j.status,j.needle,j.view_kind,j.database_oid,j.database_name FROM cmp_local_postgres_catalog_reads j
+			WHERE`+databaseCatalogKey+` AND id=$4 AND lease=$5 AND (view_kind IN ('mysql-databases','mysql-grants','mysql-role-access'))=$6 AND expires_at>statement_timestamp()
 			  AND (status IN ('ready','unavailable') OR status='claimed' AND lease_until>statement_timestamp()) AND`+databaseCatalogActive+` FOR UPDATE`, args...).
-			Scan(&after, &instance, &generation, &status, &selection.View, &selection.DatabaseOID, &selection.DatabaseName)
+			Scan(&after, &instance, &generation, &status, &filter, &selection.View, &selection.DatabaseOID, &selection.DatabaseName)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrConflict
 		}
@@ -190,10 +192,10 @@ func (s Store) settleDatabaseCatalog(ctx context.Context, token string, scope id
 		}
 		var result *string
 		if receipt.Page != nil {
-			if !receipt.Page.matches(selection, after) {
+			if !receipt.Page.matches(selection, after, filter) {
 				return ErrInvalid
 			}
-			current, err := databaseCatalogGeneration(ctx, tx, scope, connector, instance, selection)
+			current, err := databaseCatalogGeneration(ctx, tx, scope, connector, instance, selection, filter)
 			if err != nil || current != generation {
 				return errors.Join(ErrConflict, err)
 			}

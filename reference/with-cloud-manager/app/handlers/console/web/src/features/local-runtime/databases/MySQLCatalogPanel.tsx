@@ -1,17 +1,27 @@
 import { useState } from 'react'
 import { translate } from '@/shared/i18n/runtime'
+import { MySQLRolePanel } from './MySQLRolePanel'
 import { MySQLGrantPanel } from './MySQLGrantPanel'
 import { MySQLDatabaseTable } from './MySQLDatabaseTable'
 import { loadMySQLCatalog } from './mysql-catalog-api'
 import { useMySQLCatalogSearch } from './useMySQLCatalogSearch'
 
-export function MySQLCatalogPanel({ connector, instance, grantDatabases }: {
-  connector: string; instance: string; grantDatabases?: string[]
+export function MySQLCatalogPanel({ connector, instance, grantDatabases, roleAccounts }: {
+  connector: string; instance: string; grantDatabases?: string[]; roleAccounts?: string[]
 }) {
   const [selected, select] = useState('')
+  const [rolesOpen, setRolesOpen] = useState(false)
   const database = grantDatabases?.includes(selected) ? selected : ''
   return <section>
-    {database && <MySQLGrantPanel key={database} connector={connector} instance={instance} database={database} close={() => select('')} />}
+    {database && <section>
+      {roleAccounts?.length ? <button type="button" aria-expanded={rolesOpen} onClick={() => setRolesOpen(!rolesOpen)}>
+        {translate('mysql_inventory.role_access')}
+      </button> : null}
+      {rolesOpen && !!roleAccounts?.length &&
+        <MySQLRolePanel key={'roles-' + database} connector={connector} instance={instance} database={database} accounts={roleAccounts} />}
+      <MySQLGrantPanel key={'grants-' + database} connector={connector} instance={instance} database={database}
+        close={() => { select(''); setRolesOpen(false) }} />
+    </section>}
     <MySQLCatalogSearch connector={connector} instance={instance} grantDatabases={grantDatabases}
       openGrants={grantDatabases?.length ? select : undefined} />
   </section>

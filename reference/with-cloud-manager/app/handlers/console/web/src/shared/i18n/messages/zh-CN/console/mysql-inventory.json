@@ -36,5 +36,20 @@
   "mysql_inventory.revoke_privilege": "撤销",
   "mysql_inventory.granted_verified": "已核验直接权限生效",
   "mysql_inventory.revoked_verified": "已核验直接权限撤销",
-  "mysql_inventory.grant_target": "{{0}} {{3}} 在 {{2}} 上的 {{1}} 权限"
+  "mysql_inventory.grant_target": "{{0}} {{3}} 在 {{2}} 上的 {{1}} 权限",
+  "mysql_inventory.role_access": "分析角色授权",
+  "mysql_inventory.role_access_for_database": "{{0}} 的角色授权分析",
+  "mysql_inventory.role_access_scope": "展示显式授予及嵌套角色的精确库级权限。登录时的启用状态按当前服务器策略计算。",
+  "mysql_inventory.query_roles": "查询角色授权",
+  "mysql_inventory.roles_unavailable": "MySQL 角色分析不可用。",
+  "mysql_inventory.direct_privileges": "直接权限为 {{0}}",
+  "mysql_inventory.no_direct_privileges": "无",
+  "mysql_inventory.mandatory_roles": "服务器还配置了强制角色，这些角色的授权需单独核对。",
+  "mysql_inventory.role_account": "角色",
+  "mysql_inventory.role_membership": "成员关系",
+  "mysql_inventory.role_activation": "启用状态",
+  "mysql_inventory.membership_direct": "直接授予",
+  "mysql_inventory.membership_nested": "嵌套继承",
+  "mysql_inventory.active_on_login": "登录时启用",
+  "mysql_inventory.activation_available": "可手动启用"
 }

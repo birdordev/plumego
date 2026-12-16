@@ -12,6 +12,7 @@ const PostgresAccessCatalogMigration = "0467_local_postgres_access_catalog"
 const PostgresAccessDetailsMigration = "0468_local_postgres_access_details"
 const MySQLCatalogMigration = "0469_local_mysql_catalog"
 const MySQLGrantCatalogMigration = "0470_local_mysql_grant_catalog"
+const MySQLRoleCatalogMigration = "0471_local_mysql_role_catalog"
 
 type databaseCatalogInput struct {
 	databaseCatalogSelection
@@ -21,14 +22,15 @@ type databaseCatalogInput struct {
 }
 
 type databaseCatalogPage struct {
-	MySQLGrants    *[]MySQLSchemaGrant        `json:"mysql_grants,omitempty"`
-	MySQLDatabases *[]MySQLDatabase           `json:"mysql_databases,omitempty"`
-	Databases      []PostgresDatabase         `json:"databases"`
-	Roles          *[]postgresRole            `json:"roles,omitempty"`
-	Grants         *[]postgresGrant           `json:"grants,omitempty"`
-	Memberships    *[]postgresMembership      `json:"memberships,omitempty"`
-	Effective      *[]postgresEffectiveAccess `json:"effective,omitempty"`
-	More           bool                       `json:"more"`
+	MySQLRoleAccess *MySQLRoleAccess           `json:"mysql_role_access,omitempty"`
+	MySQLGrants     *[]MySQLSchemaGrant        `json:"mysql_grants,omitempty"`
+	MySQLDatabases  *[]MySQLDatabase           `json:"mysql_databases,omitempty"`
+	Databases       []PostgresDatabase         `json:"databases"`
+	Roles           *[]postgresRole            `json:"roles,omitempty"`
+	Grants          *[]postgresGrant           `json:"grants,omitempty"`
+	Memberships     *[]postgresMembership      `json:"memberships,omitempty"`
+	Effective       *[]postgresEffectiveAccess `json:"effective,omitempty"`
+	More            bool                       `json:"more"`
 }
 
 type databaseCatalogRead struct {
@@ -59,7 +61,7 @@ type databaseCatalogReceipt struct {
 }
 
 func (input databaseCatalogInput) valid() bool {
-	return input.databaseCatalogSelection.valid() && protectionScheduleName.MatchString(input.Instance) && validDatabaseCatalogText(input.Filter) &&
+	return input.databaseCatalogSelection.valid() && protectionScheduleName.MatchString(input.Instance) && input.validFilter(input.Filter) &&
 		(input.Previous == "" || validConnectorPreflightLease(input.Previous))
 }
 
@@ -68,11 +70,18 @@ func validDatabaseCatalogText(text string) bool {
 }
 
 func (selection databaseCatalogSelection) mysql() bool {
-	return selection.kind() == mysqlDatabasesView || selection.kind() == mysqlGrantsView
+	return selection.kind() == mysqlDatabasesView || selection.kind() == mysqlGrantsView || selection.kind() == mysqlRoleAccessView
+}
+
+func (selection databaseCatalogSelection) validFilter(filter string) bool {
+	if selection.kind() == mysqlRoleAccessView {
+		return validMySQLRoleAccount(filter)
+	}
+	return validDatabaseCatalogText(filter)
 }
 
 func (work databaseCatalogWork) validAfter() bool {
-	if work.kind() == mysqlGrantsView {
+	if work.kind() == mysqlGrantsView || work.kind() == mysqlRoleAccessView {
 		return work.After == "" || mysqlGrantCursorPattern.MatchString(work.After)
 	}
 	return validDatabaseCatalogText(work.After)
