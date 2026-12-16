@@ -45,7 +45,7 @@
 }
 ```
 
-Podman 不填写 Colima 或 namespace。项目根据 `com.docker.compose.project` 识别。采集与日志读取前后校验引擎身份。开启 `monitor_logs` 后可按需请求当前启动代次的诊断摘要。运行时无法提供统计时，状态仍会上报，连接器记录采样错误，缺失指标不补零。没有系统 CPU 计数时，可使用同一启动代次的两次累计 CPU 时间计算毫核数。持续异常规则为 `podman_container_unhealthy`。
+Podman 不填写 Colima 或 namespace。项目根据 `com.docker.compose.project` 识别。采集与日志读取前后校验引擎身份。开启 `monitor_logs` 后可按需请求当前启动代次的诊断摘要。运行时无法提供统计时，状态仍会上报，连接器记录采样错误，缺失指标不补零。Podman 使用同一启动代次相邻两次容器 CPU 累计纳秒数之差，除以采样间隔纳秒数后乘以 1000 得到毫核数。首个样本、计数缺失或回退、间隔超过五分钟时不显示 CPU。Docker 继续使用系统时间和在线 CPU 数。持续异常规则为 `podman_container_unhealthy`。
 
 ### Colima containerd
 
@@ -79,6 +79,8 @@ Podman 不填写 Colima 或 namespace。项目根据 `com.docker.compose.project
 在已启用监控的源中设置 `"monitor_logs": true`。只有项目管理员可以申请指定容器当前实例的诊断，结果由申请者读取，五分钟后失效。连接器核验引擎、完整容器 ID、批准名单和实例启动时间，读取最多 100 行、64 KiB 的 stdout 和 stderr。containerd 源使用 nerdctl 可读的容器日志，例如以 `json-file` 驱动输出的独立容器与 Compose 服务。平台仅保留时间、级别和固定诊断代码。申请、回执和失败均有项目审计记录。
 
 持续异常两分钟的容器进入统一项目告警。告警按连接器、引擎和完整容器 ID 去重，沿用项目的确认及通知渠道。引擎不可用或采集过期时保持当前告警，收到完整新快照后按恢复或移除结案。
+
+诊断只包含时间戳不早于当前启动时间的日志。部分 Podman 容器的第一行输出可能早于引擎记录的启动时刻，此行会被过滤。使用 journald 时确认连接器账号能通过 Podman 读取应用日志。可为独立测试容器选用 `k8s-file`，避免授予系统日志读取权限。
 
 ## 验证
 

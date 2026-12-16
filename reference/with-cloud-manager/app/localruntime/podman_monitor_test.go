@@ -35,11 +35,16 @@ func TestPodmanMeasurement(t *testing.T) {
 	at := time.Now()
 	first := dockerMeasurement{podman: true, started: at.Add(-time.Minute)}
 	first.Read = at
-	first.CPU.CPUUsage.Total = 100
+	first.CPU.CPUUsage.Total = new(uint64(100))
+	first.CPU.System = 13342328000
+	first.CPU.Online = 2
 	first.Networks = map[string]dockerNetworkStats{"eth0": {RX: 100, TX: 50}}
 	second := first
 	second.Read = at.Add(2 * time.Second)
-	second.CPU.CPUUsage.Total += 500000000
+	second.CPU.CPUUsage.Total = new(uint64(500000100))
+	second.CPU.System += 600000000
+	second.PreRead = first.Read
+	second.Previous = first.CPU
 	second.Networks = map[string]dockerNetworkStats{"eth0": {RX: 300, TX: 90}}
 	memory := int64(4096)
 	second.Memory.Usage = &memory
@@ -50,6 +55,38 @@ func TestPodmanMeasurement(t *testing.T) {
 	second.started = at
 	if got := second.sample(first); got.CPU != nil || got.RX != nil || got.TX != nil {
 		t.Fatal("restart inherited rates")
+	}
+}
+
+func TestPodmanAndDockerCPUBaselines(t *testing.T) {
+	// 同一组计数在两个引擎上的系统时间分母不同。
+	before, after := uint64(884880000), uint64(996657000)
+	span := 2018963407 * time.Nanosecond
+	if cpu := podmanMilli(&before, &after, span); cpu == nil || *cpu != 55 {
+		t.Fatal("unexpected Podman CPU time")
+	}
+	first := dockerCPUStats{System: 13342328000, Online: 2}
+	first.CPUUsage.Total = &before
+	second := dockerCPUStats{System: 13587006000, Online: 2}
+	second.CPUUsage.Total = &after
+	if cpu := second.milli(first, span); cpu == nil || *cpu != 914 {
+		t.Fatal("Docker system time baseline changed")
+	}
+	first.CPUUsage.Total = nil
+	if second.milli(first, span) != nil {
+		t.Fatal("missing Docker CPU baseline was measured")
+	}
+}
+
+func TestPodmanCounterContinuity(t *testing.T) {
+	zero, one := uint64(0), uint64(1)
+	for _, pair := range [][2]*uint64{{nil, &one}, {&zero, nil}, {&one, &zero}, {&zero, new(^uint64(0))}} {
+		if podmanMilli(pair[0], pair[1], time.Second) != nil {
+			t.Fatal("missing or invalid counter was measured")
+		}
+	}
+	if v := podmanMilli(&zero, &zero, time.Second); v == nil || *v != 0 {
+		t.Fatal("zero counter lost")
 	}
 }
 

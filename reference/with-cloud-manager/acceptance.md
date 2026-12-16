@@ -619,8 +619,17 @@ Chrome 在简中、繁中和英文界面使用模拟文件接口及真实 Indexe
 
 ### Podman 容器监控
 
-在隔离的 Linux 非 root 账号下使用独立 Podman 套接字。准备名为 `testapp` 的运行中容器，设置 `com.docker.compose.project=check` 和 `com.docker.compose.service=web`，启动时仅输出一行 `starting`。另起一个不带标签的容器验证范围隔离。设置 `CMP_TEST_PODMAN_MONITOR_SOCKET`，执行 `go test -count=1 -run '^TestLivePodmanMonitor$' ./app/localruntime`。默认要求读取真实统计。
+在隔离的 Linux 非 root 账号下使用独立 Podman 套接字。准备名为 `testapp` 的运行中容器，设置 `com.docker.compose.project=check` 和 `com.docker.compose.service=web`，进程启动一秒后仅输出一行 `starting`。另起一个不带标签的容器验证范围隔离。设置 `CMP_TEST_PODMAN_MONITOR_SOCKET`，执行 `go test -count=1 -run '^TestLivePodmanMonitor$' ./app/localruntime`。默认要求读取真实统计。
 
-本轮在 Colima 嵌套环境以 UID 1000 使用 rootless Podman 6.2.1，验证项目范围、运行状态、结构化启动日志、跨项目拒绝和错误引擎拒绝。该环境没有为子容器提供 cgroup，统计接口返回 HTTP 409，使用 `CMP_TEST_PODMAN_NO_CGROUP=1` 验证状态保留、错误可见和用量缺失。CPU、内存及收发速率计算由 `TestPodmanMeasurement` 验证。仍需在支持 cgroup 的站点执行默认模式。
+本轮在 Colima 嵌套环境以 UID 1000 使用 rootless Podman 6.2.1，验证项目范围、运行状态、结构化启动日志、跨项目拒绝和错误引擎拒绝。该环境没有为子容器提供 cgroup，统计接口返回 HTTP 409，使用 `CMP_TEST_PODMAN_NO_CGROUP=1` 验证状态保留、错误可见和用量缺失。CPU、内存及收发速率计算由 `TestPodmanMeasurement` 验证。后续已在独立 Fedora 44 虚拟机以 UID 503、rootless Podman 5.8.1、systemd 和 cgroup v2 通过默认模式，日志使用 `k8s-file`。
 
 使用独立测试库设置 `CLOUD_MANAGER_TEST_DATABASE_URL`，执行 `go test -race -count=1 -run '^TestAcceptancePodmanMonitor$' ./app/integration/api` 验证监控来源、租户权限、历史、日志租约、持续异常告警、断联保留和同名替换。
+
+#### Podman 实时采集到告警恢复
+
+1. 在隔离 Linux 环境准备上述容器和独立容器 `standalone`。两者使用可独立计量的网卡，持续产生少量 CPU 负载，启动一秒后各输出一行 `starting`。仅 `testapp` 设置健康检查，检查 `/tmp/ready` 存在，开始时文件不存在。确认状态为 unhealthy。
+2. 设置 `CLOUD_MANAGER_LIVE_PODMAN_PROFILE` 指向[容器监控配置](docs/resources/container-monitor.md#linux-podman)。仅设置一个来源，指定 `runtime` 为 `podman`，项目为 `check`，独立容器为 `standalone`，开启 `monitor_logs`。测试写入临时连接器凭据。数据库使用独立的 `CLOUD_MANAGER_TEST_DATABASE_URL`。
+3. 执行 `go test -count=1 -v -run '^TestLivePodmanMonitorPipeline$' ./app/integration/api`。在两次采样之间让两个容器互相通信，检查 CPU、内存和网络历史以及日志回执。原始输出时间早于引擎的启动时间时，该行不会进入回执。
+4. 看到告警开启提示后，在测试环境执行 `podman exec testapp touch /tmp/ready`。测试会验证同一告警随实际健康状态恢复而结案。整个采集过程限时 190 秒，未加速异常持续时间。
+
+Fedora 44 实测使用 PostgreSQL 16、两个 Alpine 3.20 工作负载和一个未授权给采集器的数据库容器。TLS 接口仅返回两个工作负载。历史显示项目容器和独立容器分别为 54、52 毫核，内存分别为 606208、380928 字节，收发速率均非零。日志回执、持续异常告警和同一告警恢复通过，耗时 144.65 秒。此测试未连接外部通知渠道。

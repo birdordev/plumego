@@ -13,7 +13,33 @@ import (
 	"time"
 
 	"with-cloud-manager/app/localruntime"
+	"with-cloud-manager/app/routers"
+	"with-cloud-manager/internal/dbtest"
 )
+
+func TestLivePodmanMonitorPipeline(t *testing.T) {
+	fixture := os.Getenv("CLOUD_MANAGER_LIVE_PODMAN_PROFILE")
+	if fixture == "" {
+		t.Skip("requires rootless Podman and PostgreSQL")
+	}
+	if os.Getenv("CLOUD_MANAGER_TEST_DATABASE_URL") == "" {
+		t.Fatal("missing integration database")
+	}
+	db := dbtest.Open(t)
+	actors := seedDiagnostics(t, db)
+	api, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	send := diagnosticSender(t, api, actors)
+	send("POST", diagnosticsConnectorList, "admin", `{"id":"mac","agent":"agent"}`, 201, nil)
+	server := httptest.NewTLSServer(api)
+	defer server.Close()
+	assertLiveContainerMonitor(t, db, server, actors["agent"], send, fixture, "container_sources", "podman", true)
+}
 
 func assertLiveContainerMonitor(t *testing.T, db *sql.DB, server *httptest.Server, token string,
 	send func(string, string, string, string, int, any) string, fixture, section, runtime string, logs bool) {
@@ -55,7 +81,7 @@ func assertLiveContainerMonitor(t *testing.T, db *sql.DB, server *httptest.Serve
 		t.Fatal(err)
 	}
 
-	alertCheck := runtime == "containerd" && os.Getenv("CLOUD_MANAGER_LIVE_CONTAINERD_ALERT") == "1"
+	alertCheck := runtime == "containerd" && os.Getenv("CLOUD_MANAGER_LIVE_CONTAINERD_ALERT") == "1" || runtime == "podman"
 	timeout := 45 * time.Second
 	if alertCheck {
 		timeout = 190 * time.Second
@@ -107,6 +133,12 @@ func assertLiveContainerMonitor(t *testing.T, db *sql.DB, server *httptest.Serve
 			send("GET", base+"/series?uid="+item.ID, "viewer", "", 200, &history)
 			for _, point := range history.Points {
 				if point.CPU != nil && point.Memory != nil {
+					if runtime == "podman" {
+						if point.RX == nil || point.TX == nil || *point.Memory <= 0 || *point.CPU <= 0 {
+							continue
+						}
+						t.Logf("%s cpu_milli=%d memory_bytes=%d rx=%d tx=%d", item.Name, *point.CPU, *point.Memory, *point.RX, *point.TX)
+					}
 					return true
 				}
 			}
@@ -127,6 +159,6 @@ func assertLiveContainerMonitor(t *testing.T, db *sql.DB, server *httptest.Serve
 		t.Fatalf("live %s receipt did not return safe startup diagnostics: %+v", runtime, record)
 	}
 	if alertCheck {
-		assertLiveContainerdAlert(t, ctx, db, send, name, page)
+		assertLiveContainerAlert(t, ctx, db, send, runtime, name, page)
 	}
 }

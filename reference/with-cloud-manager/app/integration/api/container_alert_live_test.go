@@ -11,8 +11,8 @@ import (
 	"with-cloud-manager/internal/alerts"
 )
 
-func assertLiveContainerdAlert(t *testing.T, ctx context.Context, db *sql.DB,
-	send func(string, string, string, string, int, any) string, engine string, containers localruntime.ContainerPage) {
+func assertLiveContainerAlert(t *testing.T, ctx context.Context, db *sql.DB,
+	send func(string, string, string, string, int, any) string, runtime, engine string, containers localruntime.ContainerPage) {
 	t.Helper()
 	uid := ""
 	for _, item := range containers.Items {
@@ -36,7 +36,7 @@ func assertLiveContainerdAlert(t *testing.T, ctx context.Context, db *sql.DB,
 				t.Fatalf("evaluate project alerts worked=%v: %v", worked, err)
 			}
 			var page alerts.Page
-			send("GET", "/v1/tenants/tenant/projects/project/alerts?rule=containerd_container_unhealthy&status=all", "viewer", "", 200, &page)
+			send("GET", "/v1/tenants/tenant/projects/project/alerts?rule="+runtime+"_container_unhealthy&status=all", "viewer", "", 200, &page)
 			if len(page.Items) > 1 {
 				t.Fatalf("deduplication failed: %+v", page)
 			}
@@ -45,15 +45,15 @@ func assertLiveContainerdAlert(t *testing.T, ctx context.Context, db *sql.DB,
 			}
 			select {
 			case <-ctx.Done():
-				t.Fatal("live containerd alert condition did not complete")
+				t.Fatal("live " + runtime + " alert condition did not complete")
 			case <-time.After(2 * time.Second):
 			}
 		}
 	}
 	open := wait(func(item alerts.Alert) bool {
-		return item.Status == "open" && item.SubjectID == "mac/"+engine+"/"+uid && item.ResourceKind == "containerd-container"
+		return item.Status == "open" && item.SubjectID == "mac/"+engine+"/"+uid && item.ResourceKind == runtime+"-container"
 	})
-	t.Log("live containerd alert opened; restore the test container's health now")
+	t.Log("live " + runtime + " alert opened; restore the test container's health now")
 	wait(func(item alerts.Alert) bool { return item.ID == open.ID && item.ResolutionReason == "aligned" })
-	t.Log("live containerd alert resolved from the recovered runtime observation")
+	t.Log("live " + runtime + " alert resolved from the recovered runtime observation")
 }

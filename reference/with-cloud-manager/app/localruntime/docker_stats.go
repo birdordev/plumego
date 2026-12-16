@@ -11,7 +11,7 @@ import (
 
 type dockerCPUStats struct {
 	CPUUsage struct {
-		Total  uint64   `json:"total_usage"`
+		Total  *uint64  `json:"total_usage"`
 		PerCPU []uint64 `json:"percpu_usage"`
 	} `json:"cpu_usage"`
 	System uint64 `json:"system_cpu_usage"`
@@ -47,7 +47,7 @@ func (stats dockerStats) utilization() *Utilization {
 
 func (current dockerCPUStats) milli(previous dockerCPUStats, window time.Duration) *int64 {
 	if window < time.Millisecond || window > 5*time.Minute || previous.System == 0 ||
-		current.System <= previous.System || current.CPUUsage.Total < previous.CPUUsage.Total {
+		current.System <= previous.System || current.CPUUsage.Total == nil || previous.CPUUsage.Total == nil || *current.CPUUsage.Total < *previous.CPUUsage.Total {
 		return nil
 	}
 	ncpu := current.Online
@@ -57,7 +57,7 @@ func (current dockerCPUStats) milli(previous dockerCPUStats, window time.Duratio
 	if ncpu == 0 || ncpu > 100000 {
 		return nil
 	}
-	cpu := float64(current.CPUUsage.Total-previous.CPUUsage.Total) /
+	cpu := float64(*current.CPUUsage.Total-*previous.CPUUsage.Total) /
 		float64(current.System-previous.System) * float64(ncpu) * 1000
 	if cpu > float64(ncpu)*1000 {
 		return nil

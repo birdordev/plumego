@@ -45,17 +45,15 @@ func (m dockerMeasurement) sample(previous dockerMeasurement) *ContainerSample {
 		return nil
 	}
 	result := &ContainerSample{At: m.Read.UTC(), Memory: m.workingSet()}
-	if !m.PreRead.Before(m.started) {
+	if !m.podman && !m.PreRead.Before(m.started) {
 		result.CPU = m.CPU.milli(m.Previous, m.Read.Sub(m.PreRead))
 	}
 	window := m.Read.Sub(previous.Read)
 	if m.started.Equal(previous.started) && window >= time.Millisecond && window <= 5*time.Minute {
-		if result.CPU == nil {
+		if m.podman && previous.podman {
+			result.CPU = podmanMilli(previous.CPU.CPUUsage.Total, m.CPU.CPUUsage.Total, window)
+		} else if !m.podman && !previous.podman && result.CPU == nil {
 			result.CPU = m.CPU.milli(previous.CPU, window)
-		}
-		if m.podman && previous.podman && m.CPU.System == 0 && previous.CPU.System == 0 && previous.CPU.CPUUsage.Total > 0 && m.CPU.CPUUsage.Total >= previous.CPU.CPUUsage.Total {
-			milli := int64(math.Round(float64(m.CPU.CPUUsage.Total-previous.CPU.CPUUsage.Total) * 1000 / float64(window)))
-			result.CPU = &milli
 		}
 		result.RX, result.TX = networkRates(previous.Networks, m.Networks, window)
 	}
@@ -63,6 +61,19 @@ func (m dockerMeasurement) sample(previous dockerMeasurement) *ContainerSample {
 		return nil
 	}
 	return result
+}
+
+// Podman 的系统计数不包含全部空闲时间，按容器消耗的纳秒数和实际采样间隔计算。
+func podmanMilli(before, after *uint64, window time.Duration) *int64 {
+	if before == nil || after == nil || *after < *before || window <= 0 {
+		return nil
+	}
+	value := math.Round(float64(*after-*before) * 1000 / float64(window))
+	if value > 100000000 {
+		return nil
+	}
+	milli := int64(value)
+	return &milli
 }
 
 func networkRates(previous, current map[string]dockerNetworkStats, window time.Duration) (*int64, *int64) {
