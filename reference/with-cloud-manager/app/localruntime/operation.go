@@ -77,25 +77,26 @@ type OperationReview struct {
 }
 
 type OperationReceipt struct {
-	SHA256             string                               `json:"sha256"`
-	Status             string                               `json:"status"`
-	State              string                               `json:"state"`
-	Recovery           *delivery.SiteRecoveryDrillReport    `json:"recovery,omitempty"`
-	ProjectDataRestore *delivery.ProjectDataRestoreEvidence `json:"project_data_restore,omitempty"`
-	ProjectDataBackup  *delivery.ProjectDataBackupEvidence  `json:"project_data_backup,omitempty"`
-	Runtime            *ProjectRuntimeEvidence              `json:"runtime,omitempty"`
-	NativeLNMPDatabase *delivery.NativeLNMPDatabaseEvidence `json:"native_lnmp_database,omitempty"`
-	NativeLNMPRelease  *delivery.NativeLNMPReleaseEvidence  `json:"native_lnmp_release,omitempty"`
-	Compose            *ComposeDeploymentEvidence           `json:"compose,omitempty"`
-	Container          *ContainerLifecycleEvidence          `json:"container,omitempty"`
-	PVCRecovery        *delivery.PVCRecoveryReport          `json:"pvc_recovery,omitempty"`
-	PostgresPITR       *delivery.PITREvidence               `json:"postgres_pitr,omitempty"`
-	MySQLPITR          *delivery.PITREvidence               `json:"mysql_pitr,omitempty"`
-	Keeper             *delivery.KeeperEvidence             `json:"clickhouse_keeper,omitempty"`
-	CacheAOFRestore    *delivery.CacheAOFRestoreEvidence    `json:"cache_aof_restore,omitempty"`
-	ClickHouseRestore  *delivery.ClickHouseRestoreEvidence  `json:"clickhouse_restore,omitempty"`
-	CertificateIssued  *delivery.GatewayCertificateBundle   `json:"certificate_issued,omitempty"`
-	CertificateACME    *delivery.GatewayACMEEvidence        `json:"certificate_acme,omitempty"`
+	SHA256              string                                `json:"sha256"`
+	Status              string                                `json:"status"`
+	State               string                                `json:"state"`
+	Recovery            *delivery.SiteRecoveryDrillReport     `json:"recovery,omitempty"`
+	ProjectDataRestore  *delivery.ProjectDataRestoreEvidence  `json:"project_data_restore,omitempty"`
+	ProjectDataBackup   *delivery.ProjectDataBackupEvidence   `json:"project_data_backup,omitempty"`
+	Runtime             *ProjectRuntimeEvidence               `json:"runtime,omitempty"`
+	NativeLNMPProvision *delivery.NativeLNMPProvisionEvidence `json:"native_lnmp_provision,omitempty"`
+	NativeLNMPDatabase  *delivery.NativeLNMPDatabaseEvidence  `json:"native_lnmp_database,omitempty"`
+	NativeLNMPRelease   *delivery.NativeLNMPReleaseEvidence   `json:"native_lnmp_release,omitempty"`
+	Compose             *ComposeDeploymentEvidence            `json:"compose,omitempty"`
+	Container           *ContainerLifecycleEvidence           `json:"container,omitempty"`
+	PVCRecovery         *delivery.PVCRecoveryReport           `json:"pvc_recovery,omitempty"`
+	PostgresPITR        *delivery.PITREvidence                `json:"postgres_pitr,omitempty"`
+	MySQLPITR           *delivery.PITREvidence                `json:"mysql_pitr,omitempty"`
+	Keeper              *delivery.KeeperEvidence              `json:"clickhouse_keeper,omitempty"`
+	CacheAOFRestore     *delivery.CacheAOFRestoreEvidence     `json:"cache_aof_restore,omitempty"`
+	ClickHouseRestore   *delivery.ClickHouseRestoreEvidence   `json:"clickhouse_restore,omitempty"`
+	CertificateIssued   *delivery.GatewayCertificateBundle    `json:"certificate_issued,omitempty"`
+	CertificateACME     *delivery.GatewayACMEEvidence         `json:"certificate_acme,omitempty"`
 }
 
 func (r OperationReceipt) same(other OperationReceipt) bool {
@@ -111,6 +112,10 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 		return false
 	}
 	if (r.Runtime == nil) != (other.Runtime == nil) || r.Runtime != nil && *r.Runtime != *other.Runtime {
+		return false
+	}
+	if (r.NativeLNMPProvision == nil) != (other.NativeLNMPProvision == nil) ||
+		r.NativeLNMPProvision != nil && *r.NativeLNMPProvision != *other.NativeLNMPProvision {
 		return false
 	}
 	if (r.NativeLNMPDatabase == nil) != (other.NativeLNMPDatabase == nil) ||
@@ -177,7 +182,7 @@ func (p OperationPlan) renewable() bool {
 		return p.Action == "retire" && p.Manifest != ""
 	case siteCertificateBindingKind:
 		return p.Action == "automate"
-	case nativeLNMPReleaseKind, "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, nativeLNMPDatabaseKind, nativeLNMPPackageKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind, mysqlPITRKind, keeperApprovalKind, chRestoreKind, cacheAOFRestoreKind:
+	case nativeLNMPReleaseKind, "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, nativeLNMPDatabaseKind, nativeLNMPProvisionKind, nativeLNMPPackageKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind, mysqlPITRKind, keeperApprovalKind, chRestoreKind, cacheAOFRestoreKind:
 		return true
 	case workspaceUploadKind, workspaceCopyKind, workspaceMoveKind, workspaceRecycleKind:
 		return p.Size > delivery.WorkspaceDownloadLimit
@@ -278,6 +283,10 @@ func (p OperationPlan) valid() bool {
 		_, valid := p.cacheAOFPlan()
 		return valid && p.Action == "restore" && p.Version == "" && p.BaselineSHA256 == "" &&
 			p.Size == 0 && p.Generation == "" && p.Origin == "" && p.Source == ""
+	}
+	if p.Kind == nativeLNMPProvisionKind {
+		_, valid := p.nativeLNMPProvisionPlan()
+		return valid
 	}
 	if p.Kind == nativeLNMPDatabaseKind {
 		_, valid := p.nativeLNMPDatabasePlan()
@@ -410,7 +419,7 @@ func (p OperationPlan) requiresOperationManager() bool {
 	}
 	return p.gatewayReleaseBound() || p.composeCatalogBound() || p.projectReleaseBound() || p.Kind == siteCertificateBindingKind || p.Kind == nativeLNMPReleaseKind || p.Kind == "site-gateway" && p.Action == "retire" && p.Manifest != "" ||
 		p.workspaceWrite() || p.Kind == siteQuarantineKind || p.Kind == firewallChangeKind || p.Kind == podmanResourceKind || p.Kind == dockerResourceKind || p.Kind == SiteRecoveryDrillKind ||
-		p.Kind == projectRuntimeInstallKind || p.Kind == nativeLNMPPackageKind || p.Kind == nativeLNMPDatabaseKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind
+		p.Kind == projectRuntimeInstallKind || p.Kind == nativeLNMPPackageKind || p.Kind == nativeLNMPDatabaseKind || p.Kind == nativeLNMPProvisionKind || p.Kind == containerLifecycleKind || p.Kind == pvcRecoveryKind || p.Kind == postgresPITRKind || p.Kind == mysqlPITRKind || p.Kind == keeperApprovalKind || p.Kind == chRestoreKind || p.Kind == cacheAOFRestoreKind
 }
 
 func validSHA(value string) bool {
@@ -501,6 +510,9 @@ func (p OperationPlan) matchesState(state string) bool {
 		}
 		return p.Action == "create" && state == "created" || p.Action == "retire" && state == "retired"
 	}
+	if p.Kind == nativeLNMPProvisionKind {
+		return state == "active"
+	}
 	if p.Kind == nativeLNMPDatabaseKind {
 		return state == "initialized"
 	}
@@ -561,7 +573,8 @@ func (p OperationPlan) matchesState(state string) bool {
 
 func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 	if receipt.SHA256 != p.SHA256 || !p.acceptsComposeEvidence(receipt) || !p.acceptsProjectDataBackupEvidence(receipt) ||
-		!p.acceptsProjectDataRestoreEvidence(receipt) || !p.acceptsNativeLNMPReleaseEvidence(receipt) || !p.acceptsNativeLNMPDatabaseEvidence(receipt) {
+		!p.acceptsProjectDataRestoreEvidence(receipt) || !p.acceptsNativeLNMPReleaseEvidence(receipt) || !p.acceptsNativeLNMPDatabaseEvidence(receipt) ||
+		(receipt.NativeLNMPProvision != nil) != (p.Kind == nativeLNMPProvisionKind && receipt.Status == operationSucceeded) {
 		return false
 	}
 	if p.Kind == SiteRecoveryDrillKind && receipt.Recovery == nil &&
@@ -623,7 +636,7 @@ func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
 		return receipt.State == "precondition_failed" || p.rejectionObserved(receipt.State)
 	case operationUncertain:
 		return receipt.State == "unverified" || p.firewallBound() && receipt.State == firewallGuarded ||
-			receipt.State == recoveryFilesPending && p.acceptsRecoveryFilesPending()
+			receipt.State == recoveryFilesPending && p.acceptsRecoveryFilesPending() || p.nativeLNMPProvisionPending(receipt.State)
 	default:
 		return false
 	}
@@ -666,6 +679,7 @@ func (p OperationPlan) rejectionObserved(state string) bool {
 		p.Kind == projectRuntimeInstallKind && state == runtimeInstallNotDispatched ||
 		p.Kind == nativeLNMPPackageKind && state == nativeLNMPPackageNotDispatched ||
 		p.Kind == nativeLNMPDatabaseKind && state == nativeLNMPDatabaseNotDispatched ||
+		p.Kind == nativeLNMPProvisionKind && state == nativeLNMPProvisionNotDispatched ||
 		p.Kind == containerLifecycleKind && state == containerLifecycleNotDispatched ||
 		p.Kind == pvcRecoveryKind && (state == pvcRecoveryNotDispatched || state == recoveryObjectivesMissed) ||
 		p.Kind == postgresPITRKind && (state == postgresPITRNotDispatched || state == recoveryObjectivesMissed) ||

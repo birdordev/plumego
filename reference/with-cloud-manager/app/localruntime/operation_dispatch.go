@@ -35,7 +35,7 @@ func (s Store) ClaimOperation(ctx context.Context, token string, scope identity.
 		op, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET
 			status='claimed',claim_until=clock_timestamp()+interval '3 minutes'`+operationScope+` AND operation_id=(
 			SELECT operation_id FROM cmp_local_operations`+operationScope+` AND status='approved'
-			AND plan->>'kind' NOT IN ('workspace-text-edit','workspace-recycle','workspace-blob-upload','site-firewall','`+siteQuarantineKind+`','workspace-move','workspace-archive','`+podmanResourceKind+`','`+dockerResourceKind+`','`+siteCertificateBindingKind+`','`+nativeLNMPReleaseKind+`','`+SiteRecoveryDrillKind+`','`+projectRuntimeInstallKind+`','`+nativeLNMPPackageKind+`','`+nativeLNMPDatabaseKind+`','`+containerLifecycleKind+`','`+pvcRecoveryKind+`','`+postgresPITRKind+`','`+mysqlPITRKind+`','`+keeperApprovalKind+`','`+chRestoreKind+`','`+cacheAOFRestoreKind+`')
+			AND plan->>'kind' NOT IN ('workspace-text-edit','workspace-recycle','workspace-blob-upload','site-firewall','`+siteQuarantineKind+`','workspace-move','workspace-archive','`+podmanResourceKind+`','`+dockerResourceKind+`','`+siteCertificateBindingKind+`','`+nativeLNMPReleaseKind+`','`+SiteRecoveryDrillKind+`','`+projectRuntimeInstallKind+`','`+nativeLNMPPackageKind+`','`+nativeLNMPDatabaseKind+`','`+nativeLNMPProvisionKind+`','`+containerLifecycleKind+`','`+pvcRecoveryKind+`','`+postgresPITRKind+`','`+mysqlPITRKind+`','`+keeperApprovalKind+`','`+chRestoreKind+`','`+cacheAOFRestoreKind+`')
 			AND NOT (plan->>'kind'='site-gateway' AND plan->>'action' IN ('apply','adopt','retire') AND COALESCE(plan->>'manifest','')<>'')
 			AND NOT (plan->>'kind' IN ('compose','`+composeVolumeKind+`') AND COALESCE(plan->>'manifest','')<>'')
 			AND NOT (plan->>'kind'='site-project-release' AND COALESCE(plan->>'manifest','')<>'')
@@ -129,6 +129,20 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 			}
 			receipt.PostgresPITR = report
 		}
+		if proof := receipt.NativeLNMPProvision; proof != nil {
+			summary, valid := current.Plan.nativeLNMPProvisionPlan()
+			if !valid || lease == "" || current.WriteAuthorizedAt == nil || !summary.AcceptsEvidence(current.ID, *proof) {
+				return ErrConflict
+			}
+		}
+		provisionPending := current.Plan.nativeLNMPProvisionPending(receipt.State)
+		if provisionPending && (lease == "" || current.WriteAuthorizedAt == nil) {
+			return ErrConflict
+		}
+		if receipt.State == nativeLNMPProvisionNotDispatched &&
+			(current.Status != operationUncertain || lease == "" || current.WriteAuthorizedAt != nil) {
+			return ErrConflict
+		}
 		if proof := receipt.NativeLNMPDatabase; proof != nil &&
 			(lease == "" || current.WriteAuthorizedAt == nil || proof.Operation != current.ID) {
 			return ErrConflict
@@ -169,6 +183,9 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		if proof := receipt.NativeLNMPRelease; proof != nil && proof.ObservationOnly != (current.Status == operationUncertain) {
 			return ErrConflict
 		}
+		if proof := receipt.NativeLNMPProvision; proof != nil && proof.Release.ObservationOnly != (current.Status == operationUncertain) {
+			return ErrConflict
+		}
 		if receipt.State == gatewayReleaseReverted &&
 			(lease == "" || current.WriteAuthorizedAt == nil) {
 			return ErrConflict
@@ -190,7 +207,7 @@ func (s Store) recordOperationReceipt(ctx context.Context, token string, scope i
 		observedRejection := receipt.Status == operationRejected && current.Plan.rejectionObserved(receipt.State) &&
 			current.Status == operationUncertain && lease != ""
 		if current.Status != operationClaimed &&
-			(current.Status != operationUncertain || receipt.Status != operationSucceeded && !observedRejection && !guarded && !recoveryPending) {
+			(current.Status != operationUncertain || receipt.Status != operationSucceeded && !observedRejection && !guarded && !recoveryPending && !provisionPending) {
 			return ErrConflict
 		}
 		if receipt.Status == operationRejected && !observedRejection {

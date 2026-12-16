@@ -8,7 +8,7 @@ export const nativeLNMPPackageTargets = z.record(hash, z.strictObject({
 })).refine((targets) => Object.entries(targets).length <= 1 &&
   Object.entries(targets).every(([key, target]) => key === target.host_sha256))
 
-const nativeLNMPPackagePlan = z.strictObject({
+export const nativeLNMPPackagePlan = z.strictObject({
   sha256: hash,
   host_sha256: hash,
   host_boot_sha256: hash,

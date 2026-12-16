@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/u)
-const databasePlan = z.strictObject({
+export const nativeLNMPDatabasePlan = z.strictObject({
   site: z.string().min(1).max(63),
   database: z.string().min(1).max(64),
   user: z.string().min(1).max(64),
@@ -12,7 +12,7 @@ const databasePlan = z.strictObject({
   sha256: hash,
 })
 
-export const nativeLNMPDatabaseTargets = z.record(hash, databasePlan.extend({ generation: hash }))
+export const nativeLNMPDatabaseTargets = z.record(hash, nativeLNMPDatabasePlan.extend({ generation: hash }))
   .refine((targets) => Object.entries(targets).length <= 16 &&
     Object.entries(targets).every(([key, target]) => key === target.target_sha256 && target.generation === target.sha256))
 
@@ -27,7 +27,7 @@ export const nativeLNMPDatabaseEvidence = z.strictObject({
 export function readNativeLNMPDatabasePlan(raw?: string) {
   if (!raw || raw.length > 2048) return undefined
   try {
-    const result = databasePlan.safeParse(JSON.parse(raw))
+    const result = nativeLNMPDatabasePlan.safeParse(JSON.parse(raw))
     return result.success ? result.data : undefined
   } catch {
     return undefined

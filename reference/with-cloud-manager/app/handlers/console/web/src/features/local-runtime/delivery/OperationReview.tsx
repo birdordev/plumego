@@ -9,6 +9,7 @@ import { operationReceiptLabel, operationStatuses } from './labels'
 import { ComposeDeploymentDetails } from './compose/ComposeDeploymentDetails'
 import { ComposeUninstallDetails } from './compose/ComposeUninstallDetails'
 import { PlanDetails } from './PlanDetails'
+import { nativeLNMPProvisionReceiptFields } from './native-lnmp/provision-fields'
 import { nativeLNMPReleaseFields } from './native-lnmp/NativeLNMPReleaseFields'
 import { RecoveryEvidence } from './RecoveryEvidence'
 import { readGatewayRetirement } from './gateway-retirement'
@@ -105,6 +106,7 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
       ...(receipt?.native_lnmp_database ? [
         [translate('delivery.lnmp_database_identity'), <code>{receipt.native_lnmp_database.mysql_server_sha256}</code>] as const,
       ] : []),
+      ...(receipt?.native_lnmp_provision ? nativeLNMPProvisionReceiptFields(receipt.native_lnmp_provision) : []),
       ...(receipt?.native_lnmp_release ? nativeLNMPReleaseFields(receipt.native_lnmp_release) : []),
       ...(receipt?.certificate_issued ? [
         [translate('certificates.fingerprint'), <code>{receipt.certificate_issued.leaf_sha256}</code>],

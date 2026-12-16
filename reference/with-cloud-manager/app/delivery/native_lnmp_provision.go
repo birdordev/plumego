@@ -25,6 +25,20 @@ type NativeLNMPProvisionResult struct {
 	Release      *NativeLNMPReleaseEvidence  `json:"release,omitempty"`
 }
 
+// NativeLNMPProvisionEvidence binds an active site and its initialized database to a single operation.
+type NativeLNMPProvisionEvidence struct {
+	Database NativeLNMPDatabaseEvidence `json:"database"`
+	Release  NativeLNMPReleaseEvidence  `json:"release"`
+}
+
+func (p NativeLNMPProvisionPlan) AcceptsEvidence(operation string, proof NativeLNMPProvisionEvidence) bool {
+	return proof.Database.Version == 1 && proof.Database.Operation == provisionJobName(operation) &&
+		proof.Database.PlanSHA256 == p.Database.SHA256 && hexDigestPattern.MatchString(proof.Database.DirectorySHA256) &&
+		hexDigestPattern.MatchString(proof.Database.MySQLServerSHA256) && proof.Release.Version == p.Version &&
+		proof.Release.ArtifactSHA256 == p.ReleaseArtifactSHA && hexDigestPattern.MatchString(proof.Release.RuntimeSHA256) &&
+		!proof.Release.UnitsWithdrawn && (proof.Release.NginxRevision == "" || hexDigestPattern.MatchString(proof.Release.NginxRevision))
+}
+
 func ExecuteNativeLNMPProvision(ctx context.Context, profile, operation string, approved NativeLNMPProvisionPlan,
 	authorize func(context.Context) error,
 ) (_ NativeLNMPProvisionResult, retErr error) {
@@ -61,6 +75,9 @@ func ExecuteNativeLNMPProvision(ctx context.Context, profile, operation string, 
 			return err
 		}
 		return check(ctx)
+	}
+	if err := gate(ctx); err != nil {
+		return result, err
 	}
 	jobName := provisionJobName(operation)
 	if err := journal.Mkdir(jobName, 0700); err != nil && !errors.Is(err, os.ErrExist) {

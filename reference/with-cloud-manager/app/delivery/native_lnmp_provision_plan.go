@@ -26,6 +26,42 @@ type NativeLNMPProvisionPlan struct {
 	SHA256              string                 `json:"sha256"`
 }
 
+type NativeLNMPProvisionTarget struct {
+	Site       string `json:"site"`
+	Version    string `json:"version"`
+	Identity   string `json:"identity"`
+	Generation string `json:"generation"`
+}
+
+func DescribeNativeLNMPProvisionTarget(path string) (NativeLNMPProvisionTarget, error) {
+	site, err := loadNativeLNMPProvision(path)
+	if err != nil {
+		return NativeLNMPProvisionTarget{}, err
+	}
+	packages, err := DescribeNativeLNMPPackageTarget(site.config.Packages)
+	if err != nil {
+		return NativeLNMPProvisionTarget{}, err
+	}
+	plan, err := site.describe()
+	if err != nil {
+		return NativeLNMPProvisionTarget{}, err
+	}
+	return plan.target(packages), nil
+}
+
+func (p NativeLNMPProvisionPlan) Target() (NativeLNMPProvisionTarget, error) {
+	packages, err := p.Packages.Target()
+	if err != nil {
+		return NativeLNMPProvisionTarget{}, err
+	}
+	return p.target(packages), nil
+}
+
+func (p NativeLNMPProvisionPlan) target(packages NativeLNMPPackageTarget) NativeLNMPProvisionTarget {
+	return NativeLNMPProvisionTarget{Site: p.Site, Version: p.Version, Identity: p.Database.TargetSHA256,
+		Generation: sum([]byte("native-lnmp-provision-target-v1\x00" + p.ProvisionBindingSHA + p.Database.SHA256 + packages.Generation))}
+}
+
 type nativeLNMPProvision struct {
 	config  NativeLNMPProvisionProfile
 	db      nativeLNMPDatabase
@@ -38,8 +74,10 @@ func PlanNativeLNMPProvision(ctx context.Context, profile string) (NativeLNMPPro
 		return NativeLNMPProvisionPlan{}, err
 	}
 	for _, target := range []string{site.db.site.MySQLData, site.config.Bundle} {
-		if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
-			return NativeLNMPProvisionPlan{}, errNativeLNMPProvision
+		if _, err := os.Lstat(target); err == nil {
+			return NativeLNMPProvisionPlan{}, errors.Join(errNativeLNMPProvision, os.ErrExist)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return NativeLNMPProvisionPlan{}, errors.Join(errNativeLNMPProvision, err)
 		}
 	}
 	packages, err := PlanNativeLNMPPackages(ctx, site.config.Packages)
@@ -81,7 +119,7 @@ func loadNativeLNMPProvision(path string) (nativeLNMPProvision, error) {
 	return p, nil
 }
 
-func (p nativeLNMPProvision) plan(packages NativeLNMPPackagePlan) (NativeLNMPProvisionPlan, error) {
+func (p nativeLNMPProvision) describe() (NativeLNMPProvisionPlan, error) {
 	database, err := p.db.plan()
 	if err != nil {
 		return NativeLNMPProvisionPlan{}, err
@@ -102,8 +140,16 @@ func (p nativeLNMPProvision) plan(packages NativeLNMPPackagePlan) (NativeLNMPPro
 	if err != nil {
 		return NativeLNMPProvisionPlan{}, err
 	}
-	plan := NativeLNMPProvisionPlan{Site: database.Site, Version: p.db.site.Version, Packages: packages,
-		Database: database, ReleaseArtifactSHA: p.release.Candidate.SHA256, ProvisionBindingSHA: sum(binding)}
+	return NativeLNMPProvisionPlan{Site: database.Site, Version: p.db.site.Version,
+		Database: database, ReleaseArtifactSHA: p.release.Candidate.SHA256, ProvisionBindingSHA: sum(binding)}, nil
+}
+
+func (p nativeLNMPProvision) plan(packages NativeLNMPPackagePlan) (NativeLNMPProvisionPlan, error) {
+	plan, err := p.describe()
+	if err != nil {
+		return plan, err
+	}
+	plan.Packages = packages
 	plan.SHA256, err = plan.fingerprint()
 	if err != nil || !plan.Valid() {
 		return NativeLNMPProvisionPlan{}, errors.Join(errNativeLNMPProvision, err)

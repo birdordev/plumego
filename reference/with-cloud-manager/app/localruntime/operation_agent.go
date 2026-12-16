@@ -111,6 +111,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	var certificateIssued *delivery.GatewayCertificateBundle
 	var certificateACME *delivery.GatewayACMEEvidence
 	var nativeLNMPRelease *delivery.NativeLNMPReleaseEvidence
+	var nativeLNMPProvision *delivery.NativeLNMPProvisionEvidence
 	var nativeLNMPDatabase *delivery.NativeLNMPDatabaseEvidence
 	var executionErr error
 	switch op.Plan.Kind {
@@ -194,6 +195,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, pvcRecovery, executionErr = pvcRecoveryOperation(workCtx, a.config, *op, execute, authorize)
 	case "kubernetes-install":
 		state, dispatched, executionErr = kubernetesInstallOperation(workCtx, a.config, *op, execute, authorize)
+	case nativeLNMPProvisionKind:
+		state, dispatched, nativeLNMPProvision, executionErr = nativeLNMPProvisionOperation(workCtx, a.config, *op, execute, authorize)
 	case nativeLNMPDatabaseKind:
 		state, dispatched, nativeLNMPDatabase, executionErr = nativeLNMPDatabaseOperation(workCtx, a.config, *op, execute, authorize)
 	case nativeLNMPPackageKind:
@@ -222,7 +225,7 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 	receipt := OperationReceipt{SHA256: op.Plan.SHA256, Status: operationUncertain, State: "unverified", Recovery: recovery,
 		Runtime: runtimeEvidence, ProjectDataBackup: projectDataBackup, ProjectDataRestore: projectDataRestore, Container: containerEvidence, Compose: composeEvidence, PVCRecovery: pvcRecovery, PostgresPITR: postgresPITR, MySQLPITR: mysqlPITR, Keeper: keeper,
 		ClickHouseRestore: clickHouseRestore, CacheAOFRestore: cacheAOFRestore, CertificateACME: certificateACME, CertificateIssued: certificateIssued,
-		NativeLNMPRelease: nativeLNMPRelease, NativeLNMPDatabase: nativeLNMPDatabase}
+		NativeLNMPRelease: nativeLNMPRelease, NativeLNMPDatabase: nativeLNMPDatabase, NativeLNMPProvision: nativeLNMPProvision}
 	switch {
 	case op.Plan.matchesState(state):
 		receipt.Status, receipt.State = operationSucceeded, state
@@ -230,6 +233,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		receipt.Status, receipt.State = operationRejected, state
 	case op.Plan.firewallBound() && state == firewallGuarded:
 		receipt.State = firewallGuarded
+	case op.Plan.nativeLNMPProvisionPending(state) && (dispatched || !execute && op.WriteAuthorizedAt != nil):
+		receipt.State = state
 	case !execute && state == recoveryFilesPending:
 		receipt.State = recoveryFilesPending
 	case execute && !dispatched:

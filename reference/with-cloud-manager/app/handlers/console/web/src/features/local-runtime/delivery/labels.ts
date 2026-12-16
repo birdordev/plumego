@@ -31,6 +31,7 @@ const operationKinds: Readonly<Record<string, (() => string) | undefined>> = {
   'site-postgres-role': () => translate('postgres_access.create_group_role'),
   'site-process': () => translate('host_process.title'),
   'site-mount': () => translate('host_storage.mounts'),
+  'site-native-lnmp-provision': () => translate('delivery.lnmp_provision'),
   'site-native-lnmp-database-init': () => translate('delivery.lnmp_database_init'),
   'site-native-lnmp-package-install': () => translate('delivery.lnmp_packages'),
   'site-native-lnmp-release': () => translate('delivery.lnmp_release'),
@@ -62,6 +63,7 @@ export function operationKindLabel(kind: string) {
 }
 
 export const operationActions: Readonly<Record<string, string | undefined>> = {
+  provision: translate('delivery.lnmp_provision'),
   initialize: translate('delivery.lnmp_database_init'),
   mount: translate('host_storage.mount_action'),
   unmount: translate('host_storage.unmount_action'),
@@ -170,6 +172,11 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
   restored: translate('ui.restored'),
   installed: translate('delivery.runtime_installed'),
   initialized: translate('delivery.lnmp_database_initialized'),
+  lnmp_provision_not_dispatched: translate('delivery.lnmp_provision_not_dispatched'),
+  lnmp_provision_packages: translate('delivery.lnmp_provision_packages'),
+  lnmp_provision_database: translate('delivery.lnmp_provision_database'),
+  lnmp_provision_bundle: translate('delivery.lnmp_provision_bundle'),
+  lnmp_provision_release: translate('delivery.lnmp_provision_release'),
   lnmp_database_not_dispatched: translate('delivery.lnmp_database_not_dispatched'),
   lnmp_package_not_dispatched: translate('delivery.lnmp_packages_not_dispatched'),
   runtime_install_not_dispatched: translate('delivery.runtime_not_dispatched'),
