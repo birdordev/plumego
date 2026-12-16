@@ -52,6 +52,7 @@ type Report struct {
 }
 
 type Resource struct {
+	PostgresInventory   *PostgresInventory           `json:"postgres_inventory,omitempty"`
 	PostgresWAL         *PostgresWALObservation      `json:"postgres_wal,omitempty"`
 	Protection          *ProtectionObservation       `json:"protection,omitempty"`
 	MySQLArchive        *MySQLArchiveObservation     `json:"mysql_binlog,omitempty"`
@@ -86,7 +87,7 @@ func (report Report) valid() bool {
 	}
 	parents := make(map[string]string, len(resources))
 	fleets := make(map[string]struct{})
-	registryCount, protectionCount, mysqlArchiveCount, postgresWALCount := 0, 0, 0, 0
+	registryCount, protectionCount, mysqlArchiveCount, postgresWALCount, postgresInventoryCount := 0, 0, 0, 0, 0
 	for _, item := range resources {
 		if !item.valid() {
 			return false
@@ -115,6 +116,12 @@ func (report Report) valid() bool {
 		if item.Kind == postgresWALKind {
 			postgresWALCount++
 			if postgresWALCount > maxPostgresWALSources {
+				return false
+			}
+		}
+		if item.Kind == postgresInventoryKind {
+			postgresInventoryCount++
+			if postgresInventoryCount > maxPostgresInventorySources {
 				return false
 			}
 		}
@@ -147,6 +154,10 @@ func (item Resource) valid() bool {
 	switch item.Kind {
 	case protectionScheduleKind:
 		if !validProtectionResource(item) {
+			return false
+		}
+	case postgresInventoryKind:
+		if !validPostgresInventoryResource(item) {
 			return false
 		}
 	case postgresWALKind:
@@ -241,6 +252,9 @@ func (item Resource) valid() bool {
 		return false
 	}
 	if item.Registry != nil && item.Kind != registryProfileKind || item.Protection != nil && item.Kind != protectionScheduleKind {
+		return false
+	}
+	if item.PostgresInventory != nil && item.Kind != postgresInventoryKind {
 		return false
 	}
 	if item.MySQLArchive != nil && item.Kind != mysqlArchiveKind || item.PostgresWAL != nil && item.Kind != postgresWALKind {

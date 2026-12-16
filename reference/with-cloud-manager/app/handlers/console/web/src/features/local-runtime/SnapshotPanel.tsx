@@ -22,6 +22,7 @@ import { SnapshotResources } from './SnapshotResources'
 import { ProtectionStatusPanel } from './protection/ProtectionStatusPanel'
 import { MySQLArchiveStatusPanel } from './protection/MySQLArchiveStatusPanel'
 import { PostgresWALStatusPanel } from './protection/PostgresWALStatusPanel'
+import { PostgresInventoryPanel } from './databases/PostgresInventoryPanel'
 
 export const connectorStates: Record<Connector['status'], string> = {
   online: translate('ui.local_online'),
@@ -62,6 +63,7 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     <ProtectionStatusPanel resources={resources} current={protectionCurrent} />
     <MySQLArchiveStatusPanel resources={resources} current={protectionCurrent} />
     <PostgresWALStatusPanel resources={resources} current={protectionCurrent} />
+    <PostgresInventoryPanel resources={resources} current={protectionCurrent} />
   </>
   const host = resources.find((item) => item.kind === 'linux-host')
   const fleet = resources.find((item) => item.kind === 'k3s-fleet')
@@ -149,6 +151,6 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     {deliveryPanel}
     {protectionPanel}
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>
-    <SnapshotResources connector={target} resources={resources.filter((item) => item.kind !== 'protection-schedule' && item.kind !== 'mysql-binlog-archive' && item.kind !== 'postgres-wal-archive')} />
+    <SnapshotResources connector={target} resources={resources.filter((item) => item.kind !== 'protection-schedule' && item.kind !== 'mysql-binlog-archive' && item.kind !== 'postgres-wal-archive' && item.kind !== 'postgres-instance')} />
   </section>
 }

@@ -1,0 +1,18 @@
+{
+  "postgres_inventory.title": "PostgreSQL 執行個體",
+  "postgres_inventory.filter": "按資料庫或擁有者篩選",
+  "postgres_inventory.owner": "擁有者",
+  "postgres_inventory.accepts": "允許連線",
+  "postgres_inventory.active": "目前連線數",
+  "postgres_inventory.limit": "連線限制",
+  "postgres_inventory.allowed": "允許",
+  "postgres_inventory.blocked": "封鎖",
+  "postgres_inventory.checked_at": "最近檢查 {{0}}",
+  "postgres_inventory.unavailable": "無法擷取執行個體清冊",
+  "postgres_inventory.summary": "PostgreSQL {{0}} · {{1}}",
+  "postgres_inventory.standby": "待命庫",
+  "postgres_inventory.primary": "主庫",
+  "postgres_inventory.partial": "顯示 {{1}} 個資料庫中的前 {{0}} 個，搜尋範圍為這部分記錄。",
+  "postgres_inventory.invalid": "資料庫無效",
+  "postgres_inventory.unlimited": "不限"
+}

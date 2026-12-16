@@ -7,6 +7,7 @@ import { projectObservation } from './projects/schema'
 import { protectionObservation } from './protection/schema'
 import { mysqlArchiveObservation } from './protection/mysql-archive-schema'
 import { postgresWALObservation } from './protection/postgres-wal-schema'
+import { postgresInventory } from './databases/postgres-schema'
 
 const connector = z.object({
   id: z.string(),
@@ -25,7 +26,8 @@ const resource = z.object({
   protection: protectionObservation.optional(),
   mysql_binlog: mysqlArchiveObservation.optional(),
   postgres_wal: postgresWALObservation.optional(),
-  kind: z.enum(['k3s-fleet', 'k3s-fleet-node', 'colima-profile', 'lima-vm', 'linux-host', 'docker-engine', 'docker-image', 'docker-network', 'docker-volume', 'compose-project', 'compose-service', 'container', 'network', 'volume', 'podman-engine', 'podman-image', 'podman-network', 'podman-volume', 'container-registry', 'kubernetes-cluster', 'kubernetes-namespace', 'kubernetes-node', 'kubernetes-workload', 'native-project', 'protection-schedule', 'mysql-binlog-archive', 'postgres-wal-archive']),
+  postgres_inventory: postgresInventory.optional(),
+  kind: z.enum(['k3s-fleet', 'k3s-fleet-node', 'colima-profile', 'lima-vm', 'linux-host', 'docker-engine', 'docker-image', 'docker-network', 'docker-volume', 'compose-project', 'compose-service', 'container', 'network', 'volume', 'podman-engine', 'podman-image', 'podman-network', 'podman-volume', 'container-registry', 'kubernetes-cluster', 'kubernetes-namespace', 'kubernetes-node', 'kubernetes-workload', 'native-project', 'protection-schedule', 'mysql-binlog-archive', 'postgres-wal-archive', 'postgres-instance']),
   name: z.string(),
   state: z.enum(['running', 'stopped', 'degraded', 'unknown']),
   runtime: z.string().optional(),
