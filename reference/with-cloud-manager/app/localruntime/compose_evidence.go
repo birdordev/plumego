@@ -102,18 +102,8 @@ func (c composeContainerInspection) matchesTuning(t delivery.ComposeServiceTunin
 	if restart == "" {
 		restart = "no"
 	}
-	if t.MemoryMiB != 0 && host.Memory != int64(t.MemoryMiB)<<20 ||
-		t.Restart != "" && restart != t.Restart {
-		return false
-	}
-	if t.CPUMillis == 0 {
-		return true
-	}
-	if host.NanoCpus != 0 {
-		return host.NanoCpus == int64(t.CPUMillis)*1_000_000
-	}
-	return host.CpuPeriod > 0 && host.CpuPeriod <= 1_000_000 && host.CpuQuota > 0 && host.CpuQuota <= 32_000_000 &&
-		host.CpuQuota*1000 == host.CpuPeriod*int64(t.CPUMillis)
+	limits := ContainerResourceLimits{CPUMillis: t.CPUMillis, MemoryMiB: t.MemoryMiB}
+	return (t.Restart == "" || restart == t.Restart) && limits.matchesEngine(host.engineResourceLimits)
 }
 
 func composeHealth(inspected composeContainerInspection) string {

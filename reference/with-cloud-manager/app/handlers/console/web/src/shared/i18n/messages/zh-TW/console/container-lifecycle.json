@@ -1,4 +1,5 @@
 {
+  "container_lifecycle.memory_limit": "記憶體上限（MiB）",
   "container_lifecycle.operation": "容器動作",
   "container_lifecycle.source_status": "預檢時的容器狀態",
   "container_lifecycle.empty": "此連接器目前沒有可用的獨立容器設定。",

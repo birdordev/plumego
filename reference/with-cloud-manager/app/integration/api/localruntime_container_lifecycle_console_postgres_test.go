@@ -41,12 +41,14 @@ func TestAcceptanceContainerLifecycleConsole(t *testing.T) {
 	catalog := workspaceJSON(t, map[string]any{key: map[string]any{
 		"name": "cache", "version": "v1", "runtime": "docker", "container": "cache-container", "generation": generation,
 		"restart_policy": localruntime.ContainerRestartPolicy{Name: "on-failure", MaxRetries: 2},
+		"limits":         localruntime.ContainerResourceLimits{CPUMillis: 500, MemoryMiB: 64},
 	}})
+	send("POST", claimPath, "agent", strings.Replace(catalog, `"docker"`, `"podman"`, 1), 400, nil)
 	send("POST", claimPath, "agent", catalog, 200, nil)
 	send("GET", catalogPath, "viewer", "", 403, nil)
 	var targets map[string]map[string]any
 	send("GET", catalogPath, "admin", "", 200, &targets)
-	if len(targets) != 1 || targets[key]["generation"] != generation || len(targets[key]) != 6 {
+	if len(targets) != 1 || targets[key]["generation"] != generation || len(targets[key]) != 7 || targets[key]["limits"] == nil {
 		t.Fatalf("unexpected target catalog: %+v", targets)
 	}
 	const id = "7b3aa889-1234-4000-8000-000000000001"
@@ -73,6 +75,11 @@ func TestAcceptanceContainerLifecycleConsole(t *testing.T) {
 	send("PUT", item+"/receipt", "agent", workspaceJSON(t, receipt), 409, nil)
 	mismatch = plan
 	mismatch.Manifest = strings.Replace(plan.Manifest, `"max_retries":2`, `"max_retries":3`, 1)
+	mismatch.SHA256 = lifecycleConsolePlanDigest(mismatch)
+	receipt["plan"] = mismatch
+	send("PUT", item+"/receipt", "agent", workspaceJSON(t, receipt), 409, nil)
+	mismatch = plan
+	mismatch.Manifest = strings.Replace(plan.Manifest, `"memory_mib":64`, `"memory_mib":128`, 1)
 	mismatch.SHA256 = lifecycleConsolePlanDigest(mismatch)
 	receipt["plan"] = mismatch
 	send("PUT", item+"/receipt", "agent", workspaceJSON(t, receipt), 409, nil)
@@ -135,7 +142,7 @@ func lifecycleConsolePlan(generation string) localruntime.OperationPlan {
 	plan := localruntime.OperationPlan{Kind: "site-container-lifecycle", Target: "cache", Version: "v1", Action: "restart",
 		Resource: "cache-container", ArtifactSHA256: generation, BaselineSHA256: strings.Repeat("b", 64), Generation: generation,
 		Manifest: `{"runtime":"docker","image_id":"sha256:` + strings.Repeat("e", 64) + `","dependencies_sha256":"` +
-			strings.Repeat("f", 64) + `","container_id":"` + strings.Repeat("c", 64) + `","source_status":"running","restart_policy":{"name":"on-failure","max_retries":2}}`}
+			strings.Repeat("f", 64) + `","container_id":"` + strings.Repeat("c", 64) + `","source_status":"running","restart_policy":{"name":"on-failure","max_retries":2},"limits":{"cpu_millis":500,"memory_mib":64}}`}
 	plan.SHA256 = lifecycleConsolePlanDigest(plan)
 	return plan
 }

@@ -13,12 +13,13 @@ const containerLifecycleSegment = "container-lifecycle"
 const maxContainerLifecycleProfiles = 32
 
 type containerLifecycleTarget struct {
-	Name          string                 `json:"name"`
-	Version       string                 `json:"version"`
-	Runtime       string                 `json:"runtime"`
-	Container     string                 `json:"container"`
-	Generation    string                 `json:"generation"`
-	RestartPolicy ContainerRestartPolicy `json:"restart_policy,omitzero"`
+	Name          string                  `json:"name"`
+	Version       string                  `json:"version"`
+	Runtime       string                  `json:"runtime"`
+	Container     string                  `json:"container"`
+	Generation    string                  `json:"generation"`
+	RestartPolicy ContainerRestartPolicy  `json:"restart_policy,omitzero"`
+	Limits        ContainerResourceLimits `json:"limits,omitzero"`
 }
 
 func (t containerLifecycleTarget) key() string {
@@ -36,7 +37,7 @@ func (t containerLifecycleTargets) valid() bool {
 	for key, target := range t {
 		if target.key() != key || !validLabel.MatchString(target.Name) || !validLabel.MatchString(target.Version) ||
 			!validLabel.MatchString(target.Container) || (target.Runtime != "docker" && target.Runtime != "podman") ||
-			!validSHA(target.Generation) || !target.RestartPolicy.valid() {
+			!validSHA(target.Generation) || !target.RestartPolicy.valid() || !target.Limits.validFor(target.Runtime) {
 			return false
 		}
 	}
@@ -71,7 +72,8 @@ func (p OperationPlan) containerLifecycleTarget() (containerLifecycleTarget, boo
 		return containerLifecycleTarget{}, false
 	}
 	summary, ok := p.containerLifecycleSummary()
-	return containerLifecycleTarget{p.Target, p.Version, summary.Runtime, p.Resource, p.Generation, summary.RestartPolicy}, ok
+	return containerLifecycleTarget{Name: p.Target, Version: p.Version, Runtime: summary.Runtime, Container: p.Resource,
+		Generation: p.Generation, RestartPolicy: summary.RestartPolicy, Limits: summary.Limits}, ok
 }
 
 func (i containerLifecyclePreflightInput) matchesPlan(plan OperationPlan) bool {
@@ -136,7 +138,8 @@ func containerLifecycleCatalog(cfg collectorConfig) (containerLifecycleTargets, 
 		if err != nil {
 			return make(containerLifecycleTargets), nil, err
 		}
-		target := containerLifecycleTarget{profile.Name, profile.Version, profile.Runtime, profile.Container, generation, profile.RestartPolicy}
+		target := containerLifecycleTarget{Name: profile.Name, Version: profile.Version, Runtime: profile.Runtime, Container: profile.Container,
+			Generation: generation, RestartPolicy: profile.RestartPolicy, Limits: profile.Limits}
 		key := target.key()
 		if _, duplicate := targets[key]; duplicate {
 			return make(containerLifecycleTargets), nil, ErrConflict

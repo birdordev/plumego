@@ -22,10 +22,7 @@ type composeContainerInspection struct {
 	}
 	Mounts     []struct{ Type, Name string }
 	HostConfig struct {
-		NanoCpus      int64
-		CpuQuota      int64
-		CpuPeriod     int64
-		Memory        int64
+		engineResourceLimits
 		RestartPolicy struct{ Name string }
 	}
 }

@@ -30,3 +30,9 @@ Podman 的命名卷依赖按原生创建时间识别，同一秒内重建也会�
 显式策略列入审批预览和配置摘要。创建后需从引擎读回同一策略。若站点在平台外改动策略，连接器拒绝后续受管操作和补报成功，待现场恢复批准配置后可再次核对。旧配置可继续省略该字段。部署时先升级 API 和控制台，再升级连接器并登记显式策略。
 
 使用一次性配置复验时，将 `CMP_TEST_CONTAINER_RESTART_PROFILE` 指向失败一次后能持续运行的容器，并为其设置带重试上限的 `on-failure` 策略。运行 `go test ./app/localruntime -run '^TestLiveContainerRestartPolicy$' -v`，核对创建回执、自动重启计数、停止和退役。
+
+## CPU 和内存上限
+
+Docker 站点配置可加上 `"limits": {"cpu_millis": 500, "memory_mib": 64}`，所示配置最多使用半个 CPU 核和 64 MiB 内存。CPU 范围为 100–32,000 mCPU，内存范围为 64–65,536 MiB。两项均可独立省略，省略时沿用引擎默认值。
+
+预检计划和审批详情会展示显式配置的上限。连接器创建后读回引擎配置，后续生命周期操作也会核对资源约束。引擎未报告所需控制器、拒绝配置或读回不匹配时，操作不会记为成功。Podman 当前仅接受省略限制的配置。启用 Podman 上限前需验证目标执行身份具有可用的 CPU 和内存控制器，且运行进程的内核配额与计划一致。 [Docker Engine API](https://docs.docker.com/reference/api/engine/version-history/) · [Podman 容器创建](https://docs.podman.io/en/stable/markdown/podman-create.1.html)

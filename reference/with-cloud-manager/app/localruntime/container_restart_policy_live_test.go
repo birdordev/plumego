@@ -26,8 +26,8 @@ func TestLiveContainerRestartPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	summary, valid := plan.containerLifecycleSummary()
-	if !valid || summary.RestartPolicy != policy.RestartPolicy || plan.ArtifactSHA256 != generation {
-		t.Fatalf("create plan did not bind the restart policy: %+v", summary)
+	if !valid || summary.RestartPolicy != policy.RestartPolicy || summary.Limits != policy.Limits || plan.ArtifactSHA256 != generation {
+		t.Fatalf("create plan did not bind the restart policy and limits: %+v", summary)
 	}
 	now := time.Now()
 	create := Operation{OperationInput: OperationInput{ID: "restart-policy-create", Plan: plan}, WriteAuthorizedAt: &now}

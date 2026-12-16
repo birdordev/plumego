@@ -18,17 +18,18 @@ const lifecycleSpecLabel = "io.plumego.container.spec"
 const lifecycleOperationLabel = "io.plumego.container.operation"
 
 type ContainerLifecycleProfile struct {
-	Name          string                 `json:"name"`
-	Version       string                 `json:"version"`
-	Runtime       string                 `json:"runtime"`
-	Socket        string                 `json:"socket"`
-	EngineID      string                 `json:"engine_id"`
-	Container     string                 `json:"container_name"`
-	ImageID       string                 `json:"image_id"`
-	NetworkID     string                 `json:"network_id,omitempty"`
-	Command       []string               `json:"command,omitempty"`
-	Volumes       []ContainerVolumeMount `json:"volumes,omitempty"`
-	RestartPolicy ContainerRestartPolicy `json:"restart_policy,omitzero"`
+	Name          string                  `json:"name"`
+	Version       string                  `json:"version"`
+	Runtime       string                  `json:"runtime"`
+	Socket        string                  `json:"socket"`
+	EngineID      string                  `json:"engine_id"`
+	Container     string                  `json:"container_name"`
+	ImageID       string                  `json:"image_id"`
+	NetworkID     string                  `json:"network_id,omitempty"`
+	Command       []string                `json:"command,omitempty"`
+	Volumes       []ContainerVolumeMount  `json:"volumes,omitempty"`
+	RestartPolicy ContainerRestartPolicy  `json:"restart_policy,omitzero"`
+	Limits        ContainerResourceLimits `json:"limits,omitzero"`
 }
 
 type ContainerVolumeMount struct {
@@ -38,14 +39,15 @@ type ContainerVolumeMount struct {
 }
 
 type containerLifecycleSummary struct {
-	Runtime       string                 `json:"runtime"`
-	ImageID       string                 `json:"image_id"`
-	NetworkID     string                 `json:"network_id,omitempty"`
-	Volumes       []ContainerVolumeMount `json:"volumes,omitempty"`
-	Dependencies  string                 `json:"dependencies_sha256"`
-	ContainerID   string                 `json:"container_id,omitempty"`
-	SourceStatus  string                 `json:"source_status,omitempty"`
-	RestartPolicy ContainerRestartPolicy `json:"restart_policy,omitzero"`
+	Runtime       string                  `json:"runtime"`
+	ImageID       string                  `json:"image_id"`
+	NetworkID     string                  `json:"network_id,omitempty"`
+	Volumes       []ContainerVolumeMount  `json:"volumes,omitempty"`
+	Dependencies  string                  `json:"dependencies_sha256"`
+	ContainerID   string                  `json:"container_id,omitempty"`
+	SourceStatus  string                  `json:"source_status,omitempty"`
+	RestartPolicy ContainerRestartPolicy  `json:"restart_policy,omitzero"`
+	Limits        ContainerResourceLimits `json:"limits,omitzero"`
 }
 
 type ContainerLifecycleEvidence struct {
@@ -84,7 +86,7 @@ func readContainerLifecycleProfile(profile string) (ContainerLifecycleProfile, s
 	if !validLabel.MatchString(p.Name) ||
 		!validLabel.MatchString(p.Version) || !validLabel.MatchString(p.Container) || !cleanAbsolute(p.Socket) ||
 		!validAssetID.MatchString(p.EngineID) || !validLifecycleResources(p.Runtime, p.ImageID, p.NetworkID, p.Volumes) ||
-		!p.RestartPolicy.valid() || len(p.Command) > 32 {
+		!p.RestartPolicy.valid() || !p.Limits.validFor(p.Runtime) || len(p.Command) > 32 {
 		return ContainerLifecycleProfile{}, "", ErrInvalid
 	}
 	for _, arg := range p.Command {
@@ -132,13 +134,13 @@ func (p containerLifecycle) verifyEngine(ctx context.Context) error {
 	if engine != p.EngineID {
 		return ErrConflict
 	}
-	return nil
+	return p.verifyResourceControllers(ctx)
 }
 
 func (p containerLifecycle) plan(action, dependencies string, state lifecycleContainerState, generation string) (OperationPlan, error) {
 	summary := containerLifecycleSummary{
 		Runtime: p.Runtime, ImageID: p.ImageID, NetworkID: p.NetworkID, Volumes: p.Volumes,
-		Dependencies: dependencies, ContainerID: state.ID, RestartPolicy: p.RestartPolicy,
+		Dependencies: dependencies, ContainerID: state.ID, RestartPolicy: p.RestartPolicy, Limits: p.Limits,
 	}
 	if _, control := containerAction(action); control {
 		summary.SourceStatus = lifecycleControlStatus(state.Status)
@@ -169,7 +171,7 @@ func (p OperationPlan) containerLifecycleSummary() (containerLifecycleSummary, b
 	var summary containerLifecycleSummary
 	if len(p.Manifest) > 3300 || json.Unmarshal([]byte(p.Manifest), &summary) != nil ||
 		!validLifecycleResources(summary.Runtime, summary.ImageID, summary.NetworkID, summary.Volumes) ||
-		!validSHA(summary.Dependencies) || !summary.RestartPolicy.valid() || !summary.supports(p.Action) {
+		!validSHA(summary.Dependencies) || !summary.RestartPolicy.valid() || !summary.Limits.validFor(summary.Runtime) || !summary.supports(p.Action) {
 		return summary, false
 	}
 	raw, err := json.Marshal(summary)

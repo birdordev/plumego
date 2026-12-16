@@ -373,6 +373,8 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
       [translate('delivery.container_dependencies'), <code>{container.dependencies_sha256}</code>],
     )
     if (container.restart_policy) fields.push([translate('container_lifecycle.restart_policy'), containerRestartPolicyLabel(container.restart_policy)])
+    if (container.limits?.cpu_millis) fields.push([translate('delivery.project_release_cpu_milli'), container.limits.cpu_millis])
+    if (container.limits?.memory_mib) fields.push([translate('container_lifecycle.memory_limit'), container.limits.memory_mib])
     if (container.container_id) fields.push([translate('container_monitor.container_id'), <code>{container.container_id}</code>])
     if (container.source_status) fields.push([translate('container_lifecycle.source_status'),
       operationReceiptLabel(plan.kind, container.source_status === 'exited' ? 'stopped' : container.source_status)])

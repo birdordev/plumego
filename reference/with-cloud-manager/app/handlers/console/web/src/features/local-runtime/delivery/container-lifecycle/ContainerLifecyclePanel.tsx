@@ -6,7 +6,7 @@ import type { ManagedContainerRuntime } from '../compose-catalog'
 import { ConnectorPreflightPanel } from '../ConnectorPreflightPanel'
 import { defineConnectorPreflight, type PreflightRequest } from '../connector-preflight-api'
 import { operationActionLabel } from '../labels'
-import { containerLifecycleAction, containerRestartPolicy, readContainerLifecycle, type ContainerLifecycleAction } from './schema'
+import { containerLifecycleAction, containerResourceLimits, containerRestartPolicy, readContainerLifecycle, type ContainerLifecycleAction } from './schema'
 
 const kind = 'site-container-lifecycle'
 
@@ -19,7 +19,8 @@ const catalog = z.record(hash, z.strictObject({
   container: label,
   generation: hash,
   restart_policy: containerRestartPolicy.optional(),
-})).refine((targets) => Object.keys(targets).length <= 32)
+  limits: containerResourceLimits.optional(),
+}).refine((target) => !target.limits || target.runtime === 'docker')).refine((targets) => Object.keys(targets).length <= 32)
 
 function lifecycleAPI(action: ContainerLifecycleAction, runtime?: ManagedContainerRuntime) {
   const api = defineConnectorPreflight('container-lifecycle', catalog,
