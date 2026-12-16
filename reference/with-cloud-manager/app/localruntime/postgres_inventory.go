@@ -140,6 +140,14 @@ func (source postgresInventorySource) generation() string {
 }
 
 func runPostgresInventoryQuery(ctx context.Context, source postgresInventorySource, statement string, variables ...string) ([]byte, error) {
+	return runPostgresQuery(ctx, source, statement, false, variables...)
+}
+
+func runPostgresMutation(ctx context.Context, source postgresInventorySource, statement string, variables ...string) ([]byte, error) {
+	return runPostgresQuery(ctx, source, statement, true, variables...)
+}
+
+func runPostgresQuery(ctx context.Context, source postgresInventorySource, statement string, mutation bool, variables ...string) ([]byte, error) {
 	port := source.Port
 	if port == 0 {
 		port = 5432
@@ -153,16 +161,36 @@ func runPostgresInventoryQuery(ctx context.Context, source postgresInventorySour
 	}
 	cmd := exec.CommandContext(probe, source.PSQL, args...)
 	cmd.Stdin = strings.NewReader(statement + "\n;\n")
+	options := "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=5000 -c search_path=pg_catalog"
+	if mutation {
+		options += " -c client_min_messages=warning"
+	}
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C", "PGCLIENTENCODING=UTF8",
-		"PGPASSFILE=/dev/null", "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=5000 -c search_path=pg_catalog"}
+		"PGPASSFILE=/dev/null/.pgpass", options}
 	cmd.WaitDelay = time.Second
 	output := limitedOutput{left: 128 << 10}
 	cmd.Stdout = &output
+	var diagnostics postgresDiagnostic
+	if mutation {
+		cmd.Stderr = &diagnostics
+	}
 	if err := cmd.Run(); err != nil {
 		return nil, errors.Join(fmt.Errorf("%w: PostgreSQL inventory probe failed", errObservation), probe.Err())
 	}
+	if diagnostics {
+		return nil, fmt.Errorf("%w: PostgreSQL emitted a diagnostic during mutation", errObservation)
+	}
 
 	return output.Bytes(), nil
+}
+
+type postgresDiagnostic bool
+
+func (seen *postgresDiagnostic) Write(data []byte) (int, error) {
+	if len(data) != 0 {
+		*seen = true
+	}
+	return len(data), nil
 }
 
 func decodePostgresInventoryQuery(raw []byte, result any) error {

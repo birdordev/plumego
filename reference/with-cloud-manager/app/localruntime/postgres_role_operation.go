@@ -53,7 +53,8 @@ SELECT pg_catalog.json_build_object(
     'roles',COALESCE((
         SELECT pg_catalog.json_agg(candidate.name ORDER BY candidate.name COLLATE "C")
         FROM pg_catalog.json_array_elements_text(:'roles'::json) AS candidate(name)
-        WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname::text=candidate.name)
+        WHERE pg_catalog.current_setting('fsync')='on'
+          AND NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname::text=candidate.name)
     ),'[]'::json)
 )
 FROM pg_catalog.pg_control_system() ctl
@@ -92,12 +93,19 @@ func postgresCreatableRoles(ctx context.Context, source postgresInventorySource)
 	return plans, nil
 }
 
-const postgresCreateRoleSQL = `
+const postgresWriteTransactionSQL = `
 BEGIN READ WRITE;
+SELECT pg_catalog.set_config('synchronous_commit', CASE
+    WHEN pg_catalog.current_setting('synchronous_commit') IN ('off','local','remote_write') THEN 'on'
+    ELSE pg_catalog.current_setting('synchronous_commit') END, true) AS commit_mode \gset
+`
+
+const postgresCreateRoleSQL = postgresWriteTransactionSQL + `
 SELECT EXISTS(
     SELECT FROM pg_catalog.pg_control_system() ctl
     WHERE ctl.system_identifier::text=:'system_id'
       AND pg_catalog.current_setting('server_version_num')::integer>=160000
+      AND pg_catalog.current_setting('fsync')='on'
       AND NOT pg_catalog.pg_is_in_recovery()
       AND EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname=current_user AND rolcreaterole AND NOT rolsuper)
       AND NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname::text=:'role')
@@ -117,6 +125,7 @@ const postgresRoleResultSQL = `
 SELECT pg_catalog.json_build_object('created',EXISTS (
     SELECT FROM pg_catalog.pg_control_system() ctl CROSS JOIN pg_catalog.pg_roles r
     WHERE ctl.system_identifier::text=:'system_id' AND NOT pg_catalog.pg_is_in_recovery() AND r.rolname::text=:'role'
+      AND pg_catalog.current_setting('fsync')='on'
       AND NOT r.rolcanlogin AND NOT r.rolinherit AND NOT r.rolsuper AND NOT r.rolcreatedb
       AND NOT r.rolcreaterole AND NOT r.rolreplication AND NOT r.rolbypassrls AND r.rolconnlimit=-1
       AND pg_catalog.shobj_description(r.oid,'pg_authid')=:'marker'
@@ -143,7 +152,6 @@ func executePostgresRole(ctx context.Context, source postgresInventorySource, jo
 ) (string, bool, error) {
 	variables := []string{"role=" + op.Plan.Resource, "system_id=" + source.SystemID,
 		"marker=plumego-role:" + digest([]byte(strings.Join([]string{journalScope, op.ID, op.Plan.SHA256}, "\x00")))}
-	var writeErr error
 	if execute {
 		plans, err := postgresCreatableRoles(ctx, source)
 		if err != nil || !slices.Contains(plans, op.Plan) {
@@ -155,10 +163,12 @@ func executePostgresRole(ctx context.Context, source postgresInventorySource, jo
 		if err := authorize(ctx); err != nil {
 			return "", false, operationError("authorization", err)
 		}
-		var output []byte
-		output, writeErr = runPostgresInventoryQuery(ctx, source, postgresCreateRoleSQL, variables...)
+		output, writeErr := runPostgresMutation(ctx, source, postgresCreateRoleSQL, variables...)
 		if writeErr == nil && strings.TrimSpace(string(output)) == "not_sent" {
 			return "", false, operationError("database_precondition", ErrConflict)
+		}
+		if writeErr != nil || strings.TrimSpace(string(output)) != "committed" {
+			return "", true, operationError("database_write", errors.Join(ErrConflict, writeErr))
 		}
 	} else if op.WriteAuthorizedAt == nil {
 		return "", false, nil
@@ -171,7 +181,7 @@ func executePostgresRole(ctx context.Context, source postgresInventorySource, jo
 		err = decodePostgresInventoryQuery(raw, &result)
 	}
 	if err != nil || !result.Created {
-		return "", execute, errors.Join(operationError("database_write", writeErr), operationError("readback", errors.Join(ErrConflict, err)))
+		return "", execute, operationError("readback", errors.Join(ErrConflict, err))
 	}
-	return postgresRoleCreated, execute, operationError("database_write", writeErr)
+	return postgresRoleCreated, execute, nil
 }

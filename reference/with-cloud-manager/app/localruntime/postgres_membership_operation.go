@@ -91,6 +91,10 @@ WITH bindings AS (
            COALESCE(NOT e.admin_option AND e.inherit_option AND NOT e.set_option,false) AS managed_edge
     FROM bindings b LEFT JOIN pg_catalog.pg_auth_members e
       ON (e.roleid,e.member,e.grantor)=(b.role_oid,b.member_oid,b.grantor_oid)
+    WHERE pg_catalog.current_setting('fsync')='on'
+      AND EXISTS (SELECT FROM pg_catalog.pg_class c
+          WHERE c.oid=pg_catalog.to_regclass('plumego_role_ops.membership_receipts')
+            AND c.relkind='r' AND c.relpersistence='p')
 )
 `
 
@@ -157,8 +161,7 @@ const postgresMembershipAfterSQL = postgresMembershipEligibleSQL + `
       AND CASE WHEN :'is_grant'::boolean THEN s.managed_edge ELSE NOT s.own_edge END
 `
 
-const postgresMutateMembershipSQL = `
-BEGIN READ WRITE;
+const postgresMutateMembershipSQL = postgresWriteTransactionSQL + `
 SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('plumego-membership:'||:'role_oid'||'/'||:'member_oid',0));
 ` + postgresMembershipStateQuery + `
 SELECT EXISTS (` + postgresMembershipEligibleSQL + `
@@ -221,7 +224,6 @@ func executePostgresMembership(ctx context.Context, source postgresInventorySour
 		"role_oid=" + strconv.FormatUint(uint64(binding.RoleOID), 10), "member_oid=" + strconv.FormatUint(uint64(binding.MemberOID), 10),
 		"grantor_oid=" + strconv.FormatUint(uint64(binding.GrantorOID), 10), "is_grant=" + strconv.FormatBool(grant),
 		"operation_key=" + digest([]byte(strings.Join([]string{scope, op.ID, op.Plan.SHA256}, "\x00")))}
-	var writeErr error
 	if execute {
 		plans, err := postgresMembershipPlans(ctx, source)
 		if err != nil || !slices.Contains(plans, op.Plan) {
@@ -233,11 +235,13 @@ func executePostgresMembership(ctx context.Context, source postgresInventorySour
 		if err := authorize(ctx); err != nil {
 			return "", false, operationError("authorization", err)
 		}
-		answer, err := runPostgresInventoryQuery(ctx, source, postgresMutateMembershipSQL, variables...)
+		answer, err := runPostgresMutation(ctx, source, postgresMutateMembershipSQL, variables...)
 		if err == nil && strings.TrimSpace(string(answer)) == "not_sent" {
 			return "", false, operationError("database_precondition", ErrConflict)
 		}
-		writeErr = err
+		if err != nil || strings.TrimSpace(string(answer)) != "committed" {
+			return "", true, operationError("database_write", errors.Join(ErrConflict, err))
+		}
 	} else if op.WriteAuthorizedAt == nil {
 		return "", false, nil
 	}
@@ -249,11 +253,11 @@ func executePostgresMembership(ctx context.Context, source postgresInventorySour
 		err = decodePostgresInventoryQuery(answer, &readback)
 	}
 	if err != nil || !readback.Verified {
-		return "", execute, errors.Join(operationError("database_write", writeErr), operationError("readback", errors.Join(ErrConflict, err)))
+		return "", execute, operationError("readback", errors.Join(ErrConflict, err))
 	}
 	state := "membership_revoked"
 	if grant {
 		state = "membership_granted"
 	}
-	return state, execute, operationError("database_write", writeErr)
+	return state, execute, nil
 }

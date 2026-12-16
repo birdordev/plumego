@@ -74,3 +74,5 @@ psql -X --dbname postgres --set role_operator=site_connector \
 为实例登记 `"role_memberships": [{"role":"app_readers","member":"app_user"}]`，最多八对，并启用 `operation_workers` 与 `operation_journal`。组角色须为不可登录且无管理属性的普通角色。连接器按快照显示可执行的授予或撤销计划。升级 API、控制台和连接器后再启用配置。
 
 项目管理员提交计划，由另一位审批人批准。连接器在事务内重新核对组角色、成员、授权人的 OID 和当前成员边。授予固定为允许继承、禁用切换角色和转授资格。撤销指定原授权人并使用 `RESTRICT`。其他授权人发出的成员边保留。成功变更与回执同时提交，重传可以只读核对。若回执表或成员关系被外部修改，原操作可能需要人工核对。 [PostgreSQL 成员授权](https://www.postgresql.org/docs/18/sql-grant.html) · [撤销规则](https://www.postgresql.org/docs/18/sql-revoke.html)
+
+创建角色和变更成员都要求 `fsync=on`。权限变更事务将 `synchronous_commit` 至少设为 `on`，保留已有的 `remote_apply`。成员回执必须使用写 WAL 的普通表。提交过程收到诊断或丢失命令结果时，连接器记录失败阶段并提交待核对回执，随后通过原操作的标记与实际权限状态进行只读核对。控制台可看到待核对状态，数据库诊断原文由站点的 PostgreSQL 日志策略控制。跨主备接管后的数据覆盖仍取决于站点的同步复制策略。 [PostgreSQL WAL 配置](https://www.postgresql.org/docs/18/runtime-config-wal.html)
