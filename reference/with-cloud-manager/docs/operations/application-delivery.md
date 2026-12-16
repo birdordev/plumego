@@ -48,7 +48,7 @@ site-delivery native-lnmp-package-plan -native-lnmp-packages "$packages"
 site-delivery native-lnmp-package-apply -native-lnmp-packages "$packages" -manifest-sha256 "$approved_package_plan_sha"
 ```
 
-每站使用独立 OS 账号、端口、配置目录、内容目录和 MySQL 数据目录。为数据库预留尚不存在的目录，由 root 持有上级目录。把应用和管理员密码分别存入两个仅各自运行账号可读的文件。以站点管理员身份运行 `native-lnmp-db-init`，私有 bootstrap profile 包含 `site_profile`、固定 SHA-256 的 `mysql_client` 及 `admin_password_file`。初始化在不对外监听的 MySQL 上校验管理员与应用账户，在本地 Unix socket 验证通过后发布新数据库目录。应用账号的权限限定在该站点库，已有目标目录会拒绝初始化。
+每站使用独立 OS 账号、端口、配置目录、内容目录和 MySQL 数据目录。为数据库预留尚不存在的目录，由 root 持有上级目录。把应用和管理员密码分别存入两个仅各自运行账号可读的文件。站点管理员可使用[带审批摘要的初始化流程](native-lnmp-database-bootstrap.md)，也可直接运行 `native-lnmp-db-init`。私有 bootstrap profile 包含 `site_profile`、固定 SHA-256 的 `mysql_client` 及 `admin_password_file`。初始化在不对外监听的 MySQL 上校验管理员与应用账户，通过本地 Unix socket 验证后发布新数据库目录。应用账号的权限限定在该站点库，已有目标目录会拒绝初始化。
 
 ```sh
 site-delivery native-lnmp-db-init -native-lnmp-bootstrap "$database_bootstrap"

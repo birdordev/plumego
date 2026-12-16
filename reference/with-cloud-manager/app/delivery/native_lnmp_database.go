@@ -35,38 +35,53 @@ type NativeLNMPDatabaseReceipt struct {
 }
 
 func InitializeNativeLNMPDatabase(ctx context.Context, bootstrap string) (NativeLNMPDatabaseReceipt, error) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+	input, err := loadNativeLNMPDatabase(ctx, bootstrap)
+	if err != nil {
+		return NativeLNMPDatabaseReceipt{}, err
+	}
+	return input.initializeDatabase(ctx, nil, nil)
+}
+
+type nativeLNMPDatabase struct {
+	site                       NativeLNMPProfile
+	bootstrap                  NativeLNMPDatabaseBootstrap
+	uid, gid                   int
+	appPassword, adminPassword string
+}
+
+func loadNativeLNMPDatabase(ctx context.Context, bootstrap string) (nativeLNMPDatabase, error) {
 	var input NativeLNMPDatabaseBootstrap
 	var site NativeLNMPProfile
 	if err := DecodeFile(bootstrap, &input); err != nil {
-		return NativeLNMPDatabaseReceipt{}, err
+		return nativeLNMPDatabase{}, err
 	}
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 || DecodeFile(input.Site, &site) != nil ||
 		!validNativeLNMPDatabaseSite(site) || input.AdminPassword == site.Password ||
 		!validUnitPath(input.Client.Path) || !validUnitPath(input.AdminPassword) ||
 		!disjointSnapshotLocations(input.AdminPassword, site.MySQLData) {
-		return NativeLNMPDatabaseReceipt{}, errLNMPDatabase
+		return nativeLNMPDatabase{}, errLNMPDatabase
 	}
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
-	defer cancel()
 	if checkProjectArtifact(ctx, site.MySQL.Path, site.MySQL.SHA256, true) != nil ||
 		checkProjectArtifact(ctx, input.Client.Path, input.Client.SHA256, true) != nil {
-		return NativeLNMPDatabaseReceipt{}, errLNMPDatabase
+		return nativeLNMPDatabase{}, errors.Join(errLNMPDatabase, ctx.Err())
 	}
 	appPassword, err := readLNMPPassword(site.Password)
 	adminPassword, adminErr := readLNMPPassword(input.AdminPassword)
 	if err != nil || adminErr != nil || subtle.ConstantTimeCompare([]byte(appPassword), []byte(adminPassword)) == 1 {
-		return NativeLNMPDatabaseReceipt{}, errLNMPDatabase
+		return nativeLNMPDatabase{}, errLNMPDatabase
 	}
 	account, err := user.Lookup(site.MySQLUser)
 	if err != nil {
-		return NativeLNMPDatabaseReceipt{}, errLNMPDatabase
+		return nativeLNMPDatabase{}, errLNMPDatabase
 	}
 	uid, uidErr := strconv.Atoi(account.Uid)
 	gid, gidErr := strconv.Atoi(account.Gid)
 	if uidErr != nil || gidErr != nil || uid <= 0 || gid < 0 {
-		return NativeLNMPDatabaseReceipt{}, errLNMPDatabase
+		return nativeLNMPDatabase{}, errLNMPDatabase
 	}
-	return site.initializeDatabase(ctx, input.Client.Path, uid, gid, appPassword, adminPassword)
+	return nativeLNMPDatabase{site: site, bootstrap: input, uid: uid, gid: gid, appPassword: appPassword, adminPassword: adminPassword}, nil
 }
 
 func validNativeLNMPDatabaseSite(p NativeLNMPProfile) bool {
@@ -95,7 +110,10 @@ func readLNMPPassword(path string) (string, error) {
 	return value, nil
 }
 
-func (p NativeLNMPProfile) initializeDatabase(ctx context.Context, client string, uid, gid int, appPassword, adminPassword string) (_ NativeLNMPDatabaseReceipt, resultErr error) {
+func (d nativeLNMPDatabase) initializeDatabase(ctx context.Context, beforeCreate func(*os.File) error,
+	beforePublish func(*os.File, string) error,
+) (_ NativeLNMPDatabaseReceipt, resultErr error) {
+	p := d.site
 	parentPath := filepath.Dir(p.MySQLData)
 	parent, err := os.Open(parentPath)
 	if err != nil {
@@ -108,6 +126,11 @@ func (p NativeLNMPProfile) initializeDatabase(ctx context.Context, client string
 	if err := checkLNMPNewTarget(parent, p.MySQLData); err != nil {
 		return NativeLNMPDatabaseReceipt{}, err
 	}
+	if beforeCreate != nil {
+		if err := beforeCreate(parent); err != nil {
+			return NativeLNMPDatabaseReceipt{}, err
+		}
+	}
 	stage, err := os.MkdirTemp(filepath.Dir(p.MySQLData), ".lnmp-")
 	if err != nil {
 		return NativeLNMPDatabaseReceipt{}, err
@@ -117,7 +140,11 @@ func (p NativeLNMPProfile) initializeDatabase(ctx context.Context, client string
 	if err := os.Mkdir(data, 0700); err != nil {
 		return NativeLNMPDatabaseReceipt{}, err
 	}
-	if err := errors.Join(os.Chown(stage, uid, gid), os.Chown(data, uid, gid)); err != nil {
+	if err := errors.Join(os.Chown(stage, d.uid, d.gid), os.Chown(data, d.uid, d.gid)); err != nil {
+		return NativeLNMPDatabaseReceipt{}, err
+	}
+	identity, err := os.Lstat(data)
+	if err != nil {
 		return NativeLNMPDatabaseReceipt{}, err
 	}
 	server := []string{"--no-defaults", "--user=" + p.MySQLUser, "--datadir=" + data, "--mysqlx=OFF", "--skip-log-bin"}
@@ -125,8 +152,15 @@ func (p NativeLNMPProfile) initializeDatabase(ctx context.Context, client string
 	if err := init.Run(); err != nil {
 		return NativeLNMPDatabaseReceipt{}, fmt.Errorf("%w: initialize data directory: %w", errLNMPDatabase, errors.Join(err, ctx.Err()))
 	}
-	if err := p.bootstrapDatabase(ctx, stage, client, server, uid, gid, appPassword, adminPassword); err != nil {
+	if err := p.bootstrapDatabase(ctx, stage, d.bootstrap.Client.Path, server, d.uid, d.gid, d.appPassword, d.adminPassword); err != nil {
 		return NativeLNMPDatabaseReceipt{}, err
+	}
+	if err := os.Chown(stage, 0, 0); err != nil {
+		return NativeLNMPDatabaseReceipt{}, err
+	}
+	current, err := os.Lstat(data)
+	if err != nil || lnmpDirectoryIdentity(current, d.uid) == "" || !os.SameFile(identity, current) {
+		return NativeLNMPDatabaseReceipt{}, errors.Join(errLNMPDatabase, err)
 	}
 	receipt := NativeLNMPDatabaseReceipt{Site: p.Name, Database: p.Database, User: p.DBUser, Data: p.MySQLData, MySQLSHA: p.MySQL.SHA256}
 	doc, err := json.Marshal(receipt)
@@ -136,13 +170,38 @@ func (p NativeLNMPProfile) initializeDatabase(ctx context.Context, client string
 	if err := writeBundleFile(filepath.Join(data, ".plumego-native-lnmp.json"), doc); err != nil {
 		return receipt, err
 	}
+	if beforePublish != nil {
+		if err := beforePublish(parent, data); err != nil {
+			return receipt, err
+		}
+	}
 	if err := errors.Join(checkLNMPNewTarget(parent, p.MySQLData), ctx.Err(), syncDeliveryDirectory(data)); err != nil {
 		return receipt, err
 	}
-	if err := os.Rename(data, p.MySQLData); err != nil {
+	if err := publishNativeLNMPDatabase(parent, stage, p.MySQLData); err != nil {
 		return receipt, err
 	}
-	return receipt, syncDeliveryDirectory(filepath.Dir(p.MySQLData))
+	return receipt, parent.Sync()
+}
+
+func publishNativeLNMPDatabase(parent *os.File, stage, destination string) (retErr error) {
+	target, err := os.OpenRoot(parent.Name())
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = errors.Join(retErr, target.Close()) }()
+	current, err := target.Stat(".")
+	before, beforeErr := parent.Stat()
+	if err != nil || beforeErr != nil || !os.SameFile(current, before) {
+		return errors.Join(errLNMPDatabase, err, beforeErr)
+	}
+	source, err := target.OpenRoot(filepath.Base(stage))
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = errors.Join(retErr, source.Close()) }()
+	_, err = renameWorkspaceDirectory(source, "data", target, filepath.Base(destination))
+	return err
 }
 
 func checkLNMPNewTarget(parent *os.File, path string) error {
