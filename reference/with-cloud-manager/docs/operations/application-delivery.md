@@ -265,9 +265,9 @@ site-delivery postgres-pitr-plan -pitr-profile "$approval_profile" -id restore-d
 
 在「应用交付」导入计划，由独立审批人核对目标、基线备份摘要、WAL 集合摘要、截止时刻和恢复指标。连接器复制并复查冻结的 WAL 和物理备份，在私有 Unix 套接字上启动恢复实例，仅在 PostgreSQL 已暂停回放后执行样本查询。样本通过且实例停机后，连接器获取最终写授权，重新核验暂存目录身份、恢复摘要和回执，再原子发布到尚未占用的目标。审批进程需要支持原子禁止覆盖的文件系统。目标保留独立 WAL 副本，可按站点流程复验。一次操作最长 90 分钟。
 
-RPO 从数据库最后一次成功回放的事务时刻算到故障，RTO 从故障算到读回完成。回执在同一目录的 `recovery-report.json` 留存，控制台显示实测值。超出阈值时保留恢复目标与回执，验收判定为未达标。回执丢失时，连接器只读核对已发布的报告、控制文件、清单和隔离配置。启动已恢复实例前先完成对账。恢复暂停与提升仍需由站点在独立变更中处理。 [PostgreSQL 恢复目标设置](https://www.postgresql.org/docs/17/runtime-config-wal.html#RUNTIME-CONFIG-WAL-RECOVERY-TARGET)
+RPO 从数据库最后一次成功回放的事务时刻算到故障，RTO 从故障算到读回完成。回执在同一目录的 `recovery-report.json` 留存，控制台显示实测值。超出阈值时保留恢复目标与回执，验收判定为未达标。新恢复生成第 2 版回执。摘要覆盖停止后的数据目录与目标内的冻结 WAL 副本，包含业务数据页、控制文件、清单和隔离配置。发布前和回执丢失后的对账都会重算摘要，发现改动则拒绝发布或补报。读取量取决于目标数据和 WAL 的实际大小，摘要输入限制为 `3 × max_bytes + 64 MiB`。第 1 版历史回执沿用控制文件、清单和隔离配置核验。滚动升级时先更新控制台和中心 API，再更新恢复连接器。启动已恢复实例前先完成对账。恢复暂停与提升仍需由站点在独立变更中处理。 [PostgreSQL 恢复目标设置](https://www.postgresql.org/docs/17/runtime-config-wal.html#RUNTIME-CONFIG-WAL-RECOVERY-TARGET)
 
-`TestLivePostgresPITRApproval` 使用实际物理备份、WAL 和截止前后两笔业务交易。在独立 PostgreSQL 测试环境配置 `PLUMEGO_POSTGRES_PITR_PROFILE`、`PLUMEGO_POSTGRES_PITR_TARGETS` 和 `PLUMEGO_POSTGRES_PITR_WAL_DRIFT_FILE`。第三个变量应指向冻结仓库内尚不存在的测试归档文件。用例会在演练中创建、删除该文件，并故意改写已恢复的测试配置以验证漂移拦截。API 验收 `TestAcceptanceDatabasePITR` 单独验证审批、续租、发布前撤权和回执。
+`TestLivePostgresPITRApproval` 使用实际物理备份、WAL 和截止前后两笔业务交易。在独立 PostgreSQL 测试环境配置 `PLUMEGO_POSTGRES_PITR_PROFILE`、`PLUMEGO_POSTGRES_PITR_TARGETS` 和 `PLUMEGO_POSTGRES_PITR_WAL_DRIFT_FILE`。第三个变量应指向冻结仓库内尚不存在的测试归档文件。用例会在演练中创建、删除该文件，并故意改动目标数据页、WAL 和恢复配置以验证漂移拦截。API 验收 `TestAcceptanceDatabasePITR` 单独验证审批、续租、发布前撤权和回执。
 
 ## LNMP MySQL 与网站文件备份
 

@@ -105,7 +105,10 @@ func (p PostgresPITRApprovalProfile) recover(ctx context.Context, root *os.Root,
 		return PITREvidence{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, stageRoot.Close()) }()
-	seal, err := postgresPITRSeal(ctx, stageRoot)
+	sealStage := func(ctx context.Context, root *os.Root) (string, error) {
+		return postgresPITRFullSeal(ctx, root, p.Restore.MaxBytes)
+	}
+	seal, err := sealStage(ctx, stageRoot)
 	if err != nil {
 		return PITREvidence{}, err
 	}
@@ -113,6 +116,7 @@ func (p PostgresPITRApprovalProfile) recover(ctx context.Context, root *os.Root,
 	if !valid {
 		return PITREvidence{}, errPostgresPITR
 	}
+	report.Format = postgresPITRFullSealFormat
 	raw, err := json.Marshal(report)
 	if err != nil {
 		return PITREvidence{}, err
@@ -123,7 +127,7 @@ func (p PostgresPITRApprovalProfile) recover(ctx context.Context, root *os.Root,
 	if err := syncPostgresStage(ctx, stage); err != nil {
 		return PITREvidence{}, err
 	}
-	if err := publishPITRStage(ctx, root, stageRoot, approved.Target, postgresPITRApprovalReceipt, raw, seal, postgresPITRSeal, authorize); err != nil {
+	if err := publishPITRStage(ctx, root, stageRoot, approved.Target, postgresPITRApprovalReceipt, raw, seal, sealStage, authorize); err != nil {
 		return PITREvidence{}, err
 	}
 	return report, nil
@@ -141,10 +145,17 @@ func (p PostgresPITRApprovalProfile) observe(ctx context.Context, operation, fin
 		return PITREvidence{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, root.Close()) }()
-	seal, err := postgresPITRSeal(ctx, root)
-	expected, valid := approved.Evidence(operation, fingerprint, seal, report.LastCommitAt, report.ReadBackAt)
-	if err != nil || !valid || report != expected || report.ReadBackAt.After(time.Now()) {
+	var seal string
+	switch report.Format {
+	case 1:
+		seal, err = postgresPITRSeal(ctx, root)
+	case postgresPITRFullSealFormat:
+		seal, err = postgresPITRFullSeal(ctx, root, p.Restore.MaxBytes)
+	default:
 		return PITREvidence{}, errPostgresPITR
+	}
+	if err != nil || !approved.MatchesEvidence(operation, fingerprint, seal, report) || report.ReadBackAt.After(time.Now()) {
+		return PITREvidence{}, errors.Join(errPostgresPITR, err)
 	}
 	return report, nil
 }

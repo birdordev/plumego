@@ -129,6 +129,17 @@ func TestAcceptanceDatabasePITR(t *testing.T) {
 				report.ObservedRTOMS++
 				send(http.MethodPut, operation+"/receipt", "agent", receipt, 409, nil)
 				report.ObservedRTOMS--
+				format := report.Format
+				if engine == "postgres" && report.ObjectivesMet {
+					format = 2
+				}
+				report.Format = 3
+				send(http.MethodPut, operation+"/receipt", "agent", receipt, 409, nil)
+				if engine == "mysql" {
+					report.Format = 2
+					send(http.MethodPut, operation+"/receipt", "agent", receipt, 409, nil)
+				}
+				report.Format = format
 				var saved localruntime.Operation
 				send(http.MethodPut, operation+"/receipt", "agent", receipt, 200, &saved)
 				if saved.Status != receipt.Status || saved.Receipt == nil || saved.WriteAuthorizedAt == nil {

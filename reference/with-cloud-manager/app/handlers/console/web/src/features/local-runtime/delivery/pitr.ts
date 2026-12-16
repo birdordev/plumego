@@ -28,6 +28,8 @@ export const pitrEvidence = z.strictObject({
   observed_rto_ms: z.number().int().positive(), objectives_met: z.boolean(),
 })
 
+export const postgresPITREvidence = pitrEvidence.extend({ format_version: z.union([z.literal(1), z.literal(2)]) })
+
 export function readPostgresPITRPlan(raw: string | undefined) {
   if (!raw) return undefined
   try {

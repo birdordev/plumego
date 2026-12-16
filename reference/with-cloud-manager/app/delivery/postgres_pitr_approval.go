@@ -57,6 +57,16 @@ func (p PostgresPITRApproval) Evidence(operation, fingerprint, seal string, last
 	return pitrEvidence(operation, fingerprint, seal, p.SampleSHA256, lastCommit, p.FailureAt, readBack, p.MaxRPOMS, p.MaxRTOMS)
 }
 
+// MatchesEvidence 核验 PostgreSQL 恢复回执的版本及审批绑定。
+func (p PostgresPITRApproval) MatchesEvidence(operation, fingerprint, seal string, report PITREvidence) bool {
+	if report.Format != 1 && report.Format != postgresPITRFullSealFormat {
+		return false
+	}
+	expected, valid := p.Evidence(operation, fingerprint, seal, report.LastCommitAt, report.ReadBackAt)
+	expected.Format = report.Format
+	return valid && expected == report
+}
+
 func readPostgresPITRApproval(path string) (PostgresPITRApprovalProfile, error) {
 	var p PostgresPITRApprovalProfile
 	if err := DecodeFile(path, &p); err != nil {

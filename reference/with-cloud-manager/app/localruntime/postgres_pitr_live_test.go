@@ -67,7 +67,7 @@ func TestLivePostgresPITRApproval(t *testing.T) {
 		t.Fatal("modified recovery target was published")
 	}
 	state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, true, allow)
-	if state != "restored" || !dispatched || report == nil || !report.ObjectivesMet || err != nil {
+	if state != "restored" || !dispatched || report == nil || report.Format != 2 || !report.ObjectivesMet || err != nil {
 		t.Fatalf("approved recovery: %q %v %+v %v", state, dispatched, report, err)
 	}
 	if _, err := os.Lstat(filepath.Join(target, "data", "postmaster.pid")); !os.IsNotExist(err) {
@@ -79,6 +79,42 @@ func TestLivePostgresPITRApproval(t *testing.T) {
 	}
 	if state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, true, allow); state != "" || dispatched || report != nil || err == nil {
 		t.Fatal("repeated request overwrote or started the target")
+	}
+	relations, err := filepath.Glob(filepath.Join(target, "data", "base", "*", "[0-9]*"))
+	if err != nil || len(relations) == 0 {
+		t.Fatalf("expected restored data pages: %v", err)
+	}
+	segments, err := filepath.Glob(filepath.Join(target, "wal", "????????????????????????"))
+	if err != nil || len(segments) == 0 {
+		t.Fatalf("expected frozen WAL segments: %v", err)
+	}
+	for _, path := range []string{relations[0], segments[0]} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = file.WriteString("drift")
+		if err := errors.Join(err, file.Close()); err != nil {
+			t.Fatal(err)
+		}
+		state, dispatched, report, err := postgresPITROperation(ctx, cfg, op, false, deny)
+		if truncateErr := os.Truncate(path, info.Size()); truncateErr != nil {
+			t.Fatal(truncateErr)
+		}
+		if state != "" || dispatched || report != nil || err == nil {
+			t.Fatalf("changed data page or WAL passed verification: %s", filepath.Base(path))
+		}
+		if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, dispatched, observed, err = postgresPITROperation(ctx, cfg, op, false, deny)
+	if state != "restored" || dispatched || observed == nil || *observed != *report || err != nil {
+		t.Fatalf("unchanged data and WAL could not reconcile: %q %v %+v %v", state, dispatched, observed, err)
 	}
 	config := filepath.Join(target, "data", "postgresql.auto.conf")
 	if err := os.WriteFile(config, []byte("# drift"), 0600); err != nil {
