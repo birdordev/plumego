@@ -39,10 +39,12 @@ export function monitorFreshnessLabel(rule: string) {
 
 export const protectionScheduleAlertRule = 'local_protection_schedule_unhealthy'
 export const mysqlArchiveAlertRule = 'local_mysql_binlog_archive_unhealthy'
+const postgresWALAlertRule = 'local_postgres_wal_archive_unhealthy'
 
 export function siteProtectionKind(rule: string) {
   if (rule === protectionScheduleAlertRule) return translate('protection_status.title')
   if (rule === mysqlArchiveAlertRule) return translate('mysql_archive.title')
+  if (rule === postgresWALAlertRule) return translate('postgres_wal.title')
 }
 
 const protectionScheduleAlertReasons: Readonly<Partial<Record<string, string>>> = {
@@ -59,10 +61,20 @@ const mysqlArchiveAlertReasons: Readonly<Partial<Record<string, string>>> = {
   lagging: translate('mysql_archive.lagging'),
 }
 
+const postgresWALAlertReasons: Readonly<Partial<Record<string, string>>> = {
+  unavailable: translate('postgres_wal.unavailable'),
+  disabled: translate('postgres_wal.disabled'),
+  failed: translate('postgres_wal.failed'),
+  stale: translate('postgres_wal.stale'),
+  lagging: translate('postgres_wal.lagging'),
+  archive_unverified: translate('postgres_wal.archive_unverified'),
+}
+
 export function siteProtectionAlertReason(rule: string, source?: string) {
   if (!source) return
   if (rule === protectionScheduleAlertRule) return protectionScheduleAlertReasons[source]
   if (rule === mysqlArchiveAlertRule) return mysqlArchiveAlertReasons[source]
+  if (rule === postgresWALAlertRule) return postgresWALAlertReasons[source]
 }
 
 const projectAlertRules = {
@@ -74,6 +86,7 @@ const projectAlertRules = {
   website_tls_health: translate('certificates.alert_rule'),
   [protectionScheduleAlertRule]: translate('protection_status.alert'),
   [mysqlArchiveAlertRule]: translate('mysql_archive.alert'),
+  [postgresWALAlertRule]: translate('postgres_wal.alert'),
   website_traffic_source_unhealthy: translate('website_health.alert'),
   website_traffic_threshold: translate('traffic.threshold_alert'),
   firewall_scan_detected: translate('firewall.scan_detected'),
@@ -182,6 +195,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
   }
   if (rule === mysqlArchiveAlertRule) {
     if (reason === 'aligned') return translate('mysql_archive.recovered')
+    if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
+  }
+  if (rule === postgresWALAlertRule) {
+    if (reason === 'aligned') return translate('postgres_wal.recovered')
     if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
   }
   if (rule === 'website_traffic_source_unhealthy') {

@@ -12,5 +12,8 @@
   "postgres_wal.last_archived_at": "最近归档",
   "postgres_wal.last_failed_at": "最近失败",
   "postgres_wal.oldest_pending_at": "最早待归档文件",
-  "postgres_wal.pending_files": "待归档文件数"
+  "postgres_wal.pending_files": "待归档文件数",
+  "postgres_wal.alert": "PostgreSQL WAL 归档异常",
+  "postgres_wal.recovered": "PostgreSQL WAL 归档已追平",
+  "postgres_wal.stale": "WAL 归档检查过期"
 }

@@ -12,5 +12,8 @@
   "postgres_wal.last_archived_at": "Last archived",
   "postgres_wal.last_failed_at": "Last failure",
   "postgres_wal.oldest_pending_at": "Oldest pending file",
-  "postgres_wal.pending_files": "Pending files"
+  "postgres_wal.pending_files": "Pending files",
+  "postgres_wal.alert": "PostgreSQL WAL archive unhealthy",
+  "postgres_wal.recovered": "PostgreSQL WAL archive caught up",
+  "postgres_wal.stale": "WAL archive check overdue"
 }
