@@ -70,7 +70,7 @@ func RecordNativeLNMPRecoveryPoint(ctx context.Context, profile string) (_ SiteR
 	if err != nil {
 		return SiteRecoveryReceipt{}, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	units, lock, err := openLNMPSystemUnits(ctx)
 	if err != nil {
 		return SiteRecoveryReceipt{}, err

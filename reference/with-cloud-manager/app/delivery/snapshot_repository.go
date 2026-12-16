@@ -108,10 +108,6 @@ func (r *snapshotRepository) acquire(ctx context.Context) error {
 	return err
 }
 
-func (r *snapshotRepository) close() {
-	_ = r.closeChecked()
-}
-
 func (r *snapshotRepository) closeChecked() error {
 	var err error
 	if r.lock != nil {
@@ -237,12 +233,12 @@ func (r *snapshotRepository) publish(ctx context.Context, stage, id string) erro
 	return syncDeliveryDirectory(r.path)
 }
 
-func InspectSnapshotRepository(ctx context.Context, path string) (SnapshotRepositoryUsage, error) {
+func InspectSnapshotRepository(ctx context.Context, path string) (_ SnapshotRepositoryUsage, retErr error) {
 	repo, err := openSnapshotRepository(ctx, path)
 	if err != nil {
 		return SnapshotRepositoryUsage{}, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	inventory, err := repo.inventory(ctx, "")
 	return inventory.usage, err
 }

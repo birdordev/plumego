@@ -65,7 +65,9 @@ func TestSnapshotRepositoryEnforcesPayloadQuotaAndWriterLock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	waitErr := create(ctx, "waiting", "1234")
-	repo.close()
+	if err := repo.closeChecked(); err != nil {
+		t.Fatal(err)
+	}
 	if !errors.Is(waitErr, context.DeadlineExceeded) {
 		t.Fatalf("concurrent writer did not wait for the repository lock: %v", waitErr)
 	}
@@ -291,5 +293,31 @@ func TestSnapshotCalendarRetentionReleasesQuotaAndPreservesVerifiedPeriods(t *te
 		if err := errors.Join(verifySnapshot(t.Context(), payload, meta), payload.Close()); err != nil {
 			t.Fatalf("retained point %s cannot be restored: %v", entry.ID, err)
 		}
+	}
+}
+
+func TestRestoreSnapshotVerificationPreservesCancellation(t *testing.T) {
+	for _, engine := range []string{"mysql", "postgresql"} {
+		t.Run(engine, func(t *testing.T) {
+			root := privateRepositoryFixture(t, SnapshotRepositoryPolicy{Version: 1, MaxSnapshots: 2})
+			meta := SnapshotManifest{ID: "input", Engine: engine, EngineID: "source-engine", Source: "original", Image: engine + "@sha256:" + strings.Repeat("c", 64), Database: "site"}
+			if _, err := createRepositoryFixture(t.Context(), root, meta, "sample"); err != nil {
+				t.Fatal(err)
+			}
+			db := siteDatabase{profile: DatabaseProfile{BackupRoot: root, BackupID: meta.ID}, bundle: ComposeBundle{Application: Application{Name: "isolated", Database: &Database{Image: meta.Image, Name: meta.Database}}}}
+			input, invalid := db.postgresStreamInput, errDatabase
+			if engine == "mysql" {
+				input, invalid = db.mysqlRestoreInput, errMySQLRestoreSnapshot
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			plan, file, id, err := input(ctx)
+			if file != nil {
+				t.Fatal(errors.Join(errors.New("unexpected open input"), file.Close()))
+			}
+			if !errors.Is(err, context.Canceled) || !errors.Is(err, invalid) || id != "" || plan != (RestoreIntent{}) {
+				t.Fatalf("expected cancellation and snapshot rejection, got %v", err)
+			}
+		})
 	}
 }

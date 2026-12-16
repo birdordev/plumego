@@ -47,19 +47,19 @@ func (db siteDatabase) postgresStreamInput(ctx context.Context) (RestoreIntent, 
 	app := db.bundle.Application
 	if meta.Engine != "postgresql" || meta.Image != app.Database.Image || !sqlNamePattern.MatchString(meta.Database) ||
 		!namePattern.MatchString(meta.Source) || !identifier(meta.EngineID) ||
-		(meta.Source == app.Name && meta.EngineID == db.bundle.Target.EngineID) || verifySnapshot(ctx, file, meta) != nil {
-		_ = file.Close()
-		return RestoreIntent{}, nil, "", errDatabase
+		(meta.Source == app.Name && meta.EngineID == db.bundle.Target.EngineID) {
+		return RestoreIntent{}, nil, "", errors.Join(errDatabase, file.Close())
+	}
+	if err := verifySnapshot(ctx, file, meta); err != nil {
+		return RestoreIntent{}, nil, "", errors.Join(errDatabase, err, file.Close())
 	}
 	id, err := db.container(ctx)
 	if err != nil {
-		_ = file.Close()
-		return RestoreIntent{}, nil, "", err
+		return RestoreIntent{}, nil, "", errors.Join(err, file.Close())
 	}
 	intent, err := db.postgresStreamIntent(meta, id)
 	if err != nil {
-		_ = file.Close()
-		return RestoreIntent{}, nil, "", err
+		return RestoreIntent{}, nil, "", errors.Join(err, file.Close())
 	}
 	return intent, file, id, nil
 }
@@ -88,7 +88,9 @@ func PlanPostgresStreamRestore(ctx context.Context, profile string) (RestoreInte
 	if err != nil {
 		return RestoreIntent{}, err
 	}
-	defer func() { _ = file.Close() }()
+	if err := file.Close(); err != nil {
+		return RestoreIntent{}, err
+	}
 	if db.psql(ctx, id, "--command", restoreCheck).Run() != nil {
 		return RestoreIntent{}, errors.New("restore requires an empty PostgreSQL recovery database")
 	}

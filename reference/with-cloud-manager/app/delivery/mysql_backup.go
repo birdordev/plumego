@@ -10,6 +10,8 @@ import (
 	"strings"
 )
 
+var errMySQLRestoreSnapshot = errors.New("MySQL restore requires an intact snapshot and a distinct compatible target")
+
 const mysqlReceiptTable = "plumego_restore_receipt"
 const mysqlCredentials = `MYSQL_PWD="$(cat /run/site-credentials/password)" exec "$@"`
 
@@ -82,19 +84,19 @@ func (db siteDatabase) mysqlRestoreInput(ctx context.Context) (RestoreIntent, *o
 	app := db.bundle.Application
 	if meta.Engine != "mysql" || meta.Image != app.Database.Image || meta.Database != app.Database.Name ||
 		!namePattern.MatchString(meta.Source) || !identifier(meta.EngineID) ||
-		(meta.Source == app.Name && meta.EngineID == db.bundle.Target.EngineID) || verifySnapshot(ctx, file, meta) != nil {
-		_ = file.Close()
-		return RestoreIntent{}, nil, "", errors.New("MySQL restore requires an intact snapshot and a distinct compatible target")
+		(meta.Source == app.Name && meta.EngineID == db.bundle.Target.EngineID) {
+		return RestoreIntent{}, nil, "", errors.Join(errMySQLRestoreSnapshot, file.Close())
+	}
+	if err := verifySnapshot(ctx, file, meta); err != nil {
+		return RestoreIntent{}, nil, "", errors.Join(errMySQLRestoreSnapshot, err, file.Close())
 	}
 	id, err := db.container(ctx)
 	if err != nil {
-		_ = file.Close()
-		return RestoreIntent{}, nil, "", err
+		return RestoreIntent{}, nil, "", errors.Join(err, file.Close())
 	}
 	intent, err := db.mysqlRestoreIntent(meta, id)
 	if err != nil {
-		_ = file.Close()
-		return RestoreIntent{}, nil, "", err
+		return RestoreIntent{}, nil, "", errors.Join(err, file.Close())
 	}
 	return intent, file, id, nil
 }
@@ -123,7 +125,9 @@ func PlanMySQLRestore(ctx context.Context, profile string) (RestoreIntent, error
 	if err != nil {
 		return RestoreIntent{}, err
 	}
-	defer func() { _ = file.Close() }()
+	if err := file.Close(); err != nil {
+		return RestoreIntent{}, err
+	}
 	if err := db.mysqlRestoreEligible(ctx, id); err != nil {
 		return RestoreIntent{}, err
 	}

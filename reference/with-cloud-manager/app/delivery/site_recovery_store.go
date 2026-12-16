@@ -39,12 +39,12 @@ func (r *snapshotRepository) recoveryPointRoot(create bool) (*os.Root, error) {
 	return openFileDestination(r.root, recoveryPointDirectory+"/point.json")
 }
 
-func (r *snapshotRepository) recordRecoveryPoint(ctx context.Context, point SiteRecoveryPoint) (SiteRecoveryReceipt, error) {
+func (r *snapshotRepository) recordRecoveryPoint(ctx context.Context, point SiteRecoveryPoint) (_ SiteRecoveryReceipt, retErr error) {
 	root, err := r.recoveryPointRoot(true)
 	if err != nil {
 		return SiteRecoveryReceipt{}, err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	name := point.ID + ".json"
 	if _, err := root.Lstat(retiredRecoveryPointPrefix + name); !errors.Is(err, os.ErrNotExist) {
 		return SiteRecoveryReceipt{}, errSnapshotExists
@@ -78,12 +78,12 @@ func readRecoveryPoint(root *os.Root, name, id string) (SiteRecoveryReceipt, err
 	return SiteRecoveryReceipt{Point: point, SHA256: sum(body)}, nil
 }
 
-func VerifySiteRecoveryPoint(ctx context.Context, repository, id, fingerprint string) (SiteRecoveryReceipt, error) {
+func VerifySiteRecoveryPoint(ctx context.Context, repository, id, fingerprint string) (_ SiteRecoveryReceipt, retErr error) {
 	repo, err := openRecoveryRepository(ctx, repository)
 	if err != nil {
 		return SiteRecoveryReceipt{}, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	return repo.verifyRecoveryPoint(ctx, id, fingerprint)
 }
 
@@ -138,7 +138,7 @@ func RetireSiteRecoveryPoint(ctx context.Context, repository, id, fingerprint st
 	if err != nil {
 		return SiteRecoveryReceipt{}, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	root, err := repo.recoveryPointRoot(false)
 	if err != nil {
 		return SiteRecoveryReceipt{}, err

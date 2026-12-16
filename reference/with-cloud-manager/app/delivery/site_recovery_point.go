@@ -41,7 +41,7 @@ type SiteRecoveryReceipt struct {
 
 var errSiteRecoveryPoint = errors.New("cannot verify the site recovery point or its snapshots")
 
-func RecordSiteRecoveryPoint(ctx context.Context, profile string) (SiteRecoveryReceipt, error) {
+func RecordSiteRecoveryPoint(ctx context.Context, profile string) (_ SiteRecoveryReceipt, retErr error) {
 	var input SiteRecoveryProfile
 	if err := DecodeFile(profile, &input); err != nil {
 		return SiteRecoveryReceipt{}, err
@@ -62,7 +62,7 @@ func RecordSiteRecoveryPoint(ctx context.Context, profile string) (SiteRecoveryR
 	if err != nil {
 		return SiteRecoveryReceipt{}, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	files, err := repo.verifiedRecoveryArtifact(ctx, input.FilesBackup)
 	if err != nil {
 		return SiteRecoveryReceipt{}, err

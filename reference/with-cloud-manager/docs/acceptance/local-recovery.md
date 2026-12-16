@@ -4,7 +4,7 @@
 
 ## Compose 站点联合恢复与中断对账
 
-在云管模块目录运行。使用独立可迁移的 PostgreSQL 测试库作为控制面。Linux 或 macOS 主机需要 `docker`、`docker-compose` 和本地 Docker Unix 套接字。引擎须支持本地 tmpfs 卷，并已缓存带仓库摘要的 `postgres:17-alpine`。每个场景建两个随机名称的 Compose 项目，只启动无网络的数据库服务和隔离凭据辅助容器。每个数据库卷限制 256 MiB，每个凭据卷限制 1 MiB。测试会固定本地解析得到的数据库镜像摘要，不拉取镜像。
+在云管模块目录运行。使用独立可迁移的 PostgreSQL 测试库作为控制面。Linux 或 macOS 主机需要 `docker`、`docker-compose` 和本地 Docker Unix 套接字。引擎须支持本地 tmpfs 卷，并已缓存带仓库摘要的 `postgres:17-alpine` 和 `mysql:8.4`。MySQL 用例要求 Compose 支持 `!reset`，用于移除 LNMP 模板的默认网络。每个场景建两个随机名称的 Compose 项目，只启动无网络的数据库服务和隔离凭据辅助容器。PostgreSQL 数据卷限制 256 MiB，MySQL 数据卷限制 512 MiB，MySQL 的临时目录限制 64 MiB。每个凭据卷限制 1 MiB，MySQL 的应用账号和管理员分别使用独立卷。测试会固定本地解析得到的数据库镜像摘要，不拉取镜像。
 
 ```sh
 set -eu
@@ -12,15 +12,20 @@ set -eu
 export CLOUD_MANAGER_TEST_DATABASE_URL
 unset CMP_TEST_SITE_RECOVERY_CONSOLE_FIXTURE
 export CMP_TEST_SITE_RECOVERY_COMPOSE_SOCKET="$HOME/.colima/default/docker.sock"
-go test ./app/integration/api -run '^TestAcceptanceSiteRecoveryConsole$' -count=1 -v -timeout=8m
+export CMP_TEST_MYSQL_RECOVERY_COMPOSE_SOCKET="$CMP_TEST_SITE_RECOVERY_COMPOSE_SOCKET"
+go test ./app/integration/api -run '^TestAcceptance(Site|MySQL)RecoveryConsole$' -count=1 -v -timeout=12m
 ```
 
-套接字示例适用于默认 Colima 实例。指定已有的 `CMP_TEST_SITE_RECOVERY_CONSOLE_FIXTURE` 时优先使用外部配置。检查输出中两个子场景都通过，跳过测试不能作为验收证据。
+套接字示例适用于默认 Colima 实例。`TestAcceptanceSiteRecoveryConsole` 默认演练 PostgreSQL 流式恢复，指定已有的 `CMP_TEST_SITE_RECOVERY_CONSOLE_FIXTURE` 时优先使用外部配置。`TestAcceptanceMySQLRecoveryConsole` 通过 LNMP 模板、InnoDB 业务表和真实 mysqldump 演练逻辑恢复。检查每个引擎的两个子场景都通过，跳过测试不能作为验收证据。
 
 - `publish-after-approval` 在数据库已提交时拒绝首次文件发布授权。连接器重启只读确认数据库状态，待对账列表移除该单。申请人和只读成员都无法继续发布。独立审批后再发布文件，核对数据库写授权只有一次，复验完整文件目录和业务样本。
 - `lost-receipt` 设定零 RPO 预算，丢弃首份回执并撤销登记。确认有效租约期间不显示待对账，模拟租约过期后列入，连接器重启后只读核对原结果。核对超限台账、项目告警和最终退出待对账列表。
 
 测试使用临时控制台 API 和真实连接器执行循环。收尾自动删除本次 Compose 项目和临时卷。演练的 RTO 截止于隔离目标读回，未包含 Web 服务启动与生产流量切换。参阅[联合恢复审批](../operations/application-delivery.md)和[恢复台账](../operations/recovery-ledger.md)。
+
+### 快照读取与关闭失败
+
+在云管模块目录运行 `go test ./app/delivery -run '^Test(RestoreSnapshotVerificationPreservesCancellation|PostgresDumpReader)$' -count=1`。校验中断时，两个引擎均保留取消原因，且不返回可审批计划。PostgreSQL 限长备份在超限后等待子进程退出，不发布截断内容。快照仓库或文件关闭失败会随调用错误返回。若提交后报告收尾失败，先核对已发布的快照或恢复点，再决定是否重试。
 
 ## 外部工单派发本地验收
 

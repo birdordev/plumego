@@ -129,6 +129,26 @@ func (db siteDatabase) dbCommand(ctx context.Context, id, binary string, interac
 	return db.docker(ctx, append(prefix, args...)...)
 }
 
+func readPostgresDump(ctx context.Context, cmd *exec.Cmd, limit int64) ([]byte, error) {
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, errors.Join(errDatabase, err)
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, errors.Join(errDatabase, err, ctx.Err())
+	}
+	sql, readErr := io.ReadAll(io.LimitReader(pipe, limit+1))
+	var stopErr error
+	if readErr != nil || int64(len(sql)) > limit {
+		stopErr = cmd.Process.Kill()
+	}
+	waitErr := cmd.Wait()
+	if waitErr != nil || readErr != nil || len(sql) == 0 || int64(len(sql)) > limit {
+		return nil, errors.Join(errors.New("snapshot failed or exceeded the backup size limit"), readErr, stopErr, waitErr, ctx.Err())
+	}
+	return sql, nil
+}
+
 func BackupDatabase(ctx context.Context, profile string) (DatabaseSnapshot, error) {
 	db, err := loadSiteDatabase(profile)
 	if err != nil {
@@ -137,12 +157,12 @@ func BackupDatabase(ctx context.Context, profile string) (DatabaseSnapshot, erro
 	return db.backup(ctx)
 }
 
-func (db siteDatabase) backup(ctx context.Context) (DatabaseSnapshot, error) {
+func (db siteDatabase) backup(ctx context.Context) (_ DatabaseSnapshot, retErr error) {
 	repo, err := openSnapshotRepository(ctx, db.profile.BackupRoot)
 	if err != nil {
 		return DatabaseSnapshot{}, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	limit, err := repo.reserve(ctx, db.profile.BackupID, "")
 	if err != nil {
 		return DatabaseSnapshot{}, err
@@ -154,16 +174,9 @@ func (db siteDatabase) backup(ctx context.Context) (DatabaseSnapshot, error) {
 		return DatabaseSnapshot{}, err
 	}
 	cmd := db.dbCommand(ctx, id, "pg_dump", false, "--no-owner", "--no-privileges", "--exclude-schema=cloud_manager_delivery")
-	pipe, err := cmd.StdoutPipe()
-	if err != nil || cmd.Start() != nil {
-		return DatabaseSnapshot{}, errDatabase
-	}
-	sql, readErr := io.ReadAll(io.LimitReader(pipe, limit+1))
-	if readErr != nil || int64(len(sql)) > limit {
-		_ = cmd.Process.Kill()
-	}
-	if cmd.Wait() != nil || readErr != nil || len(sql) == 0 || int64(len(sql)) > limit {
-		return DatabaseSnapshot{}, errors.New("snapshot failed or exceeded the backup size limit")
+	sql, err := readPostgresDump(ctx, cmd, limit)
+	if err != nil {
+		return DatabaseSnapshot{}, err
 	}
 	current, err := db.container(ctx)
 	if err != nil || current != id {

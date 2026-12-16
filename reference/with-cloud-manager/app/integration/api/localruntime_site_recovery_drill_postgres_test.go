@@ -55,11 +55,7 @@ func TestAcceptanceSiteRecoveryConsole(t *testing.T) {
 		if socket == "" {
 			t.Skip("requires an enrolled isolated target or a disposable Compose environment")
 		}
-		for _, scenario := range []string{"publish-after-approval", "lost-receipt"} {
-			t.Run(scenario, func(t *testing.T) {
-				runSiteRecoveryDrillAcceptance(t, composeRecoveryFixture(t, socket, scenario == "publish-after-approval"))
-			})
-		}
+		runComposeRecoveryScenarios(t, socket, false)
 		return
 	}
 	var fixture siteRecoveryDrillFixture

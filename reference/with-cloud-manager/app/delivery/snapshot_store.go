@@ -53,7 +53,7 @@ func (w *snapshotWriter) Write(b []byte) (int, error) {
 	return size, err
 }
 
-func writeSnapshot(ctx context.Context, root string, meta SnapshotManifest, write func(io.Writer) error) (SnapshotManifest, error) {
+func writeSnapshot(ctx context.Context, root string, meta SnapshotManifest, write func(io.Writer) error) (_ SnapshotManifest, retErr error) {
 	if !namePattern.MatchString(meta.ID) {
 		return SnapshotManifest{}, errors.New("invalid snapshot destination")
 	}
@@ -61,7 +61,7 @@ func writeSnapshot(ctx context.Context, root string, meta SnapshotManifest, writ
 	if err != nil {
 		return SnapshotManifest{}, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	return repo.writeSnapshot(ctx, meta, write)
 }
 

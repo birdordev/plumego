@@ -28,7 +28,11 @@ func TestRecoveryPointProtectionSurvivesReopenAndCannotBeShortened(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer repo.close()
+			defer func() {
+				if err := repo.closeChecked(); err != nil {
+					t.Error(err)
+				}
+			}()
 			if err := repo.holdRecoveryPoint(t.Context(), id, point.SHA256, deadline); err != nil {
 				t.Fatal(err)
 			}
