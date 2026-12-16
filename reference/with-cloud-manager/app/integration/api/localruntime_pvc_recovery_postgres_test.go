@@ -78,6 +78,7 @@ func TestAcceptancePVCRecoveryApproval(t *testing.T) {
 				id = "00000000-0000-4000-8000-000000000049"
 				current.NewDirectory = "browser-drill"
 				current = bindPVCFixtureGeneration(t, current)
+				current.ArchiveVerified = true
 			}
 			raw, err := json.Marshal(current)
 			if err != nil {
@@ -226,6 +227,14 @@ func submitBrowserPVCRecovery(t *testing.T, send func(string, string, string, an
 		t.Fatal("connector did not receive the exact preflight request")
 	}
 	receipt := preflights + "/" + input.ID + "/receipt"
+	renew := preflights + "/" + input.ID + "/renew"
+	send(http.MethodPost, renew, "admin", map[string]any{"lease": claim.Lease, "targets": targets}, 403, nil)
+	send(http.MethodPost, renew, "agent", map[string]any{"lease": claim.Lease, "targets": targets}, 200, nil)
+	unverified := input.Plan
+	unverified.Manifest = strings.Replace(unverified.Manifest, `"archive_verified":true,`, "", 1)
+	unverifiedHash := sha256.Sum256([]byte(unverified.Manifest))
+	unverified.SHA256 = hex.EncodeToString(unverifiedHash[:])
+	send(http.MethodPut, receipt, "agent", map[string]any{"lease": claim.Lease, "status": "ready", "plan": unverified}, 409, nil)
 	tampered := input.Plan
 	tampered.Manifest = strings.Replace(tampered.Manifest, target.Target.UID, "another-pvc", 1)
 	fingerprint := sha256.Sum256([]byte(tampered.Manifest))
@@ -258,8 +267,11 @@ func submitBrowserPVCRecovery(t *testing.T, send func(string, string, string, an
 
 func bindPVCFixtureGeneration(t *testing.T, plan delivery.PVCRecoveryPlan) delivery.PVCRecoveryPlan {
 	t.Helper()
+	evidence := plan.ArchiveVerified
+	plan.ArchiveVerified = false
 	plan.CatalogGeneration = ""
 	generation := sha256.Sum256([]byte("pvc-recovery-generation-v1\x00" + workspaceJSON(t, plan)))
 	plan.CatalogGeneration = hex.EncodeToString(generation[:])
+	plan.ArchiveVerified = evidence
 	return plan
 }

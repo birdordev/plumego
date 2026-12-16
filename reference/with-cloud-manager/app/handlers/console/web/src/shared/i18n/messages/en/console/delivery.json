@@ -186,7 +186,7 @@
   "delivery.pvc_recovery_no_targets": "This connector has no registered PVC recovery targets.",
   "delivery.pvc_recovery_choose_target": "Recovery plan",
   "delivery.pvc_recovery_preflight": "Check recovery prerequisites",
-  "delivery.pvc_recovery_waiting": "Waiting for the site connector to check the target mount and snapshot.",
+  "delivery.pvc_recovery_waiting": "The site connector is checking the target mount, the full archive, and the recovery sample.",
   "delivery.pvc_recovery_ineligible": "The selected recovery plan has changed. Refresh and check again.",
   "delivery.pvc_recovery_unavailable": "The connector could not verify the target mount, snapshot, or destination directory.",
   "delivery.pvc_recovery_option": "{{0}} · {{1}}/{{2}} → {{3}} · Snapshot {{4}}",

@@ -37,6 +37,7 @@ type PVCRecoveryPlan struct {
 	FailureAt         time.Time    `json:"failure_at"`
 	MaxRPOMS          int64        `json:"max_rpo_ms"`
 	MaxRTOMS          int64        `json:"max_rto_ms"`
+	ArchiveVerified   bool         `json:"archive_verified,omitempty"`
 	CatalogGeneration string       `json:"catalog_generation,omitempty"`
 }
 
@@ -129,6 +130,8 @@ func PlanPVCRecovery(ctx context.Context, profile string) (PVCRecoveryPlan, erro
 }
 
 func planPVCRecovery(ctx context.Context, profile string, console bool) (PVCRecoveryPlan, error) {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Minute)
+	defer cancel()
 	var plan PVCRecoveryPlan
 	err := withPVCRecovery(ctx, profile, console, func(d pvcRecovery) error {
 		if _, err := os.Lstat(d.destination()); !errors.Is(err, os.ErrNotExist) {
@@ -138,10 +141,20 @@ func planPVCRecovery(ctx context.Context, profile string, console bool) (PVCReco
 		if err != nil {
 			return err
 		}
-		if closeErr := payload.Close(); meta != d.snapshot || closeErr != nil {
-			return errors.Join(errPVCFiles, closeErr)
+		if meta != d.snapshot {
+			return errors.Join(errPVCFiles, payload.Close())
+		}
+		if err := errors.Join(verifyPVCRecoveryArchive(ctx, payload, d.plan), payload.Close()); err != nil {
+			return err
+		}
+		if err := d.checkMount(); err != nil {
+			return err
+		}
+		if _, err := os.Lstat(d.destination()); !errors.Is(err, os.ErrNotExist) {
+			return errPVCFiles
 		}
 		plan = d.plan
+		plan.ArchiveVerified = true
 		return nil
 	})
 	return plan, err
@@ -154,7 +167,10 @@ func ExecutePVCRecovery(ctx context.Context, profile, operation, fingerprint str
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
 	defer cancel()
 	err := withPVCRecovery(ctx, profile, approved.CatalogGeneration != "", func(d pvcRecovery) error {
-		if d.plan != approved || !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) {
+		// Verification is preflight evidence. Execution independently checks the archive during extraction.
+		expected := approved
+		expected.ArchiveVerified = false
+		if d.plan != expected || !identifier(operation) || !hexDigestPattern.MatchString(fingerprint) {
 			return errPVCFiles
 		}
 		if !execute {
@@ -176,7 +192,7 @@ func ExecutePVCRecovery(ctx context.Context, profile, operation, fingerprint str
 					return err
 				}
 				plan, _, err := current.recoveryPlan(true)
-				if err != nil || plan != approved {
+				if err != nil || plan != expected {
 					return errors.Join(errPVCFiles, err)
 				}
 				return nil

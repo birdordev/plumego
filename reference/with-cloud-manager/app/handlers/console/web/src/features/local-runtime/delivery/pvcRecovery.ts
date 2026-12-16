@@ -14,6 +14,7 @@ const recoveryPlan = z.strictObject({
   manifest_sha256: hash, payload_sha256: hash, payload_bytes: z.number().int().positive(),
   sample: z.string().min(1).max(512), sample_sha256: hash, recovery_point_at: time, failure_at: time,
   max_rpo_ms: z.number().int().nonnegative(), max_rto_ms: z.number().int().positive(),
+  archive_verified: z.boolean().optional(),
   catalog_generation: hash.optional(),
 })
 

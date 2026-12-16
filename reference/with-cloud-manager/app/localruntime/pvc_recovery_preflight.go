@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 
 	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/internal/identity"
@@ -19,7 +18,7 @@ type pvcRecoveryPreflightInput certificatePreflightInput
 
 func pvcRecoveryPreflights() connectorPreflights[pvcRecoveryTargets, pvcRecoveryPreflightInput] {
 	return connectorPreflights[pvcRecoveryTargets, pvcRecoveryPreflightInput]{
-		table: "cmp_local_pvc_recovery_preflights", catalog: "pvc_recovery_targets", events: "local_pvc_recovery_preflight_",
+		table: "cmp_local_pvc_recovery_preflights", catalog: "pvc_recovery_targets", events: "local_pvc_recovery_preflight_", renewable: true,
 	}
 }
 
@@ -50,8 +49,9 @@ func (i pvcRecoveryPreflightInput) matchesPlan(p OperationPlan) bool {
 }
 
 func (i pvcRecoveryPreflightInput) matchesCatalogPlan(targets pvcRecoveryTargets, p OperationPlan) bool {
-	target, ok := p.pvcRecoveryCatalogTarget()
-	return ok && i.Generation == target.Generation && targets[i.Profile] == target
+	summary, ok := p.pvcRecoveryPlan()
+	target := summary.ConsoleTarget()
+	return p.Kind == pvcRecoveryKind && ok && summary.ArchiveVerified && i.Generation == target.Generation && targets[i.Profile] == target
 }
 
 func (p OperationPlan) pvcRecoveryCatalogTarget() (delivery.PVCRecoveryTarget, bool) {
@@ -82,19 +82,28 @@ func (a agent) pollPVCRecoveryPreflight(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	targets, paths, catalogErr := describePVCRecoveryProfiles(ctx, a.config.PVCRecoveries)
-	return pollConnectorPreflight(a, ctx, token, pvcRecoverySegment, targets, catalogErr,
-		func(ctx context.Context, work pvcRecoveryPreflightInput) (*OperationPlan, error) {
-			ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
-			defer cancel()
-			return preparePVCRecoveryPreflight(ctx, work, paths[work.Profile])
+	targets, paths, catalogErr := describePVCRecoveryProfiles(ctx, a.config)
+	var refreshErr error
+	err = pollLeasedConnectorPreflight(a, ctx, token, pvcRecoverySegment, targets, catalogErr,
+		func(ctx context.Context, work pvcRecoveryPreflightInput, lease string) (*OperationPlan, error) {
+			plan, catalogErr, err := runPreflightWithHeartbeat(ctx,
+				func(ctx context.Context) (*OperationPlan, error) {
+					return preparePVCRecoveryPreflight(ctx, work, paths[work.Profile])
+				},
+				func(ctx context.Context) (error, error) {
+					return refreshConnectorPreflight(a, ctx, pvcRecoverySegment, work, lease, describePVCRecoveryProfiles)
+				},
+			)
+			refreshErr = catalogErr
+			return plan, err
 		})
+	return errors.Join(err, refreshErr)
 }
 
-func describePVCRecoveryProfiles(ctx context.Context, profiles []string) (pvcRecoveryTargets, map[string]string, error) {
+func describePVCRecoveryProfiles(ctx context.Context, cfg collectorConfig) (pvcRecoveryTargets, map[string]string, error) {
 	targets, paths := make(pvcRecoveryTargets), make(map[string]string)
 	var catalogErr error
-	for _, path := range profiles {
+	for _, path := range cfg.PVCRecoveries {
 		if err := ctx.Err(); err != nil {
 			return pvcRecoveryTargets{}, nil, errors.Join(catalogErr, err)
 		}

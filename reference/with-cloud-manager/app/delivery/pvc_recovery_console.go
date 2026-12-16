@@ -31,6 +31,7 @@ func (p PVCRecoveryPlan) ConsoleTarget() PVCRecoveryTarget {
 
 func (p PVCRecoveryPlan) catalogGeneration() (string, error) {
 	p.CatalogGeneration = ""
+	p.ArchiveVerified = false
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return "", err

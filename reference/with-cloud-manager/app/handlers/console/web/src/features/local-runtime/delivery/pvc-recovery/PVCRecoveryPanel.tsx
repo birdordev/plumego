@@ -4,8 +4,10 @@ import { ConnectorPreflightPanel } from '../ConnectorPreflightPanel'
 import { defineConnectorPreflight } from '../connector-preflight-api'
 import { pvcRecoveryTargets, readPVCRecoveryPlan } from '../pvcRecovery'
 
-const api = defineConnectorPreflight('pvc-recovery', pvcRecoveryTargets, (plan) =>
-  plan.kind === 'site-pvc-recovery' && Boolean(readPVCRecoveryPlan(plan.manifest)?.catalog_generation))
+const api = defineConnectorPreflight('pvc-recovery', pvcRecoveryTargets, (plan) => {
+  const recovery = readPVCRecoveryPlan(plan.manifest)
+  return plan.kind === 'site-pvc-recovery' && recovery?.archive_verified === true && Boolean(recovery.catalog_generation)
+})
 
 export function PVCRecoveryPanel({ connector, saved }: { connector: string; saved: (operation: LocalOperation) => void }) {
   return <ConnectorPreflightPanel connector={connector} saved={saved} api={api}

@@ -2,6 +2,7 @@ package apitest
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -119,6 +120,10 @@ func TestLivePVCRecoveryConsoleWorkflow(t *testing.T) {
 		}
 		return preview.Status == "ready" && preview.Plan != nil
 	})
+	var verified delivery.PVCRecoveryPlan
+	if err := json.Unmarshal([]byte(preview.Plan.Manifest), &verified); err != nil || !verified.ArchiveVerified {
+		t.Fatalf("browser plan lacks archive verification: %v", err)
+	}
 	send(http.MethodPost, item+"/submit", "admin", map[string]string{"sha256": preview.Plan.SHA256}, 201, nil)
 	if _, err := os.Lstat(destination); !os.IsNotExist(err) {
 		t.Fatalf("destination changed before approval: %v", err)

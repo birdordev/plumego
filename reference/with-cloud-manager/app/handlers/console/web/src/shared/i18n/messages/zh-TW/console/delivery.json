@@ -186,7 +186,7 @@
   "delivery.pvc_recovery_no_targets": "此連接器目前沒有已登記的 PVC 復原目標。",
   "delivery.pvc_recovery_choose_target": "復原方案",
   "delivery.pvc_recovery_preflight": "檢查復原條件",
-  "delivery.pvc_recovery_waiting": "等候站點連接器檢查目標掛載與快照。",
+  "delivery.pvc_recovery_waiting": "站點連接器正在驗證目標掛載、完整封存檔與復原樣本。",
   "delivery.pvc_recovery_ineligible": "所選復原方案已變更。請重新整理後再次檢查。",
   "delivery.pvc_recovery_unavailable": "連接器無法確認復原條件。請檢查目標掛載、快照和目錄。",
   "delivery.pvc_recovery_option": "{{0}} · {{1}}/{{2}} → {{3}} · 快照 {{4}}",

@@ -203,6 +203,20 @@ func restoreFileSnapshot(ctx context.Context, repository, id, destination string
 }
 
 func extractSnapshotTree(ctx context.Context, root *os.Root, src io.Reader, validPath func(string) bool) error {
+	return walkSnapshotArchive(ctx, src, validPath, func(header *tar.Header, archive io.Reader) error {
+		path := filepath.FromSlash(header.Name)
+		switch header.Typeflag {
+		case tar.TypeDir:
+			return root.Mkdir(path, 0700)
+		case tar.TypeReg:
+			return restoreWebsiteFile(root, path, header, archive)
+		default:
+			return errors.New("unsupported website archive entry")
+		}
+	})
+}
+
+func walkSnapshotArchive(ctx context.Context, src io.Reader, validPath func(string) bool, visit func(*tar.Header, io.Reader) error) error {
 	archive := tar.NewReader(src)
 	for count := 0; ; count++ {
 		if err := ctx.Err(); err != nil {
@@ -218,18 +232,8 @@ func extractSnapshotTree(ctx context.Context, root *os.Root, src io.Reader, vali
 		if count >= maxSnapshotEntries || !fs.ValidPath(header.Name) || !validPath(header.Name) {
 			return errors.New("invalid website archive path")
 		}
-		path := filepath.FromSlash(header.Name)
-		switch header.Typeflag {
-		case tar.TypeDir:
-			if err := root.Mkdir(path, 0700); err != nil {
-				return err
-			}
-		case tar.TypeReg:
-			if err := restoreWebsiteFile(root, path, header, archive); err != nil {
-				return err
-			}
-		default:
-			return errors.New("unsupported website archive entry")
+		if err := visit(header, archive); err != nil {
+			return err
 		}
 	}
 }
