@@ -174,7 +174,7 @@ func (p OperationPlan) renewable() bool {
 		return p.Action == "automate"
 	case nativeLNMPReleaseKind, "site-postgres-restore", "site-postgres-stream-restore", "site-mysql-restore", SiteRecoveryDrillKind, projectRuntimeInstallKind, pvcRecoveryKind, postgresPITRKind, mysqlPITRKind, keeperApprovalKind, chRestoreKind, cacheAOFRestoreKind:
 		return true
-	case workspaceUploadKind:
+	case workspaceUploadKind, workspaceCopyKind, workspaceMoveKind:
 		return p.Size > delivery.WorkspaceDownloadLimit
 	default:
 		return false
@@ -307,7 +307,8 @@ func (p OperationPlan) valid() bool {
 		actionMatches := p.Kind == workspaceCopyKind && p.Action == "copy" || p.Kind == workspaceMoveKind && p.Action == "move"
 		return actionMatches && p.Source != p.Resource && delivery.ValidWorkspacePath(p.Source) &&
 			delivery.ValidWorkspacePath(p.Resource) && validSHA(p.Generation) && validSHA(p.ArtifactSHA256) &&
-			p.Size == 0 && p.Origin == "" && p.Version == "" && p.BaselineSHA256 == "" && p.SHA256 == p.copyFingerprint()
+			p.Size >= 0 && p.Size <= delivery.WorkspaceTransferLimit && p.Origin == "" && p.Version == "" && p.Manifest == "" &&
+			p.BaselineSHA256 == "" && p.SHA256 == p.copyFingerprint()
 	}
 	if p.Source != "" {
 		return false

@@ -117,6 +117,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched = a.applyWorkspaceEdit(workCtx, token, *op, execute, input, authorize)
 	case workspaceUploadKind:
 		state, dispatched, executionErr = a.applyWorkspaceUpload(workCtx, token, *op, execute, input, authorize)
+	case workspaceCopyKind, workspaceMoveKind:
+		state, dispatched, executionErr = workspaceTransferOperation(workCtx, a.config, *op, execute, authorize)
 	case SiteRecoveryDrillKind:
 		state, dispatched, recovery, executionErr = runSiteRecoveryDrillOperation(workCtx, a.config, *op, execute, filesOnly, authorize)
 	case cacheAOFRestoreKind:
@@ -247,8 +249,6 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 
 func runLocalOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, beforeWrite operationGate) (string, bool) {
 	switch op.Plan.Kind {
-	case workspaceCopyKind, workspaceMoveKind:
-		return workspaceTransferOperation(ctx, config, op, execute, beforeWrite)
 	case workspaceRecycleKind:
 		return workspaceRecycleOperation(ctx, config, op, execute, beforeWrite)
 	case "site-content":

@@ -3,7 +3,7 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
-import { listWorkspacePage, readWorkspaceText, workspaceStreamDownloadLimit, workspaceBufferedDownloadLimit, type WorkspaceListing, type WorkspaceSource } from './api'
+import { listWorkspacePage, readWorkspaceText, workspaceStreamDownloadLimit, workspaceBufferedDownloadLimit, workspaceTransferLimit, type WorkspaceListing, type WorkspaceSource } from './api'
 import { WorkspaceBreadcrumbs, WorkspaceListingControls } from './WorkspaceDirectoryControls'
 import { WorkspaceTextEditor } from './WorkspaceTextEditor'
 import { WorkspaceDownloadQueue } from './WorkspaceDownloadQueue'
@@ -86,15 +86,18 @@ function DirectoryPage({ target, site, path, after, listing, open, preview, down
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   const { items, next: cursor } = result.data
+  const itemsByPath = new Map(items.map((item) => [fullPath(path, item.name), item]))
   function canSelect(action: typeof selectionActions[number], filePath: string) {
-    return (action !== 'extract' || supportsWorkspaceArchive(filePath, site.archive_tar_gzip)) &&
+    const entry = itemsByPath.get(filePath)
+    const limit = action === 'copy' || action === 'move' ? workspaceTransferLimit : workspaceFileMutationLimit
+    return !!entry && !entry.directory && (entry.bytes ?? 0) <= limit &&
+      (action !== 'extract' || supportsWorkspaceArchive(filePath, site.archive_tar_gzip)) &&
       allowsWorkspacePath(site, action, filePath, action === 'trash' ? 'targets' : 'sources')
   }
   const rows = items.map((item) => {
     const itemPath = fullPath(path, item.name)
     return { key: item.name, cells: [
-      ...(selectable ? [!item.directory && (item.bytes ?? 0) <= workspaceFileMutationLimit &&
-        selectionActions.some((action) => canSelect(action, itemPath)) ?
+      ...(selectable ? [selectionActions.some((action) => canSelect(action, itemPath)) ?
         <input type="checkbox" aria-label={translate('workspace_files.recycle_select', item.name)}
           checked={selected.includes(item.name)} disabled={!!action || (!selected.includes(item.name) && selected.length >= workspaceFileBatchLimit)}
           onChange={({ target: { checked } }) => setSelected((items) => checked ? [...items, item.name] : items.filter((name) => name !== item.name))} />

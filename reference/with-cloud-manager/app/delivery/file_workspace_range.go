@@ -13,6 +13,7 @@ const (
 	WorkspaceDownloadLimit       = 16 << 20
 	WorkspaceUploadLimit         = 256 << 20
 	WorkspaceStreamDownloadLimit = 256 << 20
+	WorkspaceTransferLimit       = WorkspaceStreamDownloadLimit
 )
 
 type WorkspaceRange struct {

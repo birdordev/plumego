@@ -118,6 +118,11 @@ func (mount workspaceMount) allowsPlan(plan OperationPlan) bool {
 	return mount.allowsAction(plan.Action) && mount.WritePaths.allowsPlan(plan) && mount.ReadPaths.allowsOperation(plan)
 }
 
+func (source WorkspaceSource) allowsTransferDigest(path string) bool {
+	return source.allowsAction("copy") && (source.WritePaths == nil || workspacePrefixAllows(source.WritePaths["copy"].Sources, path)) ||
+		source.allowsAction("move") && (source.WritePaths == nil || workspacePrefixAllows(source.WritePaths["move"].Sources, path))
+}
+
 func decodeWorkspaceWritePaths(raw []byte) (workspaceWritePaths, error) {
 	if len(raw) == 0 {
 		return nil, nil

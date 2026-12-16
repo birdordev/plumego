@@ -195,7 +195,8 @@ func (s Store) claimWorkspaceRead(ctx context.Context, token string, scope ident
 		hash := sha256.Sum256([]byte(lease))
 		var job []byte
 		err := tx.QueryRowContext(ctx, `UPDATE cmp_local_workspace_reads r SET
-			status='claimed',lease_hash=$5,lease_until=statement_timestamp()+interval '20 seconds'
+			status='claimed',lease_hash=$5,lease_until=LEAST(r.expires_at,statement_timestamp()+
+				CASE WHEN r.input->>'action'='digest' THEN interval '45 seconds' ELSE interval '20 seconds' END)
 			WHERE `+workspaceReadScope+` AND r.id=(
 				SELECT r.id FROM cmp_local_workspace_reads r WHERE `+workspaceReadScope+`
 				AND r.expires_at>statement_timestamp()+interval '15 seconds'

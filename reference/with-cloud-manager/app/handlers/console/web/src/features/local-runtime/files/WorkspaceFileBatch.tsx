@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
-import { translate } from '@/shared/i18n/runtime'
+import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import { submitWorkspaceTransfer, submitWorkspaceRecycle, type LocalOperation, type WorkspaceCopyBatch, type WorkspaceRecycleBatch } from '../delivery/api'
 import { validWorkspaceTarget } from './workspace-path'
-import { readWorkspaceDigest, type WorkspaceSource } from './api'
+import { readWorkspaceDigestInfo, type WorkspaceSource } from './api'
 import { allowsWorkspacePath } from './workspace-write-actions'
 
 export const workspaceFileBatchLimit = 20
+const bytes = new Intl.NumberFormat(consoleLocale, { style: 'unit', unit: 'byte', unitDisplay: 'narrow' })
 export type WorkspaceFileBatchAction = 'copy' | 'trash' | 'move' | 'rename'
 type Draft = { action: 'copy' | 'move'; payload: WorkspaceCopyBatch } | { action: 'trash'; payload: WorkspaceRecycleBatch }
 
@@ -47,12 +48,12 @@ export function WorkspaceFileBatch({ action, target, site, paths, close }: {
   async function prepare(signal: AbortSignal) {
     const items = []
     for (const path of paths) {
-      items.push({ id: crypto.randomUUID(), path, sha256: await readWorkspaceDigest(target, site, path, signal) })
+      items.push({ id: crypto.randomUUID(), path, ...(await readWorkspaceDigestInfo(target, site, path, signal)) })
     }
     const scope = { workspace: site.name, generation: site.generation }
     setDraft(transferring ? { action: action === 'copy' ? 'copy' : 'move', payload: { ...scope,
       items: items.map(({ path, ...item }, index) => ({ ...item, source: path, target: destinations[index] })) } } :
-      { action: 'trash', payload: { ...scope, action: 'trash', items } })
+      { action: 'trash', payload: { ...scope, action: 'trash', items: items.map(({ id, path, sha256 }) => ({ id, path, sha256 })) } })
   }
 
   async function submit(batch: Draft, signal: AbortSignal) {
@@ -96,6 +97,8 @@ export function WorkspaceFileBatch({ action, target, site, paths, close }: {
         </label> : null}
         {transferring && valid ? <> → <bdi>{destinations[index]}</bdi></> : null}
         {draft ? <> <code>{draft.payload.items[index].sha256}</code></> : null}
+        {draft && draft.action !== 'trash' && draft.payload.items[index].size !== undefined
+          ? <> <small>{bytes.format(draft.payload.items[index].size ?? 0)}</small></> : null}
         {results ? <> <code>{results[index].id}</code></> : null}
       </li>)}
     </ul>

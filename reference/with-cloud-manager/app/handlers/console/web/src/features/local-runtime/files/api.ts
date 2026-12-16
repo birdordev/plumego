@@ -11,6 +11,7 @@ export const workspaceRangeSize = 128 * 1024
 export const workspaceBufferedDownloadLimit = 64 * 1024 * 1024
 export const workspaceUploadLimit = 256 * 1024 * 1024
 export const workspaceStreamDownloadLimit = 256 * 1024 * 1024
+export const workspaceTransferLimit = workspaceStreamDownloadLimit
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const source = z.object({ name: z.string().min(1).max(96), generation: digest, write_public_key: z.string().length(88).optional(),
@@ -60,8 +61,12 @@ export async function readWorkspaceText(target: string, site: WorkspaceSource, p
 }
 
 export async function readWorkspaceDigest(target: string, site: WorkspaceSource, path: string, signal: AbortSignal) {
+  return (await readWorkspaceDigestInfo(target, site, path, signal)).sha256
+}
+
+export async function readWorkspaceDigestInfo(target: string, site: WorkspaceSource, path: string, signal: AbortSignal) {
   const response = await readTemporaryWorkspace(target, site, { action: 'digest', path }, signal)
-  return z.object({ sha256: digest }).parse(response).sha256
+  return z.object({ sha256: digest, size: z.number().int().nonnegative().max(workspaceTransferLimit).optional() }).parse(response)
 }
 
 export async function readWorkspaceRange(target: string, site: WorkspaceSource, path: string, offset: number,
@@ -105,7 +110,7 @@ async function readWorkspace(target: string, site: WorkspaceSource, input: Works
     if (signal.aborted || (error instanceof ConsoleRequestError && error.status < 500)) throw error
     return request(requests, options, message)
   })
-  const deadline = Math.min(Date.now() + 40_000, Date.parse(result.expires_at))
+  const deadline = Math.min(Date.now() + (input.action === 'digest' ? 60_000 : 40_000), Date.parse(result.expires_at))
   while (result.id === intent.id && (result.status === 'pending' || result.status === 'claimed') && Date.now() < deadline) {
     await waitForRead(signal)
     result = await request(requests + '/' + intent.id, { signal }, message)

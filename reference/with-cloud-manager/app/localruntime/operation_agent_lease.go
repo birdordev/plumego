@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/app/delivery"
 )
 
 func (a agent) operationContext(ctx context.Context, op Operation, execute bool, input operationLeaseInput) (context.Context, context.CancelFunc) {
@@ -17,7 +18,8 @@ func (a agent) operationContext(ctx context.Context, op Operation, execute bool,
 		if op.Plan.projectDataOperation() {
 			return context.WithTimeout(ctx, 14*time.Minute)
 		}
-		if op.Plan.Kind == projectRuntimeInstallKind || op.Plan.Kind == keeperApprovalKind || op.Plan.Kind == chRestoreKind || op.Plan.Kind == cacheAOFRestoreKind {
+		if op.Plan.Kind == projectRuntimeInstallKind || op.Plan.Kind == keeperApprovalKind || op.Plan.Kind == chRestoreKind || op.Plan.Kind == cacheAOFRestoreKind ||
+			(op.Plan.Kind == workspaceCopyKind || op.Plan.Kind == workspaceMoveKind) && op.Plan.Size > delivery.WorkspaceDownloadLimit {
 			return context.WithTimeout(ctx, 2*time.Minute+30*time.Second)
 		}
 		return context.WithTimeout(ctx, 20*time.Second)

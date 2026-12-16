@@ -13,6 +13,7 @@ const workspaceMoveJournal = ".plumego-workspace-moves"
 
 type WorkspaceMove struct {
 	ID, Source, Target, SHA256 string
+	Size                       int64 `json:",omitempty"`
 }
 
 type workspaceMoveRecord struct {
@@ -22,7 +23,7 @@ type workspaceMoveRecord struct {
 
 func (m WorkspaceMove) valid() bool {
 	return identifier(m.ID) && ValidWorkspacePath(m.Source) && ValidWorkspacePath(m.Target) &&
-		m.Source != m.Target && hexDigestPattern.MatchString(m.SHA256)
+		m.Source != m.Target && hexDigestPattern.MatchString(m.SHA256) && m.Size >= 0 && m.Size <= WorkspaceTransferLimit
 }
 
 func (r *WorkspaceReader) PublishMove(ctx context.Context, m WorkspaceMove, authorize func(context.Context) error) (bool, error) {
@@ -57,9 +58,14 @@ func (r *WorkspaceReader) PublishMove(ctx context.Context, m WorkspaceMove, auth
 	}
 	defer func() { _ = file.Close() }()
 	identity, _ := workspaceRangeStat(info)
-	if identity == "" || info.Size() > WorkspaceDownloadLimit || r.mount.check(file) != nil ||
-		streamWorkspaceCopy(ctx, io.Discard, file, info, m.SHA256) != nil {
+	if identity == "" || !validWorkspaceTransferSize(m.Size, info.Size()) {
 		return false, errWorkspaceCopyConflict
+	}
+	if err := r.mount.check(file); err != nil {
+		return false, err
+	}
+	if err := streamWorkspaceCopy(ctx, io.Discard, file, info, m.SHA256); err != nil {
+		return false, err
 	}
 	if err := authorize(ctx); err != nil {
 		return false, err
@@ -127,9 +133,14 @@ func (r *WorkspaceReader) ObserveMove(ctx context.Context, m WorkspaceMove) (boo
 	}
 	defer func() { _ = file.Close() }()
 	identity, _ := workspaceRangeStat(info)
-	if identity == "" || sum([]byte(identity)) != record.FileIdentity || r.mount.check(file) != nil ||
-		info.Size() > WorkspaceDownloadLimit || streamWorkspaceCopy(ctx, io.Discard, file, info, m.SHA256) != nil {
+	if identity == "" || sum([]byte(identity)) != record.FileIdentity || !validWorkspaceTransferSize(m.Size, info.Size()) {
 		return false, errWorkspaceCopyConflict
+	}
+	if err := r.mount.check(file); err != nil {
+		return false, err
+	}
+	if err := streamWorkspaceCopy(ctx, io.Discard, file, info, m.SHA256); err != nil {
+		return false, err
 	}
 	latest, err := target.Lstat(name)
 	if err != nil || !os.SameFile(info, latest) || workspaceRangeRevision(info) != workspaceRangeRevision(latest) {

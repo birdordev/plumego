@@ -2,6 +2,8 @@ package localruntime
 
 import (
 	"context"
+	"errors"
+	"strconv"
 	"strings"
 
 	"with-cloud-manager/app/delivery"
@@ -24,6 +26,7 @@ type WorkspaceCopyItem struct {
 	Source string `json:"source"`
 	Target string `json:"target"`
 	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size,omitempty"`
 }
 
 func (p OperationPlan) copyFingerprint() string {
@@ -31,8 +34,12 @@ func (p OperationPlan) copyFingerprint() string {
 	if p.Kind == workspaceMoveKind {
 		domain = "plumego.workspace.move.v1"
 	}
-	return digest([]byte(strings.Join([]string{domain, p.Target, p.Generation,
-		p.Source, p.Resource, p.ArtifactSHA256}, "\x00")))
+	fields := []string{domain, p.Target, p.Generation, p.Source, p.Resource, p.ArtifactSHA256}
+	if p.Size != 0 {
+		fields[0] = strings.TrimSuffix(domain, ".v1") + ".v2"
+		fields = append(fields, strconv.FormatInt(p.Size, 10))
+	}
+	return digest([]byte(strings.Join(fields, "\x00")))
 }
 
 func (batch WorkspaceCopyBatch) plans(move bool) ([]OperationInput, bool) {
@@ -59,7 +66,7 @@ func (batch WorkspaceCopyBatch) plans(move bool) ([]OperationInput, bool) {
 		}
 		sources[item.Source] = true
 		p := OperationPlan{Kind: kind, Action: action, Target: batch.Workspace, Generation: batch.Generation,
-			Source: item.Source, Resource: item.Target, ArtifactSHA256: item.SHA256}
+			Source: item.Source, Resource: item.Target, ArtifactSHA256: item.SHA256, Size: item.Size}
 		p.SHA256 = p.copyFingerprint()
 		if !p.valid() {
 			return nil, false
@@ -81,7 +88,7 @@ func (s Store) submitWorkspaceTransfer(ctx context.Context, token string, scope 
 	return s.submitWorkspaceBatch(ctx, token, scope, connector, plans)
 }
 
-func workspaceTransferOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, authorize operationGate) (string, bool) {
+func workspaceTransferOperation(ctx context.Context, config collectorConfig, op Operation, execute bool, authorize operationGate) (state string, dispatched bool, resultErr error) {
 	move := op.Plan.Kind == workspaceMoveKind
 	for _, mount := range config.Workspaces {
 		if mount.Name != op.Plan.Target || execute && !mount.allowsPlan(op.Plan) {
@@ -89,13 +96,13 @@ func workspaceTransferOperation(ctx context.Context, config collectorConfig, op 
 		}
 		reader, err := delivery.OpenWorkspaceReader(mount.Profile)
 		if err != nil {
-			return "", false
+			return "", false, operationError("workspace_open", err)
 		}
-		defer func() { _ = reader.Close() }()
+		defer func() { resultErr = errors.Join(resultErr, operationError("workspace_close", reader.Close())) }()
 		if !isWorkspaceGeneration(reader, op.Plan.Generation) {
-			return "", false
+			return "", false, operationError("workspace_generation", ErrConflict)
 		}
-		m := delivery.WorkspaceMove{ID: op.ID, Source: op.Plan.Source, Target: op.Plan.Resource, SHA256: op.Plan.ArtifactSHA256}
+		m := delivery.WorkspaceMove{ID: op.ID, Source: op.Plan.Source, Target: op.Plan.Resource, SHA256: op.Plan.ArtifactSHA256, Size: op.Plan.Size}
 		if execute && authorize != nil {
 			gate := func(call context.Context) error {
 				if !isWorkspaceGeneration(reader, op.Plan.Generation) {
@@ -106,29 +113,37 @@ func workspaceTransferOperation(ctx context.Context, config collectorConfig, op 
 			if move {
 				changed, err := reader.PublishMove(ctx, m, gate)
 				if err != nil {
-					return "", changed
+					return "", changed, operationError("workspace_move", err)
 				}
-				return "moved", changed
+				return "moved", changed, nil
 			}
-			published, err := reader.PublishCopy(ctx, op.Plan.Source, op.Plan.Resource, op.Plan.ArtifactSHA256, gate)
+			published, err := reader.PublishCopy(ctx, m.Source, m.Target, m.SHA256, m.Size, gate)
 			if err != nil {
-				return "", published
+				return "", published, operationError("workspace_copy", err)
 			}
-			return "copied", published
+			return "copied", published, nil
 		}
 		if op.WriteAuthorizedAt != nil {
 			if move {
-				if moved, err := reader.ObserveMove(ctx, m); moved && err == nil {
-					return "moved", false
+				moved, err := reader.ObserveMove(ctx, m)
+				if moved && err == nil {
+					return "moved", false, nil
 				}
-				return "", false
+				return "", false, operationError("workspace_readback", err)
 			}
-			current, err := reader.FileDigest(ctx, op.Plan.Resource)
-			if err == nil && current == op.Plan.ArtifactSHA256 {
-				return "copied", false
+			if m.Size != 0 {
+				if err := reader.VerifyUpload(ctx, m.Target, m.SHA256, m.Size); err != nil {
+					return "", false, operationError("workspace_readback", err)
+				}
+				return "copied", false, nil
 			}
+			current, err := reader.FileDigest(ctx, m.Target)
+			if err != nil || current != m.SHA256 {
+				return "", false, operationError("workspace_readback", errors.Join(ErrConflict, err))
+			}
+			return "copied", false, nil
 		}
-		return "", false
+		return "", false, nil
 	}
-	return "", false
+	return "", false, operationError("workspace_profile", ErrMissing)
 }

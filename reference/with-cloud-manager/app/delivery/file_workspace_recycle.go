@@ -14,41 +14,50 @@ func (reader *WorkspaceReader) FileDigest(ctx context.Context, path string) (str
 	return reader.fileDigest(ctx, path, WorkspaceDownloadLimit, -1)
 }
 
+func (reader *WorkspaceReader) TransferDigest(ctx context.Context, path string) (string, int64, error) {
+	return reader.readFileDigest(ctx, path, WorkspaceTransferLimit, -1)
+}
+
 func (reader *WorkspaceReader) fileDigest(ctx context.Context, path string, limit, size int64) (string, error) {
+	digest, _, err := reader.readFileDigest(ctx, path, limit, size)
+	return digest, err
+}
+
+func (reader *WorkspaceReader) readFileDigest(ctx context.Context, path string, limit, size int64) (string, int64, error) {
 	if !ValidWorkspacePath(path) {
-		return "", errSiteFiles
+		return "", 0, errSiteFiles
 	}
 	dir, err := openFileDestination(reader.root, path)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer func() { _ = dir.Close() }()
 	if err := reader.mount.checkDirectory(dir); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	name := filepath.Base(path)
 	file, info, err := openWorkspaceRegularFile(dir, name)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer func() { _ = file.Close() }()
 	if info.Size() > limit || size >= 0 && info.Size() != size {
-		return "", errSiteFiles
+		return "", 0, errSiteFiles
 	}
 	if err := reader.mount.check(file); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	revision := workspaceRangeRevision(info)
 	hash := sha256.New()
 	n, err := io.Copy(hash, io.LimitReader(workspaceCopyReader{ctx: ctx, source: file}, info.Size()+1))
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	current, err := dir.Lstat(name)
 	if err != nil || revision == "" || n != info.Size() || !os.SameFile(info, current) || workspaceRangeRevision(current) != revision {
-		return "", errSiteFiles
+		return "", 0, errSiteFiles
 	}
-	return hex.EncodeToString(hash.Sum(nil)), ctx.Err()
+	return hex.EncodeToString(hash.Sum(nil)), n, ctx.Err()
 }
 
 func verifyWorkspaceFile(ctx context.Context, dir *os.Root, name, expected string, limit int64, mount workspaceBoundary) error {

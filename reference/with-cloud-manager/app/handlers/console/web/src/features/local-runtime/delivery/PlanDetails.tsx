@@ -362,6 +362,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
   )
   if (plan.generation) fields.push([translate('workspace_files.generation'), <code>{plan.generation}</code>])
   if (plan.kind === 'workspace-blob-upload') fields.push([translate('workspace_files.size'), plan.size ?? 0])
+  if ((plan.kind === 'workspace-copy' || plan.kind === 'workspace-move') && plan.size !== undefined) fields.push([translate('workspace_files.size'), plan.size])
   if (plan.kind === 'site-process') fields.push([translate('host_process.start_ticks'), plan.size ?? '—'])
   if (plan.origin && plan.action === 'restore') fields.push([translate('workspace_files.recycle_origin'), <code>{plan.origin}</code>])
   fields.push(

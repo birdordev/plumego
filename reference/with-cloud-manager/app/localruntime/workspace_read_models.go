@@ -100,6 +100,7 @@ type workspaceMount struct {
 
 type workspaceReadResult struct {
 	Digest string                   `json:"sha256,omitempty"`
+	Size   *int64                   `json:"size,omitempty"`
 	Page   *delivery.WorkspacePage  `json:"page,omitempty"`
 	Text   *workspaceReadText       `json:"text,omitempty"`
 	Range  *delivery.WorkspaceRange `json:"range,omitempty"`

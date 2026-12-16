@@ -22,6 +22,7 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 		// 项目权限事务串行化领取，发布、卷清理和数据库恢复共享项目互斥键。
 		op, err := scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET
 			status='uncertain',lease_hash=$4,observe_after=clock_timestamp()+CASE WHEN plan->>'kind' IN ('`+projectRuntimeInstallKind+`','`+keeperApprovalKind+`','`+chRestoreKind+`','`+cacheAOFRestoreKind+`')
+				OR (plan->>'kind' IN ('`+workspaceCopyKind+`','`+workspaceMoveKind+`') AND plan->'size'>to_jsonb($5::bigint))
 				THEN interval '3 minutes' WHEN plan->>'kind'='site-project-release' AND plan->>'action' IN ('backup-data','reclaim-data','restore-data','seed-data')
 				THEN interval '15 minutes' ELSE interval '30 seconds' END`+operationScope+` AND operation_id=(
 			SELECT operation_id FROM cmp_local_operations`+operationScope+` AND status IN ('claimed','uncertain')
@@ -32,7 +33,7 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 					WHERE (checking.tenant_id,checking.project_id,checking.connector_id)=($1,$2,$3)
 						AND checking.status='uncertain' AND checking.observe_after>clock_timestamp())
 			ORDER BY COALESCE(observe_after,claim_until),operation_id LIMIT 1
-		) RETURNING `+operationFields, scope.Tenant, scope.Project, id, digest))
+		) RETURNING `+operationFields, scope.Tenant, scope.Project, id, digest, delivery.WorkspaceDownloadLimit))
 		if err == nil {
 			work = OperationWork{Mode: "observe", Operation: &op, Lease: lease}
 			return nil
@@ -53,7 +54,7 @@ func (s Store) claimTargetOperation(ctx context.Context, token string, scope ide
 					AND COALESCE(chosen.plan->>'manifest','')<>''
 				THEN interval '15 minutes' WHEN chosen.plan->>'kind'='compose' AND COALESCE(chosen.plan->>'manifest','')<>''
 				THEN interval '15 minutes' WHEN chosen.plan->>'kind'='site-firewall' AND COALESCE(chosen.plan->>'manifest','')<>''
-				THEN interval '9 minutes' WHEN chosen.plan->>'kind'='`+workspaceUploadKind+`' AND chosen.plan->'size'>to_jsonb($5::bigint)
+				THEN interval '9 minutes' WHEN chosen.plan->>'kind' IN ('`+workspaceUploadKind+`','`+workspaceCopyKind+`','`+workspaceMoveKind+`') AND chosen.plan->'size'>to_jsonb($5::bigint)
 				THEN interval '15 minutes' ELSE interval '3 minutes' END`+operationScope+` AND operation_id=(
 			SELECT candidate.operation_id FROM cmp_local_operations AS candidate
 			WHERE (candidate.tenant_id,candidate.project_id,candidate.connector_id)=($1,$2,$3)

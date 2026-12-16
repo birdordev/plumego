@@ -5,7 +5,7 @@ import { readGatewayReleasePlan } from './gateway-release/schema'
 import { readGatewayRetirement } from './gateway-retirement'
 import { gatewayACMEEvidence, gatewaySelfSignedEvidence, readGatewayACMEManifest, readGatewayCertificateManifest, readGatewaySelfSignedManifest } from './gateway-certificate'
 import { nativeLNMPReleaseEvidence, readNativeLNMPApproval } from './native-lnmp'
-import { workspaceUploadLimit } from '../files/api'
+import { workspaceTransferLimit, workspaceUploadLimit } from '../files/api'
 import { pvcRecoveryEvidence, readPVCRecoveryPlan } from './pvcRecovery'
 import { pitrEvidence, readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
 import { keeperEvidence, readKeeperPlan } from './keeper'
@@ -274,7 +274,7 @@ export const localPlan = z.strictObject({
   if (manifest !== undefined) return false
   if (kind === 'compose' && action === 'uninstall') return false
   if (kind === 'workspace-copy' || kind === 'workspace-move') return !!resource && !!generation && !!source && source !== resource &&
-    !baseline_sha256 && !origin && size === undefined
+    !baseline_sha256 && !origin && !manifest && !version && (size ?? 0) <= workspaceTransferLimit
   if (source !== undefined) return false
   if (kind === 'workspace-blob-upload') return !!resource && !!generation && !baseline_sha256 && !origin && (size ?? 0) <= workspaceUploadLimit
   if (size !== undefined) return false
@@ -347,7 +347,7 @@ export type WorkspaceRecycleBatch = {
 }
 
 export type WorkspaceCopyBatch = {
-  workspace: string; generation: string; items: { id: string; source: string; target: string; sha256: string }[]
+  workspace: string; generation: string; items: { id: string; source: string; target: string; sha256: string; size?: number }[]
 }
 
 export function parsePlan(raw: string): LocalPlan | undefined {

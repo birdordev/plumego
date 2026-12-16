@@ -65,3 +65,75 @@ func TestWorkspaceMovePreservesBothEntriesOnLeaseLoss(t *testing.T) {
 		t.Fatalf("substituted file verified as the original move: %t %v", moved, err)
 	}
 }
+
+func TestWorkspaceTransferBindsLargeFileSize(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "workspace")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	profile := filepath.Join(filepath.Dir(root), "workspace.json")
+	fixtureJSON(t, profile, FileWorkspace{Root: root})
+	path := filepath.Join(root, "original.bin")
+	if err := os.WriteFile(path, []byte("transfer"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const size = WorkspaceDownloadLimit + 1
+	if err := os.Truncate(path, size); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := OpenWorkspaceReader(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := reader.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	digest, actual, err := reader.TransferDigest(t.Context(), "original.bin")
+	if err != nil || actual != size {
+		t.Fatalf("large transfer preflight: %d %v", actual, err)
+	}
+	if _, err := reader.FileDigest(t.Context(), "original.bin"); err == nil {
+		t.Fatal("small-file digest unexpectedly accepted a large source")
+	}
+	approve := func(context.Context) error { return nil }
+	disallow := func(context.Context) error {
+		t.Error("write authorization requested for an invalid size")
+		return errors.New("unexpected authorization")
+	}
+	for _, declared := range []int64{0, size + 1} {
+		if published, err := reader.PublishCopy(t.Context(), "original.bin", "copy.bin", digest, declared, disallow); published || err == nil {
+			t.Fatalf("copy accepted invalid size %d: %t %v", declared, published, err)
+		}
+	}
+	if published, err := reader.PublishCopy(t.Context(), "original.bin", "copy.bin", digest, size, approve); !published || err != nil {
+		t.Fatalf("large copy: %t %v", published, err)
+	}
+	if err := reader.VerifyUpload(t.Context(), "copy.bin", digest, size); err != nil {
+		t.Fatal(err)
+	}
+	move := WorkspaceMove{ID: "large-move", Source: "original.bin", Target: "moved.bin", SHA256: digest, Size: size + 1}
+	if changed, err := reader.PublishMove(t.Context(), move, disallow); changed || err == nil {
+		t.Fatalf("move accepted invalid size: %t %v", changed, err)
+	}
+	move.Size = size
+	if changed, err := reader.PublishMove(t.Context(), move, approve); !changed || err != nil {
+		t.Fatalf("large move: %t %v", changed, err)
+	}
+	if observed, err := reader.ObserveMove(t.Context(), move); !observed || err != nil {
+		t.Fatalf("large move readback: %t %v", observed, err)
+	}
+	if err := os.Truncate(filepath.Join(root, move.Target), WorkspaceTransferLimit); err != nil {
+		t.Fatal(err)
+	}
+	if _, size, err := reader.TransferDigest(t.Context(), move.Target); size != WorkspaceTransferLimit || err != nil {
+		t.Fatalf("transfer preflight at the size limit: %d %v", size, err)
+	}
+	if err := os.Truncate(filepath.Join(root, move.Target), WorkspaceTransferLimit+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := reader.TransferDigest(t.Context(), move.Target); err == nil {
+		t.Fatal("transfer preflight accepted a source above the limit")
+	}
+}

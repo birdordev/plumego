@@ -122,7 +122,11 @@ func (a agent) readNextWorkspace(ctx context.Context, token string, target *url.
 	}
 	receipt := WorkspaceReadReceipt{Lease: job.Lease, Status: "unavailable"}
 	if mount, ok := mounts[work.Workspace]; ok && mount.source.Generation == work.Generation {
-		readCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		budget := 8 * time.Second
+		if work.Action == "digest" && mount.source.allowsTransferDigest(work.Path) {
+			budget = 30 * time.Second
+		}
+		readCtx, cancel := context.WithTimeout(ctx, budget)
 		sealed, err := executeWorkspaceRead(readCtx, mount, work)
 		cancel()
 		if err == nil {
@@ -220,11 +224,19 @@ func executeWorkspaceRead(ctx context.Context, mount openedWorkspace, work Works
 			!mount.source.allowsAction("archive") && !mount.source.allowsAction("extract") {
 			return nil, errObservation
 		}
-		digest, err := mount.reader.FileDigest(ctx, work.Path)
-		if err != nil {
-			return nil, err
+		if mount.source.allowsTransferDigest(work.Path) {
+			digest, size, err := mount.reader.TransferDigest(ctx, work.Path)
+			if err != nil {
+				return nil, err
+			}
+			result.Digest, result.Size = digest, &size
+		} else {
+			digest, err := mount.reader.FileDigest(ctx, work.Path)
+			if err != nil {
+				return nil, err
+			}
+			result.Digest = digest
 		}
-		result.Digest = digest
 	case "read":
 		file, err := mount.reader.ReadText(work.Path)
 		if err != nil {

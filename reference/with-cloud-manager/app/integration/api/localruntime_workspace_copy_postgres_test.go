@@ -3,6 +3,7 @@
 package apitest
 
 import (
+	"bytes"
 	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	cloudapp "with-cloud-manager/app"
+	"with-cloud-manager/app/delivery"
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/localruntime"
 	"with-cloud-manager/app/routers"
@@ -24,20 +26,30 @@ import (
 
 func TestAcceptanceWorkspaceCopy(t *testing.T) {
 	t.Parallel()
-	testAcceptanceWorkspaceTransfer(t, "copy", false)
+	testAcceptanceWorkspaceTransfer(t, "copy", false, false)
 }
 
 func TestAcceptanceWorkspaceMove(t *testing.T) {
 	t.Parallel()
-	testAcceptanceWorkspaceTransfer(t, "move", false)
+	testAcceptanceWorkspaceTransfer(t, "move", false, false)
 }
 
 func TestAcceptanceWorkspaceDelegatedCopy(t *testing.T) {
 	t.Parallel()
-	testAcceptanceWorkspaceTransfer(t, "copy", true)
+	testAcceptanceWorkspaceTransfer(t, "copy", true, false)
 }
 
-func testAcceptanceWorkspaceTransfer(t *testing.T, action string, delegated bool) {
+func TestAcceptanceLargeWorkspaceCopy(t *testing.T) {
+	t.Parallel()
+	testAcceptanceWorkspaceTransfer(t, "copy", false, true)
+}
+
+func TestAcceptanceLargeWorkspaceMove(t *testing.T) {
+	t.Parallel()
+	testAcceptanceWorkspaceTransfer(t, "move", false, true)
+}
+
+func testAcceptanceWorkspaceTransfer(t *testing.T, action string, delegated, large bool) {
 	t.Helper()
 	moving := action == "move"
 	db := dbtest.Open(t)
@@ -88,6 +100,14 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string, delegated bool
 		})
 	}
 	dir := filepath.Dir(fixture.file)
+	contents := []byte(editBefore)
+	if large {
+		contents = make([]byte, delivery.WorkspaceDownloadLimit+127)
+		copy(contents, editBefore)
+		if err := os.WriteFile(fixture.file, contents, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	conflict := filepath.Join(dir, "existing.html")
 	if err := os.WriteFile(conflict, []byte("original destination"), 0600); err != nil {
 		t.Fatal(err)
@@ -118,7 +138,7 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string, delegated bool
 	}
 	site := catalog.Items[0]
 	firstID, conflictID := "93af282a-bfa4-4043-91ea-6844e876a6c0", "93af282a-bfa4-4043-91ea-6844e876a6c1"
-	content := fmt.Sprintf("%x", sha256.Sum256([]byte(editBefore)))
+	content := fmt.Sprintf("%x", sha256.Sum256(contents))
 	key, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -131,15 +151,19 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string, delegated bool
 	}
 	var payload struct {
 		SHA256 string `json:"sha256"`
+		Size   int64  `json:"size"`
 	}
 	decryptWorkspaceRead(t, key, read, digest.Sealed, &payload)
-	if payload.SHA256 != content {
+	if payload.SHA256 != content || payload.Size != int64(len(contents)) {
 		t.Fatal("copy preflight returned an invalid source digest")
 	}
 	batch := localruntime.WorkspaceCopyBatch{Workspace: site.Name, Generation: site.Generation, Items: []localruntime.WorkspaceCopyItem{
 		{ID: firstID, Source: "html/index.html", Target: "html/copy.html", SHA256: content},
 		{ID: conflictID, Source: conflictedSource, Target: "html/existing.html", SHA256: content},
 	}}
+	if large {
+		batch.Items[0].Size = payload.Size
+	}
 	post := editWorkspace + "/" + action
 	operationPath := editConnector + "/operations/"
 	var result localruntime.OperationPage
@@ -149,10 +173,16 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string, delegated bool
 	}
 	send("POST", post, denied, workspaceJSON(t, batch), 403, nil)
 	send("POST", post, writer, workspaceJSON(t, batch), 201, &result)
-	if len(result.Items) != 2 || result.Items[0].Plan.Source != batch.Items[0].Source {
+	if len(result.Items) != 2 || result.Items[0].Plan.Source != batch.Items[0].Source || result.Items[0].Plan.Size != batch.Items[0].Size {
 		t.Fatal("copy batch did not bind the source and destination")
 	}
 	send("POST", post, writer, workspaceJSON(t, batch), 201, nil)
+	if large {
+		changed := batch
+		changed.Items = append([]localruntime.WorkspaceCopyItem{}, batch.Items...)
+		changed.Items[0].Size++
+		send("POST", post, writer, workspaceJSON(t, changed), 409, nil)
+	}
 	destination := filepath.Join(dir, "copy.html")
 	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("copy appeared before approval: %v", err)
@@ -188,9 +218,13 @@ func testAcceptanceWorkspaceTransfer(t *testing.T, action string, delegated bool
 			t.Fatalf("moved source is still present: %v", err)
 		}
 	}
-	for path, want := range map[string]string{filepath.Join(dir, filepath.Base(conflictedSource)): editBefore, destination: editBefore, conflict: "original destination"} {
-		if raw, err := os.ReadFile(path); err != nil || string(raw) != want {
-			t.Fatalf("unexpected copy result at %s: %q %v", filepath.Base(path), raw, err)
+	remainingSource := contents
+	if moving {
+		remainingSource = []byte(editBefore)
+	}
+	for path, want := range map[string][]byte{filepath.Join(dir, filepath.Base(conflictedSource)): remainingSource, destination: contents, conflict: []byte("original destination")} {
+		if raw, err := os.ReadFile(path); err != nil || !bytes.Equal(raw, want) {
+			t.Fatalf("unexpected copy result at %s: got %d bytes want %d: %v", filepath.Base(path), len(raw), len(want), err)
 		}
 	}
 	stop()
