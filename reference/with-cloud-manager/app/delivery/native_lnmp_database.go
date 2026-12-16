@@ -75,8 +75,13 @@ func describeNativeLNMPDatabase(bootstrap string) (nativeLNMPDatabase, error) {
 	if err := DecodeFile(bootstrap, &input); err != nil {
 		return nativeLNMPDatabase{}, err
 	}
-	if runtime.GOOS != "linux" || os.Geteuid() != 0 || DecodeFile(input.Site, &site) != nil ||
-		!validNativeLNMPDatabaseSite(site) || input.AdminPassword == site.Password ||
+	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
+		return nativeLNMPDatabase{}, errLNMPDatabase
+	}
+	if err := DecodeFile(input.Site, &site); err != nil {
+		return nativeLNMPDatabase{}, fmt.Errorf("%w: cannot decode site profile", errLNMPDatabase)
+	}
+	if !validNativeLNMPDatabaseSite(site) || input.AdminPassword == site.Password ||
 		!validUnitPath(input.Client.Path) || !validUnitPath(input.AdminPassword) ||
 		!hexDigestPattern.MatchString(site.MySQL.SHA256) || !hexDigestPattern.MatchString(input.Client.SHA256) ||
 		!disjointSnapshotLocations(input.AdminPassword, site.MySQLData) {
@@ -229,7 +234,7 @@ func checkLNMPNewTarget(parent *os.File, path string) error {
 
 func (p NativeLNMPProfile) bootstrapDatabase(ctx context.Context, stage, client string, server []string, uid, gid int,
 	appPassword, adminPassword string,
-) error {
+) (retErr error) {
 	socket := filepath.Join(stage, "mysql.sock")
 	if len(socket) > 100 {
 		return errLNMPDatabase
@@ -242,19 +247,34 @@ func (p NativeLNMPProfile) bootstrapDatabase(ctx context.Context, stage, client 
 		"CREATE USER %s@'127.0.0.1' IDENTIFIED BY %s;\nGRANT ALL ON %s.* TO %s@'127.0.0.1';\n"+
 		"CREATE USER %s@'localhost' IDENTIFIED BY %s;\nGRANT ALL ON %s.* TO %s@'localhost';\n",
 		database, quote(adminPassword), app, quote(appPassword), database, app, app, quote(appPassword), database, app)
-	initFile := filepath.Join(stage, "setup.sql")
-	if err := os.WriteFile(initFile, []byte(setup), 0600); err != nil {
+	// 初始化脚本和客户端配置独立于 MySQL 可写的数据目录。只允许服务组穿过目录读取脚本。
+	private, err := os.MkdirTemp("/run", ".lnmp-bootstrap-")
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = errors.Join(retErr, os.RemoveAll(private)) }()
+	if err := os.Chown(private, 0, gid); err != nil {
+		return err
+	}
+	if err := os.Chmod(private, 0710); err != nil {
+		return err
+	}
+	initFile := filepath.Join(private, "setup.sql")
+	if err := writeBundleFile(initFile, []byte(setup)); err != nil {
+		return err
+	}
+	if err := os.Chmod(initFile, 0400); err != nil {
 		return err
 	}
 	if err := os.Chown(initFile, uid, gid); err != nil {
 		return err
 	}
-	appOptions, adminOptions := filepath.Join(stage, "probe-app.cnf"), filepath.Join(stage, "probe-admin.cnf")
+	appOptions, adminOptions := filepath.Join(private, "probe-app.cnf"), filepath.Join(private, "probe-admin.cnf")
 	if err := errors.Join(writeLNMPClientOptions(appOptions, p.DBUser, appPassword),
 		writeLNMPClientOptions(adminOptions, "root", adminPassword)); err != nil {
 		return err
 	}
-	cmd := lnmpCommand(ctx, p.MySQL.Path, append(server, "--skip-networking", "--socket="+socket,
+	cmd := lnmpCommand(ctx, p.MySQL.Path, append(server, "--skip-networking", "--secure-file-priv=NULL", "--local-infile=OFF", "--socket="+socket,
 		"--pid-file="+filepath.Join(stage, "mysql.pid"), "--init-file="+initFile)...)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("%w: start temporary MySQL: %w", errLNMPDatabase, errors.Join(err, ctx.Err()))
@@ -296,7 +316,7 @@ func (p NativeLNMPProfile) bootstrapDatabase(ctx context.Context, stage, client 
 
 func writeLNMPClientOptions(path, name, password string) error {
 	options := "[client]\nuser=" + name + "\npassword=" + strconv.Quote(password) + "\n"
-	return os.WriteFile(path, []byte(options), 0600)
+	return writeBundleFile(path, []byte(options))
 }
 
 func (p NativeLNMPProfile) probeDatabase(ctx context.Context, binary, optionFile, socket, expectedUser string) bool {

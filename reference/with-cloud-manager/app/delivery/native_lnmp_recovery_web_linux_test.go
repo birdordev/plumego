@@ -22,7 +22,8 @@ import (
 
 const restoredPHPProbe = `<?php
 try {
-    $db = new PDO("mysql:unix_socket=" . getenv("RECOVERY_SOCKET") . ";dbname=fixture", "reader", "");
+    $password = rtrim(file_get_contents(getenv("DB_PASSWORD_FILE")), "\n");
+    $db = new PDO("mysql:unix_socket=" . getenv("RECOVERY_SOCKET") . ";dbname=" . getenv("DB_NAME"), getenv("DB_USER"), $password);
     $value = $db->query("SELECT HEX(payload) FROM proof WHERE id=7")->fetchColumn();
     $page = file_get_contents(__DIR__ . "/index.html");
     if ($value !== "0011FF" || $page !== "protected website release\n") {
@@ -33,6 +34,7 @@ try {
     echo $page, $value;
 } catch (Throwable $error) {
     http_response_code(503);
+    echo "database unavailable";
 }
 `
 
@@ -166,11 +168,8 @@ func TestLiveRestoredLNMP(t *testing.T) {
 	if err := mysql.wait(ctx, dir, exited); err != nil {
 		t.Fatal(err)
 	}
-	if err := command(mysql.client, "--no-defaults", "--protocol=SOCKET", "--socket="+dir+"/socket/mysql.sock", "-uroot", "--skip-password", "-e",
-		"CREATE USER 'reader'@'localhost'; GRANT SELECT ON fixture.proof TO 'reader'@'localhost'; SET GLOBAL super_read_only=ON").Run(); err != nil {
-		t.Fatal(err)
-	}
-	runRecoveryWeb(t, ctx, base, dir, command)
+	credentials := prepareRecoveryCredentials(t, ctx, base, dir, int(uid), int(gid))
+	runRecoveryWeb(t, ctx, base, dir, command, credentials)
 	copyStep("verify")
 }
 
@@ -196,7 +195,7 @@ func startRecoveryService(t *testing.T, cmd *exec.Cmd, signal syscall.Signal) ch
 	return done
 }
 
-func runRecoveryWeb(t *testing.T, ctx context.Context, base, dir string, command func(string, ...string) *exec.Cmd) {
+func runRecoveryWeb(t *testing.T, ctx context.Context, base, dir string, command func(string, ...string) *exec.Cmd, credentials recoveryCredentials) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -216,7 +215,7 @@ func runRecoveryWeb(t *testing.T, ctx context.Context, base, dir string, command
 		}
 	}()
 	release := func(version string) nativeLNMPRelease {
-		site := NativeLNMPProfile{Name: "fixture", Version: version, NginxReload: true, SiteUser: "drill", WebPort: port, Content: filepath.Join(dir, version), Config: base, Database: "fixture", DBUser: "reader", Password: dir + "/unused"}
+		site := NativeLNMPProfile{Name: "fixture", Version: version, NginxReload: true, SiteUser: "drill", WebPort: port, Content: filepath.Join(dir, version), Config: base, Database: "fixture", DBUser: "reader", Password: credentials.path}
 		files := site.render()
 		replace := strings.NewReplacer("/run/plumego-lnmp-fixture-nginx", dir+"/nginx", "/run/plumego-lnmp-fixture-php", dir+"/php")
 		nginx := replace.Replace(files["nginx.conf"])
@@ -281,5 +280,15 @@ func runRecoveryWeb(t *testing.T, ctx context.Context, base, dir string, command
 		t.Fatalf("reconciliation reloaded the site: state=%s signals=%d err=%v", state, signals, err)
 	}
 	check(next, http.StatusOK, nativeDrillFileSample+"0011FF")
+	credentials.rotate(t, func(healthy bool) {
+		if healthy {
+			check(next, http.StatusOK, nativeDrillFileSample+"0011FF")
+		} else {
+			check(next, http.StatusServiceUnavailable, "database unavailable")
+		}
+	})
+	if signals != 3 {
+		t.Fatal("credential handover unexpectedly reloaded Nginx")
+	}
 	t.Log("verified maintenance rollback and recovered HTTP file/MySQL sample on the same Nginx master")
 }

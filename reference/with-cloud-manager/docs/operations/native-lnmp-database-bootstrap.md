@@ -31,6 +31,10 @@ site-delivery native-lnmp-db-observe -native-lnmp-bootstrap "$bootstrap_profile"
 
 计划绑定主机、启动代次、目录父级身份、运行账号和两份 MySQL 二进制摘要。密码及密码文件路径留在本地。执行在目录锁内重新核对输入，在临时 MySQL 上验证两个账号，随后复核输入和执行期间的凭据变化。成功后将 root 持有的初始化回执和新数据目录一并发布。目标目录提前出现时会拒绝发布。
 
+站点配置使用 `mysqld` 指定服务端制品，引导配置使用 `mysql_client` 指定客户端制品。临时 MySQL 实例仅使用本机套接字，禁用文件导入导出和本地文件加载。初始化不依赖发行版默认的 `/var/lib/mysql-files` 目录。此限制只用于临时实例。
+
+执行器需要能在 `/run` 创建私有暂存目录。目录由 root 持有，服务组仅有穿越权限。初始化脚本只允许 MySQL 运行账号读取，两个客户端配置仅允许 root 读取。文件均独占创建，路径已存在时直接报错。正常返回和错误返回都清理暂存目录，清理错误一并返回。
+
 进程退出或输出丢失时，通过 `native-lnmp-db-observe` 只读核对操作 ID、审批摘要、目录身份与 MySQL 实例 UUID。对账无需启动数据库。
 
 可在隔离 Linux MySQL 环境中设置 `PLUMEGO_NATIVE_LNMP_BOOTSTRAP_TEST_PROFILE`，运行 `go test ./app/delivery -run '^TestLiveNativeLNMPDatabaseApproval$' -v`。用例执行实际初始化，覆盖首次和最终授权撤回、只读对账和回执身份检查。用例最后会改写测试回执的所有者，须使用可丢弃数据目录。
