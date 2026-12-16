@@ -53,15 +53,18 @@ func collectProtectionStatuses(sources []protectionStatusSource, now time.Time) 
 	var failures error
 	for _, source := range sources {
 		observed := ProtectionObservation{Status: "waiting"}
-		receipt, err := delivery.ReadProtectionStatus(source.File)
+		receipt, interrupted, err := delivery.ObserveProtectionStatus(source.File)
 		switch {
-		case errors.Is(err, os.ErrNotExist):
+		case errors.Is(err, os.ErrNotExist) && receipt.Version == 0:
 		case err != nil || receipt.Schedule != source.Name || receipt.Current.StartedAt.After(now.Add(30*time.Second)) ||
 			receipt.Current.FinishedAt != nil && receipt.Current.FinishedAt.After(now.Add(30*time.Second)):
 			observed.Status = "unreadable"
 			failures = errors.Join(failures, errObservation, err)
 		default:
 			observed.Status = receipt.Current.State
+			if interrupted {
+				observed.Status = "interrupted"
+			}
 			observed.Receipt = &receipt
 		}
 		if observed.NextDue.IsZero() && observed.Receipt != nil && !now.Before(receipt.NextDue.Add(protectionScheduleGrace)) {
@@ -102,14 +105,15 @@ func validProtectionResource(item Resource) bool {
 			report.Status == "overdue" && !report.ExpectedSlot.IsZero()
 	}
 	return report.Receipt.Valid() && report.Receipt.Schedule == item.Name &&
-		(report.Status == "overdue" || report.Status == report.Receipt.Current.State)
+		(report.Status == "overdue" || report.Status == report.Receipt.Current.State ||
+			report.Status == "interrupted" && report.Receipt.Current.State == "running")
 }
 
 func (r ProtectionObservation) resourceState() string {
 	switch r.Status {
 	case "complete", "running":
 		return "running"
-	case "capture_failed", "remote_failed", "overdue":
+	case "capture_failed", "remote_failed", "interrupted", "overdue":
 		return "degraded"
 	default:
 		return "unknown"

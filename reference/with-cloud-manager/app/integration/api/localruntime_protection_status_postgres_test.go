@@ -62,6 +62,23 @@ func TestAcceptanceLocalProtectionStatus(t *testing.T) {
 		t.Fatalf("missing success evidence: %+v", complete)
 	}
 	stop()
+	var schedule delivery.ProtectionSchedule
+	if err := delivery.DecodeFile(f.schedule, &schedule); err != nil {
+		t.Fatal(err)
+	}
+	abandoned := *complete.Receipt
+	abandoned.Current = delivery.ProtectionAttempt{Slot: f.today, StartedAt: f.today, State: "running"}
+	abandoned.NextDue = f.today.Add(24 * time.Hour)
+	if err := os.WriteFile(schedule.StatusFile, []byte(workspaceJSON(t, abandoned)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stop = watchWorkspaceEditFixture(t, server, f.connector)
+	interrupted := observe("interrupted")
+	if interrupted.Receipt == nil || interrupted.Receipt.LastSuccess == nil ||
+		interrupted.Receipt.LastSuccess.BackupID != complete.Receipt.LastSuccess.BackupID {
+		t.Fatalf("interruption discarded the prior backup: %+v", interrupted)
+	}
+	stop()
 	if err := os.Rename(f.site, f.site+"-offline"); err != nil {
 		t.Fatal(err)
 	}

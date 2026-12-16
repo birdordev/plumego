@@ -81,11 +81,15 @@ func testScheduledRemotePublication(t *testing.T, rclone, backend string) {
 	if err != nil || legacy.Remote == nil || *legacy.Remote != *initial.Remote || legacy.RemoteVerification != RemoteManifestVerified {
 		t.Fatalf("existing schedule no longer uses publication reconciliation: %+v, %v", legacy, err)
 	}
-	schedule.VerifyRemoteOnReplay = true
-	writeRepositoryFixtureJSON(t, scheduleFile, schedule)
+	abandoned, err := ReadProtectionStatus(schedule.StatusFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	abandoned.Current = ProtectionAttempt{Slot: abandoned.Current.Slot, StartedAt: now.Add(500 * time.Millisecond), State: protectionRunning}
+	writeRepositoryFixtureJSON(t, schedule.StatusFile, abandoned)
 	failed, err := RunProtectionTick(ctx, scheduleFile, now.Add(time.Second))
 	if !errors.Is(err, errSnapshotTransfer) || failed.Remote != nil || failed.Snapshot == nil || *failed.Snapshot != *initial.Snapshot {
-		t.Fatalf("scheduled payload verification did not report corruption: %+v, %v", failed, err)
+		t.Fatalf("interrupted attempt did not require full payload verification: %+v, %v", failed, err)
 	}
 	report, err := ReadProtectionStatus(schedule.StatusFile)
 	if err != nil || report.Current.State != protectionRemoteFailed || report.Current.RemoteSHA256 != "" ||

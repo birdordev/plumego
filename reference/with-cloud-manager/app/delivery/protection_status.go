@@ -136,7 +136,7 @@ func (s ProtectionSchedule) recordedTick(ctx context.Context, slot, now time.Tim
 		return ProtectionTick{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, root.Close()) }()
-	lock, err := lockDeliveryFile(ctx, root, "."+name+".lock", errProtectionStatus)
+	lock, err := lockDeliveryFile(ctx, root, protectionLockName(name), errProtectionStatus)
 	if err != nil {
 		return ProtectionTick{}, err
 	}
@@ -151,7 +151,7 @@ func (s ProtectionSchedule) recordedTick(ctx context.Context, slot, now time.Tim
 		}
 		report.LastSuccess = old.LastSuccess
 		if report.RemoteRequired && slot.Equal(old.Current.Slot) &&
-			(old.RequireRemoteReadback || old.Current.State == protectionRemoteFailed || old.Current.State == protectionCaptureFailed) {
+			(old.RequireRemoteReadback || old.Current.State != protectionComplete) {
 			report.RequireRemoteReadback = true
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

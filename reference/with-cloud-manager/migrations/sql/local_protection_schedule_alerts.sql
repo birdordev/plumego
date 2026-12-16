@@ -8,9 +8,12 @@ WITH clock AS (
     WHERE (c.tenant_id,c.project_id)=($1,$2)
 ), receipts AS MATERIALIZED (
     SELECT c.connector_id||'/'||(r.item->>'name') AS subject,c.current,c.revoked_at,
+           r.item #>> '{protection,status}' AS observed_state,
            r.item #>> '{protection,receipt,current,state}' AS state,
+           (r.item #>> '{protection,receipt,remote_required}')::boolean AS remote_required,
            r.item #>> '{protection,receipt,current,remote_verification}' AS remote_verification,
            (r.item #>> '{protection,receipt,current,slot}')::timestamptz AS slot,
+           (r.item #>> '{protection,receipt,current,started_at}')::timestamptz AS started,
            (r.item #>> '{protection,receipt,current,finished_at}')::timestamptz AS finished,
            (r.item #>> '{protection,receipt,next_due}')::timestamptz AS next_due,
            (r.item #>> '{protection,next_due}')::timestamptz AS schedule_next_due,
@@ -20,8 +23,10 @@ WITH clock AS (
     WHERE c.resources @> '[{"kind":"protection-schedule"}]'::jsonb AND r.item->>'kind'='protection-schedule'
 ), sources AS MATERIALIZED (
     SELECT r.*,
-           CASE WHEN r.state IN ('capture_failed','remote_failed') AND (r.schedule_active_at IS NULL OR r.slot>=r.schedule_active_at)
-                THEN r.finished END AS failure_at,
+           CASE WHEN r.schedule_active_at IS NULL OR r.slot>=r.schedule_active_at THEN
+                CASE WHEN r.state IN ('capture_failed','remote_failed') THEN r.finished
+                     WHEN r.state='running' AND r.observed_state='interrupted' THEN r.started END
+           END AS failure_at,
            GREATEST(
                CASE WHEN r.schedule_next_due IS NULL AND r.next_due+$4::bigint*interval '1 second'<=clock.now THEN r.next_due END,
                CASE WHEN (r.slot IS NULL OR r.slot<r.expected_slot)
@@ -32,7 +37,8 @@ WITH clock AS (
     INSERT INTO cmp_project_alerts AS a
         (tenant_id,project_id,rule,subject_id,resource_kind,account_id,region,source_status,protection_attempt_floor,protection_slot_floor)
     SELECT $1,$2,'local_protection_schedule_unhealthy',subject,'protection-schedule','','',
-           CASE WHEN missed_slot IS NOT NULL THEN 'overdue' ELSE state END,failure_at,missed_slot
+           CASE WHEN missed_slot IS NOT NULL THEN 'overdue'
+                WHEN state='running' THEN 'interrupted' ELSE state END,failure_at,missed_slot
     FROM sources s
     WHERE s.current AND s.revoked_at IS NULL AND (s.failure_at IS NOT NULL OR s.missed_slot IS NOT NULL)
       AND NOT EXISTS (
@@ -58,6 +64,7 @@ WITH clock AS (
       AND (c.connector_id IS NULL OR c.revoked_at IS NOT NULL OR
            (c.current AND (s.subject IS NULL OR
                 (s.state='complete' AND s.missed_slot IS NULL AND (s.schedule_active_at IS NULL OR s.slot>=s.schedule_active_at)
+                    AND (a.source_status<>'interrupted' OR NOT s.remote_required OR s.remote_verification='payload')
                     AND (a.protection_attempt_floor IS NULL OR
                          (s.finished>a.protection_attempt_floor AND s.remote_verification IS DISTINCT FROM 'manifest'))
                     AND (a.protection_slot_floor IS NULL OR s.slot>=a.protection_slot_floor)))))

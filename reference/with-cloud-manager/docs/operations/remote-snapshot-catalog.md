@@ -98,7 +98,7 @@ site-delivery snapshot-remote-retention-apply -snapshot-transfer "$remote" -remo
 
 未启用此选项时，正常回执对账核对载荷是否存在。可单独执行 `snapshot-remote-verify` 完整查验。两种设置下，修复缺失对象时都会先完整核验远端载荷，再确认回执。
 
-同时配置 `status_file` 的站外计划会记录当前时段的完整读回要求。该时段启用过完整读回，或上一次执行失败时，后续重试继续完整校验。此时关闭完整读回开关，只会影响后续计划时段。
+同时配置 `status_file` 的站外计划会记录当前时段的完整读回要求。该时段启用过完整读回，或上一次执行失败、中断时，后续重试继续完整校验。此时关闭完整读回开关，只会影响后续计划时段。
 
 设置 `PLUMEGO_SNAPSHOT_RCLONE` 并运行 `go test -race ./app/delivery -run TestLiveScheduledSnapshotReconcilesRemotePublication`，可在隔离的 S3、SFTP、WebDAV 端点复现丢失或损坏的清单、同长度载荷损坏、原快照补齐、备份状态记录和退役保护。
 
@@ -111,5 +111,7 @@ site-delivery snapshot-remote-retention-apply -snapshot-transfer "$remote" -remo
 「最近成功」会显示该次远端校验的实际范围。`manifest` 表示核对清单摘要且确认载荷存在。`payload` 表示同时完整读回载荷并校验字节数和 SHA-256，适用于首次上传、补齐缺失对象和启用完整读回的重试。旧回执显示「校验范围未记录」。失败时，最近一次尝试仍显示失败，历史成功的校验范围保留在「最近成功」。
 
 应用迁移 `0461_local_protection_schedule_alerts` 并升级告警控制器后，可在项目接收组选择「备份计划异常」。本地备份失败、站外复制失败和计划逾期均可触发。已记录失败的告警不会因只校验清单的回执而结案。旧回执缺少校验范围时仍沿用原有结案条件。 [告警规则](alert-rule-catalog.md)
+
+应用 `0477_local_protection_interrupted_alerts` 后，先升级 API、告警控制器和控制台，再升级站点连接器及定时执行器。连接器发现「执行中」回执时，对同一状态目录内的定时器锁做一次非阻塞检查。锁已释放且重新读取的回执仍为执行中时，面板显示「备份执行中断」，告警控制器在下一次评估时发出备份计划异常通知。最近成功回执仍可查阅。连接器与定时器应部署在同一主机上，并保留状态文件和锁文件。缺少锁文件时显示状态无法读取。
 
 要监控首份回执之前的执行期限，在同一项 `protection_statuses` 配置中增加 `"schedule_file": "/srv/cloud-manager/schedules/nightly.json"` 和 `"active_at": "2026-12-16T00:00:00Z"`，并填写实际监控启用时间。连接器从同一份站点计划按时区推导已到期时段和下次运行时间，即使定时器从未执行也能报告逾期。仅计算启用时间起的时段；配置 `missed: "skip"` 的计划错过执行窗口后仍会产生逾期告警。计划文件始终留在站点。

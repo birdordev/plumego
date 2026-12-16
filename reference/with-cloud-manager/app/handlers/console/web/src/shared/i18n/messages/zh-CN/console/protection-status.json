@@ -7,6 +7,7 @@
   "protection_status.running": "备份进行中",
   "protection_status.complete": "已完成",
   "protection_status.capture_failed": "本地备份失败",
+  "protection_status.interrupted": "备份执行中断",
   "protection_status.remote_failed": "站外复制失败",
   "protection_status.overdue": "已错过计划时间",
   "protection_status.missed_slot": "未执行时段 {{0}}",

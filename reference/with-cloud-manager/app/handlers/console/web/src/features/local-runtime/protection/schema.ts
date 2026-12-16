@@ -13,7 +13,7 @@ const attempt = z.object({
 }).refine((value) => !value.remote_verification || value.state === 'complete' && !!value.remote_sha256)
 
 export const protectionObservation = z.object({
-  status: z.enum(['waiting', 'unreadable', 'running', 'complete', 'capture_failed', 'remote_failed', 'overdue']),
+  status: z.enum(['waiting', 'unreadable', 'running', 'interrupted', 'complete', 'capture_failed', 'remote_failed', 'overdue']),
   expected_slot: time.optional(),
   next_due: time.optional(),
   receipt: z.object({

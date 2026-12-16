@@ -184,6 +184,44 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 	firstSuccess.LastSuccess = &firstSuccess.Current
 	report(first(&firstSuccess))
 	evaluate(4, "resolved", "overdue", "aligned")
+	awaitNotifications := func(total, unread int) {
+		t.Helper()
+		waitDeliveryRows(t, db, "delivered_at", "project.alert.opened", total, "backup-test")
+		waitDeliveryRows(t, db, "delivered_at", "project.alert.resolved", total, "backup-test")
+		for range unread {
+			select {
+			case <-events:
+			case <-time.After(time.Second):
+				t.Fatal("signed alert did not arrive")
+			}
+		}
+	}
+	awaitNotifications(4, 8)
+
+	interrupted := currentFailure
+	interrupted.Current = delivery.ProtectionAttempt{Slot: newSlot, StartedAt: now.Add(-10 * time.Second), State: "running"}
+	running := protectionAlertResources("running", &interrupted)
+	(*running)[0].State = "running"
+	report(running)
+	evaluate(4, "resolved", "overdue", "aligned")
+	subject = "site/nightly"
+	report(protectionAlertResources("interrupted", &interrupted))
+	evaluate(5, "open", "interrupted", "")
+	evaluate(5, "open", "interrupted", "")
+	lastVerified.Current.RemoteVerification = delivery.RemotePayloadVerified
+	report(protectionAlertResources("complete", &lastVerified))
+	evaluate(5, "open", "interrupted", "")
+	recovered := protectionAlertReceipt(newSlot, now.Add(-time.Second), newSlot.Add(24*time.Hour), "complete")
+	recovered.Current.StartedAt = now.Add(-5 * time.Second)
+	recovered.LastSuccess = &recovered.Current
+	report(protectionAlertResources("complete", &recovered))
+	evaluate(5, "open", "interrupted", "")
+	recovered.Current.RemoteVerification = delivery.RemoteManifestVerified
+	report(protectionAlertResources("complete", &recovered))
+	evaluate(5, "open", "interrupted", "")
+	recovered.Current.RemoteVerification = delivery.RemotePayloadVerified
+	report(protectionAlertResources("complete", &recovered))
+	evaluate(5, "resolved", "interrupted", "aligned")
 
 	var timeline localruntime.DiagnosticTimelinePage
 	send("GET", diagnosticsRoute+"?source=alert", "viewer", "", 200, &timeline)
@@ -193,22 +231,14 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 			matches++
 		}
 	}
-	if matches != 6 {
+	if matches != 8 {
 		t.Fatalf("backup alert transitions missing from timeline: %+v", timeline.Items)
 	}
 	send("GET", diagnosticsConnectorList+"/other/diagnostics?source=alert", "viewer", "", 200, &timeline)
 	if len(timeline.Items) != 0 {
 		t.Fatalf("backup alerts escaped their connector: %+v", timeline.Items)
 	}
-	waitDeliveryRows(t, db, "delivered_at", "project.alert.opened", 4, "backup-test")
-	waitDeliveryRows(t, db, "delivered_at", "project.alert.resolved", 4, "backup-test")
-	for range 8 {
-		select {
-		case <-events:
-		case <-time.After(time.Second):
-			t.Fatal("signed alert did not arrive")
-		}
-	}
+	awaitNotifications(5, 2)
 }
 
 func protectionAlertReceipt(slot, finished, next time.Time, state string) delivery.ProtectionStatus {
