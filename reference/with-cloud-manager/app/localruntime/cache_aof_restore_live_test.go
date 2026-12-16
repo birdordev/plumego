@@ -95,13 +95,32 @@ func testLiveCacheAOFRestore(t *testing.T, profile string) {
 	if private.NetworkID == "" && os.Getenv("PLUMEGO_CACHE_AOF_READBACK_DRIFT") == "1" {
 		verifyCacheAOFReadbackDrift(t, private, cfg, second)
 	}
-	state, sent, observed, err := cacheAOFOperation(ctx, cfg, second, false, func(context.Context) error {
-		t.Error("read-only reconciliation requested write authorization")
-		return denied
+	t.Run("archives offline", func(t *testing.T) {
+		for _, shard := range private.Shards {
+			offline := shard.Directory + ".offline"
+			if _, err := os.Lstat(offline); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("archive quarantine path is already in use or unavailable: %v", err)
+			}
+			if err := os.Rename(shard.Directory, offline); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Rename(offline, shard.Directory); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		if _, err := PlanCacheAOFRestore(t.Context(), profile); err == nil {
+			t.Fatal("a new plan accepted missing shard archives")
+		}
+		state, sent, observed, err := cacheAOFOperation(t.Context(), cfg, second, false, func(context.Context) error {
+			t.Error("read-only reconciliation requested write authorization")
+			return denied
+		})
+		if err != nil || state != "restored" || sent || observed == nil || *observed != *receipt {
+			t.Fatalf("immutable readback without archives: %q %t %+v %v", state, sent, observed, err)
+		}
 	})
-	if err != nil || state != "restored" || sent || observed == nil || *observed != *receipt {
-		t.Fatalf("immutable readback: %q %t %+v %v", state, sent, observed, err)
-	}
 }
 
 func verifyCacheAOFReadbackDrift(t *testing.T, profile delivery.CacheAOFApprovalProfile, cfg collectorConfig, op Operation) {

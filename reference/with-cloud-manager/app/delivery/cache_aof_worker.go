@@ -40,7 +40,7 @@ func (p CacheAOFApproval) Evidence(operation, fingerprint, observation string, r
 }
 
 func PrepareCacheAOFRestore(ctx context.Context, file string) (CacheAOFApproval, error) {
-	p, err := loadCacheAOFApproval(file)
+	p, err := loadCacheAOFApproval(file, true)
 	if err != nil {
 		return CacheAOFApproval{}, err
 	}
@@ -55,7 +55,7 @@ func PrepareCacheAOFRestore(ctx context.Context, file string) (CacheAOFApproval,
 func ExecuteCacheAOFRestore(ctx context.Context, file, operation, fingerprint string, approved CacheAOFApproval,
 	execute bool, authorize func(context.Context) error) (_ CacheAOFRestoreEvidence, _ bool, retErr error) {
 	var empty CacheAOFRestoreEvidence
-	p, err := loadCacheAOFApproval(file)
+	p, err := loadCacheAOFApproval(file, execute)
 	if err != nil {
 		return empty, false, restorePhase("profile", err)
 	}

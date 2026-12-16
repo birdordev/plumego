@@ -35,7 +35,7 @@ func (p CacheAOFApproval) ConsoleTarget() CacheAOFRecoveryTarget {
 }
 
 func DescribeCacheAOFRecovery(file string) (*CacheAOFRecoveryTarget, error) {
-	p, err := loadCacheAOFApproval(file)
+	p, err := loadCacheAOFApproval(file, true)
 	if err != nil || !p.ConsoleRecovery {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func DescribeCacheAOFRecovery(file string) (*CacheAOFRecoveryTarget, error) {
 }
 
 func PrepareConsoleCacheAOFRestore(ctx context.Context, file string) (CacheAOFApproval, error) {
-	p, err := loadCacheAOFApproval(file)
+	p, err := loadCacheAOFApproval(file, true)
 	if err != nil || !p.ConsoleRecovery {
 		return CacheAOFApproval{}, errors.Join(errCacheAOFEnrollment, err)
 	}
