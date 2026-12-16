@@ -29,7 +29,7 @@ type postgresACLObject struct {
 }
 
 func validPostgresACLName(name string) bool {
-	return name != "" && len(name) <= 63 && validPostgresCatalogText(name)
+	return name != "" && len(name) <= 63 && validDatabaseCatalogText(name)
 }
 
 func (target postgresDatabaseACLTarget) valid() bool {

@@ -44,7 +44,8 @@ func Register(app *core.App, store Store) error {
 		registerContainerMonitoring(app, store),
 		registerContainerLogs(app, store),
 		registerProjectLogs(app, store),
-		registerPostgresCatalog(app, store),
+		registerDatabaseCatalog(app, store, postgresCatalogSegment, false),
+		registerDatabaseCatalog(app, store, mysqlCatalogSegment, true),
 		app.Get(websiteCertificatesRoute, handler(store, app.Logger(), http.StatusOK, listWebsiteCertificates)),
 		app.Put(websiteCertificatesRoute, handler(store, app.Logger(), http.StatusOK, publishWebsiteCertificates)),
 		registerWebsiteTrafficRoutes(app, store),
@@ -191,7 +192,8 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	nativeProjectHints(hints, operation)
 	composeProjectHistoryHints(hints, operation)
 	projectLogHints(hints, operation)
-	postgresCatalogHints(hints, operation)
+	databaseCatalogHints(hints, operation, postgresCatalogSegment, "Postgres")
+	databaseCatalogHints(hints, operation, mysqlCatalogSegment, "MySQL")
 	containerMonitorHints(hints, operation)
 	containerLogHints(hints, operation)
 	websiteCertificatesHints(hints, operation)

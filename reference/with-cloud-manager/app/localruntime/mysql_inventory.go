@@ -2,6 +2,7 @@ package localruntime
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,9 +36,10 @@ type mysqlInventorySource struct {
 }
 
 type MySQLInventory struct {
-	Status    string                  `json:"status"`
-	CheckedAt time.Time               `json:"checked_at"`
-	Instance  *MySQLInstanceInventory `json:"instance,omitempty"`
+	Generation string                  `json:"generation,omitempty"`
+	Status     string                  `json:"status"`
+	CheckedAt  time.Time               `json:"checked_at"`
+	Instance   *MySQLInstanceInventory `json:"instance,omitempty"`
 }
 
 type MySQLInstanceInventory struct {
@@ -91,7 +93,12 @@ func validMySQLInventorySources(sources []mysqlInventorySource) bool {
 	return true
 }
 
-func readMySQLInventory(ctx context.Context, source mysqlInventorySource) (*MySQLInstanceInventory, error) {
+func (source mysqlInventorySource) generation() string {
+	identity := strings.Join([]string{source.Name, source.MySQL, source.Socket, source.DefaultsFile, source.ServerUUID}, "\x00")
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))
+}
+
+func runMySQLRead(ctx context.Context, source mysqlInventorySource, statement string) ([]byte, error) {
 	if _, err := privateFile(source.DefaultsFile, 8<<10); err != nil {
 		return nil, fmt.Errorf("%w: MySQL inventory options unavailable", errObservation)
 	}
@@ -99,7 +106,7 @@ func readMySQLInventory(ctx context.Context, source mysqlInventorySource) (*MySQ
 	defer cancel()
 	cmd := exec.CommandContext(ctx, source.MySQL, "--defaults-file="+source.DefaultsFile, "--no-login-paths",
 		"--protocol=SOCKET", "--socket="+source.Socket, "--connect-timeout=3", "--local-infile=OFF",
-		"--batch", "--raw", "--skip-column-names", "--default-character-set=utf8mb4", "--execute", mysqlInventorySQL)
+		"--batch", "--raw", "--skip-column-names", "--default-character-set=utf8mb4", "--execute", statement)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "TZ=UTC"}
 	cmd.WaitDelay = time.Second
 	out := limitedOutput{left: 128 << 10}
@@ -107,11 +114,19 @@ func readMySQLInventory(ctx context.Context, source mysqlInventorySource) (*MySQ
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("%w: MySQL inventory query failed", errObservation)
 	}
+	return out.Bytes(), nil
+}
+
+func readMySQLInventory(ctx context.Context, source mysqlInventorySource) (*MySQLInstanceInventory, error) {
+	raw, err := runMySQLRead(ctx, source, mysqlInventorySQL)
+	if err != nil {
+		return nil, err
+	}
 	var result struct {
 		ServerUUID string `json:"server_uuid"`
 		MySQLInstanceInventory
 	}
-	if err := json.Unmarshal(out.Bytes(), &result); err != nil || !utf8.Valid(out.Bytes()) || len(result.Databases) > maxMySQLDatabases {
+	if err := json.Unmarshal(raw, &result); err != nil || !utf8.Valid(raw) || len(result.Databases) > maxMySQLDatabases {
 		return nil, fmt.Errorf("%w: invalid MySQL inventory", errObservation)
 	}
 	if result.ServerUUID != source.ServerUUID {
@@ -131,7 +146,7 @@ func collectMySQLInventory(ctx context.Context, sources []mysqlInventorySource) 
 	for i, source := range sources {
 		group.Go(func() {
 			instance, err := readMySQLInventory(ctx, source)
-			observation := &MySQLInventory{Status: "observed", CheckedAt: time.Now().UTC(), Instance: instance}
+			observation := &MySQLInventory{Status: "observed", Generation: source.generation(), CheckedAt: time.Now().UTC(), Instance: instance}
 			state := "running"
 			if err != nil {
 				observation.Status, state = "unavailable", "unknown"
@@ -151,8 +166,11 @@ func (instance MySQLInstanceInventory) valid() bool {
 		len(instance.Databases) != min(maxMySQLDatabases, instance.DatabaseCount) {
 		return false
 	}
-	previous := ""
-	for _, db := range instance.Databases {
+	return validMySQLDatabaseRows(instance.Databases, "")
+}
+
+func validMySQLDatabaseRows(rows []MySQLDatabase, previous string) bool {
+	for _, db := range rows {
 		if db.Name <= previous || !utf8.ValidString(db.Name) || utf8.RuneCountInString(db.Name) > 64 ||
 			strings.ContainsRune(db.Name, 0) || !mysqlIdentifier.MatchString(db.Charset) || !mysqlIdentifier.MatchString(db.Collation) {
 			return false
@@ -164,7 +182,7 @@ func (instance MySQLInstanceInventory) valid() bool {
 
 func validMySQLInventoryResource(item Resource) bool {
 	observation := item.MySQLInventory
-	if observation == nil || observation.CheckedAt.IsZero() || !protectionScheduleName.MatchString(item.Name) ||
+	if observation == nil || observation.CheckedAt.IsZero() || observation.Generation != "" && !validSHA(observation.Generation) || !protectionScheduleName.MatchString(item.Name) ||
 		item.ID != mysqlInventoryKind+"/"+item.Name || item.Parent != "" || item.Runtime != "" ||
 		item.Utilization != nil || item.CPU != 0 || item.CPUMilli != 0 || item.MemoryBytes != 0 || item.DiskBytes != 0 {
 		return false

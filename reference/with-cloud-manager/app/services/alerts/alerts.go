@@ -179,7 +179,7 @@ func EvaluateProjectAlerts(ctx context.Context, tx *sql.Tx, tenant, project stri
 	if err := localruntime.PruneProjectLogs(ctx, tx, tenant, project); err != nil {
 		return err
 	}
-	if err := localruntime.PrunePostgresCatalog(ctx, tx, tenant, project); err != nil {
+	if err := localruntime.PruneDatabaseCatalog(ctx, tx, tenant, project); err != nil {
 		return err
 	}
 	if err := localruntime.PruneWorkspaceEdits(ctx, tx, tenant, project); err != nil {

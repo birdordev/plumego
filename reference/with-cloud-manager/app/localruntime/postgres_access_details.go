@@ -32,7 +32,7 @@ type postgresPrivilege struct {
 	GrantOption bool `json:"grant_option"`
 }
 
-func (page postgresCatalogPage) matchesAccessDetails(selection postgresCatalogSelection, after string) bool {
+func (page databaseCatalogPage) matchesAccessDetails(selection databaseCatalogSelection, after string) bool {
 	if page.Databases != nil || page.Roles != nil || page.Grants != nil {
 		return false
 	}
@@ -44,7 +44,7 @@ func (page postgresCatalogPage) matchesAccessDetails(selection postgresCatalogSe
 		for _, edge := range *page.Memberships {
 			if edge.RoleOID == 0 || edge.MemberOID == 0 || edge.RoleOID == edge.MemberOID || edge.GrantorOID == 0 ||
 				edge.cursor() <= after || edge.Role == "" || edge.Member == "" || edge.Grantor == "" ||
-				!validPostgresCatalogText(edge.Role) || !validPostgresCatalogText(edge.Member) || !validPostgresCatalogText(edge.Grantor) ||
+				!validDatabaseCatalogText(edge.Role) || !validDatabaseCatalogText(edge.Member) || !validDatabaseCatalogText(edge.Grantor) ||
 				(edge.Inherit == nil) != (edge.Set == nil) {
 				return false
 			}
@@ -58,7 +58,7 @@ func (page postgresCatalogPage) matchesAccessDetails(selection postgresCatalogSe
 		ids := make(map[uint32]struct{}, len(*page.Effective))
 		for _, access := range *page.Effective {
 			_, duplicate := ids[access.RoleOID]
-			if access.RoleOID == 0 || duplicate || access.Role <= after || !validPostgresCatalogText(access.Role) {
+			if access.RoleOID == 0 || duplicate || access.Role <= after || !validDatabaseCatalogText(access.Role) {
 				return false
 			}
 			ids[access.RoleOID] = struct{}{}
@@ -91,7 +91,7 @@ SELECT pg_catalog.json_build_object(
     'memberships',COALESCE((SELECT pg_catalog.json_agg(sample ORDER BY role_oid,member_oid,grantor_oid) FROM sample),'[]'::json)
 )
 FROM pg_catalog.pg_control_system() ctl
-`, postgresCatalogPageSize+1)
+`, databaseCatalogPageSize+1)
 
 var postgresEffectiveStatement = fmt.Sprintf(`
 WITH target AS (
@@ -116,4 +116,4 @@ SELECT pg_catalog.json_build_object(
     'effective',COALESCE((SELECT pg_catalog.json_agg(sample ORDER BY role COLLATE "C") FROM sample),'[]'::json)
 )
 FROM pg_catalog.pg_control_system() ctl CROSS JOIN target
-`, postgresCatalogPageSize+1)
+`, databaseCatalogPageSize+1)

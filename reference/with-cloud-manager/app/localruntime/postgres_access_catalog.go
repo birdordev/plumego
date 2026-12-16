@@ -14,25 +14,25 @@ const (
 	postgresEffectiveView   = "effective"
 )
 
-type postgresCatalogSelection struct {
+type databaseCatalogSelection struct {
 	View         string `json:"view,omitempty"`
 	DatabaseOID  uint32 `json:"database_oid,omitempty"`
 	DatabaseName string `json:"database_name,omitempty"`
 }
 
-func (selection postgresCatalogSelection) kind() string {
+func (selection databaseCatalogSelection) kind() string {
 	if selection.View == "" {
 		return postgresDatabasesView
 	}
 	return selection.View
 }
 
-func (selection postgresCatalogSelection) valid() bool {
+func (selection databaseCatalogSelection) valid() bool {
 	switch selection.kind() {
-	case postgresDatabasesView, postgresRolesView, postgresMembershipsView:
+	case postgresDatabasesView, postgresRolesView, postgresMembershipsView, mysqlDatabasesView:
 		return selection.DatabaseOID == 0 && selection.DatabaseName == ""
 	case postgresGrantsView, postgresEffectiveView:
-		return selection.DatabaseOID != 0 && selection.DatabaseName != "" && validPostgresCatalogText(selection.DatabaseName)
+		return selection.DatabaseOID != 0 && selection.DatabaseName != "" && validDatabaseCatalogText(selection.DatabaseName)
 	default:
 		return false
 	}
@@ -63,7 +63,15 @@ func (grant postgresGrant) cursor() string {
 	return fmt.Sprintf("%010d/%010d/%s", grant.GranteeOID, grant.GrantorOID, grant.Privilege)
 }
 
-func (page postgresCatalogPage) matches(selection postgresCatalogSelection, after string) bool {
+func (page databaseCatalogPage) matches(selection databaseCatalogSelection, after string) bool {
+	if selection.kind() == mysqlDatabasesView {
+		return page.MySQLDatabases != nil && *page.MySQLDatabases != nil && page.Databases == nil && page.Roles == nil &&
+			page.Grants == nil && page.Memberships == nil && page.Effective == nil &&
+			validPostgresAccessCount(len(*page.MySQLDatabases), page.More) && validMySQLDatabaseRows(*page.MySQLDatabases, after)
+	}
+	if page.MySQLDatabases != nil {
+		return false
+	}
 	if page.Memberships != nil || page.Effective != nil {
 		return page.matchesAccessDetails(selection, after)
 	}
@@ -78,7 +86,7 @@ func (page postgresCatalogPage) matches(selection postgresCatalogSelection, afte
 		ids := make(map[uint32]struct{}, len(*page.Roles))
 		for _, role := range *page.Roles {
 			_, duplicate := ids[role.OID]
-			if duplicate || role.OID == 0 || role.Name <= after || !validPostgresCatalogText(role.Name) ||
+			if duplicate || role.OID == 0 || role.Name <= after || !validDatabaseCatalogText(role.Name) ||
 				role.ConnectionLimit < -1 || role.ConnectionLimit > 2147483647 {
 				return false
 			}
@@ -93,7 +101,7 @@ func (page postgresCatalogPage) matches(selection postgresCatalogSelection, afte
 		}
 		for _, grant := range *page.Grants {
 			if grant.cursor() <= after || grant.GrantorOID == 0 || grant.Grantor == "" ||
-				!validPostgresCatalogText(grant.Grantor) || !validPostgresCatalogText(grant.Grantee) ||
+				!validDatabaseCatalogText(grant.Grantor) || !validDatabaseCatalogText(grant.Grantee) ||
 				(grant.GranteeOID == 0) != (grant.Grantee == "") {
 				return false
 			}
@@ -111,11 +119,14 @@ func (page postgresCatalogPage) matches(selection postgresCatalogSelection, afte
 }
 
 func validPostgresAccessCount(count int, more bool) bool {
-	return count <= postgresCatalogPageSize && (!more || count == postgresCatalogPageSize)
+	return count <= databaseCatalogPageSize && (!more || count == databaseCatalogPageSize)
 }
 
-func (page postgresCatalogPage) continuation(selection postgresCatalogSelection) string {
+func (page databaseCatalogPage) continuation(selection databaseCatalogSelection) string {
 	switch selection.kind() {
+	case mysqlDatabasesView:
+		rows := *page.MySQLDatabases
+		return rows[len(rows)-1].Name
 	case postgresMembershipsView:
 		rows := *page.Memberships
 		return rows[len(rows)-1].cursor()
@@ -147,7 +158,7 @@ SELECT pg_catalog.json_build_object(
     'roles', COALESCE((SELECT pg_catalog.json_agg(sample ORDER BY name COLLATE "C") FROM sample), '[]'::json)
 )
 FROM pg_catalog.pg_control_system() ctl
-`, postgresCatalogPageSize+1)
+`, databaseCatalogPageSize+1)
 
 var postgresGrantsStatement = fmt.Sprintf(`
 WITH target AS (
@@ -172,10 +183,10 @@ SELECT pg_catalog.json_build_object(
     'grants', COALESCE((SELECT pg_catalog.json_agg(sample ORDER BY grantee_oid,grantor_oid,privilege COLLATE "C") FROM sample), '[]'::json)
 )
 FROM pg_catalog.pg_control_system() ctl CROSS JOIN target
-`, postgresCatalogPageSize+1)
+`, databaseCatalogPageSize+1)
 
-func queryPostgresAccessCatalog(ctx context.Context, source postgresInventorySource, work postgresCatalogWork) (*postgresCatalogPage, error) {
-	selection := work.postgresCatalogSelection
+func queryPostgresAccessCatalog(ctx context.Context, source postgresInventorySource, work databaseCatalogWork) (*databaseCatalogPage, error) {
+	selection := work.databaseCatalogSelection
 	statement := postgresRolesStatement
 	variables := []string{"needle=" + work.Filter, "cursor=" + work.After}
 	switch selection.kind() {
@@ -204,7 +215,7 @@ func queryPostgresAccessCatalog(ctx context.Context, source postgresInventorySou
 	if decodePostgresInventoryQuery(output, &observed) != nil || observed.SystemID != source.SystemID {
 		return nil, errObservation
 	}
-	page := &postgresCatalogPage{Roles: observed.Roles, Grants: observed.Grants, Memberships: observed.Memberships, Effective: observed.Effective}
+	page := &databaseCatalogPage{Roles: observed.Roles, Grants: observed.Grants, Memberships: observed.Memberships, Effective: observed.Effective}
 	switch selection.kind() {
 	case postgresRolesView:
 		page.More = trimPostgresCatalogPage(page.Roles)
@@ -222,9 +233,9 @@ func queryPostgresAccessCatalog(ctx context.Context, source postgresInventorySou
 }
 
 func trimPostgresCatalogPage[T any](rows *[]T) bool {
-	if rows == nil || len(*rows) != postgresCatalogPageSize+1 {
+	if rows == nil || len(*rows) != databaseCatalogPageSize+1 {
 		return false
 	}
-	*rows = (*rows)[:postgresCatalogPageSize]
+	*rows = (*rows)[:databaseCatalogPageSize]
 	return true
 }

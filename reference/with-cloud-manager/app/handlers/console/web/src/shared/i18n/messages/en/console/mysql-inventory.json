@@ -9,5 +9,9 @@
   "mysql_inventory.coverage": "Showing {{0}} of {{1}} databases visible to the collector.",
   "mysql_inventory.database": "Database",
   "mysql_inventory.charset": "Character set",
-  "mysql_inventory.collation": "Collation"
+  "mysql_inventory.collation": "Collation",
+  "mysql_inventory.full_catalog": "Browse full MySQL catalog",
+  "mysql_inventory.filter": "Filter by database name",
+  "mysql_inventory.search": "Search",
+  "mysql_inventory.catalog_unavailable": "MySQL catalog query unavailable."
 }

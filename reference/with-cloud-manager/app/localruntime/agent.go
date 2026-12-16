@@ -111,7 +111,14 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 		monitor("project release preflight reported an error", 3*time.Second, false, a.pollProjectReleasePreflights)
 	}
 	if len(a.config.PostgresInventorySources) != 0 {
-		monitor("PostgreSQL catalog read reported an error", 2*time.Second, false, a.pollPostgresCatalog)
+		monitor("PostgreSQL catalog read reported an error", 2*time.Second, false, func(ctx context.Context) error {
+			return a.pollDatabaseCatalog(ctx, postgresCatalogSegment)
+		})
+	}
+	if len(a.config.MySQLInventorySources) != 0 {
+		monitor("MySQL catalog read reported an error", 2*time.Second, false, func(ctx context.Context) error {
+			return a.pollDatabaseCatalog(ctx, mysqlCatalogSegment)
+		})
 	}
 	if a.config.ProjectLogJournalctl != "" {
 		monitor("native project diagnostics reported an error", 3*time.Second, false, a.pollProjectLogs)

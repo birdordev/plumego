@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { time } from '@/shared/api/fields'
-import { request } from '@/features/session/client'
+import { readDatabaseCatalog } from './database-catalog-read'
 import { translate } from '@/shared/i18n/runtime'
 import { postgresDatabase } from './postgres-schema'
 import { postgresEffective, postgresGrant, postgresMembership, postgresRole } from './postgres-access-schema'
@@ -23,14 +23,7 @@ export type PostgresCatalogPage = z.infer<typeof page> & { id: string }
 
 export async function loadPostgresCatalog(connector: string, instance: string, selection: CatalogSelection, filter: string, previous: string | undefined,
   signal: AbortSignal): Promise<PostgresCatalogPage> {
-  const active = AbortSignal.any([signal, AbortSignal.timeout(30_000)])
-  const target = connector + '/postgres-catalog/reads'
-  let result = await request(target, { method: 'POST', body: JSON.stringify({ instance, ...selection, filter, previous }), signal: active }, state)
-  const readURL = target + '/' + encodeURIComponent(result.id)
-  while (result.status === 'pending' || result.status === 'claimed') {
-    await waitForCatalog(active)
-    result = await request(readURL, { signal: active }, state)
-  }
+  const result = await readDatabaseCatalog(connector + '/postgres-catalog/reads', { instance, ...selection, filter, previous }, state, signal)
   if (result.status !== 'ready' ||
       (selection.view === 'databases' && !result.page.databases) ||
       (selection.view === 'roles' && !('roles' in result.page)) ||
@@ -40,22 +33,4 @@ export async function loadPostgresCatalog(connector: string, instance: string, s
     throw new Error(translate('postgres_inventory.catalog_unavailable'))
   }
   return { ...result.page, id: result.id }
-}
-
-function waitForCatalog(signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    if (signal.aborted) {
-      reject(signal.reason)
-      return
-    }
-    const timer = window.setTimeout(() => {
-      signal.removeEventListener('abort', cancel)
-      resolve()
-    }, 650)
-    function cancel() {
-      window.clearTimeout(timer)
-      reject(signal.reason)
-    }
-    signal.addEventListener('abort', cancel, { once: true })
-  })
 }

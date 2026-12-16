@@ -9,5 +9,9 @@
   "mysql_inventory.coverage": "展示采集账号可见的 {{1}} 个数据库中的 {{0}} 个。",
   "mysql_inventory.database": "数据库",
   "mysql_inventory.charset": "字符集",
-  "mysql_inventory.collation": "排序规则"
+  "mysql_inventory.collation": "排序规则",
+  "mysql_inventory.full_catalog": "浏览完整 MySQL 目录",
+  "mysql_inventory.filter": "按数据库名筛选",
+  "mysql_inventory.search": "搜索",
+  "mysql_inventory.catalog_unavailable": "MySQL 目录查询不可用。"
 }
