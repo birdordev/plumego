@@ -117,18 +117,26 @@ func testWorkspaceBrowser(t *testing.T, action string) {
 	if action == "download" {
 		dir := t.TempDir()
 		large := filepath.Join(root, "b.bin")
-		if err := os.WriteFile(large, []byte("large"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Truncate(large, (64<<20)+1); err != nil {
-			t.Fatal(err)
-		}
+		expectedDigest := writeBrowserStreamSource(t, large)
 		source := filepath.Join(root, "a.bin")
 		data := bytes.Repeat([]byte{0, 1, 255}, 50000)
 		if err := os.WriteFile(source, data, 0600); err != nil {
 			t.Fatal(err)
 		}
 		runWorkspaceBrowserProcess(t, module, browserAPI.URL, tokens["admin"], dir, action, source)
+		result, err := os.Open(filepath.Join(dir, "stream.bin"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash := sha256.New()
+		size, readErr := io.Copy(hash, result)
+		if err := errors.Join(readErr, result.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if size != (64<<20)+1 || !bytes.Equal(hash.Sum(nil), expectedDigest) {
+			t.Fatal("saved stream differs from source")
+		}
+		t.Logf("verified %d bytes after interrupted download", size)
 		for name, expected := range map[string][]byte{"original.bin": data, "updated.bin": bytes.Repeat([]byte{98}, len(data))} {
 			body, err := os.ReadFile(filepath.Join(dir, name))
 			if err != nil || !bytes.Equal(body, expected) {
@@ -337,7 +345,11 @@ func verifyWorkspaceBrowserUploads(t *testing.T, send diagnosticSend, root strin
 
 func runWorkspaceBrowserProcess(t *testing.T, module, base, token, dir, action, source string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 110*time.Second)
+	timeout := 110 * time.Second
+	if action == "download" {
+		timeout = 9 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", "scripts/workspace-browser.mjs", module, base, dir, action, source)
 	cmd.Dir = "../../handlers/console/web"
@@ -348,4 +360,32 @@ func runWorkspaceBrowserProcess(t *testing.T, module, base, token, dir, action, 
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("browser %s: %v: %s", action, err, strings.ReplaceAll(stderr.String(), token, "[redacted]"))
 	}
+}
+
+func writeBrowserStreamSource(t *testing.T, path string) []byte {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := sha256.New()
+	writer := io.MultiWriter(file, hash)
+	// 每段的开头和结尾都可识别，最后一段只剩一个字节。
+	block := make([]byte, 128<<10)
+	for i := range 512 {
+		for j := range block {
+			block[j] = byte(i + j)
+		}
+		block[0] = byte(i >> 8)
+		if _, err = writer.Write(block); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		_, err = writer.Write([]byte{0xaf})
+	}
+	if err := errors.Join(err, file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return hash.Sum(nil)
 }

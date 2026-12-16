@@ -8,13 +8,14 @@ export async function runBrowserDownload(browser, base, connector, token, dir, s
   const chunk = 131072
   const reads = []
   const streamReads = []
+  let interrupt = true
   await context.route(new URL(connector, base).href + '/**', async (route) => {
     const request = route.request()
     if (request.method() === 'POST' && request.url().endsWith('/requests')) {
       const { action, path, offset, revision } = request.postDataJSON()
       if (action === 'range' && path === 'b.bin') {
         streamReads.push(offset)
-        if (offset >= 2 * chunk) return route.fulfill({ status: 429, json: {} })
+        if (interrupt && offset >= 2 * chunk) return route.fulfill({ status: 429, json: {} })
       } else if (action === 'range') {
         reads.push([offset, Boolean(revision)])
         if (reads.length === 2) return route.fulfill({ status: 429, json: {} })
@@ -93,8 +94,44 @@ export async function runBrowserDownload(browser, base, connector, token, dir, s
       const file = await (await navigator.storage.getDirectory()).getFileHandle('existing.bin')
       return (await file.getFile()).text()
     }), 'previous')
+
+    interrupt = false
+    const prior = streamReads.length
+    await button('Resume download').click()
+    const saved = page.getByText('Download saved.', { exact: true })
+    await saved.or(page.getByRole('alert')).first().waitFor({ timeout: 450000 })
+    assert.ok(await saved.isVisible())
+    assert.deepEqual(streamReads.slice(prior).sort((a, b) => a - b),
+      Array.from({ length: 511 }, (_, index) => (index + 2) * chunk))
+    const result = page.waitForEvent('download')
+    await page.evaluate(async () => {
+      const file = await (await navigator.storage.getDirectory()).getFileHandle('existing.bin')
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(await file.getFile())
+      link.download = 'stream.bin'
+      link.click()
+    })
+    await (await result).saveAs(join(dir, 'stream.bin'))
+    await button('Close download').click()
+    await button('Saved downloads').click()
+    await progress.waitFor()
+    assert.equal(await page.getByRole('progressbar', { name: 'b.bin' }).count(), 0)
+    // 仅保留 a.bin 的两段和一条索引。
+    assert.deepEqual(await page.evaluate(async () => {
+      const read = (request) => new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      const db = await read(indexedDB.open('plumego-workspace-downloads'))
+      try {
+        const tx = db.transaction(['parts', 'transfers'])
+        return await Promise.all(['parts', 'transfers'].map((key) => read(tx.objectStore(key).count())))
+      } finally {
+        db.close()
+      }
+    }), [2, 1])
   } catch (error) {
-    console.error('Download errors', reads, await page.getByRole('alert').allTextContents())
+    console.error('Download errors', reads, streamReads.length, streamReads.slice(-4), await page.getByRole('alert').allTextContents())
     throw error
   } finally {
     await context.close()

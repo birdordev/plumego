@@ -76,10 +76,43 @@ func validWorkspaceMounts(mounts []workspaceMount) bool {
 	return true
 }
 
-func (a agent) pollWorkspaceRead(ctx context.Context) (retErr error) {
+func (a agent) pollWorkspaceRead(ctx context.Context) error {
+	return followWorkspaceRanges(ctx, a.pollWorkspaceBatch)
+}
+
+// 仅在已交付分段后短暂追读。每批重新读取凭据、挂载与授权，空闲后交还常规监控循环。
+func followWorkspaceRanges(ctx context.Context, poll func(context.Context) (bool, error)) error {
+	var delay time.Duration
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		active, err := poll(ctx)
+		if err != nil {
+			return err
+		}
+		switch {
+		case active:
+			delay = 150 * time.Millisecond
+		case delay == 0 || delay >= 600*time.Millisecond:
+			return nil
+		default:
+			delay *= 2
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+func (a agent) pollWorkspaceBatch(ctx context.Context) (active bool, retErr error) {
 	token, err := a.token()
 	if err != nil {
-		return err
+		return active, err
 	}
 	mounts, sources, mountErr := openWorkspaceMounts(a.config.Workspaces)
 	defer func() {
@@ -90,35 +123,36 @@ func (a agent) pollWorkspaceRead(ctx context.Context) (retErr error) {
 	}()
 	body, err := json.Marshal(sources)
 	if err != nil {
-		return err
+		return active, err
 	}
 	target := a.target.JoinPath("file-workspaces")
 	started := time.Now()
 	for range 8 {
-		handled, err := a.readNextWorkspace(ctx, token, target, body, mounts)
+		handled, ranged, err := a.readNextWorkspace(ctx, token, target, body, mounts)
+		active = active || ranged
 		if err != nil || !handled || time.Since(started) >= 4*time.Second {
-			return err
+			return active, err
 		}
 	}
-	return nil
+	return active, nil
 }
 
-func (a agent) readNextWorkspace(ctx context.Context, token string, target *url.URL, body []byte, mounts map[string]openedWorkspace) (bool, error) {
+func (a agent) readNextWorkspace(ctx context.Context, token string, target *url.URL, body []byte, mounts map[string]openedWorkspace) (handled, ranged bool, err error) {
 	var response bytes.Buffer
 	if err := projecthttp.Run(ctx, projecthttp.Request{Target: target.JoinPath("claim"), Method: http.MethodPost,
 		Status: http.StatusOK, Body: body}, token, nil, &response, a.transport); err != nil {
-		return false, err
+		return false, false, err
 	}
 	var job workspaceClaim
 	if json.Unmarshal(response.Bytes(), &job) != nil {
-		return false, errObservation
+		return false, false, errObservation
 	}
 	if job.Work == nil {
-		return false, nil
+		return false, false, nil
 	}
 	work := *job.Work
 	if !work.valid() || !validLabel.MatchString(job.Lease) || len(job.Lease) < 24 {
-		return false, errObservation
+		return false, false, errObservation
 	}
 	receipt := WorkspaceReadReceipt{Lease: job.Lease, Status: "unavailable"}
 	if mount, ok := mounts[work.Workspace]; ok && mount.source.Generation == work.Generation {
@@ -133,7 +167,8 @@ func (a agent) readNextWorkspace(ctx context.Context, token string, target *url.
 			receipt.Status, receipt.Sealed = "ready", sealed
 		}
 	}
-	return true, a.publishWorkspaceRead(ctx, token, work.ID, receipt)
+	err = a.publishWorkspaceRead(ctx, token, work.ID, receipt)
+	return true, err == nil && work.Action == "range" && receipt.Status == "ready", err
 }
 
 func openWorkspaceMounts(config []workspaceMount) (map[string]openedWorkspace, workspaceSources, error) {

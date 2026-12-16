@@ -109,8 +109,10 @@ async function readWorkspace(target: string, site: WorkspaceSource, input: Works
     return request(requests, options, message)
   })
   const deadline = Math.min(Date.now() + (input.action === 'digest' ? 60_000 : 40_000), Date.parse(result.expires_at))
+  let delay = input.action === 'range' && input.revision ? 300 : 900
   while (result.id === intent.id && (result.status === 'pending' || result.status === 'claimed') && Date.now() < deadline) {
-    await waitForRead(signal)
+    await waitForRead(signal, delay)
+    delay = Math.min(900, delay * 2)
     result = await request(requests + '/' + intent.id, { signal }, message)
   }
   if (result.id !== intent.id) throw new Error(translate('workspace_files.invalid_result'))
@@ -124,10 +126,10 @@ async function readWorkspace(target: string, site: WorkspaceSource, input: Works
   }
 }
 
-function waitForRead(signal: AbortSignal) {
+function waitForRead(signal: AbortSignal, delay: number) {
   signal.throwIfAborted()
   return new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve() }, 900)
+    const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve() }, delay)
     function abort() { clearTimeout(timer); reject(signal.reason) }
     signal.addEventListener('abort', abort, { once: true })
   })
