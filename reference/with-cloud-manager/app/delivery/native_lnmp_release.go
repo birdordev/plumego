@@ -301,15 +301,33 @@ func rollbackLNMPRelease(ctx context.Context, units *os.Root, candidate, previou
 	for _, name := range candidate.units {
 		actual, exists, err := readLNMPInstalledFile(units, name)
 		if err != nil || exists && actual != candidate.files[name] && actual != previous.files[name] {
-			return errLNMPRelease
+			return errors.Join(errLNMPRelease, err)
 		}
 	}
 	// A partial unit write may have installed only some units. Stop each present unit.
 	for _, name := range candidate.units {
 		if _, exists, err := readLNMPInstalledFile(units, name); err != nil {
 			return err
-		} else if exists && runLNMPSystemctl(ctx, "stop", name) != nil {
-			return errLNMPRelease
+		} else if !exists {
+			continue
+		}
+		if err := runLNMPSystemctl(ctx, "stop", name); err != nil {
+			return err
+		}
+		if previous.files == nil {
+			fields, err := lnmpUnitRuntimeFields(ctx, name)
+			if err != nil {
+				return err
+			}
+			if fields["ActiveState"] == "failed" {
+				if fields["FragmentPath"] != filepath.Join(lnmpSystemUnitDirectory, name) ||
+					fields["DropInPaths"] != "" || fields["Job"] != "" {
+					return errLNMPRelease
+				}
+				if err := runLNMPSystemctl(ctx, "reset-failed", name); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if err := replaceLNMPUnits(units, candidate.units, previous.files, candidate.files); err != nil {

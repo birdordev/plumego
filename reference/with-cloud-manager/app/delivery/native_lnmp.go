@@ -47,7 +47,7 @@ type NativeLNMPReceipt struct {
 	Files       map[string]string `json:"files"`
 }
 
-func PrepareNativeLNMP(ctx context.Context, profile, destination string) (NativeLNMPReceipt, error) {
+func PrepareNativeLNMP(ctx context.Context, profile, destination string) (_ NativeLNMPReceipt, retErr error) {
 	var p NativeLNMPProfile
 	if err := DecodeFile(profile, &p); err != nil {
 		return NativeLNMPReceipt{}, err
@@ -67,17 +67,16 @@ func PrepareNativeLNMP(ctx context.Context, profile, destination string) (Native
 	if err != nil {
 		return NativeLNMPReceipt{}, err
 	}
-	defer func() { _ = os.RemoveAll(stage) }()
-	receipt := NativeLNMPReceipt{Name: p.Name, Version: p.Version, Destination: destination,
-		HealthURL: nativeLNMPHealthURL(p.WebPort), Files: make(map[string]string)}
-	for name, content := range p.render() {
+	files := p.render()
+	receipt := p.nativeLNMPBundleReceipt(destination, files)
+	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
+	for name, content := range files {
 		if err := ctx.Err(); err != nil {
 			return NativeLNMPReceipt{}, err
 		}
 		if err := writeBundleFile(filepath.Join(stage, name), []byte(content)); err != nil {
 			return NativeLNMPReceipt{}, err
 		}
-		receipt.Files[name] = sum([]byte(content))
 	}
 	data, err := json.Marshal(receipt)
 	if err != nil {
@@ -92,7 +91,20 @@ func PrepareNativeLNMP(ctx context.Context, profile, destination string) (Native
 	return receipt, nil
 }
 
+func (p NativeLNMPProfile) nativeLNMPBundleReceipt(destination string, files map[string]string) NativeLNMPReceipt {
+	receipt := NativeLNMPReceipt{Name: p.Name, Version: p.Version, Destination: destination,
+		HealthURL: nativeLNMPHealthURL(p.WebPort), Files: make(map[string]string, len(files))}
+	for name, content := range files {
+		receipt.Files[name] = sum([]byte(content))
+	}
+	return receipt
+}
+
 func (p NativeLNMPProfile) valid(destination string) bool {
+	return p.validForBundle(destination, false)
+}
+
+func (p NativeLNMPProfile) validForBundle(destination string, missingDatabase bool) bool {
 	if !namePattern.MatchString(p.Name) || len(p.Name) > 40 || !versionPattern.MatchString(p.Version) ||
 		!nativeUser.MatchString(p.SiteUser) || p.SiteUser == "root" || p.SiteUser == "nobody" || !nativeUser.MatchString(p.MySQLUser) ||
 		p.MySQLUser == "root" || p.MySQLUser == "nobody" || p.MySQLUser == p.SiteUser || !sqlNamePattern.MatchString(p.DBUser) || p.DBUser == "root" ||
@@ -114,9 +126,7 @@ func (p NativeLNMPProfile) valid(destination string) bool {
 		if !validUnitPath(dir) || !disjointSnapshotLocations(dir, p.Password) || !disjointSnapshotLocations(dir, destination) {
 			return false
 		}
-		resolved, err := filepath.EvalSymlinks(dir)
-		info, statErr := os.Stat(dir)
-		if err != nil || resolved != dir || statErr != nil || !info.IsDir() || info.Mode().Perm()&0022 != 0 {
+		if !p.validBundleDirectory(dir, missingDatabase) {
 			return false
 		}
 		for _, other := range dirs[:i] {
@@ -129,6 +139,15 @@ func (p NativeLNMPProfile) valid(destination string) bool {
 	info, statErr := os.Lstat(p.Password)
 	return validUnitPath(p.Password) && err == nil && resolved == p.Password && statErr == nil &&
 		info.Mode().IsRegular() && info.Mode().Perm()&0077 == 0 && disjointSnapshotLocations(destination, p.Password)
+}
+
+func (p NativeLNMPProfile) validBundleDirectory(dir string, missingDatabase bool) bool {
+	info, err := os.Lstat(dir)
+	if missingDatabase && dir == p.MySQLData && errors.Is(err, os.ErrNotExist) {
+		return validNativeLNMPDatabaseSite(p)
+	}
+	canonical, pathErr := filepath.EvalSymlinks(dir)
+	return err == nil && pathErr == nil && canonical == dir && info.IsDir() && info.Mode().Perm()&0022 == 0
 }
 
 func (p NativeLNMPProfile) accessLogDirectory() string {

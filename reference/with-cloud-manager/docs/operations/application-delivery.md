@@ -39,7 +39,7 @@ go run ./cmd/site-delivery health -bundle "$bundle"
 
 ## 原生 LNMP 交付制品
 
-已激活站点可将发布配置、网站文件和 MySQL 数据登记为受保留策略保护的联合恢复点。 [原生 LNMP 恢复说明](native-lnmp-recovery.md)
+首次建站可使用[站点 CLI 编排](native-lnmp-provision.md)按审批计划完成装包、数据库初始化和发布。已激活站点可将发布配置、网站文件和 MySQL 数据登记为受保留策略保护的联合恢复点。 [原生 LNMP 恢复说明](native-lnmp-recovery.md)
 
 Ubuntu 24.04 站点可通过 [控制台装包审批](native-lnmp-packages.md) 或 `native-lnmp-package-plan` 和 `native-lnmp-package-apply` 安装固定版本。包配置的 `packages` 逐项固定 Nginx、PHP-FPM、同一包版本的 PHP MySQL 扩展和 MySQL Server，可同时声明多个 PHP 版本。由管理员预先配置 `policy-rc.d`，用 `policy_rc_sha256` 固定摘要，策略须拒绝相关服务的启动、停止、重启和重载请求。计划绑定当前主机、启动代次与 APT 变更，升级工具后须重新生成审批摘要。安装持有本机执行锁，排队后重新校验，检测到未配置完成的 dpkg 包或计划包含移除包时停止。
 
