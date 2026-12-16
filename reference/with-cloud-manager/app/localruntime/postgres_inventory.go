@@ -151,14 +151,16 @@ func (source postgresInventorySource) generation() string {
 }
 
 func runPostgresInventoryQuery(ctx context.Context, source postgresInventorySource, statement string, variables ...string) ([]byte, error) {
-	return runPostgresQuery(ctx, source, statement, false, variables...)
+	return runPostgresQuery(ctx, source, "postgres", statement, false, variables...)
 }
 
 func runPostgresMutation(ctx context.Context, source postgresInventorySource, statement string, variables ...string) ([]byte, error) {
-	return runPostgresQuery(ctx, source, statement, true, variables...)
+	return runPostgresQuery(ctx, source, "postgres", statement, true, variables...)
 }
 
-func runPostgresQuery(ctx context.Context, source postgresInventorySource, statement string, mutation bool, variables ...string) ([]byte, error) {
+var postgresConninfoValue = strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+
+func runPostgresQuery(ctx context.Context, source postgresInventorySource, database, statement string, mutation bool, variables ...string) ([]byte, error) {
 	port := source.Port
 	if port == 0 {
 		port = 5432
@@ -166,7 +168,7 @@ func runPostgresQuery(ctx context.Context, source postgresInventorySource, state
 	probe, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
 	args := []string{"--no-psqlrc", "--no-password", "--quiet", "--tuples-only", "--no-align",
-		"--set=ON_ERROR_STOP=1", "--host", source.Socket, "--port", strconv.Itoa(port), "--dbname", "postgres"}
+		"--set=ON_ERROR_STOP=1", "--host", source.Socket, "--port", strconv.Itoa(port), "--dbname", "dbname='" + postgresConninfoValue.Replace(database) + "'"}
 	for _, variable := range variables {
 		args = append(args, "--set", variable)
 	}
@@ -287,7 +289,7 @@ func validPostgresInventoryResource(item Resource) bool {
 	previous = ""
 	for _, plan := range o.DatabaseACLPlans {
 		binding, valid := plan.postgresDatabaseACLBinding()
-		key := plan.Resource + "\x00" + plan.Source + "\x00" + binding.Privilege
+		key := binding.target(plan.Resource, plan.Source).key()
 		if !valid || plan.Target != item.Name || plan.Generation != o.Generation || key <= previous {
 			return false
 		}

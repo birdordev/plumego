@@ -91,3 +91,21 @@ psql -X --dbname postgres --set acl_operator=site_connector \
 在实例配置加入 `"database_acl": [{"database":"orders","role":"app_readers","privilege":"CONNECT"}]`。最多八组库、角色、权限组合，支持 `CONNECT`、`CREATE`、`TEMPORARY`。先升级 API 和控制台，再启用连接器配置。实例详情根据实际的直接授权展示授予或撤销计划。项目管理员提交后，由另一位审批人审批，审批详情显示数据库、权限、被授权角色及绑定的 OID。
 
 连接器核对库、所有者、被授权人和授权人身份，在同一事务写入 ACL 与持久化回执。授予不附加转授选项，撤销使用 `RESTRICT`，仅处理连接器自己授出的该项权限。其他授权人、`PUBLIC` 或角色成员关系仍可能提供同一权限，可通过数据库目录的有效权限视图复核。带转授选项的已有边由 DBA 处理。批准后如需手工调整同一授权，先停止该连接器的权限写入并核对在途操作。 [PostgreSQL 授权规则](https://www.postgresql.org/docs/18/sql-grant.html) · [PostgreSQL 撤销规则](https://www.postgresql.org/docs/18/sql-revoke.html)
+
+## 审批变更模式、表和序列权限
+
+为需要管理对象权限的每个目标数据库执行同一份 `site_postgres_database_acl_receipts.sql`，通过 `--dbname` 选择该数据库。已在目标库安装回执表时直接沿用。授予连接器进入目标库的 `CONNECT` 权限。表和序列需要其所在模式的 `USAGE` 权限，另给连接器拟管理权限的直接 `WITH GRANT OPTION`。
+
+将下列条目合并到实例的 `database_acl`，与库级授权共用八组配置额度。对象名称按实际大小写填写。
+
+```json
+[
+  {"database":"orders","role":"app_readers","privilege":"USAGE","object_kind":"schema","schema":"sales"},
+  {"database":"orders","role":"app_readers","privilege":"SELECT","object_kind":"table","schema":"sales","object":"orders"},
+  {"database":"orders","role":"app_writers","privilege":"USAGE","object_kind":"sequence","schema":"sales","object":"orders_id_seq"}
+]
+```
+
+模式支持 `USAGE` 和 `CREATE`。普通表和分区表支持 `SELECT`、`INSERT`、`UPDATE`、`DELETE`、`TRUNCATE`、`REFERENCES`、`TRIGGER`，PostgreSQL 17 起还支持 `MAINTAIN`。序列支持 `USAGE`、`SELECT` 和 `UPDATE`。每份计划只覆盖指定对象，使用序列的应用可分别申请表和序列权限。系统模式和连接器回执模式由 DBA 管理。 [PostgreSQL 对象权限](https://www.postgresql.org/docs/18/ddl-priv.html)
+
+审批预览显示对象名称与 OID。执行器在目标库内核对所连数据库、模式、对象、所有者及授权角色后变更 ACL。对象被替换，或作用域与审批绑定不符时，需要重新获取计划。成功回执在目标库的对应表中写入，丢失的回执仍可只读核对。某个登记库连接失败时，其他库已成功读取的计划仍可展示。

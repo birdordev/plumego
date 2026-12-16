@@ -356,6 +356,10 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('postgres_access.privilege'), <code>{postgresACL.privilege}</code>],
     [translate('postgres_access.database_acl_binding'), <code>{[postgresACL.database_oid, postgresACL.owner_oid, postgresACL.role_oid, postgresACL.grantor_oid].join(' / ')}</code>],
   )
+  if (postgresACL && postgresACL.object_kind) fields.push(
+    [translate('postgres_access.database_acl_object'), <bdi>{[postgresACL.schema, postgresACL.object].filter(Boolean).join(' / ')} <code>({postgresACL.object_kind})</code></bdi>],
+    [translate('postgres_access.database_acl_object_binding'), <code>{postgresACL.schema_oid} / {postgresACL.object_oid}</code>],
+  )
   if (plan.generation) fields.push([translate('workspace_files.generation'), <code>{plan.generation}</code>])
   if (plan.kind === 'workspace-blob-upload') fields.push([translate('workspace_files.size'), plan.size ?? 0])
   if (plan.kind === 'site-process') fields.push([translate('host_process.start_ticks'), plan.size ?? '—'])

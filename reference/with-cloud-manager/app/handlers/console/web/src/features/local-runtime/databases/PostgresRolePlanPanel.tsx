@@ -25,9 +25,13 @@ export function PostgresRolePlanPanel({ target, current, plans, memberships, dat
     {databaseACL.length ? <>
       <h5>{translate('postgres_access.manage_database_acl')}</h5>
       <p>{translate('postgres_access.database_acl_policy')}</p>
-      <div className="row-actions">{databaseACL.map((plan) => <button type="button" key={plan.sha256}
-        disabled={!current || actions.pending} onClick={() => actions.choose(plan)}>{translate('postgres_access.database_acl_action_target',
-          operationActionLabel(plan.kind, plan.action), readPostgresDatabaseACLBinding(plan.manifest)?.privilege, plan.resource, plan.source)}</button>)}</div>
+      <div className="row-actions">{databaseACL.map((plan) => {
+        const binding = readPostgresDatabaseACLBinding(plan.manifest)
+        const targetName = [plan.resource, binding?.schema, binding?.object].filter(Boolean).join(' / ')
+        return <button type="button" key={plan.sha256} disabled={!current || actions.pending} onClick={() => actions.choose(plan)}>
+          {translate('postgres_access.database_acl_action_target', operationActionLabel(plan.kind, plan.action), binding?.privilege, targetName, plan.source)}
+        </button>
+      })}</div>
     </> : null}
     {actions.preview}
   </section>

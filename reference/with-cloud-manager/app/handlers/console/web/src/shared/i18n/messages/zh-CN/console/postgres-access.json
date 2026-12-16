@@ -48,5 +48,7 @@
   "postgres_access.grant_database_privilege": "授予",
   "postgres_access.revoke_database_privilege": "撤销",
   "postgres_access.database_privilege_granted": "已授予数据库权限",
-  "postgres_access.database_privilege_revoked": "已撤销数据库权限"
+  "postgres_access.database_privilege_revoked": "已撤销数据库权限",
+  "postgres_access.database_acl_object": "模式／对象",
+  "postgres_access.database_acl_object_binding": "模式／对象 OID"
 }

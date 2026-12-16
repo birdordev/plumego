@@ -19,8 +19,11 @@ func TestLivePostgresDatabaseACL(t *testing.T) {
 	}
 	source := postgresInventorySource{Name: "main", PSQL: filepath.Join(os.Getenv("PLUMEGO_POSTGRES_TEST_BIN"), "psql"),
 		Socket: os.Getenv("PLUMEGO_POSTGRES_INVENTORY_TEST_SOCKET"), SystemID: os.Getenv("PLUMEGO_POSTGRES_INVENTORY_TEST_ID"),
-		DatabaseACL: []postgresDatabaseACLTarget{{"acl target", "app_user", "CONNECT"}, {"acl target", "app_user", "CREATE"},
-			{"acl target", "app_user", "TEMPORARY"}}}
+		DatabaseACL: []postgresDatabaseACLTarget{
+			{Database: "acl target", Role: "app_user", Privilege: "CONNECT"},
+			{Database: "acl target", Role: "app_user", Privilege: "CREATE"},
+			{Database: "acl target", Role: "app_user", Privilege: "TEMPORARY"},
+		}}
 	cfg := collectorConfig{PostgresInventorySources: []postgresInventorySource{source}}
 	admin := func(sql string) string {
 		t.Helper()

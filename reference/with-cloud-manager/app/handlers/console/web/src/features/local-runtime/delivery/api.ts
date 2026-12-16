@@ -63,10 +63,22 @@ export function readArchiveManifest(raw: string) {
 
 const postgresOID = z.number().int().min(1).max(4_294_967_295)
 const postgresMembershipBinding = z.strictObject({ role_oid: postgresOID, member_oid: postgresOID, grantor_oid: postgresOID })
+const postgresACLName = z.string().min(1).refine((name) => new TextEncoder().encode(name).length <= 63 && !name.includes('\0'))
 const postgresDatabaseACLBinding = z.strictObject({
-  privilege: z.enum(['CONNECT', 'CREATE', 'TEMPORARY']), database_oid: postgresOID,
+  privilege: z.string(), database_oid: postgresOID,
   owner_oid: postgresOID, role_oid: postgresOID, grantor_oid: postgresOID,
-}).refine(({ owner_oid, role_oid, grantor_oid }) => new Set([owner_oid, role_oid, grantor_oid]).size === 3)
+  object_kind: z.enum(['schema', 'table', 'sequence']).optional(), schema: postgresACLName.optional(), object: postgresACLName.optional(),
+  schema_oid: postgresOID.optional(), object_oid: postgresOID.optional(),
+}).refine(({ owner_oid, role_oid, grantor_oid, privilege, object_kind, schema, object, schema_oid, object_oid }) => {
+  if (new Set([owner_oid, role_oid, grantor_oid]).size !== 3) return false
+  if (!object_kind) return !schema && !object && !schema_oid && !object_oid && ['CONNECT', 'CREATE', 'TEMPORARY'].includes(privilege)
+  if (!schema || schema.startsWith('pg_') || ['information_schema', 'plumego_database_ops', 'plumego_role_ops'].includes(schema) || !schema_oid || !object_oid) return false
+  if (object_kind === 'schema') return !object && schema_oid === object_oid && ['USAGE', 'CREATE'].includes(privilege)
+  if (!object) return false
+  return object_kind === 'table'
+    ? ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'].includes(privilege)
+    : ['USAGE', 'SELECT', 'UPDATE'].includes(privilege)
+})
 
 export function readPostgresDatabaseACLBinding(manifest?: string) {
   if (!manifest) return
@@ -104,8 +116,7 @@ export const localPlan = z.strictObject({
   baseline_sha256: hash.optional(),
 }).refine(({ kind, resource, generation, baseline_sha256, origin, size, source, action, manifest, target, version, sha256, artifact_sha256 }) => {
   if (kind === 'site-postgres-database-acl') {
-    return ['grant-database-privilege', 'revoke-database-privilege'].includes(action) && !!resource &&
-      new TextEncoder().encode(resource).length <= 63 && !resource.includes('\0') &&
+    return ['grant-database-privilege', 'revoke-database-privilege'].includes(action) && postgresACLName.safeParse(resource).success &&
       !!source && /^[a-z][a-z0-9_]{0,62}$/u.test(source) && !source.startsWith('pg_') && source !== 'public' &&
       !!generation && generation === artifact_sha256 && !!readPostgresDatabaseACLBinding(manifest) &&
       !baseline_sha256 && size === undefined && !origin && !version

@@ -48,5 +48,7 @@
   "postgres_access.grant_database_privilege": "授予",
   "postgres_access.revoke_database_privilege": "撤銷",
   "postgres_access.database_privilege_granted": "已授予資料庫權限",
-  "postgres_access.database_privilege_revoked": "已撤銷資料庫權限"
+  "postgres_access.database_privilege_revoked": "已撤銷資料庫權限",
+  "postgres_access.database_acl_object": "綱要／物件",
+  "postgres_access.database_acl_object_binding": "綱要／物件 OID"
 }

@@ -24,7 +24,7 @@ func TestLiveApprovedPostgresMembership(t *testing.T) {
 		t.Skip("requires a disposable PostgreSQL membership fixture")
 	}
 	assertLivePostgresAccess(t, "role_memberships", map[string]string{"role": "app_group", "member": "app_user"},
-		"app_group", "app_user", "membership", `SELECT count(*) FROM pg_auth_members
+		"app_group", "app_user", "membership", "postgres", `SELECT count(*) FROM pg_auth_members
 WHERE roleid='app_group'::regrole AND member='app_user'::regrole AND inherit_option AND NOT admin_option AND NOT set_option`,
 		"plumego_role_ops.membership_receipts", func(inventory *localruntime.PostgresInventory) []localruntime.OperationPlan {
 			return inventory.MembershipPlans
@@ -36,14 +36,26 @@ func TestLiveApprovedPostgresDatabaseACL(t *testing.T) {
 		t.Skip("requires a disposable PostgreSQL database ACL fixture")
 	}
 	assertLivePostgresAccess(t, "database_acl", map[string]string{"database": "api_acl", "role": "app_user", "privilege": "CONNECT"},
-		"api_acl", "app_user", "database-privilege", `SELECT count(*) FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) edge
+		"api_acl", "app_user", "database-privilege", "postgres", `SELECT count(*) FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) edge
 WHERE d.datname='api_acl' AND edge.grantee='app_user'::regrole AND edge.privilege_type='CONNECT' AND NOT edge.is_grantable`,
 		"plumego_database_ops.acl_receipts", func(inventory *localruntime.PostgresInventory) []localruntime.OperationPlan {
 			return inventory.DatabaseACLPlans
 		})
 }
 
-func assertLivePostgresAccess(t *testing.T, configField string, target map[string]string, resource, grantee, action, edge, receipts string,
+func TestLiveApprovedPostgresTableACL(t *testing.T) {
+	if os.Getenv("PLUMEGO_POSTGRES_OBJECT_ACL_FIXTURE") != "1" {
+		t.Skip("requires a disposable PostgreSQL object ACL fixture")
+	}
+	assertLivePostgresAccess(t, "database_acl", map[string]string{"database": "api_objects", "role": "app_user", "privilege": "SELECT", "object_kind": "table", "schema": "project", "object": "documents"},
+		"api_objects", "app_user", "database-privilege", "api_objects", `SELECT count(*) FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) acl
+WHERE c.oid='project.documents'::regclass AND acl.grantee='app_user'::regrole AND acl.privilege_type='SELECT' AND NOT acl.is_grantable`,
+		"plumego_database_ops.acl_receipts", func(inventory *localruntime.PostgresInventory) []localruntime.OperationPlan {
+			return inventory.DatabaseACLPlans
+		})
+}
+
+func assertLivePostgresAccess(t *testing.T, configField string, target map[string]string, resource, grantee, action, database, edge, receipts string,
 	readPlans func(*localruntime.PostgresInventory) []localruntime.OperationPlan,
 ) {
 	t.Helper()
@@ -85,7 +97,7 @@ func assertLivePostgresAccess(t *testing.T, configField string, target map[strin
 	sql := func(query string) string {
 		t.Helper()
 		out, err := exec.CommandContext(t.Context(), psql, "-XwAt", "-h", socket, "-U", "inventory_admin",
-			"-d", "postgres", "-c", query).CombinedOutput()
+			"-d", database, "-c", query).CombinedOutput()
 		if err != nil {
 			t.Fatalf("read fixture state: %v %s", err, out)
 		}

@@ -48,5 +48,7 @@
   "postgres_access.grant_database_privilege": "Grant",
   "postgres_access.revoke_database_privilege": "Revoke",
   "postgres_access.database_privilege_granted": "Database privilege granted",
-  "postgres_access.database_privilege_revoked": "Database privilege revoked"
+  "postgres_access.database_privilege_revoked": "Database privilege revoked",
+  "postgres_access.database_acl_object": "Schema / object",
+  "postgres_access.database_acl_object_binding": "Schema / object OIDs"
 }
