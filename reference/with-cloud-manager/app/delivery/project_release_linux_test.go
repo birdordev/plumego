@@ -42,6 +42,33 @@ func TestProjectReleaseReadinessOnlyAllowsLoopbackWithoutRedirects(t *testing.T)
 	}
 }
 
+func TestVersionedProjectReadiness(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		versions []string
+		ready    bool
+	}{
+		{name: "matching", versions: []string{"v2"}, ready: true},
+		{name: "missing"},
+		{name: "previous version", versions: []string{"v1"}},
+		{name: "duplicate", versions: []string{"v2", "v2"}},
+		{name: "ambiguous", versions: []string{"v2, v1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				for _, version := range tc.versions {
+					w.Header().Add(projectReadinessVersionHeader, version)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer server.Close()
+			if ready := awaitHTTPReadiness(t.Context(), server.URL+"/readyz", "v2", 200*time.Millisecond); ready != tc.ready {
+				t.Fatalf("versioned readiness = %t, want %t", ready, tc.ready)
+			}
+		})
+	}
+}
+
 func TestLiveNativeProjectRelease(t *testing.T) {
 	if os.Getenv("CMP_TEST_DISPOSABLE_PROJECT_RELEASE") != "1" {
 		t.Skip("requires an authorized disposable Linux service name")
@@ -87,13 +114,17 @@ func TestLiveNativeProjectRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	profiles := map[string]string{}
-	for _, version := range []string{"v1", "v2", "unhealthy", "broken"} {
+	for _, version := range []string{"v1", "v2", "unhealthy", "broken", "wrong-version"} {
 		folder := filepath.Join(dir, version)
 		if err := os.Mkdir(folder, 0755); err != nil {
 			t.Fatal(err)
 		}
 		path := filepath.Join(folder, "server")
 		status := "204"
+		responseVersion := version
+		if version == "wrong-version" {
+			responseVersion = "v1"
+		}
 		if version == "unhealthy" {
 			status = "503"
 		}
@@ -111,11 +142,12 @@ func main() {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+		w.Header().Set(%q, %q)
 		w.WriteHeader(%s)
 	}))
 	panic(err)
 }
-`, "127.0.0.1:"+port, readinessPath, status)
+`, "127.0.0.1:"+port, readinessPath, projectReadinessVersionHeader, responseVersion, status)
 			if err := os.WriteFile(source, []byte(code), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -133,11 +165,11 @@ func main() {
 		profiles[version] = filepath.Join(dir, version+".json")
 		fixtureJSON(t, profiles[version], ProjectReleaseProfile{Name: name, Version: version, HostSHA256: host,
 			ProjectProfile: project, Systemctl: "/usr/bin/systemctl", SystemdAnalyze: "/usr/bin/systemd-analyze", Journal: journal,
-			ReadinessURL: "http://" + addr + readinessPath})
+			ReadinessURL: "http://" + addr + readinessPath, VersionedReadiness: true})
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	paths := []string{profiles["v2"], profiles["v1"], profiles["unhealthy"], profiles["broken"]}
+	paths := []string{profiles["v2"], profiles["v1"], profiles["unhealthy"], profiles["broken"], profiles["wrong-version"]}
 	checkObservation := func(state, version string) {
 		t.Helper()
 		items, err := InspectProjectDeployments(ctx, paths)
@@ -159,6 +191,7 @@ func main() {
 		{"v1", "deploy", "running", "v1"},
 		{"v2", "deploy", "running", "v2"},
 		{"unhealthy", "deploy", "rolled_back", "v2"},
+		{"wrong-version", "deploy", "rolled_back", "v2"},
 		{"broken", "deploy", "rolled_back", "v2"},
 		{"v1", "rollback", "running", "v1"},
 	} {
@@ -180,7 +213,7 @@ func main() {
 		if raw, err := os.ReadFile(target); err != nil || !strings.Contains(string(raw), "("+step.current+")") {
 			t.Fatalf("wrong installed release after %s: %v", step.version, err)
 		}
-		if !awaitProjectReadiness(ctx, "http://"+addr+readinessPath, time.Second) {
+		if !awaitHTTPReadiness(ctx, "http://"+addr+readinessPath, step.current, time.Second) {
 			t.Fatalf("active version no longer serves traffic after %s", step.version)
 		}
 		checkObservation("running", step.current)

@@ -22,6 +22,14 @@ func TestLiveNativeProjectWebRelease(t *testing.T) {
 		t.Skip("requires a disposable systemd host")
 	}
 	cfg, project, endpoint := makeProjectWebFixture(t)
+	for _, path := range cfg.ProjectReleases {
+		var profile delivery.ProjectReleaseProfile
+		if err := delivery.DecodeFile(path, &profile); err != nil {
+			t.Fatal(err)
+		}
+		profile.VersionedReadiness = true
+		writeProjectWebJSON(t, path, profile)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
 	targets, paths, err := describeProjectReleaseCatalog(ctx, cfg)
@@ -34,6 +42,10 @@ func TestLiveNativeProjectWebRelease(t *testing.T) {
 		plan, err := prepareProjectReleasePreflight(ctx, paths[target.key()], targets[target.key()], delivery.ProjectResourceLimits{})
 		if err != nil || !plan.valid() {
 			t.Fatalf("preflight %s %s: %+v %v", action, version, plan, err)
+		}
+		var manifest projectReleaseManifest
+		if err := json.Unmarshal([]byte(plan.Manifest), &manifest); err != nil || !manifest.Target.VersionedReadiness {
+			t.Fatalf("preflight did not expose versioned readiness: %v", err)
 		}
 		return *plan
 	}
@@ -191,6 +203,7 @@ func main() {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+		w.Header().Set("X-Plumego-Project-Version", %q)
 		w.WriteHeader(%s)
 		if _, err := io.WriteString(w, %q); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -198,7 +211,7 @@ func main() {
 	}))
 	panic(err)
 }
-`, version, "127.0.0.1:"+port, filepath.Join(folder, ".gateway-failure"), "/"+name+"/state", "/"+name, status, version)
+`, version, "127.0.0.1:"+port, filepath.Join(folder, ".gateway-failure"), "/"+name+"/state", "/"+name, version, status, version)
 		if err := os.WriteFile(source, []byte(code), 0600); err != nil {
 			t.Fatal(err)
 		}

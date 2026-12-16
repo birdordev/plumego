@@ -7,9 +7,12 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 )
+
+const projectReadinessVersionHeader = "X-Plumego-Project-Version"
 
 func validProjectReadinessURL(raw string) bool {
 	parsed, err := url.Parse(raw)
@@ -27,7 +30,7 @@ func (n nativeRelease) verifyReadiness(ctx context.Context, previous string) (st
 	if err != nil || n.ReadinessURL == "" {
 		return invocation, err
 	}
-	if !awaitProjectReadiness(ctx, n.ReadinessURL, 12*time.Second) {
+	if !n.awaitReadiness(ctx, 12*time.Second) {
 		return "", errProjectRelease
 	}
 	current, err := n.service(n.unit.SHA256).state(ctx)
@@ -37,7 +40,19 @@ func (n nativeRelease) verifyReadiness(ctx context.Context, previous string) (st
 	return invocation, nil
 }
 
+func (n nativeRelease) awaitReadiness(ctx context.Context, timeout time.Duration) bool {
+	var version string
+	if n.VersionedReadiness {
+		version = n.Version
+	}
+	return awaitHTTPReadiness(ctx, n.ReadinessURL, version, timeout)
+}
+
 func awaitProjectReadiness(ctx context.Context, endpoint string, timeout time.Duration) bool {
+	return awaitHTTPReadiness(ctx, endpoint, "", timeout)
+}
+
+func awaitHTTPReadiness(ctx context.Context, endpoint, version string, timeout time.Duration) bool {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	dialer := net.Dialer{Timeout: time.Second}
@@ -56,7 +71,8 @@ func awaitProjectReadiness(ctx context.Context, endpoint string, timeout time.Du
 		}
 		res, err := client.Do(req)
 		if err == nil {
-			if err := res.Body.Close(); err == nil && res.StatusCode >= 200 && res.StatusCode < 300 {
+			if err := res.Body.Close(); err == nil && res.StatusCode >= 200 && res.StatusCode < 300 &&
+				(version == "" || slices.Equal(res.Header.Values(projectReadinessVersionHeader), []string{version})) {
 				return ctx.Err() == nil
 			}
 		}

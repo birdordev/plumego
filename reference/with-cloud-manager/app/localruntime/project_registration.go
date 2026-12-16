@@ -45,7 +45,8 @@ func (m projectReleaseManifest) validRegistration(p OperationPlan) bool {
 	return m.Target.Registration.Allows(draft) && candidate.Valid() &&
 		draft.Name == p.Target && draft.Version == p.Version && candidate.Name == draft.Name && candidate.Version == draft.Version &&
 		candidate.HostSHA256 == m.Target.HostSHA256 && candidate.Runtime == m.Target.Runtime &&
-		candidate.ReadinessProbe == m.Target.ReadinessProbe && candidate.EditableLimits == (delivery.ProjectResourceLimits{}) &&
+		candidate.ReadinessProbe == m.Target.ReadinessProbe && candidate.VersionedReadiness == m.Target.VersionedReadiness &&
+		candidate.EditableLimits == (delivery.ProjectResourceLimits{}) &&
 		candidate.MemoryMiB == draft.Limits.MemoryMiB && candidate.CPUMilli == draft.Limits.CPUMilli &&
 		candidate.ArtifactSHA256 == p.ArtifactSHA256 && m.IntentSHA == registrationIntent(m.Target, p.ArtifactSHA256, p.BaselineSHA256)
 }

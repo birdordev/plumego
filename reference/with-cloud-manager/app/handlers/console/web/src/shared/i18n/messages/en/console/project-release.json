@@ -19,5 +19,6 @@
   "delivery.project_release_limits_value": "CPU {{0}} mCPU, memory {{1}} MiB",
   "delivery.project_release_readiness": "Readiness check",
   "delivery.project_release_http_readiness": "Stable process and HTTP probe",
+  "delivery.project_release_versioned_readiness": "HTTP probe confirms the release version",
   "delivery.project_release_process_readiness": "Stable process"
 }

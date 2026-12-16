@@ -19,5 +19,6 @@
   "delivery.project_release_limits_value": "CPU {{0}} mCPU，記憶體 {{1}} MiB",
   "delivery.project_release_readiness": "就緒檢查",
   "delivery.project_release_http_readiness": "程序穩定並通過 HTTP 探查",
+  "delivery.project_release_versioned_readiness": "HTTP 探查核對發行版本",
   "delivery.project_release_process_readiness": "程序穩定"
 }

@@ -39,6 +39,7 @@ const descriptor = z.strictObject({
   memory_mib: z.number().int().min(16).max(1048576),
   cpu_milli: z.number().int().min(100).max(128000),
   readiness_probe: z.boolean(),
+  versioned_readiness: z.literal(true).optional(),
   editable_limits: projectResourceLimits.optional(),
 })
 
@@ -84,7 +85,8 @@ const target = descriptor.extend({
   reclaim: z.strictObject({
     protect_until: z.iso.datetime(), retired_sha256: hash, profiles_sha256: hash, versions: z.number().int().min(1).max(32),
   }).optional(),
-}).refine((target) => (target.action === 'register') === Boolean(target.registration) && (target.action === 'reclaim') === Boolean(target.reclaim) &&
+}).refine((target) => (!target.versioned_readiness || target.readiness_probe) &&
+  (target.action === 'register') === Boolean(target.registration) && (target.action === 'reclaim') === Boolean(target.reclaim) &&
   (target.action === 'restore-data') === Boolean(target.restore_sha256) &&
   (target.action === 'seed-data') === Boolean(target.seed_sha256) && (target.action === 'seed-data') === Boolean(target.seed_prefix) &&
   (target.action === 'backup-data' || target.action === 'reclaim-data' || target.action === 'restore-data') === Boolean(target.data_backup))
@@ -144,7 +146,8 @@ const manifest = z.strictObject({
       draft.limits.memory_mib <= target.registration.limits.memory_mib && draft.name === candidate.name && draft.version === candidate.version &&
       draft.limits.cpu_milli === candidate.cpu_milli && draft.limits.memory_mib === candidate.memory_mib &&
       candidate.runtime === target.runtime && candidate.host_sha256 === target.host_sha256 &&
-      candidate.readiness_probe === target.readiness_probe && !candidate.editable_limits
+      candidate.readiness_probe === target.readiness_probe && candidate.versioned_readiness === target.versioned_readiness &&
+      !candidate.editable_limits
   }
   if (registration) return false
   if (target.action === 'reclaim' || target.action === 'backup-data' || target.action === 'reclaim-data' || target.action === 'restore-data' || target.action === 'seed-data') {

@@ -19,17 +19,18 @@ var errProjectRelease = errors.New("cannot verify native project release")
 var ErrProjectReleaseIneligible = errors.New("native project state does not meet the conditions for this operation")
 
 type ProjectReleaseProfile struct {
-	Name           string                `json:"name"`
-	Version        string                `json:"version"`
-	HostSHA256     string                `json:"host_sha256"`
-	ProjectProfile string                `json:"project_profile"`
-	Systemctl      string                `json:"systemctl"`
-	SystemdAnalyze string                `json:"systemd_analyze"`
-	Journal        string                `json:"journal"`
-	ReadinessURL   string                `json:"readiness_url,omitempty"`
-	WebLimits      ProjectResourceLimits `json:"web_limits,omitzero"`
-	Configuration  *NativeProject        `json:"configuration,omitempty"`
-	DataIdentity   string                `json:"data_identity,omitempty"`
+	Name               string                `json:"name"`
+	Version            string                `json:"version"`
+	HostSHA256         string                `json:"host_sha256"`
+	ProjectProfile     string                `json:"project_profile"`
+	Systemctl          string                `json:"systemctl"`
+	SystemdAnalyze     string                `json:"systemd_analyze"`
+	Journal            string                `json:"journal"`
+	ReadinessURL       string                `json:"readiness_url,omitempty"`
+	VersionedReadiness bool                  `json:"versioned_readiness,omitempty"`
+	WebLimits          ProjectResourceLimits `json:"web_limits,omitzero"`
+	Configuration      *NativeProject        `json:"configuration,omitempty"`
+	DataIdentity       string                `json:"data_identity,omitempty"`
 }
 
 type ProjectReleaseIntent struct {
@@ -82,7 +83,7 @@ func loadProjectReleaseCandidate(path string, limits ProjectResourceLimits, rend
 	boot, bootErr := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil || bootErr != nil || host != profile.HostSHA256 || len(strings.TrimSpace(string(boot))) != 36 ||
 		!validUnitPath(profile.Systemctl) || !validUnitPath(profile.SystemdAnalyze) || privateDirectory(profile.Journal) != nil ||
-		(profile.ReadinessURL != "" && !validProjectReadinessURL(profile.ReadinessURL)) {
+		((profile.ReadinessURL != "" || profile.VersionedReadiness) && !validProjectReadinessURL(profile.ReadinessURL)) {
 		return nativeRelease{}, errProjectRelease
 	}
 	var project NativeProject

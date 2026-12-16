@@ -19,5 +19,6 @@
   "delivery.project_release_limits_value": "CPU {{0}} mCPU，内存 {{1}} MiB",
   "delivery.project_release_readiness": "就绪检查",
   "delivery.project_release_http_readiness": "进程稳定并通过 HTTP 探针",
+  "delivery.project_release_versioned_readiness": "HTTP 探针核对发布版本",
   "delivery.project_release_process_readiness": "进程稳定"
 }

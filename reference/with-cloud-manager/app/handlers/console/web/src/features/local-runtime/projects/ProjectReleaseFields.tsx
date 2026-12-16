@@ -92,8 +92,10 @@ export function projectReleaseFields({ target, previous_state, previous_fragment
       [translate('delivery.project_startup_target'), projectStartupLabel(target.action === 'enable-at-boot' ? 'enabled' : 'disabled')],
     )
   } else if (target.action !== 'stop') {
-    fields.push([translate('delivery.project_release_readiness'), target.readiness_probe
-      ? translate('delivery.project_release_http_readiness') : translate('delivery.project_release_process_readiness')])
+    const readiness = target.versioned_readiness
+      ? translate('delivery.project_release_versioned_readiness')
+      : target.readiness_probe ? translate('delivery.project_release_http_readiness') : translate('delivery.project_release_process_readiness')
+    fields.push([translate('delivery.project_release_readiness'), readiness])
   }
   return fields
 }

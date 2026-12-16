@@ -124,7 +124,8 @@ func PreviewProjectRegistration(ctx context.Context, templatePath, registry stri
 	}
 	profile := ProjectReleaseProfile{Name: draft.Name, Version: draft.Version, Configuration: &project,
 		HostSHA256: registered.HostSHA256, Systemctl: registered.Systemctl, SystemdAnalyze: registered.SystemdAnalyze,
-		ReadinessURL: registered.ReadinessURL, DataIdentity: dataIdentity, Journal: projectRegistrationJournal(registry, draft.Name)}
+		ReadinessURL: registered.ReadinessURL, VersionedReadiness: registered.VersionedReadiness,
+		DataIdentity: dataIdentity, Journal: projectRegistrationJournal(registry, draft.Name)}
 	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {
 		return ProjectRegistrationPreview{}, err

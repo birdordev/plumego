@@ -123,7 +123,7 @@ func (p gatewayProject) revision(ctx context.Context, readiness bool) (string, e
 		return "", errors.Join(ErrProjectReleaseIneligible, err)
 	}
 	if readiness {
-		if !awaitProjectReadiness(ctx, native.ReadinessURL, 3*time.Second) {
+		if !native.awaitReadiness(ctx, 3*time.Second) {
 			return "", ErrProjectReleaseIneligible
 		}
 		after, err := service.state(ctx)
