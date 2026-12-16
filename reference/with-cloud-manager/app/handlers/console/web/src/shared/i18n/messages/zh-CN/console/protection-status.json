@@ -1,4 +1,6 @@
 {
+  "protection_status.snapshot_count": "快照数量已达上限，请检查仓库保留策略。",
+  "protection_status.snapshot_bytes": "快照超出字节限制，请检查仓库剩余配额和单份快照大小。",
   "protection_status.alert": "备份计划异常",
   "protection_status.recovered": "备份计划已恢复",
   "protection_status.title": "备份计划",

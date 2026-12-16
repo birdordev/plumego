@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math"
 	"os"
@@ -16,6 +17,7 @@ const snapshotRetiredPrefix = ".snapshot-retired-"
 
 var errSnapshotRepositoryLock = errors.New("snapshot repository policies require a supported filesystem lock")
 var errSnapshotQuota = errors.New("snapshot repository quota exhausted")
+var errSnapshotCount = fmt.Errorf("%w: snapshot count limit reached", errSnapshotQuota)
 var errSnapshotExists = errors.New("snapshot already exists")
 
 type SnapshotRepositoryPolicy struct {
@@ -204,7 +206,7 @@ func (r *snapshotRepository) reserve(ctx context.Context, id, omitStage string) 
 	}
 	used := inventory.usage
 	if r.policy.MaxSnapshots > 0 && used.Snapshots >= r.policy.MaxSnapshots {
-		return 0, errSnapshotQuota
+		return 0, errSnapshotCount
 	}
 	if r.policy.MaxBytes == 0 {
 		return maxSnapshotBytes, nil

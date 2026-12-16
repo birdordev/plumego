@@ -14,6 +14,11 @@ const statuses = {
   overdue: translate('protection_status.overdue'),
 }
 
+const quotaLimits = {
+  snapshot_count: translate('protection_status.snapshot_count'),
+  snapshot_bytes: translate('protection_status.snapshot_bytes'),
+}
+
 const remoteVerification = {
   manifest: translate('protection_status.remote_manifest_verified'),
   payload: translate('protection_status.remote_payload_verified'),
@@ -41,6 +46,7 @@ export function ProtectionStatusPanel({ resources, current }: { resources: Local
                 <div>{translate('protection_status.missed_slot', dateText(protection.expected_slot))}</div>}</>
               : translate('protection_status.stale'),
             latest ? <>{dateText(latest.finished_at ?? latest.started_at)}
+              {latest.quota_limit && <div>{quotaLimits[latest.quota_limit]}</div>}
               {latest.backup_id && <div><bdi>{latest.backup_id}</bdi></div>}</> : undefined,
             lastSuccess?.remote_sha256 ? <details>
               <summary>{dateText(lastSuccess.finished_at)} <small>{remoteVerification[lastSuccess.remote_verification ?? 'unknown']}</small></summary>

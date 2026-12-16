@@ -118,6 +118,13 @@ site-delivery snapshot-remote-retention-apply -snapshot-transfer "$remote" -remo
 
 ### 在控制台查看备份计划
 
+当本地备份因配额失败时，「最近尝试」显示具体原因。原有 `capture_failed` 状态、告警规则和「最近成功」回执保持不变。可选字段 `receipt.current.quota_limit` 只出现在本地采集失败的尝试中。
+
+- `snapshot_count` 表示已发布的快照数量达到仓库上限。使用 `snapshot-repository-status` 核对快照数量和保留策略。
+- `snapshot_bytes` 表示仓库剩余字节不足或单份制品超过写入限制。核对已发布、暂存和待回收的载荷字节数及新备份大小。
+
+检查保护基线并审阅保留计划，再调整容量或按审批回收。定时器不会自动删除旧备份。旧回执未记录配额原因时只显示原有状态。先升级 API 和控制台，再升级连接器，最后升级写入状态文件的定时器，避免旧版严格解码器拒绝新字段。
+
 在定时计划中增加 `"status_file": "/srv/cloud-manager/backup-status/nightly.json"`。目录须由站点执行账号独享，文件名使用计划名加 `.json`。定时器在开始工作时保存执行中回执，结束后原子更新。回执记录计划时段、下次计划时间、最后一次尝试及最后一次成功。站外复制失败时仍能看到本地快照及最近成功的站外清单摘要。
 
 依次升级 API、控制台及告警控制器，再升级站点连接器和写入状态文件的定时执行器。在连接器配置加入 `"protection_statuses": [{"name":"nightly","file":"/srv/cloud-manager/backup-status/nightly.json"}]`，每个连接器最多登记 16 项。进入「本地资源 → 连接器详情」查看「备份计划」。连接器只上报核验后的回执，路径、传输配置和失败命令原文留在站点。超过下一计划时间 15 分钟仍沿用旧回执时，面板会显示计划逾期。连接器失联时，面板标记缓存结果已过期。

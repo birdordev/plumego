@@ -1,4 +1,6 @@
 {
+  "protection_status.snapshot_count": "Snapshot count limit reached. Check the repository retention policy.",
+  "protection_status.snapshot_bytes": "Snapshot byte limit exceeded. Check the remaining quota and individual snapshot size.",
   "protection_status.alert": "Backup schedule unhealthy",
   "protection_status.recovered": "Backup schedule recovered",
   "protection_status.title": "Backup schedules",

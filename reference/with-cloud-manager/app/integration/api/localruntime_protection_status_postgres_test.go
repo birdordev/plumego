@@ -31,7 +31,7 @@ func TestAcceptanceLocalProtectionStatus(t *testing.T) {
 	send := diagnosticSender(t, api, actors)
 	send("POST", diagnosticsConnectorList, "admin", `{"id":"site","agent":"agent"}`, 201, nil)
 	f := prepareProtectionMonitor(t, actors["agent"])
-	observe := func(status string) localruntime.ProtectionObservation {
+	observe := func(status, quota string) localruntime.ProtectionObservation {
 		t.Helper()
 		var found localruntime.ProtectionObservation
 		awaitLiveConnectorWorkflow(t, "backup plan observation", func() bool {
@@ -39,6 +39,9 @@ func TestAcceptanceLocalProtectionStatus(t *testing.T) {
 			send("GET", diagnosticsSite, "viewer", "", 200, &snapshot)
 			for _, item := range snapshot.Resources {
 				if item.Kind == "protection-schedule" && item.Name == "nightly" && item.Protection != nil && item.Protection.Status == status {
+					if status == "capture_failed" && (item.Protection.Receipt == nil || item.Protection.Receipt.Current.QuotaLimit != quota) {
+						continue
+					}
 					found = *item.Protection
 					if strings.Contains(workspaceJSON(t, item), f.directory) {
 						t.Fatal("connector exposed private status paths")
@@ -51,13 +54,13 @@ func TestAcceptanceLocalProtectionStatus(t *testing.T) {
 		return found
 	}
 	stop := watchWorkspaceEditFixture(t, server, f.connector)
-	observe("waiting")
+	observe("waiting", "")
 	stop()
 	if _, err := delivery.RunProtectionTick(t.Context(), f.schedule, f.today.Add(-24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	stop = watchWorkspaceEditFixture(t, server, f.connector)
-	complete := observe("complete")
+	complete := observe("complete", "")
 	if complete.Receipt == nil || complete.Receipt.LastSuccess == nil || complete.Receipt.LastSuccess.BackupID == "" {
 		t.Fatalf("missing success evidence: %+v", complete)
 	}
@@ -73,12 +76,37 @@ func TestAcceptanceLocalProtectionStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	stop = watchWorkspaceEditFixture(t, server, f.connector)
-	interrupted := observe("interrupted")
+	interrupted := observe("interrupted", "")
 	if interrupted.Receipt == nil || interrupted.Receipt.LastSuccess == nil ||
 		interrupted.Receipt.LastSuccess.BackupID != complete.Receipt.LastSuccess.BackupID {
 		t.Fatalf("interruption discarded the prior backup: %+v", interrupted)
 	}
 	stop()
+	policyPath := filepath.Join(f.directory, "repo", ".snapshot-policy.json")
+	for _, tc := range []struct {
+		policy delivery.SnapshotRepositoryPolicy
+		want   string
+	}{
+		{delivery.SnapshotRepositoryPolicy{Version: 1, MaxSnapshots: 1}, "snapshot_count"},
+		{delivery.SnapshotRepositoryPolicy{Version: 1, MaxBytes: 1}, "snapshot_bytes"},
+	} {
+		if err := os.WriteFile(policyPath, []byte(workspaceJSON(t, tc.policy)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := delivery.RunProtectionTick(t.Context(), f.schedule, f.today); err == nil {
+			t.Fatal("超出配额后仍创建了备份")
+		}
+		stop = watchWorkspaceEditFixture(t, server, f.connector)
+		failed := observe("capture_failed", tc.want)
+		stop()
+		if failed.Receipt == nil || failed.Receipt.Current.QuotaLimit != tc.want ||
+			failed.Receipt.LastSuccess == nil || failed.Receipt.LastSuccess.BackupID != complete.Receipt.LastSuccess.BackupID {
+			t.Fatalf("配额原因或上次成功回执不符：%+v", failed)
+		}
+	}
+	if err := os.Remove(policyPath); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Rename(f.site, f.site+"-offline"); err != nil {
 		t.Fatal(err)
 	}
@@ -86,8 +114,8 @@ func TestAcceptanceLocalProtectionStatus(t *testing.T) {
 		t.Fatal("missing source unexpectedly backed up")
 	}
 	watchWorkspaceEditFixture(t, server, f.connector)
-	failed := observe("capture_failed")
-	if failed.Receipt == nil || failed.Receipt.LastSuccess == nil ||
+	failed := observe("capture_failed", "")
+	if failed.Receipt == nil || failed.Receipt.Current.QuotaLimit != "" || failed.Receipt.LastSuccess == nil ||
 		failed.Receipt.LastSuccess.BackupID != complete.Receipt.LastSuccess.BackupID {
 		t.Fatalf("previous success was lost on failure: %+v", failed)
 	}

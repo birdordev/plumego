@@ -1,4 +1,6 @@
 {
+  "protection_status.snapshot_count": "快照數量已達上限，請檢查儲存庫保留策略。",
+  "protection_status.snapshot_bytes": "快照超出位元組限制，請檢查儲存庫剩餘配額與單份快照大小。",
   "protection_status.alert": "備份計畫異常",
   "protection_status.recovered": "備份計畫已復原",
   "protection_status.title": "備份計畫",

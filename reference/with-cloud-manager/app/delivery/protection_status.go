@@ -15,6 +15,8 @@ const (
 	protectionComplete      = "complete"
 	protectionCaptureFailed = "capture_failed"
 	protectionRemoteFailed  = "remote_failed"
+	protectionSnapshotCount = "snapshot_count"
+	protectionSnapshotBytes = "snapshot_bytes"
 )
 
 var errProtectionStatus = errors.New("cannot verify the private protection status")
@@ -38,6 +40,7 @@ type ProtectionStatus struct {
 }
 
 type ProtectionAttempt struct {
+	QuotaLimit         string                  `json:"quota_limit,omitempty"`
 	Slot               time.Time               `json:"slot"`
 	StartedAt          time.Time               `json:"started_at"`
 	FinishedAt         *time.Time              `json:"finished_at,omitempty"`
@@ -84,6 +87,10 @@ func (r ProtectionStatus) Valid() bool {
 }
 
 func (r ProtectionStatus) validAttempt(a ProtectionAttempt) bool {
+	if a.QuotaLimit != "" && (a.State != protectionCaptureFailed ||
+		a.QuotaLimit != protectionSnapshotCount && a.QuotaLimit != protectionSnapshotBytes) {
+		return false
+	}
 	if a.Slot.IsZero() || a.StartedAt.Before(a.Slot) || a.FinishedAt != nil && a.FinishedAt.Before(a.StartedAt) ||
 		a.BackupID != "" && (!namePattern.MatchString(a.BackupID) || !strings.HasPrefix(a.BackupID, r.Schedule+"-")) {
 		return false
@@ -186,6 +193,12 @@ func (s ProtectionSchedule) recordedTick(ctx context.Context, slot, now time.Tim
 		report.LastSuccess = &last
 	} else if report.Current.State == protectionCaptureFailed {
 		report.Current.BackupID, report.Current.RecoveryPoint = "", nil
+		switch {
+		case errors.Is(runErr, errSnapshotCount):
+			report.Current.QuotaLimit = protectionSnapshotCount
+		case errors.Is(runErr, errSnapshotQuota):
+			report.Current.QuotaLimit = protectionSnapshotBytes
+		}
 	}
 	return tick, errors.Join(runErr, writeProtectionStatus(root, name, report))
 }

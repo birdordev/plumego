@@ -114,3 +114,23 @@ func protectionStatusFixturePath(t *testing.T, schedule string) string {
 	}
 	return filepath.Join(dir, schedule+".json")
 }
+
+func TestProtectionQuotaEvidence(t *testing.T) {
+	now := time.Now().UTC()
+	report := ProtectionStatus{Version: 1, Schedule: "nightly", Source: "website-files", NextDue: now.Add(24 * time.Hour),
+		Current: ProtectionAttempt{Slot: now, StartedAt: now, FinishedAt: &now, State: protectionCaptureFailed}}
+	for _, code := range []string{"", protectionSnapshotCount, protectionSnapshotBytes} {
+		report.Current.QuotaLimit = code
+		if !report.Valid() {
+			t.Fatalf("拒绝合法配额回执 %q", code)
+		}
+	}
+	report.Current.QuotaLimit = "unknown"
+	if report.Valid() {
+		t.Fatal("接受了未声明的配额原因")
+	}
+	report.Current = ProtectionAttempt{Slot: now, StartedAt: now, State: protectionRunning, QuotaLimit: protectionSnapshotCount}
+	if report.Valid() {
+		t.Fatal("运行中回执不能携带失败原因")
+	}
+}
