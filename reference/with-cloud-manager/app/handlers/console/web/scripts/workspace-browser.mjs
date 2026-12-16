@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { randomUUID } from 'node:crypto'
+import { runBrowserUpload } from './workspace-browser-upload.mjs'
 import { createServer } from 'vite'
 
 const [modulePath, api, dir, action] = process.argv.slice(2)
@@ -11,7 +13,7 @@ const batches = {
   trash: 'Request recycling for 2 files',
 }
 const batch = Object.hasOwn(batches, action)
-if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(api) || (!batch && !['archive', 'extract'].includes(action))) {
+if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(api) || (!batch && !['archive', 'extract', 'upload'].includes(action))) {
   throw new Error('Expected a loopback test API and a workspace operation')
 }
 const { chromium } = await import(pathToFileURL(modulePath).href)
@@ -25,7 +27,7 @@ const entry = `
   import { setSession } from '@/features/session/store'
   import '@/app/styles.css'
   await loadConsoleLocale()
-  setSession({ profile: { tenant: 'tenant', principal: 'admin', csrf: crypto.randomUUID() },
+  setSession({ profile: { tenant: 'tenant', principal: 'admin', csrf: '${randomUUID()}' },
     project: { id: 'project', role: 'admin' } })
   const { WorkspaceFilesPanel } = await import('@/features/local-runtime/files/WorkspaceFilesPanel')
   createRoot(document.body.appendChild(document.createElement('div'))).render(
@@ -43,6 +45,17 @@ try {
   await server.listen()
   const base = server.resolvedUrls.local[0]
   browser = await chromium.launch({ channel: 'chrome', headless: true })
+  if (action === 'upload') await runBrowserUpload(browser, base, connector, token, dir)
+  else await runFileAction(browser, base)
+} finally {
+  try {
+    await browser?.close()
+  } finally {
+    await server.close()
+  }
+}
+
+async function runFileAction(browser, base) {
   const page = await browser.newPage()
   page.setDefaultTimeout(30_000)
   const failures = []
@@ -103,11 +116,5 @@ try {
   } catch (error) {
     console.error('Workspace browser errors', failures, await connectorError.allTextContents())
     throw error
-  }
-} finally {
-  try {
-    await browser?.close()
-  } finally {
-    await server.close()
   }
 }

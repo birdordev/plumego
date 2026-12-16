@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffectEvent, useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
-import { useResourceRead } from '@/shared/api/useResourceRead'
+import { readUploadStatuses, type UploadStatus } from './workspace-upload-status'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import type { WorkspaceSource } from './api'
 import { WorkspaceUpload } from './WorkspaceUpload'
@@ -39,20 +39,42 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
   const [submitting, setSubmitting] = useState(false)
   const active = useRef<AbortController>(undefined)
   useEffect(() => () => active.current?.abort(), [])
-  const read = useCallback(async (url: string, signal: AbortSignal) => {
-    const store = await openUploadCheckpoint(url, { name, generation, write_public_key }, signal)
-    if (!store) throw new Error('Upload checkpoint storage unavailable')
-    try {
-      return await store.list()
-    } finally {
-      store.close()
+  const [revision, refresh] = useState(0)
+  const [entries, setEntries] = useState<UploadCheckpoint[]>()
+  const [readError, setReadError] = useState(false)
+  const [statuses, update] = useState<Record<string, UploadStatus>>({})
+  const allowed = useEffectEvent(({ manifest }: UploadCheckpoint) => allowsWorkspacePath(site, 'upload', manifest.path))
+  const policy = JSON.stringify([site.write_actions, site.upload, site.write_paths?.upload])
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    setEntries(undefined)
+    setReadError(false)
+    update({})
+    async function load() {
+      const store = await openUploadCheckpoint(target, { name, generation, write_public_key }, signal)
+      if (!store) throw new Error('Upload checkpoint storage unavailable')
+      let visible: UploadCheckpoint[]
+      try {
+        visible = (await store.list()).filter(allowed)
+      } finally {
+        store.close()
+      }
+      signal.throwIfAborted()
+      setEntries(visible)
+      await readUploadStatuses(target, visible, signal, (id, status) => update((old) => ({ ...old, [id]: status })))
     }
-  }, [name, generation, write_public_key])
-  const state = useResourceRead(target, read)
-  const drafts = state.state === 'ready'
-    ? state.data.filter(({ manifest }) => allowsWorkspacePath(site, 'upload', manifest.path) &&
-      !receipts.some(({ id }) => id === manifest.id))
-    : []
+    void load().catch(() => {
+      if (!signal.aborted) setReadError(true)
+    })
+    return () => controller.abort()
+  }, [target, name, generation, write_public_key, policy, revision])
+  const drafts = (entries ?? []).filter(({ manifest }) => allowsWorkspacePath(site, 'upload', manifest.path) &&
+    !receipts.some(({ id }) => id === manifest.id))
+  const checking = drafts.some(({ manifest }) => !statuses[manifest.id])
+  const ready = drafts.filter(({ manifest }) => statuses[manifest.id]?.kind === 'ready')
+  const resumable = drafts.filter(({ manifest, recoverUntil }) => !recoverUntil &&
+    ['missing', 'partial'].includes(statuses[manifest.id]?.kind))
   const checked = drafts.filter(({ manifest }) => selected.includes(manifest.id))
 
   async function submit(entries: UploadCheckpoint[]) {
@@ -88,16 +110,28 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
 
   return <section>
     <h4>{translate('workspace_files.upload_queue')}</h4>
-    {state.state === 'loading' ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
-    {state.state === 'error' ? <p role="alert">{translate('workspace_files.upload_checkpoint_warning')}</p> : null}
-    {state.state === 'ready' && drafts.length === 0 ? <p>{translate('workspace_files.upload_queue_empty')}</p> : null}
+    {!entries && !readError ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
+    {readError ? <p role="alert">{translate('workspace_files.upload_checkpoint_warning')}</p> : null}
+    {entries && drafts.length === 0 ? <p>{translate('workspace_files.upload_queue_empty')}</p> : null}
+    <div className="row-actions">
+      <button type="button" disabled={submitting} onClick={() => { setFailures({}); setProblem(''); refresh((n) => n + 1) }}>
+        {translate('workspace_files.upload_refresh')}
+      </button>
+      {ready.length ? <button type="button" disabled={submitting || checking} onClick={() => setSelected(ready.map((d) => d.manifest.id))}>
+        {translate('workspace_files.upload_select_ready')}
+      </button> : null}
+      {canResumeBatch(resumable) ? <button type="button" disabled={submitting || checking} onClick={() => setSelected(resumable.map((d) => d.manifest.id))}>
+        {translate('workspace_files.upload_select_partial')}
+      </button> : null}
+    </div>
     {drafts.length ? <ul aria-label={translate('workspace_files.upload_queue')}>
       {drafts.map(({ manifest }) => <li key={manifest.id}>
         <input type="checkbox" aria-label={translate('workspace_files.recycle_select', manifest.path)}
           disabled={submitting} checked={selected.includes(manifest.id)} onChange={({ currentTarget: { checked } }) =>
             setSelected((ids) => checked ? [...ids, manifest.id] : ids.filter((id) => id !== manifest.id))} />
         <button type="button" disabled={submitting} onClick={() => select({ kind: 'resume', id: manifest.id })}><bdi>{manifest.path}</bdi></button>
-        {' '}{bytes.format(manifest.size)} · <code>{manifest.id}</code>
+        {' '}<code>{manifest.id}</code>
+        <Progress manifest={manifest} status={statuses[manifest.id]} />
         {failures[manifest.id] ? <p role="alert">{failures[manifest.id]}</p> : null}
       </li>)}
     </ul> : null}
@@ -123,4 +157,18 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
       <button type="button" disabled={submitting} onClick={close}>{translate('workspace_files.upload_close')}</button>
     </div>
   </section>
+}
+
+function Progress({ manifest, status }: { manifest: UploadCheckpoint['manifest']; status?: UploadStatus }) {
+  const size = bytes.format(manifest.size)
+  if (!status) return <p>{translate('workspace_files.upload_size_status', size, translate('ui.loading_21bd738e'))}</p>
+  if (status.kind === 'error') return <p role="alert">{translate('workspace_files.upload_size_status', size, status.message)}</p>
+  if (status.kind === 'missing') return <p>{translate('workspace_files.upload_size_status', size, translate('workspace_files.upload_missing'))}</p>
+  return <div>
+    {manifest.size > 0 ? <progress max={manifest.size} value={status.offset}
+      aria-label={translate('workspace_files.upload_batch_progress', manifest.path)} /> : null}
+    {translate('workspace_files.upload_progress_status', bytes.format(status.offset), size, status.kind === 'ready' ? translate('workspace_files.upload_batch_ready')
+      : status.kind === 'submitted' ? translate('workspace_files.upload_check_receipt') : translate('workspace_files.upload_partial'))}
+    {status.expires ? <p>{translate('workspace_files.upload_expires', new Date(status.expires).toLocaleString(consoleLocale))}</p> : null}
+  </div>
 }

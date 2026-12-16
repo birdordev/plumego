@@ -11,6 +11,7 @@ Object.defineProperty(globalThis, 'window', { value: { location }, configurable:
 after(() => { delete globalThis.location; delete globalThis.window })
 
 const cache = await mkdtemp(join(tmpdir(), 'plumego-upload-batch-test.'))
+let readUploadStatuses, ConsoleRequestError
 let queueWorkspaceUploads, prepareUploadBatch, transferQueuedUpload, workspaceUploadBatchLimit, createWorkspaceKey, submitUploadSelection, requestWorkspaceUploadApproval
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
@@ -19,6 +20,8 @@ try {
     const folder = '/src/features/local-runtime/files/'
     ;({ queueWorkspaceUploads, prepareUploadBatch, transferQueuedUpload, workspaceUploadBatchLimit } =
       await server.ssrLoadModule(folder + 'workspace-upload-batch.ts'))
+    ;({ readUploadStatuses } = await server.ssrLoadModule(folder + 'workspace-upload-status.ts'))
+    ;({ ConsoleRequestError } = await server.ssrLoadModule('/src/shared/api/requests.ts'))
     ;({ createWorkspaceKey } = await server.ssrLoadModule(folder + 'workspace-crypto.ts'))
     ;({ submitUploadSelection, requestWorkspaceUploadApproval } = await server.ssrLoadModule(folder + 'workspace-upload-approval.ts'))
   } finally {
@@ -181,4 +184,34 @@ test('skips an incomplete draft and recovers the next receipt without submitting
   assert.deepEqual(results.map((result) => result.kind), ['failed', 'submitted'])
   assert.equal(results[0].remaining, 0)
   assert.equal(results[1].receipt.id, approvalID)
+})
+
+test('reads at most three checkpoints concurrently and distinguishes missing drafts from uncertain approvals', async () => {
+  const entries = Array.from({ length: 8 }, (_, id) => ({ manifest: { id, size: id === 0 ? 0 : 10 }, recoverUntil: id === 4 ? 1 : undefined }))
+  let active = 0, peak = 0
+  const results = []
+  await readUploadStatuses(target, entries, signal, (id, state) => { results[id] = state.kind }, async (_, { id }) => {
+    peak = Math.max(peak, ++active)
+    await Promise.resolve()
+    active--
+    if (id === 3 || id === 4) throw new ConsoleRequestError(404, 'missing')
+    if (id === 5) throw new ConsoleRequestError(403, 'denied')
+    return { submitted: id === 2, next_offset: id === 2 || id === 6 ? 10 : 0 }
+  })
+  assert.equal(peak, 3)
+  assert.deepEqual(results, ['ready', 'partial', 'submitted', 'missing', 'error', 'error', 'ready', 'partial'])
+})
+
+test('aborting a queue refresh drops late responses and cancels pending reads', async () => {
+  const controller = new AbortController()
+  let started = 0, reported = 0
+  const entries = Array(10).fill({ manifest: { id: 'draft', size: 1 } })
+  await assert.rejects(readUploadStatuses(target, entries, controller.signal, () => reported++, async () => {
+    started++
+    await Promise.resolve()
+    controller.abort()
+    return { submitted: false, next_offset: 1 }
+  }), { name: 'AbortError' })
+  assert.equal(started, 3)
+  assert.equal(reported, 0)
 })

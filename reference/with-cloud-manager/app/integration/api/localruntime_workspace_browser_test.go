@@ -28,6 +28,10 @@ func TestWorkspaceBrowserRoundTrip(t *testing.T) {
 	testWorkspaceBrowser(t, "archive")
 }
 
+func TestWorkspaceBrowserUpload(t *testing.T) {
+	testWorkspaceBrowser(t, "upload")
+}
+
 func TestWorkspaceBrowserBatch(t *testing.T) {
 	for _, action := range []string{"copy", "move", "rename", "trash"} {
 		t.Run(action, func(t *testing.T) {
@@ -88,6 +92,8 @@ func testWorkspaceBrowser(t *testing.T, action string) {
 		send(method, path, actor, body, status, result)
 	}, false, permission, func(site localruntime.WorkspaceSource) bool {
 		switch permission {
+		case "upload":
+			return site.Upload
 		case "copy":
 			return site.Copy
 		case "move":
@@ -100,6 +106,11 @@ func testWorkspaceBrowser(t *testing.T, action string) {
 	})
 	browserAPI := httptest.NewServer(api)
 	t.Cleanup(browserAPI.Close)
+	if action == "upload" {
+		ids := runWorkspaceBrowser(t, module, browserAPI.URL, tokens["admin"], t.TempDir(), action, 2)
+		verifyWorkspaceBrowserUploads(t, send, root, ids)
+		return
+	}
 	if action != "archive" {
 		ids := runWorkspaceBrowser(t, module, browserAPI.URL, tokens["admin"], t.TempDir(), action, 2)
 		verifyWorkspaceBrowserBatch(t, send, root, action, ids, files)
@@ -269,5 +280,36 @@ func checkBrowserZIP(t *testing.T, path string, want map[string][]byte) {
 		if err = errors.Join(err, stream.Close()); err != nil || !bytes.Equal(raw, expected) {
 			t.Fatalf("ZIP content mismatch: %v", err)
 		}
+	}
+}
+
+func verifyWorkspaceBrowserUploads(t *testing.T, send diagnosticSend, root string, ids []string) {
+	t.Helper()
+	expected := map[string][]byte{"large.bin": bytes.Repeat([]byte{'a'}, 2*131072+17), "small.bin": {0, 1, 255}}
+	for _, id := range ids {
+		path := editConnector + "/operations/" + id
+		var op localruntime.Operation
+		send("GET", path, "admin", "", 200, &op)
+		name := op.Plan.Resource
+		data, ok := expected[name]
+		if !ok || op.Status != "requested" || op.Plan.Kind != "workspace-blob-upload" || op.Plan.Size != int64(len(data)) || op.Plan.ArtifactSHA256 != fmt.Sprintf("%x", sha256.Sum256(data)) || op.WriteAuthorizedAt != nil {
+			t.Fatal("unexpected upload plan")
+		}
+		delete(expected, name)
+		review := workspaceJSON(t, localruntime.OperationReview{Action: "approve", SHA256: op.Plan.SHA256})
+		send("PUT", path+"/review", "admin", review, 403, nil)
+		target := filepath.Join(root, name)
+		if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unexpected file before approval: %v", err)
+		}
+		send("PUT", path+"/review", "reviewer", review, 200, nil)
+		awaitBrowserReceipt(t, send, path, "uploaded")
+		raw, err := os.ReadFile(target)
+		if err != nil || !bytes.Equal(raw, data) {
+			t.Fatalf("uploaded content mismatch: %v", err)
+		}
+	}
+	if len(expected) != 0 {
+		t.Fatal("missing upload")
 	}
 }

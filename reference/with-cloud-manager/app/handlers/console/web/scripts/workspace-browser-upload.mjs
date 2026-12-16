@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+export async function runBrowserUpload(browser, base, connector, token, dir) {
+  const context = await browser.newContext()
+  context.setDefaultTimeout(12000)
+  const chunk = 131072
+  const large = { name: 'large.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(2 * chunk + 17, 97) }
+  const small = { ...large, name: 'small.bin', buffer: Buffer.from([0, 1, 255]) }
+  const offsets = []
+  let interrupted = false
+  await context.route(new URL(connector, base).href + '/**', async (route) => {
+    const request = route.request()
+    const headers = { ...request.headers(), authorization: 'Bearer ' + token }
+    if (request.method() === 'PUT' && request.url().includes('/uploads/')) {
+      const { offset } = request.postDataJSON()
+      offsets.push(offset)
+      if (offset === chunk && !interrupted) {
+        interrupted = true
+        // 第二段已写入，但浏览器没有拿到成功回执。
+        const response = await route.fetch({ headers })
+        assert.equal(response.ok(), true)
+        return route.fulfill({ status: 429, json: {} })
+      }
+    }
+    return route.continue({ headers })
+  })
+  let page = await context.newPage()
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const upload = async (files) => {
+    await page.getByLabel('Choose files').setInputFiles(files)
+    await button('Start encrypted upload').click()
+  }
+  const open = async () => {
+    await page.goto(base + '?lang=en')
+    await button('Saved uploads').click()
+  }
+  try {
+    await open()
+    await button('Upload multiple files').click()
+    await upload([large, small])
+    await page.getByText('Batch paused.', { exact: false }).waitFor()
+    const next = await context.newPage()
+    await page.close()
+    page = next
+    await open()
+    const progress = page.getByRole('progressbar', { name: 'Encrypted upload progress for large.bin' })
+    await progress.waitFor()
+    assert.equal(await progress.getAttribute('value'), String(2 * chunk))
+    await page.getByText('No server draft.', { exact: false }).waitFor()
+    await button('Refresh upload progress').click()
+    await button('Select unfinished uploads').click()
+    await button('Resume selected uploads (2)').click()
+    await upload([{ ...large, buffer: Buffer.alloc(large.buffer.length, 98) }, small])
+    await page.getByText('Select the original file with the same name and contents.').waitFor()
+    assert.deepEqual(offsets, [0, chunk])
+    await upload([small, large])
+    await page.getByText('Transferred. Ready to submit for approval.').nth(1).waitFor()
+    assert.deepEqual(offsets, [0, chunk, chunk * 2, 0])
+    await button('Close upload').click()
+    await page.getByText('Transferred. Ready to submit for approval.', { exact: false }).nth(1).waitFor()
+    await button('Select completed uploads').click()
+    await button('Submit selected uploads (2)').click()
+    const receipts = page.getByRole('list', { name: 'Submitted uploads' })
+    await receipts.getByRole('listitem').nth(1).waitFor()
+    const ids = (await receipts.innerText()).match(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g) ?? []
+    assert.equal(ids.length, 2)
+    assert.equal(new Set(ids).size, 2)
+    writeFileSync(join(dir, 'operation'), ids.join('\n'), { mode: 0o600 })
+  } catch (error) {
+    console.error('Upload errors', offsets, await page.getByRole('alert').allTextContents())
+    throw error
+  } finally {
+    await context.close()
+  }
+}
