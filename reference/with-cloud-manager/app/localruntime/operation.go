@@ -185,6 +185,10 @@ func (p OperationPlan) valid() bool {
 	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
 		return false
 	}
+	if p.Kind == postgresMembershipKind {
+		_, valid := p.postgresMembershipBinding()
+		return valid
+	}
 	if p.Kind == postgresRoleKind {
 		return p.validPostgresRole()
 	}
@@ -391,6 +395,10 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == postgresMembershipKind {
+		return p.Action == postgresMembershipGrant && state == "membership_granted" ||
+			p.Action == postgresMembershipRevoke && state == "membership_revoked"
+	}
 	if p.Kind == postgresRoleKind {
 		return state == postgresRoleCreated
 	}

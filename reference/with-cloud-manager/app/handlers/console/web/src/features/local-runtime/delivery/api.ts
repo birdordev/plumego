@@ -61,6 +61,19 @@ export function readArchiveManifest(raw: string) {
   }
 }
 
+const postgresOID = z.number().int().min(1).max(4_294_967_295)
+const postgresMembershipBinding = z.strictObject({ role_oid: postgresOID, member_oid: postgresOID, grantor_oid: postgresOID })
+
+export function readPostgresMembershipBinding(manifest?: string) {
+  if (!manifest) return
+  try {
+    const binding = postgresMembershipBinding.safeParse(JSON.parse(manifest))
+    if (binding.success) return binding.data
+  } catch {
+    return
+  }
+}
+
 export const localPlan = z.strictObject({
   kind: label,
   target: label,
@@ -76,6 +89,12 @@ export const localPlan = z.strictObject({
   artifact_sha256: hash,
   baseline_sha256: hash.optional(),
 }).refine(({ kind, resource, generation, baseline_sha256, origin, size, source, action, manifest, target, version, sha256, artifact_sha256 }) => {
+  if (kind === 'site-postgres-membership') {
+    const role = /^[a-z][a-z0-9_]{0,62}$/u
+    return ['grant-membership', 'revoke-membership'].includes(action) && !!resource && !!source && resource !== source &&
+      role.test(resource) && role.test(source) && !!generation && generation === artifact_sha256 &&
+      !!readPostgresMembershipBinding(manifest) && !baseline_sha256 && size === undefined && !origin && !version
+  }
   if (kind === 'site-postgres-role') {
     return action === 'create-role' && !!resource && /^[a-z][a-z0-9_]{0,62}$/u.test(resource) &&
       !resource.startsWith('pg_') && resource !== 'public' && !!generation && generation === artifact_sha256 &&

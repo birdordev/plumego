@@ -61,3 +61,16 @@
 创建和回执标记在同一事务写入。回执丢失时，连接器根据该操作的标记及实际角色属性进行只读核对。现有同名角色保留。如果标记或属性被其他管理员改动，操作需要人工核对。 [PostgreSQL 角色注释](https://www.postgresql.org/docs/18/sql-comment.html)
 
 在隔离 PostgreSQL 18.4 通过真实连接器验证了独立审批、不可登录和无管理属性、保留已有同名角色。另以数据库故障注入验证审批拒绝无写入、授权期间出现同名角色时保留该角色，以及凭相同操作证据只读恢复回执。
+
+## 审批变更角色成员
+
+在 PostgreSQL 16 或更新版本的主库上，由 DBA 在目标实例的 `postgres` 数据库准备专用回执表。将 `role_operator` 指定为站点连接器的数据库登录角色。执行账号还需要盘点权限，以及目标组角色授予该账号的直接 `ADMIN OPTION`。
+
+```bash
+psql -X --dbname postgres --set role_operator=site_connector \
+  --file migrations/sql/site_postgres_membership_receipts.sql
+```
+
+为实例登记 `"role_memberships": [{"role":"app_readers","member":"app_user"}]`，最多八对，并启用 `operation_workers` 与 `operation_journal`。组角色须为不可登录且无管理属性的普通角色。连接器按快照显示可执行的授予或撤销计划。升级 API、控制台和连接器后再启用配置。
+
+项目管理员提交计划，由另一位审批人批准。连接器在事务内重新核对组角色、成员、授权人的 OID 和当前成员边。授予固定为允许继承、禁用切换角色和转授资格。撤销指定原授权人并使用 `RESTRICT`。其他授权人发出的成员边保留。成功变更与回执同时提交，重传可以只读核对。若回执表或成员关系被外部修改，原操作可能需要人工核对。 [PostgreSQL 成员授权](https://www.postgresql.org/docs/18/sql-grant.html) · [撤销规则](https://www.postgresql.org/docs/18/sql-revoke.html)

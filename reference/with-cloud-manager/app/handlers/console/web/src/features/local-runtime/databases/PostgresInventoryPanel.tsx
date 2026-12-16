@@ -34,7 +34,8 @@ function PostgresInstance({ connector, name, inventory, current, query, canManag
   const age = Date.now() - Date.parse(inventory.checked_at)
   const stale = !current || age < 0 || age >= 120_000
   const instance = inventory.status === 'observed' ? inventory.instance : undefined
-  const plans = inventory.status === 'observed' ? inventory.role_plans : undefined
+  const plans = inventory.status === 'observed' ? inventory.role_plans ?? [] : []
+  const memberships = inventory.status === 'observed' ? inventory.membership_plans ?? [] : []
   const [catalog, showCatalog] = useState(false)
   const databases = instance?.databases.filter((db) => !query ||
     [db.name, db.owner].some((value) => value.toLocaleLowerCase(consoleLocale).includes(query))) ?? []
@@ -47,7 +48,7 @@ function PostgresInstance({ connector, name, inventory, current, query, canManag
         instance.standby ? translate('postgres_inventory.standby') : translate('postgres_inventory.primary'))}</p>
       {instance.database_count > instance.databases.length
         ? <p>{translate('postgres_inventory.partial', counts.format(instance.databases.length), counts.format(instance.database_count))}</p> : null}
-      {canManage && plans?.length ? <PostgresRolePlanPanel target={connector} plans={plans} current={!stale} saved={saved} /> : null}
+      {canManage && (plans.length || memberships.length) ? <PostgresRolePlanPanel target={connector} plans={plans} memberships={memberships} current={!stale} saved={saved} /> : null}
       {!stale && inventory.generation ? <button type="button" aria-expanded={catalog}
         onClick={() => showCatalog((open) => !open)}>{translate('postgres_inventory.full_catalog')}</button> : null}
       {!stale && inventory.generation && catalog

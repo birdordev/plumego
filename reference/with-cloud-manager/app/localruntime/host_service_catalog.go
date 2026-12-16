@@ -109,7 +109,7 @@ func collectHostServiceControls(ctx context.Context, profiles []string, resource
 }
 
 func (p OperationPlan) snapshotBound() bool {
-	return p.hostServiceBound() || p.Kind == hostProcessKind || p.Kind == hostMountKind || p.Kind == postgresRoleKind
+	return p.hostServiceBound() || p.Kind == hostProcessKind || p.Kind == hostMountKind || p.Kind == postgresRoleKind || p.Kind == postgresMembershipKind
 }
 
 func checkSnapshotOperationCatalog(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector string, plan OperationPlan) error {
@@ -129,8 +129,9 @@ func checkSnapshotOperationCatalog(ctx context.Context, tx *sql.Tx, scope identi
 		return err
 	}
 	for _, item := range items {
-		if plan.Kind == postgresRoleKind {
-			if item.PostgresInventory != nil && slices.Contains(item.PostgresInventory.RolePlans, plan) {
+		if plan.Kind == postgresRoleKind || plan.Kind == postgresMembershipKind {
+			if inventory := item.PostgresInventory; inventory != nil &&
+				(slices.Contains(inventory.RolePlans, plan) || slices.Contains(inventory.MembershipPlans, plan)) {
 				return nil
 			}
 			continue

@@ -31,5 +31,13 @@
   "postgres_access.effective_scope": "PostgreSQL 根据所列角色计算这些库级权限。实际连接还取决于登录设置、数据库状态和访问策略。",
   "postgres_access.create_group_role": "创建 PostgreSQL 组角色",
   "postgres_access.group_role_scope": "角色创建后不可登录，创建时不添加直接授权。提交后须由另一位审批人批准。",
-  "postgres_access.group_role_created": "组角色已创建"
+  "postgres_access.group_role_created": "组角色已创建",
+  "postgres_access.manage_memberships": "管理角色成员关系",
+  "postgres_access.membership_policy": "授予成员关系时启用继承，关闭切换角色和转授成员资格。变更须独立审批。",
+  "postgres_access.grant_membership": "授予成员资格",
+  "postgres_access.revoke_membership": "撤销成员资格",
+  "postgres_access.membership_granted": "已授予成员资格",
+  "postgres_access.membership_revoked": "已撤销成员资格",
+  "postgres_access.membership_action_target": "{{0}} · {{1}} / {{2}}",
+  "postgres_access.membership_binding": "PostgreSQL 角色／成员／授权人 OID"
 }

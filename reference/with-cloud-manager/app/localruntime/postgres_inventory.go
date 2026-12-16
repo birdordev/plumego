@@ -22,22 +22,24 @@ const maxPostgresInventorySources = 4
 const maxPostgresDatabases = 64
 
 type postgresInventorySource struct {
-	CreatableRoles []string `json:"creatable_roles,omitempty"`
-	Name           string   `json:"name"`
-	PSQL           string   `json:"psql"`
-	Socket         string   `json:"socket_directory"`
-	Port           int      `json:"port,omitempty"`
-	SystemID       string   `json:"system_identifier"`
+	Memberships    []postgresMembershipTarget `json:"role_memberships,omitempty"`
+	CreatableRoles []string                   `json:"creatable_roles,omitempty"`
+	Name           string                     `json:"name"`
+	PSQL           string                     `json:"psql"`
+	Socket         string                     `json:"socket_directory"`
+	Port           int                        `json:"port,omitempty"`
+	SystemID       string                     `json:"system_identifier"`
 }
 
 type PostgresInventory struct {
-	RolePlans     []OperationPlan            `json:"role_plans,omitempty"`
-	AccessDetails bool                       `json:"access_details,omitempty"`
-	AccessCatalog bool                       `json:"access_catalog,omitempty"`
-	Status        string                     `json:"status"`
-	Generation    string                     `json:"generation,omitempty"`
-	CheckedAt     time.Time                  `json:"checked_at"`
-	Instance      *PostgresInstanceInventory `json:"instance,omitempty"`
+	MembershipPlans []OperationPlan            `json:"membership_plans,omitempty"`
+	RolePlans       []OperationPlan            `json:"role_plans,omitempty"`
+	AccessDetails   bool                       `json:"access_details,omitempty"`
+	AccessCatalog   bool                       `json:"access_catalog,omitempty"`
+	Status          string                     `json:"status"`
+	Generation      string                     `json:"generation,omitempty"`
+	CheckedAt       time.Time                  `json:"checked_at"`
+	Instance        *PostgresInstanceInventory `json:"instance,omitempty"`
 }
 
 type PostgresInstanceInventory struct {
@@ -89,7 +91,7 @@ func validPostgresInventorySources(sources []postgresInventorySource) bool {
 	for _, source := range sources {
 		_, duplicate := names[source.Name]
 		id, err := strconv.ParseUint(source.SystemID, 10, 64)
-		if duplicate || !validPostgresManagedRoles(source.CreatableRoles) || !protectionScheduleName.MatchString(source.Name) || !cleanAbsolute(source.PSQL) ||
+		if duplicate || !validPostgresManagedRoles(source.CreatableRoles) || !validPostgresMembershipTargets(source.Memberships) || !protectionScheduleName.MatchString(source.Name) || !cleanAbsolute(source.PSQL) ||
 			!cleanAbsolute(source.Socket) || !postgresSocketPath.MatchString(source.Socket) ||
 			source.Port < 0 || source.Port > 65535 || err != nil || id == 0 || strconv.FormatUint(id, 10) != source.SystemID {
 			return false
@@ -114,6 +116,15 @@ func collectPostgresInventory(ctx context.Context, sources []postgresInventorySo
 			}
 			if err == nil && len(source.CreatableRoles) != 0 {
 				o.RolePlans, failures[i] = postgresCreatableRoles(ctx, source)
+			}
+			if err == nil && len(source.Memberships) != 0 {
+				var membershipErr error
+				if instance.Version >= 160000 && !instance.Standby {
+					o.MembershipPlans, membershipErr = postgresMembershipPlans(ctx, source)
+				} else {
+					membershipErr = errObservation
+				}
+				failures[i] = errors.Join(failures[i], membershipErr)
 			}
 			items[i] = Resource{ID: postgresInventoryKind + "/" + source.Name, Kind: postgresInventoryKind,
 				Name: source.Name, State: state, PostgresInventory: o}
@@ -218,6 +229,18 @@ func validPostgresInventoryResource(item Resource) bool {
 			return false
 		}
 		previous = plan.Resource
+	}
+	if len(o.MembershipPlans) > maxPostgresRoles || len(o.MembershipPlans) != 0 && o.Status != "observed" {
+		return false
+	}
+	previous = ""
+	for _, plan := range o.MembershipPlans {
+		key := plan.Resource + "\x00" + plan.Source
+		if _, valid := plan.postgresMembershipBinding(); !valid || plan.Target != item.Name ||
+			plan.Generation != o.Generation || key <= previous {
+			return false
+		}
+		previous = key
 	}
 	if o.Status == "observed" {
 		return item.State == "running" && o.Instance != nil && o.Instance.valid()
