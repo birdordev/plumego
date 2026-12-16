@@ -23,16 +23,17 @@ type RemoteRetentionPolicy struct {
 }
 
 type RemoteRetentionPlan struct {
-	Backend    string                   `json:"backend"`
-	Remote     string                   `json:"remote"`
-	Prefix     string                   `json:"prefix"`
-	Policy     RemoteRetentionPolicy    `json:"policy"`
-	Cutoff     time.Time                `json:"cutoff"`
-	Remove     []SnapshotRetentionEntry `json:"remove"`
-	Protected  []SnapshotRetentionEntry `json:"protected"`
-	Unverified []RemoteRetirementRef    `json:"unverified"`
-	Pending    []SnapshotRetentionEntry `json:"pending_reclaim"`
-	SHA256     string                   `json:"sha256,omitempty"`
+	Backend             string                   `json:"backend"`
+	Remote              string                   `json:"remote"`
+	Prefix              string                   `json:"prefix"`
+	Policy              RemoteRetentionPolicy    `json:"policy"`
+	Cutoff              time.Time                `json:"cutoff"`
+	Remove              []SnapshotRetentionEntry `json:"remove"`
+	Protected           []SnapshotRetentionEntry `json:"protected"`
+	Unverified          []RemoteRetirementRef    `json:"unverified"`
+	UnresolvedProtected []RemoteRetirementRef    `json:"unresolved_protected,omitempty"`
+	Pending             []SnapshotRetentionEntry `json:"pending_reclaim"`
+	SHA256              string                   `json:"sha256,omitempty"`
 }
 
 type RemoteRetentionResult struct {
@@ -41,6 +42,7 @@ type RemoteRetentionResult struct {
 }
 
 var errRemoteRetirementPending = errors.New("remote snapshot retirement needs reconciliation")
+var errRemoteProtectionUnverified = errors.New("remote snapshot retention blocked: verify unresolved_protected in the preview")
 var errRemoteRetentionStale = errors.New("remote snapshot retention preview is stale")
 
 const remoteRetirementFile = "retirement.json"
@@ -126,12 +128,11 @@ func (s remoteRetentionSession) plan(ctx context.Context, now time.Time) (Remote
 		}
 		pinned := s.pins[key] || localPins[key.id]
 		switch {
-		case err != nil:
+		case err != nil || pinned && files.retirement:
+			// 退役中的保护项可能只剩标记，不能作为可还原的副本。
 			plan.Unverified = append(plan.Unverified, RemoteRetirementRef{key.id, key.checksum})
 		case files.manifest:
 			candidates = append(candidates, item)
-		case pinned:
-			plan.Protected = append(plan.Protected, item.entry)
 		default:
 			plan.Pending = append(plan.Pending, item.entry)
 		}
@@ -155,6 +156,7 @@ func (s remoteRetentionSession) plan(ctx context.Context, now time.Time) (Remote
 		}
 		plan.Remove = append(plan.Remove, item.entry)
 	}
+	plan.checkProtection()
 	slices.SortFunc(plan.Protected, compareRemoteRetentionEntry)
 	slices.SortFunc(plan.Pending, compareRemoteRetentionEntry)
 	slices.SortFunc(plan.Unverified, compareRetirementRef)
@@ -174,6 +176,23 @@ func (s remoteRetentionSession) plan(ctx context.Context, now time.Time) (Remote
 	}
 	plan.SHA256 = sum(append(body, binding...))
 	return plan, nil
+}
+
+// 仅完整读回的发布制品可以满足显式保护要求。同编号的其他清单不能替代指定摘要。
+func (p *RemoteRetentionPlan) checkProtection() {
+	p.UnresolvedProtected = nil
+	if len(p.Policy.Protected) == 0 {
+		return
+	}
+	verified := make(map[RemoteRetirementRef]bool, len(p.Protected))
+	for _, item := range p.Protected {
+		verified[RemoteRetirementRef{ID: item.ID, ManifestSHA256: item.ManifestSHA256}] = true
+	}
+	for _, pin := range p.Policy.Protected {
+		if !verified[pin] {
+			p.UnresolvedProtected = append(p.UnresolvedProtected, pin)
+		}
+	}
 }
 
 func compareRemoteRetentionEntry(a, b SnapshotRetentionEntry) int {

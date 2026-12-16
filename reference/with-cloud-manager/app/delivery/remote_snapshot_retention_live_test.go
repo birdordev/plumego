@@ -86,6 +86,28 @@ func testLiveRemoteSnapshotRetention(t *testing.T, rclone, backend string) {
 		t.Fatalf("unexpected retention plan: %+v", before)
 	}
 
+	// 同名但摘要不一致、完全缺失和载荷损坏均须阻断整个前缀的回收。
+	blocked := func(pins []RemoteRetirementRef) {
+		t.Helper()
+		policy := before.Policy
+		policy.Protected = append(slices.Clone(policy.Protected), pins...)
+		writeRepositoryFixtureJSON(t, policyFile, policy)
+		preview, err := PlanRemoteSnapshotRetention(ctx, profileFile, policyFile, now)
+		if err != nil || !slices.Equal(preview.UnresolvedProtected, pins) {
+			t.Fatalf("保护项未正确核对：%v，%v", preview.UnresolvedProtected, err)
+		}
+		result, err := ApplyRemoteSnapshotRetention(ctx, profileFile, policyFile, preview.SHA256, now)
+		if !errors.Is(err, errRemoteProtectionUnverified) || len(result.Reclaimed) != 0 {
+			t.Fatalf("存在未核实的保护项时仍允许回收：%v，%v", result, err)
+		}
+		writeRepositoryFixtureJSON(t, policyFile, before.Policy)
+	}
+	blocked([]RemoteRetirementRef{
+		{ID: "corrupted", ManifestSHA256: receipts["corrupted"].ManifestSHA256},
+		{ID: "missing", ManifestSHA256: receipts["old"].ManifestSHA256},
+		{ID: "old", ManifestSHA256: receipts["recent"].ManifestSHA256},
+	})
+
 	originalConfig, err := os.ReadFile(config)
 	if err != nil {
 		t.Fatal(err)
@@ -110,6 +132,7 @@ func testLiveRemoteSnapshotRetention(t *testing.T, rclone, backend string) {
 	if err := interrupted.publishRetirement(ctx, digest, manifest); err != nil {
 		t.Fatal(err)
 	}
+	blocked([]RemoteRetirementRef{{ID: "interrupted", ManifestSHA256: digest}})
 	if err := interrupted.deleteRemoteSnapshotObject(ctx, digest, "manifest.json"); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +144,7 @@ func testLiveRemoteSnapshotRetention(t *testing.T, rclone, backend string) {
 	if _, err := ApplyRemoteSnapshotRetention(ctx, profileFile, policyFile, before.SHA256, now); !errors.Is(err, errRemoteRetentionStale) {
 		t.Fatalf("stale retention approval: %v", err)
 	}
+	blocked([]RemoteRetirementRef{{ID: "interrupted", ManifestSHA256: digest}})
 	replanned, err := PlanRemoteSnapshotRetention(ctx, profileFile, policyFile, now)
 	if err != nil || !slices.Equal(retentionIDs(replanned.Pending), []string{"interrupted"}) ||
 		!slices.Equal(retentionIDs(replanned.Remove), []string{"old"}) {

@@ -25,6 +25,9 @@ func ApplyRemoteSnapshotRetention(ctx context.Context, profile, policy, fingerpr
 	if plan.SHA256 != fingerprint {
 		return result, errRemoteRetentionStale
 	}
+	if len(plan.UnresolvedProtected) != 0 {
+		return result, errRemoteProtectionUnverified
+	}
 	result = RemoteRetentionResult{PlanSHA256: fingerprint, Reclaimed: []RemoteRetirementRef{}}
 	for _, entries := range [][]SnapshotRetentionEntry{plan.Pending, plan.Remove} {
 		for _, item := range entries {
