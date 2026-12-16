@@ -35,8 +35,10 @@ INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role) VALUES ('fo
 		t.Fatal(err)
 	}
 	send := diagnosticSender(t, api, actors)
+	verifyNotifications := watchPodmanNotifications(t, db, send)
 	send("POST", diagnosticsConnectorList, "admin", `{"id":"mac","agent":"agent"}`, 201, nil)
 	assertRuntimeMonitor(t, db, send, "podman", "")
+	verifyNotifications()
 }
 
 func assertContainerMonitor(t *testing.T, db *sql.DB, send func(string, string, string, string, int, any) string) {

@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -106,22 +105,8 @@ func mailbox(value string) bool {
 }
 
 func (m *mailDestination) send(ctx context.Context, c claim) settlement {
-	var alert struct {
-		SourceStatus string    `json:"source_status"`
-		ID           string    `json:"id"`
-		Type         string    `json:"type"`
-		Tenant       string    `json:"tenant"`
-		Project      string    `json:"project"`
-		AlertID      string    `json:"alert_id"`
-		Rule         string    `json:"rule"`
-		Revision     int64     `json:"revision"`
-		OccurredAt   time.Time `json:"occurred_at"`
-	}
-	if len(c.body) > 64<<10 || json.Unmarshal(c.body, &alert) != nil || !publicID.MatchString(alert.ID) ||
-		!publicID.MatchString(alert.AlertID) || alert.ID != c.id || alert.Type != c.eventType ||
-		(alert.Type != "project.alert.opened" && alert.Type != "project.alert.resolved") ||
-		alert.Tenant != c.tenant || alert.Project != c.project || !identifier.MatchString(alert.Rule) ||
-		alert.Revision <= 0 || alert.OccurredAt.IsZero() {
+	alert, ok := readAlertDeliveryEvent(c)
+	if !ok || alert.Revision <= 0 {
 		return settlement{state: "failed", reason: "invalid_alert_mail"}
 	}
 	subject := "Alert opened"
@@ -134,6 +119,9 @@ func (m *mailDestination) send(ctx context.Context, c claim) settlement {
 		m.config.From, strings.Join(m.config.To, ",\r\n "), alert.OccurredAt.UTC().Format(time.RFC1123Z),
 		alert.ID, "cloud-manager.invalid", subject, alert.Tenant, alert.Project, alert.AlertID, alert.Revision, alert.Rule)
 	// 邮件只使用固定文案，避免将原始观测字段或站点路径写入正文。
+	if detail := alert.workloadDetail(); detail != "" {
+		message += detail + "\r\n"
+	}
 	if alert.Rule == "local_protection_schedule_unhealthy" {
 		switch alert.SourceStatus {
 		case "snapshot_count":

@@ -288,10 +288,11 @@ func TestAcceptanceAlertDeliveryRetry(t *testing.T) {
 }
 
 type capturedAlertDelivery struct {
-	SourceStatus string
-	EventType    string
-	ID           string
-	SHA          [32]byte
+	Rule, AlertID, ResolutionReason string
+	SourceStatus                    string
+	EventType                       string
+	ID                              string
+	SHA                             [32]byte
 }
 
 func failedAlertWebhook(t *testing.T) (*httptest.Server, *atomic.Bool, <-chan capturedAlertDelivery, string) {
@@ -304,8 +305,10 @@ func failedAlertWebhook(t *testing.T) (*httptest.Server, *atomic.Bool, <-chan ca
 		signed, err := webhook.VerifyHMAC(r, webhook.HMACConfig{Secret: []byte(secret), Header: "X-Webhook-Signature", Prefix: "v1=",
 			SignedFormat: webhook.PayloadTimestampBody, Replay: webhook.HMACReplayConfig{TimestampHeader: "X-Webhook-Timestamp"}})
 		var value struct {
-			ID, Type     string
-			SourceStatus string `json:"source_status"`
+			ID, Type, Rule   string
+			AlertID          string `json:"alert_id"`
+			ResolutionReason string `json:"resolution_reason"`
+			SourceStatus     string `json:"source_status"`
 		}
 		if err != nil || json.Unmarshal(signed.Body, &value) != nil || value.Type != r.Header.Get("X-Webhook-Event") ||
 			value.ID != r.Header.Get("X-Webhook-Delivery") {
@@ -314,7 +317,7 @@ func failedAlertWebhook(t *testing.T) (*httptest.Server, *atomic.Bool, <-chan ca
 			return
 		}
 		select {
-		case events <- capturedAlertDelivery{ID: value.ID, EventType: value.Type, SourceStatus: value.SourceStatus, SHA: sha256.Sum256(signed.Body)}:
+		case events <- capturedAlertDelivery{ID: value.ID, Rule: value.Rule, AlertID: value.AlertID, ResolutionReason: value.ResolutionReason, EventType: value.Type, SourceStatus: value.SourceStatus, SHA: sha256.Sum256(signed.Body)}:
 		default:
 			t.Error("unexpected webhook delivery")
 		}

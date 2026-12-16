@@ -11,31 +11,17 @@ import (
 	"time"
 )
 
-type alertDeliveryEvent struct {
-	ID, Type, Tenant, Project, Rule string
-	AlertID                         string    `json:"alert_id"`
-	OccurredAt                      time.Time `json:"occurred_at"`
-}
-
-func readAlertDeliveryEvent(c claim) (alertDeliveryEvent, bool) {
-	var event alertDeliveryEvent
-	if len(c.body) > 64<<10 || json.Unmarshal(c.body, &event) != nil || !publicID.MatchString(event.ID) ||
-		event.ID != c.id || event.Type != c.eventType || (event.Type != "project.alert.opened" && event.Type != "project.alert.resolved") ||
-		event.Tenant != c.tenant || event.Project != c.project || !identifier.MatchString(event.Tenant) ||
-		!identifier.MatchString(event.Project) || !identifier.MatchString(event.Rule) || !publicID.MatchString(event.AlertID) ||
-		event.OccurredAt.IsZero() {
-		return alertDeliveryEvent{}, false
-	}
-	return event, true
-}
-
 func chatAlertMessage(c claim) (string, bool) {
 	event, ok := readAlertDeliveryEvent(c)
 	if !ok {
 		return "", false
 	}
-	return fmt.Sprintf("[Cloud Manager] %s\nProject: %s/%s\nRule: %s\nAlert: %s\nDelivery: %s\nTime: %s",
-		event.Type, event.Tenant, event.Project, event.Rule, event.AlertID, event.ID, event.OccurredAt.UTC().Format(time.RFC3339)), true
+	message := fmt.Sprintf("[Cloud Manager] %s\nProject: %s/%s\nRule: %s\nAlert: %s\nDelivery: %s\nTime: %s",
+		event.Type, event.Tenant, event.Project, event.Rule, event.AlertID, event.ID, event.OccurredAt.UTC().Format(time.RFC3339))
+	if detail := event.workloadDetail(); detail != "" {
+		message += "\n" + detail
+	}
+	return message, true
 }
 
 func sendChatJSON(ctx context.Context, client *http.Client, c claim, endpoint string, headers http.Header, payload any, result any) (int, settlement) {

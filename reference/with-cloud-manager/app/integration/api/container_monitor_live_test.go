@@ -35,10 +35,12 @@ func TestLivePodmanMonitorPipeline(t *testing.T) {
 		t.Fatal(err)
 	}
 	send := diagnosticSender(t, api, actors)
+	verifyNotifications := watchPodmanNotifications(t, db, send)
 	send("POST", diagnosticsConnectorList, "admin", `{"id":"mac","agent":"agent"}`, 201, nil)
 	server := httptest.NewTLSServer(api)
 	defer server.Close()
 	assertLiveContainerMonitor(t, db, server, actors["agent"], send, fixture, "container_sources", "podman", true)
+	verifyNotifications()
 }
 
 func assertLiveContainerMonitor(t *testing.T, db *sql.DB, server *httptest.Server, token string,
