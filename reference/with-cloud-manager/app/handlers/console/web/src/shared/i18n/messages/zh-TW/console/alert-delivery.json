@@ -3,6 +3,7 @@
   "alert_delivery.help": "查看傳送失敗紀錄，並將符合條件的通知重新排入原接收端的佇列。",
   "alert_delivery.history": "重送記錄",
   "alert_delivery.receiver": "接收端",
+  "alert_delivery.filter_results": "篩選告警傳送紀錄",
   "alert_delivery.failed_at": "失敗時間",
   "alert_delivery.failure": "失敗原因",
   "alert_delivery.requeued_at": "重送排入時間",

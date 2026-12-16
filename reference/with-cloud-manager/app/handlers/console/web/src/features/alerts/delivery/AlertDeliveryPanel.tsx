@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { projectURL } from '@/features/session/project'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
@@ -6,19 +6,36 @@ import { translate } from '@/shared/i18n/runtime'
 import { readDeliveryFailures, retryAlertDelivery, type AlertDeliveryFailure } from './api'
 import { DeliveryFailureTable } from './DeliveryFailureTable'
 
-export function AlertDeliveryPanel() {
+export function AlertDeliveryPanel({ reference = '' }: { reference?: string }) {
   const target = projectURL() + '/alert-delivery-failures'
   const [history, setHistory] = useState(false)
   const [cursor, setCursor] = useState('')
   const [generation, setGeneration] = useState(0)
   const [notice, setNotice] = useState('')
-  const params = new URLSearchParams({ view: history ? 'history' : 'failed' })
+  const [filters, setFilters] = useState(() => new URLSearchParams(/^[a-f0-9]{6}$/u.test(reference) ? { ref: reference } : {}))
+  const params = new URLSearchParams(filters)
+  params.set('view', history ? 'history' : 'failed')
   if (cursor) params.set('cursor', cursor)
   const url = target + '?' + params.toString()
   const select = (showHistory: boolean) => {
     setHistory(showHistory)
     setCursor('')
     setNotice('')
+  }
+  function applyFilters(next: URLSearchParams) {
+    setFilters(next)
+    setCursor('')
+    setNotice('')
+  }
+  function submitFilters(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const next = new URLSearchParams()
+    for (const field of ['ref', 'sink']) {
+      const value = data.get(field)
+      if (typeof value === 'string' && value) next.set(field, value)
+    }
+    applyFilters(next)
   }
   return <section aria-label={translate('alert_delivery.title')}>
     <h3>{translate('alert_delivery.title')}</h3>
@@ -28,6 +45,18 @@ export function AlertDeliveryPanel() {
       <button type="button" aria-pressed={history} onClick={() => select(true)}>{translate('alert_delivery.history')}</button>
       <button type="button" onClick={() => setGeneration((value) => value + 1)}>{translate('ui.refresh_list')}</button>
     </div>
+    <form key={filters.toString()} className="filters" onSubmit={submitFilters} aria-label={translate('alert_delivery.filter_results')}>
+      <label>{translate('alert_delivery.alert_ref')}
+        <input name="ref" defaultValue={filters.get('ref') ?? ''} maxLength={6} pattern="[a-f0-9]{6}" />
+      </label>
+      <label>{translate('alert_delivery.receiver')}
+        <input name="sink" defaultValue={filters.get('sink') ?? ''} maxLength={128} pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,127}" />
+      </label>
+      <div className="filter-actions">
+        <button type="submit">{translate('ui.filter')}</button>
+        {filters.size > 0 ? <button type="button" onClick={() => applyFilters(new URLSearchParams())}>{translate('ui.clear_filters')}</button> : null}
+      </div>
+    </form>
     {notice ? <p role="status">{notice}</p> : null}
     <DeliveryPage key={url + '/' + generation} path={url} target={target} history={history} paged={cursor !== ''}
       onPage={setCursor} onRetry={(id) => {

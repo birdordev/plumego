@@ -139,6 +139,39 @@ func TestAcceptanceAlertDeliveryRetry(t *testing.T) {
 		!smtp.RetryAvailable || smtp.HTTPStatus != nil || smtp.Reason != "smtp_rejected" || len(items) != 2 {
 		t.Fatalf("channel evidence mismatch: %+v", items)
 	}
+	reference := web.AlertID[len(web.AlertID)-6:]
+	filter := "ref=" + reference
+	var filtered, filteredNext, receiver alerts.AlertDeliveryPage
+	send("GET", projectDeliveryPath+"?limit=1&"+filter, "admin", "", 200, &filtered)
+	if len(filtered.Items) != 1 || filtered.Next == "" || filtered.Items[0].AlertID != web.AlertID {
+		t.Fatalf("filtered failures missing pagination: %+v", filtered)
+	}
+	pageQuery := "?limit=1&cursor=" + url.QueryEscape(filtered.Next)
+	send("GET", projectDeliveryPath+pageQuery+"&"+filter, "admin", "", 200, &filteredNext)
+	if len(filteredNext.Items) != 1 || filteredNext.Next != "" || filteredNext.Items[0].Sink == filtered.Items[0].Sink {
+		t.Fatalf("filtered page lost the other destination: %+v", filteredNext)
+	}
+	send("GET", projectDeliveryPath+pageQuery, "admin", "", 400, nil)
+	send("GET", projectDeliveryPath+pageQuery+"&"+filter+"&sink=retry-hook", "admin", "", 400, nil)
+	send("GET", projectDeliveryPath+"?"+filter+"&sink=retry-hook", "admin", "", 200, &receiver)
+	if len(receiver.Items) != 1 || receiver.Items[0].Sink != web.Sink || receiver.Items[0].ID != web.ID {
+		t.Fatalf("combined filter returned another destination or alert: %+v", receiver)
+	}
+	wrongReference := "000000"
+	if reference == wrongReference {
+		wrongReference = "ffffff"
+	}
+	var absent alerts.AlertDeliveryPage
+	send("GET", projectDeliveryPath+"?ref="+wrongReference, "admin", "", 200, &absent)
+	if len(absent.Items) != 0 || absent.Next != "" {
+		t.Fatalf("a different alert reference matched: %+v", absent)
+	}
+	send("GET", otherPath+"?"+filter+"&sink=retry-hook", "admin", "", 200, &other)
+	if len(other.Items) != 0 {
+		t.Fatalf("filtered failure escaped the project: %+v", other)
+	}
+	send("GET", projectDeliveryPath+"?ref=INVALID", "admin", "", 400, nil)
+	send("GET", projectDeliveryPath+"?sink=not%2Fa%2Fsink", "admin", "", 400, nil)
 	retrySuffix := func(item alerts.AlertDeliveryFailure) string { return "/" + item.Sink + "/" + item.ID + "/retry" }
 	retryBody := func(item alerts.AlertDeliveryFailure) string {
 		return workspaceJSON(t, map[string]time.Time{"failed_at": item.FailedAt})
@@ -198,6 +231,16 @@ func TestAcceptanceAlertDeliveryRetry(t *testing.T) {
 		if row.DeliveryStatus != "delivered" || row.RequeuedAt == nil || row.RetryAvailable {
 			t.Fatalf("history did not show current delivery evidence: %+v", row)
 		}
+	}
+	var receiverHistory alerts.AlertDeliveryPage
+	send("GET", projectDeliveryPath+"?view=history&"+filter+"&sink=retry-mail", "admin", "", 200, &receiverHistory)
+	if len(receiverHistory.Items) != 1 || receiverHistory.Items[0].Sink != smtp.Sink || receiverHistory.Items[0].AlertID != smtp.AlertID ||
+		receiverHistory.Items[0].DeliveryStatus != "delivered" {
+		t.Fatalf("history filter lost the matching retry: %+v", receiverHistory)
+	}
+	send("GET", projectDeliveryPath+"?view=history&ref="+wrongReference, "admin", "", 200, &absent)
+	if len(absent.Items) != 0 || absent.Next != "" {
+		t.Fatalf("history filter matched a different alert reference: %+v", absent)
 	}
 	var historyFirst, historyNext alerts.AlertDeliveryPage
 	send("GET", projectDeliveryPath+"?view=history&limit=1", "admin", "", 200, &historyFirst)

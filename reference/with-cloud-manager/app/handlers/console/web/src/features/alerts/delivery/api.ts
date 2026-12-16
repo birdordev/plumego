@@ -24,7 +24,7 @@ const failure = z.object({
   requeued_at: time.optional(),
   delivery_status: z.enum(['pending', 'delivered', 'failed', 'unavailable']),
 })
-const page = z.object({ items: z.array(failure).max(100), next: z.string().max(400).optional() })
+const page = z.object({ items: z.array(failure).max(100), next: z.string().max(512).optional() })
 const receipt = z.object({ sink, id: z.uuid(), failed_at: time, requeued_at: time })
 
 export type AlertDeliveryFailure = z.infer<typeof failure>

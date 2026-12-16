@@ -98,6 +98,10 @@ func alertDeliveryQuery(raw string) (alerts.AlertDeliveryQuery, error) {
 			}
 		case "cursor":
 			query.Cursor = entries[0]
+		case "ref":
+			query.Reference = entries[0]
+		case "sink":
+			query.Sink = entries[0]
 		case "limit":
 			query.Limit, err = strconv.Atoi(entries[0])
 			if err != nil || query.Limit < 1 || query.Limit > 100 {
@@ -116,6 +120,8 @@ func AlertDeliveryHints(hints map[string]openapi.Op, operation func(string, stri
 		{Name: "view", In: "query", Schema: openapi.String, Description: "failed (default) or history"},
 		{Name: "cursor", In: "query", Schema: openapi.String},
 		{Name: "limit", In: "query", Schema: openapi.Integer},
+		{Name: "ref", In: "query", Schema: openapi.String, Description: "Six lowercase hexadecimal characters from the end of the alert ID"},
+		{Name: "sink", In: "query", Schema: openapi.String, Description: "Exact registered destination identifier"},
 	}
 	hints["GET "+alertDeliveryRoute] = list
 	retry := operation("retryAlertDelivery", "200", "Requeue the failed alert for the registered destination, or return the existing receipt for the same failure", true)

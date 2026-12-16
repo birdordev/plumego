@@ -22,9 +22,11 @@ var ErrDeliveryRetryConflict = errors.New("alert delivery failure changed or is 
 var deliverySinkID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
 type AlertDeliveryQuery struct {
-	Cursor  string
-	Limit   int
-	History bool
+	Cursor    string
+	Limit     int
+	History   bool
+	Reference string
+	Sink      string
 }
 
 type AlertDeliveryPage struct {
@@ -55,7 +57,8 @@ type deliveryCursor struct {
 }
 
 func (q AlertDeliveryQuery) position() (deliveryCursor, error) {
-	if q.Limit < 1 || q.Limit > 100 || len(q.Cursor) > 400 {
+	if q.Limit < 1 || q.Limit > 100 || len(q.Cursor) > 512 ||
+		q.Reference != "" && !alertReference.MatchString(q.Reference) || q.Sink != "" && !deliverySinkID.MatchString(q.Sink) {
 		return deliveryCursor{}, ErrInvalid
 	}
 	if q.Cursor == "" {
@@ -63,7 +66,8 @@ func (q AlertDeliveryQuery) position() (deliveryCursor, error) {
 	}
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(q.Cursor)
 	parts := strings.Split(string(raw), "|")
-	if err != nil || len(parts) != 5 || parts[0] != q.view() || !deliverySinkID.MatchString(parts[2]) || !alertID.MatchString(parts[3]) {
+	if err != nil || (len(parts) != 5 && len(parts) != 7) || strings.Join(parts[5:], "|") != q.selection() ||
+		parts[0] != q.view() || !deliverySinkID.MatchString(parts[2]) || !alertID.MatchString(parts[3]) {
 		return deliveryCursor{}, ErrInvalid
 	}
 	at, err := time.Parse(time.RFC3339Nano, parts[1])
@@ -87,7 +91,17 @@ func (q AlertDeliveryQuery) cursor(last AlertDeliveryFailure) string {
 		at = *last.RequeuedAt
 	}
 	raw := strings.Join([]string{q.view(), at.Format(time.RFC3339Nano), last.Sink, last.ID, last.FailedAt.Format(time.RFC3339Nano)}, "|")
+	if selection := q.selection(); selection != "" {
+		raw += "|" + selection
+	}
 	return base64.RawURLEncoding.EncodeToString([]byte(raw))
+}
+
+func (q AlertDeliveryQuery) selection() string {
+	if q.Reference == "" && q.Sink == "" {
+		return ""
+	}
+	return q.Reference + "|" + q.Sink
 }
 
 func validDeliveryTime(at time.Time) bool {
@@ -121,10 +135,11 @@ const deliveryFailurePageSQL = `SELECT ` + deliveryFailureColumns + `,` + delive
 	FROM cmp_operation_event_sinks s
 	CROSS JOIN LATERAL (SELECT * FROM cmp_operation_event_outbox candidate
 		WHERE candidate.sink_id=s.sink_id AND candidate.alert_id IS NOT NULL AND candidate.failed_at IS NOT NULL
+		AND ($8='' OR right(candidate.alert_id::text,6)=$8)
 		AND ($3::timestamptz IS NULL OR (candidate.failed_at,candidate.sink_id,candidate.public_id)<($3,$4,$5::uuid))
 		ORDER BY candidate.failed_at DESC,candidate.public_id DESC LIMIT $6) o
 	JOIN cmp_project_alerts a ON (a.alert_id,a.tenant_id,a.project_id)=(o.alert_id,s.tenant_id,s.project_id)
-	WHERE (s.tenant_id,s.project_id)=($1,$2)
+	WHERE (s.tenant_id,s.project_id)=($1,$2) AND ($7='' OR s.sink_id=$7)
 	ORDER BY o.failed_at DESC,o.sink_id DESC,o.public_id DESC LIMIT $6`
 
 const deliveryRetryHistorySQL = `SELECT h.sink_id,h.event_id::text,h.alert_id::text,h.topic,h.channel,h.rule,h.attempts,h.failed_at,h.reason,
@@ -133,6 +148,7 @@ const deliveryRetryHistorySQL = `SELECT h.sink_id,h.event_id::text,h.alert_id::t
 	FROM cmp_project_alert_delivery_retries h
 	LEFT JOIN cmp_operation_event_outbox o ON (o.sink_id,o.public_id)=(h.sink_id,h.event_id) AND o.alert_id=h.alert_id
 	WHERE (h.tenant_id,h.project_id)=($1,$2)
+	  AND ($8='' OR h.sink_id=$8) AND ($9='' OR right(h.alert_id::text,6)=$9)
 	  AND ($3::timestamptz IS NULL OR (h.requeued_at,h.sink_id,h.event_id,h.failed_at)<($3,$4,$5::uuid,$6))
 	ORDER BY h.requeued_at DESC,h.sink_id DESC,h.event_id DESC,h.failed_at DESC LIMIT $7`
 
@@ -183,7 +199,7 @@ func (s Store) AlertDeliveryFailures(ctx context.Context, token string, scope id
 			stmt = deliveryRetryHistorySQL
 			args = append(args, failed)
 		}
-		rows, err := tx.QueryContext(ctx, stmt, append(args, query.Limit+1)...)
+		rows, err := tx.QueryContext(ctx, stmt, append(args, query.Limit+1, query.Sink, query.Reference)...)
 		if err != nil {
 			return err
 		}

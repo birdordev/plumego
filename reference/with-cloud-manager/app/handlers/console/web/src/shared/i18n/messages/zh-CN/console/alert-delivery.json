@@ -3,6 +3,7 @@
   "alert_delivery.help": "查看投递失败记录，并将符合条件的通知重新排入原接收端的队列。",
   "alert_delivery.history": "重投历史",
   "alert_delivery.receiver": "接收端",
+  "alert_delivery.filter_results": "筛选告警投递记录",
   "alert_delivery.failed_at": "失败时间",
   "alert_delivery.failure": "失败原因",
   "alert_delivery.requeued_at": "重投入队时间",

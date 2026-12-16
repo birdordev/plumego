@@ -3,6 +3,7 @@
   "alert_delivery.help": "View failed notifications and retry eligible deliveries to their original destination.",
   "alert_delivery.history": "Retry history",
   "alert_delivery.receiver": "Destination",
+  "alert_delivery.filter_results": "Filter alert deliveries",
   "alert_delivery.failed_at": "Failed at",
   "alert_delivery.failure": "Failure",
   "alert_delivery.requeued_at": "Queued again at",

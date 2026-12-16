@@ -35,7 +35,7 @@ export default function AlertsPage({ admin }: { admin: boolean }) {
     {admin && panel === 'rules' ? <AlertRulesPanel /> : null}
     {admin && panel === 'groups' ? <AlertGroupsPanel /> : null}
     {admin && panel === 'maintenance' ? <MaintenancePanel /> : null}
-    {admin && panel === 'delivery' ? <AlertDeliveryPanel /> : null}
+    {admin && panel === 'delivery' ? <AlertDeliveryPanel reference={new URLSearchParams(page.filters).get('ref') ?? ''} /> : null}
     <AlertsTable items={page.items} />
   </CollectionPage>
 }
