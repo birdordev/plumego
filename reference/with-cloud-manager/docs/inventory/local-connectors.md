@@ -60,6 +60,7 @@ cloud-manager local-connectors collect TENANT PROJECT dev-mac /absolute/private/
 cloud-manager local-connectors watch TENANT PROJECT dev-mac /absolute/private/connector.json
 ```
 
+- `mysql_instances` 可独立配置。[本地 MySQL 实例盘点](../operations/mysql-inventory.md)说明了所需权限、身份绑定和覆盖范围。
 - `docker` 可独立配置。使用受信任的本机操作查询目标 socket 及 Docker Engine ID，再录入配置。盘点只访问该 Unix socket，读取已批准 Compose 项目的容器、服务、网络和卷。项目及服务归集使用 Compose 标签。没有对应标签的外部卷和网络不进入项目快照。 [Docker Engine API](https://docs.docker.com/reference/api/engine/)
 - `colima` 和 `lima` 可分别配置或同时配置。Lima 使用相同的 `binary` 和 `names` 字段，执行 `limactl list --format json`。订阅范围由本机配置限定。配置 `colima_profile` 后，Docker Engine 归属该 Colima profile。 [Colima Profiles](https://colima.run/docs/profiles/) · [Lima CLI](https://lima-vm.io/docs/reference/limactl/)
 - 本机进程归集所有已配置来源，校验通过后一次提交完整快照。任一来源失联、Engine 身份不符或数据不完整时发送心跳，保留原快照及其时间。已知的离线虚拟机如需单独更新状态，可以将虚拟机和 Docker 配置分配给独立连接器。每轮结束后等待 20 秒。收到项目权限拒绝或连接器撤销时停止。

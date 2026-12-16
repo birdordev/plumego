@@ -1,0 +1,13 @@
+{
+  "mysql_inventory.title": "MySQL 实例",
+  "mysql_inventory.checked_at": "采集时间 {{0}}",
+  "mysql_inventory.unavailable": "MySQL 实例盘点不可用。",
+  "mysql_inventory.summary": "版本 {{0}} · {{1}}",
+  "mysql_inventory.super_read_only": "超级只读",
+  "mysql_inventory.read_only": "只读",
+  "mysql_inventory.read_write": "读写",
+  "mysql_inventory.coverage": "展示采集账号可见的 {{1}} 个数据库中的 {{0}} 个。",
+  "mysql_inventory.database": "数据库",
+  "mysql_inventory.charset": "字符集",
+  "mysql_inventory.collation": "排序规则"
+}

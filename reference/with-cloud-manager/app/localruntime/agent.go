@@ -363,6 +363,8 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 	items = append(items, protection...)
 	archives, archiveErr := collectMySQLArchiveHealth(config.MySQLArchiveSources, time.Now())
 	items = append(items, archives...)
+	mysql, mysqlErr := collectMySQLInventory(ctx, config.MySQLInventorySources)
+	items = append(items, mysql...)
 	wal, walErr := collectPostgresWALHealth(ctx, config.PostgresWALSources)
 	items = append(items, wal...)
 	postgres, postgresErr := collectPostgresInventory(ctx, config.PostgresInventorySources)
@@ -371,5 +373,5 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 	if !(Report{Sequence: 1, Resources: &items}).valid() {
 		return nil, errObservation
 	}
-	return items, errors.Join(registryErr, serviceErr, protectionErr, archiveErr, walErr, postgresErr)
+	return items, errors.Join(registryErr, serviceErr, protectionErr, archiveErr, walErr, postgresErr, mysqlErr)
 }

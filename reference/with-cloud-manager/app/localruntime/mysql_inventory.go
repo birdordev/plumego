@@ -1,0 +1,180 @@
+package localruntime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	mysqlInventoryKind = "mysql-instance"
+	maxMySQLInstances  = 4
+	maxMySQLDatabases  = 64
+)
+
+var (
+	mysqlServerUUID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+	mysqlVersion    = regexp.MustCompile(`^8\.(0|4)\.[0-9]{1,3}(-[A-Za-z0-9.+~_-]{1,64})?$`)
+	mysqlIdentifier = regexp.MustCompile(`^[a-zA-Z0-9_]{1,64}$`)
+)
+
+type mysqlInventorySource struct {
+	Name         string `json:"name"`
+	MySQL        string `json:"mysql"`
+	Socket       string `json:"socket"`
+	DefaultsFile string `json:"defaults_file"`
+	ServerUUID   string `json:"server_uuid"`
+}
+
+type MySQLInventory struct {
+	Status    string                  `json:"status"`
+	CheckedAt time.Time               `json:"checked_at"`
+	Instance  *MySQLInstanceInventory `json:"instance,omitempty"`
+}
+
+type MySQLInstanceInventory struct {
+	Version       string          `json:"version"`
+	ReadOnly      bool            `json:"read_only"`
+	SuperReadOnly bool            `json:"super_read_only"`
+	DatabaseCount int             `json:"database_count"`
+	Databases     []MySQLDatabase `json:"databases"`
+}
+
+type MySQLDatabase struct {
+	Name      string `json:"name"`
+	Charset   string `json:"charset"`
+	Collation string `json:"collation"`
+}
+
+var mysqlInventorySQL = fmt.Sprintf(`
+WITH visible_databases AS (
+	SELECT SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME
+	FROM information_schema.SCHEMATA
+	WHERE BINARY SCHEMA_NAME NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')
+), sample AS (
+	SELECT * FROM visible_databases ORDER BY BINARY SCHEMA_NAME LIMIT %d
+)
+SELECT /*+ MAX_EXECUTION_TIME(4000) */ JSON_OBJECT(
+	'server_uuid', @@GLOBAL.server_uuid, 'version', @@GLOBAL.version,
+	'read_only', IF(@@GLOBAL.read_only, CAST('true' AS JSON), CAST('false' AS JSON)),
+	'super_read_only', IF(@@GLOBAL.super_read_only, CAST('true' AS JSON), CAST('false' AS JSON)),
+	'database_count', (SELECT COUNT(*) FROM visible_databases),
+	'databases', COALESCE((SELECT JSON_ARRAYAGG(JSON_OBJECT(
+		'name', SCHEMA_NAME, 'charset', DEFAULT_CHARACTER_SET_NAME,
+		'collation', DEFAULT_COLLATION_NAME
+	)) FROM sample), JSON_ARRAY())
+)`, maxMySQLDatabases)
+
+func validMySQLInventorySources(sources []mysqlInventorySource) bool {
+	if len(sources) > maxMySQLInstances {
+		return false
+	}
+	names := make(map[string]bool, len(sources))
+	identities := make(map[string]bool, len(sources))
+	for _, source := range sources {
+		if names[source.Name] || identities[source.ServerUUID] || !protectionScheduleName.MatchString(source.Name) ||
+			!cleanAbsolute(source.MySQL) || !cleanAbsolute(source.Socket) || !cleanAbsolute(source.DefaultsFile) ||
+			!mysqlServerUUID.MatchString(source.ServerUUID) {
+			return false
+		}
+		names[source.Name] = true
+		identities[source.ServerUUID] = true
+	}
+	return true
+}
+
+func readMySQLInventory(ctx context.Context, source mysqlInventorySource) (*MySQLInstanceInventory, error) {
+	if _, err := privateFile(source.DefaultsFile, 8<<10); err != nil {
+		return nil, fmt.Errorf("%w: MySQL inventory options unavailable", errObservation)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, source.MySQL, "--defaults-file="+source.DefaultsFile, "--no-login-paths",
+		"--protocol=SOCKET", "--socket="+source.Socket, "--connect-timeout=3", "--local-infile=OFF",
+		"--batch", "--raw", "--skip-column-names", "--default-character-set=utf8mb4", "--execute", mysqlInventorySQL)
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "TZ=UTC"}
+	cmd.WaitDelay = time.Second
+	out := limitedOutput{left: 128 << 10}
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("%w: MySQL inventory query failed", errObservation)
+	}
+	var result struct {
+		ServerUUID string `json:"server_uuid"`
+		MySQLInstanceInventory
+	}
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil || !utf8.Valid(out.Bytes()) || len(result.Databases) > maxMySQLDatabases {
+		return nil, fmt.Errorf("%w: invalid MySQL inventory", errObservation)
+	}
+	if result.ServerUUID != source.ServerUUID {
+		return nil, fmt.Errorf("%w: MySQL instance identity mismatch", errObservation)
+	}
+	slices.SortFunc(result.Databases, func(a, b MySQLDatabase) int { return strings.Compare(a.Name, b.Name) })
+	if !result.MySQLInstanceInventory.valid() {
+		return nil, fmt.Errorf("%w: invalid MySQL inventory", errObservation)
+	}
+	return &result.MySQLInstanceInventory, nil
+}
+
+func collectMySQLInventory(ctx context.Context, sources []mysqlInventorySource) ([]Resource, error) {
+	items := make([]Resource, len(sources))
+	failures := make([]error, len(sources))
+	var group sync.WaitGroup
+	for i, source := range sources {
+		group.Go(func() {
+			instance, err := readMySQLInventory(ctx, source)
+			observation := &MySQLInventory{Status: "observed", CheckedAt: time.Now().UTC(), Instance: instance}
+			state := "running"
+			if err != nil {
+				observation.Status, state = "unavailable", "unknown"
+				failures[i] = fmt.Errorf("%s: %w", source.Name, err)
+			}
+			items[i] = Resource{ID: mysqlInventoryKind + "/" + source.Name, Kind: mysqlInventoryKind,
+				Name: source.Name, State: state, MySQLInventory: observation}
+		})
+	}
+	group.Wait()
+	return items, errors.Join(failures...)
+}
+
+func (instance MySQLInstanceInventory) valid() bool {
+	if !mysqlVersion.MatchString(instance.Version) || instance.SuperReadOnly && !instance.ReadOnly ||
+		instance.Databases == nil || instance.DatabaseCount < 0 || instance.DatabaseCount > 1<<31-1 ||
+		len(instance.Databases) != min(maxMySQLDatabases, instance.DatabaseCount) {
+		return false
+	}
+	previous := ""
+	for _, db := range instance.Databases {
+		if db.Name <= previous || !utf8.ValidString(db.Name) || utf8.RuneCountInString(db.Name) > 64 ||
+			strings.ContainsRune(db.Name, 0) || !mysqlIdentifier.MatchString(db.Charset) || !mysqlIdentifier.MatchString(db.Collation) {
+			return false
+		}
+		previous = db.Name
+	}
+	return true
+}
+
+func validMySQLInventoryResource(item Resource) bool {
+	observation := item.MySQLInventory
+	if observation == nil || observation.CheckedAt.IsZero() || !protectionScheduleName.MatchString(item.Name) ||
+		item.ID != mysqlInventoryKind+"/"+item.Name || item.Parent != "" || item.Runtime != "" ||
+		item.Utilization != nil || item.CPU != 0 || item.CPUMilli != 0 || item.MemoryBytes != 0 || item.DiskBytes != 0 {
+		return false
+	}
+	switch observation.Status {
+	case "observed":
+		return item.State == "running" && observation.Instance != nil && observation.Instance.valid()
+	case "unavailable":
+		return item.State == "unknown" && observation.Instance == nil
+	default:
+		return false
+	}
+}

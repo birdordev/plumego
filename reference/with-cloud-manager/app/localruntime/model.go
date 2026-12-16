@@ -52,6 +52,7 @@ type Report struct {
 }
 
 type Resource struct {
+	MySQLInventory      *MySQLInventory              `json:"mysql_inventory,omitempty"`
 	PostgresInventory   *PostgresInventory           `json:"postgres_inventory,omitempty"`
 	PostgresWAL         *PostgresWALObservation      `json:"postgres_wal,omitempty"`
 	Protection          *ProtectionObservation       `json:"protection,omitempty"`
@@ -87,7 +88,7 @@ func (report Report) valid() bool {
 	}
 	parents := make(map[string]string, len(resources))
 	fleets := make(map[string]struct{})
-	registryCount, protectionCount, mysqlArchiveCount, postgresWALCount, postgresInventoryCount := 0, 0, 0, 0, 0
+	registryCount, protectionCount, mysqlArchiveCount, postgresWALCount, postgresInventoryCount, mysqlInventoryCount := 0, 0, 0, 0, 0, 0
 	for _, item := range resources {
 		if !item.valid() {
 			return false
@@ -104,6 +105,12 @@ func (report Report) valid() bool {
 		if item.Kind == protectionScheduleKind {
 			protectionCount++
 			if protectionCount > maxProtectionStatuses {
+				return false
+			}
+		}
+		if item.Kind == mysqlInventoryKind {
+			mysqlInventoryCount++
+			if mysqlInventoryCount > maxMySQLInstances {
 				return false
 			}
 		}
@@ -162,6 +169,10 @@ func (item Resource) valid() bool {
 		}
 	case postgresWALKind:
 		if !validPostgresWALResource(item) {
+			return false
+		}
+	case mysqlInventoryKind:
+		if !validMySQLInventoryResource(item) {
 			return false
 		}
 	case mysqlArchiveKind:
@@ -254,7 +265,7 @@ func (item Resource) valid() bool {
 	if item.Registry != nil && item.Kind != registryProfileKind || item.Protection != nil && item.Kind != protectionScheduleKind {
 		return false
 	}
-	if item.PostgresInventory != nil && item.Kind != postgresInventoryKind {
+	if item.PostgresInventory != nil && item.Kind != postgresInventoryKind || item.MySQLInventory != nil && item.Kind != mysqlInventoryKind {
 		return false
 	}
 	if item.MySQLArchive != nil && item.Kind != mysqlArchiveKind || item.PostgresWAL != nil && item.Kind != postgresWALKind {

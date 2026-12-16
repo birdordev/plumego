@@ -1,0 +1,13 @@
+{
+  "mysql_inventory.title": "MySQL 執行個體",
+  "mysql_inventory.checked_at": "採集時間 {{0}}",
+  "mysql_inventory.unavailable": "無法取得 MySQL 執行個體清冊。",
+  "mysql_inventory.summary": "版本 {{0}} · {{1}}",
+  "mysql_inventory.super_read_only": "超級唯讀",
+  "mysql_inventory.read_only": "唯讀",
+  "mysql_inventory.read_write": "讀寫",
+  "mysql_inventory.coverage": "顯示採集帳號可見的 {{1}} 個資料庫中的 {{0}} 個。",
+  "mysql_inventory.database": "資料庫",
+  "mysql_inventory.charset": "字元集",
+  "mysql_inventory.collation": "定序"
+}

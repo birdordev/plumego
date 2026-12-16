@@ -1,0 +1,13 @@
+{
+  "mysql_inventory.title": "MySQL instances",
+  "mysql_inventory.checked_at": "Checked at {{0}}",
+  "mysql_inventory.unavailable": "MySQL inventory unavailable.",
+  "mysql_inventory.summary": "Version {{0}} · {{1}}",
+  "mysql_inventory.super_read_only": "Super read-only",
+  "mysql_inventory.read_only": "Read-only",
+  "mysql_inventory.read_write": "Read/write",
+  "mysql_inventory.coverage": "Showing {{0}} of {{1}} databases visible to the collector.",
+  "mysql_inventory.database": "Database",
+  "mysql_inventory.charset": "Character set",
+  "mysql_inventory.collation": "Collation"
+}

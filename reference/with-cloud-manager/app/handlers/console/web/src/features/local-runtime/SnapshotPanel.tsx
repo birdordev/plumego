@@ -22,6 +22,7 @@ import { SnapshotResources } from './SnapshotResources'
 import { ProtectionStatusPanel } from './protection/ProtectionStatusPanel'
 import { MySQLArchiveStatusPanel } from './protection/MySQLArchiveStatusPanel'
 import { PostgresWALStatusPanel } from './protection/PostgresWALStatusPanel'
+import { MySQLInventoryPanel } from './databases/MySQLInventoryPanel'
 import { PostgresInventoryPanel } from './databases/PostgresInventoryPanel'
 
 export const connectorStates: Record<Connector['status'], string> = {
@@ -62,6 +63,7 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
   const session = sessionSnapshot()
   const protectionPanel = <>
     <ProtectionStatusPanel resources={resources} current={protectionCurrent} />
+    <MySQLInventoryPanel resources={resources} current={protectionCurrent} />
     <MySQLArchiveStatusPanel resources={resources} current={protectionCurrent} />
     <PostgresWALStatusPanel resources={resources} current={protectionCurrent} />
     <PostgresInventoryPanel resources={resources} current={protectionCurrent} connector={target}
@@ -152,6 +154,6 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
     {deliveryPanel}
     {protectionPanel}
     <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>
-    <SnapshotResources connector={target} resources={resources.filter((item) => item.kind !== 'protection-schedule' && item.kind !== 'mysql-binlog-archive' && item.kind !== 'postgres-wal-archive' && item.kind !== 'postgres-instance')} />
+    <SnapshotResources connector={target} resources={resources.filter((item) => item.kind !== 'protection-schedule' && item.kind !== 'mysql-binlog-archive' && item.kind !== 'postgres-wal-archive' && item.kind !== 'postgres-instance' && item.kind !== 'mysql-instance')} />
   </section>
 }

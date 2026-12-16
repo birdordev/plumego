@@ -1,0 +1,19 @@
+import { z } from 'zod'
+import { time } from '@/shared/api/fields'
+
+const instance = z.object({
+  version: z.string(),
+  read_only: z.boolean(),
+  super_read_only: z.boolean(),
+  database_count: z.number().int().nonnegative(),
+  databases: z.array(z.object({
+    name: z.string().min(1),
+    charset: z.string().min(1),
+    collation: z.string().min(1),
+  })).max(64),
+})
+
+export const mysqlInventory = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('observed'), checked_at: time, instance }),
+  z.object({ status: z.literal('unavailable'), checked_at: time }),
+])
