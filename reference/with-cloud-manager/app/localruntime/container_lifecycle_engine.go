@@ -125,6 +125,7 @@ func (p containerLifecycle) inspect(ctx context.Context, selector, network strin
 			Privileged, AutoRemove, PublishAllPorts bool
 			NetworkMode                             string
 			PortBindings                            map[string]json.RawMessage
+			RestartPolicy                           engineRestartPolicy
 		}
 		NetworkSettings struct {
 			Networks map[string]lifecycleNetworkEndpoint
@@ -146,6 +147,7 @@ func (p containerLifecycle) inspect(ctx context.Context, selector, network strin
 		!sameLifecycleImage(item.Image, p.ImageID) || labels[lifecycleOwnerLabel] != p.Name || labels[lifecycleSpecLabel] != p.artifact ||
 		!validLabel.MatchString(labels[lifecycleOperationLabel]) || item.HostConfig.Privileged || item.HostConfig.AutoRemove ||
 		item.HostConfig.PublishAllPorts || len(item.HostConfig.PortBindings) != 0 ||
+		!p.RestartPolicy.matchesEngine(item.HostConfig.RestartPolicy) ||
 		!p.matchesNetworks(item.HostConfig.NetworkMode, network, item.NetworkSettings.Networks) ||
 		len(p.Command) != 0 && !slices.Equal(item.Config.Cmd, p.Command) || len(item.Mounts) != len(p.Volumes) {
 		return lifecycleContainerState{}, ErrConflict
@@ -214,9 +216,10 @@ func (p containerLifecycle) createRequest(ctx context.Context, operation, networ
 		VolumeOptions        volumeOptions
 	}
 	type hostConfig struct {
-		NetworkMode string
-		SecurityOpt []string
-		Mounts      []mount
+		NetworkMode   string
+		SecurityOpt   []string
+		Mounts        []mount
+		RestartPolicy *engineRestartPolicy `json:",omitempty"`
 	}
 	input := struct {
 		Image      string
@@ -226,7 +229,7 @@ func (p containerLifecycle) createRequest(ctx context.Context, operation, networ
 	}{
 		Image: p.ImageID, Cmd: p.Command,
 		Labels:     map[string]string{lifecycleOwnerLabel: p.Name, lifecycleSpecLabel: p.artifact, lifecycleOperationLabel: operation},
-		HostConfig: hostConfig{NetworkMode: network, SecurityOpt: []string{"no-new-privileges"}},
+		HostConfig: hostConfig{NetworkMode: network, SecurityOpt: []string{"no-new-privileges"}, RestartPolicy: p.RestartPolicy.enginePolicy()},
 	}
 	for _, volume := range p.Volumes {
 		input.HostConfig.Mounts = append(input.HostConfig.Mounts, mount{"volume", volume.Name, volume.Destination, volume.ReadOnly, volumeOptions{true}})

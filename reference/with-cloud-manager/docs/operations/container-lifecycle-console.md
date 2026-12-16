@@ -21,3 +21,12 @@ Podman 的暂停和恢复要求目标容器具有可用的 cgroup。启用该能
 已有容器的写入都使用审批记录中的完整 ID。配置代次、依赖、状态或容器身份变更后须重新预检。回执丢失时，连接器通过只读检查对账。重启需要观察到同一个容器运行且运行代次发生变化。同名替换容器须重新预检。
 
 Podman 的命名卷依赖按原生创建时间识别，同一秒内重建也会使原计划失效。升级前生成且绑定旧卷摘要的待执行计划须重新预检。已授权的旧操作仍可只读核对。独立 Podman 卷移除也使用原生时间，重新创建同名卷后须另行审批。
+
+
+## 重启策略
+
+在站点私有配置中填写 `"restart_policy": {"name": "on-failure", "max_retries": 3}`，即可让引擎在进程异常退出时自动重试至多三次。`name` 支持 `no`、`on-failure`、`always` 和 `unless-stopped`。只有 `on-failure` 可填写非零 `max_retries`，范围为 1–100，省略或设为零表示交由引擎持续重试。策略的守护进程重启和手动停止语义以实际运行时为准。 [Docker 重启策略](https://docs.docker.com/engine/containers/start-containers-automatically/) · [Podman 容器创建](https://docs.podman.io/en/stable/markdown/podman-create.1.html)
+
+显式策略列入审批预览和配置摘要。创建后需从引擎读回同一策略。若站点在平台外改动策略，连接器拒绝后续受管操作和补报成功，待现场恢复批准配置后可再次核对。旧配置可继续省略该字段。部署时先升级 API 和控制台，再升级连接器并登记显式策略。
+
+使用一次性配置复验时，将 `CMP_TEST_CONTAINER_RESTART_PROFILE` 指向失败一次后能持续运行的容器，并为其设置带重试上限的 `on-failure` 策略。运行 `go test ./app/localruntime -run '^TestLiveContainerRestartPolicy$' -v`，核对创建回执、自动重启计数、停止和退役。

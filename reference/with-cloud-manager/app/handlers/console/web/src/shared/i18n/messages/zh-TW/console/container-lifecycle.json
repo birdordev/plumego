@@ -6,5 +6,11 @@
   "container_lifecycle.prepare": "預檢容器與相依資源",
   "container_lifecycle.waiting": "等待連接器核對容器、映像、網路和磁碟區。",
   "container_lifecycle.ineligible": "容器狀態、歸屬、相依資源或設定已變更。請重新整理清單並再次預檢。",
-  "container_lifecycle.unavailable": "連接器無法完成驗證。請檢查引擎連線後重試。"
+  "container_lifecycle.unavailable": "連接器無法完成驗證。請檢查引擎連線後重試。",
+  "container_lifecycle.restart_policy": "重新啟動策略",
+  "container_lifecycle.restart_limited": "失敗時重新啟動，最多 {{0}} 次",
+  "container_lifecycle.restart_on_failure": "失敗時重新啟動",
+  "container_lifecycle.restart_always": "一律重新啟動",
+  "container_lifecycle.restart_unless_stopped": "除非手動停止，否則重新啟動",
+  "container_lifecycle.restart_no": "不自動重新啟動"
 }

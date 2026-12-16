@@ -6,7 +6,7 @@ import type { ManagedContainerRuntime } from '../compose-catalog'
 import { ConnectorPreflightPanel } from '../ConnectorPreflightPanel'
 import { defineConnectorPreflight, type PreflightRequest } from '../connector-preflight-api'
 import { operationActionLabel } from '../labels'
-import { containerLifecycleAction, readContainerLifecycle, type ContainerLifecycleAction } from './schema'
+import { containerLifecycleAction, containerRestartPolicy, readContainerLifecycle, type ContainerLifecycleAction } from './schema'
 
 const kind = 'site-container-lifecycle'
 
@@ -18,6 +18,7 @@ const catalog = z.record(hash, z.strictObject({
   runtime: z.enum(['docker', 'podman']),
   container: label,
   generation: hash,
+  restart_policy: containerRestartPolicy.optional(),
 })).refine((targets) => Object.keys(targets).length <= 32)
 
 function lifecycleAPI(action: ContainerLifecycleAction, runtime?: ManagedContainerRuntime) {

@@ -17,10 +17,15 @@ const allowedSources: Record<ContainerLifecycleAction, readonly z.infer<typeof s
   retire: [],
 }
 
+export const containerRestartPolicy = z.strictObject({
+  name: z.enum(['no', 'on-failure', 'always', 'unless-stopped']),
+  max_retries: z.number().int().min(0).max(100).optional(),
+}).refine((policy) => policy.name === 'on-failure' || !policy.max_retries)
+
 const manifest = z.strictObject({
   runtime: z.enum(['docker', 'podman']), image_id: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
   network_id: hash.optional(), dependencies_sha256: hash, container_id: hash.optional(),
-  source_status: sourceStatus.optional(),
+  source_status: sourceStatus.optional(), restart_policy: containerRestartPolicy.optional(),
   volumes: z.array(z.strictObject({ name: label, destination: z.string().startsWith('/').max(150), read_only: z.boolean() })).max(8).optional(),
 })
 

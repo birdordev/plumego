@@ -34,6 +34,7 @@ import { readQuarantineManifest } from './quarantine/schema'
 import { readProjectReleaseManifest } from '../projects/release-schema'
 import { projectReleaseFields } from '../projects/ProjectReleaseFields'
 import { readRuntimeInstallPlan } from './project-runtime/schema'
+import { containerRestartPolicyLabel } from './container-lifecycle/restart-policy'
 import { readContainerLifecycle } from './container-lifecycle/schema'
 import { readEngineResourceBaseline } from './engine-resources/schema'
 
@@ -371,6 +372,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
       [translate('delivery.container_network'), container.network_id ? <code>{container.network_id}</code> : translate('delivery.container_network_none')],
       [translate('delivery.container_dependencies'), <code>{container.dependencies_sha256}</code>],
     )
+    if (container.restart_policy) fields.push([translate('container_lifecycle.restart_policy'), containerRestartPolicyLabel(container.restart_policy)])
     if (container.container_id) fields.push([translate('container_monitor.container_id'), <code>{container.container_id}</code>])
     if (container.source_status) fields.push([translate('container_lifecycle.source_status'),
       operationReceiptLabel(plan.kind, container.source_status === 'exited' ? 'stopped' : container.source_status)])

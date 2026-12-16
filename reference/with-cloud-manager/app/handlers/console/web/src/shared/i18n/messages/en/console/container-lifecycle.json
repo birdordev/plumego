@@ -6,5 +6,11 @@
   "container_lifecycle.prepare": "Check container and dependencies",
   "container_lifecycle.waiting": "Waiting for the connector to check the container, image, network, and volumes.",
   "container_lifecycle.ineligible": "The container state, ownership, dependencies, or profile changed. Refresh the list and run a new preflight.",
-  "container_lifecycle.unavailable": "The connector could not verify this request. Check the engine connection and retry."
+  "container_lifecycle.unavailable": "The connector could not verify this request. Check the engine connection and retry.",
+  "container_lifecycle.restart_policy": "Restart policy",
+  "container_lifecycle.restart_limited": "Restart on failure, up to {{0}} retries",
+  "container_lifecycle.restart_on_failure": "Restart on failure",
+  "container_lifecycle.restart_always": "Always restart",
+  "container_lifecycle.restart_unless_stopped": "Restart unless stopped",
+  "container_lifecycle.restart_no": "Do not restart"
 }

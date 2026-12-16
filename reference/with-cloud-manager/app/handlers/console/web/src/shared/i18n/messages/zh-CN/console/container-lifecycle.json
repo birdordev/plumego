@@ -6,5 +6,11 @@
   "container_lifecycle.prepare": "预检容器与依赖",
   "container_lifecycle.waiting": "等待连接器核对容器、镜像、网络和卷。",
   "container_lifecycle.ineligible": "容器状态、归属、依赖或配置已变化。请刷新列表并重新预检。",
-  "container_lifecycle.unavailable": "连接器无法完成核验。请检查引擎连接后重试。"
+  "container_lifecycle.unavailable": "连接器无法完成核验。请检查引擎连接后重试。",
+  "container_lifecycle.restart_policy": "重启策略",
+  "container_lifecycle.restart_limited": "失败时重启，最多 {{0}} 次",
+  "container_lifecycle.restart_on_failure": "失败时重启",
+  "container_lifecycle.restart_always": "始终重启",
+  "container_lifecycle.restart_unless_stopped": "除非手动停止，否则重启",
+  "container_lifecycle.restart_no": "不自动重启"
 }
