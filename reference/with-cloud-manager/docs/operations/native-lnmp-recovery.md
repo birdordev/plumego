@@ -50,3 +50,24 @@ CMP_TEST_NATIVE_DELIVERY_BINARY="$work/delivery.test" go test ./app/integration/
 ```
 
 每个场景独立生成源库转储和恢复点。连接器从预检、独立审批到目标恢复均通过测试控制台 API 协调。首次提交回执时注入 HTTP 503，停止连接器，确认中心仍在等待回执，再撤销本地恢复登记并模拟租约到期。重启后核对封存结果、写授权次数、台账筛选与项目告警。第二组把 RPO 预算设为零以触发超限。测试不切换生产流量，也不要求上线 Nginx 和 PHP。
+
+## 隔离副本接管与 HTTP 回退演练
+
+在一次性 Ubuntu 24.04 虚拟机上安装 MySQL 8.0 服务端、客户端和 mysqldump、Nginx、PHP-FPM 8.3、PHP MySQL 扩展。准备专用非特权账号 `drill`。测试控制进程需要 root 写入受保护配置并切换进程身份。仅在专用测试机上用可信源码构建，使用 root 持有且允许 `drill` 遍历的目录存放二进制。以下命令从云管模块目录执行。
+
+```sh
+set -eu
+work=$(mktemp -d /tmp/lnmp-test.XXXXXX)
+trap 'rm -f "$work/delivery.test" && rmdir "$work"' EXIT
+chmod 0711 "$work"
+go test -c -o "$work/delivery.test" ./app/delivery
+chmod 0755 "$work/delivery.test"
+CMP_TEST_LNMP_WEB=1 "$work/delivery.test" -test.run '^TestLiveRestoredLNMP$' -test.timeout=4m -test.v
+```
+
+1. 非特权子进程生成含 PHP 探针、网页和 MySQL 二进制样本的恢复点，恢复并封存。只把网站和离线数据库复制到新的运行目录。
+2. MySQL 仅监听私有 Unix 套接字，运行副本开启只读模式。PHP 以仅能查询样本表的数据库账号读回数据。Nginx 在回环地址随机端口提供服务。运行时路径由测试临时目录替代。
+3. 先提供维护页，再切换到网页样本错误的版本。验证候选版本的响应头、503 状态和样本错误正文，等待自动回退后复查维护页。
+4. 切换到正确副本，同一请求须读回原网页内容和数据库中的二进制样本。重复确认不能再次发送重载信号。最后以原恢复身份复核封存目录和报告。
+
+该用例通过进程信号执行 Nginx 重载，使用本地授权回调。控制台独立审批、systemd 服务托管、生产凭据轮换和外部流量切换须分别验证。配置仅适用于隔离演练，不可用作生产站点配置。

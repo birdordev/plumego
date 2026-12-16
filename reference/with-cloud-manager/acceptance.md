@@ -405,6 +405,8 @@
 
 ## 原生 Nginx 重载验收记录
 
+2026-12-17 在独立 Ubuntu 24.04 arm64 虚拟机运行 `TestLiveRestoredLNMP`。Nginx 1.24.0、PHP-FPM 8.3.6 与 MySQL 8.0.46 使用恢复点的运行副本。验证错误网页样本触发候选版本 HTTP 503 并回退维护页。正确版本切入后，同一请求读回恢复的网页和 MySQL 样本，重复确认未增加重载次数，原封存报告保持一致。另行通过在途请求排空、原生恢复封存和 Linux 静态检查。范围限回环入口和进程信号，未切换生产流量。对应质量规则第 17–25、26–31、42、45–47 项。[隔离副本接管与 HTTP 回退演练](docs/operations/native-lnmp-recovery.md#隔离副本接管与-http-回退演练)
+
 2026-12-17 在临时 Ubuntu 24.04.4 arm64、systemd 255、Nginx 1.24.0、PHP-FPM 8.3.6 和 MySQL 8.0.46 上，启用 `CMP_TEST_NATIVE_LNMP_APPROVAL=1`、`CMP_TEST_NATIVE_LNMP_TRAFFIC=1` 和 `CMP_TEST_NATIVE_LNMP_RECOVERY=1`，以 `-count=2` 连续运行 `TestLiveNativeLNMPReleaseApproval`。两轮分别耗时 61.42 秒、62.03 秒。验证配置先于校验清单替换后只读识别中断、按原计划续办、写授权期间重启 MySQL 拒绝派发、旧版 503 拒绝发布、新版 503 回退、重启与 USR1 轮转前后访问计数、联合恢复点校验和异实例 SQL 读回。此轮没有启用 Caddy。 [联合演练步骤](docs/operations/native-lnmp-gateway.md)
 
 同机运行 `TestLiveNativeNginxReloadDrainsAndRollsBack`，修复前健康版本重复执行后 HUP 计数由 1 增至 2。修复后保持 1，已加载的异常版本只发送回退所需的 HUP，旧流式请求完整结束。另用独立 PostgreSQL 验证审批、只读核对租约与续办写授权。对应质量规则第 17–25、26–31、36–40、42、45–47 项。

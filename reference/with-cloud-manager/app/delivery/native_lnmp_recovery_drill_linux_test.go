@@ -24,7 +24,7 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
-	profile, point := prepareNativeDrill(t, ctx, t.TempDir())
+	profile, point := prepareNativeDrill(t, ctx, t.TempDir(), false)
 	profile.ConsoleRecovery = os.Getenv("CMP_TEST_NATIVE_RECOVERY_DRILL_CONSOLE") == "1"
 	if profile.ConsoleRecovery {
 		profile.ProtectUntil = time.Now().UTC().Truncate(time.Second).Add(time.Hour)
@@ -185,13 +185,13 @@ func TestPrepareNativeRecoveryPoint(t *testing.T) {
 	if err := os.Mkdir(base, 0700); err != nil {
 		t.Fatal(err)
 	}
-	profile, _ := prepareNativeDrill(t, t.Context(), base)
+	profile, _ := prepareNativeDrill(t, t.Context(), base, false)
 	profile.ConsoleRecovery = true
 	profile.ProtectUntil = time.Now().UTC().Truncate(time.Second).Add(time.Hour)
 	writeNativeDrillFixture(t, filepath.Join(base, "profile.json"), profile)
 }
 
-func prepareNativeDrill(t *testing.T, ctx context.Context, base string) (SiteRecoveryDrillProfile, SiteRecoveryReceipt) {
+func prepareNativeDrill(t *testing.T, ctx context.Context, base string, web bool) (SiteRecoveryDrillProfile, SiteRecoveryReceipt) {
 	t.Helper()
 	if err := os.Chmod(base, 0700); err != nil {
 		t.Fatal(err)
@@ -210,7 +210,11 @@ func prepareNativeDrill(t *testing.T, ctx context.Context, base string) (SiteRec
 			t.Fatal(err)
 		}
 	}
-	for name, contents := range map[string]string{"index.html": nativeDrillFileSample, "assets.css": "body { color: black; }\n"} {
+	webFiles := map[string]string{"index.html": nativeDrillFileSample, "assets.css": "body { color: black; }\n"}
+	if web {
+		webFiles["readyz.php"] = restoredPHPProbe
+	}
+	for name, contents := range webFiles {
 		if err := os.WriteFile(filepath.Join(content, name), []byte(contents), 0600); err != nil {
 			t.Fatal(err)
 		}
