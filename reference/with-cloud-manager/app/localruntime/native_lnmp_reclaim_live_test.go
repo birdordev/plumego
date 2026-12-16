@@ -3,6 +3,9 @@ package localruntime
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,6 +39,11 @@ func verifyNativeReclaim(t *testing.T, site delivery.NativeLNMPProfile, point de
 		if len(reports) != 1 || reports[0].State != want || reports[0].ApprovalSHA != approved.Plan.SHA256 ||
 			(err != nil) != wantError {
 			t.Fatalf("reclamation state = %+v, error = %v, want %s, error=%t", reports, err, want, wantError)
+		}
+		observed, err := delivery.ObserveNativeLNMPReclaim(ctx, repository, point.Point.ID, approved.Plan.SHA256)
+		if err != nil || !observed.Valid() || observed.NativeLNMPReclaimResult != reports[0] ||
+			observed.RecoverySHA != point.SHA256 || observed.NotBefore.Before(*hold) {
+			t.Fatalf("read-only reclamation observation: %+v, %v", observed, err)
 		}
 	}
 	wait := func() {
@@ -86,6 +94,10 @@ func verifyNativeReclaim(t *testing.T, site delivery.NativeLNMPProfile, point de
 		t.Fatal(err)
 	}
 	apply(next)
+	previous, err := delivery.ObserveNativeLNMPReclaim(ctx, repository, point.Point.ID, approved.Plan.SHA256)
+	if err != nil || previous.State != "cancelled" || previous.ApprovalSHA != approved.Plan.SHA256 {
+		t.Fatalf("rearming replaced the previous cancellation evidence: %+v %v", previous, err)
+	}
 	approved = next
 	wait()
 	restore := tamperNativeRecoveryPayload(t, filepath.Join(repository, point.Point.NativeLNMP.Configuration.Manifest.ID, "payload"))
@@ -115,6 +127,7 @@ func verifyNativeReclaim(t *testing.T, site delivery.NativeLNMPProfile, point de
 	}
 	tick("reclaimed", false)
 	tick("reclaimed", false)
+	verifyNativeReclaimPublication(t, repository, point.Point.ID, approved.Plan.SHA256)
 	for _, path := range []string{directory, detached} {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("site directory was not reclaimed: %v", err)
@@ -140,4 +153,62 @@ func verifyNativeReclaim(t *testing.T, site delivery.NativeLNMPProfile, point de
 		t.Fatalf("restore website from reclaimed source: %q %v", body, err)
 	}
 	return approved
+}
+
+func verifyNativeReclaimPublication(t *testing.T, repository, point, approval string) {
+	t.Helper()
+	const operation = "retirement-fixture"
+	const token = "fixture-reclaim-token"
+	reports := make(chan nativeReclaimBatch, 1)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/site/native-lnmp-reclaims" || r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "unexpected request", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			page := nativeReclaimWorkPage{Items: []nativeReclaimWork{{Operation: operation, Point: point, Approval: approval}}}
+			if err := json.NewEncoder(w).Encode(map[string]any{"data": page}); err != nil {
+				t.Error(err)
+			}
+		case http.MethodPut:
+			var batch nativeReclaimBatch
+			if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
+				t.Error(err)
+				http.Error(w, "invalid report", http.StatusBadRequest)
+				return
+			}
+			reports <- batch
+			if err := json.NewEncoder(w).Encode(map[string]any{"data": struct{}{}}); err != nil {
+				t.Error(err)
+			}
+		default:
+			http.Error(w, "unexpected method", http.StatusMethodNotAllowed)
+		}
+	}))
+	defer server.Close()
+	target, err := url.Parse(server.URL + "/site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte(token), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := agent{target: target, transport: server.Client().Transport,
+		config: collectorConfig{TokenFile: tokenFile, NativeLNMPReclaimRepositories: []string{repository}}}
+	var after string
+	if err := a.pollNativeLNMPReclaims(t.Context(), &after); err != nil {
+		t.Fatalf("publish reclaim observation from the connector: %v", err)
+	}
+	select {
+	case batch := <-reports:
+		if len(batch.Items) != 1 || batch.Items[0].Operation != operation || batch.Items[0].ApprovalSHA != approval ||
+			batch.Items[0].State != "reclaimed" || !batch.Items[0].Valid() {
+			t.Fatalf("connector sent an unrelated reclaim observation: %+v", batch)
+		}
+	default:
+		t.Fatal("connector did not publish the persisted reclaim outcome")
+	}
 }

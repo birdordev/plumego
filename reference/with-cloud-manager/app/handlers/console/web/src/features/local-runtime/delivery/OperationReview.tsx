@@ -12,6 +12,7 @@ import { PlanDetails } from './PlanDetails'
 import { nativeLNMPProvisionReceiptFields } from './native-lnmp/provision-fields'
 import { nativeLNMPReleaseFields } from './native-lnmp/NativeLNMPReleaseFields'
 import { RecoveryEvidence } from './RecoveryEvidence'
+import { NativeReclaimStatus } from './retirement/NativeReclaimStatus'
 import { readGatewayRetirement } from './gateway-retirement'
 import { readPVCRecoveryPlan } from './pvcRecovery'
 import { readMySQLPITRPlan, readPostgresPITRPlan } from './pitr'
@@ -148,6 +149,8 @@ export function OperationReview({ target, entry, saved }: { target: string; entr
     {receipt?.compose && (receipt.compose.uninstall
       ? <ComposeUninstallDetails resources={receipt.compose.uninstall} complete />
       : <ComposeDeploymentDetails evidence={receipt.compose} />)}
+    {completedRetirement && completedRetirement.native_reclaim_tree_sha256 &&
+      <NativeReclaimStatus target={target + '/' + encodeURIComponent(entry.id)} />}
     {completedRetirement && <p role="status">{completedRetirement.reclaim_runtime ?
       translate('delivery.retirement_verified_reclaimed') : translate('delivery.retirement_verified_stopped')}</p>}
     {completedRecovery && (receipt?.recovery ? <RecoveryEvidence evidence={receipt.recovery} /> :

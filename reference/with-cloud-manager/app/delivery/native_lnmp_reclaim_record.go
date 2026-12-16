@@ -62,8 +62,11 @@ func nativeReclaimName(id string) string {
 }
 
 func readNativeReclaimJob(root *os.Root, point string) (nativeReclaimJob, error) {
+	return readNativeReclaimRecord(root, nativeReclaimName(point), point)
+}
+
+func readNativeReclaimRecord(root *os.Root, name, point string) (nativeReclaimJob, error) {
 	var job nativeReclaimJob
-	name := nativeReclaimName(point)
 	info, err := root.Lstat(name)
 	if err != nil {
 		return job, err
@@ -83,6 +86,25 @@ func readNativeReclaimJob(root *os.Root, point string) (nativeReclaimJob, error)
 		return job, errors.Join(errNativeReclaim, err)
 	}
 	return job, nil
+}
+
+func nativeReclaimHistoryName(approval string) string {
+	return ".retired-native-reclaim-" + approval + ".json"
+}
+
+func archiveNativeReclaimCancellation(root *os.Root, job nativeReclaimJob) error {
+	name := nativeReclaimHistoryName(job.ApprovalSHA)
+	err := root.Link(nativeReclaimName(job.RecoveryPoint), name)
+	if errors.Is(err, os.ErrExist) {
+		raw, readErr := readSiteDestination(root, name)
+		expected, encodeErr := json.Marshal(job)
+		if readErr != nil || encodeErr != nil || !bytes.Equal(raw, expected) {
+			return errors.Join(errNativeReclaim, readErr, encodeErr)
+		}
+	} else if err != nil {
+		return err
+	}
+	return syncWorkspaceFolder(root)
 }
 
 func (j nativeReclaimJob) write(root *os.Root, replace bool) error {
@@ -129,6 +151,7 @@ func (g *Gateway) approvedNativeReclaim(ctx context.Context, repo *snapshotRepos
 	if !execute {
 		return false, false, nil
 	}
+	previous := job
 	tree, err := g.nativeReclaimDirectory(release.site)
 	if err != nil {
 		return false, false, err
@@ -158,6 +181,11 @@ func (g *Gateway) approvedNativeReclaim(ctx context.Context, repo *snapshotRepos
 	}
 	if err := errors.Join(authorize(ctx), ctx.Err()); err != nil {
 		return false, false, err
+	}
+	if rearm {
+		if err := archiveNativeReclaimCancellation(root, previous); err != nil {
+			return false, true, err
+		}
 	}
 	if err := job.write(root, rearm); err != nil {
 		return false, true, err

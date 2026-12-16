@@ -31,6 +31,12 @@ site-delivery native-lnmp-reclaim-cancel -repository "$repository" -id "$point" 
 
 手动检查同样执行符合条件的任务，并输出 `scheduled`、`reclaiming`、`reclaimed` 或 `cancelled` 回执。源目录回收后，连接器可以按同一审批摘要对账。移动站点目录前，站点管理员可用原审批摘要取消。需要继续回收时，应重新预检、审批并设置未来的保护日期。回收待执行或正在执行时，恢复点须继续保留。已回收或已取消且保护期结束后，可以按仓库策略另行退役恢复点。
 
+### 在控制台核对回收状态
+
+应用迁移 `0476_local_native_lnmp_reclaim_status` 后，升级中心 API、控制台、站点连接器和回收定时器。将定时器使用的仓库绝对路径加入连接器的 `native_lnmp_reclaim_repositories`，最多 8 个。连接器在 `watch` 模式按批读取退役审批对应的站点回执。中心核对审批摘要、恢复点摘要及已经批准的目录身份。采集路径只读取回执和保护记录。
+
+在已完成的站点退役操作详情查看回收状态、最早回收时间和回执更新时间。首次成功采集前显示「等待站点回执」。到期后仍显示「已安排回收」时，可查看站点的回收定时器日志定位阻塞。取消后重新审批会归档旧回执，每次审批独立显示结果。终态在中心保留，迟到的采集结果不会让它退回待回收。
+
 设 `CMP_TEST_NATIVE_LNMP_RECLAIM=1` 复用站点退役夹具，演练到期执行、内容变更拦截、取消后重新审批、挂载拦截和移动后的断点恢复。
 
 在隔离系统中，将 `TMPDIR` 指向 root 管理、systemd 单元可访问的测试目录，例如 `/var/lib/plumego-fixture`。设置 `CMP_TEST_NATIVE_LNMP_APPROVAL=1`、`CMP_TEST_NATIVE_LNMP_RETIREMENT=1` 和 `CMP_TEST_DELIVERY_CADDY`，运行 `go test ./app/localruntime -run '^TestLiveNativeLNMPReleaseApproval$' -v`。夹具同时生成真实 MySQL 联合恢复点，并使用 Caddy 验证摘流、中断、重审批及继续停机。

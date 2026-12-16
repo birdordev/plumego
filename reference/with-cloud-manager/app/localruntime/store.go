@@ -162,6 +162,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, ProjectReleasePreflightMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, NativeLNMPReclaimStatusMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, NativeLNMPProvisionPreflightMigration); err != nil {
 		return err
 	}

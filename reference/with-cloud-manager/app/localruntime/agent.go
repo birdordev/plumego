@@ -123,6 +123,12 @@ func (a agent) watch(ctx context.Context, output io.Writer, feeds []*podFeed) er
 	if a.config.ProjectLogJournalctl != "" {
 		monitor("native project diagnostics reported an error", 3*time.Second, false, a.pollProjectLogs)
 	}
+	if len(a.config.NativeLNMPReclaimRepositories) > 0 {
+		var after string
+		monitor("native LNMP reclamation observation reported an error", 20*time.Second, false, func(ctx context.Context) error {
+			return a.pollNativeLNMPReclaims(ctx, &after)
+		})
+	}
 	if a.journal != nil && len(a.config.NativeLNMPProvisions) > 0 {
 		monitor("native LNMP provision preflight reported an error", 3*time.Second, false, a.pollNativeLNMPProvisionPreflights)
 	}

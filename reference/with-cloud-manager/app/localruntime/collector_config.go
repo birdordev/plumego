@@ -80,6 +80,8 @@ type collectorConfig struct {
 	Docker                    *dockerSource              `json:"docker,omitempty"`
 	Colima                    *vmSource                  `json:"colima,omitempty"`
 	Lima                      *vmSource                  `json:"lima,omitempty"`
+
+	NativeLNMPReclaimRepositories []string `json:"native_lnmp_reclaim_repositories,omitempty"`
 }
 
 type vmSource struct {
@@ -114,14 +116,14 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && cfg.LinuxHost == nil && len(cfg.KubernetesProfiles) == 0 && len(cfg.RegistryProfiles) == 0 &&
 			len(cfg.ContainerSources) == 0 && len(cfg.ContainerdSources) == 0 && len(cfg.WebsiteTraffic) == 0 && len(cfg.ProtectionStatuses) == 0 && len(cfg.MySQLArchiveSources) == 0 && len(cfg.PostgresWALSources) == 0 && len(cfg.PostgresInventorySources) == 0 && len(cfg.MySQLInventorySources) == 0 && len(cfg.WebsiteCertificates) == 0 && len(cfg.Workspaces) == 0 &&
 			len(cfg.IntegritySources) == 0 && len(cfg.MalwareSources) == 0 && len(cfg.FirewallScans) == 0 && len(cfg.FirewallChanges) == 0 && len(cfg.GatewayReleaseProfiles) == 0 && len(cfg.QuarantineApprovals) == 0 && len(cfg.PodmanResources) == 0 && len(cfg.DockerResources) == 0 && len(cfg.SiteRecoveryDrills) == 0 && len(cfg.ProjectRuntimes) == 0 && len(cfg.ProjectReleases) == 0 && cfg.ProjectRegistry == "" &&
-			len(cfg.ContainerLifecycles) == 0 && len(cfg.NativeLNMPReleases) == 0 && cfg.NativeLNMPPackageProfile == "" && len(cfg.NativeLNMPDatabases) == 0 && len(cfg.NativeLNMPProvisions) == 0 && !cfg.hasCertificateOperations() && len(cfg.PVCRecoveries) == 0 && len(cfg.PostgresPITR) == 0 && len(cfg.MySQLPITR) == 0 && len(cfg.KeeperApprovals) == 0 && len(cfg.ClickHouseRestores) == 0 && len(cfg.CacheAOFRestores) == 0 && len(cfg.PodmanCompose) == 0) ||
+			len(cfg.ContainerLifecycles) == 0 && len(cfg.NativeLNMPReleases) == 0 && cfg.NativeLNMPPackageProfile == "" && len(cfg.NativeLNMPDatabases) == 0 && len(cfg.NativeLNMPProvisions) == 0 && len(cfg.NativeLNMPReclaimRepositories) == 0 && !cfg.hasCertificateOperations() && len(cfg.PVCRecoveries) == 0 && len(cfg.PostgresPITR) == 0 && len(cfg.MySQLPITR) == 0 && len(cfg.KeeperApprovals) == 0 && len(cfg.ClickHouseRestores) == 0 && len(cfg.CacheAOFRestores) == 0 && len(cfg.PodmanCompose) == 0) ||
 		cfg.FirewallScanKeyFile != "" && (!cleanAbsolute(cfg.FirewallScanKeyFile) || len(cfg.FirewallScans) == 0) ||
 		cfg.LinuxHost != nil && !cfg.LinuxHost.valid() || cfg.OperationWorkers < 0 || cfg.OperationWorkers > 4 ||
 		cfg.FirewallConsole && (len(cfg.FirewallChanges) == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ServiceConsole && (cfg.LinuxHost == nil || len(cfg.ServiceProfiles) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.hasHostDeviceOperations() && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		(len(cfg.QuarantineApprovals) != 0 || len(cfg.GatewayReleaseProfiles) != 0) && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
-		len(cfg.NativeLNMPProvisions) > maxNativeLNMPProvisions || len(cfg.NativeLNMPProvisions) != 0 && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
+		len(cfg.NativeLNMPReclaimRepositories) > 8 || len(cfg.NativeLNMPProvisions) > maxNativeLNMPProvisions || len(cfg.NativeLNMPProvisions) != 0 && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		len(cfg.NativeLNMPDatabases) > maxNativeLNMPDatabases || len(cfg.NativeLNMPDatabases) != 0 && (cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.NativeLNMPPackageProfile != "" && (!cleanAbsolute(cfg.NativeLNMPPackageProfile) || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
 		cfg.ProjectRuntimeConsole && (len(cfg.ProjectRuntimes) == 0 || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) ||
@@ -159,7 +161,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil && len(cfg.PodmanCompose) == 0 || !cfg.validPodmanCompose() {
 		return collectorConfig{}, errConfig
 	}
-	for _, profiles := range [][]string{cfg.ComposeProfiles, cfg.GatewayProfiles, cfg.CertificateBindings, cfg.CertificateAutomation, cfg.CertificateSelfSigned, cfg.NativeLNMPReleases, cfg.NativeLNMPDatabases, cfg.NativeLNMPProvisions, cfg.DatabaseProfiles, cfg.SiteRecoveryDrills, cfg.PVCRecoveries, cfg.PostgresPITR, cfg.MySQLPITR, cfg.KeeperApprovals, cfg.ClickHouseRestores, cfg.CacheAOFRestores, cfg.ServiceProfiles, cfg.ProjectReleases,
+	for _, profiles := range [][]string{cfg.ComposeProfiles, cfg.GatewayProfiles, cfg.CertificateBindings, cfg.CertificateAutomation, cfg.CertificateSelfSigned, cfg.NativeLNMPReleases, cfg.NativeLNMPDatabases, cfg.NativeLNMPProvisions, cfg.NativeLNMPReclaimRepositories, cfg.DatabaseProfiles, cfg.SiteRecoveryDrills, cfg.PVCRecoveries, cfg.PostgresPITR, cfg.MySQLPITR, cfg.KeeperApprovals, cfg.ClickHouseRestores, cfg.CacheAOFRestores, cfg.ServiceProfiles, cfg.ProjectReleases,
 		cfg.ProjectRuntimes, cfg.ProjectRegistrations, cfg.FileProfiles, cfg.ManagedContainers, cfg.ContainerLifecycles, cfg.FirewallScans, cfg.FirewallChanges, cfg.QuarantineApprovals, cfg.GatewayReleaseProfiles, cfg.PodmanResources, cfg.DockerResources} {
 		for _, path := range profiles {
 			if !cleanAbsolute(path) {
