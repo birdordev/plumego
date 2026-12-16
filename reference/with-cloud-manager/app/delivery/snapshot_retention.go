@@ -49,12 +49,12 @@ func (m SnapshotManifest) retentionScope() restorePointScope {
 	return restorePointScope{m.Engine, m.EngineID, m.Source, m.Database, m.Image, m.AdmissionArchiveDatabase}
 }
 
-func PlanSnapshotRetention(ctx context.Context, path string, now time.Time) (SnapshotRetentionPlan, error) {
+func PlanSnapshotRetention(ctx context.Context, path string, now time.Time) (_ SnapshotRetentionPlan, retErr error) {
 	repo, err := openSnapshotRepository(ctx, path)
 	if err != nil {
 		return SnapshotRetentionPlan{}, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	return repo.retentionPlan(ctx, now)
 }
 
@@ -74,14 +74,22 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 		Cutoff: now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -r.policy.RetainDays),
 		Remove: []SnapshotRetentionEntry{}, Protected: []SnapshotRetentionEntry{},
 		Unverified: []string{}, Retired: []string{}}
+	pins := make(map[string]string, len(r.policy.Protected))
+	pinnedRetired := make(map[string]bool, len(r.policy.Protected))
+	for _, pin := range r.policy.Protected {
+		pins[pin.ID] = pin.ManifestSHA256
+		pinnedRetired[snapshotRetiredPrefix+pin.ManifestSHA256] = true
+	}
 	items := make([]snapshotRetentionCandidate, 0, len(inventory.published))
 	for _, id := range inventory.published {
 		if err := ctx.Err(); err != nil {
 			return SnapshotRetentionPlan{}, err
 		}
 		item, ok := r.retentionCandidate(id)
-		if !ok {
+		digest := pins[id]
+		if !ok || digest != "" && digest != item.entry.ManifestSHA256 {
 			plan.Unverified = append(plan.Unverified, id)
+			delete(pins, id)
 			continue
 		}
 		items = append(items, item)
@@ -98,6 +106,8 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 		if err := ctx.Err(); err != nil {
 			return SnapshotRetentionPlan{}, err
 		}
+		pinned := pins[item.entry.ID] != ""
+		delete(pins, item.entry.ID)
 		if !r.verifyRetentionCandidate(ctx, item) {
 			plan.Unverified = append(plan.Unverified, item.entry.ID)
 			continue
@@ -105,7 +115,7 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 		m := item.manifest
 		scope := m.retentionScope()
 		calendarPoint := calendar.keep(m)
-		if !m.CreatedAt.Before(plan.Cutoff) || kept[scope] < r.policy.RetainLast || recoveryArtifacts[m.ID] || calendarPoint {
+		if !m.CreatedAt.Before(plan.Cutoff) || kept[scope] < r.policy.RetainLast || recoveryArtifacts[m.ID] || pinned || calendarPoint {
 			plan.Protected = append(plan.Protected, item.entry)
 			// 未来时间的制品继续保留，但不可取代已知的恢复点。
 			if !m.CreatedAt.After(now) {
@@ -115,8 +125,14 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 		}
 		plan.Remove = append(plan.Remove, item.entry)
 	}
+	for id := range pins {
+		plan.Unverified = append(plan.Unverified, id)
+	}
 	slices.Sort(plan.Unverified)
 	for _, name := range inventory.retired {
+		if pinnedRetired[name] {
+			continue
+		}
 		// 索引只认已移出可恢复目录且清单摘要匹配的回收项。
 		if _, err := r.retiredManifest(name); err == nil {
 			plan.Retired = append(plan.Retired, name)
@@ -196,12 +212,16 @@ func (r *snapshotRepository) verifyRetentionCandidate(ctx context.Context, item 
 	if err != nil {
 		return false
 	}
-	defer func() { _ = f.Close() }()
-	return meta == item.manifest && verifySnapshot(ctx, f, meta) == nil
+	var verifyErr error
+	if meta == item.manifest {
+		verifyErr = verifySnapshot(ctx, f, meta)
+	}
+	closeErr := f.Close()
+	return meta == item.manifest && errors.Join(verifyErr, closeErr) == nil
 }
 
-func ApplySnapshotRetention(ctx context.Context, path, fingerprint string, now time.Time) (SnapshotRetentionResult, error) {
-	result := SnapshotRetentionResult{Retired: []string{}, Reclaimed: []string{}}
+func ApplySnapshotRetention(ctx context.Context, path, fingerprint string, now time.Time) (result SnapshotRetentionResult, retErr error) {
+	result = SnapshotRetentionResult{Retired: []string{}, Reclaimed: []string{}}
 	if !hexDigestPattern.MatchString(fingerprint) {
 		return result, errors.New("retention requires a preview digest")
 	}
@@ -209,7 +229,7 @@ func ApplySnapshotRetention(ctx context.Context, path, fingerprint string, now t
 	if err != nil {
 		return result, err
 	}
-	defer repo.close()
+	defer func() { retErr = errors.Join(retErr, repo.closeChecked()) }()
 	plan, err := repo.retentionPlan(ctx, now)
 	if err != nil {
 		return result, err

@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -18,13 +19,19 @@ var errSnapshotQuota = errors.New("snapshot repository quota exhausted")
 var errSnapshotExists = errors.New("snapshot already exists")
 
 type SnapshotRepositoryPolicy struct {
-	Version       int   `json:"version"`
-	MaxBytes      int64 `json:"max_bytes"`
-	MaxSnapshots  int   `json:"max_snapshots"`
-	RetainDays    int   `json:"retain_days"`
-	RetainLast    int   `json:"retain_last"`
-	RetainWeekly  int   `json:"retain_weekly,omitempty"`
-	RetainMonthly int   `json:"retain_monthly,omitempty"`
+	Version       int                    `json:"version"`
+	MaxBytes      int64                  `json:"max_bytes"`
+	MaxSnapshots  int                    `json:"max_snapshots"`
+	RetainDays    int                    `json:"retain_days"`
+	RetainLast    int                    `json:"retain_last"`
+	RetainWeekly  int                    `json:"retain_weekly,omitempty"`
+	RetainMonthly int                    `json:"retain_monthly,omitempty"`
+	Protected     []SnapshotRetentionPin `json:"protected,omitempty"`
+}
+
+type SnapshotRetentionPin struct {
+	ID             string `json:"id"`
+	ManifestSHA256 string `json:"manifest_sha256"`
 }
 
 type SnapshotRepositoryUsage struct {
@@ -52,8 +59,7 @@ func openSnapshotRepository(ctx context.Context, path string) (*snapshotReposito
 	}
 	repo := &snapshotRepository{path: path, root: root}
 	if err := repo.prepare(ctx); err != nil {
-		repo.close()
-		return nil, err
+		return nil, errors.Join(err, repo.closeChecked())
 	}
 	return repo, nil
 }
@@ -80,8 +86,15 @@ func (r *snapshotRepository) prepare(ctx context.Context) error {
 		policy.RetainDays < 0 || policy.RetainDays > 3650 || policy.RetainLast < 0 ||
 		policy.RetainLast > 100_000 || policy.RetainDays > 0 && policy.RetainLast == 0 ||
 		!validRetentionCalendar(policy.RetainWeekly, policy.RetainMonthly) ||
-		policy.RetainDays == 0 && (policy.RetainWeekly > 0 || policy.RetainMonthly > 0) {
+		policy.RetainDays == 0 && (policy.RetainWeekly > 0 || policy.RetainMonthly > 0 || len(policy.Protected) > 0) {
 		return errors.New("invalid snapshot repository policy")
+	}
+	slices.SortFunc(policy.Protected, func(a, b SnapshotRetentionPin) int { return strings.Compare(a.ID, b.ID) })
+	for i, pin := range policy.Protected {
+		if !namePattern.MatchString(pin.ID) || !hexDigestPattern.MatchString(pin.ManifestSHA256) ||
+			i > 0 && pin.ID == policy.Protected[i-1].ID {
+			return errors.New("invalid snapshot repository retention pin")
+		}
 	}
 	r.policy = &policy
 	return nil

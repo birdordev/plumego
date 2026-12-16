@@ -164,6 +164,77 @@ func TestSnapshotRetentionPreservesPanelArchiveCoverage(t *testing.T) {
 	}
 }
 
+func TestSnapshotRetentionPinsProtectApprovedManifests(t *testing.T) {
+	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	policy := SnapshotRepositoryPolicy{Version: 1, RetainDays: 2, RetainLast: 1}
+	root := privateRepositoryFixture(t, policy)
+	create := func(id, source string, age int) SnapshotRetentionPin {
+		t.Helper()
+		meta, err := createRepositoryFixture(t.Context(), root, SnapshotManifest{ID: id, Engine: "postgresql", Source: source}, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta.CreatedAt = now.AddDate(0, 0, -age)
+		path := filepath.Join(root, id, "manifest.json")
+		writeRepositoryFixtureJSON(t, path, meta)
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return SnapshotRetentionPin{ID: id, ManifestSHA256: sum(raw)}
+	}
+	create("recent", "site", 0)
+	pinned := create("old-pin", "site", 10)
+	create("old-remove", "site", 11)
+	mismatched := create("wrong-digest", "other", 8)
+	fallback := create("other-fallback", "other", 9)
+	retired := create("retired-pin", "site", 12)
+	tombstone := snapshotRetiredPrefix + retired.ManifestSHA256
+	if err := os.Rename(filepath.Join(root, retired.ID), filepath.Join(root, tombstone)); err != nil {
+		t.Fatal(err)
+	}
+	oldPlan, err := PlanSnapshotRetention(t.Context(), root, now)
+	if err != nil || !slices.Contains(oldPlan.Retired, tombstone) {
+		t.Fatalf("baseline plan: %+v, %v", oldPlan, err)
+	}
+	mismatched.ManifestSHA256 = pinned.ManifestSHA256
+	policy.Protected = []SnapshotRetentionPin{retired, pinned, mismatched, {ID: "missing", ManifestSHA256: sum([]byte("missing"))}}
+	policyPath := filepath.Join(root, snapshotPolicyFile)
+	writeRepositoryFixtureJSON(t, policyPath, policy)
+	if _, err := ApplySnapshotRetention(t.Context(), root, oldPlan.SHA256, now); err == nil {
+		t.Fatal("old approval was accepted after adding pins")
+	}
+	plan, err := PlanSnapshotRetention(t.Context(), root, now)
+	if err != nil || !slices.Equal(retentionIDs(plan.Remove), []string{"old-remove"}) ||
+		!slices.Equal(retentionIDs(plan.Protected), []string{"recent", fallback.ID, pinned.ID}) ||
+		!slices.Equal(plan.Unverified, []string{"missing", retired.ID, mismatched.ID}) || len(plan.Retired) != 0 {
+		t.Fatalf("pinned plan: %+v, %v", plan, err)
+	}
+	slices.Reverse(policy.Protected)
+	writeRepositoryFixtureJSON(t, policyPath, policy)
+	result, err := ApplySnapshotRetention(t.Context(), root, plan.SHA256, now)
+	if err != nil || !slices.Equal(result.Retired, []string{"old-remove"}) {
+		t.Fatalf("pinned apply: %+v, %v", result, err)
+	}
+	for _, id := range []string{pinned.ID, mismatched.ID, fallback.ID, tombstone} {
+		if _, err := os.Stat(filepath.Join(root, id, "payload")); err != nil {
+			t.Fatalf("%s payload: %v", id, err)
+		}
+	}
+
+	policy.Protected = nil
+	writeRepositoryFixtureJSON(t, policyPath, policy)
+	plan, err = PlanSnapshotRetention(t.Context(), root, now)
+	if err != nil || !slices.Contains(retentionIDs(plan.Remove), pinned.ID) || !slices.Contains(plan.Retired, tombstone) {
+		t.Fatalf("unpinned plan: %+v, %v", plan, err)
+	}
+	policy.Protected = []SnapshotRetentionPin{pinned, pinned}
+	writeRepositoryFixtureJSON(t, policyPath, policy)
+	if _, err := PlanSnapshotRetention(t.Context(), root, now); err == nil {
+		t.Fatal("duplicate pins were accepted")
+	}
+}
+
 func TestSnapshotCalendarRetentionReleasesQuotaAndPreservesVerifiedPeriods(t *testing.T) {
 	now := time.Date(2027, 1, 11, 0, 20, 0, 0, time.UTC)
 	policy := SnapshotRepositoryPolicy{Version: 1, MaxSnapshots: 9, RetainDays: 1, RetainLast: 1, RetainWeekly: 2, RetainMonthly: 2}

@@ -403,3 +403,7 @@ CLOUD_MANAGER_TEST_WORKER_LOSS_BINARY=/absolute/path/candidate/cloud-manager \
 实际验收可对可丢弃的目标手工准备独立 profile，将 `PLUMEGO_REDIS_AOF_CONSOLE`、`PLUMEGO_VALKEY_AOF_CONSOLE` 或 `PLUMEGO_STANDALONE_AOF_CONSOLE` 指向对应配置，配合 `CLOUD_MANAGER_TEST_DATABASE_URL` 运行 `TestLiveCacheAOFConsoleWorkflow`。测试会短暂修改最后一个分片的增量制品，检查损坏拦截、独立审批、槽位和数据读回，以及丢失回执后的对账。
 
 在隔离 Colima 中以 Redis 7.4.12 三分片、Valkey 8.1.13 三分片和 Redis 7.4.12 单节点运行 `TestLiveCacheAOFRestore`。授权中断后，未启动分片的源归档离线会阻止新写入。已启动分片的源归档离线后，控制台预检及重新审批仍可继续加载剩余分片。两个集群最终分别读回全部 16,384 个槽位和每个分片的数据样本。所有源归档离线后，仍能复用原计划核对已完成的回执。Colima 数据盘空间耗尽，本次真实引擎测试使用绑定内存文件系统的专用 Docker 卷。
+
+## 本地备份保留的手动保护
+
+在 Darwin arm64 的独立本地仓库通过实际 `site-delivery snapshot-retention-plan` 和 `snapshot-retention-apply` 验证最新备份、过期恢复基线和另一份到期备份。固定基线的清单 SHA-256 后，旧计划摘要被拒绝。重新预览和应用后，基线的载荷原样可读，未固定的到期备份已回收。运行 `go test -race ./app/delivery -run TestSnapshotRetentionPinsProtectApprovedManifests` 可复现摘要不符、保护项缺失、回收中断、重复编号和移除保护。 [本地仓库策略](../operations/application-delivery.md#本地仓库配额与保留)
