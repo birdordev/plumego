@@ -159,6 +159,25 @@ func TestAcceptanceACMERenewalFailureAndRecovery(t *testing.T) {
 		return renewed.CertificateSHA256 != "" && renewed.CertificateSHA256 != first.LeafSHA &&
 			renewed.ExpiresAt != nil && renewed.ExpiresAt.After(first.ExpiresAt) && renewed.HTTPStatus == http.StatusNoContent
 	})
+	var history []localruntime.WebsiteCertificateReport
+	send("GET", editConnector+"/website-certificates/history?source=ingress", "viewer", nil, 200, &history)
+	phases := []struct{ tls, fingerprint string }{
+		{"valid", first.LeafSHA}, {"expires_soon", first.LeafSHA}, {"valid", renewed.CertificateSHA256},
+	}
+	phase := 0
+	for i := len(history) - 1; i >= 0 && phase < len(phases); i-- {
+		entry := history[i]
+		if entry.Available == nil || !*entry.Available || len(entry.Sites) != 1 {
+			continue
+		}
+		site := entry.Sites[0]
+		if site.Domain == acmeDrillDomain && site.TLS == phases[phase].tls && site.CertificateSHA256 == phases[phase].fingerprint && site.HTTPStatus == http.StatusNoContent {
+			phase++
+		}
+	}
+	if phase != len(phases) {
+		t.Fatalf("证书变化历史只匹配了 %d 个续期阶段", phase)
+	}
 	closed := evaluate()
 	if len(closed) != 1 || closed[0].ID != open[0].ID || closed[0].ResolvedAt == nil ||
 		closed[0].ResolutionReason != "aligned" || closed[0].Revision != 2 {

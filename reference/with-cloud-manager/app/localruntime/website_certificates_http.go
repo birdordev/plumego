@@ -35,6 +35,12 @@ func websiteCertificatesHints(hints map[string]openapi.Op, operation func(string
 	read.Responses["404"] = openapi.Response{Description: "Connector not found in this project"}
 	hints["GET "+websiteCertificatesRoute] = read
 
+	history := operation("listWebsiteCertificateHistory", "200", "List the latest 64 certificate state changes for a monitoring source", false)
+	history.Params = []openapi.Param{{Name: "source", In: "query", Required: true, Schema: openapi.String, Description: "Monitoring source name"}}
+	history.Responses["400"] = openapi.Response{Description: "Invalid certificate source filter"}
+	history.Responses["404"] = read.Responses["404"]
+	hints["GET "+websiteCertificateHistoryRoute] = history
+
 	write := operation("publishWebsiteCertificates", "200", "Record site certificate checks from the bound connector", true)
 	write.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
 	write.Body = transport.ServiceCatalogBody([]string{"source", "available", "observed_at", "minimum_hours"}, true)

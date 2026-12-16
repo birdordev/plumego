@@ -52,5 +52,11 @@
   "certificates.acme_preflight": "Check site for issuance",
   "certificates.acme_waiting": "Waiting for the site connector to check the gateway and application health.",
   "certificates.acme_preflight_unavailable": "The connector could not verify readiness for issuance. Check the gateway and application, then retry.",
-  "certificates.acme_dns_provider": "DNS provider module"
+  "certificates.acme_dns_provider": "DNS provider module",
+  "certificates.history": "Certificate change history",
+  "certificates.history_note": "Latest 64 changes. Fingerprints are compared with the previous successful observation of the same domain on this gateway.",
+  "certificates.changed": "Fingerprint changed",
+  "certificates.previous": "Previous observation · {{0}}",
+  "certificates.removed": "Domain removed · {{0}}",
+  "certificates.history_empty": "No certificate changes recorded."
 }

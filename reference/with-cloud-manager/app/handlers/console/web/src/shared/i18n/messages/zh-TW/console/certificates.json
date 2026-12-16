@@ -52,5 +52,11 @@
   "certificates.acme_preflight": "檢查簽發條件",
   "certificates.acme_waiting": "正在等候站點連接器核對閘道設定和應用程式健康狀態。",
   "certificates.acme_preflight_unavailable": "連接器無法確認簽發條件。請檢查閘道和應用程式後重試。",
-  "certificates.acme_dns_provider": "DNS 供應商外掛"
+  "certificates.acme_dns_provider": "DNS 供應商外掛",
+  "certificates.history": "憑證變更歷程",
+  "certificates.history_note": "最近 64 次變更。指紋與同一閘道下此網域上一次成功觀測的結果比對。",
+  "certificates.changed": "指紋已變更",
+  "certificates.previous": "上次觀測 · {{0}}",
+  "certificates.removed": "網域已移除 · {{0}}",
+  "certificates.history_empty": "尚無憑證變更記錄。"
 }

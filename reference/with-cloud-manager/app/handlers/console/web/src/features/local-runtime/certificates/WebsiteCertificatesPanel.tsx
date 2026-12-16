@@ -4,7 +4,9 @@ import { useMonitorRead } from '@/shared/api/useMonitorRead'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import { dateText } from '../format'
+import { CertificateHistory } from './CertificateHistory'
 import { readWebsiteCertificates } from './api'
+import { tlsStates } from './labels'
 import './certificates.css'
 
 const sourceStates = {
@@ -12,12 +14,6 @@ const sourceStates = {
   stale: translate('certificates.stale'),
   unavailable: translate('certificates.monitor_unavailable'),
   ended: translate('certificates.ended'),
-}
-
-const tlsStates = {
-  valid: translate('certificates.valid'),
-  expires_soon: translate('certificates.expires_soon'),
-  unavailable: translate('certificates.tls_unavailable'),
 }
 
 const hours = new Intl.NumberFormat(consoleLocale)
@@ -57,6 +53,7 @@ export function WebsiteCertificatesPanel({ connector, initialSource }: { connect
           </details> : '—',
         ],
       }))} /> : <p>{source.checked_at ? translate('certificates.empty_sites') : translate('certificates.no_checks')}</p>}
+      <CertificateHistory key={source.source} connector={connector} source={source.source} />
     </> : null}
   </section>
 }

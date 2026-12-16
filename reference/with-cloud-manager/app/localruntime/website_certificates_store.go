@@ -13,7 +13,10 @@ import (
 )
 
 func MigrateWebsiteCertificates(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, WebsiteCertificatesMigration)
+	if err := dbschema.Apply(ctx, db, WebsiteCertificatesMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, WebsiteCertificateHistoryMigration)
 }
 
 type certificateReportReceipt struct {

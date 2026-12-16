@@ -47,6 +47,7 @@ func Register(app *core.App, store Store) error {
 		registerDatabaseCatalog(app, store, postgresCatalogSegment, false),
 		registerDatabaseCatalog(app, store, mysqlCatalogSegment, true),
 		app.Get(websiteCertificatesRoute, handler(store, app.Logger(), http.StatusOK, listWebsiteCertificates)),
+		app.Get(websiteCertificateHistoryRoute, handler(store, app.Logger(), http.StatusOK, listWebsiteCertificateHistory)),
 		app.Put(websiteCertificatesRoute, handler(store, app.Logger(), http.StatusOK, publishWebsiteCertificates)),
 		registerWebsiteTrafficRoutes(app, store),
 		registerWebsiteTrafficRules(app, store),

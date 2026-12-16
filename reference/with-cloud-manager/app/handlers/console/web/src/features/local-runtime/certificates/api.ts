@@ -24,3 +24,12 @@ const observation = z.object({
 export function readWebsiteCertificates(endpoint: string, signal: AbortSignal) {
   return request(endpoint, { signal }, z.array(observation).max(8))
 }
+
+const change = observation.pick({ source: true, gateway: true, version: true, minimum_hours: true, sites: true })
+  .extend({ observed_at: time, available: z.boolean() })
+
+export type CertificateChange = z.infer<typeof change>
+
+export function readCertificateHistory(endpoint: string, signal: AbortSignal) {
+  return request(endpoint, { signal }, z.array(change).max(64))
+}

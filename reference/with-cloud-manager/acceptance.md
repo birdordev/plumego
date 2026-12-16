@@ -610,3 +610,9 @@ Chrome 使用模拟目录与分段读取接口、真实 IndexedDB 和 Web Locks�
 ### ZIP 清单跨标签页恢复
 
 Chrome 在简中、繁中和英文界面使用模拟文件接口及真实 IndexedDB、Web Locks。第二段读取失败后，在新标签页通过清单恢复，核对首个读取偏移为 131072，未开始的空文件也出现在 ZIP 中。解压检查内容和 CRC。第三个标签页使用过期页面重试时没有再次发起读取。验证了损坏记录隔离、过期清理及移除清单后仍可按文件续传。单元测试另覆盖读取范围收窄、会话密钥不符和密文篡改。本项未接入机房。
+
+### 证书变化历史与拒签恢复
+
+2026-12-17 在 macOS arm64 使用本机回环地址、Caddy 2.11.9、Pebble 2.8.0 和 PostgreSQL 18.4，带竞态检查运行扩展后的 `TestAcceptanceACMERenewalFailureAndRecovery`，耗时 132.02 秒。实际 HTTP-01 首次签发后由隔离中继拒绝续期，拒签期间 242 次独立 HTTPS 探测均确认原证书。解除拒签后核对签名恢复通知和历史 API，按时间依次匹配原证书有效、同一指纹临期、新指纹有效，三个阶段的站点均返回 204。
+
+`TestWebsiteCertificateHistory`、`TestWebsiteCertificateAlertsAndRecovery`、`TestAcceptancePostgresReadiness` 通过。另用模拟接口在 Chrome 核对三语控制台按需读取、采集或握手失败前后的指纹对照和切换来源。未在公网 CA 或目标机房执行。

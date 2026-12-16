@@ -52,5 +52,11 @@
   "certificates.acme_preflight": "检查签发条件",
   "certificates.acme_waiting": "等待站点连接器核对网关配置和应用健康状态。",
   "certificates.acme_preflight_unavailable": "连接器无法确认签发条件。请检查网关和应用后重试。",
-  "certificates.acme_dns_provider": "DNS 提供商插件"
+  "certificates.acme_dns_provider": "DNS 提供商插件",
+  "certificates.history": "证书变化历史",
+  "certificates.history_note": "最近 64 次变化。指纹与同一网关下该域名上一次成功观测的结果对比。",
+  "certificates.changed": "指纹已变化",
+  "certificates.previous": "上次观测 · {{0}}",
+  "certificates.removed": "域名已移除 · {{0}}",
+  "certificates.history_empty": "暂无证书变化记录。"
 }
