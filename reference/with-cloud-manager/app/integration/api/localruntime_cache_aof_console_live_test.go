@@ -131,6 +131,8 @@ func verifyLiveCacheAOFConsole(t *testing.T, profile string) {
 		!disk.ObjectivesMet || disk.VerifiedShards != len(private.Shards) || disk.VerifiedSlots != wantSlots {
 		t.Fatalf("unexpected reconciled AOF evidence: %+v", restored.Receipt)
 	}
+	assertRecoveryLedgerMeasurement(t, func(path string, out any) { send(http.MethodGet, path, "viewer", nil, http.StatusOK, out) }, restored.Plan.Kind, id, restored.Status, disk.ObservedRPOMS, disk.ObservedRTOMS, disk.ReadBackAt, disk.ObjectivesMet)
+	t.Logf("reconciled %d shards, %d slots, RPO %d ms, RTO %d ms", disk.VerifiedShards, disk.VerifiedSlots, disk.ObservedRPOMS, disk.ObservedRTOMS)
 	if !slices.Equal(before, cacheAOFDestinationIdentities(t, private)) {
 		t.Fatal("read-only reconciliation replaced or restarted a recovery container")
 	}

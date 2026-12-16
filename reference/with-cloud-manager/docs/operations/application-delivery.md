@@ -422,7 +422,7 @@ site-delivery cache-aof-restore-plan -cache-aof "$approval_profile" -id restore-
 3. 使用预检结果提交，另一位项目管理员核对恢复点、制品摘要、分片和目标后审批。登记代次随计划固定，停用登记或修改配置会使已有计划失效。登记到网页的计划须从预检结果提交。
 4. 连接器恢复到隔离实例，读回样本和槽位后记录实测 RPO／RTO。若中心未收到回执，即使源 AOF 目录已离线，连接器也可只读核对已启动的实例并补回原回执。停用网页登记后，已执行的恢复仍可对账，连接器须保留审批所绑定的恢复配置和现场回执。未启动分片缺少源 AOF 时，预检和执行都会在新写入前停止。已经启动的分片仍须通过最终数据及拓扑读回。客户端切换由单独的业务审批控制。
 
-真实运行时与浏览器审批的验证方法见[本地 AOF 恢复续办验收](../acceptance/local-recovery.md#redis-与-valkey-的-aof-恢复续办)。
+单机快照与 AOF 恢复读回均校验主节点角色和配置引擎。Valkey 必须提供 `valkey_version`，兼容 `server_mode` 和旧版 `redis_mode`，两者同时出现时必须一致。真实运行时与控制台审批的验证方法见[本地 AOF 恢复续办验收](../acceptance/local-recovery.md#redis-与-valkey-的-aof-恢复续办)。
 
 ## ClickHouse 原生全量快照
 

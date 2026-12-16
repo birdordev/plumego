@@ -404,6 +404,18 @@ CLOUD_MANAGER_TEST_WORKER_LOSS_BINARY=/absolute/path/candidate/cloud-manager \
 
 在隔离 Colima 中以 Redis 7.4.12 三分片、Valkey 8.1.13 三分片和 Redis 7.4.12 单节点运行 `TestLiveCacheAOFRestore`。授权中断后，未启动分片的源归档离线会阻止新写入。已启动分片的源归档离线后，控制台预检及重新审批仍可继续加载剩余分片。两个集群最终分别读回全部 16,384 个槽位和每个分片的数据样本。所有源归档离线后，仍能复用原计划核对已完成的回执。Colima 数据盘空间耗尽，本次真实引擎测试使用绑定内存文件系统的专用 Docker 卷。
 
+### 自动生成三分片恢复数据
+
+在隔离的 Linux 测试机上准备独立 PostgreSQL 测试库和专用 Docker 引擎。引擎需要支持内部桥接网络的 `isolated` 网关模式。将 `CLOUD_MANAGER_TEST_DATABASE_URL` 和 `CMP_TEST_AOF_SOCKET` 分别设为测试库连接地址和 Docker 套接字绝对路径。`CMP_TEST_REDIS_IMAGE`、`CMP_TEST_VALKEY_IMAGE` 分别指定本地已有的可信镜像，使用带完整 SHA-256 摘要的引用。镜像须包含对应的服务端与命令行工具。测试不会拉取镜像。
+
+在云管模块目录执行下列命令。
+
+```sh
+go test -count=1 -v -timeout 12m -run '^TestGeneratedCacheAOFRecovery$' ./app/integration/api
+```
+
+两个引擎各执行 API 直接提交和控制台预检提交。每组启动三个无外部网络的单机源，写入常驻键和一小时后过期的键，首个源另做 RDB 快照。停止写入后采集真实 AOF 清单、文件摘要和样本，恢复到新建的隔离集群，核对 16,384 个槽位、数据、过期时间和台账。控制台流程注入增量文件损坏、撤销授权和成功回执丢失，检查只读对账不会重启或替换目标容器。测试通过 HTTP 接口驱动控制台流程，不操作浏览器。结束后清理本次生成的容器、匿名卷、网络和临时目录。若进程被强制终止，应销毁专用测试环境。
+
 ## 本地备份保留的手动保护
 
 在 Darwin arm64 的独立本地仓库通过实际 `site-delivery snapshot-retention-plan` 和 `snapshot-retention-apply` 验证最新备份、过期恢复基线和另一份到期备份。固定基线的清单 SHA-256 后，旧计划摘要被拒绝。重新预览和应用后，基线的载荷原样可读，未固定的到期备份已回收。运行 `go test -race ./app/delivery -run TestSnapshotRetentionPinsProtectApprovedManifests` 可复现摘要不符、保护项缺失、回收中断、重复编号和移除保护。 [本地仓库策略](../operations/application-delivery.md#本地仓库配额与保留)

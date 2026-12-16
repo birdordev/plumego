@@ -24,6 +24,11 @@ func TestAcceptanceLocalCacheAOFRecovery(t *testing.T) {
 	if profile == "" {
 		t.Skip("set a disposable cache AOF profile for the running agent")
 	}
+	verifyCacheAOFRecoveryAPI(t, profile)
+}
+
+func verifyCacheAOFRecoveryAPI(t *testing.T, profile string) {
+	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudapp.MigrateCloudManagerSchema(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -121,6 +126,7 @@ func TestAcceptanceLocalCacheAOFRecovery(t *testing.T) {
 				evidence.ManifestSHA256 != plan.ArtifactSHA256 || evidence.VerifiedShards != 3 || evidence.VerifiedSlots != 16384 || !evidence.ObjectivesMet {
 				t.Fatalf("unexpected persisted evidence: %+v", op)
 			}
+			t.Logf("verified %d shards, %d slots, RPO %d ms, RTO %d ms", evidence.VerifiedShards, evidence.VerifiedSlots, evidence.ObservedRPOMS, evidence.ObservedRTOMS)
 			assertRecoveryLedgerMeasurement(t, func(path string, out any) {
 				send(http.MethodGet, path, "viewer", nil, 200, out)
 			}, op.Plan.Kind, op.ID, op.Status, evidence.ObservedRPOMS, evidence.ObservedRTOMS, evidence.ReadBackAt, evidence.ObjectivesMet)

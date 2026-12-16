@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"os/exec"
-	"strings"
 )
 
 type CacheSnapshotProfile struct {
@@ -54,25 +53,10 @@ func (p CacheSnapshotProfile) cli(ctx context.Context, args ...string) *exec.Cmd
 func (p CacheSnapshotProfile) inspectServer(ctx context.Context) error {
 	info, err := p.cli(ctx, "INFO", "server", "replication").Output()
 	if err != nil || len(info) > 64<<10 {
-		return errors.New("unable to inspect cache snapshot source")
+		return errors.Join(errors.New("unable to inspect cache snapshot source"), err)
 	}
-	fields := make(map[string]string)
-	for line := range strings.SplitSeq(string(info), "\n") {
-		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
-		if ok {
-			fields[key] = value
-		}
-	}
-	switch p.Engine {
-	case "redis":
-		if fields["redis_version"] != "" && fields["valkey_version"] == "" &&
-			fields["redis_mode"] == "standalone" && fields["role"] == "master" {
-			return nil
-		}
-	case "valkey":
-		if fields["valkey_version"] != "" && fields["server_mode"] == "standalone" && fields["role"] == "master" {
-			return nil
-		}
+	if cachePrimaryMatches(cacheInfo(string(info)), p.Engine, false) {
+		return nil
 	}
 	return errors.New("cache snapshot requires a standalone primary of the configured engine")
 }
@@ -103,7 +87,7 @@ func (p CacheSnapshotProfile) backup(ctx context.Context) (SnapshotManifest, err
 		}
 		current, err := p.incarnation(ctx)
 		if err != nil || current != startedAt {
-			return errors.New("cache container changed during snapshot")
+			return errors.Join(errors.New("cache container changed during snapshot"), err)
 		}
 		return nil
 	})
@@ -114,15 +98,18 @@ func (p CacheSnapshotProfile) streamRDB(ctx context.Context, out io.Writer) erro
 	defer cancel()
 	cmd := p.cli(rdbCtx, "--rdb", "-")
 	reader, err := cmd.StdoutPipe()
-	if err != nil || cmd.Start() != nil {
-		return errors.New("starting cache snapshot failed")
+	if err != nil {
+		return errors.Join(errors.New("opening cache snapshot stream failed"), err)
+	}
+	if err := cmd.Start(); err != nil {
+		return errors.Join(errors.New("starting cache snapshot failed"), err)
 	}
 	count, copyErr := copyCacheRDB(out, reader)
 	if copyErr != nil {
 		cancel()
 	}
 	if err := cmd.Wait(); err != nil || copyErr != nil || count < 16 {
-		return errors.New("cache snapshot transfer did not complete")
+		return errors.Join(errors.New("cache snapshot transfer did not complete"), err, copyErr)
 	}
 	return nil
 }

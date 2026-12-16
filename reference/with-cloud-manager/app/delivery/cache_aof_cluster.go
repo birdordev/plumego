@@ -272,13 +272,8 @@ func (p CacheAOFApprovalProfile) verifyShard(ctx context.Context, nodes []cacheA
 		return err
 	}
 	fields := cacheInfo(info)
-	mode, version := fields["redis_mode"], fields["redis_version"]
-	if p.Engine == "valkey" {
-		mode, version = fields["server_mode"], fields["valkey_version"]
-	}
 	cluster := p.NetworkID != ""
-	if version == "" || p.Engine == "redis" && fields["valkey_version"] != "" || fields["role"] != "master" ||
-		fields["loading"] != "0" || fields["aof_enabled"] != "1" || cluster && mode != "cluster" || !cluster && mode != "standalone" {
+	if !cachePrimaryMatches(fields, p.Engine, cluster) || fields["loading"] != "0" || fields["aof_enabled"] != "1" {
 		return errors.New("cache AOF server has unexpected version, role, or persistence settings")
 	}
 	count, err := p.command(ctx, node, "127.0.0.1", false, "DBSIZE")

@@ -547,6 +547,8 @@ PostgreSQL 18.4 使用真实 `archive_command` 验证归档文件已发布但命
 
 PostgreSQL 16 支撑的 `TestLiveCacheAOFConsoleWorkflow` 在以上三种模式均通过，覆盖独立审批和首份成功回执丢失后的只读对账。Redis 集群、Valkey 集群、Redis 单节点的夹具回执分别记录 RPO／RTO 为 629／99818 毫秒、655／154841 毫秒、234／186457 毫秒，均达到本次设定的目标。RTO 包含故障标记后等待审批和执行的时间。`TestAcceptanceLocalCacheAOFRecovery` 也使用独立的 Redis 三分片恢复目标通过。 [恢复操作与验收](docs/operations/application-delivery.md)
 
+2026-12-17 在无宿主目录挂载的临时 Ubuntu arm64 虚拟机中运行 `TestGeneratedCacheAOFRecovery`。使用 Docker 29.1.3、PostgreSQL 16 和固定镜像摘要，复现 Valkey 7.2.14 的 `redis_mode` 字段导致恢复读回失败。修复后 Redis 7.0.15 和 Valkey 7.2.14 的 API 直接审批与控制台预检审批均通过。每组验证单机 RDB 快照、三分片 AOF 恢复、16,384 个槽位及带过期时间的样本。控制台接口丢弃首次成功回执后仅对账，容器身份和启动时间未变化。最终读回台账中的 RPO／RTO 分别为 Redis 直接审批 6284／9296 毫秒、控制台 6118／30110 毫秒，Valkey 直接审批 6749／9158 毫秒、控制台 6408／26814 毫秒。这些时间包含测试数据生成或等待审批的开销，仅作隔离环境证据。测试结束后虚拟机内的容器和卷数量均为零。[复验步骤](docs/acceptance/local-recovery.md#自动生成三分片恢复数据)
+
 ## K3s CSI 卷快照恢复验收记录
 
 2026-12-16 在隔离的 Linux arm64 K3s `v1.34.11+k3s1` 上部署 CSI Hostpath 测试驱动 `v1.16.1`、Snapshot CRD 和独立控制器。用实际写入样本的 16 MiB PVC 创建动态快照。独立读取和写入身份执行预检。最终写授权期间替换同名 StorageClass 后，旧计划以 `install_snapshot` 失败，目标命名空间未创建该安装的 PVC、Deployment 或 Service。
