@@ -395,3 +395,11 @@ CLOUD_MANAGER_TEST_WORKER_LOSS_BINARY=/absolute/path/candidate/cloud-manager \
 结算后，独立归档从签名发件箱接收两笔首次受理记录。候选的 `prepare-release-evidence` 和 `verify-release` 逐笔比对归档与原始受理报告，把资产查询、盘点、派发、租约到期及只读接管关联到同一容量窗口。策略启用 `require_ledger_lease_expiry`，把终止 Worker 前从队列读到的租约到期时间与在线观察事件精确对账。用临时审阅密钥对草稿原字节签名后，核验须返回三项实际时延和 `ledger_lease_expiry_verified: true`。将证据中的原租约到期时间改到接管之后，或仅调早 1 毫秒且保持其他时延均在门槛内，生成草稿都须失败，重新编码并签名的材料也须被拒绝。测试输出的 `worker_loss_capacity` JSON 保存故障及 HTTP 受理观测、厂商写入、租约和结算时点，以及写入次数和在线事件引用。目标沙箱还需使用批准规模和实际厂商环境复跑。 [Worker 减员签名合同](release.md#worker-减员与租约接管)
 
 在 4 CPU 的断网 Linux arm64 容器中用 PostgreSQL 17 并行运行三家严格核验用例。每家完成 300 次资产查询及 10 轮盘点采样，查询 p95 为 10.46–13.19 毫秒。签名报告记录存活 Worker 于原进程消失后 7,150–8,128 毫秒独立写入，包含等待第二个提交时隙的时间。原租约到期至接管首次读回耗时 881–939 毫秒，读回至结算耗时 57–58 毫秒。三份原证据均通过在线租约核对及签名验证。每家对租约做两种改动，共六份重新签名的材料均被拒绝。
+
+## Redis 与 Valkey 的 AOF 恢复续办
+
+本地验收可分别用 `PLUMEGO_REDIS_AOF_RESTORE`、`PLUMEGO_VALKEY_AOF_RESTORE` 和 `PLUMEGO_STANDALONE_AOF_RESTORE` 运行 `TestLiveCacheAOFRestore`。使用可丢弃环境，测试会短暂改写一个后置分片的 AOF。`PLUMEGO_CACHE_AOF_NETWORK_DRIFT=1` 在集群写授权期间加入未登记容器。`PLUMEGO_CACHE_AOF_READBACK_DRIFT=1` 在单节点的最终授权期间加入一个测试键。两个用例均验证相应变更阻止发布成功回执。`TestAcceptanceLocalCacheAOFRecovery` 配合 `CLOUD_MANAGER_TEST_DATABASE_URL` 和 `PLUMEGO_API_AOF_RESTORE` 可联测审批 API 与真实连接器。
+
+实际验收可对可丢弃的目标手工准备独立 profile，将 `PLUMEGO_REDIS_AOF_CONSOLE`、`PLUMEGO_VALKEY_AOF_CONSOLE` 或 `PLUMEGO_STANDALONE_AOF_CONSOLE` 指向对应配置，配合 `CLOUD_MANAGER_TEST_DATABASE_URL` 运行 `TestLiveCacheAOFConsoleWorkflow`。测试会短暂修改最后一个分片的增量制品，检查损坏拦截、独立审批、槽位和数据读回，以及丢失回执后的对账。
+
+在隔离 Colima 中以 Redis 7.4.12 三分片、Valkey 8.1.13 三分片和 Redis 7.4.12 单节点运行 `TestLiveCacheAOFRestore`。授权中断后，未启动分片的源归档离线会阻止新写入。已启动分片的源归档离线后，控制台预检及重新审批仍可继续加载剩余分片。两个集群最终分别读回全部 16,384 个槽位和每个分片的数据样本。所有源归档离线后，仍能复用原计划核对已完成的回执。Colima 数据盘空间耗尽，本次真实引擎测试使用绑定内存文件系统的专用 Docker 卷。

@@ -98,13 +98,13 @@ func validCacheAOFShardSummary(s CacheAOFShardSummary) bool {
 	return len(s.Name) <= 32 && namePattern.MatchString(s.Name) && shortDigest(s.Artifact)
 }
 
-func loadCacheAOFApproval(path string, requireArchives bool) (CacheAOFApprovalProfile, error) {
+func loadCacheAOFApproval(path string) (CacheAOFApprovalProfile, error) {
 	var p CacheAOFApprovalProfile
 	if err := DecodeFile(path, &p); err != nil {
 		return p, err
 	}
 	if !namePattern.MatchString(p.Name) || len(p.Name) > 32 || !safeAbsolute(p.DockerBinary) || !safeAbsolute(p.EngineSocket) ||
-		!identifier(p.EngineID) || !canonicalPrivateRecoveryDir(p.ReportDirectory) || !p.valid(filepath.Join(p.ReportDirectory, "artifacts"), requireArchives) ||
+		!identifier(p.EngineID) || !canonicalPrivateRecoveryDir(p.ReportDirectory) || !p.valid(filepath.Join(p.ReportDirectory, "artifacts")) ||
 		len(p.Checks) != len(p.Shards) || p.MaxRPOMS == nil || p.FailureAt.After(time.Now()) {
 		return p, errCacheAOFRestore
 	}

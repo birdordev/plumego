@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -40,7 +41,7 @@ func (p CacheAOFApproval) Evidence(operation, fingerprint, observation string, r
 }
 
 func PrepareCacheAOFRestore(ctx context.Context, file string) (CacheAOFApproval, error) {
-	p, err := loadCacheAOFApproval(file, true)
+	p, err := loadCacheAOFApproval(file)
 	if err != nil {
 		return CacheAOFApproval{}, err
 	}
@@ -48,14 +49,22 @@ func PrepareCacheAOFRestore(ctx context.Context, file string) (CacheAOFApproval,
 	if err != nil {
 		return plan, err
 	}
-	_, err = p.preflight(ctx, plan.BindingSHA256)
-	return plan, err
+	nodes, err := p.preflight(ctx, plan.BindingSHA256)
+	if err != nil {
+		return plan, err
+	}
+	for _, shard := range p.pendingShards(nodes) {
+		if err := privateDirectory(shard.Directory); err != nil {
+			return plan, fmt.Errorf("cache AOF shard %s: %w", shard.Name, err)
+		}
+	}
+	return plan, ctx.Err()
 }
 
 func ExecuteCacheAOFRestore(ctx context.Context, file, operation, fingerprint string, approved CacheAOFApproval,
 	execute bool, authorize func(context.Context) error) (_ CacheAOFRestoreEvidence, _ bool, retErr error) {
 	var empty CacheAOFRestoreEvidence
-	p, err := loadCacheAOFApproval(file, execute)
+	p, err := loadCacheAOFApproval(file)
 	if err != nil {
 		return empty, false, restorePhase("profile", err)
 	}
@@ -139,14 +148,23 @@ func (p CacheAOFApprovalProfile) preflight(ctx context.Context, binding string) 
 	return nodes, p.verifyNetwork(ctx, nodes)
 }
 
+func (p CacheAOFApprovalProfile) pendingShards(nodes []cacheAOFNode) []CacheAOFShard {
+	pending := make([]CacheAOFShard, 0, len(nodes))
+	for i, node := range nodes {
+		if node.status != "running" {
+			pending = append(pending, p.Shards[i])
+		}
+	}
+	return pending
+}
+
 func (p CacheAOFApprovalProfile) restore(ctx context.Context, nodes []cacheAOFNode, binding string,
 	authorize func(context.Context) error) (sent bool, retErr error) {
-	allRunning := true
 	for _, node := range nodes {
-		allRunning = allRunning && node.status == "running"
 		sent = sent || node.id != ""
 	}
-	if allRunning {
+	pending := p.pendingShards(nodes)
+	if len(pending) == 0 {
 		return sent, nil
 	}
 	work, err := os.MkdirTemp(p.ReportDirectory, ".cache-aof-execution-")
@@ -155,7 +173,7 @@ func (p CacheAOFApprovalProfile) restore(ctx context.Context, nodes []cacheAOFNo
 	}
 	defer func() { retErr = errors.Join(retErr, restorePhase("staging_cleanup", os.RemoveAll(work))) }()
 	staged := filepath.Join(work, "artifacts")
-	if _, err := p.stage(ctx, staged); err != nil {
+	if _, err := p.readArtifacts(ctx, staged, pending); err != nil {
 		return sent, restorePhase("artifact", err)
 	}
 	for i, node := range nodes {

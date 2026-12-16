@@ -62,7 +62,7 @@ func StageCacheAOFRestore(ctx context.Context, profilePath, destination string) 
 }
 
 func (p CacheAOFRestoreProfile) stage(ctx context.Context, destination string) (_ CacheAOFReceipt, retErr error) {
-	if !p.valid(destination, true) {
+	if !p.valid(destination) {
 		return CacheAOFReceipt{}, errCacheAOFRestore
 	}
 	stage, err := os.MkdirTemp(filepath.Dir(destination), ".cache-aof-")
@@ -70,7 +70,7 @@ func (p CacheAOFRestoreProfile) stage(ctx context.Context, destination string) (
 		return CacheAOFReceipt{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, os.RemoveAll(stage)) }()
-	receipt, err := p.readArtifacts(ctx, stage)
+	receipt, err := p.readArtifacts(ctx, stage, p.Shards)
 	if err != nil {
 		return CacheAOFReceipt{}, err
 	}
@@ -90,9 +90,9 @@ func (p CacheAOFRestoreProfile) stage(ctx context.Context, destination string) (
 	return receipt, nil
 }
 
-func (p CacheAOFRestoreProfile) readArtifacts(ctx context.Context, stage string) (CacheAOFReceipt, error) {
+func (p CacheAOFRestoreProfile) readArtifacts(ctx context.Context, stage string, shards []CacheAOFShard) (CacheAOFReceipt, error) {
 	receipt := CacheAOFReceipt{RecoveryPoint: p.RecoveryPoint, Engine: p.Engine, Image: p.Image}
-	for _, shard := range p.Shards {
+	for _, shard := range shards {
 		if err := ctx.Err(); err != nil {
 			return CacheAOFReceipt{}, err
 		}
@@ -107,7 +107,7 @@ func (p CacheAOFRestoreProfile) readArtifacts(ctx context.Context, stage string)
 	return receipt, ctx.Err()
 }
 
-func (p CacheAOFRestoreProfile) valid(destination string, requireArchives bool) bool {
+func (p CacheAOFRestoreProfile) valid(destination string) bool {
 	if (p.Engine != "redis" && p.Engine != "valkey") || !imagePattern.MatchString(p.Image) ||
 		!namePattern.MatchString(p.RecoveryPoint) || p.MaxBytes <= 0 || p.MaxBytes > 1<<40 || len(p.Shards) == 0 || len(p.Shards) > 32 ||
 		!safeAbsolute(destination) || !namePattern.MatchString(filepath.Base(destination)) || privateDirectory(filepath.Dir(destination)) != nil {
@@ -116,7 +116,7 @@ func (p CacheAOFRestoreProfile) valid(destination string, requireArchives bool) 
 	names, paths := make(map[string]bool), make(map[string]bool)
 	for _, shard := range p.Shards {
 		if names[shard.Name] || paths[shard.Directory] || !namePattern.MatchString(shard.Name) ||
-			!safeAbsolute(shard.Directory) || requireArchives && privateDirectory(shard.Directory) != nil ||
+			!safeAbsolute(shard.Directory) ||
 			!disjointSnapshotLocations(shard.Directory, destination) ||
 			!hexDigestPattern.MatchString(shard.ManifestSHA256) || len(shard.Files) == 0 || len(shard.Files) > 128 {
 			return false
@@ -153,6 +153,9 @@ func cacheAOFCoversSlots(shards []CacheAOFShard) bool {
 }
 
 func (shard CacheAOFShard) readArtifacts(ctx context.Context, stage string, budget int64) (_ int64, retErr error) {
+	if err := privateDirectory(shard.Directory); err != nil {
+		return 0, err
+	}
 	source, err := os.OpenRoot(shard.Directory)
 	if err != nil {
 		return 0, err

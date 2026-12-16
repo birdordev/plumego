@@ -3,6 +3,7 @@ package localruntime
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -62,29 +63,79 @@ func testLiveCacheAOFRestore(t *testing.T, profile string) {
 			}
 		})
 	}
+	grants := 2
+	if private.NetworkID != "" {
+		// 让首个分片完成加载，然后在下一个分片写入前撤权。
+		grants = 3
+	}
 	calls := 0
 	state, sent, receipt, err := cacheAOFOperation(ctx, cfg, first, true, func(context.Context) error {
 		calls++
-		if calls > 2 {
+		if calls > grants {
 			return denied
 		}
 		return nil
 	})
-	if state != "" || !sent || receipt != nil || !errors.Is(err, denied) || calls != 3 {
+	if state != "" || !sent || receipt != nil || !errors.Is(err, denied) || calls != grants+1 {
 		t.Fatalf("partial restore: %q %t %+v %v calls=%d", state, sent, receipt, err, calls)
 	}
 	if state, sent, receipt, err := cacheAOFOperation(ctx, cfg, first, false, nil); state != "" || sent || receipt != nil || err == nil {
 		t.Fatalf("incomplete readback: %q %t %+v %v", state, sent, receipt, err)
 	}
-	renewed, err := PlanCacheAOFRestore(ctx, profile)
-	if err != nil || plan != renewed {
-		t.Fatalf("reapproval changed the operation fingerprint: %+v %v", renewed, err)
+	pendingIndex := 0
+	if private.NetworkID != "" {
+		pendingIndex = 1
 	}
-	now = time.Now().UTC()
-	second := Operation{OperationInput: OperationInput{ID: "cache-restore-second", Plan: renewed}, WriteAuthorizedAt: &now}
-	state, sent, receipt, err = cacheAOFOperation(ctx, cfg, second, true, func(context.Context) error { return nil })
-	if err != nil || state != "restored" || !sent || receipt == nil || receipt.VerifiedShards != len(private.Shards) || !receipt.ObjectivesMet {
-		t.Fatalf("resumed restore: %q %t %+v %v", state, sent, receipt, err)
+	t.Run("pending archive offline", func(t *testing.T) {
+		withdrawCacheAOFArchive(t, private.Shards[pendingIndex])
+		if _, err := PlanCacheAOFRestore(t.Context(), profile); err == nil {
+			t.Fatal("new approval accepted a missing pending archive")
+		}
+		state, _, report, err := cacheAOFOperation(t.Context(), cfg, first, true, func(context.Context) error {
+			t.Fatal("missing pending archive reached write authorization")
+			return denied
+		})
+		if state != "" || report != nil || err == nil || operationFailurePhases(err) != "artifact" {
+			t.Fatalf("missing archive: %q %+v %v", state, report, err)
+		}
+	})
+	var second Operation
+	t.Run("continue pending loads", func(t *testing.T) {
+		if private.NetworkID != "" {
+			withdrawCacheAOFArchive(t, private.Shards[0])
+			enrolled := private
+			enrolled.ConsoleRecovery = true
+			raw, err := json.Marshal(enrolled)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "console.json")
+			if err := os.WriteFile(path, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			catalog, err := delivery.DescribeCacheAOFRecovery(path)
+			if err != nil || catalog == nil {
+				t.Fatalf("enrollment required an already loaded archive: %v", err)
+			}
+			preview, err := delivery.PrepareConsoleCacheAOFRestore(t.Context(), path)
+			summary, valid := plan.cacheAOFPlan()
+			if err != nil || !valid || preview.ConsoleTarget() != *catalog || preview.BindingSHA256 != summary.BindingSHA256 {
+				t.Fatalf("console preflight did not preserve the approval binding: %+v %v", preview, err)
+			}
+		}
+		renewed, err := PlanCacheAOFRestore(t.Context(), profile)
+		if err != nil || plan != renewed {
+			t.Fatalf("reapproval changed the operation fingerprint: %+v %v", renewed, err)
+		}
+		now := time.Now().UTC()
+		second = Operation{OperationInput: OperationInput{ID: "cache-restore-second", Plan: renewed}, WriteAuthorizedAt: &now}
+		state, sent, receipt, err = cacheAOFOperation(t.Context(), cfg, second, true, func(context.Context) error { return nil })
+		if err != nil || state != "restored" || !sent || receipt == nil || receipt.VerifiedShards != len(private.Shards) || !receipt.ObjectivesMet {
+			t.Fatalf("resumed restore: %q %t %+v %v", state, sent, receipt, err)
+		}
+	})
+	if receipt == nil {
+		return
 	}
 	if private.NetworkID != "" && receipt.VerifiedSlots != 16384 {
 		t.Fatalf("unverified cluster slots: %+v", receipt)
@@ -97,21 +148,10 @@ func testLiveCacheAOFRestore(t *testing.T, profile string) {
 	}
 	t.Run("archives offline", func(t *testing.T) {
 		for _, shard := range private.Shards {
-			offline := shard.Directory + ".offline"
-			if _, err := os.Lstat(offline); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("archive quarantine path is already in use or unavailable: %v", err)
-			}
-			if err := os.Rename(shard.Directory, offline); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() {
-				if err := os.Rename(offline, shard.Directory); err != nil {
-					t.Error(err)
-				}
-			})
+			withdrawCacheAOFArchive(t, shard)
 		}
-		if _, err := PlanCacheAOFRestore(t.Context(), profile); err == nil {
-			t.Fatal("a new plan accepted missing shard archives")
+		if renewed, err := PlanCacheAOFRestore(t.Context(), profile); err != nil || renewed != plan {
+			t.Fatalf("already loaded shards must preserve the plan without archives: %+v %v", renewed, err)
 		}
 		state, sent, observed, err := cacheAOFOperation(t.Context(), cfg, second, false, func(context.Context) error {
 			t.Error("read-only reconciliation requested write authorization")
@@ -119,6 +159,22 @@ func testLiveCacheAOFRestore(t *testing.T, profile string) {
 		})
 		if err != nil || state != "restored" || sent || observed == nil || *observed != *receipt {
 			t.Fatalf("immutable readback without archives: %q %t %+v %v", state, sent, observed, err)
+		}
+	})
+}
+
+func withdrawCacheAOFArchive(t *testing.T, shard delivery.CacheAOFShard) {
+	t.Helper()
+	offline := shard.Directory + ".offline"
+	if _, err := os.Lstat(offline); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("archive quarantine path is already in use or unavailable: %v", err)
+	}
+	if err := os.Rename(shard.Directory, offline); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Rename(offline, shard.Directory); err != nil {
+			t.Error(err)
 		}
 	})
 }

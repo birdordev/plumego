@@ -405,26 +405,24 @@ Standalone 使用一个分片且省略 `slots`。集群为每个分片提供 `sl
 
 单节点恢复使用 Docker `none` 网络。集群恢复至少包含三个主分片，`slots` 必须无重叠地覆盖 0–16383。预先在现场建立仅供本次恢复使用的 IPv4 内部桥接网络 `--internal --opt com.docker.network.bridge.gateway_mode_ipv4=isolated`，加上 `dev.plumego.cache-aof.destination=<name>` 标签，并把完整网络 ID 填入 `network_id`。每个恢复容器使用全新的 Docker 数据卷。集群仅在这个桥接网内互通，容器没有公开端口。 [Redis Cluster 拓扑与槽位](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/) · [Docker 内部网络](https://docs.docker.com/reference/cli/docker/network/create/)
 
-在私有配置的 `checks` 中按分片名指定 DB 0 的 `keys` 计数，以及最多 16 个 `witnesses`。样本包括 `key`、`type`、`dump_sha1` 和 `expiry_ms`，分别对应键、键类型、在同版本服务器上计算的 `redis.sha1hex(DUMP)`、以及 `PEXPIRETIME` 的绝对毫秒时间。永久键填写 `-1`。选择在恢复窗口内仍有效、原生序列化稳定的样本。连接器在上传前校验全组制品及各文件 SHA-256，关闭截断 AOF 容错，再核验所有槽位所有权、分片键数、样本与跨节点路由。审批预览和回执只显示摘要与计数，样本键及绝对路径仅保存在连接器配置中。
+在私有配置的 `checks` 中按分片名指定 DB 0 的 `keys` 计数，以及最多 16 个 `witnesses`。样本包括 `key`、`type`、`dump_sha1` 和 `expiry_ms`，分别对应键、键类型、在同版本服务器上计算的 `redis.sha1hex(DUMP)`、以及 `PEXPIRETIME` 的绝对毫秒时间。永久键填写 `-1`。选择在恢复窗口内仍有效、原生序列化稳定的样本。连接器在上传前校验全部未启动分片的制品及各文件 SHA-256，关闭截断 AOF 容错，再核验所有槽位所有权、分片键数、样本与跨节点路由。审批预览和回执只显示摘要与计数，样本键及绝对路径仅保存在连接器配置中。
 
 ```sh
 site-delivery cache-aof-restore-plan -cache-aof "$approval_profile" -id restore-cache > restore-cache.json
 ```
 
-将私有配置路径加入连接器 `cache_aof_restore_profiles`，启用 `operation_workers` 与 `operation_journal`。在「应用交付」导入计划，由另一位审批人核对恢复点和摘要。创建容器、上传制品、启动及调整槽位时，连接器在授权返回后重新检查 Docker 引擎、隔离网络和目标身份。集群命令还核对原生节点 ID。最终授权后重新核验槽位与数据样本，再记录 RPO／RTO。撤权或命令失败后，核对旧操作再重新审批。新审批复用绑定一致的容器，继续未完成的加载或槽位重建。已退出的容器需要现场对账。接入客户端和切换流量仍需独立业务审批。
-
-本地验收可分别用 `PLUMEGO_REDIS_AOF_RESTORE`、`PLUMEGO_VALKEY_AOF_RESTORE` 和 `PLUMEGO_STANDALONE_AOF_RESTORE` 运行 `TestLiveCacheAOFRestore`。使用可丢弃环境，测试会短暂改写一个后置分片的 AOF。`PLUMEGO_CACHE_AOF_NETWORK_DRIFT=1` 在集群写授权期间加入未登记容器。`PLUMEGO_CACHE_AOF_READBACK_DRIFT=1` 在单节点的最终授权期间加入一个测试键。两个用例均验证相应变更阻止发布成功回执。`TestAcceptanceLocalCacheAOFRecovery` 配合 `CLOUD_MANAGER_TEST_DATABASE_URL` 和 `PLUMEGO_API_AOF_RESTORE` 可联测审批 API 与真实连接器。
+将私有配置路径加入连接器 `cache_aof_restore_profiles`，启用 `operation_workers` 与 `operation_journal`。在「应用交付」导入计划，由另一位审批人核对恢复点和摘要。创建容器、上传制品、启动及调整槽位时，连接器在授权返回后重新检查 Docker 引擎、隔离网络和目标身份。集群命令还核对原生节点 ID。最终授权后重新核验槽位与数据样本，再记录 RPO／RTO。撤权或命令失败后，核对旧操作再重新审批。新审批复用绑定一致的容器，继续未完成的加载或槽位重建。已运行分片可以下线其源归档，重试不会向这些分片重新上传。已创建但尚未启动的节点仍须校验并上传其源 AOF。已退出的容器需要现场对账。接入客户端和切换流量仍需独立业务审批。
 
 #### 从控制台发起 Redis 或 Valkey AOF 恢复
 
 在连接器已登记的审批 profile 中加入 `"console_recovery": true`。同一连接器中，登记给浏览器的恢复目标名称须唯一。升级中心服务并应用迁移后，运行启用了操作 Worker 和持久日志的连接器。
 
 1. 项目管理员打开「应用交付」中的 Redis／Valkey AOF 恢复，选择引擎、恢复点和目标。目录展示分片数，制品路径、套接字和业务样本保存在站点配置中。
-2. 连接器验证 Docker 引擎、镜像摘要、目标隔离，以及所有分片的清单、活动基础文件和增量文件。长预检会续租，按 profile 的 `max_bytes` 流式计算摘要。制品、目标或登记条件不满足时，可在修正后重新预检。
+2. 连接器验证 Docker 引擎、镜像摘要、目标隔离，以及尚未启动分片的清单、活动基础文件和增量文件。长预检会续租，按 profile 的 `max_bytes` 限制本次待加载制品的总字节数。制品、目标或登记条件不满足时，可在修正后重新预检。
 3. 使用预检结果提交，另一位项目管理员核对恢复点、制品摘要、分片和目标后审批。登记代次随计划固定，停用登记或修改配置会使已有计划失效。登记到网页的计划须从预检结果提交。
-4. 连接器恢复到隔离实例，读回样本和槽位后记录实测 RPO／RTO。若中心未收到回执，即使源 AOF 目录已离线，连接器也可只读核对已启动的实例并补回原回执。停用网页登记后，已执行的恢复仍可对账，连接器须保留审批所绑定的恢复配置和现场回执。新预检和写入仍需要源 AOF 文件。客户端切换由单独的业务审批控制。
+4. 连接器恢复到隔离实例，读回样本和槽位后记录实测 RPO／RTO。若中心未收到回执，即使源 AOF 目录已离线，连接器也可只读核对已启动的实例并补回原回执。停用网页登记后，已执行的恢复仍可对账，连接器须保留审批所绑定的恢复配置和现场回执。未启动分片缺少源 AOF 时，预检和执行都会在新写入前停止。已经启动的分片仍须通过最终数据及拓扑读回。客户端切换由单独的业务审批控制。
 
-实际验收可对可丢弃的目标手工准备独立 profile，将 `PLUMEGO_REDIS_AOF_CONSOLE`、`PLUMEGO_VALKEY_AOF_CONSOLE` 或 `PLUMEGO_STANDALONE_AOF_CONSOLE` 指向对应配置，配合 `CLOUD_MANAGER_TEST_DATABASE_URL` 运行 `TestLiveCacheAOFConsoleWorkflow`。测试会短暂修改最后一个分片的增量制品，检查损坏拦截、独立审批、槽位和数据读回，以及丢失回执后的对账。
+真实运行时与浏览器审批的验证方法见[本地 AOF 恢复续办验收](../acceptance/local-recovery.md#redis-与-valkey-的-aof-恢复续办)。
 
 ## ClickHouse 原生全量快照
 
