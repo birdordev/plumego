@@ -85,57 +85,112 @@ func (q recoveryLedgerQuery) cursor(scope identity.Scope) (recoveryLedgerCursor,
 
 func (s Store) recoveryLedger(ctx context.Context, token string, scope identity.Scope, query recoveryLedgerQuery) (recoveryLedgerPage, error) {
 	result := recoveryLedgerPage{Items: make([]recoveryLedgerEntry, 0, recoveryLedgerLimit)}
-	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (resultErr error) {
+	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) error {
 		cursor, err := query.cursor(scope)
 		if err != nil {
 			return err
 		}
-		var after *time.Time
-		if !cursor.CreatedAt.IsZero() {
-			after = &cursor.CreatedAt
-		}
-		rows, err := tx.QueryContext(ctx, migrations.LocalRecoveryLedger(), scope.Tenant, scope.Project,
-			query.Connector, query.Kind, query.Status, after, cursor.Connector, cursor.ID, query.Outcome,
-			query.From, query.Before, query.Target)
-		if err != nil {
-			return err
-		}
-		defer func() { resultErr = errors.Join(resultErr, rows.Close()) }()
-		for rows.Next() {
-			if len(result.Items) == recoveryLedgerLimit {
-				last := result.Items[len(result.Items)-1]
-				cursor.CreatedAt, cursor.Connector, cursor.ID = last.CreatedAt, last.Connector, last.ID
-				raw, err := json.Marshal(cursor)
-				if err != nil {
-					return err
-				}
-				result.Next = base64.RawURLEncoding.EncodeToString(raw)
-				break
-			}
-			entry, err := scanRecoveryLedgerEntry(rows)
+		for {
+			batch, err := query.readBatch(ctx, tx, scope, cursor)
 			if err != nil {
 				return err
 			}
-			result.Items = append(result.Items, entry)
+			for _, entry := range batch {
+				cursor.CreatedAt, cursor.Connector, cursor.ID = entry.CreatedAt, entry.Connector, entry.ID
+				if !entry.matchesOutcome(query.Outcome) {
+					continue
+				}
+				if len(result.Items) == recoveryLedgerLimit {
+					last := result.Items[len(result.Items)-1]
+					cursor.CreatedAt, cursor.Connector, cursor.ID = last.CreatedAt, last.Connector, last.ID
+					raw, err := json.Marshal(cursor)
+					if err != nil {
+						return err
+					}
+					result.Next = base64.RawURLEncoding.EncodeToString(raw)
+					return nil
+				}
+				result.Items = append(result.Items, entry)
+			}
+			if len(batch) <= recoveryLedgerLimit {
+				return nil
+			}
 		}
-		return rows.Err()
 	})
 	return result, err
 }
 
+func (query recoveryLedgerQuery) readBatch(ctx context.Context, tx *sql.Tx, scope identity.Scope, cursor recoveryLedgerCursor) (batch []recoveryLedgerEntry, resultErr error) {
+	var after *time.Time
+	if !cursor.CreatedAt.IsZero() {
+		after = &cursor.CreatedAt
+	}
+	rows, err := tx.QueryContext(ctx, migrations.LocalRecoveryLedger(), scope.Tenant, scope.Project,
+		query.Connector, query.Kind, query.Status, after, cursor.Connector, cursor.ID, query.Outcome, query.From, query.Before, query.Target)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, rows.Close()) }()
+	for rows.Next() {
+		entry, err := scanRecoveryLedgerEntry(rows)
+		if err != nil {
+			return nil, err
+		}
+		batch = append(batch, entry)
+	}
+	return batch, rows.Err()
+}
+
 func scanRecoveryLedgerEntry(rows *sql.Rows) (recoveryLedgerEntry, error) {
 	var entry recoveryLedgerEntry
-	var manifest, fingerprint string
-	var evidence []byte
-	if err := rows.Scan(&entry.Connector, &entry.ID, &entry.Kind, &entry.Target, &entry.Status,
-		&entry.CreatedAt, &entry.ApproveUntil, &entry.ReceiptState, &manifest, &fingerprint, &evidence); err != nil {
+	var plan, receipt, evidence []byte
+	var op Operation
+	if err := rows.Scan(&entry.Connector, &entry.ID, &entry.Status, &entry.CreatedAt, &entry.ApproveUntil, &op.WriteAuthorizedAt, &plan, &receipt, &evidence); err != nil {
 		return entry, err
+	}
+	if err := json.Unmarshal(plan, &op.Plan); err != nil {
+		return entry, errors.Join(errRecoveryLedgerEvidence, err)
+	}
+	entry.Kind, entry.Target = op.Plan.Kind, op.Plan.Target
+	if entry.Kind == projectReleaseKind {
+		entry.Kind = "site-project-data-restore"
 	}
 	entry.CreatedAt = entry.CreatedAt.UTC()
 	if entry.ApproveUntil != nil {
 		until := entry.ApproveUntil.UTC()
 		entry.ApproveUntil = &until
 	}
-	err := entry.setMeasurements(manifest, fingerprint, evidence)
-	return entry, err
+	op.ID, op.Status = entry.ID, entry.Status
+	// 原操作单保持原样，台账将损坏或错配的回执显式标记为待核对。
+	if err := entry.verifyMeasurements(op, receipt, evidence); err != nil {
+		if !errors.Is(err, errRecoveryLedgerEvidence) {
+			return entry, err
+		}
+		entry.ReceiptState = "unverified"
+		err = entry.setMeasurements(op.Plan.Manifest, op.Plan.SHA256, nil)
+		return entry, err
+	}
+	return entry, nil
+}
+
+func (e *recoveryLedgerEntry) verifyMeasurements(op Operation, receipt, evidence []byte) error {
+	var r OperationReceipt
+	if len(receipt) > 0 {
+		if err := json.Unmarshal(receipt, &r); err != nil {
+			return errors.Join(errRecoveryLedgerEvidence, err)
+		}
+		e.ReceiptState = r.State
+	}
+	if len(evidence) > 0 && !op.validStoredRecovery(r, time.Now()) {
+		return errRecoveryLedgerEvidence
+	}
+	measured := *e
+	if err := measured.setMeasurements(op.Plan.Manifest, op.Plan.SHA256, evidence); err != nil {
+		return err
+	}
+	if measured.Budget != nil && measured.Measurement == nil && (op.Status == operationSucceeded || r.State == recoveryObjectivesMissed) {
+		return errRecoveryLedgerEvidence
+	}
+	*e = measured
+	return nil
 }

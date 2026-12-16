@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -142,6 +143,43 @@ func TestAcceptanceRecoveryLedger(t *testing.T) {
 	assertRecoveryLedgerCache(t, send)
 	assertRecoveryLedgerOutcomeFilters(t, db, send)
 	assertRecoveryLedgerDateFilters(t, db, send)
+}
+
+func TestRecoveryLedgerInvalidProofPages(t *testing.T) {
+	db := dbtest.Open(t)
+	actors := seedRecoveryLedgerActors(t, db)
+	api, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	send := diagnosticSender(t, api, actors)
+	seedRecoveryLedgerOperations(t, db, send)
+	settleLedgerPITR(t, send, "mysql", "original", true)
+	diagnosticExec(t, db, `INSERT INTO cmp_local_operations (tenant_id,project_id,connector_id,operation_id,plan,requester,status,created_at,dispatch_at,receipt)
+ SELECT tenant_id,project_id,connector_id,'copy-'||i,plan,requester,status,created_at+i*interval '1 second',dispatch_at,receipt
+ FROM cmp_local_operations CROSS JOIN generate_series(1,55) i WHERE operation_id='original'`)
+	const path = recoveryLedgerPath + "?kind=site-mysql-pitr&outcome="
+	var met, first, next recoveryLedgerTestPage
+	send("GET", path+"met", "viewer", "", 200, &met)
+	if len(met.Items) != 1 || met.Items[0].ID != "original" || met.Next != "" {
+		t.Fatalf("valid result hidden: %+v", met)
+	}
+	send("GET", path+"unmeasured", "viewer", "", 200, &first)
+	if len(first.Items) != 50 || first.Next == "" {
+		t.Fatal("missing first evidence page")
+	}
+	send("GET", path+"unmeasured&after="+url.QueryEscape(first.Next), "viewer", "", 200, &next)
+	if len(next.Items) != 5 || next.Next != "" {
+		t.Fatal("missing evidence continuation")
+	}
+	for i, row := range append(first.Items, next.Items...) {
+		if row.ID != "copy-"+strconv.Itoa(55-i) || row.Measurement != nil || row.Budget == nil {
+			t.Fatalf("invalid measurement at %d", i)
+		}
+	}
 }
 
 func assertRecoveryLedgerDateFilters(t *testing.T, db *sql.DB, send diagnosticSend) {

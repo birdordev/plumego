@@ -11,6 +11,7 @@ import (
 	"with-cloud-manager/internal/alerts"
 	"with-cloud-manager/internal/dbtest"
 	dispatch "with-cloud-manager/internal/delivery"
+	"with-cloud-manager/migrations"
 )
 
 func TestAcceptanceRecoveryAlerts(t *testing.T) {
@@ -118,6 +119,36 @@ func TestAcceptanceRecoveryAlerts(t *testing.T) {
 	settleLedgerPITR(t, send, "postgres", "pg-met", true)
 	check(1, mysql, "missed", "", 1)
 	settleLedgerPITR(t, send, "mysql", "mysql-met", true)
+	// 数据库中的成功标记不能代替原回执，损坏的实测数据不能触发恢复通知。
+	var original string
+	if err := db.QueryRowContext(ctx, `SELECT receipt::text FROM cmp_local_operations WHERE operation_id='mysql-met'`).Scan(&original); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, bad := range []string{
+		`jsonb_set(receipt,'{mysql_pitr}','{}')`,
+		`jsonb_set(receipt,'{mysql_pitr,operation_id}','"other"')`,
+		`jsonb_set(receipt,'{mysql_pitr,observed_rto_ms}','1')`,
+		`jsonb_set(receipt,'{mysql_pitr,observed_rpo_ms}','"invalid"')`,
+		`jsonb_set(receipt,'{mysql_pitr,objectives_met}','false')`,
+	} {
+		diagnosticExec(t, db, `UPDATE cmp_local_operations SET receipt=`+bad+` WHERE operation_id='mysql-met'`)
+		check(1, mysql, "missed", "", 1)
+		var page recoveryLedgerTestPage
+		send("GET", recoveryLedgerPath+"?kind=site-mysql-pitr&outcome=met", "viewer", "", 200, &page)
+		if len(page.Items) != 0 {
+			t.Fatal("invalid proof returned as met")
+		}
+		raw := send("GET", recoveryLedgerPath+"?kind=site-mysql-pitr&outcome=unmeasured", "viewer", "", 200, &page)
+		if len(page.Items) != 1 || page.Items[0].ID != "mysql-met" || page.Items[0].Measurement != nil || !strings.Contains(raw, `"receipt_state":"unverified"`) {
+			t.Fatalf("invalid proof missing from ledger: %+v", page.Items)
+		}
+		diagnosticExec(t, db, `UPDATE cmp_local_operations SET receipt=$1::jsonb WHERE operation_id='mysql-met'`, original)
+	}
+
+	// 已检查的失败记录被更新的达标记录取代，旧结果不能再次触发告警。
+	check(1, mysql, "missed", "aligned", 2)
+	diagnosticExec(t, db, migrations.LocalRecoveryAlerts(), "tenant", "project", `[{"connector_id":"site","operation_id":"mysql-missed","outcome":"missed"}]`)
 	check(1, mysql, "missed", "aligned", 2)
 	await(1, "missed", "Recovery exceeded")
 	diagnosticExec(t, db, `INSERT INTO cmp_local_operations

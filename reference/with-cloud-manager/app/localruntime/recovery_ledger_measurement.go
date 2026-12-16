@@ -110,7 +110,7 @@ func (e *recoveryLedgerEntry) setProjectDataRestoreMeasurements(manifest, finger
 	if objectives != nil {
 		e.Budget = &recoveryLedgerBudget{MaxRPOMS: *objectives.MaxRPOMS, MaxRTOMS: objectives.MaxRTOMS}
 	}
-	if len(evidence) == 0 && e.Status != operationSucceeded && e.ReceiptState != recoveryObjectivesMissed {
+	if len(evidence) == 0 {
 		return e.setTimeline(timeline, time.Time{})
 	}
 	var proof delivery.ProjectDataRestoreEvidence

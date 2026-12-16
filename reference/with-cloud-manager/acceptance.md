@@ -601,7 +601,7 @@ Chrome 使用接口夹具模拟已受理的归档或解压请求丢失响应。�
 
 ### 站点恢复告警
 
-隔离 PostgreSQL 下的 `TestAcceptanceRecoveryAlerts` 通过真实审批、领取、写入授权与构造的 MySQL、PostgreSQL 时间点恢复回执验证超限、跨类型隔离与达标结案。数据库夹具补测迟到记录、取消、审批拒绝、缺少测量和撤销连接器。签名 Webhook 与本地 TLS SMTP 各收到两组触发及结案事件。Chrome 在模拟告警接口下验证三种语言的超限、缺少实测文案与恢复台账链接。未连接机房数据库执行恢复。
+隔离 PostgreSQL 下的 `TestAcceptanceRecoveryAlerts` 通过真实审批、领取、写入授权与构造的 MySQL、PostgreSQL 时间点恢复回执验证超限、跨类型隔离与达标结案。数据库夹具补测迟到记录、取消、审批拒绝、缺少测量和撤销连接器。另注入空回执对象、错配操作编号、矛盾耗时、非法数值和错误达标标记。五种异常均不能关闭告警。用 `TestRecoveryLedgerInvalidProofPages` 核对 55 条复用其他操作证据的记录分两页返回，原达标记录仍可查。签名 Webhook 与本地 TLS SMTP 各收到两组触发及结案事件。Chrome 在模拟告警接口下验证三种语言的超限、缺少实测文案与恢复台账链接。未连接机房数据库执行恢复。
 
 ### 工作区批量 ZIP 下载
 
