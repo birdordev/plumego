@@ -20,5 +20,8 @@ func migrateMonitoring(ctx context.Context, db *sql.DB) error {
 	if err := localruntime.MigrateRecoveryOverdue(ctx, db); err != nil {
 		return fmt.Errorf("恢复逾期告警迁移失败: %w", err)
 	}
+	if err := localruntime.MigrateRepositoryAlerts(ctx, db); err != nil {
+		return fmt.Errorf("仓库检查告警迁移失败: %w", err)
+	}
 	return nil
 }

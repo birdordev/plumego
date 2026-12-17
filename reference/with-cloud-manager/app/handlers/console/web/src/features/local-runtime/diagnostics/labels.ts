@@ -56,6 +56,7 @@ const codes: Record<string, string> = {
 
 const alertRules: Record<string, string> = {
   local_mysql_binlog_archive_unhealthy: translate('mysql_archive.alert'),
+  local_repository_unhealthy: translate('protection_status.repository_alert'),
   local_recovery_overdue: translate('recovery_ledger.overdue'),
   local_recovery_objectives_unhealthy: translate('recovery_ledger.alert'),
   local_postgres_wal_archive_unhealthy: translate('postgres_wal.alert'),

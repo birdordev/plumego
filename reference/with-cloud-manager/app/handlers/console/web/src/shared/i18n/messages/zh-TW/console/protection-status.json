@@ -1,4 +1,10 @@
 {
+  "protection_status.repository_alert": "備份儲存庫異常",
+  "protection_status.byte_limit": "儲存庫容量已達上限",
+  "protection_status.protection_blocked": "保護項目未通過驗證，已阻止整批回收",
+  "protection_status.unverified": "存在未驗證的快照或缺失的保護項目",
+  "protection_status.reclaim_blocked": "存在無法回收的快照",
+  "protection_status.audit_recovered": "新的儲存庫檢查已確認該項異常解除",
   "protection_status.unlimited": "不限",
   "protection_status.audit": "儲存庫檢查 · {{0}}",
   "protection_status.audit_stale": "儲存庫檢查結果已過期",

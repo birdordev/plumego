@@ -37,6 +37,7 @@ export function monitorFreshnessLabel(rule: string) {
   return Object.hasOwn(monitorFreshnessLabels, rule) ? monitorFreshnessLabels[rule as keyof typeof monitorFreshnessLabels] : undefined
 }
 
+const repositoryAlertRule = 'local_repository_unhealthy'
 export const protectionScheduleAlertRule = 'local_protection_schedule_unhealthy'
 export const mysqlArchiveAlertRule = 'local_mysql_binlog_archive_unhealthy'
 export const recoveryOverdueRule = 'local_recovery_overdue'
@@ -53,9 +54,19 @@ export function recoveryAlertSource(rule: string, source?: string) {
 const postgresWALAlertRule = 'local_postgres_wal_archive_unhealthy'
 
 export function siteProtectionKind(rule: string) {
-  if (rule === protectionScheduleAlertRule) return translate('protection_status.title')
+  if (rule === protectionScheduleAlertRule || rule === repositoryAlertRule) return translate('protection_status.title')
   if (rule === mysqlArchiveAlertRule) return translate('mysql_archive.title')
   if (rule === postgresWALAlertRule) return translate('postgres_wal.title')
+}
+
+const repositoryAlertReasons: Readonly<Partial<Record<string, string>>> = {
+  audit_failed: translate('protection_status.audit_failed'),
+  audit_stale: translate('protection_status.audit_stale'),
+  snapshot_count: translate('protection_status.snapshot_count'),
+  snapshot_bytes: translate('protection_status.byte_limit'),
+  protection_blocked: translate('protection_status.protection_blocked'),
+  unverified: translate('protection_status.unverified'),
+  reclaim_blocked: translate('protection_status.reclaim_blocked'),
 }
 
 const protectionScheduleAlertReasons: Readonly<Partial<Record<string, string>>> = {
@@ -86,6 +97,7 @@ const postgresWALAlertReasons: Readonly<Partial<Record<string, string>>> = {
 
 export function siteProtectionAlertReason(rule: string, source?: string) {
   if (!source) return
+  if (rule === repositoryAlertRule) return repositoryAlertReasons[source]
   if (rule === protectionScheduleAlertRule) return protectionScheduleAlertReasons[source]
   if (rule === mysqlArchiveAlertRule) return mysqlArchiveAlertReasons[source]
   if (rule === postgresWALAlertRule) return postgresWALAlertReasons[source]
@@ -98,6 +110,7 @@ const projectAlertRules = {
   linux_host_detail_threshold: translate('host_threshold.detail'),
   linux_host_pressure_threshold: translate('host_threshold.pressure'),
   website_tls_health: translate('certificates.alert_rule'),
+  [repositoryAlertRule]: translate('protection_status.repository_alert'),
   [protectionScheduleAlertRule]: translate('protection_status.alert'),
   [mysqlArchiveAlertRule]: translate('mysql_archive.alert'),
   [recoveryOverdueRule]: translate('recovery_ledger.overdue'),
@@ -212,6 +225,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
   }
   if (rule === recoveryAlertRule) {
     if (reason === 'aligned') return translate('recovery_ledger.objectives_met')
+    if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
+  }
+  if (rule === repositoryAlertRule) {
+    if (reason === 'aligned') return translate('protection_status.audit_recovered')
     if (reason === 'monitoring_ended') return translate('freshness.monitoring_ended')
   }
   if (rule === protectionScheduleAlertRule) {

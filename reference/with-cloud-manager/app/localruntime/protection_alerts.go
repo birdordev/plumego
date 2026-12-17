@@ -24,8 +24,18 @@ func MigrateProtectionScheduleAlerts(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, ProtectionQuotaAlertsMigration)
 }
 
+const RepositoryAlertsMigration = "0486_local_repository_alerts"
+
+func MigrateRepositoryAlerts(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, RepositoryAlertsMigration)
+}
+
 func EvaluateProtectionScheduleAlerts(ctx context.Context, tx *sql.Tx, tenant, project string) error {
 	_, err := tx.ExecContext(ctx, migrations.LocalProtectionScheduleAlerts(), tenant, project,
 		int64(connectorHeartbeatTimeout/time.Second), int64(protectionScheduleGrace/time.Second))
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, migrations.LocalRepositoryAlerts(), tenant, project, int64(connectorHeartbeatTimeout/time.Second))
 	return err
 }

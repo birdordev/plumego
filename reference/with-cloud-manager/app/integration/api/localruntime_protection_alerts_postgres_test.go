@@ -31,7 +31,7 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 	send("POST", diagnosticsConnectorList, "admin", `{"id":"site","agent":"agent"}`, 201, nil)
 	send("POST", diagnosticsConnectorList, "admin", `{"id":"other","agent":"agent2"}`, 201, nil)
 	send("PUT", "/v1/tenants/tenant/projects/project/alert-notification-groups/backups", "admin",
-		workspaceJSON(t, map[string]any{"after": 0, "enabled": true, "rules": []string{protectionAlertRule}}), 200, nil)
+		workspaceJSON(t, map[string]any{"after": 0, "enabled": true, "rules": []string{protectionAlertRule, repositoryRule}}), 200, nil)
 	hook, reject, events, secret := failedAlertWebhook(t)
 	reject.Store(false)
 	sink, err := dispatch.NewDestination(dispatch.Config{ID: "backup-test", Tenant: "tenant", Project: "project",
@@ -289,6 +289,17 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 		evaluate(6+i, "resolved", tc.code, "aligned")
 		awaitNotifications(6+i, 2, tc.code, tc.trigger)
 	}
+	audit := &delivery.ProtectionAudit{Schedule: "nightly", CheckedAt: now.Add(-time.Minute), State: "complete", Usage: &delivery.ProtectionAuditUsage{Retention: true, Unresolved: 1}}
+	items := protectionAlertResources("waiting", nil)
+	(*items)[0].Protection.Audit = audit
+	report(items)
+	evaluate(7, "resolved", "snapshot_bytes", "aligned")
+	evaluate(7, "resolved", "snapshot_bytes", "aligned")
+	audit.CheckedAt = now
+	audit.Usage.Unresolved = 0
+	report(items)
+	evaluate(7, "resolved", "snapshot_bytes", "aligned")
+	awaitNotifications(8, 2, "protection_blocked", "Repository protection unverified")
 }
 
 func protectionAlertReceipt(slot, finished, next time.Time, state string) delivery.ProtectionStatus {

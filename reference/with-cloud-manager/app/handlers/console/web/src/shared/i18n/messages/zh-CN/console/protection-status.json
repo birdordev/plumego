@@ -1,4 +1,10 @@
 {
+  "protection_status.repository_alert": "备份仓库异常",
+  "protection_status.byte_limit": "仓库容量已达上限",
+  "protection_status.protection_blocked": "保护项未通过核验，整批回收已阻止",
+  "protection_status.unverified": "存在未核实的快照或缺失的保护项",
+  "protection_status.reclaim_blocked": "存在无法回收的快照",
+  "protection_status.audit_recovered": "新的仓库检查已确认该项异常解除",
   "protection_status.unlimited": "不限",
   "protection_status.audit": "仓库检查 · {{0}}",
   "protection_status.audit_stale": "仓库检查结果已过期",

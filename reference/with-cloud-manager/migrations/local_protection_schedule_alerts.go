@@ -6,3 +6,8 @@ import _ "embed"
 var localProtectionScheduleAlertsSQL string
 
 func LocalProtectionScheduleAlerts() string { return localProtectionScheduleAlertsSQL }
+
+//go:embed sql/local_repository_alerts.sql
+var localRepositoryAlertsSQL string
+
+func LocalRepositoryAlerts() string { return localRepositoryAlertsSQL }

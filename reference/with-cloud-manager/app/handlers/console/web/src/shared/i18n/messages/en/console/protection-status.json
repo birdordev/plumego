@@ -1,4 +1,10 @@
 {
+  "protection_status.repository_alert": "Backup repository issue",
+  "protection_status.byte_limit": "Repository storage quota reached",
+  "protection_status.protection_blocked": "Protection verification failed. Reclamation is blocked.",
+  "protection_status.unverified": "Unverified snapshots or missing protected items",
+  "protection_status.reclaim_blocked": "Individual snapshot reclamation blocked",
+  "protection_status.audit_recovered": "A newer repository check cleared this condition",
   "protection_status.unlimited": "Unlimited",
   "protection_status.audit": "Repository check · {{0}}",
   "protection_status.audit_stale": "Stale repository check",

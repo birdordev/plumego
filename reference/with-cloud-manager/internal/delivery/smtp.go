@@ -121,6 +121,24 @@ func (m *mailDestination) send(ctx context.Context, c claim) settlement {
 	if detail := alert.workloadDetail(); detail != "" {
 		message += detail + "\r\n"
 	}
+	if alert.Rule == "local_repository_unhealthy" {
+		switch alert.SourceStatus {
+		case "audit_failed":
+			message += "Trigger: Repository check failed or report unavailable.\r\n"
+		case "audit_stale":
+			message += "Trigger: Repository check older than 24 hours.\r\n"
+		case "snapshot_count":
+			message += "Trigger: Repository snapshot count limit reached.\r\n"
+		case "snapshot_bytes":
+			message += "Trigger: Repository byte limit reached.\r\n"
+		case "protection_blocked":
+			message += "Trigger: Repository protection unverified. Reclamation blocked.\r\n"
+		case "unverified":
+			message += "Trigger: Unverified snapshots or missing pins.\r\n"
+		case "reclaim_blocked":
+			message += "Trigger: Individual snapshot reclamation blocked.\r\n"
+		}
+	}
 	if alert.Rule == "local_protection_schedule_unhealthy" {
 		switch alert.SourceStatus {
 		case "snapshot_count":
