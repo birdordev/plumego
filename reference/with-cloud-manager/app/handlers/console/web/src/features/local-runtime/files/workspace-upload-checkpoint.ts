@@ -9,7 +9,7 @@ const storeName = 'uploads'
 const maxScopes = 32
 const maxDraftsPerScope = 32
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
-const uploadManifest = z.object({ id: z.uuid(), workspace: z.string(), generation: digest,
+export const uploadManifest = z.object({ id: z.uuid(), workspace: z.string(), generation: digest,
   path: z.string().min(1).max(512), sha256: digest, key_sha256: digest,
   size: z.number().int().min(0).max(workspaceUploadLimit) })
 const timestamp = z.number().int().positive()

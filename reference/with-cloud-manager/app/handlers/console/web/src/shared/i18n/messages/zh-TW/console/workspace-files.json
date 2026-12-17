@@ -1,4 +1,7 @@
 {
+  "workspace_files.recover": "找回上傳草稿",
+  "workspace_files.recovered": "新找回 {{0}} 份上傳草稿。尚未傳完的檔案請重新選擇原檔案繼續。",
+  "workspace_files.recover_capacity": "瀏覽器斷點空間不足，請先完成或撤銷已有草稿後重試。",
   "workspace_files.add_page": "選取本頁 {{0}} 項",
   "workspace_files.clear_page": "取消本頁選取",
   "workspace_files.clear_selection": "清除選取",

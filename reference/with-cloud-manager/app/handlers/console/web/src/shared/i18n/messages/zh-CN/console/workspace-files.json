@@ -1,4 +1,7 @@
 {
+  "workspace_files.recover": "找回上传草稿",
+  "workspace_files.recovered": "新找回 {{0}} 份上传草稿。未传完的文件请重新选择原文件继续。",
+  "workspace_files.recover_capacity": "浏览器断点空间不足，请先完成或撤销已有草稿后重试。",
   "workspace_files.add_page": "选中本页 {{0}} 项",
   "workspace_files.clear_page": "取消本页选择",
   "workspace_files.clear_selection": "清空选择",

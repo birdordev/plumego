@@ -1,4 +1,7 @@
 {
+  "workspace_files.recover": "Recover server drafts",
+  "workspace_files.recovered": "Recovered {{0}} additional uploads. Select the original files to continue unfinished transfers.",
+  "workspace_files.recover_capacity": "Not enough browser checkpoint space. Finish or discard existing drafts and try again.",
   "workspace_files.add_page": "Select {{0}} on this page",
   "workspace_files.clear_page": "Deselect this page",
   "workspace_files.clear_selection": "Clear selection",

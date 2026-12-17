@@ -28,7 +28,7 @@ const entry = `
   import { setSession } from '@/features/session/store'
   import '@/app/styles.css'
   await loadConsoleLocale()
-  setSession({ profile: { tenant: 'tenant', principal: 'admin', csrf: '${randomUUID()}' },
+  setSession({ profile: { tenant: 'tenant', principal: 'admin', csrf: location.search.includes('new-session') ? '${randomUUID()}' : '${randomUUID()}' },
     project: { id: 'project', role: 'admin' } })
   const { WorkspaceFilesPanel } = await import('@/features/local-runtime/files/WorkspaceFilesPanel')
   createRoot(document.body.appendChild(document.createElement('div'))).render(

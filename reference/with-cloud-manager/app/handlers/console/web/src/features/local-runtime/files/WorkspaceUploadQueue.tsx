@@ -3,6 +3,7 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { readUploadStatuses, type UploadStatus } from './workspace-upload-status'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import type { WorkspaceSource } from './api'
+import { recoverWorkspaceUploads } from './workspace-upload-recovery'
 import { WorkspaceUpload } from './WorkspaceUpload'
 import { canResumeBatch, workspaceUploadBatchLimit } from './workspace-upload-batch'
 import { WorkspaceUploadBatch } from './WorkspaceUploadBatch'
@@ -37,7 +38,8 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
   const [receipts, setReceipts] = useState<Receipt[]>([])
   const [failures, setFailures] = useState<Record<string, string>>({})
   const [problem, setProblem] = useState('')
-  const [action, setAction] = useState<'submit' | 'discard'>()
+  const [recovered, setRecovered] = useState<number>()
+  const [action, setAction] = useState<'submit' | 'discard' | 'recover'>()
   const submitting = !!action
   const [discarded, setDiscarded] = useState<{ id: string; path: string }[]>([])
   const active = useRef<AbortController>(undefined)
@@ -80,6 +82,26 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
     ['missing', 'partial'].includes(statuses[manifest.id]?.kind))
   const checked = drafts.filter(({ manifest }) => selected.includes(manifest.id))
 
+  async function recover() {
+    const job = new AbortController()
+    active.current = job
+    setAction('recover')
+    setRecovered(undefined)
+    setProblem('')
+    try {
+      const count = await recoverWorkspaceUploads(target, site, job.signal)
+      if (!job.signal.aborted) {
+        setRecovered(count)
+        refresh((n) => n + 1)
+      }
+    } catch (error) {
+      if (!job.signal.aborted) setProblem(requestErrorMessage(error))
+    } finally {
+      active.current = undefined
+      setAction(undefined)
+    }
+  }
+
   async function run(mode: 'submit' | 'discard', entries: UploadCheckpoint[]) {
     if (active.current || entries.length === 0) return
     if (mode === 'discard') {
@@ -88,6 +110,7 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
     }
     const job = new AbortController()
     active.current = job
+    setRecovered(undefined)
     setAction(mode)
     setProblem('')
     setFailures({})
@@ -129,7 +152,11 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
     {!entries && !readError ? <p role="status">{translate('ui.loading_21bd738e')}</p> : null}
     {readError ? <p role="alert">{translate('workspace_files.upload_checkpoint_warning')}</p> : null}
     {entries && drafts.length === 0 ? <p>{translate('workspace_files.upload_queue_empty')}</p> : null}
+    {recovered !== undefined && <p role="status">{translate('workspace_files.recovered', recovered)}</p>}
     <div className="row-actions">
+      <button type="button" disabled={submitting || !entries} onClick={() => void recover()}>
+        {translate('workspace_files.recover')}
+      </button>
       <button type="button" disabled={submitting} onClick={() => { setFailures({}); setProblem(''); refresh((n) => n + 1) }}>
         {translate('workspace_files.upload_refresh')}
       </button>

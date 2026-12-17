@@ -23,6 +23,7 @@ const workspaceUploadFetchRoute = operationItemRoute + "/workspace-upload"
 
 func registerWorkspaceUploads(app *core.App, store Store) error {
 	return errors.Join(
+		app.Get(workspaceUploadsRoute, handler(store, app.Logger(), http.StatusOK, listWorkspaceUploads)),
 		app.Post(workspaceUploadsRoute, handler(store, app.Logger(), http.StatusCreated, startWorkspaceUpload)),
 		app.Get(workspaceUploadItemRoute, handler(store, app.Logger(), http.StatusOK, getWorkspaceUpload)),
 		app.Put(workspaceUploadItemRoute, handler(store, app.Logger(), http.StatusOK, putWorkspaceUpload)),
@@ -131,6 +132,11 @@ func workspaceUploadHints(hints map[string]openapi.Op, operation func(string, st
 	} {
 		hints[route.key] = operation(route.name, route.status, route.description, !strings.HasPrefix(route.key, "GET "))
 	}
+	list := operation("listWorkspaceUploads", "200", "List unsubmitted uploads owned by the current workspace writer", false)
+	for _, name := range []string{"workspace", "generation"} {
+		list.Params = append(list.Params, openapi.Param{Name: name, In: "query", Required: true, Schema: openapi.String})
+	}
+	hints["GET "+workspaceUploadsRoute] = list
 	discard := hints["DELETE "+workspaceUploadItemRoute]
 	discard.Params = append(discard.Params, openapi.Param{Name: "checkpoint", In: "query",
 		Description: "Require missing or next_offset@expires_at from the observed draft (RFC3339 with full precision)",

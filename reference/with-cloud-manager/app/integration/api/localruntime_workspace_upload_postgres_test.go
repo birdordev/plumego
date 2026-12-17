@@ -225,6 +225,51 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	if checkpoint.NextOffset != delivery.WorkspaceRangeBytes {
 		t.Fatalf("lost part response did not reconcile: %+v", checkpoint)
 	}
+	list := root + "?workspace=" + url.QueryEscape(m.Workspace) + "&generation=" + m.Generation
+	send("GET", root, writer, "", 400, nil)
+	send("GET", list+"&workspace=other", writer, "", 400, nil)
+	send("GET", list, deniedWriter, "", 403, nil)
+	var drafts struct {
+		Items []struct {
+			Manifest   localruntime.WorkspaceUploadManifest
+			NextOffset int64     `json:"next_offset"`
+			ExpiresAt  time.Time `json:"expires_at"`
+		}
+	}
+	send("GET", list, writer, "", 200, &drafts)
+	if len(drafts.Items) != 1 || drafts.Items[0].Manifest != m || drafts.Items[0].NextOffset != checkpoint.NextOffset || !drafts.Items[0].ExpiresAt.Equal(checkpoint.ExpiresAt) {
+		t.Fatalf("断点清单不匹配 %+v", drafts)
+	}
+	assertHidden := func(path string) {
+		t.Helper()
+		send("GET", path, writer, "", 200, &drafts)
+		if len(drafts.Items) != 0 {
+			t.Fatal("不应返回已失效或已提交的上传")
+		}
+	}
+	assertHidden(strings.Replace(list, m.Generation, strings.Repeat("a", 64), 1))
+	if explicit {
+		// 只修改隔离库中的暂存元数据，逐项验证清单过滤，再恢复后继续传输。
+		const updateDraft = `UPDATE cmp_local_workspace_uploads SET `
+		const ownedDraft = ` WHERE (tenant_id,project_id,connector_id,upload_id)=('tenant','project','site',$1)`
+		var revision int64
+		var siteKey string
+		if err := db.QueryRowContext(t.Context(), `SELECT requester_revision,site_key FROM cmp_local_workspace_uploads WHERE upload_id=$1`, m.ID).Scan(&revision, &siteKey); err != nil {
+			t.Fatal(err)
+		}
+		for _, change := range []string{
+			"requester='reviewer'",
+			"requester_revision=requester_revision+1",
+			"site_key='stale'",
+			`manifest=jsonb_set(manifest,'{path}','"private/hidden.bin"')`,
+			"expires_at=statement_timestamp()-interval '1 second'",
+		} {
+			diagnosticExec(t, db, updateDraft+change+ownedDraft, m.ID)
+			assertHidden(list)
+			diagnosticExec(t, db, updateDraft+`requester=$2,requester_revision=$3,site_key=$4,manifest=$5::jsonb,expires_at=$6`+ownedDraft,
+				m.ID, writer, revision, siteKey, workspaceJSON(t, m), checkpoint.ExpiresAt)
+		}
+	}
 	send("PUT", target, writer, workspaceJSON(t, two), 200, &checkpoint)
 	for offset := int64(2 * delivery.WorkspaceRangeBytes); offset < size; offset += delivery.WorkspaceRangeBytes {
 		send("PUT", target, writer, workspaceJSON(t, partAt(offset)), 200, &checkpoint)
@@ -234,6 +279,7 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	}
 	var op localruntime.Operation
 	send("POST", target+"/submit", writer, "", 201, &op)
+	assertHidden(list)
 	send("POST", target+"/submit", writer, "", 201, nil)
 	send("DELETE", target, writer, "", 409, nil)
 	send("DELETE", target+"?checkpoint="+url.QueryEscape(fmt.Sprintf("%d@%s", checkpoint.NextOffset, checkpoint.ExpiresAt.Format(time.RFC3339Nano))), writer, "", 409, nil)
