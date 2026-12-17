@@ -393,7 +393,7 @@ site-delivery cache-stage-restore -cache "$cache_profile" -destination "$new_cac
 
 ### Redis 和 Valkey 的多段 AOF 恢复
 
-`cache-aof-stage-restore -cache-aof "$profile" -destination "$new_cache_directory"` 将多段 AOF 恢复制品暂存到全新的数据目录。先从已停止写入、完成持久化的源实例取得同一恢复点的内容，并在可信环境中记录清单和文件摘要。私有 profile 填写 `recovery_point`、`engine`、原镜像摘要 `image`、总量上限 `max_bytes` 和 `shards` 数组。每项包含 `name`、私有 `directory`、`manifest_sha256` 和 `files`（各活动文件名到 SHA-256 的映射）。采用默认的 `appendonly.aof.manifest` 文件名。输入只包含清单中的活动基础文件和增量文件，所有文件和目录权限必须仅允许执行账号访问。
+`cache-aof-stage-restore -cache-aof "$profile" -destination "$new_cache_directory"` 将多段 AOF 恢复制品暂存到全新的数据目录。可用[离线采集命令](cache-aof-backup.md)从同一恢复点的冻结目录自动生成恢复配置和摘要，也可在可信环境中自行制备。私有 profile 填写 `recovery_point`、`engine`、原镜像摘要 `image`、总量上限 `max_bytes` 和 `shards` 数组。每项包含 `name`、私有 `directory`、`manifest_sha256` 和 `files`（各活动文件名到 SHA-256 的映射）。采用默认的 `appendonly.aof.manifest` 文件名。输入只包含清单中的活动基础文件和增量文件，所有文件和目录权限必须仅允许执行账号访问。
 
 Standalone 使用一个分片且省略 `slots`。集群为每个分片提供 `slots`，每段使用闭区间 `{"first":0,"last":5460}`。所有 16384 个槽须恰好覆盖一次。命令核对清单顺序、文件摘要、容量和槽位，原子输出 `<分片>/appendonlydir` 和 `restore-receipt.json`。任一分片不符时拒绝整个恢复集。
 

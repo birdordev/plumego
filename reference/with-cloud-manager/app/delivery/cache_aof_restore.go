@@ -108,6 +108,15 @@ func (p CacheAOFRestoreProfile) readArtifacts(ctx context.Context, stage string,
 }
 
 func (p CacheAOFRestoreProfile) valid(destination string) bool {
+	for _, shard := range p.Shards {
+		if !hexDigestPattern.MatchString(shard.ManifestSHA256) || len(shard.Files) == 0 || len(shard.Files) > 128 {
+			return false
+		}
+	}
+	return p.validLayout(destination)
+}
+
+func (p CacheAOFRestoreProfile) validLayout(destination string) bool {
 	if (p.Engine != "redis" && p.Engine != "valkey") || !imagePattern.MatchString(p.Image) ||
 		!namePattern.MatchString(p.RecoveryPoint) || p.MaxBytes <= 0 || p.MaxBytes > 1<<40 || len(p.Shards) == 0 || len(p.Shards) > 32 ||
 		!safeAbsolute(destination) || !namePattern.MatchString(filepath.Base(destination)) || privateDirectory(filepath.Dir(destination)) != nil {
@@ -117,8 +126,7 @@ func (p CacheAOFRestoreProfile) valid(destination string) bool {
 	for _, shard := range p.Shards {
 		if names[shard.Name] || paths[shard.Directory] || !namePattern.MatchString(shard.Name) ||
 			!safeAbsolute(shard.Directory) ||
-			!disjointSnapshotLocations(shard.Directory, destination) ||
-			!hexDigestPattern.MatchString(shard.ManifestSHA256) || len(shard.Files) == 0 || len(shard.Files) > 128 {
+			!disjointSnapshotLocations(shard.Directory, destination) {
 			return false
 		}
 		names[shard.Name], paths[shard.Directory] = true, true
@@ -197,10 +205,23 @@ func (shard CacheAOFShard) readArtifacts(ctx context.Context, stage string, budg
 }
 
 func cacheAOFChain(raw []byte, pins map[string]string) ([]string, error) {
-	files := make([]string, 0, len(pins))
-	seen := make(map[string]bool, len(pins))
+	files, err := cacheAOFManifestNames(raw)
+	if err != nil || len(files) != len(pins) {
+		return nil, errCacheAOFRestore
+	}
+	for _, name := range files {
+		if !hexDigestPattern.MatchString(pins[name]) {
+			return nil, errCacheAOFRestore
+		}
+	}
+	return files, nil
+}
+
+func cacheAOFManifestNames(raw []byte) ([]string, error) {
+	var files []string
+	seen := make(map[string]bool)
 	lastIncrement := uint64(0)
-	if len(raw) > 32<<10 || len(pins) == 0 {
+	if len(raw) > 32<<10 || len(raw) == 0 {
 		return nil, errCacheAOFRestore
 	}
 	for line := range strings.SplitSeq(strings.TrimSuffix(string(raw), "\n"), "\n") {
@@ -210,7 +231,7 @@ func cacheAOFChain(raw []byte, pins map[string]string) ([]string, error) {
 		}
 		name, sequence, kind := fields[1], fields[3], fields[5]
 		seq, err := strconv.ParseUint(sequence, 10, 63)
-		if err != nil || seq == 0 || strconv.FormatUint(seq, 10) != sequence || seen[name] || !hexDigestPattern.MatchString(pins[name]) {
+		if err != nil || seq == 0 || strconv.FormatUint(seq, 10) != sequence || seen[name] || len(files) >= 128 {
 			return nil, errCacheAOFRestore
 		}
 		stem := "appendonly.aof." + sequence
@@ -229,9 +250,6 @@ func cacheAOFChain(raw []byte, pins map[string]string) ([]string, error) {
 		}
 		files = append(files, name)
 		seen[name] = true
-	}
-	if len(files) != len(pins) {
-		return nil, errCacheAOFRestore
 	}
 	return files, nil
 }
