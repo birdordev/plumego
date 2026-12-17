@@ -36,12 +36,12 @@ func (r *snapshotRepository) requireProjectDataPin(snapshot ProjectDataBackupEvi
 	return nil
 }
 
-func readProjectDataPin(root *os.Root, name string) (string, error) {
+func readProjectDataPin(root *os.Root, name string) (SnapshotRetentionPin, error) {
 	id := strings.TrimPrefix(name, projectDataPinPrefix)
 	raw, err := readSiteDestination(root, name)
 	if err != nil || !strings.HasPrefix(id, "project-data-") || !namePattern.MatchString(id) ||
 		!hexDigestPattern.Match(raw) {
-		return "", errors.Join(ErrProjectReleaseIneligible, err)
+		return SnapshotRetentionPin{}, errors.Join(ErrProjectReleaseIneligible, err)
 	}
-	return id, nil
+	return SnapshotRetentionPin{ID: id, ManifestSHA256: string(raw)}, nil
 }

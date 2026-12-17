@@ -120,7 +120,7 @@ func (s remoteRetentionSession) plan(ctx context.Context, now time.Time) (Remote
 	if err != nil {
 		return RemoteRetentionPlan{}, err
 	}
-	localPins, err := s.repo.protectedRecoveryArtifacts(ctx)
+	active, err := s.repo.protectedRecoveryArtifacts(ctx)
 	if err != nil {
 		return RemoteRetentionPlan{}, err
 	}
@@ -128,10 +128,8 @@ func (s remoteRetentionSession) plan(ctx context.Context, now time.Time) (Remote
 		Cutoff: now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -s.policy.RetainDays),
 		Remove: []SnapshotRetentionEntry{}, Protected: []SnapshotRetentionEntry{},
 		Unverified: []RemoteRetirementRef{}, Pending: []SnapshotRetentionEntry{}}
-	plan.RepositoryProtected = repositoryProtection(s.repo.policy, objects)
-	if localPins == nil && len(plan.RepositoryProtected) != 0 {
-		localPins = make(map[string]bool, len(plan.RepositoryProtected))
-	}
+	plan.RepositoryProtected = repositoryProtection(s.repo.policy, active, objects)
+	localPins := make(map[string]bool, len(plan.RepositoryProtected))
 	for _, pin := range plan.RepositoryProtected {
 		localPins[pin.ID] = true
 	}
@@ -195,8 +193,11 @@ func (s remoteRetentionSession) plan(ctx context.Context, now time.Time) (Remote
 }
 
 // 同一仓库可以协调多个前缀，仅将当前前缀出现过的编号纳入审批。
-func repositoryProtection(policy *SnapshotRepositoryPolicy, objects map[remoteSnapshotKey]remoteSnapshotObjects) []RemoteRetirementRef {
-	if policy == nil || len(policy.Protected) == 0 {
+func repositoryProtection(policy *SnapshotRepositoryPolicy, active []SnapshotRetentionPin, objects map[remoteSnapshotKey]remoteSnapshotObjects) []RemoteRetirementRef {
+	if policy != nil {
+		active = append(active, policy.Protected...)
+	}
+	if len(active) == 0 {
 		return nil
 	}
 	ids := make(map[string]bool, len(objects))
@@ -204,7 +205,7 @@ func repositoryProtection(policy *SnapshotRepositoryPolicy, objects map[remoteSn
 		ids[key.id] = true
 	}
 	var pins []RemoteRetirementRef
-	for _, pin := range policy.Protected {
+	for _, pin := range sortedProtectionPins(active) {
 		if ids[pin.ID] {
 			pins = append(pins, RemoteRetirementRef(pin))
 		}

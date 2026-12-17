@@ -43,12 +43,12 @@ func TestRepositoryProtectionIsScopedAndRequiresExactManifest(t *testing.T) {
 	policy := SnapshotRepositoryPolicy{Protected: []SnapshotRetentionPin{
 		SnapshotRetentionPin(first), SnapshotRetentionPin(second), SnapshotRetentionPin(other),
 	}}
-	if repositoryProtection(nil, objects) != nil || repositoryProtection(&policy, nil) != nil {
+	if repositoryProtection(nil, nil, objects) != nil || repositoryProtection(&policy, nil, nil) != nil {
 		t.Fatal("无关联编号时不应改变预览")
 	}
 	plan := RemoteRetentionPlan{
 		Policy:              RemoteRetentionPolicy{Protected: []RemoteRetirementRef{second}},
-		RepositoryProtected: repositoryProtection(&policy, objects),
+		RepositoryProtected: repositoryProtection(&policy, nil, objects),
 		Protected:           []SnapshotRetentionEntry{{ID: first.ID, ManifestSHA256: second.ManifestSHA256}},
 	}
 	plan.checkProtection()

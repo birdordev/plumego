@@ -182,7 +182,7 @@ func RetireSiteRecoveryPoint(ctx context.Context, repository, id, fingerprint st
 	return receipt, syncWorkspaceFolder(root)
 }
 
-func (r *snapshotRepository) protectedRecoveryArtifacts(ctx context.Context) (_ map[string]bool, retErr error) {
+func (r *snapshotRepository) protectedRecoveryArtifacts(ctx context.Context) (_ []SnapshotRetentionPin, retErr error) {
 	root, err := r.recoveryPointRoot(false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -200,18 +200,18 @@ func (r *snapshotRepository) protectedRecoveryArtifacts(ctx context.Context) (_ 
 	if err != nil {
 		return nil, err
 	}
-	pinned := make(map[string]bool)
+	var pinned []SnapshotRetentionPin
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		name := entry.Name()
 		if strings.HasPrefix(name, projectDataPinPrefix) {
-			id, err := readProjectDataPin(root, name)
+			pin, err := readProjectDataPin(root, name)
 			if err != nil {
 				return nil, err
 			}
-			pinned[id] = true
+			pinned = append(pinned, pin)
 			continue
 		}
 		if strings.HasPrefix(name, ".") {
@@ -226,8 +226,8 @@ func (r *snapshotRepository) protectedRecoveryArtifacts(ctx context.Context) (_ 
 			return nil, err
 		}
 		for _, artifact := range receipt.Point.artifacts() {
-			pinned[artifact.Manifest.ID] = true
+			pinned = append(pinned, SnapshotRetentionPin{ID: artifact.Manifest.ID, ManifestSHA256: artifact.ManifestSHA256})
 		}
 	}
-	return pinned, nil
+	return sortedProtectionPins(pinned), nil
 }

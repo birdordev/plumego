@@ -18,22 +18,25 @@ type SnapshotRetentionEntry struct {
 }
 
 type SnapshotRetentionPlan struct {
-	Repository string                   `json:"repository"`
-	Policy     SnapshotRepositoryPolicy `json:"policy"`
-	Cutoff     time.Time                `json:"cutoff"`
-	Remove     []SnapshotRetentionEntry `json:"remove"`
-	Protected  []SnapshotRetentionEntry `json:"protected"`
-	Unverified []string                 `json:"unverified"`
-	Retired    []string                 `json:"pending_reclaim"`
-	Blocked    []SnapshotReclaimIssue   `json:"blocked_reclaim,omitempty"`
-	SHA256     string                   `json:"sha256,omitempty"`
+	Repository          string                   `json:"repository"`
+	Policy              SnapshotRepositoryPolicy `json:"policy"`
+	Cutoff              time.Time                `json:"cutoff"`
+	Remove              []SnapshotRetentionEntry `json:"remove"`
+	Protected           []SnapshotRetentionEntry `json:"protected"`
+	RecoveryProtected   []SnapshotRetentionPin   `json:"recovery_protected,omitempty"`
+	UnresolvedProtected []SnapshotRetentionPin   `json:"unresolved_protected,omitempty"`
+	Unverified          []string                 `json:"unverified"`
+	Retired             []string                 `json:"pending_reclaim"`
+	Blocked             []SnapshotReclaimIssue   `json:"blocked_reclaim,omitempty"`
+	SHA256              string                   `json:"sha256,omitempty"`
 }
 
 type SnapshotRetentionResult struct {
-	PlanSHA256 string                 `json:"plan_sha256"`
-	Retired    []string               `json:"retired"`
-	Reclaimed  []string               `json:"reclaimed"`
-	Blocked    []SnapshotReclaimIssue `json:"blocked_reclaim,omitempty"`
+	UnresolvedProtected []SnapshotRetentionPin `json:"unresolved_protected,omitempty"`
+	PlanSHA256          string                 `json:"plan_sha256"`
+	Retired             []string               `json:"retired"`
+	Reclaimed           []string               `json:"reclaimed"`
+	Blocked             []SnapshotReclaimIssue `json:"blocked_reclaim,omitempty"`
 }
 
 type snapshotRetentionCandidate struct {
@@ -71,18 +74,11 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 	if err != nil {
 		return SnapshotRetentionPlan{}, err
 	}
-	plan := SnapshotRetentionPlan{Repository: r.path, Policy: *r.policy,
+	plan := SnapshotRetentionPlan{Repository: r.path, Policy: *r.policy, RecoveryProtected: recoveryArtifacts,
 		Cutoff: now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -r.policy.RetainDays),
 		Remove: []SnapshotRetentionEntry{}, Protected: []SnapshotRetentionEntry{},
 		Unverified: []string{}, Retired: []string{}}
-	pins := make(map[string]string, len(r.policy.Protected))
-	pinnedIDs := make(map[string]bool, len(r.policy.Protected))
-	pinnedDigests := make(map[string]bool, len(r.policy.Protected))
-	for _, pin := range r.policy.Protected {
-		pins[pin.ID] = pin.ManifestSHA256
-		pinnedIDs[pin.ID] = true
-		pinnedDigests[pin.ManifestSHA256] = true
-	}
+	pins := newRetentionPins(r.policy.Protected, recoveryArtifacts)
 	retired := make(map[string]bool, len(inventory.retired))
 	for _, name := range inventory.retired {
 		retired[name] = true
@@ -93,10 +89,9 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 			return SnapshotRetentionPlan{}, err
 		}
 		item, ok := r.retentionCandidate(id)
-		digest := pins[id]
-		if !ok || digest != "" && digest != item.entry.ManifestSHA256 {
+		if !ok || !pins.matches(id, item.entry.ManifestSHA256) {
 			plan.Unverified = append(plan.Unverified, id)
-			delete(pins, id)
+			delete(pins.byID, id)
 			continue
 		}
 		items = append(items, item)
@@ -113,8 +108,8 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 		if err := ctx.Err(); err != nil {
 			return SnapshotRetentionPlan{}, err
 		}
-		pinned := pins[item.entry.ID] != ""
-		delete(pins, item.entry.ID)
+		_, pinned := pins.byID[item.entry.ID]
+		delete(pins.byID, item.entry.ID)
 		if !r.verifyRetentionCandidate(ctx, item) {
 			plan.Unverified = append(plan.Unverified, item.entry.ID)
 			continue
@@ -122,7 +117,7 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 		m := item.manifest
 		scope := m.retentionScope()
 		calendarPoint := calendar.keep(m)
-		if !m.CreatedAt.Before(plan.Cutoff) || kept[scope] < r.policy.RetainLast || recoveryArtifacts[m.ID] || pinned || calendarPoint {
+		if !m.CreatedAt.Before(plan.Cutoff) || kept[scope] < r.policy.RetainLast || pinned || calendarPoint {
 			plan.Protected = append(plan.Protected, item.entry)
 			// 未来时间的制品继续保留，但不可取代已知的恢复点。
 			if !m.CreatedAt.After(now) {
@@ -140,7 +135,8 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 		}
 		plan.Remove = append(plan.Remove, item.entry)
 	}
-	for id := range pins {
+	plan.checkProtection()
+	for id := range pins.byID {
 		plan.Unverified = append(plan.Unverified, id)
 	}
 	slices.Sort(plan.Unverified)
@@ -149,7 +145,7 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 			return SnapshotRetentionPlan{}, err
 		}
 		item, problem := r.inspectRetired(ctx, name)
-		if problem == "" && (pinnedIDs[item.entry.ID] || recoveryArtifacts[item.entry.ID] || pinnedDigests[item.entry.ManifestSHA256]) {
+		if problem == "" && pins.protectsRetired(item.entry) {
 			problem = "protected"
 		}
 		if problem != "" {
@@ -272,6 +268,10 @@ func ApplySnapshotRetention(ctx context.Context, path, fingerprint string, now t
 	}
 	result.PlanSHA256 = plan.SHA256
 	result.Blocked = plan.Blocked
+	if len(plan.UnresolvedProtected) != 0 {
+		result.UnresolvedProtected = plan.UnresolvedProtected
+		return result, errLocalProtectionUnverified
+	}
 	for _, name := range plan.Retired {
 		if err := repo.reclaimSnapshot(ctx, name); err != nil {
 			return result, err

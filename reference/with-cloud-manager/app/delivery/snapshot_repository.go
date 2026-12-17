@@ -21,14 +21,15 @@ var errSnapshotCount = fmt.Errorf("%w: snapshot count limit reached", errSnapsho
 var errSnapshotExists = errors.New("snapshot already exists")
 
 type SnapshotRepositoryPolicy struct {
-	Version       int                    `json:"version"`
-	MaxBytes      int64                  `json:"max_bytes"`
-	MaxSnapshots  int                    `json:"max_snapshots"`
-	RetainDays    int                    `json:"retain_days"`
-	RetainLast    int                    `json:"retain_last"`
-	RetainWeekly  int                    `json:"retain_weekly,omitempty"`
-	RetainMonthly int                    `json:"retain_monthly,omitempty"`
-	Protected     []SnapshotRetentionPin `json:"protected,omitempty"`
+	Version                   int                    `json:"version"`
+	MaxBytes                  int64                  `json:"max_bytes"`
+	MaxSnapshots              int                    `json:"max_snapshots"`
+	RetainDays                int                    `json:"retain_days"`
+	RetainLast                int                    `json:"retain_last"`
+	RetainWeekly              int                    `json:"retain_weekly,omitempty"`
+	RetainMonthly             int                    `json:"retain_monthly,omitempty"`
+	RequireVerifiedProtection bool                   `json:"require_verified_protection,omitempty"`
+	Protected                 []SnapshotRetentionPin `json:"protected,omitempty"`
 }
 
 type SnapshotRetentionPin struct {
@@ -92,7 +93,7 @@ func (r *snapshotRepository) loadPolicy() error {
 		policy.RetainDays < 0 || policy.RetainDays > 3650 || policy.RetainLast < 0 ||
 		policy.RetainLast > 100_000 || policy.RetainDays > 0 && policy.RetainLast == 0 ||
 		!validRetentionCalendar(policy.RetainWeekly, policy.RetainMonthly) ||
-		policy.RetainDays == 0 && (policy.RetainWeekly > 0 || policy.RetainMonthly > 0 || len(policy.Protected) > 0) {
+		policy.RetainDays == 0 && (policy.RequireVerifiedProtection || policy.RetainWeekly > 0 || policy.RetainMonthly > 0 || len(policy.Protected) > 0) {
 		return errors.New("invalid snapshot repository policy")
 	}
 	slices.SortFunc(policy.Protected, func(a, b SnapshotRetentionPin) int { return strings.Compare(a.ID, b.ID) })
