@@ -1,10 +1,12 @@
 import { translate } from '@/shared/i18n/runtime'
+import { protectionStatuses } from '../protection/statuses'
 import { tlsStates } from '../certificates/labels'
 import { fleetLayers, fleetStates } from '../FleetTimeline'
 import { operationKindLabel, operationStatuses } from '../delivery/labels'
 import type { DiagnosticEvent, DiagnosticSource } from './api'
 
 export const diagnosticSources: Record<DiagnosticSource, string> = {
+  protection: translate('protection_status.title'),
   connector: translate('diagnostics.connector'),
   host: translate('diagnostics.host'),
   fleet: translate('diagnostics.fleet'),
@@ -24,6 +26,10 @@ export const connectionStatuses = {
 }
 
 const codes: Record<string, string> = {
+  schedule_status: translate('diagnostics.schedule_status'),
+  schedule_removed: translate('diagnostics.schedule_removed'),
+  repository_check: translate('diagnostics.repository_check'),
+  audit_removed: translate('diagnostics.audit_removed'),
   certificate_observed: translate('diagnostics.certificate_observed'),
   certificate_changed: translate('certificates.changed'),
   certificate_unavailable: translate('certificates.monitor_unavailable'),
@@ -56,6 +62,7 @@ const codes: Record<string, string> = {
 
 const alertRules: Record<string, string> = {
   local_mysql_binlog_archive_unhealthy: translate('mysql_archive.alert'),
+  local_protection_schedule_unhealthy: translate('protection_status.alert'),
   local_repository_unhealthy: translate('protection_status.repository_alert'),
   local_recovery_overdue: translate('recovery_ledger.overdue'),
   local_recovery_objectives_unhealthy: translate('recovery_ledger.alert'),
@@ -92,6 +99,10 @@ export function diagnosticContext(event: DiagnosticEvent) {
 }
 
 export function diagnosticState(event: DiagnosticEvent) {
+  if (event.source === 'protection') {
+    if (event.state === 'failed') return translate('protection_status.audit_failed')
+    return label(protectionStatuses, event.state)
+  }
   if (event.source === 'connector') return label(connectionStatuses, event.state)
   if (event.source === 'fleet' || event.source === 'host') return label(fleetStates, event.state)
   if (event.source === 'certificate') return label(tlsStates, event.state)

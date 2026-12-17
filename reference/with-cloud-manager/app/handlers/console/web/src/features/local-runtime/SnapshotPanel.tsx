@@ -61,8 +61,10 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
   const { resources, observed_at, id } = result.data
   const protectionCurrent = result.data.status === 'online' && Boolean(observed_at && Date.now() - Date.parse(observed_at) < 120_000)
   const session = sessionSnapshot()
+  const project = session?.project.id
   const protectionPanel = <>
-    <ProtectionStatusPanel resources={resources} current={protectionCurrent} />
+    <ProtectionStatusPanel resources={resources} current={protectionCurrent}
+      openDiagnostics={project ? (id) => openDiagnostics({ kind: 'protection', id }) : undefined} />
     <MySQLInventoryPanel resources={resources} current={protectionCurrent} connector={target}
       canManage={session?.project.role === 'admin'} saved={showHostOperation} />
     <MySQLArchiveStatusPanel resources={resources} current={protectionCurrent} />
@@ -72,7 +74,6 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
   </>
   const host = resources.find((item) => item.kind === 'linux-host')
   const fleet = resources.find((item) => item.kind === 'k3s-fleet')
-  const project = session?.project.id
   const containerOperations = project ?
     workspaceHref(project, 'container-operations', new URLSearchParams({ connector: id }).toString()) : undefined
 

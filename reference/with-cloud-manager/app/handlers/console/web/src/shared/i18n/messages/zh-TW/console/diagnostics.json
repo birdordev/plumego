@@ -1,4 +1,9 @@
 {
+  "diagnostics.protection_timeline": "備份診斷時間軸",
+  "diagnostics.schedule_status": "備份排程狀態",
+  "diagnostics.schedule_removed": "排程停止回報",
+  "diagnostics.repository_check": "儲存庫檢查",
+  "diagnostics.audit_removed": "儲存庫檢查停止回報",
   "diagnostics.certificate_timeline": "憑證診斷時間軸",
   "diagnostics.certificate_observed": "憑證檢查",
   "diagnostics.title": "診斷時間軸",

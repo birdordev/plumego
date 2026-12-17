@@ -112,6 +112,9 @@ WITH pod_scopes AS MATERIALIZED (
 SELECT at,source,id,subject,context,code,state
 FROM events
 WHERE ($6::timestamptz IS NULL OR (at,source COLLATE "C",id COLLATE "C")<($6,$7::text,$8::text))
+    AND ($13='' OR (source='protection' AND subject=$13)
+        OR (source='alert' AND context IN ('local_protection_schedule_unhealthy','local_repository_unhealthy')
+            AND split_part(subject,'/',2)=$13))
     AND ($12='' OR (source='certificate' AND subject=$12)
         OR (source='alert' AND context='website_tls_health' AND split_part(subject,'/',2)=$12))
     AND ($10='' OR (source='website' AND subject=$10)

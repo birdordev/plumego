@@ -46,10 +46,13 @@ func resourceDiagnostics(previous, current []Resource, at time.Time) []observedD
 	var events []observedDiagnostic
 	for _, resource := range current {
 		old := before[resource.ID]
+		delete(before, resource.ID)
 		if resource.Kind != old.Kind {
 			old = Resource{}
 		}
 		switch {
+		case resource.Kind == protectionScheduleKind && resource.Protection != nil:
+			events = append(events, protectionDiagnostics(resource.Name, old.Protection, resource.Protection, at)...)
 		case resource.Kind == "linux-host":
 			var services map[string]string
 			if old.Host != nil {
@@ -75,6 +78,11 @@ func resourceDiagnostics(previous, current []Resource, at time.Time) []observedD
 			}
 		case resource.Fleet != nil && old.Fleet != nil:
 			events = append(events, fleetDiagnostics(resource.ID, old.Fleet, resource.Fleet, at)...)
+		}
+	}
+	for _, old := range before {
+		if old.Kind == protectionScheduleKind {
+			events = append(events, observedDiagnostic{at, "protection", old.Name, "", "schedule_removed", ""})
 		}
 	}
 	return events

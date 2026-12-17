@@ -3,17 +3,7 @@ import { translate } from '@/shared/i18n/runtime'
 import type { LocalResource } from '../api'
 import { RepositoryAudit } from './RepositoryAudit'
 import { dateText } from '../format'
-
-const statuses = {
-  waiting: translate('protection_status.waiting'),
-  unreadable: translate('protection_status.unreadable'),
-  running: translate('protection_status.running'),
-  interrupted: translate('protection_status.interrupted'),
-  complete: translate('protection_status.complete'),
-  capture_failed: translate('protection_status.capture_failed'),
-  remote_failed: translate('protection_status.remote_failed'),
-  overdue: translate('protection_status.overdue'),
-}
+import { protectionStatuses } from './statuses'
 
 const quotaLimits = {
   snapshot_count: translate('protection_status.snapshot_count'),
@@ -26,7 +16,9 @@ const remoteVerification = {
   unknown: translate('protection_status.remote_verification_unknown'),
 }
 
-export function ProtectionStatusPanel({ resources, current }: { resources: LocalResource[]; current: boolean }) {
+export function ProtectionStatusPanel({
+  resources, current, openDiagnostics,
+}: { resources: LocalResource[]; current: boolean; openDiagnostics?: (schedule: string) => void }) {
   const schedules = resources.filter((resource) => resource.kind === 'protection-schedule' && resource.protection)
   if (schedules.length === 0) return null
   return <section>
@@ -41,8 +33,10 @@ export function ProtectionStatusPanel({ resources, current }: { resources: Local
         return {
           key: id,
           cells: [
-            <>{name}{protection?.audit && <RepositoryAudit audit={protection.audit} current={current} />}</>,
-            current ? <>{statuses[protection?.status ?? 'unreadable']}
+            <>{name}{openDiagnostics && <div><button type="button" onClick={() => openDiagnostics(name)}>
+              {translate('diagnostics.protection_timeline')}
+            </button></div>}{protection?.audit && <RepositoryAudit audit={protection.audit} current={current} />}</>,
+            current ? <>{protectionStatuses[protection?.status ?? 'unreadable']}
               {protection?.status === 'overdue' && protection.expected_slot &&
                 <div>{translate('protection_status.missed_slot', dateText(protection.expected_slot))}</div>}</>
               : translate('protection_status.stale'),

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { request } from '@/features/session/client'
 import { time } from '@/shared/api/fields'
 
-export const diagnosticSource = z.enum(['connector', 'host', 'fleet', 'container', 'pod', 'website', 'certificate', 'operation', 'alert'])
+export const diagnosticSource = z.enum(['connector', 'host', 'fleet', 'container', 'pod', 'website', 'certificate', 'protection', 'operation', 'alert'])
 const event = z.object({
   at: time,
   source: diagnosticSource,

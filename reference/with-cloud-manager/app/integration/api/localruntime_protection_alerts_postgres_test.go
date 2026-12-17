@@ -245,7 +245,7 @@ func TestAcceptanceLocalProtectionScheduleAlerts(t *testing.T) {
 	evaluate(5, "resolved", "interrupted", "aligned")
 
 	var timeline localruntime.DiagnosticTimelinePage
-	send("GET", diagnosticsRoute+"?source=alert", "viewer", "", 200, &timeline)
+	send("GET", diagnosticsRoute+"?source=alert&protection_schedule=nightly", "viewer", "", 200, &timeline)
 	var matches int
 	for _, item := range timeline.Items {
 		if item.Subject == "site/nightly" {

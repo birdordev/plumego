@@ -1,4 +1,9 @@
 {
+  "diagnostics.protection_timeline": "Backup diagnostic timeline",
+  "diagnostics.schedule_status": "Backup schedule status",
+  "diagnostics.schedule_removed": "Schedule no longer reported",
+  "diagnostics.repository_check": "Repository check",
+  "diagnostics.audit_removed": "Repository checks no longer reported",
   "diagnostics.certificate_timeline": "Certificate diagnostic timeline",
   "diagnostics.certificate_observed": "Certificate check",
   "diagnostics.title": "Diagnostic timeline",
