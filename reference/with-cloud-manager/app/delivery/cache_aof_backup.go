@@ -15,8 +15,16 @@ var errCacheAOFBackup = errors.New("invalid or changing offline AOF backup sourc
 
 // BackupCacheAOF 从停写的多段 AOF 目录生成独立恢复集，调用方负责冻结所有分片。
 func BackupCacheAOF(ctx context.Context, profilePath, destination string) (_ CacheAOFReceipt, retErr error) {
-	var p CacheAOFRestoreProfile
-	if err := DecodeFile(profilePath, &p); err != nil {
+	var input struct {
+		CacheAOFRestoreProfile
+		Views map[string]string `json:"cluster_views"`
+	}
+	if err := DecodeFile(profilePath, &input); err != nil {
+		return CacheAOFReceipt{}, err
+	}
+	p := input.CacheAOFRestoreProfile
+	views, err := captureAOFTopology(ctx, p.Shards, input.Views)
+	if err != nil {
 		return CacheAOFReceipt{}, err
 	}
 	if !p.validLayout(destination) {
@@ -74,6 +82,18 @@ func BackupCacheAOF(ctx context.Context, profilePath, destination string) (_ Cac
 	}
 	if err := writeBundleFile(filepath.Join(stage, "restore.json"), profile); err != nil {
 		return CacheAOFReceipt{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return CacheAOFReceipt{}, err
+	}
+	for path, digest := range views {
+		body, err := readPrivate(path, maxAOFClusterView)
+		if err != nil {
+			return CacheAOFReceipt{}, err
+		}
+		if sum(body) != digest {
+			return CacheAOFReceipt{}, errAOFTopology
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return CacheAOFReceipt{}, err

@@ -421,6 +421,17 @@ CLOUD_MANAGER_TEST_WORKER_LOSS_BINARY=/absolute/path/candidate/cloud-manager \
 
 在 4 CPU 的断网 Linux arm64 容器中用 PostgreSQL 17 并行运行三家严格核验用例。每家完成 300 次资产查询及 10 轮盘点采样，查询 p95 为 10.46–13.19 毫秒。签名报告记录存活 Worker 于原进程消失后 7,150–8,128 毫秒独立写入，包含等待第二个提交时隙的时间。原租约到期至接管首次读回耗时 881–939 毫秒，读回至结算耗时 57–58 毫秒。三份原证据均通过在线租约核对及签名验证。每家对租约做两种改动，共六份重新签名的材料均被拒绝。
 
+## 通过真实集群视图采集 AOF
+
+2026-12-17 在 Colima 上分别验证 Redis 7 Alpine 和 Valkey 8 Alpine 的三主节点采集与恢复。镜像分别固定为 `redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe` 和 `valkey/valkey@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f`。每次使用隔离容器中的三个进程、回环地址和独立内存盘。源容器移除后使用全新容器恢复。没有连接生产集群。
+
+1. 在端口 7100、7101、7102 启动开启集群、AOF 和逐次同步的实例，禁用截断容错。按序分配 0–5460、5461–10921、10922–16383，通过 `CLUSTER MEET` 组网。在三个节点确认 `cluster_state:ok`、`cluster_slots_ok:16384` 和 `cluster_known_nodes:3`。
+2. 用客户端集群模式从非归属节点分别写入 `key:{b}`、`key:{c}`、`key:{a}`，值分别为 `one`、`two`、`three`。指定同一小时后的绝对毫秒过期时间。各节点的 `DBSIZE` 应为 1。停写后导出三份节点视图，正常关闭实例，取出各自的 `appendonlydir`。
+3. 按[离线采集说明](../operations/cache-aof-backup.md)填写 `cluster_views`，不手填槽位。运行 `cache-aof-backup`，移走三个源目录后使用生成的 `restore.json` 执行 `cache-aof-stage-restore`。两次回执逐项相同。
+4. 在空白环境仅加载暂存的 AOF，不复制旧节点身份。根据回执补齐各节点尚未持有的槽位并重新组网。两种引擎均通过步骤 1 的三项检查，三个分片各有一个键，从其他节点经重定向读到原值，`PEXPIRETIME` 与源端逐毫秒一致。
+
+`go test ./app/delivery -run TestCacheAOFBackup` 覆盖视图冲突、迁槽、缺失、重复主节点、副本归属变化和手填槽位冲突等。以上实测验证本地采集、暂存和集群数据读回。审批、回执续办与多机部署按下节独立验收。
+
 ## Redis 与 Valkey 的 AOF 恢复续办
 
 本地验收可分别用 `PLUMEGO_REDIS_AOF_RESTORE`、`PLUMEGO_VALKEY_AOF_RESTORE` 和 `PLUMEGO_STANDALONE_AOF_RESTORE` 运行 `TestLiveCacheAOFRestore`。使用可丢弃环境，测试会短暂改写一个后置分片的 AOF。`PLUMEGO_CACHE_AOF_NETWORK_DRIFT=1` 在集群写授权期间加入未登记容器。`PLUMEGO_CACHE_AOF_READBACK_DRIFT=1` 在单节点的最终授权期间加入一个测试键。两个用例均验证相应变更阻止发布成功回执。`TestAcceptanceLocalCacheAOFRecovery` 配合 `CLOUD_MANAGER_TEST_DATABASE_URL` 和 `PLUMEGO_API_AOF_RESTORE` 可联测审批 API 与真实连接器。
