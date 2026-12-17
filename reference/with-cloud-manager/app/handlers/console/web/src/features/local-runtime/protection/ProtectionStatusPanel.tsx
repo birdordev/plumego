@@ -1,6 +1,7 @@
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { translate } from '@/shared/i18n/runtime'
 import type { LocalResource } from '../api'
+import { RepositoryAudit } from './RepositoryAudit'
 import { dateText } from '../format'
 
 const statuses = {
@@ -40,7 +41,7 @@ export function ProtectionStatusPanel({ resources, current }: { resources: Local
         return {
           key: id,
           cells: [
-            name,
+            <>{name}{protection?.audit && <RepositoryAudit audit={protection.audit} current={current} />}</>,
             current ? <>{statuses[protection?.status ?? 'unreadable']}
               {protection?.status === 'overdue' && protection.expected_slot &&
                 <div>{translate('protection_status.missed_slot', dateText(protection.expected_slot))}</div>}</>

@@ -17,13 +17,15 @@ const protectionScheduleGrace = 15 * time.Minute
 var protectionScheduleName = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,43}[a-z0-9])?$`)
 
 type protectionStatusSource struct {
-	Name         string    `json:"name"`
-	File         string    `json:"file"`
-	ScheduleFile string    `json:"schedule_file,omitempty"`
-	ActiveAt     time.Time `json:"active_at,omitzero"`
+	RepositoryAudit bool      `json:"repository_audit,omitempty"`
+	Name            string    `json:"name"`
+	File            string    `json:"file"`
+	ScheduleFile    string    `json:"schedule_file,omitempty"`
+	ActiveAt        time.Time `json:"active_at,omitzero"`
 }
 
 type ProtectionObservation struct {
+	Audit        *delivery.ProtectionAudit  `json:"audit,omitempty"`
 	Status       string                     `json:"status"`
 	Receipt      *delivery.ProtectionStatus `json:"receipt,omitempty"`
 	ActiveAt     time.Time                  `json:"active_at,omitzero"`
@@ -53,6 +55,14 @@ func collectProtectionStatuses(sources []protectionStatusSource, now time.Time) 
 	var failures error
 	for _, source := range sources {
 		observed := ProtectionObservation{Status: "waiting"}
+		if source.RepositoryAudit {
+			audit, err := delivery.ReadProtectionAudit(source.File, source.Name)
+			if err != nil {
+				failures = errors.Join(failures, errObservation, err)
+				audit = delivery.ProtectionAudit{Schedule: source.Name, State: "failed", CheckedAt: now.UTC()}
+			}
+			observed.Audit = &audit
+		}
 		receipt, interrupted, err := delivery.ObserveProtectionStatus(source.File)
 		switch {
 		case errors.Is(err, os.ErrNotExist) && receipt.Version == 0:
@@ -93,6 +103,9 @@ func validProtectionResource(item Resource) bool {
 	if report == nil || !protectionScheduleName.MatchString(item.Name) || item.ID != protectionScheduleKind+"/"+item.Name ||
 		item.Parent != "" || item.Runtime != "" || item.Utilization != nil || item.CPU != 0 || item.CPUMilli != 0 ||
 		item.MemoryBytes != 0 || item.DiskBytes != 0 || item.State != report.resourceState() {
+		return false
+	}
+	if report.Audit != nil && !report.Audit.ValidFor(item.Name) {
 		return false
 	}
 	if report.ActiveAt.IsZero() != report.NextDue.IsZero() ||

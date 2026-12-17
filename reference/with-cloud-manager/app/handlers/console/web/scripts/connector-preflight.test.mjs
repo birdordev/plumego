@@ -13,6 +13,7 @@ after(() => { delete globalThis.location; delete globalThis.window })
 const cache = await mkdtemp(join(tmpdir(), 'plumego-connector-preflight-test.'))
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+let RepositoryAudit, repositoryAudit
 let defineConnectorPreflight, localOperation, LimitSnapshot, limitObservation
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
@@ -21,6 +22,8 @@ try {
     const { loadConsoleLocale } = await server.ssrLoadModule('/src/shared/i18n/runtime.ts')
     globalThis.document = { documentElement: {} }
     try { await loadConsoleLocale() } finally { delete globalThis.document }
+    ;({ RepositoryAudit } = await server.ssrLoadModule('/src/features/local-runtime/protection/RepositoryAudit.tsx'))
+    ;({ repositoryAudit } = await server.ssrLoadModule('/src/features/local-runtime/protection/schema.ts'))
     ;({ LimitSnapshot, limitObservation } = await server.ssrLoadModule('/src/features/local-runtime/delivery/container-lifecycle/LimitSnapshot.tsx'))
     ;({ localOperation } = await server.ssrLoadModule('/src/features/local-runtime/delivery/api.ts'))
     ;({ defineConnectorPreflight } = await server.ssrLoadModule('/src/features/local-runtime/delivery/connector-preflight-api.ts'))
@@ -117,4 +120,23 @@ test('Podman 配额快照显示层级硬上限，过期和失败样本不展示�
   assert.match(render({ observed_at: sample.observed_at, state: 'unavailable' }), /role="alert"/)
   assert.equal(limitObservation.safeParse({ ...sample, state: 'exited' }).success, false)
   assert.equal(limitObservation.safeParse({ ...sample, pid: 1 }).success, false)
+})
+
+test('仓库检查精确展示配额、保护阻断和过期状态，拒绝异常输入', () => {
+  const usage = { snapshots: 2, max_snapshots: 2, published_bytes: '9007199254740993',
+    staged_bytes: '2', retired_bytes: '4', max_bytes: '0', retention: true, protected: 1,
+    unresolved_protected: 1, unverified: 1, candidates: 0, pending_reclaim: 0, blocked_reclaim: 0 }
+  const audit = repositoryAudit.parse({ schedule: 'nightly', checked_at: new Date().toISOString(), state: 'complete', usage })
+  const render = (value) => renderToStaticMarkup(createElement(RepositoryAudit, { audit: value, current: true }))
+  const html = render(audit)
+  assert.match(html, /9,007,199,254,740,999/)
+  assert.match(html, /Quota reached/)
+  assert.match(html, /Reclamation blocked/)
+  assert.match(render({ ...audit, checked_at: new Date(0).toISOString() }), /Stale repository check/)
+  assert.match(render({ ...audit, state: 'failed', usage: undefined }), /Check failed/)
+  assert.equal(repositoryAudit.safeParse({ ...audit, state: 'failed' }).success, false)
+  for (const change of [{ max_bytes: 'invalid' }, { max_bytes: '9223372036854775808' },
+    { candidates: 2 }, { retention: false }, { path: '/private' }]) {
+    assert.equal(repositoryAudit.safeParse({ ...audit, usage: { ...usage, ...change } }).success, false)
+  }
 })

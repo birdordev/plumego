@@ -70,6 +70,10 @@ func (r *snapshotRepository) retentionPlan(ctx context.Context, now time.Time) (
 	if err != nil {
 		return SnapshotRetentionPlan{}, err
 	}
+	return r.retentionInventory(ctx, now, inventory)
+}
+
+func (r *snapshotRepository) retentionInventory(ctx context.Context, now time.Time, inventory snapshotInventory) (SnapshotRetentionPlan, error) {
 	recoveryArtifacts, err := r.protectedRecoveryArtifacts(ctx)
 	if err != nil {
 		return SnapshotRetentionPlan{}, err

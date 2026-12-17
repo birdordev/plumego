@@ -16,6 +16,76 @@ import (
 	"with-cloud-manager/internal/dbtest"
 )
 
+func TestAcceptanceRepositoryAudit(t *testing.T) {
+	db := dbtest.Open(t)
+	actors := seedDiagnostics(t, db)
+	api, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(api)
+	defer server.Close()
+	send := diagnosticSender(t, api, actors)
+	send("POST", diagnosticsConnectorList, "admin", `{"id":"site","agent":"agent"}`, 201, nil)
+	f := prepareProtectionMonitor(t, actors["agent"])
+	var cfg map[string]any
+	if err := delivery.DecodeFile(f.connector, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg["protection_statuses"] = []map[string]any{{"name": "nightly", "file": filepath.Join(f.directory, "status", "nightly.json"), "repository_audit": true}}
+	if err := os.WriteFile(f.connector, []byte(workspaceJSON(t, cfg)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tick, err := delivery.RunProtectionTick(t.Context(), f.schedule, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := delivery.SnapshotRetentionPin{ID: "private-pin", ManifestSHA256: strings.Repeat("a", 64)}
+	policy := delivery.SnapshotRepositoryPolicy{Version: 1, MaxSnapshots: 1, MaxBytes: 1 << 60, RetainDays: 7, RetainLast: 1, RequireVerifiedProtection: true, Protected: []delivery.SnapshotRetentionPin{pin}}
+	path := filepath.Join(f.directory, "repo", ".snapshot-policy.json")
+	for _, state := range []string{"blocked", "healthy", "failed"} {
+		if state == "healthy" {
+			policy.Protected = nil
+		}
+		if state == "failed" {
+			policy.Version = 0
+		}
+		if err := os.WriteFile(path, []byte(workspaceJSON(t, policy)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		audit, err := delivery.RunProtectionAudit(t.Context(), f.schedule)
+		if (err == nil) != (state == "healthy") || !audit.ValidFor("nightly") {
+			t.Fatalf("检查状态不符 %+v %v", audit, err)
+		}
+		if state == "failed" {
+			if audit.State != "failed" || audit.Usage != nil {
+				t.Fatal("检查失败时沿用旧的检查结果")
+			}
+		} else if u := audit.Usage; u == nil || u.Published != tick.Snapshot.Bytes || u.MaxBytes != 1<<60 || u.MaxSnapshots != 1 || u.Snapshots != 1 || u.Protected != 1 || (u.Unresolved == 1) != (state == "blocked") {
+			t.Fatalf("检查统计异常 %+v", u)
+		}
+		stop := watchWorkspaceEditFixture(t, server, f.connector)
+		awaitLiveConnectorWorkflow(t, state, func() bool {
+			var snapshot localruntime.Snapshot
+			send("GET", diagnosticsSite, "viewer", "", 200, &snapshot)
+			for _, item := range snapshot.Resources {
+				if p := item.Protection; p != nil && p.Audit != nil && p.Audit.CheckedAt.Equal(audit.CheckedAt) {
+					raw := workspaceJSON(t, item)
+					if strings.Contains(raw, f.directory) || strings.Contains(raw, pin.ID) || strings.Contains(raw, pin.ManifestSHA256) || workspaceJSON(t, p.Audit) != workspaceJSON(t, audit) || p.Status != "complete" {
+						t.Fatal("仓库检查泄露私有信息或影响了备份回执")
+					}
+					return true
+				}
+			}
+			return false
+		})
+		stop()
+	}
+}
+
 func TestAcceptanceLocalProtectionStatus(t *testing.T) {
 	db := dbtest.Open(t)
 	actors := seedDiagnostics(t, db)
