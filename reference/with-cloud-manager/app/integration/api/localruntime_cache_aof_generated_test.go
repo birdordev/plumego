@@ -93,6 +93,17 @@ func generateAOFProfile(t *testing.T, binary, socket, engine, image string, cons
 	if err := os.Rename(local, remote); err != nil {
 		t.Fatal(err)
 	}
+	// 模拟源站已离线，迁入端仅保留制品和独立回执。
+	for _, shard := range p.Shards {
+		if err := os.Rename(shard.Directory, shard.Directory+".offline"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{source, filepath.Join(remote, "restore.json")} {
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+	}
 	proof := filepath.Join(root, "receipt.json")
 	body := []byte(workspaceJSON(t, receipt))
 	if err := os.WriteFile(proof, body, 0600); err != nil {
@@ -105,10 +116,19 @@ func generateAOFProfile(t *testing.T, binary, socket, engine, image string, cons
 		t.Fatal(err)
 	}
 	dest := filepath.Join(root, "prepared")
-	if _, err := delivery.PrepareCacheAOFProfile(t.Context(), target, remote, proof, hex.EncodeToString(digest[:]), dest); err != nil {
+	prepared, err := delivery.PrepareCacheAOFProfile(t.Context(), target, remote, proof, hex.EncodeToString(digest[:]), dest)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return filepath.Join(dest, "approval.json")
+	file := filepath.Join(dest, "approval.json")
+	plan, err := delivery.PrepareCacheAOFRestore(t.Context(), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan.Valid() || plan.BindingSHA256 != prepared.BindingSHA256 || prepared.Bytes != receipt.Bytes || prepared.Shards != 3 {
+		t.Fatal("迁入结果与目标预检不一致")
+	}
+	return file
 }
 
 func generateAOFShard(t *testing.T, p delivery.CacheAOFApprovalProfile, root string, i int, tag string) (delivery.CacheAOFShard, delivery.CacheAOFReadBack) {
@@ -170,7 +190,6 @@ func generateAOFShard(t *testing.T, p delivery.CacheAOFApprovalProfile, root str
 		if err := os.Chmod(path, 0600); err != nil {
 			t.Fatal(err)
 		}
-
 	}
 	return shard, check
 }
