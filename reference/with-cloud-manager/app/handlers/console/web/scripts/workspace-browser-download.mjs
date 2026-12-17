@@ -9,12 +9,21 @@ export async function runBrowserDownload(browser, base, connector, token, dir, s
   const reads = []
   const streamReads = []
   let interrupt = true
+  let release
+  let timedOut = false
+  const refilled = new Promise((resolve) => { release = resolve })
   await context.route(new URL(connector, base).href + '/**', async (route) => {
     const request = route.request()
     if (request.method() === 'POST' && request.url().endsWith('/requests')) {
       const { action, path, offset, revision } = request.postDataJSON()
       if (action === 'range' && path === 'b.bin') {
         streamReads.push(offset)
+        // 续传从第 2 段开始，扣住窗口尾段，等待首段提交触发补位。
+        if (!interrupt && offset === 6 * chunk) release()
+        if (!interrupt && offset === 5 * chunk) {
+          const timer = setTimeout(() => { timedOut = true; release() }, 12000)
+          try { await refilled } finally { clearTimeout(timer) }
+        }
         if (interrupt && offset >= 2 * chunk) return route.fulfill({ status: 429, json: {} })
       } else if (action === 'range') {
         reads.push([offset, Boolean(revision)])
@@ -101,6 +110,7 @@ export async function runBrowserDownload(browser, base, connector, token, dir, s
     const saved = page.getByText('Download saved.', { exact: true })
     await saved.or(page.getByRole('alert')).first().waitFor({ timeout: 450000 })
     assert.ok(await saved.isVisible())
+    assert.equal(timedOut, false)
     assert.deepEqual(streamReads.slice(prior).sort((a, b) => a - b),
       Array.from({ length: 511 }, (_, index) => (index + 2) * chunk))
     const result = page.waitForEvent('download')

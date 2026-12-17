@@ -20,27 +20,54 @@ export async function transferWorkspaceDownload(state: DownloadCursor, expectedS
       throw new Error(translate('workspace_files.invalid_result'))
     }
   }
-  while (state.size === undefined || state.offset < state.size) {
-    const { offset, size, revision } = state
-    const count = size === undefined ? 1 : Math.min(windowSize, Math.ceil((size - offset) / workspaceRangeSize))
-    const parts = await Promise.allSettled(Array.from({ length: count }, (_, i) =>
-      read(offset + i * workspaceRangeSize, revision, signal)))
-    for (const result of parts) {
-      signal.throwIfAborted()
-      if (result.status === 'rejected') throw result.reason
-      const part = result.value
+  const controller = new AbortController()
+  const cancel = () => controller.abort(signal.reason)
+  signal.addEventListener('abort', cancel, { once: true })
+  const pending: Promise<PromiseSettledResult<Range>>[] = []
+  let next = state.offset
+  let failed = false
+
+  async function fetchPart(offset: number, revision?: string): Promise<PromiseSettledResult<Range>> {
+    try {
+      const part = await read(offset, revision, controller.signal)
       if (part.size !== expectedSize) throw new Error(translate('workspace_files.download_size_changed'))
-      if (part.offset !== state.offset ||
-          state.size !== undefined && (part.size !== state.size || part.revision !== state.revision)) {
+      if (part.offset !== offset || (revision !== undefined && part.revision !== revision) ||
+          part.body.byteLength !== Math.min(workspaceRangeSize, expectedSize - offset)) {
         throw new Error(translate('workspace_files.download_unavailable'))
       }
+      return { status: 'fulfilled', value: part }
+    } catch (reason) {
+      // 后段先失败时停止预读，仍允许前面的连续分段完成写入。
+      failed = true
+      return { status: 'rejected', reason }
+    }
+  }
+
+  try {
+    while (state.size === undefined || state.offset < state.size) {
+      signal.throwIfAborted()
+      // 首段确定版本后再并发。已返回但尚未写入的分段也占用窗口。
+      const limit = state.size === undefined ? 1 : windowSize
+      while (!failed && pending.length < limit && (state.size === undefined || next < state.size)) {
+        pending.push(fetchPart(next, state.revision))
+        next += workspaceRangeSize
+      }
+      const result = await pending.shift()
+      signal.throwIfAborted()
+      if (!result) throw new Error(translate('workspace_files.download_unavailable'))
+      if (result.status === 'rejected') throw result.reason
+      const part = result.value
       await receive(part)
       state.revision = part.revision
       state.size = part.size
       state.offset += part.body.byteLength
     }
+    signal.throwIfAborted()
+  } finally {
+    signal.removeEventListener('abort', cancel)
+    controller.abort()
+    await Promise.all(pending)
   }
-  signal.throwIfAborted()
 }
 
 type SaveFileOptions = FileSystemCreateWritableOptions & { mode: 'exclusive' }

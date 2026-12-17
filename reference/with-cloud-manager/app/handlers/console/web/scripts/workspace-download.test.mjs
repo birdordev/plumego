@@ -77,6 +77,54 @@ test('resumes at a durable offset and writes ordered ranges with a bounded reque
   assert.equal(result.aborted, false)
 })
 
+test('滑动窗口绕过慢尾段，按偏移写入并限制未提交分段', async () => {
+  for (const slow of [0, 3]) {
+    const reads = [], writes = []
+    let release
+    const gate = new Promise((resolve) => { release = resolve })
+    const transfer = transferWorkspaceDownload({ offset: 0, size, revision }, size, async (offset) => {
+      reads.push(offset / rangeSize)
+      if (offset === slow * rangeSize) await gate
+      return part(offset)
+    }, async (range) => { writes.push(range.offset / rangeSize) }, new AbortController().signal)
+    await new Promise((resolve) => setImmediate(resolve))
+    try {
+      assert.deepEqual(reads, slow ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3])
+      assert.deepEqual(writes, slow ? [0, 1, 2] : [])
+    } finally {
+      release()
+      await transfer
+    }
+    assert.deepEqual(writes, [0, 1, 2, 3, 4, 5])
+  }
+})
+
+test('读取或落盘失败后等待预读释放，重试从连续写入的末尾开始', async () => {
+  for (const writeFailure of [false, true]) {
+    const state = { offset: 0, size, revision }
+    const released = []
+    const failure = new Error('interrupted')
+    const signal = new AbortController().signal
+    await assert.rejects(transferWorkspaceDownload(state, size, async (offset, _, requestSignal) => {
+      if (offset === 0) return part(offset)
+      if (offset === rangeSize && !writeFailure) throw failure
+      await new Promise((resolve) => requestSignal.addEventListener('abort', resolve, { once: true }))
+      await new Promise((resolve) => setImmediate(resolve))
+      released.push(offset / rangeSize)
+      throw requestSignal.reason
+    }, async () => { if (writeFailure) throw failure }, signal), failure)
+    assert.deepEqual(released, writeFailure ? [1, 2, 3] : [2, 3])
+    assert.equal(state.offset, writeFailure ? 0 : rangeSize)
+    const resumed = []
+    await transferWorkspaceDownload(state, size, async (offset) => {
+      resumed.push(offset / rangeSize)
+      return part(offset)
+    }, async () => {}, signal)
+    assert.deepEqual(resumed, writeFailure ? [0, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5])
+    assert.equal(state.offset, size)
+  }
+})
+
 test('never closes the destination after a stale checkpoint or an aborted transfer', async () => {
   const stale = saveTarget()
   const signal = new AbortController().signal
