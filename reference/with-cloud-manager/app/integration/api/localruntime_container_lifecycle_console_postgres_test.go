@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"strings"
 	"testing"
+	"time"
 
 	cloudapp "with-cloud-manager/app"
 	"with-cloud-manager/app/localruntime"
@@ -59,6 +60,21 @@ func acceptanceContainerLifecycleConsole(t *testing.T, runtime string) {
 	send("GET", catalogPath, "admin", "", 200, &targets)
 	if len(targets) != 1 || targets[key]["generation"] != generation || len(targets[key]) != 7 || targets[key]["limits"] == nil {
 		t.Fatalf("unexpected target catalog: %+v", targets)
+	}
+	observation := `"observation":{"observed_at":"` + time.Now().UTC().Format(time.RFC3339Nano) + `","state":"running","hierarchy":{"cpu_quota_us":25000,"cpu_period_us":100000,"cpu_constrained":true,"memory_bytes":67108864,"memory_constrained":false}},`
+	observed := strings.Replace(catalog, `"generation":`, observation+`"generation":`, 1)
+	if runtime == "docker" {
+		send("POST", claimPath, "agent", observed, 400, nil)
+	} else {
+		for _, bad := range []string{"0", "50000", "60000", "9223372036854775807"} {
+			send("POST", claimPath, "agent", strings.Replace(observed, `"cpu_quota_us":25000`, `"cpu_quota_us":`+bad, 1), 400, nil)
+		}
+		send("POST", claimPath, "agent", observed, 200, nil)
+		send("GET", catalogPath, "admin", "", 200, &targets)
+		if targets[key]["observation"] == nil {
+			t.Fatal("缺少上报的层级配额")
+		}
+		catalog = strings.Replace(observed, `"cpu_quota_us":25000`, `"cpu_quota_us":20000`, 1)
 	}
 	const id = "7b3aa889-1234-4000-8000-000000000001"
 	body := workspaceJSON(t, map[string]string{"id": id, "profile": key, "generation": generation, "action": "restart"})

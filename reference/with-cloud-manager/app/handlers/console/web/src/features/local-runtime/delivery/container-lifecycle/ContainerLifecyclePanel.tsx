@@ -5,6 +5,7 @@ import type { LocalOperation } from '../api'
 import type { ManagedContainerRuntime } from '../compose-catalog'
 import { ConnectorPreflightPanel } from '../ConnectorPreflightPanel'
 import { defineConnectorPreflight, type PreflightRequest } from '../connector-preflight-api'
+import { LimitSnapshot, limitObservation } from './LimitSnapshot'
 import { operationActionLabel } from '../labels'
 import { containerLifecycleAction, containerResourceLimits, containerRestartPolicy, readContainerLifecycle, type ContainerLifecycleAction } from './schema'
 
@@ -20,6 +21,7 @@ const catalog = z.record(hash, z.strictObject({
   generation: hash,
   restart_policy: containerRestartPolicy.optional(),
   limits: containerResourceLimits.optional(),
+  observation: limitObservation.optional(),
 })).refine((targets) => Object.keys(targets).length <= 32)
 
 function lifecycleAPI(action: ContainerLifecycleAction, runtime?: ManagedContainerRuntime) {
@@ -54,6 +56,7 @@ export function ContainerLifecyclePanel({ connector, saved, runtime }: {
       </label>
     </div>
     <ConnectorPreflightPanel key={action + ':' + runtime} connector={connector} saved={saved} api={api}
+      fields={(target) => target.runtime === 'podman' && target.limits && <LimitSnapshot limits={target.limits} sample={target.observation} />}
       include={runtime ? (target) => target.runtime === runtime : undefined} labels={{
       title: translate('delivery.container_lifecycle'),
       empty: translate('container_lifecycle.empty'),

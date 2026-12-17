@@ -11,11 +11,17 @@ Object.defineProperty(globalThis, 'window', { value: { location }, configurable:
 after(() => { delete globalThis.location; delete globalThis.window })
 
 const cache = await mkdtemp(join(tmpdir(), 'plumego-connector-preflight-test.'))
-let defineConnectorPreflight, localOperation
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+let defineConnectorPreflight, localOperation, LimitSnapshot, limitObservation
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, ws: false, watch: null } })
   try {
+    const { loadConsoleLocale } = await server.ssrLoadModule('/src/shared/i18n/runtime.ts')
+    globalThis.document = { documentElement: {} }
+    try { await loadConsoleLocale() } finally { delete globalThis.document }
+    ;({ LimitSnapshot, limitObservation } = await server.ssrLoadModule('/src/features/local-runtime/delivery/container-lifecycle/LimitSnapshot.tsx'))
     ;({ localOperation } = await server.ssrLoadModule('/src/features/local-runtime/delivery/api.ts'))
     ;({ defineConnectorPreflight } = await server.ssrLoadModule('/src/features/local-runtime/delivery/connector-preflight-api.ts'))
   } finally {
@@ -94,4 +100,21 @@ test('Compose version rejection requires the approved probe and matching service
     { plan: { ...approved, manifest: JSON.stringify({ ...spec, readiness_version: 'v1' }) } }]) {
     assert.equal(localOperation.safeParse({ ...row, ...change }).success, false)
   }
+})
+
+test('Podman 配额快照显示层级硬上限，过期和失败样本不展示旧数值', () => {
+  const sample = limitObservation.parse({
+    observed_at: new Date().toISOString(), state: 'running',
+    hierarchy: { cpu_quota_us: 25000, cpu_period_us: 100000, memory_bytes: 768 * 1048576,
+      cpu_constrained: true, memory_constrained: true },
+  })
+  const render = (value) => renderToStaticMarkup(createElement(LimitSnapshot, {
+    limits: { cpu_millis: 500, memory_mib: 1024 }, sample: value,
+  }))
+  assert.match(render(sample), /500 → 250 mCPU/)
+  assert.match(render(sample), /1024 → 768/)
+  assert.doesNotMatch(render({ ...sample, observed_at: new Date(0).toISOString() }), /250 mCPU/)
+  assert.match(render({ observed_at: sample.observed_at, state: 'unavailable' }), /role="alert"/)
+  assert.equal(limitObservation.safeParse({ ...sample, state: 'exited' }).success, false)
+  assert.equal(limitObservation.safeParse({ ...sample, pid: 1 }).success, false)
 })

@@ -13,13 +13,14 @@ const containerLifecycleSegment = "container-lifecycle"
 const maxContainerLifecycleProfiles = 32
 
 type containerLifecycleTarget struct {
-	Name          string                  `json:"name"`
-	Version       string                  `json:"version"`
-	Runtime       string                  `json:"runtime"`
-	Container     string                  `json:"container"`
-	Generation    string                  `json:"generation"`
-	RestartPolicy ContainerRestartPolicy  `json:"restart_policy,omitzero"`
-	Limits        ContainerResourceLimits `json:"limits,omitzero"`
+	Observation   *containerLimitObservation `json:"observation,omitempty"`
+	Name          string                     `json:"name"`
+	Version       string                     `json:"version"`
+	Runtime       string                     `json:"runtime"`
+	Container     string                     `json:"container"`
+	Generation    string                     `json:"generation"`
+	RestartPolicy ContainerRestartPolicy     `json:"restart_policy,omitzero"`
+	Limits        ContainerResourceLimits    `json:"limits,omitzero"`
 }
 
 func (t containerLifecycleTarget) key() string {
@@ -37,7 +38,7 @@ func (t containerLifecycleTargets) valid() bool {
 	for key, target := range t {
 		if target.key() != key || !validLabel.MatchString(target.Name) || !validLabel.MatchString(target.Version) ||
 			!validLabel.MatchString(target.Container) || (target.Runtime != "docker" && target.Runtime != "podman") ||
-			!validSHA(target.Generation) || !target.RestartPolicy.valid() || !target.Limits.validFor(target.Runtime) {
+			!validSHA(target.Generation) || !target.RestartPolicy.valid() || !target.Limits.validFor(target.Runtime) || !target.validObservation() {
 			return false
 		}
 	}
@@ -83,7 +84,7 @@ func (i containerLifecyclePreflightInput) matchesPlan(plan OperationPlan) bool {
 
 func (i containerLifecyclePreflightInput) matchesCatalogPlan(targets containerLifecycleTargets, plan OperationPlan) bool {
 	target, ok := plan.containerLifecycleTarget()
-	return ok && i.matchesPlan(plan) && targets[i.Profile] == target
+	return ok && i.matchesPlan(plan) && targets[i.Profile].matchesConfig(target)
 }
 
 func containerLifecyclePreflights() connectorPreflights[containerLifecycleTargets, containerLifecyclePreflightInput] {
@@ -101,7 +102,7 @@ func checkContainerLifecycleCatalog(ctx context.Context, tx *sql.Tx, scope ident
 	if err != nil {
 		return err
 	}
-	if catalog[target.key()] != target {
+	if !catalog[target.key()].matchesConfig(target) {
 		return ErrConflict
 	}
 	return nil
@@ -111,12 +112,13 @@ func PruneContainerLifecyclePreflights(ctx context.Context, tx *sql.Tx, tenant, 
 	return containerLifecyclePreflights().prune(ctx, tx, tenant, project)
 }
 
-func (a agent) pollContainerLifecyclePreflights(ctx context.Context) error {
+func (a agent) pollContainerLifecyclePreflights(ctx context.Context, cache *containerLimitCache) error {
 	token, err := a.token()
 	if err != nil {
 		return err
 	}
 	targets, paths, catalogErr := containerLifecycleCatalog(a.config)
+	cache.attach(targets)
 	return pollConnectorPreflight(a, ctx, token, containerLifecycleSegment, targets, catalogErr,
 		func(ctx context.Context, input containerLifecyclePreflightInput) (*OperationPlan, error) {
 			plan, err := planContainerLifecycle(ctx, paths[input.Profile], input.Action, input.Generation)

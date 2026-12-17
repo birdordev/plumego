@@ -1,4 +1,12 @@
 {
+  "container_lifecycle.cpu_values": "CPU · {{0}} → {{1}} mCPU",
+  "container_lifecycle.memory_values": "Memory · {{0}} → {{1}} MiB",
+  "container_lifecycle.no_sample": "No recent quota sample. Refresh the list.",
+  "container_lifecycle.snapshot": "Podman quota snapshot",
+  "container_lifecycle.sample_failed": "Quota verification failed. Check the connector and container profile.",
+  "container_lifecycle.inactive": "Container is not running. No hierarchy limits available.",
+  "container_lifecycle.comparison": "Configured → visible hierarchy cap (shared resources, no guarantee)",
+  "container_lifecycle.parent_limit": "A parent cgroup imposes a lower limit",
   "container_lifecycle.memory_limit": "Memory limit (MiB)",
   "container_lifecycle.operation": "Container action",
   "container_lifecycle.source_status": "State at preflight",

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strconv"
 	"testing"
 )
@@ -45,6 +46,30 @@ func checkLivePodmanLimitDrift(t *testing.T, ctx context.Context, cfg collectorC
 			t.Error(err)
 		}
 	}()
+	var cache containerLimitCache
+	observe := func(expected *PodmanHierarchyLimits) {
+		t.Helper()
+		cfg.ContainerLifecycleConsole = true
+		cfg.ContainerLifecycles = []string{profile}
+		err := cache.collect(ctx, cfg)
+		if (err != nil) != (expected == nil) {
+			t.Fatalf("采集结果异常 %v", err)
+		}
+		targets, _, err := containerLifecycleCatalog(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cache.attach(targets)
+		if len(targets) != 1 || !targets.valid() {
+			t.Fatal("目录无效")
+		}
+		for _, target := range targets {
+			o := target.Observation
+			if o == nil || !reflect.DeepEqual(o.Hierarchy, expected) || (o.State == "unavailable") != (expected == nil) {
+				t.Fatalf("采样不符 %+v", o)
+			}
+		}
+	}
 	check := func() {
 		t.Helper()
 		info, err := InspectContainerLifecycle(ctx, profile)
@@ -52,6 +77,7 @@ func checkLivePodmanLimitDrift(t *testing.T, ctx context.Context, cfg collectorC
 			t.Fatalf("live quota verification failed: %v", err)
 		}
 		h := info.HierarchyLimits
+		observe(h)
 		if h == nil || h.MemoryBytes == nil || h.CPUPeriodUS <= 0 || h.CPUQuotaUS <= 0 {
 			t.Fatal("缺少资源层级限制")
 		}
@@ -93,6 +119,7 @@ func checkLivePodmanLimitDrift(t *testing.T, ctx context.Context, cfg collectorC
 				t.Fatal(err)
 			}
 			info, err := InspectContainerLifecycle(ctx, profile)
+			observe(nil)
 			if !errors.Is(err, ErrConflict) || info.VerifiedLimits != nil {
 				t.Fatalf("%s drift accepted: %v", test.name, err)
 			}

@@ -225,11 +225,18 @@ func planContainerLifecycle(ctx context.Context, profile, action, generation str
 }
 
 func InspectContainerLifecycle(ctx context.Context, profile string) (ContainerLifecycleStatus, error) {
+	return inspectContainerLifecycle(ctx, profile, "")
+}
+
+func inspectContainerLifecycle(ctx context.Context, profile, generation string) (ContainerLifecycleStatus, error) {
 	p, err := openContainerLifecycle(profile)
 	if err != nil {
 		return ContainerLifecycleStatus{}, err
 	}
 	defer p.close()
+	if generation != "" && p.artifact != generation {
+		return ContainerLifecycleStatus{}, ErrConflict
+	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if err := p.verifyEngine(ctx); err != nil {

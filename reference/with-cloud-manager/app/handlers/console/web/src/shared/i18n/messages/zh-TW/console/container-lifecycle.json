@@ -1,4 +1,12 @@
 {
+  "container_lifecycle.cpu_values": "CPU · {{0}} → {{1}} mCPU",
+  "container_lifecycle.memory_values": "記憶體 · {{0}} → {{1}} MiB",
+  "container_lifecycle.no_sample": "沒有近期配額樣本，請重新整理清單。",
+  "container_lifecycle.snapshot": "Podman 配額快照",
+  "container_lifecycle.sample_failed": "配額驗證失敗，請檢查連接器與容器設定。",
+  "container_lifecycle.inactive": "容器未執行，暫無階層限制資料。",
+  "container_lifecycle.comparison": "設定上限 → 可見階層硬上限（不代表獨佔資源）",
+  "container_lifecycle.parent_limit": "上層資源群組限制更嚴",
   "container_lifecycle.memory_limit": "記憶體上限（MiB）",
   "container_lifecycle.operation": "容器動作",
   "container_lifecycle.source_status": "預檢時的容器狀態",
