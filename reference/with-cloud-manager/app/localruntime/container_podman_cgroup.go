@@ -65,8 +65,8 @@ func (l ContainerResourceLimits) hasControllers(names []string) bool {
 }
 
 // 核验期间引擎、容器或进程代次变化时，不能把旧进程的配额归给当前实例。
-func (p containerLifecycle) verifyLivePodmanLimits(ctx context.Context, state lifecycleContainerState, network string) error {
-	if err := verifyPodmanEffectiveLimits(ctx, state, p.Limits); err != nil {
+func (p containerLifecycle) verifyLivePodmanLimits(ctx context.Context, state lifecycleContainerState, network string, hierarchy *PodmanHierarchyLimits) error {
+	if err := verifyPodmanEffectiveLimits(ctx, state, p.Limits, hierarchy); err != nil {
 		return err
 	}
 	latest, err := p.inspect(ctx, p.Container, network)
@@ -76,7 +76,7 @@ func (p containerLifecycle) verifyLivePodmanLimits(ctx context.Context, state li
 	return p.verifyEngine(ctx)
 }
 
-func verifyPodmanEffectiveLimits(ctx context.Context, state lifecycleContainerState, limits ContainerResourceLimits) error {
+func verifyPodmanEffectiveLimits(ctx context.Context, state lifecycleContainerState, limits ContainerResourceLimits, hierarchy *PodmanHierarchyLimits) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -96,7 +96,10 @@ func verifyPodmanEffectiveLimits(ctx context.Context, state lifecycleContainerSt
 	if err != nil {
 		return errors.Join(ErrConflict, err)
 	}
-	readErr := checkPodmanCgroupLimits(root.FS(), group, limits)
+	observed, readErr := checkPodmanCgroupLimits(root.FS(), group, limits)
+	if readErr == nil && hierarchy != nil {
+		*hierarchy, readErr = podmanHierarchyLimits(ctx, root.FS(), group, observed)
+	}
 	closeErr := root.Close()
 	if err := errors.Join(readErr, closeErr); err != nil {
 		return err
@@ -123,37 +126,37 @@ func podmanProcessCgroup(membership, id string) (string, bool) {
 	return "", false
 }
 
-func checkPodmanCgroupLimits(cgroups fs.FS, group string, limits ContainerResourceLimits) error {
+func checkPodmanCgroupLimits(cgroups fs.FS, group string, limits ContainerResourceLimits) (engineResourceLimits, error) {
 	var observed engineResourceLimits
 	if limits.CPUMillis != 0 {
 		raw, err := fs.ReadFile(cgroups, path.Join(group, "cpu.max"))
 		if err != nil {
-			return errors.Join(ErrConflict, err)
+			return engineResourceLimits{}, errors.Join(ErrConflict, err)
 		}
 		values := strings.Fields(string(raw))
 		if len(values) != 2 {
-			return ErrConflict
+			return engineResourceLimits{}, ErrConflict
 		}
 		quota, quotaErr := strconv.ParseInt(values[0], 10, 64)
 		period, periodErr := strconv.ParseInt(values[1], 10, 64)
 		if quotaErr != nil || periodErr != nil {
-			return errors.Join(ErrConflict, quotaErr, periodErr)
+			return engineResourceLimits{}, errors.Join(ErrConflict, quotaErr, periodErr)
 		}
 		observed.CpuQuota, observed.CpuPeriod = quota, period
 	}
 	if limits.MemoryMiB != 0 {
 		raw, err := fs.ReadFile(cgroups, path.Join(group, "memory.max"))
 		if err != nil {
-			return errors.Join(ErrConflict, err)
+			return engineResourceLimits{}, errors.Join(ErrConflict, err)
 		}
 		memory, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
 		if err != nil {
-			return errors.Join(ErrConflict, err)
+			return engineResourceLimits{}, errors.Join(ErrConflict, err)
 		}
 		observed.Memory = memory
 	}
 	if !limits.matchesEngine(observed) {
-		return ErrConflict
+		return engineResourceLimits{}, ErrConflict
 	}
-	return nil
+	return observed, nil
 }

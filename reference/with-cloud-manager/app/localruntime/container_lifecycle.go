@@ -55,6 +55,7 @@ type ContainerLifecycleEvidence struct {
 }
 
 type ContainerLifecycleStatus struct {
+	HierarchyLimits  *PodmanHierarchyLimits   `json:"hierarchy_limits,omitempty"`
 	VerifiedLimits   *ContainerResourceLimits `json:"verified_limits,omitempty"`
 	State            string                   `json:"state"`
 	ManagedContainer *NativeContainerProfile  `json:"managed_container,omitempty"`
@@ -246,13 +247,15 @@ func InspectContainerLifecycle(ctx context.Context, profile string) (ContainerLi
 		return ContainerLifecycleStatus{State: "absent"}, nil
 	}
 	var verified *ContainerResourceLimits
+	var hierarchy *PodmanHierarchyLimits
 	if p.Runtime == "podman" && p.Limits != (ContainerResourceLimits{}) && (state.Status == "running" || state.Status == "paused") {
-		if err := p.verifyLivePodmanLimits(ctx, state, dependencies.NetworkName); err != nil {
+		hierarchy = new(PodmanHierarchyLimits)
+		if err := p.verifyLivePodmanLimits(ctx, state, dependencies.NetworkName, hierarchy); err != nil {
 			return ContainerLifecycleStatus{}, err
 		}
 		verified = &p.Limits
 	}
-	return ContainerLifecycleStatus{State: state.Status, VerifiedLimits: verified, ManagedContainer: &NativeContainerProfile{
+	return ContainerLifecycleStatus{State: state.Status, VerifiedLimits: verified, HierarchyLimits: hierarchy, ManagedContainer: &NativeContainerProfile{
 		Name: p.Name, Version: p.Version, Runtime: p.Runtime, Socket: p.Socket, EngineID: p.EngineID,
 		Container: state.ID, ImageID: p.ImageID,
 	}}, nil

@@ -134,7 +134,7 @@ func (p containerLifecycle) completion(ctx context.Context, op Operation, summar
 		return "", nil, err
 	}
 	if result == "running" && p.Runtime == "podman" && p.Limits != (ContainerResourceLimits{}) {
-		if err := p.verifyLivePodmanLimits(ctx, state, deps.NetworkName); err != nil {
+		if err := p.verifyLivePodmanLimits(ctx, state, deps.NetworkName, nil); err != nil {
 			return "", nil, err
 		}
 	}

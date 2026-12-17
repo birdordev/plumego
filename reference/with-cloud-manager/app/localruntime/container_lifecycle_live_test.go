@@ -79,7 +79,7 @@ func TestLiveContainerLifecycle(t *testing.T) {
 	liveLifecycleControl(t, ctx, cfg, profile, target.Generation, "pause", "paused", *evidence)
 	if requireLimits {
 		status, err := InspectContainerLifecycle(ctx, profile)
-		if err != nil || status.State != "paused" || status.VerifiedLimits == nil {
+		if err != nil || status.State != "paused" || status.VerifiedLimits == nil || status.HierarchyLimits == nil {
 			t.Fatalf("paused limits: %v", err)
 		}
 	}
@@ -87,7 +87,7 @@ func TestLiveContainerLifecycle(t *testing.T) {
 	liveLifecycleControl(t, ctx, cfg, profile, target.Generation, "stop", "stopped", *evidence)
 	if requireLimits {
 		status, err := InspectContainerLifecycle(ctx, profile)
-		if err != nil || status.VerifiedLimits != nil {
+		if err != nil || status.VerifiedLimits != nil || status.HierarchyLimits != nil {
 			t.Fatalf("stopped container exposed live limits: %v", err)
 		}
 	}

@@ -39,7 +39,28 @@ Docker 或 Podman 站点配置可加上 `"limits": {"cpu_millis": 500, "memory_m
 
 ### 核对非特权 Podman 实际配额
 
-在连接器所在主机以同一账号运行 `site-delivery container-lifecycle-status -container "$profile"`。对于设置了上限的运行中或暂停的 Podman 容器，命令读取对应进程的 cgroup v2，核对配置中指定的上限，并再次确认引擎、容器 ID、状态、PID 和启动时间未变。成功时返回 `verified_limits`，例如 `{"cpu_millis":500,"memory_mib":64}`。只验证容器自身的配额，不计算父级资源竞争或上级配额限制。容器尚未启动、已停止或不存在时省略该字段。读取失败、配额漂移或实例变化时命令返回错误，排查后重新查询。启动、恢复和重启的运行回执使用同样的复核。
+在连接器所在主机以同一账号运行 `site-delivery container-lifecycle-status -container "$profile"`。对于设置了上限的运行中或暂停的 Podman 容器，命令读取对应进程的 cgroup v2，核对配置中指定的上限，并再次确认引擎、容器 ID、状态、PID 和启动时间未变。成功时返回 `verified_limits`，例如 `{"cpu_millis":500,"memory_mib":64}`。`verified_limits` 只记录容器自身核验通过的配置。状态命令还在 `hierarchy_limits` 中报告上级硬限制，见下文。容器尚未启动、已停止或不存在时省略该字段。读取失败、配额漂移或实例变化时命令返回错误，排查后重新查询。启动、恢复和重启的运行回执使用同样的复核。
+
+### 区分容器配置与上级硬限制
+
+连接器只检查配置已声明的控制器。从容器进程所属的 cgroup 沿可见的 cgroup v2 层级向上读取，分别比较 CPU 配额与周期的比值、内存字节数。父级与子级的 CPU 周期可以不同。层级根没有这两项控制文件。上级读取失败时状态命令返回错误。上级限制不改变已批准的容器配置，也不参与执行回执的成败判定。详见 [Linux cgroup v2 文档](https://docs.kernel.org/admin-guide/cgroup-v2.html)。
+
+例如容器配置 500 mCPU 和 1024 MiB，用户资源组限制为 250 mCPU 和 768 MiB，状态输出包含以下字段。
+
+```json
+{
+  "verified_limits": {"cpu_millis": 500, "memory_mib": 1024},
+  "hierarchy_limits": {
+    "cpu_quota_us": 25000, "cpu_period_us": 100000,
+    "memory_bytes": 805306368,
+    "cpu_constrained": true, "memory_constrained": true
+  }
+}
+```
+
+CPU 上限按 `1000 × cpu_quota_us / cpu_period_us` 换算为 mCPU。两个布尔值分别表示上级存在更严格的 CPU 或内存上限。未声明的维度省略对应数值，布尔值为假。没有配置上限或容器不在运行、暂停状态时，省略整个 `hierarchy_limits`。该结果是核验时可见层级的硬上限快照。父级余量可能由多个容器共享，实际可用量还取决于其他负载、CPU 亲和性等因素。
+
+### 非特权环境验收
 
 专用验收环境需要在用户会话中启用 Podman 套接字，并向该用户委派 CPU、内存控制器。使用可丢弃的容器配置，设置两种上限并提供能持续运行的镜像和命令。测试会实际创建、启停、暂停、恢复、退役和同名替换容器，且会暂时减半 CPU 配额并另行将内存上限提升 1 MiB，逐项核对拒绝与恢复。请勿使用生产容器或共享配置。
 
@@ -49,3 +70,7 @@ CMP_TEST_ROOTLESS_PODMAN_LIMITS=1 CMP_TEST_CONTAINER_LIFECYCLE_PROFILE="$profile
 ```
 
 2026-12-17 在隔离 Ubuntu 24.04 arm64 虚拟机用 UID 503、rootless Podman 4.9.3、systemd 和 cgroup v2 实测。500 mCPU 和 64 MiB 的容器通过生命周期测试。分别修改内核 CPU 和内存上限后，状态读取和原启动操作只读对账均拒绝确认，恢复后均通过。暂停时读回已核验上限，停止后不再报告实时上限。
+
+2026-12-17 在独立 Ubuntu 24.04 arm64 虚拟机使用 UID 503 和 rootless Podman 4.9.3 验证父级限制。对同一暂停容器收紧父级配额，状态命令分别读回收紧前的 500 mCPU、1024 MiB 和收紧后的 250 mCPU、768 MiB，自身核验值不变。完整生命周期、配额漂移拒绝、恢复后对账和同名替换测试通过。
+
+复验时，在一次性环境为容器配置 500 mCPU、1024 MiB，单独给容器所在的父级资源组设置 250 mCPU、768 MiB，再为上述测试命令增加 `CMP_TEST_PODMAN_PARENT_LIMITS=1`。先从容器进程的 cgroup 成员关系核实层级，避免同时限制测试程序和引擎服务。本次将整个用户账号限制到 250 mCPU 时，测试在 75 秒内未完成。将限制移至容器所在的用户级 `user.slice` 后，完整复验耗时 38.25 秒。

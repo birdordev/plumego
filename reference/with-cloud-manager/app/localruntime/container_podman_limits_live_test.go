@@ -51,6 +51,16 @@ func checkLivePodmanLimitDrift(t *testing.T, ctx context.Context, cfg collectorC
 		if err != nil || info.VerifiedLimits == nil || *info.VerifiedLimits != p.Limits || info.ManagedContainer == nil || info.ManagedContainer.Container != state.ID {
 			t.Fatalf("live quota verification failed: %v", err)
 		}
+		h := info.HierarchyLimits
+		if h == nil || h.MemoryBytes == nil || h.CPUPeriodUS <= 0 || h.CPUQuotaUS <= 0 {
+			t.Fatal("缺少资源层级限制")
+		}
+		if os.Getenv("CMP_TEST_PODMAN_PARENT_LIMITS") == "1" {
+			if !h.CPUConstrained || !h.MemoryConstrained || h.CPUQuotaUS*4 != h.CPUPeriodUS || *h.MemoryBytes != 768<<20 {
+				t.Fatalf("上级配额不符 %+v memory=%d", h, *h.MemoryBytes)
+			}
+			t.Logf("核验父级限制 %d/%d µs，内存 %d 字节", h.CPUQuotaUS, h.CPUPeriodUS, *h.MemoryBytes)
+		}
 		result, wrote, proof, err := containerLifecycleOperation(ctx, cfg, start, false, nil)
 		if err != nil || wrote || result != "running" || proof == nil || *proof != evidence {
 			t.Fatalf("restored readback: %v", err)

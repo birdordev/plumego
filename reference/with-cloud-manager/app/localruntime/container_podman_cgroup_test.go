@@ -35,20 +35,20 @@ func TestPodmanEffectiveLimitsRequireKernelValues(t *testing.T) {
 		"container/cpu.max":    {Data: []byte("55500 100000\n")},
 		"container/memory.max": {Data: []byte("67108864\n")},
 	}
-	if err := checkPodmanCgroupLimits(files, "container", limits); err != nil {
+	if _, err := checkPodmanCgroupLimits(files, "container", limits); err != nil {
 		t.Fatal(err)
 	}
 	files["container/cpu.max"].Data = []byte("max 100000\n")
-	if err := checkPodmanCgroupLimits(files, "container", limits); !errors.Is(err, ErrConflict) {
+	if _, err := checkPodmanCgroupLimits(files, "container", limits); !errors.Is(err, ErrConflict) {
 		t.Fatalf("unlimited CPU should conflict, got %v", err)
 	}
 	files["container/cpu.max"].Data = []byte("55500 100000\n")
 	files["container/memory.max"].Data = []byte("max\n")
-	if err := checkPodmanCgroupLimits(files, "container", limits); !errors.Is(err, ErrConflict) {
+	if _, err := checkPodmanCgroupLimits(files, "container", limits); !errors.Is(err, ErrConflict) {
 		t.Fatalf("unlimited memory should conflict, got %v", err)
 	}
 	delete(files, "container/memory.max")
-	if err := checkPodmanCgroupLimits(files, "container", limits); !errors.Is(err, ErrConflict) {
+	if _, err := checkPodmanCgroupLimits(files, "container", limits); !errors.Is(err, ErrConflict) {
 		t.Fatalf("missing memory controller should conflict, got %v", err)
 	}
 }
