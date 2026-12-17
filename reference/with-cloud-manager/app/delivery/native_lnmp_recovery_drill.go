@@ -133,7 +133,18 @@ func (d siteRecoveryDrill) restoreNative(ctx context.Context, operation string, 
 	}
 	defer func() { retErr = errors.Join(retErr, restorePhase("cleanup", os.RemoveAll(scratch))) }()
 	stage := filepath.Join(scratch, "result")
-	if _, err := StageNativeLNMPRecoveryPoint(ctx, p.Repository, p.PointID, p.PointSHA256, stage); err != nil {
+	// 在解包时从获批归档计算完整网站摘要，不以导入后的目录作为基准。
+	var expectedTree string
+	extract := func(src io.Reader, root *os.Root) error {
+		meta := d.point.Files.Manifest
+		tree, err := d.fileSpec().readArchive(ctx, src, meta.SHA256, meta.Bytes, root)
+		if err != nil {
+			return err
+		}
+		expectedTree = tree
+		return nil
+	}
+	if _, err := stageNativeRecovery(ctx, p.Repository, p.PointID, p.PointSHA256, stage, extract); err != nil {
 		return SiteRecoveryDrillReport{}, true, restorePhase("staging", err)
 	}
 	config, err := readPrivate(filepath.Join(stage, "configuration.json"), 1<<20)
@@ -158,7 +169,7 @@ func (d siteRecoveryDrill) restoreNative(ctx context.Context, operation string, 
 	if err := mysqlPITRConfig(filepath.Join(stage, "my.cnf"), p.Destination); err != nil {
 		return SiteRecoveryDrillReport{}, true, restorePhase("mysql_configuration", err)
 	}
-	report, err := d.publishNative(ctx, stage, operation, authorize)
+	report, err := d.publishNative(ctx, stage, operation, expectedTree, authorize)
 	return report, true, err
 }
 

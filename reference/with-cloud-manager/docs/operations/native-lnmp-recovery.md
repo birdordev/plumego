@@ -18,6 +18,14 @@ site-delivery native-lnmp-recovery-stage -repository "$repo" -id "$point" -manif
 
 在专用 Linux systemd 测试环境中，将 `CMP_TEST_NATIVE_LNMP_APPROVAL=1`、`CMP_TEST_NATIVE_LNMP_RECOVERY=1` 传给 `go test ./app/localruntime -run '^TestLiveNativeLNMPReleaseApproval$' -v`。可用 `CMP_TEST_NATIVE_LNMP_RECOVERY_CLI` 指定构建后的 `site-delivery`，运行真实 CLI 的记录和暂存路径。
 
+## 网站全量校验与回执升级
+
+先更新 API 和控制台，再升级站点连接器。第 2 版联合恢复回执包含 `tree_sha256`。解包时按源归档中的相对路径、类型、文件长度和内容计算网站摘要，包含空目录。导入 MySQL 后，封存过程中重算网站摘要。出现增删文件、重命名、类型或内容变化时，演练在网站校验阶段失败，不发布目标目录和成功报告。授权、备份保护和目标隔离规则保持不变。
+
+只读对账会复核整份封存结果和新版网站摘要。第 1 版回执沿用原有的整份封存校验，无法事后证明封存之前网站与归档一致。
+
+2026-12-17 在一次性 Ubuntu 24.04 ARM64 虚拟机使用 MySQL 8.0.46 执行 `TestLiveNativeLNMPRecoveryDrill`。同长度的非样本 CSS 文件替换被拦截，正常恢复、错误摘要拒绝、旧回执读回及归档后对账通过。将本次回执交给 `TestAcceptanceNativeLNMPRecoveryEvidence`，验证审批、回执存储和恢复台账。另用 `TestLiveRestoredLNMP` 验证 Nginx、PHP-FPM 和 MySQL 的业务读回与维护页回退。在同一虚拟机运行 `TestNativeDrill`，首次回执返回 503 后重启连接器。达标组和超限组均保留原始测量值，网站新增文件会阻止核对，移除后读回原报告。以上数据仅来自隔离演练。
+
 ## 审批式隔离恢复
 
 在 Linux 上为恢复连接器配置专用非特权账号，并向该账号交付经校验的私有快照仓库或仓库副本。使用独立的 `site_recovery_drills` 配置和目标级 `operation_workers`。原生恢复从以 root 采集的联合恢复点读取制品，恢复进程以专用账号启动 MySQL。恢复点配置中的源主机、服务和凭据路径按原样归档。

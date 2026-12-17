@@ -10,27 +10,34 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strings"
 	"time"
 )
 
 const nativeRecoverySealEntries = 200_000
 
-func (d siteRecoveryDrill) publishNative(ctx context.Context, stage, operation string, authorize func(context.Context) error,
+func (d siteRecoveryDrill) publishNative(ctx context.Context, stage, operation, expectedTree string, authorize func(context.Context) error,
 ) (_ SiteRecoveryDrillReport, retErr error) {
 	root, err := os.OpenRoot(stage)
 	if err != nil {
 		return SiteRecoveryDrillReport{}, restorePhase("seal", err)
 	}
 	defer func() { retErr = errors.Join(retErr, restorePhase("seal_close", root.Close())) }()
-	seal, err := nativeRecoverySeal(ctx, root, true)
+	tree := make(recoveryFileTree)
+	seal, err := nativeRecoverySeal(ctx, root, true, tree)
 	if err != nil {
 		return SiteRecoveryDrillReport{}, restorePhase("seal", err)
+	}
+	website, err := tree.digest(d.fileSpec().domain)
+	if err != nil || website != expectedTree {
+		return SiteRecoveryDrillReport{}, restorePhase("website", errors.Join(errRecoveryDrill, err))
 	}
 	report, err := d.report(operation, time.Now().UTC())
 	if err != nil {
 		return SiteRecoveryDrillReport{}, restorePhase("receipt", err)
 	}
 	report.DatabaseSHA256 = seal
+	report.Format, report.TreeSHA256 = siteRecoveryTreeFormat, website
 	raw, err := json.Marshal(report)
 	if err != nil {
 		return SiteRecoveryDrillReport{}, restorePhase("receipt", err)
@@ -78,14 +85,22 @@ func (d siteRecoveryDrill) reviewNative(ctx context.Context, operation string) (
 	if err != nil {
 		return SiteRecoveryDrillReport{}, err
 	}
-	expected.DatabaseSHA256, err = nativeRecoverySeal(ctx, root, false)
+	var tree recoveryFileTree
+	if report.Format == siteRecoveryTreeFormat {
+		tree = make(recoveryFileTree)
+	}
+	expected.DatabaseSHA256, err = nativeRecoverySeal(ctx, root, false, tree)
+	if err == nil && tree != nil {
+		expected.Format = siteRecoveryTreeFormat
+		expected.TreeSHA256, err = tree.digest(d.fileSpec().domain)
+	}
 	if err != nil || expected != report {
 		return SiteRecoveryDrillReport{}, errors.Join(errRecoveryDrill, err)
 	}
 	return report, nil
 }
 
-func nativeRecoverySeal(ctx context.Context, root *os.Root, durable bool) (string, error) {
+func nativeRecoverySeal(ctx context.Context, root *os.Root, durable bool, tree recoveryFileTree) (string, error) {
 	for _, dir := range [...]string{"data", "website", "socket"} {
 		info, err := root.Lstat(dir)
 		if err != nil || !info.IsDir() {
@@ -135,6 +150,14 @@ func nativeRecoverySeal(ctx context.Context, root *os.Root, durable bool) (strin
 			}
 		default:
 			return errRecoveryDrill
+		}
+		// 复用封存时读出的文件摘要，避免再次遍历网站。
+		if name, ok := strings.CutPrefix(rel, "website/"); ok && tree != nil {
+			item := recoveryFileEntry{directory: info.IsDir(), digest: digest}
+			if !item.directory {
+				item.size = info.Size()
+			}
+			tree[name] = item
 		}
 		_, err = fmt.Fprintf(hash, "%q\x00%o\x00%s\n", rel, info.Mode(), digest)
 		return err

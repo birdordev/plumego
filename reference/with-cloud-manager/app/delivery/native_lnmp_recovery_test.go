@@ -1,6 +1,10 @@
 package delivery
 
 import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -49,4 +53,61 @@ func TestNativeRecoveryPointRequiresThreePinnedArtifacts(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNativeRecoveryWebsiteSeal(t *testing.T) {
+	dir := t.TempDir()
+	for _, subdir := range []string{"data", "socket", "website", "website/css", "website/empty"} {
+		if err := os.Mkdir(filepath.Join(dir, subdir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(dir, "website/css/style.css")
+	if err := os.WriteFile(file, []byte("blue"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d := siteRecoveryDrill{}
+	expected := recoveryFileTree{
+		"css":           {directory: true},
+		"empty":         {directory: true},
+		"css/style.css": {size: 4, digest: sum([]byte("blue"))},
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := make(recoveryFileTree)
+	_, sealErr := nativeRecoverySeal(t.Context(), root, true, tree)
+	if err := errors.Join(sealErr, root.Close()); err != nil {
+		t.Fatal(err)
+	}
+	digest, err := expected.digest(d.fileSpec().domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actual, err := tree.digest(d.fileSpec().domain); err != nil || actual != digest {
+		t.Fatalf("目录摘要不符 %v", err)
+	}
+	reject := func() {
+		t.Helper()
+		_, err := d.publishNative(t.Context(), dir, "test", digest, func(context.Context) error { t.Fatal("目录变化后仍申请发布"); return nil })
+		var phase *OperationPhaseError
+		if !errors.As(err, &phase) || phase.Phase != "website" || !errors.Is(err, errRecoveryDrill) {
+			t.Fatalf("应在网站比对阶段失败 %v", err)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, recoveryDrillReportFile)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("生成了错误回执 %v", err)
+		}
+	}
+	if err := os.WriteFile(file, []byte("pink"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+	if err := os.WriteFile(file, []byte("blue"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "website/empty")); err != nil {
+		t.Fatal(err)
+	}
+	reject()
 }

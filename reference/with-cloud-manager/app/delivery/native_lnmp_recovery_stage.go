@@ -14,6 +14,12 @@ import (
 
 // StageNativeLNMPRecoveryPoint verifies every artifact while writing a private recovery directory.
 func StageNativeLNMPRecoveryPoint(ctx context.Context, repository, id, fingerprint, destination string) (_ SiteRecoveryReceipt, retErr error) {
+	return stageNativeRecovery(ctx, repository, id, fingerprint, destination, nil)
+}
+
+type nativeWebsiteExtractor func(io.Reader, *os.Root) error
+
+func stageNativeRecovery(ctx context.Context, repository, id, fingerprint, destination string, extract nativeWebsiteExtractor) (_ SiteRecoveryReceipt, retErr error) {
 	parent := filepath.Dir(destination)
 	if !safeAbsolute(destination) || !namePattern.MatchString(filepath.Base(destination)) || privateDirectory(parent) != nil {
 		return SiteRecoveryReceipt{}, errNativeLNMPRecovery
@@ -67,6 +73,9 @@ func StageNativeLNMPRecoveryPoint(ctx context.Context, repository, id, fingerpri
 		root, err := os.OpenRoot(path)
 		if err != nil {
 			return err
+		}
+		if extract != nil {
+			return errors.Join(extract(src, root), root.Close())
 		}
 		restoreErr := extractSnapshotTree(ctx, root, src, validSitePath)
 		if err := errors.Join(restoreErr, root.Close()); err != nil {

@@ -72,13 +72,33 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 	if _, err := os.Lstat(profile.Destination); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("authorization loss published a result: %v", err)
 	}
+	// 保持网页样本不变，仅在导入前改写同长度的非样本文件。
+	gates = 0
+	_, changed, driftErr := ExecuteSiteRecoveryDrill(ctx, profilePath, "changed-website", approved, true, func(context.Context) error {
+		gates++
+		if gates != 2 {
+			return nil
+		}
+		files, err := filepath.Glob(filepath.Join(filepath.Dir(profile.Destination), ".ndr-*", "result", "website", "assets.css"))
+		if err != nil || len(files) != 1 {
+			t.Fatalf("网站暂存文件数量异常 %v %v", files, err)
+		}
+		return os.WriteFile(files[0], []byte("body { color: white; }\n"), 0600)
+	})
+	var phase *OperationPhaseError
+	if !changed || gates != 2 || !errors.As(driftErr, &phase) || phase.Phase != "website" || !errors.Is(driftErr, errRecoveryDrill) {
+		t.Fatalf("未拦截网站内容漂移 %d %v", gates, driftErr)
+	}
+	if _, err := os.Lstat(profile.Destination); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("错误发布目录 %v", err)
+	}
 	gates = 0
 	report, wrote, err := ExecuteSiteRecoveryDrill(ctx, profilePath, operationID, approved, true, func(context.Context) error {
 		gates++
 		return nil
 	})
 	if err != nil || !wrote || gates != 3 || !report.ValidMeasurements() || !report.ObjectivesMet ||
-		report.DatabaseSHA256 == "" || report.RowSampleSHA256 != profile.DatabaseSample.SHA256 {
+		report.Format != siteRecoveryTreeFormat || report.TreeSHA256 == "" || report.DatabaseSHA256 == "" || report.RowSampleSHA256 != profile.DatabaseSample.SHA256 {
 		t.Fatalf("isolated MySQL and file restore: %+v wrote=%t gates=%d %v", report, wrote, gates, err)
 	}
 	dir := profile.Destination
@@ -102,6 +122,21 @@ func TestLiveNativeLNMPRecoveryDrill(t *testing.T) {
 		}
 		return observed
 	}
+	verify()
+	reportFile := filepath.Join(dir, recoveryDrillReportFile)
+	altered := report
+	altered.TreeSHA256 = sum([]byte("modified"))
+	writeNativeDrillFixture(t, reportFile, altered)
+	if _, err := VerifySiteRecoveryDrill(ctx, profilePath, operationID, approved.SHA256); err == nil {
+		t.Fatal("未拦截错误网站摘要")
+	}
+	legacy := report
+	legacy.Format, legacy.TreeSHA256 = 1, ""
+	writeNativeDrillFixture(t, reportFile, legacy)
+	if old, ran, err := ExecuteSiteRecoveryDrill(ctx, profilePath, operationID, approved, false, nil); err != nil || ran || old != legacy {
+		t.Fatalf("旧报告核对失败 %v", err)
+	}
+	writeNativeDrillFixture(t, reportFile, report)
 	verify()
 	if output := os.Getenv("CMP_TEST_NATIVE_RECOVERY_DRILL_PROOF"); output != "" {
 		writeNativeDrillFixture(t, output, struct {

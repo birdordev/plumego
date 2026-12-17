@@ -147,8 +147,14 @@ func runSiteRecoveryEvidenceProtocol(t *testing.T, source *delivery.SiteRecovery
 		}
 	}
 	cases := []func(*delivery.SiteRecoveryDrillReport){
-		func(r *delivery.SiteRecoveryDrillReport) { r.Format = 2 },
-		func(r *delivery.SiteRecoveryDrillReport) { r.TreeSHA256 = hash },
+		func(r *delivery.SiteRecoveryDrillReport) { r.Format = 3 - r.Format },
+		func(r *delivery.SiteRecoveryDrillReport) {
+			if r.Format == 1 {
+				r.TreeSHA256 = hash
+			} else {
+				r.TreeSHA256 = ""
+			}
+		},
 		func(r *delivery.SiteRecoveryDrillReport) { r.OperationID = "previous" },
 		func(r *delivery.SiteRecoveryDrillReport) { r.PointSHA256 = strings.Repeat("c", 64) },
 		func(r *delivery.SiteRecoveryDrillReport) { r.MaxRTOMS-- },

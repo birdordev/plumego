@@ -280,26 +280,24 @@ func runSiteRecoveryDrillAcceptance(t *testing.T, fixture siteRecoveryDrillFixtu
 	if sealed != nil && *sealed != report {
 		t.Fatal("reconciliation replaced the sealed recovery result")
 	}
-	if profile.NativeMySQL == nil {
-		if report.Format != 2 || len(report.TreeSHA256) != 64 {
-			t.Fatalf("missing complete website digest: %+v", report)
-		}
-		extra, err := os.CreateTemp(filepath.Join(profile.Destination, "website"), "extra-*")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := extra.Close(); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := delivery.VerifySiteRecoveryDrill(ctx, fixture.Profile, input.ID, input.Plan.SHA256); err == nil {
-			t.Fatal("reconciliation accepted a non-sample change")
-		}
-		if err := os.Remove(extra.Name()); err != nil {
-			t.Fatal(err)
-		}
-		if again, err := delivery.VerifySiteRecoveryDrill(ctx, fixture.Profile, input.ID, input.Plan.SHA256); err != nil || again != report {
-			t.Fatalf("clean website did not return the same report: %+v %v", again, err)
-		}
+	if report.Format != 2 || len(report.TreeSHA256) != 64 {
+		t.Fatalf("missing complete website digest: %+v", report)
+	}
+	extra, err := os.CreateTemp(filepath.Join(profile.Destination, "website"), "extra-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := extra.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := delivery.VerifySiteRecoveryDrill(ctx, fixture.Profile, input.ID, input.Plan.SHA256); err == nil {
+		t.Fatal("reconciliation accepted a non-sample change")
+	}
+	if err := os.Remove(extra.Name()); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := delivery.VerifySiteRecoveryDrill(ctx, fixture.Profile, input.ID, input.Plan.SHA256); err != nil || again != report {
+		t.Fatalf("clean website did not return the same report: %+v %v", again, err)
 	}
 	var saved localruntime.Operation
 	send("GET", opPath, "viewer", "", 200, &saved)

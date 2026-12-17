@@ -69,7 +69,7 @@ func (op Operation) checkRecoveryEvidence(receipt OperationReceipt, now time.Tim
 	report := *receipt.Recovery
 	summary, ok := op.Plan.recoveryDrillSummary()
 	const skew = 30 * time.Second
-	if !ok || summary.Mode == delivery.NativeRecoveryDrillMode && report.Format != 1 || report.OperationID != op.ID || report.PlanSHA256 != op.Plan.SHA256 ||
+	if !ok || report.OperationID != op.ID || report.PlanSHA256 != op.Plan.SHA256 ||
 		report.Target != op.Plan.Target || report.TargetVersion != op.Plan.Version ||
 		report.PointID != summary.PointID || report.PointSHA256 != summary.PointSHA256 ||
 		!report.FailureAt.Equal(summary.FailureAt) || report.MaxRPOMS != summary.MaxRPOMS || report.MaxRTOMS != summary.MaxRTOMS ||
