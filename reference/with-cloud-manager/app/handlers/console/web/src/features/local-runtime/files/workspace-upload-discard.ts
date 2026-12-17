@@ -7,7 +7,7 @@ import { discardWorkspaceUpload, getWorkspaceUpload } from './workspace-uploads'
 import { allowsWorkspacePath } from './workspace-write-actions'
 
 export function canDiscardDraft(entry: UploadCheckpoint, status?: UploadStatus) {
-  return !entry.recoverUntil && (status?.kind === 'partial' || status?.kind === 'ready' || status?.kind === 'missing')
+  return !entry.recoverUntil && (status?.kind === 'queued' || status?.kind === 'partial' || status?.kind === 'ready' || status?.kind === 'missing')
 }
 
 async function discardDraft(target: string, site: WorkspaceSource, entry: UploadCheckpoint, status: UploadStatus,

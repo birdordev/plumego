@@ -209,7 +209,44 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 		send("GET", root+"/"+draft.ID, writer, "", 404, nil)
 	}
 	var checkpoint localruntime.WorkspaceUploadState
+	queue := editWorkspace + "/upload-queue"
+	batch := func(items ...localruntime.WorkspaceUploadManifest) string {
+		return workspaceJSON(t, map[string]any{"items": items})
+	}
+	send("POST", queue, writer, batch(m, m), 400, nil)
+	send("POST", queue, deniedWriter, batch(m), 403, nil)
+	if explicit {
+		blocked := m
+		blocked.ID = "93af282a-bfa4-4043-91ea-6844e876a6b8"
+		blocked.Path = "private/hidden.bin"
+		send("POST", queue, writer, batch(m, blocked), 409, nil)
+		send("GET", target, writer, "", 404, nil)
+	}
+	if !explicit && quotaManaged {
+		assertWorkspaceQueuedFiles(t, send, m)
+	}
+	var queued localruntime.WorkspaceUploadState
+	send("POST", queue, writer, batch(m), 200, nil)
+	send("GET", target, writer, "", 200, &queued)
+	send("POST", queue, writer, batch(m), 200, nil)
+	send("GET", target, writer, "", 200, &checkpoint)
+	if !queued.Queued || !queued.ExpiresAt.Equal(checkpoint.ExpiresAt) {
+		t.Fatal("重复排队未保留原期限")
+	}
+	send("POST", target+"/submit", writer, "", 409, nil)
+	send("PUT", target, writer, workspaceJSON(t, partAt(0)), 409, nil)
+	if quotaManaged {
+		var quota map[string]int64
+		send("GET", workspaceUploadQuotaTestRoute, "admin", "", 200, &quota)
+		if quota["active"] != 0 || quota["reserved_bytes"] != 0 {
+			t.Fatal("队列占用了传输配额")
+		}
+	}
 	send("POST", root, writer, workspaceJSON(t, m), 201, &checkpoint)
+	if checkpoint.Queued || !checkpoint.ExpiresAt.After(queued.ExpiresAt) {
+		t.Fatal("未切换到有效上传")
+	}
+	send("DELETE", target+"?checkpoint="+url.QueryEscape("0@"+queued.ExpiresAt.Format(time.RFC3339Nano)), writer, "", 409, nil)
 	if quotaManaged {
 		pauseWorkspaceUploadQuota(t, send, m)
 	}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import type { WorkspaceSource } from './api'
-import { prepareUploadBatch, queueWorkspaceUploads, transferQueuedUpload, workspaceUploadBatchLimit, type QueuedUpload } from './workspace-upload-batch'
+import { persistUploadQueue, prepareUploadBatch, queueWorkspaceUploads, transferQueuedUpload, workspaceUploadBatchLimit, type QueuedUpload } from './workspace-upload-batch'
 import { openUploadCheckpoint, type UploadCheckpoint } from './workspace-upload-checkpoint'
 
 export function WorkspaceUploadBatch({ target, site, directory, saved, close }: {
@@ -41,9 +41,10 @@ export function WorkspaceUploadBatch({ target, site, directory, saved, close }: 
         setPreparing(true)
         const prepared = await prepareUploadBatch(target, site, directory, pending.map(({ entry }) => entry), store,
           job.signal, (position) => setCurrent(pending[position].index))
-        setPreparing(false)
         const checkpoints = new Map(prepared.map(({ checkpoint }, i) => [pending[i].index, checkpoint]))
         setQueue((items) => items.map((item, i) => ({ ...item, checkpoint: checkpoints.get(i) ?? item.checkpoint })))
+        await persistUploadQueue(target, prepared.map(({ upload }) => upload), store, job.signal)
+        setPreparing(false)
         for (const [position, { upload }] of prepared.entries()) {
           const { index } = pending[position]
           job.signal.throwIfAborted()

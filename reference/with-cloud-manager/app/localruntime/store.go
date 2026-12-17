@@ -192,7 +192,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, ProjectDataRestoreLedgerMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, WorkspaceUploadQuotaMigration)
+	if err := dbschema.Apply(ctx, db, WorkspaceUploadQuotaMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, WorkspaceUploadQueueMigration)
 }
 
 func MigrateContainerAlerts(ctx context.Context, db *sql.DB) error {

@@ -23,6 +23,7 @@ const workspaceUploadFetchRoute = operationItemRoute + "/workspace-upload"
 
 func registerWorkspaceUploads(app *core.App, store Store) error {
 	return errors.Join(
+		app.Post(workspaceQueueRoute, handler(store, app.Logger(), http.StatusOK, queueWorkspaceUploads)),
 		app.Get(workspaceUploadsRoute, handler(store, app.Logger(), http.StatusOK, listWorkspaceUploads)),
 		app.Post(workspaceUploadsRoute, handler(store, app.Logger(), http.StatusCreated, startWorkspaceUpload)),
 		app.Get(workspaceUploadItemRoute, handler(store, app.Logger(), http.StatusOK, getWorkspaceUpload)),
@@ -124,6 +125,7 @@ func fetchWorkspaceUpload(ctx context.Context, store Store, r *http.Request, req
 
 func workspaceUploadHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
 	for _, route := range []struct{ key, name, status, description string }{
+		{"POST " + workspaceQueueRoute, "queueWorkspaceUploads", "200", "Register up to 20 owned upload manifests without reserving transfer capacity"},
 		{"POST " + workspaceUploadsRoute, "startWorkspaceUpload", "201", "Create a private version-bound file upload"},
 		{"GET " + workspaceUploadItemRoute, "getWorkspaceUpload", "200", "Read the owned upload checkpoint or recover its submitted status"},
 		{"PUT " + workspaceUploadItemRoute, "writeWorkspaceUploadPart", "200", "Append or replay a sealed upload part"},

@@ -9,6 +9,7 @@ import type { UploadCheckpoint } from './workspace-upload-checkpoint'
 import { allowsWorkspacePath, allowsWorkspaceWrite } from './workspace-write-actions'
 
 const stateSchema = z.object({
+  queued: z.boolean().optional(),
   id: z.uuid(), next_offset: z.number().int().min(0).max(workspaceUploadLimit), submitted: z.boolean(), expires_at: time,
 })
 const readStateSchema = stateSchema.extend({ expires_at: time.optional() }).refine((state) =>
@@ -48,6 +49,12 @@ export async function prepareWorkspaceUpload(target: string, site: WorkspaceSour
   const manifest: UploadManifest = { id: previous?.id ?? crypto.randomUUID(), workspace: site.name, generation: site.generation, path,
     sha256, key_sha256: keyHash, size: file.size }
   return { target, file, recipient, scope, manifest } satisfies UploadDraft
+}
+
+export async function registerUploadQueue(target: string, items: UploadManifest[], signal: AbortSignal) {
+  const result = await request(target + '/upload-queue', { method: 'POST', body: JSON.stringify({ items }), signal },
+    z.strictObject({ count: z.number().int().positive() }))
+  if (result.count !== items.length) throw new Error(translate('workspace_files.invalid_result'))
 }
 
 export async function sendWorkspaceUpload(draft: UploadDraft, progress: (offset: number, expiresAt: number) => Promise<void>, signal: AbortSignal) {

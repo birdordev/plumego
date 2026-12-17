@@ -27,6 +27,7 @@ type WorkspaceUploadManifest struct {
 }
 
 type WorkspaceUploadState struct {
+	Queued     bool      `json:"queued"`
 	NextOffset int64     `json:"next_offset"`
 	ID         string    `json:"id"`
 	ExpiresAt  time.Time `json:"expires_at,omitzero"`

@@ -51,7 +51,7 @@ func readWorkspaceUploadQuota(ctx context.Context, tx *sql.Tx, scope identity.Sc
 			SELECT FROM cmp_local_workspace_upload_parts p
 			WHERE (p.tenant_id,p.project_id,p.connector_id,p.upload_id)=(u.tenant_id,u.project_id,u.connector_id,u.upload_id)
 		) AS has_parts
-		FROM cmp_local_workspace_uploads u WHERE (u.tenant_id,u.project_id)=($1,$2)
+		FROM cmp_local_workspace_uploads u WHERE (u.tenant_id,u.project_id)=($1,$2) AND NOT u.queued
 	)
 	SELECT count(*) FILTER (WHERE active), COALESCE(sum(size) FILTER (WHERE active OR has_parts),0) FROM existing`,
 		scope.Tenant, scope.Project).Scan(&state.Active, &state.ReservedBytes)

@@ -25,10 +25,10 @@ type workspaceUploadRecord struct {
 func readWorkspaceUpload(ctx context.Context, tx *sql.Tx, scope identity.Scope, connector, id string) (workspaceUploadRecord, error) {
 	var record workspaceUploadRecord
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT upload_id,next_offset,expires_at,submitted,manifest,requester,requester_revision,site_key
+	err := tx.QueryRowContext(ctx, `SELECT upload_id,next_offset,expires_at,submitted,manifest,requester,requester_revision,site_key,queued
 		FROM cmp_local_workspace_uploads WHERE `+workspaceUploadKey+` AND expires_at>statement_timestamp()`,
 		scope.Tenant, scope.Project, connector, id).Scan(&record.ID, &record.NextOffset, &record.ExpiresAt, &record.Submitted,
-		&raw, &record.requester, &record.revision, &record.siteKey)
+		&raw, &record.requester, &record.revision, &record.siteKey, &record.Queued)
 	if errors.Is(err, sql.ErrNoRows) {
 		return record, ErrMissing
 	}
@@ -78,10 +78,11 @@ func (s Store) StartWorkspaceUpload(ctx context.Context, token string, scope ide
 			if !old.owned(actor, revision) || old.manifest != m {
 				return ErrConflict
 			}
-			result = old.WorkspaceUploadState
-			return nil
-		}
-		if !errors.Is(err, ErrMissing) {
+			if !old.Queued {
+				result = old.WorkspaceUploadState
+				return nil
+			}
+		} else if !errors.Is(err, ErrMissing) {
 			return err
 		}
 		key, err := currentWorkspaceUploadKey(ctx, tx, scope, connector, m)
@@ -99,7 +100,13 @@ func (s Store) StartWorkspaceUpload(ctx context.Context, token string, scope ide
 			(tenant_id,project_id,connector_id,upload_id,requester,requester_revision,manifest,site_key,expires_at)
 			SELECT $1,$2,$3,$4,$5,$6::bigint,$7::jsonb,$8,statement_timestamp()+interval '1 hour'
 			WHERE NOT EXISTS (SELECT FROM cmp_local_operations`+operationKey+`)
-			ON CONFLICT DO NOTHING RETURNING upload_id,next_offset,expires_at,submitted`,
+			ON CONFLICT (tenant_id,project_id,connector_id,upload_id) DO UPDATE
+ SET queued=false,expires_at=GREATEST(EXCLUDED.expires_at,cmp_local_workspace_uploads.expires_at+interval '1 microsecond')
+ WHERE cmp_local_workspace_uploads.queued AND cmp_local_workspace_uploads.expires_at>statement_timestamp()
+ AND cmp_local_workspace_uploads.requester=EXCLUDED.requester
+ AND cmp_local_workspace_uploads.requester_revision=EXCLUDED.requester_revision
+ AND cmp_local_workspace_uploads.manifest=EXCLUDED.manifest AND cmp_local_workspace_uploads.site_key=EXCLUDED.site_key
+ RETURNING upload_id,next_offset,expires_at,submitted`,
 			scope.Tenant, scope.Project, connector, m.ID, actor.Principal, revision, raw, key).
 			Scan(&result.ID, &result.NextOffset, &result.ExpiresAt, &result.Submitted)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -181,6 +188,9 @@ func (s Store) PutWorkspaceUpload(ctx context.Context, token string, scope ident
 		}
 		if _, err := checkWorkspaceWriter(ctx, tx, actor, connector, record.manifest.Workspace); err != nil {
 			return err
+		}
+		if record.Queued {
+			return ErrConflict
 		}
 		size := record.manifest.partSize(part.Offset)
 		if size <= 0 || int64(len(part.Sealed.Data)) != size+16 {

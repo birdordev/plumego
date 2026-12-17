@@ -71,7 +71,7 @@ export function WorkspaceUpload({ target, site, directory, close, directoryBound
         const state = await getWorkspaceUpload(target, saved.manifest, job.signal)
         job.signal.throwIfAborted()
         setOffset(state.next_offset)
-        setTransferred(state.next_offset === saved.manifest.size)
+        setTransferred(!state.queued && state.next_offset === saved.manifest.size)
         if (state.submitted) {
           await clearSaved()
           showRecoveredReceipt(state.id)

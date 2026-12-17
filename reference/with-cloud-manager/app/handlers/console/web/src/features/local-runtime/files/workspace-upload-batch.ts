@@ -1,7 +1,7 @@
 import { translate } from '@/shared/i18n/runtime'
 import type { WorkspaceSource } from './api'
 import { newUploadCheckpoint, type UploadCheckpoint, type UploadCheckpointStore } from './workspace-upload-checkpoint'
-import { prepareWorkspaceUpload, sendWorkspaceUpload, type UploadDraft } from './workspace-uploads'
+import { prepareWorkspaceUpload, registerUploadQueue, sendWorkspaceUpload, type UploadDraft } from './workspace-uploads'
 
 export const workspaceUploadBatchLimit = 20
 
@@ -71,6 +71,16 @@ export async function prepareUploadBatch(target: string, site: WorkspaceSource, 
       checkDraft(checkpoint, upload)
       return { upload, checkpoint }
     })
+  })
+}
+
+export async function persistUploadQueue(target: string, uploads: UploadDraft[], store: UploadCheckpointStore,
+  signal: AbortSignal,
+) {
+  await store.exclusive(signal, async () => {
+    const saved = new Map((await store.list()).map((value) => [value.manifest.id, value]))
+    for (const upload of uploads) checkDraft(saved.get(upload.manifest.id), upload)
+    await registerUploadQueue(target, uploads.map(({ manifest }) => manifest), signal)
   })
 }
 

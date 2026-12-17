@@ -35,6 +35,9 @@ func (s Store) SubmitWorkspaceUpload(ctx context.Context, token string, scope id
 		if _, err := checkWorkspaceWriter(ctx, tx, actor, connector, record.manifest.Workspace); err != nil {
 			return err
 		}
+		if record.Queued {
+			return ErrConflict
+		}
 		operation, err := record.manifest.operation()
 		if err != nil {
 			return err

@@ -79,7 +79,7 @@ function SavedUploads({ target, site, close, select }: Pick<QueueProps, 'target'
   const checking = drafts.some(({ manifest }) => !statuses[manifest.id])
   const ready = drafts.filter(({ manifest }) => statuses[manifest.id]?.kind === 'ready')
   const resumable = drafts.filter(({ manifest, recoverUntil }) => !recoverUntil &&
-    ['missing', 'partial'].includes(statuses[manifest.id]?.kind))
+    ['missing', 'queued', 'partial'].includes(statuses[manifest.id]?.kind))
   const checked = drafts.filter(({ manifest }) => selected.includes(manifest.id))
 
   async function recover() {
@@ -220,6 +220,7 @@ function Progress({ manifest, status }: { manifest: UploadCheckpoint['manifest']
     {manifest.size > 0 ? <progress max={manifest.size} value={status.offset}
       aria-label={translate('workspace_files.upload_batch_progress', manifest.path)} /> : null}
     {translate('workspace_files.upload_progress_status', bytes.format(status.offset), size, status.kind === 'ready' ? translate('workspace_files.upload_batch_ready')
+      : status.kind === 'queued' ? translate('workspace_files.upload_queued')
       : status.kind === 'submitted' ? translate('workspace_files.upload_check_receipt') : translate('workspace_files.upload_partial'))}
     {status.expires ? <p>{translate('workspace_files.upload_expires', new Date(status.expires).toLocaleString(consoleLocale))}</p> : null}
   </div>

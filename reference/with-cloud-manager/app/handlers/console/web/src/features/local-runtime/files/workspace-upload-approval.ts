@@ -24,7 +24,7 @@ export async function requestWorkspaceUploadApproval(target: string, site: Works
     })
     signal.throwIfAborted()
     if (!state.submitted) {
-      if (state.next_offset !== saved.manifest.size) throw new IncompleteUpload(translate('workspace_files.upload_approval_incomplete'))
+      if (state.queued || state.next_offset !== saved.manifest.size) throw new IncompleteUpload(translate('workspace_files.upload_approval_incomplete'))
       if (!await store.write(retainUploadReceipt(saved))) {
         throw new Error(translate('workspace_files.upload_checkpoint_warning'))
       }

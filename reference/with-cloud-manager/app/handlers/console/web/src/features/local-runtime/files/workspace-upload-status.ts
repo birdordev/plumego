@@ -6,7 +6,7 @@ import { getWorkspaceUpload } from './workspace-uploads'
 export type UploadStatus =
   | { kind: 'missing' }
   | { kind: 'error'; message: string }
-  | { kind: 'partial' | 'ready' | 'submitted'; offset: number; expires?: string }
+  | { kind: 'queued' | 'partial' | 'ready' | 'submitted'; offset: number; expires?: string }
 
 export async function readUploadStatuses(target: string, entries: UploadCheckpoint[], signal: AbortSignal,
   report: (id: string, status: UploadStatus) => void, read = getWorkspaceUpload,
@@ -20,7 +20,7 @@ export async function readUploadStatuses(target: string, entries: UploadCheckpoi
       try {
         const state = await read(target, manifest, signal)
         result = {
-          kind: state.submitted ? 'submitted' : state.next_offset === manifest.size ? 'ready' : 'partial',
+          kind: state.submitted ? 'submitted' : state.queued ? 'queued' : state.next_offset === manifest.size ? 'ready' : 'partial',
           offset: state.next_offset, expires: state.expires_at,
         }
       } catch (error) {
