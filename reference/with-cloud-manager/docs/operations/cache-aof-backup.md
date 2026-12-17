@@ -50,12 +50,35 @@ Valkey 使用 `"engine": "valkey"` 和相应镜像摘要。采集输入不填 `m
 目标目录必须尚不存在，其父目录限执行账号访问。将以下变量设为绝对路径。
 
 ```sh
-site-delivery cache-aof-backup -cache-aof "$source_profile" -destination "$backup"
+umask 077
+site-delivery cache-aof-backup -cache-aof "$source_profile" -destination "$backup" > "$private_receipt"
 site-delivery cache-aof-stage-restore -cache-aof "$backup/restore.json" -destination "$fresh"
 ```
 
 采集先流式计算 SHA-256，再按恢复时的校验规则重新读取并复制全部分片。发布前核对目录、清单和文件身份、大小、权限和修改时间。分片缺失、校验失败、文件替换或超限均阻止整批发布。保留标准输出的回执作为独立核验依据。若发布后同步目录失败，先核对目标和回执，避免覆盖现有恢复点。
 
-备份目录内的 `restore.json` 只引用备份内的绝对路径。异地复制后需在受信环境按新位置更新各分片的 `directory`，并与独立保管的回执核对摘要。制品和配置均需私有存放，回执本身不包含源路径或键值。采集不解析 AOF 命令，摘要只能证明文件内容一致。恢复时使用同一版本的隔离实例，关闭截断容错并验证键数、类型、值和绝对过期时间。
+备份目录内的 `restore.json` 只引用备份内的绝对路径。异地复制后，可用下面的命令按独立回执生成审批配置。若只使用暂存命令，需在受信环境按新位置更新各分片的 `directory` 并核对摘要。制品和配置均需私有存放，回执本身不包含源路径或键值。采集不解析 AOF 命令，摘要只能证明文件内容一致。恢复时使用同一版本的隔离实例，关闭截断容错并验证键数、类型、值和绝对过期时间。
 
 需要执行审批、分片拓扑重建与路由读回时，沿用[多段 AOF 恢复](application-delivery.md#redis-和-valkey-的多段-aof-恢复)的审批配置。采集生成的配置不包含执行权限或目标绑定。
+
+## 从异地备份生成审批配置
+
+在源端确认备份命令成功后，计算标准输出回执文件的 SHA-256，连同回执分开保管。使用原始字节，包括末尾换行。将小写十六进制摘要通过可信渠道带到恢复端。不可从未经核验的迁入目录同时取回回执与校验值。核验值针对回执文件，不是某个分片的摘要，也不是审批计划的 `manifest_sha256`。
+
+1. 将各分片按 `<迁入目录>/<分片名>/appendonlydir` 原样放置。原有 `restore.json` 可留在源端。迁入目录、分片数据目录、报告目录和输出父目录使用无符号链接的私有绝对路径。用于保存审批配置的目录必须是新目录，与迁入目录互不包含。
+2. 备好目标配置 `target_profile`。沿用[审批恢复配置](application-delivery.md#redis-和-valkey-的多段-aof-恢复)中的 `name`、Docker 执行文件与引擎绑定、集群隔离网络、`report_directory`、恢复窗口、故障时间、RPO／RTO 目标和各分片 `checks`。必须填写目标可接受的 `max_bytes`，省略 `shards`。建议明确填写预期的 `engine`、`image` 和 `recovery_point`，任一不符都会停止。省略时从独立回执读取。需要控制台登记时显式设置 `console_recovery`。
+3. 执行离线校验。目标配置和回执文件仅限执行账号读取，回执最大 128 KiB。命令核对分片清单、文件内容、槽位、每个分片及总字节数，并校验样本键所属分片。生成的私有文件最大 64 KiB。
+
+```sh
+site-delivery cache-aof-prepare -cache-aof "$target_profile" \
+  -repository "$relocated_backup" -cache-aof-receipt "$private_receipt" \
+  -manifest-sha256 "$trusted_receipt_sha256" -destination "$prepared"
+```
+
+成功后输出恢复点、引擎、分片数、字节数、回执摘要与配置绑定摘要。保存 `$prepared/approval.json` 时按敏感配置保护，它包含私有业务样本。离线校验不连接 Docker，也不发起审批。将该文件登记到连接器的 `cache_aof_restore_profiles`，或用下列命令生成申请。
+
+```sh
+site-delivery cache-aof-restore-plan -cache-aof "$prepared/approval.json" -id "$operation"
+```
+
+命令行和控制台均先核对执行引擎与隔离环境，再重新读取所有待加载分片并核对摘要。执行前仍会独立核验。续办时保留原审批配置，已经运行的分片无需再次挂载归档。重新生成配置会重新核对全部源数据，无法用来绕过缺少分片的检查。

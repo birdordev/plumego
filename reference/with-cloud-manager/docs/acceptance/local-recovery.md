@@ -432,6 +432,14 @@ CLOUD_MANAGER_TEST_WORKER_LOSS_BINARY=/absolute/path/candidate/cloud-manager \
 
 `go test ./app/delivery -run TestCacheAOFBackup` 覆盖视图冲突、迁槽、缺失、重复主节点、副本归属变化和手填槽位冲突等。以上实测验证本地采集、暂存和集群数据读回。审批、回执续办与多机部署按下节独立验收。
 
+### 迁入制品与审批配置交接
+
+同日使用以上两个三主节点集群的真实 AOF 和原始回执，迁移备份目录并移走原 `restore.json`。运行 [cache-aof-prepare](../operations/cache-aof-backup.md#从异地备份生成审批配置)，核对回执原始文件摘要与输出的绑定。提取生成配置中的分片字段进行隔离暂存和读回，两个引擎的键值、`DUMP` 摘要和绝对过期时间均与源端一致。
+
+分别创建临时 Docker 内部隔离网络，生成绑定真实引擎和网络的目标配置。首次运行 `cache-aof-restore-plan` 得到申请，异或第三个分片增量文件末字节后命令失败且无申请输出。恢复原字节后生成的申请与首次逐字节相同。本次未将该申请提交到在线审批系统。
+
+`TestCacheAOFPrepareCommand` 覆盖备份标准输出到单节点私有配置的交接与漏参拒绝。`TestCacheAOFPrepareRelocatedBackup` 覆盖两种引擎的三分片迁入、错误摘要、容量不符、已有目录和控制台登记。Linux 专用 `TestGeneratedCacheAOFRecovery` 已改为使用实际采集与迁入命令的底层实现构造审批配置。
+
 ## Redis 与 Valkey 的 AOF 恢复续办
 
 本地验收可分别用 `PLUMEGO_REDIS_AOF_RESTORE`、`PLUMEGO_VALKEY_AOF_RESTORE` 和 `PLUMEGO_STANDALONE_AOF_RESTORE` 运行 `TestLiveCacheAOFRestore`。使用可丢弃环境，测试会短暂改写一个后置分片的 AOF。`PLUMEGO_CACHE_AOF_NETWORK_DRIFT=1` 在集群写授权期间加入未登记容器。`PLUMEGO_CACHE_AOF_READBACK_DRIFT=1` 在单节点的最终授权期间加入一个测试键。两个用例均验证相应变更阻止发布成功回执。`TestAcceptanceLocalCacheAOFRecovery` 配合 `CLOUD_MANAGER_TEST_DATABASE_URL` 和 `PLUMEGO_API_AOF_RESTORE` 可联测审批 API 与真实连接器。

@@ -80,11 +80,35 @@ func generateAOFProfile(t *testing.T, binary, socket, engine, image string, cons
 	}
 	p.WindowEnd = time.Now().UTC()
 	p.FailureAt = p.WindowEnd
-	path := filepath.Join(root, "profile.json")
-	if err := os.WriteFile(path, []byte(workspaceJSON(t, p)), 0600); err != nil {
+	source := filepath.Join(root, "source.json")
+	if err := os.WriteFile(source, []byte(workspaceJSON(t, p.CacheAOFRestoreProfile)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	return path
+	local := filepath.Join(root, "backup")
+	receipt, err := delivery.BackupCacheAOF(t.Context(), source, local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := filepath.Join(root, "relocated")
+	if err := os.Rename(local, remote); err != nil {
+		t.Fatal(err)
+	}
+	proof := filepath.Join(root, "receipt.json")
+	body := []byte(workspaceJSON(t, receipt))
+	if err := os.WriteFile(proof, body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(body)
+	p.Shards = nil
+	target := filepath.Join(root, "target.json")
+	if err := os.WriteFile(target, []byte(workspaceJSON(t, p)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(root, "prepared")
+	if _, err := delivery.PrepareCacheAOFProfile(t.Context(), target, remote, proof, hex.EncodeToString(digest[:]), dest); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dest, "approval.json")
 }
 
 func generateAOFShard(t *testing.T, p delivery.CacheAOFApprovalProfile, root string, i int, tag string) (delivery.CacheAOFShard, delivery.CacheAOFReadBack) {
@@ -133,7 +157,7 @@ func generateAOFShard(t *testing.T, p delivery.CacheAOFApprovalProfile, root str
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	shard := delivery.CacheAOFShard{Name: name, Directory: dir, Files: map[string]string{}, Slots: []delivery.CacheSlotRange{{First: i * 16384 / 3, Last: (i+1)*16384/3 - 1}}}
+	shard := delivery.CacheAOFShard{Name: name, Directory: dir, Slots: []delivery.CacheSlotRange{{First: i * 16384 / 3, Last: (i+1)*16384/3 - 1}}}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -146,16 +170,7 @@ func generateAOFShard(t *testing.T, p delivery.CacheAOFApprovalProfile, root str
 		if err := os.Chmod(path, 0600); err != nil {
 			t.Fatal(err)
 		}
-		body, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		digest := sha256.Sum256(body)
-		if entry.Name() == "appendonly.aof.manifest" {
-			shard.ManifestSHA256 = hex.EncodeToString(digest[:])
-		} else {
-			shard.Files[entry.Name()] = hex.EncodeToString(digest[:])
-		}
+
 	}
 	return shard, check
 }

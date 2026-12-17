@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,24 +40,7 @@ func (p CacheAOFApproval) Evidence(operation, fingerprint, observation string, r
 }
 
 func PrepareCacheAOFRestore(ctx context.Context, file string) (CacheAOFApproval, error) {
-	p, err := loadCacheAOFApproval(file)
-	if err != nil {
-		return CacheAOFApproval{}, err
-	}
-	plan, err := p.approval()
-	if err != nil {
-		return plan, err
-	}
-	nodes, err := p.preflight(ctx, plan.BindingSHA256)
-	if err != nil {
-		return plan, err
-	}
-	for _, shard := range p.pendingShards(nodes) {
-		if err := privateDirectory(shard.Directory); err != nil {
-			return plan, fmt.Errorf("cache AOF shard %s: %w", shard.Name, err)
-		}
-	}
-	return plan, ctx.Err()
+	return prepareCacheAOFRestore(ctx, file, false)
 }
 
 func ExecuteCacheAOFRestore(ctx context.Context, file, operation, fingerprint string, approved CacheAOFApproval,

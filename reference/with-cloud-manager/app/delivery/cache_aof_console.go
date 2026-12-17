@@ -48,9 +48,16 @@ func DescribeCacheAOFRecovery(file string) (*CacheAOFRecoveryTarget, error) {
 }
 
 func PrepareConsoleCacheAOFRestore(ctx context.Context, file string) (CacheAOFApproval, error) {
+	return prepareCacheAOFRestore(ctx, file, true)
+}
+
+func prepareCacheAOFRestore(ctx context.Context, file string, console bool) (CacheAOFApproval, error) {
 	p, err := loadCacheAOFApproval(file)
-	if err != nil || !p.ConsoleRecovery {
+	if console && (err != nil || !p.ConsoleRecovery) {
 		return CacheAOFApproval{}, errors.Join(errCacheAOFEnrollment, err)
+	}
+	if err != nil {
+		return CacheAOFApproval{}, err
 	}
 	plan, err := p.approval()
 	if err != nil {
@@ -63,7 +70,10 @@ func PrepareConsoleCacheAOFRestore(ctx context.Context, file string) (CacheAOFAp
 	if _, err := p.readArtifacts(ctx, "", p.pendingShards(nodes)); err != nil {
 		return plan, restorePhase("artifact", err)
 	}
-	return plan, checkCacheAOFEnrollment(file, plan.ConsoleTarget())
+	if console {
+		return plan, checkCacheAOFEnrollment(file, plan.ConsoleTarget())
+	}
+	return plan, ctx.Err()
 }
 
 func checkCacheAOFEnrollment(file string, expected CacheAOFRecoveryTarget) error {
