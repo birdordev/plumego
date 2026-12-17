@@ -52,12 +52,8 @@ func (p CacheAOFApprovalProfile) networkMode() string {
 }
 
 func (p CacheAOFApprovalProfile) verifyEngine(ctx context.Context) error {
-	engine, err := p.docker(ctx, "info", "--format", "{{.ID}}").Output()
-	if err != nil {
+	if err := verifyDockerIdentity(ctx, p.docker, p.EngineID); err != nil {
 		return err
-	}
-	if strings.TrimSpace(string(engine)) != p.EngineID {
-		return errors.New("cache AOF Docker engine changed")
 	}
 	return p.docker(ctx, "image", "inspect", "--format", "{{.Id}}", p.Image).Run()
 }

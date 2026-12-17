@@ -31,12 +31,12 @@ func (a agent) pollDockerMonitor(ctx context.Context, feed *dockerMonitorFeed) e
 }
 
 func (source dockerSource) verifyEngine(ctx context.Context, client *http.Client, base string) error {
-	var info struct{ ID string }
+	var info dockerEngineInfo
 	var err error
 	if source.Runtime == "podman" {
 		info.ID, err = runtimeIdentity(ctx, client, "podman")
 	} else {
-		err = dockerGet(ctx, client, base, "/info", "", &info)
+		info, err = readEngineInfo(ctx, client, base)
 	}
 	if err != nil || info.ID != source.EngineID {
 		return errors.Join(errObservation, err)

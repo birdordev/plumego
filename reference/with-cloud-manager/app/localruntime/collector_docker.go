@@ -62,12 +62,8 @@ func localDockerClient(socket string) (*http.Client, func(), error) {
 }
 
 func readDocker(ctx context.Context, client *http.Client, base string, cfg dockerSource) ([]Resource, error) {
-	var info struct {
-		ID       string
-		NCPU     int64
-		MemTotal int64
-	}
-	if err := dockerGet(ctx, client, base, "/info", "", &info); err != nil || info.ID != cfg.EngineID {
+	info, err := readEngineInfo(ctx, client, base)
+	if err != nil || info.ID != cfg.EngineID {
 		return nil, errors.Join(errObservation, err)
 	}
 
@@ -80,13 +76,24 @@ func readDocker(ctx context.Context, client *http.Client, base string, cfg docke
 		return nil, err
 	}
 	items[0].CPU, items[0].MemoryBytes = info.NCPU, info.MemTotal
+	items[0].Kiri = info.Kiri
+	if info.Kiri != nil {
+		if err := info.Kiri.collectEnvironments(ctx, client, base, cfg); err != nil {
+			return nil, err
+		}
+		if info.Kiri.Stopped {
+			items[0].State = "stopped"
+		} else if info.Kiri.ReadOnly {
+			items[0].State = "degraded"
+		}
+	}
 	if cfg.CollectStats {
 		sampling, cancel := context.WithTimeout(ctx, 7*time.Second)
-		addDockerStats(sampling, client, base, items)
+		sampleDockerStats(sampling, client, base, items, info.Kiri != nil)
 		cancel()
 	}
-	var after struct{ ID string }
-	if err := dockerGet(ctx, client, base, "/info", "", &after); err != nil || after.ID != info.ID {
+	after, err := readEngineInfo(ctx, client, base)
+	if err != nil || after.ID != info.ID {
 		return nil, errors.Join(errObservation, err)
 	}
 	return items, nil

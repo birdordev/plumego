@@ -54,13 +54,15 @@ func (p containerLifecycle) verifyResourceControllers(ctx context.Context) error
 	if p.Limits == (ContainerResourceLimits{}) {
 		return nil
 	}
-	var info struct {
-		CPUCfsPeriod bool
-		CPUCfsQuota  bool
-		MemoryLimit  bool
-	}
-	if err := dockerGet(ctx, p.client, "http://docker", "/info", "", &info); err != nil {
+	info, err := readEngineInfo(ctx, p.client, "http://docker")
+	if err != nil {
 		return err
+	}
+	if info.Kiri != nil {
+		if info.ID != p.EngineID || !info.Kiri.LimitsProbed || info.Kiri.Stopped || info.Kiri.ReadOnly {
+			return ErrConflict
+		}
+		return nil
 	}
 	if p.Limits.CPUMillis > 0 && (!info.CPUCfsPeriod || !info.CPUCfsQuota) ||
 		p.Limits.MemoryMiB > 0 && !info.MemoryLimit {

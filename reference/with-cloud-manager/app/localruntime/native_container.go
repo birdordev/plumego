@@ -83,7 +83,7 @@ func openNativeContainer(path string) (nativeContainer, error) {
 }
 
 func NativeEngineIdentity(ctx context.Context, runtime, socket string) (string, error) {
-	if !cleanAbsolute(socket) || (runtime != "docker" && runtime != "podman") {
+	if !cleanAbsolute(socket) || (runtime != "docker" && runtime != "podman" && runtime != "kiri") {
 		return "", ErrInvalid
 	}
 	client, closeClient, err := localDockerClient(socket)
@@ -93,25 +93,35 @@ func NativeEngineIdentity(ctx context.Context, runtime, socket string) (string, 
 	defer closeClient()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	if runtime == "kiri" {
+		id, err := runtimeIdentity(ctx, client, "docker")
+		if err != nil || !strings.HasPrefix(id, "kiri-") {
+			return "", errObservation
+		}
+		return id, nil
+	}
 	return runtimeIdentity(ctx, client, runtime)
 }
 
 func runtimeIdentity(ctx context.Context, client *http.Client, runtime string) (string, error) {
-	var info struct{ ID, DockerRootDir, Name string }
+	info, err := readEngineInfo(ctx, client, "http://docker")
 	var engine struct{ Components []struct{ Name string } }
-	if err := dockerGet(ctx, client, "http://docker", "/info", "", &info); err != nil {
+	if err != nil {
 		return "", err
 	}
 	if err := dockerGet(ctx, client, "http://docker", "/version", "", &engine); err != nil {
 		return "", err
 	}
-	isPodman := false
+	isPodman, isKiri := false, false
 	for _, part := range engine.Components {
+		if part.Name == "Kiri" {
+			isKiri = true
+		}
 		if strings.Contains(strings.ToLower(part.Name), "podman") {
 			isPodman = true
 		}
 	}
-	if len(engine.Components) == 0 || isPodman != (runtime == "podman") {
+	if isKiri != (info.Kiri != nil) || isKiri && isPodman || len(engine.Components) == 0 || isPodman != (runtime == "podman") {
 		return "", errObservation
 	}
 	if isPodman {

@@ -156,6 +156,7 @@ API 容器使用镜像里的 `cloud-manager probe ready` 检查 `/readyz`，`up 
 - **资源管理** [对象存储、托管数据库和缓存](docs/resources/object-storage-and-databases.md)、[Kubernetes 集群、节点池、存储、服务、入口和工作负载](docs/resources/kubernetes.md)、[公网 DNS、负载均衡和弹性公网 IP](docs/resources/public-networking.md)、[云盘、快照和镜像](docs/resources/block-storage-and-images.md)、[实例和网络资源变更](docs/resources/instance-and-network-changes.md)
 - **Pod 监控** [接入与使用](docs/resources/pod-monitor.md)、[私网和容量验收](docs/acceptance/pod-monitor.md)
 - **容器监控** [Docker Compose、独立容器及 Colima 的 Docker／containerd 接入](docs/resources/container-monitor.md)
+- **Kiri 站点** [实验性接入、实例绑定与限额探测](docs/operations/kiri.md)
 - **容器运维** [Docker、Podman 和 Colima 的分运行时工作台](docs/resources/container-operations.md)
 - **Docker 资源审批** [镜像、网络和卷的登记、预检与回执](docs/operations/docker-resource-console.md)
 - **独立容器操作** [Docker／Podman 容器的网页预检、状态变更审批和回执](docs/operations/container-lifecycle-console.md)

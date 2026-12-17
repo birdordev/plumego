@@ -173,6 +173,9 @@ func (r OperationReceipt) same(other OperationReceipt) bool {
 }
 
 func (p OperationPlan) renewable() bool {
+	if p.Kind == kiriKind {
+		return true
+	}
 	switch p.Kind {
 	case projectReleaseKind:
 		return p.projectDataOperation() && p.projectReleaseBound()
@@ -202,6 +205,9 @@ func (p OperationPlan) renewable() bool {
 func (p OperationPlan) valid() bool {
 	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
 		return false
+	}
+	if p.Kind == kiriKind {
+		return p.validKiri()
 	}
 	if p.Kind == postgresMembershipKind {
 		_, valid := p.postgresMembershipBinding()
@@ -423,6 +429,9 @@ func (p OperationPlan) workspaceWrite() bool {
 }
 
 func (p OperationPlan) requiresOperationManager() bool {
+	if p.Kind == kiriKind {
+		return true
+	}
 	if p.snapshotBound() {
 		return true
 	}
@@ -440,6 +449,9 @@ func validSHA(value string) bool {
 }
 
 func (p OperationPlan) matchesState(state string) bool {
+	if p.Kind == kiriKind {
+		return state != "" && state == kiriState(p.Action)
+	}
 	if p.Kind == mysqlDatabaseACLKind {
 		return p.Action == mysqlDatabaseACLGrant && state == "database_privilege_granted" ||
 			p.Action == mysqlDatabaseACLRevoke && state == "database_privilege_revoked"

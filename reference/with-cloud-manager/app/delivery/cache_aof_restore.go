@@ -189,7 +189,7 @@ func (shard CacheAOFShard) readArtifacts(ctx context.Context, stage string, budg
 	}
 	total := int64(len(manifest))
 	for _, name := range files {
-		size, err := readCacheAOFPart(ctx, source, target, name, shard.Files[name], budget-total)
+		size, err := readCacheAOFPart(ctx, source, target, name, shard.Files[name], budget-total, nil)
 		if err != nil {
 			return 0, err
 		}
@@ -254,7 +254,7 @@ func cacheAOFManifestNames(raw []byte) ([]string, error) {
 	return files, nil
 }
 
-func readCacheAOFPart(ctx context.Context, source *os.Root, target, name, digest string, budget int64) (_ int64, retErr error) {
+func readCacheAOFPart(ctx context.Context, source *os.Root, target, name, digest string, budget int64, stream func(int64) (io.Writer, error)) (_ int64, retErr error) {
 	info, err := source.Lstat(name)
 	if err != nil {
 		return 0, err
@@ -273,6 +273,13 @@ func readCacheAOFPart(ctx context.Context, source *os.Root, target, name, digest
 	}
 	if !os.SameFile(info, actual) || actual.Size() != info.Size() {
 		return 0, errCacheAOFRestore
+	}
+	if stream != nil {
+		writer, err := stream(info.Size())
+		if err != nil {
+			return 0, err
+		}
+		return info.Size(), streamWorkspaceCopy(ctx, writer, in, info, digest)
 	}
 	if target == "" {
 		return info.Size(), streamWorkspaceCopy(ctx, io.Discard, in, info, digest)

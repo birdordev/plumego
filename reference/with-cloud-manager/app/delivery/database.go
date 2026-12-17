@@ -84,8 +84,7 @@ func (db siteDatabase) recoveryDatabaseOnly(ctx context.Context, id string) bool
 }
 
 func (db siteDatabase) containerWithStore(ctx context.Context, suffix, destination string) (string, error) {
-	engine, err := db.docker(ctx, "info", "--format", "{{.ID}}").Output()
-	if err != nil || strings.TrimSpace(string(engine)) != db.bundle.Target.EngineID {
+	if err := verifyDockerIdentity(ctx, db.docker, db.bundle.Target.EngineID); err != nil {
 		return "", errDatabase
 	}
 	app := db.bundle.Application

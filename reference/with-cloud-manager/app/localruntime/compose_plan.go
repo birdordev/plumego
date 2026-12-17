@@ -234,8 +234,8 @@ func (p ComposeProfile) verifyEngine(ctx context.Context, client *http.Client) e
 		}
 		return nil
 	}
-	var engine struct{ ID string }
-	if err := dockerGet(ctx, client, "http://docker", "/info", "", &engine); err != nil {
+	engine, err := readEngineInfo(ctx, client, "http://docker")
+	if err != nil {
 		return err
 	}
 	if engine.ID != p.EngineID {

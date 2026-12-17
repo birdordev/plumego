@@ -81,7 +81,7 @@ func (stats dockerStats) workingSet() *int64 {
 	return &value
 }
 
-func addDockerStats(ctx context.Context, client *http.Client, base string, items []Resource) {
+func sampleDockerStats(ctx context.Context, client *http.Client, base string, items []Resource, kiri bool) {
 	const maxContainers = 32
 	var indices []int
 	for index, item := range items {
@@ -107,6 +107,10 @@ func addDockerStats(ctx context.Context, client *http.Client, base string, items
 				if len(container) != 64 || !validSHA(container) {
 					continue
 				}
+				if kiri {
+					item.Utilization = kiriUsage(ctx, client, base, container)
+					continue
+				}
 				var stats dockerStats
 				if dockerGet(ctx, client, base, "/containers/"+container+"/stats", "stream=false", &stats) == nil {
 					item.Utilization = stats.utilization()
@@ -115,4 +119,27 @@ func addDockerStats(ctx context.Context, client *http.Client, base string, items
 		})
 	}
 	tasks.Wait()
+}
+
+// Kiri 的双样本响应可能共享同一时间戳。使用两个独立的单次读数，并核对启动代次。
+func kiriUsage(ctx context.Context, client *http.Client, base, id string) *Utilization {
+	path := "/containers/" + id
+	var before, after dockerInspect
+	var first, second dockerStats
+	const query = "stream=false&one-shot=true"
+	if dockerGet(ctx, client, base, path+"/json", "", &before) != nil || before.ID != id || before.State.StartedAt.IsZero() ||
+		dockerGet(ctx, client, base, path+"/stats", query, &first) != nil || first.Read.Before(before.State.StartedAt) {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return nil
+	case <-time.After(500 * time.Millisecond):
+	}
+	if dockerGet(ctx, client, base, path+"/stats", query, &second) != nil ||
+		dockerGet(ctx, client, base, path+"/json", "", &after) != nil || after.ID != id || !before.State.StartedAt.Equal(after.State.StartedAt) {
+		return nil
+	}
+	second.PreRead, second.Previous = first.Read, first.CPU
+	return second.utilization()
 }

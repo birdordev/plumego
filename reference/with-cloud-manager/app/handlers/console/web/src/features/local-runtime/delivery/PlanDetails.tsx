@@ -92,6 +92,14 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     [translate('ui.operation'), operationActionLabel(plan.kind, plan.action)],
     [translate('pod.release_target'), plan.target],
   )
+  if (plan.kind === 'site-kiri') {
+    if (plan.size) fields.push([translate('kiri.duration'), translate('kiri.seconds', plan.size)])
+    if (plan.manifest) fields.push([translate('kiri.endpoint'), <code>{translate('kiri.address', plan.manifest)}</code>])
+    if (plan.source) fields.push([plan.action.startsWith('machine-') ? translate('kiri.distro') : translate('kiri.commit'), <code>{plan.source}</code>])
+    fields.push([translate('kiri.scope'), plan.action === 'share' ? translate('kiri.public') :
+      plan.action.startsWith('machine-') ? translate('kiri.home') :
+      plan.action.startsWith('k3s-') ? translate('kiri.cluster') : translate('kiri.local')])
+  }
   const quarantine = plan.kind === 'site-file-quarantine' && readQuarantineManifest(plan.manifest)
   if (quarantine) fields.push([translate('pod.connector'), [quarantine.tenant, quarantine.project, quarantine.connector].join(' / ')])
   const firewall = plan.kind === 'site-firewall' && readFirewallPlan(plan.manifest)
@@ -207,7 +215,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
       translate('mysql_inventory.acl_object_scope', mysqlObjectKindLabel(mysqlACL.object_kind),
         [mysqlACL.object, mysqlACL.column].filter(Boolean).join('.'))])
   }
-  if (plan.source) fields.push([plan.kind === 'site-mysql-database-acl' ? translate('mysql_inventory.grantee')
+  if (plan.source && plan.kind !== 'site-kiri') fields.push([plan.kind === 'site-mysql-database-acl' ? translate('mysql_inventory.grantee')
     : plan.kind === 'site-mysql-database' ? translate('mysql_inventory.collation')
     : plan.kind === 'site-systemd' ? translate('host_service.unit')
     : plan.kind === 'site-mount' ? translate('host_storage.number')
@@ -388,7 +396,7 @@ export function PlanDetails({ plan, id }: { plan: LocalPlan['plan']; id?: string
     : plan.kind === 'site-systemd' || plan.kind === 'site-process' || plan.kind === 'site-mount' ? translate('host_threshold.host')
     : plan.kind === 'site-postgres-membership' ? translate('postgres_access.granted_role')
     : plan.kind === 'site-postgres-database-acl' ? translate('postgres_access.database_acl_database')
-      : plan.source ? translate('workspace_files.copy_target') : translate('delivery.plan_resource'), plan.resource])
+      : plan.source && plan.kind !== 'site-kiri' ? translate('workspace_files.copy_target') : translate('delivery.plan_resource'), plan.resource])
   const postgresMembership = plan.kind === 'site-postgres-membership' && readPostgresMembershipBinding(plan.manifest)
   if (postgresMembership) fields.push([translate('postgres_access.membership_binding'), <code>{[postgresMembership.role_oid, postgresMembership.member_oid, postgresMembership.grantor_oid].join(' / ')}</code>])
   const postgresACL = plan.kind === 'site-postgres-database-acl' && readPostgresDatabaseACLBinding(plan.manifest)

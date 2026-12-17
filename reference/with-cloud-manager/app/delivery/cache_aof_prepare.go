@@ -34,15 +34,8 @@ func PrepareCacheAOFProfile(ctx context.Context, target, repository, receiptPath
 	if err := DecodeFile(target, &p); err != nil {
 		return empty, err
 	}
-	raw, err := readPrivate(receiptPath, 128<<10)
+	receipt, err := readAOFReceipt(receiptPath, expected)
 	if err != nil {
-		return empty, err
-	}
-	if sum(raw) != expected {
-		return empty, ErrCacheAOFProfileMismatch
-	}
-	var receipt CacheAOFReceipt
-	if err := decodeSiteJSON(raw, &receipt); err != nil {
 		return empty, err
 	}
 	if err := p.bindBackup(repository, receipt); err != nil {
@@ -112,4 +105,19 @@ func (p *CacheAOFApprovalProfile) bindBackup(repository string, r CacheAOFReceip
 		p.Shards = append(p.Shards, CacheAOFShard{Name: s.Name, Directory: dir, ManifestSHA256: s.ManifestSHA256, Files: s.Files, Slots: s.Slots})
 	}
 	return nil
+}
+
+func readAOFReceipt(receiptPath, expected string) (CacheAOFReceipt, error) {
+	raw, err := readPrivate(receiptPath, 128<<10)
+	if err != nil {
+		return CacheAOFReceipt{}, err
+	}
+	if sum(raw) != expected {
+		return CacheAOFReceipt{}, ErrCacheAOFProfileMismatch
+	}
+	var receipt CacheAOFReceipt
+	if err := decodeSiteJSON(raw, &receipt); err != nil {
+		return CacheAOFReceipt{}, err
+	}
+	return receipt, nil
 }

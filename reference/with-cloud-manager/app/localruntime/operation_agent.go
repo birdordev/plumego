@@ -215,6 +215,8 @@ func (a agent) runOperation(ctx context.Context, token string, reportFailure fun
 		state, dispatched, runtimeEvidence, executionErr = projectRuntimeInstallOperation(workCtx, a.config, *op, execute, authorize)
 	case containerLifecycleKind:
 		state, dispatched, containerEvidence, executionErr = containerLifecycleOperation(workCtx, a.config, *op, execute, authorize)
+	case kiriKind:
+		state, dispatched = a.runKiri(workCtx, *op, execute, authorize)
 	case "site-container":
 		state, dispatched, executionErr = dispatchNativeContainer(workCtx, a.config, *op, execute, authorize)
 	default:

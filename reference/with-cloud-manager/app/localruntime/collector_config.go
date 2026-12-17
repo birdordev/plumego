@@ -14,6 +14,7 @@ import (
 var errConfig = errors.New("invalid private local inventory configuration")
 
 type collectorConfig struct {
+	KiriProfiles              []string                   `json:"kiri_profiles,omitempty"`
 	MySQLInventorySources     []mysqlInventorySource     `json:"mysql_instances,omitempty"`
 	PostgresInventorySources  []postgresInventorySource  `json:"postgres_instances,omitempty"`
 	PostgresWALSources        []postgresWALSource        `json:"postgres_wal_archives,omitempty"`
@@ -154,7 +155,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 			}
 		}
 	}
-	if len(cfg.ManagedContainers) > 32 || len(cfg.ContainerLifecycles) > maxContainerLifecycleProfiles || len(cfg.FileProfiles) > 16 || len(cfg.ServiceProfiles) > 16 ||
+	if len(cfg.KiriProfiles) > 32 || len(cfg.KiriProfiles) > 0 && (cfg.Docker == nil || cfg.OperationWorkers == 0 || !cleanAbsolute(cfg.OperationJournal)) || len(cfg.ManagedContainers) > 32 || len(cfg.ContainerLifecycles) > maxContainerLifecycleProfiles || len(cfg.FileProfiles) > 16 || len(cfg.ServiceProfiles) > 16 ||
 		len(cfg.ProjectReleases) > delivery.MaxProjectReleaseProfiles || len(cfg.ProjectRuntimes) > maxProjectRuntimeProfiles ||
 		len(cfg.DatabaseProfiles) > 16 || len(cfg.SiteRecoveryDrills) > maxSiteRecoveryProfiles || len(cfg.PVCRecoveries) > maxPVCRecoveryProfiles || len(cfg.PostgresPITR) > maxPITRProfilesPerEngine || len(cfg.MySQLPITR) > maxPITRProfilesPerEngine || len(cfg.KeeperApprovals) > maxClickHouseRecoveryProfiles || len(cfg.ClickHouseRestores) > maxClickHouseRecoveryProfiles || len(cfg.CacheAOFRestores) > maxCacheAOFRecoveryProfiles || len(cfg.NativeLNMPReleases) > maxNativeLNMPReleases || len(cfg.GatewayProfiles) > 16 || len(cfg.GatewayReleaseProfiles) > maxGatewayReleaseProfiles || (len(cfg.CertificateBindings) > maxCertificateBindings || len(cfg.CertificateAutomation) > maxCertificateBindings || len(cfg.CertificateSelfSigned) > maxCertificateBindings) || len(cfg.ComposeProfiles) > 32 || len(cfg.FirewallScans) > 8 || len(cfg.FirewallChanges) > 8 || len(cfg.QuarantineApprovals) > 16 ||
 		len(cfg.PodmanResources) > 8 || len(cfg.DockerResources) > 8 ||
@@ -162,7 +163,7 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 		len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil && len(cfg.PodmanCompose) == 0 || !cfg.validPodmanCompose() {
 		return collectorConfig{}, errConfig
 	}
-	for _, profiles := range [][]string{cfg.ComposeProfiles, cfg.GatewayProfiles, cfg.CertificateBindings, cfg.CertificateAutomation, cfg.CertificateSelfSigned, cfg.NativeLNMPReleases, cfg.NativeLNMPDatabases, cfg.NativeLNMPProvisions, cfg.NativeLNMPReclaimRepositories, cfg.DatabaseProfiles, cfg.SiteRecoveryDrills, cfg.PVCRecoveries, cfg.PostgresPITR, cfg.MySQLPITR, cfg.KeeperApprovals, cfg.ClickHouseRestores, cfg.CacheAOFRestores, cfg.ServiceProfiles, cfg.ProjectReleases,
+	for _, profiles := range [][]string{cfg.KiriProfiles, cfg.ComposeProfiles, cfg.GatewayProfiles, cfg.CertificateBindings, cfg.CertificateAutomation, cfg.CertificateSelfSigned, cfg.NativeLNMPReleases, cfg.NativeLNMPDatabases, cfg.NativeLNMPProvisions, cfg.NativeLNMPReclaimRepositories, cfg.DatabaseProfiles, cfg.SiteRecoveryDrills, cfg.PVCRecoveries, cfg.PostgresPITR, cfg.MySQLPITR, cfg.KeeperApprovals, cfg.ClickHouseRestores, cfg.CacheAOFRestores, cfg.ServiceProfiles, cfg.ProjectReleases,
 		cfg.ProjectRuntimes, cfg.ProjectRegistrations, cfg.FileProfiles, cfg.ManagedContainers, cfg.ContainerLifecycles, cfg.FirewallScans, cfg.FirewallChanges, cfg.QuarantineApprovals, cfg.GatewayReleaseProfiles, cfg.PodmanResources, cfg.DockerResources} {
 		for _, path := range profiles {
 			if !cleanAbsolute(path) {
@@ -310,7 +311,7 @@ func (cfg collectorConfig) hasCertificateOperations() bool {
 }
 
 func (cfg collectorConfig) managedOperations() bool {
-	if cfg.hasHostDeviceOperations() || cfg.managesPostgresRoles() || cfg.managesMySQLDatabases() {
+	if len(cfg.KiriProfiles) > 0 || cfg.hasHostDeviceOperations() || cfg.managesPostgresRoles() || cfg.managesMySQLDatabases() {
 		return true
 	}
 	if cfg.OperationWorkers > 0 {

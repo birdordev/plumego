@@ -65,8 +65,8 @@ func probeEngine(ctx context.Context, target delivery.ComposeTarget, result *Com
 		return
 	}
 	defer closeClient()
-	var info struct{ ID, OSType, Architecture, ServerVersion string }
-	if err := dockerGet(ctx, client, "http://docker", "/info", "", &info); err != nil {
+	info, err := readEngineInfo(ctx, client, "http://docker")
+	if err != nil {
 		add("engine_unreachable")
 		return
 	}

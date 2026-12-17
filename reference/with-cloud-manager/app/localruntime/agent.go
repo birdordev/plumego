@@ -365,6 +365,11 @@ func collectRuntime(ctx context.Context, config collectorConfig) ([]Resource, er
 		}
 		items = append(items, item)
 	}
+	clusters, err := config.kiriClusters(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items = append(items, clusters...)
 	for _, path := range config.KubernetesProfiles {
 		source, err := loadKubernetesSource(path)
 		if err != nil {

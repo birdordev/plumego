@@ -39,6 +39,7 @@ const operationKinds: Readonly<Record<string, (() => string) | undefined>> = {
   'site-project-data-restore': () => translate('project_data_restore.action'),
   'site-project-release': () => translate('delivery.project_release'),
   'site-project-runtime-install': () => translate('delivery.project_runtime_install'),
+  'site-kiri': () => 'Kiri',
   'colima-profile': () => translate('ui.local_colima_profile'),
   'lima-vm': () => translate('ui.local_lima_vm'),
   'site-gateway': () => translate('delivery.gateway'),
@@ -223,6 +224,25 @@ export const receiptStates: Readonly<Record<string, string | undefined>> = {
 }
 
 export function operationActionLabel(kind: string, action: string) {
+  if (kind === 'site-kiri') {
+    switch (action) {
+      case 'logs': return translate('kiri.logs')
+      case 'terminal': return translate('kiri.terminal')
+      case 'files': return translate('kiri.files')
+      case 'files-write': return translate('kiri.files_write')
+      case 'preview': return translate('kiri.preview')
+      case 'share': return translate('kiri.share')
+      case 'machine-create': return translate('kiri.machine_create')
+      case 'machine-lease': return translate('kiri.machine_lease')
+      case 'machine-start': return translate('kiri.machine_start')
+      case 'machine-stop': return translate('kiri.machine_stop')
+      case 'machine-delete': return translate('kiri.machine_delete')
+      case 'k3s-start': return translate('kiri.k3s_start')
+      case 'k3s-stop': return translate('kiri.k3s_stop')
+      case 'k3s-delete': return translate('kiri.k3s_delete')
+    }
+  }
+
   if (kind === 'site-postgres-database-acl') {
     if (action === 'grant-database-privilege') return translate('postgres_access.grant_database_privilege')
     if (action === 'revoke-database-privilege') return translate('postgres_access.revoke_database_privilege')

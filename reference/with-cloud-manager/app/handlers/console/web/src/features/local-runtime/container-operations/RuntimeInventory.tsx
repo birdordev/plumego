@@ -22,7 +22,7 @@ export function RuntimeInventory({ target, runtime }: { target: string; runtime:
       <label>{translate('container_operations.inventory_engine')}
         <select value={selected?.id ?? ''} onChange={(event) => setEngine(event.currentTarget.value)}>
           <option value="">{translate('container_operations.all_engines')}</option>
-          {engines.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          {engines.map(({ id, name, kiri }) => <option key={id} value={id}>{kiri ? translate('ui.local_kiri_engine', name, kiri.version) : name}</option>)}
         </select>
       </label>
       <p>{translate('ui.operation_backlog_observed_at', dateText(observed_at))}</p>

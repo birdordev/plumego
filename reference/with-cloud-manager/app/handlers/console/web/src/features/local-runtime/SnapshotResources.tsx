@@ -65,7 +65,7 @@ export function SnapshotResources({ resources, connector }: { resources: LocalRe
     if ((kind && item.kind !== kind) || (state && item.state !== state)) return false
     if (!query) return true
     const parentName = item.parent ? byID.get(item.parent)?.name : undefined
-    return [item.name, item.id, parentName, item.parent].some((value) => value?.toLocaleLowerCase(consoleLocale).includes(query))
+    return [item.name, item.id, parentName, item.parent, resourceRuntime(item, byID)].some((value) => value?.toLocaleLowerCase(consoleLocale).includes(query))
   })
   const size = 50
   const lastPage = Math.max(0, Math.ceil(matches.length / size) - 1)
@@ -79,6 +79,13 @@ export function SnapshotResources({ resources, connector }: { resources: LocalRe
   }
 
   return <>
+    {!selectedProject && visible.map(engine => engine.kiri?.environments?.length ?
+      <section key={engine.id}>
+        <h3>{translate('ui.local_kiri_environments', engine.name)}</h3>
+        <ConsoleTable columns={[translate('ui.name'), translate('ui.resource_type'), translate('ui.status')]}
+          rows={engine.kiri.environments.map(env => ({ key: env.name,
+            cells: [env.name, env.kind === 'k3s' ? 'K3s' : 'Kiri Machine', states[env.state]] }))} />
+      </section> : null)}
     {selectedProject ? <div className="row-actions">
       <h3>{selectedProject.name}</h3>
       <button type="button" onClick={() => { selectComposeProject(''); clearFilters() }}>{translate('ui.close_details')}</button>
@@ -110,9 +117,9 @@ export function SnapshotResources({ resources, connector }: { resources: LocalRe
         cells: [item.kind === 'compose-project' && !selectedProject ? <button type="button" onClick={() => {
           selectComposeProject(item.id)
           clearFilters()
-        }}>{item.name}</button> : item.name, kinds[item.kind], item.parent && (byID.get(item.parent)?.name ?? item.parent),
+        }}>{item.name}</button> : <>{item.name} {localDomain(item, byID)}</>, item.kiri ? 'Kiri' : kinds[item.kind], item.parent && (byID.get(item.parent)?.name ?? item.parent),
           resourceRuntime(item, byID),
-          states[item.state], capacity(item), utilization(item)],
+          kiriStatus(item), capacity(item), utilization(item)],
       }))} />
     <div className="row-actions">
       {currentPage > 0 ? <button type="button" onClick={() => setPage(currentPage - 1)}>{translate('ui.local_previous_page')}</button> : null}
@@ -127,12 +134,29 @@ export function SnapshotResources({ resources, connector }: { resources: LocalRe
 
 function resourceRuntime(resource: LocalResource, byID: Map<string, LocalResource>) {
   let current: LocalResource | undefined = resource
+  let runtime: string | undefined
   for (let depth = 0; current && depth < byID.size; depth++) {
-    if (current.runtime) {
-      return current.runtime === 'podman' ? 'Podman' : current.runtime === 'docker' ? 'Docker' : current.runtime
-    }
+    if (current.kiri) return current.kiri.limits_probed
+      ? translate('ui.local_kiri_limits', current.kiri.version)
+      : 'Kiri ' + current.kiri.version
+    runtime ??= current.runtime
     current = current.parent ? byID.get(current.parent) : undefined
   }
+  return runtime === 'podman' ? 'Podman' : runtime === 'docker' ? 'Docker' : runtime
+}
+
+function kiriStatus(item: LocalResource) {
+  if (item.kiri?.read_only) return translate('ui.local_kiri_storage')
+  if (item.kiri && !item.kiri.stopped && !item.kiri.awake) return translate('ui.local_kiri_sleep')
+  return states[item.state]
+}
+
+function localDomain(item: LocalResource, byID: Map<string, LocalResource>) {
+  if (item.kind !== 'compose-service' || !item.parent) return
+  const project = byID.get(item.parent)
+  if (!project?.parent || !byID.get(project.parent)?.kiri) return
+  if (![item.name, project.name].every(name => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(name))) return
+  return <small title={translate('ui.local_kiri_domain')}>{[item.name, project.name, 'kiri', 'localhost'].join('.')}</small>
 }
 
 function capacity(resource: LocalResource) {
@@ -144,6 +168,11 @@ function capacity(resource: LocalResource) {
 }
 
 function utilization(resource: LocalResource) {
+  if (resource.kiri) {
+    const mib = (bytes: number) => numberFormat.format(bytes / (1024 ** 2))
+    return translate('ui.local_kiri_usage', mib(resource.kiri.used_bytes), mib(resource.kiri.agent_bytes),
+      numberFormat.format(resource.kiri.oom_kills))
+  }
   if (!resource.utilization) return undefined
   const { cpu_milli, memory_bytes, measured_at } = resource.utilization
   return translate('ui.local_utilization_values', numberFormat.format(cpu_milli / 1000),

@@ -11,7 +11,7 @@ import (
 	"with-cloud-manager/internal/identity"
 )
 
-const longRunningOperationKinds = "'site-postgres-restore','site-postgres-stream-restore','site-mysql-restore','" +
+const longRunningOperationKinds = "'site-kiri','site-postgres-restore','site-postgres-stream-restore','site-mysql-restore','" +
 	nativeLNMPReleaseKind + "','" + SiteRecoveryDrillKind + "','" + projectRuntimeInstallKind + "','" + nativeLNMPPackageKind + "','" + nativeLNMPDatabaseKind + "','" + nativeLNMPProvisionKind + "','" + pvcRecoveryKind + "','" + postgresPITRKind + "','" + mysqlPITRKind + "','" + keeperApprovalKind + "','" + chRestoreKind + "','" + cacheAOFRestoreKind + "'"
 
 func (op Operation) continuationMode() string {

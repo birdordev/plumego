@@ -33,6 +33,16 @@ const resource = z.object({
   name: z.string(),
   state: z.enum(['running', 'stopped', 'degraded', 'unknown']),
   runtime: z.string().optional(),
+  kiri: z.object({
+    environments: z.array(z.object({
+      name: z.string(), kind: z.enum(['machine', 'k3s']),
+      state: z.enum(['running', 'stopped', 'degraded', 'unknown']),
+    })).max(128).optional(),
+    limits_probed: z.boolean(),
+    version: z.string(), awake: z.boolean(), stopped: z.boolean(), read_only: z.boolean(),
+    agent_bytes: z.number().int().nonnegative(), used_bytes: z.number().int().nonnegative(),
+    oom_kills: z.number().int().nonnegative(),
+  }).optional(),
   compose_engine_sha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
   utilization: z.object({
     source: z.enum(['docker-engine', 'kubernetes-metrics', 'vm-guest', 'linux-proc']),

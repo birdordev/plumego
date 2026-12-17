@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
-	"strings"
 )
 
 type snapshotContainer struct {
@@ -28,9 +27,8 @@ func (p snapshotContainer) docker(ctx context.Context, args ...string) *exec.Cmd
 }
 
 func (p snapshotContainer) incarnation(ctx context.Context) (string, error) {
-	engine, err := p.docker(ctx, "info", "--format", "{{.ID}}").Output()
-	if err != nil || strings.TrimSpace(string(engine)) != p.EngineID {
-		return "", errors.Join(errors.New("snapshot engine identity does not match"), err)
+	if err := verifyDockerIdentity(ctx, p.docker, p.EngineID); err != nil {
+		return "", err
 	}
 	doc, err := p.docker(ctx, "inspect", "--type=container", p.ContainerID).Output()
 	var state []struct {

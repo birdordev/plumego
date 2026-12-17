@@ -52,6 +52,7 @@ type Report struct {
 }
 
 type Resource struct {
+	Kiri                *KiriObservation             `json:"kiri,omitempty"`
 	MySQLInventory      *MySQLInventory              `json:"mysql_inventory,omitempty"`
 	PostgresInventory   *PostgresInventory           `json:"postgres_inventory,omitempty"`
 	PostgresWAL         *PostgresWALObservation      `json:"postgres_wal,omitempty"`
@@ -156,6 +157,9 @@ func (report Report) valid() bool {
 }
 
 func (item Resource) valid() bool {
+	if item.Kiri != nil && (item.Kind != "docker-engine" || item.Runtime != "docker" || !item.Kiri.valid()) {
+		return false
+	}
 	nameOK := validLabel.MatchString(item.Name)
 	runtimeOK := item.Runtime == "" || validLabel.MatchString(item.Runtime)
 	switch item.Kind {

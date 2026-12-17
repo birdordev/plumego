@@ -160,6 +160,17 @@ export const localPlan = z.strictObject({
   artifact_sha256: hash,
   baseline_sha256: hash.optional(),
 }).refine(({ kind, resource, generation, baseline_sha256, origin, size, source, action, manifest, target, version, sha256, artifact_sha256 }) => {
+  if (kind === 'site-kiri') {
+    const timed = ['terminal', 'logs', 'files', 'files-write', 'share', 'preview', 'machine-lease'].includes(action)
+    const preview = action === 'preview' || action === 'share'
+    const distro = action === 'machine-create' || action === 'machine-lease'
+    const known = timed || ['machine-create', 'machine-start', 'machine-stop', 'machine-delete', 'k3s-start', 'k3s-stop', 'k3s-delete'].includes(action)
+    return known && !!version && !!baseline_sha256 && label.safeParse(resource).success && !generation && !origin &&
+      (timed ? !!size && size >= 10 && size <= 3600 : size === undefined) &&
+      (timed && action !== 'machine-lease' ? !!manifest && /^[1-9][0-9]{3,4}$/u.test(manifest) &&
+        Number(manifest) >= 1024 && Number(manifest) <= 65535 : !manifest) &&
+      (preview ? !!source && /^[0-9a-f]{40}$/u.test(source) : distro ? label.safeParse(source).success : !source)
+  }
   if (kind === 'site-postgres-database-acl') {
     return ['grant-database-privilege', 'revoke-database-privilege'].includes(action) && postgresACLName.safeParse(resource).success &&
       !!source && /^[a-z][a-z0-9_]{0,62}$/u.test(source) && !source.startsWith('pg_') && source !== 'public' &&

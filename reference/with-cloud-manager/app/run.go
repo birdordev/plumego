@@ -73,6 +73,9 @@ func Run(parent context.Context, args []string) (retErr error) {
 	if args[0] == "local-kubernetes" {
 		return localruntime.RunKubernetesRelease(parent, args[1:], os.Stdout)
 	}
+	if args[0] == "local-kiri" {
+		return localruntime.RunKiri(parent, args[1:], os.Stdout)
+	}
 	if args[0] == "local-vm" {
 		return localruntime.RunVM(parent, args[1:], os.Stdout)
 	}
@@ -883,6 +886,8 @@ func ValidCommand(args []string) bool {
 		return commands.ValidHybridCapacityArgs(args[1:])
 	case "local-kubernetes":
 		return localruntime.ValidKubernetesReleaseCommand(args[1:])
+	case "local-kiri":
+		return localruntime.ValidKiriCommand(args[1:])
 	case "local-vm":
 		return localruntime.ValidVMCommand(args[1:])
 	case "local-compose":
