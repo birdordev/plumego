@@ -41,7 +41,7 @@ func kiriKey(path string) ([32]byte, error) {
 	return sha256.Sum256(b), nil
 }
 
-func (j kiriJob) serveTools(ctx context.Context, op Operation) (string, bool) {
+func (j kiriJob) serveTools(ctx context.Context) (string, bool) {
 	key, err := kiriKey(j.PasswordFile)
 	if err != nil {
 		return "", false
@@ -94,6 +94,7 @@ func (t *kiriTools) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/close" {
 		w.WriteHeader(http.StatusNoContent)
+		_ = http.NewResponseController(w).Flush()
 		t.close()
 		return
 	}

@@ -66,22 +66,25 @@ func TestKiriToolsRejectCrossOrigin(t *testing.T) {
 func TestKiriShareLink(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "kiri")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' '{\"event\":\"live\",\"url\":\"https://demo.runkiri.cloud\"}'\nexec sleep 5\n"), 0700); err != nil {
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' '{\"event\":\"live\",\"url\":\"https://demo.runkiri.cloud\"}'\nexec sleep 30\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	j := kiriJob{kiriProfile: kiriProfile{Home: dir, Binary: bin, LinkFile: filepath.Join(dir, "link")}}
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	done := make(chan bool, 1)
 	go func() { done <- j.share(ctx) }()
-	for i := 0; i < 60; i++ {
+	for {
 		b, err := privateFile(j.LinkFile, 256)
 		if err == nil && strings.TrimSpace(string(b)) == "https://demo.runkiri.cloud" {
 			break
 		}
-		time.Sleep(20 * time.Millisecond)
-		if i == 59 {
+		select {
+		case <-done:
+			t.Fatal("tunnel exited before the link was written")
+		case <-ctx.Done():
 			t.Fatal("missing private link")
+		case <-time.After(20 * time.Millisecond):
 		}
 	}
 	cancel()
@@ -276,7 +279,7 @@ func TestKiriEnvironmentReadback(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			state, sent := j.environment(t.Context(), Operation{})
+			state, sent := j.environment(t.Context())
 			if !sent || !p.matchesState(state) {
 				t.Fatal(state)
 			}

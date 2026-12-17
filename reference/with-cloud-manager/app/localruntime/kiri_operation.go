@@ -71,6 +71,9 @@ func (p kiriProfile) valid() bool {
 		return false
 	}
 	timed := kiriState(p.Action) == "closed"
+	if (!timed || p.Action == "machine-lease") && p.Port != 0 {
+		return false
+	}
 	if timed && (p.Seconds < 10 || p.Seconds > 3600) || !timed && p.Seconds != 0 {
 		return false
 	}
@@ -164,6 +167,21 @@ func (j *kiriJob) plan(ctx context.Context) (OperationPlan, error) {
 	raw, err := json.Marshal(j.kiriProfile)
 	if err != nil {
 		return OperationPlan{}, err
+	}
+	if j.ClusterProfile != "" {
+		cluster, err := privateFile(j.ClusterProfile, 40<<10)
+		if err != nil {
+			return OperationPlan{}, errConfig
+		}
+		if _, err := loadKubernetesSource(j.ClusterProfile); err != nil {
+			return OperationPlan{}, errConfig
+		}
+		raw = append(raw, []byte(digest(cluster))...)
+	}
+	if j.Action == "share" || j.Action == "logs" || j.Action == "terminal" || strings.HasPrefix(j.Action, "files") {
+		if _, err := kiriKey(j.PasswordFile); err != nil {
+			return OperationPlan{}, errConfig
+		}
 	}
 	p.ArtifactSHA256 = digest(append(raw, []byte(j.engine.EngineID)...))
 	if j.Action == "preview" || j.Action == "share" {
@@ -301,11 +319,11 @@ func kiriOperation(ctx context.Context, cfg collectorConfig, op Operation, execu
 	}
 	switch j.Action {
 	case "logs", "terminal", "files", "files-write":
-		return j.serveTools(ctx, op)
+		return j.serveTools(ctx)
 	case "preview", "share":
 		return j.preview(ctx, op)
 	default:
-		return j.environment(ctx, op)
+		return j.environment(ctx)
 	}
 }
 

@@ -58,7 +58,7 @@ func (cfg collectorConfig) kiriClusters(ctx context.Context) ([]Resource, error)
 	return items, nil
 }
 
-func (j kiriJob) environment(ctx context.Context, op Operation) (string, bool) {
+func (j kiriJob) environment(ctx context.Context) (string, bool) {
 	var cmd *exec.Cmd
 	switch j.Action {
 	case "machine-create", "machine-lease":
