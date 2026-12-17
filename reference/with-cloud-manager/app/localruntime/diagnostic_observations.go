@@ -51,6 +51,10 @@ func resourceDiagnostics(previous, current []Resource, at time.Time) []observedD
 			old = Resource{}
 		}
 		switch {
+		case resource.Kind == mysqlArchiveKind || resource.Kind == postgresWALKind:
+			if event, changed := archiveDiagnostic(old, resource, at); changed {
+				events = append(events, event)
+			}
 		case resource.Kind == protectionScheduleKind && resource.Protection != nil:
 			events = append(events, protectionDiagnostics(resource.Name, old.Protection, resource.Protection, at)...)
 		case resource.Kind == "linux-host":
@@ -81,7 +85,10 @@ func resourceDiagnostics(previous, current []Resource, at time.Time) []observedD
 		}
 	}
 	for _, old := range before {
-		if old.Kind == protectionScheduleKind {
+		switch old.Kind {
+		case mysqlArchiveKind, postgresWALKind:
+			events = append(events, observedDiagnostic{at, "archive", old.Name, old.Kind, "archive_removed", ""})
+		case protectionScheduleKind:
 			events = append(events, observedDiagnostic{at, "protection", old.Name, "", "schedule_removed", ""})
 		}
 	}

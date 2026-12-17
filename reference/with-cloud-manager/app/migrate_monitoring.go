@@ -26,5 +26,8 @@ func migrateMonitoring(ctx context.Context, db *sql.DB) error {
 	if err := localruntime.MigrateProtectionDiagnostics(ctx, db); err != nil {
 		return fmt.Errorf("备份诊断时间线迁移失败: %w", err)
 	}
+	if err := localruntime.MigrateArchiveDiagnostics(ctx, db); err != nil {
+		return fmt.Errorf("数据库归档诊断迁移失败: %w", err)
+	}
 	return nil
 }

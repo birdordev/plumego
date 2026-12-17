@@ -62,13 +62,14 @@ export function SnapshotPanel({ target, close, certificateSource, trafficSite, o
   const protectionCurrent = result.data.status === 'online' && Boolean(observed_at && Date.now() - Date.parse(observed_at) < 120_000)
   const session = sessionSnapshot()
   const project = session?.project.id
+  const openArchive = project ? (id: string) => openDiagnostics({ kind: 'archive', id }) : undefined
   const protectionPanel = <>
     <ProtectionStatusPanel resources={resources} current={protectionCurrent}
       openDiagnostics={project ? (id) => openDiagnostics({ kind: 'protection', id }) : undefined} />
     <MySQLInventoryPanel resources={resources} current={protectionCurrent} connector={target}
       canManage={session?.project.role === 'admin'} saved={showHostOperation} />
-    <MySQLArchiveStatusPanel resources={resources} current={protectionCurrent} />
-    <PostgresWALStatusPanel resources={resources} current={protectionCurrent} />
+    <MySQLArchiveStatusPanel resources={resources} current={protectionCurrent} openDiagnostics={openArchive} />
+    <PostgresWALStatusPanel resources={resources} current={protectionCurrent} openDiagnostics={openArchive} />
     <PostgresInventoryPanel resources={resources} current={protectionCurrent} connector={target}
       canManage={session?.project.role === 'admin'} saved={showHostOperation} />
   </>

@@ -46,7 +46,7 @@ type diagnosticCursor struct {
 
 func validDiagnosticSource(source string) bool {
 	switch source {
-	case "connector", "host", "fleet", "container", "pod", "website", "certificate", "protection", "operation", "alert":
+	case "connector", "host", "fleet", "container", "pod", "website", "certificate", "protection", "archive", "operation", "alert":
 		return true
 	default:
 		return false
@@ -85,7 +85,39 @@ func decodeDiagnosticCursor(raw, fingerprint string, window time.Duration, now t
 }
 
 type diagnosticQuery struct {
-	window, source, trafficSite, hostResource, certificateSource, schedule, after string
+	window, source, trafficSite, hostResource, certificateSource, schedule, archive, after string
+}
+
+func (q diagnosticQuery) validScope() bool {
+	if q.source != "" && !validDiagnosticSource(q.source) {
+		return false
+	}
+	filters := 0
+	for _, value := range []string{q.schedule, q.archive, q.certificateSource, q.trafficSite, q.hostResource} {
+		if value != "" {
+			filters++
+		}
+	}
+	if filters > 1 {
+		return false
+	}
+	matches := func(source string) bool {
+		return q.source == "" || q.source == source || q.source == "alert"
+	}
+	switch {
+	case q.archive != "":
+		return matches("archive") && validArchiveResource(q.archive)
+	case q.schedule != "":
+		return matches("protection") && protectionScheduleName.MatchString(q.schedule)
+	case q.certificateSource != "":
+		return matches("certificate") && websiteCertificateSourceName.MatchString(q.certificateSource)
+	case q.trafficSite != "":
+		return matches("website") && validLabel.MatchString(q.trafficSite)
+	case q.hostResource != "":
+		return (matches("host") || q.source == "operation") && validAssetID.MatchString(q.hostResource) && !strings.Contains(q.hostResource, "/")
+	default:
+		return true
+	}
 }
 
 func (s Store) diagnostics(ctx context.Context, token string, scope identity.Scope, id string, query diagnosticQuery) (DiagnosticTimelinePage, error) {
@@ -93,14 +125,7 @@ func (s Store) diagnostics(ctx context.Context, token string, scope identity.Sco
 	window, source, trafficSite, host := query.window, query.source, query.trafficSite, query.hostResource
 	cert := query.certificateSource
 	span := diagnosticWindow(window)
-	if span == 0 || source != "" && !validDiagnosticSource(source) ||
-		query.schedule != "" && (cert != "" || trafficSite != "" || host != "" ||
-			!protectionScheduleName.MatchString(query.schedule) || source != "" && source != "protection" && source != "alert") ||
-		cert != "" && (trafficSite != "" || host != "" || !websiteCertificateSourceName.MatchString(cert) ||
-			source != "" && source != "certificate" && source != "alert") ||
-		trafficSite != "" && (!validLabel.MatchString(trafficSite) || source != "" && source != "website" && source != "alert") ||
-		host != "" && (trafficSite != "" || !validAssetID.MatchString(host) || strings.Contains(host, "/") ||
-			source != "" && source != "host" && source != "operation" && source != "alert") {
+	if span == 0 || !query.validScope() {
 		return result, ErrInvalid
 	}
 	filterKey := scope.Tenant + "\x00" + scope.Project + "\x00" + id + "\x00" + window + "\x00" + source
@@ -115,6 +140,9 @@ func (s Store) diagnostics(ctx context.Context, token string, scope identity.Sco
 	}
 	if query.schedule != "" {
 		filterKey += "\x00protection\x00" + query.schedule
+	}
+	if query.archive != "" {
+		filterKey += "\x00archive\x00" + query.archive
 	}
 	fingerprint := digest([]byte(filterKey))
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) (resultErr error) {
@@ -136,7 +164,7 @@ func (s Store) diagnostics(ctx context.Context, token string, scope identity.Sco
 			afterAt = &cursor.At
 		}
 		rows, err := tx.QueryContext(ctx, migrations.LocalDiagnosticTimeline(), scope.Tenant, scope.Project, id,
-			cursor.AsOf.Add(-span), cursor.AsOf, afterAt, cursor.Source, cursor.ID, source, trafficSite, host, cert, query.schedule)
+			cursor.AsOf.Add(-span), cursor.AsOf, afterAt, cursor.Source, cursor.ID, source, trafficSite, host, cert, query.schedule, query.archive)
 		if err != nil {
 			return err
 		}
@@ -171,7 +199,7 @@ func readDiagnostics(ctx context.Context, store Store, r *http.Request, req requ
 	}
 	for name, items := range values {
 		switch name {
-		case "window", "source", "traffic_site", "host_resource", "certificate_source", "protection_schedule", "after":
+		case "window", "source", "traffic_site", "host_resource", "certificate_source", "protection_schedule", "archive_resource", "after":
 		default:
 			return nil, ErrInvalid
 		}
@@ -184,7 +212,7 @@ func readDiagnostics(ctx context.Context, store Store, r *http.Request, req requ
 		window = "24h"
 	}
 	return store.diagnostics(ctx, req.token, req.scope, req.id, diagnosticQuery{
-		schedule: values.Get("protection_schedule"), window: window, source: values.Get("source"), trafficSite: values.Get("traffic_site"),
+		archive: values.Get("archive_resource"), schedule: values.Get("protection_schedule"), window: window, source: values.Get("source"), trafficSite: values.Get("traffic_site"),
 		certificateSource: values.Get("certificate_source"), hostResource: values.Get("host_resource"), after: values.Get("after"),
 	})
 }

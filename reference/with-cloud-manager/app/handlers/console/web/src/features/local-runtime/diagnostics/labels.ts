@@ -1,4 +1,5 @@
 import { translate } from '@/shared/i18n/runtime'
+import { mysqlArchiveStates, postgresWALStates } from '../protection/archive-states'
 import { protectionStatuses } from '../protection/statuses'
 import { tlsStates } from '../certificates/labels'
 import { fleetLayers, fleetStates } from '../FleetTimeline'
@@ -6,6 +7,7 @@ import { operationKindLabel, operationStatuses } from '../delivery/labels'
 import type { DiagnosticEvent, DiagnosticSource } from './api'
 
 export const diagnosticSources: Record<DiagnosticSource, string> = {
+  archive: translate('diagnostics.archive'),
   protection: translate('protection_status.title'),
   connector: translate('diagnostics.connector'),
   host: translate('diagnostics.host'),
@@ -26,6 +28,9 @@ export const connectionStatuses = {
 }
 
 const codes: Record<string, string> = {
+  archive_status: translate('diagnostics.archive_status'),
+  archive_older_sample: translate('diagnostics.archive_older_sample'),
+  archive_removed: translate('diagnostics.archive_removed'),
   schedule_status: translate('diagnostics.schedule_status'),
   schedule_removed: translate('diagnostics.schedule_removed'),
   repository_check: translate('diagnostics.repository_check'),
@@ -91,6 +96,7 @@ export function diagnosticCode(event: DiagnosticEvent) {
 
 export function diagnosticContext(event: DiagnosticEvent) {
   switch (event.source) {
+    case 'archive': return event.context === 'mysql-binlog-archive' ? translate('mysql_archive.title') : translate('postgres_wal.title')
     case 'operation': return operationKindLabel(event.context)
     case 'alert': return label(alertRules, event.context)
     case 'fleet': return label(fleetLayers, event.context)
@@ -99,6 +105,14 @@ export function diagnosticContext(event: DiagnosticEvent) {
 }
 
 export function diagnosticState(event: DiagnosticEvent) {
+  if (event.source === 'archive' || (event.source === 'alert' && event.code === 'opened')) {
+    switch (event.context) {
+      case 'mysql-binlog-archive':
+      case 'local_mysql_binlog_archive_unhealthy': return label(mysqlArchiveStates, event.state)
+      case 'postgres-wal-archive':
+      case 'local_postgres_wal_archive_unhealthy': return label(postgresWALStates, event.state)
+    }
+  }
   if (event.source === 'protection') {
     if (event.state === 'failed') return translate('protection_status.audit_failed')
     return label(protectionStatuses, event.state)

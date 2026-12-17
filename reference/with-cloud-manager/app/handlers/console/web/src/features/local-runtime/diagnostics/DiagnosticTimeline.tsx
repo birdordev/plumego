@@ -10,12 +10,15 @@ import { connectionStatuses, diagnosticCode, diagnosticContext, diagnosticSource
 const dateFormat = new Intl.DateTimeFormat(consoleLocale, { dateStyle: 'medium', timeStyle: 'medium' })
 
 export type DiagnosticScope =
+  | { kind: 'archive'; id: string }
   | { kind: 'certificate'; id: string }
   | { kind: 'protection'; id: string }
   | { kind: 'website'; id: string }
   | { kind: 'host'; id: string; name: string }
 
-const scopeParams = { protection: 'protection_schedule', host: 'host_resource', website: 'traffic_site', certificate: 'certificate_source' }
+const scopeParams = {
+  archive: 'archive_resource', protection: 'protection_schedule', host: 'host_resource', website: 'traffic_site', certificate: 'certificate_source',
+}
 
 export function DiagnosticTimeline({ target, project, connector, scope, clearScope }: {
   target: string; project: string; connector: string; scope?: DiagnosticScope; clearScope: () => void
@@ -52,8 +55,8 @@ export function DiagnosticTimeline({ target, project, connector, scope, clearSco
       {scope ? <>
         {scope.kind === 'host'
           ? <span>{translateRich('diagnostics.host_resource', <bdi title={scope.id}>{scope.name}</bdi>)}</span>
-          : <span>{scope.kind === 'protection' ? translate('protection_status.title') :
-            scope.kind === 'certificate' ? translate('certificates.source') : translate('traffic.site')} <bdi>{scope.id}</bdi></span>}
+          : <span>{scope.kind === 'certificate' ? translate('certificates.source') :
+            scope.kind === 'website' ? translate('traffic.site') : diagnosticSources[scope.kind]} <bdi>{scope.id}</bdi></span>}
         <button type="button" onClick={clearScope}>{translate('diagnostics.all_connector_events')}</button>
       </> : null}
       <button type="button" onClick={() => { setAfter(''); refresh((value) => value + 1) }}>{translate('ui.refresh_list')}</button>

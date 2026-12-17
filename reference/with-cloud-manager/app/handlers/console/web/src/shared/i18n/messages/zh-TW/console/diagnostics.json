@@ -1,4 +1,9 @@
 {
+  "diagnostics.archive_timeline": "封存診斷時間軸",
+  "diagnostics.archive": "資料庫封存",
+  "diagnostics.archive_status": "封存狀態回報",
+  "diagnostics.archive_older_sample": "收到較早的檢查樣本",
+  "diagnostics.archive_removed": "封存來源停止回報",
   "diagnostics.protection_timeline": "備份診斷時間軸",
   "diagnostics.schedule_status": "備份排程狀態",
   "diagnostics.schedule_removed": "排程停止回報",

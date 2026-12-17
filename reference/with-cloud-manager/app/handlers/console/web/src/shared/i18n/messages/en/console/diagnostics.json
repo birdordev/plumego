@@ -1,4 +1,9 @@
 {
+  "diagnostics.archive_timeline": "Archive diagnostic timeline",
+  "diagnostics.archive": "Database archives",
+  "diagnostics.archive_status": "Reported archive status",
+  "diagnostics.archive_older_sample": "Older check received",
+  "diagnostics.archive_removed": "Archive no longer reported",
   "diagnostics.protection_timeline": "Backup diagnostic timeline",
   "diagnostics.schedule_status": "Backup schedule status",
   "diagnostics.schedule_removed": "Schedule no longer reported",

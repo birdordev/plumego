@@ -1,4 +1,9 @@
 {
+  "diagnostics.archive_timeline": "归档诊断时间线",
+  "diagnostics.archive": "数据库归档",
+  "diagnostics.archive_status": "归档状态上报",
+  "diagnostics.archive_older_sample": "收到较早的检查样本",
+  "diagnostics.archive_removed": "归档源停止上报",
   "diagnostics.protection_timeline": "备份诊断时间线",
   "diagnostics.schedule_status": "备份计划状态",
   "diagnostics.schedule_removed": "计划停止上报",

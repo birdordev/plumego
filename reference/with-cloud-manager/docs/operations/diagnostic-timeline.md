@@ -8,6 +8,7 @@
 - **容器和 Pod**显示连接器采集的容器生命周期和健康事件，以及显式绑定到该连接器的 Kubernetes 集群命名空间事件。容器和 Pod 链接可进入监控工作台进一步诊断。
 - **网站流量**显示访问日志来源的首次观测、采集中断和恢复。点击站点标识可查看该站点的流量和当前采集状态。连续上报相同状态只更新时间戳。长时间未收到状态上报由告警记录体现。
 - **备份计划**记录首次观测、计划状态变化和新一次执行。仓库检查按检查时间和状态去重。计划或检查从完整快照中消失后记录停止上报。事件时间是中心收到快照的时间，采样间隔内未上报的中间步骤无法补录。停止上报不能证明计划已删除。
+- **数据库归档**记录 MySQL 二进制日志和 PostgreSQL WAL 归档源首次出现、上报状态变化及从完整快照中消失。相同状态的连续检查不逐次展示。检查时间早于上一份有效快照中的检查时，单独标注「收到较早的检查样本」。时间列使用中心接收时间。
 - **操作和告警**显示操作的提交、审批、领取、写入授权、回执和处置阶段，以及绑定来源的容器、Pod、防火墙扫描、站点流量和 TLS 告警的触发、确认与恢复。操作链接直接打开该连接器的操作单，告警链接打开相应规则的列表。
 
 在「网站流量」选择站点，再打开「站点诊断时间线」，可把采集状态、采集源告警和流量阈值告警按该站点一起查看。选择「查看连接器全部事件」回到连接器视图。在网站证书面板选择来源，打开「证书诊断时间线」，可同时查看来源失联、网关无站点、各域名 TLS 状态及关联告警。点击证书事件的来源可回到相应证书面板。
@@ -16,11 +17,13 @@
 
 在备份计划列表中点击「备份诊断时间线」，可同时查看所选计划、仓库检查以及两类告警的触发、确认与恢复。已停止上报的计划可在连接器时间线按「备份计划」来源查看。相同连接器复用计划名时，历史会连在一起。
 
+在 MySQL 或 PostgreSQL 的归档列表点击「归档诊断时间线」，查看该引擎、该名称的上报和关联告警。告警打开时显示触发原因，结案时区分恢复和监控结束。上报状态只表示采集端当时的判断。中心可能在未收到新检查时判定逾期，也可能拒绝用迟到的健康样本解除告警。请以告警恢复记录确认异常解除。归档追平不能证明数据可恢复，仍需隔离恢复及读回验收。
+
 项目查看权限可以读取时间线，后续日志诊断和操作仍由各入口校验权限。时间线只返回事件时间、来源、对象、类别、类型与状态。Pod 事件采用规范化原因和类型，原始日志、事件消息、操作计划、凭据和执行租约仍按各自的访问契约处理。
 
 ## API 与升级
 
-`GET /v1/tenants/{tenant}/projects/{project}/local-connectors/{connector}/diagnostics` 接受可选的 `window`、`source` 和 `after`。默认窗口为 `24h`。来源值为 `connector`、`host`、`fleet`、`container`、`pod`、`website`、`certificate`、`protection`、`operation` 和 `alert`。响应每页最多 50 条，`next` 可作为同一连接器、窗口和来源过滤下的下一页游标。分页固定事件时间上界，迟到或更新的采集事件可通过刷新获取。
+`GET /v1/tenants/{tenant}/projects/{project}/local-connectors/{connector}/diagnostics` 接受可选的 `window`、`source` 和 `after`。默认窗口为 `24h`。来源值为 `connector`、`host`、`fleet`、`container`、`pod`、`website`、`certificate`、`protection`、`archive`、`operation` 和 `alert`。响应每页最多 50 条，`next` 可作为同一连接器、窗口和来源过滤下的下一页游标。分页固定事件时间上界，迟到或更新的采集事件可通过刷新获取。
 
 可选参数 `traffic_site` 按站点标识精确筛选。它可以与 `source=website` 或 `source=alert` 组合，省略 `source` 时同时返回该站点的采集与流量告警事件。下一页请求须沿用站点与来源。
 
@@ -30,6 +33,8 @@
 
 可选参数 `protection_schedule` 按计划名精确匹配，例如 `?protection_schedule=nightly&window=7d`。仅可组合 `source=protection` 或 `source=alert`，与主机、证书和网站筛选互斥，翻页必须使用相同计划与来源。
 
-升级前先执行 `0487_local_protection_diagnostics`，支持新来源的控制台应先于新版 API 投入使用。升级前的计划状态不回填，已有告警仍可查询。回退应用时保留数据库约束和支持新来源的控制台，避免无法读取已有事件。
+可选参数 `archive_resource` 使用完整归档资源 ID，例如 `?archive_resource=mysql-binlog-archive%2Forders` 或 `?archive_resource=postgres-wal-archive%2Forders`。只可组合 `source=archive` 或 `source=alert`。该参数与其他对象筛选互斥，翻页必须保持引擎、归档名和来源一致。同一连接器重新使用相同引擎和名称时会包含之前的历史。此视图不返回归档路径、配置和日志正文。
 
-首次部署时先应用迁移 `0423_local_diagnostic_timeline`、`0463_website_traffic_diagnostics`、`0482_local_website_certificate_history` 和 `0487_local_protection_diagnostics`，再启动 API 和告警 Worker。Worker 清理超过 7 天的新增诊断观测记录。容器、Pod、告警和操作数据仍使用各自的保留规则，查询最多回溯 7 天。主机服务和机房节点的状态对比从升级后接收的快照开始。已登记的网站来源从升级后发生的状态变化开始记录。升级前的操作只显示能从连接器作用域内操作记录确认的提交和写入授权时间。
+升级前依次执行 `0487_local_protection_diagnostics` 和 `0488_local_archive_diagnostics`，支持新来源的控制台应先于新版 API 投入使用。升级前的计划与归档状态不回填，已有告警仍可查询。回退应用时保留数据库约束和支持新来源的控制台，避免无法读取已有事件。
+
+首次部署时先应用迁移 `0423_local_diagnostic_timeline`、`0463_website_traffic_diagnostics`、`0482_local_website_certificate_history`、`0487_local_protection_diagnostics` 和 `0488_local_archive_diagnostics`，再启动 API 和告警 Worker。Worker 清理超过 7 天的新增诊断观测记录。容器、Pod、告警和操作数据仍使用各自的保留规则，查询最多回溯 7 天。主机服务和机房节点的状态对比从升级后接收的快照开始。已登记的网站来源从升级后发生的状态变化开始记录。升级前的操作只显示能从连接器作用域内操作记录确认的提交和写入授权时间。

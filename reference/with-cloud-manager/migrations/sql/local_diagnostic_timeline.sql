@@ -87,7 +87,9 @@ WITH pod_scopes AS MATERIALIZED (
     WHERE c.observed_at>=$4
     UNION ALL
     SELECT phase.at,'alert',jsonb_build_array(a.alert_id,phase.code)::text,
-        a.subject_id,a.rule,phase.code,phase.state
+        a.subject_id,a.rule,phase.code,
+        CASE WHEN phase.code='opened' AND a.rule IN ('local_mysql_binlog_archive_unhealthy','local_postgres_wal_archive_unhealthy')
+             THEN a.source_status ELSE phase.state END
     FROM cmp_project_alerts a
     CROSS JOIN LATERAL (VALUES
         (a.opened_at,'opened',''),
@@ -112,6 +114,12 @@ WITH pod_scopes AS MATERIALIZED (
 SELECT at,source,id,subject,context,code,state
 FROM events
 WHERE ($6::timestamptz IS NULL OR (at,source COLLATE "C",id COLLATE "C")<($6,$7::text,$8::text))
+    AND ($14='' OR (source='archive' AND context||'/'||subject=$14)
+        OR (source='alert' AND subject=$3||'/'||split_part($14,'/',2)
+            AND context=CASE split_part($14,'/',1)
+                WHEN 'mysql-binlog-archive' THEN 'local_mysql_binlog_archive_unhealthy'
+                WHEN 'postgres-wal-archive' THEN 'local_postgres_wal_archive_unhealthy'
+            END))
     AND ($13='' OR (source='protection' AND subject=$13)
         OR (source='alert' AND context IN ('local_protection_schedule_unhealthy','local_repository_unhealthy')
             AND split_part(subject,'/',2)=$13))
