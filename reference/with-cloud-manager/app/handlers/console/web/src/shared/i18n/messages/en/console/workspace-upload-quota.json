@@ -1,4 +1,10 @@
 {
+  "upload_quota.stages": "Queued {{0}} / {{1}} · Transferring {{2}} · Ready to submit {{3}} · Submitted {{4}}",
+  "upload_quota.reclaimable": "Expired records {{0}} · Uploads holding reclaimable storage {{1}} · Reclaimable reservation {{2}}",
+  "upload_quota.refresh": "Refresh upload usage",
+  "upload_quota.prune": "Reclaim upload storage",
+  "upload_quota.confirm": "Remove expired upload records and encrypted parts for finished operations across this project? Active transfers and site files are preserved.",
+  "upload_quota.pruned": "Removed {{0}} expired records and {{1}} encrypted parts from finished operations.",
   "upload_quota.title": "Project upload quota",
   "upload_quota.usage": "Active uploads {{0}} / {{1}} · Reserved storage {{2}} / {{3}} MiB",
   "upload_quota.hint": "Applies across all site connectors in this project. Set either limit to zero to pause new uploads. Existing uploads can resume.",

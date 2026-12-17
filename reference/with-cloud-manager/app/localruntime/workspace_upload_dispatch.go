@@ -203,15 +203,3 @@ func (s Store) fetchWorkspaceUpload(ctx context.Context, token string, scope ide
 	})
 	return result, err
 }
-
-func PruneWorkspaceUploads(ctx context.Context, tx *sql.Tx, tenant, project string) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM cmp_local_workspace_upload_parts p USING cmp_local_operations o
-		WHERE (p.tenant_id,p.project_id)=($1,$2) AND
-		(o.tenant_id,o.project_id,o.connector_id,o.operation_id)=(p.tenant_id,p.project_id,p.connector_id,p.upload_id)
-		AND o.status IN ('succeeded','rejected','uncertain','cancelled')`, tenant, project); err != nil {
-		return err
-	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM cmp_local_workspace_uploads
-		WHERE (tenant_id,project_id)=($1,$2) AND expires_at<=statement_timestamp()`, tenant, project)
-	return err
-}

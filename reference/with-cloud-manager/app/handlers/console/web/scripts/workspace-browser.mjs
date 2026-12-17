@@ -36,7 +36,8 @@ const entry = `
 `
 const server = await createServer({
   cacheDir: join(dir, 'vite'),
-  server: { host: '127.0.0.1', port: 0, proxy: { [connector]: api } },
+  server: { host: '127.0.0.1', port: 0, proxy: { [connector]: api,
+    '/v1/tenants/tenant/projects/project/file-workspace-upload-quota': api } },
   plugins: [{ name: 'workspace-browser', enforce: 'pre', load(id) {
     if (id.endsWith('/src/main.tsx')) return entry
   } }],

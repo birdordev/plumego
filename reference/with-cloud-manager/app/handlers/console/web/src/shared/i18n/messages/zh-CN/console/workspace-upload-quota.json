@@ -1,4 +1,10 @@
 {
+  "upload_quota.stages": "排队 {{0}} / {{1}} · 传输中 {{2}} · 待提交 {{3}} · 已提交 {{4}}",
+  "upload_quota.reclaimable": "过期记录 {{0}} · 待释放预留的上传 {{1}} · 可释放预留空间 {{2}}",
+  "upload_quota.refresh": "刷新上传占用",
+  "upload_quota.prune": "清理上传暂存",
+  "upload_quota.confirm": "确认清理本项目所有站点的过期上传记录和已结束操作的加密分段？有效传输和站点文件会保留。",
+  "upload_quota.pruned": "已清理 {{0}} 条过期记录和 {{1}} 个已结束操作的加密分段。",
   "upload_quota.title": "项目上传配额",
   "upload_quota.usage": "有效上传 {{0}} / {{1}} · 已预留 {{2}} / {{3}} MiB",
   "upload_quota.hint": "本项目所有站点连接器共用配额。任一上限设为 0 可暂停新上传，已有上传可以续传。",

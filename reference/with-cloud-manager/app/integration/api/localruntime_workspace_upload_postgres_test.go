@@ -223,6 +223,7 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 		send("GET", target, writer, "", 404, nil)
 	}
 	if !explicit && quotaManaged {
+		assertExpiredUploadPruning(t, db, send, m, partAt(0))
 		assertWorkspaceQueuedFiles(t, send, m)
 	}
 	var queued localruntime.WorkspaceUploadState
@@ -233,6 +234,7 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	if !queued.Queued || !queued.ExpiresAt.Equal(checkpoint.ExpiresAt) {
 		t.Fatal("重复排队未保留原期限")
 	}
+	assertUploadUsage(t, send, "queued", 1, 0)
 	send("POST", target+"/submit", writer, "", 409, nil)
 	send("PUT", target, writer, workspaceJSON(t, partAt(0)), 409, nil)
 	if quotaManaged {
@@ -256,6 +258,8 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	send("PUT", target, writer, workspaceJSON(t, two), 409, nil)
 	stale := target + "?checkpoint=" + url.QueryEscape("0@"+checkpoint.ExpiresAt.Format(time.RFC3339Nano))
 	send("PUT", target, writer, workspaceJSON(t, one), 200, &checkpoint)
+	assertUploadUsage(t, send, "transferring", 1, m.Size)
+	send("POST", workspaceUploadQuotaTestRoute+"/prune", "admin", "", 200, nil)
 	send("DELETE", stale, writer, "", 409, nil)
 	send("PUT", target, writer, workspaceJSON(t, one), 200, nil)
 	send("POST", root, writer, workspaceJSON(t, m), 201, &checkpoint)
@@ -314,9 +318,12 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	if checkpoint.NextOffset != m.Size {
 		t.Fatal("upload checkpoint is incomplete")
 	}
+	assertUploadUsage(t, send, "ready", 1, m.Size)
 	var op localruntime.Operation
 	send("POST", target+"/submit", writer, "", 201, &op)
 	assertHidden(list)
+	assertUploadUsage(t, send, "submitted", 1, m.Size)
+	send("POST", workspaceUploadQuotaTestRoute+"/prune", "admin", "", 200, nil)
 	send("POST", target+"/submit", writer, "", 201, nil)
 	send("DELETE", target, writer, "", 409, nil)
 	send("DELETE", target+"?checkpoint="+url.QueryEscape(fmt.Sprintf("%d@%s", checkpoint.NextOffset, checkpoint.ExpiresAt.Format(time.RFC3339Nano))), writer, "", 409, nil)
@@ -360,6 +367,15 @@ func assertWorkspaceUpload(t *testing.T, source io.ReaderAt, size int64, explici
 	}
 	if written != size || fmt.Sprintf("%x", sum.Sum(nil)) != m.SHA256 {
 		t.Fatal("site content differs from approved binary input")
+	}
+	if quotaManaged {
+		assertUploadUsage(t, send, "reclaimable", 1, m.Size)
+		var outcome map[string]int64
+		send("POST", workspaceUploadQuotaTestRoute+"/prune", "admin", "", 200, &outcome)
+		if outcome["terminal_parts"] != (m.Size+delivery.WorkspaceRangeBytes-1)/delivery.WorkspaceRangeBytes || outcome["expired"] != 0 {
+			t.Fatalf("终态清理结果异常 %+v", outcome)
+		}
+		assertUploadUsage(t, send, "reclaimable", 0, 0)
 	}
 	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_local_workspace_uploads SET expires_at=statement_timestamp()-interval '1 second'
 		WHERE (tenant_id,project_id,connector_id,upload_id)=('tenant','project','site',$1)`, m.ID); err != nil {

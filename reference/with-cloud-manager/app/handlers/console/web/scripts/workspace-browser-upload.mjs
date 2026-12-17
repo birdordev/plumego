@@ -38,6 +38,8 @@ export async function runBrowserUpload(browser, base, connector, token, dir) {
     }
     return route.continue({ headers })
   })
+  await context.route(new URL('/v1/tenants/tenant/projects/project/file-workspace-upload-quota', base).href + '**',
+    (route) => route.continue({ headers: { ...route.request().headers(), authorization: 'Bearer ' + token } }))
   let page = await context.newPage()
   const button = (name) => page.getByRole('button', { name, exact: true })
   const upload = async (files) => {
@@ -80,6 +82,17 @@ export async function runBrowserUpload(browser, base, connector, token, dir) {
     await progress.waitFor()
     assert.equal(await progress.getAttribute('value'), String(2 * chunk))
     await page.getByText('Queued for transfer.', { exact: false }).waitFor()
+    await button('Project upload quota').click()
+    await page.getByText('Queued 1 / 256 · Transferring 1 · Ready to submit 0 · Submitted 0').waitFor()
+    const clean = button('Reclaim upload storage')
+    page.once('dialog', (dialog) => dialog.dismiss())
+    await clean.click()
+    page.once('dialog', (dialog) => dialog.accept())
+    await clean.click()
+    await page.getByText('Removed 1 expired records and 0 encrypted parts from finished operations.').waitFor()
+    await page.getByText('Expired records 0', { exact: false }).waitFor()
+    assert.equal(await clean.isDisabled(), true)
+    await button('Project upload quota').click()
     await button('Refresh upload progress').click()
     await button('Select unfinished uploads').click()
     await button('Resume selected uploads (2)').click()

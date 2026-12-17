@@ -94,7 +94,7 @@ func testWorkspaceBrowser(t *testing.T, action string) {
 	agentAPI := httptest.NewTLSServer(api)
 	t.Cleanup(agentAPI.Close)
 	watchWorkspaceEditFixture(t, agentAPI, fixture.config)
-	awaitWorkspaceWritePolicy(t, func(method, path, actor, body string, status int, result any) {
+	site := awaitWorkspaceWritePolicy(t, func(method, path, actor, body string, status int, result any) {
 		send(method, path, actor, body, status, result)
 	}, false, permission, func(site localruntime.WorkspaceSource) bool {
 		switch permission {
@@ -146,6 +146,10 @@ func testWorkspaceBrowser(t *testing.T, action string) {
 		return
 	}
 	if action == "upload" {
+		expired := localruntime.WorkspaceUploadManifest{ID: "93af282a-bfa4-4043-91ea-6844e876a6c1", Workspace: site.Name, Generation: site.Generation,
+			Path: "expired.bin", Size: 0, SHA256: fmt.Sprintf("%x", sha256.Sum256(nil)), KeySHA256: fmt.Sprintf("%x", sha256.Sum256(site.WritePublicKey))}
+		send("POST", editWorkspace+"/uploads", "admin", workspaceJSON(t, expired), 201, nil)
+		diagnosticExec(t, db, `UPDATE cmp_local_workspace_uploads SET expires_at=statement_timestamp()-interval '1 second' WHERE upload_id=$1`, expired.ID)
 		ids := runWorkspaceBrowser(t, module, browserAPI.URL, tokens["admin"], t.TempDir(), action, 2)
 		verifyWorkspaceBrowserUploads(t, send, root, ids)
 		return

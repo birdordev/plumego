@@ -8,20 +8,33 @@ import (
 	dbutil "github.com/birdordev/plumego/store/db"
 
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/migrations"
 )
 
 const WorkspaceUploadQuotaMigration = "0428_local_workspace_upload_quota"
 
 const maxWorkspaceUploadQuotaRevision = 1<<53 - 1
 
+type workspaceUploadUsage struct {
+	Queued           int64 `json:"queued"`
+	Transferring     int64 `json:"transferring"`
+	Ready            int64 `json:"ready"`
+	Submitted        int64 `json:"submitted"`
+	Expired          int64 `json:"expired"`
+	Reclaimable      int64 `json:"reclaimable"`
+	ReclaimableBytes int64 `json:"reclaimable_bytes"`
+	QueueLimit       int64 `json:"queue_limit"`
+}
+
 type workspaceUploadQuotaState struct {
-	Revision      int64 `json:"revision"`
-	SessionLimit  int64 `json:"session_limit"`
-	ByteLimit     int64 `json:"byte_limit"`
-	Active        int64 `json:"active"`
-	ReservedBytes int64 `json:"reserved_bytes"`
-	MaxSessions   int64 `json:"max_sessions"`
-	MaxBytes      int64 `json:"max_bytes"`
+	Usage         *workspaceUploadUsage `json:"usage,omitempty"`
+	Revision      int64                 `json:"revision"`
+	SessionLimit  int64                 `json:"session_limit"`
+	ByteLimit     int64                 `json:"byte_limit"`
+	Active        int64                 `json:"active"`
+	ReservedBytes int64                 `json:"reserved_bytes"`
+	MaxSessions   int64                 `json:"max_sessions"`
+	MaxBytes      int64                 `json:"max_bytes"`
 }
 
 type workspaceUploadQuotaChange struct {
@@ -30,7 +43,7 @@ type workspaceUploadQuotaChange struct {
 	ByteLimit    *int64 `json:"byte_limit"`
 }
 
-func readWorkspaceUploadQuota(ctx context.Context, tx *sql.Tx, scope identity.Scope) (workspaceUploadQuotaState, error) {
+func readWorkspaceUploadQuota(ctx context.Context, tx *sql.Tx, scope identity.Scope, details bool) (workspaceUploadQuotaState, error) {
 	state := workspaceUploadQuotaState{
 		SessionLimit: workspaceUploadQuota, ByteLimit: workspaceUploadByteQuota,
 		MaxSessions: workspaceUploadQuota, MaxBytes: workspaceUploadByteQuota,
@@ -40,32 +53,24 @@ func readWorkspaceUploadQuota(ctx context.Context, tx *sql.Tx, scope identity.Sc
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return state, err
 	}
-	err = tx.QueryRowContext(ctx, `WITH existing AS (
-		SELECT (u.manifest->>'size')::bigint AS size,
-		u.expires_at>statement_timestamp() AND NOT EXISTS (
-			SELECT FROM cmp_local_operations o
-			WHERE (o.tenant_id,o.project_id,o.connector_id,o.operation_id)=(u.tenant_id,u.project_id,u.connector_id,u.upload_id)
-			AND o.status IN ('succeeded','rejected','uncertain','cancelled')
-		) AS active,
-		EXISTS (
-			SELECT FROM cmp_local_workspace_upload_parts p
-			WHERE (p.tenant_id,p.project_id,p.connector_id,p.upload_id)=(u.tenant_id,u.project_id,u.connector_id,u.upload_id)
-		) AS has_parts
-		FROM cmp_local_workspace_uploads u WHERE (u.tenant_id,u.project_id)=($1,$2) AND NOT u.queued
-	)
-	SELECT count(*) FILTER (WHERE active), COALESCE(sum(size) FILTER (WHERE active OR has_parts),0) FROM existing`,
-		scope.Tenant, scope.Project).Scan(&state.Active, &state.ReservedBytes)
+	usage := workspaceUploadUsage{QueueLimit: maxQueuedPerProject}
+	err = tx.QueryRowContext(ctx, migrations.LocalWorkspaceUploadUsage(), scope.Tenant, scope.Project, details).
+		Scan(&state.Active, &state.ReservedBytes, &usage.Queued, &usage.Transferring, &usage.Ready, &usage.Submitted,
+			&usage.Expired, &usage.Reclaimable, &usage.ReclaimableBytes)
+	if details {
+		state.Usage = &usage
+	}
 	return state, err
 }
 
-func (s Store) workspaceUploadQuota(ctx context.Context, token string, scope identity.Scope) (workspaceUploadQuotaState, error) {
+func (s Store) workspaceUploadQuota(ctx context.Context, token string, scope identity.Scope, details bool) (workspaceUploadQuotaState, error) {
 	var state workspaceUploadQuotaState
 	err := s.read(ctx, token, scope, func(tx *sql.Tx, actor identity.Scope) error {
 		if _, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.Manage); err != nil {
 			return err
 		}
 		var err error
-		state, err = readWorkspaceUploadQuota(ctx, tx, scope)
+		state, err = readWorkspaceUploadQuota(ctx, tx, scope, details)
 		return err
 	})
 	return state, err
@@ -85,7 +90,7 @@ func (s Store) changeWorkspaceUploadQuota(ctx context.Context, token string, sco
 		if err != nil {
 			return err
 		}
-		state, err = readWorkspaceUploadQuota(ctx, tx, scope)
+		state, err = readWorkspaceUploadQuota(ctx, tx, scope, false)
 		if err != nil {
 			return err
 		}

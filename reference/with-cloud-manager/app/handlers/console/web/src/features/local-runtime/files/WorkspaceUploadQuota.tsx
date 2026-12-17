@@ -4,11 +4,13 @@ import { useMonitorRead } from '@/shared/api/useMonitorRead'
 import { consoleLocale, translate } from '@/shared/i18n/runtime'
 import { projectURL } from '@/features/session/project'
 import { changeWorkspaceUploadQuota, readWorkspaceUploadQuota, type WorkspaceUploadQuota as Quota } from './workspace-upload-quota'
+import { WorkspaceUploadUsage } from './WorkspaceUploadUsage'
 
 const mebibyte = 1024 * 1024
 
 export function WorkspaceUploadQuota() {
   const [refresh, setRefresh] = useState(0)
+  const [saved, setSaved] = useState(false)
   const target = projectURL() + '/file-workspace-upload-quota'
   const result = useMonitorRead(target, readWorkspaceUploadQuota, 20_000, refresh)
   const state = result?.data
@@ -19,10 +21,12 @@ export function WorkspaceUploadQuota() {
       <p>{translate('upload_quota.usage', state.active, state.session_limit,
         new Intl.NumberFormat(consoleLocale, { maximumFractionDigits: 7 }).format(state.reserved_bytes / mebibyte),
         new Intl.NumberFormat(consoleLocale, { maximumFractionDigits: 7 }).format(state.byte_limit / mebibyte))}</p>
+      {state.usage && <WorkspaceUploadUsage key={target} usage={state.usage} target={target} stale={!!result?.failed}
+        reload={() => { setSaved(false); setRefresh((previous) => previous + 1) }} />}
       <UploadQuotaForm key={target + '/' + state.revision} state={state} target={target}
-        reload={() => setRefresh((previous) => previous + 1)} />
+        reload={() => { setSaved(true); setRefresh((previous) => previous + 1) }} />
     </> : null}
-    {refresh ? <p role="status">{translate('upload_quota.saved')}</p> : null}
+    {saved ? <p role="status">{translate('upload_quota.saved')}</p> : null}
   </div>
 }
 

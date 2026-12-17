@@ -89,7 +89,7 @@ func (s Store) StartWorkspaceUpload(ctx context.Context, token string, scope ide
 		if err != nil {
 			return err
 		}
-		quota, err := readWorkspaceUploadQuota(ctx, tx, scope)
+		quota, err := readWorkspaceUploadQuota(ctx, tx, scope, false)
 		if err != nil {
 			return err
 		}
