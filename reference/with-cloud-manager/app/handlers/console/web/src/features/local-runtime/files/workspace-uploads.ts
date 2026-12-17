@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { request } from '@/features/session/client'
+import { ConsoleRequestError } from '@/shared/api/requests'
 import { time } from '@/shared/api/fields'
 import { translate } from '@/shared/i18n/runtime'
 import { workspaceUploadLimit, workspaceRangeSize, type WorkspaceSource } from './api'
@@ -60,13 +61,14 @@ export async function registerUploadQueue(target: string, items: UploadManifest[
 export async function sendWorkspaceUpload(draft: UploadDraft, progress: (offset: number, expiresAt: number) => Promise<void>, signal: AbortSignal) {
   const { manifest, target } = draft
   const route = target + '/uploads'
-  let checkpoint = checkedState(manifest, await request(route, { method: 'POST', body: JSON.stringify(manifest), signal }, stateSchema))
+  const checkpoint = checkedState(manifest, await request(route, { method: 'POST', body: JSON.stringify(manifest), signal }, stateSchema))
   signal.throwIfAborted()
+  if (checkpoint.queued || checkpoint.submitted) throw new Error(translate('workspace_files.upload_draft_changed'))
   const expiresAt = Date.parse(checkpoint.expires_at)
-  await progress(checkpoint.next_offset, expiresAt)
-  while (checkpoint.next_offset < manifest.size) {
+  let offset = checkpoint.next_offset
+  await progress(offset, expiresAt)
+  while (offset < manifest.size) {
     signal.throwIfAborted()
-    const offset = checkpoint.next_offset
     const end = Math.min(offset + workspaceRangeSize, manifest.size)
     if (draft.part?.offset !== offset) {
       const raw = new Uint8Array(await draft.file.slice(offset, end).arrayBuffer())
@@ -76,11 +78,32 @@ export async function sendWorkspaceUpload(draft: UploadDraft, progress: (offset:
       draft.part = { offset, sealed: await sealWorkspaceBody(draft.recipient, info, raw) }
     }
     signal.throwIfAborted()
-    checkpoint = await request(route + '/' + manifest.id, { method: 'PUT', body: JSON.stringify(draft.part), signal }, stateSchema)
+    await sendPart(draft, draft.part, end, checkpoint.expires_at, signal)
     signal.throwIfAborted()
-    if (checkpoint.id !== manifest.id || checkpoint.next_offset !== end) throw new Error(translate('workspace_files.invalid_result'))
+    offset = end
     draft.part = undefined
     await progress(end, expiresAt)
+  }
+}
+
+async function sendPart({ manifest, target }: UploadDraft, part: Chunk, end: number, expires: string, signal: AbortSignal) {
+  let state
+  try {
+    state = await request(target + '/uploads/' + manifest.id, { method: 'PUT', body: JSON.stringify(part), signal }, stateSchema)
+  } catch (error) {
+    signal.throwIfAborted()
+    if (error instanceof ConsoleRequestError && error.status < 500) throw error
+    // 回执丢失时只读核对，不重新加密或重发。保留服务端时间戳的全部精度。
+    try {
+      state = await getWorkspaceUpload(target, manifest, signal)
+    } catch (failure) {
+      signal.throwIfAborted()
+      throw new AggregateError([error, failure], failure instanceof Error ? failure.message : translate('workspace_files.invalid_result'))
+    }
+    if (state.next_offset === part.offset) throw error
+  }
+  if (state.id !== manifest.id || state.next_offset !== end || state.queued || state.submitted || state.expires_at !== expires) {
+    throw new Error(translate('workspace_files.upload_draft_changed'))
   }
 }
 

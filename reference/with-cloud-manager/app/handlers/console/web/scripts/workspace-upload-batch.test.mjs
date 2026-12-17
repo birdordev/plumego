@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'window', { value: { location }, configurable:
 after(() => { delete globalThis.location; delete globalThis.window })
 
 const cache = await mkdtemp(join(tmpdir(), 'plumego-upload-batch-test.'))
-let readUploadStatuses, ConsoleRequestError, discardUploadSelection
+let sendWorkspaceUpload, readUploadStatuses, ConsoleRequestError, discardUploadSelection
 let queueWorkspaceUploads, prepareUploadBatch, transferQueuedUpload, workspaceUploadBatchLimit, createWorkspaceKey, submitUploadSelection, requestWorkspaceUploadApproval
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
@@ -21,6 +21,7 @@ try {
     ;({ queueWorkspaceUploads, prepareUploadBatch, transferQueuedUpload, workspaceUploadBatchLimit } =
       await server.ssrLoadModule(folder + 'workspace-upload-batch.ts'))
     ;({ discardUploadSelection } = await server.ssrLoadModule(folder + 'workspace-upload-discard.ts'))
+    ;({ sendWorkspaceUpload } = await server.ssrLoadModule(folder + 'workspace-uploads.ts'))
     ;({ readUploadStatuses } = await server.ssrLoadModule(folder + 'workspace-upload-status.ts'))
     ;({ ConsoleRequestError } = await server.ssrLoadModule('/src/shared/api/requests.ts'))
     ;({ createWorkspaceKey } = await server.ssrLoadModule(folder + 'workspace-crypto.ts'))
@@ -83,6 +84,43 @@ const approvalID = '7d9b86c6-773f-4db4-b665-c2e614de0611'
 const approvalDraft = { manifest: { id: approvalID, path: 'release.tar', size: 6 }, expiresAt: Date.now() + 60_000 }
 const approvalStatus = (offset, submitted = false) => Response.json({
   data: { id: approvalID, next_offset: offset, submitted, expires_at: new Date(approvalDraft.expiresAt).toISOString() },
+})
+
+test('分段回执丢失时只核对一次，不能跨草稿期限或跳过限流', async (t) => {
+  const expires = '2030-01-01T00:00:00.123456Z'
+  const snapshot = (offset, extra) => Response.json({
+    data: { id: approvalID, next_offset: offset, submitted: false, expires_at: expires, ...extra },
+  })
+  for (const [name, response, read, success] of [
+    ['网络断开但已持久化', () => { throw new Error('offline') }, () => snapshot(6), true],
+    ['服务端错误但已持久化', () => new Response(null, { status: 503 }), () => snapshot(6), true],
+    ['尚未写入', () => new Response(null, { status: 502 }), () => snapshot(0)],
+    ['期限变化', () => new Response(null, { status: 502 }), () => snapshot(6, { expires_at: '2030-01-01T00:00:00.123457Z' })],
+    ['已提交', () => new Response(null, { status: 502 }), () => snapshot(6, { submitted: true })],
+    ['只读失败', () => new Response(null, { status: 502 }), () => new Response(null, { status: 403 })],
+    ['权限拒绝', () => new Response(null, { status: 403 })],
+    ['限流', () => new Response(null, { status: 429 })],
+    ['成功回执编号冲突', () => snapshot(6, { id: crypto.randomUUID() })],
+    ['主动暂停', (job) => { job.abort(); throw job.signal.reason }],
+  ]) {
+    await t.test(name, async (t) => {
+      const job = new AbortController()
+      const progress = [], methods = []
+      const draft = { ...approvalDraft, target, part: { offset: 0, sealed: {} } }
+      t.mock.method(globalThis, 'fetch', async (_path, { method }) => {
+        methods.push(method)
+        if (method === 'POST') return snapshot(0)
+        if (method === 'PUT') return response(job)
+        return read()
+      })
+      const result = sendWorkspaceUpload(draft, async (offset) => { progress.push(offset) }, job.signal)
+      if (success) await result
+      else await assert.rejects(result)
+      assert.deepEqual(methods, read ? ['POST', 'PUT', 'GET'] : ['POST', 'PUT'])
+      assert.deepEqual(progress, success ? [0, 6] : [0])
+      assert.equal(Boolean(draft.part), !success)
+    })
+  }
 })
 
 test('leaves unfinished uploads untouched when requesting approvals', async (t) => {

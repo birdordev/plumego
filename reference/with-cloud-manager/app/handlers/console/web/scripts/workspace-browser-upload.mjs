@@ -11,6 +11,8 @@ export async function runBrowserUpload(browser, base, connector, token, dir) {
   const offsets = []
   const discarded = new Set()
   let interrupted = false
+  let lostResponse
+  let confirmed = false
   await context.route(new URL(connector, base).href + '/**', async (route) => {
     const request = route.request()
     const headers = { ...request.headers(), authorization: 'Bearer ' + token }
@@ -25,9 +27,16 @@ export async function runBrowserUpload(browser, base, connector, token, dir) {
       discarded.add(request.url())
       return route.fulfill({ response })
     }
+    if (request.method() === 'GET' && request.url() === lostResponse && !interrupted) confirmed = true
     if (request.method() === 'PUT' && request.url().includes('/uploads/')) {
       const { offset } = request.postDataJSON()
       offsets.push(offset)
+      if (!lostResponse && offset === 0 && request.postDataJSON().sealed.data.length > chunk) {
+        lostResponse = request.url()
+        const response = await route.fetch({ headers })
+        assert.equal(response.ok(), true)
+        return route.fulfill({ status: 502, json: {} })
+      }
       if (offset === chunk && !interrupted) {
         interrupted = true
         // 第二段已写入，但浏览器没有拿到成功回执。
@@ -98,6 +107,7 @@ export async function runBrowserUpload(browser, base, connector, token, dir) {
     await button('Resume selected uploads (2)').click()
     await upload([{ ...large, buffer: Buffer.alloc(large.buffer.length, 98) }, small])
     await page.getByText('Select the original file with the same name and contents.').waitFor()
+    assert.equal(confirmed, true)
     assert.deepEqual(offsets, [0, chunk])
     // 更换浏览器会话密钥，同时找回未完成和未开始的草稿。
     const original = page
