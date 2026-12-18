@@ -1,8 +1,0 @@
-{
-  "workload_source.pod_stale": "Pod monitoring feed delayed",
-  "workload_source.container_unhealthy": "Container monitoring feed unhealthy",
-  "workload_source.engine_unavailable": "Container runtime unreachable",
-  "workload_source.reports_stale": "Source reports delayed",
-  "workload_source.recovered": "Workload monitoring restored",
-  "workload_source.kind": "Workload monitoring source"
-}

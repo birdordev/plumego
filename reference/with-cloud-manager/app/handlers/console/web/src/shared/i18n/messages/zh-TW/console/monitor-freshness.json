@@ -1,8 +1,0 @@
-{
-  "freshness.connector_offline": "本機連接器失聯",
-  "freshness.host_sampling_stale": "Linux 主機取樣中斷",
-  "freshness.connector_recovered": "連接器心跳已復原",
-  "freshness.host_sampling_recovered": "Linux 主機取樣已復原",
-  "freshness.monitoring_ended": "採集來源監控已結束",
-  "freshness.open_connector": "查看本機連接器"
-}

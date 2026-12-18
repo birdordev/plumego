@@ -1,7 +1,0 @@
-{
-  "delivery.cache_aof_console_empty": "This connector has no enrolled Redis or Valkey AOF recovery targets.",
-  "delivery.cache_aof_console_waiting": "The connector is checking isolation and every AOF part.",
-  "delivery.cache_aof_console_ineligible": "The enrolled AOF recovery plan has changed. Refresh the list and run preflight again.",
-  "delivery.cache_aof_console_unavailable": "The connector could not verify target isolation or the AOF artifacts.",
-  "delivery.cache_aof_console_option": "{{0}} · {{1}} · recovery point {{2}} · {{3}} shard(s)"
-}

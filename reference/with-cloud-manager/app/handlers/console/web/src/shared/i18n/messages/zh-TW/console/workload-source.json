@@ -1,8 +1,0 @@
-{
-  "workload_source.pod_stale": "Pod 監控採集逾時",
-  "workload_source.container_unhealthy": "容器監控採集異常",
-  "workload_source.engine_unavailable": "無法存取容器引擎",
-  "workload_source.reports_stale": "採集回報逾時",
-  "workload_source.recovered": "工作負載採集已復原",
-  "workload_source.kind": "工作負載採集來源"
-}

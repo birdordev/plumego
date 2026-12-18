@@ -1,8 +1,0 @@
-{
-  "project_retirement.action": "退役專案",
-  "project_retirement.no_targets": "目前沒有可發起退役的專案版本。",
-  "project_retirement.preflight": "預檢專案退役",
-  "project_retirement.ineligible": "請先停止服務並關閉開機自動啟動。已部署的專案需選擇目前安裝的版本。",
-  "project_retirement.effect": "封存服務單元並撤下所有版本的操作目錄。保留版本記錄、成品及專案資料。",
-  "project_retirement.retired": "已退役"
-}

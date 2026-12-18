@@ -1,8 +1,0 @@
-{
-  "project_retirement.action": "Retire project",
-  "project_retirement.no_targets": "No project versions are available for retirement.",
-  "project_retirement.preflight": "Preflight project retirement",
-  "project_retirement.ineligible": "Stop the service and disable startup first. For a deployed project, select the installed version.",
-  "project_retirement.effect": "Archive the service unit and withdraw operation targets for all versions. Keep version records, artifacts, and project data.",
-  "project_retirement.retired": "Retired"
-}

@@ -7,7 +7,6 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const repository = fileURLToPath(new URL('../..', import.meta.url))
-const consolePath = 'reference/with-cloud-manager/app/handlers/console/web'
 
 function workspace(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'plumego-make-test-')))
@@ -191,33 +190,6 @@ test('reference vet and test visit every standalone reference module', (t) => {
     '-C reference/first vet ./...', '-C reference/second vet ./...',
     '-C reference/first test ./...', '-C reference/second test ./...',
   ])
-})
-
-test('reference vet and test share the cloud manager console build', (t) => {
-  const w = workspace(t)
-  w.write('reference/with-cloud-manager/go.mod')
-  w.write(consolePath + '/package.json')
-  w.write(consolePath + '/package-lock.json')
-  w.stub('bin/npm', 'printf "npm %s\\n" "$*" >> "$CALLS"')
-  w.make('reference-vet', 'reference-test')
-  assert.deepEqual(w.calls(), [
-    'npm --prefix ' + consolePath + ' ci --include=dev',
-    'npm --prefix ' + consolePath + ' run build',
-    '-C reference/with-cloud-manager vet ./...', '-C reference/with-cloud-manager test ./...',
-  ])
-})
-
-test('stale embedded assets cannot mask missing console source manifests', (t) => {
-  const w = workspace(t)
-  w.write('reference/with-cloud-manager/go.mod')
-  w.write(consolePath + '/_embedded/index.html')
-  w.stub('bin/npm', 'printf "npm %s\\n" "$*" >> "$CALLS"')
-  for (const manifest of ['package.json', 'package-lock.json']) {
-    const output = w.make('reference-vet', 'reference-test', false)
-    assert.ok(output.includes('Missing cloud manager console file: ' + consolePath + '/' + manifest))
-    assert.equal(existsSync(w.callLog), false)
-    w.write(consolePath + '/' + manifest)
-  }
 })
 
 test('coverage only publishes profiles at or above the threshold', (t) => {

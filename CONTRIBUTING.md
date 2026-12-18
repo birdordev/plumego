@@ -14,8 +14,6 @@ both humans and AI coding agents working in this repository.
 - **Go 1.26+** (the version declared in `go.mod`).
 - **Make and Node.js 24** for `make check` and `make gates`. The tooling
   tests use Node.js built-ins.
-- **npm** for `make gates`. The reference checks install the cloud manager
-  console's locked dependencies and build the embedded assets.
 - **pnpm** for `make website-gates`. **golangci-lint v2** for `make lint`.
 
 ## Repository Layout
@@ -70,7 +68,7 @@ tests. Run `make cli-check` on its own to reproduce a CLI-only failure.
 
 ### Cache permissions in a sandbox
 
-If the sandbox denies writes under the default Go or npm cache paths, rerun
+If the sandbox denies writes under the default Go cache paths, rerun
 with temporary writable locations. CLI tests generate temporary Go modules,
 so their checksum database state under `GOPATH` also needs a writable path.
 
@@ -79,7 +77,6 @@ gate_cache="$(mktemp -d "${TMPDIR:-/tmp}/plumego-gates.XXXXXX")"
 GOPATH="$gate_cache/gopath" \
 GOCACHE="$gate_cache/build" \
 GOMODCACHE="$gate_cache/modules" \
-npm_config_cache="$gate_cache/npm" \
 make gates
 ```
 

@@ -228,9 +228,9 @@ func TestConformanceScanCoverageAndBudget(t *testing.T) {
 		t.Fatal("expected external contract conformance scan to find at least one caller")
 	}
 	required := map[string]bool{
-		"x/messaging/api.go":                        false,
-		"x/observability/ops/healthhttp/helpers.go": false,
-		"reference/with-cloud-manager/app/handlers/governance/project_service_accounts.go": false,
+		"x/messaging/api.go":                                   false,
+		"x/observability/ops/healthhttp/helpers.go":            false,
+		"reference/standard-service/internal/handler/items.go": false,
 	}
 	referenceFiles := 0
 	for _, path := range paths {

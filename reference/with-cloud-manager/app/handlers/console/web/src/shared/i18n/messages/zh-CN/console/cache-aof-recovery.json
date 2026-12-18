@@ -1,7 +1,0 @@
-{
-  "delivery.cache_aof_console_empty": "此连接器尚未登记 Redis 或 Valkey AOF 恢复目标。",
-  "delivery.cache_aof_console_waiting": "连接器正在检查目标隔离和所有 AOF 分段。",
-  "delivery.cache_aof_console_ineligible": "登记的 AOF 恢复计划已变化。请刷新列表并重新预检。",
-  "delivery.cache_aof_console_unavailable": "连接器无法确认目标隔离或 AOF 制品的完整性。",
-  "delivery.cache_aof_console_option": "{{0}} · {{1}} · 恢复点 {{2}} · {{3}} 个分片"
-}

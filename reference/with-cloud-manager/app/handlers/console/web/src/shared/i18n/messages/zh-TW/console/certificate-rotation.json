@@ -1,5 +1,0 @@
-{
-  "certificate_rotation.option": "{{0}} · ACME 帳號從 {{1}} 輪替至 {{2}}",
-  "certificate_rotation.previous": "舊 ACME 帳號策略",
-  "certificate_rotation.activation": "後繼帳號簽發成功後切換 TLS 入口"
-}

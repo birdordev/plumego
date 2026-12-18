@@ -5,13 +5,11 @@ BOUNDARY_CHECKS := dependency-rules cross-extension-deps agent-workflow module-m
 	reference-layout extension-maturity extension-beta-evidence public-entrypoints-sync
 TASK_TARGETS := milestone check-spec check-plan check-verify check-card new-milestone \
 	new-plan new-card new-verify run-card milestone-status
-CLOUD_MANAGER := reference/with-cloud-manager
-CLOUD_MANAGER_CONSOLE := $(CLOUD_MANAGER)/app/handlers/console/web
 export M C N TITLE ID SLUG R TASK MODULE COVERAGE_FILE
 
 .PHONY: help validate-diff validate-diff-dry bundle $(TASK_TARGETS) \
 	gates go-gates check boundary-check api-check doc-check fmt fmt-check vet lint test test-race \
-	reference-vet reference-test cloud-manager-console cloud-manager-postgres-check stable-coverage cli-check website-check-generated \
+	reference-vet reference-test stable-coverage cli-check website-check-generated \
 	website-gates website-sync setup-hooks tooling-test pre-push-check
 
 help: ## Show available commands
@@ -58,10 +56,6 @@ pre-push-check: ## Run the same quick checks for every branch
 
 tooling-test: ## Test repository command orchestration in isolation
 	node --test internal/tools/task-workflow-test.mjs \
-		$(CLOUD_MANAGER)/scripts/check-postgres-test-report.test.mjs \
-		$(CLOUD_MANAGER)/app/integration/cloud/testdata/kubernetes-site-inventory-fixture.test.mjs \
-		$(CLOUD_MANAGER)/deploy/inventory-event-function/inventory_event.test.js \
-		$(CLOUD_MANAGER)/app/delivery/static-site/serve.test.cjs \
 		reference/with-scheduler/release-gate.test.mjs reference/with-scheduler/certify-capacity.test.mjs
 
 boundary-check: ## Validate repository boundaries and manifests
@@ -76,24 +70,11 @@ doc-check: ## Compile and run documentation snippets
 
 reference-vet: ## Run go vet for standalone reference modules
 reference-test: ## Test standalone reference modules
-reference-vet reference-test: $(if $(wildcard $(CLOUD_MANAGER)/go.mod),cloud-manager-console)
+reference-vet reference-test:
 	@set -e; for mod in reference/*/go.mod; do \
 	  dir=$$(dirname "$$mod"); echo "==> $$dir"; \
 	  go -C "$$dir" $(patsubst reference-%,%,$@) ./...; \
 	done
-
-cloud-manager-console: ## Build the console assets embedded in cloud-manager
-	@for manifest in package.json package-lock.json; do \
-	  file="$(CLOUD_MANAGER_CONSOLE)/$$manifest"; \
-	  if [ ! -f "$$file" ]; then printf 'Missing cloud manager console file: %s\n' "$$file" >&2; exit 1; fi; \
-	done
-	npm --prefix "$(CLOUD_MANAGER_CONSOLE)" ci --include=dev
-	npm --prefix "$(CLOUD_MANAGER_CONSOLE)" run build
-
-cloud-manager-postgres-check: ## Run the cloud manager race suite with mandatory PostgreSQL evidence
-	@test -n "$$CLOUD_MANAGER_TEST_DATABASE_URL" || { printf '%s\n' 'CLOUD_MANAGER_TEST_DATABASE_URL is required'; exit 1; }
-	$(MAKE) -j1 cloud-manager-console
-	@bash -o pipefail -c 'go -C "$(CLOUD_MANAGER)" test -json -race -count=1 -p 4 -parallel 3 -timeout 65m ./... | tee -- "$${CLOUD_MANAGER_POSTGRES_TEST_REPORT:-/dev/null}" | node "$(CLOUD_MANAGER)/scripts/check-postgres-test-report.mjs"'
 
 stable-coverage: ## Require 90% stable coverage; optionally save COVERAGE_FILE=<path>
 	@set -e; tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/plumego-coverage.XXXXXX"); \

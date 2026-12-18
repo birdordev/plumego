@@ -1,6 +1,0 @@
-{
-  "quarantine.title": "隔離站點檔案",
-  "quarantine.isolated": "檔案已封存隔離",
-  "quarantine.not_dispatched": "隔離操作未取得寫入授權",
-  "quarantine.impact": "隔離會移除站點原路徑中的檔案。請先暫停寫入該檔案的程序。"
-}

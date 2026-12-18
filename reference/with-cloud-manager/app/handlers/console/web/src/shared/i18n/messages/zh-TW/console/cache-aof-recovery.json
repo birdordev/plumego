@@ -1,7 +1,0 @@
-{
-  "delivery.cache_aof_console_empty": "此連接器尚未登記 Redis 或 Valkey AOF 復原目標。",
-  "delivery.cache_aof_console_waiting": "連接器正在檢查目標隔離和所有 AOF 分段。",
-  "delivery.cache_aof_console_ineligible": "登記的 AOF 復原計畫已變更。請重新整理清單並再次預檢。",
-  "delivery.cache_aof_console_unavailable": "連接器無法確認目標隔離或 AOF 成品的完整性。",
-  "delivery.cache_aof_console_option": "{{0}} · {{1}} · 復原點 {{2}} · {{3}} 個分片"
-}
