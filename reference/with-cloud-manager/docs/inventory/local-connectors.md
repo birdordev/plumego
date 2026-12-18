@@ -64,7 +64,7 @@ cloud-manager local-connectors watch TENANT PROJECT dev-mac /absolute/private/co
 - `docker` 可独立配置。使用受信任的本机操作查询目标 socket 及 Docker Engine ID，再录入配置。盘点只访问该 Unix socket，读取已批准 Compose 项目的容器、服务、网络和卷。项目及服务归集使用 Compose 标签。没有对应标签的外部卷和网络不进入项目快照。 [Docker Engine API](https://docs.docker.com/reference/api/engine/)
 - `colima` 和 `lima` 可分别配置或同时配置。Lima 使用相同的 `binary` 和 `names` 字段，执行 `limactl list --format json`。订阅范围由本机配置限定。配置 `colima_profile` 后，Docker Engine 归属该 Colima profile。 [Colima Profiles](https://colima.run/docs/profiles/) · [Lima CLI](https://lima-vm.io/docs/reference/limactl/)
 - 本机进程归集所有已配置来源，校验通过后一次提交完整快照。任一来源失联、Engine 身份不符或数据不完整时发送心跳，保留原快照及其时间。已知的离线虚拟机如需单独更新状态，可以将虚拟机和 Docker 配置分配给独立连接器。每轮结束后等待 20 秒。收到项目权限拒绝或连接器撤销时停止。
-- 控制台「资源 → 本地资源」显示最近心跳、最近盘点及父资源关系。虚拟机容量显示已配置 CPU、内存和磁盘，容量未知时保留未知状态。
+- 控制台「基础设施 → 本地资源」显示最近心跳、最近盘点及父资源关系。虚拟机容量显示已配置 CPU、内存和磁盘，容量未知时保留未知状态。
 
 ## 网站访问统计
 
@@ -97,7 +97,7 @@ log_format plumego_traffic escape=json
 access_log /absolute/private/access.jsonl plumego_traffic;
 ```
 
-控制台在「资源 → 本地资源 → 连接器详情 → 网站访问统计」展示 1 小时、24 小时和 7 天的趋势与路由聚合。页面浏览量只计返回 HTML 的 2xx GET，默认排除 `/readyz`、`/healthz` 和显式配置的精确路径。P50、P95 展示直方图区间的上界，超过最后一个区间时显示大于 30 秒。慢请求阈值为 1 秒。Nginx 字节数含 HTTP 请求和响应头，Caddy 统计请求体和响应体。路由统计使用配置标签，未归类路径合并为「其他路由」。
+控制台在「基础设施 → 本地资源 → 连接器详情 → 网站访问统计」展示 1 小时、24 小时和 7 天的趋势与路由聚合。页面浏览量只计返回 HTML 的 2xx GET，默认排除 `/readyz`、`/healthz` 和显式配置的精确路径。P50、P95 展示直方图区间的上界，超过最后一个区间时显示大于 30 秒。慢请求阈值为 1 秒。Nginx 字节数含 HTTP 请求和响应头，Caddy 统计请求体和响应体。路由统计使用配置标签，未归类路径合并为「其他路由」。
 
 点击路由排行中的路由标签，可查看它在所选窗口内的请求、流量、错误、规则拦截总数与 P50／P95。30 天和 90 天使用 UTC 日归档，规则名称排行仅在全站视图展示。路由排行在筛选时仍显示全站，方便切换对照。HTTP 查询参数 `route` 使用相同的标签，未归类路由用 `other`，标签在该站点和窗口内没有数据时返回空趋势。
 

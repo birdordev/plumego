@@ -9,7 +9,31 @@ function hasConsole(session: Session) {
   return nativeConsole || nativeSerial
 }
 
+const loadSite = () => import('@/features/local-runtime/SitePage')
+
+function sitePage(title: string, area: Parameters<Awaited<ReturnType<typeof loadSite>>['default']>[0]['area']) {
+  return projectPage(title, loadSite,
+    (context) => ({ ...projectProps(context), ...adminProps(context), project: context.session.project.id,
+      filters: context.filters, commitFilters: context.commitFilters, area }))
+}
+
 export const resourceRoutes = {
+  'site-hosts': sitePage(translate('site.site-hosts'), 'site-hosts'),
+  'site-kiri': sitePage(translate('site.site-kiri'), 'site-kiri'),
+  'site-clusters': sitePage(translate('site.site-clusters'), 'site-clusters'),
+  'site-k3s': sitePage(translate('site.site-k3s'), 'site-k3s'),
+  'site-compose': sitePage(translate('site.site-compose'), 'site-compose'),
+  'site-web': sitePage(translate('site.site-web'), 'site-web'),
+  'site-git': sitePage(translate('site.site-git'), 'site-git'),
+  'site-preview': sitePage(translate('site.site-preview'), 'site-preview'),
+  'site-machines': sitePage(translate('site.site-machines'), 'site-machines'),
+  'site-templates': sitePage(translate('site.site-templates'), 'site-templates'),
+  'site-domains': sitePage(translate('site.site-domains'), 'site-domains'),
+  'site-share': sitePage(translate('site.site-share'), 'site-share'),
+  'site-databases': sitePage(translate('site.site-databases'), 'site-databases'),
+  'site-files': sitePage(translate('site.site-files'), 'site-files'),
+  'site-backup': sitePage(translate('site.site-backup'), 'site-backup'),
+  'site-store': sitePage(translate('site.store'), 'site-store'),
   overview: projectPage(translate('ui.project_overview'), () => import('@/features/overview/OverviewPage'),
     (context) => ({ ...projectProps(context), ...adminProps(context),
       link: context.link, expireSession: context.expireSession,

@@ -5,6 +5,9 @@ import { request } from 'node:http'
 import { isAbsolute } from 'node:path'
 
 const [action, socketPath, image, ...extra] = process.argv.slice(2)
+const windows = process.platform === 'win32'
+const prefix = '\\\\.\\pipe\\'
+const pipeName = socketPath?.startsWith(prefix) ? socketPath.slice(prefix.length) : ''
 const marker = 'plumego-kiri-identity'
 const instance = 'dev.plumego.kiri.instance'
 const limits = 'dev.plumego.kiri.limits'
@@ -31,8 +34,8 @@ function read(path) {
 }
 
 function docker(...args) {
-  return execFileSync('docker', ['--host', 'unix://' + socketPath, ...args], {
-    env: { PATH: process.env.PATH, HOME: process.env.HOME },
+  return execFileSync('docker', ['--host', windows ? 'npipe:////./pipe/' + pipeName : 'unix://' + socketPath, ...args], {
+    env: { ...(windows ? {SystemRoot:process.env.SystemRoot,USERPROFILE:process.env.USERPROFILE}:{}), PATH: process.env.PATH, HOME: process.env.HOME },
     encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'],
   }).trim()
 }
@@ -45,7 +48,7 @@ async function inspect() {
 }
 
 async function main() {
-  if (!['status', 'enroll'].includes(action) || !socketPath || !isAbsolute(socketPath) ||
+  if (!['status', 'enroll'].includes(action) || !socketPath || !isAbsolute(socketPath) || (windows && !/^[a-zA-Z0-9_-]{1,80}$/.test(pipeName)) ||
     extra.length || (image && (action !== 'enroll' || !/^sha256:[0-9a-f]{64}$/.test(image)))) {
     console.error('用法：node scripts/kiri-site.mjs status|enroll /绝对路径/docker.sock [sha256:本地探测镜像ID]')
     process.exitCode = 2

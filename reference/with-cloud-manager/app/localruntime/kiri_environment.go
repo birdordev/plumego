@@ -72,6 +72,9 @@ func (j kiriJob) environment(ctx context.Context) (string, bool) {
 	default:
 		return "", false
 	}
+	if j.Action == "machine-lease" && j.persist(j.recovery("")) != nil {
+		return "", false
+	}
 	if cmd.Run() != nil {
 		return "", true
 	}
@@ -86,7 +89,9 @@ func (j kiriJob) environment(ctx context.Context) (string, bool) {
 		return "", true
 	}
 	if j.Action == "machine-lease" {
-		if node.State.Status != "running" {
+		r := j.recovery("")
+		r.ID = node.ID
+		if j.persist(r) != nil || node.State.Status != "running" {
 			return "", true
 		}
 		select {
@@ -99,7 +104,7 @@ func (j kiriJob) environment(ctx context.Context) (string, bool) {
 			return "", true
 		}
 		after, err := j.instance(cleanup)
-		if err != nil || after.ID != "" || !j.verify(cleanup) {
+		if err != nil || after.ID != "" || !j.verify(cleanup) || j.clearRecovery() != nil {
 			return "", true
 		}
 		return "closed", true

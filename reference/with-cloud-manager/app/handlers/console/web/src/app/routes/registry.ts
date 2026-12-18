@@ -5,6 +5,22 @@ import { operationRoutes } from './operations'
 import { resourceRoutes } from './resources'
 
 export const routes = {
+  'site-hosts': resourceRoutes['site-hosts'],
+  'site-kiri': resourceRoutes['site-kiri'],
+  'site-clusters': resourceRoutes['site-clusters'],
+  'site-k3s': resourceRoutes['site-k3s'],
+  'site-compose': resourceRoutes['site-compose'],
+  'site-web': resourceRoutes['site-web'],
+  'site-git': resourceRoutes['site-git'],
+  'site-preview': resourceRoutes['site-preview'],
+  'site-machines': resourceRoutes['site-machines'],
+  'site-templates': resourceRoutes['site-templates'],
+  'site-domains': resourceRoutes['site-domains'],
+  'site-share': resourceRoutes['site-share'],
+  'site-databases': resourceRoutes['site-databases'],
+  'site-files': resourceRoutes['site-files'],
+  'site-backup': resourceRoutes['site-backup'],
+  'site-store': resourceRoutes['site-store'],
   overview: resourceRoutes.overview,
   assets: resourceRoutes.assets,
   'cloud-accounts': resourceRoutes['cloud-accounts'],

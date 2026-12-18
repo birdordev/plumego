@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -50,6 +51,8 @@ type kiriJob struct {
 	engine            dockerSource
 	client            *http.Client
 	baseline, started string
+	journal           string
+	pending           kiriRecovery
 }
 
 func kiriState(action string) string {
@@ -270,7 +273,7 @@ func (cfg collectorConfig) openKiri(name string) (*kiriJob, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return &kiriJob{kiriProfile: selected, engine: *cfg.Docker, client: client}, closeClient, nil
+	return &kiriJob{journal: cfg.OperationJournal, kiriProfile: selected, engine: *cfg.Docker, client: client}, closeClient, nil
 }
 func ValidKiriCommand(args []string) bool {
 	return len(args) == 4 && args[0] == "plan" && cleanAbsolute(args[1]) && validLabel.MatchString(args[2]) && validLabel.MatchString(args[3])
@@ -313,9 +316,20 @@ func kiriOperation(ctx context.Context, cfg collectorConfig, op Operation, execu
 	if err != nil || plan != op.Plan || gate == nil || !gate.allowed(ctx) {
 		return "", false
 	}
+	// 等待授权期间站点可能撤销或替换了配置。
+	j, release, err := cfg.openKiri(op.Plan.Target)
+	if err != nil {
+		return "", false
+	}
+	defer release()
 	latest, err := j.plan(ctx)
 	if err != nil || latest != plan {
 		return "", false
+	}
+	if j.journal != "" {
+		if _, err := os.Lstat(j.recoveryPath()); !errors.Is(err, os.ErrNotExist) {
+			return "", false
+		}
 	}
 	switch j.Action {
 	case "logs", "terminal", "files", "files-write":

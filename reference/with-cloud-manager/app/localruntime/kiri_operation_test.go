@@ -63,13 +63,17 @@ func TestKiriToolsRejectCrossOrigin(t *testing.T) {
 	}
 }
 
-func TestKiriShareLink(t *testing.T) {
-	dir := t.TempDir()
+func mockKiriTunnel(t *testing.T, dir string) string {
+	t.Helper()
 	bin := filepath.Join(dir, "kiri")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' '{\"event\":\"live\",\"url\":\"https://demo.runkiri.cloud\"}'\nexec sleep 30\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	j := kiriJob{kiriProfile: kiriProfile{Home: dir, Binary: bin, LinkFile: filepath.Join(dir, "link")}}
+	return bin
+}
+func TestKiriShareLink(t *testing.T) {
+	dir := t.TempDir()
+	j := kiriJob{kiriProfile: kiriProfile{Home: dir, Binary: mockKiriTunnel(t, dir), LinkFile: filepath.Join(dir, "link")}}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	done := make(chan bool, 1)
@@ -118,7 +122,7 @@ func TestLiveKiriOperations(t *testing.T) {
 	}
 	profile := filepath.Join(dir, "job")
 	cfg.KiriProfiles = []string{profile}
-	for _, action := range []string{"files-write", "terminal", "logs", "preview"} {
+	for _, action := range []string{"files-write", "terminal", "logs", "preview", "share"} {
 		t.Run(action, func(t *testing.T) {
 			l, err := net.Listen("tcp4", "127.0.0.1:0")
 			if err != nil {
@@ -128,7 +132,11 @@ func TestLiveKiriOperations(t *testing.T) {
 			addr := "http://" + l.Addr().String()
 			_ = l.Close()
 			p := kiriProfile{Name: "test", Version: "v1", Action: action, Target: "kiri-test-web-1", Home: home, Binary: filepath.Join(home, "unused"), Docker: docker, Seconds: 30, User: 65532, Directory: "/tmp", Port: port, PasswordFile: keyPath}
-			if action == "preview" {
+			if action == "share" {
+				p.Binary = mockKiriTunnel(t, dir)
+				p.LinkFile = filepath.Join(dir, "link")
+			}
+			if action == "preview" || action == "share" {
 				p.Git = "/usr/bin/git"
 				p.Repository = filepath.Join(home, "fixture")
 				p.Commit = os.Getenv("CMP_TEST_KIRI_COMMIT")
@@ -172,6 +180,29 @@ func TestLiveKiriOperations(t *testing.T) {
 				if err == nil {
 					b, _ := io.ReadAll(res.Body)
 					_ = res.Body.Close()
+					if action == "share" {
+						if res.StatusCode != http.StatusUnauthorized {
+							t.Fatal("anonymous access", res.StatusCode)
+						}
+						if _, err := privateFile(p.LinkFile, 256); err != nil {
+							continue
+						}
+						req, err := http.NewRequestWithContext(ctx, "GET", addr, nil)
+						if err != nil {
+							t.Fatal(err)
+						}
+						req.SetBasicAuth("preview", key)
+						auth, err := client.Do(req)
+						if err != nil {
+							t.Fatal(err)
+						}
+						body, readErr := io.ReadAll(auth.Body)
+						_ = auth.Body.Close()
+						if readErr != nil || auth.StatusCode != 200 || !strings.Contains(string(body), "cm-preview-ok") {
+							t.Fatal("preview authentication", auth.StatusCode)
+						}
+						break
+					}
 					if res.StatusCode == 200 && (action != "preview" || strings.Contains(string(b), "cm-preview-ok")) {
 						break
 					}
@@ -184,6 +215,8 @@ func TestLiveKiriOperations(t *testing.T) {
 				}
 				req.Header.Set("Origin", addr)
 				req.Header.Set("X-Site-Key", key)
+				req.Header.Set("X-Rows", "37")
+				req.Header.Set("X-Cols", "92")
 				req.Header.Set("X-File", "sample-"+strconv.Itoa(port))
 				res, err := client.Do(req)
 				if err != nil {
@@ -204,9 +237,10 @@ func TestLiveKiriOperations(t *testing.T) {
 				}
 			case "terminal":
 				stream := request("/stream", "")
-				request("/input", "echo cm-shell-ok\nexit\n")
+				request("/resize", "")
+				request("/input", "stty size; test -t 0 && echo cm-shell-$(printf ok)\nexit\n")
 				b, _ := io.ReadAll(stream.Body)
-				if !strings.Contains(string(b), "cm-shell-ok") {
+				if !strings.Contains(string(b), "37 92") || !strings.Contains(string(b), "cm-shell-ok") {
 					t.Fatal("terminal round trip")
 				}
 			case "logs":
@@ -215,6 +249,11 @@ func TestLiveKiriOperations(t *testing.T) {
 			cancel()
 			if state := <-done; state != "closed" {
 				t.Fatal("session cleanup", state)
+			}
+			if action == "share" {
+				if _, err := os.Lstat(p.LinkFile); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("link retained")
+				}
 			}
 		})
 	}
@@ -291,5 +330,167 @@ func TestKiriEnvironmentReadback(t *testing.T) {
 				t.Fatal("unexpected k8s command")
 			}
 		})
+	}
+}
+
+func TestLiveKiriCrash(t *testing.T) {
+	home := os.Getenv("CMP_TEST_KIRI_LAB")
+	if home == "" {
+		t.Skip("需要独立实例")
+	}
+	socket := os.Getenv("CMP_TEST_KIRI_SOCKET")
+	if !cleanAbsolute(home) || socket != filepath.Join(home, ".kiri/run/docker.sock") {
+		t.Fatal("lab")
+	}
+	docker, err := exec.LookPath("docker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := os.Getenv("CMP_KIRI_CHILD")
+	child := dir != ""
+	if !child {
+		dir = t.TempDir()
+	}
+	cfg := collectorConfig{OperationJournal: dir, KiriProfiles: []string{filepath.Join(dir, "job")}, Docker: &dockerSource{Name: "test", EngineID: os.Getenv("CMP_TEST_KIRI_ID"), Socket: socket}}
+	if child {
+		lock, err := lockKiriJournal(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.Close()
+		j, release, err := cfg.openKiri("crash")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		plan, err := j.plan(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		j.preview(t.Context(), Operation{OperationInput: OperationInput{ID: "crash", Plan: plan}})
+		return
+	}
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := "http://" + l.Addr().String()
+	p := kiriProfile{Name: "crash", Version: "v1", Action: "preview", Target: "test", Home: home, Binary: filepath.Join(home, "unused"), Docker: docker, Seconds: 90, Port: l.Addr().(*net.TCPAddr).Port, Git: "/usr/bin/git", Repository: filepath.Join(home, "fixture"), Commit: os.Getenv("CMP_TEST_KIRI_COMMIT"), AppPort: 8080}
+	_ = l.Close()
+	raw, err := json.Marshal(p)
+	if err != nil || os.WriteFile(cfg.KiriProfiles[0], raw, 0600) != nil {
+		t.Fatal("profile")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestLiveKiriCrash$")
+	cmd.Env = append(os.Environ(), "CMP_KIRI_CHILD="+dir)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	client := http.Client{Timeout: time.Second}
+	for {
+		res, err := client.Get(addr)
+		if err == nil {
+			_ = res.Body.Close()
+			if res.StatusCode == 200 {
+				break
+			}
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	if lock, err := lockKiriJournal(dir); err == nil {
+		_ = lock.Close()
+		t.Fatal("concurrent recovery")
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Wait() == nil {
+		t.Fatal("expected interrupted process")
+	}
+	lock, err := lockKiriJournal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	j, release, err := cfg.openKiri(p.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	data, err := privateFile(j.recoveryPath(), 4096)
+	var record kiriRecovery
+	if err != nil || json.Unmarshal(data, &record) != nil || !validSHA(record.ID) {
+		t.Fatal("missing record")
+	}
+	stale := record
+	stale.ID = strings.Repeat("0", 64)
+	if j.reclaim(ctx, stale) {
+		t.Fatal("foreign replacement")
+	}
+	if err := cfg.recoverKiri(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.recoverKiri(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/containers/" + record.ID + "/json", "/images/" + record.Tag + "/json"} {
+		if err := dockerGet(ctx, j.client, "http://docker", path, "", new(any)); !errors.Is(err, errDockerAbsent) {
+			t.Fatal("residual", err)
+		}
+	}
+}
+
+func TestKiriTunnelParentCrash(t *testing.T) {
+	if dir := os.Getenv("CMP_KIRI_WATCH_TEST"); dir != "" {
+		j := kiriJob{kiriProfile: kiriProfile{Home: dir, Binary: filepath.Join(dir, "tunnel"), LinkFile: filepath.Join(dir, "link")}}
+		j.share(t.Context())
+		return
+	}
+	dir := t.TempDir()
+	script := `#!/bin/sh
+trap 'exit 0' TERM
+echo '{"event":"live","url":"https://sample.runkiri.cloud"}'
+while true; do echo x >> "$HOME/alive"; sleep 0.05; done
+`
+	if err := os.WriteFile(filepath.Join(dir, "tunnel"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestKiriTunnelParentCrash$")
+	cmd.Env = append(os.Environ(), "CMP_KIRI_WATCH_TEST="+dir)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pulse := filepath.Join(dir, "alive")
+	for {
+		if f, err := os.Stat(pulse); err == nil && f.Size() >= 4 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	time.Sleep(250 * time.Millisecond)
+	a, err := os.Stat(pulse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	b, err := os.Stat(pulse)
+	if err != nil || a.Size() != b.Size() {
+		t.Fatal("orphan tunnel")
 	}
 }

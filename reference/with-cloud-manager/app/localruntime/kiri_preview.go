@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -83,7 +84,11 @@ func (j kiriJob) preview(parent context.Context, op Operation) (state string, se
 			return "", false
 		}
 	}
-	tag := "cm-preview-" + digest([]byte(op.ID + op.Plan.SHA256))[:24]
+	tag := "cm-preview-" + digest([]byte(op.ID + op.Plan.SHA256))[:12] + "-" + strings.ToLower(rand.Text())
+	j.pending = j.recovery(tag)
+	if j.persist(j.pending) != nil {
+		return "", false
+	}
 	if j.build(ctx, tag) != nil {
 		return "", true
 	}
@@ -98,7 +103,7 @@ func (j kiriJob) preview(parent context.Context, op Operation) (state string, se
 		if validSHA(id) && j.docker(cleanup, "rm", "-f", "-v", id).Run() != nil {
 			state = ""
 		}
-		if j.docker(cleanup, "image", "rm", tag).Run() != nil {
+		if j.docker(cleanup, "image", "rm", tag).Run() != nil || state == "closed" && j.clearRecovery() != nil {
 			state = ""
 		}
 	}()
@@ -112,7 +117,20 @@ func (j kiriJob) preview(parent context.Context, op Operation) (state string, se
 	if err != nil || !validSHA(id) {
 		return "", true
 	}
+	j.pending.ID = id
+	if j.persist(j.pending) != nil {
+		return "", true
+	}
 	endpoint, err := j.previewEndpoint(ctx, id, tag)
+	// 冷启动时端口映射可能稍后可见，只重读，绝不重复创建。
+	for attempts := 0; err != nil && attempts < 15 && j.verify(ctx); attempts++ {
+		select {
+		case <-ctx.Done():
+			return "", true
+		case <-time.After(200 * time.Millisecond):
+		}
+		endpoint, err = j.previewEndpoint(ctx, id, tag)
+	}
 	if err != nil {
 		return "", true
 	}
@@ -190,7 +208,7 @@ func (j kiriJob) runPreview(ctx context.Context, listener net.Listener, endpoint
 				return
 			}
 			current, err := kiriKey(j.PasswordFile)
-			if err != nil || current != key {
+			if err != nil || subtle.ConstantTimeCompare(current[:], key[:]) != 1 {
 				w.WriteHeader(403)
 				stop()
 				return
@@ -225,12 +243,25 @@ func (j kiriJob) runPreview(ctx context.Context, listener net.Listener, endpoint
 func (j kiriJob) share(parent context.Context) bool {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	cmd := j.command(ctx, j.Binary, "share", strconv.Itoa(j.Port), "--no-reserve", "--json")
+	// 父进程被强杀时，管道写端由内核关闭。监护进程随即终止隧道。
+	const supervise = `"$@" </dev/null &
+pid=$!
+exec 1>&-
+read -r ignored
+kill -KILL "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null`
+	cmd := j.command(context.WithoutCancel(ctx), "/bin/sh", "-c", supervise, "kiri-watch", j.Binary, "share", strconv.Itoa(j.Port), "--no-reserve", "--json")
+	life, err := cmd.StdinPipe()
+	if err != nil {
+		return false
+	}
+	defer life.Close()
 	pipe, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
 		return false
 	}
-	defer func() { cancel(); _ = cmd.Wait() }()
+	stop := context.AfterFunc(ctx, func() { _ = life.Close() })
+	defer func() { stop(); _ = life.Close(); _ = cmd.Wait() }()
 	scanner := bufio.NewScanner(pipe)
 	var owned os.FileInfo
 	defer func() {
@@ -248,6 +279,10 @@ func (j kiriJob) share(parent context.Context) bool {
 			return false
 		}
 		if owned != nil {
+			return false
+		}
+		j.pending.Link = digest([]byte(u.String() + "\n"))
+		if j.persist(j.pending) != nil {
 			return false
 		}
 		f, err := os.OpenFile(j.LinkFile, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)

@@ -2,6 +2,22 @@ import { hostRestartFilterFields } from '@/shared/navigation/host-restart-histor
 import type { View } from '../routes/registry'
 
 const fields: Partial<Record<View, readonly string[]>> = {
+  'site-hosts': ['connector'],
+  'site-kiri': ['connector'],
+  'site-clusters': ['connector'],
+  'site-k3s': ['connector'],
+  'site-compose': ['connector'],
+  'site-web': ['connector'],
+  'site-git': ['connector'],
+  'site-preview': ['connector'],
+  'site-machines': ['connector'],
+  'site-templates': ['connector'],
+  'site-domains': ['connector'],
+  'site-share': ['connector'],
+  'site-databases': ['connector'],
+  'site-files': ['connector'],
+  'site-backup': ['connector'],
+  'site-store': ['connector'],
   assets: ['q', 'account', 'region', 'kind', 'ownership'],
   'local-runtime': ['connector', 'certificate_source', 'traffic_site', 'operation', 'delivery', ...hostRestartFilterFields],
   'pod-monitor': ['cluster', 'namespace', 'connector', 'state', 'q', 'node', 'window', 'uid', 'owner', 'sort'],

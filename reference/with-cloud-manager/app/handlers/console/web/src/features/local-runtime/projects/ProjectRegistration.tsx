@@ -1,3 +1,5 @@
+import { useContext } from 'react'
+import { GitRevision } from './GitRelease'
 import { translate } from '@/shared/i18n/runtime'
 import type { LocalOperation } from '../delivery/api'
 import { ConnectorPreflightPanel } from '../delivery/ConnectorPreflightPanel'
@@ -24,6 +26,7 @@ function registrationInput(form: FormData, target: ProjectReleaseTarget) {
 }
 
 function RegistrationFields({ connector, target, disabled }: { connector: string; target: ProjectReleaseTarget; disabled: boolean }) {
+  const revision = useContext(GitRevision)
   const policy = target.registration
   if (!policy) return null
   return <fieldset disabled={disabled}>
@@ -33,7 +36,7 @@ function RegistrationFields({ connector, target, disabled }: { connector: string
         defaultValue={policy.name_prefix} />
     </label>
     <label>{translate('pod.release_version')}
-      <input name="version" autoComplete="off" required maxLength={64} pattern={'[a-z0-9][a-z0-9._\\-]{0,63}'} />
+      <input name="version" defaultValue={revision?.commit} autoComplete="off" required maxLength={64} pattern={'[a-z0-9][a-z0-9._\\-]{0,63}'} />
     </label>
     <label>{translate('delivery.project_release_cpu_milli')}
       <input name="cpu_milli" type="number" required step={1} min={100} max={policy.limits.cpu_milli} defaultValue={policy.limits.cpu_milli} />
@@ -52,8 +55,9 @@ function RegistrationFields({ connector, target, disabled }: { connector: string
 }
 
 export function ProjectRegistration({ connector, saved }: { connector: string; saved: (operation: LocalOperation) => void }) {
+  const revision = useContext(GitRevision)
   return <ConnectorPreflightPanel connector={connector} saved={saved} api={registrationPreflight}
-    include={(target) => target.action === 'register'} extraInput={registrationInput}
+    include={(target) => target.action === 'register' && (!revision || Boolean(target.registration?.artifact_intake))} extraInput={registrationInput}
     fields={(target, disabled) => <RegistrationFields connector={connector} target={target} disabled={disabled} />}
     labels={{
       title: translate('project_registration.title'),

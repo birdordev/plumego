@@ -6,16 +6,21 @@ import { PlanDetails } from './PlanDetails'
 
 const maxPlanBytes = 16 * 1024
 
-export function SubmitPlan({ target, saved, project }: { target: string; saved: (operation: LocalOperation) => void; project?: string }) {
+export function scopedPlan(raw: string, project?: string, kiriAction?: string) {
+  if (new TextEncoder().encode(raw).byteLength > maxPlanBytes) return undefined
+  const input = parsePlan(raw)
+  if (kiriAction && (input?.plan.kind !== 'site-kiri' || input.plan.action !== kiriAction)) return undefined
+  if (project && (input?.plan.kind !== 'site-project-release' || input.plan.target !== project)) return undefined
+  return input
+}
+
+export function SubmitPlan({ target, saved, project, kiriAction }: { kiriAction?: string; target: string; saved: (operation: LocalOperation) => void; project?: string }) {
   const [value, setValue] = useState('')
   const [reading, setReading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   function parseTargetPlan(raw: string) {
-    if (new TextEncoder().encode(raw).byteLength > maxPlanBytes) return undefined
-    const input = parsePlan(raw)
-    if (project && (input?.plan.kind !== 'site-project-release' || input.plan.target !== project)) return undefined
-    return input
+    return scopedPlan(raw, project, kiriAction)
   }
 
   const plan = parseTargetPlan(value)

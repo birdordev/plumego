@@ -46,6 +46,16 @@ func runAgent(ctx context.Context, args []string, target *url.URL, output io.Wri
 		}
 		defer func() { retErr = errors.Join(retErr, journal.root.Close()) }()
 		agent.journal = journal
+		if len(cfg.KiriProfiles) > 0 {
+			lock, err := lockKiriJournal(cfg.OperationJournal)
+			if err != nil {
+				return err
+			}
+			defer lock.Close()
+			if err := cfg.recoverKiri(ctx); err != nil {
+				return err
+			}
+		}
 	}
 	feeds, err := agent.podFeeds()
 	if err != nil {

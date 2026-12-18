@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { GitRevision, matchesRevision } from './GitRelease'
+import { useContext, useState } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { translate } from '@/shared/i18n/runtime'
@@ -70,6 +71,7 @@ function RecentUploads({ target, intake, select }: {
 }
 
 function ApprovedUpload({ target, intake }: { target: string; intake: ProjectArtifactIntake }) {
+  const expected = useContext(GitRevision)
   const result = useResourceRead(target, readOperation)
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
@@ -82,6 +84,7 @@ function ApprovedUpload({ target, intake }: { target: string; intake: ProjectArt
   const proof = projectArtifactUpload.safeParse({ id, workspace: intake.workspace, generation: plan.generation,
     path: plan.resource, sha256: plan.artifact_sha256, size: plan.size })
   if (!proof.success) return <p role="alert">{translate('workspace_files.invalid_result')}</p>
+  if (expected && !matchesRevision(expected, proof.data)) return <p role="alert">{translate('site.mismatch')}</p>
   return <>
     <p role="status">{translate('project_artifact_intake.selected', plan.resource)}</p>
     <code>{plan.artifact_sha256}</code>

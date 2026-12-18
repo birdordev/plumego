@@ -7,6 +7,7 @@ import { canOpenView, routes, type View } from '../routes/registry'
 import { navigationGroups, viewPresentation } from './navigation'
 import { themeOptions, type Theme } from './useWorkspacePreferences'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
+import { filterQuery } from './workspace-filters'
 import { followWorkspaceLink } from './workspace-link'
 
 type Props = {
@@ -17,7 +18,7 @@ type Props = {
   theme: Theme
   toggleRail: () => void
   onTheme: (theme: Theme) => void
-  onView: (view: View) => void
+  onView: (view: View, filters?: string) => void
 }
 
 export function Sidebar({ session, view, filters, collapsed, theme, toggleRail, onTheme, onView }: Props) {
@@ -26,9 +27,16 @@ export function Sidebar({ session, view, filters, collapsed, theme, toggleRail, 
   const railLabel = collapsed ? translate('ui.expand_sidebar') : translate('ui.collapse_sidebar')
   const menuLabel = mobileOpen ? translate('ui.collapse_navigator') : translate('ui.expand_navigation')
 
+  function linkFilters(next: View) {
+    if (next === view) return filters
+    const query = new URLSearchParams(filters)
+    const connector = query.get('connector')
+    return connector ? filterQuery(next, new URLSearchParams({ connector })) : ''
+  }
+
   function followLink(event: MouseEvent<HTMLAnchorElement>, next: View) {
     followWorkspaceLink(event, () => {
-      onView(next)
+      onView(next, linkFilters(next))
       if (mobileOpen) {
         setMobileOpen(false)
         document.getElementById('content')?.focus()
@@ -70,7 +78,7 @@ export function Sidebar({ session, view, filters, collapsed, theme, toggleRail, 
           return visible.length ? <div className="rail-group" role={label ? 'group' : undefined} aria-label={label} key={views[0]}>
             {label && <p className="rail-group-label" aria-hidden="true">{label}</p>}
             {visible.map((name) => (
-              <a key={name} href={workspaceHref(session.project.id, name, name === view ? filters : '')} data-view={name} className="rail-link"
+              <a key={name} href={workspaceHref(session.project.id, name, linkFilters(name))} data-view={name} className="rail-link"
                 title={collapsed ? routes[name].title : undefined}
                 aria-label={routes[name].title} aria-current={name === view ? 'page' : undefined}
                 onClick={(event) => followLink(event, name)}>

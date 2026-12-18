@@ -22,8 +22,8 @@ function save(blob,name){
  const a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(blob);a.click()
  setTimeout(()=>URL.revokeObjectURL(a.href),3000)
 }
-async function call(path,body,name){
- const r=await fetch('/'+path,{method:'POST',headers:{'X-Site-Key':el('key').value,'X-File':name||''},body,redirect:'error'})
+async function call(path,body,name,headers={}){
+ const r=await fetch('/'+path,{method:'POST',headers:{...headers,'X-Site-Key':el('key').value,'X-File':name||''},body,redirect:'error'})
  if(!r.ok)throw Error();return r
 }
 function run(fn){return async()=>{try{await fn()}catch{el('status').textContent='操作失败，请核对口令、权限和会话状态'}}}
@@ -34,11 +34,25 @@ el('connect').onclick=run(async()=>{
  el('term').hidden=action!=='terminal';el('logs').hidden=action!=='logs'
  el('status').textContent='已连接';el('connect').disabled=true
  try{
+ if(action==='terminal'){await resize();observer.observe(screenEl);screenEl.focus()}
  const reader=r.body.pipeThrough(new TextDecoderStream()).getReader()
  while(true){const {done,value}=await reader.read();if(done)break;text=(text+value).slice(-524288);render()}
  el('status').textContent='连接已结束'
- }finally{el('connect').disabled=false}
+ }finally{observer.disconnect();el('connect').disabled=false}
 })
+async function resize(){
+ const cols=Math.max(10,Math.min(1000,Math.floor((screenEl.clientWidth-36)/8.43)))
+ const rows=Math.max(2,Math.min(500,Math.floor((screenEl.clientHeight-36)/22.4)))
+ await call('resize',null,'',{'X-Cols':String(cols),'X-Rows':String(rows)})
+}
+const observer=new ResizeObserver(run(resize))
+let queue=Promise.resolve()
+screenEl.onkeydown=e=>{
+ if(action!=='terminal'||!el('connect').disabled||e.isComposing||e.metaKey||e.altKey)return
+ const keys={Enter:'\r',Backspace:'\x7f',Tab:'\t',Escape:'\x1b',ArrowUp:'\x1b[A',ArrowDown:'\x1b[B',ArrowRight:'\x1b[C',ArrowLeft:'\x1b[D'}
+ const data=e.ctrlKey&&/^[a-z]$/i.test(e.key)?String.fromCharCode(e.key.toUpperCase().charCodeAt(0)-64):keys[e.key]||(e.key.length===1?e.key:'')
+ if(data){e.preventDefault();queue=queue.then(run(()=>call('input',data)))}
+}
 el('send').onclick=run(async()=>{await call('input',el('line').value+'\n');el('line').value=''})
 el('line').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)el('send').click()}
 el('pause').onclick=()=>{paused=!paused;el('pause').textContent=paused?'恢复滚动':'暂停滚动'}

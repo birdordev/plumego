@@ -30,6 +30,7 @@ type kiriTools struct {
 	failures atomic.Int32
 	mu       sync.Mutex
 	input    io.WriteCloser
+	execID   string
 }
 
 func kiriKey(path string) ([32]byte, error) {
@@ -101,7 +102,7 @@ func (t *kiriTools) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	j := t.job
 	ctx := r.Context()
 	current, err := kiriKey(j.PasswordFile)
-	if err != nil || current != t.key || !j.verify(ctx) {
+	if err != nil || subtle.ConstantTimeCompare(current[:], t.key[:]) != 1 || !j.verify(ctx) {
 		w.WriteHeader(409)
 		t.close()
 		return
@@ -113,6 +114,10 @@ func (t *kiriTools) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if r.URL.Path == "/resize" && j.Action == "terminal" {
+		t.resize(w, r)
+		return
+	}
 	if r.URL.Path == "/input" && j.Action == "terminal" {
 		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
 		if err != nil {
@@ -153,28 +158,40 @@ func (t *kiriTools) stream(parent context.Context, w http.ResponseWriter) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	j := t.job
-	cmd := j.docker(ctx, "logs", "--timestamps", "--tail", "100", "--follow", j.baseline)
+	var out io.Reader
 	if j.Action == "terminal" {
-		cmd = j.docker(ctx, "exec", "-i", "--user", strconv.Itoa(j.User), j.baseline, "/bin/sh", "-i")
-		input, err := cmd.StdinPipe()
+		stream, id, err := j.pty(ctx)
 		if err != nil {
 			w.WriteHeader(502)
 			return
 		}
 		t.mu.Lock()
-		t.input = input
+		t.input, t.execID = stream, id
 		t.mu.Unlock()
-		defer func() { t.mu.Lock(); t.input = nil; t.mu.Unlock(); _ = input.Close() }()
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		w.WriteHeader(502)
-		return
-	}
-	cmd.Stderr = cmd.Stdout
-	if cmd.Start() != nil {
-		w.WriteHeader(502)
-		return
+		stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
+		defer func() {
+			t.mu.Lock()
+			t.input, t.execID = nil, ""
+			t.mu.Unlock()
+			if stop() {
+				_ = stream.Close()
+			}
+		}()
+		out = stream
+	} else {
+		cmd := j.docker(ctx, "logs", "--timestamps", "--tail", "100", "--follow", j.baseline)
+		pipe, err := cmd.StdoutPipe()
+		if err != nil {
+			w.WriteHeader(502)
+			return
+		}
+		cmd.Stderr = cmd.Stdout
+		if cmd.Start() != nil {
+			w.WriteHeader(502)
+			return
+		}
+		defer func() { cancel(); _ = cmd.Wait() }()
+		out = pipe
 	}
 	controller := http.NewResponseController(w)
 	_ = controller.Flush()
@@ -188,7 +205,7 @@ func (t *kiriTools) stream(parent context.Context, w http.ResponseWriter) {
 			case <-tick.C:
 				current, err := kiriKey(j.PasswordFile)
 				v, check := j.instance(ctx)
-				if err != nil || current != t.key || check != nil || v.ID != j.baseline || v.State.StartedAt != j.started || !j.verify(ctx) {
+				if err != nil || subtle.ConstantTimeCompare(current[:], t.key[:]) != 1 || check != nil || v.ID != j.baseline || v.State.StartedAt != j.started || !j.verify(ctx) {
 					cancel()
 					return
 				}
@@ -210,7 +227,6 @@ func (t *kiriTools) stream(parent context.Context, w http.ResponseWriter) {
 		}
 	}
 	cancel()
-	_ = cmd.Wait()
 }
 
 func (t *kiriTools) file(ctx context.Context, w http.ResponseWriter, r *http.Request) {

@@ -1,3 +1,4 @@
+import { workspaceHref } from '@/shared/navigation/workspace-link'
 import { z } from 'zod'
 import { translate } from '@/shared/i18n/runtime'
 import { ContainerSourceLinks } from '@/features/container-monitor/ContainerSourceLinks'
@@ -31,6 +32,7 @@ export default function ContainerOperationsPage({ base, project, admin, filters,
       <div className="container-operations-switch" role="group" aria-label={translate('container_operations.runtime')}>
         {runtimes.options.map((option) => <button key={option} type="button" aria-pressed={runtime === option}
           onClick={() => update(connector, option)}>{names[option]}</button>)}
+        <a href={workspaceHref(project, 'site-kiri', new URLSearchParams({ connector }).toString())}>{translate('site.site-kiri')}</a>
       </div>
       {runtime === 'containerd' ? <section className="container-operations-panel">
         <h2>{translate('container_monitor.title')}</h2>

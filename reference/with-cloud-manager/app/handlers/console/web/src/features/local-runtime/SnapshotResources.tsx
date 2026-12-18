@@ -151,7 +151,7 @@ function kiriStatus(item: LocalResource) {
   return states[item.state]
 }
 
-function localDomain(item: LocalResource, byID: Map<string, LocalResource>) {
+export function localDomain(item: LocalResource, byID: Map<string, LocalResource>) {
   if (item.kind !== 'compose-service' || !item.parent) return
   const project = byID.get(item.parent)
   if (!project?.parent || !byID.get(project.parent)?.kiri) return

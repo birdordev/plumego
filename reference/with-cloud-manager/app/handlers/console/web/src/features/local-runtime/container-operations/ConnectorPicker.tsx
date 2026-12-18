@@ -4,7 +4,7 @@ import { useResourceRead } from '@/shared/api/useResourceRead'
 import { translate } from '@/shared/i18n/runtime'
 import { readConnectors } from '../api'
 
-type Props = { base: string; connector: string; select: (connector: string) => void }
+type Props = { onRefresh?: () => void; base: string; connector: string; select: (connector: string) => void }
 
 export function ConnectorPicker(props: Props) {
   const [after, setAfter] = useState('')
@@ -13,7 +13,7 @@ export function ConnectorPicker(props: Props) {
   return <div className="filters">
     <ConnectorChoices key={target + ':' + revision} {...props} target={target} next={setAfter} />
     {after ? <button type="button" onClick={() => setAfter('')}>{translate('ui.back_to_first_page')}</button> : null}
-    <button type="button" onClick={() => refresh((value) => value + 1)}>{translate('ui.refresh_list')}</button>
+    <button type="button" onClick={() => { refresh((value) => value + 1); props.onRefresh?.() }}>{translate('ui.refresh_list')}</button>
   </div>
 }
 
