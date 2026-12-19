@@ -234,7 +234,9 @@ go vet ./x/openapi/...
 `plumego generate spec --strict` calls `GenerateStrict` and requires a response
 hint for every supported operation before writing the output. Strict mode
 rejects equivalent path templates with different parameter names, duplicate
-parameters within the same location, invalid parameter locations, unmatched
+parameters within the same location (header names are compared without regard
+to case, while path, query and cookie names remain case-sensitive), invalid
+parameter locations, unmatched
 path parameter hints, and content on responses that cannot carry a
 body, including HEAD and HTTP 204. The CLI can
 load `components.securitySchemes` and per-operation `security` from the hints

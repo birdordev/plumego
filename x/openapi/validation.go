@@ -34,6 +34,9 @@ func validateParameters(operation string, pathNames []string, params []Param) []
 	var failures []error
 	for _, param := range params {
 		key := parameterKey{in: param.In, name: param.Name}
+		if param.In == "header" {
+			key.name = strings.ToLower(param.Name)
+		}
 		switch param.In {
 		case "path":
 			if seen[key] || !slices.Contains(pathNames, param.Name) {

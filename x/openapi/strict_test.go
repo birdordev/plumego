@@ -265,3 +265,19 @@ func TestStrictRejectsInvalidComponentNames(t *testing.T) {
 		t.Fatalf("component name errors = %v", err)
 	}
 }
+
+func TestStrictConditionalHeaderCase(t *testing.T) {
+	routes := []router.RouteInfo{{Method: "PUT", Path: "/budgets"}}
+	op := Op{Params: []Param{HeaderParam("If-Match", String), QueryParam("revision", String), QueryParam("Revision", String)}, Responses: map[string]Response{"204": {Description: "Updated"}}}
+	generate := func() error {
+		_, err := New().GenerateStrict(routes, map[string]Op{"PUT /budgets": op})
+		return err
+	}
+	if err := generate(); err != nil {
+		t.Fatal(err)
+	}
+	op.Params = append(op.Params, HeaderParam("if-match", String))
+	if err := generate(); err == nil || !strings.Contains(err.Error(), "duplicate header parameter \"if-match\" for PUT /budgets") {
+		t.Fatalf("未定位重复条件请求头 %v", err)
+	}
+}
