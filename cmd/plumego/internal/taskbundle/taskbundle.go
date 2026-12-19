@@ -130,6 +130,29 @@ func Generate(repoRoot, taskType, modulePath string) (*Bundle, error) {
 	b.Task.Type = taskType
 	b.Task.Module = modulePath
 
+	app, err := agentmanifest.ApplicationAt(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	if app != nil {
+		m, err := app.Manifest(modulePath)
+		if err != nil {
+			return nil, err
+		}
+		recipe, err := agentmanifest.ApplicationRecipe(taskType)
+		if err != nil {
+			return nil, err
+		}
+		b.Routing.ReadDocs = m.EntrypointReads
+		b.Module = moduleInfo{Name: m.Name, Layer: m.Layer, Status: m.Status, Summary: m.Summary, Responsibilities: m.Responsibilities, StopConditions: m.StopConditions, AgentHints: m.AgentHints}
+		b.ImportRules = importRules{Allow: m.AllowedImports, Deny: m.ForbiddenImports}
+		b.Recipe = recipeInfo{Name: recipe.Name, Scope: recipe.Intent, Steps: recipe.Steps}
+		b.Validation = validation{GateProfile: "application", Commands: m.TestCommands}
+		b.PreflightChecklist = []string{"Confirm ownership and review the proposed change.", "Inspect the Makefile before running gates."}
+		b.MustRules = m.AgentHints
+		b.AntiPatterns = m.ForbiddenImports
+		return b, nil
+	}
 	// Routing (best-effort – skip if task type not in task-routing.yaml).
 	if entry, err := loadRoutingEntry(repoRoot, taskType); err == nil {
 		b.Routing.ReadDocs = entry.StartWith

@@ -17,6 +17,28 @@ The stable surface is intentionally narrow. Start with `core`, `router`,
 `contract`, and `middleware`; add `security`, `store`, `health`, `log`, and
 `metrics` only when those responsibilities are needed.
 
+## First change with a coding agent
+
+Build the [CLI](cmd/plumego/README.md) and put it on your PATH. From an
+empty directory outside this checkout, run the following with Go 1.26 and Make.
+
+```sh
+plumego new demo
+cd demo
+go mod tidy
+plumego doctor
+plumego agents route --task http_endpoint
+plumego agents bundle --module app --task http_endpoint
+plumego agents validate-diff --dry-run
+make gates
+make run
+```
+
+Check `/healthz` and `/readyz` on port 8080. Add a handler and its test in
+`internal/handler`, register the route in `internal/app/routes.go`, then run
+`plumego agents validate-diff`. The [order exercise](reference/with-sql/README.md)
+shows a two-step handoff with tenant isolation and concurrent cancellation.
+
 ## Why Plumego
 
 Use Plumego when a `net/http` service needs route groups, a common JSON

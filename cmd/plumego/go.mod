@@ -2,10 +2,7 @@ module github.com/birdordev/plumego/cmd/plumego
 
 go 1.26.0
 
-// Use local plumego package
-replace github.com/birdordev/plumego => ../..
-
 require (
-	github.com/birdordev/plumego v0.0.0-00010101000000-000000000000
+	github.com/birdordev/plumego v0.2.1-0.20261218101109-d0e45e4c4022
 	gopkg.in/yaml.v3 v3.0.1
 )

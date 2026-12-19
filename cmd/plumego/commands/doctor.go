@@ -60,6 +60,22 @@ func (c *DoctorCmd) Run(ctx *Context, args []string) error {
 	ctx.Out.Verbose(fmt.Sprintf("checking repo at: %s", repoRoot))
 
 	var checks []doctorCheck
+	app, err := agentmanifest.ApplicationAt(repoRoot)
+	if err != nil {
+		return ctx.Out.Error(err.Error(), 1)
+	}
+	if app != nil {
+		for _, name := range app.Files {
+			checks = append(checks, doctorCheck{Name: name, Status: "passed", Message: "present"})
+		}
+		for _, name := range app.Missing {
+			checks = append(checks, doctorCheck{Name: name, Status: "failed", Message: "missing or unsafe file", Fix: "restore " + name + " as a regular application file"})
+		}
+		for _, violation := range app.Violations {
+			checks = append(checks, doctorCheck{Name: "domain boundary", Status: "failed", Message: violation, Fix: "Move transport wiring to internal/app."})
+		}
+		return reportDoctor(ctx, repoRoot, checks)
+	}
 
 	// ── 1. Required spec files ────────────────────────────────────────────────
 	for _, specPath := range agentmanifest.KnownSpecFiles() {
@@ -143,6 +159,9 @@ func (c *DoctorCmd) Run(ctx *Context, args []string) error {
 	}
 
 	// ── Summarise ─────────────────────────────────────────────────────────────
+	return reportDoctor(ctx, repoRoot, checks)
+}
+func reportDoctor(ctx *Context, repoRoot string, checks []doctorCheck) error {
 	var failed, warned, passed int
 	for _, ch := range checks {
 		switch ch.Status {

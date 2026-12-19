@@ -13,12 +13,40 @@ on:
   push:
     tags:
       - "v*"
+      - "cmd/plumego/v*"
 
 permissions:
   contents: write
 
 jobs:
+  cli-install:
+    if: startsWith(github.ref_name, 'cmd/plumego/v')
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: cmd/plumego/go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Verify published CLI and generated applications
+        run: |
+          node internal/tools/application-smoke.mjs "${GITHUB_REF_NAME##*/}"
+          if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+            node internal/tools/application-smoke.mjs latest "${GITHUB_REF_NAME##*/}"
+          fi
+
   release:
+    if: startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
 

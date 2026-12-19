@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+
+const source = fileURLToPath(new URL('../../cmd/plumego/', import.meta.url))
+const root = mkdtempSync(join(tmpdir(), 'plumego-consumer-'))
+const cli = join(root, 'plumego')
+const env = { ...process.env, GOWORK: 'off', GOBIN: root }
+function run(cwd, name, ...args) {
+  return execFileSync(name, args, { cwd, env, encoding: 'utf8', timeout: 180000 })
+}
+function command(cwd, ...args) {
+  return JSON.parse(run(cwd, cli, '--format', 'json', ...args)).data
+}
+
+function handoff(cwd) {
+  const sql = fileURLToPath(new URL('../../reference/with-sql/', import.meta.url))
+  const driver = readFileSync(join(sql, 'go.mod'), 'utf8').match(/modernc.org\/sqlite (v\S+)/)[1]
+  run(cwd, 'go', 'mod', 'edit', '-require=modernc.org/sqlite@' + driver)
+  const dest = join(cwd, 'internal/orders')
+  mkdirSync(dest)
+  for (const step of ['orders', 'cancel']) {
+    const bundle = command(cwd, 'agents', 'bundle', '--module', 'app', '--task', 'http_endpoint')
+    assert.ok(JSON.stringify(bundle).includes('internal/app/routes.go'))
+    for (const suffix of ['.go', '_test.go']) {
+      const file = step + suffix
+      const code = readFileSync(join(sql, 'internal/orders', file), 'utf8')
+      writeFileSync(join(dest, file), code.replace('with-sql/internal/orders', 'sample/internal/orders'))
+    }
+    run(cwd, 'go', 'mod', 'tidy')
+    if (step === 'orders') verifyMissingTest(cwd, dest)
+    run(cwd, 'go', 'test', '-race', '-count=1', './internal/orders')
+    command(cwd, 'agents', 'validate-diff')
+    run(cwd, 'git', 'add', '.')
+    run(cwd, 'git', '-c', 'user.email=smoke@example.invalid', '-c', 'user.name=Smoke', 'commit', '-qm', step)
+  }
+}
+
+// 独立验收覆盖被删掉的项目测试，在提交前还原变异。
+function verifyMissingTest(cwd, dest) {
+  const test = join(dest, 'orders_test.go')
+  const grader = join(root, 'acceptance_test.go')
+  const suite = join(cwd, 'acceptance')
+  const file = join(dest, 'orders.go')
+  const original = readFileSync(file, 'utf8')
+  renameSync(test, grader)
+  try {
+    mkdirSync(suite)
+    writeFileSync(join(suite, 'acceptance_test.go'), readFileSync(grader))
+    const grade = () => run(cwd, 'go', 'test', '-v', '-count=1', './acceptance')
+    assert.match(grade(), /PASS: TestOrderQuery/)
+    writeFileSync(file, original.replace('/orgs/:org/orders/:id', '/wrong/:org/orders/:id'))
+    assert.throws(grade, err => err.status === 1 && err.stdout.includes('FAIL: TestOrderQuery'))
+  } finally {
+    writeFileSync(file, original)
+    renameSync(grader, test)
+    rmSync(suite, { recursive: true, force: true })
+  }
+}
+
+async function measureStartup() {
+  const samples = []
+  for (let i = 0; i < 5; i++) {
+    const name = 'trial' + i
+    const cwd = join(root, name)
+    const start = performance.now()
+    command(root, 'new', name)
+    run(cwd, 'go', 'mod', 'tidy')
+    run(cwd, 'make', 'gates')
+    const ready = await probe(cwd)
+    samples.push(Math.round(ready - start))
+  }
+  console.log(JSON.stringify({ samples, medianMs: samples.toSorted((a, b) => a - b)[2] }))
+}
+
+async function probe(cwd) {
+  const socket = createServer()
+  socket.listen(0, '127.0.0.1')
+  await once(socket, 'listening')
+  const addr = '127.0.0.1:' + socket.address().port
+  await new Promise(resolve => socket.close(resolve))
+  const app = spawn(join(cwd, 'bin/app'), [], { cwd, env: { ...env, APP_ADDR: addr }, stdio: 'ignore' })
+  const closed = once(app, 'close')
+  try {
+    for (let i = 0; i < 60; i++) {
+      if (app.exitCode !== null) throw Error('application exited before becoming ready')
+      try {
+        for (const path of ['/healthz', '/readyz']) {
+          const response = await fetch('http://' + addr + path, { signal: AbortSignal.timeout(1000) })
+          assert.equal(response.status, 200)
+          await response.json()
+        }
+        return performance.now()
+      } catch (err) {
+        if (err.cause?.code !== 'ECONNREFUSED') throw err
+        await delay(100)
+      }
+    }
+    throw Error('application did not start')
+  } finally {
+    app.kill('SIGTERM')
+    const deadline = setTimeout(() => app.kill('SIGKILL'), 5000)
+    const [code] = await closed
+    clearTimeout(deadline)
+    assert.equal(code, 0)
+  }
+}
+
+try {
+  const measure = process.argv[2] === '--measure'
+  const tag = measure ? undefined : process.argv[2]
+  if (tag) {
+    env.GOMODCACHE = join(root, 'modules')
+    env.GOFLAGS = `${env.GOFLAGS || ''} -modcacherw`.trim()
+    const installStart = performance.now()
+    run(root, 'go', 'install', 'github.com/birdordev/plumego/cmd/plumego@' + tag)
+    console.log(JSON.stringify({ installMs: Math.round(performance.now() - installStart) }))
+    const meta = run(root, 'go', 'version', '-m', cli)
+    const installed = meta.split('\n').find(line => line.startsWith('\tmod\tgithub.com/birdordev/plumego/cmd/plumego\t'))
+    assert.ok(installed)
+    console.log(installed)
+    const expected = tag === 'latest' ? process.argv[3] : tag
+    if (expected) assert.equal(installed.split('\t')[3], expected)
+  } else {
+    run(source, 'go', 'build', '-o', cli, '.')
+  }
+  const pin = readFileSync(join(source, 'go.mod'), 'utf8').match(/github.com\/birdordev\/plumego (v\S+)/)[1]
+  if (measure) await measureStartup()
+  for (const template of measure ? [] : ['canonical', 'realtime', 'ops-service', 'minimal', 'api', 'microservice', 'fullstack', 'rest-api', 'gateway', 'tenant-api', 'ai-service']) {
+    const start = performance.now()
+    const args = template === 'canonical' ? [] : ['--template', template]
+    command(root, 'new', 'sample', ...args)
+    const cwd = join(root, template)
+    renameSync(join(root, 'sample'), cwd)
+    const mod = readFileSync(join(cwd, 'go.mod'), 'utf8')
+    assert.ok(!mod.includes('replace ') && mod.includes('plumego ' + pin))
+    const downloadStart = performance.now()
+    run(cwd, 'go', 'mod', 'tidy')
+    const tidyMs = Math.round(performance.now() - downloadStart)
+    assert.equal(command(cwd, 'doctor').status, 'ready')
+    const preview = command(cwd, 'agents', 'validate-diff', '--dry-run')
+    assert.equal(preview.base, 'initial')
+    assert.deepEqual(preview.commands, ['make gates'])
+    const actual = command(cwd, 'agents', 'validate-diff')
+    assert.equal(actual.profile, preview.profile)
+    if (template === 'canonical') {
+      const ready = await probe(cwd)
+      console.log(JSON.stringify({ tidyMs, firstReadyMs: Math.round(ready - start) }))
+      await probe(cwd)
+      run(cwd, 'git', 'add', '.')
+      run(cwd, 'git', '-c', 'user.email=smoke@example.invalid', '-c', 'user.name=Smoke', 'commit', '-qm', '基线')
+      handoff(cwd)
+      writeFileSync(join(cwd, 'internal/handler/regression_test.go'), 'package handler\n\nimport "testing"\n\nfunc TestRegression(t *testing.T) { t.Fatal("regression") }\n')
+      assert.throws(() => command(cwd, 'agents', 'validate-diff'), err => err.status === 1 && err.stdout.includes('regression'))
+    }
+    console.log(template, Math.round(performance.now() - start), 'ms')
+  }
+} finally {
+  rmSync(root, { recursive: true, force: true })
+}

@@ -64,10 +64,9 @@ Keep local development binaries under the repository-level `bin/` directory
 normal build target, because it is easy to run a stale binary from the module
 directory.
 
-The CLI currently lives in an independent nested module with a local
-`replace github.com/birdordev/plumego => ../..` directive for repository
-development. Until the release checklist verifies tagged module installation,
-the supported install path is building from a checked-out Plumego repository.
+The CLI module pins its framework dependency. See [local development](MODULE.md)
+for an isolated workspace and [consumer verification](../../docs/release/PRE_V1_RELEASE_CHECKLIST.md)
+for the release gate.
 
 ### Tagged Install Verification
 
@@ -125,11 +124,37 @@ rather than legacy `internal/httpapp`, frontend, or container scaffolds.
 When `plumego new` runs from a Plumego source checkout, generated `go.mod` files
 include a local `replace github.com/birdordev/plumego => <checkout>` directive so
 pre-release source workflows can build against the checked-out framework.
-If the CLI cannot find a checkout from the working directory or executable
-location, use `plumego new myapp --plumego-dir /path/to/plumego` to choose
-the source checkout. To pin a version without a local replacement, use
-`plumego new myapp --plumego-version <version>` with a module version that
-provides the generated template's APIs.
+Outside a checkout, new applications use the CLI's tested framework revision.
+Use `--plumego-dir /path/to/plumego` for local development or
+`--plumego-version <version>` to pin a different compatible version.
+
+### Working in a generated application
+
+Run these commands from the application root. Preview is read-only. Review
+the Makefile before running commands that execute project code.
+
+```sh
+plumego doctor
+plumego agents list-modules
+plumego agents route --task http_endpoint
+plumego agents explain --module app
+plumego agents bundle --module app --task http_endpoint_bugfix
+plumego agents validate-diff --dry-run
+plumego agents validate-diff
+plumego agents verify --changed app
+```
+
+The application marker `plumego.app.yaml` selects version 1 of the
+`standard-service` layout. OpenAPI stays in `plumego.spec.yaml`.
+Older generated applications are detected by their framework requirement,
+entrypoint and assembly file. The application tasks are `http_endpoint`,
+`http_endpoint_bugfix` and `acceptance_tests`. Every application change
+selects `make gates`. Before the first commit, the default baseline covers
+indexed and untracked files. An explicit base must resolve. Without Git,
+run `make gates` directly. For an upgrade, generate a sibling directory
+with the new version, compare its go.mod and generated files, then apply
+reviewed changes and run the full application gates. Reserve `--force`
+for disposable outputs.
 
 The `api` template starts from the same canonical bootstrap and adds a minimal
 `x/rest` users resource profile under `internal/resource`. It keeps resource

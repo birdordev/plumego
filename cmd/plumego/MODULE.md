@@ -29,22 +29,16 @@ plumego/                           # Main module
 
 ## How It Works
 
-### cmd/plumego/go.mod:
-```go
-module github.com/birdordev/plumego/cmd/plumego
+The CLI uses a pinned framework revision in [go.mod](go.mod). To test the
+checkout together with the CLI, create a temporary workspace outside the tree
+from the repository root and pass it only to the development command.
 
-go 1.26.0
-
-// Use local plumego package
-replace github.com/birdordev/plumego => ../..
-
-require (
-    github.com/birdordev/plumego v0.0.0-00010101000000-000000000000
-    gopkg.in/yaml.v3 v3.0.1
-)
+```sh
+workspace="$(mktemp -d)"
+root="$PWD"
+go -C "$workspace" work init "$root" "$root/cmd/plumego"
+GOWORK="$workspace/go.work" go -C cmd/plumego test ./...
 ```
-
-The `replace` directive tells Go to use the local plumego code instead of fetching it remotely.
 
 ## Building
 
@@ -125,7 +119,7 @@ go get <package>
 go mod tidy
 ```
 
-Core dependencies affect both core and CLI (via replace directive).
+Update the CLI pin and generated application version together after consumer validation.
 
 ## Testing
 
@@ -191,21 +185,17 @@ grep yaml go.mod  # Should show gopkg.in/yaml.v3
 
 When releasing the CLI:
 
-1. **Tag the main repository** (includes CLI sources):
-   ```bash
-   git tag v1.0.0
-   git push origin v1.0.0
-   ```
+1. Verify the framework module and CLI pins, then follow the
+   [release checklist](../../docs/release/PRE_V1_RELEASE_CHECKLIST.md).
+   Root tags build binaries. Nested CLI tags verify module installation.
 
 2. **Verify tagged CLI installation** before advertising it:
    ```bash
-   GOBIN="$(mktemp -d)" go install github.com/birdordev/plumego/cmd/plumego@v1.0.0
-   "$(ls "$GOBIN"/plumego)" version
+   node internal/tools/application-smoke.mjs "$CLI_VERSION"
    ```
 
-   This repository uses a nested CLI module with a local `replace` directive for
-   development. Tagged install must be treated as a release gate, not an assumed
-   property of the repository layout.
+   Run from the repository root. The CLI module uses tags of the form
+   `cmd/plumego/vX.Y.Z`. Pass only the version suffix to the smoke command.
 
 3. **If tagged installation has not been verified**, document source install as
    the supported path:
@@ -220,7 +210,7 @@ When releasing the CLI:
    import "github.com/birdordev/plumego/core"
    ```
    ```bash
-   go get github.com/birdordev/plumego@v1.0.0
+   go get github.com/birdordev/plumego@v0.2.1-0.20261218101109-d0e45e4c4022
    ```
 
 ## FAQ
@@ -235,8 +225,7 @@ When releasing the CLI:
 **A**: No. Users can still `go get github.com/birdordev/plumego` and get the core library without CLI dependencies.
 
 ### Q: What about the replace directive?
-**A**: It is required for local development and building from a repository
-checkout. Tagged `go install` is only a supported user install path after the
+**A**: Use a temporary Go workspace for framework changes. Tagged `go install` is only a supported user install path after the
 release checklist verifies it against the actual tag.
 
 ## Verification Commands
@@ -269,4 +258,4 @@ This independent module approach ensures:
 - ✅ No breaking changes for existing users
 - ✅ Simple and maintainable structure
 
-The `replace` directive makes local development seamless while keeping the modules logically separate.
+The packaged CLI and generated standalone applications use the same tested framework revision.

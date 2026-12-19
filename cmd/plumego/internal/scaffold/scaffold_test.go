@@ -458,6 +458,8 @@ func TestCanonicalTemplate_FileSetMatchesReferenceContract(t *testing.T) {
 		".github/workflows/ci.yml",
 		"AGENTS.md",
 		"CLAUDE.md",
+		"plumego.app.yaml",
+		"internal/handler/health_test.go",
 	}
 
 	if !slices.Equal(files, want) {

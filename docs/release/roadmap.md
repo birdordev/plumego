@@ -22,13 +22,11 @@ Evaluate remaining extension promotion candidates against the beta evidence poli
 
 ## Suggested Execution Order
 
-1. Keep Phase 13 and Phase 15 docs and onboarding sync continuous.
-2. Keep `docs/concepts/extension-maturity.md` aligned with module manifests and evidence records.
-3. Execute task card 1500 (x/tenant GA evaluation) once v1.2.0 release evidence is available.
-4. Execute task card 1501 (x/ai stable-tier subpackages beta evaluation) per-subpackage after release evidence.
-5. Execute task card 1502 (x/openapi module.yaml cleanup and beta evaluation) once release evidence is available.
-6. Clarify `x/data` and `x/fileapi` operational guidance.
-7. Expand `x/gateway/discovery` backends only when explicit adapters are ready.
+1. Verify root and CLI module versions independently, then test every generated application outside the checkout.
+2. Validate application routing, task bundles and first-commit gates with the order handoff exercise.
+3. Measure maintenance outcomes with paired trials and collect voluntary adoption evidence.
+4. Review extension maturity against manifests, versioned snapshots and owner sign-off.
+5. Keep product deployments and capacity certification in their own release workflows.
 
 ## Roadmap Principles
 

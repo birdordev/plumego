@@ -2,9 +2,11 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -43,9 +45,39 @@ func runAgentsValidateDiff(ctx *Context, args []string) error {
 		return ctx.Out.Error(err.Error(), 1)
 	}
 
-	changedFiles, err := collectChangedFiles(repoRoot, *base)
+	app, err := agentmanifest.ApplicationAt(repoRoot)
 	if err != nil {
-		return ctx.Out.Error(fmt.Sprintf("collect changed files: %v", err), 1)
+		return ctx.Out.Error(err.Error(), 1)
+	}
+	if app != nil {
+		if _, err := app.Manifest("app"); err != nil {
+			return ctx.Out.Error(err.Error(), 1)
+		}
+	}
+	explicitBase := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "base" {
+			explicitBase = true
+		}
+	})
+	if explicitBase && *base == "" {
+		return ctx.Out.Error("empty --base", 1)
+	}
+	if app != nil {
+		prefix, err := executil.Run(context.Background(), executil.Options{Name: "git", Args: []string{"rev-parse", "--show-prefix"}, Dir: repoRoot, Timeout: 15 * time.Second})
+		if err != nil || strings.TrimSpace(prefix.Stdout) != "" {
+			return ctx.Out.Error("application needs its own Git root for change detection; run make gates directly", 1)
+		}
+	}
+	if !explicitBase && unbornBranch(repoRoot) {
+		*base = ""
+	}
+	changedFiles, err := collectChangedFiles(repoRoot, *base)
+	if *base == "" {
+		*base = "initial"
+	}
+	if err != nil {
+		return ctx.Out.Error(fmt.Sprintf("collect changed files: %v (without Git, run make gates)", err), 1)
 	}
 
 	if len(changedFiles) == 0 {
@@ -56,24 +88,31 @@ func runAgentsValidateDiff(ctx *Context, args []string) error {
 
 	primary, multi := detectModules(changedFiles)
 
-	gp, err := gateprofile.Load(repoRoot)
-	if err != nil {
-		return ctx.Out.Error(fmt.Sprintf("load gate-profiles.yaml: %v", err), 1)
+	var profile gateprofile.Profile
+	var profileName string
+	if app != nil {
+		primary, multi = "app", false
+		profileName = "application"
+		profile.Commands = []string{agentmanifest.ApplicationGate}
+	} else {
+		gp, err := gateprofile.Load(repoRoot)
+		if err != nil {
+			return ctx.Out.Error(fmt.Sprintf("load gate-profiles.yaml: %v", err), 1)
+		}
+		profileName, profile = gateprofile.Select(gp, changedFiles, primary, multi)
 	}
-
-	profileName, profile := gateprofile.Select(gp, changedFiles, primary, multi)
 
 	// Substitute {module} placeholder in commands.
 	modPath := primary
 	if modPath == "" {
 		modPath = "."
 	}
-	commands := make([]string, len(profile.Commands))
-	for i, cmd := range profile.Commands {
-		commands[i] = strings.ReplaceAll(cmd, "{module}", modPath)
-	}
-
 	if *dryRun {
+		commands := make([]string, len(profile.Commands))
+		for i, cmd := range profile.Commands {
+			commands[i] = strings.ReplaceAll(cmd, "{module}", modPath)
+		}
+
 		return ctx.Out.Success(fmt.Sprintf("selected profile: %s (dry-run)", profileName), map[string]any{
 			"base":          *base,
 			"profile":       profileName,
@@ -81,29 +120,54 @@ func runAgentsValidateDiff(ctx *Context, args []string) error {
 			"multi_module":  multi,
 			"changed_files": changedFiles,
 			"commands":      commands,
+			"dir":           repoRoot,
 		})
 	}
 
-	type commandResult struct {
-		Command  string `json:"command" yaml:"command"`
-		Status   string `json:"status" yaml:"status"`
-		Output   string `json:"output,omitempty" yaml:"output,omitempty"`
-		Duration string `json:"duration" yaml:"duration"`
+	results, allPassed := runGates(ctx, repoRoot, profile.Commands, modPath, timeout)
+	payload := map[string]any{
+		"base":          *base,
+		"profile":       profileName,
+		"module":        primary,
+		"multi_module":  multi,
+		"changed_files": changedFiles,
+		"results":       results,
+		"dir":           repoRoot,
 	}
 
-	results := make([]commandResult, 0, len(commands))
+	if allPassed {
+		return ctx.Out.Success(fmt.Sprintf("all gates passed [profile: %s]", profileName), payload)
+	}
+	return ctx.Out.Error(fmt.Sprintf("gates failed [profile: %s]", profileName), 1, payload)
+}
+
+type gateResult struct {
+	Command  string `json:"command" yaml:"command"`
+	Status   string `json:"status" yaml:"status"`
+	Output   string `json:"output,omitempty" yaml:"output,omitempty"`
+	Duration string `json:"duration" yaml:"duration"`
+}
+
+func runGates(ctx *Context, repoRoot string, commands []string, modPath string, timeout time.Duration) ([]gateResult, bool) {
+	results := make([]gateResult, 0, len(commands))
 	allPassed := true
 
-	for i, cmdStr := range commands {
-		ctx.Out.Verbose(fmt.Sprintf("running: %s", cmdStr))
-		name, cmdArgs := agentmanifest.SplitCommand(profile.Commands[i])
+	for _, raw := range commands {
+		cmdStr := raw
+		if modPath != "" {
+			cmdStr = strings.ReplaceAll(raw, "{module}", modPath)
+		}
+		ctx.Out.Verbose(fmt.Sprintf("running in %s: %s", repoRoot, cmdStr))
+		name, cmdArgs := agentmanifest.SplitCommand(raw)
 		if name == "" {
 			continue
 		}
-		for i, arg := range cmdArgs {
-			cmdArgs[i] = strings.ReplaceAll(arg, "{module}", modPath)
-		}
+		if modPath != "" {
+			for i, arg := range cmdArgs {
+				cmdArgs[i] = strings.ReplaceAll(arg, "{module}", modPath)
+			}
 
+		}
 		start := time.Now()
 		result, runErr := executil.Run(context.Background(), executil.Options{
 			Name:    name,
@@ -113,13 +177,16 @@ func runAgentsValidateDiff(ctx *Context, args []string) error {
 		})
 		elapsed := time.Since(start)
 
-		cr := commandResult{
+		cr := gateResult{
 			Command:  cmdStr,
 			Duration: elapsed.Round(time.Millisecond).String(),
 		}
 		if runErr != nil || result.TimedOut {
 			cr.Status = "failed"
 			cr.Output = strings.TrimSpace(result.CombinedOutput())
+			if cr.Output == "" && runErr != nil {
+				cr.Output = runErr.Error()
+			}
 			allPassed = false
 		} else {
 			cr.Status = "passed"
@@ -130,22 +197,23 @@ func runAgentsValidateDiff(ctx *Context, args []string) error {
 		results = append(results, cr)
 	}
 
-	payload := map[string]any{
-		"base":          *base,
-		"profile":       profileName,
-		"module":        primary,
-		"multi_module":  multi,
-		"changed_files": changedFiles,
-		"results":       results,
-	}
-
-	if allPassed {
-		return ctx.Out.Success(fmt.Sprintf("all gates passed [profile: %s]", profileName), payload)
-	}
-	return ctx.Out.Error(fmt.Sprintf("gates failed [profile: %s]", profileName), 1, payload)
+	return results, allPassed
 }
 
 // ─── git helpers ──────────────────────────────────────────────────────────────
+
+// 仅在 HEAD 指向尚未创建的本地分支时允许空基线。
+func unbornBranch(root string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ref, err := exec.CommandContext(ctx, "git", "-C", root, "symbolic-ref", "-q", "HEAD").Output()
+	if err != nil || !strings.HasPrefix(string(ref), "refs/heads/") {
+		return false
+	}
+	err = exec.CommandContext(ctx, "git", "-C", root, "show-ref", "--verify", "--quiet", strings.TrimSpace(string(ref))).Run()
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 1
+}
 
 // collectChangedFiles returns the deduplicated set of repo-relative file paths
 // that differ from base, are staged, or are untracked.
@@ -155,6 +223,9 @@ func collectChangedFiles(repoRoot, base string) ([]string, error) {
 		// An unstaged edit can cancel a staged change in the base-to-worktree diff.
 		{"diff", "--name-only", "-z", "--no-renames", "--cached", "--"},
 		{"ls-files", "-z", "--others", "--exclude-standard"},
+	}
+	if base == "" {
+		commands[0] = []string{"ls-files", "--cached", "-z"}
 	}
 	seen := make(map[string]bool)
 	var files []string

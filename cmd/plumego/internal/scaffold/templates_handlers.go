@@ -721,3 +721,30 @@ func parseEnvLine(line string) (key, value string, ok bool) {
 }
 	`
 }
+
+const healthTest = `package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestLiveness(t *testing.T) {
+	rec := httptest.NewRecorder()
+	HealthHandler{ServiceName: "example"}.Live(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	var response struct {
+		Data struct {
+			Check   string
+			Service string
+		}
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || response.Data.Check != "liveness" || response.Data.Service != "example" {
+		t.Fatalf("unexpected probe: %d %s", rec.Code, rec.Body)
+	}
+}
+`

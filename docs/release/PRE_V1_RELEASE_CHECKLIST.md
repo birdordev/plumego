@@ -45,13 +45,20 @@ committed before tagging.
 
 ## CLI Install Evidence
 
-`cmd/plumego` is a nested Go module that uses a repository-local `replace`
-directive during development. Before release notes or user docs advertise tagged
-CLI installation, run this smoke test against the concrete tag:
+Verify the pinned framework module first. The historical v1.1.0 tag
+declares github.com/spcent/plumego. Check the module directive before
+choosing a version for github.com/birdordev/plumego. Update the CLI
+requirement, checksums and scaffold ReleaseVersion together.
+
+From the root, run the source smoke before tagging. After pushing the
+nested module tag cmd/plumego/vX.Y.Z, verify its suffix and latest on
+Linux and macOS. Record the resolved versions, checksums and logs.
+Root tags vX.Y.Z own the binary release and CHANGELOG entry.
 
 ```bash
-GOBIN="$(mktemp -d)" go install github.com/birdordev/plumego/cmd/plumego@<tag>
-"$GOBIN/plumego" version
+node internal/tools/application-smoke.mjs
+node internal/tools/application-smoke.mjs "$CLI_VERSION"
+node internal/tools/application-smoke.mjs latest
 ```
 
 If this fails, the release may still document source installation from a checked

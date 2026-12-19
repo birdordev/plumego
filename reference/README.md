@@ -26,6 +26,7 @@ route decision is visible and intentional.
 | Build a tenant administration plane | [`with-tenant-admin`](#with-tenant-admin) |
 | Receive inbound webhooks (GitHub, Stripe) | [`with-webhook`](#with-webhook) |
 | Add a WebSocket hub | [`with-websocket`](#with-websocket) |
+| Schedule durable PostgreSQL jobs and recover interrupted work | [`with-scheduler`](./with-scheduler) |
 | Build a transactional SQL API | [`with-sql`](./with-sql) |
 | Serve HTML with browser sessions and OIDC | [`with-browser`](./with-browser) |
 | Mount a streaming SSE endpoint | [`with-sse`](./with-sse) |

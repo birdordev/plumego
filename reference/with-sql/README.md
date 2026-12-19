@@ -40,3 +40,19 @@ go run . -mode worker -db items.db
 ```
 
 更新已有示例数据库时，先停止进程并重新执行迁移。迁移会保留旧版资源和待投递事件。两个进程分别持有最多一个数据库连接。此示例按一个 API 进程和一个 worker 进程运行。
+
+## 订单交接练习
+
+在本目录设置独立的 `ORDER_API_TOKEN`，执行 `go run ./cmd/orders`。服务只监听 127.0.0.1:8097。使用 Bearer 请求头认证模拟用户 alice，进程重启后重置内存 SQLite 数据。每次请求重新查询组织成员关系。示例使用单个数据库连接串行化写事务。
+
+| 请求 | 预期结果 |
+| --- | --- |
+| GET /orgs/red/orders/1 | 初始 open，取消后 cancelled |
+| GET /orgs/blue/orders/1 | 404，隔离其他组织 |
+| GET /orgs/red/admin/orders/1 | 只读 HTML |
+| POST /orgs/red/orders/1/cancel | 重试返回同一状态，只写一条审计 |
+| POST /orgs/red/orders/2/cancel | 409，已完成订单拒绝取消 |
+
+先读 `internal/orders/orders.go` 和查询测试，再接入 `cancel.go` 和取消测试。
+运行 `go test -race ./internal/orders` 验证迁移重跑、撤权、角色限制、审计写入回滚和并发请求。
+仓库根目录的 `node internal/tools/application-smoke.mjs` 在临时生成应用中按上述顺序加入包和独立 HTTP 测试，每一步执行验证并提交到临时 Git 仓库。实际服务装配见 `cmd/orders/main.go`。

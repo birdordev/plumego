@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -43,6 +44,35 @@ func runAgentsRoute(ctx *Context, args []string) error {
 	}
 
 	payload := map[string]any{}
+	app, err := agentmanifest.ApplicationAt(repoRoot)
+	if err != nil {
+		return ctx.Out.Error(err.Error(), 1)
+	}
+	if app != nil {
+		m, err := app.Manifest("app")
+		if err != nil {
+			return ctx.Out.Error(err.Error(), 1)
+		}
+		if *path != "" && !slices.Contains(app.Files, *path) && !agentmanifest.SourcePath(repoRoot, *path) {
+			return ctx.Out.Error("unknown application path: "+*path, 1)
+		}
+		if *path != "" && !slices.Contains(app.Files, *path) {
+			m.EntrypointReads = append(m.EntrypointReads, *path)
+		}
+		payload["detected_module"] = "app"
+		payload["start_with"] = m.EntrypointReads
+		if *task != "" {
+			recipe, err := agentmanifest.ApplicationRecipe(*task)
+			if err != nil {
+				return ctx.Out.Error(err.Error(), 1)
+			}
+			payload["task"] = *task
+			payload["intent"] = recipe.Intent
+			payload["suggested_recipe"] = recipe.Name
+			payload["steps"] = recipe.Steps
+		}
+		return ctx.Out.Success("application routing", payload)
+	}
 
 	// Identify module from --path.
 	if *path != "" {
@@ -97,7 +127,7 @@ func runAgentsListModules(ctx *Context, args []string) error {
 	fs.SetOutput(io.Discard)
 
 	dir := fs.String("dir", ".", "Repository root directory")
-	layer := fs.String("layer", "", "Filter by layer: stable, extension, tooling, reference")
+	layer := fs.String("layer", "", "Filter by layer: stable, extension, tooling, reference, application")
 
 	positionals, err := parseInterspersedFlags(fs, args)
 	if err != nil {
@@ -195,6 +225,13 @@ type modulePathEntry struct {
 }
 
 func loadRepoModulePaths(repoRoot string) ([]modulePathEntry, error) {
+	app, err := agentmanifest.ApplicationAt(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	if app != nil {
+		return []modulePathEntry{{path: "app", layer: "application"}}, nil
+	}
 	data, err := os.ReadFile(filepath.Join(repoRoot, "specs", "repo.yaml"))
 	if err != nil {
 		return nil, err

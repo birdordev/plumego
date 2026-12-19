@@ -48,6 +48,16 @@ type Manifest struct {
 
 // Load reads the module.yaml at <repoRoot>/<modulePath>/module.yaml.
 func Load(repoRoot, modulePath string) (*Manifest, error) {
+	app, err := ApplicationAt(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	if app != nil {
+		return app.Manifest(modulePath)
+	}
+	if !filepath.IsLocal(modulePath) {
+		return nil, fmt.Errorf("invalid module path %q", modulePath)
+	}
 	manifestPath := filepath.Join(repoRoot, modulePath, "module.yaml")
 	data, err := os.ReadFile(manifestPath)
 	if err != nil {
@@ -74,6 +84,9 @@ func FindRepoRoot(dir string) (string, error) {
 
 	for i := 0; i < 8; i++ {
 		if _, err := os.Stat(filepath.Join(abs, "AGENTS.md")); err == nil {
+			return abs, nil
+		}
+		if _, err := os.Lstat(filepath.Join(abs, ApplicationFile)); err == nil {
 			return abs, nil
 		}
 		parent := filepath.Dir(abs)

@@ -104,12 +104,9 @@ func (c *NewCmd) Run(ctx *Context, args []string) error {
 			"files_created": files,
 		})
 	}
-	if projectOptions.PlumegoReplace == "" && projectOptions.PlumegoVersion == "" {
-		return ctx.Out.Error("Plumego source checkout not found; use --plumego-dir or --plumego-version", 1)
-	}
 
 	projectOptions.CleanExisting = *force
-	files, err := scaffold.CreateProject(dir, projectName, module, template, !*noGit, projectOptions)
+	files, err := createApplication(dir, projectName, module, template, !*noGit, projectOptions)
 	if err != nil {
 		return ctx.Out.Error(fmt.Sprintf("failed to create project: %v", err), 1)
 	}
@@ -148,7 +145,10 @@ func scaffoldDependency(source, version string) (scaffold.ProjectOptions, error)
 		}
 		return scaffold.ProjectOptions{PlumegoVersion: version}, nil
 	default:
-		return scaffold.ProjectOptions{PlumegoReplace: detectLocalPlumegoRoot()}, nil
+		if local := detectLocalPlumegoRoot(); local != "" {
+			return scaffold.ProjectOptions{PlumegoReplace: local}, nil
+		}
+		return scaffold.ProjectOptions{PlumegoVersion: scaffold.ReleaseVersion}, nil
 	}
 }
 
@@ -188,4 +188,34 @@ func findPlumegoModuleRoot(start string) string {
 		}
 		dir = parent
 	}
+}
+
+// 在同一文件系统内准备完整项目，初始化失败时保留原目录。
+func createApplication(dir, name, module, template string, git bool, opts scaffold.ProjectOptions) ([]string, error) {
+	if info, err := os.Lstat(dir); err == nil {
+		if !opts.CleanExisting || !info.IsDir() {
+			return nil, fmt.Errorf("destination exists: %s", dir)
+		}
+		return scaffold.CreateProject(dir, name, module, template, git, opts)
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0755); err != nil {
+		return nil, err
+	}
+	staging, err := os.MkdirTemp(parent, ".plumego-new-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(staging)
+	project := filepath.Join(staging, "project")
+	files, err := scaffold.CreateProject(project, name, module, template, git, opts)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Rename(project, dir); err != nil {
+		return nil, err
+	}
+	return files, nil
 }

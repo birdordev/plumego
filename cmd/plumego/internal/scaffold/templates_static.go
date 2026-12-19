@@ -73,6 +73,7 @@ const Name = "realtime"
 
 // Capabilities returns the optional Plumego capability families this profile uses.
 func Capabilities() []string {
+	_ = websocket.NewHub
 	_ = messaging.New
 	return []string{"x/websocket", "x/messaging"}
 }
@@ -274,6 +275,12 @@ func getAgentsContent(name string) string {
 	return fmt.Sprintf(`# AGENTS.md - %s
 
 Operational guide for AI coding agents working in this Plumego application.
+
+## Agent workflow
+
+Run plumego doctor, then plumego agents route --task http_endpoint.
+Use plumego agents bundle --task http_endpoint --module app for the checklist.
+Preview with plumego agents validate-diff --dry-run. Inspect the Makefile before executing gates.
 
 ## Rules
 

@@ -18,13 +18,11 @@ export const ROADMAP_FACTS = {
   ],
   "planned": [],
   "suggestedExecutionOrder": [
-    "Keep Phase 13 and Phase 15 docs and onboarding sync continuous.",
-    "Keep `docs/concepts/extension-maturity.md` aligned with module manifests and evidence records.",
-    "Execute task card 1500 (x/tenant GA evaluation) once v1.2.0 release evidence is available.",
-    "Execute task card 1501 (x/ai stable-tier subpackages beta evaluation) per-subpackage after release evidence.",
-    "Execute task card 1502 (x/openapi module.yaml cleanup and beta evaluation) once release evidence is available.",
-    "Clarify `x/data` and `x/fileapi` operational guidance.",
-    "Expand `x/gateway/discovery` backends only when explicit adapters are ready."
+    "Verify root and CLI module versions independently, then test every generated application outside the checkout.",
+    "Validate application routing, task bundles and first-commit gates with the order handoff exercise.",
+    "Measure maintenance outcomes with paired trials and collect voluntary adoption evidence.",
+    "Review extension maturity against manifests, versioned snapshots and owner sign-off.",
+    "Keep product deployments and capacity certification in their own release workflows."
   ],
   "roadmapPrinciples": [
     "Keep `core` as a kernel, not a feature catalog.",

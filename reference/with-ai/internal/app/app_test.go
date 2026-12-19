@@ -26,6 +26,7 @@ func TestRegisterRoutesCanonicalShape(t *testing.T) {
 		Path   string
 	}{
 		{http.MethodPost, "/api/chat"},
+		{http.MethodPost, "/api/ai/order-summary"},
 		{http.MethodGet, "/api/ai/status"},
 	}
 

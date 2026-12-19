@@ -16,6 +16,24 @@ Plumego 是一个基于 Go 标准库构建的小型 HTTP 工具包，把 `net/ht
 稳定表面刻意保持收敛。先从 `core`、`router`、`contract` 和 `middleware`
 开始；只有在职责需要时，再加入 `security`、`store`、`health`、`log` 和 `metrics`。
 
+## 与编程助手完成第一次修改
+
+按 [CLI 说明](cmd/plumego/README.md) 构建并将可执行文件加入 PATH。准备 Go 1.26 和 Make，在源码仓库之外的空目录运行以下命令。
+
+```sh
+plumego new demo
+cd demo
+go mod tidy
+plumego doctor
+plumego agents route --task http_endpoint
+plumego agents bundle --module app --task http_endpoint
+plumego agents validate-diff --dry-run
+make gates
+make run
+```
+
+访问本机 8080 端口的 `/healthz` 和 `/readyz`。在 `internal/handler` 添加处理器和测试，在 `internal/app/routes.go` 显式注册路由，再用 `plumego agents validate-diff` 验证变更。[订单交接练习](reference/with-sql/README.md) 演示如何分两次交付租户查询和并发取消。
+
 ## 为什么选择 Plumego
 
 当 `net/http` 服务需要路由分组、统一的 JSON 响应与错误格式，以及显式的服务生命周期时，

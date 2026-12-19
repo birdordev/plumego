@@ -91,6 +91,13 @@ jobs:
         with:
           go-version-file: cmd/plumego/go.mod
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Validate standalone applications
+        run: node internal/tools/application-smoke.mjs
+
       - name: Run CLI vet and tests
         run: make cli-check
 
@@ -127,6 +134,15 @@ jobs:
       - name: Run tests
         if: matrix.test
         run: go test -timeout 60s ./...
+
+      - uses: actions/setup-node@v7
+        if: matrix.test
+        with:
+          node-version: 24
+
+      - name: Validate standalone applications on macOS
+        if: matrix.test
+        run: node internal/tools/application-smoke.mjs
 
   website-quality-gates:
     runs-on: ubuntu-latest

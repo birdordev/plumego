@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime/debug"
 
 	"github.com/birdordev/plumego/cmd/plumego/commands"
 	"github.com/birdordev/plumego/cmd/plumego/internal/output"
@@ -16,6 +17,9 @@ var (
 )
 
 func main() {
+	if info, ok := debug.ReadBuildInfo(); ok && version == "dev" && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		version = info.Main.Version
+	}
 	if err := commands.Execute(commands.BuildInfo{
 		Version:   version,
 		GitCommit: gitCommit,

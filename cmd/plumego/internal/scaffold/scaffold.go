@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/format"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,6 +24,7 @@ var scenarioProfiles = map[string]struct{}{
 	"ops-service": {},
 }
 
+const ReleaseVersion = "v0.2.1-0.20261218101109-d0e45e4c4022"
 const defaultPlumegoVersion = "v0.0.0"
 const canonicalSpecFile = "plumego.spec.yaml"
 
@@ -121,6 +123,8 @@ func appendTemplateControlFiles(files []string) []string {
 		".github/workflows/ci.yml",
 		"AGENTS.md",
 		"CLAUDE.md",
+		"plumego.app.yaml",
+		"internal/handler/health_test.go",
 	)
 	return out
 }
@@ -164,6 +168,13 @@ func CreateProject(dir, name, module, template string, initGit bool, options ...
 			content = getGoModContent(module, projectOptions)
 		}
 
+		if strings.HasSuffix(file, ".go") {
+			formatted, err := format.Source([]byte(content))
+			if err != nil {
+				return created, fmt.Errorf("format %s: %w", file, err)
+			}
+			content = string(formatted)
+		}
 		if file == canonicalSpecFile {
 			if err := writeNewSpecFile(path, content); os.IsExist(err) {
 				continue

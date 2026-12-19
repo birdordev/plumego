@@ -1,16 +1,13 @@
 package commands
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/birdordev/plumego/cmd/plumego/internal/agentmanifest"
-	"github.com/birdordev/plumego/cmd/plumego/internal/executil"
 	"github.com/birdordev/plumego/cmd/plumego/internal/taskbundle"
 	"gopkg.in/yaml.v3"
 )
@@ -125,53 +122,10 @@ func runAgentsVerify(ctx *Context, args []string) error {
 		return ctx.Out.Error(fmt.Sprintf("module %s has no test_commands in module.yaml", *changed), 1)
 	}
 
-	type commandResult struct {
-		Command  string `json:"command" yaml:"command"`
-		Status   string `json:"status" yaml:"status"`
-		Output   string `json:"output,omitempty" yaml:"output,omitempty"`
-		Duration string `json:"duration" yaml:"duration"`
-	}
-
-	results := make([]commandResult, 0, len(manifest.TestCommands))
-	allPassed := true
-
-	for _, cmdStr := range manifest.TestCommands {
-		ctx.Out.Verbose(fmt.Sprintf("running: %s", cmdStr))
-
-		name, cmdArgs := agentmanifest.SplitCommand(cmdStr)
-		if name == "" {
-			continue
-		}
-
-		start := time.Now()
-		result, runErr := executil.Run(context.Background(), executil.Options{
-			Name:    name,
-			Args:    cmdArgs,
-			Dir:     repoRoot,
-			Timeout: timeout,
-		})
-		elapsed := time.Since(start)
-
-		cr := commandResult{
-			Command:  cmdStr,
-			Duration: elapsed.Round(time.Millisecond).String(),
-		}
-
-		if runErr != nil || result.TimedOut {
-			cr.Status = "failed"
-			cr.Output = strings.TrimSpace(result.CombinedOutput())
-			allPassed = false
-		} else {
-			cr.Status = "passed"
-			if ctx.Out.IsVerbose() {
-				cr.Output = strings.TrimSpace(result.CombinedOutput())
-			}
-		}
-		results = append(results, cr)
-	}
-
+	results, allPassed := runGates(ctx, repoRoot, manifest.TestCommands, "", timeout)
 	payload := map[string]any{
 		"module":   *changed,
+		"dir":      repoRoot,
 		"commands": results,
 	}
 

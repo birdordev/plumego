@@ -61,6 +61,10 @@ func getTemplateContent(file, name, module, template string) string {
 		return getMakefileContent()
 	case ".github/workflows/ci.yml":
 		return getCIWorkflowContent()
+	case "plumego.app.yaml":
+		return "version: 1\nlayout: standard-service\n"
+	case "internal/handler/health_test.go":
+		return healthTest
 	case "AGENTS.md":
 		return getAgentsContent(name)
 	case "CLAUDE.md":
