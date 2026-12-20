@@ -39,7 +39,11 @@ func ExtractBearerToken(r *http.Request) string {
 		return ""
 	}
 
-	authz := strings.TrimSpace(r.Header.Get(HeaderAuthorization))
+	values := r.Header.Values(HeaderAuthorization)
+	if len(values) != 1 {
+		return ""
+	}
+	authz := strings.TrimSpace(values[0])
 	if len(authz) <= len(bearerScheme) || !strings.EqualFold(authz[:len(bearerScheme)], bearerScheme) {
 		return ""
 	}
@@ -59,10 +63,17 @@ func extractToken(r *http.Request) string {
 	if r == nil {
 		return ""
 	}
-	if token := ExtractBearerToken(r); token != "" {
-		return token
+	alternative := r.Header.Values(HeaderXToken)
+	if len(r.Header.Values(HeaderAuthorization)) != 0 {
+		if len(alternative) != 0 {
+			return ""
+		}
+		return ExtractBearerToken(r)
 	}
-	return strings.TrimSpace(r.Header.Get(HeaderXToken))
+	if len(alternative) != 1 {
+		return ""
+	}
+	return strings.TrimSpace(alternative[0])
 }
 
 func isBearerDelimiter(ch byte) bool {

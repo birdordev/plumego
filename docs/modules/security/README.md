@@ -33,6 +33,7 @@
 - keep verification explicit
 - add negative tests for invalid input and invalid credentials
 - keep `Principal`, `Authenticator`, `Authorizer`, and the canonical `WithPrincipal(...)` / `PrincipalFromContext(...)` accessors in `security/authn`
+- require exactly one Authorization value for bearer extraction. StaticToken accepts either that header or a single X-Token, rejecting mixed or repeated credentials
 - parse bearer credentials with an exact `Bearer` scheme and whitespace delimiter; query-string tokens remain ignored
 - keep JWT, header, and signature logic in `security/*` as primitives and policies
 - keep session revocation, token-version invalidation, and tenant-session sentinel errors in `x/tenant/session`, not in stable `security/*`

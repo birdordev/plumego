@@ -133,3 +133,35 @@ func TestExtractBearerTokenStrictScheme(t *testing.T) {
 		})
 	}
 }
+
+func TestAmbiguousCredentials(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		auth, alternative []string
+		bearer            string
+	}{
+		{"same bearer twice", []string{"Bearer sample", "Bearer sample"}, nil, ""},
+		{"different bearers", []string{"Bearer sample", "Bearer other"}, nil, ""},
+		{"empty second value", []string{"Bearer sample", ""}, nil, ""},
+		{"repeated alternative", nil, []string{"sample", "sample"}, ""},
+		{"mixed", []string{"Bearer sample"}, []string{"other"}, "sample"},
+		{"malformed with fallback", []string{"Bearer"}, []string{"sample"}, ""},
+		{"empty with fallback", []string{""}, []string{"sample"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			for _, v := range tc.auth {
+				r.Header.Add(HeaderAuthorization, v)
+			}
+			for _, v := range tc.alternative {
+				r.Header.Add(HeaderXToken, v)
+			}
+			if ExtractBearerToken(r) != tc.bearer {
+				t.Fatal("Bearer 提取结果不符合预期")
+			}
+			if p, err := StaticToken("sample").Authenticate(r); p != nil || !errors.Is(err, ErrUnauthenticated) {
+				t.Fatal("未拒绝歧义凭据")
+			}
+		})
+	}
+}
