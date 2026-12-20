@@ -48,6 +48,8 @@ go vet ./x/messaging/mq/...
 
 ## Lease ownership
 
+直接调用内存或 SQL 存储时，确认、释放、转入死信和续租均以配置的时钟补齐零值时间。未指定重试时刻时，释放操作以本次操作时间为准。超过租期的旧持有者会收到 `ErrLeaseLost`。
+
 Use `TaskQueue.ReserveFenced` for competing consumers. It produces a fresh
 lease owner for each reservation. Pass the returned task's `LeaseOwner` to
 ACK, release, renew, and dead-letter operations. The built-in Worker follows

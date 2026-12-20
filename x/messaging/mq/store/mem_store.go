@@ -194,6 +194,9 @@ func (m *MemStore) Ack(_ context.Context, taskID, consumerID string, now time.Ti
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if now.IsZero() {
+		now = m.nowFunc()
+	}
 	rec, ok := m.tasks[taskID]
 	if !ok {
 		return mq.ErrTaskNotFound
@@ -214,6 +217,12 @@ func (m *MemStore) Release(_ context.Context, taskID, consumerID string, opts mq
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if opts.Now.IsZero() {
+		opts.Now = m.nowFunc()
+	}
+	if opts.RetryAt.IsZero() {
+		opts.RetryAt = opts.Now
+	}
 	rec, ok := m.tasks[taskID]
 	if !ok {
 		return mq.ErrTaskNotFound
@@ -238,6 +247,9 @@ func (m *MemStore) MoveToDLQ(_ context.Context, taskID, consumerID, reason strin
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if now.IsZero() {
+		now = m.nowFunc()
+	}
 	rec, ok := m.tasks[taskID]
 	if !ok {
 		return mq.ErrTaskNotFound
@@ -260,6 +272,9 @@ func (m *MemStore) ExtendLease(_ context.Context, taskID, consumerID string, lea
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if now.IsZero() {
+		now = m.nowFunc()
+	}
 	rec, ok := m.tasks[taskID]
 	if !ok {
 		return mq.ErrTaskNotFound
