@@ -115,9 +115,8 @@ func (a *Aggregator) Record(name string, value float64) {
 	b, exists := a.buckets[name]
 	if !exists {
 		b = &bucket{
-			name:    name,
-			samples: make([]sample, 0, 1000),
-			maxLen:  10000,
+			name:   name,
+			maxLen: 10000,
 		}
 		a.buckets[name] = b
 		b.activity = a.activity.PushBack(b)

@@ -279,3 +279,17 @@ func TestAggregatorSkipsNonFiniteSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func BenchmarkSparseSeries(b *testing.B) {
+	var names [256]string
+	for i := range names {
+		names[i] = strconv.Itoa(i)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		a := NewAggregator(time.Minute)
+		for _, name := range names {
+			a.Record(name, 1)
+		}
+	}
+}
