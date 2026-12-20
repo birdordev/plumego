@@ -620,6 +620,12 @@ func (w *Worker) extendLeaseLoop(ctx context.Context, task Task, leaseLost *atom
 	if expiry.IsZero() {
 		expiry = time.Now().Add(w.config.LeaseDuration)
 	}
+	// 存储可能迟于续租请求的截止时间返回，不能让执行跨过已确认的租期。
+	watchdog := time.AfterFunc(time.Until(expiry), func() {
+		leaseLost.Store(true)
+		cancel()
+	})
+	defer watchdog.Stop()
 	timer := time.NewTimer(min(w.config.LeaseExtendInterval, time.Until(expiry)))
 	defer timer.Stop()
 
@@ -641,7 +647,11 @@ func (w *Worker) extendLeaseLoop(ctx context.Context, task Task, leaseLost *atom
 			break
 		}
 		if err == nil && renewErr == nil {
+			if !watchdog.Stop() || !time.Now().Before(expiry) {
+				break
+			}
 			expiry = now.Add(w.config.LeaseDuration)
+			watchdog.Reset(time.Until(expiry))
 		}
 		timer.Reset(min(w.config.LeaseExtendInterval, time.Until(expiry)))
 	}

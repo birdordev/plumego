@@ -320,3 +320,32 @@ func TestWorkerRetriesFinalizationAndReportsUnresolvedErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkerCancelsDuringBlockedRenewal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		var entered atomic.Bool
+		store := renewalTestStore{renew: func(context.Context, string, time.Time) error {
+			entered.Store(true)
+			<-release
+			return nil
+		}}
+		w := NewWorker(NewTaskQueue(store), WorkerConfig{LeaseDuration: 3 * time.Second, LeaseExtendInterval: time.Second})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var lost atomic.Bool
+		expiry := time.Now().Add(3 * time.Second)
+		go w.extendLeaseLoop(ctx, Task{ID: "task", LeaseOwner: "claim", LeaseUntil: expiry}, &lost, cancel)
+		defer close(release)
+		time.Sleep(2500 * time.Millisecond)
+		synctest.Wait()
+		if !entered.Load() || ctx.Err() != nil {
+			t.Fatal("续租尚未挂起或执行提前取消")
+		}
+		time.Sleep(500 * time.Millisecond)
+		synctest.Wait()
+		if !lost.Load() || ctx.Err() != context.Canceled {
+			t.Fatal("存储阻塞期间租约过期，执行仍未取消")
+		}
+	})
+}

@@ -55,7 +55,9 @@ that contract. Bound business side effects with application-level idempotency
 so a handler can be retried after a crash or an uncertain downstream result.
 
 The Worker discards expired reservations before starting a handler. An active
-handler receives cancellation when its lease can no longer be established.
+handler receives cancellation at the last confirmed lease expiry even if
+the store is still processing a renewal. A late renewal cannot resume that
+handler. Worker cleanup still waits for the store call to return.
 Panic recovery reports a generic task failure to the retry policy. Task
 handlers must honor cancellation and storage methods must honor their contexts.
 
