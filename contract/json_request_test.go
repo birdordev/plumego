@@ -68,3 +68,20 @@ func TestRejectDuplicateJSONFields(t *testing.T) {
 		}
 	}
 }
+
+func TestJSONRequestAmbiguousMedia(t *testing.T) {
+	for _, decode := range []func(*http.Request, any, contract.JSONRequestOptions) error{contract.DecodeJSONRequest, contract.DecodeUniqueJSONRequest} {
+		for _, values := range [][]string{{"application/json", "text/plain"}, {"application/json", "application/json"}, {"application/+json"}, {"application/*+json"}, {"application/json, text/plain"}} {
+			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"Name":"changed"}`))
+			for _, value := range values {
+				r.Header.Add("Content-Type", value)
+			}
+			var dst struct{ Name string }
+			err := decode(r, &dst, contract.JSONRequestOptions{})
+			api, ok := contract.AsAPIError(err)
+			if !ok || api.Status() != http.StatusUnsupportedMediaType || dst.Name != "" {
+				t.Fatalf("%v: %v, dst=%v", values, err, dst)
+			}
+		}
+	}
+}

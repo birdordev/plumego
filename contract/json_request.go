@@ -43,9 +43,14 @@ func decodeJSONRequest(r *http.Request, dst any, opts JSONRequestOptions, unique
 	if r == nil || r.Body == nil || r.Body == http.NoBody {
 		return invalidJSONRequest(io.EOF)
 	}
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get(HeaderContentType))
+	values := r.Header.Values(HeaderContentType)
+	if len(values) != 1 {
+		return NewErrorBuilder().Type(TypeUnsupportedMediaType).Message("expected a JSON request body").Build()
+	}
+	mediaType, _, err := mime.ParseMediaType(values[0])
+	subtype, application := strings.CutPrefix(mediaType, "application/")
 	isJSON := mediaType == ContentTypeJSON ||
-		(strings.HasPrefix(mediaType, "application/") && strings.HasSuffix(mediaType, "+json"))
+		(application && len(subtype) > len("+json") && !strings.Contains(subtype, "*") && strings.HasSuffix(subtype, "+json"))
 	if err != nil || !isJSON {
 		return NewErrorBuilder().Type(TypeUnsupportedMediaType).Message("expected a JSON request body").Build()
 	}

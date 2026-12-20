@@ -145,7 +145,9 @@ extension-owned refinements.
 Use `DecodeJSONRequest` at a handler that explicitly accepts JSON. The decoder
 requires one non-null JSON value, rejects unknown struct fields by default, and
 counts trailing whitespace against the body limit. It accepts `application/json`
-and `application/*+json`. The zero size limit means 1 MiB. Errors can be written
+and concrete `application/*+json` subtypes. Supply exactly one `Content-Type`
+header. Duplicate values, wildcards and empty suffix prefixes return 415.
+The zero size limit means 1 MiB. Errors can be written
 with `WriteError` after classification through `AsAPIError`. Invalid documents
 return 400, oversized bodies 413, unsupported media types 415, and invalid
 decoder configuration 500. The caller still owns the body.
