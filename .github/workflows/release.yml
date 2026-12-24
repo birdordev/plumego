@@ -1,10 +1,12 @@
 name: release
 
+# Publish CLI assets only after installation succeeds on both platforms.
+
 # Creates a GitHub Release when a version tag (vX.Y.Z) is pushed:
 #   1. verifies the tag has a matching CHANGELOG.md section,
 #   2. extracts that section as the release notes,
 #   3. cross-compiles the cmd/plumego CLI for linux/darwin/windows on
-#      amd64/arm64 and attaches the archives with checksums.
+#      amd64/arm64 and attaches the binaries with checksums.
 #
 # Release notes source of truth is CHANGELOG.md (Keep a Changelog format);
 # detailed evidence documents live in docs/release/ and are linked from the
@@ -45,6 +47,39 @@ jobs:
             node internal/tools/application-smoke.mjs latest "${GITHUB_REF_NAME##*/}"
           fi
 
+  cli-release:
+    needs: cli-install
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: cmd/plumego/go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build and test CLI release assets
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME##*/}"
+          node internal/tools/cli-release.mjs "$version" cmd/plumego/dist
+          (cd cmd/plumego/dist && sha256sum -c checksums.txt)
+          node internal/tools/application-smoke.mjs --binary cmd/plumego/dist/plumego-linux-amd64 "$version"
+      - name: Publish verified CLI assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false "${flags[@]}" \
+            --title "Plumego CLI ${GITHUB_REF_NAME##*/}" \
+            --notes "go install github.com/birdordev/plumego/cmd/plumego@${GITHUB_REF_NAME##*/}" \
+            cmd/plumego/dist/plumego-* cmd/plumego/dist/manifest.json cmd/plumego/dist/checksums.txt
+
   release:
     if: startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
@@ -59,49 +94,17 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - name: Extract release notes from CHANGELOG
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          if ! grep -q "^## \[${version}\]" CHANGELOG.md; then
-            echo "CHANGELOG.md has no section for version ${version}."
-            echo "Add '## [${version}] - <date>' before tagging."
-            exit 1
-          fi
-          awk -v version="$version" '
-            BEGIN { target = "## [" version "]" }
-            index($0, target) == 1 { capture=1; next }
-            capture && /^## \[/ { exit }
-            capture { print }
-          ' CHANGELOG.md > release-notes.md
-          if ! grep -q '[^[:space:]]' release-notes.md; then
-            echo "CHANGELOG section for ${version} is empty."
-            exit 1
-          fi
-          echo "--- release notes for ${GITHUB_REF_NAME} ---"
-          cat release-notes.md
+        run: node internal/tools/release-plan.mjs "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
 
       - name: Build CLI binaries
         run: |
-          set -euo pipefail
-          mkdir -p dist
-          cd cmd/plumego
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-            goos="${target%/*}"
-            goarch="${target#*/}"
-            out="plumego-${goos}-${goarch}"
-            if [ "$goos" = "windows" ]; then
-              out="${out}.exe"
-            fi
-            echo "building ${out}"
-            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
-              go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" \
-              -o "../../dist/${out}" .
-          done
-          cd ../..
-          cd dist
-          sha256sum plumego-* > checksums.txt
-          ls -la
+          node internal/tools/cli-release.mjs "$GITHUB_REF_NAME" cmd/plumego/dist
+          (cd cmd/plumego/dist && sha256sum -c checksums.txt)
+          node internal/tools/application-smoke.mjs --binary cmd/plumego/dist/plumego-linux-amd64 "$GITHUB_REF_NAME"
 
       - name: Create GitHub Release
         env:
@@ -115,6 +118,6 @@ jobs:
           # shellcheck disable=SC2086
           gh release create "$GITHUB_REF_NAME" \
             --title "$GITHUB_REF_NAME" \
-            --notes-file release-notes.md \
+            --verify-tag --notes-file "$RUNNER_TEMP/release-notes.md" \
             $prerelease_flag \
-            dist/plumego-* dist/checksums.txt
+            cmd/plumego/dist/plumego-* cmd/plumego/dist/manifest.json cmd/plumego/dist/checksums.txt

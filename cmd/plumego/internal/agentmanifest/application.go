@@ -40,7 +40,7 @@ func regular(root, name string) bool {
 	return true
 }
 
-// ApplicationAt 同时识别版本化清单和旧版脚手架。框架规则缺失时禁止降级。
+// ApplicationAt recognizes versioned manifests and legacy scaffolds without relaxing framework checks.
 func ApplicationAt(root string) (*Application, error) {
 	_, err := os.Lstat(filepath.Join(root, ApplicationFile))
 	marked := err == nil
@@ -92,14 +92,8 @@ func ApplicationAt(root string) (*Application, error) {
 			return nil, err
 		}
 		defer file.Close()
-		var spec struct {
-			Version int
-			Layout  string
-		}
-		decoder := yaml.NewDecoder(file)
-		decoder.KnownFields(true)
-		if decoder.Decode(&spec) != nil || spec.Version != 1 || spec.Layout != "standard-service" || decoder.Decode(new(any)) != io.EOF {
-			return nil, fmt.Errorf("invalid %s: expected version 1, layout standard-service", ApplicationFile)
+		if err := ValidateApplicationMarker(file); err != nil {
+			return nil, err
 		}
 	}
 	app := &Application{}
@@ -129,7 +123,7 @@ func ApplicationAt(root string) (*Application, error) {
 	return app, nil
 }
 
-// 只解析导入声明，诊断阶段不执行项目命令。
+// Inspect imports without executing project commands.
 func (a *Application) checkDomain(root, module string) error {
 	domain := filepath.Join(root, "internal", "domain")
 	if _, err := os.Lstat(domain); errors.Is(err, os.ErrNotExist) {
@@ -162,18 +156,15 @@ func (a *Application) checkDomain(root, module string) error {
 			if err != nil {
 				return err
 			}
-			for _, forbidden := range []string{"internal/handler", "internal/app"} {
-				prefix := module + "/" + forbidden
-				if value == prefix || strings.HasPrefix(value, prefix+"/") {
-					a.Violations = append(a.Violations, name+" imports "+forbidden)
-				}
+			if forbidden := DomainViolation(module, value); forbidden != "" {
+				a.Violations = append(a.Violations, name+" imports "+forbidden)
 			}
 		}
 		return nil
 	})
 }
 
-// SourcePath 仅允许在项目目录内定位实际 Go 源文件。
+// SourcePath accepts only regular Go source files inside the project.
 func SourcePath(root, name string) bool {
 	if !filepath.IsLocal(name) || filepath.ToSlash(filepath.Clean(name)) != name || !strings.HasSuffix(name, ".go") {
 		return false
@@ -231,4 +222,29 @@ func ApplicationRecipe(task string) (Recipe, error) {
 	default:
 		return Recipe{}, fmt.Errorf("unknown application task %q: use http_endpoint, http_endpoint_bugfix or acceptance_tests", task)
 	}
+}
+
+// DomainViolation shares domain boundaries between scaffold checks and project diagnostics.
+func DomainViolation(module, value string) string {
+	for _, forbidden := range []string{"internal/handler", "internal/app"} {
+		prefix := module + "/" + forbidden
+		if value == prefix || strings.HasPrefix(value, prefix+"/") {
+			return forbidden
+		}
+	}
+	return ""
+}
+
+// ValidateApplicationMarker checks the version and layout and rejects extra fields or documents.
+func ValidateApplicationMarker(file io.Reader) error {
+	var spec struct {
+		Version int
+		Layout  string
+	}
+	decoder := yaml.NewDecoder(file)
+	decoder.KnownFields(true)
+	if decoder.Decode(&spec) != nil || spec.Version != 1 || spec.Layout != "standard-service" || decoder.Decode(new(any)) != io.EOF {
+		return fmt.Errorf("invalid %s: expected version 1, layout standard-service", ApplicationFile)
+	}
+	return nil
 }

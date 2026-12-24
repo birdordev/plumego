@@ -270,3 +270,29 @@ func TestCLI_ServeHelpUsesMachineEnvelope(t *testing.T) {
 		t.Fatalf("unexpected serve help payload: %#v", payload)
 	}
 }
+
+func TestHelpUsesRegisteredCommandsWithoutExecuting(t *testing.T) {
+	root := newRoot(BuildInfo{})
+	for _, name := range root.order {
+		out, _, err := runCLI(t, []string{"--format=json", name, "--dir", "missing", "--help"}, "")
+		if err != nil || !json.Valid([]byte(out)) || !strings.Contains(out, "[global-flags] "+name+" ") || strings.Count(out, "Global Flags:") != 1 {
+			t.Fatalf("%s %v %s", name, err, out)
+		}
+	}
+	for _, sub := range agentCommands() {
+		a, _, err := runCLI(t, []string{"-f", "json", "help", "agents", sub.name}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _, err := runCLI(t, []string{"-f", "json", "agents", sub.name, "--dir", "missing", "-h"}, "")
+		if err != nil || a != b || !strings.Contains(b, "agents "+sub.name+" [--dir") {
+			t.Fatal(a, b, err)
+		}
+	}
+	for _, args := range [][]string{{"-f", "json", "--bad-flag"}, {"-f", "json", "agents", "unknown", "--help"}, {"-f", "json", "version", "--", "--help"}} {
+		out, _, err := runCLI(t, args, "")
+		if err == nil || !json.Valid([]byte(out)) {
+			t.Fatal(args, out, err)
+		}
+	}
+}

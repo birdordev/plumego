@@ -28,6 +28,7 @@ func TestRegisterRoutesCanonicalShape(t *testing.T) {
 		{http.MethodPost, "/api/chat"},
 		{http.MethodPost, "/api/ai/order-summary"},
 		{http.MethodGet, "/api/ai/status"},
+		{http.MethodGet, "/api/ai/order-summary/usage"},
 	}
 
 	if len(routes) != len(want) {

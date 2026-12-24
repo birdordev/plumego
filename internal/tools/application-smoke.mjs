@@ -4,13 +4,14 @@ import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 const source = fileURLToPath(new URL('../../cmd/plumego/', import.meta.url))
 const root = mkdtempSync(join(tmpdir(), 'plumego-consumer-'))
-const cli = join(root, 'plumego')
+const binary = process.argv[2] === '--binary'
+const cli = binary ? resolve(process.argv[3] || '') : join(root, 'plumego')
 const env = { ...process.env, GOWORK: 'off', GOBIN: root }
 function run(cwd, name, ...args) {
   return execFileSync(name, args, { cwd, env, encoding: 'utf8', timeout: 180000 })
@@ -42,7 +43,7 @@ function handoff(cwd) {
   }
 }
 
-// 独立验收覆盖被删掉的项目测试，在提交前还原变异。
+// Check for deleted project tests independently and undo the mutation before committing.
 function verifyMissingTest(cwd, dest) {
   const test = join(dest, 'orders_test.go')
   const grader = join(root, 'acceptance_test.go')
@@ -114,8 +115,11 @@ async function probe(cwd) {
 
 try {
   const measure = process.argv[2] === '--measure'
-  const tag = measure ? undefined : process.argv[2]
-  if (tag) {
+  const tag = measure || binary ? undefined : process.argv[2]
+  if (binary) {
+    assert.ok(process.argv[4], 'A candidate version is required')
+    assert.equal(command(root, 'version').version, process.argv[4])
+  } else if (tag) {
     env.GOMODCACHE = join(root, 'modules')
     env.GOFLAGS = `${env.GOFLAGS || ''} -modcacherw`.trim()
     const installStart = performance.now()
@@ -154,7 +158,7 @@ try {
       console.log(JSON.stringify({ tidyMs, firstReadyMs: Math.round(ready - start) }))
       await probe(cwd)
       run(cwd, 'git', 'add', '.')
-      run(cwd, 'git', '-c', 'user.email=smoke@example.invalid', '-c', 'user.name=Smoke', 'commit', '-qm', '基线')
+      run(cwd, 'git', '-c', 'user.email=smoke@example.invalid', '-c', 'user.name=Smoke', 'commit', '-qm', 'Baseline')
       handoff(cwd)
       writeFileSync(join(cwd, 'internal/handler/regression_test.go'), 'package handler\n\nimport "testing"\n\nfunc TestRegression(t *testing.T) { t.Fatal("regression") }\n')
       assert.throws(() => command(cwd, 'agents', 'validate-diff'), err => err.status === 1 && err.stdout.includes('regression'))

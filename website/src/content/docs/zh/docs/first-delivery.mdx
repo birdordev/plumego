@@ -1,0 +1,157 @@
+---
+title: 第一次交付与升级
+description: 启动独立应用，交付运费接口，再验证升级和回退。
+translationKey: first-delivery
+sidebar:
+  order: 3
+---
+
+## 三分钟目标：启动独立服务
+
+从含应用清单支持的 Plumego 源码根目录开始。需要 Go 1.26+、Git、Make、curl 和 macOS 或 Linux。三分钟从创建应用算到首次健康响应，首次下载和冷编译可能更久。以下命令仅在临时目录构建 CLI 和创建项目，请在同一终端执行。
+
+```sh
+src=$(pwd -P)
+work=$(mktemp -d)
+export GOWORK=off
+go -C cmd/plumego build -o "$work/plumego" .
+export PATH="$work:$PATH"
+cd "$work"
+plumego new demo
+cd demo
+go mod tidy
+plumego doctor
+make gates
+APP_ADDR=127.0.0.1:8099 ./bin/app
+```
+
+在第二个终端运行以下命令。两次都应返回 HTTP 200 和 JSON。端口被占用时，同时修改启动地址和请求地址。回到原终端按 Ctrl+C 停止服务。临时目录可能被系统清理，请将需要保留的项目移到持久目录。
+
+```sh
+curl -i http://127.0.0.1:8099/healthz
+curl -i http://127.0.0.1:8099/readyz
+```
+
+## 第一次变更：运费报价
+
+需求是订单满 100 元免运费，否则收 8 元。金额全部用分表示，支持 0 到 10000000。先用已配置 Git 身份的终端提交初始项目，再查看任务建议。
+
+```sh
+git add .
+git commit -m "Baseline"
+plumego agents route --task http_endpoint
+plumego agents bundle --module app --task http_endpoint
+```
+
+先创建 `internal/app/shipping_test.go`。生成时若修改了模块名，请把 demo 换成 go.mod 中的模块路径。
+
+```go
+package app
+
+import (
+    "encoding/json"
+    "net/http/httptest"
+    "testing"
+
+    "demo/internal/config"
+)
+
+func TestShipping(t *testing.T) {
+    a, err := New(config.Defaults())
+    if err != nil { t.Fatal(err) }
+    if err := a.RegisterRoutes(); err != nil { t.Fatal(err) }
+    for _, tc := range []struct {
+        input string
+        status, fee int
+    }{
+        {"9999", 200, 800}, {"10000", 200, 0},
+        {"", 400, 0}, {"-1", 400, 0}, {"x", 400, 0}, {"10000001", 400, 0},
+    } {
+        rec := httptest.NewRecorder()
+        req := httptest.NewRequest("GET", "/api/v1/shipping?subtotal="+tc.input, nil)
+        a.Core.ServeHTTP(rec, req)
+        if rec.Code != tc.status { t.Fatalf("%q: %d", tc.input, rec.Code) }
+        if tc.status == 200 {
+            var body struct{ Data map[string]int }
+            if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil { t.Fatal(err) }
+            if fee, ok := body.Data["fee"]; !ok || fee != tc.fee { t.Fatal(body) }
+        }
+    }
+}
+```
+
+执行 `go test ./internal/app -run TestShipping`，此时应看到 404。然后新建 `internal/handler/shipping.go`。
+
+```go
+package handler
+
+import (
+    "net/http"
+    "strconv"
+
+    "github.com/birdordev/plumego/contract"
+)
+
+func Shipping(w http.ResponseWriter, r *http.Request) {
+    subtotal, err := strconv.Atoi(r.URL.Query().Get("subtotal"))
+    if err != nil || subtotal < 0 || subtotal > 10000000 {
+        _ = contract.WriteError(w, r, contract.NewErrorBuilder().
+            Type(contract.TypeBadRequest).Message("invalid subtotal").Build())
+        return
+    }
+    fee := 800
+    if subtotal >= 10000 { fee = 0 }
+    _ = contract.WriteResponse(w, r, http.StatusOK, map[string]int{"fee": fee}, nil)
+}
+```
+
+在 `internal/app/routes.go` 的 RegisterRoutes 内，放在已有 /healthz 注册之前。
+
+```go
+if err := a.Core.Get("/api/v1/shipping", http.HandlerFunc(handler.Shipping)); err != nil {
+    return err
+}
+```
+
+在 `plumego.spec.yaml` 的 operations 下追加以下条目。
+
+```yaml
+  'GET /api/v1/shipping':
+    responses:
+      '200': {description: Shipping fee in minor units}
+      '400': {description: Invalid subtotal}
+```
+
+```sh
+gofmt -w internal/app/routes.go internal/app/shipping_test.go internal/handler/shipping.go
+go test ./internal/app -run TestShipping
+plumego generate spec --strict --output "$work/openapi.json"
+plumego agents validate-diff --dry-run
+plumego agents validate-diff
+git add internal/app/routes.go internal/app/shipping_test.go internal/handler/shipping.go plumego.spec.yaml
+git commit -m "Add delivery quotes"
+```
+
+交给新会话的任务可以是将免运费门槛改为 120 元，并先补 11999 和 12000 两个边界测试。仅提供仓库、需求和验证命令，记录是否需要原作者协助。
+
+## 在独立应用中试用候选版本并回退
+
+在已提交且工作区干净的应用根目录运行。已有项目请先把 src 指向可信候选源码的绝对路径。以下操作使用临时模块文件，保持原始依赖不变。
+
+```sh
+git status --short
+trial=$(mktemp -d)
+cp go.mod "$trial/check.mod"
+cp go.sum "$trial/check.sum"
+go mod edit -modfile="$trial/check.mod" -replace="github.com/birdordev/plumego=$src"
+go list -modfile="$trial/check.mod" -m github.com/birdordev/plumego
+GOWORK=off GOFLAGS="-modfile=$trial/check.mod" make gates
+GOWORK=off make gates
+git diff --exit-code -- go.mod go.sum
+```
+
+确认 go list 显示指向候选目录的替换。即使候选失败，也单独执行最后两行，重新构建固定版。正式升级时在干净分支上将 VERSION 设置为已验证且模块路径一致的公开版本，执行 `go get "github.com/birdordev/plumego@$VERSION"`、`go mod tidy` 和 `make gates`。审查模块差异后单独提交。回退已提交升级时使用 `git revert "$UPGRADE_COMMIT"` 并重新运行门禁。数据库与生产流量需独立回退方案。
+
+## 自愿反馈
+
+记录首次健康响应、第一次交付、七天内独立交接、人工求助次数和第 30 天是否仍有业务变更。仅在同意后将脱敏记录交给试用负责人。 [本地汇总与字段说明](https://github.com/birdordev/plumego/blob/main/docs/operations/agent-trials.md)。请勿提交源码、日志、账号、令牌或客户信息。

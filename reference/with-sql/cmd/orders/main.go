@@ -1,4 +1,4 @@
-// 订单演示仅绑定本机，启动时创建独立的内存数据库。
+// The order demo binds to loopback and can persist jobs in a dedicated file.
 package main
 
 import (
@@ -33,7 +33,11 @@ func run() error {
 		return errors.New("ORDER_API_TOKEN is required")
 	}
 	auth := authn.StaticToken(token)
-	db, err := sql.Open("sqlite", ":memory:")
+	path := os.Getenv("ORDER_DB_PATH")
+	if path == "" {
+		path = ":memory:"
+	}
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return err
 	}
@@ -42,7 +46,10 @@ func run() error {
 	if err := orders.Migrate(ctx, db); err != nil {
 		return err
 	}
-	if _, err := db.ExecContext(ctx, "INSERT INTO order_members VALUES ('red','alice','operator'); INSERT INTO orders VALUES ('red',1,'open'),('red',2,'completed'),('blue',1,'open')"); err != nil {
+	if err := orders.MigrateJobs(ctx, db); err != nil {
+		return err
+	}
+	if err := seed(ctx, db); err != nil {
 		return err
 	}
 	service := orders.Service{DB: db, Identify: func(r *http.Request) (string, bool) {
@@ -58,5 +65,37 @@ func run() error {
 	if err := service.RegisterCancellation(app); err != nil {
 		return err
 	}
-	return app.RunContext(ctx, 5*time.Second)
+	if err := service.RegisterJobs(app); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- orders.RunWorker(ctx, db)
+		stop()
+	}()
+	err = app.RunContext(ctx, 5*time.Second)
+	stop()
+	workerErr := <-done
+	if errors.Is(workerErr, context.Canceled) {
+		return err
+	}
+	return errors.Join(err, workerErr)
+}
+
+func seed(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM orders").Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO order_members VALUES ('red','alice','operator'); INSERT INTO orders VALUES ('red',1,'open'),('red',2,'completed'),('blue',1,'open')"); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

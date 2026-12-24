@@ -1,0 +1,5 @@
+{
+  "desc": "Receive must persist deduplication by organization and event ID. Run the callback and record the receipt in one transaction.",
+  "from": "n == 1",
+  "to": "n >= 0"
+}

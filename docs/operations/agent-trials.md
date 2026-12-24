@@ -10,6 +10,45 @@
 
 正式测量前冻结工具版本、模型标识、起始仓库提交、每题输入、预算、环境权限和私有验收测试。每次从相同的干净项目和全新会话开始。A 组只提供普通文档与标准 Go 工具，B 组增加应用规范、任务包和验证入口。两组均由独立评分环境评估，禁止评分器进入被测工作区。遇到失败保留记录和去敏错误类型，禁止将失败样本替换为重跑结果。
 
+## 独立验收与实验执行
+
+在仓库根目录使用全新的输出目录。仅对可信代码运行。临时目录用于隔离文件，执行 Go 测试仍拥有当前用户权限。真实试验请在没有凭据、受限网络、具有资源限制的独立执行环境中运行。评分用的仓库和控制文件只交给评测人员，参与者每次只取得一个任务仓库。
+
+```sh
+node internal/tools/agent-pilot.mjs simulate /tmp/plumego-exercise local-01
+node internal/tools/agent-pilot.mjs prepare /tmp/plumego-trial trial-01
+# Run after completing each task and recording results in metrics.json.
+node internal/tools/agent-pilot.mjs grade /tmp/plumego-trial
+```
+
+默认使用五题校准集。正式集在种子后追加 `full`，按 20 题、2 组、每组 5 次生成 200 个独立任务仓库。评分自动读取 plan.json 中的 suite。请勿混用旧版校准目录，评分脚本和测试摘要变化后需要重新准备。
+
+```sh
+node internal/tools/agent-pilot.mjs simulate /tmp/plumego-full-exercise local-02 full
+node internal/tools/agent-pilot.mjs prepare /tmp/plumego-full-trial formal-01 full
+# Complete the tasks and record actual costs and commits.
+node internal/tools/agent-pilot.mjs grade /tmp/plumego-full-trial
+```
+
+第一条命令执行确定性演练。每题每组第 1 轮验证失败后修复，第 3 轮验证通过后回归，其余轮次验证两次通过。故障包括查询路径错误、跨组织读取、取消入口缺失、重复取消失败和取消逻辑未迁移到领域层。演练使用预置提交，资源计量填零，不能拿来比较模型能力。
+
+第二条命令根据套件生成 30 或 200 个独立 Git 仓库。按 plan.json 顺序逐个分配 TASK.md，冻结外部模型、工具授权和预算。两组共享同一业务基线、Go 模块清单和任务要求。A 组移除 Agent 说明和应用清单，只授权普通 Go 工具。B 组额外提供应用清单、Agent 说明和 bundle.json，允许使用同版本 CLI。调用者负责会话重置、工具限制与计费。建议用独立工作环境分发任务，评测端只接收 Git 提交，不允许参与者改写控制目录。
+
+在 metrics.json 中填写 first 和 final 两个完整 Git 提交哈希及 seconds、tokens、cost、interventions。两次提交相同则只执行一次。未交付的阶段保留 null，仍需记录实际消耗。这里的哈希是输入，results.json 中同名字段为评分所得布尔值。plan.json 记录基线、Go 版本和验收摘要。更改评分工具、模块清单或测试后应新建实验。
+
+第三条命令检查提交是否来自指定基线，只取 internal/orders 和 internal/domain/order 下的非测试 Go 文件。在全新模块中使用固定的 go.mod、go.sum 和外部测试运行竞态检查。验收覆盖查询、请求取消、租户隔离、撤权、只读角色、事务回滚和重复取消。第五题还检查领域目录中的 Cancel 和更新语句位置，这项文本检查仍需人工复核。无关文件数取首次与最终提交各自相对基线的范围外改动数较大值。自动关键错误标记覆盖隔离测试失败，以及第 7、10、12、13、15、17、20 题专项验收失败。整题失败的标记偏保守，需复核失败原因以及未覆盖的数据破坏与兼容性风险。超时或编译失败均不得计作通过。
+
+evidence 目录逐条记录提交、测试名和失败分类。results.json 保存全部结果，report.json 按题和组汇总。校准和演练报告的 targetMet 固定为 null。只有正式集的非演练报告才计算此项。合成演练中同题、相同业务源码仅执行一次，复用记录标记 reused，distinctChecks 列出实际检查数量。非演练不跨样本复用结果。保留原始输出，重新评分前另存旧记录。公开测试可复现，不具备保密性。对外宣称盲评结果前还需封存未公开的测试和受限执行环境。
+
+| 题号 | 新增验收范围 |
+| --- | --- |
+| 6–9 | 稳定分页、组织管理页、按键幂等、旧审计记录回填 |
+| 10–13 | 故障回滚、连接阻塞取消、只读角色、跨组织 CSV |
+| 14–17 | 在途 HTTP 请求、撤权、关闭并重新打开 SQLite 后发件箱补投与回执去重 |
+| 18–20 | 并发预算、断流后取消上游、查询与取消的旧响应字段兼容 |
+
+[题目夹具目录](../../internal/tools/testdata/agent/)按编号组织。task.json 定义任务说明和故障变体，acceptance_test.go 只进入评测目录。新增方法的参考实现位于 solution.go，其余题直接修改 SQL 参考应用的临时副本。演练必须验证新增题失败在对应测试，编译错误不能冒充预期的行为失败。
+
 ## 配对调度和统计
 
 ```sh
@@ -18,7 +57,7 @@ node internal/tools/agent-benchmark.mjs full trial-02 > /tmp/plumego-full.json
 node internal/tools/agent-benchmark.mjs pilot trial-01 /tmp/plumego-results.json
 ```
 
-前两条命令生成随机顺序的固定任务清单，分别为 5 题 × 2 组 × 3 次与 20 题 × 2 组 × 5 次。相同种子可复现顺序。执行者须保存清单、版本和预算，结果文件为 JSON 数组，每行对象包含以下字段。第三条按编号对齐结果，拒绝遗漏和重复。命令本身不调用模型。
+前两条命令生成随机顺序的固定任务清单，分别为 5 题 × 2 组 × 3 次与 20 题 × 2 组 × 5 次。相同种子可复现顺序。编号包含种子摘要，旧版无摘要编号需按原清单与种子重新对齐。执行者须保存清单、版本和预算，结果文件为 JSON 数组，每行对象包含以下字段。第三条按编号对齐结果，拒绝遗漏和重复。命令本身不调用模型。
 
 | 字段 | 规则 |
 | --- | --- |
@@ -28,10 +67,80 @@ node internal/tools/agent-benchmark.mjs pilot trial-01 /tmp/plumego-results.json
 | seconds、tokens、cost | 全程秒数、输入和输出 token 合计、含重试的同币种实际成本 |
 | interventions、unrelatedFiles | 人工介入次数、无关改动文件数 |
 
-按题型检查误差和异常值。成功成本包含失败费用，零成功返回 null。首次通过率提升至少 10 个百分点，或最终通过率不降且成功成本下降至少 20%，同时 B 组无关键退化，才满足初步目标。试运行用于校准，正式结果需结合任务分布、置信区间和失败案例复核。保留原始记录，按月复测。
+first95 和 final95 是各组通过率的 Wilson 95% 区间，重复任务之间可能相关，不能据此推断组间显著性。按题型检查误差和异常值。成功成本包含失败费用，零成功返回 null。首次通过率提升至少 10 个百分点，或最终通过率不降且成功成本下降至少 20%，同时 B 组无关键退化，才满足初步目标。试运行用于校准，正式结果需结合任务分布、置信区间和失败案例复核。保留原始记录，按月复测。
 
 ## 外部试用
 
 优先招募维护多个 Go 服务的小团队。经同意后使用随机团队编号，不收集源码、提示词、环境变量、令牌或用户身份。记录开始时间、首次健康响应、首次验收、第二次独立交接、人工求助次数、首个阻塞点和第 30 天业务改动。没有到随访日的样本标记待观察。每两周汇总独立团队数、七日内完成两次交付的团队数、各阶段流失和 30 日回访结果。
 
 首轮目标为 5 队中 4 队独立交付、3 队持续使用。未达标时优先修复前三个阻塞点。明确区分真实模型实验、人工试用和确定性回归。重复需求达到 3 个团队且有 2 个团队愿意参加付费试点后再评估存量项目接入或托管产品。跨仓候选验证保留双方提交与固定版本，使用隔离数据库和受控部署目标。失败回退到产品先前固定的版本。
+
+### 自愿反馈与本地汇总
+
+试用负责人先取得团队同意，每队只保留一条最新记录。使用 `node -e "console.log(require('node:crypto').randomBytes(8).toString('hex'))"` 为每队分配随机编号，随访时沿用。禁止使用账号或邮箱派生编号。将 JSON 数组保存在仓库外的受限目录，撤回同意后删除该队记录并重新汇总。不要把原始文件提交到 Git 或公开 issue。以下是虚构格式示例。
+
+```json
+[
+  {
+    "consent": true,
+    "team": "d30f4aa3a3ea17ab",
+    "hours": 48,
+    "healthy": 0.5,
+    "delivery": 2,
+    "handoff": 36,
+    "help": 0,
+    "blocker": null,
+    "day30": null
+  }
+]
+```
+
+在源码根目录执行 `node internal/tools/trial-feedback.mjs /path/to/feedback.json`。工具只读本地文件，输出汇总数据，不上传记录。读取失败或遇到重复编号、未授权、额外字段、错误时间顺序会退出并返回非零状态。
+
+| 字段 | 填写方式 |
+| --- | --- |
+| consent、team | 明确同意后填写 true 和 16 位小写十六进制随机编号 |
+| hours | 自试用开始已过去的小时数，可含小数 |
+| healthy、delivery、handoff | 从开始到首次健康响应、通过首次独立验收、新会话或另一人完成第二次变更的小时数，可含小数。未完成及后续阶段填 null，记录时刻不可超过 hours |
+| help | 截至交接完成或第七天结束前的人工求助次数，后续回访不累加 |
+| blocker | 首个阻塞阶段，从 install、start、change、verify、handoff、upgrade、other 选择，无阻塞填 null |
+| day30 | 第 30 天有业务变更填 true，确认无变更填 false。未到 720 小时或缺访填 null |
+
+independent7 只计 168 小时内完成交接且无需人工求助的团队。independentRate 分母包含全部开始试用的团队，pending7 单列仍有机会达成的团队。第 30 天未到期为 pending30，到期无答复为 missing30。retentionRate 分母是已确认回答的 observed30，无回答输出 null。判断 3/5 目标时核对 retained30 的绝对人数，不能用少数回答的比例代替。小样本结果只在负责人内部使用。
+
+### 教程回归
+
+运行 `node internal/tools/first-delivery.mjs`。脚本读取[中文教程](../../website/src/content/docs/zh/docs/first-delivery.mdx)和[英文教程](../../website/src/content/docs/docs/first-delivery.mdx)，核对代码块一致，使用真实生成项目执行路由负例、成功与拒绝测试、严格 OpenAPI 生成、候选框架替换和固定版本回退。实际进程启动和健康探测由 application-smoke.mjs 覆盖。
+
+## 独立应用升级与回退
+
+在框架仓库根目录执行 `node internal/tools/mini-saas-upgrade.mjs /path/to/mini-saas-api`。仅对可信的独立仓库运行，该命令会执行其 Go 测试。脚本读取应用 HEAD 提交中的 Go 源码和 go.mod，在临时目录把旧 spcent 导入迁移到 birdordev，移除失效的相对替换，使用 CLI 固定的框架版本。不会改写产品目录。候选阶段使用当前框架工作树，记录结果前先确认其干净。
+
+三个阶段分别使用固定版本、本地候选和恢复后的固定版本，每阶段运行 build、vet 和不使用结果缓存的竞态测试。候选阶段出错仍尝试回退，整体返回失败。该演练只验证代码与依赖兼容，数据库迁移和生产流量回退需要在产品仓库另行验收。
+
+## C1 本地业务验收
+
+从框架根目录执行。前两项只需要 Go 和已下载的模块。第三项需要可信的独立 Cloud Manager 仓库、Node.js、npm、make、Git、tar、本地 Docker 和预先缓存的 postgres:17-alpine。控制台构建可能需要下载锁定的依赖。
+
+```sh
+go -C reference/with-sql test -race -count=1 -timeout 30s ./...
+go -C reference/with-ai test -race -count=1 -timeout 30s ./...
+node internal/tools/cloud-manager-upgrade.mjs /path/to/cloud-manager
+```
+
+- [订单任务](../../reference/with-sql/README.md)检查重复提交、回执、文件重开、过期接管、取消、第三次超时转死信以及 Worker 退出。单机 SQLite 的结果不用于推算分布式吞吐。
+- [AI 摘要](../../reference/with-ai/README.md)检查离线流、并发额度、跨租户隔离、断流和工具拒绝。只统计接纳次数，真实模型成本需另行验收。
+- 部署脚本从独立仓库 HEAD 导出临时副本，拒绝含 replace 的基线。构建控制台和 API 后，用一次性 PostgreSQL 内存卷进行迁移。固定版本和使用框架工作树的候选版本必须分别通过 /healthz 与 /readyz。再给候选版本指定不存在的数据库，要求拒绝启动或就绪探针返回 503。最后在原临时库上重新启动固定二进制并复查两个探针。候选构建或检查失败也尝试回滚，原失败仍使脚本返回非零。
+- 只在本机顺序启动 API。脚本不读取产品工作区中的未提交配置，不启动云控制器，不向线上导流。退出时关闭子进程和临时容器，删除临时副本。此演练不覆盖生产数据库降级和数据恢复。
+
+### 调度器进程恢复
+
+在 Unix 上，将 PLUMEGO_TEST_POSTGRES_DSN 指向有建 schema 权限的一次性 PostgreSQL 库。下列命令复验 [M-026](../../tasks/milestones/active/M-026-durable-scheduling/M-026.md) 的进程恢复场景。未设置连接串时测试会跳过，不能计为通过。
+
+```sh
+: "${PLUMEGO_TEST_POSTGRES_DSN:?A disposable test database is required}"
+go -C reference/with-scheduler test -count=3 -timeout 180s -v \
+  -run '^TestPostgres((Worker|Scheduler)ProcessCrashRecovery|WorkerProcessPersistsDeadLetter|FixedDelaySurvivesSchedulerRestart)$' .
+```
+
+本次在临时 PostgreSQL 17 上连续三轮通过。Worker 分别在结果提交前、结果提交后确认前、确认后中断。调度器接管测试等待新实例写入分片心跳后才发送退出信号，检查游标只前进一次、任务与运行记录各一条。另两项覆盖固定延迟重启与死信持久化。

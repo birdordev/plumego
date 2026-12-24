@@ -1,0 +1,5 @@
+{
+  "desc": "Create must deduplicate by key within each organization. Accept retries with the same ID and reject conflicting inputs. Store the order and key atomically.",
+  "from": "prev != id",
+  "to": "prev < 0"
+}

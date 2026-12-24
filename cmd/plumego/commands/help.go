@@ -5,25 +5,6 @@ import (
 	"strings"
 )
 
-var stableCommandOrder = []string{
-	"new",
-	"generate",
-	"add",
-	"dev",
-	"routes",
-	"check",
-	"lint",
-	"config",
-	"migrate",
-	"test",
-	"build",
-	"inspect",
-	"serve",
-	"agents",
-	"doctor",
-	"version",
-}
-
 type commandHelpProvider interface {
 	Help() CommandHelp
 }

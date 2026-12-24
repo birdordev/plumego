@@ -10,7 +10,14 @@ import (
 func (a *App) RegisterRoutes() error {
 	ai := handler.NewAIHandler(a.Core.Logger())
 
-	if err := a.Core.Post("/api/ai/order-summary", handler.NewSummary(20)); err != nil {
+	summary, err := handler.TenantSummaries(a.Cfg.SummaryTokens, 20)
+	if err != nil {
+		return err
+	}
+	if err := a.Core.Get("/api/ai/order-summary/usage", summary); err != nil {
+		return err
+	}
+	if err := a.Core.Post("/api/ai/order-summary", summary); err != nil {
 		return err
 	}
 	if err := a.Core.Post("/api/chat", http.HandlerFunc(ai.Chat)); err != nil {

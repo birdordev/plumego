@@ -1,0 +1,5 @@
+{
+  "desc": "Page must paginate within the organization by ascending ID. Reject invalid offsets and page sizes outside 1..100.",
+  "from": "ORDER BY id ASC",
+  "to": "ORDER BY id DESC"
+}

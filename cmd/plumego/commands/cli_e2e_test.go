@@ -35,27 +35,7 @@ func mustNewLocalServer(t *testing.T, handler http.Handler) *httptest.Server {
 func runCLI(t *testing.T, args []string, cwd string) (string, string, error) {
 	t.Helper()
 
-	root := &RootCmd{
-		subcommands: make(map[string]Command),
-		formatter:   output.NewFormatter(),
-	}
-
-	root.Register(&NewCmd{})
-	root.Register(&GenerateCmd{})
-	root.Register(&AddCmd{})
-	root.Register(&DevCmd{})
-	root.Register(&RoutesCmd{})
-	root.Register(&CheckCmd{})
-	root.Register(&LintCmd{})
-	root.Register(&ConfigCmd{})
-	root.Register(&MigrateCmd{})
-	root.Register(&TestCmd{})
-	root.Register(&BuildCmd{})
-	root.Register(&InspectCmd{})
-	root.Register(&ServeCmd{})
-	root.Register(&AgentsCmd{})
-	root.Register(&DoctorCmd{})
-	root.Register(&VersionCmd{})
+	root := newRoot(BuildInfo{})
 
 	var outBuf bytes.Buffer
 	var errBuf bytes.Buffer

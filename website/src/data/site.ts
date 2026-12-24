@@ -59,6 +59,7 @@ export const FOOTER_GROUPS: Record<Locale, Array<{ title: string; links: Array<{
       title: 'Start',
       links: [
         { label: 'Getting Started', href: '/docs/getting-started' },
+        { label: 'First delivery and upgrade', href: '/docs/first-delivery' },
         { label: 'Reference App', href: '/docs/reference-app' },
         { label: 'Migrate from Gin', href: '/docs/guides/migrate-from-gin-echo' },
         { label: 'Migrate from Echo', href: '/docs/guides/migrate-from-gin-echo' },
@@ -100,6 +101,7 @@ export const FOOTER_GROUPS: Record<Locale, Array<{ title: string; links: Array<{
       title: '起步',
       links: [
         { label: '开始使用', href: '/zh/docs/getting-started' },
+        { label: '第一次交付与升级', href: '/zh/docs/first-delivery' },
         { label: '参考应用', href: '/zh/docs/reference-app' },
         { label: '从 Gin 迁移', href: '/zh/docs/guides/migrate-from-gin-echo' },
         { label: '从 Echo 迁移', href: '/zh/docs/guides/migrate-from-gin-echo' },

@@ -10,7 +10,7 @@ A code agent-friendly command-line tool for plumego projects. Designed for autom
 
 ## Features
 
-- **Machine-First Design**: JSON/YAML/Text output formats (default: JSON)
+- **Machine-First Design**: JSON/YAML/Text output formats (default: text)
 - **Non-Interactive**: All operations via flags, no prompts
 - **Predictable**: Clear exit codes (0=success, 1=error, 2=warning)
 - **Composable**: Works seamlessly with jq, grep, pipes
@@ -127,6 +127,30 @@ pre-release source workflows can build against the checked-out framework.
 Outside a checkout, new applications use the CLI's tested framework revision.
 Use `--plumego-dir /path/to/plumego` for local development or
 `--plumego-version <version>` to pin a different compatible version.
+
+可执行文件位于源码目录时，在仓库外运行仍使用固定依赖。判断本地开发模式只看当前工作目录及显式依赖参数。
+
+### 统一帮助入口
+
+`plumego help agents diagnose` 与 `plumego agents diagnose --help` 返回相同帮助。命令后的 `-h`、`--help` 在执行前处理，遇到独立的 `--` 后停止识别。机器输出用 `plumego --format json agents diagnose --help`，读取 `data.command`、`data.subcommand` 和 `data.help`。全局格式参数放在命令前。生成规范时，命令后的 `--format` 控制规范文件格式。
+
+### 存量 Go 模块只读诊断
+
+从任意目录指定一个包含 `go.mod` 的模块根目录。无需 Git、Plumego 依赖或脚手架标记。
+
+```sh
+plumego --format json agents diagnose --dir .
+plumego --format json agents diagnose --dir . --fail-on error \
+  --deny-import internal/service=internal/handler \
+  --deny-import internal/domain=internal/storage
+```
+
+- 默认 `--fail-on never` 在扫描完成后退出 0。选择 `error` 时错误退出 1，选择 `warning` 时仅有警告退出 2，存在错误仍退出 1。参数或读取失败始终退出 1。CI 应同时保留标准输出中的报告。
+- 团队规则左右两侧分别为模块内调用方和被调用方目录，包含子目录，按完整路径段匹配。架构检查仅针对非测试文件的直接导入。默认检查领域层反向依赖装配层或处理器，以及 HTTP、路由和响应处理依赖。
+- 报告 `data.version=1`。先看 `project`、`files`、`tests` 和 `nested_modules`，再按 `findings[].code`、`severity`、`file`、`line` 与 `action` 分派任务。文件路径相对模块根，行号从 1 开始。普通 Go 项目无需添加 Plumego。已有应用另用 `plumego doctor` 核对完整布局。
+- `current` 是 go.mod 声明的 birdordev 版本，`target` 是 CLI 脚手架固定版本。差异只提示复核，不能推断新旧、兼容性或实际解析版本。检查旧模块路径、缺失依赖、框架替换、应用标记及 Go 版本基线。未解析 go.work、传递依赖或远程版本。
+- 对可直接定位的旧导入，`edit.offset` 是从 0 开始的字节偏移。仅在可信副本中按文件分组、偏移倒序校验 `before` 并替换成 `after`。文件已变化时重新扫描。同步审核 go.mod，复扫后再按需执行 `verify` 中的参数数组。测试会执行项目代码，先确认仓库可信。
+- 扫描不联网、不运行命令、不写文件。只读取模块声明、应用标记和 Go 源码，每个输入最多 8 MiB。跳过嵌套模块、隐藏目录、下划线目录、vendor、testdata 和 node_modules。拒绝符号链接源码。扫描所有构建标签下的导入，不做类型分析或完整编译。
 
 ### Working in a generated application
 
@@ -279,7 +303,7 @@ env-file syntax is reported by config validation and security checks.
   run: plumego --format json check --dir .
 
 - name: Run Tests
-  run: plumego test --race --cover --format json
+  run: plumego --format json test --race --cover
 ```
 
 Stable CLI smoke coverage includes generating a canonical project, running

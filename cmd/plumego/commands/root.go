@@ -10,6 +10,7 @@ import (
 
 // RootCmd represents the base command
 type RootCmd struct {
+	order       []string
 	subcommands map[string]Command
 	formatter   *output.Formatter
 }
@@ -30,6 +31,10 @@ type BuildInfo struct {
 
 // Execute runs the root command
 func Execute(info BuildInfo) error {
+	return newRoot(info).Run(os.Args[1:])
+}
+
+func newRoot(info BuildInfo) *RootCmd {
 	root := &RootCmd{
 		subcommands: make(map[string]Command),
 		formatter:   output.NewFormatter(),
@@ -57,11 +62,14 @@ func Execute(info BuildInfo) error {
 		BuildDate: info.BuildDate,
 	})
 
-	return root.Run(os.Args[1:])
+	return root
 }
 
 // Register adds a command to the root
 func (r *RootCmd) Register(cmd Command) {
+	if _, ok := r.subcommands[cmd.Name()]; !ok {
+		r.order = append(r.order, cmd.Name())
+	}
 	r.subcommands[cmd.Name()] = cmd
 }
 
@@ -70,6 +78,9 @@ func (r *RootCmd) Run(args []string) error {
 	// Parse global flags
 	global, args, err := r.parseGlobalFlags(args)
 	if err != nil {
+		if output.IsSupportedFormat(global.Format) {
+			r.formatter.SetFormat(global.Format)
+		}
 		return r.formatter.Error(fmt.Sprintf("invalid global flags: %v", err), 1)
 	}
 	if !output.IsSupportedFormat(global.Format) {
@@ -95,6 +106,9 @@ func (r *RootCmd) Run(args []string) error {
 		return r.showHelp()
 	}
 	if cmdName == "help" {
+		if len(args) > 2 && args[1] == "agents" {
+			return agentHelp(r.formatter, args[2])
+		}
 		if len(args) > 1 {
 			return r.showCommandHelp(args[1])
 		}
@@ -108,8 +122,16 @@ func (r *RootCmd) Run(args []string) error {
 			"hint":    "run plumego --help",
 		})
 	}
-	if len(args) > 1 && (args[1] == "--help" || args[1] == "-h") {
-		return r.showCommandHelp(cmdName)
+	for i, arg := range args[1:] {
+		if arg == "--" {
+			break
+		}
+		if arg == "--help" || arg == "-h" {
+			if cmdName == "agents" && i > 0 && !strings.HasPrefix(args[1], "-") {
+				return agentHelp(r.formatter, args[1])
+			}
+			return r.showCommandHelp(cmdName)
+		}
 	}
 
 	ctx := &Context{
@@ -220,17 +242,12 @@ func (r *RootCmd) showHelp() error {
 
 Usage:
   plumego [global-flags] <command> [command-flags] [args]
-
-Global Flags:
-  -f, --format <type>    Output format: text, json, yaml (default: text)
-  -q, --quiet            Suppress non-essential output
-  -v, --verbose          Detailed logging
-      --no-color         Disable color output
-      --env-file <path>  Environment file path (default: .env)
-
+`)
+	b.WriteString(globalHelpFooter())
+	b.WriteString(`
 Available Commands:
 `)
-	for _, name := range stableCommandOrder {
+	for _, name := range r.order {
 		cmd := r.subcommands[name]
 		if cmd == nil {
 			continue
@@ -248,6 +265,7 @@ Examples:
   plumego check --security
   plumego lint
   plumego --format json routes
+  plumego --format json agents diagnose --dir .
   plumego agents verify --changed log
   plumego agents explain --module middleware
   plumego doctor
@@ -256,14 +274,10 @@ Examples:
 Documentation:
   https://github.com/birdordev/plumego/tree/main/docs
 `)
-	return r.printHelp("Plumego CLI help", map[string]any{
+	return printHelp(r.formatter, "Plumego CLI help", map[string]any{
 		"kind": "root",
 		"help": b.String(),
 	})
-}
-
-func (r *RootCmd) printHelp(message string, data map[string]any) error {
-	return printHelp(r.formatter, message, data)
 }
 
 func printCommandHelp(out *output.Formatter, cmd Command) error {

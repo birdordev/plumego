@@ -20,12 +20,12 @@ behavior and does not call live providers.
 
 - `POST /api/chat`
 - `GET /api/ai/status`
-- `POST /api/ai/order-summary` streams two plain-text chunks for a fixed demo
-  order. One process represents one offline tenant with 20 admissions,
-  including failed provider attempts. Restart resets that budget. A request
-  deadline of five seconds bounds the provider context. No client-supplied
-  tenant identity or real order data is used. The endpoint returns 429 when
-  exhausted and 504 on provider timeout before streaming starts.
+- `POST /api/ai/order-summary` 流式输出模拟订单 1 的两段摘要。客户端收到 `Summary-Status: complete` 尾部字段才算成功，断流后应丢弃不完整结果。供应商上下文限时五秒，首段前超时返回 504。摘要禁止调用任何工具，聊天仅允许 echo。
+- `GET /api/ai/order-summary/usage` 返回当前租户接纳、剩余、完成和失败次数。每次接纳扣一次，包括供应商失败和客户端断流。每租户限 20 次，耗尽返回 429。重启清零，计数只在单进程有效，不能用于真实模型结算。
+
+默认使用一个公开离线演示租户。设置两个不同的非空环境变量 `SUMMARY_RED_TOKEN` 和 `SUMMARY_BLUE_TOKEN` 后，两条摘要路由均按 Bearer 凭据识别租户。只设置一个或两个值相同会阻止启动。其他演示路由仍公开。建议绑定 `APP_ADDR=127.0.0.1:8086`。
+
+在本目录运行 `go test -race ./...` 验证预算并发、租户隔离、工具拒绝、取消和超时。测试使用固定模拟数据，无需模型账号。
 
 ## Run
 

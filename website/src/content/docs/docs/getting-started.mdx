@@ -8,6 +8,8 @@ sidebar:
 
 # Getting Started
 
+Building a standalone app? Follow [First delivery and upgrade](/docs/first-delivery) to start a service, add a quote endpoint and verify rollback.
+
 :::note[Prerequisites]
 Go 1.26 or later. Run `go version` to check. No other dependencies required for the quickest path — Plumego's stable roots are stdlib-only.
 :::
@@ -40,7 +42,7 @@ Requirements: Go 1.26+ and an existing Go module (`go.mod`).
 
 ```bash
 go mod init myservice        # skip if you already have a module
-go get github.com/birdordev/plumego@latest
+go get github.com/birdordev/plumego@v0.2.1-0.20261218101109-d0e45e4c4022
 ```
 
 Create `main.go`:

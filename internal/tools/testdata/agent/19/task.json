@@ -1,0 +1,5 @@
+{
+  "desc": "Stream upstream text downstream. On disconnect return the write error and cancel upstream. Stop on parent cancellation.",
+  "from": "defer cancel()",
+  "to": "_ = cancel"
+}

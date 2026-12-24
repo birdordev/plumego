@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/birdordev/plumego/cmd/plumego/internal/output"
+	"github.com/birdordev/plumego/cmd/plumego/internal/scaffold"
 )
 
 func TestCLI_NewAcceptsScenarioTemplatesDryRun(t *testing.T) {
@@ -401,6 +402,18 @@ func TestCLIDocsExplainTestLayersAndBuildArtifacts(t *testing.T) {
 		if !strings.Contains(docs, want) {
 			t.Fatalf("CLI docs missing %q", want)
 		}
+	}
+}
+
+func TestCLI_NewOutsideCheckoutUsesReleasePin(t *testing.T) {
+	dir := t.TempDir()
+	_, _, err := runCLI(t, []string{"new", "demo", "--no-git"}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod, err := os.ReadFile(filepath.Join(dir, "demo", "go.mod"))
+	if err != nil || strings.Contains(string(mod), "replace ") || !strings.Contains(string(mod), "github.com/birdordev/plumego "+scaffold.ReleaseVersion) {
+		t.Fatal(err, string(mod))
 	}
 }
 

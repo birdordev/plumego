@@ -1,0 +1,5 @@
+{
+  "desc": "Add status to lookup and cancellation response data. Keep id and state and ensure status matches state.",
+  "from": "\"state\": state",
+  "to": "\"state\": state, \"status\": state"
+}

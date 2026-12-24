@@ -1,0 +1,5 @@
+{
+  "desc": "Session must check current membership by session ID and organization. Reject revoked, unknown, or cross-organization sessions. Use sessions(id,org,actor,revoked).",
+  "from": " AND s.revoked=0",
+  "to": ""
+}

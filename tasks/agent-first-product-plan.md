@@ -13,7 +13,42 @@
 | A6 | macOS 本地文件代理、空模块缓存、测试版本 `v0.0.0-local.1`，仅本次离线测试关闭公共校验服务。安装 4462 ms，创建至就绪 4702 ms，含依赖整理 126 ms。源码版沿用缓存五次耗时 6137、4271、5264、4589、4460 ms，中位数 4589 ms | 公开候选、正式标签、latest、发布资产和 Linux/macOS 矩阵。公共校验服务曾超时，离线结果不代表公网安装性能 |
 | B1 | [SQL 订单](../reference/with-sql/README.md)有独立入口、演示身份、组织隔离、撤权、审计、取消、并发和回滚测试 | 完整登录、真实产品升级、业务部署和接管 |
 | B2–B3 | 已有双语入口、20 道任务、30/200 次配对调度、统计脚本和试用记录方法 | 独立盲评、真实模型开销、5 队试用与第 30 天留存均无实测数据 |
-| C1–C2 | 复用调度参考应用，新增[离线订单摘要](../reference/with-ai/README.md)。稳定根及门面无改动，`make gates` 实测稳定覆盖率 95.7% | 持久任务与业务联调、多租户真实模型计费、独立产品灰度和回滚、付费意愿均待验证。商业功能保持暂停 |
+| C1 | [订单持久任务](../reference/with-sql/README.md)、[离线摘要和租户预算](../reference/with-ai/README.md)、[Cloud Manager 本地部署回滚](../docs/operations/agent-trials.md#c1-本地业务验收) | 真实模型计费、生产灰度和跨版本数据库降级待独立验收 |
+| C2 | [存量模块只读诊断](../cmd/plumego/README.md#存量-go-模块只读诊断)、导入边界、升级风险、可校验修复建议和 CI 阈值已完成本地验证 | 缺少独立团队需求和付费试点证据，商业功能保持暂停 |
+
+### 产品收敛
+
+[稳定模块审查](../docs/evidence/stable-quality-review-193cbde0.md)覆盖 52 项检查、根门面和扩展依赖方向。[内部 HTTP 决策](../docs/concepts/internal-httputil-scope.md)保留内部响应记录器，移除无生产调用的 HTML 工具。CLI 帮助及运行入口共用注册信息，修复独立项目的依赖选择，发布脚本检查变更日志、版本和构建清单。当前仅完成本地演练，正式发布条件见[发布评估](../docs/release/READINESS.md)。
+
+### C2 存量项目验收
+
+`mini-saas-api@931716f85` 的临时副本按诊断报告修复了 66 处旧导入。同步模块声明、移除旧替换后复扫，固定版本、候选框架工作树和回滚版本的构建、vet、竞态测试均通过。Cloud Manager 的本地只读扫描未发现当前规则覆盖的偏差。两个项目均为本地案例，不计入独立团队试用或商业需求。
+
+### C1 本地部署验收（2026-12-20）
+
+Cloud Manager 快照 `1617d3789`，固定框架 `v0.2.1-0.20261218101109-d0e45e4c4022`，候选框架为 `193cbde08` 加本地工作树。使用 PostgreSQL 17 临时内存卷，控制台和 API 构建成功。固定版、候选版、故障注入、原二进制回滚的健康与就绪探针依次为 `200/200`、`200/200`、`200/503`、`200/200`。本次只切换框架及数据库连接配置，未更改产品仓库或远端环境。
+
+### A6 与 B1 第二轮本地验收
+
+- 框架提交 `c49e2e952`，本地候选编号 `v0.1.0-rc.1`。Linux、macOS、Windows 的 amd64 和 arm64 共六个文件均通过构建、目标平台元数据和 SHA-256 校验。仅 macOS arm64 实际执行，11 种模板通过，默认项目首次就绪 4799 ms。错误版本、非法标签和已存在输出目录均被拒绝。参见[候选构建说明](../docs/release/PRE_V1_RELEASE_CHECKLIST.md)。
+- 独立应用 `mini-saas-api@931716f85` 在临时目录完成旧模块路径迁移。依次使用 CLI 固定框架版本、当前工作树、原固定版本，三轮 build、vet、竞态测试均通过。原仓库仍保留旧路径。此结果未覆盖部署、生产数据迁移或产品仓库永久改造。
+- 本轮范围限定为本地构建验证。未创建公开标签，尚无公共代理安装、远端执行及真实团队留存证据。
+
+### B2 五题验收演练
+
+使用 [agent-pilot.mjs](../internal/tools/agent-pilot.mjs) 和种子 `b2-local` 运行 30 个合成样本，五题、两组、每组每题三次。每次分别记录首次与最终提交，两个阶段相同时复用一次验证。10 个故障样本均在修复后通过行为测试，其中 2 个因首次发生跨组织越权，按关键错误规则仍判该次失败。另有 10 个持续通过、10 个通过后回归，全部符合预设。共 4 条记录触发隔离测试。以上只验证评分流程，不能推断工具收益。该轮仅覆盖前五题。
+
+### B2 二十题本地演练
+
+运行 `node internal/tools/agent-pilot.mjs simulate /tmp/plumego-full-1 b2-20 full`。20 题各有一个故障样本和一个修复样本，共执行 40 次独立检查。按两组各五轮组成 200 条合成记录，同题相同源码在演练中复用结果。按行为测试结果，120 条两次通过，40 条失败后修复，40 条通过后回归。另有 32 条触发关键错误标记，最终计分保留关键失败。所有新增题都验证了预期专项测试能够检出故障。
+
+另以 `b2-formal-01` 生成 200 个初始任务仓库，核实 HEAD 均等于基线。未调用模型，未测量实际成本和工具收益。公开夹具与盲评环境的边界见[实验说明](../docs/operations/agent-trials.md)。
+
+### B3 独立应用首次交付
+
+[中文指南](../website/src/content/docs/zh/docs/first-delivery.mdx)和[英文指南](../website/src/content/docs/docs/first-delivery.mdx)提供从源码构建、首次健康响应、运费查询、路由验收、第二次交接到临时模块升级回退的路径。已在仓库外用教程代码验证路由缺失、边界金额、非法输入、严格 OpenAPI 生成、差异门禁、候选替换和固定版回退。公开标签安装和正式版本发布未执行。
+
+[自愿反馈](../docs/operations/agent-trials.md)通过本地工具汇总。当前没有真实团队交付与第 30 天留存记录，4/5 和 3/5 仍是试用目标。
 
 ## 一、产品目标与边界
 
@@ -42,7 +77,7 @@
 | `plumego agents route --task http_endpoint` | 缺少 specs/task-routing.yaml | 返回真实应用的路由、处理器、领域和测试位置 |
 | `plumego agents validate-diff --dry-run` | 无首次提交，Git 报 bad revision HEAD | 首次提交前覆盖索引和未跟踪文件，明确展示首次验证策略 |
 
-[现有命令](../cmd/plumego/commands/agents.go) 还提供 explain、bundle、verify 和 list-modules。优先复用。生成应用的 plumego.spec.yaml 描述 API，工程治理另有明确配置边界。[现有路线图](../docs/release/roadmap.md) 仍引用 1500、1501、1502 等任务，实际活动卡目录只有 1535 和索引。先按提交历史核实旧卡状态，再更新路线图和网站，避免重复开工。
+[现有命令](../cmd/plumego/commands/agents.go) 还提供 explain、bundle、verify 和 list-modules。优先复用。生成应用的 plumego.spec.yaml 描述 API，工程治理另有明确配置边界。[路线图](../docs/release/roadmap.md)按能力与验收顺序组织。[任务卡 1535](cards/done/1535-evaluate-httputil-placement.md)已完成边界评估并归档。
 
 ## 三、按依赖顺序交付
 

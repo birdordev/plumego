@@ -44,6 +44,4 @@ The active queue is an execution surface, not an archive.
 
 ## Active Queue
 
-| Card | Priority | Primary module | Focus |
-|---|---|---|---|
-| [1535](1535-evaluate-httputil-placement.md) | P2 | internal/httputil | Evaluate BufferedResponse placement |
+当前无待执行卡片。[1535 的内部 HTTP 边界决策](../done/1535-evaluate-httputil-placement.md)已归档。

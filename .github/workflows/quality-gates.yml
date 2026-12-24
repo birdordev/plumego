@@ -98,6 +98,9 @@ jobs:
       - name: Validate standalone applications
         run: node internal/tools/application-smoke.mjs
 
+      - name: Verify bilingual first delivery and upgrade
+        run: node internal/tools/first-delivery.mjs
+
       - name: Run CLI vet and tests
         run: make cli-check
 

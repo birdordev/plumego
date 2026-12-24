@@ -1,0 +1,5 @@
+{
+  "desc": "Drain must shut down http.Server gracefully, wait for active requests, and respect the deadline.",
+  "from": "srv.Shutdown(ctx)",
+  "to": "srv.Close()"
+}

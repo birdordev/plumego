@@ -368,8 +368,21 @@ func TestPostgresSchedulerProcessCrashRecovery(t *testing.T) {
 		err := read(ctx)
 		return queued == 1 && runs == 1 && cursor.Equal(due.Add(time.Hour)), err
 	})
+	// Wait for the new heartbeat before shutdown. A connection alone does not imply schema validation has finished.
+	var previous string
+	if err := db.QueryRowContext(ctx, "SELECT COALESCE(json_agg(id), '[]') FROM scheduler_shard_members").Scan(&previous); err != nil {
+		t.Fatal(err)
+	}
 	third := startSchedulerChild(t, db, "scheduler")
 	killSchedulerChild(t, second)
+	awaitSchedulerState(t, func(ctx context.Context) (bool, error) {
+		var ready bool
+		err := db.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM scheduler_shard_members
+			WHERE lease_until > clock_timestamp() AND NOT ($1::jsonb ? id)
+		)`, previous).Scan(&ready)
+		return ready, err
+	})
 	if err := third.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +442,7 @@ func TestPostgresWorkerRestartPreservesExecutionBackoff(t *testing.T) {
 	if _, err := db.ExecContext(ctx, "UPDATE mq_tasks SET max_attempts = 3 WHERE id = $1", id); err != nil {
 		t.Fatal(err)
 	}
-	// 只领取后失联的 Worker 不应消耗执行预算。
+	// A worker lost after claiming but before execution must not consume the execution budget.
 	for range 2 {
 		tasks, err := queue.ReserveFenced(ctx, mq.ReserveOptions{ConsumerID: "prefetch-only", Limit: 1})
 		if err != nil || len(tasks) != 1 || tasks[0].ID != id {

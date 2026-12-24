@@ -1,0 +1,5 @@
+{
+  "desc": "WriteOrder must audit before updating the order in the same transaction. Roll back the audit on failure.",
+  "from": "defer tx.Rollback()",
+  "to": "defer tx.Commit()"
+}

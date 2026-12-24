@@ -55,7 +55,7 @@ pre-push-check: ## Run the same quick checks for every branch
 	$(MAKE) -j1 fmt-check vet doc-check test
 
 tooling-test: ## Test repository command orchestration in isolation
-	node --test internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs \
+	node --test internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
 		reference/with-scheduler/release-gate.test.mjs reference/with-scheduler/certify-capacity.test.mjs
 
 boundary-check: ## Validate repository boundaries and manifests

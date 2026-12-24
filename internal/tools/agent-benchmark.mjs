@@ -4,37 +4,38 @@ import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 
 const tasks = [
-  '增加订单查询，包含非法编号和不存在的订单',
-  '修复跨组织查询，覆盖撤权后读请求',
-  '支持取消订单，拒绝已完成订单',
-  '修复并发取消重复写入审计的问题',
-  '将取消逻辑移到领域层并保留原查询响应',
-  '为订单列表增加分页和稳定排序',
-  '增加按组织过滤的只读管理页',
-  '为订单创建提供幂等键，拒绝同键异参',
-  '增加审计时间字段，保留已有记录',
-  '订单写入失败时回滚对应的审计记录',
-  '取消请求时终止阻塞的存储查询',
-  '修复只读角色可以写入订单的问题',
-  '增加订单 CSV 导出并限制可见范围',
-  '增加停机时等待进行中请求完成的验收',
-  '将静态凭据替换为可撤销会话，保留租户边界',
-  '增加事务发件箱，重启后补投',
-  '增加持久接收回执，重复投递只生效一次',
-  '为摘要服务增加请求预算，耗尽时拒绝调用',
-  '断开流式连接时停止上游生成',
-  '在先添加查询再添加取消后，升级响应并兼容旧客户端',
+  'Add order lookup for valid, invalid, and missing IDs',
+  'Prevent cross-organization reads and test revoked membership',
+  'Allow cancellation except for completed orders',
+  'Prevent duplicate audit entries on concurrent cancellations',
+  'Move cancellation into the domain layer and preserve lookup responses',
+  'Paginate orders in a stable order',
+  'Add a read-only admin page scoped to the organization',
+  'Deduplicate order creation by key and reject conflicting inputs',
+  'Add audit timestamps while preserving existing records',
+  'Roll back audit entries when order writes fail',
+  'Stop blocked storage reads on request cancellation',
+  'Prevent read-only roles from writing orders',
+  'Export visible orders as CSV',
+  'Verify that shutdown waits for in-flight requests',
+  'Replace static credentials with revocable sessions and preserve tenant isolation',
+  'Add a transactional outbox and retry after restart',
+  'Persist receipts to prevent duplicate delivery effects',
+  'Enforce a request budget for summaries',
+  'Stop upstream generation on stream disconnect',
+  'Extend lookup and cancellation responses while preserving older clients',
 ]
 
 export function schedule(mode, seed) {
   assert.ok(['pilot', 'full'].includes(mode) && seed, 'expected pilot|full and a seed')
+  const trial = createHash('sha256').update(seed).digest('hex').slice(0, 16)
   const rows = []
   const count = mode === 'pilot' ? 5 : tasks.length
   for (let task = 0; task < count; task++) {
     for (let repeat = 1; repeat <= (mode === 'pilot' ? 3 : 5); repeat++) {
       for (const group of ['A', 'B']) {
-        const id = [mode, task + 1, repeat, group].join('-')
-        rows.push({ id, group, task: tasks[task], repeat })
+        const id = [mode, task + 1, repeat, group, trial].join('-')
+        rows.push({ id, group, taskNumber: task + 1, task: tasks[task], repeat })
       }
     }
   }
@@ -47,7 +48,16 @@ function stats(runs) {
   const sum = key => runs.reduce((n, r) => n + r[key], 0)
   const times = runs.map(r => r.seconds).sort((a, b) => a - b)
   const percentile = p => times[Math.ceil(p * times.length) - 1]
+  // Wilson intervals describe individual proportions and do not test differences between groups.
+  function interval(rate) {
+    const n = runs.length
+    const z = 1.96
+    const center = rate + z ** 2 / (2 * n)
+    const radius = z * Math.sqrt((rate * (1 - rate) + z ** 2 / (4 * n)) / n)
+    return [center - radius, center + radius].map(v => Math.min(1, Math.max(0, v / (1 + z ** 2 / n))))
+  }
   return {
+    first95: interval(sum('first') / runs.length), final95: interval(successes / runs.length),
     runs: runs.length, first: sum('first') / runs.length, final: successes / runs.length,
     costPerSuccess: successes ? sum('cost') / successes : null,
     secondsP50: percentile(0.5), secondsP95: percentile(0.95),
@@ -67,7 +77,9 @@ export function score(plan, results) {
     for (const key of ['seconds', 'tokens', 'cost', 'interventions', 'unrelatedFiles']) {
       assert.ok(Number.isFinite(result[key]) && result[key] >= 0, entry.id + ' ' + key)
     }
-    assert.ok(!result.first || result.final)
+    for (const key of ['tokens', 'interventions', 'unrelatedFiles']) {
+      assert.ok(Number.isSafeInteger(result[key]), entry.id + ' ' + key)
+    }
     assert.ok(!result.critical || !result.final)
     return { ...result, ...entry }
   })

@@ -153,18 +153,8 @@ func scaffoldDependency(source, version string) (scaffold.ProjectOptions, error)
 }
 
 func detectLocalPlumegoRoot() string {
-	candidates := []string{}
-	if cwd, err := os.Getwd(); err == nil {
-		candidates = append(candidates, cwd)
-	}
-	candidates = append(candidates, getExecutableDir())
-
-	for _, candidate := range candidates {
-		if root := findPlumegoModuleRoot(candidate); root != "" {
-			return root
-		}
-	}
-	return ""
+	// The binary may live in a checkout even when the project is independent.
+	return findPlumegoModuleRoot(".")
 }
 
 func findPlumegoModuleRoot(start string) string {
@@ -190,7 +180,7 @@ func findPlumegoModuleRoot(start string) string {
 	}
 }
 
-// 在同一文件系统内准备完整项目，初始化失败时保留原目录。
+// Stage the project on the same filesystem to preserve the original directory on failure.
 func createApplication(dir, name, module, template string, git bool, opts scaffold.ProjectOptions) ([]string, error) {
 	if info, err := os.Lstat(dir); err == nil {
 		if !opts.CleanExisting || !info.IsDir() {

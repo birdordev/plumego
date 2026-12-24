@@ -19,6 +19,8 @@ The stable surface is intentionally narrow. Start with `core`, `router`,
 
 ## First change with a coding agent
 
+[First delivery and upgrade](./website/src/content/docs/docs/first-delivery.mdx) walks through building the CLI, starting an independent project, shipping a tested quote endpoint and rehearsing rollback.
+
 Build the [CLI](cmd/plumego/README.md) and put it on your PATH. From an
 empty directory outside this checkout, run the following with Go 1.26 and Make.
 
@@ -78,7 +80,7 @@ Run:
 
 ```bash
 go mod init example.com/hello
-go get github.com/birdordev/plumego@latest
+go get github.com/birdordev/plumego@v0.2.1-0.20261218101109-d0e45e4c4022
 go run main.go
 ```
 
@@ -193,6 +195,8 @@ See [stability](./docs/release/STABILITY.md) for the full v1 guarantee,
 for promotion criteria.
 
 ## Agent-First Design
+
+[Existing Go modules](cmd/plumego/README.md#存量-go-模块只读诊断) · `plumego --format json agents diagnose --dir .`
 
 Plumego is maintained with an agent-first control plane: `docs/` explains the
 architecture, `specs/` records machine-checkable boundaries, `tasks/` defines

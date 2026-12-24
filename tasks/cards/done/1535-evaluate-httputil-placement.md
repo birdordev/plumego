@@ -4,7 +4,7 @@ Milestone: M-027
 Recipe: (none — design/architecture)
 Context Package: internal
 Priority: P2
-State: active
+State: done
 Primary Module: internal/httputil
 Owned Files: (evaluation only — no code changes in this card)
 Depends On: 1534 (blocked until error-code consolidation is resolved)
@@ -68,7 +68,6 @@ A **decision record** in one of the following locations:
 
 ## Done Definition
 
-- [ ] Evaluation document written
-- [ ] Decision recorded with rationale
-- [ ] `internal/httputil/doc.go` links to decision
-- [ ] Stakeholders (AGENTS.md authority order) consulted if scope expands
+- [x] 选择 C，见[内部 HTTP 边界决策](../../../docs/concepts/internal-httputil-scope.md)。
+- [x] 包注释已指向决策，没有扩展公开 API 或调用方权限。
+- [x] 检查 1–4、12、17、23、24、45。执行 `go test -race ./internal/httputil ./security/input`，验证缓冲、透传和安全输入行为。

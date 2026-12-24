@@ -1,0 +1,157 @@
+---
+title: First delivery and upgrade
+description: Start a standalone service, ship a delivery quote and rehearse an upgrade.
+translationKey: first-delivery
+sidebar:
+  order: 3
+---
+
+## Three-minute goal — start a standalone service
+
+Start in a Plumego checkout with application manifest support. Use Go 1.26+, Git, Make and curl on macOS or Linux. Time from project creation to the first healthy response. Cold downloads and compilation may take longer. Keep the same terminal for the walkthrough. The CLI and app live in a temporary directory.
+
+```sh
+src=$(pwd -P)
+work=$(mktemp -d)
+export GOWORK=off
+go -C cmd/plumego build -o "$work/plumego" .
+export PATH="$work:$PATH"
+cd "$work"
+plumego new demo
+cd demo
+go mod tidy
+plumego doctor
+make gates
+APP_ADDR=127.0.0.1:8099 ./bin/app
+```
+
+In a second terminal, expect HTTP 200 and JSON from both requests. If the port is busy, change it on both sides. Stop the server with Ctrl+C in the first terminal. Move any project you want to keep out of temporary storage.
+
+```sh
+curl -i http://127.0.0.1:8099/healthz
+curl -i http://127.0.0.1:8099/readyz
+```
+
+## First change — delivery quotes
+
+Shipping costs 800 minor units for subtotals below 10000 and is free otherwise. Accept integers from 0 through 10000000. Configure your local Git identity before saving the baseline, then inspect the task guidance.
+
+```sh
+git add .
+git commit -m "Baseline"
+plumego agents route --task http_endpoint
+plumego agents bundle --module app --task http_endpoint
+```
+
+Start with `internal/app/shipping_test.go`. If you chose another module path, replace demo with the module name in go.mod.
+
+```go
+package app
+
+import (
+    "encoding/json"
+    "net/http/httptest"
+    "testing"
+
+    "demo/internal/config"
+)
+
+func TestShipping(t *testing.T) {
+    a, err := New(config.Defaults())
+    if err != nil { t.Fatal(err) }
+    if err := a.RegisterRoutes(); err != nil { t.Fatal(err) }
+    for _, tc := range []struct {
+        input string
+        status, fee int
+    }{
+        {"9999", 200, 800}, {"10000", 200, 0},
+        {"", 400, 0}, {"-1", 400, 0}, {"x", 400, 0}, {"10000001", 400, 0},
+    } {
+        rec := httptest.NewRecorder()
+        req := httptest.NewRequest("GET", "/api/v1/shipping?subtotal="+tc.input, nil)
+        a.Core.ServeHTTP(rec, req)
+        if rec.Code != tc.status { t.Fatalf("%q: %d", tc.input, rec.Code) }
+        if tc.status == 200 {
+            var body struct{ Data map[string]int }
+            if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil { t.Fatal(err) }
+            if fee, ok := body.Data["fee"]; !ok || fee != tc.fee { t.Fatal(body) }
+        }
+    }
+}
+```
+
+Run `go test ./internal/app -run TestShipping` and expect a 404. Then create `internal/handler/shipping.go`.
+
+```go
+package handler
+
+import (
+    "net/http"
+    "strconv"
+
+    "github.com/birdordev/plumego/contract"
+)
+
+func Shipping(w http.ResponseWriter, r *http.Request) {
+    subtotal, err := strconv.Atoi(r.URL.Query().Get("subtotal"))
+    if err != nil || subtotal < 0 || subtotal > 10000000 {
+        _ = contract.WriteError(w, r, contract.NewErrorBuilder().
+            Type(contract.TypeBadRequest).Message("invalid subtotal").Build())
+        return
+    }
+    fee := 800
+    if subtotal >= 10000 { fee = 0 }
+    _ = contract.WriteResponse(w, r, http.StatusOK, map[string]int{"fee": fee}, nil)
+}
+```
+
+In `internal/app/routes.go`, insert this inside RegisterRoutes before the /healthz registration.
+
+```go
+if err := a.Core.Get("/api/v1/shipping", http.HandlerFunc(handler.Shipping)); err != nil {
+    return err
+}
+```
+
+In `plumego.spec.yaml`, append this entry under operations.
+
+```yaml
+  'GET /api/v1/shipping':
+    responses:
+      '200': {description: Shipping fee in minor units}
+      '400': {description: Invalid subtotal}
+```
+
+```sh
+gofmt -w internal/app/routes.go internal/app/shipping_test.go internal/handler/shipping.go
+go test ./internal/app -run TestShipping
+plumego generate spec --strict --output "$work/openapi.json"
+plumego agents validate-diff --dry-run
+plumego agents validate-diff
+git add internal/app/routes.go internal/app/shipping_test.go internal/handler/shipping.go plumego.spec.yaml
+git commit -m "Add delivery quotes"
+```
+
+Hand the next session a change to a 12000 threshold. Ask for boundary tests at 11999 and 12000 first. Supply only the repo, requirement and checks. Record any help from the original author.
+
+## Try a candidate and roll back
+
+Start from a clean, committed app. For an existing project set src to the absolute path of a trusted candidate checkout. Use a separate module file to preserve pinned dependencies.
+
+```sh
+git status --short
+trial=$(mktemp -d)
+cp go.mod "$trial/check.mod"
+cp go.sum "$trial/check.sum"
+go mod edit -modfile="$trial/check.mod" -replace="github.com/birdordev/plumego=$src"
+go list -modfile="$trial/check.mod" -m github.com/birdordev/plumego
+GOWORK=off GOFLAGS="-modfile=$trial/check.mod" make gates
+GOWORK=off make gates
+git diff --exit-code -- go.mod go.sum
+```
+
+Verify that go list shows the candidate directory. Even if the candidate fails, run the last two commands separately to rebuild the pinned binary. For a permanent upgrade on a clean branch, set VERSION to a verified published version with the same module path. Run `go get "github.com/birdordev/plumego@$VERSION"`, `go mod tidy` and `make gates`. Review the module diff and commit it separately. To roll back that commit use `git revert "$UPGRADE_COMMIT"` and rerun the gates. Database and traffic changes require a separate rollback plan.
+
+## Optional feedback
+
+Record first health, first delivery, independent handoff within seven days, requests for help and business changes on day 30. Share a de-identified record with the trial organizer only with consent. [Local reporting and fields](https://github.com/birdordev/plumego/blob/main/docs/operations/agent-trials.md). Omit source code, logs, accounts, tokens and customer data.

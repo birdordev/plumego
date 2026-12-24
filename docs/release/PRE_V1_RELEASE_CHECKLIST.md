@@ -1,15 +1,11 @@
-# Pre-v1 Release Checklist
+# 发布候选检查清单
 
-This checklist defines the evidence required before publishing a Plumego pre-v1
-release candidate or using that release as evidence for extension maturity.
-
-It does not claim that v1 exists. Release status must match git tags and
-verifiable gate output.
+当前结论见[发布评估](READINESS.md)。历史版本仍可查阅，根模块与 CLI 需要分别验收。
 
 ## Release Candidate Inputs
 
 - Target ref: a concrete git commit.
-- Tag shape: a pre-v1 or release-candidate tag, for example `v0.1.0-rc.1`.
+- 根标签使用 `vX.Y.Z`，CLI 标签使用 `cmd/plumego/vX.Y.Z`。预发布可追加 `-rc.N`。
 - Release notes: implemented behavior only.
 - Stable root API snapshots: files under `docs/evidence/stable-api/snapshots/`.
 - Extension evidence snapshots: files under `docs/evidence/extension/snapshots/`.
@@ -20,23 +16,13 @@ verifiable gate output.
 Run from the repository root:
 
 ```bash
-go run ./internal/checks/dependency-rules
-go run ./internal/checks/agent-workflow
-go run ./internal/checks/module-manifests
-go run ./internal/checks/reference-layout
-go run ./internal/checks/extension-maturity
-go run ./internal/checks/extension-beta-evidence
-go vet ./...
-gofmt -l .
-go test -race -timeout 60s ./...
+make fmt-check
+make gates
+make lint
 go test -timeout 20s ./...
-go test -coverprofile=/tmp/plumego-stable.cover ./core ./router ./middleware/... ./contract ./security/... ./store/...
-cd cmd/plumego && go vet ./...
-cd cmd/plumego && go test -race -timeout 60s ./...
-cd cmd/plumego && go test -timeout 60s ./...
-cd website && pnpm sync
-cd website && pnpm check
-cd website && pnpm build
+go -C cmd/plumego test -timeout 60s ./...
+make website-gates
+git diff --check
 ```
 
 The release candidate is blocked if any command fails or if `gofmt -l .`
@@ -53,12 +39,26 @@ requirement, checksums and scaffold ReleaseVersion together.
 From the root, run the source smoke before tagging. After pushing the
 nested module tag cmd/plumego/vX.Y.Z, verify its suffix and latest on
 Linux and macOS. Record the resolved versions, checksums and logs.
-Root tags vX.Y.Z own the binary release and CHANGELOG entry.
+根标签保留原有 CHANGELOG 和资产发布流程。CLI 子模块标签在两个平台均通过安装验收后单独发布六个二进制、manifest.json 和 checksums.txt。候选版标记为预发布，不更新仓库默认发布。仅正式版本检查 latest，预期版本应与标签后缀一致。
+
+本地演练使用全新的输出目录，以下版本号仅作示例。发布前确认工作区干净，记录 Git 提交，并针对宿主系统选择对应文件。
+
+```bash
+CLI_VERSION=v0.1.0-rc.3
+OUT=$(mktemp -d)/dist
+node internal/tools/cli-release.mjs "$CLI_VERSION" "$OUT"
+(cd "$OUT" && sha256sum -c checksums.txt)
+node internal/tools/application-smoke.mjs --binary "$OUT/plumego-$(go env GOHOSTOS)-$(go env GOHOSTARCH)" "$CLI_VERSION"
+```
+
+构建工具核对 CLI 依赖与模板固定版本，输出清单包含源码修订、提交日期、框架版本、工具链及工作树状态。正式工作流拒绝脏工作树和标签或提交不匹配的构建。根标签另用 `node internal/tools/release-plan.mjs "$VERSION"` 校验变更日志，要求唯一非空版本章节。仓库内演练使用 `cmd/plumego/dist` 下的全新子目录，避免在根目录创建 dist。
+
+在 Linux 或 macOS 验收源码及公开版本，预发布跳过 latest
 
 ```bash
 node internal/tools/application-smoke.mjs
 node internal/tools/application-smoke.mjs "$CLI_VERSION"
-node internal/tools/application-smoke.mjs latest
+case "$CLI_VERSION" in *-*) ;; *) node internal/tools/application-smoke.mjs latest "$CLI_VERSION" ;; esac
 ```
 
 If this fails, the release may still document source installation from a checked
@@ -95,9 +95,9 @@ Use this minimal structure:
 
 ## Status
 
-- Main module: pre-v1
-- Stable roots: stable-root candidates
-- Extensions: experimental unless explicitly listed otherwise
+- Module path and version <module@version>
+- Stable root compatibility <API check results>
+- Extension status <changes by manifest>
 
 ## Included
 

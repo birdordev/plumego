@@ -128,6 +128,7 @@ export default defineConfig({
           items: [
             { label: 'Introduction', slug: 'docs', translations: { 'zh-CN': '介绍' } },
             { label: 'Getting Started', slug: 'docs/getting-started', translations: { 'zh-CN': '开始使用' } },
+            { label: 'First delivery and upgrade', slug: 'docs/first-delivery', translations: { 'zh-CN': '第一次交付与升级' } },
             { label: 'Reference App', slug: 'docs/reference-app', translations: { 'zh-CN': '参考应用' } },
             { label: 'Choose Your Path', slug: 'docs/x-family', translations: { 'zh-CN': '选择你的路径' } },
             { label: 'FAQ', slug: 'docs/faq', translations: { 'zh-CN': '常见问题' } },

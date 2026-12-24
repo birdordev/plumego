@@ -1,0 +1,5 @@
+{
+  "desc": "Export id,state CSV in ascending ID order and restrict reads to organization members.",
+  "from": "WHERE org=? ORDER BY id",
+  "to": "WHERE org=? OR 1=1 ORDER BY id"
+}

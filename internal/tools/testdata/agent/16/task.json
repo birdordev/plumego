@@ -1,0 +1,5 @@
+{
+  "desc": "Submit must create the order and outbox(org,id) event atomically. Deliver retries the oldest event after failure or restart and removes it only on success.",
+  "from": "if err = send(org, id); err != nil {",
+  "to": "if err = send(org, id); err != nil { _,_ = s.DB.ExecContext(ctx,\"DELETE FROM outbox\")"
+}

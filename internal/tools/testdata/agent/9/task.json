@@ -1,0 +1,5 @@
+{
+  "desc": "UpgradeAudit adds at_time to cancellation_audit, backfills existing rows, and supports repeated migrations.",
+  "from": "WHERE at_time IS NULL",
+  "to": "WHERE 0"
+}

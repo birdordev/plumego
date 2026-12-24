@@ -56,3 +56,24 @@ go run . -mode worker -db items.db
 先读 `internal/orders/orders.go` 和查询测试，再接入 `cancel.go` 和取消测试。
 运行 `go test -race ./internal/orders` 验证迁移重跑、撤权、角色限制、审计写入回滚和并发请求。
 仓库根目录的 `node internal/tools/application-smoke.mjs` 在临时生成应用中按上述顺序加入包和独立 HTTP 测试，每一步执行验证并提交到临时 Git 仓库。实际服务装配见 `cmd/orders/main.go`。
+
+### 持久订单任务
+
+在本目录设置 ORDER_API_TOKEN，使用专用的空数据库文件启动服务。未指定路径时仍使用内存数据库。
+
+```sh
+export ORDER_DB_PATH="$(mktemp -d)/orders.db"
+go run ./cmd/orders
+```
+
+另开终端，使用相同的 ORDER_API_TOKEN 提交订单并查询回执。
+
+```sh
+url=http://127.0.0.1:8097/orgs/red/orders/3/job
+curl -fsS -X POST -H "Authorization: Bearer $ORDER_API_TOKEN" "$url"
+curl -fsS -H "Authorization: Bearer $ORDER_API_TOKEN" "$url"
+```
+
+operator 提交新订单或已有的 open 订单。订单和任务在同一事务内落库，组织和订单号共同去重。viewer 只能查询。初始 queued，Worker 每 250 毫秒轮询，成功后为 done，回执为 accepted-3。可稍后再次查询，重启时沿用同一文件。取消订单会同步取消尚未完成的任务，保留已完成回执。
+
+每次领取租约 30 秒，进程退出后下一实例可在到期时接管，第三次到期进入 dead。重复提交不会重置死信。测试通过可控时间和重开文件模拟中断，并实际启动 Worker 验证处理与退出。本例只写本地回执，外部副作用需另行去重。多节点调度和故障演练见 [with-scheduler](../with-scheduler/README.md)。

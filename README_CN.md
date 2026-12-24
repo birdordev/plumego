@@ -18,6 +18,8 @@ Plumego 是一个基于 Go 标准库构建的小型 HTTP 工具包，把 `net/ht
 
 ## 与编程助手完成第一次修改
 
+[第一次交付与升级](./website/src/content/docs/zh/docs/first-delivery.mdx) 从源码构建 CLI，启动独立项目，交付带测试的运费查询，再演练依赖升级与回退。
+
 按 [CLI 说明](cmd/plumego/README.md) 构建并将可执行文件加入 PATH。准备 Go 1.26 和 Make，在源码仓库之外的空目录运行以下命令。
 
 ```sh
@@ -33,6 +35,8 @@ make run
 ```
 
 访问本机 8080 端口的 `/healthz` 和 `/readyz`。在 `internal/handler` 添加处理器和测试，在 `internal/app/routes.go` 显式注册路由，再用 `plumego agents validate-diff` 验证变更。[订单交接练习](reference/with-sql/README.md) 演示如何分两次交付租户查询和并发取消。
+
+已有 Go 项目可直接运行 `plumego --format json agents diagnose --dir .`，只读检查架构边界和升级风险。参见[团队导入规则与 CI 配置](cmd/plumego/README.md#存量-go-模块只读诊断)。
 
 ## 为什么选择 Plumego
 
@@ -71,7 +75,7 @@ func main() {
 
 ```bash
 go mod init example.com/hello
-go get github.com/birdordev/plumego@latest
+go get github.com/birdordev/plumego@v0.2.1-0.20261218101109-d0e45e4c4022
 go run main.go
 ```
 

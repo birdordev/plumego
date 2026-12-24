@@ -8,6 +8,8 @@ sidebar:
 
 # 开始使用
 
+想创建独立应用？跟着[第一次交付与升级](/zh/docs/first-delivery)启动服务、添加运费接口并验证回退。
+
 :::note[环境要求]
 Go 1.26 或更高版本。运行 `go version` 检查。最快路径无需其他依赖——Plumego 的稳定根仅依赖标准库。
 :::
@@ -52,7 +54,7 @@ curl 'http://localhost:8080/api/v1/greet?name=Alice'
 
 ```bash
 go mod init myservice        # 已有 module 可跳过
-go get github.com/birdordev/plumego@latest
+go get github.com/birdordev/plumego@v0.2.1-0.20261218101109-d0e45e4c4022
 ```
 
 创建 `main.go`：

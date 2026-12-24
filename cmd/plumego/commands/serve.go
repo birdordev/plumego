@@ -38,9 +38,6 @@ type serveOptions struct {
 func (c *ServeCmd) Run(ctx *Context, args []string) error {
 	opts, err := parseServeArgs(args)
 	if err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return printCommandHelp(ctx.Out, c)
-		}
 		return ctx.Out.Error(fmt.Sprintf("invalid flags: %v", err), 1)
 	}
 

@@ -1,0 +1,5 @@
+{
+  "desc": "Lookup must honor context cancellation while waiting for a pooled connection.",
+  "from": "QueryRowContext(ctx,",
+  "to": "QueryRowContext(context.Background(),"
+}

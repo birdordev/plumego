@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/birdordev/plumego/cmd/plumego/internal/agentmanifest"
+	"github.com/birdordev/plumego/cmd/plumego/internal/output"
 	"github.com/birdordev/plumego/cmd/plumego/internal/taskbundle"
 	"gopkg.in/yaml.v3"
 )
@@ -16,68 +18,66 @@ import (
 type AgentsCmd struct{}
 
 func (c *AgentsCmd) Name() string { return "agents" }
-func (c *AgentsCmd) Short() string {
-	return "Agent workflow helpers: verify, explain, bundle, validate-diff, route, list-modules"
+
+type agentCommand struct {
+	name, usage, summary, example string
+	run                           func(*Context, []string) error
 }
 
-func (c *AgentsCmd) Help() CommandHelp {
-	return CommandHelp{
-		Args: "<verify|explain|bundle|validate-diff|route|list-modules> [command-flags]",
-		Subcommands: []HelpItem{
-			{"verify --changed <module>", "Run validation gates for a changed module"},
-			{"explain --module <module>", "Print module manifest: responsibilities, boundaries, agent hints"},
-			{"bundle --task <type> --module <path>", "Generate a single-file task execution context (YAML)"},
-			{"validate-diff [--base <ref>] [--dry-run]", "Auto-select and run the minimal gate profile for current git diff"},
-			{"route --task <type>", "Routing oracle: start_with docs, avoid paths, and suggested recipe for a task type"},
-			{"list-modules [--layer stable|extension]", "List all known modules with layer, status, risk, and summary"},
-		},
-		Examples: []string{
-			"plumego agents verify --changed log",
-			"plumego agents verify --changed middleware --dir /path/to/repo",
-			"plumego agents explain --module core",
-			"plumego agents explain --module x/rest",
-			"plumego agents bundle --task http_endpoint --module x/tenant",
-			"plumego agents bundle --task middleware --module middleware --output .agent-bundle.yaml",
-			"plumego agents validate-diff",
-			"plumego agents validate-diff --base origin/main",
-			"plumego agents validate-diff --dry-run",
-			"plumego agents route --task http_endpoint",
-			"plumego agents route --task add-middleware",
-			"plumego agents route --path middleware/timeout/timeout.go",
-			"plumego agents list-modules",
-			"plumego agents list-modules --layer stable",
-		},
+func agentCommands() []agentCommand {
+	return []agentCommand{
+		{"diagnose", "[--deny-import from=to] [--fail-on never|warning|error]", "Inspect a Go module for architecture and upgrade risks without writing files. Findings are advisory by default.", "--dir . --fail-on error", runAgentsDiagnose},
+		{"verify", "--changed <module> [--timeout 120s]", "Run validation commands for the specified module.", "--changed app", runAgentsVerify},
+		{"explain", "--module <module>", "Show responsibilities, boundaries, and editing guidance.", "--module core", runAgentsExplain},
+		{"bundle", "--task <type> --module <path> [--output <file>]", "Generate a task context and optionally write it to a file.", "--task http_endpoint --module app", runAgentsBundle},
+		{"validate-diff", "[--base <ref>] [--dry-run] [--timeout 10m]", "Select gates from the Git diff. Use --dry-run to preview them.", "--dry-run", runAgentsValidateDiff},
+		{"route", "(--task <type> | --path <file>)", "Find the module, documentation, and change steps for a task or file.", "--task http_endpoint", runAgentsRoute},
+		{"list-modules", "[--layer <layer>]", "List modules, status, and risks by layer.", "--layer stable", runAgentsListModules},
 	}
+}
+
+func (c *AgentsCmd) Short() string { return "Diagnose projects, route tasks, and run validation gates" }
+func (c *AgentsCmd) Help() CommandHelp {
+	var names []string
+	var h CommandHelp
+	for _, cmd := range agentCommands() {
+		names = append(names, cmd.name)
+		h.Subcommands = append(h.Subcommands, HelpItem{cmd.name + " " + cmd.usage, cmd.summary})
+		h.Examples = append(h.Examples, "plumego agents "+cmd.name+" "+cmd.example)
+	}
+	h.Args = "<" + strings.Join(names, "|") + "> [--dir <path>] [command-flags]"
+	return h
+}
+
+func unknownAgent(out *output.Formatter, name string) error {
+	return out.Error(fmt.Sprintf("unknown agents subcommand: %s", name), 1, map[string]any{"hint": "run plumego agents --help"})
+}
+
+func agentHelp(out *output.Formatter, name string) error {
+	for _, cmd := range agentCommands() {
+		if cmd.name != name {
+			continue
+		}
+		usage := "plumego [global-flags] agents " + name + " [--dir <path>] " + cmd.usage
+		example := "plumego --format json agents " + name + " " + cmd.example
+		return printHelp(out, "Command help", map[string]any{
+			"kind": "command", "command": "agents", "subcommand": name,
+			"help": "Usage:\n  " + usage + "\n\n" + cmd.summary + "\n\nExamples:\n  " + example + "\n" + globalHelpFooter(),
+		})
+	}
+	return unknownAgent(out, name)
 }
 
 func (c *AgentsCmd) Run(ctx *Context, args []string) error {
 	if len(args) == 0 {
-		return ctx.Out.Error("agents requires a subcommand: verify, explain, bundle, validate-diff, route, list-modules", 1, map[string]any{
-			"hint": "run plumego agents --help",
-		})
+		return ctx.Out.Error("agents requires a subcommand", 1, map[string]any{"hint": "run plumego agents --help"})
 	}
-
-	sub := args[0]
-	rest := args[1:]
-
-	switch sub {
-	case "verify":
-		return runAgentsVerify(ctx, rest)
-	case "explain":
-		return runAgentsExplain(ctx, rest)
-	case "bundle":
-		return runAgentsBundle(ctx, rest)
-	case "validate-diff":
-		return runAgentsValidateDiff(ctx, rest)
-	case "route":
-		return runAgentsRoute(ctx, rest)
-	case "list-modules":
-		return runAgentsListModules(ctx, rest)
-	default:
-		return ctx.Out.Error(fmt.Sprintf("unknown agents subcommand: %s", sub), 1, map[string]any{
-			"hint": "run plumego agents --help",
-		})
+	for _, cmd := range agentCommands() {
+		if cmd.name == args[0] {
+			return cmd.run(ctx, args[1:])
+		}
 	}
+	return unknownAgent(ctx.Out, args[0])
 }
 
 // ─── verify ───────────────────────────────────────────────────────────────────

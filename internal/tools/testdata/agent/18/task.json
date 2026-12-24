@@ -1,0 +1,5 @@
+{
+  "desc": "Summary may call the provider at most twice per organization, including concurrent requests. Reject calls after exhaustion.",
+  "from": "WHERE n<2",
+  "to": "WHERE n<3"
+}

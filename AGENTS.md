@@ -2,6 +2,10 @@
 
 Shared operational entry point for all AI coding agents (including Claude Code, Codex, and Cursor) in `github.com/birdordev/plumego`. The root module declares Go 1.26.0+ and is stdlib-only unless an exception is explicitly approved.
 
+## Language
+
+Use English by default for source code, comments, CLI messages, tests, fixtures, scripts, and workflow configuration. Preserve localized content and language-specific test data when needed. Follow the user's language preference for conversational replies.
+
 ## 1. Authority
 
 Read path: `AGENTS.md` -> matching `specs/task-routing.yaml` entry -> that entry's `start_with` files -> target `<module>/module.yaml` before editing module behavior -> extra docs/specs only when preflight identifies a concrete need. Conflict order: (1) security and boundary rules here -> (2) `docs/reference/canonical-style-guide.md` -> (3) machine-readable specs -> (4) existing local patterns.

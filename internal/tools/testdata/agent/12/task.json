@@ -1,0 +1,5 @@
+{
+  "desc": "Only operators may cancel. Reject viewers and leave the order unchanged.",
+  "from": "role != \"operator\"",
+  "to": "role == \"\""
+}

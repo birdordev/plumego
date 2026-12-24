@@ -1,0 +1,5 @@
+{
+  "desc": "Show only the current organization on the read-only admin page.",
+  "from": "if admin {",
+  "to": "if admin { org = \"blue\""
+}

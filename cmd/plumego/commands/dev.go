@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -673,14 +672,4 @@ func emitShutdown(out *output.Formatter) error {
 			"code": 0,
 		},
 	})
-}
-
-// getExecutableDir returns the directory containing the plumego executable.
-func getExecutableDir() string {
-	ex, err := os.Executable()
-	if err != nil {
-		wd, _ := os.Getwd()
-		return wd
-	}
-	return filepath.Dir(ex)
 }

@@ -1,0 +1,78 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import assert from 'node:assert/strict'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+assert.ok(process.argv[2], 'Specify the standalone mini-saas-api repository')
+const app = resolve(process.argv[2])
+const target = 'github.com/birdordev/plumego'
+const old = 'github.com/spcent/plumego'
+const pin = readFileSync(join(root, 'cmd/plumego/go.mod'), 'utf8').match(/github\.com\/birdordev\/plumego (v\S+)/)[1]
+function git(cwd, ...args) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8' })
+}
+const commit = git(app, 'rev-parse', 'HEAD').trim()
+const framework = git(root, 'rev-parse', 'HEAD').trim()
+const cwd = mkdtempSync(join(tmpdir(), 'mini-saas-upgrade-'))
+const cli = join(cwd, 'plumego')
+function diagnose() {
+  const { data } = JSON.parse(execFileSync(cli, ['--format', 'json', 'agents', 'diagnose', '--dir', cwd], { encoding: 'utf8' }))
+  assert.equal(data.version, 1)
+  assert.equal(data.target, pin)
+  return data.findings
+}
+function go(...args) {
+  execFileSync('go', args, { cwd, stdio: 'inherit', env: { ...process.env, GOWORK: 'off' } })
+}
+function check(stage) {
+  console.log(JSON.stringify({ stage, commit, framework, pin }))
+  go('build', '-mod=readonly', './...')
+  go('vet', '-mod=readonly', './...')
+  go('test', '-mod=readonly', '-count=1', '-race', '-timeout', '60s', './...')
+}
+try {
+  go('-C', join(root, 'cmd/plumego'), 'build', '-mod=readonly', '-o', cli, '.')
+  const sources = new Set()
+  // Read only committed sources, excluding local configuration, environment files, and edits.
+  for (const path of git(app, 'ls-tree', '-rz', '--name-only', commit).split('\0')) {
+    if (!path.endsWith('.go') && path !== 'go.mod') continue
+    const file = join(cwd, path)
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, git(app, 'show', commit + ':' + path))
+    if (path.endsWith('.go')) sources.add(path)
+  }
+  const mod = join(cwd, 'go.mod')
+  assert.match(readFileSync(mod, 'utf8'), /^module mini-saas-api\s/)
+  const edits = diagnose().filter(f => f.code === 'legacy_import')
+  // Apply edits in reverse order to preserve earlier byte offsets.
+  for (const { file, edit } of edits.sort((a, b) => b.edit.offset - a.edit.offset)) {
+    assert.ok(sources.has(file))
+    assert.equal(edit.before, old)
+    assert.equal(edit.after, target)
+    const name = join(cwd, file)
+    const src = readFileSync(name)
+    const start = edit.offset
+    assert.ok(Number.isSafeInteger(start) && start > 0)
+    assert.equal(src.subarray(start, start + old.length).toString(), old)
+    writeFileSync(name, Buffer.concat([src.subarray(0, start), Buffer.from(target), src.subarray(start + old.length)]))
+  }
+  go('mod', 'edit', '-dropreplace=' + old, '-dropreplace=' + target, '-droprequire=' + old, '-require=' + target + '@' + pin)
+  go('mod', 'tidy')
+  const remaining = diagnose().filter(f => ['legacy_import', 'legacy_module', 'framework_replace', 'missing_pin', 'pin_drift'].includes(f.code))
+  assert.deepEqual(remaining, [])
+  console.log(JSON.stringify({ repairedImports: edits.length }))
+  const original = readFileSync(mod)
+  check('baseline')
+  try {
+    go('mod', 'edit', '-replace=' + target + '=' + root)
+    check('candidate')
+  } finally {
+    writeFileSync(mod, original)
+    check('rollback')
+  }
+} finally {
+  rmSync(cwd, { recursive: true, force: true })
+}
