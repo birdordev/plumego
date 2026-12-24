@@ -194,12 +194,10 @@ const SCENARIO_DEFS = [
   },
   {
     id: 'ai_streaming',
-    ruleName: 'extension_work → x/ai',
-    taskYamlKey: null,
-    ruleSection: 'routing_rules',
+    ruleName: 'ai',
+    taskYamlKey: 'ai',
+    ruleSection: 'tasks',
     destination: 'x/ai/',
-    startWith: ['x/ai/module.yaml', 'docs/modules/x-ai/README.md', 'x/ai/entrypoints.go'],
-    avoid: ['core', 'router', 'middleware'],
     primerPath: '/docs/modules/x-ai',
   },
   {
@@ -287,6 +285,9 @@ export async function syncRouting() {
         if (intentVal) intent = intentVal;
       }
     }
+
+    if (!startWith.length) throw Error('Missing context for ' + def.id);
+    for (const path of startWith) await readRepoFile(path);
 
     const annotEn = ANNOTATIONS.en[def.id];
     const annotZh = ANNOTATIONS.zh[def.id];

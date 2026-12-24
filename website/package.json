@@ -8,7 +8,7 @@
     "sync": "node ./scripts/sync-all.mjs",
     "dev": "pnpm sync && ASTRO_TELEMETRY_DISABLED=1 astro dev",
     "build": "pnpm sync && pnpm check:api && pnpm build:site",
-    "build:site": "ASTRO_TELEMETRY_DISABLED=1 astro build && node ./scripts/check-rendered-asides.mjs",
+    "build:site": "ASTRO_TELEMETRY_DISABLED=1 astro build && node ./scripts/check-rendered-asides.mjs && node ./scripts/check-agent-docs.mjs",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
     "translations:check": "node ./scripts/check-translation-lag.mjs --strict",
     "check": "pnpm translations:check && pnpm sync && pnpm check:site",

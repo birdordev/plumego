@@ -168,6 +168,8 @@ plumego agents validate-diff
 plumego agents verify --changed app
 ```
 
+Each validation command has its own timeout (10 minutes for `validate-diff`, 120 seconds for `verify`). Use `--timeout 30m` for a longer run. Linux and macOS cancel the gate process group on timeout. Other platforms cancel the direct command only. The CLI bounds the wait for inherited output pipes to two seconds after cancellation or command exit.
+
 The application marker `plumego.app.yaml` selects version 1 of the
 `standard-service` layout. OpenAPI stays in `plumego.spec.yaml`.
 Older generated applications are detected by their framework requirement,

@@ -1,4 +1,4 @@
-# Plumego — Standard Library Web Toolkit
+# Plumego — Build and maintain Go services with coding agents
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/birdordev/plumego.svg)](https://pkg.go.dev/github.com/birdordev/plumego)
 [![Go Version](https://img.shields.io/badge/Go-1.26%2B-00ADD8?style=flat&logo=go)](https://go.dev/)
@@ -8,10 +8,11 @@
 [![Status](https://img.shields.io/badge/status-v1.1.0-blue)](https://github.com/birdordev/plumego/releases/tag/v1.1.0)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Plumego is a small Go HTTP toolkit built on the standard library, keeping
-`net/http` compatibility at its center: handlers are ordinary
-`func(http.ResponseWriter, *http.Request)`, middleware wraps `http.Handler`,
-and application wiring stays explicit in your own `main` package.
+Plumego pairs a standard-library Go HTTP framework with a CLI that helps developers and coding agents find the right files, review boundaries and test changes. Handlers use `net/http`, dependencies are wired explicitly, and the main module has no third-party dependencies.
+
+[First delivery](./website/src/content/docs/docs/first-delivery.mdx) · [Diagnose an existing project](cmd/plumego/README.md) · [Release readiness](docs/release/READINESS.md)
+
+The badge identifies a historical release under the old module path. Build the CLI from this checkout for the workflow below. The docs site build provides `/llms.txt`, `/llms-full.txt`, `/agents/quickstart.md` and `/agents/api-index.json` for this source revision.
 
 The stable surface is intentionally narrow. Start with `core`, `router`,
 `contract`, and `middleware`; add `security`, `store`, `health`, `log`, and

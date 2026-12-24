@@ -68,18 +68,16 @@ export const ROUTING_SCENARIOS = {
       "id": "ai_streaming",
       "chipLabel": "Build AI streaming endpoint",
       "taskDescription": "Add an endpoint that streams responses from an AI provider (e.g. OpenAI-compatible SSE).",
-      "ruleName": "extension_work → x/ai",
-      "intent": "Add an endpoint that streams responses from an AI provider (e.g. OpenAI-compatible SSE).",
+      "ruleName": "ai",
+      "intent": "Change AI provider adapters, session management, streaming, tool invocation, or LLM orchestration in x/ai.",
       "destination": "x/ai/",
       "startWith": [
         "x/ai/module.yaml",
-        "docs/modules/x-ai/README.md",
-        "x/ai/entrypoints.go"
+        "docs/modules/x/ai/README.md"
       ],
       "avoid": [
         "core",
-        "router",
-        "middleware"
+        "x/resilience"
       ],
       "classificationReason": "AI capability is product work, not transport infrastructure. extension_work → x/ai. Stable roots remain compatible as AI API shapes evolve.",
       "primerPath": "/docs/modules/x-ai"
@@ -278,18 +276,16 @@ export const ROUTING_SCENARIOS = {
       "id": "ai_streaming",
       "chipLabel": "构建 AI 流式端点",
       "taskDescription": "加入从 AI provider 流式返回响应的端点（如 OpenAI 兼容的 SSE）。",
-      "ruleName": "extension_work → x/ai",
-      "intent": "加入从 AI provider 流式返回响应的端点（如 OpenAI 兼容的 SSE）。",
+      "ruleName": "ai",
+      "intent": "Change AI provider adapters, session management, streaming, tool invocation, or LLM orchestration in x/ai.",
       "destination": "x/ai/",
       "startWith": [
         "x/ai/module.yaml",
-        "docs/modules/x-ai/README.md",
-        "x/ai/entrypoints.go"
+        "docs/modules/x/ai/README.md"
       ],
       "avoid": [
         "core",
-        "router",
-        "middleware"
+        "x/resilience"
       ],
       "classificationReason": "AI 能力是产品工作，不是传输基础设施。extension_work → x/ai。稳定根在 AI API 形态演化时保持兼容。",
       "primerPath": "/docs/modules/x-ai"

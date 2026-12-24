@@ -45,6 +45,8 @@ export function schedule(mode, seed) {
 
 function stats(runs) {
   const successes = runs.filter(r => r.final).length
+  const failedFirst = runs.filter(r => !r.first)
+  const recovered = failedFirst.filter(r => r.final && r.interventions === 0).length
   const sum = key => runs.reduce((n, r) => n + r[key], 0)
   const times = runs.map(r => r.seconds).sort((a, b) => a - b)
   const percentile = p => times[Math.ceil(p * times.length) - 1]
@@ -59,11 +61,30 @@ function stats(runs) {
   return {
     first95: interval(sum('first') / runs.length), final95: interval(successes / runs.length),
     runs: runs.length, first: sum('first') / runs.length, final: successes / runs.length,
+    autonomousRecoveryRate: failedFirst.length ? recovered / failedFirst.length : null,
+    regressions: runs.filter(r => r.first && !r.final).length,
+    tokensPerSuccess: successes ? sum('tokens') / successes : null,
     costPerSuccess: successes ? sum('cost') / successes : null,
     secondsP50: percentile(0.5), secondsP95: percentile(0.95),
     tokens: sum('tokens'), interventions: sum('interventions'),
     unrelatedFiles: sum('unrelatedFiles'), critical: sum('critical'),
   }
+}
+
+function pairedOutcomes(rows) {
+  const pairs = Object.groupBy(rows, row => row.taskNumber + '/' + row.repeat)
+  const outcome = key => {
+    const counts = { both: 0, onlyA: 0, onlyB: 0, neither: 0 }
+    for (const pair of Object.values(pairs)) {
+      const a = pair.find(r => r.group === 'A')
+      const b = pair.find(r => r.group === 'B')
+      assert.ok(pair.length === 2 && a && b, 'Expected one A and B per task and repeat')
+      if (a[key]) counts[b[key] ? 'both' : 'onlyA']++
+      else counts[b[key] ? 'onlyB' : 'neither']++
+    }
+    return counts
+  }
+  return { first: outcome('first'), final: outcome('final') }
 }
 
 export function score(plan, results) {
@@ -88,8 +109,8 @@ export function score(plan, results) {
   const gain = B.first - A.first >= 0.1 - Number.EPSILON
   const saving = A.costPerSuccess > 0 && B.costPerSuccess !== null && B.costPerSuccess <= A.costPerSuccess * 0.8
   return {
-    A, B, targetMet: !B.critical && (gain || (B.final >= A.final && saving)),
-    byTask: Object.entries(Object.groupBy(runs, r => r.task)).map(([task, rows]) => ({ task, ...compare(rows) })),
+    A, B, paired: pairedOutcomes(runs), targetMet: !B.critical && (gain || (B.final >= A.final && saving)),
+    byTask: Object.entries(Object.groupBy(runs, r => r.task)).map(([task, rows]) => ({ task, ...compare(rows), paired: pairedOutcomes(rows) })),
   }
 }
 

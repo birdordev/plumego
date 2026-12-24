@@ -15,6 +15,10 @@ Detailed, evidence-backed release documents live in
 
 ## [Unreleased]
 
+- Separate framework release notes from CLI binary publication. Add a local file-proxy installation rehearsal and a framework consumer check.
+- Generate revision-specific coding agent guides and a stable API symbol index. Report paired benchmark outcomes, autonomous repairs and tokens per successful delivery.
+- Reject ambiguous or non-concrete JSON request media types before decoding.
+
 - CLI 增加独立 Go 模块只读诊断、团队导入规则及修复位置。统一命令帮助入口，修正仓库内二进制向独立项目写入本地替换的问题。
 - 订单示例增加 SQLite 持久任务、租约接管与回执。离线 AI 示例支持按租户统计和限制摘要请求。
 - 发布构建记录版本、提交、框架依赖和校验和。根版本标签按完整版本精确提取本节之后的对应发布记录。

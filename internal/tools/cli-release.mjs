@@ -1,4 +1,4 @@
-import { validateVersion } from './release-plan.mjs'
+import { validateCLIEvent, validateVersion } from './release-plan.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -17,9 +17,7 @@ const commit = run('git', 'rev-parse', 'HEAD')
 const date = run('git', 'show', '-s', '--format=%cI', commit)
 const dirty = run('git', 'status', '--porcelain', '--untracked-files=normal') !== ''
 if (process.env.GITHUB_ACTIONS === 'true') {
-  assert.ok(!dirty, 'Release builds require a clean working tree')
-  assert.equal(process.env.GITHUB_SHA, commit, 'Checked-out commit does not match the release event')
-  assert.ok(['v', 'cmd/plumego/v'].some(prefix => process.env.GITHUB_REF === 'refs/tags/' + prefix + version.slice(1)), 'Tag does not match the build version')
+  validateCLIEvent(version, commit, dirty, process.env)
 }
 const revision = commit + (dirty ? '-dirty' : '')
 const pin = readFileSync(join(cwd, 'go.mod'), 'utf8').match(/^\s*github\.com\/birdordev\/plumego (v\S+)$/m)?.[1]

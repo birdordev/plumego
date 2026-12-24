@@ -18,6 +18,7 @@ type Options struct {
 	Env         []string
 	Timeout     time.Duration
 	OutputLimit int
+	Gate        bool
 }
 
 type Result struct {
@@ -63,6 +64,10 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 
 	cmd := exec.CommandContext(runCtx, opts.Name, opts.Args...)
 	cmd.Dir = opts.Dir
+	if opts.Gate {
+		cmd.WaitDelay = 2 * time.Second
+		isolateGate(cmd)
+	}
 	if opts.Env != nil {
 		cmd.Env = append(os.Environ(), opts.Env...)
 	}

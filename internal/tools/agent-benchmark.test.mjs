@@ -56,3 +56,21 @@ test('Full trials run five rounds per group and task with independent checks and
     assert.ok(read(dir + 'acceptance_test.go').includes('func TestAcceptance' + i + '('))
   }
 })
+
+test('Match by task and repeat, count unassisted repairs, and preserve regressions', () => {
+  const plan = schedule('pilot', 'pairs')
+  const rows = plan.map(({ id, group, repeat }) => ({
+    id, first: group === 'A', final: repeat === 1 || (repeat === 2 && group === 'B'),
+    tokens: 20, seconds: 1, interventions: repeat === 2 ? 1 : 0,
+    critical: false, cost: 1, unrelatedFiles: 0,
+  })).reverse()
+  const report = score(plan, rows)
+  assert.deepEqual(report.paired.first, { both: 0, onlyA: 15, onlyB: 0, neither: 0 })
+  assert.deepEqual(report.paired.final, { both: 5, onlyA: 0, onlyB: 5, neither: 5 })
+  assert.equal(report.byTask[0].paired.final.onlyB, 1)
+  assert.equal(report.A.autonomousRecoveryRate, null)
+  assert.equal(report.A.regressions, 10)
+  assert.equal(report.B.autonomousRecoveryRate, 1 / 3)
+  assert.equal(report.B.tokensPerSuccess, 30)
+  assert.equal(score(plan, rows.map(row => ({ ...row, final: false }))).A.tokensPerSuccess, null)
+})

@@ -11,6 +11,14 @@ export function validateVersion(version) {
   }
 }
 
+export function validateCLIEvent(version, revision, dirty, event) {
+  validateVersion(version)
+  assert.ok(/^v[01]\./.test(version), 'The CLI module has no major version suffix')
+  assert.ok(!dirty, 'Release builds require a clean working tree')
+  assert.equal(event.GITHUB_SHA, revision, 'Checked-out commit does not match the release event')
+  assert.equal(event.GITHUB_REF, 'refs/tags/cmd/plumego/' + version, 'Expected the matching CLI tag')
+}
+
 export function releaseNotes(source, version) {
   validateVersion(version)
   const sections = source.split(/^## /m).slice(1)

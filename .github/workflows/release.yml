@@ -1,16 +1,6 @@
 name: release
 
-# Publish CLI assets only after installation succeeds on both platforms.
-
-# Creates a GitHub Release when a version tag (vX.Y.Z) is pushed:
-#   1. verifies the tag has a matching CHANGELOG.md section,
-#   2. extracts that section as the release notes,
-#   3. cross-compiles the cmd/plumego CLI for linux/darwin/windows on
-#      amd64/arm64 and attaches the binaries with checksums.
-#
-# Release notes source of truth is CHANGELOG.md (Keep a Changelog format);
-# detailed evidence documents live in docs/release/ and are linked from the
-# changelog entry.
+# Root tags publish framework notes. Only nested CLI tags publish binaries.
 on:
   push:
     tags:
@@ -100,11 +90,17 @@ jobs:
       - name: Extract release notes from CHANGELOG
         run: node internal/tools/release-plan.mjs "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
 
-      - name: Build CLI binaries
+      - name: Verify framework from an empty module cache
+        env:
+          GOWORK: "off"
+          GOMODCACHE: ${{ runner.temp }}/framework-modules
         run: |
-          node internal/tools/cli-release.mjs "$GITHUB_REF_NAME" cmd/plumego/dist
-          (cd cmd/plumego/dist && sha256sum -c checksums.txt)
-          node internal/tools/application-smoke.mjs --binary cmd/plumego/dist/plumego-linux-amd64 "$GITHUB_REF_NAME"
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          go mod init example.com/consumer
+          go get "github.com/birdordev/plumego@$GITHUB_REF_NAME"
+          test "$(go list -m -f '{{.Version}}' github.com/birdordev/plumego)" = "$GITHUB_REF_NAME"
+          go build github.com/birdordev/plumego
 
       - name: Create GitHub Release
         env:
@@ -119,5 +115,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --title "$GITHUB_REF_NAME" \
             --verify-tag --notes-file "$RUNNER_TEMP/release-notes.md" \
-            $prerelease_flag \
-            cmd/plumego/dist/plumego-* cmd/plumego/dist/manifest.json cmd/plumego/dist/checksums.txt
+            $prerelease_flag

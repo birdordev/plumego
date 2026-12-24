@@ -1,4 +1,4 @@
-# Plumego — 标准库优先的 Go Web 工具包
+# Plumego — 与 AI 编程助手一起构建和维护 Go 服务
 
 [![Go 文档](https://pkg.go.dev/badge/github.com/birdordev/plumego.svg)](https://pkg.go.dev/github.com/birdordev/plumego)
 [![Go 版本](https://img.shields.io/badge/Go-1.26%2B-00ADD8?style=flat&logo=go)](https://go.dev/)
@@ -8,10 +8,11 @@
 [![状态](https://img.shields.io/badge/status-v1.1.0-blue)](https://github.com/birdordev/plumego/releases/tag/v1.1.0)
 [![许可证](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Plumego 是一个基于 Go 标准库构建的小型 HTTP 工具包，把 `net/http`
-兼容性放在核心位置：处理器仍是普通的
-`func(http.ResponseWriter, *http.Request)`，中间件仍包装 `http.Handler`，
-应用装配仍显式写在你自己的 `main` 包中。
+Plumego 将基于 Go 标准库的 HTTP 框架与工程 CLI 结合起来，帮助开发者和编程助手定位文件、检查架构边界、验证修改。处理器兼容 `net/http`，依赖显式装配，主模块没有第三方依赖。
+
+[第一次交付](./website/src/content/docs/zh/docs/first-delivery.mdx) · [诊断已有项目](cmd/plumego/README.md) · [发布评估](docs/release/READINESS.md)
+
+徽章标注的是旧模块路径下的历史版本。请从当前源码构建 CLI 来体验以下流程。文档站构建时按源码修订生成 `/llms.txt`、`/llms-full.txt`、`/agents/quickstart.md` 和 `/agents/api-index.json`。
 
 稳定表面刻意保持收敛。先从 `core`、`router`、`contract` 和 `middleware`
 开始；只有在职责需要时，再加入 `security`、`store`、`health`、`log` 和 `metrics`。

@@ -67,6 +67,12 @@ node internal/tools/agent-benchmark.mjs pilot trial-01 /tmp/plumego-results.json
 | seconds、tokens、cost | 全程秒数、输入和输出 token 合计、含重试的同币种实际成本 |
 | interventions、unrelatedFiles | 人工介入次数、无关改动文件数 |
 
+报告总计与各题的 `paired` 按任务编号和轮次配对，分别统计首次和最终验收的双方通过、仅 A 通过、仅 B 通过、均未通过。每组另报三项指标。
+
+- `autonomousRecoveryRate` 为首次失败后最终通过且全程没有人工介入的次数除以全部首次失败次数。没有首次失败时返回 null。
+- `regressions` 统计首次通过但最终失败的次数，需回查原始记录确认原因。
+- `tokensPerSuccess` 将所有尝试的输入与输出 token 合计除以最终成功次数，零成功时返回 null。
+
 first95 和 final95 是各组通过率的 Wilson 95% 区间，重复任务之间可能相关，不能据此推断组间显著性。按题型检查误差和异常值。成功成本包含失败费用，零成功返回 null。首次通过率提升至少 10 个百分点，或最终通过率不降且成功成本下降至少 20%，同时 B 组无关键退化，才满足初步目标。试运行用于校准，正式结果需结合任务分布、置信区间和失败案例复核。保留原始记录，按月复测。
 
 ## 外部试用

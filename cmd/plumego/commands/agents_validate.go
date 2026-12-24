@@ -174,6 +174,7 @@ func runGates(ctx *Context, repoRoot string, commands []string, modPath string, 
 			Args:    cmdArgs,
 			Dir:     repoRoot,
 			Timeout: timeout,
+			Gate:    true,
 		})
 		elapsed := time.Since(start)
 
@@ -184,7 +185,9 @@ func runGates(ctx *Context, repoRoot string, commands []string, modPath string, 
 		if runErr != nil || result.TimedOut {
 			cr.Status = "failed"
 			cr.Output = strings.TrimSpace(result.CombinedOutput())
-			if cr.Output == "" && runErr != nil {
+			if result.TimedOut {
+				cr.Output = strings.TrimSpace(fmt.Sprintf("Gate timed out after %s\n%s", timeout, cr.Output))
+			} else if cr.Output == "" && runErr != nil {
 				cr.Output = runErr.Error()
 			}
 			allPassed = false
