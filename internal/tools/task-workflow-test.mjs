@@ -176,7 +176,12 @@ for (const target of ['go-gates', 'gates']) {
       root + ' test -race -timeout 60s ./...', '-C reference/sample test ./...',
     ])
     assert.ok(calls[4]?.startsWith(root + ' test -coverprofile='), calls.join('\n'))
-    const cli = target === 'gates' ? ['plumego vet ./...', 'plumego test -race -timeout 60s ./...'] : []
+    const serviceTests = '^TestCLI_(GeneratedCanonicalProjectStableWorkflow|GeneratedRESTProjectStrictWorkflow|GenerateSpecWritesJSONAndYAML)$'
+    const cli = target === 'gates' ? [
+      'plumego vet ./...',
+      'plumego test -race -timeout 60s -skip ' + serviceTests + ' ./...',
+      'plumego test -race -timeout 60s -run ' + serviceTests + ' ./commands',
+    ] : []
     assert.deepEqual(calls.slice(5), ['coverage verified', ...cli])
   })
 }

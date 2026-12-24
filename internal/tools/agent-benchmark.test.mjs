@@ -74,3 +74,19 @@ test('Match by task and repeat, count unassisted repairs, and preserve regressio
   assert.equal(report.B.tokensPerSuccess, 30)
   assert.equal(score(plan, rows.map(row => ({ ...row, final: false }))).A.tokensPerSuccess, null)
 })
+
+test('A single real pair reports unknown usage without inferring savings', () => {
+  const plan = schedule('pair', 'adoption-27ce')
+  assert.deepEqual(plan.map(row => row.taskNumber), [2, 2])
+  const results = plan.map(({ id, group }) => ({
+    id, first: group === 'B', final: true, critical: false, tokens: null, cost: null,
+    seconds: 1, interventions: 0, unrelatedFiles: 0,
+  }))
+  const report = score(plan, results)
+  assert.equal(report.targetMet, null)
+  assert.equal(report.paired.first.onlyB, 1)
+  assert.equal(report.A.tokensPerSuccess, null)
+  assert.equal(report.B.costPerSuccess, null)
+  const pilot = schedule('pilot', 'real')
+  assert.throws(() => score(pilot, pilot.map(({ id }) => ({ ...results[0], id }))), /tokens/)
+})

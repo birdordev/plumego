@@ -1,0 +1,60 @@
+[
+  {
+    "id": "pair-2-1-A-9df749355661110a",
+    "seconds": 83,
+    "tokens": null,
+    "cost": null,
+    "interventions": 0,
+    "first": true,
+    "final": true,
+    "critical": false,
+    "unrelatedFiles": 0,
+    "evidence": {
+      "first": {
+        "revision": "44447281699c836c5d328a13dffdf78d80464d9b",
+        "ok": true,
+        "critical": false,
+        "unrelatedFiles": 0,
+        "reason": "pass",
+        "failed": []
+      },
+      "final": {
+        "revision": "44447281699c836c5d328a13dffdf78d80464d9b",
+        "ok": true,
+        "critical": false,
+        "unrelatedFiles": 0,
+        "reason": "pass",
+        "failed": []
+      }
+    }
+  },
+  {
+    "id": "pair-2-1-B-9df749355661110a",
+    "seconds": 93,
+    "tokens": null,
+    "cost": null,
+    "interventions": 0,
+    "first": true,
+    "final": true,
+    "critical": false,
+    "unrelatedFiles": 0,
+    "evidence": {
+      "first": {
+        "revision": "5d968035578c9dfe2010e38e6dccb6cb8492b964",
+        "ok": true,
+        "critical": false,
+        "unrelatedFiles": 0,
+        "reason": "pass",
+        "failed": []
+      },
+      "final": {
+        "revision": "5d968035578c9dfe2010e38e6dccb6cb8492b964",
+        "ok": true,
+        "critical": false,
+        "unrelatedFiles": 0,
+        "reason": "pass",
+        "failed": []
+      }
+    }
+  }
+]

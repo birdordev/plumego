@@ -2,21 +2,9 @@ package pubsub
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 )
-
-func waitForCondition(timeout, interval time.Duration, fn func() bool) bool {
-	deadline := time.Now().Add(timeout)
-	for {
-		if fn() {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(interval)
-	}
-}
 
 func TestBackpressure_Basic(t *testing.T) {
 	t.Parallel()
@@ -283,108 +271,34 @@ func TestBackpressure_MultipleTopics(t *testing.T) {
 }
 
 func TestBackpressure_SlowStart(t *testing.T) {
-	t.Parallel()
-	ps := New()
-	defer ps.Close()
-
-	config := DefaultBackpressureConfig()
-	config.SlowStartInitialRate = 10
-	config.SlowStartMaxRate = 100
-	config.SlowStartMultiplier = 2.0
-
-	bpc := NewBackpressureController(ps, config)
-	defer bpc.Close()
-
-	// Initial rate should be at starting value
-	stats := bpc.Stats()
-	initialRate := stats.CurrentRate.Load()
-	if initialRate != 10 {
-		t.Errorf("Expected initial rate 10, got %d", initialRate)
-	}
-
-	// Wait for at least one slow-start tick.
-	waitForCondition(1300*time.Millisecond, 20*time.Millisecond, func() bool {
-		return bpc.Stats().CurrentRate.Load() > initialRate
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
+		config := DefaultBackpressureConfig()
+		config.SlowStartInitialRate = 10
+		config.SlowStartMaxRate = 100
+		config.SlowStartMultiplier = 2
+		controller := NewBackpressureController(ps, config)
+		defer controller.Close()
+		check := func(want int64) {
+			t.Helper()
+			synctest.Wait()
+			if got := controller.Stats().CurrentRate.Load(); got != want {
+				t.Fatalf("rate = %d, want %d", got, want)
+			}
+		}
+		check(10)
+		time.Sleep(time.Second)
+		check(20)
+		time.Sleep(time.Second)
+		check(40)
+		controller.ReportPressure(BackpressureSignal{Topic: "test", BufferUsage: 0.9, Timestamp: time.Now()})
+		synctest.Wait()
+		time.Sleep(time.Second)
+		check(20)
+		controller.ResetSlowStart()
+		check(10)
 	})
-
-	stats = bpc.Stats()
-	currentRate := stats.CurrentRate.Load()
-
-	// Rate should have increased
-	if currentRate <= initialRate {
-		t.Errorf("Expected rate to increase, was %d now %d", initialRate, currentRate)
-	}
-}
-
-func TestBackpressure_SlowStartWithPressure(t *testing.T) {
-	t.Parallel()
-	ps := New()
-	defer ps.Close()
-
-	config := DefaultBackpressureConfig()
-	config.SlowStartInitialRate = 50
-	config.SlowStartMaxRate = 500
-	config.SlowStartMultiplier = 2.0
-
-	bpc := NewBackpressureController(ps, config)
-	defer bpc.Close()
-
-	// Wait for at least one slow-start tick.
-	waitForCondition(1300*time.Millisecond, 20*time.Millisecond, func() bool {
-		return bpc.Stats().CurrentRate.Load() > int64(config.SlowStartInitialRate)
-	})
-
-	stats := bpc.Stats()
-	beforePressure := stats.CurrentRate.Load()
-
-	// Apply pressure
-	signal := BackpressureSignal{
-		Topic:       "test",
-		BufferUsage: 0.9,
-		Timestamp:   time.Now(),
-	}
-	bpc.ReportPressure(signal)
-
-	// Wait for slow start to react.
-	waitForCondition(1300*time.Millisecond, 20*time.Millisecond, func() bool {
-		return bpc.Stats().CurrentRate.Load() < beforePressure
-	})
-
-	stats = bpc.Stats()
-	afterPressure := stats.CurrentRate.Load()
-
-	// Rate should have decreased
-	if afterPressure >= beforePressure {
-		t.Logf("Note: Rate did not decrease (before: %d, after: %d)", beforePressure, afterPressure)
-	}
-}
-
-func TestBackpressure_ResetSlowStart(t *testing.T) {
-	t.Parallel()
-	ps := New()
-	defer ps.Close()
-
-	config := DefaultBackpressureConfig()
-	config.SlowStartInitialRate = 10
-
-	bpc := NewBackpressureController(ps, config)
-	defer bpc.Close()
-
-	// Wait for at least one slow-start tick.
-	waitForCondition(1300*time.Millisecond, 20*time.Millisecond, func() bool {
-		return bpc.Stats().CurrentRate.Load() > int64(config.SlowStartInitialRate)
-	})
-
-	// Reset slow start
-	bpc.ResetSlowStart()
-
-	stats := bpc.Stats()
-	rate := stats.CurrentRate.Load()
-
-	// Should be back to initial rate
-	if rate != 10 {
-		t.Errorf("Expected rate 10 after reset, got %d", rate)
-	}
 }
 
 func TestBackpressure_Callback(t *testing.T) {

@@ -224,13 +224,13 @@ function grade(out, temp) {
     console.log(row.id, first.reason, final.reason)
   }
   const report = score(plan, rows)
-  if (simulate || suite === 'pilot') report.targetMet = null
+  if (simulate || suite !== 'full') report.targetMet = null
   json(join(out, 'results.json'), rows)
   json(join(out, 'report.json'), { simulate, suite, seed, distinctChecks: cache?.size, digest: expected, ...report })
 }
 
 const [, , mode, folder, seed, suite = 'pilot'] = process.argv
-assert.ok(folder && ['prepare', 'grade', 'simulate'].includes(mode), 'prepare|grade|simulate <directory> [seed] [pilot|full]')
+assert.ok(folder && ['prepare', 'grade', 'simulate'].includes(mode), 'prepare|grade|simulate <directory> [seed] [pair|pilot|full]')
 const out = resolve(folder)
 const temp = mkdtempSync(join(tmpdir(), 'plumego-pilot-'))
 try {

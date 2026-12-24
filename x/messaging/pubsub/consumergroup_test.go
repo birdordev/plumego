@@ -3,6 +3,7 @@ package pubsub
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -86,49 +87,6 @@ func TestConsumerGroupManager_MultipleConsumers(t *testing.T) {
 	}
 }
 
-func TestConsumerGroupManager_MessageDistribution(t *testing.T) {
-	ps := New()
-	defer ps.Close()
-
-	cgm := NewConsumerGroupManager(ps)
-
-	config := DefaultConsumerGroupConfig("dist-group")
-	config.Strategy = RoundRobin
-	_ = cgm.CreateGroup(config)
-
-	// Create 2 consumers
-	c1, _ := cgm.JoinGroup("dist-group", "consumer1", []string{"dist.topic"})
-	c2, _ := cgm.JoinGroup("dist-group", "consumer2", []string{"dist.topic"})
-
-	time.Sleep(200 * time.Millisecond) // Wait for rebalance
-
-	// Publish messages
-	for i := 0; i < 10; i++ {
-		msg := Message{
-			ID:   generateCorrelationID(),
-			Data: i,
-		}
-		_ = ps.Publish("dist.topic", msg)
-	}
-
-	time.Sleep(200 * time.Millisecond)
-
-	// Count messages received by each consumer
-	count1 := len(c1.messageChannel)
-	count2 := len(c2.messageChannel)
-
-	total := count1 + count2
-	if total == 0 {
-		t.Log("Note: No messages distributed (assignment may need tuning)")
-	} else {
-		t.Logf("Consumer1: %d, Consumer2: %d", count1, count2)
-	}
-
-	// Cleanup
-	c1.Close()
-	c2.Close()
-}
-
 func TestConsumerGroupManager_OffsetCommit(t *testing.T) {
 	ps := New()
 	defer ps.Close()
@@ -160,42 +118,6 @@ func TestConsumerGroupManager_OffsetCommit(t *testing.T) {
 	}
 }
 
-func TestConsumerGroupManager_Rebalance(t *testing.T) {
-	ps := New()
-	defer ps.Close()
-
-	cgm := NewConsumerGroupManager(ps)
-
-	config := DefaultConsumerGroupConfig("rebal-group")
-	_ = cgm.CreateGroup(config)
-
-	// Start with 2 consumers
-	c1, _ := cgm.JoinGroup("rebal-group", "c1", []string{"rebal.topic"})
-	c2, _ := cgm.JoinGroup("rebal-group", "c2", []string{"rebal.topic"})
-
-	time.Sleep(200 * time.Millisecond)
-
-	stats1, _ := cgm.Stats("rebal-group")
-	gen1 := stats1.Generation
-
-	// Add third consumer (should trigger rebalance)
-	c3, _ := cgm.JoinGroup("rebal-group", "c3", []string{"rebal.topic"})
-
-	time.Sleep(200 * time.Millisecond)
-
-	stats2, _ := cgm.Stats("rebal-group")
-	gen2 := stats2.Generation
-
-	if gen2 <= gen1 {
-		t.Logf("Note: Generation may not increase immediately (gen1=%d, gen2=%d)", gen1, gen2)
-	}
-
-	// Cleanup
-	c1.Close()
-	c2.Close()
-	c3.Close()
-}
-
 func TestConsumerGroupManager_AssignmentStrategies(t *testing.T) {
 	strategies := []struct {
 		name     string
@@ -209,82 +131,122 @@ func TestConsumerGroupManager_AssignmentStrategies(t *testing.T) {
 
 	for _, test := range strategies {
 		t.Run(test.name, func(t *testing.T) {
-			ps := New()
-			defer ps.Close()
-
-			cgm := NewConsumerGroupManager(ps)
-
-			config := DefaultConsumerGroupConfig("strategy-group-" + test.name)
-			config.Strategy = test.strategy
-			_ = cgm.CreateGroup(config)
-
-			// Join consumers
-			c1, _ := cgm.JoinGroup(config.GroupID, "c1", []string{"test"})
-			c2, _ := cgm.JoinGroup(config.GroupID, "c2", []string{"test"})
-
-			time.Sleep(200 * time.Millisecond)
-
-			stats, _ := cgm.Stats(config.GroupID)
-			if stats.Consumers != 2 {
-				t.Errorf("Expected 2 consumers, got %d", stats.Consumers)
-			}
-
-			// Cleanup
-			c1.Close()
-			c2.Close()
+			synctest.Test(t, func(t *testing.T) {
+				ps := New()
+				defer ps.Close()
+				manager := NewConsumerGroupManager(ps)
+				config := DefaultConsumerGroupConfig("assignment")
+				config.Strategy = test.strategy
+				config.MaxPartitions = 8
+				if err := manager.CreateGroup(config); err != nil {
+					t.Fatal(err)
+				}
+				defer func() {
+					if err := manager.DeleteGroup(config.GroupID); err != nil {
+						t.Error(err)
+					}
+				}()
+				join := func(id string) *groupConsumer {
+					t.Helper()
+					consumer, err := manager.JoinGroup(config.GroupID, id, []string{"test"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					synctest.Wait()
+					return consumer
+				}
+				stats := func() ConsumerGroupStats {
+					t.Helper()
+					value, err := manager.Stats(config.GroupID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return value
+				}
+				c1 := join("c1")
+				before := stats()
+				c2 := join("c2")
+				after := stats()
+				if after.Consumers != 2 || after.Generation <= before.Generation {
+					t.Fatalf("unexpected rebalance: before=%+v after=%+v", before, after)
+				}
+				seen := make([]bool, config.MaxPartitions)
+				for _, consumer := range []*groupConsumer{c1, c2} {
+					for _, partition := range consumer.assignedParts["test"] {
+						if seen[partition] {
+							t.Fatalf("partition %d has multiple owners", partition)
+						}
+						seen[partition] = true
+					}
+				}
+				for partition, owned := range seen {
+					if !owned {
+						t.Fatalf("partition %d has no owner", partition)
+					}
+				}
+				for i := range 10 {
+					if err := ps.Publish("test", Message{ID: generateCorrelationID(), Data: i}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				synctest.Wait()
+				delivered := map[any]int{}
+				for _, consumer := range []*groupConsumer{c1, c2} {
+					for len(consumer.messageChannel) > 0 {
+						delivered[(<-consumer.messageChannel).Data]++
+					}
+				}
+				for i := range 10 {
+					if delivered[i] != 1 {
+						t.Fatalf("message %d delivered %d times", i, delivered[i])
+					}
+				}
+			})
 		})
 	}
 }
 
 func TestConsumerGroupManager_Heartbeat(t *testing.T) {
-	ps := New()
-	defer ps.Close()
-
-	cgm := NewConsumerGroupManager(ps)
-
-	config := DefaultConsumerGroupConfig("hb-group")
-	config.SessionTimeout = 500 * time.Millisecond
-	config.HeartbeatInterval = 100 * time.Millisecond
-	_ = cgm.CreateGroup(config)
-
-	c1, _ := cgm.JoinGroup("hb-group", "c1", []string{"test"})
-	defer c1.Close()
-
-	// Send heartbeats
-	for i := 0; i < 3; i++ {
-		c1.Heartbeat()
-		time.Sleep(200 * time.Millisecond)
-	}
-
-	stats, _ := cgm.Stats("hb-group")
-	if stats.Consumers != 1 {
-		t.Errorf("Expected 1 consumer after heartbeats, got %d", stats.Consumers)
-	}
-}
-
-func TestConsumerGroupManager_DeadConsumerRemoval(t *testing.T) {
-	ps := New()
-	defer ps.Close()
-
-	cgm := NewConsumerGroupManager(ps)
-
-	config := DefaultConsumerGroupConfig("dead-group")
-	config.SessionTimeout = 300 * time.Millisecond
-	config.HeartbeatInterval = 100 * time.Millisecond
-	_ = cgm.CreateGroup(config)
-
-	c1, _ := cgm.JoinGroup("dead-group", "c1", []string{"test"})
-
-	// Don't send heartbeats - consumer should be removed
-
-	time.Sleep(600 * time.Millisecond) // Wait for session timeout + check
-
-	stats, _ := cgm.Stats("dead-group")
-	if stats.Consumers != 0 {
-		t.Logf("Note: Dead consumer not yet removed (got %d consumers)", stats.Consumers)
-	}
-
-	c1.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
+		manager := NewConsumerGroupManager(ps)
+		config := DefaultConsumerGroupConfig("hb-group")
+		config.SessionTimeout = 300 * time.Millisecond
+		config.HeartbeatInterval = 100 * time.Millisecond
+		if err := manager.CreateGroup(config); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := manager.DeleteGroup(config.GroupID); err != nil {
+				t.Error(err)
+			}
+		}()
+		consumer, err := manager.JoinGroup(config.GroupID, "c1", []string{"test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer consumer.Close()
+		check := func(want int) {
+			t.Helper()
+			synctest.Wait()
+			stats, err := manager.Stats(config.GroupID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stats.Consumers != want {
+				t.Fatalf("consumers = %d, want %d", stats.Consumers, want)
+			}
+		}
+		check(1)
+		for range 3 {
+			time.Sleep(2 * config.HeartbeatInterval)
+			check(1)
+			consumer.Heartbeat()
+		}
+		time.Sleep(config.SessionTimeout + 2*config.HeartbeatInterval)
+		check(0)
+	})
 }
 
 func TestConsumerGroupManager_DeleteGroup(t *testing.T) {
@@ -393,36 +355,6 @@ func TestConsumerGroupManager_InvalidJoin(t *testing.T) {
 	_, err = cgm.JoinGroup("valid-group", "c1", []string{"test"})
 	if err == nil {
 		t.Error("Expected error for duplicate consumer")
-	}
-}
-
-func TestConsumerGroup_PartitionAssignment(t *testing.T) {
-	ps := New()
-	defer ps.Close()
-
-	cgm := NewConsumerGroupManager(ps)
-
-	config := DefaultConsumerGroupConfig("part-group")
-	config.MaxPartitions = 8
-	_ = cgm.CreateGroup(config)
-
-	// Join 2 consumers
-	c1, _ := cgm.JoinGroup("part-group", "c1", []string{"test"})
-	c2, _ := cgm.JoinGroup("part-group", "c2", []string{"test"})
-	defer c1.Close()
-	defer c2.Close()
-
-	time.Sleep(200 * time.Millisecond)
-
-	// Each consumer should have some partitions assigned
-	c1.assignedPartsMu.RLock()
-	c1Parts := len(c1.assignedParts)
-	c1.assignedPartsMu.RUnlock()
-	c2.assignedPartsMu.RLock()
-	c2Parts := len(c2.assignedParts)
-	c2.assignedPartsMu.RUnlock()
-	if c1Parts == 0 && c2Parts == 0 {
-		t.Log("Note: Partitions not yet assigned (may be async)")
 	}
 }
 

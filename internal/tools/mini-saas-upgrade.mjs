@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { writeSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,7 +14,8 @@ const pin = readFileSync(join(root, 'cmd/plumego/go.mod'), 'utf8').match(/github
 function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' })
 }
-const commit = git(app, 'rev-parse', 'HEAD').trim()
+const commit = process.env.PLUMEGO_UPGRADE_COMMIT || git(app, 'rev-parse', 'HEAD').trim()
+assert.match(commit, /^[a-f0-9]{40}$/)
 const framework = git(root, 'rev-parse', 'HEAD').trim()
 const cwd = mkdtempSync(join(tmpdir(), 'mini-saas-upgrade-'))
 const cli = join(cwd, 'plumego')
@@ -32,6 +33,7 @@ function check(stage) {
   go('build', '-mod=readonly', './...')
   go('vet', '-mod=readonly', './...')
   go('test', '-mod=readonly', '-count=1', '-race', '-timeout', '60s', './...')
+  if (process.env.PLUMEGO_UPGRADE_FD === '3') writeSync(3, JSON.stringify({ stage, pin }) + '\n')
 }
 try {
   go('-C', join(root, 'cmd/plumego'), 'build', '-mod=readonly', '-o', cli, '.')
@@ -67,7 +69,7 @@ try {
   const original = readFileSync(mod)
   check('baseline')
   try {
-    go('mod', 'edit', '-replace=' + target + '=' + root)
+    go('mod', 'edit', '-replace=' + target + '=' + (process.env.PLUMEGO_UPGRADE_SNAPSHOT || root))
     check('candidate')
   } finally {
     writeFileSync(mod, original)

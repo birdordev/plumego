@@ -150,3 +150,23 @@ go -C reference/with-scheduler test -count=3 -timeout 180s -v \
 ```
 
 本次在临时 PostgreSQL 17 上连续三轮通过。Worker 分别在结果提交前、结果提交后确认前、确认后中断。调度器接管测试等待新实例写入分片心跳后才发送退出信号，检查游标只前进一次、任务与运行记录各一条。另两项覆盖固定延迟重启与死信持久化。
+
+## 单题真实对照
+
+```sh
+node internal/tools/agent-pilot.mjs prepare /tmp/plumego-pair adoption-27ce pair
+# Assign each task to a fresh session and record both submissions in metrics.json.
+node internal/tools/agent-pilot.mjs grade /tmp/plumego-pair
+```
+
+使用新目录。pair 只生成租户隔离题的一对独立项目。按上文规则记录提交和预算。仅该模式允许无法采集的 tokens、cost 为 null。成功成本、成功 Token 消耗对应保留 null，targetMet 不做推断。正式套件仍要求完整计量。见[首次真实对照与升级记录](../evidence/benchmarks/adoption-27ce5eba.md)。
+
+## 持续验证独立项目
+
+```sh
+make upgrade-matrix CASES=/path/to/plumego-cases HISTORY=/path/to/upgrade-history.jsonl
+```
+
+在受信任的本地环境或独立流水线中，针对每个待验证框架提交重复运行，并保留同一份历史文件。CASES 下需要 mini-saas-api 和 cloud-manager 两个 Git 仓库。HISTORY 的父目录必须存在。预先准备 Go、Node、Git、Make、tar、Docker 和本地 postgres:17-alpine 镜像。构建会执行独立应用中的脚本和测试，可能下载依赖。该命令独立于框架默认门禁。
+
+框架运行时代码从 HEAD 归档。各应用在自己的阶段开始时固定已提交版本。工作树中的升级工具与 CLI 用于驱动验证，请先核对版本。每项结束追加一行 JSON，列出应用与框架提交、依赖版本、工具链、成功阶段、耗时和结果。仅对同一应用提交、固定依赖和 Go 环境查找最近一次通过的基线。首次或缺少匹配数据时 comparison 为 null。regression 表示本次验证未通过，需区分环境故障和业务回归。任一子脚本失败或缺少阶段时整轮退出非零，回退成功不能掩盖候选失败。

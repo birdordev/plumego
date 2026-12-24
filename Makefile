@@ -10,7 +10,7 @@ export M C N TITLE ID SLUG R TASK MODULE COVERAGE_FILE
 .PHONY: help validate-diff validate-diff-dry bundle $(TASK_TARGETS) \
 	gates go-gates check boundary-check api-check doc-check fmt fmt-check vet lint test test-race \
 	reference-vet reference-test stable-coverage cli-check website-check-generated \
-	website-gates website-sync setup-hooks tooling-test pre-push-check
+	upgrade-matrix website-gates website-sync setup-hooks tooling-test pre-push-check
 
 help: ## Show available commands
 	@awk 'BEGIN {FS = ":.*## "} /^## / {printf "\n%s\n", substr($$0, 4)} /^[a-z][a-z-]*:.*## / {printf "  %-25s %s\n", $$1, $$2}' Makefile
@@ -54,8 +54,11 @@ go-gates: ## Run root and reference Go validation used by CI
 pre-push-check: ## Run the same quick checks for every branch
 	$(MAKE) -j1 fmt-check vet doc-check test
 
+upgrade-matrix: ## Verify independent committed applications: CASES=<directory> HISTORY=<file.jsonl>
+	node internal/tools/upgrade-matrix.mjs "$(CASES)" "$(HISTORY)"
+
 tooling-test: ## Test repository command orchestration in isolation
-	node --test internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
+	node --test internal/tools/upgrade-matrix.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
 		reference/with-scheduler/release-gate.test.mjs reference/with-scheduler/certify-capacity.test.mjs
 
 boundary-check: ## Validate repository boundaries and manifests
@@ -86,9 +89,12 @@ stable-coverage: ## Require 90% stable coverage; optionally save COVERAGE_FILE=<
 	awk -v total="$$total" 'BEGIN {if (total == "" || total+0 < 90) exit 1}' || { cat "$$tmp/test.log"; exit 1; }; \
 	if [ -n "$$COVERAGE_FILE" ]; then cp "$$tmp/stable.cover" "$$COVERAGE_FILE"; fi
 
+# Separate service builds from the rest of the package's timeout budget.
+CLI_SERVICE_TESTS := ^TestCLI_(GeneratedCanonicalProjectStableWorkflow|GeneratedRESTProjectStrictWorkflow|GenerateSpecWritesJSONAndYAML)$$
 cli-check: ## Run CLI vet and race tests
 	cd cmd/plumego && go vet ./...
-	cd cmd/plumego && go test -race -timeout 60s ./...
+	cd cmd/plumego && go test -race -timeout 60s -skip '$(CLI_SERVICE_TESTS)' ./...
+	cd cmd/plumego && go test -race -timeout 60s -run '$(CLI_SERVICE_TESTS)' ./commands
 
 ## Documentation website
 website-sync: ## Regenerate website data (does not stage files)

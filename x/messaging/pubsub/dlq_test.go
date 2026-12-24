@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -228,41 +229,43 @@ func TestDLQ_ExponentialBackoff(t *testing.T) {
 }
 
 func TestDLQ_AutoRetry(t *testing.T) {
-	ps := New()
-	defer ps.Close()
-
-	// Subscribe to target (will fail first time)
-	var receiveCount atomic.Int32
-
-	config := DefaultDLQConfig("dlq.test")
-	config.RetryStrategy = ExponentialBackoff
-	config.InitialRetryDelay = 100 * time.Millisecond
-	config.MaxRetryAttempts = 3
-	dlq := NewDLQ(ps, config)
-	defer dlq.Close()
-
-	// Add message
-	msg := Message{Data: "auto retry"}
-	_ = dlq.Add(msg, "retry.auto", "initial failure")
-
-	// Subscribe after delay to allow retry
-	time.Sleep(50 * time.Millisecond)
-	sub, _ := ps.Subscribe(t.Context(), "retry.auto", SubOptions{BufferSize: 10})
-	defer sub.Cancel()
-
-	go func() {
-		for range sub.C() {
-			receiveCount.Add(1)
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
+		config := DefaultDLQConfig("dlq.test")
+		config.RetryStrategy = ExponentialBackoff
+		config.InitialRetryDelay = 100 * time.Millisecond
+		dlq := NewDLQ(ps, config)
+		defer dlq.Close()
+		if err := dlq.Add(Message{Data: "auto retry"}, "retry.auto", "initial failure"); err != nil {
+			t.Fatal(err)
 		}
-	}()
-
-	// Wait for retries
-	time.Sleep(1 * time.Second)
-
-	// Should have received at least one retry
-	if receiveCount.Load() == 0 {
-		t.Log("Note: No retries received (may be timing dependent)")
-	}
+		sub, err := ps.Subscribe(t.Context(), "retry.auto", SubOptions{BufferSize: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sub.Cancel()
+		time.Sleep(config.InitialRetryDelay - time.Nanosecond)
+		synctest.Wait()
+		select {
+		case <-sub.C():
+			t.Fatal("retry arrived before the initial delay")
+		default:
+		}
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		select {
+		case msg := <-sub.C():
+			if msg.Data != "auto retry" {
+				t.Fatalf("unexpected retry: %v", msg.Data)
+			}
+		default:
+			t.Fatal("missing scheduled retry")
+		}
+		if got := dlq.Stats().SuccessfulRetries.Load(); got != 1 {
+			t.Fatalf("successful retries = %d", got)
+		}
+	})
 }
 
 func TestDLQ_RetryBatch(t *testing.T) {

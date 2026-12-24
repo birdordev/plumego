@@ -27,12 +27,12 @@ const tasks = [
 ]
 
 export function schedule(mode, seed) {
-  assert.ok(['pilot', 'full'].includes(mode) && seed, 'expected pilot|full and a seed')
+  assert.ok(['pair', 'pilot', 'full'].includes(mode) && seed, 'expected pair|pilot|full and a seed')
   const trial = createHash('sha256').update(seed).digest('hex').slice(0, 16)
   const rows = []
-  const count = mode === 'pilot' ? 5 : tasks.length
-  for (let task = 0; task < count; task++) {
-    for (let repeat = 1; repeat <= (mode === 'pilot' ? 3 : 5); repeat++) {
+  const count = mode === 'pair' ? 2 : mode === 'pilot' ? 5 : tasks.length
+  for (let task = mode === 'pair' ? 1 : 0; task < count; task++) {
+    for (let repeat = 1; repeat <= (mode === 'pair' ? 1 : mode === 'pilot' ? 3 : 5); repeat++) {
       for (const group of ['A', 'B']) {
         const id = [mode, task + 1, repeat, group, trial].join('-')
         rows.push({ id, group, taskNumber: task + 1, task: tasks[task], repeat })
@@ -48,6 +48,8 @@ function stats(runs) {
   const failedFirst = runs.filter(r => !r.first)
   const recovered = failedFirst.filter(r => r.final && r.interventions === 0).length
   const sum = key => runs.reduce((n, r) => n + r[key], 0)
+  const total = key => runs.some(r => r[key] === null) ? null : sum(key)
+  const perSuccess = key => successes && total(key) !== null ? total(key) / successes : null
   const times = runs.map(r => r.seconds).sort((a, b) => a - b)
   const percentile = p => times[Math.ceil(p * times.length) - 1]
   // Wilson intervals describe individual proportions and do not test differences between groups.
@@ -63,10 +65,10 @@ function stats(runs) {
     runs: runs.length, first: sum('first') / runs.length, final: successes / runs.length,
     autonomousRecoveryRate: failedFirst.length ? recovered / failedFirst.length : null,
     regressions: runs.filter(r => r.first && !r.final).length,
-    tokensPerSuccess: successes ? sum('tokens') / successes : null,
-    costPerSuccess: successes ? sum('cost') / successes : null,
+    tokensPerSuccess: perSuccess('tokens'),
+    costPerSuccess: perSuccess('cost'),
     secondsP50: percentile(0.5), secondsP95: percentile(0.95),
-    tokens: sum('tokens'), interventions: sum('interventions'),
+    tokens: total('tokens'), interventions: sum('interventions'),
     unrelatedFiles: sum('unrelatedFiles'), critical: sum('critical'),
   }
 }
@@ -88,6 +90,7 @@ function pairedOutcomes(rows) {
 }
 
 export function score(plan, results) {
+  const pair = plan.length === 2 && plan.every(row => row.id.startsWith('pair-'))
   const byID = new Map(results.map(row => [row.id, row]))
   assert.equal(results.length, plan.length, 'include failed runs')
   assert.equal(byID.size, plan.length, 'duplicate run')
@@ -96,9 +99,11 @@ export function score(plan, results) {
     assert.ok(result, 'missing ' + entry.id)
     for (const key of ['first', 'final', 'critical']) assert.equal(typeof result[key], 'boolean', entry.id + ' ' + key)
     for (const key of ['seconds', 'tokens', 'cost', 'interventions', 'unrelatedFiles']) {
+      if (pair && ['tokens', 'cost'].includes(key) && result[key] === null) continue
       assert.ok(Number.isFinite(result[key]) && result[key] >= 0, entry.id + ' ' + key)
     }
     for (const key of ['tokens', 'interventions', 'unrelatedFiles']) {
+      if (pair && key === 'tokens' && result[key] === null) continue
       assert.ok(Number.isSafeInteger(result[key]), entry.id + ' ' + key)
     }
     assert.ok(!result.critical || !result.final)
@@ -109,7 +114,7 @@ export function score(plan, results) {
   const gain = B.first - A.first >= 0.1 - Number.EPSILON
   const saving = A.costPerSuccess > 0 && B.costPerSuccess !== null && B.costPerSuccess <= A.costPerSuccess * 0.8
   return {
-    A, B, paired: pairedOutcomes(runs), targetMet: !B.critical && (gain || (B.final >= A.final && saving)),
+    A, B, paired: pairedOutcomes(runs), targetMet: pair ? null : !B.critical && (gain || (B.final >= A.final && saving)),
     byTask: Object.entries(Object.groupBy(runs, r => r.task)).map(([task, rows]) => ({ task, ...compare(rows), paired: pairedOutcomes(rows) })),
   }
 }

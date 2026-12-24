@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { writeSync, mkdtempSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:net'
@@ -53,14 +53,18 @@ async function deploy(binary, stage, reject = false) {
 }
 let container
 try {
-  const commit = run('git', '-C', repo, 'rev-parse', 'HEAD')
+  const commit = process.env.PLUMEGO_UPGRADE_COMMIT || run('git', '-C', repo, 'rev-parse', 'HEAD')
+  assert.match(commit, /^[a-f0-9]{40}$/)
   run('git', '-C', repo, 'archive', '-o', cwd + '/source.tar', commit)
   run('tar', '-xf', 'source.tar')
   const mod = JSON.parse(run('go', 'mod', 'edit', '-json'))
   assert.equal(mod.Module.Path, 'with-cloud-manager')
   assert.ok(!mod.Replace?.length)
   const pin = mod.Require.find(r => r.Path === framework).Version
-  console.log({ commit, pin, candidate: run('git', '-C', root, 'rev-parse', 'HEAD') + ' + working tree' })
+  const record = stage => {
+    if (process.env.PLUMEGO_UPGRADE_FD === '3') writeSync(3, JSON.stringify({ stage, pin }) + '\n')
+  }
+  console.log({ commit, pin, candidate: run('git', '-C', root, 'rev-parse', 'HEAD') + (process.env.PLUMEGO_UPGRADE_SNAPSHOT ? ' snapshot' : ' + working tree') })
   console.log('Build the console')
   run('make', 'console')
   console.log('Build the pinned version')
@@ -78,14 +82,18 @@ try {
   delete env.POSTGRES_PASSWORD
   run('./baseline', 'migrate')
   await deploy('baseline', pin)
+  record('baseline')
   try {
-    run('go', 'mod', 'edit', '-replace=' + framework + '=' + root)
+    run('go', 'mod', 'edit', '-replace=' + framework + '=' + (process.env.PLUMEGO_UPGRADE_SNAPSHOT || root))
     run('go', 'build', '-mod=readonly', '-o', 'candidate', './cmd/cloud-manager')
     run('./candidate', 'migrate')
     await deploy('candidate', 'Candidate')
+    record('candidate')
     await deploy('candidate', 'Missing database', true)
+    record('missing-database')
   } finally {
     await deploy('baseline', 'Rollback')
+    record('rollback')
   }
 } finally {
   try {
