@@ -161,12 +161,19 @@ the Makefile before running commands that execute project code.
 plumego doctor
 plumego agents list-modules
 plumego agents route --task http_endpoint
+plumego agents route --path internal/handler/health.go
 plumego agents explain --module app
 plumego agents bundle --module app --task http_endpoint_bugfix
 plumego agents validate-diff --dry-run
 plumego agents validate-diff
 plumego agents verify --changed app
 ```
+
+For an application Go file, `agents route --path` returns the selected file,
+its matching source or test when present, AGENTS.md and the Makefile. Paths
+must be local regular files under internal or cmd/app. Use task-only routing
+for the full application reading list. Reuse a successful full gate on the
+same unchanged worktree instead of running it again.
 
 Each validation command has its own timeout (10 minutes for `validate-diff`, 120 seconds for `verify`). Use `--timeout 30m` for a longer run. Linux and macOS cancel the gate process group on timeout. Other platforms cancel the direct command only. The CLI bounds the wait for inherited output pipes to two seconds after cancellation or command exit.
 

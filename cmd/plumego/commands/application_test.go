@@ -1,9 +1,11 @@
 package commands
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,5 +89,51 @@ func TestApplicationCreateFailureLeavesNoPartialTree(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("partial destination: %v", err)
+	}
+}
+
+func TestApplicationSourceRouting(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sample")
+	if _, err := scaffold.CreateProject(dir, "sample", "example.com/sample", "canonical", true); err != nil {
+		t.Fatal(err)
+	}
+	const source = "internal/orders/query.go"
+	const test = "internal/orders/query_test.go"
+	if err := os.MkdirAll(filepath.Join(dir, "internal/orders"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("package orders\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(name string, want ...string) {
+		t.Helper()
+		out, stderr, err := runCLI(t, []string{"--format", "json", "agents", "route", "--dir", dir, "--path", name}, "")
+		if err != nil {
+			t.Fatalf("%v %s", err, stderr)
+		}
+		var got struct {
+			Data struct {
+				Start []string `json:"start_with"`
+			}
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got.Data.Start, append(want, "AGENTS.md", "Makefile")) {
+			t.Fatalf("unexpected reads: %v", got.Data.Start)
+		}
+	}
+	write(source)
+	check(source, source)
+	write(test)
+	check(source, source, test)
+	check(test, test, source)
+	if err := os.Remove(filepath.Join(dir, test)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "go.mod"), filepath.Join(dir, test)); err == nil {
+		check(source, source)
 	}
 }

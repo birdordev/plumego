@@ -56,8 +56,8 @@ func runAgentsRoute(ctx *Context, args []string) error {
 		if *path != "" && !slices.Contains(app.Files, *path) && !agentmanifest.SourcePath(repoRoot, *path) {
 			return ctx.Out.Error("unknown application path: "+*path, 1)
 		}
-		if *path != "" && !slices.Contains(app.Files, *path) {
-			m.EntrypointReads = append(m.EntrypointReads, *path)
+		if *path != "" && agentmanifest.SourcePath(repoRoot, *path) {
+			m.EntrypointReads = applicationSourceReads(repoRoot, *path)
 		}
 		payload["detected_module"] = "app"
 		payload["start_with"] = m.EntrypointReads
@@ -282,4 +282,17 @@ func suggestRecipe(task string) string {
 		"stable-root-boundary-review": "stable-root-boundary-review",
 	}
 	return recipes[norm]
+}
+
+// Keep file-specific routing local to the requested source and its test.
+func applicationSourceReads(root, path string) []string {
+	reads := []string{path}
+	peer := strings.TrimSuffix(path, ".go") + "_test.go"
+	if source, ok := strings.CutSuffix(path, "_test.go"); ok {
+		peer = source + ".go"
+	}
+	if agentmanifest.SourcePath(root, peer) {
+		reads = append(reads, peer)
+	}
+	return append(reads, "AGENTS.md", "Makefile")
 }

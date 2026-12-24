@@ -278,9 +278,11 @@ Operational guide for AI coding agents working in this Plumego application.
 
 ## Agent workflow
 
-Run plumego doctor, then plumego agents route --task http_endpoint.
-Use plumego agents bundle --task http_endpoint --module app for the checklist.
-Preview with plumego agents validate-diff --dry-run. Inspect the Makefile before executing gates.
+Start with the requested file and its tests. For a known Go path use
+plumego agents route --path <file>. For a new endpoint without a known path,
+use plumego agents bundle --task http_endpoint --module app.
+Reuse an existing task bundle when applicable. Run plumego doctor for setup issues.
+Inspect the Makefile before running project commands.
 
 ## Rules
 
@@ -292,7 +294,7 @@ Preview with plumego agents validate-diff --dry-run. Inspect the Makefile before
 - Add dependencies only when the application code needs them directly.
 - Do not introduce hidden globals, `+"`init()`"+` registration, or context-based service lookup.
 - Keep middleware in the standard `+"`func(http.Handler) http.Handler`"+` shape.
-- Run `+"`make gates`"+` before handing off code changes.
+- Run `+"`make gates`"+` once before handoff. If plumego agents validate-diff already passed the same gate for this revision, reuse that result.
 
 ## Project Layout
 

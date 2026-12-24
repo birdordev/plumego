@@ -58,7 +58,7 @@ upgrade-matrix: ## Verify independent committed applications: CASES=<directory> 
 	node internal/tools/upgrade-matrix.mjs "$(CASES)" "$(HISTORY)"
 
 tooling-test: ## Test repository command orchestration in isolation
-	node --test internal/tools/upgrade-matrix.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
+	node --test internal/tools/agent-calibration.test.mjs internal/tools/upgrade-matrix.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
 		reference/with-scheduler/release-gate.test.mjs reference/with-scheduler/certify-capacity.test.mjs
 
 boundary-check: ## Validate repository boundaries and manifests

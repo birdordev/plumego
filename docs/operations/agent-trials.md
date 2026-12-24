@@ -170,3 +170,26 @@ make upgrade-matrix CASES=/path/to/plumego-cases HISTORY=/path/to/upgrade-histor
 在受信任的本地环境或独立流水线中，针对每个待验证框架提交重复运行，并保留同一份历史文件。CASES 下需要 mini-saas-api 和 cloud-manager 两个 Git 仓库。HISTORY 的父目录必须存在。预先准备 Go、Node、Git、Make、tar、Docker 和本地 postgres:17-alpine 镜像。构建会执行独立应用中的脚本和测试，可能下载依赖。该命令独立于框架默认门禁。
 
 框架运行时代码从 HEAD 归档。各应用在自己的阶段开始时固定已提交版本。工作树中的升级工具与 CLI 用于驱动验证，请先核对版本。每项结束追加一行 JSON，列出应用与框架提交、依赖版本、工具链、成功阶段、耗时和结果。仅对同一应用提交、固定依赖和 Go 环境查找最近一次通过的基线。首次或缺少匹配数据时 comparison 为 null。regression 表示本次验证未通过，需区分环境故障和业务回归。任一子脚本失败或缺少阶段时整轮退出非零，回退成功不能掩盖候选失败。
+
+## 不提供计费数据的 30 次校准
+
+在隔离目录运行。下例使用种子 adoption55。每次重跑使用新目录，不能混用旧版评分器和计划。保留同一模型、任务范围、时间和命令预算，独立会话只取得分配给自己的应用。按 plan.json 分发，每题每组 3 次。普通 pilot 和 full 套件仍要求完整计量。
+
+```sh
+node internal/tools/agent-pilot.mjs prepare /tmp/pg-calibration adoption55 calibration
+# Collect command events in calls.jsonl and fill in metrics.json before grading.
+node internal/tools/agent-pilot.mjs grade /tmp/pg-calibration
+node internal/tools/agent-calibration.mjs adoption55 /tmp/pg-calibration/calls.jsonl /tmp/pg-calibration/results.json
+```
+
+calibration 允许在宿主未报告用量时把 tokens、cost 填为 null。必须报告所有样本，targetMet 始终为空。每个会话至少一条命令记录。执行器应在每次命令结束后追加一行 JSON，示例中的 id 应换为对应计划编号。
+
+```json
+{"id":"calibration-3-1-A-2e3f3b6c2eeb4a05","start":0,"end":45,"kind":"other","bytes":1524,"status":0}
+```
+
+metrics.json 中的 seconds 必须等于该会话首条命令开始至最后一条命令结束的毫秒差除以 1000。事件时间为毫秒，允许用每个会话首条命令为零点。bytes 计 stdout 和 stderr 的原始字节数。status 为进程退出码，进程被信号终止时为 null。仅记录分类，禁止保存实际命令、输出、源文件、凭据或环境变量。按命令开头匹配 go test、make gates、plumego agents validate-diff、plumego、gofmt，其余归 other。复合命令只计第一项。每个会话以 180 秒和 10 次命令为观察上限。overBudget 用于标记超限，不能用来剔除失败样本。
+
+汇总中的 calls 表示命令执行次数，不含轮询等待。seconds 从首次命令开始至最后命令结束。checks 包含定向测试、门禁和差异预览，extraChecks 只表示首次之后的检查次数。checkMs 与 repeatGateMs 分别为检查命令和首次之后 make gates 命令的累计毫秒数，重叠时可能超过会话时长。重复运行可能包含修复后的必要复验，不能直接算作可节省的时间。
+
+withinBudgetPassed 只统计最终验收通过且观测未超限的次数，分母仍为每组全部任务。参阅[30 次独立会话与应用升级记录](../evidence/benchmarks/calibration-55bb473d.md)。

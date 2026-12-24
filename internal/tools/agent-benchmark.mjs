@@ -27,12 +27,12 @@ const tasks = [
 ]
 
 export function schedule(mode, seed) {
-  assert.ok(['pair', 'pilot', 'full'].includes(mode) && seed, 'expected pair|pilot|full and a seed')
+  assert.ok(['pair', 'calibration', 'pilot', 'full'].includes(mode) && seed, 'expected pair|calibration|pilot|full and a seed')
   const trial = createHash('sha256').update(seed).digest('hex').slice(0, 16)
   const rows = []
-  const count = mode === 'pair' ? 2 : mode === 'pilot' ? 5 : tasks.length
+  const count = mode === 'pair' ? 2 : mode === 'full' ? tasks.length : 5
   for (let task = mode === 'pair' ? 1 : 0; task < count; task++) {
-    for (let repeat = 1; repeat <= (mode === 'pair' ? 1 : mode === 'pilot' ? 3 : 5); repeat++) {
+    for (let repeat = 1; repeat <= (mode === 'pair' ? 1 : mode === 'full' ? 5 : 3); repeat++) {
       for (const group of ['A', 'B']) {
         const id = [mode, task + 1, repeat, group, trial].join('-')
         rows.push({ id, group, taskNumber: task + 1, task: tasks[task], repeat })
@@ -91,6 +91,7 @@ function pairedOutcomes(rows) {
 
 export function score(plan, results) {
   const pair = plan.length === 2 && plan.every(row => row.id.startsWith('pair-'))
+  const unmetered = pair || (plan.length === 30 && plan.every(row => row.id.startsWith('calibration-')))
   const byID = new Map(results.map(row => [row.id, row]))
   assert.equal(results.length, plan.length, 'include failed runs')
   assert.equal(byID.size, plan.length, 'duplicate run')
@@ -99,11 +100,11 @@ export function score(plan, results) {
     assert.ok(result, 'missing ' + entry.id)
     for (const key of ['first', 'final', 'critical']) assert.equal(typeof result[key], 'boolean', entry.id + ' ' + key)
     for (const key of ['seconds', 'tokens', 'cost', 'interventions', 'unrelatedFiles']) {
-      if (pair && ['tokens', 'cost'].includes(key) && result[key] === null) continue
+      if (unmetered && ['tokens', 'cost'].includes(key) && result[key] === null) continue
       assert.ok(Number.isFinite(result[key]) && result[key] >= 0, entry.id + ' ' + key)
     }
     for (const key of ['tokens', 'interventions', 'unrelatedFiles']) {
-      if (pair && key === 'tokens' && result[key] === null) continue
+      if (unmetered && key === 'tokens' && result[key] === null) continue
       assert.ok(Number.isSafeInteger(result[key]), entry.id + ' ' + key)
     }
     assert.ok(!result.critical || !result.final)
@@ -114,7 +115,7 @@ export function score(plan, results) {
   const gain = B.first - A.first >= 0.1 - Number.EPSILON
   const saving = A.costPerSuccess > 0 && B.costPerSuccess !== null && B.costPerSuccess <= A.costPerSuccess * 0.8
   return {
-    A, B, paired: pairedOutcomes(runs), targetMet: pair ? null : !B.critical && (gain || (B.final >= A.final && saving)),
+    A, B, paired: pairedOutcomes(runs), targetMet: unmetered ? null : !B.critical && (gain || (B.final >= A.final && saving)),
     byTask: Object.entries(Object.groupBy(runs, r => r.task)).map(([task, rows]) => ({ task, ...compare(rows), paired: pairedOutcomes(rows) })),
   }
 }

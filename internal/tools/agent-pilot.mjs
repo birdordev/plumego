@@ -230,7 +230,7 @@ function grade(out, temp) {
 }
 
 const [, , mode, folder, seed, suite = 'pilot'] = process.argv
-assert.ok(folder && ['prepare', 'grade', 'simulate'].includes(mode), 'prepare|grade|simulate <directory> [seed] [pair|pilot|full]')
+assert.ok(folder && ['prepare', 'grade', 'simulate'].includes(mode), 'prepare|grade|simulate <directory> [seed] [pair|calibration|pilot|full]')
 const out = resolve(folder)
 const temp = mkdtempSync(join(tmpdir(), 'plumego-pilot-'))
 try {
