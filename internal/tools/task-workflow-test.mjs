@@ -18,10 +18,10 @@ function workspace(t) {
     mkdirSync(dirname(destination), { recursive: true })
     writeFileSync(destination, content, { mode })
   }
-  function copy(path, filter) {
+  function copy(path) {
     const destination = join(root, path)
     mkdirSync(dirname(destination), { recursive: true })
-    cpSync(join(repository, path), destination, { recursive: true, filter })
+    cpSync(join(repository, path), destination, { recursive: true })
   }
   function stub(path, body) {
     write(path, '#!/bin/sh\nset -e\n' + body + '\n', 0o755)
@@ -40,10 +40,9 @@ function workspace(t) {
     return output
   }
   for (const path of ['Makefile', 'internal/tools/task-workflow', '.githooks/pre-push']) copy(path)
-  const queues = new Set(['active', 'done', 'blocked'])
-  for (const path of ['tasks/milestones', 'tasks/cards']) {
-    copy(path, (source) => !queues.has(basename(source)))
-  }
+  // Keep fixture size independent of historical reviews and task queues.
+  for (const path of ['tasks/cards/TEMPLATE.md', 'tasks/milestones/TEMPLATE.md',
+    'tasks/milestones/PLAN_TEMPLATE.md', 'tasks/milestones/VERIFY_TEMPLATE.md']) copy(path)
   for (const path of ['tasks/milestones/active', 'tasks/milestones/done', 'tasks/cards/active',
     'specs/change-recipes', 'cmd/plumego', 'website', 'bin']) {
     mkdirSync(join(root, path), { recursive: true })
@@ -149,7 +148,8 @@ test('the stable snapshot tool is invoked once', (t) => {
 test('a boundary failure stops the gate under parallel make', (t) => {
   const w = workspace(t)
   w.env.FAIL_PATTERN = 'cross-extension-deps'
-  w.make('-j4', 'gates', false)
+  const failed = w.make('-j4', 'gates', false)
+  assert.match(failed, /gate=boundary-check seconds=\d+ status=[1-9]/)
   assert.deepEqual(w.calls(), ['run ./internal/checks/dependency-rules', 'run ./internal/checks/cross-extension-deps'])
 })
 
@@ -168,7 +168,8 @@ for (const target of ['go-gates', 'gates']) {
     ].join('\n'))
     w.stub('bin/pnpm', 'exit 1')
     w.stub('bin/golangci-lint', 'exit 1')
-    w.make('-j4', target, 'COVERAGE_FILE=')
+    const log = w.make('-j4', target, 'COVERAGE_FILE=')
+    assert.match(log, /gate=stable-coverage seconds=\d+ status=0/)
     const calls = w.calls()
     const root = basename(w.root)
     assert.deepEqual(calls.slice(0, 4), [

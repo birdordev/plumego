@@ -116,7 +116,7 @@ test('Maintenance schedules keep five matched tasks independent of the metered f
 test('Only complete explicitly measured full runs support a decision', () => {
   const plan = schedule('full', 'decision')
   const rows = plan.map(({ id, group, taskNumber }) => ({
-    id, simulate: false, first: group === 'B' || taskNumber > 2, final: true,
+    id, usage: { model: 'fixture-1', input: 80, cached: 20, output: 20, turns: 1, usdMicros: 1000000 }, simulate: false, first: group === 'B' || taskNumber > 2, final: true,
     critical: false, seconds: 10, tokens: 100, cost: 1, interventions: 0, unrelatedFiles: 0,
   }))
   const decision = () => score(plan, rows).targetMet
@@ -133,9 +133,22 @@ test('Only complete explicitly measured full runs support a decision', () => {
   b.critical = false
   for (const row of rows) {
     row.first = true
-    if (row.id.includes('-B-')) row.cost = 0.5
+    if (row.id.includes('-B-')) {
+      row.cost = 0.5
+      row.usage.usdMicros = 500000
+    }
   }
   assert.equal(decision(), false)
   b.final = true
   assert.equal(decision(), true)
+  for (const row of rows) {
+    row.usage.usdMicros = row.id.includes('-B-') ? 4 : 5
+    row.cost = row.usage.usdMicros / 1e6
+  }
+  assert.equal(decision(), true)
+  b.usage.usdMicros++
+  b.cost = b.usage.usdMicros / 1e6
+  assert.equal(decision(), false)
+  delete b.usage
+  assert.equal(decision(), null)
 })

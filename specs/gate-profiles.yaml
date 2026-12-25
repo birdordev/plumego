@@ -32,7 +32,8 @@ profiles:
   cross_module_public_api_release:
     description: Cross-module change, public API change, or release-relevant change
     commands:
-      - "make gates"
+      - "make go-gates"
+      - "make cli-check"
 
 # How to select a profile automatically (used by validate-diff):
 # Cross-module behavior takes precedence over any primary-module profile.

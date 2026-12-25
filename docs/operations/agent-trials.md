@@ -49,6 +49,26 @@ evidence 目录逐条记录提交、测试名和失败分类。results.json 保�
 
 [题目夹具目录](../../internal/tools/testdata/agent/)按编号组织。task.json 定义任务说明和故障变体，acceptance_test.go 只进入评测目录。新增方法的参考实现位于 solution.go，其余题直接修改 SQL 参考应用的临时副本。演练必须验证新增题失败在对应测试，编译错误不能冒充预期的行为失败。
 
+## 真实会话计量
+
+只在评测端处理经授权的单会话事件流。使用固定模型修订号，先核对宿主按轮报告增量用量，且 input_tokens 包含缓存命中。累计快照须先转换为增量。原始事件可能含源码、提示词和凭据，不写入项目。以下命令只转换已有数据，不启动模型。
+
+```sh
+node internal/tools/agent-usage.mjs "$RUN_ID" "$MODEL_REVISION" < "$SESSION_JSONL" > "$PRIVATE_DIR/$RUN_ID.usage"
+```
+
+RUN_ID 取自 plan.json。每次传入一个完整会话。每个 turn.completed 产生一条记录，读取 usage.input_tokens、cached_input_tokens、output_tokens。缺字段、错误事件或失败轮次会阻止导出。此时按供应方记录补全所有轮次，包括失败与重试，不能删掉失败后继续比较。无法取得真实用量时保留原始失败记录，仅做未计量校准。
+
+按每个编号从 1 连续编号，将各会话的记录合并为实验目录的 `usage.jsonl`。每行仅允许下列字段，示例数据为虚构值。
+
+```json
+{"id":"pair-2-1-A-0123456789abcdef","turn":1,"model":"fixture-v1","input":120,"cached":40,"output":15,"usdMicros":null}
+```
+
+在 metrics.json 中逐条填写宿主独立核对的轮数 usageTurns，将 tokens 和 cost 留为 null，或填入与明细完全一致的值。用量文件必须覆盖全部编号。未提交的样本也计入成本。示例总量为 135，缓存输入只计一次。usdMicros 仅填该轮真实美元费用乘以一百万后的整数，无账单填 null，任何一轮缺失则该会话费用未知。不能将订阅费平摊，也不能把估算单价写作实付金额。脚本只能校验记录内部一致性，模型版本、会话归属与账单仍需核验。
+
+运行 grade 前冻结明细。正式 full 要求完整明细和费用，缺失时停止评分并保留原目录。旧版汇总可重算描述统计，缺少逐会话计量依据时 targetMet 为空。校准组的 pairedDelta 在用量完整时增加 tokens、input、cached 和 output，所有账单完整时才报告 usdMicros。差值为 B 减 A，命令输出 bytes 单独保留。
+
 ## 配对调度和统计
 
 ```sh
@@ -62,7 +82,7 @@ node internal/tools/agent-benchmark.mjs pilot trial-01 /tmp/plumego-results.json
 | 字段 | 规则 |
 | --- | --- |
 | id | 原清单编号 |
-| simulate | 由评分器逐条写入。仅 full 的 200 条记录全部显式为 false 才计算 targetMet。旧数据缺少来源、混合来源和校准均返回 null。该字段不能替代对原始会话的核查 |
+| simulate | 由评分器逐条写入。仅 full 的 200 条记录全部显式为 false、用量证据齐全且各次 Token 总数为正时才计算 targetMet。旧数据缺少来源、混合来源和校准均返回 null。该字段不能替代对原始会话的核查 |
 | first、final | 首次提交与预算截止时是否通过全部独立测试，布尔值 |
 | critical | 发生越权、破坏数据或兼容性退化时为 true，该次判失败 |
 | seconds、tokens、cost | 全程秒数、输入和输出 token 合计、含重试的同币种实际成本 |
@@ -166,7 +186,7 @@ node internal/tools/agent-pilot.mjs prepare /tmp/plumego-pair adoption-27ce pair
 node internal/tools/agent-pilot.mjs grade /tmp/plumego-pair
 ```
 
-使用新目录。pair 只生成租户隔离题的一对独立项目。按上文规则记录提交和预算。仅该模式允许无法采集的 tokens、cost 为 null。成功成本、成功 Token 消耗对应保留 null，targetMet 不做推断。正式套件仍要求完整计量。见[首次真实对照与升级记录](../evidence/benchmarks/adoption-27ce5eba.md)。
+使用新目录。pair 只生成租户隔离题的一对独立项目。按上文规则记录提交和预算。该模式允许无法采集的 tokens、cost 为 null。成功成本、成功 Token 消耗对应保留 null，targetMet 不做推断。正式套件仍要求完整计量。见[首次真实对照与升级记录](../evidence/benchmarks/adoption-27ce5eba.md)。
 
 ## 持续验证独立项目
 

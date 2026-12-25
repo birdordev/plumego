@@ -41,15 +41,25 @@ test-race: ## Run root module race tests
 	go test -race -timeout 60s ./...
 
 ## Quality gates
-# Use ordered recursive calls: make -j must not overlap expensive gate suites.
+# Keep expensive stages serial even under make -j. Report failures before exiting.
+define run_stages
+@for stage in $(1); do \
+  start=$$(date +%s) || exit 1; status=0; \
+  $(MAKE) -j1 $$stage || status=$$?; \
+  end=$$(date +%s) || exit 1; \
+  printf 'gate=%s seconds=%s status=%s\n' "$$stage" "$$((end-start))" "$$status"; \
+  test "$$status" = 0 || exit "$$status"; \
+done
+endef
+
 check: ## Run source, boundary, API, documentation, and tooling checks
-	$(MAKE) -j1 fmt-check tooling-test boundary-check api-check doc-check
+	$(call run_stages,fmt-check tooling-test boundary-check api-check doc-check)
 
 gates: ## Run complete Go validation (lint and website are separate)
-	$(MAKE) -j1 go-gates cli-check
+	$(call run_stages,go-gates cli-check)
 
 go-gates: ## Run root and reference Go validation used by CI
-	$(MAKE) -j1 check vet reference-vet test-race reference-test stable-coverage
+	$(call run_stages,check vet reference-vet test-race reference-test stable-coverage)
 
 pre-push-check: ## Run the same quick checks for every branch
 	$(MAKE) -j1 fmt-check vet doc-check test
@@ -61,7 +71,7 @@ upgrade-matrix: ## Verify independent committed applications: CASES=<directory> 
 	node internal/tools/upgrade-matrix.mjs "$(CASES)" "$(HISTORY)"
 
 tooling-test: ## Test repository command orchestration in isolation
-	node --test internal/tools/agent-calibration.test.mjs internal/tools/upgrade-matrix.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
+	node --test --test-concurrency=2 internal/tools/agent-usage.test.mjs internal/tools/agent-calibration.test.mjs internal/tools/upgrade-matrix.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
 		reference/with-scheduler/release-gate.test.mjs reference/with-scheduler/certify-capacity.test.mjs
 
 boundary-check: ## Validate repository boundaries and manifests

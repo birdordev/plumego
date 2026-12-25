@@ -172,7 +172,7 @@ it does not duplicate commands. The Makefile owns reusable repository checks; `m
 | `docs_only` | Markdown accuracy, links, terminology, and authority order |
 | `single_module_behavior` | Owning module race tests and vet |
 | `stable_root_change` | Race tests and vet for the affected stable root, followed by `make boundary-check api-check` |
-| `cross_module_public_api_release` | `make gates`, including stable coverage and CLI validation |
+| `cross_module_public_api_release` | `make go-gates` then `make cli-check`, the two suites in `make gates` |
 
 Use `make validate-diff-dry` to inspect selected commands. Format intentional
 source changes before validation; checks must not rewrite source files.
@@ -458,7 +458,7 @@ including its module boundaries, and follow the gate selection in [§6](#6-gate-
 50. **Select gates from the diff.** Preview with `make validate-diff-dry` and
     run `make validate-diff`. Follow [§6](#6-gate-profiles). A single stable
     module runs race and vet followed by boundary and API checks. Cross-module
-    Go, public API, and release changes use `make gates`.
+    Go, public API, and release changes run both suites in `make gates`.
 51. **Verify coverage and critical behavior.** The full gate requires at least
     90% aggregate stable-module statement coverage. Inspect affected failure,
     cancellation, rollback, and concurrency paths as well.

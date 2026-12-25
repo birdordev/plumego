@@ -42,8 +42,8 @@ func TestSelectRepositoryProfiles(t *testing.T) {
 			if name != tt.want {
 				t.Fatalf("profile = %q, want %q", name, tt.want)
 			}
-			if tt.want == "cross_module_public_api_release" && !slices.Equal(profile.Commands, []string{"make gates"}) {
-				t.Errorf("cross-module commands = %v, want [make gates]", profile.Commands)
+			if tt.want == "cross_module_public_api_release" && !slices.Equal(profile.Commands, []string{"make go-gates", "make cli-check"}) {
+				t.Errorf("cross-module commands = %v, want [make go-gates make cli-check]", profile.Commands)
 			}
 		})
 	}
@@ -111,7 +111,7 @@ func TestMixedWebsiteChangesKeepBothGateFamilies(t *testing.T) {
 		t.Fatal(err)
 	}
 	name, profile := Select(doc, []string{"router/dispatch.go", "website/scripts/check.mjs"}, "router", true)
-	if name != "cross_module_public_api_release" || !slices.Equal(profile.Commands, []string{"make gates", "make website-gates"}) {
+	if name != "cross_module_public_api_release" || !slices.Equal(profile.Commands, []string{"make go-gates", "make cli-check", "make website-gates"}) {
 		t.Fatalf("mixed diff omitted a gate family: %s %v", name, profile.Commands)
 	}
 	if slices.Contains(doc.Profiles[name].Commands, "make website-gates") {

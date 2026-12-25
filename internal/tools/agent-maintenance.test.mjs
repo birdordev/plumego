@@ -27,7 +27,7 @@ test('Maintenance rejects bad deliveries and verifies both revisions of a follow
       git('-c', 'user.name=Trial', '-c', 'user.email=trial@example.invalid', 'commit', '-qm', 'Test submission')
       return git('rev-parse', 'HEAD')
     }
-    Object.assign(m, { seconds: 0, interventions: 0 })
+    Object.assign(m, { seconds: 0, interventions: 0, usageTurns: 1 })
     if (![9, 22].includes(taskNumber)) continue
     const original = readFileSync(file)
     copyFileSync(fileURLToPath(new URL('./testdata/agent/9/solution.go', import.meta.url)), file)
@@ -49,6 +49,10 @@ test('Maintenance rejects bad deliveries and verifies both revisions of a follow
     } else m.final = m.first
   }
   writeFileSync(join(out, 'metrics.json'), JSON.stringify(metrics))
+  const ledger = metrics.map(({ id }) => JSON.stringify({
+    id, model: 'fixture-v1', turn: 1, input: 25, cached: 5, output: 5, usdMicros: null,
+  }))
+  writeFileSync(join(out, 'usage.jsonl'), ledger.join('\n'))
   run('grade')
   const results = load('results')
   const evidence = (task, group) => results.find(row => row.id.startsWith('maintenance-' + task + '-1-' + group + '-')).evidence
@@ -60,5 +64,7 @@ test('Maintenance rejects bad deliveries and verifies both revisions of a follow
   assert.deepEqual(evidence(22, 'A').final.failed, ['TestAcceptance9'])
   assert.equal(evidence(22, 'B').final.reason, 'checkpoint')
   assert.equal(evidence(21, 'B').final.reason, 'no-submission')
-  assert.ok(results.every(row => !row.final))
+  assert.ok(results.every(row => !row.final && row.tokens === 30 && row.cost === null))
+  assert.equal(load('report').A.usage.input, 125)
+  assert.equal(load('report').targetMet, null)
 })

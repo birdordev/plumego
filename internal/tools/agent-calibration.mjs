@@ -39,9 +39,16 @@ export function report(seed, calls, results) {
   const plan = schedule(mode, seed)
   const rows = summarize(plan, calls)
   const stats = score(plan, results)
-  const elapsed = new Map(results.map(result => [result.id, result.seconds]))
+  const byID = new Map(results.map(result => [result.id, result]))
+  const pairedKeys = ['seconds', 'bytes', 'calls']
+  if (results.every(r => r.usage)) {
+    pairedKeys.push('tokens', 'input', 'cached', 'output')
+    if (results.every(r => r.cost !== null)) pairedKeys.push('usdMicros')
+  }
   for (const row of rows) {
-    assert.equal(elapsed.get(row.id), row.seconds, 'Trace duration mismatch for ' + row.id)
+    const result = byID.get(row.id)
+    if (result.usage) Object.assign(row, { tokens: result.tokens, ...result.usage })
+    assert.equal(result.seconds, row.seconds, 'Trace duration mismatch for ' + row.id)
   }
   if (mode.startsWith('maintenance')) {
     const evidence = new Map(results.map(result => [result.id, result.evidence]))
@@ -79,7 +86,7 @@ export function report(seed, calls, results) {
   const pairs = Object.values(Object.groupBy(plan, row => row.taskNumber + '/' + row.repeat))
   const measurements = new Map(rows.map(row => [row.id, row]))
   const pairedDelta = {}
-  for (const key of ['seconds', 'bytes', 'calls']) {
+  for (const key of pairedKeys) {
     const deltas = pairs.map(pair => {
       const value = group => measurements.get(pair.find(row => row.group === group).id)[key]
       return value('B') - value('A')

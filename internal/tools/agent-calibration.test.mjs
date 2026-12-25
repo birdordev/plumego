@@ -60,3 +60,20 @@ test('Maintenance accounts for evaluator time separately and requires delivery e
   results[0].evidence.final = {reason: 'no-submission'}
   assert.equal(report('gates', calls, results).groups[plan[0].group].delivery.missing, 1)
 })
+
+test('Compare measured tokens independently from output bytes and withhold incomplete costs', () => {
+  const plan = schedule('calibration', 'usage')
+  const calls = plan.map(({ id }) => ({ id, start: 0, end: 1000, bytes: 20, status: 0, kind: 'other' }))
+  const results = plan.map(({ id, group }) => ({
+    id, tokens: group === 'B' ? 11 : 21, cost: 0.002, seconds: 1, first: true, final: true,
+    usage: { model: 'fixture', turns: 1, input: group === 'B' ? 10 : 20, cached: 2, output: 1, usdMicros: 2000 },
+    critical: false, unrelatedFiles: 0, interventions: 0,
+  }))
+  const deltas = () => report('usage', calls, results).pairedDelta
+  assert.equal(deltas().bytes.equal, 15)
+  assert.equal(deltas().tokens.median, -10)
+  assert.equal(deltas().usdMicros.equal, 15)
+  results[0].cost = results[0].usage.usdMicros = null
+  assert.equal(deltas().usdMicros, undefined)
+  assert.equal(deltas().input.lowerB, 15)
+})

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { attachUsage } from './agent-usage.mjs'
 import { schedule, score } from './agent-benchmark.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -147,7 +148,7 @@ function prepare(out, seed, simulate, temp, suite) {
 
 function digest(out, suite) {
   const maintenance = suite.startsWith('maintenance')
-  return hash(JSON.stringify([read(import.meta.filename), read(join(root, 'internal/tools/agent-benchmark.mjs')),
+  return hash(JSON.stringify([read(import.meta.filename), read(join(root, 'internal/tools/agent-usage.mjs')), read(join(root, 'internal/tools/agent-benchmark.mjs')),
     ...(maintenance ? [exercise(21), read(join(out, 'Makefile'))] : []),
     ...tests.map(source), ...Array.from({ length: 15 }, (_, i) => exercise(i + 6)), read(join(out, 'go.mod')), read(join(out, 'go.sum'))]))
 }
@@ -233,7 +234,16 @@ function grade(out, temp) {
   assert.equal(digest(out, suite), expected, 'Acceptance files or module manifest changed')
   const plan = schedule(suite, seed)
   assert.deepEqual(records.map(({ baseline, ...row }) => row), plan)
-  const metrics = load('metrics')
+  let metrics = load('metrics')
+  const ledger = join(out, 'usage.jsonl')
+  assert.ok(metrics.every(m => !Object.hasOwn(m, 'usage')), 'Use the independent usage ledger')
+  if (existsSync(ledger)) {
+    assert.ok(simulate === false, 'Synthetic runs cannot use measured usage')
+    metrics = attachUsage(metrics, read(ledger))
+  } else {
+    assert.ok(!metrics.some(m => Object.hasOwn(m, 'usageTurns')), 'Missing usage ledger')
+    assert.ok(simulate || suite !== 'full', 'Formal trials require usage.jsonl')
+  }
   assert.deepEqual(metrics.map(m => m.id).sort(), plan.map(m => m.id).sort())
   // Validate every record before running expensive race tests.
   score(plan, metrics.map(m => ({ ...m, first: false, final: false, critical: false, unrelatedFiles: 0 })))
@@ -260,7 +270,7 @@ function grade(out, temp) {
     }
     const critical = first.critical || final.critical
     const { id, seconds, tokens, cost, interventions } = metric
-    const result = { id, simulate, seconds, tokens, cost, interventions, first: first.ok, final: final.ok && !critical, critical,
+    const result = { id, simulate, usage: metric.usage, seconds, tokens, cost, interventions, first: first.ok, final: final.ok && !critical, critical,
       unrelatedFiles: Math.max(first.unrelatedFiles, final.unrelatedFiles), evidence: { first, final } }
     if (simulate) {
       for (const sample of [first, final]) {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
+import { validateUsage } from './agent-usage.mjs'
 
 const tasks = [
   'Add order lookup for valid, invalid, and missing IDs',
@@ -70,6 +71,11 @@ function stats(runs) {
     runs: runs.length, first: sum('first') / runs.length, final: successes / runs.length,
     autonomousRecoveryRate: failedFirst.length ? recovered / failedFirst.length : null,
     regressions: runs.filter(r => r.first && !r.final).length,
+    ...(runs.every(r => r.usage) ? {
+      model: runs[0].usage.model,
+      usage: Object.fromEntries(['turns', 'input', 'cached', 'output', 'usdMicros'].map(key =>
+        [key, runs.some(r => r.usage[key] === null) ? null : runs.reduce((n, r) => n + r.usage[key], 0)])),
+    } : {}),
     tokensPerSuccess: perSuccess('tokens'),
     costPerSuccess: perSuccess('cost'),
     secondsP50: percentile(0.5), secondsP95: percentile(0.95),
@@ -100,6 +106,7 @@ export function score(plan, results) {
   const byID = new Map(results.map(row => [row.id, row]))
   assert.equal(results.length, plan.length, 'include failed runs')
   assert.equal(byID.size, plan.length, 'duplicate run')
+  let model
   const runs = plan.map(entry => {
     const result = byID.get(entry.id)
     assert.ok(result, 'missing ' + entry.id)
@@ -112,15 +119,25 @@ export function score(plan, results) {
       if (unmetered && key === 'tokens' && result[key] === null) continue
       assert.ok(Number.isSafeInteger(result[key]), entry.id + ' ' + key)
     }
+    if (result.usage !== undefined) {
+      const totals = validateUsage(result.usage)
+      model ??= result.usage.model
+      assert.ok(result.usage.model === model, 'Mixed model revisions')
+      assert.ok(totals.tokens === result.tokens && totals.cost === result.cost, 'Inconsistent usage totals')
+    }
     assert.ok(!result.critical || !result.final)
     return { ...result, ...entry }
   })
   const compare = rows => Object.fromEntries(['A', 'B'].map(group => [group, stats(rows.filter(r => r.group === group))]))
   const { A, B } = compare(runs)
   // Historical exports without provenance remain descriptive only.
-  const formal = plan.length === 200 && runs.every(row => row.id.startsWith('full-') && row.simulate === false)
+  const formal = plan.length === 200 && runs.every(row => row.id.startsWith('full-') && row.simulate === false && row.usage && row.tokens > 0)
   const gain = B.first - A.first >= 0.1 - Number.EPSILON
-  const saving = A.costPerSuccess > 0 && B.costPerSuccess !== null && B.costPerSuccess <= A.costPerSuccess * 0.8
+  // Compare the exact billed amounts before rounding to dollars per success.
+  const successes = group => BigInt(runs.filter(r => r.group === group && r.final).length)
+  const bill = group => runs.filter(r => r.group === group).reduce((n, r) => n + BigInt(r.usage.usdMicros), 0n)
+  const saving = formal && successes('A') > 0n && successes('B') > 0n && bill('A') > 0n &&
+    5n * bill('B') * successes('A') <= 4n * bill('A') * successes('B')
   return {
     A, B, paired: pairedOutcomes(runs), targetMet: !formal ? null : !B.critical && (gain || (B.final >= A.final && saving)),
     byTask: Object.entries(Object.groupBy(runs, r => r.task)).map(([task, rows]) => ({ task, ...compare(rows), paired: pairedOutcomes(rows) })),

@@ -70,7 +70,13 @@ Compositions stop at the first failure and preserve ordering under `make -j`.
 
 `specs/gate-profiles.yaml` owns diff selection and bundle validation commands.
 `specs/checks.yaml` is an index, and `specs/agent-quality-rules.yaml` owns review
-policy. Cross-module and control-plane diffs call `make gates`. The docs-only
+policy. Cross-module and control-plane diffs run `make go-gates` and
+`make cli-check` in sequence. Each gets its own per-command timeout
+(default 10 minutes). The CLI reports both results even if one fails.
+Direct `make gates` stops at the first failed suite. Its stage lines show
+`gate`, whole wall-clock `seconds` and `status`. Parent stages include child
+time. Compare the same stage across runs with the same toolchain, cache
+state and concurrency. Do not add parent and child times together. The docs-only
 profile applies to Markdown-only diffs. Website changes select website gates;
 mixed Go/website diffs retain both gate families.
 
