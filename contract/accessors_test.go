@@ -728,35 +728,35 @@ func TestRequestIDFromContextNilContext(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// writeJSON — nil writer and no-body status branches
+// WriteResponse — nil writer and no-body status branches
 // ---------------------------------------------------------------------------
 
 func TestWriteJSONNilWriter(t *testing.T) {
-	err := writeJSON(nil, http.StatusOK, map[string]any{})
+	err := WriteResponse(nil, nil, http.StatusOK, map[string]any{}, nil)
 	if err != ErrResponseWriterNil {
-		t.Fatalf("writeJSON(nil, ...): expected ErrResponseWriterNil, got %v", err)
+		t.Fatalf("WriteResponse(nil, ...): expected ErrResponseWriterNil, got %v", err)
 	}
 }
 
 func TestWriteJSONInvalidStatus(t *testing.T) {
 	w := httptest.NewRecorder()
-	err := writeJSON(w, http.StatusBadRequest, map[string]any{})
+	err := WriteResponse(w, nil, http.StatusBadRequest, map[string]any{}, nil)
 	if err != ErrInvalidResponseStatus {
-		t.Fatalf("writeJSON with 4xx: expected ErrInvalidResponseStatus, got %v", err)
+		t.Fatalf("WriteResponse with 4xx: expected ErrInvalidResponseStatus, got %v", err)
 	}
 }
 
 func TestWriteJSONNoBodyStatus(t *testing.T) {
 	w := httptest.NewRecorder()
-	err := writeJSON(w, http.StatusNoContent, nil)
+	err := WriteResponse(w, nil, http.StatusNoContent, nil, nil)
 	if err != nil {
-		t.Fatalf("writeJSON(204): unexpected error: %v", err)
+		t.Fatalf("WriteResponse(204): unexpected error: %v", err)
 	}
 	if w.Code != http.StatusNoContent {
-		t.Fatalf("writeJSON(204): got status %d, want 204", w.Code)
+		t.Fatalf("WriteResponse(204): got status %d, want 204", w.Code)
 	}
 	if w.Body.Len() != 0 {
-		t.Fatalf("writeJSON(204): expected no body, got %q", w.Body.String())
+		t.Fatalf("WriteResponse(204): expected no body, got %q", w.Body.String())
 	}
 }
 
@@ -993,15 +993,15 @@ func TestCodeForStatusBelowBadRequest(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// writeJSON — encoding failure path (chan int is not JSON-serializable)
+// WriteResponse — encoding failure path (chan int is not JSON-serializable)
 // ---------------------------------------------------------------------------
 
 func TestWriteJSONEncodingFailure(t *testing.T) {
 	w := httptest.NewRecorder()
 	// A channel cannot be JSON-encoded, which exercises the encErr branch.
-	err := writeJSON(w, http.StatusOK, map[string]any{"ch": make(chan int)})
+	err := WriteResponse(w, nil, http.StatusOK, map[string]any{"ch": make(chan int)}, nil)
 	if err == nil {
-		t.Fatal("writeJSON with unencodable payload: expected error, got nil")
+		t.Fatal("WriteResponse with unencodable payload: expected error, got nil")
 	}
 }
 

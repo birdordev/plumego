@@ -26,7 +26,12 @@ type ResponseEncodingError struct{ cause error }
 func (e *ResponseEncodingError) Error() string { return e.cause.Error() }
 func (e *ResponseEncodingError) Unwrap() error { return e.cause }
 
-func writeJSON(w http.ResponseWriter, status int, payload any) error {
+// WriteResponse writes a standardized success response and includes the request
+// ID when available. For body-eligible statuses, nil data and empty meta produce
+// an empty JSON object if no request ID is available, or an object containing
+// only request_id otherwise. A short body write without a writer error returns
+// io.ErrShortWrite.
+func WriteResponse(w http.ResponseWriter, r *http.Request, status int, data any, meta map[string]any) error {
 	if w == nil {
 		return ErrResponseWriterNil
 	}
@@ -48,29 +53,15 @@ func writeJSON(w http.ResponseWriter, status int, payload any) error {
 	buf := getJSONBuffer()
 	defer putJSONBuffer(buf)
 
-	if err := encodeJSON(json.NewEncoder(buf), payload, errResponseEncodingPanic); err != nil {
+	buf.success = response{Data: data, Meta: meta}
+	if r != nil {
+		buf.success.RequestID = RequestIDFromContext(r.Context())
+	}
+	if err := encodeJSON(json.NewEncoder(buf), &buf.success, errResponseEncodingPanic); err != nil {
 		return &ResponseEncodingError{cause: err}
 	}
 
 	return writeEncodedJSON(w, status, buf.Bytes())
-}
-
-// WriteResponse writes a standardized success response and includes the request
-// ID when available. For body-eligible statuses, nil data and empty meta produce
-// an empty JSON object if no request ID is available, or an object containing
-// only request_id otherwise. A short body write without a writer error returns
-// io.ErrShortWrite.
-func WriteResponse(w http.ResponseWriter, r *http.Request, status int, data any, meta map[string]any) error {
-	resp := response{
-		Data: data,
-		Meta: meta,
-	}
-	if r != nil {
-		if requestID := RequestIDFromContext(r.Context()); requestID != "" {
-			resp.RequestID = requestID
-		}
-	}
-	return writeJSON(w, status, resp)
 }
 
 func writeEncodedJSON(w http.ResponseWriter, status int, body []byte) error {
@@ -131,19 +122,14 @@ func WriteError(w http.ResponseWriter, r *http.Request, err APIError) error {
 		}
 	}
 
-	resp := errorResponse{
-		Error:     errorPayloadFrom(err),
-		RequestID: err.requestID,
-	}
-
 	buf := getJSONBuffer()
 	defer putJSONBuffer(buf)
-
+	buf.failure = errorResponse{Error: errorPayloadFrom(err), RequestID: err.requestID}
 	encoder := json.NewEncoder(buf)
-	if encErr := encodeJSON(encoder, resp, errErrorDetailEncodingPanic); encErr != nil {
-		resp.Error.Details = nil
+	if encErr := encodeJSON(encoder, &buf.failure, errErrorDetailEncodingPanic); encErr != nil {
+		buf.failure.Error.Details = nil
 		buf.Reset()
-		if fallbackErr := encoder.Encode(resp); fallbackErr != nil {
+		if fallbackErr := encoder.Encode(&buf.failure); fallbackErr != nil {
 			return errors.Join(encErr, fallbackErr)
 		}
 		if writeErr := writeEncodedJSON(w, err.status, buf.Bytes()); writeErr != nil {

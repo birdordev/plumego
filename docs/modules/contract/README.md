@@ -217,6 +217,10 @@ if strings.TrimSpace(req.Name) == "" {
 Complex validation, domain policy, and service-specific error typing should
 remain in the owning stable module, extension module, or reference application.
 
+The JSON writer reuses response envelopes with its encoding buffer. It
+clears references to data, metadata, error details and request IDs before
+returning a buffer to the pool. Buffers larger than 64 KiB are discarded.
+
 `ResponseEncodingError` identifies a failure before `WriteResponse`
 commits headers. A handler can test the error with `errors.As` before
 emitting a canonical 500. The cause remains available through `Unwrap`.

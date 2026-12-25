@@ -12,17 +12,15 @@ import (
 	"testing"
 )
 
-func TestPutJSONBufferRetainsOnlyBoundedCapacity(t *testing.T) {
-	putJSONBuffer(nil)
+func TestJSONBufferReuseReleasesEnvelopes(t *testing.T) {
 	for _, capacity := range []int{maxPooledJSONBufferCapacity, maxPooledJSONBufferCapacity + 1} {
-		buf := bytes.NewBuffer(make([]byte, 1, capacity))
-		wantLen := buf.Len()
-		if capacity == maxPooledJSONBufferCapacity {
-			wantLen = 0
-		}
-		putJSONBuffer(buf)
-		if got := buf.Len(); got != wantLen {
-			t.Errorf("buffer of capacity %d after put has length %d, want %d", capacity, got, wantLen)
+		buf := &jsonBuffer{Buffer: *bytes.NewBuffer(make([]byte, 1, capacity))}
+		buf.success = response{Data: "payload", Meta: map[string]any{"key": true}, RequestID: "old"}
+		buf.failure = errorResponse{Error: errorPayload{Details: map[string]any{"key": true}}, RequestID: "old"}
+		if got := buf.prepareForReuse(); got != (capacity <= maxPooledJSONBufferCapacity) {
+			t.Fatalf("capacity %d, reuse=%t", capacity, got)
+		} else if got && (buf.Len() != 0 || buf.success.Data != nil || buf.success.Meta != nil || buf.success.RequestID != "" || buf.failure.Error.Details != nil || buf.failure.RequestID != "") {
+			t.Fatal("pooled buffer retained envelope data")
 		}
 	}
 }

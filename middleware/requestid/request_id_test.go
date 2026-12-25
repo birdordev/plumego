@@ -1,6 +1,7 @@
 package requestid
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -257,5 +258,42 @@ func TestValidInboundRequestIDSkipsGeneratorWithWritebackDisabled(t *testing.T) 
 	h.ServeHTTP(w, req)
 	if calls != 0 || w.Header().Get(contract.RequestIDHeader) != id || contract.RequestIDFromContext(req.Context()) != "" {
 		t.Fatalf("generator=%d response=%v context=%v", calls, w.Header(), req.Context())
+	}
+}
+
+func TestMiddlewareKeepsValidatedContextAndCancellation(t *testing.T) {
+	if http.CanonicalHeaderKey(contract.RequestIDHeader) != canonicalHeader {
+		t.Fatal("request ID header drift")
+	}
+	for _, existing := range []bool{true, false} {
+		ctx, cancel := context.WithCancel(t.Context())
+		if existing {
+			ctx = contract.WithRequestID(ctx, "parent")
+		}
+		req := httptest.NewRequestWithContext(ctx, "GET", "/", nil)
+		req.Header.Set(contract.RequestIDHeader, " header ")
+		want := "header"
+		if existing {
+			want = "parent"
+		}
+		w := httptest.NewRecorder()
+		h := Middleware(WithGenerator(func() string { t.Fatal("unexpected generator call"); return "" }))(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			if existing && r.Context() != ctx {
+				t.Error("existing ID was wrapped again")
+			}
+			if contract.RequestIDFromContext(r.Context()) != want {
+				t.Error("wrong ID precedence")
+			}
+			cancel()
+			if r.Context().Err() != context.Canceled {
+				t.Error("lost parent cancellation")
+			}
+			r.Header.Del(contract.RequestIDHeader)
+		}))
+		h.ServeHTTP(w, req)
+		cancel()
+		if w.Header().Get(contract.RequestIDHeader) != want || req.Header.Get(contract.RequestIDHeader) != " header " {
+			t.Error("unexpected header mutation")
+		}
 	}
 }

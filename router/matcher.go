@@ -1,31 +1,42 @@
 package router
 
-import "net/url"
+import (
+	"net/url"
+	"strings"
+)
+
+// Capture only the winning branch as recursion unwinds. Common routes
+// need no heap scratch or shared pool. Deeper routes allocate once.
+type captures []string
+
+func (c *captures) set(index, count int, value string) {
+	// The last parameter is captured first, before any value needs copying.
+	if index >= len(*c) {
+		*c = make(captures, count)
+	}
+	(*c)[index] = value
+}
 
 // matchNode finds the most specific complete match and copies its parameters
-// out of the pooled slice before returning.
-func matchNode(root *node, parts []string, rawPath string, escaped bool) *matchResult {
+// out of local scratch storage before returning.
+func matchNode(root *node, path string, escaped bool) *matchResult {
 	if root == nil {
 		return nil
 	}
 
-	params := getParamValues()
-	defer putParamValues(params)
-	offset := 0
-	if len(rawPath) > 0 && rawPath[0] == '/' {
-		offset = 1
-	}
-	matched := matchBranch(root, parts, rawPath, offset, params, escaped)
+	var inline [8]string
+	params := captures(inline[:])
+	matched := matchBranch(root, path, 0, &params, escaped)
 	if matched == nil {
 		return nil
 	}
 
-	return newMatchResult(matched, matched.fullPath, "", *params)
+	return newMatchResult(matched, matched.fullPath, params[:len(matched.paramKeys)])
 }
 
-func newMatchResult(matched *node, pattern, method string, params []string) *matchResult {
+func newMatchResult(matched *node, pattern string, params []string) *matchResult {
 	result := &matchResult{
-		Handler: matched.handler, RoutePattern: pattern, RouteName: matched.routeName, RouteMethod: method, paramKeys: matched.paramKeys,
+		Handler: matched.handler, RoutePattern: pattern, RouteName: matched.routeName, paramKeys: matched.paramKeys,
 	}
 	result.routeState.SetPattern(pattern)
 	result.routeState.SetName(matched.routeName)
@@ -36,51 +47,61 @@ func newMatchResult(matched *node, pattern, method string, params []string) *mat
 }
 
 // matchBranch tries static, parameter, and wildcard children in that order.
-// A failed branch leaves params unchanged. With nil params the traversal only
-// checks for a match. When capturing parameters, offset points to the current
-// segment in rawPath so a wildcard can capture the suffix without joining it.
-func matchBranch(current *node, parts []string, rawPath string, offset int, params *[]string, escaped bool) *node {
-	if len(parts) == 0 {
+// A failed branch leaves params unchanged. A nil params pointer checks only
+// for a match. Split the raw suffix lazily so a miss or wildcard never has
+// to materialize the remaining segments. Decode only after splitting.
+func matchBranch(current *node, path string, index int, params *captures, escaped bool) *node {
+	// A single literal child has no fallback. Walk such chains without
+	// recursive calls or scanning for separators ahead of a known literal.
+	for path != "" && !escaped && len(current.children) == 1 {
+		child := current.children[0]
+		if child.paramName != "" {
+			break
+		}
+		rest, ok := strings.CutPrefix(path, child.path)
+		if !ok || (rest != "" && rest[0] != '/') {
+			return nil
+		}
+		if rest != "" {
+			rest = rest[1:]
+		}
+		current, path = child, rest
+	}
+	if path == "" {
 		if current.handler != nil {
 			return current
 		}
 		return nil
 	}
-	segment := parts[0]
+	segment, rest, _ := strings.Cut(path, "/")
 	if segment == "" {
 		return nil
 	}
-	nextOffset := offset + len(segment) + 1
+
 	if escaped {
 		segment, _ = url.PathUnescape(segment)
 	}
 
 	if child := findStaticChild(current, segment); child != nil && child.paramName == "" {
-		if matched := matchBranch(child, parts[1:], rawPath, nextOffset, params, escaped); matched != nil {
+		if matched := matchBranch(child, rest, index, params, escaped); matched != nil {
 			return matched
 		}
 	}
 	if child := findParamChild(current); child != nil {
-		var previous int
-		if params != nil {
-			previous = len(*params)
-			*params = append(*params, segment)
-		}
-		if matched := matchBranch(child, parts[1:], rawPath, nextOffset, params, escaped); matched != nil {
+		if matched := matchBranch(child, rest, index+1, params, escaped); matched != nil {
+			if params != nil {
+				params.set(index, len(matched.paramKeys), segment)
+			}
 			return matched
-		}
-		if params != nil {
-			(*params)[previous] = ""
-			*params = (*params)[:previous]
 		}
 	}
 	if child := findWildChild(current); child != nil && child.handler != nil {
 		if params != nil {
-			tail := rawPath[offset:]
+			tail := path
 			if escaped {
 				tail, _ = url.PathUnescape(tail)
 			}
-			*params = append(*params, tail)
+			params.set(index, len(child.paramKeys), tail)
 		}
 		return child
 	}

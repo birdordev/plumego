@@ -63,7 +63,7 @@ func BenchmarkWriteErrorWithDetail(b *testing.B) {
 	}
 }
 
-func BenchmarkWriteJSONDirect(b *testing.B) {
+func BenchmarkWriteResponseStruct(b *testing.B) {
 	type payload struct {
 		Status string `json:"status"`
 	}
@@ -73,7 +73,9 @@ func BenchmarkWriteJSONDirect(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		w := httptest.NewRecorder()
-		_ = writeJSON(w, http.StatusOK, p)
+		if err := WriteResponse(w, nil, http.StatusOK, p, nil); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

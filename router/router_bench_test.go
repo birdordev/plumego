@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 )
 
@@ -94,7 +93,7 @@ func BenchmarkOptMultiParam(b *testing.B) {
 }
 
 // BenchmarkOptParamRoute captures the hot parameterized dispatch paths that
-// justify the current match cache and pooling helpers.
+// exercise the match cache and uncached traversal.
 func BenchmarkOptParamRoute(b *testing.B) {
 	b.Run("cache_hit", func(b *testing.B) {
 		r := NewRouter(withCacheCapacity(16))
@@ -258,23 +257,6 @@ func BenchmarkOptCacheKey(b *testing.B) {
 	}
 }
 
-// BenchmarkOptSplitPath benchmarks request path splitting.
-func BenchmarkOptSplitPath(b *testing.B) {
-	paths := []string{
-		"/users/123",
-		"/api/v1/users/123/posts/456",
-		"/static/css/main.css",
-	}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		p := paths[i%len(paths)]
-		parts := splitPathToParts(p)
-		putPathParts(parts)
-	}
-}
-
 // BenchmarkOptParallelStatic benchmarks static route matching under contention.
 func BenchmarkOptParallelStatic(b *testing.B) {
 	r := NewRouter()
@@ -424,36 +406,7 @@ func BenchmarkFrozenAllowLookup(b *testing.B) {
 	}
 }
 
-func TestRouteStringPoolDiscardsDeepSlicesAndClearsTail(t *testing.T) {
-	parts := splitPathToParts(strings.Repeat("/segment", maxPooledRouteSegments+1))
-	if len(*parts) != maxPooledRouteSegments+1 {
-		t.Fatalf("segments = %d", len(*parts))
-	}
-	putPathParts(parts)
-	if *parts != nil {
-		t.Fatal("deep path storage was retained")
-	}
-	pool := new(sync.Pool)
-	tail := []string{"kept", "stale"}
-	short := tail[:1]
-	putRouteStrings(pool, &short)
-	if len(short) != 0 || tail[0] != "" || tail[1] != "" {
-		t.Fatal("pooled storage retained path references")
-	}
-}
-
-func BenchmarkPathPoolDeepPaths(b *testing.B) {
-	for _, segments := range []int{8, maxPooledRouteSegments, maxPooledRouteSegments + 1, 256} {
-		b.Run(fmt.Sprint(segments), func(b *testing.B) {
-			path := strings.Repeat("/segment", segments)
-			b.ReportAllocs()
-			for b.Loop() {
-				putPathParts(splitPathToParts(path))
-			}
-		})
-	}
-}
-
+// Keep the historical name to compare paths near the former pool limit.
 func BenchmarkRoutePathPoolBoundary(b *testing.B) {
 	for _, segments := range []int{63, 64, 65} {
 		for _, warm := range []bool{false, true} {

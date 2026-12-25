@@ -4,7 +4,106 @@
 
 先解决路由缓存对请求行的保留，再校准比较基准，随后优化小响应压缩策略和高基数路由。普通热路径已经很短，当前看不到足够收益去改写核心 Handler 或放弃标准库兼容性。本文仅覆盖所测路径，所有预算都是验收建议。此段为实施前评估，后续结果见下文。
 
-## 实施结果
+## 第三轮路由与传输优化
+
+本轮以第二轮结束时的本地工作区为直接对照，另用已提交的 `e46eba61f` 做独立对照。两次 `make performance` 均通过原有阈值。[原始样本](../docs/evidence/benchmarks/transport-e46eba61.json)中的 `third` 和 `vHEAD` 分别记录这两次对照。第二轮工作区没有独立提交，精确复跑应使用保存的源码快照，已提交的对照可按下方步骤复现。样本限于本机 Go 1.26.0、4 P，不代表线上吞吐或尾延迟。
+
+### 回退复核
+
+[缓存索引](../router/cache.go)直接指向带有独立缓存键的不可变匹配结果。原来仅记录匹配方法的内部字段已移除，缓存键按请求方法区分 GET 与 HEAD。缓存碰撞时仍检查完整键。清理只对非空槽执行原子写。[匹配器](../router/matcher.go)迭代跳过无分支的字面量链，逐段校验分隔符。遇到转义或分支时回到通用匹配。开启 405 后，[冻结阶段](../router/router.go)按首段索引字面量子树。首段含参数或通配符的方法保留整棵树，避免漏掉回溯匹配。
+
+路由专项在三份源码间轮换六种顺序，每项 150 ms，各六次。以下为各组中位数，百分比为本轮与第二轮同轮耗时比值的中位数。405 数据包含错误 JSON 的编码成本。
+
+| 场景 | e46eba61f ns/op | 第二轮 ns/op | 本轮 ns/op | 配对变化 | 第二轮 → 本轮分配次数 |
+|---|---:|---:|---:|---:|---:|
+| 容量 1 交替写入 | 571.6 | 595.4 | 576.2 | +3.0% | 8 → 7 |
+| 63 段，每次清缓存 | 2552.5 | 2322 | 1193.5 | −47.7% | 8 → 7 |
+| 64 段，每次清缓存 | 2201 | 2406.5 | 1256.5 | −47.1% | 8 → 7 |
+| 65 段，每次清缓存 | 2404 | 2452 | 1808.5 | −33.5% | 8 → 7 |
+| 405，2 个方法 | 1591 | 1567.5 | 1444 | −8.7% | 14 → 13 |
+| 405，16 个方法 | 2763 | 2969 | 2031 | −30.0% | 14 → 13 |
+| 405，64 个方法 | 7430 | 7483 | 4217 | −43.4% | 14 → 13 |
+
+交替写入从 910 降至 862 B/op，与已提交版本相同。索引发布本身通过预分配结果的零分配测试。交替写入耗时没有稳定改善。短样本中 64 段缓存命中的配对耗时增加 19.4%，与冷匹配分开评估。
+
+**热缓存复核**。该深层基准设置了容量 1。唯一的条目总是落在同一个槽，因此最终版直接选槽 0，仍比较完整键。重新交错执行六轮 `-test.bench='^BenchmarkRoutePathPoolBoundary$/^segments=6[345]$/^warm=true$' -test.benchtime=300ms`，每次使用独立进程。原始数据中的 `warm` 记录以下对照。上面的三方对照在这项调整前完成。
+
+| 路径深度 | e46eba61f ns/op | 调整前 ns/op | 最终 ns/op | 相对调整前的配对变化 |
+|---|---:|---:|---:|---:|
+| 63 | 211.2 | 216.4 | 171.2 | −20.1% |
+| 64 | 215.1 | 223.3 | 178.2 | −19.7% |
+| 65 | 233.0 | 224.1 | 168.8 | −30.7% |
+
+容量大于 1 时继续使用带随机种子的路径哈希，不能将上述收益外推到默认容量。
+
+### 请求上下文和响应
+
+[请求 ID](../middleware/requestid/helpers.go)沿用已验证的上下文，优先级仍为上下文、请求头、生成器。请求头使用标准库规范拼写，写回仍克隆原请求头。[JSON 编码](../contract/response.go)将成功和错误响应对象放入已有的有界缓冲池，归还前清空业务对象、错误详情及请求 ID 引用。编码成功后才提交响应头，保留失败降级与短写检查。请求与路由上下文仍由读取方持有，未放入池中。
+
+| 250 ms × 10 对 | 第二轮 → 本轮 ns/op | 配对变化 | B/op | allocs/op |
+|---|---:|---:|---:|---:|
+| JSON | 446 → 394.5 | −14.9% | 144 → 96 | 5 → 4 |
+| 路由与 JSON | 583.1 → 546.2 | −9.9% | 512 → 464 | 7 → 6 |
+| 默认请求 ID 链 | 1423.5 → 1255.5 | −13.0% | 1473 → 1313 | 21 → 15 |
+| 禁用请求头写回 | 1181.5 → 1066.5 | −12.1% | 1025 → 881 | 16 → 11 |
+| 超时链 | 10222 → 10386 | −0.9% | 3558 → 3398.5 | 40 → 34 |
+| gzip 链 | 25024.5 → 24827.5 | +2.5% | 2829.5 → 2667.5 | 41 → 35 |
+
+超时和压缩链均少了六次分配。对已提交版本，超时链配对耗时增加 6.8%，gzip 降低 2.2%。两者与上轮对照的方向不同，暂无证据表明其延迟稳定下降。固定 ID 路由相对第二轮变化 +1.6%，相对已提交版本变化 −25.3%。
+
+### 最终版本复测
+
+加入单槽优化后，重新对照 `e46eba61f` 跑十对 `make performance`。以下为原始数据 `final` 的配对耗时变化，包含自上次提交以来的全部改动。固定 ID −24.5%，混合访问 −7.6%，4096 ID −1.7%，JSON −17.0%，路由与 JSON −8.0%，默认请求 ID 链 −16.7%，仅上下文 ID 链 −12.4%，超时 −1.0%，gzip +1.6%。固定 ID 仍为 368 B/op、2 次分配。长查询串存活堆增量中位数 45,992 B。全部阈值通过。各轮机器负载不同，应在同一对照内解读变化。
+
+### 验证范围
+
+按稳定模块清单 27、29、32、35、37–39、47、48 核对上下文、容量、路由匹配、响应与中间件行为。16,000 次请求对照沿用第二轮样本。补充的测试覆盖混合首段、隐式 HEAD、取消传播、请求头隔离及缓冲区清理。复现路由专项时沿用第二轮编译步骤，将计时改为 150 ms，筛选 `^Benchmark(OptParamRoute|FrozenAllowLookup|RoutePathPoolBoundary|Traversal)$`，采样顺序见 JSON 的 `router.order`。
+
+## 第二轮路由优化（历史记录）
+
+本轮基线为 `e46eba61f`。保留原性能阈值、标准库接口和全局 FIFO 容量。按稳定模块清单第 27、29、32、35、37、47、48 项核对上下文、所有权、同步、容量、匹配优先级、并发测试与测量。
+
+- [匹配器](../router/matcher.go)逐段读取原始路径，先分段再解码。只在分支成功后回填参数，前八个临时值放在栈上。命中更多参数时按最终路由的参数数量申请一次临时存储。移除了路径和参数切片池。405 检查不捕获参数，但多个候选方法可能重复解析路径。
+- [缓存](../router/cache.go)用 64 个原子指针索引已有条目。每次命中比较完整键，冲突回退到原表。写入、替换、淘汰、清理仍由同一把锁串行处理。64 位平台每个缓存增加 512 B 指针槽，发布条目另分配一个索引对象。动态路径的首次准入和持续写入需要额外关注。
+- [回归测试](../router/traversal_test.go)在基线和候选版本均通过。另用空段、a、b、fixed、%2f、a%2fb、%25、%20、x、%C3%A9 组成三段路径，组合冻结和转义开关，依次发 GET、HEAD、POST、GET。两版 16,000 次状态码、Allow 和响应体逐条相同。该对照是本地抽样，未覆盖所有业务路由。
+
+### 配对结果
+
+[十对原始数据](../docs/evidence/benchmarks/performance-e46eba61.json)来自同机 4 P、每项 250 ms 的 `make performance`。表中两列耗时各自取中位数，配对变化先算每一对的比值再取中位数。第一版只改匹配器时固定 ID 的配对耗时增加 15.0%，未通过门禁。该次基线跨度为 160.9 到 318.1 ns/op，不能据此断定回退由匹配器导致。增加缓存索引后重新与同一提交对照，所有阈值通过，长查询串样本的存活堆增量中位数为 48,552 B。
+
+| 场景 | 基线 ns/op | 候选 ns/op | 配对变化 | 候选分配次数 |
+|---|---:|---:|---:|---:|
+| 固定 ID | 143.1 | 106.6 | −25.2% | 2 |
+| 混合流量 | 243.7 | 199.4 | −12.9% | 2 |
+| 4096 个 ID | 445.6 | 459.2 | −7.2% | 3 |
+
+4096 个 ID 的短样本中两种统计口径方向相反。等门禁退出后，单独运行六对 1 s 样本，基线与候选中位数为 508.3 和 474.1 ns/op，配对变化 −4.0%，其中两对变慢。分配中位数从 786 增至 789.5 B/op。该场景收益不稳定，不能据此推断线上吞吐或尾延迟改善。
+
+### 复现与边界
+
+用 `git archive e46eba61f` 解包到独立的基线目录，将候选的 `router/traversal_test.go` 复制进基线的 `router/`。运行 `make performance BASE_DIR="$base"`。长样本使用同一份 `internal/tools/testdata/performance/review_test.go` 在两棵源码树内分别编译，选择 `-test.bench='^BenchmarkDispatch$/^4096$' -test.benchtime=1s`。路由专项使用以下命令，两边均先编译，随后交错运行五对，每轮交换先后顺序。所有实验首轮先跑基线。
+
+```bash
+GOMAXPROCS=4 go test -c -o "$out" ./router
+GOMAXPROCS=4 "$out" -test.run='^$' -test.benchmem -test.benchtime=120ms \
+  -test.bench='^Benchmark(Traversal|FrozenAllowLookup|RoutePathPoolBoundary|OptStaticRoute|OptParamRoute|OptParallelStatic|OptCacheKey)$'
+```
+
+[专项数据](../docs/evidence/benchmarks/performance-e46eba61.json)的 `router120ms` 包含全部五对。下表前四行只测未缓存的路由树遍历，长后缀为 1024 个 `/part`。完整 HTTP 处理仍需解析 URL、散列缓存键、生成响应，不能把局部收益外推到请求总耗时。
+
+| 场景 | 基线 → 候选 ns/op | 基线 → 候选 B/op | 基线 → 候选 allocs/op |
+|---|---:|---:|---:|
+| 单参数 | 137.6 → 106.8 | 416 → 416 | 1 → 1 |
+| 静态分支回退 | 188.9 → 166.2 | 416 → 416 | 1 → 1 |
+| 长后缀首段未命中 | 9941 → 36.13 | 59692 → 0 | 10 → 0 |
+| 长后缀通配符 | 9782 → 111.6 | 60108 → 416 | 11 → 1 |
+| 容量 1 交替写入 | 511.5 → 510.8 | 862 → 910 | 7 → 8 |
+| 405 查找，64 种方法 | 6022 → 6737 | 3044 → 3043 | 14 → 14 |
+| 65 段完整路径，每次清缓存 | 1868 → 2228 | 4638 → 2613 | 12 → 8 |
+
+主要取舍是高频命中减少读锁竞争，代价为每次写入增加一个 48 B 索引对象。63 至 65 段完整路径反复清缓存时配对耗时增加约 13% 至 19%，包含索引清空成本。405 的 16 和 64 方法组分别增加约 8% 和 12%。后续应将多方法共享前缀和深层冷匹配拆开采样，再判断是否对这些场景复用分段结果。原性能门禁未包含这些专项组。
+
+## 第一轮实施结果
 
 以下结论基于 `9df1546a0` 与本轮工作树的[交错样本](../docs/evidence/benchmarks/performance-9df1546a.json)。同一台机器、同一份测量代码，4 P，250 ms，10 对，每轮交换执行顺序。耗时为各组中位数，变化按每对候选与基线的比值取中位数。各列独立计算。
 
@@ -56,7 +155,7 @@ GOMAXPROCS=4 GATE_TIMING=1 make gates > gates.log 2>&1
 | 只独立复制 URL.Path | 7,417,640 B |
 | 同时独立复制 Method 和 URL.Path | 45,960 B |
 
-基线的[缓存写入](../router/cache.go#L67)已复制 key.path，但 key.method、[匹配结果中的方法](../router/dispatch.go#L302)和[路径参数](../router/matcher.go#L26)仍可引用原请求行的底层字符串。[分段](../router/pool.go#L60)和[参数存储](../contract/context_core.go#L45)保留字符串切片。Go 1.26 的 net/http 在 parseRequestLine 中用 strings.Cut 拆分请求行。短路径满足 1024 字节准入限制，查询串虽未进入匹配逻辑，却能随底层字符串一起存活。
+基线的[缓存写入](../router/cache.go#L114)已复制 key.path，但 key.method、[匹配结果中的方法](../router/dispatch.go#L258)和[路径参数](../router/matcher.go#L37)仍可引用原请求行的底层字符串。原路径分段（`git show e46eba61f:router/pool.go`）和[参数存储](../contract/context_core.go#L45)保留字符串切片。Go 1.26 的 net/http 在 parseRequestLine 中用 strings.Cut 拆分请求行。短路径满足 1024 字节准入限制，查询串虽未进入匹配逻辑，却能随底层字符串一起存活。
 
 这是一种随缓存占用持续的内存保留。缓存条数有上限，淘汰后仍要等持有上下文的读者释放引用。不能从该实验推断无界泄漏、正常流量的内存规模或数据外泄。两次复制只用于定位成因，不能直接拿每请求复制当成上线方案。
 
@@ -89,8 +188,8 @@ GOMAXPROCS=4 GATE_TIMING=1 make gates > gates.log 2>&1
 | 冻结路由，轮换 ID | 728.9 | 804.5 | 778.1 | 777 B/op |
 | BaseMetricsCollector.ObserveHTTP | 21.96 | 89.72 | 96.32 | 0 B/op |
 
-- 轮换组在 4 P 下为固定组的约 4.8 倍。独立采样显示 [storeMatch](../router/cache.go#L59) 的调用栈占 mutex 累计等待的 97.06%，[newMatchResult](../router/matcher.go#L26) 占分配字节采样的 50.94%。即使拒绝首次准入，仍先取排他锁。优先比较单次访问流量绕过写入和现有策略，随后再评估分片。分片可能改变全局 FIFO 与容量分布。测试需包含热点夹杂扫描流量。
-- 固定组的分配采样主要为 Request.WithContext 和 context.WithValue，分别占 87.39% 和 12.51%。[请求上下文发布](../router/dispatch.go#L333)支撑外层观察和参数隔离。不要原地修改调用方的 Request。现有 core 静态请求中位数 175.3 ns/op，参数请求 146.3 ns/op，均为 368 B、2 次分配。单凭这些值没有理由重写 [handlerFast](../core/http_handler.go)。
+- 轮换组在 4 P 下为固定组的约 4.8 倍。独立采样显示 [storeMatch](../router/cache.go#L82) 的调用栈占 mutex 累计等待的 97.06%，[newMatchResult](../router/matcher.go#L37) 占分配字节采样的 50.94%。即使拒绝首次准入，仍先取排他锁。优先比较单次访问流量绕过写入和现有策略，随后再评估分片。分片可能改变全局 FIFO 与容量分布。测试需包含热点夹杂扫描流量。
+- 固定组的分配采样主要为 Request.WithContext 和 context.WithValue，分别占 87.39% 和 12.51%。[请求上下文发布](../router/dispatch.go#L318)支撑外层观察和参数隔离。不要原地修改调用方的 Request。现有 core 静态请求中位数 175.3 ns/op，参数请求 146.3 ns/op，均为 368 B、2 次分配。单凭这些值没有理由重写 [handlerFast](../core/http_handler.go)。
 - [指标写入](../metrics/collector.go#L146)共享锁，4 P 采样中 record 调用栈占 mutex 等待的 98.80%。绝对开销仍小，等业务剖析确认后再测试分片计数。要保留统计快照、Clear、饱和和错误计数的一致性。互斥等待占比的分母是采样到的等待时间，不能换算成 CPU 占比或预期提速。
 
 ## 4. HTTP 回环复核
@@ -184,5 +283,5 @@ done
 go tool pprof -top -alloc_space "$d/review.test" "$d/4096.mem"
 go tool pprof -top "$d/review.test" "$d/4096.mutex"
 go tool pprof -top "$d/review.test" "$d/Gzip.cpu"
-go test -p 1 -run '^$' -bench '^(BenchmarkAppServeHTTP.*|BenchmarkOpt(StaticRoute|SingleParam|ParamRoute|ParallelParam|ParallelStatic)|BenchmarkRouteCachePathLength|BenchmarkWrite(Response|Error|JSONDirect)|BenchmarkBaseCollectorObserveHTTP|BenchmarkTimeoutOverheadShort|BenchmarkRequestIDMiddleware|BenchmarkMemoryCacheGet(SetParallel)?|BenchmarkCompressionEnabled)$' -benchmem -benchtime=300ms -count=5 ./router ./core ./contract ./metrics ./middleware/timeout ./middleware/requestid ./store/cache ./middleware/compression
+go test -p 1 -run '^$' -bench '^(BenchmarkAppServeHTTP.*|BenchmarkOpt(StaticRoute|SingleParam|ParamRoute|ParallelParam|ParallelStatic)|BenchmarkRouteCachePathLength|BenchmarkWrite(Response|Error|ResponseStruct)|BenchmarkBaseCollectorObserveHTTP|BenchmarkTimeoutOverheadShort|BenchmarkRequestIDMiddleware|BenchmarkMemoryCacheGet(SetParallel)?|BenchmarkCompressionEnabled)$' -benchmem -benchtime=300ms -count=5 ./router ./core ./contract ./metrics ./middleware/timeout ./middleware/requestid ./store/cache ./middleware/compression
 ```

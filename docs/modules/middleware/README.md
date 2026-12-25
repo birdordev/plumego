@@ -177,6 +177,11 @@ timestamp component that can be decoded with `requestid.DecodeRequestID(...)`.
 Applications that need a different shape or stricter generation policy should
 wire `requestid.WithGenerator(...)`.
 
+An existing context ID takes precedence over the request header and generator.
+The middleware preserves parent cancellation and reuses the validated context.
+By default it writes the ID to a cloned request header and the response header.
+Use `requestid.WithRequestHeader(false)` to skip the request header copy.
+
 ### Timeout contract
 
 `timeout.Middleware(...)` creates a deadline-bound request context when

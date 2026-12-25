@@ -17,11 +17,7 @@ import (
 const MethodAny = "ANY"
 
 // Configuration defaults (unexported; callers configure via RouterOption).
-const (
-	defaultCacheCapacity = 100
-	defaultPoolSliceCap  = 4
-	defaultPathPartsCap  = 8
-)
+const defaultCacheCapacity = 100
 
 // segment represents a path segment with type information.
 type segment struct {
@@ -49,6 +45,11 @@ type route struct {
 	Meta   RouteMeta
 }
 
+type methodTree struct {
+	method string
+	tree   *node
+}
+
 // routerState is the shared mutable state for the root router and all groups.
 // It excludes application-layer concerns so the router stays a pure
 // route-structure primitive.
@@ -65,9 +66,8 @@ type routerState struct {
 	frozenRoutes         []route
 	methodNotAllowed     atomic.Bool
 	frozenStatic         map[matchCacheKey]*matchResult
-	frozenMethods        []string
-	frozenMethodPrefixes map[string]map[string]struct{}
-	frozenAnyPrefix      map[string]struct{}
+	frozenMethodPrefixes map[string][]methodTree
+	frozenAnyPrefix      []methodTree
 	frozen               atomic.Bool
 }
 
@@ -296,34 +296,36 @@ func (r *Router) Freeze() {
 		return
 	}
 	r.state.frozenStatic = make(map[matchCacheKey]*matchResult)
-	r.state.frozenMethodPrefixes = make(map[string]map[string]struct{})
-	r.state.frozenAnyPrefix = make(map[string]struct{})
+	r.state.frozenMethodPrefixes = make(map[string][]methodTree)
 	for method, routes := range r.state.routes {
 		if r.state.methodNotAllowed.Load() && method != MethodAny {
-			r.state.frozenMethods = append(r.state.frozenMethods, method)
+			tree := r.state.trees[method]
+			// A method with dynamic first segments must retain full backtracking.
+			// Index every other method once per literal child, past the shared prefix.
+			if findParamChild(tree) != nil || findWildChild(tree) != nil {
+				r.state.frozenAnyPrefix = append(r.state.frozenAnyPrefix, methodTree{method, tree})
+			} else {
+				index := r.state.frozenMethodPrefixes
+				if tree.handler != nil {
+					index[""] = append(index[""], methodTree{method, tree})
+				}
+				for _, child := range tree.children {
+					index[child.path] = append(index[child.path], methodTree{method, child})
+				}
+			}
 		}
 		for _, route := range routes {
 			segments := compilePathSegments(route.Path)
-			if r.state.methodNotAllowed.Load() && method != MethodAny && len(segments) != 0 {
-				first := segments[0]
-				if first.isParam || first.isWild {
-					r.state.frozenAnyPrefix[method] = struct{}{}
-				} else {
-					methods := r.state.frozenMethodPrefixes[first.raw]
-					if methods == nil {
-						methods = make(map[string]struct{})
-						r.state.frozenMethodPrefixes[first.raw] = methods
-					}
-					methods[method] = struct{}{}
-				}
-			}
 			if slices.ContainsFunc(segments, func(s segment) bool { return s.isParam || s.isWild }) {
 				continue
 			}
 			r.state.frozenStatic[matchCacheKey{method: method, path: route.Path}] = r.matchRoute(method, route.Path)
 		}
 	}
-	sort.Strings(r.state.frozenMethods)
+
+	for _, group := range r.state.frozenMethodPrefixes {
+		sort.Slice(group, func(i, j int) bool { return group[i].method < group[j].method })
+	}
 	r.state.frozenRoutes = r.sortedRoutesLocked()
 	r.state.frozen.Store(true)
 }

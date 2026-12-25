@@ -70,7 +70,7 @@ func TestMatcherCacheClearEmptyCache(t *testing.T) {
 
 func TestMatcherCacheGetExactHit(t *testing.T) {
 	cache := newMatchCache(10)
-	mr := &matchResult{RoutePattern: "/health", RouteMethod: "GET"}
+	mr := &matchResult{RoutePattern: "/health"}
 	cache.Set(matchCacheKey{path: "GET:/health"}, mr)
 
 	result, found := cache.Get(matchCacheKey{path: "GET:/health"})
@@ -146,11 +146,12 @@ func TestReplacingCacheEntryDoesNotPromoteItsFIFOPosition(t *testing.T) {
 		t.Fatal("replacement changed FIFO position or the previously acquired value")
 	}
 	cache.Clear()
-	cache.Set(matchCacheKey{path: "fresh"}, first)
+	fresh := new(matchResult)
+	cache.Set(matchCacheKey{path: "fresh"}, fresh)
 	if _, ok := cache.Get(matchCacheKey{path: "b"}); ok {
 		t.Fatal("Clear retained a stale match")
 	}
-	if got, ok := cache.Get(matchCacheKey{path: "fresh"}); !ok || got != first {
+	if got, ok := cache.Get(matchCacheKey{path: "fresh"}); !ok || got != fresh {
 		t.Fatal("first Set after Clear failed")
 	}
 }

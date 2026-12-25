@@ -192,14 +192,10 @@ func (r *Router) serveHTTP(w http.ResponseWriter, req *http.Request) {
 		path = req.URL.EscapedPath()
 	}
 	path = fastNormalizePath(path)
-	var parts *[]string
-	result := r.cachedMatchParts(req.Method, path, &parts, escaped)
-	if parts != nil {
-		defer putPathParts(parts)
-	}
+	result := r.cachedMatchParts(req.Method, path, escaped)
 	if result == nil {
 		if r.state.methodNotAllowed.Load() {
-			allowed := r.allowedMethods(path, parts, escaped)
+			allowed := r.allowedMethods(path, escaped)
 			if len(allowed) > 0 {
 				w.Header().Set("Allow", strings.Join(allowed, ", "))
 				_ = contract.WriteError(w, req, contract.NewErrorBuilder().
@@ -225,10 +221,10 @@ func (r *Router) serveHTTP(w http.ResponseWriter, req *http.Request) {
 const maxCachedDynamicPathBytes = 1024
 
 func (r *Router) cachedMatch(method, path string) *matchResult {
-	return r.cachedMatchParts(method, path, nil, false)
+	return r.cachedMatchParts(method, path, false)
 }
 
-func (r *Router) cachedMatchParts(method, path string, scratch **[]string, escaped bool) *matchResult {
+func (r *Router) cachedMatchParts(method, path string, escaped bool) *matchResult {
 	// Keep lookup and publication in the same read lock so registration cannot
 	// clear the cache between matching a route and publishing the result.
 	// Freeze publishes the immutable trie and cache pointer under the write lock.
@@ -247,7 +243,7 @@ func (r *Router) cachedMatchParts(method, path string, scratch **[]string, escap
 	if result, ok := cache.Get(key); ok {
 		return result
 	}
-	result := r.matchRouteParts(method, path, scratch, decodeSegments)
+	result := r.matchRouteParts(method, path, decodeSegments)
 	if result != nil && (path == result.RoutePattern || len(path) <= maxCachedDynamicPathBytes) {
 		cache.storeMatch(key, result, r.state.frozen.Load() && path != result.RoutePattern)
 	}
@@ -256,40 +252,32 @@ func (r *Router) cachedMatchParts(method, path string, scratch **[]string, escap
 
 // matchRoute reads the trie under the caller's read lock or after Freeze.
 func (r *Router) matchRoute(method, path string) *matchResult {
-	return r.matchRouteParts(method, path, nil, false)
+	return r.matchRouteParts(method, path, false)
 }
 
-func (r *Router) matchRouteParts(method, path string, scratch **[]string, escaped bool) *matchResult {
+func (r *Router) matchRouteParts(method, path string, escaped bool) *matchResult {
 	if path == "/" {
 		if method != MethodAny {
 			tree := r.state.trees[method]
 			if tree != nil && tree.handler != nil {
-				return newMatchResult(tree, "/", method, nil)
+				return newMatchResult(tree, "/", nil)
 			}
 		}
 		// RFC 7231 §4.3.2: HEAD is identical to GET except no body.
 		if method == http.MethodHead {
 			if getTree := r.state.trees[http.MethodGet]; getTree != nil && getTree.handler != nil {
-				return newMatchResult(getTree, "/", http.MethodGet, nil)
+				return newMatchResult(getTree, "/", nil)
 			}
 		}
 		if anyTree := r.state.trees[MethodAny]; anyTree != nil && anyTree.handler != nil {
-			return newMatchResult(anyTree, "/", MethodAny, nil)
+			return newMatchResult(anyTree, "/", nil)
 		}
 		return nil
 	}
 
-	partsPtr := splitPathToParts(path)
-	parts := *partsPtr
-	if scratch != nil && r.state.methodNotAllowed.Load() {
-		*scratch = partsPtr
-	} else {
-		defer putPathParts(partsPtr)
-	}
-
+	tail := strings.TrimPrefix(path, "/")
 	if r.state.mounts != nil {
-		if result := matchNode(r.state.mounts, parts, path, escaped); result != nil {
-			result.RouteMethod = MethodAny
+		if result := matchNode(r.state.mounts, tail, escaped); result != nil {
 			return result
 		}
 	}
@@ -297,9 +285,8 @@ func (r *Router) matchRouteParts(method, path string, scratch **[]string, escape
 	if method != MethodAny {
 		tree := r.state.trees[method]
 		if tree != nil {
-			result := matchNode(tree, parts, path, escaped)
+			result := matchNode(tree, tail, escaped)
 			if result != nil {
-				result.RouteMethod = method
 				return result
 			}
 		}
@@ -308,9 +295,8 @@ func (r *Router) matchRouteParts(method, path string, scratch **[]string, escape
 	// RFC 7231 §4.3.2: fall back to GET handler for HEAD requests.
 	if method == http.MethodHead {
 		if getTree := r.state.trees[http.MethodGet]; getTree != nil {
-			result := matchNode(getTree, parts, path, escaped)
+			result := matchNode(getTree, tail, escaped)
 			if result != nil {
-				result.RouteMethod = http.MethodGet
 				return result
 			}
 		}
@@ -318,9 +304,8 @@ func (r *Router) matchRouteParts(method, path string, scratch **[]string, escape
 
 	// Fall back to ANY handler.
 	if anyTree := r.state.trees[MethodAny]; anyTree != nil {
-		result := matchNode(anyTree, parts, path, escaped)
+		result := matchNode(anyTree, tail, escaped)
 		if result != nil {
-			result.RouteMethod = MethodAny
 			return result
 		}
 	}
@@ -365,14 +350,14 @@ func clonePathValues(req *http.Request, ctx context.Context) *http.Request {
 	return cloned
 }
 
-func (r *Router) allowedMethods(path string, partsPtr *[]string, escaped bool) []string {
+func (r *Router) allowedMethods(path string, escaped bool) []string {
 	normalized := path
 	if normalized == "" {
 		normalized = "/"
 	}
 
 	if r.state.frozen.Load() {
-		return r.frozenAllowedMethods(normalized, partsPtr, escaped)
+		return r.frozenAllowedMethods(normalized, escaped)
 	}
 
 	r.state.mu.RLock()
@@ -387,17 +372,13 @@ func (r *Router) allowedMethods(path string, partsPtr *[]string, escaped bool) [
 			}
 		}
 	} else {
-		if partsPtr == nil {
-			partsPtr = splitPathToParts(normalized)
-			defer putPathParts(partsPtr)
-		}
-		parts := *partsPtr
+		tail := strings.TrimPrefix(normalized, "/")
 
 		for method, tree := range r.state.trees {
 			if method == MethodAny || tree == nil {
 				continue
 			}
-			if matchBranch(tree, parts, "", 0, nil, escaped) != nil {
+			if matchBranch(tree, tail, 0, nil, escaped) != nil {
 				allowed = append(allowed, method)
 			}
 		}
@@ -413,43 +394,35 @@ func (r *Router) allowedMethods(path string, partsPtr *[]string, escaped bool) [
 	return allowed
 }
 
-func (r *Router) frozenAllowedMethods(path string, parts *[]string, escaped bool) []string {
-	if path != "/" && parts == nil {
-		parts = splitPathToParts(path)
-		defer putPathParts(parts)
-	}
+func (r *Router) frozenAllowedMethods(path string, escaped bool) []string {
+	tail := strings.TrimPrefix(path, "/")
 	var allowed []string
-	var prefixMethods map[string]struct{}
-	if parts != nil && len(*parts) > 0 {
-		prefix := (*parts)[0]
+	candidates := r.state.frozenMethodPrefixes[""]
+	rest := ""
+	if tail != "" {
+		var prefix string
+		prefix, rest, _ = strings.Cut(tail, "/")
 		if escaped {
 			prefix, _ = url.PathUnescape(prefix)
 		}
-		prefixMethods = r.state.frozenMethodPrefixes[prefix]
+		candidates = r.state.frozenMethodPrefixes[prefix]
 	}
-	for _, method := range r.state.frozenMethods {
-		if path != "/" {
-			_, literal := prefixMethods[method]
-			_, dynamic := r.state.frozenAnyPrefix[method]
-			if !literal && !dynamic {
-				continue
-			}
-		}
-		tree := r.state.trees[method]
-		if path == "/" && tree.handler != nil || path != "/" && matchBranch(tree, *parts, "", 0, nil, escaped) != nil {
+	for _, candidate := range candidates {
+		if matchBranch(candidate.tree, rest, 0, nil, escaped) != nil {
 			if allowed == nil {
-				allowed = make([]string, 0, len(r.state.frozenMethods)+1)
+				allowed = make([]string, 0, len(candidates)+len(r.state.frozenAnyPrefix)+1)
 			}
-			allowed = append(allowed, method)
+			allowed = append(allowed, candidate.method)
 		}
 	}
-	withHead := appendImplicitHeadMethod(allowed)
-	if len(withHead) != len(allowed) {
-		index := sort.SearchStrings(allowed, http.MethodHead)
-		copy(withHead[index+1:], allowed[index:])
-		withHead[index] = http.MethodHead
+	for _, candidate := range r.state.frozenAnyPrefix {
+		if matchBranch(candidate.tree, tail, 0, nil, escaped) != nil {
+			allowed = append(allowed, candidate.method)
+		}
 	}
-	return withHead
+	allowed = appendImplicitHeadMethod(allowed)
+	sort.Strings(allowed)
+	return allowed
 }
 
 func appendImplicitHeadMethod(methods []string) []string {

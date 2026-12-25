@@ -74,7 +74,7 @@
 | 模块 | 公共入口和内部路径 | 代表调用方及验证 |
 |---|---|---|
 | [core](../../core/module.yaml) | [Prepare / Shutdown](../../core/lifecycle.go)、[准备状态](../../core/http_handler.go)、[LifecycleGroup](../../core/lifecycle_group.go) | [标准服务装配](../../reference/standard-service/internal/app/app.go)、[生命周期回归](../../core/lifecycle_test.go) |
-| [router](../../router/module.yaml) | [注册与冻结](../../router/registration.go)、[HEAD 与分派](../../router/dispatch.go)、[路径池](../../router/pool.go)、[反向 URL](../../router/metadata.go) | [core 路由转发](../../core/routing.go)、[路由契约](../../router/router_contract_test.go) |
+| [router](../../router/module.yaml) | [注册与冻结](../../router/registration.go)、[HEAD 与分派](../../router/dispatch.go)、路径池（历史版本 `router/pool.go`，现见[路径匹配](../../router/matcher.go)）、[反向 URL](../../router/metadata.go) | [core 路由转发](../../core/routing.go)、[路由契约](../../router/router_contract_test.go) |
 | [contract](../../contract/module.yaml) | [响应入口](../../contract/response.go)、[错误链与详情快照](../../contract/errors.go)、[TraceContext](../../contract/trace.go) | [标准服务路由](../../reference/standard-service/internal/app/routes.go)、[响应回归](../../contract/response_test.go) |
 | [middleware](../../middleware/module.yaml) | [Chain](../../middleware/middleware.go)、[压缩终态](../../middleware/compression/gzip.go)、[超时](../../middleware/timeout/timeout.go)、[并发](../../middleware/concurrencylimit/concurrency_limit.go) | [组合 writer 测试](../../middleware/conformance/response_writer_contract_test.go)、[访问日志](../../middleware/accesslog/accesslog.go) |
 | [security](../../security/module.yaml) | [认证上下文](../../security/authn/authn.go)、[JWT 验证](../../security/jwt/verify.go)、[策略](../../security/headers/headers.go)、[限流](../../security/abuse/limiter.go) | [认证中间件](../../middleware/auth/auth.go)、[安全头适配](../../middleware/securityheaders/headers.go) |
@@ -134,7 +134,7 @@
 | 32 | 整体同步 | [聚合终态](../../x/observability/ops/healthhttp/manager.go) 与 [Tracker 指标](../../x/observability/ops/healthhttp/tracker.go) 按不同阶段读取，批次与统计不一致已复现。 |
 | 33 | 回调锁 | [选项构造](../../router/registration.go)、[健康命名](../../x/observability/ops/healthhttp/manager.go) 在对应写锁外。日志写入同步串行并有 writer 约束，未模拟第三方不遵守约束。 |
 | 34 | 可变所有权 | [健康模型](../../health/core.go) 浅复制嵌套详情， [指标 fan-out](../../metrics/multi.go) 按子项复制标签，其他容器形状见各卡。 |
-| 35 | 增长上限 | [缓存](../../store/cache/memory.go) 有载荷限制，[路由池](../../router/pool.go) 有保留上限；Tracker 总历史缺少上限，分页也没有限制全量扫描。 |
+| 35 | 增长上限 | [缓存](../../store/cache/memory.go) 有载荷限制，当时的路由池有保留上限（现已移除，见[路径匹配](../../router/matcher.go)）；Tracker 总历史缺少上限，分页也没有限制全量扫描。 |
 | 36 | core 生命周期 | [core 生命周期回归](../../core/lifecycle_test.go) 和 [回滚测试](../../core/lifecycle_group_test.go) 已运行；并发排空、接管归属和准备状态隔离见对应卡。 |
 | 37 | router 分派 | [匹配](../../router/matcher.go) 和 [分派](../../router/dispatch.go) 已查，router race 通过。新卡覆盖逆向通配、冻结切换、Content-Length 及缓存冷热。 |
 | 38 | contract | [响应](../../contract/response_test.go) 和 [错误链](../../contract/errors_chain_test.go) 已运行，新增矩阵核对正文状态和 RequestID 优先级。 |

@@ -37,7 +37,7 @@ func RequestIDFromContext(ctx context.Context) string {
 		return ""
 	}
 	if id, ok := ctx.Value(requestIDContextKey{}).(string); ok {
-		return strings.TrimSpace(id)
+		return id
 	}
 	return ""
 }

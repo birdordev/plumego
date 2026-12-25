@@ -231,67 +231,6 @@ func TestFindStaticChildWithNoIndicesMoreThanTwo(t *testing.T) {
 	}
 }
 
-// ---- pool nil guards (75%) --------------------------------------------------
-
-func TestPutParamValuesWithNilIsNoop(t *testing.T) {
-	// Should not panic.
-	putParamValues(nil)
-}
-
-func TestPutPathPartsWithNilIsNoop(t *testing.T) {
-	// Should not panic.
-	putPathParts(nil)
-}
-
-func TestRouteStringPoolsClearReferencesAndDropLargeBuffers(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		put  func(*[]string)
-	}{
-		{"parameters", putParamValues},
-		{"path parts", putPathParts},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			backing := make([]string, maxPooledRouteSegments)
-			backing[0], backing[len(backing)-1] = "path", "previous branch"
-			active := backing[:1]
-			tc.put(&active)
-			for i, value := range backing {
-				if value != "" {
-					t.Fatalf("retained string at index %d: %q", i, value)
-				}
-			}
-			if len(active) != 0 || cap(active) != maxPooledRouteSegments {
-				t.Fatalf("returned slice length=%d cap=%d", len(active), cap(active))
-			}
-
-			oversized := make([]string, 1, maxPooledRouteSegments+1)
-			tc.put(&oversized)
-			if oversized != nil {
-				t.Fatalf("retained oversized buffer with capacity %d", cap(oversized))
-			}
-		})
-	}
-}
-
-// ---- splitPathToParts edge cases (87.5%) ------------------------------------
-
-func TestSplitPathToPartsRootReturnsEmpty(t *testing.T) {
-	parts := splitPathToParts("/")
-	if len(*parts) != 0 {
-		t.Fatalf("expected empty parts for root, got %v", *parts)
-	}
-	putPathParts(parts)
-}
-
-func TestSplitPathToPartsEmptyReturnsEmpty(t *testing.T) {
-	parts := splitPathToParts("")
-	if len(*parts) != 0 {
-		t.Fatalf("expected empty parts for empty string, got %v", *parts)
-	}
-	putPathParts(parts)
-}
-
 // ---- fastNormalizePath edge cases (93.3%) -----------------------------------
 
 func TestFastNormalizePathDoubleLeadingSlash(t *testing.T) {
@@ -636,19 +575,6 @@ func TestRoutesOnUninitializedStateReturnsEmpty(t *testing.T) {
 	if len(routes) != 0 {
 		t.Fatalf("expected empty routes for uninitialized router, got %v", routes)
 	}
-}
-
-// ---- splitPathToParts with trailing slash input (93.8%) ----------------------
-
-func TestSplitPathToPartsWithTrailingSlash(t *testing.T) {
-	parts := splitPathToParts("/users/123/")
-	if len(*parts) != 2 {
-		t.Fatalf("expected 2 parts, got %d: %v", len(*parts), *parts)
-	}
-	if (*parts)[0] != "users" || (*parts)[1] != "123" {
-		t.Fatalf("unexpected parts: %v", *parts)
-	}
-	putPathParts(parts)
 }
 
 // ---- attachRouteContextAndServe with zero ParamKeys (92.3%) -----------------

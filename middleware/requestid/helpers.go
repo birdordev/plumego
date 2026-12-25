@@ -7,6 +7,10 @@ import (
 	"github.com/birdordev/plumego/contract"
 )
 
+// net/http canonicalizes "ID" as "Id". Use its spelling to avoid allocating
+// a canonical key on every header read and write.
+const canonicalHeader = "X-Request-Id"
+
 // RequestIDFromRequest extracts the canonical request id from context or headers.
 func RequestIDFromRequest(r *http.Request) string {
 	if r == nil {
@@ -15,7 +19,7 @@ func RequestIDFromRequest(r *http.Request) string {
 	if id := contract.RequestIDFromContext(r.Context()); id != "" {
 		return id
 	}
-	return acceptedRequestID(r.Header.Get(contract.RequestIDHeader))
+	return acceptedRequestID(r.Header.Get(canonicalHeader))
 }
 
 // AttachRequestID stores an accepted request id in context and headers.
@@ -28,40 +32,58 @@ func AttachRequestID(w http.ResponseWriter, r *http.Request, id string, includeI
 	if id == "" {
 		return r
 	}
-	return attachAcceptedID(w, r, id, includeInRequest)
+	return attachAcceptedID(w, r, contract.WithRequestID(r.Context(), id), id, includeInRequest)
 }
 
-// attachAcceptedID receives a canonical ID from EnsureRequestID or AttachRequestID.
-func attachAcceptedID(w http.ResponseWriter, r *http.Request, id string, includeInRequest bool) *http.Request {
+// attachAcceptedID receives a canonical ID and its validated context.
+func attachAcceptedID(w http.ResponseWriter, r *http.Request, ctx context.Context, id string, includeInRequest bool) *http.Request {
 	if r == nil {
 		return nil
 	}
-	ctx := contract.WithRequestID(r.Context(), id)
 	r = r.WithContext(ctx)
 	if includeInRequest {
 		r.Header = r.Header.Clone()
 		if r.Header == nil {
 			r.Header = make(http.Header)
 		}
-		r.Header.Set(contract.RequestIDHeader, id)
+		r.Header.Set(canonicalHeader, id)
 	}
 	if w != nil {
-		w.Header().Set(contract.RequestIDHeader, id)
+		w.Header().Set(canonicalHeader, id)
 	}
 	return r
 }
 
 // EnsureRequestID returns an existing request id or generates one when missing.
 func EnsureRequestID(r *http.Request, generate func() string) string {
-	if id := RequestIDFromRequest(r); id != "" {
-		return id
-	}
-	if generate != nil {
-		if id := acceptedRequestID(generate()); id != "" {
-			return id
+	_, id := ensureRequestContext(r, generate)
+	return id
+}
+
+// Preserve the caller context and reuse the context built during validation.
+// Rejected replacements cannot inherit an ID here: existing IDs win first.
+func ensureRequestContext(r *http.Request, generate func() string) (context.Context, string) {
+	ctx := context.Background()
+	if r != nil {
+		ctx = r.Context()
+		if id := contract.RequestIDFromContext(ctx); id != "" {
+			return ctx, id
+		}
+		if raw := r.Header.Get(canonicalHeader); raw != "" {
+			selected := contract.WithRequestID(ctx, raw)
+			if id := contract.RequestIDFromContext(selected); id != "" {
+				return selected, id
+			}
 		}
 	}
-	return NewRequestID()
+	if generate != nil {
+		selected := contract.WithRequestID(ctx, generate())
+		if id := contract.RequestIDFromContext(selected); id != "" {
+			return selected, id
+		}
+	}
+	id := NewRequestID()
+	return contract.WithRequestID(ctx, id), id
 }
 
 func acceptedRequestID(id string) string {

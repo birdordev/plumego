@@ -10,7 +10,7 @@ type matchResult struct {
 	routeState   contract.RouteState // Immutable after cache publication; contexts retain it.
 	Handler      http.Handler
 	RoutePattern string
-	RouteMethod  string
+	key          matchCacheKey // Detached before publication and immutable thereafter.
 	paramKeys    []string
 	RouteName    string
 }

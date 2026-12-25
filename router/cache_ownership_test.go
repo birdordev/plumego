@@ -33,18 +33,18 @@ func TestCacheOwnsRequestStrings(t *testing.T) {
 			r.Freeze()
 			line := tc.method + " " + tc.path + "?q=" + strings.Repeat("x", 65536)
 			m, p := line[:len(tc.method)], line[len(tc.method)+1:len(tc.method)+1+len(tc.path)]
-			got := r.cachedMatchParts(m, p, nil, tc.escaped)
-			if got == nil || r.cachedMatchParts(m, p, nil, tc.escaped) != got {
+			got := r.cachedMatchParts(m, p, tc.escaped)
+			if got == nil || r.cachedMatchParts(m, p, tc.escaped) != got {
 				t.Fatal("missing cached match")
 			}
 			key := r.state.matchCache.ring[0]
 			ctx := contract.WithRouteState(context.Background(), &got.routeState)
 			param := contract.RequestParamFromContext(ctx, tc.param)
-			if key.method != m || key.path != p || got.RouteMethod != method || param != tc.want {
+			if key.method != m || key.path != p || got.key != key || param != tc.want {
 				t.Fatal("changed match")
 			}
 			// Compare backing addresses without dereferencing or modifying the strings.
-			for _, s := range []string{key.method, key.path, got.RouteMethod, param} {
+			for _, s := range []string{key.method, key.path, got.key.method, got.key.path, param} {
 				for i := 0; i < len(m)+1+len(p); i++ {
 					if unsafe.StringData(s) == unsafe.StringData(line[i:]) {
 						t.Fatal("cached string aliases request line")

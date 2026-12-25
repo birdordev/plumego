@@ -201,12 +201,22 @@ normalization and reverse routing lives in `router/fuzz_test.go` and runs under
 normal `go test`.
 
 A full frozen match cache admits a new dynamic path after repeated use.
-Router pool and match-cache helpers are internal hot-path details. Before
-simplifying or expanding them, rerun the targeted benchmark set:
-`go test -run '^$' -bench 'BenchmarkOpt(StaticRoute|ParamRoute|ParallelStatic)' -benchmem ./router`.
-Cache key construction is intentionally simple string concatenation; rerun
-`go test -run '^$' -bench BenchmarkOptCacheKey -benchmem ./router` before
-adding pooling or other helper complexity.
+On cache misses the trie reads one segment at a time. It captures parameters
+only after a branch succeeds. Up to eight temporary values fit on the stack.
+Larger matches allocate scratch space for the winning route. The cache uses
+a structured key containing the method, path and segment decoding mode.
+A 64-slot atomic index references FIFO entries. Every hit checks the entire
+key. Collisions fall back to the locked map and eviction invalidates the
+corresponding index entry. Reads never promote entries. Each published
+result owns its cache key, so index publication needs no separate object.
+
+Unescaped paths can traverse a chain of single literal children iteratively.
+With 405 handling enabled, freeze indexes literal first segments for method
+lookup. Methods with dynamic first segments retain full fallback matching.
+
+Measure uncached traversal, method detection, cache lookup and parallel hits
+before changing these internals with
+`go test -run '^$' -bench 'Benchmark(Traversal|FrozenAllowLookup|OptCacheKey|OptParallelStatic)' -benchmem ./router`.
 
 
 ## Request metadata and response ownership
