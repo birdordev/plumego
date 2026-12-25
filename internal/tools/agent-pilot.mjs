@@ -32,6 +32,7 @@ const instructions = [
 
 const cases = join(root, 'internal/tools/testdata/agent')
 function exercise(task) {
+  if (task === 22) return exercise(9)
   const path = join(cases, String(task))
   const spec = JSON.parse(read(join(path, 'task.json')))
   const extra = ![7, 12, 20].includes(task)
@@ -40,6 +41,7 @@ function exercise(task) {
 }
 
 function files(task, solved) {
+  if (task === 22) return { ...files(9, solved), ...files(20, solved) }
   let query = source('orders.go')
   let cancel = source('cancel.go')
   const result = {}
@@ -78,6 +80,7 @@ function commit(dir, name) {
 
 function prepare(out, seed, simulate, temp, suite) {
   const plan = schedule(suite, seed)
+  const maintenance = suite.startsWith('maintenance')
   const cli = join(temp, 'plumego')
   run(join(root, 'cmd/plumego'), 'go', 'build', '-o', cli, '.')
   run(temp, cli, 'new', 'sample')
@@ -91,6 +94,7 @@ function prepare(out, seed, simulate, temp, suite) {
   run(base, 'go', 'mod', 'tidy')
   rmSync(setup, { recursive: true })
   mkdirSync(out)
+  if (maintenance) write(join(out, 'Makefile'), read(join(base, 'Makefile')))
   const records = []
   const metrics = []
   for (const row of plan) {
@@ -101,56 +105,91 @@ function prepare(out, seed, simulate, temp, suite) {
       for (const name of ['AGENTS.md', 'CLAUDE.md', 'plumego.app.yaml']) rmSync(join(dir, name))
     } else {
       const task = [2, 4].includes(row.taskNumber) ? 'http_endpoint_bugfix' : 'http_endpoint'
-      write(join(dir, 'bundle.json'), run(dir, cli, '--format', 'json', 'agents', 'bundle', '--module', 'app', '--task', task))
+      if (!maintenance) write(join(dir, 'bundle.json'), run(dir, cli, '--format', 'json', 'agents', 'bundle', '--module', 'app', '--task', task))
     }
     write(join(dir, 'TASK.md'), [row.task, instructions[row.taskNumber - 1] ?? exercise(row.taskNumber).desc,
       'Edit only Go sources and tests in internal/orders and internal/domain/order. Preserve public interfaces and authorization rules.'].join('\n'))
     for (const [path, code] of Object.entries(files(row.taskNumber, false))) write(join(dir, path), code)
+    if (maintenance) {
+      const path = row.taskNumber === 20 ? paths[0] : 'internal/orders/feature.go'
+      write(join(dir, 'TASK.md'), read(join(dir, 'TASK.md')) +
+        '\nStart with ' + path + '. The evaluator runs make gates on your submission. Use focused tests only.\n' +
+        (row.taskNumber === 22 ? 'Submit stage one before requesting the follow-up.\n' : ''))
+      run(dir, 'gofmt', '-w', 'internal/orders')
+      if (row.group === 'B') {
+        write(join(dir, 'route.json'), run(dir, cli, '--format', 'json', 'agents', 'route', '--path', path))
+      }
+    }
     const baseline = commit(dir, 'Initial task')
     records.push({ ...row, baseline })
     const metric = { id: row.id, first: null, final: null, seconds: null, tokens: null, cost: null, interventions: null }
     if (simulate) {
+      let checkpoint
+      if (row.taskNumber === 22) {
+        for (const [path, code] of Object.entries(files(9, true))) write(join(dir, path), code)
+        run(dir, 'gofmt', '-w', 'internal/orders')
+        checkpoint = commit(dir, 'Migrate audit history')
+      }
       for (const [path, code] of Object.entries(files(row.taskNumber, true))) write(join(dir, path), code)
+      if (maintenance) run(dir, 'gofmt', '-w', 'internal/orders')
       const fixed = commit(dir, 'Known good sample')
       Object.assign(metric, { first: row.repeat === 1 ? baseline : fixed, final: row.repeat === 3 ? baseline : fixed,
         seconds: 0, tokens: 0, cost: 0, interventions: 0 })
+      if (checkpoint) Object.assign(metric, { first: checkpoint, final: fixed })
     }
     metrics.push(metric)
   }
   for (const name of ['go.mod', 'go.sum']) write(join(out, name), read(join(base, name)))
   json(join(out, 'metrics.json'), metrics)
   json(join(out, 'plan.json'), { seed, suite, simulate, records, framework: git(root, 'rev-parse', 'HEAD'),
-    go: run(root, 'go', 'version'), digest: digest(out) })
+    go: run(root, 'go', 'version'), digest: digest(out, suite) })
 }
 
-function digest(out) {
+function digest(out, suite) {
+  const maintenance = suite.startsWith('maintenance')
   return hash(JSON.stringify([read(import.meta.filename), read(join(root, 'internal/tools/agent-benchmark.mjs')),
+    ...(maintenance ? [exercise(21), read(join(out, 'Makefile'))] : []),
     ...tests.map(source), ...Array.from({ length: 15 }, (_, i) => exercise(i + 6)), read(join(out, 'go.mod')), read(join(out, 'go.sum'))]))
 }
 
-function evaluate(repo, revision, row, out, temp, cache) {
+function evaluate(repo, revision, row, out, temp, cache, finalStage = false) {
   assert.match(revision, /^[a-f0-9]{40}$/)
   git(repo, 'merge-base', '--is-ancestor', row.baseline, revision)
   const dir = mkdtempSync(join(temp, 'grade-'))
   const changed = git(repo, 'diff', '--no-renames', '--name-only', '-z', row.baseline, revision).split('\0').filter(Boolean)
   const accepted = /^internal\/(?:orders|domain\/order)\/[a-zA-Z0-9_]+\.go$/
   const unrelatedFiles = changed.filter(name => !accepted.test(name)).length
+  const maintenance = row.id.startsWith('maintenance')
+  const gateDir = maintenance && finalStage ? mkdtempSync(join(temp, 'delivery-')) : null
   try {
     for (const name of ['go.mod', 'go.sum']) write(join(dir, name), read(join(out, name)))
-    const tree = git(repo, 'ls-tree', '-rz', revision).split('\0')
+    const tree = git(repo, 'ls-tree', '-rz', revision).split('\0').filter(Boolean)
     const code = []
     for (const item of tree) {
-      const [info, path] = item.split('\t')
-      if (!accepted.test(path) || path.endsWith('_test.go')) continue
+      const sep = item.indexOf('\t')
+      const info = item.slice(0, sep)
+      const path = item.slice(sep + 1)
+      const production = accepted.test(path) && !path.endsWith('_test.go')
+      if (!production && !(gateDir && !unrelatedFiles && path.endsWith('.go'))) continue
       assert.match(info, /^100(?:644|755) blob /)
-      const body = git(repo, 'cat-file', 'blob', info.split(' ')[2])
-      write(join(dir, path), body + '\n')
+      const body = execFileSync('git', ['cat-file', 'blob', info.split(' ')[2]], { cwd: repo, env, encoding: 'utf8' })
+      if (gateDir && !unrelatedFiles) write(join(gateDir, path), body)
+      if (!production) continue
+      write(join(dir, path), body)
       code.push([path, body])
     }
     // Reuse identical sources only for synthetic trials. Run each real submission separately.
     const key = hash(JSON.stringify([row.taskNumber, code]))
     if (cache?.has(key)) return { ...cache.get(key), revision, unrelatedFiles, reused: true }
-    if (row.taskNumber > 5) write(join(dir, 'internal/orders/acceptance_test.go'), exercise(row.taskNumber).test)
+    let delivery, deliveryMs
+    if (gateDir) {
+      for (const name of ['go.mod', 'go.sum', 'Makefile']) write(join(gateDir, name), read(join(out, name)))
+      const start = performance.now()
+      delivery = !unrelatedFiles && spawnSync('make', ['gates'], { cwd: gateDir, env, timeout: 90000 }).status === 0
+      deliveryMs = Math.round(performance.now() - start)
+    }
+    const required = row.taskNumber === 22 ? (finalStage ? [9, 20] : [9]) : row.taskNumber > 5 ? [row.taskNumber] : []
+    for (const task of required) write(join(dir, 'internal/orders/acceptance' + task + '_test.go'), exercise(task).test)
     for (const name of tests) write(join(dir, 'internal/orders', name), source(name))
     write(join(dir, 'internal/orders/access_test.go'), `package orders_test
 import "testing"
@@ -172,15 +211,18 @@ func TestPilotIsolation(t *testing.T) {
       body.includes('func Cancel(') && body.includes('UPDATE orders')) &&
       !code.some(([name, body]) => name.startsWith('internal/orders/') && body.includes('UPDATE orders')))
     const testName = 'TestAcceptance' + row.taskNumber
-    const ok = result.status === 0 && moved && (row.taskNumber <= 5 || passed(testName)) && ['TestOrderQuery', 'TestCancelledOrderQuery',
+    const scopeViolation = maintenance && unrelatedFiles > 0
+    const ok = !scopeViolation && delivery !== false && result.status === 0 && moved && required.every(n => passed('TestAcceptance' + n)) && ['TestOrderQuery', 'TestCancelledOrderQuery',
       'TestOrderCancellation', 'TestPilotIsolation'].every(passed)
     const reason = result.signal ? 'timeout' : failed.length ? 'test' : result.status ? 'build-or-run' : !moved ? 'layout' : ok ? 'pass' : 'missing-test'
     const critical = failed.includes('TestPilotIsolation') ||
       ([7, 10, 12, 13, 15, 17, 20].includes(row.taskNumber) && failed.includes(testName))
-    const evidence = { revision, ok, critical, unrelatedFiles, reason, failed }
+    const evidence = { revision, ok, critical, unrelatedFiles,
+      reason: scopeViolation ? 'scope' : delivery === false ? 'delivery' : reason, failed, delivery, deliveryMs }
     cache?.set(key, evidence)
     return evidence
   } finally {
+    if (gateDir) rmSync(gateDir, { recursive: true, force: true })
     rmSync(dir, { recursive: true, force: true })
   }
 }
@@ -188,7 +230,7 @@ func TestPilotIsolation(t *testing.T) {
 function grade(out, temp) {
   const load = name => JSON.parse(read(join(out, name + '.json')))
   const { records, suite, seed, simulate, digest: expected } = load('plan')
-  assert.equal(digest(out), expected, 'Acceptance files or module manifest changed')
+  assert.equal(digest(out, suite), expected, 'Acceptance files or module manifest changed')
   const plan = schedule(suite, seed)
   assert.deepEqual(records.map(({ baseline, ...row }) => row), plan)
   const metrics = load('metrics')
@@ -199,15 +241,23 @@ function grade(out, temp) {
     for (const revision of [first, final]) if (revision !== null) assert.match(revision, /^[a-f0-9]{40}$/)
     assert.ok(first || !final, 'Missing first submission')
   }
-  const cache = simulate ? new Map() : null
+  const cache = simulate && !suite.startsWith('maintenance') ? new Map() : null
   const rows = []
   for (const row of records) {
     const metric = metrics.find(m => m.id === row.id)
-    const check = revision => revision === null
+    const staged = row.taskNumber === 22
+    const check = (revision, finalStage) => revision === null
       ? { ok: false, reason: 'no-submission', unrelatedFiles: 0, critical: false }
-      : evaluate(join(out, row.id), revision, row, out, temp, cache)
-    const first = check(metric.first)
-    const final = metric.final === metric.first ? first : check(metric.final)
+      : evaluate(join(out, row.id), revision, row, out, temp, cache, finalStage)
+    const first = check(metric.first, !staged && metric.first === metric.final)
+    let final = !staged && metric.final === metric.first ? first : check(metric.final, true)
+    if (staged && metric.final) {
+      const repo = join(out, row.id)
+      const ancestor = git(repo, 'merge-base', metric.first, metric.final)
+      if (!first.ok || ancestor !== metric.first || metric.first === row.baseline || metric.first === metric.final) {
+        final = { ...final, ok: false, reason: 'checkpoint' }
+      }
+    }
     const critical = first.critical || final.critical
     const { id, seconds, tokens, cost, interventions } = metric
     const result = { id, seconds, tokens, cost, interventions, first: first.ok, final: final.ok && !critical, critical,
@@ -216,8 +266,8 @@ function grade(out, temp) {
       for (const sample of [first, final]) {
         if (!sample.ok && row.taskNumber > 5) assert.ok(sample.failed.includes('TestAcceptance' + row.taskNumber), row.id + JSON.stringify(sample))
       }
-      assert.equal(first.ok, row.repeat !== 1, row.id + JSON.stringify(first))
-      assert.equal(final.ok, row.repeat !== 3, row.id + JSON.stringify(final))
+      assert.equal(first.ok, staged || row.repeat !== 1, row.id + JSON.stringify(first))
+      assert.equal(final.ok, staged || row.repeat !== 3, row.id + JSON.stringify(final))
     }
     json(join(out, 'evidence', row.id + '.json'), result)
     rows.push(result)
@@ -229,13 +279,28 @@ function grade(out, temp) {
   json(join(out, 'report.json'), { simulate, suite, seed, distinctChecks: cache?.size, digest: expected, ...report })
 }
 
+function followup(out, id) {
+  const plan = JSON.parse(read(join(out, 'plan.json')))
+  assert.equal(plan.digest, digest(out, plan.suite))
+  const row = schedule(plan.suite, plan.seed).find(item => item.id === id)
+  assert.equal(row?.taskNumber, 22, 'Expected a staged task id')
+  const repo = join(out, id)
+  const baseline = plan.records.find(item => item.id === id).baseline
+  assert.equal(git(repo, 'rev-parse', 'HEAD'), baseline, 'Checkpoint already submitted')
+  const revision = commit(repo, 'Record first stage')
+  console.log(JSON.stringify({ first: revision, followup: exercise(20).desc + ' Preserve the migration and all previous behavior.' }))
+}
+
 const [, , mode, folder, seed, suite = 'pilot'] = process.argv
-assert.ok(folder && ['prepare', 'grade', 'simulate'].includes(mode), 'prepare|grade|simulate <directory> [seed] [pair|calibration|pilot|full]')
+assert.ok(folder && ['prepare', 'grade', 'simulate', 'followup'].includes(mode), 'prepare|grade|simulate <directory> [seed] [pair|calibration|pilot|full|maintenance|maintenance30] or followup <directory> <id>')
 const out = resolve(folder)
 const temp = mkdtempSync(join(tmpdir(), 'plumego-pilot-'))
 try {
-  if (mode !== 'grade') prepare(out, seed, mode === 'simulate', temp, suite)
-  if (mode !== 'prepare') grade(out, temp)
+  if (mode === 'followup') followup(out, seed)
+  else {
+    if (mode !== 'grade') prepare(out, seed, mode === 'simulate', temp, suite)
+    if (mode !== 'prepare') grade(out, temp)
+  }
 } finally {
   rmSync(temp, { recursive: true, force: true })
 }

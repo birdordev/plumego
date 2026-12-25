@@ -500,6 +500,9 @@ func TestProjectControlPlaneContent(t *testing.T) {
 	agents := getTemplateContent("AGENTS.md", "myapp", "example.com/myapp", "canonical")
 	assertContainsAll(t, agents, []string{
 		"# AGENTS.md - myapp",
+		"Reuse supplied routing",
+		"designated evaluator",
+		"A dry run does not count",
 		"contract.WriteResponse",
 		"contract.WriteError",
 		"make gates",

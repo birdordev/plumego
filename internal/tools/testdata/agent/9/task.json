@@ -1,5 +1,5 @@
 {
-  "desc": "UpgradeAudit adds at_time to cancellation_audit, backfills existing rows, and supports repeated migrations.",
+  "desc": "UpgradeAudit atomically adds at_time to cancellation_audit and backfills missing timestamps. Roll back schema changes on failure. Preserve populated timestamps on subsequent runs, including when legacy clients insert new rows.",
   "from": "WHERE at_time IS NULL",
   "to": "WHERE 0"
 }

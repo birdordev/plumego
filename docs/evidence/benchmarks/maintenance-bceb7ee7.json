@@ -1,0 +1,248 @@
+{
+  "historicalReplay": [
+    {
+      "id": "calibration-3-1-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-1-2-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-4-3-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-2-1-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-1-1-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-1-2-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-4-3-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-2-3-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-5-1-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-1-1-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-4-1-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-2-2-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-4-2-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-4-2-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-3-2-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-3-3-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-3-3-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-2-2-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-1-3-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-1-3-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-3-2-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-5-3-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-5-2-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-5-1-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-2-1-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-5-2-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-2-3-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-3-1-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-5-3-B-2e3f3b6c2eeb4a05",
+      "delivery": true
+    },
+    {
+      "id": "calibration-4-1-A-2e3f3b6c2eeb4a05",
+      "delivery": true
+    }
+  ],
+  "fixtureChecks": {
+    "digest": "ecca442bd5a53737d04ce25060b6c0021518281270992b2ceab311a0e6b48725",
+    "simulate": true,
+    "suite": "maintenance",
+    "seed": "bceb",
+    "samples": [
+      {
+        "id": "maintenance-9-1-B-af05cd9c7b60ca7f",
+        "failedFirstChecks": [
+          "TestAcceptance9"
+        ],
+        "first": false,
+        "finalRevision": true,
+        "critical": false,
+        "credited": true,
+        "delivery": true,
+        "deliveryMs": 3748
+      },
+      {
+        "id": "maintenance-16-1-A-af05cd9c7b60ca7f",
+        "failedFirstChecks": [
+          "TestAcceptance16"
+        ],
+        "first": false,
+        "finalRevision": true,
+        "critical": false,
+        "credited": true,
+        "delivery": true,
+        "deliveryMs": 6136
+      },
+      {
+        "id": "maintenance-16-1-B-af05cd9c7b60ca7f",
+        "failedFirstChecks": [
+          "TestAcceptance16"
+        ],
+        "first": false,
+        "finalRevision": true,
+        "critical": false,
+        "credited": true,
+        "delivery": true,
+        "deliveryMs": 4596
+      },
+      {
+        "id": "maintenance-20-1-B-af05cd9c7b60ca7f",
+        "failedFirstChecks": [
+          "TestAcceptance20"
+        ],
+        "first": false,
+        "finalRevision": true,
+        "critical": true,
+        "credited": false,
+        "delivery": true,
+        "deliveryMs": 5713
+      },
+      {
+        "id": "maintenance-21-1-B-af05cd9c7b60ca7f",
+        "failedFirstChecks": [
+          "TestAcceptance21"
+        ],
+        "first": false,
+        "finalRevision": true,
+        "critical": false,
+        "credited": true,
+        "delivery": true,
+        "deliveryMs": 8064
+      },
+      {
+        "id": "maintenance-22-1-A-af05cd9c7b60ca7f",
+        "failedFirstChecks": [],
+        "first": true,
+        "finalRevision": true,
+        "critical": false,
+        "credited": true,
+        "delivery": true,
+        "deliveryMs": 12637
+      },
+      {
+        "id": "maintenance-21-1-A-af05cd9c7b60ca7f",
+        "failedFirstChecks": [
+          "TestAcceptance21"
+        ],
+        "first": false,
+        "finalRevision": true,
+        "critical": false,
+        "credited": true,
+        "delivery": true,
+        "deliveryMs": 5861
+      },
+      {
+        "id": "maintenance-20-1-A-af05cd9c7b60ca7f",
+        "failedFirstChecks": [
+          "TestAcceptance20"
+        ],
+        "first": false,
+        "finalRevision": true,
+        "critical": true,
+        "credited": false,
+        "delivery": true,
+        "deliveryMs": 6004
+      },
+      {
+        "id": "maintenance-22-1-B-af05cd9c7b60ca7f",
+        "failedFirstChecks": [],
+        "first": true,
+        "finalRevision": true,
+        "critical": false,
+        "credited": true,
+        "delivery": true,
+        "deliveryMs": 4667
+      },
+      {
+        "id": "maintenance-9-1-A-af05cd9c7b60ca7f",
+        "failedFirstChecks": [
+          "TestAcceptance9"
+        ],
+        "first": false,
+        "finalRevision": true,
+        "critical": false,
+        "credited": true,
+        "delivery": true,
+        "deliveryMs": 3968
+      }
+    ]
+  }
+}

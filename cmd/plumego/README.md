@@ -173,7 +173,9 @@ For an application Go file, `agents route --path` returns the selected file,
 its matching source or test when present, AGENTS.md and the Makefile. Paths
 must be local regular files under internal or cmd/app. Use task-only routing
 for the full application reading list. Reuse a successful full gate on the
-same unchanged worktree instead of running it again.
+same unchanged worktree instead of running it again. When a designated
+evaluator runs the final gate, use focused tests while editing and check the
+evaluator's result before accepting the revision. A dry run only selects commands.
 
 Each validation command has its own timeout (10 minutes for `validate-diff`, 120 seconds for `verify`). Use `--timeout 30m` for a longer run. Linux and macOS cancel the gate process group on timeout. Other platforms cancel the direct command only. The CLI bounds the wait for inherited output pipes to two seconds after cancellation or command exit.
 

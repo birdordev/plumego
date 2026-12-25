@@ -41,3 +41,22 @@ test('Repeated gates are counted chronologically and command limits are inclusiv
   events.push({...events[0], start: 100, end: 101})
   assert.equal(summarize(plan, events)[0].overBudget, true)
 })
+
+test('Maintenance accounts for evaluator time separately and requires delivery evidence', () => {
+  const plan = schedule('maintenance', 'gates')
+  const calls = plan.map(({id}) => ({id, start: 0, end: 1000, bytes: 1, status: 0, kind: 'go test'}))
+  calls[0].kind = 'make gates'
+  const results = plan.map(({id}) => ({
+    id, first: true, final: true, critical: false, seconds: 1, interventions: 0,
+    tokens: null, cost: null, unrelatedFiles: 0, evidence: {final: {delivery: true, deliveryMs: 3400}},
+  }))
+  const data = report('gates', calls, results)
+  const group = data.groups[plan[0].group]
+  assert.equal(group.totals.seconds, 5)
+  assert.deepEqual(group.delivery, {passed: 5, missing: 0, ms: 17000, extraGateSessions: 1})
+  results[0].evidence.final.delivery = false
+  assert.throws(() => report('gates', calls, results), /without delivery/)
+  results[0].final = false
+  results[0].evidence.final = {reason: 'no-submission'}
+  assert.equal(report('gates', calls, results).groups[plan[0].group].delivery.missing, 1)
+})

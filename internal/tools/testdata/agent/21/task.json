@@ -1,0 +1,5 @@
+{
+  "desc": "Fix Service.Reserve(ctx, org, id) for concurrent retries from separate processes sharing SQLite with busy_timeout configured. All retries of an open order must succeed, inserting exactly once, without rewriting the row. Reject completed or cancelled orders and propagate storage errors. Preserve tenant isolation.",
+  "from": " ON CONFLICT(org,id) DO NOTHING",
+  "to": ""
+}

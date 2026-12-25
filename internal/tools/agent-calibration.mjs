@@ -34,12 +34,27 @@ export function summarize(plan, calls) {
 }
 
 export function report(seed, calls, results) {
-  const plan = schedule('calibration', seed)
+  const mode = results[0]?.id?.split('-')[0]
+  assert.ok(['calibration', 'maintenance', 'maintenance30'].includes(mode))
+  const plan = schedule(mode, seed)
   const rows = summarize(plan, calls)
   const stats = score(plan, results)
   const elapsed = new Map(results.map(result => [result.id, result.seconds]))
   for (const row of rows) {
     assert.equal(elapsed.get(row.id), row.seconds, 'Trace duration mismatch for ' + row.id)
+  }
+  if (mode.startsWith('maintenance')) {
+    const evidence = new Map(results.map(result => [result.id, result.evidence]))
+    for (const row of rows) {
+      const final = evidence.get(row.id)?.final
+      assert.ok(final, 'Missing delivery evidence for ' + row.id)
+      if (final.reason !== 'no-submission') {
+        assert.equal(typeof final.delivery, 'boolean')
+        assert.ok(Number.isSafeInteger(final.deliveryMs) && final.deliveryMs >= 0)
+      }
+      row.deliveryMs = final.deliveryMs ?? 0
+      row.delivery = final.delivery ?? null
+    }
   }
   const passed = new Set(results.filter(result => result.final).map(result => result.id))
   const groups = {}
@@ -51,6 +66,15 @@ export function report(seed, calls, results) {
     groups[group] = { ...stats[group], totals, median: Object.fromEntries(keys.map(key => [key, median(key)])),
       overBudget: selected.filter(row => row.overBudget).length,
       withinBudgetPassed: selected.filter(row => !row.overBudget && passed.has(row.id)).length }
+    if (mode.startsWith('maintenance')) {
+      assert.ok(selected.every(row => !passed.has(row.id) || row.delivery === true), 'Success without delivery gate')
+      groups[group].delivery = {
+        passed: selected.filter(row => row.delivery).length,
+        missing: selected.filter(row => row.delivery === null).length,
+        ms: selected.reduce((n, row) => n + row.deliveryMs, 0),
+        extraGateSessions: selected.filter(row => row.gates > 0).length,
+      }
+    }
   }
   const pairs = Object.values(Object.groupBy(plan, row => row.taskNumber + '/' + row.repeat))
   const measurements = new Map(rows.map(row => [row.id, row]))

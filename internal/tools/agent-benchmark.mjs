@@ -24,18 +24,23 @@ const tasks = [
   'Enforce a request budget for summaries',
   'Stop upstream generation on stream disconnect',
   'Extend lookup and cancellation responses while preserving older clients',
+  'Reserve an order across independent SQLite processes',
+  'Migrate audit history before a follow-up change',
 ]
 
 export function schedule(mode, seed) {
-  assert.ok(['pair', 'calibration', 'pilot', 'full'].includes(mode) && seed, 'expected pair|calibration|pilot|full and a seed')
+  assert.ok(['pair', 'calibration', 'pilot', 'full', 'maintenance', 'maintenance30'].includes(mode) && seed, 'expected pair|calibration|pilot|full|maintenance|maintenance30 and a seed')
   const trial = createHash('sha256').update(seed).digest('hex').slice(0, 16)
   const rows = []
-  const count = mode === 'pair' ? 2 : mode === 'full' ? tasks.length : 5
-  for (let task = mode === 'pair' ? 1 : 0; task < count; task++) {
-    for (let repeat = 1; repeat <= (mode === 'pair' ? 1 : mode === 'full' ? 5 : 3); repeat++) {
+  const count = mode === 'full' ? 20 : 5
+  const numbers = mode.startsWith('maintenance') ? [9, 16, 20, 21, 22]
+    : mode === 'pair' ? [2] : Array.from({ length: count }, (_, i) => i + 1)
+  const repeats = mode === 'pair' || mode === 'maintenance' ? 1 : mode === 'full' ? 5 : 3
+  for (const taskNumber of numbers) {
+    for (let repeat = 1; repeat <= repeats; repeat++) {
       for (const group of ['A', 'B']) {
-        const id = [mode, task + 1, repeat, group, trial].join('-')
-        rows.push({ id, group, taskNumber: task + 1, task: tasks[task], repeat })
+        const id = [mode, taskNumber, repeat, group, trial].join('-')
+        rows.push({ id, group, taskNumber, task: tasks[taskNumber - 1], repeat })
       }
     }
   }
@@ -91,7 +96,7 @@ function pairedOutcomes(rows) {
 
 export function score(plan, results) {
   const pair = plan.length === 2 && plan.every(row => row.id.startsWith('pair-'))
-  const unmetered = pair || (plan.length === 30 && plan.every(row => row.id.startsWith('calibration-')))
+  const unmetered = pair || plan.every(row => /^maintenance(30)?-/.test(row.id)) || (plan.length === 30 && plan.every(row => row.id.startsWith('calibration-')))
   const byID = new Map(results.map(row => [row.id, row]))
   assert.equal(results.length, plan.length, 'include failed runs')
   assert.equal(byID.size, plan.length, 'duplicate run')

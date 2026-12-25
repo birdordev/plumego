@@ -193,3 +193,33 @@ metrics.json 中的 seconds 必须等于该会话首条命令开始至最后一�
 汇总中的 calls 表示命令执行次数，不含轮询等待。seconds 从首次命令开始至最后命令结束。checks 包含定向测试、门禁和差异预览，extraChecks 只表示首次之后的检查次数。checkMs 与 repeatGateMs 分别为检查命令和首次之后 make gates 命令的累计毫秒数，重叠时可能超过会话时长。重复运行可能包含修复后的必要复验，不能直接算作可节省的时间。
 
 withinBudgetPassed 只统计最终验收通过且观测未超限的次数，分母仍为每组全部任务。参阅[30 次独立会话与应用升级记录](../evidence/benchmarks/calibration-55bb473d.md)。
+
+## 复杂维护与统一交付门禁
+
+使用 `maintenance` 生成 5 对任务，或用 `maintenance30` 生成 15 对（每题重复 3 次）。两个套件都允许未计量的 Token 和费用，禁止据此判断成本目标。原有 full 的题数和计量要求不变。维护套件与旧的 calibration 样题不同，不能直接比较耗时。
+
+| 题号 | 独立验收内容 |
+|---|---|
+| 9 | 审计迁移失败时回滚列变更，重试补齐历史记录，保留已有时间戳 |
+| 16 | 订单与发件箱原子提交，发送失败后重启恢复，成功事件不再投递 |
+| 20 | 查询和取消同时返回新旧状态字段，保留订单编号 |
+| 21 | 四个独立进程共享 SQLite 文件，同时预约同一订单，核对写入次数、组织隔离、关闭状态和存储错误 |
+| 22 | 首次交付迁移，再向同一会话追加响应兼容要求，最终对两项行为一起验收 |
+
+本地自检使用固定故障和已知修复。用不存在的输出目录，执行后保留逐项证据。负例集单独运行，避免增加默认门禁负担。
+
+```sh
+node internal/tools/agent-pilot.mjs simulate /tmp/maintenance-check bceb maintenance
+node --test internal/tools/agent-maintenance.test.mjs
+```
+
+真实试验由评测人员按以下步骤执行。不要把控制目录或评分文件交给参试会话。
+
+1. 准备独立目录，运行 `node internal/tools/agent-pilot.mjs prepare /tmp/maintenance-real trial1 maintenance`。按 plan.json 分配会话。A 和 B 收到相同任务、起始路径、命令和总时间预算。B 保留应用说明并预先提供 route.json，按需使用 CLI。两组都只做定向测试，把最终 make gates 交给评测器。
+2. 第 22 题在首次修改完成后先不要提交。由评测人员运行 `node internal/tools/agent-pilot.mjs followup /tmp/maintenance-real "$id"`。id 取该任务完整计划编号。命令在临时仓库提交第一阶段并返回 first 和 followup。记录 first，只把 followup 文本交回原会话，继续计时。最终交付必须是第一阶段之后的独立提交。其余题目只交付一次时 first 和 final 填同一个提交号。没有交付的阶段填 null。
+3. 每份任务的最终变更提交到各自临时仓库。按上节记录 calls.jsonl 和 metrics.json。运行 `node internal/tools/agent-pilot.mjs grade /tmp/maintenance-real`，再运行 `node internal/tools/agent-calibration.mjs trial1 /tmp/maintenance-real/calls.jsonl /tmp/maintenance-real/results.json`。
+4. 评分器从最终提交提取应用 Go 源码和测试，使用准备时保留的 Makefile、go.mod 和 go.sum 运行一次 make gates。越界变更直接失败。独立竞态测试只接受允许路径的生产源码。查看 evidence.final.delivery 和 deliveryMs 区分交付门禁与隐藏验收，评测端耗时不计入会话耗时。第 22 题的 first 表示第一阶段结果，不应当作同一需求的修复轮次。grade 成功表示完成评分，仍须检查各条 final。
+
+该套件只针对生成的纯 Go 订单应用。禁止在带有凭据的环境运行不可信任务代码。新测试和准备脚本改变了验收摘要，使用历史记录时只复算统计。
+
+维护套件报告中的 groups.A.delivery 和 groups.B.delivery 单列评测端通过次数、无交付次数、累计毫秒数及参试会话自行运行 make gates 的会话数（extraGateSessions）。命令分类仍按前缀统计。缺失交付证据或门禁未通过时，报告拒绝把该条记录计作成功。

@@ -90,3 +90,25 @@ test('A single real pair reports unknown usage without inferring savings', () =>
   const pilot = schedule('pilot', 'real')
   assert.throws(() => score(pilot, pilot.map(({ id }) => ({ ...results[0], id }))), /tokens/)
 })
+
+test('Maintenance schedules keep five matched tasks independent of the metered full suite', () => {
+  for (const [mode, repeats] of [['maintenance', 1], ['maintenance30', 3]]) {
+    const plan = schedule(mode, 'maintenance-test')
+    assert.equal(new Set(plan.map(row => row.id)).size, 10 * repeats)
+    for (const id of [9, 16, 20, 21, 22]) {
+      for (let repeat = 1; repeat <= repeats; repeat++) {
+        const pair = plan.filter(row => row.taskNumber === id && row.repeat === repeat)
+        assert.deepEqual(pair.map(row => row.group).sort(), ['A', 'B'])
+        assert.equal(pair[0].task, pair[1].task)
+      }
+    }
+    const samples = plan.map(({id}) => ({
+      id, first: true, final: false, seconds: 0, tokens: null, cost: null,
+      critical: false, interventions: 0, unrelatedFiles: 0,
+    }))
+    const report = score(plan, samples)
+    assert.equal(report.targetMet, null)
+    assert.equal(report.A.regressions, 5 * repeats)
+    assert.throws(() => score(plan, samples.slice(1)))
+  }
+})

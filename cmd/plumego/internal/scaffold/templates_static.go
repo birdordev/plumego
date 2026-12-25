@@ -274,36 +274,20 @@ jobs:
 func getAgentsContent(name string) string {
 	return fmt.Sprintf(`# AGENTS.md - %s
 
-Operational guide for AI coding agents working in this Plumego application.
+Read the requested Go file and its package tests. Reuse supplied routing.
+If needed, use plumego agents route --path <file> or, for a new endpoint,
+plumego agents bundle --task http_endpoint --module app.
 
-## Agent workflow
+- Wire net/http handlers explicitly in internal/app. Inject dependencies.
+- Decode JSON with json.NewDecoder(r.Body).Decode(&dst).
+- Use contract.WriteResponse and contract.WriteError.
+- Keep middleware func(http.Handler) http.Handler. Avoid hidden globals,
+  init registration and context service locators. Add only required dependencies.
 
-Start with the requested file and its tests. For a known Go path use
-plumego agents route --path <file>. For a new endpoint without a known path,
-use plumego agents bundle --task http_endpoint --module app.
-Reuse an existing task bundle when applicable. Run plumego doctor for setup issues.
-Inspect the Makefile before running project commands.
+Inspect the Makefile. Use focused tests while editing. Require one make gates
+pass per final revision. Reuse an equivalent validate-diff result or let the
+designated evaluator run that gate. A dry run does not count.
 
-## Rules
-
-- Preserve `+"`net/http`"+` handler compatibility.
-- Keep route wiring explicit: one method, one path, one handler per line.
-- Decode JSON in handlers with `+"`json.NewDecoder(r.Body).Decode(&dst)`"+`.
-- Write success responses through `+"`contract.WriteResponse`"+`.
-- Write API errors through `+"`contract.WriteError`"+`.
-- Add dependencies only when the application code needs them directly.
-- Do not introduce hidden globals, `+"`init()`"+` registration, or context-based service lookup.
-- Keep middleware in the standard `+"`func(http.Handler) http.Handler`"+` shape.
-- Run `+"`make gates`"+` once before handoff. If plumego agents validate-diff already passed the same gate for this revision, reuse that result.
-
-## Project Layout
-
-- `+"`cmd/app`"+`: process entrypoint.
-- `+"`internal/app`"+`: dependency assembly and route registration.
-- `+"`internal/config`"+`: configuration loading and validation.
-- `+"`internal/handler`"+`: HTTP handlers.
-
-Prefer constructor injection and small local interfaces over package globals.
 `, name)
 }
 
