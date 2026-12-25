@@ -10,7 +10,7 @@ export M C N TITLE ID SLUG R TASK MODULE COVERAGE_FILE
 .PHONY: help validate-diff validate-diff-dry bundle $(TASK_TARGETS) \
 	gates go-gates check boundary-check api-check doc-check fmt fmt-check vet lint test test-race \
 	reference-vet reference-test stable-coverage cli-check website-check-generated \
-	upgrade-matrix website-gates website-sync setup-hooks tooling-test pre-push-check
+	upgrade-matrix upgrade-review website-gates website-sync setup-hooks tooling-test pre-push-check
 
 help: ## Show available commands
 	@awk 'BEGIN {FS = ":.*## "} /^## / {printf "\n%s\n", substr($$0, 4)} /^[a-z][a-z-]*:.*## / {printf "  %-25s %s\n", $$1, $$2}' Makefile
@@ -53,6 +53,9 @@ go-gates: ## Run root and reference Go validation used by CI
 
 pre-push-check: ## Run the same quick checks for every branch
 	$(MAKE) -j1 fmt-check vet doc-check test
+
+upgrade-review: ## Review the latest application batch against current commits and Go version
+	node internal/tools/upgrade-matrix.mjs "$(CASES)" "$(HISTORY)" --review
 
 upgrade-matrix: ## Verify independent committed applications: CASES=<directory> HISTORY=<file.jsonl>
 	node internal/tools/upgrade-matrix.mjs "$(CASES)" "$(HISTORY)"

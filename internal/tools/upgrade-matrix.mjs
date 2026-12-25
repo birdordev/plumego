@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { appendFileSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
@@ -25,7 +26,27 @@ export function compare(previous, current) {
   return { framework: baseline.framework, regression: !current.passed, deltaMs: current.ms - baseline.ms }
 }
 
-function run(directory, history) {
+const cases = [['mini-saas-api', 'mini-saas'], ['cloud-manager', 'cloud-manager']]
+
+export function review(history, framework, go, commits) {
+  const latest = history.findLast(row => row.framework === framework)
+  if (!latest?.batch || typeof latest.batch !== 'string') return { passed: false, reason: 'missing-batch' }
+  const batch = history.filter(row => row.batch === latest.batch)
+  const applications = cases.map(([app], i) => {
+    const row = batch[i]
+    if (row?.app !== app) return { app, passed: false, reason: 'missing-stage-record' }
+    if (row.framework !== framework || row.go !== go || row.commit !== commits[app]) {
+      return { app, passed: false, reason: 'revision-or-toolchain' }
+    }
+    const events = row.stages.map(stage => ({ stage, pin: row.pin }))
+    const passed = row.passed === true && stageResult(app, events, 0).passed
+    return { app, passed, rollback: row.stages.at(-1) === 'rollback' }
+  })
+  return { framework, passed: batch.length === cases.length && applications.every(row => row.passed), applications }
+}
+
+function run(directory, history, mode) {
+  assert.ok(mode === undefined || mode === '--review', 'Unknown matrix mode')
   assert.ok(directory && history, 'Expected <cases-directory> <history.jsonl>')
   const path = resolve(history)
   const framework = head(root)
@@ -35,6 +56,13 @@ function run(directory, history) {
     previous = readFileSync(path, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line))
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
+  }
+  if (mode === '--review') {
+    const commits = Object.fromEntries(cases.map(([app]) => [app, head(resolve(directory, app))]))
+    const report = review(previous, framework, go, commits)
+    console.log(JSON.stringify(report))
+    if (!report.passed) process.exitCode = 1
+    return
   }
   const snapshot = mkdtempSync(join(tmpdir(), 'plumego-framework-'))
   try {
@@ -49,7 +77,8 @@ function run(directory, history) {
 }
 
 function runCases(directory, path, previous, framework, go, snapshot) {
-  for (const [app, script] of [['mini-saas-api', 'mini-saas'], ['cloud-manager', 'cloud-manager']]) {
+  const batch = randomUUID()
+  for (const [app, script] of cases) {
     const repo = resolve(directory, app)
     const commit = head(repo)
     const start = performance.now()
@@ -60,7 +89,7 @@ function runCases(directory, path, previous, framework, go, snapshot) {
     })
     for (const line of (result.output?.[3] || '').split('\n').filter(Boolean)) events.push(JSON.parse(line))
     const summary = stageResult(app, events, result.status)
-    const row = { at: new Date().toISOString(), app, commit, framework, go, ...summary,
+    const row = { batch, at: new Date().toISOString(), app, commit, framework, go, ...summary,
       passed: summary.passed && head(root) === framework, ms: Math.round(performance.now() - start) }
     row.comparison = compare(previous, row)
     const line = JSON.stringify(row)

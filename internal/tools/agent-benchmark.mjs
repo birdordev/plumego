@@ -117,10 +117,12 @@ export function score(plan, results) {
   })
   const compare = rows => Object.fromEntries(['A', 'B'].map(group => [group, stats(rows.filter(r => r.group === group))]))
   const { A, B } = compare(runs)
+  // Historical exports without provenance remain descriptive only.
+  const formal = plan.length === 200 && runs.every(row => row.id.startsWith('full-') && row.simulate === false)
   const gain = B.first - A.first >= 0.1 - Number.EPSILON
   const saving = A.costPerSuccess > 0 && B.costPerSuccess !== null && B.costPerSuccess <= A.costPerSuccess * 0.8
   return {
-    A, B, paired: pairedOutcomes(runs), targetMet: unmetered ? null : !B.critical && (gain || (B.final >= A.final && saving)),
+    A, B, paired: pairedOutcomes(runs), targetMet: !formal ? null : !B.critical && (gain || (B.final >= A.final && saving)),
     byTask: Object.entries(Object.groupBy(runs, r => r.task)).map(([task, rows]) => ({ task, ...compare(rows), paired: pairedOutcomes(rows) })),
   }
 }

@@ -18,9 +18,9 @@ test('paired trials include failed attempts in cost and reject partial evidence'
   const allFailed = rows.map(r => ({ ...r, final: false }))
   assert.equal(score(plan, allFailed).B.costPerSuccess, null)
   const improved = rows.map(r => ({ ...r, first: r.final && r.id.includes('-B-') }))
-  assert.equal(score(plan, improved).targetMet, true)
+  assert.equal(score(plan, improved).targetMet, null)
   improved.find(r => !r.final && r.id.includes('-B-')).critical = true
-  assert.equal(score(plan, improved).targetMet, false)
+  assert.equal(score(plan, improved).B.critical, 1)
 })
 
 test('Counts must be integers, seeds isolate trials, and first-pass results may regress', () => {
@@ -111,4 +111,31 @@ test('Maintenance schedules keep five matched tasks independent of the metered f
     assert.equal(report.A.regressions, 5 * repeats)
     assert.throws(() => score(plan, samples.slice(1)))
   }
+})
+
+test('Only complete explicitly measured full runs support a decision', () => {
+  const plan = schedule('full', 'decision')
+  const rows = plan.map(({ id, group, taskNumber }) => ({
+    id, simulate: false, first: group === 'B' || taskNumber > 2, final: true,
+    critical: false, seconds: 10, tokens: 100, cost: 1, interventions: 0, unrelatedFiles: 0,
+  }))
+  const decision = () => score(plan, rows).targetMet
+  assert.equal(decision(), true)
+  const b = rows.find(row => row.id.includes('-B-'))
+  b.simulate = true
+  assert.equal(decision(), null)
+  delete b.simulate
+  assert.equal(decision(), null)
+  b.simulate = false
+  b.critical = true
+  b.final = false
+  assert.equal(decision(), false)
+  b.critical = false
+  for (const row of rows) {
+    row.first = true
+    if (row.id.includes('-B-')) row.cost = 0.5
+  }
+  assert.equal(decision(), false)
+  b.final = true
+  assert.equal(decision(), true)
 })

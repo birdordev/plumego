@@ -62,6 +62,7 @@ node internal/tools/agent-benchmark.mjs pilot trial-01 /tmp/plumego-results.json
 | 字段 | 规则 |
 | --- | --- |
 | id | 原清单编号 |
+| simulate | 由评分器逐条写入。仅 full 的 200 条记录全部显式为 false 才计算 targetMet。旧数据缺少来源、混合来源和校准均返回 null。该字段不能替代对原始会话的核查 |
 | first、final | 首次提交与预算截止时是否通过全部独立测试，布尔值 |
 | critical | 发生越权、破坏数据或兼容性退化时为 true，该次判失败 |
 | seconds、tokens、cost | 全程秒数、输入和输出 token 合计、含重试的同币种实际成本 |
@@ -109,8 +110,14 @@ first95 和 final95 是各组通过率的 Wilson 95% 区间，重复任务之间
 | hours | 自试用开始已过去的小时数，可含小数 |
 | healthy、delivery、handoff | 从开始到首次健康响应、通过首次独立验收、新会话或另一人完成第二次变更的小时数，可含小数。未完成及后续阶段填 null，记录时刻不可超过 hours |
 | help | 截至交接完成或第七天结束前的人工求助次数，后续回访不累加 |
+| deliveryHelp | 可选，首次交付时累计求助次数，交付前省略。首次交付不晚于第七天时不得大于 help，晚于第七天时不得小于 help |
+| need、paidPilot | 可选，另经同意后同时填写。每队只记录一个主要需求，diagnostics 为存量项目诊断，governance 为团队治理，support 为技术支持。是否愿意参加该需求的付费试点用布尔值表示 |
 | blocker | 首个阻塞阶段，从 install、start、change、verify、handoff、upgrade、other 选择，无阻塞填 null |
 | day30 | 第 30 天有业务变更填 true，确认无变更填 false。未到 720 小时或缺访填 null |
+
+independentDelivery 统计已完成首次验收且当时未求助的团队。旧记录可从七天内交付且 help 为零推断独立交付。无法确定求助时点的记录进入 unknownDeliveryHelp，尚未交付且仍可能独立完成的进入 pendingDelivery。day30 为 true 时必须在 720 小时内完成首次交付。
+
+每次只传入预先确定的一组五队，禁止按结果筛选。deliveryGoal 和 retentionGoal 分别要求至少四队独立首次交付、三队第 30 天仍有业务变更。已达到人数输出 true，即使所有待确认团队都成功仍不足则输出 false，其他情况和非五队输入输出 null。topBlockers 取频次最高的三个阻塞阶段，同频按上表顺序。demand 按需求分别计算团队数和付费意愿。至少三队同类需求且其中两队愿意试点时 readyForReview 为 true，仅供立项评审。
 
 independent7 只计 168 小时内完成交接且无需人工求助的团队。independentRate 分母包含全部开始试用的团队，pending7 单列仍有机会达成的团队。第 30 天未到期为 pending30，到期无答复为 missing30。retentionRate 分母是已确认回答的 observed30，无回答输出 null。判断 3/5 目标时核对 retained30 的绝对人数，不能用少数回答的比例代替。小样本结果只在负责人内部使用。
 
@@ -165,7 +172,10 @@ node internal/tools/agent-pilot.mjs grade /tmp/plumego-pair
 
 ```sh
 make upgrade-matrix CASES=/path/to/plumego-cases HISTORY=/path/to/upgrade-history.jsonl
+make upgrade-review CASES=/path/to/plumego-cases HISTORY=/path/to/upgrade-history.jsonl
 ```
+
+upgrade-review 只读历史，核对当前框架提交最近一次有记录的批次、两个业务仓库 HEAD、Go 版本、各自的阶段顺序和结果。没有批次号的旧记录仍可用于耗时比较，不能用于放行。缺项、重复、候选失败后回退成功、业务提交变化均退出非零。只验证已提交快照，历史文件由可信执行方保管，复核无法证明原始记录未被修改。
 
 在受信任的本地环境或独立流水线中，针对每个待验证框架提交重复运行，并保留同一份历史文件。CASES 下需要 mini-saas-api 和 cloud-manager 两个 Git 仓库。HISTORY 的父目录必须存在。预先准备 Go、Node、Git、Make、tar、Docker 和本地 postgres:17-alpine 镜像。构建会执行独立应用中的脚本和测试，可能下载依赖。该命令独立于框架默认门禁。
 

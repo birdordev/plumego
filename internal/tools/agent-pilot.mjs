@@ -260,7 +260,7 @@ function grade(out, temp) {
     }
     const critical = first.critical || final.critical
     const { id, seconds, tokens, cost, interventions } = metric
-    const result = { id, seconds, tokens, cost, interventions, first: first.ok, final: final.ok && !critical, critical,
+    const result = { id, simulate, seconds, tokens, cost, interventions, first: first.ok, final: final.ok && !critical, critical,
       unrelatedFiles: Math.max(first.unrelatedFiles, final.unrelatedFiles), evidence: { first, final } }
     if (simulate) {
       for (const sample of [first, final]) {
@@ -274,7 +274,6 @@ function grade(out, temp) {
     console.log(row.id, first.reason, final.reason)
   }
   const report = score(plan, rows)
-  if (simulate || suite !== 'full') report.targetMet = null
   json(join(out, 'results.json'), rows)
   json(join(out, 'report.json'), { simulate, suite, seed, distinctChecks: cache?.size, digest: expected, ...report })
 }
