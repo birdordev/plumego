@@ -359,3 +359,28 @@ func TestAccessLogRecordsMatchedRouteAfterShortWrite(t *testing.T) {
 		t.Fatalf("fields=%v body=%q", f, rec.Body.String())
 	}
 }
+
+func TestAccessLogSingleLineFields(t *testing.T) {
+	logger := newStubLogger()
+	mw, err := MiddlewareWithClientIP(Config{Logger: logger}, func(*http.Request) string { return "peer\nspoof" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/one%0D%0Atwo?token=private", nil)
+	req.Header.Set("User-Agent", "agent\x1b\u2028\u2029\u0085end")
+	mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Span-ID", "span\rspoof")
+	})).ServeHTTP(httptest.NewRecorder(), req)
+	if len(*logger.entries) != 1 {
+		t.Fatal("expected one access log")
+	}
+	fields := (*logger.entries)[0].fields
+	for k, want := range map[string]string{"path": "/one\\r\\ntwo", "user_agent": "agent    end", "client_ip": "peer\\nspoof", "span_id": "span\\rspoof"} {
+		if fields[k] != want {
+			t.Errorf("%s = %q, want %q", k, fields[k], want)
+		}
+	}
+	if req.URL.Path != "/one\r\ntwo" {
+		t.Fatal("logging mutated request path")
+	}
+}

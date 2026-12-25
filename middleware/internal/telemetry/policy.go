@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	internaltransport "github.com/birdordev/plumego/internal/httputil"
 	"github.com/birdordev/plumego/middleware/requestid"
 )
 
@@ -24,11 +25,11 @@ func MiddlewareLogFields(r *http.Request, status int, duration time.Duration) ma
 	if r == nil {
 		return fields
 	}
-	fields["method"] = r.Method
+	fields["method"] = internaltransport.LogString(r.Method)
 	if r.URL != nil {
-		fields["path"] = r.URL.Path
+		fields["path"] = internaltransport.LogString(r.URL.Path)
 	}
-	fields["request_id"] = requestid.RequestIDFromRequest(r)
+	fields["request_id"] = internaltransport.LogString(requestid.RequestIDFromRequest(r))
 	return fields
 }
 

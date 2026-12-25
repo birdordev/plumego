@@ -3,6 +3,7 @@ package messaging
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -438,14 +439,17 @@ func (s *Service) persistReceipt(operation string, receipt Receipt) {
 	if err := s.receipts.Save(receipt); err != nil && s.logger != nil {
 		channel := "unknown"
 		switch receipt.Channel {
-		case ChannelSMS, ChannelEmail:
-			channel = string(receipt.Channel)
+		case ChannelSMS:
+			channel = string(ChannelSMS)
+		case ChannelEmail:
+			channel = string(ChannelEmail)
 		}
 		// Store errors and caller-supplied identifiers may contain sensitive data.
+		digest := sha256.Sum256([]byte(receipt.ID))
 		s.logger.Warn("delivery receipt save failed", log.Fields{
 			"operation":       operation,
 			"channel":         channel,
-			"receipt_id_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(receipt.ID))),
+			"receipt_id_hash": hex.EncodeToString(digest[:]),
 		})
 	}
 }

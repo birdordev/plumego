@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"net"
 	"net/http"
 	"strings"
@@ -58,7 +59,7 @@ type ResponseRecorder struct {
 	http.ResponseWriter
 	statusCode      int
 	body            *bytes.Buffer
-	captureLimit    int64
+	captureLimit    int
 	boundedCapture  bool
 	captureExceeded bool
 	bytesWritten    int
@@ -78,7 +79,7 @@ func NewResponseRecorder(w http.ResponseWriter) *ResponseRecorder {
 func NewBoundedResponseRecorder(w http.ResponseWriter, limit int64) *ResponseRecorder {
 	r := NewResponseRecorder(w)
 	r.boundedCapture = true
-	r.captureLimit = limit
+	r.captureLimit = int(min(max(limit, 0), int64(math.MaxInt)))
 	r.captureExceeded = limit < 0
 	if r.captureExceeded {
 		r.body = nil
@@ -134,16 +135,13 @@ func (r *ResponseRecorder) Write(b []byte) (int, error) {
 	}
 
 	if r.body != nil {
-		if r.boundedCapture && int64(len(b)) > r.captureLimit-int64(r.body.Len()) {
+		if r.boundedCapture && len(b) > r.captureLimit-r.body.Len() {
 			r.body = nil
 			r.captureExceeded = true
 		} else {
-			if needed := r.body.Len() + len(b); r.boundedCapture && needed > r.body.Cap() {
-				capacity := max(int64(needed), min(int64(r.body.Cap()), r.captureLimit-int64(r.body.Cap()))+int64(r.body.Cap()))
-				if capacity > int64(int(^uint(0)>>1)) {
-					capacity = int64(needed)
-				}
-				data := make([]byte, r.body.Len(), int(capacity))
+			if r.boundedCapture && len(b) > r.body.Available() {
+				capacity := captureCapacity(r.body.Len(), r.body.Cap(), len(b), r.captureLimit)
+				data := make([]byte, r.body.Len(), capacity)
 				copy(data, r.body.Bytes())
 				*r.body = *bytes.NewBuffer(data)
 			}
@@ -153,6 +151,14 @@ func (r *ResponseRecorder) Write(b []byte) (int, error) {
 	n, err := SafeWrite(r.ResponseWriter, b)
 	r.bytesWritten += n
 	return n, err
+}
+
+// captureCapacity doubles only when the result fits within the limit.
+func captureCapacity(used, current, incoming, limit int) int {
+	if current > limit/2 || incoming > limit-used {
+		return limit
+	}
+	return max(current*2, used+incoming)
 }
 
 // StatusCode returns the recorded status code.

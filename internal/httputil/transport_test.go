@@ -533,3 +533,31 @@ func TestCopyHeadersIsolatesFieldStorage(t *testing.T) {
 		t.Fatalf("unexpected header aliasing: src=%v dst=%v", src, dst)
 	}
 }
+
+func TestCaptureCapacityNearIntLimit(t *testing.T) {
+	limit := int(^uint(0) >> 1)
+	for _, current := range []int{limit / 2, limit/2 + 1, limit - 1} {
+		if got := captureCapacity(current, current, limit-current, limit); got != limit {
+			t.Errorf("capacity = %d", got)
+		}
+	}
+}
+
+func TestBoundedCaptureForwardsOverflow(t *testing.T) {
+	dst := httptest.NewRecorder()
+	r := NewBoundedResponseRecorder(dst, 7)
+	for _, part := range []string{"abc", "de", "fg", "h", "i"} {
+		if _, err := r.Write([]byte(part)); err != nil {
+			t.Fatal(err)
+		}
+		if cap(r.Body()) > 7 {
+			t.Fatal("capacity exceeds limit")
+		}
+		if dst.Body.Len() <= 7 && string(r.Body()) != dst.Body.String() {
+			t.Fatal("capture lost bytes")
+		}
+	}
+	if !r.CaptureExceeded() || r.Body() != nil || dst.Body.String() != "abcdefghi" {
+		t.Fatal("unexpected overflow handling")
+	}
+}

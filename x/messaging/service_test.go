@@ -807,3 +807,21 @@ func TestMessagingServiceExposesReceiptStore(t *testing.T) {
 		t.Errorf("default receipt = %+v, found=%v", got, ok)
 	}
 }
+
+func TestReceiptDiagnosticUsesFixedChannel(t *testing.T) {
+	var output bytes.Buffer
+	logger := log.NewLogger(log.LoggerConfig{Format: log.LoggerFormatJSON, Output: &output, ErrorOutput: &output})
+	svc := &Service{logger: logger, receipts: receiptSaveFailureStore{}}
+	for channel, want := range map[Channel]string{"sms\r\nforged": "unknown", ChannelEmail: "email"} {
+		output.Reset()
+		id := "id\nforged"
+		svc.persistReceipt("create", Receipt{ID: id, Channel: channel})
+		var fields map[string]any
+		if err := json.Unmarshal(output.Bytes(), &fields); err != nil {
+			t.Fatal(err)
+		}
+		if fields["channel"] != want || fields["receipt_id_hash"] != fmt.Sprintf("%x", sha256.Sum256([]byte(id))) || strings.Contains(output.String(), "forged") {
+			t.Fatalf("unsafe diagnostic: %v", fields)
+		}
+	}
+}

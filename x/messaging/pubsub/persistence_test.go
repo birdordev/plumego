@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -804,5 +805,20 @@ func TestWALRangeHintRequiresMatchingFinalizedSegment(t *testing.T) {
 	}
 	if sealedWALBefore(path, 11) {
 		t.Fatal("stale range was trusted")
+	}
+}
+
+func TestOversizeWALRejectedBeforeWrite(t *testing.T) {
+	p := &PersistentPubSub{}
+	for _, topic := range []string{strings.Repeat("a", maxWALRecordSize-1), strings.Repeat("<", maxWALRecordSize/6+1)} {
+		if _, err := p.appendWAL(topic, Message{}); !errors.Is(err, ErrInvalidWALEntry) {
+			t.Fatalf("oversize topic: %v", err)
+		}
+	}
+	if _, err := p.appendWAL("topic", Message{Data: strings.Repeat("a", maxWALRecordSize)}); !errors.Is(err, ErrInvalidWALEntry) {
+		t.Fatalf("oversize message: %v", err)
+	}
+	if p.walSequence.Load() != 0 || p.walWrites.Load() != 0 {
+		t.Fatal("rejected record advanced WAL state")
 	}
 }

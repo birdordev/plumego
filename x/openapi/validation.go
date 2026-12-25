@@ -207,7 +207,7 @@ func resolveJSONPointer(value any, pointer string) (any, bool) {
 			if err != nil || index >= uint64(len(current)) || strconv.FormatUint(index, 10) != token {
 				return nil, false
 			}
-			value = current[int(index)]
+			value = current[index]
 		default:
 			return nil, false
 		}

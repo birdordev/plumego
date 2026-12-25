@@ -24,8 +24,7 @@ func Middleware(config Config) (middleware.Middleware, error) {
 	return MiddlewareWithClientIP(config, internaltransport.ClientIP)
 }
 
-// MiddlewareWithClientIP 使用显式解析器生成 client_ip 日志字段。
-// 解析器为 nil 时取直连对端地址。
+// MiddlewareWithClientIP logs the direct peer when resolve is nil.
 func MiddlewareWithClientIP(config Config, resolve func(*http.Request) string) (middleware.Middleware, error) {
 	if resolve == nil {
 		resolve = internaltransport.DirectClientIP
@@ -40,18 +39,18 @@ func MiddlewareWithClientIP(config Config, resolve func(*http.Request) string) (
 
 				fields := internaltelemetry.MiddlewareLogFields(r, metricsData.Status, metricsData.Duration)
 				fields["bytes"] = metricsData.Bytes
-				fields["user_agent"] = metricsData.UserAgent
-				fields["client_ip"] = resolve(r)
+				fields["user_agent"] = internaltransport.LogString(metricsData.UserAgent)
+				fields["client_ip"] = internaltransport.LogString(resolve(r))
 				if metricsData.Route != "" {
-					fields["route"] = metricsData.Route
+					fields["route"] = internaltransport.LogString(metricsData.Route)
 				}
 				if rc.RouteName != "" {
-					fields["route_name"] = rc.RouteName
+					fields["route_name"] = internaltransport.LogString(rc.RouteName)
 				}
 				if headerSpanID := recorder.Header().Get(internaltelemetry.SpanIDHeader); headerSpanID != "" {
-					fields["span_id"] = headerSpanID
+					fields["span_id"] = internaltransport.LogString(headerSpanID)
 				} else if spanID := contract.TraceSpanIDFromContext(r.Context()); spanID != "" {
-					fields["span_id"] = spanID
+					fields["span_id"] = internaltransport.LogString(spanID)
 				}
 
 				config.Logger.Info("request completed", log.Fields(internaltelemetry.RedactOwnedFields(fields)))

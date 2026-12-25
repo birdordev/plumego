@@ -12,6 +12,8 @@ import "github.com/birdordev/plumego/middleware/accesslog"
 
 `accesslog.Middleware` captures request metadata (method, path, status code, duration, bytes sent, client IP, user agent) and emits a structured log entry via a `log.StructuredLogger`.
 
+Request metadata is normalized before logging. Carriage returns and newlines become visible escape sequences. Other control characters and Unicode line and paragraph separators become spaces. The request itself is unchanged.
+
 ## Exports
 
 | Symbol | Description |

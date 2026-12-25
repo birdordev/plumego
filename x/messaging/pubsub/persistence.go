@@ -411,6 +411,8 @@ func (pps *PersistentPubSub) replayWALFile(path string, startSeq uint64) error {
 	return nil
 }
 
+const maxWALRecordSize = 10 << 20
+
 // readWALEntry reads a single WAL entry
 func (pps *PersistentPubSub) readWALEntry(r *bufio.Reader) (*walEntry, error) {
 	// Read length prefix
@@ -419,7 +421,7 @@ func (pps *PersistentPubSub) readWALEntry(r *bufio.Reader) (*walEntry, error) {
 		return nil, err
 	}
 
-	if length > 10<<20 { // Max 10MB per entry
+	if length > maxWALRecordSize {
 		return nil, ErrInvalidWALEntry
 	}
 
@@ -511,7 +513,7 @@ func (pps *PersistentPubSub) appendWAL(topic string, msg Message) (uint64, error
 	}
 
 	// Create entry
-	seq := pps.walSequence.Add(1)
+	seq := pps.walSequence.Load() + 1
 	entry := walEntry{
 		Sequence:  seq,
 		Timestamp: time.Now(),
@@ -535,6 +537,7 @@ func (pps *PersistentPubSub) appendWAL(topic string, msg Message) (uint64, error
 		return 0, err
 	}
 
+	pps.walSequence.Store(seq)
 	pps.walWrites.Add(1)
 	pps.walBytesWrite.Add(int64(4 + len(entryData)))
 
@@ -555,6 +558,9 @@ func (pps *PersistentPubSub) appendWAL(topic string, msg Message) (uint64, error
 // encodeWALRecord reuses the encoded message, timestamp and topic for
 // the historical CRC envelope and the persisted record.
 func encodeWALRecord(entry walEntry) ([]byte, error) {
+	if len(entry.Topic) > maxWALRecordSize {
+		return nil, ErrInvalidWALEntry
+	}
 	message, err := json.Marshal(entry.Message)
 	if err != nil {
 		return nil, err
@@ -568,7 +574,17 @@ func encodeWALRecord(entry walEntry) ([]byte, error) {
 		return nil, err
 	}
 
-	prefix := make([]byte, 0, len(topic)+len(stamp)+80)
+	// Bound each addition before reserving space. The envelope allowance
+	// is a capacity hint only. Check the exact wire size after encoding.
+	if len(topic) > maxWALRecordSize || len(stamp) > maxWALRecordSize || len(message) > maxWALRecordSize {
+		return nil, ErrInvalidWALEntry
+	}
+	metadataSize := len(topic) + len(stamp)
+	recordSize := metadataSize + len(message)
+	if recordSize > maxWALRecordSize {
+		return nil, ErrInvalidWALEntry
+	}
+	prefix := make([]byte, 0, metadataSize+80)
 	prefix = append(prefix, `{"Sequence":`...)
 	prefix = strconv.AppendUint(prefix, entry.Sequence, 10)
 	prefix = append(prefix, `,"Timestamp":`...)
@@ -579,7 +595,7 @@ func encodeWALRecord(entry walEntry) ([]byte, error) {
 	crc := crc32.Update(crc32.ChecksumIEEE(prefix), crc32.IEEETable, message)
 	crc = crc32.Update(crc, crc32.IEEETable, []byte{'}'})
 
-	record := make([]byte, 0, len(topic)+len(stamp)+len(message)+80)
+	record := make([]byte, 0, recordSize+80)
 	record = append(record, `{"seq":`...)
 	record = strconv.AppendUint(record, entry.Sequence, 10)
 	record = append(record, `,"ts":`...)
@@ -590,6 +606,9 @@ func encodeWALRecord(entry walEntry) ([]byte, error) {
 	record = append(record, message...)
 	record = append(record, `,"crc":`...)
 	record = strconv.AppendUint(record, uint64(crc), 10)
+	if len(record) >= maxWALRecordSize {
+		return nil, ErrInvalidWALEntry
+	}
 	return append(record, '}'), nil
 }
 

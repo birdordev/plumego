@@ -177,6 +177,8 @@ Validate narrow webhook work with:
 
 Inbound GitHub and Stripe publish failures return the canonical generic internal error. Logs retain the error type, topic, and event ID, but exclude the publisher's error text, which may contain backend credentials or payload data. Custom logging backends must safely encode these original field values according to the `log.StructuredLogger` contract.
 
+Persistent PubSub rejects encoded WAL records larger than 10 MiB with `ErrInvalidWALEntry` before writing or publishing. The limit includes the JSON envelope and checksum and excludes the four-byte length prefix. It does not apply to `DurabilityNone`.
+
 Concurrent synchronous PubSub publications can share a WAL file sync. They
 return success only after the sync covers their record. PostgreSQL task
 reservation selects and leases eligible rows in the same statement, within
