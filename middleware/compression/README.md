@@ -45,3 +45,28 @@ app.Use(compression.Middleware(compression.DefaultConfig()))
   handling. A gzip stream that already started is finalized.
 - If the underlying writer has no flush capability, an uncommitted
   response stays eligible for compression after Flush returns unsupported.
+
+## Selecting endpoints
+
+Keep fixed small responses outside the compression wrapper. Wrap only handlers
+whose measured traffic benefits from compression. Avoid stacking this wrapper
+with proxy compression. For example, given two standard HTTP handlers:
+
+```go
+mux := http.NewServeMux()
+mux.Handle("GET /ready", ready)
+mux.Handle("GET /reports", compression.Middleware(compression.DefaultConfig())(reports))
+```
+
+Run the following from the repository root. The matrix varies input size,
+repetition, write count and parallelism. It verifies decompressed output and
+reports encoded body bytes without HTTP framing.
+
+```sh
+go test ./middleware/compression -run '^$' -bench CompressionMatrix -cpu=1,4 -benchmem -benchtime=50ms -count=10
+```
+
+On an M1 Pro with Go 1.26.0, four workers and one write, the 64-byte
+repetitive fixture compressed to 27 bytes and the mixed fixture grew to
+88 bytes. The 512-byte mixed fixture saved 37 bytes. Include header cost,
+available bandwidth and CPU budget when deciding where to enable gzip.

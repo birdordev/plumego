@@ -54,7 +54,7 @@ func Middleware(opts ...Option) middleware.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id := EnsureRequestID(r, cfg.generate)
-			r = AttachRequestID(w, r, id, cfg.includeInRequest)
+			r = attachAcceptedID(w, r, id, cfg.includeInRequest)
 			next.ServeHTTP(w, r)
 		})
 	}

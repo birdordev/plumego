@@ -191,53 +191,112 @@ func benchmarkRouteMatch(b *testing.B, tc routeBenchCase) {
 	})
 }
 
-// benchmarkRouteScale registers n routes and times a dispatch to the last one.
-func benchmarkRouteScale(b *testing.B, n int) {
-	b.Helper()
-
-	b.Run("plumego", func(b *testing.B) {
+// scaleHandler checks the selected resource and the extracted parameter.
+func scaleHandler(t testing.TB, framework string, n int) http.Handler {
+	t.Helper()
+	var handler http.Handler
+	var add func(string, func(http.ResponseWriter, *http.Request, string))
+	switch framework {
+	case "plumego", "frozen":
 		r := router.NewRouter()
-		for i := range n {
-			if err := r.AddRoute(http.MethodGet, routeScalePath(i), benchmarkNoOpHandler()); err != nil {
-				b.Fatalf("add route: %v", err)
+		handler = r
+		add = func(prefix string, check func(http.ResponseWriter, *http.Request, string)) {
+			if err := r.AddRoute("GET", prefix+":id", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { check(w, req, router.Param(req, "id")) })); err != nil {
+				t.Fatal(err)
 			}
 		}
-		runHandlerBenchmark(b, r, routeScalePath(n-1), http.StatusNoContent)
-	})
-
-	b.Run("chi", func(b *testing.B) {
+		if framework == "frozen" {
+			defer r.Freeze()
+		}
+	case "chi":
 		r := chi.NewRouter()
-		for i := range n {
-			r.Method(http.MethodGet, routeScalePath(i), benchmarkNoOpHandler())
+		handler = r
+		add = func(prefix string, check func(http.ResponseWriter, *http.Request, string)) {
+			r.Get(prefix+"{id}", func(w http.ResponseWriter, req *http.Request) { check(w, req, chi.URLParam(req, "id")) })
 		}
-		runHandlerBenchmark(b, r, routeScalePath(n-1), http.StatusNoContent)
-	})
-
-	b.Run("gin", func(b *testing.B) {
+	case "gin":
 		r := gin.New()
-		for i := range n {
-			idx := i
-			r.GET(routeScalePath(idx), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		handler = r
+		add = func(prefix string, check func(http.ResponseWriter, *http.Request, string)) {
+			r.GET(prefix+":id", func(c *gin.Context) { check(c.Writer, c.Request, c.Param("id")) })
 		}
-		runHandlerBenchmark(b, r, routeScalePath(n-1), http.StatusNoContent)
-	})
-
-	b.Run("echo", func(b *testing.B) {
-		e := echo.New()
-		for i := range n {
-			idx := i
-			e.GET(routeScalePath(idx), func(c echo.Context) error {
-				_ = idx
-				return c.NoContent(http.StatusNoContent)
-			})
+	case "echo":
+		r := echo.New()
+		handler = r
+		add = func(prefix string, check func(http.ResponseWriter, *http.Request, string)) {
+			r.GET(prefix+":id", func(c echo.Context) error { check(c.Response(), c.Request(), c.Param("id")); return nil })
 		}
-		runHandlerBenchmark(b, e, routeScalePath(n-1), http.StatusNoContent)
-	})
+	default:
+		t.Fatal(framework)
+	}
+	for i := range n {
+		prefix := resourcePrefix(i)
+		add(prefix, func(w http.ResponseWriter, req *http.Request, id string) {
+			if len(req.URL.Path) <= len(prefix) || req.URL.Path[:len(prefix)] != prefix || req.URL.Path[len(prefix):] != id {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+	}
+	return handler
 }
 
-// routeScalePath returns a unique parameterized path for route-table scale tests.
-func routeScalePath(i int) string {
-	return "/api/v1/resource" + strconv.Itoa(i) + "/items/:id"
+func resourcePrefix(i int) string { return "/api/v1/resource" + strconv.Itoa(i) + "/items/" }
+
+func TestScaleRoutes(t *testing.T) {
+	for _, framework := range []string{"plumego", "frozen", "chi", "gin", "echo"} {
+		for _, n := range []int{100, 500} {
+			h := scaleHandler(t, framework, n)
+			for _, i := range []int{0, n - 1, n} {
+				for _, id := range []string{"42", "12345"} {
+					rec := httptest.NewRecorder()
+					h.ServeHTTP(rec, httptest.NewRequest("GET", resourcePrefix(i)+id, nil))
+					want := 204
+					if i == n {
+						want = 404
+					}
+					if rec.Code != want {
+						t.Fatalf("%s resource %d: got %d want %d", framework, i, rec.Code, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+func benchmarkRouteScale(b *testing.B, n int) {
+	for _, framework := range []string{"plumego", "frozen", "chi", "gin", "echo"} {
+		for _, count := range []int{1, 256} {
+			for _, mode := range []string{"dispatch", "construct"} {
+				b.Run(framework+"/"+strconv.Itoa(count)+"/"+mode, func(b *testing.B) {
+					h := scaleHandler(b, framework, n)
+					requests := make([]*http.Request, count)
+					for i := range requests {
+						requests[i] = httptest.NewRequest("GET", resourcePrefix(n-1)+strconv.Itoa(1000+i), nil)
+					}
+					w := httptest.NewRecorder()
+					b.ReportAllocs()
+					i := 0
+					for b.Loop() {
+						req := requests[i%count]
+						i++
+						if mode == "construct" {
+							req = httptest.NewRequest("GET", req.URL.Path, nil)
+							w = httptest.NewRecorder()
+						} else {
+							*w = httptest.ResponseRecorder{Body: w.Body}
+							w.Body.Reset()
+						}
+						h.ServeHTTP(w, req)
+						if w.Code != 204 {
+							b.Fatal(w.Code)
+						}
+					}
+				})
+			}
+		}
+	}
 }
 
 func runHandlerBenchmark(b *testing.B, h http.Handler, requestPath string, wantStatus int) {

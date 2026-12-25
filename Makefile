@@ -70,13 +70,20 @@ upgrade-review: ## Review the latest application batch against current commits a
 upgrade-matrix: ## Verify independent committed applications: CASES=<directory> HISTORY=<file.jsonl>
 	node internal/tools/upgrade-matrix.mjs "$(CASES)" "$(HISTORY)"
 
+.PHONY: performance
+performance: ## Compare this checkout with BASE_DIR and emit JSON
+	@node internal/tools/performance.mjs "$(BASE_DIR)"
+
 tooling-test: ## Test repository command orchestration in isolation
-	node --test --test-concurrency=2 internal/tools/agent-usage.test.mjs internal/tools/agent-calibration.test.mjs internal/tools/upgrade-matrix.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
+	node --test --test-concurrency=2 internal/tools/performance.test.mjs internal/tools/agent-usage.test.mjs internal/tools/agent-calibration.test.mjs internal/tools/upgrade-matrix.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
 		reference/with-scheduler/release-gate.test.mjs reference/with-scheduler/certify-capacity.test.mjs
 
+# Optional per-command timings. Default gates launch Go directly.
+gate_go = $(if $(filter 1,$(GATE_TIMING)),node "$(CURDIR)/internal/tools/gate-timing.mjs" "$(1)",go)
+
 boundary-check: ## Validate repository boundaries and manifests
-	@set -e; for check in $(BOUNDARY_CHECKS); do go run ./internal/checks/$$check; done
-	go run ./internal/checks/deprecation-inventory -strict
+	@set -e; for check in $(BOUNDARY_CHECKS); do $(call gate_go,$$check) run ./internal/checks/$$check; done
+	$(call gate_go,deprecation-inventory) run ./internal/checks/deprecation-inventory -strict
 
 api-check: ## Compare stable module API snapshots
 	go run ./internal/checks/extension-api-snapshot -check-stable
@@ -89,7 +96,7 @@ reference-test: ## Test standalone reference modules
 reference-vet reference-test:
 	@set -e; for mod in reference/*/go.mod; do \
 	  dir=$$(dirname "$$mod"); echo "==> $$dir"; \
-	  go -C "$$dir" $(patsubst reference-%,%,$@) ./...; \
+	  $(call gate_go,$@/$$dir) -C "$$dir" $(patsubst reference-%,%,$@) ./...; \
 	done
 
 stable-coverage: ## Require 90% stable coverage; optionally save COVERAGE_FILE=<path>
@@ -105,9 +112,9 @@ stable-coverage: ## Require 90% stable coverage; optionally save COVERAGE_FILE=<
 # Separate service builds from the rest of the package's timeout budget.
 CLI_SERVICE_TESTS := ^TestCLI_(GeneratedCanonicalProjectStableWorkflow|GeneratedRESTProjectStrictWorkflow|GenerateSpecWritesJSONAndYAML)$$
 cli-check: ## Run CLI vet and race tests
-	cd cmd/plumego && go vet ./...
-	cd cmd/plumego && go test -race -timeout 60s -skip '$(CLI_SERVICE_TESTS)' ./...
-	cd cmd/plumego && go test -race -timeout 60s -run '$(CLI_SERVICE_TESTS)' ./commands
+	cd cmd/plumego && $(call gate_go,cli-vet) vet ./...
+	cd cmd/plumego && $(call gate_go,cli-race) test -race -timeout 60s -skip '$(CLI_SERVICE_TESTS)' ./...
+	cd cmd/plumego && $(call gate_go,cli-service) test -race -timeout 60s -run '$(CLI_SERVICE_TESTS)' ./commands
 
 ## Documentation website
 website-sync: ## Regenerate website data (does not stage files)

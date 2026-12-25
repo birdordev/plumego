@@ -28,6 +28,14 @@ func AttachRequestID(w http.ResponseWriter, r *http.Request, id string, includeI
 	if id == "" {
 		return r
 	}
+	return attachAcceptedID(w, r, id, includeInRequest)
+}
+
+// attachAcceptedID receives a canonical ID from EnsureRequestID or AttachRequestID.
+func attachAcceptedID(w http.ResponseWriter, r *http.Request, id string, includeInRequest bool) *http.Request {
+	if r == nil {
+		return nil
+	}
 	ctx := contract.WithRequestID(r.Context(), id)
 	r = r.WithContext(ctx)
 	if includeInRequest {

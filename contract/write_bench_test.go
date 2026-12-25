@@ -76,3 +76,17 @@ func BenchmarkWriteJSONDirect(b *testing.B) {
 		_ = writeJSON(w, http.StatusOK, p)
 	}
 }
+
+func BenchmarkWriteResponseIsolated(b *testing.B) {
+	data := map[string]any{"status": "ok"}
+	req := httptest.NewRequest("GET", "/test", nil)
+	w := httptest.NewRecorder()
+	b.ReportAllocs()
+	for b.Loop() {
+		*w = httptest.ResponseRecorder{Body: w.Body}
+		w.Body.Reset()
+		if err := WriteResponse(w, req, 200, data, nil); err != nil || w.Code != 200 || w.Body.Len() == 0 {
+			b.Fatalf("response status %d: %v", w.Code, err)
+		}
+	}
+}

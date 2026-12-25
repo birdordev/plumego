@@ -1,9 +1,14 @@
 package router
 
 import (
+	"context"
 	"hash/maphash"
+	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
+
+	"github.com/birdordev/plumego/contract"
 )
 
 type matchCacheKey struct {
@@ -22,8 +27,12 @@ type matchCache struct {
 	ring      []matchCacheKey // circular FIFO insertion-order buffer
 	head      int             // index of the oldest entry
 	size      int             // number of live entries
-	admission *[128]uint64
-	seed      maphash.Seed
+	admission atomic.Pointer[admissionFilter]
+}
+
+type admissionFilter struct {
+	slots [128]atomic.Uint64
+	seed  maphash.Seed
 }
 
 // newMatchCache creates a new route cache with the given capacity.
@@ -57,25 +66,50 @@ func (rc *matchCache) Set(key matchCacheKey, value *matchResult) {
 
 // storeMatch uses bounded repeated-use admission for dynamic paths under pressure.
 func (rc *matchCache) storeMatch(key matchCacheKey, value *matchResult, dynamic bool) {
+	// Rejected scans never acquire the FIFO write lock. Clear replaces the
+	// filter, so a concurrent observation cannot repopulate the next generation.
+	filter := rc.admission.Load()
+	if dynamic && filter != nil {
+		hash := (maphash.String(filter.seed, key.path) ^ maphash.String(filter.seed, key.method)) | 1<<63
+		slot := &filter.slots[hash%uint64(len(filter.slots))]
+		if slot.Swap(hash) != hash {
+			return
+		}
+		slot.CompareAndSwap(hash, 0)
+	}
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
 	if _, exists := rc.data[key]; exists {
 		return
 	}
-	if dynamic && rc.size >= rc.capacity {
-		if rc.admission == nil {
-			rc.admission = new([128]uint64)
-			rc.seed = maphash.MakeSeed()
-		}
-		hash := (maphash.String(rc.seed, key.path) ^ maphash.String(rc.seed, key.method)) | 1<<63
-		slot := &rc.admission[hash%uint64(len(rc.admission))]
-		if *slot != hash {
-			*slot = hash
-			return
-		}
-		*slot = 0
+	if dynamic && rc.admission.Load() != filter {
+		return
+	}
+
+	// HTTP methods and path segments can both alias an entire request line.
+	// Detach only admitted, unpublished matches before handing them to readers.
+	switch key.method {
+	case http.MethodGet:
+		key.method = http.MethodGet
+	case http.MethodHead:
+		key.method = http.MethodHead
+	default:
+		key.method = strings.Clone(key.method)
+	}
+	if value.RouteMethod == key.method {
+		value.RouteMethod = key.method
 	}
 	key.path = strings.Clone(key.path)
+	if len(value.paramKeys) > 0 {
+		ctx := contract.WithRouteState(context.Background(), &value.routeState)
+		var owned contract.RouteState
+		owned.SetPattern(value.RoutePattern)
+		owned.SetName(value.RouteName)
+		for _, name := range value.paramKeys {
+			owned.AddParam(name, strings.Clone(contract.RequestParamFromContext(ctx, name)))
+		}
+		value.routeState = owned
+	}
 	rc.setLocked(key, value)
 }
 
@@ -99,6 +133,9 @@ func (rc *matchCache) setLocked(key matchCacheKey, value *matchResult) {
 	tail := (rc.head + rc.size) % rc.capacity
 	rc.ring[tail] = key
 	rc.size++
+	if rc.size == rc.capacity {
+		rc.admission.Store(&admissionFilter{seed: maphash.MakeSeed()})
+	}
 	rc.data[key] = value
 }
 
@@ -111,9 +148,7 @@ func (rc *matchCache) Clear() {
 	}
 	clear(rc.data)
 	clear(rc.ring)
-	if rc.admission != nil {
-		clear(rc.admission[:])
-	}
+	rc.admission.Store(nil)
 	rc.head = 0
 	rc.size = 0
 }

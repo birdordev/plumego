@@ -12,7 +12,7 @@ function workspace(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'plumego-make-test-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const callLog = join(root, 'calls')
-  const env = { ...process.env, PATH: join(root, 'bin') + ':' + process.env.PATH, CALLS: callLog, FAIL_PATTERN: '' }
+  const env = { ...process.env, PATH: join(root, 'bin') + ':' + process.env.PATH, CALLS: callLog, FAIL_PATTERN: '', GATE_TIMING: '', MAKEFLAGS: '', MAKEOVERRIDES: '' }
   function write(path, content = '', mode) {
     const destination = join(root, path)
     mkdirSync(dirname(destination), { recursive: true })
@@ -250,4 +250,19 @@ test('website sync does not stage generated changes', (t) => {
   w.stub('bin/git', 'echo "unexpected git operation" >&2; exit 1')
   w.make('website-sync')
   assert.deepEqual(w.calls(), ['sync'])
+})
+
+test('detailed gate timings retain cache counts and stop on command failure', t => {
+  const w = workspace(t)
+  w.copy('internal/tools/gate-timing.mjs')
+  w.stub('bin/node', 'exec "' + process.execPath + '" "$@"')
+  w.write('reference/first/go.mod')
+  w.stub('bin/go', 'printf "ok  sample  (cached)\\n"')
+  const report = w.make('reference-test', 'GATE_TIMING=1')
+  assert.match(report, /"step":"reference-test\/reference\/first"/)
+  assert.match(report, /"passed":1,"cached":1/)
+  w.stub('bin/go', 'exit 7')
+  const failed = w.make('boundary-check', 'GATE_TIMING=1', false)
+  assert.match(failed, /"step":"dependency-rules".*"status":7/)
+  assert.doesNotMatch(failed, /"step":"cross-extension-deps"/)
 })

@@ -16,7 +16,7 @@ type BufferedResponseRecorder struct {
 	statusCode     int
 	header         http.Header
 	committed      http.Header
-	body           *bytes.Buffer
+	body           bytes.Buffer
 	bytesWritten   int
 	written        bool
 	maxBytes       int
@@ -43,7 +43,6 @@ func newBufferedResponseRecorder(w http.ResponseWriter, maxBytes int) *BufferedR
 		responseWriter: w,
 		statusCode:     http.StatusOK,
 		header:         make(http.Header),
-		body:           &bytes.Buffer{},
 		maxBytes:       maxBytes,
 	}
 }
@@ -109,7 +108,7 @@ func (r *BufferedResponseRecorder) StatusCode() int {
 
 // Body returns the recorded response body bytes.
 func (r *BufferedResponseRecorder) Body() []byte {
-	if r == nil || r.body == nil {
+	if r == nil {
 		return nil
 	}
 	return r.body.Bytes()
@@ -130,7 +129,7 @@ func (r *BufferedResponseRecorder) Overflowed() bool {
 
 // Len returns the current captured body size in bytes.
 func (r *BufferedResponseRecorder) Len() int {
-	if r == nil || r.body == nil {
+	if r == nil {
 		return 0
 	}
 	return r.body.Len()
@@ -138,10 +137,10 @@ func (r *BufferedResponseRecorder) Len() int {
 
 // ClearBody releases the captured body storage and clears the captured byte count.
 func (r *BufferedResponseRecorder) ClearBody() {
-	if r == nil || r.body == nil {
+	if r == nil {
 		return
 	}
-	*r.body = bytes.Buffer{}
+	r.body = bytes.Buffer{}
 	r.bytesWritten = 0
 }
 

@@ -170,6 +170,35 @@ jobs:
       - name: Validate website
         run: make website-gates
 
+  performance-comparison:
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'benchmark')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .baseline
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Compare alternating samples
+        run: make performance BASE_DIR=.baseline > performance.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: performance-comparison
+          path: performance.json
+
   benchmark-quality-gates:
     if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'benchmark')
     runs-on: ubuntu-latest
@@ -191,7 +220,13 @@ jobs:
         working-directory: reference/benchmark
         run: |
           set -euo pipefail
-          go test -bench=. -benchmem -count=3 -timeout 180s ./... 2>&1 | tee benchmark.txt
+          go test -bench=. -benchmem -benchtime=300ms -count=3 -timeout 300s ./... 2>&1 | tee benchmark.txt
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: framework-benchmarks
+          path: reference/benchmark/benchmark.txt
 
       - name: Comment benchmark results
         uses: actions/github-script@v9

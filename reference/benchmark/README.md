@@ -5,7 +5,7 @@ It keeps comparison-only dependencies (chi, gin, echo) out of the main module.
 
 ## Prerequisites
 
-- Go 1.24 or newer.
+- Go 1.26 or newer.
 - A source checkout of `github.com/birdordev/plumego`.
 
 ## Run
@@ -38,12 +38,17 @@ BenchmarkRouterMultiParam/{framework}
 
 ### Router — route table scale
 
-Registers 100 or 500 routes and dispatches to the last one. Verifies that
-lookup time does not degrade significantly with larger route tables.
+Registers 100 or 500 resources with native parameter syntax. Each handler
+checks the selected resource and extracted ID against the concrete request.
+The regular test also rejects a nonexistent resource. The scale matrix names
+each framework (including mutable and frozen Plumego), ID count (1 or 256),
+and mode. Dispatch reuses prebuilt requests and resets the entire recorder.
+Construct creates both fixtures per iteration. Run the two modes separately
+when comparing framework overhead and fixture cost.
 
-```
-BenchmarkRouterScale100/{framework}
-BenchmarkRouterScale500/{framework}
+```sh
+go test -run TestScaleRoutes -bench 'RouterScale.*/.*/.*/dispatch$' -benchmem -count=5
+go test -run TestScaleRoutes -bench 'RouterScale.*/.*/.*/construct$' -benchmem -count=5
 ```
 
 ### Router — parallel throughput
