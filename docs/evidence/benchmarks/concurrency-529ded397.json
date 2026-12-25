@@ -1,0 +1,1669 @@
+{
+  "base": "529ded397",
+  "candidate": "local working tree",
+  "go": "go1.26.0 darwin/arm64",
+  "cpu": "Apple M1 Pro",
+  "procs": 4,
+  "pairs": 10,
+  "order": "base first on odd rounds, candidate first on even rounds",
+  "http": {
+    "columns": [
+      "base p50 ns",
+      "base p95 ns",
+      "base p99 ns",
+      "base elapsed ns",
+      "candidate p50 ns",
+      "candidate p95 ns",
+      "candidate p99 ns",
+      "candidate elapsed ns"
+    ],
+    "requestsPerRound": 4096,
+    "rows": {
+      "gzip=false clients=32": [
+        [1665375,4204000,9122458,271150583,1623625,3297166,4798750,228127167],
+        [1648666,4112792,5608917,250802000,1660833,2979000,3892750,222951875],
+        [1703042,2800833,3535750,223994958,1530167,3675708,5286625,229314666],
+        [1680542,5461042,10736667,285975708,1615708,3538750,4494375,235484875],
+        [1523833,3754833,5272000,231485750,1624417,3519916,5058250,231189458],
+        [1666541,25761959,155363291,1000662500,1588750,3192417,4439833,224946500],
+        [2206208,27742625,77671750,857344125,2003959,57457458,146284500,1260283583],
+        [1732792,6980708,27759041,369828625,1764791,51243417,132622709,964714667],
+        [1660458,2843833,3869875,221977625,1712417,3494833,6214542,244414916],
+        [1645416,3306958,5134250,228660916,1655250,2992209,3869833,222431375]
+      ],
+      "gzip=false clients=96": [
+        [5604625,15419292,20574875,290556042,4922791,8437292,10796125,232567541],
+        [4933167,10003375,13004792,234048000,5078167,8187000,9079625,230723500],
+        [5734042,14727333,20107459,296368625,4938750,10026667,14423958,231648500],
+        [5296000,28545916,441341792,775154625,5022625,12156958,17029459,249313333],
+        [5477083,78752417,371270042,848096708,5191875,23895042,566564792,871152334],
+        [5319625,12608333,16732708,251144750,5093459,17497333,673437375,934455708],
+        [4959125,11947708,16336666,248862458,5570042,12473708,16827208,267146375],
+        [5121500,7727042,8947583,226986916,5268333,11510292,16385166,249136167],
+        [4788833,9381375,23260500,237368084,5318750,9320833,19048458,243939042],
+        [5682583,116836125,749387375,1393392333,5256708,10641959,14404584,238224417]
+      ],
+      "gzip=true clients=32": [
+        [1380166,9961292,19746000,303750584,1324375,4227583,6248959,220894541],
+        [1199709,3086917,4622625,189337584,1295667,3238042,4695208,197019958],
+        [1663708,5099084,7387000,271527083,2167375,39837583,101552875,1123721333],
+        [1568875,4089334,5260625,237882875,1477333,6995166,113672167,706208125],
+        [1334792,3777584,5380500,213736041,1336208,3839916,5670583,214465667],
+        [1375417,3826959,8303208,229315584,1744334,5726209,10951750,292291250],
+        [1640625,17873916,186267167,1038154167,1274916,2928792,4072167,188664666],
+        [1188250,3749334,5909959,205045417,1445291,4061541,5886958,233383875],
+        [1115333,2422292,3183209,161825750,1687750,68362667,187860917,1504823125],
+        [1450583,3762125,5420417,222416708,1353875,61539167,198898667,1370354958]
+      ],
+      "gzip=true clients=96": [
+        [3949000,11083041,14991625,210066708,4667375,26425750,119434000,368712208],
+        [4734250,28581375,192815458,482827291,4441167,12793542,151548958,402265709],
+        [4977584,10465583,108839166,324281709,5310375,12421625,15707792,271463875],
+        [4856250,9641083,13186250,223590917,4469083,8451375,12378750,204037125],
+        [5006875,11360125,15795167,249280292,4226041,6902291,9046125,188614958],
+        [5758792,19318375,58820125,444801709,3990542,6527333,8629583,177111083],
+        [4979500,65921042,98669625,524781625,4985584,9319709,14269000,222547166],
+        [4512542,182982958,766903958,1307582625,5174458,120929875,711175375,1238581333],
+        [4356333,86857834,878174916,1295891250,4094042,12153042,20644208,221282917],
+        [6162875,18114375,35061500,333825583,4259500,7684750,10346166,193816583]
+      ]
+    }
+  },
+  "benchmarks": {
+    "columns": [
+      "base ns/op",
+      "base B/op",
+      "base allocs/op",
+      "candidate ns/op",
+      "candidate B/op",
+      "candidate allocs/op"
+    ],
+    "benchtime": "250ms",
+    "rows": {
+      "BenchmarkPressure/Timeout/128": [
+        [2125,2128,19,1818,1888,17],
+        [1773,2128,19,1813,1888,17],
+        [1904,2128,19,1546,1888,17],
+        [1410,2128,19,1756,1888,17],
+        [1380,2128,19,1009,1888,17],
+        [1427,2128,19,1184,1888,17],
+        [1302,2128,19,1179,1888,17],
+        [1184,2128,19,1129,1888,17],
+        [1147,2128,19,1326,1888,17],
+        [1351,2128,19,1089,1888,17]
+      ],
+      "BenchmarkPressure/Gzip/128": [
+        [51185,2022,20,11023,1700,15],
+        [10999,1749,20,10762,1736,15],
+        [10115,1794,20,9899,1531,15],
+        [7640,1594,20,8236,1514,15],
+        [10481,1635,20,7800,1522,15],
+        [8503,1673,20,9252,1473,15],
+        [9369,1623,20,7674,1447,15],
+        [8571,1676,20,8315,1667,15],
+        [7519,1710,20,7619,1546,15],
+        [8104,1617,20,7474,1531,15]
+      ],
+      "BenchmarkPressure/Timeout/16384": [
+        [12879,18384,19,3277,1892,17],
+        [4399,18384,19,1869,1893,17],
+        [4496,18384,19,2438,1893,17],
+        [5077,18384,19,1597,1892,17],
+        [5042,18384,19,1180,1891,17],
+        [5336,18384,19,1465,1892,17],
+        [5641,18384,19,1147,1892,17],
+        [3878,18384,19,1367,1892,17],
+        [4219,18384,19,1630,1892,17],
+        [4938,18384,19,1300,1892,17]
+      ],
+      "BenchmarkPressure/Gzip/16384": [
+        [37275,2495,20,22344,1745,15],
+        [15682,2095,20,26295,1932,15],
+        [16634,2019,20,56076,2461,15],
+        [16239,1849,20,20144,2138,15],
+        [14011,1884,20,15242,1748,15],
+        [16643,2116,20,41956,2160,15],
+        [14711,2066,20,14964,1906,15],
+        [14182,1869,20,18921,2259,15],
+        [18980,2058,20,15925,1755,15],
+        [17357,2145,20,18589,1958,15]
+      ],
+      "BenchmarkDispatch/1": [
+        [168.3,368,2,182.9,368,2],
+        [206.6,368,2,209,368,2],
+        [314.8,368,2,282.6,368,2],
+        [273.4,368,2,178.5,368,2],
+        [183.8,368,2,290.6,368,2],
+        [216.9,368,2,156.1,368,2],
+        [232.5,368,2,183.1,368,2],
+        [174.5,368,2,231.6,368,2],
+        [168,368,2,170.4,368,2],
+        [121.7,368,2,202.9,368,2]
+      ],
+      "BenchmarkDispatch/4096": [
+        [578.8,782,3,399,774,2],
+        [1185,778,3,421.5,775,2],
+        [931.3,779,3,407.3,775,2],
+        [707.1,780,3,566.1,775,2],
+        [623.8,780,3,562,775,2],
+        [795.3,779,3,357.9,774,2],
+        [718.8,778,3,444.5,775,2],
+        [645.8,781,3,420.1,775,2],
+        [562.1,782,3,423,775,2],
+        [540,782,3,339.2,774,2]
+      ],
+      "BenchmarkDispatch/mixed": [
+        [322.4,409,2,356.6,409,2],
+        [284.8,410,2,243.7,410,2],
+        [324.1,409,2,327.1,409,2],
+        [409,409,2,225.2,411,2],
+        [418.3,409,2,283.1,409,2],
+        [276.1,409,2,237.5,411,2],
+        [291.8,410,2,238,410,2],
+        [298.2,409,2,249.9,409,2],
+        [324,410,2,370,410,2],
+        [257.4,409,2,212.9,411,2]
+      ],
+      "BenchmarkObserve": [
+        [80.51,0,0,32.34,0,0],
+        [88.21,0,0,58.12,0,0],
+        [89.26,0,0,62.51,0,0],
+        [84.28,0,0,55.45,0,0],
+        [86.16,0,0,57.76,0,0],
+        [91.7,0,0,81.49,0,0],
+        [90.33,0,0,58.36,0,0],
+        [88.55,0,0,60.13,0,0],
+        [88.62,0,0,70.73,0,0],
+        [97.62,0,0,60.78,0,0]
+      ],
+      "BenchmarkChain/JSON": [
+        [392.1,96,4,526.1,96,4],
+        [586.2,96,4,404.1,96,4],
+        [436.6,96,4,413.6,96,4],
+        [461.2,96,4,437.9,96,4],
+        [554.6,96,4,476.2,96,4],
+        [398.3,96,4,416.3,96,4],
+        [411.3,96,4,563.8,96,4],
+        [482.1,96,4,383.5,96,4],
+        [390.7,96,4,412.2,96,4],
+        [351.7,96,4,385,96,4]
+      ],
+      "BenchmarkChain/Route": [
+        [580.8,464,6,601,464,6],
+        [882.1,464,6,618.4,464,6],
+        [614.5,464,6,619.2,464,6],
+        [835.7,464,6,696.5,464,6],
+        [796.8,464,6,708.5,464,6],
+        [591.6,464,6,548.2,464,6],
+        [608.8,464,6,639.6,464,6],
+        [533.2,464,6,570,464,6],
+        [653.7,464,6,603.4,464,6],
+        [483,464,6,666.9,464,6]
+      ],
+      "BenchmarkChain/ID": [
+        [1481,1313,15,1716,1313,15],
+        [3476,1313,15,1440,1313,15],
+        [3836,1313,15,1395,1313,15],
+        [2157,1313,15,1534,1313,15],
+        [1699,1313,15,1340,1313,15],
+        [1470,1313,15,1248,1313,15],
+        [1289,1313,15,1437,1313,15],
+        [1214,1313,15,1396,1313,15],
+        [1492,1313,15,1253,1313,15],
+        [1082,1313,15,1615,1313,15]
+      ],
+      "BenchmarkChain/ContextID": [
+        [1293,881,11,1358,881,11],
+        [1541,881,11,1515,881,11],
+        [1498,881,11,1444,881,11],
+        [1967,881,11,1317,881,11],
+        [1264,881,11,1217,881,11],
+        [1217,881,11,1088,881,11],
+        [1315,881,11,1219,881,11],
+        [1169,881,11,1094,881,11],
+        [1133,881,11,1164,881,11],
+        [996.7,881,11,1078,881,11]
+      ],
+      "BenchmarkChain/Timeout": [
+        [9995,3398,34,12396,3224,32],
+        [14016,3396,34,12359,3222,32],
+        [9794,3396,34,17802,3221,32],
+        [16590,3397,34,9693,3222,32],
+        [13500,3396,34,10094,3221,32],
+        [11480,3398,34,10935,3223,32],
+        [10597,3399,34,13528,3223,32],
+        [9283,3397,34,10565,3222,32],
+        [10927,3398,34,9890,3221,32],
+        [8865,3397,34,11432,3221,32]
+      ],
+      "BenchmarkChain/Gzip": [
+        [27941,2683,35,26381,2603,30],
+        [37814,2719,35,32341,2612,30],
+        [25440,2684,35,28842,2611,30],
+        [31053,2687,35,26909,2611,30],
+        [36244,2697,35,24114,2596,30],
+        [30707,2684,35,25953,2612,30],
+        [26567,2684,35,28383,2612,30],
+        [22577,2663,35,23616,2595,30],
+        [24885,2671,35,24524,2596,30],
+        [22926,2665,35,24218,2596,30]
+      ]
+    }
+  },
+  "heapDeltaBytes": [54280,46440,46776,46328,45880],
+  "failures": [],
+  "firstGate": {
+    "go": "go version go1.26.0 darwin/arm64",
+    "procs": 4,
+    "pairs": [
+      {
+        "base": {
+          "BenchmarkDispatch/1": {
+            "ns": 143.9,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 522.1,
+            "bytes": 782,
+            "allocs": 3
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 313.7,
+            "bytes": 411,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 91.81,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 353.7,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 498.8,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 1085,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 996.4,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 8483,
+            "bytes": 3397,
+            "allocs": 34
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 23135,
+            "bytes": 2665,
+            "allocs": 35
+          }
+        },
+        "candidate": {
+          "BenchmarkDispatch/1": {
+            "ns": 156.8,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 355.2,
+            "bytes": 775,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 227.4,
+            "bytes": 410,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 65.66,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 356.4,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 499.9,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 1155,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 1076,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 12611,
+            "bytes": 3222,
+            "allocs": 32
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 52086,
+            "bytes": 2647,
+            "allocs": 30
+          }
+        }
+      },
+      {
+        "candidate": {
+          "BenchmarkDispatch/1": {
+            "ns": 3612,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 402.7,
+            "bytes": 775,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 293.9,
+            "bytes": 410,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 30.36,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 480.3,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 650.1,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 1363,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 1247,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 66991,
+            "bytes": 3223,
+            "allocs": 32
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 197529,
+            "bytes": 2663,
+            "allocs": 30
+          }
+        },
+        "base": {
+          "BenchmarkDispatch/1": {
+            "ns": 2244,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 9266,
+            "bytes": 779,
+            "allocs": 3
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 11808,
+            "bytes": 408,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 394.3,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 481.2,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 719.1,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 2007,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 1243,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 10413,
+            "bytes": 3398,
+            "allocs": 34
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 28286,
+            "bytes": 2687,
+            "allocs": 35
+          }
+        }
+      },
+      {
+        "base": {
+          "BenchmarkDispatch/1": {
+            "ns": 171.2,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 582.8,
+            "bytes": 782,
+            "allocs": 3
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 265.5,
+            "bytes": 410,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 88.19,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 523.1,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 623.1,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 1306,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 1213,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 11183,
+            "bytes": 3398,
+            "allocs": 34
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 28732,
+            "bytes": 2685,
+            "allocs": 35
+          }
+        },
+        "candidate": {
+          "BenchmarkDispatch/1": {
+            "ns": 263.9,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 359.6,
+            "bytes": 775,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 261.6,
+            "bytes": 410,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 53.21,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 640.2,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 2152,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 4819,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 1560,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 11527,
+            "bytes": 3222,
+            "allocs": 32
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 27651,
+            "bytes": 2611,
+            "allocs": 30
+          }
+        }
+      },
+      {
+        "candidate": {
+          "BenchmarkDispatch/1": {
+            "ns": 213.4,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 840.1,
+            "bytes": 775,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 1189,
+            "bytes": 410,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 89.36,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 8535,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 9548,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 342533,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 38401,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 697607,
+            "bytes": 3231,
+            "allocs": 32
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 2166052,
+            "bytes": 3692,
+            "allocs": 30
+          }
+        },
+        "base": {
+          "BenchmarkDispatch/1": {
+            "ns": 4230,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 5505,
+            "bytes": 778,
+            "allocs": 3
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 1150,
+            "bytes": 408,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 191.6,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 1962,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 3638,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 6660,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 25449,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 88143,
+            "bytes": 3399,
+            "allocs": 34
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 692395,
+            "bytes": 4485,
+            "allocs": 35
+          }
+        }
+      },
+      {
+        "base": {
+          "BenchmarkDispatch/1": {
+            "ns": 1264,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 4748,
+            "bytes": 779,
+            "allocs": 3
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 6590,
+            "bytes": 409,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 255.3,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 3260,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 12053,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 11684,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 14182,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 69874,
+            "bytes": 3399,
+            "allocs": 34
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 476377,
+            "bytes": 2925,
+            "allocs": 35
+          }
+        },
+        "candidate": {
+          "BenchmarkDispatch/1": {
+            "ns": 24777,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 21257,
+            "bytes": 775,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 273.4,
+            "bytes": 410,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 60.24,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 638.6,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 674.5,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 1601,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 1201,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 34834,
+            "bytes": 3221,
+            "allocs": 32
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 57913,
+            "bytes": 2677,
+            "allocs": 30
+          }
+        }
+      },
+      {
+        "candidate": {
+          "BenchmarkDispatch/1": {
+            "ns": 193.4,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 346.6,
+            "bytes": 774,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 262.1,
+            "bytes": 409,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 53.06,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 661.1,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 1339,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 31300,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 110235,
+            "bytes": 880,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 355423,
+            "bytes": 3224,
+            "allocs": 32
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 1969846,
+            "bytes": 3915,
+            "allocs": 30
+          }
+        },
+        "base": {
+          "BenchmarkDispatch/1": {
+            "ns": 697.2,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 5425,
+            "bytes": 779,
+            "allocs": 3
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 3140,
+            "bytes": 409,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 462.4,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 13165,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 9006,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 18028,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 10055,
+            "bytes": 880,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 80699,
+            "bytes": 3397,
+            "allocs": 34
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 157936,
+            "bytes": 2895,
+            "allocs": 35
+          }
+        }
+      },
+      {
+        "base": {
+          "BenchmarkDispatch/1": {
+            "ns": 1541,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 3258,
+            "bytes": 776,
+            "allocs": 3
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 1844,
+            "bytes": 409,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 189.3,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 2633,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 3140,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 6555,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 7622,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 45621,
+            "bytes": 3397,
+            "allocs": 34
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 106711,
+            "bytes": 2822,
+            "allocs": 35
+          }
+        },
+        "candidate": {
+          "BenchmarkDispatch/1": {
+            "ns": 1037,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 3286,
+            "bytes": 775,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 1846,
+            "bytes": 408,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 46.42,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 2863,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 8784,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 9585,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 5431,
+            "bytes": 880,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 70969,
+            "bytes": 3223,
+            "allocs": 32
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 137483,
+            "bytes": 2931,
+            "allocs": 30
+          }
+        }
+      },
+      {
+        "candidate": {
+          "BenchmarkDispatch/1": {
+            "ns": 1433,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 2769,
+            "bytes": 775,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 1803,
+            "bytes": 409,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 56.54,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 8608,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 12493,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 18115,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 13540,
+            "bytes": 880,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 41852,
+            "bytes": 3222,
+            "allocs": 32
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 97733,
+            "bytes": 2701,
+            "allocs": 30
+          }
+        },
+        "base": {
+          "BenchmarkDispatch/1": {
+            "ns": 1423,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 6933,
+            "bytes": 777,
+            "allocs": 3
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 2526,
+            "bytes": 409,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 205,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 1376,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 599.5,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 1473,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 1181,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 10618,
+            "bytes": 3396,
+            "allocs": 34
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 26713,
+            "bytes": 2683,
+            "allocs": 35
+          }
+        }
+      },
+      {
+        "base": {
+          "BenchmarkDispatch/1": {
+            "ns": 183.2,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 1433,
+            "bytes": 779,
+            "allocs": 3
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 421.5,
+            "bytes": 409,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 90.37,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 399.8,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 595.8,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 1453,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 1289,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 10514,
+            "bytes": 3398,
+            "allocs": 34
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 26380,
+            "bytes": 2676,
+            "allocs": 35
+          }
+        },
+        "candidate": {
+          "BenchmarkDispatch/1": {
+            "ns": 160.7,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 407.4,
+            "bytes": 775,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 282,
+            "bytes": 412,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 53.81,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 401,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 1200,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 1389,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 1069,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 9863,
+            "bytes": 3223,
+            "allocs": 32
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 24026,
+            "bytes": 2595,
+            "allocs": 30
+          }
+        }
+      },
+      {
+        "candidate": {
+          "BenchmarkDispatch/1": {
+            "ns": 306.5,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 577.9,
+            "bytes": 774,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 271.3,
+            "bytes": 410,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 60.98,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 399.4,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 563.6,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 1319,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 1038,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 9551,
+            "bytes": 3222,
+            "allocs": 32
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 82435,
+            "bytes": 2612,
+            "allocs": 30
+          }
+        },
+        "base": {
+          "BenchmarkDispatch/1": {
+            "ns": 147.3,
+            "bytes": 368,
+            "allocs": 2
+          },
+          "BenchmarkDispatch/4096": {
+            "ns": 613.3,
+            "bytes": 783,
+            "allocs": 3
+          },
+          "BenchmarkDispatch/mixed": {
+            "ns": 300.1,
+            "bytes": 410,
+            "allocs": 2
+          },
+          "BenchmarkObserve": {
+            "ns": 93.7,
+            "bytes": 0,
+            "allocs": 0
+          },
+          "BenchmarkChain/JSON": {
+            "ns": 401.4,
+            "bytes": 96,
+            "allocs": 4
+          },
+          "BenchmarkChain/Route": {
+            "ns": 548.7,
+            "bytes": 464,
+            "allocs": 6
+          },
+          "BenchmarkChain/ID": {
+            "ns": 1190,
+            "bytes": 1313,
+            "allocs": 15
+          },
+          "BenchmarkChain/ContextID": {
+            "ns": 1115,
+            "bytes": 881,
+            "allocs": 11
+          },
+          "BenchmarkChain/Timeout": {
+            "ns": 10223,
+            "bytes": 3397,
+            "allocs": 34
+          },
+          "BenchmarkChain/Gzip": {
+            "ns": 26250,
+            "bytes": 2684,
+            "allocs": 35
+          }
+        }
+      }
+    ],
+    "heap": [53736,45880,46536,45992,45880],
+    "retained": 45992,
+    "summary": {
+      "BenchmarkDispatch/1": {
+        "base": 980.6,
+        "candidate": 285.2,
+        "ratio": 1.0483364970501006,
+        "bytes": 368,
+        "allocs": 2
+      },
+      "BenchmarkDispatch/4096": {
+        "base": 4003,
+        "candidate": 492.65,
+        "ratio": 0.5082077391200273,
+        "bytes": 775,
+        "allocs": 2
+      },
+      "BenchmarkDispatch/mixed": {
+        "base": 1497,
+        "candidate": 277.7,
+        "ratio": 0.7193365599612926,
+        "bytes": 410,
+        "allocs": 2
+      },
+      "BenchmarkObserve": {
+        "base": 190.45,
+        "candidate": 55.175,
+        "ratio": 0.371096593512908,
+        "bytes": 0,
+        "allocs": 0
+      },
+      "BenchmarkChain/JSON": {
+        "base": 949.55,
+        "candidate": 639.4000000000001,
+        "ratio": 1.0053175442683173,
+        "bytes": 96,
+        "allocs": 4
+      },
+      "BenchmarkChain/Route": {
+        "base": 671.1,
+        "candidate": 1269.5,
+        "ratio": 1.5206268923470305,
+        "bytes": 464,
+        "allocs": 6
+      },
+      "BenchmarkChain/ID": {
+        "base": 1740,
+        "candidate": 3210,
+        "ratio": 1.2853229621367999,
+        "bytes": 1313,
+        "allocs": 15
+      },
+      "BenchmarkChain/ContextID": {
+        "base": 1266,
+        "candidate": 1403.5,
+        "ratio": 1.0415528081301857,
+        "bytes": 881,
+        "allocs": 11
+      },
+      "BenchmarkChain/Timeout": {
+        "base": 10900.5,
+        "candidate": 38343,
+        "ratio": 1.5211208070838882,
+        "bytes": 3222.5,
+        "allocs": 32
+      },
+      "BenchmarkChain/Gzip": {
+        "base": 28509,
+        "candidate": 90084,
+        "ratio": 2.689870625108205,
+        "bytes": 2670,
+        "allocs": 30
+      }
+    },
+    "failures": [
+      "BenchmarkChain/Route",
+      "BenchmarkChain/ID",
+      "BenchmarkChain/Timeout",
+      "BenchmarkChain/Gzip"
+    ]
+  },
+  "initial": {
+    "base": "529ded397",
+    "candidate": "discarded bounded channel and eight idle compressors",
+    "go": "go1.26.0 darwin/arm64",
+    "cpu": "Apple M1 Pro",
+    "procs": 4,
+    "pairs": 10,
+    "order": "base first on odd rounds, candidate first on even rounds",
+    "http": {
+      "columns": [
+        "base p50 ns",
+        "base p95 ns",
+        "base p99 ns",
+        "base elapsed ns",
+        "candidate p50 ns",
+        "candidate p95 ns",
+        "candidate p99 ns",
+        "candidate elapsed ns"
+      ],
+      "requestsPerRound": 4096,
+      "rows": {
+        "gzip=false clients=32": [
+          [1623500,3411167,4574958,228819833,1676083,2801125,4389667,225898500],
+          [1640791,3671834,5062958,237777541,1575708,3749750,6106292,235927667],
+          [1552750,3725167,6140375,237317334,1657750,3071250,4282958,224783500],
+          [1623083,3401958,6495292,237913708,1481417,3454667,5436167,221830625],
+          [1586750,4335375,9184334,252471375,1684625,2664542,3600667,219373833],
+          [1694625,2680708,3343459,221103750,1646583,2468250,2800625,213005625],
+          [1651458,4009334,153713875,1012200250,1646000,2582208,275224750,1070559208],
+          [1567459,3726083,290533833,1158143250,1656625,5375250,272400417,1150462125],
+          [1661709,3336417,319263209,1220184708,1723500,3071042,217538000,1274414042],
+          [1685500,2440750,3015333,218392250,1511958,3062667,3846875,214587500]
+        ],
+        "gzip=false clients=96": [
+          [5022417,8841125,10776250,227307000,4938250,9644875,14237875,231416084],
+          [5110792,7511916,8277167,230831000,5018209,7964792,9572375,225842875],
+          [4955709,10681208,18746708,242115917,4806000,8830084,12364416,223114834],
+          [4875791,9461000,12211583,223676791,5080500,7249416,7493750,226461666],
+          [4993709,7664625,8215583,222391375,5180375,9208375,11625333,237147458],
+          [4990833,8385916,10415833,228539459,5160750,7203750,7544250,227765958],
+          [4854416,10152167,14430709,227607375,5232625,8493667,12253458,235883291],
+          [4868166,8590833,11330166,225976416,4944209,11558708,16867541,244013333],
+          [5221209,8387958,10760875,232222209,5081958,7243875,7461083,227525375],
+          [4978000,11908875,1059233125,1393736708,5180167,6521833,7610875,226210708]
+        ],
+        "gzip=true clients=32": [
+          [1239000,3744375,24236375,259362292,1313834,6735959,48960750,341761292],
+          [1339292,4958083,73882083,463444959,1509000,6332708,52095667,434376583],
+          [1297084,5790167,96939209,527065083,1230709,3161625,5189500,190657417],
+          [1184042,2822875,4110667,177388291,1169375,3385959,5494417,187929458],
+          [1166583,2399167,3196000,168589583,1236292,2967500,3921500,181581208],
+          [1212583,3061292,7355750,192042375,1192958,3085375,5800250,187924500],
+          [1347834,3972625,6136959,222393625,1209709,3242250,5438583,192958958],
+          [1222750,3023959,4126291,182658708,1272000,3081250,4326084,192238667],
+          [1100834,2301792,3577209,162656959,1127042,2157542,2821042,158597042],
+          [1119542,2501833,3806708,169968250,1104292,2294834,3085000,158542375]
+        ],
+        "gzip=true clients=96": [
+          [3741500,6042417,8437333,169621667,4048708,7569583,10237208,182625667],
+          [4266875,7419792,9976875,185526583,4169458,9874667,13687666,206817584],
+          [4129375,7208916,9508666,183311291,4321042,8560875,15326041,200844834],
+          [4437500,29265083,413284709,709737083,3850584,89262542,252240083,651397667],
+          [4068792,15914167,482156958,742321375,4379417,16613541,488562375,826220125],
+          [4075875,6991042,8406625,183308459,4371917,24817958,263098375,886093042],
+          [3944625,7982291,10208000,185985583,4498209,9956584,20091666,210978417],
+          [3657000,5639292,7054125,166791500,4297958,9510375,15157583,206644042],
+          [4470625,7549542,9856500,194983459,3970875,6662167,9383834,177833042],
+          [4170000,7355334,9446791,182231708,3874667,5977708,7971792,171096500]
+        ]
+      }
+    },
+    "benchmarks": {
+      "columns": [
+        "base ns/op",
+        "base B/op",
+        "base allocs/op",
+        "candidate ns/op",
+        "candidate B/op",
+        "candidate allocs/op"
+      ],
+      "benchtime": "250ms",
+      "rows": {
+        "BenchmarkPressure/Timeout/128": [
+          [1108,2128,19,1651,2000,18],
+          [1280,2128,19,2106,2000,18],
+          [1367,2128,19,1700,2000,18],
+          [1383,2128,19,2419,2000,18],
+          [1302,2128,19,1735,2000,18],
+          [1496,2128,19,1794,2000,18],
+          [1404,2128,19,1850,2000,18],
+          [1357,2128,19,1582,2000,18],
+          [1428,2128,19,1632,2000,18],
+          [1447,2128,19,1601,2000,18]
+        ],
+        "BenchmarkPressure/Gzip/128": [
+          [7441,1763,20,7463,1239,15],
+          [9122,1610,20,8550,1288,15],
+          [9158,1615,20,8362,1310,15],
+          [8532,1881,20,9435,1297,15],
+          [7936,1865,20,8300,1316,15],
+          [8087,1716,20,7804,1324,15],
+          [8028,1664,20,8387,1291,15],
+          [8435,1809,20,7596,1284,15],
+          [8786,1711,20,8075,1285,15],
+          [8499,1731,20,7606,1262,15]
+        ],
+        "BenchmarkPressure/Timeout/16384": [
+          [4768,18385,19,2105,2000,18],
+          [5035,18384,19,1741,2000,18],
+          [4880,18384,19,1857,2000,18],
+          [5434,18384,19,2924,2000,18],
+          [3948,18384,19,2923,2000,18],
+          [4413,18384,19,1640,2000,18],
+          [5603,18384,19,1727,2000,18],
+          [4741,18384,19,1606,2000,18],
+          [5547,18385,19,1665,2000,18],
+          [7359,18385,19,1479,2000,18]
+        ],
+        "BenchmarkPressure/Gzip/16384": [
+          [15062,2143,20,16815,1610,15],
+          [15442,2051,20,19610,1722,15],
+          [16076,1916,20,15323,1367,15],
+          [15591,1924,20,17981,1540,15],
+          [14554,1962,20,15852,1647,15],
+          [17942,2260,20,15440,1477,15],
+          [17664,2077,20,14159,1513,15],
+          [17011,1959,20,14396,1529,15],
+          [20906,2015,20,15511,1572,15],
+          [16772,1934,20,16847,1429,15]
+        ],
+        "BenchmarkDispatch/1": [
+          [151,368,2,151.7,368,2],
+          [133.1,368,2,148.1,368,2],
+          [149.7,368,2,120.2,368,2],
+          [126.5,368,2,135.9,368,2],
+          [142.4,368,2,152,368,2],
+          [148.8,368,2,166,368,2],
+          [156.5,368,2,183.3,368,2],
+          [193.9,368,2,170.6,368,2],
+          [237.8,368,2,201.2,368,2],
+          [326.5,368,2,296.9,368,2]
+        ],
+        "BenchmarkDispatch/4096": [
+          [453.7,783,3,309.7,775,2],
+          [506.7,783,3,352.9,775,2],
+          [490.1,781,3,333.2,775,2],
+          [503.6,784,3,303.4,775,2],
+          [584.6,783,3,316.8,775,2],
+          [599.2,782,3,360.3,775,2],
+          [523.3,784,3,359,775,2],
+          [588.4,780,3,361.7,775,2],
+          [825.7,779,3,447.7,774,2],
+          [793.9,780,3,476.1,775,2]
+        ],
+        "BenchmarkDispatch/mixed": [
+          [270,410,2,212.8,410,2],
+          [275.8,410,2,193.1,411,2],
+          [276.2,409,2,347.8,410,2],
+          [590.4,410,2,206.6,410,2],
+          [233.6,410,2,225.6,410,2],
+          [281.6,410,2,210,409,2],
+          [227.7,410,2,247.8,411,2],
+          [387.4,409,2,215.6,411,2],
+          [302.3,409,2,281.1,409,2],
+          [437,409,2,296,410,2]
+        ],
+        "BenchmarkObserve": [
+          [99.47,0,0,73.98,0,0],
+          [100.9,0,0,64.49,0,0],
+          [95.21,0,0,82.96,0,0],
+          [104.5,0,0,71.89,0,0],
+          [95.25,0,0,75.54,0,0],
+          [94.68,0,0,79.58,0,0],
+          [96.16,0,0,61.23,0,0],
+          [94.9,0,0,53.37,0,0],
+          [92.27,0,0,44.54,0,0],
+          [79.98,0,0,52.72,0,0]
+        ],
+        "BenchmarkChain/JSON": [
+          [357.5,96,4,364.1,96,4],
+          [361,96,4,361.8,96,4],
+          [348.8,96,4,372,96,4],
+          [438.5,96,4,366.1,96,4],
+          [408.6,96,4,380,96,4],
+          [366.9,96,4,411.3,96,4],
+          [366.8,96,4,366.6,96,4],
+          [397.9,96,4,379.6,96,4],
+          [507.9,96,4,572.5,96,4],
+          [540.5,96,4,742.6,96,4]
+        ],
+        "BenchmarkChain/Route": [
+          [493.9,464,6,503,464,6],
+          [504.3,464,6,506.6,464,6],
+          [505,464,6,505.8,464,6],
+          [523.4,464,6,513.1,464,6],
+          [534.3,464,6,524.9,464,6],
+          [528.2,464,6,600.9,464,6],
+          [512.1,464,6,583.8,464,6],
+          [983.4,464,6,511.2,464,6],
+          [641.5,464,6,643.1,464,6],
+          [699.2,464,6,737.3,464,6]
+        ],
+        "BenchmarkChain/ID": [
+          [1099,1313,15,1139,1313,15],
+          [1125,1313,15,1253,1313,15],
+          [1090,1313,15,1122,1313,15],
+          [1281,1313,15,1167,1313,15],
+          [1114,1313,15,1152,1313,15],
+          [1291,1313,15,1707,1313,15],
+          [1163,1313,15,1161,1313,15],
+          [2774,1313,15,1363,1313,15],
+          [1377,1313,15,1355,1313,15],
+          [1633,1313,15,1673,1313,15]
+        ],
+        "BenchmarkChain/ContextID": [
+          [1051,881,11,1056,881,11],
+          [1022,881,11,995.6,881,11],
+          [1040,881,11,1021,881,11],
+          [1248,881,11,1016,881,11],
+          [1010,881,11,1024,881,11],
+          [1225,881,11,1255,881,11],
+          [1082,881,11,1097,881,11],
+          [1874,881,11,1221,881,11],
+          [1178,881,11,1206,881,11],
+          [1528,881,11,1622,881,11]
+        ],
+        "BenchmarkChain/Timeout": [
+          [9260,3398,34,10492,3333,33],
+          [9121,3398,34,8812,3333,33],
+          [8429,3397,34,9177,3333,33],
+          [9855,3398,34,10497,3333,33],
+          [9603,3398,34,10209,3334,33],
+          [11922,3399,34,10008,3334,33],
+          [10958,3398,34,9967,3333,33],
+          [13481,3398,34,10263,3334,33],
+          [9864,3398,34,10356,3333,33],
+          [11292,3397,34,10349,3333,33]
+        ],
+        "BenchmarkChain/Gzip": [
+          [23568,2666,35,25832,2611,30],
+          [22278,2663,35,23147,2592,30],
+          [22403,2664,35,22076,2591,30],
+          [22709,2664,35,23779,2595,30],
+          [23406,2666,35,23566,2595,30],
+          [26388,2684,35,23242,2592,30],
+          [28278,2684,35,23056,2594,30],
+          [29302,2685,35,24182,2597,30],
+          [29530,2683,35,23240,2590,30],
+          [29119,2676,35,32548,2617,30]
+        ]
+      }
+    },
+    "heapDeltaBytes": [54088,46104,45992,46104,46104],
+    "failures": []
+  },
+  "mutex": {
+    "scenario": "BenchmarkDispatch/4096",
+    "iterations": 3000000,
+    "units": "cumulative delay ms",
+    "cachedMatchParts": {
+      "base": 1803.63,
+      "candidate": 31.21
+    },
+    "storeMatch": {
+      "base": 1566.96,
+      "candidate": 22.15
+    }
+  }
+}

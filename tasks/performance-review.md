@@ -4,6 +4,163 @@
 
 先解决路由缓存对请求行的保留，再校准比较基准，随后优化小响应压缩策略和高基数路由。普通热路径已经很短，当前看不到足够收益去改写核心 Handler 或放弃标准库兼容性。本文仅覆盖所测路径，所有预算都是验收建议。此段为实施前评估，后续结果见下文。
 
+## Gzip 成本与固定速率尾延迟
+
+[完整测量](../docs/evidence/benchmarks/gzip-tail-529ded397.json)包含 32 组压缩矩阵和四组四轮配对 HTTP 数据。基线使用下文并发优化后的工作区，尚未单独提交。前三组试验调整 [Gzip](../middleware/compression/gzip.go) 的级别选择和压缩器复用，最后一组仅调整响应头复制。此处按稳定模块清单 26、29、32、35、39、47、48 核对响应所有权、并发、容量和测量。
+
+### 压缩级别
+
+Go 1.26.0，Apple M1 Pro，每项三次，每次 100 ms。下表为已预热的标准库压缩器一次重置、写入和关闭的中位耗时（μs）与编码后字节数，不含 HTTP 头。重复数据是循环的八个字符，随机数据由固定种子的 PCG 生成。
+
+| 内容 | 1 级 | 3 级 | 6 级（默认） | 9 级 |
+|---|---:|---:|---:|---:|
+| 重复 64 B | 2.8 / 62 | 20.6 / 34 | 25.1 / 34 | 21.4 / 34 |
+| 重复 4 KiB | 9.4 / 71 | 21.5 / 71 | 25.2 / 53 | 24.0 / 53 |
+| 随机 4 KiB | 37.3 / 4124 | 74.0 / 4124 | 79.8 / 4124 | 80.9 / 4124 |
+| 重复 16 KiB | 16.9 / 137 | 35.6 / 137 | 58.8 / 71 | 57.6 / 71 |
+| 重复 256 KiB | 209.6 / 1512 | 204.9 / 1447 | 566.1 / 428 | 877.1 / 428 |
+
+已撤回的实验版仅在唯一的 Content-Length 与首次非空写入字节数一致、且处于 512 B 至 16 KiB 闭区间时使用 1 级。下限用于避开微小响应，上限用于控制额外带宽，均为工程取舍。未声明长度、正常分块写入和大响应保持默认级别。两个级别不混用压缩器。默认级别保留四个空闲流，快速级别使用中间件内独立的 sync.Pool，允许 GC 回收，无硬容量上限。响应解压值、协商、流式输出和绕过条件保持一致。上轮未声明长度的场景不会命中这条优化。
+
+### 开环测量
+
+[探针](../internal/tools/testdata/performance/tail/main.go)在本机创建独立客户端和服务端进程，每个进程 4 P。服务端为 Gzip、Timeout、请求 ID 和已声明长度的 4 KiB 重复文本。客户端串行预热 100 次，再按绝对时刻调度 10000 次。计时从计划到达至读完、解压并校验，包含发压端排队。吞吐按成功数除以计划窗口与实际耗时的较大者。每对交替先后顺序，百分比为四个同轮比值的中位数。P99.9 每轮仅有约十个尾部观测。
+
+实验版每秒 1500 次、在途上限 256 时，基线和候选分别丢弃 2340、2185 次。每秒 800 次、同上限时分别丢弃 95、0 次。每组每侧共计划 40000 次，丢弃表示客户端并发槽已满。两组均保留失败轮次且不计算延迟收益。
+
+提高至 512 个在途请求后，800 次/秒的实验版对照无丢弃，但四轮 P99 均变慢，配对 P95、P99、P99.9 分别增加 63.2%、78.6%、99.3%。发压延迟 P99 中位数也从 1.06 ms 上升到 12.85 ms，难以归因。服务端结束时堆从 4.86 MB 增至 7.97 MB，强制两次 GC 后从 3.16 MB 降至 0.97 MB。单次压缩节省的时间未转化为可信的端到端收益，因此撤回了级别切换与第二个池。
+
+### 最终实现
+
+[CopyHeaders](../internal/httputil/http_response.go)按所有值的总数一次分配，各字段切片容量限制为自身长度。外层字段仍保留，多值与空值按原语义复制。追加值不能覆盖相邻字段。减少分配的代价是多遍历一次头部，单独持有某个字段的切片可能延长其他字段值的生命周期。默认压缩级别、四个空闲流的上限以及压缩协商均未修改。
+
+每秒 800 次、最多 512 个在途请求的最终对照中，80000 次请求全部完成。每次压缩正文仍为 53 字节。下表先列两侧各自中位数，再列同轮比值的中位数。
+
+| 指标 | 基线 | 最终版 | 配对变化 |
+|---|---:|---:|---:|
+| P95 | 19.55 ms | 10.08 ms | −25.3% |
+| P99 | 44.28 ms | 29.48 ms | −15.0% |
+| P99.9 | 69.26 ms | 38.80 ms | −25.8% |
+| 成功吞吐 | 800/s | 800/s | 0% |
+| 发压延迟 P99 | 4.97 ms | 2.38 ms | −45.8% |
+
+P99 四轮中三轮改善。两进程仍共享一台高负载主机，发压延迟本身变化明显。该结果用于记录对照，不能将整段延迟变化归因于分配减少，也未测得饱和吞吐。
+
+服务端每轮累计分配中位数 70.67 → 70.39 MB，结束堆 4.67 → 5.15 MB，两次强制 GC 后堆 3.83 → 3.48 MB。两次 GC 均在计时结束后进行，存活堆包括连接、运行时和其他对象，无法单独归因给缓冲池。GC 周期 22 → 25.5，GC CPU 时间 49.9 → 43.6 ms，调度延迟 P99 桶上界 295 → 262 μs，GC 暂停 P99 桶上界 2.10 → 1.70 ms。桶值来自运行时直方图增量，零样本记为 0。CPUSeconds 是 Go 运行时总 CPU 类别扣除空闲值的估计，不能当作精确进程 CPU 使用量。
+
+另以同一份 review_test.go 连续测试基线、最终版各三次，每次 100 ms。Gzip 链分配次数从 30 降至 28，Timeout 从 32 降至 31。中位耗时分别为 26.70 → 24.04 μs、10.02 → 10.82 μs，Timeout 有回退，顺序执行的短样本仅用于核对分配。
+
+### 复现与长期比较
+
+下面通过恢复单个函数重建本轮基线，无需切换分支。在项目根目录执行，保留两次编译之间相同的工作区。若需跨版本对照，直接把 base 换成独立检出的目标版本。已撤回的候选仅保留测量记录。
+
+```bash
+set -eu
+export GOMAXPROCS=4 GOWORK=off GOPROXY=off
+d=$(mktemp -d)
+p="$PWD/internal/tools/testdata/performance/tail"
+go test ./internal/tools/testdata/performance/tail -run '^$' -bench BenchmarkLevels -benchtime=100ms -count=3
+go build -o "$d/candidate" "$p/main.go"
+git show 529ded397:internal/httputil/http_response.go > "$d/old.go"
+node --input-type=module - "$d" <<'JS'
+import fs from 'node:fs'
+const dir = process.argv[2]
+const file = fs.realpathSync('internal/httputil/http_response.go')
+const fn = /^func CopyHeaders\([\s\S]*?^\}/m
+const old = fs.readFileSync(dir + '/old.go', 'utf8').match(fn)[0]
+fs.writeFileSync(dir + '/base.go', fs.readFileSync(file, 'utf8').replace(fn, () => old))
+fs.writeFileSync(dir + '/overlay.json', JSON.stringify({ Replace: { [file]: dir + '/base.go' } }))
+JS
+go build -overlay="$d/overlay.json" -o "$d/base" "$p/main.go"
+node "$p/compare.mjs" "$d/base" "$d/candidate" -rate 800 -limit 512 -n 10000 > "$d/report.json"
+```
+
+[比较工具](../internal/tools/testdata/performance/tail/compare.mjs)拒绝不匹配的环境字段、缺失样本和失败请求。可通过环境变量 `TAIL_BUDGETS` 传入 JSON，例如 `{"P95NS":20000000,"P99NS":50000000,"P999NS":100000000,"RPS":790}`。这些是示例值。超过时延上限或低于成功吞吐下限时，报告保留并返回非零退出码。预算作用于候选各轮中位数。固定机器、Go 版本、速率、并发上限、正文、预热方式和后台负载后再设预算。常规门禁只运行排名、直方图差分、配对与预算测试。
+
+## 并发与内存专项
+
+基线为本地提交 `529ded397`，候选为本轮工作区。机器为 Apple M1 Pro，Go 1.26.0，4 P。按稳定模块清单 26、29、32、35、37、39、44、47、48 检查取消、资源所有权、并发一致性、容量、路由、传输、指标与测量。[原始数据](../docs/evidence/benchmarks/concurrency-529ded397.json)按每组十对保存，不删除慢样本。每对以候选耗时除以基线耗时，配对变化取十个比值的中位数。两列绝对耗时各自取中位数，与配对比值可能方向不同。
+
+### 设计与取舍
+
+- [路由](../router/cache.go)在原有原子索引旁增加 256 个原子计数，每个缓存增加 2 KiB 计数存储。空桶跳过读锁，冲突仍查完整键。冻结缓存满载后，重复动态路径遇到写锁忙时直接使用请求内结果。这可能推迟新热点被缓存，保留全局 FIFO 及容量。4096 个 ID 轮换、各 300 万次操作的独立 mutex 采样中，`cachedMatchParts` 累计等待 1803.63 → 31.21 ms，`storeMatch` 1566.96 → 22.15 ms，两者调用栈重叠，不能相加或直接换算为请求延迟。
+- [指标](../metrics/collector.go)以单次原子更新发布 HTTP 总数和错误数，计数窗口满时在锁内合并到饱和的 64 位统计。首次使用、合并、快照及重置共用原锁。普通指标名称仍由锁保护。覆盖零值、并发读写与重置、窗口迁移和饱和边界。
+- [超时](../middleware/timeout/timeout.go)只在接收完成结果并正常回放后复用记录器。每个中间件单独使用可被 GC 清理的池，每个记录器最多保留 64 KiB 正文容量。池的总容量没有固定上限。重置时替换响应头映射、丢弃已提交快照并保留原大小限制。取消、超时、异常和超限路径不回收仍有所有权风险的记录器。
+- [压缩](../middleware/compression/gzip.go)保持默认压缩级别和四个空闲压缩器。常见的单个 gzip 编码直接识别，复杂编码继续走权重解析。空 Vary 的简单字段直接写入，多值、重复和带逗号的情况继续合并去重。
+- 第一版用容量 16 的通道复用正文，并把空闲压缩器从 4 个增至 8 个。128 B 超时写入配对耗时增加 28.1%，96 并发 gzip 的 P99 增加 29.3%。这两项变更已撤回，保留在数据的 `initial` 部分。第一轮与修订版均同时调整了多项因素，不能把端到端变化归于单个改动。
+
+### 回环 HTTP 实测
+
+每轮在同进程中启动真实 HTTP/1.1 服务和共享连接池，固定 32 或 96 个闭环客户端，各预热 4 次后共请求 4096 个 ID。链路包含可选 Gzip、10 秒 Timeout、请求 ID、冻结路由和 HTTP 采集。正文为四位 ID 加 4096 字节重复文本。计时涵盖读完正文、解压与校验，另检查状态、响应头与采集总数。修订版对照共计 327680 次计时请求，均通过校验。
+
+| Gzip | 并发 | P95 ms 基线 → 修订 | 配对变化 | P99 ms 基线 → 修订 | 配对变化 | P99 改善轮数 |
+|---|---:|---:|---:|---:|---:|---:|
+| 关 | 32 | 4.16 → 3.51 | −7.9% | 7.37 → 4.93 | −14.3% | 6/10 |
+| 关 | 96 | 13.67 → 11.08 | −25.0% | 20.34 → 16.61 | −23.2% | 6/10 |
+| 开 | 32 | 3.80 → 4.98 | +29.0% | 5.67 → 8.60 | +18.6% | 3/10 |
+| 开 | 96 | 18.72 → 10.74 | −47.2% | 78.74 → 14.99 | −56.6% | 9/10 |
+
+96 并发压缩组改善轮数最多，但基线尖峰明显。32 并发压缩组总耗时也增加 20.6%。未压缩的两组各有四轮 P99 未改善。闭环负载会随延迟上升降低发包速率，客户端和服务端共用 CPU，不能据此承诺线上分位数或稳定吞吐。下一次应分离压测端，在固定到达率下同时采集压缩 CPU、GC 暂停、调度延迟和响应压缩比。
+
+### 并行单写入与链路
+
+Pressure 用 16 个并发执行者写入重复文本，分配指每操作分配量，不代表常驻内存。16 KiB Timeout 节约约 16 KiB，Gzip 两档都少分配 5 次，但 16 KiB 压缩耗时增加 16.4%。保留协议协商和响应头的分配优化，压缩 CPU 成本仍需验证。
+
+| 场景 | ns/op 基线 → 修订 | 配对耗时变化 | B/op | 分配次数/op |
+|---|---:|---:|---:|---:|
+| Pressure/Timeout/128 | 1395 → 1255 | -11.9% | 2128 → 1888 | 19 → 17 |
+| Pressure/Gzip/128 | 8970 → 8275.5 | -2.6% | 1674.5 → 1531 | 20 → 15 |
+| Pressure/Timeout/16384 | 4990 → 1531 | -70.5% | 18384 → 1892 | 19 → 17 |
+| Pressure/Gzip/16384 | 16436.5 → 19532.5 | +16.4% | 2062 → 1945 | 20 → 15 |
+| Dispatch/1 | 195.2 → 193 | +1.3% | 368 → 368 | 2 → 2 |
+| Dispatch/4096 | 676.5 → 420.8 | -36.1% | 780 → 775 | 3 → 2 |
+| Dispatch/mixed | 310.3 → 246.8 | -15.3% | 409 → 410 | 2 → 2 |
+| Observe | 88.6 → 59.2 | -33.5% | 0 → 0 | 0 → 0 |
+| Chain/JSON | 424 → 415 | -0.3% | 96 → 96 | 4 → 4 |
+| Chain/Route | 611.6 → 618.8 | -3.3% | 464 → 464 | 6 → 6 |
+| Chain/ID | 1486.5 → 1416.5 | -15.6% | 1313 → 1313 | 15 → 15 |
+| Chain/ContextID | 1278.5 → 1218 | -3.7% | 881 → 881 | 11 → 11 |
+| Chain/Timeout | 10762 → 11183.5 | +4.5% | 3397 → 3222 | 34 → 32 |
+| Chain/Gzip | 27254 → 26167 | -3.5% | 2684 → 2607 | 35 → 30 |
+
+修订版首次 `make performance` 的 Chain/Route、ID、Timeout、Gzip 超限，完整输出保存在 `firstGate`。结束后主机一分钟负载约 138，同一基线的单一路由从 143.9 到 2244 ns/op 均有出现。保持代码和阈值不变，独立复测通过全部阈值。表中 Pressure 为单独执行的十对，其他行使用复测的十对。主机负载波动很大，两次结果均需保留，耗时应在隔离机器上复核。
+
+### 复现
+
+在仓库根目录使用同一份[探针](../internal/tools/testdata/performance/pressure_test.go)分别编译两个版本。压测只访问本机回环。不要与门禁、其他基准或服务压测并行执行。原始数据的 `http` 保存每轮的 P50、P95、P99 和计时窗口，单位纳秒。`benchmarks` 保存每操作耗时、分配字节和分配次数。每轮 HTTP 对照用独立进程。
+
+```bash
+set -eu
+export GOMAXPROCS=4 GOWORK=off GOPROXY=off
+d=$(mktemp -d)
+mkdir "$d/base"
+git archive 529ded397 | tar -x -C "$d/base"
+p="$PWD/internal/tools/testdata/performance"
+for side in base candidate; do
+  root="$PWD"
+  if [ "$side" = base ]; then root="$d/base"; fi
+  (cd "$root" && go test -c -o "$d/$side.test" "$p/review_test.go" "$p/pressure_test.go")
+done
+for group in http pressure; do
+  for i in $(seq 1 10); do
+    sides='base candidate'
+    if [ $((i % 2)) = 0 ]; then sides='candidate base'; fi
+    for side in $sides; do
+      if [ "$group" = http ]; then
+        "$d/$side.test" -test.run='^TestPressureHTTP$' -test.v > "$d/http-$side-$i.log"
+      else
+        "$d/$side.test" -test.run='^$' -test.bench='^BenchmarkPressure$' -test.benchmem -test.benchtime=250ms > "$d/pressure-$side-$i.log"
+      fi
+    done
+  done
+done
+for side in base candidate; do
+  "$d/$side.test" -test.run='^$' -test.bench='^BenchmarkDispatch$/^4096$' -test.benchtime=3000000x -test.mutexprofile="$d/$side.mutex"
+  go tool pprof -top -cum "$d/$side.test" "$d/$side.mutex"
+done
+make performance BASE_DIR="$d/base" > "$d/performance.json"
+```
+
 ## 第三轮路由与传输优化
 
 本轮以第二轮结束时的本地工作区为直接对照，另用已提交的 `e46eba61f` 做独立对照。两次 `make performance` 均通过原有阈值。[原始样本](../docs/evidence/benchmarks/transport-e46eba61.json)中的 `third` 和 `vHEAD` 分别记录这两次对照。第二轮工作区没有独立提交，精确复跑应使用保存的源码快照，已提交的对照可按下方步骤复现。样本限于本机 Go 1.26.0、4 P，不代表线上吞吐或尾延迟。

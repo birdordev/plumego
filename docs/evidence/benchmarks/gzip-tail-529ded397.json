@@ -1,0 +1,1382 @@
+{
+  "base": "529ded397 plus concurrency changes before fast gzip",
+  "cpu": "Apple M1 Pro",
+  "order": "base first on odd rounds",
+  "level": {
+    "repeat/64/1": {
+      "ns": [
+        3093,
+        2702,
+        2816
+      ],
+      "bytes": 62
+    },
+    "repeat/64/3": {
+      "ns": [
+        25041,
+        20198,
+        20578
+      ],
+      "bytes": 34
+    },
+    "repeat/64/6": {
+      "ns": [
+        21021,
+        26254,
+        25078
+      ],
+      "bytes": 34
+    },
+    "repeat/64/9": {
+      "ns": [
+        20257,
+        26594,
+        21362
+      ],
+      "bytes": 34
+    },
+    "random/64/1": {
+      "ns": [
+        6262,
+        7422,
+        7709
+      ],
+      "bytes": 92
+    },
+    "random/64/3": {
+      "ns": [
+        33412,
+        22650,
+        22931
+      ],
+      "bytes": 92
+    },
+    "random/64/6": {
+      "ns": [
+        22855,
+        23835,
+        22789
+      ],
+      "bytes": 92
+    },
+    "random/64/9": {
+      "ns": [
+        21024,
+        21439,
+        21669
+      ],
+      "bytes": 92
+    },
+    "repeat/4096/1": {
+      "ns": [
+        9431,
+        18259,
+        5904
+      ],
+      "bytes": 71
+    },
+    "repeat/4096/3": {
+      "ns": [
+        22487,
+        21515,
+        20031
+      ],
+      "bytes": 71
+    },
+    "repeat/4096/6": {
+      "ns": [
+        25155,
+        27220,
+        23799
+      ],
+      "bytes": 53
+    },
+    "repeat/4096/9": {
+      "ns": [
+        23944,
+        23992,
+        25670
+      ],
+      "bytes": 53
+    },
+    "random/4096/1": {
+      "ns": [
+        39400,
+        37258,
+        36222
+      ],
+      "bytes": 4124
+    },
+    "random/4096/3": {
+      "ns": [
+        72192,
+        80638,
+        73993
+      ],
+      "bytes": 4124
+    },
+    "random/4096/6": {
+      "ns": [
+        77319,
+        87602,
+        79787
+      ],
+      "bytes": 4124
+    },
+    "random/4096/9": {
+      "ns": [
+        78974,
+        80871,
+        87387
+      ],
+      "bytes": 4124
+    },
+    "repeat/16384/1": {
+      "ns": [
+        16916,
+        19001,
+        15756
+      ],
+      "bytes": 137
+    },
+    "repeat/16384/3": {
+      "ns": [
+        41265,
+        30433,
+        35606
+      ],
+      "bytes": 137
+    },
+    "repeat/16384/6": {
+      "ns": [
+        53386,
+        58755,
+        60991
+      ],
+      "bytes": 71
+    },
+    "repeat/16384/9": {
+      "ns": [
+        57634,
+        51571,
+        58438
+      ],
+      "bytes": 71
+    },
+    "random/16384/1": {
+      "ns": [
+        58928,
+        52217,
+        60777
+      ],
+      "bytes": 16412
+    },
+    "random/16384/3": {
+      "ns": [
+        165780,
+        190822,
+        173404
+      ],
+      "bytes": 16412
+    },
+    "random/16384/6": {
+      "ns": [
+        170918,
+        186985,
+        178711
+      ],
+      "bytes": 16412
+    },
+    "random/16384/9": {
+      "ns": [
+        175077,
+        181458,
+        171082
+      ],
+      "bytes": 16412
+    },
+    "repeat/262144/1": {
+      "ns": [
+        193870,
+        218724,
+        209637
+      ],
+      "bytes": 1512
+    },
+    "repeat/262144/3": {
+      "ns": [
+        204878,
+        202825,
+        207318
+      ],
+      "bytes": 1447
+    },
+    "repeat/262144/6": {
+      "ns": [
+        569063,
+        566062,
+        535770
+      ],
+      "bytes": 428
+    },
+    "repeat/262144/9": {
+      "ns": [
+        544261,
+        877073,
+        900784
+      ],
+      "bytes": 428
+    },
+    "random/262144/1": {
+      "ns": [
+        980319,
+        643318,
+        516029
+      ],
+      "bytes": 262192
+    },
+    "random/262144/3": {
+      "ns": [
+        3231113,
+        3672452,
+        3518864
+      ],
+      "bytes": 262247
+    },
+    "random/262144/6": {
+      "ns": [
+        4485676,
+        3539107,
+        3628027
+      ],
+      "bytes": 262247
+    },
+    "random/262144/9": {
+      "ns": [
+        4167282,
+        4079413,
+        3701200
+      ],
+      "bytes": 262247
+    }
+  },
+  "trials": [
+    {
+      "pairs": [
+        {
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 1500,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 1500,
+            "WireBytes": 53,
+            "P95NS": 11484792,
+            "P99NS": 37630167,
+            "P999NS": 76418167,
+            "LaunchP99NS": 2524250,
+            "Server": {
+              "GC": 18,
+              "Allocated": 71789080,
+              "Heap": 6187328,
+              "AfterTwoGC": 4973224,
+              "CPUSeconds": 3.349976744000003,
+              "GCSeconds": 0.026669251,
+              "SchedulerP99UpperSeconds": 0.000229376,
+              "PauseP99UpperSeconds": 0.000393216
+            }
+          },
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 1500,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 1500,
+            "WireBytes": 71,
+            "P95NS": 70948625,
+            "P99NS": 106653917,
+            "P999NS": 117880875,
+            "LaunchP99NS": 4726292,
+            "Server": {
+              "GC": 12,
+              "Allocated": 73361496,
+              "Heap": 9364400,
+              "AfterTwoGC": 2327400,
+              "CPUSeconds": 4.46895812,
+              "GCSeconds": 0.029540214999999998,
+              "SchedulerP99UpperSeconds": 0.00065536,
+              "PauseP99UpperSeconds": 0.000917504
+            }
+          }
+        },
+        {
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 1500,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 9782,
+            "Dropped": 218,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 1467.3,
+            "WireBytes": 53,
+            "P95NS": 155984875,
+            "P99NS": 199243792,
+            "P999NS": 216515792,
+            "LaunchP99NS": 12710001,
+            "Server": {
+              "GC": 16,
+              "Allocated": 72756968,
+              "Heap": 6456864,
+              "AfterTwoGC": 6117512,
+              "CPUSeconds": 3.5076480620000012,
+              "GCSeconds": 0.034759713,
+              "SchedulerP99UpperSeconds": 0.000458752,
+              "PauseP99UpperSeconds": 0.00032768
+            }
+          },
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 1500,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 9986,
+            "Dropped": 14,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 1497.8999999999999,
+            "WireBytes": 71,
+            "P95NS": 123619501,
+            "P99NS": 159896500,
+            "P999NS": 176692501,
+            "LaunchP99NS": 4726792,
+            "Server": {
+              "GC": 10,
+              "Allocated": 70223272,
+              "Heap": 13888728,
+              "AfterTwoGC": 2881112,
+              "CPUSeconds": 3.3180100699999997,
+              "GCSeconds": 0.041949873,
+              "SchedulerP99UpperSeconds": 0.00065536,
+              "PauseP99UpperSeconds": 0.00131072
+            }
+          }
+        },
+        {
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 1500,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 9177,
+            "Dropped": 823,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 1376.55,
+            "WireBytes": 53,
+            "P95NS": 244316333,
+            "P99NS": 281502208,
+            "P999NS": 307588375,
+            "LaunchP99NS": 23002166,
+            "Server": {
+              "GC": 16,
+              "Allocated": 67481080,
+              "Heap": 8761416,
+              "AfterTwoGC": 6116448,
+              "CPUSeconds": 3.017034916,
+              "GCSeconds": 0.040134043,
+              "SchedulerP99UpperSeconds": 0.000786432,
+              "PauseP99UpperSeconds": 0.001048576
+            }
+          },
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 1500,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 8947,
+            "Dropped": 1053,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 1342.05,
+            "WireBytes": 71,
+            "P95NS": 270743625,
+            "P99NS": 314577292,
+            "P999NS": 336527875,
+            "LaunchP99NS": 35438041,
+            "Server": {
+              "GC": 10,
+              "Allocated": 63250928,
+              "Heap": 12227352,
+              "AfterTwoGC": 2832784,
+              "CPUSeconds": 2.359248723000004,
+              "GCSeconds": 0.030594927999999997,
+              "SchedulerP99UpperSeconds": 0.00016384,
+              "PauseP99UpperSeconds": 0.000786432
+            }
+          }
+        },
+        {
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 1500,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 8701,
+            "Dropped": 1299,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 1305.1499999999999,
+            "WireBytes": 53,
+            "P95NS": 315989792,
+            "P99NS": 358848292,
+            "P999NS": 386482251,
+            "LaunchP99NS": 49300125,
+            "Server": {
+              "GC": 13,
+              "Allocated": 64210776,
+              "Heap": 8448304,
+              "AfterTwoGC": 6125752,
+              "CPUSeconds": 3.6234701099999995,
+              "GCSeconds": 0.048612169,
+              "SchedulerP99UpperSeconds": 0.000917504,
+              "PauseP99UpperSeconds": 0.000458752
+            }
+          },
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 1500,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 8882,
+            "Dropped": 1118,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 1332.3,
+            "WireBytes": 71,
+            "P95NS": 297617792,
+            "P99NS": 398757626,
+            "P999NS": 436153168,
+            "LaunchP99NS": 75422084,
+            "Server": {
+              "GC": 9,
+              "Allocated": 64018400,
+              "Heap": 14720056,
+              "AfterTwoGC": 2886768,
+              "CPUSeconds": 2.5687805779999984,
+              "GCSeconds": 0.036214368999999996,
+              "SchedulerP99UpperSeconds": 0.000917504,
+              "PauseP99UpperSeconds": 0.00524288
+            }
+          }
+        }
+      ],
+      "failures": [
+        {
+          "round": 2,
+          "side": "base",
+          "dropped": 218,
+          "failed": 0
+        },
+        {
+          "round": 2,
+          "side": "candidate",
+          "dropped": 14,
+          "failed": 0
+        },
+        {
+          "round": 3,
+          "side": "base",
+          "dropped": 823,
+          "failed": 0
+        },
+        {
+          "round": 3,
+          "side": "candidate",
+          "dropped": 1053,
+          "failed": 0
+        },
+        {
+          "round": 4,
+          "side": "base",
+          "dropped": 1299,
+          "failed": 0
+        },
+        {
+          "round": 4,
+          "side": "candidate",
+          "dropped": 1118,
+          "failed": 0
+        }
+      ],
+      "summary": null,
+      "variant": "discarded BestSpeed with sync.Pool"
+    },
+    {
+      "pairs": [
+        {
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 9905,
+            "Dropped": 95,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 792.4,
+            "WireBytes": 53,
+            "P95NS": 242759209,
+            "P99NS": 332454500,
+            "P999NS": 378591625,
+            "LaunchP99NS": 15764875,
+            "Server": {
+              "GC": 14,
+              "Allocated": 73141072,
+              "Heap": 8386616,
+              "AfterTwoGC": 6117400,
+              "CPUSeconds": 2.407108922000006,
+              "GCSeconds": 0.033952969,
+              "SchedulerP99UpperSeconds": 0.000458752,
+              "PauseP99UpperSeconds": 0.000524288
+            }
+          },
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 71,
+            "P95NS": 144329416,
+            "P99NS": 202191958,
+            "P999NS": 224640000,
+            "LaunchP99NS": 1119666,
+            "Server": {
+              "GC": 12,
+              "Allocated": 70927176,
+              "Heap": 7576264,
+              "AfterTwoGC": 2254408,
+              "CPUSeconds": 2.4562959240000026,
+              "GCSeconds": 0.023548198,
+              "SchedulerP99UpperSeconds": 0.00032768,
+              "PauseP99UpperSeconds": 0.00032768
+            }
+          }
+        },
+        {
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 53,
+            "P95NS": 60640167,
+            "P99NS": 114535334,
+            "P999NS": 144852875,
+            "LaunchP99NS": 12088709,
+            "Server": {
+              "GC": 18,
+              "Allocated": 71844600,
+              "Heap": 5525920,
+              "AfterTwoGC": 4966736,
+              "CPUSeconds": 4.006446914999998,
+              "GCSeconds": 0.030986043,
+              "SchedulerP99UpperSeconds": 0.00032768,
+              "PauseP99UpperSeconds": 0.00131072
+            }
+          },
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 71,
+            "P95NS": 88400625,
+            "P99NS": 154576375,
+            "P999NS": 182977458,
+            "LaunchP99NS": 13579833,
+            "Server": {
+              "GC": 13,
+              "Allocated": 72926408,
+              "Heap": 6950744,
+              "AfterTwoGC": 1836872,
+              "CPUSeconds": 3.5803075399999997,
+              "GCSeconds": 0.020411135,
+              "SchedulerP99UpperSeconds": 0.000229376,
+              "PauseP99UpperSeconds": 0.000131072
+            }
+          }
+        },
+        {
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 53,
+            "P95NS": 54780416,
+            "P99NS": 109093875,
+            "P999NS": 134011458,
+            "LaunchP99NS": 1513500,
+            "Server": {
+              "GC": 20,
+              "Allocated": 71613848,
+              "Heap": 5268448,
+              "AfterTwoGC": 4837168,
+              "CPUSeconds": 3.377960071000004,
+              "GCSeconds": 0.03200533,
+              "SchedulerP99UpperSeconds": 0.000229376,
+              "PauseP99UpperSeconds": 0.000229376
+            }
+          },
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 71,
+            "P95NS": 47554208,
+            "P99NS": 104074375,
+            "P999NS": 162616958,
+            "LaunchP99NS": 884333,
+            "Server": {
+              "GC": 13,
+              "Allocated": 76406288,
+              "Heap": 9287888,
+              "AfterTwoGC": 1724048,
+              "CPUSeconds": 2.473839575999996,
+              "GCSeconds": 0.019084671999999997,
+              "SchedulerP99UpperSeconds": 0.000131072,
+              "PauseP99UpperSeconds": 0.000131072
+            }
+          }
+        },
+        {
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 53,
+            "P95NS": 36746625,
+            "P99NS": 75972125,
+            "P999NS": 96611209,
+            "LaunchP99NS": 990292,
+            "Server": {
+              "GC": 21,
+              "Allocated": 70418456,
+              "Heap": 6896784,
+              "AfterTwoGC": 3656424,
+              "CPUSeconds": 2.2107227970000025,
+              "GCSeconds": 0.028196391,
+              "SchedulerP99UpperSeconds": 0.000114688,
+              "PauseP99UpperSeconds": 0.00131072
+            }
+          },
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 256,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 71,
+            "P95NS": 32210667,
+            "P99NS": 95137917,
+            "P999NS": 126389542,
+            "LaunchP99NS": 1421334,
+            "Server": {
+              "GC": 13,
+              "Allocated": 71318848,
+              "Heap": 8046200,
+              "AfterTwoGC": 1504952,
+              "CPUSeconds": 2.353416781,
+              "GCSeconds": 0.047373707,
+              "SchedulerP99UpperSeconds": 0.000114688,
+              "PauseP99UpperSeconds": 0.007340032
+            }
+          }
+        }
+      ],
+      "failures": [
+        {
+          "round": 1,
+          "side": "base",
+          "dropped": 95,
+          "failed": 0
+        }
+      ],
+      "summary": null,
+      "variant": "discarded BestSpeed with sync.Pool"
+    },
+    {
+      "pairs": [
+        {
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 53,
+            "P95NS": 2368667,
+            "P99NS": 8966750,
+            "P999NS": 29604875,
+            "LaunchP99NS": 1030125,
+            "Server": {
+              "GC": 28,
+              "Allocated": 69826848,
+              "Heap": 4187760,
+              "AfterTwoGC": 2897712,
+              "CPUSeconds": 3.108313170999999,
+              "GCSeconds": 0.02589487,
+              "SchedulerP99UpperSeconds": 0.00016384,
+              "PauseP99UpperSeconds": 0.000229376
+            }
+          },
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 71,
+            "P95NS": 3455458,
+            "P99NS": 12804458,
+            "P999NS": 27973083,
+            "LaunchP99NS": 2311083,
+            "Server": {
+              "GC": 15,
+              "Allocated": 72736216,
+              "Heap": 7659496,
+              "AfterTwoGC": 573496,
+              "CPUSeconds": 3.058298813999997,
+              "GCSeconds": 0.018927399999999997,
+              "SchedulerP99UpperSeconds": 0.00016384,
+              "PauseP99UpperSeconds": 0.000458752
+            }
+          }
+        },
+        {
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 71,
+            "P95NS": 18364625,
+            "P99NS": 81241333,
+            "P999NS": 131810291,
+            "LaunchP99NS": 23383833,
+            "Server": {
+              "GC": 16,
+              "Allocated": 76903240,
+              "Heap": 7794560,
+              "AfterTwoGC": 1038400,
+              "CPUSeconds": 3.6117911150000026,
+              "GCSeconds": 0.022906714,
+              "SchedulerP99UpperSeconds": 0.000393216,
+              "PauseP99UpperSeconds": 0.00131072
+            }
+          },
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 53,
+            "P95NS": 10743917,
+            "P99NS": 37879125,
+            "P999NS": 52675083,
+            "LaunchP99NS": 1094333,
+            "Server": {
+              "GC": 26,
+              "Allocated": 70119728,
+              "Heap": 6076424,
+              "AfterTwoGC": 3256840,
+              "CPUSeconds": 2.8967544110000034,
+              "GCSeconds": 0.049206241,
+              "SchedulerP99UpperSeconds": 0.000196608,
+              "PauseP99UpperSeconds": 0.00065536
+            }
+          }
+        },
+        {
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 53,
+            "P95NS": 19159417,
+            "P99NS": 47701625,
+            "P999NS": 93225084,
+            "LaunchP99NS": 975750,
+            "Server": {
+              "GC": 18,
+              "Allocated": 71212360,
+              "Heap": 5406256,
+              "AfterTwoGC": 4455392,
+              "CPUSeconds": 3.2151875469999993,
+              "GCSeconds": 0.028728764,
+              "SchedulerP99UpperSeconds": 0.000229376,
+              "PauseP99UpperSeconds": 0.000393216
+            }
+          },
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 71,
+            "P95NS": 36807542,
+            "P99NS": 144398917,
+            "P999NS": 256708375,
+            "LaunchP99NS": 67783542,
+            "Server": {
+              "GC": 13,
+              "Allocated": 68722368,
+              "Heap": 9841384,
+              "AfterTwoGC": 1196552,
+              "CPUSeconds": 4.091072648999997,
+              "GCSeconds": 0.10177612300000001,
+              "SchedulerP99UpperSeconds": 0.000393216,
+              "PauseP99UpperSeconds": 0.02097152
+            }
+          }
+        },
+        {
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 71,
+            "P95NS": 11418250,
+            "P99NS": 39354708,
+            "P999NS": 62265000,
+            "LaunchP99NS": 553542,
+            "Server": {
+              "GC": 14,
+              "Allocated": 69462592,
+              "Heap": 8154632,
+              "AfterTwoGC": 900248,
+              "CPUSeconds": 2.230383035999999,
+              "GCSeconds": 0.017220620000000002,
+              "SchedulerP99UpperSeconds": 0.000114688,
+              "PauseP99UpperSeconds": 0.00016384
+            }
+          },
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 53,
+            "P95NS": 7342291,
+            "P99NS": 28004041,
+            "P999NS": 41979541,
+            "LaunchP99NS": 1242833,
+            "Server": {
+              "GC": 27,
+              "Allocated": 69945552,
+              "Heap": 4310312,
+              "AfterTwoGC": 3072888,
+              "CPUSeconds": 3.0501824660000025,
+              "GCSeconds": 0.043986392,
+              "SchedulerP99UpperSeconds": 0.00016384,
+              "PauseP99UpperSeconds": 0.001572864
+            }
+          }
+        }
+      ],
+      "failures": [],
+      "summary": {
+        "P95NS": {
+          "base": 9043104,
+          "candidate": 14891437.5,
+          "pairedRatio": 1.6322194656153246
+        },
+        "P99NS": {
+          "base": 32941583,
+          "candidate": 60298020.5,
+          "pairedRatio": 1.786372649997765
+        },
+        "P999NS": {
+          "base": 47327312,
+          "candidate": 97037645.5,
+          "pairedRatio": 1.9927748344275762
+        },
+        "RPS": {
+          "base": 800,
+          "candidate": 800,
+          "pairedRatio": 1
+        },
+        "LaunchP99NS": {
+          "base": 1062229,
+          "candidate": 12847458,
+          "pairedRatio": 11.805806137651837
+        },
+        "WireBytes": {
+          "base": 53,
+          "candidate": 71,
+          "pairedRatio": 1.3396226415094339
+        }
+      },
+      "variant": "discarded BestSpeed with sync.Pool"
+    },
+    {
+      "pairs": [
+        {
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 53,
+            "P95NS": 5711125,
+            "P99NS": 15733417,
+            "P999NS": 25866834,
+            "LaunchP99NS": 4302417,
+            "Server": {
+              "GC": 28,
+              "Allocated": 69797048,
+              "Heap": 3332912,
+              "AfterTwoGC": 2947328,
+              "CPUSeconds": 6.137704894999999,
+              "GCSeconds": 0.057037958,
+              "SchedulerP99UpperSeconds": 0.00065536,
+              "PauseP99UpperSeconds": 0.00262144
+            }
+          },
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 798.8069923650596,
+            "WireBytes": 53,
+            "P95NS": 4838750,
+            "P99NS": 15562250,
+            "P999NS": 22945625,
+            "LaunchP99NS": 1840375,
+            "Server": {
+              "GC": 27,
+              "Allocated": 69736504,
+              "Heap": 5301240,
+              "AfterTwoGC": 2942240,
+              "CPUSeconds": 3.898191795999999,
+              "GCSeconds": 0.043071782,
+              "SchedulerP99UpperSeconds": 0.000262144,
+              "PauseP99UpperSeconds": 0.00131072
+            }
+          }
+        },
+        {
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 53,
+            "P95NS": 6963500,
+            "P99NS": 23198833,
+            "P999NS": 32668250,
+            "LaunchP99NS": 1051041,
+            "Server": {
+              "GC": 27,
+              "Allocated": 70797120,
+              "Heap": 4019160,
+              "AfterTwoGC": 3812408,
+              "CPUSeconds": 3.3670614689999994,
+              "GCSeconds": 0.032337547,
+              "SchedulerP99UpperSeconds": 0.000196608,
+              "PauseP99UpperSeconds": 0.000917504
+            }
+          },
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 798.9404159471941,
+            "WireBytes": 53,
+            "P95NS": 18712917,
+            "P99NS": 41046708,
+            "P999NS": 63184958,
+            "LaunchP99NS": 6427292,
+            "Server": {
+              "GC": 23,
+              "Allocated": 70158568,
+              "Heap": 4391632,
+              "AfterTwoGC": 3320720,
+              "CPUSeconds": 4.111052844,
+              "GCSeconds": 0.042352281,
+              "SchedulerP99UpperSeconds": 0.000262144,
+              "PauseP99UpperSeconds": 0.00032768
+            }
+          }
+        },
+        {
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 53,
+            "P95NS": 20386166,
+            "P99NS": 50284208,
+            "P999NS": 75339000,
+            "LaunchP99NS": 4442708,
+            "Server": {
+              "GC": 21,
+              "Allocated": 71177960,
+              "Heap": 5011768,
+              "AfterTwoGC": 4332040,
+              "CPUSeconds": 4.322171052999998,
+              "GCSeconds": 0.042739435,
+              "SchedulerP99UpperSeconds": 0.000262144,
+              "PauseP99UpperSeconds": 0.001572864
+            }
+          },
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 53,
+            "P95NS": 13187750,
+            "P99NS": 35761125,
+            "P999NS": 44931708,
+            "LaunchP99NS": 2917625,
+            "Server": {
+              "GC": 24,
+              "Allocated": 69973072,
+              "Heap": 5002680,
+              "AfterTwoGC": 3142728,
+              "CPUSeconds": 4.320444494999997,
+              "GCSeconds": 0.044106175,
+              "SchedulerP99UpperSeconds": 0.000262144,
+              "PauseP99UpperSeconds": 0.002097152
+            }
+          }
+        },
+        {
+          "candidate": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 53,
+            "P95NS": 22945916,
+            "P99NS": 51136750,
+            "P999NS": 102963541,
+            "LaunchP99NS": 14747708,
+            "Server": {
+              "GC": 19,
+              "Allocated": 71075640,
+              "Heap": 7772152,
+              "AfterTwoGC": 4269352,
+              "CPUSeconds": 3.9990133220000033,
+              "GCSeconds": 0.119765661,
+              "SchedulerP99UpperSeconds": 0.000262144,
+              "PauseP99UpperSeconds": 0.00524288
+            }
+          },
+          "base": {
+            "Go": "go1.26.0",
+            "Platform": "darwin/arm64",
+            "P": 4,
+            "Rate": 800,
+            "Size": 4096,
+            "Limit": 512,
+            "Offered": 10000,
+            "Completed": 10000,
+            "Dropped": 0,
+            "Failed": 0,
+            "Known": true,
+            "RPS": 800,
+            "WireBytes": 53,
+            "P95NS": 22483208,
+            "P99NS": 47522833,
+            "P999NS": 90920667,
+            "LaunchP99NS": 5496167,
+            "Server": {
+              "GC": 20,
+              "Allocated": 71246080,
+              "Heap": 4951104,
+              "AfterTwoGC": 4411744,
+              "CPUSeconds": 4.445522992000001,
+              "GCSeconds": 0.06260708,
+              "SchedulerP99UpperSeconds": 0.00032768,
+              "PauseP99UpperSeconds": 0.006291456
+            }
+          }
+        }
+      ],
+      "failures": [],
+      "summary": {
+        "P95NS": {
+          "base": 19549541.5,
+          "candidate": 10075625,
+          "pairedRatio": 0.7470734516971103
+        },
+        "P99NS": {
+          "base": 44284770.5,
+          "candidate": 29479979,
+          "pairedRatio": 0.8501504191245276
+        },
+        "P999NS": {
+          "base": 69261979,
+          "candidate": 38799979,
+          "pairedRatio": 0.7417305666170952
+        },
+        "RPS": {
+          "base": 800,
+          "candidate": 800,
+          "pairedRatio": 1
+        },
+        "LaunchP99NS": {
+          "base": 4969437.5,
+          "candidate": 2379000,
+          "pairedRatio": 0.5422379775073759
+        },
+        "WireBytes": {
+          "base": 53,
+          "candidate": 53,
+          "pairedRatio": 1
+        }
+      },
+      "variant": "shared header storage, default gzip"
+    }
+  ],
+  "chain": {
+    "benchtime": "100ms",
+    "order": [
+      "base",
+      "final"
+    ],
+    "base": [
+      "BenchmarkChain/Timeout-4         \t   12196\t      9848 ns/op\t        53.00 body-B/op\t    3223 B/op\t      32 allocs/op",
+      "BenchmarkChain/Timeout-4         \t   10000\t     10029 ns/op\t        53.00 body-B/op\t    3222 B/op\t      32 allocs/op",
+      "BenchmarkChain/Timeout-4         \t   12264\t     10021 ns/op\t        53.00 body-B/op\t    3220 B/op\t      32 allocs/op",
+      "BenchmarkChain/Gzip-4            \t    4255\t     27853 ns/op\t        77.00 body-B/op\t    2722 B/op\t      30 allocs/op",
+      "BenchmarkChain/Gzip-4            \t    4953\t     26696 ns/op\t        77.00 body-B/op\t    2531 B/op\t      30 allocs/op",
+      "BenchmarkChain/Gzip-4            \t    5152\t     25689 ns/op\t        77.00 body-B/op\t    2532 B/op\t      30 allocs/op"
+    ],
+    "final": [
+      "BenchmarkChain/Timeout-4         \t   10753\t     10815 ns/op\t        53.00 body-B/op\t    3223 B/op\t      31 allocs/op",
+      "BenchmarkChain/Timeout-4         \t    9604\t     12955 ns/op\t        53.00 body-B/op\t    3223 B/op\t      31 allocs/op",
+      "BenchmarkChain/Timeout-4         \t   14437\t      8703 ns/op\t        53.00 body-B/op\t    3222 B/op\t      31 allocs/op",
+      "BenchmarkChain/Gzip-4            \t    4345\t     24093 ns/op\t        77.00 body-B/op\t    2717 B/op\t      28 allocs/op",
+      "BenchmarkChain/Gzip-4            \t    4819\t     24041 ns/op\t        77.00 body-B/op\t    2531 B/op\t      28 allocs/op",
+      "BenchmarkChain/Gzip-4            \t    5760\t     22792 ns/op\t        77.00 body-B/op\t    2531 B/op\t      28 allocs/op"
+    ]
+  }
+}

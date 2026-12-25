@@ -150,7 +150,7 @@ test('a boundary failure stops the gate under parallel make', (t) => {
   w.env.FAIL_PATTERN = 'cross-extension-deps'
   const failed = w.make('-j4', 'gates', false)
   assert.match(failed, /gate=boundary-check seconds=\d+ status=[1-9]/)
-  assert.deepEqual(w.calls(), ['run ./internal/checks/dependency-rules', 'run ./internal/checks/cross-extension-deps'])
+  assert.deepEqual(w.calls(), ['test ./internal/tools/testdata/performance/tail', 'run ./internal/checks/dependency-rules', 'run ./internal/checks/cross-extension-deps'])
 })
 
 for (const target of ['go-gates', 'gates']) {
@@ -172,6 +172,7 @@ for (const target of ['go-gates', 'gates']) {
     assert.match(log, /gate=stable-coverage seconds=\d+ status=0/)
     const calls = w.calls()
     const root = basename(w.root)
+    assert.equal(calls.shift(), root + ' test ./internal/tools/testdata/performance/tail')
     assert.deepEqual(calls.slice(0, 4), [
       root + ' vet ./...', '-C reference/sample vet ./...',
       root + ' test -race -timeout 60s ./...', '-C reference/sample test ./...',

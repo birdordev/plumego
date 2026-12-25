@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/birdordev/plumego/contract"
@@ -110,6 +111,9 @@ func Middleware(cfg Config) mw.Middleware {
 		cfg.MaxReplayBytes = defaults.MaxReplayBytes
 	}
 
+	// Keep replay storage local to this policy. A canceled worker may outlive
+	// the request, so only the receiver of a completed result can recycle it.
+	buffers := sync.Pool{New: func() any { return internaltransport.NewBufferedResponse(cfg.MaxBufferBytes) }}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithTimeout(r.Context(), cfg.Timeout)
@@ -121,8 +125,7 @@ func Middleware(cfg Config) mw.Middleware {
 				return
 			}
 
-			tw := newTimeoutResponseWriter(ctx, cfg)
-			tw.routeDestination = w
+			tw := &timeoutResponseWriter{ctx: ctx, cfg: cfg, routeDestination: w, buffer: buffers.Get().(*internaltransport.BufferedResponse)}
 			// Clone the outer headers so downstream edits remain private until replay.
 			internaltransport.CopyHeaders(tw.Header(), w.Header())
 			done := make(chan timeoutHandlerResult)
@@ -173,6 +176,12 @@ func Middleware(cfg Config) mw.Middleware {
 				return
 			}
 			tw.writeTo(w, r)
+			if !tw.replayLimitExceeded && cap(tw.buffer.Body()) <= 64<<10 {
+				buf := tw.buffer
+				tw.buffer = nil
+				buf.ResetForReuse()
+				buffers.Put(buf)
+			}
 		})
 	}
 }
@@ -216,14 +225,6 @@ func (cfg Config) reportLatePanic(r *http.Request, recovered any) {
 type timeoutHandlerResult struct {
 	panicValue any
 	returned   bool
-}
-
-func newTimeoutResponseWriter(ctx context.Context, cfg Config) *timeoutResponseWriter {
-	return &timeoutResponseWriter{
-		ctx:    ctx,
-		cfg:    cfg,
-		buffer: internaltransport.NewBufferedResponse(cfg.MaxBufferBytes),
-	}
 }
 
 type timeoutResponseWriter struct {

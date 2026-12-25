@@ -185,3 +185,19 @@ func TestCollectorClearAndNewSeriesDoNotTearSnapshots(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPPendingRollover(t *testing.T) {
+	c := NewBaseMetricsCollector()
+	const full = 1<<32 - 1
+	c.pending.Store(uint64(23)<<32 | full)
+	c.ObserveHTTP(t.Context(), "GET", "/", 500, 0, 0)
+	c.Record(t.Context(), MetricRecord{Name: "other"})
+	got := c.GetStats()
+	if got.TotalRecords != full+1 || got.ErrorRecords != 24 || got.NameBreakdown[MetricHTTPRequest] != full || got.ActiveSeries != 2 {
+		t.Fatalf("after rollover: %+v", got)
+	}
+	c.Clear()
+	if got := c.GetStats(); got.TotalRecords != 0 || got.ErrorRecords != 0 || len(got.NameBreakdown) != 0 {
+		t.Fatalf("after reset: %+v", got)
+	}
+}

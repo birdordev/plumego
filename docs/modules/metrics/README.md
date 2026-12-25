@@ -78,7 +78,9 @@ other modules can depend on safely.
   child mutation cannot affect the caller or a sibling collector. Callers must
   keep input labels stable until dispatch returns; retained error values remain
   caller-owned. Single-target construction still returns the target unchanged.
-- Base collector updates, resets, and snapshots share one lock boundary. Total,
+- HTTP observations publish count and error increments together in an atomic
+  counter. On rollover the collector transfers both counts to the aggregate
+  under the same lock used for snapshots, resets and generic records. Total,
   error, and per-name counters saturate independently at the int64 maximum. Stats
   maps are caller-owned. Multi-collector stats add counters and breakdowns
   from individual child snapshots. A record counted by two children contributes

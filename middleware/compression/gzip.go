@@ -104,6 +104,9 @@ func Middleware(cfg Config) middleware.Middleware {
 }
 
 func acceptsGzip(header string) bool {
+	if header == "gzip" {
+		return true
+	}
 	var (
 		gzipAccepted     bool
 		wildcardAccepted bool
@@ -434,7 +437,6 @@ func (w *gzipResponseWriter) shouldCompress(statusCode int) bool {
 	// Skip streaming content types
 	lowerContentType := strings.ToLower(contentType)
 	if strings.Contains(lowerContentType, "stream") ||
-		strings.Contains(lowerContentType, "event-stream") ||
 		strings.Contains(lowerContentType, "websocket") {
 		return false
 	}

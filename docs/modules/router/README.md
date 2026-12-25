@@ -200,7 +200,9 @@ Focused regression coverage lives in `router/freeze_test.go`,
 normalization and reverse routing lives in `router/fuzz_test.go` and runs under
 normal `go test`.
 
-A full frozen match cache admits a new dynamic path after repeated use.
+A full frozen match cache considers new dynamic paths after repeated use.
+If the cache is busy, dispatch uses the local result without waiting to insert it.
+A fixed table of 256 bucket counts skips the map read for definite misses.
 On cache misses the trie reads one segment at a time. It captures parameters
 only after a branch succeeds. Up to eight temporary values fit on the stack.
 Larger matches allocate scratch space for the winning route. The cache uses

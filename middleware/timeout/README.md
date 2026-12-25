@@ -39,6 +39,12 @@ app.Use(timeout.Middleware(cfg))
 - Panics accepted before cancellation are re-thrown for outer recovery middleware. `OnPanic` observes panics discarded because of cancellation exactly once, after response handling finishes. The hook must not block; hook panics are recovered internally.
 - Informational statuses such as `100`, `102`, and `103` are not forwarded by this buffering middleware and do not replace the final response status. Streaming, SSE, and connection upgrades are unsupported.
 
+After the worker finishes and its response has been replayed, the middleware
+can reuse the recorder and up to 64 KiB of body capacity. Each middleware
+instance has its own garbage-collectable pool. Headers are detached before
+reuse. A worker that outlives its deadline keeps exclusive ownership of its
+recorder. The configured response and replay limits are unchanged.
+
 Buffered responses freeze ordinary headers at the first final WriteHeader or Write. Later ordinary header edits are ignored; declared trailers and TrailerPrefix values are replayed after the body.
 
 Route identity can pass through timeout buffering to outer observers. Publication is synchronized and never writes headers or body, including when downstream routing finishes after cancellation. Observations already completed before a late match retain their original path.

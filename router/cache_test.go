@@ -95,3 +95,44 @@ func TestCacheIndexPublicationDoesNotAllocate(t *testing.T) {
 		t.Fatalf("index allocated %g times per publication", n)
 	}
 }
+
+func TestAdmissionSkipsBusyFrozenCache(t *testing.T) {
+	c := newMatchCache(1)
+	hot, cold := matchCacheKey{path: "/hot"}, matchCacheKey{path: "/cold"}
+	first := new(matchResult)
+	c.Set(hot, first)
+	c.storeMatch(cold, new(matchResult), true)
+	c.mu.RLock()
+	c.storeMatch(cold, new(matchResult), true)
+	c.mu.RUnlock()
+	if got, _ := c.Get(hot); got != first {
+		t.Fatal("busy admission displaced a cached match")
+	}
+	c.storeMatch(cold, new(matchResult), true)
+	if _, ok := c.Get(cold); !ok {
+		t.Fatal("contention prevented later admission")
+	}
+}
+
+func TestCacheOccupancyTracksSharedPath(t *testing.T) {
+	c := newMatchCache(2)
+	get := matchCacheKey{method: "GET", path: "/same"}
+	post := matchCacheKey{method: "POST", path: get.path}
+	c.Set(get, new(matchResult))
+	c.Set(post, new(matchResult))
+	c.Set(post, new(matchResult))
+	if n := c.occupancy[c.bucket(get)].Load(); n != 2 {
+		t.Fatalf("replacement changed count: %d", n)
+	}
+	if _, ok := c.Get(get); !ok {
+		t.Fatal("front collision hid cached entry")
+	}
+	c.Set(matchCacheKey{method: "HEAD", path: get.path}, new(matchResult))
+	if _, ok := c.Get(post); !ok {
+		t.Fatal("eviction hid surviving entry")
+	}
+	c.Clear()
+	if n := c.occupancy[c.bucket(get)].Load(); n != 0 {
+		t.Fatalf("stale occupancy: %d", n)
+	}
+}

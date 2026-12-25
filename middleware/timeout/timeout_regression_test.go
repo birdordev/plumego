@@ -627,3 +627,25 @@ func TestTimeoutWritesRespectCommittedContentLength(t *testing.T) {
 		}
 	}
 }
+
+func TestReplayStorageDoesNotLeakAcrossRequests(t *testing.T) {
+	var previous *timeoutResponseWriter
+	h := Middleware(Config{Timeout: time.Second})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/first" {
+			previous = w.(*timeoutResponseWriter)
+			w.Header().Set("X-First", "only")
+			_, _ = io.WriteString(w, strings.Repeat("a", 4096))
+			return
+		}
+		if w.Header().Get("X-First") != "" {
+			t.Error("stale header")
+		}
+		_, _ = io.WriteString(w, "second")
+	}))
+	a, b := httptest.NewRecorder(), httptest.NewRecorder()
+	h.ServeHTTP(a, httptest.NewRequest("GET", "/first", nil))
+	h.ServeHTTP(b, httptest.NewRequest("GET", "/second", nil))
+	if a.Body.Len() != 4096 || b.Body.String() != "second" || b.Header().Get("X-First") != "" || previous.buffer.Len() != 0 {
+		t.Fatal("response storage was not isolated")
+	}
+}

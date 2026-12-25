@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -125,14 +126,15 @@ type BaseMetricsCollector struct {
 	mu          sync.RWMutex
 	stats       CollectorStats
 	httpRecords int64
+	pending     atomic.Uint64
 }
 
 // NewBaseMetricsCollector creates a base metrics collector with counters that
 // saturate at their maximum representable value.
 func NewBaseMetricsCollector() *BaseMetricsCollector {
-	return &BaseMetricsCollector{
-		stats: newCollectorStats(time.Now()),
-	}
+	b := &BaseMetricsCollector{stats: newCollectorStats(time.Now())}
+	b.pending.Store(1)
+	return b
 }
 
 // Record implements the aggregate collector contract.
@@ -144,14 +146,16 @@ func (b *BaseMetricsCollector) Record(ctx context.Context, record MetricRecord) 
 }
 
 func (b *BaseMetricsCollector) record(name string, isError bool) {
+	if name == MetricHTTPRequest {
+		b.recordHTTP(isError)
+		return
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.ensureInitializedLocked()
 
 	b.stats.TotalRecords = addCounterSaturated(b.stats.TotalRecords, 1, math.MaxInt64)
-	if name == MetricHTTPRequest {
-		b.httpRecords = addCounterSaturated(b.httpRecords, 1, math.MaxInt64)
-	} else if name != "" {
+	if name != "" {
 		b.stats.NameBreakdown[name] = addCounterSaturated(b.stats.NameBreakdown[name], 1, math.MaxInt64)
 	}
 
@@ -165,8 +169,54 @@ func (b *BaseMetricsCollector) record(name string, isError bool) {
 // not contribute to these statistics.
 func (b *BaseMetricsCollector) ObserveHTTP(ctx context.Context, method, path string, status, bytes int, duration time.Duration) {
 	if b != nil {
-		b.record(MetricHTTPRequest, isHTTPErrorStatus(status))
+		b.recordHTTP(isHTTPErrorStatus(status))
 	}
+}
+
+// Publish the HTTP total and error count in one atomic operation so a
+// snapshot never sees half an observation. The low word stores total+1
+// (zero means uninitialized). Errors in the high word cannot exceed total.
+// On rollover, fold both counts into the saturated 64-bit counters under mu.
+func (b *BaseMetricsCollector) recordHTTP(isError bool) {
+	delta := uint64(1)
+	if isError {
+		delta += 1 << 32
+	}
+	for {
+		p := b.pending.Load()
+		if p == 0 || uint32(p) == math.MaxUint32 {
+			b.rotateHTTP()
+			continue
+		}
+		if b.pending.CompareAndSwap(p, p+delta) {
+			return
+		}
+	}
+}
+
+func (b *BaseMetricsCollector) rotateHTTP() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	p := b.pending.Load()
+	switch uint32(p) {
+	case 0:
+		b.ensureInitializedLocked()
+	case math.MaxUint32:
+		total, errors := pendingHTTP(p)
+		b.httpRecords = addCounterSaturated(b.httpRecords, total, math.MaxInt64)
+		b.stats.TotalRecords = addCounterSaturated(b.stats.TotalRecords, total, math.MaxInt64)
+		b.stats.ErrorRecords = addCounterSaturated(b.stats.ErrorRecords, errors, math.MaxInt64)
+	default:
+		return
+	}
+	b.pending.Store(1)
+}
+
+func pendingHTTP(p uint64) (int64, int64) {
+	if p == 0 {
+		return 0, 0
+	}
+	return int64(uint32(p) - 1), int64(p >> 32)
 }
 
 // GetStats returns a snapshot of the current statistics.
@@ -181,8 +231,11 @@ func (b *BaseMetricsCollector) GetStats() CollectorStats {
 
 	stats := b.stats
 	stats.NameBreakdown = cloneBreakdown(stats.NameBreakdown)
-	if b.httpRecords != 0 {
-		stats.NameBreakdown[MetricHTTPRequest] = b.httpRecords
+	total, errors := pendingHTTP(b.pending.Load())
+	stats.TotalRecords = addCounterSaturated(stats.TotalRecords, total, math.MaxInt64)
+	stats.ErrorRecords = addCounterSaturated(stats.ErrorRecords, errors, math.MaxInt64)
+	if count := addCounterSaturated(b.httpRecords, total, math.MaxInt64); count != 0 {
+		stats.NameBreakdown[MetricHTTPRequest] = count
 	}
 	stats.ActiveSeries = normalizedActiveSeries(stats)
 	return stats
@@ -198,6 +251,7 @@ func (b *BaseMetricsCollector) Clear() {
 	defer b.mu.Unlock()
 	b.stats = newCollectorStats(time.Now())
 	b.httpRecords = 0
+	b.pending.Store(1)
 }
 
 func (b *BaseMetricsCollector) ensureInitializedLocked() {

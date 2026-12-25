@@ -244,9 +244,24 @@ func AddVary(header http.Header, values ...string) {
 		return
 	}
 
+	// The common negotiation path adds one or two distinct field names.
+	if len(header.Values("Vary")) == 0 && len(values) > 0 && len(values) <= 2 {
+		first := strings.TrimSpace(values[0])
+		if first != "" && !strings.Contains(first, ",") {
+			if len(values) == 1 {
+				header.Set("Vary", first)
+				return
+			}
+			second := strings.TrimSpace(values[1])
+			if second != "" && !strings.Contains(second, ",") && !strings.EqualFold(first, second) {
+				header["Vary"] = []string{first, second}
+				return
+			}
+		}
+	}
 	existing := map[string]struct{}{}
 	for _, value := range header.Values("Vary") {
-		for _, token := range strings.Split(value, ",") {
+		for token := range strings.SplitSeq(value, ",") {
 			token = strings.TrimSpace(token)
 			if token == "" {
 				continue
@@ -256,7 +271,7 @@ func AddVary(header http.Header, values ...string) {
 	}
 
 	for _, value := range values {
-		for _, token := range strings.Split(value, ",") {
+		for token := range strings.SplitSeq(value, ",") {
 			token = strings.TrimSpace(token)
 			if token == "" {
 				continue
@@ -277,10 +292,20 @@ func CopyHeaders(dst, src http.Header) {
 	if dst == nil || src == nil {
 		return
 	}
+	if len(src) == 0 {
+		return
+	}
+	// Use one backing array, with capacity capped per field so Header.Add
+	// cannot overwrite the next field. Preserve non-nil empty slices.
+	n := 0
+	for _, values := range src {
+		n += len(values)
+	}
+	storage := make([]string, n)
 	for key, values := range src {
-		cloned := make([]string, len(values))
-		copy(cloned, values)
-		dst[key] = cloned
+		count := copy(storage, values)
+		dst[key] = storage[:count:count]
+		storage = storage[count:]
 	}
 }
 

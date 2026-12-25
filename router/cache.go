@@ -30,14 +30,16 @@ type matchCache struct {
 	admission atomic.Pointer[admissionFilter]
 	seed      maphash.Seed
 	front     [64]atomic.Pointer[matchResult]
+	occupancy [256]atomic.Uint64
 }
 
-func (rc *matchCache) slot(key matchCacheKey) *atomic.Pointer[matchResult] {
-	// A single-entry FIFO has no competing index slots.
+// The front index and occupancy counts use the same hash. An empty
+// bucket proves absence even when a different key occupies the front slot.
+func (rc *matchCache) bucket(key matchCacheKey) uint8 {
 	if rc.capacity == 1 {
-		return &rc.front[0]
+		return 0
 	}
-	return &rc.front[maphash.String(rc.seed, key.path)%uint64(len(rc.front))]
+	return uint8(maphash.String(rc.seed, key.path))
 }
 
 type admissionFilter struct {
@@ -61,8 +63,12 @@ func newMatchCache(capacity int) *matchCache {
 // Get retrieves a cached route match result without changing
 // the FIFO order.
 func (rc *matchCache) Get(key matchCacheKey) (*matchResult, bool) {
-	if hit := rc.slot(key).Load(); hit != nil && hit.key == key {
+	bucket := rc.bucket(key)
+	if hit := rc.front[bucket%64].Load(); hit != nil && hit.key == key {
 		return hit, true
+	}
+	if rc.occupancy[bucket].Load() == 0 {
+		return nil, false
 	}
 	rc.mu.RLock()
 	v, ok := rc.data[key]
@@ -89,9 +95,15 @@ func (rc *matchCache) storeMatch(key matchCacheKey, value *matchResult, dynamic 
 		if slot.Swap(hash) != hash {
 			return
 		}
+		// Admission is optional. A contended writer already has a valid
+		// request-local match and need not queue behind readers or writers.
+		if !rc.mu.TryLock() {
+			return
+		}
 		slot.CompareAndSwap(hash, 0)
+	} else {
+		rc.mu.Lock()
 	}
-	rc.mu.Lock()
 	defer rc.mu.Unlock()
 	if _, exists := rc.data[key]; exists {
 		return
@@ -126,14 +138,17 @@ func (rc *matchCache) storeMatch(key matchCacheKey, value *matchResult, dynamic 
 }
 
 func (rc *matchCache) setLocked(key matchCacheKey, value *matchResult) {
+	bucket := rc.bucket(key)
 	if _, exists := rc.data[key]; !exists {
 		if rc.size == rc.capacity {
 			oldest := rc.ring[rc.head]
-			slot := rc.slot(oldest)
+			oldBucket := rc.bucket(oldest)
+			slot := &rc.front[oldBucket%64]
 			if hit := slot.Load(); hit != nil && hit.key == oldest {
 				slot.Store(nil)
 			}
 			delete(rc.data, oldest)
+			rc.occupancy[oldBucket].Add(^uint64(0))
 			rc.ring[rc.head] = key
 			rc.head = (rc.head + 1) % rc.capacity
 		} else {
@@ -143,10 +158,11 @@ func (rc *matchCache) setLocked(key matchCacheKey, value *matchResult) {
 				rc.admission.Store(&admissionFilter{seed: maphash.MakeSeed()})
 			}
 		}
+		rc.occupancy[bucket].Add(1)
 	}
 	value.key = key
 	rc.data[key] = value
-	rc.slot(key).Store(value)
+	rc.front[bucket%64].Store(value)
 }
 
 // Clear removes all entries from the cache.
@@ -160,6 +176,9 @@ func (rc *matchCache) Clear() {
 		if rc.front[i].Load() != nil {
 			rc.front[i].Store(nil)
 		}
+	}
+	for i := 0; i < rc.size; i++ {
+		rc.occupancy[rc.bucket(rc.ring[i])].Store(0)
 	}
 	clear(rc.data)
 	clear(rc.ring)

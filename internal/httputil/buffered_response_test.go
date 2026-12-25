@@ -120,3 +120,22 @@ func TestBufferedResponseRecorderIgnoresInformationalStatus(t *testing.T) {
 		t.Fatalf("implicit status = %d, want 200", rec.StatusCode())
 	}
 }
+
+func TestBufferedResponseReuseKeepsOnlyStorageAndLimit(t *testing.T) {
+	rec := NewBufferedResponse(8)
+	old := rec.Header()
+	old.Set("X-Previous", "private")
+	rec.WriteHeader(http.StatusCreated)
+	if _, err := rec.Write([]byte("previous")); err != nil {
+		t.Fatal(err)
+	}
+	capacity := cap(rec.Body())
+	rec.ResetForReuse()
+	old.Set("X-Late", "detached")
+	if rec.StatusCode() != 200 || rec.BytesWritten() != 0 || rec.FinalHeader() != nil || len(rec.Header()) != 0 || len(rec.Body()) != 0 || cap(rec.Body()) != capacity {
+		t.Fatal("recorder retained state or discarded storage")
+	}
+	if _, err := rec.Write([]byte("123456789")); err != http.ErrBodyNotAllowed || !rec.Overflowed() {
+		t.Fatal("body limit changed")
+	}
+}

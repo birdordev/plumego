@@ -47,6 +47,13 @@ func newBufferedResponseRecorder(w http.ResponseWriter, maxBytes int) *BufferedR
 	}
 }
 
+// ResetForReuse detaches all request metadata and retains only the body
+// allocation and the size policy. The caller must own the recorder exclusively.
+func (r *BufferedResponseRecorder) ResetForReuse() {
+	storage := r.body.Bytes()[:0]
+	*r = BufferedResponseRecorder{statusCode: http.StatusOK, header: make(http.Header), body: *bytes.NewBuffer(storage), maxBytes: r.maxBytes}
+}
+
 // Wrapped returns the original writer, if one was supplied.
 func (r *BufferedResponseRecorder) Wrapped() http.ResponseWriter {
 	if r == nil {

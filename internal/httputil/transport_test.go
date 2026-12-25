@@ -505,3 +505,31 @@ func headerValuesContainToken(values []string, want string) bool {
 	}
 	return false
 }
+
+func TestVaryFastPathAndFallbackAgree(t *testing.T) {
+	for _, values := range [][]string{{"Accept-Encoding", "Accept"}, {"Accept-Encoding, Accept"}, {"Accept-Encoding", "accept-encoding", "Accept"}} {
+		h := make(http.Header)
+		AddVary(h, values...)
+		AddVary(h, "ACCEPT")
+		if got := strings.Join(h.Values("Vary"), ","); got != "Accept-Encoding,Accept" {
+			t.Errorf("input %q: %s", values, got)
+		}
+	}
+}
+
+func TestCopyHeadersIsolatesFieldStorage(t *testing.T) {
+	src := http.Header{"Vary": {"Origin", "Accept"}, "Content-Encoding": {"gzip"}, "X-Empty": nil}
+	dst := http.Header{"X-Outer": {"retained"}}
+	CopyHeaders(dst, src)
+	for key, values := range dst {
+		if len(values) != cap(values) {
+			t.Fatalf("uncapped field %s", key)
+		}
+	}
+	dst.Add("Vary", "Cookie")
+	dst["Vary"][0] = "Authorization"
+	src["Content-Encoding"][0] = "identity"
+	if src.Get("Vary") != "Origin" || dst.Get("Content-Encoding") != "gzip" || dst.Get("X-Outer") != "retained" || dst["X-Empty"] == nil {
+		t.Fatalf("unexpected header aliasing: src=%v dst=%v", src, dst)
+	}
+}
