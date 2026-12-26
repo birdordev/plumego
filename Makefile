@@ -53,7 +53,7 @@ done
 endef
 
 check: ## Run source, boundary, API, documentation, and tooling checks
-	$(call run_stages,fmt-check tooling-test boundary-check api-check doc-check quality-report)
+	$(call run_stages,fmt-check tooling-test boundary-check api-check doc-check quality-check)
 
 gates: ## Run complete Go validation (lint and website are separate)
 	$(call run_stages,go-gates cli-check)
@@ -201,6 +201,9 @@ setup-hooks: ## Install the local pre-push hook
 	cp .githooks/pre-push "$$hook" && chmod +x "$$hook"
 	@echo "Installed pre-push hook (make pre-push-check)."
 
-.PHONY: quality-report
+.PHONY: quality-check quality-report
+quality-check: ## Reject functions with 20 or more decisions in stable roots and the CLI
+	@$(MAKE) quality-report QUALITY_FLAGS=-check
+
 quality-report: ## Write advisory Go review candidates to .local/quality/quality-report.json
-	@$(call save_report,go run ./internal/checks/quality-report core router contract middleware security store health log metrics cmd/plumego,quality) > /dev/null
+	@$(call save_report,go run ./internal/checks/quality-report $(QUALITY_FLAGS) core router contract middleware security store health log metrics cmd/plumego,quality) > /dev/null

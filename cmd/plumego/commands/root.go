@@ -172,7 +172,6 @@ func (r *RootCmd) parseGlobalFlags(args []string) (globalFlags, []string, error)
 			return global, args[i:], nil
 		}
 
-		name, inlineValue, hasInlineValue := strings.Cut(arg, "=")
 		switch arg {
 		case "--format", "-f":
 			if i+1 >= len(args) {
@@ -193,19 +192,8 @@ func (r *RootCmd) parseGlobalFlags(args []string) (globalFlags, []string, error)
 		case "--no-color":
 			global.NoColor = true
 		default:
-			switch name {
-			case "--format", "-f":
-				if !hasInlineValue || inlineValue == "" {
-					return global, nil, fmt.Errorf("%s requires a value", name)
-				}
-				global.Format = inlineValue
-			case "--env-file":
-				if !hasInlineValue || inlineValue == "" {
-					return global, nil, fmt.Errorf("%s requires a value", name)
-				}
-				global.EnvFile = inlineValue
-			default:
-				return global, nil, fmt.Errorf("unknown global flag: %s", arg)
+			if err := global.parseInline(arg); err != nil {
+				return global, nil, err
 			}
 		}
 	}
@@ -295,4 +283,23 @@ func printHelp(out *output.Formatter, message string, data map[string]any) error
 		}
 	}
 	return out.Success(message, data)
+}
+
+func (global *globalFlags) parseInline(arg string) error {
+	name, inlineValue, hasInlineValue := strings.Cut(arg, "=")
+	switch name {
+	case "--format", "-f":
+		if !hasInlineValue || inlineValue == "" {
+			return fmt.Errorf("%s requires a value", name)
+		}
+		global.Format = inlineValue
+	case "--env-file":
+		if !hasInlineValue || inlineValue == "" {
+			return fmt.Errorf("%s requires a value", name)
+		}
+		global.EnvFile = inlineValue
+	default:
+		return fmt.Errorf("unknown global flag: %s", arg)
+	}
+	return nil
 }

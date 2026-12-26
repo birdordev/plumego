@@ -76,24 +76,18 @@ func (r *Router) routeRegistrationLifecycleError(method, path string) error {
 // optional route metadata. Options run before the registration lock is acquired.
 // Concurrent registrations may evaluate their options concurrently.
 func (r *Router) AddRoute(method, path string, handler http.Handler, opts ...RouteOption) error {
-	if err := r.routeRegistrationLifecycleError(method, path); err != nil {
+	if err := r.validateRegistration(method, path, handler); err != nil {
 		return err
-	}
-	if err := validateMethod(method); err != nil {
-		return fmt.Errorf("router add_route %s %s: %w", method, path, err)
-	}
-	handlerFunc, isHandlerFunc := handler.(http.HandlerFunc)
-	if handler == nil || (isHandlerFunc && handlerFunc == nil) {
-		return fmt.Errorf("router add_route %s %s: nil handler: %w", method, path, contract.ErrHandlerNil)
-	}
-	if err := validateRoutePath(path); err != nil {
-		return fmt.Errorf("router add_route %s %s: %w", method, path, err)
 	}
 	meta := routeMetaFromOptions(opts...)
 	meta.Tags = append([]string(nil), meta.Tags...)
 
 	r.state.mu.Lock()
 	defer r.state.mu.Unlock()
+	return r.registerRouteLocked(method, path, handler, meta)
+}
+
+func (r *Router) registerRouteLocked(method, path string, handler http.Handler, meta RouteMeta) error {
 	if r.state.frozen.Load() {
 		return routeRegistrationFrozenError(method, path)
 	}
@@ -333,4 +327,21 @@ func isParamNameStart(b byte) bool {
 
 func isParamNameChar(b byte) bool {
 	return isParamNameStart(b) || ('0' <= b && b <= '9')
+}
+
+func (r *Router) validateRegistration(method, path string, handler http.Handler) error {
+	if err := r.routeRegistrationLifecycleError(method, path); err != nil {
+		return err
+	}
+	if err := validateMethod(method); err != nil {
+		return fmt.Errorf("router add_route %s %s: %w", method, path, err)
+	}
+	handlerFunc, isHandlerFunc := handler.(http.HandlerFunc)
+	if handler == nil || (isHandlerFunc && handlerFunc == nil) {
+		return fmt.Errorf("router add_route %s %s: nil handler: %w", method, path, contract.ErrHandlerNil)
+	}
+	if err := validateRoutePath(path); err != nil {
+		return fmt.Errorf("router add_route %s %s: %w", method, path, err)
+	}
+	return nil
 }

@@ -310,83 +310,11 @@ func formatTextValue(value reflect.Value, depth int, remaining *int) string {
 			return fmt.Sprintf("%p", value.Interface())
 		}
 	case reflect.Map:
-		type entry struct {
-			key   string
-			value string
-		}
-		var entries []entry
-		iter := value.MapRange()
-		truncated := false
-		for iter.Next() {
-			if *remaining < 2 {
-				truncated = true
-				break
-			}
-			key := formatTextValue(iter.Key(), depth+1, remaining)
-			if *remaining <= 0 {
-				truncated = true
-				break
-			}
-			entries = append(entries, entry{key: key, value: formatTextValue(iter.Value(), depth+1, remaining)})
-		}
-		sort.Slice(entries, func(i, j int) bool { return entries[i].key < entries[j].key })
-		var out strings.Builder
-		out.WriteString("map[")
-		for i, entry := range entries {
-			if i > 0 {
-				out.WriteByte(' ')
-			}
-			out.WriteString(entry.key)
-			out.WriteByte(':')
-			out.WriteString(entry.value)
-		}
-		if truncated {
-			if len(entries) > 0 {
-				out.WriteByte(' ')
-			}
-			out.WriteString("[truncated]")
-		}
-		out.WriteByte(']')
-		return out.String()
+		return formatTextMap(value, depth, remaining)
 	case reflect.Slice, reflect.Array:
-		if value.Kind() == reflect.Slice && value.Type().Elem() == reflect.TypeFor[byte]() {
-			return formatTextBytes(value, remaining)
-		}
-		var out strings.Builder
-		out.WriteByte('[')
-		for i := 0; i < value.Len(); i++ {
-			if i > 0 {
-				out.WriteByte(' ')
-			}
-			if *remaining <= 0 {
-				out.WriteString("[truncated]")
-				break
-			}
-			out.WriteString(formatTextValue(value.Index(i), depth+1, remaining))
-		}
-		out.WriteByte(']')
-		return out.String()
+		return formatTextSequence(value, depth, remaining)
 	case reflect.Struct:
-		var out strings.Builder
-		out.WriteByte('{')
-		for i := 0; i < value.NumField(); i++ {
-			if i > 0 {
-				out.WriteByte(' ')
-			}
-			if *remaining <= 0 {
-				out.WriteString("[truncated]")
-				break
-			}
-			field := value.Field(i)
-			if !field.CanInterface() {
-				*remaining -= 1
-				out.WriteString("[unexported]")
-				continue
-			}
-			out.WriteString(formatTextValue(field, depth+1, remaining))
-		}
-		out.WriteByte('}')
-		return out.String()
+		return formatTextStruct(value, depth, remaining)
 	default:
 		return fmt.Sprint(value.Interface())
 	}
@@ -447,5 +375,89 @@ func formatTextBytes(value reflect.Value, remaining *int) string {
 		out.WriteString("[truncated]")
 	}
 	out.WriteByte(']')
+	return out.String()
+}
+
+func formatTextMap(value reflect.Value, depth int, remaining *int) string {
+	type entry struct {
+		key   string
+		value string
+	}
+	var entries []entry
+	iter := value.MapRange()
+	truncated := false
+	for iter.Next() {
+		if *remaining < 2 {
+			truncated = true
+			break
+		}
+		key := formatTextValue(iter.Key(), depth+1, remaining)
+		if *remaining <= 0 {
+			truncated = true
+			break
+		}
+		entries = append(entries, entry{key: key, value: formatTextValue(iter.Value(), depth+1, remaining)})
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].key < entries[j].key })
+	var out strings.Builder
+	out.WriteString("map[")
+	for i, entry := range entries {
+		if i > 0 {
+			out.WriteByte(' ')
+		}
+		out.WriteString(entry.key)
+		out.WriteByte(':')
+		out.WriteString(entry.value)
+	}
+	if truncated {
+		if len(entries) > 0 {
+			out.WriteByte(' ')
+		}
+		out.WriteString("[truncated]")
+	}
+	out.WriteByte(']')
+	return out.String()
+}
+
+func formatTextSequence(value reflect.Value, depth int, remaining *int) string {
+	if value.Kind() == reflect.Slice && value.Type().Elem() == reflect.TypeFor[byte]() {
+		return formatTextBytes(value, remaining)
+	}
+	var out strings.Builder
+	out.WriteByte('[')
+	for i := 0; i < value.Len(); i++ {
+		if i > 0 {
+			out.WriteByte(' ')
+		}
+		if *remaining <= 0 {
+			out.WriteString("[truncated]")
+			break
+		}
+		out.WriteString(formatTextValue(value.Index(i), depth+1, remaining))
+	}
+	out.WriteByte(']')
+	return out.String()
+}
+
+func formatTextStruct(value reflect.Value, depth int, remaining *int) string {
+	var out strings.Builder
+	out.WriteByte('{')
+	for i := 0; i < value.NumField(); i++ {
+		if i > 0 {
+			out.WriteByte(' ')
+		}
+		if *remaining <= 0 {
+			out.WriteString("[truncated]")
+			break
+		}
+		field := value.Field(i)
+		if !field.CanInterface() {
+			*remaining -= 1
+			out.WriteString("[unexported]")
+			continue
+		}
+		out.WriteString(formatTextValue(field, depth+1, remaining))
+	}
+	out.WriteByte('}')
 	return out.String()
 }

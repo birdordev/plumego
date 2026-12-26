@@ -148,25 +148,7 @@ func TestRecommendedStackTerminalResponses(t *testing.T) {
 						w.WriteHeader(http.StatusAccepted)
 					}
 				}))
-				req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("large"))
-				req.Header.Set("Authorization", "Bearer secret")
-				want := http.StatusAccepted
-				switch name {
-				case "body_limit":
-					want = http.StatusRequestEntityTooLarge
-				case "timeout":
-					want = http.StatusGatewayTimeout
-				case "panic":
-					want = http.StatusInternalServerError
-				case "auth":
-					req.Header.Del("Authorization")
-					want = http.StatusUnauthorized
-				case "preflight":
-					req.Method = http.MethodOptions
-					req.Header.Set("Origin", "https://app.example")
-					req.Header.Set("Access-Control-Request-Method", "POST")
-					want = http.StatusNoContent
-				}
+				req, want := terminalRequest(name)
 				rec := httptest.NewRecorder()
 				handler.ServeHTTP(rec, req)
 				synctest.Wait()
@@ -253,4 +235,27 @@ func TestBodyLimitPreservesCommittedTimeoutError(t *testing.T) {
 			t.Fatalf("committed timeout changed: status=%d body=%q", writer.Code, writer.Body.String())
 		}
 	})
+}
+
+func terminalRequest(name string) (*http.Request, int) {
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("large"))
+	req.Header.Set("Authorization", "Bearer secret")
+	want := http.StatusAccepted
+	switch name {
+	case "body_limit":
+		want = http.StatusRequestEntityTooLarge
+	case "timeout":
+		want = http.StatusGatewayTimeout
+	case "panic":
+		want = http.StatusInternalServerError
+	case "auth":
+		req.Header.Del("Authorization")
+		want = http.StatusUnauthorized
+	case "preflight":
+		req.Method = http.MethodOptions
+		req.Header.Set("Origin", "https://app.example")
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		want = http.StatusNoContent
+	}
+	return req, want
 }

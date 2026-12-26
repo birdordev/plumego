@@ -107,3 +107,13 @@ func parseInterspersedFlags(fs *flag.FlagSet, args []string) ([]string, error) {
 
 	return positionals, nil
 }
+
+func flagProvided(fs *flag.FlagSet, name string) bool {
+	var found bool
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
+}

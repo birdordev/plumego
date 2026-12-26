@@ -53,16 +53,14 @@ func (c *TestCmd) Run(ctx *Context, args []string) error {
 		testArgs = append(testArgs, "-race")
 	}
 
-	var cleanupCoverage func()
+	profilePath := *coverProfile
 	if *cover {
-		profilePath := *coverProfile
 		if profilePath == "" {
 			tmpDir, err := os.MkdirTemp("", "plumego-coverage-*")
 			if err != nil {
 				return ctx.Out.Error(fmt.Sprintf("failed to create coverage temp dir: %v", err), 1)
 			}
-			cleanupCoverage = func() { _ = os.RemoveAll(tmpDir) }
-			defer cleanupCoverage()
+			defer os.RemoveAll(tmpDir)
 			profilePath = filepath.Join(tmpDir, "coverage.out")
 		}
 		testArgs = append(testArgs, "-cover", "-coverprofile="+profilePath)
@@ -116,24 +114,7 @@ func (c *TestCmd) Run(ctx *Context, args []string) error {
 	}
 
 	if *cover {
-		coveragePath := *coverProfile
-		if coveragePath == "" {
-			for _, arg := range testArgs {
-				if profile, ok := strings.CutPrefix(arg, "-coverprofile="); ok {
-					coveragePath = profile
-					break
-				}
-			}
-		}
-		if coveragePath != "" && !filepath.IsAbs(coveragePath) {
-			coveragePath = filepath.Join(absDir, coveragePath)
-		}
-		if coverage, err := parseCoverage(absDir, coveragePath); err == nil {
-			testResult["coverage_percent"] = coverage
-		}
-		if *coverProfile != "" {
-			testResult["coverage_profile"] = coveragePath
-		}
+		addTestCoverage(testResult, absDir, profilePath, *coverProfile != "")
 	}
 
 	if testErr != nil {
@@ -252,4 +233,18 @@ func parseCoverage(dir, coverageFile string) (float64, error) {
 	}
 
 	return 0, fmt.Errorf("total coverage not found")
+}
+
+func addTestCoverage(testResult map[string]any, absDir, profilePath string, explicit bool) {
+	coveragePath := profilePath
+
+	if coveragePath != "" && !filepath.IsAbs(coveragePath) {
+		coveragePath = filepath.Join(absDir, coveragePath)
+	}
+	if coverage, err := parseCoverage(absDir, coveragePath); err == nil {
+		testResult["coverage_percent"] = coverage
+	}
+	if explicit {
+		testResult["coverage_profile"] = coveragePath
+	}
 }

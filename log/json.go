@@ -222,21 +222,7 @@ func normalizeJSONFieldValueAt(value any, depth int, remaining *int) any {
 	case map[string]any:
 		return normalizeJSONFieldMap(v, depth, remaining)
 	case map[string]string:
-		if v == nil {
-			return nil
-		}
-		normalized := make(map[string]any, min(len(v), *remaining))
-		for key, nested := range v {
-			if *remaining <= 0 {
-				normalized["[truncated]"] = "[truncated]"
-				break
-			}
-			*remaining -= 1
-			if utf8.ValidString(key) {
-				normalized[key] = nested
-			}
-		}
-		return normalized
+		return normalizeJSONStringMap(v, remaining)
 	case []any:
 		if v == nil {
 			return nil
@@ -312,28 +298,7 @@ func normalizeTypedJSONContainer(value reflect.Value, depth int, remaining *int)
 			return nil, false
 		}
 	case reflect.Slice, reflect.Array:
-		element := value.Type().Elem()
-		encodeElementAddress := hasJSONEncodingMethod(reflect.PointerTo(element))
-		if value.Kind() == reflect.Slice {
-			if element.Kind() == reflect.Uint8 && !encodeElementAddress {
-				return nil, false // encoding/json encodes byte slices as base64.
-			}
-			if value.IsNil() {
-				return nil, true
-			}
-		}
-		items := make([]any, 0, min(value.Len(), *remaining)+1)
-		for i := range value.Len() {
-			if *remaining <= 0 {
-				return append(items, "[truncated]"), true
-			}
-			item := value.Index(i)
-			if encodeElementAddress && item.CanAddr() {
-				item = item.Addr()
-			}
-			items = append(items, normalizeJSONFieldValueAt(item.Interface(), depth+1, remaining))
-		}
-		return items, true
+		return normalizeJSONSequence(value, depth, remaining)
 	case reflect.Map:
 		if value.Type().Key().Kind() != reflect.String {
 			return nil, false
@@ -428,4 +393,47 @@ func (l *jsonLogger) reportWriteError(_ error) {
 	l.writeErrOnce.Do(func() {
 		_, _ = os.Stderr.WriteString("json logger: failed to write log output\n")
 	})
+}
+
+func normalizeJSONStringMap(v map[string]string, remaining *int) any {
+	if v == nil {
+		return nil
+	}
+	normalized := make(map[string]any, min(len(v), *remaining))
+	for key, nested := range v {
+		if *remaining <= 0 {
+			normalized["[truncated]"] = "[truncated]"
+			break
+		}
+		*remaining -= 1
+		if utf8.ValidString(key) {
+			normalized[key] = nested
+		}
+	}
+	return normalized
+}
+
+func normalizeJSONSequence(value reflect.Value, depth int, remaining *int) (any, bool) {
+	element := value.Type().Elem()
+	encodeElementAddress := hasJSONEncodingMethod(reflect.PointerTo(element))
+	if value.Kind() == reflect.Slice {
+		if element.Kind() == reflect.Uint8 && !encodeElementAddress {
+			return nil, false // encoding/json encodes byte slices as base64.
+		}
+		if value.IsNil() {
+			return nil, true
+		}
+	}
+	items := make([]any, 0, min(value.Len(), *remaining)+1)
+	for i := range value.Len() {
+		if *remaining <= 0 {
+			return append(items, "[truncated]"), true
+		}
+		item := value.Index(i)
+		if encodeElementAddress && item.CanAddr() {
+			item = item.Addr()
+		}
+		items = append(items, normalizeJSONFieldValueAt(item.Interface(), depth+1, remaining))
+	}
+	return items, true
 }

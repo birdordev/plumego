@@ -67,19 +67,7 @@ func (m *JWTManager) loadKeys(ctx context.Context) error {
 		}
 		m.active = strings.TrimSpace(string(activeRaw))
 	}
-	// Only explicit ancestry identifies an unacknowledged candidate. Legacy
-	// keys and previously active keys must remain available for verification.
-	m.pending = nil
-	for _, candidate := range candidates {
-		key := candidate.JWTSigningKey
-		if *candidate.RotationFrom != m.active || key.ID == m.active || key.Algorithm != m.config.Algorithm {
-			continue
-		}
-		if m.pending == nil || key.CreatedAt.After(m.pending.CreatedAt) || (key.CreatedAt.Equal(m.pending.CreatedAt) && key.ID < m.pending.ID) {
-			key = cloneSigningKey(key)
-			m.pending = &key
-		}
-	}
+	m.restorePendingKey(candidates)
 
 	return m.ensureActiveKey(ctx)
 }
@@ -307,4 +295,20 @@ func (m *JWTManager) ensureRotationLocked(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+func (m *JWTManager) restorePendingKey(candidates []storedSigningKey) {
+	// Only explicit ancestry identifies an unacknowledged candidate. Legacy
+	// keys and previously active keys must remain available for verification.
+	m.pending = nil
+	for _, candidate := range candidates {
+		key := candidate.JWTSigningKey
+		if *candidate.RotationFrom != m.active || key.ID == m.active || key.Algorithm != m.config.Algorithm {
+			continue
+		}
+		if m.pending == nil || key.CreatedAt.After(m.pending.CreatedAt) || (key.CreatedAt.Equal(m.pending.CreatedAt) && key.ID < m.pending.ID) {
+			key = cloneSigningKey(key)
+			m.pending = &key
+		}
+	}
 }

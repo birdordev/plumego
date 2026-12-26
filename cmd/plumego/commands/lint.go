@@ -60,34 +60,18 @@ func (c *LintCmd) Run(ctx *Context, args []string) error {
 
 	var violations []lintViolation
 
-	if enabled["globals"] || enabled["all"] {
-		v, err := checkGlobals(absDir)
-		if err != nil {
-			return ctx.Out.Error(fmt.Sprintf("globals check: %v", err), 1)
+	for _, check := range []struct {
+		name string
+		run  func(string) ([]lintViolation, error)
+	}{
+		{"globals", checkGlobals}, {"init-effects", checkInitSideEffects}, {"handlers", checkHandlerSignatures}, {"boundaries", checkBoundaries},
+	} {
+		if !enabled["all"] && !enabled[check.name] {
+			continue
 		}
-		violations = append(violations, v...)
-	}
-
-	if enabled["init-effects"] || enabled["all"] {
-		v, err := checkInitSideEffects(absDir)
+		v, err := check.run(absDir)
 		if err != nil {
-			return ctx.Out.Error(fmt.Sprintf("init-effects check: %v", err), 1)
-		}
-		violations = append(violations, v...)
-	}
-
-	if enabled["handlers"] || enabled["all"] {
-		v, err := checkHandlerSignatures(absDir)
-		if err != nil {
-			return ctx.Out.Error(fmt.Sprintf("handlers check: %v", err), 1)
-		}
-		violations = append(violations, v...)
-	}
-
-	if enabled["boundaries"] || enabled["all"] {
-		v, err := checkBoundaries(absDir)
-		if err != nil {
-			return ctx.Out.Error(fmt.Sprintf("boundaries check: %v", err), 1)
+			return ctx.Out.Error(fmt.Sprintf("%s check: %v", check.name, err), 1)
 		}
 		violations = append(violations, v...)
 	}

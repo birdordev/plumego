@@ -1813,13 +1813,7 @@ func TestEmptyWritesPreserveNegotiation(t *testing.T) {
 				if tc.explicit {
 					w.WriteHeader(http.StatusCreated)
 				}
-				for range 2 {
-					if n, err := w.Write(nil); n != 0 || err != nil {
-						t.Fatalf("empty write: %d %v", n, err)
-					}
-				}
-				w.Header().Set("X-Late", "ignored")
-				w.WriteHeader(http.StatusConflict)
+				writeEmptyResponseTwice(t, w)
 				if tc.flush {
 					w.(http.Flusher).Flush()
 				}
@@ -1848,4 +1842,15 @@ func TestEmptyWritesPreserveNegotiation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func writeEmptyResponseTwice(t *testing.T, w http.ResponseWriter) {
+	t.Helper()
+	for range 2 {
+		if n, err := w.Write(nil); n != 0 || err != nil {
+			t.Fatalf("empty write: %d %v", n, err)
+		}
+	}
+	w.Header().Set("X-Late", "ignored")
+	w.WriteHeader(http.StatusConflict)
 }

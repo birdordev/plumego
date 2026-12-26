@@ -55,24 +55,12 @@ func (c *CheckCmd) Run(ctx *Context, args []string) error {
 
 	if !*configOnly {
 		ctx.Out.Verbose("Running dependency checks...")
-		depsCheck := checker.CheckDependencies(projectDir, checker.DependencyOptions{CheckUpdates: *updates})
-		checks.Checks["dependencies"] = depsCheck
-		if depsCheck.Status == "failed" {
-			checks.Status = "unhealthy"
-		} else if depsCheck.Status == "warning" && checks.Status == "healthy" {
-			checks.Status = "degraded"
-		}
+		recordProjectCheck(checks, "dependencies", checker.CheckDependencies(projectDir, checker.DependencyOptions{CheckUpdates: *updates}))
 	}
 
 	if *security && !*configOnly && !*depsOnly {
 		ctx.Out.Verbose("Running security checks...")
-		securityCheck := checker.CheckSecurity(projectDir, ctx.EnvFile)
-		checks.Checks["security"] = securityCheck
-		if securityCheck.Status == "failed" {
-			checks.Status = "unhealthy"
-		} else if securityCheck.Status == "warning" && checks.Status == "healthy" {
-			checks.Status = "degraded"
-		}
+		recordProjectCheck(checks, "security", checker.CheckSecurity(projectDir, ctx.EnvFile))
 	}
 
 	if !*configOnly && !*depsOnly {
@@ -91,5 +79,14 @@ func (c *CheckCmd) Run(ctx *Context, args []string) error {
 		return ctx.Out.Warning("Checks completed with warnings", 2, checks)
 	default:
 		return ctx.Out.Error("Checks failed", 1, checks)
+	}
+}
+
+func recordProjectCheck(checks *checker.CheckResult, name string, detail checker.CheckDetail) {
+	checks.Checks[name] = detail
+	if detail.Status == "failed" {
+		checks.Status = "unhealthy"
+	} else if detail.Status == "warning" && checks.Status == "healthy" {
+		checks.Status = "degraded"
 	}
 }

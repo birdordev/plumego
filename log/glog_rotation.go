@@ -226,8 +226,7 @@ func cleanupOldLogs(logDir, program string, config rotationConfig, current map[s
 			maxAge = time.Duration(config.MaxAge) * day
 		}
 	}
-	// 活动链接发布失败时可能仍指向上一文件，
-	// 即使 writer 已经切换。
+	// A failed symlink update may leave the previous file linked after rotation.
 	linked := make(map[string]struct{})
 	for level := INFO; level <= ERROR; level++ {
 		target, err := os.Readlink(filepath.Join(logDir, program+"."+levelName(level)))
@@ -235,56 +234,7 @@ func cleanupOldLogs(logDir, program string, config rotationConfig, current map[s
 			linked[target] = struct{}{}
 		}
 	}
-	perLevel := make(map[Level][]logFileInfo)
-
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			continue
-		}
-
-		name := entry.Name()
-		if _, ok := current[name]; ok {
-			continue
-		}
-		if _, ok := linked[name]; ok {
-			continue
-		}
-		if !strings.HasSuffix(name, ".log") {
-			continue
-		}
-		if !strings.HasPrefix(name, program+".") {
-			continue
-		}
-
-		level, stamp, ok := parseLogArchiveName(name)
-		if !ok {
-			continue
-		}
-
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-
-		if maxAge > 0 && now.Sub(info.ModTime()) > maxAge {
-			if err := os.Remove(filepath.Join(logDir, name)); err != nil && !os.IsNotExist(err) {
-				fmt.Fprintf(os.Stderr, "log: failed to remove aged log %s: %v\n", name, err)
-			}
-			continue
-		}
-
-		if config.MaxBackups > 0 {
-			perLevel[level] = append(perLevel[level], logFileInfo{
-				name:    name,
-				path:    filepath.Join(logDir, name),
-				modTime: info.ModTime(),
-				stamp:   stamp,
-			})
-		}
-	}
+	perLevel := collectLogArchives(logDir, program, entries, current, linked, now, maxAge, config.MaxBackups > 0)
 
 	if config.MaxBackups <= 0 {
 		return
@@ -378,4 +328,58 @@ func levelInitial(level Level) byte {
 	default:
 		return 'I'
 	}
+}
+
+func collectLogArchives(logDir, program string, entries []os.DirEntry, current, linked map[string]struct{}, now time.Time, maxAge time.Duration, keepBackups bool) map[Level][]logFileInfo {
+	perLevel := make(map[Level][]logFileInfo)
+
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+
+		name := entry.Name()
+		if _, ok := current[name]; ok {
+			continue
+		}
+		if _, ok := linked[name]; ok {
+			continue
+		}
+		if !strings.HasSuffix(name, ".log") {
+			continue
+		}
+		if !strings.HasPrefix(name, program+".") {
+			continue
+		}
+
+		level, stamp, ok := parseLogArchiveName(name)
+		if !ok {
+			continue
+		}
+
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+
+		if maxAge > 0 && now.Sub(info.ModTime()) > maxAge {
+			if err := os.Remove(filepath.Join(logDir, name)); err != nil && !os.IsNotExist(err) {
+				fmt.Fprintf(os.Stderr, "log: failed to remove aged log %s: %v\n", name, err)
+			}
+			continue
+		}
+
+		if keepBackups {
+			perLevel[level] = append(perLevel[level], logFileInfo{
+				name:    name,
+				path:    filepath.Join(logDir, name),
+				modTime: info.ModTime(),
+				stamp:   stamp,
+			})
+		}
+	}
+	return perLevel
 }

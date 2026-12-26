@@ -639,69 +639,11 @@ func (c *reflectDetailCloner) clone(v reflect.Value) (reflect.Value, bool) {
 		}
 		return v, false
 	case reflect.Map:
-		if v.Type().Key().Kind() != reflect.String {
-			return v, false
-		}
-		if v.IsNil() {
-			return reflect.Zero(v.Type()), true
-		}
-		key := detailReference{typ: v.Type(), ptr: v.Pointer()}
-		if existing, ok := c.verifiedOrPending(key); ok {
-			return existing, true
-		}
-		out, populate := c.startContainer(key, v)
-		iter := v.MapRange()
-		for iter.Next() {
-			cloned, ok := c.clone(iter.Value())
-			if !ok {
-				return v, false
-			}
-			cloned, ok = makeAssignable(cloned, v.Type().Elem())
-			if !ok {
-				return v, false
-			}
-			if populate {
-				out.SetMapIndex(iter.Key(), cloned)
-			}
-		}
-		return out, true
+		return c.cloneMap(v)
 	case reflect.Slice:
-		if v.IsNil() {
-			return reflect.Zero(v.Type()), true
-		}
-		key := detailReference{typ: v.Type(), ptr: v.Pointer(), len: v.Len()}
-		if existing, ok := c.verifiedOrPending(key); ok {
-			return existing, true
-		}
-		out, populate := c.startContainer(key, v)
-		for i := 0; i < v.Len(); i++ {
-			cloned, ok := c.clone(v.Index(i))
-			if !ok {
-				return v, false
-			}
-			cloned, ok = makeAssignable(cloned, v.Type().Elem())
-			if !ok {
-				return v, false
-			}
-			if populate {
-				out.Index(i).Set(cloned)
-			}
-		}
-		return out, true
+		return c.cloneSlice(v)
 	case reflect.Array:
-		out := reflect.New(v.Type()).Elem()
-		for i := 0; i < v.Len(); i++ {
-			cloned, ok := c.clone(v.Index(i))
-			if !ok {
-				return v, false
-			}
-			cloned, ok = makeAssignable(cloned, v.Type().Elem())
-			if !ok {
-				return v, false
-			}
-			out.Index(i).Set(cloned)
-		}
-		return out, true
+		return c.cloneArray(v)
 	case reflect.String, reflect.Bool,
 		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
@@ -743,4 +685,74 @@ func codeForStatus(status int) string {
 		return CodeInvalidRequest
 	}
 	return CodeInternalError
+}
+
+func (c *reflectDetailCloner) cloneMap(v reflect.Value) (reflect.Value, bool) {
+	if v.Type().Key().Kind() != reflect.String {
+		return v, false
+	}
+	if v.IsNil() {
+		return reflect.Zero(v.Type()), true
+	}
+	key := detailReference{typ: v.Type(), ptr: v.Pointer()}
+	if existing, ok := c.verifiedOrPending(key); ok {
+		return existing, true
+	}
+	out, populate := c.startContainer(key, v)
+	iter := v.MapRange()
+	for iter.Next() {
+		cloned, ok := c.clone(iter.Value())
+		if !ok {
+			return v, false
+		}
+		cloned, ok = makeAssignable(cloned, v.Type().Elem())
+		if !ok {
+			return v, false
+		}
+		if populate {
+			out.SetMapIndex(iter.Key(), cloned)
+		}
+	}
+	return out, true
+}
+
+func (c *reflectDetailCloner) cloneSlice(v reflect.Value) (reflect.Value, bool) {
+	if v.IsNil() {
+		return reflect.Zero(v.Type()), true
+	}
+	key := detailReference{typ: v.Type(), ptr: v.Pointer(), len: v.Len()}
+	if existing, ok := c.verifiedOrPending(key); ok {
+		return existing, true
+	}
+	out, populate := c.startContainer(key, v)
+	for i := 0; i < v.Len(); i++ {
+		cloned, ok := c.clone(v.Index(i))
+		if !ok {
+			return v, false
+		}
+		cloned, ok = makeAssignable(cloned, v.Type().Elem())
+		if !ok {
+			return v, false
+		}
+		if populate {
+			out.Index(i).Set(cloned)
+		}
+	}
+	return out, true
+}
+
+func (c *reflectDetailCloner) cloneArray(v reflect.Value) (reflect.Value, bool) {
+	out := reflect.New(v.Type()).Elem()
+	for i := 0; i < v.Len(); i++ {
+		cloned, ok := c.clone(v.Index(i))
+		if !ok {
+			return v, false
+		}
+		cloned, ok = makeAssignable(cloned, v.Type().Elem())
+		if !ok {
+			return v, false
+		}
+		out.Index(i).Set(cloned)
+	}
+	return out, true
 }

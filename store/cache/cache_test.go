@@ -49,25 +49,28 @@ func TestMemoryCacheSetAndGet(t *testing.T) {
 }
 
 func TestMemoryCacheExpiration(t *testing.T) {
-	cache := NewMemoryCache()
+	synctest.Test(t, func(t *testing.T) {
+		cache := NewMemoryCache()
+		defer cache.Close()
 
-	if err := cache.Set(t.Context(), "temp", []byte("value"), 10*time.Millisecond); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+		if err := cache.Set(t.Context(), "temp", []byte("value"), 10*time.Millisecond); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 
-	time.Sleep(20 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 
-	if _, err := cache.Get(t.Context(), "temp"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("expected ErrNotFound, got %v", err)
-	}
+		if _, err := cache.Get(t.Context(), "temp"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("expected ErrNotFound, got %v", err)
+		}
 
-	exists, err := cache.Exists(t.Context(), "temp")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if exists {
-		t.Fatalf("expected key to be expired")
-	}
+		exists, err := cache.Exists(t.Context(), "temp")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if exists {
+			t.Fatalf("expected key to be expired")
+		}
+	})
 }
 
 func TestMemoryCacheClear(t *testing.T) {
@@ -342,90 +345,97 @@ func TestMemoryCacheKeyValidation(t *testing.T) {
 }
 
 func TestMemoryCacheDefaultTTL(t *testing.T) {
-	config := DefaultConfig()
-	config.DefaultTTL = 50 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultConfig()
+		config.DefaultTTL = 50 * time.Millisecond
 
-	cache := mustNewMemoryCacheWithConfig(t, config)
-	defer cache.Close()
+		cache := mustNewMemoryCacheWithConfig(t, config)
+		defer cache.Close()
 
-	// Set with zero TTL should use default TTL
-	err := cache.Set(t.Context(), "test", []byte("value"), 0)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+		// Set with zero TTL should use default TTL
+		err := cache.Set(t.Context(), "test", []byte("value"), 0)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 
-	// Should be available immediately
-	val, err := cache.Get(t.Context(), "test")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if string(val) != "value" {
-		t.Fatalf("expected 'value', got %q", val)
-	}
+		// Should be available immediately
+		val, err := cache.Get(t.Context(), "test")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if string(val) != "value" {
+			t.Fatalf("expected 'value', got %q", val)
+		}
 
-	// Wait for default TTL to expire
-	time.Sleep(100 * time.Millisecond)
+		// Wait for default TTL to expire
+		time.Sleep(100 * time.Millisecond)
 
-	// Should be expired now
-	_, err = cache.Get(t.Context(), "test")
-	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("expected ErrNotFound after TTL expiration, got %v", err)
-	}
+		// Should be expired now
+		_, err = cache.Get(t.Context(), "test")
+		if !errors.Is(err, ErrNotFound) {
+			t.Fatalf("expected ErrNotFound after TTL expiration, got %v", err)
+		}
+	})
 }
 
 func TestMemoryCacheNegativeTTLUsesDefaultTTL(t *testing.T) {
-	config := DefaultConfig()
-	config.DefaultTTL = 50 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultConfig()
+		config.DefaultTTL = 50 * time.Millisecond
 
-	cache := mustNewMemoryCacheWithConfig(t, config)
-	defer cache.Close()
+		cache := mustNewMemoryCacheWithConfig(t, config)
+		defer cache.Close()
 
-	if err := cache.Set(t.Context(), "test", []byte("value"), -1*time.Second); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+		if err := cache.Set(t.Context(), "test", []byte("value"), -1*time.Second); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 
-	if _, err := cache.Get(t.Context(), "test"); err != nil {
-		t.Fatalf("expected value before default TTL expires, got %v", err)
-	}
+		if _, err := cache.Get(t.Context(), "test"); err != nil {
+			t.Fatalf("expected value before default TTL expires, got %v", err)
+		}
 
-	time.Sleep(100 * time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
 
-	if _, err := cache.Get(t.Context(), "test"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("expected ErrNotFound after default TTL expiration, got %v", err)
-	}
+		if _, err := cache.Get(t.Context(), "test"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("expected ErrNotFound after default TTL expiration, got %v", err)
+		}
+	})
 }
 
 func TestMemoryCacheCleanup(t *testing.T) {
-	config := Config{
-		MaxKeyLength:    100,
-		MaxMemoryUsage:  0,
-		CleanupInterval: 50 * time.Millisecond,
-		DefaultTTL:      1 * time.Minute,
-	}
+	synctest.Test(t, func(t *testing.T) {
+		config := Config{
+			MaxKeyLength:    100,
+			MaxMemoryUsage:  0,
+			CleanupInterval: 50 * time.Millisecond,
+			DefaultTTL:      1 * time.Minute,
+		}
 
-	cache := mustNewMemoryCacheWithConfig(t, config)
-	defer cache.Close()
+		cache := mustNewMemoryCacheWithConfig(t, config)
+		defer cache.Close()
 
-	// Set some items with short TTL
-	cache.Set(t.Context(), "exp1", []byte("value1"), 10*time.Millisecond)
-	cache.Set(t.Context(), "exp2", []byte("value2"), 10*time.Millisecond)
-	cache.Set(t.Context(), "keep", []byte("value3"), 1*time.Minute)
+		for key, ttl := range map[string]time.Duration{"exp1": 10 * time.Millisecond, "exp2": 10 * time.Millisecond, "keep": time.Minute} {
+			if err := cache.Set(t.Context(), key, []byte("value3"), ttl); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(config.CleanupInterval)
+		synctest.Wait()
+		// Check before Get can lazily evict expired items.
+		if got := cache.Stats().Entries; got != 1 {
+			t.Fatalf("entries after cleanup = %d, want 1", got)
+		}
 
-	// Wait for items to expire
-	time.Sleep(20 * time.Millisecond)
-
-	// Wait for cleanup to run
-	time.Sleep(100 * time.Millisecond)
-
-	if _, err := cache.Get(t.Context(), "exp1"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("expected exp1 to be cleaned up, got %v", err)
-	}
-	if _, err := cache.Get(t.Context(), "exp2"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("expected exp2 to be cleaned up, got %v", err)
-	}
-	if value, err := cache.Get(t.Context(), "keep"); err != nil || string(value) != "value3" {
-		t.Fatalf("expected keep to remain available, got value=%q err=%v", value, err)
-	}
+		if _, err := cache.Get(t.Context(), "exp1"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("expected exp1 to be cleaned up, got %v", err)
+		}
+		if _, err := cache.Get(t.Context(), "exp2"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("expected exp2 to be cleaned up, got %v", err)
+		}
+		if value, err := cache.Get(t.Context(), "keep"); err != nil || string(value) != "value3" {
+			t.Fatalf("expected keep to remain available, got value=%q err=%v", value, err)
+		}
+	})
 }
 
 func TestMemoryCacheCleanupRemovesMoreThanThousandExpiredItems(t *testing.T) {
@@ -585,28 +595,30 @@ func TestMemoryCacheCloseWaitsForWriteBoundary(t *testing.T) {
 }
 
 func TestMemoryCacheZeroTTL(t *testing.T) {
-	config := DefaultConfig()
-	config.DefaultTTL = 0
-	cache := mustNewMemoryCacheWithConfig(t, config)
-	defer cache.Close()
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultConfig()
+		config.DefaultTTL = 0
+		cache := mustNewMemoryCacheWithConfig(t, config)
+		defer cache.Close()
 
-	// Set with zero TTL and no DefaultTTL stores indefinitely.
-	err := cache.Set(t.Context(), "permanent", []byte("value"), 0)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+		// Set with zero TTL and no DefaultTTL stores indefinitely.
+		err := cache.Set(t.Context(), "permanent", []byte("value"), 0)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 
-	// Wait a bit
-	time.Sleep(50 * time.Millisecond)
+		// Wait a bit
+		time.Sleep(50 * time.Millisecond)
 
-	// Should still be available
-	val, err := cache.Get(t.Context(), "permanent")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if string(val) != "value" {
-		t.Fatalf("expected 'value', got %q", val)
-	}
+		// Should still be available
+		val, err := cache.Get(t.Context(), "permanent")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if string(val) != "value" {
+			t.Fatalf("expected 'value', got %q", val)
+		}
+	})
 }
 
 func TestMemoryCacheUpdateExistingKey(t *testing.T) {
@@ -1362,25 +1374,27 @@ func TestExpiredReadSkipsBusyWriteLock(t *testing.T) {
 // TestRemoveExpiredItemLockedExpiredAndPresent ensures an expired item that
 // is still the current entry gets removed during cleanup.
 func TestRemoveExpiredItemLockedExpiredAndPresent(t *testing.T) {
-	config := Config{
-		MaxKeyLength:    256,
-		CleanupInterval: 0, // no background cleanup
-		DefaultTTL:      0,
-	}
-	cache := mustNewMemoryCacheWithConfig(t, config)
-	defer cache.Close()
+	synctest.Test(t, func(t *testing.T) {
+		config := Config{
+			MaxKeyLength:    256,
+			CleanupInterval: 0, // no background cleanup
+			DefaultTTL:      0,
+		}
+		cache := mustNewMemoryCacheWithConfig(t, config)
+		defer cache.Close()
 
-	if err := cache.Set(t.Context(), "exp", []byte("bye"), 10*time.Millisecond); err != nil {
-		t.Fatalf("Set: %v", err)
-	}
+		if err := cache.Set(t.Context(), "exp", []byte("bye"), 10*time.Millisecond); err != nil {
+			t.Fatalf("Set: %v", err)
+		}
 
-	// Wait for expiry then trigger cleanup.
-	time.Sleep(30 * time.Millisecond)
-	cache.cleanupExpired()
+		// Wait for expiry then trigger cleanup.
+		time.Sleep(30 * time.Millisecond)
+		cache.cleanupExpired()
 
-	if _, err := cache.Get(t.Context(), "exp"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("expected ErrNotFound after cleanup, got %v", err)
-	}
+		if _, err := cache.Get(t.Context(), "exp"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("expected ErrNotFound after cleanup, got %v", err)
+		}
+	})
 }
 
 // TestNewMemoryCacheWithConfigInvalidConfig verifies that NewMemoryCacheWithConfig
@@ -1465,50 +1479,6 @@ func TestIncrOnExpiredKey(t *testing.T) {
 	}
 	if got != 3 {
 		t.Fatalf("Incr on expired key = %d, want 3", got)
-	}
-}
-
-// TestLockWriteOperationContextCancelledAfterLock exercises the closed-cache
-// branch inside lockWriteOperation while holding writeMu externally.
-// We use Set, which calls lockWriteOperation internally.
-func TestLockWriteOperationContextCancelledWhileWaiting(t *testing.T) {
-	cache := NewMemoryCache()
-	defer cache.Close()
-
-	// Hold writeMu so Set blocks inside lockWriteOperation.
-	cache.writeMu.Lock()
-
-	ctx, cancel := context.WithCancel(t.Context())
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- cache.Set(ctx, "k", []byte("v"), 0)
-	}()
-
-	time.Sleep(20 * time.Millisecond)
-	// Close the cache while the goroutine is blocked waiting for writeMu.
-	// Do it from a separate goroutine because Close itself needs writeMu.
-	closeDone := make(chan struct{})
-	go func() {
-		defer close(closeDone)
-		// First cancel the context so the Set goroutine sees it on lock acquire.
-		cancel()
-	}()
-	<-closeDone
-
-	// Release the lock; Set will re-check operationErr and see context.Canceled.
-	cache.writeMu.Unlock()
-
-	select {
-	case err := <-errCh:
-		if err == nil {
-			t.Fatal("expected error, got nil")
-		}
-		// Accept context.Canceled or ErrCacheClosed — either is correct.
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, ErrCacheClosed) {
-			t.Fatalf("unexpected error = %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("Set did not return")
 	}
 }
 

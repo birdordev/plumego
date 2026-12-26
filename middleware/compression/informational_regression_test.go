@@ -177,13 +177,7 @@ func TestGzipFiltersMetadataOnlyWhenEncodingChanges(t *testing.T) {
 				t.Fatalf("headers = %v, trailers = %v", res.Header, res.Trailer)
 			}
 			if tc.compressed {
-				for _, field := range []string{"Content-Digest", "Content-Md5", "Repr-Digest", "Digest"} {
-					_, header := res.Header[field]
-					_, trailer := res.Trailer[field]
-					if header || trailer {
-						t.Errorf("stale field %s: headers=%v, trailers=%v", field, res.Header, res.Trailer)
-					}
-				}
+				assertNoStaleDigests(t, res)
 			} else if res.Header.Get("Content-Digest") != "original content digest" ||
 				res.Header.Get("Content-MD5") != "outer digest" ||
 				res.Trailer.Get("Repr-Digest") != "original representation digest" ||
@@ -250,15 +244,7 @@ func TestFinalHeaderSnapshotAndTrailers(t *testing.T) {
 				if got := resp.Header.Get("Content-Encoding"); (got == "gzip") != (coding == "gzip" && !flush) {
 					t.Fatalf("Content-Encoding = %q", got)
 				} else if got == "gzip" {
-					reader, err := gzip.NewReader(bytes.NewReader(raw))
-					if err != nil {
-						t.Fatal(err)
-					}
-					defer reader.Close()
-					raw, err = io.ReadAll(reader)
-					if err != nil {
-						t.Fatal(err)
-					}
+					raw = readGzipPayload(t, raw)
 				}
 				if string(raw) != "payload" {
 					t.Errorf("body = %q", raw)
@@ -490,4 +476,29 @@ func TestGzipEarlyHintsThenNotModifiedOnLoopback(t *testing.T) {
 		resp.Header.Get("Content-Encoding") != "" || resp.Header.Get("X-Stage") != "" {
 		t.Fatalf("status=%d hints=%d headers=%v body=%q err=%v", resp.StatusCode, hints, resp.Header, body, err)
 	}
+}
+
+func assertNoStaleDigests(t *testing.T, res *http.Response) {
+	t.Helper()
+	for _, field := range []string{"Content-Digest", "Content-Md5", "Repr-Digest", "Digest"} {
+		_, header := res.Header[field]
+		_, trailer := res.Trailer[field]
+		if header || trailer {
+			t.Errorf("stale field %s: headers=%v, trailers=%v", field, res.Header, res.Trailer)
+		}
+	}
+}
+
+func readGzipPayload(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	reader, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	raw, err = io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }

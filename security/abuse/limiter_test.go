@@ -233,29 +233,31 @@ func TestLimiterAllowKeyRejectsEmptyKey(t *testing.T) {
 }
 
 func TestLimiterObjectPool(t *testing.T) {
-	config := Config{
-		Rate:            10.0,
-		Capacity:        100,
-		MaxEntries:      100,
-		CleanupInterval: time.Millisecond * 100,
-		MaxIdle:         time.Second * 5,
-		Shards:          2,
-	}
-
-	limiter := NewLimiter(config)
-	defer limiter.Stop()
-
-	// Create and delete many buckets to test object pool
-	for i := 0; i < 50; i++ {
-		key := "pool-test-" + string(rune(i))
-		decision := limiter.Allow(key)
-		if !decision.Allowed {
-			t.Errorf("Expected request to be allowed, got denied")
+	synctest.Test(t, func(t *testing.T) {
+		config := Config{
+			Rate:            10.0,
+			Capacity:        100,
+			MaxEntries:      100,
+			CleanupInterval: time.Millisecond * 100,
+			MaxIdle:         time.Second * 5,
+			Shards:          2,
 		}
-	}
 
-	// Wait for cleanup to potentially reuse buckets
-	time.Sleep(time.Millisecond * 150)
+		limiter := NewLimiter(config)
+		defer limiter.Stop()
+
+		// Create and delete many buckets to test object pool
+		for i := 0; i < 50; i++ {
+			key := "pool-test-" + string(rune(i))
+			decision := limiter.Allow(key)
+			if !decision.Allowed {
+				t.Errorf("Expected request to be allowed, got denied")
+			}
+		}
+
+		// Wait for cleanup to potentially reuse buckets
+		time.Sleep(time.Millisecond * 150)
+	})
 }
 
 func TestLimiterShardCounter(t *testing.T) {
@@ -336,50 +338,52 @@ func TestLimiterConcurrentPerformance(t *testing.T) {
 }
 
 func TestLimiterTOCTOUFix(t *testing.T) {
-	config := Config{
-		Rate:            10.0,
-		Capacity:        100,
-		MaxEntries:      10, // Small limit to trigger eviction
-		CleanupInterval: time.Millisecond * 100,
-		MaxIdle:         time.Second * 5,
-		Shards:          4,
-	}
+	synctest.Test(t, func(t *testing.T) {
+		config := Config{
+			Rate:            10.0,
+			Capacity:        100,
+			MaxEntries:      10, // Small limit to trigger eviction
+			CleanupInterval: time.Millisecond * 100,
+			MaxIdle:         time.Second * 5,
+			Shards:          4,
+		}
 
-	limiter := NewLimiter(config)
-	defer limiter.Stop()
+		limiter := NewLimiter(config)
+		defer limiter.Stop()
 
-	// Pre-populate with entries
-	for i := 0; i < 5; i++ {
-		key := "key-" + string(rune(i))
-		limiter.Allow(key)
-		time.Sleep(time.Millisecond * 10)
-	}
+		// Pre-populate with entries
+		for i := 0; i < 5; i++ {
+			key := "key-" + string(rune(i))
+			limiter.Allow(key)
+			time.Sleep(time.Millisecond * 10)
+		}
 
-	// Start concurrent operations that may trigger TOCTOU
-	var wg sync.WaitGroup
-	var errors int64
+		// Start concurrent operations that may trigger TOCTOU
+		var wg sync.WaitGroup
+		var errors int64
 
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		for i := 0; i < 10; i++ {
+			wg.Add(1)
+			go func(id int) {
+				defer wg.Done()
 
-			for j := 0; j < 50; j++ {
-				key := "concurrent-key-" + string(rune(id)) + "-" + string(rune(j))
-				decision := limiter.Allow(key)
-				if !decision.Allowed {
-					atomic.AddInt64(&errors, 1)
+				for j := 0; j < 50; j++ {
+					key := "concurrent-key-" + string(rune(id)) + "-" + string(rune(j))
+					decision := limiter.Allow(key)
+					if !decision.Allowed {
+						atomic.AddInt64(&errors, 1)
+					}
 				}
-			}
-		}(i)
-	}
+			}(i)
+		}
 
-	wg.Wait()
+		wg.Wait()
 
-	// Should not have excessive errors due to TOCTOU race
-	if errors > 200 { // Allow some errors due to rate limiting
-		t.Errorf("Too many errors, possible TOCTOU issue: %d", errors)
-	}
+		// Should not have excessive errors due to TOCTOU race
+		if errors > 200 { // Allow some errors due to rate limiting
+			t.Errorf("Too many errors, possible TOCTOU issue: %d", errors)
+		}
+	})
 }
 
 func TestLimiterConfigurationDefaults(t *testing.T) {
@@ -582,39 +586,41 @@ func TestLimiterExtremeConfigurations(t *testing.T) {
 }
 
 func TestLimiterBoundaryConditions(t *testing.T) {
-	config := Config{
-		Rate:            1.0,
-		Capacity:        1,
-		MaxEntries:      10,
-		CleanupInterval: time.Millisecond * 100,
-		MaxIdle:         time.Second * 5,
-		Shards:          1,
-	}
-
-	limiter := NewLimiter(config)
-	defer limiter.Stop()
-
-	// Test exact capacity
-	for i := 0; i < 10; i++ {
-		key := fmt.Sprintf("boundary-key-%d", i)
-		decision := limiter.Allow(key)
-		if !decision.Allowed {
-			t.Errorf("Expected request %d to be allowed", i)
+	synctest.Test(t, func(t *testing.T) {
+		config := Config{
+			Rate:            1.0,
+			Capacity:        1,
+			MaxEntries:      10,
+			CleanupInterval: time.Millisecond * 100,
+			MaxIdle:         time.Second * 5,
+			Shards:          1,
 		}
-	}
 
-	// Test eviction boundary
-	decision := limiter.Allow("boundary-test-key")
-	if !decision.Allowed {
-		t.Errorf("Expected boundary test key to be allowed")
-	}
+		limiter := NewLimiter(config)
+		defer limiter.Stop()
 
-	// Test rate limiting boundary
-	time.Sleep(time.Second)
-	decision = limiter.Allow("rate-test-key")
-	if !decision.Allowed {
-		t.Errorf("Expected rate test key to be allowed after sleep")
-	}
+		// Test exact capacity
+		for i := 0; i < 10; i++ {
+			key := fmt.Sprintf("boundary-key-%d", i)
+			decision := limiter.Allow(key)
+			if !decision.Allowed {
+				t.Errorf("Expected request %d to be allowed", i)
+			}
+		}
+
+		// Test eviction boundary
+		decision := limiter.Allow("boundary-test-key")
+		if !decision.Allowed {
+			t.Errorf("Expected boundary test key to be allowed")
+		}
+
+		// Test rate limiting boundary
+		time.Sleep(time.Second)
+		decision = limiter.Allow("rate-test-key")
+		if !decision.Allowed {
+			t.Errorf("Expected rate test key to be allowed after sleep")
+		}
+	})
 }
 
 func TestLimiterMetricsAccuracy(t *testing.T) {
@@ -738,50 +744,52 @@ func TestLimiterConcurrentMetrics(t *testing.T) {
 }
 
 func TestLimiterCleanupUnderLoad(t *testing.T) {
-	config := Config{
-		Rate:            100.0,
-		Capacity:        100,
-		MaxEntries:      100,
-		CleanupInterval: time.Millisecond * 50,
-		MaxIdle:         time.Millisecond * 100,
-		Shards:          4,
-	}
+	synctest.Test(t, func(t *testing.T) {
+		config := Config{
+			Rate:            100.0,
+			Capacity:        100,
+			MaxEntries:      100,
+			CleanupInterval: time.Millisecond * 50,
+			MaxIdle:         time.Millisecond * 100,
+			Shards:          4,
+		}
 
-	limiter := NewLimiter(config)
-	defer limiter.Stop()
+		limiter := NewLimiter(config)
+		defer limiter.Stop()
 
-	// Pre-populate with entries
-	for i := 0; i < 50; i++ {
-		key := fmt.Sprintf("cleanup-key-%d", i)
-		limiter.Allow(key)
-		time.Sleep(time.Millisecond * 10)
-	}
+		// Pre-populate with entries
+		for i := 0; i < 50; i++ {
+			key := fmt.Sprintf("cleanup-key-%d", i)
+			limiter.Allow(key)
+			time.Sleep(time.Millisecond * 10)
+		}
 
-	// Start concurrent operations while cleanup is happening
-	var wg sync.WaitGroup
-	wg.Add(10)
+		// Start concurrent operations while cleanup is happening
+		var wg sync.WaitGroup
+		wg.Add(10)
 
-	for i := 0; i < 10; i++ {
-		go func(id int) {
-			defer wg.Done()
-			for j := 0; j < 20; j++ {
-				key := fmt.Sprintf("cleanup-concurrent-%d-%d", id, j)
-				limiter.Allow(key)
-				time.Sleep(time.Millisecond * 5)
-			}
-		}(i)
-	}
+		for i := 0; i < 10; i++ {
+			go func(id int) {
+				defer wg.Done()
+				for j := 0; j < 20; j++ {
+					key := fmt.Sprintf("cleanup-concurrent-%d-%d", id, j)
+					limiter.Allow(key)
+					time.Sleep(time.Millisecond * 5)
+				}
+			}(i)
+		}
 
-	wg.Wait()
+		wg.Wait()
 
-	// Wait for cleanup to run
-	time.Sleep(time.Millisecond * 150)
+		// Wait for cleanup to run
+		time.Sleep(time.Millisecond * 150)
 
-	// Should not panic or deadlock
-	metrics := limiter.Metrics()
-	if metrics.Allowed == 0 {
-		t.Errorf("Expected some allowed requests during cleanup")
-	}
+		// Should not panic or deadlock
+		metrics := limiter.Metrics()
+		if metrics.Allowed == 0 {
+			t.Errorf("Expected some allowed requests during cleanup")
+		}
+	})
 }
 
 func TestLimiterMemoryUsage(t *testing.T) {

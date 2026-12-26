@@ -72,20 +72,7 @@ func (kv *KVStore) commitMutations(batch []mutationRequest) {
 	var outcomes [32]error
 	for {
 		clear(changes[:])
-		var staged int
-		for i, req := range batch {
-			switch {
-			case cancellationSignaled(req.done):
-				outcomes[i] = errMutationCanceled
-			case kv.closed || kv.data == nil:
-				outcomes[i] = ErrStoreClosed
-			default:
-				changes[i], outcomes[i] = req.stage()
-				if outcomes[i] == nil {
-					staged++
-				}
-			}
-		}
+		staged := kv.stageMutationsLocked(batch, changes[:], outcomes[:])
 
 		// Once persistence starts, all staged operations share the result
 		// and the same rename. Readers observe the committed state only.
@@ -124,4 +111,22 @@ func (kv *KVStore) commitMutations(batch []mutationRequest) {
 		}
 		return
 	}
+}
+
+func (kv *KVStore) stageMutationsLocked(batch []mutationRequest, changes []mutationChange, outcomes []error) int {
+	var staged int
+	for i, req := range batch {
+		switch {
+		case cancellationSignaled(req.done):
+			outcomes[i] = errMutationCanceled
+		case kv.closed || kv.data == nil:
+			outcomes[i] = ErrStoreClosed
+		default:
+			changes[i], outcomes[i] = req.stage()
+			if outcomes[i] == nil {
+				staged++
+			}
+		}
+	}
+	return staged
 }

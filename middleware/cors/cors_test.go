@@ -124,96 +124,7 @@ func TestCORSMiddleware(t *testing.T) {
 		}
 	})
 
-	t.Run("Preflight Allowed", func(t *testing.T) {
-		req := httptest.NewRequest("OPTIONS", "/test", nil)
-		req.Header.Set("Origin", "http://allowed.com")
-		req.Header.Set("Access-Control-Request-Method", "POST")
-		req.Header.Set("Access-Control-Request-Headers", "Content-Type, Authorization")
-
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-
-		resp := w.Result()
-		if resp.StatusCode != http.StatusNoContent {
-			t.Errorf("expected 204, got %d", resp.StatusCode)
-		}
-		if !strings.Contains(resp.Header.Get("Access-Control-Allow-Methods"), "POST") {
-			t.Errorf("expected Allow-Methods to contain POST, got %s", resp.Header.Get("Access-Control-Allow-Methods"))
-		}
-		if !strings.Contains(resp.Header.Get("Access-Control-Allow-Headers"), "Content-Type") {
-			t.Errorf("expected Allow-Headers to contain Content-Type, got %s", resp.Header.Get("Access-Control-Allow-Headers"))
-		}
-		if resp.Header.Get("Access-Control-Max-Age") != "600" {
-			t.Errorf("expected Max-Age=600, got %s", resp.Header.Get("Access-Control-Max-Age"))
-		}
-		for _, vary := range []string{"Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers"} {
-			if !headerValuesContain(resp.Header.Values("Vary"), vary) {
-				t.Errorf("expected Vary to contain %s, got %v", vary, resp.Header.Values("Vary"))
-			}
-		}
-	})
-
-	t.Run("Preflight Disallowed Method Passes Through", func(t *testing.T) {
-		req := httptest.NewRequest("OPTIONS", "/test", nil)
-		req.Header.Set("Origin", "http://allowed.com")
-		req.Header.Set("Access-Control-Request-Method", "DELETE")
-
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-
-		resp := w.Result()
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("expected pass-through 200, got %d", resp.StatusCode)
-		}
-		if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "" {
-			t.Errorf("expected no Allow-Origin for disallowed preflight method, got %s", got)
-		}
-		if got := resp.Header.Get("Access-Control-Allow-Methods"); got != "" {
-			t.Errorf("expected no Allow-Methods for disallowed preflight method, got %s", got)
-		}
-	})
-
-	t.Run("Preflight Disallowed Header Passes Through", func(t *testing.T) {
-		req := httptest.NewRequest("OPTIONS", "/test", nil)
-		req.Header.Set("Origin", "http://allowed.com")
-		req.Header.Set("Access-Control-Request-Method", "POST")
-		req.Header.Set("Access-Control-Request-Headers", "Content-Type, X-Not-Allowed")
-
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-
-		resp := w.Result()
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("expected pass-through 200, got %d", resp.StatusCode)
-		}
-		if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "" {
-			t.Errorf("expected no Allow-Origin for disallowed preflight header, got %s", got)
-		}
-		if got := resp.Header.Get("Access-Control-Allow-Headers"); got != "" {
-			t.Errorf("expected no Allow-Headers for disallowed preflight header, got %s", got)
-		}
-	})
-
-	t.Run("Preflight Blank Requested Headers Passes Through", func(t *testing.T) {
-		req := httptest.NewRequest("OPTIONS", "/test", nil)
-		req.Header.Set("Origin", "http://allowed.com")
-		req.Header.Set("Access-Control-Request-Method", "POST")
-		req.Header.Set("Access-Control-Request-Headers", " , ")
-
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-
-		resp := w.Result()
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("expected pass-through 200, got %d", resp.StatusCode)
-		}
-		if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "" {
-			t.Errorf("expected no Allow-Origin for blank requested headers, got %s", got)
-		}
-		if got := resp.Header.Get("Access-Control-Allow-Headers"); got != "" {
-			t.Errorf("expected no Allow-Headers for blank requested headers, got %s", got)
-		}
-	})
+	checkCORSPreflight(t, handler)
 
 	t.Run("Preflight Wildcard Headers Normalizes Requested Headers", func(t *testing.T) {
 		handler := Middleware(CORSOptions{
@@ -824,4 +735,98 @@ func TestOptionsNeedsRequestedMethodToHandlePreflight(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("next=%d", calls)
 	}
+}
+
+func checkCORSPreflight(t *testing.T, handler http.Handler) {
+	t.Helper()
+	t.Run("Preflight Allowed", func(t *testing.T) {
+		req := httptest.NewRequest("OPTIONS", "/test", nil)
+		req.Header.Set("Origin", "http://allowed.com")
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		req.Header.Set("Access-Control-Request-Headers", "Content-Type, Authorization")
+
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+
+		resp := w.Result()
+		if resp.StatusCode != http.StatusNoContent {
+			t.Errorf("expected 204, got %d", resp.StatusCode)
+		}
+		if !strings.Contains(resp.Header.Get("Access-Control-Allow-Methods"), "POST") {
+			t.Errorf("expected Allow-Methods to contain POST, got %s", resp.Header.Get("Access-Control-Allow-Methods"))
+		}
+		if !strings.Contains(resp.Header.Get("Access-Control-Allow-Headers"), "Content-Type") {
+			t.Errorf("expected Allow-Headers to contain Content-Type, got %s", resp.Header.Get("Access-Control-Allow-Headers"))
+		}
+		if resp.Header.Get("Access-Control-Max-Age") != "600" {
+			t.Errorf("expected Max-Age=600, got %s", resp.Header.Get("Access-Control-Max-Age"))
+		}
+		for _, vary := range []string{"Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers"} {
+			if !headerValuesContain(resp.Header.Values("Vary"), vary) {
+				t.Errorf("expected Vary to contain %s, got %v", vary, resp.Header.Values("Vary"))
+			}
+		}
+	})
+
+	t.Run("Preflight Disallowed Method Passes Through", func(t *testing.T) {
+		req := httptest.NewRequest("OPTIONS", "/test", nil)
+		req.Header.Set("Origin", "http://allowed.com")
+		req.Header.Set("Access-Control-Request-Method", "DELETE")
+
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+
+		resp := w.Result()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("expected pass-through 200, got %d", resp.StatusCode)
+		}
+		if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "" {
+			t.Errorf("expected no Allow-Origin for disallowed preflight method, got %s", got)
+		}
+		if got := resp.Header.Get("Access-Control-Allow-Methods"); got != "" {
+			t.Errorf("expected no Allow-Methods for disallowed preflight method, got %s", got)
+		}
+	})
+
+	t.Run("Preflight Disallowed Header Passes Through", func(t *testing.T) {
+		req := httptest.NewRequest("OPTIONS", "/test", nil)
+		req.Header.Set("Origin", "http://allowed.com")
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		req.Header.Set("Access-Control-Request-Headers", "Content-Type, X-Not-Allowed")
+
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+
+		resp := w.Result()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("expected pass-through 200, got %d", resp.StatusCode)
+		}
+		if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "" {
+			t.Errorf("expected no Allow-Origin for disallowed preflight header, got %s", got)
+		}
+		if got := resp.Header.Get("Access-Control-Allow-Headers"); got != "" {
+			t.Errorf("expected no Allow-Headers for disallowed preflight header, got %s", got)
+		}
+	})
+
+	t.Run("Preflight Blank Requested Headers Passes Through", func(t *testing.T) {
+		req := httptest.NewRequest("OPTIONS", "/test", nil)
+		req.Header.Set("Origin", "http://allowed.com")
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		req.Header.Set("Access-Control-Request-Headers", " , ")
+
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+
+		resp := w.Result()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("expected pass-through 200, got %d", resp.StatusCode)
+		}
+		if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "" {
+			t.Errorf("expected no Allow-Origin for blank requested headers, got %s", got)
+		}
+		if got := resp.Header.Get("Access-Control-Allow-Headers"); got != "" {
+			t.Errorf("expected no Allow-Headers for blank requested headers, got %s", got)
+		}
+	})
 }

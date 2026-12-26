@@ -74,50 +74,7 @@ func runAgentsRoute(ctx *Context, args []string) error {
 		return ctx.Out.Success("application routing", payload)
 	}
 
-	// Identify module from --path.
-	if *path != "" {
-		mod := moduleFromFilePath(*path)
-		payload["detected_module"] = mod
-		if mod != "" {
-			payload["module_manifest"] = mod + "/module.yaml"
-		}
-	}
-
-	// Look up routing entry for --task.
-	if *task != "" {
-		routing, loadErr := loadTaskRoutingEntries(repoRoot)
-		if loadErr != nil {
-			return ctx.Out.Error(fmt.Sprintf("load task-routing.yaml: %v", loadErr), 1)
-		}
-
-		key, entry, ok := resolveTaskKey(*task, routing)
-		if !ok {
-			available := make([]string, 0, len(routing))
-			for k := range routing {
-				available = append(available, k)
-			}
-			sort.Strings(available)
-			return ctx.Out.Error(fmt.Sprintf("unknown task type: %q", *task), 1, map[string]any{
-				"available_tasks": available,
-				"hint":            "Use one of the task types listed, or check specs/task-routing.yaml",
-			})
-		}
-
-		payload["task"] = key
-		payload["intent"] = entry.Intent
-		if len(entry.StartWith) > 0 {
-			payload["start_with"] = entry.StartWith
-		}
-		if len(entry.Avoid) > 0 {
-			payload["avoid"] = entry.Avoid
-		}
-		if recipe := suggestRecipe(*task); recipe != "" {
-			payload["suggested_recipe"] = "specs/change-recipes/" + recipe + ".yaml"
-		}
-	}
-
-	label := strings.TrimSpace(*task + " " + *path)
-	return ctx.Out.Success(fmt.Sprintf("routing: %s", label), payload)
+	return routeRepositoryTask(ctx, repoRoot, *task, *path, payload)
 }
 
 // runAgentsListModules enumerates all modules declared in specs/repo.yaml,
@@ -295,4 +252,51 @@ func applicationSourceReads(root, path string) []string {
 		reads = append(reads, peer)
 	}
 	return append(reads, "AGENTS.md", "Makefile")
+}
+
+func routeRepositoryTask(ctx *Context, repoRoot, task, path string, payload map[string]any) error {
+	// Identify module from --path.
+	if path != "" {
+		mod := moduleFromFilePath(path)
+		payload["detected_module"] = mod
+		if mod != "" {
+			payload["module_manifest"] = mod + "/module.yaml"
+		}
+	}
+
+	// Look up routing entry for --task.
+	if task != "" {
+		routing, loadErr := loadTaskRoutingEntries(repoRoot)
+		if loadErr != nil {
+			return ctx.Out.Error(fmt.Sprintf("load task-routing.yaml: %v", loadErr), 1)
+		}
+
+		key, entry, ok := resolveTaskKey(task, routing)
+		if !ok {
+			available := make([]string, 0, len(routing))
+			for k := range routing {
+				available = append(available, k)
+			}
+			sort.Strings(available)
+			return ctx.Out.Error(fmt.Sprintf("unknown task type: %q", task), 1, map[string]any{
+				"available_tasks": available,
+				"hint":            "Use one of the task types listed, or check specs/task-routing.yaml",
+			})
+		}
+
+		payload["task"] = key
+		payload["intent"] = entry.Intent
+		if len(entry.StartWith) > 0 {
+			payload["start_with"] = entry.StartWith
+		}
+		if len(entry.Avoid) > 0 {
+			payload["avoid"] = entry.Avoid
+		}
+		if recipe := suggestRecipe(task); recipe != "" {
+			payload["suggested_recipe"] = "specs/change-recipes/" + recipe + ".yaml"
+		}
+	}
+
+	label := strings.TrimSpace(task + " " + path)
+	return ctx.Out.Success(fmt.Sprintf("routing: %s", label), payload)
 }

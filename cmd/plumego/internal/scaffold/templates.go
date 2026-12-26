@@ -11,25 +11,7 @@ func getTemplateContent(file, name, module, template string) string {
 	case "internal/app/app.go":
 		return getCanonicalAppGoContent(module)
 	case "internal/app/routes.go":
-		if template == "tenant-api" {
-			return getTenantAPIRoutesGoContent(module, name)
-		}
-		if template == "gateway" {
-			return getGatewayRoutesGoContent(module, name)
-		}
-		if template == "realtime" {
-			return getRealtimeRoutesGoContent(module, name)
-		}
-		if template == "ai-service" {
-			return getAIServiceRoutesGoContent(module, name)
-		}
-		if template == "ops-service" {
-			return getOpsServiceRoutesGoContent(module, name)
-		}
-		if template == "api" || template == "rest-api" {
-			return getAPIRoutesGoContent(module, name)
-		}
-		return getCanonicalRoutesGoContent(module, name)
+		return routesTemplate(template, module, name)
 	case "internal/domain/item/item.go":
 		return getCanonicalItemDomainContent()
 	case "internal/handler/api.go":
@@ -44,33 +26,8 @@ func getTemplateContent(file, name, module, template string) string {
 		return getAPIUsersResourceContent()
 	case "internal/scenario/profile.go":
 		return getScenarioProfileContent(template)
-	case "go.mod":
-		return getGoModContent(module, ProjectOptions{})
-	case canonicalSpecFile:
-		if template == "api" || template == "rest-api" {
-			return restSpecContent
-		}
-		return canonicalSpecContent
-	case "env.example":
-		return getEnvExampleContent()
-	case ".gitignore":
-		return getGitignoreContent()
-	case "README.md":
-		return getReadmeContent(name, template)
-	case "Makefile":
-		return getMakefileContent()
-	case ".github/workflows/ci.yml":
-		return getCIWorkflowContent()
-	case "plumego.app.yaml":
-		return "version: 1\nlayout: standard-service\n"
-	case "internal/handler/health_test.go":
-		return healthTest
-	case "AGENTS.md":
-		return getAgentsContent(name)
-	case "CLAUDE.md":
-		return getClaudeContent(name)
 	default:
-		return ""
+		return projectTemplate(file, name, module, template)
 	}
 }
 
@@ -748,4 +705,58 @@ func opsAdmin(w http.ResponseWriter, r *http.Request) {
 	}, nil)
 }
 `, module, name)
+}
+
+func routesTemplate(template, module, name string) string {
+	if template == "tenant-api" {
+		return getTenantAPIRoutesGoContent(module, name)
+	}
+	if template == "gateway" {
+		return getGatewayRoutesGoContent(module, name)
+	}
+	if template == "realtime" {
+		return getRealtimeRoutesGoContent(module, name)
+	}
+	if template == "ai-service" {
+		return getAIServiceRoutesGoContent(module, name)
+	}
+	if template == "ops-service" {
+		return getOpsServiceRoutesGoContent(module, name)
+	}
+	if template == "api" || template == "rest-api" {
+		return getAPIRoutesGoContent(module, name)
+	}
+	return getCanonicalRoutesGoContent(module, name)
+}
+
+func projectTemplate(file, name, module, template string) string {
+	switch file {
+	case "go.mod":
+		return getGoModContent(module, ProjectOptions{})
+	case canonicalSpecFile:
+		if template == "api" || template == "rest-api" {
+			return restSpecContent
+		}
+		return canonicalSpecContent
+	case "env.example":
+		return getEnvExampleContent()
+	case ".gitignore":
+		return getGitignoreContent()
+	case "README.md":
+		return getReadmeContent(name, template)
+	case "Makefile":
+		return getMakefileContent()
+	case ".github/workflows/ci.yml":
+		return getCIWorkflowContent()
+	case "plumego.app.yaml":
+		return "version: 1\nlayout: standard-service\n"
+	case "internal/handler/health_test.go":
+		return healthTest
+	case "AGENTS.md":
+		return getAgentsContent(name)
+	case "CLAUDE.md":
+		return getClaudeContent(name)
+	default:
+		return ""
+	}
 }

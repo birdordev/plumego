@@ -43,20 +43,7 @@ func TestDirectorySyncFailurePreservesPublishedState(t *testing.T) {
 			if !errors.Is(err, syncErr) {
 				t.Fatalf("error = %v, want directory sync error", err)
 			}
-			var persisted diskState
-			readState(t, dir, &persisted)
-			for _, key := range []string{"original", "replacement"} {
-				got, gotErr := store.Get(key)
-				disk, exists := persisted.Entries[key]
-				if exists && (gotErr != nil || !bytes.Equal(got, disk.Value)) ||
-					!exists && !errors.Is(gotErr, ErrKeyNotFound) {
-					t.Fatalf("%s: live value %q (%v), disk entry %+v (exists=%v)", key, got, gotErr, disk, exists)
-				}
-			}
-			matches, err := filepath.Glob(filepath.Join(dir, stateFileName+".*.tmp"))
-			if err != nil || len(matches) != 0 {
-				t.Fatalf("temporary files = %v, error = %v", matches, err)
-			}
+			assertPublishedSnapshot(t, store, dir)
 			store.syncStateDir = syncDir
 			if operation == "delete" {
 				if err := store.Delete("original"); !errors.Is(err, ErrKeyNotFound) {
@@ -1131,16 +1118,7 @@ func TestExpiryReadCountersAreLocalAndDoNotPersist(t *testing.T) {
 		if err := kv.Close(); err != nil {
 			t.Fatal(err)
 		}
-		fresh, err := NewKVStore(opts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer fresh.Close()
-		again, err := fresh.GetStatsContext(t.Context())
-		after, readErr := os.ReadFile(path)
-		if err != nil || readErr != nil || again.Hits != 0 || again.Misses != 0 || again.HitRatio != 0 || again.Entries != stats.Entries || !bytes.Equal(before, after) {
-			t.Fatalf("stats=%+v err=%v read=%v disk changed=%t", again, err, readErr, !bytes.Equal(before, after))
-		}
+		assertFreshReadCounters(t, opts, path, before, stats.Entries)
 	})
 }
 
@@ -1213,6 +1191,43 @@ func TestMutationBatchSharesSnapshotAndRestoresOnFailure(t *testing.T) {
 	if err := kv.Close(); err != nil {
 		t.Fatal(err)
 	}
+	assertRestoredBatch(t, dir)
+}
+
+func assertPublishedSnapshot(t *testing.T, store *KVStore, dir string) {
+	t.Helper()
+	var persisted diskState
+	readState(t, dir, &persisted)
+	for _, key := range []string{"original", "replacement"} {
+		got, gotErr := store.Get(key)
+		disk, exists := persisted.Entries[key]
+		if exists && (gotErr != nil || !bytes.Equal(got, disk.Value)) ||
+			!exists && !errors.Is(gotErr, ErrKeyNotFound) {
+			t.Fatalf("%s: live value %q (%v), disk entry %+v (exists=%v)", key, got, gotErr, disk, exists)
+		}
+	}
+	matches, err := filepath.Glob(filepath.Join(dir, stateFileName+".*.tmp"))
+	if err != nil || len(matches) != 0 {
+		t.Fatalf("temporary files = %v, error = %v", matches, err)
+	}
+}
+
+func assertFreshReadCounters(t *testing.T, opts Config, path string, before []byte, entries int64) {
+	t.Helper()
+	fresh, err := NewKVStore(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Close()
+	again, err := fresh.GetStatsContext(t.Context())
+	after, readErr := os.ReadFile(path)
+	if err != nil || readErr != nil || again.Hits != 0 || again.Misses != 0 || again.HitRatio != 0 || again.Entries != entries || !bytes.Equal(before, after) {
+		t.Fatalf("stats=%+v err=%v read=%v disk changed=%t", again, err, readErr, !bytes.Equal(before, after))
+	}
+}
+
+func assertRestoredBatch(t *testing.T, dir string) {
+	t.Helper()
 	restored, err := NewKVStore(Options{DataDir: dir, MaxEntries: 2})
 	if err != nil {
 		t.Fatal(err)

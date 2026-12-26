@@ -81,7 +81,10 @@ Review the following signals in context.
   clock tests can intentionally use these calls.
 
 The scan skips generated files, test fixtures and vendored dependencies.
-Parsing and I/O errors fail the check. Findings are advisory. Compare reports
+Parsing and I/O errors fail the check. With a zero baseline, `make quality-check`
+(included in `make check`) fails on every `branch_count` finding and prints
+the location and count. The report is saved even on a threshold failure.
+Sleep and duplicate findings remain advisory. Compare reports
 between revisions using the same Go version, and retain the existing race,
 API, coverage and lint gates when simplifying a candidate.
 

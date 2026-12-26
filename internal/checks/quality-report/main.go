@@ -1,14 +1,16 @@
-// Command quality-report lists review candidates without imposing heuristic gates.
+// Command quality-report reports review candidates and optionally enforces the decision limit.
 package main
 
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"go/ast"
 	"go/format"
 	"go/parser"
 	"go/token"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -23,10 +25,17 @@ type finding struct {
 	Original  string `json:"original,omitempty"`
 }
 
+const decisionLimit = 20
+
 func main() {
-	rows, err := scan(os.Args[1:])
+	check := flag.Bool("check", false, "fail on functions at or above the decision limit")
+	flag.Parse()
+	rows, err := scan(flag.Args())
 	if err == nil {
 		err = json.NewEncoder(os.Stdout).Encode(rows)
+	}
+	if err == nil && *check {
+		err = checkComplexity(rows, os.Stderr)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -84,6 +93,7 @@ func (r *report) file(path string) error {
 	}
 	return nil
 }
+
 func (r *report) function(path string, set *token.FileSet, fn *ast.FuncDecl) error {
 	start := set.Position(fn.Pos())
 	loc := start.String()
@@ -106,7 +116,7 @@ func (r *report) function(path string, set *token.FileSet, fn *ast.FuncDecl) err
 		}
 		return true
 	})
-	if decisions >= 20 {
+	if decisions >= decisionLimit {
 		r.rows = append(r.rows, finding{Location: loc, Function: name, Kind: "branch_count", Decisions: decisions})
 	}
 	if set.Position(fn.End()).Line-start.Line+1 < 15 {
@@ -121,6 +131,23 @@ func (r *report) function(path string, set *token.FileSet, fn *ast.FuncDecl) err
 		r.rows = append(r.rows, finding{Location: loc, Function: name, Kind: "duplicate_body", Original: first})
 	} else {
 		r.bodies[key] = loc
+	}
+	return nil
+}
+
+func checkComplexity(rows []finding, diagnostics io.Writer) error {
+	count := 0
+	for _, row := range rows {
+		if row.Kind != "branch_count" || row.Decisions < decisionLimit {
+			continue
+		}
+		count++
+		if _, err := fmt.Fprintf(diagnostics, "%s: %s has %d decisions (maximum %d)\n", row.Location, row.Function, row.Decisions, decisionLimit-1); err != nil {
+			return fmt.Errorf("write complexity diagnostic: %w", err)
+		}
+	}
+	if count > 0 {
+		return fmt.Errorf("%d functions exceed the decision limit", count)
 	}
 	return nil
 }

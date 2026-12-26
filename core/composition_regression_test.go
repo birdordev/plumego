@@ -139,22 +139,7 @@ func TestRunContextClosesActiveConnectionAfterDrainTimeout(t *testing.T) {
 			} else if err := listener.Close(); err != nil {
 				t.Fatal(err)
 			}
-			select {
-			case err := <-runErr:
-				if !errors.Is(err, context.DeadlineExceeded) || (cause == "listener exit" && !errors.Is(err, net.ErrClosed)) {
-					t.Fatalf("run error = %v", err)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			select {
-			case err := <-requestErr:
-				if err == nil || errors.Is(err, context.DeadlineExceeded) {
-					t.Fatalf("request error = %v, want connection closed", err)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
+			assertDrainTimeout(t, ctx, cause, runErr, requestErr)
 		})
 	}
 }
@@ -217,5 +202,25 @@ func TestMountFailureDoesNotPublishHalfAMount(t *testing.T) {
 	routes := app.Routes()
 	if len(routes) != 1 || routes[0].Path != "/api/*existing" {
 		t.Fatalf("routes after failed mount = %+v", routes)
+	}
+}
+
+func assertDrainTimeout(t *testing.T, ctx context.Context, cause string, runErr, requestErr <-chan error) {
+	t.Helper()
+	select {
+	case err := <-runErr:
+		if !errors.Is(err, context.DeadlineExceeded) || (cause == "listener exit" && !errors.Is(err, net.ErrClosed)) {
+			t.Fatalf("run error = %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	select {
+	case err := <-requestErr:
+		if err == nil || errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("request error = %v, want connection closed", err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
 }

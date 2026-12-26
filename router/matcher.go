@@ -95,6 +95,10 @@ func matchBranch(current *node, path string, index int, params *captures, escape
 			return matched
 		}
 	}
+	return matchWildcardTail(current, path, index, params, escaped)
+}
+
+func matchWildcardTail(current *node, path string, index int, params *captures, escaped bool) *node {
 	if child := findWildChild(current); child != nil && child.handler != nil {
 		if params != nil {
 			tail := path

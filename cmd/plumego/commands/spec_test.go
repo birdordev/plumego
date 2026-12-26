@@ -62,7 +62,6 @@ func TestCLI_GenerateSpecWritesJSONAndYAML(t *testing.T) {
 	if runtime.GOOS != "windows" && !testing.Short() {
 		verifyStandardServiceContract(t, appDir, tmpDir, data, yamlData)
 	}
-
 }
 
 func specTestAppDir() string {
@@ -91,9 +90,7 @@ func verifyStandardServiceContract(t *testing.T, appDir, tmpDir string, jsonData
 	}
 	for _, spec := range []document{jsonSpec, yamlSpec} {
 		scheme := spec.Components.SecuritySchemes["writeKey"]
-		if scheme["type"] != "apiKey" || scheme["in"] != "header" || scheme["name"] != "X-Write-Key" {
-			t.Fatalf("incorrect write-key declaration: %v", scheme)
-		}
+		assertWriteKeyScheme(t, scheme)
 	}
 
 	binary := filepath.Join(tmpDir, "standard-service")
@@ -177,5 +174,12 @@ func TestSpecHelperUsesTargetModuleResolution(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("helper go.mod is missing %q:\n%s", want, got)
 		}
+	}
+}
+
+func assertWriteKeyScheme(t *testing.T, scheme map[string]string) {
+	t.Helper()
+	if scheme["type"] != "apiKey" || scheme["in"] != "header" || scheme["name"] != "X-Write-Key" {
+		t.Fatalf("incorrect write-key declaration: %v", scheme)
 	}
 }

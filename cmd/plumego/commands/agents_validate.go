@@ -54,12 +54,7 @@ func runAgentsValidateDiff(ctx *Context, args []string) error {
 			return ctx.Out.Error(err.Error(), 1)
 		}
 	}
-	explicitBase := false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "base" {
-			explicitBase = true
-		}
-	})
+	explicitBase := flagProvided(fs, "base")
 	if explicitBase && *base == "" {
 		return ctx.Out.Error("empty --base", 1)
 	}
@@ -86,59 +81,7 @@ func runAgentsValidateDiff(ctx *Context, args []string) error {
 		})
 	}
 
-	primary, multi := detectModules(changedFiles)
-
-	var profile gateprofile.Profile
-	var profileName string
-	if app != nil {
-		primary, multi = "app", false
-		profileName = "application"
-		profile.Commands = []string{agentmanifest.ApplicationGate}
-	} else {
-		gp, err := gateprofile.Load(repoRoot)
-		if err != nil {
-			return ctx.Out.Error(fmt.Sprintf("load gate-profiles.yaml: %v", err), 1)
-		}
-		profileName, profile = gateprofile.Select(gp, changedFiles, primary, multi)
-	}
-
-	// Substitute {module} placeholder in commands.
-	modPath := primary
-	if modPath == "" {
-		modPath = "."
-	}
-	if *dryRun {
-		commands := make([]string, len(profile.Commands))
-		for i, cmd := range profile.Commands {
-			commands[i] = strings.ReplaceAll(cmd, "{module}", modPath)
-		}
-
-		return ctx.Out.Success(fmt.Sprintf("selected profile: %s (dry-run)", profileName), map[string]any{
-			"base":          *base,
-			"profile":       profileName,
-			"module":        primary,
-			"multi_module":  multi,
-			"changed_files": changedFiles,
-			"commands":      commands,
-			"dir":           repoRoot,
-		})
-	}
-
-	results, allPassed := runGates(ctx, repoRoot, profile.Commands, modPath, timeout)
-	payload := map[string]any{
-		"base":          *base,
-		"profile":       profileName,
-		"module":        primary,
-		"multi_module":  multi,
-		"changed_files": changedFiles,
-		"results":       results,
-		"dir":           repoRoot,
-	}
-
-	if allPassed {
-		return ctx.Out.Success(fmt.Sprintf("all gates passed [profile: %s]", profileName), payload)
-	}
-	return ctx.Out.Error(fmt.Sprintf("gates failed [profile: %s]", profileName), 1, payload)
+	return validateChanges(ctx, repoRoot, *base, changedFiles, app != nil, *dryRun, timeout)
 }
 
 type gateResult struct {
@@ -307,4 +250,60 @@ func moduleFromFilePath(path string) string {
 		}
 	}
 	return parts[0]
+}
+
+func validateChanges(ctx *Context, repoRoot, base string, changedFiles []string, application, dryRun bool, timeout time.Duration) error {
+	primary, multi := detectModules(changedFiles)
+
+	var profile gateprofile.Profile
+	var profileName string
+	if application {
+		primary, multi = "app", false
+		profileName = "application"
+		profile.Commands = []string{agentmanifest.ApplicationGate}
+	} else {
+		gp, err := gateprofile.Load(repoRoot)
+		if err != nil {
+			return ctx.Out.Error(fmt.Sprintf("load gate-profiles.yaml: %v", err), 1)
+		}
+		profileName, profile = gateprofile.Select(gp, changedFiles, primary, multi)
+	}
+
+	// Substitute {module} placeholder in commands.
+	modPath := primary
+	if modPath == "" {
+		modPath = "."
+	}
+	if dryRun {
+		commands := make([]string, len(profile.Commands))
+		for i, cmd := range profile.Commands {
+			commands[i] = strings.ReplaceAll(cmd, "{module}", modPath)
+		}
+
+		return ctx.Out.Success(fmt.Sprintf("selected profile: %s (dry-run)", profileName), map[string]any{
+			"base":          base,
+			"profile":       profileName,
+			"module":        primary,
+			"multi_module":  multi,
+			"changed_files": changedFiles,
+			"commands":      commands,
+			"dir":           repoRoot,
+		})
+	}
+
+	results, allPassed := runGates(ctx, repoRoot, profile.Commands, modPath, timeout)
+	payload := map[string]any{
+		"base":          base,
+		"profile":       profileName,
+		"module":        primary,
+		"multi_module":  multi,
+		"changed_files": changedFiles,
+		"results":       results,
+		"dir":           repoRoot,
+	}
+
+	if allPassed {
+		return ctx.Out.Success(fmt.Sprintf("all gates passed [profile: %s]", profileName), payload)
+	}
+	return ctx.Out.Error(fmt.Sprintf("gates failed [profile: %s]", profileName), 1, payload)
 }

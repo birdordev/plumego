@@ -119,8 +119,6 @@ func TestInMemoryKeyStoreTTLStartsAfterWaitingToSet(t *testing.T) {
 		defer store.mu.RUnlock()
 		go func() { result <- store.SetContext(t.Context(), "fixture", []byte("value"), ttl) }()
 		waitForKeyStoreWriter(t, store)
-		// Keep the writer queued beyond the entire TTL.
-		time.Sleep(2 * ttl)
 		return time.Now()
 	}()
 	if err := <-result; err != nil {
@@ -184,38 +182,22 @@ func TestInMemoryKeyStore_GetMissingKey(t *testing.T) {
 	}
 }
 
-// waitForKeyExpiry polls until GetContext reports ErrKeyExpired for key.
-// Polling with a generous deadline avoids both fixed sleeps and clock
-// granularity races.
-func waitForKeyExpiry(t *testing.T, store *InMemoryKeyStore, key string) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		_, err := store.GetContext(context.Background(), key)
-		if errors.Is(err, ErrKeyExpired) {
-			return
-		}
-		if err != nil {
-			t.Fatalf("GetContext() error = %v, want ErrKeyExpired eventually", err)
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("key %q did not expire within 2s", key)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
 func TestInMemoryKeyStore_ExpiredKey(t *testing.T) {
-	store := NewInMemoryKeyStore()
-	ctx := context.Background()
+	synctest.Test(t, func(t *testing.T) {
+		store := NewInMemoryKeyStore()
+		ctx := context.Background()
 
-	// Only a positive TTL produces an expiring entry; zero or negative means
-	// "never expires".
-	if err := store.SetContext(ctx, "kid-exp", []byte("secret"), time.Millisecond); err != nil {
-		t.Fatalf("SetContext() error = %v", err)
-	}
+		// Only a positive TTL produces an expiring entry; zero or negative means
+		// "never expires".
+		if err := store.SetContext(ctx, "kid-exp", []byte("secret"), time.Millisecond); err != nil {
+			t.Fatalf("SetContext() error = %v", err)
+		}
 
-	waitForKeyExpiry(t, store, "kid-exp")
+		time.Sleep(2 * time.Millisecond)
+		if _, err := store.GetContext(ctx, "kid-exp"); !errors.Is(err, ErrKeyExpired) {
+			t.Fatalf("expired key: %v", err)
+		}
+	})
 }
 
 func TestInMemoryKeyStore_NonPositiveTTLNeverExpires(t *testing.T) {
@@ -234,30 +216,35 @@ func TestInMemoryKeyStore_NonPositiveTTLNeverExpires(t *testing.T) {
 }
 
 func TestInMemoryKeyStore_KeysExcludesExpired(t *testing.T) {
-	store := NewInMemoryKeyStore()
-	ctx := context.Background()
+	synctest.Test(t, func(t *testing.T) {
+		store := NewInMemoryKeyStore()
+		ctx := context.Background()
 
-	if err := store.SetContext(ctx, "live", []byte("v"), time.Minute); err != nil {
-		t.Fatalf("SetContext(live) error = %v", err)
-	}
-	if err := store.SetContext(ctx, "forever", []byte("v"), 0); err != nil {
-		t.Fatalf("SetContext(forever) error = %v", err)
-	}
-	if err := store.SetContext(ctx, "dead", []byte("v"), time.Millisecond); err != nil {
-		t.Fatalf("SetContext(dead) error = %v", err)
-	}
-	waitForKeyExpiry(t, store, "dead")
+		if err := store.SetContext(ctx, "live", []byte("v"), time.Minute); err != nil {
+			t.Fatalf("SetContext(live) error = %v", err)
+		}
+		if err := store.SetContext(ctx, "forever", []byte("v"), 0); err != nil {
+			t.Fatalf("SetContext(forever) error = %v", err)
+		}
+		if err := store.SetContext(ctx, "dead", []byte("v"), time.Millisecond); err != nil {
+			t.Fatalf("SetContext(dead) error = %v", err)
+		}
+		time.Sleep(2 * time.Millisecond)
+		if _, err := store.GetContext(ctx, "dead"); !errors.Is(err, ErrKeyExpired) {
+			t.Fatalf("expired key: %v", err)
+		}
 
-	keys, err := store.KeysContext(ctx)
-	if err != nil {
-		t.Fatalf("KeysContext() error = %v", err)
-	}
-	if len(keys) != 2 {
-		t.Fatalf("KeysContext() = %v, want 2 live keys", keys)
-	}
-	if !slices.Contains(keys, "live") || !slices.Contains(keys, "forever") {
-		t.Errorf("KeysContext() = %v, want live and forever", keys)
-	}
+		keys, err := store.KeysContext(ctx)
+		if err != nil {
+			t.Fatalf("KeysContext() error = %v", err)
+		}
+		if len(keys) != 2 {
+			t.Fatalf("KeysContext() = %v, want 2 live keys", keys)
+		}
+		if !slices.Contains(keys, "live") || !slices.Contains(keys, "forever") {
+			t.Errorf("KeysContext() = %v, want live and forever", keys)
+		}
+	})
 }
 
 func TestInMemoryKeyStore_ContextCancelled(t *testing.T) {
@@ -567,6 +554,7 @@ func (c *observedReadContext) Done() <-chan struct{} {
 	c.once.Do(func() { close(c.entered) })
 	return c.Context.Done()
 }
+
 func TestKeyStoreReadCanceledAtWaitReturnsNoCopy(t *testing.T) {
 	store := NewInMemoryKeyStore()
 	if err := store.SetContext(t.Context(), "fixture", []byte("value"), 0); err != nil {

@@ -107,50 +107,7 @@ func (r *Router) urlForNamedRoute(name string, params ...string) (string, string
 		paramMap[key] = params[i+1]
 	}
 
-	var result strings.Builder
-	result.Grow(len(namedRoute.Pattern))
-
-	for _, part := range namedRoute.parts {
-		result.WriteByte('/')
-		if part.isParam {
-			paramName := part.paramName
-			if val, ok := paramMap[paramName]; ok {
-				if val == "" {
-					return "", fmt.Sprintf("named route %q has empty required param %q", name, paramName)
-				}
-				if strings.Contains(val, "/") && !r.state.escapedPathSegments.Load() {
-					return "", fmt.Sprintf("named route %q has a slash in single-segment param %q", name, paramName)
-				}
-				result.WriteString(url.PathEscape(val))
-			} else {
-				return "", fmt.Sprintf("named route %q missing required param %q", name, paramName)
-			}
-		} else if part.isWild {
-			paramName := part.paramName
-			if val, ok := paramMap[paramName]; ok {
-				if val == "" {
-					return "", fmt.Sprintf("named route %q has empty required param %q", name, paramName)
-				}
-				if val[0] == '/' || val[len(val)-1] == '/' {
-					return "", fmt.Sprintf("named route %q has a leading or trailing slash in wildcard param %q", name, paramName)
-				}
-				first := true
-				for seg := range strings.SplitSeq(val, "/") {
-					if !first {
-						result.WriteByte('/')
-					}
-					first = false
-					result.WriteString(url.PathEscape(seg))
-				}
-			} else {
-				return "", fmt.Sprintf("named route %q missing required param %q", name, paramName)
-			}
-		} else {
-			result.WriteString(part.raw)
-		}
-	}
-
-	return result.String(), ""
+	return r.renderNamedURL(name, namedRoute, paramMap)
 }
 
 // URLMust generates a URL for a named route and panics if URL generation fails.
@@ -266,4 +223,51 @@ func (r *Router) routeCountLocked() int {
 		count += len(bucket)
 	}
 	return count
+}
+
+func (r *Router) renderNamedURL(name string, namedRoute *compiledNamedRoute, paramMap map[string]string) (string, string) {
+	var result strings.Builder
+	result.Grow(len(namedRoute.Pattern))
+
+	for _, part := range namedRoute.parts {
+		result.WriteByte('/')
+		if part.isParam {
+			paramName := part.paramName
+			if val, ok := paramMap[paramName]; ok {
+				if val == "" {
+					return "", fmt.Sprintf("named route %q has empty required param %q", name, paramName)
+				}
+				if strings.Contains(val, "/") && !r.state.escapedPathSegments.Load() {
+					return "", fmt.Sprintf("named route %q has a slash in single-segment param %q", name, paramName)
+				}
+				result.WriteString(url.PathEscape(val))
+			} else {
+				return "", fmt.Sprintf("named route %q missing required param %q", name, paramName)
+			}
+		} else if part.isWild {
+			paramName := part.paramName
+			if val, ok := paramMap[paramName]; ok {
+				if val == "" {
+					return "", fmt.Sprintf("named route %q has empty required param %q", name, paramName)
+				}
+				if val[0] == '/' || val[len(val)-1] == '/' {
+					return "", fmt.Sprintf("named route %q has a leading or trailing slash in wildcard param %q", name, paramName)
+				}
+				first := true
+				for seg := range strings.SplitSeq(val, "/") {
+					if !first {
+						result.WriteByte('/')
+					}
+					first = false
+					result.WriteString(url.PathEscape(seg))
+				}
+			} else {
+				return "", fmt.Sprintf("named route %q missing required param %q", name, paramName)
+			}
+		} else {
+			result.WriteString(part.raw)
+		}
+	}
+
+	return result.String(), ""
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -52,29 +53,31 @@ func TestKeyRotationAndVerification(t *testing.T) {
 }
 
 func TestAutomaticRotation(t *testing.T) {
-	store := newTestStore(t)
-	cfg := DefaultJWTConfig()
-	cfg.RotationInterval = 100 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		store := newTestStore(t)
+		cfg := DefaultJWTConfig()
+		cfg.RotationInterval = 100 * time.Millisecond
 
-	mgr, err := NewJWTManager(store, cfg)
-	if err != nil {
-		t.Fatalf("failed to create manager: %v", err)
-	}
+		mgr, err := NewJWTManager(store, cfg)
+		if err != nil {
+			t.Fatalf("failed to create manager: %v", err)
+		}
 
-	// generate first token pair
-	pair1, _ := mgr.GenerateTokenPair(t.Context(), IdentityClaims{Subject: "user-auto"}, AuthorizationClaims{})
-	kid1 := mustExtractKid(t, pair1.AccessToken)
+		// generate first token pair
+		pair1, _ := mgr.GenerateTokenPair(t.Context(), IdentityClaims{Subject: "user-auto"}, AuthorizationClaims{})
+		kid1 := mustExtractKid(t, pair1.AccessToken)
 
-	// wait for rotation interval
-	time.Sleep(150 * time.Millisecond)
+		// wait for rotation interval
+		time.Sleep(150 * time.Millisecond)
 
-	// generate new token pair should trigger automatic rotation
-	pair2, _ := mgr.GenerateTokenPair(t.Context(), IdentityClaims{Subject: "user-auto"}, AuthorizationClaims{})
-	kid2 := mustExtractKid(t, pair2.AccessToken)
+		// generate new token pair should trigger automatic rotation
+		pair2, _ := mgr.GenerateTokenPair(t.Context(), IdentityClaims{Subject: "user-auto"}, AuthorizationClaims{})
+		kid2 := mustExtractKid(t, pair2.AccessToken)
 
-	if kid1 == kid2 {
-		t.Errorf("expected automatic rotation, but kid remained the same")
-	}
+		if kid1 == kid2 {
+			t.Errorf("expected automatic rotation, but kid remained the same")
+		}
+	})
 }
 
 func TestRotateKeyContextUsesContextKeyStore(t *testing.T) {

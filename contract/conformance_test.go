@@ -330,61 +330,21 @@ func TestExternalTypedErrorsUseCanonicalContractCodes(t *testing.T) {
 				if stringConstsErr != nil {
 					return false
 				}
-				call, ok := node.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				sel, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok || sel.Sel.Name != "Build" {
-					return true
-				}
-				chain, ok := contractErrorBuilderChain(call, contractNames)
+				call, chain, ok := builderCall(node, contractNames)
 				if !ok {
 					return true
 				}
 
-				typeName := ""
-				typeIndex := -1
-				codeName := ""
-				customCodeRef := ""
-				codeIndex := -1
-				dynamicCode := false
-				for i, step := range chain {
-					switch step.name {
-					case "Type":
-						if len(step.args) != 1 {
-							continue
-						}
-						if name, ok := contractSelector(step.args[0], contractNames, "Type"); ok {
-							typeName = name
-							typeIndex = i
-						}
-					case "Code":
-						if len(step.args) != 1 {
-							continue
-						}
-						if _, isIdent := step.args[0].(*ast.Ident); isIdent && stringConsts == nil {
-							stringConsts, stringConstsErr = packageStringConstNames(filepath.Dir(path))
-							if stringConstsErr != nil {
-								return false
-							}
-						}
-						if name, ok := contractSelector(step.args[0], contractNames, "Code"); ok {
-							codeName = name
-							codeIndex = i
-						} else if ref, ok := customCodeReference(step.args[0], stringConsts); ok {
-							customCodeRef = ref
-							codeIndex = i
-						} else {
-							dynamicCode = true
-							codeIndex = i
-						}
-					}
+				code, scanErr := inspectBuilderCode(chain, contractNames, path, &stringConsts)
+				if scanErr != nil {
+					stringConstsErr = scanErr
+					return false
 				}
-				if typeName == "" || codeIndex < typeIndex {
+				typeName, codeName, customCodeRef := code.typ, code.name, code.ref
+				if typeName == "" || !code.override {
 					return true
 				}
-				if dynamicCode {
+				if code.dynamic {
 					actualDynamicCustomCodes[funcKey]++
 					if _, ok := allowedDynamicCustomCodes[funcKey]; !ok {
 						pos := fset.Position(call.Pos())
@@ -394,38 +354,16 @@ func TestExternalTypedErrorsUseCanonicalContractCodes(t *testing.T) {
 					return true
 				}
 				if customCodeRef != "" {
-					key := rel + "#" + customCodeRef
-					registeredType, ok := registeredCustomCodes[key]
-					if !ok {
-						pos := fset.Position(call.Pos())
-						violations = append(violations, filepath.ToSlash(rel)+":"+strconv.Itoa(pos.Line)+
-							" uses unregistered extension-owned error code "+customCodeRef+" with contract."+typeName)
-						return true
-					}
-					if registeredType != typeName {
-						pos := fset.Position(call.Pos())
-						violations = append(violations, filepath.ToSlash(rel)+":"+strconv.Itoa(pos.Line)+
-							" uses "+customCodeRef+" with contract."+typeName+"; registry declares contract."+registeredType)
+					if violation := customCodeViolation(rel, customCodeRef, typeName, registeredCustomCodes, fset.Position(call.Pos())); violation != "" {
+						violations = append(violations, violation)
 					}
 					return true
 				}
-				if codeName == "" {
-					return true
-				}
-
-				allowedCodes, ok := allowedCodesForType[typeName]
-				if !ok {
-					return true
-				}
-				if _, ok := allowedCodes[codeName]; ok {
+				if code.compatible(allowedCodesForType) {
 					return true
 				}
 				pos := fset.Position(call.Pos())
-				rel, err := filepath.Rel(repoRoot, pos.Filename)
-				if err != nil {
-					rel = pos.Filename
-				}
-				violations = append(violations, filepath.ToSlash(rel)+":"+strconv.Itoa(pos.Line)+
+				violations = append(violations, rel+":"+strconv.Itoa(pos.Line)+
 					" uses contract."+typeName+" with contract."+codeName+"; use a type-compatible contract code or an extension-owned code")
 				return true
 			})
@@ -435,16 +373,7 @@ func TestExternalTypedErrorsUseCanonicalContractCodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("scan external typed error code overrides: %v", err)
 	}
-	for key, count := range actualDynamicCustomCodes {
-		if allowed, ok := allowedDynamicCustomCodes[key]; ok && count != allowed {
-			violations = append(violations, key+" uses dynamic typed custom codes "+strconv.Itoa(count)+" time(s); expected "+strconv.Itoa(allowed))
-		}
-	}
-	for key, allowed := range allowedDynamicCustomCodes {
-		if actualDynamicCustomCodes[key] != allowed {
-			violations = append(violations, key+" uses dynamic typed custom codes "+strconv.Itoa(actualDynamicCustomCodes[key])+" time(s); expected "+strconv.Itoa(allowed))
-		}
-	}
+	violations = append(violations, unexpectedDynamicCounts(actualDynamicCustomCodes, allowedDynamicCustomCodes, "typed custom codes")...)
 	if len(violations) > 0 {
 		t.Fatalf("typed contract errors must not override contract-owned codes across type families:\n%s", strings.Join(violations, "\n"))
 	}
@@ -665,16 +594,7 @@ func TestExternalWriteResponseUsesSuccessStatuses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("scan external WriteResponse statuses: %v", err)
 	}
-	for key, count := range actualDynamicStatusCalls {
-		if allowed, ok := allowedDynamicStatusCalls[key]; ok && count != allowed {
-			violations = append(violations, key+" uses dynamic contract.WriteResponse status "+strconv.Itoa(count)+" time(s); expected "+strconv.Itoa(allowed))
-		}
-	}
-	for key, allowed := range allowedDynamicStatusCalls {
-		if actualDynamicStatusCalls[key] != allowed {
-			violations = append(violations, key+" uses dynamic contract.WriteResponse status "+strconv.Itoa(actualDynamicStatusCalls[key])+" time(s); expected "+strconv.Itoa(allowed))
-		}
-	}
+	violations = append(violations, unexpectedDynamicCounts(actualDynamicStatusCalls, allowedDynamicStatusCalls, "contract.WriteResponse status")...)
 	if len(violations) > 0 {
 		t.Fatalf("external contract.WriteResponse calls must use known 2xx statuses:\n%s", strings.Join(violations, "\n"))
 	}
@@ -824,4 +744,100 @@ func packageImportNames(file *ast.File, importPath string) map[string]struct{} {
 		names[name] = struct{}{}
 	}
 	return names
+}
+
+func unexpectedDynamicCounts(actual, allowed map[string]int, description string) []string {
+	var violations []string
+	for key, want := range allowed {
+		if count := actual[key]; count != want {
+			violations = append(violations, key+" uses dynamic "+description+" "+strconv.Itoa(count)+" time(s); expected "+strconv.Itoa(want))
+		}
+	}
+	return violations
+}
+
+type builderCode struct {
+	typ, name, ref    string
+	override, dynamic bool
+}
+
+func inspectBuilderCode(chain []errorBuilderStep, contractNames map[string]struct{}, path string, cache *map[string]struct{}) (builderCode, error) {
+	stringConsts := *cache
+	var stringConstsErr error
+	typeName := ""
+	typeIndex := -1
+	codeName := ""
+	customCodeRef := ""
+	codeIndex := -1
+	dynamicCode := false
+	for i, step := range chain {
+		switch step.name {
+		case "Type":
+			if len(step.args) != 1 {
+				continue
+			}
+			if name, ok := contractSelector(step.args[0], contractNames, "Type"); ok {
+				typeName = name
+				typeIndex = i
+			}
+		case "Code":
+			if len(step.args) != 1 {
+				continue
+			}
+			if _, isIdent := step.args[0].(*ast.Ident); isIdent && stringConsts == nil {
+				stringConsts, stringConstsErr = packageStringConstNames(filepath.Dir(path))
+				if stringConstsErr != nil {
+					return builderCode{}, stringConstsErr
+				}
+			}
+			if name, ok := contractSelector(step.args[0], contractNames, "Code"); ok {
+				codeName = name
+				codeIndex = i
+			} else if ref, ok := customCodeReference(step.args[0], stringConsts); ok {
+				customCodeRef = ref
+				codeIndex = i
+			} else {
+				dynamicCode = true
+				codeIndex = i
+			}
+		}
+	}
+	*cache = stringConsts
+	return builderCode{typeName, codeName, customCodeRef, codeIndex >= typeIndex, dynamicCode}, nil
+}
+
+func customCodeViolation(rel, customCodeRef, typeName string, registeredCustomCodes map[string]string, pos token.Position) string {
+	key := rel + "#" + customCodeRef
+	registeredType, ok := registeredCustomCodes[key]
+	if !ok {
+
+		return filepath.ToSlash(rel) + ":" + strconv.Itoa(pos.Line) +
+			" uses unregistered extension-owned error code " + customCodeRef + " with contract." + typeName
+
+	}
+	if registeredType != typeName {
+
+		return filepath.ToSlash(rel) + ":" + strconv.Itoa(pos.Line) +
+			" uses " + customCodeRef + " with contract." + typeName + "; registry declares contract." + registeredType
+	}
+	return ""
+}
+
+func builderCall(node ast.Node, names map[string]struct{}) (*ast.CallExpr, []errorBuilderStep, bool) {
+	call, ok := node.(*ast.CallExpr)
+	if !ok {
+		return nil, nil, false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Build" {
+		return nil, nil, false
+	}
+	chain, ok := contractErrorBuilderChain(call, names)
+	return call, chain, ok
+}
+
+func (c builderCode) compatible(families map[string]map[string]struct{}) bool {
+	allowed, known := families[c.typ]
+	_, compatible := allowed[c.name]
+	return c.name == "" || !known || compatible
 }

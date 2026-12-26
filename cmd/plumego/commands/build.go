@@ -97,27 +97,12 @@ func (c *BuildCmd) Run(ctx *Context, args []string) error {
 		Dir:     absDir,
 		Timeout: 10 * time.Minute,
 	})
-	if err != nil {
-		buildOutput := strings.TrimSpace(run.CombinedOutput())
-		if ctx.Out.Format() == "text" && !ctx.Out.IsQuiet() && buildOutput != "" {
-			_ = ctx.Out.Textf("%s\n", buildOutput)
-		}
-
-		errData := map[string]any{
-			"command": buildCommand,
-		}
-		if buildOutput != "" {
-			errData["output"] = buildOutput
-		}
-		if run.OutputTruncated() {
-			errData["output_truncated"] = true
-		}
-		return ctx.Out.Error(fmt.Sprintf("build failed: %v", err), 1, errData)
-	}
-
 	buildOutput := strings.TrimSpace(run.CombinedOutput())
 	if ctx.Out.Format() == "text" && !ctx.Out.IsQuiet() && buildOutput != "" {
 		_ = ctx.Out.Textf("%s\n", buildOutput)
+	}
+	if err != nil {
+		return reportBuildFailure(ctx, buildCommand, buildOutput, run, err)
 	}
 
 	buildTime := time.Since(startTime)
@@ -140,15 +125,7 @@ func (c *BuildCmd) Run(ctx *Context, args []string) error {
 		"target":        buildTarget,
 	}
 
-	if *tags != "" {
-		result["build_tags"] = strings.Split(*tags, ",")
-	}
-	if buildOutput != "" {
-		result["build_output"] = buildOutput
-	}
-	if run.OutputTruncated() {
-		result["build_output_truncated"] = true
-	}
+	addBuildMetadata(result, *tags, buildOutput, run.OutputTruncated())
 
 	return ctx.Out.Success("Build completed successfully", result)
 }
@@ -185,4 +162,29 @@ func getGitCommit(dir string) string {
 		return "unknown"
 	}
 	return strings.TrimSpace(result.CombinedOutput())
+}
+
+func reportBuildFailure(ctx *Context, buildCommand, buildOutput string, run executil.Result, err error) error {
+	errData := map[string]any{
+		"command": buildCommand,
+	}
+	if buildOutput != "" {
+		errData["output"] = buildOutput
+	}
+	if run.OutputTruncated() {
+		errData["output_truncated"] = true
+	}
+	return ctx.Out.Error(fmt.Sprintf("build failed: %v", err), 1, errData)
+}
+
+func addBuildMetadata(result map[string]any, tags, buildOutput string, truncated bool) {
+	if tags != "" {
+		result["build_tags"] = strings.Split(tags, ",")
+	}
+	if buildOutput != "" {
+		result["build_output"] = buildOutput
+	}
+	if truncated {
+		result["build_output_truncated"] = true
+	}
 }

@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"flag"
@@ -48,13 +49,7 @@ func (c *MigrateCmd) Run(ctx *Context, args []string) error {
 		positionals = positionals[1:]
 	}
 
-	// Detect whether --steps was explicitly provided (fs.Visit only visits flags that were set).
-	var stepsExplicit bool
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "steps" {
-			stepsExplicit = true
-		}
-	})
+	stepsExplicit := flagProvided(fs, "steps")
 
 	if stepsExplicit && *steps < 0 {
 		return out.Error("--steps must be greater than or equal to 0", 1)
@@ -69,20 +64,9 @@ func (c *MigrateCmd) Run(ctx *Context, args []string) error {
 		return out.Error(fmt.Sprintf("failed to load migrate config: %v", err), 1)
 	}
 
-	dir := *dirFlag
-	if dir == "" {
-		if cfg.Dir != "" {
-			dir = cfg.Dir
-		} else {
-			dir = "./migrations"
-		}
-	}
-	if *dbURL == "" && cfg.DBURL != "" {
-		*dbURL = cfg.DBURL
-	}
-	if *driver == "" && cfg.Driver != "" {
-		*driver = cfg.Driver
-	}
+	dir := cmp.Or(*dirFlag, cfg.Dir, "./migrations")
+	*dbURL = cmp.Or(*dbURL, cfg.DBURL)
+	*driver = cmp.Or(*driver, cfg.Driver)
 
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
@@ -91,29 +75,7 @@ func (c *MigrateCmd) Run(ctx *Context, args []string) error {
 
 	switch subcommand {
 	case "create":
-		name := ""
-		if len(positionals) > 0 {
-			name = positionals[0]
-		}
-		if len(positionals) > 1 {
-			return out.Error(fmt.Sprintf("unexpected arguments: %v", positionals[1:]), 1)
-		}
-		if name == "" {
-			return out.Error("migration name is required", 1)
-		}
-
-		migration, err := migrate.CreateMigrationFiles(absDir, name, time.Now())
-		if err != nil {
-			return out.Error(fmt.Sprintf("failed to create migration: %v", err), 1)
-		}
-
-		return out.Success("Migration files created", map[string]any{
-			"version":   migration.Version,
-			"name":      migration.Name,
-			"up_path":   migration.UpPath,
-			"down_path": migration.DownPath,
-			"directory": absDir,
-		})
+		return createMigration(out, absDir, positionals)
 	case "status", "up", "down":
 		if len(positionals) > 0 {
 			return out.Error(fmt.Sprintf("unexpected arguments: %v", positionals), 1)
@@ -368,4 +330,30 @@ func pendingVersions(migrations []migrate.Migration, applied []migrate.AppliedMi
 	}
 	sort.Strings(versions)
 	return versions
+}
+
+func createMigration(out *output.Formatter, absDir string, positionals []string) error {
+	name := ""
+	if len(positionals) > 0 {
+		name = positionals[0]
+	}
+	if len(positionals) > 1 {
+		return out.Error(fmt.Sprintf("unexpected arguments: %v", positionals[1:]), 1)
+	}
+	if name == "" {
+		return out.Error("migration name is required", 1)
+	}
+
+	migration, err := migrate.CreateMigrationFiles(absDir, name, time.Now())
+	if err != nil {
+		return out.Error(fmt.Sprintf("failed to create migration: %v", err), 1)
+	}
+
+	return out.Success("Migration files created", map[string]any{
+		"version":   migration.Version,
+		"name":      migration.Name,
+		"up_path":   migration.UpPath,
+		"down_path": migration.DownPath,
+		"directory": absDir,
+	})
 }

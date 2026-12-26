@@ -28,3 +28,27 @@ func TestReviewCandidates(t *testing.T) {
 		t.Fatal("invalid file accepted")
 	}
 }
+
+func TestComplexityGate(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "fixture_test.go")
+	for _, n := range []int{19, 20, 21} {
+		body := strings.Repeat("if ready && allowed { run() }\n", n/2) + strings.Repeat("if ready {run()}\n", n%2)
+		if err := os.WriteFile(file, []byte("package fixture\nfunc work(){time.Sleep(delay)\n"+body+"}\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := scan([]string{dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		err = checkComplexity(rows, &out)
+		if n < 20 {
+			if err != nil || out.Len() != 0 {
+				t.Fatalf("below threshold: %v %s", err, out.String())
+			}
+		} else if err == nil || !strings.Contains(out.String(), "fixture_test.go:2:1: work has") {
+			t.Fatalf("threshold %d: %v %s", n, err, out.String())
+		}
+	}
+}

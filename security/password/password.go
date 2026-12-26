@@ -145,17 +145,7 @@ func DefaultPasswordStrengthConfig() PasswordStrengthConfig {
 //		// Password doesn't meet requirements
 //	}
 func ValidatePasswordStrength(password string, config PasswordStrengthConfig) bool {
-	if config.MinLength < 0 || config.MaxLength < 0 {
-		return false
-	}
-	length := 0
-	for range password {
-		length++
-		if config.MaxLength > 0 && length > config.MaxLength {
-			return false
-		}
-	}
-	if length < config.MinLength {
+	if !validPasswordLength(password, config) {
 		return false
 	}
 
@@ -350,4 +340,18 @@ func validatePasswordLength(password string) error {
 		return fmt.Errorf("%w: max %d bytes", ErrPasswordTooLong, MaxPasswordLength)
 	}
 	return nil
+}
+
+func validPasswordLength(password string, config PasswordStrengthConfig) bool {
+	if config.MinLength < 0 || config.MaxLength < 0 {
+		return false
+	}
+	length := 0
+	for range password {
+		length++
+		if config.MaxLength > 0 && length > config.MaxLength {
+			return false
+		}
+	}
+	return length >= config.MinLength
 }

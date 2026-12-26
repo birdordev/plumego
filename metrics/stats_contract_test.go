@@ -47,18 +47,7 @@ func TestCollectorStatsContract(t *testing.T) {
 			}
 
 			if tt.name == "noop" {
-				if stats.TotalRecords != 0 {
-					t.Fatalf("noop collector must keep total records at zero, got %d", stats.TotalRecords)
-				}
-				if stats.ErrorRecords != 0 {
-					t.Fatalf("noop collector must keep error records at zero, got %d", stats.ErrorRecords)
-				}
-				if !stats.StartTime.IsZero() {
-					t.Fatalf("noop collector start time should be zero, got %v", stats.StartTime)
-				}
-				if stats.NameBreakdown == nil {
-					t.Fatalf("noop collector must return an initialized name breakdown map")
-				}
+				assertNoopStats(t, stats)
 				return
 			}
 
@@ -99,5 +88,21 @@ func TestCollectorStatsContract(t *testing.T) {
 				t.Fatalf("active series should not be lower than returned breakdown series count, active=%d breakdown=%d", stats.ActiveSeries, len(stats.NameBreakdown))
 			}
 		})
+	}
+}
+
+func assertNoopStats(t *testing.T, stats CollectorStats) {
+	t.Helper()
+	if stats.TotalRecords != 0 {
+		t.Fatalf("noop collector must keep total records at zero, got %d", stats.TotalRecords)
+	}
+	if stats.ErrorRecords != 0 {
+		t.Fatalf("noop collector must keep error records at zero, got %d", stats.ErrorRecords)
+	}
+	if !stats.StartTime.IsZero() {
+		t.Fatalf("noop collector start time should be zero, got %v", stats.StartTime)
+	}
+	if stats.NameBreakdown == nil {
+		t.Fatalf("noop collector must return an initialized name breakdown map")
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -137,23 +138,25 @@ func TestKVStoreNilAndEmptyValueRoundTrip(t *testing.T) {
 }
 
 func TestKVStoreTTL(t *testing.T) {
-	store, err := NewKVStore(Options{DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatalf("NewKVStore: %v", err)
-	}
-	defer func() { _ = store.Close() }()
+	synctest.Test(t, func(t *testing.T) {
+		store, err := NewKVStore(Options{DataDir: t.TempDir()})
+		if err != nil {
+			t.Fatalf("NewKVStore: %v", err)
+		}
+		defer func() { _ = store.Close() }()
 
-	if err := store.Set("ttl", []byte("value"), 20*time.Millisecond); err != nil {
-		t.Fatalf("Set: %v", err)
-	}
-	time.Sleep(50 * time.Millisecond)
+		if err := store.Set("ttl", []byte("value"), 20*time.Millisecond); err != nil {
+			t.Fatalf("Set: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
 
-	if mustExists(t, store, "ttl") {
-		t.Fatalf("expected expired key to be gone")
-	}
-	if _, err := store.Get("ttl"); err != ErrKeyNotFound && err != ErrKeyExpired {
-		t.Fatalf("expected expiration error, got %v", err)
-	}
+		if mustExists(t, store, "ttl") {
+			t.Fatalf("expected expired key to be gone")
+		}
+		if _, err := store.Get("ttl"); err != ErrKeyNotFound && err != ErrKeyExpired {
+			t.Fatalf("expected expiration error, got %v", err)
+		}
+	})
 }
 
 func TestKVStorePersistenceAcrossReopen(t *testing.T) {
@@ -821,32 +824,34 @@ func TestKVStoreDeleteRollbackOnPersistFailure(t *testing.T) {
 }
 
 func TestKVStoreExpiredGetDoesNotPersistCleanup(t *testing.T) {
-	dir := t.TempDir()
-	store, err := NewKVStore(Options{DataDir: dir})
-	if err != nil {
-		t.Fatalf("NewKVStore: %v", err)
-	}
-	defer func() { _ = store.Close() }()
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		store, err := NewKVStore(Options{DataDir: dir})
+		if err != nil {
+			t.Fatalf("NewKVStore: %v", err)
+		}
+		defer func() { _ = store.Close() }()
 
-	if err := store.Set("ttl", []byte("value"), 10*time.Millisecond); err != nil {
-		t.Fatalf("Set: %v", err)
-	}
-	time.Sleep(20 * time.Millisecond)
-	blockStatePath(t, dir)
+		if err := store.Set("ttl", []byte("value"), 10*time.Millisecond); err != nil {
+			t.Fatalf("Set: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+		blockStatePath(t, dir)
 
-	if _, err := store.Get("ttl"); !errors.Is(err, ErrKeyExpired) {
-		t.Fatalf("Get expired error = %v, want ErrKeyExpired", err)
-	}
+		if _, err := store.Get("ttl"); !errors.Is(err, ErrKeyExpired) {
+			t.Fatalf("Get expired error = %v, want ErrKeyExpired", err)
+		}
 
-	store.mu.RLock()
-	item, stillLoaded := store.data["ttl"]
-	store.mu.RUnlock()
-	if !stillLoaded {
-		t.Fatal("expired key should remain loaded after read-only Get")
-	}
-	if !bytes.Equal(item.Value, []byte("value")) {
-		t.Fatalf("loaded value = %q, want %q", item.Value, []byte("value"))
-	}
+		store.mu.RLock()
+		item, stillLoaded := store.data["ttl"]
+		store.mu.RUnlock()
+		if !stillLoaded {
+			t.Fatal("expired key should remain loaded after read-only Get")
+		}
+		if !bytes.Equal(item.Value, []byte("value")) {
+			t.Fatalf("loaded value = %q, want %q", item.Value, []byte("value"))
+		}
+	})
 }
 
 func TestKVStoreContextMethodsRejectCanceledContext(t *testing.T) {
@@ -903,7 +908,6 @@ func TestKVStoreContextMethodsReturnClosedErrors(t *testing.T) {
 	if _, err := store.GetStatsContext(t.Context()); !errors.Is(err, ErrStoreClosed) {
 		t.Fatalf("GetStatsContext closed error = %v, want ErrStoreClosed", err)
 	}
-
 }
 
 func TestKVStoreSetContextRejectsCanceledContextAfterWaitingForLock(t *testing.T) {
@@ -965,33 +969,35 @@ func (ctx *contextSignalObserver) Err() error {
 }
 
 func TestKVStoreReadOnlyExpiredChecksDoNotMutate(t *testing.T) {
-	store, err := NewKVStore(Options{DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatalf("NewKVStore: %v", err)
-	}
-	defer func() { _ = store.Close() }()
+	synctest.Test(t, func(t *testing.T) {
+		store, err := NewKVStore(Options{DataDir: t.TempDir()})
+		if err != nil {
+			t.Fatalf("NewKVStore: %v", err)
+		}
+		defer func() { _ = store.Close() }()
 
-	if err := store.Set("ttl", []byte("value"), 10*time.Millisecond); err != nil {
-		t.Fatalf("Set: %v", err)
-	}
-	time.Sleep(20 * time.Millisecond)
+		if err := store.Set("ttl", []byte("value"), 10*time.Millisecond); err != nil {
+			t.Fatalf("Set: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
 
-	if mustExists(t, store, "ttl") {
-		t.Fatal("expected expired key to not exist")
-	}
-	if keys := mustKeys(t, store); len(keys) != 0 {
-		t.Fatalf("expected no non-expired keys, got %v", keys)
-	}
-	if size := mustSize(t, store); size != 0 {
-		t.Fatalf("expected no non-expired size, got %d", size)
-	}
+		if mustExists(t, store, "ttl") {
+			t.Fatal("expected expired key to not exist")
+		}
+		if keys := mustKeys(t, store); len(keys) != 0 {
+			t.Fatalf("expected no non-expired keys, got %v", keys)
+		}
+		if size := mustSize(t, store); size != 0 {
+			t.Fatalf("expected no non-expired size, got %d", size)
+		}
 
-	store.mu.RLock()
-	_, stillLoaded := store.data["ttl"]
-	store.mu.RUnlock()
-	if !stillLoaded {
-		t.Fatal("read-only checks should not mutate expired entries")
-	}
+		store.mu.RLock()
+		_, stillLoaded := store.data["ttl"]
+		store.mu.RUnlock()
+		if !stillLoaded {
+			t.Fatal("read-only checks should not mutate expired entries")
+		}
+	})
 }
 
 func TestKVStoreKeysContextSnapshotThreshold(t *testing.T) {
@@ -1210,24 +1216,26 @@ func TestCurrentUsage(t *testing.T) {
 
 // TestCurrentUsageExcludesExpired verifies that currentUsage skips expired entries.
 func TestCurrentUsageExcludesExpired(t *testing.T) {
-	store, err := NewKVStore(Options{DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatalf("NewKVStore: %v", err)
-	}
-	defer func() { _ = store.Close() }()
+	synctest.Test(t, func(t *testing.T) {
+		store, err := NewKVStore(Options{DataDir: t.TempDir()})
+		if err != nil {
+			t.Fatalf("NewKVStore: %v", err)
+		}
+		defer func() { _ = store.Close() }()
 
-	if err := store.Set("live", []byte("ok"), 0); err != nil {
-		t.Fatalf("Set live: %v", err)
-	}
-	if err := store.Set("dying", []byte("bye"), 10*time.Millisecond); err != nil {
-		t.Fatalf("Set dying: %v", err)
-	}
-	time.Sleep(30 * time.Millisecond)
+		if err := store.Set("live", []byte("ok"), 0); err != nil {
+			t.Fatalf("Set live: %v", err)
+		}
+		if err := store.Set("dying", []byte("bye"), 10*time.Millisecond); err != nil {
+			t.Fatalf("Set dying: %v", err)
+		}
+		time.Sleep(30 * time.Millisecond)
 
-	count, _ := store.currentUsage()
-	if count != 1 {
-		t.Fatalf("currentUsage count after expiry = %d, want 1", count)
-	}
+		count, _ := store.currentUsage()
+		if count != 1 {
+			t.Fatalf("currentUsage count after expiry = %d, want 1", count)
+		}
+	})
 }
 
 // TestSyncDirNonEINVALSyncError exercises the fatal sync error path in syncDir
@@ -1631,15 +1639,14 @@ func TestKVStoreDeleteContextCancelledAfterLock(t *testing.T) {
 	// Hold the write lock so DeleteContext blocks waiting to acquire it.
 	store.mu.Lock()
 	ctx, cancel := context.WithCancel(t.Context())
+	observed := &contextSignalObserver{Context: ctx, store: store, signalRead: make(chan struct{})}
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- store.DeleteContext(ctx, "alpha")
+		errCh <- store.DeleteContext(observed, "alpha")
 	}()
 
 	// Cancel while blocked then release lock.
-	time.Sleep(20 * time.Millisecond)
-	cancel()
-	store.mu.Unlock()
+	observed.cancelBeforeUnlock(t, cancel)
 
 	select {
 	case err := <-errCh:
@@ -1672,15 +1679,14 @@ func TestKVStoreGetContextCancelledAfterLock(t *testing.T) {
 	// Use a write lock to block the RLock inside GetContext.
 	store.mu.Lock()
 	ctx, cancel := context.WithCancel(t.Context())
+	observed := &contextSignalObserver{Context: ctx, store: store, signalRead: make(chan struct{})}
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := store.GetContext(ctx, "key")
+		_, err := store.GetContext(observed, "key")
 		errCh <- err
 	}()
 
-	time.Sleep(20 * time.Millisecond)
-	cancel()
-	store.mu.Unlock()
+	observed.cancelBeforeUnlock(t, cancel)
 
 	select {
 	case err := <-errCh:
@@ -1702,15 +1708,14 @@ func TestKVStoreExistsContextCancelledAfterLock(t *testing.T) {
 
 	store.mu.Lock()
 	ctx, cancel := context.WithCancel(t.Context())
+	observed := &contextSignalObserver{Context: ctx, store: store, signalRead: make(chan struct{})}
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := store.ExistsContext(ctx, "key")
+		_, err := store.ExistsContext(observed, "key")
 		errCh <- err
 	}()
 
-	time.Sleep(20 * time.Millisecond)
-	cancel()
-	store.mu.Unlock()
+	observed.cancelBeforeUnlock(t, cancel)
 
 	select {
 	case err := <-errCh:
@@ -1732,15 +1737,14 @@ func TestKVStoreKeysContextCancelledAfterLock(t *testing.T) {
 
 	store.mu.Lock()
 	ctx, cancel := context.WithCancel(t.Context())
+	observed := &contextSignalObserver{Context: ctx, store: store, signalRead: make(chan struct{})}
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := store.KeysContext(ctx)
+		_, err := store.KeysContext(observed)
 		errCh <- err
 	}()
 
-	time.Sleep(20 * time.Millisecond)
-	cancel()
-	store.mu.Unlock()
+	observed.cancelBeforeUnlock(t, cancel)
 
 	select {
 	case err := <-errCh:
@@ -1762,15 +1766,14 @@ func TestKVStoreSizeContextCancelledAfterLock(t *testing.T) {
 
 	store.mu.Lock()
 	ctx, cancel := context.WithCancel(t.Context())
+	observed := &contextSignalObserver{Context: ctx, store: store, signalRead: make(chan struct{})}
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := store.SizeContext(ctx)
+		_, err := store.SizeContext(observed)
 		errCh <- err
 	}()
 
-	time.Sleep(20 * time.Millisecond)
-	cancel()
-	store.mu.Unlock()
+	observed.cancelBeforeUnlock(t, cancel)
 
 	select {
 	case err := <-errCh:
@@ -1792,15 +1795,14 @@ func TestKVStoreGetStatsContextCancelledAfterLock(t *testing.T) {
 
 	store.mu.Lock()
 	ctx, cancel := context.WithCancel(t.Context())
+	observed := &contextSignalObserver{Context: ctx, store: store, signalRead: make(chan struct{})}
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := store.GetStatsContext(ctx)
+		_, err := store.GetStatsContext(observed)
 		errCh <- err
 	}()
 
-	time.Sleep(20 * time.Millisecond)
-	cancel()
-	store.mu.Unlock()
+	observed.cancelBeforeUnlock(t, cancel)
 
 	select {
 	case err := <-errCh:
@@ -1958,5 +1960,16 @@ func TestHistoricalSnapshotGetDetachesAcrossOverwriteAndReopen(t *testing.T) {
 	defer reopened.Close()
 	if got, err := reopened.Get("key"); err != nil || string(got) != "new" {
 		t.Fatalf("reopened value = %q, %v", got, err)
+	}
+}
+
+func (ctx *contextSignalObserver) cancelBeforeUnlock(t *testing.T, cancel context.CancelFunc) {
+	t.Helper()
+	defer ctx.store.mu.Unlock()
+	defer cancel()
+	select {
+	case <-ctx.signalRead:
+	case <-time.After(time.Second):
+		t.Fatal("operation did not reach cancellation checkpoint")
 	}
 }

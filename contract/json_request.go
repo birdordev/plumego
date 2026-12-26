@@ -43,16 +43,8 @@ func decodeJSONRequest(r *http.Request, dst any, opts JSONRequestOptions, unique
 	if r == nil || r.Body == nil || r.Body == http.NoBody {
 		return invalidJSONRequest(io.EOF)
 	}
-	values := r.Header.Values(HeaderContentType)
-	if len(values) != 1 {
-		return NewErrorBuilder().Type(TypeUnsupportedMediaType).Message("expected a JSON request body").Build()
-	}
-	mediaType, _, err := mime.ParseMediaType(values[0])
-	subtype, application := strings.CutPrefix(mediaType, "application/")
-	isJSON := mediaType == ContentTypeJSON ||
-		(application && len(subtype) > len("+json") && !strings.Contains(subtype, "*") && strings.HasSuffix(subtype, "+json"))
-	if err != nil || !isJSON {
-		return NewErrorBuilder().Type(TypeUnsupportedMediaType).Message("expected a JSON request body").Build()
+	if err := validateJSONContentType(r); err != nil {
+		return err
 	}
 	if r.ContentLength > opts.MaxBytes {
 		return invalidJSONRequest(&http.MaxBytesError{Limit: opts.MaxBytes})
@@ -142,4 +134,19 @@ func checkJSONDuplicateFields(raw []byte) error {
 			stack = append(stack, container{})
 		}
 	}
+}
+
+func validateJSONContentType(r *http.Request) error {
+	values := r.Header.Values(HeaderContentType)
+	if len(values) != 1 {
+		return NewErrorBuilder().Type(TypeUnsupportedMediaType).Message("expected a JSON request body").Build()
+	}
+	mediaType, _, err := mime.ParseMediaType(values[0])
+	subtype, application := strings.CutPrefix(mediaType, "application/")
+	isJSON := mediaType == ContentTypeJSON ||
+		(application && len(subtype) > len("+json") && !strings.Contains(subtype, "*") && strings.HasSuffix(subtype, "+json"))
+	if err != nil || !isJSON {
+		return NewErrorBuilder().Type(TypeUnsupportedMediaType).Message("expected a JSON request body").Build()
+	}
+	return nil
 }

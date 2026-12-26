@@ -72,12 +72,6 @@ func TestStaticChecksConfigDefaults(t *testing.T) {
 	repoRoot := repositoryRoot(t)
 	middlewareRoot := filepath.Join(repoRoot, "middleware")
 
-	type configType struct {
-		key  string
-		path string
-		name string
-	}
-
 	allowedInlineDefaults := map[string]string{
 		"accesslog.Config": "dependency-injection config has no default logger",
 		"cors.CORSOptions": "stable CORSOptions constructor applies defaults through withDefaults",
@@ -109,23 +103,7 @@ func TestStaticChecksConfigDefaults(t *testing.T) {
 		for _, decl := range fileNode.Decls {
 			switch d := decl.(type) {
 			case *ast.GenDecl:
-				if d.Tok != token.TYPE {
-					continue
-				}
-				for _, spec := range d.Specs {
-					typeSpec, ok := spec.(*ast.TypeSpec)
-					if !ok || !typeSpec.Name.IsExported() || !isConfigTypeName(typeSpec.Name.Name) {
-						continue
-					}
-					if _, ok := typeSpec.Type.(*ast.StructType); !ok {
-						continue
-					}
-					configTypes = append(configTypes, configType{
-						key:  pkg + "." + typeSpec.Name.Name,
-						path: path,
-						name: typeSpec.Name.Name,
-					})
-				}
+				configTypes = append(configTypes, declaredConfigs(d, pkg, path)...)
 			case *ast.FuncDecl:
 				if d.Recv == nil {
 					if defaultFuncs[pkg] == nil {
@@ -259,4 +237,32 @@ func isBusinessPayloadExpression(expr ast.Expr) bool {
 		}
 	}
 	return false
+}
+
+type configType struct {
+	key  string
+	path string
+	name string
+}
+
+func declaredConfigs(d *ast.GenDecl, pkg, path string) []configType {
+	var configTypes []configType
+	if d.Tok != token.TYPE {
+		return nil
+	}
+	for _, spec := range d.Specs {
+		typeSpec, ok := spec.(*ast.TypeSpec)
+		if !ok || !typeSpec.Name.IsExported() || !isConfigTypeName(typeSpec.Name.Name) {
+			continue
+		}
+		if _, ok := typeSpec.Type.(*ast.StructType); !ok {
+			continue
+		}
+		configTypes = append(configTypes, configType{
+			key:  pkg + "." + typeSpec.Name.Name,
+			path: path,
+			name: typeSpec.Name.Name,
+		})
+	}
+	return configTypes
 }
