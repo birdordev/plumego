@@ -311,12 +311,7 @@ func (s *Scheduler) addJob(id JobID, kind jobKind, task TaskFunc, spec CronSpec,
 	if id == "" {
 		id = JobID("job-" + rand.Text())
 	}
-	jobOpts := defaultJobOptions()
-	for _, opt := range opts {
-		if opt != nil {
-			opt(&jobOpts)
-		}
-	}
+	jobOpts := resolveJobOptions(opts)
 
 	var persistErr error
 	var failures []terminalCleanupFailure
@@ -363,17 +358,8 @@ func (s *Scheduler) addJob(id JobID, kind jobKind, task TaskFunc, spec CronSpec,
 	j.paused.Store(jobOpts.Paused)
 	s.setJobStateLocked(j, JobStateQueued)
 
-	// Validate dependencies
-	for _, depID := range jobOpts.Dependencies {
-		if depID == id {
-			return "", ErrSelfDependency
-		}
-		if _, exists := s.jobs[depID]; !exists {
-			return "", fmt.Errorf("%w: %s", ErrDependencyNotFound, depID)
-		}
-	}
-	if s.wouldCreateDependencyCycleLocked(id, jobOpts.Dependencies) {
-		return "", fmt.Errorf("%w: %s", ErrDependencyCycle, id)
+	if err := s.validateDependenciesLocked(id, jobOpts.Dependencies); err != nil {
+		return "", err
 	}
 	if existing != nil {
 		// Use cancelJobLocked to ensure full cleanup: dependency maps,
@@ -493,4 +479,29 @@ func (s *Scheduler) DeadLetterQueueSize() int {
 		return 0
 	}
 	return s.dlq.Size()
+}
+
+func (s *Scheduler) validateDependenciesLocked(id JobID, dependencies []JobID) error {
+	for _, depID := range dependencies {
+		if depID == id {
+			return ErrSelfDependency
+		}
+		if _, exists := s.jobs[depID]; !exists {
+			return fmt.Errorf("%w: %s", ErrDependencyNotFound, depID)
+		}
+	}
+	if s.wouldCreateDependencyCycleLocked(id, dependencies) {
+		return fmt.Errorf("%w: %s", ErrDependencyCycle, id)
+	}
+	return nil
+}
+
+func resolveJobOptions(opts []JobOption) JobOptions {
+	options := defaultJobOptions()
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&options)
+		}
+	}
+	return options
 }

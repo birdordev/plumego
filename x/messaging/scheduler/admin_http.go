@@ -61,33 +61,14 @@ func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = contract.WriteResponse(w, r, http.StatusOK, h.scheduler.Stats(), nil)
 		return
 	case r.Method == http.MethodGet && path == "/jobs":
-		query, err := parseJobQueryE(r)
-		if err != nil {
-			writeAdminInvalidQueryError(w, r, err.Error())
-			return
-		}
-		result := h.scheduler.QueryJobs(query)
-		w.Header().Set("X-Total-Count", strconv.Itoa(result.Total))
-		statuses := make([]adminJobStatus, 0, len(result.Jobs))
-		for _, status := range result.Jobs {
-			statuses = append(statuses, safeAdminStatus(status))
-		}
-		_ = contract.WriteResponse(w, r, http.StatusOK, statuses, nil)
+		h.listJobs(w, r)
 		return
 	case strings.HasPrefix(path, "/jobs/"):
 		h.handleJob(w, r, strings.TrimPrefix(path, "/jobs/"))
 		return
-	// Dead letter queue endpoints
-	case r.Method == http.MethodGet && path == "/dlq":
-		entries := h.scheduler.ListDeadLetters()
-		for i := range entries {
-			entries[i] = safeAdminDeadLetter(entries[i])
-		}
-		_ = contract.WriteResponse(w, r, http.StatusOK, entries, nil)
-		return
-	case r.Method == http.MethodDelete && path == "/dlq":
-		count := h.scheduler.ClearDeadLetters()
-		_ = contract.WriteResponse(w, r, http.StatusOK, adminClearDeadLettersResponse{Cleared: count}, nil)
+		// Dead letter queue endpoints
+	case path == "/dlq":
+		h.handleDLQ(w, r)
 		return
 	case strings.HasPrefix(path, "/dlq/"):
 		h.handleDLQEntry(w, r, strings.TrimPrefix(path, "/dlq/"))
@@ -423,4 +404,35 @@ func writeAdminInvalidQueryError(w http.ResponseWriter, r *http.Request, field s
 		Message("invalid scheduler admin query").
 		Detail("field", field).
 		Build())
+}
+
+func (h *AdminHandler) listJobs(w http.ResponseWriter, r *http.Request) {
+	query, err := parseJobQueryE(r)
+	if err != nil {
+		writeAdminInvalidQueryError(w, r, err.Error())
+		return
+	}
+	result := h.scheduler.QueryJobs(query)
+	w.Header().Set("X-Total-Count", strconv.Itoa(result.Total))
+	statuses := make([]adminJobStatus, 0, len(result.Jobs))
+	for _, status := range result.Jobs {
+		statuses = append(statuses, safeAdminStatus(status))
+	}
+	_ = contract.WriteResponse(w, r, http.StatusOK, statuses, nil)
+}
+
+func (h *AdminHandler) handleDLQ(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		entries := h.scheduler.ListDeadLetters()
+		for i := range entries {
+			entries[i] = safeAdminDeadLetter(entries[i])
+		}
+		_ = contract.WriteResponse(w, r, http.StatusOK, entries, nil)
+	case http.MethodDelete:
+		count := h.scheduler.ClearDeadLetters()
+		_ = contract.WriteResponse(w, r, http.StatusOK, adminClearDeadLettersResponse{Cleared: count}, nil)
+	default:
+		writeAdminRouteNotFound(w, r)
+	}
 }

@@ -18,6 +18,7 @@ import (
 )
 
 type finding struct {
+	Clock     string `json:"clock,omitempty"`
 	ID        string `json:"id,omitempty"`
 	Location  string `json:"location"`
 	Function  string `json:"function"`
@@ -90,19 +91,23 @@ func (r *report) file(path string) error {
 	if ast.IsGenerated(file) {
 		return nil
 	}
+	var virtual map[token.Pos]bool
+	if strings.HasSuffix(path, "_test.go") {
+		virtual = virtualSleeps(file)
+	}
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Body == nil {
 			continue
 		}
-		if err := r.function(path, set, fn); err != nil {
+		if err := r.function(path, set, fn, virtual); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (r *report) function(path string, set *token.FileSet, fn *ast.FuncDecl) error {
+func (r *report) function(path string, set *token.FileSet, fn *ast.FuncDecl, virtual map[token.Pos]bool) error {
 	start := set.Position(fn.Pos())
 	loc := start.String()
 	name := fn.Name.Name
@@ -118,7 +123,11 @@ func (r *report) function(path string, set *token.FileSet, fn *ast.FuncDecl) err
 		case *ast.CallExpr:
 			if sel, ok := v.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Sleep" && strings.HasSuffix(path, "_test.go") {
 				if id, ok := sel.X.(*ast.Ident); ok && id.Name == "time" {
-					r.rows = append(r.rows, finding{Location: set.Position(n.Pos()).String(), Function: name, Kind: "test_sleep"})
+					clock := "review"
+					if virtual[n.Pos()] {
+						clock = "synctest"
+					}
+					r.rows = append(r.rows, finding{Location: set.Position(n.Pos()).String(), Function: name, Kind: "test_sleep", Clock: clock})
 				}
 			}
 		}
@@ -199,4 +208,44 @@ func checkComplexity(rows []finding, diagnostics io.Writer, limits map[string]in
 		return fmt.Errorf("%d complexity changes: split new or growing functions and lower improved limits", count)
 	}
 	return nil
+}
+
+// Only mark direct inline synctest callbacks. Calls in shared helpers need review.
+func virtualSleeps(file *ast.File) map[token.Pos]bool {
+	var name string
+	for _, imp := range file.Imports {
+		if imp.Path.Value == `"testing/synctest"` {
+			name = "synctest"
+			if imp.Name != nil {
+				name = imp.Name.Name
+			}
+		}
+	}
+	if name == "" {
+		return nil
+	}
+	virtual := make(map[token.Pos]bool)
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) != 2 {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Test" {
+			return true
+		}
+		id, ok := sel.X.(*ast.Ident)
+		body, inline := call.Args[1].(*ast.FuncLit)
+		if !ok || id.Name != name || !inline {
+			return true
+		}
+		ast.Inspect(body.Body, func(n ast.Node) bool {
+			if c, ok := n.(*ast.CallExpr); ok {
+				virtual[c.Pos()] = true
+			}
+			return true
+		})
+		return false
+	})
+	return virtual
 }

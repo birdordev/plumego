@@ -309,36 +309,8 @@ func (c CronSpec) Next(after time.Time) time.Time {
 			next = advance(next.Year(), next.Month()+1, 1, 0, 0, 0)
 			continue
 		}
-		// Vixie cron day-matching semantics:
-		//   • Both DOM and DOW unrestricted ("*"): always match.
-		//   • Only DOM restricted: match by DOM only (ignore DOW).
-		//   • Only DOW restricted: match by DOW only (ignore DOM).
-		//   • Both restricted: match if EITHER matches (OR behaviour).
-		domMatch := containsInt(c.dom, next.Day())
-		dowMatch := containsInt(c.dow, int(next.Weekday()))
-		var dayMatch bool
-		switch {
-		case c.domStar && c.dowStar:
-			dayMatch = true
-		case c.domStar:
-			dayMatch = dowMatch
-		case c.dowStar:
-			dayMatch = domMatch
-		default:
-			dayMatch = domMatch || dowMatch
-		}
-		if !dayMatch {
-			if !c.domStar && c.dowStar {
-				day, carry := nextAllowed(next.Day(), c.dom)
-				end := time.Date(next.Year(), next.Month()+1, 0, 12, 0, 0, 0, time.UTC).Day()
-				if carry || day > end {
-					next = advance(next.Year(), next.Month()+1, 1, 0, 0, 0)
-				} else {
-					next = advance(next.Year(), next.Month(), day, 0, 0, 0)
-				}
-				continue
-			}
-			next = advance(next.Year(), next.Month(), next.Day()+1, 0, 0, 0)
+		if month, day, matched := c.matchCalendarDay(next); !matched {
+			next = advance(next.Year(), month, day, 0, 0, 0)
 			continue
 		}
 
@@ -409,4 +381,39 @@ func nextAllowed(current int, allowed []int) (int, bool) {
 		return allowed[idx], false
 	}
 	return allowed[0], true
+}
+
+// matchCalendarDay returns the next search date when the day does not match.
+// December may roll into month 13, which time.Date normalizes.
+func (c CronSpec) matchCalendarDay(next time.Time) (time.Month, int, bool) {
+	// Vixie cron day-matching semantics:
+	//   • Both DOM and DOW unrestricted ("*"): always match.
+	//   • Only DOM restricted: match by DOM only (ignore DOW).
+	//   • Only DOW restricted: match by DOW only (ignore DOM).
+	//   • Both restricted: match if EITHER matches (OR behaviour).
+	domMatch := containsInt(c.dom, next.Day())
+	dowMatch := containsInt(c.dow, int(next.Weekday()))
+	var dayMatch bool
+	switch {
+	case c.domStar && c.dowStar:
+		dayMatch = true
+	case c.domStar:
+		dayMatch = dowMatch
+	case c.dowStar:
+		dayMatch = domMatch
+	default:
+		dayMatch = domMatch || dowMatch
+	}
+	if dayMatch {
+		return next.Month(), next.Day(), true
+	}
+	if !c.domStar && c.dowStar {
+		day, carry := nextAllowed(next.Day(), c.dom)
+		end := time.Date(next.Year(), next.Month()+1, 0, 12, 0, 0, 0, time.UTC).Day()
+		if carry || day > end {
+			return next.Month() + 1, 1, false
+		}
+		return next.Month(), day, false
+	}
+	return next.Month(), next.Day() + 1, false
 }

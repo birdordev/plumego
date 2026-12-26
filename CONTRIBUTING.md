@@ -78,7 +78,10 @@ Review the following signals in context.
 - `duplicate_body` links identical formatted function bodies spanning at
   least 15 source lines to their first occurrence.
 - `test_sleep` locates direct `time.Sleep` calls in test files. Virtual
-  clock tests can intentionally use these calls.
+  clock tests can intentionally use these calls. The `clock` field marks calls
+  inside inline `testing/synctest.Test` callbacks as `synctest`. Other calls
+  carry `review`, including shared helpers where the caller controls the clock.
+  Only the review count contributes to sleep trend warnings.
 
 The scan skips generated files, test fixtures and vendored dependencies.
 Parsing and I/O errors fail the check. `make quality-check` (included in
@@ -99,6 +102,25 @@ Go commands for each module. Use `REFERENCE_JOBS=1 make gates` for serial
 execution, or choose a value from 1 through 8. After a failure, running
 modules finish and no new work is admitted. Use `GATE_TIMING=1 make gates`
 for per-module durations and cache counts. Top-level stages remain serial.
+
+Detailed timings append one JSON object per command to
+`.local/quality/command-timings.jsonl`. Compare elapsed time (`ms`), process
+launch (`spawnedMs`), and time to first stdout (`firstOutputMs`, null for
+silent commands). On macOS and Linux with /usr/bin/time, `cpuMs` sums user
+and system CPU time, which can exceed elapsed time for parallel work.
+Cache counts refer to test results only. To isolate startup and package
+loading, run these probes from the same checkout with the same environment.
+
+```sh
+node internal/tools/gate-timing.mjs startup version
+node internal/tools/gate-timing.mjs load -C reference/standard-service list -deps ./... >/dev/null
+GATE_TIMING=1 node internal/tools/gate-timing.mjs reference-vet reference/standard-service/go.mod
+GATE_TIMING=1 node internal/tools/gate-timing.mjs reference-test reference/standard-service/go.mod
+```
+
+A large elapsed time with little CPU time warrants checking host contention,
+filesystem latency and cache access. These measurements alone cannot identify
+which resource caused a wait. Keep timing probes out of benchmark runs.
 
 Run `make quality-history` to summarize `.local/quality/history.jsonl`.
 The check, Go, CLI and full gate targets record durations and exit status.

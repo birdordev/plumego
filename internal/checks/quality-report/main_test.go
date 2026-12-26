@@ -94,3 +94,22 @@ func TestExtensionRatchet(t *testing.T) {
 		}
 	}
 }
+
+func TestSleepClassificationUsesCallbackScope(t *testing.T) {
+	dir := t.TempDir()
+	src := `package example
+import clock "testing/synctest"
+func example(){
+time.Sleep(delay)
+clock.Test(t,func(t *testing.T){go func(){time.Sleep(delay)}()})
+time.Sleep(delay)
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "scope_test.go"), []byte(src), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := scan([]string{dir})
+	if err != nil || len(rows) != 3 || rows[0].Clock != "review" || rows[1].Clock != "synctest" || rows[2].Clock != "review" {
+		t.Fatalf("scope classification: %+v %v", rows, err)
+	}
+}

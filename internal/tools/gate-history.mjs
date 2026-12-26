@@ -27,13 +27,15 @@ export function gateRecord(args) {
     status ||= Number(code)
   }
   const data = { stages, seconds, status, jobs: process.env.REFERENCE_JOBS ?? 'auto' }
-  if (stages['quality-check']) {
+  if (stages['quality-check']?.status === 0) {
     const report = '.local/quality/quality-report.json'
-    if (existsSync(report) && readFileSync(report, 'utf8').trim()) {
-      const rows = JSON.parse(readFileSync(report, 'utf8'))
+    const content = existsSync(report) && readFileSync(report, 'utf8').trim()
+    if (content) {
+      const rows = JSON.parse(content)
       const branches = rows.filter(r => r.kind === 'branch_count')
       data.quality = { complex: branches.length, decisions: branches.reduce((n, r) => n + r.decisions, 0),
         duplicates: rows.filter(r => r.kind === 'duplicate_body').length,
+        reviewSleeps: rows.filter(r => r.kind === 'test_sleep' && r.clock === 'review').length,
         sleeps: rows.filter(r => r.kind === 'test_sleep').length }
     }
   }
@@ -56,7 +58,7 @@ export function trends(rows) {
     const warnings = []
     if (latest.status) warnings.push('failed')
     else if (timings.length >= 3 && latest.seconds > median * 1.25) warnings.push('duration')
-    for (const key of ['complex', 'decisions', 'duplicates', 'sleeps']) {
+    for (const key of ['complex', 'decisions', 'duplicates', 'reviewSleeps']) {
       if (latest.quality?.[key] > previous.at(-1)?.quality?.[key]) warnings.push(key)
     }
     return { samples: group.length, previousMedianSeconds: median, warnings, latest }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { gateRecord, trends } from './gate-history.mjs'
-import { runReferences } from './gate-timing.mjs'
+import { parseCPU, runReferences } from './gate-timing.mjs'
 
 test('bounded workers visit every module exactly once', async () => {
   let active = 0
@@ -47,4 +47,11 @@ test('compare only successful matching profiles, preserving failures and perform
   assert.equal(other.samples, 1)
   assert.deepEqual(tail.warnings, ['failed'])
   assert.equal(tail.latest.failures[0].metric, 'P99NS')
+})
+
+test('process CPU diagnostics keep missing measurements distinct from zero', () => {
+  assert.equal(parseCPU('real 6.5\nuser 0.10\nsys 0.25\n'), 350)
+  assert.equal(parseCPU('user 1,50\nsys 0,00'), 1500)
+  assert.equal(parseCPU('user 0\nsys 0'), 0)
+  assert.equal(parseCPU('user 0.1'), null)
 })

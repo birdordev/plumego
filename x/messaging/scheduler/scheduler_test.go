@@ -122,68 +122,72 @@ func TestJobContextValues(t *testing.T) {
 }
 
 func TestRetryPolicy(t *testing.T) {
-	s := New(WithWorkers(1))
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		s := New(WithWorkers(1))
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
 
-	var calls int32
-	_, err := s.Delay("retry-1", 5*time.Millisecond, func(ctx context.Context) error {
-		if atomic.AddInt32(&calls, 1) < 2 {
-			return context.Canceled
+		var calls int32
+		_, err := s.Delay("retry-1", 5*time.Millisecond, func(ctx context.Context) error {
+			if atomic.AddInt32(&calls, 1) < 2 {
+				return context.Canceled
+			}
+			return nil
+		}, WithRetryPolicy(RetryPolicy{MaxAttempts: 2, Backoff: func(attempt int) time.Duration {
+			return 5 * time.Millisecond
+		}}))
+		if err != nil {
+			t.Fatalf("delay: %v", err)
 		}
-		return nil
-	}, WithRetryPolicy(RetryPolicy{MaxAttempts: 2, Backoff: func(attempt int) time.Duration {
-		return 5 * time.Millisecond
-	}}))
-	if err != nil {
-		t.Fatalf("delay: %v", err)
-	}
 
-	time.Sleep(50 * time.Millisecond)
-	if atomic.LoadInt32(&calls) != 2 {
-		t.Fatalf("expected 2 attempts, got %d", calls)
-	}
+		time.Sleep(50 * time.Millisecond)
+		if atomic.LoadInt32(&calls) != 2 {
+			t.Fatalf("expected 2 attempts, got %d", calls)
+		}
+	})
 }
 
 func TestPauseResumeAndStatus(t *testing.T) {
-	s := New(WithWorkers(1))
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		s := New(WithWorkers(1))
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
 
-	var calls int32
-	id, err := s.Delay("pause-1", 10*time.Millisecond, func(ctx context.Context) error {
-		atomic.AddInt32(&calls, 1)
-		return nil
+		var calls int32
+		id, err := s.Delay("pause-1", 10*time.Millisecond, func(ctx context.Context) error {
+			atomic.AddInt32(&calls, 1)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("delay: %v", err)
+		}
+
+		if !s.Pause(id) {
+			t.Fatalf("expected pause to succeed")
+		}
+
+		time.Sleep(30 * time.Millisecond)
+		if atomic.LoadInt32(&calls) != 0 {
+			t.Fatalf("expected no calls while paused")
+		}
+
+		if !s.Resume(id) {
+			t.Fatalf("expected resume to succeed")
+		}
+
+		time.Sleep(50 * time.Millisecond)
+		if atomic.LoadInt32(&calls) != 1 {
+			t.Fatalf("expected 1 call after resume, got %d", calls)
+		}
+
+		status, ok := s.Status(id)
+		if !ok {
+			t.Fatalf("expected status")
+		}
+		if status.LastRun.IsZero() {
+			t.Fatalf("expected last run to be set")
+		}
 	})
-	if err != nil {
-		t.Fatalf("delay: %v", err)
-	}
-
-	if !s.Pause(id) {
-		t.Fatalf("expected pause to succeed")
-	}
-
-	time.Sleep(30 * time.Millisecond)
-	if atomic.LoadInt32(&calls) != 0 {
-		t.Fatalf("expected no calls while paused")
-	}
-
-	if !s.Resume(id) {
-		t.Fatalf("expected resume to succeed")
-	}
-
-	time.Sleep(50 * time.Millisecond)
-	if atomic.LoadInt32(&calls) != 1 {
-		t.Fatalf("expected 1 call after resume, got %d", calls)
-	}
-
-	status, ok := s.Status(id)
-	if !ok {
-		t.Fatalf("expected status")
-	}
-	if status.LastRun.IsZero() {
-		t.Fatalf("expected last run to be set")
-	}
 }
 
 func TestDeadLetterCallback(t *testing.T) {
@@ -244,39 +248,43 @@ func TestReplaceExistingDelay(t *testing.T) {
 }
 
 func TestQueueBackpressureDrops(t *testing.T) {
-	block := make(chan struct{})
-	s := New(WithWorkers(1), WithQueueSize(1))
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
-	defer close(block)
+	synctest.Test(t, func(t *testing.T) {
+		block := make(chan struct{})
+		s := New(WithWorkers(1), WithQueueSize(1))
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
+		defer close(block)
 
-	_, err := s.Delay("blocker", 5*time.Millisecond, func(ctx context.Context) error {
-		<-block
-		return nil
+		_, err := s.Delay("blocker", 0, func(ctx context.Context) error {
+			<-block
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("delay: %v", err)
+		}
+
+		synctest.Wait()
+		_, err = s.Delay("queued", 0, func(ctx context.Context) error {
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("delay: %v", err)
+		}
+
+		synctest.Wait()
+		_, err = s.Delay("dropper", 0, func(ctx context.Context) error {
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("delay: %v", err)
+		}
+
+		synctest.Wait()
+		stats := s.Stats()
+		if stats.Dropped == 0 {
+			t.Fatalf("expected dropped tasks due to backpressure")
+		}
 	})
-	if err != nil {
-		t.Fatalf("delay: %v", err)
-	}
-
-	_, err = s.Delay("queued", 5*time.Millisecond, func(ctx context.Context) error {
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("delay: %v", err)
-	}
-
-	_, err = s.Delay("dropper", 5*time.Millisecond, func(ctx context.Context) error {
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("delay: %v", err)
-	}
-
-	time.Sleep(30 * time.Millisecond)
-	stats := s.Stats()
-	if stats.Dropped == 0 {
-		t.Fatalf("expected dropped tasks due to backpressure")
-	}
 }
 
 func TestPanicHandler(t *testing.T) {
@@ -343,643 +351,666 @@ func TestPersistenceReload(t *testing.T) {
 }
 
 func TestMetricsSink(t *testing.T) {
-	var sink metricsSink
-	block := make(chan struct{})
+	synctest.Test(t, func(t *testing.T) {
+		var sink metricsSink
+		block := make(chan struct{})
 
-	sched := New(WithWorkers(1), WithQueueSize(1), WithMetricsSink(&sink))
-	sched.Start()
-	defer func() { _ = sched.Stop(t.Context()) }()
+		sched := New(WithWorkers(1), WithQueueSize(1), WithMetricsSink(&sink))
+		sched.Start()
+		defer func() { _ = sched.Stop(t.Context()) }()
 
-	_, err := sched.Delay("sink-2", 5*time.Millisecond, func(ctx context.Context) error {
-		return context.Canceled
-	}, WithRetryPolicy(RetryPolicy{MaxAttempts: 2, Backoff: func(_ int) time.Duration { return 5 * time.Millisecond }}))
-	if err != nil {
-		t.Fatalf("delay: %v", err)
-	}
-
-	_, err = sched.Delay("sink-1", 5*time.Millisecond, func(ctx context.Context) error {
-		<-block
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("delay: %v", err)
-	}
-
-	_, err = sched.Delay("sink-3", 5*time.Millisecond, func(ctx context.Context) error {
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("delay: %v", err)
-	}
-
-	time.AfterFunc(20*time.Millisecond, func() { close(block) })
-	deadline := time.Now().Add(200 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if atomic.LoadInt32(&sink.run) > 0 && atomic.LoadInt32(&sink.retry) > 0 && atomic.LoadInt32(&sink.drop) > 0 {
-			return
+		synctest.Wait()
+		_, err := sched.Delay("sink-2", 0, func(ctx context.Context) error {
+			return context.Canceled
+		}, WithRetryPolicy(RetryPolicy{MaxAttempts: 2, Backoff: func(_ int) time.Duration { return 5 * time.Millisecond }}))
+		if err != nil {
+			t.Fatalf("delay: %v", err)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
 
-	if atomic.LoadInt32(&sink.run) == 0 {
-		t.Fatalf("expected run metrics")
-	}
-	if atomic.LoadInt32(&sink.retry) == 0 {
-		t.Fatalf("expected retry metrics")
-	}
-	if atomic.LoadInt32(&sink.drop) == 0 {
-		t.Fatalf("expected drop metrics")
-	}
+		synctest.Wait()
+		_, err = sched.Delay("sink-1", 0, func(ctx context.Context) error {
+			<-block
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("delay: %v", err)
+		}
+
+		synctest.Wait()
+		_, err = sched.Delay("sink-3", 0, func(ctx context.Context) error {
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("delay: %v", err)
+		}
+
+		synctest.Wait()
+		time.Sleep(5 * time.Millisecond)
+		synctest.Wait()
+		close(block)
+		synctest.Wait()
+
+		if atomic.LoadInt32(&sink.run) == 0 {
+			t.Fatalf("expected run metrics")
+		}
+		if atomic.LoadInt32(&sink.retry) == 0 {
+			t.Fatalf("expected retry metrics")
+		}
+		if atomic.LoadInt32(&sink.drop) == 0 {
+			t.Fatalf("expected drop metrics")
+		}
+	})
 }
 
 func TestBackpressureDrop(t *testing.T) {
-	// Test default drop behavior when queue is full
-	var dropped atomic.Int32
-	config := BackpressureConfig{
-		Policy: BackpressureDrop,
-		OnBackpressure: func(jobID JobID) {
-			dropped.Add(1)
-		},
-	}
+	synctest.Test(t, func(t *testing.T) {
+		// Test default drop behavior when queue is full
+		var dropped atomic.Int32
+		config := BackpressureConfig{
+			Policy: BackpressureDrop,
+			OnBackpressure: func(jobID JobID) {
+				dropped.Add(1)
+			},
+		}
 
-	sched := New(
-		WithWorkers(1),
-		WithQueueSize(1),
-		WithBackpressure(config),
-	)
-	sched.Start()
-	defer func() { _ = sched.Stop(t.Context()) }()
+		sched := New(
+			WithWorkers(1),
+			WithQueueSize(1),
+			WithBackpressure(config),
+		)
+		sched.Start()
+		defer func() { _ = sched.Stop(t.Context()) }()
 
-	// Block the worker
-	block := make(chan struct{})
-	_, err := sched.Delay("block", 5*time.Millisecond, func(ctx context.Context) error {
-		<-block
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("delay: %v", err)
-	}
-
-	// Wait for job to be picked up by worker
-	time.Sleep(20 * time.Millisecond)
-
-	// Schedule jobs to fill the queue and trigger drops
-	for i := 0; i < 10; i++ {
-		_, _ = sched.Delay(JobID("job-"+string(rune(i))), 5*time.Millisecond, func(ctx context.Context) error {
+		// Block the worker
+		block := make(chan struct{})
+		_, err := sched.Delay("block", 0, func(ctx context.Context) error {
+			<-block
 			return nil
 		})
-	}
+		if err != nil {
+			t.Fatalf("delay: %v", err)
+		}
 
-	close(block)
-	time.Sleep(50 * time.Millisecond)
+		// Wait for job to be picked up by worker
+		synctest.Wait()
 
-	// Verify drops occurred
-	stats := sched.Stats()
-	if stats.Dropped == 0 {
-		t.Fatalf("expected dropped jobs, got 0")
-	}
-	if dropped.Load() == 0 {
-		t.Fatalf("expected backpressure callback to be invoked")
-	}
-}
-
-func TestBackpressureBlock(t *testing.T) {
-	// Test blocking behavior - all jobs should be queued eventually
-	config := BackpressureConfig{
-		Policy: BackpressureBlock,
-	}
-
-	sched := New(
-		WithWorkers(1),
-		WithQueueSize(2),
-		WithBackpressure(config),
-	)
-	sched.Start()
-	defer func() { _ = sched.Stop(t.Context()) }()
-
-	var executed atomic.Int32
-	block := make(chan struct{})
-
-	// Block the worker temporarily
-	_, err := sched.Delay("block", 5*time.Millisecond, func(ctx context.Context) error {
-		<-block
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("delay: %v", err)
-	}
-
-	// Wait for job to be picked up
-	time.Sleep(20 * time.Millisecond)
-
-	// Schedule multiple jobs - they should block but not drop
-	done := make(chan struct{})
-	go func() {
-		for i := 0; i < 5; i++ {
-			_, _ = sched.Delay(JobID("job-"+string(rune(i))), 5*time.Millisecond, func(ctx context.Context) error {
-				executed.Add(1)
+		// Schedule jobs to fill the queue and trigger drops
+		for i := 0; i < 10; i++ {
+			_, _ = sched.Delay(JobID("job-"+string(rune(i))), 0, func(ctx context.Context) error {
 				return nil
 			})
 		}
-		close(done)
-	}()
 
-	// Unblock after a delay
-	time.Sleep(50 * time.Millisecond)
-	close(block)
+		synctest.Wait()
+		close(block)
+		synctest.Wait()
 
-	// Wait for all scheduling to complete
-	select {
-	case <-done:
-	case <-time.After(1 * time.Second):
-		t.Fatalf("scheduling timed out")
-	}
+		// Verify drops occurred
+		stats := sched.Stats()
+		if stats.Dropped == 0 {
+			t.Fatalf("expected dropped jobs, got 0")
+		}
+		if dropped.Load() == 0 {
+			t.Fatalf("expected backpressure callback to be invoked")
+		}
+	})
+}
 
-	// Wait for execution
-	time.Sleep(200 * time.Millisecond)
+func TestBackpressureBlock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Test blocking behavior - all jobs should be queued eventually
+		config := BackpressureConfig{
+			Policy: BackpressureBlock,
+		}
 
-	stats := sched.Stats()
-	if stats.Dropped > 0 {
-		t.Fatalf("expected no drops with blocking policy, got %d", stats.Dropped)
-	}
-	if executed.Load() == 0 {
-		t.Fatalf("expected jobs to execute")
-	}
+		sched := New(
+			WithWorkers(1),
+			WithQueueSize(2),
+			WithBackpressure(config),
+		)
+		sched.Start()
+		defer func() { _ = sched.Stop(t.Context()) }()
+
+		var executed atomic.Int32
+		block := make(chan struct{})
+
+		// Block the worker temporarily
+		_, err := sched.Delay("block", 5*time.Millisecond, func(ctx context.Context) error {
+			<-block
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("delay: %v", err)
+		}
+
+		// Wait for job to be picked up
+		time.Sleep(20 * time.Millisecond)
+
+		// Schedule multiple jobs - they should block but not drop
+		done := make(chan struct{})
+		go func() {
+			for i := 0; i < 5; i++ {
+				_, _ = sched.Delay(JobID("job-"+string(rune(i))), 5*time.Millisecond, func(ctx context.Context) error {
+					executed.Add(1)
+					return nil
+				})
+			}
+			close(done)
+		}()
+
+		// Unblock after a delay
+		time.Sleep(50 * time.Millisecond)
+		close(block)
+
+		// Wait for all scheduling to complete
+		select {
+		case <-done:
+		case <-time.After(1 * time.Second):
+			t.Fatalf("scheduling timed out")
+		}
+
+		// Wait for execution
+		time.Sleep(200 * time.Millisecond)
+
+		stats := sched.Stats()
+		if stats.Dropped > 0 {
+			t.Fatalf("expected no drops with blocking policy, got %d", stats.Dropped)
+		}
+		if executed.Load() == 0 {
+			t.Fatalf("expected jobs to execute")
+		}
+	})
 }
 
 func TestBackpressureBlockTimeout(t *testing.T) {
-	// Test timeout blocking behavior
-	var dropped atomic.Int32
-	config := BackpressureConfig{
-		Policy:  BackpressureBlockTimeout,
-		Timeout: 30 * time.Millisecond,
-		OnBackpressure: func(jobID JobID) {
-			dropped.Add(1)
-		},
-	}
+	synctest.Test(t, func(t *testing.T) {
+		// Test timeout blocking behavior
+		var dropped atomic.Int32
+		config := BackpressureConfig{
+			Policy:  BackpressureBlockTimeout,
+			Timeout: 30 * time.Millisecond,
+			OnBackpressure: func(jobID JobID) {
+				dropped.Add(1)
+			},
+		}
 
-	sched := New(
-		WithWorkers(1),
-		WithQueueSize(1),
-		WithBackpressure(config),
-	)
-	sched.Start()
-	defer func() { _ = sched.Stop(t.Context()) }()
+		sched := New(
+			WithWorkers(1),
+			WithQueueSize(1),
+			WithBackpressure(config),
+		)
+		sched.Start()
+		defer func() { _ = sched.Stop(t.Context()) }()
 
-	// Block the worker
-	block := make(chan struct{})
-	_, err := sched.Delay("block", 5*time.Millisecond, func(ctx context.Context) error {
-		<-block
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("delay: %v", err)
-	}
-
-	// Wait for job to be picked up
-	time.Sleep(20 * time.Millisecond)
-
-	// Schedule jobs - some should timeout
-	for i := 0; i < 5; i++ {
-		_, _ = sched.Delay(JobID("job-"+string(rune(i))), 5*time.Millisecond, func(ctx context.Context) error {
+		// Block the worker
+		block := make(chan struct{})
+		_, err := sched.Delay("block", 5*time.Millisecond, func(ctx context.Context) error {
+			<-block
 			return nil
 		})
-	}
+		if err != nil {
+			t.Fatalf("delay: %v", err)
+		}
 
-	// Don't unblock immediately to force timeouts
-	time.Sleep(100 * time.Millisecond)
-	close(block)
-	time.Sleep(100 * time.Millisecond)
+		// Wait for job to be picked up
+		time.Sleep(20 * time.Millisecond)
 
-	stats := sched.Stats()
-	if dropped.Load() == 0 {
-		t.Fatalf("expected backpressure callback for timeouts")
-	}
-	if stats.Dropped == 0 {
-		t.Fatalf("expected some jobs to be dropped due to timeout")
-	}
+		// Schedule jobs - some should timeout
+		for i := 0; i < 5; i++ {
+			_, _ = sched.Delay(JobID("job-"+string(rune(i))), 5*time.Millisecond, func(ctx context.Context) error {
+				return nil
+			})
+		}
+
+		// Don't unblock immediately to force timeouts
+		time.Sleep(100 * time.Millisecond)
+		close(block)
+		time.Sleep(100 * time.Millisecond)
+
+		stats := sched.Stats()
+		if dropped.Load() == 0 {
+			t.Fatalf("expected backpressure callback for timeouts")
+		}
+		if stats.Dropped == 0 {
+			t.Fatalf("expected some jobs to be dropped due to timeout")
+		}
+	})
 }
 
 func TestBatchOperationsByGroup(t *testing.T) {
-	sched := New(WithWorkers(1))
-	sched.Start()
-	defer func() { _ = sched.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		sched := New(WithWorkers(1))
+		sched.Start()
+		defer func() { _ = sched.Stop(t.Context()) }()
 
-	// Create jobs in different groups
-	_, _ = sched.AddCron("group-a-1", "* * * * *", func(ctx context.Context) error {
-		return nil
-	}, WithGroup("group-a"))
+		// Create jobs in different groups
+		_, _ = sched.AddCron("group-a-1", "* * * * *", func(ctx context.Context) error {
+			return nil
+		}, WithGroup("group-a"))
 
-	_, _ = sched.AddCron("group-a-2", "* * * * *", func(ctx context.Context) error {
-		return nil
-	}, WithGroup("group-a"))
+		_, _ = sched.AddCron("group-a-2", "* * * * *", func(ctx context.Context) error {
+			return nil
+		}, WithGroup("group-a"))
 
-	_, _ = sched.AddCron("group-b-1", "* * * * *", func(ctx context.Context) error {
-		return nil
-	}, WithGroup("group-b"))
+		_, _ = sched.AddCron("group-b-1", "* * * * *", func(ctx context.Context) error {
+			return nil
+		}, WithGroup("group-b"))
 
-	time.Sleep(20 * time.Millisecond)
+		synctest.Wait()
 
-	// Test PauseByGroup
-	paused := sched.PauseByGroup("group-a")
-	if paused != 2 {
-		t.Fatalf("expected 2 jobs paused, got %d", paused)
-	}
+		// Test PauseByGroup
+		paused := sched.PauseByGroup("group-a")
+		if paused != 2 {
+			t.Fatalf("expected 2 jobs paused, got %d", paused)
+		}
 
-	// Verify jobs are paused
-	status, ok := sched.Status("group-a-1")
-	if !ok || !status.Paused {
-		t.Fatalf("expected group-a-1 to be paused")
-	}
+		// Verify jobs are paused
+		status, ok := sched.Status("group-a-1")
+		if !ok || !status.Paused {
+			t.Fatalf("expected group-a-1 to be paused")
+		}
 
-	status, ok = sched.Status("group-b-1")
-	if !ok || status.Paused {
-		t.Fatalf("expected group-b-1 to not be paused")
-	}
+		status, ok = sched.Status("group-b-1")
+		if !ok || status.Paused {
+			t.Fatalf("expected group-b-1 to not be paused")
+		}
 
-	// Test ResumeByGroup
-	resumed := sched.ResumeByGroup("group-a")
-	if resumed != 2 {
-		t.Fatalf("expected 2 jobs resumed, got %d", resumed)
-	}
+		// Test ResumeByGroup
+		resumed := sched.ResumeByGroup("group-a")
+		if resumed != 2 {
+			t.Fatalf("expected 2 jobs resumed, got %d", resumed)
+		}
 
-	status, ok = sched.Status("group-a-1")
-	if !ok || status.Paused {
-		t.Fatalf("expected group-a-1 to be resumed")
-	}
+		status, ok = sched.Status("group-a-1")
+		if !ok || status.Paused {
+			t.Fatalf("expected group-a-1 to be resumed")
+		}
 
-	// Test CancelByGroup
-	canceled := sched.CancelByGroup("group-a")
-	if canceled != 2 {
-		t.Fatalf("expected 2 jobs canceled, got %d", canceled)
-	}
+		// Test CancelByGroup
+		canceled := sched.CancelByGroup("group-a")
+		if canceled != 2 {
+			t.Fatalf("expected 2 jobs canceled, got %d", canceled)
+		}
 
-	status, ok = sched.Status("group-a-1")
-	if !ok || status.State != JobStateCanceled {
-		t.Fatalf("expected group-a-1 to be canceled")
-	}
+		status, ok = sched.Status("group-a-1")
+		if !ok || status.State != JobStateCanceled {
+			t.Fatalf("expected group-a-1 to be canceled")
+		}
 
-	_, ok = sched.Status("group-b-1")
-	if !ok {
-		t.Fatalf("expected group-b-1 to still exist")
-	}
+		_, ok = sched.Status("group-b-1")
+		if !ok {
+			t.Fatalf("expected group-b-1 to still exist")
+		}
+	})
 }
 
 func TestBatchOperationsByTags(t *testing.T) {
-	sched := New(WithWorkers(1))
-	sched.Start()
-	defer func() { _ = sched.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		sched := New(WithWorkers(1))
+		sched.Start()
+		defer func() { _ = sched.Stop(t.Context()) }()
 
-	// Create jobs with different tags
-	_, _ = sched.AddCron("tagged-1", "* * * * *", func(ctx context.Context) error {
-		return nil
-	}, WithTags("urgent", "cleanup"))
+		// Create jobs with different tags
+		_, _ = sched.AddCron("tagged-1", "* * * * *", func(ctx context.Context) error {
+			return nil
+		}, WithTags("urgent", "cleanup"))
 
-	_, _ = sched.AddCron("tagged-2", "* * * * *", func(ctx context.Context) error {
-		return nil
-	}, WithTags("urgent", "cleanup"))
+		_, _ = sched.AddCron("tagged-2", "* * * * *", func(ctx context.Context) error {
+			return nil
+		}, WithTags("urgent", "cleanup"))
 
-	_, _ = sched.AddCron("tagged-3", "* * * * *", func(ctx context.Context) error {
-		return nil
-	}, WithTags("urgent"))
+		_, _ = sched.AddCron("tagged-3", "* * * * *", func(ctx context.Context) error {
+			return nil
+		}, WithTags("urgent"))
 
-	time.Sleep(20 * time.Millisecond)
+		synctest.Wait()
 
-	// Test PauseByTags - only jobs with ALL tags
-	paused := sched.PauseByTags("urgent", "cleanup")
-	if paused != 2 {
-		t.Fatalf("expected 2 jobs paused, got %d", paused)
-	}
+		// Test PauseByTags - only jobs with ALL tags
+		paused := sched.PauseByTags("urgent", "cleanup")
+		if paused != 2 {
+			t.Fatalf("expected 2 jobs paused, got %d", paused)
+		}
 
-	status, ok := sched.Status("tagged-1")
-	if !ok || !status.Paused {
-		t.Fatalf("expected tagged-1 to be paused")
-	}
+		status, ok := sched.Status("tagged-1")
+		if !ok || !status.Paused {
+			t.Fatalf("expected tagged-1 to be paused")
+		}
 
-	status, ok = sched.Status("tagged-3")
-	if !ok || status.Paused {
-		t.Fatalf("expected tagged-3 to not be paused (missing 'cleanup' tag)")
-	}
+		status, ok = sched.Status("tagged-3")
+		if !ok || status.Paused {
+			t.Fatalf("expected tagged-3 to not be paused (missing 'cleanup' tag)")
+		}
 
-	// Test ResumeByTags
-	resumed := sched.ResumeByTags("urgent", "cleanup")
-	if resumed != 2 {
-		t.Fatalf("expected 2 jobs resumed, got %d", resumed)
-	}
+		// Test ResumeByTags
+		resumed := sched.ResumeByTags("urgent", "cleanup")
+		if resumed != 2 {
+			t.Fatalf("expected 2 jobs resumed, got %d", resumed)
+		}
 
-	// Test CancelByTags
-	canceled := sched.CancelByTags("urgent", "cleanup")
-	if canceled != 2 {
-		t.Fatalf("expected 2 jobs canceled, got %d", canceled)
-	}
+		// Test CancelByTags
+		canceled := sched.CancelByTags("urgent", "cleanup")
+		if canceled != 2 {
+			t.Fatalf("expected 2 jobs canceled, got %d", canceled)
+		}
 
-	status, ok = sched.Status("tagged-1")
-	if !ok || status.State != JobStateCanceled {
-		t.Fatalf("expected tagged-1 to be canceled")
-	}
+		status, ok = sched.Status("tagged-1")
+		if !ok || status.State != JobStateCanceled {
+			t.Fatalf("expected tagged-1 to be canceled")
+		}
 
-	_, ok = sched.Status("tagged-3")
-	if !ok {
-		t.Fatalf("expected tagged-3 to still exist")
-	}
+		_, ok = sched.Status("tagged-3")
+		if !ok {
+			t.Fatalf("expected tagged-3 to still exist")
+		}
+	})
 }
 
 func TestQueryJobs(t *testing.T) {
-	sched := New(WithWorkers(1))
-	sched.Start()
-	defer func() { _ = sched.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		sched := New(WithWorkers(1))
+		sched.Start()
+		defer func() { _ = sched.Stop(t.Context()) }()
 
-	// Create diverse jobs for testing
-	_, _ = sched.AddCron("cron-a-1", "* * * * *", func(ctx context.Context) error {
-		return nil
-	}, WithGroup("group-a"), WithTags("urgent"))
+		// Create diverse jobs for testing
+		_, _ = sched.AddCron("cron-a-1", "* * * * *", func(ctx context.Context) error {
+			return nil
+		}, WithGroup("group-a"), WithTags("urgent"))
 
-	_, _ = sched.AddCron("cron-a-2", "* * * * *", func(ctx context.Context) error {
-		return nil
-	}, WithGroup("group-a"), WithTags("urgent", "cleanup"))
+		_, _ = sched.AddCron("cron-a-2", "* * * * *", func(ctx context.Context) error {
+			return nil
+		}, WithGroup("group-a"), WithTags("urgent", "cleanup"))
 
-	_, _ = sched.Delay("delay-b-1", 5*time.Second, func(ctx context.Context) error {
-		return nil
-	}, WithGroup("group-b"), WithTags("batch"))
+		_, _ = sched.Delay("delay-b-1", 5*time.Second, func(ctx context.Context) error {
+			return nil
+		}, WithGroup("group-b"), WithTags("batch"))
 
-	_, _ = sched.AddCron("cron-b-2", "* * * * *", func(ctx context.Context) error {
-		return nil
-	}, WithGroup("group-b"))
+		_, _ = sched.AddCron("cron-b-2", "* * * * *", func(ctx context.Context) error {
+			return nil
+		}, WithGroup("group-b"))
 
-	time.Sleep(20 * time.Millisecond)
+		synctest.Wait()
 
-	// Pause one job for testing
-	sched.Pause("cron-a-2")
+		// Pause one job for testing
+		sched.Pause("cron-a-2")
 
-	// Test 1: Filter by group
-	result := sched.QueryJobs(JobQuery{Group: "group-a"})
-	if result.Total != 2 {
-		t.Fatalf("expected 2 jobs in group-a, got %d", result.Total)
-	}
+		// Test 1: Filter by group
+		result := sched.QueryJobs(JobQuery{Group: "group-a"})
+		if result.Total != 2 {
+			t.Fatalf("expected 2 jobs in group-a, got %d", result.Total)
+		}
 
-	// Test 2: Filter by tags
-	result = sched.QueryJobs(JobQuery{Tags: []string{"urgent", "cleanup"}})
-	if result.Total != 1 {
-		t.Fatalf("expected 1 job with both tags, got %d", result.Total)
-	}
+		// Test 2: Filter by tags
+		result = sched.QueryJobs(JobQuery{Tags: []string{"urgent", "cleanup"}})
+		if result.Total != 1 {
+			t.Fatalf("expected 1 job with both tags, got %d", result.Total)
+		}
 
-	// Test 3: Filter by kind
-	result = sched.QueryJobs(JobQuery{Kinds: []string{"cron"}})
-	if result.Total != 3 {
-		t.Fatalf("expected 3 cron jobs, got %d", result.Total)
-	}
+		// Test 3: Filter by kind
+		result = sched.QueryJobs(JobQuery{Kinds: []string{"cron"}})
+		if result.Total != 3 {
+			t.Fatalf("expected 3 cron jobs, got %d", result.Total)
+		}
 
-	result = sched.QueryJobs(JobQuery{Kinds: []string{"delay"}})
-	if result.Total != 1 {
-		t.Fatalf("expected 1 delay job, got %d", result.Total)
-	}
+		result = sched.QueryJobs(JobQuery{Kinds: []string{"delay"}})
+		if result.Total != 1 {
+			t.Fatalf("expected 1 delay job, got %d", result.Total)
+		}
 
-	// Test 4: Filter by paused status
-	paused := true
-	result = sched.QueryJobs(JobQuery{Paused: &paused})
-	if result.Total != 1 {
-		t.Fatalf("expected 1 paused job, got %d", result.Total)
-	}
+		// Test 4: Filter by paused status
+		paused := true
+		result = sched.QueryJobs(JobQuery{Paused: &paused})
+		if result.Total != 1 {
+			t.Fatalf("expected 1 paused job, got %d", result.Total)
+		}
 
-	notPaused := false
-	result = sched.QueryJobs(JobQuery{Paused: &notPaused})
-	if result.Total != 3 {
-		t.Fatalf("expected 3 not paused jobs, got %d", result.Total)
-	}
+		notPaused := false
+		result = sched.QueryJobs(JobQuery{Paused: &notPaused})
+		if result.Total != 3 {
+			t.Fatalf("expected 3 not paused jobs, got %d", result.Total)
+		}
 
-	// Test 5: Sorting by ID
-	result = sched.QueryJobs(JobQuery{OrderBy: "id", Ascending: true})
-	if len(result.Jobs) < 2 {
-		t.Fatalf("expected at least 2 jobs")
-	}
-	if result.Jobs[0].ID > result.Jobs[1].ID {
-		t.Fatalf("expected jobs sorted by ID ascending")
-	}
+		// Test 5: Sorting by ID
+		result = sched.QueryJobs(JobQuery{OrderBy: "id", Ascending: true})
+		if len(result.Jobs) < 2 {
+			t.Fatalf("expected at least 2 jobs")
+		}
+		if result.Jobs[0].ID > result.Jobs[1].ID {
+			t.Fatalf("expected jobs sorted by ID ascending")
+		}
 
-	// Test 6: Pagination
-	result = sched.QueryJobs(JobQuery{Limit: 2, OrderBy: "id", Ascending: true})
-	if len(result.Jobs) != 2 {
-		t.Fatalf("expected 2 jobs with limit, got %d", len(result.Jobs))
-	}
-	if result.Total != 4 {
-		t.Fatalf("expected total count of 4, got %d", result.Total)
-	}
+		// Test 6: Pagination
+		result = sched.QueryJobs(JobQuery{Limit: 2, OrderBy: "id", Ascending: true})
+		if len(result.Jobs) != 2 {
+			t.Fatalf("expected 2 jobs with limit, got %d", len(result.Jobs))
+		}
+		if result.Total != 4 {
+			t.Fatalf("expected total count of 4, got %d", result.Total)
+		}
 
-	result = sched.QueryJobs(JobQuery{Offset: 2, OrderBy: "id", Ascending: true})
-	if len(result.Jobs) != 2 {
-		t.Fatalf("expected 2 jobs with offset, got %d", len(result.Jobs))
-	}
+		result = sched.QueryJobs(JobQuery{Offset: 2, OrderBy: "id", Ascending: true})
+		if len(result.Jobs) != 2 {
+			t.Fatalf("expected 2 jobs with offset, got %d", len(result.Jobs))
+		}
 
-	// Test 7: Combined filters
-	result = sched.QueryJobs(JobQuery{
-		Group:  "group-a",
-		Paused: &notPaused,
+		// Test 7: Combined filters
+		result = sched.QueryJobs(JobQuery{
+			Group:  "group-a",
+			Paused: &notPaused,
+		})
+		if result.Total != 1 {
+			t.Fatalf("expected 1 job (group-a, not paused), got %d", result.Total)
+		}
+
+		// Test 8: Unknown orderBy should not alter result cardinality.
+		result = sched.QueryJobs(JobQuery{OrderBy: "unknown"})
+		if result.Total != 4 {
+			t.Fatalf("expected total count 4 for unknown orderBy, got %d", result.Total)
+		}
+
+		// Test 9: Filter by state.
+		if !sched.Cancel("cron-b-2") {
+			t.Fatal("expected cancel cron-b-2 to succeed")
+		}
+		result = sched.QueryJobs(JobQuery{States: []JobState{JobStateCanceled}})
+		if result.Total != 1 {
+			t.Fatalf("expected 1 canceled job, got %d", result.Total)
+		}
+		if len(result.Jobs) != 1 || result.Jobs[0].ID != "cron-b-2" {
+			t.Fatalf("expected canceled job cron-b-2, got %+v", result.Jobs)
+		}
 	})
-	if result.Total != 1 {
-		t.Fatalf("expected 1 job (group-a, not paused), got %d", result.Total)
-	}
-
-	// Test 8: Unknown orderBy should not alter result cardinality.
-	result = sched.QueryJobs(JobQuery{OrderBy: "unknown"})
-	if result.Total != 4 {
-		t.Fatalf("expected total count 4 for unknown orderBy, got %d", result.Total)
-	}
-
-	// Test 9: Filter by state.
-	if !sched.Cancel("cron-b-2") {
-		t.Fatal("expected cancel cron-b-2 to succeed")
-	}
-	result = sched.QueryJobs(JobQuery{States: []JobState{JobStateCanceled}})
-	if result.Total != 1 {
-		t.Fatalf("expected 1 canceled job, got %d", result.Total)
-	}
-	if len(result.Jobs) != 1 || result.Jobs[0].ID != "cron-b-2" {
-		t.Fatalf("expected canceled job cron-b-2, got %+v", result.Jobs)
-	}
 }
 
 func TestJobDependenciesSuccess(t *testing.T) {
-	sched := New(WithWorkers(2))
-	sched.Start()
-	defer func() { _ = sched.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		sched := New(WithWorkers(2))
+		sched.Start()
+		defer func() { _ = sched.Stop(t.Context()) }()
 
-	var execOrder []string
-	var mu sync.Mutex
+		var execOrder []string
+		var mu sync.Mutex
 
-	// Job A - no dependencies
-	_, err := sched.Delay("job-a", 10*time.Millisecond, func(ctx context.Context) error {
-		mu.Lock()
-		execOrder = append(execOrder, "job-a")
-		mu.Unlock()
-		time.Sleep(20 * time.Millisecond)
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("failed to add job-a: %v", err)
-	}
-
-	// Job B - depends on A
-	_, err = sched.Delay("job-b", 10*time.Millisecond, func(ctx context.Context) error {
-		mu.Lock()
-		execOrder = append(execOrder, "job-b")
-		mu.Unlock()
-		return nil
-	}, WithDependsOn(DependencyFailureSkip, "job-a"))
-	if err != nil {
-		t.Fatalf("failed to add job-b: %v", err)
-	}
-
-	// Job C - depends on A and B
-	_, err = sched.Delay("job-c", 10*time.Millisecond, func(ctx context.Context) error {
-		mu.Lock()
-		execOrder = append(execOrder, "job-c")
-		mu.Unlock()
-		return nil
-	}, WithDependsOn(DependencyFailureSkip, "job-a", "job-b"))
-	if err != nil {
-		t.Fatalf("failed to add job-c: %v", err)
-	}
-
-	// Wait for all jobs to complete
-	time.Sleep(200 * time.Millisecond)
-
-	mu.Lock()
-	defer mu.Unlock()
-
-	if len(execOrder) != 3 {
-		t.Fatalf("expected 3 jobs executed, got %d: %v", len(execOrder), execOrder)
-	}
-
-	// Verify execution order: A must come before B and C
-	aIndex := -1
-	bIndex := -1
-	cIndex := -1
-	for i, job := range execOrder {
-		switch job {
-		case "job-a":
-			aIndex = i
-		case "job-b":
-			bIndex = i
-		case "job-c":
-			cIndex = i
+		// Job A - no dependencies
+		_, err := sched.Delay("job-a", 10*time.Millisecond, func(ctx context.Context) error {
+			mu.Lock()
+			execOrder = append(execOrder, "job-a")
+			mu.Unlock()
+			time.Sleep(20 * time.Millisecond)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("failed to add job-a: %v", err)
 		}
-	}
 
-	if aIndex == -1 || bIndex == -1 || cIndex == -1 {
-		t.Fatalf("not all jobs executed: %v", execOrder)
-	}
+		// Job B - depends on A
+		_, err = sched.Delay("job-b", 10*time.Millisecond, func(ctx context.Context) error {
+			mu.Lock()
+			execOrder = append(execOrder, "job-b")
+			mu.Unlock()
+			return nil
+		}, WithDependsOn(DependencyFailureSkip, "job-a"))
+		if err != nil {
+			t.Fatalf("failed to add job-b: %v", err)
+		}
 
-	if aIndex > bIndex {
-		t.Fatalf("job-a must execute before job-b")
-	}
-	if bIndex > cIndex {
-		t.Fatalf("job-b must execute before job-c")
-	}
+		// Job C - depends on A and B
+		_, err = sched.Delay("job-c", 10*time.Millisecond, func(ctx context.Context) error {
+			mu.Lock()
+			execOrder = append(execOrder, "job-c")
+			mu.Unlock()
+			return nil
+		}, WithDependsOn(DependencyFailureSkip, "job-a", "job-b"))
+		if err != nil {
+			t.Fatalf("failed to add job-c: %v", err)
+		}
+
+		// Wait for all jobs to complete
+		time.Sleep(200 * time.Millisecond)
+
+		mu.Lock()
+		defer mu.Unlock()
+
+		if len(execOrder) != 3 {
+			t.Fatalf("expected 3 jobs executed, got %d: %v", len(execOrder), execOrder)
+		}
+
+		// Verify execution order: A must come before B and C
+		aIndex := -1
+		bIndex := -1
+		cIndex := -1
+		for i, job := range execOrder {
+			switch job {
+			case "job-a":
+				aIndex = i
+			case "job-b":
+				bIndex = i
+			case "job-c":
+				cIndex = i
+			}
+		}
+
+		if aIndex == -1 || bIndex == -1 || cIndex == -1 {
+			t.Fatalf("not all jobs executed: %v", execOrder)
+		}
+
+		if aIndex > bIndex {
+			t.Fatalf("job-a must execute before job-b")
+		}
+		if bIndex > cIndex {
+			t.Fatalf("job-b must execute before job-c")
+		}
+	})
 }
 
 func TestJobDependencyFailureSkip(t *testing.T) {
-	sched := New(WithWorkers(2))
-	sched.Start()
-	defer func() { _ = sched.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		sched := New(WithWorkers(2))
+		sched.Start()
+		defer func() { _ = sched.Stop(t.Context()) }()
 
-	var executed atomic.Int32
+		var executed atomic.Int32
 
-	// Job A - will fail
-	_, err := sched.Delay("job-a", 10*time.Millisecond, func(ctx context.Context) error {
-		return fmt.Errorf("intentional failure")
+		// Job A - will fail
+		_, err := sched.Delay("job-a", 10*time.Millisecond, func(ctx context.Context) error {
+			return fmt.Errorf("intentional failure")
+		})
+		if err != nil {
+			t.Fatalf("failed to add job-a: %v", err)
+		}
+
+		// Job B - depends on A with Skip policy
+		_, err = sched.Delay("job-b", 10*time.Millisecond, func(ctx context.Context) error {
+			executed.Add(1)
+			return nil
+		}, WithDependsOn(DependencyFailureSkip, "job-a"))
+		if err != nil {
+			t.Fatalf("failed to add job-b: %v", err)
+		}
+
+		time.Sleep(100 * time.Millisecond)
+
+		if executed.Load() != 0 {
+			t.Fatalf("expected job-b to be skipped, but it executed")
+		}
+
+		// Verify job-b still exists (not canceled)
+		_, ok := sched.Status("job-b")
+		if !ok {
+			t.Fatalf("expected job-b to still exist after skip")
+		}
 	})
-	if err != nil {
-		t.Fatalf("failed to add job-a: %v", err)
-	}
-
-	// Job B - depends on A with Skip policy
-	_, err = sched.Delay("job-b", 10*time.Millisecond, func(ctx context.Context) error {
-		executed.Add(1)
-		return nil
-	}, WithDependsOn(DependencyFailureSkip, "job-a"))
-	if err != nil {
-		t.Fatalf("failed to add job-b: %v", err)
-	}
-
-	time.Sleep(100 * time.Millisecond)
-
-	if executed.Load() != 0 {
-		t.Fatalf("expected job-b to be skipped, but it executed")
-	}
-
-	// Verify job-b still exists (not canceled)
-	_, ok := sched.Status("job-b")
-	if !ok {
-		t.Fatalf("expected job-b to still exist after skip")
-	}
 }
 
 func TestJobDependencyFailureCancel(t *testing.T) {
-	sched := New(WithWorkers(2))
-	sched.Start()
-	defer func() { _ = sched.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		sched := New(WithWorkers(2))
+		sched.Start()
+		defer func() { _ = sched.Stop(t.Context()) }()
 
-	var executed atomic.Int32
+		var executed atomic.Int32
 
-	// Job A - will fail
-	_, err := sched.Delay("job-a", 10*time.Millisecond, func(ctx context.Context) error {
-		return fmt.Errorf("intentional failure")
+		// Job A - will fail
+		_, err := sched.Delay("job-a", 10*time.Millisecond, func(ctx context.Context) error {
+			return fmt.Errorf("intentional failure")
+		})
+		if err != nil {
+			t.Fatalf("failed to add job-a: %v", err)
+		}
+
+		// Job B - depends on A with Cancel policy
+		_, err = sched.Delay("job-b", 10*time.Millisecond, func(ctx context.Context) error {
+			executed.Add(1)
+			return nil
+		}, WithDependsOn(DependencyFailureCancel, "job-a"))
+		if err != nil {
+			t.Fatalf("failed to add job-b: %v", err)
+		}
+
+		time.Sleep(100 * time.Millisecond)
+
+		if executed.Load() != 0 {
+			t.Fatalf("expected job-b to not execute")
+		}
+
+		// Verify job-b is canceled
+		status, ok := sched.Status("job-b")
+		if !ok || status.State != JobStateCanceled {
+			t.Fatalf("expected job-b to be canceled")
+		}
 	})
-	if err != nil {
-		t.Fatalf("failed to add job-a: %v", err)
-	}
-
-	// Job B - depends on A with Cancel policy
-	_, err = sched.Delay("job-b", 10*time.Millisecond, func(ctx context.Context) error {
-		executed.Add(1)
-		return nil
-	}, WithDependsOn(DependencyFailureCancel, "job-a"))
-	if err != nil {
-		t.Fatalf("failed to add job-b: %v", err)
-	}
-
-	time.Sleep(100 * time.Millisecond)
-
-	if executed.Load() != 0 {
-		t.Fatalf("expected job-b to not execute")
-	}
-
-	// Verify job-b is canceled
-	status, ok := sched.Status("job-b")
-	if !ok || status.State != JobStateCanceled {
-		t.Fatalf("expected job-b to be canceled")
-	}
 }
 
 func TestJobDependencyFailureContinue(t *testing.T) {
-	sched := New(WithWorkers(2))
-	sched.Start()
-	defer func() { _ = sched.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		sched := New(WithWorkers(2))
+		sched.Start()
+		defer func() { _ = sched.Stop(t.Context()) }()
 
-	var executed atomic.Int32
+		var executed atomic.Int32
 
-	// Job A - will fail
-	_, err := sched.Delay("job-a", 10*time.Millisecond, func(ctx context.Context) error {
-		return fmt.Errorf("intentional failure")
+		// Job A - will fail
+		_, err := sched.Delay("job-a", 10*time.Millisecond, func(ctx context.Context) error {
+			return fmt.Errorf("intentional failure")
+		})
+		if err != nil {
+			t.Fatalf("failed to add job-a: %v", err)
+		}
+
+		// Job B - depends on A with Continue policy
+		_, err = sched.Delay("job-b", 10*time.Millisecond, func(ctx context.Context) error {
+			executed.Add(1)
+			return nil
+		}, WithDependsOn(DependencyFailureContinue, "job-a"))
+		if err != nil {
+			t.Fatalf("failed to add job-b: %v", err)
+		}
+
+		time.Sleep(100 * time.Millisecond)
+
+		if executed.Load() != 1 {
+			t.Fatalf("expected job-b to execute despite dependency failure")
+		}
 	})
-	if err != nil {
-		t.Fatalf("failed to add job-a: %v", err)
-	}
-
-	// Job B - depends on A with Continue policy
-	_, err = sched.Delay("job-b", 10*time.Millisecond, func(ctx context.Context) error {
-		executed.Add(1)
-		return nil
-	}, WithDependsOn(DependencyFailureContinue, "job-a"))
-	if err != nil {
-		t.Fatalf("failed to add job-b: %v", err)
-	}
-
-	time.Sleep(100 * time.Millisecond)
-
-	if executed.Load() != 1 {
-		t.Fatalf("expected job-b to execute despite dependency failure")
-	}
 }
 
 func TestJobDependencyValidation(t *testing.T) {
@@ -1005,144 +1036,143 @@ func TestJobDependencyValidation(t *testing.T) {
 }
 
 func TestJobStateTransitions(t *testing.T) {
-	sched := New(WithWorkers(1))
-	sched.Start()
-	defer func() { _ = sched.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		sched := New(WithWorkers(1))
+		sched.Start()
+		defer func() { _ = sched.Stop(t.Context()) }()
 
-	block := make(chan struct{})
-	_, err := sched.Delay("state-running", 0, func(ctx context.Context) error {
-		<-block
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("failed to add job: %v", err)
-	}
-
-	if !waitForState(t, sched, "state-running", JobStateRunning, 500*time.Millisecond) {
-		t.Fatalf("expected state-running to reach running state")
-	}
-
-	close(block)
-
-	if !waitForState(t, sched, "state-running", JobStateCompleted, 500*time.Millisecond) {
-		t.Fatalf("expected state-running to reach completed state")
-	}
-
-	var attempts atomic.Int32
-	_, err = sched.Delay("state-retry", 0, func(ctx context.Context) error {
-		if attempts.Add(1) == 1 {
-			return fmt.Errorf("fail once")
+		block := make(chan struct{})
+		_, err := sched.Delay("state-running", 0, func(ctx context.Context) error {
+			<-block
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("failed to add job: %v", err)
 		}
-		return nil
-	}, WithRetryPolicy(RetryPolicy{
-		MaxAttempts: 2,
-		Backoff: func(attempt int) time.Duration {
-			return 50 * time.Millisecond
-		},
-	}))
-	if err != nil {
-		t.Fatalf("failed to add retry job: %v", err)
-	}
 
-	if !waitForState(t, sched, "state-retry", JobStateRetrying, 200*time.Millisecond) {
-		t.Fatalf("expected state-retry to enter retrying state")
-	}
+		if !hasJobState(sched, "state-running", JobStateRunning) {
+			t.Fatalf("expected state-running to reach running state")
+		}
 
-	_, err = sched.Delay("state-failed", 0, func(ctx context.Context) error {
-		return fmt.Errorf("always fail")
-	}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
-	if err != nil {
-		t.Fatalf("failed to add failed job: %v", err)
-	}
+		close(block)
 
-	if !waitForState(t, sched, "state-failed", JobStateFailed, 500*time.Millisecond) {
-		t.Fatalf("expected state-failed to reach failed state")
-	}
+		if !hasJobState(sched, "state-running", JobStateCompleted) {
+			t.Fatalf("expected state-running to reach completed state")
+		}
+
+		var attempts atomic.Int32
+		_, err = sched.Delay("state-retry", 0, func(ctx context.Context) error {
+			if attempts.Add(1) == 1 {
+				return fmt.Errorf("fail once")
+			}
+			return nil
+		}, WithRetryPolicy(RetryPolicy{
+			MaxAttempts: 2,
+			Backoff: func(attempt int) time.Duration {
+				return 50 * time.Millisecond
+			},
+		}))
+		if err != nil {
+			t.Fatalf("failed to add retry job: %v", err)
+		}
+
+		if !hasJobState(sched, "state-retry", JobStateRetrying) {
+			t.Fatalf("expected state-retry to enter retrying state")
+		}
+
+		_, err = sched.Delay("state-failed", 0, func(ctx context.Context) error {
+			return fmt.Errorf("always fail")
+		}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
+		if err != nil {
+			t.Fatalf("failed to add failed job: %v", err)
+		}
+
+		if !hasJobState(sched, "state-failed", JobStateFailed) {
+			t.Fatalf("expected state-failed to reach failed state")
+		}
+	})
 }
 
-func waitForState(t *testing.T, sched *Scheduler, id JobID, state JobState, timeout time.Duration) bool {
-	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		status, ok := sched.Status(id)
-		if ok && status.State == state {
-			return true
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	return false
+func hasJobState(sched *Scheduler, id JobID, state JobState) bool {
+	synctest.Wait()
+	status, ok := sched.Status(id)
+	return ok && status.State == state
 }
 
 func TestPruneTerminalJobs(t *testing.T) {
-	s := New(WithWorkers(2))
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		s := New(WithWorkers(2))
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
 
-	_, err := s.Delay("prune-done-1", 0, func(context.Context) error { return nil })
-	if err != nil {
-		t.Fatalf("Delay prune-done-1: %v", err)
-	}
-	_, err = s.Delay("prune-done-2", 0, func(context.Context) error { return nil })
-	if err != nil {
-		t.Fatalf("Delay prune-done-2: %v", err)
-	}
-	_, err = s.AddCron("prune-keep-cron", "@every 1h", func(context.Context) error { return nil })
-	if err != nil {
-		t.Fatalf("AddCron prune-keep-cron: %v", err)
-	}
+		_, err := s.Delay("prune-done-1", 0, func(context.Context) error { return nil })
+		if err != nil {
+			t.Fatalf("Delay prune-done-1: %v", err)
+		}
+		_, err = s.Delay("prune-done-2", 0, func(context.Context) error { return nil })
+		if err != nil {
+			t.Fatalf("Delay prune-done-2: %v", err)
+		}
+		_, err = s.AddCron("prune-keep-cron", "@every 1h", func(context.Context) error { return nil })
+		if err != nil {
+			t.Fatalf("AddCron prune-keep-cron: %v", err)
+		}
 
-	if !waitForState(t, s, "prune-done-1", JobStateCompleted, 500*time.Millisecond) {
-		t.Fatal("expected prune-done-1 to complete")
-	}
-	if !waitForState(t, s, "prune-done-2", JobStateCompleted, 500*time.Millisecond) {
-		t.Fatal("expected prune-done-2 to complete")
-	}
+		if !hasJobState(s, "prune-done-1", JobStateCompleted) {
+			t.Fatal("expected prune-done-1 to complete")
+		}
+		if !hasJobState(s, "prune-done-2", JobStateCompleted) {
+			t.Fatal("expected prune-done-2 to complete")
+		}
 
-	if pruned := s.PruneTerminalJobs(1); pruned != 1 {
-		t.Fatalf("expected first prune to remove 1 job, got %d", pruned)
-	}
-	if _, ok := s.Status("prune-keep-cron"); !ok {
-		t.Fatal("expected prune-keep-cron to remain after prune")
-	}
+		if pruned := s.PruneTerminalJobs(1); pruned != 1 {
+			t.Fatalf("expected first prune to remove 1 job, got %d", pruned)
+		}
+		if _, ok := s.Status("prune-keep-cron"); !ok {
+			t.Fatal("expected prune-keep-cron to remain after prune")
+		}
 
-	if pruned := s.PruneTerminalJobs(0); pruned != 1 {
-		t.Fatalf("expected second prune to remove remaining 1 terminal job, got %d", pruned)
-	}
-	if _, ok := s.Status("prune-done-1"); ok {
-		t.Fatal("expected prune-done-1 to be pruned")
-	}
-	if _, ok := s.Status("prune-done-2"); ok {
-		t.Fatal("expected prune-done-2 to be pruned")
-	}
+		if pruned := s.PruneTerminalJobs(0); pruned != 1 {
+			t.Fatalf("expected second prune to remove remaining 1 terminal job, got %d", pruned)
+		}
+		if _, ok := s.Status("prune-done-1"); ok {
+			t.Fatal("expected prune-done-1 to be pruned")
+		}
+		if _, ok := s.Status("prune-done-2"); ok {
+			t.Fatal("expected prune-done-2 to be pruned")
+		}
+	})
 }
 
 func TestPruneTerminalJobsSkipsJobsWithLiveDependents(t *testing.T) {
-	s := New(WithWorkers(1))
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		s := New(WithWorkers(1))
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
 
-	_, err := s.Delay("dep-source", 0, func(context.Context) error { return nil })
-	if err != nil {
-		t.Fatalf("Delay dep-source: %v", err)
-	}
-	_, err = s.Delay("dep-waiting", time.Hour, func(context.Context) error { return nil },
-		Paused(),
-		WithDependsOn(DependencyFailureSkip, "dep-source"),
-	)
-	if err != nil {
-		t.Fatalf("Delay dep-waiting: %v", err)
-	}
+		_, err := s.Delay("dep-source", 0, func(context.Context) error { return nil })
+		if err != nil {
+			t.Fatalf("Delay dep-source: %v", err)
+		}
+		_, err = s.Delay("dep-waiting", time.Hour, func(context.Context) error { return nil },
+			Paused(),
+			WithDependsOn(DependencyFailureSkip, "dep-source"),
+		)
+		if err != nil {
+			t.Fatalf("Delay dep-waiting: %v", err)
+		}
 
-	if !waitForState(t, s, "dep-source", JobStateCompleted, 500*time.Millisecond) {
-		t.Fatal("expected dep-source to complete")
-	}
+		if !hasJobState(s, "dep-source", JobStateCompleted) {
+			t.Fatal("expected dep-source to complete")
+		}
 
-	if pruned := s.PruneTerminalJobs(0); pruned != 0 {
-		t.Fatalf("expected no pruning for dep-source with live dependent, got %d", pruned)
-	}
-	if _, ok := s.Status("dep-source"); !ok {
-		t.Fatal("expected dep-source to remain because dependent is still live")
-	}
+		if pruned := s.PruneTerminalJobs(0); pruned != 0 {
+			t.Fatalf("expected no pruning for dep-source with live dependent, got %d", pruned)
+		}
+		if _, ok := s.Status("dep-source"); !ok {
+			t.Fatal("expected dep-source to remain because dependent is still live")
+		}
+	})
 }
 
 func TestCronDescriptors(t *testing.T) {
@@ -1274,35 +1304,37 @@ func TestUpdateCronPreservesLocation(t *testing.T) {
 }
 
 func TestAddCronWithDescriptors(t *testing.T) {
-	sched := New(WithWorkers(1))
-	sched.Start()
-	defer func() { _ = sched.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		sched := New(WithWorkers(1))
+		sched.Start()
+		defer func() { _ = sched.Stop(t.Context()) }()
 
-	var executed atomic.Int32
+		var executed atomic.Int32
 
-	// Test @every descriptor
-	_, err := sched.AddCron("every-test", "@every 50ms", func(ctx context.Context) error {
-		executed.Add(1)
-		return nil
+		// Test @every descriptor
+		_, err := sched.AddCron("every-test", "@every 50ms", func(ctx context.Context) error {
+			executed.Add(1)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("AddCron with @every failed: %v", err)
+		}
+
+		// Test @hourly descriptor
+		_, err = sched.AddCron("hourly-test", "@hourly", func(ctx context.Context) error {
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("AddCron with @hourly failed: %v", err)
+		}
+
+		// Wait for @every job to run
+		time.Sleep(150 * time.Millisecond)
+
+		if executed.Load() < 2 {
+			t.Fatalf("expected at least 2 executions, got %d", executed.Load())
+		}
 	})
-	if err != nil {
-		t.Fatalf("AddCron with @every failed: %v", err)
-	}
-
-	// Test @hourly descriptor
-	_, err = sched.AddCron("hourly-test", "@hourly", func(ctx context.Context) error {
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("AddCron with @hourly failed: %v", err)
-	}
-
-	// Wait for @every job to run
-	time.Sleep(150 * time.Millisecond)
-
-	if executed.Load() < 2 {
-		t.Fatalf("expected at least 2 executions, got %d", executed.Load())
-	}
 }
 
 func TestErrorHandlingStandardization(t *testing.T) {
@@ -1467,315 +1499,15 @@ func TestErrorHandlingStandardization(t *testing.T) {
 }
 
 func TestDeadLetterQueue(t *testing.T) {
-	t.Run("DLQ stores failed jobs", func(t *testing.T) {
-		sched := New(
-			WithWorkers(1),
-			WithDeadLetterQueue(10),
-		)
-		sched.Start()
-		defer func() { _ = sched.Stop(t.Context()) }()
-
-		// Add a job that will fail
-		_, err := sched.Delay("fail-job", 10*time.Millisecond, func(ctx context.Context) error {
-			return fmt.Errorf("intentional failure")
-		}, WithRetryPolicy(RetryPolicy{MaxAttempts: 2}))
-		if err != nil {
-			t.Fatalf("Delay failed: %v", err)
-		}
-
-		// Wait for job to fail and be added to DLQ
-		time.Sleep(100 * time.Millisecond)
-
-		// Check DLQ size
-		size := sched.DeadLetterQueueSize()
-		if size != 1 {
-			t.Fatalf("expected DLQ size 1, got %d", size)
-		}
-
-		// Get the dead letter entry
-		entry, exists := sched.GetDeadLetter("fail-job")
-		if !exists {
-			t.Fatal("expected dead letter entry to exist")
-		}
-		if entry.JobID != "fail-job" {
-			t.Fatalf("expected job ID 'fail-job', got %s", entry.JobID)
-		}
-		if entry.Error == nil || entry.Error.Error() != "intentional failure" {
-			t.Fatalf("expected error 'intentional failure', got %v", entry.Error)
-		}
-		if entry.Attempts != 2 {
-			t.Fatalf("expected 2 attempts, got %d", entry.Attempts)
-		}
-	})
-
-	t.Run("List all DLQ entries", func(t *testing.T) {
-		sched := New(
-			WithWorkers(1),
-			WithDeadLetterQueue(10),
-		)
-		sched.Start()
-		defer func() { _ = sched.Stop(t.Context()) }()
-
-		// Add multiple failing jobs
-		for i := 0; i < 3; i++ {
-			jobID := fmt.Sprintf("fail-job-%d", i)
-			_, err := sched.Delay(JobID(jobID), 10*time.Millisecond, func(ctx context.Context) error {
-				return fmt.Errorf("failure %d", i)
-			}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
-			if err != nil {
-				t.Fatalf("Delay failed: %v", err)
-			}
-		}
-
-		// Wait for all jobs to fail
-		time.Sleep(150 * time.Millisecond)
-
-		// List all entries
-		entries := sched.ListDeadLetters()
-		if len(entries) != 3 {
-			t.Fatalf("expected 3 DLQ entries, got %d", len(entries))
-		}
-	})
-
-	t.Run("Delete DLQ entry", func(t *testing.T) {
-		sched := New(
-			WithWorkers(1),
-			WithDeadLetterQueue(10),
-		)
-		sched.Start()
-		defer func() { _ = sched.Stop(t.Context()) }()
-
-		// Add a failing job
-		_, err := sched.Delay("fail-job", 10*time.Millisecond, func(ctx context.Context) error {
-			return fmt.Errorf("intentional failure")
-		}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
-		if err != nil {
-			t.Fatalf("Delay failed: %v", err)
-		}
-
-		time.Sleep(100 * time.Millisecond)
-
-		// Verify entry exists
-		if sched.DeadLetterQueueSize() != 1 {
-			t.Fatal("expected DLQ size 1")
-		}
-
-		// Delete the entry
-		deleted := sched.DeleteDeadLetter("fail-job")
-		if !deleted {
-			t.Fatal("expected delete to return true")
-		}
-
-		// Verify entry is gone
-		if sched.DeadLetterQueueSize() != 0 {
-			t.Fatal("expected DLQ size 0 after delete")
-		}
-	})
-
-	t.Run("Clear all DLQ entries", func(t *testing.T) {
-		sched := New(
-			WithWorkers(1),
-			WithDeadLetterQueue(10),
-		)
-		sched.Start()
-		defer func() { _ = sched.Stop(t.Context()) }()
-
-		// Add multiple failing jobs
-		for i := 0; i < 5; i++ {
-			jobID := fmt.Sprintf("fail-job-%d", i)
-			_, err := sched.Delay(JobID(jobID), 10*time.Millisecond, func(ctx context.Context) error {
-				return fmt.Errorf("failure")
-			}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
-			if err != nil {
-				t.Fatalf("Delay failed: %v", err)
-			}
-		}
-
-		time.Sleep(150 * time.Millisecond)
-
-		// Verify entries exist
-		if sched.DeadLetterQueueSize() != 5 {
-			t.Fatalf("expected DLQ size 5, got %d", sched.DeadLetterQueueSize())
-		}
-
-		// Clear all entries
-		cleared := sched.ClearDeadLetters()
-		if cleared != 5 {
-			t.Fatalf("expected to clear 5 entries, got %d", cleared)
-		}
-
-		// Verify all entries are gone
-		if sched.DeadLetterQueueSize() != 0 {
-			t.Fatal("expected DLQ size 0 after clear")
-		}
-	})
-
-	t.Run("Requeue from DLQ", func(t *testing.T) {
-		sched := New(
-			WithWorkers(1),
-			WithDeadLetterQueue(10),
-		)
-		sched.Start()
-		defer func() { _ = sched.Stop(t.Context()) }()
-
-		var executed atomic.Int32
-
-		// Add a failing job
-		_, err := sched.Delay("fail-job", 10*time.Millisecond, func(ctx context.Context) error {
-			return fmt.Errorf("intentional failure")
-		}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
-		if err != nil {
-			t.Fatalf("Delay failed: %v", err)
-		}
-
-		time.Sleep(100 * time.Millisecond)
-
-		// Verify entry in DLQ
-		if sched.DeadLetterQueueSize() != 1 {
-			t.Fatal("expected DLQ size 1")
-		}
-
-		// Requeue with a working task
-		_, err = sched.RequeueDeadLetter("fail-job", func(ctx context.Context) error {
-			executed.Add(1)
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("RequeueDeadLetter failed: %v", err)
-		}
-
-		// Wait for requeued job to execute
-		time.Sleep(100 * time.Millisecond)
-
-		// Verify job executed
-		if executed.Load() != 1 {
-			t.Fatalf("expected 1 execution, got %d", executed.Load())
-		}
-
-		// Verify entry removed from DLQ
-		if sched.DeadLetterQueueSize() != 0 {
-			t.Fatalf("expected DLQ size 0 after requeue, got %d", sched.DeadLetterQueueSize())
-		}
-	})
-
-	t.Run("Requeue keeps DLQ entry on registration failure", func(t *testing.T) {
-		sched := New(
-			WithWorkers(1),
-			WithDeadLetterQueue(10),
-		)
-		sched.Start()
-		defer func() { _ = sched.Stop(t.Context()) }()
-
-		_, err := sched.Delay("fail-keep", 10*time.Millisecond, func(ctx context.Context) error {
-			return fmt.Errorf("intentional failure")
-		}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
-		if err != nil {
-			t.Fatalf("Delay failed: %v", err)
-		}
-
-		time.Sleep(100 * time.Millisecond)
-
-		if sched.DeadLetterQueueSize() != 1 {
-			t.Fatalf("expected DLQ size 1, got %d", sched.DeadLetterQueueSize())
-		}
-
-		_, err = sched.RequeueDeadLetter("fail-keep", nil)
-		if !errors.Is(err, ErrTaskNil) {
-			t.Fatalf("expected ErrTaskNil, got %v", err)
-		}
-
-		if sched.DeadLetterQueueSize() != 1 {
-			t.Fatalf("expected DLQ entry preserved after failed requeue, got size %d", sched.DeadLetterQueueSize())
-		}
-		if _, ok := sched.GetDeadLetter("fail-keep"); !ok {
-			t.Fatal("expected fail-keep to remain in DLQ")
-		}
-	})
-
-	t.Run("DLQ max size eviction", func(t *testing.T) {
-		sched := New(
-			WithWorkers(1),
-			WithDeadLetterQueue(3), // Max 3 entries
-		)
-		sched.Start()
-		defer func() { _ = sched.Stop(t.Context()) }()
-
-		// Add 5 failing jobs (should keep only 3)
-		for i := 0; i < 5; i++ {
-			jobID := fmt.Sprintf("fail-job-%d", i)
-			_, err := sched.Delay(JobID(jobID), time.Duration(i*10)*time.Millisecond, func(ctx context.Context) error {
-				return fmt.Errorf("failure")
-			}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
-			if err != nil {
-				t.Fatalf("Delay failed: %v", err)
-			}
-		}
-
-		time.Sleep(200 * time.Millisecond)
-
-		// Verify max size is enforced
-		size := sched.DeadLetterQueueSize()
-		if size != 3 {
-			t.Fatalf("expected DLQ size 3 (max), got %d", size)
-		}
-	})
-
-	t.Run("DLQ disabled returns nil/false", func(t *testing.T) {
-		sched := New(WithWorkers(1))
-		sched.Start()
-		defer func() { _ = sched.Stop(t.Context()) }()
-
-		// All DLQ operations should return nil/false/0
-		if sched.DeadLetterQueueSize() != 0 {
-			t.Fatal("expected size 0 when DLQ disabled")
-		}
-		if sched.ListDeadLetters() != nil {
-			t.Fatal("expected nil when DLQ disabled")
-		}
-		if _, ok := sched.GetDeadLetter("test"); ok {
-			t.Fatal("expected false when DLQ disabled")
-		}
-		if sched.DeleteDeadLetter("test") {
-			t.Fatal("expected false when DLQ disabled")
-		}
-		if sched.ClearDeadLetters() != 0 {
-			t.Fatal("expected 0 when DLQ disabled")
-		}
-	})
-
-	t.Run("Legacy callback still works with DLQ", func(t *testing.T) {
-		sched := New(
-			WithWorkers(1),
-			WithDeadLetterQueue(10),
-		)
-		sched.Start()
-		defer func() { _ = sched.Stop(t.Context()) }()
-
-		var callbackCalled atomic.Bool
-
-		// Add a failing job with legacy callback
-		_, err := sched.Delay("fail-job", 10*time.Millisecond, func(ctx context.Context) error {
-			return fmt.Errorf("intentional failure")
-		},
-			WithRetryPolicy(RetryPolicy{MaxAttempts: 1}),
-			WithDeadLetter(func(ctx context.Context, id JobID, err error) {
-				callbackCalled.Store(true)
-			}),
-		)
-		if err != nil {
-			t.Fatalf("Delay failed: %v", err)
-		}
-
-		time.Sleep(100 * time.Millisecond)
-
-		// Verify both DLQ and callback were triggered
-		if sched.DeadLetterQueueSize() != 1 {
-			t.Fatal("expected DLQ size 1")
-		}
-		if !callbackCalled.Load() {
-			t.Fatal("expected legacy callback to be called")
-		}
-	})
+	t.Run("DLQ stores failed jobs", func(t *testing.T) { synctest.Test(t, checkDLQStore) })
+	t.Run("List all DLQ entries", func(t *testing.T) { synctest.Test(t, checkDLQList) })
+	t.Run("Delete DLQ entry", func(t *testing.T) { synctest.Test(t, checkDLQDelete) })
+	t.Run("Clear all DLQ entries", func(t *testing.T) { synctest.Test(t, checkDLQClear) })
+	t.Run("Requeue from DLQ", func(t *testing.T) { synctest.Test(t, checkDLQRequeue) })
+	t.Run("Requeue keeps DLQ entry on registration failure", func(t *testing.T) { synctest.Test(t, checkDLQFailedRequeue) })
+	t.Run("DLQ max size eviction", func(t *testing.T) { synctest.Test(t, checkDLQEviction) })
+	t.Run("DLQ disabled returns nil/false", func(t *testing.T) { synctest.Test(t, checkDLQDisabled) })
+	t.Run("Legacy callback still works with DLQ", func(t *testing.T) { synctest.Test(t, checkDLQCallback) })
 }
 
 // TestReplaceExistingCleansUpDependencyMaps verifies that replacing a job via
@@ -1834,53 +1566,55 @@ func TestReplaceExistingCleansUpDependencyMaps(t *testing.T) {
 // DependencyFailureContinue does not write true into dependencyStatus for
 // the failed dependency (Bug #2).
 func TestDependencyFailureContinueDoesNotCorruptStatus(t *testing.T) {
-	s := New(WithWorkers(2))
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		s := New(WithWorkers(2))
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
 
-	depErr := errors.New("dep failure")
-	depRan := make(chan struct{}, 1)
-	depBRan := make(chan struct{}, 1)
+		depErr := errors.New("dep failure")
+		depRan := make(chan struct{}, 1)
+		depBRan := make(chan struct{}, 1)
 
-	// dep-a always fails.
-	_, err := s.Delay("dep-a", 10*time.Millisecond, func(ctx context.Context) error {
-		depRan <- struct{}{}
-		return depErr
-	}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
-	if err != nil {
-		t.Fatalf("dep-a: %v", err)
-	}
+		// dep-a always fails.
+		_, err := s.Delay("dep-a", 10*time.Millisecond, func(ctx context.Context) error {
+			depRan <- struct{}{}
+			return depErr
+		}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
+		if err != nil {
+			t.Fatalf("dep-a: %v", err)
+		}
 
-	// dep-b continues even when dep-a fails.
-	_, err = s.Delay("dep-b", 10*time.Millisecond, func(ctx context.Context) error {
-		depBRan <- struct{}{}
-		return nil
-	}, WithDependsOn(DependencyFailureContinue, "dep-a"))
-	if err != nil {
-		t.Fatalf("dep-b: %v", err)
-	}
+		// dep-b continues even when dep-a fails.
+		_, err = s.Delay("dep-b", 10*time.Millisecond, func(ctx context.Context) error {
+			depBRan <- struct{}{}
+			return nil
+		}, WithDependsOn(DependencyFailureContinue, "dep-a"))
+		if err != nil {
+			t.Fatalf("dep-b: %v", err)
+		}
 
-	// Wait for dep-a to run.
-	select {
-	case <-depRan:
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("dep-a did not run")
-	}
-	// Wait for dep-b to run (Continue policy should allow it).
-	select {
-	case <-depBRan:
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("dep-b did not run after dep-a failed with DependencyFailureContinue")
-	}
+		// Wait for dep-a to run.
+		select {
+		case <-depRan:
+		case <-time.After(500 * time.Millisecond):
+			t.Fatal("dep-a did not run")
+		}
+		// Wait for dep-b to run (Continue policy should allow it).
+		select {
+		case <-depBRan:
+		case <-time.After(500 * time.Millisecond):
+			t.Fatal("dep-b did not run after dep-a failed with DependencyFailureContinue")
+		}
 
-	// dep-a's status must remain false (failed), NOT been poisoned to true.
-	time.Sleep(50 * time.Millisecond) // let execute() finish updating state
-	s.mu.RLock()
-	status, ok := s.dependencyStatus["dep-a"]
-	s.mu.RUnlock()
-	if ok && status {
-		t.Fatal("DependencyFailureContinue incorrectly set dependencyStatus[dep-a] = true")
-	}
+		// dep-a's status must remain false (failed), NOT been poisoned to true.
+		synctest.Wait()
+		s.mu.RLock()
+		status, ok := s.dependencyStatus["dep-a"]
+		s.mu.RUnlock()
+		if ok && status {
+			t.Fatal("DependencyFailureContinue incorrectly set dependencyStatus[dep-a] = true")
+		}
+	})
 }
 
 // TestDependencyFailureSkipDelayJobMarkedFailed verifies that a delay job
@@ -1960,55 +1694,59 @@ func TestCronBothDOMAndDOWRestricted(t *testing.T) {
 // the job ends up in JobStateCompleted (not JobStateCanceled), and that a
 // dependent job is triggered as a successful completion.
 func TestMaxRunsPreservesCompletedState(t *testing.T) {
-	s := New(WithWorkers(2))
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		s := New(WithWorkers(2))
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
 
-	var runs atomic.Int32
-	_, err := s.AddCron("limited", "@every 20ms", func(ctx context.Context) error {
-		runs.Add(1)
-		return nil
-	}, WithMaxRuns(2))
-	if err != nil {
-		t.Fatalf("AddCron: %v", err)
-	}
+		var runs atomic.Int32
+		_, err := s.AddCron("limited", "@every 20ms", func(ctx context.Context) error {
+			runs.Add(1)
+			return nil
+		}, WithMaxRuns(2))
+		if err != nil {
+			t.Fatalf("AddCron: %v", err)
+		}
 
-	time.Sleep(300 * time.Millisecond)
+		time.Sleep(300 * time.Millisecond)
 
-	status, ok := s.Status("limited")
-	if !ok {
-		t.Fatal("job not found after MaxRuns")
-	}
-	if status.State != JobStateCompleted {
-		t.Fatalf("expected state=completed after MaxRuns, got %s", status.State)
-	}
-	if runs.Load() < 2 {
-		t.Fatalf("expected at least 2 runs, got %d", runs.Load())
-	}
+		status, ok := s.Status("limited")
+		if !ok {
+			t.Fatal("job not found after MaxRuns")
+		}
+		if status.State != JobStateCompleted {
+			t.Fatalf("expected state=completed after MaxRuns, got %s", status.State)
+		}
+		if runs.Load() < 2 {
+			t.Fatalf("expected at least 2 runs, got %d", runs.Load())
+		}
+	})
 }
 
 // TestMaxRunsTriggersDependents verifies that when a job hits MaxRuns its
 // dependents are triggered as a SUCCESS, not as a cancellation failure.
 func TestMaxRunsTriggersDependents(t *testing.T) {
-	s := New(WithWorkers(2))
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		s := New(WithWorkers(2))
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
 
-	_, _ = s.AddCron("producer", "@every 20ms", func(ctx context.Context) error {
-		return nil
-	}, WithMaxRuns(1))
+		_, _ = s.AddCron("producer", "@every 20ms", func(ctx context.Context) error {
+			return nil
+		}, WithMaxRuns(1))
 
-	var consumerRan atomic.Int32
-	_, _ = s.Delay("consumer", 0, func(ctx context.Context) error {
-		consumerRan.Add(1)
-		return nil
-	}, WithDependsOn(DependencyFailureCancel, "producer"))
+		var consumerRan atomic.Int32
+		_, _ = s.Delay("consumer", 0, func(ctx context.Context) error {
+			consumerRan.Add(1)
+			return nil
+		}, WithDependsOn(DependencyFailureCancel, "producer"))
 
-	time.Sleep(300 * time.Millisecond)
+		time.Sleep(300 * time.Millisecond)
 
-	if consumerRan.Load() != 1 {
-		t.Fatalf("expected consumer to run once after producer hit MaxRuns, ran %d times", consumerRan.Load())
-	}
+		if consumerRan.Load() != 1 {
+			t.Fatalf("expected consumer to run once after producer hit MaxRuns, ran %d times", consumerRan.Load())
+		}
+	})
 }
 
 // ─── Fix regression tests (round 5) ──────────────────────────────────────────
@@ -2018,80 +1756,86 @@ func TestMaxRunsTriggersDependents(t *testing.T) {
 // leaving the dependents in limbo indefinitely.
 func TestCancelDependencyNotifiesDependents(t *testing.T) {
 	t.Run("policy=Cancel", func(t *testing.T) {
-		s := New(WithWorkers(2))
-		s.Start()
-		defer func() { _ = s.Stop(t.Context()) }()
+		synctest.Test(t, func(t *testing.T) {
+			s := New(WithWorkers(2))
+			s.Start()
+			defer func() { _ = s.Stop(t.Context()) }()
 
-		block := make(chan struct{})
-		_, _ = s.Delay("dep-a", 0, func(ctx context.Context) error { <-block; return nil })
-		var bRan atomic.Int32
-		_, _ = s.Delay("dep-b", 10*time.Millisecond, func(ctx context.Context) error {
-			bRan.Add(1)
-			return nil
-		}, WithDependsOn(DependencyFailureCancel, "dep-a"))
+			block := make(chan struct{})
+			_, _ = s.Delay("dep-a", 0, func(ctx context.Context) error { <-block; return nil })
+			var bRan atomic.Int32
+			_, _ = s.Delay("dep-b", 10*time.Millisecond, func(ctx context.Context) error {
+				bRan.Add(1)
+				return nil
+			}, WithDependsOn(DependencyFailureCancel, "dep-a"))
 
-		s.Cancel("dep-a")
-		close(block)
-		time.Sleep(150 * time.Millisecond)
+			s.Cancel("dep-a")
+			close(block)
+			time.Sleep(150 * time.Millisecond)
 
-		if bRan.Load() != 0 {
-			t.Fatal("dep-b should not run when dependency is canceled (Cancel policy)")
-		}
-		status, ok := s.Status("dep-b")
-		if !ok || status.State != JobStateCanceled {
-			t.Fatalf("expected dep-b state=canceled, got state=%s ok=%v", status.State, ok)
-		}
+			if bRan.Load() != 0 {
+				t.Fatal("dep-b should not run when dependency is canceled (Cancel policy)")
+			}
+			status, ok := s.Status("dep-b")
+			if !ok || status.State != JobStateCanceled {
+				t.Fatalf("expected dep-b state=canceled, got state=%s ok=%v", status.State, ok)
+			}
+		})
 	})
 
 	t.Run("policy=Skip_delay", func(t *testing.T) {
-		s := New(WithWorkers(2))
-		s.Start()
-		defer func() { _ = s.Stop(t.Context()) }()
+		synctest.Test(t, func(t *testing.T) {
+			s := New(WithWorkers(2))
+			s.Start()
+			defer func() { _ = s.Stop(t.Context()) }()
 
-		block := make(chan struct{})
-		_, _ = s.Delay("dep-a", 0, func(ctx context.Context) error { <-block; return nil })
-		var bRan atomic.Int32
-		_, _ = s.Delay("dep-b", 10*time.Millisecond, func(ctx context.Context) error {
-			bRan.Add(1)
-			return nil
-		}, WithDependsOn(DependencyFailureSkip, "dep-a"))
+			block := make(chan struct{})
+			_, _ = s.Delay("dep-a", 0, func(ctx context.Context) error { <-block; return nil })
+			var bRan atomic.Int32
+			_, _ = s.Delay("dep-b", 10*time.Millisecond, func(ctx context.Context) error {
+				bRan.Add(1)
+				return nil
+			}, WithDependsOn(DependencyFailureSkip, "dep-a"))
 
-		s.Cancel("dep-a")
-		close(block)
-		time.Sleep(150 * time.Millisecond)
+			s.Cancel("dep-a")
+			close(block)
+			time.Sleep(150 * time.Millisecond)
 
-		if bRan.Load() != 0 {
-			t.Fatal("dep-b should not run when dependency is canceled (Skip policy)")
-		}
-		status, ok := s.Status("dep-b")
-		if !ok {
-			return // cleaned up from s.jobs, acceptable
-		}
-		if status.State != JobStateFailed {
-			t.Fatalf("expected dep-b state=failed, got %s", status.State)
-		}
+			if bRan.Load() != 0 {
+				t.Fatal("dep-b should not run when dependency is canceled (Skip policy)")
+			}
+			status, ok := s.Status("dep-b")
+			if !ok {
+				return // cleaned up from s.jobs, acceptable
+			}
+			if status.State != JobStateFailed {
+				t.Fatalf("expected dep-b state=failed, got %s", status.State)
+			}
+		})
 	})
 
 	t.Run("policy=Continue", func(t *testing.T) {
-		s := New(WithWorkers(2))
-		s.Start()
-		defer func() { _ = s.Stop(t.Context()) }()
+		synctest.Test(t, func(t *testing.T) {
+			s := New(WithWorkers(2))
+			s.Start()
+			defer func() { _ = s.Stop(t.Context()) }()
 
-		block := make(chan struct{})
-		_, _ = s.Delay("dep-a", 0, func(ctx context.Context) error { <-block; return nil })
-		var bRan atomic.Int32
-		_, _ = s.Delay("dep-b", 10*time.Millisecond, func(ctx context.Context) error {
-			bRan.Add(1)
-			return nil
-		}, WithDependsOn(DependencyFailureContinue, "dep-a"))
+			block := make(chan struct{})
+			_, _ = s.Delay("dep-a", 0, func(ctx context.Context) error { <-block; return nil })
+			var bRan atomic.Int32
+			_, _ = s.Delay("dep-b", 10*time.Millisecond, func(ctx context.Context) error {
+				bRan.Add(1)
+				return nil
+			}, WithDependsOn(DependencyFailureContinue, "dep-a"))
 
-		s.Cancel("dep-a")
-		close(block)
-		time.Sleep(150 * time.Millisecond)
+			s.Cancel("dep-a")
+			close(block)
+			time.Sleep(150 * time.Millisecond)
 
-		if bRan.Load() != 1 {
-			t.Fatalf("expected dep-b to run once (Continue policy), ran %d times", bRan.Load())
-		}
+			if bRan.Load() != 1 {
+				t.Fatalf("expected dep-b to run once (Continue policy), ran %d times", bRan.Load())
+			}
+		})
 	})
 }
 
@@ -2100,80 +1844,84 @@ func TestCancelDependencyNotifiesDependents(t *testing.T) {
 // TestTriggerNowCompletedDelayJob verifies that TriggerNow returns an error
 // when called on a delay job that has already completed (one-shot semantics).
 func TestTriggerNowCompletedDelayJob(t *testing.T) {
-	s := New(WithWorkers(2))
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		s := New(WithWorkers(2))
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
 
-	done := make(chan struct{})
-	_, err := s.Delay("one-shot", 0, func(ctx context.Context) error {
-		close(done)
-		return nil
+		done := make(chan struct{})
+		_, err := s.Delay("one-shot", 0, func(ctx context.Context) error {
+			close(done)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("Delay: %v", err)
+		}
+
+		select {
+		case <-done:
+		case <-time.After(500 * time.Millisecond):
+			t.Fatal("one-shot job did not complete in time")
+		}
+		// Allow state transition to propagate.
+		time.Sleep(20 * time.Millisecond)
+
+		if err := s.TriggerNow("one-shot"); err == nil {
+			t.Fatal("expected error when calling TriggerNow on a completed delay job")
+		}
 	})
-	if err != nil {
-		t.Fatalf("Delay: %v", err)
-	}
-
-	select {
-	case <-done:
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("one-shot job did not complete in time")
-	}
-	// Allow state transition to propagate.
-	time.Sleep(20 * time.Millisecond)
-
-	if err := s.TriggerNow("one-shot"); err == nil {
-		t.Fatal("expected error when calling TriggerNow on a completed delay job")
-	}
 }
 
 // TestBackpressureReleasesRunningFlag verifies that when a job with SerialQueue
 // overlap policy is dropped due to backpressure, the running flag is released
 // so the job can be dispatched again on its next cycle.
 func TestBackpressureReleasesRunningFlag(t *testing.T) {
-	// Block the single worker so the queue fills immediately.
-	block := make(chan struct{})
-	s := New(WithWorkers(1), WithQueueSize(1), WithBackpressure(BackpressureConfig{Policy: BackpressureDrop}))
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		// Block the single worker so the queue fills immediately.
+		block := make(chan struct{})
+		s := New(WithWorkers(1), WithQueueSize(1), WithBackpressure(BackpressureConfig{Policy: BackpressureDrop}))
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
 
-	blocker := make(chan struct{})
-	_, err := s.Delay("blocker", 0, func(ctx context.Context) error {
-		close(blocker)
-		// Block until the test releases us or the scheduler shuts down.
-		select {
-		case <-block:
-		case <-ctx.Done():
+		blocker := make(chan struct{})
+		_, err := s.Delay("blocker", 0, func(ctx context.Context) error {
+			close(blocker)
+			// Block until the test releases us or the scheduler shuts down.
+			select {
+			case <-block:
+			case <-ctx.Done():
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("Delay blocker: %v", err)
 		}
-		return nil
+
+		// Wait until blocker is actually running, occupying the one worker slot.
+		select {
+		case <-blocker:
+		case <-time.After(500 * time.Millisecond):
+			t.Fatal("blocker did not start")
+		}
+
+		// Now add a SerialQueue cron job whose first dispatch will hit backpressure.
+		var runs atomic.Int32
+		_, err = s.AddCron("serial-job", "@every 20ms", func(ctx context.Context) error {
+			runs.Add(1)
+			return nil
+		}, WithOverlapPolicy(SerialQueue))
+		if err != nil {
+			t.Fatalf("AddCron: %v", err)
+		}
+
+		// Unblock the worker; serial-job should now be dispatchable.
+		close(block)
+
+		time.Sleep(200 * time.Millisecond)
+		if runs.Load() == 0 {
+			t.Fatal("serial-job never executed after backpressure was released; running flag may be stuck")
+		}
 	})
-	if err != nil {
-		t.Fatalf("Delay blocker: %v", err)
-	}
-
-	// Wait until blocker is actually running, occupying the one worker slot.
-	select {
-	case <-blocker:
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("blocker did not start")
-	}
-
-	// Now add a SerialQueue cron job whose first dispatch will hit backpressure.
-	var runs atomic.Int32
-	_, err = s.AddCron("serial-job", "@every 20ms", func(ctx context.Context) error {
-		runs.Add(1)
-		return nil
-	}, WithOverlapPolicy(SerialQueue))
-	if err != nil {
-		t.Fatalf("AddCron: %v", err)
-	}
-
-	// Unblock the worker; serial-job should now be dispatchable.
-	close(block)
-
-	time.Sleep(200 * time.Millisecond)
-	if runs.Load() == 0 {
-		t.Fatal("serial-job never executed after backpressure was released; running flag may be stuck")
-	}
 }
 
 // TestDLQDeleteRemovesFromOrderSlice verifies that Delete() keeps the order
@@ -2256,94 +2004,98 @@ func TestDLQListReturnsInsertionOrderAndCopies(t *testing.T) {
 // restored from a persistent store even if they are listed before their
 // dependency targets.
 func TestLoadPersistedTwoPass(t *testing.T) {
-	store := NewMemoryStore()
+	synctest.Test(t, func(t *testing.T) {
+		store := NewMemoryStore()
 
-	// Persist dep-b (depends on dep-a) BEFORE dep-a so that a naive
-	// single-pass loader would fail (dep-a not yet registered).
-	_ = store.Save(StoredJob{
-		ID:               "dep-b",
-		TaskName:         "task-b",
-		RunAt:            time.Now().Add(10 * time.Millisecond),
-		Dependencies:     []JobID{"dep-a"},
-		DependencyPolicy: DependencyFailureSkip,
+		// Persist dep-b (depends on dep-a) BEFORE dep-a so that a naive
+		// single-pass loader would fail (dep-a not yet registered).
+		_ = store.Save(StoredJob{
+			ID:               "dep-b",
+			TaskName:         "task-b",
+			RunAt:            time.Now().Add(10 * time.Millisecond),
+			Dependencies:     []JobID{"dep-a"},
+			DependencyPolicy: DependencyFailureSkip,
+		})
+		_ = store.Save(StoredJob{
+			ID:       "dep-a",
+			TaskName: "task-a",
+			RunAt:    time.Now().Add(10 * time.Millisecond),
+		})
+
+		var aRan, bRan atomic.Int32
+		s := New(WithWorkers(2), WithStore(store))
+		if err := s.RegisterTask("task-a", func(ctx context.Context) error { aRan.Add(1); return nil }); err != nil {
+			t.Fatalf("RegisterTask task-a: %v", err)
+		}
+		if err := s.RegisterTask("task-b", func(ctx context.Context) error { bRan.Add(1); return nil }); err != nil {
+			t.Fatalf("RegisterTask task-b: %v", err)
+		}
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
+
+		time.Sleep(300 * time.Millisecond)
+
+		if aRan.Load() == 0 {
+			t.Fatal("dep-a (no dependencies) was not restored and executed")
+		}
+		if bRan.Load() == 0 {
+			t.Fatal("dep-b (with dep-a dependency) was not restored and executed")
+		}
 	})
-	_ = store.Save(StoredJob{
-		ID:       "dep-a",
-		TaskName: "task-a",
-		RunAt:    time.Now().Add(10 * time.Millisecond),
-	})
-
-	var aRan, bRan atomic.Int32
-	s := New(WithWorkers(2), WithStore(store))
-	if err := s.RegisterTask("task-a", func(ctx context.Context) error { aRan.Add(1); return nil }); err != nil {
-		t.Fatalf("RegisterTask task-a: %v", err)
-	}
-	if err := s.RegisterTask("task-b", func(ctx context.Context) error { bRan.Add(1); return nil }); err != nil {
-		t.Fatalf("RegisterTask task-b: %v", err)
-	}
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
-
-	time.Sleep(300 * time.Millisecond)
-
-	if aRan.Load() == 0 {
-		t.Fatal("dep-a (no dependencies) was not restored and executed")
-	}
-	if bRan.Load() == 0 {
-		t.Fatal("dep-b (with dep-a dependency) was not restored and executed")
-	}
 }
 
 func TestDependencyFailureSkipDelayJobMarkedFailed(t *testing.T) {
-	s := New(WithWorkers(2))
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		s := New(WithWorkers(2))
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
 
-	depRan := make(chan struct{}, 1)
+		depRan := make(chan struct{}, 1)
 
-	// dep-a always fails.
-	_, err := s.Delay("dep-a", 10*time.Millisecond, func(ctx context.Context) error {
-		depRan <- struct{}{}
-		return errors.New("dep failure")
-	}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
-	if err != nil {
-		t.Fatalf("dep-a: %v", err)
-	}
+		// dep-a always fails.
+		_, err := s.Delay("dep-a", 10*time.Millisecond, func(ctx context.Context) error {
+			depRan <- struct{}{}
+			return errors.New("dep failure")
+		}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
+		if err != nil {
+			t.Fatalf("dep-a: %v", err)
+		}
 
-	// dep-b skips execution when dep-a fails.
-	executed := make(chan struct{}, 1)
-	_, err = s.Delay("dep-b", 10*time.Millisecond, func(ctx context.Context) error {
-		executed <- struct{}{}
-		return nil
-	}, WithDependsOn(DependencyFailureSkip, "dep-a"))
-	if err != nil {
-		t.Fatalf("dep-b: %v", err)
-	}
+		// dep-b skips execution when dep-a fails.
+		executed := make(chan struct{}, 1)
+		_, err = s.Delay("dep-b", 10*time.Millisecond, func(ctx context.Context) error {
+			executed <- struct{}{}
+			return nil
+		}, WithDependsOn(DependencyFailureSkip, "dep-a"))
+		if err != nil {
+			t.Fatalf("dep-b: %v", err)
+		}
 
-	// Wait for dep-a to run.
-	select {
-	case <-depRan:
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("dep-a did not run")
-	}
+		// Wait for dep-a to run.
+		select {
+		case <-depRan:
+		case <-time.After(500 * time.Millisecond):
+			t.Fatal("dep-a did not run")
+		}
 
-	// dep-b must NOT execute.
-	select {
-	case <-executed:
-		t.Fatal("dep-b should not have executed when DependencyFailureSkip")
-	case <-time.After(200 * time.Millisecond):
-	}
+		// dep-b must NOT execute.
+		select {
+		case <-executed:
+			t.Fatal("dep-b should not have executed when DependencyFailureSkip")
+		case <-time.After(200 * time.Millisecond):
+		}
 
-	// dep-b must be marked as failed (not limbo).
-	time.Sleep(50 * time.Millisecond)
-	status, ok := s.Status("dep-b")
-	if !ok {
-		// If the job was cleaned up from s.jobs that is also acceptable.
-		return
-	}
-	if status.State != JobStateFailed {
-		t.Fatalf("expected dep-b state=failed, got %s", status.State)
-	}
+		// dep-b must be marked as failed (not limbo).
+		time.Sleep(50 * time.Millisecond)
+		status, ok := s.Status("dep-b")
+		if !ok {
+			// If the job was cleaned up from s.jobs that is also acceptable.
+			return
+		}
+		if status.State != JobStateFailed {
+			t.Fatalf("expected dep-b state=failed, got %s", status.State)
+		}
+	})
 }
 
 // TestDependencyRunsAfterDependencyRetrySuccess verifies that a dependent job
@@ -2397,28 +2149,30 @@ func TestDependencyRunsAfterDependencyRetrySuccess(t *testing.T) {
 }
 
 func TestDelayTriggerNowInvalidatesPreviousSchedule(t *testing.T) {
-	s := New(WithWorkers(1))
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		s := New(WithWorkers(1))
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
 
-	var runs atomic.Int32
-	_, err := s.Delay("trigger-once", 120*time.Millisecond, func(ctx context.Context) error {
-		runs.Add(1)
-		return nil
+		var runs atomic.Int32
+		_, err := s.Delay("trigger-once", 120*time.Millisecond, func(ctx context.Context) error {
+			runs.Add(1)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("delay: %v", err)
+		}
+
+		time.Sleep(20 * time.Millisecond)
+		if err := s.TriggerNow("trigger-once"); err != nil {
+			t.Fatalf("trigger now: %v", err)
+		}
+
+		time.Sleep(220 * time.Millisecond)
+		if got := runs.Load(); got != 1 {
+			t.Fatalf("expected exactly 1 execution after TriggerNow, got %d", got)
+		}
 	})
-	if err != nil {
-		t.Fatalf("delay: %v", err)
-	}
-
-	time.Sleep(20 * time.Millisecond)
-	if err := s.TriggerNow("trigger-once"); err != nil {
-		t.Fatalf("trigger now: %v", err)
-	}
-
-	time.Sleep(220 * time.Millisecond)
-	if got := runs.Load(); got != 1 {
-		t.Fatalf("expected exactly 1 execution after TriggerNow, got %d", got)
-	}
 }
 
 func TestAddJobRejectsDependencyCycle(t *testing.T) {
@@ -2449,36 +2203,38 @@ func TestAddJobRejectsDependencyCycle(t *testing.T) {
 }
 
 func TestCronTriggerNowKeepsNextScheduledRun(t *testing.T) {
-	s := New(WithWorkers(1))
-	s.Start()
-	defer func() { _ = s.Stop(t.Context()) }()
+	synctest.Test(t, func(t *testing.T) {
+		s := New(WithWorkers(1))
+		s.Start()
+		defer func() { _ = s.Stop(t.Context()) }()
 
-	runs := make(chan time.Time, 4)
-	_, err := s.AddCron("cron-trigger", "* * * * * *", func(ctx context.Context) error {
-		runs <- time.Now()
-		return nil
+		runs := make(chan time.Time, 4)
+		_, err := s.AddCron("cron-trigger", "* * * * * *", func(ctx context.Context) error {
+			runs <- time.Now()
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("add cron: %v", err)
+		}
+
+		time.Sleep(150 * time.Millisecond)
+		if err := s.TriggerNow("cron-trigger"); err != nil {
+			t.Fatalf("trigger now: %v", err)
+		}
+
+		select {
+		case <-runs:
+		case <-time.After(300 * time.Millisecond):
+			t.Fatal("expected immediate triggered cron run")
+		}
+
+		select {
+		case <-runs:
+			// Expected: normal cron schedule should still run.
+		case <-time.After(1500 * time.Millisecond):
+			t.Fatal("expected next cron-scheduled run after TriggerNow")
+		}
 	})
-	if err != nil {
-		t.Fatalf("add cron: %v", err)
-	}
-
-	time.Sleep(150 * time.Millisecond)
-	if err := s.TriggerNow("cron-trigger"); err != nil {
-		t.Fatalf("trigger now: %v", err)
-	}
-
-	select {
-	case <-runs:
-	case <-time.After(300 * time.Millisecond):
-		t.Fatal("expected immediate triggered cron run")
-	}
-
-	select {
-	case <-runs:
-		// Expected: normal cron schedule should still run.
-	case <-time.After(1500 * time.Millisecond):
-		t.Fatal("expected next cron-scheduled run after TriggerNow")
-	}
 }
 
 func TestReplaceExistingWithInvalidCycleKeepsOriginalJob(t *testing.T) {
@@ -2906,52 +2662,12 @@ func TestTerminalJobPersistenceCleanup(t *testing.T) {
 				if runs != tt.wantRuns || dependentRuns != 1 {
 					t.Errorf("job runs = %d, dependent runs = %d; want %d and 1", runs, dependentRuns, tt.wantRuns)
 				}
-				diagnostic := "scheduler terminal job cleanup failed"
-				if tt.wantStored != 0 {
-					if strings.Count(output.String(), diagnostic) != 1 ||
-						!strings.Contains(output.String(), `"job_id":"terminal"`) ||
-						!strings.Contains(output.String(), `"operation":"delete"`) ||
-						!strings.Contains(output.String(), `"failure_code":"scheduler_failure"`) || strings.Contains(output.String(), "test terminal delete failure") {
-						t.Errorf("missing cleanup diagnostic: %s", output.String())
-					}
-				} else if strings.Contains(output.String(), diagnostic) {
-					t.Errorf("unexpected cleanup diagnostic: %s", output.String())
-				}
+				assertTerminalDiagnostic(t, output.String(), tt.wantStored != 0)
 			})
 		})
 	}
 
-	t.Run("replacement while old job is running", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			store := &terminalDeleteStore{MemoryStore: NewMemoryStore()}
-			s := New(WithWorkers(1), WithStore(store))
-			started, release := make(chan struct{}), make(chan struct{})
-			s.Start()
-			if _, err := s.Schedule(id, time.Now(), func(context.Context) error {
-				close(started)
-				<-release
-				return nil
-			}, WithTaskName("old-task"), WithMaxRuns(1)); err != nil {
-				t.Fatal(err)
-			}
-			<-started
-			_, replaceErr := s.Schedule(id, time.Now().Add(time.Hour), func(context.Context) error {
-				return nil
-			}, ReplaceExisting(), WithTaskName("replacement-task"))
-			close(release)
-			if replaceErr != nil {
-				t.Fatal(replaceErr)
-			}
-			synctest.Wait()
-			if err := s.Stop(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			stored, err := store.List()
-			if err != nil || len(stored) != 1 || stored[0].TaskName != "replacement-task" || store.calls != 1 {
-				t.Errorf("stored = %+v, error = %v, delete calls = %d; want only replacement and its predecessor's cancellation", stored, err, store.calls)
-			}
-		})
-	})
+	t.Run("replacement while old job is running", checkTerminalReplacement)
 }
 
 func TestContinuePolicyWaitsForOtherDependencies(t *testing.T) {
@@ -3416,5 +3132,368 @@ func TestExecutorRechecksQueuedTask(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func assertTerminalDiagnostic(t *testing.T, output string, failed bool) {
+	t.Helper()
+	diagnostic := "scheduler terminal job cleanup failed"
+	if failed {
+		if strings.Count(output, diagnostic) != 1 ||
+			!strings.Contains(output, `"job_id":"terminal"`) ||
+			!strings.Contains(output, `"operation":"delete"`) ||
+			!strings.Contains(output, `"failure_code":"scheduler_failure"`) || strings.Contains(output, "test terminal delete failure") {
+			t.Errorf("missing cleanup diagnostic: %s", output)
+		}
+	} else if strings.Contains(output, diagnostic) {
+		t.Errorf("unexpected cleanup diagnostic: %s", output)
+	}
+}
+
+func checkTerminalReplacement(t *testing.T) {
+	const id JobID = "terminal"
+	synctest.Test(t, func(t *testing.T) {
+		store := &terminalDeleteStore{MemoryStore: NewMemoryStore()}
+		s := New(WithWorkers(1), WithStore(store))
+		started, release := make(chan struct{}), make(chan struct{})
+		s.Start()
+		if _, err := s.Schedule(id, time.Now(), func(context.Context) error {
+			close(started)
+			<-release
+			return nil
+		}, WithTaskName("old-task"), WithMaxRuns(1)); err != nil {
+			t.Fatal(err)
+		}
+		<-started
+		_, replaceErr := s.Schedule(id, time.Now().Add(time.Hour), func(context.Context) error {
+			return nil
+		}, ReplaceExisting(), WithTaskName("replacement-task"))
+		close(release)
+		if replaceErr != nil {
+			t.Fatal(replaceErr)
+		}
+		synctest.Wait()
+		if err := s.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		stored, err := store.List()
+		if err != nil || len(stored) != 1 || stored[0].TaskName != "replacement-task" || store.calls != 1 {
+			t.Errorf("stored = %+v, error = %v, delete calls = %d; want only replacement and its predecessor's cancellation", stored, err, store.calls)
+		}
+	})
+}
+
+func checkDLQStore(t *testing.T) {
+	sched := New(
+		WithWorkers(1),
+		WithDeadLetterQueue(10),
+	)
+	sched.Start()
+	defer func() { _ = sched.Stop(t.Context()) }()
+
+	// Add a job that will fail
+	_, err := sched.Delay("fail-job", 0, func(ctx context.Context) error {
+		return fmt.Errorf("intentional failure")
+	}, WithRetryPolicy(RetryPolicy{MaxAttempts: 2}))
+	if err != nil {
+		t.Fatalf("Delay failed: %v", err)
+	}
+
+	// Wait for job to fail and be added to DLQ
+	synctest.Wait()
+
+	// Check DLQ size
+	size := sched.DeadLetterQueueSize()
+	if size != 1 {
+		t.Fatalf("expected DLQ size 1, got %d", size)
+	}
+
+	// Get the dead letter entry
+	entry, exists := sched.GetDeadLetter("fail-job")
+	if !exists {
+		t.Fatal("expected dead letter entry to exist")
+	}
+	if entry.JobID != "fail-job" {
+		t.Fatalf("expected job ID 'fail-job', got %s", entry.JobID)
+	}
+	if entry.Error == nil || entry.Error.Error() != "intentional failure" {
+		t.Fatalf("expected error 'intentional failure', got %v", entry.Error)
+	}
+	if entry.Attempts != 2 {
+		t.Fatalf("expected 2 attempts, got %d", entry.Attempts)
+	}
+}
+
+func checkDLQList(t *testing.T) {
+	sched := New(
+		WithWorkers(1),
+		WithDeadLetterQueue(10),
+	)
+	sched.Start()
+	defer func() { _ = sched.Stop(t.Context()) }()
+
+	// Add multiple failing jobs
+	for i := 0; i < 3; i++ {
+		jobID := fmt.Sprintf("fail-job-%d", i)
+		_, err := sched.Delay(JobID(jobID), 0, func(ctx context.Context) error {
+			return fmt.Errorf("failure %d", i)
+		}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
+		if err != nil {
+			t.Fatalf("Delay failed: %v", err)
+		}
+	}
+
+	// Wait for all jobs to fail
+	synctest.Wait()
+
+	// List all entries
+	entries := sched.ListDeadLetters()
+	if len(entries) != 3 {
+		t.Fatalf("expected 3 DLQ entries, got %d", len(entries))
+	}
+}
+
+func checkDLQDelete(t *testing.T) {
+	sched := New(
+		WithWorkers(1),
+		WithDeadLetterQueue(10),
+	)
+	sched.Start()
+	defer func() { _ = sched.Stop(t.Context()) }()
+
+	// Add a failing job
+	_, err := sched.Delay("fail-job", 0, func(ctx context.Context) error {
+		return fmt.Errorf("intentional failure")
+	}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
+	if err != nil {
+		t.Fatalf("Delay failed: %v", err)
+	}
+
+	synctest.Wait()
+
+	// Verify entry exists
+	if sched.DeadLetterQueueSize() != 1 {
+		t.Fatal("expected DLQ size 1")
+	}
+
+	// Delete the entry
+	deleted := sched.DeleteDeadLetter("fail-job")
+	if !deleted {
+		t.Fatal("expected delete to return true")
+	}
+
+	// Verify entry is gone
+	if sched.DeadLetterQueueSize() != 0 {
+		t.Fatal("expected DLQ size 0 after delete")
+	}
+}
+
+func checkDLQClear(t *testing.T) {
+	sched := New(
+		WithWorkers(1),
+		WithDeadLetterQueue(10),
+	)
+	sched.Start()
+	defer func() { _ = sched.Stop(t.Context()) }()
+
+	// Add multiple failing jobs
+	for i := 0; i < 5; i++ {
+		jobID := fmt.Sprintf("fail-job-%d", i)
+		_, err := sched.Delay(JobID(jobID), 0, func(ctx context.Context) error {
+			return fmt.Errorf("failure")
+		}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
+		if err != nil {
+			t.Fatalf("Delay failed: %v", err)
+		}
+	}
+
+	synctest.Wait()
+
+	// Verify entries exist
+	if sched.DeadLetterQueueSize() != 5 {
+		t.Fatalf("expected DLQ size 5, got %d", sched.DeadLetterQueueSize())
+	}
+
+	// Clear all entries
+	cleared := sched.ClearDeadLetters()
+	if cleared != 5 {
+		t.Fatalf("expected to clear 5 entries, got %d", cleared)
+	}
+
+	// Verify all entries are gone
+	if sched.DeadLetterQueueSize() != 0 {
+		t.Fatal("expected DLQ size 0 after clear")
+	}
+}
+
+func checkDLQRequeue(t *testing.T) {
+	sched := New(
+		WithWorkers(1),
+		WithDeadLetterQueue(10),
+	)
+	sched.Start()
+	defer func() { _ = sched.Stop(t.Context()) }()
+
+	var executed atomic.Int32
+
+	// Add a failing job
+	_, err := sched.Delay("fail-job", 0, func(ctx context.Context) error {
+		return fmt.Errorf("intentional failure")
+	}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
+	if err != nil {
+		t.Fatalf("Delay failed: %v", err)
+	}
+
+	synctest.Wait()
+
+	// Verify entry in DLQ
+	if sched.DeadLetterQueueSize() != 1 {
+		t.Fatal("expected DLQ size 1")
+	}
+
+	// Requeue with a working task
+	_, err = sched.RequeueDeadLetter("fail-job", func(ctx context.Context) error {
+		executed.Add(1)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("RequeueDeadLetter failed: %v", err)
+	}
+
+	// Wait for requeued job to execute
+	synctest.Wait()
+
+	// Verify job executed
+	if executed.Load() != 1 {
+		t.Fatalf("expected 1 execution, got %d", executed.Load())
+	}
+
+	// Verify entry removed from DLQ
+	if sched.DeadLetterQueueSize() != 0 {
+		t.Fatalf("expected DLQ size 0 after requeue, got %d", sched.DeadLetterQueueSize())
+	}
+}
+
+func checkDLQFailedRequeue(t *testing.T) {
+	sched := New(
+		WithWorkers(1),
+		WithDeadLetterQueue(10),
+	)
+	sched.Start()
+	defer func() { _ = sched.Stop(t.Context()) }()
+
+	_, err := sched.Delay("fail-keep", 0, func(ctx context.Context) error {
+		return fmt.Errorf("intentional failure")
+	}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
+	if err != nil {
+		t.Fatalf("Delay failed: %v", err)
+	}
+
+	synctest.Wait()
+
+	if sched.DeadLetterQueueSize() != 1 {
+		t.Fatalf("expected DLQ size 1, got %d", sched.DeadLetterQueueSize())
+	}
+
+	_, err = sched.RequeueDeadLetter("fail-keep", nil)
+	if !errors.Is(err, ErrTaskNil) {
+		t.Fatalf("expected ErrTaskNil, got %v", err)
+	}
+
+	if sched.DeadLetterQueueSize() != 1 {
+		t.Fatalf("expected DLQ entry preserved after failed requeue, got size %d", sched.DeadLetterQueueSize())
+	}
+	if _, ok := sched.GetDeadLetter("fail-keep"); !ok {
+		t.Fatal("expected fail-keep to remain in DLQ")
+	}
+}
+
+func checkDLQEviction(t *testing.T) {
+	sched := New(
+		WithWorkers(1),
+		WithDeadLetterQueue(3), // Max 3 entries
+	)
+	sched.Start()
+	defer func() { _ = sched.Stop(t.Context()) }()
+
+	// Add 5 failing jobs (should keep only 3)
+	for i := 0; i < 5; i++ {
+		jobID := fmt.Sprintf("fail-job-%d", i)
+		_, err := sched.Delay(JobID(jobID), 0, func(ctx context.Context) error {
+			return fmt.Errorf("failure")
+		}, WithRetryPolicy(RetryPolicy{MaxAttempts: 1}))
+		if err != nil {
+			t.Fatalf("Delay failed: %v", err)
+		}
+		synctest.Wait()
+	}
+
+	// Verify max size is enforced
+	size := sched.DeadLetterQueueSize()
+	if size != 3 {
+		t.Fatalf("expected DLQ size 3 (max), got %d", size)
+	}
+	for i := range 5 {
+		_, present := sched.GetDeadLetter(JobID(fmt.Sprintf("fail-job-%d", i)))
+		if present != (i >= 2) {
+			t.Fatalf("entry %d present=%t, want the last three entries", i, present)
+		}
+	}
+}
+
+func checkDLQDisabled(t *testing.T) {
+	sched := New(WithWorkers(1))
+	sched.Start()
+	defer func() { _ = sched.Stop(t.Context()) }()
+
+	// All DLQ operations should return nil/false/0
+	if sched.DeadLetterQueueSize() != 0 {
+		t.Fatal("expected size 0 when DLQ disabled")
+	}
+	if sched.ListDeadLetters() != nil {
+		t.Fatal("expected nil when DLQ disabled")
+	}
+	if _, ok := sched.GetDeadLetter("test"); ok {
+		t.Fatal("expected false when DLQ disabled")
+	}
+	if sched.DeleteDeadLetter("test") {
+		t.Fatal("expected false when DLQ disabled")
+	}
+	if sched.ClearDeadLetters() != 0 {
+		t.Fatal("expected 0 when DLQ disabled")
+	}
+}
+
+func checkDLQCallback(t *testing.T) {
+	sched := New(
+		WithWorkers(1),
+		WithDeadLetterQueue(10),
+	)
+	sched.Start()
+	defer func() { _ = sched.Stop(t.Context()) }()
+
+	var callbackCalled atomic.Bool
+
+	// Add a failing job with legacy callback
+	_, err := sched.Delay("fail-job", 0, func(ctx context.Context) error {
+		return fmt.Errorf("intentional failure")
+	},
+		WithRetryPolicy(RetryPolicy{MaxAttempts: 1}),
+		WithDeadLetter(func(ctx context.Context, id JobID, err error) {
+			callbackCalled.Store(true)
+		}),
+	)
+	if err != nil {
+		t.Fatalf("Delay failed: %v", err)
+	}
+
+	synctest.Wait()
+
+	// Verify both DLQ and callback were triggered
+	if sched.DeadLetterQueueSize() != 1 {
+		t.Fatal("expected DLQ size 1")
+	}
+	if !callbackCalled.Load() {
+		t.Fatal("expected legacy callback to be called")
 	}
 }

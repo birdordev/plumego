@@ -105,14 +105,7 @@ func (s *Scheduler) dispatch(j *job) {
 	// Handle backpressure based on configured policy
 	switch s.backpressure.Policy {
 	case BackpressureDrop:
-		// Default behavior: try to send, drop if full
-		select {
-		case s.workCh <- req:
-			s.stats.incQueued()
-		case <-s.stopCh:
-		default:
-			s.handleBackpressure(j)
-		}
+		s.tryEnqueue(req)
 
 	case BackpressureBlock:
 		// Block indefinitely until space is available
@@ -124,14 +117,7 @@ func (s *Scheduler) dispatch(j *job) {
 
 	case BackpressureBlockTimeout:
 		if s.backpressure.Timeout <= 0 {
-			// No timeout configured — fall back to non-blocking drop.
-			select {
-			case s.workCh <- req:
-				s.stats.incQueued()
-			case <-s.stopCh:
-			default:
-				s.handleBackpressure(j)
-			}
+			s.tryEnqueue(req)
 		} else {
 			timer := time.NewTimer(s.backpressure.Timeout)
 			defer timer.Stop()
@@ -143,6 +129,16 @@ func (s *Scheduler) dispatch(j *job) {
 			case <-s.stopCh:
 			}
 		}
+	}
+}
+
+func (s *Scheduler) tryEnqueue(req *runRequest) {
+	select {
+	case s.workCh <- req:
+		s.stats.incQueued()
+	case <-s.stopCh:
+	default:
+		s.handleBackpressure(req.job)
 	}
 }
 
@@ -254,17 +250,7 @@ func (s *Scheduler) execute(j *job, enqueuedAt time.Time) {
 	if lastErr != nil {
 		ctx = WithJobLastError(ctx, lastErr)
 	}
-	err := func() (err error) {
-		defer func() {
-			if recovered := recover(); recovered != nil {
-				if s.panicHandler != nil {
-					s.panicHandler(ctx, j.id, recovered)
-				}
-				err = errScheduledTaskPanic
-			}
-		}()
-		return j.fn(ctx)
-	}()
+	err := s.callTask(ctx, j)
 	cancel()
 
 	if j.options.OverlapPolicy == SkipIfRunning || j.options.OverlapPolicy == SerialQueue {
@@ -299,6 +285,22 @@ func (s *Scheduler) execute(j *job, enqueuedAt time.Time) {
 	if s.metricsSink != nil {
 		s.metricsSink.ObserveRun(j.id, elapsed, nil, queueDelay)
 	}
+	s.completeRun(j, start)
+}
+
+func (s *Scheduler) callTask(ctx context.Context, j *job) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			if s.panicHandler != nil {
+				s.panicHandler(ctx, j.id, recovered)
+			}
+			err = errScheduledTaskPanic
+		}
+	}()
+	return j.fn(ctx)
+}
+
+func (s *Scheduler) completeRun(j *job, start time.Time) {
 	s.mu.Lock()
 	if s.jobs[j.id] != j || j.canceled.Load() {
 		s.mu.Unlock()

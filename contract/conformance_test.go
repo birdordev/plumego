@@ -104,58 +104,133 @@ func externalContractGoFilePaths(repoRoot string) ([]string, error) {
 }
 
 func scanExternalContractGoFilePaths(repoRoot string) ([]string, error) {
+	// Keep directory walks and import parsing bounded even on large checkouts.
+	roots := conformanceScanRoots(repoRoot)
+	files := make([][]string, len(roots))
+	if err := scanInParallel(len(roots), func(i int) error {
+		paths, err := contractScanCandidates(repoRoot, roots[i])
+		files[i] = paths
+		return err
+	}); err != nil {
+		return nil, err
+	}
+
 	var paths []string
-	for _, root := range conformanceScanRoots(repoRoot) {
-		rootPath := filepath.Join(repoRoot, root)
-		info, err := os.Stat(rootPath)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return nil, err
+	for _, group := range files {
+		paths = append(paths, group...)
+	}
+	if err := scanInParallel(len(paths), func(i int) error {
+		usesContract, err := fileImportsPackage(paths[i], "github.com/birdordev/plumego/contract")
+		if !usesContract {
+			paths[i] = ""
 		}
-		if !info.IsDir() {
-			return paths, nil
-		}
-
-		err = filepath.WalkDir(rootPath, func(path string, d os.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				switch d.Name() {
-				case ".git", ".codex", "gatus", "node_modules", "vendor":
-					return filepath.SkipDir
-				}
-				if d.Name() == "testdata" || strings.HasPrefix(d.Name(), "testdata_") {
-					return filepath.SkipDir
-				}
-				if filepath.Base(path) == "contract" && filepath.Dir(path) == repoRoot {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-
-			usesContract, err := fileImportsPackage(path, "github.com/birdordev/plumego/contract")
-			if err != nil {
-				return err
-			}
-			if !usesContract {
-				return nil
-			}
-
-			paths = append(paths, path)
-			return nil
-		})
-		if err != nil {
-			return nil, err
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	matches := paths[:0]
+	for _, path := range paths {
+		if path != "" {
+			matches = append(matches, path)
 		}
 	}
-	sort.Strings(paths)
-	return paths, nil
+	sort.Strings(matches)
+	return matches, nil
+}
+
+// Each worker owns distinct indices. Check worker errors in a fixed order.
+func scanInParallel(count int, scan func(int) error) error {
+	workers := min(8, count)
+	errs := make([]error, workers)
+	var wg sync.WaitGroup
+	for worker := range workers {
+		wg.Go(func() {
+			for i := worker; i < count; i += workers {
+				if err := scan(i); err != nil {
+					errs[worker] = err
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func contractScanCandidates(repoRoot, root string) ([]string, error) {
+
+	rootPath := filepath.Join(repoRoot, root)
+	info, err := os.Stat(rootPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, nil
+	}
+
+	var paths []string
+	err = filepath.WalkDir(rootPath, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", ".codex", "gatus", "node_modules", "vendor":
+				return filepath.SkipDir
+			}
+			if d.Name() == "testdata" || strings.HasPrefix(d.Name(), "testdata_") {
+				return filepath.SkipDir
+			}
+			if filepath.Base(path) == "contract" && filepath.Dir(path) == repoRoot {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+
+		paths = append(paths, path)
+		return nil
+	})
+	return paths, err
+}
+
+func TestContractScanCandidates(t *testing.T) {
+	root := t.TempDir()
+	for path, src := range map[string]string{
+		"x/b.go":          "package sample\nimport alias \"github.com/birdordev/plumego/contract\"",
+		"x/a.go":          "package sample\nimport \"github.com/birdordev/plumego/contract\"",
+		"x/other.go":      "package sample",
+		"x/vendor/bad.go": "invalid",
+		"x/bad_test.go":   "invalid",
+	} {
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paths, err := scanExternalContractGoFilePaths(root)
+	if err != nil || len(paths) != 2 || filepath.Base(paths[0]) != "a.go" || filepath.Base(paths[1]) != "b.go" {
+		t.Fatalf("paths = %v, error = %v", paths, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "x", "broken.go"), []byte("invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanExternalContractGoFilePaths(root); err == nil {
+		t.Fatal("expected malformed import scan to fail")
+	}
 }
 
 func fileImportsPackage(path string, importPath string) (bool, error) {
