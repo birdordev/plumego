@@ -16,6 +16,7 @@ repo:
     preview: make validate-diff-dry
     source_contracts: make check
     complexity: make quality-check
+    history: make quality-history
     full_go: make gates
     root_and_references: make go-gates
     lint: make lint

@@ -127,23 +127,20 @@ func TestSafeMapCapacity(t *testing.T) {
 	}
 }
 
-func TestMergeFieldsKeepsExtraPrecedence(t *testing.T) {
-	got := mergeFields(Fields{
-		"base":     "yes",
-		"override": "base",
-	}, Fields{
-		"extra":    "yes",
-		"override": "extra",
-	})
-
-	for key, want := range (Fields{
-		"base":     "yes",
-		"extra":    "yes",
-		"override": "extra",
-	}) {
-		if got[key] != want {
-			t.Fatalf("mergeFields()[%s] = %v, want %v in %#v", key, got[key], want, got)
-		}
+func TestEntryOverridesAreScopedToOneCall(t *testing.T) {
+	logger := New()
+	child := logger.WithFields(Fields{"scope": "child", "override": "base"})
+	child.Info("first", Fields{"extra": "yes", "override": "call"})
+	child.Info("second")
+	entries := logger.Entries()
+	if len(entries) != 2 {
+		t.Fatalf("captured %d entries, want 2", len(entries))
+	}
+	if got := entries[0].Fields; !reflect.DeepEqual(got, Fields{"scope": "child", "override": "call", "extra": "yes"}) {
+		t.Fatalf("first fields = %#v", got)
+	}
+	if got := entries[1].Fields; !reflect.DeepEqual(got, Fields{"scope": "child", "override": "base"}) {
+		t.Fatalf("override leaked into subsequent call: %#v", got)
 	}
 }
 

@@ -70,7 +70,7 @@ tests. Run `make cli-check` on its own to reproduce a CLI-only failure.
 
 `make check` refreshes `.local/quality/quality-report.json`. Use
 `make quality-report` to run only the Go source scan across the nine stable
-roots and the CLI. Each entry includes the function and source location.
+roots, the CLI and all `x/*` extensions. Each entry includes the function and source location.
 Review the following signals in context.
 
 - `branch_count` counts control-flow decisions, switch/select clauses and
@@ -81,12 +81,35 @@ Review the following signals in context.
   clock tests can intentionally use these calls.
 
 The scan skips generated files, test fixtures and vendored dependencies.
-Parsing and I/O errors fail the check. With a zero baseline, `make quality-check`
-(included in `make check`) fails on every `branch_count` finding and prints
-the location and count. The report is saved even on a threshold failure.
-Sleep and duplicate findings remain advisory. Compare reports
-between revisions using the same Go version, and retain the existing race,
-API, coverage and lint gates when simplifying a candidate.
+Parsing and I/O errors fail the check. `make quality-check` (included in
+`make check`) rejects all new functions with 20 or more decisions. Only
+existing extension functions listed in `specs/extension-complexity.json`
+have individual limits. Identity uses the file, receiver type and function
+name, so moving lines does not reset the limit. When simplifying a function,
+lower its recorded count or delete its entry below 20. Never increase a limit
+to silence a failure. The JSON report survives threshold failures.
+Sleep and duplicate findings remain advisory. Review duplicates in their
+ownership context, especially across independent extension families.
+Use the strict deprecation inventory check before removing compatibility APIs.
+
+### Gate throughput and history
+
+Reference vet and test run up to two modules concurrently, with separate
+Go commands for each module. Use `REFERENCE_JOBS=1 make gates` for serial
+execution, or choose a value from 1 through 8. After a failure, running
+modules finish and no new work is admitted. Use `GATE_TIMING=1 make gates`
+for per-module durations and cache counts. Top-level stages remain serial.
+
+Run `make quality-history` to summarize `.local/quality/history.jsonl`.
+The check, Go, CLI and full gate targets record durations and exit status.
+Checks also record finding counts. Completed `make performance` and
+`make performance-tail` comparisons retain their summaries and failures.
+Match platform, architecture, processor settings and job counts when
+comparing runs. A duration warning indicates a run over 125% of the median
+of the previous three to five successful samples. Warnings are advisory.
+Inspect the corresponding stage and cache counts before attributing a
+slowdown to code. Failed measurements stay visible and do not train the
+duration baseline. CI retains the reports as job artifacts.
 
 ### Cache permissions in a sandbox
 

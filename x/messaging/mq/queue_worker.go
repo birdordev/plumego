@@ -322,35 +322,14 @@ func (w *Worker) handleTask(task Task) {
 		return
 	}
 
-	if w.config.Deduper != nil {
-		key := w.dedupeKey(task)
-		if key != "" {
-			ctx, cancel := context.WithTimeout(w.runCtx, w.config.ShutdownTimeout)
-			completed, err := w.config.Deduper.IsCompleted(ctx, key)
-			cancel()
-			if err != nil {
-				if w.config.DedupeErrorHook != nil {
-					w.config.DedupeErrorHook(context.Background(), task, err)
-				}
-			} else if completed {
-				w.ackTask(task, false)
-				return
-			}
-		}
+	if w.ackDuplicate(task) {
+		return
 	}
-
-	now := time.Now()
 	totalDeadline := workerDeadline(task.CreatedAt, w.config.MaxTaskAge)
-	if !totalDeadline.IsZero() && !now.Before(totalDeadline) {
-		w.deadLetter(task, "task age limit exceeded")
-		return
-	}
 	queueDeadline := workerDeadline(task.AvailableAt, w.config.MaxQueueWait)
-	if !queueDeadline.IsZero() && !now.Before(queueDeadline) {
-		w.deadLetter(task, "task queue wait limit exceeded")
+	if w.rejectExpired(task, totalDeadline, queueDeadline) {
 		return
 	}
-
 	if w.config.BeginExecution == nil && task.MaxAttempts > 0 && task.Attempts > task.MaxAttempts {
 		w.deadLetter(task, "max attempts exceeded")
 		return
@@ -367,18 +346,49 @@ func (w *Worker) handleTask(task Task) {
 		return
 	}
 
-	if !w.confirmClaim(&task) {
+	if !w.confirmClaim(&task) || w.rejectExpired(task, totalDeadline, queueDeadline) {
 		return
 	}
-	now = time.Now()
+	w.executeClaim(task, handler, totalDeadline)
+}
+
+func (w *Worker) ackDuplicate(task Task) bool {
+	if w.config.Deduper == nil {
+		return false
+	}
+	key := w.dedupeKey(task)
+	if key == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(w.runCtx, w.config.ShutdownTimeout)
+	completed, err := w.config.Deduper.IsCompleted(ctx, key)
+	cancel()
+	if err != nil {
+		if w.config.DedupeErrorHook != nil {
+			w.config.DedupeErrorHook(context.Background(), task, err)
+		}
+		return false
+	}
+	if completed {
+		w.ackTask(task, false)
+	}
+	return completed
+}
+
+func (w *Worker) rejectExpired(task Task, totalDeadline, queueDeadline time.Time) bool {
+	now := time.Now()
 	if !totalDeadline.IsZero() && !now.Before(totalDeadline) {
 		w.deadLetter(task, "task age limit exceeded")
-		return
+		return true
 	}
 	if !queueDeadline.IsZero() && !now.Before(queueDeadline) {
 		w.deadLetter(task, "task queue wait limit exceeded")
-		return
+		return true
 	}
+	return false
+}
+
+func (w *Worker) executeClaim(task Task, handler TaskHandler, totalDeadline time.Time) {
 	deadline := totalDeadline
 	if w.config.TaskTimeout > 0 {
 		candidate := time.Now().Add(w.config.TaskTimeout)
@@ -394,42 +404,17 @@ func (w *Worker) handleTask(task Task) {
 		taskCtx, cancel = context.WithDeadline(w.runCtx, deadline)
 	}
 	if w.config.BeginExecution != nil {
-		startDeadline := time.Now().Add(w.config.ShutdownTimeout)
-		if !task.LeaseUntil.IsZero() {
-			startDeadline = minTime(task.LeaseUntil, startDeadline)
-		}
-		startCtx, finish := context.WithDeadline(taskCtx, startDeadline)
-		n, err := w.config.BeginExecution(startCtx, task)
-		startErr := startCtx.Err()
-		finish()
-		if errors.Is(err, ErrExecutionHandled) {
+		attempt, ok := w.startAttempt(taskCtx, task)
+		if !ok {
 			cancel()
 			return
 		}
-		if errors.Is(err, ErrClaimPaused) && startErr == nil {
-			releaseCtx, endRelease := context.WithTimeout(taskCtx, w.config.ShutdownTimeout)
-			w.finalizeTask(releaseCtx, task, "release", func() error {
-				return w.queue.Release(releaseCtx, task.ID, task.LeaseOwner, ReleaseOptions{
-					RetryAt: task.AvailableAt, Reason: "schedule claim paused", Now: time.Now(),
-				})
-			})
-			endRelease()
-			cancel()
-			return
-		}
-		if err != nil || startErr != nil {
-			if hook := w.config.FinalizationErrorHook; hook != nil && !errors.Is(err, ErrLeaseLost) {
-				hook(taskCtx, task.ID, "execution_start", errors.Join(err, startErr))
-			}
-			cancel()
-			return
-		}
-		if n <= 0 {
+		if attempt <= 0 {
 			cancel()
 			w.deadLetter(task, "max attempts exceeded")
 			return
 		}
-		task.ExecutionAttempts = n
+		task.ExecutionAttempts = attempt
 	}
 	var leaseLost atomic.Bool
 	leaseDone := make(chan struct{})
@@ -443,24 +428,7 @@ func (w *Worker) handleTask(task Task) {
 		close(leaseDone)
 	}
 
-	var err error
-	if taskCtx.Err() == nil && w.beginHandler(task) {
-		err = callTaskHandler(taskCtx, handler, task)
-		if err == nil && errors.Is(taskCtx.Err(), context.DeadlineExceeded) {
-			err = &TaskFailure{Kind: TaskFailureOutcomeUnknown}
-		}
-		if taskFailure(err).Kind == TaskFailureOutcomeUnknown && w.config.ResolveOutcome != nil && taskCtx.Err() == nil {
-			done, resolveErr := callOutcomeResolver(taskCtx, w.config.ResolveOutcome, task)
-			if resolveErr == nil && taskCtx.Err() == nil {
-				if done {
-					err = nil
-				} else {
-					err = &TaskFailure{Kind: TaskFailureTransient, Cause: err}
-				}
-			}
-		}
-		w.endHandler(task)
-	}
+	err := w.runTaskHandler(taskCtx, task, handler)
 	timedOut := errors.Is(taskCtx.Err(), context.DeadlineExceeded)
 	cancel()
 	<-leaseDone
@@ -482,6 +450,60 @@ func (w *Worker) handleTask(task Task) {
 	}
 
 	w.failTask(task, err)
+}
+
+func (w *Worker) startAttempt(taskCtx context.Context, task Task) (int, bool) {
+	startDeadline := time.Now().Add(w.config.ShutdownTimeout)
+	if !task.LeaseUntil.IsZero() {
+		startDeadline = minTime(task.LeaseUntil, startDeadline)
+	}
+	startCtx, finish := context.WithDeadline(taskCtx, startDeadline)
+	n, err := w.config.BeginExecution(startCtx, task)
+	startErr := startCtx.Err()
+	finish()
+	if errors.Is(err, ErrExecutionHandled) {
+		return 0, false
+	}
+	if errors.Is(err, ErrClaimPaused) && startErr == nil {
+		releaseCtx, endRelease := context.WithTimeout(taskCtx, w.config.ShutdownTimeout)
+		w.finalizeTask(releaseCtx, task, "release", func() error {
+			return w.queue.Release(releaseCtx, task.ID, task.LeaseOwner, ReleaseOptions{
+				RetryAt: task.AvailableAt, Reason: "schedule claim paused", Now: time.Now(),
+			})
+		})
+		endRelease()
+		return 0, false
+	}
+	if err != nil || startErr != nil {
+		if hook := w.config.FinalizationErrorHook; hook != nil && !errors.Is(err, ErrLeaseLost) {
+			hook(taskCtx, task.ID, "execution_start", errors.Join(err, startErr))
+		}
+		return 0, false
+	}
+
+	return n, true
+}
+
+func (w *Worker) runTaskHandler(taskCtx context.Context, task Task, handler TaskHandler) error {
+	var err error
+	if taskCtx.Err() == nil && w.beginHandler(task) {
+		err = callTaskHandler(taskCtx, handler, task)
+		if err == nil && errors.Is(taskCtx.Err(), context.DeadlineExceeded) {
+			err = &TaskFailure{Kind: TaskFailureOutcomeUnknown}
+		}
+		if taskFailure(err).Kind == TaskFailureOutcomeUnknown && w.config.ResolveOutcome != nil && taskCtx.Err() == nil {
+			done, resolveErr := callOutcomeResolver(taskCtx, w.config.ResolveOutcome, task)
+			if resolveErr == nil && taskCtx.Err() == nil {
+				if done {
+					err = nil
+				} else {
+					err = &TaskFailure{Kind: TaskFailureTransient, Cause: err}
+				}
+			}
+		}
+		w.endHandler(task)
+	}
+	return err
 }
 
 func workerDeadline(origin time.Time, interval time.Duration) time.Time {

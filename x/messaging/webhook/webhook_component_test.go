@@ -248,7 +248,7 @@ func TestInboundGitHubSuccessResponseShapeAndDedup(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("github status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
-	resp := decodeWebhookComponentData[inboundWebhookResponse](t, rec)
+	resp := decodeWebhookData[inboundWebhookResponse](t, rec)
 	if !resp.OK || resp.Provider != "github" || resp.Topic != "in.github.push" || resp.EventType != "push" || resp.DeliveryID != "delivery-1" || resp.Deduped || resp.BodyBytes != len(body) {
 		t.Fatalf("unexpected github response: %+v", resp)
 	}
@@ -259,7 +259,7 @@ func TestInboundGitHubSuccessResponseShapeAndDedup(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("github dedupe status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
-	resp = decodeWebhookComponentData[inboundWebhookResponse](t, rec)
+	resp = decodeWebhookData[inboundWebhookResponse](t, rec)
 	if !resp.OK || resp.Provider != "github" || resp.Topic != "" || !resp.Deduped || resp.BodyBytes != 0 {
 		t.Fatalf("unexpected github dedupe response: %+v", resp)
 	}
@@ -285,7 +285,7 @@ func TestInboundStripeSuccessResponseShapeAndDedup(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("stripe status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
-	resp := decodeWebhookComponentData[inboundWebhookResponse](t, rec)
+	resp := decodeWebhookData[inboundWebhookResponse](t, rec)
 	if !resp.OK || resp.Provider != "stripe" || resp.Topic != "in.stripe.payment_intent.succeeded" || resp.EventType != "payment_intent.succeeded" || resp.EventID != "evt_1" || resp.Deduped || resp.BodyBytes != len(body) {
 		t.Fatalf("unexpected stripe response: %+v", resp)
 	}
@@ -296,7 +296,7 @@ func TestInboundStripeSuccessResponseShapeAndDedup(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("stripe dedupe status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
-	resp = decodeWebhookComponentData[inboundWebhookResponse](t, rec)
+	resp = decodeWebhookData[inboundWebhookResponse](t, rec)
 	if !resp.OK || resp.Provider != "stripe" || resp.Topic != "" || !resp.Deduped || resp.BodyBytes != 0 {
 		t.Fatalf("unexpected stripe dedupe response: %+v", resp)
 	}
@@ -429,26 +429,6 @@ func signedStripeRequest(body []byte, secret string, now time.Time) *http.Reques
 	req := httptest.NewRequest(http.MethodPost, "/webhooks/stripe", bytes.NewReader(body))
 	req.Header.Set("Stripe-Signature", "t="+ts+",v1="+hex.EncodeToString(mac.Sum(nil)))
 	return req
-}
-
-func decodeWebhookComponentData[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
-	t.Helper()
-
-	var env struct {
-		Data json.RawMessage `json:"data"`
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&env); err != nil {
-		t.Fatalf("decode success envelope: %v", err)
-	}
-	if len(env.Data) == 0 {
-		t.Fatal("success envelope missing data")
-	}
-
-	var body T
-	if err := json.Unmarshal(env.Data, &body); err != nil {
-		t.Fatalf("decode success data: %v", err)
-	}
-	return body
 }
 
 func assertWebhookErrorCode(t *testing.T, rec *httptest.ResponseRecorder, status int, code, message string) {

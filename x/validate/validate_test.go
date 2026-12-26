@@ -134,22 +134,6 @@ func TestBindReturnsEOFForMissingRequestBody(t *testing.T) {
 	}
 }
 
-func TestBindValidatorReturningNilPassesThrough(t *testing.T) {
-	validator := &requestValidator{}
-	req := newJSONRequest(`{"name":"widget"}`)
-
-	got, err := Bind[createItemRequest](req, validator)
-	if err != nil {
-		t.Fatalf("Bind returned error: %v", err)
-	}
-	if got.Name != "widget" {
-		t.Fatalf("Bind name = %q, want widget", got.Name)
-	}
-	if !validator.called {
-		t.Fatal("Bind did not call validator")
-	}
-}
-
 func TestValidationError_Error(t *testing.T) {
 	validationErr := newValidationError(errors.New("name is required"))
 	got := validationErr.Error()

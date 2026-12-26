@@ -267,29 +267,9 @@ func (r *LocalAgentRegistry) Delete(ctx context.Context, id string, ver string) 
 // If some versions fail to update, it returns their errors. Retry with the
 // same user rating to refresh the aggregate without adding a second rating.
 func (r *LocalAgentRegistry) Rate(ctx context.Context, rating *Rating) error {
-	r.mu.Lock()
-
-	ratingsDir := filepath.Join(r.baseDir, rating.TargetID, "ratings")
-	if err := os.MkdirAll(ratingsDir, 0755); err != nil {
-		r.mu.Unlock()
-		return fmt.Errorf("failed to create ratings directory: %w", err)
+	if err := saveRating(&r.mu, r.baseDir, rating); err != nil {
+		return err
 	}
-
-	ratingPath := filepath.Join(ratingsDir, fmt.Sprintf("%s.json", rating.UserID))
-	data, err := json.MarshalIndent(rating, "", "  ")
-	if err != nil {
-		r.mu.Unlock()
-		return fmt.Errorf("failed to marshal rating: %w", err)
-	}
-
-	if err := os.WriteFile(ratingPath, data, 0644); err != nil {
-		r.mu.Unlock()
-		return fmt.Errorf("failed to write rating: %w", err)
-	}
-
-	r.mu.Unlock()
-
-	// Update aggregate rating (unlocked, so it can acquire its own locks)
 	return r.updateAggregateRating(ctx, rating.TargetID)
 }
 
@@ -715,29 +695,9 @@ func (r *LocalWorkflowRegistry) Delete(ctx context.Context, id string, ver strin
 // If some versions fail to update, it returns their errors. Retry with the
 // same user rating to refresh the aggregate without adding a second rating.
 func (r *LocalWorkflowRegistry) Rate(ctx context.Context, rating *Rating) error {
-	r.mu.Lock()
-
-	ratingsDir := filepath.Join(r.baseDir, rating.TargetID, "ratings")
-	if err := os.MkdirAll(ratingsDir, 0755); err != nil {
-		r.mu.Unlock()
-		return fmt.Errorf("failed to create ratings directory: %w", err)
+	if err := saveRating(&r.mu, r.baseDir, rating); err != nil {
+		return err
 	}
-
-	ratingPath := filepath.Join(ratingsDir, fmt.Sprintf("%s.json", rating.UserID))
-	data, err := json.MarshalIndent(rating, "", "  ")
-	if err != nil {
-		r.mu.Unlock()
-		return fmt.Errorf("failed to marshal rating: %w", err)
-	}
-
-	if err := os.WriteFile(ratingPath, data, 0644); err != nil {
-		r.mu.Unlock()
-		return fmt.Errorf("failed to write rating: %w", err)
-	}
-
-	r.mu.Unlock()
-
-	// Update aggregate rating (unlocked, so it can acquire its own locks)
 	return r.updateAggregateRating(ctx, rating.TargetID)
 }
 
@@ -823,4 +783,24 @@ func (r *LocalWorkflowRegistry) updateAggregateRating(ctx context.Context, workf
 	}
 
 	return errors.Join(failures...)
+}
+
+func saveRating(mu *sync.RWMutex, baseDir string, rating *Rating) error {
+	mu.Lock()
+	defer mu.Unlock()
+	ratingsDir := filepath.Join(baseDir, rating.TargetID, "ratings")
+	if err := os.MkdirAll(ratingsDir, 0755); err != nil {
+		return fmt.Errorf("failed to create ratings directory: %w", err)
+	}
+
+	ratingPath := filepath.Join(ratingsDir, fmt.Sprintf("%s.json", rating.UserID))
+	data, err := json.MarshalIndent(rating, "", "  ")
+	if err != nil {
+		return fmt.Errorf("failed to marshal rating: %w", err)
+	}
+
+	if err := os.WriteFile(ratingPath, data, 0644); err != nil {
+		return fmt.Errorf("failed to write rating: %w", err)
+	}
+	return nil
 }

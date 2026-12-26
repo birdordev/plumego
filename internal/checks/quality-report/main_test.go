@@ -42,13 +42,55 @@ func TestComplexityGate(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out strings.Builder
-		err = checkComplexity(rows, &out)
+		err = checkComplexity(rows, &out, nil)
 		if n < 20 {
 			if err != nil || out.Len() != 0 {
 				t.Fatalf("below threshold: %v %s", err, out.String())
 			}
 		} else if err == nil || !strings.Contains(out.String(), "fixture_test.go:2:1: work has") {
 			t.Fatalf("threshold %d: %v %s", n, err, out.String())
+		}
+	}
+}
+
+func TestExtensionRatchet(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "worker.go")
+	body := strings.Repeat("if ready { run() }\n", 20)
+	for _, padding := range []string{"", "\n\n"} {
+		src := "package worker\n" + padding + "func (a *Agent) Run(){" + body + "}\nfunc (b *Batch) Run(){" + body + "}"
+		if err := os.WriteFile(p, []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := scan([]string{dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		limits := map[string]int{filepath.ToSlash(p) + "#*Agent.Run": 20, filepath.ToSlash(p) + "#*Batch.Run": 20}
+		var out strings.Builder
+		if err := checkComplexity(rows, &out, limits); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range []int{19, 21} {
+			rows[0].Decisions = n
+			if checkComplexity(rows, &out, limits) == nil {
+				t.Fatalf("accepted %d decisions", n)
+			}
+		}
+		if checkComplexity(rows[1:], &out, limits) == nil {
+			t.Fatal("obsolete limit accepted")
+		}
+		if checkComplexity(rows[1:], &out, nil) == nil {
+			t.Fatal("new function accepted")
+		}
+	}
+	p = filepath.Join(dir, "limits.json")
+	for _, data := range []string{"{", `{"core/app.go#Run":30}`, `{"x/a.go#Run":10}`} {
+		if err := os.WriteFile(p, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readLimits(p); err == nil {
+			t.Fatalf("accepted %s", data)
 		}
 	}
 }

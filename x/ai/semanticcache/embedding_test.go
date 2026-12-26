@@ -226,61 +226,9 @@ func TestEuclideanDistance(t *testing.T) {
 	}
 }
 
-func TestNormalizeVector(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    []float64
-		expected float64 // expected norm after normalization
-	}{
-		{
-			name:     "Already normalized",
-			input:    []float64{1.0, 0.0, 0.0},
-			expected: 1.0,
-		},
-		{
-			name:     "Needs normalization",
-			input:    []float64{3.0, 4.0},
-			expected: 1.0,
-		},
-		{
-			name:     "All same values",
-			input:    []float64{2.0, 2.0, 2.0},
-			expected: 1.0,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := normalizeVector(tt.input)
-
-			// Calculate norm
-			var norm float64
-			for _, v := range result {
-				norm += v * v
-			}
-			norm = sqrt(norm)
-
-			if !floatEquals(norm, tt.expected, 0.01) {
-				t.Errorf("expected norm %f, got %f", tt.expected, norm)
-			}
-		})
-	}
-}
-
 func floatEquals(a, b, epsilon float64) bool {
 	if a > b {
 		return a-b < epsilon
 	}
 	return b-a < epsilon
-}
-
-func sqrt(x float64) float64 {
-	if x == 0 {
-		return 0
-	}
-	z := x
-	for i := 0; i < 10; i++ {
-		z -= (z*z - x) / (2 * z)
-	}
-	return z
 }

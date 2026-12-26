@@ -18,6 +18,7 @@ import (
 )
 
 type finding struct {
+	ID        string `json:"id,omitempty"`
 	Location  string `json:"location"`
 	Function  string `json:"function"`
 	Kind      string `json:"kind"`
@@ -29,13 +30,20 @@ const decisionLimit = 20
 
 func main() {
 	check := flag.Bool("check", false, "fail on functions at or above the decision limit")
+	baseline := flag.String("baseline", "", "extension decision limits")
 	flag.Parse()
 	rows, err := scan(flag.Args())
 	if err == nil {
 		err = json.NewEncoder(os.Stdout).Encode(rows)
 	}
 	if err == nil && *check {
-		err = checkComplexity(rows, os.Stderr)
+		var limits map[string]int
+		if *baseline != "" {
+			limits, err = readLimits(*baseline)
+		}
+		if err == nil {
+			err = checkComplexity(rows, os.Stderr, limits)
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -117,7 +125,7 @@ func (r *report) function(path string, set *token.FileSet, fn *ast.FuncDecl) err
 		return true
 	})
 	if decisions >= decisionLimit {
-		r.rows = append(r.rows, finding{Location: loc, Function: name, Kind: "branch_count", Decisions: decisions})
+		r.rows = append(r.rows, finding{ID: functionID(path, set, fn), Location: loc, Function: name, Kind: "branch_count", Decisions: decisions})
 	}
 	if set.Position(fn.End()).Line-start.Line+1 < 15 {
 		return nil
@@ -135,19 +143,60 @@ func (r *report) function(path string, set *token.FileSet, fn *ast.FuncDecl) err
 	return nil
 }
 
-func checkComplexity(rows []finding, diagnostics io.Writer) error {
+func functionID(path string, set *token.FileSet, fn *ast.FuncDecl) string {
+	name := fn.Name.Name
+	if fn.Recv != nil && len(fn.Recv.List) > 0 {
+		var receiver bytes.Buffer
+		_ = format.Node(&receiver, set, fn.Recv.List[0].Type)
+		name = receiver.String() + "." + name
+	}
+	return filepath.ToSlash(path) + "#" + name
+}
+
+func readLimits(path string) (map[string]int, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var limits map[string]int
+	if err = json.Unmarshal(data, &limits); err != nil {
+		return nil, err
+	}
+	for id, n := range limits {
+		if !strings.HasPrefix(id, "x/") || n < decisionLimit {
+			return nil, fmt.Errorf("invalid extension limit %q: %d", id, n)
+		}
+	}
+	return limits, nil
+}
+
+func checkComplexity(rows []finding, diagnostics io.Writer, limits map[string]int) error {
 	count := 0
+	seen := make(map[string]bool)
 	for _, row := range rows {
-		if row.Kind != "branch_count" || row.Decisions < decisionLimit {
+		if row.Kind != "branch_count" {
+			continue
+		}
+		limit := decisionLimit - 1
+		if n, ok := limits[row.ID]; ok && !seen[row.ID] {
+			limit = n
+			seen[row.ID] = true
+		}
+		if row.Decisions == limit {
 			continue
 		}
 		count++
-		if _, err := fmt.Fprintf(diagnostics, "%s: %s has %d decisions (maximum %d)\n", row.Location, row.Function, row.Decisions, decisionLimit-1); err != nil {
-			return fmt.Errorf("write complexity diagnostic: %w", err)
+		if _, err := fmt.Fprintf(diagnostics, "%s: %s has %d decisions (maximum %d)\n", row.Location, row.Function, row.Decisions, limit); err != nil {
+			return err
+		}
+	}
+	for id := range limits {
+		if !seen[id] {
+			return fmt.Errorf("remove obsolete extension limit for %s", id)
 		}
 	}
 	if count > 0 {
-		return fmt.Errorf("%d functions exceed the decision limit", count)
+		return fmt.Errorf("%d complexity changes: split new or growing functions and lower improved limits", count)
 	}
 	return nil
 }

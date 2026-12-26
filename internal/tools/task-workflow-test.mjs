@@ -39,7 +39,7 @@ function workspace(t) {
     assert.equal(status === 0, success, output)
     return output
   }
-  for (const path of ['Makefile', 'internal/tools/task-workflow', '.githooks/pre-push']) copy(path)
+  for (const path of ['Makefile', 'internal/tools/gate-history.mjs', 'internal/tools/gate-timing.mjs', 'internal/tools/task-workflow', '.githooks/pre-push']) copy(path)
   // Keep fixture size independent of historical reviews and task queues.
   for (const path of ['tasks/cards/TEMPLATE.md', 'tasks/milestones/TEMPLATE.md',
     'tasks/milestones/PLAN_TEMPLATE.md', 'tasks/milestones/VERIFY_TEMPLATE.md']) copy(path)
@@ -50,7 +50,7 @@ function workspace(t) {
   stub('internal/tools/check-spec', 'test -f "$1"\nprintf "%s\\n" "$1" >> "$CALLS"')
   stub('bin/codex', 'printf "codex\\n" >> "$CALLS"')
   stub('bin/go', 'printf "%s\\n" "$*" >> "$CALLS"\ncase "$*" in *"$FAIL_PATTERN"*) test -z "$FAIL_PATTERN" || exit 17 ;; esac')
-  stub('bin/node', 'test "$1" = "--test"')
+  stub('bin/node', 'if [ "$1" = "--test" ]; then exit 0; fi; exec "' + process.execPath + '" "$@"')
   return {
     root, callLog, env, write, copy, stub, make, run,
     read: (path) => readFileSync(join(root, path), 'utf8'),
@@ -166,6 +166,9 @@ test('a boundary failure stops the gate under parallel make', (t) => {
   const w = workspace(t)
   w.env.FAIL_PATTERN = 'cross-extension-deps'
   const failed = w.make('-j4', 'gates', false)
+  const history = w.read('.local/quality/history.jsonl').trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(history.map(row => row.target), ['check', 'go-gates', 'gates'])
+  assert.ok(history.every(row => row.status !== 0))
   assert.match(failed, /gate=boundary-check seconds=\d+ status=[1-9]/)
   assert.deepEqual(w.calls(), ['test ./internal/tools/testdata/performance/tail', 'run ./internal/checks/dependency-rules', 'run ./internal/checks/cross-extension-deps'])
 })
@@ -211,7 +214,7 @@ test('reference vet and test visit every standalone reference module', (t) => {
   const w = workspace(t)
   w.write('reference/first/go.mod')
   w.write('reference/second/go.mod')
-  w.make('reference-vet', 'reference-test')
+  w.make('reference-vet', 'reference-test', 'REFERENCE_JOBS=1')
   assert.deepEqual(w.calls(), [
     '-C reference/first vet ./...', '-C reference/second vet ./...',
     '-C reference/first test ./...', '-C reference/second test ./...',
@@ -274,7 +277,6 @@ test('website sync does not stage generated changes', (t) => {
 
 test('detailed gate timings retain cache counts and stop on command failure', t => {
   const w = workspace(t)
-  w.copy('internal/tools/gate-timing.mjs')
   w.stub('bin/node', 'exec "' + process.execPath + '" "$@"')
   w.write('reference/first/go.mod')
   w.stub('bin/go', 'printf "ok  sample  (cached)\\n"')

@@ -531,7 +531,7 @@ func cloneAuditData(data map[string]any) map[string]any {
 	if data == nil {
 		return nil
 	}
-	cloned, _ := cloneValue(reflect.ValueOf(data), 0)
+	cloned := cloneValue(reflect.ValueOf(data), 0)
 	return cloned.Interface().(map[string]any)
 }
 

@@ -8,8 +8,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
-	"math"
+
+	"github.com/birdordev/plumego/x/ai/semanticcache/embedding"
 )
 
 // Embedding represents a vector embedding.
@@ -73,7 +73,7 @@ func (g *SimpleEmbeddingGenerator) Generate(ctx context.Context, text string) (*
 	}
 
 	// Normalize
-	vector = normalizeVector(vector)
+	vector = embedding.Normalize(vector)
 
 	return &Embedding{
 		Vector:     vector,
@@ -109,54 +109,10 @@ func (g *SimpleEmbeddingGenerator) Model() string {
 
 // CosineSimilarity computes cosine similarity between two vectors.
 func CosineSimilarity(a, b []float64) (float64, error) {
-	if len(a) != len(b) {
-		return 0, fmt.Errorf("vector dimensions mismatch: %d != %d", len(a), len(b))
-	}
-
-	var dotProduct, normA, normB float64
-	for i := 0; i < len(a); i++ {
-		dotProduct += a[i] * b[i]
-		normA += a[i] * a[i]
-		normB += b[i] * b[i]
-	}
-
-	if normA == 0 || normB == 0 {
-		return 0, nil
-	}
-
-	return dotProduct / (math.Sqrt(normA) * math.Sqrt(normB)), nil
+	return embedding.CosineSimilarity(a, b)
 }
 
 // EuclideanDistance computes Euclidean distance between two vectors.
 func EuclideanDistance(a, b []float64) (float64, error) {
-	if len(a) != len(b) {
-		return 0, fmt.Errorf("vector dimensions mismatch: %d != %d", len(a), len(b))
-	}
-
-	var sum float64
-	for i := 0; i < len(a); i++ {
-		diff := a[i] - b[i]
-		sum += diff * diff
-	}
-
-	return math.Sqrt(sum), nil
-}
-
-// normalizeVector normalizes a vector to unit length.
-func normalizeVector(v []float64) []float64 {
-	var norm float64
-	for _, val := range v {
-		norm += val * val
-	}
-	norm = math.Sqrt(norm)
-
-	if norm == 0 {
-		return v
-	}
-
-	normalized := make([]float64, len(v))
-	for i, val := range v {
-		normalized[i] = val / norm
-	}
-	return normalized
+	return embedding.EuclideanDistance(a, b)
 }

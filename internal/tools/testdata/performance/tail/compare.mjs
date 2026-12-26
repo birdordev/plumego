@@ -1,4 +1,5 @@
 // Compare two compiled probes. Always preserve incomplete runs in the report.
+import { record } from '../../../gate-history.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
@@ -99,5 +100,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   const report = summarize(pairs, budgets)
   console.log(JSON.stringify({ pairs, budgets, ...report }, null, 2))
+  record('performance-tail', { ...report, budgets, status: Number(report.failures.length > 0) })
   if (report.failures.length) process.exitCode = 1
 }

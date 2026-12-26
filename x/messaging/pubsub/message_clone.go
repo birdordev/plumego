@@ -1,6 +1,10 @@
 package pubsub
 
-import "reflect"
+import (
+	"maps"
+	"reflect"
+	"slices"
+)
 
 // maxCloneDepth is the maximum recursion depth for cloneValue.
 // Structs or pointer chains deeper than this limit are returned as-is (shallow
@@ -32,7 +36,12 @@ func cloneMessage(msg Message) Message {
 
 // cloneData creates a deep copy of the data payload.
 // It uses fast paths for common types before falling back to reflection.
-func cloneData(data any) any {
+func cloneData(data any) any { return clonePayload(data, 0) }
+
+func clonePayload(data any, depth int) any {
+	if depth >= maxCloneDepth {
+		return data
+	}
 	if data == nil {
 		return nil
 	}
@@ -54,293 +63,135 @@ func cloneData(data any) any {
 		return data
 	}
 
-	// Fast path: common reference types with type assertions
 	switch v := data.(type) {
 	case []byte:
-		if v == nil {
-			return nil
-		}
-		cp := make([]byte, len(v))
-		copy(cp, v)
-		return cp
+		return copyPayloadSlice(v)
 	case []string:
-		if v == nil {
-			return nil
-		}
-		cp := make([]string, len(v))
-		copy(cp, v)
-		return cp
+		return copyPayloadSlice(v)
 	case []int:
-		if v == nil {
-			return nil
-		}
-		cp := make([]int, len(v))
-		copy(cp, v)
-		return cp
+		return copyPayloadSlice(v)
 	case []int64:
-		if v == nil {
-			return nil
-		}
-		cp := make([]int64, len(v))
-		copy(cp, v)
-		return cp
+		return copyPayloadSlice(v)
 	case []float64:
-		if v == nil {
-			return nil
-		}
-		cp := make([]float64, len(v))
-		copy(cp, v)
-		return cp
+		return copyPayloadSlice(v)
 	case []any:
 		if v == nil {
 			return nil
 		}
-		cp := make([]any, len(v))
-		for i, elem := range v {
-			cp[i] = cloneData(elem)
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = clonePayload(item, depth+1)
 		}
-		return cp
-	case map[string]any:
-		if v == nil {
-			return nil
-		}
-		cp := make(map[string]any, len(v))
-		for k, val := range v {
-			cp[k] = cloneData(val)
-		}
-		return cp
-	case map[string]string:
-		if v == nil {
-			return nil
-		}
-		cp := make(map[string]string, len(v))
-		for k, val := range v {
-			cp[k] = val
-		}
-		return cp
-	case map[string]int:
-		if v == nil {
-			return nil
-		}
-		cp := make(map[string]int, len(v))
-		for k, val := range v {
-			cp[k] = val
-		}
-		return cp
-	case map[string]int64:
-		if v == nil {
-			return nil
-		}
-		cp := make(map[string]int64, len(v))
-		for k, val := range v {
-			cp[k] = val
-		}
-		return cp
-	case map[string]float64:
-		if v == nil {
-			return nil
-		}
-		cp := make(map[string]float64, len(v))
-		for k, val := range v {
-			cp[k] = val
-		}
-		return cp
-	case map[string]bool:
-		if v == nil {
-			return nil
-		}
-		cp := make(map[string]bool, len(v))
-		for k, val := range v {
-			cp[k] = val
-		}
-		return cp
-	case map[int]any:
-		if v == nil {
-			return nil
-		}
-		cp := make(map[int]any, len(v))
-		for k, val := range v {
-			cp[k] = cloneData(val)
-		}
-		return cp
-	case map[int]string:
-		if v == nil {
-			return nil
-		}
-		cp := make(map[int]string, len(v))
-		for k, val := range v {
-			cp[k] = val
-		}
-		return cp
+		return out
+	default:
+		return clonePayloadMap(data, depth)
 	}
-
-	// Slow path: use reflection (depth starts at 0)
-	cloned, ok := cloneValue(reflect.ValueOf(data), 0)
-	if ok && cloned.IsValid() {
-		return cloned.Interface()
-	}
-	return data
 }
 
-// cloneValue creates a deep copy using reflection.
-// depth tracks the current recursion level; when it reaches maxCloneDepth the
-// original value is returned unchanged to prevent stack overflows on cyclic or
-// deeply-nested data structures.
-func cloneValue(v reflect.Value, depth int) (reflect.Value, bool) {
-	if !v.IsValid() {
-		return v, true
+func copyPayloadSlice[T any](in []T) any {
+	if in == nil {
+		return nil
 	}
+	return slices.Clone(in)
+}
 
-	// Depth guard: return original to avoid stack overflow on cyclic structs.
-	if depth >= maxCloneDepth {
-		return v, true
+func copyPayloadMap[K comparable, V any](in map[K]V) any {
+	if in == nil {
+		return nil
 	}
+	return maps.Clone(in)
+}
 
+func copyNestedMap[K comparable](in map[K]any, depth int) any {
+	if in == nil {
+		return nil
+	}
+	out := make(map[K]any, len(in))
+	for key, item := range in {
+		out[key] = clonePayload(item, depth+1)
+	}
+	return out
+}
+
+func clonePayloadMap(data any, depth int) any {
+	switch v := data.(type) {
+	case map[string]any:
+		return copyNestedMap(v, depth)
+	case map[int]any:
+		return copyNestedMap(v, depth)
+	case map[string]string:
+		return copyPayloadMap(v)
+	case map[string]int:
+		return copyPayloadMap(v)
+	case map[string]int64:
+		return copyPayloadMap(v)
+	case map[string]float64:
+		return copyPayloadMap(v)
+	case map[string]bool:
+		return copyPayloadMap(v)
+	case map[int]string:
+		return copyPayloadMap(v)
+	default:
+		return cloneValue(reflect.ValueOf(data), depth).Interface()
+	}
+}
+
+// cloneValue preserves the input type, including named pointer types.
+// Map keys retain their identity. Unexported struct fields remain zero.
+func cloneValue(v reflect.Value, depth int) reflect.Value {
+	if !v.IsValid() || depth >= maxCloneDepth {
+		return v
+	}
+	switch v.Kind() {
+	case reflect.Interface, reflect.Pointer, reflect.Map, reflect.Slice:
+		if v.IsNil() {
+			return v
+		}
+	}
 	switch v.Kind() {
 	case reflect.Interface:
-		if v.IsNil() {
-			return v, true
-		}
-		cloned, _ := cloneValue(v.Elem(), depth+1)
-		if !cloned.IsValid() {
-			return v, true
-		}
 		out := reflect.New(v.Type()).Elem()
-		if cloned.Type().AssignableTo(v.Type()) {
-			out.Set(cloned)
-			return out, true
-		}
-		if cloned.Type().ConvertibleTo(v.Type()) {
-			out.Set(cloned.Convert(v.Type()))
-			return out, true
-		}
-		out.Set(v.Elem())
-		return out, true
-
+		out.Set(cloneValue(v.Elem(), depth+1))
+		return out
 	case reflect.Pointer:
-		if v.IsNil() {
-			return v, true
-		}
-		cloned, _ := cloneValue(v.Elem(), depth+1)
-		if !cloned.IsValid() {
-			return v, true
-		}
-		out := reflect.New(v.Elem().Type())
-		if cloned.Type().AssignableTo(v.Elem().Type()) {
-			out.Elem().Set(cloned)
-			return out, true
-		}
-		if cloned.Type().ConvertibleTo(v.Elem().Type()) {
-			out.Elem().Set(cloned.Convert(v.Elem().Type()))
-			return out, true
-		}
-		out.Elem().Set(v.Elem())
-		return out, true
-
+		out := reflect.New(v.Type().Elem())
+		out.Elem().Set(cloneValue(v.Elem(), depth+1))
+		return out.Convert(v.Type())
 	case reflect.Map:
-		if v.IsNil() {
-			return v, true
-		}
 		out := reflect.MakeMapWithSize(v.Type(), v.Len())
 		iter := v.MapRange()
 		for iter.Next() {
-			key := iter.Key()
-			value := iter.Value()
-			clonedValue, _ := cloneValue(value, depth+1)
-			if !clonedValue.IsValid() {
-				clonedValue = value
-			}
-			if clonedValue.Type() != value.Type() {
-				if clonedValue.Type().AssignableTo(value.Type()) {
-					clonedValue = clonedValue.Convert(value.Type())
-				} else if clonedValue.Type().ConvertibleTo(value.Type()) {
-					clonedValue = clonedValue.Convert(value.Type())
-				} else {
-					clonedValue = value
-				}
-			}
-			out.SetMapIndex(key, clonedValue)
+			out.SetMapIndex(iter.Key(), cloneValue(iter.Value(), depth+1))
 		}
-		return out, true
+		return out
+	case reflect.Slice, reflect.Array:
+		return cloneSequence(v, depth)
+	case reflect.Struct:
+		out := reflect.New(v.Type()).Elem()
+		for i := range v.NumField() {
+			if out.Field(i).CanSet() {
+				out.Field(i).Set(cloneValue(v.Field(i), depth+1))
+			}
+		}
+		return out
+	default:
+		return v
+	}
+}
 
-	case reflect.Slice:
-		if v.IsNil() {
-			return v, true
-		}
-		out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+func cloneSequence(v reflect.Value, depth int) reflect.Value {
+	var out reflect.Value
+	if v.Kind() == reflect.Array {
+		out = reflect.New(v.Type()).Elem()
+	} else {
+		out = reflect.MakeSlice(v.Type(), v.Len(), v.Len())
 		if v.Type().Elem().Kind() == reflect.Uint8 {
 			reflect.Copy(out, v)
-			return out, true
+			return out
 		}
-		for i := 0; i < v.Len(); i++ {
-			elem := v.Index(i)
-			clonedElem, _ := cloneValue(elem, depth+1)
-			if !clonedElem.IsValid() {
-				clonedElem = elem
-			}
-			if clonedElem.Type() != elem.Type() {
-				if clonedElem.Type().AssignableTo(elem.Type()) {
-					clonedElem = clonedElem.Convert(elem.Type())
-				} else if clonedElem.Type().ConvertibleTo(elem.Type()) {
-					clonedElem = clonedElem.Convert(elem.Type())
-				} else {
-					clonedElem = elem
-				}
-			}
-			out.Index(i).Set(clonedElem)
-		}
-		return out, true
-
-	case reflect.Array:
-		out := reflect.New(v.Type()).Elem()
-		for i := 0; i < v.Len(); i++ {
-			elem := v.Index(i)
-			clonedElem, _ := cloneValue(elem, depth+1)
-			if !clonedElem.IsValid() {
-				clonedElem = elem
-			}
-			if clonedElem.Type() != elem.Type() {
-				if clonedElem.Type().AssignableTo(elem.Type()) {
-					clonedElem = clonedElem.Convert(elem.Type())
-				} else if clonedElem.Type().ConvertibleTo(elem.Type()) {
-					clonedElem = clonedElem.Convert(elem.Type())
-				} else {
-					clonedElem = elem
-				}
-			}
-			out.Index(i).Set(clonedElem)
-		}
-		return out, true
-
-	case reflect.Struct:
-		// Deep clone struct fields
-		out := reflect.New(v.Type()).Elem()
-		for i := 0; i < v.NumField(); i++ {
-			field := v.Field(i)
-			outField := out.Field(i)
-
-			// Skip unexported fields
-			if !outField.CanSet() {
-				continue
-			}
-
-			clonedField, _ := cloneValue(field, depth+1)
-			if !clonedField.IsValid() {
-				clonedField = field
-			}
-			if clonedField.Type() == outField.Type() {
-				outField.Set(clonedField)
-			} else if clonedField.Type().AssignableTo(outField.Type()) {
-				outField.Set(clonedField)
-			} else if clonedField.Type().ConvertibleTo(outField.Type()) {
-				outField.Set(clonedField.Convert(outField.Type()))
-			} else {
-				outField.Set(field)
-			}
-		}
-		return out, true
-
-	default:
-		return v, true
 	}
+	for i := range v.Len() {
+		out.Index(i).Set(cloneValue(v.Index(i), depth+1))
+	}
+	return out
 }

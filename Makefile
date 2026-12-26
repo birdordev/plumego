@@ -43,13 +43,16 @@ test-race: ## Run root module race tests
 ## Quality gates
 # Keep expensive stages serial even under make -j. Report failures before exiting.
 define run_stages
-@for stage in $(1); do \
+@set --; for stage in $(1); do \
   start=$$(date +%s) || exit 1; status=0; \
   $(MAKE) -j1 $$stage || status=$$?; \
   end=$$(date +%s) || exit 1; \
   printf 'gate=%s seconds=%s status=%s\n' "$$stage" "$$((end-start))" "$$status"; \
-  test "$$status" = 0 || exit "$$status"; \
-done
+  set -- "$$@" "$$stage:$$((end-start)):$$status"; \
+  test "$$status" = 0 || break; \
+done; \
+node internal/tools/gate-history.mjs "$@" "$$@" || exit 1; \
+exit "$$status"
 endef
 
 check: ## Run source, boundary, API, documentation, and tooling checks
@@ -99,7 +102,7 @@ performance-tail: ## Compare fixed-rate HTTP latency and GC with BASE_DIR and em
 
 tooling-test: ## Test repository command orchestration in isolation
 	go test ./internal/tools/testdata/performance/tail
-	node --test --test-concurrency=2 internal/tools/performance.test.mjs internal/tools/testdata/performance/tail/compare.test.mjs internal/tools/agent-usage.test.mjs internal/tools/agent-calibration.test.mjs internal/tools/upgrade-matrix.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
+	node --test --test-concurrency=2 internal/tools/gate-history.test.mjs internal/tools/performance.test.mjs internal/tools/testdata/performance/tail/compare.test.mjs internal/tools/agent-usage.test.mjs internal/tools/agent-calibration.test.mjs internal/tools/upgrade-matrix.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
 		reference/with-scheduler/release-gate.test.mjs reference/with-scheduler/certify-capacity.test.mjs
 
 # Optional per-command timings. Default gates launch Go directly.
@@ -118,10 +121,7 @@ doc-check: ## Compile and run documentation snippets
 reference-vet: ## Run go vet for standalone reference modules
 reference-test: ## Test standalone reference modules
 reference-vet reference-test:
-	@set -e; for mod in reference/*/go.mod; do \
-	  dir=$$(dirname "$$mod"); echo "==> $$dir"; \
-	  $(call gate_go,$@/$$dir) -C "$$dir" $(patsubst reference-%,%,$@) ./...; \
-	done
+	@node internal/tools/gate-timing.mjs $@ $(wildcard reference/*/go.mod)
 
 stable-coverage: ## Require 90% stable coverage; optionally save COVERAGE_FILE=<path>
 	@set -e; tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/plumego-coverage.XXXXXX"); \
@@ -201,9 +201,12 @@ setup-hooks: ## Install the local pre-push hook
 	cp .githooks/pre-push "$$hook" && chmod +x "$$hook"
 	@echo "Installed pre-push hook (make pre-push-check)."
 
-.PHONY: quality-check quality-report
-quality-check: ## Reject functions with 20 or more decisions in stable roots and the CLI
+.PHONY: quality-check quality-report quality-history
+quality-history: ## Summarize local quality, gate duration and benchmark history
+	@node internal/tools/gate-history.mjs
+
+quality-check: ## Reject new complexity and enforce extension limits
 	@$(MAKE) quality-report QUALITY_FLAGS=-check
 
 quality-report: ## Write advisory Go review candidates to .local/quality/quality-report.json
-	@$(call save_report,go run ./internal/checks/quality-report $(QUALITY_FLAGS) core router contract middleware security store health log metrics cmd/plumego,quality) > /dev/null
+	@$(call save_report,go run ./internal/checks/quality-report $(QUALITY_FLAGS) -baseline specs/extension-complexity.json core router contract middleware security store health log metrics cmd/plumego x,quality) > /dev/null

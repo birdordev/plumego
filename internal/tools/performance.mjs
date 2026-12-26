@@ -1,3 +1,4 @@
+import { record } from './gate-history.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -74,6 +75,7 @@ function run(baseDir) {
     }
     const result = compare(pairs, heap)
     console.log(JSON.stringify({ go: run('go', ['version']).trim(), procs: 4, pairs, heap, ...result }, null, 2))
+    record('performance', { ...result, procs: 4, status: Number(result.failures.length > 0) })
     if (result.failures.length) process.exitCode = 1
   } finally {
     rmSync(dir, { recursive: true, force: true })

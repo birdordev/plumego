@@ -5,6 +5,7 @@ import "time"
 // Message is treated as immutable once published.
 // PubSub defensively copies Data/Meta on publish and per-delivery for common
 // reference types (maps/slices) to avoid accidental mutation.
+// Nested data at the clone depth limit (32) can share the original values.
 // Callers and subscribers should still treat Data/Meta as read-only.
 //
 // Example:
