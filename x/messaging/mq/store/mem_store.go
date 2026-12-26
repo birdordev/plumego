@@ -103,37 +103,8 @@ func (m *MemStore) Reserve(_ context.Context, opts mq.ReserveOptions) ([]mq.Task
 			}
 		}
 	}
-	if len(opts.Topics) == 0 {
-		for _, queue := range m.queued {
-			queue.visit(0, opts.Now, consider)
-		}
-	} else {
-		for i, topic := range opts.Topics {
-			if slices.Contains(opts.Topics[:i], topic) {
-				continue
-			}
-			if queue := m.queued[topic]; queue != nil {
-				queue.visit(0, opts.Now, consider)
-			}
-		}
-	}
-	var expiredLeases []*memRecord
-	m.leased.visit(0, opts.Now, func(rec *memRecord) {
-		if rec.task.LeaseUntil.IsZero() || !rec.task.LeaseUntil.Before(opts.Now) {
-			return
-		}
-		if !rec.task.ExpiresAt.IsZero() && !rec.task.ExpiresAt.After(opts.Now) {
-			expiredLeases = append(expiredLeases, rec)
-			return
-		}
-		if !rec.task.AvailableAt.After(opts.Now) && (len(opts.Topics) == 0 || topicAllowed(rec.task.Topic, opts.Topics)) {
-			consider(rec)
-		}
-	})
-	for _, rec := range expiredLeases {
-		m.leased.remove(rec)
-		rec.status = mq.TaskStatusExpired
-	}
+	m.visitQueued(opts, consider)
+	m.visitExpiredLeases(opts, consider)
 	slices.SortFunc(candidates, compareReserveCandidates)
 
 	limit := opts.Limit
@@ -158,6 +129,43 @@ func (m *MemStore) Reserve(_ context.Context, opts mq.ReserveOptions) ([]mq.Task
 	}
 
 	return selected, nil
+}
+
+func (m *MemStore) visitExpiredLeases(opts mq.ReserveOptions, consider func(*memRecord)) {
+	var expiredLeases []*memRecord
+	m.leased.visit(0, opts.Now, func(rec *memRecord) {
+		if rec.task.LeaseUntil.IsZero() || !rec.task.LeaseUntil.Before(opts.Now) {
+			return
+		}
+		if !rec.task.ExpiresAt.IsZero() && !rec.task.ExpiresAt.After(opts.Now) {
+			expiredLeases = append(expiredLeases, rec)
+			return
+		}
+		if !rec.task.AvailableAt.After(opts.Now) && (len(opts.Topics) == 0 || topicAllowed(rec.task.Topic, opts.Topics)) {
+			consider(rec)
+		}
+	})
+	for _, rec := range expiredLeases {
+		m.leased.remove(rec)
+		rec.status = mq.TaskStatusExpired
+	}
+}
+
+func (m *MemStore) visitQueued(opts mq.ReserveOptions, consider func(*memRecord)) {
+	if len(opts.Topics) == 0 {
+		for _, queue := range m.queued {
+			queue.visit(0, opts.Now, consider)
+		}
+	} else {
+		for i, topic := range opts.Topics {
+			if slices.Contains(opts.Topics[:i], topic) {
+				continue
+			}
+			if queue := m.queued[topic]; queue != nil {
+				queue.visit(0, opts.Now, consider)
+			}
+		}
+	}
 }
 
 func compareReserveCandidates(a, b *memRecord) int {

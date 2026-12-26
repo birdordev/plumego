@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,7 +20,7 @@ func testClusterConfig(nodeID, listenAddr string) ClusterConfig {
 	return config
 }
 
-func joinTestClusterPair(t *testing.T) (*DistributedPubSub, *DistributedPubSub) {
+func joinTestClusterPair(t testing.TB) (*DistributedPubSub, *DistributedPubSub) {
 	t.Helper()
 	var listeners [2]net.Listener
 	for i := range listeners {
@@ -136,61 +137,27 @@ func TestDistributedPubSub_Heartbeat(t *testing.T) {
 
 func TestDistributedPubSub_NodeFailure(t *testing.T) {
 	t.Parallel()
-	// Create three nodes
-	config1 := testClusterConfig("node1", "127.0.0.1:17031")
-	config1.Peers = []string{"127.0.0.1:17032", "127.0.0.1:17033"}
-	config1.HeartbeatInterval = 100 * time.Millisecond
-	config1.HeartbeatTimeout = 300 * time.Millisecond
-
-	config2 := testClusterConfig("node2", "127.0.0.1:17032")
-	config2.Peers = []string{"127.0.0.1:17031", "127.0.0.1:17033"}
-	config2.HeartbeatInterval = 100 * time.Millisecond
-	config2.HeartbeatTimeout = 300 * time.Millisecond
-
-	config3 := testClusterConfig("node3", "127.0.0.1:17033")
-	config3.Peers = []string{"127.0.0.1:17031", "127.0.0.1:17032"}
-	config3.HeartbeatInterval = 100 * time.Millisecond
-	config3.HeartbeatTimeout = 300 * time.Millisecond
-
-	dps1, _ := NewDistributed(config1)
-	defer dps1.Close()
-
-	dps2, _ := NewDistributed(config2)
-	defer dps2.Close()
-
-	dps3, _ := NewDistributed(config3)
-
-	ctx := t.Context()
-	_ = dps1.JoinCluster(ctx)
-	_ = dps2.JoinCluster(ctx)
-	_ = dps3.JoinCluster(ctx)
-
-	time.Sleep(500 * time.Millisecond) // Allow cluster to form
-
-	initialNodes := len(dps1.Nodes())
-
-	// Shutdown node3
-	dps3.Close()
-
-	// Wait for failure detection
-	time.Sleep(500 * time.Millisecond)
-
-	// Check node1 detects node3 as unhealthy
-	nodes := dps1.Nodes()
-	node3Healthy := false
+	first, second := joinTestClusterPair(t)
+	if err := second.Close(); err != nil {
+		t.Fatal(err)
+	}
+	first.nodesMu.Lock()
+	peer := first.nodes["node2"]
+	if peer == nil || !peer.Healthy {
+		first.nodesMu.Unlock()
+		t.Fatal("expected a healthy peer before expiry")
+	}
+	peer.LastSeen = time.Now().Add(-2 * first.config.HeartbeatTimeout)
+	first.nodesMu.Unlock()
+	first.checkNodeHealth()
+	nodes := first.Nodes()
+	if len(nodes) != 2 {
+		t.Fatalf("nodes after expiry = %d, want 2", len(nodes))
+	}
 	for _, node := range nodes {
-		if node.ID == "node3" && node.Healthy {
-			node3Healthy = true
-			break
+		if node.Healthy != (node.ID == "node1") {
+			t.Errorf("unexpected health for %s: %t", node.ID, node.Healthy)
 		}
-	}
-
-	if node3Healthy {
-		t.Log("Note: Node3 still marked healthy (failure detection may be eventual)")
-	}
-
-	if len(nodes) != initialNodes {
-		t.Logf("Node count changed from %d to %d", initialNodes, len(nodes))
 	}
 }
 
@@ -213,8 +180,6 @@ func TestDistributedPubSub_LocalTopics(t *testing.T) {
 
 	sub3, _ := dps.Subscribe(t.Context(), "topic.a", SubOptions{BufferSize: 1}) // duplicate
 	defer sub3.Cancel()
-
-	time.Sleep(50 * time.Millisecond)
 
 	topics := dps.getLocalTopics()
 
@@ -254,113 +219,58 @@ func TestDistributedPubSub_ClusterStats(t *testing.T) {
 
 func TestDistributedPubSub_ConcurrentPublish(t *testing.T) {
 	t.Parallel()
-	config1 := testClusterConfig("node1", "127.0.0.1:17061")
-	config1.Peers = []string{"127.0.0.1:17062"}
-
-	config2 := testClusterConfig("node2", "127.0.0.1:17062")
-	config2.Peers = []string{"127.0.0.1:17061"}
-
-	dps1, _ := NewDistributed(config1)
-	defer dps1.Close()
-
-	dps2, _ := NewDistributed(config2)
-	defer dps2.Close()
-
-	ctx := t.Context()
-	_ = dps1.JoinCluster(ctx)
-	_ = dps2.JoinCluster(ctx)
-
-	time.Sleep(300 * time.Millisecond)
-
+	dps1, _ := joinTestClusterPair(t)
 	// Concurrent publishers
 	const numGoroutines = 5
 	const messagesPerGoroutine = 10
 
-	done := make(chan bool, numGoroutines)
-
-	for i := 0; i < numGoroutines; i++ {
-		go func(id int) {
+	var publishers sync.WaitGroup
+	for id := range numGoroutines {
+		publishers.Go(func() {
 			for j := 0; j < messagesPerGoroutine; j++ {
 				msg := Message{
 					Data: id*messagesPerGoroutine + j,
 				}
-				_ = dps1.PublishGlobal("concurrent.topic", msg)
+				if err := dps1.PublishGlobal("concurrent.topic", msg); err != nil {
+					t.Errorf("publish: %v", err)
+					return
+				}
 			}
-			done <- true
-		}(i)
+		})
 	}
+	publishers.Wait()
 
-	// Wait for completion
-	for i := 0; i < numGoroutines; i++ {
-		<-done
-	}
-
-	time.Sleep(200 * time.Millisecond)
-
-	stats := dps1.ClusterStats()
-	if stats.ClusterForwards == 0 && len(config1.Peers) > 0 {
-		t.Log("Note: No cluster forwards (may be expected if peer not connected)")
+	if got := dps1.ClusterStats().ClusterForwards; got != numGoroutines*messagesPerGoroutine {
+		t.Fatalf("forwarded %d messages, want %d", got, numGoroutines*messagesPerGoroutine)
 	}
 }
 
 func TestDistributedPubSub_MultipleSubscribers(t *testing.T) {
 	t.Parallel()
-	config1 := testClusterConfig("pub", "127.0.0.1:17071")
-	config1.Peers = []string{"127.0.0.1:17072"}
-
-	config2 := testClusterConfig("sub", "127.0.0.1:17072")
-	config2.Peers = []string{"127.0.0.1:17071"}
-
-	dps1, _ := NewDistributed(config1)
-	defer dps1.Close()
-
-	dps2, _ := NewDistributed(config2)
-	defer dps2.Close()
-
-	ctx := t.Context()
-	_ = dps1.JoinCluster(ctx)
-	_ = dps2.JoinCluster(ctx)
-
-	time.Sleep(300 * time.Millisecond)
-
-	// Multiple subscribers on node2
-	sub1, _ := dps2.Subscribe(t.Context(), "fanout.topic", SubOptions{BufferSize: 5})
-	defer sub1.Cancel()
-
-	sub2, _ := dps2.Subscribe(t.Context(), "fanout.topic", SubOptions{BufferSize: 5})
-	defer sub2.Cancel()
-
-	sub3, _ := dps2.Subscribe(t.Context(), "fanout.topic", SubOptions{BufferSize: 5})
-	defer sub3.Cancel()
-
-	// Publish from node1
-	msg := Message{ID: "fanout-msg", Data: "test"}
-	_ = dps1.PublishGlobal("fanout.topic", msg)
-
-	time.Sleep(200 * time.Millisecond)
-
-	// Check all subscribers received
-	received := 0
-	timeout := time.After(1 * time.Second)
-
-	for received < 3 {
-		select {
-		case <-sub1.C():
-			received++
-		case <-sub2.C():
-			received++
-		case <-sub3.C():
-			received++
-		case <-timeout:
-			goto done
-		default:
-			time.Sleep(10 * time.Millisecond)
+	first, second := joinTestClusterPair(t)
+	var subs [3]Subscription
+	for i := range subs {
+		sub, err := second.Subscribe(t.Context(), "fanout.topic", SubOptions{BufferSize: 5})
+		if err != nil {
+			t.Fatal(err)
 		}
+		defer sub.Cancel()
+		subs[i] = sub
 	}
-
-done:
-	if received != 3 {
-		t.Logf("Note: Expected 3 messages, received %d (cluster propagation may be eventual)", received)
+	msg := Message{ID: "fanout-msg", Data: "test"}
+	if err := first.PublishGlobal("fanout.topic", msg); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(3 * time.Second)
+	for i, sub := range subs {
+		select {
+		case got, ok := <-sub.C():
+			if !ok || got.ID != msg.ID {
+				t.Fatalf("subscriber %d: received %q, open=%t", i, got.ID, ok)
+			}
+		case <-deadline:
+			t.Fatalf("subscriber %d: missing message", i)
+		}
 	}
 }
 
@@ -671,29 +581,14 @@ func BenchmarkDistributedPubSub_LocalPublish(b *testing.B) {
 }
 
 func BenchmarkDistributedPubSub_GlobalPublish(b *testing.B) {
-	config1 := testClusterConfig("node1", "127.0.0.1:17091")
-	config1.Peers = []string{"127.0.0.1:17092"}
-
-	config2 := testClusterConfig("node2", "127.0.0.1:17092")
-	config2.Peers = []string{"127.0.0.1:17091"}
-
-	dps1, _ := NewDistributed(config1)
-	defer dps1.Close()
-
-	dps2, _ := NewDistributed(config2)
-	defer dps2.Close()
-
-	ctx := b.Context()
-	_ = dps1.JoinCluster(ctx)
-	_ = dps2.JoinCluster(ctx)
-
-	time.Sleep(300 * time.Millisecond)
-
+	dps1, _ := joinTestClusterPair(b)
 	msg := Message{Data: []byte("benchmark message")}
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = dps1.PublishGlobal("bench.topic", msg)
+		if err := dps1.PublishGlobal("bench.topic", msg); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

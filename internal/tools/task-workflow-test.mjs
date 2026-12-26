@@ -59,6 +59,18 @@ function workspace(t) {
   }
 }
 
+test('formatting skips local artifacts but checks nested Go modules', (t) => {
+  const w = workspace(t)
+  w.write('.local/cache/broken.go', 'invalid')
+  w.write('cmd/plumego/example.go', 'package main\nfunc main(){}\n')
+  assert.match(w.make('fmt-check', false), /example\.go/)
+  w.make('fmt')
+  w.make('fmt-check')
+  assert.equal(w.read('.local/cache/broken.go'), 'invalid')
+  w.write('broken.go', 'invalid')
+  w.make('fmt-check', false)
+})
+
 test('local reports preserve stdout and failed results without root artifacts', (t) => {
   const w = workspace(t)
   w.stub('bin/node', 'printf \'{"result":%s}\\n\' "$RESULT"\nexit "$RESULT"')

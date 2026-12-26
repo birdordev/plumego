@@ -718,20 +718,26 @@ func TestReceiptSaveFailurePreservesDeliveryOutcome(t *testing.T) {
 				return
 			}
 
-			var fields map[string]any
-			if err := json.Unmarshal(output.Bytes(), &fields); err != nil {
-				t.Fatalf("decode diagnostic: %v", err)
-			}
-			if fields["operation"] != tt.operation || fields["channel"] != string(ChannelSMS) ||
-				fields["receipt_id_hash"] != fmt.Sprintf("%x", sha256.Sum256([]byte(req.ID))) {
-				t.Errorf("unexpected diagnostic: %v", fields)
-			}
-			for _, value := range []string{req.ID, req.To, req.Body, "rejected receipt"} {
-				if strings.Contains(output.String(), value) {
-					t.Errorf("diagnostic exposed %q", value)
-				}
-			}
+			checkReceiptDiagnostic(t, output, req, tt.operation)
+
 		})
+	}
+}
+
+func checkReceiptDiagnostic(t *testing.T, output bytes.Buffer, req SendRequest, operation string) {
+	t.Helper()
+	var fields map[string]any
+	if err := json.Unmarshal(output.Bytes(), &fields); err != nil {
+		t.Fatalf("decode diagnostic: %v", err)
+	}
+	if fields["operation"] != operation || fields["channel"] != string(ChannelSMS) ||
+		fields["receipt_id_hash"] != fmt.Sprintf("%x", sha256.Sum256([]byte(req.ID))) {
+		t.Errorf("unexpected diagnostic: %v", fields)
+	}
+	for _, value := range []string{req.ID, req.To, req.Body, "rejected receipt"} {
+		if strings.Contains(output.String(), value) {
+			t.Errorf("diagnostic exposed %q", value)
+		}
 	}
 }
 

@@ -87,9 +87,9 @@ func TestMultiTenant_PublishWithNamespace(t *testing.T) {
 
 	// Publish to tenant1
 	msg := Message{Data: "tenant1 message"}
-	_ = mtps.Publish("tenant1", "test", msg)
-
-	time.Sleep(100 * time.Millisecond)
+	if err := mtps.Publish("tenant1", "test", msg); err != nil {
+		t.Fatal(err)
+	}
 
 	// tenant1 should receive message
 	select {
@@ -105,8 +105,8 @@ func TestMultiTenant_PublishWithNamespace(t *testing.T) {
 	select {
 	case <-sub2.C():
 		t.Error("tenant2 should not receive tenant1's message")
-	case <-time.After(100 * time.Millisecond):
-		// Expected - no message
+	default:
+		// Publish completes fan-out before returning.
 	}
 }
 
@@ -212,10 +212,10 @@ func TestMultiTenant_Usage(t *testing.T) {
 	// Publish messages
 	for i := 0; i < 5; i++ {
 		msg := Message{Data: i}
-		_ = mtps.Publish("tenant1", "test", msg)
+		if err := mtps.Publish("tenant1", "test", msg); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	time.Sleep(100 * time.Millisecond)
 
 	// Check usage
 	usage, err := mtps.GetUsage("tenant1")
@@ -318,8 +318,6 @@ func TestMultiTenant_SubscriptionLifecycle(t *testing.T) {
 
 	// Cancel subscription
 	sub.Cancel()
-
-	time.Sleep(100 * time.Millisecond)
 
 	// Check usage updated
 	usage, _ = mtps.GetUsage("tenant1")

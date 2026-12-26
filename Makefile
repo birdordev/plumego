@@ -26,11 +26,14 @@ validate-diff: ## Select and run gates for the current diff
 validate-diff-dry: ## Preview the selected gates
 	@cd cmd/plumego && go run . agents validate-diff --dir ../.. --dry-run
 
+# Keep build caches and local experiments outside both formatting passes.
+format_go = find . \( -path ./.local -o -path ./.git \) -prune -o -type f -name '*.go' ! -name '.*' -exec gofmt $(1) {} +
+
 fmt: ## Format Go source files in place
-	gofmt -w .
+	$(call format_go,-w)
 
 fmt-check: ## Check Go formatting without changing files
-	@set -e; files=$$(gofmt -l .); test -z "$$files" || { printf '%s\n' "$$files"; exit 1; }
+	@set -e; files=$$($(call format_go,-l)); test -z "$$files" || { printf '%s\n' "$$files"; exit 1; }
 
 vet: ## Run go vet on the root module
 	go vet ./...

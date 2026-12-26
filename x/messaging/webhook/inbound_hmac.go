@@ -127,25 +127,7 @@ func VerifyHMAC(r *http.Request, cfg HMACConfig) (VerifyResult, error) {
 	if strings.TrimSpace(cfg.Header) == "" {
 		return result, verifyError(CodeConfigError, "missing signature header", nil)
 	}
-	if cfg.MaxBody <= 0 {
-		cfg.MaxBody = 1 << 20
-	}
-	if cfg.Algorithm == "" {
-		cfg.Algorithm = HashSHA256
-	}
-	if cfg.Encoding == "" {
-		cfg.Encoding = EncodingHex
-	}
-	if cfg.Replay.Tolerance <= 0 && (cfg.Replay.TimestampHeader != "" || cfg.Replay.NonceHeader != "") {
-		cfg.Replay.Tolerance = 5 * time.Minute
-	}
-	if cfg.Replay.Now == nil {
-		cfg.Replay.Now = time.Now
-	}
-	if cfg.SignedFormat == "" {
-		cfg.SignedFormat = PayloadTimestampNonceBody
-	}
-
+	cfg = withHMACDefaults(cfg)
 	if cfg.IPAllowlist != nil {
 		resolver := cfg.IPResolver
 		if resolver == nil {
@@ -181,47 +163,10 @@ func VerifyHMAC(r *http.Request, cfg HMACConfig) (VerifyResult, error) {
 	}
 	result.Body = body
 
-	var nonce string
-	var timestamp time.Time
-	if cfg.Replay.TimestampHeader != "" {
-		tsRaw := strings.TrimSpace(r.Header.Get(cfg.Replay.TimestampHeader))
-		if tsRaw == "" {
-			return result, verifyError(CodeMissingTimestamp, "missing timestamp", nil)
-		}
-		parsed, err := strconv.ParseInt(tsRaw, 10, 64)
-		if err != nil {
-			return result, verifyError(CodeInvalidTimestamp, "invalid timestamp", err)
-		}
-		timestamp = time.Unix(parsed, 0).UTC()
-		now := cfg.Replay.Now().UTC()
-		earliest := now.Add(-cfg.Replay.Tolerance)
-		latest := now.Add(cfg.Replay.Tolerance)
-		if timestamp.Before(earliest) {
-			return result, verifyError(CodeTimestampExpired, "timestamp expired", nil)
-		}
-		if timestamp.After(latest) {
-			return result, verifyError(CodeInvalidTimestamp, "timestamp too far in future", nil)
-		}
-		result.Timestamp = timestamp
+	if err := verifyReplayHeaders(r, cfg, &result); err != nil {
+		return result, err
 	}
-
-	if cfg.Replay.NonceHeader != "" {
-		nonce = strings.TrimSpace(r.Header.Get(cfg.Replay.NonceHeader))
-		if nonce == "" {
-			return result, verifyError(CodeMissingNonce, "missing nonce", nil)
-		}
-		result.Nonce = nonce
-		if cfg.Replay.NonceStore != nil {
-			seen, err := cfg.Replay.NonceStore.Seen(r.Context(), nonce)
-			if err != nil {
-				return result, verifyError(CodeInternalError, "nonce store error", err)
-			}
-			if seen {
-				return result, verifyError(CodeReplayDetected, "replay detected", nil)
-			}
-		}
-	}
-
+	timestamp, nonce := result.Timestamp, result.Nonce
 	signedPayload := buildSignedPayload(cfg.SignedFormat, body, timestamp, nonce, cfg.Replay.TimestampHeader != "", cfg.Replay.NonceHeader != "")
 	expected, err := computeHMAC(cfg.Algorithm, cfg.Secret, signedPayload)
 	if err != nil {
@@ -237,6 +182,72 @@ func VerifyHMAC(r *http.Request, cfg HMACConfig) (VerifyResult, error) {
 	}
 
 	return result, nil
+}
+
+func verifyReplayHeaders(r *http.Request, cfg HMACConfig, result *VerifyResult) error {
+	if cfg.Replay.TimestampHeader != "" {
+		tsRaw := strings.TrimSpace(r.Header.Get(cfg.Replay.TimestampHeader))
+		if tsRaw == "" {
+			return verifyError(CodeMissingTimestamp, "missing timestamp", nil)
+		}
+		parsed, err := strconv.ParseInt(tsRaw, 10, 64)
+		if err != nil {
+			return verifyError(CodeInvalidTimestamp, "invalid timestamp", err)
+		}
+		timestamp := time.Unix(parsed, 0).UTC()
+		now := cfg.Replay.Now().UTC()
+		earliest := now.Add(-cfg.Replay.Tolerance)
+		latest := now.Add(cfg.Replay.Tolerance)
+		if timestamp.Before(earliest) {
+			return verifyError(CodeTimestampExpired, "timestamp expired", nil)
+		}
+		if timestamp.After(latest) {
+			return verifyError(CodeInvalidTimestamp, "timestamp too far in future", nil)
+		}
+		result.Timestamp = timestamp
+	}
+
+	if cfg.Replay.NonceHeader != "" {
+		nonce := strings.TrimSpace(r.Header.Get(cfg.Replay.NonceHeader))
+		if nonce == "" {
+			return verifyError(CodeMissingNonce, "missing nonce", nil)
+		}
+		result.Nonce = nonce
+		if cfg.Replay.NonceStore != nil {
+			seen, err := cfg.Replay.NonceStore.Seen(r.Context(), nonce)
+			if err != nil {
+				return verifyError(CodeInternalError, "nonce store error", err)
+			}
+			if seen {
+				return verifyError(CodeReplayDetected, "replay detected", nil)
+			}
+		}
+	}
+
+	return nil
+}
+
+func withHMACDefaults(cfg HMACConfig) HMACConfig {
+	if cfg.MaxBody <= 0 {
+		cfg.MaxBody = 1 << 20
+	}
+	if cfg.Algorithm == "" {
+		cfg.Algorithm = HashSHA256
+	}
+	if cfg.Encoding == "" {
+		cfg.Encoding = EncodingHex
+	}
+	if cfg.Replay.Tolerance <= 0 && (cfg.Replay.TimestampHeader != "" || cfg.Replay.NonceHeader != "") {
+		cfg.Replay.Tolerance = 5 * time.Minute
+	}
+	if cfg.Replay.Now == nil {
+		cfg.Replay.Now = time.Now
+	}
+	if cfg.SignedFormat == "" {
+		cfg.SignedFormat = PayloadTimestampNonceBody
+	}
+
+	return cfg
 }
 
 func buildSignedPayload(format SignedPayloadFormat, body []byte, timestamp time.Time, nonce string, hasTimestamp bool, hasNonce bool) []byte {

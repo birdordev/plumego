@@ -165,13 +165,14 @@ func readInventory(path string) ([]inventoryEntry, error) {
 
 func findMarkers(repoRoot string) ([]marker, error) {
 	var markers []marker
+	localDir := filepath.Join(repoRoot, ".local")
 	err := filepath.WalkDir(repoRoot, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if _, ok := skippedDirs[name]; ok {
+			if _, ok := skippedDirs[name]; ok || path == localDir {
 				return filepath.SkipDir
 			}
 			return nil
@@ -296,42 +297,14 @@ func containsMarker(line string) bool {
 
 	lower := strings.ToLower(line)
 	for _, needle := range []string{
-		"Deprecated:",
-		"deprecated",
-		"backward compatibility",
-		"backwards compatibility",
-		"not implemented",
-	} {
-		if strings.Contains(lower, strings.ToLower(needle)) {
-			return true
-		}
-	}
-	if strings.HasPrefix(trimmed, "//") {
-		for _, needle := range []string{
-			"compatibility alias",
-			"legacy alias",
-			"alias for",
-			"is an alias",
-			"type alias",
-			"re-exports",
-		} {
-			if strings.Contains(lower, needle) {
-				return true
-			}
-		}
-	}
-	for _, needle := range []string{
-		"compatibility alias",
-		"legacy alias",
-		"alias for",
-		"is an alias",
-		"re-exports",
+		"deprecated", "backward compatibility", "backwards compatibility", "not implemented",
+		"compatibility alias", "legacy alias", "alias for", "is an alias", "re-exports",
 	} {
 		if strings.Contains(lower, needle) {
 			return true
 		}
 	}
-	return false
+	return strings.HasPrefix(trimmed, "//") && strings.Contains(lower, "type alias")
 }
 
 func yamlScalar(line string) string {

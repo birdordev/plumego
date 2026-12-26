@@ -108,6 +108,8 @@ live under `.local` until the command exits. Detailed timing mode retains
 individual `go run` calls, so compare runs in the same mode.
 Use `GATE_CACHE=local make gates` to isolate the Go build cache in
 `.local/go-build` across repeated runs. The first run starts cold.
+Formatting and the deprecation inventory skip the root `.local/` tree so
+local build caches and temporary Go files do not affect these checks.
 
 Reference vet and test run up to two modules concurrently, with separate
 Go commands for each module. Use `REFERENCE_JOBS=1 make gates` for serial

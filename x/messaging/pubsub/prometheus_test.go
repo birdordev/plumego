@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	"github.com/birdordev/plumego/contract"
 )
@@ -73,10 +73,10 @@ func TestPrometheusExporter_WithPersistence(t *testing.T) {
 	// Publish messages
 	for i := 0; i < 5; i++ {
 		msg := Message{Data: i}
-		_ = pps.Publish("test", msg)
+		if err := pps.Publish("test", msg); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	time.Sleep(100 * time.Millisecond)
 
 	exporter := NewPrometheusExporter(pps.InProcBroker).
 		WithPersistent(pps)
@@ -84,20 +84,11 @@ func TestPrometheusExporter_WithPersistence(t *testing.T) {
 	metrics := exporter.Collect()
 
 	// Should have persistence metrics
-	assertMetricsContain(t, metrics, "persistence_wal_writes_total")
+	assertMetricsContain(t, metrics, "plumego_pubsub_persistence_wal_writes_total 5\n")
 }
 
 func TestPrometheusExporter_WithDistributed(t *testing.T) {
-	config := DefaultClusterConfig("test-node", "127.0.0.1:19001")
-
-	dps, err := NewDistributed(config)
-	if err != nil {
-		t.Fatalf("Failed to create distributed pubsub: %v", err)
-	}
-	defer dps.Close()
-
-	_ = dps.JoinCluster(testContext(t))
-	time.Sleep(100 * time.Millisecond)
+	dps, _ := joinTestClusterPair(t)
 
 	exporter := NewPrometheusExporter(dps.InProcBroker).
 		WithDistributed(dps)
@@ -105,29 +96,32 @@ func TestPrometheusExporter_WithDistributed(t *testing.T) {
 	metrics := exporter.Collect()
 
 	// Should have cluster metrics
-	assertMetricsContain(t, metrics, "cluster_nodes_total")
+	assertMetricsContain(t, metrics, "plumego_pubsub_cluster_nodes_total 2\n")
 }
 
 func TestPrometheusExporter_WithOrdering(t *testing.T) {
-	config := DefaultOrderingConfig()
-	ops := NewOrdered(config)
-	defer ops.Close()
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultOrderingConfig()
+		ops := NewOrdered(config)
+		defer ops.Close()
 
-	// Publish ordered messages
-	for i := 0; i < 10; i++ {
-		msg := Message{Data: i}
-		_ = ops.PublishOrdered("test", msg, OrderPerTopic)
-	}
+		// Publish ordered messages
+		for i := 0; i < 10; i++ {
+			msg := Message{Data: i}
+			if err := ops.PublishOrdered("test", msg, OrderPerTopic); err != nil {
+				t.Fatal(err)
+			}
+		}
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		exporter := NewPrometheusExporter(ops.InProcBroker).
+			WithOrdered(ops)
 
-	exporter := NewPrometheusExporter(ops.InProcBroker).
-		WithOrdered(ops)
+		metrics := exporter.Collect()
 
-	metrics := exporter.Collect()
-
-	// Should have ordering metrics
-	assertMetricsContain(t, metrics, "ordering_publishes_total")
+		// Should have ordering metrics
+		assertMetricsContain(t, metrics, "plumego_pubsub_ordering_publishes_total 10\n")
+	})
 }
 
 func TestPrometheusExporter_WithRateLimit(t *testing.T) {
@@ -143,7 +137,9 @@ func TestPrometheusExporter_WithRateLimit(t *testing.T) {
 	// Publish messages
 	for i := 0; i < 20; i++ {
 		msg := Message{Data: i}
-		_ = rlps.Publish("test", msg)
+		if err := rlps.Publish("test", msg); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	exporter := NewPrometheusExporter(rlps.InProcBroker).
@@ -162,7 +158,9 @@ func TestPrometheusExporter_HTTPHandler(t *testing.T) {
 	// Publish some messages
 	for i := 0; i < 5; i++ {
 		msg := Message{Data: i}
-		_ = ps.Publish("test", msg)
+		if err := ps.Publish("test", msg); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	exporter := NewPrometheusExporter(ps)
@@ -325,24 +323,34 @@ func TestPrometheusExporter_AllFeatures(t *testing.T) {
 		DataDir:           dir,
 		DefaultDurability: DurabilityAsync,
 	}
-	pps, _ := NewPersistent(pconfig, WithShardCount(16))
+	pps, err := NewPersistent(pconfig, WithShardCount(16))
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer pps.Close()
 
 	// Add rate limiting
 	rlconfig := DefaultRateLimitConfig()
 	rlconfig.GlobalQPS = 100
-	rlps, _ := NewRateLimited(rlconfig)
+	rlps, err := NewRateLimited(rlconfig)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer rlps.Close()
 
 	// Publish to all
 	for i := 0; i < 10; i++ {
 		msg := Message{Data: i}
-		_ = ps.Publish("test.basic", msg)
-		_ = pps.Publish("test.persistent", msg)
-		_ = rlps.Publish("test.ratelimited", msg)
+		if err := ps.Publish("test.basic", msg); err != nil {
+			t.Fatal(err)
+		}
+		if err := pps.Publish("test.persistent", msg); err != nil {
+			t.Fatal(err)
+		}
+		if err := rlps.Publish("test.ratelimited", msg); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	time.Sleep(200 * time.Millisecond)
 
 	// Export all metrics
 	exporter := NewPrometheusExporter(ps).
@@ -430,17 +438,3 @@ func assertMetricsContain(t *testing.T, metrics string, wants ...string) {
 		}
 	}
 }
-
-// Helper function for creating test context
-func testContext(t *testing.T) testContextImpl {
-	return testContextImpl{t: t}
-}
-
-type testContextImpl struct {
-	t *testing.T
-}
-
-func (tc testContextImpl) Deadline() (time.Time, bool) { return time.Time{}, false }
-func (tc testContextImpl) Done() <-chan struct{}       { return nil }
-func (tc testContextImpl) Err() error                  { return nil }
-func (tc testContextImpl) Value(key any) any           { return nil }

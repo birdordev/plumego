@@ -234,25 +234,31 @@ func TestWorkerStopBoundsForcedLeaseRelease(t *testing.T) {
 			if released != scenario.cooperative {
 				t.Fatalf("release attempted=%t, cooperative=%t", released, scenario.cooperative)
 			}
-			opts := mq.ReserveOptions{Topics: []string{"send"}, Limit: 1, ConsumerID: "next", Now: time.Now()}
-			tasks, err := queue.Reserve(t.Context(), opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if scenario.cooperative && !scenario.blockRelease {
-				if len(tasks) != 1 {
-					t.Fatal("released task is not reservable")
-				}
-				return
-			}
-			if len(tasks) != 0 {
-				t.Fatal("lease was released before expiration")
-			}
-			opts.Now = opts.Now.Add(lease + time.Second)
-			tasks, err = queue.Reserve(t.Context(), opts)
-			if err != nil || len(tasks) != 1 {
-				t.Fatalf("after lease expiration: tasks=%v error=%v", tasks, err)
-			}
+			checkStoppedLease(t, queue, lease, scenario.cooperative && !scenario.blockRelease)
+
 		})
+	}
+}
+
+func checkStoppedLease(t *testing.T, queue *mq.TaskQueue, lease time.Duration, released bool) {
+	t.Helper()
+	opts := mq.ReserveOptions{Topics: []string{"send"}, Limit: 1, ConsumerID: "next", Now: time.Now()}
+	tasks, err := queue.Reserve(t.Context(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if released {
+		if len(tasks) != 1 {
+			t.Fatal("released task is not reservable")
+		}
+		return
+	}
+	if len(tasks) != 0 {
+		t.Fatal("lease was released before expiration")
+	}
+	opts.Now = opts.Now.Add(lease + time.Second)
+	tasks, err = queue.Reserve(t.Context(), opts)
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("after lease expiration: tasks=%v error=%v", tasks, err)
 	}
 }

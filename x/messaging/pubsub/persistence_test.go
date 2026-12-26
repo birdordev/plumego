@@ -2,7 +2,7 @@ package pubsub
 
 import (
 	"bufio"
-	"context"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,17 +14,6 @@ import (
 	"testing/synctest"
 	"time"
 )
-
-func waitFor(timeout time.Duration, condition func() bool) bool {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if condition() {
-			return true
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	return condition()
-}
 
 func TestPersistentPubSub_Basic(t *testing.T) {
 	dir := t.TempDir()
@@ -113,11 +102,6 @@ func TestPersistentPubSub_Restore(t *testing.T) {
 	}
 	defer pps2.Close()
 
-	// Wait for async restore callback processing.
-	waitFor(120*time.Millisecond, func() bool {
-		return pps2.PersistenceStats().RestoreCount == uint64(len(messages)) && len(restored) == len(messages)
-	})
-
 	// Check restored messages
 	stats := pps2.PersistenceStats()
 	if stats.RestoreCount != uint64(len(messages)) {
@@ -161,13 +145,9 @@ func TestPersistentPubSub_DurabilityLevels(t *testing.T) {
 				t.Fatalf("Failed to publish: %v", err)
 			}
 
-			if tt.expectWAL {
-				waitFor(120*time.Millisecond, func() bool {
-					return pps.PersistenceStats().WALWrites > 0
-				})
+			if err := pps.Close(); err != nil {
+				t.Fatal(err)
 			}
-			pps.Close()
-
 			stats := pps.PersistenceStats()
 			if tt.expectWAL && stats.WALWrites == 0 {
 				t.Error("Expected WAL writes but got none")
@@ -220,34 +200,46 @@ func TestPersistentPubSub_Snapshot(t *testing.T) {
 }
 
 func TestPersistentPubSub_WALRotation(t *testing.T) {
-	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
 
-	config := PersistenceConfig{
-		Enabled:           true,
-		DataDir:           dir,
-		WALSegmentSize:    1024, // Small size to force rotation
-		DefaultDurability: DurabilitySync,
-	}
-
-	pps, err := NewPersistent(config)
-	if err != nil {
-		t.Fatalf("Failed to create pubsub: %v", err)
-	}
-	defer pps.Close()
-
-	// Publish large messages to exceed segment size
-	for i := 0; i < 100; i++ {
-		msg := Message{
-			Data: make([]byte, 100), // 100 bytes each
+		config := PersistenceConfig{
+			Enabled:           true,
+			DataDir:           dir,
+			WALSegmentSize:    1024, // Small size to force rotation
+			DefaultDurability: DurabilitySync,
 		}
-		_ = pps.Publish("test", msg)
-	}
 
-	// Check for multiple WAL files
-	walFiles, _ := filepath.Glob(filepath.Join(dir, "wal-*.log"))
-	if len(walFiles) < 1 {
-		t.Error("Expected WAL file rotation")
-	}
+		pps, err := NewPersistent(config)
+		if err != nil {
+			t.Fatalf("Failed to create pubsub: %v", err)
+		}
+		defer pps.Close()
+
+		for i := range 4 {
+			if err := pps.Publish("test", Message{ID: fmt.Sprint(i), Data: make([]byte, 800)}); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+		files, err := filepath.Glob(filepath.Join(dir, "wal-*.log"))
+		if err != nil || len(files) < 2 {
+			t.Fatalf("expected rotated segments, got %v, err=%v", files, err)
+		}
+		if err := pps.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		config.OnRestore = func(msg Message, _ time.Time) { ids = append(ids, msg.ID) }
+		restored, err := NewPersistent(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer restored.Close()
+		if !slices.Equal(ids, []string{"0", "1", "2", "3"}) {
+			t.Fatalf("restored IDs = %v", ids)
+		}
+	})
 }
 
 func TestPersistentPubSub_CRCVerification(t *testing.T) {
@@ -333,10 +325,6 @@ func TestPersistentPubSub_Concurrency(t *testing.T) {
 		<-done
 	}
 
-	waitFor(220*time.Millisecond, func() bool {
-		return pps.PersistenceStats().WALWrites == uint64(numGoroutines*messagesPerGoroutine)
-	})
-
 	stats := pps.PersistenceStats()
 	expected := uint64(numGoroutines * messagesPerGoroutine)
 	if stats.WALWrites != expected {
@@ -348,33 +336,32 @@ func TestPersistentPubSub_Cleanup(t *testing.T) {
 	dir := t.TempDir()
 
 	config := PersistenceConfig{
-		Enabled:          true,
-		DataDir:          dir,
-		RetentionPeriod:  100 * time.Millisecond,
-		SnapshotInterval: 50 * time.Millisecond,
+		Enabled:         true,
+		DataDir:         dir,
+		RetentionPeriod: time.Hour, SnapshotInterval: time.Hour,
 	}
-
 	pps, err := NewPersistent(config)
 	if err != nil {
-		t.Fatalf("Failed to create pubsub: %v", err)
+		t.Fatal(err)
 	}
-
-	// Create multiple snapshots
-	for i := 0; i < 3; i++ {
-		_ = pps.Snapshot()
-		time.Sleep(110 * time.Millisecond)
+	defer pps.Close()
+	old := time.Now().Add(-2 * time.Hour)
+	for _, name := range []string{"snapshot-1.json", "snapshot-2.json", "snapshot-3.json"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if name != "snapshot-2.json" {
+			if err := os.Chtimes(path, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-
-	// Trigger cleanup
 	pps.cleanup()
-
-	// Check that old snapshots are cleaned
-	snaps, _ := filepath.Glob(filepath.Join(dir, "snapshot-*.json"))
-	if len(snaps) > 2 {
-		t.Logf("Note: Found %d snapshots (cleanup may be async)", len(snaps))
+	files, err := filepath.Glob(filepath.Join(dir, "snapshot-*.json"))
+	if err != nil || !slices.Equal(files, []string{filepath.Join(dir, "snapshot-2.json"), filepath.Join(dir, "snapshot-3.json")}) {
+		t.Fatalf("retained snapshots = %v, err=%v", files, err)
 	}
-
-	pps.Close()
 }
 
 func TestPersistentPubSub_Disabled(t *testing.T) {
@@ -410,37 +397,24 @@ func TestPersistentPubSub_SubscribeAndRestore(t *testing.T) {
 		t.Fatalf("Failed to subscribe: %v", err)
 	}
 
-	// Publish and receive
-	go func() {
-		for i := 0; i < 5; i++ {
-			msg := Message{Data: i}
-			_ = pps1.Publish("test.channel", msg)
-			time.Sleep(10 * time.Millisecond)
+	defer pps1.Close()
+	defer sub.Cancel()
+	for i := range 5 {
+		if err := pps1.Publish("test.channel", Message{Data: i}); err != nil {
+			t.Fatal(err)
 		}
-	}()
-
-	received := 0
-	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
-	defer cancel()
-
-	for {
 		select {
-		case <-sub.C():
-			received++
-			if received >= 5 {
-				goto done
+		case msg, ok := <-sub.C():
+			if !ok || msg.Data != i {
+				t.Fatalf("delivery %d: got %v, open=%t", i, msg.Data, ok)
 			}
-		case <-ctx.Done():
-			goto done
+		case <-time.After(3 * time.Second):
+			t.Fatalf("missing delivery %d", i)
 		}
 	}
-
-done:
-	if received != 5 {
-		t.Errorf("Expected to receive 5 messages, got %d", received)
+	if err := pps1.Close(); err != nil {
+		t.Fatal(err)
 	}
-
-	pps1.Close()
 
 	// Second instance - restore
 	pps2, err := NewPersistent(config)
@@ -450,8 +424,8 @@ done:
 	defer pps2.Close()
 
 	stats := pps2.PersistenceStats()
-	if stats.RestoreCount == 0 {
-		t.Log("Note: In-memory messages not persisted (by design)")
+	if stats.RestoreCount != 5 {
+		t.Fatalf("restored %d messages, want 5", stats.RestoreCount)
 	}
 }
 
