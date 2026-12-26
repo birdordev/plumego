@@ -673,21 +673,7 @@ func TestAuditCloseReportsAsyncWriteFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = al.Close()
-			switch mode {
-			case "successful drain":
-				if err != nil {
-					t.Fatalf("Close = %v", err)
-				}
-			case "encoding error then success":
-				var typeErr *json.UnsupportedTypeError
-				if !errors.As(err, &typeErr) {
-					t.Fatalf("Close = %v, want an encoding error", err)
-				}
-			case "closed file":
-				if !errors.Is(err, os.ErrClosed) || !strings.Contains(err.Error(), "close audit log") || !strings.Contains(err.Error(), "write audit entry") {
-					t.Fatalf("Close = %v, want both write and close errors", err)
-				}
-			}
+			assertAuditCloseResult(t, mode, err)
 			if mode != "closed file" {
 				data, err := os.ReadFile(cfg.LogFile)
 				if err != nil {
@@ -1026,5 +1012,24 @@ func TestAuditMarshalCanReadLoggerStats(t *testing.T) {
 				t.Fatalf("audit file contains %q, decode error = %v", raw, err)
 			}
 		})
+	}
+}
+
+func assertAuditCloseResult(t *testing.T, mode string, err error) {
+	t.Helper()
+	switch mode {
+	case "successful drain":
+		if err != nil {
+			t.Fatalf("Close = %v", err)
+		}
+	case "encoding error then success":
+		var typeErr *json.UnsupportedTypeError
+		if !errors.As(err, &typeErr) {
+			t.Fatalf("Close = %v, want an encoding error", err)
+		}
+	case "closed file":
+		if !errors.Is(err, os.ErrClosed) || !strings.Contains(err.Error(), "close audit log") || !strings.Contains(err.Error(), "write audit entry") {
+			t.Fatalf("Close = %v, want both write and close errors", err)
+		}
 	}
 }

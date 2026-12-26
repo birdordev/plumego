@@ -8,38 +8,40 @@ import (
 
 func TestBackpressure_Basic(t *testing.T) {
 	t.Parallel()
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	config := DefaultBackpressureConfig()
-	config.Policy = BackpressureWarn
+		config := DefaultBackpressureConfig()
+		config.Policy = BackpressureWarn
 
-	bpc := NewBackpressureController(ps, config)
-	defer bpc.Close()
+		bpc := NewBackpressureController(ps, config)
+		defer bpc.Close()
 
-	// Report low pressure - should allow publish
-	signal := BackpressureSignal{
-		Topic:       "test",
-		BufferUsage: 0.3,
-		Timestamp:   time.Now(),
-	}
-	bpc.ReportPressure(signal)
+		// Report low pressure - should allow publish
+		signal := BackpressureSignal{
+			Topic:       "test",
+			BufferUsage: 0.3,
+			Timestamp:   time.Now(),
+		}
+		bpc.ReportPressure(signal)
 
-	err := bpc.CheckPublish("test")
-	if err != nil {
-		t.Errorf("Expected no error with low pressure, got %v", err)
-	}
+		err := bpc.CheckPublish("test")
+		if err != nil {
+			t.Errorf("Expected no error with low pressure, got %v", err)
+		}
 
-	// Report high pressure - should warn
-	signal.BufferUsage = 0.9
-	bpc.ReportPressure(signal)
+		// Report high pressure - should warn
+		signal.BufferUsage = 0.9
+		bpc.ReportPressure(signal)
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	err = bpc.CheckPublish("test")
-	if err != ErrBackpressureActive {
-		t.Errorf("Expected ErrBackpressureActive with high pressure, got %v", err)
-	}
+		err = bpc.CheckPublish("test")
+		if err != ErrBackpressureActive {
+			t.Errorf("Expected ErrBackpressureActive with high pressure, got %v", err)
+		}
+	})
 }
 
 func TestBackpressure_PolicyNone(t *testing.T) {
@@ -70,204 +72,214 @@ func TestBackpressure_PolicyNone(t *testing.T) {
 
 func TestBackpressure_PolicyThrottle(t *testing.T) {
 	t.Parallel()
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	config := DefaultBackpressureConfig()
-	config.Policy = BackpressureThrottle
-	config.SlowStartInitialRate = 100
+		config := DefaultBackpressureConfig()
+		config.Policy = BackpressureThrottle
+		config.SlowStartInitialRate = 100
 
-	bpc := NewBackpressureController(ps, config)
-	defer bpc.Close()
+		bpc := NewBackpressureController(ps, config)
+		defer bpc.Close()
 
-	// Report high pressure
-	signal := BackpressureSignal{
-		Topic:       "test",
-		BufferUsage: 0.9,
-		Timestamp:   time.Now(),
-	}
-	bpc.ReportPressure(signal)
+		// Report high pressure
+		signal := BackpressureSignal{
+			Topic:       "test",
+			BufferUsage: 0.9,
+			Timestamp:   time.Now(),
+		}
+		bpc.ReportPressure(signal)
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	// Should throttle but still return error
-	start := time.Now()
-	err := bpc.CheckPublish("test")
-	elapsed := time.Since(start)
+		// Should throttle but still return error
+		start := time.Now()
+		err := bpc.CheckPublish("test")
+		elapsed := time.Since(start)
 
-	if err != ErrBackpressureActive {
-		t.Errorf("Expected ErrBackpressureActive, got %v", err)
-	}
+		if err != ErrBackpressureActive {
+			t.Errorf("Expected ErrBackpressureActive, got %v", err)
+		}
 
-	// Should have added some delay
-	if elapsed < 1*time.Millisecond {
-		t.Log("Note: Throttle delay may be very small")
-	}
+		// Should have added some delay
+		if elapsed < 1*time.Millisecond {
+			t.Log("Note: Throttle delay may be very small")
+		}
 
-	// Check stats
-	stats := bpc.Stats()
-	if stats.ThrottledPublish.Load() != 1 {
-		t.Errorf("Expected 1 throttled publish, got %d", stats.ThrottledPublish.Load())
-	}
+		// Check stats
+		stats := bpc.Stats()
+		if stats.ThrottledPublish.Load() != 1 {
+			t.Errorf("Expected 1 throttled publish, got %d", stats.ThrottledPublish.Load())
+		}
+	})
 }
 
 func TestBackpressure_PolicyBlock(t *testing.T) {
 	t.Parallel()
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	config := DefaultBackpressureConfig()
-	config.Policy = BackpressureBlock
-	config.BlockTimeout = 200 * time.Millisecond
+		config := DefaultBackpressureConfig()
+		config.Policy = BackpressureBlock
+		config.BlockTimeout = 200 * time.Millisecond
 
-	bpc := NewBackpressureController(ps, config)
-	defer bpc.Close()
+		bpc := NewBackpressureController(ps, config)
+		defer bpc.Close()
 
-	// Report high pressure
-	signal := BackpressureSignal{
-		Topic:       "test",
-		BufferUsage: 0.9,
-		Timestamp:   time.Now(),
-	}
-	bpc.ReportPressure(signal)
+		// Report high pressure
+		signal := BackpressureSignal{
+			Topic:       "test",
+			BufferUsage: 0.9,
+			Timestamp:   time.Now(),
+		}
+		bpc.ReportPressure(signal)
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	// Should block and timeout
-	start := time.Now()
-	err := bpc.CheckPublish("test")
-	elapsed := time.Since(start)
+		// Should block and timeout
+		start := time.Now()
+		err := bpc.CheckPublish("test")
+		elapsed := time.Since(start)
 
-	if err != ErrBackpressureActive {
-		t.Errorf("Expected ErrBackpressureActive after timeout, got %v", err)
-	}
+		if err != ErrBackpressureActive {
+			t.Errorf("Expected ErrBackpressureActive after timeout, got %v", err)
+		}
 
-	// Should have blocked for at least block timeout
-	if elapsed < config.BlockTimeout {
-		t.Errorf("Expected to block for at least %v, blocked for %v", config.BlockTimeout, elapsed)
-	}
+		// Should have blocked for at least block timeout
+		if elapsed < config.BlockTimeout {
+			t.Errorf("Expected to block for at least %v, blocked for %v", config.BlockTimeout, elapsed)
+		}
 
-	// Check stats
-	stats := bpc.Stats()
-	if stats.BlockedPublish.Load() != 1 {
-		t.Errorf("Expected 1 blocked publish, got %d", stats.BlockedPublish.Load())
-	}
+		// Check stats
+		stats := bpc.Stats()
+		if stats.BlockedPublish.Load() != 1 {
+			t.Errorf("Expected 1 blocked publish, got %d", stats.BlockedPublish.Load())
+		}
+	})
 }
 
 func TestBackpressure_PressureRelease(t *testing.T) {
 	t.Parallel()
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	config := DefaultBackpressureConfig()
-	config.Policy = BackpressureWarn
+		config := DefaultBackpressureConfig()
+		config.Policy = BackpressureWarn
 
-	bpc := NewBackpressureController(ps, config)
-	defer bpc.Close()
+		bpc := NewBackpressureController(ps, config)
+		defer bpc.Close()
 
-	// High pressure
-	signal := BackpressureSignal{
-		Topic:       "test",
-		BufferUsage: 0.9,
-		Timestamp:   time.Now(),
-	}
-	bpc.ReportPressure(signal)
+		// High pressure
+		signal := BackpressureSignal{
+			Topic:       "test",
+			BufferUsage: 0.9,
+			Timestamp:   time.Now(),
+		}
+		bpc.ReportPressure(signal)
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	if !bpc.IsUnderPressure("test") {
-		t.Error("Expected to be under pressure")
-	}
+		if !bpc.IsUnderPressure("test") {
+			t.Error("Expected to be under pressure")
+		}
 
-	// Release pressure
-	signal.BufferUsage = 0.3
-	bpc.ReportPressure(signal)
+		// Release pressure
+		signal.BufferUsage = 0.3
+		bpc.ReportPressure(signal)
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	if bpc.IsUnderPressure("test") {
-		t.Error("Expected pressure to be released")
-	}
+		if bpc.IsUnderPressure("test") {
+			t.Error("Expected pressure to be released")
+		}
 
-	// Should allow publish
-	err := bpc.CheckPublish("test")
-	if err != nil {
-		t.Errorf("Expected no error after pressure release, got %v", err)
-	}
+		// Should allow publish
+		err := bpc.CheckPublish("test")
+		if err != nil {
+			t.Errorf("Expected no error after pressure release, got %v", err)
+		}
+	})
 }
 
 func TestBackpressure_GetPressureLevel(t *testing.T) {
 	t.Parallel()
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	config := DefaultBackpressureConfig()
-	bpc := NewBackpressureController(ps, config)
-	defer bpc.Close()
+		config := DefaultBackpressureConfig()
+		bpc := NewBackpressureController(ps, config)
+		defer bpc.Close()
 
-	// Report pressure
-	signal := BackpressureSignal{
-		Topic:       "test",
-		BufferUsage: 0.75,
-		Timestamp:   time.Now(),
-	}
-	bpc.ReportPressure(signal)
+		// Report pressure
+		signal := BackpressureSignal{
+			Topic:       "test",
+			BufferUsage: 0.75,
+			Timestamp:   time.Now(),
+		}
+		bpc.ReportPressure(signal)
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	level := bpc.GetPressureLevel("test")
-	if level < 70 || level > 80 {
-		t.Errorf("Expected pressure level around 75, got %d", level)
-	}
+		level := bpc.GetPressureLevel("test")
+		if level < 70 || level > 80 {
+			t.Errorf("Expected pressure level around 75, got %d", level)
+		}
+	})
 }
 
 func TestBackpressure_MultipleTopics(t *testing.T) {
 	t.Parallel()
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	config := DefaultBackpressureConfig()
-	config.Policy = BackpressureWarn
+		config := DefaultBackpressureConfig()
+		config.Policy = BackpressureWarn
 
-	bpc := NewBackpressureController(ps, config)
-	defer bpc.Close()
+		bpc := NewBackpressureController(ps, config)
+		defer bpc.Close()
 
-	// Pressure on topic1
-	signal1 := BackpressureSignal{
-		Topic:       "topic1",
-		BufferUsage: 0.9,
-		Timestamp:   time.Now(),
-	}
-	bpc.ReportPressure(signal1)
+		// Pressure on topic1
+		signal1 := BackpressureSignal{
+			Topic:       "topic1",
+			BufferUsage: 0.9,
+			Timestamp:   time.Now(),
+		}
+		bpc.ReportPressure(signal1)
 
-	// No pressure on topic2
-	signal2 := BackpressureSignal{
-		Topic:       "topic2",
-		BufferUsage: 0.3,
-		Timestamp:   time.Now(),
-	}
-	bpc.ReportPressure(signal2)
+		// No pressure on topic2
+		signal2 := BackpressureSignal{
+			Topic:       "topic2",
+			BufferUsage: 0.3,
+			Timestamp:   time.Now(),
+		}
+		bpc.ReportPressure(signal2)
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	// topic1 should be under pressure
-	if !bpc.IsUnderPressure("topic1") {
-		t.Error("Expected topic1 to be under pressure")
-	}
+		// topic1 should be under pressure
+		if !bpc.IsUnderPressure("topic1") {
+			t.Error("Expected topic1 to be under pressure")
+		}
 
-	// topic2 should not be under pressure
-	if bpc.IsUnderPressure("topic2") {
-		t.Error("Expected topic2 to not be under pressure")
-	}
+		// topic2 should not be under pressure
+		if bpc.IsUnderPressure("topic2") {
+			t.Error("Expected topic2 to not be under pressure")
+		}
 
-	// Check publishes
-	if err := bpc.CheckPublish("topic1"); err == nil {
-		t.Error("Expected error for topic1")
-	}
+		// Check publishes
+		if err := bpc.CheckPublish("topic1"); err == nil {
+			t.Error("Expected error for topic1")
+		}
 
-	if err := bpc.CheckPublish("topic2"); err != nil {
-		t.Errorf("Expected no error for topic2, got %v", err)
-	}
+		if err := bpc.CheckPublish("topic2"); err != nil {
+			t.Errorf("Expected no error for topic2, got %v", err)
+		}
+	})
 }
 
 func TestBackpressure_SlowStart(t *testing.T) {
@@ -303,83 +315,87 @@ func TestBackpressure_SlowStart(t *testing.T) {
 
 func TestBackpressure_Callback(t *testing.T) {
 	t.Parallel()
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	callbackCalled := false
-	var callbackActive bool
-	var callbackPressure float64
+		callbackCalled := false
+		var callbackActive bool
+		var callbackPressure float64
 
-	config := DefaultBackpressureConfig()
-	config.Policy = BackpressureWarn
-	config.Callback = func(topic string, active bool, pressure float64) {
-		callbackCalled = true
-		callbackActive = active
-		callbackPressure = pressure
-	}
+		config := DefaultBackpressureConfig()
+		config.Policy = BackpressureWarn
+		config.Callback = func(topic string, active bool, pressure float64) {
+			callbackCalled = true
+			callbackActive = active
+			callbackPressure = pressure
+		}
 
-	bpc := NewBackpressureController(ps, config)
-	defer bpc.Close()
+		bpc := NewBackpressureController(ps, config)
+		defer bpc.Close()
 
-	// Trigger high pressure
-	signal := BackpressureSignal{
-		Topic:       "test",
-		BufferUsage: 0.9,
-		Timestamp:   time.Now(),
-	}
-	bpc.ReportPressure(signal)
-
-	time.Sleep(100 * time.Millisecond)
-
-	if !callbackCalled {
-		t.Error("Expected callback to be called")
-	}
-
-	if !callbackActive {
-		t.Error("Expected callback active=true")
-	}
-
-	if callbackPressure < 0.8 {
-		t.Errorf("Expected high pressure in callback, got %f", callbackPressure)
-	}
-}
-
-func TestBackpressure_Stats(t *testing.T) {
-	t.Parallel()
-	ps := New()
-	defer ps.Close()
-
-	config := DefaultBackpressureConfig()
-	config.Policy = BackpressureWarn
-
-	bpc := NewBackpressureController(ps, config)
-	defer bpc.Close()
-
-	// Report signals
-	for i := 0; i < 5; i++ {
+		// Trigger high pressure
 		signal := BackpressureSignal{
 			Topic:       "test",
 			BufferUsage: 0.9,
 			Timestamp:   time.Now(),
 		}
 		bpc.ReportPressure(signal)
-	}
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	stats := bpc.Stats()
+		if !callbackCalled {
+			t.Error("Expected callback to be called")
+		}
 
-	if stats.SignalCount.Load() != 5 {
-		t.Errorf("Expected 5 signals, got %d", stats.SignalCount.Load())
-	}
+		if !callbackActive {
+			t.Error("Expected callback active=true")
+		}
 
-	if !stats.ActivePressure.Load() {
-		t.Error("Expected active pressure")
-	}
+		if callbackPressure < 0.8 {
+			t.Errorf("Expected high pressure in callback, got %f", callbackPressure)
+		}
+	})
+}
 
-	if stats.PressureLevel.Load() < 80 {
-		t.Errorf("Expected high pressure level, got %d", stats.PressureLevel.Load())
-	}
+func TestBackpressure_Stats(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
+
+		config := DefaultBackpressureConfig()
+		config.Policy = BackpressureWarn
+
+		bpc := NewBackpressureController(ps, config)
+		defer bpc.Close()
+
+		// Report signals
+		for i := 0; i < 5; i++ {
+			signal := BackpressureSignal{
+				Topic:       "test",
+				BufferUsage: 0.9,
+				Timestamp:   time.Now(),
+			}
+			bpc.ReportPressure(signal)
+		}
+
+		synctest.Wait()
+
+		stats := bpc.Stats()
+
+		if stats.SignalCount.Load() != 5 {
+			t.Errorf("Expected 5 signals, got %d", stats.SignalCount.Load())
+		}
+
+		if !stats.ActivePressure.Load() {
+			t.Error("Expected active pressure")
+		}
+
+		if stats.PressureLevel.Load() < 80 {
+			t.Errorf("Expected high pressure level, got %d", stats.PressureLevel.Load())
+		}
+	})
 }
 
 func TestBackpressure_PublishWithBackpressure(t *testing.T) {

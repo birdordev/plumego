@@ -91,11 +91,23 @@ have individual limits. Identity uses the file, receiver type and function
 name, so moving lines does not reset the limit. When simplifying a function,
 lower its recorded count or delete its entry below 20. Never increase a limit
 to silence a failure. The JSON report survives threshold failures.
-Sleep and duplicate findings remain advisory. Review duplicates in their
+The same scan checks extension test waits against per-function counts in
+`specs/extension-test-waits.json`. Direct `time.Sleep` calls inside inline
+`synctest.Test` callbacks use virtual time and do not consume the allowance.
+Shared helpers are reviewed conservatively. Replace fixed waits with explicit
+synchronization and reduce or remove the matching entry in the same change.
+Review duplicates in their
 ownership context, especially across independent extension families.
 Use the strict deprecation inventory check before removing compatibility APIs.
 
 ### Gate throughput and history
+
+`make boundary-check` builds all nine programs in one Go invocation and
+runs them in order, stopping at the first failure. The temporary binaries
+live under `.local` until the command exits. Detailed timing mode retains
+individual `go run` calls, so compare runs in the same mode.
+Use `GATE_CACHE=local make gates` to isolate the Go build cache in
+`.local/go-build` across repeated runs. The first run starts cold.
 
 Reference vet and test run up to two modules concurrently, with separate
 Go commands for each module. Use `REFERENCE_JOBS=1 make gates` for serial

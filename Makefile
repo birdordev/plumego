@@ -1,6 +1,10 @@
 # Repository commands. Task implementation lives in internal/tools/task-workflow.
 .DEFAULT_GOAL := help
 
+ifeq ($(GATE_CACHE),local)
+export GOCACHE := $(CURDIR)/.local/go-build
+endif
+
 BOUNDARY_CHECKS := dependency-rules cross-extension-deps agent-workflow module-manifests \
 	reference-layout extension-maturity extension-beta-evidence public-entrypoints-sync
 TASK_TARGETS := milestone check-spec check-plan check-verify check-card new-milestone \
@@ -109,8 +113,16 @@ tooling-test: ## Test repository command orchestration in isolation
 gate_go = $(if $(filter 1,$(GATE_TIMING)),node "$(CURDIR)/internal/tools/gate-timing.mjs" "$(1)",go)
 
 boundary-check: ## Validate repository boundaries and manifests
+ifeq ($(GATE_TIMING),1)
 	@set -e; for check in $(BOUNDARY_CHECKS); do $(call gate_go,$$check) run ./internal/checks/$$check; done
 	$(call gate_go,deprecation-inventory) run ./internal/checks/deprecation-inventory -strict
+else
+	@set -eu; mkdir -p .local; bin=$$(mktemp -d .local/boundary.XXXXXX); \
+	trap 'rm -rf "$$bin"' EXIT; \
+	go build -o "$$bin/" $(addprefix ./internal/checks/,$(BOUNDARY_CHECKS) deprecation-inventory); \
+	for check in $(BOUNDARY_CHECKS); do "$$bin/$$check"; done; \
+	"$$bin/deprecation-inventory" -strict
+endif
 
 api-check: ## Compare stable module API snapshots
 	go run ./internal/checks/extension-api-snapshot -check-stable
@@ -206,7 +218,7 @@ quality-history: ## Summarize local quality, gate duration and benchmark history
 	@node internal/tools/gate-history.mjs
 
 quality-check: ## Reject new complexity and enforce extension limits
-	@$(MAKE) quality-report QUALITY_FLAGS=-check
+	@$(MAKE) quality-report QUALITY_FLAGS="-check -waits specs/extension-test-waits.json"
 
 quality-report: ## Write advisory Go review candidates to .local/quality/quality-report.json
 	@$(call save_report,go run ./internal/checks/quality-report $(QUALITY_FLAGS) -baseline specs/extension-complexity.json core router contract middleware security store health log metrics cmd/plumego x,quality) > /dev/null

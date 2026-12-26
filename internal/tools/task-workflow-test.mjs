@@ -164,13 +164,31 @@ test('the stable snapshot tool is invoked once', (t) => {
 
 test('a boundary failure stops the gate under parallel make', (t) => {
   const w = workspace(t)
+  w.stub('bin/go', `if [ "$1" = test ]; then exit 0; fi
+test "$1" = build && test "$2" = -o
+bin=$3
+shift 3
+for pkg in "$@"; do
+  name=$(basename "$pkg")
+  cat > "$bin/$name" <<'EOF'
+#!/bin/sh
+name=$(basename "$0")
+echo "$name $*" >> "$CALLS"
+if [ "$name" = "$FAIL_PATTERN" ]; then exit 17; fi
+EOF
+  chmod +x "$bin/$name"
+done`)
   w.env.FAIL_PATTERN = 'cross-extension-deps'
   const failed = w.make('-j4', 'gates', false)
   const history = w.read('.local/quality/history.jsonl').trim().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(history.map(row => row.target), ['check', 'go-gates', 'gates'])
   assert.ok(history.every(row => row.status !== 0))
   assert.match(failed, /gate=boundary-check seconds=\d+ status=[1-9]/)
-  assert.deepEqual(w.calls(), ['test ./internal/tools/testdata/performance/tail', 'run ./internal/checks/dependency-rules', 'run ./internal/checks/cross-extension-deps'])
+  assert.deepEqual(w.calls().map(s => s.trim()), ['dependency-rules', 'cross-extension-deps'])
+  w.env.FAIL_PATTERN = ''
+  w.make('boundary-check')
+  assert.equal(w.calls().at(-1), 'deprecation-inventory -strict')
+  assert.deepEqual(readdirSync(join(w.root, '.local')).filter(s => s.startsWith('boundary.')), [])
 })
 
 for (const target of ['go-gates', 'gates']) {
@@ -183,6 +201,7 @@ for (const target of ['go-gates', 'gates']) {
       '  -C) printf "%s\\n" "$*" >> "$CALLS" ;;',
       '  tool) printf "total: (statements) 90.0%%\\n"; printf "coverage verified\\n" >> "$CALLS" ;;',
       '  run) ;;',
+      '  build) bin=$3; shift 3; for pkg do ln -s /usr/bin/true "$bin/${pkg##*/}"; done ;;',
       '  *) exit 1 ;;',
       'esac',
     ].join('\n'))

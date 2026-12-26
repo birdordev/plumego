@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -78,32 +79,34 @@ func TestRateLimitedPubSub_GlobalLimit(t *testing.T) {
 }
 
 func TestRateLimitedPubSub_PerTopicLimit(t *testing.T) {
-	config := DefaultRateLimitConfig()
-	config.PerTopicQPS = 10
-	config.PerTopicBurst = 5
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultRateLimitConfig()
+		config.PerTopicQPS = 10
+		config.PerTopicBurst = 5
 
-	rlps, err := NewRateLimited(config)
-	if err != nil {
-		t.Fatalf("Failed to create pubsub: %v", err)
-	}
-	defer rlps.Close()
-
-	topics := []string{"topic.a", "topic.b", "topic.c"}
-
-	// Publish to multiple topics
-	for _, topic := range topics {
-		for i := 0; i < 10; i++ {
-			msg := Message{Data: i}
-			_ = rlps.Publish(topic, msg)
+		rlps, err := NewRateLimited(config)
+		if err != nil {
+			t.Fatalf("Failed to create pubsub: %v", err)
 		}
-	}
+		defer rlps.Close()
 
-	time.Sleep(100 * time.Millisecond)
+		topics := []string{"topic.a", "topic.b", "topic.c"}
 
-	stats := rlps.RateLimitStats()
-	if stats.TopicLimiters != len(topics) {
-		t.Errorf("Expected %d topic limiters, got %d", len(topics), stats.TopicLimiters)
-	}
+		// Publish to multiple topics
+		for _, topic := range topics {
+			for i := 0; i < 10; i++ {
+				msg := Message{Data: i}
+				_ = rlps.Publish(topic, msg)
+			}
+		}
+
+		time.Sleep(100 * time.Millisecond)
+
+		stats := rlps.RateLimitStats()
+		if stats.TopicLimiters != len(topics) {
+			t.Errorf("Expected %d topic limiters, got %d", len(topics), stats.TopicLimiters)
+		}
+	})
 }
 
 func TestRateLimitedPubSub_WaitOnLimit(t *testing.T) {
@@ -143,78 +146,82 @@ func TestRateLimitedPubSub_WaitOnLimit(t *testing.T) {
 }
 
 func TestRateLimitedPubSub_Adaptive(t *testing.T) {
-	config := DefaultRateLimitConfig()
-	config.PerTopicQPS = 100
-	config.Adaptive = true
-	config.AdaptiveTarget = 0.5
-	config.AdaptiveAdjustInterval = 100 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultRateLimitConfig()
+		config.PerTopicQPS = 100
+		config.Adaptive = true
+		config.AdaptiveTarget = 0.5
+		config.AdaptiveAdjustInterval = 100 * time.Millisecond
 
-	rlps, err := NewRateLimited(config)
-	if err != nil {
-		t.Fatalf("Failed to create pubsub: %v", err)
-	}
-	defer rlps.Close()
+		rlps, err := NewRateLimited(config)
+		if err != nil {
+			t.Fatalf("Failed to create pubsub: %v", err)
+		}
+		defer rlps.Close()
 
-	// Create some load
-	for i := 0; i < 5; i++ {
-		_, _ = rlps.Subscribe(t.Context(), "test.adaptive", SubOptions{BufferSize: 10})
-	}
+		// Create some load
+		for i := 0; i < 5; i++ {
+			_, _ = rlps.Subscribe(t.Context(), "test.adaptive", SubOptions{BufferSize: 10})
+		}
 
-	// Wait for adaptive adjustment
-	time.Sleep(300 * time.Millisecond)
+		// Wait for adaptive adjustment
+		time.Sleep(300 * time.Millisecond)
 
-	stats := rlps.RateLimitStats()
-	if stats.AdaptiveAdj == 0 {
-		t.Error("Expected adaptive adjustments")
-	}
+		stats := rlps.RateLimitStats()
+		if stats.AdaptiveAdj == 0 {
+			t.Error("Expected adaptive adjustments")
+		}
 
-	if stats.AdaptiveFactor == 0 {
-		t.Error("Adaptive factor not set")
-	}
+		if stats.AdaptiveFactor == 0 {
+			t.Error("Adaptive factor not set")
+		}
 
-	t.Logf("Adaptive factor: %.2f, Load: %.2f", stats.AdaptiveFactor, stats.CurrentLoad)
+		t.Logf("Adaptive factor: %.2f, Load: %.2f", stats.AdaptiveFactor, stats.CurrentLoad)
+	})
 }
 
 func TestRateLimitedPubSub_PerSubscriberLimit(t *testing.T) {
-	config := DefaultRateLimitConfig()
-	config.PerSubscriberQPS = 10
-	config.PerSubscriberBurst = 3
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultRateLimitConfig()
+		config.PerSubscriberQPS = 10
+		config.PerSubscriberBurst = 3
 
-	rlps, err := NewRateLimited(config)
-	if err != nil {
-		t.Fatalf("Failed to create pubsub: %v", err)
-	}
-	defer rlps.Close()
+		rlps, err := NewRateLimited(config)
+		if err != nil {
+			t.Fatalf("Failed to create pubsub: %v", err)
+		}
+		defer rlps.Close()
 
-	// Create subscriber
-	sub, err := rlps.Subscribe(t.Context(), "test.sub", SubOptions{BufferSize: 20})
-	if err != nil {
-		t.Fatalf("Failed to subscribe: %v", err)
-	}
-	defer sub.Cancel()
+		// Create subscriber
+		sub, err := rlps.Subscribe(t.Context(), "test.sub", SubOptions{BufferSize: 20})
+		if err != nil {
+			t.Fatalf("Failed to subscribe: %v", err)
+		}
+		defer sub.Cancel()
 
-	// Publish messages
-	for i := 0; i < 15; i++ {
-		msg := Message{Data: i}
-		_ = rlps.Publish("test.sub", msg)
-	}
+		// Publish messages
+		for i := 0; i < 15; i++ {
+			msg := Message{Data: i}
+			_ = rlps.Publish("test.sub", msg)
+		}
 
-	time.Sleep(200 * time.Millisecond)
+		time.Sleep(200 * time.Millisecond)
 
-	// Count received messages
-	count := 0
-	for len(sub.C()) > 0 {
-		<-sub.C()
-		count++
-	}
+		// Count received messages
+		count := 0
+		for len(sub.C()) > 0 {
+			<-sub.C()
+			count++
+		}
 
-	// Should be rate limited
-	t.Logf("Received %d messages (rate limited)", count)
+		// Should be rate limited
+		t.Logf("Received %d messages (rate limited)", count)
 
-	stats := rlps.RateLimitStats()
-	if stats.SubLimiters != 1 {
-		t.Errorf("Expected 1 subscriber limiter, got %d", stats.SubLimiters)
-	}
+		stats := rlps.RateLimitStats()
+		if stats.SubLimiters != 1 {
+			t.Errorf("Expected 1 subscriber limiter, got %d", stats.SubLimiters)
+		}
+	})
 }
 
 func TestRateLimitedPubSub_ConcurrentPublish(t *testing.T) {
@@ -260,79 +267,85 @@ func TestRateLimitedPubSub_ConcurrentPublish(t *testing.T) {
 }
 
 func TestRateLimitedPubSub_TokenBucket(t *testing.T) {
-	tb := newTokenBucket(10.0, 5) // 10 tokens/sec, burst of 5
+	synctest.Test(t, func(t *testing.T) {
+		tb := newTokenBucket(10.0, 5) // 10 tokens/sec, burst of 5
 
-	// Should allow burst
-	for i := 0; i < 5; i++ {
-		if !tb.allow() {
-			t.Errorf("Burst: Expected allow at %d", i)
+		// Should allow burst
+		for i := 0; i < 5; i++ {
+			if !tb.allow() {
+				t.Errorf("Burst: Expected allow at %d", i)
+			}
 		}
-	}
 
-	// Should deny next
-	if tb.allow() {
-		t.Error("Expected deny after burst")
-	}
+		// Should deny next
+		if tb.allow() {
+			t.Error("Expected deny after burst")
+		}
 
-	// Wait for refill
-	time.Sleep(200 * time.Millisecond)
+		// Wait for refill
+		time.Sleep(200 * time.Millisecond)
 
-	// Should allow again
-	if !tb.allow() {
-		t.Error("Expected allow after refill")
-	}
+		// Should allow again
+		if !tb.allow() {
+			t.Error("Expected allow after refill")
+		}
+	})
 }
 
 func TestRateLimitedPubSub_DynamicRateAdjustment(t *testing.T) {
-	tb := newTokenBucket(10.0, 5)
+	synctest.Test(t, func(t *testing.T) {
+		tb := newTokenBucket(10.0, 5)
 
-	// Drain bucket
-	for tb.allow() {
-	}
+		// Drain bucket
+		for tb.allow() {
+		}
 
-	// With low rate, bucket should stay empty.
-	if tb.allow() {
-		t.Error("expected no token immediately after draining")
-	}
+		// With low rate, bucket should stay empty.
+		if tb.allow() {
+			t.Error("expected no token immediately after draining")
+		}
 
-	// After cranking rate way up, wait a bit and tokens should refill fast.
-	tb.updateRate(10000.0)
-	time.Sleep(5 * time.Millisecond)
-	if !tb.allow() {
-		t.Error("expected token to be available after updating to high rate")
-	}
+		// After cranking rate way up, wait a bit and tokens should refill fast.
+		tb.updateRate(10000.0)
+		time.Sleep(5 * time.Millisecond)
+		if !tb.allow() {
+			t.Error("expected token to be available after updating to high rate")
+		}
+	})
 }
 
 func TestRateLimitedPubSub_Stats(t *testing.T) {
-	config := DefaultRateLimitConfig()
-	config.GlobalQPS = 50
-	config.PerTopicQPS = 10
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultRateLimitConfig()
+		config.GlobalQPS = 50
+		config.PerTopicQPS = 10
 
-	rlps, err := NewRateLimited(config)
-	if err != nil {
-		t.Fatalf("Failed to create pubsub: %v", err)
-	}
-	defer rlps.Close()
+		rlps, err := NewRateLimited(config)
+		if err != nil {
+			t.Fatalf("Failed to create pubsub: %v", err)
+		}
+		defer rlps.Close()
 
-	// Publish to trigger rate limiting
-	for i := 0; i < 100; i++ {
-		msg := Message{Data: i}
-		_ = rlps.Publish("test.stats", msg)
-	}
+		// Publish to trigger rate limiting
+		for i := 0; i < 100; i++ {
+			msg := Message{Data: i}
+			_ = rlps.Publish("test.stats", msg)
+		}
 
-	time.Sleep(100 * time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
 
-	stats := rlps.RateLimitStats()
+		stats := rlps.RateLimitStats()
 
-	if stats.GlobalAllowed == 0 {
-		t.Error("Expected some global allowed")
-	}
+		if stats.GlobalAllowed == 0 {
+			t.Error("Expected some global allowed")
+		}
 
-	if stats.LimitExceeded == 0 {
-		t.Log("Note: No limits exceeded (rate may be sufficient)")
-	}
+		if stats.LimitExceeded == 0 {
+			t.Log("Note: No limits exceeded (rate may be sufficient)")
+		}
 
-	t.Logf("Stats: %+v", stats)
+		t.Logf("Stats: %+v", stats)
+	})
 }
 
 func TestRateLimitedPubSub_InvalidConfig(t *testing.T) {
@@ -365,31 +378,33 @@ func TestRateLimitedPubSub_NoLimit(t *testing.T) {
 }
 
 func TestRateLimitedPubSub_MultipleTopics(t *testing.T) {
-	config := DefaultRateLimitConfig()
-	config.PerTopicQPS = 20
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultRateLimitConfig()
+		config.PerTopicQPS = 20
 
-	rlps, err := NewRateLimited(config)
-	if err != nil {
-		t.Fatalf("Failed to create pubsub: %v", err)
-	}
-	defer rlps.Close()
-
-	topics := []string{"a", "b", "c", "d", "e"}
-
-	// Publish to different topics
-	for _, topic := range topics {
-		for i := 0; i < 10; i++ {
-			msg := Message{Data: i}
-			_ = rlps.Publish(topic, msg)
+		rlps, err := NewRateLimited(config)
+		if err != nil {
+			t.Fatalf("Failed to create pubsub: %v", err)
 		}
-	}
+		defer rlps.Close()
 
-	time.Sleep(100 * time.Millisecond)
+		topics := []string{"a", "b", "c", "d", "e"}
 
-	stats := rlps.RateLimitStats()
-	if stats.TopicLimiters != len(topics) {
-		t.Errorf("Expected %d topic limiters, got %d", len(topics), stats.TopicLimiters)
-	}
+		// Publish to different topics
+		for _, topic := range topics {
+			for i := 0; i < 10; i++ {
+				msg := Message{Data: i}
+				_ = rlps.Publish(topic, msg)
+			}
+		}
+
+		time.Sleep(100 * time.Millisecond)
+
+		stats := rlps.RateLimitStats()
+		if stats.TopicLimiters != len(topics) {
+			t.Errorf("Expected %d topic limiters, got %d", len(topics), stats.TopicLimiters)
+		}
+	})
 }
 
 func TestRateLimitedPubSub_Close(t *testing.T) {

@@ -31,7 +31,7 @@ func TestConsumerGroupManager_JoinLeave(t *testing.T) {
 	cgm := NewConsumerGroupManager(ps)
 
 	config := DefaultConsumerGroupConfig("test-group")
-	_ = cgm.CreateGroup(config)
+	createTestGroup(t, cgm, config)
 
 	// Join group
 	consumer, err := cgm.JoinGroup("test-group", "consumer1", []string{"test.topic"})
@@ -55,36 +55,38 @@ func TestConsumerGroupManager_JoinLeave(t *testing.T) {
 }
 
 func TestConsumerGroupManager_MultipleConsumers(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	cgm := NewConsumerGroupManager(ps)
+		cgm := NewConsumerGroupManager(ps)
 
-	config := DefaultConsumerGroupConfig("multi-group")
-	_ = cgm.CreateGroup(config)
+		config := DefaultConsumerGroupConfig("multi-group")
+		createTestGroup(t, cgm, config)
 
-	// Join multiple consumers
-	consumers := make([]*groupConsumer, 3)
-	for i := 0; i < 3; i++ {
-		c, err := cgm.JoinGroup("multi-group", string(rune('A'+i)), []string{"test.topic"})
-		if err != nil {
-			t.Fatalf("Failed to join consumer %d: %v", i, err)
+		// Join multiple consumers
+		consumers := make([]*groupConsumer, 3)
+		for i := 0; i < 3; i++ {
+			c, err := cgm.JoinGroup("multi-group", string(rune('A'+i)), []string{"test.topic"})
+			if err != nil {
+				t.Fatalf("Failed to join consumer %d: %v", i, err)
+			}
+			consumers[i] = c
 		}
-		consumers[i] = c
-	}
 
-	time.Sleep(200 * time.Millisecond) // Wait for rebalance
+		synctest.Wait() // Wait for rebalance
 
-	stats, _ := cgm.Stats("multi-group")
-	if stats.Consumers != 3 {
-		t.Errorf("Expected 3 consumers, got %d", stats.Consumers)
-	}
+		stats, _ := cgm.Stats("multi-group")
+		if stats.Consumers != 3 {
+			t.Errorf("Expected 3 consumers, got %d", stats.Consumers)
+		}
 
-	// Cleanup
-	for i, c := range consumers {
-		_ = cgm.LeaveGroup("multi-group", string(rune('A'+i)))
-		c.Close()
-	}
+		// Cleanup
+		for i, c := range consumers {
+			_ = cgm.LeaveGroup("multi-group", string(rune('A'+i)))
+			c.Close()
+		}
+	})
 }
 
 func TestConsumerGroupManager_OffsetCommit(t *testing.T) {
@@ -94,7 +96,7 @@ func TestConsumerGroupManager_OffsetCommit(t *testing.T) {
 	cgm := NewConsumerGroupManager(ps)
 
 	config := DefaultConsumerGroupConfig("offset-group")
-	_ = cgm.CreateGroup(config)
+	createTestGroup(t, cgm, config)
 
 	// Commit offset
 	if err := cgm.CommitOffset("offset-group", "test.topic", 0, 42); err != nil {
@@ -275,37 +277,39 @@ func TestConsumerGroupManager_DeleteGroup(t *testing.T) {
 }
 
 func TestConsumerGroupManager_Stats(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	cgm := NewConsumerGroupManager(ps)
+		cgm := NewConsumerGroupManager(ps)
 
-	config := DefaultConsumerGroupConfig("stats-group")
-	_ = cgm.CreateGroup(config)
+		config := DefaultConsumerGroupConfig("stats-group")
+		createTestGroup(t, cgm, config)
 
-	stats, err := cgm.Stats("stats-group")
-	if err != nil {
-		t.Fatalf("Failed to get stats: %v", err)
-	}
+		stats, err := cgm.Stats("stats-group")
+		if err != nil {
+			t.Fatalf("Failed to get stats: %v", err)
+		}
 
-	if stats.GroupID != "stats-group" {
-		t.Errorf("Expected GroupID 'stats-group', got '%s'", stats.GroupID)
-	}
+		if stats.GroupID != "stats-group" {
+			t.Errorf("Expected GroupID 'stats-group', got '%s'", stats.GroupID)
+		}
 
-	if stats.Consumers != 0 {
-		t.Errorf("Expected 0 consumers, got %d", stats.Consumers)
-	}
+		if stats.Consumers != 0 {
+			t.Errorf("Expected 0 consumers, got %d", stats.Consumers)
+		}
 
-	// Add consumer
-	c1, _ := cgm.JoinGroup("stats-group", "c1", []string{"test"})
-	defer c1.Close()
+		// Add consumer
+		c1, _ := cgm.JoinGroup("stats-group", "c1", []string{"test"})
+		defer c1.Close()
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	stats2, _ := cgm.Stats("stats-group")
-	if stats2.Consumers != 1 {
-		t.Errorf("Expected 1 consumer, got %d", stats2.Consumers)
-	}
+		stats2, _ := cgm.Stats("stats-group")
+		if stats2.Consumers != 1 {
+			t.Errorf("Expected 1 consumer, got %d", stats2.Consumers)
+		}
+	})
 }
 
 func TestConsumerGroupManager_InvalidConfig(t *testing.T) {
@@ -334,7 +338,7 @@ func TestConsumerGroupManager_InvalidJoin(t *testing.T) {
 	}
 
 	config := DefaultConsumerGroupConfig("valid-group")
-	_ = cgm.CreateGroup(config)
+	createTestGroup(t, cgm, config)
 
 	// Empty consumer ID
 	_, err = cgm.JoinGroup("valid-group", "", []string{"test"})
@@ -359,385 +363,401 @@ func TestConsumerGroupManager_InvalidJoin(t *testing.T) {
 }
 
 func TestConsumerGroup_RebalanceCancelledContext(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	cgm := NewConsumerGroupManager(ps)
+		cgm := NewConsumerGroupManager(ps)
 
-	config := DefaultConsumerGroupConfig("ctx-cancel-group")
-	_ = cgm.CreateGroup(config)
+		config := DefaultConsumerGroupConfig("ctx-cancel-group")
+		createTestGroup(t, cgm, config)
 
-	// Join a consumer so there is work to do during rebalance
-	c1, _ := cgm.JoinGroup("ctx-cancel-group", "c1", []string{"test.topic"})
-	defer c1.Close()
+		// Join a consumer so there is work to do during rebalance
+		c1, _ := cgm.JoinGroup("ctx-cancel-group", "c1", []string{"test.topic"})
+		defer c1.Close()
 
-	time.Sleep(100 * time.Millisecond) // Wait for initial rebalance
+		synctest.Wait() // Wait for initial rebalance
 
-	cgm.groupsMu.RLock()
-	group := cgm.groups["ctx-cancel-group"]
-	cgm.groupsMu.RUnlock()
+		cgm.groupsMu.RLock()
+		group := cgm.groups["ctx-cancel-group"]
+		cgm.groupsMu.RUnlock()
 
-	genBefore := group.generation.Load()
+		genBefore := group.generation.Load()
 
-	// Call rebalance with an already-cancelled context
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel() // Cancel immediately
+		// Call rebalance with an already-cancelled context
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel() // Cancel immediately
 
-	err := group.rebalance(ctx)
-	if err == nil {
-		t.Error("Expected error from rebalance with cancelled context")
-	}
-	if err != context.Canceled {
-		t.Errorf("Expected context.Canceled, got %v", err)
-	}
+		err := group.rebalance(ctx)
+		if err == nil {
+			t.Error("Expected error from rebalance with cancelled context")
+		}
+		if err != context.Canceled {
+			t.Errorf("Expected context.Canceled, got %v", err)
+		}
 
-	// Generation should not have changed since we called rebalance directly
-	// and it returned an error
-	genAfter := group.generation.Load()
-	if genAfter != genBefore {
-		t.Errorf("Generation should not change on failed rebalance: before=%d, after=%d", genBefore, genAfter)
-	}
+		// Generation should not have changed since we called rebalance directly
+		// and it returned an error
+		genAfter := group.generation.Load()
+		if genAfter != genBefore {
+			t.Errorf("Generation should not change on failed rebalance: before=%d, after=%d", genBefore, genAfter)
+		}
+	})
 }
 
 func TestConsumerGroup_RebalanceTimedOutContext(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	cgm := NewConsumerGroupManager(ps)
+		cgm := NewConsumerGroupManager(ps)
 
-	config := DefaultConsumerGroupConfig("ctx-timeout-group")
-	_ = cgm.CreateGroup(config)
+		config := DefaultConsumerGroupConfig("ctx-timeout-group")
+		createTestGroup(t, cgm, config)
 
-	c1, _ := cgm.JoinGroup("ctx-timeout-group", "c1", []string{"test.topic"})
-	defer c1.Close()
+		c1, _ := cgm.JoinGroup("ctx-timeout-group", "c1", []string{"test.topic"})
+		defer c1.Close()
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	cgm.groupsMu.RLock()
-	group := cgm.groups["ctx-timeout-group"]
-	cgm.groupsMu.RUnlock()
+		cgm.groupsMu.RLock()
+		group := cgm.groups["ctx-timeout-group"]
+		cgm.groupsMu.RUnlock()
 
-	// Call rebalance with an already-expired timeout
-	ctx, cancel := context.WithTimeout(t.Context(), 0)
-	defer cancel()
-	time.Sleep(time.Millisecond) // Ensure timeout has expired
+		// Call rebalance with an already-expired timeout
+		ctx, cancel := context.WithTimeout(t.Context(), 0)
+		defer cancel()
+		time.Sleep(time.Millisecond) // Ensure timeout has expired
 
-	err := group.rebalance(ctx)
-	if err == nil {
-		t.Error("Expected error from rebalance with expired context")
-	}
-	if err != context.DeadlineExceeded {
-		t.Errorf("Expected context.DeadlineExceeded, got %v", err)
-	}
+		err := group.rebalance(ctx)
+		if err == nil {
+			t.Error("Expected error from rebalance with expired context")
+		}
+		if err != context.DeadlineExceeded {
+			t.Errorf("Expected context.DeadlineExceeded, got %v", err)
+		}
+	})
 }
 
 func TestConsumerGroup_TriggerRebalanceNoGenIncrementOnCancel(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	cgm := NewConsumerGroupManager(ps)
+		cgm := NewConsumerGroupManager(ps)
 
-	config := DefaultConsumerGroupConfig("trigger-cancel-group")
-	config.RebalanceTimeout = time.Nanosecond // Extremely short timeout to force expiry
-	_ = cgm.CreateGroup(config)
+		config := DefaultConsumerGroupConfig("trigger-cancel-group")
+		config.RebalanceTimeout = time.Nanosecond // Extremely short timeout to force expiry
+		createTestGroup(t, cgm, config)
 
-	c1, _ := cgm.JoinGroup("trigger-cancel-group", "c1", []string{"test.topic"})
-	defer c1.Close()
+		c1, _ := cgm.JoinGroup("trigger-cancel-group", "c1", []string{"test.topic"})
+		defer c1.Close()
 
-	time.Sleep(200 * time.Millisecond) // Wait for initial rebalance to settle
+		synctest.Wait() // Wait for initial rebalance to settle
 
-	cgm.groupsMu.RLock()
-	group := cgm.groups["trigger-cancel-group"]
-	cgm.groupsMu.RUnlock()
+		cgm.groupsMu.RLock()
+		group := cgm.groups["trigger-cancel-group"]
+		cgm.groupsMu.RUnlock()
 
-	genBefore := group.generation.Load()
+		genBefore := group.generation.Load()
 
-	// Now cancel the group's root context so new rebalances fail
-	group.cancel()
+		// Now cancel the group's root context so new rebalances fail
+		group.cancel()
 
-	// Trigger a rebalance - it should fail since group ctx is cancelled
-	group.rebalanceMu.Lock() // Reset rebalancing flag
-	group.rebalanceRunning = false
-	group.rebalanceMu.Unlock()
-	group.triggerRebalance()
+		// Trigger a rebalance - it should fail since group ctx is cancelled
+		group.rebalanceMu.Lock() // Reset rebalancing flag
+		group.rebalanceRunning = false
+		group.rebalanceMu.Unlock()
+		group.triggerRebalance()
 
-	time.Sleep(50 * time.Millisecond)
+		synctest.Wait()
 
-	genAfter := group.generation.Load()
-	if genAfter != genBefore {
-		t.Errorf("Generation should not increment when rebalance fails: before=%d, after=%d", genBefore, genAfter)
-	}
+		genAfter := group.generation.Load()
+		if genAfter != genBefore {
+			t.Errorf("Generation should not increment when rebalance fails: before=%d, after=%d", genBefore, genAfter)
+		}
+	})
 }
 
 func TestConsumerGroup_RebalanceSuccessWithValidContext(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	cgm := NewConsumerGroupManager(ps)
+		cgm := NewConsumerGroupManager(ps)
 
-	config := DefaultConsumerGroupConfig("ctx-valid-group")
-	_ = cgm.CreateGroup(config)
+		config := DefaultConsumerGroupConfig("ctx-valid-group")
+		createTestGroup(t, cgm, config)
 
-	c1, _ := cgm.JoinGroup("ctx-valid-group", "c1", []string{"test.topic"})
-	c2, _ := cgm.JoinGroup("ctx-valid-group", "c2", []string{"test.topic"})
-	defer c1.Close()
-	defer c2.Close()
+		c1, _ := cgm.JoinGroup("ctx-valid-group", "c1", []string{"test.topic"})
+		c2, _ := cgm.JoinGroup("ctx-valid-group", "c2", []string{"test.topic"})
+		defer c1.Close()
+		defer c2.Close()
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	cgm.groupsMu.RLock()
-	group := cgm.groups["ctx-valid-group"]
-	cgm.groupsMu.RUnlock()
+		cgm.groupsMu.RLock()
+		group := cgm.groups["ctx-valid-group"]
+		cgm.groupsMu.RUnlock()
 
-	// Rebalance with a valid context should succeed
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
+		// Rebalance with a valid context should succeed
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
 
-	err := group.rebalance(ctx)
-	if err != nil {
-		t.Fatalf("Expected no error from rebalance with valid context, got %v", err)
-	}
+		err := group.rebalance(ctx)
+		if err != nil {
+			t.Fatalf("Expected no error from rebalance with valid context, got %v", err)
+		}
 
-	// Verify assignments were made
-	group.assignmentMu.RLock()
-	hasAssignments := len(group.assignments) > 0
-	group.assignmentMu.RUnlock()
+		// Verify assignments were made
+		group.assignmentMu.RLock()
+		hasAssignments := len(group.assignments) > 0
+		group.assignmentMu.RUnlock()
 
-	if !hasAssignments {
-		t.Error("Expected assignments to be created after successful rebalance")
-	}
+		if !hasAssignments {
+			t.Error("Expected assignments to be created after successful rebalance")
+		}
+	})
 }
 
 func TestConsumerGroup_StickyPreservesAssignments(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	cgm := NewConsumerGroupManager(ps)
+		cgm := NewConsumerGroupManager(ps)
 
-	config := DefaultConsumerGroupConfig("sticky-preserve")
-	config.Strategy = Sticky
-	config.MaxPartitions = 8
-	_ = cgm.CreateGroup(config)
+		config := DefaultConsumerGroupConfig("sticky-preserve")
+		config.Strategy = Sticky
+		config.MaxPartitions = 8
+		createTestGroup(t, cgm, config)
 
-	c1, _ := cgm.JoinGroup("sticky-preserve", "c1", []string{"test"})
-	c2, _ := cgm.JoinGroup("sticky-preserve", "c2", []string{"test"})
-	defer c1.Close()
-	defer c2.Close()
+		c1, _ := cgm.JoinGroup("sticky-preserve", "c1", []string{"test"})
+		c2, _ := cgm.JoinGroup("sticky-preserve", "c2", []string{"test"})
+		defer c1.Close()
+		defer c2.Close()
 
-	time.Sleep(200 * time.Millisecond)
+		synctest.Wait()
 
-	cgm.groupsMu.RLock()
-	group := cgm.groups["sticky-preserve"]
-	cgm.groupsMu.RUnlock()
+		cgm.groupsMu.RLock()
+		group := cgm.groups["sticky-preserve"]
+		cgm.groupsMu.RUnlock()
 
-	// Capture assignments after initial rebalance.
-	group.assignmentMu.RLock()
-	initial := make(map[int]string, len(group.assignments["test"]))
-	for p, owner := range group.assignments["test"] {
-		initial[p] = owner
-	}
-	group.assignmentMu.RUnlock()
-
-	if len(initial) != 8 {
-		t.Fatalf("Expected 8 partition assignments, got %d", len(initial))
-	}
-
-	// Trigger another rebalance with the same consumers — assignments should stay identical.
-	ctx := t.Context()
-	group.consumersMu.RLock()
-	group.assignmentMu.Lock()
-	group.assignSticky()
-	after := make(map[int]string, len(group.assignments["test"]))
-	for p, owner := range group.assignments["test"] {
-		after[p] = owner
-	}
-	group.assignmentMu.Unlock()
-	group.consumersMu.RUnlock()
-
-	for p, owner := range initial {
-		if after[p] != owner {
-			t.Errorf("Partition %d changed from %s to %s on no-op rebalance", p, owner, after[p])
+		// Capture assignments after initial rebalance.
+		group.assignmentMu.RLock()
+		initial := make(map[int]string, len(group.assignments["test"]))
+		for p, owner := range group.assignments["test"] {
+			initial[p] = owner
 		}
-	}
-	_ = ctx
+		group.assignmentMu.RUnlock()
+
+		if len(initial) != 8 {
+			t.Fatalf("Expected 8 partition assignments, got %d", len(initial))
+		}
+
+		// Trigger another rebalance with the same consumers — assignments should stay identical.
+		ctx := t.Context()
+		group.consumersMu.RLock()
+		group.assignmentMu.Lock()
+		group.assignSticky()
+		after := make(map[int]string, len(group.assignments["test"]))
+		for p, owner := range group.assignments["test"] {
+			after[p] = owner
+		}
+		group.assignmentMu.Unlock()
+		group.consumersMu.RUnlock()
+
+		for p, owner := range initial {
+			if after[p] != owner {
+				t.Errorf("Partition %d changed from %s to %s on no-op rebalance", p, owner, after[p])
+			}
+		}
+		_ = ctx
+	})
 }
 
 func TestConsumerGroup_StickyMinimalMovement(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	cgm := NewConsumerGroupManager(ps)
+		cgm := NewConsumerGroupManager(ps)
 
-	config := DefaultConsumerGroupConfig("sticky-move")
-	config.Strategy = Sticky
-	config.MaxPartitions = 12
-	_ = cgm.CreateGroup(config)
+		config := DefaultConsumerGroupConfig("sticky-move")
+		config.Strategy = Sticky
+		config.MaxPartitions = 12
+		createTestGroup(t, cgm, config)
 
-	c1, _ := cgm.JoinGroup("sticky-move", "c1", []string{"test"})
-	c2, _ := cgm.JoinGroup("sticky-move", "c2", []string{"test"})
+		c1, _ := cgm.JoinGroup("sticky-move", "c1", []string{"test"})
+		c2, _ := cgm.JoinGroup("sticky-move", "c2", []string{"test"})
 
-	time.Sleep(200 * time.Millisecond)
+		synctest.Wait()
 
-	cgm.groupsMu.RLock()
-	group := cgm.groups["sticky-move"]
-	cgm.groupsMu.RUnlock()
+		cgm.groupsMu.RLock()
+		group := cgm.groups["sticky-move"]
+		cgm.groupsMu.RUnlock()
 
-	// Capture initial assignments (2 consumers, 12 partitions → 6 each).
-	group.assignmentMu.RLock()
-	before := make(map[int]string, len(group.assignments["test"]))
-	for p, owner := range group.assignments["test"] {
-		before[p] = owner
-	}
-	group.assignmentMu.RUnlock()
-
-	// Add a third consumer.
-	c3, _ := cgm.JoinGroup("sticky-move", "c3", []string{"test"})
-
-	time.Sleep(200 * time.Millisecond)
-
-	group.assignmentMu.RLock()
-	afterAdd := make(map[int]string, len(group.assignments["test"]))
-	for p, owner := range group.assignments["test"] {
-		afterAdd[p] = owner
-	}
-	group.assignmentMu.RUnlock()
-
-	// Count how many partitions moved.
-	moved := 0
-	for p, ownerBefore := range before {
-		if afterAdd[p] != ownerBefore {
-			moved++
+		// Capture initial assignments (2 consumers, 12 partitions → 6 each).
+		group.assignmentMu.RLock()
+		before := make(map[int]string, len(group.assignments["test"]))
+		for p, owner := range group.assignments["test"] {
+			before[p] = owner
 		}
-	}
+		group.assignmentMu.RUnlock()
 
-	// With 12 partitions and 3 consumers, c3 should get 4 partitions.
-	// So exactly 4 partitions should move. Allow some slack but it should not
-	// exceed the ideal number significantly.
-	if moved > 6 {
-		t.Errorf("Too many partitions moved: %d (expected <= 6)", moved)
-	}
-	t.Logf("Partitions moved when adding c3: %d out of 12", moved)
+		// Add a third consumer.
+		c3, _ := cgm.JoinGroup("sticky-move", "c3", []string{"test"})
 
-	// All 12 partitions should still be assigned.
-	if len(afterAdd) != 12 {
-		t.Errorf("Expected 12 assignments, got %d", len(afterAdd))
-	}
+		synctest.Wait()
 
-	// Cleanup.
-	c1.Close()
-	c2.Close()
-	c3.Close()
+		group.assignmentMu.RLock()
+		afterAdd := make(map[int]string, len(group.assignments["test"]))
+		for p, owner := range group.assignments["test"] {
+			afterAdd[p] = owner
+		}
+		group.assignmentMu.RUnlock()
+
+		// Count how many partitions moved.
+		moved := 0
+		for p, ownerBefore := range before {
+			if afterAdd[p] != ownerBefore {
+				moved++
+			}
+		}
+
+		// With 12 partitions and 3 consumers, c3 should get 4 partitions.
+		// So exactly 4 partitions should move. Allow some slack but it should not
+		// exceed the ideal number significantly.
+		if moved > 6 {
+			t.Errorf("Too many partitions moved: %d (expected <= 6)", moved)
+		}
+		t.Logf("Partitions moved when adding c3: %d out of 12", moved)
+
+		// All 12 partitions should still be assigned.
+		if len(afterAdd) != 12 {
+			t.Errorf("Expected 12 assignments, got %d", len(afterAdd))
+		}
+
+		// Cleanup.
+		c1.Close()
+		c2.Close()
+		c3.Close()
+	})
 }
 
 func TestConsumerGroup_StickyConsumerLeaves(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	cgm := NewConsumerGroupManager(ps)
+		cgm := NewConsumerGroupManager(ps)
 
-	config := DefaultConsumerGroupConfig("sticky-leave")
-	config.Strategy = Sticky
-	config.MaxPartitions = 9
-	_ = cgm.CreateGroup(config)
+		config := DefaultConsumerGroupConfig("sticky-leave")
+		config.Strategy = Sticky
+		config.MaxPartitions = 9
+		createTestGroup(t, cgm, config)
 
-	c1, _ := cgm.JoinGroup("sticky-leave", "c1", []string{"test"})
-	_, _ = cgm.JoinGroup("sticky-leave", "c2", []string{"test"})
-	c3, _ := cgm.JoinGroup("sticky-leave", "c3", []string{"test"})
+		c1, _ := cgm.JoinGroup("sticky-leave", "c1", []string{"test"})
+		_, _ = cgm.JoinGroup("sticky-leave", "c2", []string{"test"})
+		c3, _ := cgm.JoinGroup("sticky-leave", "c3", []string{"test"})
 
-	time.Sleep(200 * time.Millisecond)
+		synctest.Wait()
 
-	cgm.groupsMu.RLock()
-	group := cgm.groups["sticky-leave"]
-	cgm.groupsMu.RUnlock()
+		cgm.groupsMu.RLock()
+		group := cgm.groups["sticky-leave"]
+		cgm.groupsMu.RUnlock()
 
-	// Capture assignments before c2 leaves.
-	group.assignmentMu.RLock()
-	before := make(map[int]string, len(group.assignments["test"]))
-	for p, owner := range group.assignments["test"] {
-		before[p] = owner
-	}
-	group.assignmentMu.RUnlock()
-
-	// Remove c2.
-	_ = cgm.LeaveGroup("sticky-leave", "c2")
-
-	time.Sleep(200 * time.Millisecond)
-
-	group.assignmentMu.RLock()
-	after := make(map[int]string, len(group.assignments["test"]))
-	for p, owner := range group.assignments["test"] {
-		after[p] = owner
-	}
-	group.assignmentMu.RUnlock()
-
-	// Partitions that were on c1 or c3 should stay with them.
-	for p, ownerBefore := range before {
-		if ownerBefore == "c2" {
-			continue // These must be reassigned.
+		// Capture assignments before c2 leaves.
+		group.assignmentMu.RLock()
+		before := make(map[int]string, len(group.assignments["test"]))
+		for p, owner := range group.assignments["test"] {
+			before[p] = owner
 		}
-		if after[p] != ownerBefore {
-			t.Errorf("Partition %d moved from %s to %s (should have stayed)", p, ownerBefore, after[p])
-		}
-	}
+		group.assignmentMu.RUnlock()
 
-	// All 9 partitions should be assigned to c1 or c3 now.
-	if len(after) != 9 {
-		t.Errorf("Expected 9 assignments, got %d", len(after))
-	}
-	for p, owner := range after {
-		if owner != "c1" && owner != "c3" {
-			t.Errorf("Partition %d assigned to removed consumer %s", p, owner)
-		}
-	}
+		// Remove c2.
+		_ = cgm.LeaveGroup("sticky-leave", "c2")
 
-	c1.Close()
-	c3.Close()
+		synctest.Wait()
+
+		group.assignmentMu.RLock()
+		after := make(map[int]string, len(group.assignments["test"]))
+		for p, owner := range group.assignments["test"] {
+			after[p] = owner
+		}
+		group.assignmentMu.RUnlock()
+
+		// Partitions that were on c1 or c3 should stay with them.
+		for p, ownerBefore := range before {
+			if ownerBefore == "c2" {
+				continue // These must be reassigned.
+			}
+			if after[p] != ownerBefore {
+				t.Errorf("Partition %d moved from %s to %s (should have stayed)", p, ownerBefore, after[p])
+			}
+		}
+
+		// All 9 partitions should be assigned to c1 or c3 now.
+		if len(after) != 9 {
+			t.Errorf("Expected 9 assignments, got %d", len(after))
+		}
+		for p, owner := range after {
+			if owner != "c1" && owner != "c3" {
+				t.Errorf("Partition %d assigned to removed consumer %s", p, owner)
+			}
+		}
+
+		c1.Close()
+		c3.Close()
+	})
 }
 
 func TestConsumerGroup_StickyBalancesLoad(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	cgm := NewConsumerGroupManager(ps)
+		cgm := NewConsumerGroupManager(ps)
 
-	config := DefaultConsumerGroupConfig("sticky-balance")
-	config.Strategy = Sticky
-	config.MaxPartitions = 10
-	_ = cgm.CreateGroup(config)
+		config := DefaultConsumerGroupConfig("sticky-balance")
+		config.Strategy = Sticky
+		config.MaxPartitions = 10
+		createTestGroup(t, cgm, config)
 
-	c1, _ := cgm.JoinGroup("sticky-balance", "c1", []string{"test"})
-	c2, _ := cgm.JoinGroup("sticky-balance", "c2", []string{"test"})
-	c3, _ := cgm.JoinGroup("sticky-balance", "c3", []string{"test"})
+		c1, _ := cgm.JoinGroup("sticky-balance", "c1", []string{"test"})
+		c2, _ := cgm.JoinGroup("sticky-balance", "c2", []string{"test"})
+		c3, _ := cgm.JoinGroup("sticky-balance", "c3", []string{"test"})
 
-	time.Sleep(200 * time.Millisecond)
+		synctest.Wait()
 
-	cgm.groupsMu.RLock()
-	group := cgm.groups["sticky-balance"]
-	cgm.groupsMu.RUnlock()
+		cgm.groupsMu.RLock()
+		group := cgm.groups["sticky-balance"]
+		cgm.groupsMu.RUnlock()
 
-	// Count partitions per consumer — should be 4, 3, 3 or 3, 4, 3, etc.
-	group.assignmentMu.RLock()
-	counts := make(map[string]int)
-	for _, owner := range group.assignments["test"] {
-		counts[owner]++
-	}
-	group.assignmentMu.RUnlock()
-
-	for _, id := range []string{"c1", "c2", "c3"} {
-		c := counts[id]
-		if c < 3 || c > 4 {
-			t.Errorf("Consumer %s has %d partitions, expected 3 or 4", id, c)
+		// Count partitions per consumer — should be 4, 3, 3 or 3, 4, 3, etc.
+		group.assignmentMu.RLock()
+		counts := make(map[string]int)
+		for _, owner := range group.assignments["test"] {
+			counts[owner]++
 		}
-	}
+		group.assignmentMu.RUnlock()
 
-	total := counts["c1"] + counts["c2"] + counts["c3"]
-	if total != 10 {
-		t.Errorf("Total assignments %d, expected 10", total)
-	}
+		for _, id := range []string{"c1", "c2", "c3"} {
+			c := counts[id]
+			if c < 3 || c > 4 {
+				t.Errorf("Consumer %s has %d partitions, expected 3 or 4", id, c)
+			}
+		}
 
-	c1.Close()
-	c2.Close()
-	c3.Close()
+		total := counts["c1"] + counts["c2"] + counts["c3"]
+		if total != 10 {
+			t.Errorf("Total assignments %d, expected 10", total)
+		}
+
+		c1.Close()
+		c2.Close()
+		c3.Close()
+	})
 }
 
 func TestConsumerGroup_StickyNoConsumers(t *testing.T) {
@@ -760,45 +780,47 @@ func TestConsumerGroup_StickyNoConsumers(t *testing.T) {
 }
 
 func TestConsumerGroup_StickyMultipleTopics(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	cgm := NewConsumerGroupManager(ps)
+		cgm := NewConsumerGroupManager(ps)
 
-	config := DefaultConsumerGroupConfig("sticky-multi")
-	config.Strategy = Sticky
-	config.MaxPartitions = 6
-	_ = cgm.CreateGroup(config)
+		config := DefaultConsumerGroupConfig("sticky-multi")
+		config.Strategy = Sticky
+		config.MaxPartitions = 6
+		createTestGroup(t, cgm, config)
 
-	c1, _ := cgm.JoinGroup("sticky-multi", "c1", []string{"topicA", "topicB"})
-	c2, _ := cgm.JoinGroup("sticky-multi", "c2", []string{"topicA", "topicB"})
+		c1, _ := cgm.JoinGroup("sticky-multi", "c1", []string{"topicA", "topicB"})
+		c2, _ := cgm.JoinGroup("sticky-multi", "c2", []string{"topicA", "topicB"})
 
-	time.Sleep(200 * time.Millisecond)
+		synctest.Wait()
 
-	cgm.groupsMu.RLock()
-	group := cgm.groups["sticky-multi"]
-	cgm.groupsMu.RUnlock()
+		cgm.groupsMu.RLock()
+		group := cgm.groups["sticky-multi"]
+		cgm.groupsMu.RUnlock()
 
-	group.assignmentMu.RLock()
-	for _, topic := range []string{"topicA", "topicB"} {
-		assignments := group.assignments[topic]
-		if len(assignments) != 6 {
-			t.Errorf("Topic %s: expected 6 assignments, got %d", topic, len(assignments))
-		}
-		counts := map[string]int{}
-		for _, owner := range assignments {
-			counts[owner]++
-		}
-		for id, c := range counts {
-			if c != 3 {
-				t.Errorf("Topic %s: consumer %s has %d partitions, expected 3", topic, id, c)
+		group.assignmentMu.RLock()
+		for _, topic := range []string{"topicA", "topicB"} {
+			assignments := group.assignments[topic]
+			if len(assignments) != 6 {
+				t.Errorf("Topic %s: expected 6 assignments, got %d", topic, len(assignments))
+			}
+			counts := map[string]int{}
+			for _, owner := range assignments {
+				counts[owner]++
+			}
+			for id, c := range counts {
+				if c != 3 {
+					t.Errorf("Topic %s: consumer %s has %d partitions, expected 3", topic, id, c)
+				}
 			}
 		}
-	}
-	group.assignmentMu.RUnlock()
+		group.assignmentMu.RUnlock()
 
-	c1.Close()
-	c2.Close()
+		c1.Close()
+		c2.Close()
+	})
 }
 
 func BenchmarkConsumerGroup_Join(b *testing.B) {
@@ -862,4 +884,16 @@ func TestConsumerGroupRejectsInvalidTickerIntervals(t *testing.T) {
 			t.Fatal("invalid group was registered")
 		}
 	}
+}
+
+func createTestGroup(t *testing.T, manager *ConsumerGroupManager, config ConsumerGroupConfig) {
+	t.Helper()
+	if err := manager.CreateGroup(config); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := manager.DeleteGroup(config.GroupID); err != nil {
+			t.Error(err)
+		}
+	})
 }

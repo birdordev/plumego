@@ -113,3 +113,23 @@ time.Sleep(delay)
 		t.Fatalf("scope classification: %+v %v", rows, err)
 	}
 }
+
+func TestWaitLimitsFollowFunctions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "waits.json")
+	if err := os.WriteFile(path, []byte(`{"x/foo/a_test.go#TestA":1}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	wait := finding{Kind: "test_sleep", ID: "x/foo/a_test.go#TestA", Clock: "review"}
+	virtual := wait
+	virtual.Clock = "synctest"
+	if err := checkWaits([]finding{wait, virtual}, path); err != nil {
+		t.Fatal(err)
+	}
+	moved := wait
+	moved.ID = "x/foo/a_test.go#TestB"
+	for _, rows := range [][]finding{nil, {wait, wait}, {moved}, {virtual}} {
+		if err := checkWaits(rows, path); err == nil {
+			t.Fatalf("accepted unexpected waits: %v", rows)
+		}
+	}
+}

@@ -30,8 +30,6 @@
   "x/gateway/websocket_test.go#testWebSocketProxyFrames": 26,
   "x/messaging/mq/queue_worker_test.go#TestWorkerStopBoundsForcedLeaseRelease": 20,
   "x/messaging/mq/store/mem_store.go#*MemStore.Reserve": 25,
-  "x/messaging/pubsub/audit_test.go#TestAuditCloseReportsAsyncWriteFailure": 20,
-  "x/messaging/pubsub/consumergroup.go#*consumerGroup.assignSticky": 20,
   "x/messaging/service_test.go#TestReceiptSaveFailurePreservesDeliveryOutcome": 22,
   "x/messaging/webhook/inbound_hmac.go#VerifyHMAC": 33,
   "x/observability/devtools/devtools.go#*DevTools.RegisterRoutes": 20,

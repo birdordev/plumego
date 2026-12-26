@@ -32,6 +32,7 @@ const decisionLimit = 20
 func main() {
 	check := flag.Bool("check", false, "fail on functions at or above the decision limit")
 	baseline := flag.String("baseline", "", "extension decision limits")
+	waits := flag.String("waits", "", "reviewed extension test waits")
 	flag.Parse()
 	rows, err := scan(flag.Args())
 	if err == nil {
@@ -44,6 +45,9 @@ func main() {
 		}
 		if err == nil {
 			err = checkComplexity(rows, os.Stderr, limits)
+		}
+		if err == nil && *waits != "" {
+			err = checkWaits(rows, *waits)
 		}
 	}
 	if err != nil {
@@ -127,7 +131,7 @@ func (r *report) function(path string, set *token.FileSet, fn *ast.FuncDecl, vir
 					if virtual[n.Pos()] {
 						clock = "synctest"
 					}
-					r.rows = append(r.rows, finding{Location: set.Position(n.Pos()).String(), Function: name, Kind: "test_sleep", Clock: clock})
+					r.rows = append(r.rows, finding{ID: functionID(path, set, fn), Location: set.Position(n.Pos()).String(), Function: name, Kind: "test_sleep", Clock: clock})
 				}
 			}
 		}
@@ -248,4 +252,38 @@ func virtualSleeps(file *ast.File) map[token.Pos]bool {
 		return false
 	})
 	return virtual
+}
+
+func checkWaits(rows []finding, path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var limits map[string]int
+	if err := json.Unmarshal(data, &limits); err != nil {
+		return err
+	}
+	if limits == nil {
+		return fmt.Errorf("expected wait limits object in %s", path)
+	}
+	for id, n := range limits {
+		if !strings.HasPrefix(id, "x/") || n < 1 {
+			return fmt.Errorf("invalid wait limit %q: %d", id, n)
+		}
+	}
+	for _, r := range rows {
+		if r.Kind != "test_sleep" || r.Clock != "review" || !strings.HasPrefix(r.ID, "x/") {
+			continue
+		}
+		if limits[r.ID] <= 0 {
+			return fmt.Errorf("%s: unexpected wait in %s, use explicit synchronization or testing/synctest", r.Location, r.ID)
+		}
+		limits[r.ID]--
+	}
+	for id, n := range limits {
+		if n != 0 {
+			return fmt.Errorf("update obsolete wait allowance for %s in %s", id, path)
+		}
+	}
+	return nil
 }

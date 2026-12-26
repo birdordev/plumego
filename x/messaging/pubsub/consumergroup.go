@@ -527,14 +527,6 @@ func (cg *consumerGroup) assignSticky() {
 		minParts := numPartitions / numConsumers
 		extraSlots := numPartitions % numConsumers // this many consumers get minParts+1
 
-		// Compute per-consumer target: the first extraSlots consumers (sorted)
-		// may hold minParts+1; the rest hold minParts. But to minimize movement,
-		// we decide which consumers get the extra slot based on who already has more.
-		target := make(map[string]int, numConsumers)
-		for _, id := range consumerIDs {
-			target[id] = minParts
-		}
-
 		// Phase 1: Retain valid assignments, track counts per consumer.
 		counts := make(map[string]int, numConsumers)
 		kept := make(map[int]string, numPartitions)
@@ -547,29 +539,7 @@ func (cg *consumerGroup) assignSticky() {
 			}
 		}
 
-		// Decide which consumers get the extra partition. Prefer consumers that
-		// already have more, to minimize movement.
-		if extraSlots > 0 {
-			type ccount struct {
-				id    string
-				count int
-			}
-			sorted := make([]ccount, len(consumerIDs))
-			for i, id := range consumerIDs {
-				sorted[i] = ccount{id, counts[id]}
-			}
-			// Sort by current count descending, then by ID ascending for stability.
-			sort.Slice(sorted, func(i, j int) bool {
-				if sorted[i].count != sorted[j].count {
-					return sorted[i].count > sorted[j].count
-				}
-				return sorted[i].id < sorted[j].id
-			})
-			for i := 0; i < extraSlots; i++ {
-				target[sorted[i].id] = minParts + 1
-			}
-		}
-
+		target := stickyTargets(consumerIDs, counts, minParts, extraSlots)
 		// Phase 2: Revoke partitions from consumers above their target.
 		// Iterate partitions in order for determinism; revoke the last-seen
 		// partitions of over-assigned consumers.
@@ -605,6 +575,38 @@ func (cg *consumerGroup) assignSticky() {
 
 		cg.assignments[topic] = kept
 	}
+}
+
+func stickyTargets(consumerIDs []string, counts map[string]int, minParts, extraSlots int) map[string]int {
+	target := make(map[string]int, len(consumerIDs))
+	for _, id := range consumerIDs {
+		target[id] = minParts
+	}
+
+	// Decide which consumers get the extra partition. Prefer consumers that
+	// already have more, to minimize movement.
+	if extraSlots > 0 {
+		type ccount struct {
+			id    string
+			count int
+		}
+		sorted := make([]ccount, len(consumerIDs))
+		for i, id := range consumerIDs {
+			sorted[i] = ccount{id, counts[id]}
+		}
+		// Sort by current count descending, then by ID ascending for stability.
+		sort.Slice(sorted, func(i, j int) bool {
+			if sorted[i].count != sorted[j].count {
+				return sorted[i].count > sorted[j].count
+			}
+			return sorted[i].id < sorted[j].id
+		})
+		for i := 0; i < extraSlots; i++ {
+			target[sorted[i].id] = minParts + 1
+		}
+	}
+
+	return target
 }
 
 // assignRange implements range assignment
