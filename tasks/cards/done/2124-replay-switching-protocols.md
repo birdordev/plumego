@@ -22,7 +22,7 @@ Outcome: 公开中间件的 101 结果现在标记为不可重放。受控请求
 
 证据状态为待补证。第 9 节检查号为 17,23,24,39,46。接管连接成功会显式标记不可重放，但写入 101 的单独路径只保存状态。标准服务器与包装器组合下的合法触发和等候者结果待验证。 [middleware/singleflight/singleflight.go:445](../../../middleware/singleflight/singleflight.go#L445) [middleware/singleflight/singleflight.go:518](../../../middleware/singleflight/singleflight.go#L518) [middleware/singleflight/singleflight.go:345](../../../middleware/singleflight/singleflight.go#L345)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

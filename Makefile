@@ -70,9 +70,32 @@ upgrade-review: ## Review the latest application batch against current commits a
 upgrade-matrix: ## Verify independent committed applications: CASES=<directory> HISTORY=<file.jsonl>
 	node internal/tools/upgrade-matrix.mjs "$(CASES)" "$(HISTORY)"
 
-.PHONY: performance
+# Preserve JSON on stdout and keep failed comparisons available for review.
+define save_report
+mkdir -p .local/benchmarks && ( \
+	report=".local/benchmarks/$@.json"; code=0; \
+	output=$$(mktemp "$$report.XXXXXX") || exit 1; \
+	trap 'rm -f "$$output"' EXIT; \
+	$(1) > "$$output" || code=$$?; \
+	cat "$$output" || exit 1; \
+	if [ -s "$$output" ]; then mv "$$output" "$$report" || exit 1; fi; \
+	exit "$$code"; \
+)
+endef
+
+.PHONY: performance performance-tail
 performance: ## Compare this checkout with BASE_DIR and emit JSON
-	@node internal/tools/performance.mjs "$(BASE_DIR)"
+	@$(call save_report,node internal/tools/performance.mjs "$$BASE_DIR")
+
+performance-tail: ## Compare fixed-rate HTTP latency and GC with BASE_DIR and emit JSON
+	@set -eu; : "$${BASE_DIR:?Supply the baseline checkout directory}"; \
+	export GOMAXPROCS=4 GOWORK=off GOPROXY=off; \
+	probe="$$PWD/internal/tools/testdata/performance/tail"; \
+	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/plumego-tail.XXXXXX"); \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	go -C "$$BASE_DIR" build -o "$$tmp/base" "$$probe/main.go"; \
+	go build -o "$$tmp/candidate" "$$probe/main.go"; \
+	$(call save_report,node "$$probe/compare.mjs" "$$tmp/base" "$$tmp/candidate" -observed -rate 800 -limit 512 -n 10000)
 
 tooling-test: ## Test repository command orchestration in isolation
 	go test ./internal/tools/testdata/performance/tail
@@ -138,8 +161,9 @@ website-gates: ## Check generated data, validate, and build the website
 ## Task artifacts
 bundle: ## Generate an execution bundle: TASK=<recipe> MODULE=<path>
 	@test -n "$$TASK" && test -n "$$MODULE" || { echo "TASK and MODULE are required."; exit 1; }
-	@cd cmd/plumego && go run . agents bundle --task "$$TASK" --module "$$MODULE" --dir ../.. --output ../../.agent-bundle.yaml
-	@echo "Bundle written to .agent-bundle.yaml"
+	@mkdir -p .local
+	@cd cmd/plumego && go run . agents bundle --task "$$TASK" --module "$$MODULE" --dir ../.. --output ../../.local/agent-bundle.yaml
+	@echo "Bundle written to .local/agent-bundle.yaml"
 
 milestone: ## Launch a milestone: M=active/M-001-slug
 check-spec: ## Validate a milestone: M=active/M-001-slug

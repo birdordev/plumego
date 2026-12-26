@@ -22,7 +22,7 @@ Outcome: 读取前检查快照大小，读取中也应用预算。兼容历史/�
 
 - 检查号：14,29,35,41,48。证据状态：源码确认。
 - 启动先读取、解码并复扫整个文件，构造器随后才裁剪条目。当前内存配置限制驻留数据，无法限制打开过大历史快照时的瞬时内存。 [store/kv/persistence.go:25](../../../store/kv/persistence.go#L25)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

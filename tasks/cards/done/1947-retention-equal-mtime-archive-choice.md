@@ -24,7 +24,7 @@ Outcome: 同等级同 mtime 的两个候选在本机夹具中都保留索引 0�
 
 备份排序只比较 mtime，两个同时间文件哪一个保留未在契约定义。需要与被保护的活动链接一起验证。 [log/glog_rotation.go:286](../../../log/glog_rotation.go#L286)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

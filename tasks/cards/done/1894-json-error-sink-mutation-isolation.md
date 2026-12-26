@@ -24,7 +24,7 @@ Outcome: JSON 按既有规则分流到 Output 与 ErrorOutput，衍生字段保�
 
 文件后端之外，JSON 按 ErrorOutput 分流，衍生 logger 共享写锁。需对照两个独立输出及父子字段。 [log/json.go:396](../../../log/json.go#L396)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

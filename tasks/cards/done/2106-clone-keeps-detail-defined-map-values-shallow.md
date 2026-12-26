@@ -24,7 +24,7 @@ Outcome: 使用具名嵌套 map 双向确认浅复制约定，顶层快照独立
 
 Clone 说明只复制外层容器。用具名嵌套 map 与不可变普通值验证契约。 [health/core.go:45](../../../health/core.go#L45)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

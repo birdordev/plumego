@@ -24,7 +24,7 @@ Outcome: 复用 nil 和显式空 baggage 的双向隔离回归，调用与读取
 
 trace accessor 复制 Baggage，空 map 的零值语义需在输入和输出两端核验。 [contract/trace.go:79](../../../contract/trace.go#L79)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

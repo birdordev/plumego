@@ -24,7 +24,7 @@ Outcome: Flush 前显式编码保留原 Content-Encoding、HTTP 状态和分段�
 
 真实 Flush 可在 wrapper 仍持有状态时触发写入。下游已声明编码时需核对过渡的普通流。 [middleware/compression/gzip.go:473](../../../middleware/compression/gzip.go#L473)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

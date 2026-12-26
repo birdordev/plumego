@@ -22,7 +22,7 @@ Outcome: 组合状态测试用精确到期点验证过期优先于已完成。
 
 - 检查号：6,16,22,31,41。证据状态：补证。
 - 完成验证依次检查结构、请求摘要、有效期与状态。 [store/idempotency/store.go:135](../../../store/idempotency/store.go#L135)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

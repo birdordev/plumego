@@ -24,7 +24,7 @@ Outcome: 保留 File Error 的路径和错误链行为。模块 primer 说明传
 
 文件错误包含路径和底层文本，同时实现 Unwrap。用于传输层前需要知道安全输出边界。 [store/file/errors.go:54](../../../store/file/errors.go#L54)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

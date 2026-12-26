@@ -24,7 +24,7 @@ Outcome: Ready 回调 Goexit 后释放 probing 状态。下一次探测和 Stop 
 
 Ready 进入 probing 后靠 defer 归位，上一批覆盖 panic；回调主动结束 goroutine 仍需单独锁定。 [core/lifecycle_group.go:289](../../../core/lifecycle_group.go#L289)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

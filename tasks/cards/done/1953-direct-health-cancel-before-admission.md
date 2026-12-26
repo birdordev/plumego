@@ -24,7 +24,7 @@ Outcome: 首次检查的准入与版本登记合并。预取消返回上下文�
 
 已有健康结果时让一次有效检查在回调内等待，再发起预取消的单组件检查。后者未执行回调，仍发布 unhealthy 和零次尝试，有效检查完成后收到 superseded。 [x/observability/ops/healthhttp/manager.go:266](../../../x/observability/ops/healthhttp/manager.go#L266)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

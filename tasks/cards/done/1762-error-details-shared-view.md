@@ -24,7 +24,7 @@ Outcome: 同一切片起点且长度不同的视图单独复制，修改源、�
 
 引用去重使用切片类型、指针与长度。需明确不同长度、相同起点视图与容器写后读的边界。 [contract/errors.go:522](../../../contract/errors.go#L522)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

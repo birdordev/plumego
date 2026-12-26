@@ -35,7 +35,7 @@ Files:
 
 Clone 同时复制指针型时间和元数据。前两轮重点覆盖容器复杂图。 [store/file/types.go:33](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/file/types.go#L33)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

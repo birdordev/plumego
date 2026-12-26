@@ -24,7 +24,7 @@ Outcome: File 和 PutOptions 的复制均保持带类型 nil、空切片、空 m
 
 File 和 PutOptions 均支持复制普通地图。需结合 typed nil 子值、空值和空容器序列化。 [store/file/types.go:99](../../../store/file/types.go#L99)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

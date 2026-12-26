@@ -24,7 +24,7 @@ Outcome: 健康时长线格式核对为带符号纳秒，零值省略。
 
 时间字段以纳秒序列化且零会省略，负值是否允许由模型调用者约定。 [health/core.go:33](../../../health/core.go#L33)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

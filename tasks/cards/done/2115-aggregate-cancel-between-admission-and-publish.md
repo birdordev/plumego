@@ -24,7 +24,7 @@ Outcome: 用受控上下文让取消在首次读取后生效。重新取样时�
 
 2064 移动上下文方法后，取消信号与下一批版本到达的竞争需要独立验收。 [x/observability/ops/healthhttp/manager.go:344](../../../x/observability/ops/healthhttp/manager.go#L344)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

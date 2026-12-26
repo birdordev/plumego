@@ -24,7 +24,7 @@ Outcome: 受控相同时钟的本机探针确认重用同一个路径且保留 7
 
 轮换以追加模式打开路径并从零开始计量。文件名包含时钟和 PID，当前尚未验证重复名称在正常条件下的可达性。 [log/glog_rotation.go:136](../../../log/glog_rotation.go#L136)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

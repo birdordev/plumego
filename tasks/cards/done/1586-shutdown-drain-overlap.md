@@ -22,7 +22,7 @@ Outcome: 两次重叠 Shutdown 取得独立返回，第二次不抢占第一次 
 
 - 检查号：28,29,32,36,47。证据状态：补证。
 - 独占 drain 由发起者释放，多个 Shutdown 的先后退出影响诊断会话。 [core/lifecycle.go:146](../../../core/lifecycle.go#L146)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

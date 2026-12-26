@@ -24,7 +24,7 @@ Outcome: 复用模型回归。nil、显式空和含 false 项的 map 样例保�
 
 Clone 保留 map 的初始化形状，JSON 省略空 map。 [health/readiness.go:18](../../../health/readiness.go#L18)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

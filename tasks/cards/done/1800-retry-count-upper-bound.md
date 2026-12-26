@@ -24,7 +24,7 @@ Outcome: 构造和 SetConfig 一致拒绝不可表达的尝试数，普通重试
 
 构造接受最大 int。受控检查第一次失败、第二次本可成功，实际仅调用一次，配置被静默改变。 [x/observability/ops/healthhttp/manager.go:464](../../../x/observability/ops/healthhttp/manager.go#L464)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

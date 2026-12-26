@@ -24,7 +24,7 @@ Outcome: nil Observer 时底层 writer 不换身份，ResponseController.Flush �
 
 空 Observer 是可选指标装配的入口。现有 TestMiddlewareNilCollectorPassthrough 已覆盖透传，尚需在含 Flush 能力的 writer 上核对包装身份。 [middleware/httpmetrics/http_metrics.go:21](../../../middleware/httpmetrics/http_metrics.go#L21)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

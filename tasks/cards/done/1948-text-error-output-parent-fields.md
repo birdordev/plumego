@@ -24,7 +24,7 @@ Outcome: 文本 logger 的正常与错误输出分别写入选定 sink。派生 
 
 JSON 分流与子字段已有组合证据。文本后端相同 API 但由 glog 选择输出，需分别识别各等级与覆盖字段归属。 [log/logger.go:114](../../../log/logger.go#L114)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

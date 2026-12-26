@@ -24,7 +24,7 @@ Outcome: 澄清配额只计 payload。基准记录空值条目创建、覆盖及
 
 Set 的成本只计 value 长度，空值条目仍进入 sync.Map 并保留键及元数据。现有 GoDoc 如实说明 payload 配额，调用方若将其当作堆内存上限会低估成本。 [store/cache/memory.go:233](../../../store/cache/memory.go#L233)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

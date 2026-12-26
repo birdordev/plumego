@@ -24,7 +24,7 @@ Outcome: 参数成对、未知及重复错误后，命名项仍能生成带转�
 
 存在未知、缺少和重复参数等多条诊断入口；数量错误与成功 URL 编码应独立。 [router/metadata.go:51](../../../router/metadata.go#L51)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

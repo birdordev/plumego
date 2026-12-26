@@ -24,7 +24,7 @@ Outcome: 超时生成错误时移除旧实体头，保留非表示相关的追�
 
 成功回放会复制响应头，超时走结构化错误。外层可能提供缓存、类型或长度相关字段。 [middleware/timeout/timeout.go:125](../../../middleware/timeout/timeout.go#L125)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 两个子观察者按注册顺序收到同一已取消 Context 和完�
 
 上一轮验证 Record 的上下文和 label 隔离。本入口按注册顺序转发 HTTP 参数，取消仍由子收集器负责。 [metrics/multi.go:63](../../../metrics/multi.go#L63)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

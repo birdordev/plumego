@@ -24,7 +24,7 @@ Outcome: Use 在准备前整批拒绝含 nil 的输入，后续有效项按顺�
 
 Use 跳过 nil 与准备后冻结由不同分支负责。交错传入 nil 与有效中间件时应验证现行顺序。 [core/middleware.go:13](../../../core/middleware.go#L13)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

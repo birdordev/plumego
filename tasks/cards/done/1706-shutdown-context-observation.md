@@ -35,7 +35,7 @@ Files:
 
 排水循环从上下文和 open 值判退出，诊断可能并发进入 logger。需要区分日志回调完成和 server 状态。 [core/lifecycle.go:171](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/core/lifecycle.go#L171)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

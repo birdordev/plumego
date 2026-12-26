@@ -610,6 +610,7 @@ func TestTimeoutWritesRespectCommittedContentLength(t *testing.T) {
 		{"2", []string{"a", "bc"}, "a", true},
 		{"0", []string{"a"}, "", true},
 		{"2", []string{"abc"}, "", true},
+		{"2", []string{"abc", "a"}, "", true},
 	} {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -648,4 +649,46 @@ func TestReplayStorageDoesNotLeakAcrossRequests(t *testing.T) {
 	if a.Body.Len() != 4096 || b.Body.String() != "second" || b.Header().Get("X-First") != "" || previous.buffer.Len() != 0 {
 		t.Fatal("response storage was not isolated")
 	}
+}
+
+func TestTimeoutOverflowReleasesBodyBeforeHandlerReturns(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Middleware(Config{Timeout: time.Second, MaxBufferBytes: 4096, MaxReplayBytes: 8192})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		tw := w.(*timeoutResponseWriter)
+		if _, err := w.Write(make([]byte, 4096)); err != nil {
+			t.Error(err)
+		}
+		for range 2 {
+			n, err := w.Write([]byte("x"))
+			if n != 0 || err != http.ErrBodyNotAllowed || cap(tw.buffer.Body()) != 0 {
+				t.Error("overflow retained storage or accepted a write")
+			}
+		}
+	})).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != 500 || strings.Contains(rec.Body.String(), "\x00") {
+		t.Fatal("partial response escaped")
+	}
+}
+
+func TestCanceledWorkerDiscardsPrivateBufferOnExit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		var tw *timeoutResponseWriter
+		h := Middleware(Config{Timeout: time.Second})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			tw = w.(*timeoutResponseWriter)
+			_, _ = w.Write(make([]byte, 8192))
+			<-release
+		}))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		synctest.Wait()
+		if rec.Code != 504 || tw.buffer.Len() != 8192 {
+			t.Error("request goroutine changed a live worker's buffer")
+		}
+		close(release)
+		synctest.Wait()
+		if cap(tw.buffer.Body()) != 0 {
+			t.Error("finished worker retained body")
+		}
+	})
 }

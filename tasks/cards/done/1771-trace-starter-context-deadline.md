@@ -24,7 +24,7 @@ Outcome: starter 从入站上下文派生的 deadline 可见，父取消传播�
 
 starter 返回的 Context 可能携带独立 deadline；需明确请求原取消与替代上下文的约定。 [middleware/internal/telemetry/helpers.go:70](../../../middleware/internal/telemetry/helpers.go#L70)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

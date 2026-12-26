@@ -926,6 +926,8 @@ func TestGzipAcceptEncodingQualityWeights(t *testing.T) {
 		{name: "last gzip coding wins", header: "gzip;q=0, GZIP; Q=0.5", wantCompressed: true},
 		{name: "last gzip coding can reject", header: "gzip;q=1, gzip;q=0", wantCompressed: false},
 		{name: "explicit gzip in second header", header: "*;q=1", extraHeader: "gzip;q=0", wantCompressed: false},
+		{name: "explicit refusal before wildcard", header: "GZIP;q=0, deflate", extraHeader: "br, *;q=1", wantCompressed: false},
+		{name: "last coding across headers", header: "gzip;q=0", extraHeader: "br, GZIP; Q=0.5", wantCompressed: true},
 	}
 
 	for _, tt := range tests {
@@ -2079,5 +2081,46 @@ func TestGzipReuseKeepsResponsesIndependent(t *testing.T) {
 		if string(got) != path {
 			t.Fatalf("body = %q, want %q", got, path)
 		}
+	}
+}
+
+func TestGzipStreamPoolOwnership(t *testing.T) {
+	var pool chan *gzipStream
+	var stream *gzipStream
+	h := Middleware(DefaultConfig())(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		if _, err := w.Write([]byte("payload")); err != nil {
+			t.Fatal(err)
+		}
+		gw := w.(*gzipResponseWriter)
+		pool, stream = gw.compressors, gw.gz
+	}))
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if cap(pool) != min(4, runtime.GOMAXPROCS(0)) || len(pool) != 1 || stream.output.dst != nil {
+		t.Fatal("idle stream retained output or violated the pool bound")
+	}
+	first := stream
+	// Allow the ten-byte gzip header, then fail during finalization.
+	h.ServeHTTP(&errorSimulatingWriter{ResponseWriter: httptest.NewRecorder(), failAfter: 10}, req)
+	if stream != first || stream.output.dst != nil || len(pool) != 0 {
+		t.Fatal("failed stream retained the request or returned to the pool")
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if stream == first || len(pool) != 1 {
+		t.Fatal("failed stream was reused")
+	}
+	z, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(z)
+	if err != nil || string(got) != "payload" {
+		t.Fatalf("subsequent response = %q, err = %v", got, err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

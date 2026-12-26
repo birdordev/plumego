@@ -37,7 +37,7 @@ Files:
 
 正文限制在进入下游前改变同一个 Request。外层保留原请求的适配器在返回后读到包装器；与 requestid 已确定的派生请求所有权不同。 [middleware/bodylimit/body_limit.go:62](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/bodylimit/body_limit.go#L62)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

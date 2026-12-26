@@ -239,7 +239,7 @@ the corresponding docs or the checks will fail at CI time.
 ### Frozen — do not modify without explicit milestone authorization
 
 - Stable public API signatures after v1 tagging
-- `docs/evidence/stable-api/snapshots/` — generated outputs, not hand-edited
+- `docs/baselines/stable-api/snapshots/` — generated outputs, not hand-edited
 - `specs/extension-beta-evidence.yaml` — promotion records, modified only in
   promotion cards
 

@@ -24,7 +24,7 @@ Outcome: 高低越界返回可分类错误和空摘要，最低允许成本可�
 
 成本归一化和范围决定开销。边界需用占位输入核验，避免在测试执行昂贵样例。 [security/password/password.go:336](../../../security/password/password.go#L336)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

@@ -42,3 +42,7 @@ an already committed error response is allowed to finish its body.
 
 Place `securityheaders` outside timeout and bodylimit, and prefer
 `timeout → bodylimit` so body-limit errors use timeout's response buffer.
+
+Only nil and `http.NoBody` skip reader accounting. A real reader with unknown
+or zero declared length is still limited. Overrun reports count the first
+excess byte and saturate at the largest signed 64-bit value.

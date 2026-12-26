@@ -22,7 +22,7 @@ Outcome: 私有 App 注册入口与 RouteGroup 入口的范围在注释中明确
 
 证据状态为源码确认。第 9 节检查号为 9,12,16,19,52。App 私有 helper 的注释声称覆盖全部注册。组入口实际走独立 helper，跟踪冻结和错误分类时容易漏读组分支。 [core/routing.go:12](../../../core/routing.go#L12) [core/routing.go:150](../../../core/routing.go#L150) [core/routing_test.go:625](../../../core/routing_test.go#L625)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

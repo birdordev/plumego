@@ -24,7 +24,7 @@ Outcome: Clone 在 Go 中区分 nil 与可写空 map，JSON 对两种空容器�
 
 Clone 复制组件 map，JSON omitempty 可能对两类空 map 采用同样 wire 形状。需联测 Go 返回值及空 map 可写性。 [health/readiness.go:18](../../../health/readiness.go#L18)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

@@ -171,7 +171,7 @@ Run the router and application microbenchmarks on the current checkout.
 go test ./router ./core -run '^$' -bench 'Benchmark(Opt|AppServeHTTP)' -benchmem -count=3 -cpu=1,4,8
 ```
 
-The [v1.1.0 comparison results](./docs/evidence/benchmarks/results-v1.1.0.md)
+The [v1.1.0 comparison results](./docs/baselines/benchmarks/results-v1.1.0.md)
 measure the tagged release. Use workload-specific load tests to measure
 end-to-end latency under concurrency.
 
@@ -232,7 +232,7 @@ for the internal operating reference.
 **Troubleshooting?**
 
 - [`docs/start/troubleshooting.md`](./docs/start/troubleshooting.md) — route freeze, middleware order, JWT errors, lifecycle issues
-- [`docs/evidence/benchmarks/README.md`](./docs/evidence/benchmarks/README.md) — performance vs Chi, Gin, Echo
+- [`docs/baselines/benchmarks/README.md`](./docs/baselines/benchmarks/README.md) — performance vs Chi, Gin, Echo
 
 **Contributing?**
 

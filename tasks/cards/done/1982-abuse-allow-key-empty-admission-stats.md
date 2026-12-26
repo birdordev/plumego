@@ -24,7 +24,7 @@ Outcome: 空键增加拒绝计数而不占桶，随后普通键使用唯一初�
 
 AllowKey 对空键有独立输入判断。现有空键测试检查拒绝。桶容量与指标是否变化应再与正常单键对照。 [security/abuse/limiter.go:443](../../../security/abuse/limiter.go#L443)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

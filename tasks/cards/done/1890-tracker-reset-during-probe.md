@@ -24,7 +24,7 @@ Outcome: 检查开始后、结果发布前 Reset。临时探针确认在途检�
 
 Reset 清空指标和历史，组件计数与历史追加使用分开锁段。与在途批次交叠时，新统计属于哪个周期需验证。 [x/observability/ops/healthhttp/tracker.go:516](../../../x/observability/ops/healthhttp/tracker.go#L516)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

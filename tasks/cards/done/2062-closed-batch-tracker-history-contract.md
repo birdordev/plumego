@@ -24,7 +24,7 @@ Outcome: 仅分析。关闭后批检查增加一条调用历史，回调与尝�
 
 Tracker 批次会无条件追加历史，内置 Manager 在关闭后不会执行回调。需确认记录代表调用还是实际运行。 [x/observability/ops/healthhttp/tracker.go:267](../../../x/observability/ops/healthhttp/tracker.go#L267)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

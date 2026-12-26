@@ -24,7 +24,7 @@ Outcome: 规范显式 ID 优先，不合法或缺失时回退到请求 Context �
 
 错误 ID 优先采用错误持有值，其次请求上下文。格式不合法会在归一化时清除，组合需验证。 [contract/response.go:121](../../../contract/response.go#L121)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

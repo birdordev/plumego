@@ -24,7 +24,7 @@ Outcome: Additional 按 HTTP 规范名校验唯一性。冲突配置无部分输
 
 校验分别接受大小写不同且均合法的字段名，应用时把两项规范化为同一名并依次覆盖。冲突配置的最终响应缺少可预测优先级。 [security/headers/headers.go:286](../../../security/headers/headers.go#L286)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

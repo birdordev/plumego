@@ -24,7 +24,7 @@ Outcome: ScanRows、QueryRowStrict 在回调 panic 或 Goexit 后均关闭一次
 
 ScanRows 和 QueryRowStrict 都有 defer 关闭。已有事务 Goexit 测试，这两条扫描入口资源仍需独立核对。 [store/db/sql.go:388](../../../store/db/sql.go#L388)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

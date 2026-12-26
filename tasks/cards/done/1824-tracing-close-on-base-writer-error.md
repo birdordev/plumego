@@ -24,7 +24,7 @@ Outcome: 部分写入后错误退出仍仅发布一条 tracing 记录。
 
 trace 结束从 recorder 获取状态与字节。短写与底层失败组合需要精确观察。 [middleware/tracing/tracing.go:37](../../../middleware/tracing/tracing.go#L37)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

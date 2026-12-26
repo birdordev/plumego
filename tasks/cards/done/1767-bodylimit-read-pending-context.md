@@ -24,7 +24,7 @@ Outcome: 正文读取发现超限后，上下文在提交前取消会跳过待�
 
 reader 只发布超限，writer 提交前再次看 context。需要确定取消发生在二者之间时的终态。 [middleware/bodylimit/body_limit.go:145](../../../middleware/bodylimit/body_limit.go#L145)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

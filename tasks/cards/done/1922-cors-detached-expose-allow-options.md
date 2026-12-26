@@ -24,7 +24,7 @@ Outcome: 从 CORS 配置构建的中间件独立持有允许方法、请求头�
 
 初始化规范化四个列表，应脱离调用方可变切片。需同时观察简单响应暴露头与合法预检。 [middleware/cors/cors.go:135](../../../middleware/cors/cors.go#L135)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

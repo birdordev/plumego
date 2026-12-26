@@ -24,7 +24,7 @@ Outcome: 真实连接上空正文的 gzip 与 identity 均保持尾字段，只�
 
 结束路径延后复制 trailer，空正文仍可能有明确状态和尾字段。需组合无压缩主体与实际 loopback。 [middleware/compression/gzip.go:188](../../../middleware/compression/gzip.go#L188)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

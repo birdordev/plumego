@@ -24,7 +24,7 @@ Outcome: 两个衍生 JSON logger 写入失败只产生一次隔离诊断，后�
 
 多个衍生 logger 共享诊断状态，已有写入错误只报一次验证；错误发生前后的字段隔离可联测。 [log/json.go:422](../../../log/json.go#L422)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

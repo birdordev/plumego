@@ -24,7 +24,7 @@ Outcome: 按较小容量重开只裁剪内存，原磁盘字节保持。删除�
 
 打开时按配置收缩内存状态，约定直到调用方下次修改才持久化。 [store/kv/kv.go:103](../../../store/kv/kv.go#L103)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

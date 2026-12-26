@@ -24,7 +24,7 @@ Outcome: 关闭后在途直接检查保留执行计量且不再更新已有快�
 
 Close 可发生在回调完成和发布之间。1954 固定尝试计量后，还需区分关闭前真正执行与关闭后未执行。 [x/observability/ops/healthhttp/tracker.go:228](../../../x/observability/ops/healthhttp/tracker.go#L228)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

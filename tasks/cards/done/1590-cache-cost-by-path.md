@@ -22,7 +22,7 @@ Outcome: 新增路由缓存长度和 FIFO 工作集基准，验证分派一致�
 
 - 检查号：35,37,48。证据状态：补证。
 - 固定容量按条目数计算，路径长短和热点分布影响保留内存和命中速度。 [router/cache.go:11](../../../router/cache.go#L11)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

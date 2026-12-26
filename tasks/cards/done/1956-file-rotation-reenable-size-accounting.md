@@ -24,7 +24,7 @@ Outcome: 轮换禁用期间仍按实际写入计数。两轮开关均在启用�
 
 内部文件后端禁用轮换期间写到 1048628 字节，按 1 MiB 启用后再写一条，跟踪大小仍为 64 字节。阈值判断忽略禁用时产生的内容。 [log/glog_rotation.go:96](../../../log/glog_rotation.go#L96)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

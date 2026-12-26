@@ -24,7 +24,7 @@ Outcome: 以 2048 桶测量注入时钟的同步扫描和避开扫描，验证�
 
 注入时钟方案把到期扫描转到 Allow，已有活性和桶数回归，未量化大桶集合的请求时延。 [security/abuse/limiter.go:470](../../../security/abuse/limiter.go#L470)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

@@ -22,7 +22,7 @@ Outcome: 复用了已有受控回归，明确同时保留 context 和回滚错�
 
 - 检查号：22,26,30,36,46。证据状态：补证。
 - 启动取消与部分成功检查各有覆盖，需对取消状态下回滚也失败时的联合可观测性取证。 [core/lifecycle_group.go:178](../../../core/lifecycle_group.go#L178)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

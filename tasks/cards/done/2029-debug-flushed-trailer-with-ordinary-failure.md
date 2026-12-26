@@ -24,7 +24,7 @@ Outcome: 已透传后的普通部分写入返回底层错误，提交一次并�
 
 已验证回环 panic 路径，普通底层写失败后正常返回的透传收尾没有同类证据。 [middleware/debug/debug_errors.go:291](../../../middleware/debug/debug_errors.go#L291)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

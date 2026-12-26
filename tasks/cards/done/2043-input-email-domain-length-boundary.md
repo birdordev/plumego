@@ -24,7 +24,7 @@ Outcome: 普通 ASCII 标签验证 63 和 64 字节边界，并保留周边空�
 
 邮箱验证声明域名标签规则。只需核查常规字符构成的长度边界。 [security/input/input.go:169](../../../security/input/input.go#L169)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

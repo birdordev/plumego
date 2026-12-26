@@ -24,7 +24,7 @@ Outcome: 仅用合成字节验证内存条目过期、同名重写、独立 TTL 
 
 同键写入保存新字节与 TTL，过期只影响可见性。验证替换后枚举与旧读取副本归属。 [security/jwt/keystore_memory.go:70](../../../security/jwt/keystore_memory.go#L70)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

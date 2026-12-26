@@ -10,7 +10,7 @@
 - Included in repository release scope with beta compatibility obligations
 - Promoted at `v0.2.0` after release-backed evidence showed no exported
   `x/rest` API changes across refs `d2c25c3` and `ec70358`, with
-  `platform-api` owner sign-off recorded in `docs/evidence/extension/x-rest.md`
+  `platform-api` owner sign-off recorded in `docs/baselines/extension/x-rest.md`
 
 ## Use this module when
 
@@ -155,7 +155,7 @@ Two fixes applied during production-trust hardening:
 - `NewPaginationMeta` now guards against `pageSize ≤ 0` to prevent division-by-zero
 - `QueryBuilder.Parse` now filters bare-dash sort inputs (`sort=-`) that produced an empty-field `SortField` when no sort allowlist was configured
 
-The module is beta. The beta evidence in `docs/evidence/extension/x-rest.md`
+The module is beta. The beta evidence in `docs/baselines/extension/x-rest.md`
 records two release refs, matching API snapshots, no exported API changes, and
 `platform-api` owner sign-off.
 

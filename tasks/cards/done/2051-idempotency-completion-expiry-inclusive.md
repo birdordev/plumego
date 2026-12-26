@@ -24,7 +24,7 @@ Outcome: 到期前、精确到期、到期后三点符合分类，原记录状�
 
 显式 now 入口允许确定性核验有效窗口端点。 [store/idempotency/store.go:135](../../../store/idempotency/store.go#L135)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

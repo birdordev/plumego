@@ -24,7 +24,7 @@ Outcome: 使用确定性时钟越过一次子收集器 Clear。聚合起点变�
 
 聚合忽略未知起点，并从独立子快照选择最早已知起点。 [metrics/multi.go:82](../../../metrics/multi.go#L82)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

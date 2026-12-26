@@ -22,7 +22,7 @@ Outcome: 受控进行中写入和两个 Close 调用验证，数据在两个 Clo
 
 证据状态为待补证。第 9 节检查号为 28,29,32,33,41,47。已有单个 Close 与进行中写入的测试。多个 Close 调用者是否在同一清理结果后一起返回，有待在同一时序复验。 [store/cache/memory.go:446](../../../store/cache/memory.go#L446) [store/cache/memory.go:472](../../../store/cache/memory.go#L472) [store/cache/state_regression_test.go:213](../../../store/cache/state_regression_test.go#L213)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

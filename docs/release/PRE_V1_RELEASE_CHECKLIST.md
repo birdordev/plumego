@@ -7,8 +7,8 @@
 - Target ref: a concrete git commit.
 - 根标签使用 `vX.Y.Z`，CLI 标签使用 `cmd/plumego/vX.Y.Z`。预发布可追加 `-rc.N`。
 - Release notes: implemented behavior only.
-- Stable root API snapshots: files under `docs/evidence/stable-api/snapshots/`.
-- Extension evidence snapshots: files under `docs/evidence/extension/snapshots/`.
+- Stable root API snapshots: files under `docs/baselines/stable-api/snapshots/`.
+- Extension evidence snapshots: files under `docs/baselines/extension/snapshots/`.
 - Gate output: recorded command list and pass/fail result.
 
 ## Required Commands

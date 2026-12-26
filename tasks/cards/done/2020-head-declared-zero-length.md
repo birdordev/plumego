@@ -24,7 +24,7 @@ Outcome: 回环 HTTP 显式零长度保留，202 和空正文按原样传输。
 
 自动长度推断须区分显式零和缺失声明，已有空头缺口需要保护合法零。 [router/dispatch.go:90](../../../router/dispatch.go#L90)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 响应超过回放上限时只提交一份替代响应，缓冲正文�
 
 回放错误会重写表示字段。已声明 Trailer 和迟到 header 在容量被丢弃时是否跨到替代响应，需组合回归。 [middleware/timeout/timeout.go:279](../../../middleware/timeout/timeout.go#L279)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 回环钩子观察一次 103，恢复路径仅发送一次带固定错�
 
 已写 103 时仍允许最终错误。需将网络头、错误信封和日志调用放在同一验证。 [middleware/recovery/recover.go:56](../../../middleware/recovery/recover.go#L56)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

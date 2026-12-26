@@ -22,7 +22,7 @@ Outcome: 记录器探针确认 103 后 204/205 各仅提交一次最终状态，
 
 证据状态为待补证。第 9 节检查号为 17,21,23,24,38,45。204/205 有独立响应回归。先发送 103，再调用 WriteResponse 的组合中，临时头、最终 framing 和用户编码器调用次数待核对。 [contract/response.go:22](../../../contract/response.go#L22) [contract/response_test.go:53](../../../contract/response_test.go#L53) [contract/response_test.go:711](../../../contract/response_test.go#L711)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

@@ -22,7 +22,7 @@ Outcome: 两个 Stop 都等到清理退出，结束后 Allow 仍可用，GoDoc �
 
 - 检查号：28,29,32,40,47。证据状态：补证。
 - Stop 使用 sync.Once 和 stoppedCh，不直接表达后续 Allow 的现有约定。 [security/abuse/limiter.go:438](../../../security/abuse/limiter.go#L438)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

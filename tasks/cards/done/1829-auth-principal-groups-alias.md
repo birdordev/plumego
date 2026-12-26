@@ -24,7 +24,7 @@ Outcome: 复用已有 Principal 写入、读取和快照可变字段所有权回
 
 从授权链跨 Context 取得 Principal。依赖策略消费时，角色和权限切片的可变边界需验证。 [security/authn/authn.go:48](../../../security/authn/authn.go#L48)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

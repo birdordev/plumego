@@ -24,7 +24,7 @@ Outcome: GoDoc 明确只用第一个配置。冲突格式和目的地由定向�
 
 签名允许传多个配置，GoDoc 只解释无配置和格式选项。实现静默忽略后续配置。 [log/logger.go:95](../../../log/logger.go#L95)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

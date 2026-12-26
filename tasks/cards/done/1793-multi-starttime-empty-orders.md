@@ -24,7 +24,7 @@ Outcome: 空快照、时刻为空及普通计数混合聚合时，按最早非�
 
 聚合采用最早非零时间，多个时间为空或统计为空但时间非空时需要组合覆盖。 [metrics/multi.go:104](../../../metrics/multi.go#L104)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

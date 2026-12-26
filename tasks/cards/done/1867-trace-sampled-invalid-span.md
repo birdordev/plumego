@@ -24,7 +24,7 @@ Outcome: 采样标记独立于 ID 的有效性，追踪 carrier 在 Context 的�
 
 TraceContext 的采样和有效性是独立方法，Context accessor 也有拷贝路径。仅 TraceID 合法时的行为应明确。 [contract/trace.go:46](../../../contract/trace.go#L46)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

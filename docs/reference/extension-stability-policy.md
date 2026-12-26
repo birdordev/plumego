@@ -80,8 +80,8 @@ the `v1.x` release series. Breaking changes require a major version bump.
 
 | From | To | Requirements |
 |---|---|---|
-| experimental | beta | Two consecutive release refs with no exported API changes; owner sign-off; beta evidence recorded in `docs/evidence/extension/`. |
-| beta | ga | Two production release cycles; full coverage at stable tier; boundary review sign-off; entry in `docs/evidence/stable-api/`. |
+| experimental | beta | Two consecutive release refs with no exported API changes; owner sign-off; beta evidence recorded in `docs/baselines/extension/`. |
+| beta | ga | Two production release cycles; full coverage at stable tier; boundary review sign-off; entry in `docs/baselines/stable-api/`. |
 
 ## Deprecation Within a Status Level
 

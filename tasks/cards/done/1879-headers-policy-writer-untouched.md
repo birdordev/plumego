@@ -24,7 +24,7 @@ Outcome: 编译安全头策略后与源 map 脱开，原策略校验失败时保
 
 ApplyChecked 先验证再写头，Compile 沿不同入口持有副本。需观察预置响应头在合法替换和配置错误时的变化。 [security/headers/headers.go:259](../../../security/headers/headers.go#L259)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

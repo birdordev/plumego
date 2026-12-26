@@ -22,7 +22,7 @@ Outcome: KV 锁外取得 Done，锁内只观察信号。启用取消后先撤销
 
 证据状态为源码确认。第 9 节检查号为 26,30,31,32,33,41,46。公开读写入口在持有读锁或写锁时调用调用方提供的 Context.Err。自定义上下文同步读取同一 store 时会与写锁互等，普通标准库上下文未显示此问题。 [store/kv/kv.go:113](../../../store/kv/kv.go#L113) [store/kv/kv.go:169](../../../store/kv/kv.go#L169) [store/kv/kv.go:355](../../../store/kv/kv.go#L355) [store/kv/kv.go:532](../../../store/kv/kv.go#L532)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

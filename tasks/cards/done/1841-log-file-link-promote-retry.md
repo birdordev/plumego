@@ -24,7 +24,7 @@ Outcome: 链接更新失败时保留仍被已发布链接引用的文件。成�
 
 轮换链接失败采用 best-effort，writer 已切换；继续执行归档清理时需确认目标文件所有权。 [log/glog_rotation.go:144](../../../log/glog_rotation.go#L144)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

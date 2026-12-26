@@ -24,7 +24,7 @@ Outcome: 末页之外的导出保留 JSON 总数及显式空数组，CSV 仅一�
 
 过滤分页对空结果仍返回合法结构，CSV 有表头。 [x/observability/ops/healthhttp/history.go:27](../../../x/observability/ops/healthhttp/history.go#L27)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

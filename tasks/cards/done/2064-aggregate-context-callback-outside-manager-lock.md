@@ -24,7 +24,7 @@ Outcome: 完成。批次在锁外读取上下文信号和错误，取消晚到�
 
 空组件批次在最终发布段持有写锁调用传入的 ctx.Err。同包探针观察到读锁不可用，走公开接口的隔离进程中，Err 在读取 GetConfig 时互等至 2 秒测试超时。标准库上下文路径未观察到该阻塞。 [x/observability/ops/healthhttp/manager.go:378](../../../x/observability/ops/healthhttp/manager.go#L378)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 在子项重置间插入一次记录后，首子项为 1、次子项为
 
 Clear 会逐个清空已注册收集器。是否支持跨子项同一时刻清空应由调用路径和现有文档决定。 [metrics/multi.go:120](../../../metrics/multi.go#L120)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 持有写锁时观察到读入口，取消后释放锁，结果不包�
 
 读入口在取锁前后检查 Context。已有写锁取消与枚举测试，需单独核对等待的读取不返回合成字节。 [security/jwt/keystore_memory.go:47](../../../security/jwt/keystore_memory.go#L47)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

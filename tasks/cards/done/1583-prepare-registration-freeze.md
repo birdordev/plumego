@@ -22,7 +22,7 @@ Outcome: 公开回归验证组装失败、追加注册被拒以及随后 Prepare
 
 - 检查号：6,28,31,36,46。证据状态：补证。
 - 构建器返回 nil 后处理器未发布，但注册已冻结，接口状态仍使用最近成功阶段。 [core/http_handler.go:31](../../../core/http_handler.go#L31)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

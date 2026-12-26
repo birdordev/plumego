@@ -24,7 +24,7 @@ Outcome: 改写报告的组件名不影响同份报告的依赖切片。两者�
 
 报告返回有序的组件切片和健康依赖切片。2066 共用内部读取时需检查对外所有权。 [x/observability/ops/healthhttp/tracker.go:548](../../../x/observability/ops/healthhttp/tracker.go#L548)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

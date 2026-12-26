@@ -24,7 +24,7 @@ Outcome: 两套文本 writer 交错切换下保持 INFO 与 ERROR 独立，切�
 
 级别目的地由缓存决定，普通输出和错误输出可配置到不同 writer。交替改变两边后应保留配置的独立性。 [log/glog_writer.go:104](../../../log/glog_writer.go#L104)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

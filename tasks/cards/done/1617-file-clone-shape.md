@@ -22,7 +22,7 @@ Outcome: File.Clone 和 PutOptions.CloneMetadata 的递归容器与源隔离，�
 
 - 检查号：16,34,41,46。证据状态：补证。
 - 循环容器已有专项修复，跨子字段重复引用仍需确认是否保留别名及隔离源数据。 [store/file/types.go:99](../../../store/file/types.go#L99)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

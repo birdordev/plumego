@@ -24,7 +24,7 @@ Outcome: 包装链跳过 typed nil 指针，并可继续识别同一 join 中的
 
 普通值、指针和包装已有覆盖，类型匹配但指针为空的入口需明确非法链的返回值。 [contract/errors.go:359](../../../contract/errors.go#L359)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

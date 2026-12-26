@@ -24,7 +24,7 @@ Outcome: 尝试低于最小 int64 的减法返回分类错误，原字节和精�
 
 Decr 共用 updateInteger，算术错误发生时还应保留既有过期状态。 [store/cache/memory.go:574](../../../store/cache/memory.go#L574)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 连接追踪在接管时移出连接，仍保留普通连接的 drain�
 
 连接被接管后脱离 stdlib 的关停管理，计数器把接管和关闭视为结束。 [core/lifecycle.go:121](../../../core/lifecycle.go#L121)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

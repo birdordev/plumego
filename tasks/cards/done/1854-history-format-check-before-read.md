@@ -24,7 +24,7 @@ Outcome: 格式检查先于历史查询，分页等参数仍优先验证；同�
 
 处理器先过滤和构造分页结果，再进入 format 分支；无法导出的格式执行了全部查询工作。大历史会占用读锁并分配临时切片。 [x/observability/ops/healthhttp/history.go:52](../../../x/observability/ops/healthhttp/history.go#L52)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

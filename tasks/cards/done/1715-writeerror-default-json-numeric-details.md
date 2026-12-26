@@ -35,7 +35,7 @@ Files:
 
 响应错误字段包含 map，JSON 对整数及空容器有具体编码形状。 [contract/response.go:160](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/contract/response.go#L160)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

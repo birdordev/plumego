@@ -22,7 +22,7 @@ Outcome: 204 和 205 在进入包装 writer 前移除无效 framing，205 继续
 
 - 检查号：17,23,24,38。证据状态：补证。
 - 已有真实 HTTP 无正文帧测试，204 清理由底层 writer 承担，缓冲层可看到原始 framing。 [contract/response.go:29](../../../contract/response.go#L29)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

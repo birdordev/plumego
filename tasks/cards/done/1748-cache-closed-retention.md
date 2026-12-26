@@ -24,7 +24,7 @@ Outcome: 关闭屏障后清空已不可读取的 payload。统计仍反映最后
 
 Close 等待清理和写入完成，未丢弃条目。已关闭实例被应用继续持有时保留 payload。关闭后统计已被近期测试用来观察最终写入，清空需先决定兼容性。 [store/cache/memory.go:445](../../../store/cache/memory.go#L445)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

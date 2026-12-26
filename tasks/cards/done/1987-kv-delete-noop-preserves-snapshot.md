@@ -24,7 +24,7 @@ Outcome: 预取消与缺失删除返回各自分类，状态文件保持同一�
 
 DeleteContext 在内存查找后决定持久化。不存在重复删除是否触发多余写入可用普通文件直测。 [store/kv/kv.go:210](../../../store/kv/kv.go#L210)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

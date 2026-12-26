@@ -22,7 +22,7 @@ Outcome: Compile 在所属模块复制 Additional，安全头中间件复用该�
 
 - 检查号：14,15,34,40。证据状态：补证。
 - 策略编译用于中间件配置固化，Additional 字段所有权需要直接消费者证据。 [security/headers/headers.go:183](../../../security/headers/headers.go#L183)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

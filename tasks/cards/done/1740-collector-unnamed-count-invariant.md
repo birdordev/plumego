@@ -35,7 +35,7 @@ Files:
 
 无名记录计入总量但不建立系列。已有普遍计数测试，不应把系列次数总和当成永远等于总量。 [metrics/collector.go:149](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/metrics/collector.go#L149)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

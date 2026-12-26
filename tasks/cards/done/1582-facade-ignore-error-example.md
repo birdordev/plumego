@@ -22,7 +22,7 @@ Outcome: 门面 GoDoc 和模块说明检查注册错误后才启动；根包导�
 
 - 检查号：3,16,19,52。证据状态：源码确认。
 - GoDoc 直接调用 Get 后开始监听，未展示错误检查。新调用者照抄时可能在注册失败后继续启动。 [plumego.go:7](../../../plumego.go#L7)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

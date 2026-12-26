@@ -24,7 +24,7 @@ Outcome: 确定性时钟下，上游期限先于队列超时到期，请求不�
 
 排队可由请求 context 或内部队列时间结束。需要以同步信号核验先到的请求期限。 [middleware/concurrencylimit/concurrency_limit.go:105](../../../middleware/concurrencylimit/concurrency_limit.go#L105)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

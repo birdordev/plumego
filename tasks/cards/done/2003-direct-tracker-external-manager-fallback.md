@@ -24,7 +24,7 @@ Outcome: 外部 Manager 仍沿用组件快照及返回错误，涵盖正常、�
 
 外部 Manager 无法提供内置版本化检查结果，1954 的内部改动应保持该公开注入路径。 [x/observability/ops/healthhttp/tracker.go:228](../../../x/observability/ops/healthhttp/tracker.go#L228)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 合成初值在 MaxInt64 后记录一条，基础和聚合输出都可�
 
 基础计数直接递增，合并层已有饱和加法。当前只观察到两层写法不同，尚无实际工作负载触及上限的证据。 [metrics/collector.go:143](../../../metrics/collector.go#L143)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

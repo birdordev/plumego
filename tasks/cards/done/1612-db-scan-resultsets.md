@@ -22,7 +22,7 @@ Outcome: 明确 ScanRows 只读取当前结果集，验证提前关闭保留 clo
 
 - 检查号：6,16,22,29,41。证据状态：补证。
 - QueryRowStrict 显式遍历结果集，ScanRows 循环只使用 Next，注释未明确与多结果集的关系。 [store/db/sql.go:376](../../../store/db/sql.go#L376)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

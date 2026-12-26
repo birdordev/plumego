@@ -22,7 +22,7 @@ Outcome: 模块说明明确 RouteState 借用和发布时的不可变约定，�
 
 - 检查号：16,27,32,34,37。证据状态：补证。
 - 路由缓存共享 RouteState，普通 RequestContext 会复制参数。需明确发布后再修改指针的契约。 [contract/context_core.go:105](../../../contract/context_core.go#L105)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

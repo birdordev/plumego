@@ -24,7 +24,7 @@ Outcome: 从父上下文替换主体后，修改父子读取副本的角色与 c
 
 WithPrincipal 在派生上下文可替换父值。需核验两份常规角色和 claim 的独立性。 [security/authn/authn.go:48](../../../security/authn/authn.go#L48)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

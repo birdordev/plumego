@@ -89,7 +89,7 @@ landing_zones:
 
 docs_sync_contract:
   on_api_change:
-    - docs/evidence/stable-api/snapshots/health-head.snapshot
+    - docs/baselines/stable-api/snapshots/health-head.snapshot
     - docs/modules/health/README.md
   on_behavior_change:
     - docs/modules/health/README.md

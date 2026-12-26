@@ -24,7 +24,7 @@ Outcome: 明确哈希不匹配、过期和已完成同时存在时的顺序，�
 
 完成校验一次检查记录字段、哈希、过期和完成状态；多个条件同现时选择顺序会影响后端映射。 [store/idempotency/store.go:135](../../../store/idempotency/store.go#L135)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

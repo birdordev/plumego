@@ -24,7 +24,7 @@ Outcome: 真实服务器中 GET 和 HEAD 都返回 ErrContentLength；HEAD 无�
 
 包装器按累计长度判断超额，正常 HEAD 会缓冲提交。需结合分次写入、ReadFrom 与过长后的零字节写入。 [router/dispatch.go:62](../../../router/dispatch.go#L62)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

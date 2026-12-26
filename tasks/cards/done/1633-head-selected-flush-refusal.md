@@ -24,7 +24,7 @@ Outcome: 无 Flush 能力时保留长度推断。对已选定状态且提供 Flu
 
 最终状态已逻辑选定后，实际 writer 返回 ErrNotSupported，路由层仍先 commit(false)。同一三字节响应不尝试 flush 时头中有长度 3，尝试被拒绝后没有长度。 [router/dispatch.go:130](../../../router/dispatch.go#L130)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

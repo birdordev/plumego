@@ -24,7 +24,7 @@ Outcome: 标准响应编码失败保持未提交，再从同一请求写规范�
 
 成功包体从上下文读取请求 ID，失败编码和第二次成功应该保持一致。 [contract/response.go:56](../../../contract/response.go#L56)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

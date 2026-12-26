@@ -24,7 +24,7 @@ Outcome: 编码响应保持原字节、编码标记和表示摘要。
 
 Debug 的重写条件包含编码、媒体类型和响应阶段。已编码响应作为独立可控路径需锁定。 [middleware/debug/debug_errors.go:340](../../../middleware/debug/debug_errors.go#L340)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

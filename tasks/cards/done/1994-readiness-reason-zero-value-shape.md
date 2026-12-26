@@ -24,7 +24,7 @@ Outcome: 无理由的就绪和未就绪均保留 bool，但不生成 reason。
 
 Readiness 提供 Ready、Reason 与 Timestamp，零值与调用者给定的空原因可以独立观察。 [health/readiness.go:18](../../../health/readiness.go#L18)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

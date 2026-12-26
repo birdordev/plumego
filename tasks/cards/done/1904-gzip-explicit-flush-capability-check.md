@@ -24,7 +24,7 @@ Outcome: 已知底层完全不具备 Flush 时保留未提交状态与普通 gzi
 
 普通 writer 没有 Flush 能力。handler 声明 202 后试用 ResponseController.Flush，收到 ErrNotSupported，但底层已提交 202，随后正常写入被改成 identity。 [middleware/compression/gzip.go:481](../../../middleware/compression/gzip.go#L481)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: typed nil 自定义字段编码为 null，兄弟字段保留，结构�
 
 自定义编码的 panic 与普通坏值已有测试，typed nil 指针可能通过特殊 nil receiver 表示多种结果。 [log/json.go:282](../../../log/json.go#L282)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

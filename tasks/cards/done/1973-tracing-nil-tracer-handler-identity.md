@@ -24,7 +24,7 @@ Outcome: nil tracer 时请求、Context 和 writer 原样传递。
 
 Tracing 显式支持不装配 tracer。现有 TestMiddlewareNilTracerPassthrough 检查调用和状态，尚未断言请求 context 与 writer 身份。 [middleware/tracing/tracing.go:37](../../../middleware/tracing/tracing.go#L37)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

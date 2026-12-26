@@ -137,7 +137,7 @@ as the base and the relevant `with-*` apps as wiring references.
 
 `reference/benchmark` lives in its own Go module to keep comparison dependencies
 (Chi, Gin, Echo) out of the main module. It is not a service template. See
-`docs/evidence/benchmarks/README.md` for captured results from prior releases.
+`docs/baselines/benchmarks/README.md` for captured results from prior releases.
 
 ## What References Intentionally Avoid
 
@@ -200,4 +200,4 @@ go run ./internal/checks/module-manifests   # module metadata is present and val
 - [`docs/modules/`](../modules/) — package-specific primers for each `x/*` extension
 - [`reference/README.md`](../../reference/README.md) — quick lookup table for all reference apps
 - [`docs/reference/extension-stability-policy.md`](./extension-stability-policy.md) — full compatibility policy and promotion criteria
-- [`docs/evidence/benchmarks/README.md`](../evidence/benchmarks/README.md) — benchmark results vs. Chi, Gin, Echo
+- [`docs/baselines/benchmarks/README.md`](../baselines/benchmarks/README.md) — benchmark results vs. Chi, Gin, Echo

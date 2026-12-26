@@ -24,7 +24,7 @@ Outcome: 持有者和等待者均收到同一 204，下一次同 key 重新进�
 
 成功的无正文响应可被多个等待者重放，下一批应拥有新响应。 [middleware/singleflight/singleflight.go:376](../../../middleware/singleflight/singleflight.go#L376)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

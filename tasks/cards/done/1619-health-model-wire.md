@@ -22,7 +22,7 @@ Outcome: 同一表用例对照未知、零值和稳定状态的 JSON、IsKnown �
 
 - 检查号：6,16,42,45。证据状态：补证。
 - 未知状态不就绪，模型作为字符串仍可传输扩展状态。 [health/core.go:68](../../../health/core.go#L68)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

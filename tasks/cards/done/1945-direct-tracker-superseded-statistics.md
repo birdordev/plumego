@@ -24,7 +24,7 @@ Outcome: 临时探针确认旧检查实际成功却在发布时被替换，Track
 
 单组件分支执行结束后读取当前组件快照。聚合已改为本批结果，单组件在两个重叠请求更新时的统计仍要界定。 [x/observability/ops/healthhttp/tracker.go:228](../../../x/observability/ops/healthhttp/tracker.go#L228)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

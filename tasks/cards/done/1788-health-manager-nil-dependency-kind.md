@@ -24,7 +24,7 @@ Outcome: 空接口返回规范 503，可自行处理 nil receiver 的 Manager �
 
 接口 nil 的处理确定，动态值为 typed nil 的 Manager 可能是可用零状态或无效配置。 [x/observability/ops/healthhttp/helpers.go:43](../../../x/observability/ops/healthhttp/helpers.go#L43)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

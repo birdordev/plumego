@@ -24,7 +24,7 @@ Outcome: 手机号校验用整数计数，并在超过 15 位后返回。原先�
 
 ValidatePhone 只返回数字位数是否合法，却按输入字节数预分配 rune 切片。基础有效号码为 0 次分配，含多个分隔符的有效样例为 1 次。 [security/input/input.go:417](../../../security/input/input.go#L417)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

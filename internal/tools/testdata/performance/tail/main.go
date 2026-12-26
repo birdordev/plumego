@@ -21,12 +21,20 @@ import (
 	"sync"
 	"time"
 
+	plumelog "github.com/birdordev/plumego/log"
+	plumemetrics "github.com/birdordev/plumego/metrics"
+	"github.com/birdordev/plumego/middleware/accesslog"
 	"github.com/birdordev/plumego/middleware/compression"
+	"github.com/birdordev/plumego/middleware/httpmetrics"
 	"github.com/birdordev/plumego/middleware/requestid"
 	"github.com/birdordev/plumego/middleware/timeout"
+	"github.com/birdordev/plumego/router"
 )
 
+const observedPaths = 4096
+
 type stats struct {
+	Observations                                                          int64
 	GC, Allocated, Heap, AfterTwoGC                                       uint64
 	CPUSeconds, GCSeconds, SchedulerP99UpperSeconds, PauseP99UpperSeconds float64
 }
@@ -64,7 +72,20 @@ func upper(a, b *metrics.Float64Histogram) float64 {
 	panic("invalid histogram")
 }
 
-func serve(body []byte, known bool) {
+func observedHandler(app http.Handler, collector *plumemetrics.BaseMetricsCollector) http.Handler {
+	r := router.NewRouter()
+	check(r.AddRoute("GET", "/items/:id", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("X-Item-ID", router.Param(req, "id"))
+		app.ServeHTTP(w, req)
+	}), router.WithRouteName("item")))
+	r.Freeze()
+	logger := plumelog.NewLogger(plumelog.LoggerConfig{Format: plumelog.LoggerFormatDiscard})
+	wrap, err := accesslog.Middleware(accesslog.Config{Logger: logger})
+	check(err)
+	return wrap(httpmetrics.MiddlewareWithRouteLabels(collector)(r))
+}
+
+func serve(body []byte, known, observed bool) {
 	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		if known {
@@ -74,7 +95,13 @@ func serve(body []byte, known bool) {
 			log.Print(err)
 		}
 	})
-	h := compression.Middleware(compression.DefaultConfig())(timeout.Middleware(timeout.Config{Timeout: 5 * time.Second})(requestid.Middleware()(app)))
+	var endpoint http.Handler = app
+	var collector *plumemetrics.BaseMetricsCollector
+	if observed {
+		collector = plumemetrics.NewBaseMetricsCollector()
+		endpoint = observedHandler(app, collector)
+	}
+	h := compression.Middleware(compression.DefaultConfig())(timeout.Middleware(timeout.Config{Timeout: 5 * time.Second})(requestid.Middleware()(endpoint)))
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 	out := json.NewEncoder(os.Stdout)
@@ -82,16 +109,24 @@ func serve(body []byte, known bool) {
 	var signal [1]byte
 	_, err := io.ReadFull(os.Stdin, signal[:])
 	check(err)
+	if observed {
+		collector.Clear()
+	}
 	a := snapshot()
 	check(out.Encode(true))
 	_, err = io.ReadFull(os.Stdin, signal[:])
 	check(err)
 	b := snapshot()
+	var observations int64
+	if observed {
+		observations = collector.GetStats().NameBreakdown[plumemetrics.MetricHTTPRequest]
+	}
 	delta := func(i int) float64 { return b[i].Value.Float64() - a[i].Value.Float64() }
 	heap := func(s []metrics.Sample) uint64 { return s[1].Value.Uint64() - s[2].Value.Uint64() }
 	runtime.GC()
 	runtime.GC()
 	check(out.Encode(stats{
+		Observations:             observations,
 		GC:                       b[0].Value.Uint64() - a[0].Value.Uint64(),
 		Allocated:                b[1].Value.Uint64() - a[1].Value.Uint64(),
 		Heap:                     heap(b),
@@ -113,6 +148,7 @@ type result struct {
 	Go, Platform                                              string
 	P, Rate, Size, Limit, Offered, Completed, Dropped, Failed int
 	Known                                                     bool
+	Observed                                                  bool
 	RPS, WireBytes                                            float64
 	P95NS, P99NS, P999NS, LaunchP99NS                         time.Duration
 	Server                                                    stats
@@ -131,6 +167,7 @@ func main() {
 	limit := flag.Int("limit", 96, "maximum in-flight requests")
 	size := flag.Int("size", 4096, "payload bytes")
 	known := flag.Bool("known", true, "declare body length")
+	observed := flag.Bool("observed", false, "exercise 4096 route IDs with access logs and HTTP metrics")
 	server := flag.Bool("server", false, "run child process")
 	flag.Parse()
 	if *rate < 1 || *rate > 1000000 || *size < 1 || *size > 1<<20 || *limit < 1 || *limit > 4096 || *n < 1 || *n > 10000000 {
@@ -138,12 +175,12 @@ func main() {
 	}
 	body := bytes.Repeat([]byte("abcdefgh"), (*size+7)/8)[:*size]
 	if *server {
-		serve(body, *known)
+		serve(body, *known, *observed)
 		return
 	}
 	exe, err := os.Executable()
 	check(err)
-	cmd := exec.Command(exe, "-server", "-size", strconv.Itoa(*size), fmt.Sprintf("-known=%t", *known))
+	cmd := exec.Command(exe, "-server", "-size", strconv.Itoa(*size), fmt.Sprintf("-known=%t", *known), fmt.Sprintf("-observed=%t", *observed))
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	check(err)
@@ -157,8 +194,13 @@ func main() {
 	defer tr.CloseIdleConnections()
 	client := http.Client{Transport: tr, Timeout: 7 * time.Second}
 	readers := sync.Pool{New: func() any { return new(gzip.Reader) }}
-	issue := func() int {
-		req, err := http.NewRequest("GET", url, nil)
+	issue := func(i int) int {
+		target, id := url, ""
+		if *observed {
+			id = strconv.Itoa(i % observedPaths)
+			target += "/items/" + id
+		}
+		req, err := http.NewRequest("GET", target, nil)
 		if err != nil {
 			return 0
 		}
@@ -168,6 +210,9 @@ func main() {
 			return 0
 		}
 		defer res.Body.Close()
+		if *observed && res.Header.Get("X-Item-ID") != id {
+			return 0
+		}
 		if res.StatusCode != 200 || res.Header.Get("Content-Encoding") != "gzip" || res.Header.Get("X-Request-ID") == "" {
 			return 0
 		}
@@ -186,12 +231,12 @@ func main() {
 		readers.Put(z)
 		return len(raw)
 	}
-	for range 100 {
-		if issue() == 0 {
+	for i := range 100 {
+		if issue(i) == 0 {
 			log.Fatal("warmup failed")
 		}
 	}
-	r := result{Go: runtime.Version(), Platform: runtime.GOOS + "/" + runtime.GOARCH, P: runtime.GOMAXPROCS(0), Rate: *rate, Size: *size, Limit: *limit, Offered: *n, Known: *known}
+	r := result{Go: runtime.Version(), Platform: runtime.GOOS + "/" + runtime.GOARCH, P: runtime.GOMAXPROCS(0), Rate: *rate, Size: *size, Limit: *limit, Offered: *n, Known: *known, Observed: *observed}
 	times := make([]time.Duration, *n)
 	lag := make([]time.Duration, *n)
 	wire := make([]int, *n)
@@ -211,7 +256,7 @@ func main() {
 		case slots <- struct{}{}:
 			wg.Go(func() {
 				lag[i] = time.Since(due)
-				wire[i] = issue()
+				wire[i] = issue(i)
 				times[i] = time.Since(due)
 				<-slots
 			})
@@ -245,7 +290,7 @@ func main() {
 	slices.Sort(lag)
 	r.P95NS, r.P99NS, r.P999NS, r.LaunchP99NS = quantile(times, 950), quantile(times, 990), quantile(times, 999), quantile(lag, 990)
 	check(json.NewEncoder(os.Stdout).Encode(r))
-	if r.Completed != *n {
+	if r.Completed != *n || (r.Observed && r.Server.Observations != int64(r.Completed)) {
 		os.Exit(1)
 	}
 }

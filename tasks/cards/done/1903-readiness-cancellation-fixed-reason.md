@@ -24,7 +24,7 @@ Outcome: 就绪原因区分取消、超时和组件失败，空批次正常完�
 
 取消的空批次返回 message 为 context canceled，就绪拒绝原因却为 components failed: []。调用方无法区分上下文终止和检查失败。 [x/observability/ops/healthhttp/manager.go:402](../../../x/observability/ops/healthhttp/manager.go#L402)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 复用普通占位数据的取消更新与输入输出 copy 回归，�
 
 存储入口接受 context，并在锁内替换值。需使用普通占位数据验证取消原子性。 [security/jwt/keystore_memory.go:70](../../../security/jwt/keystore_memory.go#L70)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

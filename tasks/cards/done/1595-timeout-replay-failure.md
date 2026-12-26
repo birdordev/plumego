@@ -22,7 +22,7 @@ Outcome: 回放 writer 返回错误时只尝试一次正文，保持已提交的
 
 - 检查号：21,23,24,39,46。证据状态：补证。
 - 成功 handler 的回放写入由外层完成，回放写错误被丢弃。需锁定错误之后没有再次提交。 [middleware/timeout/timeout.go:275](../../../middleware/timeout/timeout.go#L275)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

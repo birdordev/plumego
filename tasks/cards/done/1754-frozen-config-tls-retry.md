@@ -24,7 +24,7 @@ Outcome: 直接调用入口先发布 handler，TLS 文件缺失时继续服务�
 
 直接 ServeHTTP 可先冻结 handler，之后 Prepare 才校验证书。需要核对两个准备入口重叠时的阶段。 [core/http_handler.go:93](../../../core/http_handler.go#L93)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

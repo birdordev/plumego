@@ -24,7 +24,7 @@ Outcome: 预取消替换返回 context.Canceled，原实例和重开实例均只
 
 SetContext 与磁盘快照关系跨越内存修改和替换提交。需要公开入口取消后重开对照。 [store/kv/kv.go:113](../../../store/kv/kv.go#L113)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

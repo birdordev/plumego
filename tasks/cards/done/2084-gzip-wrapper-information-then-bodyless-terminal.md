@@ -24,7 +24,7 @@ Outcome: 回环 103 正常发出，后续 304 保留 ETag，正文为空且没�
 
 压缩包装器区分信息与最终状态。检验立即接 304 且应用保留验证头。 [middleware/compression/gzip.go:232](../../../middleware/compression/gzip.go#L232)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

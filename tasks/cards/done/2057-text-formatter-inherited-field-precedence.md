@@ -24,7 +24,7 @@ Outcome: 文本日志每条只保留一个同名字段，调用、子级及父�
 
 调用字段和继承字段共同参与输出。需要从文本公开入口核验三层同名覆盖和独立性。 [log/logger.go:185](../../../log/logger.go#L185)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 复用访问日志短写回归。底层接收两字节后返回错误�
 
 访问日志和指标使用同一 transport 记录策略，日志侧单独核验底层接受字节。 [middleware/accesslog/accesslog.go:23](../../../middleware/accesslog/accesslog.go#L23)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

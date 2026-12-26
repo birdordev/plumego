@@ -24,7 +24,7 @@ Outcome: 覆盖邮件本地部分 64/65 字节、域标签 63/64 字节与非 AS
 
 长度按字节，并要求标准解析后的地址完全等于原输入。 [security/input/input.go:187](../../../security/input/input.go#L187)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

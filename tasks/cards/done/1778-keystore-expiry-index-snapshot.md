@@ -24,7 +24,7 @@ Outcome: 合成时钟验证过期快照。覆盖后立即可见，新值不受�
 
 Get 在锁内取得值后判时间；覆盖与读取各可有不同观察时刻。 [security/jwt/keystore_memory.go:61](../../../security/jwt/keystore_memory.go#L61)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

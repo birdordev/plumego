@@ -24,7 +24,7 @@ Outcome: 冻结第一次排水诊断直至下一 tick 到期，最后连接关�
 
 退出条件与 tick 后读取的计数不是一次采样。最后连接关闭的取消路径已有单测，接近 tick 时尚无结果对照。 [core/lifecycle.go:187](../../../core/lifecycle.go#L187)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

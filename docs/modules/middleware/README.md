@@ -50,6 +50,7 @@ that produces a nil handler. Check the result before serving the chain.
   `ratelimit.NewAbuseGuard(...).Middleware()` for lifecycle-owned rate
   limiting
 - use `accesslog.Middleware(...)` as the canonical access-log constructor
+- shared request log fields and access-log text fields use a 4096-byte limit before and after normalization. Oversized values become `[oversized]`. Control and bidirectional formatting characters are neutralized without changing the request. Middleware field redaction also masks authorization, cookie, and API key names in nested maps and lists.
 - add ordering and error-path tests
 - keep side effects explicit and local
 - keep tenant-aware policy, resolution, and quota behavior in `x/tenant`

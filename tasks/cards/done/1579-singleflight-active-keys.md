@@ -22,7 +22,7 @@ Outcome: 文档明确活跃键数由 leader 生命周期决定，使用现有外
 
 - 检查号：14,29,35,39,48。证据状态：源码确认。
 - 每个活跃键保留请求记录直到 leader 结束，等待者的超时不结束 leader，响应体上限也不控制键总数。慢 handler 下容量取决于外层并发控制。 [middleware/singleflight/singleflight.go:209](../../../middleware/singleflight/singleflight.go#L209)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

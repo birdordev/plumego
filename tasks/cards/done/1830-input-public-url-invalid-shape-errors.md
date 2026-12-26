@@ -24,7 +24,7 @@ Outcome: 用本机合成 URL 核对合法配置返回 true，缺失主机、非�
 
 公开校验组合 URL 形状与字面来源限制，文档明确不验证实际连接。 [security/input/input.go:296](../../../security/input/input.go#L296)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

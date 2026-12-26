@@ -24,7 +24,7 @@ Outcome: 高基数统计清空后重新写入独立系列，前一份快照保�
 
 发散名称进入计数 map；清空应重新配置统计并让旧快照独立。已有输入基准，需记录清空后的成本。 [metrics/collector.go:184](../../../metrics/collector.go#L184)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

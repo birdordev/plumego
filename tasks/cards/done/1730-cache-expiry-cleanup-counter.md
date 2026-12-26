@@ -35,7 +35,7 @@ Files:
 
 过期扫描拿旧项，进锁后比较当前值和有效期。并发覆盖必须避免旧扫描误删新项。 [store/cache/memory.go:116](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/cache/memory.go#L116)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

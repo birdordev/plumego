@@ -24,7 +24,7 @@ Outcome: 已修复。健康报告按字典序列出组件，内置管理器无�
 
 固定组件集合和管理器快照后，连续 GenerateReport 返回不同组件列表排列。调用方按序列对比时出现无状态变化的差异。 [x/observability/ops/healthhttp/tracker.go:558](../../../x/observability/ops/healthhttp/tracker.go#L558)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

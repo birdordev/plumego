@@ -5,10 +5,37 @@ import (
 	"compress/gzip"
 	"fmt"
 	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
 	"runtime/metrics"
 	"testing"
 	"time"
+
+	plumemetrics "github.com/birdordev/plumego/metrics"
 )
+
+func TestObservedHandlerMeasuresOnlyScheduledRequests(t *testing.T) {
+	c := plumemetrics.NewBaseMetricsCollector()
+	h := observedHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Pattern != "/items/:id" {
+			t.Errorf("unexpected route %q", r.Pattern)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}), c)
+	for i, id := range []string{"0", "4095", "0"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/items/"+id, nil))
+		if w.Code != http.StatusNoContent || w.Header().Get("X-Item-ID") != id {
+			t.Fatalf("unexpected response for item %s", id)
+		}
+		if i == 0 {
+			c.Clear()
+		}
+	}
+	if s := c.GetStats(); s.NameBreakdown[plumemetrics.MetricHTTPRequest] != 2 || s.ErrorRecords != 0 {
+		t.Fatalf("unexpected observations: %+v", s)
+	}
+}
 
 // BenchmarkLevels measures steady-state reset, compression and footer costs.
 func BenchmarkLevels(b *testing.B) {

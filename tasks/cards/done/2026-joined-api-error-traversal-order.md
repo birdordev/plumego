@@ -24,7 +24,7 @@ Outcome: 交换并列值与指针的位置并重复选择，首个值优先，�
 
 错误链同时支持值和指针，以及多子错误。需要明确并列分支的先后。 [contract/errors.go:370](../../../contract/errors.go#L370)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

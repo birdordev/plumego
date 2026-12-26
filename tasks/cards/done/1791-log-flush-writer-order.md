@@ -24,7 +24,7 @@ Outcome: 镜像输出仍在阻塞写入时，文件 Flush 已可完成。确认�
 
 Flush 在读锁调用 Sync，输出有独立写序列，当前并发用例主要验证无崩溃。 [log/glog_lifecycle.go:3](../../../log/glog_lifecycle.go#L3)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

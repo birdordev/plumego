@@ -24,7 +24,7 @@ Outcome: 两个不同 waiter 各自保留外层 Vary 与 ID，统一应用 leade
 
 回放对附加值、删除值与原有值分别处理。不同等待者带有其自己的中间件头。 [middleware/singleflight/singleflight.go:387](../../../middleware/singleflight/singleflight.go#L387)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

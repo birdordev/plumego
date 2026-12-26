@@ -24,7 +24,7 @@ Outcome: 文件错误的可选路径和固定文本形状明确，typed cause �
 
 file.Error 带操作、路径与原始原因。需比较 nil wrapper、无路径且有 typed cause 与正常失败记录。 [store/file/errors.go:58](../../../store/file/errors.go#L58)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

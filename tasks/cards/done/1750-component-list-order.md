@@ -24,7 +24,7 @@ Outcome: 组件名字按字典序稳定输出，计数和空数组保持原线�
 
 列表把 map 迭代顺序写进数组，消费者无法从相同快照得到稳定展示；组件集合和 count 本身正确。 [x/observability/ops/healthhttp/handlers.go:160](../../../x/observability/ops/healthhttp/handlers.go#L160)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

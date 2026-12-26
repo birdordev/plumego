@@ -24,7 +24,7 @@ Outcome: 复用扫描器异常退出回归并补连接可用断言。Goexit 和 
 
 ScanRows 的延迟关闭同时覆盖回调异常退出。 [store/db/sql.go:386](../../../store/db/sql.go#L386)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

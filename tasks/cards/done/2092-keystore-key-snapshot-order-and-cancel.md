@@ -24,7 +24,7 @@ Outcome: 占位键列表跨过期边界，预取消返回空结果及 context.Ca
 
 公开存储读取列表受 context 与已过期项影响。使用占位标签比较读取副本。 [security/jwt/keystore_memory.go:94](../../../security/jwt/keystore_memory.go#L94)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

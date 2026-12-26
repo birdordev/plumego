@@ -24,7 +24,7 @@ Outcome: 公开上下文入口保留 nil 和显式空属性的区别，取出副
 
 Principal 的存入和取出都会复制属性。nil 和空属性集合的公开观察需区分。 [security/authn/authn.go:69](../../../security/authn/authn.go#L69)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 仅分析。Reset 清空当时已记录的结果。Reset 前启动、�
 
 Reset 在单锁中清空当前统计，进行中的回调仍可随后提交计数。需要定义重置作用于观测还是启动时间。 [x/observability/ops/healthhttp/tracker.go:530](../../../x/observability/ops/healthhttp/tracker.go#L530)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

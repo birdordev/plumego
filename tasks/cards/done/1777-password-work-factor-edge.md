@@ -24,7 +24,7 @@ Outcome: 构造和读取均在非法成本边界停止，读取错误保留两�
 
 成本可能来自公开 API 和已保存数据。边界分类需覆盖构造与读取路径。 [security/password/password.go:336](../../../security/password/password.go#L336)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

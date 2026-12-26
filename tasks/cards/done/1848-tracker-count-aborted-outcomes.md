@@ -24,7 +24,7 @@ Outcome: 内置 Tracker 直接记录本批实际尝试的终态。中断算失�
 
 组件先成功一次，下一批在 checker 回调中退出。Manager 返回 unhealthy，Tracker 从上一份健康快照又累计一次成功，成功数为 2，失败数为 0。指标应记录本批终态，跳过未启动的检查。 [x/observability/ops/healthhttp/tracker.go:282](../../../x/observability/ops/healthhttp/tracker.go#L282)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

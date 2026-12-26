@@ -24,7 +24,7 @@ Outcome: 克隆后的 nil 与空 Details 均省略。非空 Details 仍可以显
 
 Details 的容器可省略，容器内的合法 nil 值仍有字段语义。Clone 后的编码需核对。 [health/core.go:45](../../../health/core.go#L45)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

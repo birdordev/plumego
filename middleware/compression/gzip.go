@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"runtime"
 	"strings"
 
 	internaltransport "github.com/birdordev/plumego/internal/httputil"
@@ -62,7 +63,9 @@ func Middleware(cfg Config) middleware.Middleware {
 		cfg.MaxBufferBytes = DefaultConfig().MaxBufferBytes
 	}
 
-	compressors := make(chan *gzipStream, 4)
+	// Bound idle compressor memory on small instances without restricting
+	// in-flight streams or blocking handlers on a pool slot.
+	compressors := make(chan *gzipStream, min(4, runtime.GOMAXPROCS(0)))
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Skip WebSocket upgrades
@@ -75,7 +78,7 @@ func Middleware(cfg Config) middleware.Middleware {
 			variant := internaltransport.NewVaryWriter(w, "Accept-Encoding", "Accept")
 			accept := r.Header.Get("Accept")
 			if strings.Contains(accept, "text/event-stream") ||
-				!acceptsGzip(strings.Join(r.Header.Values("Accept-Encoding"), ",")) {
+				!acceptsGzip(r.Header.Values("Accept-Encoding")) {
 				next.ServeHTTP(variant, r)
 				variant.Prepare()
 				return
@@ -103,8 +106,8 @@ func Middleware(cfg Config) middleware.Middleware {
 	}
 }
 
-func acceptsGzip(header string) bool {
-	if header == "gzip" {
+func acceptsGzip(headers []string) bool {
+	if len(headers) == 1 && headers[0] == "gzip" {
 		return true
 	}
 	var (
@@ -113,32 +116,34 @@ func acceptsGzip(header string) bool {
 		hasGzip          bool
 	)
 
-	for part := range strings.SplitSeq(header, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-
-		coding, params, _ := strings.Cut(part, ";")
-		coding = strings.ToLower(strings.TrimSpace(coding))
-		accepted := true
-		if params != "" {
-			for param := range strings.SplitSeq(params, ";") {
-				name, value, ok := strings.Cut(strings.TrimSpace(param), "=")
-				if !strings.EqualFold(strings.TrimSpace(name), "q") {
-					continue
-				}
-				accepted = ok && positiveQualityWeight(strings.TrimSpace(value))
-				break
+	// Process field lines in wire order without allocating a joined string.
+	for _, header := range headers {
+		for part := range strings.SplitSeq(header, ",") {
+			coding, params, _ := strings.Cut(part, ";")
+			coding = strings.TrimSpace(coding)
+			gzipCoding := strings.EqualFold(coding, "gzip")
+			if !gzipCoding && coding != "*" {
+				continue
 			}
-		}
 
-		switch coding {
-		case "gzip":
-			gzipAccepted = accepted
-			hasGzip = true
-		case "*":
-			wildcardAccepted = accepted
+			accepted := true
+			if params != "" {
+				for param := range strings.SplitSeq(params, ";") {
+					name, value, ok := strings.Cut(strings.TrimSpace(param), "=")
+					if !strings.EqualFold(strings.TrimSpace(name), "q") {
+						continue
+					}
+					accepted = ok && positiveQualityWeight(strings.TrimSpace(value))
+					break
+				}
+			}
+
+			if gzipCoding {
+				gzipAccepted = accepted
+				hasGzip = true
+			} else {
+				wildcardAccepted = accepted
+			}
 		}
 	}
 
@@ -187,8 +192,17 @@ func (w *gzipResponseWriter) startGzip() {
 	}
 }
 
-func (w *gzipResponseWriter) releaseGzip() {
-	w.gz.output.dst = nil
+func (s *gzipStream) closeAndDetach() error {
+	defer func() { s.output.dst = nil }()
+	return s.Close()
+}
+
+func (w *gzipResponseWriter) closeGzip() {
+	// A failed writer can retain an arbitrary downstream error until Reset.
+	// Never keep that state in the idle pool.
+	if err := w.gz.closeAndDetach(); err != nil {
+		return
+	}
 	select {
 	case w.compressors <- w.gz:
 	default:
@@ -260,8 +274,7 @@ func (w *gzipResponseWriter) finalize(aborted bool) {
 		// response is already committed at this point, so a write failure cannot
 		// be retried or surfaced to the caller; discard it the same way the
 		// SafeWrite paths above do.
-		defer w.releaseGzip()
-		_ = w.gz.Close()
+		w.closeGzip()
 		return
 	}
 	w.flushHeaders()

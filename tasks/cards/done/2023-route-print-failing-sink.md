@@ -24,7 +24,7 @@ Outcome: 复用失败 writer 回归。Print 停止当前输出，重试读取包
 
 Print 公开签名没有错误返回，需锁定失败 writer 影响仅限诊断输出。 [router/metadata.go:203](../../../router/metadata.go#L203)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 已准备的 App 遇到占用地址保留 net.OpError 的 listen 分类
 
 Run 区分正常服务器关闭与其他错误。还需确认先 Prepare、绑定失败、再 Shutdown 时各自的错误和状态。 [core/lifecycle.go:39](../../../core/lifecycle.go#L39)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

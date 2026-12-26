@@ -24,7 +24,7 @@ Outcome: 准备后的 Server 保留配置中的显式零值和正值，具体协
 
 准备直接安装配置字段，HTTP 层对个别零值由 net/http 解释。当前需核对约定描述和准备产物。 [core/http_handler.go:152](../../../core/http_handler.go#L152)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

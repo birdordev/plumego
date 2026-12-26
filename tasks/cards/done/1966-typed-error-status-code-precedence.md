@@ -24,7 +24,7 @@ Outcome: Type 会写入分类及默认 code，后设 Code 可以覆盖。AsAPIEr
 
 类型元数据、显式状态及显式代码参与归一化。需要记录已有调用方能依赖的优先级。 [contract/errors.go:430](../../../contract/errors.go#L430)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

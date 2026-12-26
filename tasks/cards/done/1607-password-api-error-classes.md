@@ -22,7 +22,7 @@ Outcome: 使用测试占位数据校验错误分类和无输入材料输出。
 
 - 检查号：22,25,40,46。证据状态：补证。
 - 密码校验区分格式、成本和校验结果，错误链需保持可分类及无凭据。 [security/password/password.go:264](../../../security/password/password.go#L264)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

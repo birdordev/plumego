@@ -22,7 +22,7 @@ Outcome: 本机组装曾返回 GET gzip 长度 35、HEAD identity 长度 280。H
 
 证据状态为待补证。第 9 节检查号为 6,17,23,24,37,39,45。router 抑制 HEAD 正文并能推断内容长度，gzip 依赖正文触发压缩决策。两层叠加后 GET、HEAD 的长度、编码及 Vary 组合待核对。 [middleware/compression/gzip.go:195](../../../middleware/compression/gzip.go#L195) [router/dispatch.go:80](../../../router/dispatch.go#L80) [router/dispatch.go:158](../../../router/dispatch.go#L158) [middleware/compression/gzip_test.go:662](../../../middleware/compression/gzip_test.go#L662)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

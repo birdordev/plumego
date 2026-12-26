@@ -24,7 +24,7 @@ Outcome: 205 响应无正文并且不调用 marshaler，传输编码移除、长
 
 响应路径会区分允许与禁止响应体的状态。205 配合可计次 marshaler 可验证禁写分支的副作用边界。 [contract/response.go:22](../../../contract/response.go#L22)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

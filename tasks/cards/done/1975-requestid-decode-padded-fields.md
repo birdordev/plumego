@@ -24,7 +24,7 @@ Outcome: 固定宽度标识可往返解码零值、小值与最大打包值。
 
 生成器对时间、随机值、序列分别补位再拼接。零值或小数值的字段宽度需要直接核对。 [middleware/requestid/generator.go:191](../../../middleware/requestid/generator.go#L191)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

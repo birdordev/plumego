@@ -91,7 +91,7 @@ landing_zones:
 
 docs_sync_contract:
   on_api_change:
-    - docs/evidence/stable-api/snapshots/metrics-head.snapshot
+    - docs/baselines/stable-api/snapshots/metrics-head.snapshot
     - docs/modules/metrics/README.md
   on_behavior_change:
     - docs/modules/metrics/README.md

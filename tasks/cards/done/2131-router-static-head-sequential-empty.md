@@ -22,7 +22,7 @@ Outcome: 本机 HTTP 对空的不可 seek JSON 文件执行 GET 与 HEAD，二�
 
 证据状态为待补证。第 9 节检查号为 6,17,22,24,29,37。已有 seek 路径的空文件回归和非 seek 正文回归，非 seek 且大小为零时真实服务器的头字段和资源关闭次数待核对。 [router/static.go:210](../../../router/static.go#L210) [router/static.go:271](../../../router/static.go#L271) [router/static_test.go:512](../../../router/static_test.go#L512) [router/static_test.go:632](../../../router/static_test.go#L632)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

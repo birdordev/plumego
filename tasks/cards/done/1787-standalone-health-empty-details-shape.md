@@ -24,7 +24,7 @@ Outcome: 详情空容器省略，非空 map 的 null、0 值分别保留，Clone
 
 模型有 omitempty。空容器、非空且值为空和零数值是不同表示。 [health/core.go:28](../../../health/core.go#L28)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

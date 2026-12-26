@@ -24,7 +24,7 @@ Outcome: 先以剩余条目数限制页宽，再计算结束位置。末页、�
 
 历史仅一项时，以平台最大 int 为 offset，页为空但 HasMore 为 true。offset 加 limit 溢出，客户端据此错误继续翻页。 [x/observability/ops/healthhttp/tracker.go:618](../../../x/observability/ops/healthhttp/tracker.go#L618)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

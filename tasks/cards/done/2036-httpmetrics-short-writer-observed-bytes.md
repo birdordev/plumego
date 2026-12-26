@@ -24,7 +24,7 @@ Outcome: 底层接受 2 个字节并返回写错误，指标只观察实际字�
 
 HTTP 指标包裹传输 recorder，部分写入时需要证明测量真实成功字节和首次状态。 [middleware/httpmetrics/http_metrics.go:21](../../../middleware/httpmetrics/http_metrics.go#L21)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

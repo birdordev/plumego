@@ -24,7 +24,7 @@ Outcome: Strict 扫描回调取消后只关闭一次，余下结果集未读取�
 
 现有结果集矩阵已覆盖空集及驱动 advance 错误。补证 scan 完成后取消 Context 时其余结果集的归属。 [store/db/sql.go:357](../../../store/db/sql.go#L357)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

@@ -146,7 +146,7 @@ All of the following must be true:
    and run cleanly with `go test -race ./...`.
 4. `module.yaml` is complete and schema-valid.
 5. A primer document exists in `docs/modules/<family>/README.md`.
-6. A beta evidence document exists in `docs/evidence/extension/<family>.md`.
+6. A beta evidence document exists in `docs/baselines/extension/<family>.md`.
 7. Owner sign-off is recorded in `specs/extension-beta-evidence.yaml`.
 
 ### `beta` → `ga`
@@ -217,5 +217,5 @@ Required before the first commit:
 - Entry in `specs/extension-maturity.yaml`
 
 Required before any beta promotion attempt: a complete evidence document at
-`docs/evidence/extension/<family>.md` using the template in
-`docs/evidence/extension/BETA_EVIDENCE_TEMPLATE.md`.
+`docs/baselines/extension/<family>.md` using the template in
+`docs/baselines/extension/BETA_EVIDENCE_TEMPLATE.md`.

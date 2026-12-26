@@ -24,7 +24,7 @@ Outcome: 实际文件写入、Flush 和 Close 并发完成，文件可重新读�
 
 Flush 持有读锁跨多次 Sync，Close 同时序列化写与状态。 [log/glog_lifecycle.go:3](../../../log/glog_lifecycle.go#L3)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

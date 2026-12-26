@@ -24,7 +24,7 @@ Outcome: 通过通道确保首次失败组装冻结后，阻塞的路由选项�
 
 选项回调在路由锁外，准备冻结可发生在选项执行和发布之间。 [core/routing.go:31](../../../core/routing.go#L31)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

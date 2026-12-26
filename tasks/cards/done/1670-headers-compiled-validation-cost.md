@@ -24,7 +24,7 @@ Outcome: 测量编译后策略带 0 和 32 个 Additional 时每次应用的成�
 
 Compile 缓存 HSTS 且复制 Additional，Apply 与 ApplyChecked 仍运行 Validate。 [security/headers/headers.go:259](../../../security/headers/headers.go#L259)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

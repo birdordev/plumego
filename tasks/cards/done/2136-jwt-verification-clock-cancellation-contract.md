@@ -22,7 +22,7 @@ Outcome: 合成有效凭据验证在最后的取消取样通过后，时钟阶�
 
 证据状态为待补证。第 9 节检查号为 6,14,26,31,40,46。已覆盖验证开始前的取消。验签之后到语义检查和返回之间的取消优先级没有同样的公开入口矩阵。 [security/jwt/verify.go:11](../../../security/jwt/verify.go#L11) [security/jwt/verify.go:24](../../../security/jwt/verify.go#L24) [security/jwt/jwt_verify_test.go:319](../../../security/jwt/jwt_verify_test.go#L319)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

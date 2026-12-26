@@ -24,7 +24,7 @@ Outcome: 构造后修改方法配置切片不会改变已装配实例的 leader 
 
 构造规范化允许方法并将配置保留到并发请求，需外部修改样例核对是否复制。 [middleware/singleflight/singleflight.go:167](../../../middleware/singleflight/singleflight.go#L167)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

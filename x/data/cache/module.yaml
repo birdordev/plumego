@@ -47,7 +47,7 @@ test_commands:
 
 doc_paths:
   - docs/modules/x/data/cache/README.md
-  - docs/evidence/extension/x-cache.md
+  - docs/baselines/extension/x-cache.md
   - docs/concepts/caching-layers.md
 
 change_risks:

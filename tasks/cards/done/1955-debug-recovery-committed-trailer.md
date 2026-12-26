@@ -24,7 +24,7 @@ Outcome: 用真实 HTTP 验证外层恢复后的 202、响应正文与尾字段�
 
 本机 HTTP 服务中，外层 recovery 正常结束已提交的 202，响应体完整。加 Debug 后，panic 前写入的已声明尾字段消失；正常 Debug 和无 Debug 的恢复对照均保留尾字段。 [middleware/debug/debug_errors.go:132](../../../middleware/debug/debug_errors.go#L132)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

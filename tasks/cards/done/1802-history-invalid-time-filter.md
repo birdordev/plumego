@@ -24,7 +24,7 @@ Outcome: 历史导出拒绝非法 RFC3339 起止时间和倒序窗口。重新�
 
 显式 start_time 非法时公开历史导出入口返回 200，解析放弃过滤。end_time 使用相同结构。调用方可能接收到超出原时间范围的结果。 [x/observability/ops/healthhttp/history.go:75](../../../x/observability/ops/healthhttp/history.go#L75)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 提交失败保留驱动原因并释放连接给下一次事务，驱�
 
 事务回调、取消和清理错误已有回归。还需核对普通 commit 失败后是否重走 rollback。 [store/db/sql.go:264](../../../store/db/sql.go#L264)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

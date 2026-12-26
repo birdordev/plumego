@@ -47,3 +47,13 @@ func BenchmarkBodyLimitEnforced(b *testing.B) {
 		handler.ServeHTTP(w, req)
 	}
 }
+
+func BenchmarkBodyLimitNoBody(b *testing.B) {
+	h := Middleware(Config{MaxBytes: 1024})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	w := httptest.NewRecorder()
+	b.ReportAllocs()
+	for b.Loop() {
+		h.ServeHTTP(w, req)
+	}
+}

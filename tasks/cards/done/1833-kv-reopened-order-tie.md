@@ -24,7 +24,7 @@ Outcome: 重开后同时间键按相同规则淘汰，过期键从枚举中滤�
 
 已有同一时间写入的内存回归。重开持久快照后，时间平局的确定性需要另证。 [store/kv/kv.go:436](../../../store/kv/kv.go#L436)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

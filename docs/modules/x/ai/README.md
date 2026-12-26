@@ -43,10 +43,10 @@ the canonical family index for the tier split itself.
 The root `x/ai` family remains experimental. Beta evaluation is tracked only at
 the stable-tier subpackage level:
 
-- `provider`: `docs/evidence/extension/x-ai-provider.md`
-- `session`: `docs/evidence/extension/x-ai-session.md`
-- `streaming`: `docs/evidence/extension/x-ai-streaming.md`
-- `tool`: `docs/evidence/extension/x-ai-tool.md`
+- `provider`: `docs/baselines/extension/x-ai-provider.md`
+- `session`: `docs/baselines/extension/x-ai-session.md`
+- `streaming`: `docs/baselines/extension/x-ai-streaming.md`
+- `tool`: `docs/baselines/extension/x-ai-tool.md`
 
 These records are evidence for compatibility-oriented adoption of the named
 subpackage only. They do not promote `x/ai` as a family and do not cover

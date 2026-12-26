@@ -24,7 +24,7 @@ Outcome: 奇数窗口的两半分别使用各自长度，修复全成功仍报�
 
 三个检查全部成功时 TrendScore 为 1.5，Direction 为 improving。新半区与旧半区样本数不同，计算分母用反。 [x/observability/ops/healthhttp/tracker.go:399](../../../x/observability/ops/healthhttp/tracker.go#L399)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

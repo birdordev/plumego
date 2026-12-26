@@ -8,6 +8,23 @@ import (
 	"time"
 )
 
+func TestSnapshotsAcrossSeriesCounts(t *testing.T) {
+	c := NewBaseMetricsCollector()
+	want := map[string]int64{MetricHTTPRequest: 1}
+	c.ObserveHTTP(t.Context(), "GET", "/", 503, 0, 0)
+	for n := range 11 {
+		got := c.GetStats()
+		if !maps.Equal(got.NameBreakdown, want) || got.TotalRecords != int64(n+1) ||
+			got.ActiveSeries != len(want) || got.ErrorRecords != 1 {
+			t.Fatalf("series=%d snapshot=%+v", n, got)
+		}
+		clear(got.NameBreakdown)
+		name := strconv.Itoa(n)
+		c.Record(t.Context(), MetricRecord{Name: name})
+		want[name] = 1
+	}
+}
+
 func TestBaseMetricsCollectorRecordTracksTotalsAndBreakdown(t *testing.T) {
 	collector := NewBaseMetricsCollector()
 	labels := MetricLabels{"route": "/users"}

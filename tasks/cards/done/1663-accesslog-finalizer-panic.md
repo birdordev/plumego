@@ -24,7 +24,7 @@ Outcome: 日志回调 panic 后，早提交、无显式写及 HEAD 的响应保�
 
 访问日志是尾部观察动作，观察失败拟由 shared finalizer 吞掉。 [middleware/accesslog/accesslog.go:48](../../../middleware/accesslog/accesslog.go#L48)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

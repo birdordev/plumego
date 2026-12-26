@@ -24,7 +24,7 @@ Outcome: 文本和 JSON 底层短写产生固定诊断，后续写入只形成�
 
 写入诊断已有固定消息和频次验证。io.Writer 返回少量字节但无错误时，需要确认不会拼接重试或丢失下一记录。 [log/glog_writer.go:260](../../../log/glog_writer.go#L260)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

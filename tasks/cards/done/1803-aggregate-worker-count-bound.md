@@ -24,7 +24,7 @@ Outcome: 每批限制活跃检查，固定 worker 消费组件序列，取消后
 
 每个注册项都创建 worker，信号量只限制进入检查的数量。大量本地配置的组件会产生随注册数增长的等待 goroutine，取消也要等待该批清空。 [x/observability/ops/healthhttp/manager.go:516](../../../x/observability/ops/healthhttp/manager.go#L516)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

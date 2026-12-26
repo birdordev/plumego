@@ -22,7 +22,7 @@ Outcome: 测试字节双向复制与取消覆盖写，不影响已提交值。
 
 - 检查号：26,34,40,46。证据状态：补证。
 - 存储负责 TTL 和字节副本，需核对取消、读写和调用者变更交叠。 [security/jwt/keystore_memory.go:70](../../../security/jwt/keystore_memory.go#L70)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

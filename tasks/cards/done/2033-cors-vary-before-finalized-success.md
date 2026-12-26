@@ -24,7 +24,7 @@ Outcome: 既有多行 Vary 保留两个通用 token，Origin 仅出现一次，�
 
 使用明确来源时 CORS 在现有响应头上工作，需锁定对已有通用 Vary 的兼容。 [middleware/cors/cors.go:151](../../../middleware/cors/cors.go#L151)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

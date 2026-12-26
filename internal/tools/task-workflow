@@ -66,7 +66,8 @@ case "$operation" in
       MODULE=$(sed -n 's/^Primary Module:[[:space:]]*//p' "$CARD" | head -n1 | tr -d '\r')
       RECIPE=$(sed -n 's|^Recipe:[[:space:]]*specs/change-recipes/\(.*\)\.yaml$|\1|p' "$CARD" | head -n1 | tr -d '\r')
       [ -n "$MODULE" ] && [ -n "$RECIPE" ] || fail "Card requires Primary Module and Recipe."
-      (cd cmd/plumego && go run . agents bundle --task "$RECIPE" --module "$MODULE" --dir ../.. --output ../../.agent-bundle.yaml)
+      mkdir -p .local
+      (cd cmd/plumego && go run . agents bundle --task "$RECIPE" --module "$MODULE" --dir ../.. --output ../../.local/agent-bundle.yaml)
       codex --yolo "$(cat "$CARD")"
     fi
     ;;

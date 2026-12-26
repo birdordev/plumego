@@ -24,7 +24,7 @@ Outcome: 明确当前 SSE 请求绕过使用首个 Accept 字面标记，回归�
 
 SSE 分支使用首个 Accept 值和字符串包含，gzip Accept-Encoding 则组合字段。需明确重复字段、大小写和 q 参数预期。 [middleware/compression/gzip.go:73](../../../middleware/compression/gzip.go#L73)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

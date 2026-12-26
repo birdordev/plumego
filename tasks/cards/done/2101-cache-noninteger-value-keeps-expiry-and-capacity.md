@@ -24,7 +24,7 @@ Outcome: 解析失败保留原字节和容量占用，精确过期后读取清�
 
 解码失败在写前返回，需与精确预算和原过期时点同时观察。 [store/cache/memory.go:343](../../../store/cache/memory.go#L343)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

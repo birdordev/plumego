@@ -24,7 +24,7 @@ Outcome: 替换缓存值保持 FIFO 序位。
 
 Set 替换命中值不重排 ring，冷分派和容量逐出各有测试。 [router/cache.go:47](../../../router/cache.go#L47)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

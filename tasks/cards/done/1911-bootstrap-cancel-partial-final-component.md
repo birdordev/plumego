@@ -24,7 +24,7 @@ Outcome: 最后一个 Start 内取消会逆序回滚所有已获得组件。失�
 
 遍历最后返回时额外检查 Context。需要固定最后回调已获取资源但返回 nil 与取消重叠时，所有 pending 组件的归属。 [core/lifecycle_group.go:204](../../../core/lifecycle_group.go#L204)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

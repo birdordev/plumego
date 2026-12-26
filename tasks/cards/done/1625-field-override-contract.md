@@ -22,7 +22,7 @@ Outcome: 复用文本、JSON 和共享字段覆盖测试，观察本次字段覆
 
 - 检查号：6,16,34,43。证据状态：补证。
 - 两种格式共用字段合并，JSON 保留名另由内部覆盖。 [log/fields.go:70](../../../log/fields.go#L70)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

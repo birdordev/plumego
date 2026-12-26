@@ -35,7 +35,7 @@ Files:
 
 预编码响应、二进制和内容范围绕过压缩，真正变体时清理摘要头。 [middleware/compression/gzip.go:414](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/compression/gzip.go#L414)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

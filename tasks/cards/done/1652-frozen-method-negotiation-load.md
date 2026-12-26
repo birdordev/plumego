@@ -24,7 +24,7 @@ Outcome: 测量 2、16、64 个方法的冻结路由 Allow 查询，包含失败
 
 405 不复用 successful match cache，并需要遍历树和排序。 [router/dispatch.go:318](../../../router/dispatch.go#L318)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

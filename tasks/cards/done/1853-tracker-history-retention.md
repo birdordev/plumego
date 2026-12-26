@@ -24,7 +24,7 @@ Outcome: 核对 Tracker 和列表、导出、统计入口。本库现有调用�
 
 运行期每次 CheckAllComponents 都追加一条，释放路径为显式 Reset 或实例生命周期结束。分页只限制返回页，历史保留量与总检查次数同阶。 [x/observability/ops/healthhttp/tracker.go:257](../../../x/observability/ops/healthhttp/tracker.go#L257)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

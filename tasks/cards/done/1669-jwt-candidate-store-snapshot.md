@@ -24,7 +24,7 @@ Outcome: 复用受控 KeyStore 回归，覆盖活动指针失败、重启恢复�
 
 轮换先持久化候选后修改活动指针。现有状态测试已覆盖指针失败；仍需核对外部存储实现持有字节与重入的约束。 [security/jwt/keys.go:177](../../../security/jwt/keys.go#L177)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

@@ -269,7 +269,7 @@ func TestSurfaceCandidateStatusViolationsSkipsWhenPackageEmpty(t *testing.T) {
 // ── readCompletedBetaModules ──────────────────────────────────────────────────
 
 func TestReadCompletedBetaModulesRecognizesBetaCandidate(t *testing.T) {
-	content := "version: 1\ncandidates:\n  - module: x/foo\n    current_status: beta\n    evidence_doc: docs/evidence/extension/x-foo.md\n    blockers: []\n"
+	content := "version: 1\ncandidates:\n  - module: x/foo\n    current_status: beta\n    evidence_doc: docs/baselines/extension/x-foo.md\n    blockers: []\n"
 	path := writeTemp(t, content)
 
 	got, err := readCompletedBetaModules(path)
@@ -282,7 +282,7 @@ func TestReadCompletedBetaModulesRecognizesBetaCandidate(t *testing.T) {
 }
 
 func TestReadCompletedBetaModulesExcludesWhenHasBlockers(t *testing.T) {
-	content := "version: 1\ncandidates:\n  - module: x/foo\n    current_status: beta\n    evidence_doc: docs/evidence/extension/x-foo.md\n    blockers:\n      - api_snapshot_missing\n"
+	content := "version: 1\ncandidates:\n  - module: x/foo\n    current_status: beta\n    evidence_doc: docs/baselines/extension/x-foo.md\n    blockers:\n      - api_snapshot_missing\n"
 	path := writeTemp(t, content)
 
 	got, err := readCompletedBetaModules(path)
@@ -295,7 +295,7 @@ func TestReadCompletedBetaModulesExcludesWhenHasBlockers(t *testing.T) {
 }
 
 func TestReadCompletedBetaModulesExcludesExperimental(t *testing.T) {
-	content := "version: 1\ncandidates:\n  - module: x/foo\n    current_status: experimental\n    evidence_doc: docs/evidence/extension/x-foo.md\n    blockers: []\n"
+	content := "version: 1\ncandidates:\n  - module: x/foo\n    current_status: experimental\n    evidence_doc: docs/baselines/extension/x-foo.md\n    blockers: []\n"
 	path := writeTemp(t, content)
 
 	got, err := readCompletedBetaModules(path)
@@ -309,8 +309,8 @@ func TestReadCompletedBetaModulesExcludesExperimental(t *testing.T) {
 
 func TestReadCompletedBetaModulesReadsSurfaceCandidates(t *testing.T) {
 	content := "version: 1\n" +
-		"candidates:\n  - module: x/bar\n    current_status: experimental\n    evidence_doc: docs/evidence/extension/x-bar.md\n    blockers: []\n" +
-		"surface_candidates:\n  - module: x/baz\n    surface: svc\n    package: x/baz\n    current_status: beta\n    evidence_doc: docs/evidence/extension/x-baz.md\n    blockers: []\n"
+		"candidates:\n  - module: x/bar\n    current_status: experimental\n    evidence_doc: docs/baselines/extension/x-bar.md\n    blockers: []\n" +
+		"surface_candidates:\n  - module: x/baz\n    surface: svc\n    package: x/baz\n    current_status: beta\n    evidence_doc: docs/baselines/extension/x-baz.md\n    blockers: []\n"
 	path := writeTemp(t, content)
 
 	got, err := readCompletedBetaModules(path)
@@ -328,7 +328,7 @@ func TestReadCompletedBetaModulesReadsSurfaceCandidates(t *testing.T) {
 // ── readSurfaceCandidateStatuses ──────────────────────────────────────────────
 
 func TestReadSurfaceCandidateStatusesParsesFields(t *testing.T) {
-	content := "version: 1\nsurface_candidates:\n  - module: x/data\n    surface: file\n    package: x/data/file\n    current_status: experimental\n    evidence_doc: docs/evidence/extension/x-data.md\n    blockers: []\n"
+	content := "version: 1\nsurface_candidates:\n  - module: x/data\n    surface: file\n    package: x/data/file\n    current_status: experimental\n    evidence_doc: docs/baselines/extension/x-data.md\n    blockers: []\n"
 	path := writeTemp(t, content)
 
 	got, err := readSurfaceCandidateStatuses(path)

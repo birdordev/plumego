@@ -24,7 +24,7 @@ Outcome: 部分数据库池关闭失败时依然保留 typed cleanup cause 与 o
 
 注入 opener 同时返回句柄和错误时由 OpenWith 关闭句柄并保留原因。现有用例分别覆盖部分资源关闭和安全默认诊断。需在主因和清理原因都失败时确认默认文本。 [store/db/sql.go:164](../../../store/db/sql.go#L164)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

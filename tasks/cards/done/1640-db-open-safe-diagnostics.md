@@ -24,7 +24,7 @@ Outcome: OpenWith 的默认驱动失败文本固定，主因和清理错误仍�
 
 OpenWith 将自定义 opener 接收的底层错误直接作为可读文本拼接，数据库适配器错误可能携带连接配置片段。当前库只能保证自身参数校验直接报字段名。 [store/db/sql.go:166](../../../store/db/sql.go#L166)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

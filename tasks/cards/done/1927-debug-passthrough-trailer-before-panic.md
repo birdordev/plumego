@@ -24,7 +24,7 @@ Outcome: 临时探针确认 202 与正文已提交。正常返回复制晚期尾
 
 终态收尾在 next 正常返回后安装。需要先确定已经开始 passthrough 后异常退出时哪些 trailer 已发布。 [middleware/debug/debug_errors.go:125](../../../middleware/debug/debug_errors.go#L125)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

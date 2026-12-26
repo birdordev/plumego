@@ -96,7 +96,7 @@ landing_zones:
 
 docs_sync_contract:
   on_api_change:
-    - docs/evidence/stable-api/snapshots/security-head.snapshot
+    - docs/baselines/stable-api/snapshots/security-head.snapshot
     - docs/modules/security/README.md
   on_behavior_change:
     - docs/modules/security/README.md

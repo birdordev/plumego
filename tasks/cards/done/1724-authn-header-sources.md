@@ -35,7 +35,7 @@ Files:
 
 认证入口按公开请求头规则提取许可格式。需要核对已有文档和示例，与自定义中间件调用方向一致。 [security/authn/token.go:58](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/security/authn/token.go#L58)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

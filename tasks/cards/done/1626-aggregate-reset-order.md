@@ -22,7 +22,7 @@ Outcome: 通道阻塞第二个子收集器重置，聚合读到阶段性剩余�
 
 - 检查号：28,32,44,47。证据状态：补证。
 - 聚合读取和重置依次操作各子收集器，文档明确可见中间阶段。 [metrics/multi.go:120](../../../metrics/multi.go#L120)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

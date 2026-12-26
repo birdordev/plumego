@@ -24,7 +24,7 @@ Outcome: 目录同步与关闭失败均可分类，仍忽略已识别的不支�
 
 快照已改进临时文件回滚。目录同步后 Close 错误仍被忽略，属于提交后诊断而非回滚。 [store/kv/persistence.go:265](../../../store/kv/persistence.go#L265)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 回环复用同一个连接跑两个请求。Active 和 Idle 保持计�
 
 ConnState Active 和 Idle 多次重复，计量只在 New 和终态更新。 [core/lifecycle.go:122](../../../core/lifecycle.go#L122)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

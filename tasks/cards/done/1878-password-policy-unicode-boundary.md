@@ -24,7 +24,7 @@ Outcome: 强度配置按 Unicode 字符计长度，合成大小写、数字、�
 
 强度配置涉及长度和字符分类，字节长度上限属于独立哈希边界。需要文档化多字节合成字符串的结果。 [security/password/password.go:145](../../../security/password/password.go#L145)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

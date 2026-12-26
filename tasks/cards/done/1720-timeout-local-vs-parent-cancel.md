@@ -35,7 +35,7 @@ Files:
 
 已有父期限、迟到 worker 和单项取消用例。组合两类事件时只用标准 context 判定，不宜凭调度顺序。 [middleware/timeout/timeout.go:147](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/timeout/timeout.go#L147)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

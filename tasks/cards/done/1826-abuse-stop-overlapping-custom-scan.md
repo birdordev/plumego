@@ -24,7 +24,7 @@ Outcome: Stop 等待正在执行的清理且结束后停用任务。
 
 旧回归覆盖回调内 Stop 与默认后台退出，尚需证明自定义 requestCleanup 正持扫描所有权时并发 Stop 的等待。 [security/abuse/limiter.go:455](../../../security/abuse/limiter.go#L455)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

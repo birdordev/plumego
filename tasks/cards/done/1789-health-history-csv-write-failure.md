@@ -24,7 +24,7 @@ Outcome: 底层 CSV writer 失败时只提交一次 CSV 响应，保持 Content-
 
 CSV writer 有显式 flush，需确认关闭或短写时不会输出第二种格式。 [x/observability/ops/healthhttp/history.go:140](../../../x/observability/ops/healthhttp/history.go#L140)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

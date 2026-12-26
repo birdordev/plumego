@@ -24,7 +24,7 @@ Outcome: 只有两个精确状态可用于持久记录，零值、大小写变�
 
 持久记录中的状态使用稳定字符串表示。零值、大小写不同值与全部已知成员可在验证入口统一核对。 [store/idempotency/store.go:51](../../../store/idempotency/store.go#L51)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

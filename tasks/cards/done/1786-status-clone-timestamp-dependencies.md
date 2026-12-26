@@ -24,7 +24,7 @@ Outcome: HealthStatus.Clone 保留状态及带偏移时间，复制依赖和顶�
 
 前轮看了 Readiness 时间及 Component 的启用标志；HealthStatus 自身还能带时间、依赖和任意 details。 [health/core.go:45](../../../health/core.go#L45)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

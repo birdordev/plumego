@@ -24,7 +24,7 @@ Outcome: 预期零耗时省略和一纳秒数值在 ComponentHealth 编解码以
 
 组件状态内嵌基础健康值并携带耗时。HealthStatus 已有纳秒单位测试，本卡聚焦嵌入 ComponentHealth 后的解码和 Clone。 [health/core.go:55](../../../health/core.go#L55)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

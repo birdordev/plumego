@@ -24,7 +24,7 @@ Outcome: 验证零值不施加强度要求，显式字符分类与长度各自�
 
 强度配置归一化和空用户输入本来分离。 [security/password/password.go:147](../../../security/password/password.go#L147)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

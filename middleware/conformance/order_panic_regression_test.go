@@ -152,3 +152,41 @@ func TestTimedOutHandlerKeepsItsConcurrencySlot(t *testing.T) {
 		}
 	})
 }
+
+func TestQueuedDeadlineReleasesAdmissionBeforeWorkerExit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		entered := make(chan struct{})
+		calls := 0
+		h := middleware.NewChain(
+			timeout.Middleware(timeout.Config{Timeout: time.Second}),
+			concurrencylimit.Middleware(concurrencylimit.Config{MaxConcurrent: 1, QueueDepth: 1, QueueTimeout: time.Minute}),
+		).Build(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			if r.URL.Path == "/held" {
+				close(entered)
+				<-release
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		first := httptest.NewRecorder()
+		go h.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/held", nil))
+		<-entered
+		queued := httptest.NewRecorder()
+		h.ServeHTTP(queued, httptest.NewRequest(http.MethodGet, "/queued", nil))
+		synctest.Wait()
+		if first.Code != 504 || queued.Code != 504 || calls != 1 {
+			t.Errorf("active=%d queued=%d calls=%d", first.Code, queued.Code, calls)
+		}
+		replacement := httptest.NewRecorder()
+		go h.ServeHTTP(replacement, httptest.NewRequest(http.MethodGet, "/replacement", nil))
+		synctest.Wait()
+		full := httptest.NewRecorder()
+		h.ServeHTTP(full, httptest.NewRequest(http.MethodGet, "/full", nil))
+		close(release)
+		synctest.Wait()
+		if full.Code != 503 || replacement.Code != 204 || calls != 2 {
+			t.Fatalf("full=%d replacement=%d calls=%d", full.Code, replacement.Code, calls)
+		}
+	})
+}

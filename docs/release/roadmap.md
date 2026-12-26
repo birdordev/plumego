@@ -8,7 +8,7 @@
 - milestone, plan, card, and verify workflow assets under `tasks/*`
 - repo-wide quality gates in `Makefile` and `.github/workflows/quality-gates.yml`
 - stable-root compatibility policy in `docs/reference/deprecation.md`
-- stable-root exported API baseline snapshots under `docs/evidence/stable-api/snapshots`
+- stable-root exported API baseline snapshots under `docs/baselines/stable-api/snapshots`
 - release evidence checklist under `docs/release/PRE_V1_RELEASE_CHECKLIST.md`
 - beta promotion checklist and card template under `docs/release/PROMOTION_CARD_TEMPLATE.md`
 - `x/rest`, `x/websocket`, `x/gateway`, and `x/observability` promoted to `beta`

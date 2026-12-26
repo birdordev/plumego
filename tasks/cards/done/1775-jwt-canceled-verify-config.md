@@ -24,7 +24,7 @@ Outcome: 同一普通无效输入在取消和活跃 Context 下分别返回取�
 
 VerifyToken 有入口取消检查和验证路径，要求与应用适配器的错误映射一致。 [security/jwt/verify.go:11](../../../security/jwt/verify.go#L11)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

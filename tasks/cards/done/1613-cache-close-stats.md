@@ -22,7 +22,7 @@ Outcome: Close 等待已经进入的写。通过内部锁边界和公开 Stats �
 
 - 检查号：28,29,32,34,41。证据状态：补证。
 - Stats 显示跟踪量和 Closed 字段，关闭过程仍允许已进入的写完成。 [store/cache/stats.go:17](../../../store/cache/stats.go#L17)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

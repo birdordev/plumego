@@ -24,7 +24,7 @@ Outcome: 内置 Tracker 直接计量本次执行。两种成功与失败次序�
 
 交错执行的两个回调分别成功与失败，Tracker 最终统计为 0 成功、2 失败。共享快照与返回错误描述最新发布和发布权，无法代表旧调用的回调结果。 [x/observability/ops/healthhttp/tracker.go:241](../../../x/observability/ops/healthhttp/tracker.go#L241)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

@@ -51,9 +51,13 @@ func Middleware(config Config) mw.Middleware {
 		config.QueueTimeout = defaultQueueTimeout
 	}
 
-	sem := make(chan struct{}, config.MaxConcurrent)
 	queueDepth := min(config.QueueDepth, math.MaxInt-config.MaxConcurrent)
 	queue := make(chan struct{}, config.MaxConcurrent+queueDepth)
+	// Without waiters the admission slot is also the worker slot.
+	var sem chan struct{}
+	if queueDepth > 0 {
+		sem = make(chan struct{}, config.MaxConcurrent)
+	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -76,23 +80,25 @@ func Middleware(config Config) mw.Middleware {
 				return
 			}
 
-			select {
-			case sem <- struct{}{}:
-			case <-r.Context().Done():
-				return
-			default:
-				if !waitForWorker(r.Context(), sem, config.QueueTimeout) {
-					if r.Context().Err() != nil {
+			if sem != nil {
+				select {
+				case sem <- struct{}{}:
+				case <-r.Context().Done():
+					return
+				default:
+					if !waitForWorker(r.Context(), sem, config.QueueTimeout) {
+						if r.Context().Err() != nil {
+							return
+						}
+						internaltransport.WriteTransportError(w, r, http.StatusServiceUnavailable, contract.CodeServerQueueTimeout, "request timed out waiting for an available worker", map[string]any{
+							"queue_occupancy": len(queue),
+							"queue_capacity":  cap(queue),
+						})
 						return
 					}
-					internaltransport.WriteTransportError(w, r, http.StatusServiceUnavailable, contract.CodeServerQueueTimeout, "request timed out waiting for an available worker", map[string]any{
-						"queue_occupancy": len(queue),
-						"queue_capacity":  cap(queue),
-					})
-					return
 				}
+				defer func() { <-sem }()
 			}
-			defer func() { <-sem }()
 
 			if r.Context().Err() != nil {
 				return

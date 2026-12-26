@@ -24,7 +24,7 @@ Outcome: 健康检查之后手动标记未就绪，单次报告仍同时保留�
 
 即使 2066 统一读取，手动就绪和检查结果仍代表不同决策。 [x/observability/ops/healthhttp/manager.go:127](../../../x/observability/ops/healthhttp/manager.go#L127)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

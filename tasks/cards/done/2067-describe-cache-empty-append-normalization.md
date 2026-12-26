@@ -24,7 +24,7 @@ Outcome: 完成。GoDoc 明确新键空追加是 nil，以及活跃值空追加�
 
 现有回归要求缺失键接收显式空切片时创建 nil 值。公开 Append 说明以 data 为值，容易使使用者类推 Set 保留显式空切片的行为。公开调用对照确认两者返回的形状不同。 [store/cache/memory.go:389](../../../store/cache/memory.go#L389)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

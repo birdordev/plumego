@@ -24,7 +24,7 @@ Outcome: 复用文件桩。快照写失败和关闭失败均保留分类，原�
 
 临时快照写入失败后 Close 也可能失败，当前 helper 单独合并两个错误。 [store/kv/persistence.go:270](../../../store/kv/persistence.go#L270)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

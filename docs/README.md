@@ -26,7 +26,7 @@ quality gates, or execution surfaces.
 | `reference/` | Canonical style, stability, scaffold, and deprecation policy |
 | `operations/` | Agent/Codex workflow, context budgets, milestones, and gates |
 | `release/` | Roadmap, release notes, release checklists, and promotion templates |
-| `evidence/` | Benchmarks, extension evidence, and stable API snapshots |
+| `baselines/` | Benchmarks, extension evidence, and stable API snapshots |
 | `assets/` | Reusable workflow and template assets |
 
 ## Scenario Entrypoints
@@ -84,7 +84,7 @@ Related execution surfaces live outside `docs/`:
 - `../reference/benchmark/README.md` — benchmarking harness comparing Plumego against other routers
 
 Use the [extension maturity dashboard](./concepts/extension-maturity.md) to
-check maturity by import path. The [benchmark evidence](./evidence/benchmarks/README.md)
+check maturity by import path. The [benchmark evidence](./baselines/benchmarks/README.md)
 records release measurements and the commands to reproduce them.
 
 ## Authority Order

@@ -24,7 +24,7 @@ Outcome: 无正文响应使用匹配路由模板且只观察一次。
 
 中间件统计基于 recorder 与 route。需要覆盖 204、304 与 HEAD 的无正文，避免以请求的原标识重复计数。 [middleware/httpmetrics/http_metrics.go:21](../../../middleware/httpmetrics/http_metrics.go#L21)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

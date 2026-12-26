@@ -24,7 +24,7 @@ Outcome: 根门面显式 405 配置经 core 传给 router，默认返回 404。�
 
 根门面转发配置到 core，已有地址、TLS 等行为验证。MethodNotAllowed 属 router owner，需通过门面公开服务补证。 [plumego.go:60](../../../plumego.go#L60)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

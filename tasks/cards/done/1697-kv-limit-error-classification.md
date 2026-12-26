@@ -37,7 +37,7 @@ Files:
 
 预读大小及读取后两条边界都返回仅含格式化文案的错误。调用方只能匹配字符串来区分可提高预算的快照和普通 I/O 错误。 [store/kv/persistence.go:73](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/kv/persistence.go#L73)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

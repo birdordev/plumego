@@ -24,7 +24,7 @@ Outcome: KV 关闭释放内存，已读副本独立，重开恢复磁盘值且�
 
 KV 与缓存关闭契约不同。需要核对最后读出的副本和已关闭后的统计。 [store/kv/kv.go:408](../../../store/kv/kv.go#L408)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

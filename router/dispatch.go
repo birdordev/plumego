@@ -234,6 +234,11 @@ func (r *Router) cachedMatchParts(method, path string, escaped bool) *matchResul
 		if result := r.state.frozenStatic[key]; result != nil {
 			return result
 		}
+		// The static index already had its chance. Avoid hashing long
+		// identifiers again or consulting the shared FIFO for a non-admission.
+		if len(path) > maxCachedDynamicPathBytes {
+			return r.matchRouteParts(method, path, decodeSegments)
+		}
 	} else {
 		r.state.mu.RLock()
 		defer r.state.mu.RUnlock()

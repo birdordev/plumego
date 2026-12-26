@@ -24,7 +24,7 @@ Outcome: 第二项扫描失败后按现有契约丢弃部分结果，保留 scan
 
 扫描回调失败时会结束迭代；关闭错误与主原因通过专用 helper 合并。需保证已积累记录和返回形状符合合同。 [store/db/sql.go:385](../../../store/db/sql.go#L385)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

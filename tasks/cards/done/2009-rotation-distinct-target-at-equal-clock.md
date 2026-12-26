@@ -24,7 +24,7 @@ Outcome: 已修复。新候选独占创建成功后切换活动 writer 和计量
 
 在固定时钟下初始化同一个私有文件 logger，再通过 Info 写入两条各 1 MiB 的记录。活动路径从未切换，文件已有两条记录，计量却归零。真实时钟碰撞频率未测。 [log/glog_rotation.go:143](../../../log/glog_rotation.go#L143)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

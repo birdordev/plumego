@@ -24,7 +24,7 @@ Outcome: 同步 fan-out 保留原回调错误边界。第二个子收集器 pani
 
 聚合器同步调用各子收集器。第一项回调失效时是否继续由公开契约与消费方决定。 [metrics/multi.go:58](../../../metrics/multi.go#L58)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

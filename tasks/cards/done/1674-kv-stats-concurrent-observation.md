@@ -24,7 +24,7 @@ Outcome: 并行读取期间统计有界，读取全部完成后命中与未命�
 
 命中和未命中原子独立读写，条目和容量随锁快照。 [store/kv/kv.go:356](../../../store/kv/kv.go#L356)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

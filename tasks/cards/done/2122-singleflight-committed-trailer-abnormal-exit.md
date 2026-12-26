@@ -22,7 +22,7 @@ Outcome: 已提交 trailer 的复制在首个请求退出时执行，状态 201 
 
 证据状态为已复现。第 9 节检查号为 17,23,24,29,39,45,46。首个请求写出 201 和正文，填入已声明的 trailer 后 panic。已提交状态和正文保留，尾部值只在正常返回时复制，恢复后尾部为空。 [middleware/singleflight/singleflight.go:308](../../../middleware/singleflight/singleflight.go#L308) [middleware/singleflight/singleflight.go:330](../../../middleware/singleflight/singleflight.go#L330) [middleware/singleflight/response_regression_test.go:386](../../../middleware/singleflight/response_regression_test.go#L386)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

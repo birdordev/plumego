@@ -24,7 +24,7 @@ Outcome: 既有子进程矩阵增加对输出的断言，三个格式、过滤�
 
 GoDoc 宣称 Fatal 级别在过滤时同样退出，日志后端有不同实现。 [log/noop.go:28](../../../log/noop.go#L28)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

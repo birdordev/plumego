@@ -24,7 +24,7 @@ Outcome: 调试请求路径已存在路由模板时采用模板，其余沿用 U
 
 查询已经改为存在标志；路径仍用于调试定位。是否能用已匹配模板取代原路径取决于调用约定。 [middleware/debug/debug_errors.go:369](../../../middleware/debug/debug_errors.go#L369)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

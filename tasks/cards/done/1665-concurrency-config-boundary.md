@@ -24,7 +24,7 @@ Outcome: 原有测试覆盖禁用、最大整数容量、负深度和默认队�
 
 总容量通过 math.MaxInt 防止溢出，非正并发禁用。 [middleware/concurrencylimit/concurrency_limit.go:55](../../../middleware/concurrencylimit/concurrency_limit.go#L55)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

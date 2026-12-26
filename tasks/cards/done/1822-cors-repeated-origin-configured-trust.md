@@ -24,7 +24,7 @@ Outcome: 交错来源请求不会复用先前请求的跨域决策，并更新 V
 
 已有 Vary 与预检结果测试。使用普通同源/异源 fixture 核对一个拒绝后紧跟可用请求的隔离。 [middleware/cors/cors.go:134](../../../middleware/cors/cors.go#L134)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 替换并追加克隆后的依赖切片时，原切片与原底层备�
 
 Clone 使用 slices.Clone，依赖列表的增删与底层共享需要通过非零剩余容量确认。 [health/core.go:48](../../../health/core.go#L48)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

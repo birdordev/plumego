@@ -24,7 +24,7 @@ Outcome: 失败响应从局部值派生，保留规范 503 和固定文案，注
 
 注入的 Manager 返回借用的健康快照时，失败处理同时修改状态和消息；503 已发送，调用方持有的数据也被写成 unhealthy。内置 Manager 返回副本，受影响面是自定义实现。 [x/observability/ops/healthhttp/handlers.go:118](../../../x/observability/ops/healthhttp/handlers.go#L118)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 通过正常返回标记区分异常退出。gzip 处理器异常结束
 
 handler 只修改 Header 后异常退出。gzip 分支提交一次 200，identity 分支没有提交。未选择状态的异常退出应让外层保留终态控制。 [middleware/compression/gzip.go:88](../../../middleware/compression/gzip.go#L88)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 复用已有 Formatter 写一半后 panic 的安全回归，并验证�
 
 字段的自定义格式执行在封闭缓冲内。需验证合法前缀后抛错时半截字段不跨到下一条。 [log/logger.go:399](../../../log/logger.go#L399)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

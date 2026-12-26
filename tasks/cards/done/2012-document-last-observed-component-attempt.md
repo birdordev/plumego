@@ -24,7 +24,7 @@ Outcome: 已说明。LastStatus 跟随最近计量结果。两种较旧结果被
 
 recordComponentCheck 按 Tracker 接收结果更新 LastStatus。Manager 的发布版本可丢弃较旧回调，故两处状态可合法分离。公开字段缺少顺序说明。 [x/observability/ops/healthhttp/tracker.go:71](../../../x/observability/ops/healthhttp/tracker.go#L71)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

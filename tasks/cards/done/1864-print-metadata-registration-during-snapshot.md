@@ -24,7 +24,7 @@ Outcome: 打印在首次写失败后停止；写入期间注册的新路由只�
 
 已有首个失败即停止的用例。需观察在写路由行时注册新路由，且该次打印随后失败的快照边界。 [router/metadata.go:203](../../../router/metadata.go#L203)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 普通 reader 同批返回最终字节与 EOF。正好限额和短于�
 
 底层 Read 可同批返回最后字节与 EOF，限额相等时不应触发过量。 [middleware/bodylimit/body_limit.go:182](../../../middleware/bodylimit/body_limit.go#L182)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

@@ -84,7 +84,7 @@ For module behavior, read the target `<module>/module.yaml` before editing. For 
 - Preserve stable public APIs unless explicitly asked. For unavoidable breaking changes, use `specs/change-recipes/symbol-change.yaml`, enumerate callers with `rg -n --glob '*.go' 'SymbolName' .`, migrate all callers, re-search, update tests, and run `go build ./...` or the relevant full gate.
 - Prefer stdlib and existing local patterns. Add or update tests next to changed behavior.
 - No caller may silently discard a newly returned error.
-- Public entrypoints and root-facade exports must stay in sync with `docs/evidence/stable-api/` and the `public-entrypoints-sync` check.
+- Public entrypoints and root-facade exports must stay in sync with `docs/baselines/stable-api/` and the `public-entrypoints-sync` check.
 - For internal helper packages, use only declared caller paths from `specs/dependency-rules.yaml`; do not turn `internal/*` into shared utility buckets.
 
 ## 6. Validation
@@ -105,9 +105,13 @@ Summarize validation as: command, status, key failure if any, next step.
 
 ## 7. Docs Sync
 
+Keep local reports, raw measurements, and task bundles under the ignored
+`.local/` directory. Keep reviewed compatibility snapshots and published
+summaries in `docs/baselines/`. Checks must work without local artifacts.
+
 Update docs only for implemented behavior/API/config/security/lifecycle/boundary changes. Document what exists, not intended future behavior.
 
-Sync targets when affected: `README.md`, `README_CN.md`, `AGENTS.md`, `docs/operations/agent-context-budget.md`, `env.example`, affected `docs/modules/` primers, `docs/concepts/extension-maturity.md`, `docs/release/roadmap.md`, `docs/evidence/stable-api/`, and relevant `reference/*/README.md`.
+Sync targets when affected: `README.md`, `README_CN.md`, `AGENTS.md`, `docs/operations/agent-context-budget.md`, `env.example`, affected `docs/modules/` primers, `docs/concepts/extension-maturity.md`, `docs/release/roadmap.md`, `docs/baselines/stable-api/`, and relevant `reference/*/README.md`.
 
 Run `make website-sync` only when editing a source that feeds `website/src/generated/`; it regenerates files without staging them. Review and stage the generated files with the source changes, then commit them together:
 

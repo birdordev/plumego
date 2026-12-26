@@ -24,7 +24,7 @@ Outcome: 无效 TLS 配置时 Prepare 保持失败，直接 HTTP 发布 handler 
 
 现有测试覆盖证书文件恢复及先发布 handler 后准备。补证永久缺失配置时直接 ServeHTTP 后，多次 Prepare 与 Shutdown 各自的状态。 [core/http_handler.go:73](../../../core/http_handler.go#L73)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

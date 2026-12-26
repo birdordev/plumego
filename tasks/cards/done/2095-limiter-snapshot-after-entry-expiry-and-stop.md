@@ -24,7 +24,7 @@ Outcome: 在请求驱动清理回归中固定过期、自定义时钟 Stop 及�
 
 请求驱动清理与 Stop 切换，需分别观察字典数量和允许/拒绝累加。 [security/abuse/limiter.go:470](../../../security/abuse/limiter.go#L470)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

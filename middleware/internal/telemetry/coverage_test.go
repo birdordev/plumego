@@ -209,7 +209,7 @@ func TestMiddlewareLogFields_AllExpectedKeysPresent(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestRedactValue_NonSensitiveString_PassThrough(t *testing.T) {
-	sensitiveKeys := map[string]struct{}{"password": {}}
+	sensitiveKeys := []string{"password"}
 	result := redactValue("hello world", sensitiveKeys)
 	if result != "hello world" {
 		t.Fatalf("redactValue(%q) = %v, want unchanged", "hello world", result)
@@ -217,7 +217,7 @@ func TestRedactValue_NonSensitiveString_PassThrough(t *testing.T) {
 }
 
 func TestRedactValue_Integer_PassThrough(t *testing.T) {
-	sensitiveKeys := map[string]struct{}{"password": {}}
+	sensitiveKeys := []string{"password"}
 	result := redactValue(42, sensitiveKeys)
 	if result != 42 {
 		t.Fatalf("redactValue(42) = %v, want 42", result)
@@ -225,7 +225,7 @@ func TestRedactValue_Integer_PassThrough(t *testing.T) {
 }
 
 func TestRedactValue_NestedMap_SensitiveKeyRedacted(t *testing.T) {
-	sensitiveKeys := map[string]struct{}{"token": {}}
+	sensitiveKeys := []string{"token"}
 	input := map[string]any{
 		"user":  "alice",
 		"token": "supersecret",
@@ -244,7 +244,7 @@ func TestRedactValue_NestedMap_SensitiveKeyRedacted(t *testing.T) {
 }
 
 func TestRedactValue_NestedMap_NonSensitiveKeyPassThrough(t *testing.T) {
-	sensitiveKeys := map[string]struct{}{"secret": {}}
+	sensitiveKeys := []string{"secret"}
 	input := map[string]any{
 		"name": "bob",
 	}
@@ -259,7 +259,7 @@ func TestRedactValue_NestedMap_NonSensitiveKeyPassThrough(t *testing.T) {
 }
 
 func TestRedactValue_SliceOfStrings_PassThrough(t *testing.T) {
-	sensitiveKeys := map[string]struct{}{"password": {}}
+	sensitiveKeys := []string{"password"}
 	input := []any{"a", "b", "c"}
 	result := redactValue(input, sensitiveKeys)
 	items, ok := result.([]any)
@@ -272,7 +272,7 @@ func TestRedactValue_SliceOfStrings_PassThrough(t *testing.T) {
 }
 
 func TestRedactValue_SliceContainingMap_SensitiveKeyRedacted(t *testing.T) {
-	sensitiveKeys := map[string]struct{}{"password": {}}
+	sensitiveKeys := []string{"password"}
 	input := []any{
 		map[string]any{"password": "hunter2", "name": "alice"},
 	}
@@ -298,56 +298,56 @@ func TestRedactValue_SliceContainingMap_SensitiveKeyRedacted(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestIsSensitiveKey_EmptyKey_ReturnsFalse(t *testing.T) {
-	keys := map[string]struct{}{"password": {}}
+	keys := []string{"password"}
 	if isSensitiveKey("", keys) {
 		t.Fatal("empty key should not be sensitive")
 	}
 }
 
 func TestIsSensitiveKey_WhitespaceOnlyKey_ReturnsFalse(t *testing.T) {
-	keys := map[string]struct{}{"password": {}}
+	keys := []string{"password"}
 	if isSensitiveKey("   ", keys) {
 		t.Fatal("whitespace-only key should not be sensitive")
 	}
 }
 
 func TestIsSensitiveKey_ExactMatch_ReturnsTrue(t *testing.T) {
-	keys := map[string]struct{}{"token": {}}
+	keys := []string{"token"}
 	if !isSensitiveKey("token", keys) {
 		t.Fatal("exact key match should return true")
 	}
 }
 
 func TestIsSensitiveKey_CaseInsensitiveSubstring_ReturnsTrue(t *testing.T) {
-	keys := map[string]struct{}{"password": {}}
+	keys := []string{"password"}
 	if !isSensitiveKey("User_Password", keys) {
 		t.Fatal("case-insensitive substring match should return true")
 	}
 }
 
 func TestIsSensitiveKey_PrefixMatch_ReturnsTrue(t *testing.T) {
-	keys := map[string]struct{}{"token": {}}
+	keys := []string{"token"}
 	if !isSensitiveKey("access_token", keys) {
 		t.Fatal("key containing sensitive substring should return true")
 	}
 }
 
 func TestIsSensitiveKey_NoMatch_ReturnsFalse(t *testing.T) {
-	keys := map[string]struct{}{"password": {}, "token": {}}
+	keys := []string{"password", "token"}
 	if isSensitiveKey("username", keys) {
 		t.Fatal("unrelated key should not be sensitive")
 	}
 }
 
 func TestIsSensitiveKey_EmptySensitiveSet_ReturnsFalse(t *testing.T) {
-	keys := map[string]struct{}{}
+	keys := []string{}
 	if isSensitiveKey("password", keys) {
 		t.Fatal("no sensitive keys defined — should return false")
 	}
 }
 
 func TestIsSensitiveKey_UpperCaseKey_NormalizedAndMatches(t *testing.T) {
-	keys := map[string]struct{}{"secret": {}}
+	keys := []string{"secret"}
 	if !isSensitiveKey("MY_SECRET_KEY", keys) {
 		t.Fatal("upper-case key containing 'secret' should match")
 	}

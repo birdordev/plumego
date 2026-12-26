@@ -24,7 +24,7 @@ Outcome: 两个筛选密度都返回正确 CSV 页与 JSON 全部命中数。固
 
 分页已限制结果复制，CSV 还会序列化小页。稀疏匹配的扫描时间与页大小仍需分开量化。 [x/observability/ops/healthhttp/history.go:159](../../../x/observability/ops/healthhttp/history.go#L159)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

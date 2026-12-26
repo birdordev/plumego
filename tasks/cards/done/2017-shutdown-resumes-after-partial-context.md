@@ -24,7 +24,7 @@ Outcome: 复用回环并发回归。首次 Shutdown 取消保留 context.Cancele
 
 排空日志拥有独立取消对象，重复 Shutdown 重新选择所有者。 [core/lifecycle.go:152](../../../core/lifecycle.go#L152)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

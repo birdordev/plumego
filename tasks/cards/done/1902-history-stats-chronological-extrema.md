@@ -24,7 +24,7 @@ Outcome: 时间统计选择最早和最晚的时间戳，平局采用最先和�
 
 注入 Manager 连续返回三条时间递减的普通记录，统计把头尾分别标为 oldest/newest，TimeSpan 为 -2 秒。历史列表按完成追加顺序有意保留，两者语义不同。 [x/observability/ops/healthhttp/tracker.go:638](../../../x/observability/ops/healthhttp/tracker.go#L638)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

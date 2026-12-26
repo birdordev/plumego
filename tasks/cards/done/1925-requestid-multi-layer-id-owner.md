@@ -24,7 +24,7 @@ Outcome: 在显式生成器位于观察器内外时，所有观察层、请求�
 
 多个观测层共享生成路径。需把显式 generator 在外层与内层时的优先顺序固定在同一实际请求上。 [middleware/internal/telemetry/helpers.go:38](../../../middleware/internal/telemetry/helpers.go#L38)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 盘点仓库调用后，在回写下游 ID 的分支复制 Header，保
 
 WithContext 只浅拷贝请求。Header 非 nil 时，给返回请求写入 ID 同时改变传入请求。现有测试断言下游可见，且测试注释把启用描述为回写。原请求是否应被修改尚无明确公开约定。 [middleware/requestid/helpers.go:37](../../../middleware/requestid/helpers.go#L37)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

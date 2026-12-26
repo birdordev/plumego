@@ -22,7 +22,7 @@ Outcome: 同一 sink 先写自定义编码器 panic，再由派生 logger 写正
 
 证据状态为待补证。第 9 节检查号为 25,29,32,43,45,46。已有单条自定义编码器异常与独立 writer 失败测试。异常字段所在记录与同一 sink 的下一条正常记录组合尚待核对。 [log/json.go:137](../../../log/json.go#L137) [log/json.go:282](../../../log/json.go#L282) [log/json_test.go:791](../../../log/json_test.go#L791) [log/json_test.go:923](../../../log/json_test.go#L923)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 委托指针兼容值作为后备，后续直接值优先。
 
 错误链遍历能调用自定义 As，先前聚焦 typed nil 和共享枝。需锁定合法代理回调下的优先级。 [contract/errors.go:383](../../../contract/errors.go#L383)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

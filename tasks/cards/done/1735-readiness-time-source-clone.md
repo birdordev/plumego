@@ -35,7 +35,7 @@ Files:
 
 就绪快照由调用者写入时间，Clone 维护独立组件表及时间值。 [health/readiness.go:18](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/health/readiness.go#L18)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

@@ -24,7 +24,7 @@ Outcome: 首个 Shutdown 放弃后释放诊断所有权，已经等待的第二�
 
 activeDrain 只授予一个调用，失败的竞争者不会回头接管。首调用截止而另一调用仍等待的诊断空窗需取证。 [core/lifecycle.go:152](../../../core/lifecycle.go#L152)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

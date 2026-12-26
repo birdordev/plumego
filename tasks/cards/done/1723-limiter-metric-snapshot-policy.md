@@ -35,7 +35,7 @@ Files:
 
 统计为多个独立原子 load，Buckets 和 Evictions 可能来自不同瞬间。 [security/abuse/limiter.go:537](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/security/abuse/limiter.go#L537)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

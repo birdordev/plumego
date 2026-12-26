@@ -24,7 +24,7 @@ Outcome: 锁定负值、零值与正值的 drain 间隔约定，独立于 HTTP �
 
 默认配置与连接追踪构造两层定义了 drain 间隔，需固定零与负的默认策略，正值应原样使用。 [core/lifecycle.go:111](../../../core/lifecycle.go#L111)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

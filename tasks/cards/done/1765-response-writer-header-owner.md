@@ -24,7 +24,7 @@ Outcome: JSON writer 遇短写或 I/O 错误只提交一次，规范内容类型
 
 写前设置 Content-Type，短写直接返回。需要联合检查缓存头和其他业务头。 [contract/response.go:69](../../../contract/response.go#L69)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

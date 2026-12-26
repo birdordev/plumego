@@ -24,7 +24,7 @@ Outcome: 单槽缓存被新请求逐出时，在途 handler 和路由观测继�
 
 缓存持有安装后的 RouteState，逐出不应使在途观察回调看到别的路由数据。 [router/dispatch.go:223](../../../router/dispatch.go#L223)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

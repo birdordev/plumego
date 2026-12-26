@@ -24,7 +24,7 @@ Outcome: 已修复。真实回环 HEAD 未写正文时留空自动长度，正�
 
 在回环 HTTP 服务中，显式返回 202 且没有写响应体的处理器经 Router 后收到 Content-Length: 0，直接交给标准库时该头缺失。零可能被客户端解释为对应表示确知为空。 [router/dispatch.go:91](../../../router/dispatch.go#L91)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

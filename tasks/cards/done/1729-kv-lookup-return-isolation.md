@@ -35,7 +35,7 @@ Files:
 
 加载使用解码后的数据，Get 始终复制。需结合重开、覆盖及旧副本修改。 [store/kv/kv.go:200](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/kv/kv.go#L200)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

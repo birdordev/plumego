@@ -24,7 +24,7 @@ Outcome: 认证器派生请求保留原取消和请求 ID，空响应回退及�
 
 认证器可提供新请求，适配器采用其 Context。需明确外层取消、请求 ID 与注入身份的保留责任。 [middleware/auth/auth.go:81](../../../middleware/auth/auth.go#L81)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

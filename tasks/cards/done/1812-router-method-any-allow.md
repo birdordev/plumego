@@ -24,7 +24,7 @@ Outcome: Any、显式方法和 HEAD 的 Allow 结果按匹配分支处理。
 
 主分派与 Allow 查询分别走方法匹配。需在同一 fixture 混合完全匹配与落空分支。 [router/dispatch.go:324](../../../router/dispatch.go#L324)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

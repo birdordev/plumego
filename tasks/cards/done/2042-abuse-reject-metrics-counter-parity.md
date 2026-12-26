@@ -24,7 +24,7 @@ Outcome: 固定时钟下前两次允许，随后两次拒绝，Stop 后仍按决
 
 Limiter 同时维护请求结果和统计。用同一个普通测试 key 的固定小预算核验计数。 [security/abuse/limiter.go:574](../../../security/abuse/limiter.go#L574)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

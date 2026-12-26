@@ -35,7 +35,7 @@ Files:
 
 ComponentHealth 分别携带启用标志和健康状态。调用方可独立设置两个维度，现有空值测试不足以说明混合结果。 [health/core.go:40](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/health/core.go#L40)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

@@ -24,7 +24,7 @@ Outcome: 相同时间的 INFO 与 WARN 各保留更新的独立归档，两级�
 
 归档排序变更后需明确活跃文件不占用备用数量，各级仍独立计算。 [log/glog_rotation.go:252](../../../log/glog_rotation.go#L252)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

@@ -20,7 +20,7 @@
 
 ## 上一轮候选与证据
 
-- 审查基线为 `193cbde08` 加本地改动。详见[九个稳定模块的 52 项审查](../evidence/stable-quality-review-193cbde0.md)。稳定根和根门面没有新的公开 API。既有扩展按[各自的成熟度](../concepts/extension-maturity.md)发布，网关静态发现子面尚缺 API 快照和负责人签字，不提升等级。
+- 审查基线为 `193cbde08` 加本地改动。详见[九个稳定模块的 52 项审查](../baselines/stable-quality-review-193cbde0.md)。稳定根和根门面没有新的公开 API。既有扩展按[各自的成熟度](../concepts/extension-maturity.md)发布，网关静态发现子面尚缺 API 快照和负责人签字，不提升等级。
 - 本地 CLI 编号 `v0.1.0-rc.3` 用于验证构建，未创建标签。Go 1.26.0，框架依赖 `v0.2.1-0.20261218101109-d0e45e4c4022`。manifest.json 与宿主二进制均标记工作树未提交。该批文件不直接上传。
 - Linux、macOS、Windows 各 amd64 和 arm64 的六个文件完成交叉构建，检查 GOOS、GOARCH 和 SHA-256。macOS arm64 实际执行版本与 11 个模板的仓库外验收。首个应用本机就绪 6234 毫秒，仅代表本次环境。
 - 已复现并修复两个发布问题。仓库内安装的 CLI 曾向独立应用写入本机路径。变更日志标题不含 v 时，旧提取脚本不能识别正式标签。候选输出放在 CLI 目录或仓库外，保持仓库顶层布局。

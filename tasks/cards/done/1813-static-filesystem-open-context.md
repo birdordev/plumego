@@ -24,7 +24,7 @@ Outcome: 普通 http.FileSystem 的 Open 已开始时，请求取消不会中断
 
 http.FileSystem 的 Open 没有 Context 参数，已有读取和关闭回归。应明确入口取消与已开始 Open 的所属责任。 [router/static.go:203](../../../router/static.go#L203)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

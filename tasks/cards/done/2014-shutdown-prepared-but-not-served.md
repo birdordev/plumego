@@ -24,7 +24,7 @@ Outcome: 准备后空闲关闭两次。后续 Server.Serve 返回 ErrServerClose
 
 Shutdown 在准备完成后可读到 server，随后 stdlib 管理终态。考察首次绑定前的关闭和直接分派是否共同符合说明。 [core/lifecycle.go:74](../../../core/lifecycle.go#L74)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 用旧合流同步夹具验证两个同名 Link 值的顺序在原请�
 
 已缓冲响应为等待者重放时须保留同名多个值。 [middleware/singleflight/singleflight.go:376](../../../middleware/singleflight/singleflight.go#L376)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

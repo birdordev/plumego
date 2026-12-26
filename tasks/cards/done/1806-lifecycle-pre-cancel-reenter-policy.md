@@ -24,7 +24,7 @@ Outcome: 验证入口检查在生命周期锁内读取 Context，已取消尝试
 
 Start 在阶段锁内读取 ctx.Err；自定义 Context 的行为要求未单独验证。 [core/lifecycle_group.go:162](../../../core/lifecycle_group.go#L162)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

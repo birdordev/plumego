@@ -24,7 +24,7 @@ Outcome: 构建 handler 时的 Shutdown 返回受控结果，后续 Prepare 可�
 
 builder 运行于准备锁之外，应用服务器可尚未发布。尚需核对同期 Shutdown 失败是否影响后续正常 Prepare。 [core/http_handler.go:45](../../../core/http_handler.go#L45)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

@@ -22,7 +22,7 @@ Outcome: 文档和测试记录 nil 与空表都省略 JSON 字段，Clone 保留
 
 - 检查号：6,16,34,42。证据状态：补证。
 - 组件表使用 omitempty，Clone 则保留 nil 与空表的形态。 [health/readiness.go:14](../../../health/readiness.go#L14)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 文本错误字段转义控制符及无效字节，同行保留大整�
 
 文本日志支持多级字段值，已有循环和控制符单测。组合普通错误、无效字符串和整数保真需要单独验证。 [log/glog_writer.go:268](../../../log/glog_writer.go#L268)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

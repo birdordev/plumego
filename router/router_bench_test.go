@@ -476,3 +476,36 @@ func TestFrozenCacheKeepsHotRouteOnFirstUseChurn(t *testing.T) {
 		t.Fatal("cold paths displaced the cached match")
 	}
 }
+
+func TestFrozenLongPathRetainsStaticPriorityAndDecodedParams(t *testing.T) {
+	r := NewRouter(WithCacheCapacity(1))
+	if err := r.EnableEscapedPathSegments(); err != nil {
+		t.Fatal(err)
+	}
+	prefix := "/items/" + strings.Repeat("x", maxCachedDynamicPathBytes)
+	literal := prefix + "fixed"
+	mustAddRoute(r, "GET", literal, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	mustAddRoute(r, "GET", "/items/:id", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if got := Param(req, "id"); got != strings.TrimPrefix(prefix, "/items/")+"/tail" {
+			t.Errorf("incorrect decoded parameter of length %d", len(got))
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	r.Freeze()
+	hot := r.cachedMatch("GET", "/items/hot")
+	for _, tc := range []struct {
+		path   string
+		status int
+	}{{literal, http.StatusNoContent}, {prefix + "%2Ftail", http.StatusAccepted}} {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest("GET", tc.path, nil))
+		if rec.Code != tc.status {
+			t.Fatalf("got %d, want %d", rec.Code, tc.status)
+		}
+	}
+	if r.cachedMatch("GET", "/items/hot") != hot {
+		t.Fatal("long path displaced a cached match")
+	}
+}

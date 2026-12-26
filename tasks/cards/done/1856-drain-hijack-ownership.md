@@ -24,7 +24,7 @@ Outcome: 真实 loopback 中接管后的连接不计入 HTTP 排空。普通连�
 
 追踪将 StateHijacked 与 StateClosed 都视作离开 HTTP 管理。应对照同一真实监听器的两类连接。 [core/lifecycle.go:126](../../../core/lifecycle.go#L126)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

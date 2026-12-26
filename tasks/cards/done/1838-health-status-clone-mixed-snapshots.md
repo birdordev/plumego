@@ -24,7 +24,7 @@ Outcome: 两次 Clone 独立保存当时顶层值，嵌套值遵循现有浅复�
 
 浅层细节所有权已记载。连续生成两次详情包含不同时点，需证实修改后的顶层结果可区分。 [health/core.go:45](../../../health/core.go#L45)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

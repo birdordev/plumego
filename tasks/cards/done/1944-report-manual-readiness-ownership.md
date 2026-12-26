@@ -24,7 +24,7 @@ Outcome: 手工就绪和真实组件健康是独立输入。下一次新批次�
 
 报告分别读取 HealthStatus 和 Readiness。手工就绪是单独决策，修复自动失败后需防止两层字段被无条件合并。 [x/observability/ops/healthhttp/tracker.go:529](../../../x/observability/ops/healthhttp/tracker.go#L529)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

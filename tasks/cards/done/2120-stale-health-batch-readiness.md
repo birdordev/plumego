@@ -22,7 +22,7 @@ Outcome: 首个检查保存注册身份和检查版本。批次提交时会排�
 
 证据状态为已复现。第 9 节检查号为 26,28,31,32,42,45,47。旧批次阻塞期间，同名组件被替换并通过单项检查。旧结果不能覆盖组件状态，但仍进入全局失败列表，导致 Ready 从 true 变为 false，同时 Components 中该项为 true。 [x/observability/ops/healthhttp/manager.go:318](../../../x/observability/ops/healthhttp/manager.go#L318) [x/observability/ops/healthhttp/manager.go:371](../../../x/observability/ops/healthhttp/manager.go#L371) [x/observability/ops/healthhttp/manager.go:395](../../../x/observability/ops/healthhttp/manager.go#L395) [x/observability/ops/healthhttp/aggregate_regression_test.go:169](../../../x/observability/ops/healthhttp/aggregate_regression_test.go#L169)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

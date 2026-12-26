@@ -22,7 +22,7 @@ Outcome: 追加 Stat 失败时关闭一次的回归，与既有部分打开和�
 
 - 检查号：24,29,37,46。证据状态：补证。
 - StaticFS 防御文件和错误同时返回、Stat 失败以及非普通文件。 [router/static.go:210](../../../router/static.go#L210)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

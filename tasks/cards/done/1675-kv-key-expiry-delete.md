@@ -24,7 +24,7 @@ Outcome: 确认已有过期键可删除，重删返回缺失，重开无该键�
 
 Get 对过期键报 ErrKeyExpired，便捷 Delete 查内部 map 后可删除已经失效的键。 [store/kv/kv.go:229](../../../store/kv/kv.go#L229)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

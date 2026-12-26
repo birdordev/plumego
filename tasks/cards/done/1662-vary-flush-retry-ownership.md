@@ -24,7 +24,7 @@ Outcome: 组合 writer 拒绝 Flush 后允许应用替换 Vary 并选择最终�
 
 VaryWriter 在 Flush 前改 Header，ErrNotSupported 时仅恢复 committed 标志。 [internal/httputil/vary_writer.go:69](../../../internal/httputil/vary_writer.go#L69)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

@@ -37,7 +37,7 @@ Files:
 
 Open 默认调用 sql.Open 并配置 pool，GoDoc 却称打开数据库连接。调用者可能将构造成功作为网络可达判据。 [store/db/sql.go:144](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/store/db/sql.go#L144)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

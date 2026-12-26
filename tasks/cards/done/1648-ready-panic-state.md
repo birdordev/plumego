@@ -24,7 +24,7 @@ Outcome: Ready 原 panic 传播，组退出 probing 后可逆序关停。
 
 探测阶段通过 defer 恢复运行状态，回调抛异常时需要确认不会留下永久 probing。 [core/lifecycle_group.go:289](../../../core/lifecycle_group.go#L289)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

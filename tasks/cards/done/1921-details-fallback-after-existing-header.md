@@ -24,7 +24,7 @@ Outcome: 详情编码失败回退时保留原业务头、请求 ID 和状态，�
 
 详情编码失败可退回无详情错误。头已预置时如果写体再失败，需要证实两个原因都保留且只提交一次。 [contract/response.go:136](../../../contract/response.go#L136)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 先运行 Any 热缓存，再注册显式 GET，下一次请求看到�
 
 成功的 Any 匹配会缓存，404 和 405 通过各自分支计算。新增显式方法后应同时刷新已有命中和相关方法表。 [router/registration.go:195](../../../router/registration.go#L195)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

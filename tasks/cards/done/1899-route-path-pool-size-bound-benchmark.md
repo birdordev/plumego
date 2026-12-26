@@ -24,7 +24,7 @@ Outcome: 记录 63、64、65 段路由在冷分派与缓存命中的分配。复
 
 路径片段超过池上限时丢弃大切片。需要分开观察上限附近的冷分派、缓存命中和在途请求引用。 [router/pool.go:11](../../../router/pool.go#L11)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

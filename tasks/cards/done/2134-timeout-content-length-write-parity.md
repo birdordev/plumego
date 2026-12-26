@@ -22,7 +22,7 @@ Outcome: 本机 HTTP 对照复现超过声明长度时 handler 收到 nil。缓�
 
 证据状态为待补证。第 9 节检查号为 17,22,23,24,31,39,46。超时缓冲有正文类型与容量限制，未见按已声明长度拒绝单次写入的逻辑。真实服务器下 handler 写入结果与客户端结果待对照。 [middleware/timeout/timeout.go:241](../../../middleware/timeout/timeout.go#L241) [middleware/timeout/timeout.go:279](../../../middleware/timeout/timeout.go#L279) [middleware/timeout/timeout_test.go:366](../../../middleware/timeout/timeout_test.go#L366)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

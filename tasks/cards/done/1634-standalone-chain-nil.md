@@ -24,7 +24,7 @@ Outcome: Chain.Build 先验证 builder 列表；两种方式加入 nil 均返回
 
 独立 NewChain 和 Use 接受空中间件，Build 直接调用空函数产生运行时 panic。App.Use 自己拒绝 nil 只保护 core 装配。 [middleware/middleware.go:131](../../../middleware/middleware.go#L131)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

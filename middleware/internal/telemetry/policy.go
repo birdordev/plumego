@@ -47,18 +47,16 @@ func redactFields(fields map[string]any, owned bool, extraSensitiveKeys []string
 		return nil
 	}
 
-	sensitiveKeys := map[string]struct{}{
-		"token":     {},
-		"secret":    {},
-		"signature": {},
-		"password":  {},
+	sensitiveKeys := []string{
+		"token", "secret", "signature", "password",
+		"authorization", "cookie", "api_key", "api-key", "apikey",
 	}
 	for _, key := range extraSensitiveKeys {
 		key = strings.ToLower(strings.TrimSpace(key))
 		if key == "" {
 			continue
 		}
-		sensitiveKeys[key] = struct{}{}
+		sensitiveKeys = append(sensitiveKeys, key)
 	}
 
 	out := fields
@@ -70,12 +68,19 @@ func redactFields(fields map[string]any, owned bool, extraSensitiveKeys []string
 			out[k] = sensitiveFieldMask
 			continue
 		}
+		if owned {
+			switch v.(type) {
+			case map[string]any, []any:
+			default:
+				continue
+			}
+		}
 		out[k] = redactValue(v, sensitiveKeys)
 	}
 	return out
 }
 
-func redactValue(v any, sensitiveKeys map[string]struct{}) any {
+func redactValue(v any, sensitiveKeys []string) any {
 	switch value := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(value))
@@ -98,12 +103,12 @@ func redactValue(v any, sensitiveKeys map[string]struct{}) any {
 	}
 }
 
-func isSensitiveKey(key string, sensitiveKeys map[string]struct{}) bool {
+func isSensitiveKey(key string, sensitiveKeys []string) bool {
 	normalized := strings.ToLower(strings.TrimSpace(key))
 	if normalized == "" {
 		return false
 	}
-	for sensitive := range sensitiveKeys {
+	for _, sensitive := range sensitiveKeys {
 		if strings.Contains(normalized, sensitive) {
 			return true
 		}

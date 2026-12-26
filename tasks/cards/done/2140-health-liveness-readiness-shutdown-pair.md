@@ -22,7 +22,7 @@ Outcome: 对同一管理器阻塞检查、关闭并释放检查后，LiveHandler
 
 证据状态为待补证。第 9 节检查号为 17,21,28,42,45,46。已有独立存活、就绪和关闭测试。使用同一内置 Manager，在并发关闭前后检查两个公开响应的状态与响应体，尚待复验。 [x/observability/ops/healthhttp/handlers.go:143](../../../x/observability/ops/healthhttp/handlers.go#L143) [x/observability/ops/healthhttp/readiness.go:19](../../../x/observability/ops/healthhttp/readiness.go#L19) [x/observability/ops/healthhttp/manager.go:535](../../../x/observability/ops/healthhttp/manager.go#L535)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

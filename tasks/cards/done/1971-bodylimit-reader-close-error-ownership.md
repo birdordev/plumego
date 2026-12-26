@@ -24,7 +24,7 @@ Outcome: 读取至精确上限后显式关闭，透传底层 Close 错误，只�
 
 包装器关闭直接交给底层。读取到边界后的显式 Close 是否仍透传原错误需单独固定。 [middleware/bodylimit/body_limit.go:215](../../../middleware/bodylimit/body_limit.go#L215)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

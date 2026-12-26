@@ -24,7 +24,7 @@ Outcome: Principal 的空 Roles 与 Claims 保持可用，nil Scopes 形状保�
 
 已验证非空角色和权限的副本隔离。空与 nil 在 JSON 或授权边界可能有不同形状。 [security/authn/authn.go:69](../../../security/authn/authn.go#L69)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

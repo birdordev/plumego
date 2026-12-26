@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"sync/atomic"
@@ -39,34 +40,54 @@ func DefaultConfig(maxBytes int64, logger log.StructuredLogger) Config {
 // Middleware enforces a maximum request body size using a named configuration
 // object.
 func Middleware(config Config) mw.Middleware {
+	if config.MaxBytes <= 0 {
+		return func(next http.Handler) http.Handler { return next }
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if config.MaxBytes <= 0 {
-				next.ServeHTTP(w, r)
-				return
-			}
-
 			r = r.WithContext(r.Context())
 			body := r.Body
-			if body == nil {
-				body = http.NoBody
+			// Only the explicit empty body is safe to skip. A zero
+			// ContentLength can also mean a body of unknown length.
+			if body == nil || body == http.NoBody {
+				r.Body = emptyBody{}
+				next.ServeHTTP(&bodyLimitResponseWriter{ResponseWriter: w}, r)
+				return
 			}
-			bw := &bodyLimitResponseWriter{ResponseWriter: w}
-			limited := &limitedBodyReader{
-				w:        bw,
+			// The reader already retains the writer for overrun publication.
+			// Allocate the pair together without pooling either across requests.
+			state := &struct {
+				writer bodyLimitResponseWriter
+				reader limitedBodyReader
+			}{}
+			state.writer.ResponseWriter = w
+			state.reader = limitedBodyReader{
+				w:        &state.writer,
 				req:      r,
 				r:        body,
 				maxBytes: config.MaxBytes,
 				logger:   config.Logger,
 				now:      time.Now,
 			}
-			r.Body = limited
+			r.Body = &state.reader
 
-			defer bw.checkLimitError()
-			next.ServeHTTP(bw, r)
+			defer state.writer.checkLimitError()
+			next.ServeHTTP(&state.writer, r)
 		})
 	}
 }
+
+// emptyBody preserves the limited reader's zero-length read semantics.
+type emptyBody struct{}
+
+func (emptyBody) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	return 0, io.EOF
+}
+
+func (emptyBody) Close() error { return nil }
 
 type bodyLimitResponseWriter struct {
 	http.ResponseWriter
@@ -192,7 +213,6 @@ func (l *limitedBodyReader) Read(p []byte) (int, error) {
 		var probe [1]byte
 		n, err := l.r.Read(probe[:])
 		if n > 0 {
-			l.used += int64(n)
 			return 0, l.failErr()
 		}
 		return 0, err
@@ -204,7 +224,6 @@ func (l *limitedBodyReader) Read(p []byte) (int, error) {
 
 	n, err := l.r.Read(p)
 	if int64(n) > remaining {
-		l.used += int64(n)
 		return int(remaining), l.failErr()
 	}
 
@@ -219,6 +238,11 @@ func (l *limitedBodyReader) Close() error {
 func (l *limitedBodyReader) failErr() error {
 	if !l.exceeded {
 		l.exceeded = true
+		// The reader probes exactly one byte beyond the limit.
+		l.used = l.maxBytes
+		if l.used < math.MaxInt64 {
+			l.used++
+		}
 		l.w.pending.Store(&bodyLimitError{request: l.req, maxBytes: l.maxBytes, seenBytes: l.used, at: l.now()})
 		if l.logger != nil {
 			fields := internaltelemetry.MiddlewareLogFields(l.req, http.StatusRequestEntityTooLarge, 0)

@@ -24,7 +24,7 @@ Outcome: GoDoc 明确子统计必须报告非负计数。保留原聚合策略�
 
 聚合饱和处理正向值，子接口如返回负计数则未定义。 [metrics/multi.go:112](../../../metrics/multi.go#L112)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

@@ -11,7 +11,7 @@
 - Promoted at `v0.2.0` after release-backed evidence showed no exported
   `x/websocket` API changes across refs `d2c25c3` and `ec70358`, with
   `realtime` owner sign-off recorded in
-  `docs/evidence/extension/x-websocket.md`
+  `docs/baselines/extension/x-websocket.md`
 
 ## Use this module when
 
@@ -169,7 +169,7 @@ The current development-head runtime stable-readiness gate was recorded on
 extension evidence checks, and maturity checks.
 
 The module is beta. The beta evidence in
-`docs/evidence/extension/x-websocket.md` records two release refs, matching API
+`docs/baselines/extension/x-websocket.md` records two release refs, matching API
 snapshots, no exported API changes, and `realtime` owner sign-off.
 
 ## Canonical change shape

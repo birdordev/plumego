@@ -22,7 +22,7 @@ Outcome: 缺证书时保持注册可用，补文件后重复 Prepare 返回同�
 
 - 检查号：14,15,28,36。证据状态：补证。
 - 证书加载发生于 handler 冻结之前，恢复相同路径文件后的状态转换需公开入口验证。 [core/http_handler.go:69](../../../core/http_handler.go#L69)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

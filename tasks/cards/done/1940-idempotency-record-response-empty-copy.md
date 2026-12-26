@@ -24,7 +24,7 @@ Outcome: 幂等记录复制保留 nil、显式空以及非空响应的所有权�
 
 响应通过 slices.Clone 复制，已有普通非空样本。业务判断无缓存正文和显式空正文时需要明确形状。 [store/idempotency/store.go:93](../../../store/idempotency/store.go#L93)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

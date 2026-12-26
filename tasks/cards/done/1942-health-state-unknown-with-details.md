@@ -24,7 +24,7 @@ Outcome: 未知或零状态由模型保留原字符串与详情，在 IsKnown �
 
 HealthState 是字符串值，未知项不就绪。模型编码是否改写未知状态由调用端政策独立于模型。 [health/core.go:68](../../../health/core.go#L68)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

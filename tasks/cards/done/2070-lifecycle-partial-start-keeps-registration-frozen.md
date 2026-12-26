@@ -24,7 +24,7 @@ Outcome: 复用既有回归。失败后的倒序清理、重复 Stop 无操作�
 
 Start 尝试后阶段转为 inactive，Add 只接收 idle。已有顺序测试外还需验证失败后追加注册的影响。 [core/lifecycle_group.go:134](../../../core/lifecycle_group.go#L134)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

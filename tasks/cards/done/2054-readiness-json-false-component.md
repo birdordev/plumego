@@ -24,7 +24,7 @@ Outcome: JSON 反序列化仍保留显式 false 组件，整体 Ready 仍按原�
 
 Components 使用 omitempty 只作用于整个 map，false 组件项需要保留。 [health/readiness.go:14](../../../health/readiness.go#L14)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

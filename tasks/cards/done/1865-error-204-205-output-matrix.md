@@ -24,7 +24,7 @@ Outcome: 204、205 即使数据无法编码也不写正文，情况各自清理�
 
 204 和 205 绕过 JSON 编码并处理长度头。需在同一矩阵检查预置内容元数据、抛错 encoder 以及错误入口对状态归一化。 [contract/response.go:22](../../../contract/response.go#L22)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

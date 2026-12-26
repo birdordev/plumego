@@ -24,7 +24,7 @@ Outcome: 从根门面构造应用并通过 handler 验证 Param 命中和缺失�
 
 根包已经回归构造、地址和 ServeHTTP。门面只委托 router.Param，示例需要联合匹配与缺失值的证据。 [plumego.go:73](../../../plumego.go#L73)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 嵌套组选项能重入注册另一条路由。两个名称与路径�
 
 App 前置状态检查与 router 注册分开。选项内构造另一路由而后回到原嵌套组的可重入性需要证据。 [core/routing.go:154](../../../core/routing.go#L154)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

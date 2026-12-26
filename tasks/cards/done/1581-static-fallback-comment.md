@@ -22,7 +22,7 @@ Outcome: 纠正归一化注释，核对根前缀、尾斜线和现有分派行�
 
 - 检查号：9,16,24。证据状态：源码确认。
 - 注释只说补前导斜线，函数还处理空白、尾斜线及根路径。读注册规则时容易漏掉后两项。 [router/static.go:18](../../../router/static.go#L18)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 空名称记录只增加总量及相应错误数，不形成系列。
 
 总量和错误量会增长，只有非空名称进入 NameBreakdown。需联测空名错误和接着处理 HTTP 记录后的统计。 [metrics/collector.go:149](../../../metrics/collector.go#L149)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

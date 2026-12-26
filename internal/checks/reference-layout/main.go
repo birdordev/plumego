@@ -74,7 +74,7 @@ func requiredPathViolations(repoRoot string) []string {
 		"docs/reference/scaffold-reference-contract.md",
 		"docs/concepts/agent-first-repo-blueprint.md",
 		"docs/release/PRE_V1_RELEASE_CHECKLIST.md",
-		"docs/evidence/stable-api/README.md",
+		"docs/baselines/stable-api/README.md",
 		"reference/standard-service",
 		"reference/standard-service/README.md",
 		"reference/standard-service/main.go",

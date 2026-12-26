@@ -59,6 +59,23 @@ function workspace(t) {
   }
 }
 
+test('local reports preserve stdout and failed results without root artifacts', (t) => {
+  const w = workspace(t)
+  w.stub('bin/node', 'printf \'{"result":%s}\\n\' "$RESULT"\nexit "$RESULT"')
+  for (const target of ['performance', 'performance-tail']) {
+    w.env.RESULT = '0'
+    assert.equal(w.make(target, 'BASE_DIR=.'), '{"result":0}\n')
+    assert.equal(w.read('.local/benchmarks/' + target + '.json'), '{"result":0}\n')
+    w.env.RESULT = '1'
+    w.make(target, 'BASE_DIR=.', false)
+    assert.equal(w.read('.local/benchmarks/' + target + '.json'), '{"result":1}\n')
+    assert.ok(!w.exists(target + '.json'))
+    delete w.env.RESULT
+  }
+  w.make('bundle', 'TASK=fix-bug', 'MODULE=router')
+  assert.ok(w.calls().at(-1).endsWith('--output ../../.local/agent-bundle.yaml'))
+})
+
 test('help lists gate and workflow targets and lint remains phony', (t) => {
   const w = workspace(t)
   const output = w.make()

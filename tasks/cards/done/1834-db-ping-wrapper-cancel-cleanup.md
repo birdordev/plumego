@@ -24,7 +24,7 @@ Outcome: 取消保留包装分类和标准 Context 原因，原池仍可 Ping。
 
 Ping 有错误分类和显式 Context。待核对失败后不关闭调用者拥有的池。 [store/db/sql.go:412](../../../store/db/sql.go#L412)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

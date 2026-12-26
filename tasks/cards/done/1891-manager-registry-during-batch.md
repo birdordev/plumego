@@ -24,7 +24,7 @@ Outcome: 临时探针确认运行中注册的组件进入 readiness 但在本批
 
 批次快照的组件名与最终 health map 可能不同。已核对同名覆盖的组件版本，尚需核对批次中新增和移除时的 readiness。 [x/observability/ops/healthhttp/manager.go:181](../../../x/observability/ops/healthhttp/manager.go#L181)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

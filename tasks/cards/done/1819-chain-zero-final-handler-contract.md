@@ -24,7 +24,7 @@ Outcome: 空链和使用空终端的短路编排保持现有返回语义。
 
 Build 校验每个 builder 和其返回值，零 builder 时直接返回末端接口。是否允许 builder 用空末端构造替代入口需保留原兼容。 [middleware/middleware.go:129](../../../middleware/middleware.go#L129)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

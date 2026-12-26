@@ -24,7 +24,7 @@ Outcome: 零与负阈值均直接传递原请求、writer 和 body，只调用�
 
 禁用分支在包装前直通，公开组合需要锁定原 request、writer 与 body 的身份。 [middleware/bodylimit/body_limit.go:44](../../../middleware/bodylimit/body_limit.go#L44)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 路由枚举返回独立标签快照。
 
 App 路由自省把现有元数据向上暴露。已有 router 快照验证，应用转发边界需联测。 [core/app.go:70](../../../core/app.go#L70)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

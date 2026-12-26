@@ -24,7 +24,7 @@ Outcome: 同一上传 metadata 的多个快照和 File 副本互不污染，维�
 
 上传配置和返回对象用相同复制策略。已有各自单测，尚需组合比较分离的所有权。 [store/file/types.go:57](../../../store/file/types.go#L57)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

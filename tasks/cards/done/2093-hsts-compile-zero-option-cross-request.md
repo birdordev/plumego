@@ -24,7 +24,7 @@ Outcome: 补证修正了原卡的零值假设。配置 MaxAge 为零时生成头
 
 原方案假设零值会生成 max-age=0。编译和应用均要求正的 MaxAge，实测零值省略生成头。 [security/headers/headers.go:399](../../../security/headers/headers.go#L399)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

@@ -22,7 +22,7 @@ Outcome: 旧等待者阻塞写入时，下一代同键请求完成独立响应�
 
 - 检查号：28,31,32,39,47。证据状态：补证。
 - 结束时先删除 map 项再关闭旧 done；允许下一代 leader 建立独立项。 [middleware/singleflight/singleflight.go:360](../../../middleware/singleflight/singleflight.go#L360)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

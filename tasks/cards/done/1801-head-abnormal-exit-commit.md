@@ -24,7 +24,7 @@ Outcome: HEAD 的异常退出保留已经选定的状态，未写入响应且异
 
 未写头的同一 handler 主动结束 goroutine，GET 不提交，HEAD 外层 defer 提交一次 200。panic 的现有分支仅提交已有逻辑状态。 [router/dispatch.go:170](../../../router/dispatch.go#L170)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

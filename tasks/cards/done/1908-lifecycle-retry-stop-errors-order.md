@@ -24,7 +24,7 @@ Outcome: 第一次按逆序保留两个标准可分类的停止原因；后续�
 
 停止按逆序收集错误，只留下失败项。需同一夹具核对多次失败顺序和标准原因仍可分类。 [core/lifecycle_group.go:235](../../../core/lifecycle_group.go#L235)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

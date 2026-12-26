@@ -139,3 +139,27 @@ func BenchmarkCollectorStatsSnapshot(b *testing.B) {
 		})
 	}
 }
+
+// Mix HTTP observations with generic records and snapshots on the same collector.
+func BenchmarkCollectorMixed(b *testing.B) {
+	c := NewBaseMetricsCollector()
+	ctx := b.Context()
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			for range 31 {
+				c.ObserveHTTP(ctx, "GET", "/items/:id", 200, 0, 0)
+			}
+			c.Record(ctx, MetricRecord{Name: "other"})
+			s := c.GetStats()
+			if s.TotalRecords != s.NameBreakdown[MetricHTTPRequest]+s.NameBreakdown["other"] {
+				b.Error("inconsistent snapshot")
+				return
+			}
+		}
+	})
+	b.StopTimer()
+	if c.GetStats().TotalRecords != int64(b.N)*32 {
+		b.Fatal("lost observations")
+	}
+}

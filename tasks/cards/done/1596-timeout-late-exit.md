@@ -22,7 +22,7 @@ Outcome: 合成时间和通道确定性验证晚到 worker 退出，panic 回调
 
 - 检查号：26,29,33,39,47。证据状态：补证。
 - 主响应完成后 worker 可能延迟完成；响应提交与 panic 回调由不同收尾路径协调。 [middleware/timeout/timeout.go:181](../../../middleware/timeout/timeout.go#L181)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

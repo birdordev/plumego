@@ -35,7 +35,7 @@ Files:
 
 子 Group 自行回滚，父 Group 仍可能再次 Stop 该子项。需要联合验证重试边界和错误链。 [core/lifecycle_group.go:178](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/core/lifecycle_group.go#L178)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

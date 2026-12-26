@@ -24,7 +24,7 @@ Outcome: 预取消 Clear 保留条目数和字节计量，成功 Clear 后归零
 
 Clear 与条目数、内存归零在同一路径，但上下文和关闭检查先发生。取消失败后是否保持旧统计需要独立锁定。 [store/cache/memory.go:316](../../../store/cache/memory.go#L316)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

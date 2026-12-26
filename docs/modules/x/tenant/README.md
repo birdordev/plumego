@@ -9,7 +9,7 @@
 - `beta` in the Plumego v1.1 support matrix
 - Included in repository release scope with beta compatibility obligations for
   the documented public surface
-- Promotion evidence is recorded in `docs/evidence/extension/x-tenant.md` with
+- Promotion evidence is recorded in `docs/baselines/extension/x-tenant.md` with
   `v1.0.0` to `v1.1.0` release-backed API snapshots.
 
 ## Use this module when

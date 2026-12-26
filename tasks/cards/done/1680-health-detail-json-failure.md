@@ -24,7 +24,7 @@ Outcome: 健康宿主在提交前编码。失败返回固定错误文本，已�
 
 稳定模型允许任意 Details 类型，调用方负责 JSON。对模型零值已有覆盖，详情编码失败还需在宿主入口取证。 [health/core.go:31](../../../health/core.go#L31)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

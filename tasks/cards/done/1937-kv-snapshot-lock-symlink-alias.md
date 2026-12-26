@@ -24,7 +24,7 @@ Outcome: 本机普通目录别名与原路径竞争同一 KV 锁；释放后用�
 
 构造前归一化真实路径，两个别名应汇入同一目录锁。需明确文件未被第二次初始化及关闭后可重开。 [store/kv/kv.go:84](../../../store/kv/kv.go#L84)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

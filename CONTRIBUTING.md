@@ -99,13 +99,13 @@ go run ./internal/checks/public-entrypoints-sync
 ### Stable API snapshots
 
 The exported surface of each stable root is snapshot-tested under
-`docs/evidence/stable-api/snapshots/`. If you intentionally add or remove an
+`docs/baselines/stable-api/snapshots/`. If you intentionally add or remove an
 exported symbol in a stable root, regenerate the snapshot, e.g.:
 
 ```bash
 go run ./internal/checks/extension-api-snapshot \
   -module ./security/... \
-  -out docs/evidence/stable-api/snapshots/security-head.snapshot
+  -out docs/baselines/stable-api/snapshots/security-head.snapshot
 ```
 
 CI fails on snapshot drift, so an unexpected diff means you changed a public

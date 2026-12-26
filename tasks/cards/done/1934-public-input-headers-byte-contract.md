@@ -24,7 +24,7 @@ Outcome: 同一组无害输入显示 Header 名和值的合法字节规则不同
 
 名称和值使用不同字节约束。策略编译消费两者，需用普通合成配置标明空值、空格和非 ASCII 何时保留。 [security/input/input.go:120](../../../security/input/input.go#L120)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

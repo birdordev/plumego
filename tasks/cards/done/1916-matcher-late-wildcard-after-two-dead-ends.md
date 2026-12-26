@@ -24,7 +24,7 @@ Outcome: 同一个请求跨过静态和参数两条死端才捕获通配后缀�
 
 匹配器先静态后参数再通配，回退依赖参数回滚。需同时经过两次较深的死端后断言通配拿到原始后缀。 [router/matcher.go:34](../../../router/matcher.go#L34)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

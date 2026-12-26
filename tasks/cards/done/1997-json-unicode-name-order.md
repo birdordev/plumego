@@ -24,7 +24,7 @@ Outcome: 预算内的中英文 JSON 字段名及对应值重复输出后保持�
 
 字段 map 归一化按确定顺序处理，并受工作预算。常规非 ASCII 字段名才是本卡的输入范围。 [log/json.go:366](../../../log/json.go#L366)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 在并发快照回归中补 nil option 与冻结后拒绝断言。命�
 
 注册先处理非 nil options 再发布，冻结后应拒绝整个登记。 [router/registration.go:201](../../../router/registration.go#L201)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

@@ -35,7 +35,7 @@ Files:
 
 节点限制与不合法 UTF-8 名称处理各自有单元测试；需核对混合输入时安全字段保留和格式。 [log/json.go:366](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/log/json.go#L366)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

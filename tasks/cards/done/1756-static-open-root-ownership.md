@@ -24,7 +24,7 @@ Outcome: 可信静态根能读取普通资产。根消失后返回固定 404，�
 
 源码明确限定只读或可信根。需要确认根不可用时的关闭行为，以及静态根部署说明与当前边界一致。 [router/static.go:234](../../../router/static.go#L234)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

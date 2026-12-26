@@ -24,7 +24,7 @@ Outcome: 初始化复用可保留目标的先准备后替换。较晚级别失�
 
 初始化逐级删除旧链接再创建，生成失败时已打开的 writer 会清理，旧链接仍可能丢失。轮换已有准备后替换的实现。 [log/glog_rotation.go:66](../../../log/glog_rotation.go#L66)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 声明存在但快照为空时返回规范 503 和 request_id。缺失�
 
 合成 Manager 返回 nil、true，鲜活检查成功或失败时均 panic，端点没有形成规范的探测结果。明确未登记的分支已有 404。 [x/observability/ops/healthhttp/handlers.go:100](../../../x/observability/ops/healthhttp/handlers.go#L100)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

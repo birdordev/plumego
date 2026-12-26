@@ -24,7 +24,7 @@ Outcome: 空路由状态按已有上下文元数据路径读取。
 
 RouteState 与传统元数据走不同 context key。nil 载体是否遮蔽已安装父状态需要独立验证。 [contract/context_core.go:105](../../../contract/context_core.go#L105)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

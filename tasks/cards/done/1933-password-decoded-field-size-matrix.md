@@ -24,7 +24,7 @@ Outcome: 无凭据的持久字段夹具验证无效编码、超长和错误长�
 
 字段在解码前后按大小拒绝。需核对公开验证入口面对无效编码和超限普通字面值时的分类。 [security/password/password.go:315](../../../security/password/password.go#L315)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

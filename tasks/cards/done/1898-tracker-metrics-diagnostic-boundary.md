@@ -24,7 +24,7 @@ Outcome: 可序列化的组件失败统计使用固定诊断，直接调用返�
 
 单组件检查把底层错误交给统计记录，原文进入可序列化 RecentHistory。普通健康响应已使用固定消息。这里能直接确认未经归一化的数据流，实际部署及真实敏感值未取证。 [x/observability/ops/healthhttp/tracker.go:361](../../../x/observability/ops/healthhttp/tracker.go#L361)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

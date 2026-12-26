@@ -24,7 +24,7 @@ Outcome: SeekEnd 成功、rewind 失败后返回固定 500 且关闭文件一次
 
 探测 SeekEnd 成功而 SeekStart 失败会在响应前提前返回。需要确认不进入 ServeContent 且仅关闭一次。 [router/static.go:275](../../../router/static.go#L275)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

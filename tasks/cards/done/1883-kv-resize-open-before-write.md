@@ -24,7 +24,7 @@ Outcome: 窄容量只读重开只影响内存。首次提交替换快照后，�
 
 重开时按当前容量回收内存项，初始化路径没有立即持久化。需区分只读重开和首次成功提交后重开。 [store/kv/kv.go:103](../../../store/kv/kv.go#L103)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 用固定时钟替换 NotBefore 测试中的睡眠，观察宽限精确
 
 JWT 校验多个时钟与声明条件，声明边界和误差策略影响拒绝结果。 [security/jwt/verify.go:11](../../../security/jwt/verify.go#L11)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

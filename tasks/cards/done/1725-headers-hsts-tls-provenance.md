@@ -36,7 +36,7 @@ Files:
 
 默认 HSTS 条件依赖请求的 TLS 语义，代理部署需明确由宿主传递可信来源。 [security/headers/headers.go:415](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/security/headers/headers.go#L415)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

@@ -24,7 +24,7 @@ Outcome: RouteState 的重复参数采用最后写值，内联和溢出阶段的
 
 内联参数与溢出 map 使用不同代码。对中间重复键的写入、后续溢出和所有权应有明确证据。 [contract/context_core.go:45](../../../contract/context_core.go#L45)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

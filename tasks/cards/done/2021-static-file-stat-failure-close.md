@@ -24,7 +24,7 @@ Outcome: 普通 Stat 错误下 GET 与 HEAD 均 404 且关闭文件一次，HEAD
 
 StaticFS 接受自定义文件对象。Open 成功后 Stat 失败路径应仍归还文件。 [router/static.go:203](../../../router/static.go#L203)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

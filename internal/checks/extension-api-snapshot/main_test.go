@@ -17,7 +17,7 @@ import (
 func TestCheckStableSnapshots(t *testing.T) {
 	repo := t.TempDir()
 	const module = "example.com/toolkit"
-	snapshots := filepath.Join(repo, "docs", "evidence", "stable-api", "snapshots")
+	snapshots := filepath.Join(repo, "docs", "baselines", "stable-api", "snapshots")
 	write := func(path, content string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

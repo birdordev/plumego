@@ -17,7 +17,7 @@ doc-snippets
 # dependency-rules binary (produced by go build ./internal/checks/dependency-rules)
 dependency-rules
 
-# Generated task execution bundle (agent working context, not for commit)
+# Legacy task bundle
 .agent-bundle.yaml
 
 # Logs and temporary files
@@ -36,4 +36,5 @@ website/.astro/
 
 .playwright-cli/
 .claude/
+# Local reports, raw measurements and task bundles
 .local/

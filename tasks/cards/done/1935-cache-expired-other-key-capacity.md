@@ -24,7 +24,7 @@ Outcome: 定期清理未触发时，过期未回收的键仍计容量。读取�
 
 MaxMemoryUsage 限制追踪载荷，过期但尚未清理的别项仍可能计入。需在清理前、显式读取过期项后分别操作。 [store/cache/memory.go:159](../../../store/cache/memory.go#L159)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

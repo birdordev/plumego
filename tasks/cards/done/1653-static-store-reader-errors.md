@@ -24,7 +24,7 @@ Outcome: 受控顺序文件在读出任何字节前或输出部分后报错，�
 
 顺序读取可能在复制前或复制中返回 I/O 错误，当前 handler 只关闭文件并丢弃 copy 错误。 [router/static.go:290](../../../router/static.go#L290)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

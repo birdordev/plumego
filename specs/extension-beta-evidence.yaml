@@ -15,7 +15,7 @@ required_evidence:
   api_snapshots:
     description: Exported API snapshots for the baseline and candidate release refs.
     required: true
-    artifact_root: docs/evidence/extension/snapshots
+    artifact_root: docs/baselines/extension/snapshots
   boundary_checks:
     description: Dependency, manifest, and module-local checks pass at the candidate ref.
     required: true
@@ -44,82 +44,82 @@ candidates:
   - module: x/rest
     owner: platform-api
     current_status: beta
-    evidence_doc: docs/evidence/extension/x-rest.md
+    evidence_doc: docs/baselines/extension/x-rest.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/first-batch/x-rest-head.snapshot
-      - docs/evidence/extension/snapshots/x-rest/base.snapshot
-      - docs/evidence/extension/snapshots/x-rest/head.snapshot
+      - docs/baselines/extension/snapshots/first-batch/x-rest-head.snapshot
+      - docs/baselines/extension/snapshots/x-rest/base.snapshot
+      - docs/baselines/extension/snapshots/x-rest/head.snapshot
     owner_signoff: signed
     blockers: []
 
   - module: x/websocket
     owner: realtime
     current_status: beta
-    evidence_doc: docs/evidence/extension/x-websocket.md
+    evidence_doc: docs/baselines/extension/x-websocket.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/first-batch/x-websocket-head.snapshot
-      - docs/evidence/extension/snapshots/x-websocket/base.snapshot
-      - docs/evidence/extension/snapshots/x-websocket/head.snapshot
+      - docs/baselines/extension/snapshots/first-batch/x-websocket-head.snapshot
+      - docs/baselines/extension/snapshots/x-websocket/base.snapshot
+      - docs/baselines/extension/snapshots/x-websocket/head.snapshot
     owner_signoff: signed
     blockers: []
 
   - module: x/frontend
     owner: frontend
     current_status: beta
-    evidence_doc: docs/evidence/extension/x-frontend.md
+    evidence_doc: docs/baselines/extension/x-frontend.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/x-frontend/base.snapshot
-      - docs/evidence/extension/snapshots/x-frontend/head.snapshot
+      - docs/baselines/extension/snapshots/x-frontend/base.snapshot
+      - docs/baselines/extension/snapshots/x-frontend/head.snapshot
     owner_signoff: signed
     blockers: []
 
   - module: x/tenant
     owner: multitenancy
     current_status: beta
-    evidence_doc: docs/evidence/extension/x-tenant.md
+    evidence_doc: docs/baselines/extension/x-tenant.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/x-tenant/base.snapshot
-      - docs/evidence/extension/snapshots/x-tenant/head.snapshot
+      - docs/baselines/extension/snapshots/x-tenant/base.snapshot
+      - docs/baselines/extension/snapshots/x-tenant/head.snapshot
     owner_signoff: signed
     blockers: []
 
   - module: x/observability
     owner: observability
     current_status: beta
-    evidence_doc: docs/evidence/extension/x-observability.md
+    evidence_doc: docs/baselines/extension/x-observability.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/first-batch/x-observability-head.snapshot
-      - docs/evidence/extension/snapshots/x-observability/base.snapshot
-      - docs/evidence/extension/snapshots/x-observability/head.snapshot
+      - docs/baselines/extension/snapshots/first-batch/x-observability-head.snapshot
+      - docs/baselines/extension/snapshots/x-observability/base.snapshot
+      - docs/baselines/extension/snapshots/x-observability/head.snapshot
     owner_signoff: signed
     blockers: []
 
   - module: x/gateway
     owner: edge
     current_status: beta
-    evidence_doc: docs/evidence/extension/x-gateway.md
+    evidence_doc: docs/baselines/extension/x-gateway.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/first-batch/x-gateway-head.snapshot
-      - docs/evidence/extension/snapshots/x-gateway/base.snapshot
-      - docs/evidence/extension/snapshots/x-gateway/head.snapshot
+      - docs/baselines/extension/snapshots/first-batch/x-gateway-head.snapshot
+      - docs/baselines/extension/snapshots/x-gateway/base.snapshot
+      - docs/baselines/extension/snapshots/x-gateway/head.snapshot
     owner_signoff: signed
     blockers: []
 
@@ -128,13 +128,13 @@ subpackage_candidates:
     subpackage: provider
     owner: ai-gateway
     current_tier: stable
-    evidence_doc: docs/evidence/extension/x-ai-provider.md
+    evidence_doc: docs/baselines/extension/x-ai-provider.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/x-ai-provider/base.snapshot
-      - docs/evidence/extension/snapshots/x-ai-provider/head.snapshot
+      - docs/baselines/extension/snapshots/x-ai-provider/base.snapshot
+      - docs/baselines/extension/snapshots/x-ai-provider/head.snapshot
     owner_signoff: signed
     blockers: []
 
@@ -142,13 +142,13 @@ subpackage_candidates:
     subpackage: session
     owner: ai-gateway
     current_tier: stable
-    evidence_doc: docs/evidence/extension/x-ai-session.md
+    evidence_doc: docs/baselines/extension/x-ai-session.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/x-ai-session/base.snapshot
-      - docs/evidence/extension/snapshots/x-ai-session/head.snapshot
+      - docs/baselines/extension/snapshots/x-ai-session/base.snapshot
+      - docs/baselines/extension/snapshots/x-ai-session/head.snapshot
     owner_signoff: signed
     blockers: []
 
@@ -156,13 +156,13 @@ subpackage_candidates:
     subpackage: streaming
     owner: ai-gateway
     current_tier: stable
-    evidence_doc: docs/evidence/extension/x-ai-streaming.md
+    evidence_doc: docs/baselines/extension/x-ai-streaming.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/x-ai-streaming/base.snapshot
-      - docs/evidence/extension/snapshots/x-ai-streaming/head.snapshot
+      - docs/baselines/extension/snapshots/x-ai-streaming/base.snapshot
+      - docs/baselines/extension/snapshots/x-ai-streaming/head.snapshot
     owner_signoff: signed
     blockers: []
 
@@ -170,13 +170,13 @@ subpackage_candidates:
     subpackage: tool
     owner: ai-gateway
     current_tier: stable
-    evidence_doc: docs/evidence/extension/x-ai-tool.md
+    evidence_doc: docs/baselines/extension/x-ai-tool.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/x-ai-tool/base.snapshot
-      - docs/evidence/extension/snapshots/x-ai-tool/head.snapshot
+      - docs/baselines/extension/snapshots/x-ai-tool/base.snapshot
+      - docs/baselines/extension/snapshots/x-ai-tool/head.snapshot
     owner_signoff: signed
     blockers: []
 
@@ -186,13 +186,13 @@ surface_candidates:
     package: x/data/file
     owner: persistence
     current_status: beta
-    evidence_doc: docs/evidence/extension/x-data.md
+    evidence_doc: docs/baselines/extension/x-data.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/x-data-file/base.snapshot
-      - docs/evidence/extension/snapshots/x-data-file/head.snapshot
+      - docs/baselines/extension/snapshots/x-data-file/base.snapshot
+      - docs/baselines/extension/snapshots/x-data-file/head.snapshot
     owner_signoff: signed
     blockers: []
 
@@ -201,13 +201,13 @@ surface_candidates:
     package: x/data/idempotency
     owner: persistence
     current_status: beta
-    evidence_doc: docs/evidence/extension/x-data.md
+    evidence_doc: docs/baselines/extension/x-data.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/x-data-idempotency/base.snapshot
-      - docs/evidence/extension/snapshots/x-data-idempotency/head.snapshot
+      - docs/baselines/extension/snapshots/x-data-idempotency/base.snapshot
+      - docs/baselines/extension/snapshots/x-data-idempotency/head.snapshot
     owner_signoff: signed
     blockers: []
 
@@ -216,12 +216,12 @@ surface_candidates:
     package: x/gateway/discovery
     owner: edge
     current_status: experimental
-    evidence_doc: docs/evidence/extension/x-discovery.md
+    evidence_doc: docs/baselines/extension/x-discovery.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/v1-baseline/x-discovery/base.snapshot
+      - docs/baselines/extension/snapshots/v1-baseline/x-discovery/base.snapshot
     blockers:
       - api_snapshot_missing
       - owner_signoff_missing
@@ -231,12 +231,12 @@ surface_candidates:
     package: x/messaging
     owner: messaging
     current_status: beta
-    evidence_doc: docs/evidence/extension/x-messaging.md
+    evidence_doc: docs/baselines/extension/x-messaging.md
     release_refs:
       - b35d4b2269e2f0c36896126c93e0e8905c5d8dbe
       - 0f6b0d1ffc6047809eb21dcdfc38abd7c1a5578d
     api_snapshots:
-      - docs/evidence/extension/snapshots/x-messaging/base.snapshot
-      - docs/evidence/extension/snapshots/x-messaging/head.snapshot
+      - docs/baselines/extension/snapshots/x-messaging/base.snapshot
+      - docs/baselines/extension/snapshots/x-messaging/head.snapshot
     owner_signoff: signed
     blockers: []

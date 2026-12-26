@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -919,5 +920,44 @@ func TestBodyLimitRetainsFinalBytesReturnedWithEOF(t *testing.T) {
 		if w.Code != http.StatusNoContent || output.String() != "abc" || w.Body.Len() != 0 {
 			t.Fatalf("limit=%d status=%d data=%q body=%q", limit, w.Code, output.String(), w.Body)
 		}
+	}
+}
+
+func TestBodyLimitEmptyAndUnknownLength(t *testing.T) {
+	for _, body := range []io.ReadCloser{nil, http.NoBody, io.NopCloser(strings.NewReader("ab"))} {
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.Body = body
+		req.ContentLength = 0
+		rec := httptest.NewRecorder()
+		Middleware(Config{MaxBytes: 1})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if n, err := r.Body.Read(nil); n != 0 || err != nil {
+				t.Fatalf("empty read = %d, %v", n, err)
+			}
+			data, err := io.ReadAll(r.Body)
+			if body == nil || body == http.NoBody {
+				if len(data) != 0 || err != nil {
+					t.Fatalf("empty body = %q, %v", data, err)
+				}
+			} else if string(data) != "a" || !errors.Is(err, errRequestTooLarge) {
+				t.Fatalf("unknown length = %q, %v", data, err)
+			}
+			r.Body = nil
+			w.WriteHeader(http.StatusNoContent)
+		})).ServeHTTP(rec, req)
+		want := http.StatusNoContent
+		if body != nil && body != http.NoBody {
+			want = http.StatusRequestEntityTooLarge
+		}
+		if rec.Code != want || req.Body != body {
+			t.Fatalf("status=%d want=%d or original request modified", rec.Code, want)
+		}
+	}
+}
+
+func TestOverrunCounterSaturates(t *testing.T) {
+	w := &bodyLimitResponseWriter{}
+	reader := limitedBodyReader{w: w, req: httptest.NewRequest(http.MethodPost, "/", nil), r: io.NopCloser(strings.NewReader("a")), maxBytes: math.MaxInt64, used: math.MaxInt64, now: time.Now}
+	if n, err := reader.Read(make([]byte, 1)); n != 0 || !errors.Is(err, errRequestTooLarge) || w.pending.Load().seenBytes != math.MaxInt64 {
+		t.Fatal("overrun must not wrap the reported byte count")
 	}
 }

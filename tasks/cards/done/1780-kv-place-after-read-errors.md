@@ -24,7 +24,7 @@ Outcome: 小文件边界核对提高读取预算可重试且不写快照，结�
 
 临界预算随配置计算且有历史默认下限，之前重试覆盖人工改正快照。需核对提高允许值的行为与不会覆盖文件。 [store/kv/persistence.go:65](../../../store/kv/persistence.go#L65)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

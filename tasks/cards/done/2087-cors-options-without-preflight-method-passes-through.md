@@ -24,7 +24,7 @@ Outcome: 普通 OPTIONS 继续进入应用，标准预检由 middleware 直接�
 
 有 Origin 的 OPTIONS 只有带请求方法才进入预检。 [middleware/cors/cors.go:151](../../../middleware/cors/cors.go#L151)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

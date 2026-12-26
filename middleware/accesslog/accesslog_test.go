@@ -8,12 +8,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
 	contract "github.com/birdordev/plumego/contract"
 	"github.com/birdordev/plumego/log"
 	"github.com/birdordev/plumego/middleware"
+	internaltelemetry "github.com/birdordev/plumego/middleware/internal/telemetry"
 	mwtracing "github.com/birdordev/plumego/middleware/tracing"
 	"github.com/birdordev/plumego/router"
 )
@@ -382,5 +384,88 @@ func TestAccessLogSingleLineFields(t *testing.T) {
 	}
 	if req.URL.Path != "/one\r\ntwo" {
 		t.Fatal("logging mutated request path")
+	}
+}
+
+type discardInfoLogger struct{ *stubLogger }
+
+func (discardInfoLogger) Info(string, ...log.Fields) {}
+
+func BenchmarkAccessLogMetadata(b *testing.B) {
+	mw, err := Middleware(Config{Logger: discardInfoLogger{newStubLogger()}})
+	if err != nil {
+		b.Fatal(err)
+	}
+	h := mw(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	req := httptest.NewRequest(http.MethodGet, "/v1/products/12345", nil)
+	req.Header.Set("User-Agent", "Example/1.0 (Linux; x86_64) client/1.0")
+	req = req.WithContext(contract.WithRequestID(req.Context(), "req-123"))
+	w := httptest.NewRecorder()
+	b.ReportAllocs()
+	for b.Loop() {
+		h.ServeHTTP(w, req)
+	}
+}
+
+func TestAccessLogBoundsOnlyLoggedMetadata(t *testing.T) {
+	logger := newStubLogger()
+	mw, err := Middleware(Config{Logger: logger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := strings.Repeat("x", 8192)
+	req := httptest.NewRequest(http.MethodGet, "/v1/a%E2%80%AEb", nil)
+	req.Header.Set("User-Agent", agent)
+	mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.UserAgent() != agent || r.URL.Path != "/v1/a\u202eb" {
+			t.Error("request changed before handler")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})).ServeHTTP(httptest.NewRecorder(), req)
+	if len(*logger.entries) != 1 {
+		t.Fatal("expected one log entry")
+	}
+	fields := (*logger.entries)[0].fields
+	if fields["user_agent"] != "[oversized]" || fields["path"] != "/v1/a b" || fields["status"] != http.StatusNoContent {
+		t.Fatal("unexpected logged metadata")
+	}
+}
+
+func BenchmarkAccessLogMatched(b *testing.B) {
+	mw, err := Middleware(Config{Logger: discardInfoLogger{newStubLogger()}})
+	if err != nil {
+		b.Fatal(err)
+	}
+	r := router.NewRouter()
+	if err := r.AddRoute("GET", "/v1/products/:id", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}), router.WithRouteName("product")); err != nil {
+		b.Fatal(err)
+	}
+	r.Freeze()
+	h := mw(r)
+	req := httptest.NewRequest("GET", "/v1/products/12345", nil)
+	req.Header.Set("User-Agent", "Example/1.0")
+	req = req.WithContext(contract.WithRequestID(req.Context(), "req-123"))
+	w := httptest.NewRecorder()
+	b.ReportAllocs()
+	for b.Loop() {
+		h.ServeHTTP(w, req)
+	}
+}
+
+func TestAccessLogFieldsOwnTheirSnapshot(t *testing.T) {
+	m := internaltelemetry.RequestMetrics{Method: "GET", Path: "/orders/42", Status: 200, Bytes: 12,
+		Route: "/orders/:id", UserAgent: "client", RequestID: "first"}
+	first := accessLogFields(m, "orders\r\nread", "peer", "span\nvalue")
+	m.RequestID, m.Route = "second", ""
+	second := accessLogFields(m, "", "other", "")
+	if len(first) != 11 || first["route_name"] != "orders\\r\\nread" || first["span_id"] != "span\\nvalue" ||
+		first["request_id"] != "first" || first["client_ip"] != "peer" {
+		t.Fatalf("unexpected initial fields: %v", first)
+	}
+	if len(second) != 8 || second["request_id"] != "second" || second["span_id"] != nil ||
+		second["route"] != nil || second["route_name"] != nil {
+		t.Fatalf("stale optional fields: %v", second)
 	}
 }

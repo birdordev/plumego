@@ -24,7 +24,7 @@ Outcome: 组命名路由拒绝不成对输入且不生成部分 URL，随后合�
 
 反向路由分别验证名称和参数键值对。对命名组的一个必需参数与一个不成对输入尚需联合核对。 [router/metadata.go:59](../../../router/metadata.go#L59)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

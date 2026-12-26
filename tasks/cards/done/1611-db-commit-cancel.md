@@ -22,7 +22,7 @@ Outcome: 受控驱动证明提交前取消不会提交，驱动提交进入后�
 
 - 检查号：22,26,30,31,41,47。证据状态：补证。
 - 事务回调返回后 database/sql 负责执行 Commit，ctx 取消可能与提交同时发生。 [store/db/sql.go:291](../../../store/db/sql.go#L291)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

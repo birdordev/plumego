@@ -24,7 +24,7 @@ Outcome: 405 的允许方法无需缓存成功匹配结果，正常方法预热�
 
 405 的匹配缺失不会写入缓存，允许方法通过 trie 重新计算。可用合法方法预热同路径的正向缓存，核对之后的 Allow。 [router/dispatch.go:324](../../../router/dispatch.go#L324)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

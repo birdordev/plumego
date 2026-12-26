@@ -24,7 +24,7 @@ Outcome: CSP Build 的指令顺序可复验，修改传入源列表或 builder �
 
 构建结果按默认顺序拼接多个 directive，输入 slice 的变更不应影响稳定产物。 [security/headers/headers.go:599](../../../security/headers/headers.go#L599)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

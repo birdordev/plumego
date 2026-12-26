@@ -24,7 +24,7 @@ Outcome: 普通空文件的 GET、HEAD、Range 和条件请求，与 net/http Se
 
 空 seekable 文件已有 Content-Length 回归；还需联测 Range、If-Modified-Since 和 HEAD 是否沿标准 ServeContent 行为。 [router/static.go:271](../../../router/static.go#L271)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

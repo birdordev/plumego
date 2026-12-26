@@ -24,7 +24,7 @@ Outcome: 下游先选择业务错误后读超限仍保留两次正文写入；�
 
 已经提交 4xx 后发现超限，guard 分支保留业务失败正文。需与先读后写的拒绝路径比较。 [middleware/bodylimit/body_limit.go:148](../../../middleware/bodylimit/body_limit.go#L148)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

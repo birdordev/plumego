@@ -24,7 +24,7 @@ Outcome: 无注册报告为 200；注册未检查的组件后返回 503；首次
 
 注册初始化组件健康值，报告还会汇总其他状态。需区分空集与存在一个尚未检查的组件。 [x/observability/ops/healthhttp/manager.go:148](../../../x/observability/ops/healthhttp/manager.go#L148)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

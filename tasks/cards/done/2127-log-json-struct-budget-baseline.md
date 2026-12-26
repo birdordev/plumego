@@ -22,7 +22,7 @@ Outcome: 本机三轮基准确认该差异符合文档。8192 个整数直接放
 
 证据状态为待补证（已测量）。第 9 节检查号为 6,16,35,43,48。同一份 1400 项数组作为字段直接记录得到 1024 项含标记，置入 struct 时输出全部 1400 项。行为符合现有文档，尚缺代表性尺寸、耗时和分配证据。 [log/json.go:209](../../../log/json.go#L209) [log/json.go:260](../../../log/json.go#L260) [log/json.go:356](../../../log/json.go#L356) [docs/modules/log/README.md:113](../../../docs/modules/log/README.md#L113)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

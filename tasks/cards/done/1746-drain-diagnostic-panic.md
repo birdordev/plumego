@@ -24,7 +24,7 @@ Outcome: 排水诊断逐条隔离 panic，首次诊断失败后仍记录下一�
 
 排水循环在独立 goroutine 直接调用应用 logger；Info 的 panic 会逃逸该 goroutine。基线中的 Shutdown 错误日志保护不覆盖排水诊断。 [core/lifecycle.go:197](../../../core/lifecycle.go#L197)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

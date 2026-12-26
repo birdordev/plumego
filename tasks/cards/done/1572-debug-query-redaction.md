@@ -22,7 +22,7 @@ Outcome: 默认省略查询信息；显式开启只报告 query_present，保留
 
 - 检查号：21,25,39,46。证据状态：源码确认。
 - 默认 IncludeQuery 为 true，符合替换条件的响应直接携带 RawQuery。调试模式下，可能把含机密参数的查询复制进响应及其下游记录。生产使用情况未验证。 [middleware/debug/debug_errors.go:373](../../../middleware/debug/debug_errors.go#L373)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

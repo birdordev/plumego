@@ -1,6 +1,6 @@
 # 稳定模块质量审查实施结果
 
-本批共 **62 张**任务卡，来源见 [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)。已完成 61 张。1615 在 macOS 和 Linux 上通过运行测试，Windows 和 Plan 9 只完成测试编译，仍待原生运行证据。现有 `active/` 队列未调整。
+本批共 **62 张**任务卡，来源见 [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)。已完成 61 张。1615 在 macOS 和 Linux 上通过运行测试，Windows 和 Plan 9 只完成测试编译，仍待原生运行证据。现有 `active/` 队列未调整。
 
 每张卡记录已交付行为、测试和未验证范围。完成卡归档到 `done/`，待原生平台验证卡位于 `blocked/`。
 

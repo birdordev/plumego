@@ -22,7 +22,7 @@ Outcome: 根门面使用无效监听地址时 Prepare 返回错误。已注册�
 
 证据状态为待补证。第 9 节检查号为 3,6,14,28,36,37。根门面已有显式零配置和已关闭直调回归。Prepare 因服务层配置失败时已登记路由能否继续直调的组合路径待核对。 [plumego.go:60](../../../plumego.go#L60) [core/http_handler.go:85](../../../core/http_handler.go#L85) [core/http_handler.go:184](../../../core/http_handler.go#L184) [plumego_test.go:194](../../../plumego_test.go#L194)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 完整 Any 在显式方法死端时获选，冷热结果与 HEAD、404�
 
 ServeHTTP 在方法树、Any 与 405 回退之间选择，需要同组同层的死端组合证据。 [router/dispatch.go:178](../../../router/dispatch.go#L178)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

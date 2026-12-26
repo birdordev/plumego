@@ -24,7 +24,7 @@ Outcome: 外层恢复在底层已经写出部分响应后只记录诊断，不�
 
 recover 以 Written 判断终态；底层返回短写错误时提交可能已发生。需要组合 panic 才能核对是否重写。 [middleware/recovery/recover.go:69](../../../middleware/recovery/recover.go#L69)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

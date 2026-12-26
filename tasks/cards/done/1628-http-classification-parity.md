@@ -22,7 +22,7 @@ Outcome: 混跑两个 HTTP 入口断言总量及错误数，复用无效标签�
 
 - 检查号：6,32,44,45。证据状态：补证。
 - Record 从 status 标签分类，ObserveHTTP 直接读状态码。 [metrics/collector.go:226](../../../metrics/collector.go#L226)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

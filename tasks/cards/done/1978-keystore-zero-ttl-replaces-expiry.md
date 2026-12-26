@@ -24,7 +24,7 @@ Outcome: 合成条目以零 TTL 重写后跨越旧截止仍可读取，Keys 仅�
 
 同一个普通名字可以覆盖旧条目，新 TTL 决定当前状态。零 TTL 覆盖临时条目应单独验证。 [security/jwt/keystore_memory.go:70](../../../security/jwt/keystore_memory.go#L70)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 一次扫描统计全部命中，仅深复制目标页。组合筛选�
 
 分页扫描将所有匹配结构复制到临时切片，再用封顶切片返回一页。实测 limit 为 1 时，100 条和 10000 条的中位数分别为 24432 和 3579767 B/op。 [x/observability/ops/healthhttp/tracker.go:601](../../../x/observability/ops/healthhttp/tracker.go#L601)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

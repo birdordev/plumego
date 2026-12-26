@@ -22,7 +22,7 @@ Outcome: 临时快照写或同步失败时保留主错误、关闭错误和删�
 
 - 检查号：22,29,30,41,46。证据状态：源码确认。
 - 写入和同步失败时丢弃 Close 错误；提交前退出时也丢弃临时文件删除错误。调用者只能看到主故障，无法诊断可能残留的资源。 [store/kv/persistence.go:180](../../../store/kv/persistence.go#L180)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

@@ -31,13 +31,13 @@ The following **7 extension families** are **beta**: their APIs are stable acros
 
 | Family | Status | Release Refs | Note |
 |--------|--------|--------------|------|
-| `x/frontend` | beta | v1.0.0, v1.1.0 | Asset serving, static + embedded | [Evidence](docs/evidence/extension/x-frontend.md) |
-| `x/gateway` | beta | v1.0.0, v1.1.0 | Proxy, rewrite, balancing, edge transport | [Evidence](docs/evidence/extension/x-gateway.md) |
-| `x/messaging` | beta | v1.0.0, v1.1.0 | App-facing messaging service (mq/pubsub/scheduler/webhook subordinates are experimental) | [Evidence](docs/evidence/extension/x-messaging.md) |
-| `x/observability` | beta | v1.0.0, v1.1.0 | Exporter, tracer, collector, adapter wiring | [Evidence](docs/evidence/extension/x-observability.md) |
-| `x/rest` | beta | v1.0.0, v1.1.0 | Resource controller and CRUD route conventions | [Evidence](docs/evidence/extension/x-rest.md) |
-| `x/tenant` | beta | v1.0.0, v1.1.0 | Resolution, policy, quota, rate limit, session, tenant-aware stores | [Evidence](docs/evidence/extension/x-tenant.md) |
-| `x/websocket` | beta | v1.0.0, v1.1.0 | WebSocket hub and explicit route registration | [Evidence](docs/evidence/extension/x-websocket.md) |
+| `x/frontend` | beta | v1.0.0, v1.1.0 | Asset serving, static + embedded | [Evidence](../baselines/extension/x-frontend.md) |
+| `x/gateway` | beta | v1.0.0, v1.1.0 | Proxy, rewrite, balancing, edge transport | [Evidence](../baselines/extension/x-gateway.md) |
+| `x/messaging` | beta | v1.0.0, v1.1.0 | App-facing messaging service (mq/pubsub/scheduler/webhook subordinates are experimental) | [Evidence](../baselines/extension/x-messaging.md) |
+| `x/observability` | beta | v1.0.0, v1.1.0 | Exporter, tracer, collector, adapter wiring | [Evidence](../baselines/extension/x-observability.md) |
+| `x/rest` | beta | v1.0.0, v1.1.0 | Resource controller and CRUD route conventions | [Evidence](../baselines/extension/x-rest.md) |
+| `x/tenant` | beta | v1.0.0, v1.1.0 | Resolution, policy, quota, rate limit, session, tenant-aware stores | [Evidence](../baselines/extension/x-tenant.md) |
+| `x/websocket` | beta | v1.0.0, v1.1.0 | WebSocket hub and explicit route registration | [Evidence](../baselines/extension/x-websocket.md) |
 
 **What this means:**
 - ✅ Suitable for production adoption

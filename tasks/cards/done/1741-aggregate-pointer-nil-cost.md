@@ -35,7 +35,7 @@ Files:
 
 构造对每个元素做 typed nil 指针识别，并保留单收集器的身份。 [metrics/multi.go:24](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/metrics/multi.go#L24)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

@@ -24,7 +24,7 @@ Outcome: 相对组前缀拒绝与重复命名失败分项验证。重复失败�
 
 Group 前缀的兼容 panic、AddRoute 错误和命名表发布各走独立入口。 [router/registration.go:44](../../../router/registration.go#L44)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

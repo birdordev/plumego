@@ -24,7 +24,7 @@ Outcome: 过期与不存在分别记为 miss，命中和剩余占用正确。纯
 
 Stats 同一时点统计存活条目，读计数另行采样且不写盘。 [store/kv/kv.go:356](../../../store/kv/kv.go#L356)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

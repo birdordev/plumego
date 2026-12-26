@@ -24,7 +24,7 @@ Outcome: 完成分析。非标准测试 writer 成功返回 7/14 字节会发布
 
 真实 os.File 的短写返回非 nil 错误。内部窄接口只检查 err，在受控非标准 writer 中可能接纳短写，生产可达性未证实。 [store/kv/persistence.go:255](../../../store/kv/persistence.go#L255)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

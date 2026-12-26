@@ -24,7 +24,7 @@ Outcome: Ready 回调持有 probing 阶段，重叠 Ready 和 Stop 及时返回�
 
 已有单独 panic、Goexit、取消测试。需要在 probing 阶段对照另一个 Ready、Add 和 Stop，记录成功返回后的清理归属。 [core/lifecycle_group.go:287](../../../core/lifecycle_group.go#L287)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

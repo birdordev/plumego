@@ -24,7 +24,7 @@ Outcome: 重叠的静态、通配、参数路由返回去重排序的 Allow。�
 
 Allow 从可匹配方法收集并补齐隐式 HEAD。同一路径可被静态、通配及显式 HEAD 候选命中。 [router/dispatch.go:367](../../../router/dispatch.go#L367)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

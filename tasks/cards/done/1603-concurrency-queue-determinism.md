@@ -22,7 +22,7 @@ Outcome: 复用合成时钟竞争、取消后槽位复用和成功排队的现�
 
 - 检查号：26,29,32,39,47。证据状态：补证。
 - 已有竞争用例等待实际小延迟；可用合成时间和队列状态验证关键顺序。 [middleware/concurrencylimit/concurrency_limit.go:105](../../../middleware/concurrencylimit/concurrency_limit.go#L105)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

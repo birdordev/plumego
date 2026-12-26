@@ -22,7 +22,7 @@ Outcome: 受控驱动明确区分回滚所有权。helper 主动回滚可同时�
 
 证据状态为待补证。第 9 节检查号为 22,26,29,30,31,41,46。已有提交取消和回滚所有权测试。回调到期且驱动回滚同时报错时，调用端可观察的错误链和连接复用待核对。 [store/db/sql.go:273](../../../store/db/sql.go#L273) [store/db/sql.go:293](../../../store/db/sql.go#L293) [store/db/transaction_regression_test.go:90](../../../store/db/transaction_regression_test.go#L90)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

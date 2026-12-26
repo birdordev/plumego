@@ -24,7 +24,7 @@ Outcome: 基础读失败和关闭错误从包装器向下游保留，不生成 4
 
 包装器转发 Close、保留底层读错误，超额错误则通过 pending 提交。 [middleware/bodylimit/body_limit.go:214](../../../middleware/bodylimit/body_limit.go#L214)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

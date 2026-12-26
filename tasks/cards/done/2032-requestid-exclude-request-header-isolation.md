@@ -24,7 +24,7 @@ Outcome: 禁用请求头写入时调用生成器一次，原请求不被修改�
 
 选定 ID 会写入上下文与响应，只有配置开启时才复制注入请求头。 [middleware/requestid/request_id.go:32](../../../middleware/requestid/request_id.go#L32)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

@@ -38,7 +38,7 @@ Files:
 
 ClearBody 调用 bytes.Buffer.Reset，复用容量保留至 recorder 不可达。原注释说释放内存，迟到 worker 仍可持有对象。 [middleware/timeout/timeout.go:268](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/timeout/timeout.go#L268)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

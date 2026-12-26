@@ -24,7 +24,7 @@ Outcome: 异常中止的实际检查按注册身份和检查版本发布固定�
 
 组件先得到 healthy 快照，下一批 checker 提前退出。聚合返回 unhealthy，就绪变为 false，但同一 Tracker 的报告仍读取旧组件快照并返回 HTTP 200 和 healthy。报表消费者可能继续按健康处理。 [x/observability/ops/healthhttp/manager.go:266](../../../x/observability/ops/healthhttp/manager.go#L266)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

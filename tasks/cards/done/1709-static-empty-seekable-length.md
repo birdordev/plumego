@@ -35,7 +35,7 @@ Files:
 
 标准 seekable 与回退转发都涉及未知或零大小、媒体类型及 HEAD。 [router/static.go:278](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/router/static.go#L278)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

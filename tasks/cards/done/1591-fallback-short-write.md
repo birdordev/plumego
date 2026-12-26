@@ -22,7 +22,7 @@ Outcome: 公开 WriteError 验证详情编码错误和短写都能分类，终�
 
 - 检查号：21,22,23,38,46。证据状态：补证。
 - 错误详情失败会回退，短写也有单独测试；二者组合通过 errors.Join 返回。 [contract/response.go:141](../../../contract/response.go#L141)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

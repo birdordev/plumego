@@ -24,7 +24,7 @@ Outcome: 复用编码失败、部分写入与 Join 回归。两种错误可分�
 
 错误详情编码失败后再遇底层写入错误时走 Join 分支，需要同时验证返回的两类错误和提交次数。 [contract/response.go:143](../../../contract/response.go#L143)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 可选 ParentSpanID 在存入与读取时均独立复制，有无 Bagga
 
 追踪 carrier 已覆盖 baggage 独立性。ParentSpanID 可选且同时有指针读写，需与有无 Baggage 两种形状联合核对。 [contract/trace.go:79](../../../contract/trace.go#L79)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

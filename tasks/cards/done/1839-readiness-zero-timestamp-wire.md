@@ -24,7 +24,7 @@ Outcome: 序列化保留零时间及 false，按约定省略空原因和空组�
 
 Timestamp 不省略，已有非零偏移测试。零值是否需要应用层替换由调用方所有。 [health/readiness.go:13](../../../health/readiness.go#L13)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

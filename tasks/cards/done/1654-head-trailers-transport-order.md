@@ -24,7 +24,7 @@ Outcome: 真实 GET 接收 trailers，HEAD 保持空正文，尾字段和推断�
 
 路由经过有声明 trailers 的 HEAD 时跳过长度推断。需要确认真实 HTTP 传输可见头，以及原 handler 的尾字段不会作为普通管线头泄漏。 [router/dispatch.go:92](../../../router/dispatch.go#L92)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

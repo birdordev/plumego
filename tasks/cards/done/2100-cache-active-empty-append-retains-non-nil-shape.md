@@ -24,7 +24,7 @@ Outcome: 并排对活跃非 nil 空切片追加 nil 和显式空切片，原形�
 
 活跃值的空追加短路，区别新键归一化。 [store/cache/memory.go:429](../../../store/cache/memory.go#L429)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: Cache 的多字节键按字节限制，Get、Set、Exists 统一分类�
 
 缓存的长度检查在控制符检查以前。已有普通非法键，需多字节边界及 Get、Set、Exists 使用同一策略。 [store/cache/memory.go:139](../../../store/cache/memory.go#L139)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

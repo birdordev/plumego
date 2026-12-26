@@ -22,7 +22,7 @@ Outcome: 三轮 Build、Details、WriteError 基准记录了普通与命名切�
 
 证据状态为待补证。第 9 节检查号为 12,34,35,38,48。快路径和反射路径都有共享引用处理。相同净数据在普通容器与命名容器下的时间和分配差异缺少对照。 [contract/errors.go:489](../../../contract/errors.go#L489) [contract/errors.go:576](../../../contract/errors.go#L576) [contract/errors_test.go:17](../../../contract/errors_test.go#L17) [contract/write_bench_test.go:50](../../../contract/write_bench_test.go#L50)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

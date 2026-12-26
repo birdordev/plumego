@@ -22,7 +22,7 @@ Outcome: 对照已声明长度、未读、部分读和过量实际读，保持�
 
 - 检查号：18,20,35,39。证据状态：补证。
 - 实现按实际读取消耗限额，Content-Length 只是请求元数据。 [middleware/bodylimit/body_limit.go:49](../../../middleware/bodylimit/body_limit.go#L49)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

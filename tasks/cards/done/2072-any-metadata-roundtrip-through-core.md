@@ -24,7 +24,7 @@ Outcome: 新增 App.Any 的 DELETE 分派、命名反查和标签隔离断言，
 
 Any 提供 opts 转交路径，需确认其路由快照与命名反查同普通方法保持一致。 [core/routing.go:79](../../../core/routing.go#L79)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

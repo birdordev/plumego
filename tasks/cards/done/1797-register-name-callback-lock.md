@@ -24,7 +24,7 @@ Outcome: Name 回调移到 manager 锁外，发布前再检查关闭、空名和
 
 注册持 manager 写锁调用注入 checker.Name。合成 Name 同步读取 GetConfig 时注册不能完成，其他需要该锁的操作也会受阻。 [x/observability/ops/healthhttp/manager.go:158](../../../x/observability/ops/healthhttp/manager.go#L158)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

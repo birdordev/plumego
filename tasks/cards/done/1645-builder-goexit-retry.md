@@ -24,7 +24,7 @@ Outcome: 构建回调终止 goroutine 后未发布半成品，注册继续冻结
 
 现有 nil 返回和 panic 回归已通过。Goexit 会执行 defer，但没有公开入口的独立状态证据。 [core/http_handler.go:50](../../../core/http_handler.go#L50)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

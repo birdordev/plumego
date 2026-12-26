@@ -22,7 +22,7 @@ Outcome: 测量每字段预算的叠加成本，复用现有宽度测试验证�
 
 - 检查号：35,43,48。证据状态：补证。
 - 节点预算对每个顶层字段单独计算，存在多字段叠加成本。 [log/json.go:188](../../../log/json.go#L188)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

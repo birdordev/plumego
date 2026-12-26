@@ -283,7 +283,7 @@ Plumego is competitive with production frameworks:
 - **Startup:** Fast (no complex initialization)
 - **Scaling:** Tested to 10k requests/sec (real-world service metrics vary)
 
-See `docs/evidence/benchmarks/` for detailed comparisons.
+See `docs/baselines/benchmarks/` for detailed comparisons.
 
 ---
 

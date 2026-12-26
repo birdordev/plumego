@@ -22,7 +22,7 @@ Outcome: 根 logger 和衍生 logger 同步启动，逐行核对级别、消息�
 
 - 检查号：32,33,43,47。证据状态：补证。
 - 衍生 logger 共享输出锁，写入器可能分多次消费一行。 [log/json.go:165](../../../log/json.go#L165)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

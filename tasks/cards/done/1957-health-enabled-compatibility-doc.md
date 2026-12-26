@@ -24,7 +24,7 @@ Outcome: 公开注释和模块说明校对完毕，三组配置均执行显式�
 
 Config.Enabled 可以设为 true 或 false，两个构造配置都会执行显式检查。构造保存字段，Manager 未用它控制检查，现有字段也没有解释。 [x/observability/ops/healthhttp/manager.go:25](../../../x/observability/ops/healthhttp/manager.go#L25)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

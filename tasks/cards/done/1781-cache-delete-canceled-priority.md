@@ -24,7 +24,7 @@ Outcome: 删除通过入口检查并等待写边界时关闭与取消交叠，�
 
 删除含入口状态检查和写锁后的重查。需在可控制等待下确认取消优先级和计数。 [store/cache/memory.go:268](../../../store/cache/memory.go#L268)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

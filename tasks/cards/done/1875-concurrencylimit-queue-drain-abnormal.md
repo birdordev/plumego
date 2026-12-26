@@ -24,7 +24,7 @@ Outcome: 工作 handler 退出时归还 worker 和 queue 占位，排队和随�
 
 worker 和 queue 两个位置分别由 defer 归还。需验证有请求排队时 Goexit 后的移交与新周期准入。 [middleware/concurrencylimit/concurrency_limit.go:95](../../../middleware/concurrencylimit/concurrency_limit.go#L95)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 正常就绪轮询保留内外组名称及子错误，取消时合并 c
 
 Ready 检查已准备组并按注册顺序读取子组件。嵌套组遇到子错误时，错误链和后继 Ready 调用范围仍需联测。 [core/lifecycle_group.go:275](../../../core/lifecycle_group.go#L275)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

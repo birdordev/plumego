@@ -24,7 +24,7 @@ Outcome: 完成。先按磁盘修改时间排序，同值比较归档名时间�
 
 同一程序、主机、级别有三份轮换文件，文件名的分秒和纳秒可区分世代，磁盘修改时间被设为同值。保留一份时留下最早命名世代，后两份都被清理。真实文件系统发生频率未取证。 [log/glog_rotation.go:296](../../../log/glog_rotation.go#L296)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

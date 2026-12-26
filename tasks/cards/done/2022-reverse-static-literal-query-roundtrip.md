@@ -24,7 +24,7 @@ Outcome: 命名路由反查转义字面问号和井号，实际分派到该路�
 
 命名路由的静态段经 PathEscape，应用传回 URL 时仍应按原字面匹配。 [router/metadata.go:124](../../../router/metadata.go#L124)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

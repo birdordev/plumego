@@ -24,7 +24,7 @@ Outcome: 用合成时钟复现过期项清理与容量失败组合。未存入�
 
 上轮验证未过期值容量失败不变。本轮关注已过期项被移除后，新写入因预算失败。 [store/cache/memory.go:404](../../../store/cache/memory.go#L404)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 204/205 清理帧字段时保留追踪、应用和缓存头，且不写
 
 上一轮新增 204/205 帧清理，有独立真实 HTTP 和 recorder 测试。未组合应用头、请求 ID 和缓存头的保留。 [contract/response.go:31](../../../contract/response.go#L31)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

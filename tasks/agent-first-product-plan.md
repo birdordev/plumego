@@ -21,7 +21,7 @@
 | 阶段 | 本地可核查的结果 | 仍需取得的证据 |
 |---|---|---|
 | A1–A6 | [发布评估](../docs/release/READINESS.md)记录路径、安装矩阵和校验，A2–A5 已有独立应用验收 | 根模块与 CLI 的公开版本、跨平台安装及 latest 核对 |
-| B1、C1 | [独立应用验证](../docs/operations/agent-trials.md#独立应用升级与回退)覆盖固定版本、候选、回退，[实测批次](../docs/evidence/benchmarks/upgrade-7948b85a.jsonl)通过 make upgrade-review 核对 | 生产部署、真实供应商行为仍需在对应环境验收 |
+| B1、C1 | [独立应用验证](../docs/operations/agent-trials.md#独立应用升级与回退)覆盖固定版本、候选、回退，实测批次（本地 `.local/benchmarks/upgrade-7948b85a.jsonl`）通过 make upgrade-review 核对 | 生产部署、真实供应商行为仍需在对应环境验收 |
 | B2 | [配对评分](../docs/operations/agent-trials.md#配对调度和统计)统一首次评分与原始数据重算，保留历史校准数据 | 计量完整的 200 次真实运行和独立验收，不能从演练或历史校准推断节省比例 |
 | B3、C2 | [反馈汇总](../docs/operations/agent-trials.md#自愿反馈与本地汇总)区分首次独立交付、七天交接和留存，按同一需求核对试点意愿 | 五队授权反馈、30 天随访及同类需求的付费意愿 |
 
@@ -31,11 +31,11 @@
 
 ## 2026-12-25 复杂维护验收
 
-[统一交付门禁与复杂维护验证](../docs/evidence/benchmarks/maintenance-bceb7ee7.md)覆盖 30 份历史提交、5 对固定样本、独立负例及两个业务应用。历史复验和故障注入没有产生新的 Agent 样本。后续真实对照应固定维护任务、同一交付流程和计量口径，单列评测端门禁时间。
+[统一交付门禁与复杂维护验证](../docs/baselines/benchmarks/maintenance-bceb7ee7.md)覆盖 30 份历史提交、5 对固定样本、独立负例及两个业务应用。历史复验和故障注入没有产生新的 Agent 样本。后续真实对照应固定维护任务、同一交付流程和计量口径，单列评测端门禁时间。
 
 ## 2026-12-24 维护成本校准
 
-[15 对真实会话和两个独立应用升级](../docs/evidence/benchmarks/calibration-55bb473d.md)均通过验收。工程工具组在 12 对中更慢，15 对的命令输出均更多，缺少 Token 和费用数据。当前优先缩小默认阅读范围并复用已有验证结果。再次评估前应统一交付门禁并提高任务区分度，暂不宣称节约维护成本。
+[15 对真实会话和两个独立应用升级](../docs/baselines/benchmarks/calibration-55bb473d.md)均通过验收。工程工具组在 12 对中更慢，15 对的命令输出均更多，缺少 Token 和费用数据。当前优先缩小默认阅读范围并复用已有验证结果。再次评估前应统一交付门禁并提高任务区分度，暂不宣称节约维护成本。
 
 ## 2026-12-24 产品复评
 
@@ -66,7 +66,7 @@
 
 ### 产品收敛
 
-[稳定模块审查](../docs/evidence/stable-quality-review-193cbde0.md)覆盖 52 项检查、根门面和扩展依赖方向。[内部 HTTP 决策](../docs/concepts/internal-httputil-scope.md)保留内部响应记录器，移除无生产调用的 HTML 工具。CLI 帮助及运行入口共用注册信息，修复独立项目的依赖选择，发布脚本检查变更日志、版本和构建清单。当前仅完成本地演练，正式发布条件见[发布评估](../docs/release/READINESS.md)。
+[稳定模块审查](../docs/baselines/stable-quality-review-193cbde0.md)覆盖 52 项检查、根门面和扩展依赖方向。[内部 HTTP 决策](../docs/concepts/internal-httputil-scope.md)保留内部响应记录器，移除无生产调用的 HTML 工具。CLI 帮助及运行入口共用注册信息，修复独立项目的依赖选择，发布脚本检查变更日志、版本和构建清单。当前仅完成本地演练，正式发布条件见[发布评估](../docs/release/READINESS.md)。
 
 ### C2 存量项目验收
 

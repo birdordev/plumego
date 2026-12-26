@@ -22,7 +22,7 @@ Outcome: 受控底层写错误通过 gzip 写入返回，正文计数在输入�
 
 - 检查号：22,23,24,39。证据状态：补证。
 - 压缩启动路径和已启动路径返回写入数的方式不同，收尾还可能失败。 [middleware/compression/gzip.go:359](../../../middleware/compression/gzip.go#L359)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

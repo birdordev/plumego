@@ -24,7 +24,7 @@ Outcome: 受控并发 Clear 不改变已交付读取副本。清空后统计和�
 
 Clear 清空内部数据，Get 已复制给调用者的值仍可能被其它 goroutine 使用。 [store/cache/memory.go:308](../../../store/cache/memory.go#L308)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 真实 handler panic 结束首代，等待者得到 502。下一次同�
 
 结束时关闭等待信号并移除同键条目。一次异常结束和随后正常请求的代际切换仍需联测。 [middleware/singleflight/singleflight.go:356](../../../middleware/singleflight/singleflight.go#L356)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

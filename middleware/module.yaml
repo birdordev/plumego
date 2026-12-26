@@ -127,7 +127,7 @@ landing_zones:
 
 docs_sync_contract:
   on_api_change:
-    - docs/evidence/stable-api/snapshots/middleware-head.snapshot
+    - docs/baselines/stable-api/snapshots/middleware-head.snapshot
     - docs/modules/middleware/README.md
   on_behavior_change:
     - docs/modules/middleware/README.md

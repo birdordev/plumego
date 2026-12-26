@@ -24,7 +24,7 @@ Outcome: 显式零配置由 core 验证地址，与 New 使用默认配置的行
 
 门面分别提供 New 和显式 NewWithConfig。零值的行为依赖 core 的验证，不应由门面隐式填充。 [plumego.go:60](../../../plumego.go#L60)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 通过根门面创建 App、Prepare 后在嵌套组的 handler 读取�
 
 Param 将读取委托给稳定上下文，路由 matcher 负责发布。需在根门面装配的嵌套组上验证一次完整请求。 [plumego.go:73](../../../plumego.go#L73)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

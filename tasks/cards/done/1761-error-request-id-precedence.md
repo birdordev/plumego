@@ -24,7 +24,7 @@ Outcome: 显式合法错误 ID 优先，缺失或无效时使用请求 ID。错�
 
 WriteError 可能同时收到错误构造器与请求上下文中的关联 ID。前轮重点为普通响应。 [contract/response.go:114](../../../contract/response.go#L114)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

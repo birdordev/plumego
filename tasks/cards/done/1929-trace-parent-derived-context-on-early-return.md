@@ -24,7 +24,7 @@ Outcome: 合规 tracer 派生上下文继续保留父截止时间、取消、请
 
 Tracer 返回派生 Context，BeginTrace 在缺少完整 ID 时可用 span 回填。需联测先取消与继承短截止。 [middleware/internal/telemetry/helpers.go:89](../../../middleware/internal/telemetry/helpers.go#L89)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

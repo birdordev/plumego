@@ -24,7 +24,7 @@ Outcome: 导出复用规范参数错误拒绝非整数和超出 int 范围的分
 
 分页字面值不合法时导出仍返回 200，回退为 limit 50、offset 0，调用方无法发现参数拼写错误。和同入口的时间、状态字段处理不一致。 [x/observability/ops/healthhttp/history.go:101](../../../x/observability/ops/healthhttp/history.go#L101)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

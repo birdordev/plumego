@@ -24,7 +24,7 @@ Outcome: 空和非空 fan-out 的快照之间相互独立，Clear 不修改已�
 
 构造已覆盖 nil 过滤，需组合全空与含正常 collector 快照在 Clear 前后的归属。 [metrics/multi.go:82](../../../metrics/multi.go#L82)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

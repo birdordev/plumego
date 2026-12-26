@@ -161,7 +161,7 @@ go run main.go
 go test ./router ./core -run '^$' -bench 'Benchmark(Opt|AppServeHTTP)' -benchmem -count=3 -cpu=1,4,8
 ```
 
-[v1.1.0 对比结果](./docs/evidence/benchmarks/results-v1.1.0.md)对应已打标签的版本。
+[v1.1.0 对比结果](./docs/baselines/benchmarks/results-v1.1.0.md)对应已打标签的版本。
 高并发下的端到端延迟应通过业务负载测试测量。
 
 ## 当前状态
@@ -211,7 +211,7 @@ Plumego 使用 agent-first 控制面维护仓库：`docs/` 解释架构，`specs
 **遇到问题？**
 
 - [排障指南](./docs/start/troubleshooting.md)涵盖路由冻结、中间件顺序、JWT 错误和生命周期问题。
-- [性能基准](./docs/evidence/benchmarks/README.md)记录了发布版对比结果及复现方式。
+- [性能基准](./docs/baselines/benchmarks/README.md)记录了发布版对比结果及复现方式。
 
 **参与贡献？**
 

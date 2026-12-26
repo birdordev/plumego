@@ -24,7 +24,7 @@ Outcome: 取消的单项探测更新为 unhealthy 和零尝试次数，后来成
 
 模型接口显式接受 Context，宿主负责何时更新组件状态和聚合结果。 [health/core.go:24](../../../health/core.go#L24)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

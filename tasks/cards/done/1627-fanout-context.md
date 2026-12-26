@@ -22,7 +22,7 @@ Outcome: 验证 fan-out 子收集器见到原上下文取消，标签不受同�
 
 - 检查号：26,27,34,44。证据状态：补证。
 - 标签克隆已有测试，子收集器收到调用上下文与其取消状态需一起验证。 [metrics/multi.go:58](../../../metrics/multi.go#L58)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

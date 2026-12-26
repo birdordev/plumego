@@ -38,7 +38,7 @@ Files:
 
 上一轮修过 writeHealthResponse 的提交前编码，本端点仍忽略 WriteResponse 的失败。包含一个不可编码的人工详情时录得 200、零正文，调用方无法区分有效探测。 [x/observability/ops/healthhttp/handlers.go:129](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/x/observability/ops/healthhttp/handlers.go#L129)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

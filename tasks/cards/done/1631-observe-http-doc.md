@@ -22,7 +22,7 @@ Outcome: 模块文档明确 ObserveHTTP 只计数，NewHTTPRecord 构造带耗�
 
 - 检查号：6,16,44,52。证据状态：源码确认。
 - 模块说明把 ObserveHTTP 的采样形状和 BaseMetricsCollector 的聚合能力混写。默认收集器仅更新名称和错误计数，构建包含秒数的记录是 NewHTTPRecord 的职责。 [docs/modules/metrics/README.md:68](../../../docs/modules/metrics/README.md#L68)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

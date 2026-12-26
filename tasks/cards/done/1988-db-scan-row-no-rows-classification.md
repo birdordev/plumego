@@ -24,7 +24,7 @@ Outcome: ScanRow 区分无记录与 nil 输入，并保留 errors.Is 链。连�
 
 现有 TestScanRowNoRows 已检查包级错误。还需验证其与 nil *Row 的错误分类互斥，两种调用都不影响后继查询。 [store/db/sql.go:367](../../../store/db/sql.go#L367)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

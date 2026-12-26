@@ -24,7 +24,7 @@ Outcome: 补证零值和显式空元数据的形状。上传选项与文件的�
 
 PutOptions、File 和 FileStat 定义稳定数据形状。核对空 map 以及受支持的普通嵌套切片。 [store/file/types.go:57](../../../store/file/types.go#L57)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

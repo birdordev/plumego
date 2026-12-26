@@ -24,7 +24,7 @@ Outcome: 文本及 JSON 的 WithFields 复制顶层 map。嵌套数据仍由调�
 
 WithFields 合并顶层字段，但嵌套 map/slice 生命周期由消费和序列化时机决定。 [log/logger.go:110](../../../log/logger.go#L110)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

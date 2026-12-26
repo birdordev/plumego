@@ -24,7 +24,7 @@ Outcome: File 的两份快照各自拥有时间指针和常用元数据，零值
 
 File.Clone 复制可选时间指针。两次 clone 的修改是否独立于原 File 和对方，需与元数据一起验证。 [store/file/types.go:162](../../../store/file/types.go#L162)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

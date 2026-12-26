@@ -24,7 +24,7 @@ Outcome: PutOptions 和 File 的公开快照保留单份克隆内重复引用，
 
 文件存储公开类型承载 Metadata。不同字段引用同一普通切片时，出入所有权与别名保留是两个可观察属性。 [store/file/types.go:99](../../../store/file/types.go#L99)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

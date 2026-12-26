@@ -24,7 +24,7 @@ Outcome: 禁用请求头写回时，自定义生成值无效则回退到合规�
 
 EnsureRequestID 在自定义值不被接受时回退。禁止给请求副本写头时仍要对齐响应与 ctx。 [middleware/requestid/helpers.go:47](../../../middleware/requestid/helpers.go#L47)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

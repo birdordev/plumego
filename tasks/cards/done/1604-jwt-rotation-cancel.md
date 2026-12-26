@@ -22,7 +22,7 @@ Outcome: 阻塞轮换期间取消后继请求，并验证当前轮换释放后�
 
 - 检查号：26,28,31,32,40。证据状态：补证。
 - 轮换使用独占槽，阻塞和取消发生于调用外部持久化前后。 [security/jwt/keys.go:118](../../../security/jwt/keys.go#L118)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

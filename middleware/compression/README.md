@@ -30,6 +30,11 @@ app.Use(compression.Middleware(compression.DefaultConfig()))
 
 - The middleware ignores already-compressed content types (`image/*`, `video/*`, `application/gzip`, etc.).
 - `Content-Encoding: gzip` is set only when compression is actually applied.
+- Repeated `Accept-Encoding` lines are evaluated in order. An explicit gzip
+  preference takes priority over a wildcard. The last gzip entry wins.
+- Each middleware instance retains at most four idle compressors, capped by
+  `GOMAXPROCS` at construction. Active streams never wait for an idle slot.
+  Streams detach their destination on close. Failed streams are discarded.
 - There is no minimum-size threshold. A response that exceeds `MaxBufferBytes`
   before gzip starts is passed through; once gzip starts, later writes stay in
   the same compressed stream.

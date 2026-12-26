@@ -117,7 +117,7 @@ tasks:
     avoid:
       - reference/with-messaging
       - reference/with-gateway
-      - docs/evidence/stable-api/snapshots
+      - docs/baselines/stable-api/snapshots
 
   module_manifest:
     intent: Change module ownership, scope, test commands, or review guidance in module manifests.

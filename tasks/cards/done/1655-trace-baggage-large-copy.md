@@ -24,7 +24,7 @@ Outcome: 测量 2 项及 64 项 trace baggage 写入和读取成本，确认副�
 
 上下文写入与读取均复制 baggage，调用频率和字段数量共同影响分配。 [contract/trace.go:79](../../../contract/trace.go#L79)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 重叠批次的历史按完成顺序追加，旧批失败结果不回�
 
 内置 manager 有版本护栏，tracker 读取状态后还追加历史。需联合观察两次批量重叠。 [x/observability/ops/healthhttp/tracker.go:237](../../../x/observability/ops/healthhttp/tracker.go#L237)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

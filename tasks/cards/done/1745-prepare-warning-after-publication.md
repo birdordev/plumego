@@ -24,7 +24,7 @@ Outcome: 空路由警告的 panic 限制在诊断路径，直接 ServeHTTP 可�
 
 应用没有路由且注入 logger 的 Warn 抛 panic 时，首次 Prepare 抛出异常，同一个 App.Server 已可取到服务器，再次 Prepare 成功。 [core/http_handler.go:110](../../../core/http_handler.go#L110)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

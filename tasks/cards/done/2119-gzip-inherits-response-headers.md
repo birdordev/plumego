@@ -22,7 +22,7 @@ Outcome: gzip 协商路径继承外层响应头快照。原有编码仍采用原
 
 证据状态为已复现。第 9 节检查号为 6,17,23,24,34,39,45。启用 gzip 时，包装器从空私有 Header 开始。外层已声明 gzip 并交给下游写入预编码字节时，下游读不到外层头，输出经过第二次压缩，但对外仍只有一层编码声明。 [middleware/compression/gzip.go:453](../../../middleware/compression/gzip.go#L453) [middleware/compression/gzip.go:414](../../../middleware/compression/gzip.go#L414) [middleware/compression/gzip_test.go:708](../../../middleware/compression/gzip_test.go#L708)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

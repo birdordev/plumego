@@ -22,7 +22,7 @@ Outcome: 合成时间模拟墙钟落后且序号耗尽；时间追上后返回�
 
 - 检查号：14,16,29,35,48。证据状态：补证。
 - 回拨时固定 lastMs，序列耗尽后轮询等到墙钟推进。等待边界缺少独立预算数据。 [middleware/requestid/generator.go:87](../../../middleware/requestid/generator.go#L87)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

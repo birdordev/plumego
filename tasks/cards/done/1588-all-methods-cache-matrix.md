@@ -22,7 +22,7 @@ Outcome: 同一注册树核对 GET、显式 HEAD、GET 回退、Any、404 和排
 
 - 检查号：31,32,37,45。证据状态：补证。
 - 命中缓存按方法区分，405 的 Allow 走独立遍历。需在同一注册树运行整套对照。 [router/dispatch.go:203](../../../router/dispatch.go#L203)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

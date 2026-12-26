@@ -24,7 +24,7 @@ Outcome: 合法 sandbox 从空标记切换为带值再切回只留一个指令�
 
 Sandbox 同时支持生成纯标记和带值指令。重复构建时两个表示之间的替换顺序需确认。 [security/headers/headers.go:588](../../../security/headers/headers.go#L588)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

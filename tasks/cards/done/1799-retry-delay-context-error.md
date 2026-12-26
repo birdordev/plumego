@@ -24,7 +24,7 @@ Outcome: 退避中的取消返回 Context 原因，尝试数保持已执行次�
 
 合成检查失败后进入重试等待，取消 Context 时返回上一次 checker 错误。若取消在检查返回时已可见，则同一函数返回 Context 错误。 [x/observability/ops/healthhttp/manager.go:484](../../../x/observability/ops/healthhttp/manager.go#L484)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

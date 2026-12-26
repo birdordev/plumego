@@ -24,7 +24,7 @@ Outcome: 总量饱和期间无名显式错误仍递增错误数，无名记录�
 
 基础计数饱和修复已验证带名字路径，空名不应建立统计项。 [metrics/collector.go:145](../../../metrics/collector.go#L145)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

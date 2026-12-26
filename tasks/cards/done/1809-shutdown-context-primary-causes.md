@@ -24,7 +24,7 @@ Outcome: 日志回调 panic 不替换关停原始的取消或截止原因。
 
 回调保护已有截止回归。需比较调用者取消和已逝期限两类 Context。 [core/lifecycle.go:95](../../../core/lifecycle.go#L95)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

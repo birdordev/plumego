@@ -24,7 +24,7 @@ Outcome: 扩充原快照回归到两个中间件。修改输入切片尾项或�
 
 链条持有顺序，Snapshot 返回后调用方可改写切片。 [middleware/middleware.go:109](../../../middleware/middleware.go#L109)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

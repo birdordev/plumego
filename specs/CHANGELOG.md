@@ -16,7 +16,7 @@ Format: `## YYYY-MM-DD — <brief description>` followed by bullet points.
   to the correct sub-package.
 - `specs/gate-profiles.yaml` added: machine-readable gate profile definitions used
   by `plumego agents validate-diff` and `make validate-diff`.
-- `make bundle` now writes `.agent-bundle.yaml` with complete task execution context.
+- `make bundle` now writes `.local/agent-bundle.yaml` with complete task execution context.
 - `plumego generate endpoint|service|repo` added for canonical code scaffolding.
 
 ---

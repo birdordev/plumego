@@ -24,7 +24,7 @@ Outcome: 相同模式的打印清单依方法排序，反序注册、重复构�
 
 打印使用单独的排序快照。同一路径多方法时，注册输入顺序不应改变文档所示排序。 [router/metadata.go:203](../../../router/metadata.go#L203)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

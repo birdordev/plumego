@@ -24,7 +24,7 @@ Outcome: 重复路由名称的静态注册失败后，热动态路径、冷查�
 
 命名重复检查先于路由树变更。需在预热的动态路径旁注册冲突的静态前缀，检查失败后冷、热分派没有被污染。 [router/registration.go:102](../../../router/registration.go#L102)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

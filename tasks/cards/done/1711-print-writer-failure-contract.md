@@ -35,7 +35,7 @@ Files:
 
 入口只接受 io.Writer，API 无返回值。文档注明遇到首错误停止，需要确认中途失败的输出边界。 [router/metadata.go:203](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/router/metadata.go#L203)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

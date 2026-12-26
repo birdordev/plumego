@@ -24,7 +24,7 @@ Outcome: 命名通配符的 Unicode 和内部空段在冷、热路径都按原�
 
 反向路由只拒绝通配值的首尾斜杠，匹配器按原始后缀捕获。内部连续斜杠及 Unicode 编码组合需要往返验证。 [router/metadata.go:113](../../../router/metadata.go#L113)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

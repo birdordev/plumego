@@ -24,7 +24,7 @@ Outcome: 每个 JSON 字段编码回调每条记录一次。失败 sibling 使�
 
 JSON 针对单个 field 编码后存为 RawMessage。需要固定 custom marshaler 的调用次数，以及失败值隔离后其他字段仍完好。 [log/json.go:282](../../../log/json.go#L282)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

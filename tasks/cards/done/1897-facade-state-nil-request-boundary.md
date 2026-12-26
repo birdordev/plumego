@@ -24,7 +24,7 @@ Outcome: 根门面 Param 接受 nil 请求，并透传普通元数据中的参�
 
 门面对 router.Param 直接转发，已有路由与父同名覆盖验证。单独对照缺失请求、无参数和带 legacy 元数据的请求。 [plumego.go:73](../../../plumego.go#L73)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

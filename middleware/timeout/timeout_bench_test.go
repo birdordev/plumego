@@ -1,6 +1,7 @@
 package timeout
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -66,5 +67,17 @@ func BenchmarkTimeoutWithBodyWrite(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		w.Body.Reset()
 		handler.ServeHTTP(w, req)
+	}
+}
+
+func BenchmarkTimeoutCanceledParent(b *testing.B) {
+	h := Middleware(Config{Timeout: time.Second})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { b.Error("unexpected handler call") }))
+	ctx, cancel := context.WithCancel(b.Context())
+	cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+	w := httptest.NewRecorder()
+	b.ReportAllocs()
+	for b.Loop() {
+		h.ServeHTTP(w, req)
 	}
 }

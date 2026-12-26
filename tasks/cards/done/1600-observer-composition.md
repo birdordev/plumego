@@ -22,7 +22,7 @@ Outcome: 真实 router/timeout 装配中两个观察器各收到一次同样的�
 
 - 检查号：20,24,27,39,47。证据状态：补证。
 - 观测包装可通过路由上下文感知匹配结果，需要组合验证多个观测器获得一致路由标签。 [middleware/accesslog/accesslog.go:29](../../../middleware/accesslog/accesslog.go#L29)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

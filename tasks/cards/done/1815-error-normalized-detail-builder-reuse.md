@@ -24,7 +24,7 @@ Outcome: 复用 ErrorBuilder 生成的后续详情不修改早先快照及 JSON 
 
 每次 Build 归一化内部错误，支持容器复制。待核对修改 builder 与源数据时的相邻构建。 [contract/errors.go:353](../../../contract/errors.go#L353)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

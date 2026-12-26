@@ -24,7 +24,7 @@ Outcome: 含固定非 UTC 偏移的健康时间戳 JSON 往返保持纳秒与偏
 
 健康模型直接采用 time.Time 编码，需检查常规非 UTC 偏移的表示与 instant。 [health/core.go:32](../../../health/core.go#L32)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

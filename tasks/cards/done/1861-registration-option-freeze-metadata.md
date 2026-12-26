@@ -24,7 +24,7 @@ Outcome: 冻结发生在路由选项回调期间时，迟到的注册不会影�
 
 路由选项锁外执行。冻结可在该回调完成前发布，需在同一用例核对命名表、树及 405。 [router/registration.go:92](../../../router/registration.go#L92)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

@@ -22,7 +22,7 @@ Outcome: 文档明确每个非空名称保留到 Clear，推荐固定名称集�
 
 - 检查号：14,35,44,48。证据状态：源码确认。
 - Record 接受任意非空名称，每个新名称进入 NameBreakdown 并保留到 Clear。调用者把变化中的值作为名称时，内存与快照分配持续增长。 [metrics/collector.go:148](../../../metrics/collector.go#L148)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

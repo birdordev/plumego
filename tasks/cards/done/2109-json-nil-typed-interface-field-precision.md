@@ -24,7 +24,7 @@ Outcome: 一条 JSON 同时保留具名 uint64 最大值的十进制精度和显
 
 规范器分流类型化值与自定义编码。用无符号整数边界和普通空指针观察默认编码精度。 [log/json.go:209](../../../log/json.go#L209)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

@@ -186,7 +186,7 @@ node internal/tools/agent-pilot.mjs prepare /tmp/plumego-pair adoption-27ce pair
 node internal/tools/agent-pilot.mjs grade /tmp/plumego-pair
 ```
 
-使用新目录。pair 只生成租户隔离题的一对独立项目。按上文规则记录提交和预算。该模式允许无法采集的 tokens、cost 为 null。成功成本、成功 Token 消耗对应保留 null，targetMet 不做推断。正式套件仍要求完整计量。见[首次真实对照与升级记录](../evidence/benchmarks/adoption-27ce5eba.md)。
+使用新目录。pair 只生成租户隔离题的一对独立项目。按上文规则记录提交和预算。该模式允许无法采集的 tokens、cost 为 null。成功成本、成功 Token 消耗对应保留 null，targetMet 不做推断。正式套件仍要求完整计量。见[首次真实对照与升级记录](../baselines/benchmarks/adoption-27ce5eba.md)。
 
 ## 持续验证独立项目
 
@@ -222,7 +222,7 @@ metrics.json 中的 seconds 必须等于该会话首条命令开始至最后一�
 
 汇总中的 calls 表示命令执行次数，不含轮询等待。seconds 从首次命令开始至最后命令结束。checks 包含定向测试、门禁和差异预览，extraChecks 只表示首次之后的检查次数。checkMs 与 repeatGateMs 分别为检查命令和首次之后 make gates 命令的累计毫秒数，重叠时可能超过会话时长。重复运行可能包含修复后的必要复验，不能直接算作可节省的时间。
 
-withinBudgetPassed 只统计最终验收通过且观测未超限的次数，分母仍为每组全部任务。参阅[30 次独立会话与应用升级记录](../evidence/benchmarks/calibration-55bb473d.md)。
+withinBudgetPassed 只统计最终验收通过且观测未超限的次数，分母仍为每组全部任务。参阅[30 次独立会话与应用升级记录](../baselines/benchmarks/calibration-55bb473d.md)。
 
 ## 复杂维护与统一交付门禁
 

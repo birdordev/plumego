@@ -24,7 +24,7 @@ Outcome: 空相对路径命中嵌套组根，反向 URL 与匹配一致。显式
 
 RouteGroup 拼接前缀后继续传递 route options。空相对路径与正常子路径的匹配及 URL 同步值得单测。 [core/routing.go:154](../../../core/routing.go#L154)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 替换恰好填满缓存，超限写入不修改值或 TTL。越过原�
 
 容量判断会抵扣已有值，过期清理也会改变备选配额。需要记录替换恰到边界的正确计量。 [store/cache/memory.go:159](../../../store/cache/memory.go#L159)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

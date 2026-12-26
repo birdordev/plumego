@@ -24,7 +24,7 @@ Outcome: 只报告显式活动序列数的子收集器可与普通名称快照�
 
 聚合同时消费活动序列数和名称快照。子收集器仅报告序列数时需要核对合并结果。 [metrics/collector.go:221](../../../metrics/collector.go#L221)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

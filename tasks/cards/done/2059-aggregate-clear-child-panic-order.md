@@ -24,7 +24,7 @@ Outcome: 仅分析。第二子项抛异常时已完成的是第一个子项，�
 
 聚合清空按注入顺序独立发生，子收集器 panic 时的已执行状态需要与间歇读记录区分。 [metrics/multi.go:120](../../../metrics/multi.go#L120)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

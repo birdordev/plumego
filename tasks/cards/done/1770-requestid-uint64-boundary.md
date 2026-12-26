@@ -24,7 +24,7 @@ Outcome: 关联 ID 最大整数边界可逆，溢出、非法字母与错误长�
 
 解码乘加显式检查上界，随机生成的 ID 不保证命中精确边界。 [middleware/requestid/generator.go:222](../../../middleware/requestid/generator.go#L222)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

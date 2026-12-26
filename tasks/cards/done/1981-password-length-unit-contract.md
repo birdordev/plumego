@@ -24,7 +24,7 @@ Outcome: 用多字节合成输入确认普通 Hash 按字节计量。精确边�
 
 校验长度与强度策略位于不同入口，普通多字节输入尤其需要明确按何种单位处理。 [security/password/password.go:346](../../../security/password/password.go#L346)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

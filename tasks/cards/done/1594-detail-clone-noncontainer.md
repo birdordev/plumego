@@ -22,7 +22,7 @@ Outcome: 组合验证调用者所有的自定义编码对象与普通容器的�
 
 - 检查号：16,23,34,38。证据状态：补证。
 - JSON 容器被复制，自定义 marshal 值可能沿用对象所有权。 [contract/errors.go:240](../../../contract/errors.go#L240)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

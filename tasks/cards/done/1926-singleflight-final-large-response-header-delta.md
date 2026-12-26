@@ -24,7 +24,7 @@ Outcome: leader 超限仍完成完整成功响应；waiter 收到独立固定错
 
 捕获溢出不会限制 leader 输出，waiter 使用固定错误。需要联合核对预置的业务 Header 和不可回放的表示字段。 [middleware/singleflight/singleflight.go:537](../../../middleware/singleflight/singleflight.go#L537)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

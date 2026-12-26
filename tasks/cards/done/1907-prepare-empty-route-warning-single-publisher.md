@@ -24,7 +24,7 @@ Outcome: 第一发布者独自记录空路由告警。告警回调阻塞时，�
 
 无路由诊断在发布后执行。已覆盖日志 panic 后继续准备，但并发 ServeHTTP/Prepare 同时观察 handler 时，告警次数和返回状态仍需联测。 [core/http_handler.go:57](../../../core/http_handler.go#L57)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

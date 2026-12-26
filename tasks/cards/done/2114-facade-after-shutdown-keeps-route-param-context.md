@@ -24,7 +24,7 @@ Outcome: 门面装配参数路由后 Prepare、Shutdown，直接分派仍能从�
 
 门面保留路由参数便捷访问。核心已确认关闭后直接分派可用，将其和门面合并验证。 [plumego.go:73](../../../plumego.go#L73)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

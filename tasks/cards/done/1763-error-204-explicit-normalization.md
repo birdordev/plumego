@@ -24,7 +24,7 @@ Outcome: 以 200、204 或 205 携带错误均规范化成 500 和服务器分�
 
 错误状态规范化、错误类型默认值及 HTTP 写入相互独立，需验证几个合法成功状态作为错误输入的输出。 [contract/errors.go:715](../../../contract/errors.go#L715)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

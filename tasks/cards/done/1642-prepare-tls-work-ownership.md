@@ -24,7 +24,7 @@ Outcome: 4 个并发 TLS Prepare 仍只发布同一个服务器。基准测出�
 
 开始时仅快照已发布服务器和中间件构建状态，确认证书后才尝试构建。并发成功只会安装一个 server，但未完成的调用可各自做文件 I/O。 [core/http_handler.go:93](../../../core/http_handler.go#L93)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 克隆后更新期限及响应，副本按新的到期点分类，原�
 
 时间字段按值复制，响应体另做独立复制。核对改写副本期限后，实际完成校验对两份记录各用自己的状态。 [store/idempotency/store.go:93](../../../store/idempotency/store.go#L93)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

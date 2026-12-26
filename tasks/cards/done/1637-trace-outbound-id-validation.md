@@ -24,7 +24,7 @@ Outcome: 只从合法 trace 上下文或合法 span 元数据发布响应头。�
 
 BeginTrace 仅在上下文字段回退时检查 Valid，直接从 span 读取的非空值可进响应头，其格式可能与上下文有效性不同。输出依赖注入的 tracer。 [middleware/internal/telemetry/helpers.go:116](../../../middleware/internal/telemetry/helpers.go#L116)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

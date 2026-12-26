@@ -22,7 +22,7 @@ Outcome: 嵌套 MultiCollector 含单个收集器直通，第一条记录计入�
 
 证据状态为待补证。第 9 节检查号为 31,32,34,44,45,47。已有平面扇出标签隔离及逐收集器 Clear 测试。嵌套多收集器含单目标直通时，叶结点所有权和独立统计待组合验证。 [metrics/multi.go:20](../../../metrics/multi.go#L20) [metrics/multi.go:47](../../../metrics/multi.go#L47) [metrics/multi.go:75](../../../metrics/multi.go#L75) [metrics/concurrency_regression_test.go:97](../../../metrics/concurrency_regression_test.go#L97)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

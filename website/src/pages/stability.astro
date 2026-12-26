@@ -200,12 +200,14 @@ function badgeClass(status: string): string {
       </div>
       <pre class="hero-code__pre"><code><span class="hc-cm"># promotion evidence for x/websocket</span>
 <span class="hc-kw">module</span>: x/websocket
-<span class="hc-kw">base_ref</span>: <span class="hc-str">v0.1.0</span>
-<span class="hc-kw">head_ref</span>: <span class="hc-str">v0.2.0</span>
-<span class="hc-kw">snapshot_base</span>: docs/evidence/extension/snapshots/websocket-v0.1.0.json
-<span class="hc-kw">snapshot_head</span>: docs/evidence/extension/snapshots/websocket-v0.2.0.json
-<span class="hc-kw">api_diff</span>: <span class="hc-str">none</span>
-<span class="hc-kw">owner_signoff</span>: <span class="hc-str">true</span></code></pre>
+<span class="hc-kw">owner</span>: realtime
+<span class="hc-kw">current_status</span>: beta
+<span class="hc-kw">evidence_doc</span>: docs/baselines/extension/x-websocket.md
+<span class="hc-kw">api_snapshots</span>:
+  - docs/baselines/extension/snapshots/first-batch/x-websocket-head.snapshot
+  - docs/baselines/extension/snapshots/x-websocket/base.snapshot
+  - docs/baselines/extension/snapshots/x-websocket/head.snapshot
+<span class="hc-kw">owner_signoff</span>: <span class="hc-str">signed</span></code></pre>
     </div>
   </section>
 

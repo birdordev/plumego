@@ -35,7 +35,7 @@ Files:
 
 已有 typed nil 检查，值优先于指针且按深度优先遍历。共享分支和多实例候选需额外证据。 [contract/errors.go:398](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/contract/errors.go#L398)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

@@ -11,7 +11,7 @@
 - Promoted at `v0.2.0` after release-backed evidence showed no exported
   `x/observability/*` API changes across refs `d2c25c3` and `ec70358`, with
   `observability` owner sign-off recorded in
-  `docs/evidence/extension/x-observability.md`
+  `docs/baselines/extension/x-observability.md`
 
 ## Use this module when
 
@@ -100,7 +100,7 @@ lifecycle, configuration, and supporting record-buffer, window, test, feature,
 and DB insight packages have focused tests.
 
 The module is beta. The beta evidence in
-`docs/evidence/extension/x-observability.md` records two release refs, matching
+`docs/baselines/extension/x-observability.md` records two release refs, matching
 API snapshots, no exported API changes, and `observability` owner sign-off.
 Transport observability primitives remain in stable `middleware/*`; exporter
 and adapter wiring stays here.

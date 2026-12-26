@@ -96,7 +96,7 @@ func (r *BufferedResponseRecorder) Write(b []byte) (int, error) {
 	if !r.written {
 		r.WriteHeader(http.StatusOK)
 	}
-	if r.maxBytes > 0 && r.body.Len()+len(b) > r.maxBytes {
+	if r.maxBytes > 0 && len(b) > r.maxBytes-r.body.Len() {
 		r.overflow = true
 		return 0, http.ErrBodyNotAllowed
 	}

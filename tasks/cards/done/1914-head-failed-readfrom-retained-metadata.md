@@ -24,7 +24,7 @@ Outcome: HEAD 的 Reader 中途失败保留已消费字节及原始错误、内�
 
 ReadFrom 复用 Write 做长度和嗅探；已有普通 drain 和超额回归。中途读错误与首次字节嗅探组合待核对。 [router/dispatch.go:72](../../../router/dispatch.go#L72)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

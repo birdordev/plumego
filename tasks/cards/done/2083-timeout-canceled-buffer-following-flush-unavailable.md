@@ -24,7 +24,7 @@ Outcome: 确定性超时后下游 Flush 返回不支持，Write 返回 DeadlineE
 
 缓冲 writer 在超时后会拒绝正文。能力不可用的 Flush 与迟到正文组合需验证。 [middleware/timeout/timeout.go:241](../../../middleware/timeout/timeout.go#L241)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

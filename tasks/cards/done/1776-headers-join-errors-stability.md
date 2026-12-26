@@ -24,7 +24,7 @@ Outcome: 多项失败可共同报告，调用方按统一错误类别与规范�
 
 Validate 可 join 多项验证错误，map 迭代顺序并非稳定合同。调用方应依赖分类与规范名字。 [security/headers/headers.go:305](../../../security/headers/headers.go#L305)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

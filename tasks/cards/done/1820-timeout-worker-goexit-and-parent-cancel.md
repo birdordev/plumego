@@ -24,7 +24,7 @@ Outcome: 复用已有回归覆盖下游 Goexit，含 Context 取消与未取消�
 
 已有单独 Goexit 和取消矩阵；当 worker 没有普通返回且父取消先可见时，需验证响应归属。 [middleware/timeout/timeout.go:162](../../../middleware/timeout/timeout.go#L162)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

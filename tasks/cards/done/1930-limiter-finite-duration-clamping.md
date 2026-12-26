@@ -24,7 +24,7 @@ Outcome: 合成时钟下，超大等待值饱和到最大 Duration，普通 0.25
 
 已有测试覆盖有限速率和时间不倒序；尚需精确断言等待时间饱和点与正常截断边界。 [security/abuse/limiter.go:602](../../../security/abuse/limiter.go#L602)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

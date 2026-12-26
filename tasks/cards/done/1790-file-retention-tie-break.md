@@ -24,7 +24,7 @@ Outcome: 相同修改时间下，活动文件保留，各等级留存数量正�
 
 保留策略按修改时间排序，相同时间时无次序约定。文件系统时间粒度与程序文件名顺序需对照。 [log/glog_rotation.go:274](../../../log/glog_rotation.go#L274)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

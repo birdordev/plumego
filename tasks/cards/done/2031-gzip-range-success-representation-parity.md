@@ -24,7 +24,7 @@ Outcome: 回环验证 206 范围、长度、Vary 与未压缩正文一致。
 
 gzip 根据状态与响应头选择表示。核验实际回环部分内容中的长度、范围和字节。 [middleware/compression/gzip.go:414](../../../middleware/compression/gzip.go#L414)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

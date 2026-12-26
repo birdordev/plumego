@@ -24,7 +24,7 @@ Outcome: 组件健康 JSON 展平状态并始终包含 Enabled，空依赖沿用
 
 组件模型嵌入 HealthStatus，Enabled 即使为 false 也显式输出。需组合零值、有效状态和空依赖。 [health/core.go:40](../../../health/core.go#L40)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

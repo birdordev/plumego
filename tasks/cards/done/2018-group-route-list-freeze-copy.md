@@ -24,7 +24,7 @@ Outcome: 跨 Prepare 修改旧快照无影响，分组完整路径、方法、�
 
 App.Routes 直接暴露路由快照 API。需要从应用入口检验分组绝对路径和 Tags 的独立所有权。 [core/app.go:70](../../../core/app.go#L70)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

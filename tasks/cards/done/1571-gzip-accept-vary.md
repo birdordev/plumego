@@ -22,7 +22,7 @@ Outcome: 所有非升级变体合并 Accept-Encoding 和 Accept，保留已有 V
 
 - 检查号：6,24,39,45。证据状态：已复现。
 - 普通 Accept 得到 gzip 和 Vary: Accept-Encoding；SSE Accept 得到无编码响应，且完全没有 Vary。共享缓存无法据响应头区分这两个变体。 [middleware/compression/gzip.go:71](../../../middleware/compression/gzip.go#L71)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

@@ -22,7 +22,7 @@ Outcome: 临时请求派生探针确认父子都接收父取消信号，并分�
 
 证据状态为待补证。第 9 节检查号为 25,27,34,40,45。现有主体复制测试和 HTTP 适配测试分布在两个包。已有覆盖测试使用普通 context，父请求取消与两次派生请求附加主体叠加时的所有权和信号传播待核对。 [security/authn/authn.go:48](../../../security/authn/authn.go#L48) [security/authn/authn_test.go:1](../../../security/authn/authn_test.go#L1) [middleware/auth/auth.go:52](../../../middleware/auth/auth.go#L52)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

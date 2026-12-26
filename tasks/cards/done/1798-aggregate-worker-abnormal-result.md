@@ -24,7 +24,7 @@ Outcome: panic 和 Goexit 记录固定失败，缺失终态也令聚合未就绪
 
 组件已有健康快照时，后续 Check 调用 Goexit。worker 会归还配额并完成 WaitGroup，但未报告结果，聚合实际返回 healthy 且 Ready=true。后台回调 panic 也缺少本地隔离，后者仅由源码确认。 [x/observability/ops/healthhttp/manager.go:516](../../../x/observability/ops/healthhttp/manager.go#L516)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

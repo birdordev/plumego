@@ -24,7 +24,7 @@ Outcome: 原始配置标量与附加头改变后，已编译实例仍用旧值�
 
 编译阶段固化头值，构造装配与按请求输出之间需要快照证据。 [security/headers/headers.go:184](../../../security/headers/headers.go#L184)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

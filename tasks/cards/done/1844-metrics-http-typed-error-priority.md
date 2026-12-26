@@ -24,7 +24,7 @@ Outcome: HTTP 错误状态及显式 Error 合并计数，非 HTTP 记录不按�
 
 结构化记录可以带 Error，HTTP 观察还按状态判断。区分 err 和状态标记同时存在时的计数。 [metrics/collector.go:228](../../../metrics/collector.go#L228)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

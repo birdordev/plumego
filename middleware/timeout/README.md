@@ -48,3 +48,8 @@ recorder. The configured response and replay limits are unchanged.
 Buffered responses freeze ordinary headers at the first final WriteHeader or Write. Later ordinary header edits are ignored; declared trailers and TrailerPrefix values are replayed after the body.
 
 Route identity can pass through timeout buffering to outer observers. Publication is synchronized and never writes headers or body, including when downstream routing finishes after cancellation. Observations already completed before a late match retain their original path.
+
+An already canceled parent skips timer and worker creation. A buffer overrun
+drops the captured body immediately. On cancellation the request goroutine
+never clears storage still owned by a running handler. The worker discards
+its private body on exit if no result was handed off.

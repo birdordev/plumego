@@ -24,7 +24,7 @@ Outcome: HTTP Record 同时保留精确 Duration 和秒值，两条记录的标�
 
 HTTP record 同时保留整纳秒和秒浮点表示，字节不作为标签。需小数秒和零秒同时对照独立标签。 [metrics/collector.go:48](../../../metrics/collector.go#L48)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

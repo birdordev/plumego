@@ -22,7 +22,7 @@ Outcome: 构建状态由 App 互斥锁保护，外部构建器在锁外运行；
 
 - 检查号：20,28,33,36,47。证据状态：已复现。
 - 外层 Prepare 持有 serverPrepareMu 并在 handlerPrepareMu 内调用构建器，构建器重入 Prepare 时等待自身持有的锁。临时测试超时，栈停在 ensureServerPrepared；首次 ServeHTTP 也会进入同一构建路径。 [core/http_handler.go:34](../../../core/http_handler.go#L34)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

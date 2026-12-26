@@ -22,7 +22,7 @@ Outcome: 按 10、100、1000 条历史数据测量完整写入的耗时、分配
 
 - 检查号：29,35,41,48。证据状态：补证。
 - 每次写完整编码、同步与替换，当前审查未量化规模增加的成本。 [store/kv/persistence.go:166](../../../store/kv/persistence.go#L166)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

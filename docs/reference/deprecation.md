@@ -47,7 +47,7 @@ below.
 
 Promotion from `experimental` to `beta` requires evidence recorded in
 `specs/extension-beta-evidence.yaml` — see
-`docs/evidence/extension/BETA_EVIDENCE_TEMPLATE.md` and
+`docs/baselines/extension/BETA_EVIDENCE_TEMPLATE.md` and
 `docs/release/PROMOTION_CARD_TEMPLATE.md` for the workflow.
 
 ---
@@ -65,7 +65,7 @@ stable root:
 A new major version (e.g., v2) is the supported mechanism for breaking
 changes.
 
-Exported API baseline snapshots are recorded under `docs/evidence/stable-api/snapshots/`.
+Exported API baseline snapshots are recorded under `docs/baselines/stable-api/snapshots/`.
 They are review evidence for stable-root freeze work and are updated alongside
 each release.
 
@@ -165,7 +165,7 @@ None at v1.0.
 ## See Also
 
 - `docs/release/roadmap.md` — phased development plan
-- `docs/evidence/stable-api/README.md` — stable-root exported API baseline and snapshot regeneration
+- `docs/baselines/stable-api/README.md` — stable-root exported API baseline and snapshot regeneration
 - `docs/release/PRE_V1_RELEASE_CHECKLIST.md` — release gate evidence checklist
 - `docs/reference/extension-stability-policy.md` — criteria for promoting `x/*` modules from experimental to beta or ga
 - `<module>/module.yaml` — module owners, risk levels, and default validation

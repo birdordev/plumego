@@ -203,7 +203,7 @@ func runAgentsBundle(ctx *Context, args []string) error {
 	taskType := fs.String("task", "", "Task type from task-routing.yaml (e.g. http_endpoint, middleware, bugfix_triage)")
 	modulePath := fs.String("module", "", "Module path to work in (e.g. x/tenant, middleware, core)")
 	dir := fs.String("dir", ".", "Repository root directory")
-	output := fs.String("output", "", "Write bundle to file instead of stdout (e.g. .agent-bundle.yaml)")
+	output := fs.String("output", "", "Write bundle to file instead of stdout (e.g. .local/agent-bundle.yaml)")
 
 	positionals, err := parseInterspersedFlags(fs, args)
 	if err != nil {

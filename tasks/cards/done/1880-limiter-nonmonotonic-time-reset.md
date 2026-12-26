@@ -24,7 +24,7 @@ Outcome: 合成时钟回拨不会恢复已经消耗的令牌，Reset 与 RetryAf
 
 桶内 refill 时间不倒退，输出 Reset 还会读取第二次时钟。需要固定两次读的顺序与已消耗令牌。 [security/abuse/limiter.go:393](../../../security/abuse/limiter.go#L393)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

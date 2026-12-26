@@ -22,7 +22,7 @@ Outcome: macOS 和 Linux arm64 执行目录锁、跨进程互斥、进程退出�
 
 - 检查号：28,29,41,46,50。证据状态：补证。
 - 本机仅运行 darwin，三种平台锁实现仍需目标系统证据。 [store/kv/kv.go:89](../../../store/kv/kv.go#L89)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

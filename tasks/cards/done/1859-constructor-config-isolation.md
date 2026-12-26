@@ -24,7 +24,7 @@ Outcome: 两次默认配置和显式 logger 均保持每个 App 独立。
 
 公开配置按值返回，实际 logger 另由显式依赖选择。需验证独立构造在准备前后的默认值与诊断去向。 [core/config.go:39](../../../core/config.go#L39)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

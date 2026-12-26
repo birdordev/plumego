@@ -24,7 +24,7 @@ Outcome: 嵌套通配路由回读含百分号、空格和 Unicode 的后缀，�
 
 反向通配按段转义，分派使用已解码的 URL.Path。复杂但有效的文件名要保持参数值。 [router/metadata.go:118](../../../router/metadata.go#L118)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

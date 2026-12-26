@@ -24,7 +24,7 @@ Outcome: 同一父请求的两个 trace 快照保留各自采样值和 baggage�
 
 同一请求可派生多个追踪上下文；读取已复制 baggage，采样标志应只由对应快照决定。 [contract/trace.go:55](../../../contract/trace.go#L55)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

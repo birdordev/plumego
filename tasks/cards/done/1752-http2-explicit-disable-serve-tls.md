@@ -24,7 +24,7 @@ Outcome: 真实 TLS 请求观察到开关开启协商 HTTP/2、禁用协商 HTTP
 
 Server 准备将禁用映射为空 TLSNextProto；字段断言不能替代测试客户端的协议结果。 [core/http_handler.go:163](../../../core/http_handler.go#L163)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

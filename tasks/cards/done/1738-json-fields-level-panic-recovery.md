@@ -35,7 +35,7 @@ Files:
 
 编码器 panic 恢复和短写降级分别有证据。需要确认坏单字段不会让仍有效的应用记录消失。 [log/json.go:282](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/log/json.go#L282)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

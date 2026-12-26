@@ -24,7 +24,7 @@ Outcome: 记录空、少量和高基数快照读取分配，验证清空后旧�
 
 旧基准组合建表、读取和清空，无法单独回答读取快照成本。 [metrics/collector.go:169](../../../metrics/collector.go#L169)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

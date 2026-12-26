@@ -24,7 +24,7 @@ Outcome: Ready 回调 Goexit 后阶段释放，Stop 只执行一次，停止后 
 
 Ready 使用 defer 还原阶段。检验回调 runtime.Goexit 与正常 panic 的退出边界。 [core/lifecycle_group.go:289](../../../core/lifecycle_group.go#L289)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

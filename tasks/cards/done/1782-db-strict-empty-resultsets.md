@@ -24,7 +24,7 @@ Outcome: 复用已有空结果集、跨集第二行、迭代错误与关闭检�
 
 严格查询跨结果集寻找第二行，空集和迭代失败改变分类。 [store/db/sql.go:357](../../../store/db/sql.go#L357)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

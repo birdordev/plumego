@@ -100,3 +100,18 @@ func BenchmarkCompressionLargePayload(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkMultiLineNegotiation(b *testing.B) {
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header["Accept-Encoding"] = []string{"GZIP;q=0, deflate", "br, *;q=1"}
+	req.Header.Set("Connection", "Keep-Alive")
+	h := Middleware(DefaultConfig())(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	w := httptest.NewRecorder()
+	b.ReportAllocs()
+	for b.Loop() {
+		clear(w.Header())
+		h.ServeHTTP(w, req)
+	}
+}

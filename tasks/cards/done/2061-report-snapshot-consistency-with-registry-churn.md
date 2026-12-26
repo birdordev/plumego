@@ -24,7 +24,7 @@ Outcome: 仅分析。注入 Manager 在读取列表后注销组件，报告仍�
 
 报告分别获取组件名、整体健康和就绪，静态上可能跨版本。公开接口未承诺整体原子性。 [x/observability/ops/healthhttp/tracker.go:543](../../../x/observability/ops/healthhttp/tracker.go#L543)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

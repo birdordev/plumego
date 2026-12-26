@@ -24,7 +24,7 @@ Outcome: Flush 能力不支持时，已选状态按原纯文本路径提交，�
 
 无状态时拒绝 Flush 可回滚头；选定状态后会尝试提交旁路再 Flush。两类结果需各有验收。 [middleware/debug/debug_errors.go:226](../../../middleware/debug/debug_errors.go#L226)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

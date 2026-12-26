@@ -24,7 +24,7 @@ Outcome: 通道确认插入和删除完成后，旧快照仍独立，修改旧�
 
 snapshotKeys 在内部读取快照后按公开顺序返回。需在同步写入前后比较返回切片的所有权。 [store/kv/kv.go:294](../../../store/kv/kv.go#L294)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

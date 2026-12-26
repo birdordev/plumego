@@ -116,7 +116,12 @@ func Middleware(cfg Config) mw.Middleware {
 	buffers := sync.Pool{New: func() any { return internaltransport.NewBufferedResponse(cfg.MaxBufferBytes) }}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, cancel := context.WithTimeout(r.Context(), cfg.Timeout)
+			parent := r.Context()
+			if parent.Err() != nil {
+				writeContextError(w, r, parent)
+				return
+			}
+			ctx, cancel := context.WithTimeout(parent, cfg.Timeout)
 			defer cancel()
 
 			r = r.WithContext(ctx)
@@ -141,7 +146,7 @@ func Middleware(cfg Config) mw.Middleware {
 					if rec := recover(); rec != nil {
 						result.panicValue = rec
 					}
-					cfg.deliverTimeoutResult(ctx, done, responseDone, r, result)
+					tw.deliverTimeoutResult(done, responseDone, r, result)
 				}()
 				if ctx.Err() == nil {
 					next.ServeHTTP(tw, r)
@@ -150,14 +155,19 @@ func Middleware(cfg Config) mw.Middleware {
 			}()
 
 			var result timeoutHandlerResult
+			var received bool
 			select {
 			case result = <-done:
+				received = true
 			case <-ctx.Done():
 			}
 			// This is the response commitment point. Observed cancellation wins
 			// even when both select cases were ready. Only the receiver of a
 			// handler result may replay its buffer or handle its panic.
 			if ctx.Err() != nil {
+				if received {
+					tw.buffer.ClearBody()
+				}
 				writeContextError(w, r, ctx)
 				if result.panicValue != nil && cfg.OnPanic != nil {
 					cfg.reportLatePanic(r, result.panicValue)
@@ -203,10 +213,13 @@ func writeTimeoutError(w http.ResponseWriter, r *http.Request, status int, code,
 	internaltransport.WriteTransportError(w, r, status, code, message, nil)
 }
 
-func (cfg Config) deliverTimeoutResult(ctx context.Context, done chan<- timeoutHandlerResult, responseDone <-chan struct{}, r *http.Request, result timeoutHandlerResult) {
+func (tw *timeoutResponseWriter) deliverTimeoutResult(done chan<- timeoutHandlerResult, responseDone <-chan struct{}, r *http.Request, result timeoutHandlerResult) {
 	select {
 	case done <- result:
-	case <-ctx.Done():
+	case <-tw.ctx.Done():
+		// No receiver acquired the buffer. Only the finished worker can discard it.
+		tw.buffer.ClearBody()
+		cfg := tw.cfg
 		if result.panicValue != nil && cfg.OnPanic != nil {
 			// The request goroutine owns the response until it returns.
 			<-responseDone
@@ -232,9 +245,9 @@ type timeoutResponseWriter struct {
 	ctx                 context.Context
 	cfg                 Config
 	buffer              *internaltransport.BufferedResponse
-	writtenBytes        int64
-	contentLength       int64
+	remainingLength     int64
 	lengthParsed        bool
+	lengthExceeded      bool
 	overflow            bool
 	replayLimitExceeded bool // Whether the response exceeded the replay budget.
 }
@@ -268,18 +281,23 @@ func (w *timeoutResponseWriter) Write(p []byte) (int, error) {
 	// The first write fixes the final headers. Use their length for every
 	// subsequent write, including writes while replay has been abandoned.
 	w.buffer.WriteHeader(http.StatusOK)
-	w.writtenBytes += int64(len(p))
 	if !w.lengthParsed {
 		w.lengthParsed = true
-		w.contentLength = -1
+		w.remainingLength = -1
 		if raw := w.buffer.FinalHeader().Get("Content-Length"); raw != "" {
 			if length, err := strconv.ParseInt(raw, 10, 64); err == nil {
-				w.contentLength = length
+				w.remainingLength = length
 			}
 		}
 	}
-	if w.contentLength >= 0 && w.writtenBytes > w.contentLength {
-		return 0, http.ErrContentLength
+	if w.remainingLength >= 0 {
+		if int64(len(p)) > w.remainingLength {
+			w.lengthExceeded = true
+		}
+		if w.lengthExceeded {
+			return 0, http.ErrContentLength
+		}
+		w.remainingLength -= int64(len(p))
 	}
 
 	// If buffering was abandoned, discard later writes and let WriteTo emit the
@@ -288,8 +306,7 @@ func (w *timeoutResponseWriter) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 
-	currentSize := w.buffer.Len() + len(p)
-	if currentSize > w.cfg.MaxReplayBytes {
+	if len(p) > w.cfg.MaxReplayBytes-w.buffer.Len() {
 		w.replayLimitExceeded = true
 		w.buffer.ClearBody()
 		return len(p), nil
@@ -298,6 +315,7 @@ func (w *timeoutResponseWriter) Write(p []byte) (int, error) {
 	n, err := w.buffer.Write(p)
 	if err != nil {
 		w.overflow = true
+		w.buffer.ClearBody()
 	}
 	return n, err
 }

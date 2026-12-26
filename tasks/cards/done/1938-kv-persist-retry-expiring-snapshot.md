@@ -24,7 +24,7 @@ Outcome: 替换失败恢复旧值和原有绝对 TTL；重新写入后从磁盘�
 
 替换前失败恢复旧 map，旧 TTL 不应因恢复而延长。需结合合成时间和首次失败后的重试。 [store/kv/kv.go:154](../../../store/kv/kv.go#L154)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 根门面沿用路由参数优先顺序，未注册键返回空字符�
 
 门面直接调用 router.Param。旧用例仅覆盖单项命中和缺失。 [plumego.go:73](../../../plumego.go#L73)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

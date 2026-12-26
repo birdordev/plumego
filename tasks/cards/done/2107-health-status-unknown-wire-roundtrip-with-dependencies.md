@@ -24,7 +24,7 @@ Outcome: 未知状态与非空依赖 JSON 往返保留，已知与就绪判定�
 
 类型允许传输未知状态，但 IsReady 和 IsKnown 要关闭。 [health/core.go:68](../../../health/core.go#L68)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

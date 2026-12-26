@@ -24,7 +24,7 @@ Outcome: 内部文件后端禁用轮换时写入约 1 MiB 未累计。重新启�
 
 内部文件后端禁用 MaxSize 时跳过字节累计。重新启用后初始值如何和当前文件大小对齐，尚无独立验证。 [log/glog_rotation.go:95](../../../log/glog_rotation.go#L95)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 快照限长读取分清正常 EOF、超预算和底层错误，准确�
 
 快照通过限长 reader 读取。长度等于上限时，底层返回读取错误与正常 EOF 是不同输入。 [store/kv/persistence.go:98](../../../store/kv/persistence.go#L98)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 两种冻结前策略分别验证热路径，冻结后更新不会改�
 
 Freeze 后 SetMethodNotAllowed 忽略更新。已有状态位回归，需组合两种初始政策、已预热的 GET 和 HEAD 以及失败分派。 [router/router.go:185](../../../router/router.go#L185)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

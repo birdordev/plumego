@@ -22,7 +22,7 @@ Outcome: 保留顺序读取的兼容行为，文档明确不可 seek 时忽略 R
 
 - 检查号：6,17,24,37。证据状态：源码确认。
 - 可 seek 分支委托 ServeContent，原始复制分支只设置长度和 MIME，未处理日期条件。使用不可 seek 文件系统时，已有条件请求会按完整传输处理。 [router/static.go:280](../../../router/static.go#L280)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

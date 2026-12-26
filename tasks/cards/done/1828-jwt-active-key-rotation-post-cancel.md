@@ -24,7 +24,7 @@ Outcome: 通过受控存储区分发布前的取消与已提交后的取消。
 
 轮换含 key 记录与活动指针持久阶段，先前覆盖失败恢复。取消与发布同时发生需要明确状态。 [security/jwt/keys.go:105](../../../security/jwt/keys.go#L105)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

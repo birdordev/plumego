@@ -24,7 +24,7 @@ Outcome: 用 126/128/130 字节输入验证公开响应 request_id；超过限�
 
 请求 ID 的上限按字节，使用 UTF-8 并先 TrimSpace。 [contract/request_id.go:45](../../../contract/request_id.go#L45)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

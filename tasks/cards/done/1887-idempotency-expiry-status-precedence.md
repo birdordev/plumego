@@ -24,7 +24,7 @@ Outcome: 合成时钟验证恰好过期时按 ErrExpired 分类，请求标识�
 
 完成校验把时间、请求哈希和状态组合。需同一时钟矩阵确认恰在过期时的分类和已完成先后关系。 [store/idempotency/store.go:135](../../../store/idempotency/store.go#L135)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

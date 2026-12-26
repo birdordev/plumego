@@ -35,7 +35,7 @@ Files:
 
 匹配和 Allow 查询路径都经过归一化，先前验证重点为普通路径。 [router/dispatch.go:184](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/router/dispatch.go#L184)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

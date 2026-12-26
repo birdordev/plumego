@@ -24,7 +24,7 @@ Outcome: 完成。内置管理器的组件名与整体依赖共用一个注册�
 
 两轮均用受控 Manager 在第一次读取后注销组件，报告同时得到旧 Components 和无该组件的整体快照。内置路径也按三个公共读方法分别上锁，实际并发出现频率未测。 [x/observability/ops/healthhttp/tracker.go:562](../../../x/observability/ops/healthhttp/tracker.go#L562)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

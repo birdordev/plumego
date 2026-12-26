@@ -226,15 +226,25 @@ func (b *BaseMetricsCollector) GetStats() CollectorStats {
 		return emptyCollectorStats()
 	}
 
+	// Capture rollover and pending counts together. Only generic series
+	// need a map copy under the lock. HTTP-only collectors allocate after it.
 	b.mu.RLock()
-	defer b.mu.RUnlock()
-
 	stats := b.stats
-	stats.NameBreakdown = cloneBreakdown(stats.NameBreakdown)
+	httpRecords := b.httpRecords
 	total, errors := pendingHTTP(b.pending.Load())
+	var breakdown map[string]int64
+	if len(stats.NameBreakdown) > 0 {
+		breakdown = maps.Clone(stats.NameBreakdown)
+	}
+	b.mu.RUnlock()
+
+	if breakdown == nil {
+		breakdown = make(map[string]int64)
+	}
+	stats.NameBreakdown = breakdown
 	stats.TotalRecords = addCounterSaturated(stats.TotalRecords, total, math.MaxInt64)
 	stats.ErrorRecords = addCounterSaturated(stats.ErrorRecords, errors, math.MaxInt64)
-	if count := addCounterSaturated(b.httpRecords, total, math.MaxInt64); count != 0 {
+	if count := addCounterSaturated(httpRecords, total, math.MaxInt64); count != 0 {
 		stats.NameBreakdown[MetricHTTPRequest] = count
 	}
 	stats.ActiveSeries = normalizedActiveSeries(stats)
@@ -261,13 +271,6 @@ func (b *BaseMetricsCollector) ensureInitializedLocked() {
 	if b.stats.StartTime.IsZero() {
 		b.stats.StartTime = time.Now()
 	}
-}
-
-func cloneBreakdown(breakdown map[string]int64) map[string]int64 {
-	if breakdown == nil {
-		return make(map[string]int64)
-	}
-	return maps.Clone(breakdown)
 }
 
 func emptyCollectorStats() CollectorStats {

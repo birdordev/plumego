@@ -183,7 +183,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.base.sha }}
-          path: .baseline
+          path: .local/baseline
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
@@ -192,12 +192,19 @@ jobs:
         with:
           node-version: 24
       - name: Compare alternating samples
-        run: make performance BASE_DIR=.baseline > performance.json
+        id: micro
+        run: make performance BASE_DIR=.local/baseline > /dev/null
+      - name: Compare fixed-rate HTTP latency and server GC
+        if: "!cancelled() && steps.micro.outcome != 'skipped'"
+        run: make performance-tail BASE_DIR=.local/baseline > /dev/null
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: performance-comparison
-          path: performance.json
+          include-hidden-files: true
+          path: |
+            .local/benchmarks/performance.json
+            .local/benchmarks/performance-tail.json
 
   benchmark-quality-gates:
     if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'benchmark')
@@ -220,20 +227,22 @@ jobs:
         working-directory: reference/benchmark
         run: |
           set -euo pipefail
-          go test -bench=. -benchmem -benchtime=300ms -count=3 -timeout 300s ./... 2>&1 | tee benchmark.txt
+          mkdir -p ../../.local/benchmarks
+          go test -bench=. -benchmem -benchtime=300ms -count=3 -timeout 300s ./... 2>&1 | tee ../../.local/benchmarks/benchmark.txt
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: framework-benchmarks
-          path: reference/benchmark/benchmark.txt
+          include-hidden-files: true
+          path: .local/benchmarks/benchmark.txt
 
       - name: Comment benchmark results
         uses: actions/github-script@v9
         with:
           script: |
             const fs = require("fs");
-            const output = fs.readFileSync("reference/benchmark/benchmark.txt", "utf8");
+            const output = fs.readFileSync(".local/benchmarks/benchmark.txt", "utf8");
             const body = [
               "### Plumego benchmark results",
               "",

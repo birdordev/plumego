@@ -24,7 +24,7 @@ Outcome: 真实路由经底层短写时访问日志记录匹配模板、名称�
 
 访问日志和 tracing 都经公共遥测助手，但组合读取路由模板与实际写入字节需单独验证。 [middleware/accesslog/accesslog.go:23](../../../middleware/accesslog/accesslog.go#L23)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

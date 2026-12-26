@@ -24,7 +24,7 @@ Outcome: 新候选仍使用原命名格式，旧式归档参与保留淘汰，�
 
 归档保留依赖文件名解析与活动链接保护。若 2009 引入新候选命名，应核验旧式文件与新式文件一起处理。 [log/glog_rotation.go:303](../../../log/glog_rotation.go#L303)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

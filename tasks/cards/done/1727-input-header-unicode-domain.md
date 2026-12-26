@@ -35,7 +35,7 @@ Files:
 
 通用 header 校验供配置与请求适配，并不定义整个协议解析。 [security/input/input.go:120](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/security/input/input.go#L120)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

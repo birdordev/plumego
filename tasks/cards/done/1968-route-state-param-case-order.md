@@ -24,7 +24,7 @@ Outcome: 参数名区分大小写，回收 RouteState 后派生 Context 仍保�
 
 RouteState 将参数存入紧凑区域，公开读取匹配 name。大小写不同的两个参数是否各自保持独立需要明确。 [contract/context_core.go:45](../../../contract/context_core.go#L45)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

@@ -22,7 +22,7 @@ Outcome: 明确回调终止调用 goroutine 会中断当轮清理，验证重试
 
 - 检查号：28,29,30,36。证据状态：源码确认。
 - 回调直接终止当前 goroutine 时 recover 无异常值，stopPending 循环随栈退出，后续待清理项要靠另一次 Stop。当前文档只精确处理 panic 与错误。 [core/lifecycle_group.go:265](../../../core/lifecycle_group.go#L265)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

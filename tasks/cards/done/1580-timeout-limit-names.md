@@ -22,7 +22,7 @@ Outcome: 重命名私有字段为 replayLimitExceeded，保留两个缓冲限制
 
 - 检查号：9,10,16,23。证据状态：源码确认。
 - 超过回放预算时丢弃后续写入并返回结构化 500，bypassUsed 容易被理解为透传。 [middleware/timeout/timeout.go:219](../../../middleware/timeout/timeout.go#L219)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

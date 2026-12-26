@@ -24,7 +24,7 @@ Outcome: 预备 Server.Handler 与 App.ServeHTTP 保留调用者 context 值和�
 
 Server 返回准备好的 HTTP handler。调用标准入口时应保留自定义 context 值和取消语义。 [core/lifecycle.go:59](../../../core/lifecycle.go#L59)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

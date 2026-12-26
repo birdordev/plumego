@@ -24,7 +24,7 @@ Outcome: 仅 Meta 编码失败时保留已有头和未提交状态，后续成�
 
 成功包体与元数据一起编码。元数据失败时应保留外层处理错误的机会。 [contract/response.go:56](../../../contract/response.go#L56)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

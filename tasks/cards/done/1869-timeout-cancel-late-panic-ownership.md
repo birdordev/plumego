@@ -24,7 +24,7 @@ Outcome: 父 Context 取消先决定响应归属。下游迟到 panic 仅触发�
 
 迟到的 panic 走独立诊断回调。父取消已选定响应后，应核对 panic 不再提交状态，回调只执行一次。 [middleware/timeout/timeout.go:204](../../../middleware/timeout/timeout.go#L204)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

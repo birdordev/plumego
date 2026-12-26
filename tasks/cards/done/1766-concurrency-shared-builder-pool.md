@@ -24,7 +24,7 @@ Outcome: 同一并发限制 builder 的两套 handler 共享许可，独立构�
 
 并发信号量在 builder 外层创建，重复安装共享资源。该行为是否被清楚记录需通过两个处理器核对。 [middleware/concurrencylimit/concurrency_limit.go:54](../../../middleware/concurrencylimit/concurrency_limit.go#L54)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

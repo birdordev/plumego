@@ -24,7 +24,7 @@ Outcome: 同一清理同时约束年龄和备份数，当前 writer 与仍被活
 
 已发布链接和当前 writer 排除先于年龄过滤。年龄与备份数量同时启用时，需要验证两类清理各自的边界。 [log/glog_rotation.go:264](../../../log/glog_rotation.go#L264)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

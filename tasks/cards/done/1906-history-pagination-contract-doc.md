@@ -24,7 +24,7 @@ Outcome: 公开文档写明 1–100、50 默认页宽和负偏移归零；测试
 
 说明只写了整数和缺省值的处理；实现把 1–100 以外的 limit 归为 50，负 offset 归为 0。现有描述无法直接推导边界行为。 [x/observability/ops/healthhttp/tracker.go:581](../../../x/observability/ops/healthhttp/tracker.go#L581)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

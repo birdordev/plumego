@@ -24,7 +24,7 @@ Outcome: 小可见集合使用局部数组，超过阈值后一次分配，扣�
 
 已文档化的过期条目为保留分类而留存。KeysContext 按全量条目预分配，即使可见集合为空；重复读取会承担已过期历史的分配成本。 [security/jwt/keystore_memory.go:105](../../../security/jwt/keystore_memory.go#L105)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

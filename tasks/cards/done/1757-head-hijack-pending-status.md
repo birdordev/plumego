@@ -24,7 +24,7 @@ Outcome: HEAD 已选状态后成功接管时不发送 HTTP 状态或正文，失
 
 HEAD 在返回前延迟提交，成功接管和拒绝接管的归属需和普通状态路径对照。 [router/dispatch.go:147](../../../router/dispatch.go#L147)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

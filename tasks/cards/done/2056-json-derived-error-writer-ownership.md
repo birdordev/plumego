@@ -24,7 +24,7 @@ Outcome: JSON 子级和孙级分别写普通与错误输出，每行独立解码
 
 JSON 派生 logger 共享底层写入锁并按级别选 writer。 [log/json.go:396](../../../log/json.go#L396)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

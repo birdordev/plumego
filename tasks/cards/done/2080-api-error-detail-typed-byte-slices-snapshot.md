@@ -24,7 +24,7 @@ Outcome: 具名字节切片在 Builder 与 Details 两端独立复制，编码�
 
 反射分支涉及带类型名的切片。用可编码的具名 []byte 检查 Builder 输入和 Details 输出隔离。 [contract/errors.go:612](../../../contract/errors.go#L612)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

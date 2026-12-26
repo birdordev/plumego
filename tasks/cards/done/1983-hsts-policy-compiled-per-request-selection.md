@@ -24,7 +24,7 @@ Outcome: 重复使用编译后的策略时，本地 HTTPS 请求获得 HSTS，�
 
 Compile 预生成配置内容，Apply 每次判断请求是否 HTTPS。共享策略复用时应确认没有跨请求残留。 [security/headers/headers.go:184](../../../security/headers/headers.go#L184)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

@@ -11,7 +11,7 @@ summary: Static and embedded frontend serving helpers for explicit mounting.
 # - current-head snapshots and gates are development evidence only
 # - two consecutive minor release refs without exported x/frontend API churn
 # - frontend owner sign-off
-# - passing repository release gate from the final candidate release state; current head gate evidence is recorded in docs/evidence/extension/x-frontend.md
+# - passing repository release gate from the final candidate release state; current head gate evidence is recorded in docs/baselines/extension/x-frontend.md
 
 entrypoint_reads:
   - AGENTS.md

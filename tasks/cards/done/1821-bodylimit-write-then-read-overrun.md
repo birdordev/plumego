@@ -24,7 +24,7 @@ Outcome: 超限后保留已提交的成功头和正文前缀，Flush 返回超�
 
 现有卡处理被阻断的 Write。部分响应已经发送时，Flush 与底层计数仍需组合作证。 [middleware/bodylimit/body_limit.go:118](../../../middleware/bodylimit/body_limit.go#L118)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

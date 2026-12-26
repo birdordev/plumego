@@ -413,7 +413,7 @@ func checkStableSnapshots(repoRoot, modulePath string, out io.Writer) error {
 		if root == "core" || root == "router" {
 			pattern = "./" + root
 		}
-		baselinePath := filepath.Join(repoRoot, "docs", "evidence", "stable-api", "snapshots", root+"-head.snapshot")
+		baselinePath := filepath.Join(repoRoot, "docs", "baselines", "stable-api", "snapshots", root+"-head.snapshot")
 		baseline, err := readSnapshot(baselinePath)
 		if err != nil {
 			return err

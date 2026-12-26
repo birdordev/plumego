@@ -35,7 +35,7 @@ Files:
 
 已看清自有和借用 Stop 约定；多个 guard 共用一个 limiter 的清理行为需交叉验证。 [middleware/abuseguard/abuse_guard.go:150](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/abuseguard/abuse_guard.go#L150)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

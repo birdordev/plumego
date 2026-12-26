@@ -35,7 +35,7 @@ Files:
 
 单目标不包裹并直接返回，有别于多目标复制。自定义子收集器可持有它收到的 labels，所以构造的返回语义应可验证。 [metrics/multi.go:42](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/metrics/multi.go#L42)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

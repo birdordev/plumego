@@ -24,7 +24,7 @@ Outcome: 记录 31、32、33 个有效条目时的基准，核对取消、排除
 
 刚切换的小数组策略已有 0、32 和全有效基准。33 条可见键混合大量过期项处在分配切换点。 [security/jwt/keystore_memory.go:105](../../../security/jwt/keystore_memory.go#L105)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

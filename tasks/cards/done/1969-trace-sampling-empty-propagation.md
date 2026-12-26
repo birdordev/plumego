@@ -24,7 +24,7 @@ Outcome: 有效且未采样的 trace 保持传播，附加字段已与输入 map
 
 有 trace ID 和 span ID 的无采样上下文仍可有效。显式无采样及附加字段的克隆需要通过公共接口核对。 [contract/trace.go:29](../../../contract/trace.go#L29)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

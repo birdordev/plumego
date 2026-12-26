@@ -35,7 +35,7 @@ Files:
 
 group 名下共享根状态，冻结的双向可见性可能影响已登记的 group 句柄。 [router/router.go:213](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/router/router.go#L213)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

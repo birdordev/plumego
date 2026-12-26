@@ -24,7 +24,7 @@ Outcome: QueryRowContext 返回延迟行，取消在 Scan 时保留底层原因�
 
 sql.Row 可能到 Scan 才返回错误，函数无法在包装时获得所有错误。 [store/db/sql.go:246](../../../store/db/sql.go#L246)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

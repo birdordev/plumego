@@ -24,7 +24,7 @@ Outcome: 已说明。App.URL 链接 Router.URL 的参数契约，新增斜线和
 
 App.URL 转发全部参数给 Router.URL。现有注释只列不存在、缺参和空参数，遗漏键必须成对及斜线约束。 [core/routing.go:42](../../../core/routing.go#L42)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

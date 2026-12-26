@@ -24,7 +24,7 @@ Outcome: 完成。明确已配置管理器的批次调用历史与组件尝试�
 
 上轮受控探针确认关闭后再调用批检查增加一条不可用历史，回调和计数保持原值。公开注释只描述执行检查，缺少零次尝试的历史口径。 [x/observability/ops/healthhttp/tracker.go:253](../../../x/observability/ops/healthhttp/tracker.go#L253)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

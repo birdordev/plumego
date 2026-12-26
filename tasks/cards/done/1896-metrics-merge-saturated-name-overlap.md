@@ -24,7 +24,7 @@ Outcome: 三路合法子统计对同名项保持累加饱和，独立名称精�
 
 现有回归覆盖两个子统计在饱和上下界及独立名。需验证第三个子统计在饱和后继续提供同名及别的名称。 [metrics/multi.go:101](../../../metrics/multi.go#L101)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

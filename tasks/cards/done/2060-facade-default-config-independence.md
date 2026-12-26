@@ -24,7 +24,7 @@ Outcome: 两份门面配置独立，用改过的配置构造的 server 采用新
 
 门面配置函数映射到 core。需要在门面层核验修改一种默认配置不会污染后续应用。 [plumego.go:38](../../../plumego.go#L38)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 已修复。基础计数达到上限后饱和，其他名称仍增长�
 
 将同包测试计数预置到 int64 上限，再用公开 Record 记录一项失败。直接和聚合统计的总数、错误数与名称计数均回绕为最小负值，违反非负契约。生产到达上界的概率未取证。 [metrics/collector.go:150](../../../metrics/collector.go#L150)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

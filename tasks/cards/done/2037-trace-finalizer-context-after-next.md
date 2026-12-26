@@ -24,7 +24,7 @@ Outcome: 派生上下文保留父取消与期限。进入下游时还未结束 s
 
 Tracing 从 tracer 接手派生上下文，结束回调应围绕同一条请求执行。 [middleware/tracing/tracing.go:37](../../../middleware/tracing/tracing.go#L37)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

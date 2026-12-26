@@ -22,7 +22,7 @@ Outcome: 真实 HTTP HEAD 通过两层 Unwrap 转发 Flush，保留最终头且�
 
 - 检查号：17,23,24,37。证据状态：补证。
 - HEAD 已有单层 Flush/劫持回归，组合 ResponseController 和真实传输的边界仍需核对。 [router/dispatch.go:116](../../../router/dispatch.go#L116)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

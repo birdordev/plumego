@@ -24,7 +24,7 @@ Outcome: 合法来值且关闭请求头写回时，生成器零调用，相关 I
 
 已有用户传入的合法关联标识时应避免生成副作用。 [middleware/requestid/helpers.go:47](../../../middleware/requestid/helpers.go#L47)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

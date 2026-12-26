@@ -24,7 +24,7 @@ Outcome: 同一 ServeContent 夹具中核对 gzip、304、Range 206 和 HEAD，�
 
 Range 与 bodyless 已分开覆盖，需要同一真实 handler 的条件请求对照。 [middleware/compression/gzip.go:414](../../../middleware/compression/gzip.go#L414)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

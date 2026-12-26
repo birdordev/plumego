@@ -24,7 +24,7 @@ Outcome: 配置保留间隔值，模块说明明确周期调度及触发操作�
 
 Config 暴露 HealthCheckInterval，Manager 中没有消费此字段的周期调度。设置该字段不等于自动检查，容易误判缓存新鲜度。 [x/observability/ops/healthhttp/manager.go:29](../../../x/observability/ops/healthhttp/manager.go#L29)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 明确 Output 和 ErrorOutput 的同步写入约束。诊断走独立 s
 
 Output.Write 通过同一 logger 记录写入诊断时，外层持有与衍生 logger 共享的写锁，内层再次等待该锁。两秒隔离测试超时，堆栈定位到相同日志入口。 [log/json.go:165](../../../log/json.go#L165)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

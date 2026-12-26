@@ -24,7 +24,7 @@ Outcome: 204 与 205 均只提交一次，用户编码器零调用，普通头�
 
 204 与 205 对内容相关头处理不同，现有测试覆盖部分组合。 [contract/response.go:22](../../../contract/response.go#L22)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

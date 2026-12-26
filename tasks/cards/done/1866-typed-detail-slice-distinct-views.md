@@ -24,7 +24,7 @@ Outcome: 同源有类型切片视图保持各自长度，详情变更不会污�
 
 现有回归覆盖重复共享容器。还需组合起始地址相同但长度不同的两个可序列化切片视图。 [contract/errors.go:593](../../../contract/errors.go#L593)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

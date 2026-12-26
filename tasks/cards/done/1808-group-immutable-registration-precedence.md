@@ -24,7 +24,7 @@ Outcome: 冻结后持有的旧 RouteGroup 仍先检查冻结状态，包括空 h
 
 App 和 Group 有对应注册边界，保留的 group 句柄跨冻结需要与根操作对照。 [core/routing.go:154](../../../core/routing.go#L154)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

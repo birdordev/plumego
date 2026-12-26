@@ -24,7 +24,7 @@ Outcome: Static 和 StaticFS 在固定 If-Range 日期下均返回同一 206 和
 
 两个文件入口最终调用同一内容写入路径。范围请求的日期匹配与不匹配对照尚需独立观察。 [router/static.go:271](../../../router/static.go#L271)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

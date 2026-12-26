@@ -24,7 +24,7 @@ Outcome: 文件快照时间指针独立，显式零时间在克隆后保留，�
 
 File.Clone 独立复制可选时间戳。对指针字段做和 Metadata 不同的所有权断言。 [store/file/types.go:162](../../../store/file/types.go#L162)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

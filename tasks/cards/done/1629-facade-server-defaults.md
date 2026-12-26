@@ -22,7 +22,7 @@ Outcome: GoDoc 以 core.DefaultConfig 为默认值来源，保留既有构造和
 
 - 检查号：3,6,14,16,52。证据状态：补证。
 - 门面 GoDoc 抄录了核心的固定默认值子集，容易跟随 core 变更漂移。 [plumego.go:37](../../../plumego.go#L37)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

@@ -22,7 +22,7 @@ Outcome: 复用多目的地短写和诊断限次测试，文本日志在文件�
 
 - 检查号：22,30,43,46。证据状态：补证。
 - 文本写入可能应用多个目的地，主目的地出现短写时需明确另一目的地结果。 [log/glog_writer.go:255](../../../log/glog_writer.go#L255)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

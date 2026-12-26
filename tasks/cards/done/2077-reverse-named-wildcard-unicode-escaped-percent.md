@@ -24,7 +24,7 @@ Outcome: 复用具名通配反查回归。非 ASCII 和字面百分号路径完�
 
 反查逐段 escape 并保留路径分隔符。针对包含字面百分号和非 ASCII 的常规名称补往返证据。 [router/metadata.go:113](../../../router/metadata.go#L113)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

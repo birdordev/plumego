@@ -24,7 +24,7 @@ Outcome: 访问日志保留入站路径，另记录 writer 发布的 route。请
 
 访问日志在观察阶段读请求与 recorder；需区分入站可公开字段和响应结束才有的信息。 [middleware/accesslog/accesslog.go:23](../../../middleware/accesslog/accesslog.go#L23)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

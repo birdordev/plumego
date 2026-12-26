@@ -24,7 +24,7 @@ Outcome: 已建立三条空闲连接的 SQL 池可缩至一个打开和空闲连
 
 ApplyConfig 分开设置 open 与 idle 参数。收缩上限时，调用者能观察到的池统计应与当前契约一致。 [store/db/sql.go:189](../../../store/db/sql.go#L189)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

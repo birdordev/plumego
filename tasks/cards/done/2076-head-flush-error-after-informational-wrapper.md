@@ -24,7 +24,7 @@ Outcome: 回归验证 103 后的 Flush 拒绝不会提交最终状态，后来�
 
 仅信息响应还未选最终状态。能力明确拒绝时可保留后续响应机会。 [router/dispatch.go:116](../../../router/dispatch.go#L116)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 预检响应保留合法重复请求头名称的大小写和顺序，�
 
 预检头列表按名称解析。合法的重复名称或大小写差异可能影响客户端看到的列表。 [middleware/cors/cors.go:242](../../../middleware/cors/cors.go#L242)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

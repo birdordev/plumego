@@ -24,7 +24,7 @@ Outcome: 首个中间件构建阻塞期间，Server 无半成品，重叠 Prepar
 
 准备状态和 HTTP server 发布分步执行，现有公开入口可同时观察。 [core/http_handler.go:73](../../../core/http_handler.go#L73)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

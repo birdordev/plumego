@@ -24,7 +24,7 @@ Outcome: 空 entries 对象可打开，缺失和 null 返回损坏分类。纠�
 
 解码明确要求 entries 对象。历史兼容与损坏数据的状态需用独立合法或拒绝夹具核对。 [store/kv/persistence.go:42](../../../store/kv/persistence.go#L42)
 
-[复审报告](../../../docs/evidence/stable-quality-review-d224acbc.md)
+[复审报告](../../../docs/baselines/stable-quality-review-d224acbc.md)
 
 ## 验收与验证
 

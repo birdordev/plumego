@@ -24,7 +24,7 @@ Outcome: 复用两行驱动桩。第二行扫描与关闭错误均保留，关�
 
 ScanRows 持有 sql.Rows，并在返回时拼接关闭错误。 [store/db/sql.go:385](../../../store/db/sql.go#L385)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

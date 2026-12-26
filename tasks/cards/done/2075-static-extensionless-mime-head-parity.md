@@ -24,7 +24,7 @@ Outcome: 真实文件及回环 HTTP 验证无扩展名文本的 MIME、长度及
 
 标准文件走 ServeContent 嗅探，HEAD 的包装器负责快照和长度。 [router/static.go:271](../../../router/static.go#L271)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

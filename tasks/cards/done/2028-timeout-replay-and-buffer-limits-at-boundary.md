@@ -24,7 +24,7 @@ Outcome: 双上限精确命中时回放成功，各预算单独越界和同时�
 
 Timeout 先判重放预算，再交给带缓冲预算的 writer。配置两者大小可交换。 [middleware/timeout/timeout.go:266](../../../middleware/timeout/timeout.go#L266)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

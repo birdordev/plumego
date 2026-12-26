@@ -24,7 +24,7 @@ Outcome: 零 Router 返回可修改空表，子组可查看命名路由。修改
 
 空 Router 与组共享状态时的命名表快照来自同一 API。需要对照零值、根组和拥有命名路由的子组。 [router/metadata.go:152](../../../router/metadata.go#L152)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

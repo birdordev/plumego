@@ -24,7 +24,7 @@ Outcome: 相邻 HTTP 记录的 labels 独立，耗时单位与时间戳通过公
 
 NewHTTPRecord 负责构建 labels、秒数与时间，调用者可能复用多个测量维度。 [metrics/collector.go:48](../../../metrics/collector.go#L48)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

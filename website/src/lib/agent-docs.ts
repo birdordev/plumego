@@ -23,7 +23,7 @@ export const recipes = ROUTING_SCENARIOS.en.map(task =>
 ).join('\n\n');
 export function apiIndex() {
   const symbols = MODULE_FACTS.stableRoots.flatMap(root => {
-    const snapshot = read('docs/evidence/stable-api/snapshots/' + root + '-head.snapshot');
+    const snapshot = read('docs/baselines/stable-api/snapshots/' + root + '-head.snapshot');
     const entries = snapshot.split(/\r?\n/).filter(line => line.startsWith('symbol\t')).map(line => {
       const [, pkg, kind, name] = line.split('\t');
       if (!pkg?.startsWith('github.com/birdordev/plumego/' + root) || !name || !kind) {

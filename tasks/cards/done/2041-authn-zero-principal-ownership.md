@@ -24,7 +24,7 @@ Outcome: 空可选容器保留形状，修改读取到的主题、权限列表�
 
 认证上下文会复制主体。空可选字段的所有权应从公开 accessors 验证。 [security/authn/authn.go:69](../../../security/authn/authn.go#L69)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

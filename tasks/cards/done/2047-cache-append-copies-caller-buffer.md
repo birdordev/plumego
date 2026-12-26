@@ -24,7 +24,7 @@ Outcome: Append 之后复用输入和读取切片均不影响缓存值，计量�
 
 Append 与容量计量和已有内容共享同一写阶段。需要调用方缓冲区复用证据。 [store/cache/memory.go:392](../../../store/cache/memory.go#L392)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

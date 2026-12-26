@@ -24,7 +24,7 @@ Outcome: HTTP 状态边界 399 与 400 的错误分类独立于总量饱和，�
 
 2010 修改共享计数边界后，ObserveHTTP 仍需保留 399 与 400 的错误分类差异。 [metrics/collector.go:163](../../../metrics/collector.go#L163)
 
-[复审报告](../../../docs/evidence/stable-quality-review-c3a77410.md)
+[复审报告](../../../docs/baselines/stable-quality-review-c3a77410.md)
 
 ## 验收与验证
 

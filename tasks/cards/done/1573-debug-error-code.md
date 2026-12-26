@@ -22,7 +22,7 @@ Outcome: 盘点发现旧码断言仅在 debug 测试内。改用对应 contract 
 
 - 检查号：6,12,21,38。证据状态：源码确认。
 - 404 的 StatusText 派生 not_found，而 contract.TypeNotFound 使用 resource_not_found。调试响应因此和标准错误响应产生同一类型、不同 code。 [middleware/debug/debug_errors.go:365](../../../middleware/debug/debug_errors.go#L365)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

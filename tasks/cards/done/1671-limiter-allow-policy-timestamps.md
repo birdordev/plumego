@@ -24,7 +24,7 @@ Outcome: 固定时钟下正常、极小和极大速率的等待时间非负，�
 
 速率极值已有有限数检查，多个时间字段应随允许结果保持一致。 [security/abuse/limiter.go:418](../../../security/abuse/limiter.go#L418)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

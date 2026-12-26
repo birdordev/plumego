@@ -24,7 +24,7 @@ Outcome: 持有写锁时取消未提交 Set。原值和统计保留，下一写�
 
 写入在入锁前和入锁后检查 Context。需要明确时间到达后阻塞边界及解锁后的状态。 [store/cache/memory.go:471](../../../store/cache/memory.go#L471)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

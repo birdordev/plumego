@@ -24,7 +24,7 @@ Outcome: 无等待队列时的拒绝不消耗残余容量，原请求释放后�
 
 无等待预算时 capacity 分支直接结束。现有 TestMiddlewareFailFastWhenNoQueueDepth 覆盖拒绝和 owner 释放，尚缺同一实例接收第三次请求的断言。 [middleware/concurrencylimit/concurrency_limit.go:105](../../../middleware/concurrencylimit/concurrency_limit.go#L105)
 
-[复审报告](../../../docs/evidence/stable-quality-review-999d5e4d.md)
+[复审报告](../../../docs/baselines/stable-quality-review-999d5e4d.md)
 
 ## 验收与验证
 

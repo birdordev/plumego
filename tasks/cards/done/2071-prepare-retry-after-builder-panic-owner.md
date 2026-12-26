@@ -24,7 +24,7 @@ Outcome: 复用既有回归。第一次 builder panic 不发布 server，重试�
 
 恢复 handlerBuilding 的 defer 同时服务普通错误和额外退出方式。已有 Goexit 与 nil 结果证据，核对首次 panic 再成功的入口。 [core/http_handler.go:53](../../../core/http_handler.go#L53)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

@@ -22,7 +22,7 @@ Outcome: 有限在途基准以 1、8、32 个键测得约 7.5、53.9、216 KB/op
 
 证据状态为待补证。第 9 节检查号为 29,35,39,47,48。单响应有回放预算，等待方有等待时间。不同键的在途映射依赖首个请求终止才释放，整体峰值和上游并发限制的组合效果未量化。 [middleware/singleflight/singleflight.go:86](../../../middleware/singleflight/singleflight.go#L86) [middleware/singleflight/singleflight.go:136](../../../middleware/singleflight/singleflight.go#L136) [middleware/singleflight/singleflight.go:193](../../../middleware/singleflight/singleflight.go#L193) [middleware/singleflight/singleflight.go:356](../../../middleware/singleflight/singleflight.go#L356)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

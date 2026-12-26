@@ -24,7 +24,7 @@ Outcome: IncludeBody 在替换响应时只报告非空捕获正文的字节数�
 
 IncludeBody 是开发模式的显式开关。当前只按字节截断，应用错误正文中的任意敏感字段依然可能进入重组后的响应。部署启用情况未核实。 [middleware/debug/debug_errors.go:378](../../../middleware/debug/debug_errors.go#L378)
 
-[复审报告](../../../docs/evidence/stable-quality-review-09a7f5d3.md)
+[复审报告](../../../docs/baselines/stable-quality-review-09a7f5d3.md)
 
 ## 验收与验证
 

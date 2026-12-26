@@ -24,7 +24,7 @@ Outcome: 信息响应与最终头部是独立快照，提交前后的变更按�
 
 HEAD 回放把状态和响应头分开保存。提前写头后修改、一次信息头和显式 trailers 的组合还未联合核对。 [router/dispatch.go:32](../../../router/dispatch.go#L32)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

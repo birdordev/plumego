@@ -22,7 +22,7 @@ Outcome: 既有回归已覆盖源 Principal 与两个读取者之间的 slice �
 
 - 检查号：16,27,34,40。证据状态：补证。
 - 鉴权主体进入和离开上下文时使用克隆，声明切片和映射的复制层级需钉牢。 [security/authn/authn.go:68](../../../security/authn/authn.go#L68)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

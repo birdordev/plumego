@@ -24,7 +24,7 @@ Outcome: Clear 与新名称写入交叠时仍只能读到一致的统计快照�
 
 GetStats 与 Clear 同一 mutex，各自返回独立 map。已有竞争测试，需在新旧两个不同名称的 epoch 观察一致性。 [metrics/collector.go:184](../../../metrics/collector.go#L184)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

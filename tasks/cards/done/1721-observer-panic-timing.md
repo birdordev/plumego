@@ -35,7 +35,7 @@ Files:
 
 回调同步运行且 panic 已隔离，耗时直接影响 ServeHTTP 返回。 [middleware/internal/telemetry/helpers.go:197](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/internal/telemetry/helpers.go#L197)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

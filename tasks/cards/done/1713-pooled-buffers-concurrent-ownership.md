@@ -35,7 +35,7 @@ Files:
 
 池容量已有明确上限。慢 writer 持有切片直到 Write 返回，池归还发生于 defer。 [contract/response_buffer.go:20](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/contract/response_buffer.go#L20)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

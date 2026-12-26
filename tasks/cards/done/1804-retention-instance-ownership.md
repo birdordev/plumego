@@ -24,7 +24,7 @@ Outcome: 文档规定同时运行的同名实例各用独立目录。验证无�
 
 排除的活动文件仅来自本实例，候选按程序名、等级和时间归组。另一同名实例共用目录时，其文件可进入归档删除候选。未验证多进程部署。 [log/glog_rotation.go:250](../../../log/glog_rotation.go#L250)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

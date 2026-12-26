@@ -22,7 +22,7 @@ Outcome: 复用离线字面 URL 验证，确认模块与 GoDoc 将 DNS 决策留
 
 - 检查号：16,18,40,46。证据状态：补证。
 - 文档将 DNS 与目标地址复核留给调用者。需要验证模型接口和例子表达同一边界。 [security/input/input.go:296](../../../security/input/input.go#L296)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 覆盖 nil 上下文、空白拒绝、有效替换和父上下文隔离
 
 访问器可规范化 nil 上下文与普通相关值。 [contract/request_id.go:23](../../../contract/request_id.go#L23)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

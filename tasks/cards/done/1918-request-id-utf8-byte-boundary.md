@@ -24,7 +24,7 @@ Outcome: Request ID 切除边界空白后再按 UTF-8 字节限制，129 字节�
 
 合同按裁剪后 128 字节限制而非字符数。多字节边界与保留之前 ID 需要在同一请求链验证。 [contract/request_id.go:45](../../../contract/request_id.go#L45)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

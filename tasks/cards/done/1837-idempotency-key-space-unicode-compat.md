@@ -24,7 +24,7 @@ Outcome: 带边界空格与 Unicode 的非空键合法，空白键及控制字�
 
 函数用 TrimSpace 检查空键并拒绝控制字符，原字符串的等价性由后端决定。 [store/idempotency/store.go:100](../../../store/idempotency/store.go#L100)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

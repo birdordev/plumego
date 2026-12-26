@@ -36,7 +36,7 @@ Files:
 
 回调收到入站准备后的请求，加上 writer 发布的路由元数据；注释可能让调用者以为下游任意 WithContext 值都回传。 [middleware/internal/telemetry/helpers.go:189](https://github.com/birdordev/plumego/blob/9430574179dc6b793524992833ce27496a5fe548/middleware/internal/telemetry/helpers.go#L189)
 
-[复审报告](../../../docs/evidence/stable-quality-review-94305741.md)
+[复审报告](../../../docs/baselines/stable-quality-review-94305741.md)
 
 ## Acceptance Tests
 

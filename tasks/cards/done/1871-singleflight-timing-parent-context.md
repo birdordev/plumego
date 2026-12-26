@@ -24,7 +24,7 @@ Outcome: 一个等待者取消后没有重放或错误回调，同批 leader 与
 
 结束时间和 done 表示 leader 完成，等待者还有各自 Context。兄弟请求超时不应影响 leader 和另一等待者。 [middleware/singleflight/singleflight.go:144](../../../middleware/singleflight/singleflight.go#L144)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

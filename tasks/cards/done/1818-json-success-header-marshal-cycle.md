@@ -24,7 +24,7 @@ Outcome: 成功响应编码失败后，替换响应可以继续设置头部。
 
 成功外壳在提交前编码，已有错误用例主要断言未写状态。 [contract/response.go:44](../../../contract/response.go#L44)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

@@ -22,7 +22,7 @@ Outcome: 编排方用受控探测验证关闭后手工更新和在途结果都�
 
 - 检查号：28,32,42,47。证据状态：补证。
 - 稳定模型不编排检查，现有消费方分别覆盖关闭后的手工更新和在途探测。组合交错仍需证据。 [x/observability/ops/healthhttp/manager.go:443](../../../x/observability/ops/healthhttp/manager.go#L443)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

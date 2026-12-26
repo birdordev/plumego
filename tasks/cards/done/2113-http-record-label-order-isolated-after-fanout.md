@@ -24,7 +24,7 @@ Outcome: 一个子项改写 HTTP 标签时，下一子项及两份原 HTTP recor
 
 HTTP record 元数据形状与通用 Record fanout 复制分散在两个公开入口。 [metrics/collector.go:49](../../../metrics/collector.go#L49)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

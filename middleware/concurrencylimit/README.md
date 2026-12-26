@@ -32,3 +32,9 @@ app.Use(concurrencylimit.Middleware(concurrencylimit.DefaultConfig(100)))
 - Canceled requests return without invoking downstream or writing a synthetic error. Cancellation is checked before admission, after acquiring a worker slot, and before writing rejection responses.
 - `QueueDepth` bounds additional waiters; `QueueTimeout` bounds their wait before a structured `503` is returned.
 - Place this middleware before expensive work (after `recovery`, before business handlers).
+
+With zero queue depth, one admission slot covers the entire handler call.
+To bound running work across timeouts, wrap the limiter with `timeout`.
+A running handler retains its slot until it exits, even after a 504.
+A queued request can instead abandon its wait on cancellation. Set
+`QueueTimeout` below the request deadline when a queue-specific 503 is preferred.

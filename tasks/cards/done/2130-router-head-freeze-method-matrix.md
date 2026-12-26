@@ -22,7 +22,7 @@ Outcome: 临时公开入口测试对比初次、预热以及冻结后三阶段�
 
 证据状态为待补证。第 9 节检查号为 19,23,24,32,37,45,47。已有独立测试覆盖回退、冻结和 Allow。显式 HEAD、GET 路径死支、通配完整匹配与冻结预热的四路组合待核对。 [router/dispatch.go:188](../../../router/dispatch.go#L188) [router/dispatch.go:209](../../../router/dispatch.go#L209) [router/router_contract_test.go:1624](../../../router/router_contract_test.go#L1624) [router/router_contract_test.go:1710](../../../router/router_contract_test.go#L1710)
 
-[复审报告](../../../docs/evidence/stable-quality-review-6e8d53f9.md)
+[复审报告](../../../docs/baselines/stable-quality-review-6e8d53f9.md)
 
 ## 验收与验证
 

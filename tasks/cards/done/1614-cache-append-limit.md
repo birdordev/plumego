@@ -22,7 +22,7 @@ Outcome: 容量拒绝保留值、原 TTL 与统计，合法追加仍可提交，
 
 - 检查号：31,34,35,41,46。证据状态：补证。
 - Append 会事先检查内存并保留既有失效时间，拒绝路径需两个不变量同测。 [store/cache/memory.go:417](../../../store/cache/memory.go#L417)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

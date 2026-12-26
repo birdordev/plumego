@@ -24,7 +24,7 @@ Outcome: Tracker 用 128 位累计非负耗时，按整纳秒向下取整；零�
 
 注入两个同样的非负 Duration，乘加超出 int64 后平均值为负，落在最小和最大值之外。使用合成极值，生产触发阈值未测定。 [x/observability/ops/healthhttp/tracker.go:351](../../../x/observability/ops/healthhttp/tracker.go#L351)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

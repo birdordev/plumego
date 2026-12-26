@@ -24,7 +24,7 @@ Outcome: 组件健康 Clone 的依赖 slice 与源及另一副本独立，追加
 
 组件 Clone 复制依赖列表。需要单独覆盖依赖 slice 有备用容量、读回后 append 以及 Enabled 取值。 [health/core.go:55](../../../health/core.go#L55)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

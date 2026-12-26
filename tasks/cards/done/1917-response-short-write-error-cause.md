@@ -24,7 +24,7 @@ Outcome: 成功和错误编码共用提交行为，无原因短写返回 io.ErrS
 
 写入短且无错误时使用 io.ErrShortWrite，底层有原因时原样返回。成功与错误入口拥有同一提交 helper，需联测。 [contract/response.go:69](../../../contract/response.go#L69)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2b94cf86.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2b94cf86.md)
 
 ## 验收与验证
 

@@ -24,7 +24,7 @@ Outcome: 过期读取跳过忙碌的写路径，关闭后读取返回已关闭�
 
 最新变更在 miss 时重查 closed。过期项已读出时可尝试 best-effort 删除，需明确与关闭屏障交叠。 [store/cache/memory.go:178](../../../store/cache/memory.go#L178)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a074eadb.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a074eadb.md)
 
 ## 验收与验证
 

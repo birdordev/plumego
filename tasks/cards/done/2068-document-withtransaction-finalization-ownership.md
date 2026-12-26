@@ -24,7 +24,7 @@ Outcome: 完成。GoDoc 明确结束事务由 helper 负责。驱动桩验证普
 
 WithTransaction 根据回调返回值调用 Commit 或 Rollback。回调接收可自行结束事务的 *sql.Tx，若已提交，外层再次 Commit 只看到 sql.ErrTxDone，不能据此判断实际提交结果。公开说明未提醒调用方。 [store/db/sql.go:258](../../../store/db/sql.go#L258)
 
-[复审报告](../../../docs/evidence/stable-quality-review-2f962d21.md)
+[复审报告](../../../docs/baselines/stable-quality-review-2f962d21.md)
 
 ## 验收与验证
 

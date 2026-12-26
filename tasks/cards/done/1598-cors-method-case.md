@@ -22,7 +22,7 @@ Outcome: 用配置原始方法名做精确预检匹配；覆盖普通方法、�
 
 - 检查号：6,14,20,39。证据状态：补证。
 - 匹配使用 EqualFold，发出的允许方法仍保留配置字面量，需核对自定义方法和部署方约定。 [middleware/cors/cors.go:174](../../../middleware/cors/cors.go#L174)
-- [审查报告](../../../docs/evidence/stable-quality-review-dee7aa0f.md)
+- [审查报告](../../../docs/baselines/stable-quality-review-dee7aa0f.md)
 
 ## 验收与验证
 

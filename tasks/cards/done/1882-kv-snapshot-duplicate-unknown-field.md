@@ -24,7 +24,7 @@ Outcome: 快照接受单个未来字段，拒绝重复未知字段及大小写�
 
 快照允许未识别字段随解码忽略，成员去重按结构或字面键分类。需要组合大小写已知字段和普通未来字段。 [store/kv/persistence.go:194](../../../store/kv/persistence.go#L194)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 

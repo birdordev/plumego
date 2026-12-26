@@ -24,7 +24,7 @@ Outcome: 对照信息头后正常 204 和恢复后的 500，外层 HTTP 指标�
 
 已有直接 recovery 的 103 后 500 回归。组合外围包裹的 HTTP 指标观察器，需确认先有信息头时采样的是恢复提交的最终状态。 [middleware/recovery/recover.go:69](../../../middleware/recovery/recover.go#L69)
 
-[复审报告](../../../docs/evidence/stable-quality-review-a8c2f28a.md)
+[复审报告](../../../docs/baselines/stable-quality-review-a8c2f28a.md)
 
 ## 验收与验证
 
