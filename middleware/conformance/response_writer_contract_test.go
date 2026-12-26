@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/contract"
@@ -167,35 +168,39 @@ func TestResponseWriterConformanceGzipHijackBeforeCompression(t *testing.T) {
 }
 
 func TestResponseWriterConformancePostTimeoutWriteReturnsDeadline(t *testing.T) {
-	type writeResult struct {
-		n   int
-		err error
-	}
-	result := make(chan writeResult, 1)
-
-	handler := timeout.Middleware(timeout.Config{Timeout: 10 * time.Millisecond})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(40 * time.Millisecond)
-		n, err := w.Write([]byte("late"))
-		result <- writeResult{n: n, err: err}
-	}))
-
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/timeout", nil))
-
-	if rec.Code != http.StatusGatewayTimeout {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusGatewayTimeout)
-	}
-	select {
-	case got := <-result:
-		if got.n != 0 {
-			t.Fatalf("post-timeout write bytes = %d, want 0", got.n)
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		type writeResult struct {
+			n   int
+			err error
 		}
-		if !errors.Is(got.err, context.DeadlineExceeded) {
-			t.Fatalf("post-timeout write error = %v, want context deadline exceeded", got.err)
+		result := make(chan writeResult, 1)
+
+		handler := timeout.Middleware(timeout.Config{Timeout: 10 * time.Millisecond})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			<-release
+			n, err := w.Write([]byte("late"))
+			result <- writeResult{n: n, err: err}
+		}))
+
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/timeout", nil))
+		close(release)
+
+		if rec.Code != http.StatusGatewayTimeout {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusGatewayTimeout)
 		}
-	case <-time.After(time.Second):
-		t.Fatal("handler did not attempt post-timeout write")
-	}
+		select {
+		case got := <-result:
+			if got.n != 0 {
+				t.Fatalf("post-timeout write bytes = %d, want 0", got.n)
+			}
+			if !errors.Is(got.err, context.DeadlineExceeded) {
+				t.Fatalf("post-timeout write error = %v, want context deadline exceeded", got.err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("handler did not attempt post-timeout write")
+		}
+	})
 }
 
 func TestResponseWriterConformanceGzipPartialPanicFinalizesStream(t *testing.T) {

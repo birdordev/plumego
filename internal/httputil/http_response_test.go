@@ -204,3 +204,29 @@ func TestCopyHeadersOverlaysExistingValues(t *testing.T) {
 		t.Fatalf("Set-Cookie values = %v, want [a=1 b=2]", got)
 	}
 }
+
+type pendingFlushWriter struct {
+	*httptest.ResponseRecorder
+	failure  error
+	observed http.Header
+}
+
+func (w *pendingFlushWriter) FlushError() error {
+	w.observed = w.Header().Clone()
+	return w.failure
+}
+
+func TestFlushPendingRollbackOnlyWhenUnsupported(t *testing.T) {
+	for _, err := range []error{nil, errors.Join(http.ErrNotSupported, errors.New("wrapped")), http.ErrAbortHandler} {
+		w := &pendingFlushWriter{ResponseRecorder: httptest.NewRecorder(), failure: err}
+		w.Header().Set("X-Outer", "saved")
+		pending := http.Header{"X-Inner": {"private"}}
+		committed, got := FlushPending(w, pending)
+		if got != err || committed == errors.Is(err, http.ErrNotSupported) || w.observed.Get("X-Inner") != "private" || w.observed.Get("X-Outer") != "" {
+			t.Fatalf("commit=%v err=%v headers=%v", committed, got, w.observed)
+		}
+		if committed != (w.Header().Get("X-Inner") == "private") || committed == (w.Header().Get("X-Outer") == "saved") {
+			t.Fatalf("final headers %v", w.Header())
+		}
+	}
+}

@@ -14,6 +14,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const frameworkModule = "github.com/birdordev/plumego"
+
 const ApplicationGate = "make gates"
 const ApplicationFile = "plumego.app.yaml"
 
@@ -47,7 +49,7 @@ func ApplicationAt(root string) (*Application, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	framework := regular(root, "specs/repo.yaml") || regular(root, "core/module.yaml")
+
 	hasModule := regular(root, "go.mod")
 	var module string
 	var requiresFramework bool
@@ -56,46 +58,93 @@ func ApplicationAt(root string) (*Application, error) {
 		if err != nil {
 			return nil, err
 		}
-		for line := range strings.SplitSeq(string(data), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) < 2 {
+		module, requiresFramework = moduleIdentity(data)
+	}
+	application, err := isApplication(root, marked, module, requiresFramework)
+	if err != nil || !application {
+		return nil, err
+	}
+	if marked {
+		if err := checkMarker(root); err != nil {
+			return nil, err
+		}
+	}
+	if hasModule && (module == "" || !requiresFramework) {
+		return nil, errors.New("go.mod: missing Plumego dependency")
+	}
+	app := applicationFiles(root, marked)
+	if module != "" {
+		if err := app.checkDomain(root, module); err != nil {
+			return nil, err
+		}
+	}
+	return app, nil
+}
+
+func isApplication(root string, marked bool, module string, requiresFramework bool) (bool, error) {
+	framework := module == frameworkModule || regular(root, "specs/repo.yaml") || regular(root, "core/module.yaml")
+	legacy := requiresFramework && regular(root, "cmd/app/main.go") && regular(root, "internal/app/app.go")
+	if framework && (marked || legacy) {
+		return false, fmt.Errorf("conflicting framework and application markers in %s", root)
+	}
+	if !marked && !legacy {
+		if !framework && (regular(root, "go.mod") || !regular(root, "specs/task-routing.yaml")) {
+			return false, fmt.Errorf("unknown project layout in %s: expected a Plumego application or framework", root)
+		}
+		return false, nil
+	}
+	return true, nil
+}
+
+// Only a require directive establishes a framework dependency. Exclude and
+// replace blocks can contain the same module and version on their own line.
+func moduleIdentity(data []byte) (module string, requiresFramework bool) {
+	block := ""
+	for line := range strings.SplitSeq(string(data), "\n") {
+		line, _, _ = strings.Cut(line, "//")
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if fields[0] == ")" {
+			block = ""
+			continue
+		}
+		op := block
+		if op == "" {
+			op, fields = fields[0], fields[1:]
+			if len(fields) == 1 && fields[0] == "(" {
+				block = op
 				continue
 			}
-			if fields[0] == "module" {
-				module = strings.Trim(fields[1], "\"")
+		}
+		switch op {
+		case "module":
+			if len(fields) == 1 {
+				module = strings.Trim(fields[0], "\"")
 			}
-			if fields[0] == "require" {
-				fields = fields[1:]
-			}
-			if len(fields) >= 2 && strings.Trim(fields[0], "\"") == "github.com/birdordev/plumego" && strings.HasPrefix(fields[1], "v") {
+		case "require":
+			if len(fields) == 2 && strings.Trim(fields[0], "\"") == frameworkModule && strings.HasPrefix(fields[1], "v") {
 				requiresFramework = true
 			}
 		}
-		framework = framework || module == "github.com/birdordev/plumego"
 	}
-	legacy := requiresFramework && regular(root, "cmd/app/main.go") && regular(root, "internal/app/app.go")
-	if framework && (marked || legacy) {
-		return nil, fmt.Errorf("conflicting framework and application markers in %s", root)
+	return module, requiresFramework
+}
+
+func checkMarker(root string) error {
+	if !regular(root, ApplicationFile) {
+		return fmt.Errorf("expected regular %s", ApplicationFile)
 	}
-	if !marked && !legacy {
-		if !framework && (hasModule || !regular(root, "specs/task-routing.yaml")) {
-			return nil, fmt.Errorf("unknown project layout in %s: expected a Plumego application or framework", root)
-		}
-		return nil, nil
+	file, err := os.Open(filepath.Join(root, ApplicationFile))
+	if err != nil {
+		return err
 	}
-	if marked {
-		if !regular(root, ApplicationFile) {
-			return nil, fmt.Errorf("expected regular %s", ApplicationFile)
-		}
-		file, err := os.Open(filepath.Join(root, ApplicationFile))
-		if err != nil {
-			return nil, err
-		}
-		defer file.Close()
-		if err := ValidateApplicationMarker(file); err != nil {
-			return nil, err
-		}
-	}
+	defer file.Close()
+	return ValidateApplicationMarker(file)
+}
+
+func applicationFiles(root string, marked bool) *Application {
 	app := &Application{}
 	for _, file := range []string{"AGENTS.md", "go.mod", "cmd/app/main.go", "internal/app/app.go", "internal/app/routes.go", "internal/handler/api.go", "internal/handler/health.go", "internal/config/config.go", "Makefile"} {
 		if regular(root, file) {
@@ -107,20 +156,13 @@ func ApplicationAt(root string) (*Application, error) {
 	if marked && !regular(root, "internal/handler/health_test.go") {
 		app.Missing = append(app.Missing, "internal/handler/health_test.go")
 	}
-	if hasModule && (module == "" || !requiresFramework) {
-		return nil, errors.New("go.mod: missing Plumego dependency")
-	}
 	for _, file := range []string{"internal/domain/item/item.go", "internal/handler/items.go", "internal/resource/users.go", "internal/scenario/profile.go", "internal/handler/health_test.go", "plumego.spec.yaml"} {
 		if regular(root, file) {
 			app.Files = append(app.Files, file)
 		}
 	}
-	if module != "" {
-		if err := app.checkDomain(root, module); err != nil {
-			return nil, err
-		}
-	}
-	return app, nil
+
+	return app
 }
 
 // Inspect imports without executing project commands.

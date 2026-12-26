@@ -71,6 +71,16 @@ func (r *AppRunner) SetEnv(key, value string) {
 	r.env = append(r.env, fmt.Sprintf("%s=%s", key, value))
 }
 
+// Take both values under the lock used by Start and the process waiter.
+func (r *AppRunner) processStatus() (bool, int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.process == nil {
+		return r.running, 0
+	}
+	return r.running, r.process.Pid
+}
+
 // IsRunning returns whether the app is currently running
 func (r *AppRunner) IsRunning() bool {
 	r.mu.Lock()
@@ -224,8 +234,10 @@ func (r *AppRunner) Restart(ctx context.Context) error {
 		return fmt.Errorf("failed to stop: %w", err)
 	}
 
-	// Small delay to ensure clean shutdown
-	time.Sleep(500 * time.Millisecond)
+	// Stop waits for the process owner to publish completion.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	return r.Start(ctx)
 }

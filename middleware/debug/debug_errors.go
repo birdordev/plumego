@@ -3,7 +3,6 @@ package debug
 import (
 	"bufio"
 	"bytes"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -189,11 +188,7 @@ func (r *debugErrorRecorder) WriteHeader(status int) {
 		panic("invalid WriteHeader code")
 	}
 	if status < 200 && status != http.StatusSwitchingProtocols {
-		dst := r.dst.Header()
-		original := dst.Clone()
-		defer internaltransport.ReplaceHeaders(dst, original)
-		internaltransport.ReplaceHeaders(dst, r.header)
-		r.dst.WriteHeader(status)
+		internaltransport.WriteInterim(r.dst, r.header, status)
 		return
 	}
 	r.status = status
@@ -214,7 +209,7 @@ func (r *debugErrorRecorder) Write(p []byte) (int, error) {
 	if len(p) > 0 && (r.status == http.StatusNoContent || r.status == http.StatusNotModified) {
 		return 0, http.ErrBodyNotAllowed
 	}
-	if r.maxBytes > 0 && r.body.Len()+len(p) > r.maxBytes {
+	if r.maxBytes > 0 && len(p) > r.maxBytes-r.body.Len() {
 		if err := r.commitPassthrough(); err != nil {
 			return 0, err
 		}
@@ -226,21 +221,15 @@ func (r *debugErrorRecorder) Write(p []byte) (int, error) {
 func (r *debugErrorRecorder) Flush() { _ = r.FlushError() }
 
 func (r *debugErrorRecorder) FlushError() error {
-	controller := http.NewResponseController(r.dst)
 	if r.status != 0 || r.passthrough {
 		if err := r.commitPassthrough(); err != nil {
 			return err
 		}
-		return controller.Flush()
+		return http.NewResponseController(r.dst).Flush()
 	}
 
-	dst := r.dst.Header()
-	original := dst.Clone()
-	internaltransport.ReplaceHeaders(dst, r.header)
-	internaltransport.EnsureNoSniff(dst)
-	err := controller.Flush()
-	if errors.Is(err, http.ErrNotSupported) {
-		internaltransport.ReplaceHeaders(dst, original)
+	committed, err := internaltransport.FlushPending(r.dst, r.header)
+	if !committed {
 		return err
 	}
 	r.status = http.StatusOK

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -607,4 +608,61 @@ func decodeDevserverData[T any](t *testing.T, rec *httptest.ResponseRecorder) T 
 		t.Fatalf("decode success data: %v; data: %s", err, string(env.Data))
 	}
 	return body
+}
+
+type failedStopRunner struct {
+	dashboardRunner
+	failure error
+}
+
+func (r failedStopRunner) IsRunning() bool { return true }
+func (r failedStopRunner) Stop() error     { return r.failure }
+
+func TestDashboardRunnerFailureStillReleasesServer(t *testing.T) {
+	d, err := NewDashboard(Config{DashboardAddr: "127.0.0.1:0", AppAddr: "127.0.0.1:0", ProjectDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("runner fixture")
+	d.runner = failedStopRunner{dashboardRunner: d.runner, failure: failure}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := d.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Stop(ctx); !errors.Is(err, failure) {
+		t.Fatalf("missing runner failure: %v", err)
+	}
+	d.lifecycleMu.Lock()
+	defer d.lifecycleMu.Unlock()
+	if d.server != nil || d.serveDone != nil || d.subCancel != nil || len(d.subscriptions) != 0 {
+		t.Fatal("runner error skipped dashboard cleanup")
+	}
+}
+
+func TestDashboardStatusDuringProcessTransitions(t *testing.T) {
+	r := NewAppRunner(t.TempDir(), nil)
+	d := &Dashboard{runner: r, startTime: time.Now()}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 1000; i++ {
+			r.mu.Lock()
+			r.running = i%2 == 0
+			if r.running {
+				r.process = &os.Process{Pid: 123}
+			} else {
+				r.process = nil
+			}
+			r.mu.Unlock()
+		}
+	}()
+	for range 1000 {
+		info := d.getDashboardInfo()
+		if info.AppRunning != (info.AppPID == 123) {
+			t.Errorf("inconsistent running=%v pid=%d", info.AppRunning, info.AppPID)
+			break
+		}
+	}
+	<-done
 }

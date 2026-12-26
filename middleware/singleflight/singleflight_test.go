@@ -46,45 +46,50 @@ func TestCoalesce_SingleRequest(t *testing.T) {
 }
 
 func TestCoalesce_ConcurrentIdenticalRequests(t *testing.T) {
-	callCount := int32(0)
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		callCount := int32(0)
 
-	backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&callCount, 1)
-		time.Sleep(100 * time.Millisecond) // Simulate slow backend
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("response"))
+		backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&callCount, 1)
+			<-release
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte("response"))
+		})
+
+		middleware := testMiddleware(Config{})
+		handler := middleware(backend)
+
+		// Launch 10 concurrent identical requests
+		concurrency := 10
+		var wg sync.WaitGroup
+		wg.Add(concurrency)
+
+		for i := 0; i < concurrency; i++ {
+			go func() {
+				defer wg.Done()
+
+				req := httptest.NewRequest("GET", "/test", nil)
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, req)
+
+				// All should receive the same response
+				if w.Body.String() != "response" {
+					t.Errorf("Expected response 'response', got '%s'", w.Body.String())
+				}
+			}()
+		}
+
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+
+		// Backend should be called only once
+		count := atomic.LoadInt32(&callCount)
+		if count != 1 {
+			t.Errorf("Expected backend to be called once, got %d", count)
+		}
 	})
-
-	middleware := testMiddleware(Config{})
-	handler := middleware(backend)
-
-	// Launch 10 concurrent identical requests
-	concurrency := 10
-	var wg sync.WaitGroup
-	wg.Add(concurrency)
-
-	for i := 0; i < concurrency; i++ {
-		go func() {
-			defer wg.Done()
-
-			req := httptest.NewRequest("GET", "/test", nil)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
-
-			// All should receive the same response
-			if w.Body.String() != "response" {
-				t.Errorf("Expected response 'response', got '%s'", w.Body.String())
-			}
-		}()
-	}
-
-	wg.Wait()
-
-	// Backend should be called only once
-	count := atomic.LoadInt32(&callCount)
-	if count != 1 {
-		t.Errorf("Expected backend to be called once, got %d", count)
-	}
 }
 
 func TestCoalesce_DifferentRequests(t *testing.T) {
@@ -128,115 +133,129 @@ func TestCoalesce_DifferentRequests(t *testing.T) {
 }
 
 func TestCoalesce_DifferentHosts(t *testing.T) {
-	callCount := int32(0)
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		callCount := int32(0)
 
-	backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&callCount, 1)
-		time.Sleep(50 * time.Millisecond)
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(r.Host))
+		backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&callCount, 1)
+			<-release
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(r.Host))
+		})
+
+		middleware := testMiddleware(Config{})
+		handler := middleware(backend)
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+
+		for _, host := range []string{"a.example.test", "b.example.test"} {
+			go func(host string) {
+				defer wg.Done()
+				req := httptest.NewRequest("GET", "http://"+host+"/same", nil)
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, req)
+				if w.Body.String() != host {
+					t.Errorf("expected host-specific response %q, got %q", host, w.Body.String())
+				}
+			}(host)
+		}
+
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+
+		if count := atomic.LoadInt32(&callCount); count != 2 {
+			t.Errorf("expected backend to be called twice for different hosts, got %d", count)
+		}
 	})
-
-	middleware := testMiddleware(Config{})
-	handler := middleware(backend)
-
-	var wg sync.WaitGroup
-	wg.Add(2)
-
-	for _, host := range []string{"a.example.test", "b.example.test"} {
-		go func(host string) {
-			defer wg.Done()
-			req := httptest.NewRequest("GET", "http://"+host+"/same", nil)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
-			if w.Body.String() != host {
-				t.Errorf("expected host-specific response %q, got %q", host, w.Body.String())
-			}
-		}(host)
-	}
-
-	wg.Wait()
-
-	if count := atomic.LoadInt32(&callCount); count != 2 {
-		t.Errorf("expected backend to be called twice for different hosts, got %d", count)
-	}
 }
 
 func TestCoalesce_NonCacheableMethods(t *testing.T) {
-	callCount := int32(0)
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		callCount := int32(0)
 
-	backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&callCount, 1)
-		time.Sleep(50 * time.Millisecond)
-		w.WriteHeader(http.StatusOK)
+		backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&callCount, 1)
+			<-release
+			w.WriteHeader(http.StatusOK)
+		})
+
+		middleware := testMiddleware(Config{})
+		handler := middleware(backend)
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+
+		// POST requests should not be coalesced
+		for i := 0; i < 2; i++ {
+			go func() {
+				defer wg.Done()
+				req := httptest.NewRequest("POST", "/test", nil)
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, req)
+			}()
+		}
+
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+
+		// Backend should be called twice (POST not coalesced)
+		count := atomic.LoadInt32(&callCount)
+		if count != 2 {
+			t.Errorf("Expected backend to be called twice for POST, got %d", count)
+		}
 	})
-
-	middleware := testMiddleware(Config{})
-	handler := middleware(backend)
-
-	var wg sync.WaitGroup
-	wg.Add(2)
-
-	// POST requests should not be coalesced
-	for i := 0; i < 2; i++ {
-		go func() {
-			defer wg.Done()
-			req := httptest.NewRequest("POST", "/test", nil)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
-		}()
-	}
-
-	wg.Wait()
-
-	// Backend should be called twice (POST not coalesced)
-	count := atomic.LoadInt32(&callCount)
-	if count != 2 {
-		t.Errorf("Expected backend to be called twice for POST, got %d", count)
-	}
 }
 
 func TestCoalesce_CoalescedHeader(t *testing.T) {
-	backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(50 * time.Millisecond)
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("response"))
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			<-release
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte("response"))
+		})
+
+		middleware := testMiddleware(Config{AddCoalescedHeader: true})
+		handler := middleware(backend)
+
+		var wg sync.WaitGroup
+		var firstResponse *httptest.ResponseRecorder
+		var secondResponse *httptest.ResponseRecorder
+
+		wg.Add(2)
+
+		// First request
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest("GET", "/test", nil)
+			firstResponse = httptest.NewRecorder()
+			handler.ServeHTTP(firstResponse, req)
+		}()
+
+		synctest.Wait()
+
+		// Second request (should be coalesced)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest("GET", "/test", nil)
+			secondResponse = httptest.NewRecorder()
+			handler.ServeHTTP(secondResponse, req)
+		}()
+
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+
+		// Second response should have X-Coalesced header
+		if secondResponse.Header().Get("X-Coalesced") != "true" {
+			t.Error("Expected X-Coalesced header on second response")
+		}
 	})
-
-	middleware := testMiddleware(Config{AddCoalescedHeader: true})
-	handler := middleware(backend)
-
-	var wg sync.WaitGroup
-	var firstResponse *httptest.ResponseRecorder
-	var secondResponse *httptest.ResponseRecorder
-
-	wg.Add(2)
-
-	// First request
-	go func() {
-		defer wg.Done()
-		req := httptest.NewRequest("GET", "/test", nil)
-		firstResponse = httptest.NewRecorder()
-		handler.ServeHTTP(firstResponse, req)
-	}()
-
-	// Wait a bit to ensure first request starts
-	time.Sleep(10 * time.Millisecond)
-
-	// Second request (should be coalesced)
-	go func() {
-		defer wg.Done()
-		req := httptest.NewRequest("GET", "/test", nil)
-		secondResponse = httptest.NewRecorder()
-		handler.ServeHTTP(secondResponse, req)
-	}()
-
-	wg.Wait()
-
-	// Second response should have X-Coalesced header
-	if secondResponse.Header().Get("X-Coalesced") != "true" {
-		t.Error("Expected X-Coalesced header on second response")
-	}
 }
 
 func TestCoalesce_CoalescedHEADDoesNotReplayBody(t *testing.T) {
@@ -308,154 +327,171 @@ func TestCoalesce_CoalescedHEADDoesNotReplayBody(t *testing.T) {
 }
 
 func TestCoalesce_HeaderAwareKeyFunc(t *testing.T) {
-	callCount := int32(0)
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		callCount := int32(0)
 
-	backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&callCount, 1)
-		time.Sleep(50 * time.Millisecond)
-		w.WriteHeader(http.StatusOK)
+		backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&callCount, 1)
+			<-release
+			w.WriteHeader(http.StatusOK)
+		})
+
+		// Use header-aware key function
+		middleware := testMiddleware(Config{
+			KeyFunc: HeaderAwareKeyFunc([]string{"Accept"}),
+		})
+		handler := middleware(backend)
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+
+		// Request 1 with Accept: application/json
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest("GET", "/test", nil)
+			req.Header.Set("Accept", "application/json")
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+		}()
+
+		// Request 2 with Accept: application/xml (different header)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest("GET", "/test", nil)
+			req.Header.Set("Accept", "application/xml")
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+		}()
+
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+
+		// Backend should be called twice (different Accept headers)
+		count := atomic.LoadInt32(&callCount)
+		if count != 2 {
+			t.Errorf("Expected backend to be called twice with different headers, got %d", count)
+		}
 	})
-
-	// Use header-aware key function
-	middleware := testMiddleware(Config{
-		KeyFunc: HeaderAwareKeyFunc([]string{"Accept"}),
-	})
-	handler := middleware(backend)
-
-	var wg sync.WaitGroup
-	wg.Add(2)
-
-	// Request 1 with Accept: application/json
-	go func() {
-		defer wg.Done()
-		req := httptest.NewRequest("GET", "/test", nil)
-		req.Header.Set("Accept", "application/json")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-	}()
-
-	// Request 2 with Accept: application/xml (different header)
-	go func() {
-		defer wg.Done()
-		req := httptest.NewRequest("GET", "/test", nil)
-		req.Header.Set("Accept", "application/xml")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-	}()
-
-	wg.Wait()
-
-	// Backend should be called twice (different Accept headers)
-	count := atomic.LoadInt32(&callCount)
-	if count != 2 {
-		t.Errorf("Expected backend to be called twice with different headers, got %d", count)
-	}
 }
 
 func TestCoalesce_DefaultKeyPartitionsCredentialedRequests(t *testing.T) {
-	callCount := int32(0)
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		callCount := int32(0)
 
-	backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&callCount, 1)
-		time.Sleep(50 * time.Millisecond)
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(r.Header.Get("Authorization")))
+		backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&callCount, 1)
+			<-release
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(r.Header.Get("Authorization")))
+		})
+
+		handler := testMiddleware(Config{})(backend)
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		for _, token := range []string{"Bearer one", "Bearer two"} {
+			go func(token string) {
+				defer wg.Done()
+				req := httptest.NewRequest(http.MethodGet, "/private", nil)
+				req.Header.Set("Authorization", token)
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, req)
+				if got := w.Body.String(); got != token {
+					t.Errorf("expected credential-specific response %q, got %q", token, got)
+				}
+			}(token)
+		}
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+
+		if count := atomic.LoadInt32(&callCount); count != 2 {
+			t.Fatalf("expected backend to be called twice for different credentials, got %d", count)
+		}
 	})
-
-	handler := testMiddleware(Config{})(backend)
-
-	var wg sync.WaitGroup
-	wg.Add(2)
-	for _, token := range []string{"Bearer one", "Bearer two"} {
-		go func(token string) {
-			defer wg.Done()
-			req := httptest.NewRequest(http.MethodGet, "/private", nil)
-			req.Header.Set("Authorization", token)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
-			if got := w.Body.String(); got != token {
-				t.Errorf("expected credential-specific response %q, got %q", token, got)
-			}
-		}(token)
-	}
-	wg.Wait()
-
-	if count := atomic.LoadInt32(&callCount); count != 2 {
-		t.Fatalf("expected backend to be called twice for different credentials, got %d", count)
-	}
 }
 
 func TestCoalesce_BlankKeyFuncFailsOpen(t *testing.T) {
-	callCount := int32(0)
-	backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&callCount, 1)
-		time.Sleep(50 * time.Millisecond)
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(r.URL.Query().Get("id")))
-	})
-	handler := testMiddleware(Config{
-		KeyFunc: func(r *http.Request) string { return " \t " },
-	})(backend)
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		callCount := int32(0)
+		backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&callCount, 1)
+			<-release
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(r.URL.Query().Get("id")))
+		})
+		handler := testMiddleware(Config{
+			KeyFunc: func(r *http.Request) string { return " \t " },
+		})(backend)
 
-	var wg sync.WaitGroup
-	responses := make(chan *httptest.ResponseRecorder, 2)
-	wg.Add(2)
-	for _, id := range []string{"one", "two"} {
-		go func(id string) {
-			defer wg.Done()
-			req := httptest.NewRequest(http.MethodGet, "/blank?id="+id, nil)
-			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, req)
-			responses <- rec
-		}(id)
-	}
-	wg.Wait()
-	close(responses)
-
-	if count := atomic.LoadInt32(&callCount); count != 2 {
-		t.Fatalf("backend calls = %d, want 2", count)
-	}
-	for rec := range responses {
-		if got := rec.Header().Get("X-Coalesced"); got != "" {
-			t.Fatalf("blank-key pass-through response had X-Coalesced = %q", got)
+		var wg sync.WaitGroup
+		responses := make(chan *httptest.ResponseRecorder, 2)
+		wg.Add(2)
+		for _, id := range []string{"one", "two"} {
+			go func(id string) {
+				defer wg.Done()
+				req := httptest.NewRequest(http.MethodGet, "/blank?id="+id, nil)
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+				responses <- rec
+			}(id)
 		}
-	}
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+		close(responses)
+
+		if count := atomic.LoadInt32(&callCount); count != 2 {
+			t.Fatalf("backend calls = %d, want 2", count)
+		}
+		for rec := range responses {
+			if got := rec.Header().Get("X-Coalesced"); got != "" {
+				t.Fatalf("blank-key pass-through response had X-Coalesced = %q", got)
+			}
+		}
+	})
 }
 
 func TestCoalesce_Stats(t *testing.T) {
-	coalescer := New(Config{})
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		coalescer := New(Config{})
 
-	backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(100 * time.Millisecond)
-		w.WriteHeader(http.StatusOK)
+		backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			<-release
+			w.WriteHeader(http.StatusOK)
+		})
+
+		handler := coalescer.Middleware()(backend)
+
+		// Start a request in background
+		go func() {
+			req := httptest.NewRequest("GET", "/test", nil)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+		}()
+
+		synctest.Wait()
+
+		// Check stats
+		stats := coalescer.Stats()
+		if stats.InFlight != 1 {
+			t.Errorf("Expected 1 in-flight request, got %d", stats.InFlight)
+		}
+
+		close(release)
+		synctest.Wait()
+
+		// Check stats again
+		stats = coalescer.Stats()
+		if stats.InFlight != 0 {
+			t.Errorf("Expected 0 in-flight requests after completion, got %d", stats.InFlight)
+		}
 	})
-
-	handler := coalescer.Middleware()(backend)
-
-	// Start a request in background
-	go func() {
-		req := httptest.NewRequest("GET", "/test", nil)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-	}()
-
-	// Wait a bit for request to be in-flight
-	time.Sleep(20 * time.Millisecond)
-
-	// Check stats
-	stats := coalescer.Stats()
-	if stats.InFlight != 1 {
-		t.Errorf("Expected 1 in-flight request, got %d", stats.InFlight)
-	}
-
-	// Wait for completion
-	time.Sleep(100 * time.Millisecond)
-
-	// Check stats again
-	stats = coalescer.Stats()
-	if stats.InFlight != 0 {
-		t.Errorf("Expected 0 in-flight requests after completion, got %d", stats.InFlight)
-	}
 }
 
 func TestCoalesce_CleansUpAndReleasesWaitersAfterPanic(t *testing.T) {
@@ -1021,55 +1057,60 @@ func waitForCoalesceWaiterForMethod(t *testing.T, coalescer *Coalescer, method, 
 }
 
 func TestCoalesce_OnCoalescedCallback(t *testing.T) {
-	coalescedCount := int32(0)
-	coalescedSum := int32(0)
-	var coalescedKey atomic.Value
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		coalescedCount := int32(0)
+		coalescedSum := int32(0)
+		var coalescedKey atomic.Value
 
-	backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(50 * time.Millisecond)
-		w.WriteHeader(http.StatusOK)
+		backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			<-release
+			w.WriteHeader(http.StatusOK)
+		})
+
+		middleware := testMiddleware(Config{
+			OnCoalesced: func(key string, count int) {
+				if count != 1 {
+					t.Errorf("OnCoalesced count = %d, want 1", count)
+				}
+				atomic.AddInt32(&coalescedCount, 1)
+				atomic.AddInt32(&coalescedSum, int32(count))
+				coalescedKey.Store(key)
+			},
+		})
+		handler := middleware(backend)
+
+		var wg sync.WaitGroup
+		wg.Add(3)
+
+		// Launch 3 concurrent identical requests
+		for i := 0; i < 3; i++ {
+			go func() {
+				defer wg.Done()
+				req := httptest.NewRequest("GET", "/test", nil)
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, req)
+			}()
+		}
+
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+
+		// Callback should be called for waiters (2 requests waited)
+		count := atomic.LoadInt32(&coalescedCount)
+		if count != 2 {
+			t.Errorf("Expected OnCoalesced to be called twice, got %d", count)
+		}
+		if sum := atomic.LoadInt32(&coalescedSum); sum != 2 {
+			t.Errorf("Expected OnCoalesced count sum to be 2, got %d", sum)
+		}
+
+		key, _ := coalescedKey.Load().(string)
+		if key == "" {
+			t.Error("Expected coalescedKey to be set")
+		}
 	})
-
-	middleware := testMiddleware(Config{
-		OnCoalesced: func(key string, count int) {
-			if count != 1 {
-				t.Errorf("OnCoalesced count = %d, want 1", count)
-			}
-			atomic.AddInt32(&coalescedCount, 1)
-			atomic.AddInt32(&coalescedSum, int32(count))
-			coalescedKey.Store(key)
-		},
-	})
-	handler := middleware(backend)
-
-	var wg sync.WaitGroup
-	wg.Add(3)
-
-	// Launch 3 concurrent identical requests
-	for i := 0; i < 3; i++ {
-		go func() {
-			defer wg.Done()
-			req := httptest.NewRequest("GET", "/test", nil)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, req)
-		}()
-	}
-
-	wg.Wait()
-
-	// Callback should be called for waiters (2 requests waited)
-	count := atomic.LoadInt32(&coalescedCount)
-	if count != 2 {
-		t.Errorf("Expected OnCoalesced to be called twice, got %d", count)
-	}
-	if sum := atomic.LoadInt32(&coalescedSum); sum != 2 {
-		t.Errorf("Expected OnCoalesced count sum to be 2, got %d", sum)
-	}
-
-	key, _ := coalescedKey.Load().(string)
-	if key == "" {
-		t.Error("Expected coalescedKey to be set")
-	}
 }
 
 func TestCoalesce_OnCoalescedPanicDoesNotEscape(t *testing.T) {
@@ -1336,39 +1377,44 @@ func TestCoalesce_ResponseStatusCodes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				time.Sleep(50 * time.Millisecond)
-				w.WriteHeader(tt.statusCode)
-			})
+			synctest.Test(t, func(t *testing.T) {
+				release := make(chan struct{})
+				backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					<-release
+					w.WriteHeader(tt.statusCode)
+				})
 
-			middleware := testMiddleware(Config{})
-			handler := middleware(backend)
+				middleware := testMiddleware(Config{})
+				handler := middleware(backend)
 
-			var wg sync.WaitGroup
-			responses := make(chan *httptest.ResponseRecorder, 2)
+				var wg sync.WaitGroup
+				responses := make(chan *httptest.ResponseRecorder, 2)
 
-			wg.Add(2)
+				wg.Add(2)
 
-			// Launch 2 concurrent requests
-			for i := 0; i < 2; i++ {
-				go func() {
-					defer wg.Done()
-					req := httptest.NewRequest("GET", "/test", nil)
-					w := httptest.NewRecorder()
-					handler.ServeHTTP(w, req)
-					responses <- w
-				}()
-			}
-
-			wg.Wait()
-			close(responses)
-
-			// Both should receive the same status code
-			for resp := range responses {
-				if resp.Code != tt.statusCode {
-					t.Errorf("Expected status %d, got %d", tt.statusCode, resp.Code)
+				// Launch 2 concurrent requests
+				for i := 0; i < 2; i++ {
+					go func() {
+						defer wg.Done()
+						req := httptest.NewRequest("GET", "/test", nil)
+						w := httptest.NewRecorder()
+						handler.ServeHTTP(w, req)
+						responses <- w
+					}()
 				}
-			}
+
+				synctest.Wait()
+				close(release)
+				wg.Wait()
+				close(responses)
+
+				// Both should receive the same status code
+				for resp := range responses {
+					if resp.Code != tt.statusCode {
+						t.Errorf("Expected status %d, got %d", tt.statusCode, resp.Code)
+					}
+				}
+			})
 		})
 	}
 }

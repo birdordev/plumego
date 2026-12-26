@@ -81,11 +81,8 @@ func Scan(dir, target string, rules []string) (Report, error) {
 			{"go", "test", "-mod=readonly", "-race", "./..."},
 		},
 	}
-	for _, rule := range rules {
-		from, to, ok := strings.Cut(rule, "=")
-		if !ok || !fs.ValidPath(from) || !fs.ValidPath(to) || from == "." || to == "." || strings.ContainsAny(from+to, "=\\ \t\r\n*") {
-			return r, errors.New("Specify two module directories, for example internal/service=internal/handler")
-		}
+	if err := validateRules(rules); err != nil {
+		return r, err
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -100,65 +97,11 @@ func Scan(dir, target string, rules []string) (Report, error) {
 	if err != nil {
 		return r, err
 	}
-	r.Go = m.goVersion
-	r.Current = m.pin
-	if m.path == framework {
-		r.Project = "framework"
-	} else if m.pin != "" || m.legacyLine != 0 || m.replaceLine != 0 {
-		r.Project = "plumego"
+	r.inspectModule(m)
+	if err := r.inspectMarker(root, m); err != nil {
+		return r, err
 	}
-	if m.legacyLine != 0 {
-		r.add("legacy_module", "error", "go.mod", m.legacyLine, "Migrate to "+framework+" and update imports and the pinned version.")
-	}
-	if m.replaceLine != 0 {
-		r.add("framework_replace", "warning", "go.mod", m.replaceLine, "Remove the framework replacement in an isolated copy and verify the pinned version. Keep the original file for rollback.")
-	}
-	if m.pin != "" && m.pin != target {
-		r.add("pin_drift", "warning", "go.mod", m.pinLine, "Compare APIs and test both the current and CLI baseline versions before considering a downgrade.")
-	}
-	if _, err := root.Lstat(agentmanifest.ApplicationFile); err == nil {
-		if r.Project == "go" {
-			r.Project = "plumego"
-		}
-		marker, err := read(root, agentmanifest.ApplicationFile)
-		if err != nil {
-			return r, err
-		}
-		if r.Project == "framework" || m.pin == "" || agentmanifest.ValidateApplicationMarker(bytes.NewReader(marker)) != nil {
-			r.add("application_marker", "error", agentmanifest.ApplicationFile, 1, "Reconcile the application marker and module dependencies, then run plumego doctor.")
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return r, errors.New("Cannot inspect the application marker")
-	}
-	err = fs.WalkDir(root.FS(), ".", func(name string, e fs.DirEntry, err error) error {
-		if err != nil {
-			return errors.New("Cannot traverse the module directory")
-		}
-		if name == "." {
-			return nil
-		}
-		if e.IsDir() {
-			if strings.HasPrefix(e.Name(), ".") || strings.HasPrefix(e.Name(), "_") || e.Name() == "vendor" || e.Name() == "testdata" || e.Name() == "node_modules" {
-				return fs.SkipDir
-			}
-			if _, err := root.Lstat(name + "/go.mod"); err == nil {
-				r.Nested++
-				return fs.SkipDir
-			} else if !errors.Is(err, fs.ErrNotExist) {
-				return errors.New("Cannot determine the nested module boundary")
-			}
-			return nil
-		}
-		if !strings.HasSuffix(name, ".go") || strings.HasPrefix(e.Name(), ".") || strings.HasPrefix(e.Name(), "_") {
-			return nil
-		}
-		data, err := read(root, name)
-		if err != nil {
-			return err
-		}
-		return r.inspectImports(name, data, m)
-	})
-	if err != nil {
+	if err := r.walkSources(root, m); err != nil {
 		return r, err
 	}
 	if r.Project == "plumego" && version.Compare("go"+m.goVersion, "go1.26.0") < 0 {
@@ -208,20 +151,105 @@ func (r *Report) inspectImports(name string, data []byte, m module) error {
 		if test {
 			continue
 		}
-		if under(name, "internal/domain") {
-			if agentmanifest.DomainViolation(m.path, value) != "" {
-				r.add("domain_wiring", "error", name, line, "Move route and handler wiring to internal/app and inject dependencies through domain interfaces.")
-			}
-			if value == "net/http" || under(value, framework+"/contract") || under(value, framework+"/router") {
-				r.add("domain_transport", "warning", name, line, "Move HTTP types and response conversion from the domain layer to handlers.")
-			}
-		}
-		for _, rule := range r.Rules {
-			from, to, _ := strings.Cut(rule, "=")
-			if under(path.Dir(name), from) && under(value, m.path+"/"+to) {
-				r.add("team_boundary", "error", name, line, "Remove the direct dependency prohibited by "+rule+". Define an interface at the call site and wire it explicitly.")
-			}
-		}
+		r.inspectBoundary(name, value, line, m.path)
 	}
 	return nil
+}
+
+func validateRules(rules []string) error {
+	for _, rule := range rules {
+		from, to, ok := strings.Cut(rule, "=")
+		if !ok || !fs.ValidPath(from) || !fs.ValidPath(to) || from == "." || to == "." || strings.ContainsAny(from+to, "=\\ \t\r\n*") {
+			return errors.New("Specify two module directories, for example internal/service=internal/handler")
+		}
+	}
+
+	return nil
+}
+
+func (r *Report) inspectModule(m module) {
+	r.Go = m.goVersion
+	r.Current = m.pin
+	if m.path == framework {
+		r.Project = "framework"
+	} else if m.pin != "" || m.legacyLine != 0 || m.replaceLine != 0 {
+		r.Project = "plumego"
+	}
+	if m.legacyLine != 0 {
+		r.add("legacy_module", "error", "go.mod", m.legacyLine, "Migrate to "+framework+" and update imports and the pinned version.")
+	}
+	if m.replaceLine != 0 {
+		r.add("framework_replace", "warning", "go.mod", m.replaceLine, "Remove the framework replacement in an isolated copy and verify the pinned version. Keep the original file for rollback.")
+	}
+	if m.pin != "" && m.pin != r.Target {
+		r.add("pin_drift", "warning", "go.mod", m.pinLine, "Compare APIs and test both the current and CLI baseline versions before considering a downgrade.")
+	}
+
+}
+
+func (r *Report) inspectMarker(root *os.Root, m module) error {
+	if _, err := root.Lstat(agentmanifest.ApplicationFile); err == nil {
+		if r.Project == "go" {
+			r.Project = "plumego"
+		}
+		marker, err := read(root, agentmanifest.ApplicationFile)
+		if err != nil {
+			return err
+		}
+		if r.Project == "framework" || m.pin == "" || agentmanifest.ValidateApplicationMarker(bytes.NewReader(marker)) != nil {
+			r.add("application_marker", "error", agentmanifest.ApplicationFile, 1, "Reconcile the application marker and module dependencies, then run plumego doctor.")
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return errors.New("Cannot inspect the application marker")
+	}
+
+	return nil
+}
+
+func (r *Report) walkSources(root *os.Root, m module) error {
+	return fs.WalkDir(root.FS(), ".", func(name string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return errors.New("Cannot traverse the module directory")
+		}
+		if name == "." {
+			return nil
+		}
+		if e.IsDir() {
+			if strings.HasPrefix(e.Name(), ".") || strings.HasPrefix(e.Name(), "_") || e.Name() == "vendor" || e.Name() == "testdata" || e.Name() == "node_modules" {
+				return fs.SkipDir
+			}
+			if _, err := root.Lstat(name + "/go.mod"); err == nil {
+				r.Nested++
+				return fs.SkipDir
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return errors.New("Cannot determine the nested module boundary")
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") || strings.HasPrefix(e.Name(), ".") || strings.HasPrefix(e.Name(), "_") {
+			return nil
+		}
+		data, err := read(root, name)
+		if err != nil {
+			return err
+		}
+		return r.inspectImports(name, data, m)
+	})
+}
+
+func (r *Report) inspectBoundary(name, value string, line int, modulePath string) {
+	if under(name, "internal/domain") {
+		if agentmanifest.DomainViolation(modulePath, value) != "" {
+			r.add("domain_wiring", "error", name, line, "Move route and handler wiring to internal/app and inject dependencies through domain interfaces.")
+		}
+		if value == "net/http" || under(value, framework+"/contract") || under(value, framework+"/router") {
+			r.add("domain_transport", "warning", name, line, "Move HTTP types and response conversion from the domain layer to handlers.")
+		}
+	}
+	for _, rule := range r.Rules {
+		from, to, _ := strings.Cut(rule, "=")
+		if under(path.Dir(name), from) && under(value, modulePath+"/"+to) {
+			r.add("team_boundary", "error", name, line, "Remove the direct dependency prohibited by "+rule+". Define an interface at the call site and wire it explicitly.")
+		}
+	}
 }

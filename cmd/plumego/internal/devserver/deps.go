@@ -182,6 +182,16 @@ func buildDependencyGraph(ctx context.Context, dir string) (*DependencyGraph, er
 		return nil, err
 	}
 
+	graph := &DependencyGraph{
+		Nodes:       dependencyNodes(mainModule, modules, pkgCounts, stdlibCount),
+		Edges:       dependencyEdges(packages, pkgModule),
+		GeneratedAt: time.Now(),
+	}
+	graph.summarize(mainModule)
+	return graph, nil
+}
+
+func dependencyNodes(mainModule string, modules map[string]goModule, pkgCounts map[string]int, stdlibCount int) []DepNode {
 	nodes := make(map[string]*DepNode)
 	for _, mod := range modules {
 		node := &DepNode{
@@ -209,8 +219,6 @@ func buildDependencyGraph(ctx context.Context, dir string) (*DependencyGraph, er
 		node.Main = true
 		node.Direct = true
 	}
-
-	totalPackages := 0
 	for moduleID, count := range pkgCounts {
 		node := nodes[moduleID]
 		if node == nil {
@@ -218,7 +226,6 @@ func buildDependencyGraph(ctx context.Context, dir string) (*DependencyGraph, er
 			nodes[moduleID] = node
 		}
 		node.Packages = count
-		totalPackages += count
 	}
 
 	if stdlibCount > 0 {
@@ -229,10 +236,27 @@ func buildDependencyGraph(ctx context.Context, dir string) (*DependencyGraph, er
 		}
 		node.Stdlib = true
 		node.Packages = stdlibCount
-		totalPackages += stdlibCount
 	}
 
-	edgeCounts := make(map[string]*DepEdge)
+	list := make([]DepNode, 0, len(nodes))
+	for _, n := range nodes {
+		list = append(list, *n)
+	}
+	sortDependencyNodes(list)
+	return list
+}
+
+func sortDependencyNodes(nodes []DepNode) {
+	sort.Slice(nodes, func(i, j int) bool {
+		if nodes[i].Packages == nodes[j].Packages {
+			return nodes[i].ID < nodes[j].ID
+		}
+		return nodes[i].Packages > nodes[j].Packages
+	})
+}
+
+func dependencyEdges(packages []pkgInfo, pkgModule map[string]string) []DepEdge {
+	edgeCounts := make(map[[2]string]*DepEdge)
 	for _, pkg := range packages {
 		from := pkg.module
 		if from == "" {
@@ -250,7 +274,7 @@ func buildDependencyGraph(ctx context.Context, dir string) (*DependencyGraph, er
 			if from == to {
 				continue
 			}
-			key := from + "->" + to
+			key := [2]string{from, to}
 			edge := edgeCounts[key]
 			if edge == nil {
 				edge = &DepEdge{From: from, To: to}
@@ -260,56 +284,37 @@ func buildDependencyGraph(ctx context.Context, dir string) (*DependencyGraph, er
 		}
 	}
 
-	nodesSlice := make([]DepNode, 0, len(nodes))
-	directModules := 0
-	indirectModules := 0
-	for _, node := range nodes {
-		if node.Stdlib {
-			nodesSlice = append(nodesSlice, *node)
-			continue
-		}
-		if node.Main || node.Direct {
-			directModules++
-		} else {
-			indirectModules++
-		}
-		nodesSlice = append(nodesSlice, *node)
-	}
-
-	sort.Slice(nodesSlice, func(i, j int) bool {
-		if nodesSlice[i].Packages == nodesSlice[j].Packages {
-			return nodesSlice[i].ID < nodesSlice[j].ID
-		}
-		return nodesSlice[i].Packages > nodesSlice[j].Packages
-	})
-
 	edgesSlice := make([]DepEdge, 0, len(edgeCounts))
 	for _, edge := range edgeCounts {
 		edgesSlice = append(edgesSlice, *edge)
 	}
 	sort.Slice(edgesSlice, func(i, j int) bool {
 		if edgesSlice[i].Count == edgesSlice[j].Count {
-			return edgesSlice[i].From+edgesSlice[i].To < edgesSlice[j].From+edgesSlice[j].To
+			if edgesSlice[i].From == edgesSlice[j].From {
+				return edgesSlice[i].To < edgesSlice[j].To
+			}
+			return edgesSlice[i].From < edgesSlice[j].From
 		}
 		return edgesSlice[i].Count > edgesSlice[j].Count
 	})
 
-	graph := &DependencyGraph{
-		GeneratedAt: time.Now(),
-		Summary: DepSummary{
-			MainModule:      mainModule,
-			TotalModules:    len(nodesSlice),
-			DirectModules:   directModules,
-			IndirectModules: indirectModules,
-			TotalPackages:   totalPackages,
-			StdlibPackages:  stdlibCount,
-			TotalEdges:      len(edgesSlice),
-		},
-		Nodes: nodesSlice,
-		Edges: edgesSlice,
-	}
+	return edgesSlice
+}
 
-	return graph, nil
+func (g *DependencyGraph) summarize(main string) {
+	summary := DepSummary{MainModule: main, TotalModules: len(g.Nodes), TotalEdges: len(g.Edges)}
+	for _, n := range g.Nodes {
+		summary.TotalPackages += n.Packages
+		switch {
+		case n.Stdlib:
+			summary.StdlibPackages += n.Packages
+		case n.Main || n.Direct:
+			summary.DirectModules++
+		default:
+			summary.IndirectModules++
+		}
+	}
+	g.Summary = summary
 }
 
 func filterDependencyGraph(graph *DependencyGraph, includeStd bool, maxNodes int) *DependencyGraph {
@@ -321,6 +326,29 @@ func filterDependencyGraph(graph *DependencyGraph, includeStd bool, maxNodes int
 		return graph
 	}
 
+	selected := selectDependencyNodes(graph, includeStd, maxNodes)
+	filtered := &DependencyGraph{
+		GeneratedAt: graph.GeneratedAt,
+		Errors:      graph.Errors,
+		Metadata:    graph.Metadata,
+	}
+
+	for _, node := range graph.Nodes {
+		if selected[node.ID] {
+			filtered.Nodes = append(filtered.Nodes, node)
+		}
+	}
+	for _, edge := range graph.Edges {
+		if selected[edge.From] && selected[edge.To] {
+			filtered.Edges = append(filtered.Edges, edge)
+		}
+	}
+	filtered.summarize(graph.Summary.MainModule)
+	return filtered
+}
+
+// The main module and requested standard library always keep their slots.
+func selectDependencyNodes(graph *DependencyGraph, includeStd bool, maxNodes int) map[string]bool {
 	selected := make(map[string]bool)
 	main := graph.Summary.MainModule
 	if main != "" {
@@ -335,84 +363,27 @@ func filterDependencyGraph(graph *DependencyGraph, includeStd bool, maxNodes int
 		}
 	}
 
-	if maxNodes <= 0 {
-		for _, node := range graph.Nodes {
-			if node.Stdlib && !includeStd {
-				continue
-			}
-			selected[node.ID] = true
-		}
-	} else {
-		remaining := maxNodes - len(selected)
-		if remaining > 0 {
-			candidates := make([]DepNode, 0, len(graph.Nodes))
-			for _, node := range graph.Nodes {
-				if selected[node.ID] {
-					continue
-				}
-				if node.Stdlib && !includeStd {
-					continue
-				}
-				candidates = append(candidates, node)
-			}
-			sort.Slice(candidates, func(i, j int) bool {
-				if candidates[i].Packages == candidates[j].Packages {
-					return candidates[i].ID < candidates[j].ID
-				}
-				return candidates[i].Packages > candidates[j].Packages
-			})
-
-			for i := 0; i < len(candidates) && remaining > 0; i++ {
-				selected[candidates[i].ID] = true
-				remaining--
-			}
-		}
+	if maxNodes > 0 && len(selected) >= maxNodes {
+		return selected
 	}
-
-	filtered := &DependencyGraph{
-		GeneratedAt: graph.GeneratedAt,
-		Summary:     graph.Summary,
-		Errors:      graph.Errors,
-		Metadata:    graph.Metadata,
-	}
-
-	totalPackages := 0
-	directModules := 0
-	indirectModules := 0
-	stdlibPackages := 0
-
+	var candidates []DepNode
 	for _, node := range graph.Nodes {
-		if !selected[node.ID] {
+		if selected[node.ID] || node.Stdlib {
 			continue
 		}
-		if node.Stdlib {
-			stdlibPackages += node.Packages
-		} else if node.Main || node.Direct {
-			directModules++
+		if maxNodes <= 0 {
+			selected[node.ID] = true
 		} else {
-			indirectModules++
-		}
-		totalPackages += node.Packages
-		filtered.Nodes = append(filtered.Nodes, node)
-	}
-
-	for _, edge := range graph.Edges {
-		if selected[edge.From] && selected[edge.To] {
-			filtered.Edges = append(filtered.Edges, edge)
+			candidates = append(candidates, node)
 		}
 	}
-
-	filtered.Summary = DepSummary{
-		MainModule:      graph.Summary.MainModule,
-		TotalModules:    len(filtered.Nodes),
-		DirectModules:   directModules,
-		IndirectModules: indirectModules,
-		TotalPackages:   totalPackages,
-		StdlibPackages:  stdlibPackages,
-		TotalEdges:      len(filtered.Edges),
+	if len(candidates) > 0 {
+		sortDependencyNodes(candidates)
+		for _, node := range candidates[:min(len(candidates), maxNodes-len(selected))] {
+			selected[node.ID] = true
+		}
 	}
-
-	return filtered
+	return selected
 }
 
 func loadModules(ctx context.Context, dir string) (string, map[string]goModule, error) {

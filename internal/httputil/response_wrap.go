@@ -76,3 +76,30 @@ func (w *BaseWrappedResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error
 func (w *BaseWrappedResponseWriter) Written() bool {
 	return w.wrote
 }
+
+// WriteInterim forwards an informational response without committing its
+// private headers to the final response. The caller handles 101 separately.
+func WriteInterim(w http.ResponseWriter, header http.Header, status int) {
+	dst := w.Header()
+	defer ReplaceHeaders(dst, dst.Clone())
+	ReplaceHeaders(dst, header)
+	w.WriteHeader(status)
+}
+
+// FlushPending temporarily publishes uncommitted headers for an implicit 200.
+// Only an unsupported flush permits rollback. A transport error can occur
+// after commitment. A nil header keeps the underlying writer's own headers.
+func FlushPending(w http.ResponseWriter, header http.Header) (committed bool, err error) {
+	dst := w.Header()
+	original := dst.Clone()
+	if header != nil {
+		ReplaceHeaders(dst, header)
+		EnsureNoSniff(dst)
+	}
+	err = http.NewResponseController(w).Flush()
+	if errors.Is(err, http.ErrNotSupported) {
+		ReplaceHeaders(dst, original)
+		return false, err
+	}
+	return true, err
+}

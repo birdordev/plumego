@@ -3,6 +3,7 @@ package commands
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -227,5 +228,47 @@ func TestDevRunBuildCmd(t *testing.T) {
 	}
 	if len(capturedCfg.CustomBuildArgs) < 3 || capturedCfg.CustomBuildArgs[0] != "build" {
 		t.Fatalf("unexpected build args: %#v", capturedCfg.CustomBuildArgs)
+	}
+}
+
+type failingStopDashboard struct {
+	fakeDashboard
+	stops int
+}
+
+func (d *failingStopDashboard) Stop(ctx context.Context) error {
+	d.stops++
+	if _, ok := ctx.Deadline(); !ok || ctx.Err() != nil {
+		panic("cleanup requires a fresh deadline")
+	}
+	return errors.New("private diagnostic")
+}
+
+func TestDevShutdownFailureDoesNotEmitSuccess(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	d := &failingStopDashboard{fakeDashboard: fakeDashboard{onBuilt: cancel, pubsub: pubsub.New()}}
+	cmd := DevCmd{newDashboard: func(devserver.Config) (devserver.DashboardAPI, error) { return d, nil }}
+	var buf bytes.Buffer
+	out := output.NewFormatter()
+	out.SetFormat("json")
+	out.SetWriters(&buf, &buf)
+	err := cmd.runWithContext(ctx, out, devOptions{dir: t.TempDir(), debounceStr: "1ms", noReload: true})
+	if err == nil || d.stops != 1 || !strings.Contains(buf.String(), "failed to stop dashboard") || strings.Contains(buf.String(), "private diagnostic") || strings.Contains(buf.String(), `"stopped"`) {
+		t.Fatalf("stops=%d err=%v output=%s", d.stops, err, buf.String())
+	}
+}
+
+func TestDevWatcherDrainsRemainingChannelOnClose(t *testing.T) {
+	events := make(chan string)
+	close(events)
+	failures := make(chan error, 1)
+	failures <- errors.New("fixture")
+	close(failures)
+	var buf bytes.Buffer
+	out := output.NewFormatter()
+	out.SetWriters(&buf, &buf)
+	if err := watchDevEvents(t.Context(), out, nil, events, failures); err != nil || !strings.Contains(buf.String(), "fixture") {
+		t.Fatalf("watch ended with %v, output %s", err, buf.String())
 	}
 }

@@ -55,13 +55,18 @@ const (
 	devserverCodeDashboardUnauthorized = "DASHBOARD_UNAUTHORIZED"
 )
 
+type dashboardRunner interface {
+	RunnerAPI
+	processStatus() (running bool, pid int)
+}
+
 // Dashboard is the development dashboard server
 type Dashboard struct {
 	app       *core.App
 	hub       *websocket.Hub
 	pubsub    *pubsub.InProcBroker
 	builder   *Builder
-	runner    *AppRunner
+	runner    dashboardRunner
 	analyzer  *Analyzer
 	depsCache *depsCache
 	startTime time.Time
@@ -269,7 +274,10 @@ func (d *Dashboard) registerRoutes(uiPath string) error {
 		return fmt.Errorf("register /api/stop: %w", err)
 	}
 
-	// Try embedded UI first, then fallback to disk
+	return d.registerUI(uiPath)
+}
+
+func (d *Dashboard) registerUI(uiPath string) error {
 	if HasEmbeddedUI() {
 		uiFS, err := GetUIFS()
 		if err == nil {
@@ -511,8 +519,6 @@ func (d *Dashboard) subscribeLifecycleForInfo(ctx context.Context) error {
 		d.trackSubscription(sub)
 		go func() {
 			for range sub.C() {
-				// Small delay to let the runner state settle
-				time.Sleep(100 * time.Millisecond)
 				d.publishDashboardInfo()
 			}
 		}()
@@ -526,26 +532,27 @@ func (d *Dashboard) Stop(ctx context.Context) error {
 		ctx = context.Background()
 	}
 
-	// Stop the runner if running
+	// Independent cleanup must still run if an earlier component fails.
+	var failures []error
 	if d.runner.IsRunning() {
 		if err := d.runner.Stop(); err != nil {
-			return fmt.Errorf("stop dashboard runner: %w", err)
+			failures = append(failures, fmt.Errorf("stop dashboard runner: %w", err))
 		}
 	}
 
 	d.cancelSubscriptions()
 
 	if err := d.app.Shutdown(ctx); err != nil {
-		return fmt.Errorf("shutdown dashboard app: %w", err)
+		failures = append(failures, fmt.Errorf("shutdown dashboard app: %w", err))
 	}
 	if err := d.waitForDashboardServer(ctx); err != nil {
-		return err
+		failures = append(failures, err)
 	}
 
 	// Stop WebSocket hub
 	d.hub.Stop()
 
-	return nil
+	return errors.Join(failures...)
 }
 
 func (d *Dashboard) trackSubscription(sub pubsub.Subscription) {
@@ -833,15 +840,13 @@ func (d *Dashboard) handleConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Dashboard) handleMetrics(w http.ResponseWriter, r *http.Request) {
-	appMetrics := dashboardMetricsApp{
-		Running: d.runner.IsRunning(),
-		PID:     d.getAppPID(),
-	}
+	running, pid := d.runner.processStatus()
+	appMetrics := dashboardMetricsApp{Running: running, PID: pid}
 
 	alerts, thresholds := evaluateRequestAlerts(nil)
 
 	// If app is running, try to get health info
-	if d.runner.IsRunning() {
+	if running {
 		healthy, details, err := d.analyzer.HealthCheck()
 		if err == nil {
 			appMetrics.Healthy = &healthy
@@ -958,25 +963,20 @@ func writeDevserverError(w http.ResponseWriter, r *http.Request, errorType contr
 // Helper methods
 
 func (d *Dashboard) getDashboardInfo() DashboardInfo {
+	running, pid := d.runner.processStatus()
+	uptime := time.Since(d.startTime)
 	return DashboardInfo{
 		Version:      "0.1.0",
 		DashboardURL: fmt.Sprintf("http://localhost%s", d.dashboardAddr),
 		AppURL:       fmt.Sprintf("http://localhost%s", d.appAddr),
-		Uptime:       time.Since(d.startTime).String(),
-		UptimeMS:     time.Since(d.startTime).Milliseconds(),
+		Uptime:       uptime.String(),
+		UptimeMS:     uptime.Milliseconds(),
 		StartTime:    d.startTime.Format(time.RFC3339),
 		ProjectDir:   d.projectDir,
 		GoVersion:    runtime.Version(),
-		AppRunning:   d.runner.IsRunning(),
-		AppPID:       d.getAppPID(),
+		AppRunning:   running,
+		AppPID:       pid,
 	}
-}
-
-func (d *Dashboard) getAppPID() int {
-	if d.runner.process != nil {
-		return d.runner.process.Pid
-	}
-	return 0
 }
 
 // PublishEvent publishes an event to the event bus

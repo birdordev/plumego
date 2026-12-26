@@ -467,11 +467,7 @@ func (r *limitedResponseRecorder) WriteHeader(statusCode int) {
 		panic("invalid WriteHeader code")
 	}
 	if statusCode < 200 && statusCode != http.StatusSwitchingProtocols {
-		dst := r.ResponseWriter.Header()
-		original := dst.Clone()
-		defer internaltransport.ReplaceHeaders(dst, original)
-		internaltransport.ReplaceHeaders(dst, r.header)
-		r.ResponseWriter.WriteHeader(statusCode)
+		internaltransport.WriteInterim(r.ResponseWriter, r.header, statusCode)
 		return
 	}
 	r.statusCode = statusCode
@@ -499,7 +495,7 @@ func (r *limitedResponseRecorder) Write(p []byte) (int, error) {
 		r.body = nil
 	}
 	if !r.overflow && !r.writeFailed {
-		if r.maxBytes > 0 && len(r.body)+len(p) > r.maxBytes {
+		if r.maxBytes > 0 && len(p) > r.maxBytes-len(r.body) {
 			r.overflow = true
 			r.body = nil
 		} else {
@@ -510,26 +506,19 @@ func (r *limitedResponseRecorder) Write(p []byte) (int, error) {
 }
 
 func (r *limitedResponseRecorder) FlushError() error {
-	var original http.Header
-	var dst http.Header
-	if !r.wroteHeader {
-		dst = r.ResponseWriter.Header()
-		original = dst.Clone()
-		internaltransport.ReplaceHeaders(dst, r.header)
-		internaltransport.EnsureNoSniff(dst)
-	}
-	err := http.NewResponseController(r.ResponseWriter).Flush()
-	if errors.Is(err, http.ErrNotSupported) {
-		if !r.wroteHeader {
-			internaltransport.ReplaceHeaders(dst, original)
+	if r.wroteHeader {
+		err := http.NewResponseController(r.ResponseWriter).Flush()
+		if !errors.Is(err, http.ErrNotSupported) {
+			r.unreplayable = true
 		}
 		return err
 	}
-	if !r.wroteHeader {
+	committed, err := internaltransport.FlushPending(r.ResponseWriter, r.header)
+	if committed {
 		r.committed = r.header.Clone()
 		r.wroteHeader = true
+		r.unreplayable = true
 	}
-	r.unreplayable = true
 	return err
 }
 

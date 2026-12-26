@@ -3,7 +3,6 @@ package compression
 import (
 	"bufio"
 	"compress/gzip"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -288,13 +287,7 @@ func (w *gzipResponseWriter) WriteHeader(statusCode int) {
 		panic("invalid WriteHeader code")
 	}
 	if statusCode < 200 && statusCode != http.StatusSwitchingProtocols {
-		// Forward a snapshot without leaving interim-only values in the
-		// underlying header map, which later final commits overlay.
-		dst := w.ResponseWriter.Header()
-		original := dst.Clone()
-		defer internaltransport.ReplaceHeaders(dst, original)
-		internaltransport.ReplaceHeaders(dst, w.Header())
-		w.ResponseWriter.WriteHeader(statusCode)
+		internaltransport.WriteInterim(w.ResponseWriter, w.Header(), statusCode)
 		return
 	}
 	w.ensureBuffer()
@@ -473,15 +466,12 @@ func hasFlushCapability(dst http.ResponseWriter) bool {
 }
 
 func (w *gzipResponseWriter) flushImplicitResponse() error {
-	dst := w.ResponseWriter.Header()
-	original := dst.Clone()
+	var pending http.Header
 	if w.buffer != nil {
-		internaltransport.ReplaceHeaders(dst, w.buffer.Header())
-		internaltransport.EnsureNoSniff(dst)
+		pending = w.buffer.Header()
 	}
-	err := http.NewResponseController(w.ResponseWriter).Flush()
-	if errors.Is(err, http.ErrNotSupported) {
-		internaltransport.ReplaceHeaders(dst, original)
+	committed, err := internaltransport.FlushPending(w.ResponseWriter, pending)
+	if !committed {
 		return err
 	}
 	if w.buffer != nil {

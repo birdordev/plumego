@@ -78,39 +78,7 @@ func parseModule(data []byte) (module, error) {
 			block = ""
 			continue
 		}
-		switch op {
-		case "module":
-			if len(f) != 1 || m.path != "" || f[0] == "" {
-				return m, bad
-			}
-			m.path = f[0]
-		case "go":
-			if len(f) != 1 || m.goVersion != "" || !version.IsValid("go"+f[0]) {
-				return m, bad
-			}
-			m.goVersion, m.goLine = f[0], i+1
-		case "require":
-			if len(f) != 2 {
-				return m, bad
-			}
-			switch f[0] {
-			case legacy:
-				m.legacyLine = i + 1
-			case framework:
-				if m.pin != "" || !validVersion.MatchString(f[1]) {
-					return m, bad
-				}
-				m.pin, m.pinLine = f[1], i+1
-			}
-		case "replace":
-			if len(f) < 3 || len(f) > 5 || !(f[1] == "=>" && len(f) <= 4 || len(f) >= 4 && f[2] == "=>") {
-				return m, bad
-			}
-			if f[0] == legacy || f[0] == framework {
-				m.replaceLine = i + 1
-			}
-		case "toolchain", "exclude", "retract", "tool", "godebug", "ignore":
-		default:
+		if !m.applyDirective(op, f, i+1, validVersion) {
 			return m, bad
 		}
 	}
@@ -118,4 +86,62 @@ func parseModule(data []byte) (module, error) {
 		return m, bad
 	}
 	return m, nil
+}
+
+func (m *module) applyDirective(op string, f []string, line int, validVersion *regexp.Regexp) bool {
+	switch op {
+	case "module":
+		if len(f) != 1 || m.path != "" || f[0] == "" {
+			return false
+		}
+		m.path = f[0]
+	case "go":
+		if len(f) != 1 || m.goVersion != "" || !version.IsValid("go"+f[0]) {
+			return false
+		}
+		m.goVersion, m.goLine = f[0], line
+	case "require":
+		return m.require(f, line, validVersion)
+	case "replace":
+		if !validReplacement(f) {
+			return false
+		}
+		if f[0] == legacy || f[0] == framework {
+			m.replaceLine = line
+		}
+	case "toolchain", "exclude", "retract", "tool", "godebug", "ignore":
+	default:
+		return false
+	}
+	return true
+}
+
+func validReplacement(fields []string) bool {
+	switch len(fields) {
+	case 3:
+		return fields[1] == "=>"
+	case 4:
+		return fields[1] == "=>" || fields[2] == "=>"
+	case 5:
+		return fields[2] == "=>"
+	default:
+		return false
+	}
+}
+
+func (m *module) require(f []string, line int, validVersion *regexp.Regexp) bool {
+	if len(f) != 2 {
+		return false
+	}
+	switch f[0] {
+	case legacy:
+		m.legacyLine = line
+	case framework:
+		if m.pin != "" || !validVersion.MatchString(f[1]) {
+			return false
+		}
+		m.pin, m.pinLine = f[1], line
+	}
+
+	return true
 }

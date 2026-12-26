@@ -102,7 +102,10 @@ Dashboard startup binds the dashboard listener before reporting success. Port
 conflicts or invalid dashboard addresses fail `plumego dev` immediately instead
 of being logged from a detached goroutine. Shutdown cancels dashboard event
 subscriptions, stops the user application runner, closes the HTTP server, and
-then stops the WebSocket hub.
+then stops the WebSocket hub. The CLI gives dashboard cleanup a separate
+15-second context even when the run context has already been canceled.
+It waits for event forwarding to finish before emitting the stopped event.
+A dashboard shutdown failure returns a nonzero exit status.
 
 The built-in watcher remains dependency-free and polling-based. It reports walk
 errors through the dev event path, debounces multiple changed paths rather than

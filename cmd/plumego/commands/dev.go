@@ -3,12 +3,14 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -116,43 +118,22 @@ func (c *DevCmd) runWithContext(ctx context.Context, out *output.Formatter, opts
 		return err
 	}
 
-	cfg := devserver.Config{
-		DashboardAddr:     opts.dashboardAddr,
-		AppAddr:           opts.addr,
-		ProjectDir:        absDir,
-		DashboardToken:    opts.dashboardToken,
-		OutputPassthrough: out.Format() == "text" && !out.IsQuiet(),
+	cfg, err := devConfig(out, opts, absDir)
+	if err != nil {
+		return out.Error(err.Error(), 1)
 	}
-
-	if opts.buildCmd != "" {
-		cmd, args, err := parseCommandLine(opts.buildCmd)
-		if err != nil {
-			return out.Error(fmt.Sprintf("invalid build command: %v", err), 1)
-		}
-		if cmd == "" {
-			return out.Error("build command is empty", 1)
-		}
-		cfg.CustomBuildCmd = cmd
-		cfg.CustomBuildArgs = args
-	}
-
-	if opts.runCmd != "" {
-		cmd, args, err := parseCommandLine(opts.runCmd)
-		if err != nil {
-			return out.Error(fmt.Sprintf("invalid run command: %v", err), 1)
-		}
-		if cmd == "" {
-			return out.Error("run command is empty", 1)
-		}
-		cfg.CustomRunCmd = cmd
-		cfg.CustomRunArgs = args
-	}
-
 	dash, err := c.newDashboard(cfg)
 	if err != nil {
 		return out.Error(fmt.Sprintf("failed to create dashboard: %v", err), 1)
 	}
 
+	if err := serveDevDashboard(runCtx, out, dash, opts, absDir, debounce); err != nil {
+		return err
+	}
+	return emitShutdown(out)
+}
+
+func serveDevDashboard(runCtx context.Context, out *output.Formatter, dash devserver.DashboardAPI, opts devOptions, absDir string, debounce time.Duration) (result error) {
 	if out.Format() != "text" {
 		stopForwarder, err := startDevEventForwarder(runCtx, out, dash.GetPubSub())
 		if err != nil {
@@ -164,8 +145,19 @@ func (c *DevCmd) runWithContext(ctx context.Context, out *output.Formatter, opts
 	if err := dash.Start(runCtx); err != nil {
 		return out.Error(fmt.Sprintf("failed to start dashboard: %v", err), 1)
 	}
-	defer dash.Stop(runCtx)
 
+	defer func() {
+		// Allow both five-second process waits and a separate HTTP drain window.
+		cleanup, stop := context.WithTimeout(context.WithoutCancel(runCtx), 15*time.Second)
+		defer stop()
+		if err := dash.Stop(cleanup); err != nil {
+			if result == nil {
+				result = out.Error("failed to stop dashboard", 1)
+			} else {
+				result = errors.Join(result, errors.New("failed to stop dashboard"))
+			}
+		}
+	}()
 	if err := emitDashboardStarted(out, opts.dashboardAddr); err != nil {
 		return err
 	}
@@ -177,25 +169,51 @@ func (c *DevCmd) runWithContext(ctx context.Context, out *output.Formatter, opts
 		return err
 	}
 
+	waitCtx, stop := signal.NotifyContext(runCtx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	if opts.noReload {
 		if err := emitReloadDisabled(out); err != nil {
 			return err
 		}
-
-		sigChan := make(chan os.Signal, 1)
-		signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
-		defer signal.Stop(sigChan)
-
-		select {
-		case <-sigChan:
-		case <-runCtx.Done():
-		}
-		if err := emitShutdown(out); err != nil {
-			return err
-		}
+		<-waitCtx.Done()
 		return nil
 	}
+	return watchDevProject(waitCtx, out, dash, opts, absDir, debounce)
+}
 
+func devConfig(out *output.Formatter, opts devOptions, absDir string) (devserver.Config, error) {
+	cfg := devserver.Config{
+		DashboardAddr:     opts.dashboardAddr,
+		AppAddr:           opts.addr,
+		ProjectDir:        absDir,
+		DashboardToken:    opts.dashboardToken,
+		OutputPassthrough: out.Format() == "text" && !out.IsQuiet(),
+	}
+
+	var err error
+	cfg.CustomBuildCmd, cfg.CustomBuildArgs, err = devCommand("build", opts.buildCmd)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.CustomRunCmd, cfg.CustomRunArgs, err = devCommand("run", opts.runCmd)
+	return cfg, err
+}
+
+func devCommand(kind, raw string) (string, []string, error) {
+	if raw == "" {
+		return "", nil, nil
+	}
+	cmd, args, err := parseCommandLine(raw)
+	if err != nil {
+		return "", nil, fmt.Errorf("invalid %s command: %w", kind, err)
+	}
+	if cmd == "" {
+		return "", nil, fmt.Errorf("%s command is empty", kind)
+	}
+	return cmd, args, nil
+}
+
+func watchDevProject(ctx context.Context, out *output.Formatter, dash devserver.DashboardAPI, opts devOptions, absDir string, debounce time.Duration) error {
 	watches := parsePatterns(opts.watchPatterns)
 	excludes := parsePatterns(opts.excludePatterns)
 
@@ -213,67 +231,68 @@ func (c *DevCmd) runWithContext(ctx context.Context, out *output.Formatter, opts
 	}
 	defer w.Close()
 
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(sigChan)
-
 	if err := emitWatching(out); err != nil {
 		return err
 	}
+	return watchDevEvents(ctx, out, dash, w.Events(), w.Errors())
+}
 
-	for {
+func watchDevEvents(ctx context.Context, out *output.Formatter, dash devserver.DashboardAPI, events <-chan string, failures <-chan error) error {
+	for events != nil || failures != nil {
 		select {
-		case path := <-w.Events():
-			if err := emitFileChanged(out, path); err != nil {
+		case <-ctx.Done():
+			return nil
+		case path, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
+			if ctx.Err() != nil {
+				return nil
+			}
+			if err := reloadDevApp(ctx, out, dash, path); err != nil {
 				return err
 			}
-
-			dash.PublishEvent(devserver.EventFileChange, devserver.FileChangeEvent{
-				Path:   path,
-				Action: "modify",
-			})
-
-			if out.Format() != "text" {
-				if err := out.Event(output.Event{
-					Event:   "reloading",
-					Message: "Reloading application",
-					Data: map[string]any{
-						"reason": "file_changed",
-						"path":   path,
-					},
-				}); err != nil {
-					return err
-				}
+		case err, ok := <-failures:
+			if !ok {
+				failures = nil
+				continue
 			}
-
-			if err := dash.Rebuild(runCtx); err != nil {
-				if err := emitReloadFailed(out, err); err != nil {
-					return err
-				}
-			} else {
-				if err := emitReloadComplete(out); err != nil {
-					return err
-				}
-			}
-
-		case err := <-w.Errors():
 			if err := emitWatcherError(out, err); err != nil {
 				return err
 			}
-
-		case <-sigChan:
-			if err := emitShutdown(out); err != nil {
-				return err
-			}
-			return nil
-
-		case <-runCtx.Done():
-			if err := emitShutdown(out); err != nil {
-				return err
-			}
-			return nil
 		}
 	}
+	return nil
+}
+
+func reloadDevApp(runCtx context.Context, out *output.Formatter, dash devserver.DashboardAPI, path string) error {
+	if err := emitFileChanged(out, path); err != nil {
+		return err
+	}
+
+	dash.PublishEvent(devserver.EventFileChange, devserver.FileChangeEvent{
+		Path:   path,
+		Action: "modify",
+	})
+
+	if out.Format() != "text" {
+		if err := out.Event(output.Event{
+			Event:   "reloading",
+			Message: "Reloading application",
+			Data: map[string]any{
+				"reason": "file_changed",
+				"path":   path,
+			},
+		}); err != nil {
+			return err
+		}
+	}
+
+	if err := dash.Rebuild(runCtx); err != nil {
+		return emitReloadFailed(out, err)
+	}
+	return emitReloadComplete(out)
 }
 
 func parsePatterns(s string) []string {
@@ -362,24 +381,25 @@ func startDevEventForwarder(ctx context.Context, out *output.Formatter, ps *pubs
 	patterns := []string{"app.*", "build.*"}
 	opts := pubsub.DefaultSubOptions()
 	subs := make([]pubsub.Subscription, 0, len(patterns))
+	var workers sync.WaitGroup
+	stop := func() {
+		for _, sub := range subs {
+			sub.Cancel()
+		}
+		workers.Wait()
+	}
 
 	for _, pattern := range patterns {
 		sub, err := ps.SubscribePatternWithContext(ctx, pattern, opts)
 		if err != nil {
-			for _, existing := range subs {
-				existing.Cancel()
-			}
+			stop()
 			return func() {}, err
 		}
 		subs = append(subs, sub)
-		go forwardDevEvents(ctx, out, sub)
+		workers.Go(func() { forwardDevEvents(ctx, out, sub) })
 	}
 
-	return func() {
-		for _, sub := range subs {
-			sub.Cancel()
-		}
-	}, nil
+	return stop, nil
 }
 
 func forwardDevEvents(ctx context.Context, out *output.Formatter, sub pubsub.Subscription) {
