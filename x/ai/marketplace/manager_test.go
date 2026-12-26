@@ -274,7 +274,6 @@ func TestInstalledWorkflowRejectsUnsupportedSteps(t *testing.T) {
 	for _, kind := range []string{"sequential", "conditional", "parallel", "historical"} {
 		t.Run(kind, func(t *testing.T) {
 			m := newTestManager(t)
-			ctx := t.Context()
 			template := &WorkflowTemplate{
 				ID: "workflow-fixture", Name: "Fixture", Version: "1.0.0", Author: "tester",
 				Description: "Fixture workflow for assembly", Category: WorkflowCategoryGeneral, License: "MIT",
@@ -284,24 +283,7 @@ func TestInstalledWorkflowRejectsUnsupportedSteps(t *testing.T) {
 				},
 			}
 			installer := m.Installer()
-			if kind == "historical" {
-				dir := filepath.Join(installer.installDir, "workflows", template.ID, template.Version)
-				if err := os.MkdirAll(dir, 0755); err != nil {
-					t.Fatal(err)
-				}
-				if err := installer.saveInstallationRecord(dir, &InstallationRecord{
-					Type: "workflow", ID: template.ID, Version: template.Version, Metadata: template,
-				}); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				if err := m.PublishWorkflow(ctx, template); err != nil {
-					t.Fatal(err)
-				}
-				if err := m.InstallWorkflow(ctx, template.ID, template.Version); err != nil {
-					t.Fatal(err)
-				}
-			}
+			installWorkflowFixture(t, m, template, kind)
 			first, second := &orchestration.Agent{ID: "first-agent"}, &orchestration.Agent{ID: "second-agent"}
 			agents := map[string]*orchestration.Agent{first.ID: first, second.ID: second}
 			workflow, err := installer.CreateWorkflowFromInstalled(template.ID, template.Version, agents)
@@ -326,6 +308,30 @@ func TestInstalledWorkflowRejectsUnsupportedSteps(t *testing.T) {
 				t.Errorf("nil agent binding: workflow=%v error=%v", workflow, err)
 			}
 		})
+	}
+}
+
+func installWorkflowFixture(t *testing.T, m *Manager, template *WorkflowTemplate, kind string) {
+	t.Helper()
+	ctx := t.Context()
+	installer := m.Installer()
+	if kind == "historical" {
+		dir := filepath.Join(installer.installDir, "workflows", template.ID, template.Version)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := installer.saveInstallationRecord(dir, &InstallationRecord{
+			Type: "workflow", ID: template.ID, Version: template.Version, Metadata: template,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if err := m.PublishWorkflow(ctx, template); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.InstallWorkflow(ctx, template.ID, template.Version); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

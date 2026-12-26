@@ -9,148 +9,157 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestAuditLogger_Basic(t *testing.T) {
-	config := DefaultAuditConfig()
-	config.LogFile = ""
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultAuditConfig()
+		config.LogFile = ""
 
-	al, err := NewAuditLogger(config)
-	if err != nil {
-		t.Fatalf("Failed to create audit logger: %v", err)
-	}
-	defer al.Close()
+		al, err := NewAuditLogger(config)
+		if err != nil {
+			t.Fatalf("Failed to create audit logger: %v", err)
+		}
+		defer al.Close()
 
-	// Log some operations
-	err = al.Log(OpPublish, "test.topic", "user1", "127.0.0.1", map[string]any{
-		"message_id": "msg-123",
-	}, true, nil)
+		// Log some operations
+		err = al.Log(OpPublish, "test.topic", "user1", "127.0.0.1", map[string]any{
+			"message_id": "msg-123",
+		}, true, nil)
 
-	if err != nil {
-		t.Fatalf("Failed to log operation: %v", err)
-	}
+		if err != nil {
+			t.Fatalf("Failed to log operation: %v", err)
+		}
 
-	time.Sleep(50 * time.Millisecond)
+		synctest.Wait()
 
-	// Query logs
-	results, err := al.Query(AuditQuery{})
-	if err != nil {
-		t.Fatalf("Query failed: %v", err)
-	}
+		// Query logs
+		results, err := al.Query(AuditQuery{})
+		if err != nil {
+			t.Fatalf("Query failed: %v", err)
+		}
 
-	if len(results) != 1 {
-		t.Errorf("Expected 1 audit entry, got %d", len(results))
-	}
+		if len(results) != 1 {
+			t.Errorf("Expected 1 audit entry, got %d", len(results))
+		}
 
-	entry := results[0]
-	if entry.Operation != OpPublish {
-		t.Errorf("Expected operation %s, got %s", OpPublish, entry.Operation)
-	}
+		entry := results[0]
+		if entry.Operation != OpPublish {
+			t.Errorf("Expected operation %s, got %s", OpPublish, entry.Operation)
+		}
 
-	if entry.Topic != "test.topic" {
-		t.Errorf("Expected topic 'test.topic', got '%s'", entry.Topic)
-	}
+		if entry.Topic != "test.topic" {
+			t.Errorf("Expected topic 'test.topic', got '%s'", entry.Topic)
+		}
 
-	if entry.Actor != "user1" {
-		t.Errorf("Expected actor 'user1', got '%s'", entry.Actor)
-	}
+		if entry.Actor != "user1" {
+			t.Errorf("Expected actor 'user1', got '%s'", entry.Actor)
+		}
 
-	if !entry.Success {
-		t.Error("Expected success=true")
-	}
+		if !entry.Success {
+			t.Error("Expected success=true")
+		}
+	})
 }
 
 func TestAuditLogger_Sequence(t *testing.T) {
-	config := DefaultAuditConfig()
-	config.LogFile = ""
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultAuditConfig()
+		config.LogFile = ""
 
-	al, err := NewAuditLogger(config)
-	if err != nil {
-		t.Fatalf("Failed to create audit logger: %v", err)
-	}
-	defer al.Close()
-
-	// Log multiple operations
-	for i := 0; i < 10; i++ {
-		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
-	}
-
-	time.Sleep(100 * time.Millisecond)
-
-	results, _ := al.Query(AuditQuery{Ascending: true})
-
-	// Verify sequences are monotonically increasing
-	for i := 1; i < len(results); i++ {
-		if results[i].Sequence <= results[i-1].Sequence {
-			t.Errorf("Sequences not monotonically increasing: %d, %d",
-				results[i-1].Sequence, results[i].Sequence)
+		al, err := NewAuditLogger(config)
+		if err != nil {
+			t.Fatalf("Failed to create audit logger: %v", err)
 		}
-	}
+		defer al.Close()
+
+		// Log multiple operations
+		for i := 0; i < 10; i++ {
+			_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
+		}
+
+		synctest.Wait()
+
+		results, _ := al.Query(AuditQuery{Ascending: true})
+
+		// Verify sequences are monotonically increasing
+		for i := 1; i < len(results); i++ {
+			if results[i].Sequence <= results[i-1].Sequence {
+				t.Errorf("Sequences not monotonically increasing: %d, %d",
+					results[i-1].Sequence, results[i].Sequence)
+			}
+		}
+	})
 }
 
 func TestAuditLogger_Integrity(t *testing.T) {
-	config := DefaultAuditConfig()
-	config.LogFile = ""
-	config.VerifyIntegrity = true
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultAuditConfig()
+		config.LogFile = ""
+		config.VerifyIntegrity = true
 
-	al, err := NewAuditLogger(config)
-	if err != nil {
-		t.Fatalf("Failed to create audit logger: %v", err)
-	}
-	defer al.Close()
-
-	// Log operations
-	for i := 0; i < 5; i++ {
-		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
-	}
-
-	time.Sleep(100 * time.Millisecond)
-
-	// Verify integrity
-	if err := al.Verify(); err != nil {
-		t.Fatalf("Integrity verification failed: %v", err)
-	}
-
-	// Check that hashes are chained
-	results, _ := al.Query(AuditQuery{Ascending: true})
-
-	for i := 1; i < len(results); i++ {
-		if results[i].PreviousHash != results[i-1].Hash {
-			t.Error("Hash chain broken")
+		al, err := NewAuditLogger(config)
+		if err != nil {
+			t.Fatalf("Failed to create audit logger: %v", err)
 		}
-	}
+		defer al.Close()
+
+		// Log operations
+		for i := 0; i < 5; i++ {
+			_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
+		}
+
+		synctest.Wait()
+
+		// Verify integrity
+		if err := al.Verify(); err != nil {
+			t.Fatalf("Integrity verification failed: %v", err)
+		}
+
+		// Check that hashes are chained
+		results, _ := al.Query(AuditQuery{Ascending: true})
+
+		for i := 1; i < len(results); i++ {
+			if results[i].PreviousHash != results[i-1].Hash {
+				t.Error("Hash chain broken")
+			}
+		}
+	})
 }
 
 func TestAuditLogger_IntegrityTampering(t *testing.T) {
-	config := DefaultAuditConfig()
-	config.LogFile = ""
-	config.VerifyIntegrity = true
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultAuditConfig()
+		config.LogFile = ""
+		config.VerifyIntegrity = true
 
-	al, err := NewAuditLogger(config)
-	if err != nil {
-		t.Fatalf("Failed to create audit logger: %v", err)
-	}
-	defer al.Close()
+		al, err := NewAuditLogger(config)
+		if err != nil {
+			t.Fatalf("Failed to create audit logger: %v", err)
+		}
+		defer al.Close()
 
-	// Log operations
-	for i := 0; i < 3; i++ {
-		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
-	}
+		// Log operations
+		for i := 0; i < 3; i++ {
+			_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
+		}
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	// Tamper with an entry
-	al.entriesMu.Lock()
-	if len(al.entries) > 1 {
-		al.entries[1].Topic = "tampered"
-	}
-	al.entriesMu.Unlock()
+		// Tamper with an entry
+		al.entriesMu.Lock()
+		if len(al.entries) > 1 {
+			al.entries[1].Topic = "tampered"
+		}
+		al.entriesMu.Unlock()
 
-	// Verify should fail
-	if err := al.Verify(); err == nil {
-		t.Error("Expected integrity verification to fail after tampering")
-	}
+		// Verify should fail
+		if err := al.Verify(); err == nil {
+			t.Error("Expected integrity verification to fail after tampering")
+		}
+	})
 }
 
 func TestAuditLogger_FileLogging(t *testing.T) {
@@ -208,12 +217,10 @@ func TestAuditLogger_LogRotation(t *testing.T) {
 			}, true, nil)
 	}
 
-	time.Sleep(100 * time.Millisecond)
-
 	// Check if rotation occurred
 	stats := al.Stats()
 	if stats.LogRotations.Load() == 0 {
-		t.Log("Note: Log rotation may not have occurred yet")
+		t.Fatal("expected rotation")
 	}
 
 	// Verify rotated files exist
@@ -229,348 +236,366 @@ func TestAuditLogger_LogRotation(t *testing.T) {
 		}
 	}
 
-	if logFileCount > 0 {
-		t.Logf("Found %d log files", logFileCount)
+	if logFileCount < 2 {
+		t.Fatalf("expected rotated files, got %d", logFileCount)
 	}
 }
 
 func TestAuditLogger_Query_TimeRange(t *testing.T) {
-	config := DefaultAuditConfig()
-	config.LogFile = ""
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultAuditConfig()
+		config.LogFile = ""
 
-	al, err := NewAuditLogger(config)
-	if err != nil {
-		t.Fatalf("Failed to create audit logger: %v", err)
-	}
-	defer al.Close()
+		al, err := NewAuditLogger(config)
+		if err != nil {
+			t.Fatalf("Failed to create audit logger: %v", err)
+		}
+		defer al.Close()
 
-	start := time.Now()
+		start := time.Now()
 
-	// Log first batch
-	for i := 0; i < 3; i++ {
-		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
-	}
+		// Log first batch
+		for i := 0; i < 3; i++ {
+			_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
+		}
 
-	time.Sleep(100 * time.Millisecond)
-	firstWindowEnd := time.Now()
-	time.Sleep(2 * time.Millisecond)
-	secondWindowStart := time.Now()
+		synctest.Wait()
+		firstWindowEnd := time.Now()
+		time.Sleep(time.Nanosecond)
+		secondWindowStart := time.Now()
 
-	// Log second batch
-	for i := 0; i < 3; i++ {
-		_ = al.Log(OpSubscribe, "test", "user2", "127.0.0.1", nil, true, nil)
-	}
+		// Log second batch
+		for i := 0; i < 3; i++ {
+			_ = al.Log(OpSubscribe, "test", "user2", "127.0.0.1", nil, true, nil)
+		}
 
-	time.Sleep(100 * time.Millisecond)
-	end := time.Now()
+		synctest.Wait()
+		end := time.Now()
 
-	// Query first half
-	results, err := al.Query(AuditQuery{
-		StartTime: start,
-		EndTime:   firstWindowEnd,
+		// Query first half
+		results, err := al.Query(AuditQuery{
+			StartTime: start,
+			EndTime:   firstWindowEnd,
+		})
+		if err != nil {
+			t.Fatalf("Query failed: %v", err)
+		}
+
+		if len(results) != 3 {
+			t.Errorf("Expected 3 entries in first half, got %d", len(results))
+		}
+
+		// Query second half
+		results, err = al.Query(AuditQuery{
+			StartTime: secondWindowStart,
+			EndTime:   end,
+		})
+		if err != nil {
+			t.Fatalf("Query failed: %v", err)
+		}
+
+		if len(results) != 3 {
+			t.Errorf("Expected 3 entries in second half, got %d", len(results))
+		}
 	})
-	if err != nil {
-		t.Fatalf("Query failed: %v", err)
-	}
-
-	if len(results) != 3 {
-		t.Errorf("Expected 3 entries in first half, got %d", len(results))
-	}
-
-	// Query second half
-	results, err = al.Query(AuditQuery{
-		StartTime: secondWindowStart,
-		EndTime:   end,
-	})
-	if err != nil {
-		t.Fatalf("Query failed: %v", err)
-	}
-
-	if len(results) != 3 {
-		t.Errorf("Expected 3 entries in second half, got %d", len(results))
-	}
 }
 
 func TestAuditLogger_Query_Operation(t *testing.T) {
-	config := DefaultAuditConfig()
-	config.LogFile = ""
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultAuditConfig()
+		config.LogFile = ""
 
-	al, err := NewAuditLogger(config)
-	if err != nil {
-		t.Fatalf("Failed to create audit logger: %v", err)
-	}
-	defer al.Close()
-
-	// Log different operations
-	_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
-	_ = al.Log(OpSubscribe, "test", "user1", "127.0.0.1", nil, true, nil)
-	_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
-
-	time.Sleep(100 * time.Millisecond)
-
-	// Query only Publish operations
-	results, err := al.Query(AuditQuery{
-		Operations: []AuditOperation{OpPublish},
-	})
-	if err != nil {
-		t.Fatalf("Query failed: %v", err)
-	}
-
-	if len(results) != 2 {
-		t.Errorf("Expected 2 Publish operations, got %d", len(results))
-	}
-
-	for _, entry := range results {
-		if entry.Operation != OpPublish {
-			t.Errorf("Expected OpPublish, got %s", entry.Operation)
+		al, err := NewAuditLogger(config)
+		if err != nil {
+			t.Fatalf("Failed to create audit logger: %v", err)
 		}
-	}
+		defer al.Close()
+
+		// Log different operations
+		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
+		_ = al.Log(OpSubscribe, "test", "user1", "127.0.0.1", nil, true, nil)
+		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
+
+		synctest.Wait()
+
+		// Query only Publish operations
+		results, err := al.Query(AuditQuery{
+			Operations: []AuditOperation{OpPublish},
+		})
+		if err != nil {
+			t.Fatalf("Query failed: %v", err)
+		}
+
+		if len(results) != 2 {
+			t.Errorf("Expected 2 Publish operations, got %d", len(results))
+		}
+
+		for _, entry := range results {
+			if entry.Operation != OpPublish {
+				t.Errorf("Expected OpPublish, got %s", entry.Operation)
+			}
+		}
+	})
 }
 
 func TestAuditLogger_Query_Topic(t *testing.T) {
-	config := DefaultAuditConfig()
-	config.LogFile = ""
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultAuditConfig()
+		config.LogFile = ""
 
-	al, err := NewAuditLogger(config)
-	if err != nil {
-		t.Fatalf("Failed to create audit logger: %v", err)
-	}
-	defer al.Close()
-
-	// Log to different topics
-	_ = al.Log(OpPublish, "topic.a", "user1", "127.0.0.1", nil, true, nil)
-	_ = al.Log(OpPublish, "topic.b", "user1", "127.0.0.1", nil, true, nil)
-	_ = al.Log(OpPublish, "topic.a", "user1", "127.0.0.1", nil, true, nil)
-
-	time.Sleep(100 * time.Millisecond)
-
-	// Query only topic.a
-	results, err := al.Query(AuditQuery{
-		Topics: []string{"topic.a"},
-	})
-	if err != nil {
-		t.Fatalf("Query failed: %v", err)
-	}
-
-	if len(results) != 2 {
-		t.Errorf("Expected 2 entries for topic.a, got %d", len(results))
-	}
-
-	for _, entry := range results {
-		if entry.Topic != "topic.a" {
-			t.Errorf("Expected topic.a, got %s", entry.Topic)
+		al, err := NewAuditLogger(config)
+		if err != nil {
+			t.Fatalf("Failed to create audit logger: %v", err)
 		}
-	}
+		defer al.Close()
+
+		// Log to different topics
+		_ = al.Log(OpPublish, "topic.a", "user1", "127.0.0.1", nil, true, nil)
+		_ = al.Log(OpPublish, "topic.b", "user1", "127.0.0.1", nil, true, nil)
+		_ = al.Log(OpPublish, "topic.a", "user1", "127.0.0.1", nil, true, nil)
+
+		synctest.Wait()
+
+		// Query only topic.a
+		results, err := al.Query(AuditQuery{
+			Topics: []string{"topic.a"},
+		})
+		if err != nil {
+			t.Fatalf("Query failed: %v", err)
+		}
+
+		if len(results) != 2 {
+			t.Errorf("Expected 2 entries for topic.a, got %d", len(results))
+		}
+
+		for _, entry := range results {
+			if entry.Topic != "topic.a" {
+				t.Errorf("Expected topic.a, got %s", entry.Topic)
+			}
+		}
+	})
 }
 
 func TestAuditLogger_Query_Actor(t *testing.T) {
-	config := DefaultAuditConfig()
-	config.LogFile = ""
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultAuditConfig()
+		config.LogFile = ""
 
-	al, err := NewAuditLogger(config)
-	if err != nil {
-		t.Fatalf("Failed to create audit logger: %v", err)
-	}
-	defer al.Close()
-
-	// Log from different actors
-	_ = al.Log(OpPublish, "test", "alice", "127.0.0.1", nil, true, nil)
-	_ = al.Log(OpPublish, "test", "bob", "127.0.0.1", nil, true, nil)
-	_ = al.Log(OpPublish, "test", "alice", "127.0.0.1", nil, true, nil)
-
-	time.Sleep(100 * time.Millisecond)
-
-	// Query only alice
-	results, err := al.Query(AuditQuery{
-		Actors: []string{"alice"},
-	})
-	if err != nil {
-		t.Fatalf("Query failed: %v", err)
-	}
-
-	if len(results) != 2 {
-		t.Errorf("Expected 2 entries for alice, got %d", len(results))
-	}
-
-	for _, entry := range results {
-		if entry.Actor != "alice" {
-			t.Errorf("Expected alice, got %s", entry.Actor)
+		al, err := NewAuditLogger(config)
+		if err != nil {
+			t.Fatalf("Failed to create audit logger: %v", err)
 		}
-	}
+		defer al.Close()
+
+		// Log from different actors
+		_ = al.Log(OpPublish, "test", "alice", "127.0.0.1", nil, true, nil)
+		_ = al.Log(OpPublish, "test", "bob", "127.0.0.1", nil, true, nil)
+		_ = al.Log(OpPublish, "test", "alice", "127.0.0.1", nil, true, nil)
+
+		synctest.Wait()
+
+		// Query only alice
+		results, err := al.Query(AuditQuery{
+			Actors: []string{"alice"},
+		})
+		if err != nil {
+			t.Fatalf("Query failed: %v", err)
+		}
+
+		if len(results) != 2 {
+			t.Errorf("Expected 2 entries for alice, got %d", len(results))
+		}
+
+		for _, entry := range results {
+			if entry.Actor != "alice" {
+				t.Errorf("Expected alice, got %s", entry.Actor)
+			}
+		}
+	})
 }
 
 func TestAuditLogger_Query_Success(t *testing.T) {
-	config := DefaultAuditConfig()
-	config.LogFile = ""
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultAuditConfig()
+		config.LogFile = ""
 
-	al, err := NewAuditLogger(config)
-	if err != nil {
-		t.Fatalf("Failed to create audit logger: %v", err)
-	}
-	defer al.Close()
+		al, err := NewAuditLogger(config)
+		if err != nil {
+			t.Fatalf("Failed to create audit logger: %v", err)
+		}
+		defer al.Close()
 
-	// Log successful and failed operations
-	_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
-	_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, false, errors.New("test error"))
-	_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
+		// Log successful and failed operations
+		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
+		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, false, errors.New("test error"))
+		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	// Query only failures
-	successFilter := false
-	results, err := al.Query(AuditQuery{
-		Success: &successFilter,
+		// Query only failures
+		successFilter := false
+		results, err := al.Query(AuditQuery{
+			Success: &successFilter,
+		})
+		if err != nil {
+			t.Fatalf("Query failed: %v", err)
+		}
+
+		if len(results) != 1 {
+			t.Errorf("Expected 1 failed operation, got %d", len(results))
+		}
+
+		if results[0].Success {
+			t.Error("Expected failed operation")
+		}
+
+		if results[0].Error == "" {
+			t.Error("Expected error message")
+		}
 	})
-	if err != nil {
-		t.Fatalf("Query failed: %v", err)
-	}
-
-	if len(results) != 1 {
-		t.Errorf("Expected 1 failed operation, got %d", len(results))
-	}
-
-	if results[0].Success {
-		t.Error("Expected failed operation")
-	}
-
-	if results[0].Error == "" {
-		t.Error("Expected error message")
-	}
 }
 
 func TestAuditLogger_Pagination(t *testing.T) {
-	config := DefaultAuditConfig()
-	config.LogFile = ""
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultAuditConfig()
+		config.LogFile = ""
 
-	al, err := NewAuditLogger(config)
-	if err != nil {
-		t.Fatalf("Failed to create audit logger: %v", err)
-	}
-	defer al.Close()
+		al, err := NewAuditLogger(config)
+		if err != nil {
+			t.Fatalf("Failed to create audit logger: %v", err)
+		}
+		defer al.Close()
 
-	// Log 10 operations
-	for i := 0; i < 10; i++ {
-		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
-	}
+		// Log 10 operations
+		for i := 0; i < 10; i++ {
+			_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
+		}
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	// Query first page
-	page1, err := al.Query(AuditQuery{
-		Limit:     3,
-		Offset:    0,
-		Ascending: true,
+		// Query first page
+		page1, err := al.Query(AuditQuery{
+			Limit:     3,
+			Offset:    0,
+			Ascending: true,
+		})
+		if err != nil {
+			t.Fatalf("Query failed: %v", err)
+		}
+
+		if len(page1) != 3 {
+			t.Errorf("Expected 3 entries in first page, got %d", len(page1))
+		}
+
+		// Query second page
+		page2, err := al.Query(AuditQuery{
+			Limit:     3,
+			Offset:    3,
+			Ascending: true,
+		})
+		if err != nil {
+			t.Fatalf("Query failed: %v", err)
+		}
+
+		if len(page2) != 3 {
+			t.Errorf("Expected 3 entries in second page, got %d", len(page2))
+		}
+
+		// Verify pages are different
+		if page1[0].Sequence == page2[0].Sequence {
+			t.Error("Pages should contain different entries")
+		}
 	})
-	if err != nil {
-		t.Fatalf("Query failed: %v", err)
-	}
-
-	if len(page1) != 3 {
-		t.Errorf("Expected 3 entries in first page, got %d", len(page1))
-	}
-
-	// Query second page
-	page2, err := al.Query(AuditQuery{
-		Limit:     3,
-		Offset:    3,
-		Ascending: true,
-	})
-	if err != nil {
-		t.Fatalf("Query failed: %v", err)
-	}
-
-	if len(page2) != 3 {
-		t.Errorf("Expected 3 entries in second page, got %d", len(page2))
-	}
-
-	// Verify pages are different
-	if page1[0].Sequence == page2[0].Sequence {
-		t.Error("Pages should contain different entries")
-	}
 }
 
 func TestAuditLogger_OperationFilter(t *testing.T) {
-	config := DefaultAuditConfig()
-	config.LogFile = ""
-	config.Operations = []AuditOperation{OpPublish, OpSubscribe}
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultAuditConfig()
+		config.LogFile = ""
+		config.Operations = []AuditOperation{OpPublish, OpSubscribe}
 
-	al, err := NewAuditLogger(config)
-	if err != nil {
-		t.Fatalf("Failed to create audit logger: %v", err)
-	}
-	defer al.Close()
+		al, err := NewAuditLogger(config)
+		if err != nil {
+			t.Fatalf("Failed to create audit logger: %v", err)
+		}
+		defer al.Close()
 
-	// Log various operations
-	_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
-	_ = al.Log(OpClose, "test", "user1", "127.0.0.1", nil, true, nil)
-	_ = al.Log(OpSubscribe, "test", "user1", "127.0.0.1", nil, true, nil)
+		// Log various operations
+		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
+		_ = al.Log(OpClose, "test", "user1", "127.0.0.1", nil, true, nil)
+		_ = al.Log(OpSubscribe, "test", "user1", "127.0.0.1", nil, true, nil)
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	results, _ := al.Query(AuditQuery{})
+		results, _ := al.Query(AuditQuery{})
 
-	// Should only have 2 entries (OpClose should be filtered)
-	if len(results) != 2 {
-		t.Errorf("Expected 2 entries (filtered), got %d", len(results))
-	}
+		// Should only have 2 entries (OpClose should be filtered)
+		if len(results) != 2 {
+			t.Errorf("Expected 2 entries (filtered), got %d", len(results))
+		}
+	})
 }
 
 func TestAuditLogger_TopicFilter(t *testing.T) {
-	config := DefaultAuditConfig()
-	config.LogFile = ""
-	config.Topics = []string{"allowed.topic"}
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultAuditConfig()
+		config.LogFile = ""
+		config.Topics = []string{"allowed.topic"}
 
-	al, err := NewAuditLogger(config)
-	if err != nil {
-		t.Fatalf("Failed to create audit logger: %v", err)
-	}
-	defer al.Close()
+		al, err := NewAuditLogger(config)
+		if err != nil {
+			t.Fatalf("Failed to create audit logger: %v", err)
+		}
+		defer al.Close()
 
-	// Log to various topics
-	_ = al.Log(OpPublish, "allowed.topic", "user1", "127.0.0.1", nil, true, nil)
-	_ = al.Log(OpPublish, "denied.topic", "user1", "127.0.0.1", nil, true, nil)
-	_ = al.Log(OpPublish, "allowed.topic", "user1", "127.0.0.1", nil, true, nil)
+		// Log to various topics
+		_ = al.Log(OpPublish, "allowed.topic", "user1", "127.0.0.1", nil, true, nil)
+		_ = al.Log(OpPublish, "denied.topic", "user1", "127.0.0.1", nil, true, nil)
+		_ = al.Log(OpPublish, "allowed.topic", "user1", "127.0.0.1", nil, true, nil)
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	results, _ := al.Query(AuditQuery{})
+		results, _ := al.Query(AuditQuery{})
 
-	// Should only have 2 entries
-	if len(results) != 2 {
-		t.Errorf("Expected 2 entries (filtered), got %d", len(results))
-	}
+		// Should only have 2 entries
+		if len(results) != 2 {
+			t.Errorf("Expected 2 entries (filtered), got %d", len(results))
+		}
+	})
 }
 
 func TestAuditLogger_Stats(t *testing.T) {
-	config := DefaultAuditConfig()
-	config.LogFile = ""
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultAuditConfig()
+		config.LogFile = ""
 
-	al, err := NewAuditLogger(config)
-	if err != nil {
-		t.Fatalf("Failed to create audit logger: %v", err)
-	}
-	defer al.Close()
+		al, err := NewAuditLogger(config)
+		if err != nil {
+			t.Fatalf("Failed to create audit logger: %v", err)
+		}
+		defer al.Close()
 
-	// Log operations
-	_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
-	_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, false, errors.New("error"))
-	_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
+		// Log operations
+		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
+		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, false, errors.New("error"))
+		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	stats := al.Stats()
+		stats := al.Stats()
 
-	if stats.TotalEntries.Load() != 3 {
-		t.Errorf("Expected 3 total entries, got %d", stats.TotalEntries.Load())
-	}
+		if stats.TotalEntries.Load() != 3 {
+			t.Errorf("Expected 3 total entries, got %d", stats.TotalEntries.Load())
+		}
 
-	if stats.SuccessfulOps.Load() != 2 {
-		t.Errorf("Expected 2 successful ops, got %d", stats.SuccessfulOps.Load())
-	}
+		if stats.SuccessfulOps.Load() != 2 {
+			t.Errorf("Expected 2 successful ops, got %d", stats.SuccessfulOps.Load())
+		}
 
-	if stats.FailedOps.Load() != 1 {
-		t.Errorf("Expected 1 failed op, got %d", stats.FailedOps.Load())
-	}
+		if stats.FailedOps.Load() != 1 {
+			t.Errorf("Expected 1 failed op, got %d", stats.FailedOps.Load())
+		}
+	})
 }
 
 func TestAuditLogger_Close(t *testing.T) {
@@ -630,9 +655,13 @@ func BenchmarkAuditLogger_LogWithIntegrity(b *testing.B) {
 
 func BenchmarkAuditLogger_Query(b *testing.B) {
 	config := DefaultAuditConfig()
+	config.AsyncMode = false
 	config.LogFile = ""
 
-	al, _ := NewAuditLogger(config)
+	al, err := NewAuditLogger(config)
+	if err != nil {
+		b.Fatal(err)
+	}
 	defer al.Close()
 
 	// Populate with entries
@@ -640,11 +669,12 @@ func BenchmarkAuditLogger_Query(b *testing.B) {
 		_ = al.Log(OpPublish, "test", "user1", "127.0.0.1", nil, true, nil)
 	}
 
-	time.Sleep(200 * time.Millisecond)
-
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, _ = al.Query(AuditQuery{Limit: 100})
+		rows, err := al.Query(AuditQuery{Limit: 100})
+		if err != nil || len(rows) != 100 {
+			b.Fatalf("query returned %d rows, err=%v", len(rows), err)
+		}
 	}
 }
 

@@ -56,25 +56,7 @@ func TestDNSWatchKeepsPollingFromStartupThroughOutage(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
 
-	type answer struct {
-		addresses []netip.Addr
-		err       error
-	}
-	next := make(chan chan answer)
-	d.lookup = func(ctx context.Context, _, _ string) ([]netip.Addr, error) {
-		reply := make(chan answer, 1)
-		select {
-		case next <- reply:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		select {
-		case result := <-reply:
-			return result.addresses, result.err
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
+	next := controlDNSLookup(d)
 	updates, err := d.Watch(ctx, "api")
 	if err != nil {
 		t.Fatal(err)
@@ -86,22 +68,22 @@ func TestDNSWatchKeepsPollingFromStartupThroughOutage(t *testing.T) {
 	second := netip.MustParseAddr("192.0.2.2")
 	for _, step := range []struct {
 		name    string
-		result  answer
+		result  dnsAnswer
 		publish bool
 		want    []string
 	}{
-		{name: "DNS unavailable at startup", result: answer{err: temporary}},
-		{name: "no replicas", result: answer{err: absent}, publish: true},
-		{name: "scale up", result: answer{addresses: []netip.Addr{second, first}}, publish: true, want: []string{"http://192.0.2.1:8096", "http://192.0.2.2:8096"}},
-		{name: "DNS rotates address order", result: answer{addresses: []netip.Addr{first, second}}},
-		{name: "DNS unavailable", result: answer{err: temporary}},
-		{name: "scale down", result: answer{addresses: []netip.Addr{second}}, publish: true, want: []string{"http://192.0.2.2:8096"}},
-		{name: "service disappears", result: answer{err: absent}, publish: true},
-		{name: "service reappears", result: answer{addresses: []netip.Addr{first}}, publish: true, want: []string{"http://192.0.2.1:8096"}},
+		{name: "DNS unavailable at startup", result: dnsAnswer{err: temporary}},
+		{name: "no replicas", result: dnsAnswer{err: absent}, publish: true},
+		{name: "scale up", result: dnsAnswer{addresses: []netip.Addr{second, first}}, publish: true, want: []string{"http://192.0.2.1:8096", "http://192.0.2.2:8096"}},
+		{name: "DNS rotates address order", result: dnsAnswer{addresses: []netip.Addr{first, second}}},
+		{name: "DNS unavailable", result: dnsAnswer{err: temporary}},
+		{name: "scale down", result: dnsAnswer{addresses: []netip.Addr{second}}, publish: true, want: []string{"http://192.0.2.2:8096"}},
+		{name: "service disappears", result: dnsAnswer{err: absent}, publish: true},
+		{name: "service reappears", result: dnsAnswer{addresses: []netip.Addr{first}}, publish: true, want: []string{"http://192.0.2.1:8096"}},
 	} {
 		select {
 		case reply := <-next:
-			// 下一次查询已开始，前一条响应已经处理完毕。
+			// A new lookup starts only after the previous response is processed.
 			select {
 			case got := <-updates:
 				t.Fatalf("%s: unexpected pending update %v", step.name, got)
@@ -138,4 +120,28 @@ func TestDNSWatchKeepsPollingFromStartupThroughOutage(t *testing.T) {
 	if _, err := d.Watch(t.Context(), "api"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Watch after Close = %v; want context.Canceled", err)
 	}
+}
+
+type dnsAnswer struct {
+	addresses []netip.Addr
+	err       error
+}
+
+func controlDNSLookup(d *DNS) <-chan chan dnsAnswer {
+	next := make(chan chan dnsAnswer)
+	d.lookup = func(ctx context.Context, _, _ string) ([]netip.Addr, error) {
+		reply := make(chan dnsAnswer, 1)
+		select {
+		case next <- reply:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		select {
+		case result := <-reply:
+			return result.addresses, result.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return next
 }

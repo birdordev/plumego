@@ -218,22 +218,7 @@ func Middleware(config Config) func(http.Handler) http.Handler {
 			// Try to get from cache
 			cached, found := get(key)
 			if found && !cached.IsExpired() {
-				// Check conditional request
-				if cfg.EnableConditionalRequests && cached.ETag != "" {
-					if r.Header.Get("If-None-Match") == cached.ETag {
-						w.WriteHeader(http.StatusNotModified)
-						if cfg.OnCacheHit != nil {
-							cfg.OnCacheHit(key, cached)
-						}
-						return
-					}
-				}
-
-				// Cache hit - write cached response
-				writeCachedResponse(w, cached)
-				if cfg.OnCacheHit != nil {
-					cfg.OnCacheHit(key, cached)
-				}
+				cfg.serveCacheHit(w, r, key, cached)
 				return
 			}
 
@@ -295,6 +280,17 @@ func Middleware(config Config) func(http.Handler) http.Handler {
 			// Store in cache
 			storeResponse(key, cached, ttl)
 		})
+	}
+}
+
+func (cfg *Config) serveCacheHit(w http.ResponseWriter, r *http.Request, key string, cached *CachedResponse) {
+	if cfg.EnableConditionalRequests && cached.ETag != "" && r.Header.Get("If-None-Match") == cached.ETag {
+		w.WriteHeader(http.StatusNotModified)
+	} else {
+		writeCachedResponse(w, cached)
+	}
+	if cfg.OnCacheHit != nil {
+		cfg.OnCacheHit(key, cached)
 	}
 }
 

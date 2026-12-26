@@ -8,33 +8,7 @@ func TestSimpleEmbeddingGenerator(t *testing.T) {
 	ctx := t.Context()
 	gen := NewSimpleEmbeddingGenerator(128)
 
-	t.Run("Generate", func(t *testing.T) {
-		text := "Hello, world!"
-		emb, err := gen.Generate(ctx, text)
-		if err != nil {
-			t.Fatalf("Generate failed: %v", err)
-		}
-
-		if emb == nil {
-			t.Fatal("embedding is nil")
-		}
-
-		if len(emb.Vector) != 128 {
-			t.Errorf("expected 128 dimensions, got %d", len(emb.Vector))
-		}
-
-		if emb.Model != "simple-hash" {
-			t.Errorf("expected model 'simple-hash', got %s", emb.Model)
-		}
-
-		if emb.Text != text {
-			t.Errorf("expected text %q, got %q", text, emb.Text)
-		}
-
-		if emb.Hash == "" {
-			t.Error("hash is empty")
-		}
-	})
+	t.Run("Generate", testGeneratedEmbedding)
 
 	t.Run("Deterministic", func(t *testing.T) {
 		text := "Test text"
@@ -107,6 +81,37 @@ func TestSimpleEmbeddingGenerator(t *testing.T) {
 			t.Errorf("expected model 'simple-hash', got %s", gen.Model())
 		}
 	})
+}
+
+func testGeneratedEmbedding(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	gen := NewSimpleEmbeddingGenerator(128)
+	text := "Hello, world!"
+	emb, err := gen.Generate(ctx, text)
+	if err != nil {
+		t.Fatalf("Generate failed: %v", err)
+	}
+
+	if emb == nil {
+		t.Fatal("embedding is nil")
+	}
+
+	if len(emb.Vector) != 128 {
+		t.Errorf("expected 128 dimensions, got %d", len(emb.Vector))
+	}
+
+	if emb.Model != "simple-hash" {
+		t.Errorf("expected model 'simple-hash', got %s", emb.Model)
+	}
+
+	if emb.Text != text {
+		t.Errorf("expected text %q, got %q", text, emb.Text)
+	}
+
+	if emb.Hash == "" {
+		t.Error("hash is empty")
+	}
 }
 
 func TestCosineSimilarity(t *testing.T) {

@@ -387,37 +387,42 @@ func TestParallelProgressTracksCompletedAgents(t *testing.T) {
 			t.Fatalf("Execute error = %v; want %v", err, wantErr)
 		}
 
-		completed := 0
-		started := 0
-		for line := range strings.SplitSeq(recorder.Body.String(), "\n") {
-			data, ok := strings.CutPrefix(line, "data: ")
-			if !ok {
-				continue
-			}
-			var update ProgressUpdate
-			if err := json.Unmarshal([]byte(data), &update); err != nil {
-				t.Fatal(err)
-			}
-			if update.StepName == "step" {
-				continue
-			}
-			if update.Status == StatusStarted {
-				started++
-			} else {
-				completed++
-				if completed == 1 && (update.StepName != "fast" || update.ParallelIndex != 1 || update.Status != StatusCompleted) {
-					t.Errorf("first terminal event = %+v", update)
-				}
-				if completed == 2 && (update.StepName != "slow" || update.ParallelIndex != 0 || update.Status != StatusFailed || update.Error != wantErr.Error()) {
-					t.Errorf("second terminal event = %+v", update)
-				}
-			}
-			if want := float64(completed) / 2; update.Progress != want {
-				t.Errorf("%s %s progress = %v; want %v", update.StepName, update.Status, update.Progress, want)
-			}
-		}
-		if started != 2 || completed != 2 {
-			t.Errorf("got %d started, %d terminal events; want two of each", started, completed)
-		}
+		checkParallelProgress(t, recorder.Body.String(), wantErr)
 	})
+}
+
+func checkParallelProgress(t *testing.T, events string, wantErr error) {
+	t.Helper()
+	completed := 0
+	started := 0
+	for line := range strings.SplitSeq(events, "\n") {
+		data, ok := strings.CutPrefix(line, "data: ")
+		if !ok {
+			continue
+		}
+		var update ProgressUpdate
+		if err := json.Unmarshal([]byte(data), &update); err != nil {
+			t.Fatal(err)
+		}
+		if update.StepName == "step" {
+			continue
+		}
+		if update.Status == StatusStarted {
+			started++
+		} else {
+			completed++
+			if completed == 1 && (update.StepName != "fast" || update.ParallelIndex != 1 || update.Status != StatusCompleted) {
+				t.Errorf("first terminal event = %+v", update)
+			}
+			if completed == 2 && (update.StepName != "slow" || update.ParallelIndex != 0 || update.Status != StatusFailed || update.Error != wantErr.Error()) {
+				t.Errorf("second terminal event = %+v", update)
+			}
+		}
+		if want := float64(completed) / 2; update.Progress != want {
+			t.Errorf("%s %s progress = %v; want %v", update.StepName, update.Status, update.Progress, want)
+		}
+	}
+	if started != 2 || completed != 2 {
+		t.Errorf("got %d started, %d terminal events; want two of each", started, completed)
+	}
 }

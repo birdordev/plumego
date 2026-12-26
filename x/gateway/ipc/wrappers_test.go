@@ -1227,25 +1227,30 @@ func TestPoolDialReservationReleasesCapacity(t *testing.T) {
 					t.Errorf("discarded connection closed %d times, want once", raw.closes)
 				}
 
-				got = <-second
-				if outcome == "closed" {
-					if got.client != nil || !errors.Is(got.err, ErrClientClosed) || p.Stats() != (PoolStats{}) {
-						t.Errorf("closed pool: second Get = %T, %v, stats = %+v", got.client, got.err, p.Stats())
-					}
-				} else {
-					want := secondRaw
-					if outcome == "success" {
-						want = raw
-					}
-					if acquired, ok := got.client.(*poolClient); got.err != nil || !ok || acquired.conn.client != want {
-						t.Errorf("second Get = %T, %v, want a lease on the expected connection", got.client, got.err)
-					}
-				}
+				checkSecondPoolLease(t, p, outcome, <-second, raw, secondRaw)
 				if err := p.Close(); err != nil {
 					t.Fatal(err)
 				}
 			})
 		})
+	}
+}
+
+func checkSecondPoolLease(t *testing.T, p *Pool, outcome string, got poolGetResult, raw, secondRaw *poolTestConn) {
+	t.Helper()
+
+	if outcome == "closed" {
+		if got.client != nil || !errors.Is(got.err, ErrClientClosed) || p.Stats() != (PoolStats{}) {
+			t.Errorf("closed pool: second Get = %T, %v, stats = %+v", got.client, got.err, p.Stats())
+		}
+	} else {
+		want := secondRaw
+		if outcome == "success" {
+			want = raw
+		}
+		if acquired, ok := got.client.(*poolClient); got.err != nil || !ok || acquired.conn.client != want {
+			t.Errorf("second Get = %T, %v, want a lease on the expected connection", got.client, got.err)
+		}
 	}
 }
 

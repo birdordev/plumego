@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { gateRecord, trends } from './gate-history.mjs'
-import { parseCPU, runReferences } from './gate-timing.mjs'
+import { parseCPU, parseResources, runReferences } from './gate-timing.mjs'
 
 test('bounded workers visit every module exactly once', async () => {
   let active = 0
@@ -54,4 +54,13 @@ test('process CPU diagnostics keep missing measurements distinct from zero', () 
   assert.equal(parseCPU('user 1,50\nsys 0,00'), 1500)
   assert.equal(parseCPU('user 0\nsys 0'), 0)
   assert.equal(parseCPU('user 0.1'), null)
+})
+
+test('resource diagnostics distinguish zero events from missing counters', () => {
+  const sample = parseResources('user 0.04\nsys 0.03\n  3 voluntary context switches\n  12 involuntary context switches\n  0 block input operations\n  7 page faults\n')
+  assert.deepEqual(sample, {
+    cpuMs: 70, voluntarySwitches: 3, involuntarySwitches: 12,
+    blockReads: 0, blockWrites: null, majorFaults: 7,
+  })
+  assert.equal(parseResources('n/a page faults').majorFaults, null)
 })

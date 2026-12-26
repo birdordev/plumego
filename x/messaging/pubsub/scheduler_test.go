@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -353,23 +354,26 @@ func TestMessageScheduler_ClosedScheduler(t *testing.T) {
 // --- ttlManager unit tests ---
 
 func TestTTLManager_TrackAndExpire(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	tm := newTTLManager(ps, time.Minute)
-	defer tm.Close()
+		tm := newTTLManager(ps, time.Minute)
+		defer tm.Close()
 
-	tm.Track("topic", "msg-1", 50*time.Millisecond)
+		tm.Track("topic", "msg-1", 50*time.Millisecond)
 
-	if tm.IsExpired("topic", "msg-1") {
-		t.Fatal("message should not be expired yet")
-	}
+		if tm.IsExpired("topic", "msg-1") {
+			t.Fatal("message should not be expired yet")
+		}
 
-	time.Sleep(100 * time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	if !tm.IsExpired("topic", "msg-1") {
-		t.Fatal("message should be expired")
-	}
+		if !tm.IsExpired("topic", "msg-1") {
+			t.Fatal("message should be expired")
+		}
+	})
 }
 
 func TestTTLManager_NotTracked(t *testing.T) {
@@ -405,21 +409,24 @@ func TestTTLManager_Stats(t *testing.T) {
 }
 
 func TestTTLManager_Cleanup(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	tm := newTTLManager(ps, 50*time.Millisecond)
-	defer tm.Close()
+		tm := newTTLManager(ps, 50*time.Millisecond)
+		defer tm.Close()
 
-	tm.Track("topic", "m1", 30*time.Millisecond)
-	tm.Track("topic", "m2", time.Hour)
+		tm.Track("topic", "m1", 30*time.Millisecond)
+		tm.Track("topic", "m2", time.Hour)
 
-	time.Sleep(120 * time.Millisecond)
+		time.Sleep(120 * time.Millisecond)
+		synctest.Wait()
 
-	stats := tm.Stats()
-	if stats.TrackedMessages != 1 {
-		t.Fatalf("expected 1 remaining after cleanup, got %d", stats.TrackedMessages)
-	}
+		stats := tm.Stats()
+		if stats.TrackedMessages != 1 {
+			t.Fatalf("expected 1 remaining after cleanup, got %d", stats.TrackedMessages)
+		}
+	})
 }
 
 func TestTTLManager_ClosedManager(t *testing.T) {

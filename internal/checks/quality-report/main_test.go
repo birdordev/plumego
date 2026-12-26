@@ -133,3 +133,17 @@ func TestWaitLimitsFollowFunctions(t *testing.T) {
 		}
 	}
 }
+
+func TestSleepImportAliases(t *testing.T) {
+	dir := t.TempDir()
+	for _, fixture := range []struct{ name, alias, call string }{{"named", "timer", "timer.Sleep(1)"}, {"dot", ".", "Sleep(1)"}} {
+		src := "package example\nimport " + fixture.alias + " \"time\"\nfunc work(){" + fixture.call + "; other.Sleep(1)}"
+		if err := os.WriteFile(filepath.Join(dir, fixture.name+"_test.go"), []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := scan([]string{dir})
+	if err != nil || len(rows) != 2 || rows[0].Clock != "review" || rows[1].Clock != "review" {
+		t.Fatalf("rows=%v err=%v", rows, err)
+	}
+}

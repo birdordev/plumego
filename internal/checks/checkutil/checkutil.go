@@ -215,11 +215,15 @@ func ReadBaseline(path string) (map[string]struct{}, error) {
 }
 
 func walkGoImports(repoRoot, dir string, includeTests bool, visit func(relPath, importPath string)) error {
+	localDir, gitDir := filepath.Join(repoRoot, ".local"), filepath.Join(repoRoot, ".git")
 	return filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
+			if path == localDir || path == gitDir {
+				return filepath.SkipDir
+			}
 			if path != dir {
 				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
 					return filepath.SkipDir
@@ -735,7 +739,8 @@ func FindEmptyMisleadingDirs(repoRoot string) ([]string, error) {
 	roots := append([]string{}, StableRoots()...)
 	roots = append(roots, "x")
 
-	var empty []string
+	// Every child visited by WalkDir proves its parent is nonempty.
+	candidates := make(map[string]struct{})
 	for _, root := range roots {
 		rootPath := filepath.Join(repoRoot, root)
 		if _, err := os.Stat(rootPath); err != nil {
@@ -749,6 +754,7 @@ func FindEmptyMisleadingDirs(repoRoot string) ([]string, error) {
 			if err != nil {
 				return err
 			}
+			delete(candidates, filepath.Dir(path))
 			if !d.IsDir() {
 				return nil
 			}
@@ -761,19 +767,7 @@ func FindEmptyMisleadingDirs(repoRoot string) ([]string, error) {
 				return nil
 			}
 
-			entries, err := os.ReadDir(path)
-			if err != nil {
-				return err
-			}
-			if len(entries) != 0 {
-				return nil
-			}
-
-			rel, err := filepath.Rel(repoRoot, path)
-			if err != nil {
-				return err
-			}
-			empty = append(empty, filepath.ToSlash(rel))
+			candidates[path] = struct{}{}
 			return nil
 		})
 		if err != nil {
@@ -781,6 +775,14 @@ func FindEmptyMisleadingDirs(repoRoot string) ([]string, error) {
 		}
 	}
 
+	var empty []string
+	for path := range candidates {
+		rel, err := filepath.Rel(repoRoot, path)
+		if err != nil {
+			return nil, err
+		}
+		empty = append(empty, filepath.ToSlash(rel))
+	}
 	sort.Strings(empty)
 	return empty, nil
 }
@@ -792,27 +794,23 @@ func ValidateModuleManifests(repoRoot string) ([]string, error) {
 	}
 
 	var paths []string
-	err = filepath.WalkDir(repoRoot, func(path string, d os.DirEntry, err error) error {
+	// Stable roots own one manifest each. Only extensions have nested manifests.
+	root := filepath.Clean(repoRoot)
+	extensions := filepath.Join(root, "x")
+	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || d.Name() != "module.yaml" {
-			return nil
-		}
-
-		relPath, err := filepath.Rel(repoRoot, path)
-		if err != nil {
-			return err
-		}
-		relPath = filepath.ToSlash(relPath)
-		if strings.Count(relPath, "/") == 1 {
-			root := strings.Split(relPath, "/")[0]
-			if isStableRoot(root) {
-				paths = append(paths, path)
+		if d.IsDir() {
+			if path == root || path == extensions || strings.HasPrefix(path, extensions+string(filepath.Separator)) {
+				return nil
 			}
-			return nil
+			if filepath.Dir(path) == root && isStableRoot(d.Name()) {
+				return nil
+			}
+			return filepath.SkipDir
 		}
-		if strings.HasPrefix(relPath, "x/") {
+		if d.Name() == "module.yaml" && filepath.Dir(path) != root {
 			paths = append(paths, path)
 		}
 		return nil

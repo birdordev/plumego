@@ -104,11 +104,13 @@ Use the strict deprecation inventory check before removing compatibility APIs.
 
 `make boundary-check` builds all nine programs in one Go invocation and
 runs them in order, stopping at the first failure. The temporary binaries
-live under `.local` until the command exits. Detailed timing mode retains
-individual `go run` calls, so compare runs in the same mode.
+live under `.local` until the command exits. Detailed timing mode uses the
+same build and reports `boundary-build` separately from each binary.
+The workflow check reports elapsed time by phase on stderr. Task card
+validation uses at most four readers and reports errors in file order.
 Use `GATE_CACHE=local make gates` to isolate the Go build cache in
 `.local/go-build` across repeated runs. The first run starts cold.
-Formatting and the deprecation inventory skip the root `.local/` tree so
+Formatting, import checks and the deprecation inventory skip the root `.local/` tree so
 local build caches and temporary Go files do not affect these checks.
 
 Reference vet and test run up to two modules concurrently, with separate
@@ -122,7 +124,11 @@ Detailed timings append one JSON object per command to
 launch (`spawnedMs`), and time to first stdout (`firstOutputMs`, null for
 silent commands). On macOS and Linux with /usr/bin/time, `cpuMs` sums user
 and system CPU time, which can exceed elapsed time for parallel work.
-Cache counts refer to test results only. To isolate startup and package
+Compare `load1` with `parallelism` and inspect voluntary and involuntary
+context switches, major faults and block I/O counts where available.
+Missing counters are null. Counts cannot establish wait durations or
+distinguish cached reads from an idle disk. Use repeated runs on the same
+host and compare the same phases. Cache counts refer to test results only. To isolate startup and package
 loading, run these probes from the same checkout with the same environment.
 
 ```sh

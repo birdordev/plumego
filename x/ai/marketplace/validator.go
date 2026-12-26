@@ -71,46 +71,50 @@ func (r *ValidationResult) AddError(field, message string) {
 	})
 }
 
-// ValidateAgent validates agent metadata.
-func (v *Validator) ValidateAgent(metadata *AgentMetadata) *ValidationResult {
-	result := &ValidationResult{}
-
+func (result *ValidationResult) validateListing(id, name, version, author, description, example string) {
 	// Validate ID
-	if metadata.ID == "" {
+	if id == "" {
 		result.AddError("id", "ID is required")
-	} else if !isValidID(metadata.ID) {
-		result.AddError("id", "ID must be lowercase alphanumeric with hyphens (e.g., my-agent)")
+	} else if !isValidID(id) {
+		result.AddError("id", "ID must be lowercase alphanumeric with hyphens (e.g., "+example+")")
 	}
 
 	// Validate Name
-	if metadata.Name == "" {
+	if name == "" {
 		result.AddError("name", "Name is required")
-	} else if len(metadata.Name) > 100 {
+	} else if len(name) > 100 {
 		result.AddError("name", "Name must be 100 characters or less")
 	}
 
 	// Validate Version
-	if metadata.Version == "" {
+	if version == "" {
 		result.AddError("version", "Version is required")
 	} else {
-		if _, err := semver.Parse(metadata.Version); err != nil {
+		if _, err := semver.Parse(version); err != nil {
 			result.AddError("version", fmt.Sprintf("Invalid semantic version: %v", err))
 		}
 	}
 
 	// Validate Author
-	if metadata.Author == "" {
+	if author == "" {
 		result.AddError("author", "Author is required")
 	}
 
 	// Validate Description
-	if metadata.Description == "" {
+	if description == "" {
 		result.AddError("description", "Description is required")
-	} else if len(metadata.Description) < 20 {
+	} else if len(description) < 20 {
 		result.AddError("description", "Description must be at least 20 characters")
-	} else if len(metadata.Description) > 500 {
+	} else if len(description) > 500 {
 		result.AddError("description", "Description must be 500 characters or less")
 	}
+}
+
+// ValidateAgent validates agent metadata.
+func (v *Validator) ValidateAgent(metadata *AgentMetadata) *ValidationResult {
+	result := &ValidationResult{}
+
+	result.validateListing(metadata.ID, metadata.Name, metadata.Version, metadata.Author, metadata.Description, "my-agent")
 
 	// Validate Category
 	if metadata.Category == "" {
@@ -169,42 +173,7 @@ func (v *Validator) ValidateAgent(metadata *AgentMetadata) *ValidationResult {
 func (v *Validator) ValidateWorkflow(template *WorkflowTemplate) *ValidationResult {
 	result := &ValidationResult{}
 
-	// Validate ID
-	if template.ID == "" {
-		result.AddError("id", "ID is required")
-	} else if !isValidID(template.ID) {
-		result.AddError("id", "ID must be lowercase alphanumeric with hyphens (e.g., my-workflow)")
-	}
-
-	// Validate Name
-	if template.Name == "" {
-		result.AddError("name", "Name is required")
-	} else if len(template.Name) > 100 {
-		result.AddError("name", "Name must be 100 characters or less")
-	}
-
-	// Validate Version
-	if template.Version == "" {
-		result.AddError("version", "Version is required")
-	} else {
-		if _, err := semver.Parse(template.Version); err != nil {
-			result.AddError("version", fmt.Sprintf("Invalid semantic version: %v", err))
-		}
-	}
-
-	// Validate Author
-	if template.Author == "" {
-		result.AddError("author", "Author is required")
-	}
-
-	// Validate Description
-	if template.Description == "" {
-		result.AddError("description", "Description is required")
-	} else if len(template.Description) < 20 {
-		result.AddError("description", "Description must be at least 20 characters")
-	} else if len(template.Description) > 500 {
-		result.AddError("description", "Description must be 500 characters or less")
-	}
+	result.validateListing(template.ID, template.Name, template.Version, template.Author, template.Description, "my-workflow")
 
 	// Validate Category
 	if template.Category == "" {
@@ -213,34 +182,7 @@ func (v *Validator) ValidateWorkflow(template *WorkflowTemplate) *ValidationResu
 		result.AddError("category", fmt.Sprintf("Invalid category: %s", template.Category))
 	}
 
-	// Validate Steps
-	if len(template.Steps) == 0 {
-		result.AddError("steps", "At least one step is required")
-	}
-
-	for i, step := range template.Steps {
-		if step.Name == "" {
-			result.AddError(fmt.Sprintf("steps[%d].name", i), "Step name is required")
-		}
-		if step.Type == "" {
-			result.AddError(fmt.Sprintf("steps[%d].type", i), "Step type is required")
-		} else if step.Type != "sequential" && step.Type != "parallel" && step.Type != "conditional" {
-			result.AddError(fmt.Sprintf("steps[%d].type", i),
-				"Step type must be 'sequential', 'parallel', or 'conditional'")
-		}
-
-		// For agent steps, validate agent reference
-		if step.Type == "sequential" || step.Type == "conditional" {
-			if step.AgentRef == "" && step.AgentID == "" {
-				result.AddError(fmt.Sprintf("steps[%d].agent_ref", i),
-					"Agent reference is required for sequential/conditional steps")
-			}
-			if step.AgentRef != "" && !isValidDependency(step.AgentRef) {
-				result.AddError(fmt.Sprintf("steps[%d].agent_ref", i),
-					"Agent reference must be in format 'agent-id@version'")
-			}
-		}
-	}
+	result.validateSteps(template.Steps)
 
 	// Validate Variables
 	for i, variable := range template.Variables {
@@ -268,6 +210,37 @@ func (v *Validator) ValidateWorkflow(template *WorkflowTemplate) *ValidationResu
 	}
 
 	return result
+}
+
+func (result *ValidationResult) validateSteps(steps []StepTemplate) {
+	// Validate Steps
+	if len(steps) == 0 {
+		result.AddError("steps", "At least one step is required")
+	}
+
+	for i, step := range steps {
+		if step.Name == "" {
+			result.AddError(fmt.Sprintf("steps[%d].name", i), "Step name is required")
+		}
+		if step.Type == "" {
+			result.AddError(fmt.Sprintf("steps[%d].type", i), "Step type is required")
+		} else if step.Type != "sequential" && step.Type != "parallel" && step.Type != "conditional" {
+			result.AddError(fmt.Sprintf("steps[%d].type", i),
+				"Step type must be 'sequential', 'parallel', or 'conditional'")
+		}
+
+		// For agent steps, validate agent reference
+		if step.Type == "sequential" || step.Type == "conditional" {
+			if step.AgentRef == "" && step.AgentID == "" {
+				result.AddError(fmt.Sprintf("steps[%d].agent_ref", i),
+					"Agent reference is required for sequential/conditional steps")
+			}
+			if step.AgentRef != "" && !isValidDependency(step.AgentRef) {
+				result.AddError(fmt.Sprintf("steps[%d].agent_ref", i),
+					"Agent reference must be in format 'agent-id@version'")
+			}
+		}
+	}
 }
 
 // ValidateRating validates a rating.

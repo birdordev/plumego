@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -455,101 +456,105 @@ func TestPubSub_RingBuffer_NotUsedForOtherPolicies(t *testing.T) {
 }
 
 func TestPubSub_RingBuffer_DropOldest(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	sub, err := ps.Subscribe(t.Context(), "t", SubOptions{BufferSize: 2, Policy: DropOldest})
-	if err != nil {
-		t.Fatalf("subscribe: %v", err)
-	}
-
-	// First, ensure the pump goroutine is running by publishing one message
-	// and reading it.
-	_ = ps.Publish("t", Message{ID: "m0"})
-	select {
-	case got := <-sub.C():
-		if got.ID != "m0" {
-			t.Fatalf("expected m0, got %s", got.ID)
+		sub, err := ps.Subscribe(t.Context(), "t", SubOptions{BufferSize: 2, Policy: DropOldest})
+		if err != nil {
+			t.Fatalf("subscribe: %v", err)
 		}
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("timeout waiting for initial message")
-	}
 
-	// Now the pump goroutine is running and the ring buffer is empty.
-	// Publish 4 messages rapidly without consuming.
-	// The pump goroutine may or may not pop a message during this burst.
-	for i := 1; i <= 4; i++ {
-		_ = ps.Publish("t", Message{ID: fmt.Sprintf("m%d", i)})
-	}
-
-	time.Sleep(50 * time.Millisecond)
-
-	// Drain all available messages
-	var received []string
-	for {
+		// First, ensure the pump goroutine is running by publishing one message
+		// and reading it.
+		_ = ps.Publish("t", Message{ID: "m0"})
 		select {
-		case msg := <-sub.C():
-			received = append(received, msg.ID)
-		case <-time.After(100 * time.Millisecond):
-			goto done
+		case got := <-sub.C():
+			if got.ID != "m0" {
+				t.Fatalf("expected m0, got %s", got.ID)
+			}
+		case <-time.After(500 * time.Millisecond):
+			t.Fatal("timeout waiting for initial message")
 		}
-	}
-done:
 
-	// With buffer size 2, not all messages can survive.
-	// Verify: messages are in order, last message is m4,
-	// and we received between 2 and 4 messages.
-	if len(received) < 2 {
-		t.Fatalf("expected at least 2 messages, got %d: %v", len(received), received)
-	}
-	if received[len(received)-1] != "m4" {
-		t.Fatalf("expected last message to be m4, got %v", received)
-	}
-	// Verify ordering
-	for i := 1; i < len(received); i++ {
-		if received[i] <= received[i-1] {
-			t.Fatalf("messages not in order: %v", received)
+		// Now the pump goroutine is running and the ring buffer is empty.
+		// Publish 4 messages rapidly without consuming.
+		// The pump goroutine may or may not pop a message during this burst.
+		for i := 1; i <= 4; i++ {
+			_ = ps.Publish("t", Message{ID: fmt.Sprintf("m%d", i)})
 		}
-	}
 
-	// Verify drops happened
-	stats := sub.Stats()
-	if stats.Dropped == 0 {
-		t.Fatal("expected some drops")
-	}
+		synctest.Wait()
+
+		// Drain all available messages
+		var received []string
+		for {
+			select {
+			case msg := <-sub.C():
+				received = append(received, msg.ID)
+			case <-time.After(100 * time.Millisecond):
+				goto done
+			}
+		}
+	done:
+
+		// With buffer size 2, not all messages can survive.
+		// Verify: messages are in order, last message is m4,
+		// and we received between 2 and 4 messages.
+		if len(received) < 2 {
+			t.Fatalf("expected at least 2 messages, got %d: %v", len(received), received)
+		}
+		if received[len(received)-1] != "m4" {
+			t.Fatalf("expected last message to be m4, got %v", received)
+		}
+		// Verify ordering
+		for i := 1; i < len(received); i++ {
+			if received[i] <= received[i-1] {
+				t.Fatalf("messages not in order: %v", received)
+			}
+		}
+
+		// Verify drops happened
+		stats := sub.Stats()
+		if stats.Dropped == 0 {
+			t.Fatal("expected some drops")
+		}
+	})
 }
 
 func TestPubSub_RingBuffer_Stats(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	sub, err := ps.Subscribe(t.Context(), "t", SubOptions{BufferSize: 4, Policy: DropOldest})
-	if err != nil {
-		t.Fatalf("subscribe: %v", err)
-	}
-	defer sub.Cancel()
+		sub, err := ps.Subscribe(t.Context(), "t", SubOptions{BufferSize: 4, Policy: DropOldest})
+		if err != nil {
+			t.Fatalf("subscribe: %v", err)
+		}
+		defer sub.Cancel()
 
-	// Publish 10 messages to a buffer of size 4.
-	// Effective capacity is 4 (ring) + 1 (pump in-flight) = 5.
-	// So at least 5 drops expected.
-	const total = 10
-	for i := 0; i < total; i++ {
-		_ = ps.Publish("t", Message{ID: fmt.Sprintf("m%d", i)})
-	}
+		// Publish 10 messages to a buffer of size 4.
+		// Effective capacity is 4 (ring) + 1 (pump in-flight) = 5.
+		// So at least 5 drops expected.
+		const total = 10
+		for i := 0; i < total; i++ {
+			_ = ps.Publish("t", Message{ID: fmt.Sprintf("m%d", i)})
+		}
 
-	// Give time for delivery
-	time.Sleep(50 * time.Millisecond)
+		// Give time for delivery
+		synctest.Wait()
 
-	stats := sub.Stats()
-	if stats.QueueCap != 4 {
-		t.Fatalf("expected QueueCap 4, got %d", stats.QueueCap)
-	}
-	if stats.Received != total {
-		t.Fatalf("expected Received %d, got %d", total, stats.Received)
-	}
-	if stats.Dropped == 0 {
-		t.Fatal("expected some drops, got 0")
-	}
+		stats := sub.Stats()
+		if stats.QueueCap != 4 {
+			t.Fatalf("expected QueueCap 4, got %d", stats.QueueCap)
+		}
+		if stats.Received != total {
+			t.Fatalf("expected Received %d, got %d", total, stats.Received)
+		}
+		if stats.Dropped == 0 {
+			t.Fatal("expected some drops, got 0")
+		}
+	})
 }
 
 func TestPubSub_RingBuffer_Cancel(t *testing.T) {
@@ -697,44 +702,46 @@ func (o *ringbufHookObserver) OnDrop(_ string, _ uint64, _ *Message, _ Backpress
 }
 
 func TestPubSub_RingBuffer_Hooks(t *testing.T) {
-	obs := &ringbufHookObserver{}
-	ps := New(WithObserver(obs))
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		obs := &ringbufHookObserver{}
+		ps := New(WithObserver(obs))
+		defer ps.Close()
 
-	deliveredCount := &obs.delivered
-	droppedCount := &obs.dropped
+		deliveredCount := &obs.delivered
+		droppedCount := &obs.dropped
 
-	sub, err := ps.Subscribe(t.Context(), "t", SubOptions{BufferSize: 2, Policy: DropOldest})
-	if err != nil {
-		t.Fatalf("subscribe: %v", err)
-	}
+		sub, err := ps.Subscribe(t.Context(), "t", SubOptions{BufferSize: 2, Policy: DropOldest})
+		if err != nil {
+			t.Fatalf("subscribe: %v", err)
+		}
 
-	const total = 10
-	// Publish many messages without consuming. The ring buffer (size 2) plus
-	// the pump goroutine in-flight message give an effective capacity of ~3,
-	// so most messages will trigger drops.
-	for i := 0; i < total; i++ {
-		_ = ps.Publish("t", Message{ID: fmt.Sprintf("m%d", i)})
-	}
+		const total = 10
+		// Publish many messages without consuming. The ring buffer (size 2) plus
+		// the pump goroutine in-flight message give an effective capacity of ~3,
+		// so most messages will trigger drops.
+		for i := 0; i < total; i++ {
+			_ = ps.Publish("t", Message{ID: fmt.Sprintf("m%d", i)})
+		}
 
-	time.Sleep(50 * time.Millisecond)
-	sub.Cancel()
+		synctest.Wait()
+		sub.Cancel()
 
-	delivered := deliveredCount.Load()
-	dropped := droppedCount.Load()
+		delivered := deliveredCount.Load()
+		dropped := droppedCount.Load()
 
-	// Every published message triggers OnDeliver
-	if delivered != total {
-		t.Fatalf("expected %d deliveries, got %d", total, delivered)
-	}
-	// With buffer size 2, many messages must be dropped
-	if dropped == 0 {
-		t.Fatal("expected some drops, got 0")
-	}
-	// Drops can't exceed delivered
-	if dropped >= delivered {
-		t.Fatalf("drops (%d) should be less than delivered (%d)", dropped, delivered)
-	}
+		// Every published message triggers OnDeliver
+		if delivered != total {
+			t.Fatalf("expected %d deliveries, got %d", total, delivered)
+		}
+		// With buffer size 2, many messages must be dropped
+		if dropped == 0 {
+			t.Fatal("expected some drops, got 0")
+		}
+		// Drops can't exceed delivered
+		if dropped >= delivered {
+			t.Fatalf("drops (%d) should be less than delivered (%d)", dropped, delivered)
+		}
+	})
 }
 
 func TestPubSub_RingBuffer_Close(t *testing.T) {
@@ -765,41 +772,40 @@ func TestPubSub_RingBuffer_Close(t *testing.T) {
 }
 
 func TestPubSub_RingBuffer_HighThroughput(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	sub, err := ps.Subscribe(t.Context(), "t", SubOptions{BufferSize: 256, Policy: DropOldest})
-	if err != nil {
-		t.Fatalf("subscribe: %v", err)
-	}
-	defer sub.Cancel()
-
-	const n = 500
-	// Consumer
-	var received atomic.Int64
-	go func() {
-		for range sub.C() {
-			if received.Add(1) >= n {
-				return
-			}
+		sub, err := ps.Subscribe(t.Context(), "t", SubOptions{BufferSize: 256, Policy: DropOldest})
+		if err != nil {
+			t.Fatalf("subscribe: %v", err)
 		}
-	}()
+		defer sub.Cancel()
 
-	// Publisher: pace slightly to allow pump goroutine to keep up
-	for i := 0; i < n; i++ {
-		_ = ps.Publish("t", Message{ID: fmt.Sprintf("m%d", i)})
-	}
+		const n = 500
+		// Consumer
+		var received atomic.Int64
+		go func() {
+			for range sub.C() {
+				if received.Add(1) >= n {
+					return
+				}
+			}
+		}()
 
-	deadline := time.Now().Add(800 * time.Millisecond)
-	for received.Load() < int64(n)/2 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	// With drops, we may not receive all messages.
-	// Verify we received a reasonable number.
-	got := received.Load()
-	if got < int64(n)/2 {
-		t.Fatalf("received too few: %d/%d", got, n)
-	}
+		// Publish a burst while the consumer is running.
+		for i := 0; i < n; i++ {
+			_ = ps.Publish("t", Message{ID: fmt.Sprintf("m%d", i)})
+		}
+
+		synctest.Wait()
+		// With drops, we may not receive all messages.
+		// Verify we received a reasonable number.
+		got := received.Load()
+		if got < int64(n)/2 {
+			t.Fatalf("received too few: %d/%d", got, n)
+		}
+	})
 }
 
 func TestPubSub_RingBuffer_DoneChannel(t *testing.T) {

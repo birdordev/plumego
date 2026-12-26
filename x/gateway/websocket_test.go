@@ -38,50 +38,7 @@ func testWebSocketProxyFrames(t *testing.T, secure bool) {
 	clientFrame := []byte{0x81, 0x81, 1, 2, 3, 4, 'x' ^ 1}
 	backendErr := make(chan error, 1)
 	backend := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		backendErr <- func() error {
-			if r.URL.RequestURI() != "/chat/a%2Fb?nonce=1" || r.Host != "console.example" {
-				return fmt.Errorf("request target = %s %s", r.Host, r.URL.RequestURI())
-			}
-			for key, want := range map[string]string{
-				"Cookie": "console=synthetic", "Origin": "https://console.example",
-				"Authorization": "Bearer fixture", "X-Local-Only": "", "X-Policy": "checked",
-			} {
-				if got := r.Header.Get(key); got != want {
-					return fmt.Errorf("upstream %s = %q, want %q", key, got, want)
-				}
-			}
-			conn, rw, err := http.NewResponseController(w).Hijack()
-			if err != nil {
-				return err
-			}
-			defer conn.Close()
-			if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
-				return err
-			}
-			if _, err := rw.WriteString("HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"); err != nil {
-				return err
-			}
-			if err := rw.Flush(); err != nil {
-				return err
-			}
-			if _, err := fmt.Fprintf(rw, "Connection: Upgrade, X-Server-Hop\r\nX-Server-Hop: internal\r\nCache-Control: no-store\r\nSec-WebSocket-Accept: %s\r\nSec-WebSocket-Protocol: chat\r\n\r\n", computeAcceptKey(key)); err != nil {
-				return err
-			}
-			if _, err := rw.Write(serverFrame); err != nil {
-				return err
-			}
-			if err := rw.Flush(); err != nil {
-				return err
-			}
-			received := make([]byte, len(clientFrame))
-			if _, err := io.ReadFull(rw, received); err != nil {
-				return err
-			}
-			if !bytes.Equal(received, clientFrame) {
-				return fmt.Errorf("client frame = %x, want %x", received, clientFrame)
-			}
-			return nil
-		}()
+		backendErr <- exchangeBackendFrames(w, r, key, serverFrame, clientFrame)
 	}))
 	transport := DefaultTransportConfig()
 	if secure {
@@ -139,6 +96,51 @@ func testWebSocketProxyFrames(t *testing.T, secure bool) {
 	if err := <-backendErr; err != nil {
 		t.Fatal(err)
 	}
+}
+
+func exchangeBackendFrames(w http.ResponseWriter, r *http.Request, key string, serverFrame, clientFrame []byte) error {
+	if r.URL.RequestURI() != "/chat/a%2Fb?nonce=1" || r.Host != "console.example" {
+		return fmt.Errorf("request target = %s %s", r.Host, r.URL.RequestURI())
+	}
+	for key, want := range map[string]string{
+		"Cookie": "console=synthetic", "Origin": "https://console.example",
+		"Authorization": "Bearer fixture", "X-Local-Only": "", "X-Policy": "checked",
+	} {
+		if got := r.Header.Get(key); got != want {
+			return fmt.Errorf("upstream %s = %q, want %q", key, got, want)
+		}
+	}
+	conn, rw, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		return err
+	}
+	if _, err := rw.WriteString("HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"); err != nil {
+		return err
+	}
+	if err := rw.Flush(); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(rw, "Connection: Upgrade, X-Server-Hop\r\nX-Server-Hop: internal\r\nCache-Control: no-store\r\nSec-WebSocket-Accept: %s\r\nSec-WebSocket-Protocol: chat\r\n\r\n", computeAcceptKey(key)); err != nil {
+		return err
+	}
+	if _, err := rw.Write(serverFrame); err != nil {
+		return err
+	}
+	if err := rw.Flush(); err != nil {
+		return err
+	}
+	received := make([]byte, len(clientFrame))
+	if _, err := io.ReadFull(rw, received); err != nil {
+		return err
+	}
+	if !bytes.Equal(received, clientFrame) {
+		return fmt.Errorf("client frame = %x, want %x", received, clientFrame)
+	}
+	return nil
 }
 
 func TestWebSocketProxyRejectsUntrustedTLS(t *testing.T) {

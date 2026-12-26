@@ -905,6 +905,11 @@ func TestProxyDiscoveryPreservesBackendPolicy(t *testing.T) {
 			t.Fatalf("invalid snapshot containing %q changed the pool", invalid)
 		}
 	}
+	checkRediscoveredBackend(t, p, publish, target, original)
+}
+
+func checkRediscoveredBackend(t *testing.T, p *Proxy, publish func(...string), target string, original *Backend) {
+	t.Helper()
 	publish()
 	if p.pool.Count() != 0 {
 		t.Fatal("empty snapshot did not clear the pool")

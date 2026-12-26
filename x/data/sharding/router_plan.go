@@ -180,6 +180,10 @@ func (r *Router) queryResolvedShards(ctx context.Context, query string, args []a
 		close(results)
 	}()
 
+	return firstShardRows(results, cancels)
+}
+
+func firstShardRows(results <-chan crossShardQueryResult, cancels map[int]context.CancelFunc) (*sql.Rows, error) {
 	// Return the first success immediately, then drain and close late result
 	// sets in the background. The winning context must remain active because
 	// database/sql can continue to observe it while the caller reads rows.

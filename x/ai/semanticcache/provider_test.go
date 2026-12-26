@@ -271,6 +271,12 @@ func TestSemanticCachingProvider(t *testing.T) {
 		}
 	})
 
+	checkSemanticProviderOperations(t, createProvider)
+}
+
+func checkSemanticProviderOperations(t *testing.T, createProvider func() (*SemanticCachingProvider, *MockProvider, *SemanticCache)) {
+	t.Helper()
+	ctx := t.Context()
 	t.Run("Stats", func(t *testing.T) {
 		scp, _, _ := createProvider()
 

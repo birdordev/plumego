@@ -128,3 +128,16 @@ func writeFile(t *testing.T, repoRoot, relPath, content string) {
 		t.Fatalf("write %s: %v", relPath, err)
 	}
 }
+
+func TestCardChecksKeepDirectoryOrderAcrossWorkers(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"c.md", "a.md", "e.md", "b.md", "d.md", "README.md", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("State: done"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := taskCardStateViolations(root, ".", "active")
+	if err != nil || len(got) != 5 || !slices.IsSorted(got) {
+		t.Fatalf("card diagnostics: %v, %v", got, err)
+	}
+}

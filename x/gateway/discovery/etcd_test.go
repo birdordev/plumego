@@ -348,18 +348,7 @@ func TestEtcdHealthClosesResponsesBeforeNextOperation(t *testing.T) {
 					if !second.closed {
 						t.Error("range body still open during write back")
 					}
-					var request struct{ Value string }
-					if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-						t.Fatal(err)
-					}
-					payload, err := base64.StdEncoding.DecodeString(request.Value)
-					if err != nil {
-						t.Fatal(err)
-					}
-					var updated Instance
-					if err := json.Unmarshal(payload, &updated); err != nil || updated.Healthy || updated.ID != instance.ID {
-						t.Errorf("updated instance = %+v, %v", updated, err)
-					}
+					checkEtcdWriteBack(t, r, instance)
 					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(""))}, nil
 				default:
 					t.Fatalf("unexpected request %s", r.URL)
@@ -377,5 +366,21 @@ func TestEtcdHealthClosesResponsesBeforeNextOperation(t *testing.T) {
 				t.Errorf("bodies closed = %t, %t, writes = %d", first.closed, second.closed, writes)
 			}
 		})
+	}
+}
+
+func checkEtcdWriteBack(t *testing.T, r *http.Request, instance Instance) {
+	t.Helper()
+	var request struct{ Value string }
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := base64.StdEncoding.DecodeString(request.Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updated Instance
+	if err := json.Unmarshal(payload, &updated); err != nil || updated.Healthy || updated.ID != instance.ID {
+		t.Errorf("updated instance = %+v, %v", updated, err)
 	}
 }

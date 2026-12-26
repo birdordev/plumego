@@ -300,6 +300,11 @@ func TestProxyReadinessFailureSurvivesLateSuccess(t *testing.T) {
 	if drainingWrites.Load() != 1 || readyWrites.Load() != 3 {
 		t.Fatal("a new operation was sent to the unready backend")
 	}
+	checkRecoveredRotation(t, proxy, backend, admit, &drainingReady, &drainingWrites, &readyWrites)
+}
+
+func checkRecoveredRotation(t *testing.T, proxy *Proxy, backend *Backend, admit func() int, drainingReady *atomic.Bool, drainingWrites, readyWrites *atomic.Int32) {
+	t.Helper()
 
 	drainingReady.Store(true)
 	if !proxy.health.Check(backend) {

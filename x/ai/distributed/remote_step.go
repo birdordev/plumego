@@ -167,6 +167,9 @@ func (d *DistributedParallelStep) Execute(ctx context.Context, wf *orchestration
 	pending := make(map[string]int, limit)
 	next := 0
 	enqueue := func(ctx context.Context) error {
+		if next >= len(d.Agents) {
+			return nil
+		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -205,44 +208,8 @@ func (d *DistributedParallelStep) Execute(ctx context.Context, wf *orchestration
 	timeoutErr := fmt.Errorf("distributed parallel execution timeout after %v", timeout)
 	waitCtx, stop := context.WithTimeoutCause(ctx, timeout, timeoutErr)
 	defer stop()
-	for len(pending) > 0 {
-		select {
-		case <-waitCtx.Done():
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			return nil, timeoutErr
-		case result, ok := <-resultChan:
-			if !ok {
-				return nil, fmt.Errorf("task result subscription closed")
-			}
-			if result == nil {
-				continue
-			}
-			i, waiting := pending[result.TaskID]
-			if !waiting {
-				continue
-			}
-			if result.Error != "" {
-				return nil, fmt.Errorf("agent %d failed: %s", i, result.Error)
-			}
-			if result.AgentResult == nil {
-				return nil, fmt.Errorf("agent %d returned no result", i)
-			}
-			results[i] = result.AgentResult
-			delete(pending, result.TaskID)
-			if next < len(d.Agents) {
-				if err := enqueue(waitCtx); err != nil {
-					if ctx.Err() != nil {
-						return nil, ctx.Err()
-					}
-					if context.Cause(waitCtx) == timeoutErr {
-						return nil, timeoutErr
-					}
-					return nil, err
-				}
-			}
-		}
+	if err := waitParallelResults(ctx, waitCtx, timeoutErr, resultChan, pending, results, enqueue); err != nil {
+		return nil, err
 	}
 
 	// Update workflow state with all outputs
@@ -254,6 +221,60 @@ func (d *DistributedParallelStep) Execute(ctx context.Context, wf *orchestration
 
 	// Return first result as representative
 	return results[0], nil
+}
+
+func waitParallelResults(ctx, waitCtx context.Context, timeoutErr error, resultChan <-chan *TaskResult, pending map[string]int, results []*orchestration.AgentResult, enqueue func(context.Context) error) error {
+	for len(pending) > 0 {
+		select {
+		case <-waitCtx.Done():
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return timeoutErr
+		case result, ok := <-resultChan:
+			if !ok {
+				return fmt.Errorf("task result subscription closed")
+			}
+			accepted, err := acceptParallelResult(result, pending, results)
+			if err != nil {
+				return err
+			}
+			if !accepted {
+				continue
+			}
+
+			if err := enqueue(waitCtx); err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if context.Cause(waitCtx) == timeoutErr {
+					return timeoutErr
+				}
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func acceptParallelResult(result *TaskResult, pending map[string]int, results []*orchestration.AgentResult) (bool, error) {
+	if result == nil {
+		return false, nil
+	}
+	i, waiting := pending[result.TaskID]
+	if !waiting {
+		return false, nil
+	}
+	if result.Error != "" {
+		return false, fmt.Errorf("agent %d failed: %s", i, result.Error)
+	}
+	if result.AgentResult == nil {
+		return false, fmt.Errorf("agent %d returned no result", i)
+	}
+	results[i] = result.AgentResult
+	delete(pending, result.TaskID)
+	return true, nil
 }
 
 // Name returns the step name.

@@ -3,6 +3,7 @@ package semanticcache
 import (
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/x/ai/llmcache"
@@ -13,48 +14,7 @@ import (
 func TestMemoryVectorStore(t *testing.T) {
 	ctx := t.Context()
 
-	t.Run("AddAndSearch", func(t *testing.T) {
-		store := NewMemoryVectorStore(100, 1*time.Hour)
-
-		// Add entries
-		entry1 := createTestVectorEntry("test query 1", []float64{1.0, 0.0, 0.0})
-		entry2 := createTestVectorEntry("test query 2", []float64{0.9, 0.1, 0.0})
-		entry3 := createTestVectorEntry("different query", []float64{0.0, 0.0, 1.0})
-
-		if err := store.Add(ctx, entry1); err != nil {
-			t.Fatalf("Add failed: %v", err)
-		}
-		if err := store.Add(ctx, entry2); err != nil {
-			t.Fatalf("Add failed: %v", err)
-		}
-		if err := store.Add(ctx, entry3); err != nil {
-			t.Fatalf("Add failed: %v", err)
-		}
-
-		if store.Size() != 3 {
-			t.Errorf("expected size 3, got %d", store.Size())
-		}
-
-		// Search for similar to entry1
-		query := &Embedding{
-			Vector: []float64{1.0, 0.0, 0.0},
-			Hash:   "query",
-		}
-
-		results, err := store.Search(ctx, query, 5, 0.5)
-		if err != nil {
-			t.Fatalf("Search failed: %v", err)
-		}
-
-		if len(results) == 0 {
-			t.Fatal("expected results, got none")
-		}
-
-		// Should find entry1 as most similar
-		if results[0].Similarity < 0.9 {
-			t.Errorf("expected high similarity, got %f", results[0].Similarity)
-		}
-	})
+	t.Run("AddAndSearch", testVectorSimilarity)
 
 	t.Run("SearchWithThreshold", func(t *testing.T) {
 		store := NewMemoryVectorStore(100, 1*time.Hour)
@@ -105,25 +65,28 @@ func TestMemoryVectorStore(t *testing.T) {
 	})
 
 	t.Run("ExpirationFiltering", func(t *testing.T) {
-		store := NewMemoryVectorStore(100, 1*time.Millisecond)
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			store := NewMemoryVectorStore(100, 1*time.Millisecond)
 
-		entry := createTestVectorEntry("test", []float64{1.0, 0.0, 0.0})
-		// Clear expiration so store's TTL is used
-		entry.ExpiresAt = time.Time{}
-		store.Add(ctx, entry)
+			entry := createTestVectorEntry("test", []float64{1.0, 0.0, 0.0})
+			// Clear expiration so store's TTL is used
+			entry.ExpiresAt = time.Time{}
+			store.Add(ctx, entry)
 
-		// Wait for expiration
-		time.Sleep(10 * time.Millisecond)
+			// Wait for expiration
+			time.Sleep(10 * time.Millisecond)
 
-		query := &Embedding{
-			Vector: []float64{1.0, 0.0, 0.0},
-			Hash:   "query",
-		}
-		results, _ := store.Search(ctx, query, 5, 0.0)
+			query := &Embedding{
+				Vector: []float64{1.0, 0.0, 0.0},
+				Hash:   "query",
+			}
+			results, _ := store.Search(ctx, query, 5, 0.0)
 
-		if len(results) > 0 {
-			t.Error("expected no results for expired entries")
-		}
+			if len(results) > 0 {
+				t.Error("expected no results for expired entries")
+			}
+		})
 	})
 
 	t.Run("DeleteAndClear", func(t *testing.T) {
@@ -165,28 +128,31 @@ func TestMemoryVectorStore(t *testing.T) {
 	})
 
 	t.Run("CleanupExpired", func(t *testing.T) {
-		store := NewMemoryVectorStore(100, 1*time.Millisecond)
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			store := NewMemoryVectorStore(100, 1*time.Millisecond)
 
-		// Add entries with unique text so they have unique hashes
-		for i := 0; i < 5; i++ {
-			entry := createTestVectorEntry(fmt.Sprintf("test-%d", i), []float64{float64(i), 0.0, 0.0})
-			// Clear expiration so store's TTL is used
-			entry.ExpiresAt = time.Time{}
-			store.Add(ctx, entry)
-		}
+			// Add entries with unique text so they have unique hashes
+			for i := 0; i < 5; i++ {
+				entry := createTestVectorEntry(fmt.Sprintf("test-%d", i), []float64{float64(i), 0.0, 0.0})
+				// Clear expiration so store's TTL is used
+				entry.ExpiresAt = time.Time{}
+				store.Add(ctx, entry)
+			}
 
-		// Wait for expiration
-		time.Sleep(10 * time.Millisecond)
+			// Wait for expiration
+			time.Sleep(10 * time.Millisecond)
 
-		// Cleanup
-		count := store.CleanupExpired()
-		if count != 5 {
-			t.Errorf("expected 5 expired entries, got %d", count)
-		}
+			// Cleanup
+			count := store.CleanupExpired()
+			if count != 5 {
+				t.Errorf("expected 5 expired entries, got %d", count)
+			}
 
-		if store.Size() != 0 {
-			t.Errorf("expected size 0 after cleanup, got %d", store.Size())
-		}
+			if store.Size() != 0 {
+				t.Errorf("expected size 0 after cleanup, got %d", store.Size())
+			}
+		})
 	})
 
 	t.Run("Stats", func(t *testing.T) {
@@ -209,6 +175,51 @@ func TestMemoryVectorStore(t *testing.T) {
 			t.Errorf("expected 1 search, got %d", stats.TotalSearches)
 		}
 	})
+}
+
+func testVectorSimilarity(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	store := NewMemoryVectorStore(100, 1*time.Hour)
+
+	// Add entries
+	entry1 := createTestVectorEntry("test query 1", []float64{1.0, 0.0, 0.0})
+	entry2 := createTestVectorEntry("test query 2", []float64{0.9, 0.1, 0.0})
+	entry3 := createTestVectorEntry("different query", []float64{0.0, 0.0, 1.0})
+
+	if err := store.Add(ctx, entry1); err != nil {
+		t.Fatalf("Add failed: %v", err)
+	}
+	if err := store.Add(ctx, entry2); err != nil {
+		t.Fatalf("Add failed: %v", err)
+	}
+	if err := store.Add(ctx, entry3); err != nil {
+		t.Fatalf("Add failed: %v", err)
+	}
+
+	if store.Size() != 3 {
+		t.Errorf("expected size 3, got %d", store.Size())
+	}
+
+	// Search for similar to entry1
+	query := &Embedding{
+		Vector: []float64{1.0, 0.0, 0.0},
+		Hash:   "query",
+	}
+
+	results, err := store.Search(ctx, query, 5, 0.5)
+	if err != nil {
+		t.Fatalf("Search failed: %v", err)
+	}
+
+	if len(results) == 0 {
+		t.Fatal("expected results, got none")
+	}
+
+	// Should find entry1 as most similar
+	if results[0].Similarity < 0.9 {
+		t.Errorf("expected high similarity, got %f", results[0].Similarity)
+	}
 }
 
 func TestSemanticCache(t *testing.T) {

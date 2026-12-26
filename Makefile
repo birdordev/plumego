@@ -117,8 +117,7 @@ gate_go = $(if $(filter 1,$(GATE_TIMING)),node "$(CURDIR)/internal/tools/gate-ti
 
 boundary-check: ## Validate repository boundaries and manifests
 ifeq ($(GATE_TIMING),1)
-	@set -e; for check in $(BOUNDARY_CHECKS); do $(call gate_go,$$check) run ./internal/checks/$$check; done
-	$(call gate_go,deprecation-inventory) run ./internal/checks/deprecation-inventory -strict
+	@$(call gate_go,boundary-check) $(BOUNDARY_CHECKS) deprecation-inventory
 else
 	@set -eu; mkdir -p .local; bin=$$(mktemp -d .local/boundary.XXXXXX); \
 	trap 'rm -rf "$$bin"' EXIT; \

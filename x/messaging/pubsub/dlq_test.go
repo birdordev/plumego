@@ -51,8 +51,6 @@ func TestDLQ_Query(t *testing.T) {
 		_ = dlq.Add(msg, "topic.test", reason)
 	}
 
-	time.Sleep(50 * time.Millisecond)
-
 	// Query by reason
 	results, err := dlq.Query(DLQQueryOptions{
 		Reason: "timeout",
@@ -73,35 +71,37 @@ func TestDLQ_Query(t *testing.T) {
 }
 
 func TestDLQ_TimeRangeQuery(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	config := DefaultDLQConfig("dlq.test")
-	config.RetryStrategy = NoRetry
-	dlq := NewDLQ(ps, config)
-	defer dlq.Close()
+		config := DefaultDLQConfig("dlq.test")
+		config.RetryStrategy = NoRetry
+		dlq := NewDLQ(ps, config)
+		defer dlq.Close()
 
-	start := time.Now()
+		start := time.Now()
 
-	// Add first message
-	_ = dlq.Add(Message{Data: 1}, "topic", "reason1")
-	time.Sleep(100 * time.Millisecond)
+		// Add first message
+		_ = dlq.Add(Message{Data: 1}, "topic", "reason1")
+		time.Sleep(time.Nanosecond)
 
-	mid := time.Now()
-	time.Sleep(100 * time.Millisecond)
+		mid := time.Now()
+		time.Sleep(time.Nanosecond)
 
-	// Add second message
-	_ = dlq.Add(Message{Data: 2}, "topic", "reason2")
+		// Add second message
+		_ = dlq.Add(Message{Data: 2}, "topic", "reason2")
 
-	// Query first period
-	results, _ := dlq.Query(DLQQueryOptions{
-		StartTime: start,
-		EndTime:   mid,
+		// Query first period
+		results, _ := dlq.Query(DLQQueryOptions{
+			StartTime: start,
+			EndTime:   mid,
+		})
+
+		if len(results) != 1 {
+			t.Errorf("Expected 1 result in first period, got %d", len(results))
+		}
 	})
-
-	if len(results) != 1 {
-		t.Errorf("Expected 1 result in first period, got %d", len(results))
-	}
 }
 
 func TestDLQ_Sorting(t *testing.T) {
@@ -118,8 +118,6 @@ func TestDLQ_Sorting(t *testing.T) {
 		msg := Message{Data: i}
 		_ = dlq.Add(msg, "topic", "test")
 	}
-
-	time.Sleep(50 * time.Millisecond)
 
 	// Get first message and manually update retry count
 	results, _ := dlq.Query(DLQQueryOptions{})
@@ -157,8 +155,6 @@ func TestDLQ_Retry(t *testing.T) {
 	// Add message
 	msg := Message{Data: "retry test"}
 	_ = dlq.Add(msg, "retry.target", "test error")
-
-	time.Sleep(50 * time.Millisecond)
 
 	// Get message ID
 	results, _ := dlq.Query(DLQQueryOptions{})
@@ -287,8 +283,6 @@ func TestDLQ_RetryBatch(t *testing.T) {
 		_ = dlq.Add(msg, "batch.target", "test")
 	}
 
-	time.Sleep(50 * time.Millisecond)
-
 	// Get IDs
 	results, _ := dlq.Query(DLQQueryOptions{})
 	for _, r := range results {
@@ -312,35 +306,37 @@ func TestDLQ_RetryBatch(t *testing.T) {
 }
 
 func TestDLQ_AlertThreshold(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	var alertTriggered atomic.Bool
+		var alertTriggered atomic.Bool
 
-	config := DefaultDLQConfig("dlq.test")
-	config.AlertThreshold = 3
-	config.AlertCallback = func(alert DLQAlert) {
-		alertTriggered.Store(true)
-	}
-	dlq := NewDLQ(ps, config)
-	defer dlq.Close()
+		config := DefaultDLQConfig("dlq.test")
+		config.AlertThreshold = 3
+		config.AlertCallback = func(alert DLQAlert) {
+			alertTriggered.Store(true)
+		}
+		dlq := NewDLQ(ps, config)
+		defer dlq.Close()
 
-	// Add messages to exceed threshold
-	for i := 0; i < 5; i++ {
-		msg := Message{Data: i}
-		_ = dlq.Add(msg, "topic", "test")
-	}
+		// Add messages to exceed threshold
+		for i := 0; i < 5; i++ {
+			msg := Message{Data: i}
+			_ = dlq.Add(msg, "topic", "test")
+		}
 
-	time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
-	if !alertTriggered.Load() {
-		t.Error("Expected alert to be triggered")
-	}
+		if !alertTriggered.Load() {
+			t.Error("Expected alert to be triggered")
+		}
 
-	stats := dlq.Stats()
-	if stats.AlertsTriggered.Load() == 0 {
-		t.Error("Expected alerts triggered stat to be incremented")
-	}
+		stats := dlq.Stats()
+		if stats.AlertsTriggered.Load() == 0 {
+			t.Error("Expected alerts triggered stat to be incremented")
+		}
+	})
 }
 
 func TestDLQ_MaxSize(t *testing.T) {
@@ -359,18 +355,16 @@ func TestDLQ_MaxSize(t *testing.T) {
 		_ = dlq.Add(msg, "topic", "test")
 	}
 
-	time.Sleep(100 * time.Millisecond)
-
 	// Should not exceed max size
 	count := dlq.Count()
-	if count > config.MaxSize {
+	if count != config.MaxSize {
 		t.Errorf("Expected max %d messages, got %d", config.MaxSize, count)
 	}
 
 	// Oldest should be archived
 	stats := dlq.Stats()
-	if stats.ArchivedMessages.Load() == 0 {
-		t.Log("Note: No messages archived yet")
+	if got := stats.ArchivedMessages.Load(); got != 5 {
+		t.Errorf("archived %d messages, want 5", got)
 	}
 }
 
@@ -388,8 +382,6 @@ func TestDLQ_Archive(t *testing.T) {
 	msg := Message{Data: "archive test"}
 	_ = dlq.Add(msg, "archive.topic", "test")
 
-	time.Sleep(50 * time.Millisecond)
-
 	results, _ := dlq.Query(DLQQueryOptions{})
 	if len(results) == 0 {
 		t.Fatal("No messages in DLQ")
@@ -404,8 +396,6 @@ func TestDLQ_Archive(t *testing.T) {
 	for i := 0; i <= config.MaxRetryAttempts; i++ {
 		_ = dlq.Retry(msgID)
 	}
-
-	time.Sleep(100 * time.Millisecond)
 
 	// Should be archived
 	stats := dlq.Stats()
@@ -443,8 +433,6 @@ func TestDLQ_Delete(t *testing.T) {
 	msg := Message{Data: "delete test"}
 	_ = dlq.Add(msg, "topic", "test")
 
-	time.Sleep(50 * time.Millisecond)
-
 	results, _ := dlq.Query(DLQQueryOptions{})
 	if len(results) == 0 {
 		t.Fatal("No messages in DLQ")
@@ -481,8 +469,6 @@ func TestDLQ_Clear(t *testing.T) {
 		msg := Message{Data: i}
 		_ = dlq.Add(msg, "topic", "test")
 	}
-
-	time.Sleep(50 * time.Millisecond)
 
 	if dlq.Count() != 5 {
 		t.Errorf("Expected 5 messages, got %d", dlq.Count())
@@ -555,8 +541,6 @@ func TestDLQ_RetryAll(t *testing.T) {
 		_ = dlq.Add(msg, "retry.all", "error")
 	}
 
-	time.Sleep(50 * time.Millisecond)
-
 	// Retry only timeout messages
 	succeeded, failed := dlq.RetryAll(DLQQueryOptions{
 		Reason: "timeout",
@@ -607,8 +591,6 @@ func BenchmarkEnhancedDLQ_Query(b *testing.B) {
 		msg := Message{Data: i}
 		_ = dlq.Add(msg, "topic", "test")
 	}
-
-	time.Sleep(100 * time.Millisecond)
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

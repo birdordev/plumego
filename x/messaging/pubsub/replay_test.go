@@ -763,15 +763,17 @@ func BenchmarkReplayStore_Store(b *testing.B) {
 	config.ArchiveEnabled = false
 	config.MaxMessages = 100000
 
-	rs, _ := NewReplayStore(ps, config)
+	rs, err := NewReplayStore(ps, config)
+	if err != nil {
+		b.Fatal(err)
+	}
 	defer rs.Close()
-
-	// Wait for subscription to be ready
-	time.Sleep(100 * time.Millisecond)
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = ps.Publish("bench.store", Message{Data: i})
+		if err := ps.Publish("bench.store", Message{Data: i}); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
@@ -784,25 +786,23 @@ func BenchmarkReplayStore_Query(b *testing.B) {
 	config.ArchiveDir = dir
 	config.ArchiveEnabled = false
 
-	rs, _ := NewReplayStore(ps, config)
+	rs, err := NewReplayStore(ps, config)
+	if err != nil {
+		b.Fatal(err)
+	}
 	defer rs.Close()
-
-	// Wait for subscription to be ready
-	time.Sleep(100 * time.Millisecond)
 
 	// Populate with messages
 	for i := 0; i < 1000; i++ {
-		_ = ps.Publish("bench.query", Message{Data: i})
+		rs.storeMessage(Message{Topic: "bench.query", Time: time.Now(), Data: i})
 	}
-
-	time.Sleep(200 * time.Millisecond)
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, _ = rs.Query(ReplayQuery{
-			Topics: []string{"bench.query"},
-			Limit:  100,
-		})
+		rows, err := rs.Query(ReplayQuery{Topics: []string{"bench.query"}, Limit: 100})
+		if err != nil || len(rows) != 100 {
+			b.Fatalf("query returned %d rows, err=%v", len(rows), err)
+		}
 	}
 }
 

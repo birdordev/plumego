@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -59,17 +60,6 @@ func TestOrderedPublishCountsOnlyBrokerSuccess(t *testing.T) {
 	if queue.batchFlushes.Load() != 1 || queue.processed.Load() != 0 || broker.OrderingStats().OrderedPublishes != 0 {
 		t.Fatal("a broker rejection was counted as a successful publish")
 	}
-}
-
-func waitUntil(timeout time.Duration, condition func() bool) bool {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if condition() {
-			return true
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	return condition()
 }
 
 type orderingMessagePayload struct {
@@ -286,13 +276,21 @@ func TestOrderedPubSub_WithKey(t *testing.T) {
 		}
 	}
 
-	waitUntil(180*time.Millisecond, func() bool { return len(sub.C()) >= len(keys) })
+	deadline := time.After(3 * time.Second)
 
 	// Receive and check
 	received := make(map[string][]int)
-	for len(sub.C()) > 0 {
-		msg := <-sub.C()
-		data := msg.Data.(orderingMessagePayload)
+	for range keys {
+		var msg Message
+		select {
+		case msg = <-sub.C():
+		case <-deadline:
+			t.Fatal("missing ordered delivery")
+		}
+		data, ok := msg.Data.(orderingMessagePayload)
+		if !ok {
+			t.Fatal("missing ordered payload")
+		}
 		received[data.Key] = append(received[data.Key], data.Seq)
 	}
 
@@ -307,37 +305,40 @@ func TestOrderedPubSub_WithKey(t *testing.T) {
 }
 
 func TestOrderedPubSub_ConcurrentPublish(t *testing.T) {
-	config := DefaultOrderingConfig()
-	ops := NewOrdered(config)
-	defer ops.Close()
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultOrderingConfig()
+		ops := NewOrdered(config)
+		defer ops.Close()
 
-	const numGoroutines = 10
-	const messagesPerGoroutine = 20
+		const numGoroutines = 10
+		const messagesPerGoroutine = 20
 
-	// Publish concurrently
-	var wg sync.WaitGroup
-	for i := 0; i < numGoroutines; i++ {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		// Publish concurrently
+		var wg sync.WaitGroup
+		for i := 0; i < numGoroutines; i++ {
+			wg.Add(1)
+			go func(id int) {
+				defer wg.Done()
 
-			for j := 0; j < messagesPerGoroutine; j++ {
-				msg := Message{Data: orderingMessagePayload{Worker: id, Seq: j}}
-				_ = ops.PublishOrdered("test.concurrent", msg, OrderPerTopic)
-			}
-		}(i)
-	}
+				for j := 0; j < messagesPerGoroutine; j++ {
+					msg := Message{Data: orderingMessagePayload{Worker: id, Seq: j}}
+					if err := ops.PublishOrdered("test.concurrent", msg, OrderPerTopic); err != nil {
+						t.Error(err)
+						return
+					}
+				}
+			}(i)
+		}
 
-	wg.Wait()
+		wg.Wait()
 
-	stats := ops.OrderingStats()
-	expected := uint64(numGoroutines * messagesPerGoroutine)
-	if !waitUntil(180*time.Millisecond, func() bool {
-		return ops.OrderingStats().OrderedPublishes >= expected
-	}) {
-		stats = ops.OrderingStats()
-		t.Logf("Published %d, expected %d (may still be queued)", stats.OrderedPublishes, expected)
-	}
+		synctest.Wait()
+		time.Sleep(config.BatchTimeout)
+		synctest.Wait()
+		if got := ops.OrderingStats().OrderedPublishes; got != numGoroutines*messagesPerGoroutine {
+			t.Fatalf("published %d messages", got)
+		}
+	})
 }
 
 func TestOrderedPubSub_Batching(t *testing.T) {
@@ -380,26 +381,30 @@ batchDrain:
 }
 
 func TestOrderedPubSub_SequenceCheck(t *testing.T) {
-	config := DefaultOrderingConfig()
-	config.SequenceCheckEnabled = true
-	ops := NewOrdered(config)
-	defer ops.Close()
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultOrderingConfig()
+		config.SequenceCheckEnabled = true
+		ops := NewOrdered(config)
+		defer ops.Close()
 
-	sub, _ := ops.Subscribe(t.Context(), "test.seq", SubOptions{BufferSize: 10})
-	defer sub.Cancel()
+		sub, _ := ops.Subscribe(t.Context(), "test.seq", SubOptions{BufferSize: 10})
+		defer sub.Cancel()
 
-	// Publish sequential messages
-	for i := 0; i < 5; i++ {
-		msg := Message{Data: i}
-		_ = ops.PublishOrdered("test.seq", msg, OrderPerTopic)
-	}
+		// Publish sequential messages
+		for i := 0; i < 5; i++ {
+			msg := Message{Data: i}
+			_ = ops.PublishOrdered("test.seq", msg, OrderPerTopic)
+		}
 
-	waitUntil(120*time.Millisecond, func() bool { return ops.OrderingStats().OrderedPublishes >= 5 })
+		synctest.Wait()
+		time.Sleep(config.BatchTimeout)
+		synctest.Wait()
 
-	stats := ops.OrderingStats()
-	if stats.SequenceErrors > 0 {
-		t.Errorf("Expected no sequence errors, got %d", stats.SequenceErrors)
-	}
+		stats := ops.OrderingStats()
+		if stats.SequenceErrors > 0 {
+			t.Errorf("Expected no sequence errors, got %d", stats.SequenceErrors)
+		}
+	})
 }
 
 func TestOrderedPubSub_PartitionKey(t *testing.T) {
@@ -423,62 +428,68 @@ func TestOrderedPubSub_PartitionKey(t *testing.T) {
 }
 
 func TestOrderedPubSub_GlobalOrder(t *testing.T) {
-	config := DefaultOrderingConfig()
-	config.DefaultLevel = OrderGlobal
-	ops := NewOrdered(config)
-	defer ops.Close()
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultOrderingConfig()
+		config.DefaultLevel = OrderGlobal
+		ops := NewOrdered(config)
+		defer ops.Close()
 
-	sub, _ := ops.Subscribe(t.Context(), "topic1", SubOptions{BufferSize: 10})
-	defer sub.Cancel()
+		sub, _ := ops.Subscribe(t.Context(), "topic1", SubOptions{BufferSize: 10})
+		defer sub.Cancel()
 
-	sub2, _ := ops.Subscribe(t.Context(), "topic2", SubOptions{BufferSize: 10})
-	defer sub2.Cancel()
+		sub2, _ := ops.Subscribe(t.Context(), "topic2", SubOptions{BufferSize: 10})
+		defer sub2.Cancel()
 
-	// Publish to different topics
-	var publishOrder atomic.Uint64
-	for i := 0; i < 3; i++ {
-		topic := "topic1"
-		if i%2 == 0 {
-			topic = "topic2"
+		// Publish to different topics
+		var publishOrder atomic.Uint64
+		for i := 0; i < 3; i++ {
+			topic := "topic1"
+			if i%2 == 0 {
+				topic = "topic2"
+			}
+
+			seq := publishOrder.Add(1)
+			msg := Message{Data: orderingMessagePayload{Seq: int(seq)}}
+			_ = ops.PublishOrdered(topic, msg, OrderGlobal)
 		}
 
-		seq := publishOrder.Add(1)
-		msg := Message{Data: orderingMessagePayload{Seq: int(seq)}}
-		_ = ops.PublishOrdered(topic, msg, OrderGlobal)
-	}
+		synctest.Wait()
+		time.Sleep(config.BatchTimeout)
+		synctest.Wait()
 
-	waitUntil(120*time.Millisecond, func() bool { return ops.OrderingStats().OrderedPublishes >= 3 })
-
-	// All messages should be processed in global order
-	stats := ops.OrderingStats()
-	if stats.OrderedPublishes != 3 {
-		t.Logf("Expected 3 ordered publishes, got %d (may be in queue)", stats.OrderedPublishes)
-	}
+		// All messages should be processed in global order
+		stats := ops.OrderingStats()
+		if stats.OrderedPublishes != 3 {
+			t.Errorf("Expected 3 ordered publishes, got %d", stats.OrderedPublishes)
+		}
+	})
 }
 
 func TestOrderedPubSub_MultipleTopics(t *testing.T) {
-	config := DefaultOrderingConfig()
-	ops := NewOrdered(config)
-	defer ops.Close()
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultOrderingConfig()
+		ops := NewOrdered(config)
+		defer ops.Close()
 
-	topics := []string{"topic.a", "topic.b", "topic.c"}
+		topics := []string{"topic.a", "topic.b", "topic.c"}
 
-	// Publish to multiple topics
-	for _, topic := range topics {
-		for i := 0; i < 5; i++ {
-			msg := Message{Data: i}
-			_ = ops.PublishOrdered(topic, msg, OrderPerTopic)
+		// Publish to multiple topics
+		for _, topic := range topics {
+			for i := 0; i < 5; i++ {
+				msg := Message{Data: i}
+				_ = ops.PublishOrdered(topic, msg, OrderPerTopic)
+			}
 		}
-	}
 
-	waitUntil(120*time.Millisecond, func() bool {
-		return ops.OrderingStats().TopicQueues == len(topics)
+		synctest.Wait()
+		time.Sleep(config.BatchTimeout)
+		synctest.Wait()
+
+		stats := ops.OrderingStats()
+		if stats.TopicQueues != len(topics) {
+			t.Errorf("Expected %d topic queues, got %d", len(topics), stats.TopicQueues)
+		}
 	})
-
-	stats := ops.OrderingStats()
-	if stats.TopicQueues != len(topics) {
-		t.Errorf("Expected %d topic queues, got %d", len(topics), stats.TopicQueues)
-	}
 }
 
 func TestOrderedPubSub_QueueFull(t *testing.T) {
@@ -541,12 +552,19 @@ func TestOrderedPubSub_OrderedSubscription(t *testing.T) {
 		_ = ops.PublishOrdered("test.ordered", msg, OrderPerTopic)
 	}
 
-	waitUntil(120*time.Millisecond, func() bool { return len(osub.C()) >= 5 })
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	for i := range 5 {
+		msg, err := osub.Receive(ctx)
+		if err != nil || msg.Data != i {
+			t.Fatalf("delivery %d: got %v, err=%v", i, msg.Data, err)
+		}
+	}
 
 	// Check missing sequences
 	missing := osub.MissingSequences()
 	if len(missing) > 0 {
-		t.Logf("Missing sequences: %v", missing)
+		t.Errorf("Missing sequences: %v", missing)
 	}
 }
 
@@ -605,228 +623,240 @@ func TestOrderedPubSub_ReceiveVerifiesSequence(t *testing.T) {
 }
 
 func TestOrderedPubSub_QueueStatsPerTopic(t *testing.T) {
-	config := DefaultOrderingConfig()
-	config.MaxBatchSize = 5
-	ops := NewOrdered(config)
-	defer ops.Close()
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultOrderingConfig()
+		config.MaxBatchSize = 5
+		ops := NewOrdered(config)
+		defer ops.Close()
 
-	sub, _ := ops.Subscribe(t.Context(), "stats.topic", SubOptions{BufferSize: 20})
-	defer sub.Cancel()
+		sub, _ := ops.Subscribe(t.Context(), "stats.topic", SubOptions{BufferSize: 20})
+		defer sub.Cancel()
 
-	// Publish messages
-	for i := 0; i < 10; i++ {
-		msg := Message{Data: i}
-		_ = ops.PublishOrdered("stats.topic", msg, OrderPerTopic)
-	}
+		// Publish messages
+		for i := 0; i < 10; i++ {
+			msg := Message{Data: i}
+			_ = ops.PublishOrdered("stats.topic", msg, OrderPerTopic)
+		}
 
-	waitUntil(200*time.Millisecond, func() bool {
-		return ops.OrderingStats().OrderedPublishes >= 10
+		synctest.Wait()
+		time.Sleep(config.BatchTimeout)
+		synctest.Wait()
+
+		stats := ops.OrderingStats()
+
+		// Should have per-queue stats for "stats.topic"
+		if stats.QueueStats == nil {
+			t.Fatal("QueueStats should not be nil")
+		}
+
+		qs, exists := stats.QueueStats["stats.topic"]
+		if !exists {
+			t.Fatal("Expected QueueStats entry for 'stats.topic'")
+		}
+
+		if qs.Processed != 10 {
+			t.Errorf("Expected 10 processed, got %d", qs.Processed)
+		}
+
+		if qs.BatchFlushes == 0 {
+			t.Error("Expected at least one batch flush")
+		}
 	})
-
-	stats := ops.OrderingStats()
-
-	// Should have per-queue stats for "stats.topic"
-	if stats.QueueStats == nil {
-		t.Fatal("QueueStats should not be nil")
-	}
-
-	qs, exists := stats.QueueStats["stats.topic"]
-	if !exists {
-		t.Fatal("Expected QueueStats entry for 'stats.topic'")
-	}
-
-	if qs.Processed != 10 {
-		t.Errorf("Expected 10 processed, got %d", qs.Processed)
-	}
-
-	if qs.BatchFlushes == 0 {
-		t.Error("Expected at least one batch flush")
-	}
 }
 
 func TestOrderedPubSub_QueueStatsPerKey(t *testing.T) {
-	config := DefaultOrderingConfig()
-	ops := NewOrdered(config)
-	defer ops.Close()
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultOrderingConfig()
+		ops := NewOrdered(config)
+		defer ops.Close()
 
-	sub, _ := ops.Subscribe(t.Context(), "key.topic", SubOptions{BufferSize: 20})
-	defer sub.Cancel()
+		sub, _ := ops.Subscribe(t.Context(), "key.topic", SubOptions{BufferSize: 20})
+		defer sub.Cancel()
 
-	keys := []string{"keyA", "keyB"}
-	for _, key := range keys {
-		for i := 0; i < 5; i++ {
-			msg := Message{Data: orderingMessagePayload{Key: key, Seq: i}}
-			_ = ops.PublishWithKey("key.topic", key, msg, OrderPerKey)
+		keys := []string{"keyA", "keyB"}
+		for _, key := range keys {
+			for i := 0; i < 5; i++ {
+				msg := Message{Data: orderingMessagePayload{Key: key, Seq: i}}
+				_ = ops.PublishWithKey("key.topic", key, msg, OrderPerKey)
+			}
 		}
-	}
 
-	waitUntil(200*time.Millisecond, func() bool {
-		return ops.OrderingStats().OrderedPublishes >= 10
+		synctest.Wait()
+		time.Sleep(config.BatchTimeout)
+		synctest.Wait()
+
+		stats := ops.OrderingStats()
+		if stats.KeyQueues != 2 {
+			t.Errorf("Expected 2 key queues, got %d", stats.KeyQueues)
+		}
+
+		for _, key := range keys {
+			qs, exists := stats.QueueStats[key]
+			if !exists {
+				t.Errorf("Expected QueueStats entry for key %q", key)
+				continue
+			}
+			if qs.Processed != 5 {
+				t.Errorf("Key %q: expected 5 processed, got %d", key, qs.Processed)
+			}
+		}
 	})
-
-	stats := ops.OrderingStats()
-	if stats.KeyQueues != 2 {
-		t.Errorf("Expected 2 key queues, got %d", stats.KeyQueues)
-	}
-
-	for _, key := range keys {
-		qs, exists := stats.QueueStats[key]
-		if !exists {
-			t.Errorf("Expected QueueStats entry for key %q", key)
-			continue
-		}
-		if qs.Processed != 5 {
-			t.Errorf("Key %q: expected 5 processed, got %d", key, qs.Processed)
-		}
-	}
 }
 
 func TestOrderedPubSub_QueueStatsGlobal(t *testing.T) {
-	config := DefaultOrderingConfig()
-	config.DefaultLevel = OrderGlobal
-	ops := NewOrdered(config)
-	defer ops.Close()
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultOrderingConfig()
+		config.DefaultLevel = OrderGlobal
+		ops := NewOrdered(config)
+		defer ops.Close()
 
-	sub1, _ := ops.Subscribe(t.Context(), "g.topic1", SubOptions{BufferSize: 10})
-	defer sub1.Cancel()
-	sub2, _ := ops.Subscribe(t.Context(), "g.topic2", SubOptions{BufferSize: 10})
-	defer sub2.Cancel()
+		sub1, _ := ops.Subscribe(t.Context(), "g.topic1", SubOptions{BufferSize: 10})
+		defer sub1.Cancel()
+		sub2, _ := ops.Subscribe(t.Context(), "g.topic2", SubOptions{BufferSize: 10})
+		defer sub2.Cancel()
 
-	// Publish to multiple topics through the global queue
-	for i := 0; i < 3; i++ {
-		_ = ops.PublishOrdered("g.topic1", Message{Data: i}, OrderGlobal)
-		_ = ops.PublishOrdered("g.topic2", Message{Data: i}, OrderGlobal)
-	}
+		// Publish to multiple topics through the global queue
+		for i := 0; i < 3; i++ {
+			_ = ops.PublishOrdered("g.topic1", Message{Data: i}, OrderGlobal)
+			_ = ops.PublishOrdered("g.topic2", Message{Data: i}, OrderGlobal)
+		}
 
-	waitUntil(200*time.Millisecond, func() bool {
-		return ops.OrderingStats().OrderedPublishes >= 6
+		synctest.Wait()
+		time.Sleep(config.BatchTimeout)
+		synctest.Wait()
+
+		stats := ops.OrderingStats()
+
+		qs, exists := stats.QueueStats[globalQueueIdentifier]
+		if !exists {
+			t.Fatal("Expected QueueStats entry for global queue")
+		}
+
+		if qs.Processed != 6 {
+			t.Errorf("Expected 6 processed in global queue, got %d", qs.Processed)
+		}
+
+		if qs.BatchFlushes == 0 {
+			t.Error("Expected at least one batch flush for global queue")
+		}
 	})
-
-	stats := ops.OrderingStats()
-
-	qs, exists := stats.QueueStats[globalQueueIdentifier]
-	if !exists {
-		t.Fatal("Expected QueueStats entry for global queue")
-	}
-
-	if qs.Processed != 6 {
-		t.Errorf("Expected 6 processed in global queue, got %d", qs.Processed)
-	}
-
-	if qs.BatchFlushes == 0 {
-		t.Error("Expected at least one batch flush for global queue")
-	}
 }
 
 func TestOrderedPubSub_GlobalSequenceCheck(t *testing.T) {
-	config := DefaultOrderingConfig()
-	config.DefaultLevel = OrderGlobal
-	config.SequenceCheckEnabled = true
-	ops := NewOrdered(config)
-	defer ops.Close()
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultOrderingConfig()
+		config.DefaultLevel = OrderGlobal
+		config.SequenceCheckEnabled = true
+		ops := NewOrdered(config)
+		defer ops.Close()
 
-	sub1, _ := ops.Subscribe(t.Context(), "seq.topic1", SubOptions{BufferSize: 10})
-	defer sub1.Cancel()
-	sub2, _ := ops.Subscribe(t.Context(), "seq.topic2", SubOptions{BufferSize: 10})
-	defer sub2.Cancel()
+		sub1, _ := ops.Subscribe(t.Context(), "seq.topic1", SubOptions{BufferSize: 10})
+		defer sub1.Cancel()
+		sub2, _ := ops.Subscribe(t.Context(), "seq.topic2", SubOptions{BufferSize: 10})
+		defer sub2.Cancel()
 
-	// Publish to different topics through the global queue
-	for i := 0; i < 5; i++ {
-		topic := "seq.topic1"
-		if i%2 == 0 {
-			topic = "seq.topic2"
+		// Publish to different topics through the global queue
+		for i := 0; i < 5; i++ {
+			topic := "seq.topic1"
+			if i%2 == 0 {
+				topic = "seq.topic2"
+			}
+			_ = ops.PublishOrdered(topic, Message{Data: i}, OrderGlobal)
 		}
-		_ = ops.PublishOrdered(topic, Message{Data: i}, OrderGlobal)
-	}
 
-	waitUntil(200*time.Millisecond, func() bool {
-		return ops.OrderingStats().OrderedPublishes >= 5
+		synctest.Wait()
+		time.Sleep(config.BatchTimeout)
+		synctest.Wait()
+
+		stats := ops.OrderingStats()
+		// All messages share a single global sequence space via globalQueueIdentifier,
+		// so there should be no sequence errors.
+		if stats.SequenceErrors > 0 {
+			t.Errorf("Expected no sequence errors for global ordering, got %d", stats.SequenceErrors)
+		}
 	})
-
-	stats := ops.OrderingStats()
-	// All messages share a single global sequence space via globalQueueIdentifier,
-	// so there should be no sequence errors.
-	if stats.SequenceErrors > 0 {
-		t.Errorf("Expected no sequence errors for global ordering, got %d", stats.SequenceErrors)
-	}
 }
 
 func TestOrderedPubSub_MultipleTopicQueueStats(t *testing.T) {
-	config := DefaultOrderingConfig()
-	ops := NewOrdered(config)
-	defer ops.Close()
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultOrderingConfig()
+		ops := NewOrdered(config)
+		defer ops.Close()
 
-	topics := []string{"multi.a", "multi.b", "multi.c"}
-	for _, topic := range topics {
-		sub, _ := ops.Subscribe(t.Context(), topic, SubOptions{BufferSize: 20})
-		defer sub.Cancel()
+		topics := []string{"multi.a", "multi.b", "multi.c"}
+		for _, topic := range topics {
+			sub, _ := ops.Subscribe(t.Context(), topic, SubOptions{BufferSize: 20})
+			defer sub.Cancel()
 
-		for i := 0; i < 4; i++ {
-			msg := Message{Data: i}
-			_ = ops.PublishOrdered(topic, msg, OrderPerTopic)
+			for i := 0; i < 4; i++ {
+				msg := Message{Data: i}
+				_ = ops.PublishOrdered(topic, msg, OrderPerTopic)
+			}
 		}
-	}
 
-	waitUntil(200*time.Millisecond, func() bool {
-		return ops.OrderingStats().OrderedPublishes >= 12
+		synctest.Wait()
+		time.Sleep(config.BatchTimeout)
+		synctest.Wait()
+
+		stats := ops.OrderingStats()
+
+		if len(stats.QueueStats) != len(topics) {
+			t.Errorf("Expected %d queue stats entries, got %d", len(topics), len(stats.QueueStats))
+		}
+
+		for _, topic := range topics {
+			qs, exists := stats.QueueStats[topic]
+			if !exists {
+				t.Errorf("Missing QueueStats entry for topic %q", topic)
+				continue
+			}
+			if qs.Processed != 4 {
+				t.Errorf("Topic %q: expected 4 processed, got %d", topic, qs.Processed)
+			}
+		}
 	})
-
-	stats := ops.OrderingStats()
-
-	if len(stats.QueueStats) != len(topics) {
-		t.Errorf("Expected %d queue stats entries, got %d", len(topics), len(stats.QueueStats))
-	}
-
-	for _, topic := range topics {
-		qs, exists := stats.QueueStats[topic]
-		if !exists {
-			t.Errorf("Missing QueueStats entry for topic %q", topic)
-			continue
-		}
-		if qs.Processed != 4 {
-			t.Errorf("Topic %q: expected 4 processed, got %d", topic, qs.Processed)
-		}
-	}
 }
 
 func TestOrderedPubSub_SequenceCheckPerKey(t *testing.T) {
-	config := DefaultOrderingConfig()
-	config.SequenceCheckEnabled = true
-	ops := NewOrdered(config)
-	defer ops.Close()
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultOrderingConfig()
+		config.SequenceCheckEnabled = true
+		ops := NewOrdered(config)
+		defer ops.Close()
 
-	sub, _ := ops.Subscribe(t.Context(), "seqkey.topic", SubOptions{BufferSize: 20})
-	defer sub.Cancel()
+		sub, _ := ops.Subscribe(t.Context(), "seqkey.topic", SubOptions{BufferSize: 20})
+		defer sub.Cancel()
 
-	// Publish messages with different keys
-	keys := []string{"alpha", "beta"}
-	for _, key := range keys {
-		for i := 0; i < 5; i++ {
-			msg := Message{Data: orderingMessagePayload{Key: key, Seq: i}}
-			_ = ops.PublishWithKey("seqkey.topic", key, msg, OrderPerKey)
+		// Publish messages with different keys
+		keys := []string{"alpha", "beta"}
+		for _, key := range keys {
+			for i := 0; i < 5; i++ {
+				msg := Message{Data: orderingMessagePayload{Key: key, Seq: i}}
+				_ = ops.PublishWithKey("seqkey.topic", key, msg, OrderPerKey)
+			}
 		}
-	}
 
-	waitUntil(200*time.Millisecond, func() bool {
-		return ops.OrderingStats().OrderedPublishes >= 10
+		synctest.Wait()
+		time.Sleep(config.BatchTimeout)
+		synctest.Wait()
+
+		stats := ops.OrderingStats()
+		if stats.SequenceErrors > 0 {
+			t.Errorf("Expected no sequence errors, got %d", stats.SequenceErrors)
+		}
+
+		// Each key should have its own queue stats
+		for _, key := range keys {
+			qs, exists := stats.QueueStats[key]
+			if !exists {
+				t.Errorf("Missing QueueStats for key %q", key)
+				continue
+			}
+			if qs.SequenceErrors != 0 {
+				t.Errorf("Key %q: expected 0 sequence errors, got %d", key, qs.SequenceErrors)
+			}
+		}
 	})
-
-	stats := ops.OrderingStats()
-	if stats.SequenceErrors > 0 {
-		t.Errorf("Expected no sequence errors, got %d", stats.SequenceErrors)
-	}
-
-	// Each key should have its own queue stats
-	for _, key := range keys {
-		qs, exists := stats.QueueStats[key]
-		if !exists {
-			t.Errorf("Missing QueueStats for key %q", key)
-			continue
-		}
-		if qs.SequenceErrors != 0 {
-			t.Errorf("Key %q: expected 0 sequence errors, got %d", key, qs.SequenceErrors)
-		}
-	}
 }
 
 func BenchmarkOrderedPubSub_PerTopic(b *testing.B) {

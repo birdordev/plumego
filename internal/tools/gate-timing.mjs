@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process'
-import { availableParallelism } from 'node:os'
+import { spawn, spawnSync } from 'node:child_process'
+import { availableParallelism, loadavg } from 'node:os'
 import { createInterface } from 'node:readline'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -15,6 +15,33 @@ export function parseCPU(report) {
   return Math.round(1000 * (cpu.user + cpu.sys))
 }
 
+// Context switches and filesystem operations are counts, not wait durations.
+export function parseResources(report) {
+  const resources = { cpuMs: parseCPU(report) }
+  for (const [field, label] of Object.entries({
+    voluntarySwitches: 'voluntary context switches',
+    involuntarySwitches: 'involuntary context switches',
+    blockReads: 'block input operations',
+    blockWrites: 'block output operations',
+    majorFaults: 'page faults',
+  })) {
+    const line = report.split('\n').map(s => s.trim()).find(s => s.endsWith(' ' + label))
+    const value = line?.split(/\s+/)[0]
+    resources[field] = /^\d+$/.test(value) ? Number(value) : null
+  }
+  return resources
+}
+
+function resourceFlags() {
+  const flags = process.platform === 'darwin' ? ['-lp'] : [
+    '-f', 'user %U\nsys %S\n%w voluntary context switches\n%c involuntary context switches\n%I block input operations\n%O block output operations\n%F page faults',
+  ]
+  // Restricted hosts can deny the sysctl needed by BSD time -l.
+  const test = spawnSync('/usr/bin/time', [...flags, '/usr/bin/true'], { stdio: 'ignore' })
+  return test.status === 0 ? flags : ['-p']
+}
+
+let timingFlags
 function cpuProbe(timed) {
   if (!timed || !['linux', 'darwin'].includes(process.platform) || !existsSync('/usr/bin/time')) return null
   mkdirSync('.local/quality', { recursive: true })
@@ -22,9 +49,10 @@ function cpuProbe(timed) {
   const file = join(dir, 'time')
   return {
     file,
+    flags: timingFlags ??= resourceFlags(),
     finish() {
       try {
-        return existsSync(file) ? parseCPU(readFileSync(file, 'utf8')) : null
+        return parseResources(existsSync(file) ? readFileSync(file, 'utf8') : '')
       } finally {
         rmSync(dir, { recursive: true, force: true })
       }
@@ -33,14 +61,14 @@ function cpuProbe(timed) {
 }
 
 // Each process streams output directly. Count cache hits only when requested.
-function runGo(step, args, timed) {
+function runGo(step, args, timed, program = 'go') {
   const probe = cpuProbe(timed)
   const started = performance.now()
   const elapsed = () => Math.round(performance.now() - started)
   const options = { stdio: timed ? ['inherit', 'pipe', 'inherit'] : 'inherit' }
   const child = probe
-    ? spawn('/usr/bin/time', ['-p', '-o', probe.file, 'go', ...args], options)
-    : spawn('go', args, options)
+    ? spawn('/usr/bin/time', [...probe.flags, '-o', probe.file, program, ...args], options)
+    : spawn(program, args, options)
   let spawnedMs = null
   let firstOutputMs = null
   let cached = 0
@@ -61,7 +89,8 @@ function runGo(step, args, timed) {
     const status = code ?? 1
     if (timed) {
       const row = JSON.stringify({
-        timestamp: new Date().toISOString(), step, ms: elapsed(), status, spawnedMs, firstOutputMs, cpuMs: probe?.finish() ?? null,
+        timestamp: new Date().toISOString(), step, ms: elapsed(), status, spawnedMs, firstOutputMs, ...(probe?.finish() ?? parseResources('')),
+        load1: loadavg()[0], parallelism: availableParallelism(),
         passed, cached, procs: process.env.GOMAXPROCS || 'auto',
       })
       console.error(row)
@@ -87,10 +116,30 @@ export async function runReferences(modules, jobs, run) {
   return failed
 }
 
+async function runBoundary(checks) {
+  mkdirSync('.local', { recursive: true })
+  const dir = mkdtempSync('.local/boundary.')
+  try {
+    const packages = checks.map(name => './internal/checks/' + name)
+    const status = await runGo('boundary-build', ['build', '-o', dir + '/', ...packages], true)
+    if (status) return status
+    for (const name of checks) {
+      const args = name === 'deprecation-inventory' ? ['-strict'] : []
+      const result = await runGo(name, args, true, join(dir, name))
+      if (result) return result
+    }
+    return 0
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [step, ...args] = process.argv.slice(2)
   if (!step || !args.length) throw new Error('Expected a step name and Go arguments')
-  if (step === 'reference-vet' || step === 'reference-test') {
+  if (step === 'boundary-check') {
+    process.exitCode = await runBoundary(args)
+  } else if (step === 'reference-vet' || step === 'reference-test') {
     const jobs = process.env.REFERENCE_JOBS ?? Math.min(2, availableParallelism())
     process.exitCode = await runReferences(args, jobs, mod => {
       const dir = mod.slice(0, -'/go.mod'.length)

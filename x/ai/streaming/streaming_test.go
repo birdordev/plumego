@@ -535,28 +535,7 @@ func TestStreamManagerCloseDetachesBeforeWaitingForWriter(t *testing.T) {
 
 	checked := make(chan error, 1)
 	go func() {
-		ticker := time.NewTicker(time.Millisecond)
-		defer ticker.Stop()
-		for {
-			if _, ok := manager.Get("original"); !ok {
-				break
-			}
-			select {
-			case <-ctx.Done():
-				checked <- ctx.Err()
-				return
-			case <-ticker.C:
-			}
-		}
-		if err := manager.Register("other", replacement); err != nil {
-			checked <- err
-			return
-		}
-		if got, ok := manager.Get("other"); !ok || got != replacement {
-			checked <- errors.New("other stream unavailable")
-			return
-		}
-		checked <- manager.Register("original", replacement)
+		checked <- registerReplacement(ctx, manager, replacement)
 	}()
 	select {
 	case err := <-checked:
@@ -584,6 +563,28 @@ func TestStreamManagerCloseDetachesBeforeWaitingForWriter(t *testing.T) {
 	if err := replacement.SendData("replacement active"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func registerReplacement(ctx context.Context, manager *StreamManager, replacement *sse.Stream) error {
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, ok := manager.Get("original"); !ok {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+	if err := manager.Register("other", replacement); err != nil {
+		return err
+	}
+	if got, ok := manager.Get("other"); !ok || got != replacement {
+		return errors.New("other stream unavailable")
+	}
+	return manager.Register("original", replacement)
 }
 
 func TestExecuteStreamingRejectsNilWorkflow(t *testing.T) {

@@ -516,20 +516,7 @@ func TestLocalRegistryRatingReportsPartialUpdate(t *testing.T) {
 			}
 
 			path := func(version string) string { return filepath.Join(root, id, version, filename) }
-			checkRating := func(version string, want float64) {
-				t.Helper()
-				data, err := os.ReadFile(path(version))
-				if err != nil {
-					t.Fatal(err)
-				}
-				var stored struct{ Rating float64 }
-				if err := json.Unmarshal(data, &stored); err != nil {
-					t.Fatal(err)
-				}
-				if stored.Rating != want {
-					t.Errorf("version %s rating = %v, want %v", version, stored.Rating, want)
-				}
-			}
+			checkRating := ratingAssertion(t, path)
 
 			rating := &Rating{TargetID: id, UserID: "reviewer", Score: 2}
 			if err := rate(rating); err != nil {
@@ -562,17 +549,7 @@ func TestLocalRegistryRatingReportsPartialUpdate(t *testing.T) {
 			checkRating("2.0.0", 4)
 
 			t.Run("read-only version", func(t *testing.T) {
-				if err := os.Chmod(badPath, 0400); err != nil {
-					t.Fatal(err)
-				}
-				writable, err := os.OpenFile(badPath, os.O_WRONLY, 0)
-				if err == nil {
-					_ = writable.Close()
-					t.Skip("filesystem permissions allow writes to the read-only fixture")
-				}
-				if !errors.Is(err, fs.ErrPermission) {
-					t.Fatal(err)
-				}
+				requireReadOnlyVersion(t, badPath)
 				rating.Score = 5
 				if err := rate(rating); !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), id+"@1.0.0") {
 					t.Errorf("Rate with read-only version = %v, want versioned write error", err)
@@ -581,6 +558,39 @@ func TestLocalRegistryRatingReportsPartialUpdate(t *testing.T) {
 				checkRating("2.0.0", 5)
 			})
 		})
+	}
+}
+
+func requireReadOnlyVersion(t *testing.T, badPath string) {
+	t.Helper()
+	if err := os.Chmod(badPath, 0400); err != nil {
+		t.Fatal(err)
+	}
+	writable, err := os.OpenFile(badPath, os.O_WRONLY, 0)
+	if err == nil {
+		_ = writable.Close()
+		t.Skip("filesystem permissions allow writes to the read-only fixture")
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatal(err)
+	}
+}
+
+func ratingAssertion(t *testing.T, path func(string) string) func(string, float64) {
+	t.Helper()
+	return func(version string, want float64) {
+		t.Helper()
+		data, err := os.ReadFile(path(version))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stored struct{ Rating float64 }
+		if err := json.Unmarshal(data, &stored); err != nil {
+			t.Fatal(err)
+		}
+		if stored.Rating != want {
+			t.Errorf("version %s rating = %v, want %v", version, stored.Rating, want)
+		}
 	}
 }
 

@@ -221,41 +221,8 @@ func (m *DBMetadataManager) list(ctx context.Context, query Query, requireTenant
 		query.TenantID = tenantID
 	}
 
-	conditions := []string{"deleted_at IS NULL"}
-	args := []any{}
-	argIndex := 1
-
-	if query.TenantID != "" {
-		conditions = append(conditions, fmt.Sprintf("tenant_id = $%d", argIndex))
-		args = append(args, query.TenantID)
-		argIndex++
-	}
-
-	if query.UploadedBy != "" {
-		conditions = append(conditions, fmt.Sprintf("uploaded_by = $%d", argIndex))
-		args = append(args, query.UploadedBy)
-		argIndex++
-	}
-
-	if query.MimeType != "" {
-		conditions = append(conditions, fmt.Sprintf("mime_type = $%d", argIndex))
-		args = append(args, query.MimeType)
-		argIndex++
-	}
-
-	if !query.StartTime.IsZero() {
-		conditions = append(conditions, fmt.Sprintf("created_at >= $%d", argIndex))
-		args = append(args, query.StartTime)
-		argIndex++
-	}
-
-	if !query.EndTime.IsZero() {
-		conditions = append(conditions, fmt.Sprintf("created_at <= $%d", argIndex))
-		args = append(args, query.EndTime)
-		argIndex++
-	}
-
-	whereClause := "WHERE " + strings.Join(conditions, " AND ")
+	whereClause, args := fileListFilter(query)
+	argIndex := len(args) + 1
 
 	var total int64
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM files "+whereClause, args...).Scan(&total); err != nil {
@@ -274,22 +241,7 @@ func (m *DBMetadataManager) list(ctx context.Context, query Query, requireTenant
 	}
 	offset := pageIndex * int64(query.PageSize)
 
-	orderBy := "created_at DESC"
-	switch query.OrderBy {
-	case "created_at":
-		orderBy = "created_at ASC"
-	case "created_at_desc":
-		orderBy = "created_at DESC"
-	case "name":
-		orderBy = "name ASC"
-	case "name_desc":
-		orderBy = "name DESC"
-	case "size":
-		orderBy = "size ASC"
-	case "size_desc":
-		orderBy = "size DESC"
-	}
-
+	orderBy := fileListOrder(query.OrderBy)
 	listQuery := fmt.Sprintf(`
 		SELECT %s
 		FROM files
@@ -320,6 +272,57 @@ func (m *DBMetadataManager) list(ctx context.Context, query Query, requireTenant
 	}
 
 	return results, total, nil
+}
+
+func fileListFilter(query Query) (string, []any) {
+	conditions := []string{"deleted_at IS NULL"}
+	args := []any{}
+
+	if query.TenantID != "" {
+		conditions = append(conditions, fmt.Sprintf("tenant_id = $%d", len(args)+1))
+		args = append(args, query.TenantID)
+	}
+
+	if query.UploadedBy != "" {
+		conditions = append(conditions, fmt.Sprintf("uploaded_by = $%d", len(args)+1))
+		args = append(args, query.UploadedBy)
+	}
+
+	if query.MimeType != "" {
+		conditions = append(conditions, fmt.Sprintf("mime_type = $%d", len(args)+1))
+		args = append(args, query.MimeType)
+	}
+
+	if !query.StartTime.IsZero() {
+		conditions = append(conditions, fmt.Sprintf("created_at >= $%d", len(args)+1))
+		args = append(args, query.StartTime)
+	}
+
+	if !query.EndTime.IsZero() {
+		conditions = append(conditions, fmt.Sprintf("created_at <= $%d", len(args)+1))
+		args = append(args, query.EndTime)
+	}
+
+	return "WHERE " + strings.Join(conditions, " AND "), args
+}
+
+func fileListOrder(field string) string {
+	orderBy := "created_at DESC"
+	switch field {
+	case "created_at":
+		orderBy = "created_at ASC"
+	case "created_at_desc":
+		orderBy = "created_at DESC"
+	case "name":
+		orderBy = "name ASC"
+	case "name_desc":
+		orderBy = "name DESC"
+	case "size":
+		orderBy = "size ASC"
+	case "size_desc":
+		orderBy = "size DESC"
+	}
+	return orderBy
 }
 
 // Delete soft-deletes file metadata.

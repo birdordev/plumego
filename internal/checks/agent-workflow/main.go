@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/birdordev/plumego/internal/checks/checkutil"
 )
@@ -29,6 +31,13 @@ func main() {
 }
 
 func workflowViolations(repoRoot string) ([]string, error) {
+	started := time.Now()
+	phase := func(name string) {
+		if os.Getenv("GATE_TIMING") == "1" {
+			fmt.Fprintf(os.Stderr, "gate=agent-workflow phase=%s ms=%d\n", name, time.Since(started).Milliseconds())
+			started = time.Now()
+		}
+	}
 	recipesDir := filepath.Join(repoRoot, "specs", "change-recipes")
 	entries, err := os.ReadDir(recipesDir)
 	if err != nil {
@@ -67,12 +76,14 @@ func workflowViolations(repoRoot string) ([]string, error) {
 	}
 	violations = append(violations, qualityViolations...)
 
+	phase("workflow-specs")
 	taskQueueViolations, err := taskQueueLifecycleViolations(repoRoot)
 	if err != nil {
 		return nil, err
 	}
 	violations = append(violations, taskQueueViolations...)
 
+	phase("task-queue")
 	for _, recipePath := range recipePaths {
 		if !strings.Contains(repoSpec, recipePath) {
 			violations = append(violations, fmt.Sprintf("specs/repo.yaml does not reference workflow recipe %s", recipePath))
@@ -99,6 +110,7 @@ func workflowViolations(repoRoot string) ([]string, error) {
 		violations = append(violations, fmt.Sprintf("empty directory %s is misleading in a package tree; remove it or add real contents", dir))
 	}
 
+	phase("directory-checks")
 	taxonomy, err := checkutil.ReadExtensionTaxonomy(repoRoot)
 	if err != nil {
 		return nil, err
@@ -137,12 +149,14 @@ func workflowViolations(repoRoot string) ([]string, error) {
 	violations = append(violations, checkutil.FindPackageIndexTaskFamilyViolations(packageIndex, taskRouting)...)
 	violations = append(violations, checkutil.FindExtensionHotspotCoverageViolations(taxonomy, packageIndex)...)
 
+	phase("extension-index")
 	httpSurfaceViolations, err := checkutil.FindStableHTTPSurfaceViolations(repoRoot)
 	if err != nil {
 		return nil, err
 	}
 	violations = append(violations, httpSurfaceViolations...)
 
+	phase("http-surface")
 	specViolations, err := requiredControlPlaneSpecViolations(repoRoot)
 	if err != nil {
 		return nil, err
@@ -216,27 +230,55 @@ func taskCardStateViolations(repoRoot, relDir, expectedState string) ([]string, 
 		return nil, err
 	}
 
-	var violations []string
+	var cards []string
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".md") || name == "README.md" {
-			continue
+		if !entry.IsDir() && strings.HasSuffix(name, ".md") && name != "README.md" {
+			cards = append(cards, name)
 		}
-		relPath := filepath.ToSlash(filepath.Join(relDir, name))
-		content, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			return nil, err
+	}
+	// Bound concurrent reads and preserve directory order for diagnostics.
+	type result struct {
+		violation string
+		err       error
+	}
+	results := make([]result, len(cards))
+	workers := min(4, len(cards))
+	var group sync.WaitGroup
+	for worker := range workers {
+		group.Go(func() {
+			for i := worker; i < len(cards); i += workers {
+				results[i].violation, results[i].err = checkCardState(dir, relDir, cards[i], expectedState)
+			}
+		})
+	}
+	group.Wait()
+	var violations []string
+	for _, r := range results {
+		if r.err != nil {
+			return nil, r.err
 		}
-		state, ok := markdownField(string(content), "State")
-		if !ok {
-			violations = append(violations, fmt.Sprintf("%s is missing State: %s", relPath, expectedState))
-			continue
-		}
-		if state != expectedState {
-			violations = append(violations, fmt.Sprintf("%s has State: %s but lives under %s", relPath, state, relDir))
+		if r.violation != "" {
+			violations = append(violations, r.violation)
 		}
 	}
 	return violations, nil
+}
+
+func checkCardState(dir, relDir, name, expectedState string) (string, error) {
+	relPath := filepath.ToSlash(filepath.Join(relDir, name))
+	content, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return "", err
+	}
+	state, ok := markdownField(string(content), "State")
+	if !ok {
+		return fmt.Sprintf("%s is missing State: %s", relPath, expectedState), nil
+	}
+	if state != expectedState {
+		return fmt.Sprintf("%s has State: %s but lives under %s", relPath, state, relDir), nil
+	}
+	return "", nil
 }
 
 func activeMilestoneOutcomeViolations(repoRoot string) ([]string, error) {
@@ -319,7 +361,7 @@ func milestoneSpecFiles(repoRoot, relDir string) ([]string, error) {
 
 func markdownField(content, field string) (string, bool) {
 	prefix := field + ":"
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, prefix) {
 			return strings.TrimSpace(strings.TrimPrefix(line, prefix)), true
@@ -330,7 +372,7 @@ func markdownField(content, field string) (string, bool) {
 
 func hasMarkdownHeading(content, heading string) bool {
 	want := "## " + heading
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		if strings.TrimSpace(line) == want {
 			return true
 		}

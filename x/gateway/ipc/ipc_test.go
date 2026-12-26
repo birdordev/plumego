@@ -230,68 +230,7 @@ func TestClientServer(t *testing.T) {
 		}
 	})
 
-	t.Run("BidirectionalCommunication", func(t *testing.T) {
-		server, client := setupTestPair(t)
-		defer server.Close()
-		defer client.Close()
-
-		var wg sync.WaitGroup
-		wg.Add(2)
-
-		// Server goroutine
-		go func() {
-			defer wg.Done()
-			serverClient, err := server.Accept()
-			if err != nil {
-				t.Errorf("Server accept failed: %v", err)
-				return
-			}
-			defer serverClient.Close()
-
-			// Read from client
-			buf := make([]byte, 1024)
-			n, err := serverClient.Read(buf)
-			if err != nil {
-				t.Errorf("Server read failed: %v", err)
-				return
-			}
-
-			// Echo back with prefix
-			response := append([]byte("Echo: "), buf[:n]...)
-			if _, err := serverClient.Write(response); err != nil {
-				t.Errorf("Server write failed: %v", err)
-			}
-		}()
-
-		// Client goroutine
-		go func() {
-			defer wg.Done()
-
-			// Wait a bit for server to be ready
-			time.Sleep(100 * time.Millisecond)
-
-			testData := []byte("Hello from client")
-			if _, err := client.Write(testData); err != nil {
-				t.Errorf("Client write failed: %v", err)
-				return
-			}
-
-			// Read response
-			buf := make([]byte, 1024)
-			n, err := client.Read(buf)
-			if err != nil {
-				t.Errorf("Client read failed: %v", err)
-				return
-			}
-
-			expected := "Echo: Hello from client"
-			if string(buf[:n]) != expected {
-				t.Errorf("Expected %q, got %q", expected, string(buf[:n]))
-			}
-		}()
-
-		wg.Wait()
-	})
+	t.Run("BidirectionalCommunication", testBidirectionalCommunication)
 
 	t.Run("MultipleClients", func(t *testing.T) {
 		server, err := NewServer(getTestAddr())
@@ -355,6 +294,67 @@ func TestClientServer(t *testing.T) {
 		wg.Wait()
 		acceptWG.Wait()
 	})
+}
+
+func testBidirectionalCommunication(t *testing.T) {
+	t.Helper()
+	server, client := setupTestPair(t)
+	defer server.Close()
+	defer client.Close()
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+
+	// Server goroutine
+	go func() {
+		defer wg.Done()
+		serverClient, err := server.Accept()
+		if err != nil {
+			t.Errorf("Server accept failed: %v", err)
+			return
+		}
+		defer serverClient.Close()
+
+		// Read from client
+		buf := make([]byte, 1024)
+		n, err := serverClient.Read(buf)
+		if err != nil {
+			t.Errorf("Server read failed: %v", err)
+			return
+		}
+
+		// Echo back with prefix
+		response := append([]byte("Echo: "), buf[:n]...)
+		if _, err := serverClient.Write(response); err != nil {
+			t.Errorf("Server write failed: %v", err)
+		}
+	}()
+
+	// Client goroutine
+	go func() {
+		defer wg.Done()
+
+		testData := []byte("Hello from client")
+		if _, err := client.Write(testData); err != nil {
+			t.Errorf("Client write failed: %v", err)
+			return
+		}
+
+		// Read response
+		buf := make([]byte, 1024)
+		n, err := client.Read(buf)
+		if err != nil {
+			t.Errorf("Client read failed: %v", err)
+			return
+		}
+
+		expected := "Echo: Hello from client"
+		if string(buf[:n]) != expected {
+			t.Errorf("Expected %q, got %q", expected, string(buf[:n]))
+		}
+	}()
+
+	wg.Wait()
 }
 
 // TestWithTimeout tests timeout functionality

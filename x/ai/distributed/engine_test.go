@@ -432,13 +432,7 @@ func TestEngineReceivesSubscribedTaskResults(t *testing.T) {
 			step := engineTestStep(nil)
 			engine := newEngineForTest(queue, &engineTestPersistence{}, step, step)
 			got, err := engine.ExecuteSync(ctx, "workflow", nil, ExecutionOptions{Distributed: true, Timeout: time.Second, Checkpoints: true})
-			if tc.wantError == "" {
-				if err != nil || len(got) != 2 || got[0].Output != "done" || steps != 2 || subscriptions != 1 {
-					t.Fatalf("ExecuteSync = %v, %v; steps = %d; subscriptions = %d", got, err, steps, subscriptions)
-				}
-			} else if err == nil || !strings.Contains(err.Error(), tc.wantError) {
-				t.Fatalf("ExecuteSync error=%v, want %q", err, tc.wantError)
-			}
+			checkDistributedExecution(t, got, err, tc.wantError, steps, subscriptions)
 			if tc.name == "subscribe error" {
 				if !errors.Is(err, injected) || steps != 0 {
 					t.Fatalf("subscription error=%v, steps=%d", err, steps)
@@ -456,6 +450,17 @@ func TestEngineReceivesSubscribedTaskResults(t *testing.T) {
 				t.Fatal("subscription never started")
 			}
 		})
+	}
+}
+
+func checkDistributedExecution(t *testing.T, got []*orchestration.AgentResult, err error, wantError string, steps, subscriptions int) {
+	t.Helper()
+	if wantError == "" {
+		if err != nil || len(got) != 2 || got[0].Output != "done" || steps != 2 || subscriptions != 1 {
+			t.Fatalf("ExecuteSync = %v, %v; steps = %d; subscriptions = %d", got, err, steps, subscriptions)
+		}
+	} else if err == nil || !strings.Contains(err.Error(), wantError) {
+		t.Fatalf("ExecuteSync error=%v, want %q", err, wantError)
 	}
 }
 

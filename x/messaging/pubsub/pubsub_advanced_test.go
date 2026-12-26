@@ -81,7 +81,9 @@ func TestPubSub_ConcurrentSubscribers(t *testing.T) {
 	defer ps.Close()
 
 	const numGoroutines = 50
-	var wg sync.WaitGroup
+	var wg, ready sync.WaitGroup
+	ready.Add(numGoroutines)
+	release := make(chan struct{})
 
 	// Concurrent subscribe and cancel
 	for i := 0; i < numGoroutines; i++ {
@@ -94,19 +96,20 @@ func TestPubSub_ConcurrentSubscribers(t *testing.T) {
 				BufferSize: 10,
 				Policy:     DropNewest,
 			})
+			ready.Done()
 			if err != nil {
 				t.Errorf("subscribe failed: %v", err)
 				return
 			}
 
-			// Briefly receive
-			time.Sleep(10 * time.Millisecond)
+			<-release
 
 			// Cancel
 			sub.Cancel()
 		}(i)
 	}
 
+	ready.Wait()
 	// Concurrent publishing
 	for i := 0; i < numGoroutines; i++ {
 		wg.Add(1)
@@ -117,6 +120,7 @@ func TestPubSub_ConcurrentSubscribers(t *testing.T) {
 		}(i)
 	}
 
+	close(release)
 	wg.Wait()
 
 	// Verify final state
@@ -237,9 +241,6 @@ func TestPubSub_DifferentPolicies(t *testing.T) {
 				_ = ps.Publish(topic, msg)
 			}
 
-			// Give time for processing
-			time.Sleep(50 * time.Millisecond)
-
 			// Verify metrics
 			snapshot := ps.Snapshot()
 			tm, exists := snapshot.Topics[topic]
@@ -332,47 +333,49 @@ func TestPubSub_ErrorHandling(t *testing.T) {
 
 // TestPubSub_MetricsAccuracy tests metric accuracy
 func TestPubSub_MetricsAccuracy(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	// Create subscribers with different policies
-	sub1, _ := ps.Subscribe(t.Context(), "metrics", SubOptions{BufferSize: 1, Policy: DropOldest})
-	sub2, _ := ps.Subscribe(t.Context(), "metrics", SubOptions{BufferSize: 1, Policy: DropNewest})
-	defer sub1.Cancel()
-	defer sub2.Cancel()
+		// Create subscribers with different policies
+		sub1, _ := ps.Subscribe(t.Context(), "metrics", SubOptions{BufferSize: 1, Policy: DropOldest})
+		sub2, _ := ps.Subscribe(t.Context(), "metrics", SubOptions{BufferSize: 1, Policy: DropNewest})
+		defer sub1.Cancel()
+		defer sub2.Cancel()
 
-	// Publish messages
-	for i := 0; i < 10; i++ {
-		_ = ps.Publish("metrics", Message{ID: "msg", Data: i})
-	}
+		// Publish messages
+		for i := 0; i < 10; i++ {
+			_ = ps.Publish("metrics", Message{ID: "msg", Data: i})
+		}
 
-	// Give time for delivery
-	time.Sleep(50 * time.Millisecond)
+		// Give time for delivery
+		synctest.Wait()
 
-	// Check metrics
-	snapshot := ps.Snapshot()
-	tm := snapshot.Topics["metrics"]
+		// Check metrics
+		snapshot := ps.Snapshot()
+		tm := snapshot.Topics["metrics"]
 
-	if tm.PublishTotal != 10 {
-		t.Errorf("Expected 10 publishes, got %d", tm.PublishTotal)
-	}
+		if tm.PublishTotal != 10 {
+			t.Errorf("Expected 10 publishes, got %d", tm.PublishTotal)
+		}
 
-	if tm.SubscribersGauge != 2 {
-		t.Errorf("Expected 2 subscribers, got %d", tm.SubscribersGauge)
-	}
+		if tm.SubscribersGauge != 2 {
+			t.Errorf("Expected 2 subscribers, got %d", tm.SubscribersGauge)
+		}
 
-	// Should have some dropped messages due to buffer size 1
-	totalDropped := uint64(0)
-	for _, count := range tm.DroppedByPolicy {
-		totalDropped += count
-	}
+		// Should have some dropped messages due to buffer size 1
+		totalDropped := uint64(0)
+		for _, count := range tm.DroppedByPolicy {
+			totalDropped += count
+		}
 
-	if totalDropped == 0 {
-		t.Logf("Warning: No dropped messages, expected some due to buffer size 1")
-	}
+		if totalDropped == 0 {
+			t.Logf("Warning: No dropped messages, expected some due to buffer size 1")
+		}
 
-	t.Logf("Metrics: Publish=%d, Delivered=%d, Dropped=%d, Subs=%d",
-		tm.PublishTotal, tm.DeliveredTotal, totalDropped, tm.SubscribersGauge)
+		t.Logf("Metrics: Publish=%d, Delivered=%d, Dropped=%d, Subs=%d",
+			tm.PublishTotal, tm.DeliveredTotal, totalDropped, tm.SubscribersGauge)
+	})
 }
 
 // TestPubSub_RapidSubscribeCancel tests rapid subscribe/cancel
@@ -403,42 +406,44 @@ func TestPubSub_RapidSubscribeCancel(t *testing.T) {
 
 // TestPubSub_PressureHandling tests pressure handling
 func TestPubSub_PressureHandling(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	// Create slow subscriber with DropNewest policy to avoid blocking on each publish.
-	// BlockWithTimeout with synchronous publish can cause cumulative blocking that
-	// exceeds test timeouts in resource-constrained environments.
-	slowSub, _ := ps.Subscribe(t.Context(), "pressure", SubOptions{
-		BufferSize: 2,
-		Policy:     DropNewest,
+		// Create slow subscriber with DropNewest policy to avoid blocking on each publish.
+		// BlockWithTimeout with synchronous publish can cause cumulative blocking that
+		// exceeds test timeouts in resource-constrained environments.
+		slowSub, _ := ps.Subscribe(t.Context(), "pressure", SubOptions{
+			BufferSize: 2,
+			Policy:     DropNewest,
+		})
+		defer slowSub.Cancel()
+
+		// Publish many messages quickly
+		for i := 0; i < 100; i++ {
+			_ = ps.Publish("pressure", Message{ID: "msg", Data: i})
+		}
+
+		// Give time for processing
+		synctest.Wait()
+
+		// Check metrics
+		snapshot := ps.Snapshot()
+		tm := snapshot.Topics["pressure"]
+
+		t.Logf("Pressure test: Published=%d, Delivered=%d, Dropped=%d",
+			tm.PublishTotal, tm.DeliveredTotal, len(tm.DroppedByPolicy))
+
+		// Should have processed some messages (buffer holds 2)
+		if tm.DeliveredTotal == 0 {
+			t.Errorf("Expected some delivered messages")
+		}
+
+		// With 100 messages and buffer of 2, most should be dropped
+		if len(tm.DroppedByPolicy) == 0 {
+			t.Errorf("Expected some dropped messages under pressure")
+		}
 	})
-	defer slowSub.Cancel()
-
-	// Publish many messages quickly
-	for i := 0; i < 100; i++ {
-		_ = ps.Publish("pressure", Message{ID: "msg", Data: i})
-	}
-
-	// Give time for processing
-	time.Sleep(100 * time.Millisecond)
-
-	// Check metrics
-	snapshot := ps.Snapshot()
-	tm := snapshot.Topics["pressure"]
-
-	t.Logf("Pressure test: Published=%d, Delivered=%d, Dropped=%d",
-		tm.PublishTotal, tm.DeliveredTotal, len(tm.DroppedByPolicy))
-
-	// Should have processed some messages (buffer holds 2)
-	if tm.DeliveredTotal == 0 {
-		t.Errorf("Expected some delivered messages")
-	}
-
-	// With 100 messages and buffer of 2, most should be dropped
-	if len(tm.DroppedByPolicy) == 0 {
-		t.Errorf("Expected some dropped messages under pressure")
-	}
 }
 
 // TestPublishWithContext_CancelledContext tests that PublishWithContext returns

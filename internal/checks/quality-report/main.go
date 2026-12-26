@@ -96,22 +96,28 @@ func (r *report) file(path string) error {
 		return nil
 	}
 	var virtual map[token.Pos]bool
+	clockName := "time"
 	if strings.HasSuffix(path, "_test.go") {
 		virtual = virtualSleeps(file)
+		for _, imp := range file.Imports {
+			if imp.Path.Value == `"time"` && imp.Name != nil {
+				clockName = imp.Name.Name
+			}
+		}
 	}
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Body == nil {
 			continue
 		}
-		if err := r.function(path, set, fn, virtual); err != nil {
+		if err := r.function(path, set, fn, virtual, clockName); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (r *report) function(path string, set *token.FileSet, fn *ast.FuncDecl, virtual map[token.Pos]bool) error {
+func (r *report) function(path string, set *token.FileSet, fn *ast.FuncDecl, virtual map[token.Pos]bool, clockName string) error {
 	start := set.Position(fn.Pos())
 	loc := start.String()
 	name := fn.Name.Name
@@ -125,14 +131,12 @@ func (r *report) function(path string, set *token.FileSet, fn *ast.FuncDecl, vir
 				decisions++
 			}
 		case *ast.CallExpr:
-			if sel, ok := v.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Sleep" && strings.HasSuffix(path, "_test.go") {
-				if id, ok := sel.X.(*ast.Ident); ok && id.Name == "time" {
-					clock := "review"
-					if virtual[n.Pos()] {
-						clock = "synctest"
-					}
-					r.rows = append(r.rows, finding{ID: functionID(path, set, fn), Location: set.Position(n.Pos()).String(), Function: name, Kind: "test_sleep", Clock: clock})
+			if strings.HasSuffix(path, "_test.go") && isSleep(v.Fun, clockName) {
+				clock := "review"
+				if virtual[n.Pos()] {
+					clock = "synctest"
 				}
+				r.rows = append(r.rows, finding{ID: functionID(path, set, fn), Location: set.Position(n.Pos()).String(), Function: name, Kind: "test_sleep", Clock: clock})
 			}
 		}
 		return true
@@ -154,6 +158,19 @@ func (r *report) function(path string, set *token.FileSet, fn *ast.FuncDecl, vir
 		r.bodies[key] = loc
 	}
 	return nil
+}
+
+func isSleep(expr ast.Expr, clockName string) bool {
+	if clockName == "." {
+		id, ok := expr.(*ast.Ident)
+		return ok && id.Name == "Sleep"
+	}
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Sleep" {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	return ok && id.Name == clockName
 }
 
 func functionID(path string, set *token.FileSet, fn *ast.FuncDecl) string {

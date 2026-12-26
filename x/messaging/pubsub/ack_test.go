@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -154,56 +155,58 @@ func TestAckableSubscription_NackRequeue_ExceedsMaxRetries(t *testing.T) {
 }
 
 func TestAckableSubscription_DLQ_WithCallback(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	var callbackCount atomic.Int32
-	var callbackReason atomic.Value
+		var callbackCount atomic.Int32
+		var callbackReason atomic.Value
 
-	ackOpts := AckOptions{
-		AckTimeout:      5 * time.Second,
-		MaxRetries:      3,
-		DeadLetterTopic: "dlq.test",
-		DLQConfig: DeadLetterConfig{
-			OnDeadLetter: func(msg Message, reason string) {
-				callbackCount.Add(1)
-				callbackReason.Store(reason)
+		ackOpts := AckOptions{
+			AckTimeout:      5 * time.Second,
+			MaxRetries:      3,
+			DeadLetterTopic: "dlq.test",
+			DLQConfig: DeadLetterConfig{
+				OnDeadLetter: func(msg Message, reason string) {
+					callbackCount.Add(1)
+					callbackReason.Store(reason)
+				},
 			},
-		},
-	}
+		}
 
-	sub, err := ps.SubscribeAckable(t.Context(), "test.topic", DefaultSubOptions(), ackOpts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sub.Cancel()
+		sub, err := ps.SubscribeAckable(t.Context(), "test.topic", DefaultSubOptions(), ackOpts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sub.Cancel()
 
-	msg := Message{ID: "msg-cb", Topic: "test.topic", Data: "callback"}
-	if err := ps.Publish("test.topic", msg); err != nil {
-		t.Fatal(err)
-	}
+		msg := Message{ID: "msg-cb", Topic: "test.topic", Data: "callback"}
+		if err := ps.Publish("test.topic", msg); err != nil {
+			t.Fatal(err)
+		}
 
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
 
-	received, err := sub.Receive(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+		received, err := sub.Receive(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	if err := sub.Nack(received.ID, false); err != nil {
-		t.Fatal(err)
-	}
+		if err := sub.Nack(received.ID, false); err != nil {
+			t.Fatal(err)
+		}
 
-	// Wait for async callback
-	time.Sleep(50 * time.Millisecond)
+		// Wait for async callback
+		synctest.Wait()
 
-	if callbackCount.Load() != 1 {
-		t.Fatalf("expected callback called once, got %d", callbackCount.Load())
-	}
-	if reason, ok := callbackReason.Load().(string); !ok || reason != "nack_no_requeue" {
-		t.Fatalf("expected callback reason 'nack_no_requeue', got %v", callbackReason.Load())
-	}
+		if callbackCount.Load() != 1 {
+			t.Fatalf("expected callback called once, got %d", callbackCount.Load())
+		}
+		if reason, ok := callbackReason.Load().(string); !ok || reason != "nack_no_requeue" {
+			t.Fatalf("expected callback reason 'nack_no_requeue', got %v", callbackReason.Load())
+		}
+	})
 }
 
 func TestAckableSubscription_DLQ_MaxSize(t *testing.T) {
@@ -548,44 +551,47 @@ func TestAckableSubscription_DLQConfig_OnlyLocalStorage(t *testing.T) {
 }
 
 func TestAckableSubscription_Timeout_SendsToDLQ(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	ackOpts := AckOptions{
-		AckTimeout:      50 * time.Millisecond,
-		MaxRetries:      1,
-		DeadLetterTopic: "dlq.test",
-	}
+		ackOpts := AckOptions{
+			AckTimeout:      50 * time.Millisecond,
+			MaxRetries:      1,
+			DeadLetterTopic: "dlq.test",
+		}
 
-	sub, err := ps.SubscribeAckable(t.Context(), "test.topic", DefaultSubOptions(), ackOpts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sub.Cancel()
+		sub, err := ps.SubscribeAckable(t.Context(), "test.topic", DefaultSubOptions(), ackOpts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sub.Cancel()
 
-	msg := Message{ID: "msg-timeout", Topic: "test.topic", Data: "timeout-me"}
-	if err := ps.Publish("test.topic", msg); err != nil {
-		t.Fatal(err)
-	}
+		msg := Message{ID: "msg-timeout", Topic: "test.topic", Data: "timeout-me"}
+		if err := ps.Publish("test.topic", msg); err != nil {
+			t.Fatal(err)
+		}
 
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
 
-	if _, err := sub.Receive(ctx); err != nil {
-		t.Fatal(err)
-	}
+		if _, err := sub.Receive(ctx); err != nil {
+			t.Fatal(err)
+		}
 
-	// Wait for ack timeout + redelivery timeout to trigger DLQ
-	time.Sleep(200 * time.Millisecond)
+		// Wait for ack timeout + redelivery timeout to trigger DLQ
+		time.Sleep(200 * time.Millisecond)
+		synctest.Wait()
 
-	if sub.DeadLetterCount() != 1 {
-		t.Fatalf("expected 1 dead letter after timeout, got %d", sub.DeadLetterCount())
-	}
+		if sub.DeadLetterCount() != 1 {
+			t.Fatalf("expected 1 dead letter after timeout, got %d", sub.DeadLetterCount())
+		}
 
-	dlMsgs := sub.DeadLetterMessages()
-	if dlMsgs[0].Reason != "max_retries_exceeded" {
-		t.Fatalf("expected reason 'max_retries_exceeded', got %q", dlMsgs[0].Reason)
-	}
+		dlMsgs := sub.DeadLetterMessages()
+		if dlMsgs[0].Reason != "max_retries_exceeded" {
+			t.Fatalf("expected reason 'max_retries_exceeded', got %q", dlMsgs[0].Reason)
+		}
+	})
 }
 
 func TestDeadLetterQueue_Unit(t *testing.T) {

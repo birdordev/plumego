@@ -152,32 +152,8 @@ func (s *S3Storage) put(ctx context.Context, opts PutOptions, staged io.ReaderAt
 		}
 	}
 
-	reqURL := s.buildURL(objectKey)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, reqURL, body)
-	if err != nil {
+	if err := s.uploadObject(ctx, objectKey, opts.ContentType, body, size, hashString); err != nil {
 		return nil, err
-	}
-
-	req.Header.Set("Content-Type", opts.ContentType)
-	req.ContentLength = size
-
-	if err := s.signer.SignRequest(req, hashString); err != nil {
-		return nil, err
-	}
-
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return nil, &storefile.Error{Op: "Put", Path: objectKey, Err: err}
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		body := readS3ErrorBody(resp.Body)
-		return nil, &storefile.Error{
-			Op:   "Put",
-			Path: objectKey,
-			Err:  fmt.Errorf("s3: status %d: %s", resp.StatusCode, body),
-		}
 	}
 
 	file := &File{
@@ -211,6 +187,37 @@ func (s *S3Storage) put(ctx context.Context, opts PutOptions, staged io.ReaderAt
 	}
 
 	return file, nil
+}
+
+func (s *S3Storage) uploadObject(ctx context.Context, objectKey, contentType string, body io.Reader, size int64, hashString string) error {
+	reqURL := s.buildURL(objectKey)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, reqURL, body)
+	if err != nil {
+		return err
+	}
+
+	req.Header.Set("Content-Type", contentType)
+	req.ContentLength = size
+
+	if err := s.signer.SignRequest(req, hashString); err != nil {
+		return err
+	}
+
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return &storefile.Error{Op: "Put", Path: objectKey, Err: err}
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		body := readS3ErrorBody(resp.Body)
+		return &storefile.Error{
+			Op:   "Put",
+			Path: objectKey,
+			Err:  fmt.Errorf("s3: status %d: %s", resp.StatusCode, body),
+		}
+	}
+	return nil
 }
 
 // stageUpload signs and sends the same private bytes. The prefix bounds memory

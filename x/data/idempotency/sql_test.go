@@ -104,34 +104,7 @@ func (s *mockStmt) Exec(args []driver.Value) (driver.Result, error) {
 		return mockResult{1}, nil
 
 	case strings.HasPrefix(q, "UPDATE"):
-		// args: status, response, updated_at, key[, expected_status, now]
-		if len(args) < 4 {
-			return nil, errors.New("mock: not enough args for UPDATE")
-		}
-		key := args[3].(string)
-		row, exists := db.rows[key]
-		if !exists {
-			return mockResult{0}, nil
-		}
-		if len(args) >= 6 {
-			expectedStatus := args[4].(string)
-			now := args[5].(time.Time)
-			if row.status != expectedStatus {
-				return mockResult{0}, nil
-			}
-			if row.expiresAt != nil && !row.expiresAt.After(now) {
-				return mockResult{0}, nil
-			}
-		}
-		row.status = args[0].(string)
-		if args[1] != nil {
-			if b, ok := args[1].([]byte); ok {
-				row.response = b
-			}
-		}
-		row.updatedAt = args[2].(time.Time)
-		db.rows[key] = row
-		return mockResult{1}, nil
+		return db.update(args)
 
 	case strings.HasPrefix(q, "DELETE"):
 		if len(args) < 1 {
@@ -160,6 +133,37 @@ func (s *mockStmt) Exec(args []driver.Value) (driver.Result, error) {
 		return mockResult{1}, nil
 	}
 	return mockResult{0}, nil
+}
+
+func (db *mockDB) update(args []driver.Value) (driver.Result, error) {
+	// args: status, response, updated_at, key[, expected_status, now]
+	if len(args) < 4 {
+		return nil, errors.New("mock: not enough args for UPDATE")
+	}
+	key := args[3].(string)
+	row, exists := db.rows[key]
+	if !exists {
+		return mockResult{0}, nil
+	}
+	if len(args) >= 6 {
+		expectedStatus := args[4].(string)
+		now := args[5].(time.Time)
+		if row.status != expectedStatus {
+			return mockResult{0}, nil
+		}
+		if row.expiresAt != nil && !row.expiresAt.After(now) {
+			return mockResult{0}, nil
+		}
+	}
+	row.status = args[0].(string)
+	if args[1] != nil {
+		if b, ok := args[1].([]byte); ok {
+			row.response = b
+		}
+	}
+	row.updatedAt = args[2].(time.Time)
+	db.rows[key] = row
+	return mockResult{1}, nil
 }
 
 func (s *mockStmt) Query(args []driver.Value) (driver.Rows, error) {

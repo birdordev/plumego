@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -257,36 +258,41 @@ func TestGetCorrelationIDAndReplyTo(t *testing.T) {
 
 // TestRequestManagerClose tests that closing the request manager cleans up pending requests.
 func TestRequestManagerClose(t *testing.T) {
-	ps := New()
-	defer ps.Close()
+	synctest.Test(t, func(t *testing.T) {
+		ps := New()
+		defer ps.Close()
 
-	rm, err := newRequestManager(ps)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var requestErr atomic.Value
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		_, err := rm.RequestWithTimeout("no.responder", Message{Data: "test"}, 5*time.Second)
+		rm, err := newRequestManager(ps)
 		if err != nil {
-			requestErr.Store(err)
+			t.Fatal(err)
 		}
-	}()
 
-	time.Sleep(50 * time.Millisecond)
+		var requestErr atomic.Value
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := rm.RequestWithTimeout("no.responder", Message{Data: "test"}, 5*time.Second)
+			if err != nil {
+				requestErr.Store(err)
+			}
+		}()
 
-	rm.mu.RLock()
-	n := len(rm.pending)
-	rm.mu.RUnlock()
-	if n != 1 {
-		t.Fatalf("expected 1 pending request, got %d", n)
-	}
+		synctest.Wait()
 
-	rm.Close()
-	wg.Wait()
+		rm.mu.RLock()
+		n := len(rm.pending)
+		rm.mu.RUnlock()
+		if n != 1 {
+			t.Fatalf("expected 1 pending request, got %d", n)
+		}
+
+		rm.Close()
+		wg.Wait()
+		if requestErr.Load() == nil {
+			t.Fatal("pending request succeeded on close")
+		}
+	})
 }
 
 // TestRequestReplyManagerMultipleRequests tests multiple sequential requests.

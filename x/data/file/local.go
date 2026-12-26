@@ -118,20 +118,8 @@ func (s *LocalStorage) Put(ctx context.Context, opts PutOptions) (*File, error) 
 		return existing, nil
 	}
 
-	if err := tmpFile.Sync(); err != nil {
-		_ = tmpFile.Close()
-		return nil, &storefile.Error{Op: "Put", Path: fullPath, Err: err}
-	}
-	if err := tmpFile.Close(); err != nil {
-		return nil, &storefile.Error{Op: "Put", Path: fullPath, Err: err}
-	}
-
-	if err := os.Rename(tmpPath, fullPath); err != nil {
-		return nil, &storefile.Error{Op: "Put", Path: fullPath, Err: err}
-	}
-	if err := syncDir(dir); err != nil {
-		_ = os.Remove(fullPath)
-		return nil, &storefile.Error{Op: "Put", Path: dir, Err: err}
+	if err := commitLocalUpload(tmpFile, fullPath); err != nil {
+		return nil, err
 	}
 
 	file := &File{
@@ -152,6 +140,37 @@ func (s *LocalStorage) Put(ctx context.Context, opts PutOptions) (*File, error) 
 		UploadedBy: opts.UploadedBy,
 	}
 
+	s.populateImageInfo(file, fullPath, opts)
+	if s.metadata != nil {
+		if err := s.metadata.Save(ctx, file); err != nil {
+			return nil, cleanupLocalPutAfterMetadataError(err, fullPath, file.ThumbnailPath, s.basePath)
+		}
+	}
+
+	return file, nil
+}
+
+func commitLocalUpload(tmpFile *os.File, fullPath string) error {
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		return &storefile.Error{Op: "Put", Path: fullPath, Err: err}
+	}
+	if err := tmpFile.Close(); err != nil {
+		return &storefile.Error{Op: "Put", Path: fullPath, Err: err}
+	}
+
+	if err := os.Rename(tmpFile.Name(), fullPath); err != nil {
+		return &storefile.Error{Op: "Put", Path: fullPath, Err: err}
+	}
+	dir := filepath.Dir(fullPath)
+	if err := syncDir(dir); err != nil {
+		_ = os.Remove(fullPath)
+		return &storefile.Error{Op: "Put", Path: dir, Err: err}
+	}
+	return nil
+}
+
+func (s *LocalStorage) populateImageInfo(file *File, fullPath string, opts PutOptions) {
 	if opts.ContentType != "" && s.imageProc.IsImage(opts.ContentType) {
 		f, err := os.Open(fullPath)
 		if err == nil {
@@ -164,20 +183,12 @@ func (s *LocalStorage) Put(ctx context.Context, opts PutOptions) (*File, error) 
 		}
 
 		if opts.GenerateThumb && s.imageProc.SupportsThumbnail(opts.ContentType) {
-			thumbPath, err := s.generateThumbnail(fullPath, relativePath, opts.ThumbWidth, opts.ThumbHeight)
+			thumbPath, err := s.generateThumbnail(fullPath, file.Path, opts.ThumbWidth, opts.ThumbHeight)
 			if err == nil {
 				file.ThumbnailPath = thumbPath
 			}
 		}
 	}
-
-	if s.metadata != nil {
-		if err := s.metadata.Save(ctx, file); err != nil {
-			return nil, cleanupLocalPutAfterMetadataError(err, fullPath, file.ThumbnailPath, s.basePath)
-		}
-	}
-
-	return file, nil
 }
 
 type localUploadReader struct {

@@ -594,6 +594,8 @@ func TestFindEmptyMisleadingDirsFlagsEmptyPackageLikeDirs(t *testing.T) {
 		"x/fileapi",
 		"x/data/file/migrations",
 		"x/data/file/testdata",
+		"x/data/file/.hidden",
+		"x/last/child",
 	} {
 		if err := os.MkdirAll(filepath.Join(repo, filepath.FromSlash(dir)), 0o755); err != nil {
 			t.Fatalf("mkdir %s: %v", dir, err)
@@ -606,7 +608,7 @@ func TestFindEmptyMisleadingDirsFlagsEmptyPackageLikeDirs(t *testing.T) {
 		t.Fatalf("FindEmptyMisleadingDirs: %v", err)
 	}
 
-	if len(empty) != 1 || empty[0] != "contract/protocol" {
+	if len(empty) != 2 || empty[0] != "contract/protocol" || empty[1] != "x/last/child" {
 		t.Fatalf("unexpected empty misleading dirs: %v", empty)
 	}
 }
@@ -968,5 +970,17 @@ func writeFile(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+func TestImportWalkIgnoresOnlyRootArtifacts(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{".local/quality", ".git/hooks", "pkg/.local", "pkg"} {
+		writeFile(t, filepath.Join(root, dir, "probe.go"), "package probe\nimport \"fmt\"\n")
+	}
+	var paths []string
+	err := walkGoImports(root, root, false, func(path, _ string) { paths = append(paths, path) })
+	if err != nil || strings.Join(paths, ",") != "pkg/.local/probe.go,pkg/probe.go" {
+		t.Fatalf("imports=%v err=%v", paths, err)
 	}
 }

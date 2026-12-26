@@ -318,8 +318,12 @@ test('detailed gate timings retain cache counts and stop on command failure', t 
   assert.equal(command.status, 0)
   assert.ok(command.firstOutputMs >= command.spawnedMs && command.ms >= command.firstOutputMs)
   assert.ok(command.cpuMs === null || command.cpuMs >= 0)
-  w.stub('bin/go', 'exit 7')
+  w.stub('bin/go', `test "$1" = build
+printf '#!/bin/sh\\nexit 7\\n' > "$3/dependency-rules"
+chmod +x "$3/dependency-rules"`)
   const failed = w.make('boundary-check', 'GATE_TIMING=1', false)
+  assert.match(failed, /"step":"boundary-build".*"status":0/)
+  assert.deepEqual(readdirSync(join(w.root, '.local')).filter(s => s.startsWith('boundary.')), [])
   assert.match(failed, /"step":"dependency-rules".*"status":7/)
   assert.doesNotMatch(failed, /"step":"cross-extension-deps"/)
 })

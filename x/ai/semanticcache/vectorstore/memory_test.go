@@ -348,19 +348,7 @@ func TestMemoryBackendOwnsEntrySnapshots(t *testing.T) {
 		return entry
 	}
 
-	for _, entry := range []*Entry{
-		{ID: "nil"},
-		{ID: "empty", Vector: []float64{}, Metadata: map[string]any{}},
-	} {
-		if err := backend.Add(ctx, entry); err != nil {
-			t.Fatal(err)
-		}
-		got := read(entry.ID)
-		if (got.Vector == nil) != (entry.Vector == nil) || (got.Metadata == nil) != (entry.Metadata == nil) ||
-			len(got.Vector) != 0 || len(got.Metadata) != 0 {
-			t.Errorf("container shape changed: %+v", got)
-		}
-	}
+	checkEmptyEntrySnapshots(t, backend, read)
 
 	input := &Entry{ID: "sample", Text: "original", Vector: []float64{1, 2}, Metadata: map[string]any{"label": "original"}}
 	if err := backend.Add(ctx, input); err != nil {
@@ -376,6 +364,41 @@ func TestMemoryBackendOwnsEntrySnapshots(t *testing.T) {
 		t.Fatalf("stored snapshot = %+v, input = %+v", first, input)
 	}
 
+	checkSearchSnapshot(t, backend, first, read)
+
+	input.UpdatedAt = time.Time{}
+	if err := backend.Update(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	input.Vector[0] = 10
+	input.Metadata["label"] = "after update"
+	got := read("sample")
+	if got.Vector[0] != 7 || got.Metadata["label"] != "after add" || got.UpdatedAt.IsZero() || !input.UpdatedAt.IsZero() {
+		t.Fatalf("Update snapshot = %+v, input = %+v", got, input)
+	}
+}
+
+func checkEmptyEntrySnapshots(t *testing.T, backend *MemoryBackend, read func(string) *Entry) {
+	t.Helper()
+	ctx := t.Context()
+	for _, entry := range []*Entry{
+		{ID: "nil"},
+		{ID: "empty", Vector: []float64{}, Metadata: map[string]any{}},
+	} {
+		if err := backend.Add(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		got := read(entry.ID)
+		if (got.Vector == nil) != (entry.Vector == nil) || (got.Metadata == nil) != (entry.Metadata == nil) ||
+			len(got.Vector) != 0 || len(got.Metadata) != 0 {
+			t.Errorf("container shape changed: %+v", got)
+		}
+	}
+}
+
+func checkSearchSnapshot(t *testing.T, backend *MemoryBackend, first *Entry, read func(string) *Entry) {
+	t.Helper()
+	ctx := t.Context()
 	first.Vector[0] = 8
 	first.Metadata["label"] = "after get"
 	results, err := backend.Search(ctx, []float64{1, 2}, 1, 0.9)
@@ -391,17 +414,6 @@ func TestMemoryBackendOwnsEntrySnapshots(t *testing.T) {
 	got := read("sample")
 	if got.Vector[0] != 1 || got.Metadata["label"] != "original" || got.AccessCount != 2 {
 		t.Fatalf("Get exposed mutated Search result: %+v", got)
-	}
-
-	input.UpdatedAt = time.Time{}
-	if err := backend.Update(ctx, input); err != nil {
-		t.Fatal(err)
-	}
-	input.Vector[0] = 10
-	input.Metadata["label"] = "after update"
-	got = read("sample")
-	if got.Vector[0] != 7 || got.Metadata["label"] != "after add" || got.UpdatedAt.IsZero() || !input.UpdatedAt.IsZero() {
-		t.Fatalf("Update snapshot = %+v, input = %+v", got, input)
 	}
 }
 

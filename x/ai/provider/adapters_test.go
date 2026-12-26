@@ -261,11 +261,7 @@ func TestClaudeCompleteStreamOwnsResponseLifecycle(t *testing.T) {
 			calls := 0
 			client := &http.Client{Transport: adapterStreamTransport(func(r *http.Request) (*http.Response, error) {
 				calls++
-				var data struct{ Stream bool }
-				if err := json.NewDecoder(r.Body).Decode(&data); err != nil || !data.Stream || r.Method != http.MethodPost {
-					t.Errorf("stream request=%+v, %v", data, err)
-				}
-				_ = r.Body.Close()
+				checkClaudeStreamRequest(t, r)
 				return &http.Response{StatusCode: tc.status, Body: body}, nil
 			})}
 			p := NewClaudeProvider("", WithClaudeHTTPClient(client))
@@ -293,6 +289,15 @@ func TestClaudeCompleteStreamOwnsResponseLifecycle(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkClaudeStreamRequest(t *testing.T, r *http.Request) {
+	t.Helper()
+	var data struct{ Stream bool }
+	if err := json.NewDecoder(r.Body).Decode(&data); err != nil || !data.Stream || r.Method != http.MethodPost {
+		t.Errorf("stream request=%+v, %v", data, err)
+	}
+	_ = r.Body.Close()
 }
 
 func TestOpenAICompleteStreamOwnsResponse(t *testing.T) {

@@ -584,30 +584,7 @@ func TestStaticCloseEndsAllWatches(t *testing.T) {
 	var watchers sync.WaitGroup
 	start := make(chan struct{})
 	for range 20 {
-		watchers.Go(func() {
-			<-start
-			ch, err := d.Watch(t.Context(), "fixture")
-			if err != nil && err != errStaticClosed {
-				t.Errorf("Watch returned %v", err)
-				return
-			}
-			count := 0
-			for {
-				select {
-				case _, ok := <-ch:
-					if !ok {
-						if err == nil && count != 1 || err != nil && count != 0 {
-							t.Errorf("updates=%d err=%v", count, err)
-						}
-						return
-					}
-					count++
-				case <-time.After(time.Second):
-					t.Error("watch remained open after Close")
-					return
-				}
-			}
-		})
+		watchers.Go(func() { watchDuringStaticClose(t, d, start) })
 	}
 	active, err := d.Watch(t.Context(), "fixture")
 	if err != nil {
@@ -637,5 +614,31 @@ func TestStaticCloseEndsAllWatches(t *testing.T) {
 	d.UpdateService("fixture", []string{"http://updated.invalid"})
 	if got, err := d.Resolve(t.Context(), "fixture"); err != nil || len(got) != 1 || got[0] != "http://updated.invalid" {
 		t.Errorf("Resolve after Close = %v,%v", got, err)
+	}
+}
+
+func watchDuringStaticClose(t *testing.T, d *Static, start <-chan struct{}) {
+	t.Helper()
+	<-start
+	ch, err := d.Watch(t.Context(), "fixture")
+	if err != nil && err != errStaticClosed {
+		t.Errorf("Watch returned %v", err)
+		return
+	}
+	count := 0
+	for {
+		select {
+		case _, ok := <-ch:
+			if !ok {
+				if err == nil && count != 1 || err != nil && count != 0 {
+					t.Errorf("updates=%d err=%v", count, err)
+				}
+				return
+			}
+			count++
+		case <-time.After(time.Second):
+			t.Error("watch remained open after Close")
+			return
+		}
 	}
 }
