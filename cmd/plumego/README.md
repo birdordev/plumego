@@ -364,3 +364,11 @@ Runtime commands read `plumego.migrate.yaml` when present, with `driver`,
 ## License
 
 Same as plumego core - see [LICENSE](../../LICENSE).
+
+### Repository CLI gate
+
+From the repository root, run `make cli-check` for vet and serial race tests.
+Unit tests, CLI commands, and each generated-service scenario have separate
+60-second test budgets. The gate prints elapsed seconds and exit status for
+each stage. Rerun a failed stage by its printed name, for example
+`make cli-scenario-GeneratedRESTProjectStrictWorkflow`.

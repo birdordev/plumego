@@ -3,6 +3,7 @@ package conformance_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -187,6 +188,44 @@ func TestQueuedDeadlineReleasesAdmissionBeforeWorkerExit(t *testing.T) {
 		synctest.Wait()
 		if full.Code != 503 || replacement.Code != 204 || calls != 2 {
 			t.Fatalf("full=%d replacement=%d calls=%d", full.Code, replacement.Code, calls)
+		}
+	})
+}
+
+func TestLatePanicReleasesSlotWithoutReplayingCanceledResponse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		var panics []any
+		h := middleware.NewChain(
+			timeout.Middleware(timeout.Config{Timeout: time.Second, OnPanic: func(_ *http.Request, v any) { panics = append(panics, v) }}),
+			concurrencylimit.Middleware(concurrencylimit.Config{MaxConcurrent: 1}),
+		).Build(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/late" {
+				w.Header().Set("X-Private", "discard")
+				if _, err := w.Write([]byte("buffered")); err != nil {
+					t.Error(err)
+				}
+				<-release
+				if n, err := w.Write([]byte("late")); n != 0 || err != r.Context().Err() || err == nil {
+					t.Errorf("late write: %d %v", n, err)
+				}
+				panic("late panic")
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		request := func(path string) *httptest.ResponseRecorder {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+			return w
+		}
+		first := request("/late")
+		body := first.Body.String()
+		busy := request("/busy")
+		close(release)
+		synctest.Wait()
+		next := request("/next")
+		if first.Code != 504 || first.Header().Get("X-Private") != "" || strings.Contains(body, "buffered") || first.Body.String() != body || busy.Code != 503 || next.Code != 204 || len(panics) != 1 || panics[0] != "late panic" {
+			t.Fatalf("first=%d body=%q busy=%d next=%d panics=%v", first.Code, first.Body, busy.Code, next.Code, panics)
 		}
 	})
 }

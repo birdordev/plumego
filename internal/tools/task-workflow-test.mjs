@@ -198,8 +198,10 @@ for (const target of ['go-gates', 'gates']) {
     const serviceTests = '^TestCLI_(GeneratedCanonicalProjectStableWorkflow|GeneratedRESTProjectStrictWorkflow|GenerateSpecWritesJSONAndYAML)$'
     const cli = target === 'gates' ? [
       'plumego vet ./...',
-      'plumego test -race -timeout 60s -skip ' + serviceTests + ' ./...',
-      'plumego test -race -timeout 60s -run ' + serviceTests + ' ./commands',
+      'plumego test -race -timeout 60s -skip ^TestCLI_ ./...',
+      'plumego test -race -timeout 60s -run ^TestCLI_ -skip ' + serviceTests + ' ./...',
+      ...['GeneratedCanonicalProjectStableWorkflow', 'GeneratedRESTProjectStrictWorkflow', 'GenerateSpecWritesJSONAndYAML']
+        .map(name => 'plumego test -race -timeout 60s -run ^TestCLI_' + name + '$ ./commands'),
     ] : []
     assert.deepEqual(calls.slice(5), ['coverage verified', ...cli])
   })
@@ -283,4 +285,12 @@ test('detailed gate timings retain cache counts and stop on command failure', t 
   const failed = w.make('boundary-check', 'GATE_TIMING=1', false)
   assert.match(failed, /"step":"dependency-rules".*"status":7/)
   assert.doesNotMatch(failed, /"step":"cross-extension-deps"/)
+})
+
+test('CLI scenarios report the failing stage and stop before the next build', t => {
+  const w = workspace(t)
+  w.env.FAIL_PATTERN = 'TestCLI_GeneratedRESTProjectStrictWorkflow'
+  const output = w.make('-j4', 'cli-check', false)
+  assert.match(output, /gate=cli-scenario-GeneratedRESTProjectStrictWorkflow seconds=\d+ status=[1-9]/)
+  assert.ok(w.calls().at(-1).endsWith('^TestCLI_GeneratedRESTProjectStrictWorkflow$ ./commands'))
 })

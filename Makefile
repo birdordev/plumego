@@ -53,7 +53,7 @@ done
 endef
 
 check: ## Run source, boundary, API, documentation, and tooling checks
-	$(call run_stages,fmt-check tooling-test boundary-check api-check doc-check)
+	$(call run_stages,fmt-check tooling-test boundary-check api-check doc-check quality-report)
 
 gates: ## Run complete Go validation (lint and website are separate)
 	$(call run_stages,go-gates cli-check)
@@ -72,8 +72,8 @@ upgrade-matrix: ## Verify independent committed applications: CASES=<directory> 
 
 # Preserve JSON on stdout and keep failed comparisons available for review.
 define save_report
-mkdir -p .local/benchmarks && ( \
-	report=".local/benchmarks/$@.json"; code=0; \
+mkdir -p .local/$(2) && ( \
+	report=".local/$(2)/$@.json"; code=0; \
 	output=$$(mktemp "$$report.XXXXXX") || exit 1; \
 	trap 'rm -f "$$output"' EXIT; \
 	$(1) > "$$output" || code=$$?; \
@@ -85,7 +85,7 @@ endef
 
 .PHONY: performance performance-tail
 performance: ## Compare this checkout with BASE_DIR and emit JSON
-	@$(call save_report,node internal/tools/performance.mjs "$$BASE_DIR")
+	@$(call save_report,node internal/tools/performance.mjs "$$BASE_DIR",benchmarks)
 
 performance-tail: ## Compare fixed-rate HTTP latency and GC with BASE_DIR and emit JSON
 	@set -eu; : "$${BASE_DIR:?Supply the baseline checkout directory}"; \
@@ -95,7 +95,7 @@ performance-tail: ## Compare fixed-rate HTTP latency and GC with BASE_DIR and em
 	trap 'rm -rf "$$tmp"' EXIT; \
 	go -C "$$BASE_DIR" build -o "$$tmp/base" "$$probe/main.go"; \
 	go build -o "$$tmp/candidate" "$$probe/main.go"; \
-	$(call save_report,node "$$probe/compare.mjs" "$$tmp/base" "$$tmp/candidate" -observed -rate 800 -limit 512 -n 10000)
+	$(call save_report,node "$$probe/compare.mjs" "$$tmp/base" "$$tmp/candidate" -observed -rate 800 -limit 512 -n 10000,benchmarks)
 
 tooling-test: ## Test repository command orchestration in isolation
 	go test ./internal/tools/testdata/performance/tail
@@ -133,12 +133,27 @@ stable-coverage: ## Require 90% stable coverage; optionally save COVERAGE_FILE=<
 	awk -v total="$$total" 'BEGIN {if (total == "" || total+0 < 90) exit 1}' || { cat "$$tmp/test.log"; exit 1; }; \
 	if [ -n "$$COVERAGE_FILE" ]; then cp "$$tmp/stable.cover" "$$COVERAGE_FILE"; fi
 
-# Separate service builds from the rest of the package's timeout budget.
-CLI_SERVICE_TESTS := ^TestCLI_(GeneratedCanonicalProjectStableWorkflow|GeneratedRESTProjectStrictWorkflow|GenerateSpecWritesJSONAndYAML)$$
-cli-check: ## Run CLI vet and race tests
-	cd cmd/plumego && $(call gate_go,cli-vet) vet ./...
-	cd cmd/plumego && $(call gate_go,cli-race) test -race -timeout 60s -skip '$(CLI_SERVICE_TESTS)' ./...
-	cd cmd/plumego && $(call gate_go,cli-service) test -race -timeout 60s -run '$(CLI_SERVICE_TESTS)' ./commands
+# Derive the exclusion and the individual runs from one list.
+CLI_SCENARIOS := GeneratedCanonicalProjectStableWorkflow GeneratedRESTProjectStrictWorkflow GenerateSpecWritesJSONAndYAML
+CLI_SCENARIO_GATES := $(addprefix cli-scenario-,$(CLI_SCENARIOS))
+space := $(subst ,, )
+CLI_SERVICE_TESTS := ^TestCLI_($(subst $(space),|,$(CLI_SCENARIOS)))$$
+.PHONY: cli-vet cli-unit cli-command $(CLI_SCENARIO_GATES)
+
+cli-check: ## Run CLI vet and timed race-test groups
+	$(call run_stages,cli-vet cli-unit cli-command $(CLI_SCENARIO_GATES))
+
+cli-vet:
+	cd cmd/plumego && $(call gate_go,$@) vet ./...
+
+cli-unit:
+	cd cmd/plumego && $(call gate_go,$@) test -race -timeout 60s -skip '^TestCLI_' ./...
+
+cli-command:
+	cd cmd/plumego && $(call gate_go,$@) test -race -timeout 60s -run '^TestCLI_' -skip '$(CLI_SERVICE_TESTS)' ./...
+
+$(CLI_SCENARIO_GATES): cli-scenario-%:
+	cd cmd/plumego && $(call gate_go,$@) test -race -timeout 60s -run '^TestCLI_$*$$' ./commands
 
 ## Documentation website
 website-sync: ## Regenerate website data (does not stage files)
@@ -185,3 +200,7 @@ setup-hooks: ## Install the local pre-push hook
 	@hook=$$(git rev-parse --git-path hooks/pre-push); \
 	cp .githooks/pre-push "$$hook" && chmod +x "$$hook"
 	@echo "Installed pre-push hook (make pre-push-check)."
+
+.PHONY: quality-report
+quality-report: ## Write advisory Go review candidates to .local/quality/quality-report.json
+	@$(call save_report,go run ./internal/checks/quality-report core router contract middleware security store health log metrics cmd/plumego,quality) > /dev/null

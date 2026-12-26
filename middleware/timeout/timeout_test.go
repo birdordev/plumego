@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/contract"
@@ -31,116 +32,131 @@ func recoveryMiddleware(t *testing.T) func(http.Handler) http.Handler {
 	return mw
 }
 
-func TestTimeoutMiddleware_TimesOut(t *testing.T) {
-	canceled := make(chan struct{})
-
-	handler := func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-time.After(200 * time.Millisecond):
-			w.WriteHeader(http.StatusOK)
-		case <-r.Context().Done():
-			close(canceled)
-		}
+type errorResponse struct {
+	Error struct {
+		Code     string
+		Message  string
+		Category contract.ErrorCategory
 	}
+}
 
-	wrapped := applyMiddleware(http.HandlerFunc(handler), Middleware(Config{Timeout: 20 * time.Millisecond}))
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	rr := httptest.NewRecorder()
-
-	wrapped.ServeHTTP(rr, req)
-
-	var resp struct {
-		Error struct {
-			Code     string                 `json:"code"`
-			Message  string                 `json:"message"`
-			Category contract.ErrorCategory `json:"category"`
-			Type     contract.ErrorType     `json:"type,omitempty"`
-			Details  map[string]any         `json:"details,omitempty"`
-		} `json:"error"`
-		RequestID string `json:"request_id,omitempty"`
-	}
+func decodeErrorResponse(t *testing.T, rr *httptest.ResponseRecorder) errorResponse {
+	t.Helper()
+	var resp errorResponse
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("failed to unmarshal response: %v", err)
 	}
+	return resp
+}
 
-	if rr.Code != http.StatusGatewayTimeout {
-		t.Fatalf("expected status %d, got %d", http.StatusGatewayTimeout, rr.Code)
-	}
+func TestTimeoutMiddleware_TimesOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		canceled := make(chan struct{})
 
-	if resp.Error.Code != contract.CodeTimeout || resp.Error.Category != contract.CategoryTimeout {
-		t.Fatalf("unexpected response payload: %+v", resp)
-	}
+		handler := func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-time.After(200 * time.Millisecond):
+				w.WriteHeader(http.StatusOK)
+			case <-r.Context().Done():
+				close(canceled)
+			}
+		}
 
-	select {
-	case <-canceled:
-	case <-time.After(100 * time.Millisecond):
-		t.Fatalf("handler context was not canceled")
-	}
+		wrapped := applyMiddleware(http.HandlerFunc(handler), Middleware(Config{Timeout: 20 * time.Millisecond}))
+
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		rr := httptest.NewRecorder()
+
+		wrapped.ServeHTTP(rr, req)
+
+		resp := decodeErrorResponse(t, rr)
+
+		if rr.Code != http.StatusGatewayTimeout {
+			t.Fatalf("expected status %d, got %d", http.StatusGatewayTimeout, rr.Code)
+		}
+
+		if resp.Error.Code != contract.CodeTimeout || resp.Error.Category != contract.CategoryTimeout {
+			t.Fatalf("unexpected response payload: %+v", resp)
+		}
+
+		select {
+		case <-canceled:
+		case <-time.After(100 * time.Millisecond):
+			t.Fatalf("handler context was not canceled")
+		}
+	})
 }
 
 func TestTimeoutMiddleware_DoesNotForceStopIgnoredContext(t *testing.T) {
-	completed := make(chan struct{})
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		completed := make(chan struct{})
 
-	handler := func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(40 * time.Millisecond)
-		w.WriteHeader(http.StatusOK)
-		close(completed)
-	}
+		handler := func(w http.ResponseWriter, r *http.Request) {
+			<-release
+			w.WriteHeader(http.StatusOK)
+			close(completed)
+		}
 
-	wrapped := applyMiddleware(http.HandlerFunc(handler), Middleware(Config{Timeout: 10 * time.Millisecond}))
+		wrapped := applyMiddleware(http.HandlerFunc(handler), Middleware(Config{Timeout: 10 * time.Millisecond}))
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	rr := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		rr := httptest.NewRecorder()
 
-	wrapped.ServeHTTP(rr, req)
+		wrapped.ServeHTTP(rr, req)
+		close(release)
 
-	if rr.Code != http.StatusGatewayTimeout {
-		t.Fatalf("expected status %d, got %d", http.StatusGatewayTimeout, rr.Code)
-	}
+		if rr.Code != http.StatusGatewayTimeout {
+			t.Fatalf("expected status %d, got %d", http.StatusGatewayTimeout, rr.Code)
+		}
 
-	select {
-	case <-completed:
-	case <-time.After(100 * time.Millisecond):
-		t.Fatalf("handler did not complete after ignoring context cancellation")
-	}
+		select {
+		case <-completed:
+		case <-time.After(100 * time.Millisecond):
+			t.Fatalf("handler did not complete after ignoring context cancellation")
+		}
+	})
 }
 
 func TestTimeoutMiddleware_PostTimeoutWriteReturnsContextError(t *testing.T) {
-	type writeResult struct {
-		n   int
-		err error
-	}
-	result := make(chan writeResult, 1)
-
-	handler := func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(40 * time.Millisecond)
-		n, err := w.Write([]byte("late"))
-		result <- writeResult{n: n, err: err}
-	}
-
-	wrapped := applyMiddleware(http.HandlerFunc(handler), Middleware(Config{Timeout: 10 * time.Millisecond}))
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	rr := httptest.NewRecorder()
-
-	wrapped.ServeHTTP(rr, req)
-
-	if rr.Code != http.StatusGatewayTimeout {
-		t.Fatalf("expected status %d, got %d", http.StatusGatewayTimeout, rr.Code)
-	}
-
-	select {
-	case got := <-result:
-		if got.n != 0 {
-			t.Fatalf("post-timeout write bytes = %d, want 0", got.n)
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		type writeResult struct {
+			n   int
+			err error
 		}
-		if !errors.Is(got.err, context.DeadlineExceeded) {
-			t.Fatalf("post-timeout write error = %v, want context deadline exceeded", got.err)
+		result := make(chan writeResult, 1)
+
+		handler := func(w http.ResponseWriter, r *http.Request) {
+			<-release
+			n, err := w.Write([]byte("late"))
+			result <- writeResult{n: n, err: err}
 		}
-	case <-time.After(100 * time.Millisecond):
-		t.Fatalf("handler did not attempt post-timeout write")
-	}
+
+		wrapped := applyMiddleware(http.HandlerFunc(handler), Middleware(Config{Timeout: 10 * time.Millisecond}))
+
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		rr := httptest.NewRecorder()
+
+		wrapped.ServeHTTP(rr, req)
+		close(release)
+
+		if rr.Code != http.StatusGatewayTimeout {
+			t.Fatalf("expected status %d, got %d", http.StatusGatewayTimeout, rr.Code)
+		}
+
+		select {
+		case got := <-result:
+			if got.n != 0 {
+				t.Fatalf("post-timeout write bytes = %d, want 0", got.n)
+			}
+			if !errors.Is(got.err, context.DeadlineExceeded) {
+				t.Fatalf("post-timeout write error = %v, want context deadline exceeded", got.err)
+			}
+		case <-time.After(100 * time.Millisecond):
+			t.Fatalf("handler did not attempt post-timeout write")
+		}
+	})
 }
 
 func TestTimeoutMiddleware_PassThrough(t *testing.T) {
@@ -232,19 +248,7 @@ func TestTimeoutMiddleware_OuterRecoveryHandlesWorkerPanic(t *testing.T) {
 	if rr.Code != http.StatusInternalServerError {
 		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rr.Code)
 	}
-	var resp struct {
-		Error struct {
-			Code     string                 `json:"code"`
-			Message  string                 `json:"message"`
-			Category contract.ErrorCategory `json:"category"`
-			Type     contract.ErrorType     `json:"type,omitempty"`
-			Details  map[string]any         `json:"details,omitempty"`
-		} `json:"error"`
-		RequestID string `json:"request_id,omitempty"`
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to unmarshal response: %v", err)
-	}
+	resp := decodeErrorResponse(t, rr)
 	if resp.Error.Code != contract.CodeInternalError || resp.Error.Category != contract.CategoryServer {
 		t.Fatalf("unexpected response payload: %+v", resp)
 	}
@@ -273,70 +277,78 @@ func TestTimeoutMiddleware_OuterRecoveryHandlesWorkerPanicAfterBufferedWrite(t *
 }
 
 func TestTimeoutMiddleware_PostTimeoutPanicCallsHook(t *testing.T) {
-	type panicReport struct {
-		path      string
-		recovered any
-	}
-	reports := make(chan panicReport, 1)
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		type panicReport struct {
+			path      string
+			recovered any
+		}
+		reports := make(chan panicReport, 1)
 
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(40 * time.Millisecond)
-		panic("late panic")
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			<-release
+			panic("late panic")
+		})
+		wrapped := Middleware(Config{
+			Timeout: 10 * time.Millisecond,
+			OnPanic: func(r *http.Request, recovered any) {
+				reports <- panicReport{path: r.URL.Path, recovered: recovered}
+			},
+		})(handler)
+
+		req := httptest.NewRequest(http.MethodGet, "/late", nil)
+		rr := httptest.NewRecorder()
+		wrapped.ServeHTTP(rr, req)
+		close(release)
+
+		if rr.Code != http.StatusGatewayTimeout {
+			t.Fatalf("expected status %d, got %d", http.StatusGatewayTimeout, rr.Code)
+		}
+
+		select {
+		case report := <-reports:
+			if report.path != "/late" {
+				t.Fatalf("OnPanic request path = %q, want /late", report.path)
+			}
+			if report.recovered != "late panic" {
+				t.Fatalf("OnPanic recovered = %v, want late panic", report.recovered)
+			}
+		case <-time.After(100 * time.Millisecond):
+			t.Fatal("post-timeout panic was not reported")
+		}
 	})
-	wrapped := Middleware(Config{
-		Timeout: 10 * time.Millisecond,
-		OnPanic: func(r *http.Request, recovered any) {
-			reports <- panicReport{path: r.URL.Path, recovered: recovered}
-		},
-	})(handler)
-
-	req := httptest.NewRequest(http.MethodGet, "/late", nil)
-	rr := httptest.NewRecorder()
-	wrapped.ServeHTTP(rr, req)
-
-	if rr.Code != http.StatusGatewayTimeout {
-		t.Fatalf("expected status %d, got %d", http.StatusGatewayTimeout, rr.Code)
-	}
-
-	select {
-	case report := <-reports:
-		if report.path != "/late" {
-			t.Fatalf("OnPanic request path = %q, want /late", report.path)
-		}
-		if report.recovered != "late panic" {
-			t.Fatalf("OnPanic recovered = %v, want late panic", report.recovered)
-		}
-	case <-time.After(100 * time.Millisecond):
-		t.Fatal("post-timeout panic was not reported")
-	}
 }
 
 func TestTimeoutMiddleware_PostTimeoutPanicHookPanicIsRecovered(t *testing.T) {
-	called := make(chan struct{}, 1)
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(40 * time.Millisecond)
-		panic("late panic")
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		called := make(chan struct{}, 1)
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			<-release
+			panic("late panic")
+		})
+		wrapped := Middleware(Config{
+			Timeout: 10 * time.Millisecond,
+			OnPanic: func(r *http.Request, recovered any) {
+				called <- struct{}{}
+				panic("hook panic")
+			},
+		})(handler)
+
+		req := httptest.NewRequest(http.MethodGet, "/late", nil)
+		rr := httptest.NewRecorder()
+		wrapped.ServeHTTP(rr, req)
+		close(release)
+
+		if rr.Code != http.StatusGatewayTimeout {
+			t.Fatalf("expected status %d, got %d", http.StatusGatewayTimeout, rr.Code)
+		}
+		select {
+		case <-called:
+		case <-time.After(100 * time.Millisecond):
+			t.Fatal("post-timeout panic hook was not called")
+		}
 	})
-	wrapped := Middleware(Config{
-		Timeout: 10 * time.Millisecond,
-		OnPanic: func(r *http.Request, recovered any) {
-			called <- struct{}{}
-			panic("hook panic")
-		},
-	})(handler)
-
-	req := httptest.NewRequest(http.MethodGet, "/late", nil)
-	rr := httptest.NewRecorder()
-	wrapped.ServeHTTP(rr, req)
-
-	if rr.Code != http.StatusGatewayTimeout {
-		t.Fatalf("expected status %d, got %d", http.StatusGatewayTimeout, rr.Code)
-	}
-	select {
-	case <-called:
-	case <-time.After(100 * time.Millisecond):
-		t.Fatal("post-timeout panic hook was not called")
-	}
 }
 
 func TestTimeoutMiddleware_DisabledWhenTimeoutNonPositive(t *testing.T) {
@@ -448,19 +460,7 @@ func TestTimeoutMiddleware_BufferLimit(t *testing.T) {
 		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rr.Code)
 	}
 
-	var resp struct {
-		Error struct {
-			Code     string                 `json:"code"`
-			Message  string                 `json:"message"`
-			Category contract.ErrorCategory `json:"category"`
-			Type     contract.ErrorType     `json:"type,omitempty"`
-			Details  map[string]any         `json:"details,omitempty"`
-		} `json:"error"`
-		RequestID string `json:"request_id,omitempty"`
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to unmarshal response: %v", err)
-	}
+	resp := decodeErrorResponse(t, rr)
 	if resp.Error.Message != "response exceeded buffer limit" {
 		t.Fatalf("unexpected body: %q", rr.Body.String())
 	}
@@ -496,19 +496,7 @@ func TestTimeoutMiddleware_LargeResponseExceedsMaxReplayBytes(t *testing.T) {
 		t.Fatalf("expected status %d for bypassed large response, got %d", http.StatusInternalServerError, rr.Code)
 	}
 
-	var resp struct {
-		Error struct {
-			Code     string                 `json:"code"`
-			Message  string                 `json:"message"`
-			Category contract.ErrorCategory `json:"category"`
-			Type     contract.ErrorType     `json:"type,omitempty"`
-			Details  map[string]any         `json:"details,omitempty"`
-		} `json:"error"`
-		RequestID string `json:"request_id,omitempty"`
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to unmarshal response: %v", err)
-	}
+	resp := decodeErrorResponse(t, rr)
 	if resp.Error.Message != "response too large for timeout buffering" {
 		t.Fatalf("unexpected body: %q", rr.Body.String())
 	}

@@ -201,3 +201,37 @@ func TestHTTPPendingRollover(t *testing.T) {
 		t.Fatalf("after reset: %+v", got)
 	}
 }
+
+func TestConcurrentHTTPRolloverAndResetKeepSnapshotsCoherent(t *testing.T) {
+	const full = 1<<32 - 1
+	for _, reset := range []bool{false, true} {
+		c := NewBaseMetricsCollector()
+		// Seed identical totals and errors one observation before rollover.
+		c.pending.Store(uint64(full-2)<<32 | (full - 1))
+		start := make(chan struct{})
+		var workers sync.WaitGroup
+		const writers = 8
+		for range writers {
+			workers.Go(func() { <-start; c.ObserveHTTP(t.Context(), "GET", "/", 500, 0, 0) })
+		}
+		if reset {
+			workers.Go(func() { <-start; c.Clear() })
+		}
+		close(start)
+		check := func() int64 {
+			s := c.GetStats()
+			if s.TotalRecords != s.ErrorRecords || s.NameBreakdown[MetricHTTPRequest] != s.TotalRecords || len(s.NameBreakdown) != s.ActiveSeries {
+				t.Errorf("torn snapshot: %+v", s)
+			}
+			clear(s.NameBreakdown)
+			return s.TotalRecords
+		}
+		for range writers {
+			check()
+		}
+		workers.Wait()
+		if n := check(); (!reset && n != full-2+writers) || (reset && (n < 0 || n > writers)) {
+			t.Fatalf("reset=%v total=%d", reset, n)
+		}
+	}
+}

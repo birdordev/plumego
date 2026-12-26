@@ -251,7 +251,7 @@ func writeAbuseError(w http.ResponseWriter, r *http.Request, decision abuse.Deci
 		fields["limit"] = decision.Limit
 		fields["remaining"] = decision.Remaining
 		internaltelemetry.RunSafeFinalizer(func() {
-			logger.WithFields(log.Fields(internaltelemetry.RedactFields(fields))).Warn("request rate limited")
+			logger.WithFields(log.Fields(internaltelemetry.RedactOwnedFields(fields))).Warn("request rate limited")
 		})
 	}
 }

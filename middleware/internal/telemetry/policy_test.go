@@ -1,6 +1,9 @@
 package telemetry
 
-import "testing"
+import (
+	"net/http"
+	"testing"
+)
 
 func TestRedactFieldsAcceptsExtraSensitiveKeys(t *testing.T) {
 	fields := RedactFields(map[string]any{
@@ -38,5 +41,21 @@ func TestRequestCredentialRedaction(t *testing.T) {
 		if headers["Cookie"] != "private" || (!owned && fields[" Authorization "] != "private") {
 			t.Fatal("redaction modified borrowed data")
 		}
+	}
+}
+
+func TestOwnedFieldsDetachTypedMetadata(t *testing.T) {
+	headers := http.Header{"Authorization": {"private"}, "Accept": {"text/plain"}}
+	labels := map[string]string{"api-key": "private", "lang": "en"}
+	fields := RedactOwnedFields(map[string]any{"headers": headers, "labels": labels})
+	got := fields["headers"].(http.Header)
+	out := fields["labels"].(map[string]string)
+	if got.Get("Authorization") != "***" || got.Get("Accept") != "text/plain" || out["api-key"] != "***" || out["lang"] != "en" {
+		t.Fatal("typed fields not selectively redacted")
+	}
+	got["Accept"][0] = "changed"
+	out["lang"] = "changed"
+	if headers.Get("Authorization") != "private" || headers.Get("Accept") != "text/plain" || labels["api-key"] != "private" || labels["lang"] != "en" {
+		t.Fatal("borrowed metadata changed")
 	}
 }

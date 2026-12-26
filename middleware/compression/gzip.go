@@ -209,30 +209,40 @@ func (w *gzipResponseWriter) closeGzip() {
 	}
 }
 
+// A response can wait for content detection or the first nonempty chunk.
+// After commitment, the encoding never changes.
+type responsePhase uint8
+
+const (
+	phaseOpen responsePhase = iota
+	phaseSniff
+	phaseEligible
+	phaseIdentity
+	phaseGzip
+	phaseHijacked
+)
+
 type gzipResponseWriter struct {
 	http.ResponseWriter
-	cfg             Config
-	headRequest     bool
-	gz              *gzipStream
-	compressors     chan *gzipStream
-	compressionUsed bool
-	wroteHeader     bool
-	buffer          *internaltransport.BufferedResponse
-	headersFlushed  bool
-	hijacked        bool
-	passThrough     bool
-	pendingCompress bool
+	cfg         Config
+	headRequest bool
+	gz          *gzipStream
+	compressors chan *gzipStream
+	phase       responsePhase
+	buffer      *internaltransport.BufferedResponse
 }
+
+func (w *gzipResponseWriter) committed() bool { return w.phase >= phaseIdentity }
 
 func (w *gzipResponseWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }
 
 func (w *gzipResponseWriter) finalize(aborted bool) {
-	if w.hijacked {
+	if w.phase == phaseHijacked {
 		return
 	}
-	if aborted && !w.headersFlushed && w.gz == nil {
+	if aborted && !w.committed() {
 		return
 	}
 	if w.buffer != nil {
@@ -243,48 +253,27 @@ func (w *gzipResponseWriter) finalize(aborted bool) {
 			w.buffer.CopyTrailers(w.ResponseWriter.Header())
 		}()
 	}
-	if !w.wroteHeader && w.buffer != nil {
+	if w.phase == phaseOpen && w.buffer != nil {
 		// Header-only handlers still own a final implicit 200 response.
 		w.WriteHeader(http.StatusOK)
 	}
-	if w.headRequest && w.buffer != nil && !w.headersFlushed && w.gz == nil && w.shouldCompress(w.buffer.StatusCode()) {
+	if w.headRequest && w.buffer != nil && !w.committed() && w.shouldCompress(w.buffer.StatusCode()) {
 		// A router can suppress the body before it reaches gzip. The identity
 		// length and validators do not describe the negotiated representation.
 		w.buffer.FinalHeader().Del("Content-Length")
 		removeUncompressedMetadata(w.buffer.FinalHeader())
 		removeUncompressedMetadata(w.buffer.Header())
 	}
-	if w.pendingCompress && (w.buffer == nil || w.buffer.Len() == 0) {
-		w.pendingCompress = false
-		w.compressionUsed = false
-		w.flushHeaders()
-		return
-	}
-	if !w.compressionUsed {
-		if w.pendingCompress {
-			w.resolvePendingCompression()
-		}
-		if w.headersFlushed {
-			return
-		}
-		return
-	}
-	if w.gz != nil {
-		// Close flushes the gzip footer to the underlying ResponseWriter. The
-		// response is already committed at this point, so a write failure cannot
-		// be retried or surfaced to the caller; discard it the same way the
-		// SafeWrite paths above do.
+	switch w.phase {
+	case phaseSniff, phaseEligible:
+		w.commit(phaseIdentity)
+	case phaseGzip:
 		w.closeGzip()
-		return
-	}
-	w.flushHeaders()
-	if w.buffer != nil && w.buffer.Len() > 0 {
-		_, _ = internaltransport.SafeWrite(w.ResponseWriter, w.buffer.Body())
 	}
 }
 
 func (w *gzipResponseWriter) Header() http.Header {
-	if w.passThrough && w.buffer == nil {
+	if w.committed() && w.buffer == nil {
 		return w.ResponseWriter.Header()
 	}
 	w.ensureBuffer()
@@ -292,7 +281,7 @@ func (w *gzipResponseWriter) Header() http.Header {
 }
 
 func (w *gzipResponseWriter) WriteHeader(statusCode int) {
-	if w.wroteHeader {
+	if w.phase != phaseOpen {
 		return
 	}
 	if statusCode < 100 || statusCode > 999 {
@@ -308,75 +297,54 @@ func (w *gzipResponseWriter) WriteHeader(statusCode int) {
 		w.ResponseWriter.WriteHeader(statusCode)
 		return
 	}
-	w.wroteHeader = true
-
-	if w.passThrough {
-		w.compressionUsed = false
-		w.ResponseWriter.WriteHeader(statusCode)
-		w.headersFlushed = true
-		return
-	}
-
 	w.ensureBuffer()
 	w.buffer.WriteHeader(statusCode)
-
-	if w.shouldDeferCompressionDecision(statusCode) {
-		w.pendingCompress = true
-		return
+	switch {
+	case w.shouldDeferCompressionDecision(statusCode):
+		w.phase = phaseSniff
+	case w.shouldCompress(statusCode):
+		w.phase = phaseEligible
+	default:
+		w.commit(phaseIdentity)
 	}
-
-	if !w.shouldCompress(statusCode) {
-		w.compressionUsed = false
-		w.flushHeaders()
-		return
-	}
-
-	// Start buffering
-	w.compressionUsed = true
 }
 
 func (w *gzipResponseWriter) Write(p []byte) (int, error) {
-	if w.passThrough {
-		return internaltransport.SafeWrite(w.ResponseWriter, p)
-	}
-
-	if !w.wroteHeader {
+	switch w.phase {
+	case phaseHijacked:
+		return 0, http.ErrHijacked
+	case phaseGzip:
+		return w.gz.Write(p)
+	case phaseOpen:
 		sniffContentType(w.Header(), p)
 		w.WriteHeader(http.StatusOK)
 	}
-	if w.pendingCompress {
-		sniffContentType(w.buffer.FinalHeader(), p)
-		w.resolvePendingCompression()
-	}
-
-	// If not compressing, write directly
-	if !w.compressionUsed {
-		w.flushHeaders()
-		return internaltransport.SafeWrite(w.ResponseWriter, p)
-	}
-
-	if w.gz != nil {
-		return w.gz.Write(p)
-	}
-	if len(p) > w.cfg.MaxBufferBytes {
-		w.compressionUsed = false
-		w.flushHeaders()
-		return internaltransport.SafeWrite(w.ResponseWriter, p)
-	}
-	if len(p) == 0 {
+	// Empty writes freeze the status and headers but supply no media sample.
+	if len(p) == 0 && !w.committed() {
 		return 0, nil
 	}
-
+	if w.phase == phaseSniff {
+		sniffContentType(w.buffer.FinalHeader(), p)
+		if w.shouldCompress(w.buffer.StatusCode()) {
+			w.phase = phaseEligible
+		} else {
+			w.commit(phaseIdentity)
+		}
+	}
+	if w.phase == phaseIdentity {
+		return internaltransport.SafeWrite(w.ResponseWriter, p)
+	}
+	if len(p) > w.cfg.MaxBufferBytes {
+		w.commit(phaseIdentity)
+		return internaltransport.SafeWrite(w.ResponseWriter, p)
+	}
 	header := w.buffer.FinalHeader()
 	removeUncompressedMetadata(header)
 	header.Del("Content-Length")
 	header.Set("Content-Encoding", "gzip")
-	w.flushHeaders()
+	w.commit(phaseGzip)
 	w.startGzip()
-	if _, err := w.gz.Write(p); err != nil {
-		return 0, err
-	}
-	return len(p), nil
+	return w.gz.Write(p)
 }
 
 func removeUncompressedMetadata(header http.Header) {
@@ -411,19 +379,8 @@ func (w *gzipResponseWriter) shouldDeferCompressionDecision(statusCode int) bool
 }
 
 func canCompressStatus(statusCode int) bool {
-	return statusCode < http.StatusBadRequest &&
+	return statusCode >= http.StatusOK && statusCode < http.StatusBadRequest &&
 		statusCode != http.StatusNoContent && statusCode != http.StatusNotModified
-}
-
-func (w *gzipResponseWriter) resolvePendingCompression() {
-	if !w.pendingCompress {
-		return
-	}
-	w.pendingCompress = false
-	w.compressionUsed = w.shouldCompress(w.buffer.StatusCode())
-	if !w.compressionUsed {
-		w.flushHeaders()
-	}
 }
 
 func (w *gzipResponseWriter) shouldCompress(statusCode int) bool {
@@ -471,34 +428,31 @@ func (w *gzipResponseWriter) ensureBuffer() {
 	}
 }
 
-func (w *gzipResponseWriter) flushHeaders() {
-	if w.buffer == nil || w.ResponseWriter == nil {
-		return
-	}
-	if w.headersFlushed {
-		return
-	}
-	w.buffer.WriteHeader(w.buffer.StatusCode())
+func (w *gzipResponseWriter) commit(phase responsePhase) {
 	header := w.ResponseWriter.Header()
 	internaltransport.ReplaceHeaders(header, w.buffer.FinalHeader())
 	internaltransport.EnsureNoSniff(header)
 	w.ResponseWriter.WriteHeader(w.buffer.StatusCode())
-	w.headersFlushed = true
+	w.phase = phase
 }
 
 func (w *gzipResponseWriter) Flush() { _ = w.FlushError() }
 
 func (w *gzipResponseWriter) FlushError() error {
-	if !w.wroteHeader && !w.headersFlushed && w.gz == nil {
+	switch w.phase {
+	case phaseOpen:
 		return w.flushImplicitResponse()
-	}
-	if w.gz == nil {
-		if !w.headersFlushed && !hasFlushCapability(w.ResponseWriter) {
+	case phaseHijacked:
+		return http.ErrHijacked
+	case phaseSniff, phaseEligible:
+		if !hasFlushCapability(w.ResponseWriter) {
 			return http.ErrNotSupported
 		}
-		w.commitPassThrough()
-	} else if err := w.gz.Flush(); err != nil {
-		return err
+		w.commit(phaseIdentity)
+	case phaseGzip:
+		if err := w.gz.Flush(); err != nil {
+			return err
+		}
 	}
 	return http.NewResponseController(w.ResponseWriter).Flush()
 }
@@ -533,39 +487,18 @@ func (w *gzipResponseWriter) flushImplicitResponse() error {
 	if w.buffer != nil {
 		w.buffer.WriteHeader(http.StatusOK)
 	}
-	w.passThrough = true
-	w.wroteHeader = true
-	w.headersFlushed = true
+	w.phase = phaseIdentity
 	return err
 }
 
-func (w *gzipResponseWriter) commitPassThrough() {
-	w.passThrough = true
-	w.pendingCompress = false
-	w.compressionUsed = false
-	w.wroteHeader = true
-	if w.headersFlushed {
-		return
-	}
-	if w.buffer != nil {
-		w.flushHeaders()
-		return
-	}
-	w.ResponseWriter.WriteHeader(http.StatusOK)
-	w.headersFlushed = true
-}
-
 func (w *gzipResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	if w.gz != nil || w.headersFlushed {
+	if w.committed() {
 		return nil, nil, http.ErrNotSupported
 	}
 	conn, rw, err := internaltransport.HijackIfSupported(w.ResponseWriter)
 	if err != nil {
 		return nil, nil, err
 	}
-	w.hijacked = true
-	w.headersFlushed = true
-	w.wroteHeader = true
-	w.compressionUsed = false
+	w.phase = phaseHijacked
 	return conn, rw, nil
 }

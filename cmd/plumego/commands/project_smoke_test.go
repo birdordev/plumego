@@ -272,19 +272,10 @@ func TestCLI_GeneratedCanonicalProjectStableWorkflow(t *testing.T) {
 	if stdout, _, err := runCLI(t, []string{"generate", "spec", "--strict", "--dir", projectDir, "--output", specPath}, ""); err != nil {
 		t.Fatalf("generate project spec failed: %v\n%s", err, stdout)
 	}
-	data, err := os.ReadFile(specPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var spec struct {
-		Paths smokeSpecPaths `json:"paths"`
-	}
-	if err := json.Unmarshal(data, &spec); err != nil {
-		t.Fatal(err)
-	}
+	paths := readSmokePaths(t, specPath)
 	if runtime.GOOS != "windows" {
 		t.Setenv("APP_SHUTDOWN_TIMEOUT_MS", "1500")
-		exerciseGeneratedServer(t, binary, projectDir, "/api/v1/items", spec.Paths)
+		exerciseGeneratedServer(t, binary, projectDir, "/api/v1/items", paths)
 	}
 }
 
@@ -305,16 +296,9 @@ func TestCLI_GeneratedRESTProjectStrictWorkflow(t *testing.T) {
 	output := filepath.Join(project, "openapi.json")
 	run("generate", "spec", "--strict", "--dir", project, "--output", output)
 	run("build", "--dir", project, "--output", binary)
-	data, err := os.ReadFile(output)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct{ Paths smokeSpecPaths }
-	if err = json.Unmarshal(data, &doc); err != nil {
-		t.Fatal(err)
-	}
+	paths := readSmokePaths(t, output)
 	if runtime.GOOS != "windows" {
-		exerciseGeneratedServer(t, binary, project, "/api/users", doc.Paths)
+		exerciseGeneratedServer(t, binary, project, "/api/users", paths)
 	}
 }
 
@@ -443,6 +427,22 @@ func TestCLI_NewWritesLocalPlumegoReplaceWhenRunFromCheckout(t *testing.T) {
 	}
 }
 
+func readSmokePaths(t *testing.T, path string) smokeSpecPaths {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct{ Paths smokeSpecPaths }
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Paths) == 0 {
+		t.Fatalf("missing paths in %s", path)
+	}
+	return doc.Paths
+}
+
 type smokeSpecPaths map[string]map[string]struct {
 	Responses map[string]json.RawMessage `json:"responses"`
 }
@@ -450,13 +450,32 @@ type smokeSpecPaths map[string]map[string]struct {
 func exerciseGeneratedServer(t *testing.T, binary, dir, collection string, paths smokeSpecPaths) {
 	t.Helper()
 	member := collection + "/{id}"
-	assertStatusDocumented := func(path, method string, status int) {
-		t.Helper()
-		if _, ok := paths[path][strings.ToLower(method)].Responses[strconv.Itoa(status)]; !ok {
-			t.Fatalf("generated spec does not declare %s %s status %d", method, path, status)
-		}
-	}
 	ctx, client, base, shutdown := startSmokeServer(t, binary, dir)
+	request := func(method, path, pattern, mediaType, input string, status int) []byte {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, base+path, strings.NewReader(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mediaType != "" {
+			req.Header.Set("Content-Type", mediaType)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, readErr := io.ReadAll(resp.Body)
+		if err := resp.Body.Close(); err != nil {
+			t.Errorf("close %s %s: %v", method, path, err)
+		}
+		if readErr != nil || resp.StatusCode != status {
+			t.Fatalf("%s %s: want %d, got %d body=%q err=%v", method, path, status, resp.StatusCode, data, readErr)
+		}
+		if _, ok := paths[pattern][strings.ToLower(method)].Responses[strconv.Itoa(status)]; !ok {
+			t.Fatalf("generated spec does not declare %s %s status %d", method, pattern, status)
+		}
+		return data
+	}
 	for _, invalid := range []struct {
 		mediaType, body string
 		status          int
@@ -467,27 +486,15 @@ func exerciseGeneratedServer(t *testing.T, binary, dir, collection string, paths
 		{"application/json", `{"name":"rejected","unrecognized-input":"test"}`, http.StatusBadRequest},
 		{"application/json", strings.Repeat(" ", 1<<20+1), http.StatusRequestEntityTooLarge},
 	} {
-		response, err := client.Post(base+collection, invalid.mediaType, strings.NewReader(invalid.body))
-		if err != nil {
-			t.Fatal(err)
+		data := request(http.MethodPost, collection, collection, invalid.mediaType, invalid.body, invalid.status)
+		if strings.Contains(string(data), "unrecognized-input") {
+			t.Fatal("generated endpoint echoed unknown field")
 		}
-		data, err := io.ReadAll(response.Body)
-		_ = response.Body.Close()
-		if err != nil || response.StatusCode != invalid.status || strings.Contains(string(data), "unrecognized-input") {
-			t.Fatalf("generated endpoint accepted or echoed invalid input: status=%d body=%q error=%v", response.StatusCode, data, err)
-		}
-		assertStatusDocumented(collection, http.MethodPost, response.StatusCode)
 	}
-	response, err := client.Post(base+collection, "application/json", strings.NewReader(`{"name":"smoke"}`))
-	if err != nil {
-		t.Fatal(err)
+	body := request(http.MethodPost, collection, collection, "application/json", `{"name":"smoke"}`, http.StatusCreated)
+	if !strings.Contains(string(body), "smoke") {
+		t.Fatalf("missing created name: %q", body)
 	}
-	body, err := io.ReadAll(response.Body)
-	_ = response.Body.Close()
-	if err != nil || response.StatusCode != http.StatusCreated || !strings.Contains(string(body), "smoke") {
-		t.Fatalf("generated endpoint: status=%d body=%q error=%v", response.StatusCode, body, err)
-	}
-	assertStatusDocumented(collection, http.MethodPost, response.StatusCode)
 	var created struct {
 		Data struct{ ID string }
 	}
@@ -505,45 +512,14 @@ func exerciseGeneratedServer(t *testing.T, binary, dir, collection string, paths
 			{"?page=1&page_size=1", "Ada", http.StatusOK, nil},
 			{"?limit=1&page=1", "", http.StatusBadRequest, nil},
 		} {
-			resp, err := client.Get(base + collection + page.query)
-			if err != nil {
-				t.Fatal(err)
-			}
-			data, err := io.ReadAll(resp.Body)
-			_ = resp.Body.Close()
-			if err != nil || resp.StatusCode != page.status {
-				t.Fatalf("list %s: status=%d body=%q error=%v", page.query, resp.StatusCode, data, err)
-			}
+			data := request(http.MethodGet, collection+page.query, collection, "", "", page.status)
 			if page.status == http.StatusOK {
-				var payload struct {
-					Data []struct{ Name string }
-					Meta struct {
-						Limit      int
-						Offset     *int
-						Pagination struct {
-							TotalItems int `json:"total_items"`
-							PageSize   int `json:"page_size"`
-						}
-					}
-				}
-				if err := json.Unmarshal(data, &payload); err != nil ||
-					payload.Meta.Pagination.TotalItems != 2 || payload.Meta.Pagination.PageSize != 1 {
-					t.Fatalf("list %s: unexpected page %s, error=%v", page.query, data, err)
-				}
-				if page.name == "" && len(payload.Data) != 0 ||
-					page.name != "" && (len(payload.Data) != 1 || payload.Data[0].Name != page.name) {
-					t.Fatalf("list %s: unexpected items %s", page.query, data)
-				}
-				if page.offset != nil && (payload.Meta.Limit != 1 || payload.Meta.Offset == nil || *payload.Meta.Offset != *page.offset) ||
-					page.offset == nil && payload.Meta.Offset != nil {
-					t.Fatalf("list %s: unexpected offset metadata %s", page.query, data)
-				}
+				assertSmokePage(t, data, page.query, page.name, page.offset)
 			}
-			assertStatusDocumented(collection, http.MethodGet, resp.StatusCode)
 		}
 	}
 
-	itemURL := base + collection + "/" + created.Data.ID
+	itemPath := collection + "/" + created.Data.ID
 	for _, step := range []struct {
 		method, input, bodyContains string
 		status                      int
@@ -553,24 +529,39 @@ func exerciseGeneratedServer(t *testing.T, binary, dir, collection string, paths
 		{http.MethodDelete, "", "", 204},
 		{http.MethodGet, "", "", 404},
 	} {
-		req, err := http.NewRequestWithContext(ctx, step.method, itemURL, strings.NewReader(step.input))
-		if err != nil {
-			t.Fatal(err)
+		data := request(step.method, itemPath, member, "application/json", step.input, step.status)
+		if !strings.Contains(string(data), step.bodyContains) || (step.status == http.StatusNoContent && len(data) != 0) {
+			t.Fatalf("generated %s: unexpected body %q", step.method, data)
 		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, err := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		if err != nil || resp.StatusCode != step.status || !strings.Contains(string(data), step.bodyContains) ||
-			(step.status == http.StatusNoContent && len(data) != 0) {
-			t.Fatalf("generated %s: status=%d body=%q error=%v", step.method, resp.StatusCode, data, err)
-		}
-		assertStatusDocumented(member, step.method, resp.StatusCode)
 	}
 	verifyGeneratedRequestDrain(t, ctx, base, collection, shutdown)
+}
+
+func assertSmokePage(t *testing.T, data []byte, query, name string, offset *int) {
+	t.Helper()
+	var payload struct {
+		Data []struct{ Name string }
+		Meta struct {
+			Limit      int
+			Offset     *int
+			Pagination struct {
+				TotalItems int `json:"total_items"`
+				PageSize   int `json:"page_size"`
+			}
+		}
+	}
+	if err := json.Unmarshal(data, &payload); err != nil ||
+		payload.Meta.Pagination.TotalItems != 2 || payload.Meta.Pagination.PageSize != 1 {
+		t.Fatalf("list %s: unexpected page %s, error=%v", query, data, err)
+	}
+	if name == "" && len(payload.Data) != 0 ||
+		name != "" && (len(payload.Data) != 1 || payload.Data[0].Name != name) {
+		t.Fatalf("list %s: unexpected items %s", query, data)
+	}
+	if offset != nil && (payload.Meta.Limit != 1 || payload.Meta.Offset == nil || *payload.Meta.Offset != *offset) ||
+		offset == nil && payload.Meta.Offset != nil {
+		t.Fatalf("list %s: unexpected offset metadata %s", query, data)
+	}
 }
 
 func verifyGeneratedRequestDrain(t *testing.T, ctx context.Context, base, collection string, shutdown func(func())) {

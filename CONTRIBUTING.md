@@ -66,6 +66,25 @@ runs source checks, root and reference vet, root race tests, reference tests,
 and the 90% stable-module coverage gate. The second runs CLI vet and race
 tests. Run `make cli-check` on its own to reproduce a CLI-only failure.
 
+### Local quality review
+
+`make check` refreshes `.local/quality/quality-report.json`. Use
+`make quality-report` to run only the Go source scan across the nine stable
+roots and the CLI. Each entry includes the function and source location.
+Review the following signals in context.
+
+- `branch_count` counts control-flow decisions, switch/select clauses and
+  short-circuit operators, including nested closures. It reports 20 or more.
+- `duplicate_body` links identical formatted function bodies spanning at
+  least 15 source lines to their first occurrence.
+- `test_sleep` locates direct `time.Sleep` calls in test files. Virtual
+  clock tests can intentionally use these calls.
+
+The scan skips generated files, test fixtures and vendored dependencies.
+Parsing and I/O errors fail the check. Findings are advisory. Compare reports
+between revisions using the same Go version, and retain the existing race,
+API, coverage and lint gates when simplifying a candidate.
+
 ### Cache permissions in a sandbox
 
 If the sandbox denies writes under the default Go cache paths, rerun

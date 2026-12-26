@@ -76,7 +76,7 @@ func recoveryHandler(next http.Handler, logger log.StructuredLogger, abortCommit
 				fields := internaltelemetry.MiddlewareLogFields(r, http.StatusInternalServerError, 0)
 				fields["panic_type"] = panicType(rec)
 				internaltelemetry.RunSafeFinalizer(func() {
-					logger.WithFields(log.Fields(internaltelemetry.RedactFields(fields))).Error("panic recovered")
+					logger.WithFields(log.Fields(internaltelemetry.RedactOwnedFields(fields))).Error("panic recovered")
 				})
 				if rw.Written() {
 					if abortCommitted && !rw.hijacked {

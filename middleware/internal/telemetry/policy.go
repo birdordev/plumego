@@ -70,7 +70,7 @@ func redactFields(fields map[string]any, owned bool, extraSensitiveKeys []string
 		}
 		if owned {
 			switch v.(type) {
-			case map[string]any, []any:
+			case map[string]any, []any, http.Header, map[string]string:
 			default:
 				continue
 			}
@@ -82,6 +82,23 @@ func redactFields(fields map[string]any, owned bool, extraSensitiveKeys []string
 
 func redactValue(v any, sensitiveKeys []string) any {
 	switch value := v.(type) {
+	case http.Header:
+		out := value.Clone()
+		for k := range out {
+			if isSensitiveKey(k, sensitiveKeys) {
+				out[k] = []string{sensitiveFieldMask}
+			}
+		}
+		return out
+	case map[string]string:
+		out := make(map[string]string, len(value))
+		for k, v := range value {
+			if isSensitiveKey(k, sensitiveKeys) {
+				v = sensitiveFieldMask
+			}
+			out[k] = v
+		}
+		return out
 	case map[string]any:
 		out := make(map[string]any, len(value))
 		for k, nested := range value {

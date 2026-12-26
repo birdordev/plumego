@@ -35,6 +35,8 @@ app.Use(compression.Middleware(compression.DefaultConfig()))
 - Each middleware instance retains at most four idle compressors, capped by
   `GOMAXPROCS` at construction. Active streams never wait for an idle slot.
   Streams detach their destination on close. Failed streams are discarded.
+- An empty write fixes the status and headers. Content detection waits for
+  the first nonempty write unless a flush commits the response first.
 - There is no minimum-size threshold. A response that exceeds `MaxBufferBytes`
   before gzip starts is passed through; once gzip starts, later writes stay in
   the same compressed stream.

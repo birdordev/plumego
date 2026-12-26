@@ -49,9 +49,11 @@ func runCLI(t *testing.T, args []string, cwd string) (string, string, error) {
 		if err := os.Chdir(cwd); err != nil {
 			t.Fatalf("chdir failed: %v", err)
 		}
-		t.Cleanup(func() {
-			_ = os.Chdir(prev)
-		})
+		defer func() {
+			if err := os.Chdir(prev); err != nil {
+				t.Errorf("restore working directory: %v", err)
+			}
+		}()
 	}
 
 	err := root.Run(args)
@@ -1041,5 +1043,21 @@ func TestCLI_CheckDegradedUsesWarningEnvelope(t *testing.T) {
 	}
 	if payload.Status != "warning" || payload.ExitCode != 2 || payload.Data.Status != "degraded" {
 		t.Fatalf("unexpected degraded envelope: %#v", payload)
+	}
+}
+
+func TestCLI_RestoresDirectoryAfterEveryCommand(t *testing.T) {
+	before, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--help"}, {"unknown-command"}} {
+		_, _, runErr := runCLI(t, args, t.TempDir())
+		if (runErr != nil) != (args[0] == "unknown-command") {
+			t.Fatalf("%v: %v", args, runErr)
+		}
+		if after, err := os.Getwd(); err != nil || after != before {
+			t.Fatalf("after %v: cwd=%q, want %q, err=%v", args, after, before, err)
+		}
 	}
 }

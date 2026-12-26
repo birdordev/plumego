@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"unsafe"
@@ -78,5 +79,37 @@ func TestAdmissionGeneration(t *testing.T) {
 		}
 		r.cachedMatch("GET", "/items/1")
 		cache.Clear()
+	}
+}
+
+func TestCacheAdmissionBoundaryPreservesDispatch(t *testing.T) {
+	r := NewRouter(WithCacheCapacity(2), WithMethodNotAllowed(true))
+	if err := r.EnableEscapedPathSegments(); err != nil {
+		t.Fatal(err)
+	}
+	mustAddRoute(r, "GET", "/items/:id", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("X-ID", Param(req, "id"))
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	r.Freeze()
+	for _, size := range []int{maxCachedDynamicPathBytes, maxCachedDynamicPathBytes + 1} {
+		id := strings.Repeat("x", size-len("/items/%2F"))
+		path := "/items/" + id + "%2F"
+		for range 2 {
+			for _, tc := range []struct {
+				method, path string
+				status       int
+				allow, param string
+			}{
+				{"GET", path, 202, "", id + "/"}, {"HEAD", path, 202, "", id + "/"},
+				{"POST", path, 405, "GET, HEAD", ""}, {"GET", path + "/missing", 404, "", ""},
+			} {
+				w := httptest.NewRecorder()
+				r.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+				if w.Code != tc.status || w.Header().Get("Allow") != tc.allow || w.Header().Get("X-ID") != tc.param {
+					t.Fatalf("size=%d method=%s status=%d allow=%q id length=%d", size, tc.method, w.Code, w.Header().Get("Allow"), len(w.Header().Get("X-ID")))
+				}
+			}
+		}
 	}
 }

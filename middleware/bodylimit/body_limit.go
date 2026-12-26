@@ -249,7 +249,7 @@ func (l *limitedBodyReader) failErr() error {
 			fields["max_bytes"] = l.maxBytes
 			fields["seen_bytes"] = l.used
 			internaltelemetry.RunSafeFinalizer(func() {
-				l.logger.WithFields(log.Fields(internaltelemetry.RedactFields(fields))).Warn("request body too large")
+				l.logger.WithFields(log.Fields(internaltelemetry.RedactOwnedFields(fields))).Warn("request body too large")
 			})
 		}
 	}
