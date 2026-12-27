@@ -437,11 +437,12 @@ func (w *Worker) executeClaim(task Task, handler TaskHandler, totalDeadline time
 	}
 	var leaseLost atomic.Bool
 	leaseDone := make(chan struct{})
+	confirmedUntil := task.LeaseUntil
 
 	if w.config.LeaseExtendInterval > 0 {
 		go func() {
 			defer close(leaseDone)
-			w.extendLeaseLoop(taskCtx, task, &leaseLost, cancel)
+			confirmedUntil = w.extendLeaseLoop(taskCtx, task, &leaseLost, cancel)
 		}()
 	} else {
 		close(leaseDone)
@@ -452,7 +453,8 @@ func (w *Worker) executeClaim(task Task, handler TaskHandler, totalDeadline time
 	cancel()
 	<-leaseDone
 
-	if leaseLost.Load() || w.runCtx.Err() != nil {
+	task.LeaseUntil = confirmedUntil
+	if leaseLost.Load() || w.runCtx.Err() != nil || (!confirmedUntil.IsZero() && !time.Now().Before(confirmedUntil)) {
 		return
 	}
 
@@ -561,8 +563,16 @@ func (w *Worker) deadLetter(task Task, reason string) {
 }
 
 func (w *Worker) ackTask(task Task, key string) {
-	ctx, cancel := context.WithTimeout(w.runCtx, w.config.ShutdownTimeout)
+	// Renewal stops when the handler returns. Bound both writes by the last confirmed lease.
+	deadline := time.Now().Add(w.config.ShutdownTimeout)
+	if !task.LeaseUntil.IsZero() {
+		deadline = minTime(deadline, task.LeaseUntil)
+	}
+	ctx, cancel := context.WithDeadline(w.runCtx, deadline)
 	defer cancel()
+	if ctx.Err() != nil {
+		return
+	}
 	if key != "" {
 		err := w.config.Deduper.MarkCompleted(ctx, key, w.config.DedupeTTL)
 		if err == nil {
@@ -571,7 +581,7 @@ func (w *Worker) ackTask(task Task, key string) {
 		if err != nil {
 			w.reportDedupeError(ctx, task, err)
 			// The handler already succeeded. Reconcile the receipt before replay.
-			if w.runCtx.Err() == nil {
+			if w.runCtx.Err() == nil && (task.LeaseUntil.IsZero() || time.Now().Before(task.LeaseUntil)) {
 				w.deadLetter(task, "task completion unconfirmed")
 			}
 			return
@@ -667,12 +677,12 @@ func callOutcomeResolver(ctx context.Context, resolver func(context.Context, Tas
 
 var errTaskHandlerPanic = errors.New("task handler panicked")
 
-func (w *Worker) extendLeaseLoop(ctx context.Context, task Task, leaseLost *atomic.Bool, cancel context.CancelFunc) {
+func (w *Worker) extendLeaseLoop(ctx context.Context, task Task, leaseLost *atomic.Bool, cancel context.CancelFunc) time.Time {
 	expiry := task.LeaseUntil
 	if expiry.IsZero() {
 		expiry = time.Now().Add(w.config.LeaseDuration)
 	}
-	// 存储可能迟于续租请求的截止时间返回，不能让执行跨过已确认的租期。
+	// A blocked renewal must not extend execution past the last confirmed lease.
 	watchdog := time.AfterFunc(time.Until(expiry), func() {
 		leaseLost.Store(true)
 		cancel()
@@ -684,7 +694,7 @@ func (w *Worker) extendLeaseLoop(ctx context.Context, task Task, leaseLost *atom
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return expiry
 		case <-timer.C:
 		}
 		now := time.Now()
@@ -709,6 +719,7 @@ func (w *Worker) extendLeaseLoop(ctx context.Context, task Task, leaseLost *atom
 	}
 	leaseLost.Store(true)
 	cancel()
+	return expiry
 }
 
 func minTime(a, b time.Time) time.Time {

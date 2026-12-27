@@ -82,7 +82,7 @@ func (s *SQLStore) AckBatch(ctx context.Context, batch []TaskAcknowledgment, now
 	}
 	query := fmt.Sprintf(`WITH wanted(id, owner) AS (VALUES %s), locked AS (
 		SELECT q.id, w.owner FROM %[2]s q JOIN wanted w ON q.id = w.id AND q.lease_owner = w.owner
-		WHERE q.status = 'leased' AND q.lease_until >= $1 ORDER BY q.id FOR UPDATE OF q
+		WHERE q.status = 'leased' AND q.lease_until > $1 ORDER BY q.id FOR UPDATE OF q
 	)
 	UPDATE %[2]s q SET status = 'done', lease_owner = NULL, lease_until = NULL, updated_at = $1
 	FROM locked WHERE q.id = locked.id RETURNING q.id, locked.owner`, strings.Join(values, ", "), s.cfg.Table)

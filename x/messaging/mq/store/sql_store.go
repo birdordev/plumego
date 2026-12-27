@@ -364,7 +364,7 @@ func (s *SQLStore) ExpireBatch(ctx context.Context, opts ExpirationOptions) (int
 	}
 	condition := "status = 'queued'"
 	if opts.Leased {
-		condition = "status = 'leased' AND lease_until < $1"
+		condition = "status = 'leased' AND lease_until <= $1"
 	}
 	query := fmt.Sprintf(`WITH candidates AS (
 		SELECT id FROM %s WHERE expires_at <= $1 AND %s%s
@@ -406,8 +406,8 @@ func (s *SQLStore) NextAvailable(ctx context.Context, topics []string, now time.
 		(SELECT available_at AS at FROM %[1]s WHERE status = 'queued' AND available_at > $1
 			AND (expires_at IS NULL OR expires_at > available_at)%[2]s ORDER BY available_at LIMIT 1)
 		UNION ALL
-		(SELECT lease_until + interval '1 microsecond' FROM %[1]s WHERE status = 'leased' AND lease_until >= $1
-			AND available_at <= lease_until AND (expires_at IS NULL OR expires_at > lease_until + interval '1 microsecond')%[2]s
+		(SELECT lease_until FROM %[1]s WHERE status = 'leased' AND lease_until > $1
+			AND available_at <= lease_until AND (expires_at IS NULL OR expires_at > lease_until)%[2]s
 			ORDER BY lease_until LIMIT 1)
 	) upcoming`, s.cfg.Table, filter)
 	var next sql.NullTime
@@ -454,25 +454,25 @@ func taskInsertArgs(task mq.Task, status string, meta []byte) []any {
 }
 
 func (s *SQLStore) buildAck(taskID, consumerID string, now time.Time) (string, []any) {
-	query := fmt.Sprintf("UPDATE %s SET status = %s, lease_owner = NULL, lease_until = NULL, updated_at = %s WHERE id = %s AND lease_owner = %s AND status = %s AND lease_until >= %s", s.cfg.Table, s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4), s.placeholder(5), s.placeholder(6))
+	query := fmt.Sprintf("UPDATE %s SET status = %s, lease_owner = NULL, lease_until = NULL, updated_at = %s WHERE id = %s AND lease_owner = %s AND status = %s AND lease_until > %s", s.cfg.Table, s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4), s.placeholder(5), s.placeholder(6))
 	args := []any{mq.TaskStatusDone, now, taskID, consumerID, mq.TaskStatusLeased, now}
 	return query, args
 }
 
 func (s *SQLStore) buildRelease(taskID, consumerID string, opts mq.ReleaseOptions) (string, []any) {
-	query := fmt.Sprintf("UPDATE %s SET status = %s, available_at = %s, last_error = %s, last_error_at = %s, lease_owner = NULL, lease_until = NULL, updated_at = %s WHERE id = %s AND lease_owner = %s AND status = %s AND lease_until >= %s", s.cfg.Table, s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4), s.placeholder(5), s.placeholder(6), s.placeholder(7), s.placeholder(8), s.placeholder(9))
+	query := fmt.Sprintf("UPDATE %s SET status = %s, available_at = %s, last_error = %s, last_error_at = %s, lease_owner = NULL, lease_until = NULL, updated_at = %s WHERE id = %s AND lease_owner = %s AND status = %s AND lease_until > %s", s.cfg.Table, s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4), s.placeholder(5), s.placeholder(6), s.placeholder(7), s.placeholder(8), s.placeholder(9))
 	args := []any{mq.TaskStatusQueued, opts.RetryAt, opts.Reason, opts.Now, opts.Now, taskID, consumerID, mq.TaskStatusLeased, opts.Now}
 	return query, args
 }
 
 func (s *SQLStore) buildMoveToDLQ(taskID, consumerID, reason string, now time.Time) (string, []any) {
-	query := fmt.Sprintf("UPDATE %s SET status = %s, last_error = %s, last_error_at = %s, lease_owner = NULL, lease_until = NULL, updated_at = %s WHERE id = %s AND lease_owner = %s AND status = %s AND lease_until >= %s", s.cfg.Table, s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4), s.placeholder(5), s.placeholder(6), s.placeholder(7), s.placeholder(8))
+	query := fmt.Sprintf("UPDATE %s SET status = %s, last_error = %s, last_error_at = %s, lease_owner = NULL, lease_until = NULL, updated_at = %s WHERE id = %s AND lease_owner = %s AND status = %s AND lease_until > %s", s.cfg.Table, s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4), s.placeholder(5), s.placeholder(6), s.placeholder(7), s.placeholder(8))
 	args := []any{mq.TaskStatusDead, reason, now, now, taskID, consumerID, mq.TaskStatusLeased, now}
 	return query, args
 }
 
 func (s *SQLStore) buildExtendLease(taskID, consumerID string, leaseUntil, now time.Time) (string, []any) {
-	query := fmt.Sprintf("UPDATE %s SET lease_until = %s, updated_at = %s WHERE id = %s AND lease_owner = %s AND status = %s AND lease_until >= %s", s.cfg.Table, s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4), s.placeholder(5), s.placeholder(6))
+	query := fmt.Sprintf("UPDATE %s SET lease_until = %s, updated_at = %s WHERE id = %s AND lease_owner = %s AND status = %s AND lease_until > %s", s.cfg.Table, s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4), s.placeholder(5), s.placeholder(6))
 	args := []any{leaseUntil, now, taskID, consumerID, mq.TaskStatusLeased, now}
 	return query, args
 }
@@ -694,7 +694,7 @@ func (s *SQLStore) buildFinishAttempt(taskID string, attemptNo int, success bool
 }
 
 func (s *SQLStore) selectForDLQ(ctx context.Context, tx *sql.Tx, taskID, consumerID string, now time.Time) (mq.Task, error) {
-	query := fmt.Sprintf("SELECT id, topic, tenant_id, payload, meta, priority, dedupe_key, available_at, expires_at, attempts, max_attempts, lease_owner, lease_until, created_at, updated_at FROM %s WHERE id = %s AND lease_owner = %s AND status = %s AND lease_until >= %s FOR UPDATE", s.cfg.Table, s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4))
+	query := fmt.Sprintf("SELECT id, topic, tenant_id, payload, meta, priority, dedupe_key, available_at, expires_at, attempts, max_attempts, lease_owner, lease_until, created_at, updated_at FROM %s WHERE id = %s AND lease_owner = %s AND status = %s AND lease_until > %s FOR UPDATE", s.cfg.Table, s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4))
 	row := tx.QueryRowContext(ctx, query, taskID, consumerID, mq.TaskStatusLeased, now)
 	task, err := scanTaskRow(row)
 	if err != nil {

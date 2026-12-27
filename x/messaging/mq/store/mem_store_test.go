@@ -391,8 +391,8 @@ func TestMemStoreExtendLeaseDefaults(t *testing.T) {
 			if err := s.Ack(ctx, "one", "owner", at.Add(time.Nanosecond)); !errors.Is(err, mq.ErrLeaseLost) {
 				t.Errorf("lease should have expired after %v, got %v", tc.duration, err)
 			}
-			if err := s.Ack(ctx, "one", "owner", at); err != nil {
-				t.Errorf("ack at lease boundary: %v", err)
+			if err := s.Ack(ctx, "one", "owner", at.Add(-time.Nanosecond)); err != nil {
+				t.Errorf("ack immediately before lease boundary: %v", err)
 			}
 		})
 	}

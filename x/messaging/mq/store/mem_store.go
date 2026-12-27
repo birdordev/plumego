@@ -134,7 +134,7 @@ func (m *MemStore) Reserve(_ context.Context, opts mq.ReserveOptions) ([]mq.Task
 func (m *MemStore) visitExpiredLeases(opts mq.ReserveOptions, consider func(*memRecord)) {
 	var expiredLeases []*memRecord
 	m.leased.visit(0, opts.Now, func(rec *memRecord) {
-		if rec.task.LeaseUntil.IsZero() || !rec.task.LeaseUntil.Before(opts.Now) {
+		if rec.task.LeaseUntil.IsZero() || rec.task.LeaseUntil.After(opts.Now) {
 			return
 		}
 		if !rec.task.ExpiresAt.IsZero() && !rec.task.ExpiresAt.After(opts.Now) {
@@ -198,6 +198,10 @@ func cloneTask(task mq.Task) mq.Task {
 	return task
 }
 
+func (rec *memRecord) ownsLease(owner string, now time.Time) bool {
+	return rec.status == mq.TaskStatusLeased && rec.task.LeaseOwner == owner && rec.task.LeaseUntil.After(now)
+}
+
 func (m *MemStore) Ack(_ context.Context, taskID, consumerID string, now time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -209,7 +213,7 @@ func (m *MemStore) Ack(_ context.Context, taskID, consumerID string, now time.Ti
 	if !ok {
 		return mq.ErrTaskNotFound
 	}
-	if rec.status != mq.TaskStatusLeased || rec.task.LeaseOwner != consumerID || (!rec.task.LeaseUntil.IsZero() && rec.task.LeaseUntil.Before(now)) {
+	if !rec.ownsLease(consumerID, now) {
 		return mq.ErrLeaseLost
 	}
 
@@ -235,7 +239,7 @@ func (m *MemStore) Release(_ context.Context, taskID, consumerID string, opts mq
 	if !ok {
 		return mq.ErrTaskNotFound
 	}
-	if rec.status != mq.TaskStatusLeased || rec.task.LeaseOwner != consumerID || (!rec.task.LeaseUntil.IsZero() && rec.task.LeaseUntil.Before(opts.Now)) {
+	if !rec.ownsLease(consumerID, opts.Now) {
 		return mq.ErrLeaseLost
 	}
 
@@ -262,7 +266,7 @@ func (m *MemStore) MoveToDLQ(_ context.Context, taskID, consumerID, reason strin
 	if !ok {
 		return mq.ErrTaskNotFound
 	}
-	if rec.status != mq.TaskStatusLeased || rec.task.LeaseOwner != consumerID || (!rec.task.LeaseUntil.IsZero() && rec.task.LeaseUntil.Before(now)) {
+	if !rec.ownsLease(consumerID, now) {
 		return mq.ErrLeaseLost
 	}
 
@@ -287,7 +291,7 @@ func (m *MemStore) ExtendLease(_ context.Context, taskID, consumerID string, lea
 	if !ok {
 		return mq.ErrTaskNotFound
 	}
-	if rec.status != mq.TaskStatusLeased || rec.task.LeaseOwner != consumerID || (!rec.task.LeaseUntil.IsZero() && rec.task.LeaseUntil.Before(now)) {
+	if !rec.ownsLease(consumerID, now) {
 		return mq.ErrLeaseLost
 	}
 

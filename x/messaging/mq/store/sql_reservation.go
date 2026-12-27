@@ -235,9 +235,9 @@ func (s *SQLStore) reservePredicate(opts mq.ReserveOptions, now time.Time, targe
 		if aged {
 			args = append(args, now.Add(-s.cfg.PriorityAging))
 		}
-		where = "(status = 'queued' OR (status = 'leased' AND lease_until < $1)) AND available_at <= $1 AND (expires_at IS NULL OR expires_at > $1)"
+		where = "(status = 'queued' OR (status = 'leased' AND lease_until <= $1)) AND available_at <= $1 AND (expires_at IS NULL OR expires_at > $1)"
 	} else {
-		where = fmt.Sprintf("(status = %s OR (status = %s AND lease_until < %s)) AND available_at <= %s AND (expires_at IS NULL OR expires_at > %s)",
+		where = fmt.Sprintf("(status = %s OR (status = %s AND lease_until <= %s)) AND available_at <= %s AND (expires_at IS NULL OR expires_at > %s)",
 			s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4), s.placeholder(5))
 		args = append(args, mq.TaskStatusQueued, mq.TaskStatusLeased, now, now, now)
 	}
@@ -257,7 +257,7 @@ func (s *SQLStore) reservePredicate(opts mq.ReserveOptions, now time.Time, targe
 func (s *SQLStore) expireUnavailable(ctx context.Context, tx *sql.Tx, now time.Time, target reservationTarget) error {
 	update := fmt.Sprintf("UPDATE %s SET status = %s, lease_owner = NULL, lease_until = NULL, updated_at = %s",
 		s.cfg.Table, s.placeholder(1), s.placeholder(2))
-	where := fmt.Sprintf("expires_at IS NOT NULL AND expires_at <= %s AND (status = %s OR (status = %s AND lease_until < %s))",
+	where := fmt.Sprintf("expires_at IS NOT NULL AND expires_at <= %s AND (status = %s OR (status = %s AND lease_until <= %s))",
 		s.placeholder(3), s.placeholder(4), s.placeholder(5), s.placeholder(6))
 	args := []any{mq.TaskStatusExpired, now, now, mq.TaskStatusQueued, mq.TaskStatusLeased, now}
 	where, args = s.withReservationTarget(where, args, target)

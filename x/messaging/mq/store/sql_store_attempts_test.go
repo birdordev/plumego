@@ -156,7 +156,7 @@ func TestSQLReserveIncludesExpiredLeases(t *testing.T) {
 	store := NewSQL(nil, DefaultSQLConfig())
 	now := time.Unix(12345, 0)
 	query, _, args := store.buildReserveSelect(mq.ReserveOptions{Topics: []string{"send"}, Limit: 2}, now, reservationTarget{}, false)
-	if !strings.Contains(query, "WHERE (status = 'queued' OR (status = 'leased' AND lease_until < $1))") ||
+	if !strings.Contains(query, "WHERE (status = 'queued' OR (status = 'leased' AND lease_until <= $1))") ||
 		!strings.Contains(query, "AND available_at <= $1 AND (expires_at IS NULL OR expires_at > $1)") ||
 		!strings.Contains(query, "AND topic IN ($2)") ||
 		!strings.HasSuffix(query, "ORDER BY priority DESC, created_at ASC, id ASC LIMIT $3 FOR UPDATE SKIP LOCKED") {

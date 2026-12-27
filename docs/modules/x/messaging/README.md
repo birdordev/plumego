@@ -86,6 +86,16 @@ Public entrypoints include `NewTaskQueue`, `NewWorker`, `NewInProcBrokerE`,
 in-flight leases. When release fails or the budget is exhausted, the built-in
 memory and SQL stores can reserve the task again after its lease expires.
 
+Use `ReserveFenced` across instances. Pass the returned task ID and
+`LeaseOwner` to every renewal, acknowledgment, release and dead-letter
+operation. The configured consumer ID alone can be reused after a restart.
+Both stores reject the old owner at or after `LeaseUntil` and allow takeover
+at that instant. All contenders must supply consistent time samples.
+Worker stops renewal when the handler returns and bounds completion markers
+and acknowledgment by the last confirmed deadline. Adapters must honor
+cancellation. A lost acknowledgment can still cause redelivery. Persist
+business receipts transactionally with the effect or reconcile before replay.
+
 MQTT and AMQP server bridges are not implemented. `Config.Validate` fails
 closed when `EnableMQTT` or `EnableAMQP` is true, wrapping
 `ErrNotImplemented`. `StartMQTTServer` and `StartAMQPServer` remain

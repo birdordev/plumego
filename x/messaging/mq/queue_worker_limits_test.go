@@ -203,3 +203,33 @@ func TestWorkerDoesNotRepeatUncertainSuccessAfterTimeout(t *testing.T) {
 		}
 	})
 }
+
+type stalledCompletion struct {
+	deadline time.Time
+}
+
+func (d *stalledCompletion) IsCompleted(context.Context, string) (bool, error) { return false, nil }
+func (d *stalledCompletion) MarkCompleted(ctx context.Context, _ string, _ time.Duration) error {
+	d.deadline, _ = ctx.Deadline()
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestWorkerCompletionUsesLastRenewal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		d := &stalledCompletion{}
+		s := &workerDecisionStore{}
+		var reported error
+		cfg := WorkerConfig{Deduper: d, LeaseDuration: 4 * time.Second, LeaseExtendInterval: 2 * time.Second, ShutdownTimeout: time.Minute,
+			DedupeErrorHook: func(_ context.Context, _ Task, err error) { reported = err }}
+		w := newDecisionWorker(s, t.Context(), cfg, func(ctx context.Context, _ Task) error {
+			<-time.After(3 * time.Second)
+			return ctx.Err()
+		})
+		w.handleTask(Task{ID: "one", Topic: "work", LeaseOwner: "first", LeaseUntil: start.Add(time.Second), DedupeKey: "job"})
+		if !d.deadline.Equal(start.Add(6*time.Second)) || !errors.Is(reported, context.DeadlineExceeded) || s.outcome != "" {
+			t.Fatalf("completion budget %v, reported %v, finalization %q", d.deadline.Sub(start), reported, s.outcome)
+		}
+	})
+}
