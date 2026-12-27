@@ -72,7 +72,7 @@ func TestPostgresSchedulerSLOIdleBacklogAndStorageFailure(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		claims, err := queue.ReserveFenced(ctx, mq.ReserveOptions{ConsumerID: "failed", Limit: 1, Topics: []string{"demo.record.v2"}})
+		claims, err := queue.ReserveFenced(ctx, mq.ReserveOptions{Now: postgresClaimTime(t, db), ConsumerID: "failed", Limit: 1, Topics: []string{"demo.record.v2"}})
 		if err != nil || len(claims) != 1 || claims[0].ID != id {
 			t.Fatalf("claim %+v: %v", claims, err)
 		}
@@ -86,7 +86,7 @@ func TestPostgresSchedulerSLOIdleBacklogAndStorageFailure(t *testing.T) {
 	exec("UPDATE mq_tasks SET available_at = statement_timestamp() + interval '1 hour' WHERE id = $1", future)
 
 	reclaim := submit("reclaim")
-	claims, err := queue.ReserveFenced(ctx, mq.ReserveOptions{ConsumerID: "lost-owner", Limit: 1, Lease: time.Minute})
+	claims, err := queue.ReserveFenced(ctx, mq.ReserveOptions{Now: postgresClaimTime(t, db), ConsumerID: "lost-owner", Limit: 1, Lease: time.Minute})
 	if err != nil || len(claims) != 1 || claims[0].ID != reclaim {
 		t.Fatalf("reclaim seed %+v: %v", claims, err)
 	}
@@ -127,7 +127,7 @@ func TestPostgresSchedulerSLOFailedWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claims, err := queue.ReserveFenced(ctx, mq.ReserveOptions{ConsumerID: "failing-worker", Limit: 1})
+	claims, err := queue.ReserveFenced(ctx, mq.ReserveOptions{Now: postgresClaimTime(t, db), ConsumerID: "failing-worker", Limit: 1})
 	if err != nil || len(claims) != 1 {
 		t.Fatalf("claims %+v: %v", claims, err)
 	}

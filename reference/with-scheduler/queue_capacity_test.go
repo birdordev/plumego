@@ -62,8 +62,8 @@ func TestPostgresQueueClaimPlans(t *testing.T) {
 	}{
 		{"queued", "status = 'queued'", []string{"mq_tasks_ready"}, 256},
 		// 单独测量失效租约谓词时，优化器也可能选择全局租约索引。
-		{"reclaim", "status = 'leased' AND lease_until < $1", nil, 10128},
-		{"combined", "(status = 'queued' OR (status = 'leased' AND lease_until < $1))", []string{"mq_tasks_ready", "mq_tasks_reclaim_topic"}, 256},
+		{"reclaim", "status = 'leased' AND lease_until <= $1", nil, 10128},
+		{"combined", "(status = 'queued' OR (status = 'leased' AND lease_until <= $1))", []string{"mq_tasks_ready", "mq_tasks_reclaim_topic"}, 256},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var raw []byte

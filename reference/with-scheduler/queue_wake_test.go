@@ -119,7 +119,7 @@ func TestPostgresQueueNextAvailability(t *testing.T) {
 		topic       string
 		after, want time.Time
 	}{
-		{"demo.record", now, now.Add(2*time.Second + time.Microsecond)},
+		{"demo.record", now, now.Add(2 * time.Second)},
 		{"demo.record", now.Add(3 * time.Second), now.Add(4 * time.Second)},
 		{"other", now, now.Add(500 * time.Millisecond)},
 		{"missing", now, time.Time{}},

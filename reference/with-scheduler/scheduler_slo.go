@@ -37,7 +37,7 @@ func (r repository) readSLO(ctx context.Context) (schedulerSLO, error) {
 			 ORDER BY q.available_at LIMIT 1)
 			UNION ALL
 			(SELECT GREATEST(q.available_at, q.lease_until) AS ready_at FROM mq_tasks q
-			 WHERE q.topic = topics.topic AND q.status = 'leased' AND q.lease_until < statement_timestamp()
+			 WHERE q.topic = topics.topic AND q.status = 'leased' AND q.lease_until <= statement_timestamp()
 				AND q.available_at <= statement_timestamp()
 				AND (q.expires_at IS NULL OR q.expires_at > statement_timestamp())
 				AND NOT EXISTS (SELECT 1 FROM scheduler_blocked_claims b WHERE b.task_id = q.id)

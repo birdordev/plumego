@@ -189,7 +189,7 @@ func applyFinalization(ctx context.Context, tx *sql.Tx, id string, attempt int, 
 
 func (r repository) expireLeasesWithoutFinalization(ctx context.Context, limit int, now time.Time) (int64, error) {
 	result, err := r.db.ExecContext(ctx, `WITH candidates AS (
-		SELECT q.id FROM mq_tasks q WHERE q.status = 'leased' AND q.lease_until < $1 AND q.expires_at <= $1
+		SELECT q.id FROM mq_tasks q WHERE q.status = 'leased' AND q.lease_until <= $1 AND q.expires_at <= $1
 			AND NOT EXISTS (SELECT 1 FROM mq_task_attempts a WHERE a.task_id = q.id
 				AND a.attempt_no = q.attempts AND a.finalization_state = 'pending')
 		ORDER BY q.expires_at, q.id LIMIT $2 FOR UPDATE OF q SKIP LOCKED

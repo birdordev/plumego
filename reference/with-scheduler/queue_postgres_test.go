@@ -54,6 +54,16 @@ func postgresTestDatabases(t *testing.T) (*sql.DB, *sql.DB) {
 	return first, second
 }
 
+// Immediate claims must use the clock that set available_at in enqueueCommand.
+func postgresClaimTime(t *testing.T, db *sql.DB) time.Time {
+	t.Helper()
+	var now time.Time
+	if err := db.QueryRowContext(t.Context(), "SELECT clock_timestamp()").Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	return now
+}
+
 func postgresTestQueues(t *testing.T) (*mq.TaskQueue, *mq.TaskQueue, *sql.DB) {
 	t.Helper()
 	first, second := postgresTestDatabases(t)

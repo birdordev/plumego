@@ -207,7 +207,7 @@ func TestPostgresExecutionSlotCompetitionAndRecovery(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tasks, err := queue.ReserveFenced(ctx, mq.ReserveOptions{ConsumerID: key, Limit: 1, Lease: lease})
+		tasks, err := queue.ReserveFenced(ctx, mq.ReserveOptions{Now: postgresClaimTime(t, db), ConsumerID: key, Limit: 1, Lease: lease})
 		if err != nil || len(tasks) != 1 || tasks[0].ID != id {
 			t.Fatalf("reserve %s = %+v, %v", key, tasks, err)
 		}
@@ -266,7 +266,7 @@ func TestPostgresExecutionSlotCompetitionAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 过期任务会重新参与领取。已有代次仍无法提交业务结果。
-	claims, err := second.ReserveFenced(ctx, mq.ReserveOptions{ConsumerID: "replacement", Limit: 1, Lease: time.Minute})
+	claims, err := second.ReserveFenced(ctx, mq.ReserveOptions{Now: postgresClaimTime(t, db), ConsumerID: "replacement", Limit: 1, Lease: time.Minute})
 	if err != nil || len(claims) != 1 || claims[0].ID != winner.ID || claims[0].LeaseOwner == winner.LeaseOwner {
 		t.Fatalf("replacement claim = %+v, %v", claims, err)
 	}

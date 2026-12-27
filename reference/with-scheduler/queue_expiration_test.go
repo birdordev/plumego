@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -14,7 +13,7 @@ func TestPostgresBoundedExpiryAndStableClaims(t *testing.T) {
 	_, _, db := postgresTestQueues(t)
 	ctx := t.Context()
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	legacy := mqstore.NewSQL(db, mqstore.DefaultSQLConfig())
+	inline := mqstore.NewSQL(db, mqstore.DefaultSQLConfig())
 	cfg := mqstore.DefaultSQLConfig()
 	cfg.DeferredExpiration = true
 	queue := mqstore.NewSQL(db, cfg)
@@ -26,7 +25,8 @@ func TestPostgresBoundedExpiryAndStableClaims(t *testing.T) {
 		('expired-b', 't', 'ttl', 0, 'queued', 0, 3, $1, $1, $1, $1::timestamptz - interval '1 second', NULL, NULL),
 		('expired-c', 't', 'ttl', 0, 'queued', 0, 3, $1, $1, $1, $1::timestamptz - interval '1 second', NULL, NULL),
 		('leased-expired', 't', 'ttl', 0, 'leased', 1, 3, $1, $1, $1, $1, 'old', $1::timestamptz - interval '1 second'),
-		('leased-live', 't', 'ttl', 0, 'leased', 1, 3, $1, $1, $1, $1, 'live', $1),
+		('leased-live', 't', 'ttl', 0, 'leased', 1, 3, $1, $1, $1, $1, 'live', $1::timestamptz + interval '1 microsecond'),
+		('leased-boundary', 't', 'ttl', 0, 'leased', 1, 3, $1, $1, $1, $1, 'ending', $1),
 		('ready-b', 't', 'claim', 0, 'queued', 0, 3, $1, $1, $1, NULL, NULL, NULL),
 		('ready-a', 't', 'claim', 0, 'queued', 0, 3, $1, $1, $1, NULL, NULL, NULL),
 		('ready-c', 't', 'claim', 1, 'leased', 1, 3, $1, $1, $1, NULL, 'old', $1::timestamptz - interval '1 second')`, now)
@@ -42,12 +42,6 @@ func TestPostgresBoundedExpiryAndStableClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts := mq.ReserveOptions{Topics: []string{"claim"}, ConsumerID: "worker", Limit: 2, Now: now}
-	blockedCtx, cancel := context.WithTimeout(ctx, 120*time.Millisecond)
-	_, err = legacy.Reserve(blockedCtx, opts)
-	cancel()
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("legacy reservation did not wait on another topic: %v", err)
-	}
 	unblockedCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	tasks, err := queue.Reserve(unblockedCtx, opts)
@@ -73,8 +67,13 @@ func TestPostgresBoundedExpiryAndStableClaims(t *testing.T) {
 	}
 	expire(false, 1)
 	expire(true, 1)
+	expire(true, 1)
 	expire(true, 0)
-	for id, expected := range map[string]string{"expired-a": "queued", "expired-b": "expired", "expired-c": "queued", "leased-expired": "expired", "leased-live": "leased"} {
+	// Inline cleanup must expire the remaining unlocked row without waiting for expired-a.
+	if got, err := inline.Reserve(unblockedCtx, opts); err != nil || len(got) != 0 {
+		t.Fatalf("inline cleanup failed to skip the locked row: count=%d err=%v", len(got), err)
+	}
+	for id, expected := range map[string]string{"expired-a": "queued", "expired-b": "expired", "expired-c": "expired", "leased-boundary": "expired", "leased-expired": "expired", "leased-live": "leased"} {
 		var status string
 		if err := db.QueryRowContext(ctx, "SELECT status FROM mq_tasks WHERE id = $1", id).Scan(&status); err != nil || status != expected {
 			t.Fatalf("state for %s: got %s want %s err=%v", id, status, expected, err)
@@ -87,7 +86,6 @@ func TestPostgresBoundedExpiryAndStableClaims(t *testing.T) {
 	if got, err := queue.Reserve(unblockedCtx, opts); err != nil || len(got) != 1 || got[0].ID != "ready-b" {
 		t.Fatalf("unlocked eligible row was not claimed: %+v %v", got, err)
 	}
-	expire(false, 1)
 	expire(false, 1)
 	expire(false, 0)
 }

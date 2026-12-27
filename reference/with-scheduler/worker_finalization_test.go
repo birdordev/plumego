@@ -137,7 +137,7 @@ func TestPostgresFinalizerKnowsCommittedAckAfterLostReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claims, err := first.ReserveFenced(ctx, mq.ReserveOptions{Limit: 1, ConsumerID: "worker"})
+	claims, err := first.ReserveFenced(ctx, mq.ReserveOptions{Now: postgresClaimTime(t, db), Limit: 1, ConsumerID: "worker"})
 	if err != nil || len(claims) != 1 {
 		t.Fatalf("claims %+v: %v", claims, err)
 	}
@@ -168,11 +168,10 @@ type expireBeforeRelease struct {
 }
 
 func (q expireBeforeRelease) Release(ctx context.Context, id, owner string, opts mq.ReleaseOptions) error {
-	if _, err := q.repo.db.ExecContext(ctx, `UPDATE mq_tasks SET lease_until = clock_timestamp() - interval '1 second',
-		expires_at = clock_timestamp() - interval '1 second' WHERE id = $1`, id); err != nil {
+	if err := q.repo.db.QueryRowContext(ctx, `UPDATE mq_tasks SET lease_until = clock_timestamp() - interval '1 second',
+		expires_at = clock_timestamp() - interval '1 second' WHERE id = $1 RETURNING clock_timestamp()`, id).Scan(&opts.Now); err != nil {
 		return err
 	}
-	opts.Now = time.Now()
 	return q.TaskStore.Release(ctx, id, owner, opts)
 }
 
@@ -184,7 +183,7 @@ func TestPostgresFinalizerReportsExpiredClaimAndHonorsCancellation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	claims, err := first.ReserveFenced(ctx, mq.ReserveOptions{Limit: 1, ConsumerID: "worker"})
+	claims, err := first.ReserveFenced(ctx, mq.ReserveOptions{Now: postgresClaimTime(t, db), Limit: 1, ConsumerID: "worker"})
 	if err != nil || len(claims) != 1 {
 		t.Fatalf("claims %+v: %v", claims, err)
 	}
@@ -197,7 +196,7 @@ func TestPostgresFinalizerReportsExpiredClaimAndHonorsCancellation(t *testing.T)
 	if !errors.Is(err, mq.ErrLeaseLost) {
 		t.Fatalf("expired release: %v", err)
 	}
-	if changed, err := repo.expireLeasesWithoutFinalization(ctx, 128, time.Now()); err != nil || changed != 0 {
+	if changed, err := repo.expireLeasesWithoutFinalization(ctx, 128, postgresClaimTime(t, db)); err != nil || changed != 0 {
 		t.Fatalf("expiry touched pending confirmation: %d %v", changed, err)
 	}
 	if err := repo.cancelRun(ctx, "tenant", id); err != nil {
