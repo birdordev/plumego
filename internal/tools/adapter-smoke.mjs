@@ -1,4 +1,5 @@
 // Keep all business code in the external module. Only test assembly varies.
+import { contracts, verifyContracts } from './adapter-contract.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -24,7 +25,7 @@ try {
   copyFileSync(join(sql, 'go.sum'), join(dir, 'go.sum'))
   delete env.BROKEN_ADAPTER
   delete env.BROKEN_DEDUPE
-  for (const file of ['service.go', 'provider_test.go', 'discovery_test.go', 'dedupe_test.go', 'drain_test.go']) {
+  for (const file of ['service.go', 'provider_test.go', 'discovery_test.go', 'dedupe_test.go', 'drain_test.go', 'reliability_test.go']) {
     copyFileSync(join(fixtures, file + '.txt'), join(dir, file))
   }
   const business = () => readFileSync(join(dir, 'service.go'))
@@ -33,12 +34,9 @@ try {
   run('mod', 'download', modulePath)
   verifySelection(JSON.parse(run('list', '-m', '-json', modulePath)), version)
   const args = ['test', '-mod=readonly', '-race', '-count=1', '-timeout=30s', '-v']
-  const passed = run(...args)
-  console.log(passed)
+  const checks = verifyContracts(run(...args, '-json'), contracts.local)
   const drains = ['complete', 'cancelled']
-  for (const mode of drains) assert.ok(passed.includes('--- PASS: TestStreamDrain/' + mode + ' ('))
   const backends = ['kv', 'sql']
-  for (const backend of backends) assert.ok(passed.includes('--- PASS: TestCompletion/' + backend + ' ('))
   const reject = (test, flag, message) => {
     const probe = spawnSync('go', [...args, '-run=' + test], {
       cwd: dir, env: { ...env, [flag]: '1' }, encoding: 'utf8',
@@ -49,7 +47,8 @@ try {
   reject('^TestDiscovery$', 'BROKEN_ADAPTER', 'revoked backend still reachable')
   reject('^TestCompletion$/^kv$', 'BROKEN_DEDUPE', 'canceled completion accepted')
   assert.deepEqual(initial, business())
-  console.log(JSON.stringify({ commit, version, scenario: 'archive', changedBusinessFiles: 0,
+  assert.equal(cleanHead(), commit)
+  console.log(JSON.stringify({ checks, commit, version, scenario: 'archive', changedBusinessFiles: 0,
     assembly: 'dedupe_test.go', sqlite: driver.Version, backends, drains, rejectedBrokenAdapter: true,
     rejectedIgnoredCancellation: true }))
 } finally {

@@ -1,4 +1,5 @@
 // Reuse local consumers' locked driver versions in a disposable module.
+import { contracts, verifyContracts } from './adapter-contract.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -28,10 +29,12 @@ function check(driver, image, port, path, env) {
     docker('exec', id, 'sh', '-ec', 'for i in $(seq 1 120); do ' + ready + ' >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1')
     const dsn = pg ? 'postgres://postgres:' + password + '@' + host + '/postgres?sslmode=disable&timezone=Asia%2FTokyo'
       : 'root:' + password + '@tcp(' + host + ')/consumer?parseTime=true&loc=UTC'
-    execFileSync('go', ['test', '-mod=readonly', '-race', '-count=1', '-timeout=60s', '-v', '.'], {
-      cwd: dir, env: { ...env, DRIVER: driver, TEST_DSN: dsn }, stdio: 'inherit',
+    const output = execFileSync('go', ['test', '-mod=readonly', '-race', '-count=1', '-timeout=60s', '-json', '.'], {
+      cwd: dir, env: { ...env, DRIVER: driver, TEST_DSN: dsn }, encoding: 'utf8',
     })
-    console.log(JSON.stringify({ driver, image, commit, passed: true }))
+    const checks = verifyContracts(output, contracts.database)
+    assert.equal(cleanHead(), commit)
+    console.log(JSON.stringify({ driver, image, commit, checks, passed: true }))
   } finally {
     docker('stop', id)
   }
@@ -54,7 +57,9 @@ try {
   }
   writeFileSync(join(dir, 'go.mod'), mod)
   writeFileSync(join(dir, 'go.sum'), sums)
-  writeFileSync(join(dir, 'dialect_test.go'), read(join(root, 'internal/tools/testdata/consumer/dialect_test.go.txt')))
+  for (const name of ['dialect_test.go', 'reliability_test.go']) {
+    writeFileSync(join(dir, name), read(join(root, 'internal/tools/testdata/consumer', name + '.txt')))
+  }
   execFileSync('go', ['test', '-mod=mod', '-race', '-run=^$', '.'], { cwd: dir, env, stdio: 'inherit' })
   verifySelection(JSON.parse(execFileSync('go', ['list', '-m', '-json', modulePath], { cwd: dir, env })), version)
   check('pgx', 'postgres:17-alpine', 5432, '/var/lib/postgresql/data', env)

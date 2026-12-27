@@ -1,0 +1,109 @@
+package consumer
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	idem "github.com/birdordev/plumego/x/data/idempotency"
+	"github.com/birdordev/plumego/x/messaging/mq"
+)
+
+// The same contract runs against separate wrappers or independent connections.
+func checkClaims(t *testing.T, a, b idem.ClaimStore, now *time.Time) {
+	t.Helper()
+	ctx := t.Context()
+	for _, hash := range []string{"original", "replacement"} {
+		r := idem.Record{Key: "order-" + hash, RequestHash: "original", ExpiresAt: now.Add(time.Minute)}
+		first, ok, err := a.Acquire(ctx, r)
+		if err != nil || !ok {
+			t.Fatal("first claim", err)
+		}
+		if _, won, err := b.Acquire(ctx, r); won || err != nil {
+			t.Fatal("duplicate claim", err)
+		}
+		*now = r.ExpiresAt
+		r.ExpiresAt = now.Add(time.Hour)
+		r.RequestHash = hash
+		next, ok, err := b.Acquire(ctx, r)
+		if err != nil || !ok {
+			t.Fatal("replacement claim", err)
+		}
+		if err := a.CompleteClaim(ctx, first, []byte("old")); !errors.Is(err, idem.ErrNotFound) {
+			t.Fatal("late completion accepted", err)
+		}
+		if err := a.ReleaseClaim(ctx, first); !errors.Is(err, idem.ErrNotFound) {
+			t.Fatal("late release accepted", err)
+		}
+		if err := b.CompleteClaim(ctx, next, []byte("winner")); err != nil {
+			t.Fatal(err)
+		}
+		got, found, err := a.Get(ctx, r.Key)
+		if err != nil || !found || got.Status != idem.StatusCompleted || got.RequestHash != hash || string(got.Response) != "winner" {
+			t.Fatal("invalid replay", err)
+		}
+	}
+}
+
+func checkLeases(t *testing.T, a, b mq.TaskStore) {
+	t.Helper()
+	ctx := t.Context()
+	now := time.Date(2026, 4, 5, 6, 7, 8, 0, time.UTC)
+	q := mq.NewTaskQueue(a, mq.WithQueueNowFunc(func() time.Time { return now }))
+	if err := q.Enqueue(ctx, mq.Task{ID: "job", Topic: "jobs", Payload: []byte("work")}, mq.EnqueueOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	reserve := func(s mq.TaskStore, at time.Time) ([]mq.Task, error) {
+		return mq.NewTaskQueue(s).ReserveFenced(ctx, mq.ReserveOptions{ConsumerID: "same", Limit: 1, Now: at, Lease: time.Minute})
+	}
+	initial, err := reserve(a, now)
+	if err != nil || len(initial) != 1 {
+		t.Fatal("initial lease", err)
+	}
+	first := initial[0]
+	if err := a.ExtendLease(ctx, first.ID, first.LeaseOwner, time.Minute, now.Add(30*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := reserve(b, first.LeaseUntil); err != nil || len(got) != 0 {
+		t.Fatal("renewed lease stolen", err)
+	}
+	expiry := now.Add(90 * time.Second)
+	if err := a.Ack(ctx, first.ID, first.LeaseOwner, expiry); !errors.Is(err, mq.ErrLeaseLost) {
+		t.Fatal("expired ack accepted", err)
+	}
+	// Stop renewing, then race a restarted consumer against a second instance.
+	type result struct {
+		tasks []mq.Task
+		err   error
+	}
+	results := make(chan result, 2)
+	start := make(chan struct{})
+	for _, s := range []mq.TaskStore{a, b} {
+		go func() { <-start; tasks, err := reserve(s, expiry); results <- result{tasks, err} }()
+	}
+	close(start)
+	left, right := <-results, <-results
+	if left.err != nil || right.err != nil || len(left.tasks)+len(right.tasks) != 1 {
+		t.Fatal("expected one takeover", left.err, right.err)
+	}
+	winner := append(left.tasks, right.tasks...)[0]
+	if winner.LeaseOwner == first.LeaseOwner || winner.Attempts != 2 || winner.ID != first.ID {
+		t.Fatal("invalid recovery")
+	}
+	for _, err := range []error{
+		a.ExtendLease(ctx, first.ID, first.LeaseOwner, time.Hour, now),
+		a.Release(ctx, first.ID, first.LeaseOwner, mq.ReleaseOptions{Now: now}),
+		a.MoveToDLQ(ctx, first.ID, first.LeaseOwner, "stale", now),
+		a.Ack(ctx, first.ID, first.LeaseOwner, now),
+	} {
+		if !errors.Is(err, mq.ErrLeaseLost) {
+			t.Fatal("stale mutation", err)
+		}
+	}
+	if err := b.Ack(ctx, winner.ID, winner.LeaseOwner, expiry); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := reserve(a, winner.LeaseUntil); err != nil || len(got) != 0 {
+		t.Fatal("acknowledged task replayed", err)
+	}
+}

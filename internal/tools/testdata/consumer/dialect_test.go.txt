@@ -13,6 +13,7 @@ import (
 
 	idem "github.com/birdordev/plumego/x/data/idempotency"
 	"github.com/birdordev/plumego/x/messaging/mq"
+	"github.com/birdordev/plumego/x/messaging/mq/store"
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -258,4 +259,25 @@ func postgresBinds(query string) string {
 		query = strings.Replace(query, "?", fmt.Sprintf("$%d", i), 1)
 	}
 	return query
+}
+
+func TestSQLContracts(t *testing.T) {
+	a, b := connect(t), connect(t)
+	cfg, ddl := dialectConfig()
+	cfg.Table = "contract_claims"
+	if _, err := a.ExecContext(t.Context(), fmt.Sprintf(ddl, cfg.Table, "")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 4, 5, 6, 7, 8, 0, time.UTC)
+	cfg.Now = func() time.Time { return now }
+	checkClaims(t, idem.NewSQLStore(a, cfg), idem.NewSQLStore(b, cfg), &now)
+	tasks := "CREATE TABLE mq_tasks (id VARCHAR(80) PRIMARY KEY, topic VARCHAR(80), tenant_id VARCHAR(80), payload BYTEA, meta TEXT, priority INTEGER, dedupe_key VARCHAR(80), status VARCHAR(20), attempts INTEGER, max_attempts INTEGER, available_at TIMESTAMPTZ, lease_owner VARCHAR(128), lease_until TIMESTAMPTZ, expires_at TIMESTAMPTZ, last_error TEXT, last_error_at TIMESTAMPTZ, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)"
+	if cfg.Dialect == idem.DialectMySQL {
+		tasks = strings.NewReplacer("TIMESTAMPTZ", "DATETIME(6)", "BYTEA", "BLOB").Replace(tasks)
+	}
+	if _, err := a.ExecContext(t.Context(), tasks); err != nil {
+		t.Fatal(err)
+	}
+	opts := store.SQLConfig{Dialect: store.Dialect(cfg.Dialect)}
+	checkLeases(t, store.NewSQL(a, opts), store.NewSQL(b, opts))
 }

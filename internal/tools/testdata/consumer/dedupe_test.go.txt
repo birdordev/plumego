@@ -158,3 +158,16 @@ func deliverOrders(t *testing.T, d mq.TaskDeduper, want int) {
 		t.Fatalf("queue did not settle: %+v, %v", stats, err)
 	}
 }
+
+func TestLocalContracts(t *testing.T) {
+	now := time.Now().UTC()
+	cfg := idempotency.KVConfig{Now: func() time.Time { return now }}
+	base, err := kvstore.NewKVStore(kvstore.DefaultConfig(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.Close()
+	checkClaims(t, idempotency.NewKVStore(base, cfg), idempotency.NewKVStore(base, cfg), &now)
+	s := store.NewMemory(store.MemConfig{})
+	checkLeases(t, s, s)
+}
