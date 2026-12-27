@@ -33,6 +33,14 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		"CREATE TABLE IF NOT EXISTS cancellation_audit (org TEXT, id INTEGER, actor TEXT NOT NULL, at_time TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(org,id))",
 		"CREATE TABLE IF NOT EXISTS cancellation_outbox (org TEXT NOT NULL, id INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, delivered INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(org,id))",
 		"CREATE INDEX IF NOT EXISTS pending_cancellations ON cancellation_outbox(delivered,org,id)",
+		`CREATE TABLE IF NOT EXISTS cancellation_failures (
+			org TEXT NOT NULL, id INTEGER NOT NULL, failures INTEGER NOT NULL,
+			stage TEXT NOT NULL CHECK(stage IN ('receipt','ack')), retry_at_ms INTEGER NOT NULL,
+			PRIMARY KEY(org,id))`,
+		`CREATE TRIGGER IF NOT EXISTS clear_delivery_failure AFTER UPDATE OF delivered ON cancellation_outbox
+			WHEN NEW.delivered=1 BEGIN
+			DELETE FROM cancellation_failures WHERE org=NEW.org AND id=NEW.id;
+			END`,
 		"CREATE TABLE IF NOT EXISTS cancellation_receipts (org TEXT NOT NULL, id INTEGER NOT NULL, received_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(org,id))",
 	} {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {

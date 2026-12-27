@@ -59,6 +59,14 @@ func run() error {
 	if path == "" {
 		path = ":memory:"
 	}
+	// Allow short writer conflicts with another process using this file.
+	if path != ":memory:" {
+		separator := "?"
+		if strings.Contains(path, "?") {
+			separator = "&"
+		}
+		path += separator + "_pragma=busy_timeout(1000)"
+	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return err
