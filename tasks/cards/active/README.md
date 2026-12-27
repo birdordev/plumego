@@ -44,8 +44,6 @@ The active queue is an execution surface, not an archive.
 
 ## Active Queue
 
-按[框架完整度与可扩展性计划 F9–F12](../../framework-completeness-f9-f12.md)继续执行 F9。
-
-1. P1 · [2164 — 空文本增量不应完成订单摘要](2164-summary-empty-delta.md)
+F9 的 2161–2164 已归档。下一步按[框架完整度与可扩展性计划 F9–F12](../../framework-completeness-f9-f12.md)核对 F10 任务去重适配器和消费者语义，再拆分执行卡。
 
 2148–2160 已归档，见 [F5–F8 验收记录](../../framework-completeness-next.md#4-验收记录)。

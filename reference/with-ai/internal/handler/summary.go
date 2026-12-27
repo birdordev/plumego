@@ -115,8 +115,12 @@ func (h *Summary) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	controller := http.NewResponseController(w)
-	for ctx.Err() == nil {
-		chunk, err := stream.Next()
+	for {
+		var chunk *provider.StreamChunk
+		err := ctx.Err()
+		if err == nil {
+			chunk, err = stream.Next()
+		}
 		if err == io.EOF && wrote && ctx.Err() == nil {
 			success = true
 			w.Header().Set("Summary-Status", "complete")
@@ -134,11 +138,11 @@ func (h *Summary) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		if chunk.Delta == nil || chunk.Delta.Type != provider.ContentTypeText {
+		if chunk.Delta == nil || chunk.Delta.Type != provider.ContentTypeText || chunk.Delta.Text == "" {
 			continue
 		}
 		wrote = true
-		if _, err := io.WriteString(w, chunk.Delta.Text); err != nil {
+		if n, err := io.WriteString(w, chunk.Delta.Text); err != nil || n != len(chunk.Delta.Text) {
 			return
 		}
 		if err := controller.Flush(); err != nil {

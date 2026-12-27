@@ -2,14 +2,107 @@ package handler
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 
 	"github.com/birdordev/plumego/x/ai/provider"
 )
+
+func TestSummaryEmptyDeltas(t *testing.T) {
+	text := func(s string) *provider.StreamChunk {
+		return &provider.StreamChunk{Delta: &provider.ContentDelta{Type: provider.ContentTypeText, Text: s}}
+	}
+	tool := text("")
+	tool.Delta.ToolUse = &provider.ToolUse{}
+	for _, tc := range []struct {
+		name          string
+		chunks        []*provider.StreamChunk
+		code          int
+		body, trailer string
+	}{
+		{"no chunks", nil, 503, "", ""},
+		{"empty only", []*provider.StreamChunk{text("")}, 503, "", ""},
+		{"empty then text", []*provider.StreamChunk{text(""), text(" "), text("open"), text("")}, 200, " open", "complete"},
+		{"empty tool before text", []*provider.StreamChunk{tool, text("open")}, 503, "", ""},
+		{"tool after text", []*provider.StreamChunk{text("open"), text(""), tool}, 200, "open", "failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewSummary(1)
+			mock := provider.NewMockProvider("orders")
+			mock.SetStreamChunks(tc.chunks)
+			h.open = mock.CompleteStream
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/", nil))
+			res := w.Result()
+			if w.Code != tc.code || res.Trailer.Get("Summary-Status") != tc.trailer {
+				t.Fatalf("status %d, trailer %v", w.Code, res.Trailer)
+			}
+			if tc.body == "" {
+				if w.Flushed || res.Header.Get("Trailer") != "" || !strings.Contains(w.Body.String(), "summary unavailable") {
+					t.Fatalf("expected an unflushed error response: %v %q", res.Header, w.Body)
+				}
+			} else if !w.Flushed || w.Body.String() != tc.body {
+				t.Fatalf("stream body %q, flushed %t", w.Body, w.Flushed)
+			}
+			checkSummaryUsage(t, h, tc.trailer == "complete")
+		})
+	}
+}
+
+func checkSummaryUsage(t *testing.T, h *Summary, success bool) {
+	t.Helper()
+	var completed int64
+	if success {
+		completed = 1
+	}
+	if h.remaining.Load() != 0 || h.completed.Load() != completed || h.failed.Load() != 1-completed {
+		t.Fatalf("remaining=%d completed=%d failed=%d", h.remaining.Load(), h.completed.Load(), h.failed.Load())
+	}
+}
+
+type emptyDeltaTimeout struct{}
+
+func (emptyDeltaTimeout) RoundTrip(req *http.Request) (*http.Response, error) {
+	defer req.Body.Close()
+	const event = "event: content_block_delta\n" +
+		`data: {"type":"content_block_delta","delta":{"type":"text_delta","text":""}}` + "\n\n"
+	body := io.MultiReader(strings.NewReader(event), iotest.ErrReader(context.DeadlineExceeded))
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body)}, nil
+}
+
+func TestSummaryEmptyDeltaThenTimeout(t *testing.T) {
+	h := NewSummary(1)
+	client := &http.Client{Transport: emptyDeltaTimeout{}}
+	h.open = provider.NewClaudeProvider("", provider.WithClaudeHTTPClient(client)).CompleteStream
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/", nil))
+	if w.Code != http.StatusGatewayTimeout || w.Flushed || w.Result().Header.Get("Trailer") != "" ||
+		!strings.Contains(w.Body.String(), "summary unavailable") {
+		t.Fatalf("expected timeout before commitment: %d %v %q", w.Code, w.Header(), w.Body)
+	}
+	checkSummaryUsage(t, h, false)
+}
+
+type shortSummaryWriter struct{ *httptest.ResponseRecorder }
+
+func (w shortSummaryWriter) WriteString(s string) (int, error) {
+	return w.ResponseRecorder.WriteString(s[:1])
+}
+
+func TestSummaryShortWriteCannotComplete(t *testing.T) {
+	h := NewSummary(1)
+	w := shortSummaryWriter{httptest.NewRecorder()}
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/", nil))
+	if w.Body.String() != "O" || w.Result().Trailer.Get("Summary-Status") != "failed" {
+		t.Fatalf("unexpected partial summary: %q, %v", w.Body, w.Header())
+	}
+	checkSummaryUsage(t, h, false)
+}
 
 func TestSummaryBudgetAndTimeout(t *testing.T) {
 	h := NewSummary(2)
@@ -50,6 +143,7 @@ func TestSummaryCancellation(t *testing.T) {
 	<-entered
 	cancel()
 	<-done
+	checkSummaryUsage(t, h, false)
 	if _, err := NewAIHandler(discardLogger()).Tools.Execute(t.Context(), "calculator", map[string]any{"expression": "1+1"}); err == nil {
 		t.Fatal("calculator must remain denied")
 	}
