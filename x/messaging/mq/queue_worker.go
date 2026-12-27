@@ -322,7 +322,8 @@ func (w *Worker) handleTask(task Task) {
 		return
 	}
 
-	if w.ackDuplicate(task) {
+	key, proceed := w.checkCompletion(task)
+	if !proceed {
 		return
 	}
 	totalDeadline := workerDeadline(task.CreatedAt, w.config.MaxTaskAge)
@@ -349,30 +350,44 @@ func (w *Worker) handleTask(task Task) {
 	if !w.confirmClaim(&task) || w.rejectExpired(task, totalDeadline, queueDeadline) {
 		return
 	}
-	w.executeClaim(task, handler, totalDeadline)
+	w.executeClaim(task, handler, totalDeadline, key)
 }
 
-func (w *Worker) ackDuplicate(task Task) bool {
+// Resolve the key once per claim, before the handler can mutate task metadata.
+func (w *Worker) checkCompletion(task Task) (string, bool) {
 	if w.config.Deduper == nil {
-		return false
+		return "", true
 	}
 	key := w.dedupeKey(task)
 	if key == "" {
-		return false
+		w.reportDedupeError(w.runCtx, task, ErrInvalidConfig)
+		w.deadLetter(task, "invalid task completion key")
+		return "", false
 	}
 	ctx, cancel := context.WithTimeout(w.runCtx, w.config.ShutdownTimeout)
 	completed, err := w.config.Deduper.IsCompleted(ctx, key)
+	if err == nil {
+		err = ctx.Err()
+	}
 	cancel()
 	if err != nil {
-		if w.config.DedupeErrorHook != nil {
-			w.config.DedupeErrorHook(context.Background(), task, err)
+		w.reportDedupeError(w.runCtx, task, err)
+		if w.runCtx.Err() == nil {
+			w.failTask(task, err)
 		}
-		return false
+		return "", false
 	}
 	if completed {
-		w.ackTask(task, false)
+		w.ackTask(task, "")
+		return "", false
 	}
-	return completed
+	return key, true
+}
+
+func (w *Worker) reportDedupeError(ctx context.Context, task Task, err error) {
+	if hook := w.config.DedupeErrorHook; hook != nil {
+		hook(ctx, task, err)
+	}
 }
 
 func (w *Worker) rejectExpired(task Task, totalDeadline, queueDeadline time.Time) bool {
@@ -388,7 +403,7 @@ func (w *Worker) rejectExpired(task Task, totalDeadline, queueDeadline time.Time
 	return false
 }
 
-func (w *Worker) executeClaim(task Task, handler TaskHandler, totalDeadline time.Time) {
+func (w *Worker) executeClaim(task Task, handler TaskHandler, totalDeadline time.Time, key string) {
 	deadline := totalDeadline
 	if w.config.TaskTimeout > 0 {
 		candidate := time.Now().Add(w.config.TaskTimeout)
@@ -445,7 +460,7 @@ func (w *Worker) executeClaim(task Task, handler TaskHandler, totalDeadline time
 		err = context.DeadlineExceeded
 	}
 	if err == nil {
-		w.ackTask(task, true)
+		w.ackTask(task, key)
 		return
 	}
 
@@ -541,11 +556,22 @@ func (w *Worker) deadLetter(task Task, reason string) {
 	})
 }
 
-func (w *Worker) ackTask(task Task, markCompleted bool) {
+func (w *Worker) ackTask(task Task, key string) {
 	ctx, cancel := context.WithTimeout(w.runCtx, w.config.ShutdownTimeout)
 	defer cancel()
-	if markCompleted {
-		w.markDeduped(ctx, task)
+	if key != "" {
+		err := w.config.Deduper.MarkCompleted(ctx, key, w.config.DedupeTTL)
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err != nil {
+			w.reportDedupeError(ctx, task, err)
+			// The handler already succeeded. Reconcile the receipt before replay.
+			if w.runCtx.Err() == nil {
+				w.deadLetter(task, "task completion unconfirmed")
+			}
+			return
+		}
 	}
 	w.finalizeTask(ctx, task, "ack", func() error {
 		return w.queue.Ack(ctx, task.ID, task.LeaseOwner, time.Now())
@@ -846,21 +872,6 @@ func (w *Worker) forceStop(ctx context.Context) error {
 		cancel()
 	}
 	return w.releaseInflight(ctx)
-}
-
-func (w *Worker) markDeduped(ctx context.Context, task Task) {
-	if w.config.Deduper == nil {
-		return
-	}
-	key := w.dedupeKey(task)
-	if key == "" {
-		return
-	}
-	if err := w.config.Deduper.MarkCompleted(ctx, key, w.config.DedupeTTL); err != nil {
-		if w.config.DedupeErrorHook != nil {
-			w.config.DedupeErrorHook(ctx, task, err)
-		}
-	}
 }
 
 func (w *Worker) dedupeKey(task Task) string {
