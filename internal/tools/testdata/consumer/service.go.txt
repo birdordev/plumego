@@ -9,6 +9,7 @@ import (
 
 	"github.com/birdordev/plumego/x/ai/provider"
 	"github.com/birdordev/plumego/x/gateway"
+	"github.com/birdordev/plumego/x/messaging/mq"
 )
 
 func routes(sd gateway.ServiceDiscovery) (*http.ServeMux, *gateway.Proxy, error) {
@@ -51,4 +52,14 @@ func answer(ctx context.Context, p provider.Provider, progress func()) (string, 
 			progress()
 		}
 	}
+}
+
+// The application only knows the queue and completion contracts.
+func orderWorker(q *mq.TaskQueue, d mq.TaskDeduper, deliver mq.TaskHandler) *mq.Worker {
+	w := mq.NewWorker(q, mq.WorkerConfig{
+		Deduper:       d,
+		DedupeKeyFunc: func(task mq.Task) string { return task.Meta["order"] },
+	})
+	w.Register("orders", deliver)
+	return w
 }

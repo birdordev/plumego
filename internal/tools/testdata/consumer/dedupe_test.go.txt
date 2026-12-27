@@ -1,0 +1,160 @@
+package consumer
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/birdordev/plumego/store/kv"
+	"github.com/birdordev/plumego/x/data/idempotency"
+	"github.com/birdordev/plumego/x/messaging/mq"
+	"github.com/birdordev/plumego/x/messaging/mq/store"
+	_ "modernc.org/sqlite"
+)
+
+type openCompletion func(*testing.T, string) (mq.TaskDeduper, func() error)
+
+func openKV(t *testing.T, dir string) (mq.TaskDeduper, func() error) {
+	t.Helper()
+	db, err := kvstore.NewKVStore(kvstore.DefaultConfig(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mq.NewKVDeduper(db, mq.KVDeduperConfig{Prefix: " orders ", DefaultTTL: time.Minute}), db.Close
+}
+
+func openSQL(t *testing.T, dir string) (mq.TaskDeduper, func() error) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "orders.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.ExecContext(t.Context(), `CREATE TABLE IF NOT EXISTS idempotency_keys (
+		key TEXT PRIMARY KEY, request_hash TEXT, status TEXT, response BLOB,
+		created_at TIMESTAMP, updated_at TIMESTAMP, expires_at TIMESTAMP)`); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	// Exercise question-mark placeholders with the existing SQLite driver.
+	return mq.NewSQLDeduper(db, mq.SQLDeduperConfig{
+		Dialect: idempotency.DialectMySQL, Prefix: "orders:", DefaultTTL: time.Minute,
+	}), db.Close
+}
+
+type ignoresCancellation struct{ mq.TaskDeduper }
+
+func (d ignoresCancellation) MarkCompleted(ctx context.Context, key string, ttl time.Duration) error {
+	return d.TaskDeduper.MarkCompleted(context.WithoutCancel(ctx), key, ttl)
+}
+
+func TestCompletion(t *testing.T) {
+	for name, open := range map[string]openCompletion{"kv": openKV, "sql": openSQL} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				d, closeDB := open(t, dir)
+				defer func() {
+					if err := closeDB(); err != nil {
+						t.Error(err)
+					}
+				}()
+				if os.Getenv("BROKEN_DEDUPE") == "1" {
+					d = ignoresCancellation{d}
+				}
+				checkCancellation(t, d)
+				checkWindow(t, d)
+				deliverOrders(t, d, 2)
+				if err := closeDB(); err != nil {
+					t.Fatal(err)
+				}
+				if ok, err := d.IsCompleted(t.Context(), "one"); ok || err == nil {
+					t.Fatal("closed lookup reported success")
+				}
+				if err := d.MarkCompleted(t.Context(), "one", 0); err == nil {
+					t.Fatal("closed write reported success")
+				}
+				d, closeDB = open(t, dir)
+				requireCompletion(t, d, true)
+				deliverOrders(t, d, 0)
+			})
+		})
+	}
+}
+
+func checkCancellation(t *testing.T, d mq.TaskDeduper) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if ok, err := d.IsCompleted(ctx, "one"); ok || !errors.Is(err, context.Canceled) {
+		t.Fatal("canceled lookup ignored")
+	}
+	if err := d.MarkCompleted(ctx, "one", 0); !errors.Is(err, context.Canceled) {
+		t.Fatal("canceled completion accepted")
+	}
+	requireCompletion(t, d, false)
+}
+
+func requireCompletion(t *testing.T, d mq.TaskDeduper, want bool) {
+	t.Helper()
+	if got, err := d.IsCompleted(t.Context(), "one"); got != want || err != nil {
+		t.Fatalf("completion=%v, want %v, error=%v", got, want, err)
+	}
+}
+
+func checkWindow(t *testing.T, d mq.TaskDeduper) {
+	t.Helper()
+	ctx := t.Context()
+	if ok, err := d.IsCompleted(ctx, " "); ok || !errors.Is(err, mq.ErrInvalidConfig) {
+		t.Fatal("blank lookup accepted")
+	}
+	if err := d.MarkCompleted(ctx, " ", 0); !errors.Is(err, mq.ErrInvalidConfig) {
+		t.Fatal("blank mark accepted")
+	}
+	if err := d.MarkCompleted(ctx, " one ", 0); err != nil {
+		t.Fatal(err)
+	}
+	<-time.After(30 * time.Second)
+	if err := d.MarkCompleted(ctx, "one", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	requireCompletion(t, d, true)
+	<-time.After(30 * time.Second)
+	requireCompletion(t, d, false)
+	if err := d.MarkCompleted(ctx, "one", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	requireCompletion(t, d, true)
+}
+
+func deliverOrders(t *testing.T, d mq.TaskDeduper, want int) {
+	t.Helper()
+	q := mq.NewTaskQueue(store.NewMemory(store.MemConfig{}))
+	for id, tenant := range map[string]string{"a": "east", "b": "west", "retry": "east"} {
+		task := mq.Task{ID: id, TenantID: tenant, Topic: "orders", Meta: map[string]string{"order": "shared"}}
+		if err := q.Enqueue(t.Context(), task, mq.EnqueueOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	receipts := map[string]int{}
+	w := orderWorker(q, d, func(_ context.Context, task mq.Task) error {
+		receipts[task.TenantID]++
+		return nil
+	})
+	w.Start(t.Context())
+	synctest.Wait()
+	if err := w.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(receipts) != want || receipts["east"]+receipts["west"] != want {
+		t.Fatalf("unexpected delivery count: %v", receipts)
+	}
+	if stats, err := q.Stats(t.Context()); err != nil || stats != (mq.Stats{}) {
+		t.Fatalf("queue did not settle: %+v, %v", stats, err)
+	}
+}
