@@ -1,8 +1,9 @@
-import { consumerStage } from './local-module.mjs'
+import { beginStage, consumerStage, selectCandidate } from './local-module.mjs'
 import { createHash, randomBytes } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
-import { readFileSync, writeFileSync, writeSync, mkdtempSync, rmSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
@@ -13,9 +14,17 @@ assert.ok(process.argv[2], 'Specify the standalone Cloud Manager repository')
 const repo = resolve(process.argv[2])
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const framework = 'github.com/birdordev/plumego'
-const cwd = mkdtempSync('/tmp/plumego-cloud-')
+const cwd = mkdtempSync(join(tmpdir(), 'plumego-cloud-'))
 const { PATH, HOME, USER } = process.env
 const env = { PATH, HOME, USER, GOMAXPROCS: process.env.GOMAXPROCS, GOPROXY: process.env.GOPROXY, npm_config_audit: 'false', GOWORK: 'off', AWS_EC2_METADATA_DISABLED: 'true' }
+for (const key of ['TMPDIR', 'GOTMPDIR', 'npm_config_offline']) {
+  if (process.env[key]) env[key] = process.env[key]
+}
+if (process.env.PLUMEGO_UPGRADE_ARCHIVE) {
+  for (const key of ['GOMODCACHE', 'GOENV', 'GOFLAGS', 'GOTOOLCHAIN', 'GOVCS', 'GONOPROXY', 'GOSUMDB']) {
+    env[key] = process.env[key]
+  }
+}
 function run(cmd, ...args) {
   return execFileSync(cmd, args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim()
 }
@@ -96,7 +105,7 @@ try {
   function sql(statement) {
     return run('docker', 'exec', container, 'psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-Atc', statement)
   }
-  const record = stage => {
+  const record = (stage, finish) => {
     assert.equal(sql("SELECT count(*) FROM cmp_tenants WHERE tenant_id='upgrade-check'"), '1')
     if (stage === 'candidate') {
       sql("INSERT INTO cmp_projects(tenant_id,project_id) VALUES ('upgrade-check','after')")
@@ -105,12 +114,13 @@ try {
       assert.equal(sql("SELECT project_id FROM cmp_projects WHERE tenant_id='upgrade-check' AND project_id='after'"), 'after')
     }
     const evidence = consumerStage(cwd, stage, pin, commit, 'project-postgres', env)
-    if (process.env.PLUMEGO_UPGRADE_FD === '3') writeSync(3, JSON.stringify(evidence) + '\n')
+    finish(evidence)
   }
   console.log({ commit, pin, candidate: run('git', '-C', root, 'rev-parse', 'HEAD') + (process.env.PLUMEGO_UPGRADE_SNAPSHOT ? ' snapshot' : ' + working tree') })
   console.log('Build the console')
   run('make', 'console')
   rmSync(cwd + '/app/handlers/console/web/node_modules', { recursive: true, force: true })
+  const baseline = beginStage('baseline')
   console.log('Build the pinned version')
   run('go', 'build', '-mod=readonly', '-o', 'baseline', './cmd/cloud-manager')
   console.log('Check the temporary database')
@@ -137,24 +147,27 @@ try {
       VALUES (decode('${digest}','hex'),'upgrade-check','automation',now()+interval '30 minutes');`,
   })
   await deploy('baseline', 'baseline')
-  record('baseline')
+  record('baseline', baseline)
   const original = readFileSync(cwd + '/go.mod')
   sql('CREATE DATABASE upgrade_backup WITH TEMPLATE postgres')
   const schema = () => run('docker', 'exec', container, 'pg_dump', '--schema-only', '-U', 'postgres', 'postgres')
     .split('\n').filter(line => !line.startsWith('\\')).join('\n')
   const before = schema()
   try {
-    run('go', 'mod', 'edit', '-replace=' + framework + '=' + (process.env.PLUMEGO_UPGRADE_SNAPSHOT || root))
+    const candidate = beginStage('candidate')
+    selectCandidate((...args) => run('go', ...args))
     run('go', 'build', '-mod=readonly', '-o', 'candidate', './cmd/cloud-manager')
     run('./candidate', 'migrate')
     assert.ok(before === schema(), 'Schema change requires separate rollback review')
     await deploy('candidate', 'candidate')
-    record('candidate')
+    record('candidate', candidate)
+    const missing = beginStage('missing-database')
     await deploy('candidate', 'Missing database', true)
-    record('missing-database')
+    record('missing-database', missing)
+    const rollback = beginStage('rollback')
     writeFileSync(cwd + '/go.mod', original)
     await deploy('baseline', 'rollback')
-    record('rollback')
+    record('rollback', rollback)
   } catch (error) {
     writeFileSync(cwd + '/go.mod', original)
     env.CLOUD_MANAGER_DATABASE_URL = env.CLOUD_MANAGER_DATABASE_URL.replace('dbname=postgres', 'dbname=upgrade_backup')

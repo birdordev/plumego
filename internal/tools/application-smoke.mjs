@@ -9,15 +9,17 @@ import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
+import { workspace } from './upgrade-workspace.mjs'
 import { cleanHead, localProxy, revision, verifyInventory, verifySelection } from './local-module.mjs'
 
 const matrix = process.argv[2] === '--matrix'
 const candidate = matrix ? cleanHead() : undefined
 const source = fileURLToPath(new URL('../../cmd/plumego/', import.meta.url))
-const root = mkdtempSync(join(tmpdir(), 'plumego-consumer-'))
+const work = matrix ? workspace('templates', 1024) : null
+const root = work?.dir ?? mkdtempSync(join(tmpdir(), 'plumego-consumer-'))
 const binary = process.argv[2] === '--binary'
 const cli = binary ? resolve(process.argv[3] || '') : join(root, 'plumego')
-const env = { ...process.env, GOWORK: 'off', GOBIN: root }
+const env = { ...process.env, ...work?.env, GOWORK: 'off', GOBIN: root }
 function run(cwd, name, ...args) {
   return execFileSync(name, args, { cwd, env, encoding: 'utf8', timeout: 180000 })
 }
@@ -203,28 +205,35 @@ try {
       cases[0].framework = revision(pin.split('-').at(-1))
       cases.push({ pin: proxy.publish(candidate), scenario: 'archive', framework: candidate })
     }
+    if (matrix) assert.equal(Object.keys(probes).length, 11, 'Review the dual-version template denominator')
     for (const { pin, scenario, framework } of cases) for (const template of Object.keys(probes)) {
+      const started = performance.now()
       const row = { template, pin, cli: version.version, commit: candidate ?? version.git_commit, cliSHA256, scenario, framework,
         platform: version.platform, go: version.go_version, request: probes[template], stages: [] }
       try {
         const result = await exercise(row)
         delete row.phase
-        console.log(JSON.stringify({ ...row, ...result, shutdown: 'clean', passed: true }))
+        console.log(JSON.stringify({ ...row, ...result, shutdown: 'clean', passed: true, status: 'passed' }))
       } catch (error) {
         failures.push(matrix ? scenario + '/' + template : template)
         row.firstFailure = row.phase
-        console.error(JSON.stringify({ ...row, passed: false }))
+        console.error(JSON.stringify({ ...row, passed: false, status: error.code === 'ENOENT' ? 'blocked' : 'failed', totalMs: Math.round(performance.now() - started) }))
         console.error(error.message)
       } finally {
         rmSync(join(root, 'sample'), { recursive: true, force: true })
         rmSync(join(root, template), { recursive: true, force: true })
       }
     }
-    console.log(JSON.stringify({ total: cases.length * Object.keys(probes).length, failures }))
+    if (matrix) {
+      assert.equal(cleanHead(), candidate)
+      assert.equal(createHash('sha256').update(readFileSync(cli)).digest('hex'), cliSHA256)
+    }
+    console.log(JSON.stringify({ total: cases.length * Object.keys(probes).length, failures, cliSHA256, commit: candidate }))
     if (failures.length) process.exitCode = 1
   }
 } finally {
-  rmSync(root, { recursive: true, force: true })
+  if (work) console.log(JSON.stringify({ commit: candidate, resources: await work.close() }))
+  else rmSync(root, { recursive: true, force: true })
 }
 
 async function exercise(row) {

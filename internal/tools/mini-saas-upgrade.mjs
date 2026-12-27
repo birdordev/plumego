@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { consumerStage } from './local-module.mjs'
-import { cpSync, renameSync, writeSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { beginStage, consumerStage, selectCandidate } from './local-module.mjs'
+import { cpSync, renameSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,7 +30,7 @@ const projectData = join(cwd, '.project-data')
 function go(...args) {
   execFileSync('go', args, { cwd, stdio: 'inherit', env: { ...process.env, GOWORK: 'off' } })
 }
-function check(stage) {
+function check(stage, finish = beginStage(stage)) {
   console.log(JSON.stringify({ stage, commit, framework, pin }))
   go('build', '-mod=readonly', './...')
   go('vet', '-mod=readonly', './...')
@@ -45,7 +45,7 @@ function check(stage) {
     event.Action === 'pass' && event.Test === 'TestUpgradeHTTP' && event.Package === 'mini-saas-api/internal/app'),
   'Missing authorized HTTP check')
   const evidence = consumerStage(cwd, stage, pin, commit, 'project-kv', process.env)
-  if (process.env.PLUMEGO_UPGRADE_FD === '3') writeSync(3, JSON.stringify(evidence) + '\n')
+  finish(evidence)
 }
 try {
   go('-C', join(root, 'cmd/plumego'), 'build', '-mod=readonly', '-o', cli, '.')
@@ -87,8 +87,9 @@ try {
   const stores = [projectData, projectData + '-http']
   for (const store of stores) cpSync(store, store + '-backup', { recursive: true })
   try {
-    go('mod', 'edit', '-replace=' + target + '=' + (process.env.PLUMEGO_UPGRADE_SNAPSHOT || root))
-    check('candidate')
+    const finish = beginStage('candidate')
+    selectCandidate(go)
+    check('candidate', finish)
     writeFileSync(mod, original)
     check('rollback')
   } catch (error) {
