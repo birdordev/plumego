@@ -26,7 +26,20 @@
 | P1 · [2163](cards/done/2163-discovery-ipv6-url.md) | Instance.URL 将裸 IPv6 拼成 `http://2001:db8::1:8080`，url.Parse 拒绝。[etcd](../x/gateway/discovery/etcd.go) 对健康实例调用该方法 | 期望 `http://[2001:db8::1]:8080`。直接方法已复现，etcd 链路须再经本地 HTTP 替身验证 |
 | P1 · [2164](cards/done/2164-summary-empty-delta.md) | [订单摘要](../reference/with-ai/internal/handler/summary.go) 用 Mock 注入单个零长度文本增量后 EOF。返回 200、正文 0 字节、尾字段 complete，完成 1、失败 0 | 在应用内定义有效摘要，保留正常空格。首字节前允许规范错误，已输出的流不得追加 JSON。通用协议仍允许空增量 |
 
-每张卡独立提交与回退。新增回归先在基线上确认失败，再修复实现。2162 要保留切片所有权测试。2164 遵循[独立应用说明](../reference/with-ai/AGENTS.md)，该目录没有 module.yaml。每张卡完成时归档并更新本页链接与[活动队列](cards/active/README.md)。
+### F9 验收记录
+
+四项均已先复现、再修复并独立提交。任务卡已从[活动队列](cards/active/README.md)归档，上表链接保留逐项验收结果。
+
+| 提交 | 可观察结果 |
+|---|---|
+| `f000969a3` · 2161 | 真实 KV 在提交时恰好到期或超期 1 纳秒，占用均返回 false 和 ErrExpired，原始键不存在。完成阶段在编码后发现过期时可匹配 ErrNotFound 和 ErrExpired，原记录字节不变。仅未设期限使用零 TTL。底层收到请求后的排队或持久化期间仍可能到期。 |
+| `ab88cbc08` · 2162 | 代理按完整快照消费。慢订阅者以前保留首个未读非空列表，恢复时也可能滞留空列表。现在仅保留最新未读状态，可跳过中间变化。快慢订阅者、撤回、恢复、独立切片、瞬时错误和并发关闭通过。 |
+| `8c35d2bf0` · 2163 | 裸 IPv6、已有方括号的地址、区域标识、IPv4 和域名可由标准库解析。etcd 本地 HTTP 替身只返回健康 IPv6 实例，未访问真实集群。 |
+| `bded1befd` · 2164 | 空增量后正常结束返回 503，首字节前超时返回 504。保留空格，短写或部分失败不报告完成。离线模拟覆盖工具拒绝、取消和租户用量。按[独立应用说明](../reference/with-ai/AGENTS.md)验证，无线上模型调用。 |
+
+在 `bded1befd` 上，使用本机缓存、`GOPROXY=off GOMAXPROCS=4 GOFLAGS=-p=2 make gates` 连续通过。根仓与 20 个参考模块耗时 111 秒，CLI 耗时 11 秒，稳定模块覆盖率 95.8%。另跑 `go test -p 1 -timeout 20s ./...` 和 `make lint`（本地缓存构建的 v2.14.0），均通过，lint 零问题。四张卡校验通过，独立应用未设 module.yaml 的提示保留。
+
+首次差异门禁检出 2161 回归测试分支过多，拆分占用和完成断言后复验通过。高负载期间还出现 CLI 命令组超时、marketplace 并发测试超时和 lint 超时。按原阈值复跑通过，未改例外清单。最终耗时包含缓存命中，不能据此推断高负载抖动已消除。
 
 ## 3. 四阶段安排
 
