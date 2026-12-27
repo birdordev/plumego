@@ -4,7 +4,7 @@ Milestone: 框架完整度 F9
 Recipe: specs/change-recipes/fix-bug.yaml
 Context Package: implementation
 Priority: P0
-State: active
+State: done
 Primary Module: x/data/idempotency
 Owned Files: x/data/idempotency/kv.go, x/data/idempotency/kv_test.go, docs/modules/x/data/idempotency/README.md
 Depends On: 无
@@ -23,7 +23,7 @@ Docs Sync: 写明调用者可判断的提交边界，以及成功之后键仍可
 
 Done Definition: 原始键、适配器读回和返回值三者一致。合法重试仅一个赢家。复核质量清单 6、22、26、28、31、32、41、47、52。单独提交可回退。
 
-Outcome: 待执行。3210332d4 上占用返回 true，随后 Get 未命中，底层 Get 成功。完成分支待验证。
+Outcome: 原实现在截止点和超期 1 纳秒都误报成功并写入。现于共享锁内编码后复核有限期限，拒绝迟到的占用和完成，原始键分别保持缺失和未变。无期限重试、并发竞争、取消及两轮模块竞态测试通过。差异门禁首次发现新测试分支过多，拆分断言后模块竞态、vet 和 make quality-check 通过。仓库级复验见 F9 汇总。
 
 ## 验证
 

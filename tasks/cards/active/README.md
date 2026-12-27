@@ -44,11 +44,10 @@ The active queue is an execution surface, not an archive.
 
 ## Active Queue
 
-下一步按[框架完整度与可扩展性计划 F9–F12](../../framework-completeness-f9-f12.md)执行。先完成 2161，其余三项可独立验收。2162 和 2163 分别更新同一篇发现文档，建议顺序合并。
+按[框架完整度与可扩展性计划 F9–F12](../../framework-completeness-f9-f12.md)继续执行 F9。
 
-1. P0 · [2161 — 阻止已到期的 KV 占用和完成写入](2161-kv-expiry-at-write.md)
-2. P1 · [2162 — 让 Consul 慢订阅者取得最新快照](2162-consul-latest-snapshot.md)
-3. P1 · [2163 — 让 etcd 发现的 IPv6 实例可被 HTTP 客户端解析](2163-discovery-ipv6-url.md)
-4. P1 · [2164 — 空文本增量不应完成订单摘要](2164-summary-empty-delta.md)
+1. P1 · [2162 — 让 Consul 慢订阅者取得最新快照](2162-consul-latest-snapshot.md)
+2. P1 · [2163 — 让 etcd 发现的 IPv6 实例可被 HTTP 客户端解析](2163-discovery-ipv6-url.md)
+3. P1 · [2164 — 空文本增量不应完成订单摘要](2164-summary-empty-delta.md)
 
 2148–2160 已归档，见 [F5–F8 验收记录](../../framework-completeness-next.md#4-验收记录)。

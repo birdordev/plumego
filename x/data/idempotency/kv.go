@@ -130,12 +130,7 @@ func (s *KVStore) PutIfAbsent(ctx context.Context, record Record) (bool, error) 
 		record.Status = StatusInProgress
 	}
 
-	data, err := json.Marshal(record)
-	if err != nil {
-		return false, err
-	}
-
-	if err := s.store.SetContext(ctx, s.key(record.Key), data, s.ttl(record)); err != nil {
+	if err := s.writeLocked(ctx, record.Key, record); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -174,12 +169,11 @@ func (s *KVStore) Complete(ctx context.Context, key string, response []byte) err
 	record.Response = response
 	record.UpdatedAt = s.now()
 
-	data, err := json.Marshal(record)
-	if err != nil {
-		return err
+	err = s.writeLocked(ctx, key, record)
+	if errors.Is(err, ErrExpired) {
+		return errors.Join(ErrNotFound, err)
 	}
-
-	return s.store.SetContext(ctx, s.key(key), data, s.ttl(record))
+	return err
 }
 
 func (s *KVStore) Delete(ctx context.Context, key string) error {
@@ -226,13 +220,19 @@ func (s *KVStore) isExpired(record Record) bool {
 	return !record.ExpiresAt.After(s.now())
 }
 
-func (s *KVStore) ttl(record Record) time.Duration {
-	if record.ExpiresAt.IsZero() {
-		return 0
+// writeLocked checks expiry after encoding. The KV engine treats a zero TTL
+// as permanent, so only an unset deadline may use it.
+func (s *KVStore) writeLocked(ctx context.Context, key string, record Record) error {
+	data, err := json.Marshal(record)
+	if err != nil {
+		return err
 	}
-	ttl := record.ExpiresAt.Sub(s.now())
-	if ttl < 0 {
-		return 0
+	var ttl time.Duration
+	if !record.ExpiresAt.IsZero() {
+		ttl = record.ExpiresAt.Sub(s.now())
+		if ttl <= 0 {
+			return ErrExpired
+		}
 	}
-	return ttl
+	return s.store.SetContext(ctx, s.key(key), data, ttl)
 }

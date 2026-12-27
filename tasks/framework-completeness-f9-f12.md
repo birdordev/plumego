@@ -1,6 +1,6 @@
 # Plumego 框架完整度与可扩展性计划 · F9–F12
 
-基线为本地提交 `3210332d4`。前置工作见 [F1–F4](framework-completeness-plan.md) 和 [F5–F8](framework-completeness-next.md#4-验收记录)。本轮为定向评估和排期，以下目标均待实施。
+基线为本地提交 `3210332d4`。前置工作见 [F1–F4](framework-completeness-plan.md) 和 [F5–F8](framework-completeness-next.md#4-验收记录)。下表保留基线观察，已验收项链接到归档卡，F10–F12 待实施。
 
 **优先确保替换实现后，业务仍能正确判断一次写入、一次投递和一次请求是否成功。** 先处理已复现的四项行为，再用同一套业务断言验证多种适配器、多个组件同时退出和旧应用跨版本运行。稳定核心保持现有边界。
 
@@ -21,7 +21,7 @@
 
 | 优先级 | 复现步骤与实际观察 | 期望结果及边界 |
 |---|---|---|
-| P0 · [2161](cards/active/2161-kv-expiry-at-write.md) | [KV](../x/data/idempotency/kv.go) 首次读时钟为 T，后续为到期点 T+1 分钟。PutIfAbsent 返回 true，紧接着 Get 未命中，底层原始键可读 | 写前已到期须报错。当前剩余时间归零后，[底层 KV](../store/kv/kv.go) 仅对正 TTL 设置物理到期时间。业务可能据成功信号执行副作用。完成分支需另测 |
+| P0 · [2161](cards/done/2161-kv-expiry-at-write.md) | [KV](../x/data/idempotency/kv.go) 首次读时钟为 T，后续为到期点 T+1 分钟。PutIfAbsent 返回 true，紧接着 Get 未命中，底层原始键可读 | 写前已到期须报错。当前剩余时间归零后，[底层 KV](../store/kv/kv.go) 仅对正 TTL 设置物理到期时间。业务可能据成功信号执行副作用。完成分支需另测 |
 | P1 · [2162](cards/active/2162-consul-latest-snapshot.md) | [Consul](../x/gateway/discovery/consul.go) 在订阅者读取前连续发布非空 A、B，只读到 A。[现有测试](../x/gateway/discovery/consul_test.go)明确保留首值 | 建议和[其他轮询实现](../x/gateway/discovery/discovery.go)对齐，保留最后一个待取快照。当前空快照已可撤回，问题局限于非空替换。先审查调用方依赖 |
 | P1 · [2163](cards/active/2163-discovery-ipv6-url.md) | Instance.URL 将裸 IPv6 拼成 `http://2001:db8::1:8080`，url.Parse 拒绝。[etcd](../x/gateway/discovery/etcd.go) 对健康实例调用该方法 | 期望 `http://[2001:db8::1]:8080`。直接方法已复现，etcd 链路须再经本地 HTTP 替身验证 |
 | P1 · [2164](cards/active/2164-summary-empty-delta.md) | [订单摘要](../reference/with-ai/internal/handler/summary.go) 用 Mock 注入单个零长度文本增量后 EOF。返回 200、正文 0 字节、尾字段 complete，完成 1、失败 0 | 在应用内定义有效摘要，保留正常空格。首字节前允许规范错误，已输出的流不得追加 JSON。通用协议仍允许空增量 |

@@ -47,6 +47,19 @@ A failed confirmation preserves both errors. Drivers with nonstandard duplicate
 messages should supply a classifier using their typed error codes. Use a
 case-sensitive key column and a UTC connection for MySQL DATETIME values.
 
+## KV expiry at submission
+
+Only a zero `ExpiresAt` requests unlimited retention. Under the shared lock,
+the adapter rechecks a finite deadline after encoding and before submitting
+the write. At or past that deadline, `PutIfAbsent` returns `false, ErrExpired`
+and submits no claim. If a pending record expires after lookup, `Complete`
+matches both `ErrNotFound` and `ErrExpired` via `errors.Is` and stores no
+response. A record already missing or expired at lookup returns `ErrNotFound`.
+
+Success confirms the write. The deadline can still pass during storage
+queueing, persistence or a later read. Check the original business effect
+before retrying a request whose outcome is uncertain.
+
 ## Key identity and upgrades
 
 KV and SQL trim leading and trailing whitespace before claiming, looking up,

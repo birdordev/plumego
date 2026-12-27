@@ -284,6 +284,71 @@ func TestKVStoreCompleteAcrossSharedWrappers(t *testing.T) {
 	}
 }
 
+func TestKVExpiryAtWrite(t *testing.T) {
+	start := time.Unix(1700000000, 0).UTC()
+	deadline := start.Add(time.Minute)
+	for _, late := range []time.Duration{0, time.Nanosecond} {
+		t.Run(late.String(), func(t *testing.T) {
+			base := newKV(t)
+			// Advance only after validation and timestamp assignment.
+			writer := func(remainingReads int) *KVStore {
+				return NewKVStore(base, KVConfig{Now: func() time.Time {
+					if remainingReads > 0 {
+						remainingReads--
+						return start
+					}
+					return deadline.Add(late)
+				}})
+			}
+			checkExpiredClaim(t, base, writer(2), deadline)
+			checkExpiredCompletion(t, base, writer(3), start, deadline)
+		})
+	}
+}
+
+func checkExpiredClaim(t *testing.T, base *kvstore.KVStore, claim *KVStore, deadline time.Time) {
+	t.Helper()
+	ctx := t.Context()
+	if ok, err := claim.PutIfAbsent(ctx, Record{Key: "claim", ExpiresAt: deadline}); ok || !errors.Is(err, ErrExpired) {
+		t.Errorf("expired claim: created=%t err=%v", ok, err)
+	}
+	if _, err := base.Get("idem:claim"); !errors.Is(err, kvstore.ErrKeyNotFound) {
+		t.Errorf("unexpected raw claim: %v", err)
+	}
+	if _, found, err := claim.Get(ctx, "claim"); found || err != nil {
+		t.Errorf("expired claim lookup: found=%t err=%v", found, err)
+	}
+}
+
+func checkExpiredCompletion(t *testing.T, base *kvstore.KVStore, complete *KVStore, start, deadline time.Time) {
+	t.Helper()
+	ctx := t.Context()
+	seed := NewKVStore(base, KVConfig{Now: func() time.Time { return start }})
+	if ok, err := seed.PutIfAbsent(ctx, Record{Key: "complete", ExpiresAt: deadline}); !ok || err != nil {
+		t.Fatalf("seed: created=%t err=%v", ok, err)
+	}
+	before, err := base.Get("idem:complete")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = complete.Complete(ctx, "complete", []byte("late"))
+	if !errors.Is(err, ErrNotFound) || !errors.Is(err, ErrExpired) {
+		t.Errorf("expired completion: %v", err)
+	}
+	if after, err := base.Get("idem:complete"); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("late completion changed the pending record: %v", err)
+	}
+	if _, found, err := complete.Get(ctx, "complete"); found || err != nil {
+		t.Errorf("expired completion lookup: found=%t err=%v", found, err)
+	}
+	if ok, err := complete.PutIfAbsent(ctx, Record{Key: "complete"}); !ok || err != nil {
+		t.Fatalf("reclaim without expiry: created=%t err=%v", ok, err)
+	}
+	if ok, err := seed.PutIfAbsent(ctx, Record{Key: "complete"}); ok || err != nil {
+		t.Fatalf("duplicate retry: created=%t err=%v", ok, err)
+	}
+}
+
 func TestKVStoreIdempotencyExpired(t *testing.T) {
 	store, err := kvstore.NewKVStore(kvstore.Config{DataDir: t.TempDir()})
 	if err != nil {
