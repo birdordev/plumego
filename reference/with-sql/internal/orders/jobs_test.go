@@ -75,9 +75,10 @@ func TestOrderDelivery(t *testing.T) {
 		}
 		return l
 	}
-	finish := func(l lease, now int64) {
-		if err := l.finish(ctx, db, now); err != nil {
-			t.Fatal(err)
+	finish := func(l lease, want error) {
+		t.Helper()
+		if err := l.finish(ctx, db); !errors.Is(err, want) {
+			t.Fatalf("finish: %v, want %v", err, want)
 		}
 	}
 	idle := func(now int64) {
@@ -91,17 +92,17 @@ func TestOrderDelivery(t *testing.T) {
 	}
 	db = open()
 	idle(30)
-	finish(first, 31)
-	second := take(31)
-	finish(first, 32)
+	finish(first, errLeaseLost)
+	second := take(time.Now().Unix())
+	finish(first, errLeaseLost)
 	call("GET", "b", job, 200, "running")
-	finish(second, 33)
+	finish(second, nil)
 	call("POST", "a", job, 200, "accepted-3")
 	idle(99)
 	call("POST", "a", "/orgs/red/orders/4/job", 200, "queued")
-	l := take(100)
+	l := take(time.Now().Unix())
 	call("POST", "a", "/orgs/red/orders/4/cancel", 200, "cancelled")
-	finish(l, 101)
+	finish(l, errLeaseLost)
 	call("GET", "b", "/orgs/red/orders/4/job", 200, "cancelled")
 	const dead = "/orgs/red/orders/5/job"
 	call("POST", "a", dead, 200, "queued")
@@ -131,4 +132,41 @@ func TestOrderDelivery(t *testing.T) {
 	}
 	exec("DELETE FROM order_members")
 	call("GET", "a", job, 404, "")
+}
+
+func TestAcceptanceLostLease(t *testing.T) {
+	ctx := t.Context()
+	dbPath := filepath.Join(t.TempDir(), "claims.db")
+	db := openOrders(t, dbPath)
+	if err := MigrateJobs(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO order_jobs(org,id) VALUES ('red',1)"); err != nil {
+		t.Fatal(err)
+	}
+	other := openOrders(t, dbPath)
+	now := time.Now().Unix()
+	a, err := claim(ctx, db, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// At the exact expiry a new owner takes over. Even a stale clock
+	// that still considers A valid cannot bypass the generation predicate.
+	b, err := claim(ctx, other, now+30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.finish(ctx, db); !errors.Is(err, errLeaseLost) {
+		t.Fatalf("late completion: %v", err)
+	}
+	var state, receipt string
+	if err := other.QueryRowContext(ctx, "SELECT status,receipt FROM order_jobs WHERE org='red' AND id=1").Scan(&state, &receipt); err != nil || state != "running" || receipt != "" {
+		t.Fatal("new lease was modified", err)
+	}
+	if err := b.finish(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.finish(ctx, db); !errors.Is(err, errLeaseLost) {
+		t.Fatal("old owner accepted after completion", err)
+	}
 }

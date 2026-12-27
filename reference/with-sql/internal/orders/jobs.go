@@ -124,11 +124,24 @@ func claim(ctx context.Context, db *sql.DB, now int64) (lease, error) {
 	return l, err
 }
 
-// The receipt is the local business result. Only the current lease may commit it.
-func (l lease) finish(ctx context.Context, db *sql.DB, now int64) error {
-	_, err := db.ExecContext(ctx, `UPDATE order_jobs SET status='done',receipt='accepted-' || id
- WHERE org=? AND id=? AND status='running' AND attempt=? AND expiry>?`, l.org, l.id, l.attempt, now)
-	return err
+var errLeaseLost = errors.New("order job lease no longer current")
+
+// The attempt is a generation, not a request fingerprint. The database checks
+// the expiry at the write, including time spent waiting for a connection.
+func (l lease) finish(ctx context.Context, db *sql.DB) error {
+	result, err := db.ExecContext(ctx, `UPDATE order_jobs SET status='done',receipt='accepted-' || id
+ WHERE org=? AND id=? AND status='running' AND attempt=? AND expiry>unixepoch()`, l.org, l.id, l.attempt)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errLeaseLost
+	}
+	return nil
 }
 
 func RunWorker(ctx context.Context, db *sql.DB) error {
@@ -149,7 +162,7 @@ func RunWorker(ctx context.Context, db *sql.DB) error {
 			if err != nil {
 				return err
 			}
-			if err = l.finish(ctx, db, time.Now().Unix()); err != nil {
+			if err = l.finish(ctx, db); err != nil && !errors.Is(err, errLeaseLost) {
 				return err
 			}
 		}
