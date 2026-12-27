@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -160,4 +161,101 @@ func TestTaskCompletion(t *testing.T) {
 	if ok, err := fresh.IsCompleted(ctx, "one"); !ok || err != nil {
 		t.Fatal("missing completion after reconnect", err)
 	}
+}
+
+// This is an application-owned, retained row. Neither a key alone nor a
+// matching fingerprint identifies an individual attempt after lease expiry.
+func TestGenerationFence(t *testing.T) {
+	a, b := connect(t), connect(t)
+	if _, err := a.ExecContext(t.Context(), `CREATE TABLE jobs (
+		org VARCHAR(32), id INTEGER, request_hash VARCHAR(32), attempt INTEGER,
+		expiry BIGINT, receipt VARCHAR(32), PRIMARY KEY(org,id))`); err != nil {
+		t.Fatal(err)
+	}
+	for _, hash := range []string{"original", "replacement"} {
+		t.Run(hash, func(t *testing.T) { checkGeneration(t, a, b, hash) })
+	}
+}
+
+func checkGeneration(t *testing.T, a, b *sql.DB, hash string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	// Each scenario uses a separate tenant and the same job number.
+	insert := "INSERT INTO jobs VALUES (?,1,'original',1,100,NULL)"
+	take := `UPDATE jobs SET attempt=attempt+1,request_hash=?,expiry=200
+		WHERE org=? AND id=1 AND receipt IS NULL AND expiry<=100`
+	finish := `UPDATE jobs SET receipt=? WHERE org=? AND id=1 AND attempt=? AND request_hash=?
+		AND receipt IS NULL AND expiry>101`
+	read := "SELECT attempt,request_hash,receipt FROM jobs WHERE org=? AND id=1"
+	if os.Getenv("DRIVER") == "pgx" {
+		insert = postgresBinds(insert)
+		take = postgresBinds(take)
+		finish = postgresBinds(finish)
+		read = postgresBinds(read)
+	}
+	if _, err := a.ExecContext(ctx, insert, hash); err != nil {
+		t.Fatal(err)
+	}
+	resume := make(chan struct{})
+	type result struct {
+		n   int64
+		err error
+	}
+	write := func(db *sql.DB, receipt string, attempt int, h string) result {
+		change, err := db.ExecContext(ctx, finish, receipt, hash, attempt, h)
+		if err != nil {
+			return result{err: err}
+		}
+		n, err := change.RowsAffected()
+		return result{n, err}
+	}
+	late := make(chan result, 1)
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-resume:
+			late <- write(a, "old", 1, "original")
+		}
+	}()
+	tx, err := b.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	claim, err := tx.ExecContext(ctx, take, hash, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := claim.RowsAffected(); err != nil || n != 1 {
+		t.Fatalf("reclaim: %d %v", n, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	close(resume)
+	select {
+	case got := <-late:
+		if got.err != nil || got.n != 0 {
+			t.Fatalf("late writer: %d %v", got.n, got.err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if got := write(b, "new", 2, hash); got.err != nil || got.n != 1 {
+		t.Fatalf("current writer: %d %v", got.n, got.err)
+	}
+	var generation int
+	var storedHash, receipt string
+	if err := a.QueryRowContext(ctx, read, hash).Scan(&generation, &storedHash, &receipt); err != nil || generation != 2 || storedHash != hash || receipt != "new" {
+		t.Fatal("incorrect committed generation", err)
+	}
+}
+
+func postgresBinds(query string) string {
+	for i := 1; strings.Contains(query, "?"); i++ {
+		query = strings.Replace(query, "?", fmt.Sprintf("$%d", i), 1)
+	}
+	return query
 }
