@@ -29,5 +29,9 @@ func cancel(ctx context.Context, tx *sql.Tx, org string, id int64, actor string)
 		return errors.New("order changed during cancellation")
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO cancellation_audit(org,id,actor) VALUES(?,?,?)", org, id, actor)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO cancellation_outbox(org,id) VALUES(?,?)", org, id)
 	return err
 }

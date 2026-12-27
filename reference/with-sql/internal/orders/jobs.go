@@ -139,6 +139,9 @@ func RunWorker(ctx context.Context, db *sql.DB) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
+			if err := dispatchCancellation(ctx, db); err != nil {
+				return err
+			}
 			l, err := claim(ctx, db, time.Now().Unix())
 			if errors.Is(err, sql.ErrNoRows) {
 				continue

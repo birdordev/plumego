@@ -1,4 +1,4 @@
-// Package orders 演示在已验证的身份下按组织查询订单。
+// Package orders scopes order access to authenticated organization members.
 package orders
 
 import (
@@ -17,7 +17,7 @@ import (
 
 type Service struct {
 	DB *sql.DB
-	// Identify 由应用装配，返回已验证的用户标识。
+	// Identify returns the principal authenticated by the application.
 	Identify func(*http.Request) (string, bool)
 }
 
@@ -31,6 +31,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		"CREATE TABLE IF NOT EXISTS order_members (org TEXT, actor TEXT, role TEXT NOT NULL CHECK(role IN ('operator','viewer')), PRIMARY KEY(org,actor))",
 		"CREATE TABLE IF NOT EXISTS orders (org TEXT, id INTEGER, state TEXT NOT NULL CHECK(state IN ('open','completed','cancelled')), PRIMARY KEY(org,id))",
 		"CREATE TABLE IF NOT EXISTS cancellation_audit (org TEXT, id INTEGER, actor TEXT NOT NULL, at_time TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(org,id))",
+		"CREATE TABLE IF NOT EXISTS cancellation_outbox (org TEXT NOT NULL, id INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, delivered INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(org,id))",
+		"CREATE INDEX IF NOT EXISTS pending_cancellations ON cancellation_outbox(delivered,org,id)",
+		"CREATE TABLE IF NOT EXISTS cancellation_receipts (org TEXT NOT NULL, id INTEGER NOT NULL, received_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(org,id))",
 	} {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return err

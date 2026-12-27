@@ -1,0 +1,108 @@
+package consumer
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/birdordev/plumego/x/ai/provider"
+)
+
+type wire struct {
+	*strings.Reader
+	t              *testing.T
+	status, closed int
+}
+
+func (w *wire) Close() error { w.closed++; return nil }
+
+func (w *wire) RoundTrip(r *http.Request) (*http.Response, error) {
+	defer r.Body.Close()
+	var request struct {
+		Tools  []any
+		Stream bool
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil || !request.Stream || len(request.Tools) != 0 {
+		w.t.Error("tool policy or streaming request")
+	}
+	return &http.Response{Request: r, StatusCode: w.status, Body: w, Header: make(http.Header)}, nil
+}
+
+func adapter(t *testing.T, name, scenario string) provider.Provider {
+	if name == "mock" {
+		m := provider.NewMockProvider("mock")
+		chunks := []*provider.StreamChunk{{Delta: &provider.ContentDelta{Text: "hello"}}}
+		if scenario == "start" {
+			m.SetError(errors.New("fixture refused"))
+		}
+		// A nil chunk simulates a malformed stream in the in-memory mock.
+		if scenario == "truncated" {
+			chunks = append(chunks, nil)
+		}
+		m.SetStreamChunks(chunks)
+		return m
+	}
+	text := "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n"
+	stop := "data: [DONE]\n\n"
+	if name == "claude" {
+		text = "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"hello\"}}\n\n"
+		stop = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	}
+	if scenario == "truncated" {
+		stop = ""
+	}
+	w := &wire{Reader: strings.NewReader(text + stop), status: 200, t: t}
+	if scenario == "start" {
+		w.status = 503
+	}
+	t.Cleanup(func() {
+		if w.closed != 1 {
+			t.Errorf("response closed %d times", w.closed)
+		}
+	})
+	client := &http.Client{Transport: w}
+	if name == "claude" {
+		return provider.NewClaudeProvider("fixture", provider.WithClaudeHTTPClient(client))
+	}
+	return provider.NewOpenAIProvider("fixture", provider.WithOpenAIHTTPClient(client))
+}
+
+func TestAnswer(t *testing.T) {
+	for _, name := range []string{"mock", "openai", "claude"} {
+		for _, scenario := range []string{"start", "complete", "cancel", "truncated"} {
+			t.Run(name+"/"+scenario, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				seen := false
+				text, err := answer(ctx, adapter(t, name, scenario), func() {
+					seen = true
+					if scenario == "cancel" {
+						cancel()
+					}
+				})
+				if seen != (scenario != "start") {
+					t.Fatal("incorrect progress")
+				}
+				if scenario == "complete" {
+					if text != "hello" || err != nil {
+						t.Fatal(text, err)
+					}
+					return
+				}
+				if text != "" || err == nil {
+					t.Fatal("accepted partial output")
+				}
+				if scenario == "cancel" && !errors.Is(err, context.Canceled) {
+					t.Fatal(err)
+				}
+				if scenario == "truncated" && !errors.Is(err, io.ErrUnexpectedEOF) {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}

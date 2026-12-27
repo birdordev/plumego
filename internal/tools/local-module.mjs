@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+export const root = fileURLToPath(new URL('../../', import.meta.url))
+export const modulePath = 'github.com/birdordev/plumego'
+const libraries = ['go.mod', 'plumego.go', 'core', 'router', 'contract', 'middleware',
+  'security', 'store', 'health', 'log', 'metrics', 'x', 'internal']
+export const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+export const revision = ref => git('rev-parse', '--verify', '--end-of-options', ref + '^{commit}')
+
+export function cleanHead() {
+  assert.equal(git('status', '--porcelain'), '', 'A clean checkout is required')
+  return revision('HEAD')
+}
+
+export function verifySelection(mod, expected) {
+  assert.equal(mod.Path, modulePath)
+  assert.equal(mod.Version, expected, 'Unexpected framework version')
+  assert.equal(mod.Replace, undefined, 'Unexpected framework replacement')
+  return mod.Version
+}
+
+export function verifyInventory(templates, probes) {
+  assert.deepEqual([...templates].sort(), Object.keys(probes).sort(), 'Template probe inventory drift')
+  for (const path of Object.values(probes)) assert.match(path, /^\//)
+}
+
+export function localProxy(dir) {
+  const cache = execFileSync('go', ['env', 'GOMODCACHE'], { encoding: 'utf8' }).trim()
+  const proxy = join(dir, 'proxy')
+  const env = {
+    ...process.env, GOWORK: 'off', GOENV: 'off', GOFLAGS: '-modcacherw', GOTOOLCHAIN: 'local',
+    GOMODCACHE: join(dir, 'modules'), GOVCS: '*:off', GONOPROXY: 'none', GOSUMDB: 'off',
+    GOPROXY: [proxy, join(cache, 'cache/download')].map(p => pathToFileURL(p).href).join(','),
+  }
+  function publish(commit) {
+    const mod = git('show', commit + ':go.mod')
+    assert.equal(mod.split('\n')[0], 'module ' + modulePath)
+    const version = 'v0.0.0-local.g' + commit
+    const prefix = join(proxy, modulePath, '@v', version)
+    writeFileSync(prefix + '.mod', mod + '\n')
+    writeFileSync(prefix + '.info', JSON.stringify({ Version: version, Time: git('show', '-s', '--format=%cI', commit) }))
+    git('archive', '--format=zip', '--prefix=' + modulePath + '@' + version + '/', '-o', prefix + '.zip', commit, ...libraries)
+    return version
+  }
+  mkdirSync(join(proxy, modulePath, '@v'), { recursive: true })
+  return { env, publish }
+}
+
+// Read the module graph in the consumer, including the effective source path.
+export function consumerStage(cwd, stage, pin, commit, data, env) {
+  const selected = JSON.parse(execFileSync('go', ['list', '-mod=readonly', '-m', '-json', modulePath],
+    { cwd, env: { ...env, GOWORK: 'off' }, encoding: 'utf8' }))
+  const candidate = stage === 'candidate' || stage === 'missing-database'
+  if (candidate) {
+    assert.equal(selected.Path, modulePath)
+    assert.equal(selected.Version, pin)
+    assert.ok(selected.Replace?.Dir)
+    assert.equal(resolve(selected.Replace.Dir), resolve(process.env.PLUMEGO_UPGRADE_SNAPSHOT || root))
+  } else verifySelection(selected, pin)
+  return { stage, pin, data, consumer: commit, selected: selected.Version,
+    scenario: candidate ? 'source-replace' : 'pin', framework: candidate ? revision('HEAD') : pin,
+    probe: stage === 'missing-database' ? 'startup-rejected' : 'authorized-http' }
+}

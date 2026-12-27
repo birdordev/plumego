@@ -121,14 +121,13 @@ func (p *OpenAIProvider) CompleteStream(ctx context.Context, req *CompletionRequ
 
 	// Check error
 	if resp.StatusCode != http.StatusOK {
-		body := readErrorBody(resp.Body)
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("api error (status %d): %s", resp.StatusCode, body)
+		return nil, fmt.Errorf("api error (status %d)", resp.StatusCode)
 	}
 
 	return &StreamReader{
 		reader: resp.Body,
-		parser: &openaiStreamParser{scanner: bufio.NewScanner(resp.Body)},
+		parser: &openaiStreamParser{ctx: ctx, scanner: bufio.NewScanner(resp.Body)},
 	}, nil
 }
 
@@ -378,13 +377,24 @@ type openaiUsage struct {
 
 // openaiStreamParser parses OpenAI streaming responses.
 type openaiStreamParser struct {
+	ctx     context.Context
 	scanner *bufio.Scanner
 }
 
 // Parse implements StreamParser.
 func (p *openaiStreamParser) Parse() (*StreamChunk, error) {
-	for p.scanner.Scan() {
+	for {
+		if err := p.ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !p.scanner.Scan() {
+			break
+		}
 		line := p.scanner.Bytes()
+
+		if err := p.scanner.Err(); err != nil {
+			return nil, err
+		}
 
 		// Skip empty lines
 		if len(line) == 0 {
@@ -405,6 +415,10 @@ func (p *openaiStreamParser) Parse() (*StreamChunk, error) {
 	}
 
 	if err := p.scanner.Err(); err != nil {
+		return nil, err
+	}
+
+	if err := p.ctx.Err(); err != nil {
 		return nil, err
 	}
 

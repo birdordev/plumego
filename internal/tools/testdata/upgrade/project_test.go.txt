@@ -41,7 +41,7 @@ func TestUpgradeProject(t *testing.T) {
 		if err := repo.Create(ctx, p); err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]string{"candidate": "before", "rollback": "after"}[stage]
+		want := map[string]string{"candidate": "before", "rollback": "after", "recovery": "before"}[stage]
 		read, err := svc.Get(ctx, "red", p.ID)
 		if err != nil || read.Name != want || read.Description != "keep" {
 			t.Fatalf("%s: %+v %v", stage, read, err)
@@ -49,7 +49,7 @@ func TestUpgradeProject(t *testing.T) {
 		if _, err := svc.Get(ctx, "blue", p.ID); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant isolation: %v", err)
 		}
-		if stage == "rollback" {
+		if stage == "rollback" || stage == "recovery" {
 			return
 		}
 		p, err = svc.Update(ctx, "red", p.ID, "after", "", StatusPaused)

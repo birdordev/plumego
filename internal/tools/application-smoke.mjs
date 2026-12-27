@@ -9,6 +9,10 @@ import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
+import { cleanHead, localProxy, revision, verifyInventory, verifySelection } from './local-module.mjs'
+
+const matrix = process.argv[2] === '--matrix'
+const candidate = matrix ? cleanHead() : undefined
 const source = fileURLToPath(new URL('../../cmd/plumego/', import.meta.url))
 const root = mkdtempSync(join(tmpdir(), 'plumego-consumer-'))
 const binary = process.argv[2] === '--binary'
@@ -93,7 +97,7 @@ function checkInventory() {
   const list = code.match(/var newProjectTemplates = \[\]string\{([^}]+)\}/)
   assert.ok(list, 'Cannot read the CLI template inventory')
   const templates = [...list[1].matchAll(/"([^"]+)"/g)].map(m => m[1])
-  assert.deepEqual(templates.sort(), Object.keys(probes).sort(), 'Template probe inventory drift')
+  verifyInventory(templates, probes)
 }
 async function request(addr, template) {
   const headers = {}
@@ -111,7 +115,8 @@ async function request(addr, template) {
   assert.ok(data && typeof data === 'object')
 }
 
-async function probe(cwd, template = 'canonical', stages = []) {
+async function probe(cwd, template = 'canonical', stages = [], row = {}) {
+  row.phase = 'ready'
   const socket = createServer()
   socket.listen(0, '127.0.0.1')
   await once(socket, 'listening')
@@ -119,6 +124,7 @@ async function probe(cwd, template = 'canonical', stages = []) {
   await new Promise(resolve => socket.close(resolve))
   const app = spawn(join(cwd, 'bin/app'), [], { cwd, env: { ...env, APP_ADDR: addr, OPS_TOKEN: 'smoke-local' }, stdio: 'ignore' })
   const closed = once(app, 'close')
+  let failed = false
   try {
     for (let i = 0; i < 60; i++) {
       if (app.exitCode !== null) throw Error('application exited before becoming ready')
@@ -130,6 +136,7 @@ async function probe(cwd, template = 'canonical', stages = []) {
         }
         const ready = performance.now()
         stages.push('ready')
+        row.phase = 'request'
         await request(addr, template)
         stages.push('request')
         return ready
@@ -139,20 +146,30 @@ async function probe(cwd, template = 'canonical', stages = []) {
       }
     }
     throw Error('application did not start')
+  } catch (error) {
+    failed = true
+    throw error
   } finally {
+    if (!failed) row.phase = 'shutdown'
     app.kill('SIGTERM')
     const deadline = setTimeout(() => app.kill('SIGKILL'), 5000)
-    const [code] = await closed
-    clearTimeout(deadline)
-    assert.equal(code, 0)
-    stages.push('shutdown')
+    try {
+      const [code] = await closed
+      row.shutdown = code === 0 ? 'clean' : 'failed'
+      if (!failed) assert.equal(code, 0)
+      if (code === 0) stages.push('shutdown')
+    } catch (error) {
+      if (!failed) throw error
+    } finally {
+      clearTimeout(deadline)
+    }
   }
 }
 
 try {
   checkInventory()
   const measure = process.argv[2] === '--measure'
-  const tag = measure || binary ? undefined : process.argv[2]
+  const tag = measure || binary || matrix ? undefined : process.argv[2]
   if (binary) {
     assert.ok(process.argv[4], 'A candidate version is required')
     assert.equal(command(root, 'version').version, process.argv[4])
@@ -177,14 +194,25 @@ try {
     const version = command(root, 'version')
     const cliSHA256 = createHash('sha256').update(readFileSync(cli)).digest('hex')
     const failures = []
-    for (const template of Object.keys(probes)) {
-      const row = { template, pin, cli: version.version, commit: version.git_commit, cliSHA256,
+    const cases = [{ pin, scenario: 'pin' }]
+    if (matrix) {
+      const build = run(root, 'go', 'version', '-m', cli)
+      assert.ok(build.includes('vcs.revision=' + candidate) && build.includes('vcs.modified=false'))
+      const proxy = localProxy(root)
+      Object.assign(env, proxy.env, { GOBIN: root })
+      cases[0].framework = revision(pin.split('-').at(-1))
+      cases.push({ pin: proxy.publish(candidate), scenario: 'archive', framework: candidate })
+    }
+    for (const { pin, scenario, framework } of cases) for (const template of Object.keys(probes)) {
+      const row = { template, pin, cli: version.version, commit: candidate ?? version.git_commit, cliSHA256, scenario, framework,
         platform: version.platform, go: version.go_version, request: probes[template], stages: [] }
       try {
-        const result = await exercise(template, pin, row.stages)
+        const result = await exercise(row)
+        delete row.phase
         console.log(JSON.stringify({ ...row, ...result, shutdown: 'clean', passed: true }))
       } catch (error) {
-        failures.push(template)
+        failures.push(matrix ? scenario + '/' + template : template)
+        row.firstFailure = row.phase
         console.error(JSON.stringify({ ...row, passed: false }))
         console.error(error.message)
       } finally {
@@ -192,28 +220,33 @@ try {
         rmSync(join(root, template), { recursive: true, force: true })
       }
     }
-    console.log(JSON.stringify({ total: Object.keys(probes).length, failures }))
+    console.log(JSON.stringify({ total: cases.length * Object.keys(probes).length, failures }))
     if (failures.length) process.exitCode = 1
   }
 } finally {
   rmSync(root, { recursive: true, force: true })
 }
 
-async function exercise(template, pin, stages) {
+async function exercise(row) {
+  const { template, pin, stages } = row
+  row.phase = 'generate'
   const start = performance.now()
   const args = template === 'canonical' ? [] : ['--template', template]
+  if (row.scenario === 'archive') args.push('--plumego-version', pin)
   command(root, 'new', 'sample', ...args)
   const cwd = join(root, template)
   renameSync(join(root, 'sample'), cwd)
   const mod = readFileSync(join(cwd, 'go.mod'), 'utf8')
   assert.ok(!mod.includes('replace ') && mod.includes('plumego ' + pin))
   stages.push('generate')
+  row.phase = 'selection'
   const downloadStart = performance.now()
   run(cwd, 'go', 'mod', 'tidy')
   const tidyMs = Math.round(performance.now() - downloadStart)
   const selected = JSON.parse(run(cwd, 'go', 'list', '-m', '-json', 'github.com/birdordev/plumego'))
-  assert.equal(selected.Version, pin)
-  assert.equal(selected.Replace, undefined)
+  row.selected = selected.Version
+  verifySelection(selected, pin)
+  row.phase = 'build'
   assert.equal(command(cwd, 'doctor').status, 'ready')
   const preview = command(cwd, 'agents', 'validate-diff', '--dry-run')
   assert.equal(preview.base, 'initial')
@@ -221,14 +254,19 @@ async function exercise(template, pin, stages) {
   const actual = command(cwd, 'agents', 'validate-diff')
   assert.equal(actual.profile, preview.profile)
   stages.push('build')
-  const ready = await probe(cwd, template, stages)
+  const ready = await probe(cwd, template, stages, row)
   if (template === 'canonical') {
+    row.phase = 'restart'
     await probe(cwd)
+    stages.push('restart')
+    row.phase = 'handoff'
     run(cwd, 'git', 'add', '.')
     run(cwd, 'git', '-c', 'user.email=smoke@example.invalid', '-c', 'user.name=Smoke', 'commit', '-qm', 'Baseline')
     handoff(cwd)
     writeFileSync(join(cwd, 'internal/handler/regression_test.go'), 'package handler\n\nimport "testing"\n\nfunc TestRegression(t *testing.T) { t.Fatal("regression") }\n')
     assert.throws(() => command(cwd, 'agents', 'validate-diff'), err => err.status === 1 && err.stdout.includes('regression'))
+    verifySelection(JSON.parse(run(cwd, 'go', 'list', '-m', '-json', 'github.com/birdordev/plumego')), pin)
+    stages.push('handoff')
   }
   return { tidyMs, firstReadyMs: Math.round(ready - start), totalMs: Math.round(performance.now() - start) }
 }

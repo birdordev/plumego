@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { writeSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { consumerStage } from './local-module.mjs'
+import { cpSync, renameSync, writeSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -40,7 +41,11 @@ function check(stage) {
   assert.ok(output.trim().split('\n').map(line => JSON.parse(line)).some(event =>
     event.Action === 'pass' && event.Test === 'TestUpgradeProject' && event.Package === 'mini-saas-api/internal/domain/project'),
   'Missing persisted project check')
-  if (process.env.PLUMEGO_UPGRADE_FD === '3') writeSync(3, JSON.stringify({ stage, pin, data: 'project-kv' }) + '\n')
+  assert.ok(output.trim().split('\n').map(line => JSON.parse(line)).some(event =>
+    event.Action === 'pass' && event.Test === 'TestUpgradeHTTP' && event.Package === 'mini-saas-api/internal/app'),
+  'Missing authorized HTTP check')
+  const evidence = consumerStage(cwd, stage, pin, commit, 'project-kv', process.env)
+  if (process.env.PLUMEGO_UPGRADE_FD === '3') writeSync(3, JSON.stringify(evidence) + '\n')
 }
 try {
   go('-C', join(root, 'cmd/plumego'), 'build', '-mod=readonly', '-o', cli, '.')
@@ -76,13 +81,24 @@ try {
   const original = readFileSync(mod)
   writeFileSync(join(cwd, 'internal/domain/project/plumego_upgrade_test.go'),
     readFileSync(join(root, 'internal/tools/testdata/upgrade/project_test.go.txt')), { flag: 'wx' })
+  writeFileSync(join(cwd, 'internal/app/plumego_upgrade_test.go'),
+    readFileSync(join(root, 'internal/tools/testdata/upgrade/http_test.go.txt')), { flag: 'wx' })
   check('baseline')
+  const stores = [projectData, projectData + '-http']
+  for (const store of stores) cpSync(store, store + '-backup', { recursive: true })
   try {
     go('mod', 'edit', '-replace=' + target + '=' + (process.env.PLUMEGO_UPGRADE_SNAPSHOT || root))
     check('candidate')
-  } finally {
     writeFileSync(mod, original)
     check('rollback')
+  } catch (error) {
+    writeFileSync(mod, original)
+    for (const store of stores) {
+      rmSync(store, { recursive: true, force: true })
+      renameSync(store + '-backup', store)
+    }
+    check('recovery')
+    throw error
   }
 } finally {
   rmSync(cwd, { recursive: true, force: true })

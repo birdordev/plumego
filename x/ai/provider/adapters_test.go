@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 type testClaudeCompletionResponse struct {
@@ -246,46 +248,111 @@ type adapterStreamBody struct {
 
 func (b *adapterStreamBody) Close() error { b.closes++; return nil }
 
+const claudeTextFrame = "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"fixture\"}}\n\n"
+const claudeStopFrame = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+
+func openClaudeTestStream(t *testing.T, ctx context.Context, status int, src io.Reader) (*StreamReader, error) {
+	t.Helper()
+	body := &adapterStreamBody{Reader: src}
+	calls := 0
+	client := &http.Client{Transport: adapterStreamTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		checkClaudeStreamRequest(t, r)
+		return &http.Response{StatusCode: status, Body: body}, nil
+	})}
+	p := NewClaudeProvider("", WithClaudeHTTPClient(client))
+	stream, err := p.CompleteStream(ctx, &CompletionRequest{Model: "fixture", Messages: []Message{NewTextMessage(RoleUser, "prompt")}})
+	t.Cleanup(func() {
+		if stream != nil {
+			if body.closes != 0 {
+				t.Error("response closed before caller released it")
+			}
+			if err := stream.Close(); err != nil {
+				t.Error(err)
+			}
+		}
+		if body.closes != 1 || calls != 1 {
+			t.Errorf("closes=%d calls=%d", body.closes, calls)
+		}
+	})
+	return stream, err
+}
+
 func TestClaudeCompleteStreamOwnsResponseLifecycle(t *testing.T) {
-	payload := "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"fixture\"}}\n\n"
+	src := strings.NewReader(claudeTextFrame + claudeStopFrame + claudeTextFrame)
+	stream, err := openClaudeTestStream(t, t.Context(), http.StatusOK, src)
+	if err != nil || stream == nil {
+		t.Fatalf("open stream: %v", err)
+	}
+	if got, err := stream.Next(); err != nil || got == nil || got.Delta == nil || got.Delta.Text != "fixture" {
+		t.Fatalf("missing text: %v", err)
+	}
+	if got, err := stream.Next(); err != nil || got == nil || got.Type != "message_stop" {
+		t.Fatalf("missing final event: %v", err)
+	}
+	for range 2 {
+		if got, err := stream.Next(); got != nil || err != io.EOF {
+			t.Errorf("expected EOF after stop, got chunk=%t err=%v", got != nil, err)
+		}
+	}
+}
+
+func TestClaudeStreamHTTPError(t *testing.T) {
+	const upstream = "fixture unavailable"
+	stream, err := openClaudeTestStream(t, t.Context(), http.StatusServiceUnavailable, strings.NewReader(upstream))
+	if stream != nil || err == nil || !strings.Contains(err.Error(), "503") || strings.Contains(err.Error(), upstream) {
+		t.Fatal("expected a status error without upstream content")
+	}
+}
+
+func TestClaudeStreamIncomplete(t *testing.T) {
+	readFailure := errors.New("read failure")
 	for _, tc := range []struct {
 		name    string
-		status  int
-		content string
+		tail    string
+		readErr error
+		cancel  bool
+		want    error
+		syntax  bool
 	}{
-		{"stream", http.StatusOK, payload},
-		{"response error", http.StatusServiceUnavailable, "fixture unavailable"},
+		{name: "missing stop", want: io.ErrUnexpectedEOF},
+		{name: "header only", tail: "event: message_stop\n", want: io.ErrUnexpectedEOF},
+		{name: "invalid JSON", tail: "event: message_stop\ndata: {bad}\n\n", syntax: true},
+		{name: "partial JSON", tail: "event: message_stop\ndata: {", syntax: true},
+		{name: "mismatched stop", tail: "event: message_stop\ndata: {\"type\":\"ping\"}\n\n"},
+		{name: "transport failure", tail: "event: message_stop\ndata: {", readErr: readFailure, want: readFailure},
+		{name: "cancel with buffered stop", tail: claudeStopFrame, cancel: true, want: context.Canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			body := &adapterStreamBody{Reader: strings.NewReader(tc.content)}
-			calls := 0
-			client := &http.Client{Transport: adapterStreamTransport(func(r *http.Request) (*http.Response, error) {
-				calls++
-				checkClaudeStreamRequest(t, r)
-				return &http.Response{StatusCode: tc.status, Body: body}, nil
-			})}
-			p := NewClaudeProvider("", WithClaudeHTTPClient(client))
-			stream, err := p.CompleteStream(t.Context(), &CompletionRequest{Model: "fixture", Messages: []Message{NewTextMessage(RoleUser, "prompt")}})
-			if tc.status != http.StatusOK {
-				if stream != nil || err == nil || body.closes != 1 || calls != 1 {
-					t.Errorf("failure=%v, %v, closes=%d calls=%d", stream, err, body.closes, calls)
-				}
-				return
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var src io.Reader = strings.NewReader(claudeTextFrame + tc.tail)
+			if tc.readErr != nil {
+				src = io.MultiReader(src, iotest.ErrReader(tc.readErr))
 			}
+			stream, err := openClaudeTestStream(t, ctx, http.StatusOK, src)
 			if err != nil || stream == nil {
-				t.Fatalf("CompleteStream=%v, %v", stream, err)
-			}
-			if body.closes != 0 {
-				t.Error("response closed before reader received it")
+				t.Fatalf("open stream: %v", err)
 			}
 			if got, err := stream.Next(); err != nil || got == nil || got.Delta == nil || got.Delta.Text != "fixture" {
-				t.Errorf("Next=%+v, %v", got, err)
+				t.Fatalf("missing text before interruption: %v", err)
 			}
-			if _, err := stream.Next(); !errors.Is(err, io.EOF) {
-				t.Errorf("end of stream=%v", err)
+			if tc.cancel {
+				cancel()
 			}
-			if err := stream.Close(); err != nil || body.closes != 1 || calls != 1 {
-				t.Errorf("Close=%v, closes=%d calls=%d", err, body.closes, calls)
+			for range 2 {
+				got, err := stream.Next()
+				if got != nil || err == nil || errors.Is(err, io.EOF) {
+					t.Fatal("expected a stream failure without a chunk")
+				}
+				if tc.syntax {
+					var syntax *json.SyntaxError
+					if !errors.As(err, &syntax) {
+						t.Fatalf("expected JSON syntax error, got %v", err)
+					}
+				} else if tc.want != nil && !errors.Is(err, tc.want) {
+					t.Fatalf("got %v, want %v", err, tc.want)
+				}
 			}
 		})
 	}
@@ -320,6 +387,9 @@ func TestOpenAICompleteStreamOwnsResponse(t *testing.T) {
 			if status != http.StatusOK {
 				if stream != nil || err == nil || body.closes != 1 {
 					t.Fatalf("stream = %v, err = %v, closes = %d", stream, err, body.closes)
+				}
+				if strings.Contains(err.Error(), "fixture") {
+					t.Fatal("upstream body leaked into stream error")
 				}
 				return
 			}

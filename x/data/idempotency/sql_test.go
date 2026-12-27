@@ -26,9 +26,10 @@ func (d *mockDriver) Open(name string) (driver.Conn, error) {
 
 // mockDB holds rows keyed by idempotency key.
 type mockDB struct {
-	rows           map[string]mockRow
-	deleteErr      error
-	deleteCountErr error
+	rows                map[string]mockRow
+	insertErr, queryErr error
+	deleteErr           error
+	deleteCountErr      error
 }
 
 type mockRow struct {
@@ -75,6 +76,9 @@ func (s *mockStmt) Exec(args []driver.Value) (driver.Result, error) {
 	db := s.conn.db
 	switch {
 	case strings.HasPrefix(q, "INSERT"):
+		if db.insertErr != nil {
+			return nil, db.insertErr
+		}
 		// args: key, request_hash, status, response, created_at, updated_at, expires_at
 		if len(args) < 7 {
 			return nil, errors.New("mock: not enough args for INSERT")
@@ -173,6 +177,9 @@ func (s *mockStmt) Query(args []driver.Value) (driver.Rows, error) {
 	key, ok := args[0].(string)
 	if !ok {
 		return nil, errors.New("mock: key must be string")
+	}
+	if s.conn.db.queryErr != nil {
+		return nil, s.conn.db.queryErr
 	}
 	row, exists := s.conn.db.rows[key]
 	if !exists {
@@ -670,5 +677,55 @@ func TestSQLStoreDeleteReportsMissingAndDriverErrors(t *testing.T) {
 	}
 	if err := store.Delete(ctx, "present"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Delete again = %v", err)
+	}
+}
+
+func TestSQLClaimRequiresEvidence(t *testing.T) {
+	duplicate := errors.New("unique constraint failed: request_hash")
+	connection := errors.New("unique connection closed")
+	custom := errors.New("duplicate code")
+	for _, tc := range []struct {
+		name                string
+		insertErr, queryErr error
+		existing, duplicate bool
+	}{
+		{"other unique index", duplicate, nil, false, false},
+		{"unrelated driver error", connection, nil, true, false},
+		{"cancelled insert", errors.Join(duplicate, context.Canceled), nil, true, false},
+		{"failed confirmation", duplicate, connection, false, false},
+		{"custom classifier without row", custom, nil, false, false},
+		{"custom classifier with row", custom, nil, true, true},
+		{"confirmed duplicate", duplicate, nil, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			s, db := newSQLStore(t)
+			db.SetMaxOpenConns(1)
+			s.cfg.DuplicateError = func(err error) bool { return errors.Is(err, custom) }
+			if tc.existing {
+				if ok, err := s.PutIfAbsent(ctx, Record{Key: "claim"}); err != nil || !ok {
+					t.Fatalf("seed: %t %v", ok, err)
+				}
+			}
+			conn, err := db.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = conn.Raw(func(raw any) error {
+				d := raw.(*mockConn).db
+				d.insertErr, d.queryErr = tc.insertErr, tc.queryErr
+				return nil
+			})
+			if err := errors.Join(err, conn.Close()); err != nil {
+				t.Fatal(err)
+			}
+			ok, err := s.PutIfAbsent(ctx, Record{Key: "claim"})
+			if ok || (err == nil) != tc.duplicate {
+				t.Fatalf("inserted=%t err=%v", ok, err)
+			}
+			if !tc.duplicate && (!errors.Is(err, tc.insertErr) || tc.queryErr != nil && !errors.Is(err, tc.queryErr)) {
+				t.Fatalf("lost cause: %v", err)
+			}
+		})
 	}
 }

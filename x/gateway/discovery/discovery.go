@@ -1,33 +1,9 @@
-// Package discovery provides service discovery interfaces and implementations
+// Package discovery resolves service names to backend URLs using static
+// configuration, Consul, DNS, Kubernetes Endpoints or the etcd HTTP gateway.
 //
-// This package enables dynamic backend discovery for the proxy middleware,
-// supporting multiple backend types including:
-//   - Static configuration
-//   - Consul (HashiCorp)
-//   - Kubernetes (Endpoints API)
-//   - etcd (v3 HTTP gateway)
-//
-// Example usage:
-//
-//	import (
-//		"github.com/birdordev/plumego/x/gateway/discovery"
-//		"github.com/birdordev/plumego/middleware/proxy"
-//	)
-//
-//	// Static discovery
-//	sd := discovery.NewStatic(map[string][]string{
-//		"user-service": {"http://user-1:8080", "http://user-2:8080"},
-//		"order-service": {"http://order-1:8080"},
-//	})
-//
-//	// Consul discovery
-//	consulSD := discovery.NewConsul("localhost:8500")
-//
-//	// Use with proxy
-//	proxy.New(proxy.Config{
-//		ServiceName: "user-service",
-//		Discovery: sd,
-//	})
+// See the [NewStatic] example for explicit gateway wiring and the [NewConsul]
+// example for client construction. The application closes the gateway before
+// the discovery client. Construction alone does not establish backend readiness.
 package discovery
 
 import (
@@ -215,7 +191,7 @@ func startBackendListWatch(
 			if !valid || (known && stringSlicesEqual(current, last)) {
 				return
 			}
-			// 当前 goroutine 是唯一的发送方，丢弃排队的旧值可为新快照腾出空间。
+			// This goroutine is the sole sender. Drop the queued value to make room for the latest snapshot.
 			select {
 			case <-updates:
 			default:

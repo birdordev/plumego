@@ -86,21 +86,34 @@ func streamFixture(t *testing.T, kind string, fail bool) Provider {
 	return NewOpenAIProvider("fixture", WithOpenAIBaseURL(server.URL), WithOpenAIHTTPClient(server.Client()))
 }
 
-func TestIncompleteOpenAIStream(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, "data: {\"choices\":[]}\n\n")
-	}))
-	defer server.Close()
-	p := NewOpenAIProvider("fixture", WithOpenAIBaseURL(server.URL))
-	s, err := p.CompleteStream(t.Context(), &CompletionRequest{Model: "fixture"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.Next(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Next(); !errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Fatalf("truncated stream: %v", err)
+func TestIncompleteProviderStream(t *testing.T) {
+	for _, kind := range []string{"openai", "claude"} {
+		t.Run(kind, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if kind == "claude" {
+					_, _ = io.WriteString(w, claudeTextFrame)
+					return
+				}
+				_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"fixture\"}}]}\n\n")
+			}))
+			defer server.Close()
+			var p Provider
+			if kind == "claude" {
+				p = NewClaudeProvider("fixture", WithClaudeBaseURL(server.URL))
+			} else {
+				p = NewOpenAIProvider("fixture", WithOpenAIBaseURL(server.URL))
+			}
+			s, err := p.CompleteStream(t.Context(), &CompletionRequest{Model: "fixture"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if got, err := s.Next(); err != nil || got == nil || got.Delta == nil || got.Delta.Text != "fixture" {
+				t.Fatalf("missing partial result: %v", err)
+			}
+			if _, err := s.Next(); !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Fatalf("truncated stream: %v", err)
+			}
+		})
 	}
 }

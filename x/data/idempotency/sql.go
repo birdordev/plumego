@@ -3,6 +3,7 @@ package idempotency
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"strconv"
@@ -67,7 +68,7 @@ func (s *SQLStore) Get(ctx context.Context, key string) (Record, bool, error) {
 		return Record{}, false, err
 	}
 
-	query := fmt.Sprintf("SELECT key, request_hash, status, response, created_at, updated_at, expires_at FROM %s WHERE key = %s", table, s.placeholder(1))
+	query := fmt.Sprintf("SELECT %[1]s, request_hash, status, response, created_at, updated_at, expires_at FROM %[2]s WHERE %[1]s = %[3]s", s.keyColumn(), table, s.placeholder(1))
 	row := s.db.QueryRowContext(ctx, query, key)
 
 	var rec Record
@@ -127,13 +128,22 @@ func (s *SQLStore) PutIfAbsent(ctx context.Context, record Record) (bool, error)
 	}
 	query, args := s.insertStatement(table, record)
 	_, err = s.db.ExecContext(ctx, query, args...)
-	if err != nil {
-		if s.isDuplicateError(err) {
-			return false, nil
-		}
+	if err == nil {
+		return true, nil
+	}
+	if !s.isDuplicateError(err) {
 		return false, err
 	}
-	return true, nil
+	// A unique violation may belong to another index. Only a live claim
+	// for this exact key justifies suppressing the insert error.
+	existing, found, readErr := s.Get(ctx, record.Key)
+	if readErr != nil {
+		return false, errors.Join(err, fmt.Errorf("confirm idempotency claim: %w", readErr))
+	}
+	if !found || existing.Key != record.Key {
+		return false, err
+	}
+	return false, nil
 }
 
 func (s *SQLStore) Complete(ctx context.Context, key string, response []byte) error {
@@ -152,11 +162,12 @@ func (s *SQLStore) Complete(ctx context.Context, key string, response []byte) er
 	}
 
 	query := fmt.Sprintf(
-		"UPDATE %s SET status = %s, response = %s, updated_at = %s WHERE key = %s AND status = %s AND (expires_at IS NULL OR expires_at > %s)",
+		"UPDATE %s SET status = %s, response = %s, updated_at = %s WHERE %s = %s AND status = %s AND (expires_at IS NULL OR expires_at > %s)",
 		table,
 		s.placeholder(1),
 		s.placeholder(2),
 		s.placeholder(3),
+		s.keyColumn(),
 		s.placeholder(4),
 		s.placeholder(5),
 		s.placeholder(6),
@@ -189,7 +200,7 @@ func (s *SQLStore) Delete(ctx context.Context, key string) error {
 		return err
 	}
 
-	query := fmt.Sprintf("DELETE FROM %s WHERE key = %s", table, s.placeholder(1))
+	query := fmt.Sprintf("DELETE FROM %s WHERE %s = %s", table, s.keyColumn(), s.placeholder(1))
 	res, err := s.db.ExecContext(ctx, query, key)
 	if err != nil {
 		return err
@@ -205,13 +216,13 @@ func (s *SQLStore) Delete(ctx context.Context, key string) error {
 }
 
 func (s *SQLStore) deleteExpired(ctx context.Context, table, key string, cutoff time.Time) error {
-	query := fmt.Sprintf("DELETE FROM %s WHERE key = %s AND expires_at <= %s", table, s.placeholder(1), s.placeholder(2))
+	query := fmt.Sprintf("DELETE FROM %s WHERE %s = %s AND expires_at <= %s", table, s.keyColumn(), s.placeholder(1), s.placeholder(2))
 	_, err := s.db.ExecContext(ctx, query, key, cutoff)
 	return err
 }
 
 func (s *SQLStore) insertStatement(table string, record Record) (string, []any) {
-	cols := []string{"key", "request_hash", "status", "response", "created_at", "updated_at", "expires_at"}
+	cols := []string{s.keyColumn(), "request_hash", "status", "response", "created_at", "updated_at", "expires_at"}
 	placeholders := make([]string, 0, len(cols))
 	args := make([]any, 0, len(cols))
 	for i := range cols {
@@ -220,6 +231,13 @@ func (s *SQLStore) insertStatement(table string, record Record) (string, []any) 
 	args = append(args, record.Key, record.RequestHash, string(record.Status), record.Response, record.CreatedAt.UTC(), record.UpdatedAt.UTC(), nullTime(record.ExpiresAt.UTC()))
 	query := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", table, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
 	return query, args
+}
+
+func (s *SQLStore) keyColumn() string {
+	if s.cfg.Dialect == DialectMySQL {
+		return "`key`"
+	}
+	return "key"
 }
 
 func (s *SQLStore) placeholder(idx int) string {
@@ -241,15 +259,24 @@ func isDuplicateError(err error) bool {
 		return false
 	}
 	msg := strings.ToLower(err.Error())
-	return !errors.Is(err, sql.ErrNoRows) && (strings.Contains(msg, "duplicate") || strings.Contains(msg, "unique"))
+	return strings.Contains(msg, "duplicate key") || strings.Contains(msg, "duplicate entry") ||
+		strings.Contains(msg, "unique constraint")
 }
 
 func (s *SQLStore) isDuplicateError(err error) bool {
 	if err == nil {
 		return false
 	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, driver.ErrBadConn) || errors.Is(err, sql.ErrNoRows) || errors.Is(err, sql.ErrConnDone) {
+		return false
+	}
 	if s != nil && s.cfg.DuplicateError != nil && s.cfg.DuplicateError(err) {
 		return true
+	}
+	var state interface{ SQLState() string }
+	if errors.As(err, &state) {
+		return state.SQLState() == "23505"
 	}
 	return isDuplicateError(err)
 }

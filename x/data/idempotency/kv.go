@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
+	"weak"
 
 	kvstore "github.com/birdordev/plumego/store/kv"
 )
@@ -101,7 +103,8 @@ func (s *KVStore) PutIfAbsent(ctx context.Context, record Record) (bool, error) 
 	if s == nil || s.store == nil {
 		return false, ErrNotFound
 	}
-	if strings.TrimSpace(record.Key) == "" {
+	record.Key = strings.TrimSpace(record.Key)
+	if record.Key == "" {
 		return false, ErrInvalidKey
 	}
 
@@ -200,7 +203,15 @@ func kvStoreLock(store *kvstore.KVStore) *sync.Mutex {
 	if store == nil {
 		return &sync.Mutex{}
 	}
-	lock, _ := kvStoreLocks.LoadOrStore(store, &sync.Mutex{})
+	// The registry must not keep a closed database alive. Weak keys retain
+	// identity across collection, including when an address is reused.
+	key := weak.Make(store)
+	lock, loaded := kvStoreLocks.LoadOrStore(key, &sync.Mutex{})
+	if !loaded {
+		runtime.AddCleanup(store, func(k weak.Pointer[kvstore.KVStore]) {
+			kvStoreLocks.Delete(k)
+		}, key)
+	}
 	return lock.(*sync.Mutex)
 }
 

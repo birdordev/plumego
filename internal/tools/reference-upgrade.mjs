@@ -1,39 +1,17 @@
 // Test a fixed set of baseline consumers across two local, versioned archives.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { cleanHead, git, localProxy, modulePath, revision, root, verifySelection } from './local-module.mjs'
 
-const root = fileURLToPath(new URL('../../', import.meta.url))
-const modulePath = 'github.com/birdordev/plumego'
-const libraries = ['go.mod', 'plumego.go', 'core', 'router', 'contract', 'middleware',
-  'security', 'store', 'health', 'log', 'metrics', 'x', 'internal']
-const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-const revision = ref => git('rev-parse', '--verify', '--end-of-options', ref + '^{commit}')
-const base = revision(process.argv[2] || 'HEAD^')
-const head = revision('HEAD')
+const base = revision(process.argv[2] || 'd9d6ed6b5f5aef41125102068245b54030d83b2c')
+const head = cleanHead()
 assert.notEqual(base, head, 'Expected distinct baseline and candidate commits')
 const go = execFileSync('go', ['version'], { encoding: 'utf8' }).trim()
-const cache = execFileSync('go', ['env', 'GOMODCACHE'], { encoding: 'utf8' }).trim()
 mkdirSync(join(root, '.local'), { recursive: true })
 const dir = mkdtempSync(join(root, '.local/reference-upgrade-'))
-const proxy = join(dir, 'proxy')
-const env = {
-  ...process.env, GOWORK: 'off', GOENV: 'off', GOFLAGS: '-modcacherw', GOTOOLCHAIN: 'local',
-  GOMODCACHE: join(dir, 'modules'), GOVCS: '*:off', GONOPROXY: 'none', GOSUMDB: 'off',
-  GOPROXY: [proxy, join(cache, 'cache/download')].map(p => pathToFileURL(p).href).join(','),
-}
-function publish(commit) {
-  const mod = git('show', commit + ':go.mod')
-  assert.equal(mod.split('\n')[0], 'module ' + modulePath)
-  const version = 'v0.0.0-local.' + commit
-  const prefix = join(proxy, modulePath, '@v', version)
-  writeFileSync(prefix + '.mod', mod + '\n')
-  writeFileSync(prefix + '.info', JSON.stringify({ Version: version, Time: git('show', '-s', '--format=%cI', commit) }))
-  git('archive', '--format=zip', '--prefix=' + modulePath + '@' + version + '/', '-o', prefix + '.zip', commit, ...libraries)
-  return version
-}
+const { env, publish } = localProxy(dir)
 
 function check(app, baseline, candidate) {
   const cwd = join(dir, app)
@@ -46,13 +24,12 @@ function check(app, baseline, candidate) {
   }
   run('mod', 'edit', '-dropreplace=' + modulePath)
   for (const [stage, version] of [['baseline', baseline], ['candidate', candidate], ['rollback', baseline]]) {
-    const row = { app, base, head, go, stage, version }
+    const row = { app, base, head, go, stage, version, consumer: base, scenario: 'archive', framework: stage === 'candidate' ? head : base }
     try {
       run('mod', 'edit', '-require=' + modulePath + '@' + version)
       run('mod', 'download', modulePath)
       const mod = JSON.parse(run('list', '-m', '-json', modulePath))
-      assert.equal(mod.Version, version)
-      assert.equal(mod.Replace, undefined)
+      row.selected = verifySelection(mod, version)
       run('build', '-mod=readonly', './...')
       run('test', '-mod=readonly', '-count=1', '-timeout', '60s', './...')
       console.log(JSON.stringify({ ...row, passed: true }))
@@ -66,11 +43,15 @@ function check(app, baseline, candidate) {
 }
 
 try {
-  mkdirSync(join(proxy, modulePath, '@v'), { recursive: true })
   const baseline = publish(base)
   const candidate = publish(head)
   for (const app of ['standard-service', 'production-service', 'with-sql', 'with-ai']) {
-    check(app, baseline, candidate)
+    try {
+      check(app, baseline, candidate)
+    } finally {
+      rmSync(join(dir, app), { recursive: true, force: true })
+      rmSync(join(dir, app + '.tar'), { force: true })
+    }
   }
 } finally {
   rmSync(dir, { recursive: true, force: true })

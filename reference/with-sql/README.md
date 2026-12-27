@@ -81,3 +81,11 @@ curl -fsS -H "Authorization: Bearer $ORDER_API_TOKEN" "$url"
 operator 提交新订单或已有的 open 订单。订单和任务在同一事务内落库，组织和订单号共同去重。viewer 只能查询。初始 queued，Worker 每 250 毫秒轮询，成功后为 done，回执为 accepted-3。可稍后再次查询，重启时沿用同一文件。取消订单会同步取消尚未完成的任务，保留已完成回执。
 
 每次领取租约 30 秒，进程退出后下一实例可在到期时接管，第三次到期进入 dead。重复提交不会重置死信。测试通过可控时间和重开文件模拟中断，并实际启动 Worker 验证处理与退出。本例只写本地回执，外部副作用需另行去重。多节点调度和故障演练见 [with-scheduler](../with-scheduler/README.md)。
+
+### 取消订单的投递和恢复
+
+取消接口在同一事务内变更订单、写入审计和 cancellation_outbox。每个组织的同一订单只能取消一次。重复请求不会补发事件。升级时不会为已取消的历史订单补写事件。
+
+现有 Worker 每轮先处理一条待投递的取消事件，再处理原有任务。领取时增加 attempts，消费方用组织和订单号作为联合主键写入 cancellation_receipts，最后单独确认 delivered。进程在确认前中断时，下次启动允许重复投递。示例只保证本地回执唯一。外部消费方也需要持久化相同的去重标识。队列只由受信任的后台进程读取，HTTP 没有直接重放入口。
+
+[进程中断测试](internal/orders/outbox_test.go)通过 HTTP 处理器写入，在提交前、提交后、回执落盘后确认前分别退出进程，重开文件验证状态、尝试次数和租户边界。[原有触发器测试](order_recovery_test.go)单独覆盖通用 Outbox。

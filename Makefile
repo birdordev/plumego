@@ -117,7 +117,7 @@ performance-tail: ## Compare fixed-rate HTTP latency and GC with BASE_DIR and em
 
 tooling-test: ## Test repository command orchestration in isolation
 	go test ./internal/tools/testdata/performance/tail
-	node --test --test-concurrency=2 internal/tools/gate-history.test.mjs internal/tools/performance.test.mjs internal/tools/testdata/performance/tail/compare.test.mjs internal/tools/agent-usage.test.mjs internal/tools/agent-calibration.test.mjs internal/tools/upgrade-matrix.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
+	node --test --test-concurrency=2 internal/tools/gate-history.test.mjs internal/tools/performance.test.mjs internal/tools/testdata/performance/tail/compare.test.mjs internal/tools/agent-usage.test.mjs internal/tools/agent-calibration.test.mjs internal/tools/local-module.test.mjs internal/tools/upgrade-matrix.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
 		reference/with-scheduler/release-gate.test.mjs reference/with-scheduler/certify-capacity.test.mjs
 
 # Optional per-command timings. Default gates launch Go directly.

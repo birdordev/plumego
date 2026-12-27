@@ -26,6 +26,7 @@ func TestStoreSubstitution(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
 			verifyClaimLifecycle(t, s)
+			verifyCanonicalClaims(t, s)
 			canceled, cancel := context.WithCancel(ctx)
 			cancel()
 			if inserted, err := s.PutIfAbsent(canceled, Record{Key: "cancel"}); inserted || !errors.Is(err, context.Canceled) {
@@ -52,6 +53,34 @@ func TestStoreSubstitution(t *testing.T) {
 	}
 	if err := checkClaim(t.Context(), alwaysClaims{}); err == nil {
 		t.Fatal("duplicate claim escaped contract")
+	}
+}
+
+func verifyCanonicalClaims(t *testing.T, s stable.Store) {
+	t.Helper()
+	ctx := t.Context()
+	if ok, err := s.PutIfAbsent(ctx, Record{Key: " \t\u2003"}); ok || !errors.Is(err, stable.ErrInvalidKey) {
+		t.Fatalf("blank claim: inserted=%t err=%v", ok, err)
+	}
+	const key = "order  item"
+	const padded = " order  item "
+	for _, first := range []string{padded, key, "\u2003order  item\t"} {
+		for i, input := range []string{first, padded, key} {
+			ok, err := s.PutIfAbsent(ctx, Record{Key: input, RequestHash: "same"})
+			if err != nil || ok != (i == 0) {
+				t.Fatalf("claim %d: inserted=%t err=%v", i, ok, err)
+			}
+		}
+		if err := s.Complete(ctx, padded, []byte("done")); err != nil {
+			t.Fatal(err)
+		}
+		got, found, err := s.Get(ctx, key)
+		if err != nil || !found || got.Key != key || got.Status != StatusCompleted || string(got.Response) != "done" {
+			t.Fatalf("canonical replay: found=%t err=%v", found, err)
+		}
+		if err := s.Delete(ctx, padded); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

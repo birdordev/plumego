@@ -33,9 +33,33 @@ This [beta surface](../../../../concepts/extension-maturity.md) belongs to the e
 
 Both stores classify a missing delete with `errors.Is(err, idempotency.ErrNotFound)`.
 KV serializes mutations only for wrappers sharing one store in one process.
+The lock registry uses weak store identities. Close the underlying store after
+its last user exits. Registry cleanup follows garbage collection.
 SQL binds timestamps and expiry cutoffs in UTC. Check existing timestamp columns
 and normalize historical wall times before mixing records written in different
 zones. The SQLite reference tests portable queries, not server-specific dialects.
+
+SQL claims require a unique key and permission to read it. A positive
+`DuplicateError` callback, PostgreSQL 23505, or a recognized driver message
+triggers a read. Only a live row for the exact key suppresses the insert
+error. Other constraint failures, lost connections and cancellations propagate.
+A failed confirmation preserves both errors. Drivers with nonstandard duplicate
+messages should supply a classifier using their typed error codes. Use a
+case-sensitive key column and a UTC connection for MySQL DATETIME values.
+
+## Key identity and upgrades
+
+KV and SQL trim leading and trailing whitespace before claiming, looking up,
+completing or deleting a key. Interior spaces remain significant. A blank
+key is invalid. New records store the trimmed key.
+
+Older KV writers could store a padded key that subsequent lookups missed.
+Before enabling retries, pause old writers, back up the store and inspect
+the affected prefix offline. Compare the key **after** the prefix with its
+trimmed form. Check for collisions and reconcile request hashes and actual
+business effects before migrating or replaying a request. Do not log keys
+or response bodies. The adapter never merges or deletes legacy padded
+entries when operating on the canonical key.
 
 ## Validation
 

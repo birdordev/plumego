@@ -1,0 +1,54 @@
+package consumer
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/birdordev/plumego/x/ai/provider"
+	"github.com/birdordev/plumego/x/gateway"
+)
+
+func routes(sd gateway.ServiceDiscovery) (*http.ServeMux, *gateway.Proxy, error) {
+	p, err := gateway.New(gateway.Config{Discovery: sd, ServiceName: "orders"})
+	if err != nil {
+		return nil, nil, err
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/orders", p)
+	return mux, p, nil
+}
+
+// A partial result must never be returned as a successful answer.
+func answer(ctx context.Context, p provider.Provider, progress func()) (string, error) {
+	stream, err := p.CompleteStream(ctx, &provider.CompletionRequest{
+		Model: "fixture", Messages: []provider.Message{{Role: provider.RoleUser, Content: "hello"}},
+		Tools: []provider.Tool{{Function: provider.FunctionDef{Name: "disabled"}}}, ToolChoice: provider.NoneToolChoice(),
+	})
+	if err != nil {
+		return "", err
+	}
+	defer stream.Close()
+	var text strings.Builder
+	for {
+		chunk, err := stream.Next()
+		if errors.Is(err, io.EOF) {
+			return text.String(), nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if chunk == nil {
+			return "", io.ErrUnexpectedEOF
+		}
+		if chunk.Delta != nil {
+			if chunk.Delta.ToolUse != nil {
+				return "", errors.New("unexpected tool")
+			}
+			text.WriteString(chunk.Delta.Text)
+			progress()
+		}
+	}
+}

@@ -1,6 +1,7 @@
-import { randomBytes } from 'node:crypto'
+import { consumerStage } from './local-module.mjs'
+import { createHash, randomBytes } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
-import { writeSync, mkdtempSync, rmSync } from 'node:fs'
+import { readFileSync, writeFileSync, writeSync, mkdtempSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:net'
@@ -14,9 +15,35 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const framework = 'github.com/birdordev/plumego'
 const cwd = mkdtempSync('/tmp/plumego-cloud-')
 const { PATH, HOME, USER } = process.env
-const env = { PATH, HOME, USER, npm_config_audit: 'false', GOWORK: 'off', AWS_EC2_METADATA_DISABLED: 'true' }
+const env = { PATH, HOME, USER, GOMAXPROCS: process.env.GOMAXPROCS, GOPROXY: process.env.GOPROXY, npm_config_audit: 'false', GOWORK: 'off', AWS_EC2_METADATA_DISABLED: 'true' }
 function run(cmd, ...args) {
   return execFileSync(cmd, args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim()
+}
+const token = randomBytes(32).toString('hex')
+async function projectAPI(addr, stage) {
+  const url = 'http://' + addr + '/v1/tenants/upgrade-check/projects'
+  async function call(method, id) {
+    const res = await fetch(url, {
+      method, redirect: 'error', signal: AbortSignal.timeout(5000),
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: id && JSON.stringify({ id, initial_admin: 'owner' }),
+    })
+    assert.equal(res.status, id ? 201 : 200, stage + ' authorized ' + method)
+    return (await res.json()).data
+  }
+  const expected = stage === 'baseline' ? [] : ['api-before']
+  if (stage === 'rollback') expected.push('api-after')
+  async function verify() {
+    const page = await call('GET')
+    assert.deepEqual(page.items.map(item => item.id).filter(id => id.startsWith('api-')).sort(), [...expected].sort())
+  }
+  await verify()
+  if (stage === 'baseline' || stage === 'candidate') {
+    const id = stage === 'baseline' ? 'api-before' : 'api-after'
+    assert.equal((await call('POST', id)).created, true)
+    expected.push(id)
+    await verify()
+  }
 }
 async function deploy(binary, stage, reject = false) {
   const listener = createServer()
@@ -40,6 +67,7 @@ async function deploy(binary, stage, reject = false) {
         fetch('http://' + addr + '/' + path, { signal: AbortSignal.timeout(1000), redirect: 'error' })
           .then(async res => { await res.arrayBuffer(); return res.status }, () => 0)))
       if (codes[0] === 200 && codes[1] === (reject ? 503 : 200)) {
+        if (!reject) await projectAPI(addr, stage)
         console.log(stage, ...codes)
         return
       }
@@ -48,7 +76,10 @@ async function deploy(binary, stage, reject = false) {
   } finally {
     child.kill('SIGTERM')
     const timer = setTimeout(() => child.kill('SIGKILL'), 10000)
-    try { await closed } finally { clearTimeout(timer) }
+    try {
+      const [code] = await closed
+      if (!reject) assert.equal(code, 0, stage + ' shutdown')
+    } finally { clearTimeout(timer) }
   }
 }
 let container
@@ -57,6 +88,7 @@ try {
   assert.match(commit, /^[a-f0-9]{40}$/)
   run('git', '-C', repo, 'archive', '-o', cwd + '/source.tar', commit)
   run('tar', '-xf', 'source.tar')
+  rmSync(cwd + '/source.tar')
   const mod = JSON.parse(run('go', 'mod', 'edit', '-json'))
   assert.equal(mod.Module.Path, 'with-cloud-manager')
   assert.ok(!mod.Replace?.length)
@@ -65,21 +97,20 @@ try {
     return run('docker', 'exec', container, 'psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-Atc', statement)
   }
   const record = stage => {
-    if (stage === 'baseline') {
-      sql("INSERT INTO cmp_tenants(tenant_id) VALUES ('upgrade-check')")
-    }
     assert.equal(sql("SELECT count(*) FROM cmp_tenants WHERE tenant_id='upgrade-check'"), '1')
     if (stage === 'candidate') {
       sql("INSERT INTO cmp_projects(tenant_id,project_id) VALUES ('upgrade-check','after')")
     }
-    if (stage !== 'baseline') {
-      assert.equal(sql("SELECT project_id FROM cmp_projects WHERE tenant_id='upgrade-check'"), 'after')
+    if (stage !== 'baseline' && stage !== 'recovery') {
+      assert.equal(sql("SELECT project_id FROM cmp_projects WHERE tenant_id='upgrade-check' AND project_id='after'"), 'after')
     }
-    if (process.env.PLUMEGO_UPGRADE_FD === '3') writeSync(3, JSON.stringify({ stage, pin, data: 'project-postgres' }) + '\n')
+    const evidence = consumerStage(cwd, stage, pin, commit, 'project-postgres', env)
+    if (process.env.PLUMEGO_UPGRADE_FD === '3') writeSync(3, JSON.stringify(evidence) + '\n')
   }
   console.log({ commit, pin, candidate: run('git', '-C', root, 'rev-parse', 'HEAD') + (process.env.PLUMEGO_UPGRADE_SNAPSHOT ? ' snapshot' : ' + working tree') })
   console.log('Build the console')
   run('make', 'console')
+  rmSync(cwd + '/app/handlers/console/web/node_modules', { recursive: true, force: true })
   console.log('Build the pinned version')
   run('go', 'build', '-mod=readonly', '-o', 'baseline', './cmd/cloud-manager')
   console.log('Check the temporary database')
@@ -94,19 +125,41 @@ try {
     env.POSTGRES_PASSWORD + ' sslmode=disable dbname=postgres'
   delete env.POSTGRES_PASSWORD
   run('./baseline', 'migrate')
-  await deploy('baseline', pin)
+  const digest = createHash('sha256').update(token).digest('hex')
+  execFileSync('docker', ['exec', '-i', container, 'psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1'], {
+    cwd, env, stdio: ['pipe', 'ignore', 'ignore'], input: `
+    INSERT INTO cmp_tenants(tenant_id) VALUES ('upgrade-check');
+    INSERT INTO cmp_principals(tenant_id,principal_id,kind,issuer,subject) VALUES
+      ('upgrade-check','automation','service','fixture','automation'),
+      ('upgrade-check','owner','human','https://issuer.example.test','owner');
+    INSERT INTO cmp_tenant_administrators(tenant_id,principal_id,active) VALUES ('upgrade-check','automation',true);
+    INSERT INTO cmp_service_tokens(token_hash,tenant_id,principal_id,expires_at)
+      VALUES (decode('${digest}','hex'),'upgrade-check','automation',now()+interval '30 minutes');`,
+  })
+  await deploy('baseline', 'baseline')
   record('baseline')
+  const original = readFileSync(cwd + '/go.mod')
+  sql('CREATE DATABASE upgrade_backup WITH TEMPLATE postgres')
+  const schema = () => run('docker', 'exec', container, 'pg_dump', '--schema-only', '-U', 'postgres', 'postgres')
+    .split('\n').filter(line => !line.startsWith('\\')).join('\n')
+  const before = schema()
   try {
     run('go', 'mod', 'edit', '-replace=' + framework + '=' + (process.env.PLUMEGO_UPGRADE_SNAPSHOT || root))
     run('go', 'build', '-mod=readonly', '-o', 'candidate', './cmd/cloud-manager')
     run('./candidate', 'migrate')
-    await deploy('candidate', 'Candidate')
+    assert.ok(before === schema(), 'Schema change requires separate rollback review')
+    await deploy('candidate', 'candidate')
     record('candidate')
     await deploy('candidate', 'Missing database', true)
     record('missing-database')
-  } finally {
-    await deploy('baseline', 'Rollback')
+    writeFileSync(cwd + '/go.mod', original)
+    await deploy('baseline', 'rollback')
     record('rollback')
+  } catch (error) {
+    writeFileSync(cwd + '/go.mod', original)
+    env.CLOUD_MANAGER_DATABASE_URL = env.CLOUD_MANAGER_DATABASE_URL.replace('dbname=postgres', 'dbname=upgrade_backup')
+    await deploy('baseline', 'recovery')
+    throw error
   }
 } finally {
   try {

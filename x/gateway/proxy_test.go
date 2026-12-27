@@ -949,3 +949,23 @@ func TestProxyRejectsNegativeRetryCount(t *testing.T) {
 		}
 	}
 }
+
+func TestClosedDiscoveryRevokesLastSnapshot(t *testing.T) {
+	updates := make(chan []string)
+	p, err := New(Config{Discovery: &snapshotDiscovery{updates: updates}, ServiceName: "reports"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for range 2 {
+		updates <- []string{"http://backend.example"}
+	}
+	if p.Stats().TotalBackends != 1 {
+		t.Fatal("missing initial snapshot")
+	}
+	close(updates)
+	p.discoveryWG.Wait()
+	if p.Stats().TotalBackends != 0 {
+		t.Fatal("subscription ended with stale targets")
+	}
+}

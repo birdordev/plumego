@@ -1,0 +1,101 @@
+package app
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+
+	kv "github.com/birdordev/plumego/store/kv"
+	"mini-saas-api/internal/domain/project"
+)
+
+// The app is memory-only. Persist its project, then bind it to the new
+// test workspace after authenticating again in each independent process.
+func TestUpgradeHTTP(t *testing.T) {
+	stage := os.Getenv("PROJECT_PHASE")
+	store, err := kv.NewKVStore(kv.DefaultConfig(os.Getenv("PROJECT_DATA") + "-http"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	a, err := New(testConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.closeResources()
+	repo := project.NewMemoryStore()
+	a.Projects = project.NewService(repo, nil, nil)
+	if err := a.RegisterRoutes(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Core.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := a.Core.Server()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler
+	access, _ := signup(t, h, "owner@example.com", "upgrade")
+	other, _ := signup(t, h, "other@example.com", "other")
+	request := func(method, path string, body any, want int) map[string]any {
+		rec, payload := doJSON(t, h, method, path, access, body)
+		if rec.Code != want {
+			t.Fatalf("%s %s: %d", method, path, rec.Code)
+		}
+		return payload["data"].(map[string]any)
+	}
+	membership := request("GET", "/api/v1/me", nil, 200)["membership"].(map[string]any)
+	tenant := membership["tenant_id"].(string)
+	var p project.Project
+	const path = "/api/v1/projects"
+	if stage == "baseline" {
+		p.ID = request("POST", path, map[string]string{"name": "before", "description": "keep"}, 201)["id"].(string)
+	} else {
+		raw, err := store.Get("upgrade/project")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		p.TenantID = tenant
+		p.CreatedBy = membership["user_id"].(string)
+		if err := repo.Create(t.Context(), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	url := path + "/" + p.ID
+	want := "before"
+	if stage == "rollback" {
+		want = "after"
+	}
+	got := request("GET", url, nil, 200)
+	if got["name"] != want || got["description"] != "keep" || got["id"] != p.ID {
+		t.Fatal("project read mismatch")
+	}
+	if rec, _ := doJSON(t, h, "GET", url, other, nil); rec.Code != 404 {
+		t.Fatal("cross-tenant read")
+	}
+	if stage == "rollback" || stage == "recovery" {
+		return
+	}
+	if stage == "candidate" {
+		request("PUT", url, map[string]string{"name": "after", "status": "paused"}, 200)
+	}
+	saved, err := a.Projects.Get(t.Context(), tenant, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Set("upgrade/project", raw, 0); err != nil {
+		t.Fatal(err)
+	}
+}

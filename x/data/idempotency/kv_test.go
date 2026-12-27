@@ -1,6 +1,7 @@
 package idempotency
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -168,11 +169,14 @@ func TestKVStorePutIfAbsentConcurrentAcrossWrappers(t *testing.T) {
 	var created atomic.Int64
 	var wg sync.WaitGroup
 	for i := 0; i < 32; i++ {
-		i := i
+		claim := record
+		if i%2 == 0 {
+			claim.Key = " " + claim.Key + " "
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ok, err := wrappers[i%len(wrappers)].PutIfAbsent(t.Context(), record)
+			ok, err := wrappers[i%len(wrappers)].PutIfAbsent(t.Context(), claim)
 			if err != nil {
 				t.Errorf("PutIfAbsent: %v", err)
 				return
@@ -186,6 +190,61 @@ func TestKVStorePutIfAbsentConcurrentAcrossWrappers(t *testing.T) {
 
 	if got := created.Load(); got != 1 {
 		t.Fatalf("created count = %d, want 1", got)
+	}
+}
+
+func TestKVCanonicalClaimSurvivesReopen(t *testing.T) {
+	cfg := kvstore.Config{DataDir: t.TempDir()}
+	open := func() *kvstore.KVStore {
+		t.Helper()
+		db, err := kvstore.NewKVStore(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		return db
+	}
+
+	ctx := t.Context()
+	db := open()
+	const padded = " order "
+	legacy, err := json.Marshal(Record{Key: padded, RequestHash: "legacy", Status: StatusInProgress})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Set("idem:"+padded, legacy, 0); err != nil {
+		t.Fatal(err)
+	}
+	s := NewKVStore(db, DefaultKVConfig())
+	if ok, err := s.PutIfAbsent(ctx, Record{Key: padded, RequestHash: "new"}); !ok || err != nil {
+		t.Fatalf("claim: inserted=%t err=%v", ok, err)
+	}
+	if err := s.Complete(ctx, "order", []byte("done")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db = open()
+	s = NewKVStore(db, DefaultKVConfig())
+	got, found, err := s.Get(ctx, padded)
+	if err != nil || !found || got.Key != "order" || got.RequestHash != "new" ||
+		got.Status != StatusCompleted || string(got.Response) != "done" {
+		t.Fatalf("reopened claim: found=%t err=%v", found, err)
+	}
+	if err := s.Delete(ctx, padded); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Get("idem:order"); !errors.Is(err, kvstore.ErrKeyNotFound) {
+		t.Fatalf("canonical key after deletion: %v", err)
+	}
+	if raw, err := db.Get("idem:" + padded); err != nil || !bytes.Equal(raw, legacy) {
+		t.Fatalf("legacy entry changed: %v", err)
 	}
 }
 

@@ -43,6 +43,25 @@ Parent family `x/ai` remains experimental. See [`docs/concepts/extension-maturit
   that closes without `[DONE]`. Discard partial results on error, close the
   reader, and enforce tool authorization separately in the caller.
 
+## Claude stream completion
+
+Read through the final `message_stop` chunk. Its SSE event name and JSON type
+must agree. The next call to `Next` returns `io.EOF` without waiting for the
+connection to close. A text delta or a stop reason alone does not signal
+completion.
+
+Earlier versions also returned `io.EOF` on a clean disconnect before
+`message_stop`. This now returns `io.ErrUnexpectedEOF`. A malformed JSON
+event, transport failure or cancellation retains its own error. Treat
+partial output as incomplete on failure. Close the reader on every path,
+including early exit. Non-200 streaming errors report the HTTP status and
+omit the upstream response body.
+
+OpenAI and Claude omit tool definitions for `NoneToolChoice()`. Streaming
+startup failures expose the HTTP status without including the upstream
+response body. Cancellation between chunks takes precedence over unread
+buffered frames. Mock streams have no wire-level termination marker.
+
 ## Validation
 
 ```bash

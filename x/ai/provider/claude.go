@@ -100,7 +100,9 @@ func (p *ClaudeProvider) Complete(ctx context.Context, req *CompletionRequest) (
 	return p.parseResponse(&claudeResp), nil
 }
 
-// CompleteStream implements Provider.
+// CompleteStream returns a reader owned by the caller. After delivering
+// message_stop, Next returns io.EOF. An earlier transport EOF returns
+// io.ErrUnexpectedEOF, even if some text has already been delivered.
 func (p *ClaudeProvider) CompleteStream(ctx context.Context, req *CompletionRequest) (*StreamReader, error) {
 	// Build request
 	claudeReq, err := p.buildRequest(req)
@@ -122,14 +124,13 @@ func (p *ClaudeProvider) CompleteStream(ctx context.Context, req *CompletionRequ
 
 	// Check error
 	if resp.StatusCode != http.StatusOK {
-		body := readErrorBody(resp.Body)
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("api error (status %d): %s", resp.StatusCode, body)
+		return nil, fmt.Errorf("api error (status %d)", resp.StatusCode)
 	}
 
 	return &StreamReader{
 		reader: resp.Body,
-		parser: &claudeStreamParser{scanner: bufio.NewScanner(resp.Body)},
+		parser: &claudeStreamParser{ctx: ctx, scanner: bufio.NewScanner(resp.Body)},
 	}, nil
 }
 
@@ -228,7 +229,7 @@ func (p *ClaudeProvider) buildRequest(req *CompletionRequest) (*claudeMessageReq
 	}
 
 	// Tools
-	if len(req.Tools) > 0 {
+	if len(req.Tools) > 0 && req.ToolChoice.Type != "none" {
 		claudeReq.Tools = make([]claudeTool, 0, len(req.Tools))
 		for _, t := range req.Tools {
 			claudeReq.Tools = append(claudeReq.Tools, claudeTool{
@@ -408,50 +409,65 @@ type claudeUsage struct {
 
 // claudeStreamParser parses Claude streaming responses.
 type claudeStreamParser struct {
+	ctx     context.Context
 	scanner *bufio.Scanner
+	stopped bool
 }
 
 // Parse implements StreamParser.
 func (p *claudeStreamParser) Parse() (*StreamChunk, error) {
-	for p.scanner.Scan() {
+	if p.stopped {
+		return nil, io.EOF
+	}
+	var hasEvent, stopEvent bool
+	for {
+		if err := p.ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !p.scanner.Scan() {
+			break
+		}
 		line := p.scanner.Bytes()
-
-		// Skip empty lines and comments
-		if len(line) == 0 || bytes.HasPrefix(line, []byte(":")) {
+		if len(line) == 0 {
+			hasEvent = false
 			continue
 		}
-
-		// Parse SSE event
-		if bytes.HasPrefix(line, []byte("event: ")) {
-			// Read next line for data
-			if !p.scanner.Scan() {
-				break
-			}
-			dataLine := p.scanner.Bytes()
-			if !bytes.HasPrefix(dataLine, []byte("data: ")) {
-				continue
-			}
-
-			data := bytes.TrimPrefix(dataLine, []byte("data: "))
-			return p.parseEvent(data)
+		if name, ok := bytes.CutPrefix(line, []byte("event:")); ok {
+			hasEvent = true
+			stopEvent = bytes.Equal(bytes.TrimSpace(name), []byte("message_stop"))
+			continue
 		}
+		data, ok := bytes.CutPrefix(line, []byte("data:"))
+		if !ok || !hasEvent {
+			continue
+		}
+		// Scan can yield a partial final line after a failed read.
+		if err := p.scanner.Err(); err != nil {
+			return nil, err
+		}
+		return p.parseEvent(data, stopEvent)
 	}
-
 	if err := p.scanner.Err(); err != nil {
 		return nil, err
 	}
-
-	return nil, io.EOF
+	if err := p.ctx.Err(); err != nil {
+		return nil, err
+	}
+	return nil, io.ErrUnexpectedEOF
 }
 
 // parseEvent parses a streaming event.
-func (p *claudeStreamParser) parseEvent(data []byte) (*StreamChunk, error) {
+func (p *claudeStreamParser) parseEvent(data []byte, stopEvent bool) (*StreamChunk, error) {
 	var event map[string]any
 	if err := json.Unmarshal(data, &event); err != nil {
 		return nil, err
 	}
 
 	eventType, _ := event["type"].(string)
+	if stopEvent != (eventType == "message_stop") {
+		return nil, fmt.Errorf("inconsistent Claude stream termination event")
+	}
+	p.stopped = stopEvent
 
 	chunk := &StreamChunk{
 		Type: eventType,
@@ -481,9 +497,6 @@ func (p *claudeStreamParser) parseEvent(data []byte) (*StreamChunk, error) {
 				OutputTokens: int(outputTokens),
 			}
 		}
-
-	case "message_stop":
-		// Final message
 	}
 
 	return chunk, nil

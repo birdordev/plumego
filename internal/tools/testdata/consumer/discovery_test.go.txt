@@ -1,0 +1,168 @@
+package consumer
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"runtime"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/birdordev/plumego/x/gateway"
+	"github.com/birdordev/plumego/x/gateway/discovery"
+)
+
+// The application owns both snapshot publication and shutdown.
+type directory struct {
+	current []string
+	updates chan []string
+	started chan context.Context
+	failure error
+}
+
+func (d *directory) Resolve(ctx context.Context, service string) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if service != "orders" {
+		return nil, errors.New("wrong service")
+	}
+	return append([]string(nil), d.current...), d.failure
+}
+func (d *directory) Watch(ctx context.Context, service string) (<-chan []string, error) {
+	d.started <- ctx
+	if service != "orders" {
+		return nil, errors.New("wrong service")
+	}
+	return d.updates, d.failure
+}
+func (d *directory) refresh(ctx context.Context) {
+	urls, err := d.Resolve(ctx, "orders")
+	if err != nil {
+		return
+	}
+	if len(urls) == 0 && os.Getenv("BROKEN_ADAPTER") == "1" {
+		return
+	}
+	// Receiving the second send proves that the first snapshot was processed.
+	for range 2 {
+		select {
+		case d.updates <- urls:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func waitSize(t *testing.T, p *gateway.Proxy, want int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for p.Stats().HealthyBackends != want {
+		if ctx.Err() != nil {
+			t.Fatalf("backend count: %+v", p.Stats())
+		}
+		runtime.Gosched()
+	}
+}
+func checkRoute(t *testing.T, h http.Handler, want string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/orders", nil))
+	if want == "" {
+		if rec.Code != 503 {
+			t.Fatal("revoked backend still reachable")
+		}
+	} else if rec.Code != 200 || rec.Body.String() != want {
+		t.Fatalf("route: %d %q", rec.Code, rec.Body.String())
+	}
+}
+func TestDiscovery(t *testing.T) {
+	var hits atomic.Int32
+	backend := func(name string) string {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			if r.URL.Path != "/orders" {
+				t.Error("route drift")
+			}
+			_, _ = io.WriteString(w, name)
+		}))
+		t.Cleanup(s.Close)
+		return s.URL
+	}
+	a, b := backend("a"), backend("b")
+	fixed := discovery.NewStatic(map[string][]string{"orders": {a}})
+	defer fixed.Close()
+	h, p, err := routes(fixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	waitSize(t, p, 1)
+	checkRoute(t, h, "a")
+	if err := fixed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	waitSize(t, p, 0)
+	checkRoute(t, h, "")
+
+	d := &directory{updates: make(chan []string), started: make(chan context.Context, 1)}
+	h, p, err = routes(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	watch := <-d.started
+	checkRoute(t, h, "")
+	d.current = []string{a}
+	d.refresh(watch)
+	checkRoute(t, h, "a")
+	d.failure = errors.New("temporary")
+	d.refresh(watch)
+	checkRoute(t, h, "a")
+	d.failure = nil
+	d.current = []string{b}
+	d.refresh(watch)
+	checkRoute(t, h, "b")
+	d.current = nil
+	d.refresh(watch)
+	checkRoute(t, h, "")
+	d.current = []string{b}
+	d.refresh(watch)
+	checkRoute(t, h, "b")
+	close(d.updates)
+	waitSize(t, p, 0)
+	checkRoute(t, h, "")
+	p.Close()
+	p.Close()
+	if watch.Err() == nil || hits.Load() != 5 {
+		t.Fatal("subscription or request leaked")
+	}
+}
+
+func TestWatchFailureAndClose(t *testing.T) {
+	for _, mode := range []string{"failed", "nil", "active"} {
+		d := &directory{started: make(chan context.Context, 1)}
+		if mode == "failed" {
+			d.failure = errors.New("unavailable")
+		}
+		if mode == "active" {
+			d.updates = make(chan []string)
+		}
+		h, p, err := routes(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		watch := <-d.started
+		checkRoute(t, h, "")
+		p.Close()
+		p.Close()
+		if !errors.Is(watch.Err(), context.Canceled) {
+			t.Fatal("watch not cancelled")
+		}
+	}
+}

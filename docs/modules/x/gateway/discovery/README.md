@@ -42,6 +42,24 @@ Static resolution honors a canceled context. Static Watch sends an initial
 snapshot only. Consul polls for updates. Cancel the watch context or close
 the discovery client to release subscriptions.
 
+## Application wiring
+
+The [NewStatic and NewConsul examples](../../../../../x/gateway/discovery/example_test.go)
+use public APIs. Pass the discovery client and service name to
+`gateway.NewGateway`. The gateway starts watching asynchronously. A successful
+constructor or static lookup does not prove that a backend is ready to serve.
+On shutdown, close the gateway first to cancel its watch, then close the
+application-owned discovery client after all of its consumers have stopped.
+Constructing a Consul client alone does not contact the agent.
+
+The proxy has no targets until the first valid snapshot. A failed or nil
+watch leaves it unavailable. A transient lookup error without a snapshot
+preserves the last valid set. Empty snapshots and watch termination revoke
+all discovered targets as soon as the watcher processes the event. New
+requests then receive 503 with the default error handler. In-flight requests
+can finish. One-shot adapters must keep their channel open until cancellation.
+Recreate the proxy to start a new subscription after a terminal failure.
+
 ## Validation
 
 ```bash

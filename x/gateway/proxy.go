@@ -505,7 +505,8 @@ func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 }
 
 // watchServiceDiscovery replaces the backend pool with each discovery snapshot.
-// An empty snapshot removes all backends.
+// Empty snapshots and loss of the subscription revoke all discovered targets.
+// A transient lookup failure without an update leaves the last snapshot intact.
 func (p *Proxy) watchServiceDiscovery(ctx context.Context) {
 	defer p.discoveryWG.Done()
 
@@ -514,13 +515,11 @@ func (p *Proxy) watchServiceDiscovery(ctx context.Context) {
 	}
 
 	updateChan, err := p.config.Discovery.Watch(ctx, p.config.ServiceName)
-	if err != nil {
-		return
-	}
-	if updateChan == nil {
+	if err != nil || updateChan == nil {
 		return
 	}
 
+	defer p.applyDiscoverySnapshot(nil)
 	for {
 		select {
 		case <-ctx.Done():
