@@ -204,6 +204,21 @@ node internal/tools/agent-pilot.mjs grade /tmp/plumego-pair
 
 ## 持续验证独立项目
 
+### 自动复核同一候选
+
+从干净检出运行，保留完整 Git 历史和已缓存的 CLI、参考应用及数据库驱动依赖。先运行 `make compatibility` 可以单独核对仓库内能力。要做完整验证，直接运行下面的命令即可，不必先跑一遍仓库内检查。
+
+```sh
+make compatibility-full CASES=/path/to/plumego-cases
+```
+
+- [仓库内批次](../../internal/tools/compatibility.mjs)依次验证 19 个具名适配器检查、两项故障反例、18 个固定应用阶段、3 个当前应用及同一 CLI 的 22 个模板场景。独立消费者使用本地归档。测试被跳过、重复计入、消费错误版本或缺少业务探针都会阻断复核。
+- [完整批次](../../internal/tools/testdata/consumer/reliability_test.go.txt)还要求可信的 `CASES/dbadmin` 提供 MySQL 驱动锁定信息，`CASES/mini-saas-api` 和 `CASES/cloud-manager` 提供独立应用。先确认本地 Docker 镜像，固定消费提交，再串行运行上述检查、两个数据库各 5 项验证和四组独立应用升级回退。用 `PLUMEGO_MINI_COMMIT` 和 `PLUMEGO_CLOUD_COMMIT` 指定提交可复跑同一组消费者。默认使用各自 HEAD。
+- 每次运行都会重做验证。[定时工作流](../../.github/workflows/upgrade-compatibility.yml)每周一 UTC 03:17 或手动触发，仅覆盖仓库内批次，不读取独立业务仓库。两种模式分别写入 `.local/compatibility/repository.json` 和 `full.json`。核对 `head`、`mode`、`passed` 和进程退出码。未完成时 `pending` 标出中断阶段。历史记录位于同目录的 `applications.jsonl`。
+- 同一检出内两个入口共享目录锁。异常中止后，先确认所有相关进程及临时容器均已停止，再用 `rmdir .local/compatibility/running` 清理遗留空锁。阶段耗时包含该阶段临时目录清理。批次报告记录特定版本和消费边界，不授予适配器成熟度或生产部署保证。
+
+### 单独运行应用批次
+
 ```sh
 make upgrade-matrix CASES=/path/to/plumego-cases HISTORY=/path/to/upgrade-history.jsonl
 make upgrade-review CASES=/path/to/plumego-cases HISTORY=/path/to/upgrade-history.jsonl
@@ -219,9 +234,9 @@ upgrade-review 只读历史，只接受最后一个连续且完整的四项批�
 
 ### 临时空间与失败复核
 
-参考应用和独立应用批次在 `.local/` 下建立独立目录，双版本模板使用仓库外的系统临时目录。使用 `statfs` 检查本文件系统的可用空间，每秒采样一次 `du -sk`，清理前再采样。记录的 `peakKiB` 是目录采样峰值，短暂峰值可能漏采，Go 共享构建缓存、npm 共享缓存和 Docker 内存卷不在其中。不要把它当作整机磁盘用量。每批串行执行，预检不预留磁盘，避免在同一卷上同时跑多个批次。
+参考应用和独立应用批次在 `.local/` 下建立独立目录，双版本模板使用仓库外的系统临时目录。使用 `statfs` 检查本文件系统的可用空间，启动时用 `du -sk` 采样，每次扫描结束后等待 5 秒再采样，清理前再采样。记录的 `peakKiB` 是目录采样峰值，短暂峰值可能漏采，Go 共享构建缓存、npm 共享缓存和 Docker 内存卷不在其中。不要把它当作整机磁盘用量。每批串行执行，预检不预留磁盘，避免在同一卷上同时跑多个批次。
 
-参考应用与模板各以 1024 MiB 为预算，Mini SaaS 以 512 MiB、Cloud Manager 以 2048 MiB 为预算。独立批次还读取历史中同一应用同一场景最近的采样峰值，向上取整到 MiB 并取较大值。每次再预留预算的 50%，至少 512 MiB。空间不足时先清理已结束批次的专属临时目录，确认无进程使用后重试，不删除共享缓存或业务目录。
+本地适配器、参考应用与模板各以 1024 MiB 为预算，数据库适配器以 512 MiB 为预算，Mini SaaS 以 512 MiB、Cloud Manager 以 2048 MiB 为预算。独立批次还读取历史中同一应用同一场景最近的采样峰值，向上取整到 MiB 并取较大值。每次再预留预算的 50%，至少 512 MiB。空间不足时先清理已结束批次的专属临时目录，确认无进程使用后重试，不删除共享缓存或业务目录。
 
 每批以进程退出状态和完整记录共同判断。记录首个失败阶段，区分环境阻塞、执行失败和未执行。启动前置检查失败或清理异常时不得沿用上批成功结果。仅在可信目录保存摘要，不上传包含本机路径的工具输出。
 

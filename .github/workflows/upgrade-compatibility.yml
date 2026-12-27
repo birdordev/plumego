@@ -38,6 +38,8 @@ jobs:
           for module in cmd/plumego reference/with-sql reference/with-scheduler; do
             go -C "$module" mod download
           done
+          # Template handoff runs tidy, which also loads SQLite's test dependencies.
+          go -C reference/with-sql mod tidy -diff
           base=$(mktemp -d)
           trap 'rm -rf "$base"' EXIT
           git archive 3210332d45929645da6837ed2ec937a477fbb23d go.mod reference/with-sql | tar -x -C "$base"
