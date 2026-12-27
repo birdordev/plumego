@@ -44,6 +44,6 @@ The active queue is an execution surface, not an archive.
 
 ## Active Queue
 
-F9 和 F10 的 2161–2170 已归档。下一步按[框架完整度与可扩展性计划 F9–F12](../../framework-completeness-f9-f12.md)拆分 F11 的组合排空、双进程恢复和过期执行者验证。
+F9–F11 的 2161–2175 已归档。下一步按[框架完整度与可扩展性计划 F9–F12](../../framework-completeness-f9-f12.md)拆分 F12 的固定消费者、当前应用和独立归档升级验证。
 
 2148–2160 已归档，见 [F5–F8 验收记录](../../framework-completeness-next.md#4-验收记录)。

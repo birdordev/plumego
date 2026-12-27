@@ -80,12 +80,30 @@ curl -fsS -H "Authorization: Bearer $ORDER_API_TOKEN" "$url"
 
 operator 提交新订单或已有的 open 订单。订单和任务在同一事务内落库，组织和订单号共同去重。viewer 只能查询。初始 queued，Worker 每 250 毫秒轮询，成功后为 done，回执为 accepted-3。可稍后再次查询，重启时沿用同一文件。取消订单会同步取消尚未完成的任务，保留已完成回执。
 
-每次领取租约 30 秒，进程退出后下一实例可在到期时接管，第三次到期进入 dead。重复提交不会重置死信。测试通过可控时间和重开文件模拟中断，并实际启动 Worker 验证处理与退出。本例只写本地回执，外部副作用需另行去重。多节点调度和故障演练见 [with-scheduler](../with-scheduler/README.md)。
+每次领取租约 30 秒，进程退出后下一实例可在到期时接管，第三次到期进入 dead。每次领取递增 `attempt` 作为占用代次。完成时由 SQLite 在同一次写入中核对组织、订单、运行状态、代次和当前时间。到期、取消或被接管后更新零行，Worker 放弃旧结果并继续轮询。重复提交不会重置死信。保留任务行和代次，避免删除重建后旧执行者重新匹配。测试通过可控时间和重开文件模拟中断，并实际启动 Worker 验证处理与退出。本例只写本地回执，外部副作用需另行去重。多节点调度和故障演练见 [with-scheduler](../with-scheduler/README.md)。
 
 ### 取消订单的投递和恢复
 
 取消接口在同一事务内变更订单、写入审计和 cancellation_outbox。每个组织的同一订单只能取消一次。重复请求不会补发事件。升级时不会为已取消的历史订单补写事件。
 
 现有 Worker 每轮先处理一条待投递的取消事件，再处理原有任务。领取时增加 attempts，消费方用组织和订单号作为联合主键写入 cancellation_receipts，最后单独确认 delivered。进程在确认前中断时，下次启动允许重复投递。示例只保证本地回执唯一。外部消费方也需要持久化相同的去重标识。队列只由受信任的后台进程读取，HTTP 没有直接重放入口。
+
+同一事件允许两个进程同时领取。文件模式的 SQLite 写锁等待上限为 1 秒。投递次数 `attempts` 包含中断与重复领取，和下述失败次数分开计数。
+
+- 回执写入或确认遇到 SQLite 约束错误、写入未生效时，按组织与订单记录失败阶段 `receipt` 或 `ack`、失败次数和下次重试时间。新领取会跳过退避中的事件，1 秒后允许重试。累计 3 次失败后停止自动领取，重启后继续隔离。已在途的投递仍可成功。
+- 只有回执存在时才能确认。确认和清除失败记录一起提交。失败记录不包含异常正文。缺表、连接错误、上下文取消或无法保存失败记录时，Worker 返回错误，交由调用方处理。
+- 升级前停止旧 Worker 并备份数据库。启动时 `Migrate` 增建 `cancellation_failures` 表与清理触发器，保留原有回执。旧版不会跳过隔离事件，禁止混跑。回退前停机，对账并处理未确认事件，保留备份和失败记录。
+
+人工恢复时先暂停领取，检查失败阶段、订单、审计及已有回执，修复原因。仅对核实仍待投递的单条事件绑定组织和订单号执行以下语句。确认影响一行后恢复 Worker。不要删除回执或重置尝试次数。
+
+```sql
+DELETE FROM cancellation_failures
+WHERE org=? AND id=? AND failures>=3
+  AND EXISTS (SELECT 1 FROM cancellation_outbox q
+              WHERE q.org=cancellation_failures.org
+                AND q.id=cancellation_failures.id AND q.delivered=0);
+```
+
+[双进程测试](internal/orders/outbox_process_test.go)在第二个进程领到同一事件后强制终止首个进程，重开文件检查两个组织的回执。[故障隔离测试](internal/orders/outbox_failure_test.go)用虚拟时钟检查后续事件进度、退避、重启和失败传播。
 
 [进程中断测试](internal/orders/outbox_test.go)通过 HTTP 处理器写入，在提交前、提交后、回执落盘后确认前分别退出进程，重开文件验证状态、尝试次数和租户边界。[原有触发器测试](order_recovery_test.go)单独覆盖通用 Outbox。

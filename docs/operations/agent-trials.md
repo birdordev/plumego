@@ -156,8 +156,8 @@ independent7 只计 168 小时内完成交接且无需人工求助的团队。in
 
 另有两项独立验收需要干净提交。两者使用同一归档工具，结束后移除独立消费模块。原始结果按需重定向到仓库的 .local/，无需长期保存二进制或展开的模块缓存。
 
-- `node internal/tools/adapter-smoke.mjs` 在 `.local/` 创建独立模块，通过本地归档验证服务发现、AI 流和任务去重。提前缓存 `reference/with-sql` 的锁定依赖。复制 [去重测试](../../internal/tools/testdata/consumer/dedupe_test.go.txt) 和 [业务装配](../../internal/tools/testdata/consumer/service.go.txt) 可自行验证适配器。KV 和文件 SQLite 共用同一 Worker，校验取消、期限、跨租户投递、关闭和重开。忽略撤回与忽略取消的反例必须分别命中指定断言。SQLite 只覆盖问号占位符路径。发现、模型和去重均由应用手动装配，社区清单仍只接入 HTTP 处理器，内部测试工具不属于公开依赖。
-- `node internal/tools/dialect-smoke.mjs /path/to/dbadmin` 读取 with-scheduler 的 pgx 和另一可信消费项目的 go-sql-driver/mysql 版本及校验和。先准备本地依赖缓存与 postgres:17-alpine、mysql:8.4 镜像。仅在临时回环容器内验证双连接、过期与延迟清理、时间往返、取消和重连。另建任务完成表验证待处理行不可覆盖、首次标记固定到期时间、到期重用和新连接复读。主模块不引入驱动。
+- `node internal/tools/adapter-smoke.mjs` 在 `.local/` 创建独立模块，通过本地归档验证服务发现、AI 流和任务去重。提前缓存 `reference/with-sql` 的锁定依赖。复制 [去重测试](../../internal/tools/testdata/consumer/dedupe_test.go.txt) 和 [业务装配](../../internal/tools/testdata/consumer/service.go.txt) 可自行验证适配器。KV 和文件 SQLite 共用同一 Worker，校验取消、期限、跨租户投递、关闭和重开。忽略撤回与忽略取消的反例必须分别命中指定断言。[组合排空测试](../../internal/tools/testdata/consumer/drain_test.go.txt)在首帧后撤销就绪和服务地址，分别验证正常结束及排空预算耗尽时强制关连接。两组都等处理器写入终态，再停止网关、发现客户端和 KV，重开文件复读。SQLite 只覆盖问号占位符路径。发现、模型和去重均由应用手动装配，社区清单仍只接入 HTTP 处理器，内部测试工具不属于公开依赖。
+- `node internal/tools/dialect-smoke.mjs /path/to/dbadmin` 读取 with-scheduler 的 pgx 和另一可信消费项目的 go-sql-driver/mysql 版本及校验和。先准备本地依赖缓存与 postgres:17-alpine、mysql:8.4 镜像。仅在临时回环容器内验证双连接、过期与延迟清理、时间往返、取消和重连。另建任务完成表验证待处理行不可覆盖、首次标记固定到期时间、到期重用和新连接复读。[代次对照](../../internal/tools/testdata/consumer/dialect_test.go.txt)另用应用任务表和固定时间边界，在新连接接管后释放旧执行者。同哈希、异哈希两组均要求旧写入影响零行、新写入影响一行。该断言依赖应用自己的代次条件，不能推及只接收键的 Complete。主模块不引入驱动。
 
 ## 独立应用升级与回退
 
