@@ -1,0 +1,285 @@
+package consumer
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/birdordev/plumego/core"
+	"github.com/birdordev/plumego/store/kv"
+	"github.com/birdordev/plumego/x/gateway"
+)
+
+type observedBody struct {
+	io.ReadCloser
+	closed *atomic.Int32
+}
+
+func (b observedBody) Close() error {
+	b.closed.Add(1)
+	return b.ReadCloser.Close()
+}
+
+// Wait for the handler even when Shutdown runs out of time. Closing a
+// connection signals cancellation but does not join the handler.
+func drainHTTP(ctx context.Context, server *http.Server, finished <-chan struct{}) error {
+	err := server.Shutdown(ctx)
+	if err != nil {
+		err = errors.Join(err, server.Close())
+	}
+	wait, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	select {
+	case <-finished:
+		return err
+	case <-wait.Done():
+		return errors.Join(err, errors.New("storage user did not exit"))
+	}
+}
+
+func TestStreamDrain(t *testing.T) {
+	for _, mode := range []string{"complete", "cancelled"} {
+		t.Run(mode, func(t *testing.T) { runDrain(t, mode) })
+	}
+}
+
+func runDrain(t *testing.T, mode string) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	upstream, release, upstreamDone := streamBackend(t, ctx)
+	dir := t.TempDir()
+	db, err := kvstore.NewKVStore(kvstore.DefaultConfig(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &directory{started: make(chan context.Context, 1), updates: make(chan []string)}
+	var bodies atomic.Int32
+	proxy, err := gateway.New(gateway.Config{Discovery: d, ServiceName: "orders", ModifyResponse: func(resp *http.Response) error {
+		resp.Body = observedBody{resp.Body, &bodies}
+		return nil
+	}})
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	events := make(chan string, 12)
+	group, watch := startComponents(t, ctx, proxy, d, db, events)
+	publish(ctx, t, d, []string{upstream.URL})
+	waitSize(t, proxy, 1)
+
+	server, ready, finished := streamServer(t, ctx, proxy, db, events)
+	client := server.Client()
+	client.Timeout = 10 * time.Second
+	checkStatus(t, client, server.URL+"/readyz", 200)
+	resp, err := client.Get(server.URL + "/orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	const first = "data: first\n\n"
+	chunk := make([]byte, len(first))
+	if _, err := io.ReadFull(resp.Body, chunk); err != nil || string(chunk) != first {
+		t.Fatal("missing first frame", err)
+	}
+
+	ready.Store(false)
+	events <- "unready"
+	checkStatus(t, client, server.URL+"/readyz", 503)
+	checkStatus(t, client, server.URL+"/orders", 503)
+	publish(ctx, t, d, nil)
+	waitSize(t, proxy, 0)
+	if watch.Err() != nil || bodies.Load() != 0 {
+		t.Fatal("dependency stopped with a live stream")
+	}
+	done := make(chan error, 1)
+	drain := ctx
+	stopping := make(chan struct{})
+	server.Config.RegisterOnShutdown(func() { close(stopping) })
+	if mode == "cancelled" {
+		var stop context.CancelFunc
+		// Inject an exhausted drain budget while the stream is still blocked.
+		drain, stop = context.WithTimeout(ctx, 0)
+		defer stop()
+	}
+	go func() { done <- drainHTTP(drain, server.Config, finished) }()
+	await(ctx, t, stopping)
+	if mode == "complete" {
+		if bodies.Load() != 0 || watch.Err() != nil {
+			t.Fatal("stream lost during graceful shutdown")
+		}
+		close(release)
+	}
+	err = await(ctx, t, done)
+	if mode == "complete" && err != nil || mode == "cancelled" && !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if await(ctx, t, upstreamDone) != mode {
+		t.Fatal("wrong upstream termination")
+	}
+	tail, readErr := io.ReadAll(resp.Body)
+	if mode == "complete" && (readErr != nil || string(tail) != "data: done\n\n") || mode == "cancelled" && len(tail) != 0 {
+		t.Fatal("incorrect final stream frame")
+	}
+	if err := group.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := group.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	close(events)
+	var got []string
+	for event := range events {
+		got = append(got, event)
+	}
+	if !slices.Equal(got, []string{"unready", mode, "gateway", "directory", "storage"}) || bodies.Load() != 1 || len(d.started) != 0 {
+		t.Fatalf("order %v, body closes %d", got, bodies.Load())
+	}
+	reopened, err := kvstore.NewKVStore(kvstore.DefaultConfig(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if value, err := reopened.GetContext(ctx, "result"); err != nil || string(value) != mode {
+		t.Fatal("missing durable terminal state", err)
+	}
+}
+
+func await[T any](ctx context.Context, t *testing.T, ch <-chan T) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	var zero T
+	return zero
+}
+
+func publish(ctx context.Context, t *testing.T, d *directory, values []string) {
+	t.Helper()
+	select {
+	case d.updates <- values:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func watchError(ctx context.Context) error {
+	if !errors.Is(ctx.Err(), context.Canceled) {
+		return errors.New("subscription still live")
+	}
+	return nil
+}
+
+func checkStatus(t *testing.T, client *http.Client, url string, want int) {
+	t.Helper()
+	resp, err := client.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != want {
+		t.Fatalf("status %d, want %d", resp.StatusCode, want)
+	}
+}
+
+func streamBackend(t *testing.T, ctx context.Context) (*httptest.Server, chan struct{}, <-chan string) {
+	release := make(chan struct{})
+	upstreamDone := make(chan string, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: first\n\n")
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Error(err)
+			return
+		}
+		select {
+		case <-release:
+			_, _ = io.WriteString(w, "data: done\n\n")
+			upstreamDone <- "complete"
+		case <-r.Context().Done():
+			upstreamDone <- "cancelled"
+		case <-ctx.Done():
+			t.Error("upstream did not drain")
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	return upstream, release, upstreamDone
+}
+
+func startComponents(t *testing.T, ctx context.Context, proxy *gateway.Proxy, d *directory, db *kvstore.KVStore, events chan<- string) (*core.LifecycleGroup, context.Context) {
+	group := core.NewLifecycleGroup()
+	group.Add("storage", core.Component{OnStop: func(context.Context) error {
+		events <- "storage"
+		return db.Close()
+	}})
+	watch := await(ctx, t, d.started)
+	unsubscribed := make(chan struct{})
+	context.AfterFunc(watch, func() { close(unsubscribed) })
+	group.Add("directory", core.Component{OnStop: func(ctx context.Context) error {
+		select {
+		case <-unsubscribed:
+			close(d.updates)
+			events <- "directory"
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}})
+	group.Add("gateway", core.Component{OnStop: func(context.Context) error {
+		proxy.Close()
+		events <- "gateway"
+		return watchError(watch)
+	}})
+	if err := group.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		stop, end := context.WithTimeout(context.Background(), time.Second)
+		defer end()
+		if err := group.Stop(stop); err != nil {
+			t.Error(err)
+		}
+	})
+	return group, watch
+}
+
+func streamServer(t *testing.T, ctx context.Context, proxy *gateway.Proxy, db *kvstore.KVStore, events chan<- string) (*httptest.Server, *atomic.Bool, <-chan struct{}) {
+	var ready atomic.Bool
+	ready.Store(true)
+	finished := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
+		if !ready.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		w.WriteHeader(200)
+	})
+	mux.HandleFunc("/orders", func(w http.ResponseWriter, r *http.Request) {
+		if !ready.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		defer close(finished)
+		proxy.ServeHTTP(w, r)
+		result := "complete"
+		if r.Context().Err() != nil {
+			result = "cancelled"
+		}
+		if err := db.SetContext(ctx, "result", []byte(result), 0); err != nil {
+			t.Error(err)
+		}
+		events <- result
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return server, &ready, finished
+}

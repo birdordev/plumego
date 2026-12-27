@@ -24,7 +24,7 @@ try {
   copyFileSync(join(sql, 'go.sum'), join(dir, 'go.sum'))
   delete env.BROKEN_ADAPTER
   delete env.BROKEN_DEDUPE
-  for (const file of ['service.go', 'provider_test.go', 'discovery_test.go', 'dedupe_test.go']) {
+  for (const file of ['service.go', 'provider_test.go', 'discovery_test.go', 'dedupe_test.go', 'drain_test.go']) {
     copyFileSync(join(fixtures, file + '.txt'), join(dir, file))
   }
   const business = () => readFileSync(join(dir, 'service.go'))
@@ -35,6 +35,8 @@ try {
   const args = ['test', '-mod=readonly', '-race', '-count=1', '-timeout=30s', '-v']
   const passed = run(...args)
   console.log(passed)
+  const drains = ['complete', 'cancelled']
+  for (const mode of drains) assert.ok(passed.includes('--- PASS: TestStreamDrain/' + mode + ' ('))
   const backends = ['kv', 'sql']
   for (const backend of backends) assert.ok(passed.includes('--- PASS: TestCompletion/' + backend + ' ('))
   const reject = (test, flag, message) => {
@@ -48,7 +50,7 @@ try {
   reject('^TestCompletion$/^kv$', 'BROKEN_DEDUPE', 'canceled completion accepted')
   assert.deepEqual(initial, business())
   console.log(JSON.stringify({ commit, version, scenario: 'archive', changedBusinessFiles: 0,
-    assembly: 'dedupe_test.go', sqlite: driver.Version, backends, rejectedBrokenAdapter: true,
+    assembly: 'dedupe_test.go', sqlite: driver.Version, backends, drains, rejectedBrokenAdapter: true,
     rejectedIgnoredCancellation: true }))
 } finally {
   rmSync(dir, { recursive: true, force: true })
