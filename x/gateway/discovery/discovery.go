@@ -10,7 +10,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -63,7 +67,7 @@ type Instance struct {
 	// Name is the service name
 	Name string
 
-	// Address is the instance address (IP or hostname)
+	// Address is a hostname or IP without a port. IPv6 brackets are optional.
 	Address string
 
 	// Port is the service port
@@ -97,13 +101,18 @@ func validateRegistrationInstance(instance Instance) error {
 	return nil
 }
 
-// URL returns the full URL for the instance
+// URL returns the full instance URL, escaping any IPv6 zone identifier.
 func (i *Instance) URL() string {
 	scheme := i.Scheme
 	if scheme == "" {
 		scheme = "http"
 	}
-	return fmt.Sprintf("%s://%s:%d", scheme, i.Address, i.Port)
+	host := i.Address
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") && strings.Contains(host, ":") {
+		host = host[1 : len(host)-1]
+	}
+	u := url.URL{Scheme: scheme, Host: net.JoinHostPort(host, strconv.Itoa(i.Port))}
+	return u.String()
 }
 
 // HealthChecker defines an optional interface for health checking

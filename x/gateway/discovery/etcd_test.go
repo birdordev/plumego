@@ -93,6 +93,22 @@ func TestEtcd_Resolve_UnhealthyFiltered(t *testing.T) {
 	}
 }
 
+func TestEtcdResolveIPv6(t *testing.T) {
+	body := etcdRangeBody([]Instance{
+		{ID: "healthy", Name: "svc", Address: "2001:db8::1", Port: 8080, Healthy: true},
+		{ID: "down", Name: "svc", Address: "2001:db8::2", Port: 8080},
+	})
+	e := newTestEtcd(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+	}))
+	defer e.Close()
+	got, err := e.Resolve(t.Context(), "svc")
+	if err != nil || len(got) != 1 || got[0] != "http://[2001:db8::1]:8080" {
+		t.Fatalf("Resolve = %v, %v", got, err)
+	}
+}
+
 func TestEtcd_Resolve_NoInstances(t *testing.T) {
 	body, _ := json.Marshal(etcdRangeResponse{Kvs: nil})
 	e := newTestEtcd(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,8 @@
 package discovery
 
 import (
+	"net"
+	"net/url"
 	"testing"
 )
 
@@ -11,6 +13,31 @@ var (
 	_ Discovery = (*Kubernetes)(nil)
 	_ Discovery = (*Etcd)(nil)
 )
+
+func TestInstanceURLHostPort(t *testing.T) {
+	for _, tc := range []struct {
+		address, scheme, host, want string
+	}{
+		{"2001:db8::1", "", "2001:db8::1", "http://[2001:db8::1]:8080"},
+		{"[2001:db8::1]", "https", "2001:db8::1", "https://[2001:db8::1]:8080"},
+		{"fe80::1%eth0", "", "fe80::1%eth0", "http://[fe80::1%25eth0]:8080"},
+		{"192.0.2.1", "", "192.0.2.1", "http://192.0.2.1:8080"},
+		{"svc.test", "https", "svc.test", "https://svc.test:8080"},
+	} {
+		t.Run(tc.address, func(t *testing.T) {
+			instance := Instance{Address: tc.address, Port: 8080, Scheme: tc.scheme}
+			got := instance.URL()
+			u, err := url.Parse(got)
+			if err != nil || got != tc.want {
+				t.Fatalf("URL = %q, parse err = %v, want %q", got, err, tc.want)
+			}
+			host, port, err := net.SplitHostPort(u.Host)
+			if err != nil || host != tc.host || port != "8080" || u.Hostname() != host || u.Port() != port {
+				t.Fatalf("invalid authority %q: host=%q port=%q err=%v", u.Host, host, port, err)
+			}
+		})
+	}
+}
 
 func TestInstance_URL_DefaultScheme(t *testing.T) {
 	inst := Instance{Address: "localhost", Port: 8080}

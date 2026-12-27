@@ -23,7 +23,7 @@
 |---|---|---|
 | P0 · [2161](cards/done/2161-kv-expiry-at-write.md) | [KV](../x/data/idempotency/kv.go) 首次读时钟为 T，后续为到期点 T+1 分钟。PutIfAbsent 返回 true，紧接着 Get 未命中，底层原始键可读 | 写前已到期须报错。当前剩余时间归零后，[底层 KV](../store/kv/kv.go) 仅对正 TTL 设置物理到期时间。业务可能据成功信号执行副作用。完成分支需另测 |
 | P1 · [2162](cards/done/2162-consul-latest-snapshot.md) | [Consul](../x/gateway/discovery/consul.go) 在订阅者读取前连续发布非空 A、B，只读到 A。[现有测试](../x/gateway/discovery/consul_test.go)明确保留首值 | 建议和[其他轮询实现](../x/gateway/discovery/discovery.go)对齐，保留最后一个待取快照。当前空快照已可撤回，问题局限于非空替换。先审查调用方依赖 |
-| P1 · [2163](cards/active/2163-discovery-ipv6-url.md) | Instance.URL 将裸 IPv6 拼成 `http://2001:db8::1:8080`，url.Parse 拒绝。[etcd](../x/gateway/discovery/etcd.go) 对健康实例调用该方法 | 期望 `http://[2001:db8::1]:8080`。直接方法已复现，etcd 链路须再经本地 HTTP 替身验证 |
+| P1 · [2163](cards/done/2163-discovery-ipv6-url.md) | Instance.URL 将裸 IPv6 拼成 `http://2001:db8::1:8080`，url.Parse 拒绝。[etcd](../x/gateway/discovery/etcd.go) 对健康实例调用该方法 | 期望 `http://[2001:db8::1]:8080`。直接方法已复现，etcd 链路须再经本地 HTTP 替身验证 |
 | P1 · [2164](cards/active/2164-summary-empty-delta.md) | [订单摘要](../reference/with-ai/internal/handler/summary.go) 用 Mock 注入单个零长度文本增量后 EOF。返回 200、正文 0 字节、尾字段 complete，完成 1、失败 0 | 在应用内定义有效摘要，保留正常空格。首字节前允许规范错误，已输出的流不得追加 JSON。通用协议仍允许空增量 |
 
 每张卡独立提交与回退。新增回归先在基线上确认失败，再修复实现。2162 要保留切片所有权测试。2164 遵循[独立应用说明](../reference/with-ai/AGENTS.md)，该目录没有 module.yaml。每张卡完成时归档并更新本页链接与[活动队列](cards/active/README.md)。

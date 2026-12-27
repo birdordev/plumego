@@ -4,7 +4,7 @@ Milestone: 框架完整度 F9
 Recipe: specs/change-recipes/fix-bug.yaml
 Context Package: implementation
 Priority: P1
-State: active
+State: done
 Primary Module: x/gateway/discovery
 Owned Files: x/gateway/discovery/discovery.go, x/gateway/discovery/discovery_test.go, x/gateway/discovery/etcd_test.go, docs/modules/x/gateway/discovery/README.md
 Depends On: 无
@@ -23,7 +23,7 @@ Docs Sync: 给出 Address 输入约定和完整 URL 示例。与 2162 各自更�
 
 Done Definition: 公开方法与 etcd 解析结果一致，现有 Consul、Kubernetes、DNS 的 IPv6 测试保持通过。复核清单 6、16、45、46、52。
 
-Outcome: 待执行。3210332d4 上直接调用 Instance.URL 返回 http://2001:db8::1:8080，Go URL 解析失败。etcd 调用链已从源码确认。
+Outcome: 修复前裸 IPv6 直接调用及 etcd 本地 HTTP 替身均返回无括号的地址。现由标准库构造主机端口和 URL，支持已括起地址及原始区域标识。url.Parse、Hostname、Port、SplitHostPort、健康过滤及发现包全量竞态和 vet 通过。差异预检选择全仓门禁，合并至 F9 汇总。
 
 ## 验证
 

@@ -46,7 +46,6 @@ The active queue is an execution surface, not an archive.
 
 按[框架完整度与可扩展性计划 F9–F12](../../framework-completeness-f9-f12.md)继续执行 F9。
 
-1. P1 · [2163 — 让 etcd 发现的 IPv6 实例可被 HTTP 客户端解析](2163-discovery-ipv6-url.md)
-2. P1 · [2164 — 空文本增量不应完成订单摘要](2164-summary-empty-delta.md)
+1. P1 · [2164 — 空文本增量不应完成订单摘要](2164-summary-empty-delta.md)
 
 2148–2160 已归档，见 [F5–F8 验收记录](../../framework-completeness-next.md#4-验收记录)。

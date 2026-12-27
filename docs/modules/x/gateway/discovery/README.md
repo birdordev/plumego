@@ -49,6 +49,14 @@ arrived. Treat each snapshot as the full current set. Slow consumers may
 skip intermediate states. A transient resolution error leaves the pending
 snapshot intact. Each subscriber can modify its own slice independently.
 
+## Instance addresses
+
+Set `Instance.Address` to a hostname or IP without the scheme or port.
+For example, `2001:db8::1` with port `8080` resolves through `Instance.URL`
+and the etcd adapter as `http://[2001:db8::1]:8080`. Already bracketed IPv6
+addresses work too. Supply a zone as `fe80::1%eth0` without URL escaping.
+The URL uses `%25eth0`. Set `Scheme` explicitly for HTTPS.
+
 ## Application wiring
 
 The [NewStatic and NewConsul examples](../../../../../x/gateway/discovery/example_test.go)
