@@ -41,7 +41,7 @@ A high-performance, feature-rich in-process message broker for Go applications.
 
 ```go
 // import mqstore "github.com/birdordev/plumego/x/messaging/mq/store"
-db, _ := sql.Open("postgres", os.Getenv("DATABASE_URL"))
+// Supply an application-owned database handle with the migration applied.
 store := mqstore.NewSQL(db, mqstore.DefaultSQLConfig())
 
 queue := mq.NewTaskQueue(store)
@@ -67,31 +67,56 @@ _ = queue.Enqueue(context.Background(), mq.Task{
 
 ### Duplicate Protection (Optional)
 
-Provide a `TaskDeduper` to skip tasks already completed (helpful after retries or restarts):
+Use a `TaskDeduper` to recover a missing Ack after completion. Lookup and
+mark are separate. Two consumers can both see a miss. Commit a unique
+tenant-scoped receipt with the business effect before returning success.
 
-```go
-type memoryDeduper struct{ seen sync.Map }
-func (d *memoryDeduper) IsCompleted(ctx context.Context, key string) (bool, error) {
-    _, ok := d.seen.Load(key)
-    return ok, nil
-}
-func (d *memoryDeduper) MarkCompleted(ctx context.Context, key string, ttl time.Duration) error {
-    d.seen.Store(key, struct{}{})
-    return nil
-}
+| Observation | Worker action |
+| --- | --- |
+| Lookup failed | Report through `DedupeErrorHook`. Skip execution and Ack. Apply the retry policy and attempt limit. |
+| Already complete | Ack without executing or renewing the marker. |
+| Handler succeeded but marking failed | Report through `DedupeErrorHook` and request dead-lettering. Reconcile the receipt before replay. |
+| Ack failed | Retry a transient failure once within budget. Report unresolved writes through `FinalizationErrorHook`. After lease expiry a live marker suppresses re-execution. |
 
-worker := mq.NewWorker(queue, mq.WorkerConfig{
-    ConsumerID: "worker-1",
-    Deduper:    &memoryDeduper{},
-})
-```
+Shutdown, loss of ownership or failed dead-letter writes can leave a claim
+for lease recovery. Neither the marker nor Ack is atomic with business writes.
+Keep error hooks short and redact raw tasks, keys and driver errors.
+
+#### Upgrade worker keys
+
+`DedupeKeyFunc` returns the business component once per claim. Otherwise the
+worker uses `Task.DedupeKey`, falling back to the task ID. Blank business keys
+are rejected. The adapter receives `mq2:<hex tenant>:<hex component>`
+(lowercase, exact bytes, empty tenant allowed). Check column capacity for the
+prefix plus 5 bytes and twice the combined input length. This is reversible
+encoding. Do not log it. Direct adapter calls still take trimmed keys.
+
+Legacy keys can represent multiple tenants or even look like new keys.
+Drain old workers and use a fresh isolated namespace. Rebuild live markers
+only from trusted receipts with their remaining TTL. Quarantine ambiguous
+records. Never fall back to reading legacy keys or run both versions against
+the same queue. Before rollback, drain again and reconcile new effects
+against the old namespace. No automatic migration is performed.
+
+#### Adapter configuration
+
+Both adapters reject blank keys and honor cancellation. A nonpositive TTL
+uses the configured default (24 hours if unset). The first mark fixes the
+expiry. Repeated KV marks previously renewed it. Use one shared KV adapter
+per store and prefix. Keep enough capacity to avoid eviction. SQL requires
+a matching completed record and request hash on duplicate insertion.
+An unfinished or foreign record is a conflict.
 
 Use the built-in KV adapter for persistence with TTL:
 
 ```go
-kv, _ := kvstore.NewKVStore(kvstore.Options{DataDir: "/tmp/mq-dedupe"})
+kv, err := kvstore.NewKVStore(kvstore.DefaultConfig(dataDir))
+if err != nil {
+    return err
+}
+defer kv.Close()
 deduper := mq.NewKVDeduper(kv, mq.KVDeduperConfig{
-    Prefix:     "mq-dedupe",
+    Prefix:     "mq-v2",
     DefaultTTL: 24 * time.Hour,
 })
 
@@ -108,7 +133,7 @@ Or use the SQL-backed deduper (requires an `idempotency_keys` migration and `git
 db, _ := sql.Open("postgres", os.Getenv("DATABASE_URL"))
 deduper := mq.NewSQLDeduper(db, mq.SQLDeduperConfig{
     Dialect:    idempotency.DialectPostgres,
-    Prefix:     "mq-dedupe",
+    Prefix:     "mq-v2",
     DefaultTTL: 24 * time.Hour,
 })
 

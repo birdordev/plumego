@@ -71,6 +71,13 @@ only after the owning task is already narrowed to that primitive.
 Use `x/messaging/mq` for queue persistence, task workers, dead-letter handling,
 and queue-task dedupe adapters. Start with `x/messaging/mq/module.yaml`.
 
+Before upgrading a worker with a deduper, follow the
+[completion key migration](../../../../x/messaging/mq/README.md#upgrade-worker-keys).
+All business keys, including custom keys, are scoped by tenant. Lookup
+errors block execution. An unconfirmed completion requests dead-lettering
+instead of Ack. Reconcile business receipts before replay. Both KV and SQL
+keep the first live expiry. Run `go test -race -run TestAcceptance ./x/messaging/mq/...`.
+
 Public entrypoints include `NewTaskQueue`, `NewWorker`, `NewInProcBrokerE`,
 `store.NewMemory`, `store.NewSQL`, and `NewKVPersistence`.
 

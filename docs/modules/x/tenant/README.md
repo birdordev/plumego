@@ -67,6 +67,11 @@ effective validity window.
 - `x/tenant/transport/example_test.go` shows the canonical tenant transport headers for `Retry-After` and remaining quota state
 - treat the `resolve` middleware order as explicit: principal first, then custom extractor, then configured tenant header fallback
 
+For the `core` context API, see `x/tenant/core/context_test.go`. The
+configuration manager and session revocation cases are in
+`x/tenant/config/manager_test.go` and `x/tenant/session/jwt_state_test.go`.
+Run `go test ./x/tenant/... -run 'Example|TestWithTenantID|TestNewDBTenantConfigManager|TestJWTStateStore'`.
+
 ## End-to-end middleware chain integration
 
 `x/tenant/integration_test.go` (package `tenant_test`) covers the combined resolve → policy → quota → ratelimit middleware stack via `middleware.NewChain`. It verifies:

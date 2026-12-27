@@ -125,6 +125,9 @@ func RegisterRoutes(r *router.Router, repository rest.Repository[User]) {
 
 ## Current test coverage
 
+Run `go test ./x/rest/versioning -run ExampleMiddleware` for the explicit
+Accept-header setup in `x/rest/versioning/example_test.go`.
+
 - `RegisterResourceRoutes`: canonical route surface (all 12 routes), `RouteOptions` selective enable/disable, `BaseContextResourceController` wiring, nil router and nil controller errors, empty prefix normalization
 - `RegisterDBResource`: end-to-end registration builds controller, registers routes, and serves a real request
 - `DefaultRouteOptions`: all three flags enabled

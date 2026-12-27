@@ -171,6 +171,10 @@ keyedLimiter.Delete("192.168.1.1")
 
 ## Validation commands
 
+Both `x/resilience/circuitbreaker/example_test.go` and
+`x/resilience/ratelimit/example_test.go` show explicit construction.
+Run `go test ./x/resilience/... -run Example` to check them.
+
 - `go test -race -timeout 60s ./x/resilience/...`
 - `go test -timeout 20s ./x/resilience/...`
 - `go vet ./x/resilience/...`
