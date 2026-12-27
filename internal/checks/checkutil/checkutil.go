@@ -214,7 +214,47 @@ func ReadBaseline(path string) (map[string]struct{}, error) {
 	return out, nil
 }
 
-func walkGoImports(repoRoot, dir string, includeTests bool, visit func(relPath, importPath string)) error {
+// A scan owns its import cache for one invocation. Overlapping module rules
+// still visit every import, but each Go source file is opened and parsed once.
+type DependencyScan struct {
+	root    string
+	rules   dependencyRulesDoc
+	imports importCache
+}
+
+func NewDependencyScan(root string) (*DependencyScan, error) {
+	rules, err := ReadDependencyRules(root)
+	if err != nil {
+		return nil, err
+	}
+	return &DependencyScan{root: root, rules: rules, imports: make(importCache)}, nil
+}
+
+type importCache map[string][]string
+
+func (cache importCache) read(path string) ([]string, error) {
+	if imports, ok := cache[path]; ok {
+		return imports, nil
+	}
+	node, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly|parser.SkipObjectResolution)
+	if err != nil {
+		return nil, fmt.Errorf("parse imports %s: %w", path, err)
+	}
+	imports := make([]string, 0, len(node.Imports))
+	for _, imp := range node.Imports {
+		name, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			return nil, fmt.Errorf("unquote import %s: %w", path, err)
+		}
+		imports = append(imports, name)
+	}
+	if cache != nil {
+		cache[path] = imports
+	}
+	return imports, nil
+}
+
+func (cache importCache) walkGoImports(repoRoot, dir string, includeTests bool, visit func(relPath, importPath string)) error {
 	localDir, gitDir := filepath.Join(repoRoot, ".local"), filepath.Join(repoRoot, ".git")
 	return filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -237,10 +277,9 @@ func walkGoImports(repoRoot, dir string, includeTests bool, visit func(relPath, 
 			return nil
 		}
 
-		fset := token.NewFileSet()
-		node, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		imports, err := cache.read(path)
 		if err != nil {
-			return fmt.Errorf("parse imports %s: %w", path, err)
+			return err
 		}
 
 		relPath, err := filepath.Rel(repoRoot, path)
@@ -249,11 +288,7 @@ func walkGoImports(repoRoot, dir string, includeTests bool, visit func(relPath, 
 		}
 		relPath = filepath.ToSlash(relPath)
 
-		for _, imp := range node.Imports {
-			importPath, err := strconv.Unquote(imp.Path.Value)
-			if err != nil {
-				return fmt.Errorf("unquote import %s: %w", path, err)
-			}
+		for _, importPath := range imports {
 			visit(relPath, importPath)
 		}
 
@@ -261,11 +296,8 @@ func walkGoImports(repoRoot, dir string, includeTests bool, visit func(relPath, 
 	})
 }
 
-func FindDisallowedImports(repoRoot string) ([]string, error) {
-	rules, err := ReadDependencyRules(repoRoot)
-	if err != nil {
-		return nil, err
-	}
+func (scan *DependencyScan) FindDisallowedImports() ([]string, error) {
+	repoRoot, rules := scan.root, scan.rules
 
 	var moduleNames []string
 	for name := range rules.Modules {
@@ -288,7 +320,7 @@ func FindDisallowedImports(repoRoot string) ([]string, error) {
 			}
 			return nil, err
 		}
-		err := walkGoImports(repoRoot, dir, false, func(relPath, importPath string) {
+		err := scan.imports.walkGoImports(repoRoot, dir, false, func(relPath, importPath string) {
 			if !strings.HasPrefix(importPath, rules.ModulePath) {
 				return
 			}
@@ -342,11 +374,8 @@ func FindDisallowedImports(repoRoot string) ([]string, error) {
 	return violations, nil
 }
 
-func ValidateManifestDependencyRuleConsistency(repoRoot string) ([]string, error) {
-	rules, err := ReadDependencyRules(repoRoot)
-	if err != nil {
-		return nil, err
-	}
+func (scan *DependencyScan) ValidateManifestDependencyRuleConsistency() ([]string, error) {
+	repoRoot, rules := scan.root, scan.rules
 
 	var moduleNames []string
 	for name := range rules.Modules {
@@ -401,11 +430,8 @@ func ValidateManifestDependencyRuleConsistency(repoRoot string) ([]string, error
 	return violations, nil
 }
 
-func ValidateDeclaredInternalCallers(repoRoot string) ([]string, error) {
-	rules, err := ReadDependencyRules(repoRoot)
-	if err != nil {
-		return nil, err
-	}
+func (scan *DependencyScan) ValidateDeclaredInternalCallers() ([]string, error) {
+	repoRoot, rules := scan.root, scan.rules
 
 	var internalModuleNames []string
 	for name, rule := range rules.Modules {
@@ -421,7 +447,7 @@ func ValidateDeclaredInternalCallers(repoRoot string) ([]string, error) {
 	}
 
 	var violations []string
-	err = walkGoImports(repoRoot, repoRoot, false, func(relPath, importPath string) {
+	err := scan.imports.walkGoImports(repoRoot, repoRoot, false, func(relPath, importPath string) {
 		if !strings.HasPrefix(importPath, rules.ModulePath+"/internal/") {
 			return
 		}
@@ -559,7 +585,7 @@ func FindReferenceXImports(repoRoot, refDir string) ([]string, error) {
 	blockedPrefix := modulePath + "/x/"
 
 	var violations []string
-	err := walkGoImports(repoRoot, dir, true, func(relPath, importPath string) {
+	err := importCache(nil).walkGoImports(repoRoot, dir, true, func(relPath, importPath string) {
 		if strings.HasPrefix(importPath, blockedPrefix) {
 			violations = append(violations, relPath+"|"+importPath)
 		}
@@ -656,7 +682,7 @@ func ValidateReferenceModules(repoRoot string) ([]string, error) {
 			violations = append(violations, relDir+"/go.mod missing local github.com/birdordev/plumego replace")
 		}
 
-		err = walkGoImports(repoRoot, dir, true, func(relPath, importPath string) {
+		err = importCache(nil).walkGoImports(repoRoot, dir, true, func(relPath, importPath string) {
 			switch {
 			case strings.HasPrefix(importPath, modulePath+"/reference/"):
 				violations = append(violations, relPath+" imports repository reference path "+importPath)

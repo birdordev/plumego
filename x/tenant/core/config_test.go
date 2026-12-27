@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -66,37 +67,39 @@ func TestInMemoryConfigManager_NotFound(t *testing.T) {
 }
 
 func TestInMemoryConfigManager_UpdatedAt(t *testing.T) {
-	mgr := NewInMemoryConfigManager()
+	synctest.Test(t, func(t *testing.T) {
+		mgr := NewInMemoryConfigManager()
 
-	before := time.Now().UTC()
-	cfg := Config{
-		TenantID: "test-tenant",
-	}
-	mgr.SetTenantConfig(cfg)
-	after := time.Now().UTC()
+		before := time.Now().UTC()
+		cfg := Config{
+			TenantID: "test-tenant",
+		}
+		mgr.SetTenantConfig(cfg)
+		after := time.Now().UTC()
 
-	ctx := t.Context()
-	retrieved, err := mgr.GetTenantConfig(ctx, "test-tenant")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+		ctx := t.Context()
+		retrieved, err := mgr.GetTenantConfig(ctx, "test-tenant")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 
-	if retrieved.UpdatedAt.Before(before) || retrieved.UpdatedAt.After(after) {
-		t.Errorf("UpdatedAt %v not between %v and %v", retrieved.UpdatedAt, before, after)
-	}
+		if retrieved.UpdatedAt.Before(before) || retrieved.UpdatedAt.After(after) {
+			t.Errorf("UpdatedAt %v not between %v and %v", retrieved.UpdatedAt, before, after)
+		}
 
-	// Update config and verify timestamp changes
-	time.Sleep(10 * time.Millisecond)
-	beforeUpdate := time.Now().UTC()
-	mgr.SetTenantConfig(cfg)
-	retrieved2, _ := mgr.GetTenantConfig(ctx, "test-tenant")
+		// Update config and verify timestamp changes
+		time.Sleep(10 * time.Millisecond)
+		beforeUpdate := time.Now().UTC()
+		mgr.SetTenantConfig(cfg)
+		retrieved2, _ := mgr.GetTenantConfig(ctx, "test-tenant")
 
-	if !retrieved2.UpdatedAt.After(retrieved.UpdatedAt) {
-		t.Errorf("expected UpdatedAt to increase on update")
-	}
-	if retrieved2.UpdatedAt.Before(beforeUpdate) {
-		t.Errorf("UpdatedAt should be after second update time")
-	}
+		if !retrieved2.UpdatedAt.After(retrieved.UpdatedAt) {
+			t.Errorf("expected UpdatedAt to increase on update")
+		}
+		if retrieved2.UpdatedAt.Before(beforeUpdate) {
+			t.Errorf("UpdatedAt should be after second update time")
+		}
+	})
 }
 
 func TestInMemoryConfigManager_Concurrent(t *testing.T) {

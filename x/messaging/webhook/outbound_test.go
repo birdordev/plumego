@@ -447,7 +447,7 @@ func TestServiceWorkerLoop(t *testing.T) {
 	defer cancel()
 
 	cfg := Config{Enabled: true, QueueSize: 2, Workers: 1, DrainMax: time.Second, DropPolicy: DropNewest, BlockWait: time.Millisecond, DefaultTimeout: time.Second, DefaultMaxRetries: 1, BackoffBase: time.Millisecond, BackoffMax: time.Millisecond * 2, RetryOn429: true, AllowPrivateNetwork: true}
-	store := NewMemStore()
+	store := &deliveryRecorder{MemStore: NewMemStore(), updated: make(chan Delivery, 1)}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }))
 	defer srv.Close()
 
@@ -464,14 +464,14 @@ func TestServiceWorkerLoop(t *testing.T) {
 		t.Fatalf("enqueue error: %v", err)
 	}
 
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if d, _ := store.GetDelivery(ctx, delivery.ID); d.Status == DeliverySuccess {
-			return
+	select {
+	case d := <-store.updated:
+		if d.ID != delivery.ID || d.Status != DeliverySuccess {
+			t.Fatalf("delivery %s: %s", d.ID, d.Status)
 		}
-		time.Sleep(10 * time.Millisecond)
+	case <-time.After(3 * time.Second):
+		t.Fatal("delivery not processed by worker loop")
 	}
-	t.Fatalf("delivery not processed by worker loop")
 }
 
 func TestEnqueueDisabled(t *testing.T) {
@@ -963,4 +963,20 @@ func TestGetRetryReasonDistinguishesUnavailable(t *testing.T) {
 			t.Errorf("status=%d err=%v retry429=%t: got %q; want %q", tc.status, tc.err, tc.retry429, got, tc.want)
 		}
 	}
+}
+
+type deliveryRecorder struct {
+	*MemStore
+	updated chan Delivery
+}
+
+func (s *deliveryRecorder) UpdateDelivery(ctx context.Context, id string, patch DeliveryPatch) (Delivery, error) {
+	d, err := s.MemStore.UpdateDelivery(ctx, id, patch)
+	if err == nil {
+		select {
+		case s.updated <- d:
+		default:
+		}
+	}
+	return d, err
 }

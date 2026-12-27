@@ -392,8 +392,6 @@ func TestWithTimeout(t *testing.T) {
 			buf := make([]byte, 1024)
 			_, _ = serverClient.Read(buf)
 
-			// Delay response
-			time.Sleep(200 * time.Millisecond)
 			serverClient.Write([]byte("delayed response"))
 		}()
 

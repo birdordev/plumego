@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/store/cache"
@@ -19,6 +20,7 @@ type flakyGetCache struct {
 }
 
 type failingSetCache struct {
+	onSet func()
 	cache.Cache
 	err error
 }
@@ -66,7 +68,7 @@ type trackingSetCache struct {
 	cache.Cache
 	active *atomic.Int32
 	max    *atomic.Int32
-	delay  time.Duration
+	onSet  func()
 }
 
 func newFlakyGetCache(failures int32, err error) *flakyGetCache {
@@ -87,6 +89,9 @@ func (fc *flakyGetCache) Get(ctx context.Context, key string) ([]byte, error) {
 }
 
 func (fc *failingSetCache) Set(ctx context.Context, key string, value []byte, ttl time.Duration) error {
+	if fc.onSet != nil {
+		fc.onSet()
+	}
 	return fc.err
 }
 
@@ -185,8 +190,8 @@ func (tc *trackingSetCache) Set(ctx context.Context, key string, value []byte, t
 			break
 		}
 	}
-	if tc.delay > 0 {
-		time.Sleep(tc.delay)
+	if tc.onSet != nil {
+		tc.onSet()
 	}
 	tc.active.Add(-1)
 	return tc.Cache.Set(ctx, key, value, ttl)
@@ -761,72 +766,76 @@ func TestDistributedCacheAppendOwnsCallerBytes(t *testing.T) {
 }
 
 func TestDistributedCacheSetSyncReplicationBoundsFanout(t *testing.T) {
-	nodes := make([]CacheNode, 0, 6)
-	var active atomic.Int32
-	var maxActive atomic.Int32
-	for i := 0; i < 6; i++ {
-		nodeCache := &trackingSetCache{
-			Cache:  cache.NewMemoryCache(),
-			active: &active,
-			max:    &maxActive,
-			delay:  20 * time.Millisecond,
+	synctest.Test(t, func(t *testing.T) {
+		nodes := make([]CacheNode, 0, 6)
+		var active atomic.Int32
+		var maxActive atomic.Int32
+		for i := 0; i < 6; i++ {
+			nodeCache := &trackingSetCache{
+				Cache:  managedCache(t),
+				active: &active,
+				max:    &maxActive,
+				onSet:  func() { time.Sleep(time.Millisecond) },
+			}
+			nodes = append(nodes, NewNode(fmt.Sprintf("node-%d", i), nodeCache))
 		}
-		nodes = append(nodes, NewNode(fmt.Sprintf("node-%d", i), nodeCache))
-	}
 
-	config := DefaultConfig()
-	config.ReplicationMode = ReplicationSync
-	config.ReplicationFactor = len(nodes)
-	config.AsyncReplicationMaxConcurrency = 2
-	dc := New(nodes, config)
-	defer dc.Close()
+		config := DefaultConfig()
+		config.ReplicationMode = ReplicationSync
+		config.ReplicationFactor = len(nodes)
+		config.AsyncReplicationMaxConcurrency = 2
+		dc := New(nodes, config)
+		defer dc.Close()
 
-	if err := dc.Set(t.Context(), "bounded", []byte("value"), time.Minute); err != nil {
-		t.Fatalf("Set failed: %v", err)
-	}
+		if err := dc.Set(t.Context(), "bounded", []byte("value"), time.Minute); err != nil {
+			t.Fatalf("Set failed: %v", err)
+		}
 
-	max := maxActive.Load()
-	if max > 2 {
-		t.Fatalf("max concurrent Set calls = %d, want <= 2", max)
-	}
-	if max < 2 {
-		t.Fatalf("max concurrent Set calls = %d, want fanout to use configured bound", max)
-	}
+		max := maxActive.Load()
+		if max > 2 {
+			t.Fatalf("max concurrent Set calls = %d, want <= 2", max)
+		}
+		if max < 2 {
+			t.Fatalf("max concurrent Set calls = %d, want fanout to use configured bound", max)
+		}
+	})
 }
 
 func TestDistributedCacheSetSyncReplicationUsesSyncFanoutConfig(t *testing.T) {
-	nodes := make([]CacheNode, 0, 6)
-	var active atomic.Int32
-	var maxActive atomic.Int32
-	for i := 0; i < 6; i++ {
-		nodeCache := &trackingSetCache{
-			Cache:  cache.NewMemoryCache(),
-			active: &active,
-			max:    &maxActive,
-			delay:  20 * time.Millisecond,
+	synctest.Test(t, func(t *testing.T) {
+		nodes := make([]CacheNode, 0, 6)
+		var active atomic.Int32
+		var maxActive atomic.Int32
+		for i := 0; i < 6; i++ {
+			nodeCache := &trackingSetCache{
+				Cache:  managedCache(t),
+				active: &active,
+				max:    &maxActive,
+				onSet:  func() { time.Sleep(time.Millisecond) },
+			}
+			nodes = append(nodes, NewNode(fmt.Sprintf("node-%d", i), nodeCache))
 		}
-		nodes = append(nodes, NewNode(fmt.Sprintf("node-%d", i), nodeCache))
-	}
 
-	config := DefaultConfig()
-	config.ReplicationMode = ReplicationSync
-	config.ReplicationFactor = len(nodes)
-	config.AsyncReplicationMaxConcurrency = 2
-	config.SyncReplicationMaxConcurrency = 3
-	dc := New(nodes, config)
-	defer dc.Close()
+		config := DefaultConfig()
+		config.ReplicationMode = ReplicationSync
+		config.ReplicationFactor = len(nodes)
+		config.AsyncReplicationMaxConcurrency = 2
+		config.SyncReplicationMaxConcurrency = 3
+		dc := New(nodes, config)
+		defer dc.Close()
 
-	if err := dc.Set(t.Context(), "bounded", []byte("value"), time.Minute); err != nil {
-		t.Fatalf("Set failed: %v", err)
-	}
+		if err := dc.Set(t.Context(), "bounded", []byte("value"), time.Minute); err != nil {
+			t.Fatalf("Set failed: %v", err)
+		}
 
-	max := maxActive.Load()
-	if max > 3 {
-		t.Fatalf("max concurrent Set calls = %d, want <= 3", max)
-	}
-	if max < 3 {
-		t.Fatalf("max concurrent Set calls = %d, want explicit sync bound", max)
-	}
+		max := maxActive.Load()
+		if max > 3 {
+			t.Fatalf("max concurrent Set calls = %d, want <= 3", max)
+		}
+		if max < 3 {
+			t.Fatalf("max concurrent Set calls = %d, want explicit sync bound", max)
+		}
+	})
 }
 
 func TestDistributedCacheSetSyncReplicationWritesPrimaryFirst(t *testing.T) {
@@ -1816,99 +1825,92 @@ func TestDistributedCacheMetricsExposeHashCollisions(t *testing.T) {
 }
 
 func TestDistributedCacheAsyncReplicationFailureMetrics(t *testing.T) {
-	replicaErr := errors.New("replica write failed")
-	primary := NewNode("primary", cache.NewMemoryCache())
-	secondary := NewNode("secondary", &failingSetCache{
-		Cache: cache.NewMemoryCache(),
-		err:   replicaErr,
-	})
+	synctest.Test(t, func(t *testing.T) {
+		replicaErr := errors.New("replica write failed")
+		primary := NewNode("primary", managedCache(t))
+		secondary := NewNode("secondary", &failingSetCache{
+			Cache: managedCache(t),
+			err:   replicaErr, onSet: func() { time.Sleep(time.Millisecond) },
+		})
 
-	config := DefaultConfig()
-	config.ReplicationFactor = 2
-	config.ReplicationMode = ReplicationAsync
-	dc := New([]CacheNode{primary, secondary}, config)
-	defer dc.Close()
+		config := DefaultConfig()
+		config.ReplicationFactor = 2
+		config.ReplicationMode = ReplicationAsync
+		dc := New([]CacheNode{primary, secondary}, config)
+		defer dc.Close()
 
-	key := ""
-	for i := 0; i < 1000; i++ {
-		candidate := fmt.Sprintf("replica-failure-%d", i)
-		replicas, err := dc.ring.GetN(candidate, 2)
-		if err != nil {
-			t.Fatalf("GetN failed: %v", err)
-		}
-		if replicas[0].ID() == "primary" && replicas[1].ID() == "secondary" {
-			key = candidate
-			break
-		}
-	}
-	if key == "" {
-		t.Fatal("failed to find key with primary before failing secondary")
-	}
-
-	if err := dc.Set(t.Context(), key, []byte("value"), time.Minute); err != nil {
-		t.Fatalf("Set returned primary error: %v", err)
-	}
-
-	deadline := time.Now().Add(time.Second)
-	for {
-		metrics := dc.GetMetrics()
-		if metrics.ReplicationFailures > 0 {
-			if metrics.ReplicationLag <= 0 {
-				t.Fatal("expected replication lag to be recorded")
+		key := ""
+		for i := 0; i < 1000; i++ {
+			candidate := fmt.Sprintf("replica-failure-%d", i)
+			replicas, err := dc.ring.GetN(candidate, 2)
+			if err != nil {
+				t.Fatalf("GetN failed: %v", err)
 			}
-			return
+			if replicas[0].ID() == "primary" && replicas[1].ID() == "secondary" {
+				key = candidate
+				break
+			}
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for async replication failure metric")
+		if key == "" {
+			t.Fatal("failed to find key with primary before failing secondary")
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
+
+		if err := dc.Set(t.Context(), key, []byte("value"), time.Minute); err != nil {
+			t.Fatalf("Set returned primary error: %v", err)
+		}
+
+		synctest.Wait()
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		metrics := dc.GetMetrics()
+		if metrics.ReplicationFailures != 1 || metrics.ReplicationLag <= 0 {
+			t.Fatalf("failures = %d, lag = %v", metrics.ReplicationFailures, metrics.ReplicationLag)
+		}
+	})
 }
 
 func TestDistributedCacheAsyncReplicationTimeoutMetrics(t *testing.T) {
-	primary := NewNode("primary", cache.NewMemoryCache())
-	secondary := NewNode("secondary", &blockingSetCache{
-		Cache: cache.NewMemoryCache(),
-	})
+	synctest.Test(t, func(t *testing.T) {
+		primary := NewNode("primary", managedCache(t))
+		secondary := NewNode("secondary", &blockingSetCache{
+			Cache: managedCache(t),
+		})
 
-	config := DefaultConfig()
-	config.ReplicationFactor = 2
-	config.ReplicationMode = ReplicationAsync
-	config.AsyncReplicationTimeout = 20 * time.Millisecond
-	dc := New([]CacheNode{primary, secondary}, config)
-	defer dc.Close()
+		config := DefaultConfig()
+		config.ReplicationFactor = 2
+		config.ReplicationMode = ReplicationAsync
+		config.AsyncReplicationTimeout = 20 * time.Millisecond
+		dc := New([]CacheNode{primary, secondary}, config)
+		defer dc.Close()
 
-	key := ""
-	for i := 0; i < 1000; i++ {
-		candidate := fmt.Sprintf("replica-timeout-%d", i)
-		replicas, err := dc.ring.GetN(candidate, 2)
-		if err != nil {
-			t.Fatalf("GetN failed: %v", err)
+		key := ""
+		for i := 0; i < 1000; i++ {
+			candidate := fmt.Sprintf("replica-timeout-%d", i)
+			replicas, err := dc.ring.GetN(candidate, 2)
+			if err != nil {
+				t.Fatalf("GetN failed: %v", err)
+			}
+			if replicas[0].ID() == "primary" && replicas[1].ID() == "secondary" {
+				key = candidate
+				break
+			}
 		}
-		if replicas[0].ID() == "primary" && replicas[1].ID() == "secondary" {
-			key = candidate
-			break
+		if key == "" {
+			t.Fatal("failed to find key with primary before blocking secondary")
 		}
-	}
-	if key == "" {
-		t.Fatal("failed to find key with primary before blocking secondary")
-	}
 
-	if err := dc.Set(t.Context(), key, []byte("value"), time.Minute); err != nil {
-		t.Fatalf("Set returned primary error: %v", err)
-	}
+		if err := dc.Set(t.Context(), key, []byte("value"), time.Minute); err != nil {
+			t.Fatalf("Set returned primary error: %v", err)
+		}
 
-	deadline := time.Now().Add(time.Second)
-	for {
+		synctest.Wait()
+		time.Sleep(config.AsyncReplicationTimeout)
+		synctest.Wait()
 		metrics := dc.GetMetrics()
-		if metrics.ReplicationFailures > 0 && metrics.ReplicationLag > 0 {
-			return
+		if metrics.ReplicationFailures != 1 || metrics.ReplicationLag <= 0 {
+			t.Fatalf("failures = %d, lag = %v", metrics.ReplicationFailures, metrics.ReplicationLag)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for async replication timeout metric")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	})
 }
 
 func TestDistributedCacheAsyncReplicationDropsWhenQueueFull(t *testing.T) {
@@ -2126,33 +2128,35 @@ func TestDistributedCacheConfigPassesHealthProbe(t *testing.T) {
 }
 
 func TestHealthChecker(t *testing.T) {
-	config := DefaultHealthCheckerConfig()
-	config.CheckInterval = 100 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		config := DefaultHealthCheckerConfig()
+		config.CheckInterval = 100 * time.Millisecond
 
-	hc := NewHealthChecker(config)
+		hc := NewHealthChecker(config)
 
-	// Create test node
-	node := NewNode("test-node", cache.NewMemoryCache())
-	if err := hc.AddNode(node); err != nil {
-		t.Fatalf("AddNode failed: %v", err)
-	}
+		// Create test node
+		node := NewNode("test-node", managedCache(t))
+		if err := hc.AddNode(node); err != nil {
+			t.Fatalf("AddNode failed: %v", err)
+		}
 
-	// Start health checking
-	hc.Start()
-	defer hc.Stop()
+		// Start health checking
+		hc.Start()
+		defer hc.Stop()
 
-	// Wait for a health check
-	time.Sleep(200 * time.Millisecond)
+		// Wait for a health check
+		time.Sleep(200 * time.Millisecond)
 
-	// Node should still be healthy
-	status, err := hc.GetNodeStatus("test-node")
-	if err != nil {
-		t.Errorf("failed to get node status: %v", err)
-	}
+		// Node should still be healthy
+		status, err := hc.GetNodeStatus("test-node")
+		if err != nil {
+			t.Errorf("failed to get node status: %v", err)
+		}
 
-	if status != HealthStatusHealthy {
-		t.Errorf("expected healthy status, got %v", status)
-	}
+		if status != HealthStatusHealthy {
+			t.Errorf("expected healthy status, got %v", status)
+		}
+	})
 }
 
 func TestHealthCheckerLifecycleAndValidation(t *testing.T) {
@@ -2208,4 +2212,15 @@ func TestDistributedCacheAppend(t *testing.T) {
 	if string(value) != expected {
 		t.Errorf("expected %s, got %s", expected, string(value))
 	}
+}
+
+func managedCache(t *testing.T) *cache.MemoryCache {
+	t.Helper()
+	c := cache.NewMemoryCache()
+	t.Cleanup(func() {
+		if err := c.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return c
 }

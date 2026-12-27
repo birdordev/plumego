@@ -379,51 +379,13 @@ func (c *Conn) readFrameInto(message []byte) (byte, bool, []byte, error) {
 	mask := h[1]&0x80 != 0
 	prefix := int64(h[1] & 0x7F)
 
-	if h[0]&0x70 != 0 {
-		return 0, false, nil, ErrProtocolError
-	}
-	if !isValidFrameOpcode(op) {
-		return 0, false, nil, ErrProtocolError
-	}
-	// RFC 6455 §5.1/§5.3: client→server frames MUST be masked; server→client
-	// frames MUST NOT be masked. Direction depends on which side this Conn is on.
-	if c.client {
-		if mask {
-			return 0, false, nil, ErrUnexpectedMaskedFrame
-		}
-	} else {
-		if !mask {
-			return 0, false, nil, ErrUnmaskedFrame
-		}
+	if err := c.validateFrameHeader(h[0], mask); err != nil {
+		return 0, false, nil, err
 	}
 
-	var payloadLen int64
-	switch prefix {
-	case 126:
-		var ext [2]byte
-		if _, err := io.ReadFull(c.br, ext[:]); err != nil {
-			return 0, false, nil, err
-		}
-		payloadLen = int64(binary.BigEndian.Uint16(ext[:]))
-		if payloadLen < 126 {
-			return 0, false, nil, ErrProtocolError
-		}
-	case 127:
-		var ext [8]byte
-		if _, err := io.ReadFull(c.br, ext[:]); err != nil {
-			return 0, false, nil, err
-		}
-		// RFC 6455 §5.2: the MSB of a 64-bit payload length MUST be 0.
-		// A negative int64 means the MSB is set; reject to prevent a panic in make().
-		payloadLen = int64(binary.BigEndian.Uint64(ext[:]))
-		if payloadLen < 0 {
-			return 0, false, nil, ErrProtocolError
-		}
-		if payloadLen <= 0xFFFF {
-			return 0, false, nil, ErrProtocolError
-		}
-	default:
-		payloadLen = prefix
+	payloadLen, err := c.readPayloadLength(prefix)
+	if err != nil {
+		return 0, false, nil, err
 	}
 
 	// Reject oversized frames before reading the mask key so we avoid
@@ -466,19 +428,71 @@ func (c *Conn) readFrameInto(message []byte) (byte, bool, []byte, error) {
 		}
 	}
 
-	// control frame checks
 	if op >= 0x8 {
-		if !fin {
-			return 0, false, nil, ErrFragmentedControl
-		}
-		if int64(len(payload)) > maxControlPayload {
-			return 0, false, nil, ErrControlTooLarge
-		}
-		if op == opcodeClose && !isValidClosePayload(payload) {
-			return 0, false, nil, ErrProtocolError
+		if err := validateControlFrame(op, fin, payload); err != nil {
+			return 0, false, nil, err
 		}
 	}
 	return op, fin, payload, nil
+}
+
+func (c *Conn) validateFrameHeader(first byte, masked bool) error {
+	if first&0x70 != 0 || !isValidFrameOpcode(first&0x0F) {
+		return ErrProtocolError
+	}
+	// RFC 6455 requires masking only on frames sent by clients.
+	if c.client && masked {
+		return ErrUnexpectedMaskedFrame
+	}
+	if !c.client && !masked {
+		return ErrUnmaskedFrame
+	}
+	return nil
+}
+
+func validateControlFrame(op byte, fin bool, payload []byte) error {
+	if !fin {
+		return ErrFragmentedControl
+	}
+	if int64(len(payload)) > maxControlPayload {
+		return ErrControlTooLarge
+	}
+	if op == opcodeClose && !isValidClosePayload(payload) {
+		return ErrProtocolError
+	}
+	return nil
+}
+
+func (c *Conn) readPayloadLength(prefix int64) (int64, error) {
+	var payloadLen int64
+	switch prefix {
+	case 126:
+		var ext [2]byte
+		if _, err := io.ReadFull(c.br, ext[:]); err != nil {
+			return 0, err
+		}
+		payloadLen = int64(binary.BigEndian.Uint16(ext[:]))
+		if payloadLen < 126 {
+			return 0, ErrProtocolError
+		}
+	case 127:
+		var ext [8]byte
+		if _, err := io.ReadFull(c.br, ext[:]); err != nil {
+			return 0, err
+		}
+		// RFC 6455 §5.2: the MSB of a 64-bit payload length MUST be 0.
+		// A negative int64 means the MSB is set; reject to prevent a panic in make().
+		payloadLen = int64(binary.BigEndian.Uint64(ext[:]))
+		if payloadLen < 0 {
+			return 0, ErrProtocolError
+		}
+		if payloadLen <= 0xFFFF {
+			return 0, ErrProtocolError
+		}
+	default:
+		payloadLen = prefix
+	}
+	return payloadLen, nil
 }
 
 func isValidFrameOpcode(op byte) bool {

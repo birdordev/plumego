@@ -198,7 +198,27 @@ func (c *DevTools) RegisterRoutes(r routeRegistrar) error {
 		return err
 	}
 
-	// pprof endpoints (debug-only)
+	if err := registerPprofRoutes(r); err != nil {
+		return err
+	}
+
+	if err := r.AddRoute(http.MethodPost, DevToolsReloadPath, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if err := c.reloadEnv(); err != nil {
+			_ = contract.WriteError(w, req, contract.NewErrorBuilder().
+				Type(contract.TypeInternal).
+				Message("env reload failed").
+				Build())
+			return
+		}
+
+		_ = contract.WriteResponse(w, req, http.StatusOK, actionResponse{Status: "ok"}, nil)
+	})); err != nil {
+		return err
+	}
+	return nil
+}
+
+func registerPprofRoutes(r routeRegistrar) error {
 	if err := r.AddRoute(http.MethodGet, DevToolsPprofBasePath, http.HandlerFunc(pprof.Index)); err != nil {
 		return err
 	}
@@ -223,20 +243,6 @@ func (c *DevTools) RegisterRoutes(r routeRegistrar) error {
 		if err := r.AddRoute(http.MethodGet, path, pprof.Handler(name)); err != nil {
 			return err
 		}
-	}
-
-	if err := r.AddRoute(http.MethodPost, DevToolsReloadPath, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if err := c.reloadEnv(); err != nil {
-			_ = contract.WriteError(w, req, contract.NewErrorBuilder().
-				Type(contract.TypeInternal).
-				Message("env reload failed").
-				Build())
-			return
-		}
-
-		_ = contract.WriteResponse(w, req, http.StatusOK, actionResponse{Status: "ok"}, nil)
-	})); err != nil {
-		return err
 	}
 	return nil
 }

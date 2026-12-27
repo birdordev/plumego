@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -27,6 +28,7 @@ func TestBroadcastRoomRaceCondition(t *testing.T) {
 		}
 
 		var wg sync.WaitGroup
+		joined := make(chan struct{})
 
 		// Goroutine 1: Concurrent joins
 		wg.Add(1)
@@ -34,7 +36,9 @@ func TestBroadcastRoomRaceCondition(t *testing.T) {
 			defer wg.Done()
 			for i := 0; i < numConns; i++ {
 				_ = hub.TryJoin("test-room", conns[i])
-				time.Sleep(time.Microsecond)
+				if i == numConns/2-1 {
+					close(joined)
+				}
 			}
 		}()
 
@@ -44,7 +48,6 @@ func TestBroadcastRoomRaceCondition(t *testing.T) {
 			defer wg.Done()
 			for i := 0; i < numBroadcasts; i++ {
 				hub.BroadcastRoom("test-room", OpcodeText, []byte("test"))
-				time.Sleep(time.Microsecond)
 			}
 		}()
 
@@ -52,10 +55,9 @@ func TestBroadcastRoomRaceCondition(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			time.Sleep(10 * time.Millisecond) // Let some joins happen first
+			<-joined
 			for i := 0; i < numConns/2; i++ {
 				hub.Leave("test-room", conns[i])
-				time.Sleep(time.Microsecond)
 			}
 		}()
 
@@ -100,7 +102,6 @@ func TestBroadcastAllRaceCondition(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < numBroadcasts; j++ {
 				hub.BroadcastAll(OpcodeText, []byte("broadcast"))
-				time.Sleep(time.Microsecond)
 			}
 		}(i)
 	}
@@ -112,7 +113,6 @@ func TestBroadcastAllRaceCondition(t *testing.T) {
 		for i := 0; i < numConnsPerRoom; i++ {
 			conn := newMockConn()
 			_ = hub.TryJoin("Z", conn)
-			time.Sleep(time.Millisecond)
 			hub.Leave("Z", conn)
 			conn.Close()
 		}
@@ -175,29 +175,31 @@ func TestAtomicRoomRegistrationsAccuracy(t *testing.T) {
 
 // TestRateLimiter tests the rate limiter implementation
 func TestRateLimiter(t *testing.T) {
-	// Create rate limiter: 10 requests per second, burst 20
-	rl := newRateLimiter(10, 20)
+	synctest.Test(t, func(t *testing.T) {
+		// Create rate limiter: 10 requests per second, burst 20
+		rl := newRateLimiter(10, 20)
 
-	// Should allow burst initially
-	allowed := 0
-	for i := 0; i < 25; i++ {
-		if rl.allow() {
-			allowed++
+		// Should allow burst initially
+		allowed := 0
+		for i := 0; i < 25; i++ {
+			if rl.allow() {
+				allowed++
+			}
 		}
-	}
 
-	// Should allow up to burst size (20)
-	if allowed != 20 {
-		t.Errorf("Expected 20 allowed requests in burst, got %d", allowed)
-	}
+		// Should allow up to burst size (20)
+		if allowed != 20 {
+			t.Errorf("Expected 20 allowed requests in burst, got %d", allowed)
+		}
 
-	// Wait for refill (100ms should give us ~1 token at 10/sec rate)
-	time.Sleep(150 * time.Millisecond)
+		// Wait for refill (100ms should give us ~1 token at 10/sec rate)
+		time.Sleep(150 * time.Millisecond)
 
-	// Should allow at least 1 more
-	if !rl.allow() {
-		t.Error("Expected at least one request allowed after refill")
-	}
+		// Should allow at least 1 more
+		if !rl.allow() {
+			t.Error("Expected at least one request allowed after refill")
+		}
+	})
 }
 
 // TestRateLimiterConcurrent tests rate limiter under concurrent load

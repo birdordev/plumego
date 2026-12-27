@@ -392,9 +392,6 @@ func TestMQTaskQueue_Subscribe(t *testing.T) {
 			t.Fatalf("Subscribe failed: %v", err)
 		}
 
-		// Give subscription time to start
-		time.Sleep(100 * time.Millisecond)
-
 		// Enqueue a task
 		task := &WorkflowTask{
 			ID:          "task-sub-1",

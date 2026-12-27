@@ -408,25 +408,30 @@ func TestBatchPublicationRevalidatesAfterRefreshingCancellation(t *testing.T) {
 			if calls != 2 || got.Status != health.StatusUnhealthy {
 				t.Fatalf("samples=%d status=%+v", calls, got)
 			}
-			switch transition {
-			case "none":
-				if got.Message != context.Canceled.Error() || ready.Reason != context.Canceled.Error() {
-					t.Fatalf("status=%+v ready=%+v", got, ready)
-				}
-			case "newer batch":
-				if got.Message != "aggregate check was superseded" || !ready.Ready {
-					t.Fatalf("status=%+v ready=%+v", got, ready)
-				}
-			case "manual":
-				if got.Message != "aggregate check was superseded" || ready.Ready || ready.Reason != "manual fixture" {
-					t.Fatalf("status=%+v ready=%+v", got, ready)
-				}
-			case "closed":
-				if got.Message != errManagerClosed.Error() || ready.Ready || ready.Reason != errManagerClosed.Error() {
-					t.Fatalf("status=%+v ready=%+v", got, ready)
-				}
-			}
+			checkBatchTransition(t, transition, got, ready)
 		})
+	}
+}
+
+func checkBatchTransition(t *testing.T, transition string, got health.HealthStatus, ready health.ReadinessStatus) {
+	t.Helper()
+	switch transition {
+	case "none":
+		if got.Message != context.Canceled.Error() || ready.Reason != context.Canceled.Error() {
+			t.Fatalf("status=%+v ready=%+v", got, ready)
+		}
+	case "newer batch":
+		if got.Message != "aggregate check was superseded" || !ready.Ready {
+			t.Fatalf("status=%+v ready=%+v", got, ready)
+		}
+	case "manual":
+		if got.Message != "aggregate check was superseded" || ready.Ready || ready.Reason != "manual fixture" {
+			t.Fatalf("status=%+v ready=%+v", got, ready)
+		}
+	case "closed":
+		if got.Message != errManagerClosed.Error() || ready.Ready || ready.Reason != errManagerClosed.Error() {
+			t.Fatalf("status=%+v ready=%+v", got, ready)
+		}
 	}
 }
 

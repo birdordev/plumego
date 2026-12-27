@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/metrics"
@@ -150,37 +151,39 @@ func TestBasicOperations(t *testing.T) {
 }
 
 func TestTTL(t *testing.T) {
-	kv, cleanup := createTestStore(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		kv, cleanup := createTestStore(t)
+		defer cleanup()
 
-	key := "ttl_key"
-	value := []byte("ttl_value")
-	ttl := 100 * time.Millisecond
+		key := "ttl_key"
+		value := []byte("ttl_value")
+		ttl := 100 * time.Millisecond
 
-	// Set with TTL
-	err := kv.Set(key, value, ttl)
-	if err != nil {
-		t.Fatalf("Set with TTL failed: %v", err)
-	}
+		// Set with TTL
+		err := kv.Set(key, value, ttl)
+		if err != nil {
+			t.Fatalf("Set with TTL failed: %v", err)
+		}
 
-	// Should exist immediately
-	if !kv.Exists(key) {
-		t.Error("Key should exist immediately after set")
-	}
+		// Should exist immediately
+		if !kv.Exists(key) {
+			t.Error("Key should exist immediately after set")
+		}
 
-	// Wait for expiration
-	time.Sleep(ttl + 50*time.Millisecond)
+		// Wait for expiration
+		time.Sleep(ttl + 50*time.Millisecond)
 
-	// Should not exist after TTL
-	if kv.Exists(key) {
-		t.Error("Key should not exist after TTL")
-	}
+		// Should not exist after TTL
+		if kv.Exists(key) {
+			t.Error("Key should not exist after TTL")
+		}
 
-	// Get should return expired error
-	_, err = kv.Get(key)
-	if err != ErrKeyExpired && err != ErrKeyNotFound {
-		t.Errorf("Expected ErrKeyExpired or ErrKeyNotFound, got %v", err)
-	}
+		// Get should return expired error
+		_, err = kv.Get(key)
+		if err != ErrKeyExpired && err != ErrKeyNotFound {
+			t.Errorf("Expected ErrKeyExpired or ErrKeyNotFound, got %v", err)
+		}
+	})
 }
 
 func TestConcurrentOperations(t *testing.T) {
@@ -575,54 +578,34 @@ func TestSnapshotPreservesConcurrentAcknowledgedWrites(t *testing.T) {
 	}
 
 	acknowledged := make(map[string][]byte)
-	var ackMu sync.Mutex
-	var count atomic.Int64
-	stop := make(chan struct{})
+	// Bound the writer below MaxEntries so scheduling cannot trigger eviction.
+	started := make(chan struct{})
 	done := make(chan struct{})
-
 	go func() {
 		defer close(done)
-		for i := 0; ; i++ {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-
+		for i := 0; i < 100; i++ {
 			key := fmt.Sprintf("concurrent_%04d", i)
 			value := []byte(fmt.Sprintf("value_%04d", i))
 			if err := kv.Set(key, value, 0); err != nil {
+				t.Errorf("set %s: %v", key, err)
 				return
 			}
-
-			ackMu.Lock()
-			acknowledged[key] = append([]byte(nil), value...)
-			ackMu.Unlock()
-			count.Add(1)
-			time.Sleep(100 * time.Microsecond)
+			acknowledged[key] = value
+			if i == 9 {
+				close(started)
+			}
 		}
 	}()
-
-	for count.Load() < 10 {
-		time.Sleep(100 * time.Microsecond)
+	select {
+	case <-started:
+	case <-done:
 	}
-
-	if err := kv.Snapshot(); err != nil {
-		close(stop)
-		<-done
+	err = kv.Snapshot()
+	<-done
+	if err != nil {
 		_ = kv.Close()
 		t.Fatalf("Snapshot() error = %v", err)
 	}
-	close(stop)
-	<-done
-
-	ackMu.Lock()
-	expected := make(map[string][]byte, len(acknowledged))
-	for k, v := range acknowledged {
-		expected[k] = append([]byte(nil), v...)
-	}
-	ackMu.Unlock()
-
 	if err := kv.Close(); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
@@ -633,7 +616,7 @@ func TestSnapshotPreservesConcurrentAcknowledgedWrites(t *testing.T) {
 	}
 	defer reopened.Close()
 
-	for key, want := range expected {
+	for key, want := range acknowledged {
 		got, err := reopened.Get(key)
 		if err != nil {
 			t.Fatalf("Get(%q) after reopen error = %v", key, err)
@@ -645,82 +628,86 @@ func TestSnapshotPreservesConcurrentAcknowledgedWrites(t *testing.T) {
 }
 
 func TestCleanup(t *testing.T) {
-	dataDir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		dataDir := t.TempDir()
 
-	opts := Options{
-		DataDir:       dataDir,
-		MaxEntries:    1000,
-		MaxMemoryMB:   10,
-		CleanInterval: 50 * time.Millisecond, // Fast cleanup for testing
-		ShardCount:    4,
-		WALSyncMode:   WALSyncInterval,
-	}
+		opts := Options{
+			DataDir:       dataDir,
+			MaxEntries:    1000,
+			MaxMemoryMB:   10,
+			CleanInterval: 50 * time.Millisecond, // Fast cleanup for testing
+			ShardCount:    4,
+			WALSyncMode:   WALSyncInterval,
+		}
 
-	kv, err := NewKVStore(opts)
-	if err != nil {
-		t.Fatalf("Failed to create store: %v", err)
-	}
-	defer kv.Close()
+		kv, err := NewKVStore(opts)
+		if err != nil {
+			t.Fatalf("Failed to create store: %v", err)
+		}
+		defer kv.Close()
 
-	// Add keys with short TTL
-	ttl := 100 * time.Millisecond
-	numKeys := 10
+		// Add keys with short TTL
+		ttl := 100 * time.Millisecond
+		numKeys := 10
 
-	for i := 0; i < numKeys; i++ {
-		key := fmt.Sprintf("cleanup_key_%d", i)
-		value := []byte(fmt.Sprintf("cleanup_value_%d", i))
-		kv.Set(key, value, ttl)
-	}
+		for i := 0; i < numKeys; i++ {
+			key := fmt.Sprintf("cleanup_key_%d", i)
+			value := []byte(fmt.Sprintf("cleanup_value_%d", i))
+			kv.Set(key, value, ttl)
+		}
 
-	// Verify keys exist
-	if kv.Size() != numKeys {
-		t.Errorf("Expected %d keys, got %d", numKeys, kv.Size())
-	}
+		// Verify keys exist
+		if kv.Size() != numKeys {
+			t.Errorf("Expected %d keys, got %d", numKeys, kv.Size())
+		}
 
-	// Wait for TTL + cleanup cycle
-	time.Sleep(ttl + 100*time.Millisecond)
+		// Wait for TTL + cleanup cycle
+		time.Sleep(ttl + 100*time.Millisecond)
 
-	// Keys should be cleaned up
-	if kv.Size() != 0 {
-		t.Errorf("Expected 0 keys after cleanup, got %d", kv.Size())
-	}
+		// Keys should be cleaned up
+		if kv.Size() != 0 {
+			t.Errorf("Expected 0 keys after cleanup, got %d", kv.Size())
+		}
+	})
 }
 
 func TestGetExpiredIncrementsMisses(t *testing.T) {
-	dataDir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		dataDir := t.TempDir()
 
-	opts := Options{
-		DataDir:       dataDir,
-		MaxEntries:    10,
-		MaxMemoryMB:   1,
-		FlushInterval: 10 * time.Millisecond,
-		CleanInterval: time.Hour,
-		ShardCount:    2,
-	}
+		opts := Options{
+			DataDir:       dataDir,
+			MaxEntries:    10,
+			MaxMemoryMB:   1,
+			FlushInterval: 10 * time.Millisecond,
+			CleanInterval: time.Hour,
+			ShardCount:    2,
+		}
 
-	kv, err := NewKVStore(opts)
-	if err != nil {
-		t.Fatalf("Failed to create store: %v", err)
-	}
-	defer kv.Close()
+		kv, err := NewKVStore(opts)
+		if err != nil {
+			t.Fatalf("Failed to create store: %v", err)
+		}
+		defer kv.Close()
 
-	key := "ephemeral"
-	if err = kv.Set(key, []byte("value"), 20*time.Millisecond); err != nil {
-		t.Fatalf("Failed to set key with TTL: %v", err)
-	}
+		key := "ephemeral"
+		if err = kv.Set(key, []byte("value"), 20*time.Millisecond); err != nil {
+			t.Fatalf("Failed to set key with TTL: %v", err)
+		}
 
-	statsBefore := kv.GetStats()
-	time.Sleep(40 * time.Millisecond)
+		statsBefore := kv.GetStats()
+		time.Sleep(40 * time.Millisecond)
 
-	_, err = kv.Get(key)
-	if err != ErrKeyExpired {
-		t.Fatalf("Expected ErrKeyExpired, got %v", err)
-	}
+		_, err = kv.Get(key)
+		if err != ErrKeyExpired {
+			t.Fatalf("Expected ErrKeyExpired, got %v", err)
+		}
 
-	statsAfter := kv.GetStats()
-	if statsAfter.Misses != statsBefore.Misses+1 {
-		t.Fatalf("Expected misses to increment after expired get: before=%d after=%d", statsBefore.Misses, statsAfter.Misses)
-	}
+		statsAfter := kv.GetStats()
+		if statsAfter.Misses != statsBefore.Misses+1 {
+			t.Fatalf("Expected misses to increment after expired get: before=%d after=%d", statsBefore.Misses, statsAfter.Misses)
+		}
+	})
 }
 
 func TestErrorConditions(t *testing.T) {
@@ -1187,8 +1174,9 @@ func TestReadOnlyMode(t *testing.T) {
 		}
 	}
 
-	time.Sleep(50 * time.Millisecond)
-	kv1.Close()
+	if err := kv1.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	// Now open in readonly mode
 	opts.ReadOnly = true
@@ -1288,49 +1276,53 @@ func TestSnapshotWithCompression(t *testing.T) {
 
 // Test Keys with TTL expiration
 func TestKeysWithExpiredEntries(t *testing.T) {
-	kv, cleanup := createTestStore(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		kv, cleanup := createTestStore(t)
+		defer cleanup()
 
-	// Add keys with different TTLs
-	kv.Set("permanent", []byte("value"), 0)
-	kv.Set("short_ttl", []byte("value"), 50*time.Millisecond)
-	kv.Set("long_ttl", []byte("value"), 1*time.Hour)
+		// Add keys with different TTLs
+		kv.Set("permanent", []byte("value"), 0)
+		kv.Set("short_ttl", []byte("value"), 50*time.Millisecond)
+		kv.Set("long_ttl", []byte("value"), 1*time.Hour)
 
-	// Wait for short TTL to expire
-	time.Sleep(100 * time.Millisecond)
+		// Wait for short TTL to expire
+		time.Sleep(100 * time.Millisecond)
 
-	keys := kv.Keys()
-	sort.Strings(keys)
+		keys := kv.Keys()
+		sort.Strings(keys)
 
-	expected := []string{"long_ttl", "permanent"}
-	if len(keys) != len(expected) {
-		t.Errorf("Expected %d keys, got %d", len(expected), len(keys))
-	}
-
-	for i, key := range keys {
-		if i < len(expected) && key != expected[i] {
-			t.Errorf("Expected key %s, got %s", expected[i], key)
+		expected := []string{"long_ttl", "permanent"}
+		if len(keys) != len(expected) {
+			t.Errorf("Expected %d keys, got %d", len(expected), len(keys))
 		}
-	}
+
+		for i, key := range keys {
+			if i < len(expected) && key != expected[i] {
+				t.Errorf("Expected key %s, got %s", expected[i], key)
+			}
+		}
+	})
 }
 
 // Test Exists with expired key
 func TestExistsWithExpiredKey(t *testing.T) {
-	kv, cleanup := createTestStore(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		kv, cleanup := createTestStore(t)
+		defer cleanup()
 
-	key := "expire_test"
-	kv.Set(key, []byte("value"), 50*time.Millisecond)
+		key := "expire_test"
+		kv.Set(key, []byte("value"), 50*time.Millisecond)
 
-	if !kv.Exists(key) {
-		t.Error("Key should exist immediately")
-	}
+		if !kv.Exists(key) {
+			t.Error("Key should exist immediately")
+		}
 
-	time.Sleep(100 * time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
 
-	if kv.Exists(key) {
-		t.Error("Key should not exist after expiration")
-	}
+		if kv.Exists(key) {
+			t.Error("Key should not exist after expiration")
+		}
+	})
 }
 
 // Test Exists on closed store
@@ -1497,8 +1489,9 @@ func TestWALReplayWithDeletes(t *testing.T) {
 	kv1.Set("key3", []byte("value3"), 0)
 	_ = kv1.Delete("key2")
 
-	time.Sleep(50 * time.Millisecond)
-	kv1.Close()
+	if err := kv1.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	// Reload and verify
 	kv2, err := NewKVStore(opts)
@@ -1659,73 +1652,77 @@ func TestUpdateExistingKey(t *testing.T) {
 
 // Test snapshot with expired entries
 func TestSnapshotWithExpiredEntries(t *testing.T) {
-	dataDir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		dataDir := t.TempDir()
 
-	opts := Options{
-		DataDir:     dataDir,
-		MaxEntries:  1000,
-		MaxMemoryMB: 10,
-		ShardCount:  4,
-	}
+		opts := Options{
+			DataDir:     dataDir,
+			MaxEntries:  1000,
+			MaxMemoryMB: 10,
+			ShardCount:  4,
+		}
 
-	kv, err := NewKVStore(opts)
-	if err != nil {
-		t.Fatalf("Failed to create store: %v", err)
-	}
+		kv, err := NewKVStore(opts)
+		if err != nil {
+			t.Fatalf("Failed to create store: %v", err)
+		}
 
-	// Add permanent and expiring entries
-	kv.Set("permanent", []byte("value"), 0)
-	kv.Set("expiring", []byte("value"), 50*time.Millisecond)
+		// Add permanent and expiring entries
+		kv.Set("permanent", []byte("value"), 0)
+		kv.Set("expiring", []byte("value"), 50*time.Millisecond)
 
-	// Wait for expiration
-	time.Sleep(100 * time.Millisecond)
+		// Wait for expiration
+		time.Sleep(100 * time.Millisecond)
 
-	// Create snapshot - should only include non-expired entries
-	if err := kv.Snapshot(); err != nil {
-		t.Fatalf("Snapshot failed: %v", err)
-	}
+		// Create snapshot - should only include non-expired entries
+		if err := kv.Snapshot(); err != nil {
+			t.Fatalf("Snapshot failed: %v", err)
+		}
 
-	kv.Close()
+		kv.Close()
 
-	// Reload
-	kv2, err := NewKVStore(opts)
-	if err != nil {
-		t.Fatalf("Failed to reload: %v", err)
-	}
-	defer kv2.Close()
+		// Reload
+		kv2, err := NewKVStore(opts)
+		if err != nil {
+			t.Fatalf("Failed to reload: %v", err)
+		}
+		defer kv2.Close()
 
-	// Permanent entry should exist
-	if _, err := kv2.Get("permanent"); err != nil {
-		t.Errorf("Permanent entry should exist: %v", err)
-	}
+		// Permanent entry should exist
+		if _, err := kv2.Get("permanent"); err != nil {
+			t.Errorf("Permanent entry should exist: %v", err)
+		}
 
-	// Expired entry should not exist
-	if _, err := kv2.Get("expiring"); err != ErrKeyNotFound {
-		t.Errorf("Expired entry should not exist, got error: %v", err)
-	}
+		// Expired entry should not exist
+		if _, err := kv2.Get("expiring"); err != ErrKeyNotFound {
+			t.Errorf("Expired entry should not exist, got error: %v", err)
+		}
+	})
 }
 
 // Test Get with concurrent expiration cleanup
 func TestGetWithConcurrentExpiration(t *testing.T) {
-	kv, cleanup := createTestStore(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		kv, cleanup := createTestStore(t)
+		defer cleanup()
 
-	key := "concurrent_expire"
-	kv.Set(key, []byte("value"), 50*time.Millisecond)
+		key := "concurrent_expire"
+		kv.Set(key, []byte("value"), 50*time.Millisecond)
 
-	// Start concurrent gets
-	var wg sync.WaitGroup
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			time.Sleep(60 * time.Millisecond)
-			// This should handle concurrent expiration gracefully
-			_, _ = kv.Get(key)
-		}()
-	}
+		// Start concurrent gets
+		var wg sync.WaitGroup
+		for i := 0; i < 10; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				time.Sleep(60 * time.Millisecond)
+				// This should handle concurrent expiration gracefully
+				_, _ = kv.Get(key)
+			}()
+		}
 
-	wg.Wait()
+		wg.Wait()
+	})
 }
 
 // Test WAL replay with corrupted entries
@@ -1748,8 +1745,9 @@ func TestWALReplayWithCorruptedEntries(t *testing.T) {
 	kv1.Set("key1", []byte("value1"), 0)
 	kv1.Set("key2", []byte("value2"), 0)
 
-	time.Sleep(50 * time.Millisecond)
-	kv1.Close()
+	if err := kv1.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	// Append corrupted data to WAL
 	walPath := filepath.Join(dataDir, "store.wal")
@@ -1986,82 +1984,89 @@ func TestEvictLRUWithNilTail(t *testing.T) {
 
 // Test Get with retry path (concurrent expiration and recreation)
 func TestGetWithRetryPath(t *testing.T) {
-	kv, cleanup := createTestStore(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		kv, cleanup := createTestStore(t)
+		defer cleanup()
 
-	key := "retry_test"
+		key := "retry_test"
 
-	// Set with short TTL
-	kv.Set(key, []byte("value1"), 50*time.Millisecond)
+		// Set with short TTL
+		kv.Set(key, []byte("value1"), 50*time.Millisecond)
 
-	// Wait for near expiration
-	time.Sleep(55 * time.Millisecond)
+		// Wait for near expiration
+		time.Sleep(55 * time.Millisecond)
 
-	// Concurrent operations: one might trigger expiration, another might recreate
-	var wg sync.WaitGroup
-	wg.Add(2)
+		// Concurrent operations: one might trigger expiration, another might recreate
+		var wg sync.WaitGroup
+		wg.Add(2)
 
-	go func() {
-		defer wg.Done()
-		_, _ = kv.Get(key) // Might trigger expiration
-	}()
+		go func() {
+			defer wg.Done()
+			_, _ = kv.Get(key) // Might trigger expiration
+		}()
 
-	go func() {
-		defer wg.Done()
-		time.Sleep(5 * time.Millisecond)
-		kv.Set(key, []byte("value2"), 0) // Recreate
-	}()
+		go func() {
+			defer wg.Done()
 
-	wg.Wait()
+			kv.Set(key, []byte("value2"), 0) // Recreate
+		}()
+
+		wg.Wait()
+		if got, err := kv.Get(key); err != nil || string(got) != "value2" {
+			t.Fatalf("recreated value = %q, err = %v", got, err)
+		}
+	})
 }
 
 // Test cleanExpired with various scenarios
 func TestCleanExpiredComprehensive(t *testing.T) {
-	dataDir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		dataDir := t.TempDir()
 
-	opts := Options{
-		DataDir:       dataDir,
-		MaxEntries:    1000,
-		MaxMemoryMB:   10,
-		CleanInterval: 30 * time.Millisecond,
-		ShardCount:    4,
-		WALSyncMode:   WALSyncInterval,
-	}
+		opts := Options{
+			DataDir:       dataDir,
+			MaxEntries:    1000,
+			MaxMemoryMB:   10,
+			CleanInterval: 30 * time.Millisecond,
+			ShardCount:    4,
+			WALSyncMode:   WALSyncInterval,
+		}
 
-	kv, err := NewKVStore(opts)
-	if err != nil {
-		t.Fatalf("Failed to create store: %v", err)
-	}
-	defer kv.Close()
+		kv, err := NewKVStore(opts)
+		if err != nil {
+			t.Fatalf("Failed to create store: %v", err)
+		}
+		defer kv.Close()
 
-	// Add mix of permanent and expiring keys across shards
-	for i := 0; i < 50; i++ {
-		key := fmt.Sprintf("perm_%d", i)
-		kv.Set(key, []byte("value"), 0)
-	}
+		// Add mix of permanent and expiring keys across shards
+		for i := 0; i < 50; i++ {
+			key := fmt.Sprintf("perm_%d", i)
+			kv.Set(key, []byte("value"), 0)
+		}
 
-	for i := 0; i < 50; i++ {
-		key := fmt.Sprintf("expire_%d", i)
-		kv.Set(key, []byte("value"), 50*time.Millisecond)
-	}
+		for i := 0; i < 50; i++ {
+			key := fmt.Sprintf("expire_%d", i)
+			kv.Set(key, []byte("value"), 50*time.Millisecond)
+		}
 
-	initialSize := kv.Size()
-	if initialSize != 100 {
-		t.Errorf("Expected 100 entries, got %d", initialSize)
-	}
+		initialSize := kv.Size()
+		if initialSize != 100 {
+			t.Errorf("Expected 100 entries, got %d", initialSize)
+		}
 
-	// Wait for cleanup cycles
-	time.Sleep(150 * time.Millisecond)
+		// Wait for cleanup cycles
+		time.Sleep(150 * time.Millisecond)
 
-	// Should have cleaned up expired entries
-	finalSize := kv.Size()
-	if finalSize >= initialSize {
-		t.Errorf("Expected entries to be cleaned up, initial=%d final=%d", initialSize, finalSize)
-	}
+		// Should have cleaned up expired entries
+		finalSize := kv.Size()
+		if finalSize >= initialSize {
+			t.Errorf("Expected entries to be cleaned up, initial=%d final=%d", initialSize, finalSize)
+		}
 
-	if finalSize != 50 {
-		t.Logf("Warning: Expected 50 permanent entries, got %d (cleanup might be in progress)", finalSize)
-	}
+		if finalSize != 50 {
+			t.Logf("Warning: Expected 50 permanent entries, got %d (cleanup might be in progress)", finalSize)
+		}
+	})
 }
 
 // Test loadSnapshot with non-existent file
@@ -2300,8 +2305,9 @@ func TestReplayWALSetOperations(t *testing.T) {
 	kv1.Set("key", []byte("value1"), 0)
 	kv1.Set("key", []byte("value2"), 0) // Update same key
 
-	time.Sleep(50 * time.Millisecond)
-	kv1.Close()
+	if err := kv1.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	// Reload and verify latest value
 	kv2, err := NewKVStore(opts)
@@ -2322,34 +2328,36 @@ func TestReplayWALSetOperations(t *testing.T) {
 
 // Test Get with expiration and retry edge case
 func TestGetExpirationRetryEdgeCase(t *testing.T) {
-	kv, cleanup := createTestStore(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		kv, cleanup := createTestStore(t)
+		defer cleanup()
 
-	key := "edge_case"
+		key := "edge_case"
 
-	// Create many goroutines competing on the same key
-	var wg sync.WaitGroup
-	for i := 0; i < 50; i++ {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
+		// Create many goroutines competing on the same key
+		var wg sync.WaitGroup
+		for i := 0; i < 50; i++ {
+			wg.Add(1)
+			go func(id int) {
+				defer wg.Done()
 
-			switch id % 3 {
-			case 0:
-				// Set with short TTL
-				kv.Set(key, []byte(fmt.Sprintf("value_%d", id)), 10*time.Millisecond)
-			case 1:
-				// Try to get
-				_, _ = kv.Get(key)
-			default:
-				// Wait a bit then get
-				time.Sleep(15 * time.Millisecond)
-				_, _ = kv.Get(key)
-			}
-		}(i)
-	}
+				switch id % 3 {
+				case 0:
+					// Set with short TTL
+					kv.Set(key, []byte(fmt.Sprintf("value_%d", id)), 10*time.Millisecond)
+				case 1:
+					// Try to get
+					_, _ = kv.Get(key)
+				default:
+					// Wait a bit then get
+					time.Sleep(15 * time.Millisecond)
+					_, _ = kv.Get(key)
+				}
+			}(i)
+		}
 
-	wg.Wait()
+		wg.Wait()
+	})
 }
 
 // Test move to front LRU logic
@@ -2456,8 +2464,9 @@ func TestLoadSnapshotAndWALCombined(t *testing.T) {
 	kv1.Set("wal1", []byte("value3"), 0)
 	kv1.Set("wal2", []byte("value4"), 0)
 
-	time.Sleep(50 * time.Millisecond)
-	kv1.Close()
+	if err := kv1.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	// Reload - should load both snapshot and WAL
 	kv2, err := NewKVStore(opts)
@@ -2485,31 +2494,33 @@ func TestLoadSnapshotAndWALCombined(t *testing.T) {
 
 // Test Get with expired entry edge cases
 func TestGetExpiredEntryDoubleCheck(t *testing.T) {
-	kv, cleanup := createTestStore(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		kv, cleanup := createTestStore(t)
+		defer cleanup()
 
-	key := "double_check"
-	kv.Set(key, []byte("value"), 30*time.Millisecond)
+		key := "double_check"
+		kv.Set(key, []byte("value"), 30*time.Millisecond)
 
-	// Wait until just expired
-	time.Sleep(35 * time.Millisecond)
+		// Wait until just expired
+		time.Sleep(35 * time.Millisecond)
 
-	// Concurrent gets on expired key
-	var wg sync.WaitGroup
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, _ = kv.Get(key)
-		}()
-	}
+		// Concurrent gets on expired key
+		var wg sync.WaitGroup
+		for i := 0; i < 10; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, _ = kv.Get(key)
+			}()
+		}
 
-	wg.Wait()
+		wg.Wait()
 
-	// Key should be gone
-	if _, err := kv.Get(key); err == nil {
-		t.Error("Expired key should not exist")
-	}
+		// Key should be gone
+		if _, err := kv.Get(key); err == nil {
+			t.Error("Expired key should not exist")
+		}
+	})
 }
 
 // Test evictLRU edge cases
@@ -2593,7 +2604,9 @@ func TestWriteWALEntryLargeData(t *testing.T) {
 	}
 
 	// Force flush
-	time.Sleep(50 * time.Millisecond)
+	if err := kv.flushWAL(); err != nil {
+		t.Fatal(err)
+	}
 
 	// Verify it's in WAL
 	stats := kv.GetStats()
@@ -2629,67 +2642,71 @@ func TestDeleteFromShardDetails(t *testing.T) {
 
 // Test Set with TTL update
 func TestSetWithTTLUpdate(t *testing.T) {
-	kv, cleanup := createTestStore(t)
-	defer cleanup()
+	synctest.Test(t, func(t *testing.T) {
+		kv, cleanup := createTestStore(t)
+		defer cleanup()
 
-	key := "ttl_update"
+		key := "ttl_update"
 
-	// Set with long TTL
-	kv.Set(key, []byte("value1"), 1*time.Hour)
+		// Set with long TTL
+		kv.Set(key, []byte("value1"), 1*time.Hour)
 
-	// Update with short TTL
-	kv.Set(key, []byte("value2"), 50*time.Millisecond)
+		// Update with short TTL
+		kv.Set(key, []byte("value2"), 50*time.Millisecond)
 
-	// Wait for short TTL to expire
-	time.Sleep(100 * time.Millisecond)
+		// Wait for short TTL to expire
+		time.Sleep(100 * time.Millisecond)
 
-	// Should be expired
-	if kv.Exists(key) {
-		t.Error("Key should have expired")
-	}
+		// Should be expired
+		if kv.Exists(key) {
+			t.Error("Key should have expired")
+		}
+	})
 }
 
 // Test cleanExpired with low percentage
 func TestCleanExpiredLowPercentage(t *testing.T) {
-	dataDir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		dataDir := t.TempDir()
 
-	opts := Options{
-		DataDir:       dataDir,
-		MaxEntries:    1000,
-		MaxMemoryMB:   10,
-		CleanInterval: 20 * time.Millisecond,
-		ShardCount:    4,
-		WALSyncMode:   WALSyncInterval,
-	}
+		opts := Options{
+			DataDir:       dataDir,
+			MaxEntries:    1000,
+			MaxMemoryMB:   10,
+			CleanInterval: 20 * time.Millisecond,
+			ShardCount:    4,
+			WALSyncMode:   WALSyncInterval,
+		}
 
-	kv, err := NewKVStore(opts)
-	if err != nil {
-		t.Fatalf("Failed to create store: %v", err)
-	}
-	defer kv.Close()
+		kv, err := NewKVStore(opts)
+		if err != nil {
+			t.Fatalf("Failed to create store: %v", err)
+		}
+		defer kv.Close()
 
-	// Add many permanent keys
-	for i := 0; i < 100; i++ {
-		key := fmt.Sprintf("perm_%d", i)
-		kv.Set(key, []byte("value"), 0)
-	}
+		// Add many permanent keys
+		for i := 0; i < 100; i++ {
+			key := fmt.Sprintf("perm_%d", i)
+			kv.Set(key, []byte("value"), 0)
+		}
 
-	// Add few expiring keys (low percentage)
-	for i := 0; i < 5; i++ {
-		key := fmt.Sprintf("temp_%d", i)
-		kv.Set(key, []byte("value"), 40*time.Millisecond)
-	}
+		// Add few expiring keys (low percentage)
+		for i := 0; i < 5; i++ {
+			key := fmt.Sprintf("temp_%d", i)
+			kv.Set(key, []byte("value"), 40*time.Millisecond)
+		}
 
-	initialSize := kv.Size()
+		initialSize := kv.Size()
 
-	// Wait for cleanup
-	time.Sleep(100 * time.Millisecond)
+		// Wait for cleanup
+		time.Sleep(100 * time.Millisecond)
 
-	// Should have cleaned up the few expired keys
-	finalSize := kv.Size()
-	if finalSize >= initialSize {
-		t.Errorf("Expected some cleanup, initial=%d final=%d", initialSize, finalSize)
-	}
+		// Should have cleaned up the few expired keys
+		finalSize := kv.Size()
+		if finalSize >= initialSize {
+			t.Errorf("Expected some cleanup, initial=%d final=%d", initialSize, finalSize)
+		}
+	})
 }
 
 func TestCapacityEvictsLeastRecentlyUsed(t *testing.T) {

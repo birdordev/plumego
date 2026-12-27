@@ -123,7 +123,6 @@ func TestConfigWatcher_Reload(t *testing.T) {
 	}
 
 	// Update config file
-	time.Sleep(10 * time.Millisecond) // Ensure different mtime
 
 	newJsonData := []byte(`{
 		"shards": [{"name": "shard0", "primary": {"driver": "mysql", "host": "localhost", "database": "test"}}],
@@ -135,6 +134,7 @@ func TestConfigWatcher_Reload(t *testing.T) {
 	if err := os.WriteFile(tmpfile.Name(), newJsonData, 0644); err != nil {
 		t.Fatal(err)
 	}
+	advanceConfigMtime(t, tmpfile.Name())
 
 	// Manually reload
 	if err := watcher.Reload(); err != nil {
@@ -177,7 +177,6 @@ func TestConfigWatcher_ReloadRejectsInvalidEnvMergedConfig(t *testing.T) {
 		t.Fatalf("failed to create watcher: %v", err)
 	}
 
-	time.Sleep(10 * time.Millisecond)
 	newJSONData := []byte(`{
 		"shards": [{"name": "shard0", "primary": {"driver": "mysql", "host": "localhost", "database": "test"}}],
 		"sharding_rules": [{"table_name": "users", "shard_key_column": "id", "strategy": "mod"}],
@@ -187,6 +186,7 @@ func TestConfigWatcher_ReloadRejectsInvalidEnvMergedConfig(t *testing.T) {
 	if err := os.WriteFile(tmpfile.Name(), newJSONData, 0644); err != nil {
 		t.Fatal(err)
 	}
+	advanceConfigMtime(t, tmpfile.Name())
 	t.Setenv("DB_SHARD_CROSS_SHARD_POLICY", "invalid")
 
 	if err := watcher.Reload(); err == nil {
@@ -234,7 +234,6 @@ func TestConfigWatcher_OnChange(t *testing.T) {
 	}
 
 	// Update config file
-	time.Sleep(10 * time.Millisecond)
 
 	newJsonData := []byte(`{
 		"shards": [{"name": "shard0", "primary": {"driver": "mysql", "host": "localhost", "database": "test"}}],
@@ -246,6 +245,7 @@ func TestConfigWatcher_OnChange(t *testing.T) {
 	if err := os.WriteFile(tmpfile.Name(), newJsonData, 0644); err != nil {
 		t.Fatal(err)
 	}
+	advanceConfigMtime(t, tmpfile.Name())
 
 	// Reload
 	if err := watcher.Reload(); err != nil {
@@ -296,7 +296,6 @@ func TestConfigWatcher_AddOnChange(t *testing.T) {
 	})
 
 	// Update and reload
-	time.Sleep(10 * time.Millisecond)
 	newJsonData := []byte(`{
 		"shards": [{"name": "shard0", "primary": {"driver": "mysql", "host": "localhost", "database": "test"}}],
 		"sharding_rules": [{"table_name": "users", "shard_key_column": "id", "strategy": "mod"}],
@@ -307,6 +306,7 @@ func TestConfigWatcher_AddOnChange(t *testing.T) {
 	if err := os.WriteFile(tmpfile.Name(), newJsonData, 0644); err != nil {
 		t.Fatal(err)
 	}
+	advanceConfigMtime(t, tmpfile.Name())
 
 	if err := watcher.Reload(); err != nil {
 		t.Fatalf("failed to reload: %v", err)
@@ -318,166 +318,176 @@ func TestConfigWatcher_AddOnChange(t *testing.T) {
 }
 
 func TestConfigWatcher_Start(t *testing.T) {
-	tmpfile, err := os.CreateTemp("", "config*.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.Remove(tmpfile.Name())
+	synctest.Test(t, func(t *testing.T) {
+		tmpfile, err := os.CreateTemp("", "config*.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.Remove(tmpfile.Name())
 
-	jsonData := []byte(`{
+		jsonData := []byte(`{
 		"shards": [{"name": "shard0", "primary": {"driver": "mysql", "host": "localhost", "database": "test"}}],
 		"sharding_rules": [{"table_name": "users", "shard_key_column": "id", "strategy": "mod"}],
 		"cross_shard_policy": "deny",
 		"log_level": "info"
 	}`)
 
-	if _, err := tmpfile.Write(jsonData); err != nil {
-		t.Fatal(err)
-	}
-	tmpfile.Close()
+		if _, err := tmpfile.Write(jsonData); err != nil {
+			t.Fatal(err)
+		}
+		tmpfile.Close()
 
-	// Use a channel to safely communicate callback invocations
-	callCh := make(chan struct{}, 10)
-	watcher, err := NewConfigWatcher(
-		tmpfile.Name(),
-		WithWatchInterval(100*time.Millisecond),
-		WithOnChange(func(c *ShardingConfig) {
-			callCh <- struct{}{}
-		}),
-	)
-	if err != nil {
-		t.Fatalf("failed to create watcher: %v", err)
-	}
+		// Use a channel to safely communicate callback invocations
+		callCh := make(chan struct{}, 10)
+		watcher, err := NewConfigWatcher(
+			tmpfile.Name(),
+			WithWatchInterval(100*time.Millisecond),
+			WithOnChange(func(c *ShardingConfig) {
+				callCh <- struct{}{}
+			}),
+		)
+		if err != nil {
+			t.Fatalf("failed to create watcher: %v", err)
+		}
 
-	// Start watcher in background
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+		// Start watcher in background
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
 
-	go func() {
-		_ = watcher.Start(ctx)
-	}()
+		go func() {
+			if err := watcher.Start(ctx); !errors.Is(err, context.Canceled) {
+				t.Errorf("start: %v", err)
+			}
+		}()
 
-	// Wait a bit
-	time.Sleep(50 * time.Millisecond)
+		synctest.Wait()
 
-	// Update config file
-	newJsonData := []byte(`{
+		// Update config file
+		newJsonData := []byte(`{
 		"shards": [{"name": "shard0", "primary": {"driver": "mysql", "host": "localhost", "database": "test"}}],
 		"sharding_rules": [{"table_name": "users", "shard_key_column": "id", "strategy": "mod"}],
 		"cross_shard_policy": "first_success",
 		"log_level": "info"
 	}`)
 
-	if err := os.WriteFile(tmpfile.Name(), newJsonData, 0644); err != nil {
-		t.Fatal(err)
-	}
+		if err := os.WriteFile(tmpfile.Name(), newJsonData, 0644); err != nil {
+			t.Fatal(err)
+		}
+		advanceConfigMtime(t, tmpfile.Name())
 
-	// Wait for callback notification
-	select {
-	case <-callCh:
-		// Expected callback received
-	case <-time.After(300 * time.Millisecond):
-		t.Error("expected callback from auto-reload, but none received")
-	}
+		// Wait for callback notification
+		select {
+		case <-callCh:
+			// Expected callback received
+		case <-time.After(300 * time.Millisecond):
+			t.Error("expected callback from auto-reload, but none received")
+		}
 
-	// Verify config was updated
-	config := watcher.Get()
-	if config.CrossShardPolicy != "first_success" {
-		t.Errorf("expected policy 'first_success' after auto-reload, got %s", config.CrossShardPolicy)
-	}
+		// Verify config was updated
+		config := watcher.Get()
+		if config.CrossShardPolicy != "first_success" {
+			t.Errorf("expected policy 'first_success' after auto-reload, got %s", config.CrossShardPolicy)
+		}
 
-	// Stop watcher
-	cancel()
-	time.Sleep(50 * time.Millisecond)
+		// Stop watcher
+		cancel()
+		<-watcher.doneCh
+	})
 }
 
 func TestConfigWatcher_Stop(t *testing.T) {
-	tmpfile, err := os.CreateTemp("", "config*.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.Remove(tmpfile.Name())
+	synctest.Test(t, func(t *testing.T) {
+		tmpfile, err := os.CreateTemp("", "config*.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.Remove(tmpfile.Name())
 
-	jsonData := []byte(`{
+		jsonData := []byte(`{
 		"shards": [{"name": "shard0", "primary": {"driver": "mysql", "host": "localhost", "database": "test"}}],
 		"sharding_rules": [{"table_name": "users", "shard_key_column": "id", "strategy": "mod"}],
 		"cross_shard_policy": "deny",
 		"log_level": "info"
 	}`)
 
-	if _, err := tmpfile.Write(jsonData); err != nil {
-		t.Fatal(err)
-	}
-	tmpfile.Close()
+		if _, err := tmpfile.Write(jsonData); err != nil {
+			t.Fatal(err)
+		}
+		tmpfile.Close()
 
-	watcher, err := NewConfigWatcher(tmpfile.Name())
-	if err != nil {
-		t.Fatalf("failed to create watcher: %v", err)
-	}
+		watcher, err := NewConfigWatcher(tmpfile.Name())
+		if err != nil {
+			t.Fatalf("failed to create watcher: %v", err)
+		}
 
-	// Start watcher
-	ctx := t.Context()
-	go func() {
-		_ = watcher.Start(ctx)
-	}()
+		// Start watcher
+		ctx := t.Context()
+		go func() {
+			if err := watcher.Start(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
 
-	time.Sleep(50 * time.Millisecond)
+		synctest.Wait()
 
-	// Stop watcher
-	watcher.Stop()
-	watcher.Stop()
+		// Stop watcher
+		watcher.Stop()
+		watcher.Stop()
 
-	// Verify watcher stopped
-	time.Sleep(50 * time.Millisecond)
+		select {
+		case <-watcher.doneCh:
+		default:
+			t.Fatal("Stop returned before watcher exit")
+		}
+	})
 }
 
 func TestConfigWatcher_StartTwiceReturnsError(t *testing.T) {
-	tmpfile, err := os.CreateTemp("", "config*.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.Remove(tmpfile.Name())
+	synctest.Test(t, func(t *testing.T) {
+		tmpfile, err := os.CreateTemp("", "config*.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.Remove(tmpfile.Name())
 
-	jsonData := []byte(`{
+		jsonData := []byte(`{
 		"shards": [{"name": "shard0", "primary": {"driver": "mysql", "host": "localhost", "database": "test"}}],
 		"sharding_rules": [{"table_name": "users", "shard_key_column": "id", "strategy": "mod"}],
 		"cross_shard_policy": "deny",
 		"log_level": "info"
 	}`)
 
-	if _, err := tmpfile.Write(jsonData); err != nil {
-		t.Fatal(err)
-	}
-	tmpfile.Close()
+		if _, err := tmpfile.Write(jsonData); err != nil {
+			t.Fatal(err)
+		}
+		tmpfile.Close()
 
-	watcher, err := NewConfigWatcher(tmpfile.Name(), WithWatchInterval(time.Second))
-	if err != nil {
-		t.Fatalf("failed to create watcher: %v", err)
-	}
+		watcher, err := NewConfigWatcher(tmpfile.Name(), WithWatchInterval(time.Second))
+		if err != nil {
+			t.Fatalf("failed to create watcher: %v", err)
+		}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- watcher.Start(ctx)
-	}()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- watcher.Start(ctx)
+		}()
 
-	deadline := time.Now().Add(100 * time.Millisecond)
-	for !watcher.started.Load() && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if !watcher.started.Load() {
-		t.Fatal("watcher did not start")
-	}
+		synctest.Wait()
+		if !watcher.started.Load() {
+			t.Fatal("watcher did not start")
+		}
 
-	if err := watcher.Start(ctx); err == nil {
-		t.Fatal("expected repeated Start to return an error")
-	}
-	watcher.Stop()
+		if err := watcher.Start(ctx); err == nil {
+			t.Fatal("expected repeated Start to return an error")
+		}
+		watcher.Stop()
 
-	if err := <-errCh; err != nil {
-		t.Fatalf("first Start returned %v, want nil after Stop", err)
-	}
+		if err := <-errCh; err != nil {
+			t.Fatalf("first Start returned %v, want nil after Stop", err)
+		}
+	})
 }
 
 func TestConfigReloader(t *testing.T) {
@@ -517,7 +527,6 @@ func TestConfigReloader(t *testing.T) {
 	})
 
 	// Update config
-	time.Sleep(10 * time.Millisecond)
 	newJsonData := []byte(`{
 		"shards": [
 			{"name": "shard0", "primary": {"driver": "mysql", "host": "localhost", "database": "test"}},
@@ -531,6 +540,7 @@ func TestConfigReloader(t *testing.T) {
 	if err := os.WriteFile(tmpfile.Name(), newJsonData, 0644); err != nil {
 		t.Fatal(err)
 	}
+	advanceConfigMtime(t, tmpfile.Name())
 
 	// Manually reload
 	if err := reloader.Reload(); err != nil {
@@ -758,5 +768,17 @@ func TestConfigReloaderStartStopLifecycle(t *testing.T) {
 	reloader.Stop()
 	if err := reloader.Start(ctx); err == nil || !strings.Contains(err.Error(), "stopped") {
 		t.Errorf("Start after early Stop = %v", err)
+	}
+}
+
+func advanceConfigMtime(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := info.ModTime().Add(2 * time.Second)
+	if err := os.Chtimes(path, next, next); err != nil {
+		t.Fatal(err)
 	}
 }

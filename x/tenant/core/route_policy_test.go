@@ -36,36 +36,38 @@ func TestInMemoryRoutePolicyStore(t *testing.T) {
 }
 
 func TestCachedRoutePolicyProvider(t *testing.T) {
-	ctx := t.Context()
-	provider := &testRoutePolicyProvider{}
-	cache := NewInMemoryRoutePolicyCache(10, 50*time.Millisecond)
-	cached := NewCachedRoutePolicyProvider(provider, cache)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		provider := &testRoutePolicyProvider{}
+		cache := NewInMemoryRoutePolicyCache(10, 50*time.Millisecond)
+		cached := NewCachedRoutePolicyProvider(provider, cache)
 
-	_, err := cached.RoutePolicy(ctx, "t-1")
-	if err != nil {
-		t.Fatalf("first call failed: %v", err)
-	}
-	_, err = cached.RoutePolicy(ctx, "t-1")
-	if err != nil {
-		t.Fatalf("second call failed: %v", err)
-	}
-	if provider.calls != 1 {
-		t.Fatalf("expected 1 provider call, got %d", provider.calls)
-	}
+		_, err := cached.RoutePolicy(ctx, "t-1")
+		if err != nil {
+			t.Fatalf("first call failed: %v", err)
+		}
+		_, err = cached.RoutePolicy(ctx, "t-1")
+		if err != nil {
+			t.Fatalf("second call failed: %v", err)
+		}
+		if provider.calls != 1 {
+			t.Fatalf("expected 1 provider call, got %d", provider.calls)
+		}
 
-	if err := cached.Invalidate(ctx, "t-1"); err != nil {
-		t.Fatalf("invalidate failed: %v", err)
-	}
-	_, _ = cached.RoutePolicy(ctx, "t-1")
-	if provider.calls != 2 {
-		t.Fatalf("expected 2 provider calls after invalidate, got %d", provider.calls)
-	}
+		if err := cached.Invalidate(ctx, "t-1"); err != nil {
+			t.Fatalf("invalidate failed: %v", err)
+		}
+		_, _ = cached.RoutePolicy(ctx, "t-1")
+		if provider.calls != 2 {
+			t.Fatalf("expected 2 provider calls after invalidate, got %d", provider.calls)
+		}
 
-	time.Sleep(60 * time.Millisecond)
-	_, _ = cached.RoutePolicy(ctx, "t-1")
-	if provider.calls != 3 {
-		t.Fatalf("expected cache refresh after ttl, got %d", provider.calls)
-	}
+		time.Sleep(60 * time.Millisecond)
+		_, _ = cached.RoutePolicy(ctx, "t-1")
+		if provider.calls != 3 {
+			t.Fatalf("expected cache refresh after ttl, got %d", provider.calls)
+		}
+	})
 }
 
 func TestInMemoryRoutePolicyCache_ExpiredReadLeavesEntryForEviction(t *testing.T) {
@@ -96,35 +98,37 @@ func TestInMemoryRoutePolicyCache_ExpiredReadLeavesEntryForEviction(t *testing.T
 }
 
 func TestInMemoryRoutePolicyCache_EvictExpiredFirst(t *testing.T) {
-	ctx := t.Context()
-	maxSize := 3
-	// Use a tiny TTL so the pre-filled entries expire immediately.
-	cache := NewInMemoryRoutePolicyCache(maxSize, 1*time.Millisecond)
-	policy := RoutePolicy{TenantID: "x", Strategy: "weighted"}
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		maxSize := 3
+		// Use a tiny TTL so the pre-filled entries expire immediately.
+		cache := NewInMemoryRoutePolicyCache(maxSize, 1*time.Millisecond)
+		policy := RoutePolicy{TenantID: "x", Strategy: "weighted"}
 
-	for i := 0; i < maxSize; i++ {
-		id := string(rune('a' + i))
-		_ = cache.Set(ctx, id, RoutePolicy{TenantID: id})
-	}
+		for i := 0; i < maxSize; i++ {
+			id := string(rune('a' + i))
+			_ = cache.Set(ctx, id, RoutePolicy{TenantID: id})
+		}
 
-	// Wait for all entries to expire.
-	time.Sleep(5 * time.Millisecond)
+		// Wait for all entries to expire.
+		time.Sleep(5 * time.Millisecond)
 
-	// Adding a new entry should evict an expired one, not fail.
-	if err := cache.Set(ctx, "new", policy); err != nil {
-		t.Fatalf("Set failed: %v", err)
-	}
-	cache.mu.RLock()
-	size := len(cache.entries)
-	_, hasNew := cache.entries["new"]
-	cache.mu.RUnlock()
+		// Adding a new entry should evict an expired one, not fail.
+		if err := cache.Set(ctx, "new", policy); err != nil {
+			t.Fatalf("Set failed: %v", err)
+		}
+		cache.mu.RLock()
+		size := len(cache.entries)
+		_, hasNew := cache.entries["new"]
+		cache.mu.RUnlock()
 
-	if !hasNew {
-		t.Error("new entry should be present after eviction")
-	}
-	if size > maxSize {
-		t.Errorf("cache size %d exceeds maxSize %d", size, maxSize)
-	}
+		if !hasNew {
+			t.Error("new entry should be present after eviction")
+		}
+		if size > maxSize {
+			t.Errorf("cache size %d exceeds maxSize %d", size, maxSize)
+		}
+	})
 }
 
 func TestInMemoryRoutePolicyCache_EvictArbitraryWhenNoneExpired(t *testing.T) {
@@ -170,31 +174,8 @@ func (p *testRoutePolicyProvider) RoutePolicy(ctx context.Context, tenantID stri
 func TestInMemoryRoutePolicySnapshots(t *testing.T) {
 	for _, name := range []string{"store", "cache"} {
 		t.Run(name, func(t *testing.T) {
-			ctx := t.Context()
 			const tenantID = "sample"
-			var save func(RoutePolicy) error
-			var read func() RoutePolicy
-			if name == "store" {
-				store := NewInMemoryRoutePolicyStore()
-				save = func(policy RoutePolicy) error { return store.SetRoutePolicy(ctx, policy) }
-				read = func() RoutePolicy {
-					policy, err := store.RoutePolicy(ctx, tenantID)
-					if err != nil {
-						t.Fatal(err)
-					}
-					return policy
-				}
-			} else {
-				cache := NewInMemoryRoutePolicyCache(2, time.Hour)
-				save = func(policy RoutePolicy) error { return cache.Set(ctx, tenantID, policy) }
-				read = func() RoutePolicy {
-					policy, ok := cache.Get(ctx, tenantID)
-					if !ok {
-						t.Fatal("cached policy missing")
-					}
-					return policy
-				}
-			}
+			save, read := routePolicyFixture(t, name, tenantID)
 
 			if err := save(RoutePolicy{TenantID: tenantID}); err != nil {
 				t.Fatal(err)
@@ -234,6 +215,36 @@ func TestInMemoryRoutePolicySnapshots(t *testing.T) {
 			}
 		})
 	}
+}
+
+func routePolicyFixture(t *testing.T, name, tenantID string) (func(RoutePolicy) error, func() RoutePolicy) {
+	t.Helper()
+	ctx := t.Context()
+
+	var save func(RoutePolicy) error
+	var read func() RoutePolicy
+	if name == "store" {
+		store := NewInMemoryRoutePolicyStore()
+		save = func(policy RoutePolicy) error { return store.SetRoutePolicy(ctx, policy) }
+		read = func() RoutePolicy {
+			policy, err := store.RoutePolicy(ctx, tenantID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return policy
+		}
+	} else {
+		cache := NewInMemoryRoutePolicyCache(2, time.Hour)
+		save = func(policy RoutePolicy) error { return cache.Set(ctx, tenantID, policy) }
+		read = func() RoutePolicy {
+			policy, ok := cache.Get(ctx, tenantID)
+			if !ok {
+				t.Fatal("cached policy missing")
+			}
+			return policy
+		}
+	}
+	return save, read
 }
 
 func TestInMemoryRoutePolicyCache_RefreshDoesNotEvict(t *testing.T) {

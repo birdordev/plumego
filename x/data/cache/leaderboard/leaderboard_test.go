@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	storecache "github.com/birdordev/plumego/store/cache"
@@ -880,59 +881,63 @@ func TestLeaderboardCacheClear(t *testing.T) {
 }
 
 func TestLeaderboardCacheTTL(t *testing.T) {
-	config := storecache.DefaultConfig()
-	lbConfig := DefaultLeaderboardConfig()
-	lbConfig.DefaultTTL = 100 * time.Millisecond
-	lbConfig.CleanupInterval = 50 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		config := storecache.DefaultConfig()
+		lbConfig := DefaultLeaderboardConfig()
+		lbConfig.DefaultTTL = 100 * time.Millisecond
+		lbConfig.CleanupInterval = 50 * time.Millisecond
 
-	lbc := mustNewMemoryLeaderboardCache(t, config, lbConfig)
-	defer lbc.Close()
+		lbc := mustNewMemoryLeaderboardCache(t, config, lbConfig)
+		defer lbc.Close()
 
-	ctx := t.Context()
+		ctx := t.Context()
 
-	// Add member
-	err := lbc.ZAdd(ctx, "game:scores", &ZMember{Member: "player1", Score: 100.0})
-	if err != nil {
-		t.Fatalf("ZAdd failed: %v", err)
-	}
+		// Add member
+		err := lbc.ZAdd(ctx, "game:scores", &ZMember{Member: "player1", Score: 100.0})
+		if err != nil {
+			t.Fatalf("ZAdd failed: %v", err)
+		}
 
-	// Wait for expiration
-	time.Sleep(200 * time.Millisecond)
+		// Wait for expiration
+		time.Sleep(200 * time.Millisecond)
 
-	// Try to access expired leaderboard
-	_, err = lbc.ZScore(ctx, "game:scores", "player1")
-	if err == nil {
-		t.Error("expected error for expired leaderboard")
-	}
+		// Try to access expired leaderboard
+		_, err = lbc.ZScore(ctx, "game:scores", "player1")
+		if err == nil {
+			t.Error("expected error for expired leaderboard")
+		}
+	})
 }
 
 func TestLeaderboardCacheNoExpirationTTL(t *testing.T) {
-	lbConfig := DefaultLeaderboardConfig()
-	lbConfig.DefaultTTL = NoExpirationTTL
-	lbConfig.CleanupInterval = time.Nanosecond
+	synctest.Test(t, func(t *testing.T) {
+		lbConfig := DefaultLeaderboardConfig()
+		lbConfig.DefaultTTL = NoExpirationTTL
+		lbConfig.CleanupInterval = time.Nanosecond
 
-	lbc := mustNewMemoryLeaderboardCache(t, storecache.DefaultConfig(), lbConfig)
-	defer lbc.Close()
+		lbc := mustNewMemoryLeaderboardCache(t, storecache.DefaultConfig(), lbConfig)
+		defer lbc.Close()
 
-	if lbc.config.DefaultTTL != 0 {
-		t.Fatalf("normalized DefaultTTL = %v, want no-expiration zero", lbc.config.DefaultTTL)
-	}
+		if lbc.config.DefaultTTL != 0 {
+			t.Fatalf("normalized DefaultTTL = %v, want no-expiration zero", lbc.config.DefaultTTL)
+		}
 
-	ctx := t.Context()
-	if err := lbc.ZAdd(ctx, "game:scores", &ZMember{Member: "player1", Score: 100}); err != nil {
-		t.Fatalf("ZAdd failed: %v", err)
-	}
+		ctx := t.Context()
+		if err := lbc.ZAdd(ctx, "game:scores", &ZMember{Member: "player1", Score: 100}); err != nil {
+			t.Fatalf("ZAdd failed: %v", err)
+		}
 
-	time.Sleep(time.Millisecond)
-	lbc.cleanupExpiredLeaderboards()
+		time.Sleep(time.Millisecond)
+		lbc.cleanupExpiredLeaderboards()
 
-	card, err := lbc.ZCard(ctx, "game:scores")
-	if err != nil {
-		t.Fatalf("ZCard failed: %v", err)
-	}
-	if card != 1 {
-		t.Fatalf("cardinality = %d, want 1 for no-expiration leaderboard", card)
-	}
+		card, err := lbc.ZCard(ctx, "game:scores")
+		if err != nil {
+			t.Fatalf("ZCard failed: %v", err)
+		}
+		if card != 1 {
+			t.Fatalf("cardinality = %d, want 1 for no-expiration leaderboard", card)
+		}
+	})
 }
 
 func TestLeaderboardCacheInvalidScore(t *testing.T) {
@@ -1357,39 +1362,41 @@ func TestLeaderboardCacheValidatesKeys(t *testing.T) {
 }
 
 func TestLeaderboardCacheTracksCreateCountAcrossCleanupAndClear(t *testing.T) {
-	lbConfig := DefaultLeaderboardConfig()
-	lbConfig.MaxLeaderboards = 1
-	lbConfig.DefaultTTL = time.Nanosecond
-	lbConfig.CleanupInterval = time.Hour
-	lbc := mustNewMemoryLeaderboardCache(t, storecache.DefaultConfig(), lbConfig)
-	defer lbc.Close()
+	synctest.Test(t, func(t *testing.T) {
+		lbConfig := DefaultLeaderboardConfig()
+		lbConfig.MaxLeaderboards = 1
+		lbConfig.DefaultTTL = time.Nanosecond
+		lbConfig.CleanupInterval = time.Hour
+		lbc := mustNewMemoryLeaderboardCache(t, storecache.DefaultConfig(), lbConfig)
+		defer lbc.Close()
 
-	ctx := t.Context()
-	if err := lbc.ZAdd(ctx, "expired", &ZMember{Member: "player1", Score: 1}); err != nil {
-		t.Fatalf("ZAdd expired failed: %v", err)
-	}
-	if metrics := lbc.GetLeaderboardMetrics(); metrics.TotalLeaderboards != 1 {
-		t.Fatalf("TotalLeaderboards = %d, want 1", metrics.TotalLeaderboards)
-	}
+		ctx := t.Context()
+		if err := lbc.ZAdd(ctx, "expired", &ZMember{Member: "player1", Score: 1}); err != nil {
+			t.Fatalf("ZAdd expired failed: %v", err)
+		}
+		if metrics := lbc.GetLeaderboardMetrics(); metrics.TotalLeaderboards != 1 {
+			t.Fatalf("TotalLeaderboards = %d, want 1", metrics.TotalLeaderboards)
+		}
 
-	time.Sleep(time.Millisecond)
-	lbc.cleanupExpiredLeaderboards()
-	if metrics := lbc.GetLeaderboardMetrics(); metrics.TotalLeaderboards != 0 {
-		t.Fatalf("TotalLeaderboards after cleanup = %d, want 0", metrics.TotalLeaderboards)
-	}
-	if err := lbc.ZAdd(ctx, "after-cleanup", &ZMember{Member: "player1", Score: 1}); err != nil {
-		t.Fatalf("ZAdd after cleanup failed: %v", err)
-	}
+		time.Sleep(time.Millisecond)
+		lbc.cleanupExpiredLeaderboards()
+		if metrics := lbc.GetLeaderboardMetrics(); metrics.TotalLeaderboards != 0 {
+			t.Fatalf("TotalLeaderboards after cleanup = %d, want 0", metrics.TotalLeaderboards)
+		}
+		if err := lbc.ZAdd(ctx, "after-cleanup", &ZMember{Member: "player1", Score: 1}); err != nil {
+			t.Fatalf("ZAdd after cleanup failed: %v", err)
+		}
 
-	if err := lbc.Clear(ctx); err != nil {
-		t.Fatalf("Clear failed: %v", err)
-	}
-	if metrics := lbc.GetLeaderboardMetrics(); metrics.TotalLeaderboards != 0 {
-		t.Fatalf("TotalLeaderboards after clear = %d, want 0", metrics.TotalLeaderboards)
-	}
-	if err := lbc.ZAdd(ctx, "after-clear", &ZMember{Member: "player1", Score: 1}); err != nil {
-		t.Fatalf("ZAdd after clear failed: %v", err)
-	}
+		if err := lbc.Clear(ctx); err != nil {
+			t.Fatalf("Clear failed: %v", err)
+		}
+		if metrics := lbc.GetLeaderboardMetrics(); metrics.TotalLeaderboards != 0 {
+			t.Fatalf("TotalLeaderboards after clear = %d, want 0", metrics.TotalLeaderboards)
+		}
+		if err := lbc.ZAdd(ctx, "after-clear", &ZMember{Member: "player1", Score: 1}); err != nil {
+			t.Fatalf("ZAdd after clear failed: %v", err)
+		}
+	})
 }
 
 func TestLeaderboardCacheRejectsInvalidMembers(t *testing.T) {

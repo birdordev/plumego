@@ -9,8 +9,8 @@ check() { internal/tools/check-spec "$1"; }
 resolve_milestone() {
   require M
   local base=${M##*/} candidate
-  ID=$(printf '%s\n' "$base" | sed -nE 's/.*(M-[0-9][0-9][0-9]).*/\1/p')
-  [ -n "$ID" ] || fail "M must include a milestone id like M-001"
+  [[ $base =~ .*(M-[0-9][0-9][0-9]) ]] || fail "M must include a milestone id like M-001"
+  ID=${BASH_REMATCH[1]}
   SPEC="tasks/milestones/$M/$ID.md"
   [ -f "$SPEC" ] || SPEC="tasks/milestones/${M%.md}.md"
   if [ ! -f "$SPEC" ]; then
@@ -19,24 +19,19 @@ resolve_milestone() {
     done
   fi
   [ -f "$SPEC" ] || fail "$SPEC not found."
-  DIR=$(dirname "$SPEC")
+  DIR=${SPEC%/*}
 }
 
-rewrite() {
-  local tmp
-  tmp=$(mktemp)
-  if sed "$1" "$2" > "$tmp"; then
-    cat "$tmp" > "$2"
-    rm -f "$tmp"
-  else
-    rm -f "$tmp"
-    return 1
-  fi
-}
-
-create() {
-  [ ! -e "$2" ] || fail "$2 already exists."
-  cp "$1" "$2"
+render() {
+  local template=$1 destination=$2
+  shift 2
+  [ ! -e "$destination" ] || fail "$destination already exists."
+  # Finish all substitutions before opening the new file. Refuse to overwrite
+  # another creator's output even if it appeared while rendering.
+  local content
+  # A sentinel preserves trailing newlines through command substitution.
+  content=$(sed "$@" "$template" && printf .)
+  (set -C; printf '%s' "${content%.}" > "$destination")
 }
 
 operation=${1:-}
@@ -51,7 +46,7 @@ case "$operation" in
     [ -f "$PLAN" ] || fail "$PLAN not found. Run: make new-plan M=$M"
     check "$SPEC"
     check "$PLAN"
-    codex --yolo "$(cat "$SPEC")"
+    codex --yolo "$(<"$SPEC")"
     ;;
   check-spec) check "$SPEC" ;;
   check-plan|check-verify)
@@ -63,12 +58,21 @@ case "$operation" in
     CARD="tasks/cards/${C%.md}.md"
     check "$CARD"
     if [ "$operation" = run-card ]; then
-      MODULE=$(sed -n 's/^Primary Module:[[:space:]]*//p' "$CARD" | head -n1 | tr -d '\r')
-      RECIPE=$(sed -n 's|^Recipe:[[:space:]]*specs/change-recipes/\(.*\)\.yaml$|\1|p' "$CARD" | head -n1 | tr -d '\r')
+      MODULE=''
+      RECIPE=''
+      while IFS= read -r line || [ -n "$line" ]; do
+        line=${line%$'\r'}
+        if [[ -z $MODULE && $line =~ ^Primary[[:space:]]Module:[[:space:]]*(.*)$ ]]; then
+          MODULE=${BASH_REMATCH[1]}
+        elif [[ -z $RECIPE && $line =~ ^Recipe:[[:space:]]*specs/change-recipes/(.+)\.yaml$ ]]; then
+          RECIPE=${BASH_REMATCH[1]}
+        fi
+        if [ -n "$MODULE" ] && [ -n "$RECIPE" ]; then break; fi
+      done < "$CARD"
       [ -n "$MODULE" ] && [ -n "$RECIPE" ] || fail "Card requires Primary Module and Recipe."
       mkdir -p .local
       (cd cmd/plumego && go run . agents bundle --task "$RECIPE" --module "$MODULE" --dir ../.. --output ../../.local/agent-bundle.yaml)
-      codex --yolo "$(cat "$CARD")"
+      codex --yolo "$(<"$CARD")"
     fi
     ;;
   new-milestone)
@@ -78,22 +82,19 @@ case "$operation" in
     [ ! -e "$DIR" ] || fail "$DIR already exists."
     mkdir -p "$DIR"
     DEST="$DIR/M-$N.md"
-    create tasks/milestones/TEMPLATE.md "$DEST"
     TITLE_ESC=$(printf '%s\n' "$TITLE" | sed 's/[&/\\]/\\&/g')
-    rewrite "s/M-XXX: <Title>/M-$N: $TITLE_ESC/" "$DEST"
-    rewrite "s|milestone/M-XXX-<slug>|milestone/M-$N-<slug>|" "$DEST"
+    render tasks/milestones/TEMPLATE.md "$DEST" \
+      -e "s/M-XXX: <Title>/M-$N: $TITLE_ESC/" -e "s|milestone/M-XXX-<slug>|milestone/M-$N-<slug>|"
     echo "Created: $DEST"
     ;;
   new-plan|new-verify)
     kind=${operation#new-}
-    TITLE=$(sed -n 's/^# M-[0-9][0-9][0-9]: \(.*\)$/\1/p' "$SPEC" | head -n1)
+    TITLE=$(sed -n '/^# M-[0-9][0-9][0-9]: /{s/^# M-[0-9][0-9][0-9]: //;p;q;}' "$SPEC")
     [ -n "$TITLE" ] || fail "Cannot derive milestone title from $SPEC"
     DEST="$DIR/$kind-$ID.md"
-    template=$(printf '%s' "$kind" | tr '[:lower:]' '[:upper:]')
-    create "tasks/milestones/${template}_TEMPLATE.md" "$DEST"
+    if [ "$kind" = plan ]; then template=PLAN; else template=VERIFY; fi
     TITLE_ESC=$(printf '%s\n' "$TITLE" | sed 's/[&/\\]/\\&/g')
-    rewrite "s/M-XXX/$ID/g" "$DEST"
-    rewrite "s/<Title>/$TITLE_ESC/g" "$DEST"
+    render "tasks/milestones/${template}_TEMPLATE.md" "$DEST" -e "s/M-XXX/$ID/g" -e "s/<Title>/$TITLE_ESC/g"
     echo "Created: $DEST"
     ;;
   new-card)
@@ -102,12 +103,11 @@ case "$operation" in
       [ -f "specs/change-recipes/$R.yaml" ] || fail "Unknown recipe: $R"
     fi
     DEST="tasks/cards/active/$ID-$SLUG.md"
-    create tasks/cards/TEMPLATE.md "$DEST"
-    rewrite "s/^# Card XXXX/# Card $ID/" "$DEST"
-    rewrite "s/^Milestone:/Milestone: $M/" "$DEST"
+    set -- -e "s/^# Card XXXX/# Card $ID/" -e "s/^Milestone:/Milestone: $M/"
     if [ -n "${R:-}" ]; then
-      rewrite "s|^Recipe: .*|Recipe: specs/change-recipes/$R.yaml|" "$DEST"
+      set -- "$@" -e "s|^Recipe: .*|Recipe: specs/change-recipes/$R.yaml|"
     fi
+    render tasks/cards/TEMPLATE.md "$DEST" "$@"
     echo "Created: $DEST"
     ;;
   milestone-status)

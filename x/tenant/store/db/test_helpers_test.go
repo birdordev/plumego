@@ -5,7 +5,6 @@ import (
 	"database/sql/driver"
 	"errors"
 	"io"
-	"time"
 )
 
 type stubConnector struct {
@@ -43,7 +42,9 @@ func (c *stubConn) Begin() (driver.Tx, error) {
 }
 
 func (c *stubConn) Ping(ctx context.Context) error {
-	time.Sleep(1 * time.Millisecond)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return c.pingErr
 }
 

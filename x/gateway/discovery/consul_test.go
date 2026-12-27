@@ -363,7 +363,6 @@ func TestConsul_Resolve_InvalidJSON(t *testing.T) {
 
 func TestConsul_Resolve_ContextCancelled(t *testing.T) {
 	server := newTestConsulServer(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(2 * time.Second)
 		json.NewEncoder(w).Encode([]consulServiceEntry{})
 	})
 	defer server.Close()
@@ -862,7 +861,6 @@ func TestConsul_Resolve_NoTag(t *testing.T) {
 
 func TestConsul_Register_ContextCancelled(t *testing.T) {
 	server := newTestConsulServer(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(2 * time.Second)
 		w.WriteHeader(http.StatusOK)
 	})
 	defer server.Close()
@@ -881,7 +879,6 @@ func TestConsul_Register_ContextCancelled(t *testing.T) {
 
 func TestConsul_Deregister_ContextCancelled(t *testing.T) {
 	server := newTestConsulServer(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(2 * time.Second)
 		w.WriteHeader(http.StatusOK)
 	})
 	defer server.Close()

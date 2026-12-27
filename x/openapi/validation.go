@@ -97,41 +97,7 @@ func validateDocument(doc Document) error {
 			failures = append(failures, fmt.Errorf("security scheme %q: %w", name, err))
 		}
 	}
-	seenRefs := make(map[string]bool)
-	loadDocument := sync.OnceValues(func() (any, error) {
-		data, err := json.Marshal(doc)
-		if err != nil {
-			return nil, err
-		}
-		var value any
-		err = json.Unmarshal(data, &value)
-		return value, err
-	})
-	checkSchema := func(where string, schema Schema) {
-		for _, ref := range schemaReferences(schema) {
-			fragment, local := strings.CutPrefix(ref, "#")
-			if !local || seenRefs[ref] {
-				continue
-			}
-			seenRefs[ref] = true
-			root, err := loadDocument()
-			if err != nil {
-				failures = append(failures, fmt.Errorf("%s cannot resolve a local schema reference: %w", where, err))
-				continue
-			}
-			pointer, err := url.PathUnescape(fragment)
-			target, found := resolveJSONPointer(root, pointer)
-			if err != nil || !found {
-				failures = append(failures, fmt.Errorf("%s refers to undefined schema reference %q", where, ref))
-				continue
-			}
-			switch target.(type) {
-			case map[string]any, bool:
-			default:
-				failures = append(failures, fmt.Errorf("%s schema reference %q must resolve to an object or boolean", where, ref))
-			}
-		}
-	}
+	checkSchema := documentSchemaChecker(doc, &failures)
 	for _, name := range slices.Sorted(maps.Keys(components.Schemas)) {
 		if !componentNamePattern.MatchString(name) {
 			failures = append(failures, fmt.Errorf("invalid schema component name %q", name))
@@ -181,6 +147,44 @@ func validateDocument(doc Document) error {
 		}
 	}
 	return errors.Join(failures...)
+}
+
+func documentSchemaChecker(doc Document, failures *[]error) func(string, Schema) {
+	seenRefs := make(map[string]bool)
+	loadDocument := sync.OnceValues(func() (any, error) {
+		data, err := json.Marshal(doc)
+		if err != nil {
+			return nil, err
+		}
+		var value any
+		err = json.Unmarshal(data, &value)
+		return value, err
+	})
+	return func(where string, schema Schema) {
+		for _, ref := range schemaReferences(schema) {
+			fragment, local := strings.CutPrefix(ref, "#")
+			if !local || seenRefs[ref] {
+				continue
+			}
+			seenRefs[ref] = true
+			root, err := loadDocument()
+			if err != nil {
+				*failures = append(*failures, fmt.Errorf("%s cannot resolve a local schema reference: %w", where, err))
+				continue
+			}
+			pointer, err := url.PathUnescape(fragment)
+			target, found := resolveJSONPointer(root, pointer)
+			if err != nil || !found {
+				*failures = append(*failures, fmt.Errorf("%s refers to undefined schema reference %q", where, ref))
+				continue
+			}
+			switch target.(type) {
+			case map[string]any, bool:
+			default:
+				*failures = append(*failures, fmt.Errorf("%s schema reference %q must resolve to an object or boolean", where, ref))
+			}
+		}
+	}
 }
 
 func resolveJSONPointer(value any, pointer string) (any, bool) {

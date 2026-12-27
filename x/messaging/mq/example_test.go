@@ -2,6 +2,7 @@ package mq_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -62,15 +63,14 @@ func Example_priorityMessages() {
 
 	// Publish low priority first, then high priority
 	_ = broker.PublishPriority(ctx, "tasks", lowPriority)
-	time.Sleep(10 * time.Millisecond) // Allow priority queue to process
 	_ = broker.PublishPriority(ctx, "tasks", highPriority)
-	time.Sleep(10 * time.Millisecond) // Allow priority queue to process
 
 	// Receive messages (order depends on priority queue processing)
-	msg1 := <-sub.C()
-	msg2 := <-sub.C()
-	fmt.Printf("Received: %s and %s\n", msg1.Data, msg2.Data)
-	// Output: Received: Low priority task and High priority task
+	fmt.Println((<-sub.C()).Data)
+	fmt.Println((<-sub.C()).Data)
+	// Unordered output:
+	// Low priority task
+	// High priority task
 }
 
 // Example_ttlMessages demonstrates message TTL (time-to-live).
@@ -92,12 +92,12 @@ func Example_ttlMessages() {
 	}
 	_ = broker.PublishTTL(ctx, "temp", ttlMsg)
 
-	// Wait for expiration
-	time.Sleep(100 * time.Millisecond)
-
-	// Message has expired
-	fmt.Println("Message expired")
-	// Output: Message expired
+	// An already expired message is rejected at publish time.
+	ttlMsg.ID = "ttl-2"
+	ttlMsg.ExpiresAt = time.Now().Add(-time.Second)
+	err = broker.PublishTTL(ctx, "temp", ttlMsg)
+	fmt.Println(errors.Is(err, mq.ErrMessageExpired))
+	// Output: true
 }
 
 // Example_acknowledgment demonstrates message acknowledgment.

@@ -30,7 +30,11 @@ func Use(_ http.ResponseWriter) {
 import "github.com/birdordev/plumego/x/tenant/resolve"
 `)
 
-	violations, err := FindDisallowedImports(repo)
+	scan, err := NewDependencyScan(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations, err := scan.FindDisallowedImports()
 	if err != nil {
 		t.Fatalf("FindDisallowedImports: %v", err)
 	}
@@ -63,7 +67,11 @@ func Use() {
 }
 `)
 
-	violations, err := FindDisallowedImports(repo)
+	scan, err := NewDependencyScan(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations, err := scan.FindDisallowedImports()
 	if err != nil {
 		t.Fatalf("FindDisallowedImports: %v", err)
 	}
@@ -220,7 +228,11 @@ agent_hints:
   - keep modules small
 `)
 
-	violations, err := ValidateManifestDependencyRuleConsistency(repo)
+	scan, err := NewDependencyScan(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations, err := scan.ValidateManifestDependencyRuleConsistency()
 	if err != nil {
 		t.Fatalf("ValidateManifestDependencyRuleConsistency: %v", err)
 	}
@@ -268,7 +280,11 @@ import _ "github.com/birdordev/plumego/internal/httpx"
 import _ "github.com/birdordev/plumego/internal/config"
 `)
 
-	violations, err := ValidateDeclaredInternalCallers(repo)
+	scan, err := NewDependencyScan(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations, err := scan.ValidateDeclaredInternalCallers()
 	if err != nil {
 		t.Fatalf("ValidateDeclaredInternalCallers: %v", err)
 	}
@@ -979,8 +995,34 @@ func TestImportWalkIgnoresOnlyRootArtifacts(t *testing.T) {
 		writeFile(t, filepath.Join(root, dir, "probe.go"), "package probe\nimport \"fmt\"\n")
 	}
 	var paths []string
-	err := walkGoImports(root, root, false, func(path, _ string) { paths = append(paths, path) })
+	err := importCache(nil).walkGoImports(root, root, false, func(path, _ string) { paths = append(paths, path) })
 	if err != nil || strings.Join(paths, ",") != "pkg/.local/probe.go,pkg/probe.go" {
 		t.Fatalf("imports=%v err=%v", paths, err)
+	}
+}
+
+func TestDependencyScanReusesImportsOnlyWithinOneRun(t *testing.T) {
+	repo := t.TempDir()
+	writeRepoSpec(t, repo)
+	writeDependencyRulesSpec(t, repo)
+	path := filepath.Join(repo, "core", "core.go")
+	writeFile(t, path, "package core\nimport \"net/http\"")
+	scan, err := NewDependencyScan(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scan.FindDisallowedImports(); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, "package !")
+	if _, err := scan.ValidateDeclaredInternalCallers(); err != nil {
+		t.Fatalf("reparsed source in same scan: %v", err)
+	}
+	fresh, err := NewDependencyScan(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fresh.ValidateDeclaredInternalCallers(); err == nil {
+		t.Fatal("new scan missed invalid source")
 	}
 }

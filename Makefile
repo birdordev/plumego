@@ -50,7 +50,7 @@ test-race: ## Run root module race tests
 ## Quality gates
 # Keep expensive stages serial even under make -j. Report failures before exiting.
 define run_stages
-@set --; for stage in $(1); do \
+@$(2)set --; for stage in $(1); do \
   start=$$(date +%s) || exit 1; status=0; \
   $(MAKE) -j1 $$stage || status=$$?; \
   end=$$(date +%s) || exit 1; \
@@ -62,8 +62,16 @@ node internal/tools/gate-history.mjs "$@" "$$@" || exit 1; \
 exit "$$status"
 endef
 
+# Scope compiled tools to this check, including nested make calls. Standalone
+# targets still build only the programs they use.
+define prepare_check
+mkdir -p .local || exit 1; \
+PLUMEGO_CHECK_BIN=$$(mktemp -d .local/check.XXXXXX) || exit 1; \
+export PLUMEGO_CHECK_BIN; trap 'rm -rf "$$PLUMEGO_CHECK_BIN"' EXIT;
+endef
+
 check: ## Run source, boundary, API, documentation, and tooling checks
-	$(call run_stages,fmt-check tooling-test boundary-check api-check doc-check quality-check)
+	$(call run_stages,fmt-check tooling-test check-build boundary-check api-check doc-check quality-check,$(prepare_check))
 
 gates: ## Run complete Go validation (lint and website are separate)
 	$(call run_stages,go-gates cli-check)
@@ -114,23 +122,33 @@ tooling-test: ## Test repository command orchestration in isolation
 
 # Optional per-command timings. Default gates launch Go directly.
 gate_go = $(if $(filter 1,$(GATE_TIMING)),node "$(CURDIR)/internal/tools/gate-timing.mjs" "$(1)",go)
+check_tool = $(if $(PLUMEGO_CHECK_BIN),"$(PLUMEGO_CHECK_BIN)/$(notdir $(1))",go run ./internal/$(1))
+
+.PHONY: check-build
+check-build:
+	@test -n "$(PLUMEGO_CHECK_BIN)" || { echo "Run make check to build the shared tools." >&2; exit 1; }
+	@$(call gate_go,check-build) build -o "$(PLUMEGO_CHECK_BIN)/" \
+		$(addprefix ./internal/checks/,$(BOUNDARY_CHECKS) deprecation-inventory extension-api-snapshot quality-report) ./internal/tools/doc-snippets
 
 boundary-check: ## Validate repository boundaries and manifests
 ifeq ($(GATE_TIMING),1)
 	@$(call gate_go,boundary-check) $(BOUNDARY_CHECKS) deprecation-inventory
 else
-	@set -eu; mkdir -p .local; bin=$$(mktemp -d .local/boundary.XXXXXX); \
-	trap 'rm -rf "$$bin"' EXIT; \
-	go build -o "$$bin/" $(addprefix ./internal/checks/,$(BOUNDARY_CHECKS) deprecation-inventory); \
+	@set -eu; bin="$(PLUMEGO_CHECK_BIN)"; \
+	if [ -z "$$bin" ]; then \
+	  mkdir -p .local; bin=$$(mktemp -d .local/boundary.XXXXXX); \
+	  trap 'rm -rf "$$bin"' EXIT; \
+	  go build -o "$$bin/" $(addprefix ./internal/checks/,$(BOUNDARY_CHECKS) deprecation-inventory); \
+	fi; \
 	for check in $(BOUNDARY_CHECKS); do "$$bin/$$check"; done; \
 	"$$bin/deprecation-inventory" -strict
 endif
 
 api-check: ## Compare stable module API snapshots
-	go run ./internal/checks/extension-api-snapshot -check-stable
+	$(call check_tool,checks/extension-api-snapshot) -check-stable
 
 doc-check: ## Compile and run documentation snippets
-	go run ./internal/tools/doc-snippets
+	$(call check_tool,tools/doc-snippets)
 
 reference-vet: ## Run go vet for standalone reference modules
 reference-test: ## Test standalone reference modules
@@ -223,4 +241,4 @@ quality-check: ## Reject new complexity and enforce extension limits
 	@$(MAKE) quality-report QUALITY_FLAGS="-check -waits specs/extension-test-waits.json"
 
 quality-report: ## Write advisory Go review candidates to .local/quality/quality-report.json
-	@$(call save_report,go run ./internal/checks/quality-report $(QUALITY_FLAGS) -baseline specs/extension-complexity.json core router contract middleware security store health log metrics cmd/plumego x,quality) > /dev/null
+	@$(call save_report,$(call check_tool,checks/quality-report) $(QUALITY_FLAGS) -baseline specs/extension-complexity.json core router contract middleware security store health log metrics cmd/plumego x,quality) > /dev/null

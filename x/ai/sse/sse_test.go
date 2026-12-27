@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/contract"
@@ -175,25 +176,26 @@ func TestStream_Close(t *testing.T) {
 }
 
 func TestStream_ContextCancel(t *testing.T) {
-	w := httptest.NewRecorder()
-	ctx, cancel := context.WithCancel(t.Context())
+	synctest.Test(t, func(t *testing.T) {
+		w := httptest.NewRecorder()
+		ctx, cancel := context.WithCancel(t.Context())
 
-	stream, err := NewStream(ctx, w)
-	if err != nil {
-		t.Fatalf("NewStream() error = %v", err)
-	}
-	defer stream.Close()
+		stream, err := NewStream(ctx, w)
+		if err != nil {
+			t.Fatalf("NewStream() error = %v", err)
+		}
+		defer stream.Close()
 
-	// Cancel context
-	cancel()
+		// Cancel context
+		cancel()
 
-	// Wait a bit for cancellation to propagate
-	time.Sleep(10 * time.Millisecond)
+		synctest.Wait()
 
-	// Sending should fail with context error
-	if err := stream.SendData("test"); err == nil {
-		t.Error("Send() after context cancel should fail")
-	}
+		// Sending should fail with context error
+		if err := stream.SendData("test"); err == nil {
+			t.Error("Send() after context cancel should fail")
+		}
+	})
 }
 
 func TestHandle(t *testing.T) {
@@ -314,28 +316,30 @@ func (w *nonFlusherResponseWriter) WriteHeader(statusCode int) {
 }
 
 func TestStream_KeepAlive(t *testing.T) {
-	w := httptest.NewRecorder()
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		w := httptest.NewRecorder()
+		ctx := t.Context()
 
-	stream, err := NewStream(ctx, w)
-	if err != nil {
-		t.Fatalf("NewStream() error = %v", err)
-	}
+		stream, err := NewStream(ctx, w)
+		if err != nil {
+			t.Fatalf("NewStream() error = %v", err)
+		}
 
-	// Set short keep-alive interval
-	stream.SetKeepAliveInterval(50 * time.Millisecond)
+		// Set short keep-alive interval
+		stream.SetKeepAliveInterval(50 * time.Millisecond)
 
-	// Wait for keep-alive
-	time.Sleep(100 * time.Millisecond)
+		// Wait for keep-alive
+		time.Sleep(100 * time.Millisecond)
 
-	if err := stream.Close(); err != nil {
-		t.Fatalf("Close() error = %v", err)
-	}
+		if err := stream.Close(); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
 
-	output := w.Body.String()
-	if !strings.Contains(output, ": keep-alive") {
-		t.Errorf("Keep-alive not found in output: %v", output)
-	}
+		output := w.Body.String()
+		if !strings.Contains(output, ": keep-alive") {
+			t.Errorf("Keep-alive not found in output: %v", output)
+		}
+	})
 }
 
 func TestStream_SendDataMultiline(t *testing.T) {

@@ -3,7 +3,6 @@ package distributed
 import (
 	"path/filepath"
 	"testing"
-	"time"
 
 	kv "github.com/birdordev/plumego/store/kv"
 	"github.com/birdordev/plumego/x/ai/orchestration"
@@ -118,7 +117,6 @@ func TestInstrumentedEngine_GetExecutionStatus(t *testing.T) {
 		t.Fatalf("ExecuteAsync: %v", err)
 	}
 
-	time.Sleep(50 * time.Millisecond)
 	status, err := ie.GetExecutionStatus(t.Context(), id)
 	if err != nil {
 		t.Fatalf("GetExecutionStatus: %v", err)

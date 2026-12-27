@@ -6,47 +6,50 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/contract"
 )
 
 func TestOpenTelemetryTracer(t *testing.T) {
-	tracer := NewOpenTelemetryTracer("plumego-test")
+	synctest.Test(t, func(t *testing.T) {
+		tracer := NewOpenTelemetryTracer("plumego-test")
 
-	req := httptest.NewRequest(http.MethodGet, "/hello", nil)
-	ctx, span := tracer.Start(t.Context(), req)
-	if ctx == nil || span == nil {
-		t.Fatalf("tracer should return context and span")
-	}
+		req := httptest.NewRequest(http.MethodGet, "/hello", nil)
+		ctx, span := tracer.Start(t.Context(), req)
+		if ctx == nil || span == nil {
+			t.Fatalf("tracer should return context and span")
+		}
 
-	// Add a small delay to ensure non-zero duration
-	time.Sleep(1 * time.Millisecond)
+		// Add a small delay to ensure non-zero duration
+		time.Sleep(1 * time.Millisecond)
 
-	span.End(http.StatusOK, 10, "abc123")
+		span.End(http.StatusOK, 10, "abc123")
 
-	spans := tracer.Spans()
-	if len(spans) != 1 {
-		t.Fatalf("expected one span, got %d", len(spans))
-	}
-	if spans[0].Name != "http.request" {
-		t.Fatalf("unexpected span name: %s", spans[0].Name)
-	}
-	if spans[0].Attributes["request_id"] != "abc123" {
-		t.Fatalf("request id not recorded: %#v", spans[0].Attributes)
-	}
-	if spans[0].Attributes["plumego.trace_id"] != spans[0].TraceID {
-		t.Fatalf("trace id attribute mismatch: %#v", spans[0].Attributes)
-	}
-	if !(contract.TraceContext{TraceID: spans[0].TraceID, SpanID: spans[0].SpanID}).Valid() {
-		t.Fatalf("span identifiers are not valid trace context fields: trace=%q span=%q", spans[0].TraceID, spans[0].SpanID)
-	}
-	if spans[0].Status != "OK" {
-		t.Fatalf("expected OK status, got: %s", spans[0].Status)
-	}
-	if spans[0].Duration == 0 {
-		t.Fatalf("expected non-zero duration")
-	}
+		spans := tracer.Spans()
+		if len(spans) != 1 {
+			t.Fatalf("expected one span, got %d", len(spans))
+		}
+		if spans[0].Name != "http.request" {
+			t.Fatalf("unexpected span name: %s", spans[0].Name)
+		}
+		if spans[0].Attributes["request_id"] != "abc123" {
+			t.Fatalf("request id not recorded: %#v", spans[0].Attributes)
+		}
+		if spans[0].Attributes["plumego.trace_id"] != spans[0].TraceID {
+			t.Fatalf("trace id attribute mismatch: %#v", spans[0].Attributes)
+		}
+		if !(contract.TraceContext{TraceID: spans[0].TraceID, SpanID: spans[0].SpanID}).Valid() {
+			t.Fatalf("span identifiers are not valid trace context fields: trace=%q span=%q", spans[0].TraceID, spans[0].SpanID)
+		}
+		if spans[0].Status != "OK" {
+			t.Fatalf("expected OK status, got: %s", spans[0].Status)
+		}
+		if spans[0].Duration == 0 {
+			t.Fatalf("expected non-zero duration")
+		}
+	})
 }
 
 func TestOpenTelemetryTracerError(t *testing.T) {
@@ -120,35 +123,37 @@ func TestOpenTelemetryTracerIgnoresInvalidInboundTraceIDForContext(t *testing.T)
 }
 
 func TestOpenTelemetryTracerStats(t *testing.T) {
-	tracer := NewOpenTelemetryTracer("plumego-test")
+	synctest.Test(t, func(t *testing.T) {
+		tracer := NewOpenTelemetryTracer("plumego-test")
 
-	// Add multiple spans
-	for i := 0; i < 5; i++ {
-		req := httptest.NewRequest(http.MethodGet, "/test", nil)
-		_, span := tracer.Start(t.Context(), req)
+		// Add multiple spans
+		for i := 0; i < 5; i++ {
+			req := httptest.NewRequest(http.MethodGet, "/test", nil)
+			_, span := tracer.Start(t.Context(), req)
 
-		// Add a small delay to ensure non-zero duration
-		time.Sleep(1 * time.Millisecond)
+			// Add a small delay to ensure non-zero duration
+			time.Sleep(1 * time.Millisecond)
 
-		status := http.StatusOK
-		if i == 3 {
-			status = http.StatusInternalServerError
+			status := http.StatusOK
+			if i == 3 {
+				status = http.StatusInternalServerError
+			}
+
+			span.End(status, 100, "trace")
 		}
 
-		span.End(status, 100, "trace")
-	}
-
-	spanStats := tracer.GetSpanStats()
-	if spanStats.TotalSpans != 5 {
-		t.Fatalf("expected 5 spans, got %d", spanStats.TotalSpans)
-	}
-	// Check that we have at least one error span (status 500)
-	if spanStats.ErrorSpans < 1 {
-		t.Fatalf("expected at least 1 error span, got %d", spanStats.ErrorSpans)
-	}
-	if spanStats.AverageDuration == 0 {
-		t.Fatalf("expected non-zero average duration")
-	}
+		spanStats := tracer.GetSpanStats()
+		if spanStats.TotalSpans != 5 {
+			t.Fatalf("expected 5 spans, got %d", spanStats.TotalSpans)
+		}
+		// Check that we have at least one error span (status 500)
+		if spanStats.ErrorSpans < 1 {
+			t.Fatalf("expected at least 1 error span, got %d", spanStats.ErrorSpans)
+		}
+		if spanStats.AverageDuration == 0 {
+			t.Fatalf("expected non-zero average duration")
+		}
+	})
 }
 
 func TestOpenTelemetryTracerClear(t *testing.T) {

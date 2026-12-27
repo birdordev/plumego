@@ -116,6 +116,10 @@ func (h *Hub) tryJoin(room string, c *Conn, validator RoomNameValidator) error {
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.joinRoomLocked(room, c)
+}
+
+func (h *Hub) joinRoomLocked(room string, c *Conn) error {
 	if h.shuttingDown || h.stopped.Load() {
 		h.rejected.Add(1)
 		return ErrHubStopped

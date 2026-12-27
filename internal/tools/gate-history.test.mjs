@@ -64,3 +64,36 @@ test('resource diagnostics distinguish zero events from missing counters', () =>
   })
   assert.equal(parseResources('n/a page faults').majorFaults, null)
 })
+
+test('duration history compares disjoint successful windows by stage and profile', () => {
+  const sample = (vet, test) => ({ target: 'check', ...gateRecord(['vet:' + vet + ':0', 'test:' + test + ':0']) })
+  const rows = Array.from({ length: 100 }, (_, i) => sample(i + 1, 200 - i))
+  const recent = Array.from({ length: 100 }, (_, i) => sample(i < 94 ? i + 1 : 150, i < 94 ? 200 - i : 51))
+  const [profile, isolated, timed] = trends([
+    sample(999, 999), ...rows, ...recent, { ...sample(777, 1), status: 1 },
+    { ...sample(777, 1), seconds: 1 }, sample(-1, 10),
+    { ...sample(777, 1), stages: { vet: { status: 1, seconds: 778 } } },
+    { ...sample(2, 3), cache: 'separate' }, { ...sample(2, 3), timed: !rows[0].timed },
+  ])
+  const { total, stages, excluded } = profile.durationSeconds
+  assert.equal(excluded, 4)
+  assert.deepEqual(total.regressions, [])
+  assert.deepEqual(stages.vet.baseline, { samples: 100, p50: 50, p95: 95, p99: 99 })
+  assert.deepEqual(stages.vet.recent, { samples: 100, p50: 50, p95: 150, p99: 150 })
+  assert.deepEqual(stages.vet.regressions, ['p95', 'p99'])
+  assert.equal(isolated.samples, 1)
+  assert.equal(timed.samples, 1)
+})
+
+test('small samples, zero baselines and the exact threshold do not trigger tail alerts', () => {
+  const sample = seconds => ({ target: 'check', ...gateRecord(['vet:' + seconds + ':0']) })
+  const report = (n, before, after) => trends([
+    ...Array(n).fill(sample(before)), ...Array(n).fill(sample(after)),
+  ])[0].durationSeconds.total
+  assert.deepEqual(report(4, 1, 50).regressions, [])
+  assert.deepEqual(report(5, 0, 50).regressions, [])
+  assert.deepEqual(report(5, 4, 5).regressions, [])
+  assert.deepEqual(report(19, 4, 6).regressions, ['p50'])
+  assert.deepEqual(report(20, 4, 6).regressions, ['p50', 'p95'])
+  assert.equal(report(99, 4, 6).recent.p99, null)
+})

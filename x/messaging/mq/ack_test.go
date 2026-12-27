@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/x/messaging/pubsub"
@@ -140,52 +141,54 @@ func TestPublishWithAckSuccess(t *testing.T) {
 }
 
 func TestPublishWithAckTimeout(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.EnableAckSupport = true
-	cfg.EnableDeadLetterQueue = true
-	cfg.DeadLetterTopic = "dlq"
-	broker, err := NewInProcBroker(pubsub.New(), WithConfig(cfg))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = broker.Close() }()
-
-	ctx := t.Context()
-
-	// Subscribe to dead letter queue
-	dlqSub, err := broker.Subscribe(ctx, "dlq", SubOptions{BufferSize: 10})
-	if err != nil {
-		t.Fatalf("subscribe to DLQ error: %v", err)
-	}
-	defer dlqSub.Cancel()
-
-	// Publish message with short timeout
-	ackMsg := AckMessage{
-		Message:    Message{ID: "test-timeout", Data: "timeout test"},
-		AckPolicy:  AckTimeout,
-		AckTimeout: 100 * time.Millisecond,
-	}
-
-	err = broker.PublishWithAck(ctx, "test-topic", ackMsg)
-	if err != nil {
-		t.Fatalf("PublishWithAck error: %v", err)
-	}
-
-	// Wait for timeout and retries (default 3 retries)
-	// Timeout is 100ms, so with 3 retries it should take ~400ms
-	time.Sleep(500 * time.Millisecond)
-
-	// Message should eventually go to dead letter queue
-	select {
-	case dlqMsg := <-dlqSub.C():
-		if dlqMsg.ID != "test-timeout" {
-			t.Fatalf("expected message ID test-timeout in DLQ, got %s", dlqMsg.ID)
+	synctest.Test(t, func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.EnableAckSupport = true
+		cfg.EnableDeadLetterQueue = true
+		cfg.DeadLetterTopic = "dlq"
+		broker, err := NewInProcBroker(pubsub.New(), WithConfig(cfg))
+		if err != nil {
+			t.Fatal(err)
 		}
-	case <-time.After(1 * time.Second):
-		// It's possible the message was redelivered but not yet in DLQ
-		// This is acceptable for this test
-		t.Log("message may still be in retry cycle")
-	}
+		defer func() { _ = broker.Close() }()
+
+		ctx := t.Context()
+
+		// Subscribe to dead letter queue
+		dlqSub, err := broker.Subscribe(ctx, "dlq", SubOptions{BufferSize: 10})
+		if err != nil {
+			t.Fatalf("subscribe to DLQ error: %v", err)
+		}
+		defer dlqSub.Cancel()
+
+		// Publish message with short timeout
+		ackMsg := AckMessage{
+			Message:    Message{ID: "test-timeout", Data: "timeout test"},
+			AckPolicy:  AckTimeout,
+			AckTimeout: 100 * time.Millisecond,
+		}
+
+		err = broker.PublishWithAck(ctx, "test-topic", ackMsg)
+		if err != nil {
+			t.Fatalf("PublishWithAck error: %v", err)
+		}
+
+		// Wait for timeout and retries (default 3 retries)
+		// Timeout is 100ms, so with 3 retries it should take ~400ms
+		time.Sleep(500 * time.Millisecond)
+
+		// Message should eventually go to dead letter queue
+		select {
+		case dlqMsg := <-dlqSub.C():
+			if dlqMsg.ID != "test-timeout" {
+				t.Fatalf("expected message ID test-timeout in DLQ, got %s", dlqMsg.ID)
+			}
+		case <-time.After(1 * time.Second):
+			// It's possible the message was redelivered but not yet in DLQ
+			// This is acceptable for this test
+			t.Log("message may still be in retry cycle")
+		}
+	})
 }
 
 func TestNackImmediateRedelivery(t *testing.T) {
@@ -320,45 +323,47 @@ func TestAckTrackerClose(t *testing.T) {
 }
 
 func TestAckTrackerStats(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.EnableAckSupport = true
-	broker, err := NewInProcBroker(pubsub.New(), WithConfig(cfg))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = broker.Close() }()
+	synctest.Test(t, func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.EnableAckSupport = true
+		broker, err := NewInProcBroker(pubsub.New(), WithConfig(cfg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = broker.Close() }()
 
-	msg := Message{ID: "test-1", Data: "test"}
+		msg := Message{ID: "test-1", Data: "test"}
 
-	// No pending messages initially
-	pending, age := broker.ackTracker.stats()
-	if pending != 0 {
-		t.Fatalf("expected 0 pending, got %d", pending)
-	}
-	if age != 0 {
-		t.Fatalf("expected 0 age, got %v", age)
-	}
+		// No pending messages initially
+		pending, age := broker.ackTracker.stats()
+		if pending != 0 {
+			t.Fatalf("expected 0 pending, got %d", pending)
+		}
+		if age != 0 {
+			t.Fatalf("expected 0 age, got %v", age)
+		}
 
-	// Track a message
-	err = broker.ackTracker.track("ack-1", "test-topic", msg, 1*time.Second, 3)
-	if err != nil {
-		t.Fatalf("track error: %v", err)
-	}
+		// Track a message
+		err = broker.ackTracker.track("ack-1", "test-topic", msg, 1*time.Second, 3)
+		if err != nil {
+			t.Fatalf("track error: %v", err)
+		}
 
-	// Wait a bit for age to accumulate
-	time.Sleep(10 * time.Millisecond)
+		// Wait a bit for age to accumulate
+		time.Sleep(10 * time.Millisecond)
 
-	// Check stats
-	pending, age = broker.ackTracker.stats()
-	if pending != 1 {
-		t.Fatalf("expected 1 pending, got %d", pending)
-	}
-	if age == 0 {
-		t.Fatalf("expected non-zero age")
-	}
-	if age < 10*time.Millisecond {
-		t.Fatalf("expected age >= 10ms, got %v", age)
-	}
+		// Check stats
+		pending, age = broker.ackTracker.stats()
+		if pending != 1 {
+			t.Fatalf("expected 1 pending, got %d", pending)
+		}
+		if age == 0 {
+			t.Fatalf("expected non-zero age")
+		}
+		if age < 10*time.Millisecond {
+			t.Fatalf("expected age >= 10ms, got %v", age)
+		}
+	})
 }
 
 func TestAckGeneratedID(t *testing.T) {

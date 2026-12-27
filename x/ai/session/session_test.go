@@ -7,6 +7,7 @@ import (
 	"math"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/internal/testutil/wait"
@@ -153,26 +154,28 @@ func TestManager_Get_NotFound(t *testing.T) {
 }
 
 func TestManager_Get_Expired(t *testing.T) {
-	storage := NewMemoryStorage()
-	manager := NewManager(storage)
+	synctest.Test(t, func(t *testing.T) {
+		storage := NewMemoryStorage()
+		manager := NewManager(storage)
 
-	// Create session with very short TTL
-	session, err := manager.Create(t.Context(), CreateOptions{
-		TenantID: "tenant-1",
-		TTL:      1 * time.Millisecond,
+		// Create session with very short TTL
+		session, err := manager.Create(t.Context(), CreateOptions{
+			TenantID: "tenant-1",
+			TTL:      1 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+
+		// Wait for expiration
+		time.Sleep(10 * time.Millisecond)
+
+		// Try to get expired session
+		_, err = manager.Get(t.Context(), session.ID)
+		if err == nil {
+			t.Error("Get() should return error for expired session")
+		}
 	})
-	if err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
-
-	// Wait for expiration
-	time.Sleep(10 * time.Millisecond)
-
-	// Try to get expired session
-	_, err = manager.Get(t.Context(), session.ID)
-	if err == nil {
-		t.Error("Get() should return error for expired session")
-	}
 }
 
 func TestManager_AppendMessage(t *testing.T) {

@@ -2,6 +2,7 @@ package semanticcache
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/x/ai/llmcache"
@@ -297,55 +298,57 @@ func TestIntegration_ConcurrentAccess(t *testing.T) {
 
 // TestIntegration_TTLExpiration tests cache expiration
 func TestIntegration_TTLExpiration(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	mockProvider := &MockProvider{responseText: "Response"}
-	gen := NewSimpleEmbeddingGenerator(128)
-	vectorStore := NewMemoryVectorStore(100, 50*time.Millisecond) // Short TTL
+		mockProvider := &MockProvider{responseText: "Response"}
+		gen := NewSimpleEmbeddingGenerator(128)
+		vectorStore := NewMemoryVectorStore(100, 50*time.Millisecond) // Short TTL
 
-	config := &SemanticCacheConfig{
-		SimilarityThreshold: 0.85,
-		TopK:                5,
-		EnableExactMatch:    true,
-		TTL:                 50 * time.Millisecond,
-		MaxSize:             100,
-	}
-	semanticCache := NewSemanticCache(gen, vectorStore, config)
-	cachingProvider, err := NewSemanticCachingProvider(mockProvider, semanticCache)
-	if err != nil {
-		t.Fatal(err)
-	}
+		config := &SemanticCacheConfig{
+			SimilarityThreshold: 0.85,
+			TopK:                5,
+			EnableExactMatch:    true,
+			TTL:                 50 * time.Millisecond,
+			MaxSize:             100,
+		}
+		semanticCache := NewSemanticCache(gen, vectorStore, config)
+		cachingProvider, err := NewSemanticCachingProvider(mockProvider, semanticCache)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	req := &provider.CompletionRequest{
-		Model: "test-model",
-		Messages: []provider.Message{
-			provider.NewTextMessage(provider.RoleUser, "Test query"),
-		},
-	}
+		req := &provider.CompletionRequest{
+			Model: "test-model",
+			Messages: []provider.Message{
+				provider.NewTextMessage(provider.RoleUser, "Test query"),
+			},
+		}
 
-	// First request
-	_, err = cachingProvider.Complete(ctx, req)
-	if err != nil {
-		t.Fatalf("Complete failed: %v", err)
-	}
+		// First request
+		_, err = cachingProvider.Complete(ctx, req)
+		if err != nil {
+			t.Fatalf("Complete failed: %v", err)
+		}
 
-	initialCalls := mockProvider.CallCount()
+		initialCalls := mockProvider.CallCount()
 
-	// Wait for expiration
-	time.Sleep(100 * time.Millisecond)
+		// Wait for expiration
+		time.Sleep(100 * time.Millisecond)
 
-	// Cleanup expired entries
-	vectorStore.CleanupExpired()
+		// Cleanup expired entries
+		vectorStore.CleanupExpired()
 
-	// Second request - should call provider again
-	_, err = cachingProvider.Complete(ctx, req)
-	if err != nil {
-		t.Fatalf("Complete failed: %v", err)
-	}
+		// Second request - should call provider again
+		_, err = cachingProvider.Complete(ctx, req)
+		if err != nil {
+			t.Fatalf("Complete failed: %v", err)
+		}
 
-	if mockProvider.CallCount() <= initialCalls {
-		t.Error("expected provider call after expiration")
-	}
+		if mockProvider.CallCount() <= initialCalls {
+			t.Error("expected provider call after expiration")
+		}
 
-	t.Log("TTL expiration test completed successfully")
+		t.Log("TTL expiration test completed successfully")
+	})
 }

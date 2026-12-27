@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/x/ai/provider"
@@ -192,50 +193,54 @@ func TestMemoryCache_Miss(t *testing.T) {
 }
 
 func TestMemoryCache_Expiration(t *testing.T) {
-	cache := NewMemoryCache(10*time.Millisecond, 100)
+	synctest.Test(t, func(t *testing.T) {
+		cache := NewMemoryCache(10*time.Millisecond, 100)
 
-	key := &CacheKey{
-		Hash: "test-hash",
-	}
+		key := &CacheKey{
+			Hash: "test-hash",
+		}
 
-	entry := &CacheEntry{
-		Response:  &provider.CompletionResponse{ID: "resp-1"},
-		CreatedAt: time.Now(),
-	}
+		entry := &CacheEntry{
+			Response:  &provider.CompletionResponse{ID: "resp-1"},
+			CreatedAt: time.Now(),
+		}
 
-	// Set
-	cache.Set(t.Context(), key, entry)
+		// Set
+		cache.Set(t.Context(), key, entry)
 
-	// Wait for expiration
-	time.Sleep(20 * time.Millisecond)
+		// Wait for expiration
+		time.Sleep(20 * time.Millisecond)
 
-	// Should be expired
-	_, err := cache.Get(t.Context(), key)
-	if err == nil {
-		t.Error("Get() should return error for expired entry")
-	}
+		// Should be expired
+		_, err := cache.Get(t.Context(), key)
+		if err == nil {
+			t.Error("Get() should return error for expired entry")
+		}
+	})
 }
 
 func TestMemoryCache_Eviction(t *testing.T) {
-	cache := NewMemoryCache(1*time.Hour, 2) // Max 2 entries
+	synctest.Test(t, func(t *testing.T) {
+		cache := NewMemoryCache(1*time.Hour, 2) // Max 2 entries
 
-	// Add 3 entries
-	for i := 0; i < 3; i++ {
-		key := &CacheKey{
-			Hash: string(rune('a' + i)),
+		// Add 3 entries
+		for i := 0; i < 3; i++ {
+			key := &CacheKey{
+				Hash: string(rune('a' + i)),
+			}
+			entry := &CacheEntry{
+				Response:  &provider.CompletionResponse{ID: string(rune('a' + i))},
+				CreatedAt: time.Now(),
+			}
+			cache.Set(t.Context(), key, entry)
+			time.Sleep(1 * time.Millisecond) // Ensure different timestamps
 		}
-		entry := &CacheEntry{
-			Response:  &provider.CompletionResponse{ID: string(rune('a' + i))},
-			CreatedAt: time.Now(),
-		}
-		cache.Set(t.Context(), key, entry)
-		time.Sleep(1 * time.Millisecond) // Ensure different timestamps
-	}
 
-	stats := cache.Stats()
-	if stats.Evictions != 1 {
-		t.Errorf("Evictions = %v, want 1", stats.Evictions)
-	}
+		stats := cache.Stats()
+		if stats.Evictions != 1 {
+			t.Errorf("Evictions = %v, want 1", stats.Evictions)
+		}
+	})
 }
 
 func TestMemoryCache_Stats(t *testing.T) {

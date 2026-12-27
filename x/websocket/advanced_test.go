@@ -192,35 +192,32 @@ func TestBroadcast(t *testing.T) {
 	// Create multiple connections
 	connections := make([]*Conn, 5)
 	for i := 0; i < 5; i++ {
-		conn, _ := createMockConnection(t)
+		conn := &Conn{sendQueue: make(chan Outbound, 2), closeC: make(chan struct{})}
 		connections[i] = conn
 		mustTryJoin(t, hub, "test", conn)
 		defer conn.Close()
 	}
 
-	// Broadcast to room
-	hub.BroadcastRoom("test", OpcodeText, []byte("hello"))
-
-	// Give workers time to process
-	time.Sleep(100 * time.Millisecond)
-
-	// Verify all connections received the message (check sendQueue)
-	for i, conn := range connections {
-		select {
-		case msg := <-conn.sendQueue:
-			if string(msg.Data) != "hello" {
-				t.Errorf("Connection %d received wrong message: %s", i, string(msg.Data))
+	for _, tc := range []struct {
+		op   byte
+		data string
+	}{{OpcodeText, "hello"}, {OpcodeBinary, "binary"}} {
+		if tc.op == OpcodeText {
+			hub.BroadcastRoom("test", tc.op, []byte(tc.data))
+		} else {
+			hub.BroadcastAll(tc.op, []byte(tc.data))
+		}
+		for i, c := range connections {
+			select {
+			case msg := <-c.sendQueue:
+				if msg.Op != tc.op || string(msg.Data) != tc.data {
+					t.Errorf("connection %d received %+v", i, msg)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("connection %d did not receive %q", i, tc.data)
 			}
-		default:
-			// Message might have been processed or dropped
-			t.Logf("Connection %d queue empty (might be processed)", i)
 		}
 	}
-
-	// Test BroadcastAll
-	hub.BroadcastAll(OpcodeBinary, []byte("binary"))
-
-	time.Sleep(100 * time.Millisecond)
 }
 
 // TestStreamLargeMessage tests bounded large-message reads.

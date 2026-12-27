@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/metrics"
@@ -229,63 +230,65 @@ func TestPrometheusSortedKeys(t *testing.T) {
 
 // TestSpanAttributesCompleteness tests all expected attributes are present
 func TestSpanAttributesCompleteness(t *testing.T) {
-	tracer := NewOpenTelemetryTracer("test-service")
-	req := httptest.NewRequest(http.MethodPost, "/api/test", nil)
-	req.Header.Set("User-Agent", "test-agent")
-	parentTraceID := "1234567890abcdef1234567890abcdef"
-	req.Header.Set("X-Trace-ID", parentTraceID)
-	req.Host = "example.com"
+	synctest.Test(t, func(t *testing.T) {
+		tracer := NewOpenTelemetryTracer("test-service")
+		req := httptest.NewRequest(http.MethodPost, "/api/test", nil)
+		req.Header.Set("User-Agent", "test-agent")
+		parentTraceID := "1234567890abcdef1234567890abcdef"
+		req.Header.Set("X-Trace-ID", parentTraceID)
+		req.Host = "example.com"
 
-	_, span := tracer.Start(t.Context(), req)
+		_, span := tracer.Start(t.Context(), req)
 
-	// Sleep to ensure measurable duration
-	time.Sleep(75 * time.Millisecond)
+		// Sleep to ensure measurable duration
+		time.Sleep(75 * time.Millisecond)
 
-	span.End(http.StatusOK, 512, "trace-456")
+		span.End(http.StatusOK, 512, "trace-456")
 
-	spans := tracer.Spans()
-	if len(spans) != 1 {
-		t.Fatalf("expected 1 span")
-	}
-
-	attrs := spans[0].Attributes
-	expectedAttrs := map[string]string{
-		"http.method":                  "POST",
-		"http.route":                   "/api/test",
-		"http.user_agent":              "test-agent",
-		"http.scheme":                  "http",
-		"net.peer.name":                "example.com",
-		"net.transport":                "tcp",
-		"service.name":                 "test-service",
-		"parent.trace_id":              parentTraceID,
-		"http.status_code":             "200",
-		"http.response_content_length": "512",
-		"plumego.trace_id":             parentTraceID,
-		"request_id":                   "trace-456",
-		"http.status_text":             "OK",
-		// duration_ms will be approximately 75ms, but we'll check it's reasonable
-	}
-
-	for key, expectedValue := range expectedAttrs {
-		if actualValue, exists := attrs[key]; !exists {
-			t.Fatalf("missing attribute: %s", key)
-		} else if actualValue != expectedValue {
-			t.Fatalf("attribute %s: expected %s, got %s", key, expectedValue, actualValue)
+		spans := tracer.Spans()
+		if len(spans) != 1 {
+			t.Fatalf("expected 1 span")
 		}
-	}
 
-	// Check duration_ms is reasonable (should be >= 75ms)
-	if durationStr, exists := attrs["duration_ms"]; exists {
-		duration, err := strconv.ParseInt(durationStr, 10, 64)
-		if err != nil {
-			t.Fatalf("duration_ms is not a valid integer: %s", durationStr)
+		attrs := spans[0].Attributes
+		expectedAttrs := map[string]string{
+			"http.method":                  "POST",
+			"http.route":                   "/api/test",
+			"http.user_agent":              "test-agent",
+			"http.scheme":                  "http",
+			"net.peer.name":                "example.com",
+			"net.transport":                "tcp",
+			"service.name":                 "test-service",
+			"parent.trace_id":              parentTraceID,
+			"http.status_code":             "200",
+			"http.response_content_length": "512",
+			"plumego.trace_id":             parentTraceID,
+			"request_id":                   "trace-456",
+			"http.status_text":             "OK",
+			// duration_ms will be approximately 75ms, but we'll check it's reasonable
 		}
-		if duration < 75 {
-			t.Fatalf("duration_ms should be at least 75ms, got %d", duration)
+
+		for key, expectedValue := range expectedAttrs {
+			if actualValue, exists := attrs[key]; !exists {
+				t.Fatalf("missing attribute: %s", key)
+			} else if actualValue != expectedValue {
+				t.Fatalf("attribute %s: expected %s, got %s", key, expectedValue, actualValue)
+			}
 		}
-	} else {
-		t.Fatalf("missing duration_ms attribute")
-	}
+
+		// Check duration_ms is reasonable (should be >= 75ms)
+		if durationStr, exists := attrs["duration_ms"]; exists {
+			duration, err := strconv.ParseInt(durationStr, 10, 64)
+			if err != nil {
+				t.Fatalf("duration_ms is not a valid integer: %s", durationStr)
+			}
+			if duration < 75 {
+				t.Fatalf("duration_ms should be at least 75ms, got %d", duration)
+			}
+		} else {
+			t.Fatalf("missing duration_ms attribute")
+		}
+	})
 }
 
 // TestSpanWithoutParentTraceID tests span without parent trace ID

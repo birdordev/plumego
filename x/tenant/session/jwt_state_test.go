@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/security/jwt"
@@ -101,31 +102,33 @@ func TestJWTStateStoreSubjectVersionDefaultsToZero(t *testing.T) {
 }
 
 func TestJWTStateStoreRevocationTTLExpires(t *testing.T) {
-	store, err := kvstore.NewKVStore(kvstore.Config{DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatalf("create kv store: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	synctest.Test(t, func(t *testing.T) {
+		store, err := kvstore.NewKVStore(kvstore.Config{DataDir: t.TempDir()})
+		if err != nil {
+			t.Fatalf("create kv store: %v", err)
+		}
+		t.Cleanup(func() { _ = store.Close() })
 
-	state, err := NewJWTStateStoreWithConfig(store, jwt.JWTConfig{ClockSkew: 0})
-	if err != nil {
-		t.Fatalf("create state store: %v", err)
-	}
+		state, err := NewJWTStateStoreWithConfig(store, jwt.JWTConfig{ClockSkew: 0})
+		if err != nil {
+			t.Fatalf("create state store: %v", err)
+		}
 
-	claims := &jwt.TokenClaims{
-		TokenID: "tok-1",
-		Identity: jwt.IdentityClaims{
-			Subject: "user-3",
-		},
-		ExpiresAt: time.Now().Add(2 * time.Second).Unix(),
-	}
-	if err := state.RevokeClaims(claims); err != nil {
-		t.Fatalf("revoke claims: %v", err)
-	}
-	time.Sleep(2200 * time.Millisecond)
-	if err := state.ValidateClaims(claims); err != nil {
-		t.Fatalf("expired revocation marker should not fail validation, got %v", err)
-	}
+		claims := &jwt.TokenClaims{
+			TokenID: "tok-1",
+			Identity: jwt.IdentityClaims{
+				Subject: "user-3",
+			},
+			ExpiresAt: time.Now().Add(2 * time.Second).Unix(),
+		}
+		if err := state.RevokeClaims(claims); err != nil {
+			t.Fatalf("revoke claims: %v", err)
+		}
+		time.Sleep(2200 * time.Millisecond)
+		if err := state.ValidateClaims(claims); err != nil {
+			t.Fatalf("expired revocation marker should not fail validation, got %v", err)
+		}
+	})
 }
 
 func TestJWTStateStoreDoesNotPersistExpiredRevocation(t *testing.T) {

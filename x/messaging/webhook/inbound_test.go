@@ -9,22 +9,25 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestDeduper(t *testing.T) {
-	d := NewDeduper(10 * time.Millisecond)
-	if d.SeenBefore("id") {
-		t.Fatalf("first call should not be seen before")
-	}
-	if !d.SeenBefore("id") {
-		t.Fatalf("second call should be detected as duplicate")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		d := NewDeduper(10 * time.Millisecond)
+		if d.SeenBefore("id") {
+			t.Fatalf("first call should not be seen before")
+		}
+		if !d.SeenBefore("id") {
+			t.Fatalf("second call should be detected as duplicate")
+		}
 
-	time.Sleep(20 * time.Millisecond)
-	if d.SeenBefore("id") {
-		t.Fatalf("entry should expire after ttl")
-	}
+		time.Sleep(20 * time.Millisecond)
+		if d.SeenBefore("id") {
+			t.Fatalf("entry should expire after ttl")
+		}
+	})
 }
 
 func TestVerifyGitHub(t *testing.T) {

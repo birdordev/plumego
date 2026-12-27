@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	stablemetrics "github.com/birdordev/plumego/metrics"
@@ -232,51 +233,55 @@ func TestTags_Panic(t *testing.T) {
 }
 
 func TestTimer(t *testing.T) {
-	collector := NewMemoryCollector()
+	synctest.Test(t, func(t *testing.T) {
+		collector := NewMemoryCollector()
 
-	timer := NewTimer(collector, "test_duration", tags("operation", "test")...)
-	time.Sleep(10 * time.Millisecond)
-	timer.Stop()
+		timer := NewTimer(collector, "test_duration", tags("operation", "test")...)
+		time.Sleep(10 * time.Millisecond)
+		timer.Stop()
 
-	snapshot := collector.Snapshot()
-	key := "test_duration{operation=test}"
-	hist, exists := snapshot.Histograms[key]
-	if !exists {
-		t.Fatalf("Histogram %s not found", key)
-	}
+		snapshot := collector.Snapshot()
+		key := "test_duration{operation=test}"
+		hist, exists := snapshot.Histograms[key]
+		if !exists {
+			t.Fatalf("Histogram %s not found", key)
+		}
 
-	if hist.Count != 1 {
-		t.Errorf("Histogram count = %v, want 1", hist.Count)
-	}
+		if hist.Count != 1 {
+			t.Errorf("Histogram count = %v, want 1", hist.Count)
+		}
 
-	// Should be at least 10ms (0.01s)
-	if hist.Sum < 0.01 {
-		t.Errorf("Duration = %v, want >= 0.01", hist.Sum)
-	}
+		// Should be at least 10ms (0.01s)
+		if hist.Sum < 0.01 {
+			t.Errorf("Duration = %v, want >= 0.01", hist.Sum)
+		}
+	})
 }
 
 func TestObserveFunc(t *testing.T) {
-	collector := NewMemoryCollector()
+	synctest.Test(t, func(t *testing.T) {
+		collector := NewMemoryCollector()
 
-	err := ObserveFunc(t.Context(), collector, "test_func", func() error {
-		time.Sleep(5 * time.Millisecond)
-		return nil
-	}, tags("func", "test")...)
+		err := ObserveFunc(t.Context(), collector, "test_func", func() error {
+			time.Sleep(5 * time.Millisecond)
+			return nil
+		}, tags("func", "test")...)
 
-	if err != nil {
-		t.Errorf("ObserveFunc error = %v, want nil", err)
-	}
+		if err != nil {
+			t.Errorf("ObserveFunc error = %v, want nil", err)
+		}
 
-	snapshot := collector.Snapshot()
-	key := "test_func{func=test}"
-	hist, exists := snapshot.Histograms[key]
-	if !exists {
-		t.Fatalf("Histogram %s not found", key)
-	}
+		snapshot := collector.Snapshot()
+		key := "test_func{func=test}"
+		hist, exists := snapshot.Histograms[key]
+		if !exists {
+			t.Fatalf("Histogram %s not found", key)
+		}
 
-	if hist.Count != 1 {
-		t.Errorf("Histogram count = %v, want 1", hist.Count)
-	}
+		if hist.Count != 1 {
+			t.Errorf("Histogram count = %v, want 1", hist.Count)
+		}
+	})
 }
 
 func TestBuildKey(t *testing.T) {
@@ -381,26 +386,20 @@ func TestMemoryCollector_Snapshot_ConsistentRead(t *testing.T) {
 	collector := NewMemoryCollector()
 
 	// Start background updates
-	stop := make(chan bool)
+	updated := make(chan struct{})
+	next := make(chan struct{})
 	go func() {
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-				collector.Counter("test", 1.0)
-				time.Sleep(1 * time.Millisecond)
-			}
-		}
+		collector.Counter("test", 1)
+		updated <- struct{}{}
+		<-next
+		collector.Counter("test", 1)
+		close(updated)
 	}()
-
-	// Take multiple snapshots
-	time.Sleep(10 * time.Millisecond)
+	<-updated
 	snapshot1 := collector.Snapshot()
-	time.Sleep(10 * time.Millisecond)
+	close(next)
+	<-updated
 	snapshot2 := collector.Snapshot()
-
-	stop <- true
 
 	// Snapshots should be consistent (not torn reads)
 	if snapshot1.Counters["test"].Value >= snapshot2.Counters["test"].Value {

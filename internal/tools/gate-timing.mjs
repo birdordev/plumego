@@ -5,6 +5,9 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+// CLI stages run from cmd/plumego. Keep all measurements in the same history.
+const qualityDir = fileURLToPath(new URL('../../.local/quality/', import.meta.url))
+
 export function parseCPU(report) {
   const cpu = {}
   for (const line of report.split('\n')) {
@@ -44,8 +47,8 @@ function resourceFlags() {
 let timingFlags
 function cpuProbe(timed) {
   if (!timed || !['linux', 'darwin'].includes(process.platform) || !existsSync('/usr/bin/time')) return null
-  mkdirSync('.local/quality', { recursive: true })
-  const dir = mkdtempSync('.local/quality/cpu-')
+  mkdirSync(qualityDir, { recursive: true })
+  const dir = mkdtempSync(join(qualityDir, 'cpu-'))
   const file = join(dir, 'time')
   return {
     file,
@@ -94,8 +97,8 @@ function runGo(step, args, timed, program = 'go') {
         passed, cached, procs: process.env.GOMAXPROCS || 'auto',
       })
       console.error(row)
-      mkdirSync('.local/quality', { recursive: true })
-      appendFileSync('.local/quality/command-timings.jsonl', row + '\n')
+      mkdirSync(qualityDir, { recursive: true })
+      appendFileSync(join(qualityDir, 'command-timings.jsonl'), row + '\n')
     }
     if (status) console.error(step + ' failed with status ' + status)
     done(status)
@@ -118,11 +121,14 @@ export async function runReferences(modules, jobs, run) {
 
 async function runBoundary(checks) {
   mkdirSync('.local', { recursive: true })
-  const dir = mkdtempSync('.local/boundary.')
+  const shared = process.env.PLUMEGO_CHECK_BIN
+  const dir = shared || mkdtempSync('.local/boundary.')
   try {
-    const packages = checks.map(name => './internal/checks/' + name)
-    const status = await runGo('boundary-build', ['build', '-o', dir + '/', ...packages], true)
-    if (status) return status
+    if (!shared) {
+      const packages = checks.map(name => './internal/checks/' + name)
+      const status = await runGo('boundary-build', ['build', '-o', dir + '/', ...packages], true)
+      if (status) return status
+    }
     for (const name of checks) {
       const args = name === 'deprecation-inventory' ? ['-strict'] : []
       const result = await runGo(name, args, true, join(dir, name))
@@ -130,7 +136,7 @@ async function runBoundary(checks) {
     }
     return 0
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    if (!shared) rmSync(dir, { recursive: true, force: true })
   }
 }
 

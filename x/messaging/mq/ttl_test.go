@@ -3,6 +3,7 @@ package mq
 import (
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/internal/testutil/wait"
@@ -53,37 +54,39 @@ func TestTTLTrackerBasic(t *testing.T) {
 }
 
 func TestTTLTrackerExpiration(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.MessageTTL = 100 * time.Millisecond
-	broker, err := NewInProcBroker(pubsub.New(), WithConfig(cfg))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = broker.Close() }()
+	synctest.Test(t, func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.MessageTTL = 100 * time.Millisecond
+		broker, err := NewInProcBroker(pubsub.New(), WithConfig(cfg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = broker.Close() }()
 
-	// Track message that expires soon
-	expiresAt := time.Now().Add(50 * time.Millisecond)
-	err = broker.ttlTracker.track("msg-expired", "test-topic", expiresAt)
-	if err != nil {
-		t.Fatalf("track error: %v", err)
-	}
+		// Track message that expires soon
+		expiresAt := time.Now().Add(50 * time.Millisecond)
+		err = broker.ttlTracker.track("msg-expired", "test-topic", expiresAt)
+		if err != nil {
+			t.Fatalf("track error: %v", err)
+		}
 
-	// Wait for expiration
-	time.Sleep(100 * time.Millisecond)
+		// Wait for expiration
+		time.Sleep(100 * time.Millisecond)
 
-	// Check if message is detected as expired
-	if !broker.ttlTracker.isExpired("msg-expired") {
-		t.Fatal("message should be detected as expired")
-	}
+		// Check if message is detected as expired
+		if !broker.ttlTracker.isExpired("msg-expired") {
+			t.Fatal("message should be detected as expired")
+		}
 
-	// Stats should show it as expired
-	tracked, expired := broker.ttlTracker.stats()
-	if tracked != 1 {
-		t.Fatalf("expected 1 tracked message, got %d", tracked)
-	}
-	if expired != 1 {
-		t.Fatalf("expected 1 expired message, got %d", expired)
-	}
+		// Stats should show it as expired
+		tracked, expired := broker.ttlTracker.stats()
+		if tracked != 1 {
+			t.Fatalf("expected 1 tracked message, got %d", tracked)
+		}
+		if expired != 1 {
+			t.Fatalf("expected 1 expired message, got %d", expired)
+		}
+	})
 }
 
 func TestTTLTrackerCleanup(t *testing.T) {

@@ -85,17 +85,13 @@ Review the following signals in context.
 
 The scan skips generated files, test fixtures and vendored dependencies.
 Parsing and I/O errors fail the check. `make quality-check` (included in
-`make check`) rejects all new functions with 20 or more decisions. Only
-existing extension functions listed in `specs/extension-complexity.json`
-have individual limits. Identity uses the file, receiver type and function
-name, so moving lines does not reset the limit. When simplifying a function,
-lower its recorded count or delete its entry below 20. Never increase a limit
-to silence a failure. The JSON report survives threshold failures.
-The same scan checks extension test waits against per-function counts in
-`specs/extension-test-waits.json`. Direct `time.Sleep` calls inside inline
+`make check`) rejects functions with 20 or more decisions. The extension
+baselines in `specs/extension-complexity.json` and
+`specs/extension-test-waits.json` have no exceptions. Keep both empty.
+The JSON report survives threshold failures. Direct `time.Sleep` calls inside inline
 `synctest.Test` callbacks use virtual time and do not consume the allowance.
-Shared helpers are reviewed conservatively. Replace fixed waits with explicit
-synchronization and reduce or remove the matching entry in the same change.
+Shared helpers are reviewed conservatively. Use explicit synchronization for
+work completion and virtual time for deadlines and expiration.
 Review duplicates in their
 ownership context, especially across independent extension families.
 Use the strict deprecation inventory check before removing compatibility APIs.
@@ -106,6 +102,11 @@ Use the strict deprecation inventory check before removing compatibility APIs.
 runs them in order, stopping at the first failure. The temporary binaries
 live under `.local` until the command exits. Detailed timing mode uses the
 same build and reports `boundary-build` separately from each binary.
+Inside `make check`, the `check-build` stage compiles the nine boundary tools,
+stable API checker, documentation runner and quality scanner together.
+The temporary directory is unique to the run and removed on success or
+failure. Each check still runs separately. Dependency rules and internal
+caller checks share parsed imports for the duration of one scan.
 The workflow check reports elapsed time by phase on stderr. Task card
 validation uses at most four readers and reports errors in file order.
 Use `GATE_CACHE=local make gates` to isolate the Go build cache in
@@ -152,6 +153,17 @@ of the previous three to five successful samples. Warnings are advisory.
 Inspect the corresponding stage and cache counts before attributing a
 slowdown to code. Failed measurements stay visible and do not train the
 duration baseline. CI retains the reports as job artifacts.
+
+`durationSeconds` compares successful total and per-stage durations in
+append order. Cache mode and detailed timing mode have separate histories.
+Older records without those fields form their own group. The report skips
+failed runs and inconsistent stage totals and counts them in `excluded`.
+It compares two adjacent, equally sized windows of up to 100 samples each.
+With fewer than ten usable observations it shows only the recent distribution.
+Nearest-rank P95 and P99 require 20 and 100 samples per window respectively.
+Missing percentiles are null. The advisory `regressions` list flags P50,
+P95 or P99 above 125% of the corresponding positive baseline. A timing
+warning alone does not identify a cause or change the gate exit status.
 
 ### Cache permissions in a sandbox
 

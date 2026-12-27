@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -818,53 +819,57 @@ func (w *testHijackWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 }
 
 func TestConnWriteMessageBlockWithZeroTimeout(t *testing.T) {
-	c := &Conn{
-		sendQueue:    make(chan Outbound, 1),
-		closeC:       make(chan struct{}),
-		sendTimeout:  0,
-		sendBehavior: SendBlock,
-	}
-
-	c.sendQueue <- Outbound{Op: OpcodeText, Data: []byte("full")}
-
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		<-c.sendQueue
-	}()
-
-	done := make(chan error, 1)
-	go func() {
-		err := c.WriteMessage(OpcodeText, []byte("test"))
-		done <- err
-	}()
-
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Errorf("unexpected error: %v", err)
+	synctest.Test(t, func(t *testing.T) {
+		c := &Conn{
+			sendQueue:    make(chan Outbound, 1),
+			closeC:       make(chan struct{}),
+			sendTimeout:  0,
+			sendBehavior: SendBlock,
 		}
-	case <-time.After(200 * time.Millisecond):
-		t.Error("write blocked indefinitely")
-	}
+
+		c.sendQueue <- Outbound{Op: OpcodeText, Data: []byte("full")}
+
+		go func() {
+			synctest.Wait()
+			<-c.sendQueue
+		}()
+
+		done := make(chan error, 1)
+		go func() {
+			err := c.WriteMessage(OpcodeText, []byte("test"))
+			done <- err
+		}()
+
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("unexpected error: %v", err)
+			}
+		case <-time.After(200 * time.Millisecond):
+			t.Error("write blocked indefinitely")
+		}
+	})
 }
 
 func TestConnWriteMessageBlockWithClose(t *testing.T) {
-	c := &Conn{
-		sendQueue:    make(chan Outbound, 1),
-		closeC:       make(chan struct{}),
-		sendTimeout:  100 * time.Millisecond,
-		sendBehavior: SendBlock,
-	}
+	synctest.Test(t, func(t *testing.T) {
+		c := &Conn{
+			sendQueue:    make(chan Outbound, 1),
+			closeC:       make(chan struct{}),
+			sendTimeout:  100 * time.Millisecond,
+			sendBehavior: SendBlock,
+		}
 
-	c.sendQueue <- Outbound{Op: OpcodeText, Data: []byte("full")}
+		c.sendQueue <- Outbound{Op: OpcodeText, Data: []byte("full")}
 
-	go func() {
-		time.Sleep(20 * time.Millisecond)
-		c.Close()
-	}()
+		go func() {
+			synctest.Wait()
+			c.Close()
+		}()
 
-	err := c.WriteMessage(OpcodeText, []byte("test"))
-	assertErrorContains(t, err, "closed")
+		err := c.WriteMessage(OpcodeText, []byte("test"))
+		assertErrorContains(t, err, "closed")
+	})
 }
 
 func TestStreamReaderReturnsParentCloseError(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -106,7 +107,6 @@ func TestHealthCheckerCheckAll(t *testing.T) {
 	// Run health check multiple times to exceed failure threshold
 	for i := 0; i < 3; i++ {
 		hc.checkAll(t.Context(), cluster)
-		time.Sleep(10 * time.Millisecond) // Small delay
 	}
 
 	// Healthy replica should remain healthy
@@ -161,7 +161,6 @@ func TestHealthCheckerRecovery(t *testing.T) {
 	// Run health checks to trigger recovery
 	for i := 0; i < 3; i++ {
 		hc.checkAll(t.Context(), cluster)
-		time.Sleep(10 * time.Millisecond)
 	}
 
 	// Replica should recover
@@ -171,42 +170,46 @@ func TestHealthCheckerRecovery(t *testing.T) {
 }
 
 func TestHealthCheckerStartStop(t *testing.T) {
-	primary := newStubDB()
-	defer primary.Close()
+	synctest.Test(t, func(t *testing.T) {
+		primary := newStubDB()
+		defer primary.Close()
 
-	replica := newStubDB()
-	defer replica.Close()
+		replica := newStubDB()
+		defer replica.Close()
 
-	config := Config{
-		Primary:  primary,
-		Replicas: []*sql.DB{replica},
-		HealthCheck: HealthCheckConfig{
-			Enabled:           true,
-			Interval:          50 * time.Millisecond,
-			Timeout:           10 * time.Millisecond,
-			FailureThreshold:  2,
-			RecoveryThreshold: 2,
-		},
-	}
+		config := Config{
+			Primary:  primary,
+			Replicas: []*sql.DB{replica},
+			HealthCheck: HealthCheckConfig{
+				Enabled:           true,
+				Interval:          50 * time.Millisecond,
+				Timeout:           10 * time.Millisecond,
+				FailureThreshold:  2,
+				RecoveryThreshold: 2,
+			},
+		}
 
-	cluster, err := New(config)
-	if err != nil {
-		t.Fatalf("failed to create cluster: %v", err)
-	}
+		cluster, err := New(config)
+		if err != nil {
+			t.Fatalf("failed to create cluster: %v", err)
+		}
 
-	// Health checker should be running
-	if cluster.health == nil {
-		t.Fatal("expected health checker to be started")
-	}
+		// Health checker should be running
+		if cluster.health == nil {
+			t.Fatal("expected health checker to be started")
+		}
 
-	// Wait for at least one health check
-	time.Sleep(100 * time.Millisecond)
+		// Wait for at least one health check
+		time.Sleep(100 * time.Millisecond)
 
-	// Stop cluster (which stops health checker)
-	cluster.Close()
-
-	// Should not panic after close
-	time.Sleep(100 * time.Millisecond)
+		// Stop cluster (which stops health checker)
+		cluster.Close()
+		before := cluster.Metrics().HealthCheckCount.Load()
+		time.Sleep(100 * time.Millisecond)
+		if before == 0 || before != cluster.Metrics().HealthCheckCount.Load() {
+			t.Fatal("expected health checks only before close")
+		}
+	})
 }
 
 func TestHealthCheckerStopIdempotent(t *testing.T) {
@@ -251,42 +254,46 @@ func TestHealthCheckerDisabled(t *testing.T) {
 }
 
 func TestHealthCheckerContextCancellation(t *testing.T) {
-	primary := newStubDB()
-	defer primary.Close()
+	synctest.Test(t, func(t *testing.T) {
+		primary := newStubDB()
+		defer primary.Close()
 
-	replica := newStubDB()
-	defer replica.Close()
+		replica := newStubDB()
+		defer replica.Close()
 
-	config := HealthCheckConfig{
-		Enabled:           true,
-		Interval:          10 * time.Millisecond,
-		Timeout:           5 * time.Millisecond,
-		FailureThreshold:  2,
-		RecoveryThreshold: 2,
-	}
+		config := HealthCheckConfig{
+			Enabled:           true,
+			Interval:          10 * time.Millisecond,
+			Timeout:           5 * time.Millisecond,
+			FailureThreshold:  2,
+			RecoveryThreshold: 2,
+		}
 
-	hc := NewHealthChecker(config)
+		hc := NewHealthChecker(config)
 
-	cluster := &Cluster{
-		primary:       primary,
-		replicas:      []*sql.DB{replica},
-		replicaHealth: []bool{true},
-	}
+		cluster := &Cluster{
+			primary:       primary,
+			replicas:      []*sql.DB{replica},
+			replicaHealth: []bool{true},
+		}
 
-	// Start with cancellable context
-	ctx, cancel := context.WithCancel(t.Context())
-	hc.Start(ctx, cluster)
+		// Start with cancellable context
+		ctx, cancel := context.WithCancel(t.Context())
+		hc.Start(ctx, cluster)
 
-	// Wait a bit
-	time.Sleep(50 * time.Millisecond)
+		// Wait a bit
+		time.Sleep(50 * time.Millisecond)
 
-	// Cancel context
-	cancel()
+		// Cancel context
+		cancel()
 
-	// Wait for goroutine to stop
-	time.Sleep(50 * time.Millisecond)
-
-	// Should not panic
+		synctest.Wait()
+		before := cluster.Metrics().HealthCheckCount.Load()
+		time.Sleep(config.Interval * 2)
+		if before == 0 || before != cluster.Metrics().HealthCheckCount.Load() {
+			t.Fatal("expected health checks only before cancellation")
+		}
+	})
 }
 
 func TestHealthCheckConfigDefaults(t *testing.T) {

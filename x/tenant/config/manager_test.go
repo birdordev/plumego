@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/x/tenant/core"
@@ -172,18 +173,20 @@ func TestTenantCache_Miss(t *testing.T) {
 }
 
 func TestTenantCache_Expiration(t *testing.T) {
-	cache := newTenantCache(10, 1*time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		cache := newTenantCache(10, 1*time.Millisecond)
 
-	cfg := tenant.Config{TenantID: "t-123"}
-	storeTenantCache(cache, "t-123", cfg)
+		cfg := tenant.Config{TenantID: "t-123"}
+		storeTenantCache(cache, "t-123", cfg)
 
-	// Wait for expiration
-	time.Sleep(5 * time.Millisecond)
+		// Wait for expiration
+		time.Sleep(5 * time.Millisecond)
 
-	_, ok, _ := cache.Get("t-123")
-	if ok {
-		t.Error("expected cache miss after TTL expiration")
-	}
+		_, ok, _ := cache.Get("t-123")
+		if ok {
+			t.Error("expected cache miss after TTL expiration")
+		}
+	})
 }
 
 func TestTenantCache_Eviction(t *testing.T) {

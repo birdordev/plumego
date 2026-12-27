@@ -405,18 +405,16 @@ func TestHubBroadcastWithSecurity(t *testing.T) {
 	mustTryJoin(t, hub, "test", conn1)
 	mustTryJoin(t, hub, "test", conn2)
 
-	// Broadcast multiple messages to fill queue
+	var dropped int
 	for i := 0; i < 10; i++ {
-		hub.BroadcastRoom("test", OpcodeText, []byte("test message"))
+		result := hub.TryBroadcastRoom("test", OpcodeText, []byte("test message"))
+		if result.Enqueued+result.Dropped != 2 {
+			t.Fatalf("fanout: %+v", result)
+		}
+		dropped += result.Dropped
 	}
-
-	// Give workers time to process
-	time.Sleep(100 * time.Millisecond)
-
-	// Check that hub metrics were updated (broadcast drops are tracked per-hub)
-	hubMetrics := hub.Metrics()
-	if hubMetrics.BroadcastDropped > 0 {
-		t.Logf("Broadcast dropped (queue full): %d", hubMetrics.BroadcastDropped)
+	if got := hub.Metrics().BroadcastDropped; int(got) != dropped {
+		t.Fatalf("drops = %d, want %d", got, dropped)
 	}
 }
 

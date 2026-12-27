@@ -473,39 +473,34 @@ func TestHeartbeatClientOnDeadCalledWhenConnectionClosed(t *testing.T) {
 }
 
 func TestHeartbeatClientCloseStopsHeartbeat(t *testing.T) {
-	server, rawClient := setupTestPair(t)
-	defer server.Close()
+	synctest.Test(t, func(t *testing.T) {
+		rawClient := &failingHeartbeatClient{entered: make(chan struct{}), release: make(chan struct{})}
+		close(rawClient.release)
+		deadCalled := false
+		cfg := &HeartbeatConfig{
+			Enabled:  true,
+			Interval: 50 * time.Millisecond,
+			Timeout:  100 * time.Millisecond,
+			OnDead:   func() { deadCalled = true },
+		}
 
-	serverConn, err := server.Accept()
-	if err != nil {
-		t.Fatalf("accept: %v", err)
-	}
-	defer serverConn.Close()
+		hbClient, err := NewHeartbeatClient(rawClient, cfg)
+		if err != nil {
+			t.Fatalf("NewHeartbeatClient: %v", err)
+		}
 
-	deadCalled := false
-	cfg := &HeartbeatConfig{
-		Enabled:  true,
-		Interval: 50 * time.Millisecond,
-		Timeout:  100 * time.Millisecond,
-		OnDead:   func() { deadCalled = true },
-	}
+		// Close before any heartbeat fires. The background goroutine must stop.
+		if err := hbClient.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
 
-	hbClient, err := NewHeartbeatClient(rawClient, cfg)
-	if err != nil {
-		t.Fatalf("NewHeartbeatClient: %v", err)
-	}
+		synctest.Wait()
+		time.Sleep(2 * cfg.Interval)
 
-	// Close before any heartbeat fires. The background goroutine must stop.
-	if err := hbClient.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
-
-	// Give the goroutine a moment to observe the stop signal.
-	time.Sleep(200 * time.Millisecond)
-
-	if deadCalled {
-		t.Fatal("OnDead should not be called after explicit Close")
-	}
+		if deadCalled {
+			t.Fatal("OnDead should not be called after explicit Close")
+		}
+	})
 }
 
 type failingHeartbeatClient struct {
@@ -672,19 +667,6 @@ func TestPoolExhaustionContextCancelled(t *testing.T) {
 	}
 	defer server.Close()
 
-	go func() {
-		for {
-			c, aerr := server.Accept()
-			if aerr != nil {
-				return
-			}
-			go func(c Client) {
-				time.Sleep(time.Second)
-				c.Close()
-			}(c)
-		}
-	}()
-
 	cfg := &PoolConfig{MaxConns: 1, MaxIdleConns: 1, MaxIdleTime: 5 * time.Minute, DialTimeout: 5 * time.Second}
 	pool, err := NewPool(server.Addr(), cfg)
 	if err != nil {
@@ -698,6 +680,11 @@ func TestPoolExhaustionContextCancelled(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 	defer c1.Close()
+	peer, err := server.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
 
 	// Pool is full; a second Get with a cancelled context should fail quickly.
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -282,8 +283,6 @@ func TestDialClientTimeoutEndsAtUpgrade(t *testing.T) {
 	defer client.Close()
 	// The caller can also cancel its dial context after the upgrade.
 	cancel()
-	// Wait beyond the handshake budget, then exercise both directions.
-	time.Sleep(timeout)
 	if err := client.WriteMessage(OpcodeText, []byte("after upgrade")); err != nil {
 		t.Fatal(err)
 	}
@@ -442,4 +441,29 @@ func TestDialHTTPStreamUsesPlaceholderAddresses(t *testing.T) {
 	if err := conn.Close(); err != nil {
 		t.Error(err)
 	}
+}
+
+func TestDialStopsHandshakeTimer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stream, peer := net.Pipe()
+		defer peer.Close()
+		defer stream.Close()
+		var handshake context.Context
+		client := &http.Client{Timeout: time.Second, Transport: canceledDialTransport(func(r *http.Request) (*http.Response, error) {
+			handshake = r.Context()
+			return &http.Response{StatusCode: http.StatusSwitchingProtocols, Header: http.Header{
+				"Connection": {"Upgrade"}, "Upgrade": {"websocket"}, "Sec-Websocket-Accept": {computeAcceptKey(r.Header.Get("Sec-WebSocket-Key"))},
+			}, Body: stream}, nil
+		})}
+		conn, _, err := Dial(t.Context(), "ws://fixture.invalid", &DialOptions{HTTPClient: client})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		time.Sleep(2 * client.Timeout)
+		synctest.Wait()
+		if err := handshake.Err(); err != nil {
+			t.Fatalf("upgrade context canceled: %v", err)
+		}
+	})
 }

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/x/data/rw"
@@ -677,39 +678,33 @@ func TestRouterMetrics(t *testing.T) {
 	})
 
 	t.Run("cross-shard metrics", func(t *testing.T) {
-		routerAll, _ := createTestRouter(t, 4, CrossShardFirstSuccess)
-		defer routerAll.Close()
+		synctest.Test(t, func(t *testing.T) {
+			routerAll, _ := createTestRouter(t, 4, CrossShardFirstSuccess)
+			defer routerAll.Close()
 
-		query := "SELECT * FROM users WHERE name = ?"
-		_, _ = routerAll.QueryContext(ctx, query, "Alice")
+			query := "SELECT * FROM users WHERE name = ?"
+			rows, err := routerAll.QueryContext(t.Context(), query, "Alice")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rows != nil {
+				defer rows.Close()
+			}
 
-		var metrics RouterMetrics
-		deadline := time.Now().Add(100 * time.Millisecond)
-		for {
-			metrics = routerAll.Metrics()
-			allShardsRecorded := true
-			for _, count := range metrics.ShardQueryCounts {
+			synctest.Wait()
+			metrics := routerAll.Metrics()
+			if metrics.CrossShardQueries < 1 {
+				t.Errorf("expected at least 1 cross-shard query, got %d", metrics.CrossShardQueries)
+			}
+			if metrics.SingleShardQueries != 0 {
+				t.Errorf("expected cross-shard fan-out not to increment single-shard queries, got %d", metrics.SingleShardQueries)
+			}
+			for i, count := range metrics.ShardQueryCounts {
 				if count != 1 {
-					allShardsRecorded = false
-					break
+					t.Errorf("expected shard %d to be queried once during fan-out, got %d", i, count)
 				}
 			}
-			if allShardsRecorded || time.Now().After(deadline) {
-				break
-			}
-			time.Sleep(time.Millisecond)
-		}
-		if metrics.CrossShardQueries < 1 {
-			t.Errorf("expected at least 1 cross-shard query, got %d", metrics.CrossShardQueries)
-		}
-		if metrics.SingleShardQueries != 0 {
-			t.Errorf("expected cross-shard fan-out not to increment single-shard queries, got %d", metrics.SingleShardQueries)
-		}
-		for i, count := range metrics.ShardQueryCounts {
-			if count != 1 {
-				t.Errorf("expected shard %d to be queried once during fan-out, got %d", i, count)
-			}
-		}
+		})
 	})
 }
 

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	phttp "github.com/birdordev/plumego/internal/nethttp"
@@ -70,40 +71,6 @@ func newTestService(sms SMSProvider, email EmailProvider) *Service {
 		Email:             email,
 		WorkerConcurrency: 2,
 	})
-}
-
-func waitForSent(svc *Service, want int64, timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if svc.totalSent.Load() >= want {
-			return true
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return false
-}
-
-func waitForFailed(svc *Service, want int64, timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if svc.totalFailed.Load() >= want {
-			return true
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return false
-}
-
-func waitForReceiptStatus(receipts ReceiptStore, id string, status string, timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		receipt, ok := receipts.Get(id)
-		if ok && receipt.Status == status {
-			return true
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return false
 }
 
 // --- tests ---
@@ -294,71 +261,81 @@ func TestValidation_InvalidChannel(t *testing.T) {
 }
 
 func TestSendAndWorker_SMS(t *testing.T) {
-	sms := &mockSMS{}
-	svc := newTestService(sms, nil)
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		sms := &mockSMS{}
+		svc := newTestService(sms, nil)
+		ctx := t.Context()
 
-	_ = svc.Start(ctx)
-	defer svc.Stop(ctx)
+		_ = svc.Start(ctx)
+		defer svc.Stop(ctx)
 
-	err := svc.Send(ctx, SendRequest{
-		ID:      "msg-1",
-		Channel: ChannelSMS,
-		To:      "+1234567890",
-		Body:    "Hello from test",
+		err := svc.Send(ctx, SendRequest{
+			ID:      "msg-1",
+			Channel: ChannelSMS,
+			To:      "+1234567890",
+			Body:    "Hello from test",
+		})
+		if err != nil {
+			t.Fatalf("send failed: %v", err)
+		}
+
+		synctest.Wait()
+		time.Sleep(defaultWorkerPoll)
+		synctest.Wait()
+		if got := svc.totalSent.Load(); got != 1 {
+			t.Fatalf("total sent = %d, want 1", got)
+		}
+
+		sms.mu.Lock()
+		defer sms.mu.Unlock()
+		if len(sms.calls) != 1 {
+			t.Fatalf("expected 1 call, got %d", len(sms.calls))
+		}
+		if sms.calls[0].To != "+1234567890" {
+			t.Fatalf("expected to=+1234567890, got %s", sms.calls[0].To)
+		}
+		if sms.calls[0].Body != "Hello from test" {
+			t.Fatalf("expected body='Hello from test', got %s", sms.calls[0].Body)
+		}
 	})
-	if err != nil {
-		t.Fatalf("send failed: %v", err)
-	}
-
-	if !waitForSent(svc, 1, 5*time.Second) {
-		t.Fatal("timed out waiting for SMS to be sent")
-	}
-
-	sms.mu.Lock()
-	defer sms.mu.Unlock()
-	if len(sms.calls) != 1 {
-		t.Fatalf("expected 1 call, got %d", len(sms.calls))
-	}
-	if sms.calls[0].To != "+1234567890" {
-		t.Fatalf("expected to=+1234567890, got %s", sms.calls[0].To)
-	}
-	if sms.calls[0].Body != "Hello from test" {
-		t.Fatalf("expected body='Hello from test', got %s", sms.calls[0].Body)
-	}
 }
 
 func TestSendAndWorker_Email(t *testing.T) {
-	email := &mockEmail{}
-	svc := newTestService(nil, email)
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		email := &mockEmail{}
+		svc := newTestService(nil, email)
+		ctx := t.Context()
 
-	_ = svc.Start(ctx)
-	defer svc.Stop(ctx)
+		_ = svc.Start(ctx)
+		defer svc.Stop(ctx)
 
-	err := svc.Send(ctx, SendRequest{
-		ID:      "msg-2",
-		Channel: ChannelEmail,
-		To:      "user@example.com",
-		Subject: "Test Subject",
-		Body:    "Email body",
+		err := svc.Send(ctx, SendRequest{
+			ID:      "msg-2",
+			Channel: ChannelEmail,
+			To:      "user@example.com",
+			Subject: "Test Subject",
+			Body:    "Email body",
+		})
+		if err != nil {
+			t.Fatalf("send failed: %v", err)
+		}
+
+		synctest.Wait()
+		time.Sleep(defaultWorkerPoll)
+		synctest.Wait()
+		if got := svc.totalSent.Load(); got != 1 {
+			t.Fatalf("total sent = %d, want 1", got)
+		}
+
+		email.mu.Lock()
+		defer email.mu.Unlock()
+		if len(email.calls) != 1 {
+			t.Fatalf("expected 1 call, got %d", len(email.calls))
+		}
+		if email.calls[0].Subject != "Test Subject" {
+			t.Fatalf("expected subject='Test Subject', got %s", email.calls[0].Subject)
+		}
 	})
-	if err != nil {
-		t.Fatalf("send failed: %v", err)
-	}
-
-	if !waitForSent(svc, 1, 5*time.Second) {
-		t.Fatal("timed out waiting for email to be sent")
-	}
-
-	email.mu.Lock()
-	defer email.mu.Unlock()
-	if len(email.calls) != 1 {
-		t.Fatalf("expected 1 call, got %d", len(email.calls))
-	}
-	if email.calls[0].Subject != "Test Subject" {
-		t.Fatalf("expected subject='Test Subject', got %s", email.calls[0].Subject)
-	}
 }
 
 func TestSendBatch(t *testing.T) {
@@ -409,39 +386,44 @@ func TestStats(t *testing.T) {
 }
 
 func TestTemplate(t *testing.T) {
-	sms := &mockSMS{}
-	svc := newTestService(sms, nil)
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		sms := &mockSMS{}
+		svc := newTestService(sms, nil)
+		ctx := t.Context()
 
-	svc.Templates().Register("otp", "Your code is {{code}}. Expires in {{minutes}} minutes.")
+		svc.Templates().Register("otp", "Your code is {{code}}. Expires in {{minutes}} minutes.")
 
-	_ = svc.Start(ctx)
-	defer svc.Stop(ctx)
+		_ = svc.Start(ctx)
+		defer svc.Stop(ctx)
 
-	err := svc.Send(ctx, SendRequest{
-		ID:       "t1",
-		Channel:  ChannelSMS,
-		To:       "+1234567890",
-		Template: "otp",
-		Params:   map[string]string{"code": "123456", "minutes": "5"},
+		err := svc.Send(ctx, SendRequest{
+			ID:       "t1",
+			Channel:  ChannelSMS,
+			To:       "+1234567890",
+			Template: "otp",
+			Params:   map[string]string{"code": "123456", "minutes": "5"},
+		})
+		if err != nil {
+			t.Fatalf("send failed: %v", err)
+		}
+
+		synctest.Wait()
+		time.Sleep(defaultWorkerPoll)
+		synctest.Wait()
+		if got := svc.totalSent.Load(); got != 1 {
+			t.Fatalf("total sent = %d, want 1", got)
+		}
+
+		sms.mu.Lock()
+		defer sms.mu.Unlock()
+		if len(sms.calls) == 0 {
+			t.Fatal("no calls")
+		}
+		want := "Your code is 123456. Expires in 5 minutes."
+		if sms.calls[0].Body != want {
+			t.Fatalf("body=%q, want %q", sms.calls[0].Body, want)
+		}
 	})
-	if err != nil {
-		t.Fatalf("send failed: %v", err)
-	}
-
-	if !waitForSent(svc, 1, 5*time.Second) {
-		t.Fatal("timed out")
-	}
-
-	sms.mu.Lock()
-	defer sms.mu.Unlock()
-	if len(sms.calls) == 0 {
-		t.Fatal("no calls")
-	}
-	want := "Your code is 123456. Expires in 5 minutes."
-	if sms.calls[0].Body != want {
-		t.Fatalf("body=%q, want %q", sms.calls[0].Body, want)
-	}
 }
 
 func TestDeduplication(t *testing.T) {
@@ -513,147 +495,157 @@ func TestServiceStart_SchedulerRegistrationError(t *testing.T) {
 }
 
 func TestDeliverTask_RenderFailureUpdatesReceiptAndPublishesFailedEvent(t *testing.T) {
-	bus := pubsub.New()
-	defer bus.Close()
-	sub, err := bus.Subscribe(t.Context(), "messaging.result", pubsub.SubOptions{BufferSize: 16})
-	if err != nil {
-		t.Fatalf("subscribe: %v", err)
-	}
-	defer sub.Cancel()
+	synctest.Test(t, func(t *testing.T) {
+		bus := pubsub.New()
+		defer bus.Close()
+		sub, err := bus.Subscribe(t.Context(), "messaging.result", pubsub.SubOptions{BufferSize: 16})
+		if err != nil {
+			t.Fatalf("subscribe: %v", err)
+		}
+		defer sub.Cancel()
 
-	receipts := NewMemReceiptStore(100)
-	svc := New(Config{
-		TaskStore:         store.NewMemory(store.DefaultMemConfig()),
-		SMS:               &mockSMS{},
-		Bus:               bus,
-		Receipts:          receipts,
-		WorkerConcurrency: 1,
-	})
-	ctx := t.Context()
-	if err := svc.Start(ctx); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	defer svc.Stop(ctx)
+		receipts := NewMemReceiptStore(100)
+		svc := New(Config{
+			TaskStore:         store.NewMemory(store.DefaultMemConfig()),
+			SMS:               &mockSMS{},
+			Bus:               bus,
+			Receipts:          receipts,
+			WorkerConcurrency: 1,
+		})
+		ctx := t.Context()
+		if err := svc.Start(ctx); err != nil {
+			t.Fatalf("start: %v", err)
+		}
+		defer svc.Stop(ctx)
 
-	err = svc.Send(ctx, SendRequest{
-		ID:         "render-fail-1",
-		Channel:    ChannelSMS,
-		To:         "+1234567890",
-		Template:   "missing-template",
-		MaxRetries: 1,
-	})
-	if err != nil {
-		t.Fatalf("send: %v", err)
-	}
+		err = svc.Send(ctx, SendRequest{
+			ID:         "render-fail-1",
+			Channel:    ChannelSMS,
+			To:         "+1234567890",
+			Template:   "missing-template",
+			MaxRetries: 1,
+		})
+		if err != nil {
+			t.Fatalf("send: %v", err)
+		}
 
-	if !waitForFailed(svc, 1, 5*time.Second) {
-		t.Fatal("timed out waiting for failed delivery")
-	}
-	receipt, ok := receipts.Get("render-fail-1")
-	if !ok {
-		t.Fatal("receipt not found")
-	}
-	if receipt.Status != messageStatusFailed {
-		t.Fatalf("receipt status=%s, want %s", receipt.Status, messageStatusFailed)
-	}
-	if receipt.Error == "" {
-		t.Fatal("expected receipt error")
-	}
-	if svc.Monitor().ChannelHealth(ChannelSMS) != ChannelHealthy {
-		t.Fatalf("expected monitor to stay healthy on render failure, got %s", svc.Monitor().ChannelHealth(ChannelSMS))
-	}
-
-	select {
-	case msg := <-sub.C():
-		raw, ok := msg.Data.(string)
+		synctest.Wait()
+		time.Sleep(defaultWorkerPoll)
+		synctest.Wait()
+		if got := svc.totalFailed.Load(); got != 1 {
+			t.Fatalf("total failed = %d, want 1", got)
+		}
+		receipt, ok := receipts.Get("render-fail-1")
 		if !ok {
-			t.Fatalf("event data type=%T, want string", msg.Data)
+			t.Fatal("receipt not found")
 		}
-		var result SendResult
-		if err := json.Unmarshal([]byte(raw), &result); err != nil {
-			t.Fatalf("decode result: %v", err)
+		if receipt.Status != messageStatusFailed {
+			t.Fatalf("receipt status=%s, want %s", receipt.Status, messageStatusFailed)
 		}
-		if result.RequestID != "render-fail-1" {
-			t.Fatalf("result request_id=%s, want render-fail-1", result.RequestID)
+		if receipt.Error == "" {
+			t.Fatal("expected receipt error")
 		}
-		if result.Status != messageStatusFailed {
-			t.Fatalf("result status=%s, want %s", result.Status, messageStatusFailed)
+		if svc.Monitor().ChannelHealth(ChannelSMS) != ChannelHealthy {
+			t.Fatalf("expected monitor to stay healthy on render failure, got %s", svc.Monitor().ChannelHealth(ChannelSMS))
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for failed event")
-	}
+
+		select {
+		case msg := <-sub.C():
+			raw, ok := msg.Data.(string)
+			if !ok {
+				t.Fatalf("event data type=%T, want string", msg.Data)
+			}
+			var result SendResult
+			if err := json.Unmarshal([]byte(raw), &result); err != nil {
+				t.Fatalf("decode result: %v", err)
+			}
+			if result.RequestID != "render-fail-1" {
+				t.Fatalf("result request_id=%s, want render-fail-1", result.RequestID)
+			}
+			if result.Status != messageStatusFailed {
+				t.Fatalf("result status=%s, want %s", result.Status, messageStatusFailed)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for failed event")
+		}
+	})
 }
 
 func TestDeliverTask_ProviderFailurePublishesFailedEvent(t *testing.T) {
-	bus := pubsub.New()
-	defer bus.Close()
-	sub, err := bus.Subscribe(t.Context(), "messaging.result", pubsub.SubOptions{BufferSize: 16})
-	if err != nil {
-		t.Fatalf("subscribe: %v", err)
-	}
-	defer sub.Cancel()
+	synctest.Test(t, func(t *testing.T) {
+		bus := pubsub.New()
+		defer bus.Close()
+		sub, err := bus.Subscribe(t.Context(), "messaging.result", pubsub.SubOptions{BufferSize: 16})
+		if err != nil {
+			t.Fatalf("subscribe: %v", err)
+		}
+		defer sub.Cancel()
 
-	receipts := NewMemReceiptStore(100)
-	svc := New(Config{
-		TaskStore:         store.NewMemory(store.DefaultMemConfig()),
-		SMS:               &mockSMS{err: errors.New("gateway down")},
-		Bus:               bus,
-		Receipts:          receipts,
-		WorkerConcurrency: 1,
-	})
-	ctx := t.Context()
-	if err := svc.Start(ctx); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	defer svc.Stop(ctx)
+		receipts := NewMemReceiptStore(100)
+		svc := New(Config{
+			TaskStore:         store.NewMemory(store.DefaultMemConfig()),
+			SMS:               &mockSMS{err: errors.New("gateway down")},
+			Bus:               bus,
+			Receipts:          receipts,
+			WorkerConcurrency: 1,
+		})
+		ctx := t.Context()
+		if err := svc.Start(ctx); err != nil {
+			t.Fatalf("start: %v", err)
+		}
+		defer svc.Stop(ctx)
 
-	err = svc.Send(ctx, SendRequest{
-		ID:         "provider-fail-1",
-		Channel:    ChannelSMS,
-		To:         "+1234567890",
-		Body:       "hello",
-		MaxRetries: 1,
-	})
-	if err != nil {
-		t.Fatalf("send: %v", err)
-	}
+		err = svc.Send(ctx, SendRequest{
+			ID:         "provider-fail-1",
+			Channel:    ChannelSMS,
+			To:         "+1234567890",
+			Body:       "hello",
+			MaxRetries: 1,
+		})
+		if err != nil {
+			t.Fatalf("send: %v", err)
+		}
 
-	if !waitForFailed(svc, 1, 5*time.Second) {
-		t.Fatal("timed out waiting for failed delivery")
-	}
-	if svc.Monitor().ChannelHealth(ChannelSMS) != ChannelDegraded {
-		t.Fatalf("expected degraded monitor state, got %s", svc.Monitor().ChannelHealth(ChannelSMS))
-	}
-	receipt, ok := receipts.Get("provider-fail-1")
-	if !ok {
-		t.Fatal("receipt not found")
-	}
-	if receipt.Status != messageStatusFailed {
-		t.Fatalf("receipt status=%s, want %s", receipt.Status, messageStatusFailed)
-	}
-
-	select {
-	case msg := <-sub.C():
-		raw, ok := msg.Data.(string)
+		synctest.Wait()
+		time.Sleep(defaultWorkerPoll)
+		synctest.Wait()
+		if got := svc.totalFailed.Load(); got != 1 {
+			t.Fatalf("total failed = %d, want 1", got)
+		}
+		if svc.Monitor().ChannelHealth(ChannelSMS) != ChannelDegraded {
+			t.Fatalf("expected degraded monitor state, got %s", svc.Monitor().ChannelHealth(ChannelSMS))
+		}
+		receipt, ok := receipts.Get("provider-fail-1")
 		if !ok {
-			t.Fatalf("event data type=%T, want string", msg.Data)
+			t.Fatal("receipt not found")
 		}
-		var result SendResult
-		if err := json.Unmarshal([]byte(raw), &result); err != nil {
-			t.Fatalf("decode result: %v", err)
+		if receipt.Status != messageStatusFailed {
+			t.Fatalf("receipt status=%s, want %s", receipt.Status, messageStatusFailed)
 		}
-		if result.RequestID != "provider-fail-1" {
-			t.Fatalf("result request_id=%s, want provider-fail-1", result.RequestID)
+
+		select {
+		case msg := <-sub.C():
+			raw, ok := msg.Data.(string)
+			if !ok {
+				t.Fatalf("event data type=%T, want string", msg.Data)
+			}
+			var result SendResult
+			if err := json.Unmarshal([]byte(raw), &result); err != nil {
+				t.Fatalf("decode result: %v", err)
+			}
+			if result.RequestID != "provider-fail-1" {
+				t.Fatalf("result request_id=%s, want provider-fail-1", result.RequestID)
+			}
+			if result.Status != messageStatusFailed {
+				t.Fatalf("result status=%s, want %s", result.Status, messageStatusFailed)
+			}
+			if result.Error == "" {
+				t.Fatal("expected non-empty error in failed result")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for failed event")
 		}
-		if result.Status != messageStatusFailed {
-			t.Fatalf("result status=%s, want %s", result.Status, messageStatusFailed)
-		}
-		if result.Error == "" {
-			t.Fatal("expected non-empty error in failed result")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for failed event")
-	}
+	})
 }
 
 type receiptSaveFailureStore struct {

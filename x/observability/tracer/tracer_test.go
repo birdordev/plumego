@@ -76,46 +76,48 @@ func TestRandomIDGenerator(t *testing.T) {
 }
 
 func TestTracer(t *testing.T) {
-	tracer, err := NewTracer(DefaultTracerConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		tracer, err := NewTracer(DefaultTracerConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	ctx, span := tracer.StartTrace(t.Context(), "test-operation")
+		ctx, span := tracer.StartTrace(t.Context(), "test-operation")
 
-	if span == nil {
-		t.Fatalf("expected span to be created")
-	}
-	if span.Name != "test-operation" {
-		t.Fatalf("expected span name to be test-operation")
-	}
-	if span.TraceID == "" {
-		t.Fatalf("expected trace ID to be set")
-	}
-	if span.ID == "" {
-		t.Fatalf("expected span ID to be set")
-	}
+		if span == nil {
+			t.Fatalf("expected span to be created")
+		}
+		if span.Name != "test-operation" {
+			t.Fatalf("expected span name to be test-operation")
+		}
+		if span.TraceID == "" {
+			t.Fatalf("expected trace ID to be set")
+		}
+		if span.ID == "" {
+			t.Fatalf("expected span ID to be set")
+		}
 
-	traceCtx, ok := contract.TraceContextFromContext(ctx)
-	if !ok {
-		t.Fatalf("expected trace context in context")
-	}
-	if traceCtx.TraceID != string(span.TraceID) {
-		t.Fatalf("expected trace context to match span trace ID")
-	}
-	if traceCtx.SpanID != string(span.ID) {
-		t.Fatalf("expected trace context to match span ID")
-	}
+		traceCtx, ok := contract.TraceContextFromContext(ctx)
+		if !ok {
+			t.Fatalf("expected trace context in context")
+		}
+		if traceCtx.TraceID != string(span.TraceID) {
+			t.Fatalf("expected trace context to match span trace ID")
+		}
+		if traceCtx.SpanID != string(span.ID) {
+			t.Fatalf("expected trace context to match span ID")
+		}
 
-	time.Sleep(time.Millisecond)
-	tracer.EndSpan(span)
+		time.Sleep(time.Millisecond)
+		tracer.EndSpan(span)
 
-	if span.EndTime == nil {
-		t.Fatalf("expected end time to be set")
-	}
-	if span.Duration <= 0 {
-		t.Fatalf("expected positive duration")
-	}
+		if span.EndTime == nil {
+			t.Fatalf("expected end time to be set")
+		}
+		if span.Duration <= 0 {
+			t.Fatalf("expected positive duration")
+		}
+	})
 }
 
 func TestTracerWithOptions(t *testing.T) {

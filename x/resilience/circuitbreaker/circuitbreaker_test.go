@@ -982,20 +982,22 @@ func TestFullLifecycle(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestSetStateSameStateNoop(t *testing.T) {
-	var called atomic.Bool
-	cb, _ := newTestCB(Config{
-		OnStateChange: func(from, to State) {
-			called.Store(true)
-		},
+	synctest.Test(t, func(t *testing.T) {
+		var called atomic.Bool
+		cb, _ := newTestCB(Config{
+			OnStateChange: func(from, to State) {
+				called.Store(true)
+			},
+		})
+
+		// Calling setState with the current state should not fire the hook
+		cb.setState(StateClosed)
+		time.Sleep(20 * time.Millisecond)
+
+		if called.Load() {
+			t.Error("OnStateChange should not be called for same-state transition")
+		}
 	})
-
-	// Calling setState with the current state should not fire the hook
-	cb.setState(StateClosed)
-	time.Sleep(20 * time.Millisecond)
-
-	if called.Load() {
-		t.Error("OnStateChange should not be called for same-state transition")
-	}
 }
 
 type informationalHeaderRecorder struct {

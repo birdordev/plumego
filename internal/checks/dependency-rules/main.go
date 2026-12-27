@@ -13,16 +13,20 @@ func main() {
 		failf("resolve working directory: %v", err)
 	}
 
-	violations, err := checkutil.FindDisallowedImports(repoRoot)
+	scan, err := checkutil.NewDependencyScan(repoRoot)
+	if err != nil {
+		failf("read dependency rules: %v", err)
+	}
+	violations, err := scan.FindDisallowedImports()
 	if err != nil {
 		failf("run dependency rules check: %v", err)
 	}
-	controlPlaneViolations, err := checkutil.ValidateManifestDependencyRuleConsistency(repoRoot)
+	controlPlaneViolations, err := scan.ValidateManifestDependencyRuleConsistency()
 	if err != nil {
 		failf("validate dependency rule control plane: %v", err)
 	}
 	violations = append(violations, controlPlaneViolations...)
-	internalCallerViolations, err := checkutil.ValidateDeclaredInternalCallers(repoRoot)
+	internalCallerViolations, err := scan.ValidateDeclaredInternalCallers()
 	if err != nil {
 		failf("validate declared internal callers: %v", err)
 	}

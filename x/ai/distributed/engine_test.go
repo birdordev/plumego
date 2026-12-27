@@ -59,7 +59,6 @@ func TestDistributedEngine_ExecuteAsync(t *testing.T) {
 		}
 
 		// Check snapshot was created
-		time.Sleep(100 * time.Millisecond)
 		snapshot, err := persistence.LoadSnapshot(ctx, executionID)
 		if err != nil {
 			t.Fatalf("failed to load snapshot: %v", err)
@@ -150,8 +149,6 @@ func TestDistributedEngine_GetExecutionStatus(t *testing.T) {
 			t.Fatalf("ExecuteAsync failed: %v", err)
 		}
 
-		time.Sleep(100 * time.Millisecond)
-
 		snapshot, err := engine.GetExecutionStatus(ctx, executionID)
 		if err != nil {
 			t.Fatalf("GetExecutionStatus failed: %v", err)
@@ -197,34 +194,35 @@ func TestDistributedEngine_Pause(t *testing.T) {
 
 	// Create test workflow
 	workflow := orchestration.NewWorkflow("wf-pause", "Pause Workflow", "")
+	started := make(chan struct{})
+	workflow.AddStep(engineTestStep(func(ctx context.Context, _ *orchestration.Workflow) (*orchestration.AgentResult, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}))
 	localEngine.RegisterWorkflow(workflow)
 
 	t.Run("Pause", func(t *testing.T) {
-		executionID, err := engine.ExecuteAsync(ctx, "wf-pause", map[string]any{}, DefaultExecutionOptions())
+		executionID, err := engine.ExecuteAsync(ctx, "wf-pause", map[string]any{}, ExecutionOptions{Distributed: false})
 		if err != nil {
 			t.Fatalf("ExecuteAsync failed: %v", err)
 		}
 
-		// Wait for execution context to be created
-		time.Sleep(200 * time.Millisecond)
-
-		err = engine.Pause(ctx, executionID)
-		// Note: Pause may fail if execution already completed (empty workflow)
-		// This is expected behavior
-		if err != nil && err.Error() != "execution not found: "+executionID {
-			t.Logf("Pause returned error (may be expected): %v", err)
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("workflow step never started")
 		}
-
-		// Check status
-		time.Sleep(100 * time.Millisecond)
+		if err := engine.Pause(ctx, executionID); err != nil {
+			t.Fatal(err)
+		}
 		snapshot, err := persistence.LoadSnapshot(ctx, executionID)
 		if err != nil {
 			t.Fatalf("failed to load snapshot: %v", err)
 		}
 
-		// Note: Empty workflow completes fast, so status may be completed instead of paused
-		if snapshot.Status != StatusPaused && snapshot.Status != StatusCancelled && snapshot.Status != StatusCompleted {
-			t.Errorf("expected status paused, cancelled, or completed, got %s", snapshot.Status)
+		if snapshot.Status != StatusPaused {
+			t.Fatalf("status = %s, want paused", snapshot.Status)
 		}
 	})
 

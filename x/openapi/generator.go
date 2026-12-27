@@ -97,25 +97,7 @@ func (g *Generator) GenerateStrict(routes []router.RouteInfo, hints map[string]O
 			hint = hints[hintName]
 		}
 		failures = append(failures, validateParameters(key, names, hint.Params)...)
-		if len(hint.Responses) == 0 {
-			failures = append(failures, fmt.Errorf("missing explicit responses for %s", key))
-			continue
-		}
-		for _, code := range slices.Sorted(maps.Keys(hint.Responses)) {
-			response := hint.Responses[code]
-			value, err := strconv.Atoi(code)
-			isStatus := err == nil && len(code) == 3 && value >= 100 && value <= 599
-			isRange := len(code) == 3 && code[0] >= '1' && code[0] <= '5' && code[1:] == "XX"
-			if (code != "default" && !isStatus && !isRange) || strings.TrimSpace(response.Description) == "" {
-				failures = append(failures, fmt.Errorf("invalid response %q for %s", code, key))
-				continue
-			}
-			bodyless := route.Method == http.MethodHead || code == "1XX" || isStatus && value < 200 ||
-				value == http.StatusNoContent || value == http.StatusResetContent || value == http.StatusNotModified
-			if bodyless && len(response.Content) != 0 {
-				failures = append(failures, fmt.Errorf("response %q for %s cannot declare content", code, key))
-			}
-		}
+		failures = append(failures, validateResponses(key, route.Method, hint)...)
 	}
 	for _, key := range slices.Sorted(maps.Keys(hints)) {
 		if !usedHints[key] {
@@ -130,6 +112,34 @@ func (g *Generator) GenerateStrict(routes []router.RouteInfo, hints map[string]O
 		return Document{}, err
 	}
 	return doc, nil
+}
+
+func validateResponses(key, method string, hint Op) []error {
+	var failures []error
+	if len(hint.Responses) == 0 {
+		failures = append(failures, fmt.Errorf("missing explicit responses for %s", key))
+		return failures
+	}
+	for _, code := range slices.Sorted(maps.Keys(hint.Responses)) {
+		response := hint.Responses[code]
+		value, err := strconv.Atoi(code)
+		isStatus := err == nil && len(code) == 3 && value >= 100 && value <= 599
+		isRange := len(code) == 3 && code[0] >= '1' && code[0] <= '5' && code[1:] == "XX"
+		if (code != "default" && !isStatus && !isRange) || strings.TrimSpace(response.Description) == "" {
+			failures = append(failures, fmt.Errorf("invalid response %q for %s", code, key))
+			continue
+		}
+		bodyless := responseForbidsBody(method, code, value, isStatus)
+		if bodyless && len(response.Content) != 0 {
+			failures = append(failures, fmt.Errorf("response %q for %s cannot declare content", code, key))
+		}
+	}
+	return failures
+}
+
+func responseForbidsBody(method, code string, value int, isStatus bool) bool {
+	return method == http.MethodHead || code == "1XX" || isStatus && value < 200 ||
+		value == http.StatusNoContent || value == http.StatusResetContent || value == http.StatusNotModified
 }
 
 func pathTemplateShape(path string) string {

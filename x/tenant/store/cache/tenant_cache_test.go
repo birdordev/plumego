@@ -2,6 +2,7 @@ package cache
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
 	storecache "github.com/birdordev/plumego/store/cache"
@@ -276,30 +277,33 @@ func TestTenantCache_Append(t *testing.T) {
 }
 
 func TestTenantCache_TTLExpiration(t *testing.T) {
-	cache := storecache.NewMemoryCache()
-	tenantCache := NewTenantCache(cache)
+	synctest.Test(t, func(t *testing.T) {
+		cache := storecache.NewMemoryCache()
+		defer cache.Close()
+		tenantCache := NewTenantCache(cache)
 
-	ctx := tenant.WithTenantID(t.Context(), "tenant-1")
+		ctx := tenant.WithTenantID(t.Context(), "tenant-1")
 
-	err := tenantCache.Set(ctx, "key1", []byte("value1"), 100*time.Millisecond)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+		err := tenantCache.Set(ctx, "key1", []byte("value1"), 100*time.Millisecond)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 
-	val, err := tenantCache.Get(ctx, "key1")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if string(val) != "value1" {
-		t.Errorf("expected 'value1', got '%s'", string(val))
-	}
+		val, err := tenantCache.Get(ctx, "key1")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if string(val) != "value1" {
+			t.Errorf("expected 'value1', got '%s'", string(val))
+		}
 
-	time.Sleep(150 * time.Millisecond)
+		time.Sleep(150 * time.Millisecond)
 
-	_, err = tenantCache.Get(ctx, "key1")
-	if err != storecache.ErrNotFound {
-		t.Errorf("expected ErrNotFound after expiration, got %v", err)
-	}
+		_, err = tenantCache.Get(ctx, "key1")
+		if err != storecache.ErrNotFound {
+			t.Errorf("expected ErrNotFound after expiration, got %v", err)
+		}
+	})
 }
 
 func TestTenantCache_RawCache(t *testing.T) {

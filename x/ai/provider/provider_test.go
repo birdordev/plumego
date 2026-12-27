@@ -41,17 +41,16 @@ func TestDefaultProviders_ShareTimeoutContract(t *testing.T) {
 }
 
 func TestProvider_ResponseHeaderTimeoutFailsFast(t *testing.T) {
-	// A server that delays headers beyond the client's ResponseHeaderTimeout
-	// must fail the request fast instead of blocking forever. The handler
-	// delay is bounded so httptest.Server.Close cannot hang. Uses a custom
-	// client with a tiny timeout to exercise the same mechanism the default
-	// client configures with 30s.
+	// Withhold headers until the transport cancels the request.
+	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(300 * time.Millisecond)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"late","choices":[]}`))
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
 	}))
 	defer srv.Close()
+	defer close(release)
 
 	client := &http.Client{
 		Transport: &http.Transport{ResponseHeaderTimeout: 50 * time.Millisecond},
@@ -59,7 +58,9 @@ func TestProvider_ResponseHeaderTimeoutFailsFast(t *testing.T) {
 	p := NewOpenAIProvider("key", WithOpenAIBaseURL(srv.URL), WithOpenAIHTTPClient(client))
 
 	start := time.Now()
-	_, err := p.Complete(context.Background(), &CompletionRequest{
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	_, err := p.Complete(ctx, &CompletionRequest{
 		Model:    "gpt-4",
 		Messages: []Message{NewTextMessage(RoleUser, "hi")},
 	})
@@ -72,8 +73,8 @@ func TestProvider_ResponseHeaderTimeoutFailsFast(t *testing.T) {
 	if !errors.As(err, &netErr) || !netErr.Timeout() {
 		t.Errorf("Complete() error = %v, want a network timeout", err)
 	}
-	if elapsed >= 300*time.Millisecond {
-		t.Errorf("Complete() took %v, want failure before the server's 300ms header delay", elapsed)
+	if ctx.Err() != nil {
+		t.Errorf("Complete() took %v, want the header timeout before the request deadline", elapsed)
 	}
 }
 

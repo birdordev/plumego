@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -220,56 +221,8 @@ func (qb *QueryBuilder) Parse(r *http.Request) *QueryParams {
 		Filters:  make(map[string]string),
 	}
 
-	if pageStr := query.Get("page"); pageStr != "" {
-		if page, err := strconv.Atoi(pageStr); err == nil && page > 0 {
-			params.Page = page
-		}
-	}
-	if pageSizeStr := query.Get("page_size"); pageSizeStr != "" {
-		if pageSize, err := strconv.Atoi(pageSizeStr); err == nil && pageSize > 0 {
-			params.PageSize = pageSize
-			if params.PageSize > qb.maxPageSize {
-				params.PageSize = qb.maxPageSize
-			}
-		}
-	}
-	if limitStr := query.Get("limit"); limitStr != "" {
-		if limit, err := strconv.Atoi(limitStr); err == nil && limit > 0 {
-			params.Limit = limit
-			if params.Limit > qb.maxPageSize {
-				params.Limit = qb.maxPageSize
-			}
-		}
-	}
-	if offset, err := strconv.Atoi(query.Get("offset")); err == nil && offset >= 0 {
-		params.Offset = offset
-	} else {
-		params.Offset = pageOffset(params.Page, params.PageSize)
-	}
-	if params.Limit == 0 {
-		params.Limit = params.PageSize
-	}
-
-	// Multi-field sort: sort=field1,-field2 (- prefix = descending)
-	if sortStr := query.Get("sort"); sortStr != "" {
-		for _, field := range strings.Split(sortStr, ",") {
-			field = strings.TrimSpace(field)
-			if field == "" {
-				continue
-			}
-			desc := strings.HasPrefix(field, "-")
-			if desc {
-				field = field[1:]
-			}
-			if field == "" {
-				continue
-			}
-			if len(qb.allowedSorts) > 0 && !qb.allowedSorts[field] {
-				continue
-			}
-			params.Sort = append(params.Sort, SortField{Field: field, Desc: desc})
-		}
-	}
+	qb.parsePagination(query, params)
+	qb.parseSort(query, params)
 
 	params.Search = query.Get("search")
 	if params.Search == "" {
@@ -307,6 +260,61 @@ func (qb *QueryBuilder) Parse(r *http.Request) *QueryParams {
 	}
 
 	return params
+}
+
+func (qb *QueryBuilder) parsePagination(query url.Values, params *QueryParams) {
+	if pageStr := query.Get("page"); pageStr != "" {
+		if page, err := strconv.Atoi(pageStr); err == nil && page > 0 {
+			params.Page = page
+		}
+	}
+	if pageSizeStr := query.Get("page_size"); pageSizeStr != "" {
+		if pageSize, err := strconv.Atoi(pageSizeStr); err == nil && pageSize > 0 {
+			params.PageSize = pageSize
+			if params.PageSize > qb.maxPageSize {
+				params.PageSize = qb.maxPageSize
+			}
+		}
+	}
+	if limitStr := query.Get("limit"); limitStr != "" {
+		if limit, err := strconv.Atoi(limitStr); err == nil && limit > 0 {
+			params.Limit = limit
+			if params.Limit > qb.maxPageSize {
+				params.Limit = qb.maxPageSize
+			}
+		}
+	}
+	if offset, err := strconv.Atoi(query.Get("offset")); err == nil && offset >= 0 {
+		params.Offset = offset
+	} else {
+		params.Offset = pageOffset(params.Page, params.PageSize)
+	}
+	if params.Limit == 0 {
+		params.Limit = params.PageSize
+	}
+}
+
+func (qb *QueryBuilder) parseSort(query url.Values, params *QueryParams) {
+	// Multi-field sort: sort=field1,-field2 (- prefix = descending)
+	if sortStr := query.Get("sort"); sortStr != "" {
+		for _, field := range strings.Split(sortStr, ",") {
+			field = strings.TrimSpace(field)
+			if field == "" {
+				continue
+			}
+			desc := strings.HasPrefix(field, "-")
+			if desc {
+				field = field[1:]
+			}
+			if field == "" {
+				continue
+			}
+			if len(qb.allowedSorts) > 0 && !qb.allowedSorts[field] {
+				continue
+			}
+			params.Sort = append(params.Sort, SortField{Field: field, Desc: desc})
+		}
+	}
 }
 
 // ================================================
@@ -561,6 +569,13 @@ func normalizeQueryParams(params *QueryParams, opts *ResourceOptions, owned bool
 		params.Offset = pageOffset(params.Page, params.PageSize)
 	}
 
+	restrictFilters(params, opts, owned)
+	restrictSorts(params, opts, owned)
+
+	return params
+}
+
+func restrictFilters(params *QueryParams, opts *ResourceOptions, owned bool) {
 	if owned && len(opts.AllowedFilters) > 0 && len(opts.AllowedFilters) <= 8 {
 		for key := range params.Filters {
 			if !slices.Contains(opts.AllowedFilters, key) {
@@ -581,7 +596,9 @@ func normalizeQueryParams(params *QueryParams, opts *ResourceOptions, owned bool
 		}
 		params.Filters = filtered
 	}
+}
 
+func restrictSorts(params *QueryParams, opts *ResourceOptions, owned bool) {
 	if owned && len(opts.AllowedSorts) > 0 && len(opts.AllowedSorts) <= 8 {
 		params.Sort = slices.DeleteFunc(params.Sort, func(field SortField) bool { return !slices.Contains(opts.AllowedSorts, field.Field) })
 	} else if len(opts.AllowedSorts) > 0 && len(params.Sort) > 0 {
@@ -598,8 +615,6 @@ func normalizeQueryParams(params *QueryParams, opts *ResourceOptions, owned bool
 		}
 		params.Sort = filtered
 	}
-
-	return params
 }
 
 func pageOffset(page, pageSize int) int {

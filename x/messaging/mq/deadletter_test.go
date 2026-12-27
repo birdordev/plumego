@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/birdordev/plumego/x/messaging/pubsub"
@@ -300,46 +301,48 @@ func TestDeadLetterValidation(t *testing.T) {
 }
 
 func TestDeadLetterWithAckTimeout(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.EnableAckSupport = true
-	cfg.EnableDeadLetterQueue = true
-	cfg.DeadLetterTopic = "dlq"
-	broker, err := NewInProcBroker(pubsub.New(), WithConfig(cfg))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = broker.Close() }()
+	synctest.Test(t, func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.EnableAckSupport = true
+		cfg.EnableDeadLetterQueue = true
+		cfg.DeadLetterTopic = "dlq"
+		broker, err := NewInProcBroker(pubsub.New(), WithConfig(cfg))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = broker.Close() }()
 
-	ctx := t.Context()
+		ctx := t.Context()
 
-	// Subscribe to dead letter queue
-	dlqSub, err := broker.Subscribe(ctx, "dlq", SubOptions{BufferSize: 10})
-	if err != nil {
-		t.Fatalf("subscribe to DLQ error: %v", err)
-	}
-	defer dlqSub.Cancel()
+		// Subscribe to dead letter queue
+		dlqSub, err := broker.Subscribe(ctx, "dlq", SubOptions{BufferSize: 10})
+		if err != nil {
+			t.Fatalf("subscribe to DLQ error: %v", err)
+		}
+		defer dlqSub.Cancel()
 
-	// Publish message with ACK that will timeout
-	ackMsg := AckMessage{
-		Message:    Message{ID: "ack-timeout-dlq", Data: "data"},
-		AckPolicy:  AckTimeout,
-		AckTimeout: 50 * time.Millisecond,
-	}
+		// Publish message with ACK that will timeout
+		ackMsg := AckMessage{
+			Message:    Message{ID: "ack-timeout-dlq", Data: "data"},
+			AckPolicy:  AckTimeout,
+			AckTimeout: 50 * time.Millisecond,
+		}
 
-	err = broker.PublishWithAck(ctx, "test-topic", ackMsg)
-	if err != nil {
-		t.Fatalf("PublishWithAck error: %v", err)
-	}
+		err = broker.PublishWithAck(ctx, "test-topic", ackMsg)
+		if err != nil {
+			t.Fatalf("PublishWithAck error: %v", err)
+		}
 
-	// Wait for timeout and retries
-	time.Sleep(300 * time.Millisecond)
+		// Wait for timeout and retries
+		time.Sleep(300 * time.Millisecond)
 
-	// Check dead letter stats
-	stats := broker.GetDeadLetterStats()
-	if stats.TotalMessages == 0 {
-		// It's possible the message is still in retry cycle
-		t.Log("message may still be in retry cycle")
-	}
+		// Check dead letter stats
+		stats := broker.GetDeadLetterStats()
+		if stats.TotalMessages == 0 {
+			// It's possible the message is still in retry cycle
+			t.Log("message may still be in retry cycle")
+		}
+	})
 }
 
 func TestDeadLetterTimestamp(t *testing.T) {

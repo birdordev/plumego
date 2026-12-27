@@ -395,16 +395,50 @@ func (m *manager) checkBatch(ctx context.Context) (health.HealthStatus, []string
 	if version != m.aggregateVersion {
 		return health.HealthStatus{Status: health.StatusUnhealthy, Message: "aggregate check was superseded", Timestamp: time.Now()}, components, results
 	}
-	var failedComponents []string
-	for i, result := range results {
-		name := components[i]
-		if m.health[name] != registrations[name] || (result.health != nil && !m.ownsComponentResult(name, result)) {
-			continue
-		}
-		if !result.complete || result.err != nil {
-			failedComponents = append(failedComponents, name)
+	batch := componentBatch{components: components, registrations: registrations, results: results}
+	failedComponents := m.failedComponentsLocked(batch)
+	status, message, contextReason := m.batchStatusLocked(components, failedComponents, contextErr)
+	timestamp := time.Now()
+	readiness := m.batchReadinessLocked(batch, timestamp, status.IsReady(), contextReason, failedComponents)
+
+	m.readinessMu.Lock()
+	m.readiness = readiness
+	m.readinessMu.Unlock()
+
+	m.lastCheckDuration = duration
+
+	return health.HealthStatus{
+		Status:       status,
+		Message:      message,
+		Timestamp:    timestamp,
+		Details:      map[string]any{},
+		Duration:     duration,
+		Dependencies: slices.Clone(components),
+	}, components, results
+}
+
+type componentBatch struct {
+	components    []string
+	registrations map[string]*health.ComponentHealth
+	results       []componentCheckResult
+}
+
+func (m *manager) currentResultLocked(batch componentBatch, i int) bool {
+	name, result := batch.components[i], batch.results[i]
+	return m.health[name] == batch.registrations[name] && (result.health == nil || m.ownsComponentResult(name, result))
+}
+
+func (m *manager) failedComponentsLocked(batch componentBatch) []string {
+	var failed []string
+	for i, result := range batch.results {
+		if (!result.complete || result.err != nil) && m.currentResultLocked(batch, i) {
+			failed = append(failed, batch.components[i])
 		}
 	}
+	return failed
+}
+
+func (m *manager) batchStatusLocked(components []string, failedComponents []string, contextErr error) (health.HealthState, string, string) {
 	status, message := calculateOverallStatus(m.health)
 	if len(components) == 0 && len(m.health) == 0 {
 		message = "no components registered"
@@ -424,12 +458,16 @@ func (m *manager) checkBatch(ctx context.Context) (health.HealthStatus, []string
 		}
 		message = contextReason
 	}
-	timestamp := time.Now()
+	return status, message, contextReason
+}
+
+// batchReadinessLocked uses the same registration snapshot as the aggregate status.
+func (m *manager) batchReadinessLocked(batch componentBatch, timestamp time.Time, ready bool, contextReason string, failedComponents []string) health.ReadinessStatus {
 	readiness := health.ReadinessStatus{
 		Timestamp:  timestamp,
 		Components: make(map[string]bool, len(m.health)),
 	}
-	readiness.Ready = status.IsReady()
+	readiness.Ready = ready
 	if !readiness.Ready {
 		switch {
 		case contextReason != "":
@@ -443,28 +481,14 @@ func (m *manager) checkBatch(ctx context.Context) (health.HealthStatus, []string
 	for name, component := range m.health {
 		readiness.Components[name] = component.Status.IsReady()
 	}
-	for i, result := range results {
+	for i, result := range batch.results {
 		if !result.attempted && (!result.complete || result.err != nil) {
-			if name := components[i]; m.health[name] == registrations[name] && m.health[name] != nil && (result.health == nil || m.ownsComponentResult(name, result)) {
+			if name := batch.components[i]; m.health[name] != nil && m.currentResultLocked(batch, i) {
 				readiness.Components[name] = false
 			}
 		}
 	}
-
-	m.readinessMu.Lock()
-	m.readiness = readiness
-	m.readinessMu.Unlock()
-
-	m.lastCheckDuration = duration
-
-	return health.HealthStatus{
-		Status:       status,
-		Message:      message,
-		Timestamp:    timestamp,
-		Details:      map[string]any{},
-		Duration:     duration,
-		Dependencies: slices.Clone(components),
-	}, components, results
+	return readiness
 }
 
 func optimalConcurrency(componentCount int) int {

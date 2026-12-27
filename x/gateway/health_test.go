@@ -111,8 +111,13 @@ func TestHealthCheckerOnHealthChange(t *testing.T) {
 
 // TestHealthCheckerStartStop verifies the background goroutine lifecycle.
 func TestHealthCheckerStartStop(t *testing.T) {
+	probed := make(chan struct{}, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
+		select {
+		case probed <- struct{}{}:
+		default:
+		}
 	}))
 	defer srv.Close()
 
@@ -126,8 +131,12 @@ func TestHealthCheckerStartStop(t *testing.T) {
 
 	checker.Start()
 
-	// Let at least one tick happen
-	time.Sleep(120 * time.Millisecond)
+	select {
+	case <-probed:
+	case <-time.After(2 * time.Second):
+		checker.Stop()
+		t.Fatal("health probe did not arrive")
+	}
 
 	// Stop should not hang
 	done := make(chan struct{})

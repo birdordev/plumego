@@ -1,14 +1,1 @@
-{
-  "x/fileapi/handler_test.go#TestUploadMultipartFileOwnership": 28,
-  "x/observability/devtools/devtools.go#*DevTools.RegisterRoutes": 20,
-  "x/observability/ops/healthhttp/aggregate_regression_test.go#TestBatchPublicationRevalidatesAfterRefreshingCancellation": 22,
-  "x/observability/ops/healthhttp/manager.go#*manager.checkBatch": 35,
-  "x/openapi/generator.go#*Generator.GenerateStrict": 30,
-  "x/openapi/validation.go#validateDocument": 28,
-  "x/rest/resource.go#*QueryBuilder.Parse": 33,
-  "x/rest/resource.go#normalizeQueryParams": 26,
-  "x/tenant/core/ratelimit.go#*TokenBucketRateLimiter.Allow": 20,
-  "x/tenant/core/route_policy_test.go#TestInMemoryRoutePolicySnapshots": 20,
-  "x/websocket/conn.go#*Conn.readFrameInto": 30,
-  "x/websocket/hub_rooms.go#*Hub.tryJoin": 24
-}
+{}

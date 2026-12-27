@@ -2,78 +2,85 @@ package webhook
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestDeduperWithSweepInterval(t *testing.T) {
-	d := NewDeduper(100 * time.Millisecond)
-	d.WithSweepInterval(50 * time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		d := NewDeduper(100 * time.Millisecond)
+		d.WithSweepInterval(50 * time.Millisecond)
 
-	// Add some keys
-	d.SeenBefore("key1")
-	d.SeenBefore("key2")
+		// Add some keys
+		d.SeenBefore("key1")
+		d.SeenBefore("key2")
 
-	// Wait for sweep interval
-	time.Sleep(60 * time.Millisecond)
+		// Wait for sweep interval
+		time.Sleep(60 * time.Millisecond)
 
-	// Add a new key to trigger cleanup
-	d.SeenBefore("key3")
+		// Add a new key to trigger cleanup
+		d.SeenBefore("key3")
 
-	// Count should be 3 (all still valid)
-	if count := d.Count(); count != 3 {
-		t.Errorf("expected 3 entries, got %d", count)
-	}
+		// Count should be 3 (all still valid)
+		if count := d.Count(); count != 3 {
+			t.Errorf("expected 3 entries, got %d", count)
+		}
 
-	// Wait for TTL to expire
-	time.Sleep(120 * time.Millisecond)
+		// Wait for TTL to expire
+		time.Sleep(120 * time.Millisecond)
 
-	// Add a new key to trigger cleanup
-	d.SeenBefore("key4")
+		// Add a new key to trigger cleanup
+		d.SeenBefore("key4")
 
-	// Count should be 1 (only key4)
-	if count := d.Count(); count != 1 {
-		t.Errorf("expected 1 entry, got %d", count)
-	}
+		// Count should be 1 (only key4)
+		if count := d.Count(); count != 1 {
+			t.Errorf("expected 1 entry, got %d", count)
+		}
+	})
 }
 
 func TestDeduperClear(t *testing.T) {
-	d := NewDeduper(10 * time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		d := NewDeduper(10 * time.Millisecond)
 
-	// Add some keys
-	d.SeenBefore("key1")
-	d.SeenBefore("key2")
-	d.SeenBefore("key3")
+		// Add some keys
+		d.SeenBefore("key1")
+		d.SeenBefore("key2")
+		d.SeenBefore("key3")
 
-	// Wait for all to expire
-	time.Sleep(20 * time.Millisecond)
+		// Wait for all to expire
+		time.Sleep(20 * time.Millisecond)
 
-	// Clear should remove all expired entries
-	d.Clear()
+		// Clear should remove all expired entries
+		d.Clear()
 
-	if count := d.Count(); count != 0 {
-		t.Errorf("expected 0 entries after clear, got %d", count)
-	}
+		if count := d.Count(); count != 0 {
+			t.Errorf("expected 0 entries after clear, got %d", count)
+		}
+	})
 }
 
 func TestDeduperClearWithExpired(t *testing.T) {
-	d := NewDeduper(10 * time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		d := NewDeduper(10 * time.Millisecond)
 
-	// Add a key
-	d.SeenBefore("key1")
+		// Add a key
+		d.SeenBefore("key1")
 
-	// Wait for it to expire
-	time.Sleep(20 * time.Millisecond)
+		// Wait for it to expire
+		time.Sleep(20 * time.Millisecond)
 
-	// Add another key
-	d.SeenBefore("key2")
+		// Add another key
+		d.SeenBefore("key2")
 
-	// Clear should remove expired
-	d.Clear()
+		// Clear should remove expired
+		d.Clear()
 
-	// Count should be 1 (only key2)
-	if count := d.Count(); count != 1 {
-		t.Errorf("expected 1 entry after clear, got %d", count)
-	}
+		// Count should be 1 (only key2)
+		if count := d.Count(); count != 1 {
+			t.Errorf("expected 1 entry after clear, got %d", count)
+		}
+	})
 }
 
 func TestDeduperCount(t *testing.T) {
@@ -103,23 +110,25 @@ func TestDeduperCount(t *testing.T) {
 }
 
 func TestDeduperExpiredEntries(t *testing.T) {
-	d := NewDeduper(10 * time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		d := NewDeduper(10 * time.Millisecond)
 
-	// Add a key
-	d.SeenBefore("key1")
+		// Add a key
+		d.SeenBefore("key1")
 
-	// Wait for expiration
-	time.Sleep(20 * time.Millisecond)
+		// Wait for expiration
+		time.Sleep(20 * time.Millisecond)
 
-	// Key should not be seen as duplicate
-	if d.SeenBefore("key1") {
-		t.Error("expected key1 to be expired, but was seen as duplicate")
-	}
+		// Key should not be seen as duplicate
+		if d.SeenBefore("key1") {
+			t.Error("expected key1 to be expired, but was seen as duplicate")
+		}
 
-	// Count should be 1 (new entry)
-	if count := d.Count(); count != 1 {
-		t.Errorf("expected 1 entry after re-adding expired key, got %d", count)
-	}
+		// Count should be 1 (new entry)
+		if count := d.Count(); count != 1 {
+			t.Errorf("expected 1 entry after re-adding expired key, got %d", count)
+		}
+	})
 }
 
 func TestDeduperConcurrentAccess(t *testing.T) {
@@ -204,30 +213,32 @@ func TestDeduperDoubleCheckMechanism(t *testing.T) {
 }
 
 func TestDeduperSweepCleansExpired(t *testing.T) {
-	d := NewDeduper(10 * time.Millisecond)
-	d.WithSweepInterval(5 * time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		d := NewDeduper(10 * time.Millisecond)
+		d.WithSweepInterval(5 * time.Millisecond)
 
-	// Add keys
-	d.SeenBefore("key1")
-	d.SeenBefore("key2")
+		// Add keys
+		d.SeenBefore("key1")
+		d.SeenBefore("key2")
 
-	// Wait for keys to expire
-	time.Sleep(20 * time.Millisecond)
+		// Wait for keys to expire
+		time.Sleep(20 * time.Millisecond)
 
-	// Trigger sweep by adding new key
-	d.SeenBefore("key3")
+		// Trigger sweep by adding new key
+		d.SeenBefore("key3")
 
-	// Wait for sweep interval
-	time.Sleep(10 * time.Millisecond)
+		// Wait for sweep interval
+		time.Sleep(10 * time.Millisecond)
 
-	// Add another key to ensure sweep happens
-	d.SeenBefore("key4")
+		// Add another key to ensure sweep happens
+		d.SeenBefore("key4")
 
-	// Count should be 2 (key3 and key4), but allow for timing variations
-	count := d.Count()
-	if count < 1 || count > 3 {
-		t.Errorf("unexpected entry count after sweep: %d", count)
-	}
+		// Count should be 2 (key3 and key4), but allow for timing variations
+		count := d.Count()
+		if count < 1 || count > 3 {
+			t.Errorf("unexpected entry count after sweep: %d", count)
+		}
+	})
 }
 
 func TestDeduperZeroTTL(t *testing.T) {

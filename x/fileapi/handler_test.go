@@ -1244,31 +1244,7 @@ func TestUploadMultipartFileOwnership(t *testing.T) {
 		{name: "in memory even with capability", length: multipartMemoryLimit, hasCapability: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var body bytes.Buffer
-			w := multipart.NewWriter(&body)
-			part, err := w.CreateFormFile("file", "asset.txt")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := io.WriteString(part, strings.Repeat("x", tc.length)); err != nil {
-				t.Fatal(err)
-			}
-			if err := w.Close(); err != nil {
-				t.Fatal(err)
-			}
-			req := httptest.NewRequest(http.MethodPost, "/files", &body)
-			req.Header.Set("Content-Type", w.FormDataContentType())
-			req = req.WithContext(tenantcore.WithTenantID(req.Context(), "tenant"))
-			if tc.alreadyParsed {
-				if err := req.ParseMultipartForm(multipartMemoryLimit); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() {
-					if err := req.MultipartForm.RemoveAll(); err != nil {
-						t.Error(err)
-					}
-				})
-			}
+			req := newOwnershipRequest(t, tc.length, tc.alreadyParsed)
 			wantStatus := http.StatusOK
 			if tc.storageFails {
 				wantStatus = http.StatusInternalServerError
@@ -1309,23 +1285,58 @@ func TestUploadMultipartFileOwnership(t *testing.T) {
 			if putCalls+stagedCalls != 1 || (stagedCalls == 1) != tc.wantStaged || rec.Code != wantStatus {
 				t.Fatalf("Put calls = %d, PutStaged calls = %d, status = %d, want %d", putCalls, stagedCalls, rec.Code, wantStatus)
 			}
-			if tc.alreadyParsed {
-				f, _, err := req.FormFile("file")
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer f.Close()
-				var first [1]byte
-				if _, err := io.ReadFull(f, first[:]); err != nil || first[0] != 'x' {
-					t.Fatalf("caller-owned file: %q, %v", first, err)
-				}
-			} else {
-				files, err := os.ReadDir(temp)
-				if err != nil || len(files) != 0 {
-					t.Fatalf("handler-owned files left behind: %v (%v)", files, err)
-				}
+			checkMultipartOwnership(t, req, temp, tc.alreadyParsed)
+		})
+	}
+}
+
+func newOwnershipRequest(t *testing.T, length int, alreadyParsed bool) *http.Request {
+	t.Helper()
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	part, err := w.CreateFormFile("file", "asset.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(part, strings.Repeat("x", length)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/files", &body)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	req = req.WithContext(tenantcore.WithTenantID(req.Context(), "tenant"))
+	if alreadyParsed {
+		if err := req.ParseMultipartForm(multipartMemoryLimit); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := req.MultipartForm.RemoveAll(); err != nil {
+				t.Error(err)
 			}
 		})
+	}
+	return req
+}
+
+func checkMultipartOwnership(t *testing.T, req *http.Request, temp string, alreadyParsed bool) {
+	t.Helper()
+	if alreadyParsed {
+		f, _, err := req.FormFile("file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		var first [1]byte
+		if _, err := io.ReadFull(f, first[:]); err != nil || first[0] != 'x' {
+			t.Fatalf("caller-owned file: %q, %v", first, err)
+		}
+	} else {
+		files, err := os.ReadDir(temp)
+		if err != nil || len(files) != 0 {
+			t.Fatalf("handler-owned files left behind: %v (%v)", files, err)
+		}
 	}
 }
 

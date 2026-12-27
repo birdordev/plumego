@@ -130,9 +130,6 @@ func (l *TokenBucketRateLimiter) Allow(ctx context.Context, tenantID string, req
 		return RateLimitResult{Allowed: false}, err
 	}
 
-	if cfg.RequestsPerSecond <= 0 && cfg.Burst <= 0 {
-		return RateLimitResult{Allowed: true}, nil
-	}
 	if cfg.RequestsPerSecond <= 0 {
 		return RateLimitResult{Allowed: true}, nil
 	}

@@ -12,7 +12,7 @@ function workspace(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'plumego-make-test-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const callLog = join(root, 'calls')
-  const env = { ...process.env, PATH: join(root, 'bin') + ':' + process.env.PATH, CALLS: callLog, FAIL_PATTERN: '', GATE_TIMING: '', MAKEFLAGS: '', MAKEOVERRIDES: '' }
+  const env = { ...process.env, PATH: join(root, 'bin') + ':' + process.env.PATH, CALLS: callLog, FAIL_PATTERN: '', GATE_TIMING: '', PLUMEGO_CHECK_BIN: '', MAKEFLAGS: '', MAKEOVERRIDES: '' }
   function write(path, content = '', mode) {
     const destination = join(root, path)
     mkdirSync(dirname(destination), { recursive: true })
@@ -129,7 +129,11 @@ test('task cards reject unknown recipes and launch with their declared module', 
   assert.equal(w.exists(card), false)
   w.write('specs/change-recipes/fix-bug.yaml')
   w.make('new-card', 'ID=9001', 'SLUG=sample', 'M=M-901', 'R=fix-bug')
-  w.write(card, w.read(card).replace('Primary Module:', 'Primary Module: core'))
+  const rendered = w.read(card)
+  assert.match(rendered, /^Milestone: M-901/m)
+  w.make('new-card', 'ID=9001', 'SLUG=sample', 'M=M-902', false)
+  assert.equal(w.read(card), rendered)
+  w.write(card, rendered.replace('Primary Module:', 'Primary Module: core').replaceAll('\n', '\r\n'))
   for (const selector of ['active/9001-sample', 'active/9001-sample.md']) w.make('check-card', 'C=' + selector)
   w.make('run-card', 'C=active/9001-sample.md')
   assert.match(w.calls().at(-2), /agents bundle --task fix-bug --module core/)
@@ -181,20 +185,16 @@ test "$1" = build && test "$2" = -o
 bin=$3
 shift 3
 for pkg in "$@"; do
-  name=$(basename "$pkg")
-  cat > "$bin/$name" <<'EOF'
-#!/bin/sh
-name=$(basename "$0")
-echo "$name $*" >> "$CALLS"
-if [ "$name" = "$FAIL_PATTERN" ]; then exit 17; fi
-EOF
-  chmod +x "$bin/$name"
-done`)
+  name=\${pkg##*/}
+  printf '%s\\n' '#!/bin/sh' 'name=\${0##*/}' 'echo "$name $*" >> "$CALLS"' 'if [ "$name" = "$FAIL_PATTERN" ]; then exit 17; fi' > "$bin/$name"
+done
+chmod +x "$bin"/*`)
   w.env.FAIL_PATTERN = 'cross-extension-deps'
   const failed = w.make('-j4', 'gates', false)
   const history = w.read('.local/quality/history.jsonl').trim().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(history.map(row => row.target), ['check', 'go-gates', 'gates'])
   assert.ok(history.every(row => row.status !== 0))
+  assert.ok(!readdirSync(join(w.root, '.local')).some(name => name.startsWith('check.')))
   assert.match(failed, /gate=boundary-check seconds=\d+ status=[1-9]/)
   assert.deepEqual(w.calls().map(s => s.trim()), ['dependency-rules', 'cross-extension-deps'])
   w.env.FAIL_PATTERN = ''
@@ -209,11 +209,11 @@ for (const target of ['go-gates', 'gates']) {
     w.write('reference/sample/go.mod')
     w.stub('bin/go', [
       'case "$1" in',
-      '  vet|test) printf "%s %s\\n" "$(basename "$PWD")" "$*" >> "$CALLS" ;;',
+      '  vet|test) printf "%s %s\\n" "${PWD##*/}" "$*" >> "$CALLS" ;;',
       '  -C) printf "%s\\n" "$*" >> "$CALLS" ;;',
       '  tool) printf "total: (statements) 90.0%%\\n"; printf "coverage verified\\n" >> "$CALLS" ;;',
-      '  run) ;;',
-      '  build) bin=$3; shift 3; for pkg do ln -s /usr/bin/true "$bin/${pkg##*/}"; done ;;',
+      '  run) exit 23 ;;',
+      '  build) echo "$*" >> "$CALLS"; bin=$3; shift 3; for pkg do printf "#!/bin/sh\\nexit 0\\n" > "$bin/${pkg##*/}"; done; chmod +x "$bin"/* ;;',
       '  *) exit 1 ;;',
       'esac',
     ].join('\n'))
@@ -224,6 +224,10 @@ for (const target of ['go-gates', 'gates']) {
     const calls = w.calls()
     const root = basename(w.root)
     assert.equal(calls.shift(), root + ' test ./internal/tools/testdata/performance/tail')
+    const build = calls.shift()
+    assert.match(build, /^build -o [^ ]+ /)
+    assert.equal(build.split(' ').slice(3).length, 12)
+    assert.ok(!readdirSync(join(w.root, '.local')).some(name => name.startsWith('check.')))
     assert.deepEqual(calls.slice(0, 4), [
       root + ' vet ./...', '-C reference/sample vet ./...',
       root + ' test -race -timeout 60s ./...', '-C reference/sample test ./...',
@@ -318,6 +322,10 @@ test('detailed gate timings retain cache counts and stop on command failure', t 
   assert.equal(command.status, 0)
   assert.ok(command.firstOutputMs >= command.spawnedMs && command.ms >= command.firstOutputMs)
   assert.ok(command.cpuMs === null || command.cpuMs >= 0)
+  w.make('cli-vet', 'GATE_TIMING=1')
+  const latest = w.read('.local/quality/command-timings.jsonl').trim().split('\n').at(-1)
+  assert.equal(JSON.parse(latest).step, 'cli-vet')
+  assert.equal(w.exists('cmd/plumego/.local'), false)
   w.stub('bin/go', `test "$1" = build
 printf '#!/bin/sh\\nexit 7\\n' > "$3/dependency-rules"
 chmod +x "$3/dependency-rules"`)
