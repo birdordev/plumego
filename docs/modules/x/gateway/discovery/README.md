@@ -42,6 +42,13 @@ Static resolution honors a canceled context. Static Watch sends an initial
 snapshot only. Consul polls for updates. Cancel the watch context or close
 the discovery client to release subscriptions.
 
+Consul keeps the latest unread snapshot per subscriber. A new list replaces
+any queued list, including an empty withdrawal or a subsequent recovery.
+Earlier versions could retain the first unread list when a nonempty update
+arrived. Treat each snapshot as the full current set. Slow consumers may
+skip intermediate states. A transient resolution error leaves the pending
+snapshot intact. Each subscriber can modify its own slice independently.
+
 ## Application wiring
 
 The [NewStatic and NewConsul examples](../../../../../x/gateway/discovery/example_test.go)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1067,7 +1068,8 @@ func TestConsulCloseClosesActiveSubscriptions(t *testing.T) {
 	defer cancel()
 	first := subscribe(ctx)
 	second := subscribe(t.Context())
-	third := subscribe(t.Context())
+	thirdCtx, cancelThird := context.WithCancel(t.Context())
+	third := subscribe(thirdCtx)
 	cancel()
 	assertClosed(first)
 	select {
@@ -1080,6 +1082,7 @@ func TestConsulCloseClosesActiveSubscriptions(t *testing.T) {
 	watcher := c.watchers["example"]
 	c.mu.Unlock()
 	var wg sync.WaitGroup
+	wg.Go(cancelThird)
 	wg.Go(func() {
 		for range 100 {
 			watcher.notify([]string{"http://example.test"})
@@ -1121,17 +1124,53 @@ func TestConsulNotificationsOwnEndpointSlices(t *testing.T) {
 	first, second := watcher.subscribe(t.Context()), watcher.subscribe(t.Context())
 	original := []string{"http://example.test:80"}
 	watcher.notify(original)
-	watcher.notify([]string{"http://ignored.test:80"}) // Both buffers are full.
+	original[0] = "source changed"
 
 	a, b := <-first, <-second
+	if a[0] != "http://example.test:80" {
+		t.Fatalf("source mutation reached first subscriber: %v", a)
+	}
 	a[0] = "changed"
-	if b[0] != "http://example.test:80" || original[0] != b[0] {
+	if b[0] != "http://example.test:80" || original[0] != "source changed" {
 		t.Errorf("peer = %v, source = %v", b, original)
 	}
-	select {
-	case got := <-second:
-		t.Errorf("unexpected second update: %v", got)
-	default:
+}
+
+func TestConsulLatestPendingSnapshot(t *testing.T) {
+	c, err := NewConsul("example.test", ConsulConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	watcher := newConsulWatcher(c, "example")
+	t.Cleanup(watcher.stop)
+	fast, slow := watcher.subscribe(t.Context()), watcher.subscribe(t.Context())
+	a, b := []string{"http://a.test:80"}, []string{"http://b.test:80"}
+	check := func(t *testing.T, ch <-chan []string, want []string) {
+		t.Helper()
+		select {
+		case got, ok := <-ch:
+			if !ok || !slices.Equal(got, want) || len(ch) != 0 {
+				t.Fatalf("snapshot = %v, open = %t, pending = %d, want only %v", got, ok, len(ch), want)
+			}
+		default:
+			t.Fatalf("missing snapshot %v", want)
+		}
+	}
+	for _, tc := range []struct {
+		name        string
+		first, last []string
+	}{
+		{"replace", a, b},
+		{"withdraw", a, nil},
+		{"restore", nil, b},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			watcher.notify(tc.first)
+			check(t, fast, tc.first)
+			watcher.notify(tc.last)
+			check(t, fast, tc.last)
+			check(t, slow, tc.last)
+		})
 	}
 }
 

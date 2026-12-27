@@ -156,7 +156,8 @@ func (c *Consul) Resolve(ctx context.Context, serviceName string) ([]string, err
 	return backends, nil
 }
 
-// Watch returns a channel of backend updates. Each subscription owns its slices.
+// Watch returns backend snapshots. Each subscription owns its slices and
+// retains only the latest pending snapshot, including an empty withdrawal.
 // Polling stops when the last subscription for the service is canceled.
 func (c *Consul) Watch(ctx context.Context, serviceName string) (<-chan []string, error) {
 	c.mu.Lock()
@@ -364,18 +365,13 @@ func (w *consulWatcher) notify(backends []string) {
 	defer w.mu.Unlock()
 
 	for _, ch := range w.subscribers {
-		if len(backends) == 0 {
-			// A pending older snapshot must not hide the only empty update.
-			select {
-			case <-ch:
-			default:
-			}
-		}
+		// The lock serializes sends and closes. Draining the single slot
+		// guarantees room even if a subscriber concurrently receives.
 		select {
-		case ch <- slices.Clone(backends):
+		case <-ch:
 		default:
-			// Skip if subscriber channel is full
 		}
+		ch <- slices.Clone(backends)
 	}
 }
 

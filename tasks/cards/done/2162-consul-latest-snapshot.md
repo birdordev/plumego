@@ -4,7 +4,7 @@ Milestone: 框架完整度 F9
 Recipe: specs/change-recipes/fix-bug.yaml
 Context Package: implementation
 Priority: P1
-State: active
+State: done
 Primary Module: x/gateway/discovery
 Owned Files: x/gateway/discovery/consul.go, x/gateway/discovery/consul_test.go, docs/modules/x/gateway/discovery/README.md
 Depends On: 无
@@ -23,7 +23,7 @@ Docs Sync: 说明快照可合并，消费者不能依赖中间状态。若有必
 
 Done Definition: 两类订阅者都能收敛到最后一次有效状态。撤回不丢失，无共享切片、阻塞或关闭后发送。复核清单 6、28、29、32、34、35、47、52。
 
-Outcome: 待执行。3210332d4 上无中间读取时连续发布 A 和 B，实际读到 A。此项调整现有行为。
+Outcome: 旧实现慢订阅者在 A→B 保留 A，空→B 保留空。代理按完整快照应用，无逐条事件依赖。改为持锁替换单槽内未读值，保留独立切片、首次查询时机与瞬时错误处理。快慢订阅、空撤回、恢复、取消和关闭并发经两轮竞态测试及 vet 通过。差异预检选择全仓门禁，合并至 F9 汇总。
 
 ## 验证
 
