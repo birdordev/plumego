@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -79,17 +81,27 @@ func (r repository) deliverNext(ctx context.Context, region string) (string, err
 	return id, nil
 }
 
-// resultDeduper 使用已经提交的业务回执恢复 ACK。
+// resultDeduper recovers acknowledgments from committed business receipts.
 type resultDeduper struct{ db *sql.DB }
 
-func (d resultDeduper) IsCompleted(ctx context.Context, id string) (bool, error) {
+func (d resultDeduper) IsCompleted(ctx context.Context, key string) (bool, error) {
+	// Worker keys are versioned. An unknown format cannot authorize execution.
+	body, versionOK := strings.CutPrefix(key, "mq2:")
+	tenantHex, idHex, ok := strings.Cut(body, ":")
+	tenant, tenantErr := hex.DecodeString(tenantHex)
+	id, idErr := hex.DecodeString(idHex)
+	if !versionOK || !ok || tenantErr != nil || idErr != nil || len(id) == 0 || len(tenant) == 0 {
+		return false, errors.New("invalid scheduler completion key")
+	}
 	var exists bool
-	err := d.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM scheduled_results WHERE run_id = $1)", id).Scan(&exists)
+	err := d.db.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM scheduled_results s JOIN scheduled_runs r ON r.id=s.run_id
+		WHERE r.tenant_id=$1 AND s.run_id=$2)`, string(tenant), string(id)).Scan(&exists)
 	return exists, err
 }
 
-func (d resultDeduper) MarkCompleted(ctx context.Context, id string, _ time.Duration) error {
-	exists, err := d.IsCompleted(ctx, id)
+func (d resultDeduper) MarkCompleted(ctx context.Context, key string, _ time.Duration) error {
+	exists, err := d.IsCompleted(ctx, key)
 	if err == nil && !exists {
 		return sql.ErrNoRows
 	}

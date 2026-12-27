@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -464,11 +465,20 @@ func TestPostgresAtomicOutboxAndRecovery(t *testing.T) {
 	}
 }
 
+func TestResultDeduperRejectsInvalidScope(t *testing.T) {
+	for _, key := range []string{"run", "old:61:62", "mq2::01", "mq2:ff:", "mq2:nothex:11", "mq2:00:0"} {
+		if done, err := (resultDeduper{}).IsCompleted(t.Context(), key); done || err == nil {
+			t.Fatal("accepted invalid receipt scope")
+		}
+	}
+}
+
 func TestPostgresWorkerRecoversMissingAckAfterAttemptLimit(t *testing.T) {
 	queue, _, db := postgresTestQueues(t)
 	repo := repository{db, mqstore.NewSQL(db, mqstore.DefaultSQLConfig())}
 	ctx := t.Context()
-	id, err := repo.submit(ctx, "tenant", "lost-ack", submission{Topic: "demo.record", Payload: json.RawMessage(`{}`)})
+	// Use the same clock as ReserveFenced for immediate eligibility.
+	id, err := repo.submit(ctx, "tenant", "lost-ack", submission{RunAt: time.Now(), Topic: "demo.record", Payload: json.RawMessage(`{}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,6 +494,10 @@ func TestPostgresWorkerRecoversMissingAckAfterAttemptLimit(t *testing.T) {
 	}
 	if _, err := db.ExecContext(ctx, "UPDATE mq_tasks SET lease_until = clock_timestamp() - interval '1 second' WHERE id = $1", id); err != nil {
 		t.Fatal(err)
+	}
+	otherKey := "mq2:" + hex.EncodeToString([]byte("other")) + ":" + hex.EncodeToString([]byte(id))
+	if done, err := (resultDeduper{db}).IsCompleted(ctx, otherKey); done || err != nil {
+		t.Fatalf("other tenant result: %v, %v", done, err)
 	}
 	worker := mq.NewWorker(queue, mq.WorkerConfig{Deduper: resultDeduper{db}, DedupeKeyFunc: func(task mq.Task) string { return task.ID }})
 	worker.Register("demo.record", func(context.Context, mq.Task) error {
