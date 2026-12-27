@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 	"testing"
 	"time"
 
 	idem "github.com/birdordev/plumego/x/data/idempotency"
+	"github.com/birdordev/plumego/x/messaging/mq"
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -48,18 +50,23 @@ func raceClaim(t *testing.T, a, b *idem.SQLStore, r idem.Record) {
 	}
 }
 
+func dialectConfig() (idem.SQLConfig, string) {
+	cfg := idem.DefaultSQLConfig()
+	ddl := "CREATE TABLE %s (key TEXT PRIMARY KEY,request_hash TEXT%s,status TEXT,response BYTEA,created_at TIMESTAMPTZ,updated_at TIMESTAMPTZ,expires_at TIMESTAMPTZ)"
+	if os.Getenv("DRIVER") == "mysql" {
+		cfg.Dialect = idem.DialectMySQL
+		ddl = "CREATE TABLE %s (`key` VARBINARY(255) PRIMARY KEY,request_hash VARCHAR(100)%s,status VARCHAR(50),response BLOB,created_at DATETIME(6),updated_at DATETIME(6),expires_at DATETIME(6))"
+	}
+	return cfg, ddl
+}
+
 func TestDialect(t *testing.T) {
 	a, b := connect(t), connect(t)
 	ctx := t.Context()
-	cfg := idem.DefaultSQLConfig()
+	cfg, ddl := dialectConfig()
 	now := time.Date(2026, 3, 4, 15, 0, 0, 123000000, time.FixedZone("offset", 9*3600))
 	cfg.Now = func() time.Time { return now }
-	ddl := "CREATE TABLE idempotency_keys (key TEXT PRIMARY KEY,request_hash TEXT UNIQUE,status TEXT,response BYTEA,created_at TIMESTAMPTZ,updated_at TIMESTAMPTZ,expires_at TIMESTAMPTZ)"
-	if os.Getenv("DRIVER") == "mysql" {
-		cfg.Dialect = idem.DialectMySQL
-		ddl = "CREATE TABLE idempotency_keys (\x60key\x60 VARBINARY(128) PRIMARY KEY,request_hash VARCHAR(100) UNIQUE,status VARCHAR(50),response BLOB,created_at DATETIME(6),updated_at DATETIME(6),expires_at DATETIME(6))"
-	}
-	if _, err := a.ExecContext(ctx, ddl); err != nil {
+	if _, err := a.ExecContext(ctx, fmt.Sprintf(ddl, cfg.Table, " UNIQUE")); err != nil {
 		t.Fatal(err)
 	}
 	x, y := idem.NewSQLStore(a, cfg), idem.NewSQLStore(b, cfg)
@@ -103,5 +110,54 @@ func TestDialect(t *testing.T) {
 	}
 	if err := fresh.Delete(ctx, "order"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTaskCompletion(t *testing.T) {
+	ctx := t.Context()
+	a, b := connect(t), connect(t)
+	cfg, ddl := dialectConfig()
+	cfg.Table = "task_completions"
+	if _, err := a.ExecContext(ctx, fmt.Sprintf(ddl, cfg.Table, "")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	cfg.Now = func() time.Time { return now }
+	opts := mq.SQLDeduperConfig{Dialect: cfg.Dialect, Table: cfg.Table, Now: cfg.Now, DefaultTTL: time.Minute}
+	x, y := mq.NewSQLDeduper(a, opts), mq.NewSQLDeduper(b, opts)
+	records := idem.NewSQLStore(a, cfg)
+	if won, err := records.PutIfAbsent(ctx, idem.Record{Key: "one", RequestHash: "mq_task_dedupe", ExpiresAt: now.Add(time.Minute)}); err != nil || !won {
+		t.Fatal("could not reserve", err)
+	}
+	if ok, err := y.IsCompleted(ctx, "one"); ok || err == nil {
+		t.Fatal("pending row authorized delivery")
+	}
+	if err := y.MarkCompleted(ctx, "one", 0); err == nil {
+		t.Fatal("pending row accepted as complete")
+	}
+	if r, ok, err := records.Get(ctx, "one"); err != nil || !ok || r.Status != idem.StatusInProgress {
+		t.Fatal("pending row changed", err)
+	}
+	now = now.Add(time.Minute)
+	if err := x.MarkCompleted(ctx, "one", 0); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(30 * time.Second)
+	if err := y.MarkCompleted(ctx, " one ", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := y.IsCompleted(ctx, "one"); !ok || err != nil {
+		t.Fatal("missing completion", err)
+	}
+	now = now.Add(30 * time.Second)
+	if ok, err := x.IsCompleted(ctx, "one"); ok || err != nil {
+		t.Fatal("duplicate renewed completion", err)
+	}
+	if err := y.MarkCompleted(ctx, "one", 0); err != nil {
+		t.Fatal(err)
+	}
+	fresh := mq.NewSQLDeduper(connect(t), opts)
+	if ok, err := fresh.IsCompleted(ctx, "one"); !ok || err != nil {
+		t.Fatal("missing completion after reconnect", err)
 	}
 }

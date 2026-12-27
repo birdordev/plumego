@@ -2,14 +2,15 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { cleanHead, localProxy, modulePath, root, verifySelection } from './local-module.mjs'
 
 const commit = cleanHead()
 assert.ok(process.argv[2], 'Supply a local consumer with a pinned github.com/go-sql-driver/mysql')
-const dir = mkdtempSync(join(tmpdir(), 'plumego-dialects-'))
+const local = join(root, '.local')
+mkdirSync(local, { recursive: true })
+const dir = mkdtempSync(join(local, 'plumego-dialects-'))
 const read = path => readFileSync(path, 'utf8')
 function check(driver, image, port, path, env) {
   const password = randomBytes(32).toString('hex')
@@ -27,7 +28,7 @@ function check(driver, image, port, path, env) {
     docker('exec', id, 'sh', '-ec', 'for i in $(seq 1 120); do ' + ready + ' >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1')
     const dsn = pg ? 'postgres://postgres:' + password + '@' + host + '/postgres?sslmode=disable&timezone=Asia%2FTokyo'
       : 'root:' + password + '@tcp(' + host + ')/consumer?parseTime=true&loc=UTC'
-    execFileSync('go', ['test', '-mod=readonly', '-race', '-count=1', '-timeout=60s', '.'], {
+    execFileSync('go', ['test', '-mod=readonly', '-race', '-count=1', '-timeout=60s', '-v', '.'], {
       cwd: dir, env: { ...env, DRIVER: driver, TEST_DSN: dsn }, stdio: 'inherit',
     })
     console.log(JSON.stringify({ driver, image, commit, passed: true }))
