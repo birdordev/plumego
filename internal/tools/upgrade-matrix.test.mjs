@@ -99,3 +99,21 @@ test('Temporary space includes headroom and cannot fall below the measured budge
   assert.throws(() => checkSpace(1024 * mib, 1024), /Insufficient/)
   assert.equal(checkSpace(2048 * mib, 1024), 1536)
 })
+
+test('a consumer go.mod is visible and scratch files are removed on close', async () => {
+  const { workspace } = await import('./upgrade-workspace.mjs')
+  const { execFileSync } = await import('node:child_process')
+  const { existsSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const work = workspace('module-test', 1)
+  try {
+    writeFileSync(join(work.dir, 'go.mod'), 'module example.org/contract\n\ngo 1.26.0\n')
+    const mod = execFileSync('go', ['list', '-m'], {
+      cwd: work.dir, env: { ...process.env, ...work.env, GOWORK: 'off', GOPROXY: 'off' }, encoding: 'utf8',
+    })
+    assert.equal(mod.trim(), 'example.org/contract')
+  } finally {
+    await work.close()
+  }
+  assert.ok(!existsSync(work.dir))
+})

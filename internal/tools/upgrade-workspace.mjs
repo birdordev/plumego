@@ -44,8 +44,11 @@ export function workspace(name, budgetMiB, parent = join(root, '.local')) {
   const requiredMiB = checkSpace(bavail * bsize, budgetMiB)
   const dir = mkdtempSync(join(parent, 'plumego-' + name + '-'))
   const stats = new Int32Array(new SharedArrayBuffer(8))
+  // Go ignores go.mod at the system temp root. Keep module and scratch paths distinct.
+  const scratch = join(dir, '.tmp')
   let worker
   try {
+    mkdirSync(scratch)
     worker = new Worker(new URL(import.meta.url), { execArgv: [], workerData: { upgradeSampler: true, dir, stats } })
   } catch (error) {
     rmSync(dir, { recursive: true, force: true })
@@ -53,7 +56,7 @@ export function workspace(name, budgetMiB, parent = join(root, '.local')) {
   }
   const start = performance.now()
   return {
-    dir, env: { TMPDIR: dir, GOTMPDIR: dir },
+    dir, env: { TMPDIR: scratch, GOTMPDIR: scratch },
     async close() {
       try {
         await worker.terminate()
