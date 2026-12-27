@@ -83,7 +83,7 @@ func (s *SQLStore) Get(ctx context.Context, key string) (Record, bool, error) {
 	if expiresAt.Valid {
 		rec.ExpiresAt = expiresAt.Time
 	}
-	rec.Status = Status(status)
+	rec.Status = logicalStatus(Status(status))
 
 	if !rec.ExpiresAt.IsZero() {
 		now := s.now().UTC()
@@ -100,6 +100,13 @@ func (s *SQLStore) Get(ctx context.Context, key string) (Record, bool, error) {
 // PutIfAbsent reclaims expired keys. Concurrent inserts are arbitrated by the
 // database's unique key constraint.
 func (s *SQLStore) PutIfAbsent(ctx context.Context, record Record) (bool, error) {
+	if logicalStatus(record.Status) != record.Status {
+		return false, ErrInvalidRecord
+	}
+	return s.insert(ctx, record)
+}
+
+func (s *SQLStore) insert(ctx context.Context, record Record) (bool, error) {
 	if s == nil || s.db == nil {
 		return false, ErrNotFound
 	}
@@ -147,6 +154,10 @@ func (s *SQLStore) PutIfAbsent(ctx context.Context, record Record) (bool, error)
 }
 
 func (s *SQLStore) Complete(ctx context.Context, key string, response []byte) error {
+	return s.complete(ctx, key, StatusInProgress, response)
+}
+
+func (s *SQLStore) complete(ctx context.Context, key string, expected Status, response []byte) error {
 	if s == nil || s.db == nil {
 		return ErrNotFound
 	}
@@ -172,21 +183,18 @@ func (s *SQLStore) Complete(ctx context.Context, key string, response []byte) er
 		s.placeholder(5),
 		s.placeholder(6),
 	)
-	res, err := s.db.ExecContext(ctx, query, StatusCompleted, response, now, key, string(StatusInProgress), now)
+	res, err := s.db.ExecContext(ctx, query, StatusCompleted, response, now, key, string(expected), now)
 	if err != nil {
 		return err
 	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return requireMutation(res)
 }
 
 func (s *SQLStore) Delete(ctx context.Context, key string) error {
+	return s.remove(ctx, key, "")
+}
+
+func (s *SQLStore) remove(ctx context.Context, key string, expected Status) error {
 	if s == nil || s.db == nil {
 		return ErrNotFound
 	}
@@ -201,15 +209,27 @@ func (s *SQLStore) Delete(ctx context.Context, key string) error {
 	}
 
 	query := fmt.Sprintf("DELETE FROM %s WHERE %s = %s", table, s.keyColumn(), s.placeholder(1))
-	res, err := s.db.ExecContext(ctx, query, key)
+	args := []any{key}
+	if expected != "" {
+		query += " AND status = " + s.placeholder(2) + " AND expires_at > " + s.placeholder(3)
+		args = append(args, string(expected), s.now().UTC())
+	} else {
+		query += " AND status NOT LIKE " + s.placeholder(2)
+		args = append(args, claimPrefix+"%")
+	}
+	res, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
-	affected, err := res.RowsAffected()
+	return requireMutation(res)
+}
+
+func requireMutation(res sql.Result) error {
+	n, err := res.RowsAffected()
 	if err != nil {
 		return err
 	}
-	if affected == 0 {
+	if n == 0 {
 		return ErrNotFound
 	}
 	return nil

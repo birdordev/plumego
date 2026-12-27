@@ -67,6 +67,12 @@ Check [Release Posture](/docs/release-posture) before relying on any `x/data` su
 
 The stable `store` layer defines interfaces and simple primitives. Topology-heavy behaviors — sharding, read-write splitting, failover — belong here because they introduce complexity and optionality that the stable layer must not absorb. `x/data/cache` is a subordinate: starting directly there for new distributed cache work bypasses the family placement check that prevents boundary drift.
 
+## Reusing idempotency keys
+
+Use `ClaimStore.Acquire` with a key, request hash and expiry to fence late writes. Only the winner can pass its handle to `CompleteClaim` or `ReleaseClaim`. On `ErrNotFound`, stop writing and avoid key-only fallback. Use SQL for multiple processes. KV coordinates callers sharing a single underlying instance in one process.
+
+Stop old writers and allow 28 ASCII characters beginning with `c:` in the SQL status column before enabling claims. Drain pending claims or wait for expiry before rollback.
+
 ## Read next
 
 - [Store Primer](/docs/modules/store)

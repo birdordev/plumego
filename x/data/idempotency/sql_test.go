@@ -111,32 +111,47 @@ func (s *mockStmt) Exec(args []driver.Value) (driver.Result, error) {
 		return db.update(args)
 
 	case strings.HasPrefix(q, "DELETE"):
-		if len(args) < 1 {
-			return nil, errors.New("mock: not enough args for DELETE")
-		}
-		if db.deleteErr != nil {
-			return nil, db.deleteErr
-		}
-		key := args[0].(string)
-		row, exists := db.rows[key]
-		if !exists {
-			return mockResult{0}, nil
-		}
-		if len(args) == 2 {
-			if !strings.Contains(q, "AND EXPIRES_AT <=") {
-				return nil, errors.New("mock: DELETE missing expiry condition")
-			}
-			if row.expiresAt == nil || row.expiresAt.After(args[1].(time.Time)) {
-				return mockResult{0}, nil
-			}
-		}
-		delete(db.rows, key)
-		if db.deleteCountErr != nil {
-			return mockCountError{db.deleteCountErr}, nil
-		}
-		return mockResult{1}, nil
+		return db.remove(q, args)
 	}
 	return mockResult{0}, nil
+}
+
+func (db *mockDB) remove(q string, args []driver.Value) (driver.Result, error) {
+	if len(args) < 1 {
+		return nil, errors.New("mock: not enough args for DELETE")
+	}
+	if db.deleteErr != nil {
+		return nil, db.deleteErr
+	}
+	key := args[0].(string)
+	row, exists := db.rows[key]
+	if !exists {
+		return mockResult{0}, nil
+	}
+	if strings.Contains(q, "AND STATUS NOT LIKE") {
+		if strings.HasPrefix(row.status, strings.TrimSuffix(args[1].(string), "%")) {
+			return mockResult{0}, nil
+		}
+	} else if len(args) == 3 {
+		if !strings.Contains(q, "AND STATUS =") || !strings.Contains(q, "AND EXPIRES_AT >") {
+			return nil, errors.New("unguarded claim release")
+		}
+		if row.status != args[1] || row.expiresAt == nil || !row.expiresAt.After(args[2].(time.Time)) {
+			return mockResult{0}, nil
+		}
+	} else if len(args) == 2 {
+		if !strings.Contains(q, "AND EXPIRES_AT <=") {
+			return nil, errors.New("mock: DELETE missing expiry condition")
+		}
+		if row.expiresAt == nil || row.expiresAt.After(args[1].(time.Time)) {
+			return mockResult{0}, nil
+		}
+	}
+	delete(db.rows, key)
+	if db.deleteCountErr != nil {
+		return mockCountError{db.deleteCountErr}, nil
+	}
+	return mockResult{1}, nil
 }
 
 func (db *mockDB) update(args []driver.Value) (driver.Result, error) {

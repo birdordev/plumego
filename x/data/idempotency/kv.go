@@ -69,6 +69,12 @@ func NewKVStore(store *kvstore.KVStore, cfg KVConfig) *KVStore {
 // Get returns a miss for an expired record. Physical cleanup is left to the
 // underlying store so a stale read cannot remove a newer claim.
 func (s *KVStore) Get(ctx context.Context, key string) (Record, bool, error) {
+	r, ok, err := s.read(ctx, key)
+	r.Status = logicalStatus(r.Status)
+	return r, ok, err
+}
+
+func (s *KVStore) read(ctx context.Context, key string) (Record, bool, error) {
 	if s == nil || s.store == nil {
 		return Record{}, false, ErrNotFound
 	}
@@ -100,6 +106,13 @@ func (s *KVStore) Get(ctx context.Context, key string) (Record, bool, error) {
 // PutIfAbsent reports true only when storage confirms a new record. When
 // storage returns an error, callers can read back to resolve the outcome.
 func (s *KVStore) PutIfAbsent(ctx context.Context, record Record) (bool, error) {
+	if logicalStatus(record.Status) != record.Status {
+		return false, ErrInvalidRecord
+	}
+	return s.insert(ctx, record)
+}
+
+func (s *KVStore) insert(ctx context.Context, record Record) (bool, error) {
 	if s == nil || s.store == nil {
 		return false, ErrNotFound
 	}
@@ -137,6 +150,10 @@ func (s *KVStore) PutIfAbsent(ctx context.Context, record Record) (bool, error) 
 }
 
 func (s *KVStore) Complete(ctx context.Context, key string, response []byte) error {
+	return s.complete(ctx, key, StatusInProgress, response)
+}
+
+func (s *KVStore) complete(ctx context.Context, key string, expected Status, response []byte) error {
 	if s == nil || s.store == nil {
 		return ErrNotFound
 	}
@@ -148,14 +165,14 @@ func (s *KVStore) Complete(ctx context.Context, key string, response []byte) err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	record, found, err := s.Get(ctx, key)
+	record, found, err := s.read(ctx, key)
 	if err != nil {
 		return err
 	}
 	if !found {
 		return ErrNotFound
 	}
-	if record.Status != StatusInProgress {
+	if record.Status != expected {
 		return ErrNotFound
 	}
 	if s.isExpired(record) {
@@ -177,6 +194,10 @@ func (s *KVStore) Complete(ctx context.Context, key string, response []byte) err
 }
 
 func (s *KVStore) Delete(ctx context.Context, key string) error {
+	return s.remove(ctx, key, "")
+}
+
+func (s *KVStore) remove(ctx context.Context, key string, expected Status) error {
 	if s == nil || s.store == nil {
 		return ErrNotFound
 	}
@@ -186,7 +207,14 @@ func (s *KVStore) Delete(ctx context.Context, key string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	err := s.store.DeleteContext(ctx, s.key(key))
+	record, found, err := s.read(ctx, key)
+	if err != nil {
+		return err
+	}
+	if !found || (expected != "" && record.Status != expected) || (expected == "" && logicalStatus(record.Status) != record.Status) {
+		return ErrNotFound
+	}
+	err = s.store.DeleteContext(ctx, s.key(key))
 	if errors.Is(err, kvstore.ErrKeyNotFound) || errors.Is(err, kvstore.ErrKeyExpired) {
 		return errors.Join(ErrNotFound, err)
 	}

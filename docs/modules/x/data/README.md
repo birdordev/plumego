@@ -197,6 +197,25 @@ file metadata persistence behind the stable `store/file` contracts.
   local-process atomicity, not distributed CAS; use the SQL provider for
   multi-process durable idempotency coordination.
 
+#### Handling key reuse
+
+Use `ClaimStore.Acquire` with a key, request hash and future expiry. Only
+the winner gets a `Claim`. Pass that handle to `CompleteClaim` or, if no
+side effect occurred, `ReleaseClaim`. Treat `ErrNotFound` as lost ownership.
+After a duplicate or ambiguous write, read with `Get` and check the hash
+and logical status. Never fall back to key-only completion or deletion.
+The legacy pair `PutIfAbsent` and `Complete` cannot distinguish two
+attempts using the same key. Use a separate namespace when migrating.
+
+Before enabling claims, allow a 28-character ASCII status starting with
+`c:` in the SQL schema, including any check constraints. Require exact key
+equality, strict writes without truncation and a unique key. Pending KV
+records use the same private status. Both readers expose `in_progress`.
+Completed rows keep the existing representation. Stop old writers before
+enabling, and drain or expire pending claims before rolling back. Use
+synchronized clocks across SQL consumers. The conditional write compares
+the supplied clock sample and generation, and cannot fence external effects.
+
 **See:** `x/data/idempotency/module.yaml` for the manifest.
 
 ### x/data/kvengine — Durable Embedded KV Engine

@@ -22,6 +22,8 @@ non_goals:
   - Tenant policy
 
 public_entrypoints:
+  - ClaimStore
+  - Claim
   - SQLStore
   - SQLConfig
   - Dialect
