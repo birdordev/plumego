@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 import { workspace } from './upgrade-workspace.mjs'
-import { cleanHead, localProxy, revision, verifyInventory, verifySelection } from './local-module.mjs'
+import { cleanHead, localProxy, revision, templateInventory, verifyInventory, verifySelection } from './local-module.mjs'
 
 const matrix = process.argv[2] === '--matrix'
 const candidate = matrix ? cleanHead() : undefined
@@ -96,13 +96,6 @@ const probes = {
   'tenant-api': '/api/models', 'ai-service': '/ai/demo',
   realtime: '/realtime/metrics', 'ops-service': '/ops/admin',
 }
-function checkInventory() {
-  const code = readFileSync(join(source, 'commands/new.go'), 'utf8')
-  const list = code.match(/var newProjectTemplates = \[\]string\{([^}]+)\}/)
-  assert.ok(list, 'Cannot read the CLI template inventory')
-  const templates = [...list[1].matchAll(/"([^"]+)"/g)].map(m => m[1])
-  verifyInventory(templates, probes)
-}
 async function request(addr, template) {
   const headers = {}
   if (template === 'tenant-api') headers['X-Tenant-ID'] = 'tenant-a'
@@ -171,7 +164,7 @@ async function probe(cwd, template = 'canonical', stages = [], row = {}) {
 }
 
 try {
-  checkInventory()
+  verifyInventory(templateInventory(), probes)
   const measure = process.argv[2] === '--measure'
   const tag = measure || binary || matrix ? undefined : process.argv[2]
   if (binary) {

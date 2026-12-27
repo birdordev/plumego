@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync, writeSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, writeSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -21,6 +21,13 @@ export function verifySelection(mod, expected) {
   assert.equal(mod.Version, expected, 'Unexpected framework version')
   assert.equal(mod.Replace, undefined, 'Unexpected framework replacement')
   return mod.Version
+}
+
+export function templateInventory() {
+  const code = readFileSync(join(root, 'cmd/plumego/commands/new.go'), 'utf8')
+  const list = code.match(/var newProjectTemplates = \[\]string\{([^}]+)\}/)
+  assert.ok(list, 'Cannot read the CLI template inventory')
+  return [...list[1].matchAll(/"([^"]+)"/g)].map(m => m[1])
 }
 
 export function verifyInventory(templates, probes) {

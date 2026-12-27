@@ -1,17 +1,18 @@
 // Keep all business code in the external module. Only test assembly varies.
+import { workspace } from './upgrade-workspace.mjs'
 import { contracts, verifyContracts } from './adapter-contract.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanHead, localProxy, modulePath, root, verifySelection } from './local-module.mjs'
 
 const commit = cleanHead()
-const local = join(root, '.local')
-mkdirSync(local, { recursive: true })
-const dir = mkdtempSync(join(local, 'plumego-adapters-'))
+const work = workspace('adapters', 1024)
+const { dir } = work
 try {
   const { env, publish } = localProxy(dir)
+  Object.assign(env, work.env)
   const version = publish(commit)
   const fixtures = join(root, 'internal/tools/testdata/consumer')
   const sql = join(root, 'reference/with-sql')
@@ -52,5 +53,5 @@ try {
     assembly: 'dedupe_test.go', sqlite: driver.Version, backends, drains, rejectedBrokenAdapter: true,
     rejectedIgnoredCancellation: true }))
 } finally {
-  rmSync(dir, { recursive: true, force: true })
+  await work.close()
 }

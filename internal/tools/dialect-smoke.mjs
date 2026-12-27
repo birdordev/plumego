@@ -1,17 +1,17 @@
 // Reuse local consumers' locked driver versions in a disposable module.
+import { workspace } from './upgrade-workspace.mjs'
 import { contracts, verifyContracts } from './adapter-contract.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { cleanHead, localProxy, modulePath, root, verifySelection } from './local-module.mjs'
 
 const commit = cleanHead()
 assert.ok(process.argv[2], 'Supply a local consumer with a pinned github.com/go-sql-driver/mysql')
-const local = join(root, '.local')
-mkdirSync(local, { recursive: true })
-const dir = mkdtempSync(join(local, 'plumego-dialects-'))
+const work = workspace('dialects', 512)
+const { dir } = work
 const read = path => readFileSync(path, 'utf8')
 function check(driver, image, port, path, env) {
   const password = randomBytes(32).toString('hex')
@@ -42,6 +42,7 @@ function check(driver, image, port, path, env) {
 
 try {
   const { env, publish } = localProxy(dir)
+  Object.assign(env, work.env)
   const version = publish(commit)
   let mod = 'module example.org/consumer\n\ngo 1.26.0\n\nrequire ' + modulePath + ' ' + version + '\n'
   let sums = ''
@@ -60,10 +61,10 @@ try {
   for (const name of ['dialect_test.go', 'reliability_test.go']) {
     writeFileSync(join(dir, name), read(join(root, 'internal/tools/testdata/consumer', name + '.txt')))
   }
-  execFileSync('go', ['test', '-mod=mod', '-race', '-run=^$', '.'], { cwd: dir, env, stdio: 'inherit' })
+  execFileSync('go', ['test', '-mod=mod', '-race', '-run=^$', '.'], { cwd: dir, env, stdio: ['ignore', 'ignore', 'inherit'] })
   verifySelection(JSON.parse(execFileSync('go', ['list', '-m', '-json', modulePath], { cwd: dir, env })), version)
   check('pgx', 'postgres:17-alpine', 5432, '/var/lib/postgresql/data', env)
   check('mysql', 'mysql:8.4', 3306, '/var/lib/mysql', env)
 } finally {
-  rmSync(dir, { recursive: true, force: true })
+  await work.close()
 }

@@ -14,7 +14,7 @@ export M C N TITLE ID SLUG R TASK MODULE COVERAGE_FILE
 .PHONY: help validate-diff validate-diff-dry bundle $(TASK_TARGETS) \
 	gates go-gates check boundary-check api-check doc-check fmt fmt-check vet lint test test-race \
 	reference-vet reference-test stable-coverage cli-check website-check-generated \
-	upgrade-matrix upgrade-review website-gates website-sync setup-hooks tooling-test pre-push-check
+	upgrade-matrix upgrade-review compatibility compatibility-full website-gates website-sync setup-hooks tooling-test pre-push-check
 
 help: ## Show available commands
 	@awk 'BEGIN {FS = ":.*## "} /^## / {printf "\n%s\n", substr($$0, 4)} /^[a-z][a-z-]*:.*## / {printf "  %-25s %s\n", $$1, $$2}' Makefile
@@ -82,6 +82,12 @@ go-gates: ## Run root and reference Go validation used by CI
 pre-push-check: ## Run the same quick checks for every branch
 	$(MAKE) -j1 fmt-check vet doc-check test
 
+compatibility: ## Check archive contracts, reference upgrades and both template versions
+	node internal/tools/compatibility.mjs repository
+
+compatibility-full: ## Include disposable SQL databases and standalone apps under CASES
+	node internal/tools/compatibility.mjs full "$(CASES)"
+
 upgrade-review: ## Review the latest application batch against current commits and Go version
 	node internal/tools/upgrade-matrix.mjs "$(CASES)" "$(HISTORY)" --review
 
@@ -117,7 +123,7 @@ performance-tail: ## Compare fixed-rate HTTP latency and GC with BASE_DIR and em
 
 tooling-test: ## Test repository command orchestration in isolation
 	go test ./internal/tools/testdata/performance/tail
-	node --test --test-concurrency=2 internal/tools/gate-history.test.mjs internal/tools/performance.test.mjs internal/tools/testdata/performance/tail/compare.test.mjs internal/tools/agent-usage.test.mjs internal/tools/agent-calibration.test.mjs internal/tools/local-module.test.mjs internal/tools/upgrade-matrix.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
+	node --test --test-concurrency=2 internal/tools/gate-history.test.mjs internal/tools/performance.test.mjs internal/tools/testdata/performance/tail/compare.test.mjs internal/tools/agent-usage.test.mjs internal/tools/agent-calibration.test.mjs internal/tools/local-module.test.mjs internal/tools/upgrade-matrix.test.mjs internal/tools/compatibility.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
 		reference/with-scheduler/release-gate.test.mjs reference/with-scheduler/certify-capacity.test.mjs
 
 # Optional per-command timings. Default gates launch Go directly.

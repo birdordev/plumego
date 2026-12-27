@@ -1,0 +1,55 @@
+name: upgrade-compatibility
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-compatibility-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  repository:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      GOMAXPROCS: '4'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            cmd/plumego/go.sum
+            reference/*/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Cache pinned modules for offline consumers
+        run: |
+          set -eu
+          for module in cmd/plumego reference/with-sql reference/with-scheduler; do
+            go -C "$module" mod download
+          done
+          base=$(mktemp -d)
+          trap 'rm -rf "$base"' EXIT
+          git archive 3210332d45929645da6837ed2ec937a477fbb23d go.mod reference/with-sql | tar -x -C "$base"
+          go -C "$base/reference/with-sql" mod download
+      - name: Check archive consumers and template versions
+        run: make compatibility
+        env:
+          GOPROXY: 'off'
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: repository-compatibility
+          path: .local/compatibility/repository.json
+          include-hidden-files: true
+          retention-days: 14

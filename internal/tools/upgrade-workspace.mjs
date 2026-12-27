@@ -28,7 +28,14 @@ function sample(dir, stats) {
 if (workerData?.upgradeSampler) {
   const { dir, stats } = workerData
   sample(dir, stats)
-  setInterval(() => sample(dir, stats), 1000)
+  // Leave idle time between scans, even when a busy filesystem stalls du.
+  function schedule() {
+    setTimeout(() => {
+      sample(dir, stats)
+      schedule()
+    }, 5000)
+  }
+  schedule()
 }
 
 export function workspace(name, budgetMiB, parent = join(root, '.local')) {
