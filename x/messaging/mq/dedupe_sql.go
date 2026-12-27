@@ -3,7 +3,6 @@ package mq
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"strings"
 	"time"
 
@@ -43,10 +42,6 @@ func NewSQLDeduper(db *sql.DB, cfg SQLDeduperConfig) *SQLDeduper {
 		idemCfg.Now = cfg.Now
 	}
 
-	ttl := cfg.DefaultTTL
-	if ttl <= 0 {
-		ttl = 24 * time.Hour
-	}
 	hash := strings.TrimSpace(cfg.RequestHash)
 	if hash == "" {
 		hash = "mq_task_dedupe"
@@ -55,7 +50,7 @@ func NewSQLDeduper(db *sql.DB, cfg SQLDeduperConfig) *SQLDeduper {
 	return &SQLDeduper{
 		store:       idempotency.NewSQLStore(db, idemCfg),
 		prefix:      normalizePrefix(cfg.Prefix),
-		defaultTTL:  ttl,
+		defaultTTL:  completionTTL(cfg.DefaultTTL),
 		requestHash: hash,
 		now:         idemCfg.Now,
 	}
@@ -67,22 +62,19 @@ func (d *SQLDeduper) IsCompleted(ctx context.Context, key string) (bool, error) 
 		return false, ErrNotInitialized
 	}
 
-	dedupeKey := d.buildKey(key)
+	dedupeKey := completionKey(d.prefix, key)
 	if dedupeKey == "" {
 		return false, ErrInvalidConfig
 	}
 
 	rec, found, err := d.store.Get(ctx, dedupeKey)
-	if err != nil {
-		if errors.Is(err, idempotency.ErrInvalidKey) {
-			return false, err
-		}
+	if err != nil || !found {
 		return false, err
 	}
-	if !found {
-		return false, nil
+	if rec.Key != dedupeKey || rec.RequestHash != d.requestHash || rec.Status != idempotency.StatusCompleted {
+		return false, errCompletionConflict
 	}
-	return rec.Status == idempotency.StatusCompleted, nil
+	return true, nil
 }
 
 // MarkCompleted marks the key as processed with a TTL.
@@ -91,7 +83,7 @@ func (d *SQLDeduper) MarkCompleted(ctx context.Context, key string, ttl time.Dur
 		return ErrNotInitialized
 	}
 
-	dedupeKey := d.buildKey(key)
+	dedupeKey := completionKey(d.prefix, key)
 	if dedupeKey == "" {
 		return ErrInvalidConfig
 	}
@@ -100,33 +92,26 @@ func (d *SQLDeduper) MarkCompleted(ctx context.Context, key string, ttl time.Dur
 		ttl = d.defaultTTL
 	}
 
-	now := time.Now().UTC()
-	if d.now != nil {
-		now = d.now().UTC()
-	}
-
+	now := d.now().UTC()
 	record := idempotency.Record{
 		Key:         dedupeKey,
 		RequestHash: d.requestHash,
 		Status:      idempotency.StatusCompleted,
 		CreatedAt:   now,
 		UpdatedAt:   now,
+		ExpiresAt:   now.Add(ttl),
 	}
-	if ttl > 0 {
-		record.ExpiresAt = now.Add(ttl)
+	inserted, err := d.store.PutIfAbsent(ctx, record)
+	if err != nil || inserted {
+		return err
 	}
-
-	_, err := d.store.PutIfAbsent(ctx, record)
-	return err
-}
-
-func (d *SQLDeduper) buildKey(key string) string {
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return ""
+	// A duplicate insert only establishes existence, not completion.
+	done, err := d.IsCompleted(ctx, key)
+	if err != nil {
+		return err
 	}
-	if d.prefix == "" {
-		return key
+	if !done {
+		return idempotency.ErrExpired
 	}
-	return d.prefix + key
+	return nil
 }

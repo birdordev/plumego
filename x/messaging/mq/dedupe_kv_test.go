@@ -1,6 +1,8 @@
 package mq
 
 import (
+	"context"
+	"errors"
 	"os"
 	"testing"
 	"testing/synctest"
@@ -57,6 +59,45 @@ func TestKVDeduperLifecycle(t *testing.T) {
 		}
 		if completed {
 			t.Fatalf("expected expired entry")
+		}
+	})
+}
+
+func TestAcceptanceKVCompletionWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		kv, err := kvstore.NewKVStore(kvstore.Config{DataDir: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer kv.Close()
+		d := NewKVDeduper(kv, KVDeduperConfig{DefaultTTL: time.Minute})
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := d.MarkCompleted(ctx, "one", 0); !errors.Is(err, context.Canceled) {
+			t.Errorf("canceled mark: %v", err)
+		}
+		if ok, err := d.IsCompleted(ctx, "one"); ok || !errors.Is(err, context.Canceled) {
+			t.Errorf("canceled lookup: %v, %v", ok, err)
+		}
+		if ok, err := d.IsCompleted(t.Context(), "one"); ok || err != nil {
+			t.Errorf("canceled write persisted: %v, %v", ok, err)
+		}
+		if err := d.MarkCompleted(t.Context(), " one ", -1); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(30 * time.Second)
+		if err := d.MarkCompleted(t.Context(), "one", time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(30 * time.Second)
+		if ok, err := d.IsCompleted(t.Context(), "one"); ok || err != nil {
+			t.Errorf("duplicate extended the original window: %v, %v", ok, err)
+		}
+		if err := d.MarkCompleted(t.Context(), "one", time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := d.IsCompleted(t.Context(), "one"); !ok || err != nil {
+			t.Errorf("reuse: %v, %v", ok, err)
 		}
 	})
 }

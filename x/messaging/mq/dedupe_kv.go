@@ -20,19 +20,18 @@ type KVDeduper struct {
 	store      *kvstore.KVStore
 	prefix     string
 	defaultTTL time.Duration
+	writer     chan struct{}
 }
 
 // NewKVDeduper creates a KV-backed deduper.
+// Share one instance per store and prefix to serialize concurrent marks.
 // If DefaultTTL is not set, it defaults to 24 hours.
 func NewKVDeduper(store *kvstore.KVStore, cfg KVDeduperConfig) *KVDeduper {
-	ttl := cfg.DefaultTTL
-	if ttl <= 0 {
-		ttl = 24 * time.Hour
-	}
 	return &KVDeduper{
 		store:      store,
 		prefix:     normalizePrefix(cfg.Prefix),
-		defaultTTL: ttl,
+		defaultTTL: completionTTL(cfg.DefaultTTL),
+		writer:     make(chan struct{}, 1),
 	}
 }
 
@@ -42,13 +41,20 @@ func (d *KVDeduper) IsCompleted(ctx context.Context, key string) (bool, error) {
 		return false, ErrNotInitialized
 	}
 
-	dedupeKey := d.buildKey(key)
+	dedupeKey := completionKey(d.prefix, key)
 	if dedupeKey == "" {
 		return false, ErrInvalidConfig
 	}
 
-	_, err := d.store.Get(dedupeKey)
+	return d.lookup(ctx, dedupeKey)
+}
+
+func (d *KVDeduper) lookup(ctx context.Context, key string) (bool, error) {
+	value, err := d.store.GetContext(ctx, key)
 	if err == nil {
+		if len(value) != 1 || value[0] != 1 {
+			return false, errCompletionConflict
+		}
 		return true, nil
 	}
 	if errors.Is(err, kvstore.ErrKeyNotFound) || errors.Is(err, kvstore.ErrKeyExpired) {
@@ -63,7 +69,7 @@ func (d *KVDeduper) MarkCompleted(ctx context.Context, key string, ttl time.Dura
 		return ErrNotInitialized
 	}
 
-	dedupeKey := d.buildKey(key)
+	dedupeKey := completionKey(d.prefix, key)
 	if dedupeKey == "" {
 		return ErrInvalidConfig
 	}
@@ -72,18 +78,16 @@ func (d *KVDeduper) MarkCompleted(ctx context.Context, key string, ttl time.Dura
 		ttl = d.defaultTTL
 	}
 
-	return d.store.Set(dedupeKey, []byte{1}, ttl)
-}
-
-func (d *KVDeduper) buildKey(key string) string {
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return ""
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case d.writer <- struct{}{}:
+		defer func() { <-d.writer }()
 	}
-	if d.prefix == "" {
-		return key
+	if done, err := d.lookup(ctx, dedupeKey); err != nil || done {
+		return err
 	}
-	return d.prefix + key
+	return d.store.SetContext(ctx, dedupeKey, []byte{1}, ttl)
 }
 
 func normalizePrefix(prefix string) string {

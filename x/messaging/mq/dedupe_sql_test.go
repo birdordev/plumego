@@ -16,11 +16,11 @@ import (
 
 type dedupeTestConn struct {
 	driver.Conn
-	row                []driver.Value
-	queryErr, writeErr error
-	key                string
-	writes             int
-	insertArgs         []driver.NamedValue
+	row                           []driver.Value
+	queryErr, writeErr, insertErr error
+	key                           string
+	writes                        int
+	insertArgs                    []driver.NamedValue
 }
 
 func (*dedupeTestConn) Close() error { return nil }
@@ -40,6 +40,9 @@ func (c *dedupeTestConn) ExecContext(_ context.Context, query string, args []dri
 	}
 	if strings.HasPrefix(query, "INSERT") {
 		c.insertArgs = slices.Clone(args)
+		if c.insertErr != nil {
+			return nil, c.insertErr
+		}
 	}
 	return driver.RowsAffected(1), nil
 }
@@ -80,22 +83,23 @@ func TestSQLDeduperCompletionContract(t *testing.T) {
 		name, status string
 		expires      time.Time
 		queryErr     error
+		wantErr      error
 		want         bool
 	}{
 		{name: "missing"},
-		{name: "unfinished", status: string(idempotency.StatusInProgress), expires: now.Add(time.Minute)},
+		{name: "unfinished", wantErr: errCompletionConflict, status: string(idempotency.StatusInProgress), expires: now.Add(time.Minute)},
 		{name: "completed", status: string(idempotency.StatusCompleted), expires: now.Add(time.Minute), want: true},
 		{name: "expired", status: string(idempotency.StatusCompleted), expires: now},
-		{name: "driver error", queryErr: sentinel},
+		{name: "driver error", queryErr: sentinel, wantErr: sentinel},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			conn.row = nil
 			if tc.status != "" {
-				conn.row = []driver.Value{"fixture:one", "hash", tc.status, nil, now, now, tc.expires}
+				conn.row = []driver.Value{"fixture:one", "mq_task_dedupe", tc.status, nil, now, now, tc.expires}
 			}
 			conn.queryErr = tc.queryErr
 			got, err := d.IsCompleted(ctx, " one ")
-			if got != tc.want || !errors.Is(err, tc.queryErr) || conn.key != "fixture:one" {
+			if got != tc.want || !errors.Is(err, tc.wantErr) || conn.key != "fixture:one" {
 				t.Errorf("completed=%t, err=%v, key=%q", got, err, conn.key)
 			}
 		})
@@ -120,5 +124,32 @@ func TestSQLDeduperCompletionContract(t *testing.T) {
 	conn.writeErr = sentinel
 	if err := d.MarkCompleted(ctx, "one", 0); !errors.Is(err, sentinel) {
 		t.Errorf("write error=%v", err)
+	}
+}
+
+func TestAcceptanceSQLConflictingRecord(t *testing.T) {
+	now := time.Unix(123, 0).UTC()
+	conn := &dedupeTestConn{insertErr: errors.New("duplicate key")}
+	db := sql.OpenDB(dedupeTestConnector{conn: conn})
+	defer db.Close()
+	d := NewSQLDeduper(db, SQLDeduperConfig{Now: func() time.Time { return now }})
+	for _, tc := range []struct {
+		key, hash string
+		status    idempotency.Status
+		valid     bool
+	}{
+		{"one", "mq_task_dedupe", idempotency.StatusInProgress, false},
+		{"one", "other", idempotency.StatusCompleted, false},
+		{"ONE", "mq_task_dedupe", idempotency.StatusCompleted, false},
+		{"one", "mq_task_dedupe", idempotency.StatusCompleted, true},
+	} {
+		conn.row = []driver.Value{tc.key, tc.hash, string(tc.status), nil, now, now, now.Add(time.Hour)}
+		ok, err := d.IsCompleted(t.Context(), "one")
+		if ok != tc.valid || (err == nil) != tc.valid {
+			t.Errorf("lookup %+v: %v %v", tc, ok, err)
+		}
+		if err := d.MarkCompleted(t.Context(), "one", 0); (err == nil) != tc.valid {
+			t.Errorf("mark %+v: %v", tc, err)
+		}
 	}
 }
