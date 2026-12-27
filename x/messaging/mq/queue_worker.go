@@ -3,9 +3,11 @@ package mq
 import (
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,6 +44,8 @@ type WorkerConfig struct {
 	ShutdownTimeout time.Duration
 	MetricsObserver MetricsObserver
 	Deduper         TaskDeduper
+	// DedupeKeyFunc selects a nonblank business key once per claim. The
+	// worker scopes it to TenantID before both TaskDeduper operations.
 	DedupeKeyFunc   func(Task) string
 	DedupeTTL       time.Duration
 	DedupeErrorHook func(ctx context.Context, task Task, err error)
@@ -875,20 +879,18 @@ func (w *Worker) forceStop(ctx context.Context) error {
 }
 
 func (w *Worker) dedupeKey(task Task) string {
-	if w.config.DedupeKeyFunc != nil {
-		return w.config.DedupeKeyFunc(task)
-	}
 	key := task.DedupeKey
-	if key == "" {
+	if w.config.DedupeKeyFunc != nil {
+		key = w.config.DedupeKeyFunc(task)
+	} else if key == "" {
 		key = task.ID
 	}
-	if key == "" {
+	if strings.TrimSpace(key) == "" {
 		return ""
 	}
-	if task.TenantID != "" {
-		return task.TenantID + ":" + key
-	}
-	return key
+	// Keep both components distinct even with case-insensitive SQL collations
+	// and adapters that trim whitespace. Never probe ambiguous legacy keys.
+	return "mq2:" + hex.EncodeToString([]byte(task.TenantID)) + ":" + hex.EncodeToString([]byte(key))
 }
 
 func defaultConsumerID() string {

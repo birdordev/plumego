@@ -118,3 +118,58 @@ func runCompletionWorker(t *testing.T, store *faultQueue, d *completionProbe) wo
 	got.acks, got.checks, got.marks = store.acks, d.checks, d.marks
 	return got
 }
+
+func TestAcceptanceWorkerTenantIsolation(t *testing.T) {
+	for _, custom := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			store := mqstore.NewMemory(mqstore.MemConfig{})
+			q := mq.NewTaskQueue(store)
+			d := &memoryDeduper{}
+			d.seen.Store("a:b:c", struct{}{})
+			cfg := mq.WorkerConfig{Deduper: d}
+			var resolutions int
+			if custom {
+				cfg.DedupeKeyFunc = func(task mq.Task) string { resolutions++; return task.Meta["key"] }
+			}
+			tasks := []mq.Task{
+				{ID: "first", TenantID: "a:b", DedupeKey: "c"},
+				{ID: "second", TenantID: "a", DedupeKey: "b:c"},
+				{ID: "third", DedupeKey: "a:b:c"},
+				{ID: "fourth", TenantID: "A", DedupeKey: "b:c"},
+				{ID: "fifth", TenantID: " a", DedupeKey: "b:c"},
+			}
+			for _, task := range tasks {
+				task.Topic = "orders"
+				if custom {
+					task.Meta = map[string]string{"key": "shared"}
+					task.DedupeKey = ""
+				}
+				if err := q.Enqueue(t.Context(), task, mq.EnqueueOptions{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			worker := mq.NewWorker(q, cfg)
+			seen := map[string]int{}
+			worker.Register("orders", func(_ context.Context, task mq.Task) error {
+				seen[task.TenantID]++
+				if custom {
+					task.Meta["key"] = "mutated"
+				}
+				return nil
+			})
+			worker.Start(t.Context())
+			synctest.Wait()
+			if err := worker.Stop(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			for _, task := range tasks {
+				if seen[task.TenantID] != 1 {
+					t.Errorf("custom=%t: task %s missing or repeated", custom, task.ID)
+				}
+			}
+			if custom && resolutions != len(tasks) {
+				t.Errorf("resolved %d keys for %d claims", resolutions, len(tasks))
+			}
+		})
+	}
+}

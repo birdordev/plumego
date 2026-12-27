@@ -33,7 +33,7 @@ func TestWorkerDeduperSkipsCompleted(t *testing.T) {
 		queue := mq.NewTaskQueue(store)
 
 		deduper := &memoryDeduper{}
-		deduper.seen.Store("tenant-1:task-1", struct{}{})
+		deduper.seen.Store("mq2:74656e616e742d31:7461736b2d31", struct{}{})
 
 		var handled atomic.Int64
 		worker := mq.NewWorker(queue, mq.WorkerConfig{
@@ -64,7 +64,7 @@ func TestWorkerDeduperSkipsCompleted(t *testing.T) {
 			t.Fatalf("enqueue: %v", err)
 		}
 
-		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
 
 		if handled.Load() != 0 {
 			t.Fatalf("expected handler to be skipped, got %d", handled.Load())

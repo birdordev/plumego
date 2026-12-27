@@ -439,3 +439,20 @@ func TestLeaseWritesUseStoreClock(t *testing.T) {
 		t.Fatalf("重试时间 %v，预期 %v", got, now)
 	}
 }
+
+func TestAcceptanceTenantDedupeIndex(t *testing.T) {
+	s := NewMemory(DefaultMemConfig())
+	for _, task := range []mq.Task{
+		{ID: "a", TenantID: "a:b", DedupeKey: "c"},
+		{ID: "b", TenantID: "a", DedupeKey: "b:c"},
+		{ID: "c", DedupeKey: "a:b:c"},
+	} {
+		if err := s.Insert(t.Context(), task); err != nil {
+			t.Errorf("distinct tenant/key rejected: %v", err)
+		}
+		task.ID += "-again"
+		if err := s.Insert(t.Context(), task); !errors.Is(err, mq.ErrDuplicateTask) {
+			t.Errorf("duplicate accepted: %v", err)
+		}
+	}
+}

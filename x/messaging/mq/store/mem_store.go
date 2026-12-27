@@ -19,7 +19,7 @@ type MemStore struct {
 	spareQueue *taskDeadlines
 	leased     taskDeadlines
 	expires    taskDeadlines
-	dedupe     map[string]string
+	dedupe     map[dedupeKey]struct{}
 	nowFunc    func() time.Time
 }
 
@@ -39,7 +39,7 @@ func NewMemory(cfg MemConfig) *MemStore {
 		queued:  make(map[string]*taskDeadlines),
 		leased:  taskDeadlines{kind: leaseDeadline},
 		expires: taskDeadlines{kind: expiryDeadline},
-		dedupe:  make(map[string]string),
+		dedupe:  make(map[dedupeKey]struct{}),
 		nowFunc: cfg.Now,
 	}
 }
@@ -55,11 +55,11 @@ func (m *MemStore) Insert(_ context.Context, task mq.Task) error {
 		return mq.ErrDuplicateTask
 	}
 	if task.DedupeKey != "" {
-		key := dedupeKey(task.TenantID, task.DedupeKey)
+		key := dedupeKey{task.TenantID, task.DedupeKey}
 		if _, exists := m.dedupe[key]; exists {
 			return mq.ErrDuplicateTask
 		}
-		m.dedupe[key] = task.ID
+		m.dedupe[key] = struct{}{}
 	}
 
 	rec := &memRecord{task: cloneTask(task), status: mq.TaskStatusQueued}
@@ -377,8 +377,8 @@ func (m *MemStore) ReplayDLQ(_ context.Context, opts ReplayOptions) (ReplayResul
 	}, nil
 }
 
-func dedupeKey(tenantID, dedupe string) string {
-	return tenantID + ":" + dedupe
+type dedupeKey struct {
+	tenant, key string
 }
 
 func topicAllowed(topic string, topics []string) bool {
