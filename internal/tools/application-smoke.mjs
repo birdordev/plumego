@@ -15,7 +15,9 @@ import { cleanHead, localProxy, revision, verifyInventory, verifySelection } fro
 const matrix = process.argv[2] === '--matrix'
 const candidate = matrix ? cleanHead() : undefined
 const source = fileURLToPath(new URL('../../cmd/plumego/', import.meta.url))
-const work = matrix ? workspace('templates', 1024) : null
+// The CLI searches every parent of its working directory for a framework checkout.
+// A project below the repository would silently exercise a local replacement.
+const work = matrix ? workspace('templates', 1024, tmpdir()) : null
 const root = work?.dir ?? mkdtempSync(join(tmpdir(), 'plumego-consumer-'))
 const binary = process.argv[2] === '--binary'
 const cli = binary ? resolve(process.argv[3] || '') : join(root, 'plumego')
@@ -246,7 +248,8 @@ async function exercise(row) {
   const cwd = join(root, template)
   renameSync(join(root, 'sample'), cwd)
   const mod = readFileSync(join(cwd, 'go.mod'), 'utf8')
-  assert.ok(!mod.includes('replace ') && mod.includes('plumego ' + pin))
+  assert.ok(!mod.includes('replace '), 'Unexpected local dependency. Run outside a Plumego checkout and check TMPDIR.')
+  assert.ok(mod.includes('plumego ' + pin), 'Unexpected generated framework version')
   stages.push('generate')
   row.phase = 'selection'
   const downloadStart = performance.now()
