@@ -104,7 +104,7 @@ func validateManifest(schema communitySchema, manifest communityExtension, prese
 			violations = append(violations, fmt.Sprintf("missing required field %q", field))
 			continue
 		}
-		if isStringField(field) && stringField(manifest, field) == "" {
+		if isStringField(field) && strings.TrimSpace(stringField(manifest, field)) == "" {
 			violations = append(violations, fmt.Sprintf("field %q must be a non-empty string", field))
 		}
 	}
@@ -118,6 +118,12 @@ func validateManifest(schema communitySchema, manifest communityExtension, prese
 	for field, minLen := range schema.ListMinLengths {
 		if listLength(manifest, field) < minLen {
 			violations = append(violations, fmt.Sprintf("%s must contain at least %d item(s)", field, minLen))
+		}
+	}
+	for _, command := range manifest.TestCommands {
+		if strings.TrimSpace(command) == "" {
+			violations = append(violations, "test_commands must contain non-empty commands")
+			break
 		}
 	}
 	for _, field := range schema.BooleanTrue {

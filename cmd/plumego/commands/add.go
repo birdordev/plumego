@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -63,6 +65,8 @@ type addReport struct {
 }
 
 type goListModule struct {
+	Replace *goListModule
+	Main    bool
 	Path    string `json:"Path"`
 	Version string `json:"Version"`
 }
@@ -131,19 +135,53 @@ func (c *AddCmd) add(ctx context.Context, opts addOptions) (addReport, error) {
 		runner = defaultAddRunner{}
 	}
 
+	if err := checkAddProject(ctx, runner, &opts); err != nil {
+		return addReport{}, err
+	}
+	mod := trackModuleFile(opts.ProjectDir, "go.mod")
+	sum := trackModuleFile(opts.ProjectDir, "go.sum")
+	report, err := addValidatedExtension(ctx, runner, opts)
+	if err != nil {
+		return addReport{}, fmt.Errorf("%w (go.mod %s, go.sum %s)", err, mod(), sum())
+	}
+	return report, nil
+}
+
+// Compare the consumer's files with their preflight contents, including local edits.
+// Never restore them automatically or include their contents in diagnostics.
+func trackModuleFile(dir, name string) func() string {
+	path := filepath.Join(dir, name)
+	before, first := os.ReadFile(path)
+	return func() string {
+		after, last := os.ReadFile(path)
+		if (first != nil && !errors.Is(first, os.ErrNotExist)) || (last != nil && !errors.Is(last, os.ErrNotExist)) {
+			return "unknown"
+		}
+		if (first == nil) != (last == nil) || !bytes.Equal(before, after) {
+			return "changed"
+		}
+		return "unchanged"
+	}
+}
+
+func addValidatedExtension(ctx context.Context, runner addCommandRunner, opts addOptions) (addReport, error) {
 	target := moduleTarget(opts.ModulePath, opts.Version)
 	listed, err := resolveModule(ctx, runner, opts.ProjectDir, target)
 	if err != nil {
 		return addReport{}, err
 	}
 	resolvedVersion := listed.Version
-	if resolvedVersion == "" {
-		resolvedVersion = opts.Version
+	if listed.Path != opts.ModulePath || !strings.HasPrefix(resolvedVersion, "v") || listed.Replace != nil || listed.Main {
+		return addReport{}, errors.New("go list did not resolve the requested extension to a concrete module version")
 	}
+	pinned := moduleTarget(listed.Path, resolvedVersion)
 
-	downloaded, err := downloadModule(ctx, runner, opts.ProjectDir, moduleTarget(opts.ModulePath, resolvedVersion))
+	downloaded, err := downloadModule(ctx, runner, opts.ProjectDir, pinned)
 	if err != nil {
 		return addReport{}, err
+	}
+	if downloaded.Path != listed.Path || downloaded.Version != resolvedVersion {
+		return addReport{}, fmt.Errorf("downloaded module does not match %s", pinned)
 	}
 	manifestPath := filepath.Join(downloaded.Dir, communityExtensionManifest)
 	manifest, err := readCommunityManifest(manifestPath)
@@ -163,18 +201,82 @@ func (c *AddCmd) add(ctx context.Context, opts addOptions) (addReport, error) {
 		return addReport{}, fmt.Errorf("forbidden import detected: %s", strings.Join(violations, "; "))
 	}
 
-	if err := runGoGet(ctx, runner, opts.ProjectDir, target); err != nil {
+	if err := installExtension(ctx, runner, opts, listed); err != nil {
 		return addReport{}, err
 	}
-
 	return addReport{
 		ModulePath:      opts.ModulePath,
 		Version:         resolvedVersion,
 		ManifestPath:    manifestPath,
 		FieldsValidated: []string{"name", "module_path", "status", "handler_shape", "test_commands", "forbidden_imports", "no_init_side_effects", "no_globals", "owner"},
-		ChecksPassed:    []string{"go list", "schema validation", "go vet", "forbidden import scan", "go get"},
+		ChecksPassed:    []string{"go list", "schema validation", "go vet", "forbidden import scan", "go get", "build list"},
 		ModuleAdded:     true,
 	}, nil
+}
+
+func installExtension(ctx context.Context, runner addCommandRunner, opts addOptions, listed goListModule) error {
+	pinned := moduleTarget(listed.Path, listed.Version)
+	if err := runGoGet(ctx, runner, opts.ProjectDir, pinned); err != nil {
+		return fmt.Errorf("%w (review go.mod and go.sum before retrying)", err)
+	}
+	selected, err := resolveModule(ctx, runner, opts.ProjectDir, opts.ModulePath)
+	if err != nil {
+		return fmt.Errorf("verify installation of %s: %w (review go.mod and go.sum)", pinned, err)
+	}
+	if selected.Path != listed.Path || selected.Version != listed.Version || selected.Replace != nil || selected.Main {
+		return fmt.Errorf("build list does not select validated %s directly; review go.mod and go.sum", pinned)
+	}
+
+	return nil
+}
+
+// Reject overrides before go get can change the consumer's module files.
+func checkAddProject(ctx context.Context, runner addCommandRunner, opts *addOptions) error {
+	if strings.HasPrefix(opts.ModulePath, "-") || strings.Contains(opts.ModulePath, "@") {
+		return errors.New("expected a module path without flags or a version suffix")
+	}
+	run := func(args ...string) (string, error) {
+		result, err := runner.Run(ctx, executil.Options{Name: "go", Args: args, Dir: opts.ProjectDir, Timeout: 30 * time.Second})
+		if err != nil {
+			return "", fmt.Errorf("inspect consumer module with go %s: %w", args[0], err)
+		}
+		return strings.TrimSpace(result.Stdout), nil
+	}
+	metadata, err := run("env", "-json", "GOWORK", "GOMOD")
+	if err != nil {
+		return err
+	}
+	var env struct{ GOWORK, GOMOD string }
+	if err := json.Unmarshal([]byte(metadata), &env); err != nil {
+		return fmt.Errorf("read consumer environment: %w", err)
+	}
+	if env.GOWORK != "" && env.GOWORK != "off" {
+		return errors.New("active Go workspace: run with GOWORK=off in the consuming module")
+	}
+	if !filepath.IsAbs(env.GOMOD) || filepath.Base(env.GOMOD) != "go.mod" {
+		return errors.New("run inside a consuming Go module")
+	}
+	opts.ProjectDir = filepath.Dir(env.GOMOD)
+	raw, err := run("mod", "edit", "-json")
+	if err != nil {
+		return err
+	}
+	var mod struct {
+		Module  goListModule
+		Replace []struct{ Old goListModule }
+	}
+	if err := json.Unmarshal([]byte(raw), &mod); err != nil {
+		return fmt.Errorf("read consumer go.mod: %w", err)
+	}
+	if mod.Module.Path == "" || mod.Module.Path == opts.ModulePath {
+		return errors.New("expected a separate consuming Go module")
+	}
+	for _, r := range mod.Replace {
+		if r.Old.Path == opts.ModulePath {
+			return errors.New("remove the extension's go.mod replace directive before adding it")
+		}
+	}
+	return nil
 }
 
 func resolveModule(ctx context.Context, runner addCommandRunner, dir string, target string) (goListModule, error) {
@@ -255,6 +357,12 @@ func validateCommunityManifest(manifest communityManifest, expectedModulePath st
 	}
 	if manifest.HandlerShape != "func(http.ResponseWriter, *http.Request)" {
 		violations = append(violations, "handler_shape must be \"func(http.ResponseWriter, *http.Request)\"")
+	}
+	for _, command := range manifest.TestCommands {
+		if strings.TrimSpace(command) == "" {
+			violations = append(violations, "test_commands must contain non-empty commands")
+			break
+		}
 	}
 	if len(manifest.TestCommands) == 0 {
 		violations = append(violations, "missing required field \"test_commands\"")
@@ -342,7 +450,10 @@ func scanForbiddenImports(dir string, forbidden []string) ([]string, error) {
 		}
 		rel, _ := filepath.Rel(dir, path)
 		for _, imp := range file.Imports {
-			importPath := strings.Trim(imp.Path.Value, "\"")
+			importPath, err := strconv.Unquote(imp.Path.Value)
+			if err != nil {
+				return fmt.Errorf("decode import in %s: %w", rel, err)
+			}
 			if _, forbidden := forbiddenSet[importPath]; forbidden {
 				violations = append(violations, fmt.Sprintf("%s imports %s", filepath.ToSlash(rel), importPath))
 			}

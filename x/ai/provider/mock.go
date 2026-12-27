@@ -104,6 +104,9 @@ func (m *MockProvider) Name() string {
 
 // Complete implements Provider.
 func (m *MockProvider) Complete(ctx context.Context, req *CompletionRequest) (*CompletionResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -118,6 +121,9 @@ func (m *MockProvider) Complete(ctx context.Context, req *CompletionRequest) (*C
 
 // CompleteStream implements Provider.
 func (m *MockProvider) CompleteStream(ctx context.Context, req *CompletionRequest) (*StreamReader, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -132,7 +138,7 @@ func (m *MockProvider) CompleteStream(ctx context.Context, req *CompletionReques
 
 	return &StreamReader{
 		reader: io.NopCloser(nil),
-		parser: &mockStreamParser{chunks: chunks},
+		parser: &mockStreamParser{ctx: ctx, chunks: chunks},
 	}, nil
 }
 
@@ -181,11 +187,15 @@ func (m *MockProvider) nextResponse() *CompletionResponse {
 
 // mockStreamParser returns pre-configured chunks in order.
 type mockStreamParser struct {
+	ctx    context.Context
 	chunks []*StreamChunk
 	index  int
 }
 
 func (p *mockStreamParser) Parse() (*StreamChunk, error) {
+	if err := p.ctx.Err(); err != nil {
+		return nil, err
+	}
 	if p.index >= len(p.chunks) {
 		return nil, io.EOF
 	}

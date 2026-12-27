@@ -1,0 +1,92 @@
+[
+  {
+    "name": "minimal",
+    "valid": true
+  },
+  {
+    "name": "missing name",
+    "field": "name"
+  },
+  {
+    "name": "missing module_path",
+    "field": "module_path"
+  },
+  {
+    "name": "missing status",
+    "field": "status"
+  },
+  {
+    "name": "missing handler_shape",
+    "field": "handler_shape"
+  },
+  {
+    "name": "missing test_commands",
+    "field": "test_commands"
+  },
+  {
+    "name": "missing forbidden_imports",
+    "field": "forbidden_imports"
+  },
+  {
+    "name": "missing no_init_side_effects",
+    "field": "no_init_side_effects"
+  },
+  {
+    "name": "missing no_globals",
+    "field": "no_globals"
+  },
+  {
+    "name": "missing owner",
+    "field": "owner"
+  },
+  {
+    "name": "invalid status",
+    "field": "status",
+    "value": "preview"
+  },
+  {
+    "name": "invalid handler_shape",
+    "field": "handler_shape",
+    "value": "invalid"
+  },
+  {
+    "name": "invalid test_commands",
+    "field": "test_commands",
+    "value": "[]"
+  },
+  {
+    "name": "invalid forbidden_imports",
+    "field": "forbidden_imports",
+    "value": "[]"
+  },
+  {
+    "name": "invalid no_globals",
+    "field": "no_globals",
+    "value": "false"
+  },
+  {
+    "name": "invalid no_init_side_effects",
+    "field": "no_init_side_effects",
+    "value": "false"
+  },
+  {
+    "name": "invalid owner",
+    "field": "owner",
+    "value": "\"\""
+  },
+  {
+    "name": "blank command",
+    "field": "test_commands",
+    "value": "\n  - \"   \""
+  },
+  {
+    "name": "blank owner",
+    "field": "owner",
+    "value": "\"   \""
+  },
+  {
+    "name": "missing root",
+    "field": "forbidden_imports",
+    "value": "\n  - example.com/wrong"
+  }
+]

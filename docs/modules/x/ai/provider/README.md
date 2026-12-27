@@ -30,16 +30,18 @@ Parent family `x/ai` remains experimental. See [`docs/concepts/extension-maturit
 
 | Provider | Constructor |
 |---|---|
-| OpenAI | `provider.NewOpenAIProvider(opts...)` |
-| Claude (Anthropic) | `provider.NewClaudeProvider(opts...)` |
-| Mock (offline tests) | `provider.NewMockProvider(responses...)` |
+| OpenAI | `provider.NewOpenAIProvider(apiKey, opts...)` |
+| Claude (Anthropic) | `provider.NewClaudeProvider(apiKey, opts...)` |
+| Mock (offline tests) | `provider.NewMockProvider(name)` |
 
 ## Notes
 
 - All providers are tested offline via `httptest.NewServer`; no live API keys
   are needed in tests.
-- Provider adapters accept functional option overrides for base URL, timeout,
-  and default model; constructor defaults are safe for production use.
+- Mock completion and streaming honor cancellation. The OpenAI adapter omits
+  tools for `NoneToolChoice()` and reports `io.ErrUnexpectedEOF` on a stream
+  that closes without `[DONE]`. Discard partial results on error, close the
+  reader, and enforce tool authorization separately in the caller.
 
 ## Validation
 

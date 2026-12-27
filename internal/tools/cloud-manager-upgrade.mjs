@@ -61,8 +61,21 @@ try {
   assert.equal(mod.Module.Path, 'with-cloud-manager')
   assert.ok(!mod.Replace?.length)
   const pin = mod.Require.find(r => r.Path === framework).Version
+  function sql(statement) {
+    return run('docker', 'exec', container, 'psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-Atc', statement)
+  }
   const record = stage => {
-    if (process.env.PLUMEGO_UPGRADE_FD === '3') writeSync(3, JSON.stringify({ stage, pin }) + '\n')
+    if (stage === 'baseline') {
+      sql("INSERT INTO cmp_tenants(tenant_id) VALUES ('upgrade-check')")
+    }
+    assert.equal(sql("SELECT count(*) FROM cmp_tenants WHERE tenant_id='upgrade-check'"), '1')
+    if (stage === 'candidate') {
+      sql("INSERT INTO cmp_projects(tenant_id,project_id) VALUES ('upgrade-check','after')")
+    }
+    if (stage !== 'baseline') {
+      assert.equal(sql("SELECT project_id FROM cmp_projects WHERE tenant_id='upgrade-check'"), 'after')
+    }
+    if (process.env.PLUMEGO_UPGRADE_FD === '3') writeSync(3, JSON.stringify({ stage, pin, data: 'project-postgres' }) + '\n')
   }
   console.log({ commit, pin, candidate: run('git', '-C', root, 'rev-parse', 'HEAD') + (process.env.PLUMEGO_UPGRADE_SNAPSHOT ? ' snapshot' : ' + working tree') })
   console.log('Build the console')

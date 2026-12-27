@@ -14,14 +14,16 @@ export function stageResult(app, events, status) {
   const stages = events.map(event => event.stage)
   const expected = ['baseline', 'candidate', ...(app === 'cloud-manager' ? ['missing-database'] : []), 'rollback']
   const pin = events[0]?.pin ?? null
-  const passed = status === 0 && !!pin && events.every(event => event.pin === pin) &&
+  const data = app === 'cloud-manager' ? 'project-postgres' : 'project-kv'
+  const verified = events.length > 0 && events.every(event => event.data === data)
+  const passed = verified && status === 0 && !!pin && events.every(event => event.pin === pin) &&
     stages.length === expected.length && stages.every((stage, index) => stage === expected[index])
-  return { stages, pin, passed }
+  return { stages, pin, passed, data: verified ? data : null }
 }
 
 export function compare(previous, current) {
   const baseline = previous.findLast(row => row.app === current.app && row.commit === current.commit &&
-    row.pin === current.pin && row.go === current.go && row.passed)
+    row.pin === current.pin && row.data === current.data && row.go === current.go && row.passed)
   if (!baseline) return null
   return { framework: baseline.framework, regression: !current.passed, deltaMs: current.ms - baseline.ms }
 }
@@ -38,7 +40,8 @@ export function review(history, framework, go, commits) {
     if (row.framework !== framework || row.go !== go || row.commit !== commits[app]) {
       return { app, passed: false, reason: 'revision-or-toolchain' }
     }
-    const events = row.stages.map(stage => ({ stage, pin: row.pin }))
+    if (!Array.isArray(row.stages)) return { app, passed: false, reason: 'missing-stages' }
+    const events = row.stages.map(stage => ({ stage, pin: row.pin, data: row.data }))
     const passed = row.passed === true && stageResult(app, events, 0).passed
     return { app, passed, rollback: row.stages.at(-1) === 'rollback' }
   })

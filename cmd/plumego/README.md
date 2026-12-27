@@ -272,8 +272,10 @@ the schema contract, runs `go vet ./...`, scans for imports declared in
 
 On success, the command prints a compliance report with `module_path`,
 `version`, `manifest_path`, `fields_validated`, `checks_passed`, and
-`module_added`. On schema, vet, forbidden-import, or network failure, it exits
-with code 1 before modifying `go.mod`.
+`module_added`. The CLI pins floating queries to the validated version and
+checks the selected module after installation. Use a separate consumer module
+with `GOWORK=off` and no replacement for that extension. Validation failures
+stop before `go get`. On failure, check `go.mod` and `go.sum` before retrying.
 
 ## Commands
 

@@ -219,7 +219,7 @@ func (p *OpenAIProvider) buildRequest(req *CompletionRequest) (*openaiChatReques
 	}
 
 	// Tools
-	if len(req.Tools) > 0 {
+	if len(req.Tools) > 0 && req.ToolChoice.Type != "none" {
 		openaiReq.Tools = make([]openaiTool, 0, len(req.Tools))
 		for _, t := range req.Tools {
 			openaiReq.Tools = append(openaiReq.Tools, openaiTool{
@@ -408,7 +408,8 @@ func (p *openaiStreamParser) Parse() (*StreamChunk, error) {
 		return nil, err
 	}
 
-	return nil, io.EOF
+	// A transport EOF without the terminal event is an incomplete stream.
+	return nil, io.ErrUnexpectedEOF
 }
 
 // parseChunk parses a streaming chunk.

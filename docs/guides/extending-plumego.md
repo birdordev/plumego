@@ -136,26 +136,7 @@ Use a descriptive name following Go conventions:
 
 ### Step 2: Create a community-extension.yaml
 
-Document your extension for discovery:
-
-```yaml
-name: Elasticsearch Storage Backend
-slug: plumego-elasticsearch
-description: >
-  Storage backend for Elasticsearch, providing
-  query translation and connection pooling.
-authors:
-  - "Your Name <you@example.com>"
-homepage: "https://github.com/you/plumego-elasticsearch"
-repository: "https://github.com/you/plumego-elasticsearch.git"
-license: "MIT"
-go_version: "1.26+"
-dependencies: ["github.com/elastic/go-elasticsearch/v8"]
-compatibility:
-  plumego_min: "v1.1.0"
-  plumego_max: "v1.x"
-tags: ["storage", "database", "elasticsearch"]
-```
+Use the [tested standalone manifest](extension-authoring.md#community-extensionyaml-example). Community modules installed through `plumego add` must respect its forbidden imports. Keep integration with stable roots in the consuming application.
 
 ### Step 3: Write clear documentation
 

@@ -20,7 +20,7 @@
 
 | Type / Constructor | Description |
 |---|---|
-| `Discovery` | Interface: `Resolve(ctx, serviceName) ([]Instance, error)` and `Watch` |
+| `Discovery` | Interface: `Resolve(ctx, serviceName) ([]string, error)` and `Watch` |
 | `Instance` | Resolved backend with `URL()` and health metadata |
 | `Static` / `NewStatic` | Fixed service-to-URL map; useful for local dev and tests |
 | `Consul` / `NewConsul` | HashiCorp Consul health-passing service discovery |
@@ -37,6 +37,10 @@
 - Static discovery is the safe default for tests and fixed-topology deployments.
 
 ---
+
+Static resolution honors a canceled context. Static Watch sends an initial
+snapshot only. Consul polls for updates. Cancel the watch context or close
+the discovery client to release subscriptions.
 
 ## Validation
 

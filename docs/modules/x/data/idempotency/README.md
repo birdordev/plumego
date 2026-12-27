@@ -10,8 +10,7 @@ providers along with duplicate-key deduplication policy.
 
 ## Status
 
-`experimental` — API not frozen. See [`docs/concepts/extension-maturity.md`](../../../../concepts/extension-maturity.md).  
-`x/data/idempotency` is a beta surface at v1.1.0: API unchanged across v1.0.0 → v1.1.0, owner sign-off recorded.
+This [beta surface](../../../../concepts/extension-maturity.md) belongs to the experimental x/data family.
 
 ## Use this module when
 
@@ -31,6 +30,12 @@ providers along with duplicate-key deduplication policy.
 |---|---|
 | `SQLStore` | Durable SQL-backed idempotency store |
 | `SQLConfig` | SQL store configuration (table name, dialect) |
+
+Both stores classify a missing delete with `errors.Is(err, idempotency.ErrNotFound)`.
+KV serializes mutations only for wrappers sharing one store in one process.
+SQL binds timestamps and expiry cutoffs in UTC. Check existing timestamp columns
+and normalize historical wall times before mixing records written in different
+zones. The SQLite reference tests portable queries, not server-specific dialects.
 
 ## Validation
 

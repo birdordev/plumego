@@ -33,16 +33,11 @@ promise beyond the extension author's published policy.
 
 ## community-extension.yaml Example
 
-This example models a community RPC-style extension published outside this
-repository: experimental status, explicit handler compatibility, and local
-validation commands. The in-repository `x/rpc` package is first-party code in
-the main module; external community modules using this shape should keep direct
-stable-root integration out of the published module if they list those imports
-as forbidden.
+This standalone module uses an application-owned HTTP route.
 
 ```yaml
 name: rpc
-module_path: github.com/birdordev/plumego/x/rpc
+module_path: github.com/acme/plumego-rpc
 status: experimental
 handler_shape: "func(http.ResponseWriter, *http.Request)"
 test_commands:
@@ -83,7 +78,7 @@ owner: rpc
 
 5. `test_commands`
    Pass: at least one command, for example `go test ./...`
-   Fail: omitted or empty list
+   Fail: omitted, empty list, or a blank command
 
 6. `forbidden_imports`
    Pass: includes all stable-root import paths from the schema
@@ -116,7 +111,20 @@ plumego add github.com/acme/plumego-rpc --version v0.1.0
 `plumego add` resolves the module, downloads it through Go module tooling,
 validates `community-extension.yaml`, runs `go vet ./...`, scans imports
 against `forbidden_imports`, and runs `go get` only after the compliance checks
-pass. It does not mount routes, edit application code, or register globals.
+pass. The CLI resolves a floating query once, pins the download and go get to that
+version, then checks the selected module in the consumer build list. Run inside
+a separate Go module with GOWORK=off and no replace for the requested module.
+After preflight, a failed add reports whether each module file changed since
+the command started. An unreadable file is reported as unknown. Inspect the
+diff before retrying. The CLI preserves local edits. The import scan matches exact package
+paths after decoding Go literals. Author declarations about globals and init
+behavior still require review. The CLI never executes test_commands.
+
+To upgrade, run the same add command with the desired version and test the
+application. The application explicitly mounts the handler. To remove it,
+delete the mount and imports, run `go mod tidy`, then `go test ./...` and
+review the dependency diff. To revert, restore the previous mount and add
+the previously verified version.
 
 ## Validation
 
@@ -139,6 +147,12 @@ plumego add github.com/acme/plumego-rpc
 
 If `go list` fails, check network access, `GOPROXY`, and whether the module path
 or version has been published.
+
+From this repository, run `node internal/tools/extension-smoke.mjs` to exercise
+the example against a local file proxy. It creates two temporary versions,
+mounts the exported handler with `mux.HandleFunc("/rpc", rpc.Handler)`,
+verifies the changed response after an upgrade, then removes the mount and
+checks that the route returns 404 and the consumer no longer selects the module.
 
 ## Maintaining Compatibility
 

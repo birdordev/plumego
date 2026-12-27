@@ -85,7 +85,7 @@ func (s *SQLStore) Get(ctx context.Context, key string) (Record, bool, error) {
 	rec.Status = Status(status)
 
 	if !rec.ExpiresAt.IsZero() {
-		now := s.now()
+		now := s.now().UTC()
 		if !rec.ExpiresAt.After(now) {
 			// A concurrent claim may already have replaced the expired row.
 			_ = s.deleteExpired(ctx, table, key, now)
@@ -106,7 +106,7 @@ func (s *SQLStore) PutIfAbsent(ctx context.Context, record Record) (bool, error)
 	if record.Key == "" {
 		return false, ErrInvalidKey
 	}
-	now := s.now()
+	now := s.now().UTC()
 	if !record.ExpiresAt.IsZero() && !record.ExpiresAt.After(now) {
 		return false, ErrExpired
 	}
@@ -145,7 +145,7 @@ func (s *SQLStore) Complete(ctx context.Context, key string, response []byte) er
 		return ErrInvalidKey
 	}
 
-	now := s.now()
+	now := s.now().UTC()
 	table, err := s.tableName()
 	if err != nil {
 		return err
@@ -217,7 +217,7 @@ func (s *SQLStore) insertStatement(table string, record Record) (string, []any) 
 	for i := range cols {
 		placeholders = append(placeholders, s.placeholder(i+1))
 	}
-	args = append(args, record.Key, record.RequestHash, string(record.Status), record.Response, record.CreatedAt, record.UpdatedAt, nullTime(record.ExpiresAt))
+	args = append(args, record.Key, record.RequestHash, string(record.Status), record.Response, record.CreatedAt.UTC(), record.UpdatedAt.UTC(), nullTime(record.ExpiresAt.UTC()))
 	query := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", table, strings.Join(cols, ", "), strings.Join(placeholders, ", "))
 	return query, args
 }

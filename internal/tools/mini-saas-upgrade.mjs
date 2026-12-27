@@ -25,6 +25,7 @@ function diagnose() {
   assert.equal(data.target, pin)
   return data.findings
 }
+const projectData = join(cwd, '.project-data')
 function go(...args) {
   execFileSync('go', args, { cwd, stdio: 'inherit', env: { ...process.env, GOWORK: 'off' } })
 }
@@ -32,8 +33,14 @@ function check(stage) {
   console.log(JSON.stringify({ stage, commit, framework, pin }))
   go('build', '-mod=readonly', './...')
   go('vet', '-mod=readonly', './...')
-  go('test', '-mod=readonly', '-count=1', '-race', '-timeout', '60s', './...')
-  if (process.env.PLUMEGO_UPGRADE_FD === '3') writeSync(3, JSON.stringify({ stage, pin }) + '\n')
+  const output = execFileSync('go', ['test', '-json', '-mod=readonly', '-count=1', '-race', '-timeout', '60s', './...'], {
+    cwd, encoding: 'utf8', maxBuffer: 16 << 20,
+    env: { ...process.env, GOWORK: 'off', PROJECT_DATA: projectData, PROJECT_PHASE: stage },
+  })
+  assert.ok(output.trim().split('\n').map(line => JSON.parse(line)).some(event =>
+    event.Action === 'pass' && event.Test === 'TestUpgradeProject' && event.Package === 'mini-saas-api/internal/domain/project'),
+  'Missing persisted project check')
+  if (process.env.PLUMEGO_UPGRADE_FD === '3') writeSync(3, JSON.stringify({ stage, pin, data: 'project-kv' }) + '\n')
 }
 try {
   go('-C', join(root, 'cmd/plumego'), 'build', '-mod=readonly', '-o', cli, '.')
@@ -67,6 +74,8 @@ try {
   assert.deepEqual(remaining, [])
   console.log(JSON.stringify({ repairedImports: edits.length }))
   const original = readFileSync(mod)
+  writeFileSync(join(cwd, 'internal/domain/project/plumego_upgrade_test.go'),
+    readFileSync(join(root, 'internal/tools/testdata/upgrade/project_test.go.txt')), { flag: 'wx' })
   check('baseline')
   try {
     go('mod', 'edit', '-replace=' + target + '=' + (process.env.PLUMEGO_UPGRADE_SNAPSHOT || root))

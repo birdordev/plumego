@@ -2,7 +2,7 @@
 
 ## 复现基线
 
-在仓库根目录使用 Node.js 24、Go 1.26、Git 和 Make。运行 `node internal/tools/application-smoke.mjs` 检查源码版 CLI。脚本在临时目录逐个生成 11 类应用，检查固定版本和门禁，验证默认应用的健康检查、重启、两次订单变更及失败传递，然后清理数据。输出耗时包含模板额外验收，不能当作首次启动延迟。独立业务入口见[订单示例](../../reference/with-sql/README.md)和[离线摘要](../../reference/with-ai/README.md)。
+在仓库根目录使用 Node.js 24、Go 1.26、Git 和 Make。运行 `node internal/tools/application-smoke.mjs` 检查源码版 CLI。脚本在临时目录逐个生成 11 类应用，核对固定版本、最终依赖、门禁、存活、就绪、业务请求和正常退出。默认应用另验重启、两次订单变更及失败传递。各行记录平台、Go 版本、CLI 版本与二进制 SHA-256、模板固定依赖和实际完成的步骤。单项失败后继续其余模板，最后汇总失败项并以非零状态退出。消费目录必须位于框架仓库外，脚本退出时自动清理。输出耗时包含模板额外验收，不能当作首次启动延迟。独立业务入口见[订单示例](../../reference/with-sql/README.md)和[离线摘要](../../reference/with-ai/README.md)。
 
 执行 `node internal/tools/application-smoke.mjs --measure` 测量五次创建、依赖整理、应用门禁到首次健康与就绪响应的时间，输出毫秒数组和中位数。此模式沿用本机缓存，不含 CLI 构建。传入发布版本时单独创建空模块缓存，记录安装、依赖整理、首次就绪耗时和二进制模块版本，沿用 Go 编译缓存。可用 `latest <预期版本>` 核对代理实际解析的版本。
 
@@ -145,11 +145,18 @@ independent7 只计 168 小时内完成交接且无需人工求助的团队。in
 
 运行 `node internal/tools/first-delivery.mjs`。脚本读取[中文教程](../../website/src/content/docs/zh/docs/first-delivery.mdx)和[英文教程](../../website/src/content/docs/docs/first-delivery.mdx)，核对代码块一致，使用真实生成项目执行路由负例、成功与拒绝测试、严格 OpenAPI 生成、候选框架替换和固定版本回退。实际进程启动和健康探测由 application-smoke.mjs 覆盖。
 
+## 扩展与参考项目的独立消费
+
+- `node internal/tools/extension-smoke.mjs` 从作者指南提取清单，生成两个本地模块版本。在独立应用中验证固定安装、显式挂载、浮动升级、卸载和依赖清理。
+- `node internal/tools/reference-upgrade.mjs <基线提交>` 从基线固定 standard-service、production-service、with-sql 与 with-ai 四个消费项目，依次在基线、当前 HEAD 和回退版本上构建并执行测试。省略参数时基线为 HEAD 的父提交。候选失败仍执行回退。每步单独核对构建列表，禁止应用依赖被本地路径替换。
+
+两条命令均使用本地文件代理和临时模块缓存，只在隔离子进程中关闭公共校验服务。先准备好所需的第三方模块缓存。临时目录位于 .local，运行结束自动删除。合成版本仅用于本地兼容性测试。
+
 ## 独立应用升级与回退
 
 在框架仓库根目录执行 `node internal/tools/mini-saas-upgrade.mjs /path/to/mini-saas-api`。仅对可信的独立仓库运行，该命令会执行其 Go 测试。脚本读取应用 HEAD 提交中的 Go 源码和 go.mod，在临时目录把旧 spcent 导入迁移到 birdordev，移除失效的相对替换，使用 CLI 固定的框架版本。不会改写产品目录。候选阶段使用当前框架工作树，记录结果前先确认其干净。
 
-三个阶段分别使用固定版本、本地候选和恢复后的固定版本，每阶段运行 build、vet 和不使用结果缓存的竞态测试。候选阶段出错仍尝试回退，整体返回失败。该演练只验证代码与依赖兼容，数据库迁移和生产流量回退需要在产品仓库另行验收。
+三个阶段分别使用固定版本、本地候选和恢复后的固定版本，每阶段运行 build、vet 和不使用结果缓存的竞态测试。候选阶段出错仍尝试回退，整体返回失败。临时测试用项目服务创建记录，用框架 KV 跨进程保存，候选版读取并修改项目，回退版再读取并检查租户隔离。此测试只为内存项目仓库附加序列化夹具，不改变产品存储策略。
 
 ## C1 本地业务验收
 
@@ -163,7 +170,7 @@ node internal/tools/cloud-manager-upgrade.mjs /path/to/cloud-manager
 
 - [订单任务](../../reference/with-sql/README.md)检查重复提交、回执、文件重开、过期接管、取消、第三次超时转死信以及 Worker 退出。单机 SQLite 的结果不用于推算分布式吞吐。
 - [AI 摘要](../../reference/with-ai/README.md)检查离线流、并发额度、跨租户隔离、断流和工具拒绝。只统计接纳次数，真实模型成本需另行验收。
-- 部署脚本从独立仓库 HEAD 导出临时副本，拒绝含 replace 的基线。构建控制台和 API 后，用一次性 PostgreSQL 内存卷进行迁移。固定版本和使用框架工作树的候选版本必须分别通过 /healthz 与 /readyz。再给候选版本指定不存在的数据库，要求拒绝启动或就绪探针返回 503。最后在原临时库上重新启动固定二进制并复查两个探针。候选构建或检查失败也尝试回滚，原失败仍使脚本返回非零。
+- 部署脚本从独立仓库 HEAD 导出临时副本，拒绝含 replace 的基线。构建控制台和 API 后，用一次性 PostgreSQL 内存卷进行迁移。固定版本和使用框架工作树的候选版本必须分别通过 /healthz 与 /readyz。再给候选版本指定不存在的数据库，要求拒绝启动或就绪探针返回 503。基线阶段在临时库中写入测试租户，候选阶段读回并添加项目。最后在同一临时库上重新启动固定二进制并复查两个探针、租户和项目记录。数据检查通过 SQL 直接执行，未覆盖管理控制台写入。候选构建或检查失败也尝试回滚，原失败仍使脚本返回非零。
 - 只在本机顺序启动 API。脚本不读取产品工作区中的未提交配置，不启动云控制器，不向线上导流。退出时关闭子进程和临时容器，删除临时副本。此演练不覆盖生产数据库降级和数据恢复。
 
 ### 调度器进程恢复
@@ -195,7 +202,7 @@ make upgrade-matrix CASES=/path/to/plumego-cases HISTORY=/path/to/upgrade-histor
 make upgrade-review CASES=/path/to/plumego-cases HISTORY=/path/to/upgrade-history.jsonl
 ```
 
-upgrade-review 只读历史，核对当前框架提交最近一次有记录的批次、两个业务仓库 HEAD、Go 版本、各自的阶段顺序和结果。没有批次号的旧记录仍可用于耗时比较，不能用于放行。缺项、重复、候选失败后回退成功、业务提交变化均退出非零。只验证已提交快照，历史文件由可信执行方保管，复核无法证明原始记录未被修改。
+upgrade-review 只读历史，核对当前框架提交最近一次有记录的批次、两个业务仓库 HEAD、Go 版本、各自的阶段顺序和结果。各阶段必须提供对应应用的数据检查标记。没有批次号或数据检查标记的旧记录不能用于放行。仅比较相同数据检查范围的耗时。缺项、重复、候选失败后回退成功、业务提交变化均退出非零。只验证已提交快照，历史文件由可信执行方保管，复核无法证明原始记录未被修改。
 
 在受信任的本地环境或独立流水线中，针对每个待验证框架提交重复运行，并保留同一份历史文件。CASES 下需要 mini-saas-api 和 cloud-manager 两个 Git 仓库。HISTORY 的父目录必须存在。预先准备 Go、Node、Git、Make、tar、Docker 和本地 postgres:17-alpine 镜像。构建会执行独立应用中的脚本和测试，可能下载依赖。该命令独立于框架默认门禁。
 

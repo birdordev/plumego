@@ -1,0 +1,67 @@
+package project
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"testing"
+
+	kv "github.com/birdordev/plumego/store/kv"
+)
+
+// Persist the in-memory application's project between independent test binaries.
+func TestUpgradeProject(t *testing.T) {
+	stage := os.Getenv("PROJECT_PHASE")
+	ctx := t.Context()
+	store, err := kv.NewKVStore(kv.DefaultConfig(os.Getenv("PROJECT_DATA")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	repo := NewMemoryStore()
+	svc := NewService(repo, nil, nil)
+	var p Project
+	if stage == "baseline" {
+		p, err = svc.Create(ctx, "red", "owner", "before", "keep")
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		data, err := store.Get("red/project")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, &p); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Create(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{"candidate": "before", "rollback": "after"}[stage]
+		read, err := svc.Get(ctx, "red", p.ID)
+		if err != nil || read.Name != want || read.Description != "keep" {
+			t.Fatalf("%s: %+v %v", stage, read, err)
+		}
+		if _, err := svc.Get(ctx, "blue", p.ID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("tenant isolation: %v", err)
+		}
+		if stage == "rollback" {
+			return
+		}
+		p, err = svc.Update(ctx, "red", p.ID, "after", "", StatusPaused)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Set("red/project", data, 0); err != nil {
+		t.Fatal(err)
+	}
+}

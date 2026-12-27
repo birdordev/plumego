@@ -44,4 +44,4 @@ The active queue is an execution surface, not an archive.
 
 ## Active Queue
 
-当前无待执行卡片。[1535 的内部 HTTP 边界决策](../done/1535-evaluate-httputil-placement.md)已归档。
+当前无待执行卡片。扩展接入卡片 2144–2147 已归档，详见[框架完整度与可扩展性计划](../../framework-completeness-plan.md)。

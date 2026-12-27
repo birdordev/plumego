@@ -70,6 +70,11 @@ func TestRuntimeReadinessTracksDependencies(t *testing.T) {
 	a.ready.Store(true)
 	w := httptest.NewRecorder()
 	a.Core.ServeHTTP(w, httptest.NewRequest("GET", "/readyz", nil))
+	live := httptest.NewRecorder()
+	a.Core.ServeHTTP(live, httptest.NewRequest("GET", "/healthz", nil))
+	if live.Code != http.StatusOK || strings.Contains(live.Body.String(), "fixture-private-marker") {
+		t.Fatalf("liveness during degradation: %d %s", live.Code, live.Body)
+	}
 	if w.Code != 503 || strings.Contains(w.Body.String(), "fixture-private-marker") {
 		t.Fatalf("unready response: %d %s", w.Code, w.Body)
 	}
@@ -143,6 +148,10 @@ func TestRuntimeDrainKeepsDependenciesUntilRequestReturns(t *testing.T) {
 	case <-observed.closed:
 	case <-time.After(4 * time.Second):
 		t.Fatal("listener did not stop accepting requests")
+	}
+	if conn, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second); err == nil {
+		_ = conn.Close()
+		t.Fatal("listener accepted new work during drain")
 	}
 	ready := httptest.NewRecorder()
 	a.Core.ServeHTTP(ready, httptest.NewRequest("GET", "/readyz", nil))

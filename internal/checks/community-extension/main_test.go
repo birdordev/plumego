@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -109,4 +111,47 @@ no_init_side_effects: true
 no_globals: true
 owner: platform
 `
+}
+
+func TestAuthoringManifest(t *testing.T) {
+	doc, err := os.ReadFile("../../../docs/guides/extension-authoring.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, ok := strings.Cut(string(doc), "```yaml\n")
+	example, _, closed := strings.Cut(after, "```")
+	if !ok || !closed {
+		t.Fatal("missing standalone manifest")
+	}
+	if code, msg := runCheck(t, example); code != 0 {
+		t.Fatal(msg)
+	}
+}
+
+func TestSharedManifestCases(t *testing.T) {
+	data, err := os.ReadFile("testdata/manifests.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name, Field, Value string
+		Valid              bool
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		manifest := validManifest()
+		if tc.Field != "" {
+			pattern := regexp.MustCompile("(?m)^" + tc.Field + ":.*\n(  - .*\n)*")
+			replacement := ""
+			if tc.Value != "" {
+				replacement = tc.Field + ": " + tc.Value + "\n"
+			}
+			manifest = pattern.ReplaceAllString(manifest, replacement)
+		}
+		if code, msg := runCheck(t, manifest); (code == 0) != tc.Valid {
+			t.Errorf("%s: exit %d %s", tc.Name, code, msg)
+		}
+	}
 }

@@ -162,9 +162,9 @@ func (s *KVStore) Complete(ctx context.Context, key string, response []byte) err
 	}
 	if s.isExpired(record) {
 		if err := s.store.DeleteContext(ctx, s.key(key)); err != nil {
-			return errors.Join(ErrExpired, err)
+			return errors.Join(ErrNotFound, ErrExpired, err)
 		}
-		return ErrExpired
+		return errors.Join(ErrNotFound, ErrExpired)
 	}
 
 	record.Status = StatusCompleted
@@ -189,7 +189,11 @@ func (s *KVStore) Delete(ctx context.Context, key string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.store.DeleteContext(ctx, s.key(key))
+	err := s.store.DeleteContext(ctx, s.key(key))
+	if errors.Is(err, kvstore.ErrKeyNotFound) || errors.Is(err, kvstore.ErrKeyExpired) {
+		return errors.Join(ErrNotFound, err)
+	}
+	return err
 }
 
 func kvStoreLock(store *kvstore.KVStore) *sync.Mutex {

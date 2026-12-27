@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -80,13 +81,43 @@ async function measureStartup() {
   console.log(JSON.stringify({ samples, medianMs: samples.toSorted((a, b) => a - b)[2] }))
 }
 
-async function probe(cwd) {
+const greet = '/api/v1/greet?name=smoke'
+const probes = {
+  canonical: greet, minimal: greet, fullstack: greet, microservice: greet,
+  api: '/api/users', 'rest-api': '/api/users', gateway: '/edge',
+  'tenant-api': '/api/models', 'ai-service': '/ai/demo',
+  realtime: '/realtime/metrics', 'ops-service': '/ops/admin',
+}
+function checkInventory() {
+  const code = readFileSync(join(source, 'commands/new.go'), 'utf8')
+  const list = code.match(/var newProjectTemplates = \[\]string\{([^}]+)\}/)
+  assert.ok(list, 'Cannot read the CLI template inventory')
+  const templates = [...list[1].matchAll(/"([^"]+)"/g)].map(m => m[1])
+  assert.deepEqual(templates.sort(), Object.keys(probes).sort(), 'Template probe inventory drift')
+}
+async function request(addr, template) {
+  const headers = {}
+  if (template === 'tenant-api') headers['X-Tenant-ID'] = 'tenant-a'
+  if (template === 'ops-service') headers.Authorization = 'Bearer smoke-local'
+  const response = await fetch('http://' + addr + probes[template], { headers, signal: AbortSignal.timeout(5000) })
+  const body = await response.json()
+  assert.equal(response.status, 200, template + ' ' + probes[template] + ' ' + JSON.stringify(body))
+  const data = body.data ?? body
+  if (probes[template] === greet) assert.equal(data.message, 'hello, smoke')
+  if (template === 'tenant-api') assert.equal(data.tenant_id, 'tenant-a')
+  if (template === 'ai-service') assert.equal(data.model, 'mock-model')
+  if (template === 'ops-service') assert.equal(data.admin_routes, 'protected')
+  if (template === 'gateway') assert.equal(data.service, 'sample')
+  assert.ok(data && typeof data === 'object')
+}
+
+async function probe(cwd, template = 'canonical', stages = []) {
   const socket = createServer()
   socket.listen(0, '127.0.0.1')
   await once(socket, 'listening')
   const addr = '127.0.0.1:' + socket.address().port
   await new Promise(resolve => socket.close(resolve))
-  const app = spawn(join(cwd, 'bin/app'), [], { cwd, env: { ...env, APP_ADDR: addr }, stdio: 'ignore' })
+  const app = spawn(join(cwd, 'bin/app'), [], { cwd, env: { ...env, APP_ADDR: addr, OPS_TOKEN: 'smoke-local' }, stdio: 'ignore' })
   const closed = once(app, 'close')
   try {
     for (let i = 0; i < 60; i++) {
@@ -97,7 +128,11 @@ async function probe(cwd) {
           assert.equal(response.status, 200)
           await response.json()
         }
-        return performance.now()
+        const ready = performance.now()
+        stages.push('ready')
+        await request(addr, template)
+        stages.push('request')
+        return ready
       } catch (err) {
         if (err.cause?.code !== 'ECONNREFUSED') throw err
         await delay(100)
@@ -110,10 +145,12 @@ async function probe(cwd) {
     const [code] = await closed
     clearTimeout(deadline)
     assert.equal(code, 0)
+    stages.push('shutdown')
   }
 }
 
 try {
+  checkInventory()
   const measure = process.argv[2] === '--measure'
   const tag = measure || binary ? undefined : process.argv[2]
   if (binary) {
@@ -136,35 +173,62 @@ try {
   }
   const pin = readFileSync(join(source, 'go.mod'), 'utf8').match(/github.com\/birdordev\/plumego (v\S+)/)[1]
   if (measure) await measureStartup()
-  for (const template of measure ? [] : ['canonical', 'realtime', 'ops-service', 'minimal', 'api', 'microservice', 'fullstack', 'rest-api', 'gateway', 'tenant-api', 'ai-service']) {
-    const start = performance.now()
-    const args = template === 'canonical' ? [] : ['--template', template]
-    command(root, 'new', 'sample', ...args)
-    const cwd = join(root, template)
-    renameSync(join(root, 'sample'), cwd)
-    const mod = readFileSync(join(cwd, 'go.mod'), 'utf8')
-    assert.ok(!mod.includes('replace ') && mod.includes('plumego ' + pin))
-    const downloadStart = performance.now()
-    run(cwd, 'go', 'mod', 'tidy')
-    const tidyMs = Math.round(performance.now() - downloadStart)
-    assert.equal(command(cwd, 'doctor').status, 'ready')
-    const preview = command(cwd, 'agents', 'validate-diff', '--dry-run')
-    assert.equal(preview.base, 'initial')
-    assert.deepEqual(preview.commands, ['make gates'])
-    const actual = command(cwd, 'agents', 'validate-diff')
-    assert.equal(actual.profile, preview.profile)
-    if (template === 'canonical') {
-      const ready = await probe(cwd)
-      console.log(JSON.stringify({ tidyMs, firstReadyMs: Math.round(ready - start) }))
-      await probe(cwd)
-      run(cwd, 'git', 'add', '.')
-      run(cwd, 'git', '-c', 'user.email=smoke@example.invalid', '-c', 'user.name=Smoke', 'commit', '-qm', 'Baseline')
-      handoff(cwd)
-      writeFileSync(join(cwd, 'internal/handler/regression_test.go'), 'package handler\n\nimport "testing"\n\nfunc TestRegression(t *testing.T) { t.Fatal("regression") }\n')
-      assert.throws(() => command(cwd, 'agents', 'validate-diff'), err => err.status === 1 && err.stdout.includes('regression'))
+  if (!measure) {
+    const version = command(root, 'version')
+    const cliSHA256 = createHash('sha256').update(readFileSync(cli)).digest('hex')
+    const failures = []
+    for (const template of Object.keys(probes)) {
+      const row = { template, pin, cli: version.version, commit: version.git_commit, cliSHA256,
+        platform: version.platform, go: version.go_version, request: probes[template], stages: [] }
+      try {
+        const result = await exercise(template, pin, row.stages)
+        console.log(JSON.stringify({ ...row, ...result, shutdown: 'clean', passed: true }))
+      } catch (error) {
+        failures.push(template)
+        console.error(JSON.stringify({ ...row, passed: false }))
+        console.error(error.message)
+      } finally {
+        rmSync(join(root, 'sample'), { recursive: true, force: true })
+        rmSync(join(root, template), { recursive: true, force: true })
+      }
     }
-    console.log(template, Math.round(performance.now() - start), 'ms')
+    console.log(JSON.stringify({ total: Object.keys(probes).length, failures }))
+    if (failures.length) process.exitCode = 1
   }
 } finally {
   rmSync(root, { recursive: true, force: true })
+}
+
+async function exercise(template, pin, stages) {
+  const start = performance.now()
+  const args = template === 'canonical' ? [] : ['--template', template]
+  command(root, 'new', 'sample', ...args)
+  const cwd = join(root, template)
+  renameSync(join(root, 'sample'), cwd)
+  const mod = readFileSync(join(cwd, 'go.mod'), 'utf8')
+  assert.ok(!mod.includes('replace ') && mod.includes('plumego ' + pin))
+  stages.push('generate')
+  const downloadStart = performance.now()
+  run(cwd, 'go', 'mod', 'tidy')
+  const tidyMs = Math.round(performance.now() - downloadStart)
+  const selected = JSON.parse(run(cwd, 'go', 'list', '-m', '-json', 'github.com/birdordev/plumego'))
+  assert.equal(selected.Version, pin)
+  assert.equal(selected.Replace, undefined)
+  assert.equal(command(cwd, 'doctor').status, 'ready')
+  const preview = command(cwd, 'agents', 'validate-diff', '--dry-run')
+  assert.equal(preview.base, 'initial')
+  assert.deepEqual(preview.commands, ['make gates'])
+  const actual = command(cwd, 'agents', 'validate-diff')
+  assert.equal(actual.profile, preview.profile)
+  stages.push('build')
+  const ready = await probe(cwd, template, stages)
+  if (template === 'canonical') {
+    await probe(cwd)
+    run(cwd, 'git', 'add', '.')
+    run(cwd, 'git', '-c', 'user.email=smoke@example.invalid', '-c', 'user.name=Smoke', 'commit', '-qm', 'Baseline')
+    handoff(cwd)
+    writeFileSync(join(cwd, 'internal/handler/regression_test.go'), 'package handler\n\nimport "testing"\n\nfunc TestRegression(t *testing.T) { t.Fatal("regression") }\n')
+    assert.throws(() => command(cwd, 'agents', 'validate-diff'), err => err.status === 1 && err.stdout.includes('regression'))
+  }
+  return { tidyMs, firstReadyMs: Math.round(ready - start), totalMs: Math.round(performance.now() - start) }
 }

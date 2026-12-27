@@ -45,6 +45,9 @@ func NewStatic(services map[string][]string) *Static {
 
 // Resolve returns the list of backend URLs for a service
 func (s *Static) Resolve(ctx context.Context, serviceName string) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.resolveLocked(serviceName)
