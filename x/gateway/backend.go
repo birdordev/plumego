@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"net/url"
+	"slices"
 	"sync"
 	"sync/atomic"
 )
@@ -40,6 +41,7 @@ type Backend struct {
 	totalSuccesses      atomic.Uint64
 
 	// Circuit breaker (optional)
+	breakerMu      sync.RWMutex
 	circuitBreaker CircuitBreaker
 }
 
@@ -72,7 +74,7 @@ func (b *Backend) IsHealthy() bool {
 	return b.health.Load() == backendHealthy
 }
 
-// SetHealthy 显式设置后端状态。设为健康时同时解除主动探测失败造成的阻断。
+// SetHealthy also clears the active probe failure when marking a backend healthy.
 func (b *Backend) SetHealthy(healthy bool) {
 	if healthy {
 		b.consecutiveFailures.Store(0)
@@ -84,22 +86,31 @@ func (b *Backend) SetHealthy(healthy bool) {
 
 // SetCircuitBreaker sets the circuit breaker for this backend
 func (b *Backend) SetCircuitBreaker(cb CircuitBreaker) {
+	b.breakerMu.Lock()
 	b.circuitBreaker = cb
+	b.breakerMu.Unlock()
 }
 
 // HasCircuitBreaker returns whether this backend has a circuit breaker
 func (b *Backend) HasCircuitBreaker() bool {
-	return b.circuitBreaker != nil
+	return b.breaker() != nil
+}
+
+func (b *Backend) breaker() CircuitBreaker {
+	b.breakerMu.RLock()
+	defer b.breakerMu.RUnlock()
+	return b.circuitBreaker
 }
 
 // Execute executes a function with circuit breaker protection
 // If no circuit breaker is set, executes directly
 func (b *Backend) Execute(fn func() error) error {
-	if b.circuitBreaker == nil {
+	cb := b.breaker()
+	if cb == nil {
 		return fn()
 	}
 
-	return b.circuitBreaker.Call(fn)
+	return cb.Call(fn)
 }
 
 // RecordSuccess records a successful request
@@ -242,7 +253,7 @@ func (p *BackendPool) RemoveBackend(url string) bool {
 
 	for i, backend := range p.backends {
 		if backend.URL == url {
-			p.backends = append(p.backends[:i], p.backends[i+1:]...)
+			p.backends = slices.Delete(p.backends, i, i+1)
 			return true
 		}
 	}

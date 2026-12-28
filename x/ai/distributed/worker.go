@@ -21,8 +21,7 @@ type Worker struct {
 	running     bool
 	finished    bool
 	cancel      context.CancelFunc
-	stopped     chan struct{}
-	wg          sync.WaitGroup
+	runCtx      context.Context
 	heartbeat   time.Duration
 }
 
@@ -44,14 +43,15 @@ func DefaultWorkerConfig() WorkerConfig {
 
 // NewWorker creates a new workflow task worker.
 func NewWorker(queue TaskQueue, executor *StepExecutor, config WorkerConfig) *Worker {
+	defaults := DefaultWorkerConfig()
 	if config.ID == "" {
-		config.ID = DefaultWorkerConfig().ID
+		config.ID = defaults.ID
 	}
 	if config.Concurrency <= 0 {
-		config.Concurrency = 4
+		config.Concurrency = defaults.Concurrency
 	}
 	if config.Heartbeat == 0 {
-		config.Heartbeat = 30 * time.Second
+		config.Heartbeat = defaults.Heartbeat
 	}
 
 	return &Worker{
@@ -59,7 +59,6 @@ func NewWorker(queue TaskQueue, executor *StepExecutor, config WorkerConfig) *Wo
 		queue:       queue,
 		executor:    executor,
 		concurrency: config.Concurrency,
-		stopped:     make(chan struct{}),
 		heartbeat:   config.Heartbeat,
 	}
 }
@@ -67,6 +66,21 @@ func NewWorker(queue TaskQueue, executor *StepExecutor, config WorkerConfig) *Wo
 // Start starts the worker. A negative heartbeat interval is rejected before
 // subscribing to the queue.
 func (w *Worker) Start(ctx context.Context) error {
+	return w.start(ctx, ctx)
+}
+
+// The operation may time out while subscribing. Once committed, the
+// subscription belongs to the pool lifetime, including after a scale-up.
+func (w *Worker) start(op, lifetime context.Context) error {
+	if err := op.Err(); err != nil {
+		return err
+	}
+	if err := lifetime.Err(); err != nil {
+		return err
+	}
+	if w.queue == nil {
+		return errors.New("worker requires a task queue")
+	}
 	if w.heartbeat < 0 {
 		return fmt.Errorf("worker heartbeat interval must be nonnegative: %s", w.heartbeat)
 	}
@@ -75,32 +89,46 @@ func (w *Worker) Start(ctx context.Context) error {
 		w.lifecycle.Unlock()
 		return fmt.Errorf("worker already started")
 	}
+	runCtx, cancel := context.WithCancel(lifetime)
 	w.starting = true
 	w.lifecycle.Unlock()
-	runCtx, cancel := context.WithCancel(ctx)
 
-	// Subscribe to task queue
-	handler := func(ctx context.Context, task *WorkflowTask) (*TaskResult, error) {
-		return w.handleTask(ctx, task)
-	}
-
-	err := w.queue.Subscribe(runCtx, w.ID, handler)
+	detach := context.AfterFunc(op, cancel)
+	err := w.subscribe(runCtx)
+	detach()
 	w.lifecycle.Lock()
 	defer w.lifecycle.Unlock()
 	w.starting = false
+	if err == nil {
+		err = op.Err()
+	}
+	if err == nil {
+		err = runCtx.Err()
+	}
 	if err != nil {
 		cancel()
+		w.cancel = nil
 		return fmt.Errorf("failed to subscribe to queue: %w", err)
 	}
 	w.cancel = cancel
-	w.wg.Add(1)
-	go w.runHeartbeat(runCtx)
+	w.runCtx = runCtx
 	w.running = true
 
 	return nil
 }
 
-// Stop stops the worker gracefully.
+// A faulty adapter must not leave a worker or pool mid-transition.
+func (w *Worker) subscribe(ctx context.Context) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errors.New("task queue subscription panicked")
+		}
+	}()
+	return w.queue.Subscribe(ctx, w.ID, w.subscriptionHandler(ctx))
+}
+
+// Stop cancels a running subscription. Cancel the Start context to abort startup.
+// The queue adapter owns the drain of any dispatched handlers.
 func (w *Worker) Stop(ctx context.Context) error {
 	w.lifecycle.Lock()
 	if !w.running {
@@ -109,10 +137,10 @@ func (w *Worker) Stop(ctx context.Context) error {
 	}
 	w.running = false
 	w.finished = true
-	close(w.stopped)
+	w.runCtx = nil
 	w.cancel()
+	w.cancel = nil
 	w.lifecycle.Unlock()
-	w.wg.Wait()
 
 	return nil
 }
@@ -121,11 +149,41 @@ func (w *Worker) Stop(ctx context.Context) error {
 func (w *Worker) IsRunning() bool {
 	w.lifecycle.Lock()
 	defer w.lifecycle.Unlock()
-	return w.running
+	return w.running && w.runCtx.Err() == nil
+}
+
+// The adapter may invoke the handler concurrently and may pass a context
+// independent of Subscribe. Both lifetimes bound admission and execution.
+func (w *Worker) subscriptionHandler(lifetime context.Context) TaskHandler {
+	slots := make(chan struct{}, w.concurrency)
+	return func(ctx context.Context, task *WorkflowTask) (*TaskResult, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-lifetime.Done():
+			return nil, lifetime.Err()
+		case slots <- struct{}{}:
+		}
+		defer func() { <-slots }()
+		if err := lifetime.Err(); err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		run, cancel := context.WithCancel(ctx)
+		defer cancel()
+		detach := context.AfterFunc(lifetime, cancel)
+		defer detach()
+		return w.handleTask(run, task)
+	}
 }
 
 // handleTask processes a single workflow task.
 func (w *Worker) handleTask(ctx context.Context, task *WorkflowTask) (*TaskResult, error) {
+	if w.executor == nil {
+		return nil, errors.New("worker requires a step executor")
+	}
 	if task == nil {
 		return nil, fmt.Errorf("task cannot be nil")
 	}
@@ -144,7 +202,7 @@ func (w *Worker) handleTask(ctx context.Context, task *WorkflowTask) (*TaskResul
 			TaskID:       task.ID,
 			AgentResult:  agentResult,
 			UpdatedState: updatedState,
-			Error:        err.Error(),
+			Error:        "workflow task failed",
 			CompletedAt:  time.Now(),
 		}, err
 	}
@@ -155,26 +213,6 @@ func (w *Worker) handleTask(ctx context.Context, task *WorkflowTask) (*TaskResul
 		UpdatedState: updatedState,
 		CompletedAt:  time.Now(),
 	}, nil
-}
-
-// runHeartbeat sends periodic heartbeats.
-func (w *Worker) runHeartbeat(ctx context.Context) {
-	defer w.wg.Done()
-
-	ticker := time.NewTicker(w.heartbeat)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-w.stopped:
-			return
-		case <-ticker.C:
-			// Send heartbeat (could publish to monitoring topic)
-			// For now, just a no-op to maintain the heartbeat pattern
-		}
-	}
 }
 
 // StepExecutor executes workflow steps.
@@ -224,7 +262,7 @@ func (e *StepExecutor) ExecuteTask(ctx context.Context, task *WorkflowTask) (*or
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	result, err := step.Execute(ctx, workflow)
+	result, err := executeRegisteredStep(ctx, step, workflow)
 	if err != nil {
 		return result, workflow.State, fmt.Errorf("step execution failed: %w", err)
 	}
@@ -233,11 +271,22 @@ func (e *StepExecutor) ExecuteTask(ctx context.Context, task *WorkflowTask) (*or
 	return result, workflow.State, nil
 }
 
+// Convert callback panics to a non-replayable diagnostic at the worker boundary.
+func executeRegisteredStep(ctx context.Context, step orchestration.Step, wf *orchestration.Workflow) (result *orchestration.AgentResult, err error) {
+	defer func() {
+		if recover() != nil {
+			err = errors.New("workflow step panicked")
+		}
+	}()
+	return step.Execute(ctx, wf)
+}
+
 // WorkerPool manages multiple workers. Lifecycle calls serialize and can wait
 // for an earlier transition until their context is canceled. Queue adapters may
 // read the last committed WorkerCount and IsRunning during Subscribe. Adapters
 // must return from Subscribe before calling pool lifecycle methods.
 type WorkerPool struct {
+	lifetime   context.Context
 	workers    []*Worker
 	queue      TaskQueue
 	executor   *StepExecutor
@@ -265,11 +314,15 @@ func DefaultPoolConfig() PoolConfig {
 
 // NewWorkerPool creates a new worker pool.
 func NewWorkerPool(queue TaskQueue, executor *StepExecutor, config PoolConfig) *WorkerPool {
+	defaults := DefaultPoolConfig()
+	if config.QueueTopic == "" {
+		config.QueueTopic = defaults.QueueTopic
+	}
 	if config.WorkerCount <= 0 {
-		config.WorkerCount = 4
+		config.WorkerCount = defaults.WorkerCount
 	}
 	if config.Concurrency <= 0 {
-		config.Concurrency = 4
+		config.Concurrency = defaults.Concurrency
 	}
 
 	return &WorkerPool{
@@ -286,7 +339,12 @@ func (p *WorkerPool) Start(ctx context.Context) error {
 	}
 
 	count := p.config.WorkerCount
-	workers, err := p.startWorkers(ctx, 0, count)
+	workers, err := p.startWorkers(ctx, ctx, 0, count)
+	if err == nil {
+		p.mu.Lock()
+		p.lifetime = ctx
+		p.mu.Unlock()
+	}
 	p.finishTransition(workers, err == nil, count)
 	return err
 }
@@ -306,7 +364,9 @@ func (p *WorkerPool) Stop(ctx context.Context) error {
 	return stopErr
 }
 
-// Scale changes the number of workers in a running pool. If an expansion fails,
+// Scale changes the number of workers in a running pool. The caller's
+// context bounds the transition. Committed workers retain the Start context.
+// If an expansion fails,
 // the existing pool stays active and subscriptions added by the call are canceled.
 func (p *WorkerPool) Scale(ctx context.Context, count int) error {
 	if count <= 0 {
@@ -317,6 +377,10 @@ func (p *WorkerPool) Scale(ctx context.Context, count int) error {
 		return err
 	}
 
+	if err := errors.Join(ctx.Err(), p.lifetime.Err()); err != nil {
+		p.finishTransition(workers, true, p.config.WorkerCount)
+		return err
+	}
 	current := len(workers)
 	switch {
 	case count < current:
@@ -326,9 +390,10 @@ func (p *WorkerPool) Scale(ctx context.Context, count int) error {
 				return fmt.Errorf("failed to stop worker %d: %w", i, err)
 			}
 		}
+		clear(workers[count:])
 		workers = workers[:count]
 	case count > current:
-		added, err := p.startWorkers(ctx, current, count)
+		added, err := p.startWorkers(ctx, p.lifetime, current, count)
 		if err != nil {
 			p.finishTransition(workers, true, p.config.WorkerCount)
 			return err
@@ -371,13 +436,16 @@ func (p *WorkerPool) finishTransition(workers []*Worker, running bool, count int
 	p.mu.Lock()
 	p.workers = workers
 	p.running = running
+	if !running {
+		p.lifetime = nil
+	}
 	p.config.WorkerCount = count
 	close(p.transition)
 	p.transition = nil
 	p.mu.Unlock()
 }
 
-func (p *WorkerPool) startWorkers(ctx context.Context, first, count int) ([]*Worker, error) {
+func (p *WorkerPool) startWorkers(ctx, lifetime context.Context, first, count int) ([]*Worker, error) {
 	started := make([]*Worker, 0, count-first)
 	for i := first; i < count; i++ {
 		err := ctx.Err()
@@ -386,7 +454,7 @@ func (p *WorkerPool) startWorkers(ctx context.Context, first, count int) ([]*Wor
 				ID:          fmt.Sprintf("worker-%d", i),
 				Concurrency: p.config.Concurrency,
 			})
-			err = worker.Start(ctx)
+			err = worker.start(ctx, lifetime)
 			if err == nil {
 				started = append(started, worker)
 				err = ctx.Err()
@@ -414,5 +482,5 @@ func (p *WorkerPool) WorkerCount() int {
 func (p *WorkerPool) IsRunning() bool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return p.running
+	return p.running && p.lifetime.Err() == nil
 }

@@ -268,6 +268,18 @@ func main() {
 
 ### Hot Reload
 
+Omitted top-level JSON fields inherit `DefaultConfig()`. In particular, set
+`default_shard_index` to 0 explicitly if the application needs shard zero
+as a fallback. The watcher applies environment overrides during startup and
+reload. Failed merges leave the prior values intact.
+
+Only a newer modification time triggers publication. The watcher retains the
+last valid snapshot on read or validation failure. Check `LastError()` for
+watch-loop failures and the return value of manual `Reload()` calls. A callback
+panic is reported without its payload. Remaining callbacks still run and the
+new snapshot stays published. Call `Stop()` outside callbacks, or cancel the
+parent context from a callback and return.
+
 ```go
 package main
 
@@ -292,17 +304,15 @@ func main() {
         panic(err)
     }
 
-    // Start watching
-    ctx := context.Background()
-    go watcher.Start(ctx)
-    defer watcher.Stop()
-
-    // Get current configuration
-    cfg := watcher.Get()
-    log.Printf("Initial config: %d shards", len(cfg.Shards))
-
-    // Keep running...
-    select {}
+    log.Printf("Initial config: %d shards", len(watcher.Get().Shards))
+    ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+    defer cancel()
+    if err := watcher.Start(ctx); err != nil && err != context.DeadlineExceeded {
+        log.Fatal(err)
+    }
+    if watcher.LastError() != nil {
+        log.Print("The last reload failed")
+    }
 }
 ```
 
@@ -335,23 +345,14 @@ func main() {
         // Update your sharding cluster...
     })
 
-    // Start reloader
-    ctx := context.Background()
-    go reloader.Start(ctx)
-    defer reloader.Stop()
-
-    // Get configuration
-    cfg := reloader.Get()
-    log.Printf("Loaded: %d shards, %d rules",
-        len(cfg.Shards), len(cfg.ShardingRules))
-
-    // Manually reload if needed
-    if err := reloader.Reload(); err != nil {
-        log.Printf("Manual reload failed: %v", err)
+    ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+    defer cancel()
+    if err := reloader.Start(ctx); err != nil && err != context.DeadlineExceeded {
+        log.Fatal(err)
     }
-
-    // Keep running...
-    select {}
+    if reloader.LastError() != nil {
+        log.Print("The last reload failed")
+    }
 }
 ```
 

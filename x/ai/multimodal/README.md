@@ -275,7 +275,6 @@ safe := multimodal.SanitizeFilename("my/file:name?.pdf") // "my_file_name_.pdf"
 package main
 
 import (
-    "context"
     "log"
 
     "github.com/birdordev/plumego/x/ai/multimodal"
@@ -319,8 +318,7 @@ func main() {
         Temperature: 0.7,
     }
 
-    // Use with a multimodal provider
-    // resp, err := provider.CompleteMultimodal(context.Background(), req)
+    log.Printf("Ready to send %d messages", len(req.Messages))
 }
 ```
 

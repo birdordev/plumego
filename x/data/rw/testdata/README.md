@@ -249,7 +249,7 @@ go test -run=TestConcurrentQueries -v
 
 ## Related Documentation
 
-- [Read/Write Splitting Design](../SHARDING_DESIGN.md)
-- [Example Application](../../examples/rw/)
+- [Read/write splitting](../../../../docs/modules/x/data/rw/README.md)
+- [SQL reference application](../../../../reference/with-sql/README.md)
 - [Test Suite](../cluster_test.go)
 - [Module Manifest](../module.yaml)

@@ -421,3 +421,54 @@ func TestHandleRecognizesWrappedTermination(t *testing.T) {
 		t.Errorf("unexpected error event: %q", got)
 	}
 }
+
+type heartbeatFailure struct{ *httptest.ResponseRecorder }
+
+func (heartbeatFailure) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestKeepAliveFailureAndShutdown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, err := NewStream(t.Context(), heartbeatFailure{httptest.NewRecorder()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 1000 {
+			s.SetKeepAliveInterval(time.Second)
+		}
+		s.SetKeepAliveInterval(0)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		select {
+		case <-s.exited:
+			t.Fatal("disabled ticker wrote a heartbeat")
+		default:
+		}
+		s.SetKeepAliveInterval(time.Second)
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		for _, err := range []error{s.SendData("after failure"), s.Close(), s.Close()} {
+			if !errors.Is(err, io.ErrClosedPipe) {
+				t.Fatalf("lost background failure: %v", err)
+			}
+		}
+	})
+}
+
+type panicHeartbeatWriter struct{ *httptest.ResponseRecorder }
+
+func (panicHeartbeatWriter) Write([]byte) (int, error) { panic("private writer details") }
+
+func TestKeepAlivePanicReleasesWriter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, err := NewStream(t.Context(), panicHeartbeatWriter{httptest.NewRecorder()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.SetKeepAliveInterval(time.Second)
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if err := s.Close(); err == nil || strings.Contains(err.Error(), "private") {
+			t.Fatalf("unsafe or missing background error: %v", err)
+		}
+	})
+}

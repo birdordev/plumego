@@ -167,3 +167,24 @@ Review only, no code changes. Priorities: boundary violations → x/* stable-roo
 → missing tests → docs/config drift. Findings-first, severity-ordered, file refs.
 Output contract: docs/operations/agent-code-quality-rules.md §5.
 ```
+
+## Extension documentation and lifecycle checks
+
+`make doc-check` checks local Markdown links in the selected onboarding guides,
+`x/` and `docs/modules/x/`. In extension prose, a standalone code span like
+`NewWidget` must refer to a constructor declared within the same family.
+Use complete Go fences with `package main` for compile-checked examples.
+A single-line `// Output: value` opts a self-contained executable into a
+five-second stdout check. Use only offline examples with no external services,
+credentials or side effects. Execution uses a temporary working directory,
+not a security sandbox. Partial snippets are illustrative unless wrapped by
+the getting-started checker.
+
+`make extension-soak` runs five minutes of in-process worker scaling, SSE ticker
+changes, gateway health start/stop and scheduler cancellation with pruning.
+For a longer run use `make extension-soak SOAK_DURATION=1h SOAK_TIMEOUT=65m`.
+The normal Go suite runs a short smoke sample. After warm-up the test checks
+post-GC live heap and goroutine counts every five seconds against the same
+process baseline. Growth above 4 MiB or two goroutines fails the run.
+These limits apply to retained Go objects and background work in this workload.
+RSS, external store durability and real upstream traffic require separate runs.

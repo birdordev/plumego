@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -21,8 +22,8 @@ type ConfigWatcher struct {
 	interval time.Duration
 	lastMod  time.Time
 	started  atomic.Bool
-	stopped  atomic.Bool
-	stopOnce sync.Once
+	stopped  bool
+	lastErr  error
 }
 
 // WatcherOption is a functional option for ConfigWatcher
@@ -38,22 +39,26 @@ func WithWatchInterval(interval time.Duration) WatcherOption {
 // WithOnChange registers a callback with the same execution rules as AddOnChange.
 func WithOnChange(fn func(*ShardingConfig)) WatcherOption {
 	return func(w *ConfigWatcher) {
-		w.onChange = append(w.onChange, fn)
+		if fn != nil {
+			w.onChange = append(w.onChange, fn)
+		}
 	}
 }
 
 // NewConfigWatcher creates a new configuration file watcher. The watch interval must be positive.
 func NewConfigWatcher(path string, opts ...WatcherOption) (*ConfigWatcher, error) {
+	stat, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to stat file: %w", err)
+	}
 	// Load initial configuration
 	config, err := LoadFromJSONFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load initial configuration: %w", err)
 	}
 
-	// Get initial file modification time
-	stat, err := os.Stat(path)
-	if err != nil {
-		return nil, fmt.Errorf("failed to stat file: %w", err)
+	if err := config.MergeWithEnv(); err != nil {
+		return nil, fmt.Errorf("failed to merge with environment: %w", err)
 	}
 
 	watcher := &ConfigWatcher{
@@ -68,7 +73,9 @@ func NewConfigWatcher(path string, opts ...WatcherOption) (*ConfigWatcher, error
 
 	// Apply options
 	for _, opt := range opts {
-		opt(watcher)
+		if opt != nil {
+			opt(watcher)
+		}
 	}
 
 	if watcher.interval <= 0 {
@@ -80,12 +87,16 @@ func NewConfigWatcher(path string, opts ...WatcherOption) (*ConfigWatcher, error
 // Start starts watching the configuration file for changes.
 // It must be called at most once. Stop waits for the watch loop to exit.
 func (w *ConfigWatcher) Start(ctx context.Context) error {
-	if w.stopped.Load() {
+	w.mu.Lock()
+	if w.stopped {
+		w.mu.Unlock()
 		return fmt.Errorf("config watcher has been stopped")
 	}
 	if !w.started.CompareAndSwap(false, true) {
+		w.mu.Unlock()
 		return fmt.Errorf("config watcher already started")
 	}
+	w.mu.Unlock()
 	ticker := time.NewTicker(w.interval)
 	defer ticker.Stop()
 	defer close(w.doneCh)
@@ -97,10 +108,7 @@ func (w *ConfigWatcher) Start(ctx context.Context) error {
 		case <-w.stopCh:
 			return nil
 		case <-ticker.C:
-			if err := w.checkAndReload(); err != nil {
-				// Log error but continue watching
-				continue
-			}
+			w.poll()
 		}
 	}
 }
@@ -109,17 +117,34 @@ func (w *ConfigWatcher) Start(ctx context.Context) error {
 // Stop is terminal, including before Start, and may be called repeatedly.
 // Call it outside callbacks invoked by the watch loop.
 func (w *ConfigWatcher) Stop() {
-	w.stopped.Store(true)
-	w.stopOnce.Do(func() {
+	w.mu.Lock()
+	if !w.stopped {
+		w.stopped = true
 		close(w.stopCh)
-	})
-	if w.started.Load() {
+	}
+	started := w.started.Load()
+	w.mu.Unlock()
+	if started {
 		<-w.doneCh
 	}
 }
 
+// A slower watch-loop failure must not obscure a newer manual publication.
+func (w *ConfigWatcher) poll() {
+	w.mu.RLock()
+	version := w.lastMod
+	w.mu.RUnlock()
+	if err := w.checkAndReload(&version); err != nil {
+		w.mu.Lock()
+		if version.Equal(w.lastMod) {
+			w.lastErr = err
+		}
+		w.mu.Unlock()
+	}
+}
+
 // checkAndReload checks if the configuration file has changed and reloads it
-func (w *ConfigWatcher) checkAndReload() error {
+func (w *ConfigWatcher) checkAndReload(published *time.Time) error {
 	stat, err := os.Stat(w.path)
 	if err != nil {
 		return fmt.Errorf("failed to stat file: %w", err)
@@ -152,15 +177,38 @@ func (w *ConfigWatcher) checkAndReload() error {
 	}
 	w.config = newConfig
 	w.lastMod = modTime
+	if published != nil {
+		*published = modTime
+	}
+	w.lastErr = nil
 	callbacks := slices.Clone(w.onChange)
 	w.mu.Unlock()
 
-	// Call onChange callbacks
+	var failures []error
 	for _, fn := range callbacks {
-		fn(newConfig.clone())
+		if err := notifyChange(fn, newConfig.clone()); err != nil {
+			failures = append(failures, err)
+		}
 	}
+	return errors.Join(failures...)
+}
 
+func notifyChange(fn func(*ShardingConfig), cfg *ShardingConfig) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errors.New("configuration change callback panicked")
+		}
+	}()
+	fn(cfg)
 	return nil
+}
+
+// LastError reports the last watch-loop failure until the next publication.
+// Manual Reload returns its own errors directly.
+func (w *ConfigWatcher) LastError() error {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.lastErr
 }
 
 // Get returns a caller-owned snapshot of the current configuration.
@@ -176,7 +224,7 @@ func (w *ConfigWatcher) Get() *ShardingConfig {
 // Reload publishes a newer file version. Each modification time is published
 // once. Callbacks run outside the lock and may overlap across versions.
 func (w *ConfigWatcher) Reload() error {
-	return w.checkAndReload()
+	return w.checkAndReload(nil)
 }
 
 // AddOnChange registers a callback that receives its own configuration snapshot.
@@ -186,7 +234,9 @@ func (w *ConfigWatcher) Reload() error {
 func (w *ConfigWatcher) AddOnChange(fn func(*ShardingConfig)) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.onChange = append(w.onChange, fn)
+	if fn != nil {
+		w.onChange = append(w.onChange, fn)
+	}
 }
 
 // ConfigReloader manages hot reloading of sharding configuration
@@ -225,6 +275,9 @@ func (r *ConfigReloader) Get() *ShardingConfig {
 func (r *ConfigReloader) OnChange(fn func(*ShardingConfig)) {
 	r.watcher.AddOnChange(fn)
 }
+
+// LastError reports the last watch-loop failure. See ConfigWatcher.LastError.
+func (r *ConfigReloader) LastError() error { return r.watcher.LastError() }
 
 // Reload manually triggers a configuration reload
 func (r *ConfigReloader) Reload() error {

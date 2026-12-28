@@ -11,7 +11,7 @@ AI responses over HTTP: event serialization, the stream write lifecycle, and a
 ## Status
 
 `experimental surface` — APIs may change; parent family `x/ai` is experimental.
-See [`docs/EXTENSION_MATURITY.md`](../../../../EXTENSION_MATURITY.md).
+See [`docs/concepts/extension-maturity.md`](../../../../concepts/extension-maturity.md).
 
 ## Use this module when
 
@@ -39,3 +39,11 @@ go test -race -timeout 60s ./x/ai/sse/...
 go test -timeout 20s ./x/ai/sse/...
 go vet ./x/ai/sse/...
 ```
+
+## Keep-alive lifecycle
+
+Each stream owns one ticker. A nonpositive `SetKeepAliveInterval` suspends
+heartbeats and a positive interval resets the schedule. Cancellation stops
+background writes. Call `Close` before returning the response writer to HTTP.
+It waits for the loop to exit and returns any keep-alive write failure.
+A blocked transport write still needs a server-side write deadline.

@@ -3,13 +3,18 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"fmt"
+	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var (
@@ -17,6 +22,7 @@ var (
 		"README.md",
 		"README_CN.md",
 		"docs/start/getting-started.md",
+		"docs/start/getting-started_CN.md",
 		"docs/reference/canonical-style-guide.md",
 		"docs/modules/core/README.md",
 		"docs/start/adoption-path.md",
@@ -40,7 +46,10 @@ func run() error {
 		return err
 	}
 
-	tmp, err := os.MkdirTemp("", "plumego-doc-snippets.*")
+	if err := os.MkdirAll(".local", 0755); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(filepath.Join(root, ".local"), "plumego-doc-snippets.*")
 	if err != nil {
 		return err
 	}
@@ -50,7 +59,8 @@ func run() error {
 		return err
 	}
 
-	count, err := writePackageMainSnippets(tmp, root)
+	examples := make(map[string]string)
+	count, err := writePackageMainSnippets(tmp, root, examples)
 	if err != nil {
 		return err
 	}
@@ -65,7 +75,8 @@ func run() error {
 		return fmt.Errorf("no package-main Go documentation snippets found")
 	}
 
-	cmd := exec.Command("go", "test", "./...")
+	cmd := exec.Command("go", "build", "-o", filepath.Join(tmp, ".bin")+string(filepath.Separator), "./...")
+	cmd.Env = append(os.Environ(), "GOWORK=off")
 	cmd.Dir = tmp
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -73,7 +84,12 @@ func run() error {
 		return err
 	}
 
-	fmt.Printf("compiled %d Go documentation snippets\n", count)
+	for name, want := range examples {
+		if err := runExample(tmp, name, want); err != nil {
+			return err
+		}
+	}
+	fmt.Printf("compiled %d Go documentation snippets, verified %d outputs\n", count, len(examples))
 	return nil
 }
 
@@ -89,9 +105,60 @@ replace github.com/birdordev/plumego => %s
 	return os.WriteFile(filepath.Join(tmp, "go.mod"), []byte(content), 0o644)
 }
 
-func writePackageMainSnippets(tmp string, root string) (int, error) {
+func runExample(tmp, name, want string) error {
+	exe := filepath.Join(tmp, ".bin", name)
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe)
+	cmd.Dir = filepath.Join(tmp, name)
+	cmd.Env = []string{"HOME=" + cmd.Dir, "TMPDIR=" + cmd.Dir}
+	output, err := cmd.Output()
+	if ctx.Err() != nil {
+		return fmt.Errorf("%s: %w", name, ctx.Err())
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	if strings.TrimSpace(string(output)) != want {
+		return fmt.Errorf("%s: unexpected example output, want %q", name, want)
+	}
+	return nil
+}
+
+var outputLine = regexp.MustCompile(`(?m)^\s*// Output: ([^\n]+)$`)
+
+func writePackageMainSnippets(tmp string, root string, examples map[string]string) (int, error) {
 	total := 0
-	for _, doc := range docPaths {
+	constructors, err := extensionConstructors(root)
+	if err != nil {
+		return 0, err
+	}
+	docs := append([]string(nil), docPaths...)
+	for _, dir := range []string{"x", "docs/modules/x"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() && filepath.Ext(path) == ".md" {
+				rel, err := filepath.Rel(root, path)
+				if err != nil {
+					return err
+				}
+				docs = append(docs, rel)
+			}
+			return nil
+		})
+		if err != nil {
+			return 0, err
+		}
+	}
+	for _, doc := range docs {
+		if err := checkDocument(root, doc, constructors); err != nil {
+			return 0, err
+		}
 		blocks, err := goBlocks(filepath.Join(root, doc))
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -101,7 +168,7 @@ func writePackageMainSnippets(tmp string, root string) (int, error) {
 		}
 
 		snippetIndex := 0
-		id := sanitize(doc)
+		id := fmt.Sprintf("snippet-%d-%s", total, sanitize(doc))
 		for _, block := range blocks {
 			if !isPackageMain(block) {
 				continue
@@ -109,7 +176,11 @@ func writePackageMainSnippets(tmp string, root string) (int, error) {
 			snippetIndex++
 			total++
 
-			dir := filepath.Join(tmp, fmt.Sprintf("%s-%d", id, snippetIndex))
+			name := fmt.Sprintf("%s-%d", id, snippetIndex)
+			if m := outputLine.FindStringSubmatch(block); m != nil {
+				examples[name] = strings.TrimSpace(m[1])
+			}
+			dir := filepath.Join(tmp, name)
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				return 0, err
 			}
@@ -179,6 +250,9 @@ func goBlocks(path string) ([]string, error) {
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
+	if inGo {
+		return nil, fmt.Errorf("%s: unterminated Go fence", path)
+	}
 	return blocks, nil
 }
 
@@ -225,4 +299,46 @@ func sanitize(value string) string {
 		return "snippet"
 	}
 	return value
+}
+
+var localLink = regexp.MustCompile(`\]\(([^\s)]+)\)`)
+
+func checkDocument(root, doc string, constructors map[string]bool) error {
+	data, err := os.ReadFile(filepath.Join(root, doc))
+	if err != nil {
+		return err
+	}
+	fenced := false
+	for i, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			fenced = !fenced
+			continue
+		}
+		if fenced {
+			continue
+		}
+		if err := checkConstructors(doc, i+1, line, constructors); err != nil {
+			return err
+		}
+		for _, m := range localLink.FindAllStringSubmatch(line, -1) {
+			target, err := url.Parse(m[1])
+			if err != nil {
+				return fmt.Errorf("%s:%d: %w", doc, i+1, err)
+			}
+			if target.IsAbs() || target.Host != "" || target.Path == "" {
+				continue
+			}
+			rel := filepath.Join(filepath.Dir(doc), filepath.FromSlash(target.Path))
+			if strings.HasPrefix(target.Path, "/") {
+				rel = filepath.FromSlash(strings.TrimPrefix(target.Path, "/"))
+			}
+			if !filepath.IsLocal(rel) {
+				return fmt.Errorf("%s:%d: path outside repository: %s", doc, i+1, m[1])
+			}
+			if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
+				return fmt.Errorf("%s:%d: broken link %s: %w", doc, i+1, m[1], err)
+			}
+		}
+	}
+	return nil
 }

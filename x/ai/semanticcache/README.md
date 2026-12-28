@@ -42,6 +42,7 @@ package main
 
 import (
     "context"
+    "fmt"
     "time"
 
     "github.com/birdordev/plumego/x/ai/provider"
@@ -62,22 +63,26 @@ func main() {
     semanticCache := semanticcache.NewSemanticCache(generator, vectorStore, config)
 
     // 4. Wrap your provider
-    baseProvider := provider.NewClaudeProvider(apiKey)
-    cachingProvider := semanticcache.NewSemanticCachingProvider(
+    baseProvider := provider.NewMockProvider("offline")
+    cachingProvider, err := semanticcache.NewSemanticCachingProvider(
         baseProvider,
         semanticCache,
     )
 
-    // 5. Use it!
+    if err != nil { panic(err) }
+
+    // 5. Run without network credentials.
     req := &provider.CompletionRequest{
-        Model: "claude-3-sonnet",
+        Model: "mock-model",
         Messages: []provider.Message{
             provider.NewTextMessage(provider.RoleUser, "What is AI?"),
         },
     }
 
-    resp, _ := cachingProvider.Complete(ctx, req)
-    println(resp.GetText())
+    resp, err := cachingProvider.Complete(ctx, req)
+    if err != nil { panic(err) }
+    fmt.Println(resp.Model)
+    // Output: mock-model
 }
 ```
 
@@ -86,33 +91,17 @@ func main() {
 ```go
 exactCache := llmcache.NewMemoryCache(1*time.Hour, 1000)
 
-cachingProvider := semanticcache.NewSemanticCachingProvider(
+cachingProvider, err := semanticcache.NewSemanticCachingProvider(
     baseProvider,
     semanticCache,
     semanticcache.WithExactCache(exactCache),
 )
+if err != nil { return err }
 ```
 
 ### With Metrics
 
-```go
-metricsCollector := metrics.NewPrometheusCollector()
-
-instrumentedStore := semanticcache.NewInstrumentedVectorStore(
-    vectorStore,
-    metricsCollector,
-)
-
-instrumentedCache := semanticcache.NewInstrumentedSemanticCache(
-    semanticCache,
-    metricsCollector,
-)
-
-cachingProvider := semanticcache.NewSemanticCachingProvider(
-    baseProvider,
-    instrumentedCache,
-)
-```
+Wrap the vector store with `semanticcache.NewInstrumentedVectorStore(vectorStore, recorder)` before calling `NewSemanticCache`. Supply a `semanticcache.MetricRecorder` owned by your application.
 
 ## Configuration
 

@@ -32,17 +32,18 @@ type Scheduler struct {
 	stopCtx    context.Context
 	stopCancel context.CancelFunc
 
-	workerCount  int
-	workCh       chan *runRequest
-	logger       log.StructuredLogger
-	panicHandler func(context.Context, JobID, any)
-	clock        Clock
-	store        Store
-	registry     map[string]TaskFunc
-	metricsSink  MetricsSink
-	backpressure BackpressureConfig
-	rngMu        sync.Mutex
-	rng          *rand.Rand
+	workerCount   int
+	workCh        chan *runRequest
+	logger        log.StructuredLogger
+	panicHandler  func(context.Context, JobID, any)
+	clock         Clock
+	store         Store
+	requiredStore bool
+	registry      map[string]TaskFunc
+	metricsSink   MetricsSink
+	backpressure  BackpressureConfig
+	rngMu         sync.Mutex
+	rng           *rand.Rand
 
 	// dependents tracks which jobs depend on each job (reverse mapping)
 	// Key: dependency JobID, Value: slice of dependent JobIDs
@@ -115,7 +116,14 @@ func WithClock(clock Clock) Option {
 func WithStore(store Store) Option {
 	return func(s *Scheduler) {
 		s.store = store
+		s.requiredStore = false
 	}
+}
+
+// WithRequiredStore requires successful storage before a named delay job can
+// become runnable. Cron jobs remain local. The last store option wins.
+func WithRequiredStore(store Store) Option {
+	return func(s *Scheduler) { s.store = store; s.requiredStore = true }
 }
 
 // WithBackpressure configures the backpressure behavior when the work queue is full.

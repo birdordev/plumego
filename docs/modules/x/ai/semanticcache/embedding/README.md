@@ -11,7 +11,7 @@ semantic cache. Adapters use `net/http` directly and are offline-testable.
 ## Status
 
 `experimental surface` — APIs may change; parent family `x/ai` is experimental.
-See [`docs/EXTENSION_MATURITY.md`](../../../../../EXTENSION_MATURITY.md).
+See [`docs/concepts/extension-maturity.md`](../../../../../concepts/extension-maturity.md).
 
 ## Use this module when
 

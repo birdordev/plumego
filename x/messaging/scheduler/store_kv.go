@@ -35,7 +35,7 @@ func (k *KVStore) Save(job StoredJob) error {
 		return errInvalidStoredJob
 	}
 	if k == nil || k.kv == nil {
-		return nil
+		return ErrStoreUnavailable
 	}
 	payload, err := json.Marshal(job)
 	if err != nil {
@@ -46,7 +46,7 @@ func (k *KVStore) Save(job StoredJob) error {
 
 func (k *KVStore) Delete(id JobID) error {
 	if k == nil || k.kv == nil {
-		return nil
+		return ErrStoreUnavailable
 	}
 	return k.kv.Delete(k.prefix + string(id))
 }
@@ -55,7 +55,7 @@ func (k *KVStore) Delete(id JobID) error {
 // or matched to their storage key.
 func (k *KVStore) List() ([]StoredJob, error) {
 	if k == nil || k.kv == nil {
-		return nil, nil
+		return nil, ErrStoreUnavailable
 	}
 	keys, err := k.kv.KeysContext(context.Background())
 	if err != nil {

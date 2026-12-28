@@ -14,13 +14,25 @@ func NewMemoryStore() *MemoryStore {
 }
 
 func (m *MemoryStore) Save(job StoredJob) error {
+	if m == nil {
+		return ErrStoreUnavailable
+	}
+	if job.ID == "" {
+		return errInvalidStoredJob
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.jobs == nil {
+		m.jobs = make(map[JobID]StoredJob)
+	}
 	m.jobs[job.ID] = cloneStoredJob(job)
 	return nil
 }
 
 func (m *MemoryStore) Delete(id JobID) error {
+	if m == nil {
+		return ErrStoreUnavailable
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.jobs, id)
@@ -28,6 +40,9 @@ func (m *MemoryStore) Delete(id JobID) error {
 }
 
 func (m *MemoryStore) List() ([]StoredJob, error) {
+	if m == nil {
+		return nil, ErrStoreUnavailable
+	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]StoredJob, 0, len(m.jobs))

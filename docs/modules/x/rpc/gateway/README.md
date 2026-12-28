@@ -11,7 +11,7 @@ a `net/http` handler while keeping the target gRPC address explicit.
 ## Status
 
 `experimental surface` — APIs may change; parent family `x/rpc` is experimental.
-See [`docs/EXTENSION_MATURITY.md`](../../../../EXTENSION_MATURITY.md).
+See [`docs/concepts/extension-maturity.md`](../../../../concepts/extension-maturity.md).
 
 ## Use this module when
 

@@ -11,7 +11,7 @@ IPC) — with tag helpers.
 ## Status
 
 `beta surface` — production-ready with caveats; parent family `x/observability`
-is beta. See [`docs/EXTENSION_MATURITY.md`](../../../../EXTENSION_MATURITY.md).
+is beta. See [`docs/concepts/extension-maturity.md`](../../../../concepts/extension-maturity.md).
 
 ## Use this module when
 

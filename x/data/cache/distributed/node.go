@@ -152,12 +152,12 @@ type HealthChecker struct {
 	nodes           map[string]CacheNode
 	checkInterval   time.Duration
 	checkTimeout    time.Duration
-	stopChan        chan struct{}
+	ctx             context.Context
+	cancel          context.CancelFunc
 	wg              sync.WaitGroup
 	failureCallback func(nodeID string, err error)
 	probe           HealthProbe
-	startOnce       sync.Once
-	stopOnce        sync.Once
+	started         bool
 }
 
 // HealthCheckerConfig configures the health checker
@@ -190,11 +190,13 @@ func NewHealthChecker(config *HealthCheckerConfig) *HealthChecker {
 		normalized.Probe = config.Probe
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
 	return &HealthChecker{
 		nodes:           make(map[string]CacheNode),
 		checkInterval:   normalized.CheckInterval,
 		checkTimeout:    normalized.CheckTimeout,
-		stopChan:        make(chan struct{}),
+		ctx:             ctx,
+		cancel:          cancel,
 		failureCallback: normalized.FailureCallback,
 		probe:           normalized.Probe,
 	}
@@ -229,24 +231,26 @@ func (hc *HealthChecker) RemoveNode(nodeID string) {
 
 // Start starts the health checker
 func (hc *HealthChecker) Start() {
-	hc.startOnce.Do(func() {
-		hc.wg.Add(1)
-		go hc.checkLoop()
-	})
+	hc.mu.Lock()
+	defer hc.mu.Unlock()
+	if hc.started || hc.ctx.Err() != nil {
+		return
+	}
+	hc.started = true
+	hc.wg.Go(hc.checkLoop)
 }
 
-// Stop stops the health checker
+// Stop permanently cancels probes and waits for the loop to finish.
+// Call from outside the probe and failure callback.
 func (hc *HealthChecker) Stop() {
-	hc.stopOnce.Do(func() {
-		close(hc.stopChan)
-	})
+	hc.mu.Lock()
+	hc.cancel()
+	hc.mu.Unlock()
 	hc.wg.Wait()
 }
 
 // checkLoop periodically checks node health
 func (hc *HealthChecker) checkLoop() {
-	defer hc.wg.Done()
-
 	ticker := time.NewTicker(hc.checkInterval)
 	defer ticker.Stop()
 
@@ -254,7 +258,7 @@ func (hc *HealthChecker) checkLoop() {
 		select {
 		case <-ticker.C:
 			hc.checkAllNodes()
-		case <-hc.stopChan:
+		case <-hc.ctx.Done():
 			return
 		}
 	}
@@ -270,16 +274,25 @@ func (hc *HealthChecker) checkAllNodes() {
 	hc.mu.RUnlock()
 
 	for _, node := range nodes {
+		if hc.ctx.Err() != nil {
+			return
+		}
 		hc.checkNode(node)
 	}
 }
 
 // checkNode checks the health of a single node
 func (hc *HealthChecker) checkNode(node CacheNode) {
-	ctx, cancel := context.WithTimeout(context.Background(), hc.checkTimeout)
+	ctx, cancel := context.WithTimeout(hc.ctx, hc.checkTimeout)
 	defer cancel()
 
 	err := hc.probeNode(ctx, node)
+	if hc.ctx.Err() != nil {
+		return
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
 
 	if err != nil {
 		// Node is unhealthy
@@ -302,13 +315,18 @@ func (hc *HealthChecker) callFailureCallback(nodeID string, err error) {
 	hc.failureCallback(nodeID, err)
 }
 
-func (hc *HealthChecker) probeNode(ctx context.Context, node CacheNode) error {
+func (hc *HealthChecker) probeNode(ctx context.Context, node CacheNode) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errors.New("cache health probe panicked")
+		}
+	}()
 	if hc.probe != nil {
 		return hc.probe(ctx, node)
 	}
 
 	// Try to check if a test key exists (lightweight operation).
-	_, err := node.Cache().Exists(ctx, "__health_check__")
+	_, err = node.Cache().Exists(ctx, "__health_check__")
 	return err
 }
 

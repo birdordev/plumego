@@ -11,7 +11,7 @@ and method/status overrides, composable into transform chains.
 ## Status
 
 `beta surface` — production-ready with caveats; parent family `x/gateway` is
-beta. See [`docs/EXTENSION_MATURITY.md`](../../../../EXTENSION_MATURITY.md).
+beta. See [`docs/concepts/extension-maturity.md`](../../../../concepts/extension-maturity.md).
 
 ## Use this module when
 

@@ -61,3 +61,22 @@ can be removed with `PruneTerminalJobs`.
 go test -race -timeout 60s ./x/messaging/scheduler/...
 go vet ./x/messaging/scheduler/...
 ```
+
+## Persistence and recovery
+
+Use `WithStore(store)` for best-effort admission of new delay jobs. A failed
+save leaves the new job runnable in memory and emits a diagnostic when a logger
+is configured. For mandatory writes use `WithRequiredStore(store)`. Supply a
+nonempty `WithTaskName` for every delay job and register the corresponding
+handler with `RegisterTask` before starting recovery. Missing storage returns
+`ErrStoreUnavailable`. Cron jobs remain local. The last store option wins.
+
+Both modes reject a failed replacement before changing local jobs or notifying
+dependents. Implement `Save` as an atomic upsert by ID. Recovery reads records
+without writing them back and keeps an already registered job with the same ID.
+Successful storage admission does not guarantee exactly-once execution.
+
+Group and tag cancellation counts describe local cancellations. Background
+cleanup retries a failed delete once and reports persistent failures through
+the logger. Retry an individual `Cancel` until it succeeds before pruning or
+restarting, since an undeleted record may be restored.

@@ -68,7 +68,7 @@ implicit replay on a reused connection.
 ## Current test coverage
 
 - `newBackendCircuitBreaker`: nil-config defaults (closed state), explicit config, Trip/Reset lifecycle
-- `NewGateway`, `NewGatewayE`, `NewGatewayBackendPool` (valid URLs, invalid URL error), `NewGatewayProtocolRegistry`
+- `NewGateway`, `NewGatewayBackendPool` (valid URLs, invalid URL error), `NewGatewayProtocolRegistry`
 - `RegisterRoute`: valid wiring (route reachable), nil router error, blank path error, nil handler error
 - `RegisterProxy`: valid proxy wiring with live test server, nil router error, blank path error
 - balancer, backend, health, proxy, rewrite, transform, cache, and protocolmw subpackages each have dedicated test files
@@ -102,9 +102,8 @@ backend selection remains caller-owned and must not become a gateway default.
 
 - keep gateway behavior explicit and adapter-local
 - use `x/gateway` as the only app-facing entrypoint for edge transport work
-- use `NewGatewayE` or `RegisterProxy` for dynamic or user-provided gateway
-  configuration so invalid targets return errors instead of panicking; reserve
-  `NewGateway` for panic-compatible static wiring
+- handle configuration errors from `NewGateway` or `RegisterProxy`
+- `Backend.SetCircuitBreaker` can replace or clear a breaker during requests. Each `Execute` call uses one snapshot and releases the backend lock before calling the breaker.
 - route reusable resource-interface work to `x/rest`
 - protocol middleware default error responses use stable codes and safe stage details; raw adapter, transform, executor, encoder, and read errors remain available only to caller-provided error hooks
 

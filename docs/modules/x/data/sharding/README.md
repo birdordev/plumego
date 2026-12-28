@@ -48,3 +48,7 @@ query rewriting, configurable routing strategies, and cross-shard query policies
 go test -race -timeout 60s ./x/data/sharding/...
 go vet ./x/data/sharding/...
 ```
+
+List strategies copy their input map. Use `AddMapping` and `RemoveMapping`
+for live changes. Nil or non-comparable keys are ignored by the mutators and
+rejected by `Shard`. See [configuration and reload behavior](../../../../../x/data/sharding/config/README.md).

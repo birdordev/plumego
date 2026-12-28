@@ -289,7 +289,7 @@ Eighth-pass stabilization evidence is recorded in
 - keep topology decisions in this layer, not in stable store
 - keep feature-specific cache behavior in this layer, not in stable store
 - keep provider-specific logic isolated to sub-packages
-- prefer `distributed.NewE` when constructing distributed caches from dynamic
+- prefer `distributed.NewWithConfig` when constructing distributed caches from dynamic
   node sets so duplicate or invalid nodes are reported explicitly
 - treat distributed counter/appender operations as primary-node mutations only;
   replicated configurations should fail closed unless a true cross-node atomic
@@ -306,3 +306,11 @@ Eighth-pass stabilization evidence is recorded in
 - keep provider-specific client logic (Redis, future backends) isolated to their sub-packages; do not let provider details leak through the `store/cache.Cache` interface
 - tenant-aware cache scoping belongs in `x/tenant/store/cache`; do not add tenant logic to `x/data/cache`
 - do not add feature-specific ranked-data or leaderboard logic to stable `store/cache`; keep it in `x/data/cache/leaderboard`
+
+### Distributed health checks
+
+`HealthChecker.Stop` is terminal and safe to race with `Start`. It cancels
+in-flight probes and waits for the loop. Probes must honor their context.
+Shutdown cancellation leaves node health unchanged. A probe panic marks the
+node unhealthy and supplies a fixed error to the failure callback. Both hooks
+run on the check loop, so initiate shutdown outside them.

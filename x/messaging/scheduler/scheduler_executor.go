@@ -40,8 +40,15 @@ func (s *Scheduler) deleteTerminalJobLocked(j *job) error {
 	if s.store == nil || j.kind != jobKindDelay || j.options.TaskName == "" || s.jobs[j.id] != j {
 		return nil
 	}
-	if err := s.store.Delete(j.id); err != nil {
-		if retryErr := s.store.Delete(j.id); retryErr != nil {
+	return s.deleteWithRetryLocked(j.id)
+}
+
+func (s *Scheduler) deleteWithRetryLocked(id JobID) error {
+	if s.store == nil {
+		return nil
+	}
+	if err := s.store.Delete(id); err != nil {
+		if retryErr := s.store.Delete(id); retryErr != nil {
 			return errors.Join(err, retryErr)
 		}
 	}
@@ -76,11 +83,13 @@ func (s *Scheduler) loadPersisted() {
 	var ready []*pendingJob
 	waiting := make(map[JobID][]*pendingJob)
 	for _, item := range stored {
-		if item.TaskName == "" {
+		if item.ID == "" || item.TaskName == "" || item.RunAt.IsZero() || (item.Kind != "" && item.Kind != "delay") {
+			s.reportRestoreFailure(item, errInvalidStoredJob)
 			continue
 		}
 		task := s.lookupTask(item.TaskName)
 		if task == nil {
+			s.reportRestoreFailure(item, ErrTaskNil)
 			continue
 		}
 		job := &pendingJob{item: item, task: task}
@@ -100,7 +109,7 @@ func (s *Scheduler) loadPersisted() {
 		job := ready[i]
 		item := job.item
 		opts := append(s.buildLoadOpts(item), WithDependsOn(item.DependencyPolicy, item.Dependencies...))
-		if _, err := s.Schedule(item.ID, item.RunAt, job.task, opts...); err != nil {
+		if _, err := s.addJob(item.ID, jobKindDelay, job.task, CronSpec{}, item.RunAt, true, opts...); err != nil {
 			s.reportRestoreFailure(item, err)
 			continue
 		}
@@ -136,7 +145,6 @@ func (s *Scheduler) buildLoadOpts(item StoredJob) []JobOption {
 		WithGroup(item.Group),
 		WithTags(item.Tags...),
 		WithTaskName(item.TaskName),
-		ReplaceExisting(),
 	}
 }
 
@@ -249,10 +257,17 @@ func (s *Scheduler) wakeScheduler() {
 
 // cancelJobLocked cancels a single job. Must be called with s.mu held.
 func (s *Scheduler) cancelJobLocked(id JobID, j *job, failures *[]terminalCleanupFailure) {
-	s.setJobCanceledLocked(j)
-	if s.store != nil {
-		_ = s.store.Delete(id)
+	if err := s.deleteWithRetryLocked(id); err != nil {
+		*failures = append(*failures, terminalCleanupFailure{id, err})
 	}
+	s.cancelLocalLocked(id, j, failures)
+}
+
+func (s *Scheduler) cancelLocalLocked(id JobID, j *job, failures *[]terminalCleanupFailure) {
+	if j.canceled.Load() {
+		return
+	}
+	s.setJobCanceledLocked(j)
 	s.finishJobCancellationLocked(id, j, failures)
 }
 

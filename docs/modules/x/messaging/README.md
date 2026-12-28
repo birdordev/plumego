@@ -52,7 +52,7 @@
 - app-facing and admin HTTP success responses use `contract.WriteResponse`; direct JSON writes are reserved for non-JSON streaming surfaces outside this family
 - app-facing HTTP success payloads should use local typed DTOs instead of one-off maps
 - HTTP error responses expose stable contract codes and user-safe messages; provider, broker, scheduler, and store errors must not be written with raw `err.Error()` text
-- SMS metrics exporters should use `NewSMSPrometheusExporterE` when nil metric source wiring must be handled as an error; `NewSMSPrometheusExporter` preserves legacy panic behavior
+- Check the error returned by `NewSMSPrometheusExporter` before registering the exporter.
 
 ## Subordinate packages
 
@@ -172,8 +172,7 @@ Webhook verification must fail closed. Secrets, tokens, signatures, and HMAC
 keys must not be logged or returned in error messages. Delivery retry state must
 remain instance-scoped.
 
-Use `ConfigFromReaderE` when constructing outbound config from a reader that
-may be nil; `ConfigFromReader` is retained as the panic-compatible wrapper.
+Handle `ErrNilValueReader` from `ConfigFromReader` if the reader can be nil.
 Outbound `enabled` query filters accept only `true`, `false`, `1`, or `0`; other
 values fail with a structured validation error.
 

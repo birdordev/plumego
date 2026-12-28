@@ -458,7 +458,7 @@ func (r *ShardingRuleConfig) Validate() error {
 
 // LoadFromJSON loads configuration from JSON bytes
 func LoadFromJSON(data []byte) (*ShardingConfig, error) {
-	var config ShardingConfig
+	config := DefaultConfig()
 	if err := json.Unmarshal(data, &config); err != nil {
 		return nil, fmt.Errorf("failed to parse JSON: %w", err)
 	}
@@ -481,8 +481,17 @@ func LoadFromJSONFile(path string) (*ShardingConfig, error) {
 }
 
 // MergeWithEnv merges configuration with environment variables
-// Environment variables override config file values
+// Environment overrides are committed together after validation.
 func (c *ShardingConfig) MergeWithEnv() error {
+	next := *c
+	if err := next.applyEnv(); err != nil {
+		return err
+	}
+	*c = next
+	return nil
+}
+
+func (c *ShardingConfig) applyEnv() error {
 	// Override top-level config
 	if val := os.Getenv("DB_SHARD_CROSS_SHARD_POLICY"); val != "" {
 		c.CrossShardPolicy = val

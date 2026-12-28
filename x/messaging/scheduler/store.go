@@ -2,10 +2,10 @@ package scheduler
 
 import "time"
 
-// Store persists scheduled jobs on a best-effort basis. A save failure leaves
-// the job scheduled in memory and is reported through the configured logger.
-// The job may be unavailable for restoration after a restart.
+// Store persists named delay jobs. WithStore keeps new jobs in memory on
+// save failure. WithRequiredStore rejects them. Both reject failed replacements.
 type Store interface {
+	// Save upserts by ID. Implementations should preserve the prior record on error.
 	Save(job StoredJob) error
 	// Delete removes a persisted job. Cancel may retry deletion after an error.
 	// Terminal execution cleanup retries once immediately. If both attempts

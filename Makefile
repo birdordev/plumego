@@ -248,3 +248,9 @@ quality-check: ## Reject new complexity and enforce extension limits
 
 quality-report: ## Write advisory Go review candidates to .local/quality/quality-report.json
 	@$(call save_report,$(call check_tool,checks/quality-report) $(QUALITY_FLAGS) -baseline specs/extension-complexity.json core router contract middleware security store health log metrics cmd/plumego x,quality) > /dev/null
+
+.PHONY: extension-soak
+SOAK_DURATION ?= 5m
+SOAK_TIMEOUT ?= 10m
+extension-soak: ## Measure retained heap and goroutines across extension lifecycle cycles
+	go test -count=1 -timeout "$(SOAK_TIMEOUT)" -v ./internal/tools/extension-soak -args -soak="$(SOAK_DURATION)"

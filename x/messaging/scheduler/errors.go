@@ -5,6 +5,9 @@ import "errors"
 // Sentinel errors for the scheduler package.
 // Use errors.Is() for comparison.
 var (
+	// ErrStoreUnavailable indicates that a required storage backend is missing.
+	ErrStoreUnavailable = errors.New("scheduler: store unavailable")
+
 	// ErrSchedulerClosed indicates the scheduler has been stopped.
 	ErrSchedulerClosed = errors.New("scheduler: closed")
 

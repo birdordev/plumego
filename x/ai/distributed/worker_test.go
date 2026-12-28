@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -590,5 +591,166 @@ func TestStepExecutorSkipsCanceledTask(t *testing.T) {
 	cancel()
 	if _, _, err := e.ExecuteTask(ctx, &WorkflowTask{StepName: "work"}); calls != 0 || !errors.Is(err, context.Canceled) {
 		t.Errorf("calls=%d err=%v", calls, err)
+	}
+}
+
+func TestScaleSubscriptionsFollowPoolLifetime(t *testing.T) {
+	var subscriptions []context.Context
+	q := lifecycleQueue{subscribe: func(ctx context.Context) error { subscriptions = append(subscriptions, ctx); return nil }}
+	lifetime, stop := context.WithCancel(t.Context())
+	defer stop()
+	pool := NewWorkerPool(q, nil, PoolConfig{WorkerCount: 1})
+	if err := pool.Start(lifetime); err != nil {
+		t.Fatal(err)
+	}
+	op, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := pool.Scale(op, 3); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	for _, sub := range subscriptions {
+		if sub.Err() != nil {
+			t.Fatal("scale context escaped")
+		}
+	}
+	if err := pool.Scale(op, 1); !errors.Is(err, context.Canceled) || pool.WorkerCount() != 3 {
+		t.Fatalf("canceled scale: %v", err)
+	}
+	if err := pool.Scale(t.Context(), 2); err != nil || subscriptions[2].Err() == nil {
+		t.Fatalf("shrink: %v", err)
+	}
+	stop()
+	if pool.IsRunning() {
+		t.Fatal("pool active after cancellation")
+	}
+	for _, sub := range subscriptions {
+		if sub.Err() == nil {
+			t.Fatal("subscription outlived pool")
+		}
+	}
+	if err := pool.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWorkerCancelDuringSubscription(t *testing.T) {
+	entered := make(chan struct{})
+	q := lifecycleQueue{subscribe: func(ctx context.Context) error { close(entered); <-ctx.Done(); return nil }}
+	w := NewWorker(q, nil, WorkerConfig{})
+	done := make(chan error, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() { done <- w.Start(ctx) }()
+	<-entered
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) || w.IsRunning() {
+		t.Fatalf("start result: %v", err)
+	}
+	if err := NewWorker(nil, nil, WorkerConfig{}).Start(t.Context()); err == nil {
+		t.Fatal("missing queue accepted")
+	}
+}
+
+type dispatchQueue struct {
+	TaskQueue
+	handler TaskHandler
+}
+
+func (q *dispatchQueue) Subscribe(_ context.Context, _ string, handler TaskHandler) error {
+	q.handler = handler
+	return nil
+}
+
+func TestWorkerConcurrencyAndShutdown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		entered := make(chan struct{}, 3)
+		executor := NewStepExecutor(nil)
+		executor.RegisterStep("work", engineTestStep(func(ctx context.Context, _ *orchestration.Workflow) (*orchestration.AgentResult, error) {
+			entered <- struct{}{}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}))
+		queue := &dispatchQueue{}
+		w := NewWorker(queue, executor, WorkerConfig{Concurrency: 1})
+		if err := w.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		results := make(chan error, 3)
+		call := func(ctx context.Context) {
+			_, err := queue.handler(ctx, &WorkflowTask{StepName: "work"})
+			results <- err
+		}
+		go call(t.Context())
+		<-entered
+		op, cancel := context.WithCancel(t.Context())
+		go call(op)
+		synctest.Wait()
+		cancel()
+		if err := <-results; !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		go call(t.Context())
+		synctest.Wait()
+		if len(entered) != 0 {
+			t.Fatal("worker exceeded its configured concurrency")
+		}
+		if err := w.Stop(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := <-results; !errors.Is(err, context.Canceled) {
+				t.Fatalf("stop: %v", err)
+			}
+		}
+		call(t.Context())
+		if err := <-results; !errors.Is(err, context.Canceled) || len(entered) != 0 {
+			t.Fatal("late dispatch entered a stopped worker")
+		}
+	})
+}
+
+func TestWorkerRecoversAdapterAndStepPanics(t *testing.T) {
+	attempts := 0
+	pool := NewWorkerPool(lifecycleQueue{subscribe: func(context.Context) error {
+		attempts++
+		if attempts == 1 {
+			panic("private adapter details")
+		}
+		return nil
+	}}, nil, PoolConfig{WorkerCount: 1})
+	if err := pool.Start(t.Context()); err == nil || strings.Contains(err.Error(), "private") || pool.IsRunning() {
+		t.Fatalf("failed registration: %v", err)
+	}
+	if err := pool.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.Stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	q := &dispatchQueue{}
+	executor := NewStepExecutor(nil)
+	executor.RegisterStep("test", engineTestStep(func(context.Context, *orchestration.Workflow) (*orchestration.AgentResult, error) {
+		panic("private step details")
+	}))
+	w := NewWorker(q, executor, WorkerConfig{Concurrency: 1})
+	if err := w.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := w.Stop(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	task := &WorkflowTask{ID: "demo", StepName: "test"}
+	result, err := q.handler(t.Context(), task)
+	if err == nil || strings.Contains(err.Error(), "private") || result == nil || result.Error != "workflow task failed" {
+		t.Fatalf("panic result: %v %v", result, err)
+	}
+	executor.RegisterStep("test", engineTestStep(func(context.Context, *orchestration.Workflow) (*orchestration.AgentResult, error) {
+		return &orchestration.AgentResult{Output: "ok"}, nil
+	}))
+	if result, err := q.handler(t.Context(), task); err != nil || result.AgentResult.Output != "ok" {
+		t.Fatalf("slot leaked: %v %v", result, err)
 	}
 }

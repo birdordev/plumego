@@ -84,6 +84,16 @@ previous run has exited.
 
 Register the steps that the queue can dispatch. The caller owns the returned
 pool and should handle the error from `pool.Stop(ctx)` at shutdown.
+Pass a service-lifetime context to `Start`. Expansion uses the `Scale` context
+only during registration. All committed subscriptions follow the service
+lifetime. Canceling it makes `IsRunning` false. Call `Stop` to release pool
+references before restarting. The adapter owns handler draining and external
+heartbeats. The worker validates the heartbeat interval but sends no heartbeats.
+Each worker admits up to `Concurrency` tasks at once (default 4). Dispatches
+wait for a slot until their context or the subscription is canceled. Steps
+must honor cancellation for prompt shutdown. Subscription and step panics
+produce fixed errors. Task result error text is generic. Inspect the returned
+Go error locally when handling a failed dispatch.
 
 ```go
 import (

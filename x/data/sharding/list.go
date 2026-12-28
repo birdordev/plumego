@@ -2,6 +2,8 @@ package sharding
 
 import (
 	"fmt"
+	"maps"
+	"reflect"
 	"sync"
 )
 
@@ -45,10 +47,7 @@ type ListStrategy struct {
 //	    "JP": 3,
 //	})
 func NewListStrategy(mapping map[any]int) *ListStrategy {
-	return &ListStrategy{
-		mapping:      mapping,
-		defaultShard: -1, // No default shard
-	}
+	return NewListStrategyWithDefault(mapping, -1)
 }
 
 // NewListStrategyWithDefault creates a list strategy with a default shard
@@ -62,7 +61,7 @@ func NewListStrategy(mapping map[any]int) *ListStrategy {
 //	}, 2)  // All other countries go to shard 2
 func NewListStrategyWithDefault(mapping map[any]int, defaultShard int) *ListStrategy {
 	return &ListStrategy{
-		mapping:      mapping,
+		mapping:      maps.Clone(mapping),
 		defaultShard: defaultShard,
 	}
 }
@@ -81,6 +80,9 @@ func (l *ListStrategy) Shard(key any, numShards int) (int, error) {
 		return 0, err
 	}
 
+	if !reflect.ValueOf(key).Comparable() {
+		return 0, ErrInvalidShardKey
+	}
 	l.mu.RLock()
 	shardIdx, exists := l.mapping[key]
 	defaultShard := l.defaultShard
@@ -130,10 +132,16 @@ func (l *ListStrategy) Name() string {
 }
 
 // AddMapping adds or updates a key-to-shard mapping.
-// This is useful for dynamically updating the strategy configuration.
+// Nil and non-comparable keys are ignored. Shard rejects these keys.
 func (l *ListStrategy) AddMapping(key any, shard int) {
+	if key == nil || !reflect.ValueOf(key).Comparable() {
+		return
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.mapping == nil {
+		l.mapping = make(map[any]int)
+	}
 	l.mapping[key] = shard
 }
 
@@ -143,7 +151,9 @@ func (l *ListStrategy) AddMapping(key any, shard int) {
 func (l *ListStrategy) RemoveMapping(key any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.mapping, key)
+	if key != nil && reflect.ValueOf(key).Comparable() {
+		delete(l.mapping, key)
+	}
 }
 
 // GetMapping returns the current key-to-shard mappings.

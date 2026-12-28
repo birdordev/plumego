@@ -22,7 +22,7 @@ func (s *Scheduler) AddCron(id JobID, spec string, task TaskFunc, opts ...JobOpt
 	if err != nil {
 		return "", err
 	}
-	return s.addJob(id, jobKindCron, task, parsed, time.Time{}, opts...)
+	return s.addJob(id, jobKindCron, task, parsed, time.Time{}, false, opts...)
 }
 
 // AddCronWithLocation registers a cron job with a specific timezone.
@@ -37,7 +37,7 @@ func (s *Scheduler) AddCronWithLocation(id JobID, spec string, task TaskFunc, lo
 	if err != nil {
 		return "", err
 	}
-	return s.addJob(id, jobKindCron, task, parsed, time.Time{}, opts...)
+	return s.addJob(id, jobKindCron, task, parsed, time.Time{}, false, opts...)
 }
 
 // Schedule registers a job to run at a specific time.
@@ -46,7 +46,7 @@ func (s *Scheduler) Schedule(id JobID, runAt time.Time, task TaskFunc, opts ...J
 	if runAt.IsZero() {
 		return "", ErrRunAtRequired
 	}
-	return s.addJob(id, jobKindDelay, task, CronSpec{}, runAt, opts...)
+	return s.addJob(id, jobKindDelay, task, CronSpec{}, runAt, false, opts...)
 }
 
 // Delay registers a job to run after the specified delay.
@@ -304,7 +304,7 @@ func hasAllTags(jobTags, required []string) bool {
 	return true
 }
 
-func (s *Scheduler) addJob(id JobID, kind jobKind, task TaskFunc, spec CronSpec, runAt time.Time, opts ...JobOption) (JobID, error) {
+func (s *Scheduler) addJob(id JobID, kind jobKind, task TaskFunc, spec CronSpec, runAt time.Time, restoring bool, opts ...JobOption) (JobID, error) {
 	if task == nil {
 		return "", ErrTaskNil
 	}
@@ -331,11 +331,39 @@ func (s *Scheduler) addJob(id JobID, kind jobKind, task TaskFunc, spec CronSpec,
 	var existing *job
 	if current, exists := s.jobs[id]; exists {
 		existing = current
+		// A List snapshot can predate a concurrent registration or cancellation.
+		if restoring {
+			return id, nil
+		}
 		if !jobOpts.Replace && !existing.canceled.Load() {
 			return "", ErrJobExists
 		}
 	}
 
+	j, err := s.prepareJobLocked(id, kind, task, spec, runAt, jobOpts)
+	if err != nil {
+		return "", err
+	}
+
+	if err := s.validateDependenciesLocked(id, jobOpts.Dependencies); err != nil {
+		return "", err
+	}
+	if !restoring {
+		persistErr = s.prepareStorageLocked(j, existing)
+		if persistErr != nil && (s.requiredStore || existing != nil) {
+			return "", persistErr
+		}
+	}
+	if existing != nil {
+		s.cancelLocalLocked(id, existing, &failures)
+	}
+	s.jobs[id] = j
+
+	s.indexJobLocked(j)
+	return id, nil
+}
+
+func (s *Scheduler) prepareJobLocked(id JobID, kind jobKind, task TaskFunc, spec CronSpec, runAt time.Time, jobOpts JobOptions) (*job, error) {
 	j := &job{
 		id:          id,
 		kind:        kind,
@@ -348,7 +376,7 @@ func (s *Scheduler) addJob(id JobID, kind jobKind, task TaskFunc, spec CronSpec,
 	if kind == jobKindCron {
 		j.runAt = spec.Next(s.clock.Now())
 		if j.runAt.IsZero() {
-			return "", fmt.Errorf("%w: spec %q yields no future run time", ErrInvalidCronExpr, spec.Expr())
+			return nil, fmt.Errorf("%w: spec %q yields no future run time", ErrInvalidCronExpr, spec.Expr())
 		}
 		j.cronExpr = spec.Expr()
 	}
@@ -357,19 +385,11 @@ func (s *Scheduler) addJob(id JobID, kind jobKind, task TaskFunc, spec CronSpec,
 	}
 	j.paused.Store(jobOpts.Paused)
 	s.setJobStateLocked(j, JobStateQueued)
+	return j, nil
+}
 
-	if err := s.validateDependenciesLocked(id, jobOpts.Dependencies); err != nil {
-		return "", err
-	}
-	if existing != nil {
-		// Use cancelJobLocked to ensure full cleanup: dependency maps,
-		// dependents reverse-index, and the persistence store are all
-		// cleared before the replacement job is registered.
-		s.cancelJobLocked(id, existing, &failures)
-	}
-
-	s.jobs[id] = j
-
+func (s *Scheduler) indexJobLocked(j *job) {
+	jobOpts, id := j.options, j.id
 	// Build dependents map (reverse mapping)
 	for _, depID := range jobOpts.Dependencies {
 		s.dependents[depID] = append(s.dependents[depID], id)
@@ -384,9 +404,26 @@ func (s *Scheduler) addJob(id JobID, kind jobKind, task TaskFunc, spec CronSpec,
 			})
 		}
 	}
+}
 
-	persistErr = s.persistJobLocked(j)
-	return id, nil
+// Save replaces a record by ID. Deleting the old record first would lose it
+// if Save failed. Converting to a local job must remove its durable predecessor.
+func (s *Scheduler) prepareStorageLocked(j, existing *job) error {
+	if j.kind == jobKindDelay {
+		if s.requiredStore && s.store == nil {
+			return ErrStoreUnavailable
+		}
+		if j.options.TaskName != "" {
+			return s.persistJobLocked(j)
+		}
+		if s.requiredStore {
+			return ErrTaskNameEmpty
+		}
+	}
+	if existing != nil {
+		return s.deleteTerminalJobLocked(existing)
+	}
+	return nil
 }
 
 func (s *Scheduler) pushScheduleLocked(j *job, runAt time.Time) {

@@ -13,7 +13,7 @@ lifecycle.
 
 `experimental surface` — APIs may change; installation and rating APIs are not
 yet stable. Parent family `x/ai` is experimental.
-See [`docs/EXTENSION_MATURITY.md`](../../../../EXTENSION_MATURITY.md).
+See [`docs/concepts/extension-maturity.md`](../../../../concepts/extension-maturity.md).
 
 ## Use this module when
 
@@ -30,7 +30,7 @@ See [`docs/EXTENSION_MATURITY.md`](../../../../EXTENSION_MATURITY.md).
 ## Public entrypoints
 
 - `AgentMetadata`, `AgentCategory` — agent value type and taxonomy
-- `Registry`, `LocalRegistry` / `NewLocalRegistry` — registry interface and file-backed impl
+- `AgentRegistry` / `NewLocalAgentRegistry` and `WorkflowRegistry` / `NewLocalWorkflowRegistry` provide file-backed registries.
 - `Installer` / `NewInstaller` — loads and validates agents from registry entries
 - `Validator` — metadata and schema validation
 - `Manager` / `NewManager` — registry/installer/lifecycle orchestration

@@ -105,16 +105,13 @@ composes only the shared `x/resilience/*` primitives.
 
 New cross-family resilience work should start in `x/resilience`. New AI provider
 wrapping should still use `x/ai/resilience`, but the first migration slice now
-lets `NewResilientProviderE` compose directly with
+lets `NewResilientProvider` compose directly with
 `x/resilience/ratelimit.KeyedBuckets` through the canonical `Config.RateLimiter`
 field. The circuit-breaker side follows the same rule: use
 `Config.CircuitBreaker` with
 `x/resilience/circuitbreaker.CircuitBreaker`. `x/ai/resilience` no longer
 accepts AI-local limiter or breaker implementations as alternate config paths.
-Dynamic composition should prefer `NewResilientProviderE` so invalid provider
-wiring returns an error instead of panicking. `x/ai/ratelimit.TokenBucketLimiter`
-owns a cleanup goroutine only when constructed with a cleanup interval, and
-callers should call `Close` when that background cleanup is enabled.
+Handle the constructor error before using the provider.
 
 Boundary details are recorded in
 `docs/concepts/x-ai-resilience-boundary.md`. For v1 cleanup, do not migrate
@@ -127,7 +124,7 @@ stay in `x/ai/resilience`.
 
 Stable `metrics` remains the canonical small collector contract for cross-module
 recording. `x/ai/metrics` still owns AI-local conveniences such as `Tag`,
-`TagsE`, `MemoryCollector`, and the minimal Prometheus text exporter used by AI
+`Tags`, `MemoryCollector`, and the minimal Prometheus text exporter used by AI
 instrumentation tests and examples.
 
 When AI instrumentation should publish into the stable collector surface, prefer
@@ -137,19 +134,10 @@ and timing calls as stable `MetricRecord` events. It intentionally does not add
 a second stable metric-kind contract; keep metric names distinct when different
 semantic series would otherwise share the same name.
 
-## Compatibility panic wrappers
+## Construction errors
 
-Several `x/ai` packages still expose panic-based compatibility helpers while the
-family remains experimental or while stable-tier callers migrate gradually:
-
-- `resilience.NewResilientProvider` and
-  `semanticcache.NewSemanticCachingProvider` are deprecated panic shims. Prefer
-  `NewResilientProviderE` and `NewSemanticCachingProviderE`.
-- `metrics.Tags` remains only for trusted static key-value pairs. Prefer
-  `metrics.TagsE` whenever tag input is built dynamically.
-
-These wrappers are tracked in `specs/deprecation-inventory.yaml` and should be
-removed when their remaining compatibility callers are migrated.
+Check the errors returned by `resilience.NewResilientProvider`,
+`semanticcache.NewSemanticCachingProvider` and `metrics.Tags` before using their results.
 
 ## Streaming error contract
 

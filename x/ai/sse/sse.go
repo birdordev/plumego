@@ -41,14 +41,18 @@ type Stream struct {
 	eventScratch []byte
 
 	// Configuration
-	keepAliveInterval time.Duration
-	keepAliveTicker   *time.Ticker
-	keepAliveStop     chan struct{}
-	done              chan struct{}
+	ticker       *time.Ticker
+	nextTick     time.Time
+	keepAliveErr error
+	done         chan struct{}
+	exited       chan struct{}
 }
 
 // NewStream creates a new SSE stream.
 func NewStream(ctx context.Context, w http.ResponseWriter) (*Stream, error) {
+	if ctx == nil {
+		return nil, errors.New("stream context is required")
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		return nil, fmt.Errorf("streaming not supported")
@@ -61,15 +65,17 @@ func NewStream(ctx context.Context, w http.ResponseWriter) (*Stream, error) {
 	w.Header().Set("X-Accel-Buffering", "no") // Disable nginx buffering
 
 	stream := &Stream{
-		w:                 w,
-		flusher:           flusher,
-		ctx:               ctx,
-		keepAliveInterval: 15 * time.Second,
-		done:              make(chan struct{}),
+		w:        w,
+		flusher:  flusher,
+		ctx:      ctx,
+		ticker:   time.NewTicker(15 * time.Second),
+		nextTick: time.Now(),
+		exited:   make(chan struct{}),
+		done:     make(chan struct{}),
 	}
 
 	// Start keep-alive
-	stream.startKeepAlive()
+	go stream.runKeepAlive()
 
 	return stream, nil
 }
@@ -88,6 +94,12 @@ func (s *Stream) Send(event *Event) error {
 		return err
 	}
 
+	if s.keepAliveErr != nil {
+		return s.keepAliveErr
+	}
+	if event == nil {
+		return errors.New("stream event is required")
+	}
 	// Write event
 	if err := s.writeEvent(event); err != nil {
 		return err
@@ -119,60 +131,55 @@ func (s *Stream) SendComment(comment string) error {
 		return nil
 	}
 
-	_, err := fmt.Fprintf(s.w, ": %s\n\n", comment)
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	if s.keepAliveErr != nil {
+		return s.keepAliveErr
+	}
+	return s.writeCommentLocked(comment)
+}
+
+func (s *Stream) writeCommentLocked(comment string) error {
+	n, err := fmt.Fprintf(s.w, ": %s\n\n", comment)
 	if err != nil {
 		return err
+	}
+	if n != len(comment)+4 {
+		return io.ErrShortWrite
 	}
 	s.flusher.Flush()
 	return nil
 }
 
-// Close closes the stream.
+// Close joins the keep-alive loop and reports its write failure, if any.
 func (s *Stream) Close() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.closed {
-		return nil
+	if !s.closed {
+		s.closed = true
+		s.eventScratch = nil
+		close(s.done)
 	}
-
-	s.closed = true
-	s.eventScratch = nil
-	close(s.done)
-
-	if s.keepAliveTicker != nil {
-		s.keepAliveTicker.Stop()
-		s.keepAliveTicker = nil
-	}
-	if s.keepAliveStop != nil {
-		close(s.keepAliveStop)
-		s.keepAliveStop = nil
-	}
-
-	return nil
+	s.mu.Unlock()
+	<-s.exited
+	return s.keepAliveErr
 }
 
-// SetKeepAliveInterval sets the keep-alive interval.
+// SetKeepAliveInterval reuses the stream's single ticker. Nonpositive
+// intervals suspend keep-alives until the next positive interval.
 func (s *Stream) SetKeepAliveInterval(interval time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	s.keepAliveInterval = interval
-	if s.keepAliveTicker != nil {
-		s.keepAliveTicker.Stop()
-		s.keepAliveTicker = nil
+	if s.closed || s.ctx.Err() != nil || s.keepAliveErr != nil {
+		return
 	}
-	if s.keepAliveStop != nil {
-		close(s.keepAliveStop)
-		s.keepAliveStop = nil
+	if interval <= 0 {
+		s.nextTick = time.Time{}
+		s.ticker.Stop()
+		return
 	}
-	if interval > 0 && !s.closed {
-		ticker := time.NewTicker(interval)
-		stop := make(chan struct{})
-		s.keepAliveTicker = ticker
-		s.keepAliveStop = stop
-		go s.runKeepAlive(ticker, stop)
-	}
+	s.nextTick = time.Now().Add(interval)
+	s.ticker.Reset(interval)
 }
 
 // writeEvent writes an event to the response writer.
@@ -274,35 +281,40 @@ func (s *Stream) writeLargeEvent(event *Event) error {
 	return nil
 }
 
-// startKeepAlive starts the keep-alive ticker.
-func (s *Stream) startKeepAlive() {
-	if s.keepAliveInterval <= 0 {
-		return
-	}
-
-	ticker := time.NewTicker(s.keepAliveInterval)
-	stop := make(chan struct{})
-	s.keepAliveTicker = ticker
-	s.keepAliveStop = stop
-	go s.runKeepAlive(ticker, stop)
-}
-
-// runKeepAlive sends keep-alive comments.
-func (s *Stream) runKeepAlive(ticker *time.Ticker, stop <-chan struct{}) {
+func (s *Stream) runKeepAlive() {
+	defer close(s.exited)
+	defer s.ticker.Stop()
 	for {
 		select {
-		case <-ticker.C:
-			if err := s.SendComment("keep-alive"); err != nil {
+		case tick := <-s.ticker.C:
+			if !s.keepAlive(tick) {
 				return
 			}
-		case <-stop:
-			return
 		case <-s.done:
 			return
 		case <-s.ctx.Done():
 			return
 		}
 	}
+}
+
+func (s *Stream) keepAlive(tick time.Time) (keepRunning bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer func() {
+		if recover() != nil {
+			s.keepAliveErr = errors.New("keep-alive writer panicked")
+		}
+	}()
+	if s.closed || s.ctx.Err() != nil {
+		return false
+	}
+	// A tick may already have been received before a concurrent interval reset.
+	if s.nextTick.IsZero() || tick.Before(s.nextTick) {
+		return true
+	}
+	s.keepAliveErr = s.writeCommentLocked("keep-alive")
+	return s.keepAliveErr == nil
 }
 
 // Handler wraps an SSE handler function.

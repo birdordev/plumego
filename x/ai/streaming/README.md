@@ -41,10 +41,18 @@ package main
 import (
     "context"
     "net/http"
+    "log"
 
     "github.com/birdordev/plumego/x/ai/orchestration"
     "github.com/birdordev/plumego/x/ai/streaming"
 )
+
+type analysisStep struct{}
+
+func (analysisStep) Name() string { return "analyzer" }
+func (analysisStep) Execute(ctx context.Context, wf *orchestration.Workflow) (*orchestration.AgentResult, error) {
+    return &orchestration.AgentResult{Output: wf.Name}, ctx.Err()
+}
 
 func main() {
     // 1. Create orchestration engine
@@ -56,16 +64,7 @@ func main() {
     // 3. Create workflow
     workflow := &orchestration.Workflow{
         Name: "my-workflow",
-        Steps: []orchestration.Step{
-            &orchestration.AgentStep{
-                Agent: &orchestration.Agent{
-                    Name: "analyzer",
-                    Execute: func(ctx context.Context) (*orchestration.AgentResult, error) {
-                        return &orchestration.AgentResult{Success: true}, nil
-                    },
-                },
-            },
-        },
+        Steps: []orchestration.Step{analysisStep{}},
     }
 
     // 4. Setup HTTP endpoint
@@ -73,7 +72,7 @@ func main() {
         streaming.StreamWorkflow(w, r, workflow, "workflow-1", streamEngine)
     })
 
-    http.ListenAndServe(":8080", nil)
+    log.Fatal(http.ListenAndServe("127.0.0.1:8080", nil))
 }
 ```
 
@@ -519,9 +518,9 @@ sw.AddParallelStep(agents)
 ## References
 
 - [Server-Sent Events (MDN)](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events)
-- [SSE Package](/x/ai/sse) - Underlying SSE implementation
-- [Orchestration Package](/x/ai/orchestration) - Workflow engine
-- [Phase 3 Plan](/docs/AI_GATEWAY_PHASE3_PLAN.md) - Sprint planning
+- [SSE Package](../sse) - Underlying SSE implementation
+- [Orchestration Package](../orchestration) - Workflow engine
+- [AI module guide](../../../docs/modules/x/ai/README.md)
 
 ## License
 

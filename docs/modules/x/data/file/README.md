@@ -37,8 +37,7 @@ S3-compatible backends along with a PostgreSQL metadata manager.
 
 - Tenant path isolation is enforced in storage path construction; verify it in
   code review when changing path-building logic.
-- `NewDBMetadataManagerE` is preferred over `NewDBMetadataManager` when dynamic
-  database wiring is required (it returns a constructor error rather than panicking).
+- Handle database wiring errors from `NewDBMetadataManager` before registering the manager.
 
 ## Validation
 

@@ -5,13 +5,13 @@
 ## Purpose
 
 `x/ai/semanticcache/vectorstore` defines the vector storage backend interface
-and in-memory implementations (`MemoryVectorStore` with LRU/TTL eviction, and a
-layered `TieredVectorStore`) used for semantic similarity search.
+and in-memory implementations (`MemoryBackend` with LRU/TTL eviction, and a
+layered `TieredBackend`) used for semantic similarity search.
 
 ## Status
 
 `experimental surface` — APIs may change; parent family `x/ai` is experimental.
-See [`docs/EXTENSION_MATURITY.md`](../../../../../EXTENSION_MATURITY.md).
+See [`docs/concepts/extension-maturity.md`](../../../../../concepts/extension-maturity.md).
 
 ## Use this module when
 
@@ -29,10 +29,10 @@ See [`docs/EXTENSION_MATURITY.md`](../../../../../EXTENSION_MATURITY.md).
 ## Public entrypoints
 
 - `Backend` — vector storage interface (Add, Search, Delete, Clear, Stats)
-- `VectorEntry` — stored vector value type
-- `SimilarityResult` — search result value type
-- `MemoryVectorStore` / `NewMemoryVectorStore` — in-memory store with LRU/TTL
-- `TieredVectorStore` / `NewTieredVectorStore` — hot/cold layered store
+- `Entry` — stored vector value type
+- `SearchResult` — search result value type
+- `MemoryBackend` / `NewMemoryBackend` — in-memory store with LRU/TTL
+- `TieredBackend` / `NewTieredBackend` — hot/cold layered store
 
 ## Validation
 

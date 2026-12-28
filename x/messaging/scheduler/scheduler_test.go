@@ -3177,8 +3177,8 @@ func checkTerminalReplacement(t *testing.T) {
 			t.Fatal(err)
 		}
 		stored, err := store.List()
-		if err != nil || len(stored) != 1 || stored[0].TaskName != "replacement-task" || store.calls != 1 {
-			t.Errorf("stored = %+v, error = %v, delete calls = %d; want only replacement and its predecessor's cancellation", stored, err, store.calls)
+		if err != nil || len(stored) != 1 || stored[0].TaskName != "replacement-task" || store.calls != 0 {
+			t.Errorf("stored = %+v, error = %v, delete calls = %d; want replacement without a delete gap", stored, err, store.calls)
 		}
 	})
 }

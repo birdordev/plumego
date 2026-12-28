@@ -12,7 +12,7 @@ cmd/plumego/plumego
 cmd/plumego/plumego-*
 
 # doc-snippets binary (produced by go build ./internal/tools/doc-snippets)
-doc-snippets
+/doc-snippets
 
 # dependency-rules binary (produced by go build ./internal/checks/dependency-rules)
 dependency-rules

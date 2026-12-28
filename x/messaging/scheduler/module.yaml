@@ -29,6 +29,8 @@ public_entrypoints:
   - NewMemoryStore
   - KVStore
   - NewKVStore
+  - WithRequiredStore
+  - ErrStoreUnavailable
   - JobID
   - TaskFunc
   - ParseCronSpec
