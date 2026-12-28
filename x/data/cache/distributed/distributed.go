@@ -85,7 +85,8 @@ type DistributedCache struct {
 	syncConcurrency   int
 	asyncQueue        chan asyncReplicationJob
 	asyncDropHandler  func(AsyncReplicationDrop)
-	asyncStop         chan struct{}
+	asyncCtx          context.Context
+	asyncCancel       context.CancelFunc
 	asyncWG           sync.WaitGroup
 	asyncClosed       atomic.Bool
 	metrics           *DistributedMetrics
@@ -196,33 +197,34 @@ func NewWithConfig(nodes []CacheNode, config *Config) (*DistributedCache, error)
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
+	defaults := DefaultConfig()
 	normalized := *config
 	if normalized.VirtualNodes == 0 {
-		normalized.VirtualNodes = DefaultConfig().VirtualNodes
+		normalized.VirtualNodes = defaults.VirtualNodes
 	}
 	if normalized.HealthCheckInterval == 0 {
-		normalized.HealthCheckInterval = DefaultConfig().HealthCheckInterval
+		normalized.HealthCheckInterval = defaults.HealthCheckInterval
 	}
 	if normalized.HealthCheckTimeout == 0 {
-		normalized.HealthCheckTimeout = DefaultConfig().HealthCheckTimeout
+		normalized.HealthCheckTimeout = defaults.HealthCheckTimeout
 	}
 	if normalized.FailoverRetryAttempts == 0 {
-		normalized.FailoverRetryAttempts = DefaultConfig().FailoverRetryAttempts
+		normalized.FailoverRetryAttempts = defaults.FailoverRetryAttempts
 	}
 	if normalized.FailoverRetryBackoff == 0 {
-		normalized.FailoverRetryBackoff = DefaultConfig().FailoverRetryBackoff
+		normalized.FailoverRetryBackoff = defaults.FailoverRetryBackoff
 	}
 	if normalized.AsyncReplicationTimeout == 0 {
-		normalized.AsyncReplicationTimeout = DefaultConfig().AsyncReplicationTimeout
+		normalized.AsyncReplicationTimeout = defaults.AsyncReplicationTimeout
 	}
 	if normalized.AsyncReplicationMaxConcurrency == 0 {
-		normalized.AsyncReplicationMaxConcurrency = DefaultConfig().AsyncReplicationMaxConcurrency
+		normalized.AsyncReplicationMaxConcurrency = defaults.AsyncReplicationMaxConcurrency
 	}
 	if normalized.SyncReplicationMaxConcurrency == 0 {
 		normalized.SyncReplicationMaxConcurrency = normalized.AsyncReplicationMaxConcurrency
 	}
 	if normalized.AsyncReplicationQueueSize == 0 {
-		normalized.AsyncReplicationQueueSize = DefaultConfig().AsyncReplicationQueueSize
+		normalized.AsyncReplicationQueueSize = defaults.AsyncReplicationQueueSize
 	}
 
 	// Create hash ring
@@ -273,12 +275,14 @@ func NewWithConfig(nodes []CacheNode, config *Config) (*DistributedCache, error)
 		asyncTimeout:      normalized.AsyncReplicationTimeout,
 		asyncConcurrency:  normalized.AsyncReplicationMaxConcurrency,
 		syncConcurrency:   normalized.SyncReplicationMaxConcurrency,
-		asyncQueue:        make(chan asyncReplicationJob, normalized.AsyncReplicationQueueSize),
 		asyncDropHandler:  normalized.AsyncReplicationDropHandler,
-		asyncStop:         make(chan struct{}),
 		metrics:           metrics,
 	}
-	dc.startAsyncReplicationWorkers(normalized.AsyncReplicationMaxConcurrency)
+	if normalized.ReplicationMode == ReplicationAsync && normalized.ReplicationFactor > 1 {
+		dc.asyncCtx, dc.asyncCancel = context.WithCancel(context.Background())
+		dc.asyncQueue = make(chan asyncReplicationJob, normalized.AsyncReplicationQueueSize)
+		dc.startAsyncReplicationWorkers(normalized.AsyncReplicationMaxConcurrency)
+	}
 
 	return dc, nil
 }
@@ -289,13 +293,15 @@ func (dc *DistributedCache) Close() error {
 		return nil
 	}
 	dc.closeOnce.Do(func() {
+		dc.mu.Lock()
 		dc.asyncClosed.Store(true)
-		if dc.asyncStop != nil {
-			close(dc.asyncStop)
+		dc.mu.Unlock()
+		if dc.asyncCancel != nil {
+			dc.asyncCancel()
 		}
+		dc.healthChecker.Stop()
 		dc.asyncWG.Wait()
 		dc.drainAsyncReplicationQueue()
-		dc.healthChecker.Stop()
 	})
 	return nil
 }
@@ -588,7 +594,7 @@ func (dc *DistributedCache) NodeHealth(nodeID string) (HealthStatus, error) {
 }
 
 func (dc *DistributedCache) ensureOpen() error {
-	if dc != nil && dc.asyncClosed.Load() {
+	if dc == nil || dc.asyncClosed.Load() {
 		return ErrClosed
 	}
 	return nil

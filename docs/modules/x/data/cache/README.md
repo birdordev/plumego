@@ -41,6 +41,29 @@
   `distributed.ErrClosed`; `Nodes` and `GetMetrics` remain snapshot-style
   inspection methods.
 
+## Verify shutdown from a consumer
+
+```go
+package main
+
+import (
+    "context"
+    "errors"
+    "fmt"
+
+    "github.com/birdordev/plumego/x/data/cache/distributed"
+)
+
+func main() {
+    c, err := distributed.NewWithConfig(nil, distributed.DefaultConfig())
+    if err != nil { panic(err) }
+    if err := c.Close(); err != nil { panic(err) }
+    _, err = c.Get(context.Background(), "probe")
+    fmt.Println(errors.Is(err, distributed.ErrClosed))
+    // Output: true
+}
+```
+
 ## Distributed behavior
 
 - Node `Weight()` values scale virtual-node placement in the hash ring. A
@@ -90,8 +113,12 @@
   `Config.SyncReplicationMaxConcurrency` mean “use the normalized async
   replication concurrency as the compatibility default”; negative values are
   rejected.
-- `Close` stops async workers and reports queued-but-unstarted async
-  replication jobs through the same closed-drop callback path.
+- Only asynchronous caches with a replication factor above one allocate a
+  replication pool. Closing cancels active secondary writes and health probes
+  before waiting for them. Queued writes go through the closed-drop callback.
+  Backends must honor cancellation and callbacks must return without waiting
+  for shutdown. An async write panic counts as a failure. A synchronous
+  secondary Set panic returns `distributed.ErrNodeUnhealthy`.
 - Operations that require replicas fail with `distributed.ErrInsufficientReplicas`
   when the ring cannot satisfy the configured replica count.
 - `Incr`, `Decr`, and `Append` follow the configured replication mode. In

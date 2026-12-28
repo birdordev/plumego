@@ -17,6 +17,8 @@ repo:
     source_contracts: make check
     documentation: make doc-check
     extension_lifecycle: make extension-soak
+    mixed_lifecycle: make mixed-soak
+    documentation_archive: make doc-consumer
     complexity: make quality-check
     history: make quality-history
     full_go: make gates

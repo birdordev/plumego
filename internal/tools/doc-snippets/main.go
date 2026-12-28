@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -34,13 +36,15 @@ var (
 )
 
 func main() {
-	if err := run(); err != nil {
+	archive := flag.Bool("archive", false, "build against an isolated module archive of HEAD")
+	flag.Parse()
+	if err := run(*archive); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+func run(archive bool) error {
 	root, err := os.Getwd()
 	if err != nil {
 		return err
@@ -55,8 +59,10 @@ func run() error {
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 
-	if err := writeModuleFile(tmp, root); err != nil {
-		return err
+	if !archive {
+		if err := writeModuleFile(tmp, root); err != nil {
+			return err
+		}
 	}
 
 	examples := make(map[string]string)
@@ -78,6 +84,9 @@ func run() error {
 	cmd := exec.Command("go", "build", "-o", filepath.Join(tmp, ".bin")+string(filepath.Separator), "./...")
 	cmd.Env = append(os.Environ(), "GOWORK=off")
 	cmd.Dir = tmp
+	if archive {
+		cmd = exec.Command("node", "internal/tools/doc-consumer.mjs", tmp)
+	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -94,7 +103,7 @@ func run() error {
 }
 
 func writeModuleFile(tmp string, root string) error {
-	content := fmt.Sprintf(`module github.com/birdordev/plumego-doc-snippets
+	content := fmt.Sprintf(`module example.org/doc-consumer
 
 go 1.26.0
 
@@ -115,17 +124,30 @@ func runExample(tmp, name, want string) error {
 	cmd := exec.CommandContext(ctx, exe)
 	cmd.Dir = filepath.Join(tmp, name)
 	cmd.Env = []string{"HOME=" + cmd.Dir, "TMPDIR=" + cmd.Dir}
-	output, err := cmd.Output()
+	var output exampleOutput
+	cmd.Stdout = &output
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
 	if ctx.Err() != nil {
 		return fmt.Errorf("%s: %w", name, ctx.Err())
 	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
-	if strings.TrimSpace(string(output)) != want {
+	if strings.TrimSpace(output.buf.String()) != want {
 		return fmt.Errorf("%s: unexpected example output, want %q", name, want)
 	}
 	return nil
+}
+
+// Bound captured stdout even when a broken example prints in a loop.
+type exampleOutput struct{ buf bytes.Buffer }
+
+func (o *exampleOutput) Write(p []byte) (int, error) {
+	if len(p) > (64<<10)-o.buf.Len() {
+		return 0, errors.New("example stdout exceeds 64 KiB")
+	}
+	return o.buf.Write(p)
 }
 
 var outputLine = regexp.MustCompile(`(?m)^\s*// Output: ([^\n]+)$`)

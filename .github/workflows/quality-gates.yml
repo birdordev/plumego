@@ -41,6 +41,9 @@ jobs:
       - name: Run Go gates and save the measured coverage profile
         run: make go-gates COVERAGE_FILE="${{ runner.temp }}/plumego-stable.cover"
 
+      - name: Verify examples against the local module archive
+        run: make doc-consumer
+
       - name: Save gate timings and quality findings
         if: always()
         uses: actions/upload-artifact@v7

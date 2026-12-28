@@ -91,3 +91,13 @@ func TestConstructorMustBelongToDocumentedFamily(t *testing.T) {
 		t.Fatal("wrong family accepted")
 	}
 }
+
+func TestExampleOutputLimit(t *testing.T) {
+	var out exampleOutput
+	if _, err := out.Write(make([]byte, 64<<10)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := out.Write([]byte("extra")); err == nil || n != 0 || out.buf.Len() != 64<<10 {
+		t.Fatalf("output limit: n=%d err=%v", n, err)
+	}
+}

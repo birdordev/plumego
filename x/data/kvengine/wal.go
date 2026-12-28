@@ -39,6 +39,12 @@ const (
 	WALSyncInterval WALSyncMode = "interval"
 )
 
+type walStorage interface {
+	io.WriteCloser
+	Sync() error
+	Truncate(int64) error
+}
+
 // initWAL initializes the Write-Ahead Log
 func (kv *KVStore) initWAL() error {
 	walPath := filepath.Join(kv.opts.DataDir, "store.wal")
@@ -48,6 +54,12 @@ func (kv *KVStore) initWAL() error {
 		return fmt.Errorf("failed to open WAL: %w", err)
 	}
 
+	info, err := file.Stat()
+	if err != nil {
+		return errors.Join(err, file.Close())
+	}
+	kv.walSynced = info.Size()
+	atomic.StoreInt64(&kv.walSize, kv.walSynced)
 	kv.walFile = file
 	kv.walWriter = bufio.NewWriter(file)
 	return nil
@@ -62,9 +74,10 @@ func (kv *KVStore) walFlusher() {
 	for {
 		select {
 		case <-ticker.C:
-			_ = kv.flushWAL()
+			if err := kv.flushWAL(); err != nil {
+				return // Already latched for writers and Close.
+			}
 		case <-kv.ctx.Done():
-			_ = kv.flushWAL()
 			return
 		}
 	}
@@ -74,24 +87,52 @@ func (kv *KVStore) writeWALEntry(entry WALEntry) error {
 	kv.walMutex.Lock()
 	defer kv.walMutex.Unlock()
 
+	if kv.walErr != nil {
+		return kv.walErr
+	}
 	data, err := kv.encodeWALEntry(entry)
 	if err != nil {
 		return err
 	}
 
-	n, err := kv.walWriter.Write(data)
-	kv.walDirty = kv.walDirty || n > 0
-	if err != nil {
-		return err
+	if kv.walSeparator {
+		data = append([]byte{'\n'}, data...)
 	}
+	n, err := kv.walWriter.Write(data)
+	if err != nil {
+		return kv.abortWALLocked(err)
+	}
+	if n != len(data) {
+		return kv.abortWALLocked(io.ErrShortWrite)
+	}
+	kv.walDirty = true
+	atomic.AddInt64(&kv.walSize, int64(n))
 	if kv.opts.WALSyncMode == WALSyncImmediate {
 		if err := kv.flushWALLocked(); err != nil {
 			return err
 		}
 	}
-
-	atomic.AddInt64(&kv.walSize, int64(n))
+	kv.walSeparator = false
 	return nil
+}
+
+// Discard both the buffered suffix and any bytes already appended. Interval
+// writes may already be visible to readers, so never resume after losing a batch.
+func (kv *KVStore) abortWALLocked(cause error) error {
+	kv.walWriter.Reset(kv.walFile)
+	kv.walDirty = false
+	err := kv.walFile.Truncate(kv.walSynced)
+	if err == nil {
+		atomic.StoreInt64(&kv.walSize, kv.walSynced)
+		err = kv.walFile.Sync()
+	}
+	if err != nil {
+		cause = errors.Join(cause, fmt.Errorf("rollback WAL: %w", err))
+	}
+	if err != nil || kv.opts.WALSyncMode == WALSyncInterval {
+		kv.walErr = cause
+	}
+	return cause
 }
 
 func (kv *KVStore) flushWAL() error {
@@ -101,50 +142,37 @@ func (kv *KVStore) flushWAL() error {
 }
 
 func (kv *KVStore) flushWALLocked() error {
-	if kv.walWriter != nil {
-		if err := kv.walWriter.Flush(); err != nil {
-			return err
-		}
-		if kv.walDirty && kv.walFile != nil {
-			if err := kv.walFile.Sync(); err != nil {
-				return err
-			}
-		}
-		kv.walDirty = false
+	if kv.walErr != nil || !kv.walDirty {
+		return kv.walErr
 	}
+	if err := kv.walWriter.Flush(); err != nil {
+		return kv.abortWALLocked(err)
+	}
+	if err := kv.walFile.Sync(); err != nil {
+		return kv.abortWALLocked(err)
+	}
+	kv.walSynced = atomic.LoadInt64(&kv.walSize)
+	kv.walDirty = false
 	return nil
 }
 
+// Snapshot holds opsMu and has already flushed the WAL before publication.
+// Keep the append descriptor open so a failed rotation cannot orphan the writer.
 func (kv *KVStore) resetWAL() error {
 	kv.walMutex.Lock()
 	defer kv.walMutex.Unlock()
-
-	walPath := filepath.Join(kv.opts.DataDir, "store.wal")
-	if err := kv.flushWALLocked(); err != nil {
-		return fmt.Errorf("flush WAL before reset: %w", err)
+	if err := kv.walFile.Truncate(0); err != nil {
+		kv.walErr = fmt.Errorf("reset WAL: %w", err)
+		return kv.walErr
 	}
-	if kv.walFile != nil {
-		if err := kv.walFile.Close(); err != nil {
-			return fmt.Errorf("close old WAL: %w", err)
-		}
-	}
-
-	file, err := os.OpenFile(walPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_APPEND, 0644)
-	if err != nil {
-		return fmt.Errorf("reset WAL: %w", err)
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return fmt.Errorf("sync reset WAL: %w", err)
-	}
-	if err := syncDataDir(kv.opts.DataDir); err != nil {
-		_ = file.Close()
-		return fmt.Errorf("sync WAL directory: %w", err)
-	}
-
-	kv.walFile = file
-	kv.walWriter = bufio.NewWriter(file)
+	kv.walSynced = 0
 	atomic.StoreInt64(&kv.walSize, 0)
+	if err := kv.walFile.Sync(); err != nil {
+		kv.walErr = fmt.Errorf("sync reset WAL: %w", err)
+		return kv.walErr
+	}
+	kv.walSeparator = false
+	kv.walSerializer = kv.serializer
 	return nil
 }
 
@@ -172,11 +200,20 @@ func (kv *KVStore) replayWAL() error {
 	if kv.opts.AutoDetectMode == AutoDetectEnabled {
 		format, detectErr := DetectWALFormat(file)
 		if detectErr != nil {
-			return detectErr
+			return fmt.Errorf("%w: detect WAL: %w", ErrInvalidEntry, detectErr)
 		}
 		serializer = GetSerializer(format)
+		// Never append a different encoding to a nonempty log.
+		kv.walSerializer = serializer
 	}
 
+	if serializer.Format() == FormatJSON {
+		var last [1]byte
+		if _, err := file.ReadAt(last[:], stat.Size()-1); err != nil {
+			return err
+		}
+		kv.walSeparator = last[0] != '\n'
+	}
 	reader := bufio.NewReader(file)
 
 	for {
@@ -189,7 +226,7 @@ func (kv *KVStore) replayWAL() error {
 		}
 
 		if !kv.validateWALEntry(*entry) {
-			return fmt.Errorf("%w: CRC mismatch for key %q", ErrInvalidEntry, entry.Key)
+			return fmt.Errorf("%w: CRC mismatch", ErrInvalidEntry)
 		}
 
 		switch entry.Op {
@@ -203,6 +240,8 @@ func (kv *KVStore) replayWAL() error {
 
 		case opDelete:
 			kv.removeRestoredEntry(entry.Key)
+		default:
+			return fmt.Errorf("%w: unsupported operation", ErrInvalidEntry)
 		}
 	}
 
@@ -230,7 +269,7 @@ func (kv *KVStore) removeRestoredEntry(key string) {
 }
 
 func (kv *KVStore) encodeWALEntry(entry WALEntry) ([]byte, error) {
-	return kv.serializer.EncodeWALEntry(entry)
+	return kv.walSerializer.EncodeWALEntry(entry)
 }
 
 func (kv *KVStore) calculateCRC(entry WALEntry) uint32 {

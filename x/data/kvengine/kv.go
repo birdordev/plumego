@@ -135,12 +135,16 @@ type KVStore struct {
 	shardMask uint32
 
 	// WAL
-	walFile    *os.File
-	walWriter  *bufio.Writer
-	walMutex   sync.Mutex
-	walDirty   bool // Guarded by walMutex.
-	opsMu      sync.Mutex
-	snapshotMu sync.Mutex
+	walFile       walStorage
+	walSerializer Serializer
+	walSeparator  bool  // A complete existing JSON record may lack its final newline.
+	walSynced     int64 // Last durable byte offset, guarded by walMutex.
+	walErr        error // A failed batch or failed rollback disables further writes.
+	walWriter     *bufio.Writer
+	walMutex      sync.Mutex
+	walDirty      bool // Guarded by walMutex.
+	opsMu         sync.Mutex
+	snapshotMu    sync.Mutex
 
 	// Background workers
 	ctx    context.Context
@@ -187,8 +191,15 @@ func NewKVStore(opts Options) (*KVStore, error) {
 		return nil, err
 	}
 
-	// Create data directory
-	if err := os.MkdirAll(opts.DataDir, 0755); err != nil {
+	if opts.ReadOnly {
+		info, err := os.Stat(opts.DataDir)
+		if err != nil {
+			return nil, fmt.Errorf("open data directory: %w", err)
+		}
+		if !info.IsDir() {
+			return nil, errors.New("data path is not a directory")
+		}
+	} else if err := os.MkdirAll(opts.DataDir, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create data directory: %w", err)
 	}
 
@@ -203,10 +214,11 @@ func NewKVStore(opts Options) (*KVStore, error) {
 	}
 
 	kv := &KVStore{
-		opts:       opts,
-		shards:     shards,
-		shardMask:  uint32(opts.ShardCount - 1),
-		serializer: GetSerializer(opts.SerializerFormat),
+		opts:          opts,
+		shards:        shards,
+		shardMask:     uint32(opts.ShardCount - 1),
+		serializer:    GetSerializer(opts.SerializerFormat),
+		walSerializer: GetSerializer(opts.SerializerFormat),
 	}
 
 	// Finish recovery before starting workers that mutate resident entries.
@@ -224,8 +236,11 @@ func NewKVStore(opts Options) (*KVStore, error) {
 		}
 
 		// Start background workers
-		kv.wg.Add(2)
-		go kv.walFlusher()
+		if opts.WALSyncMode == WALSyncInterval {
+			kv.wg.Add(1)
+			go kv.walFlusher()
+		}
+		kv.wg.Add(1)
 		go kv.cleaner()
 	}
 
@@ -279,6 +294,12 @@ func validateOptions(opts *Options) error {
 	}
 	if opts.ShardCount <= 0 || (opts.ShardCount&(opts.ShardCount-1)) != 0 {
 		return errors.New("shard count must be power of 2")
+	}
+	if opts.FlushInterval < 0 || opts.CleanInterval < 0 || opts.CloseTimeout < 0 {
+		return errors.New("flush interval, clean interval and close timeout cannot be negative")
+	}
+	if opts.SerializerFormat != "" && opts.SerializerFormat != FormatJSON && opts.SerializerFormat != FormatBinary {
+		return errors.New("invalid serializer format")
 	}
 	switch opts.WALSyncMode {
 	case WALSyncImmediate, WALSyncInterval:
@@ -376,6 +397,11 @@ func (kv *KVStore) Snapshot() error {
 		if err != nil {
 			return err
 		}
+	}
+
+	// A failed periodic flush must never be published through a snapshot.
+	if err := kv.flushWAL(); err != nil {
+		return fmt.Errorf("flush before snapshot: %w", err)
 	}
 
 	// Atomic replace
@@ -486,7 +512,7 @@ func syncDataDir(dir string) error {
 func (kv *KVStore) loadData() error {
 	// Load snapshot first
 	if err := kv.loadSnapshot(); err != nil {
-		return err
+		return fmt.Errorf("load snapshot: %w", err)
 	}
 
 	// Replay WAL
@@ -504,6 +530,9 @@ func (kv *KVStore) loadSnapshot() error {
 		file, err = os.Open(snapshotPath)
 		if err == nil {
 			break
+		}
+		if !os.IsNotExist(err) {
+			return fmt.Errorf("open snapshot: %w", err)
 		}
 	}
 
@@ -530,6 +559,7 @@ func (kv *KVStore) loadSnapshot() error {
 			return err
 		}
 		serializer = GetSerializer(format)
+		kv.serializer = serializer
 	}
 
 	// Read header using serializer
@@ -569,34 +599,28 @@ func (kv *KVStore) close() error {
 		return nil
 	}
 
-	// Signal shutdown
 	kv.cancel()
-
-	// Wait for workers with timeout
+	// The timeout bounds worker shutdown only. Settle any admitted write
+	// and close the file before allowing a caller to reopen the directory.
 	done := make(chan struct{})
 	go func() {
 		kv.wg.Wait()
 		close(done)
 	}()
-
 	timer := time.NewTimer(kv.opts.CloseTimeout)
+	defer timer.Stop()
+	var workerErr error
 	select {
 	case <-done:
-		// Normal shutdown
-		if !timer.Stop() {
-			<-timer.C
-		}
 	case <-timer.C:
-		kv.closeErr = ErrCloseTimeout
+		workerErr = ErrCloseTimeout
 	}
-
 	kv.opsMu.Lock()
 	defer kv.opsMu.Unlock()
 	if err := kv.closeWAL(); err != nil {
-		kv.closeErr = errors.Join(kv.closeErr, err)
+		return errors.Join(workerErr, err)
 	}
-
-	return kv.closeErr
+	return workerErr
 }
 
 // Default creates a KV store with sensible defaults in the caller-provided

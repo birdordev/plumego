@@ -188,3 +188,26 @@ post-GC live heap and goroutine counts every five seconds against the same
 process baseline. Growth above 4 MiB or two goroutines fails the run.
 These limits apply to retained Go objects and background work in this workload.
 RSS, external store durability and real upstream traffic require separate runs.
+
+### Consumer and mixed-load regression checks
+
+Run `make doc-consumer` to compile the same working-tree examples and verify
+their outputs against the **HEAD** library archive. CI runs this on the
+checked-out revision. The temporary consumer uses an isolated module cache,
+a local file proxy and no workspace or replacement. The checker verifies the
+resolved module version. During development, also run `make doc-check` for
+uncommitted library changes. Captured stdout is limited to 64 KiB per example.
+
+`make mixed-soak` runs the [SQL service](../../reference/with-sql/README.md)
+over loopback TCP for one hour. Use `make mixed-soak MIXED_DURATION=30s` for
+a short check. Four clients each create, replay and read one item per batch.
+After every batch the test runs the transactional outbox delivery path. Every
+30 seconds and at completion it checks row and delivery counts, an empty
+outbox, idle database connections, and post-GC growth from warm-up. The
+budgets are 8 MiB of Go heap and eight goroutines. The client timeout is
+five seconds. A one-second ticker limits database growth during long runs.
+
+The `reliability-soak` workflow runs both workloads in separate jobs for one
+hour each on Wednesdays and on manual dispatch. The regular gates keep only
+short samples. The mixed run measures SQLite with one pooled connection.
+It does not measure process RSS, remote database failover or production RPS.

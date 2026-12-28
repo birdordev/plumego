@@ -103,6 +103,7 @@ example exercises that assembly and a strict JSON endpoint in memory.
 package main
 
 import (
+    "fmt"
     "net/http"
     "net/http/httptest"
     "strings"
@@ -129,6 +130,8 @@ func main() {
     if rec.Code != http.StatusOK {
         panic(rec.Body.String())
     }
+    fmt.Println(rec.Code)
+    // Output: 200
 }
 
 func update(w http.ResponseWriter, r *http.Request) {

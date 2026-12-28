@@ -36,3 +36,15 @@
 2. `make doc-check` 对完整 Go 示例进行构建，并执行显式声明输出的离线示例。家族构造函数检查覆盖独立名称，完整签名由编译器验证。片段和外部服务指南仍需人工复核。
 3. `make extension-soak` 在独立进程里重复工作池扩缩、心跳重配、网关健康检查启停与任务取消回收。参见[运行时长和阈值](../docs/operations/codex-workflow.md#extension-documentation-and-lifecycle-checks)。
 4. `make lint`、`make gates` 分别验证静态检查及仓库完整门禁。外部数据库、故障网络和跨平台长稳测试不包含在本轮进程内负载中。
+
+## 第三轮生产可靠性复核
+
+| 范围 | 核验内容 | 可复现入口 |
+|---|---|---|
+| KV 持久化 | 注入空间不足、短写、同步中断和截断失败，检查写入回滚、快照轮转及重开结果。逐字节截断二进制记录，区分正常结束和损坏。 | [故障测试](../x/data/kvengine/wal_fault_test.go) |
+| 关闭与取消 | 写入同步期间关闭并重开存储，缓存副本取消与排队丢弃，文件访问时间更新异常后的重复请求。 | `go test -race ./x/data/kvengine ./x/data/cache/distributed ./x/fileapi` |
+| 配置 | 负时长和未知序列化格式会在目录创建前被拒绝。只读打开要求目录已存在。异步复制仅在存在次级副本时分配工作池。 | [KV 使用说明](../docs/modules/x/data/kvengine/README.md) 和[缓存使用说明](../docs/modules/x/data/cache/README.md) |
+| 消费者 | 当前示例分别使用工作区源码和 HEAD 模块归档编译，校验声明的输出。 | `make doc-check` 和 `make doc-consumer` |
+| 持续回归 | 每周分开运行一小时扩展生命周期和一小时本地 HTTP、SQLite 混合负载。 | [运行说明](../docs/operations/codex-workflow.md#consumer-and-mixed-load-regression-checks) |
+
+间隔刷盘模式允许丢失最近未同步的一批写入。回滚失败后必须处理底层存储并核对数据。文件描述符关闭前仍需等待已进入的写入完成。后台适配器必须遵守上下文取消，框架无法强制中止阻塞的系统调用。故障注入不会填满实际磁盘，也不能代替断电测试。

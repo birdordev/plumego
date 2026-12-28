@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"time"
+	"unicode/utf8"
 )
 
 // JSONSerializer implements Serializer using JSON encoding
@@ -13,6 +15,11 @@ type JSONSerializer struct{}
 
 // EncodeWALEntry encodes a WAL entry to JSON format
 func (s *JSONSerializer) EncodeWALEntry(entry WALEntry) ([]byte, error) {
+	// encoding/json replaces invalid UTF-8, which would change key identity
+	// and invalidate the CRC on replay.
+	if !utf8.ValidString(entry.Key) {
+		return nil, errors.New("invalid UTF-8 in JSON WAL key")
+	}
 	data, err := json.Marshal(entry)
 	if err != nil {
 		return nil, err
@@ -47,23 +54,33 @@ func (s *JSONSerializer) WriteSnapshotHeader(writer io.Writer) error {
 
 // ReadSnapshotHeader reads and validates the JSON snapshot header
 func (s *JSONSerializer) ReadSnapshotHeader(reader io.Reader) error {
-	var header map[string]any
+	var header struct {
+		Magic   uint32
+		Version uint32
+		Format  SerializationFormat
+	}
 	if bufReader, ok := reader.(*bufio.Reader); ok {
 		line, err := readJSONLine(bufReader)
 		if err != nil {
 			return err
 		}
-		return json.Unmarshal(line, &header)
-	}
-	if err := json.NewDecoder(reader).Decode(&header); err != nil {
+		if err := json.Unmarshal(line, &header); err != nil {
+			return err
+		}
+	} else if err := json.NewDecoder(reader).Decode(&header); err != nil {
 		return err
 	}
-	// JSON format is more lenient, just verify it's a valid header
+	if header.Magic != magicNumber || header.Version != version || header.Format != FormatJSON {
+		return errors.New("invalid JSON snapshot header")
+	}
 	return nil
 }
 
 // EncodeEntry encodes a snapshot entry to JSON format
 func (s *JSONSerializer) EncodeEntry(entry *Entry) ([]byte, error) {
+	if !utf8.ValidString(entry.Key) {
+		return nil, errors.New("invalid UTF-8 in JSON snapshot key")
+	}
 	data, err := json.Marshal(entry)
 	if err != nil {
 		return nil, err

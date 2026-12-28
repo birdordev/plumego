@@ -15,6 +15,18 @@ type asyncReplicationJob struct {
 	run       func(context.Context) error
 }
 
+func setSecondary(ctx context.Context, node CacheNode, key string, value []byte, ttl time.Duration) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = ErrNodeUnhealthy
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return node.Cache().Set(ctx, key, cloneBytes(value), ttl)
+}
+
 // setSyncReplicas writes the primary first, then selected secondaries synchronously.
 func (dc *DistributedCache) setSyncReplicas(ctx context.Context, nodes []CacheNode, key string, value []byte, ttl time.Duration) error {
 	start := time.Now()
@@ -43,7 +55,7 @@ func (dc *DistributedCache) setSyncReplicas(ctx context.Context, nodes []CacheNo
 	if len(nodes) == 2 {
 		var err error
 		if replica := nodes[1]; replica.IsHealthy() {
-			err = replica.Cache().Set(ctx, key, cloneBytes(value), ttl)
+			err = setSecondary(ctx, replica, key, value, ttl)
 		} else {
 			err = ErrNodeUnhealthy
 		}
@@ -74,7 +86,7 @@ func (dc *DistributedCache) setSyncReplicas(ctx context.Context, nodes []CacheNo
 			go func() {
 				defer wg.Done()
 				for node := range jobs {
-					if err := node.Cache().Set(ctx, key, cloneBytes(value), ttl); err != nil {
+					if err := setSecondary(ctx, node, key, value, ttl); err != nil {
 						errChan <- err
 					}
 				}
@@ -325,26 +337,33 @@ func (dc *DistributedCache) asyncReplicationWorker() {
 	defer dc.asyncWG.Done()
 	for {
 		select {
-		case <-dc.asyncStop:
+		case <-dc.asyncCtx.Done():
 			return
 		case job := <-dc.asyncQueue:
+			if dc.asyncClosed.Load() {
+				dc.dropAsyncReplication(job, AsyncReplicationDropClosed)
+				return
+			}
 			dc.runAsyncReplication(job)
 		}
 	}
 }
 
 func (dc *DistributedCache) scheduleAsyncReplication(job asyncReplicationJob) {
-	if dc.asyncClosed.Load() {
-		dc.dropAsyncReplication(job, AsyncReplicationDropClosed)
-		return
+	// Serialize admission with Close, but never hold the lock during a callback.
+	dc.mu.RLock()
+	reason := AsyncReplicationDropClosed
+	if !dc.asyncClosed.Load() {
+		select {
+		case dc.asyncQueue <- job:
+			dc.mu.RUnlock()
+			return
+		default:
+			reason = AsyncReplicationDropQueueFull
+		}
 	}
-	select {
-	case dc.asyncQueue <- job:
-	case <-dc.asyncStop:
-		dc.dropAsyncReplication(job, AsyncReplicationDropClosed)
-	default:
-		dc.dropAsyncReplication(job, AsyncReplicationDropQueueFull)
-	}
+	dc.mu.RUnlock()
+	dc.dropAsyncReplication(job, reason)
 }
 
 func (dc *DistributedCache) drainAsyncReplicationQueue() {
@@ -362,9 +381,17 @@ func (dc *DistributedCache) runAsyncReplication(job asyncReplicationJob) {
 	start := time.Now()
 	replicaCtx, cancel := dc.asyncReplicationContext()
 	defer cancel()
-	err := job.run(replicaCtx)
-	dc.recordReplicationLag(start)
-	if err != nil {
+	defer dc.recordReplicationLag(start)
+	defer func() {
+		if recover() != nil {
+			dc.recordReplicationFailure()
+		}
+	}()
+	if replicaCtx.Err() != nil {
+		dc.dropAsyncReplication(job, AsyncReplicationDropClosed)
+		return
+	}
+	if err := job.run(replicaCtx); err != nil {
 		dc.recordReplicationFailure()
 	}
 }
@@ -391,8 +418,13 @@ func (dc *DistributedCache) callAsyncDropHandler(drop AsyncReplicationDrop) {
 }
 
 func (dc *DistributedCache) asyncReplicationContext() (context.Context, context.CancelFunc) {
-	if dc.asyncTimeout <= 0 {
-		return context.WithTimeout(context.Background(), defaultAsyncTimeout)
+	parent := dc.asyncCtx
+	if parent == nil {
+		parent = context.Background()
 	}
-	return context.WithTimeout(context.Background(), dc.asyncTimeout)
+	timeout := dc.asyncTimeout
+	if timeout <= 0 {
+		timeout = defaultAsyncTimeout
+	}
+	return context.WithTimeout(parent, timeout)
 }

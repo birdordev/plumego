@@ -1712,3 +1712,50 @@ func TestDownloadStreamOnlyConditions(t *testing.T) {
 type seekableFixture struct{ *strings.Reader }
 
 func (seekableFixture) Close() error { return nil }
+
+func TestDeferredAccessFailureAndParentCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		attempts := make(chan context.Context, 3)
+		calls := 0
+		h := NewHandler(&mockStorage{}, &mockMetadataManager{updateAccessTimeFunc: func(op context.Context, _, _ string) error {
+			calls++
+			attempts <- op
+			switch calls {
+			case 1:
+				panic("metadata unavailable")
+			case 2:
+				return errors.New("temporary failure")
+			}
+			<-op.Done()
+			return op.Err()
+		}})
+		stopped, stopParent := context.WithCancel(ctx)
+		stopParent()
+		if stop, err := h.EnableDeferredAccessUpdates(stopped, 1, time.Hour); stop != nil || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled parent: %v", err)
+		}
+		stop, err := h.EnableDeferredAccessUpdates(ctx, 1, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stop()
+		for i := range 3 {
+			h.accessUpdates.enqueue(accessKey{"tenant", "file"})
+			synctest.Wait()
+			select {
+			case op := <-attempts:
+				if i == 2 {
+					cancel()
+					stop()
+				}
+				if !errors.Is(op.Err(), context.Canceled) {
+					t.Fatalf("operation %d retained: %v", i, op.Err())
+				}
+			default:
+				t.Fatal("failed update prevented retry")
+			}
+		}
+	})
+}

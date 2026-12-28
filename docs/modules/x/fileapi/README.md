@@ -95,6 +95,9 @@ move best-effort access tracking to a bounded queue. Repeated updates for a
 pending file coalesce, and a full queue drops new updates. The returned stop
 function cancels the worker and waits for it to exit. Metadata implementations
 must honor cancellation on the context passed to each update.
+An already canceled parent returns its context error before setup. A failed
+or panicking deferred update is discarded and releases the coalescing key.
+A later request can enqueue another update for the same file.
 
 HEAD returns headers without a body after the same tenant authorization as GET.
 A stored content hash provides an ETag when available, and the file modification

@@ -112,14 +112,14 @@ func (s *BinarySerializer) DecodeWALEntry(reader *bufio.Reader) (*WALEntry, erro
 
 	// Read op
 	opBuf := scratch[:1]
-	if _, err := io.ReadFull(reader, opBuf); err != nil {
+	if err := readRecordField(reader, opBuf); err != nil {
 		return nil, err
 	}
 	op := opBuf[0]
 
 	// Read key length
 	keyLenBuf := scratch[:4]
-	if _, err := io.ReadFull(reader, keyLenBuf); err != nil {
+	if err := readRecordField(reader, keyLenBuf); err != nil {
 		return nil, err
 	}
 	keyLen := binary.BigEndian.Uint32(keyLenBuf)
@@ -131,14 +131,14 @@ func (s *BinarySerializer) DecodeWALEntry(reader *bufio.Reader) (*WALEntry, erro
 
 	// Read key
 	keyBuf := make([]byte, keyLen)
-	if _, err := io.ReadFull(reader, keyBuf); err != nil {
+	if err := readRecordField(reader, keyBuf); err != nil {
 		return nil, err
 	}
 	key := string(keyBuf)
 
 	// Read value length
 	valueLenBuf := scratch[:4]
-	if _, err := io.ReadFull(reader, valueLenBuf); err != nil {
+	if err := readRecordField(reader, valueLenBuf); err != nil {
 		return nil, err
 	}
 	valueLen := binary.BigEndian.Uint32(valueLenBuf)
@@ -150,13 +150,13 @@ func (s *BinarySerializer) DecodeWALEntry(reader *bufio.Reader) (*WALEntry, erro
 
 	// Read value
 	value := make([]byte, valueLen)
-	if _, err := io.ReadFull(reader, value); err != nil {
+	if err := readRecordField(reader, value); err != nil {
 		return nil, err
 	}
 
 	// Read expire time
 	expireBuf := scratch[:8]
-	if _, err := io.ReadFull(reader, expireBuf); err != nil {
+	if err := readRecordField(reader, expireBuf); err != nil {
 		return nil, err
 	}
 	expireNano := int64(binary.BigEndian.Uint64(expireBuf))
@@ -167,14 +167,14 @@ func (s *BinarySerializer) DecodeWALEntry(reader *bufio.Reader) (*WALEntry, erro
 
 	// Read version
 	versionBuf := scratch[:8]
-	if _, err := io.ReadFull(reader, versionBuf); err != nil {
+	if err := readRecordField(reader, versionBuf); err != nil {
 		return nil, err
 	}
 	version := int64(binary.BigEndian.Uint64(versionBuf))
 
 	// Read CRC
 	crcBuf := scratch[:4]
-	if _, err := io.ReadFull(reader, crcBuf); err != nil {
+	if err := readRecordField(reader, crcBuf); err != nil {
 		return nil, err
 	}
 	crc := binary.BigEndian.Uint32(crcBuf)
@@ -307,14 +307,14 @@ func (s *BinarySerializer) DecodeEntry(reader *bufio.Reader) (*Entry, error) {
 
 	// Read key
 	keyBuf := make([]byte, keyLen)
-	if _, err := io.ReadFull(reader, keyBuf); err != nil {
+	if err := readRecordField(reader, keyBuf); err != nil {
 		return nil, err
 	}
 	key := string(keyBuf)
 
 	// Read value length
 	valueLenBuf := make([]byte, 4)
-	if _, err := io.ReadFull(reader, valueLenBuf); err != nil {
+	if err := readRecordField(reader, valueLenBuf); err != nil {
 		return nil, err
 	}
 	valueLen := binary.BigEndian.Uint32(valueLenBuf)
@@ -326,13 +326,13 @@ func (s *BinarySerializer) DecodeEntry(reader *bufio.Reader) (*Entry, error) {
 
 	// Read value
 	value := make([]byte, valueLen)
-	if _, err := io.ReadFull(reader, value); err != nil {
+	if err := readRecordField(reader, value); err != nil {
 		return nil, err
 	}
 
 	// Read expire time
 	expireBuf := make([]byte, 8)
-	if _, err := io.ReadFull(reader, expireBuf); err != nil {
+	if err := readRecordField(reader, expireBuf); err != nil {
 		return nil, err
 	}
 	expireNano := int64(binary.BigEndian.Uint64(expireBuf))
@@ -343,14 +343,14 @@ func (s *BinarySerializer) DecodeEntry(reader *bufio.Reader) (*Entry, error) {
 
 	// Read version
 	versionBuf := make([]byte, 8)
-	if _, err := io.ReadFull(reader, versionBuf); err != nil {
+	if err := readRecordField(reader, versionBuf); err != nil {
 		return nil, err
 	}
 	version := int64(binary.BigEndian.Uint64(versionBuf))
 
 	// Read size
 	sizeBuf := make([]byte, 8)
-	if _, err := io.ReadFull(reader, sizeBuf); err != nil {
+	if err := readRecordField(reader, sizeBuf); err != nil {
 		return nil, err
 	}
 	size := int64(binary.BigEndian.Uint64(sizeBuf))
@@ -367,4 +367,13 @@ func (s *BinarySerializer) DecodeEntry(reader *bufio.Reader) (*Entry, error) {
 // Format returns the serialization format
 func (s *BinarySerializer) Format() SerializationFormat {
 	return FormatBinary
+}
+
+// EOF is a clean boundary only before the first field of a record.
+func readRecordField(r *bufio.Reader, dst []byte) error {
+	_, err := io.ReadFull(r, dst)
+	if err == io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return err
 }

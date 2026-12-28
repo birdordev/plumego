@@ -1,0 +1,35 @@
+name: reliability-soak
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '29 4 * * 3'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reliability-soak-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [extension-soak, mixed-soak]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: reference/with-sql/go.sum
+      - name: Run one hour of load
+        env:
+          GOMAXPROCS: '4'
+          TARGET: ${{ matrix.target }}
+        run: make "$TARGET" SOAK_DURATION=1h SOAK_TIMEOUT=65m MIXED_DURATION=1h MIXED_TIMEOUT=65m

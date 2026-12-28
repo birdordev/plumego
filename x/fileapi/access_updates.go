@@ -27,6 +27,9 @@ func (h *Handler) EnableDeferredAccessUpdates(parent context.Context, capacity i
 	if h == nil || h.metadata == nil || parent == nil || capacity <= 0 || timeout <= 0 || h.accessUpdates != nil {
 		return nil, errors.New("invalid deferred access update configuration")
 	}
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(parent)
 	updates := &accessUpdates{
 		ctx:     ctx,
@@ -53,9 +56,7 @@ func (h *Handler) EnableDeferredAccessUpdates(parent context.Context, capacity i
 				if ctx.Err() != nil {
 					return
 				}
-				op, finish := context.WithTimeout(ctx, timeout)
-				_ = h.metadata.UpdateAccessTime(op, key.tenant, key.file)
-				finish()
+				h.updateDeferredAccess(ctx, key, timeout)
 				updates.mu.Lock()
 				delete(updates.pending, key)
 				updates.mu.Unlock()
@@ -66,6 +67,14 @@ func (h *Handler) EnableDeferredAccessUpdates(parent context.Context, capacity i
 		cancel()
 		<-done
 	}, nil
+}
+
+// A failed best-effort update must not terminate the worker or retain its timer.
+func (h *Handler) updateDeferredAccess(ctx context.Context, key accessKey, timeout time.Duration) {
+	op, finish := context.WithTimeout(ctx, timeout)
+	defer finish()
+	defer func() { _ = recover() }()
+	_ = h.metadata.UpdateAccessTime(op, key.tenant, key.file)
 }
 
 func (u *accessUpdates) enqueue(key accessKey) {

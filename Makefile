@@ -254,3 +254,13 @@ SOAK_DURATION ?= 5m
 SOAK_TIMEOUT ?= 10m
 extension-soak: ## Measure retained heap and goroutines across extension lifecycle cycles
 	go test -count=1 -timeout "$(SOAK_TIMEOUT)" -v ./internal/tools/extension-soak -args -soak="$(SOAK_DURATION)"
+
+.PHONY: mixed-soak
+MIXED_DURATION ?= 1h
+MIXED_TIMEOUT ?= 65m
+mixed-soak: ## Exercise real HTTP and on-disk SQLite transactions with bounded concurrency
+	go -C reference/with-sql test -count=1 -run '^TestMixedSoak$$' -timeout "$(MIXED_TIMEOUT)" -v . -args -mixed-duration="$(MIXED_DURATION)"
+
+.PHONY: doc-consumer
+doc-consumer: ## Check current examples against the HEAD module archive without replace
+	go run ./internal/tools/doc-snippets -archive

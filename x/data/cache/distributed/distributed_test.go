@@ -1981,7 +1981,6 @@ func TestDistributedCacheCloseDropsQueuedAsyncReplication(t *testing.T) {
 	dc := &DistributedCache{
 		healthChecker: NewHealthChecker(nil),
 		asyncQueue:    make(chan asyncReplicationJob, 1),
-		asyncStop:     make(chan struct{}),
 		asyncDropHandler: func(drop AsyncReplicationDrop) {
 			drops <- drop
 		},
@@ -2014,7 +2013,6 @@ func TestDistributedCacheCloseDropsQueuedAsyncReplication(t *testing.T) {
 func TestDistributedCacheAsyncDropHandlerPanicIsRecovered(t *testing.T) {
 	dc := &DistributedCache{
 		asyncQueue: make(chan asyncReplicationJob, 1),
-		asyncStop:  make(chan struct{}),
 		asyncDropHandler: func(drop AsyncReplicationDrop) {
 			panic("drop handler failed")
 		},
@@ -2223,4 +2221,79 @@ func managedCache(t *testing.T) *cache.MemoryCache {
 		}
 	})
 	return c
+}
+
+func TestAsyncCloseCancelsReplicaAndRejectsPending(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.ReplicationFactor = 2
+		cfg.AsyncReplicationMaxConcurrency = 1
+		cfg.AsyncReplicationTimeout = time.Hour
+		var drops atomic.Int32
+		cfg.AsyncReplicationDropHandler = func(drop AsyncReplicationDrop) {
+			if drop.Reason != AsyncReplicationDropClosed {
+				t.Errorf("unexpected drop: %s", drop.Reason)
+			}
+			drops.Add(1)
+		}
+		dc, err := NewWithConfig(nil, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer dc.Close()
+		dc.scheduleAsyncReplication(asyncReplicationJob{run: func(context.Context) error { panic("failed replica") }})
+		started := make(chan context.Context, 1)
+		dc.scheduleAsyncReplication(asyncReplicationJob{run: func(ctx context.Context) error {
+			started <- ctx
+			<-ctx.Done()
+			return ctx.Err()
+		}})
+		op := <-started
+		pending := asyncReplicationJob{run: func(context.Context) error { t.Error("queued write ran after shutdown"); return nil }}
+		dc.scheduleAsyncReplication(pending)
+		if err := dc.Close(); err != nil {
+			t.Fatal(err)
+		}
+		dc.scheduleAsyncReplication(pending)
+		if !errors.Is(op.Err(), context.Canceled) || drops.Load() != 2 || dc.GetMetrics().ReplicationFailures != 4 || len(dc.asyncQueue) != 0 {
+			t.Fatalf("cancel=%v drops=%d failures=%d queued=%d", op.Err(), drops.Load(), dc.GetMetrics().ReplicationFailures, len(dc.asyncQueue))
+		}
+	})
+}
+
+func TestReplicaWorkersOnlyForSecondaryAsyncWrites(t *testing.T) {
+	for _, mode := range []ReplicationMode{ReplicationNone, ReplicationSync, ReplicationAsync} {
+		cfg := DefaultConfig()
+		cfg.ReplicationMode = mode
+		if mode != ReplicationAsync {
+			cfg.ReplicationFactor = 2
+		}
+		dc, err := NewWithConfig(nil, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dc.asyncQueue != nil || dc.asyncCtx != nil {
+			t.Error("unneeded replication pool")
+		}
+		if err := dc.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSecondaryPanicReturnsFailure(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.ReplicationMode = ReplicationSync
+	dc, err := NewWithConfig(nil, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dc.Close()
+	primary := NewNode("primary", &failingSetCache{})
+	broken := NewNode("broken", &failingSetCache{onSet: func() { panic("failed") }})
+	for _, replicas := range [][]CacheNode{{primary, broken}, {primary, broken, NewNode("third", &failingSetCache{})}} {
+		if err := dc.setSyncReplicas(t.Context(), replicas, "key", nil, 0); !errors.Is(err, ErrNodeUnhealthy) {
+			t.Errorf("replica error: %v", err)
+		}
+	}
 }
