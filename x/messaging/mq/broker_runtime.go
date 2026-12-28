@@ -14,8 +14,6 @@ func (b *InProcBroker) startMemSampler() {
 	go func() {
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
-		// Sample once immediately so the cache is populated before first Publish.
-		b.sampleMemory()
 		for {
 			select {
 			case <-ticker.C:
@@ -57,13 +55,14 @@ func (b *InProcBroker) executeWithObservability(
 // The cache is updated by a background goroutine every 5 seconds to avoid
 // runtime.ReadMemStats STW pauses on every Publish call.
 func (b *InProcBroker) checkMemoryLimit() error {
-	if b.config.MaxMemoryUsage == 0 {
+	limit := b.currentConfig().MaxMemoryUsage
+	if limit == 0 {
 		return nil // No limit configured
 	}
 	usage := b.cachedMemUsage.Load()
-	if usage > b.config.MaxMemoryUsage {
+	if usage > limit {
 		return fmt.Errorf("%w: memory usage %d bytes exceeds limit %d bytes",
-			ErrMemoryLimitExceeded, usage, b.config.MaxMemoryUsage)
+			ErrMemoryLimitExceeded, usage, limit)
 	}
 	return nil
 }
@@ -128,8 +127,18 @@ func (b *InProcBroker) Close() error {
 	return b.CloseWithContext(context.Background())
 }
 
+type panicSnapshot struct {
+	message string
+	at      time.Time
+}
+
 func (b *InProcBroker) handlePanic(ctx context.Context, op Operation, recovered any) error {
-	if b != nil && b.panicHandler != nil {
+	err := fmt.Errorf("%w: %s", ErrRecoveredPanic, op)
+	if b == nil {
+		return err
+	}
+	b.lastPanic.Store(&panicSnapshot{message: err.Error(), at: time.Now()})
+	if b.panicHandler != nil {
 		func() {
 			defer func() {
 				_ = recover()
@@ -137,7 +146,7 @@ func (b *InProcBroker) handlePanic(ctx context.Context, op Operation, recovered 
 			b.panicHandler(ctx, op, recovered)
 		}()
 	}
-	return fmt.Errorf("%w: %s: %v", ErrRecoveredPanic, op, recovered)
+	return err
 }
 
 func (b *InProcBroker) observe(ctx context.Context, op Operation, topic string, start time.Time, err error, panicked bool) {
@@ -149,8 +158,8 @@ func (b *InProcBroker) observe(ctx context.Context, op Operation, topic string, 
 
 	func() {
 		defer func() {
-			if recovered := recover(); recovered != nil && b.panicHandler != nil {
-				b.panicHandler(ctx, OpMetrics, recovered)
+			if recovered := recover(); recovered != nil {
+				_ = b.handlePanic(ctx, OpMetrics, recovered)
 			}
 		}()
 		// Use the unified interface

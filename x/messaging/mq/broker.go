@@ -1,44 +1,6 @@
-// Package mq provides an in-process message broker with advanced features.
-//
-// Features:
-//   - Basic pub/sub messaging with topic-based routing
-//   - Priority queue support for message ordering
-//   - Message TTL (time-to-live) with automatic expiration
-//   - Message acknowledgment (ACK/NACK) with timeout and retry
-//   - Transaction support for atomic message publishing
-//   - Dead letter queue for failed message handling
-//   - Persistence storage with automatic recovery
-//   - Memory management with configurable limits
-//   - Metrics collection and observability
-//
-// Status:
-//   - Core features: Production-ready ✓
-//   - Advanced features (transactions, persistence, DLQ): Stable ✓
-//   - Cluster mode: Interface defined, implementation pending
-//
-// Example usage:
-//
-//	cfg := mq.DefaultConfig()
-//	cfg.EnableTransactions = true
-//	cfg.EnablePersistence = true
-//	cfg.PersistencePath = "/data/mq"
-//	cfg.EnableDeadLetterQueue = true
-//	cfg.DeadLetterTopic = "dlq"
-//
-//	broker := mq.NewInProcBroker(pubsub.New(), mq.WithConfig(cfg))
-//	defer broker.Close()
-//
-//	// Publish with transaction
-//	txID := "tx-1"
-//	broker.PublishWithTransaction(ctx, "orders", msg1, txID)
-//	broker.PublishWithTransaction(ctx, "orders", msg2, txID)
-//	broker.CommitTransaction(ctx, txID)
-//
-//	// Subscribe and process
-//	sub, _ := broker.Subscribe(ctx, "orders", mq.SubOptions{BufferSize: 100})
-//	for msg := range sub.C() {
-//	    // Process message
-//	}
+// Package mq provides experimental in-process messaging and leased task queues.
+// Use NewInProcBroker for local subscriptions. Use NewTaskQueue and NewWorker
+// with an explicit store for retries, lease recovery and dead-letter handling.
 package mq
 
 import (
@@ -54,14 +16,13 @@ import (
 
 // InProcBroker adapts pubsub.Broker to the Broker interface.
 type InProcBroker struct {
-	ps            pubsub.Broker
-	metrics       MetricsObserver
-	panicHandler  PanicHandler
-	config        Config
-	startTime     time.Time
-	lastPanic     error
-	lastPanicTime time.Time
-	closing       atomic.Bool
+	ps           pubsub.Broker
+	metrics      MetricsObserver
+	panicHandler PanicHandler
+	config       atomic.Pointer[Config]
+	startTime    time.Time
+	lastPanic    atomic.Pointer[panicSnapshot]
+	closing      atomic.Bool
 
 	// Persistence failures can be recorded while HealthCheck reads the snapshot.
 	lastPersistenceError atomic.Pointer[string]
@@ -113,7 +74,7 @@ func WithPanicHandler(handler PanicHandler) Option {
 // Validation happens in the constructor (NewInProcBroker).
 func WithConfig(cfg Config) Option {
 	return func(b *InProcBroker) {
-		b.config = cfg
+		b.storeConfig(cfg)
 	}
 }
 
@@ -205,22 +166,17 @@ func (b *InProcBroker) validateTTL(expiresAt time.Time) error {
 
 // NewInProcBroker wraps the in-process pubsub implementation and returns an
 // error if configuration is invalid or persistence initialization fails.
-func NewInProcBroker(ps pubsub.Broker, opts ...Option) (*InProcBroker, error) {
-	return newInProcBroker(ps, opts...)
-}
-
-// newInProcBroker is the shared constructor implementation.
-func newInProcBroker(ps pubsub.Broker, opts ...Option) (_ *InProcBroker, retErr error) {
+func NewInProcBroker(ps pubsub.Broker, opts ...Option) (_ *InProcBroker, retErr error) {
 	if ps == nil {
 		ps = pubsub.New()
 	}
 	broker := &InProcBroker{
 		ps:             ps,
-		config:         DefaultConfig(),
 		startTime:      time.Now(),
 		memSamplerDone: make(chan struct{}),
 	}
 
+	broker.storeConfig(DefaultConfig())
 	// Apply options; capture any panic as an error.
 	for _, opt := range opts {
 		if opt == nil {
@@ -228,8 +184,8 @@ func newInProcBroker(ps pubsub.Broker, opts ...Option) (_ *InProcBroker, retErr 
 		}
 		func() {
 			defer func() {
-				if r := recover(); r != nil {
-					retErr = fmt.Errorf("broker option failed: %v", r)
+				if recover() != nil {
+					retErr = fmt.Errorf("%w: broker option failed", ErrRecoveredPanic)
 				}
 			}()
 			opt(broker)
@@ -240,40 +196,38 @@ func newInProcBroker(ps pubsub.Broker, opts ...Option) (_ *InProcBroker, retErr 
 	}
 
 	// Validate the final config (after all options have been applied).
-	if err := broker.config.Validate(); err != nil {
+	cfg := broker.currentConfig()
+	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid broker config: %w", err)
 	}
 
-	// Initialize ackTracker if ACK support is enabled
-	if broker.config.EnableAckSupport {
-		broker.ackTracker = newAckTracker(broker)
-	}
-
-	// Initialize ttlTracker if TTL is enabled (MessageTTL > 0)
-	if broker.config.MessageTTL > 0 {
-		broker.ttlTracker = newTTLTracker(broker)
-	}
-
-	// Initialize txManager if transactions are enabled
-	if broker.config.EnableTransactions {
-		broker.txManager = newTransactionManager(broker)
-	}
-
-	// Initialize deadLetterManager if dead letter queue is enabled
-	if broker.config.EnableDeadLetterQueue {
-		broker.deadLetterManager = newDeadLetterManager(broker)
-	}
-
-	// Initialize persistenceManager if persistence is enabled
-	if broker.config.EnablePersistence {
-		if broker.config.PersistencePath == "" {
-			return nil, fmt.Errorf("invalid broker config: PersistencePath is required when persistence is enabled")
-		}
-		backend, err := NewKVPersistence(broker.config.PersistencePath)
+	// Finish fallible initialization before starting any background work.
+	if cfg.EnablePersistence {
+		backend, err := NewKVPersistence(cfg.PersistencePath)
 		if err != nil {
 			return nil, fmt.Errorf("failed to initialize persistence: %w", err)
 		}
 		broker.persistenceManager = newPersistenceManager(broker, backend)
+	}
+
+	// Initialize ackTracker if ACK support is enabled
+	if cfg.EnableAckSupport {
+		broker.ackTracker = newAckTracker(broker)
+	}
+
+	// Initialize ttlTracker if TTL is enabled (MessageTTL > 0)
+	if cfg.MessageTTL > 0 {
+		broker.ttlTracker = newTTLTracker(broker)
+	}
+
+	// Initialize txManager if transactions are enabled
+	if cfg.EnableTransactions {
+		broker.txManager = newTransactionManager(broker)
+	}
+
+	// Initialize deadLetterManager if dead letter queue is enabled
+	if cfg.EnableDeadLetterQueue {
+		broker.deadLetterManager = newDeadLetterManager(broker)
 	}
 
 	// Initialize consumer group manager for InProcPubSub backends.
@@ -285,7 +239,7 @@ func newInProcBroker(ps pubsub.Broker, opts ...Option) (_ *InProcBroker, retErr 
 	// This avoids STW pauses from runtime.ReadMemStats on every Publish call.
 	// Perform an initial synchronous sample so callers see a non-zero value
 	// immediately after construction without waiting for the first tick.
-	if broker.config.MaxMemoryUsage > 0 {
+	if cfg.MaxMemoryUsage > 0 {
 		broker.sampleMemory()
 		broker.startMemSampler()
 	}
@@ -307,7 +261,7 @@ func (b *InProcBroker) Publish(ctx context.Context, topic string, msg Message) e
 		}
 
 		// Persist message if persistence is enabled
-		if b.config.EnablePersistence && b.persistenceManager != nil {
+		if b.currentConfig().EnablePersistence && b.persistenceManager != nil {
 			if err := b.persistenceManager.saveMessage(ctx, topic, msg); err != nil {
 				// Log error but don't fail the publish
 				// This ensures availability over consistency
@@ -338,7 +292,7 @@ func (b *InProcBroker) PublishBatch(ctx context.Context, topic string, msgs []Me
 		}
 
 		// Persist messages if persistence is enabled.
-		if b.config.EnablePersistence && b.persistenceManager != nil {
+		if b.currentConfig().EnablePersistence && b.persistenceManager != nil {
 			for _, msg := range msgs {
 				if err := b.persistenceManager.saveMessage(ctx, topic, msg); err != nil {
 					b.recordPersistenceError(fmt.Errorf("failed to persist message: %w", err))
@@ -365,7 +319,7 @@ func (b *InProcBroker) SubscribeBatch(ctx context.Context, topics []string, opts
 			if err := b.validateSubscribeOperation(ctx, topic); err != nil {
 				return err
 			}
-			sub, err := b.ps.Subscribe(context.Background(), topic, opts)
+			sub, err := b.subscribe(ctx, topic, opts)
 			if err != nil {
 				return err
 			}
@@ -385,39 +339,28 @@ func (b *InProcBroker) SubscribeBatch(ctx context.Context, topics []string, opts
 	return subs, nil
 }
 
-// Subscribe registers a subscription for a topic.
-func (b *InProcBroker) Subscribe(ctx context.Context, topic string, opts SubOptions) (sub Subscription, err error) {
-	err = b.executeWithObservability(ctx, OpSubscribe, topic, func() error {
-		// Validate context
-		if ctx != nil {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-		}
-
-		// Validate broker initialization
-		if b == nil || b.ps == nil {
-			return ErrNotInitialized
-		}
-
-		// Validate topic
-		if err := validateTopic(topic); err != nil {
+// Subscribe registers a topic subscription with the caller's lifetime.
+func (b *InProcBroker) Subscribe(ctx context.Context, topic string, opts SubOptions) (Subscription, error) {
+	var sub Subscription
+	err := b.executeWithObservability(ctx, OpSubscribe, topic, func() error {
+		if err := b.validateSubscribeOperation(ctx, topic); err != nil {
 			return err
 		}
-
-		// Subscribe
-		var subscription Subscription
-		subscription, err = b.ps.Subscribe(context.Background(), topic, opts)
-		if err != nil {
-			return err
-		}
-
-		// Store subscription for return
-		sub = subscription
-		return nil
+		var err error
+		sub, err = b.subscribe(ctx, topic, opts)
+		return err
 	})
+	if err != nil {
+		return nil, err
+	}
+	return sub, nil
+}
 
-	return sub, err
+func (b *InProcBroker) subscribe(ctx context.Context, topic string, opts SubOptions) (Subscription, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return b.ps.Subscribe(ctx, topic, opts)
 }
 
 // GetMemoryUsage returns the most recently sampled memory usage in bytes.

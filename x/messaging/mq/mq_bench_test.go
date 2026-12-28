@@ -117,10 +117,8 @@ func BenchmarkPublishSubscribe(b *testing.B) {
 
 func BenchmarkConfigValidation(b *testing.B) {
 	cfg := DefaultConfig()
-	cfg.EnableCluster = true
-	cfg.ClusterNodeID = "node-1"
 	cfg.EnablePersistence = true
-	cfg.PersistencePath = "/tmp/mq-data"
+	cfg.PersistencePath = b.TempDir()
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

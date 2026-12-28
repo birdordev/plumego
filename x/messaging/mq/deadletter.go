@@ -64,7 +64,7 @@ func (dlm *deadLetterManager) stats() DeadLetterStats {
 
 	return DeadLetterStats{
 		Enabled:         true,
-		Topic:           dlm.broker.config.DeadLetterTopic,
+		Topic:           dlm.broker.currentConfig().DeadLetterTopic,
 		TotalMessages:   dlm.totalCount,
 		CurrentCount:    len(dlm.entries),
 		LastMessageTime: dlm.lastMessageTime,
@@ -121,7 +121,7 @@ func (b *InProcBroker) PublishToDeadLetter(ctx context.Context, originalTopic st
 		}
 
 		// Check if dead letter queue is enabled
-		if !b.config.EnableDeadLetterQueue {
+		if !b.currentConfig().EnableDeadLetterQueue {
 			return fmt.Errorf("%w: dead letter queue is disabled", ErrDeadLetterNotSupported)
 		}
 
@@ -146,7 +146,7 @@ func (b *InProcBroker) PublishToDeadLetter(ctx context.Context, originalTopic st
 		}
 
 		// Determine dead letter topic
-		topic := b.config.DeadLetterTopic
+		topic := b.currentConfig().DeadLetterTopic
 		if topic == "" {
 			topic = "dead-letter"
 		}
@@ -169,7 +169,7 @@ func (b *InProcBroker) DrainDeadLetter(ctx context.Context, limit int) ([]Messag
 	if b == nil {
 		return nil, ErrNotInitialized
 	}
-	if !b.config.EnableDeadLetterQueue || b.deadLetterManager == nil {
+	if !b.currentConfig().EnableDeadLetterQueue || b.deadLetterManager == nil {
 		return nil, fmt.Errorf("%w: dead letter queue is disabled", ErrDeadLetterNotSupported)
 	}
 
@@ -196,7 +196,7 @@ func (b *InProcBroker) ReplayDeadLetter(ctx context.Context, limit int) error {
 	if b == nil {
 		return ErrNotInitialized
 	}
-	if !b.config.EnableDeadLetterQueue || b.deadLetterManager == nil {
+	if !b.currentConfig().EnableDeadLetterQueue || b.deadLetterManager == nil {
 		return fmt.Errorf("%w: dead letter queue is disabled", ErrDeadLetterNotSupported)
 	}
 
@@ -215,7 +215,7 @@ func (b *InProcBroker) ReplayDeadLetter(ctx context.Context, limit int) error {
 
 // GetDeadLetterStats returns statistics about the dead letter queue.
 func (b *InProcBroker) GetDeadLetterStats() DeadLetterStats {
-	if b == nil || !b.config.EnableDeadLetterQueue {
+	if b == nil || !b.currentConfig().EnableDeadLetterQueue {
 		return DeadLetterStats{
 			Enabled: false,
 		}
@@ -224,7 +224,7 @@ func (b *InProcBroker) GetDeadLetterStats() DeadLetterStats {
 	if b.deadLetterManager == nil {
 		return DeadLetterStats{
 			Enabled: true,
-			Topic:   b.config.DeadLetterTopic,
+			Topic:   b.currentConfig().DeadLetterTopic,
 		}
 	}
 

@@ -78,7 +78,7 @@ errors block execution. An unconfirmed completion requests dead-lettering
 instead of Ack. Reconcile business receipts before replay. Both KV and SQL
 keep the first live expiry. Run `go test -race -run TestAcceptance ./x/messaging/mq/...`.
 
-Public entrypoints include `NewTaskQueue`, `NewWorker`, `NewInProcBrokerE`,
+Public entrypoints include `NewTaskQueue`, `NewWorker`, `NewInProcBroker`,
 `store.NewMemory`, `store.NewSQL`, and `NewKVPersistence`.
 
 `Worker.Stop` uses the earlier of the caller deadline and
@@ -91,8 +91,7 @@ Use `ReserveFenced` across instances. Pass the returned task ID and
 operation. The configured consumer ID alone can be reused after a restart.
 Both stores reject the old owner at or after `LeaseUntil` and allow takeover
 at that instant. All contenders must supply consistent time samples.
-Worker stops renewal when the handler returns and bounds completion markers
-and acknowledgment by the last confirmed deadline. Adapters must honor
+Worker bounds completion lookups, retry, dead-letter and acknowledgment writes by the last confirmed lease. Use a live context for `Stop` even after the parent is canceled. Adapters must honor
 cancellation. A lost acknowledgment can still cause redelivery. Persist
 business receipts transactionally with the effect or reconcile before replay.
 

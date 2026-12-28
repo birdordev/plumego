@@ -4,12 +4,52 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"os"
 	"time"
 
 	"github.com/birdordev/plumego/x/messaging/mq"
+	mqstore "github.com/birdordev/plumego/x/messaging/mq/store"
 	"github.com/birdordev/plumego/x/messaging/pubsub"
 )
+
+// ExampleNewWorker demonstrates a complete enqueue, execution and drain.
+func ExampleNewWorker() {
+	queue := mq.NewTaskQueue(mqstore.NewMemory(mqstore.DefaultMemConfig()))
+	worker := mq.NewWorker(queue, mq.WorkerConfig{Concurrency: 1})
+	processed := make(chan struct{})
+	worker.Register("orders", func(ctx context.Context, task mq.Task) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		fmt.Println("processed", task.ID)
+		close(processed)
+		return nil
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := queue.Enqueue(ctx, mq.Task{ID: "order-1", Topic: "orders"}, mq.EnqueueOptions{}); err != nil {
+		panic(err)
+	}
+	worker.Start(ctx)
+	select {
+	case <-processed:
+	case <-ctx.Done():
+	}
+	stopCtx, stop := context.WithTimeout(context.Background(), time.Second)
+	defer stop()
+	if err := worker.Stop(stopCtx); err != nil {
+		panic(err)
+	}
+	stats, err := queue.Stats(stopCtx)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("queued", stats.Queued, "leased", stats.Leased)
+	// Output:
+	// processed order-1
+	// queued 0 leased 0
+}
 
 // Example_basicPubSub demonstrates basic publish/subscribe functionality.
 func Example_basicPubSub() {
@@ -22,12 +62,17 @@ func Example_basicPubSub() {
 	ctx := context.Background()
 
 	// Subscribe to a topic
-	sub, _ := broker.Subscribe(ctx, "events", mq.SubOptions{BufferSize: 10})
+	sub, err := broker.Subscribe(ctx, "events", mq.SubOptions{BufferSize: 10})
+	if err != nil {
+		panic(err)
+	}
 	defer sub.Cancel()
 
 	// Publish a message
 	msg := mq.Message{ID: "msg-1", Data: "Hello World"}
-	_ = broker.Publish(ctx, "events", msg)
+	if err := broker.Publish(ctx, "events", msg); err != nil {
+		panic(err)
+	}
 
 	// Receive message
 	received := <-sub.C()
@@ -210,7 +255,12 @@ func Example_deadLetterQueue() {
 func Example_persistence() {
 	cfg := mq.DefaultConfig()
 	cfg.EnablePersistence = true
-	cfg.PersistencePath = "/tmp/mq-example"
+	dir, err := os.MkdirTemp("", "mq-example-*")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	cfg.PersistencePath = dir
 	broker, err := mq.NewInProcBroker(pubsub.New(), mq.WithConfig(cfg))
 	if err != nil {
 		panic(err)
@@ -220,9 +270,10 @@ func Example_persistence() {
 
 	// Publish messages (automatically persisted)
 	msg := mq.Message{ID: "persistent-1", Data: "Important data"}
-	_ = broker.Publish(ctx, "critical", msg)
-
-	_ = broker.Close()
+	publishErr := broker.Publish(ctx, "critical", msg)
+	if err := errors.Join(publishErr, broker.Close()); err != nil {
+		panic(err)
+	}
 
 	// Restart broker
 	broker2, err := mq.NewInProcBroker(pubsub.New(), mq.WithConfig(cfg))
@@ -232,7 +283,10 @@ func Example_persistence() {
 	defer func() { _ = broker2.Close() }()
 
 	// Recover persisted messages
-	messages, _ := broker2.RecoverMessages(ctx, "critical", 10)
+	messages, err := broker2.RecoverMessages(ctx, "critical", 10)
+	if err != nil {
+		panic(err)
+	}
 	fmt.Printf("Recovered %d messages\n", len(messages))
 	// Output: Recovered 1 messages
 }
@@ -247,7 +301,12 @@ func Example_comprehensive() {
 	cfg.EnableDeadLetterQueue = true
 	cfg.DeadLetterTopic = "dlq"
 	cfg.EnablePersistence = true
-	cfg.PersistencePath = "/tmp/mq-comprehensive"
+	dir, err := os.MkdirTemp("", "mq-comprehensive-*")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	cfg.PersistencePath = dir
 	cfg.MaxMemoryUsage = 100 * 1024 * 1024 // 100MB
 
 	broker, err := mq.NewInProcBroker(pubsub.New(), mq.WithConfig(cfg))
@@ -261,11 +320,11 @@ func Example_comprehensive() {
 	// Subscribe to main topic
 	sub, err := broker.Subscribe(ctx, "events", mq.SubOptions{BufferSize: 100})
 	if err != nil {
-		log.Fatal(err)
+		panic(err)
 	}
 	defer sub.Cancel()
 
-	// Use transaction for atomic publish
+	// Buffer both messages until commit.
 	txID := "tx-1"
 	msg1 := mq.Message{ID: "event-1", Data: "First event"}
 	msg2 := mq.Message{ID: "event-2", Data: "Second event"}
@@ -274,7 +333,7 @@ func Example_comprehensive() {
 	_ = broker.PublishWithTransaction(ctx, "events", msg2, txID)
 	_ = broker.CommitTransaction(ctx, txID)
 
-	// Process messages with ACK
+	// Process the committed messages.
 	processedCount := 0
 	for i := 0; i < 2; i++ {
 		msg := <-sub.C()

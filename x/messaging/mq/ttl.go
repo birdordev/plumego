@@ -286,14 +286,14 @@ func (b *InProcBroker) PublishWithAckTTL(ctx context.Context, topic string, msg 
 		}
 
 		// Check if acknowledgment support is enabled
-		if !b.config.EnableAckSupport {
+		if !b.currentConfig().EnableAckSupport {
 			return ErrInvalidConfig
 		}
 
 		// Set default timeout if not specified
 		ackTimeout := msg.AckTimeout
 		if ackTimeout == 0 {
-			ackTimeout = b.config.DefaultAckTimeout
+			ackTimeout = b.currentConfig().DefaultAckTimeout
 		}
 
 		// Generate ACK ID if not provided

@@ -229,7 +229,7 @@ func (b *InProcBroker) PublishPriority(ctx context.Context, topic string, msg Pr
 		}
 
 		// Check if priority queue is enabled
-		if !b.config.EnablePriorityQueue {
+		if !b.currentConfig().EnablePriorityQueue {
 			// Fall back to regular publish
 			return b.ps.Publish(topic, msg.Message)
 		}

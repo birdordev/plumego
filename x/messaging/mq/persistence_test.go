@@ -433,7 +433,9 @@ func TestBrokerPersistenceErrorSnapshotConcurrent(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = broker.Close() })
-			broker.config.EnablePersistence = true
+			cfg := broker.GetConfig()
+			cfg.EnablePersistence = true
+			broker.storeConfig(cfg)
 			broker.persistenceManager = newPersistenceManager(broker, failingPersistence{err: storageErr})
 			if got := broker.HealthCheck().Metrics.LastError; got != "" {
 				t.Fatalf("initial LastError = %q, want empty", got)

@@ -11,7 +11,7 @@
 ## First files to read
 
 - `x/messaging/mq/module.yaml`
-- `x/messaging/mq/broker.go` — `InProcBroker`, `NewInProcBroker`, `NewInProcBrokerE`
+- `x/messaging/mq/broker.go` — `InProcBroker`, `NewInProcBroker`
 - `x/messaging/mq/queue.go` — `TaskQueue`, `NewTaskQueue`
 - `x/messaging/module.yaml`
 
@@ -21,7 +21,7 @@
 
 | Type / Constructor | Description |
 |---|---|
-| `InProcBroker` / `NewInProcBrokerE` | In-process message broker over a pubsub.Broker |
+| `InProcBroker` / `NewInProcBroker` | In-process message broker over a pubsub.Broker |
 | `TaskQueue` / `NewTaskQueue` | Persistent-backed task queue with lease and retry |
 | `Worker` / `NewWorker` | Queue consumer with concurrency, ack, and DLQ support |
 | `KVPersistence` / `NewKVPersistence` | kvengine-backed queue persistence |
@@ -32,7 +32,7 @@
 
 ## Boundary rules
 
-- Use `NewInProcBrokerE` instead of the deprecated `NewInProcBroker` for explicit error handling.
+- Check the error returned by `NewInProcBroker` before using or closing the broker. See [startup, subscriptions and configuration](../../../../../x/messaging/mq/README.md#in-process-broker).
 - Do not use `x/messaging/mq` as a competing family entry point; start new messaging work from `x/messaging`.
 - Keep queue adapters local with explicit worker wiring; no hidden auto-registration.
 - Protocol support for MQTT and AMQP is not implemented; the interface stubs are compatibility placeholders.
@@ -72,8 +72,7 @@ jitter. The PostgreSQL store supplies a time hint for delayed visibility and
 lease recovery. Give each worker its own `Wake` subscription for cross-process
 notifications. Periodic polling still runs if a notification is missed.
 
-The Worker retries ACK, release, and dead-letter writes once within their
-original finalization budget. A rejected or unresolved write can be observed
+The Worker caps completion lookups and final writes at the last confirmed lease. It retries transient ACK, release, and dead-letter failures once within the original finalization budget. A rejected or unresolved write can be observed
 through the optional `FinalizationErrorHook`. Persisted retry and dead-letter
 reasons use fixed messages. A configured deduper checks for committed work
 before the attempt limit so lost ACKs can be recovered without running a
@@ -89,7 +88,7 @@ time. `TaskTimeout` bounds a single handler and its reconciliation call.
 `MaxTaskAge` is a total budget starting at original enqueue time, including
 scheduled waiting. These limits are opt-in. The Worker distinguishes queue
 wait and total age expiry from an execution timeout that can still be retried.
-Stop halts claims before draining. At the drain deadline, it cancels execution
+`Start` launches the worker once and returns immediately. Call `Stop` with a fresh, bounded context even after canceling the parent. Stop halts claims before draining. At the drain deadline, it cancels execution
 and releases claims that are safe to hand off. A handler or outcome check
 still running retains its lease until expiry. Protect side effects with the
 claim token and a business idempotency key.

@@ -27,7 +27,6 @@ public_entrypoints:
   - Broker
   - InProcBroker
   - NewInProcBroker
-  - NewInProcBrokerE
   - Task
   - TaskQueue
   - NewTaskQueue

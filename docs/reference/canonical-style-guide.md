@@ -507,7 +507,7 @@ Canonical classifications:
 - `NewE(...) (*T, error)` is the safe path for packages that already shipped a
   panic-compatible `New(...) *T` wrapper. New dynamic wiring should call the
   `*E` variant.
-- Family-specific safe constructors such as `NewGatewayE` are acceptable as
+- Family-specific safe constructors such as `NewGateway` are acceptable as
   app-facing extension entrypoints when they reduce discovery ambiguity.
 - Panic convenience wrappers are legacy-compatible, not the default for new API
   design. Keeping one requires local docs or deprecation-inventory coverage and
@@ -518,9 +518,8 @@ Current inventory:
 | Pattern | Example | Classification |
 |---|---|---|
 | Cannot-fail `New` | `core.New`, `router.NewRouter` | canonical |
-| Error-returning `New` | `store/kv.NewKVStore`, `x/data/rw.New` | canonical — prefer for new fallible constructors |
-| `New` + `NewE` pair | `x/gateway.New/NewE`, `x/messaging/mq.NewInProcBroker/NewInProcBrokerE` | legacy-compatible — migrate only in module-owned cards |
-| Extension family alias | `x/gateway.NewGateway/NewGatewayE` | app-facing compatibility |
+| Error-returning `New` | `store/kv.NewKVStore`, `x/data/rw.New`, `x/messaging/mq.NewInProcBroker` | canonical — prefer for new fallible constructors |
+| Extension family alias | `x/gateway.NewGateway` | app-facing compatibility |
 | Fallible middleware | `middleware/accesslog.Middleware(Config)` | canonical — return `(..., error)` when construction can fail |
 
 Do not run repo-wide constructor renames as drive-by cleanup; each migration must name the owning module, API compatibility policy, docs impact, and tests.

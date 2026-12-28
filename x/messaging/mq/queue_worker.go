@@ -22,23 +22,24 @@ type WorkerConfig struct {
 	Concurrency   int
 	LeaseDuration time.Duration
 	PollInterval  time.Duration
-	// MaxIdlePollInterval 启用空闲指数退避。零值保留固定轮询间隔。
+	// MaxIdlePollInterval caps exponential backoff. Zero keeps polling fixed.
 	MaxIdlePollInterval time.Duration
-	// Wake 接收外部队列变更提示。每个 Worker 应使用独立的通知订阅。
+	// Wake delivers queue hints. Give each worker a separate subscription.
 	Wake                <-chan struct{}
 	MaxInflight         int
 	RetryPolicy         RetryPolicy
 	LeaseExtendInterval time.Duration
-	// MaxQueueWait 从本次可领取时间计时。MaxTaskAge 从原始入队时间计时。
+	// MaxQueueWait starts at AvailableAt. MaxTaskAge starts at CreatedAt.
 	MaxQueueWait time.Duration
 	MaxTaskAge   time.Duration
 	TaskTimeout  time.Duration
-	// BeginExecution 在调用处理器前登记持久化执行次数。正数是本次执行序号，
-	// 零表示预算用尽。ErrExecutionHandled 表示回调已提交状态转换。
-	// ErrClaimPaused 会归还领取，其他错误让领取按原租约恢复。
+	// BeginExecution records the execution attempt before dispatch. Zero
+	// exhausts the budget. ErrExecutionHandled means the callback committed
+	// the transition. ErrClaimPaused releases the claim. Other errors leave
+	// the lease to expire.
 	BeginExecution func(context.Context, Task) (int, error)
-	// ResolveOutcome 返回 true 表示已提交，false 表示已确认可安全重试。
-	// 返回错误表示结果仍未知，Worker 将任务隔离到死信。
+	// ResolveOutcome returns true for committed effects and false for safe
+	// retries. An error leaves the outcome unknown and requests dead-lettering.
 	ResolveOutcome func(context.Context, Task) (bool, error)
 	// ShutdownTimeout bounds Stop and individual task finalization calls.
 	ShutdownTimeout time.Duration
@@ -49,7 +50,7 @@ type WorkerConfig struct {
 	DedupeKeyFunc   func(Task) string
 	DedupeTTL       time.Duration
 	DedupeErrorHook func(ctx context.Context, task Task, err error)
-	// FinalizationErrorHook 接收当前领取的最后一次终态写入错误。
+	// FinalizationErrorHook reports unresolved writes for the current claim.
 	FinalizationErrorHook func(ctx context.Context, taskID, operation string, err error)
 }
 
@@ -76,9 +77,10 @@ type Worker struct {
 	pollDone      chan struct{}
 	workersDone   chan struct{}
 	closeOnce     sync.Once
+	cleanup       chan struct{}
 }
 
-// WorkerIdentity 记录本次启动代次、执行池和版本。
+// WorkerIdentity identifies this instance, pool and version.
 type WorkerIdentity struct {
 	ConsumerID string
 	InstanceID string
@@ -93,7 +95,6 @@ type taskClaim struct {
 }
 
 type inflightTask struct {
-	task      Task
 	executing bool
 }
 
@@ -107,6 +108,7 @@ func NewWorker(q *TaskQueue, cfg WorkerConfig) *Worker {
 		config:            cfg,
 		handlers:          make(map[string]TaskHandler),
 		capacityAvailable: make(chan struct{}, 1),
+		cleanup:           make(chan struct{}, 1),
 	}
 }
 
@@ -119,6 +121,8 @@ func (w *Worker) Register(topic string, handler TaskHandler) {
 	w.handlers[topic] = handler
 }
 
+// Start launches the poller and handlers once and returns immediately.
+// Call Stop with a live context even if the parent has already been canceled.
 func (w *Worker) Start(ctx context.Context) {
 	if w == nil || w.queue == nil {
 		return
@@ -154,12 +158,18 @@ func (w *Worker) Start(ctx context.Context) {
 	w.workersDone = make(chan struct{})
 	go func() {
 		w.wg.Wait()
+		// Parent cancellation can leave prefetched tasks without a receiver.
+		// Stop retains their claim IDs for handoff.
+		w.closeTasks()
+		for range w.tasksCh {
+			w.inflight.Add(-1)
+		}
 		close(w.workersDone)
 	}()
 }
 
-// Stop 在调用方期限和 ShutdownTimeout 中较早的时间内排空任务。
-// 强停时先请求取消，再仅释放当前未执行处理器或结果核对的领取。
+// Stop drains within the earlier of the caller deadline and ShutdownTimeout.
+// After cancellation it hands off only claims without active handlers or resolvers.
 func (w *Worker) Stop(ctx context.Context) error {
 	if w == nil {
 		return nil
@@ -204,7 +214,7 @@ func (w *Worker) Stop(ctx context.Context) error {
 		return errors.Join(err, w.forceStop(ctx))
 	}
 	w.runCancel()
-	return nil
+	return w.releaseInflight(ctx)
 }
 
 func (w *Worker) pollLoop() {
@@ -318,7 +328,7 @@ func (w *Worker) handleTask(task Task) {
 		// Leave shutdown cleanup ownership intact when the operation was
 		// canceled by the worker lifecycle.
 		if w.runCtx.Err() == nil {
-			w.untrackInflight(task)
+			w.untrackInflight(taskClaim{task.ID, task.LeaseOwner})
 		}
 	}()
 
@@ -368,7 +378,7 @@ func (w *Worker) checkCompletion(task Task) (string, bool) {
 		w.deadLetter(task, "invalid task completion key")
 		return "", false
 	}
-	ctx, cancel := context.WithTimeout(w.runCtx, w.config.ShutdownTimeout)
+	ctx, cancel := w.claimContext(w.runCtx, task)
 	completed, err := w.config.Deduper.IsCompleted(ctx, key)
 	if err == nil {
 		err = ctx.Err()
@@ -376,7 +386,7 @@ func (w *Worker) checkCompletion(task Task) (string, bool) {
 	cancel()
 	if err != nil {
 		w.reportDedupeError(w.runCtx, task, err)
-		if w.runCtx.Err() == nil {
+		if w.runCtx.Err() == nil && (task.LeaseUntil.IsZero() || time.Now().Before(task.LeaseUntil)) {
 			w.failTask(task, err)
 		}
 		return "", false
@@ -474,11 +484,7 @@ func (w *Worker) executeClaim(task Task, handler TaskHandler, totalDeadline time
 }
 
 func (w *Worker) startAttempt(taskCtx context.Context, task Task) (int, bool) {
-	startDeadline := time.Now().Add(w.config.ShutdownTimeout)
-	if !task.LeaseUntil.IsZero() {
-		startDeadline = minTime(task.LeaseUntil, startDeadline)
-	}
-	startCtx, finish := context.WithDeadline(taskCtx, startDeadline)
+	startCtx, finish := w.claimContext(taskCtx, task)
 	n, err := w.config.BeginExecution(startCtx, task)
 	startErr := startCtx.Err()
 	finish()
@@ -486,7 +492,7 @@ func (w *Worker) startAttempt(taskCtx context.Context, task Task) (int, bool) {
 		return 0, false
 	}
 	if errors.Is(err, ErrClaimPaused) && startErr == nil {
-		releaseCtx, endRelease := context.WithTimeout(taskCtx, w.config.ShutdownTimeout)
+		releaseCtx, endRelease := w.claimContext(taskCtx, task)
 		w.finalizeTask(releaseCtx, task, "release", func() error {
 			return w.queue.Release(releaseCtx, task.ID, task.LeaseOwner, ReleaseOptions{
 				RetryAt: task.AvailableAt, Reason: "schedule claim paused", Now: time.Now(),
@@ -555,20 +561,25 @@ func (w *Worker) confirmClaim(task *Task) bool {
 }
 
 func (w *Worker) deadLetter(task Task, reason string) {
-	ctx, cancel := context.WithTimeout(w.runCtx, w.config.ShutdownTimeout)
+	ctx, cancel := w.claimContext(w.runCtx, task)
 	defer cancel()
 	w.finalizeTask(ctx, task, "dlq", func() error {
 		return w.queue.MoveToDLQ(ctx, task.ID, task.LeaseOwner, reason, time.Now())
 	})
 }
 
-func (w *Worker) ackTask(task Task, key string) {
-	// Renewal stops when the handler returns. Bound both writes by the last confirmed lease.
+// Before and after handler execution there is no running lease renewal.
+// Bound each operation by the last confirmed lease and its own timeout.
+func (w *Worker) claimContext(parent context.Context, task Task) (context.Context, context.CancelFunc) {
 	deadline := time.Now().Add(w.config.ShutdownTimeout)
 	if !task.LeaseUntil.IsZero() {
 		deadline = minTime(deadline, task.LeaseUntil)
 	}
-	ctx, cancel := context.WithDeadline(w.runCtx, deadline)
+	return context.WithDeadline(parent, deadline)
+}
+
+func (w *Worker) ackTask(task Task, key string) {
+	ctx, cancel := w.claimContext(w.runCtx, task)
 	defer cancel()
 	if ctx.Err() != nil {
 		return
@@ -628,7 +639,7 @@ func (w *Worker) failTask(task Task, err error) {
 		w.deadLetter(task, "task retry would exceed age limit")
 		return
 	}
-	ctx, cancel := context.WithTimeout(w.runCtx, w.config.ShutdownTimeout)
+	ctx, cancel := w.claimContext(w.runCtx, task)
 	defer cancel()
 	w.finalizeTask(ctx, task, "release", func() error {
 		return w.queue.Release(ctx, task.ID, task.LeaseOwner, ReleaseOptions{
@@ -640,6 +651,9 @@ func (w *Worker) failTask(task Task, err error) {
 }
 
 func (w *Worker) finalizeTask(ctx context.Context, task Task, operation string, write func() error) {
+	if ctx.Err() != nil {
+		return
+	}
 	if err := write(); err != nil {
 		if ctx.Err() == nil && !errors.Is(err, ErrLeaseLost) && !errors.Is(err, ErrTaskNotFound) {
 			if retryErr := write(); retryErr == nil {
@@ -792,7 +806,7 @@ func (w *Worker) observeLatency(task Task) {
 func (w *Worker) trackInflight(tasks []Task) {
 	w.inflightMu.Lock()
 	for _, task := range tasks {
-		w.inflightTasks[taskClaim{task.ID, task.LeaseOwner}] = inflightTask{task: task}
+		w.inflightTasks[taskClaim{task.ID, task.LeaseOwner}] = inflightTask{}
 	}
 	w.inflight.Add(int64(len(tasks)))
 	w.inflightMu.Unlock()
@@ -822,9 +836,9 @@ func (w *Worker) endHandler(task Task) {
 	}
 }
 
-func (w *Worker) untrackInflight(task Task) {
+func (w *Worker) untrackInflight(claim taskClaim) {
 	w.inflightMu.Lock()
-	delete(w.inflightTasks, taskClaim{task.ID, task.LeaseOwner})
+	delete(w.inflightTasks, claim)
 	w.inflightMu.Unlock()
 }
 
@@ -832,22 +846,29 @@ func (w *Worker) releaseInflight(ctx context.Context) error {
 	if w.queue == nil {
 		return nil
 	}
+	// Concurrent Stop calls share handoff work without extending either caller's deadline.
+	select {
+	case w.cleanup <- struct{}{}:
+		defer func() { <-w.cleanup }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	w.inflightMu.Lock()
-	tasks := make([]Task, 0, len(w.inflightTasks))
-	for _, entry := range w.inflightTasks {
+	claims := make([]taskClaim, 0, len(w.inflightTasks))
+	for claim, entry := range w.inflightTasks {
 		if !entry.executing {
-			tasks = append(tasks, entry.task)
+			claims = append(claims, claim)
 		}
 	}
 	w.inflightMu.Unlock()
 
 	var releaseErr error
-	for _, task := range tasks {
+	for _, claim := range claims {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(releaseErr, err)
 		}
 		now := time.Now()
-		err := w.queue.Release(ctx, task.ID, task.LeaseOwner, ReleaseOptions{
+		err := w.queue.Release(ctx, claim.id, claim.owner, ReleaseOptions{
 			RetryAt: now,
 			Reason:  "worker shutdown",
 			Now:     now,
@@ -856,7 +877,7 @@ func (w *Worker) releaseInflight(ctx context.Context) error {
 			releaseErr = errors.Join(releaseErr, err)
 			continue
 		}
-		w.untrackInflight(task)
+		w.untrackInflight(claim)
 	}
 	return releaseErr
 }
@@ -877,7 +898,7 @@ func (w *Worker) forceStop(ctx context.Context) error {
 	if w.runCancel != nil {
 		w.runCancel()
 	}
-	// 先等已发出的领取交接给本地清理流程，再给处理器一段时间响应取消。
+	// Wait for the last reservation before allowing handlers time to cooperate.
 	if err := waitForWorkerSignal(ctx, w.pollDone); err != nil {
 		return err
 	}

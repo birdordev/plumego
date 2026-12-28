@@ -535,7 +535,7 @@ func TestConfigValidation(t *testing.T) {
 			config: func() Config {
 				cfg := DefaultConfig()
 				cfg.EnablePersistence = true
-				cfg.PersistencePath = "/tmp/mq-data"
+				cfg.PersistencePath = t.TempDir()
 				return cfg
 			},
 			wantErr: false,
@@ -892,7 +892,7 @@ func TestInProcBrokerPersistence(t *testing.T) {
 	// Test persistence configuration
 	cfg := DefaultConfig()
 	cfg.EnablePersistence = true
-	cfg.PersistencePath = "/tmp/mq-data"
+	cfg.PersistencePath = t.TempDir()
 	broker, err := NewInProcBroker(pubsub.New(), WithConfig(cfg))
 	if err != nil {
 		t.Fatal(err)
@@ -904,8 +904,8 @@ func TestInProcBrokerPersistence(t *testing.T) {
 	if !updatedCfg.EnablePersistence {
 		t.Fatalf("expected EnablePersistence to be true")
 	}
-	if updatedCfg.PersistencePath != "/tmp/mq-data" {
-		t.Fatalf("expected PersistencePath to be '/tmp/mq-data', got %s", updatedCfg.PersistencePath)
+	if updatedCfg.PersistencePath != cfg.PersistencePath {
+		t.Fatalf("expected PersistencePath %q, got %q", cfg.PersistencePath, updatedCfg.PersistencePath)
 	}
 }
 

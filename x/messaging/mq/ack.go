@@ -134,7 +134,7 @@ func (at *ackTracker) handleTimeout(ackID string) {
 		// Retry: re-publish the message
 		if err := at.broker.redeliverMessage(context.Background(), entry); err != nil {
 			// If retry fails, send to dead letter queue
-			if at.broker.config.EnableDeadLetterQueue {
+			if at.broker.currentConfig().EnableDeadLetterQueue {
 				_ = at.broker.PublishToDeadLetter(
 					context.Background(),
 					entry.topic,
@@ -145,7 +145,7 @@ func (at *ackTracker) handleTimeout(ackID string) {
 		}
 	} else {
 		// Max retries exceeded, send to dead letter queue
-		if at.broker.config.EnableDeadLetterQueue {
+		if at.broker.currentConfig().EnableDeadLetterQueue {
 			_ = at.broker.PublishToDeadLetter(
 				context.Background(),
 				entry.topic,
@@ -236,13 +236,13 @@ func (b *InProcBroker) PublishWithAck(ctx context.Context, topic string, msg Ack
 		}
 
 		// Check if acknowledgment support is enabled
-		if !b.config.EnableAckSupport {
+		if !b.currentConfig().EnableAckSupport {
 			return fmt.Errorf("%w: acknowledgment support is disabled", ErrInvalidConfig)
 		}
 
 		// Set default timeout if not specified
 		if msg.AckTimeout == 0 {
-			msg.AckTimeout = b.config.DefaultAckTimeout
+			msg.AckTimeout = b.currentConfig().DefaultAckTimeout
 		}
 
 		// Generate ACK ID if not provided
@@ -285,12 +285,12 @@ func (b *InProcBroker) SubscribeWithAck(ctx context.Context, topic string, opts 
 		}
 
 		// Check if acknowledgment support is enabled
-		if !b.config.EnableAckSupport {
+		if !b.currentConfig().EnableAckSupport {
 			return fmt.Errorf("%w: acknowledgment support is disabled", ErrInvalidConfig)
 		}
 
 		// Subscribe
-		subscription, err := b.ps.Subscribe(context.Background(), topic, opts)
+		subscription, err := b.subscribe(ctx, topic, opts)
 		if err != nil {
 			return err
 		}
@@ -318,7 +318,7 @@ func (b *InProcBroker) Ack(ctx context.Context, topic string, messageID string) 
 		}
 
 		// Check if acknowledgment support is enabled
-		if !b.config.EnableAckSupport {
+		if !b.currentConfig().EnableAckSupport {
 			return fmt.Errorf("%w: acknowledgment support is disabled", ErrInvalidConfig)
 		}
 
@@ -348,7 +348,7 @@ func (b *InProcBroker) Nack(ctx context.Context, topic string, messageID string)
 		}
 
 		// Check if acknowledgment support is enabled
-		if !b.config.EnableAckSupport {
+		if !b.currentConfig().EnableAckSupport {
 			return fmt.Errorf("%w: acknowledgment support is disabled", ErrInvalidConfig)
 		}
 

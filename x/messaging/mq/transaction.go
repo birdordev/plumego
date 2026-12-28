@@ -292,7 +292,7 @@ func (b *InProcBroker) PublishWithTransaction(ctx context.Context, topic string,
 		}
 
 		// Check if transaction support is enabled
-		if !b.config.EnableTransactions {
+		if !b.currentConfig().EnableTransactions {
 			return fmt.Errorf("%w: transaction support is disabled", ErrTransactionNotSupported)
 		}
 
@@ -318,7 +318,7 @@ func (b *InProcBroker) PublishWithTransaction(ctx context.Context, topic string,
 
 		// Begin transaction if it doesn't exist yet
 		// Note: begin will return error if transaction already exists
-		timeout := b.config.TransactionTimeout
+		timeout := b.currentConfig().TransactionTimeout
 		if timeout == 0 {
 			timeout = DefaultTransactionTimeoutDuration
 		}
@@ -345,7 +345,7 @@ func (b *InProcBroker) CommitTransaction(ctx context.Context, txID string) error
 		}
 
 		// Check if transaction support is enabled
-		if !b.config.EnableTransactions {
+		if !b.currentConfig().EnableTransactions {
 			return fmt.Errorf("%w: transaction support is disabled", ErrTransactionNotSupported)
 		}
 
@@ -375,7 +375,7 @@ func (b *InProcBroker) RollbackTransaction(ctx context.Context, txID string) err
 		}
 
 		// Check if transaction support is enabled
-		if !b.config.EnableTransactions {
+		if !b.currentConfig().EnableTransactions {
 			return fmt.Errorf("%w: transaction support is disabled", ErrTransactionNotSupported)
 		}
 

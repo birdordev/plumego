@@ -15,6 +15,9 @@ import (
 type MemStore struct {
 	mu         sync.RWMutex
 	tasks      map[string]*memRecord
+	retired    map[string]struct{}
+	expired    int64
+	dead       int64
 	queued     map[string]*taskDeadlines
 	spareQueue *taskDeadlines
 	leased     taskDeadlines
@@ -36,6 +39,7 @@ func NewMemory(cfg MemConfig) *MemStore {
 	}
 	return &MemStore{
 		tasks:   make(map[string]*memRecord),
+		retired: make(map[string]struct{}),
 		queued:  make(map[string]*taskDeadlines),
 		leased:  taskDeadlines{kind: leaseDeadline},
 		expires: taskDeadlines{kind: expiryDeadline},
@@ -46,12 +50,37 @@ func NewMemory(cfg MemConfig) *MemStore {
 
 var _ mq.TaskStore = (*MemStore)(nil)
 
-// Insert stores a task with its own payload and metadata.
-func (m *MemStore) Insert(_ context.Context, task mq.Task) error {
+// Only replayable tasks need their payload, metadata and failure history.
+// Keep IDs and tenant dedupe keys for the lifetime of the store.
+func (m *MemStore) retire(rec *memRecord) {
+	delete(m.tasks, rec.task.ID)
+	m.retired[rec.task.ID] = struct{}{}
+}
+
+// lock checks again after contention, before any queue mutation.
+func (m *MemStore) lock(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	m.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+// Insert stores a task with its own payload and metadata.
+func (m *MemStore) Insert(ctx context.Context, task mq.Task) error {
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
 	defer m.mu.Unlock()
 
 	if _, exists := m.tasks[task.ID]; exists {
+		return mq.ErrDuplicateTask
+	}
+	if _, exists := m.retired[task.ID]; exists {
 		return mq.ErrDuplicateTask
 	}
 	if task.DedupeKey != "" {
@@ -69,8 +98,10 @@ func (m *MemStore) Insert(_ context.Context, task mq.Task) error {
 }
 
 // Reserve returns leased tasks with caller-owned payloads and metadata.
-func (m *MemStore) Reserve(_ context.Context, opts mq.ReserveOptions) ([]mq.Task, error) {
-	m.mu.Lock()
+func (m *MemStore) Reserve(ctx context.Context, opts mq.ReserveOptions) ([]mq.Task, error) {
+	if err := m.lock(ctx); err != nil {
+		return nil, err
+	}
 	defer m.mu.Unlock()
 
 	if opts.Limit <= 0 {
@@ -83,12 +114,16 @@ func (m *MemStore) Reserve(_ context.Context, opts mq.ReserveOptions) ([]mq.Task
 		opts.Lease = mq.DefaultLeaseDuration
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var candidates reserveCandidates
 	bounded := opts.Limit <= 64
 	for m.expires.Len() != 0 && !m.expires.deadline(m.expires.entries[0]).After(opts.Now) {
 		rec := m.expires.entries[0]
 		m.unqueueRecord(rec)
-		rec.status = mq.TaskStatusExpired
+		m.retire(rec)
+		m.expired++
 	}
 
 	consider := func(rec *memRecord) {
@@ -107,6 +142,9 @@ func (m *MemStore) Reserve(_ context.Context, opts mq.ReserveOptions) ([]mq.Task
 	m.visitExpiredLeases(opts, consider)
 	slices.SortFunc(candidates, compareReserveCandidates)
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	limit := opts.Limit
 	if limit > len(candidates) {
 		limit = len(candidates)
@@ -147,7 +185,8 @@ func (m *MemStore) visitExpiredLeases(opts mq.ReserveOptions, consider func(*mem
 	})
 	for _, rec := range expiredLeases {
 		m.leased.remove(rec)
-		rec.status = mq.TaskStatusExpired
+		m.retire(rec)
+		m.expired++
 	}
 }
 
@@ -198,35 +237,46 @@ func cloneTask(task mq.Task) mq.Task {
 	return task
 }
 
-func (rec *memRecord) ownsLease(owner string, now time.Time) bool {
-	return rec.status == mq.TaskStatusLeased && rec.task.LeaseOwner == owner && rec.task.LeaseUntil.After(now)
+func (m *MemStore) leasedTask(ctx context.Context, id, owner string, now time.Time) (*memRecord, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	rec, ok := m.tasks[id]
+	if !ok {
+		if _, exists := m.retired[id]; exists {
+			return nil, mq.ErrLeaseLost
+		}
+		return nil, mq.ErrTaskNotFound
+	}
+	if rec.status != mq.TaskStatusLeased || rec.task.LeaseOwner != owner || !rec.task.LeaseUntil.After(now) {
+		return nil, mq.ErrLeaseLost
+	}
+	return rec, nil
 }
 
-func (m *MemStore) Ack(_ context.Context, taskID, consumerID string, now time.Time) error {
-	m.mu.Lock()
+func (m *MemStore) Ack(ctx context.Context, taskID, consumerID string, now time.Time) error {
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
 	defer m.mu.Unlock()
 
 	if now.IsZero() {
 		now = m.nowFunc()
 	}
-	rec, ok := m.tasks[taskID]
-	if !ok {
-		return mq.ErrTaskNotFound
-	}
-	if !rec.ownsLease(consumerID, now) {
-		return mq.ErrLeaseLost
+	rec, err := m.leasedTask(ctx, taskID, consumerID, now)
+	if err != nil {
+		return err
 	}
 
-	rec.status = mq.TaskStatusDone
 	m.leased.remove(rec)
-	rec.task.LeaseOwner = ""
-	rec.task.LeaseUntil = time.Time{}
-	rec.task.UpdatedAt = now
+	m.retire(rec)
 	return nil
 }
 
-func (m *MemStore) Release(_ context.Context, taskID, consumerID string, opts mq.ReleaseOptions) error {
-	m.mu.Lock()
+func (m *MemStore) Release(ctx context.Context, taskID, consumerID string, opts mq.ReleaseOptions) error {
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
 	defer m.mu.Unlock()
 
 	if opts.Now.IsZero() {
@@ -235,12 +285,9 @@ func (m *MemStore) Release(_ context.Context, taskID, consumerID string, opts mq
 	if opts.RetryAt.IsZero() {
 		opts.RetryAt = opts.Now
 	}
-	rec, ok := m.tasks[taskID]
-	if !ok {
-		return mq.ErrTaskNotFound
-	}
-	if !rec.ownsLease(consumerID, opts.Now) {
-		return mq.ErrLeaseLost
+	rec, err := m.leasedTask(ctx, taskID, consumerID, opts.Now)
+	if err != nil {
+		return err
 	}
 
 	m.leased.remove(rec)
@@ -255,22 +302,22 @@ func (m *MemStore) Release(_ context.Context, taskID, consumerID string, opts mq
 	return nil
 }
 
-func (m *MemStore) MoveToDLQ(_ context.Context, taskID, consumerID, reason string, now time.Time) error {
-	m.mu.Lock()
+func (m *MemStore) MoveToDLQ(ctx context.Context, taskID, consumerID, reason string, now time.Time) error {
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
 	defer m.mu.Unlock()
 
 	if now.IsZero() {
 		now = m.nowFunc()
 	}
-	rec, ok := m.tasks[taskID]
-	if !ok {
-		return mq.ErrTaskNotFound
-	}
-	if !rec.ownsLease(consumerID, now) {
-		return mq.ErrLeaseLost
+	rec, err := m.leasedTask(ctx, taskID, consumerID, now)
+	if err != nil {
+		return err
 	}
 
 	rec.status = mq.TaskStatusDead
+	m.dead++
 	m.leased.remove(rec)
 	rec.task.LeaseOwner = ""
 	rec.task.LeaseUntil = time.Time{}
@@ -280,19 +327,18 @@ func (m *MemStore) MoveToDLQ(_ context.Context, taskID, consumerID, reason strin
 	return nil
 }
 
-func (m *MemStore) ExtendLease(_ context.Context, taskID, consumerID string, lease time.Duration, now time.Time) error {
-	m.mu.Lock()
+func (m *MemStore) ExtendLease(ctx context.Context, taskID, consumerID string, lease time.Duration, now time.Time) error {
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
 	defer m.mu.Unlock()
 
 	if now.IsZero() {
 		now = m.nowFunc()
 	}
-	rec, ok := m.tasks[taskID]
-	if !ok {
-		return mq.ErrTaskNotFound
-	}
-	if !rec.ownsLease(consumerID, now) {
-		return mq.ErrLeaseLost
+	rec, err := m.leasedTask(ctx, taskID, consumerID, now)
+	if err != nil {
+		return err
 	}
 
 	if lease <= 0 {
@@ -304,28 +350,19 @@ func (m *MemStore) ExtendLease(_ context.Context, taskID, consumerID string, lea
 	return nil
 }
 
-func (m *MemStore) Stats(_ context.Context) (mq.Stats, error) {
+func (m *MemStore) Stats(ctx context.Context) (mq.Stats, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var stats mq.Stats
-	for _, rec := range m.tasks {
-		switch rec.status {
-		case mq.TaskStatusQueued:
-			stats.Queued++
-		case mq.TaskStatusLeased:
-			stats.Leased++
-		case mq.TaskStatusDead:
-			stats.Dead++
-		case mq.TaskStatusExpired:
-			stats.Expired++
-		}
+	if err := ctx.Err(); err != nil {
+		return mq.Stats{}, err
 	}
-	return stats, nil
+	leased := int64(m.leased.Len())
+	return mq.Stats{Queued: int64(len(m.tasks)) - leased - m.dead, Leased: leased, Dead: m.dead, Expired: m.expired}, nil
 }
 
 // ReplayDLQ moves tasks from the dead-letter state back to queued.
-func (m *MemStore) ReplayDLQ(_ context.Context, opts ReplayOptions) (ReplayResult, error) {
+func (m *MemStore) ReplayDLQ(ctx context.Context, opts ReplayOptions) (ReplayResult, error) {
 	if m == nil {
 		return ReplayResult{}, mq.ErrNotInitialized
 	}
@@ -339,10 +376,12 @@ func (m *MemStore) ReplayDLQ(_ context.Context, opts ReplayOptions) (ReplayResul
 		availableAt = now
 	}
 
-	m.mu.Lock()
+	if err := m.lock(ctx); err != nil {
+		return ReplayResult{}, err
+	}
 	defer m.mu.Unlock()
 
-	dead := make([]*memRecord, 0)
+	dead := make([]*memRecord, 0, m.dead)
 	for _, rec := range m.tasks {
 		if rec.status == mq.TaskStatusDead {
 			dead = append(dead, rec)
@@ -357,6 +396,9 @@ func (m *MemStore) ReplayDLQ(_ context.Context, opts ReplayOptions) (ReplayResul
 		return dead[i].task.UpdatedAt.Before(dead[j].task.UpdatedAt)
 	})
 
+	if err := ctx.Err(); err != nil {
+		return ReplayResult{}, err
+	}
 	limit := opts.Max
 	if limit <= 0 || limit > len(dead) {
 		limit = len(dead)
@@ -375,6 +417,7 @@ func (m *MemStore) ReplayDLQ(_ context.Context, opts ReplayOptions) (ReplayResul
 		}
 	}
 
+	m.dead -= int64(limit)
 	return ReplayResult{
 		Replayed:  limit,
 		Remaining: len(dead) - limit,

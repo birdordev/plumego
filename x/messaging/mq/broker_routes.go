@@ -23,7 +23,7 @@ func (b *InProcBroker) PublishToCluster(ctx context.Context, topic string, msg M
 		}
 
 		// Check if cluster mode is enabled
-		if !b.config.EnableCluster {
+		if !b.currentConfig().EnableCluster {
 			return fmt.Errorf("%w: cluster mode is disabled", ErrClusterDisabled)
 		}
 
@@ -70,7 +70,7 @@ func (b *InProcBroker) SubscribeFromCluster(ctx context.Context, topic string, o
 		}
 
 		// Check if cluster mode is enabled
-		if !b.config.EnableCluster {
+		if !b.currentConfig().EnableCluster {
 			return fmt.Errorf("%w: cluster mode is disabled", ErrClusterDisabled)
 		}
 
@@ -80,7 +80,7 @@ func (b *InProcBroker) SubscribeFromCluster(ctx context.Context, topic string, o
 		}
 
 		// Subscribe locally
-		subscription, err := b.ps.Subscribe(context.Background(), topic, opts)
+		subscription, err := b.subscribe(ctx, topic, opts)
 		if err != nil {
 			return err
 		}
@@ -99,7 +99,7 @@ func (b *InProcBroker) RecoverMessages(ctx context.Context, topic string, limit 
 		return nil, ErrNotInitialized
 	}
 
-	if !b.config.EnablePersistence {
+	if !b.currentConfig().EnablePersistence {
 		return nil, fmt.Errorf("persistence is not enabled")
 	}
 

@@ -12,18 +12,20 @@ import (
 
 type workerInflightTestStore struct {
 	TaskStore
-	reserved bool
+	reserved int
 	acked    []string
 	released []string
 }
 
-func (s *workerInflightTestStore) Reserve(ctx context.Context, _ ReserveOptions) ([]Task, error) {
-	if s.reserved {
+func (s *workerInflightTestStore) Reserve(ctx context.Context, opts ReserveOptions) ([]Task, error) {
+	if s.reserved == 2 {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	s.reserved = true
-	return []Task{{ID: "first", Topic: "test"}, {ID: "second", Topic: "test"}}, nil
+	tasks := []Task{{ID: "first", Topic: "test"}, {ID: "second", Topic: "test"}}
+	start := s.reserved
+	s.reserved = min(len(tasks), start+opts.Limit)
+	return tasks[start:s.reserved], nil
 }
 
 func (s *workerInflightTestStore) Ack(_ context.Context, id, _ string, _ time.Time) error {
@@ -60,7 +62,8 @@ func TestWorkerTracksLeaseBeforeDelivery(t *testing.T) {
 		}
 		w.handleTask(<-w.tasksCh)
 		synctest.Wait() // Second delivery is still blocked.
-		if got := w.inflight.Load(); got != 1 || w.inflightTasks[taskClaim{id: "second"}].task.ID != "second" {
+		_, tracked := w.inflightTasks[taskClaim{id: "second"}]
+		if got := w.inflight.Load(); got != 1 || !tracked {
 			t.Fatalf("after first task count = %d, leases = %v", got, w.inflightTasks)
 		}
 
