@@ -1527,3 +1527,24 @@ func TestLeaderboardCacheInvalidIncrementKeepsStateConsistent(t *testing.T) {
 		t.Fatalf("range after invalid increment = %#v, want one unchanged player1", results)
 	}
 }
+
+func TestLeaderboardCleanupAndCloseContracts(t *testing.T) {
+	cfg := DefaultLeaderboardConfig()
+	cfg.CleanupInterval = -time.Second
+	if err := cfg.Validate(); !errors.Is(err, storecache.ErrInvalidConfig) {
+		t.Fatalf("validation: %v", err)
+	}
+	if lb, err := NewMemoryLeaderboardCache(storecache.Config{}, cfg); lb != nil || !errors.Is(err, storecache.ErrInvalidConfig) {
+		t.Fatalf("constructor: %v", err)
+	}
+	lb, err := NewMemoryLeaderboardCache(storecache.DefaultConfig(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lb.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := lb.Clear(t.Context()); !errors.Is(err, ErrClosed) || !errors.Is(err, storecache.ErrCacheClosed) {
+		t.Fatalf("closed: %v", err)
+	}
+}

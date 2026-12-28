@@ -35,6 +35,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -42,6 +43,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -145,6 +147,7 @@ type KVStore struct {
 	walDirty      bool // Guarded by walMutex.
 	opsMu         sync.Mutex
 	snapshotMu    sync.Mutex
+	snapshotHash  snapshotDigest
 
 	// Background workers
 	ctx    context.Context
@@ -188,7 +191,7 @@ func NewKVStore(opts Options) (*KVStore, error) {
 	}
 
 	if err := validateOptions(&opts); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: kvengine configuration: %w", os.ErrInvalid, err)
 	}
 
 	if opts.ReadOnly {
@@ -199,7 +202,7 @@ func NewKVStore(opts Options) (*KVStore, error) {
 		if !info.IsDir() {
 			return nil, errors.New("data path is not a directory")
 		}
-	} else if err := os.MkdirAll(opts.DataDir, 0755); err != nil {
+	} else if err := createDataDir(opts.DataDir); err != nil {
 		return nil, fmt.Errorf("failed to create data directory: %w", err)
 	}
 
@@ -295,6 +298,9 @@ func validateOptions(opts *Options) error {
 	if opts.ShardCount <= 0 || (opts.ShardCount&(opts.ShardCount-1)) != 0 {
 		return errors.New("shard count must be power of 2")
 	}
+	if opts.ShardCount > 1<<16 {
+		return errors.New("shard count exceeds 65536")
+	}
 	if opts.FlushInterval < 0 || opts.CleanInterval < 0 || opts.CloseTimeout < 0 {
 		return errors.New("flush interval, clean interval and close timeout cannot be negative")
 	}
@@ -379,7 +385,8 @@ func (kv *KVStore) Snapshot() error {
 		ext = ".json"
 	}
 	snapshotPath := filepath.Join(kv.opts.DataDir, "snapshot"+ext)
-	tempPath, err := kv.writeSnapshotFile(entries)
+	digest := sha256.New()
+	tempPath, err := kv.writeSnapshotFile(entries, digest)
 	if err != nil {
 		return err
 	}
@@ -393,7 +400,8 @@ func (kv *KVStore) Snapshot() error {
 		if err := os.Remove(tempPath); err != nil {
 			return err
 		}
-		tempPath, err = kv.writeSnapshotFile(kv.snapshotEntries())
+		digest.Reset()
+		tempPath, err = kv.writeSnapshotFile(kv.snapshotEntries(), digest)
 		if err != nil {
 			return err
 		}
@@ -404,19 +412,12 @@ func (kv *KVStore) Snapshot() error {
 		return fmt.Errorf("flush before snapshot: %w", err)
 	}
 
-	// Atomic replace
-	if err := os.Rename(tempPath, snapshotPath); err != nil {
-		return fmt.Errorf("failed to rename snapshot: %w", err)
-	}
-	if err := syncDataDir(kv.opts.DataDir); err != nil {
-		return fmt.Errorf("sync snapshot directory: %w", err)
-	}
-
-	// Reset WAL
-	if err := kv.resetWAL(); err != nil {
+	if err := kv.publishSnapshot(tempPath, snapshotPath, snapshotDigest(digest.Sum(nil))); err != nil {
+		kv.walMutex.Lock()
+		kv.walErr = err
+		kv.walMutex.Unlock()
 		return err
 	}
-
 	return nil
 }
 
@@ -436,7 +437,7 @@ func (kv *KVStore) snapshotEntries() []*Entry {
 	return entries
 }
 
-func (kv *KVStore) writeSnapshotFile(entries []*Entry) (string, error) {
+func (kv *KVStore) writeSnapshotFile(entries []*Entry, digest io.Writer) (string, error) {
 	tempPath := filepath.Join(kv.opts.DataDir, ".snapshot-"+rand.Text())
 	file, err := os.OpenFile(tempPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0666)
 	if err != nil {
@@ -447,10 +448,10 @@ func (kv *KVStore) writeSnapshotFile(entries []*Entry) (string, error) {
 		_ = os.Remove(tempPath)
 	}
 
-	var writer io.Writer = file
+	writer := io.MultiWriter(file, digest)
 	var gzWriter *gzip.Writer
 	if kv.opts.EnableCompression {
-		gzWriter = gzip.NewWriter(file)
+		gzWriter = gzip.NewWriter(writer)
 		writer = gzWriter
 	}
 
@@ -499,7 +500,36 @@ func (kv *KVStore) writeSnapshotFile(entries []*Entry) (string, error) {
 	return tempPath, nil
 }
 
+// Sync newly created directory links from the deepest parent upwards.
+func createDataDir(dir string) error {
+	var parents []string
+	for path := filepath.Clean(dir); ; {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			break
+		}
+		parents = append(parents, parent)
+		path = parent
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	for _, parent := range parents {
+		if err := syncDataDir(parent); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func syncDataDir(dir string) error {
+	// Windows does not support flushing directories through os.File.Sync.
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	f, err := os.Open(dir)
 	if err != nil {
 		return err
@@ -510,38 +540,54 @@ func syncDataDir(dir string) error {
 
 // loadData loads data from snapshot and replays WAL
 func (kv *KVStore) loadData() error {
-	// Load snapshot first
-	if err := kv.loadSnapshot(); err != nil {
+	c, err := readCheckpoint(kv.opts.DataDir)
+	if err != nil {
+		return err
+	}
+	if err := kv.loadSnapshot(c); err != nil {
 		return fmt.Errorf("load snapshot: %w", err)
 	}
-
-	// Replay WAL
-	return kv.replayWAL()
+	return kv.recoverCheckpoint(c)
 }
 
-func (kv *KVStore) loadSnapshot() error {
-	// Try both formats
-	formats := []string{".bin", ".json"}
+func (kv *KVStore) loadSnapshot(c checkpoint) error {
+	dir := kv.opts.DataDir
 	var file *os.File
-	var err error
-
-	for _, ext := range formats {
-		snapshotPath := filepath.Join(kv.opts.DataDir, "snapshot"+ext)
-		file, err = os.Open(snapshotPath)
-		if err == nil {
-			break
+	for _, name := range []string{"snapshot.bin", "snapshot.json"} {
+		f, err := os.Open(filepath.Join(dir, name))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
 		}
-		if !os.IsNotExist(err) {
+		if err != nil {
 			return fmt.Errorf("open snapshot: %w", err)
 		}
+		defer func() { _ = f.Close() }()
+		if file != nil {
+			return fmt.Errorf("%w: ambiguous snapshot files", ErrInvalidEntry)
+		}
+		file = f
 	}
-
 	if file == nil {
-		return nil // No snapshot exists
+		if c.current != (snapshotDigest{}) {
+			return fmt.Errorf("%w: missing snapshot", ErrInvalidEntry)
+		}
+		return nil
 	}
-	defer func() { _ = file.Close() }()
+	if err := kv.verifySnapshot(file, c); err != nil {
+		return err
+	}
+	if err := kv.decodeSnapshot(file); err != nil {
+		return err
+	}
+	kv.walSerializer = kv.serializer
+	if (kv.serializer.Format() == FormatJSON) != (filepath.Ext(file.Name()) == ".json") {
+		return fmt.Errorf("%w: snapshot filename does not match format", ErrInvalidEntry)
+	}
+	return nil
+}
 
-	var reader io.Reader = file
+func (kv *KVStore) decodeSnapshot(file io.Reader) error {
+	reader := file
 	if kv.opts.EnableCompression {
 		gzReader, err := gzip.NewReader(file)
 		if err != nil {
@@ -564,7 +610,7 @@ func (kv *KVStore) loadSnapshot() error {
 
 	// Read header using serializer
 	if err := serializer.ReadSnapshotHeader(bufReader); err != nil {
-		return err
+		return fmt.Errorf("%w: snapshot header: %w", ErrInvalidEntry, err)
 	}
 
 	// Read entries
@@ -574,9 +620,8 @@ func (kv *KVStore) loadSnapshot() error {
 			break
 		}
 		if err != nil {
-			return err
+			return fmt.Errorf("%w: snapshot record: %w", ErrInvalidEntry, err)
 		}
-
 		kv.restoreEntry(entry)
 	}
 
@@ -615,6 +660,10 @@ func (kv *KVStore) close() error {
 	case <-timer.C:
 		workerErr = ErrCloseTimeout
 	}
+	// Snapshot writes its temporary file outside opsMu. Wait for its cleanup
+	// before returning ownership of the directory to the caller.
+	kv.snapshotMu.Lock()
+	defer kv.snapshotMu.Unlock()
 	kv.opsMu.Lock()
 	defer kv.opsMu.Unlock()
 	if err := kv.closeWAL(); err != nil {

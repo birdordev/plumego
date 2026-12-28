@@ -5,7 +5,10 @@ package gateprofile
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -101,6 +104,17 @@ func selectProfile(doc *Doc, changedFiles []string, primaryModule string, multiM
 					}
 				}
 			}
+		case "extension_tests":
+			if !multiModule {
+				if packages := testPackages(primaryModule, changedFiles); packages != "" {
+					name, profile := applyRule(doc, rule.Use)
+					profile.Commands = slices.Clone(profile.Commands)
+					for i, command := range profile.Commands {
+						profile.Commands[i] = strings.ReplaceAll(command, "{packages}", packages)
+					}
+					return name, profile
+				}
+			}
 		case "stable_root":
 			// A primary module cannot represent the full scope of a multi-module diff.
 			if multiModule {
@@ -118,6 +132,29 @@ func selectProfile(doc *Doc, changedFiles []string, primaryModule string, multiM
 		}
 	}
 	return applyRule(doc, doc.SelectionRules[len(doc.SelectionRules)-1].Use)
+}
+
+// Test files cannot be imported by other packages. Only narrow verified
+// extension paths that can be represented as literal Go package arguments.
+// Production code, fixtures and ambiguous paths retain family-wide coverage.
+func testPackages(module string, files []string) string {
+	if !strings.HasPrefix(module, "x/") || strings.Count(module, "/") != 1 {
+		return ""
+	}
+	safe := regexp.MustCompile(`^x/[a-zA-Z0-9][a-zA-Z0-9_-]*(/[a-zA-Z0-9][a-zA-Z0-9_-]*)*/[a-zA-Z0-9][a-zA-Z0-9_-]*_test\.go$`)
+	dirs := make([]string, 0, len(files))
+	for _, file := range files {
+		if !strings.HasPrefix(file, module+"/") || !safe.MatchString(file) || strings.Contains(file, "/testdata/") {
+			return ""
+		}
+		dir := path.Dir(strings.TrimPrefix(file, module+"/"))
+		if dir != "." {
+			dir = "./" + dir
+		}
+		dirs = append(dirs, dir)
+	}
+	slices.Sort(dirs)
+	return strings.Join(slices.Compact(dirs), " ")
 }
 
 func applyRule(doc *Doc, profileName string) (string, Profile) {

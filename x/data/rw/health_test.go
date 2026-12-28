@@ -519,3 +519,20 @@ func TestCheckerHealthTracksRecoveryThreshold(t *testing.T) {
 	checker.checkAll(t.Context(), cluster)
 	assertHealth("first check after reset", false)
 }
+
+func TestStrictHealthSettingsPreserveCallerOwnership(t *testing.T) {
+	db := newStubDB()
+	defer db.Close()
+	for _, h := range []HealthCheckConfig{{Timeout: -1}, {FailureThreshold: -1}, {RecoveryThreshold: -1}} {
+		h.Enabled = true
+		if c, err := New(Config{Primary: db, HealthCheck: h}); err == nil || c != nil {
+			t.Fatalf("accepted %+v", h)
+		}
+		if err := db.PingContext(t.Context()); err != nil {
+			t.Fatalf("ownership transferred on failure: %v", err)
+		}
+		if got := NewHealthChecker(h).config; got != DefaultHealthCheckConfig() {
+			t.Fatalf("compatibility defaults: %+v", got)
+		}
+	}
+}

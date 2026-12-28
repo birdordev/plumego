@@ -1,0 +1,19 @@
+{
+  "workload": "http-sqlite-v1",
+  "revision": "9a087d80c32120139f754615d7241ccb4a82b3c8",
+  "platform": "darwin",
+  "arch": "arm64",
+  "go": "go1.26.0",
+  "procs": "4",
+  "elapsedMs": 3600025,
+  "requests": 43224,
+  "items": 14408,
+  "samples": 118,
+  "maxGapMs": 31111,
+  "baselineBytes": 2049104,
+  "heapBytes": 2202256,
+  "baselineGoroutines": 10,
+  "goroutines": 10,
+  "peakHeapGrowth": 162336,
+  "peakGoroutineGrowth": 0
+}

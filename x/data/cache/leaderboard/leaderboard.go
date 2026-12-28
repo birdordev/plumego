@@ -79,6 +79,9 @@ func (c *LeaderboardConfig) Validate() error {
 	if c == nil {
 		return nil
 	}
+	if c.CleanupInterval < 0 {
+		return fmt.Errorf("%w: negative leaderboard cleanup interval", storecache.ErrInvalidConfig)
+	}
 	if c.MaxLeaderboards <= 0 {
 		return storecache.ErrInvalidConfig
 	}
@@ -99,8 +102,8 @@ func normalizeLeaderboardConfig(config *LeaderboardConfig) (*LeaderboardConfig, 
 	if err := normalized.Validate(); err != nil {
 		return nil, err
 	}
-	if normalized.CleanupInterval <= 0 {
-		normalized.CleanupInterval = 5 * time.Minute
+	if normalized.CleanupInterval == 0 {
+		normalized.CleanupInterval = DefaultLeaderboardConfig().CleanupInterval
 	}
 	switch normalized.DefaultTTL {
 	case NoExpirationTTL:
@@ -119,7 +122,7 @@ var (
 	ErrLeaderboardFull     = errors.New("cache: leaderboard member limit reached")
 	ErrInvalidScore        = errors.New("cache: invalid score value")
 	ErrInvalidRange        = errors.New("cache: invalid range parameters")
-	ErrClosed              = errors.New("cache: leaderboard closed")
+	ErrClosed              = fmt.Errorf("leaderboard: %w", storecache.ErrCacheClosed)
 )
 
 // sortedSet represents a sorted set with skip list and score map

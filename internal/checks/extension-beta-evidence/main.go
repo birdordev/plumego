@@ -79,10 +79,20 @@ func run(repoRoot string) ([]string, []string, error) {
 		return nil, []string{"specs/extension-beta-evidence.yaml has no candidates"}, nil
 	}
 
+	resolve := cachedResolver(func(ref string) bool {
+		if commitResolves(repoRoot, ref) {
+			return true
+		}
+		if !isShallowRepo(repoRoot) {
+			return false
+		}
+		fetchCommit(repoRoot, ref)
+		return commitResolves(repoRoot, ref)
+	})
 	var report []string
 	var violations []string
 	for _, cand := range candidates {
-		candViolations, err := validateCandidate(repoRoot, roots, cand)
+		candViolations, err := validateCandidate(repoRoot, roots, cand, resolve)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -221,7 +231,7 @@ func readCandidates(path string) ([]candidate, error) {
 	return candidates, nil
 }
 
-func validateCandidate(repoRoot string, roots map[string]struct{}, cand candidate) ([]string, error) {
+func validateCandidate(repoRoot string, roots map[string]struct{}, cand candidate, resolve func(string) bool) ([]string, error) {
 	var violations []string
 	label := cand.Label()
 	if cand.Module == "" {
@@ -302,7 +312,7 @@ func validateCandidate(repoRoot string, roots map[string]struct{}, cand candidat
 			return nil, err
 		}
 	}
-	violations = append(violations, releaseRefViolations(repoRoot, cand)...)
+	violations = append(violations, releaseRefViolations(cand, resolve)...)
 	violations = append(violations, apiSnapshotViolations(repoRoot, cand)...)
 
 	violations = append(violations, blockerViolations(cand)...)
@@ -324,26 +334,29 @@ func readEvidenceCandidateRoots(repoRoot string) (map[string]struct{}, error) {
 	return roots, nil
 }
 
-func releaseRefViolations(repoRoot string, cand candidate) []string {
+// Scope successes and failures to this invocation. Several candidates share
+// the same pair of historical releases, including on shallow CI checkouts.
+func cachedResolver(resolve func(string) bool) func(string) bool {
+	seen := make(map[string]bool)
+	return func(ref string) bool {
+		if ok, found := seen[ref]; found {
+			return ok
+		}
+		ok := resolve(ref)
+		seen[ref] = ok
+		return ok
+	}
+}
+
+func releaseRefViolations(cand candidate, resolve func(string) bool) []string {
 	var violations []string
 	for _, ref := range cand.ReleaseRefs {
 		ref = strings.TrimSpace(ref)
 		if ref == "" {
 			continue
 		}
-		if commitResolves(repoRoot, ref) {
+		if resolve(ref) {
 			continue
-		}
-		// On a shallow checkout (CI, remote execution) the older baseline ref
-		// may sit outside the fetched history. Attempt a best-effort, depth-1
-		// fetch of just this commit before declaring it unresolved, so the gate
-		// stays meaningful on shallow clones without being weakened: a full
-		// clone resolves immediately and never reaches this path.
-		if isShallowRepo(repoRoot) {
-			fetchCommit(repoRoot, ref)
-			if commitResolves(repoRoot, ref) {
-				continue
-			}
 		}
 		violations = append(violations, fmt.Sprintf("%s release_ref does not resolve to a commit: %s", cand.Label(), ref))
 	}
@@ -352,7 +365,7 @@ func releaseRefViolations(repoRoot string, cand candidate) []string {
 
 // commitResolves reports whether ref names a commit object in the local repo.
 func commitResolves(repoRoot, ref string) bool {
-	return exec.Command("git", "-C", repoRoot, "rev-parse", "--verify", "--quiet", ref+"^{commit}").Run() == nil
+	return exec.Command("git", "-C", repoRoot, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}").Run() == nil
 }
 
 // isShallowRepo reports whether the repository is a shallow clone.

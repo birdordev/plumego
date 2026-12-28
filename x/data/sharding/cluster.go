@@ -122,6 +122,9 @@ func (c ClusterConfig) Validate() error {
 		return fmt.Errorf("at least one shard is required")
 	}
 
+	if err := c.CrossShardPolicy.validate(); err != nil {
+		return err
+	}
 	// Validate each shard configuration
 	for i, shard := range c.Shards {
 		if shard.Primary == nil {
@@ -395,6 +398,9 @@ func (c *ClusterDB) HealthCheck(ctx context.Context, timeout time.Duration) ([]S
 	results := make([]ShardHealth, shardCount)
 
 	for i := 0; i < shardCount; i++ {
+		if err := ctx.Err(); err != nil {
+			return results[:i], err
+		}
 		shard, err := c.router.GetShard(i)
 		if err != nil {
 			results[i] = ShardHealth{
@@ -416,6 +422,9 @@ func (c *ClusterDB) HealthCheck(ctx context.Context, timeout time.Duration) ([]S
 			cancel()
 		}
 		latency := time.Since(start)
+		if err := ctx.Err(); err != nil {
+			return results[:i], err
+		}
 
 		if pingErr != nil {
 			results[i] = ShardHealth{

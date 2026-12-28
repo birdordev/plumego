@@ -55,8 +55,37 @@ that failure. Check errors with `errors.Is`, stop using that instance and
 reopen after repairing the storage. A torn record fails recovery with
 `ErrInvalidEntry`. Keep a backup for an ambiguous or corrupt log.
 
-Always check `Close`. Its timeout covers background workers. A filesystem call
-or an admitted write can still delay finalization.
+Invalid options match `os.ErrInvalid`. Shard counts must be powers of two up
+to 65,536. Always check `Close`. Its timeout covers background workers. A
+filesystem call, an admitted write or snapshot cleanup can delay finalization.
+
+### Checkpoints and compatible upgrades
+
+Stop the writer before copying the **entire directory**. Keep the compression
+setting unchanged. The v1 binary and JSON snapshot and log layouts are
+preserved. Opening a legacy directory reads its existing files. The next
+successful snapshot adds `snapshot.meta`, with SHA-256 digests of the previous
+and pending snapshot during rotation and a CRC for the metadata. The digest
+covers the exact stored bytes, including any compression. It detects accidental
+corruption. It does not authenticate the writer. Removing the metadata loses
+this check because a v1 directory has no sidecar.
+
+The engine syncs the WAL, publishes the pending metadata, replaces and syncs
+the snapshot, resets and syncs the WAL, then commits the metadata. Where
+supported it syncs directory entries after publication. Windows lacks the
+directory sync guarantee. Actual power-loss durability also depends on the
+filesystem and device honoring sync and atomic replacement.
+
+During recovery the old snapshot requires WAL replay. A matching pending
+snapshot already covers that log. A writable open completes the rotation
+before accepting new writes. A read-only open leaves the directory unchanged.
+Ambiguous snapshots, checksum mismatches and missing checkpoint files fail
+with `ErrInvalidEntry`. Preserve the directory and restore a consistent backup
+if validation fails. Never truncate an unverified log to force startup.
+
+For rollback, use the old reader only on a copy after a successful checkpoint
+and clean shutdown. An older writer cannot maintain the sidecar. Restore a
+pre-upgrade backup before resuming writes with it.
 
 ## Reopen a durable value
 

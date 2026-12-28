@@ -19,7 +19,14 @@ func (h delayHeap) Len() int           { return len(h) }
 func (h delayHeap) Less(i, j int) bool { return h[i].at.Before(h[j].at) }
 func (h delayHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i]; h[i].idx = i; h[j].idx = j }
 func (h *delayHeap) Push(x any)        { it := x.(*delayedItem); it.idx = len(*h); *h = append(*h, it) }
-func (h *delayHeap) Pop() any          { old := *h; n := len(old); it := old[n-1]; *h = old[:n-1]; return it }
+func (h *delayHeap) Pop() any {
+	old := *h
+	n := len(old) - 1
+	it := old[n]
+	old[n] = nil
+	*h = old[:n]
+	return it
+}
 func (h delayHeap) Peek() *delayedItem {
 	if len(h) == 0 {
 		return nil
@@ -28,19 +35,23 @@ func (h delayHeap) Peek() *delayedItem {
 }
 
 type DelayScheduler struct {
-	mu    sync.Mutex
-	h     delayHeap
-	wake  chan struct{}
-	stop  chan struct{}
-	queue *Queue
+	onDrop   func()
+	mu       sync.Mutex
+	h        delayHeap
+	wake     chan struct{}
+	lifetime context.Context
+	cancel   context.CancelFunc
+	queue    *Queue
 }
 
 func NewDelayScheduler(q *Queue) *DelayScheduler {
+	ctx, cancel := context.WithCancel(context.Background())
 	ds := &DelayScheduler{
-		h:     make(delayHeap, 0),
-		wake:  make(chan struct{}, 1),
-		stop:  make(chan struct{}),
-		queue: q,
+		h:        make(delayHeap, 0),
+		wake:     make(chan struct{}, 1),
+		lifetime: ctx,
+		cancel:   cancel,
+		queue:    q,
 	}
 	heap.Init(&ds.h)
 	return ds
@@ -57,39 +68,37 @@ func (d *DelayScheduler) Schedule(at time.Time, task Task) {
 }
 
 func (d *DelayScheduler) Run(ctx context.Context) {
-	timer := time.NewTimer(0)
-	if !timer.Stop() {
-		<-timer.C
+	if d.lifetime.Err() != nil {
+		return
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(d.lifetime, cancel)
+	defer stop()
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
 	defer timer.Stop()
-
-	for {
-		nextWait := d.nextWaitDuration()
-		if nextWait > 0 {
-			timer.Reset(nextWait)
+	for ctx.Err() == nil {
+		var due <-chan time.Time
+		if wait := d.nextWaitDuration(); wait >= 0 {
+			// A deadline reached before Run or while processing another task
+			// still needs an immediate timer event.
+			timer.Reset(wait)
+			due = timer.C
 		}
-
 		select {
 		case <-ctx.Done():
 			return
-		case <-d.stop:
-			return
 		case <-d.wake:
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-			continue
-		case <-timer.C:
+			timer.Stop()
+		case <-due:
 			d.flushDue(ctx)
 		}
 	}
 }
 
 func (d *DelayScheduler) Stop() {
-	close(d.stop)
+	d.cancel()
 }
 
 func (d *DelayScheduler) nextWaitDuration() time.Duration {
@@ -97,7 +106,7 @@ func (d *DelayScheduler) nextWaitDuration() time.Duration {
 	defer d.mu.Unlock()
 	it := d.h.Peek()
 	if it == nil {
-		return time.Second // idle poll
+		return -1 // Wait for Schedule.
 	}
 	now := time.Now().UTC()
 	if !it.at.After(now) {
@@ -107,7 +116,7 @@ func (d *DelayScheduler) nextWaitDuration() time.Duration {
 }
 
 func (d *DelayScheduler) flushDue(ctx context.Context) {
-	for {
+	for ctx.Err() == nil {
 		d.mu.Lock()
 		it := d.h.Peek()
 		if it == nil {
@@ -122,6 +131,14 @@ func (d *DelayScheduler) flushDue(ctx context.Context) {
 		heap.Pop(&d.h)
 		d.mu.Unlock()
 
-		_ = d.queue.Enqueue(ctx, it.task) // enqueue failure is accounted elsewhere (best-effort)
+		if err := d.queue.Enqueue(ctx, it.task); err != nil {
+			if ctx.Err() != nil {
+				d.Schedule(it.at, it.task)
+				return
+			}
+			if d.onDrop != nil {
+				d.onDrop()
+			}
+		}
 	}
 }

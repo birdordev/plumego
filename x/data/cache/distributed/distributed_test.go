@@ -921,8 +921,8 @@ func TestDistributedConfigValidate(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := tc.config.Validate(); err == nil {
-				t.Fatal("expected validation error")
+			if err := tc.config.Validate(); !errors.Is(err, cache.ErrInvalidConfig) {
+				t.Fatalf("configuration error: %v", err)
 			}
 		})
 	}
@@ -2272,7 +2272,7 @@ func TestReplicaWorkersOnlyForSecondaryAsyncWrites(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if dc.asyncQueue != nil || dc.asyncCtx != nil {
+		if dc.asyncQueue != nil {
 			t.Error("unneeded replication pool")
 		}
 		if err := dc.Close(); err != nil {

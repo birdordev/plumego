@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { availableParallelism, loadavg } from 'node:os'
 import { createInterface } from 'node:readline'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -119,6 +119,55 @@ export async function runReferences(modules, jobs, run) {
   return failed
 }
 
+// Long jobs at the end of a queue can leave all but one worker idle.
+// Reorder only the current checkout's module list. A timing file can never
+// supply commands, module paths or test results.
+export function orderReferences(modules, samples) {
+  const median = name => {
+    const times = samples.map(row => row?.[name]).filter(ms => Number.isSafeInteger(ms) && ms >= 0).sort((a,b) => a-b)
+    return times[Math.floor(times.length / 2)] ?? 0
+  }
+  const weights = new Map(modules.map(name => [name, median(name)]))
+  return [...modules].sort((a, b) => weights.get(b) - weights.get(a))
+}
+
+async function referenceStage(step, modules, jobs) {
+  const file = join(qualityDir, step + '.json')
+  const profile = [process.platform, process.arch, process.env.GOMAXPROCS, process.env.GOFLAGS?.match(/(?:^|\s)-p=(\d+)(?:\s|$)/)?.[1],
+    process.env.GATE_CACHE, process.env.GATE_TIMING, String(jobs)]
+  let samples = []
+  try {
+    const saved = JSON.parse(readFileSync(file, 'utf8'))
+    if (JSON.stringify(saved.profile) === JSON.stringify(profile) && Array.isArray(saved.samples)) {
+      samples = saved.samples.slice(-5)
+    }
+  } catch { /* Cold start or incomplete local history. */ }
+  const elapsed = {}
+  const queue = Number(jobs) > 1 ? orderReferences(modules, samples) : modules
+  const status = await runReferences(queue, jobs, async mod => {
+    const dir = mod.slice(0, -'/go.mod'.length)
+    console.log('==> ' + dir)
+    const start = performance.now()
+    const result = await runGo(step + '/' + dir, ['-C', dir, step.slice('reference-'.length), './...'], process.env.GATE_TIMING === '1')
+    elapsed[mod] = Math.round(performance.now() - start)
+    return result
+  })
+  if (!status) {
+    const tmp = file + '.' + process.pid
+    try {
+      mkdirSync(qualityDir, { recursive: true })
+      writeFileSync(tmp, JSON.stringify({ profile, samples: [...samples.slice(-4), elapsed] }), { flag: 'wx' })
+      renameSync(tmp, file)
+    } catch (err) {
+      console.error('Could not save reference timings:', err.message)
+      if (err.code !== 'EEXIST') {
+        try { rmSync(tmp, { force: true }) } catch { /* Optional local history. */ }
+      }
+    }
+  }
+  return status
+}
+
 async function runBoundary(checks) {
   mkdirSync('.local', { recursive: true })
   const shared = process.env.PLUMEGO_CHECK_BIN
@@ -147,11 +196,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exitCode = await runBoundary(args)
   } else if (step === 'reference-vet' || step === 'reference-test') {
     const jobs = process.env.REFERENCE_JOBS ?? Math.min(2, availableParallelism())
-    process.exitCode = await runReferences(args, jobs, mod => {
-      const dir = mod.slice(0, -'/go.mod'.length)
-      console.log('==> ' + dir)
-      return runGo(step + '/' + dir, ['-C', dir, step.slice('reference-'.length), './...'], process.env.GATE_TIMING === '1')
-    })
+    process.exitCode = await referenceStage(step, args, jobs)
   } else {
     process.exitCode = await runGo(step, args, true)
   }

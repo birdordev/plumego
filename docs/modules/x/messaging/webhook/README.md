@@ -33,6 +33,30 @@
 
 ---
 
+## Outbound lifecycle and receipts
+
+Start with `DefaultConfig()` and check `Config.Validate()` before calling
+`NewService`. Strict settings allow 1 to 4,096 workers and 1 to 1,048,576
+queue slots. Invalid settings match `os.ErrInvalid`. `ConfigFromReader`
+validates after applying reader defaults. `ConfigFromEnv` disables delivery
+on validation failure. For compatibility, direct construction still permits
+zero workers or an unbuffered queue. Negative or excessive capacities disable
+the service and `NewQueue` returns a closed queue for an invalid size.
+
+Call `Service.Start(ctx)` directly. It returns after starting a single run.
+Cancel the parent or call `Stop` to cancel workers and the retry scheduler.
+Concurrent stops wait on the same run for up to `DrainMax` each. A timeout
+does not allow another run to overlap blocked workers. Once the run exits,
+the service releases idle HTTP connections and may be started again. The
+store remains caller-owned. Use cancellation-aware store methods.
+
+Shutdown bounds the wait for workers. It does not guarantee that queued work
+was delivered. The queue and delayed retries are in memory. Reconcile pending
+and ambiguous receipts from durable storage before replaying them. A failed
+delivery update increments `SentFail` and prevents reporting success or
+scheduling a retry from uncommitted state. Use idempotent receivers because
+an HTTP request can succeed before the local update fails.
+
 ## Boundary rules
 
 - Fail closed on verification errors; do not allow unverified events to be published.

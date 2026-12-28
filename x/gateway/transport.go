@@ -109,6 +109,12 @@ func NewTransportPool(config *TransportConfig) *TransportPool {
 // Get returns a transport for the given backend URL
 // If a transport doesn't exist, it creates a new one
 func (p *TransportPool) Get(backendURL string) *http.Transport {
+	return p.get(backendURL, nil)
+}
+
+// Cache admission shares the lock with Remove and Close. A request selected
+// before a discovery update cannot recreate a retired transport afterward.
+func (p *TransportPool) get(backendURL string, admit func() bool) *http.Transport {
 	p.mu.RLock()
 	transport, exists := p.transports[backendURL]
 	p.mu.RUnlock()
@@ -126,6 +132,9 @@ func (p *TransportPool) Get(backendURL string) *http.Transport {
 		return transport
 	}
 
+	if admit != nil && !admit() {
+		return nil
+	}
 	transport = p.createTransport()
 	p.transports[backendURL] = transport
 

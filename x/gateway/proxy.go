@@ -40,7 +40,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -56,12 +55,11 @@ type Proxy struct {
 
 	freshConnectionTransport *http.Transport
 
-	discoveryCancel context.CancelFunc
-	discoveryWG     sync.WaitGroup
-	websocketCtx    context.Context
-	websocketCancel context.CancelFunc
-	closeOnce       sync.Once
-	copyBuffers     chan []byte
+	lifetime    context.Context
+	cancel      context.CancelFunc
+	discoveryWG sync.WaitGroup
+	closeOnce   sync.Once
+	copyBuffers chan []byte
 
 	// For least-connections balancer
 	lcBalancer *LeastConnectionsBalancer
@@ -104,9 +102,7 @@ func New(config Config) (*Proxy, error) {
 	if lcb, ok := cfg.LoadBalancer.(*LeastConnectionsBalancer); ok {
 		proxy.lcBalancer = lcb
 	}
-	if cfg.WebSocketEnabled {
-		proxy.websocketCtx, proxy.websocketCancel = context.WithCancel(context.Background())
-	}
+	proxy.lifetime, proxy.cancel = context.WithCancel(context.Background())
 
 	for _, backend := range pool.Backends() {
 		proxy.configureBackend(backend)
@@ -124,10 +120,8 @@ func New(config Config) (*Proxy, error) {
 	}
 
 	if cfg.Discovery != nil {
-		ctx, cancel := context.WithCancel(context.Background())
-		proxy.discoveryCancel = cancel
 		proxy.discoveryWG.Add(1)
-		go proxy.watchServiceDiscovery(ctx)
+		go proxy.watchServiceDiscovery(proxy.lifetime)
 	}
 
 	return proxy, nil
@@ -136,14 +130,15 @@ func New(config Config) (*Proxy, error) {
 // ServeHTTP implements http.Handler interface for the proxy.
 // This allows the proxy to be used directly as a route handler.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Check if this is a WebSocket upgrade request
-	if p.config.WebSocketEnabled && isWebSocketRequest(r) {
-		p.handleWebSocket(w, r)
+	if p.lifetime.Err() != nil {
+		p.config.ErrorHandler(w, r, ErrNoHealthyBackends)
 		return
 	}
-
-	// Handle HTTP request
-	p.handleHTTP(w, r)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	stop := context.AfterFunc(p.lifetime, cancel)
+	defer stop()
+	p.forward(w, r.WithContext(ctx), p.config.WebSocketEnabled && isWebSocketRequest(r))
 }
 
 // Middleware returns a middleware function wrapper around the proxy.
@@ -165,64 +160,58 @@ func (p *Proxy) nextBackend() (*Backend, error) {
 	return backend, err
 }
 
-// handleHTTP handles HTTP requests
-func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
-	var lastErr error
-	attempt := 0
-
-	// Retry loop
-	for attempt <= p.config.RetryCount {
-		// Select backend
+// A committed response belongs to the client. Never retry it or write a
+// second error envelope, including when Close interrupts a streaming body.
+func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, websocket bool) {
+	for attempt := 0; ; attempt++ {
+		if p.interrupted(w, r) {
+			return
+		}
 		backend, err := p.nextBackend()
 		if err != nil {
 			p.config.ErrorHandler(w, r, err)
 			return
 		}
-
-		// Track connection for least-connections balancer
-		if p.lcBalancer != nil {
-			p.lcBalancer.Acquire(backend)
-			defer p.lcBalancer.Release(backend)
-		}
-
-		result := p.proxyRequest(w, r, backend)
-
+		result := p.attempt(w, r, backend, websocket)
 		if result.err == nil {
-			// Success!
 			backend.RecordSuccess()
 			return
 		}
-		if result.committed {
+		if result.committed || p.interrupted(w, r) {
 			return
 		}
-
-		// Record failure
 		backend.RecordFailure(p.config.FailureThreshold)
-		lastErr = NewProxyError(backend.URL, result.err, attempt)
-
-		// Check if we should retry
 		if !result.retryable || attempt >= p.config.RetryCount {
-			break
+			p.config.ErrorHandler(w, r, NewProxyError(backend.URL, result.err, attempt))
+			return
 		}
-
-		// Backoff before retry
-		if p.config.RetryBackoff > 0 {
-			timer := time.NewTimer(p.config.RetryBackoff * time.Duration(attempt+1))
-			select {
-			case <-r.Context().Done():
-				timer.Stop()
-				return
-			case <-timer.C:
-			}
+		timer := time.NewTimer(p.config.RetryBackoff * time.Duration(attempt+1))
+		select {
+		case <-r.Context().Done():
+			timer.Stop()
+		case <-timer.C:
 		}
-
-		attempt++
 	}
+}
 
-	// All retries failed
-	if lastErr != nil {
-		p.config.ErrorHandler(w, r, lastErr)
+func (p *Proxy) interrupted(w http.ResponseWriter, r *http.Request) bool {
+	if p.lifetime.Err() != nil {
+		p.config.ErrorHandler(w, r, ErrNoHealthyBackends)
+		return true
 	}
+	return r.Context().Err() != nil
+}
+
+func (p *Proxy) attempt(w http.ResponseWriter, r *http.Request, backend *Backend, websocket bool) proxyRequestResult {
+	if p.lcBalancer != nil {
+		if counter := p.lcBalancer.acquireCounter(backend); counter != nil {
+			defer counter.Add(-1)
+		}
+	}
+	if websocket {
+		return p.handleWebSocketProxy(w, r, backend)
+	}
+	return p.proxyRequest(w, r, backend)
 }
 
 type proxyRequestResult struct {
@@ -269,7 +258,13 @@ func (p *Proxy) proxyRequest(w http.ResponseWriter, r *http.Request, backend *Ba
 		// net/http may replay safe or keyed bodyless requests on a reused connection.
 		transport = p.freshConnectionTransport
 	} else {
-		transport = p.transport.Get(backend.URL)
+		transport = p.transport.get(backend.URL, func() bool {
+			return p.lifetime.Err() == nil && (p.config.Discovery == nil || p.pool.GetBackend(backend.URL) != nil)
+		})
+		if transport == nil {
+			// Finish admitted requests without retaining an idle connection.
+			transport = p.freshConnectionTransport
+		}
 	}
 	client := &http.Client{
 		Transport: transport,
@@ -440,70 +435,6 @@ func isWebSocketRequest(r *http.Request) bool {
 		len(upgrade) == 1 && strings.EqualFold(upgrade[0], "websocket") && hasConnectionToken(r.Header, "upgrade")
 }
 
-// handleWebSocket handles WebSocket proxying
-func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request) {
-	if p.websocketCtx.Err() != nil {
-		p.config.ErrorHandler(w, r, ErrNoHealthyBackends)
-		return
-	}
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	stop := context.AfterFunc(p.websocketCtx, cancel)
-	defer stop()
-	r = r.WithContext(ctx)
-
-	var lastErr error
-	attempt := 0
-
-	// Retry loop
-	for attempt <= p.config.RetryCount {
-		// Select backend
-		backend, err := p.nextBackend()
-		if err != nil {
-			p.config.ErrorHandler(w, r, err)
-			return
-		}
-
-		// Proxy WebSocket connection
-		result := p.handleWebSocketProxy(w, r, backend)
-
-		if result.err == nil {
-			// Success!
-			backend.RecordSuccess()
-			return
-		}
-
-		if result.committed || ctx.Err() != nil {
-			return
-		}
-		backend.RecordFailure(p.config.FailureThreshold)
-		lastErr = NewProxyError(backend.URL, result.err, attempt)
-
-		// 请求写给上游后，一次性会话凭据可能已经消费。
-		if !result.retryable || attempt >= p.config.RetryCount {
-			break
-		}
-
-		// Backoff before retry
-		if p.config.RetryBackoff > 0 {
-			timer := time.NewTimer(p.config.RetryBackoff * time.Duration(attempt+1))
-			select {
-			case <-r.Context().Done():
-				timer.Stop()
-				return
-			case <-timer.C:
-			}
-		}
-
-		attempt++
-	}
-
-	// All retries failed
-	if lastErr != nil {
-		p.config.ErrorHandler(w, r, lastErr)
-	}
-}
-
 // watchServiceDiscovery replaces the backend pool with each discovery snapshot.
 // Empty snapshots and loss of the subscription revoke all discovered targets.
 // A transient lookup failure without an update leaves the last snapshot intact.
@@ -555,13 +486,8 @@ func (p *Proxy) applyDiscoverySnapshot(urls []string) {
 	membershipChanged := len(current) != len(urls)
 	added := false
 	for _, target := range urls {
-		parsed, err := url.Parse(target)
-		if err != nil || parsed.Hostname() == "" {
-			return
-		}
-		switch parsed.Scheme {
-		case "http", "https", "ws", "wss":
-		default:
+		parsed, err := parseBackendTarget(target)
+		if err != nil {
 			return
 		}
 
@@ -581,6 +507,7 @@ func (p *Proxy) applyDiscoverySnapshot(urls []string) {
 
 	p.pool.replaceBackends(next)
 	if membershipChanged {
+		p.removeRetiredTransports(current, next)
 		p.balancer.Reset()
 	}
 	if added && p.config.RequireInitialHealth {
@@ -588,16 +515,24 @@ func (p *Proxy) applyDiscoverySnapshot(urls []string) {
 	}
 }
 
-// Close closes the proxy and cleans up resources
+func (p *Proxy) removeRetiredTransports(current, next []*Backend) {
+	keep := make(map[string]bool, len(next))
+	for _, backend := range next {
+		keep[backend.URL] = true
+	}
+	for _, backend := range current {
+		if !keep[backend.URL] {
+			p.transport.Remove(backend.URL)
+		}
+	}
+}
+
+// Close cancels active requests, stops discovery and health checks, and
+// releases idle connections. The HTTP server owns draining its handlers.
 func (p *Proxy) Close() {
 	p.closeOnce.Do(func() {
-		if p.websocketCancel != nil {
-			p.websocketCancel()
-		}
-		if p.discoveryCancel != nil {
-			p.discoveryCancel()
-			p.discoveryWG.Wait()
-		}
+		p.cancel()
+		p.discoveryWG.Wait()
 
 		// Stop health checker
 		if p.health != nil {

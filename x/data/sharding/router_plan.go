@@ -5,10 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/birdordev/plumego/x/data/internal/testx"
-	"github.com/birdordev/plumego/x/data/rw"
 )
 
 func queryRowError(err error) *sql.Row {
@@ -103,123 +101,95 @@ func (r *Router) queryRowOneResolvedShard(ctx context.Context, query string, arg
 }
 
 type crossShardQueryResult struct {
-	rows  *sql.Rows
-	err   error
-	shard int
-	done  context.CancelFunc
+	rows *sql.Rows
+	err  error
+	slot int
 }
 
-// queryResolvedShards executes a query on resolved shards concurrently.
-// It returns the first successful *sql.Rows and closes all other result sets.
-// This implements the CrossShardFirstSuccess policy; note that it does NOT
-// merge rows from multiple shards — callers receive data from exactly one shard.
+// Launch at most one goroutine per available slot. A canceled request never
+// has to wait for an uncooperative driver to return a late result.
 func (r *Router) queryResolvedShards(ctx context.Context, query string, args []any, resolved []*ResolvedShard, parsed *ParsedSQL) (*sql.Rows, error) {
 	for _, item := range resolved {
-		if item.ShardIndex < 0 || item.ShardIndex >= len(r.shards) {
+		if item == nil || item.ShardIndex < 0 || item.ShardIndex >= len(r.shards) {
 			r.recordRoutingError()
-			return nil, fmt.Errorf("%w: index %d", ErrShardNotFound, item.ShardIndex)
+			return nil, ErrShardNotFound
 		}
 	}
-
-	results := make(chan crossShardQueryResult, len(resolved))
 	limit := r.config.MaxParallelShardQueries
-	var slots chan struct{}
-	var chosen chan struct{}
-	var choose sync.Once
-	if limit > 0 && limit < len(resolved) {
-		slots = make(chan struct{}, limit)
-		chosen = make(chan struct{})
+	if limit <= 0 || limit > len(resolved) {
+		limit = len(resolved)
 	}
-	cancels := make(map[int]context.CancelFunc, len(resolved))
-	var wg sync.WaitGroup
-
-	// Launch queries on resolved shards concurrently.
-	for _, item := range resolved {
-		shardCtx, cancel := context.WithCancel(ctx)
-		cancels[item.ShardIndex] = cancel
-		wg.Add(1)
-		go func(ctx context.Context, idx int, s *rw.Cluster, done context.CancelFunc) {
-			defer wg.Done()
-			if slots != nil {
-				select {
-				case <-chosen:
-					done()
-					return
-				case <-ctx.Done():
-					results <- crossShardQueryResult{err: ctx.Err(), shard: idx, done: done}
-					return
-				case slots <- struct{}{}:
-					defer func() { <-slots }()
-				}
-				select {
-				case <-chosen:
-					done()
-					return
-				default:
-				}
-			}
-			rewrittenQuery, err := r.rewriter.rewriteParsed(query, idx, parsed)
-			if err != nil {
-				results <- crossShardQueryResult{err: fmt.Errorf("rewrite shard %d: %w", idx, err), shard: idx, done: done}
-				return
-			}
-			r.recordShardExecution(idx)
-			rows, err := s.QueryContext(ctx, rewrittenQuery, args...)
-			if err == nil && chosen != nil {
-				choose.Do(func() { close(chosen) })
-			}
-			results <- crossShardQueryResult{rows: rows, err: err, shard: idx, done: done}
-		}(shardCtx, item.ShardIndex, r.shards[item.ShardIndex], cancel)
-	}
-
-	// Close the results channel once all goroutines have written.
-	// The channel is buffered so goroutines never block regardless of whether
-	// the consumer is still reading.
-	go func() {
-		wg.Wait()
-		close(results)
+	active := make(map[int]context.CancelFunc, limit)
+	defer func() {
+		for _, cancel := range active {
+			cancel()
+		}
 	}()
-
-	return firstShardRows(results, cancels)
-}
-
-func firstShardRows(results <-chan crossShardQueryResult, cancels map[int]context.CancelFunc) (*sql.Rows, error) {
-	// Return the first success immediately, then drain and close late result
-	// sets in the background. The winning context must remain active because
-	// database/sql can continue to observe it while the caller reads rows.
-	var errs []error
-
-	for res := range results {
-		if res.err != nil {
-			res.done()
-			errs = append(errs, fmt.Errorf("shard %d: %w", res.shard, res.err))
-			continue
-		}
-
-		for idx, cancel := range cancels {
-			if idx != res.shard {
-				cancel()
+	results := make(chan crossShardQueryResult)
+	var failures []error
+	next := 0
+	for next < len(resolved) || len(active) > 0 {
+		for next < len(resolved) && len(active) < limit {
+			if err := ctx.Err(); err != nil {
+				return nil, err
 			}
+			child, cancel := context.WithCancel(ctx)
+			active[next] = cancel
+			go r.queryCandidate(child, next, resolved[next].ShardIndex, query, args, parsed, results)
+			next++
 		}
-
-		go drainCrossShardResults(results, res.shard)
-		return res.rows, nil
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case result := <-results:
+			if err := ctx.Err(); err != nil {
+				if result.rows != nil {
+					_ = result.rows.Close()
+				}
+				return nil, err
+			}
+			if result.err == nil {
+				// The caller owns these rows. Canceling this context here would
+				// invalidate the result before the first Scan.
+				delete(active, result.slot)
+				return result.rows, nil
+			}
+			active[result.slot]()
+			delete(active, result.slot)
+			failures = append(failures, result.err)
+		}
 	}
-
-	if len(errs) > 0 {
-		return nil, fmt.Errorf("%w: %w", ErrAllShardsFailed, errors.Join(errs...))
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-
-	return nil, ErrAllShardsFailed
+	if len(failures) == 0 {
+		return nil, ErrAllShardsFailed
+	}
+	return nil, fmt.Errorf("%w: %w", ErrAllShardsFailed, errors.Join(failures...))
 }
 
-func drainCrossShardResults(results <-chan crossShardQueryResult, winningShard int) {
-	for res := range results {
-		if res.err == nil && res.rows != nil && res.shard != winningShard {
-			_ = res.rows.Close()
+// The unbuffered send transfers ownership to exactly one receiver. Losing
+// attempts keep responsibility for closing any rows returned by the driver.
+func (r *Router) queryCandidate(ctx context.Context, slot, idx int, query string, args []any, parsed *ParsedSQL, results chan<- crossShardQueryResult) {
+	rewritten, err := r.rewriter.rewriteParsed(query, idx, parsed)
+	var rows *sql.Rows
+	if err == nil {
+		// Count every dispatched attempt. The cluster checks cancellation
+		// before routing, even if a sibling won during SQL rewriting.
+		r.recordShardExecution(idx)
+		rows, err = r.shards[idx].QueryContext(ctx, rewritten, args...)
+	}
+	if err != nil {
+		err = fmt.Errorf("shard %d: %w", idx, err)
+	}
+	if ctx.Err() == nil {
+		select {
+		case results <- crossShardQueryResult{rows: rows, err: err, slot: slot}:
+			return
+		case <-ctx.Done():
 		}
-		if res.shard != winningShard {
-			res.done()
-		}
+	}
+	if rows != nil {
+		_ = rows.Close()
 	}
 }

@@ -144,22 +144,11 @@ func New(config Config) (*Cluster, error) {
 	}
 
 	if config.HealthCheck.Enabled {
-		if config.HealthCheck.Interval < 0 {
-			return nil, fmt.Errorf("rw: health check interval must be nonnegative: %s", config.HealthCheck.Interval)
+		h := config.HealthCheck
+		if h.Interval < 0 || h.Timeout < 0 || h.FailureThreshold < 0 || h.RecoveryThreshold < 0 {
+			return nil, errors.New("rw: health check interval, timeout and thresholds must be nonnegative")
 		}
-		defaults := DefaultHealthCheckConfig()
-		if config.HealthCheck.Interval == 0 {
-			config.HealthCheck.Interval = defaults.Interval
-		}
-		if config.HealthCheck.Timeout == 0 {
-			config.HealthCheck.Timeout = defaults.Timeout
-		}
-		if config.HealthCheck.FailureThreshold == 0 {
-			config.HealthCheck.FailureThreshold = defaults.FailureThreshold
-		}
-		if config.HealthCheck.RecoveryThreshold == 0 {
-			config.HealthCheck.RecoveryThreshold = defaults.RecoveryThreshold
-		}
+		config.HealthCheck = h.withDefaults()
 	}
 
 	// Initialize cluster
@@ -322,6 +311,9 @@ func validateReplicaWeights(weights []int, replicaCount int) error {
 // selectDB selects which database to use based on routing policy
 // Returns (db, usedPrimary, error)
 func (c *Cluster) selectDB(ctx context.Context, query string) (*sql.DB, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	// Check if we should use primary
 	if c.policy.ShouldUsePrimary(ctx, query) {
 		return c.primary, true, nil

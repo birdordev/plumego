@@ -5,6 +5,7 @@ version: 1
 # profile for the current git diff without manual inference.
 #
 # {module} in commands is substituted with the actual module path.
+# {packages} is the sorted list of test package paths relative to that module.
 
 profiles:
   website_only:
@@ -15,6 +16,12 @@ profiles:
   docs_only:
     description: Markdown documentation and task records
     commands: []
+
+  extension_tests:
+    description: Only Go tests changed within one extension family
+    commands:
+      - "go -C {module} test -race -timeout 60s {packages}"
+      - "go -C {module} vet {packages}"
 
   single_module_behavior:
     description: Single extension or standalone module change
@@ -57,6 +64,10 @@ selection_rules:
   - id: cross_module
     description: Changed paths span multiple distinct modules or touch public API
     use: cross_module_public_api_release
+
+  - id: extension_tests
+    description: Select the exact owning packages for test-only extension changes
+    use: extension_tests
 
   - id: stable_root
     description: All stable roots share one gate profile

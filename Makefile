@@ -36,7 +36,7 @@ fmt-check: ## Check Go formatting without changing files
 	@set -e; files=$$($(call format_go,-l)); test -z "$$files" || { printf '%s\n' "$$files"; exit 1; }
 
 vet: ## Run go vet on the root module
-	go vet ./...
+	$(call gate_go,$@) vet ./...
 
 lint: ## Run golangci-lint v2 (zero findings required)
 	golangci-lint run ./...
@@ -45,7 +45,7 @@ test: ## Run root module tests
 	go test -timeout 20s ./...
 
 test-race: ## Run root module race tests
-	go test -race -timeout 60s ./...
+	$(call gate_go,$@) test -race -timeout 60s ./...
 
 ## Quality gates
 # Keep expensive stages serial even under make -j. Report failures before exiting.
@@ -123,7 +123,7 @@ performance-tail: ## Compare fixed-rate HTTP latency and GC with BASE_DIR and em
 
 tooling-test: ## Test repository command orchestration in isolation
 	go test ./internal/tools/testdata/performance/tail
-	node --test --test-concurrency=2 internal/tools/gate-history.test.mjs internal/tools/performance.test.mjs internal/tools/testdata/performance/tail/compare.test.mjs internal/tools/agent-usage.test.mjs internal/tools/agent-calibration.test.mjs internal/tools/local-module.test.mjs internal/tools/upgrade-matrix.test.mjs internal/tools/compatibility.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
+	node --test --test-concurrency=2 internal/tools/gate-history.test.mjs internal/tools/mixed-soak.test.mjs internal/tools/performance.test.mjs internal/tools/testdata/performance/tail/compare.test.mjs internal/tools/agent-usage.test.mjs internal/tools/agent-calibration.test.mjs internal/tools/local-module.test.mjs internal/tools/upgrade-matrix.test.mjs internal/tools/compatibility.test.mjs internal/tools/release-plan.test.mjs internal/tools/task-workflow-test.mjs internal/tools/agent-benchmark.test.mjs internal/tools/trial-feedback.test.mjs \
 		reference/with-scheduler/release-gate.test.mjs reference/with-scheduler/certify-capacity.test.mjs
 
 # Optional per-command timings. Default gates launch Go directly.
@@ -164,7 +164,7 @@ reference-vet reference-test:
 stable-coverage: ## Require 90% stable coverage; optionally save COVERAGE_FILE=<path>
 	@set -e; tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/plumego-coverage.XXXXXX"); \
 	trap 'rm -rf "$$tmp"' EXIT; \
-	go test -coverprofile="$$tmp/stable.cover" ./core ./router ./middleware/... ./contract ./security/... ./store/... ./health ./log ./metrics >"$$tmp/test.log" 2>&1 || { cat "$$tmp/test.log"; exit 1; }; \
+	$(call gate_go,$@) test -coverprofile="$$tmp/stable.cover" ./core ./router ./middleware/... ./contract ./security/... ./store/... ./health ./log ./metrics >"$$tmp/test.log" 2>&1 || { cat "$$tmp/test.log"; exit 1; }; \
 	go tool cover -func="$$tmp/stable.cover" >"$$tmp/coverage.txt"; \
 	total=$$(awk '/^total:/ {gsub("%","",$$3); print $$3}' "$$tmp/coverage.txt"); \
 	echo "Stable-module total coverage: $$total%"; \
@@ -254,6 +254,15 @@ SOAK_DURATION ?= 5m
 SOAK_TIMEOUT ?= 10m
 extension-soak: ## Measure retained heap and goroutines across extension lifecycle cycles
 	go test -count=1 -timeout "$(SOAK_TIMEOUT)" -v ./internal/tools/extension-soak -args -soak="$(SOAK_DURATION)"
+
+.PHONY: mixed-regression
+mixed-regression: ## Compare a complete hour of SQL traffic against the reviewed baseline
+	@set -eu; mkdir -p .local/quality; \
+	log=$$(mktemp .local/quality/mixed.XXXXXX); \
+	trap 'rm -f "$$log"' EXIT; \
+	$(MAKE) --no-print-directory -s mixed-soak MIXED_DURATION=1h >"$$log" 2>&1 || { cat "$$log"; exit 1; }; \
+	cat "$$log"; \
+	node internal/tools/mixed-soak.mjs "$$log"
 
 .PHONY: mixed-soak
 MIXED_DURATION ?= 1h

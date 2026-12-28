@@ -127,7 +127,7 @@ func TestValidateURL(t *testing.T) {
 
 func TestValidateTarget(t *testing.T) {
 	target := Target{URL: "https://1.1.1.1", Secret: "abcdefgh", Events: []string{"a"}, Name: "ok"}
-	if err := validateTarget(target); err != nil {
+	if err := validateTarget(t.Context(), target); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -137,7 +137,7 @@ func TestValidateTarget(t *testing.T) {
 		{Name: "name", Secret: "abcdefgh", URL: "https://a", Events: nil},
 	}
 	for _, b := range bads {
-		if err := validateTarget(b); err == nil {
+		if err := validateTarget(t.Context(), b); err == nil {
 			t.Fatalf("expected error for %+v", b)
 		}
 	}
@@ -371,7 +371,10 @@ func TestServiceLifecycleAndTargets(t *testing.T) {
 	service := NewService(NewMemStore(), cfg)
 
 	service.Start(ctx)
-	if !service.running.Load() {
+	service.mu.Lock()
+	started := service.run != nil
+	service.mu.Unlock()
+	if !started {
 		t.Fatalf("service should be running")
 	}
 	// second start should be no-op

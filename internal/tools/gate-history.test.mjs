@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { gateRecord, trends } from './gate-history.mjs'
-import { parseCPU, parseResources, runReferences } from './gate-timing.mjs'
+import { orderReferences, parseCPU, parseResources, runReferences } from './gate-timing.mjs'
+
+test('duration hints limit stragglers without changing membership or trusting stale paths', () => {
+  const modules = ['small', 'medium', 'new', 'large']
+  const hints = [{ small: 999, large: 12, medium: 6 }, { small: 1, large: 13, medium: 5, stale: 100 },
+    { small: 2, medium: 7, large: 10, new: 'invalid' }]
+  assert.deepEqual(orderReferences(modules, hints), ['large', 'medium', 'small', 'new'])
+  assert.deepEqual(orderReferences(modules, [null]), modules)
+  assert.deepEqual(orderReferences(modules, []), modules)
+})
 
 test('bounded workers visit every module exactly once', async () => {
   let active = 0

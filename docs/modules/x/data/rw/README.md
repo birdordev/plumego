@@ -33,6 +33,15 @@ handles replica health checking, fallback, and per-cluster query metrics.
 - `FallbackToPrimary` mode serves reads from primary when all replicas are down,
   preventing read outages at the cost of primary load.
 
+## Ownership and health checks
+
+`New` takes ownership of database handles on success. If construction fails,
+the caller still owns the supplied handles. Enabled checks reject negative
+intervals, timeouts and thresholds. Zero selects the corresponding default.
+The standalone `NewHealthChecker` constructor normalizes nonpositive values.
+Use `HealthCheckContext` to cancel probing. `Close` waits for probes before
+releasing the databases. Canceled reads bypass routing callbacks.
+
 ## Validation
 
 ```bash

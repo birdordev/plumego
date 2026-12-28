@@ -44,6 +44,22 @@
 - do not couple discovery (`x/gateway/discovery`) selection to gateway-only defaults; discovery backend choice belongs to the caller's wiring
 - keep `RegisterRoute` and `RegisterProxy` explicit about invalid args: nil routers, blank paths, and nil handlers must return errors instead of hiding app wiring mistakes
 
+Call `Proxy.Close` to cancel in-flight HTTP, SSE and WebSocket requests, stop
+discovery and health checks, and release idle connections. Before headers,
+shutdown and new requests on a closed proxy use `ErrNoHealthyBackends`
+(default HTTP 503). A committed stream ends without a retry or second error
+body. The application owns server shutdown and handler draining. Custom
+hooks must honor the request context. The discovery provider is borrowed.
+
+`Config.Validate` and `New` reject negative timeouts, intervals and retry
+settings, overflowing retry delays, invalid expected health statuses and
+out-of-range or NaN thresholds on enabled breakers with `ErrInvalidConfig`.
+Static and discovered targets require a hostname and an HTTP, HTTPS, WS or
+WSS scheme. Invalid discovery updates leave the previous pool intact.
+Removing a target releases its idle transport. An admitted request may
+finish without recreating a retained pool for the retired URL.
+Zero retry count and backoff select two retries and a 100 ms base delay.
+
 For WebSocket upgrades, HTTPS backends use TLS with the transport's
 `TLSClientConfig` and HTTP/1.1 ALPN. The upgrade uses the configured proxy
 timeout and validates the upstream certificate under the transport's TLS policy.

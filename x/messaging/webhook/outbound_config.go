@@ -2,6 +2,8 @@ package webhook
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -95,6 +97,15 @@ type Config struct {
 	AllowPrivateNetwork bool
 }
 
+const (
+	maxDeliveryWorkers = 4096
+	maxQueueSlots      = 1 << 20
+)
+
+func (c Config) validCapacity() bool {
+	return c.QueueSize >= 0 && c.QueueSize <= maxQueueSlots && c.Workers >= 0 && c.Workers <= maxDeliveryWorkers
+}
+
 // DefaultConfig returns production-ready defaults.
 //
 // Example:
@@ -184,12 +195,20 @@ func ConfigFromReader(reader ValueReader) (Config, error) {
 		cfg.DropPolicy = BlockWithLimit
 	}
 
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
-// ConfigFromEnv creates config from process environment variables.
+// ConfigFromEnv disables delivery if the normalized settings are invalid.
+// Use ConfigFromReader for an explicit error.
 func ConfigFromEnv() Config {
-	cfg, _ := ConfigFromReader(envReader{})
+	cfg, err := ConfigFromReader(envReader{})
+	if err != nil {
+		cfg = DefaultConfig()
+		cfg.Enabled = false
+	}
 	return cfg
 }
 
@@ -221,7 +240,11 @@ func (envReader) GetInt(key string, defaultValue int) int {
 }
 
 func (envReader) GetDurationMs(key string, defaultValueMs int) time.Duration {
-	return time.Duration(envReader{}.GetInt(key, defaultValueMs)) * time.Millisecond
+	ms := int64(envReader{}.GetInt(key, defaultValueMs))
+	if ms > math.MaxInt64/int64(time.Millisecond) || ms < math.MinInt64/int64(time.Millisecond) {
+		ms = int64(defaultValueMs)
+	}
+	return time.Duration(ms) * time.Millisecond
 }
 
 func (envReader) GetString(key, defaultValue string) string {
@@ -243,26 +266,31 @@ func (envReader) GetString(key, defaultValue string) string {
 //		// Handle invalid configuration
 //	}
 func (c Config) Validate() error {
-	if c.QueueSize < 1 {
-		return errors.New("queue_size must be at least 1")
+	if !c.validCapacity() || c.QueueSize == 0 || c.Workers == 0 {
+		return fmt.Errorf("%w: queue_size must be 1..%d and workers 1..%d", os.ErrInvalid, maxQueueSlots, maxDeliveryWorkers)
 	}
-	if c.Workers < 1 {
-		return errors.New("workers must be at least 1")
+	if c.DrainMax < 0 || c.BlockWait < 0 {
+		return fmt.Errorf("%w: drain and block durations cannot be negative", os.ErrInvalid)
+	}
+	switch c.DropPolicy {
+	case "", DropNewest, FailFast, BlockWithLimit:
+	default:
+		return fmt.Errorf("%w: unknown queue drop policy", os.ErrInvalid)
 	}
 	if c.DefaultTimeout <= 0 {
-		return errors.New("default_timeout must be positive")
+		return fmt.Errorf("%w: default_timeout must be positive", os.ErrInvalid)
 	}
 	if c.DefaultMaxRetries < 0 {
-		return errors.New("default_max_retries cannot be negative")
+		return fmt.Errorf("%w: default_max_retries cannot be negative", os.ErrInvalid)
 	}
 	if c.BackoffBase <= 0 {
-		return errors.New("backoff_base must be positive")
+		return fmt.Errorf("%w: backoff_base must be positive", os.ErrInvalid)
 	}
 	if c.BackoffMax <= 0 {
-		return errors.New("backoff_max must be positive")
+		return fmt.Errorf("%w: backoff_max must be positive", os.ErrInvalid)
 	}
 	if c.BackoffBase > c.BackoffMax {
-		return errors.New("backoff_base cannot be greater than backoff_max")
+		return fmt.Errorf("%w: backoff_base cannot be greater than backoff_max", os.ErrInvalid)
 	}
 	return nil
 }

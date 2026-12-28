@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/birdordev/plumego/x/data/rw"
@@ -54,6 +55,13 @@ func (p CrossShardPolicy) String() string {
 	default:
 		return "unknown"
 	}
+}
+
+func (p CrossShardPolicy) validate() error {
+	if p < CrossShardDeny || p > CrossShardFirstSuccess {
+		return fmt.Errorf("sharding: invalid cross-shard policy %d", p)
+	}
+	return nil
 }
 
 // RouterConfig holds configuration for the router
@@ -143,12 +151,18 @@ func WithMetrics(enabled bool) RouterOption {
 	}
 }
 
-// NewRouter creates a new sharding router
+// NewRouter copies the slice. Successful construction transfers responsibility
+// for closing the supplied clusters to the router.
 func NewRouter(shards []*rw.Cluster, registry *ShardingRuleRegistry, opts ...RouterOption) (*Router, error) {
 	if len(shards) == 0 {
 		return nil, ErrNoShards
 	}
 
+	for i, shard := range shards {
+		if shard == nil {
+			return nil, fmt.Errorf("%w: nil shard %d", ErrShardNotFound, i)
+		}
+	}
 	if registry == nil {
 		return nil, errors.New("sharding: registry cannot be nil")
 	}
@@ -159,7 +173,7 @@ func NewRouter(shards []*rw.Cluster, registry *ShardingRuleRegistry, opts ...Rou
 	}
 
 	router := &Router{
-		shards:   shards,
+		shards:   slices.Clone(shards),
 		resolver: NewShardKeyResolver(registry),
 		rewriter: NewSQLRewriter(registry),
 		config:   DefaultRouterConfig(),
@@ -170,10 +184,16 @@ func NewRouter(shards []*rw.Cluster, registry *ShardingRuleRegistry, opts ...Rou
 
 	// Apply options
 	for _, opt := range opts {
+		if opt == nil {
+			return nil, errors.New("sharding: nil router option")
+		}
 		opt(router)
 	}
 
 	// Validate configuration
+	if err := router.config.CrossShardPolicy.validate(); err != nil {
+		return nil, err
+	}
 	if router.config.DefaultShardIndex < -1 {
 		return nil, fmt.Errorf("default shard index %d must be -1 or greater",
 			router.config.DefaultShardIndex)
@@ -363,6 +383,9 @@ func (r *Router) PingContext(ctx context.Context) error {
 	var errs []error
 
 	for i, shard := range r.shards {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(errs, err)...)
+		}
 		if err := shard.PingContext(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("shard %d: %w", i, err))
 		}

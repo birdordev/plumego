@@ -22,12 +22,27 @@ type HealthChecker struct {
 	wg          sync.WaitGroup
 }
 
-// NewHealthChecker creates a health checker. A nonpositive interval uses
-// the default interval.
-func NewHealthChecker(config HealthCheckConfig) *HealthChecker {
+func (config HealthCheckConfig) withDefaults() HealthCheckConfig {
+	defaults := DefaultHealthCheckConfig()
 	if config.Interval <= 0 {
-		config.Interval = DefaultHealthCheckConfig().Interval
+		config.Interval = defaults.Interval
 	}
+	if config.Timeout <= 0 {
+		config.Timeout = defaults.Timeout
+	}
+	if config.FailureThreshold <= 0 {
+		config.FailureThreshold = defaults.FailureThreshold
+	}
+	if config.RecoveryThreshold <= 0 {
+		config.RecoveryThreshold = defaults.RecoveryThreshold
+	}
+	return config
+}
+
+// NewHealthChecker uses defaults for nonpositive settings. Use New for
+// strict validation before transferring database ownership.
+func NewHealthChecker(config HealthCheckConfig) *HealthChecker {
+	config = config.withDefaults()
 	return &HealthChecker{
 		config:    config,
 		failures:  make(map[int]int),
@@ -38,7 +53,7 @@ func NewHealthChecker(config HealthCheckConfig) *HealthChecker {
 
 // Start begins health checking in the background
 func (hc *HealthChecker) Start(ctx context.Context, cluster *Cluster) {
-	if !hc.config.Enabled {
+	if !hc.config.Enabled || cluster == nil || ctx == nil || ctx.Err() != nil {
 		return
 	}
 

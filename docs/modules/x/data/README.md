@@ -59,6 +59,12 @@ go run ./internal/checks/module-manifests
 go run ./internal/checks/reference-layout
 ```
 
+## Recovery and ownership
+
+- [KV checkpoints](kvengine/README.md) preserve v1 data layouts and verify snapshot integrity before recovery.
+- [Distributed caches](cache/README.md) borrow clients and cancel outstanding calls on shutdown.
+- [Read/write clusters](rw/README.md) and [shard routers](sharding/README.md) own their database resources after successful construction.
+
 ## Use this module when
 
 - the task is beyond stable `store` primitives

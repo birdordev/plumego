@@ -12,6 +12,22 @@ attribution from these tables. See the [current protocol](../../../reference/ben
 and [performance review](../../../tasks/performance-review.md) for separate
 dispatch, allocation, contention, compression and loopback measurements.
 
+## HTTP and SQLite endurance
+
+[The one-hour reference](mixed-soak.json) records a paced run of the
+`reference/with-sql` application. Four clients issue a create, an idempotent
+replay and a read per batch over loopback. One SQLite connection serves the
+file-backed store. The test checks unique receipts and outbox deliveries,
+unused connections and post-GC retention. Counts include the warm-up batch.
+Other local validation ran concurrently.
+
+Run `GOMAXPROCS=4 make mixed-regression` to compare a complete hour.
+The [workflow](../../operations/codex-workflow.md#consumer-and-mixed-load-regression-checks)
+describes sampling and tolerances. This reference measures continuity at
+a fixed pace. It provides no estimate of peak throughput, production load
+capacity or variation across hosts. Review a new baseline explicitly after
+changing the workload or its sampling protocol.
+
 ## Historical Results (v1.1.0)
 
 See [`results-v1.1.0.md`](./results-v1.1.0.md) for full raw output.

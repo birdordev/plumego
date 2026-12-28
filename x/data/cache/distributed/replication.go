@@ -225,6 +225,9 @@ func (dc *DistributedCache) incrSecondaryReplicas(ctx context.Context, nodes []C
 	defer dc.recordReplicationLag(start)
 
 	for _, node := range nodes {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !node.IsHealthy() {
 			dc.recordReplicationFailure()
 			return ErrNodeUnhealthy
@@ -264,6 +267,9 @@ func (dc *DistributedCache) appendReplicas(ctx context.Context, nodes []CacheNod
 	case ReplicationSync:
 		start := time.Now()
 		for _, node := range nodes[1:] {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if !node.IsHealthy() {
 				dc.recordReplicationFailure()
 				dc.recordReplicationLag(start)
@@ -337,10 +343,10 @@ func (dc *DistributedCache) asyncReplicationWorker() {
 	defer dc.asyncWG.Done()
 	for {
 		select {
-		case <-dc.asyncCtx.Done():
+		case <-dc.lifetime.Done():
 			return
 		case job := <-dc.asyncQueue:
-			if dc.asyncClosed.Load() {
+			if dc.closed.Load() {
 				dc.dropAsyncReplication(job, AsyncReplicationDropClosed)
 				return
 			}
@@ -353,7 +359,7 @@ func (dc *DistributedCache) scheduleAsyncReplication(job asyncReplicationJob) {
 	// Serialize admission with Close, but never hold the lock during a callback.
 	dc.mu.RLock()
 	reason := AsyncReplicationDropClosed
-	if !dc.asyncClosed.Load() {
+	if !dc.closed.Load() {
 		select {
 		case dc.asyncQueue <- job:
 			dc.mu.RUnlock()
@@ -418,7 +424,7 @@ func (dc *DistributedCache) callAsyncDropHandler(drop AsyncReplicationDrop) {
 }
 
 func (dc *DistributedCache) asyncReplicationContext() (context.Context, context.CancelFunc) {
-	parent := dc.asyncCtx
+	parent := dc.lifetime
 	if parent == nil {
 		parent = context.Background()
 	}

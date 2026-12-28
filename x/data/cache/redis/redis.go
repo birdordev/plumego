@@ -213,6 +213,9 @@ func NewAdapterWithOptions(client Client, opts ...Option) *Adapter {
 func NewValidatedAdapterWithOptions(client Client, opts ...Option) (*Adapter, error) {
 	adapter := NewAdapterWithOptions(client, opts...)
 	if err := adapter.validateOptions(); err != nil {
+		if !errors.Is(err, cache.ErrInvalidConfig) {
+			return nil, fmt.Errorf("%w: %w", cache.ErrInvalidConfig, err)
+		}
 		return nil, err
 	}
 	return adapter, nil
@@ -251,7 +254,7 @@ func NewValidatedCounterAdapterWithOptions(client Client, opts ...Option) (*Coun
 	if err != nil {
 		return nil, err
 	}
-	incrementer, ok := client.(Incrementer)
+	incrementer, ok := adapter.Client.(Incrementer)
 	if !ok {
 		return nil, cache.ErrCapabilityUnsupported
 	}
@@ -285,7 +288,7 @@ func NewValidatedAppenderAdapterWithOptions(client Client, opts ...Option) (*App
 	if err != nil {
 		return nil, err
 	}
-	appender, ok := client.(Appender)
+	appender, ok := adapter.Client.(Appender)
 	if !ok {
 		return nil, cache.ErrCapabilityUnsupported
 	}
@@ -324,11 +327,11 @@ func NewValidatedAtomicAdapterWithOptions(client Client, opts ...Option) (*Atomi
 	if err != nil {
 		return nil, err
 	}
-	incrementer, ok := client.(Incrementer)
+	incrementer, ok := adapter.Client.(Incrementer)
 	if !ok {
 		return nil, cache.ErrCapabilityUnsupported
 	}
-	appender, ok := client.(Appender)
+	appender, ok := adapter.Client.(Appender)
 	if !ok {
 		return nil, cache.ErrCapabilityUnsupported
 	}
@@ -436,10 +439,20 @@ func (a *Adapter) clearPrefix() string {
 	return a.ClearPrefix
 }
 
+func (a *Adapter) ready(ctx context.Context) error {
+	if a == nil || a.Client == nil {
+		return ErrNilClient
+	}
+	if ctx != nil {
+		return ctx.Err()
+	}
+	return nil
+}
+
 // Get returns the cached value for the provided key.
 func (a *Adapter) Get(ctx context.Context, key string) ([]byte, error) {
-	if a == nil || a.Client == nil {
-		return nil, ErrNilClient
+	if err := a.ready(ctx); err != nil {
+		return nil, err
 	}
 
 	if err := a.validateKey(key); err != nil {
@@ -448,6 +461,9 @@ func (a *Adapter) Get(ctx context.Context, key string) ([]byte, error) {
 
 	value, err := a.Client.Get(ctx, key)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
+		}
 		if a.isNotFound(err) {
 			return nil, cache.ErrNotFound
 		}
@@ -459,8 +475,8 @@ func (a *Adapter) Get(ctx context.Context, key string) ([]byte, error) {
 
 // Set stores a value with the specified TTL.
 func (a *Adapter) Set(ctx context.Context, key string, value []byte, ttl time.Duration) error {
-	if a == nil || a.Client == nil {
-		return ErrNilClient
+	if err := a.ready(ctx); err != nil {
+		return err
 	}
 
 	if err := a.validateKey(key); err != nil {
@@ -472,8 +488,8 @@ func (a *Adapter) Set(ctx context.Context, key string, value []byte, ttl time.Du
 
 // Delete removes the key from Redis.
 func (a *Adapter) Delete(ctx context.Context, key string) error {
-	if a == nil || a.Client == nil {
-		return ErrNilClient
+	if err := a.ready(ctx); err != nil {
+		return err
 	}
 
 	if err := a.validateKey(key); err != nil {
@@ -486,8 +502,8 @@ func (a *Adapter) Delete(ctx context.Context, key string) error {
 
 // Exists reports whether a key exists.
 func (a *Adapter) Exists(ctx context.Context, key string) (bool, error) {
-	if a == nil || a.Client == nil {
-		return false, ErrNilClient
+	if err := a.ready(ctx); err != nil {
+		return false, err
 	}
 
 	if err := a.validateKey(key); err != nil {
@@ -504,8 +520,8 @@ func (a *Adapter) Exists(ctx context.Context, key string) (bool, error) {
 // Clear removes namespaced keys through PrefixFlusher or, when explicitly
 // enabled, all keys through FlushDB.
 func (a *Adapter) Clear(ctx context.Context) error {
-	if a == nil || a.Client == nil {
-		return ErrNilClient
+	if err := a.ready(ctx); err != nil {
+		return err
 	}
 	clearPrefix := a.clearPrefix()
 	if clearPrefix != "" {
@@ -529,8 +545,8 @@ func (a *Adapter) Clear(ctx context.Context) error {
 }
 
 func incr(ctx context.Context, a *Adapter, incrementer Incrementer, key string, delta int64) (int64, error) {
-	if a == nil || a.Client == nil {
-		return 0, ErrNilClient
+	if err := a.ready(ctx); err != nil {
+		return 0, err
 	}
 	if incrementer == nil {
 		return 0, cache.ErrCapabilityUnsupported
@@ -551,8 +567,8 @@ func decr(ctx context.Context, a *Adapter, incrementer Incrementer, key string, 
 }
 
 func appendValue(ctx context.Context, a *Adapter, appender Appender, key string, data []byte) error {
-	if a == nil || a.Client == nil {
-		return ErrNilClient
+	if err := a.ready(ctx); err != nil {
+		return err
 	}
 	if appender == nil {
 		return cache.ErrCapabilityUnsupported

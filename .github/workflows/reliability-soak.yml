@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [extension-soak, mixed-soak]
+        target: [extension-soak, mixed-regression]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,8 +28,20 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: reference/with-sql/go.sum
+      - uses: actions/setup-node@v7
+        if: matrix.target == 'mixed-regression'
+        with:
+          node-version: 24
       - name: Run one hour of load
         env:
           GOMAXPROCS: '4'
           TARGET: ${{ matrix.target }}
-        run: make "$TARGET" SOAK_DURATION=1h SOAK_TIMEOUT=65m MIXED_DURATION=1h MIXED_TIMEOUT=65m
+        run: make "$TARGET" SOAK_DURATION=1h SOAK_TIMEOUT=65m
+      - name: Save the measured mixed workload
+        if: always() && matrix.target == 'mixed-regression'
+        uses: actions/upload-artifact@v7
+        with:
+          name: mixed-soak
+          include-hidden-files: true
+          path: .local/quality/mixed-soak.jsonl
+          retention-days: 90

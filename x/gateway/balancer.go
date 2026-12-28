@@ -263,13 +263,18 @@ func (b *LeastConnectionsBalancer) Next(pool *BackendPool) (*Backend, error) {
 
 // Acquire increments the connection count for a backend
 func (b *LeastConnectionsBalancer) Acquire(backend *Backend) {
-	b.mu.RLock()
-	counter, exists := b.connections[backend.URL]
-	b.mu.RUnlock()
+	b.acquireCounter(backend)
+}
 
-	if exists {
+// The caller can release the same counter even after a discovery reset.
+func (b *LeastConnectionsBalancer) acquireCounter(backend *Backend) *atomic.Int64 {
+	b.mu.RLock()
+	counter := b.connections[backend.URL]
+	b.mu.RUnlock()
+	if counter != nil {
 		counter.Add(1)
 	}
+	return counter
 }
 
 // Release decrements the connection count for a backend

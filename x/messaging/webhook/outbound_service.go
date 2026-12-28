@@ -57,7 +57,7 @@ type Metrics struct {
 //	defer service.Stop()
 //
 //	// Start the service
-//	go service.Start(context.Background())
+//	service.Start(context.Background())
 //
 //	// Trigger an event
 //	event := webhookout.Event{
@@ -66,6 +66,9 @@ type Metrics struct {
 //	}
 //	count, err := service.TriggerEvent(context.Background(), event)
 type Service struct {
+	// Keep 64-bit atomics aligned on 32-bit platforms.
+	metrics Metrics
+
 	cfg   Config
 	store Store
 
@@ -74,11 +77,13 @@ type Service struct {
 
 	http *http.Client
 
-	wg      sync.WaitGroup
-	cancel  context.CancelFunc
-	running atomic.Bool
+	mu  sync.Mutex
+	run *deliveryRun
+}
 
-	metrics Metrics
+type deliveryRun struct {
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 // NewService creates a new webhook delivery service.
@@ -91,6 +96,13 @@ type Service struct {
 //	config := webhookout.DefaultConfig()
 //	service := webhookout.NewService(store, config)
 func NewService(store Store, cfg Config) *Service {
+	// Preserve explicit unbuffered queues and manual processing with zero
+	// workers. This legacy constructor cannot return a configuration error.
+	if !cfg.validCapacity() {
+		cfg.Enabled = false
+		cfg.QueueSize = 0
+		cfg.Workers = 0
+	}
 	q := NewQueue(cfg.QueueSize, cfg.DropPolicy, cfg.BlockWait)
 	s := &Service{
 		cfg:   cfg,
@@ -99,97 +111,54 @@ func NewService(store Store, cfg Config) *Service {
 		http:  NewHTTPClient(cfg.DefaultTimeout),
 	}
 	s.ds = NewDelayScheduler(q)
+	s.ds.onDrop = func() { atomic.AddUint64(&s.metrics.Dropped, 1) }
 	return s
 }
 
-// Start starts the webhook delivery service.
-//
-// This method:
-//   - Starts the delay scheduler for retry logic
-//   - Starts worker goroutines for processing deliveries
-//   - Runs until the context is cancelled
-//
-// Example:
-//
-//	import "github.com/birdordev/plumego/x/messaging/webhook"
-//
-//	store := webhookout.NewMemoryStore()
-//	config := webhookout.DefaultConfig()
-//	service := webhookout.NewService(store, config)
-//
-//	ctx, cancel := context.WithCancel(context.Background())
-//	defer cancel()
-//
-//	go service.Start(ctx)
+// Start starts the scheduler and workers and returns immediately. A run
+// owns its workers until all have exited, even if Stop has timed out.
 func (s *Service) Start(ctx context.Context) {
-	if !s.cfg.Enabled {
+	if !s.cfg.Enabled || ctx == nil || ctx.Err() != nil {
 		return
 	}
-	if s.running.Swap(true) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.run != nil {
 		return
 	}
-	cctx, cancel := context.WithCancel(ctx)
-	s.cancel = cancel
-
-	// delay scheduler
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		s.ds.Run(cctx)
-	}()
-
-	// workers
+	ctx, cancel := context.WithCancel(ctx)
+	run := &deliveryRun{cancel: cancel, done: make(chan struct{})}
+	s.run = run
+	var workers sync.WaitGroup
+	workers.Go(func() { s.ds.Run(ctx) })
 	for i := 0; i < s.cfg.Workers; i++ {
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
-			s.workerLoop(cctx)
-		}()
+		workers.Go(func() { s.workerLoop(ctx) })
 	}
+	go func() {
+		workers.Wait()
+		cancel()
+		s.http.CloseIdleConnections()
+		s.mu.Lock()
+		s.run = nil
+		close(run.done)
+		s.mu.Unlock()
+	}()
 }
 
-// Stop gracefully stops the webhook delivery service.
-//
-// This method:
-//   - Cancels all worker goroutines
-//   - Waits for the queue to drain (up to DrainMax)
-//   - Stops the delay scheduler
-//
-// Example:
-//
-//	import "github.com/birdordev/plumego/x/messaging/webhook"
-//
-//	store := webhookout.NewMemoryStore()
-//	config := webhookout.DefaultConfig()
-//	service := webhookout.NewService(store, config)
-//
-//	ctx, cancel := context.WithCancel(context.Background())
-//	go service.Start(ctx)
-//
-//	// ... use service ...
-//
-//	service.Stop()
+// Stop cancels the current run and waits up to DrainMax for its workers.
+// Pending tasks stay in memory for the next run. Stop does not close the store.
 func (s *Service) Stop() {
-	if !s.running.Swap(false) {
+	s.mu.Lock()
+	run := s.run
+	s.mu.Unlock()
+	if run == nil {
 		return
 	}
-	if s.cancel != nil {
-		s.cancel()
-	}
-	s.ds.Stop()
-
-	// best-effort drain: wait up to DrainMax
-	done := make(chan struct{})
-	go func() {
-		s.wg.Wait()
-		close(done)
-	}()
+	run.cancel()
 	timer := time.NewTimer(s.cfg.DrainMax)
+	defer timer.Stop()
 	select {
-	case <-done:
-		if !timer.Stop() {
-			<-timer.C
-		}
+	case <-run.done:
 	case <-timer.C:
 	}
 }
@@ -206,7 +175,16 @@ func (s *Service) Stop() {
 //
 //	metrics := service.Metrics()
 //	fmt.Printf("Enqueued: %d, SentOK: %d\n", metrics.Enqueued, metrics.SentOK)
-func (s *Service) Metrics() Metrics { return s.metrics }
+func (s *Service) Metrics() Metrics {
+	return Metrics{
+		Enqueued: atomic.LoadUint64(&s.metrics.Enqueued),
+		Dropped:  atomic.LoadUint64(&s.metrics.Dropped),
+		SentOK:   atomic.LoadUint64(&s.metrics.SentOK),
+		SentFail: atomic.LoadUint64(&s.metrics.SentFail),
+		Retried:  atomic.LoadUint64(&s.metrics.Retried),
+		Dead:     atomic.LoadUint64(&s.metrics.Dead),
+	}
+}
 
 // CreateTarget creates a new webhook target.
 //
@@ -223,7 +201,7 @@ func (s *Service) Metrics() Metrics { return s.metrics }
 //	}
 //	created, err := service.CreateTarget(context.Background(), target)
 func (s *Service) CreateTarget(ctx context.Context, t Target) (Target, error) {
-	if err := validateTarget(t); err != nil {
+	if err := validateTarget(ctx, t); err != nil {
 		return Target{}, err
 	}
 	t.ID = newID()
@@ -424,6 +402,9 @@ func rewriteDeliveryIDInPayload(raw []byte, newDeliveryID string) ([]byte, error
 //	}
 //	fmt.Printf("Delivered to %d targets\n", count)
 func (s *Service) TriggerEvent(ctx context.Context, e Event) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	if strings.TrimSpace(e.Type) == "" {
 		return 0, errors.New("event type required")
 	}
@@ -444,6 +425,9 @@ func (s *Service) TriggerEvent(ctx context.Context, e Event) (int, error) {
 
 	count := 0
 	for _, t := range targets {
+		if err := ctx.Err(); err != nil {
+			return count, err
+		}
 		// Delivery ID first, so payload can include it
 		deliveryID := newID()
 
@@ -476,12 +460,18 @@ func (s *Service) TriggerEvent(ctx context.Context, e Event) (int, error) {
 		}
 
 		if _, err := s.store.CreateDelivery(ctx, d); err != nil {
+			if ctx.Err() != nil {
+				return count, ctx.Err()
+			}
 			// Delivery record could not be persisted; skip this target so we
 			// don't enqueue a task that can never be looked up.
 			atomic.AddUint64(&s.metrics.SentFail, 1)
 			continue
 		}
 		if err := s.enqueue(ctx, Task{DeliveryID: d.ID}); err != nil {
+			if ctx.Err() != nil {
+				return count, ctx.Err()
+			}
 			atomic.AddUint64(&s.metrics.Dropped, 1)
 			continue
 		}
@@ -503,7 +493,7 @@ func mergeMeta(a, b map[string]any) map[string]any {
 }
 
 // validateTarget validates a webhook target configuration.
-func validateTarget(t Target) error {
+func validateTarget(ctx context.Context, t Target) error {
 	if strings.TrimSpace(t.Name) == "" {
 		return errors.New("name required")
 	}
@@ -513,7 +503,7 @@ func validateTarget(t Target) error {
 	if len(t.Events) == 0 {
 		return errors.New("events required")
 	}
-	return validateURL(context.Background(), t.URL, false) // strict by default; allow override at service-level update
+	return validateURL(ctx, t.URL, false) // strict by default; allow override at service-level update
 }
 
 // dnsLookupTimeout is the maximum time spent resolving a hostname during SSRF
@@ -524,6 +514,9 @@ const dnsLookupTimeout = 5 * time.Second
 // A context is accepted so the caller can cancel or impose an outer deadline;
 // DNS resolution additionally uses its own short timeout to bound blocking time.
 func validateURL(ctx context.Context, raw string, allowPrivate bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
 		return errors.New("invalid url")
@@ -547,6 +540,9 @@ func validateURL(ctx context.Context, raw string, allowPrivate bool) error {
 	defer cancel()
 	addrs, err := net.DefaultResolver.LookupIPAddr(lookupCtx, host)
 	if err != nil {
+		if lookupCtx.Err() != nil {
+			return lookupCtx.Err()
+		}
 		// If DNS fails, reject to be safe (fail-closed).
 		return errors.New("dns lookup failed")
 	}

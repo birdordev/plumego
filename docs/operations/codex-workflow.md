@@ -80,6 +80,23 @@ state and concurrency. Do not add parent and child times together. The docs-only
 profile applies to Markdown-only diffs. Website changes select website gates;
 mixed Go/website diffs retain both gate families.
 
+If every changed file is a Go test in one extension family,
+`make validate-diff` runs race tests and vet for the exact owning packages.
+Fixtures, mixed source edits and unusual paths keep the wider profile.
+Use `make validate-diff-dry` to review the package list.
+
+For timing diagnostics use `GATE_TIMING=1 make gates`. Root vet, race tests,
+coverage tests, reference modules, boundary programs and CLI groups report
+command timings to `.local/quality/command-timings.jsonl`. CPU and filesystem
+counters depend on the host. Missing counters are unknown. Wall time includes
+scheduling and I/O. It cannot identify either cost on its own.
+
+The reference queue runs at most two jobs by default. Set `REFERENCE_JOBS=1`
+for serial execution. Parallel runs start longer modules first based on up to
+five successful local runs of the same stage and settings. Missing or stale
+timings cannot skip a module. The history contains durations only and Go
+still decides whether a cached test result can be used.
+
 The pre-push hook uses `make pre-push-check` for every branch: formatting, vet,
 snippets, and standard tests. Full validation belongs to CI or an explicit local
 `make gates` run. Website checks use Node.js and pnpm.
@@ -207,7 +224,18 @@ outbox, idle database connections, and post-GC growth from warm-up. The
 budgets are 8 MiB of Go heap and eight goroutines. The client timeout is
 five seconds. A one-second ticker limits database growth during long runs.
 
+Run `make mixed-regression` for a full hour against the reviewed
+[baseline](../baselines/benchmarks/mixed-soak.json). This also requires a
+successful Go run, at least 100 ordered observations and no sampling gap over
+60 seconds. It flags a pace below 95% of the baseline or peak post-GC growth
+above the baseline by more than 2 MiB or four goroutines. These are initial
+engineering budgets. The fixed pace measures continuity under light load.
+Compare like environments before attributing a regression to the code.
+Each complete comparison appends a summary to `.local/quality/mixed-soak.jsonl`.
+The raw test log is temporary. A comparison never updates the reviewed baseline.
+
 The `reliability-soak` workflow runs both workloads in separate jobs for one
 hour each on Wednesdays and on manual dispatch. The regular gates keep only
-short samples. The mixed run measures SQLite with one pooled connection.
+short samples. CI retains mixed comparison summaries for 90 days.
+The mixed run measures SQLite with one pooled connection.
 It does not measure process RSS, remote database failover or production RPS.

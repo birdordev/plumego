@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -50,7 +51,7 @@ const (
 )
 
 // ErrClosed is returned when operations are attempted after the cache is closed.
-var ErrClosed = errors.New("distributed: cache closed")
+var ErrClosed = fmt.Errorf("distributed: %w", cache.ErrCacheClosed)
 
 // AsyncReplicationDropReason identifies why async secondary replication work was dropped.
 type AsyncReplicationDropReason string
@@ -85,10 +86,11 @@ type DistributedCache struct {
 	syncConcurrency   int
 	asyncQueue        chan asyncReplicationJob
 	asyncDropHandler  func(AsyncReplicationDrop)
-	asyncCtx          context.Context
-	asyncCancel       context.CancelFunc
+	lifetime          context.Context
+	cancel            context.CancelFunc
+	active            sync.WaitGroup
 	asyncWG           sync.WaitGroup
-	asyncClosed       atomic.Bool
+	closed            atomic.Bool
 	metrics           *DistributedMetrics
 	mu                sync.RWMutex
 	closeOnce         sync.Once
@@ -138,41 +140,47 @@ func (c *Config) Validate() error {
 	if c == nil {
 		return nil
 	}
+	if c.VirtualNodes > maxVirtualNodePlacementsPerNode {
+		return fmt.Errorf("%w: %w", cache.ErrInvalidConfig, ErrHashRingNodeTooLarge)
+	}
+	if c.AsyncReplicationMaxConcurrency > 4096 || c.AsyncReplicationQueueSize > 1<<20 {
+		return fmt.Errorf("%w: distributed: async replication exceeds worker or queue limit", cache.ErrInvalidConfig)
+	}
 	if c.VirtualNodes < 0 {
-		return errors.New("distributed: virtual nodes cannot be negative")
+		return fmt.Errorf("%w: distributed: virtual nodes cannot be negative", cache.ErrInvalidConfig)
 	}
 	if c.ReplicationFactor <= 0 {
-		return errors.New("distributed: replication factor must be greater than 0")
+		return fmt.Errorf("%w: distributed: replication factor must be greater than 0", cache.ErrInvalidConfig)
 	}
 	if c.ReplicationMode < ReplicationNone || c.ReplicationMode > ReplicationSync {
-		return errors.New("distributed: invalid replication mode")
+		return fmt.Errorf("%w: distributed: invalid replication mode", cache.ErrInvalidConfig)
 	}
 	if c.FailoverStrategy < FailoverNextNode || c.FailoverStrategy > FailoverRetry {
-		return errors.New("distributed: invalid failover strategy")
+		return fmt.Errorf("%w: distributed: invalid failover strategy", cache.ErrInvalidConfig)
 	}
 	if c.HealthCheckInterval < 0 {
-		return errors.New("distributed: health check interval cannot be negative")
+		return fmt.Errorf("%w: distributed: health check interval cannot be negative", cache.ErrInvalidConfig)
 	}
 	if c.HealthCheckTimeout < 0 {
-		return errors.New("distributed: health check timeout cannot be negative")
+		return fmt.Errorf("%w: distributed: health check timeout cannot be negative", cache.ErrInvalidConfig)
 	}
 	if c.FailoverRetryAttempts < 0 {
-		return errors.New("distributed: failover retry attempts cannot be negative")
+		return fmt.Errorf("%w: distributed: failover retry attempts cannot be negative", cache.ErrInvalidConfig)
 	}
 	if c.FailoverRetryBackoff < 0 {
-		return errors.New("distributed: failover retry backoff cannot be negative")
+		return fmt.Errorf("%w: distributed: failover retry backoff cannot be negative", cache.ErrInvalidConfig)
 	}
 	if c.AsyncReplicationTimeout < 0 {
-		return errors.New("distributed: async replication timeout cannot be negative")
+		return fmt.Errorf("%w: distributed: async replication timeout cannot be negative", cache.ErrInvalidConfig)
 	}
 	if c.AsyncReplicationMaxConcurrency < 0 {
-		return errors.New("distributed: async replication max concurrency cannot be negative")
+		return fmt.Errorf("%w: distributed: async replication max concurrency cannot be negative", cache.ErrInvalidConfig)
 	}
 	if c.SyncReplicationMaxConcurrency < 0 {
-		return errors.New("distributed: sync replication max concurrency cannot be negative")
+		return fmt.Errorf("%w: distributed: sync replication max concurrency cannot be negative", cache.ErrInvalidConfig)
 	}
 	if c.AsyncReplicationQueueSize < 0 {
-		return errors.New("distributed: async replication queue size cannot be negative")
+		return fmt.Errorf("%w: distributed: async replication queue size cannot be negative", cache.ErrInvalidConfig)
 	}
 	return nil
 }
@@ -237,7 +245,7 @@ func NewWithConfig(nodes []CacheNode, config *Config) (*DistributedCache, error)
 	// Add nodes to ring
 	for _, node := range nodes {
 		if err := ring.Add(node); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %w", cache.ErrInvalidConfig, err)
 		}
 	}
 
@@ -252,7 +260,8 @@ func NewWithConfig(nodes []CacheNode, config *Config) (*DistributedCache, error)
 	// Add nodes to health checker
 	for _, node := range nodes {
 		if err := healthChecker.AddNode(node); err != nil {
-			return nil, err
+			healthChecker.Stop()
+			return nil, fmt.Errorf("%w: %w", cache.ErrInvalidConfig, err)
 		}
 	}
 
@@ -278,8 +287,9 @@ func NewWithConfig(nodes []CacheNode, config *Config) (*DistributedCache, error)
 		asyncDropHandler:  normalized.AsyncReplicationDropHandler,
 		metrics:           metrics,
 	}
+	dc.lifetime, dc.cancel = context.WithCancel(context.Background())
 	if normalized.ReplicationMode == ReplicationAsync && normalized.ReplicationFactor > 1 {
-		dc.asyncCtx, dc.asyncCancel = context.WithCancel(context.Background())
+
 		dc.asyncQueue = make(chan asyncReplicationJob, normalized.AsyncReplicationQueueSize)
 		dc.startAsyncReplicationWorkers(normalized.AsyncReplicationMaxConcurrency)
 	}
@@ -287,30 +297,61 @@ func NewWithConfig(nodes []CacheNode, config *Config) (*DistributedCache, error)
 	return dc, nil
 }
 
-// Close stops the distributed cache and health checker
+// Close cancels and joins foreground operations, probes and replication.
+// Nodes are borrowed. Call Close outside node methods and callbacks.
 func (dc *DistributedCache) Close() error {
 	if dc == nil || dc.healthChecker == nil {
 		return nil
 	}
 	dc.closeOnce.Do(func() {
 		dc.mu.Lock()
-		dc.asyncClosed.Store(true)
+		dc.closed.Store(true)
 		dc.mu.Unlock()
-		if dc.asyncCancel != nil {
-			dc.asyncCancel()
+		if dc.cancel != nil {
+			dc.cancel()
 		}
 		dc.healthChecker.Stop()
+		dc.active.Wait()
 		dc.asyncWG.Wait()
 		dc.drainAsyncReplicationQueue()
 	})
 	return nil
 }
 
+// Admission and shutdown share the lock so Wait cannot race with Add.
+// Retain caller values and deadlines, and detach the lifetime hook on return.
+func (dc *DistributedCache) begin(parent context.Context) (context.Context, func(), error) {
+	if dc == nil {
+		return nil, nil, ErrClosed
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	dc.mu.RLock()
+	defer dc.mu.RUnlock()
+	if dc.closed.Load() {
+		return nil, nil, ErrClosed
+	}
+	if err := parent.Err(); err != nil {
+		return nil, nil, err
+	}
+	ctx, cancel := context.WithCancelCause(parent)
+	stop := context.AfterFunc(dc.lifetime, func() { cancel(ErrClosed) })
+	dc.active.Add(1)
+	return ctx, func() {
+		stop()
+		cancel(nil)
+		dc.active.Done()
+	}, nil
+}
+
 // Get retrieves a value from the distributed cache
 func (dc *DistributedCache) Get(ctx context.Context, key string) ([]byte, error) {
-	if err := dc.ensureOpen(); err != nil {
+	ctx, finish, err := dc.begin(ctx)
+	if err != nil {
 		return nil, err
 	}
+	defer finish()
 	if dc.metrics != nil {
 		atomic.AddUint64(&dc.metrics.TotalRequests, 1)
 	}
@@ -342,9 +383,11 @@ func (dc *DistributedCache) Get(ctx context.Context, key string) ([]byte, error)
 
 // Set stores a value in the distributed cache
 func (dc *DistributedCache) Set(ctx context.Context, key string, value []byte, ttl time.Duration) error {
-	if err := dc.ensureOpen(); err != nil {
+	ctx, finish, err := dc.begin(ctx)
+	if err != nil {
 		return err
 	}
+	defer finish()
 	if dc.metrics != nil {
 		atomic.AddUint64(&dc.metrics.TotalRequests, 1)
 	}
@@ -370,9 +413,11 @@ func (dc *DistributedCache) Set(ctx context.Context, key string, value []byte, t
 
 // Delete removes a value from the distributed cache
 func (dc *DistributedCache) Delete(ctx context.Context, key string) error {
-	if err := dc.ensureOpen(); err != nil {
+	ctx, finish, err := dc.begin(ctx)
+	if err != nil {
 		return err
 	}
+	defer finish()
 	if dc.metrics != nil {
 		atomic.AddUint64(&dc.metrics.TotalRequests, 1)
 	}
@@ -387,6 +432,9 @@ func (dc *DistributedCache) Delete(ctx context.Context, key string) error {
 	var firstErr error
 	deleted := 0
 	for _, node := range nodes {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(firstErr, err)
+		}
 		if !node.IsHealthy() {
 			if firstErr == nil {
 				firstErr = ErrNodeUnhealthy
@@ -411,9 +459,11 @@ func (dc *DistributedCache) Delete(ctx context.Context, key string) error {
 
 // Exists checks if a key exists in the distributed cache
 func (dc *DistributedCache) Exists(ctx context.Context, key string) (bool, error) {
-	if err := dc.ensureOpen(); err != nil {
+	ctx, finish, err := dc.begin(ctx)
+	if err != nil {
 		return false, err
 	}
+	defer finish()
 	if dc.metrics != nil {
 		atomic.AddUint64(&dc.metrics.TotalRequests, 1)
 	}
@@ -439,15 +489,20 @@ func (dc *DistributedCache) Exists(ctx context.Context, key string) (bool, error
 // callers receive an error when any node fails, but nodes already cleared are
 // not rolled back.
 func (dc *DistributedCache) Clear(ctx context.Context) error {
-	if err := dc.ensureOpen(); err != nil {
+	ctx, finish, err := dc.begin(ctx)
+	if err != nil {
 		return err
 	}
+	defer finish()
 	nodes := dc.ring.Nodes()
 
 	var firstErr error
 	cleared := 0
 	unhealthy := 0
 	for _, node := range nodes {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(firstErr, err)
+		}
 		if !node.IsHealthy() {
 			unhealthy++
 			if firstErr == nil {
@@ -480,9 +535,11 @@ func (dc *DistributedCache) Clear(ctx context.Context) error {
 
 // Incr increments an integer value
 func (dc *DistributedCache) Incr(ctx context.Context, key string, delta int64) (int64, error) {
-	if err := dc.ensureOpen(); err != nil {
+	ctx, finish, err := dc.begin(ctx)
+	if err != nil {
 		return 0, err
 	}
+	defer finish()
 	if dc.metrics != nil {
 		atomic.AddUint64(&dc.metrics.TotalRequests, 1)
 	}
@@ -497,9 +554,11 @@ func (dc *DistributedCache) Incr(ctx context.Context, key string, delta int64) (
 
 // Decr decrements an integer value
 func (dc *DistributedCache) Decr(ctx context.Context, key string, delta int64) (int64, error) {
-	if err := dc.ensureOpen(); err != nil {
+	ctx, finish, err := dc.begin(ctx)
+	if err != nil {
 		return 0, err
 	}
+	defer finish()
 	if dc.metrics != nil {
 		atomic.AddUint64(&dc.metrics.TotalRequests, 1)
 	}
@@ -509,14 +568,19 @@ func (dc *DistributedCache) Decr(ctx context.Context, key string, delta int64) (
 		return 0, err
 	}
 
+	if delta == math.MinInt64 {
+		return 0, fmt.Errorf("%w: integer overflow", cache.ErrNotInteger)
+	}
 	return dc.incrReplicas(ctx, nodes, key, -delta)
 }
 
 // Append appends data to an existing value
 func (dc *DistributedCache) Append(ctx context.Context, key string, data []byte) error {
-	if err := dc.ensureOpen(); err != nil {
+	ctx, finish, err := dc.begin(ctx)
+	if err != nil {
 		return err
 	}
+	defer finish()
 	if dc.metrics != nil {
 		atomic.AddUint64(&dc.metrics.TotalRequests, 1)
 	}
@@ -531,11 +595,14 @@ func (dc *DistributedCache) Append(ctx context.Context, key string, data []byte)
 
 // AddNode adds a new node to the distributed cache
 func (dc *DistributedCache) AddNode(node CacheNode) error {
-	if err := dc.ensureOpen(); err != nil {
-		return err
+	if dc == nil {
+		return ErrClosed
 	}
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
+	if dc.closed.Load() {
+		return ErrClosed
+	}
 
 	// Add to hash ring
 	if err := dc.ring.Add(node); err != nil {
@@ -558,11 +625,14 @@ func (dc *DistributedCache) AddNode(node CacheNode) error {
 
 // RemoveNode removes a node from the distributed cache
 func (dc *DistributedCache) RemoveNode(nodeID string) error {
-	if err := dc.ensureOpen(); err != nil {
-		return err
+	if dc == nil {
+		return ErrClosed
 	}
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
+	if dc.closed.Load() {
+		return ErrClosed
+	}
 
 	// Remove from health checker
 	dc.healthChecker.RemoveNode(nodeID)
@@ -594,7 +664,7 @@ func (dc *DistributedCache) NodeHealth(nodeID string) (HealthStatus, error) {
 }
 
 func (dc *DistributedCache) ensureOpen() error {
-	if dc == nil || dc.asyncClosed.Load() {
+	if dc == nil || dc.closed.Load() {
 		return ErrClosed
 	}
 	return nil

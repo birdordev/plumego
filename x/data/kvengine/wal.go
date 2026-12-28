@@ -58,6 +58,9 @@ func (kv *KVStore) initWAL() error {
 	if err != nil {
 		return errors.Join(err, file.Close())
 	}
+	if err := syncDataDir(kv.opts.DataDir); err != nil {
+		return errors.Join(fmt.Errorf("sync WAL directory: %w", err), file.Close())
+	}
 	kv.walSynced = info.Size()
 	atomic.StoreInt64(&kv.walSize, kv.walSynced)
 	kv.walFile = file
@@ -229,6 +232,7 @@ func (kv *KVStore) replayWAL() error {
 			return fmt.Errorf("%w: CRC mismatch", ErrInvalidEntry)
 		}
 
+		kv.version = max(kv.version, entry.Version)
 		switch entry.Op {
 		case opSet:
 			kv.restoreEntry(&Entry{
@@ -250,6 +254,7 @@ func (kv *KVStore) replayWAL() error {
 
 // restoreEntry applies the current cache budget without changing the persisted data.
 func (kv *KVStore) restoreEntry(entry *Entry) {
+	kv.version = max(kv.version, entry.Version)
 	entry.Size = int64(len(entry.Key)) + int64(len(entry.Value)) + 64
 	maxMemory := int64(kv.opts.MaxMemoryMB) * 1024 * 1024
 	if entry.Size > maxMemory {

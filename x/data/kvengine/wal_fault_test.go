@@ -171,10 +171,14 @@ func TestBinaryTruncationAtEveryByte(t *testing.T) {
 }
 
 func TestInvalidOptionsDoNotCreateDirectories(t *testing.T) {
-	for _, opts := range []Options{{CleanInterval: -1}, {FlushInterval: -1}, {CloseTimeout: -1}, {SerializerFormat: "unknown"}, {ReadOnly: true}} {
-		opts.DataDir = filepath.Join(t.TempDir(), "unused")
-		if kv, err := NewKVStore(opts); err == nil || kv != nil {
-			t.Fatalf("options accepted: %+v", opts)
+	for _, opts := range []Options{{CleanInterval: -1}, {FlushInterval: -1}, {CloseTimeout: -1}, {SerializerFormat: "unknown"}, {WALSyncMode: "unknown"}, {ShardCount: 1 << 30}, {ReadOnly: true}} {
+		opts.DataDir = filepath.Join(t.TempDir(), "unused", "nested")
+		want := os.ErrInvalid
+		if opts.ReadOnly {
+			want = os.ErrNotExist
+		}
+		if kv, err := NewKVStore(opts); !errors.Is(err, want) || kv != nil {
+			t.Fatalf("options %+v: got %v, want %v", opts, err, want)
 		}
 		if _, err := os.Stat(opts.DataDir); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("directory created: %v", err)

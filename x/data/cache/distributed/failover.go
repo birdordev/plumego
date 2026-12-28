@@ -11,6 +11,9 @@ import (
 
 // failoverGet attempts to get a value from replica nodes
 func (dc *DistributedCache) failoverGet(ctx context.Context, key string, failedNodeID string, cause error) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if dc.metrics != nil {
 		atomic.AddUint64(&dc.metrics.FailoverCount, 1)
 	}
@@ -30,6 +33,9 @@ func (dc *DistributedCache) failoverGet(ctx context.Context, key string, failedN
 }
 
 func (dc *DistributedCache) failoverExists(ctx context.Context, key string, failedNodeID string, cause error) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if dc.metrics != nil {
 		atomic.AddUint64(&dc.metrics.FailoverCount, 1)
 	}
@@ -53,6 +59,9 @@ func (dc *DistributedCache) failoverExists(ctx context.Context, key string, fail
 		}
 		var lastErr error
 		for i := 0; i < dc.failoverAttempts; i++ {
+			if err := ctx.Err(); err != nil {
+				return false, err
+			}
 			exists, err := failedNode.Cache().Exists(ctx, key)
 			if err == nil {
 				return exists, nil
@@ -88,6 +97,9 @@ func (dc *DistributedCache) failoverExists(ctx context.Context, key string, fail
 func (dc *DistributedCache) existsInNodes(ctx context.Context, key string, failedNodeID string, nodes []CacheNode, cause error) (bool, error) {
 	var firstErr error
 	for _, node := range nodes {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
 		if node.ID() == failedNodeID || !node.IsHealthy() {
 			continue
 		}
@@ -108,6 +120,9 @@ func (dc *DistributedCache) existsInNodes(ctx context.Context, key string, faile
 func (dc *DistributedCache) getFromNodes(ctx context.Context, key string, failedNodeID string, nodes []CacheNode, cause error) ([]byte, error) {
 	var firstErr error
 	for _, node := range nodes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if node.ID() == failedNodeID || !node.IsHealthy() {
 			continue
 		}
@@ -148,6 +163,9 @@ func (dc *DistributedCache) retryFailedNode(ctx context.Context, key string, fai
 
 	var lastErr error
 	for i := 0; i < dc.failoverAttempts; i++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		value, err := failedNode.Cache().Get(ctx, key)
 		if err == nil {
 			return cloneBytes(value), nil

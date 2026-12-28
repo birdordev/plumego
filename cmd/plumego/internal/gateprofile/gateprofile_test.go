@@ -118,3 +118,30 @@ func TestMixedWebsiteChangesKeepBothGateFamilies(t *testing.T) {
 		t.Fatal("selection mutated shared profile commands")
 	}
 }
+
+func TestExtensionTestSelectionIsLiteralAndConservative(t *testing.T) {
+	doc, err := Load("../../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := []string{"x/data/kvengine/wal_test.go", "x/data/cache/redis/a_test.go", "x/data/kvengine/other_test.go", "x/data/root_test.go"}
+	name, profile := Select(doc, files, "x/data", false)
+	want := []string{"go -C {module} test -race -timeout 60s . ./cache/redis ./kvengine", "go -C {module} vet . ./cache/redis ./kvengine"}
+	if name != "extension_tests" || !slices.Equal(profile.Commands, want) {
+		t.Fatalf("profile %s: %v", name, profile.Commands)
+	}
+	if !strings.Contains(doc.Profiles[name].Commands[0], "{packages}") {
+		t.Fatal("mutated shared profile")
+	}
+	for _, file := range []string{"x/data/kvengine/wal.go", "x/data/cache/fixture.json", "x/data/cache/testdata/fake_test.go", "x/data/../other_test.go", "x/data/-run bad/x_test.go", "x/data/hidden/.hidden_test.go", "x/data/cache/README.md"} {
+		if n, _ := Select(doc, []string{files[0], file}, "x/data", false); n != "single_module_behavior" {
+			t.Errorf("%s narrowed to %s", file, n)
+		}
+	}
+	if n, _ := Select(doc, files, "x/data", true); n != "cross_module_public_api_release" {
+		t.Fatalf("multiple families: %s", n)
+	}
+	if n, _ := Select(doc, []string{"store/cache/cache_test.go"}, "store", false); n != "stable_root_change" {
+		t.Fatalf("stable: %s", n)
+	}
+}

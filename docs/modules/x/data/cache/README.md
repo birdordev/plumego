@@ -41,6 +41,22 @@
   `distributed.ErrClosed`; `Nodes` and `GetMetrics` remain snapshot-style
   inspection methods.
 
+### Cancellation and ownership
+
+Foreground operations preserve caller deadlines and context values. A canceled
+request stops further retries and synchronous fan-out. `Close` cancels and waits
+for active calls, probes and replication. Call it outside node methods and
+callbacks. A driver that ignores cancellation can delay shutdown. The caller
+retains ownership of node caches and Redis clients. Async replicas use the
+cache lifetime after primary success and may outlive a request.
+
+Use `errors.Is` with `cache.ErrInvalidConfig` for invalid distributed, leaderboard
+and validated Redis settings. Specific errors remain inspectable. Distributed
+and leaderboard closed errors also match `cache.ErrCacheClosed`. Negative
+leaderboard cleanup intervals are rejected. Distributed configuration allows
+at most 4,096 async workers and 1,048,576 queue slots or virtual nodes per node.
+Weighted ring placement also enforces the per-node limit.
+
 ## Verify shutdown from a consumer
 
 ```go
@@ -239,6 +255,9 @@ callback failures do not terminate the checker loop.
 - `NewValidatedAdapterWithOptions` rejects nil clients, negative
   `MaxKeyLength`, and invalid effective `ClearPrefix` values during
   construction.
+- Validated counter and append adapters use the effective client after options.
+  Canceled requests never reach the client. A miss mapper cannot convert a
+  cancellation or deadline error into a cache miss.
 - Redis key validation wraps stable `store/cache` key errors.
 - Adapter `Get`, `Set`, and `Append` copy byte slices at the adapter boundary
   so caller mutation and client-owned buffers do not leak through the adapter

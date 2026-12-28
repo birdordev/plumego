@@ -47,12 +47,26 @@ type Backend struct {
 
 // NewBackend creates a new backend
 func NewBackend(urlStr string) (*Backend, error) {
-	parsedURL, err := url.Parse(urlStr)
+	parsedURL, err := parseBackendTarget(urlStr)
 	if err != nil {
 		return nil, err
 	}
 
 	return newBackend(urlStr, parsedURL), nil
+}
+
+// Do not expose the input URL or its credentials through parse errors.
+func parseBackendTarget(target string) (*url.URL, error) {
+	parsed, err := url.Parse(target)
+	if err != nil || parsed.Hostname() == "" {
+		return nil, ErrInvalidConfig
+	}
+	switch parsed.Scheme {
+	case "http", "https", "ws", "wss":
+		return parsed, nil
+	default:
+		return nil, ErrInvalidConfig
+	}
 }
 
 func newBackend(urlStr string, parsedURL *url.URL) *Backend {
@@ -119,7 +133,7 @@ func (b *Backend) RecordSuccess() {
 	b.totalSuccesses.Add(1)
 	b.consecutiveFailures.Store(0)
 
-	// 在途请求成功只能解除被动故障，不能覆盖主动探测结果。
+	// An in-flight success clears passive failures only.
 	b.health.Or(backendHealthy)
 }
 

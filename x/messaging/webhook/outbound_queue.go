@@ -20,7 +20,14 @@ type Queue struct {
 	senders    sync.WaitGroup
 }
 
+// NewQueue preserves zero-sized unbuffered queues. Invalid capacities
+// return a closed queue. Validate service settings before construction.
 func NewQueue(size int, policy DropPolicy, blockWait time.Duration) *Queue {
+	if size < 0 || size > maxQueueSlots {
+		q := &Queue{ch: make(chan Task), done: make(chan struct{})}
+		q.Close()
+		return q
+	}
 	return &Queue{
 		ch:         make(chan Task, size),
 		done:       make(chan struct{}),
@@ -32,6 +39,9 @@ func NewQueue(size int, policy DropPolicy, blockWait time.Duration) *Queue {
 // Enqueue admits a task according to the queue policy. Once closing starts,
 // new calls fail and pending calls may complete only while the task channel is open.
 func (q *Queue) Enqueue(ctx context.Context, t Task) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	q.mu.Lock()
 	select {
 	case <-q.done:

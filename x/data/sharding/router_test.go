@@ -960,3 +960,98 @@ func TestCrossShardLimitSkipsQueuedQueriesAfterSuccess(t *testing.T) {
 		t.Fatalf("started %d shard queries, want 1", starts)
 	}
 }
+
+func TestRouterRejectsInvalidOwnershipAndClonesSlice(t *testing.T) {
+	original, reg := createTestRouter(t, 2, CrossShardDeny)
+	defer original.Close()
+	if r, err := NewRouter([]*rw.Cluster{nil}, reg); r != nil || !errors.Is(err, ErrShardNotFound) {
+		t.Fatalf("nil shard: %v", err)
+	}
+	for _, opt := range []RouterOption{nil, WithCrossShardPolicy(99)} {
+		if r, err := NewRouter(original.shards, reg, opt); r != nil || err == nil {
+			t.Fatalf("accepted invalid option: %v", err)
+		}
+	}
+	inputs := slices.Clone(original.shards)
+	r, err := NewRouter(inputs, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	inputs[0] = nil
+	if err := r.PingContext(t.Context()); err != nil {
+		t.Fatalf("caller mutation changed routing: %v", err)
+	}
+}
+
+func TestFanoutCancellationStopsAdmissionAndReleasesConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		router, reg := createTestRouter(t, 2, CrossShardFirstSuccess)
+		defer router.Close()
+		db := createDelayedStubDB(time.Hour)
+		shard, err := rw.New(rw.Config{Primary: db})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := NewRouter([]*rw.Cluster{shard, router.shards[1]}, reg, WithMaxParallelShardQueries(1), WithCrossShardPolicy(CrossShardFirstSuccess))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			rows, err := r.QueryContext(ctx, "SELECT * FROM users WHERE name = ?", "Alice")
+			if rows != nil {
+				_ = rows.Close()
+			}
+			done <- err
+		}()
+		synctest.Wait()
+		if db.Stats().InUse != 1 {
+			t.Fatal("first query did not reach the driver")
+		}
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("lost cancellation: %v", err)
+		}
+		synctest.Wait()
+		if counts := r.Metrics().ShardQueryCounts; !slices.Equal(counts, []uint64{1, 0}) || db.Stats().InUse != 0 {
+			t.Fatalf("counts=%v in-use=%d", counts, db.Stats().InUse)
+		}
+	})
+}
+
+func TestFanoutFailureReusesSlotAndKeepsWinnerReadable(t *testing.T) {
+	r, _ := createTestRouter(t, 3, CrossShardFirstSuccess)
+	defer r.Close()
+	WithMaxParallelShardQueries(1)(r)
+	if err := r.shards[0].Close(); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := r.QueryContext(t.Context(), "SELECT * FROM users WHERE name = ?", "Alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	if columns, err := rows.Columns(); err != nil || len(columns) != 2 {
+		t.Fatalf("winner closed early: %v", err)
+	}
+	if counts := r.Metrics().ShardQueryCounts; !slices.Equal(counts, []uint64{1, 1, 0}) {
+		t.Fatalf("starts: %v", counts)
+	}
+}
+
+func TestCanceledShardHealthDoesNotReportFalseOutages(t *testing.T) {
+	c := createTestClusterDB(t, 2)
+	defer c.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if out, err := c.HealthCheck(ctx, time.Hour); !errors.Is(err, context.Canceled) || len(out) != 0 {
+		t.Fatalf("health: %v, %v", out, err)
+	}
+	if err := c.PingContext(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("ping: %v", err)
+	}
+}

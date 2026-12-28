@@ -1054,3 +1054,48 @@ func TestNewAtomicAdapterCompatibilityContract(t *testing.T) {
 		t.Errorf("unsupported adapter=%v, %v", unsupported, err)
 	}
 }
+
+func TestCanceledOperationsDoNotMutateClient(t *testing.T) {
+	client := &stubClient{data: map[string][]byte{"n": []byte("4")}}
+	a, err := NewValidatedAtomicAdapterWithOptions(client, WithAllowFlushDB(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, get := a.Get(ctx, "n")
+	_, exists := a.Exists(ctx, "n")
+	_, incrErr := a.Incr(ctx, "n", 1)
+	_, decrErr := a.Decr(ctx, "n", 1)
+	for _, err := range []error{get, exists, incrErr, decrErr, a.Set(ctx, "n", nil, 0), a.Delete(ctx, "n"), a.Append(ctx, "n", nil), a.Clear(ctx)} {
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if string(client.data["n"]) != "4" {
+		t.Fatal("client mutated")
+	}
+}
+
+func TestValidatedOptionsClassifyAndBindEffectiveClient(t *testing.T) {
+	if _, err := NewValidatedAdapterWithOptions(nil); !errors.Is(err, cache.ErrInvalidConfig) || !errors.Is(err, ErrNilClient) {
+		t.Fatalf("client: %v", err)
+	}
+	first, second := &stubClient{}, &stubClient{}
+	if _, err := NewValidatedAdapterWithOptions(first, WithMaxKeyLength(1), WithClearPrefix("ab")); !errors.Is(err, cache.ErrInvalidConfig) || !errors.Is(err, cache.ErrKeyTooLong) {
+		t.Fatalf("prefix: %v", err)
+	}
+	a, err := NewValidatedAtomicAdapterWithOptions(first, func(a *Adapter) { a.Client = second })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Incr(t.Context(), "n", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Append(t.Context(), "n", []byte("2")); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := a.Get(t.Context(), "n"); err != nil || string(v) != "12" || len(first.data) != 0 {
+		t.Fatalf("inconsistent clients: %q, %v", v, err)
+	}
+}

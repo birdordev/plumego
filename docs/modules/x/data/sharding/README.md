@@ -42,6 +42,23 @@ query rewriting, configurable routing strategies, and cross-shard query policies
 | `First` | Routes to first shard, ignores others |
 | `FirstSuccess` | Routes to first shard that succeeds |
 
+## Query lifetime
+
+`NewRouter` copies the shard slice and rejects nil clusters, nil options and
+unknown policies. A successful router owns the clusters and closes them on
+`Close`. The convenience constructor `New` rolls back already acquired shards
+if a later acquisition fails.
+
+For `CrossShardFirstSuccess`, a positive `WithMaxParallelShardQueries` bounds
+both active attempts and worker goroutines. Nonpositive values allow all
+candidates. A failure frees a slot. On success the router cancels the other
+attempts and closes their late rows. The caller must close the winning rows
+and keep the request context alive through iteration. Cancel the request
+context when finished. Drivers should honor cancellation.
+
+Canceling a cluster health check returns the completed prefix and the context
+error. Unchecked shards receive no health classification.
+
 ## Validation
 
 ```bash

@@ -26,7 +26,7 @@ func (s *Service) enqueue(ctx context.Context, t Task) error {
 
 // workerLoop processes tasks from the delivery queue.
 func (s *Service) workerLoop(ctx context.Context) {
-	for {
+	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 			return
@@ -62,8 +62,9 @@ func (s *Service) handleTask(ctx context.Context, t Task) {
 			Status:    &st,
 			LastError: &msg,
 		}
-		_, _ = s.store.UpdateDelivery(ctx, d.ID, patch)
-		atomic.AddUint64(&s.metrics.Dead, 1)
+		if s.recordDelivery(ctx, d.ID, patch) {
+			atomic.AddUint64(&s.metrics.Dead, 1)
+		}
 		return
 	}
 
@@ -96,7 +97,6 @@ func (s *Service) handleTask(ctx context.Context, t Task) {
 	}
 
 	if ShouldRetry(status, err, attempt, maxRetries, retryOn429) {
-		atomic.AddUint64(&s.metrics.Retried, 1)
 		nextAt := NextBackoff(
 			time.Now().UTC(),
 			attempt,
@@ -106,29 +106,45 @@ func (s *Service) handleTask(ctx context.Context, t Task) {
 		st := DeliveryRetry
 		patch.Status = &st
 		patch.NextAt = &nextAt
-		_, _ = s.store.UpdateDelivery(ctx, d.ID, patch)
-		s.ds.Schedule(nextAt, Task{DeliveryID: d.ID})
+		if s.recordDelivery(ctx, d.ID, patch) {
+			atomic.AddUint64(&s.metrics.Retried, 1)
+			s.ds.Schedule(nextAt, Task{DeliveryID: d.ID})
+		}
 		return
 	}
 
 	if err == nil && status >= 200 && status <= 299 {
-		atomic.AddUint64(&s.metrics.SentOK, 1)
 		st := DeliverySuccess
 		patch.Status = &st
 		patch.NextAt = nil
-		_, _ = s.store.UpdateDelivery(ctx, d.ID, patch)
+		if s.recordDelivery(ctx, d.ID, patch) {
+			atomic.AddUint64(&s.metrics.SentOK, 1)
+		}
 		return
 	}
 
-	atomic.AddUint64(&s.metrics.SentFail, 1)
 	st := DeliveryFailed
 	if attempt >= maxRetries {
 		st = DeliveryDead
-		atomic.AddUint64(&s.metrics.Dead, 1)
 	}
 	patch.Status = &st
 	patch.NextAt = nil
-	_, _ = s.store.UpdateDelivery(ctx, d.ID, patch)
+	if s.recordDelivery(ctx, d.ID, patch) {
+		atomic.AddUint64(&s.metrics.SentFail, 1)
+		if st == DeliveryDead {
+			atomic.AddUint64(&s.metrics.Dead, 1)
+		}
+	}
+}
+
+// A remote response is not a durable delivery receipt. An ambiguous update
+// requires reconciliation by the store owner before another attempt.
+func (s *Service) recordDelivery(ctx context.Context, id string, patch DeliveryPatch) bool {
+	if _, err := s.store.UpdateDelivery(ctx, id, patch); err != nil {
+		atomic.AddUint64(&s.metrics.SentFail, 1)
+		return false
+	}
+	return true
 }
 
 // sendOnce sends a single webhook delivery.

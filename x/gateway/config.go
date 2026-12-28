@@ -3,10 +3,16 @@ package gateway
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"time"
 
 	"github.com/birdordev/plumego/contract"
+)
+
+const (
+	defaultRetries = 2
+	defaultBackoff = 100 * time.Millisecond
 )
 
 // Config holds the proxy configuration
@@ -51,8 +57,8 @@ type Config struct {
 	// Default: nil (disabled)
 	HealthCheck *HealthCheckConfig
 
-	// RequireInitialHealth 要求静态和动态发现的后端先通过主动检查，再接收流量。
-	// 启用时须配置 HealthCheck。
+	// RequireInitialHealth admits static and discovered backends only after
+	// a successful active probe. It requires HealthCheck.
 	RequireInitialHealth bool
 
 	// FailureThreshold is the number of consecutive failures
@@ -105,9 +111,16 @@ type Config struct {
 
 // Validate validates the proxy configuration
 func (c *Config) Validate() error {
-	if c.RetryCount < 0 || c.Timeout < 0 || (c.HealthCheck != nil && c.HealthCheck.Interval < 0) {
+	if c == nil || !c.validTiming() {
 		return ErrInvalidConfig
 	}
+	if !c.HealthCheck.valid() {
+		return ErrInvalidConfig
+	}
+	if c.CircuitBreakerEnabled && !c.CircuitBreakerConfig.valid() {
+		return ErrInvalidConfig
+	}
+
 	if c.RequireInitialHealth && c.HealthCheck == nil {
 		return ErrInvalidConfig
 	}
@@ -122,12 +135,41 @@ func (c *Config) Validate() error {
 		return ErrInvalidConfig
 	}
 
+	for _, target := range c.Targets {
+		if _, err := parseBackendTarget(target); err != nil {
+			return err
+		}
+	}
+
 	// If using discovery, must have service name
 	if c.Discovery != nil && c.ServiceName == "" {
 		return ErrInvalidConfig
 	}
 
 	return nil
+}
+
+func (h *HealthCheckConfig) valid() bool {
+	return h == nil || (h.Interval >= 0 && h.Timeout >= 0 &&
+		(h.ExpectedStatus == 0 || (h.ExpectedStatus >= 100 && h.ExpectedStatus <= 599)))
+}
+
+func (b *CircuitBreakerConfig) valid() bool {
+	return b == nil || (b.Timeout >= 0 && b.FailureThreshold >= 0 && b.FailureThreshold <= 1)
+}
+
+func (c *Config) validTiming() bool {
+	count, backoff := c.RetryCount, c.RetryBackoff
+	if count < 0 || backoff < 0 || c.Timeout < 0 {
+		return false
+	}
+	if count == 0 {
+		count = defaultRetries
+	}
+	if backoff == 0 {
+		backoff = defaultBackoff
+	}
+	return backoff <= time.Duration(math.MaxInt64)/time.Duration(count)
 }
 
 // WithDefaults returns a new Config with default values applied
@@ -161,12 +203,12 @@ func (c *Config) WithDefaults() *Config {
 
 	// Set default retry count
 	if config.RetryCount == 0 {
-		config.RetryCount = 2
+		config.RetryCount = defaultRetries
 	}
 
 	// Set default retry backoff
 	if config.RetryBackoff == 0 {
-		config.RetryBackoff = 100 * time.Millisecond
+		config.RetryBackoff = defaultBackoff
 	}
 
 	// Enable forwarded headers by default
@@ -234,13 +276,16 @@ type HealthCheckConfig struct {
 
 // WithDefaults returns a HealthCheckConfig with default values
 func (h *HealthCheckConfig) WithDefaults() *HealthCheckConfig {
-	config := *h
+	var config HealthCheckConfig
+	if h != nil {
+		config = *h
+	}
 
 	if config.Interval <= 0 {
 		config.Interval = 10 * time.Second
 	}
 
-	if config.Timeout == 0 {
+	if config.Timeout <= 0 {
 		config.Timeout = 5 * time.Second
 	}
 
