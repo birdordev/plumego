@@ -17,10 +17,10 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
-    "@astrojs/mdx": "8.1.6",
-    "@astrojs/sitemap": "3.7.6",
-    "@astrojs/starlight": "0.43.2",
-    "astro": "7.4.13",
-    "typescript": "^7.0.2"
+    "@astrojs/mdx": "8.2.1",
+    "@astrojs/sitemap": "3.7.8",
+    "@astrojs/starlight": "0.43.4",
+    "astro": "7.5.4",
+    "typescript": "^7.1.2"
   }
 }
